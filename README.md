@@ -1,6 +1,6 @@
 # Tessera
 
-A programming language that AI agents write and people read. Values never change, a program can only do what it says it does, and it
+A programming language for AI agents. Values never change, a program can only do what it says it does, and it
 stops rather than give a wrong result. It compiles to small, fast native programs.
 
 ```tessera

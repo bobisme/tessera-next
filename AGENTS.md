@@ -1,6 +1,6 @@
 # Tessera
 
-An array programming language that AI agents write and people read. This is its second compiler: OCaml, with Cranelift for the machine
+An array programming language for AI agents, and only for them. This is its second compiler: OCaml, with Cranelift for the machine
 code. The first one (`~/src/tessera`, Rust) had grown to 300,000 lines in ten days and was too slow to change. It stays as it is,
 as a source of test programs and expected results.
 
@@ -8,6 +8,19 @@ as a source of test programs and expected results.
 has the order.
 
 **Stay quick.** Change a line, run every test, in about a second. If that gets slow, repairing it comes before everything else.
+
+## What a good language for agents is
+
+Bob, 2026-12-28. When two designs compete, the first of these that tells them apart decides:
+
+1. **Correct results.** Above all no silent wrong ones: an agent notices a program that stops, but not a wrong number.
+2. **Clarity.** An agent that has only the guide understands a program that another one wrote, sees a mistake in it, and changes it without
+   breaking it.
+3. **Few attempts.** Programs compile the first time. If not, the messages name all mistakes at once, and how to repair them.
+4. **Tokens.** A cost and not a goal: a line that makes a program clearer is worth its tokens.
+
+What looks nice or familiar to people does not count. What is clear to people need not be clear to agents, so measure it with fresh agents
+where it matters (`bn-38j`).
 
 ## What gets built
 
