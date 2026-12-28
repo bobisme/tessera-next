@@ -1,0 +1,18 @@
+use std.cli
+use std.fs
+use std.io
+
+type Problem ← BadLine(I64)
+
+readScores(path: String) → Result (Array I64) (IOError | Problem)
+  uses fs.read
+  ←
+  input ← fs.readText(path)?                      # at most 8 MiB; fs.lines(path) for more
+  tryMap(enumerate(lines(input)), ((index, line)) ↦ mapErr(I64.parse(line), _ ↦ BadLine(index + 1)))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: scores FILE"))?
+  scores ← context(readScores(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
+  io.print(f"total {sum(scores)}")

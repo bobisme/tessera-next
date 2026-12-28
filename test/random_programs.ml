@@ -194,7 +194,8 @@ let one seed size =
   let text = program size in
   let base = Filename.concat folder (string_of_int seed) in
   let bad why =
-    let kept = Printf.sprintf "/tmp/tessera-random-%d.tes" seed in
+    (* Beside this program in _build, so that it goes away with it. *)
+    let kept = Filename.concat (Sys.getcwd ()) (Printf.sprintf "random-%d.tes" seed) in
     Build.write_file kept text;
     Printf.printf "seed %d: %s\n  the program is in %s\n%!" seed why kept;
     1
@@ -234,4 +235,5 @@ let () =
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder;
   Printf.printf "random programs: %d of %d agree, %d functions each\n" (count - !failed) count size;
-  if !failed > 0 || (count <= 60 && not (Build.within_limit "random programs" 15.0)) then exit 1
+  let quick = Build.within_limit "random programs" (float_of_int count /. 5.0) in
+  if !failed > 0 || (count <= 60 && not quick) then exit 1

@@ -32,7 +32,7 @@ let load path =
 let need_main (program : Typed.program) path =
   match Hashtbl.find_opt program.functions "main" with
   | Some { params = [ (_, a) ]; result = b; _ } when Types.look a = Types.string && Types.look b = Types.string -> ()
-  | Some _ -> prerr_endline (path ^ ": the trial has only main(input: String) → String"); exit 1
+  | Some _ -> prerr_endline (path ^ ": only main(input: String) → String is built so far"); exit 1
   | None -> prerr_endline (path ^ ": there is no main"); exit 1
 
 (* Builds into a folder of its own, starts it in place of this program. *)

@@ -1,0 +1,47 @@
+#!/bin/sh
+# Builds everything and runs all tests, in the folder where this file stands.
+#
+#   ./check                      about a second. Before every commit.
+#   ./check planted [WORDS]      plants the mistakes of test/planted.txt, one at a time; the tests have to find each. A minute.
+#   ./check random SEED COUNT    more random programs
+#   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
+#
+# Plain `dune test` in a maw workspace would test the main checkout, since dune looks for the outermost project.
+#
+# All of it together gets at most 12 GB of memory. A compiler with a mistake makes programs that eat memory without end; on
+# 2026-12-28 one of them had 81 GB before the system killed it, and other programs of Bob's with it.
+if [ -z "$TESSERA_LIMITED" ]; then
+  export TESSERA_LIMITED=1 TESSERA_FROM="$PWD"
+  unset CARGO_TARGET_DIR CARGO_BUILD_TARGET
+  cd "$(dirname "$0")" || exit 1
+  # Before the limits start, since Rust can take half a minute the first time.
+  (cd backend && cargo build --release --quiet --target-dir target) || { echo "check: FAILED (the Rust part)"; exit 1; }
+  unit=tessera-check-$$
+  scope="systemd-run --user --scope --quiet --collect --unit=$unit -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue"
+  if ! systemd-run --user --scope --quiet true 2>/dev/null; then
+    echo "check: no systemd here, so only each program has a limit, not all of them together" >&2
+    exec "$PWD/check" "$@"
+  fi
+  # exec, so that whoever ends this process ends the work and not only a shell in front of it.
+  [ -n "$1" ] && exec $scope -p RuntimeMaxSec=1800 "$PWD/check" "$@"
+  trap 'systemctl --user stop $unit.scope; exit 143' INT TERM HUP
+  $scope -p RuntimeMaxSec=60 "$PWD/check" &
+  wait $!
+  code=$?
+  if [ $code = 0 ]; then echo "check: passed"; else echo "check: FAILED (exit $code; 130 and more: too much memory or time)"; fi
+  exit $code
+fi
+cd "$(dirname "$0")" || exit 1
+here=$PWD
+compiler() { opam exec -- dune build --root . --no-print-directory || exit 1; }
+# For one program: memory, its stack included, and seconds of CPU.
+limit() { ulimit -v 2097152 && ulimit -t "$1" || exit 1; }
+case "$1" in
+  "")
+    # Prints nothing of the tests if nothing has changed since they passed.
+    exec opam exec -- dune build --root . --no-print-directory @default @runtest ;;
+  planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
+  random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
+  tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
+  *) sed -n '2,7s/^# \{0,1\}//p' check; exit 2 ;;
+esac

@@ -33,7 +33,7 @@ All three marks are passed. Written from 0:12 to 0:42 by one agent (tessera-6rf)
 
 | Mark | Result |
 |---|---|
-| Right | same output as in the guide, byte for byte; its test and its property pass (`examples/birds.tes` is the program, unchanged) |
+| Right | same output as in the guide, byte for byte; its test and its property pass (`programs/birds/program.tes` is the program, unchanged) |
 | Cranelift from OCaml | works, version 0.139.1. OCaml writes Cranelift's text form, a Rust program of 97 lines makes the object file, mold links |
 | Quick | one changed line and all tests: **0.95 s** in the middle, 1.06 s at most (33 edits in 11 files, load about 10, dune's cache off), 6 s of CPU |
 

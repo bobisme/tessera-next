@@ -166,3 +166,21 @@ property "taking apart and putting together"
     (a, (b, c)) ← value
     again ← if swapped then (a, (b, c)) else (value.0, value.1)
     assert again = value
+
+twice(n: I64) → (String, String) ←
+  text ← f"{n}"
+  (text, text)
+
+test "a value that is put twice into one object"
+  assert twice(5) = ("5", "5")
+
+late(n: I64) → (Array (Option String), String, String) ←
+  state ← ⟨count: n, names: [f"{n}"], last: Some(f"{n + 1}")⟩
+  names ← state.names
+  shown ← f"{state}"
+  last ← state.last
+  all ← [last, last]
+  (all, shown, names[0])
+
+test "a part that is looked at after another part was taken"
+  assert late(1) = ([Some("2"), Some("2")], "⟨count: 1, names: [\"1\"], last: Some(\"2\")⟩", "1")

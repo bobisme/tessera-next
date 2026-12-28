@@ -19,7 +19,7 @@ env = dict(os.environ, DUNE_CACHE="disabled", PATH=os.path.expanduser("~/.opam/d
 
 def tests(folder, all_of_them=True):
     before, start = resource.getrusage(resource.RUSAGE_CHILDREN), time.time()
-    r = subprocess.run(["dune", "test"], cwd=folder, env=env, capture_output=True, text=True)
+    r = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=12G", "-p", "MemorySwapMax=0", "dune", "test", "--root", "."], cwd=folder, env=env, capture_output=True, text=True)
     wall, after = time.time() - start, resource.getrusage(resource.RUSAGE_CHILDREN)
     out = r.stdout + r.stderr
     assert r.returncode == 0 and "suite:" in out and ("random programs:" in out or not all_of_them), out[-2000:]
@@ -28,7 +28,7 @@ def tests(folder, all_of_them=True):
 
 with tempfile.TemporaryDirectory() as folder:
     copy = f"{folder}/tessera"
-    shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("_build", ".git", "deps", "build", ".fingerprint", "incremental"))
+    shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("_build", ".git", ".maw", ".bones", "deps", "build", ".fingerprint", "incremental"))
     tests(copy)
     files = sorted(f"src/{name}" for name in os.listdir(f"{copy}/src") if name.endswith(".ml")) + ["lib/prelude.tes", "test/language.tes"]
     found = {path: [] for path in files}

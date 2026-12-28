@@ -4,12 +4,12 @@ Bob on 2026-12-28: this is the new Tessera if memory works out. The marks below 
 
 ## Passed if
 
-1. **Memory:** the bird program of the guide (`examples/birds.tes`, unchanged) needs no more memory on a million lines than today's
+1. **Memory:** the bird program of the guide (`programs/birds/program.tes`, unchanged) needs no more memory on a million lines than today's
    Tessera, with 200 and with 100,000 birds. Highest use of the process, both on the same input, one after the other.
 2. **Speed:** it is at least as fast as today's there. Median of at least 11 runs each, taken in turns.
 3. **Nothing leaks, nothing is used after it was freed:** checked in every native run of every test and of the random programs,
    by a checking mode of the runtime. Mistakes planted on purpose have to be found by it.
-4. **Still quick:** one changed line and all tests in less than 2 seconds (median, as in `TRIAL.md`).
+4. **Still quick:** one changed line and all tests in less than 2 seconds (median, as in `trial.md`).
 
 Today's Tessera is the build of 2026-12-27, 23:33 (`next-form`, 9b6717b07). It takes its input as JSON, which costs it some time; that is
 said beside the numbers.

@@ -7,6 +7,7 @@ some time. OLD names its compiler.
 import json
 import os
 import random
+import resource
 import statistics
 import subprocess
 import sys
@@ -22,7 +23,12 @@ rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 11
 def run(command, path):
     with open(path) as given:
         start = time.time()
-        process = subprocess.Popen(command, stdin=given, stdout=subprocess.PIPE)
+        # A compiler with a mistake must not take the machine down.
+        def limit():
+            resource.setrlimit(resource.RLIMIT_AS, (8 << 30, 8 << 30))
+            resource.setrlimit(resource.RLIMIT_CPU, (60, 60))
+
+        process = subprocess.Popen(command, stdin=given, stdout=subprocess.PIPE, preexec_fn=limit)
         out = process.stdout.read()
         _, status, used = os.wait4(process.pid, 0)
         assert status == 0, (command, status)
@@ -32,7 +38,7 @@ def run(command, path):
 with tempfile.TemporaryDirectory() as folder:
     old, new = f"{folder}/old", f"{folder}/new"
     subprocess.run([OLD, "build", f"{ROOT}/bench/birds_old.tes", "-o", old], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([NEW, "build", f"{ROOT}/examples/birds.tes", "-o", new], check=True)
+    subprocess.run([NEW, "build", f"{ROOT}/programs/birds/program.tes", "-o", new], check=True)
     for lines, birds in ((1_000_000, 200), (1_000_000, 100_000)):
         r = random.Random(7)
         text = "".join(

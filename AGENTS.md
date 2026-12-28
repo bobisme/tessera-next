@@ -1,0 +1,55 @@
+# Tessera
+
+An array programming language that AI agents write and people read. This is its second compiler: OCaml, with Cranelift for the machine
+code. The first one (`~/src/tessera`, Rust) had grown to 300,000 lines in ten days and was too slow to change. It stays as it is,
+as a source of test programs and expected results.
+
+**Stay quick.** Change a line, run every test, in about a second. If that gets slow, repairing it comes before everything else.
+
+## What gets built
+
+1. **The next program in [programs/README.md](programs/README.md), and only what it needs.** No program needs it: it is not built.
+   Tests do not count as a program.
+2. **[guide/WRITING.md](guide/WRITING.md) is the language.** If it disagrees with the compiler on something that is built, one of them has a mistake. If it
+   does not answer a question, ask Bob; do not decide it in the code. A change to the language starts there.
+3. What is missing is refused with "not built yet", never done halfway or wrong.
+4. The library is written in Tessera (`lib/prelude.tes`). The runtime has only what Tessera cannot do itself.
+5. Nothing in the compiler or the runtime is there for one application.
+6. The OCaml is plain: records, cases, `match`, functions. No functors, objects or GADTs. It is to be translated into Tessera one day.
+
+## What the tests hold you to
+
+- `./check` builds everything and runs all tests, right where you are. (`dune test` in a workspace would test the main checkout.)
+- The suite and the random programs each have a limit of CPU time (`Build.within_limit`). Only Bob raises one. If you hit it, make something cheaper.
+- **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
+  `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
+- Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.
+- Every new part gets two to five entries in `test/planted.txt`: mistakes that somebody could make there. `./check planted` has to find
+  them all before a merge. A test that never fails proves nothing.
+- Expected results come from the guide or from working them out, not from what the compiler printed.
+
+## How we work
+
+- Two or three agents at most, each on another program. Tasks are bones (`bn --help`), and only for the next one or two programs.
+- Work in a maw workspace (`maw ws create NAME --from main`), never in the main checkout.
+- **Nobody approves their own work.** Another agent reads the change against the guide, tries to break it, and writes on the bone what
+  it tried and found. A fresh subagent will do. Then merge, **from the main checkout**, where the lock is:
+  `flock -w 60 .bones/lock maw ws merge NAME --into default --destroy --message "..."` (the lock keeps `bn` from writing meanwhile).
+- Measure before you claim, and say what a measurement does not show. `bench/` has the two that matter.
+- American spelling. Short sentences. Comments say why, not what.
+
+## Where things are
+
+| | |
+|---|---|
+| `src/lexer.ml`, `parser.ml`, `syntax.ml` | text to a syntax tree |
+| `check.ml`, `types.ml`, `cover.ml`, `typed.ml` | names, types, does a `match` cover everything |
+| `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |
+| `memory.ml` | who holds what, when it is freed or used again |
+| `clif.ml`, `build.ml` | to Cranelift's text form, object file, linking |
+| `eval.ml` | the second answer, for tests only |
+| `backend/object`, `backend/runtime` | the two Rust parts: Cranelift, and what a program needs while it runs |
+| `test/` | `suite.ml` runs `*.tes`, `refused.txt`, `stops.txt`; `random_programs.ml`; `planted.txt` |
+| `notes/` | how the start and the memory were decided and measured |
+
+`_build/default/bin/main.exe` is the compiler: `check`, `run`, `build`, `test`, `core`, `clif`.

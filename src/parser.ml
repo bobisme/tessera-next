@@ -103,7 +103,7 @@ and applied p =
         match peek p with
         | _ when (raw p).first -> List.rev arguments
         | UPPER _ | LOWER _ | SIGN "(" -> go (type_atom p :: arguments)
-        | SIGN "[" -> error (pos p) "lengths and ranges in types are not part of the trial"
+        | SIGN "[" -> error (pos p) "lengths and ranges in types are not built yet"
         | _ -> List.rev arguments
       in
       { t = TName (name, go []); tpos = at }
@@ -279,7 +279,7 @@ and comparison p =
     advance p;
     expect_word p "in";
     make at (Not (make at (In (left, sum p)))))
-  else if is_word p "is" then error at "'is' is not part of the trial, use match"
+  else if is_word p "is" then error at "'is' is not built yet, use match"
   else match chain [] with [] -> left | found -> make at (Compare (left, found))
 
 and sum p =
@@ -287,7 +287,7 @@ and sum p =
     let at = pos p in
     if accept p "+" then go (make at (Arithmetic (Add, left, factor p)))
     else if accept p "-" then go (make at (Arithmetic (Sub, left, factor p)))
-    else if is p "..<" || is p "..=" then error at "ranges as values are not part of the trial"
+    else if is p "..<" || is p "..=" then error at "ranges as values are not built yet"
     else left
   in
   go (factor p)
@@ -464,7 +464,7 @@ and binding p =
 and signature p =
   let param () =
     let name = pattern p in
-    if not (accept p ":") then error name.ppos "give this parameter a type; leaving it out is not part of the trial";
+    if not (accept p ":") then error name.ppos "give this parameter a type; leaving it out is not built yet";
     { name; ptype = Some (typ p) }
   in
   let params = brackets p ")" param in
@@ -568,7 +568,7 @@ let rec definition p =
   | LOWER "type", UPPER _ -> advance p; type_definition p at
   | LOWER "test", (LOWER _ | TEXT _) -> advance p; test p at
   | LOWER "property", TEXT _ -> advance p; property p at
-  | LOWER word, (LOWER _ | UPPER _) when List.mem word left_out -> error at "'%s' is not part of the trial" word
+  | LOWER word, (LOWER _ | UPPER _) when List.mem word left_out -> error at "'%s' is not built yet" word
   | LOWER name, SIGN "(" -> advance p; func p at name
   | LOWER name, _ ->
       advance p;
@@ -585,7 +585,7 @@ and func p at name =
   let params, result = signature p in
   let where = where p in
   (match peek p with
-  | LOWER (("uses" | "requires" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not part of the trial" word
+  | LOWER (("uses" | "requires" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not built yet" word
   | _ -> ());
   expect p "←";
   Function { name; params; result; where; body = block p; pos = at }

@@ -1,4 +1,4 @@
-# What the trial can do, with the results that the guide promises. Runs as a native program and in the evaluator.
+# What is built so far, with the results that the guide promises. Runs as a native program and in the evaluator.
 
 type Size ← ⟨w: I64, h: I64⟩
 type Shape ← Circle(I64) | Oval(I64, I64) | Box(Size) | Group(Array Shape) | Empty

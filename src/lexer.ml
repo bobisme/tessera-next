@@ -217,6 +217,8 @@ and tokens s ~inside =
         go true
     | c -> (
         match List.find_opt (fun (written, _) -> looking_at s written) signs with
+        | None when List.exists (looking_at s) [ "±"; "²"; "@"; "∑" ] -> error at "%s is not built yet" (utf8 (rune s))
+        | Some ("+", _) when looking_at s "+-" -> error at "+- is not built yet; for a number below zero write + (-n)"
         | None -> error at "unexpected %s" (if c = '&' then "&, write ∧ or and" else utf8 (rune s))
         | Some (written, sign) ->
             s.i <- s.i + String.length written;

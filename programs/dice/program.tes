@@ -1,0 +1,265 @@
+# Does the player who starts have an advantage? Plays many games and prints what came out.
+#
+#     dice 10000 [--seed 42]
+
+use std.cli
+use std.io
+use std.random
+
+# The rules
+
+goal ← 40
+traps ← [13, 27]
+setback ← 5
+## The double that ends a turn, and does not move the player.
+lastDouble ← 3
+
+## The two dice.
+type Roll ← (I64, I64)
+
+## One roll and what it did. `doubles` counts the doubles of this turn up to here, this roll included.
+type Move ← ⟨turn: I64, roll: Roll, doubles: I64, from: I64, to: I64⟩
+
+## A game between two rolls. `here` is the field of the player whose turn it is, `other` that of the other one.
+## In a finished game `here` is the field of the winner, and `turn` the number of turns.
+type Game ← ⟨here: I64, other: I64, turn: I64, doubles: I64, moves: Array Move⟩
+
+start: Game ← ⟨here: 0, other: 0, turn: 1, doubles: 0, moves: []⟩
+
+## Player one has the odd turns.
+isPlayerOne(turn: I64) → Bool ← modulo(turn, 2) = 1
+
+sumOf((a, b): Roll) → I64 ← a + b
+
+## The field where a move ends.
+advance(from: I64, fields: I64) → I64 ←
+  landed ← from + fields
+  if landed ∈ traps then landed - setback else landed
+
+## The game after one more roll.
+step(game: Game, (a, b): Roll) → Game ←
+  isDouble ← a = b
+  doubles ← if isDouble then game.doubles + 1 else 0
+  isLast ← doubles = lastDouble
+  to ← if isLast then game.here else advance(game.here, a + b)
+  moves ← [..game.moves, ⟨turn: game.turn, roll: (a, b), doubles, from: game.here, to⟩]
+  # The turn goes on after a double, and nobody else has a turn after a win.
+  if to ≥ goal ∨ (isDouble ∧ ¬isLast) then ⟨..game, here: to, doubles, moves⟩
+  else ⟨here: game.other, other: to, turn: game.turn + 1, doubles: 0, moves⟩
+
+## A game can go in circles (from 8 to 13 and back to 8), so nothing gets smaller with each roll.
+## No real game comes near this limit.
+mostRolls ← 10000
+
+## Plays a game to its end. `rollAt(0)` is its first roll, `rollAt(1)` the second.
+play(rollAt: I64 → Roll) → Game ←
+  played ← loopFuel(start, mostRolls, game ↦
+    next ← step(game, rollAt(length(game.moves)))
+    if next.here ≥ goal then Stop(next) else Continue(next))
+  must(mapErr(played, _ ↦ f"no winner after {mostRolls} rolls"))
+
+# The dice
+
+die(key: random.Key) → I64 ← random.uniformI64(key, 1, 7)
+
+## One roll of game `number`, the first one with index 0. Its key depends on nothing but these three numbers,
+## so a game is the same however many others are played.
+rollOf(seed: I64, number: I64, index: I64) → Roll ←
+  key ← random.derive(random.derive(random.key(seed), number), index)
+  (die(random.derive(key, 1)), die(random.derive(key, 2)))
+
+playNumber(seed: I64, number: I64) → Game ← play(index ↦ rollOf(seed, number, index))
+
+## The games 1 to `games`.
+simulate(seed: I64, games: I64) → Array Game ← map(1..=games, number ↦ playNumber(seed, number))
+
+# What is printed
+
+row(name: String, value: String) → String ← f"{padEnd(name, 15, ' ')}{value}"
+
+percent(part: I64, whole: I64) → String ← f"{formatFixed(part × 100 ÷ whole, 1)}%"
+
+report(games: Array Game) → String
+  requires ¬isEmpty(games)
+  ←
+  turns ← map(games, game ↦ game.turn)
+  wins ← count(turns, isPlayerOne)
+  sums ← flatMap(games, game ↦ map(game.moves, move ↦ sumOf(move.roll)))
+  times ← frequencies(sums)
+  shares ← map(2..=12, wanted ↦ f"{wanted}: {percent(getOr(times[wanted], 0), length(sums))}")
+  join([
+    row("games", f"{length(games)}"),
+    row("player one", percent(wins, length(games))),
+    row("turns", f"{formatFixed(sum(turns) ÷ length(turns), 2)} on average"),
+    row("longest", f"{must(max(turns))} turns"),
+    row("sums rolled", join(shares, "  "))
+  ], "\n")
+
+playerName(turn: I64) → String ← if isPlayerOne(turn) then "one" else "two"
+
+moveLine(move: Move) → String ←
+  (a, b) ← move.roll
+  landed ← move.from + a + b
+  way ←
+    if move.doubles = lastDouble then f"stays on {move.from}, third double"
+    else if move.to = landed then f"{move.from} to {landed}"
+    else f"{move.from} to {landed}, back to {move.to}"
+  f"{padStart(f"{move.turn}", 4, ' ')}  {padEnd(playerName(move.turn), 6, ' ')}  {a} + {b}  {way}"
+
+## A finished game, one line for each roll.
+describe(game: Game) → Array String ←
+  ["turn  player  dice   fields",
+   ..map(game.moves, moveLine),
+   f"player {playerName(game.turn)} wins in turn {game.turn}"]
+
+## All rolls and positions of one game, to check it by hand. The first game has the number 1.
+pub replay(seed: I64, number: I64) → String ←
+  join([f"game {number}, seed {seed}", ..describe(playNumber(seed, number))], "\n")
+
+# The command
+
+type Options ← ⟨games: I64, seed: Option I64⟩
+
+usage ← "usage: dice GAMES [--seed SEED]"
+
+parseGames(word: String) → Result I64 String ←
+  match I64.parse(word)
+    Ok(n) if n ≥ 1 → Ok(n)
+    _ → Err(f"\"{word}\" is not a number of games, 1 or more\n{usage}")
+
+parseSeed(word: String) → Result I64 String ←
+  mapErr(I64.parse(word), _ ↦ f"the seed \"{word}\" is not a whole number\n{usage}")
+
+parseArgs(given: Array String) → Result Options String ←
+  match given
+    [games] → Ok(⟨games: parseGames(games)?, seed: None⟩)
+    [games, "--seed", seed] → Ok(⟨games: parseGames(games)?, seed: Some(parseSeed(seed)?)⟩)
+    ["--seed", seed, games] → Ok(⟨games: parseGames(games)?, seed: Some(parseSeed(seed)?)⟩)
+    _ → Err(usage)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, random, stdout
+  ←
+  options ← mapErr(parseArgs(cli.args()), why ↦ cli.exit(2, why))?
+  seed ←
+    match options.seed
+      Some(chosen) → chosen
+      None →
+        key ← context(random.systemSeed(), "choosing a seed") → mapErr(why ↦ cli.exit(1, why))?
+        # A key cannot be typed after --seed, so it only draws a number that can.
+        drawn ← random.uniformI64(key, 0, 1000000000)
+        io.print(row("seed", f"{drawn}"))?
+        drawn
+  io.print(report(simulate(seed, options.games)))
+
+# Tests of the rules, with chosen rolls
+
+## The turn of each roll, and the field where its player stands after it.
+path(rolls: Array Roll) → Array (I64, I64) ←
+  game ← fold(rolls, start, step)
+  map(game.moves, move ↦ (move.turn, move.to))
+
+## The game with these rolls. It stops the program if they do not reach the end.
+playRolls(rolls: Array Roll) → Game ← play(index ↦ rolls[index])
+
+test path
+  "the players take turns": [(1, 2), (3, 4), (2, 4)] ⇒ [(1, 3), (2, 7), (3, 9)]
+  "a double rolls again": [(2, 2), (1, 2), (3, 4)] ⇒ [(1, 4), (1, 7), (2, 7)]
+  "two doubles, then the turn ends": [(2, 2), (1, 1), (1, 2), (3, 4)] ⇒ [(1, 4), (1, 6), (1, 9), (2, 7)]
+  "the third double does not move": [(1, 1), (2, 2), (3, 3), (1, 2)] ⇒ [(1, 2), (1, 6), (1, 6), (2, 3)]
+  "doubles count anew in each turn": [(1, 1), (1, 2), (2, 2), (1, 1), (1, 2), (3, 3), (1, 2)] ⇒ [
+    (1, 2), (1, 5), (2, 4), (2, 6), (2, 9), (3, 11), (3, 14)]
+  "13 goes back to 8": [(5, 5), (1, 2), (3, 4)] ⇒ [(1, 10), (1, 8), (2, 7)]
+  "13 in the middle of a turn": [(1, 2), (1, 3), (5, 5), (1, 2)] ⇒ [(1, 3), (2, 4), (3, 8), (3, 11)]
+  "27 goes back to 22": [(5, 5), (4, 4), (4, 5)] ⇒ [(1, 10), (1, 18), (1, 22)]
+  "14 is no trap": [(5, 5), (1, 3)] ⇒ [(1, 10), (1, 14)]
+  "no win with the third double": [(6, 6), (6, 6), (5, 6), (1, 2), (1, 1), (1, 1), (1, 1), (1, 2)] ⇒ [
+    (1, 12), (1, 24), (1, 35), (2, 3), (3, 37), (3, 39), (3, 39), (4, 6)]
+
+test "exactly 40 wins at once"
+  game ← playRolls([(6, 6), (6, 6), (5, 6), (1, 2), (2, 3), (1, 2)])
+  assert length(game.moves) = 5
+  assert game.here = 40
+  assert game.turn = 3
+
+test "beyond 40 wins at once, also with a double"
+  game ← playRolls([(6, 6), (6, 6), (5, 6), (1, 2), (4, 4), (1, 2)])
+  assert length(game.moves) = 5
+  assert game.here = 43
+  assert game.turn = 3
+
+test "a game as text"
+  game ← playRolls([(5, 5), (1, 2), (1, 1), (1, 1), (1, 1), (6, 6), (6, 6), (4, 5)])
+  assert describe(game) = [
+    "turn  player  dice   fields",
+    "   1  one     5 + 5  0 to 10",
+    "   1  one     1 + 2  10 to 13, back to 8",
+    "   2  two     1 + 1  0 to 2",
+    "   2  two     1 + 1  2 to 4",
+    "   2  two     1 + 1  stays on 4, third double",
+    "   3  one     6 + 6  8 to 20",
+    "   3  one     6 + 6  20 to 32",
+    "   3  one     4 + 5  32 to 41",
+    "player one wins in turn 3"
+  ]
+
+test "the report of two games"
+  one ← playRolls([(6, 6), (6, 6), (5, 6), (1, 2), (2, 3)])
+  two ← playRolls([(1, 2), (6, 6), (6, 6), (5, 6), (1, 2), (2, 3)])
+  assert lines(report([one, two])) = [
+    "games          2",
+    "player one     50.0%",
+    "turns          3.50 on average",
+    "longest        4 turns",
+    "sums rolled    2: 0.0%  3: 27.3%  4: 0.0%  5: 18.2%  6: 0.0%  7: 0.0%  8: 0.0%  9: 0.0%  10: 0.0%  11: 18.2%  12: 36.4%"
+  ]
+
+test parseArgs
+  "without a seed": ["10000"] ⇒ Ok(⟨games: 10000, seed: None⟩)
+  "with a seed": ["10000", "--seed", "42"] ⇒ Ok(⟨games: 10000, seed: Some(42)⟩)
+  "the seed first": ["--seed", "42", "10000"] ⇒ Ok(⟨games: 10000, seed: Some(42)⟩)
+  "nothing": [] ⇒ Err(usage)
+
+test "what the command refuses"
+  assert parseArgs(["0"]) is Err(_)
+  assert parseArgs(["many"]) is Err(_)
+  assert parseArgs(["10", "--seed"]) is Err(_)
+  assert parseArgs(["10", "--seed", "x"]) is Err(_)
+
+# Tests of the dice
+
+test "the dice are fair"
+  # The seed is fixed, so this gives the same result each time. The limits are more than six standard deviations wide.
+  rolls ← flatMap(1..=200, number ↦ map(0..<300, index ↦ rollOf(42, number, index)))
+  sides ← flatMap(rolls, ((a, b)) ↦ [a, b])
+  sixth ← 1 ÷ 6
+  assert all(sides, side ↦ 1 ≤ side ≤ 6)
+  for wanted in 1..=6
+    assert count(sides, side ↦ side = wanted) ÷ length(sides) = sixth ± 0.01
+  assert sum(sides) ÷ length(sides) = 3.5 ± 0.05
+  assert count(rolls, ((a, b)) ↦ a = b) ÷ length(rolls) = sixth ± 0.01
+
+test "each game has rolls of its own"
+  assert length(distinct(simulate(42, 20))) = 20
+
+test "a replay shows the game of the simulation"
+  games ← simulate(42, 5)
+  assert lines(replay(42, 5)) = ["game 5, seed 42", ..describe(games[4])]
+
+property "a game is the same however many are played"
+  for seed: I64, few: I64[1..=20], more: I64[1..=20]
+    assert take(simulate(seed, few + more), few) = simulate(seed, few)
+
+property "a game ends with the first field from 40 on, and nobody stays on a trap"
+  for seed: I64, number: I64
+    game ← playNumber(seed, number)
+    assert game.here ≥ goal
+    assert all(dropLast(game.moves, 1), move ↦ move.to < goal)
+    assert all(game.moves, move ↦ move.to ∉ traps)
+
+property "a turn has at most three rolls, and all but the last are doubles"
+  for seed: I64, number: I64
+    game ← playNumber(seed, number)
+    turns ← map(chunkBy(game.moves, move ↦ move.turn), ((_, moves)) ↦ moves)
+    assert all(turns, moves ↦ length(moves) ≤ 3)
+    assert all(turns, moves ↦ all(dropLast(moves, 1), move ↦ move.doubles > 0))

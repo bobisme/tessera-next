@@ -1,5 +1,5 @@
 # The library, in Tessera. A body that is a lone ? is in the runtime, or the compiler knows it.
-# Only what the trial needs.
+# Only what the programs in programs/ need so far.
 
 type Option a ← None | Some(a)
 type Result a e ← Ok(a) | Err(e)

@@ -1,0 +1,183 @@
+== ≤ is <
+src/clif.ml
+--   | ILessEqual -> Some ("icmp sle", false)
+++   | ILessEqual -> Some ("icmp slt", false)
+
+== overflow of - without a sign
+src/clif.ml
+--           let name, sign = match op with CAdd -> ("sadd", "+") | CSub -> ("ssub", "-") | CMul -> ("smul", "×") in
+++           let name, sign = match op with CAdd -> ("sadd", "+") | CSub -> ("usub", "-") | CMul -> ("smul", "×") in
+
+== a loop mixes up its arguments
+src/clif.ml
+--             line s "jump %s(%s)" s.loop arguments;
+++             line s "jump %s(%s)" s.loop (String.concat ", " (List.rev vs));
+
+== the last items of a pattern
+src/lower.ml
+--           let from_end i = C.Op (C.ISub, [ length; C.Int (Int64.of_int (a - i)) ]) in
+++           let from_end i = C.Op (C.ISub, [ length; C.Int (Int64.of_int (a - i + 1)) ]) in
+
+== a guard is forgotten
+src/lower.ml
+--             | (arm : arm) :: rest ->
+--                 let always = arm.guard = None && (match arm.pattern.p with PAny | PName _ -> true | _ -> rest = []) in
+++             | (arm : arm) :: rest ->
+++                 let always = (match arm.pattern.p with PAny | PName _ -> true | _ -> rest = []) in
+
+== a guard counts as covering
+src/check.ml
+--             (List.filter_map (fun (a : T.arm) -> if a.guard = None then Some a.pattern else None) arms));
+++             (List.filter_map (fun (a : T.arm) -> if true then Some a.pattern else None) arms));
+
+== sorting does not keep equal items in order
+lib/prelude.tes
+--   else if order(left[i], right[j]) ≤ 0 then Array.merge(left, right, order, i + 1, j, push(out, left[i]))
+++   else if order(left[i], right[j]) < 0 then Array.merge(left, right, order, i + 1, j, push(out, left[i]))
+
+== // of an exact division below zero
+lib/prelude.tes
+--   if (a < 0) = (b < 0) ∨ cut × b = a then cut else cut - 1
+++   if (a < 0) = (b < 0) then cut else cut - 1
+
+== lines gives one too many
+lib/prelude.tes
+--   if i = end then (if start = end then out else push(out, String.byteSlice(text, start, end)))
+--   else if String.byteAt(text, i) = 10 then
+++   if i = end then (push(out, String.byteSlice(text, start, end)))
+++   else if String.byteAt(text, i) = 10 then
+
+== small decimals in the evaluator
+src/eval.ml
+--       if exponent < -4 || exponent >= 16 then
+++       if exponent < -5 || exponent >= 16 then
+
+== handed on although it is still needed
+src/memory.ml
+--             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+
+== handed on twice in one call
+src/memory.ml
+--             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) then (S.add v moved, more)
+
+== handed on and looked at in one call
+src/memory.ml
+--             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (S.mem v after)) && not (S.mem v moved) then (S.add v moved, more)
+
+== not dropped behind its last use
+src/memory.ml
+--       Let (v, e, drops behind (Var v))
+++       Let (v, e, Var v)
+
+== taken apart while a part is still looked at
+src/memory.ml
+--           if S.mem x env.own && (not (S.mem x after)) && only_parts && (not others_look) && (taken || again) then (
+++           if S.mem x env.own && (not (S.mem x after)) && only_parts && not (false && others_look) && (taken || again) then (
+
+== taken apart although it is needed whole
+src/memory.ml
+--           if S.mem x env.own && (not (S.mem x after)) && only_parts && (not others_look) && (taken || again) then (
+++           if S.mem x env.own && (not (S.mem x after)) && (only_parts || true) && (not others_look) && (taken || again) then (
+
+== calls in the last place leave something behind
+src/memory.ml
+--     if not (Hashtbl.mem by_address f.name) then last body
+++     ignore last
+
+== a jump finds an object taken apart
+src/memory.ml
+--       let needed = S.union b.uses (S.map (fun c -> code (c / 128) whole) b.uses) in
+++       let needed = b.uses in
+
+== memory that nobody used again is lost
+src/memory.ml
+--       drops dead (releases unused (piece t env after node))
+++       drops dead (releases (List.filter (fun _ -> false) unused) (piece t env after node))
+
+== a borrowed value is given away
+src/memory.ml
+--       if S.mem v env.own && not (S.mem v after) then Var v else Dup (v, drops (S.diff env.own after) (Var v))
+++       if S.mem v env.own && not (S.mem v after) then Var v else (drops (S.diff env.own after) (Var v))
+
+== the wrong parameter is taken over
+src/memory.ml
+--           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && again) then take f.name i)
+++           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && again) then take f.name 0)
+
+== parts of a shared object are not counted
+src/clif.ml
+--       List.iter (fun (i, _, part) -> if is_ref layout i then dup s part) loaded;
+++       ignore loaded;
+
+== the other parts are never freed
+src/clif.ml
+--         if is_ref layout i && not (List.mem_assoc i parts) then
+++         if false && is_ref layout i && not (List.mem_assoc i parts) then
+
+== memory used again keeps the old layout
+src/clif.ml
+--           line s "store notrap aligned %s, %s-8" (compute s "iconst.i64 %Ld" (header 1L (object_layout layout))) memory;
+++           
+
+== a constant is given away
+src/clif.ml
+--       if kind = Ref then dup s value;
+++ 
+
+== an append writes over the items of others
+backend/runtime/src/lib.rs
+--         if used != before + length || used + more > *held as usize {
+++         if used + more > *held as usize {
+
+== copied items are not counted
+backend/runtime/src/lib.rs
+--         if references {
+--             for item in old {
+--                 dup(*item as *const Word)
+--             }
+--         }
+++ 
+
+== an item is replaced in an array of others
+backend/runtime/src/lib.rs
+--     unsafe {
+--         let array = own(array);
+--         let place = (*array.add(1) as *mut Word).add(index as usize);
+--         if layout(*array.add(2) as *const Word) & 4 != 0 {
+++     unsafe {
+++         let place = (*array.add(1) as *mut Word).add(index as usize);
+++         if layout(*array.add(2) as *const Word) & 4 != 0 {
+
+== the replaced item is never freed
+backend/runtime/src/lib.rs
+--             tes_drop(*place as *mut Word)
+++ 
+
+== appended items are not counted
+backend/runtime/src/lib.rs
+--         if references {
+--             for item in more {
+--                 dup(*item as *const Word)
+--             }
+--         }
+++ 
+
+== the items of an array are never freed
+backend/runtime/src/memory.rs
+--                 ARRAY => down(*object.add(2)),
+++                 ARRAY => {}
+
+== freed memory goes into the wrong list
+backend/runtime/src/memory.rs
+--             let class = bytes.div_ceil(STEP);
+--             *start = *FREE.get_unchecked(class) as Word;
+++             let class = bytes / STEP + 2;
+++             *start = *FREE.get_unchecked(class) as Word;
+
+== the order of tuples
+src/lower.ml
+--                 bind s (compare s ty (C.Part (a, i, layout)) (C.Part (b, i, layout))) (fun found ->
+++                 bind s (compare s ty (C.Part (b, i, layout)) (C.Part (a, i, layout))) (fun found ->

@@ -1,0 +1,237 @@
+# What did we sell in each city?
+#
+#     tessera build program.tes -o sales
+#     ./sales orders.csv 2026-03
+#
+# The amounts are added up as they stand in the table. The column `currency` is not looked at.
+
+use std.cli
+use std.date (Date)
+use std.fs
+use std.io
+
+# What the table contains
+
+## The cells that the report needs, under the names of their columns. All other columns are ignored.
+## The rules are checked for each line of the table, so a broken one is reported with its line.
+type Order ← ⟨day: Date, city: String, amount: F64, rep: String, returned: Option Date⟩
+  requires ¬isBlank(city)
+  requires ¬isBlank(rep)
+  requires hasCents(amount)
+
+## An order that counts. The city is one of `shops`, or `elsewhere`.
+type Sale ← ⟨city: String, cents: I64, rep: String⟩
+
+shops ← ["Bergen", "Oslo", "Tromsø"]
+elsewhere ← "other"
+
+## Whether an amount has at most two decimals.
+hasCents(amount: F64) → Bool ← amount × 100 = F64.from(round(amount × 100)) ± 0.0001
+
+parseTable(text: String) → Result (Array Order) String ←
+  # Without this column every order would look as if nobody had sent it back.
+  columns ← getOr(first(lines(text)), "")
+  okIf(contains(columns, "returned"), "there is no column returned")?
+  mapErr((Array Order).fromCsv(text), why ↦ f"{why}")
+
+isMonth(text: String) → Bool ← isOk(Date.parse(f"{text}-01"))
+
+placeOf(city: String) → String ← if city ∈ shops then city else elsewhere
+
+toSale(order: Order) → Sale ←
+  ⟨city: placeOf(order.city), cents: round(order.amount × 100), rep: order.rep⟩
+
+## The orders of a month, such as "2026-03", that were not sent back.
+salesOf(orders: Array Order, month: String) → Array Sale ←
+  orders
+    → filter(order ↦ isNone(order.returned) ∧ startsWith(f"{order.day}", f"{month}-"))
+    → map(toSale)
+
+# The numbers of the report
+
+## `average` is in whole units of money, `share` goes from 0 to 1.
+type CityRow ← ⟨city: String, orders: I64, cents: I64, average: F64, share: F64⟩
+
+totalCents(sales: Array Sale) → I64 ← sum(map(sales, sale ↦ sale.cents))
+
+## The row of one city. `total` is that of all cities.
+cityRow(city: String, sales: Array Sale, total: I64) → CityRow ←
+  orders ← length(sales)
+  cents ← totalCents(sales)
+  share ← if total = 0 then 0.0 else cents ÷ total
+  ⟨city, orders, cents, average: cents ÷ orders ÷ 100, share⟩
+
+## The highest total comes first, equal ones by name, and `elsewhere` is always last.
+cityRows(sales: Array Sale) → Array CityRow ←
+  total ← totalCents(sales)
+  rows ← entries(groupBy(sales, sale ↦ sale.city)) → map(((city, own)) ↦ cityRow(city, own, total))
+  (others, shopRows) ← partition(rows, row ↦ row.city = elsewhere)
+  [..sortBy(shopRows, row ↦ (descending(row.cents), row.city)), ..others]
+
+## Everybody with the highest number of orders, by name, and this number.
+busiest(sales: Array Sale) → (Array String, I64) ←
+  counts ← frequencies(map(sales, sale ↦ sale.rep))
+  most ← getOr(max(values(counts)), 0)
+  names ← keys(counts) → filter(name ↦ counts[name] = Some(most)) → sort
+  (names, most)
+
+# The report as text
+
+widest(texts: Array String) → I64 ← getOr(max(map(texts, length)), 0)
+
+alignRight(texts: Array String) → Array String ←
+  width ← widest(texts)
+  map(texts, text ↦ padStart(text, width, ' '))
+
+tableLines(rows: Array CityRow) → Array String ←
+  cities ← map(rows, row ↦ row.city)
+  width ← widest(cities)
+  orders ← alignRight(map(rows, row ↦ f"{row.orders}"))
+  totals ← alignRight(map(rows, row ↦ formatFixed(row.cents ÷ 100, 2)))
+  averages ← alignRight(map(rows, row ↦ formatFixed(row.average, 2)))
+  shares ← alignRight(map(rows, row ↦ formatFixed(row.share × 100, 1)))
+  map(enumerate(cities), ((i, city)) ↦
+    f"{padEnd(city, width, ' ')}   {orders[i]} orders   {totals[i]}   average {averages[i]}   {shares[i]}%")
+
+report(orders: Array Order, month: String) → String ←
+  sales ← salesOf(orders, month)
+  if isEmpty(sales) then f"no orders in {month}"
+  else
+    (names, most) ← busiest(sales)
+    join([..tableLines(cityRows(sales)), f"most orders: {join(names, ", ")} ({most})"], "\n")
+
+# The command
+
+loadOrders(path: String) → Result (Array Order) String
+  uses fs.read
+  ←
+  text ← context(fs.readText(path), f"reading {path}")?
+  context(parseTable(text), path)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  match cli.args()
+    [path, month] if isMonth(month) →
+      orders ← mapErr(loadOrders(path), why ↦ cli.exit(1, why))?
+      io.print(report(orders, month))
+    [_, month] → Err(cli.exit(2, f"\"{month}\" is not a month such as 2026-03"))
+    _ → Err(cli.exit(2, "usage: sales TABLE MONTH, such as: sales orders.csv 2026-03"))
+
+# Tests
+
+header ← "Order no,day,city,amount,currency,rep,returned,note"
+
+## The table of the request.
+sample ← join([
+  header,
+  "1001,2026-03-02,Bergen,120.50,EUR,ida,,",
+  "1002,2026-03-02,Oslo,80,EUR,tom,,\"late, twice\"",
+  "1003,2026-03-03,Bergen,99.50,EUR,ida,,",
+  "1004,2026-04-01,Oslo,240.25,EUR,kim,,gift",
+  "1005,2026-03-09,Voss,60,EUR,kim,2026-03-20,"], "\n")
+
+sold(city: String, cents: I64, rep: String) → Sale ← ⟨city, cents, rep⟩
+
+test "the report of the request"
+  assert report(must(parseTable(sample)), "2026-03") = join([
+    "Bergen   2 orders   220.00   average 110.00   73.3%",
+    "Oslo     1 orders    80.00   average  80.00   26.7%",
+    "most orders: ida (2)"], "\n")
+
+test "another month, and one without orders"
+  orders ← must(parseTable(sample))
+  assert report(orders, "2026-04") = "Oslo   1 orders   240.25   average 240.25   100.0%\nmost orders: kim (1)"
+  assert report(orders, "2026-02") = "no orders in 2026-02"
+
+test "a month in which everything was sent back has no orders"
+  orders ← must(parseTable(f"{header}\n1005,2026-03-09,Voss,60,EUR,kim,2026-04-20,"))
+  assert report(orders, "2026-03") = "no orders in 2026-03"
+
+test "columns may move, and new ones do not matter"
+  orders ← must(parseTable("rep,color,returned,amount,city,day\nida,red,,12.30,Voss,2026-03-31"))
+  assert salesOf(orders, "2026-03") = [sold("other", 1230, "ida")]
+
+test "averages and shares as numbers"
+  rows ← cityRows([sold("Oslo", 8000, "tom"), sold("Bergen", 12050, "ida"), sold("Bergen", 9950, "ida")])
+  assert map(rows, row ↦ (row.city, row.orders, row.cents)) = [("Bergen", 2, 22000), ("Oslo", 1, 8000)]
+  assert map(rows, row ↦ row.average) = [110.0, 80.0] ± 0.0001
+  assert map(rows, row ↦ row.share) = [0.73333, 0.26667] ± 0.0001
+
+test "an average that is no whole number of cents"
+  rows ← cityRows([sold("Oslo", 100, "tom"), sold("Oslo", 100, "tom"), sold("Oslo", 101, "tom")])
+  assert map(rows, row ↦ row.average) = [1.00333] ± 0.0001
+
+test "orders for nothing have a share of 0"
+  assert map(cityRows([sold("Oslo", 0, "tom")]), row ↦ row.share) = [0.0] ± 0.0001
+
+test "other comes last, equal totals by name"
+  rows ← cityRows([sold("other", 90000, "kim"), sold("Tromsø", 500, "ida"), sold("Oslo", 500, "ida")])
+  assert map(rows, row ↦ row.city) = ["Oslo", "Tromsø", "other"]
+
+test "columns stay aligned"
+  rows ← cityRows([..Array.repeat(10, sold("Tromsø", 100000, "ida")), sold("other", 5000, "kim")])
+  assert tableLines(rows) = [
+    "Tromsø   10 orders   10000.00   average 1000.00   99.5%",
+    "other     1 orders      50.00   average   50.00    0.5%"]
+
+test placeOf
+  "a shop": "Tromsø" ⇒ "Tromsø"
+  "no shop": "Voss" ⇒ "other"
+
+test busiest
+  "one": [sold("Oslo", 1, "tom"), sold("Oslo", 1, "ida"), sold("Bergen", 1, "tom")] ⇒ (["tom"], 2)
+  "several, by name": [sold("Oslo", 1, "tom"), sold("Oslo", 1, "ida")] ⇒ (["ida", "tom"], 1)
+
+test isMonth
+  "good": "2026-03" ⇒ true
+  "no such month": "2026-13" ⇒ false
+  "one digit": "2026-3" ⇒ false
+  "a day": "2026-03-01" ⇒ false
+
+test hasCents
+  "whole": 80.0 ⇒ true
+  "cents": 240.25 ⇒ true
+  "a tenth of a cent": 1.005 ⇒ false
+
+## Whether this row, as the third line of a table, is refused with the number of its line.
+isRefused(row: String) → Bool ←
+  parseTable(f"{header}\n1001,2026-03-02,Bergen,120.50,EUR,ida,,\n{row}") is Err(why) ∧ contains(why, "line 3")
+
+test isRefused
+  "good": "1002,2026-03-02,Oslo,80,EUR,tom,," ⇒ false
+  "amount": "1002,2026-03-02,Oslo,8O,EUR,tom,," ⇒ true
+  "no amount": "1002,2026-03-02,Oslo,,EUR,tom,," ⇒ true
+  "too many decimals": "1002,2026-03-02,Oslo,80.125,EUR,tom,," ⇒ true
+  "day": "1002,2026-02-30,Oslo,80,EUR,tom,," ⇒ true
+  "day of return": "1002,2026-03-02,Oslo,80,EUR,tom,yes," ⇒ true
+  "no city": "1002,2026-03-02,,80,EUR,tom,," ⇒ true
+  "nobody": "1002,2026-03-02,Oslo,80,EUR,,," ⇒ true
+
+test parseTable
+  "no column for returned orders": "day,city,amount,rep\n2026-03-02,Oslo,80,tom" ⇒ Err("there is no column returned")
+
+places ← [..shops, elsewhere]
+
+property "no order gets lost, and the shares add up to 1"
+  for picks: Array (I64[0..=3], I64[1..=100000])
+    sales ← map(picks, ((place, cents)) ↦ sold(places[place], cents, "ida"))
+    rows ← cityRows(sales)
+    wanted ← if isEmpty(sales) then 0.0 else 1.0
+    assert sum(map(rows, row ↦ row.orders)) = length(sales)
+    assert sum(map(rows, row ↦ row.cents)) = totalCents(sales)
+    assert sum(map(rows, row ↦ row.share)) = wanted ± 0.000001
+
+property "the totals of the shops go down, and other is last"
+  for picks: Array (I64[0..=3], I64[1..=100000])
+    rows ← cityRows(map(picks, ((place, cents)) ↦ sold(places[place], cents, "ida")))
+    totals ← rows → filter(row ↦ row.city ≠ elsewhere) → map(row ↦ row.cents)
+    assert totals = reverse(sort(totals))
+    assert all(dropLast(rows, 1), row ↦ row.city ≠ elsewhere)
+
+property "the busiest people have the highest number of orders"
+  for reps: Array (I64[1..=5])
+    sales ← map(reps, rep ↦ sold("Oslo", 100, f"rep {rep}"))
+    (names, most) ← busiest(sales)
+    assert all(1..=5, rep ↦ count(reps, r ↦ r = rep) ≤ most)
+    assert all(names, name ↦ count(sales, sale ↦ sale.rep = name) = most)

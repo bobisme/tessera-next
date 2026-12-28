@@ -1,0 +1,34 @@
+use self.amounts (Amount)
+
+## One unit of the currency `from` is worth `factor` units of the currency `to`.
+pub type Rate ← ⟨from: String, to: String, factor: F64⟩
+  requires factor > 0.0
+
+  ## The way back: from EUR to USD becomes from USD to EUR.
+  pub inverse(rate: Rate) → Rate ← ⟨from: rate.to, to: rate.from, factor: 1.0 ÷ rate.factor⟩
+
+## Changes the currency, rounded to a cent. An amount that is not in the currency `rate.from` is an error.
+pub exchange(amount: Amount, rate: Rate) → Result Amount String ←
+  okIf(amount.currency = rate.from,
+    f"the rate leads from {rate.from} to {rate.to}, but the amount is in {amount.currency}")?
+  Ok(⟨cents: round(F64.from(amount.cents) × rate.factor), currency: rate.to⟩)
+
+test exchange
+  "from the right currency": ⟨cents: 1250, currency: "EUR"⟩, ⟨from: "EUR", to: "USD", factor: 1.08⟩ ⇒ Ok(⟨cents: 1350, currency: "USD"⟩)
+
+test "a rate for another currency, or the wrong way around, is an error"
+  toDollars: Rate ← ⟨from: "EUR", to: "USD", factor: 1.08⟩
+  crowns ← exchange(⟨cents: 1250, currency: "SEK"⟩, toDollars)
+  assert crowns = Err("the rate leads from EUR to USD, but the amount is in SEK")
+  wrongWay ← exchange(⟨cents: 1250, currency: "EUR"⟩, inverse(toDollars))
+  assert wrongWay = Err("the rate leads from USD to EUR, but the amount is in EUR")
+
+test "a rate is above zero"
+  assert Rate.make(⟨from: "EUR", to: "USD", factor: 0.0⟩) is Err(_)
+
+property "there and back again is the same amount, except for a cent of rounding"
+  for cents: I64[0..=1000000], hundredths: I64[100..=10000]
+    there ← must(Rate.make(⟨from: "EUR", to: "SEK", factor: hundredths ÷ 100⟩))
+    crowns ← must(exchange(⟨cents, currency: "EUR"⟩, there))
+    back ← must(exchange(crowns, inverse(there)))
+    assert back.currency = "EUR" ∧ abs(back.cents - cents) ≤ 1

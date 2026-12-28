@@ -1,0 +1,39 @@
+use self.rates (Rate)
+use std.date (Date)
+use std.http
+use std.url
+
+## What the server answers: what one unit of `base` is worth in other currencies, and the day the rates are from.
+pub type Rates ← ⟨base: String, day: Date, rates: Dict String F64⟩
+  ## The rate from the base to another currency. For the other direction take `inverse` of it.
+  pub rateTo(rates: Rates, currency: String) → Result Rate String ←
+    factor ←
+      if currency = rates.base then 1.0
+      else okOr(rates.rates[currency], f"no rate from {rates.base} to {currency}")?
+    context(Rate.make(⟨from: rates.base, to: currency, factor⟩), f"rate from {rates.base} to {currency}")
+
+## Today's rates for one unit of `base`, such as "EUR". The program picks the server, with `http.site(address)?`.
+pub todaysRates(site: http.Site, base: String) → Result Rates (http.Error | JsonError)
+  uses net
+  ←
+  # The address is the program's choice, so this package needs no permission. Keep it that way.
+  # The base is the one of the answer, not of the question: if the server sends another one, `exchange` notices it.
+  Rates.fromJson(http.get(site, f"/rates?base={url.encode(base)}")?)
+
+test "an answer of the server"
+  rates ← must(Rates.fromJson(
+    "{\"base\": \"EUR\", \"day\": \"2026-12-27\", \"rates\": {\"USD\": 1.08, \"SEK\": 11.2}, \"source\": \"a bank\"}"))
+  assert f"{rates.day}" = "2026-12-27"
+  dollars ← must(rateTo(rates, "USD"))
+  assert dollars.from = "EUR" ∧ dollars.to = "USD"
+  assert dollars.factor = 1.08 ± 0.0001
+
+test "the base itself, a missing rate and a rate that cannot be"
+  rates: Rates ← ⟨base: "EUR", day: must(Date.parse("2026-12-27")), rates: Dict.from([("XXX", 0.0)])⟩
+  same ← must(rateTo(rates, "EUR"))
+  assert same.factor = 1.0 ± 0.0001
+  assert rateTo(rates, "NOK") = Err("no rate from EUR to NOK")
+  assert rateTo(rates, "XXX") is Err(_)
+
+test "an answer that is not JSON"
+  assert Rates.fromJson("<html>") is Err(_)

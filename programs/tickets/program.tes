@@ -1,0 +1,213 @@
+# Which tickets need somebody now?
+#
+#     tickets tickets.json --today 2026-12-27 [--least high] [--label customer] [--json]
+
+use std.cli
+use std.date (Date)
+use std.fs
+use std.io
+
+# What the server sends
+
+type Priority ← Low as "low" < Normal as "normal" < High as "high" < Urgent as "urgent"
+type State ← Open as "open" | InProgress as "in-progress" | OnHold as "on-hold" | Closed as "closed"
+
+## One ticket. The server sends more fields; they are ignored.
+type Ticket ← ⟨id: I64, title: String, priority: Priority, state: State,
+  labels: Array String, opened: Date, assignee: Option String⟩
+
+## A word that is none of the cases above is an error that names its place.
+readTickets(text: String) → Result (Array Ticket) JsonError ← (Array Ticket).fromJson(text)
+
+## The word that the server uses for a priority or a state, such as `in-progress`.
+serverWord(value: a) → String
+  where toJson(a) → String
+  ← must(String.fromJson(toJson(value)))
+
+# The command line
+
+usage ← "usage: tickets FILE --today YYYY-MM-DD [--least PRIORITY] [--label LABEL] [--json]"
+
+## The words of the command line read so far.
+type Flags ← ⟨path: Option String ← None, today: Option Date ← None, least: Priority ← Normal,
+  label: Option String ← None, json: Bool ← false⟩
+
+## What the user asked for.
+type Request ← ⟨path: String, today: Date, least: Priority, label: Option String, json: Bool⟩
+
+readFlags(args: Array String, found: Flags) → Result Flags String ←
+  match args
+    [] → Ok(found)
+    ["--json", ..rest] → readFlags(rest, ⟨..found, json: true⟩)
+    ["--label", label, ..rest] → readFlags(rest, ⟨..found, label: Some(label)⟩)
+    ["--today", word, ..rest] →
+      today ← context(Date.parse(word), "--today")?
+      readFlags(rest, ⟨..found, today: Some(today)⟩)
+    ["--least", word, ..rest] →
+      # As JSON the word is read with the names that stand at the type.
+      least ← okOr(Priority.fromJson(toJson(word)), f"--least: \"{word}\" is not low, normal, high or urgent")?
+      readFlags(rest, ⟨..found, least⟩)
+    [flag] if flag ∈ ["--today", "--least", "--label"] → Err(f"{flag} needs a value")
+    [word, ..rest] →
+      okIf(¬startsWith(word, "-"), f"unknown option {word}")?
+      okIf(isNone(found.path), f"only one file can be read, not also {word}")?
+      readFlags(rest, ⟨..found, path: Some(word)⟩)
+
+readRequest(args: Array String) → Result Request String ←
+  flags ← readFlags(args, ⟨..⟩)?
+  path ← okOr(flags.path, "the file is missing")?
+  today ← okOr(flags.today, "--today is missing")?
+  Ok(⟨path, today, least: flags.least, label: flags.label, json: flags.json⟩)
+
+# Choosing and showing
+
+daysOpen(ticket: Ticket, today: Date) → I64 ← toDays(today) - toDays(ticket.opened)
+
+hasLabel(ticket: Ticket, label: Option String) → Bool ← match label
+  Some(wanted) → wanted ∈ ticket.labels
+  None → true
+
+## The tickets to show: the most urgent first, then the oldest, then the lower number.
+pick(tickets: Array Ticket, least: Priority, label: Option String) → Array Ticket ←
+  tickets
+    → filter(t ↦ t.state ≠ Closed ∧ t.priority ≥ least ∧ hasLabel(t, label))
+    → sortBy(t ↦ (descending(t.priority), t.opened, t.id))
+
+needsAlarm(ticket: Ticket, today: Date) → Bool ←
+  forgotten ← ticket.priority = Urgent ∧ isNone(ticket.assignee)
+  late ← ticket.priority ≥ High ∧ ticket.state ≠ OnHold ∧ daysOpen(ticket, today) > 14
+  forgotten ∨ late
+
+ticketLine(ticket: Ticket, today: Date) → String ←
+  alarm ← if needsAlarm(ticket, today) then "!" else ""
+  words ← f"{serverWord(ticket.priority)}, {serverWord(ticket.state)}, {daysOpen(ticket, today)} days"
+  f"{alarm}#{ticket.id} {words}, {getOr(ticket.assignee, "nobody")}: {ticket.title}"
+
+## One ticket in the output of `--json`.
+type Row ← ⟨id: I64, priority: Priority, state: State, days: I64⟩
+
+toRow(ticket: Ticket, today: Date) → Row ←
+  ⟨id: ticket.id, priority: ticket.priority, state: ticket.state, days: daysOpen(ticket, today)⟩
+
+## The lines to print.
+report(tickets: Array Ticket, request: Request) → Array String ←
+  chosen ← pick(tickets, request.least, request.label)
+  if request.json then [toJson(map(chosen, ticket ↦ toRow(ticket, request.today)))]
+  else map(chosen, ticket ↦ ticketLine(ticket, request.today))
+
+load(path: String) → Result (Array Ticket) String
+  uses fs.read
+  ←
+  text ← context(fs.readText(path), f"reading {path}")?
+  context(readTickets(text), path)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  request ← mapErr(readRequest(cli.args()), why ↦ cli.exit(2, f"{why}\n{usage}"))?
+  tickets ← mapErr(load(request.path), why ↦ cli.exit(1, why))?
+  for line in report(tickets, request)
+    io.print(line)?
+  Ok(())
+
+# Tests
+
+day(text: String) → Date ← must(Date.parse(text))
+
+## The text of the request, with ' instead of " in the source.
+serverText ← replace(join([
+  "[{'id': 7, 'title': 'Login fails', 'priority': 'high', 'state': 'in-progress',",
+  "  'labels': ['auth', 'customer'], 'opened': '2026-12-01', 'assignee': 'ida', 'url': 'https://...'},",
+  " {'id': 9, 'title': 'Typo on the start page', 'priority': 'low', 'state': 'open',",
+  "  'labels': [], 'opened': '2026-12-20', 'url': 'https://...'}]"], "\n"), "'", "\"")
+
+login: Ticket ← ⟨id: 7, title: "Login fails", priority: High, state: InProgress,
+  labels: ["auth", "customer"], opened: day("2026-12-01"), assignee: Some("ida")⟩
+
+typo: Ticket ← ⟨id: 9, title: "Typo on the start page", priority: Low, state: Open,
+  labels: [], opened: day("2026-12-20"), assignee: None⟩
+
+test readTickets
+  "the text of the request": serverText ⇒ Ok([login, typo])
+  "no tickets": "[]" ⇒ Ok([])
+
+test "a word that the server never used is an error with its place"
+  priority ← context(readTickets(replace(serverText, "\"low\"", "\"critical\"")), "t.json")
+  assert priority is Err(why) ∧ startsWith(why, "t.json: ") ∧ contains(why, "[1].priority")
+  state ← context(readTickets(replace(serverText, "\"in-progress\"", "\"waiting\"")), "t.json")
+  assert state is Err(why) ∧ contains(why, "[0].state")
+
+test readRequest
+  "everything": ["t.json", "--today", "2026-12-27", "--least", "high", "--label", "customer", "--json"] ⇒ Ok(⟨path: "t.json", today: day("2026-12-27"), least: High, label: Some("customer"), json: true⟩)
+  "defaults, file last": ["--today", "2026-12-27", "t.json"] ⇒ Ok(⟨path: "t.json", today: day("2026-12-27"), least: Normal, label: None, json: false⟩)
+  "no file": ["--today", "2026-12-27"] ⇒ Err("the file is missing")
+  "no day": ["t.json"] ⇒ Err("--today is missing")
+  "no value": ["t.json", "--today"] ⇒ Err("--today needs a value")
+  "unknown priority": ["t.json", "--least", "hihg"] ⇒ Err("--least: \"hihg\" is not low, normal, high or urgent")
+  "unknown option": ["t.json", "--all"] ⇒ Err("unknown option --all")
+  "two files": ["a.json", "b.json"] ⇒ Err("only one file can be read, not also b.json")
+
+test "a day that does not exist"
+  assert readRequest(["t.json", "--today", "2026-02-30"]) is Err(why) ∧ startsWith(why, "--today: ")
+
+test needsAlarm
+  "high, 14 days": login, day("2026-12-15") ⇒ false
+  "high, 15 days": login, day("2026-12-16") ⇒ true
+  "high, 26 days, on hold": ⟨..login, state: OnHold⟩, day("2026-12-27") ⇒ false
+  "normal, 26 days": ⟨..login, priority: Normal⟩, day("2026-12-27") ⇒ false
+  "high, new, nobody": ⟨..login, assignee: None⟩, day("2026-12-01") ⇒ false
+  "urgent, new, somebody": ⟨..login, priority: Urgent⟩, day("2026-12-01") ⇒ false
+  "urgent, new, nobody": ⟨..login, priority: Urgent, assignee: None⟩, day("2026-12-01") ⇒ true
+  "urgent, on hold, nobody": ⟨..login, priority: Urgent, state: OnHold, assignee: None⟩, day("2026-12-01") ⇒ true
+
+test ticketLine
+  "somebody": login, day("2026-12-10") ⇒ "#7 high, in-progress, 9 days, ida: Login fails"
+  "nobody": typo, day("2026-12-27") ⇒ "#9 low, open, 7 days, nobody: Typo on the start page"
+  "alarm": login, day("2026-12-27") ⇒ "!#7 high, in-progress, 26 days, ida: Login fails"
+  "on hold": ⟨..login, state: OnHold⟩, day("2026-12-27") ⇒ "#7 high, on-hold, 26 days, ida: Login fails"
+
+test "which tickets, and in which order"
+  tickets ← [
+    ⟨..login, id: 5⟩,
+    ⟨..login, id: 4, priority: Normal, opened: day("2026-01-01")⟩,
+    ⟨..login, id: 3⟩,
+    ⟨..login, id: 8, opened: day("2026-11-30"), labels: []⟩,
+    ⟨..login, id: 2, priority: Urgent, opened: day("2026-12-26")⟩,
+    ⟨..login, id: 1, priority: Urgent, state: Closed⟩,
+    typo]
+  ids ← (least, label) ↦ map(pick(tickets, least, label), t ↦ t.id)
+  assert ids(Low, None) = [2, 8, 3, 5, 4, 9]
+  assert ids(Normal, None) = [2, 8, 3, 5, 4]
+  assert ids(High, Some("customer")) = [2, 3, 5]
+  assert ids(Low, Some("custom")) = []
+
+test "from the text of the server to the lines"
+  tickets ← must(readTickets(serverText))
+  shown ← options ↦ report(tickets, must(readRequest(["t.json", "--today", "2026-12-27", ..options])))
+  assert shown([]) = ["!#7 high, in-progress, 26 days, ida: Login fails"]
+  assert shown(["--least", "urgent"]) = []
+  assert shown(["--least", "low"]) = [
+    "!#7 high, in-progress, 26 days, ida: Login fails",
+    "#9 low, open, 7 days, nobody: Typo on the start page"]
+  # Without blanks, so that it does not matter where `toJson` puts them.
+  json ← map(shown(["--json"]), line ↦ replace(line, " ", ""))
+  assert json = [replace("[{'id':7,'priority':'high','state':'in-progress','days':26}]", "'", "\"")]
+  assert shown(["--json", "--label", "nobody has this"]) = ["[]"]
+
+property "only closed tickets are missing if every priority is wanted"
+  for tickets: Array Ticket
+    assert length(pick(tickets, Low, None)) + count(tickets, t ↦ t.state = Closed) = length(tickets)
+
+property "nothing closed, too low or without the label is shown"
+  for tickets: Array Ticket, least: Priority, label: String
+    assert all(pick(tickets, least, Some(label)), t ↦ t.state ≠ Closed ∧ t.priority ≥ least ∧ label ∈ t.labels)
+
+property "each ticket comes before the next one"
+  for tickets: Array Ticket
+    assert all(windows(pick(tickets, Low, None), 2), pair ↦
+      (pair[1].priority, pair[0].opened, pair[0].id) ≤ (pair[0].priority, pair[1].opened, pair[1].id))
+
+property "the word that is shown is the one that is read"
+  for priority: Priority, state: State
+    assert Priority.fromJson(toJson(serverWord(priority))) = Ok(priority)
+    assert State.fromJson(toJson(serverWord(state))) = Ok(state)

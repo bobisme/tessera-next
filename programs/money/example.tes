@@ -1,0 +1,28 @@
+# src/main.tes of a project that has money in its [dependencies].
+#   convert "12.50 EUR" USD
+# prints 13.50 USD if one euro is worth 1.08 dollars today.
+
+use money (Amount, exchange, todaysRates)
+use std.cli
+use std.http
+use std.io
+
+# The only server this program talks to. Put in your own.
+server ← "https://rates.example.com"
+
+converted(text: String, currency: String) → Result Amount String
+  uses net
+  ←
+  amount ← Amount.parse(text)?
+  site ← context(http.site(server), server)?
+  rates ← context(todaysRates(site, amount.currency), f"rates from {server}")?
+  exchange(amount, rateTo(rates, currency)?)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, net, stdout
+  ←
+  match cli.args()
+    [text, currency] →
+      result ← mapErr(converted(text, currency), why ↦ cli.exit(1, why))?
+      io.print(toText(result))
+    _ → Err(cli.exit(2, "usage: convert \"12.50 EUR\" USD"))
