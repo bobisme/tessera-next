@@ -1049,9 +1049,10 @@ let define world names functions ~library definition =
       [ T.Property { name = quoted name; draws; body = statements env body } ]
   | RecordType _ | CaseType _ | Alias _ | Use _ -> []
 
-(* All mistakes, one for each definition. *)
-let program ?(helpers = false) definitions =
-  let world =
+(* The library, checked: once, however many programs a process looks at. The tests look at hundreds. *)
+let library =
+  lazy
+    (let world =
     {
       table = Hashtbl.create 32;
       library = new_names ();
@@ -1061,7 +1062,7 @@ let program ?(helpers = false) definitions =
       open_constants = [];
       used = Hashtbl.create 4;
       imports = Hashtbl.create 4;
-      helpers;
+      helpers = false;
     }
   in
   List.iter
@@ -1071,6 +1072,26 @@ let program ?(helpers = false) definitions =
   let library = Parser.program ~library:true "library" Prelude_text.text in
   declare world world.library ~library:true library;
   List.iter (fun d -> ignore (define world world.library functions ~library:true d)) library;
+  (world, functions))
+
+(* All mistakes, one for each definition. *)
+let program ?(helpers = false) definitions =
+  let checked, functions = Lazy.force library in
+  (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
+  let functions = Hashtbl.copy functions in
+  let world =
+    {
+      table = Hashtbl.copy checked.table;
+      library = checked.library;
+      program = new_names ();
+      sources = Hashtbl.copy checked.sources;
+      done_constants = Hashtbl.copy checked.done_constants;
+      open_constants = [];
+      used = Hashtbl.create 4;
+      imports = Hashtbl.create 4;
+      helpers;
+    }
+  in
   declare world world.program ~library:false definitions;
   let mistakes = ref [] in
   let tests =

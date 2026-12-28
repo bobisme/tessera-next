@@ -280,6 +280,9 @@ let large () =
           check "an append to a list that a Dict still holds does not copy it" ~got:(all show o) ~wanted:"300000(code 0)")
 
 let () =
+  (* Before anything runs beside this process, so that the others do not check the library again. *)
+  let library () = Digest.to_hex (Digest.string (Marshal.to_string (Lazy.force Check.library) [])) in
+  let checked = library () in
   refused ();
   results ();
   large ();
@@ -299,6 +302,7 @@ let () =
   test_file "failing.tes" ~wanted:failing;
   run_file "../programs/birds/program.tes" birds_cases;
   collect ();
+  check "no program changes the checked library" ~got:(library ()) ~wanted:checked;
   remove folder;
   Results.forget_old ();
   Printf.printf "suite: %d checks passed, %d failed; %d of %d programs unchanged, not run again\n" !passed !failures !unchanged !programs;

@@ -296,3 +296,8 @@ src/lower.ml
 src/lower.ml
 --   | Show value when type_of value = Con ("String", []) -> lower env value
 ++   | Show value when type_of value = Con ("no text", []) -> lower env value
+
+== a program changes the checked library
+src/check.ml
+--       table = Hashtbl.copy checked.table;
+++       table = checked.table;

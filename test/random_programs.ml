@@ -1,7 +1,11 @@
 (* Random programs, run as native programs and in the evaluator. Both have to give the same text, or stop with the same
    message.
 
-   random_programs SEED COUNT. Each program holds 40 functions; the input says which one runs. *)
+   random_programs SEED COUNT. Each program holds 40 functions; the input says which of them run.
+
+   Starting a program is dear when several agents test at once (bn-mgr). So one start runs all functions that end well; the
+   evaluator says which ones do. If that goes wrong, each runs by itself, to find the one. With more than 60 programs each function
+   always gets a start of its own, so that no mistake can hide behind another one. *)
 
 open Tessera
 
@@ -183,7 +187,8 @@ let program size =
         Printf.sprintf "  \"%d\" →\n    value ← %s\n    f\"{value}\"" i call)
       (List.rev functions)
   in
-  let main = "main(input: String) → String ← match input\n" ^ String.concat "\n" cases ^ "\n  _ → \"none\"" in
+  let one = "one(input: String) → String ← match input\n" ^ String.concat "\n" cases ^ "\n  _ → \"none\"" in
+  let main = one ^ "\nmain(input: String) → String ← join(map(words(input), one), \"\\n\")" in
   head ^ String.concat "\n" lines ^ "\n" ^ main ^ "\n"
 
 let folder = Filename.temp_dir "tessera-random" ""
@@ -192,7 +197,7 @@ let setup = Results.setup ()
 let unchanged = 3
 
 (* The exit code: 0 if both agree on all functions; `unchanged` if so, and the native program did not have to run again. *)
-let one ~remember seed size =
+let one ~quick seed size =
   Random.init seed;
   let text = program size in
   let base = Filename.concat folder (string_of_int seed) in
@@ -208,50 +213,66 @@ let one ~remember seed size =
   | Error ((pos, message) :: _) -> bad (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
   | Error [] -> assert false
   | Ok program -> (
-      let inputs = List.init size string_of_int in
+      let single = List.map (fun input -> (input, Eval.run_main program input)) (List.init size string_of_int) in
+      let well, stop = List.partition (fun (_, (o : Eval.outcome)) -> o.code = 0) single in
+      let together =
+        let all separator what = String.concat separator (List.map what well) in
+        (all " " fst, { Eval.out = all "\n" (fun (_, (o : Eval.outcome)) -> o.out); err = ""; code = 0 })
+      in
+      let runs = if quick && List.length well > 1 then together :: stop else single in
       let text = Clif.program (Lower.run program) in
-      let key = Results.key ~setup ~text ~inputs in
-      let known = if remember then Results.find ~setup key else None in
-      match if known = None then Build.link_text text base with
-      | exception Build.Failed why ->
-          Results.failed ~setup None;
-          bad why
-      | () ->
-          let native input =
-            let usual = Build.execute ~input base [] in
-            (usual, Build.execute ~check:true ~input base [])
-          in
-          (* The evaluator always runs: what is known has to agree with it too. *)
-          let differs (input, (b, c)) =
-            let a = Eval.run_main program input in
-            if a = b && b = c then None
-            else
-              let show (o : Eval.outcome) = Printf.sprintf "%S %S code %d" o.out o.err o.code in
-              Some (Printf.sprintf "input %s\n  evaluator: %s\n  native:    %s\n  checked:   %s" input (show a) (show b) (show c))
-          in
-          let outcomes = match known with Some all -> List.map (fun o -> (o, o)) all | None -> List.map native inputs in
-          if known = None then Sys.remove base;
-          let usual = List.map fst outcomes in
-          match List.find_map differs (List.combine inputs outcomes) with
-          | Some why ->
-              Results.failed ~setup (Some (key, usual));
+      let key = Results.key ~setup ~text ~inputs:(List.map fst runs) in
+      match if quick then Results.find ~setup key else None with
+      | Some outcomes when outcomes = List.map snd runs -> unchanged
+      | _ -> (
+          match Build.link_text text base with
+          | exception Build.Failed why ->
+              Results.failed ~setup None;
               bad why
-          | None when known <> None -> unchanged
-          | None ->
-              ignore (Results.note_change (Printf.sprintf "seed %d" seed) key usual);
-              if remember then Results.passed key usual;
-              0)
+          | () ->
+              let native = Hashtbl.create size in
+              let differs (input, wanted) =
+                let usual = Build.execute ~input base [] in
+                let checked = Build.execute ~check:true ~input base [] in
+                Hashtbl.replace native input usual;
+                if wanted = usual && usual = checked then None
+                else
+                  let show (o : Eval.outcome) = Printf.sprintf "%S %S code %d" o.out o.err o.code in
+                  Some
+                    (Printf.sprintf "input %s\n  evaluator: %s\n  native:    %s\n  checked:   %s" input (show wanted) (show usual)
+                       (show checked))
+              in
+              let found =
+                match List.nth_opt (List.filter_map differs runs) 0 with
+                | Some why when runs != single -> (
+                    match List.find_map differs single with
+                    | Some why -> Some why
+                    | None -> Some ("each function by itself is right, but not one after the other in one start\n" ^ why))
+                | found -> found
+              in
+              Sys.remove base;
+              let outcomes = List.filter_map (fun (input, _) -> Hashtbl.find_opt native input) runs in
+              match found with
+              | Some why ->
+                  Results.failed ~setup (Some (key, outcomes));
+                  bad why
+              | None ->
+                  ignore (Results.note_change (Printf.sprintf "seed %d" seed) key outcomes);
+                  if quick then Results.passed key outcomes;
+                  0))
 
 let () =
   let first = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
   let size = 40 in
   let at_once = 16 in
   let failed = ref 0 and same = ref 0 in
+  (* Here, so that not every process below checks the library again. *)
+  ignore (Lazy.force Check.library);
   let wait () = match Unix.wait () with _, Unix.WEXITED 0 -> () | _, Unix.WEXITED 3 -> incr same | _ -> incr failed in
   for i = 0 to count - 1 do
     if i >= at_once then wait ();
     flush_all ();
-    if Unix.fork () = 0 then Unix._exit (one ~remember:(count <= 60) (first + i) size)
+    if Unix.fork () = 0 then Unix._exit (one ~quick:(count <= 60) (first + i) size)
   done;
   for _ = 1 to min count at_once do wait () done;
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
