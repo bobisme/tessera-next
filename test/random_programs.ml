@@ -188,8 +188,11 @@ let program size =
 
 let folder = Filename.temp_dir "tessera-random" ""
 
-(* The exit code: 0 if both agree on all functions, and how many of them stopped. *)
-let one seed size =
+let setup = Results.setup ()
+let unchanged = 3
+
+(* The exit code: 0 if both agree on all functions; `unchanged` if so, and the native program did not have to run again. *)
+let one ~remember seed size =
   Random.init seed;
   let text = program size in
   let base = Filename.concat folder (string_of_int seed) in
@@ -205,35 +208,54 @@ let one seed size =
   | Error ((pos, message) :: _) -> bad (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
   | Error [] -> assert false
   | Ok program -> (
-      match Build.link (Lower.run program) base with
-      | exception Build.Failed why -> bad why
+      let inputs = List.init size string_of_int in
+      let text = Clif.program (Lower.run program) in
+      let key = Results.key ~setup ~text ~inputs in
+      let known = if remember then Results.find ~setup key else None in
+      match if known = None then Build.link_text text base with
+      | exception Build.Failed why ->
+          Results.failed ~setup None;
+          bad why
       | () ->
-          let differs input =
-            let a = Eval.run_main program input and b = Build.execute ~input base [] in
-            let c = Build.execute ~check:true ~input base [] in
+          let native input =
+            let usual = Build.execute ~input base [] in
+            (usual, Build.execute ~check:true ~input base [])
+          in
+          (* The evaluator always runs: what is known has to agree with it too. *)
+          let differs (input, (b, c)) =
+            let a = Eval.run_main program input in
             if a = b && b = c then None
             else
               let show (o : Eval.outcome) = Printf.sprintf "%S %S code %d" o.out o.err o.code in
               Some (Printf.sprintf "input %s\n  evaluator: %s\n  native:    %s\n  checked:   %s" input (show a) (show b) (show c))
           in
-          let result = match List.find_map differs (List.init size string_of_int) with None -> 0 | Some why -> bad why in
-          Sys.remove base;
-          result)
+          let outcomes = match known with Some all -> List.map (fun o -> (o, o)) all | None -> List.map native inputs in
+          if known = None then Sys.remove base;
+          let usual = List.map fst outcomes in
+          match List.find_map differs (List.combine inputs outcomes) with
+          | Some why ->
+              Results.failed ~setup (Some (key, usual));
+              bad why
+          | None when known <> None -> unchanged
+          | None ->
+              ignore (Results.note_change (Printf.sprintf "seed %d" seed) key usual);
+              if remember then Results.passed key usual;
+              0)
 
 let () =
   let first = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
   let size = 40 in
   let at_once = 16 in
-  let failed = ref 0 in
-  let wait () = match Unix.wait () with _, Unix.WEXITED 0 -> () | _ -> incr failed in
+  let failed = ref 0 and same = ref 0 in
+  let wait () = match Unix.wait () with _, Unix.WEXITED 0 -> () | _, Unix.WEXITED 3 -> incr same | _ -> incr failed in
   for i = 0 to count - 1 do
     if i >= at_once then wait ();
     flush_all ();
-    if Unix.fork () = 0 then Unix._exit (one (first + i) size)
+    if Unix.fork () = 0 then Unix._exit (one ~remember:(count <= 60) (first + i) size)
   done;
   for _ = 1 to min count at_once do wait () done;
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder;
-  Printf.printf "random programs: %d of %d agree, %d functions each\n" (count - !failed) count size;
+  Printf.printf "random programs: %d of %d agree, %d functions each; %d unchanged, not run again\n" (count - !failed) count size !same;
   let quick = Build.within_limit "random programs" (float_of_int count /. 5.0) in
   if !failed > 0 || (count <= 60 && not quick) then exit 1

@@ -50,7 +50,8 @@ let here s = position s s.i
 let peek s = if s.i < String.length s.text then s.text.[s.i] else '\000'
 let looking_at s word =
   let n = String.length word in
-  s.i + n <= String.length s.text && String.sub s.text s.i n = word
+  let rec same k = k = n || (s.text.[s.i + k] = word.[k] && same (k + 1)) in
+  s.i + n <= String.length s.text && same 0
 
 let new_line s =
   s.i <- s.i + 1;
@@ -201,9 +202,11 @@ and tokens s ~inside =
         add at (FORMAT parts);
         go true
     | '\'' ->
+        let no_character () = error at "a character stands between two ', as in 'a'; a text between \"" in
         s.i <- s.i + 1;
+        if s.i >= String.length s.text then no_character ();
         let value = if peek s = '\\' then (s.i <- s.i + 1; escape s) else rune s in
-        if peek s <> '\'' then error at "a character stands between two ', as in 'a'; a text between \"";
+        if peek s <> '\'' then no_character ();
         s.i <- s.i + 1;
         add at (RUNE value);
         go true

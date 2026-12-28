@@ -18,6 +18,7 @@ let raw p = p.tokens.(p.i)
 let hidden p lexeme = lexeme.first && lexeme.at.col <= p.indent && p.i <> p.from
 let peek p = if hidden p (raw p) then END else (raw p).token
 let pos p = (raw p).at
+let next p = p.tokens.(min (p.i + 1) (Array.length p.tokens - 1))
 let advance p = if p.i < Array.length p.tokens - 1 then p.i <- p.i + 1
 
 let found p = if hidden p (raw p) then "the end of the line" else describe (raw p).token
@@ -311,7 +312,7 @@ and factor p =
 and prefix p =
   let at = pos p in
   if is p "-" then
-    match p.tokens.(p.i + 1) with
+    match (next p) with
     | { token = INT _; glued = true; _ } -> postfix p (make at (Int (integer p)))
     | _ ->
         advance p;
@@ -450,7 +451,7 @@ and block p =
 
 and binding p =
   let at = pos p in
-  let next = p.tokens.(p.i + 1) in
+  let next = next p in
   match (peek p, next) with
   | LOWER name, { token = SIGN "("; glued = true; _ } ->
       (* free(j: I64) → Bool ← j > n *)
@@ -494,7 +495,7 @@ let type_definition p ~pub at =
     in
     RecordType { name; params; fields = brackets p "⟩" field; pub; pos = at }
   else
-    match (peek p, p.tokens.(p.i + 1).token) with
+    match (peek p, (next p).token) with
     | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ -> Alias { name; params; target = typ p; pos = at }
     | _ ->
         ignore (accept p "|");
@@ -569,7 +570,7 @@ let property p at =
 
 let rec definition ?(pub = false) p =
   let at = pos p in
-  match (peek p, p.tokens.(p.i + 1).token) with
+  match (peek p, (next p).token) with
   | LOWER "pub", _ -> advance p; definition ~pub:true p
   | LOWER "type", UPPER _ -> advance p; type_definition p ~pub at
   | LOWER "test", (LOWER _ | TEXT _) -> advance p; test p at

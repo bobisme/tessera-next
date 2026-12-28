@@ -211,3 +211,33 @@ src/check.ml
 src/clif.ml
 --   let key = kind ^ " " ^ name in
 ++   let key = ignore kind; name in
+
+== the lexer reads behind the end
+src/lexer.ml
+--         if s.i >= String.length s.text then no_character ();
+++         if s.i > String.length s.text then no_character ();
+
+== a changed runtime does not make tests run again
+test/results.ml
+-- let setup_of ~commands ~files = digest ((version :: Sys.ocaml_version :: files) @
+++ let setup_of ~commands ~files = ignore files; digest ((version :: Sys.ocaml_version :: []) @
+
+== parts of a key run into each other
+test/results.ml
+--   let part text = string_of_int (String.length text) ^ ":" ^ text in
+++   let part text = text in
+
+== what passed counts in spite of a failure
+test/results.ml
+--     | Some passed, Some failed when passed <= failed -> None
+++     | Some passed, Some failed when passed <= failed && failed < 0.0 -> None
+
+== a program that failed is not watched
+test/results.ml
+--   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None || time (key ^ ".answer") <> None then None
+++   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then None
+
+== the parser reads behind the end
+src/parser.ml
+-- let next p = p.tokens.(min (p.i + 1) (Array.length p.tokens - 1))
+++ let next p = p.tokens.(p.i + 1)

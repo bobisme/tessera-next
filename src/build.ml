@@ -25,13 +25,15 @@ let write_file path text = Out_channel.with_open_bin path (fun out -> Out_channe
 
 (* Runs a program with this input. `check`: a program of ours, with the checking mode for memory (memory.rs). *)
 let execute ?(input = "") ?(check = false) program arguments =
-  let folder = Filename.temp_dir "tessera" "" in
+  (* With the number of this process: processes that were forked from one would all choose the same names. *)
+  let folder = Filename.temp_dir (Printf.sprintf "tessera-%d-" (Unix.getpid ())) "" in
   let file name = Filename.concat folder name in
   write_file (file "in") input;
   let from = Unix.openfile (file "in") [ Unix.O_RDONLY ] 0 in
   let into name = Unix.openfile (file name) [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600 in
   let out = into "out" and err = into "err" in
-  let environment = if check then Array.append [| "TESSERA_CHECK=1" |] (Unix.environment ()) else Unix.environment () in
+  let others = List.filter (fun entry -> not (String.starts_with ~prefix:"TESSERA_CHECK=" entry)) (Array.to_list (Unix.environment ())) in
+  let environment = Array.of_list (if check then "TESSERA_CHECK=1" :: others else others) in
   let pid = Unix.create_process_env program (Array.of_list (program :: arguments)) environment from out err in
   List.iter Unix.close [ from; out; err ];
   let _, status = Unix.waitpid [] pid in
@@ -59,13 +61,24 @@ let must what program arguments =
   let result = execute program arguments in
   if result.code <> 0 then raise (Failed (Printf.sprintf "%s failed:\n%s%s" what result.out result.err))
 
-let link code target =
+(* What turns TARGET.clif into TARGET: a name for messages, the program, its words. *)
+let commands ~backend target =
+  let object_file = target ^ ".o" in
+  let symbols = if Sys.getenv_opt "TESSERA_SYMBOLS" = None then [ "-s" ] else [] in
+  [
+    ("the object writer", Filename.concat backend "tessera-object", [ target ^ ".clif"; object_file ]);
+    ( "the linker",
+      "cc",
+      symbols
+      @ [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-o"; target; object_file; Filename.concat backend "libtessera_runtime.a" ] );
+  ]
+
+(* `code`: the text for Cranelift. *)
+let link_text code target =
   let backend = Lazy.force backend in
-  let text = target ^ ".clif" and object_file = target ^ ".o" in
-  write_file text (Clif.program code);
-  must "the object writer" (Filename.concat backend "tessera-object") [ text; object_file ];
-  must "the linker" "cc"
-    ((if Sys.getenv_opt "TESSERA_SYMBOLS" = None then [ "-s" ] else [])
-    @ [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-o"; target; object_file; Filename.concat backend "libtessera_runtime.a" ]);
-  Sys.remove text;
-  Sys.remove object_file
+  write_file (target ^ ".clif") code;
+  List.iter (fun (what, program, words) -> must what program words) (commands ~backend target);
+  Sys.remove (target ^ ".clif");
+  Sys.remove (target ^ ".o")
+
+let link code target = link_text (Clif.program code) target

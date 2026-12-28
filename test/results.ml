@@ -1,0 +1,131 @@
+(* What native test programs said, so that a program that has not changed does not run again. The compiler still makes its text
+   for Cranelift; if that is the same, and so is everything behind it, Cranelift, the linker and the program are left out.
+
+   Kept in ~/.cache/tessera/tests, for all workspaces, for a day at most. TESSERA_TEST_ALL=1 (./check all) runs everything.
+
+   Only what passed is used again. When a native program fails, nothing counts any more that ran before with the same setup,
+   since the mistake may show only now and then. The program that failed runs every time for a day, and if it answers differently
+   then, the tests say so. They do not fail for it: the tests themselves may have been repaired. *)
+
+open Tessera
+
+(* Count this up if a test does something else with a program. *)
+let version = "2"
+
+let started = Unix.gettimeofday ()
+
+(* The length stands in front of each part, so that nothing can move from one part into the next. *)
+let digest parts =
+  let part text = string_of_int (String.length text) ^ ":" ^ text in
+  Digest.to_hex (Digest.string (String.concat "" (List.map part parts)))
+
+(* Everything behind the text for Cranelift: the commands as they are started, and the programs and libraries that they use. *)
+let setup_of ~commands ~files = digest ((version :: Sys.ocaml_version :: files) @ List.concat_map (fun (program, words) -> digest (program :: words) :: []) commands)
+
+let setup () =
+  let backend = Lazy.force Build.backend in
+  let ours name = Digest.file (Filename.concat backend name) in
+  (* Too large to read each time, so only when it was changed. *)
+  let tool name =
+    let stands folder = match Unix.stat (Filename.concat folder name) with s -> Some (Printf.sprintf "%s %d %f" name s.st_size s.st_mtime) | exception Unix.Unix_error _ -> None in
+    Option.value ~default:name (List.find_map stands (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))))
+  in
+  setup_of
+    ~commands:(List.map (fun (_, program, words) -> (program, words)) (Build.commands ~backend "TARGET"))
+    ~files:[ ours "tessera-object"; ours "libtessera_runtime.a"; tool "cc"; tool "ld"; tool "mold"; tool "ld.mold" ]
+
+let key ~setup ~text ~inputs = digest (setup :: text :: inputs)
+
+(* ---- files ---- *)
+
+let folder =
+  ref @@
+  let home = try Sys.getenv "HOME" with Not_found -> Filename.get_temp_dir_name () in
+  let cache = match Sys.getenv_opt "XDG_CACHE_HOME" with Some folder when folder <> "" -> folder | _ -> Filename.concat home ".cache" in
+  List.fold_left Filename.concat cache [ "tessera"; "tests" ]
+
+let rec make_folder path =
+  if not (Sys.file_exists path) then (
+    make_folder (Filename.dirname path);
+    try Unix.mkdir path 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+
+let day = 86400.0
+let file name = Filename.concat !folder name
+
+(* When it was written, if that is not too long ago. *)
+let time name =
+  match Unix.stat (file name) with
+  | exception Unix.Unix_error _ -> None
+  | found ->
+      let age = Unix.gettimeofday () -. found.st_mtime in
+      if age > day || age < -1.0 then None else Some found.st_mtime
+
+(* Under another name first, since tests of several workspaces can run at the same time. *)
+let write name ~time text =
+  try
+    make_folder !folder;
+    let unfinished = Printf.sprintf "%s.%d" (file name) (Unix.getpid ()) in
+    Build.write_file unfinished text;
+    Unix.utimes unfinished time time;
+    Sys.rename unfinished (file name)
+  with Sys_error _ | Unix.Unix_error _ -> ()
+
+(* A text with its digest in front, so that a damaged file is noticed. *)
+let to_text (outcomes : Eval.outcome list) =
+  let one (o : Eval.outcome) = Printf.sprintf "%d %d %d\n%s%s" o.code (String.length o.out) (String.length o.err) o.out o.err in
+  let body = String.concat "" (List.map one outcomes) in
+  Digest.to_hex (Digest.string body) ^ body
+
+let of_text text : Eval.outcome list option =
+  let rec go i found =
+    if i = String.length text then List.rev found
+    else
+      let line = String.index_from text i '\n' in
+      match List.map int_of_string (String.split_on_char ' ' (String.sub text i (line - i))) with
+      | [ code; out; err ] ->
+          let next = line + 1 + out + err in
+          go next ({ Eval.code; out = String.sub text (line + 1) out; err = String.sub text (line + 1 + out) err } :: found)
+      | _ -> failwith "damaged"
+  in
+  try
+    let body = String.sub text 32 (String.length text - 32) in
+    if Digest.to_hex (Digest.string body) = String.sub text 0 32 then Some (go 32 []) else None
+  with Invalid_argument _ | Not_found | Failure _ -> None
+
+let read name = if time name = None then None else try of_text (Build.read_file (file name)) with Sys_error _ | End_of_file -> None
+
+(* ---- what the tests use ---- *)
+
+let find ~setup key =
+  if Sys.getenv_opt "TESSERA_TEST_ALL" <> None || time (key ^ ".answer") <> None then None
+  else
+    match (time key, time (setup ^ ".failed")) with
+    | None, _ -> None
+    | Some passed, Some failed when passed <= failed -> None
+    | _ -> read key
+
+(* It counts from the start of these tests: what fails meanwhile makes it worthless. *)
+let passed key outcomes = write key ~time:started (to_text outcomes)
+
+(* `answer`: of the program that failed, if it gave one. *)
+let failed ~setup answer =
+  let now = Unix.gettimeofday () in
+  write (setup ^ ".failed") ~time:now "";
+  Option.iter (fun (key, outcomes) -> write (key ^ ".answer") ~time:now (to_text outcomes)) answer
+
+(* For a program that failed within the last day: does it answer differently now? Says it once for each change. *)
+let note_change name key outcomes =
+  let answer = key ^ ".answer" in
+  match (read answer, time answer) with
+  | Some before, Some at when before <> outcomes ->
+      write answer ~time:at (to_text outcomes);
+      Printf.printf
+        "note: %s failed before, and now the same machine code gives another answer. If neither the tests nor the machine were the reason, \
+         look for a mistake that shows only now and then.\n%!"
+        name;
+      true
+  | _ -> false
+
+let forget_old () =
+  let names = try Sys.readdir !folder with Sys_error _ -> [||] in
+  Array.iter (fun name -> if time name = None then try Sys.remove (file name) with Sys_error _ -> ()) names

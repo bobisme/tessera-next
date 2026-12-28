@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds everything and runs all tests, in the folder where this file stands.
 #
-#   ./check                      about a second. Before every commit.
+#   ./check                      about a second. Before every commit. Test programs whose machine code cannot have changed do not run again.
+#   ./check all                  runs them all
 #   ./check planted [WORDS]      plants the mistakes of test/planted.txt, one at a time; the tests have to find each. A minute.
 #   ./check random SEED COUNT    more random programs
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
@@ -16,6 +17,7 @@ if [ -z "$TESSERA_LIMITED" ]; then
   cd "$(dirname "$0")" || exit 1
   # Before the limits start, since Rust can take half a minute the first time.
   (cd backend && cargo build --release --quiet --target-dir target) || { echo "check: FAILED (the Rust part)"; exit 1; }
+  if [ "$1" = all ]; then export TESSERA_TEST_ALL=1; shift; fi
   unit=tessera-check-$$
   scope="systemd-run --user --scope --quiet --collect --unit=$unit -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue"
   if ! systemd-run --user --scope --quiet true 2>/dev/null; then
@@ -38,10 +40,11 @@ compiler() { opam exec -- dune build --root . --no-print-directory || exit 1; }
 limit() { ulimit -v 2097152 && ulimit -t "$1" || exit 1; }
 case "$1" in
   "")
+    if [ -n "$TESSERA_TEST_ALL" ]; then compiler; exec opam exec -- dune test --root . --no-print-directory --force; fi
     # Prints nothing of the tests if nothing has changed since they passed.
     exec opam exec -- dune build --root . --no-print-directory @default @runtest ;;
   planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,7s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,8s/^# \{0,1\}//p' check; exit 2 ;;
 esac
