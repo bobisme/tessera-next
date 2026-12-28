@@ -208,6 +208,7 @@ and show_function s ty =
           list (if named then "⟨" else "(") (if named then "⟩" else ")") (List.mapi one fields)
       | `Cases (_, cases) ->
           by_case s value cases (fun _ (name, parts) ->
+              let name = case_text name in
               if parts = [] then C.Str name
               else list (name ^ "(") ")" (List.mapi (fun i ty -> [ show s ty (C.Part (value, i + 1, case_layout parts)) ]) parts))
       | `Basic _ -> C.Str "")

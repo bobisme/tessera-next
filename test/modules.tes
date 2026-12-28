@@ -1,0 +1,45 @@
+use std.cli
+use std.fs
+use std.io
+
+type Exit ← ⟨way: String⟩
+type Mine ← cli.Exit
+type Problem ← NotFound | Io(IOError)
+
+why(e: IOError) → String ← match e
+  fs.NotFound → "not there"
+  io.Closed | fs.DiskFull → "no room"
+  other → f"{other}"
+
+end(code: I64) → cli.Exit ← cli.exit(code, f"code {code}")
+same(e: Mine) → cli.Exit ← e
+
+test why
+  "one": fs.NotFound ⇒ "not there"
+  "two together": fs.DiskFull ⇒ "no room"
+  "its text has no module": fs.LimitExceeded ⇒ "LimitExceeded"
+
+test "cases of modules"
+  all: Array IOError ← [fs.NotFound, io.Closed]
+  assert f"{all}" = "[NotFound, Closed]"
+  assert fs.NotFound ≠ fs.Denied ∧ fs.NotFound ∈ all ∧ ¬(fs.Denied ∈ all)
+  assert f"{[NotFound, Io(fs.NotFound)]}" = "[NotFound, Io(NotFound)]"
+  assert length(groupBy([fs.NotFound, io.Closed, fs.NotFound], e ↦ e)) = 2
+
+test "functions of modules"
+  assert end(2) = cli.exit(2, "code 2") ∧ same(end(1)) = end(1) ∧ end(1) ≠ end(2)
+  assert (3 → cli.exit("x")) = cli.exit(3, "x") ∧ ("x" → cli.exit(3, _)) = cli.exit(3, "x")
+  make ← cli.exit
+  assert make(1, "a") = cli.exit(1, "a")
+  mine: Exit ← ⟨way: "out"⟩
+  assert mine.way = "out"
+
+test "a value with the name of a module"
+  f ← ((cli: Exit) ↦ cli.way)
+  assert f(⟨way: "b"⟩) = "b"
+
+test "a field behind a function of one's own"
+  wrap ← ((way: String) ↦ (Exit1(way), 1))
+  assert ("a" → wrap.1) = 1
+
+type One ← Exit1(String)

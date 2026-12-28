@@ -45,6 +45,9 @@ let rec substitute vars ty =
 (* A type of the program with the name of one of the library is another type. Inside of the compiler it has a ' behind it. *)
 let plain name = List.hd (String.split_on_char '\'' name)
 
+(* The text of fs.NotFound is NotFound. *)
+let case_text name = snd (Syntax.split_name name)
+
 (* `exact`: for names in the compiler, where two types must never look the same. *)
 let rec show ?(exact = false) ty =
   let show = show ~exact and show_part = show_part ~exact in

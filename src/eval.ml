@@ -122,6 +122,7 @@ let rec show program ty value =
       if named then "⟨" ^ inside ^ "⟩" else "(" ^ inside ^ ")"
   | `Cases (_, cases), C (tag, parts) ->
       let name, types = List.nth cases tag in
+      let name = case_text name in
       if parts = [] then name else name ^ "(" ^ String.concat ", " (List.map2 (show program) types parts) ^ ")"
   | _ -> failwith "show"
 

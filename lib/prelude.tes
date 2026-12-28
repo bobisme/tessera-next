@@ -372,3 +372,13 @@ Array.randomWith(item: () → a) → Array a ← Array.randomInto(randomBelow(1 
 
 Array.randomInto(n: I64, item: () → a, out: Array a) → Array a ←
   if n = 0 then out else Array.randomInto(n - 1, item, push(out, item()))
+
+# ---------------------------------------------------------------- modules: a program writes use std.fs for fs.NotFound
+
+## What can go wrong with files, input and output.
+pub type IOError ← fs.NotFound | fs.Denied | fs.DiskFull | fs.LimitExceeded | fs.InvalidText | io.Closed
+
+## The end of the program, as the error of main: the code, and what to print to stderr.
+pub type cli.Exit ← ⟨code: I64, message: String⟩
+
+pub cli.exit(code: I64, message: String) → cli.Exit ← ⟨code, message⟩

@@ -241,3 +241,33 @@ test/results.ml
 src/parser.ml
 -- let next p = p.tokens.(min (p.i + 1) (Array.length p.tokens - 1))
 ++ let next p = p.tokens.(p.i + 1)
+
+== a module works without use
+src/check.ml
+--   | m, _ when library || Hashtbl.mem world.used m -> ()
+++   | m, _ when library || Hashtbl.mem world.used m || List.mem m modules -> ()
+
+== a type of the library cannot grow
+src/check.ml
+--   (not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ])
+++   (not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result"; "IOError" ])
+
+== the module stands in the text of a case
+src/types.ml
+-- let case_text name = snd (Syntax.split_name name)
+++ let case_text name = name
+
+== a value with the name of a module is not seen
+src/check.ml
+--   && (env.in_library || not (List.mem_assoc m env.locals ||
+++   && (env.in_library || not (
+
+== behind an arrow the module is a function
+src/parser.ml
+--     | LOWER name when List.mem name p.modules && (next p).token = SIGN "." ->
+++     | LOWER name when p.library && List.mem name p.modules && (next p).token = SIGN "." ->
+
+== every file uses every module
+src/parser.ml
+--   let p = { tokens; i = 0; indent = 0; from = -1; library; modules = (if library then modules else used_modules tokens) } in
+++   let p = { tokens; i = 0; indent = 0; from = -1; library; modules = (if library || used_modules tokens = [] then modules else modules) } in

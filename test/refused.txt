@@ -226,9 +226,124 @@ main() → Unit
   ← ()
 -- 2:3: 'uses' is not built yet
 
-== not built yet: use
+== a module that nobody uses
+type Mine ← ⟨a: Result I64 IOError⟩
+a: IOError ← fs.NotFound
+-- 2:14: write 'use std.fs' at the top to use fs.NotFound
+
+== also in types, patterns and calls
+f(e: IOError) → I64 ← match e
+  io.Closed → 1
+  _ → 2
+g(e: cli.Exit) → I64 ← 1
+h(n: I64) → String ← f"{cli.exit(1, "x")}"
+-- 4:6: write 'use std.cli' at the top to use cli.Exit
+
+== also in patterns
+f(e: IOError) → I64 ← match e
+  io.Closed → 1
+  _ → 2
+h(n: I64) → String ← f"{cli.exit(1, "x")}"
+-- 2:3: write 'use std.io' at the top to use io.Closed
+-- 4:25: write 'use std.cli' at the top to use cli.exit
+
+== a case without its module
 use std.fs
--- 1:1: 'use' is not built yet
+a: IOError ← NotFound
+-- 2:14: there is no case NotFound; write fs.NotFound
+
+== what a module does not have
+use std.fs
+use std.cli
+a ← fs.readFile("x")
+b: fs.File ← 1
+-- 3:5: there is no fs.readFile, or it is not built yet
+-- 4:4: there is no type fs.File
+
+== what a module does not have, in a value
+use std.fs
+use std.cli
+a ← fs.readFile("x")
+b: IOError ← fs.Lost
+c ← web.NotFound
+-- 3:5: there is no fs.readFile, or it is not built yet
+-- 4:14: there is no case fs.Lost
+-- 5:5: there is no module web
+
+== modules that are not there
+use std.regex
+-- 1:1: there is no module std.regex, or it is not built yet
+
+== the module is missing
+use std
+-- 1:1: say which module, as in 'use std.fs'
+
+== a case is no single name
+use std.fs (NotFound)
+-- 1:13: NotFound is a case; write 'use std.fs' and then fs.NotFound
+
+== a module without use, behind an arrow
+a ← "x" → fs.readText
+-- 1:11: there is no function fs; for the module write 'use std.fs' at the top
+
+== files of one's own
+use self.report
+-- 1:1: 'use self.report' is not built yet, only modules of std
+
+== pub use
+pub use std.fs
+-- 1:1: 'pub use' is not built yet
+
+== a single name that is not there
+use std.cli (exit, quit)
+-- 1:20: there is no cli.quit, or it is not built yet
+
+== a single name does not bring the module
+use std.cli (exit)
+a ← cli.exit(1, "")
+-- 2:5: write 'use std.cli' at the top to use cli.exit
+
+== a single name is taken
+use std.cli (exit)
+exit(n: I64) → I64 ← n
+-- 2:1: exit is defined twice
+
+== the name of the module is taken
+use std.fs
+fs(n: I64) → I64 ← n
+-- 2:1: fs is defined twice
+
+== twice
+use std.fs
+use std.fs
+-- 2:1: fs is defined twice
+
+== nobody defines a name in a module
+type cli.Mine ← A | B
+-- 1:6: expected ←, found cli
+
+== a match on a type that can grow needs a line _
+use std.fs
+use std.io
+f(e: IOError) → I64 ← match e
+  fs.NotFound | fs.Denied | fs.DiskFull | fs.LimitExceeded | fs.InvalidText → 1
+  io.Closed → 2
+g(e: Result I64 IOError) → I64 ← match e
+  Ok(n) → n
+  Err(fs.NotFound | fs.Denied | fs.DiskFull | fs.LimitExceeded | fs.InvalidText | io.Closed) → 0
+-- 3:23: this does not cover every case, such as _ for the cases that IOError may get later
+-- 6:34: this does not cover every case, such as Err(_ for the cases that IOError may get later)
+
+== nobody sees the inside of an Exit
+use std.cli
+f(e: cli.Exit) → I64 ← e.code
+-- 2:25: cli.Exit has no fields; a function is called as code(value)
+
+== a type of a module is another one than one's own
+use std.cli
+type Exit ← ⟨code: I64⟩
+a: Exit ← cli.exit(1, "")
+-- 3:11: expected Exit, got cli.Exit
 
 == not built yet: is
 f(x: Option I64) → Bool ← x is Some(_)

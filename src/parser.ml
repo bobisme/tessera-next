@@ -12,6 +12,7 @@ type parser = {
   mutable indent : int;
   mutable from : int; (* the token that starts the present line of a block is visible all the same *)
   library : bool;
+  modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
 }
 
 let raw p = p.tokens.(p.i)
@@ -39,6 +40,19 @@ let upper p what =
   match peek p with
   | UPPER name -> advance p; name
   | _ -> fail p what
+
+(* At fs.NotFound or cli.Exit? A field never starts with a capital letter. *)
+let in_module p =
+  let behind n = p.tokens.(min (p.i + n) (Array.length p.tokens - 1)) in
+  match (peek p, behind 1, (behind 2).token) with
+  | LOWER first, { token = SIGN "."; glued = true; _ }, UPPER name -> Some (first ^ "." ^ name)
+  | _ -> None
+
+(* The name of a type or a case, where a module may stand in front. *)
+let upper_of_module p what =
+  match in_module p with
+  | Some name -> advance p; advance p; advance p; name
+  | None -> upper p what
 
 (* With another layout while `read` runs. *)
 let within p indent from read =
@@ -98,8 +112,8 @@ let rec typ p =
 and applied p =
   let at = pos p in
   match peek p with
-  | UPPER name ->
-      advance p;
+  | _ when in_module p <> None || (match peek p with UPPER _ -> true | _ -> false) ->
+      let name = upper_of_module p "a type" in
       let rec go arguments =
         match peek p with
         | _ when (raw p).first -> List.rev arguments
@@ -113,6 +127,7 @@ and applied p =
 and type_atom p =
   let at = pos p in
   match peek p with
+  | LOWER _ when in_module p <> None -> { t = TName (upper_of_module p "a type", []); tpos = at }
   | UPPER name | LOWER name ->
       advance p;
       { t = TName (name, []); tpos = at }
@@ -153,6 +168,10 @@ and single_pattern p =
   let at = pos p in
   let make p = { p; ppos = at } in
   match peek p with
+  | _ when in_module p <> None || (match peek p with UPPER _ -> true | _ -> false) ->
+      let name = upper_of_module p "a case" in
+      let parts = if is p "(" && (raw p).glued then brackets p ")" (fun () -> pattern p) else [] in
+      make (PCase (name, parts))
   | LOWER "_" -> advance p; make PAny
   | LOWER name -> advance p; make (PName name)
   | TEXT text -> advance p; make (PText text)
@@ -167,10 +186,6 @@ and single_pattern p =
         if high = Int64.min_int then error at "this range is empty";
         make (PRange (Some low, Some (Int64.pred high))))
       else make (PInt low)
-  | UPPER name ->
-      advance p;
-      let parts = if is p "(" && (raw p).glued then brackets p ")" (fun () -> pattern p) else [] in
-      make (PCase (name, parts))
   | SIGN "(" -> (
       match brackets p ")" (fun () -> pattern p) with
       | [ one ] -> one
@@ -236,6 +251,12 @@ and stage p at value =
   let head_at = pos p in
   let head =
     match peek p with
+    | LOWER _ when in_module p <> None -> make head_at (Name (upper_of_module p "a case"))
+    | LOWER name when List.mem name p.modules && (next p).token = SIGN "." ->
+        (* path → fs.readText is a function of the module, not a field of fs(path). *)
+        advance p;
+        advance p;
+        make head_at (Field (make head_at (Name name), lower p "the name of a function"))
     | LOWER name -> advance p; make head_at (Name name)
     | UPPER name ->
         advance p;
@@ -332,7 +353,10 @@ and postfix p value =
   | SIGN "." -> (
       advance p;
       match peek p with
-      | LOWER name -> advance p; postfix p (make at (Field (value, name)))
+      | LOWER name ->
+          advance p;
+          let at = match value.e with Name m when List.mem m modules -> value.pos | _ -> at in
+          postfix p (make at (Field (value, name)))
       | INT n -> advance p; postfix p (make at (Part (value, Int64.to_int n)))
       | _ -> fail p "the name of a field")
   | SIGN "?" -> advance p; postfix p (make at (Try value))
@@ -350,6 +374,7 @@ and atom p =
   | WORD "false" -> advance p; make at (Bool false)
   | WORD "if" -> choice p
   | WORD "match" -> cases p
+  | LOWER _ when in_module p <> None -> make at (Name (upper_of_module p "a case"))
   | LOWER name ->
       advance p;
       if is p "↦" then lambda p at [ { name = { p = (if name = "_" then PAny else PName name); ppos = at }; ptype = None } ]
@@ -379,7 +404,7 @@ and atom p =
 and piece p = function
   | PLetters text -> Letters text
   | PCode tokens ->
-      let inner = { tokens; i = 0; indent = 0; from = -1; library = p.library } in
+      let inner = { p with tokens; i = 0; indent = 0; from = -1 } in
       let value = expr inner in
       if peek inner <> END then fail inner "}";
       Value value
@@ -480,10 +505,13 @@ and signature p =
 
 (* ---- definitions ---- *)
 
-let left_out = [ "opaque"; "use"; "group"; "replaced"; "deprecated" ]
+let left_out = [ "opaque"; "group"; "replaced"; "deprecated" ]
+
+(* Only the library defines names with a module in front. *)
+let own_upper p what = if p.library then upper_of_module p what else upper p what
 
 let type_definition p ~pub at =
-  let name = upper p "the name of a type" in
+  let name = own_upper p "the name of a type" in
   let rec go params = match peek p with LOWER a -> advance p; go (a :: params) | _ -> List.rev params in
   let params = go [] in
   expect p "←";
@@ -496,12 +524,13 @@ let type_definition p ~pub at =
     RecordType { name; params; fields = brackets p "⟩" field; pub; pos = at }
   else
     match (peek p, (next p).token) with
+    | LOWER _, _ when not p.library -> Alias { name; params; target = typ p; pos = at }
     | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ -> Alias { name; params; target = typ p; pos = at }
     | _ ->
         ignore (accept p "|");
         let rec go cases =
           let cpos = pos p in
-          let case = upper p "the name of a case" in
+          let case = own_upper p "the name of a case" in
           let parts = if is p "(" then brackets p ")" (fun () -> typ p) else [] in
           let cases = { case; parts; cpos } :: cases in
           if accept p "|" then go cases else List.rev cases
@@ -568,15 +597,39 @@ let property p at =
   | [ (draws, body) ] -> Property { name; draws; body; pos = at }
   | _ -> error at "a property has one 'for'"
 
+(* use std.fs, or use std.fs (readText, Info) *)
+let use p at =
+  let rec path found =
+    let found = lower p "the name of a module" :: found in
+    if accept p "." then path found else List.rev found
+  in
+  let path = path [] in
+  let name () =
+    let at = pos p in
+    match peek p with
+    | LOWER name when name <> "_" -> advance p; (name, at)
+    | _ -> (upper p "a name of this module", at)
+  in
+  let names = if is p "(" then Some (brackets p ")" name) else None in
+  if names = Some [] then error at "say which names to use, or leave out the ()";
+  Use { path; names; pos = at }
+
 let rec definition ?(pub = false) p =
   let at = pos p in
   match (peek p, (next p).token) with
+  | LOWER "pub", LOWER "use" -> error at "'pub use' is not built yet"
   | LOWER "pub", _ -> advance p; definition ~pub:true p
+  | LOWER "use", LOWER _ -> advance p; use p at
   | LOWER "type", UPPER _ -> advance p; type_definition p ~pub at
+  | LOWER "type", LOWER _ when p.library -> advance p; type_definition p ~pub at
   | LOWER "test", (LOWER _ | TEXT _) -> advance p; test p at
   | LOWER "property", TEXT _ -> advance p; property p at
   | LOWER word, (LOWER _ | UPPER _) when List.mem word left_out -> error at "'%s' is not built yet" word
   | LOWER name, SIGN "(" -> advance p; func p ~pub at name
+  | LOWER name, SIGN "." when p.library ->
+      advance p;
+      advance p;
+      func p ~pub at (name ^ "." ^ lower p "the name of a function")
   | LOWER name, _ ->
       advance p;
       let annotation = if accept p ":" then Some (typ p) else None in
@@ -597,8 +650,19 @@ and func p ~pub at name =
   expect p "←";
   Function { name; params; result; where; body = block p; pub; pos = at }
 
+(* The modules of the lines `use std.fs`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
+let used_modules tokens =
+  let token i = if i < Array.length tokens then tokens.(i).token else END in
+  let at i (lexeme : lexeme) =
+    match (lexeme.token, token (i + 1), token (i + 2), token (i + 3)) with
+    | LOWER "use", LOWER "std", SIGN ".", LOWER m when lexeme.first && lexeme.at.col = 1 && token (i + 4) <> SIGN "(" -> [ m ]
+    | _ -> []
+  in
+  List.concat (List.mapi at (Array.to_list tokens))
+
 let program ?(library = false) file text =
-  let p = { tokens = Lexer.read file text; i = 0; indent = 0; from = -1; library } in
+  let tokens = Lexer.read file text in
+  let p = { tokens; i = 0; indent = 0; from = -1; library; modules = (if library then modules else used_modules tokens) } in
   let rec go found =
     if (raw p).token = END then List.rev found
     else if (raw p).at.col > 1 then error (pos p) "a definition starts in the first column"

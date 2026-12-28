@@ -163,7 +163,7 @@ let refused () =
       evaluated
         (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ])
         (fun outcomes -> check ("refused: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
-    (read_list "refused.txt" ~size:60);
+    (read_list "refused.txt" ~size:80);
   (* These end without a line break, which no program in the list does. *)
   let ends text wanted = check (Printf.sprintf "the end of %S" text) ~got:(match mistakes "p.tes" text with Ok _ -> "good" | Error found -> found) ~wanted in
   ends "a ← '" "1:5: a character stands between two ', as in 'a'; a text between \"";
@@ -291,6 +291,8 @@ let () =
   test_file "language.tes" ~wanted:"79 tests, 0 failed\n(code 0)";
   test_file "memory.tes" ~wanted:"28 tests, 0 failed\n(code 0)";
   test_file ~helpers:true "library.tes" ~wanted:"1 tests, 0 failed\n(code 0)";
+  test_file "modules.tes" ~wanted:"7 tests, 0 failed\n(code 0)";
+  test_file "names.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
   test_file "own_types.tes" ~wanted:"1 tests, 0 failed\n(code 0)";
   test_file "../programs/birds/program.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
   test_file "failing.tes" ~wanted:failing;

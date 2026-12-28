@@ -34,6 +34,8 @@ type world = {
   sources : (string, typ option * expr * pos * bool) Hashtbl.t; (* constants, checked when somebody asks *)
   done_constants : (string, T.expr) Hashtbl.t;
   mutable open_constants : string list;
+  used : (string, unit) Hashtbl.t; (* modules of the library: fs *)
+  imports : (string, string) Hashtbl.t; (* "type Exit" is cli.Exit, "function readText" is fs.readText; also "case ..." *)
   helpers : bool; (* for tests of the library itself: nothing is hidden *)
 }
 
@@ -65,6 +67,16 @@ let basic = [ ("I64", 0); ("F64", 0); ("Bool", 0); ("Rune", 0); ("String", 0); (
 
 let is_hidden world ~library what name = (not library) && (not world.helpers) && Hashtbl.mem world.library.hidden (what ^ " " ^ name)
 
+(* Of a name with a module in front: may it stand here? *)
+let need_use world ~library pos name =
+  match split_name name with
+  | "", _ -> ()
+  | m, _ when library || Hashtbl.mem world.used m -> ()
+  | m, _ when List.mem m modules -> error pos "write 'use std.%s' at the top to use %s" m name
+  | m, _ -> error pos "there is no module %s" m
+
+let imported world ~library what name = if library then None else Hashtbl.find_opt world.imports (what ^ " " ^ name)
+
 let rec resolve world ~library (typ : typ) =
   let resolve = resolve world ~library in
   let own = if library then world.library else world.program in
@@ -72,8 +84,10 @@ let rec resolve world ~library (typ : typ) =
   | TTuple [] -> unit
   | TTuple parts -> Tuple (List.map resolve parts)
   | TFun (params, result) -> Fun (List.map resolve params, resolve result)
-  | TName (name, []) when Lexer.is_lower name.[0] -> Var name
+  | TName (name, []) when not (is_upper_name name) -> Var name
   | TName (name, parts) -> (
+      need_use world ~library typ.tpos name;
+      let name = Option.value (imported world ~library "type" name) ~default:name in
       let parts = List.map resolve parts in
       let check params =
         if List.length params <> List.length parts then
@@ -129,13 +143,18 @@ let demand env pos group ty why =
         | _ -> error pos "%s does not work for %s" why (show ty))
 
 let find_case env pos name =
+  need_use env.world ~library:env.in_library pos name;
+  let name = Option.value (imported env.world ~library:env.in_library "case" name) ~default:name in
   let hidden = is_hidden env.world ~library:env.in_library "case" name in
   match
     ( (if env.in_library then None else Hashtbl.find_opt env.world.program.cases name),
       if hidden then None else Hashtbl.find_opt env.world.library.cases name )
   with
   | Some case, _ | None, Some case -> case
-  | None, None -> error pos "there is no case %s" name
+  | None, None ->
+      let ends full _ found = if split_name full |> fun (m, own) -> m <> "" && own = name && not (Hashtbl.mem env.world.library.hidden ("case " ^ full)) then full :: found else found in
+      let others = List.sort compare (Hashtbl.fold ends env.world.library.cases []) in
+      error pos "there is no case %s%s" name (if others = [] then "" else "; write " ^ String.concat " or " others)
 
 let library_function env id =
   if is_hidden env.world ~library:env.in_library "function" id then None else Hashtbl.find_opt env.world.library.functions id
@@ -146,8 +165,13 @@ let seen_shape env name parts =
   | Types.Record _ when (not env.in_library) && (not env.world.helpers) && Hashtbl.mem env.world.library.types name -> Basic
   | shape -> shape
 
-(* sort for Array.sort *)
-let short id = match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id
+let grows env name =
+  (not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ])
+
+let cover env = Cover.check ~grows:(grows env) env.world.table
+
+(* sort for Array.sort, but fs.readText for that of a module *)
+let short id = if Lexer.is_lower id.[0] then id else match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id
 
 let instantiate names = List.map (fun name -> (name, fresh ())) names
 
@@ -157,7 +181,7 @@ let types_with env name =
     (fun full _ found ->
       if library_function env full = None then found else
       match String.index_opt full '.' with
-      | Some i when i > 0 && String.sub full (i + 1) (String.length full - i - 1) = name -> String.sub full 0 i :: found
+      | Some i when i > 0 && Lexer.is_upper full.[0] && String.sub full (i + 1) (String.length full - i - 1) = name -> String.sub full 0 i :: found
       | _ -> found)
     env.world.library.functions []
   |> List.sort compare
@@ -171,7 +195,7 @@ let waits (e : expr) want =
   | Record (None, _), want -> is_unknown want
   | Lambda _, Fun (params, _) -> List.exists is_unknown params
   | Lambda _, _ -> true
-  | Name name, Fun (first :: _, _) -> is_unknown first && Lexer.is_lower name.[0]
+  | Name name, Fun (first :: _, _) -> is_unknown first && not (is_upper_name name)
   | _ -> false
 
 (* ---- patterns ---- *)
@@ -275,7 +299,7 @@ let sure env ty (p : pattern) =
   let checked, names = pattern env ~sure:true ty p in
   (match checked.p with
   | T.PAny | T.PName _ -> ()
-  | _ -> later env (fun () -> Cover.check env.world.table p.ppos ty [ checked ]));
+  | _ -> later env (fun () -> cover env p.ppos ty [ checked ]));
   (checked, names)
 
 (* ---- expressions ---- *)
@@ -303,6 +327,7 @@ let rec expr env want (e : expr) : T.expr =
       | Some f -> as_value env want e.pos f
       | None -> error e.pos "there is no %s" full)
   | Call (f, arguments) -> call env want e f arguments
+  | Field ({ e = Name m; _ }, name) when is_module env m -> as_value env want e.pos (module_function env e.pos m name)
   | Field (value, name) -> (
       let value = expr env (fresh ()) value in
       match look value.ty with
@@ -362,7 +387,7 @@ let rec expr env want (e : expr) : T.expr =
       in
       let arms = List.map arm arms in
       later env (fun () ->
-          Cover.check env.world.table e.pos value.ty
+          cover env e.pos value.ty
             (List.filter_map (fun (a : T.arm) -> if a.guard = None then Some a.pattern else None) arms));
       make want (T.Match (value, arms))
   | Let (b, body) ->
@@ -506,6 +531,8 @@ and choose env name first =
 
 and unknown_function env pos name first =
   match types_with env name with
+  | [] when List.mem name modules && not (Hashtbl.mem env.world.used name) ->
+      error pos "there is no function %s; for the module write 'use std.%s' at the top" name name
   | [] -> error pos "there is no function %s" name
   | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)
   | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " types)
@@ -523,12 +550,30 @@ and as_value env want pos f =
   expect pos want ty;
   { T.e = global; ty; pos }
 
+(* fs in fs.readText, if nothing else here has this name. *)
+and is_module env m =
+  List.mem m modules
+  && (env.in_library || not (List.mem_assoc m env.locals || Hashtbl.mem env.world.program.functions m || Hashtbl.mem env.world.program.constants m))
+
+and module_function env pos m name =
+  let full = m ^ "." ^ name in
+  need_use env.world ~library:env.in_library pos full;
+  match library_function env full with
+  | Some f -> f
+  | None -> error pos "there is no %s, or it is not built yet" full
+
+(* The function that `use std.fs (readText)` brought here. *)
+and imported_function env name =
+  if List.mem_assoc name env.locals then None
+  else Option.bind (imported env.world ~library:env.in_library "function" name) (library_function env)
+
 and value env want e name =
   match List.assoc_opt name env.locals with
+  | None when imported_function env name <> None -> as_value env want e.pos (Option.get (imported_function env name))
   | Some (own, ty) ->
       expect e.pos want ty;
       { T.e = T.Local own; ty; pos = e.pos }
-  | None when Lexer.is_upper name.[0] ->
+  | None when is_upper_name name ->
       let case = find_case env e.pos name in
       if case.parts = [] then construct env want e.pos case []
       else
@@ -559,11 +604,16 @@ and construct env want pos case arguments =
 
 and call env want e f arguments =
   match f.e with
-  | Name name when Lexer.is_upper name.[0] ->
+  | Name name when is_upper_name name ->
       let case = find_case env f.pos name in
       if List.length case.parts <> List.length arguments then
         error e.pos "%s holds %d values, not %d" name (List.length case.parts) (List.length arguments);
       construct env want e.pos case arguments
+  | Field ({ e = Name m; _ }, name) when is_module env m ->
+      apply env want e.pos (module_function env f.pos m name) (List.map (fun a -> `Open a) arguments)
+  | Name name when (not (is_function_local env name)) && imported env.world ~library:env.in_library "function" name <> None ->
+      let full = Option.get (imported env.world ~library:env.in_library "function" name) in
+      apply env want e.pos (Option.get (library_function env full)) (List.map (fun a -> `Open a) arguments)
   | Name name when not (is_function_local env name) -> (
       let own = if env.in_library then None else Hashtbl.find_opt env.world.program.functions name in
       match (arguments, own) with
@@ -728,12 +778,40 @@ let declare world names ~library definitions =
     Hashtbl.replace world.table key { params; shape = Basic }
   in
   let key name = Hashtbl.find names.types name in
+  (* A name that comes with `use` is a name of this program too, so nothing else can be called the same. *)
+  let use m wanted pos =
+    let import what kind name full pos =
+      once kind name pos;
+      Hashtbl.replace world.imports (what ^ " " ^ name) full
+    in
+    let one (name, pos) =
+      let full = m ^ "." ^ name in
+      let what = if is_upper_name name then "type" else "function" in
+      let there = if is_upper_name name then Hashtbl.mem world.library.types full else Hashtbl.mem world.library.functions full in
+      if (not there) && Hashtbl.mem world.library.cases full then
+        error pos "%s is a case; write 'use std.%s' and then %s" name m full;
+      if (not there) || is_hidden world ~library what full then error pos "there is no %s, or it is not built yet" full;
+      import what (if is_upper_name name then "type" else "value") name full pos;
+      (* A type brings its cases along. *)
+      if is_upper_name name then
+        Hashtbl.iter (fun case (c : case) -> if c.type_name = full then import "case" "case" (snd (split_name case)) case pos) world.library.cases
+    in
+    match wanted with
+    | Some all -> List.iter one all
+    | None ->
+        once "value" m pos;
+        Hashtbl.replace world.used m ()
+  in
   List.iter
     (function
       | RecordType { name; params; pub; pos; _ } | CaseType { name; params; pub; pos; _ } -> add_type name params pub pos
       | Alias { name; params; target; pos } ->
           new_type name pos;
           Hashtbl.replace names.aliases name (params, target)
+      | Use { path = [ "std"; m ]; names; pos } when List.mem m modules -> use m names pos
+      | Use { path = [ "std" ]; pos; _ } -> error pos "say which module, as in 'use std.fs'"
+      | Use { path = "std" :: rest; pos; _ } -> error pos "there is no module std.%s, or it is not built yet" (String.concat "." rest)
+      | Use { path; pos; _ } -> error pos "'use %s' is not built yet, only modules of std" (String.concat "." path)
       | _ -> ())
     definitions;
   let resolve = resolve world ~library in
@@ -813,7 +891,7 @@ let define world names functions ~library definition =
       ignore (constant env name);
       []
   | RowTest { name; rows; pos } ->
-      if not (Hashtbl.mem world.program.functions name) && types_with env name = [] then error pos "there is no function %s to test" name;
+      if (not (Hashtbl.mem world.program.functions name)) && imported_function env name = None && types_with env name = [] then error pos "there is no function %s to test" name;
       List.map
         (fun (row : row) ->
           let result = fresh () in
@@ -834,7 +912,7 @@ let define world names functions ~library definition =
       let draws = List.map draw draws in
       let env = bind env (List.map (fun (name, own, ty) -> (name, (own, ty))) draws) in
       [ T.Property { name = quoted name; draws; body = statements env body } ]
-  | RecordType _ | CaseType _ | Alias _ -> []
+  | RecordType _ | CaseType _ | Alias _ | Use _ -> []
 
 (* All mistakes, one for each definition. *)
 let program ?(helpers = false) definitions =
@@ -846,6 +924,8 @@ let program ?(helpers = false) definitions =
       sources = Hashtbl.create 16;
       done_constants = Hashtbl.create 16;
       open_constants = [];
+      used = Hashtbl.create 4;
+      imports = Hashtbl.create 4;
       helpers;
     }
   in

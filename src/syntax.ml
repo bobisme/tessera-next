@@ -10,7 +10,7 @@ let error pos format = Printf.ksprintf (fun message -> raise (Mistake (pos, mess
 type typ = { t : typ_desc; tpos : pos }
 
 and typ_desc =
-  | TName of string * typ list (* Array I64, or a: a lowercase name is any type *)
+  | TName of string * typ list (* Array I64, cli.Exit, or a: a lowercase name is any type *)
   | TTuple of typ list
   | TFun of typ list * typ
 
@@ -43,7 +43,7 @@ and expr_desc =
   | Bool of bool
   | Unit
   | Format of piece list (* f"..." *)
-  | Name of string (* a value, a function, or a case such as None *)
+  | Name of string (* a value, a function, or a case such as None or fs.NotFound; fs.readText is a Field *)
   | Member of string * string (* Array.repeat *)
   | Call of expr * expr list
   | Field of expr * string
@@ -87,6 +87,7 @@ type definition =
   | Constant of { name : string; annotation : typ option; value : expr; pos : pos }
   | RecordType of { name : string; params : string list; fields : (string * typ) list; pub : bool; pos : pos }
   | CaseType of { name : string; params : string list; cases : variants list; pub : bool; pos : pos }
+  | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pos : pos }
   | Alias of { name : string; params : string list; target : typ; pos : pos }
   | RowTest of { name : string; rows : row list; pos : pos }
   | BlockTest of { name : string; body : statement list; pos : pos }
@@ -94,6 +95,22 @@ type definition =
 
 and row = { label : string; arguments : expr list; expected : expr; rpos : pos }
 and statement = Assert of expr * pos | Bind of binding
+
+(* ---- modules of the library ---- *)
+
+(* Those that are built so far. *)
+let modules = [ "cli"; "fs"; "io" ]
+
+(* fs.NotFound: the module, or "" if there is none, and the name in it. *)
+let split_name name =
+  match String.index_opt name '.' with
+  | Some i -> (String.sub name 0 i, String.sub name (i + 1) (String.length name - i - 1))
+  | None -> ("", name)
+
+(* Of a type or a case, also with a module in front. *)
+let is_upper_name name =
+  let _, own = split_name name in
+  own <> "" && own.[0] >= 'A' && own.[0] <= 'Z'
 
 (* ---- texts ---- *)
 

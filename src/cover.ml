@@ -8,6 +8,7 @@ open Typed
 
 type kind =
   | KCase of int
+  | KLater (* a case that a type of the library may get one day *)
   | KProduct
   | KBetween of int64 * int64
   | KText of string option (* None: any other text *)
@@ -20,7 +21,7 @@ let rec repeat n x = if n <= 0 then [] else x :: repeat (n - 1) x
 let rec flatten pattern = match pattern.p with POr parts -> List.concat_map flatten parts | _ -> [ pattern ]
 
 (* The kinds of values of this type, each with the types of its parts. *)
-let kinds table ty column =
+let kinds ~grows table ty column =
   let patterns = List.concat_map flatten column in
   let numbers low high =
     let starts =
@@ -50,7 +51,7 @@ let kinds table ty column =
       List.init (longest + 1) (fun n -> (KLength (n, n = longest), repeat n item))
   | Con (name, parts) -> (
       match shape table name parts with
-      | Cases cases -> List.mapi (fun tag (_, parts) -> (KCase tag, parts)) cases
+      | Cases cases -> List.mapi (fun tag (_, parts) -> (KCase tag, parts)) cases @ if grows name then [ (KLater, []) ] else []
       | Record fields -> [ (KProduct, List.map snd fields) ]
       | Basic -> [ (KProduct, []) ])
   | Tuple parts -> [ (KProduct, parts) ]
@@ -78,6 +79,7 @@ let describe table ty kind parts =
   match kind with
   | KBetween (a, _) when look ty = rune -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int (max a 32L)))
   | KBetween (a, b) -> if a = Int64.min_int then Int64.to_string b else Int64.to_string a
+  | KLater -> Printf.sprintf "_ for the cases that %s may get later" (show ty)
   | KText (Some t) -> Syntax.quoted t
   | KText None -> "any other text"
   | KLength (_, more) -> "[" ^ String.concat ", " (parts @ if more then [ ".." ] else []) ^ "]"
@@ -97,7 +99,8 @@ let describe table ty kind parts =
       | _ -> "_")
 
 (* One value for each column that no row fits. *)
-let rec missing table types rows =
+let rec missing ~grows table types rows =
+  let missing = missing ~grows in
   match types with
   | [] -> if rows = [] then Some [] else None
   | ty :: others ->
@@ -119,9 +122,10 @@ let rec missing table types rows =
               describe table ty kind mine :: rest
             in
             Option.map split (missing table (parts @ others) rows))
-          (kinds table ty column)
+          (kinds ~grows table ty column)
 
-let check table pos ty patterns =
-  match missing table [ ty ] (List.map (fun pattern -> [ pattern ]) patterns) with
+(* `grows`: may this type get new cases later? *)
+let check ~grows table pos ty patterns =
+  match missing ~grows table [ ty ] (List.map (fun pattern -> [ pattern ]) patterns) with
   | Some (example :: _) -> Syntax.error pos "this does not cover every case, such as %s" example
   | _ -> ()
