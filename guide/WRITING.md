@@ -647,6 +647,11 @@ order(5, 0) ⇒ Err(BadCount(0))
 - `requires` is what the caller owes, `ensures` what the function promises. One condition on each line. If one is broken, the
   program stops and says whose mistake it is. They are checked each time, also in a built program, unless the compiler can prove
   them; `check` names those that go through a whole list. It refuses a call that is certain to break one.
+  Where it cannot tell whether a `requires` holds, `check` gives a hint with the line of the call and the condition; the program compiles all the same. If the
+  value comes from outside, add a `validates` or an `if` there.
+- `tessera test` tries every function that has a `requires`, `validates` or `ensures` on random values, without a test of yours. It takes only values that
+  `requires` allows; bad input has to give the error that `validates` names, and `ensures` has to hold. If not, it shows the smallest example it
+  finds. Functions with effects are left out.
 - `validates CONDITION else ERROR` is for input that may be wrong, such as what a user types: if the condition is false, the function returns
   `Err(ERROR)` and its body does not run. So the result has to be a `Result` whose errors include this one. The first broken line decides, from top to
   bottom, and `requires` is checked before them. A wrong count from a file: `validates`. A count that only a mistake in the program
