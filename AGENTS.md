@@ -55,8 +55,13 @@ where it matters (`bn-38j`).
 - **Nobody approves their own work.** Another agent reads the change against the guide, tries to break it, and writes on the bone what
   it tried and found. A fresh subagent will do. Then merge, **from the main checkout**, where the lock is:
   `flock -w 60 .bones/lock maw ws merge NAME --into default --destroy --message "..."` (the lock keeps `bn` from writing meanwhile).
-- When a program of the list runs, a fresh agent attacks the compiler before the next one starts, as in `notes/attack-1`. The first attack
-  found 26 mistakes that the tests had missed.
+  Then `git push`.
+- **Nobody waits for a review** (Bob, 2026-12-28). The next step starts at once, on top of the work that is being reviewed. What is not
+  reviewed is not merged.
+- **One review for each step.** It takes about 15 minutes and starts where a mistake would do the most harm. If the reviewer names the
+  repair, add a test and merge. A second round is only for large repairs.
+- When a program of the list runs, a fresh agent attacks the compiler, as in `notes/attack-1`. The next program does not wait for it. The first
+  attack found 26 mistakes that the tests had missed.
 - Measure before you claim, and say what a measurement does not show. `bench/` has the two that matter.
 - American spelling. Short sentences. Comments say why, not what.
 
