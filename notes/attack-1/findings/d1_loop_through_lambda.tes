@@ -1,0 +1,6 @@
+type Fn ← Fn((Fn, I64) → I64)
+helper(t: String, self: Fn, n: I64) → I64 ← match self
+  Fn(f) → if length(t) > 100 then 0 else f(self, n - 1)
+main(input: String) → String ←
+  f ← Fn((self: Fn, n: I64) ↦ if n = 0 then 7 else helper(f"{n}", self, n))
+  f"{helper("", f, 2000000)}"

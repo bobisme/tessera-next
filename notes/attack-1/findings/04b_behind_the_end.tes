@@ -1,0 +1,4 @@
+f(xs: Array String) → String ← match xs
+  [] → "nobody"
+  [a, ..[b, c]] → f"{a}{b}{c}"
+main(input: String) → String ← f(["Ann"])

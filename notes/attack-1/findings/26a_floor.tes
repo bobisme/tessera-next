@@ -1,0 +1,2 @@
+f(n: I64) → I64 ← 7 // n
+main(input: String) → String ← f"{f(0)}"

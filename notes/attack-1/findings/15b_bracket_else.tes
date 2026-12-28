@@ -1,0 +1,7 @@
+main(input: String) → String ←
+  n ← fold([1, 2, 3], 0, (total, x) ↦
+    if x = 1 then total
+    else
+      y ← x × 2
+      total + y)
+  f"{n}"

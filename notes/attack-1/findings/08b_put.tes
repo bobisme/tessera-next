@@ -1,0 +1,1 @@
+main(input: String) → String ← f"{Array.put(["a"], 7, "b")}"

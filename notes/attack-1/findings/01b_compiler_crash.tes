@@ -1,0 +1,4 @@
+type Pos ← ⟨x: String, y: String⟩
+type Ship ← ⟨pos: Pos, hp: I64⟩
+turn(u: Ship) → Ship ← ⟨..u, pos: ⟨x: u.pos.y, y: u.pos.x⟩⟩
+main(input: String) → String ← f"{turn(⟨pos: ⟨x: "1", y: "2"⟩, hp: 1⟩)}"

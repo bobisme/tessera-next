@@ -1,0 +1,5 @@
+type Item ← ⟨n: I64, t: String⟩
+change(x: Item, r: Result Bool String) → Result Item String ←
+  ⟨n, t⟩ ← x
+  if r? then Ok(⟨n: n + 1, t⟩) else Ok(⟨n: 0, t⟩)
+main(input: String) → String ← f"{change(⟨n: 1, t: f"{2}"⟩, Err("no"))}"

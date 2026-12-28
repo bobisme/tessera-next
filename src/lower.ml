@@ -140,7 +140,8 @@ and as_value s name kinds result =
 
 (* A function that is made for a type. *)
 and derived s what ty kinds result body =
-  let name = named what [ ty ] in
+  (* "the", so that a function of the program with this name is another one. *)
+  let name = named ("the " ^ what) [ ty ] in
   ask s name (fun () ->
       let params = List.map (fun kind -> (fresh s, kind)) kinds in
       { C.name; params; result; body = body (List.map (fun (v, _) -> C.Var v) params) })

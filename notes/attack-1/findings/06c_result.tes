@@ -1,0 +1,4 @@
+type Result a e ← Waiting | Ok(a) | Err(e)
+f(t: String) → Result I64 String ← if t = "" then Ok(1) else Err("x")
+g(t: String) → Result I64 String ← Ok(f(t)? + 1)
+main(input: String) → String ← f"{g(input)}"

@@ -1,0 +1,3 @@
+type P a ← Array b
+f(x: P I64) → I64 ← length(x)
+main(input: String) → String ← f"{f([1])}"

@@ -1,0 +1,4 @@
+type A ← B
+type B ← A
+f(x: A) → I64 ← 1
+main(input: String) → String ← input

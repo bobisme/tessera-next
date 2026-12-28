@@ -1,0 +1,4 @@
+type Nested a ← Flat(a) | Nest(Nested (Array a))
+main(input: String) → String ←
+  n ← Nest(Flat([1]))
+  f"{n}"

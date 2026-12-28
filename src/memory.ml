@@ -296,6 +296,7 @@ type env = {
   opened : (int * int) list M.t; (* objects that were taken apart: word, variable *)
   memory : (int * int) list; (* free memory for an object: variable, size *)
   expects : S.t M.t; (* what the place behind a label owns *)
+  aside : (int * int) list; (* memory that waits for something behind this piece; a Return never gets there *)
 }
 
 let rec name env v = match M.find_opt v env.names with Some other -> name env other | None -> v
@@ -313,6 +314,17 @@ let live t env uses =
       let v = match M.find_opt v env.opened with Some parts -> List.assoc_opt (what - 1) parts | None -> Some v in
       match Option.bind v (owner t env) with Some v -> S.add v found | None -> found)
     uses S.empty
+
+(* What a use means now, if the object was taken apart or has another name. *)
+let translate env set =
+  S.of_list
+    (List.filter_map
+       (fun c ->
+         let v = name env (c / 128) and what = c mod 128 in
+         match M.find_opt v env.opened with
+         | Some parts -> Option.map (fun own -> code (name env own) whole) (List.assoc_opt (what - 1) parts)
+         | None -> Some (code v what))
+       (S.elements set))
 
 let drops set e = S.fold (fun v e -> Drop (v, e)) set e
 let dups list e = List.fold_right (fun v e -> Dup (v, e)) list e
@@ -351,7 +363,7 @@ and piece t env after node =
   | NLet (v, first, rest) -> bind t env after v first rest
   | NIf (test, a, b) ->
       let later = S.union (live t env a.uses) (S.union (live t env b.uses) after) in
-      let test = go t { env with memory = [] } later test in
+      let test = go t { env with memory = []; aside = env.memory @ env.aside } later test in
       let env = { env with own = S.inter env.own later } in
       If (test, go t env after a, go t env after b)
   | NBlock (l, a, b) ->
@@ -361,7 +373,7 @@ and piece t env after node =
   | NJump l ->
       assert (S.equal env.own (M.find l env.expects));
       Jump l
-  | NReturn a -> Return (go t env S.empty a)
+  | NReturn a -> Return (releases env.aside (go t { env with aside = [] } S.empty a))
   | NOnce (name, a, k) -> Once (name, go t env S.empty a, k)
 
 and action t env after e =
@@ -411,12 +423,13 @@ and bind t env after v first rest =
       match M.find_opt x env.opened with
       | Some parts -> go t { env with names = M.add v (List.assoc i parts) env.names } after rest
       | None ->
-          let mine = codes_of x rest.uses in
+          let uses = translate env rest.uses and rest_taken = translate env rest.taken in
+          let mine = codes_of x uses in
           let only_parts = S.for_all (fun c -> c mod 128 <> whole && c mod 128 <> tag) mine in
           let others_look =
-            S.exists (fun c -> c / 128 <> v && name env (c / 128) <> x && owner t env (c / 128) = Some x) rest.uses
+            S.exists (fun c -> c / 128 <> v && name env (c / 128) <> x && owner t env (c / 128) = Some x) uses
           in
-          let taken = (not (S.is_empty (codes_of v rest.taken))) || not (S.is_empty (codes_of x rest.taken)) in
+          let taken = (not (S.is_empty (codes_of v rest_taken))) || not (S.is_empty (codes_of x rest_taken)) in
           let again = S.mem layout.size rest.makes in
           if S.mem x env.own && (not (S.mem x after)) && only_parts && (not others_look) && (taken || again) then (
             let words = List.sort_uniq compare (i :: List.map (fun c -> (c mod 128) - 1) (S.elements mine)) in
@@ -446,7 +459,7 @@ and bind t env after v first rest =
   | _ ->
       let later = S.union (live t env rest.uses) after in
       let mine, others = List.partition (fun (_, size) -> S.mem size first.makes) env.memory in
-      let value = go t { env with memory = mine } later first in
+      let value = go t { env with memory = mine; aside = others @ env.aside } later first in
       let own = S.inter env.own later in
       let own = if is_reference t v then S.add v own else own in
       Let (v, value, go t { env with own; memory = others } after rest)
@@ -477,7 +490,7 @@ let program functions fresh =
     let body = annotate t M.empty f.body in
     let modes = Hashtbl.find t.modes f.name in
     let own = S.of_list (List.filteri (fun i _ -> modes.(i)) (List.map fst f.params)) in
-    let env = { own; names = M.empty; opened = M.empty; memory = []; expects = M.empty } in
+    let env = { own; names = M.empty; opened = M.empty; memory = []; expects = M.empty; aside = [] } in
     { f with body = go t env S.empty body }
   in
   let functions = List.map one functions in

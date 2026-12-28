@@ -1,0 +1,2 @@
+type Names ← Arry Strin
+main(input: String) → String ← input

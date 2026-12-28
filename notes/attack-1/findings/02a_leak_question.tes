@@ -1,0 +1,4 @@
+type Item ← ⟨n: I64, t: String⟩
+change(x: Item, r: Result I64 String) → Result Item String ← match x
+  ⟨n, t⟩ → Ok(⟨n: n + r?, t⟩)
+main(input: String) → String ← f"{change(⟨n: 1, t: input⟩, Err("no"))}"

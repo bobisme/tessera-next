@@ -1,0 +1,4 @@
+f(x: Result Unit String) → Result I64 String ←
+  x?
+  Ok(1)
+main(input: String) → String ← f"{f(Ok(()))} {f(Err("no"))}"

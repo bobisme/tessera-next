@@ -1,0 +1,2 @@
+f(a: I64, a: I64) → I64 ← a
+main(input: String) → String ← f"{f(1, 2)}"

@@ -1,0 +1,4 @@
+main(input: String) → String ←
+  d ← insert(Dict.empty(), "a", 1)
+  bad ← ⟨..d, entries: []⟩
+  f"{bad["a"]}"

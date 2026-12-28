@@ -1,0 +1,1 @@
+main(input: String) → String ← f"{length([1, 2]) × 2.5}"

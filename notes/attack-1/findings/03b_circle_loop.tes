@@ -1,0 +1,4 @@
+type Rose ← Rose(Array Rose)
+grow(xs: Array Rose, n: I64) → Array Rose ← if n = 0 then xs else grow([..xs, Rose(xs)], n - 1)
+again(n: I64, sum: I64) → I64 ← if n = 0 then sum else again(n - 1, sum + length(grow([], 3)))
+main(input: String) → String ← f"{again(50000000, 0)}"

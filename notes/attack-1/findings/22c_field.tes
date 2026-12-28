@@ -1,0 +1,5 @@
+type S ← ⟨w: I64⟩
+f(s: S) → I64 ← match s
+  ⟨w: 1, w: 2⟩ → 5
+  _ → 0
+main(input: String) → String ← f"{f(⟨w: 1⟩)}"

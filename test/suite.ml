@@ -139,7 +139,7 @@ let refused () =
     (fun (name, program, wanted) ->
       let got = match mistakes "p.tes" program with Ok _ -> "good" | Error found -> found in
       check ("refused: " ^ name) ~got ~wanted)
-    (read_list "refused.txt" ~size:50)
+    (read_list "refused.txt" ~size:54)
 
 let stops () =
   List.iter
@@ -153,7 +153,7 @@ let stops () =
           let compare how o = check ("stops: " ^ name ^ how) ~got:(all said o) ~wanted in
           evaluated (fun () -> [ Eval.run_main program "" ]) (compare ", evaluator");
           native (Lower.run program) [ "" ] (compare ", native"))
-    (read_list "stops.txt" ~size:18)
+    (read_list "stops.txt" ~size:20)
 
 (* ---- the guide ---- *)
 
@@ -199,7 +199,7 @@ let () =
   guide ();
   stops ();
   test_file "language.tes" ~wanted:"76 tests, 0 failed\n(code 0)";
-  test_file "memory.tes" ~wanted:"24 tests, 0 failed\n(code 0)";
+  test_file "memory.tes" ~wanted:"28 tests, 0 failed\n(code 0)";
   test_file "../programs/birds/program.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
   test_file "failing.tes" ~wanted:failing;
   run_file "../programs/birds/program.tes" birds_cases;

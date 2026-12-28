@@ -1,0 +1,4 @@
+#!/bin/bash
+# cmp FILE...: compares, with limits
+export TESSERA_BACKEND=/tmp/opencode/attack/src/backend/target/release
+for f in "$@"; do echo "=== $(basename $f)"; (ulimit -v 2097152 -t 10; /tmp/opencode/attack/src/_build/default/test/compare.exe "$f" 2>&1 | cut -c1-600 | head -${LINES_MAX:-25}); done

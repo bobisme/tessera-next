@@ -1,0 +1,4 @@
+main(input: String) → String ←
+  a ← insert(insert(Dict.empty(), "a", 1), "b", 2)
+  b ← insert(insert(Dict.empty(), "b", 2), "a", 1)
+  f"{a = b}"

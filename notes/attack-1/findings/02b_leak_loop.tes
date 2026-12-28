@@ -1,0 +1,11 @@
+type Item ← ⟨n: I64, t: String⟩
+number(t: String) → Result I64 NumberError ← I64.parse(t)
+change(x: Item, t: String) → Result Item NumberError ←
+  ⟨n, t: own⟩ ← x
+  Ok(⟨n: n + number(t)?, t: own⟩)
+again(n: I64, bad: I64) → I64 ←
+  if n = 0 then bad
+  else match change(⟨n, t: "a"⟩, "x")
+    Ok(_) → again(n - 1, bad)
+    Err(_) → again(n - 1, bad + 1)
+main(input: String) → String ← f"{again(100000000, 0)}"

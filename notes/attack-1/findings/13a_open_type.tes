@@ -1,0 +1,2 @@
+empty: Array a ← []
+main(input: String) → String ← f"{length(empty)}"

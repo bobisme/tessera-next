@@ -316,7 +316,10 @@ unsafe fn grow(array: *mut Word, more: usize) -> *mut Word {
             }
         }
         let used = *held.add(1) as usize;
-        if used != before + length || used + more > *held as usize {
+        // The new item may hold this very buffer. In place that would be a circle, which is never freed. So references go in place
+        // only if nobody else holds the items; numbers can also use the free room behind the items of others.
+        let circle = layout(held) & 4 != 0 && !(alone && is_alone(held));
+        if circle || used != before + length || used + more > *held as usize {
             let new = copy(array, (length * 2).max(length + more).max(4));
             *new.add(1) += more as Word;
             if alone {
@@ -377,8 +380,9 @@ pub unsafe extern "C" fn tes_Array_append(array: *mut Word, more: *const Word) -
 pub unsafe extern "C" fn tes_Array_slice(array: *mut Word, from: Word, to: Word) -> *mut Word {
     unsafe {
         let length = *array;
-        let from = from.clamp(0, length);
-        let to = to.clamp(from, length);
+        if from < 0 || to < from || to > length {
+            stop(&[b"slice: ", bytes(tes_I64_text(from)), b" to ", bytes(tes_I64_text(to)), b" is not in an array of length ", bytes(tes_I64_text(length))])
+        }
         let count = (to - from) as usize;
         let first = (*array.add(1) as *mut Word).add(from as usize);
         let held = *array.add(2) as *mut Word;
@@ -633,20 +637,32 @@ unsafe extern "C" {
     fn tessera_entry() -> Word;
 }
 
-extern "C" fn overflow(_: i32) {
-    fail("calls are nested too deeply")
+/// Where the stack of the program lies.
+static mut STACK: (usize, usize) = (0, 0);
+
+extern "C" fn bad_access(_: i32, info: *const libc::siginfo_t, _: *const libc::c_void) {
+    unsafe {
+        let at = (*info).si_addr() as usize;
+        if STACK.0 <= at && at < STACK.1 {
+            fail("calls are nested too deeply")
+        }
+        fail("memory was used in a wrong way; this is a mistake in the compiler")
+    }
 }
 
-extern "C" fn start(_: *mut libc::c_void) -> *mut libc::c_void {
+extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
     unsafe {
+        // Below its end stands a page that nobody may touch.
+        let here = &size as *const _ as usize;
+        STACK = (here - size as usize - (1 << 16), here + (1 << 16));
         // The handler needs a stack of its own, since the other one is full.
         let mut own: libc::stack_t = core::mem::zeroed();
         own.ss_sp = libc::malloc(65536);
         own.ss_size = 65536;
         libc::sigaltstack(&own, ptr::null_mut());
         let mut action: libc::sigaction = core::mem::zeroed();
-        action.sa_sigaction = overflow as extern "C" fn(i32) as usize;
-        action.sa_flags = libc::SA_ONSTACK;
+        action.sa_sigaction = bad_access as extern "C" fn(i32, *const libc::siginfo_t, *const libc::c_void) as usize;
+        action.sa_flags = libc::SA_ONSTACK | libc::SA_SIGINFO;
         libc::sigaction(libc::SIGSEGV, &action, ptr::null_mut());
         let code = tessera_entry() as i32;
         memory::finish();
@@ -662,7 +678,7 @@ pub unsafe extern "C" fn main(_: i32, _: *const *const u8) -> i32 {
         let mut thread: libc::pthread_t = core::mem::zeroed();
         libc::pthread_attr_init(&mut attributes);
         libc::pthread_attr_setstacksize(&mut attributes, stack);
-        if libc::pthread_create(&mut thread, &attributes, start, ptr::null_mut()) != 0 {
+        if libc::pthread_create(&mut thread, &attributes, start, stack as *mut libc::c_void) != 0 {
             fail("no stack")
         }
         libc::pthread_join(thread, ptr::null_mut());

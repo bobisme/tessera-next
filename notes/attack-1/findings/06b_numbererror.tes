@@ -1,0 +1,4 @@
+type NumberError ← Zero | Odd
+main(input: String) → String ← match I64.parse("x")
+  Ok(n) → f"{n}"
+  Err(why) → f"{why}"

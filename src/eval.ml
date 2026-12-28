@@ -342,9 +342,8 @@ and primitive program pos id types arguments =
   | "Array.push", [ A a; item ] -> A (Array.append a [| item |])
   | "Array.append", [ A a; A b ] -> A (Array.append a b)
   | "Array.slice", [ A a; I from; I until ] ->
-      let n = Int64.of_int (Array.length a) in
-      let from = max 0L (min n from) in
-      let until = max from (min n until) in
+      if from < 0L || until < from || until > Int64.of_int (Array.length a) then
+        stop "slice: %Ld to %Ld is not in an array of length %d" from until (Array.length a);
       A (Array.sub a (Int64.to_int from) (Int64.to_int (Int64.sub until from)))
   | "Array.at", [ A a; I i ] -> a.(Int64.to_int i)
   | "Array.repeat", [ I n; item ] -> A (Array.make (Int64.to_int (max 0L n)) item)

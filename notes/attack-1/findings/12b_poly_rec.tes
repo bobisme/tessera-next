@@ -1,0 +1,2 @@
+f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1)
+main(input: String) → String ← f"{f(1, 3)}"

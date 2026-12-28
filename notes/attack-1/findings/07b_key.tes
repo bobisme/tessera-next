@@ -1,0 +1,3 @@
+main(input: String) → String ←
+  a: Dict (Dict String I64) I64 ← insert(Dict.empty(), insert(Dict.empty(), "a", 1), 1)
+  f"{length(a)}"

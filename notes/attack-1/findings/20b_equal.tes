@@ -1,0 +1,2 @@
+f() → Array F64 ← [1.0, 2.0]
+main(input: String) → String ← f"{f() = [1, 2]}"

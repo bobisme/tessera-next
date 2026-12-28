@@ -1,0 +1,2 @@
+show(x: a) → String ← f"<{x}>"
+main(input: String) → String ← show(1)

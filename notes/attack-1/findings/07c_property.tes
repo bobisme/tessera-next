@@ -1,0 +1,3 @@
+property "a Dict"
+  for d: Dict String I64
+    assert contains(insert(d, "a", 1), "a")

@@ -1,0 +1,5 @@
+type Name ← ⟨first: String, last: String⟩
+type Person ← ⟨name: Name, age: I64⟩
+type Card ← ⟨title: String, person: Name⟩
+card(p: Person) → Card ← ⟨title: p.name.first, person: p.name⟩
+main(input: String) → String ← f"{card(⟨name: ⟨first: f"{1}", last: f"{2}"⟩, age: 3⟩)}"

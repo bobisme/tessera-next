@@ -94,7 +94,9 @@ let number s =
         true)
   in
   let word = String.concat "" (String.split_on_char '_' (String.sub s.text from (s.i - from))) in
-  if fraction || exponent then FLOAT (float_of_string word)
+  if fraction || exponent then
+    let x = float_of_string word in
+    if Float.is_finite x then FLOAT x else error at "%s is too large for an F64" word
   else
     (* 0u: read without a sign, so that -9223372036854775808 can be written. The parser checks the rest. *)
     match Int64.of_string_opt ("0u" ^ word) with

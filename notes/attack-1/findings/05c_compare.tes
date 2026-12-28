@@ -1,0 +1,4 @@
+compare(a: a, b: a) → Bool
+  where Ord a
+  ← a < b
+main(input: String) → String ← f"{compare((1, 2), (1, 3))}"

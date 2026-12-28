@@ -1,0 +1,4 @@
+type Tree ← Leaf | Fork(Tree, I64, Tree, Tree)
+property "tree"
+  for j: Tree
+    assert j = j

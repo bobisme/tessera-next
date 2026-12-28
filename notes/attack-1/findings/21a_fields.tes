@@ -1,0 +1,7 @@
+type R ← ⟨
+  a: I64
+  b: String
+⟩
+main(input: String) → String ←
+  r: R ← ⟨a: 1, b: "x"⟩
+  f"{r}"

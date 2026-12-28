@@ -142,6 +142,12 @@ let rec pattern p =
     { p = POr (go [ first ]); ppos = at })
   else first
 
+and rest_pattern p =
+  let at = pos p in
+  match single_pattern p with
+  | { p = PAny | PName _; _ } as rest -> rest
+  | _ -> error at "behind .. stands a name or _"
+
 and single_pattern p =
   let at = pos p in
   let make p = { p; ppos = at } in
@@ -176,7 +182,7 @@ and single_pattern p =
       in
       make (PRecord (brackets p "⟩" field))
   | SIGN "[" ->
-      let item () = if accept p ".." then `Rest (single_pattern p) else `One (pattern p) in
+      let item () = if accept p ".." then `Rest (rest_pattern p) else `One (pattern p) in
       let rec split before = function
         | [] -> make (PArray (List.rev before, None, []))
         | `One one :: more -> split (one :: before) more

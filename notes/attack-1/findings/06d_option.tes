@@ -1,0 +1,4 @@
+type Option ← Yes | No
+main(input: String) → String ← match I64.parse("1")
+  Ok(n) → f"{getOr(insert(Dict.empty(), "a", 1)["a"], n)}"
+  Err(_) → "bad"

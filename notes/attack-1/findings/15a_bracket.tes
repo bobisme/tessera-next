@@ -1,0 +1,7 @@
+main(input: String) → String ←
+  n ← fold([1, 2, 3], 0, (total, x) ↦ match x
+    1 → total
+    _ →
+      y ← x × 2
+      total + y)
+  f"{n}"

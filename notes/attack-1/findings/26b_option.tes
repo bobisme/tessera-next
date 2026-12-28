@@ -1,0 +1,2 @@
+f(x: Option I64) → Option I64 ← Some(x? + 1)
+main(input: String) → String ← f"{f(Some(1))}"

@@ -184,3 +184,41 @@ late(n: I64) → (Array (Option String), String, String) ←
 
 test "a part that is looked at after another part was taken"
   assert late(1) = ([Some("2"), Some("2")], "⟨count: 1, names: [\"1\"], last: Some(\"2\")⟩", "1")
+
+# From the first attack on the compiler, 2026-12-28 (notes/attack-1).
+
+type Point ← ⟨x: I64, y: I64⟩
+type FullName ← ⟨first: String, family: String⟩
+type Person ← ⟨name: FullName, at: Point⟩
+type Card ← ⟨title: String, person: FullName⟩
+
+card(p: Person) → Card ← ⟨title: p.name.first, person: p.name⟩
+turned(p: Person) → Person ← ⟨..p, at: ⟨x: p.at.y, y: p.at.x⟩⟩
+
+test "a part next to a part of it"
+  ada ← ⟨name: ⟨first: f"A{1}", family: f"L{2}"⟩, at: ⟨x: 1, y: 2⟩⟩
+  assert card(ada) = ⟨title: "A1", person: ⟨first: "A1", family: "L2"⟩⟩
+  assert turned(ada).at = ⟨x: 2, y: 1⟩ ∧ ada.at.x = 1 ∧ turned(turned(ada)) = ada
+
+counted((n, t): (I64, String), r: Result I64 String) → Result (I64, String) String ← Ok((n + r?, t))
+
+test "a ? that returns while memory waits to be used again"
+  assert counted((1, f"{1}"), Ok(2)) = Ok((3, "1"))
+  assert counted((1, f"{1}"), Err(f"{5}")) = Err("5")
+
+type Step ← ⟨score: I64, before: Array Step⟩
+
+played(n: I64, history: Array Step) → Array Step ← if n = 0 then history else played(n - 1, [..history, ⟨score: n, before: history⟩])
+
+test "an item that holds the array it is put into"
+  steps ← played(6, [])
+  assert length(steps) = 6 ∧ length(steps[5].before) = 5 ∧ steps[5].before[4].score = 2
+
+show(x: a) → String ← "mine"
+equal(a: a, b: a) → Bool ← false
+hash(x: a) → I64 ← 1
+
+test "functions of one's own with the names of built-in ones"
+  assert f"{[Some(1)]}{show([Some(1)])}" = "[Some(1)]mine"
+  assert [Some(1)] = [Some(1)] ∧ ¬equal([Some(1)], [Some(1)]) ∧ hash((1, 2)) = 1
+  assert length(groupBy([(1, 2), (1, 2)], x ↦ x)) = 1

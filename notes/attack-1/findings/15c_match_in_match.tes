@@ -1,0 +1,7 @@
+main(input: String) → String ←
+  n ← map([Some(1), None], x ↦ match x
+    None → 0
+    Some(k) → match k
+      1 → 1
+      _ → 2)
+  f"{n}"

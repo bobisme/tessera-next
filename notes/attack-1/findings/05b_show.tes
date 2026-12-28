@@ -1,0 +1,5 @@
+type Size ← ⟨w: I64, h: I64⟩
+show(x: a) → String
+  where Eq a
+  ← f"<{x}>"
+main(input: String) → String ← show(⟨w: 1, h: 2⟩)

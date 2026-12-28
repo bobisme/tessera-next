@@ -1,0 +1,4 @@
+f(xs: Array String) → String ← match xs
+  [] → "nobody"
+  [boss, ..["deputy"]] → f"{boss} with a deputy"
+main(input: String) → String ← f(["Ann", "Bob"])

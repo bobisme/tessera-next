@@ -1,0 +1,1 @@
+main(input: String) → String ← f"{Array.at([1, 2, 3], 1000)}"

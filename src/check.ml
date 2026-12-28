@@ -347,9 +347,16 @@ let rec expr env want (e : expr) : T.expr =
       let (a : T.expr), (b : T.expr) = operands env (if op = Div then fresh () else want) a b in
       demand env e.pos "Num" a.ty
         (match look a.ty with Con ("String", _) -> "+ adds numbers; to join texts write f\"{a}{b}\". It" | _ -> "arithmetic");
-      if op = Div then
+      if op = Div then (
+        (* Whole numbers are turned into F64 here, so it has to be known now what they are. *)
+        let known = match look a.ty with Con (("I64" | "F64"), _) -> true | _ -> false in
+        later env (fun () ->
+            match look a.ty with
+            | Var _ -> error e.pos "÷ for any type of number is not built yet"
+            | Con ("I64", _) when not known -> error e.pos "the type of these numbers is not known here; give one of them a type"
+            | _ -> ());
         let float (x : T.expr) = if look x.ty = i64 then { x with T.e = T.ToFloat x; ty = f64 } else x in
-        is f64 (T.Arithmetic (Div, float a, float b))
+        is f64 (T.Arithmetic (Div, float a, float b)))
       else (
         if op = FloorDiv then expect e.pos i64 a.ty;
         is a.ty (T.Arithmetic (op, a, b)))
@@ -778,7 +785,12 @@ let define world names functions ~library definition =
         rows
   | BlockTest { name; body; _ } -> [ T.Block { name = quoted name; body = statements env body } ]
   | Property { name; draws; body; _ } ->
-      let draws = List.map (fun (name, typ) -> (name, rename name, resolve_in env typ)) draws in
+      let draw (name, (typ : typ)) =
+        let ty = resolve_in env typ in
+        demand env typ.tpos "Eq" ty "a property";
+        (name, rename name, ty)
+      in
+      let draws = List.map draw draws in
       let env = bind env (List.map (fun (name, own, ty) -> (name, (own, ty))) draws) in
       [ T.Property { name = quoted name; draws; body = statements env body } ]
   | RecordType _ | CaseType _ | Alias _ -> []

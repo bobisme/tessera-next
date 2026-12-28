@@ -1,0 +1,4 @@
+equal(a: a, b: a) → Bool
+  where Eq a
+  ← a = b
+main(input: String) → String ← f"{equal(words(input), ["a"])}"

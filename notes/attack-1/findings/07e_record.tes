@@ -1,0 +1,4 @@
+type Bag ← ⟨entries: Array String, slots: I64⟩
+main(input: String) → String ←
+  b ← ⟨entries: ["a"], slots: 1⟩
+  f"{b}"

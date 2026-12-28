@@ -1,0 +1,3 @@
+type State ← ⟨score: I64, before: Array State⟩
+step(history: Array State, n: I64) → Array State ← [..history, ⟨score: n, before: history⟩]
+main(input: String) → String ← f"{length(fold([1, 2, 3], [], step))}"

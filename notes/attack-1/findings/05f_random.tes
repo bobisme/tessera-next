@@ -1,0 +1,6 @@
+random(x: a) → String
+  where Eq a
+  ← f"{x}"
+property "r"
+  for t: (I64, I64)
+    assert random(t) = random(t)

@@ -129,8 +129,8 @@ src/clif.ml
 
 == an append writes over the items of others
 backend/runtime/src/lib.rs
---         if used != before + length || used + more > *held as usize {
-++         if used + more > *held as usize {
+--         if circle || used != before + length || used + more > *held as usize {
+++         if circle || used + more > *held as usize {
 
 == copied items are not counted
 backend/runtime/src/lib.rs
@@ -181,3 +181,18 @@ backend/runtime/src/memory.rs
 src/lower.ml
 --                 bind s (compare s ty (C.Part (a, i, layout)) (C.Part (b, i, layout))) (fun found ->
 ++                 bind s (compare s ty (C.Part (b, i, layout)) (C.Part (a, i, layout))) (fun found ->
+
+== memory that waits is lost when a ? returns
+src/memory.ml
+--   | NReturn a -> Return (releases env.aside (go t { env with aside = [] } S.empty a))
+++   | NReturn a -> Return (go t { env with aside = [] } S.empty a)
+
+== a circle of an array and its item
+backend/runtime/src/lib.rs
+--         let circle = layout(held) & 4 != 0 && !(alone && is_alone(held));
+++         let circle = false;
+
+== parts are looked up under their old names
+src/memory.ml
+--           let uses = translate env rest.uses and rest_taken = translate env rest.taken in
+++           let uses = rest.uses and rest_taken = rest.taken in

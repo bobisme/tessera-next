@@ -1,0 +1,2 @@
+tessera_entry(n: I64) → I64 ← n + 1
+main(input: String) → String ← f"{tessera_entry(1)}"

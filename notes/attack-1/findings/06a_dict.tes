@@ -1,0 +1,4 @@
+type Dict k v ← ⟨name: k, value: v⟩
+main(input: String) → String ←
+  groups ← groupBy([1, 2, 3], n ↦ n // 2)
+  f"{groups}"

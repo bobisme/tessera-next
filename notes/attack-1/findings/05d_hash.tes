@@ -1,0 +1,4 @@
+hash(x: a) → I64
+  where Key a
+  ← length(groupBy([x], y ↦ y))
+main(input: String) → String ← f"{hash((1, 2))}"

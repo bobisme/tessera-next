@@ -1,0 +1,4 @@
+type Json ← Null | Number(F64) | List(Array Json) | Object(Array (String, Json))
+property "json"
+  for j: Json
+    assert j = j

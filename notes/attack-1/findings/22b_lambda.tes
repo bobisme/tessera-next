@@ -1,0 +1,1 @@
+main(input: String) → String ← f"{fold([1, 2], 5, (a, a) ↦ a)}"

@@ -1,0 +1,4 @@
+f(r: Result Unit String) → String ← match r
+  Ok(()) → "fine"
+  Err(why) → why
+main(input: String) → String ← f(Ok(()))

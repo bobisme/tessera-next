@@ -1,0 +1,2 @@
+double ← (x: I64) ↦ x × 2
+main(input: String) → String ← f"{double(4)}"

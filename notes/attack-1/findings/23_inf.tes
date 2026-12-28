@@ -1,0 +1,1 @@
+main(input: String) → String ← f"{1e400}"

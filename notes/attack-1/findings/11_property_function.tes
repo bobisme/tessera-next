@@ -1,0 +1,3 @@
+property "a function"
+  for f: I64 → I64, n: I64
+    assert f(n) = f(n)
