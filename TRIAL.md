@@ -64,7 +64,7 @@ evaluator, and both have to say the same.
 - The compiler is small. Whether edits stay this quick at ten times the size is not shown; the measurement in `~/src/ocaml-playground` with
   36,600 lines says so for building, not for tests.
 - Left out, and refused with a message: effects and files, packages, contracts, `is`, helpers without types, ranges, operators and rules on types,
-  streams, tasks, `Dict` with `remove`, arithmetic on arrays. In all about nine tenths of the guide.
+  streams, tasks, `Dict` with `remove`, arithmetic on arrays. That is most of the guide.
 - `Dict` is a plain tree written in Tessera, about half as fast as today's.
 - Random values of a type that contains itself several times may not come to an end.
 - Only x86-64 Linux, and the C compiler has to be there as a linker.
