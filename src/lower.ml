@@ -574,7 +574,7 @@ and primitive s pos id types arguments =
   | ("Array.length" | "String.byteLength"), [ x ], _ -> C.Length x
   | "Array.at", [ xs; i ], [ item ] -> C.Item (xs, i, kind_of item)
   | "Array.repeat", [ n; item ], [ ty ] -> C.Runtime ("Array_repeat", [ n; item; refs_flag ty ])
-  | "I64.and", [ a; b ], _ -> C.Op (C.IAnd, [ a; b ])
+  | "I64.bitAnd", [ a; b ], _ -> C.Op (C.IAnd, [ a; b ])
   | "I64.shiftRight", [ a; b ], _ -> C.Op (C.IShiftRight, [ a; b ])
   | "Array.withRoom", [ size ], [ item ] -> C.Runtime ("Array_withRoom", [ size; refs_flag item ])
   | "Rune.codePoint", [ rune ], _ -> rune

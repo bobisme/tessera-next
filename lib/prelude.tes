@@ -38,7 +38,7 @@ I64.quotient(a: I64, b: I64) → I64 ← ?
 I64.remainder(a: I64, b: I64) → I64 ← ?
 
 # Bit by bit; the number moves down as if it had no sign.
-I64.and(a: I64, b: I64) → I64 ← ?
+I64.bitAnd(a: I64, b: I64) → I64 ← ?
 I64.shiftRight(a: I64, bits: I64) → I64 ← ?
 
 ## a // b
@@ -273,7 +273,7 @@ Dict.change(dict: Dict k v, key: k, step: Option v → v) → Dict k v
     more ← push(entries, DictEntry(bits, key, step(None)))
     count ← length(more)
     if count × 2 > length(slots) then ⟨slots: Dict.slotsFor(more, 8), entries: more⟩
-    else ⟨slots: Dict.take(slots, bits, count, I64.and(bits, length(slots) - 1)), entries: more⟩
+    else ⟨slots: Dict.take(slots, bits, count, I64.bitAnd(bits, length(slots) - 1)), entries: more⟩
   else
     # The entry is taken out as long as it changes, so that nobody else holds it.
     (entry, others) ← Array.exchange(entries, position, DictHole)
@@ -286,7 +286,7 @@ Dict.position(dict: Dict k v, bits: I64, key: k) → I64
   where Key k
   ←
   last ← length(dict.slots) - 1
-  if last < 0 then -1 else Dict.positionFrom(dict.entries, dict.slots, bits, key, last, I64.and(bits, last))
+  if last < 0 then -1 else Dict.positionFrom(dict.entries, dict.slots, bits, key, last, I64.bitAnd(bits, last))
 
 Dict.positionFrom(entries: Array (DictEntry k v), slots: Array I64, bits: I64, key: k, last: I64, at: I64) → I64
   where Key k
@@ -294,9 +294,9 @@ Dict.positionFrom(entries: Array (DictEntry k v), slots: Array I64, bits: I64, k
   slot ← Array.at(slots, at)
   if slot = 0 then -1
   else
-    position ← I64.and(slot, 4294967295) - 1
+    position ← I64.bitAnd(slot, 4294967295) - 1
     same ← I64.shiftRight(slot, 32) = I64.shiftRight(bits, 32) ∧ DictEntry.has(Array.at(entries, position), key)
-    if same then position else Dict.positionFrom(entries, slots, bits, key, last, I64.and(at + 1, last))
+    if same then position else Dict.positionFrom(entries, slots, bits, key, last, I64.bitAnd(at + 1, last))
 
 DictEntry.has(entry: DictEntry k v, key: k) → Bool
   where Key k
@@ -307,7 +307,7 @@ DictEntry.has(entry: DictEntry k v, key: k) → Bool
 ## Takes the first free slot from here on.
 Dict.take(slots: Array I64, bits: I64, count: I64, at: I64) → Array I64 ←
   if Array.at(slots, at) = 0 then Array.put(slots, at, I64.shiftRight(bits, 32) × 4294967296 + count)
-  else Dict.take(slots, bits, count, I64.and(at + 1, length(slots) - 1))
+  else Dict.take(slots, bits, count, I64.bitAnd(at + 1, length(slots) - 1))
 
 Dict.slotsFor(entries: Array (DictEntry k v), size: I64) → Array I64 ←
   if size < length(entries) × 3 then Dict.slotsFor(entries, size × 2)
@@ -316,7 +316,7 @@ Dict.slotsFor(entries: Array (DictEntry k v), size: I64) → Array I64 ←
 Dict.takeAll(entries: Array (DictEntry k v), i: I64, slots: Array I64) → Array I64 ←
   if i = length(entries) then slots
   else match Array.at(entries, i)
-    DictEntry(bits, _, _) → Dict.takeAll(entries, i + 1, Dict.take(slots, bits, i + 1, I64.and(bits, length(slots) - 1)))
+    DictEntry(bits, _, _) → Dict.takeAll(entries, i + 1, Dict.take(slots, bits, i + 1, I64.bitAnd(bits, length(slots) - 1)))
     DictHole → Dict.takeAll(entries, i + 1, slots)
 
 Dict.entries(dict: Dict k v) → Array (k, v) ←

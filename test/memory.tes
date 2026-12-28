@@ -1,0 +1,132 @@
+# Values that are shared, taken apart, changed in place and freed. Each result is the same as if everything were copied.
+
+type Chain ← End | Link(I64, Chain)
+type Tree ← Leaf(I64) | Fork(Tree, Tree)
+type State ← ⟨count: I64, names: Array String, last: Option String⟩
+type Wide ← ⟨a: I64, b: String, c: I64, d: String, e: I64, f: String, g: I64, h: String, i: I64, j: String, k: I64, l: String,
+  m: I64, n: String, o: I64, p: String, q: I64, r: String, s: I64, t: String, u: I64, v: String, w: I64, x: String, y: I64, z: String⟩
+
+chain(n: I64, rest: Chain) → Chain ← if n = 0 then rest else chain(n - 1, Link(n, rest))
+total(c: Chain, sum: I64) → I64 ← match c
+  End → sum
+  Link(n, rest) → total(rest, sum + n)
+raised(c: Chain) → Chain ← match c
+  End → End
+  Link(n, rest) → Link(n + 1, raised(rest))
+reversed(c: Chain, out: Chain) → Chain ← match c
+  End → out
+  Link(n, rest) → reversed(rest, Link(n, out))
+
+test "a long chain is freed without a deep stack"
+  long ← chain(300000, End)
+  assert total(long, 0) = 45000150000
+  assert total(long, 0) = 45000150000
+
+test "a chain that changes while somebody holds the old one"
+  old ← chain(5, End)
+  new ← raised(old)
+  assert total(old, 0) = 15 ∧ total(new, 0) = 20
+  assert total(reversed(raised(new), End), 0) = 25 ∧ total(new, 0) = 20
+  assert f"{reversed(chain(3, End), End)}" = "Link(3, Link(2, Link(1, End)))"
+
+grown(depth: I64, n: I64) → Tree ← if depth = 0 then Leaf(n) else Fork(grown(depth - 1, 2 × n), grown(depth - 1, 2 × n + 1))
+sums(t: Tree) → I64 ← match t
+  Leaf(n) → n
+  Fork(a, b) → sums(a) + sums(b)
+mirror(t: Tree) → Tree ← match t
+  Leaf(_) → t
+  Fork(a, b) → Fork(mirror(b), mirror(a))
+leftmost(t: Tree) → I64 ← match t
+  Leaf(n) → n
+  Fork(a, _) → leftmost(a)
+
+test "trees with shared branches"
+  one ← grown(8, 1)
+  both ← Fork(one, one)
+  assert sums(both) = 2 × sums(one)
+  assert leftmost(mirror(both)) = 511 ∧ leftmost(both) = 256
+  assert mirror(mirror(both)) = both
+
+add(state: State, name: String) → State ←
+  if name = "" then state
+  else ⟨..state, count: state.count + 1, names: [..state.names, name], last: Some(name)⟩
+
+test "a record that changes step by step"
+  start ← ⟨count: 0, names: [], last: None⟩
+  one ← add(start, "a")
+  two ← add(add(one, "b"), "")
+  other ← add(one, "c")
+  assert start.names = [] ∧ one.names = ["a"] ∧ two.names = ["a", "b"] ∧ other.names = ["a", "c"]
+  assert two.last = Some("b") ∧ other.last = Some("c") ∧ one.last = Some("a") ∧ one.count + two.count = 3
+  assert fold(["x", "", "y"], two, add).names = ["a", "b", "x", "y"] ∧ two.names = ["a", "b"]
+
+test "more fields than one word of the layout can describe"
+  wide ← ⟨a: 1, b: "b", c: 3, d: "d", e: 5, f: "f", g: 7, h: "h", i: 9, j: "j", k: 11, l: "l", m: 13, n: "n", o: 15, p: "p",
+    q: 17, r: "r", s: 19, t: "t", u: 21, v: "v", w: 23, x: "x", y: 25, z: f"{1}z"⟩
+  other ← ⟨..wide, a: 100, z: f"{wide.z}{wide.x}"⟩
+  same: Wide ← ⟨..other, a: 1, z: "1z"⟩
+  assert other.z = "1zx" ∧ wide.z = "1z" ∧ other.a = 100 ∧ same = wide ∧ other ≠ wide
+  assert f"{wide.b}{other.t}{other.y}" = "bt25"
+
+# Taking from the front and the back, and putting something behind what is left.
+halves(xs: Array String) → Array String ← match xs
+  [] → []
+  [one] → [one]
+  [first, ..middle, last] → [..halves(middle), f"{first}{last}"]
+
+queue(n: I64, waiting: Array I64, out: I64) → I64 ← match waiting
+  [] → out
+  [first, ..rest] → if n = 0 then out + length(waiting) else queue(n - 1, [..rest, first + 1], out + first)
+
+test "arrays that show a part of others"
+  words ← map(enumerate(Array.repeat(40, "w")), ((i, w)) ↦ f"{w}{i}")
+  assert halves(words)[0] = "w19w20" ∧ length(halves(words)) = 20 ∧ length(words) = 40 ∧ words[39] = "w39"
+  assert queue(1000, [1, 2, 3], 0) = 168169
+  part ← slice(words, 10, 13)
+  assert part = ["w10", "w11", "w12"] ∧ [..part, "x"][3] = "x" ∧ words[13] = "w13"
+  assert [..slice(words, 0, 39), "x"][39] = "x" ∧ words[39] = "w39"
+
+test "a Dict that others still hold"
+  one ← insert(insert(Dict.empty(), "a", ["1"]), "b", ["2"])
+  two ← insert(one, "a", ["3"])
+  three ← insert(two, "c", ["4"])
+  assert one["a"] = Some(["1"]) ∧ two["a"] = Some(["3"]) ∧ two["b"] = Some(["2"])
+  assert length(one) = 2 ∧ length(two) = 2 ∧ length(three) = 3 ∧ two["c"] = None ∧ three["c"] = Some(["4"])
+  assert entries(three) = [("a", ["3"]), ("b", ["2"]), ("c", ["4"])]
+  more ← fold(enumerate(Array.repeat(100, "x")), one, (dict, (i, x)) ↦ insert(dict, f"{x}{remainder(i, 30)}", [f"{i}"]))
+  assert length(more) = 32 ∧ more["x7"] = Some(["97"]) ∧ length(one) = 2 ∧ one["x7"] = None
+
+test "functions that take values along"
+  prefix ← f"{1}-"
+  named ← map(["a", "b"], x ↦ (y: String) ↦ f"{prefix}{x}{y}")
+  assert map(named, f ↦ f("!")) = ["1-a!", "1-b!"] ∧ named[0]("?") = "1-a?"
+  assert prefix = "1-"
+
+early(words: Array String) → Result String String ←
+  first ← if length(words) > 0 then Ok(f"{words[0]}.") else Err("empty")
+  taken ← first?
+  second ← if length(words) > 1 then Ok(f"{words[1]}.") else Err(f"only {taken}")
+  Ok(f"{taken}{second?}")
+
+test early
+  "both": ["a", "b"] ⇒ Ok("a.b.")
+  "one": ["a"] ⇒ Err("only a.")
+  "none": [] ⇒ Err("empty")
+
+table ← map([1, 2, 3], n ↦ f"{n}")
+pick(i: I64) → Array String ← [..table, table[i]]
+
+test "constants stay as they are"
+  assert pick(0) = ["1", "2", "3", "1"] ∧ pick(1) = ["1", "2", "3", "2"] ∧ table = ["1", "2", "3"]
+
+property "sorting does not touch the old array"
+  for words: Array String
+    copy ← map(words, w ↦ f"{w}")
+    sorted ← sort(words)
+    assert words = copy ∧ length(sorted) = length(words)
+
+property "taking apart and putting together"
+  for value: (Option (Array String), (String, I64)), swapped: Bool
+    (a, (b, c)) ← value
+    again ← if swapped then (a, (b, c)) else (value.0, value.1)
+    assert again = value
