@@ -32,7 +32,7 @@ If 1 to 3 cannot be reached, that goes to Bob before anything else is built.
 
 # Result, 2026-12-28
 
-All four marks are passed. Built from 0:54 to 1:30 by the agent that also set the marks (tessera-6rf); nobody else has reviewed it.
+All four marks are passed. Built by the agent that also set the marks (tessera-6rf); nobody else has reviewed it.
 
 | Mark | Today's Tessera | This one |
 |---|---|---|
@@ -53,7 +53,7 @@ the OCaml compiler; four tests in `test/memory.tes` and pairs in the random prog
 
 - **`Dict` is a flat table** and no tree any more. The tree took 0.76 s on the second input. The price: whoever keeps an old `Dict` and goes on with
   a new one pays for a copy of the whole at each insert, not only for a few branches. Roc and Lean chose the same.
-- Large memory pages took a tenth to a sixth off. They cost up to 8 MB more than needed once a program uses more than 256 KB.
+- Large memory pages and a shorter way to free small objects together took a sixth off. The pages cost up to 8 MB more than needed once a program uses more than 256 KB.
 
 ## What it does not show
 
