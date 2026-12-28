@@ -40,6 +40,7 @@ let operands e =
   | Apply (f, es, k) -> (f :: es, function f :: es -> Apply (f, es, k) | [] -> assert false)
   | Object es -> (es, fun es -> Object es)
   | Array (es, k) -> (es, fun es -> Array (es, k))
+  | Join es -> (es, fun es -> Join es)
   | Tag a -> ([ a ], one (fun a -> Tag a))
   | Length a -> ([ a ], one (fun a -> Length a))
   | Part (a, i, layout) -> ([ a ], one (fun a -> Part (a, i, layout)))
@@ -106,7 +107,7 @@ let rec norm t names e =
 let rec find_kinds t e =
   match e with
   | Var v -> Hashtbl.find_opt t.kinds v
-  | Str _ | Plain _ | Closure _ | Object _ | Array _ -> Some Ref
+  | Str _ | Plain _ | Closure _ | Object _ | Array _ | Join _ -> Some Ref
   | Let (v, a, b) ->
       Hashtbl.replace t.kinds v (Option.value (find_kinds t a) ~default:Raw);
       find_kinds t b

@@ -46,7 +46,7 @@ let truth b = C.Int (if b then 1L else 0L)
 let negate c = C.If (c, truth false, truth true)
 let both a b = C.If (a, b, truth false)
 let equal_int a b = C.Op (C.IEqual, [ a; b ])
-let join pieces = match pieces with [ one ] -> one | _ -> C.Runtime ("Array_join", [ C.Array (pieces, C.Ref); C.Str "" ])
+let join pieces = match pieces with [ one ] -> one | _ -> C.Join pieces
 let ignore_then s value body = C.Let (fresh s, value, body)
 
 (* What does not know its type any more can stand for anything. *)
@@ -306,10 +306,13 @@ and tagged tag parts = if parts = [] then C.Plain tag else C.Object (C.Int (Int6
 
 (* ---- patterns ---- *)
 
-(* Goes on with `body` if the value fits, and to `other` if not. `value` is a variable. *)
+(* Goes on with `body` if the value fits, and to `other` if not. `value` is a variable. If `other` is `take`'s, it is known
+   to fit, and there are no tests. *)
 and fits env pattern value other body =
   let s = env.s in
-  let test condition = C.If (condition, body env, other) in
+  let sure = other = C.(Stop no_test) in
+  let choose condition yes = if sure then yes else C.If (condition, yes, other) in
+  let test condition = choose condition (body env) in
   match pattern.p with
   | PAny -> body env
   | PName name -> body { env with locals = Names.add name value env.locals }
@@ -324,7 +327,7 @@ and fits env pattern value other body =
   | PCase (tag, parts) ->
       let cases = match parts_of s (concrete env.vars pattern.pty) with `Cases (_, cases) -> cases | _ -> assert false in
       let inside = words env 1 (case_layout (snd (List.nth cases tag))) parts value other body in
-      if List.length cases = 1 then inside else C.If (equal_int (C.Tag value) (C.Int (Int64.of_int tag)), inside, other)
+      if List.length cases = 1 then inside else choose (equal_int (C.Tag value) (C.Int (Int64.of_int tag))) inside
   | PProduct parts -> words env 0 (layout_of s (concrete env.vars pattern.pty)) parts value other body
   | PArray (before, rest, after) ->
       let b = List.length before and a = List.length after in
@@ -340,7 +343,7 @@ and fits env pattern value other body =
             @ List.mapi (fun i p -> (p, C.Item (value, from_end i, item))) after
           in
           let enough = if rest = None then equal_int length size else C.Op (C.ILessEqual, [ size; length ]) in
-          C.If (enough, parts_fit env items other body, other))
+          choose enough (parts_fit env items other body))
 
 and words env from layout parts value other body =
   parts_fit env (List.mapi (fun i p -> (p, C.Part (value, i + from, layout))) parts) other body
@@ -355,8 +358,8 @@ and parts_fit env parts other body =
   | (pattern, value) :: rest ->
       bind env.s value (fun value -> fits env pattern value other (fun env -> parts_fit env rest other body))
 
-(* Of a parameter or a binding, which always fit. *)
-and take env pattern value body = fits env pattern value (C.Stop "a pattern does not fit") body
+(* Where the pattern is known to fit: of a parameter, a binding, or the last case. *)
+and take env pattern value body = fits env pattern value C.(Stop no_test) body
 
 (* ---- expressions ---- *)
 
@@ -412,7 +415,8 @@ and lower env e : C.exp =
           let rec go = function
             | [] -> C.Stop "no case fits"
             | (arm : arm) :: rest ->
-                let always = arm.guard = None && (match arm.pattern.p with PAny | PName _ -> true | _ -> false) in
+                let always = arm.guard = None && (match arm.pattern.p with PAny | PName _ -> true | _ -> rest = []) in
+                (* The checker knows that the cases cover everything, so the last one needs no test. *)
                 if always then take env arm.pattern value (fun env -> lower env arm.body)
                 else
                   let next = fresh s in
@@ -516,10 +520,14 @@ and call env pos id types arguments =
   | ("Array.length" | "String.byteLength"), [ x ] -> C.Length x
   | "Rune.codePoint", [ rune ] -> rune
   | "F64.from", [ n ] -> C.Op (C.FromInt, [ n ])
-  | ("I64.quotient" | "I64.remainder"), [ a; b ] when pos.Syntax.file <> "library" ->
-      (* So that a stop names the line of the caller. *)
-      division env.s pos id a b
-  | _ -> C.Call (func env.s id types, arguments)
+  | _ -> (
+      let f = Hashtbl.find env.s.program.functions id in
+      match f.body with
+      | Some _ -> C.Call (func env.s id types, arguments)
+      | None ->
+          (* Stands in place, no call. A stop names the line of the caller, unless that is in the library itself. *)
+          let pos = if pos.Syntax.file = "library" then f.at else pos in
+          bind_all env.s arguments (primitive env.s pos id types))
 
 and division s pos id a b =
   bind_all s [ a; b ] (function

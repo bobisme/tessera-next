@@ -56,6 +56,7 @@ let link code target =
   write_file text (Clif.program code);
   must "the object writer" (Filename.concat backend "tessera-object") [ text; object_file ];
   must "the linker" "cc"
-    [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-s"; "-o"; target; object_file; Filename.concat backend "libtessera_runtime.a" ];
+    ((if Sys.getenv_opt "TESSERA_SYMBOLS" = None then [ "-s" ] else [])
+    @ [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-o"; target; object_file; Filename.concat backend "libtessera_runtime.a" ]);
   Sys.remove text;
   Sys.remove object_file

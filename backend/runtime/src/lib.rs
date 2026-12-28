@@ -426,6 +426,22 @@ pub unsafe extern "C" fn tes_Array_put(array: *mut Word, index: Word, item: Word
     }
 }
 
+/// One text out of several, whose addresses stand here.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_join(pieces: *const Word, count: Word) -> *mut Word {
+    unsafe {
+        let pieces = core::slice::from_raw_parts(pieces, count as usize);
+        let length = pieces.iter().map(|piece| *(*piece as *const Word) as usize).sum();
+        let (text, mut to) = new_text(length);
+        for piece in pieces {
+            let piece = bytes(*piece as *const Word);
+            ptr::copy_nonoverlapping(piece.as_ptr(), to, piece.len());
+            to = to.add(piece.len());
+        }
+        text
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_Array_join(pieces: *const Word, separator: *const Word) -> *mut Word {
     unsafe {

@@ -23,6 +23,11 @@ hash(x: a) → I64
   where Key a
   ← ?
 
+## The larger one.
+max(a: a, b: a) → a
+  where Ord a
+  ← if a < b then b else a
+
 Option.getOr(x: Option a, other: a) → a ← match x
   Some(value) → value
   None → other
@@ -68,6 +73,10 @@ Array.push(xs: Array a, item: a) → Array a ← ?
 Array.append(xs: Array a, more: Array a) → Array a ← ?
 Array.slice(xs: Array a, start: I64, end: I64) → Array a ← ?
 Array.join(pieces: Array String, separator: String) → String ← ?
+
+# For places that are known to be good. The item there and the array with another one; the array with another one.
+Array.exchange(xs: Array a, i: I64, item: a) → (a, Array a) ← ?
+Array.put(xs: Array a, i: I64, item: a) → Array a ← ?
 
 ## Exact: stops only if the result does not fit.
 Array.sum(xs: Array a) → a
@@ -138,9 +147,7 @@ Array.merge(left: Array a, right: Array a, order: (a, a) → I64, i: I64, j: I64
 Array.groupBy(xs: Array a, key: a → k) → Dict k (Array a)
   where Key k
   ←
-  fold(xs, Dict.empty(), (groups, x) ↦
-    own ← key(x)
-    insert(groups, own, push(getOr(get(groups, own), []), x)))
+  fold(xs, Dict.empty(), (groups, x) ↦ Dict.change(groups, key(x), found ↦ push(getOr(found, []), x)))
 
 # ---------------------------------------------------------------- texts
 
@@ -169,13 +176,22 @@ Rune.isSpace(rune: Rune) → Bool ← match codePoint(rune)
   9..=13 | 32 | 133 | 160 | 5760 | 8192..=8202 | 8232 | 8233 | 8239 | 8287 | 12288 → true
   _ → false
 
+## How many bytes a space at this place has, or 0 if there is none. Bytes inside of a character are none.
+String.spaceAt(text: String, i: I64) → I64 ←
+  byte ← String.byteAt(text, i)
+  if byte ≤ 32 then (if byte = 32 ∨ 9 ≤ byte ≤ 13 then 1 else 0)
+  else if byte < 194 then 0
+  else
+    rune ← String.runeAtByte(text, i)
+    if isSpace(rune) then Rune.byteWidth(rune) else 0
+
 String.isBlank(text: String) → Bool ← String.isBlankFrom(text, String.byteLength(text), 0)
 
 String.isBlankFrom(text: String, end: I64, i: I64) → Bool ←
   if i = end then true
   else
-    rune ← String.runeAtByte(text, i)
-    isSpace(rune) ∧ String.isBlankFrom(text, end, i + Rune.byteWidth(rune))
+    width ← String.spaceAt(text, i)
+    width > 0 ∧ String.isBlankFrom(text, end, i + width)
 
 String.lines(text: String) → Array String ← String.linesFrom(text, String.byteLength(text), 0, 0, [])
 
@@ -190,9 +206,9 @@ String.words(text: String) → Array String ← String.wordsFrom(text, String.by
 String.wordsFrom(text: String, end: I64, start: I64, i: I64, out: Array String) → Array String ←
   if i = end then (if start = end then out else push(out, String.byteSlice(text, start, end)))
   else
-    rune ← String.runeAtByte(text, i)
-    next ← i + Rune.byteWidth(rune)
-    if ¬isSpace(rune) then String.wordsFrom(text, end, start, next, out)
+    width ← String.spaceAt(text, i)
+    next ← i + width
+    if width = 0 then String.wordsFrom(text, end, start, i + 1, out)
     else if start = i then String.wordsFrom(text, end, next, next, out)
     else String.wordsFrom(text, end, next, next, push(out, String.byteSlice(text, start, i)))
 
@@ -220,70 +236,95 @@ String.escaped(text: String, end: I64, start: I64, i: I64, out: Array String) �
 
 # ---------------------------------------------------------------- Dict
 
-# In the order of insertion. A tree with two branches for each bit of the hash; a leaf keeps the bits that are left.
+# In the order of insertion: each key has a place. A tree with 16 branches for four bits of the hash after the other; a leaf
+# keeps the bits that are left. A new Dict shares all branches with the old one but those on the way to the key, and if nobody
+# holds the old one, they change where they stand.
 type Dict k v ← ⟨next: I64, root: DictTree k v⟩
-type DictTree k v ← DictEmpty | DictLeaf(I64, Array (DictEntry k v)) | DictFork(DictTree k v, DictTree k v)
-type DictEntry k v ← ⟨place: I64, key: k, value: v⟩
+# bits, place, key, value; bits, leaves whose bits are all equal
+type DictTree k v ← DictEmpty | DictLeaf(I64, I64, k, v) | DictFork(Array (DictTree k v)) | DictSame(I64, Array (DictTree k v))
 
 Dict.empty() → Dict k v ← ⟨next: 0, root: DictEmpty⟩
 Dict.length(dict: Dict k v) → I64 ← dict.next
 
 Dict.get(dict: Dict k v, key: k) → Option v
   where Key k
-  ← match DictTree.find(dict.root, hash(key), key)
-    Some(entry) → Some(entry.value)
-    None → None
+  ← DictTree.find(dict.root, hash(key), key)
 
 Dict.contains(dict: Dict k v, key: k) → Bool
   where Key k
-  ← match DictTree.find(dict.root, hash(key), key)
-    Some(_) → true
-    None → false
+  ← DictTree.place(dict.root, hash(key), key) ≥ 0
 
 Dict.insert(dict: Dict k v, key: k, value: v) → Dict k v
   where Key k
+  ← Dict.change(dict, key, _ ↦ value)
+
+## With a new value for a key, made of the old one.
+Dict.change(dict: Dict k v, key: k, step: Option v → v) → Dict k v
+  where Key k
   ←
   bits ← hash(key)
-  match DictTree.find(dict.root, bits, key)
-    Some(entry) → ⟨..dict, root: DictTree.put(dict.root, bits, ⟨..entry, value⟩)⟩
-    None → ⟨next: dict.next + 1, root: DictTree.put(dict.root, bits, ⟨place: dict.next, key, value⟩)⟩
+  next ← if DictTree.place(dict.root, bits, key) < 0 then dict.next + 1 else dict.next
+  ⟨root: DictTree.change(dict.root, bits, dict.next, key, step), next⟩
 
 Dict.entries(dict: Dict k v) → Array (k, v) ←
-  sorted ← sortBy(DictTree.all(dict.root, []), entry ↦ entry.place)
-  map(sorted, entry ↦ (entry.key, entry.value))
+  found ← DictTree.collect(dict.root, Array.repeat(dict.next, None))
+  fold(found, Array.withRoom(dict.next), (out, entry) ↦ match entry
+    Some(pair) → push(out, pair)
+    None → out)
 
-DictTree.find(tree: DictTree k v, bits: I64, key: k) → Option (DictEntry k v)
+DictTree.find(tree: DictTree k v, bits: I64, key: k) → Option v
   where Key k
   ← match tree
+    DictFork(children) → DictTree.find(children[remainder(bits, 16)], quotient(bits, 16), key)
+    DictLeaf(own, _, other, value) → if own = bits ∧ other = key then Some(value) else None
     DictEmpty → None
-    DictLeaf(own, entries) → if own = bits then DictEntry.find(entries, key, 0) else None
-    DictFork(even, odd) → DictTree.find(if remainder(bits, 2) = 0 then even else odd, quotient(bits, 2), key)
+    DictSame(own, leaves) → if own = bits then DictTree.findAmong(leaves, bits, key, 0) else None
 
-DictEntry.find(entries: Array (DictEntry k v), key: k, i: I64) → Option (DictEntry k v)
+DictTree.findAmong(leaves: Array (DictTree k v), bits: I64, key: k, i: I64) → Option v
   where Key k
   ←
-  if i = length(entries) then None
-  else if entries[i].key = key then Some(entries[i])
-  else DictEntry.find(entries, key, i + 1)
+  if i = length(leaves) then None
+  else match DictTree.find(leaves[i], bits, key)
+    Some(value) → Some(value)
+    None → DictTree.findAmong(leaves, bits, key, i + 1)
 
-DictTree.put(tree: DictTree k v, bits: I64, entry: DictEntry k v) → DictTree k v
+## The place of a key, or -1.
+DictTree.place(tree: DictTree k v, bits: I64, key: k) → I64
   where Key k
   ← match tree
-    DictEmpty → DictLeaf(bits, [entry])
-    DictLeaf(own, entries) →
-      if own = bits then DictLeaf(bits, [..filter(entries, other ↦ other.key ≠ entry.key), entry])
-      else DictTree.put(DictTree.fork(DictLeaf(quotient(own, 2), entries), own), bits, entry)
-    DictFork(even, odd) →
-      if remainder(bits, 2) = 0 then DictFork(DictTree.put(even, quotient(bits, 2), entry), odd)
-      else DictFork(even, DictTree.put(odd, quotient(bits, 2), entry))
+    DictFork(children) → DictTree.place(children[remainder(bits, 16)], quotient(bits, 16), key)
+    DictLeaf(own, place, other, _) → if own = bits ∧ other = key then place else -1
+    DictEmpty → -1
+    DictSame(own, leaves) → if own = bits then fold(leaves, -1, (found, leaf) ↦ max(found, DictTree.place(leaf, bits, key))) else -1
 
-DictTree.fork(leaf: DictTree k v, bits: I64) → DictTree k v ←
-  if remainder(bits, 2) = 0 then DictFork(leaf, DictEmpty) else DictFork(DictEmpty, leaf)
+DictTree.change(tree: DictTree k v, bits: I64, place: I64, key: k, step: Option v → v) → DictTree k v
+  where Key k
+  ← match tree
+    DictFork(children) →
+      at ← remainder(bits, 16)
+      (child, others) ← Array.exchange(children, at, DictEmpty)
+      DictFork(Array.put(others, at, DictTree.change(child, quotient(bits, 16), place, key, step)))
+    DictLeaf(own, old, other, value) →
+      if own ≠ bits then
+        DictTree.change(DictTree.fork(own, DictLeaf(quotient(own, 16), old, other, value)), bits, place, key, step)
+      else if other = key then DictLeaf(own, old, other, step(Some(value)))
+      else DictSame(bits, [DictLeaf(own, old, other, value), DictLeaf(bits, place, key, step(None))])
+    DictEmpty → DictLeaf(bits, place, key, step(None))
+    DictSame(own, leaves) →
+      if own ≠ bits then DictTree.change(DictTree.fork(own, DictSame(quotient(own, 16), leaves)), bits, place, key, step)
+      else if any(leaves, leaf ↦ DictTree.place(leaf, bits, key) ≥ 0) then
+        DictSame(own, map(leaves, leaf ↦
+          if DictTree.place(leaf, bits, key) ≥ 0 then DictTree.change(leaf, bits, place, key, step) else leaf))
+      else DictSame(own, push(leaves, DictLeaf(bits, place, key, step(None))))
 
-DictTree.all(tree: DictTree k v, out: Array (DictEntry k v)) → Array (DictEntry k v) ← match tree
+DictTree.fork(bits: I64, child: DictTree k v) → DictTree k v ←
+  DictFork(Array.put(Array.repeat(16, DictEmpty), remainder(bits, 16), child))
+
+DictTree.collect(tree: DictTree k v, out: Array (Option (k, v))) → Array (Option (k, v)) ← match tree
+  DictFork(children) → fold(children, out, (all, child) ↦ DictTree.collect(child, all))
+  DictLeaf(_, place, key, value) → Array.put(out, place, Some((key, value)))
   DictEmpty → out
-  DictLeaf(_, entries) → Array.append(out, entries)
-  DictFork(even, odd) → DictTree.all(odd, DictTree.all(even, out))
+  DictSame(_, leaves) → fold(leaves, out, (all, leaf) ↦ DictTree.collect(leaf, all))
 
 # ---------------------------------------------------------------- what the compiler uses for =, <, f"{x}" and properties
 

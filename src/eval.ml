@@ -346,6 +346,11 @@ and primitive program pos id types arguments =
       let from = max 0L (min n from) in
       let until = max from (min n until) in
       A (Array.sub a (Int64.to_int from) (Int64.to_int (Int64.sub until from)))
+  | "Array.exchange", [ A a; I i; _ ] -> P [ a.(Int64.to_int i); primitive program pos "Array.put" types arguments ]
+  | "Array.put", [ A a; I i; item ] ->
+      let new_ = Array.copy a in
+      new_.(Int64.to_int i) <- item;
+      A new_
   | "Array.join", [ A pieces; S separator ] -> S (String.concat separator (List.map text (Array.to_list pieces)))
   | "Array.sum", [ A a ] when look (List.hd types) = i64 ->
       (* Two halves, since a total in between may need more than 64 bits. *)

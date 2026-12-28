@@ -21,6 +21,7 @@ type exp =
   | Object of exp list (* its words, one behind the other *)
   | Plain of int (* a case that holds nothing: an object with only the number of the case *)
   | Array of exp list * kind
+  | Join of exp list (* texts, one behind the other *)
   | Tag of exp (* the number of the case *)
   | Length of exp (* of an array or a text *)
   | Part of exp * int * layout (* word i of an object *)
@@ -54,6 +55,9 @@ and checked = CAdd | CSub | CMul
 type func = { name : string; params : (int * kind) list; result : kind; body : exp }
 
 let is_ref layout i = Int64.logand (Int64.shift_right_logical layout.refs i) 1L = 1L
+
+(* Stands where a test would be, but the checker has proven that the pattern fits. *)
+let no_test = "this pattern is known to fit"
 
 (* What the runtime does with its arguments, `true` for those that it takes over, and what it gives. *)
 let runtime = function
@@ -97,6 +101,7 @@ let print func =
     | Object es -> Printf.sprintf "⟨%s⟩" (all es)
     | Plain n -> Printf.sprintf "⟨%d⟩" n
     | Array (es, _) -> Printf.sprintf "[%s]" (all es)
+    | Join es -> Printf.sprintf "join(%s)" (all es)
     | Tag e -> small e ^ ".case"
     | Length e -> small e ^ ".length"
     | Part (e, i, _) -> Printf.sprintf "%s.%d" (small e) i

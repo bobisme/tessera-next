@@ -23,7 +23,8 @@ let function_number n kind name =
   | None ->
       let i = Hashtbl.length n.functions in
       Hashtbl.replace n.functions name i;
-      let symbol = if kind = "local" then Printf.sprintf "f%d" i else name in
+      (* The number keeps it unique; the name is for perf and gdb. *)
+      let symbol = if kind = "local" then Printf.sprintf "%s#%d" (String.map (fun c -> if c = ' ' then '_' else c) name) i else name in
       n.function_list <- Printf.sprintf "function %s %s" kind symbol :: n.function_list;
       i
 
@@ -274,6 +275,14 @@ let rec emit s env ~last e =
           let array = runtime s "array" [ size; references ] in
           if vs <> [] then fill s (compute s "load.i64 notrap aligned %s+8" array) vs;
           give array)
+  | Join es ->
+      all es (fun vs ->
+          (* Their addresses stand on the stack for a moment. *)
+          let count = List.length vs in
+          let slot = declare s "ss" (string_of_int s.value) (Printf.sprintf "explicit_slot %d, align = 8" (8 * count)) in
+          let at = compute s "stack_addr.i64 %s" slot in
+          fill s at vs;
+          give (runtime s "join" [ at; compute s "iconst.i64 %d" count ]))
   | Tag e | Length e -> all [ e ] (fun vs -> give (compute s "load.i64 notrap aligned %s" (List.hd vs)))
   | Part (e, i, _) -> all [ e ] (fun vs -> give (compute s "load.i64 notrap aligned %s+%d" (List.hd vs) (8 * i)))
   | Item (e, i, _) ->
