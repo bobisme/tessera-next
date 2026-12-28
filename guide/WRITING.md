@@ -319,7 +319,8 @@ does a `Result` with one of them as the value of the function. A `match` on the 
 The cases of a type from another module or package carry its name, also in a pattern: `fs.NotFound`, `http.Status(code, body)`,
 `rates.NoAnswer`. A type and its cases can be imported instead: `use rates (Problem)`. The standard library's types
 may get new cases later, so a `match` on them needs a line `_`; `check` asks for it. The common ones of `IOError`: `fs.NotFound`,
-`fs.Denied`, `fs.Exists`, `fs.NotEmpty`, `fs.DiskFull`, `fs.LimitExceeded`, `fs.InvalidText`, `io.Closed`.
+`fs.Denied`, `fs.Exists`, `fs.NotEmpty`, `fs.DiskFull`, `fs.LimitExceeded`, `fs.InvalidText`, `io.Closed`. Anything rarer is
+`io.Failed(reason)` with the words of the system, such as `io.Failed("Is a directory")`.
 
 Write `_` for the errors and let the tool list them: `→ Result Config _` and then `tessera check --fix`.
 

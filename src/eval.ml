@@ -17,6 +17,13 @@ type value =
 
 exception Stop of string
 exception Return of value
+exception Went of int64 (* how a primitive ended, as a number of io.error *)
+
+(* What the program prints, the words it was started with, and what waits between two primitives. *)
+let printed = Buffer.create 256
+let words = ref []
+let loaded = ref ""
+let reason = ref ""
 
 module Names = Map.Make (String)
 
@@ -338,6 +345,17 @@ and func program id types arguments =
 
 (* What the runtime or the compiler has. *)
 and primitive program pos id types arguments =
+  let went_well work =
+    I (try work (); 0L with
+      | Unix.Unix_error (error, _, _) -> (
+          match error with
+          | ENOENT | ENOTDIR -> 1L
+          | EACCES | EPERM | EROFS -> 2L
+          | ENOSPC -> 3L
+          | EPIPE -> 6L
+          | _ -> reason := Unix.error_message error; 7L)
+      | Went number -> number)
+  in
   let part s from until =
     if from < 0L || until < from || until > Int64.of_int (String.length s) then stop "a text ends before this place"
     else String.sub s (Int64.to_int from) (Int64.to_int (Int64.sub until from))
@@ -391,6 +409,26 @@ and primitive program pos id types arguments =
   | "String.runeAtByte", [ S s; I i ] ->
       I (Int64.of_int (Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s (Int64.to_int i)))))
   | "Rune.codePoint", [ rune ] -> rune
+  | "cli.args", [] ->
+      let valid i word = if String.is_valid_utf_8 word then S word else stop "word %d behind the name of the program is not valid UTF-8" (i + 1) in
+      A (Array.of_list (List.mapi valid !words))
+  | "io.write", [ S line ] -> Buffer.add_string printed (line ^ "\n"); I 0L
+  | "io.reason", [] -> S !reason
+  | "fs.loaded", [] -> S !loaded
+  | "fs.load", [ S path ] ->
+      went_well (fun () ->
+          if String.contains path '\000' then raise (Went 1L);
+          let file = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+          Fun.protect ~finally:(fun () -> Unix.close file) (fun () ->
+              let most = 8 * 1024 * 1024 in
+              let bytes = Bytes.create (most + 1) in
+              let rec go used =
+                let count = Unix.read file bytes used (most + 1 - used) in
+                if used + count > most then raise (Went 4L) else if count = 0 then used else go (used + count)
+              in
+              let text = Bytes.sub_string bytes 0 (go 0) in
+              if not (String.is_valid_utf_8 text) then raise (Went 5L);
+              loaded := text))
   | "Rune.text", [ I r ] -> S (Syntax.utf8 (Int64.to_int r))
   | _ -> failwith ("the evaluator has no " ^ id)
 
@@ -415,11 +453,32 @@ let rec random program ty =
 
 type outcome = { out : string; err : string; code : int }
 
-let run_main program input =
+let run_main ?(arguments = []) program input =
   Hashtbl.reset constants;
   Hashtbl.reset known_tries;
-  try { out = text (func program "main" [] [ S input ]); err = ""; code = 0 }
-  with Stop message -> { out = ""; err = "stopped: " ^ message ^ "\n"; code = 101 }
+  Buffer.clear printed;
+  words := arguments;
+  let main = Hashtbl.find program.functions "main" in
+  let ended err code = { out = Buffer.contents printed; err; code } in
+  let rec failed ty value =
+    let line text = if text = "" then "" else text ^ "\n" in
+    match (look ty, parts_of program ty, value) with
+    | Con ("cli.Exit", _), _, P [ I code; S message ] ->
+        if code < 1L || code > 125L then stop "cli.exit takes a code from 1 to 125, not %Ld" code;
+        ended (line message) (Int64.to_int code)
+    | _, `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> failed (List.hd (snd (List.nth cases tag))) one
+    | _ -> ended (line (top_text program ty value)) 1
+  in
+  try
+    if arguments <> [] && not (List.mem "args" main.uses) then ended (Printf.sprintf "this program takes no words, but got %s\n" (Syntax.quoted (List.hd arguments))) 2
+    else
+      match (main.params, look main.result) with
+      | [], result -> (
+          match (result, func program "main" (List.map (fun _ -> unit) main.types) []) with
+          | Con ("Result", [ _; bad ]), C (1, [ error ]) -> failed bad error
+          | _ -> ended "" 0)
+      | _ -> Buffer.add_string printed (text (func program "main" [] [ S input ])); ended "" 0
+  with Stop message -> ended ("stopped: " ^ message ^ "\n") 101
 
 exception Failed of string list
 

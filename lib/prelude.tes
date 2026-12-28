@@ -28,6 +28,26 @@ pub Option.getOr(x: Option a, other: a) → a ← match x
   Some(value) → value
   None → other
 
+## Your own error in the place of None, or of another error.
+pub Option.okOr(x: Option a, error: e) → Result a e ← match x
+  Some(value) → Ok(value)
+  None → Err(error)
+
+pub Result.okOr(x: Result a d, error: e) → Result a e ← match x
+  Ok(value) → Ok(value)
+  Err(_) → Err(error)
+
+pub Result.mapErr(x: Result a e, f: e → d) → Result a d ← match x
+  Ok(value) → Ok(value)
+  Err(error) → Err(f(error))
+
+## Any error as text, with these words, a colon and a space in front.
+pub Result.context(x: Result a e, words: String) → Result a String
+  where Eq e
+  ← match x
+    Ok(value) → Ok(value)
+    Err(error) → Err(f"{words}: {error}")
+
 # ---------------------------------------------------------------- numbers
 
 pub F64.from(n: I64) → F64 ← ?
@@ -88,6 +108,17 @@ pub Array.map(xs: Array a, f: a → b) → Array b ← Array.mapFrom(xs, f, 0, A
 
 Array.mapFrom(xs: Array a, f: a → b, i: I64, out: Array b) → Array b ←
   if i = length(xs) then out else Array.mapFrom(xs, f, i + 1, push(out, f(xs[i])))
+
+## Stops at the first error.
+pub Array.tryMap(xs: Array a, f: a → Result b e) → Result (Array b) e ← Array.tryMapFrom(xs, f, 0, Array.withRoom(length(xs)))
+
+Array.tryMapFrom(xs: Array a, f: a → Result b e, i: I64, out: Array b) → Result (Array b) e ←
+  if i = length(xs) then Ok(out) else match f(xs[i])
+    Ok(value) → Array.tryMapFrom(xs, f, i + 1, push(out, value))
+    Err(error) → Err(error)
+
+## None if there is no such item.
+pub Array.get(xs: Array a, index: I64) → Option a ← if 0 ≤ index < length(xs) then Some(xs[index]) else None
 
 pub Array.filter(xs: Array a, keep: a → Bool) → Array a ←
   fold(xs, [], (out, x) ↦ if keep(x) then push(out, x) else out)
@@ -375,8 +406,51 @@ Array.randomInto(n: I64, item: () → a, out: Array a) → Array a ←
 
 # ---------------------------------------------------------------- modules: a program writes use std.fs for fs.NotFound
 
-## What can go wrong with files, input and output.
-pub type IOError ← fs.NotFound | fs.Denied | fs.DiskFull | fs.LimitExceeded | fs.InvalidText | io.Closed
+## What can go wrong with files, input and output. io.Failed says in the words of the system what has no case of its own.
+pub type IOError ← fs.NotFound | fs.Denied | fs.DiskFull | fs.LimitExceeded | fs.InvalidText | io.Closed | io.Failed(String)
+
+# The runtime says with a number how it went; 0 is good.
+io.error(number: I64) → IOError ← match number
+  1 → fs.NotFound
+  2 → fs.Denied
+  3 → fs.DiskFull
+  4 → fs.LimitExceeded
+  5 → fs.InvalidText
+  6 → io.Closed
+  _ → io.Failed(io.reason())
+
+# The words of the system for what went wrong last.
+io.reason() → String ← ?
+
+io.write(line: String) → I64
+  uses stdout
+  ← ?
+
+## Adds a newline.
+pub io.print(line: String) → Result Unit IOError
+  uses stdout
+  ← match io.write(line)
+    0 → Ok(())
+    number → Err(io.error(number))
+
+# The text waits in the runtime until fs.loaded takes it, once.
+fs.load(path: String) → I64
+  uses fs.read
+  ← ?
+
+fs.loaded() → String ← ?
+
+## The whole file, at most 8 MiB.
+pub fs.readText(path: String) → Result String IOError
+  uses fs.read
+  ← match fs.load(path)
+    0 → Ok(fs.loaded())
+    number → Err(io.error(number))
+
+## The words behind the name of the program.
+pub cli.args() → Array String
+  uses args
+  ← ?
 
 ## The end of the program, as the error of main: the code, and what to print to stderr.
 pub type cli.Exit ← ⟨code: I64, message: String⟩

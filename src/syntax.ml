@@ -57,6 +57,7 @@ and expr_desc =
   | If of expr * expr * expr
   | Match of expr * arm list
   | Let of binding * expr
+  | Line of expr * expr (* io.print("...")? on a line of its own, and what follows *)
   | Arithmetic of arithmetic * expr * expr
   | Compare of expr * (compare * expr) list (* 1 ≤ n ≤ 9 *)
   | In of expr * expr
@@ -81,6 +82,7 @@ type definition =
       params : param list;
       result : typ;
       where : (string * typ) list; (* Ord a *)
+      uses : (string * pos) list; (* fs.read *)
       body : expr;
       pub : bool; (* in the library: programs may use it *)
       pos : pos;
@@ -101,6 +103,13 @@ and statement = Assert of expr * pos | Bind of binding
 
 (* Those that are built so far. *)
 let modules = [ "cli"; "fs"; "io" ]
+
+(* What a function can do besides returning a value, in the order in which messages name them. *)
+let effects =
+  [ "args"; "env"; "stdin"; "stdout"; "stderr"; "fs.read"; "fs.write"; "fs.remove"; "process"; "net"; "time"; "random"; "task" ]
+
+(* Those that are built so far. *)
+let built_effects = [ "args"; "stdout"; "fs.read" ]
 
 (* fs.NotFound: the module, or "" if there is none, and the name in it. *)
 let split_name name =

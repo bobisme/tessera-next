@@ -4,7 +4,7 @@ open Tessera
 
 let usage =
   "tessera check FILE            is it a good program?\n\
-   tessera run FILE              build it and start it, with this input and output\n\
+   tessera run FILE [-- WORDS]   build it and start it, with this input and output\n\
    tessera build FILE -o NAME    make a command of it\n\
    tessera test FILE             run its tests and properties\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
@@ -30,17 +30,24 @@ let load path =
       exit 1
 
 let need_main (program : Typed.program) path =
+  let is = Types.(fun wanted ty -> look ty = wanted) in
   match Hashtbl.find_opt program.functions "main" with
-  | Some { params = [ (_, a) ]; result = b; _ } when Types.look a = Types.string && Types.look b = Types.string -> ()
-  | Some _ -> prerr_endline (path ^ ": only main(input: String) → String is built so far"); exit 1
   | None -> prerr_endline (path ^ ": there is no main"); exit 1
+  | Some f -> (
+      match (List.map snd f.params, Types.look f.result) with
+      | [ text ], result when is Types.string text && is Types.string result -> ()
+      | [], Con ("Result", [ good; _ ]) when is Types.unit good -> ()
+      | [], result when is Types.unit result -> ()
+      | _ ->
+          prerr_endline (path ^ ": so far main is one of main(input: String) → String, main() → Unit and main() → Result Unit e");
+          exit 1)
 
 (* Builds into a folder of its own, starts it in place of this program. *)
-let start functions =
+let start ?(words = []) functions =
   let folder = Filename.temp_dir "tessera" "" in
   let target = Filename.concat folder "program" in
   Build.link functions target;
-  let pid = Unix.create_process target [| target |] Unix.stdin Unix.stdout Unix.stderr in
+  let pid = Unix.create_process target (Array.of_list (target :: words)) Unix.stdin Unix.stdout Unix.stderr in
   let _, status = Unix.waitpid [] pid in
   Sys.remove target;
   Sys.rmdir folder;
@@ -50,10 +57,10 @@ let () =
   try
     match List.tl (Array.to_list Sys.argv) with
     | [ "check"; path ] -> ignore (load path)
-    | [ "run"; path ] ->
+    | "run" :: path :: (([] | "--" :: _) as rest) ->
         let program = load path in
         need_main program path;
-        start (Lower.run program)
+        start ~words:(match rest with [] -> [] | _ :: words -> words) (Lower.run program)
     | [ "build"; path; "-o"; target ] ->
         let program = load path in
         need_main program path;

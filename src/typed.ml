@@ -52,6 +52,7 @@ type func = {
   types : string list; (* its type parameters *)
   params : (pattern * ty) list;
   result : ty;
+  uses : string list; (* its effects: fs.read *)
   body : expr option; (* None: the runtime has it *)
   at : Syntax.pos;
 }

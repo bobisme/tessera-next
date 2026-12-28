@@ -69,7 +69,8 @@ let runtime = function
   | "Array_slice" -> ([ true; false; false ], Ref)
   | "Array_exchange" | "Array_put" -> ([ true; false; true ], Ref)
   | "Array_repeat" -> ([ false; true; false ], Ref)
-  | "Array_withRoom" | "Array_join" | "String_byteSlice" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput" -> ([], Ref)
+  | "Array_withRoom" | "Array_join" | "String_byteSlice" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput"
+  | "cli_args" | "fs_loaded" | "io_reason" -> ([], Ref)
   | _ -> ([], Raw)
 
 let op_name = function

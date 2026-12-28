@@ -1,0 +1,62 @@
+# get, okOr, mapErr, tryMap and context.
+use std.fs
+
+type Problem ← TooShort | BadNumber(String)
+
+number(word: String) → Result I64 Problem ← mapErr(I64.parse(word), _ ↦ BadNumber(word))
+numbers(all: Array String) → Result (Array I64) Problem ← tryMap(all, number)
+
+third(all: Array String) → Result I64 Problem ←
+  word ← okOr(get(all, 2), TooShort)?
+  number(word)
+
+# Stops by itself if somebody goes on behind the error.
+firstBad(xs: Array I64) → Result (Array I64) I64 ← tryMap(xs, x ↦ if x < 0 then Err(x) else Ok(100 // x))
+
+read(name: String) → Result String IOError ← if name = "a" then Ok("5") else Err(fs.NotFound)
+
+load(name: String) → Result I64 (IOError | Problem) ←
+  text ← read(name)?
+  number(text)
+
+test numbers
+  "good": ["1", "-2"] ⇒ Ok([1, -2])
+  "the first bad one": ["1", "x", "y"] ⇒ Err(BadNumber("x"))
+  "none": [] ⇒ Ok([])
+
+test third
+  "good": ["1", "2", "3"] ⇒ Ok(3)
+  "too short": ["1"] ⇒ Err(TooShort)
+  "bad": ["1", "2", "c"] ⇒ Err(BadNumber("c"))
+
+test firstBad
+  "stops there": [5, -1, 0] ⇒ Err(-1)
+
+test "get"
+  xs ← ["a", "b"]
+  assert get(xs, 0) = Some("a")
+  assert get(xs, 1) = Some("b")
+  assert get(xs, 2) = None
+  assert get(xs, -1) = None
+  assert get(xs, 9223372036854775807) = None
+  assert getOr(get([1, 2], 9), 0) = 0
+
+test "okOr"
+  assert okOr(Some(1), "none") = Ok(1)
+  none: Option I64 ← None
+  assert okOr(none, "none") = Err("none")
+  assert okOr(I64.parse("7"), "bad") = Ok(7)
+  assert okOr(I64.parse("x"), "bad") = Err("bad")
+
+test "context"
+  assert context(third(["1", "2", "3"]), "a") = Ok(3)
+  assert context(third([]), "a.csv") = Err("a.csv: TooShort")
+  assert context(number("x"), "line 4") = Err("line 4: BadNumber(\"x\")")
+  assert context(context(okOr(get([1], 1), "bad amount"), "line 4"), "a.csv") = Err("a.csv: line 4: bad amount")
+  assert context(load("b"), "b") = Err("b: NotFound")
+  assert context(load("a"), "a") = Ok(5)
+
+property "tryMap with only good ones is map"
+  for xs: Array I64
+    good: Result (Array String) I64 ← tryMap(xs, x ↦ Ok(f"{x}"))
+    assert good = Ok(map(xs, x ↦ f"{x}"))

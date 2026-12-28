@@ -646,8 +646,30 @@ let start program = { program; made = Hashtbl.create 64; waiting = Queue.create 
 
 let run program =
   let s = start program in
-  let main = func s "main" [] in
-  finish s (ignore_then s (C.Runtime ("print", [ C.Call (main, [ C.Runtime ("readInput", []) ]) ])) (C.Int 0L))
+  let f = Hashtbl.find program.functions "main" in
+  (* `main() → Result Unit e` never fails: any type will do. *)
+  let types = List.map (fun _ -> unit) f.types in
+  let main = func s "main" types in
+  let good = C.Int 0L in
+  (* The words of an error go to stderr. Gives the exit code. *)
+  let rec failed ty value =
+    match (ty, parts_of s ty) with
+    | Con ("cli.Exit", _), `Product fields ->
+        let layout = product_layout (List.map snd fields) in
+        C.Runtime ("exit", [ C.Part (value, 0, layout); C.Part (value, 1, layout) ])
+    | _, `Cases (name, cases) when is_kinds name ->
+        by_case s value cases (fun _ (_, parts) -> bind s (C.Part (value, 1, case_layout parts)) (failed (List.hd parts)))
+    | _ -> C.Runtime ("failed", [ top_text s ty value ])
+  in
+  let ended =
+    match (f.params, concrete (List.combine f.types types) f.result) with
+    | [], Con ("Result", [ _; bad ]) ->
+        bind s (C.Call (main, [])) (fun value ->
+            C.If (equal_int (C.Tag value) (C.Int 0L), good, bind s (C.Part (value, 1, case_layout [ bad ])) (failed bad)))
+    | [], _ -> ignore_then s (C.Call (main, [])) good
+    | _ -> ignore_then s (C.Runtime ("print", [ C.Call (main, [ C.Runtime ("readInput", []) ]) ])) good
+  in
+  finish s (if List.mem "args" f.uses then ended else ignore_then s (C.Runtime ("noWords", [])) ended)
 
 (* The same words as in the evaluator. *)
 let tests program =

@@ -529,6 +529,13 @@ unsafe fn write_all(to: i32, mut part: &[u8]) {
     while !part.is_empty() {
         let written = unsafe { libc::write(to, part.as_ptr().cast(), part.len()) };
         if written <= 0 {
+            if unsafe { interrupted() || waited(to) } {
+                continue;
+            }
+            // Who cannot say why the program ends still ends with its own code.
+            if to == 2 {
+                return;
+            }
             unsafe { libc::_exit(1) }
         }
         part = &part[written as usize..];
@@ -604,6 +611,222 @@ pub unsafe extern "C" fn tes_stopNumbers(place: *const Word, a: Word, sign: *con
     unsafe {
         let (a, b) = (tes_I64_text(a), tes_I64_text(b));
         stop(&[bytes(place), bytes(a), bytes(sign), bytes(b), bytes(why)])
+    }
+}
+
+// ---------------------------------------------------------------- words, files and printing
+
+/// The words that the program was started with, its name included.
+static mut WORDS: (usize, *const *const libc::c_char) = (0, ptr::null());
+
+unsafe fn word<'a>(i: usize) -> &'a [u8] {
+    unsafe { core::ffi::CStr::from_ptr(*WORDS.1.add(i)).to_bytes() }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_cli_args() -> *mut Word {
+    unsafe {
+        let count = WORDS.0.max(1) - 1;
+        let array = tes_array(count as Word, 1);
+        let items = *array.add(1) as *mut Word;
+        for i in 0..count {
+            let one = word(i + 1);
+            if core::str::from_utf8(one).is_err() {
+                let number = tes_I64_text(i as Word + 1);
+                stop(&[b"word ", bytes(number), b" behind the name of the program is not valid UTF-8"])
+            }
+            *items.add(i) = text_of(one) as Word;
+        }
+        array
+    }
+}
+
+/// For a program whose `main` does not use `args`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_noWords() -> Word {
+    unsafe {
+        if WORDS.0 > 1 {
+            write_all(2, b"this program takes no words, but got \"");
+            for byte in word(1) {
+                match byte {
+                    b'"' => write_all(2, b"\\\""),
+                    b'\\' => write_all(2, b"\\\\"),
+                    b'\n' => write_all(2, b"\\n"),
+                    b'\t' => write_all(2, b"\\t"),
+                    b'\r' => write_all(2, b"\\r"),
+                    other => write_all(2, &[*other]),
+                }
+            }
+            write_all(2, b"\"\n");
+            libc::_exit(2)
+        }
+        0
+    }
+}
+
+/// The error of the system that has no case of its own.
+static mut REASON: i32 = 0;
+
+/// The number of io.error for what the system just refused.
+unsafe fn refused() -> Word {
+    unsafe {
+        REASON = *libc::__errno_location();
+        match REASON {
+            libc::ENOENT | libc::ENOTDIR => 1,
+            libc::EACCES | libc::EPERM | libc::EROFS => 2,
+            libc::ENOSPC => 3,
+            libc::EPIPE => 6,
+            _ => 7,
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_io_reason() -> *mut Word {
+    unsafe { text_of(core::ffi::CStr::from_ptr(libc::strerror(REASON)).to_bytes()) }
+}
+
+/// Again, if a signal came in between.
+unsafe fn interrupted() -> bool {
+    unsafe { *libc::__errno_location() == libc::EINTR }
+}
+
+/// If the system cannot take more at the moment, and does not wait by itself: waits until it can.
+unsafe fn waited(to: i32) -> bool {
+    unsafe {
+        if *libc::__errno_location() != libc::EAGAIN {
+            return false;
+        }
+        let mut one = libc::pollfd { fd: to, events: libc::POLLOUT, revents: 0 };
+        libc::poll(&mut one, 1, -1);
+        true
+    }
+}
+
+/// A line. In one piece, so that lines of several programs do not mix.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_io_write(line: *const Word) -> Word {
+    unsafe {
+        let line = bytes(line);
+        let mut parts = [
+            libc::iovec { iov_base: line.as_ptr() as *mut _, iov_len: line.len() },
+            libc::iovec { iov_base: b"\n".as_ptr() as *mut _, iov_len: 1 },
+        ];
+        while parts[1].iov_len > 0 {
+            let written = libc::writev(1, parts.as_ptr(), 2);
+            if written < 0 {
+                if interrupted() || waited(1) { continue }
+                return refused();
+            }
+            let mut written = written as usize;
+            for part in &mut parts {
+                let now = written.min(part.iov_len);
+                part.iov_base = part.iov_base.add(now);
+                part.iov_len -= now;
+                written -= now;
+            }
+        }
+        0
+    }
+}
+
+const MOST: usize = 8 << 20;
+
+/// What tes_fs_load read, until tes_fs_loaded takes it.
+static mut LOADED: *mut Word = ptr::null_mut();
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_load(path: *const Word) -> Word {
+    unsafe {
+        let path = bytes(path);
+        // No file has a zero in its name, and the system would stop reading there.
+        if path.contains(&0) {
+            return 1;
+        }
+        let name = libc::malloc(path.len() + 1) as *mut u8;
+        if name.is_null() {
+            fail("out of memory")
+        }
+        ptr::copy_nonoverlapping(path.as_ptr(), name, path.len());
+        *name.add(path.len()) = 0;
+        let mut file;
+        loop {
+            file = libc::open(name.cast(), libc::O_RDONLY | libc::O_CLOEXEC);
+            if file >= 0 || !interrupted() { break }
+        }
+        let code = if file < 0 { refused() } else { 0 };
+        libc::free(name.cast());
+        if code != 0 {
+            return code;
+        }
+        let code = read_file(file);
+        libc::close(file);
+        code
+    }
+}
+
+unsafe fn read_file(file: i32) -> Word {
+    unsafe {
+        let mut size = 1 << 16;
+        let mut start = libc::malloc(size) as *mut u8;
+        let mut used = 0;
+        let code = loop {
+            if start.is_null() {
+                fail("out of memory")
+            }
+            let count = libc::read(file, start.add(used).cast(), size - used);
+            if count < 0 {
+                if interrupted() { continue }
+                break refused();
+            }
+            used += count as usize;
+            if used > MOST {
+                break 4;
+            }
+            if count == 0 {
+                let all = core::slice::from_raw_parts(start, used);
+                if core::str::from_utf8(all).is_err() {
+                    break 5;
+                }
+                LOADED = text_of(all);
+                break 0;
+            }
+            if used == size {
+                size *= 2;
+                start = libc::realloc(start.cast(), size).cast();
+            }
+        };
+        libc::free(start.cast());
+        code
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_loaded() -> *mut Word {
+    unsafe { core::mem::replace(&mut LOADED, ptr::null_mut()) }
+}
+
+/// The error of `main`: its text to stderr. Gives the exit code.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_failed(message: *const Word) -> Word {
+    unsafe {
+        let message = bytes(message);
+        if !message.is_empty() {
+            write_all(2, message);
+            write_all(2, b"\n");
+        }
+        1
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_exit(code: Word, message: *const Word) -> Word {
+    unsafe {
+        if !(1..=125).contains(&code) {
+            stop(&[b"cli.exit takes a code from 1 to 125, not ", bytes(tes_I64_text(code))])
+        }
+        tes_failed(message);
+        code
     }
 }
 
@@ -683,8 +906,13 @@ extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn main(_: i32, _: *const *const u8) -> i32 {
+pub unsafe extern "C" fn main(count: i32, words: *const *const libc::c_char) -> i32 {
     unsafe {
+        WORDS = (count as usize, words);
+        // Whoever prints to a pipe that is closed gets io.Closed, and no signal ends the program.
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+        // The same for a file that may not get larger: io.Failed.
+        libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
         let stack = memory::start();
         let mut attributes: libc::pthread_attr_t = core::mem::zeroed();
         let mut thread: libc::pthread_t = core::mem::zeroed();

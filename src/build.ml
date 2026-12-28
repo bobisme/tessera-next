@@ -57,6 +57,25 @@ let within_limit name seconds =
   Printf.printf "%s: %.1f of at most %.0f s of CPU\n" name used seconds;
   used <= seconds
 
+(* Seconds that all cores together worked and rested since the machine started. *)
+let cores () =
+  match String.split_on_char ' ' (In_channel.with_open_bin "/proc/stat" (fun file -> Option.get (In_channel.input_line file))) with
+  | "cpu" :: "" :: numbers -> (
+      match List.map (fun n -> float_of_string n /. 100.0) numbers with
+      | user :: nice :: system :: idle :: waiting :: irq :: softirq :: _ -> Some (user +. nice +. system +. irq +. softirq, idle +. waiting)
+      | _ -> None)
+  | _ -> None
+  | exception (Sys_error _ | Invalid_argument _ | Failure _) -> None
+
+(* `ours`: seconds of these tests. Two threads share a core, so from about half of the machine on, everybody's work takes
+   more seconds. A third for the others, since ours come on top. *)
+let is_busy ~before ~after ~ours =
+  match (before, after) with
+  | Some (worked, rested), Some (worked', rested') ->
+      let all = worked' -. worked +. rested' -. rested in
+      all > 0.0 && (worked' -. worked -. ours) /. all > 1.0 /. 3.0
+  | _ -> false
+
 let must what program arguments =
   let result = execute program arguments in
   if result.code <> 0 then raise (Failed (Printf.sprintf "%s failed:\n%s%s" what result.out result.err))

@@ -121,6 +121,113 @@ let run_file path cases =
       evaluated (fun () -> List.map (Eval.run_main program) inputs) (compare ", evaluator");
       native path (Lower.run program) inputs (compare ", native")
 
+(* ---- words, files, printing and exit codes ---- *)
+
+let most = 8 * 1024 * 1024
+
+(* A word that is the name of one of these files stands for the file. *)
+let words_files =
+  [ ("two", "one\ntwo\n"); ("one", "x"); ("empty", ""); ("bad", "a\xff"); ("scores", "10\n20\n12\n"); ("wrong", "10\nabc\n"); ("locked", "a\nb"); ("largest", String.make (most - 1) 'a' ^ "\n"); ("over", String.make (most + 1) 'a') ]
+
+let words_cases =
+  [
+    ([], "usage: a FILE\n(code 2)");
+    ([ "wrong code" ], "stopped: cli.exit takes a code from 1 to 125, not 200\n(code 101)");
+    ([ "quiet" ], "(code 3)");
+    ([ "two" ], "2 lines\n2 []\n(code 0)");
+    ([ "two"; ""; "ä \"b\"" ], "2 lines\n2 [\"\", \"ä \\\"b\\\"\"]\n(code 0)");
+    ([ "one" ], "1 lines\nTooFew\n(code 1)");
+    ([ "empty" ], "0 lines\nTooFew\n(code 1)");
+    ([ "read"; "largest" ], "empty: false\n(code 0)");
+    ([ "over" ], "LimitExceeded\n(code 1)");
+    ([ "bad" ], "InvalidText\n(code 1)");
+    ([ "locked" ], "Denied\n(code 1)");
+    ([ "nothing there" ], "NotFound\n(code 1)");
+    ([ "" ], "NotFound\n(code 1)");
+    ([ "." ], "Failed(\"Is a directory\")\n(code 1)");
+    ([ "two"; "\xfe" ], "stopped: word 2 behind the name of the program is not valid UTF-8\n(code 101)");
+  ]
+
+let scores_cases =
+  [
+    ([ "scores" ], "total 42\n(code 0)");
+    ([ "wrong" ], "reading wrong: BadLine(2)\n(code 1)");
+    ([ "nothing" ], "reading nothing: NotFound\n(code 1)");
+    ([], "usage: scores FILE\n(code 2)");
+  ]
+
+(* The folder of the files has another name each time. *)
+let without folder text =
+  let n = String.length folder in
+  let rec go i from =
+    if i + n > String.length text then [ String.sub text from (String.length text - from) ]
+    else if String.sub text i n = folder then String.sub text from (i - from) :: go (i + n) (i + n)
+    else go (i + 1) from
+  in
+  String.concat "" (go 0 0)
+
+(* `others`: more native runs, of this program and of a plain one, and what they give. *)
+let words where path words_cases ?(others = fun _ _ -> []) wanted_others =
+  let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
+  let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
+  let compare how outcomes =
+    if List.length outcomes <> List.length words_cases then check (path ^ how) ~got:(all show outcomes) ~wanted:"an answer for each case"
+    else List.iter2 (fun (words, wanted) o -> check (Printf.sprintf "%s %s%s" path (String.concat " " (List.map String.escaped words)) how) ~got:(show o) ~wanted) words_cases outcomes
+  in
+  match mistakes path (Build.read_file path) with
+  | Error found -> check path ~got:found ~wanted:"a good program"
+  | Ok program ->
+      evaluated (fun () -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) words_cases) (compare ", evaluator");
+      let text = Clif.program (Lower.run program) in
+      let plain_text =
+        match mistakes "p.tes" "main(input: String) → String ← input\n" with
+        | Ok program -> Clif.program (Lower.run program)
+        | Error why -> failwith why
+      in
+      (* The files are made here, so their contents belong to the inputs. *)
+      let contents = List.concat_map (fun (name, text) -> [ name; Digest.string text ]) words_files in
+      let key = Results.key ~setup ~text ~inputs:((plain_text :: contents) @ List.concat_map (fun (words, _) -> "" :: words) words_cases) in
+      let work base =
+        Build.link_text text base;
+        let run (words, _) =
+          let usual = Build.execute base (real words) and checked = Build.execute ~check:true base (real words) in
+          tidy (if usual = checked then usual else { checked with err = "memory: " ^ checked.err })
+        in
+        let plain = base ^ ".plain" in
+        Build.link_text plain_text plain;
+        List.map run words_cases @ others base plain
+      in
+      incr programs;
+      job ~name:path
+        (fun base ->
+          match Results.find ~setup key with
+          | Some outcomes -> { outcomes; key = None; ran = false }
+          | None -> { outcomes = work base; key = Some key; ran = true })
+        (fun outcomes ->
+          let mine = List.filteri (fun i _ -> i < List.length words_cases) outcomes in
+          compare ", native" mine;
+          check (path ^ ", more runs") ~got:(all show (List.filteri (fun i _ -> i >= List.length words_cases) outcomes)) ~wanted:wanted_others)
+
+let programs_with_words () =
+  let where = Filename.temp_dir "tessera-words" "" in
+  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) words_files;
+  Unix.chmod (Filename.concat where "locked") 0;
+  (* Words that nobody takes, a full disk, a closed pipe. *)
+  let others base plain =
+    let shell text = Build.execute "/bin/sh" [ "-c"; text; base; Filename.concat where "two" ] in
+    [
+      Build.execute plain [ "a \"b\"\n" ];
+      shell "\"$0\" \"$1\" > /dev/full";
+      shell "\"$0\" quiet 2>&-; echo $?; \"$0\" 2> /dev/full; echo $?";
+      shell "{ sleep 0.05; \"$0\" \"$1\"; echo \"code $?\" >&2; } | true; sleep 0.1";
+    ]
+  in
+  words where "words.tes" words_cases ~others
+    "this program takes no words, but got \"a \\\"b\\\"\\n\"\n(code 2)\nDiskFull\n(code 1)\n3\n2\n(code 0)\nClosed\ncode 1\n(code 0)";
+  words where "never_fails.tes" [ ([], "a\n(code 0)") ] "";
+  words where "../programs/scores/program.tes" scores_cases "";
+  fun () -> remove where
+
 let table rows = String.concat "\n" ("bird    total   mean" :: rows) ^ "(code 0)"
 
 let birds_cases =
@@ -163,7 +270,7 @@ let refused () =
       evaluated
         (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ])
         (fun outcomes -> check ("refused: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
-    (read_list "refused.txt" ~size:86);
+    (read_list "refused.txt" ~size:93);
   (* These end without a line break, which no program in the list does. *)
   let ends text wanted = check (Printf.sprintf "the end of %S" text) ~got:(match mistakes "p.tes" text with Ok _ -> "good" | Error found -> found) ~wanted in
   ends "a ← '" "1:5: a character stands between two ', as in 'a'; a text between \"";
@@ -279,12 +386,19 @@ let large () =
       native "large.tes" (Lower.run program) [ "" ] (fun o ->
           check "an append to a list that a Dict still holds does not copy it" ~got:(all show o) ~wanted:"300000(code 0)")
 
+let busy () =
+  let busy after = if Build.is_busy ~before:(Some (100.0, 900.0)) ~after ~ours:10.0 then "busy" else "quiet" in
+  check "when a machine is busy" ~wanted:"quiet quiet busy quiet"
+    ~got:(String.concat " " (List.map busy [ Some (110.0, 990.0); Some (140.0, 960.0); Some (150.0, 950.0); None ]));
+  check "the time of the cores is known" ~got:(string_of_bool (Build.cores () <> None)) ~wanted:"true"
+
 let () =
   (* Before anything runs beside this process, so that the others do not check the library again. *)
   let library () = Digest.to_hex (Digest.string (Marshal.to_string (Lazy.force Check.library) [])) in
   let checked = library () in
   refused ();
   results ();
+  busy ();
   large ();
   let before = !failures in
   command ();
@@ -297,11 +411,15 @@ let () =
   test_file "modules.tes" ~wanted:"7 tests, 0 failed\n(code 0)";
   test_file "kinds.tes" ~wanted:"16 tests, 0 failed\n(code 0)";
   test_file "names.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
+  test_file "results.tes" ~wanted:"11 tests, 0 failed\n(code 0)";
+  test_file "own_names.tes" ~wanted:"2 tests, 0 failed\n(code 0)";
   test_file "own_types.tes" ~wanted:"1 tests, 0 failed\n(code 0)";
   test_file "../programs/birds/program.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
   test_file "failing.tes" ~wanted:failing;
   run_file "../programs/birds/program.tes" birds_cases;
+  let remove_files = programs_with_words () in
   collect ();
+  remove_files ();
   check "no program changes the checked library" ~got:(library ()) ~wanted:checked;
   remove folder;
   Results.forget_old ();

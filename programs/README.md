@@ -6,8 +6,8 @@ One after the other, from the top. Each brings only what it needs. **The goal be
 | Program | Brings | For the compiler in Tessera |
 |---|---|---|
 | [birds](birds/program.tes) | **runs**: records, arrays, texts, `Dict`, `match`, tests | the base |
-| [scores](scores/program.tes) | next: reading a file, several kinds of errors, `uses`, exit codes | reads source files, reports mistakes |
-| a program in several files | `use self.report`, `pub` | it has 14 files |
+| [scores](scores/program.tes) | **runs**: reading a file, several kinds of errors, `uses`, exit codes | reads source files, reports mistakes |
+| a program in several files | next: `use self.report`, `pub` | it has 14 files |
 | **the lexer and parser of the compiler** | whatever they turn out to need | the first piece, see below |
 | [tickets](tickets/task.md) | JSON, cases with an order and with words | |
 | [clock](clock/task.md), [dice](dice/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is`, random numbers | |

@@ -124,6 +124,7 @@ and applied p =
       let rec go arguments =
         match peek p with
         | _ when (raw p).first -> List.rev arguments
+        | LOWER ("where" | "uses" | "requires" | "ensures" | "shrinks") -> List.rev arguments
         | UPPER _ | LOWER _ | SIGN "(" -> go (type_atom p :: arguments)
         | SIGN "[" -> error (pos p) "lengths and ranges in types are not built yet"
         | _ -> List.rev arguments
@@ -475,7 +476,7 @@ and block p =
       | [ `Value value ] -> value
       | [ `Bind { value; _ } ] -> error value.pos "a block ends with its value, not with a binding"
       | `Bind b :: rest -> make b.target.ppos (Let (b, build rest))
-      | `Value value :: _ -> error value.pos "nobody uses this value; only the last line of a block gives one"
+      | `Value value :: rest -> make value.pos (Line (value, build rest))
       | [] -> error at "expected a value"
     in
     build (lines_of p line)
@@ -544,16 +545,39 @@ let type_definition p ~pub at =
         in
         CaseType { name; params; cases = go []; pub; pos = at }
 
-let where p =
-  if peek p = LOWER "where" then (
-    advance p;
-    let rec go found =
-      let group = upper p "a group such as Ord" in
-      let found = (group, type_atom p) :: found in
-      if accept p "," then go found else List.rev found
+let rec commas p read =
+  let one = read () in
+  if accept p "," then one :: commas p read else [ one ]
+
+(* What stands between the signature and the ←, in any order. *)
+let clauses p =
+  let group () =
+    let group = upper p "a group such as Ord" in
+    (group, type_atom p)
+  in
+  let effect_ () =
+    let at = pos p in
+    let first = lower p "an effect such as stdout" in
+    ((if accept p "." then first ^ "." ^ lower p "an effect such as fs.read" else first), at)
+  in
+  let rec go where uses =
+    let once what found =
+      if found <> None then fail p (Printf.sprintf "'%s' once, with commas" what);
+      advance p
     in
-    go [])
-  else []
+    match peek p with
+    | LOWER "where" ->
+        once "where" where;
+        go (Some (commas p group)) uses
+    | LOWER "uses" ->
+        once "uses" uses;
+        (* On this line, or on lines of their own. *)
+        let lines = starts_below p in
+        go where (Some (if lines then List.concat (lines_of p (fun () -> commas p effect_)) else commas p effect_))
+    | LOWER (("requires" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not built yet" word
+    | _ -> (Option.value where ~default:[], Option.value uses ~default:[])
+  in
+  go None None
 
 let statement p =
   let at = pos p in
@@ -650,12 +674,9 @@ let rec definition ?(pub = false) p =
 
 and func p ~pub at name =
   let params, result = signature p in
-  let where = where p in
-  (match peek p with
-  | LOWER (("uses" | "requires" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not built yet" word
-  | _ -> ());
+  let where, uses = clauses p in
   expect p "←";
-  Function { name; params; result; where; body = block p; pub; pos = at }
+  Function { name; params; result; where; uses; body = block p; pub; pos = at }
 
 (* The modules of the lines `use std.fs`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
 let used_modules tokens =

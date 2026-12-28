@@ -262,6 +262,7 @@ let one ~quick seed size =
                   0))
 
 let () =
+  let before = Build.cores () in
   let first = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
   let size = 40 in
   let at_once = 16 in
@@ -279,4 +280,10 @@ let () =
   Sys.rmdir folder;
   Printf.printf "random programs: %d of %d agree, %d functions each; %d unchanged, not run again\n" (count - !failed) count size !same;
   let quick = Build.within_limit "random programs" (float_of_int count /. 5.0) in
-  if !failed > 0 || (count <= 60 && not quick) then exit 1
+  let busy () =
+    let t = Unix.times () in
+    Build.is_busy ~before ~after:(Build.cores ()) ~ours:(t.tms_utime +. t.tms_stime +. t.tms_cutime +. t.tms_cstime)
+  in
+  (* Bob on 2026-12-28: on a busy machine this limit only warns. *)
+  let too_slow = count <= 60 && (not quick) && not (busy () && (print_endline "warning: over the limit, but other programs keep this machine busy; run ./check all again when it is quiet"; true)) in
+  if !failed > 0 || too_slow then exit 1

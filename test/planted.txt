@@ -290,7 +290,9 @@ src/check.ml
 == a text among the kinds is quoted
 src/lower.ml
 --   | _, `Cases (name, cases) when is_kinds name ->
+--       by_case s value cases (fun _ (_, parts) -> top_text s (List.hd parts) (C.Part (value, 1, case_layout parts)))
 ++   | _, `Cases (name, cases) when is_kinds name && cases = [] ->
+++       by_case s value cases (fun _ (_, parts) -> top_text s (List.hd parts) (C.Part (value, 1, case_layout parts)))
 
 == a text around a call in the last place is no loop
 src/lower.ml
@@ -301,3 +303,44 @@ src/lower.ml
 src/check.ml
 --       table = Hashtbl.copy checked.table;
 ++       table = checked.table;
+
+== an effect that a function hands on is forgotten
+src/check.ml
+--   | Global (id, _) -> [ (id, e.pos) ]
+++   | Global (id, _) -> (match e.ty with Fun _ when String.contains id '.' -> [ (id, e.pos) ] | _ -> [])
+
+== effects in a guard are forgotten
+src/check.ml
+--   | Match (a, arms) -> mentions a @ List.concat_map (fun (arm : T.arm) -> all (Option.to_list arm.guard @ [ arm.body ])) arms
+++   | Match (a, arms) -> mentions a @ List.concat_map (fun (arm : T.arm) -> all [ arm.body ]) arms
+
+== a file of exactly 8 MiB is too large
+backend/runtime/src/lib.rs
+--             if used > MOST {
+++             if used >= MOST {
+
+== a program without args takes words
+src/lower.ml
+--   finish s (if List.mem "args" f.uses then ended else ignore_then s (C.Runtime ("noWords", [])) ended)
+++   finish s ended
+
+== a closed pipe ends the program
+backend/runtime/src/lib.rs
+--         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+++         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+
+== tryMap goes on behind an error
+lib/prelude.tes
+--     Err(error) → Err(error)
+++     Err(error) → if i + 1 = length(xs) then Err(error) else Array.tryMapFrom(xs, f, i + 1, out)
+
+== get at the end
+lib/prelude.tes
+-- if 0 ≤ index < length(xs) then Some(xs[index]) else None
+++ if 0 ≤ index ≤ length(xs) then Some(xs[index]) else None
+
+== an error of several kinds as the first argument of one's own function
+src/check.ml
+--               found.(i) <- Some (known env want value)
+++               expect value.pos want value.ty;
+++               found.(i) <- Some value
