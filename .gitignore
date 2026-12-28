@@ -1,3 +1,7 @@
 _build/
 backend/target/
 *.o
+# maw admin tree (consolidated layout) — runtime/admin only
+/.maw/
+/.manifold/
+/repo.git/
