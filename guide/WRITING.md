@@ -142,7 +142,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
   Bodies are indented: bindings `name ← value`, then the result. A binding can take a tuple or a record apart:
   `(whole, part) ← pair`. A name is bound once in its block; another arm next to it, a later `match` or another function may use it again.
 - A binding can state its type, which an empty value needs: `seen: Set I64 ← Set.from([])`.
-  Local functions: `double ← x ↦ x × 2`, `free(j: I64) → Bool ← j > n`. A constant is a top-level `limit ← 100`, or with its type `start: Game ← ⟨...⟩`;
+  Local functions: `double ← x ↦ x × 2`, `free(j: I64) → Bool ← j > n`. One that states its types may call itself:
+  `go(i: I64) → I64 ← if i = n then 0 else i + go(i + 1)`. A constant is a top-level `limit ← 100`, or with its type `start: Game ← ⟨...⟩`;
   it may be any expression.
 - `if a then b else c`, also `else if`. After `then`, `else` and the arrow of a `match` case, several lines may follow, indented:
   bindings, then the value.
@@ -260,7 +261,7 @@ type Score ← ⟨points: I64, most: I64⟩
   `sort` and `max` work. With `|` they have none, and the two do not mix. If some cases rank equally, write a function that gives a
   number, and `sortBy(things, place)`.
 - `match` must cover every case. Patterns: cases, literals, `1..=9` and `1..<9`, `0 | 2 | 4` (also inside another pattern, and between
-  cases, `Circle(_) | Box(_)`, but without names),
+  cases, `Circle(r) | Ball(r)`: each alternative has the same names, with the same types),
   tuples, records, `[]`, `[a, b]`, `["max", a, ..rest]`, `[..before, last]`, a name or `_`. A guard is `if` before the arrow and
   covers all alternatives of its line.
 - A name in a pattern is always a new one. One that already has a value at this place is refused, be it a parameter, a binding
