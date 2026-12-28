@@ -173,6 +173,18 @@ and has_try = function
   | Match (a, arms) ->
       tries a || List.exists (fun (arm : arm) -> tries arm.body || Option.fold ~none:false ~some:tries arm.guard) arms
 
+(* The same for a function, looked up only once: calls are frequent. *)
+let known_tries : (func, bool) Hashtbl.t = Hashtbl.create 64
+
+let returns_early (f : func) body =
+  let key = { f with params = []; body = None } in
+  match Hashtbl.find_opt known_tries key with
+  | Some found -> found
+  | None ->
+      let found = tries body in
+      Hashtbl.replace known_tries key found;
+      found
+
 let rec fits locals pattern value =
   let all locals patterns values =
     List.fold_left2 (fun locals p v -> Option.bind locals (fun locals -> fits locals p v)) (Some locals) patterns values
@@ -303,7 +315,7 @@ and func program id types arguments =
   | Some body ->
       let locals = List.fold_left2 (fun locals (p, _) v -> Option.get (fits locals p v)) Names.empty f.params arguments in
       let env = { program; vars; locals } in
-      if tries body then try eval env body with Return value -> value else eval env body
+      if returns_early f body then try eval env body with Return value -> value else eval env body
 
 (* What the runtime or the compiler has. *)
 and primitive program pos id types arguments =
@@ -377,6 +389,7 @@ type outcome = { out : string; err : string; code : int }
 
 let run_main program input =
   Hashtbl.reset constants;
+  Hashtbl.reset known_tries;
   try { out = text (func program "main" [] [ S input ]); err = ""; code = 0 }
   with Stop message -> { out = ""; err = "stopped: " ^ message ^ "\n"; code = 101 }
 
@@ -384,6 +397,7 @@ exception Failed of string list
 
 let run_tests program =
   Hashtbl.reset constants;
+  Hashtbl.reset known_tries;
   let out = Buffer.create 256 in
   let show ty value = show program ty value in
   let statement env = function
