@@ -53,6 +53,6 @@ let link functions target =
   write_file text (Clif.program functions);
   must "the object writer" (Filename.concat backend "tessera-object") [ text; object_file ];
   must "the linker" "cc"
-    [ "-fuse-ld=mold"; "-Wl,--gc-sections"; "-s"; "-o"; target; object_file; Filename.concat backend "libtessera_runtime.a" ];
+    [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-s"; "-o"; target; object_file; Filename.concat backend "libtessera_runtime.a" ];
   Sys.remove text;
   Sys.remove object_file
