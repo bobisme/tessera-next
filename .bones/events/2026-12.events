@@ -59,3 +59,4 @@
 1798486551507014	tessera-6rf	itc:AQ		item.move	bn-39r	{"reason":"Merged after independent review","state":"done"}	blake3:Ydqb3-PqPVM426DOMp8tNYvVepCws_3KWWbjiMuFlYQ
 1798486551523418	tessera-6rf	itc:AQ		item.comment	bn-ms7	{"body":"Our own suite is done and merged after three rounds of review. What is left of this bone: tessera test itself."}	blake3:RDkiJ1Myw9jN9L7r4xqwx72zFDkrpm-xZD2X_fEJ-zk
 1798486820591972	tessera-6rf	itc:AQ		item.comment	bn-1kf	{"body":"Built in the workspace modules, under review. fs.readText, cli.args and io.print come with bn-2hs. cli.exit does not refuse a code outside of 1 to 125 yet: bn-2hs."}	blake3:4CQWVYaoyzcQ9lXaOTj_d1f-TPI3JZIztVrOjws9_eA
+1798490016593057	tessera-6rf	itc:AQ		item.move	bn-1kf	{"reason":"Merged after two rounds of review. The functions themselves come with bn-2hs","state":"done"}	blake3:cPP7U75zdDQZBS9qIHh6mgNFjSai5X0dbrQJmneHMTs
