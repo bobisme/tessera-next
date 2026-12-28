@@ -415,7 +415,8 @@ main() → Result Unit (cli.Exit | IOError)
 ```
 
 - Effects: `args`, `env`, `stdin`, `stdout`, `stderr`, `fs.read`, `fs.write`, `fs.remove` (`fs` is all three), `process`, `net`, `time`, `random`, `task`.
-  On one line with commas, or one on each line below `uses`. `tessera check --fix` adds missing ones and says where.
+  On one line with commas, or one on each line below `uses`. An effect that is missing is
+  refused, and so is one that the function does not use. `tessera check --fix` adds and removes them and says where.
   A function that takes a function has the effects of what it is given: `map(xs, f)` needs no word about it.
 - `cli.args()` is an `Array String` without the name of the program. If one is not valid text, this call stops
   the program with a message. `cli.rawArgs()` gives them as they are, for tools that take any file name.
