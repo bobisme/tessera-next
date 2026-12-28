@@ -1,0 +1,9 @@
+f(xs: Array I64) → Array I64 ←
+  map(xs, x ↦
+    y ← x + 1
+    if y = 1 then 0
+    else
+      z ← y × 2
+      z)
+test f
+  "a": [0, 1] ⇒ [0, 4]

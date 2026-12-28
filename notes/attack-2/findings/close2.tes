@@ -1,0 +1,7 @@
+f(xs: Array I64) → Array I64 ← map(xs, x ↦
+  y ← x + 1
+  match y
+    1 → 0
+    _ → y)
+test f
+  "a": [0, 1] ⇒ [0, 2]

@@ -1,0 +1,6 @@
+#!/bin/bash
+# t CMD ... : the compiler with limits
+export XDG_CACHE_HOME=/tmp/opencode/fresh1/cache TMPDIR=/tmp/opencode/fresh1/tmp
+mkdir -p $TMPDIR
+ulimit -v ${VM:-2097152} -t ${CPU:-10}
+exec /tmp/opencode/fresh1/copy/_build/default/bin/main.exe "$@"

@@ -1,0 +1,42 @@
+# calendar YEAR MONTH, weeks start on Monday.
+use std.cli
+use std.io
+
+isLeap(y: I64) → Bool ← remainder(y, 4) = 0 ∧ (remainder(y, 100) ≠ 0 ∨ remainder(y, 400) = 0)
+
+days(y: I64, m: I64) → I64 ← match m
+  2 → if isLeap(y) then 29 else 28
+  4 | 6 | 9 | 11 → 30
+  _ → 31
+
+# 0 is Monday.
+firstDay(y: I64, m: I64) → I64 ←
+  before ← sum(map(slice([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 0, m - 1), k ↦ days(y, k)))
+  p ← y - 1
+  remainder(365 × p + p // 4 - p // 100 + p // 400 + before, 7)
+
+cells(y: I64, m: I64) → Array String ←
+  numbers ← map(enumerate(Array.repeat(days(y, m), "")), ((i, _)) ↦ padStart(f"{i + 1}", 2, ' '))
+  [..Array.repeat(firstDay(y, m), "  "), ..numbers]
+
+weeks(all: Array String, i: I64, out: Array String) → Array String ←
+  if i ≥ length(all) then out
+  else
+    end ← if i + 7 > length(all) then length(all) else i + 7
+    weeks(all, end, [..out, join(slice(all, i, end), " ")])
+
+main() → Result Unit (IOError | cli.Exit)
+  uses args, stdout
+  ← match tryMap(cli.args(), I64.parse)
+    Ok([y, m]) if y ≥ 1 ∧ 1 ≤ m ≤ 12 →
+      io.print("Mo Tu We Th Fr Sa Su")?
+      io.print(join(weeks(cells(y, m), 0, []), "\n"))
+    _ → Err(cli.exit(2, "usage: calendar YEAR MONTH"))
+
+test firstDay
+  "this month": 2026, 12 ⇒ 1
+  "2000": 2000, 1 ⇒ 5
+
+test days
+  "1900": 1900, 2 ⇒ 28
+  "2000": 2000, 2 ⇒ 29

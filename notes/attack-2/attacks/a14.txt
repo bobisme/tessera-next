@@ -1,0 +1,35 @@
+@@@ u4
+use std.fs
+use std.io
+type P ← NotFound | Closed | Failed(String)
+f(n: I64) → Result I64 (P | IOError) ← if n = 0 then Err(NotFound) else if n = 1 then Err(fs.NotFound) else if n = 2 then Err(io.Failed("x")) else Err(Failed("x"))
+g(n: I64) → I64 ← match f(n)
+  Err(fs.NotFound) → 1
+  Err(NotFound) → 2
+  Err(io.Failed(_)) → 3
+  Err(Failed(_)) → 4
+  _ → 5
+main(input: String) → String ← f"{map([0, 1, 2, 3], g)} {f(0) = f(1)} {f(2) = f(3)} {map([0, 1, 2, 3], f)}"
+@@@ q1
+f(d: Dict String I64) → I64 ← d["a"] + 1
+@@@ q2
+f(d: Dict String I64) → I64 ← 1 + d["a"]
+@@@ q3
+f(d: Dict String I64) → Bool ← d["a"] > 1
+@@@ q4
+f(t: String) → I64 ← 1 + I64.parse(t)
+@@@ q5
+f(d: Dict String I64) → I64 ← sum([d["a"], 1])
+@@@ contlay
+f(x: I64) → I64 ←
+  y ←
+    x +
+    3
+  y
+@@@ stopname
+main(input: String) → String ← f"{padStart("x", 3, 'y')}{slice([1], 0, 2)}"
+@@@ stopname2
+f(x: I64) → I64 ←
+  a ← sum([x, 9223372036854775807])
+  a
+main(input: String) → String ← f"{f(1)}"

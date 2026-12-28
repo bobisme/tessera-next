@@ -1,0 +1,213 @@
+@@@ clash1
+count(x: I64) → I64 ← x + 100
+main(input: String) → String ← f"{count(1)} {count([1, 2], x ↦ x > 1)}"
+@@@ clash2
+map(xs: Array I64, f: I64 → I64) → String ← "mine"
+main(input: String) → String ← f"{map([1], x ↦ x)} {map(["a"], x ↦ x)}"
+@@@ clash3
+type Option a ← Nope | Some(a)
+f(x: Option I64) → I64 ← match x
+  Nope → 0
+  Some(n) → n
+main(input: String) → String ← f"{f(Some(3))} {get([1], 0)} {[1] → get(5)}"
+@@@ clash4
+type Array2 a ← ⟨items: Array a⟩
+length(x: Array2 I64) → I64 ← 42
+main(input: String) → String ← f"{length(⟨items: [1]⟩)} {length([1])} {length("ab")}"
+@@@ clash5
+length ← 5
+words(input: String) → String ← f"<{input}>"
+main(input: String) → String ← f"{length} {length([1, 2])} {words("a b")}"
+@@@ clash6
+fold(x: I64) → I64 ← x
+hash(x: I64) → I64 ← x
+push(xs: Array I64) → I64 ← 7
+main(input: String) → String ← f"{fold(1)} {hash(2)} {push([1])} {sum([1, 2])} {filter([1, 2], x ↦ x > 1)} {Dict.from([(1, 2)])}"
+@@@ clash7
+use std.io
+type io ← A | B
+main(input: String) → String ← "x"
+@@@ clash8
+use std.fs
+f(fs: Array I64) → I64 ← length(fs)
+fs ← 3
+main(input: String) → String ← f"{f([1])} {fs}"
+@@@ clash9
+type Dict ← Dict(I64)
+type String2 ← String(I64)
+main(input: String) → String ← f"{Dict(3)} {String(4)} {groupBy([1], x ↦ x)}"
+@@@ clash10
+type Bool ← True | False
+f(x: Bool) → I64 ← if x = True then 1 else 0
+main(input: String) → String ← f"{f(True)}"
+@@@ clash11
+type T ← Ok | Err
+main(input: String) → String ← f"{Ok} {I64.parse("1")}"
+@@@ clash12
+type DictEntry ← DictHole | DictEntry
+type Descending ← Descending(I64)
+main(input: String) → String ← f"{DictHole} {Dict.from([(DictEntry, 1)])} {Descending(4)} {sortBy([1, 2], x ↦ descending(x))}"
+@@@ clash13
+Array.sum(xs: Array I64) → I64 ← 5
+main(input: String) → String ← f"{sum([1])}"
+@@@ clash14
+main(input: String) → String ←
+  main ← 3
+  f"{main}"
+@@@ clash15
+type R ← ⟨length: I64, map: I64⟩
+main(input: String) → String ←
+  r ← ⟨length: 1, map: 2⟩
+  ⟨length, map⟩ ← r
+  f"{length} {map} {length([1])} {map([1], x ↦ x + length)}"
+@@@ clash16
+uses(where: I64) → I64 ← where + 1
+test2(type: I64) → I64 ← type
+main(input: String) → String ←
+  use ← 1
+  opaque ← 2
+  test ← 3
+  f"{uses(1)} {test2(2)} {use + opaque + test}"
+@@@ clash17
+use std.io (print)
+main() → Result Unit IOError
+  uses stdout
+  ← print("x")
+@@@ clash18
+main(input: String) → String ← f(3)
+f(x: I64) → String ← f"{x}"
+@@@ clash19
+f(x: I64) → I64 ← x
+f(x: String) → String ← x
+main(input: String) → String ← f"{f(1)}"
+@@@ clash20
+main(input: String) → String ←
+  x ← 1
+  x ← 2
+  f"{x}"
+@@@ clash21
+limit ← 5
+main(input: String) → String ← match Some(3)
+  Some(limit) → "yes"
+  None → "no"
+@@@ clash22
+main(input: String) → String ← f"{map([1], input ↦ input + 1)}"
+@@@ clash23
+type Color ← Red | Green
+type Fruit ← Apple | Red
+main(input: String) → String ← f"{Red}"
+@@@ clash24
+type A ← ⟨x: I64⟩
+type B ← ⟨x: I64⟩
+f(a: A) → I64 ← a.x
+main(input: String) → String ←
+  r ← ⟨x: 1⟩
+  b: B ← ⟨x: 2⟩
+  f"{f(r)} {f(⟨x: 5⟩)} {b}"
+@@@ clash25
+type A ← ⟨x: I64⟩
+type B ← ⟨x: I64⟩
+f(a: A) → I64 ← a.x
+main(input: String) → String ←
+  b: B ← ⟨x: 2⟩
+  f"{f(b)}"
+@@@ lay1
+main(input: String) → String ←
+
+  # a comment
+  a ←
+    1
+    # inside
+  b ←  # behind
+
+    2
+
+# at the left
+
+  f"{a + b}"
+@@@ lay2
+main(input: String) → String ←
+	"tab"
+@@@ lay3
+main(input: String) → String ←
+    "four"
+f(x: I64) → I64 ←
+ if x = 1
+ then 2
+ else 3
+@@@ lay4
+main(input: String) → String ←
+  x ← if input = "" then
+      1
+    else
+      2
+  y ←
+    x +
+    3
+  f"{x} {y}"
+@@@ lay5
+f(x: I64) → I64 ← x - 1
+  - 1
+main(input: String) → String ← f"{f(3)}"
+@@@ lay6
+main(input: String) → String ←
+  a ← [
+    1,
+    2,
+  ]
+  b ← (1
+    + 2)
+  c ← f"{
+    1 + 1
+  }"
+  f"{a}{b}{c}"
+@@@ lay7
+main(input: String) → String ← match input
+  "" → if true then "a"
+    else "b"
+  _ → "c"
+@@@ lay8
+main(input: String) → String ←
+  match input
+    "" → "a"
+    _ →
+    "b"
+@@@ lay9
+main(input: String) → String ← match input
+"" → "a"
+_ → "b"
+@@@ lay10
+main(input: String) → String ←
+  a ← 1
+   b ← 2
+  "x"
+@@@ lay11
+main(input: String) → String ← [1, 2]
+  → map(x ↦ x + 1)
+    → filter(x ↦ x > 2)
+  # between
+  → length
+  → show
+show(n: I64) → String ← f"{n}"
+@@@ lay12
+main(input : String)→String←f"{(x↦x+1)(2)}"
+@@@ lay13
+main(input: String) -> String <- f"{map([1], x |-> x * 2)}"
+@@@ lay14
+main(input: String) → String ← if input = "" then match input
+  "" → "a"
+  _ → "b"
+else "c"
+@@@ lay15
+main(input: String) → String ←
+  if input = "" then
+    match input
+      "" → "a"
+      _ → "b"
+  else "c"
+@@@ lay16
+main(input: String) → String ← "a
+b"
+@@@ lay17
+main(input: String) → String ← "a" # comment ← "b"
+## doc of nothing

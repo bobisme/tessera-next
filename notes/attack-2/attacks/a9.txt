@@ -1,0 +1,67 @@
+@@@ constcost
+big ← fold(enumerate(Array.repeat(3000, 0)), Dict.from([]), (d, (i, _)) ↦ insert(d, i, i × 2))
+main(input: String) → String ← f"{sum(map(enumerate(Array.repeat(30000, 0)), p ↦ getOr(big[remainder(p.0, 3000)], 0)))}"
+@@@ constcost2
+table ← ["a", "b", "c", "d"]
+f(i: I64, t: I64) → I64 ← if i = 0 then t else f(i - 1, t + length(table[remainder(i, 4)]))
+main(input: String) → String ← f"{f(3000000, 0)}"
+@@@ dictcol
+main(input: String) → String ←
+  d ← fold(enumerate(Array.repeat(100000, 0)), Dict.from([]), (d, (i, _)) ↦ insert(d, i × 4294967296, i))
+  e ← fold(enumerate(Array.repeat(100000, 0)), Dict.from([]), (g, (i, _)) ↦ insert(g, (i, f"{i}"), i))
+  f"{length(d)} {length(e)} {d[4294967296 × 77]} {e[(9, "9")]} {e[(9, "8")]}"
+@@@ usesstate
+type S ← ⟨xs: Array I64, best: Option I64, names: Dict String (Array String)⟩
+step(s: S, w: String) → Result S String ← match I64.parse(w)
+  Ok(n) → Ok(⟨..s, xs: [..s.xs, n], best: match s.best
+    Some(b) if b > n → Some(b)
+    _ → Some(n)⟩)
+  Err(_) if w = "stop" → Err(f"stopped after {s}")
+  Err(_) → Ok(⟨..s, names: insert(s.names, w, [..getOr(s.names[w], []), f"{length(s.xs)}"])⟩)
+go(ws: Array String, i: I64, s: S) → Result S String ← if i = length(ws) then Ok(s) else go(ws, i + 1, step(s, ws[i])?)
+main(input: String) → String ← f"{go(words(input), 0, ⟨xs: [], best: None, names: Dict.from([])⟩)}"
+<<< "3 a 9 b a 4 stop 1"
+@@@ manyfields
+type S ← ⟨a1: I64, a2: String, a3: F64, a4: Bool, a5: I64, a6: String, a7: F64, a8: Bool, a9: I64, b1: I64, b2: String, b3: F64, b4: Bool, b5: I64, b6: String, b7: F64, b8: Bool, b9: I64⟩
+f(s: S, n: I64) → S ← if n = 0 then s else f(⟨..s, a1: s.a9 + n, b2: f"{s.a2}{n}", b9: s.a1, a7: s.a7 + 0.5⟩, n - 1)
+main(input: String) → String ← f"{f(⟨a1: 1, a2: "x", a3: 1.5, a4: true, a5: 2, a6: "y", a7: 2.5, a8: false, a9: 3, b1: 4, b2: "z", b3: 3.5, b4: true, b5: 5, b6: "w", b7: 4.5, b8: false, b9: 6⟩, 5)}"
+@@@ manyargs
+f(a: I64, b: F64, c: I64, d: F64, e: String, g: I64, h: I64, i: I64, j: I64, k: F64, l: F64, m: F64, n: F64, o: F64, p: F64, q: F64, r: F64, s: F64, t: I64) → String ←
+  if t = 0 then f"{a}{b}{c}{d}{e}{g}{h}{i}{j}{k}{l}{m}{n}{o}{p}{q}{r}{s}" else f(c, d, a, b, e, h, g, j, i, l, k, n, m, p, o, r, q, s, t - 1)
+main(input: String) → String ← f(1, 2.0, 3, 4.0, "e", 6, 7, 8, 9, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 1)
+@@@ polyrec
+type Nest a ← Flat(a) | Deep(Nest a, a)
+depth(n: Nest a) → I64 ← match n
+  Flat(_) → 1
+  Deep(m, _) → 1 + depth(m)
+main(input: String) → String ← f"{depth(Deep(Deep(Flat(1), 2), 3))} {depth(Flat("a"))} {Deep(Flat(Some("q")), None)}"
+@@@ phantom
+type Tag a ← Tag(I64)
+main(input: String) → String ←
+  t: Tag String ← Tag(3)
+  f"{t}"
+@@@ setok
+type S ← ⟨"a": I64⟩
+@@@ mapmethods
+main(input: String) → String ← f"{"b a" → words → sort → map(length)}{[3, 1] → Array.sort}{String.length("é")}{map(["1", "x"], I64.parse)}{map([1, 2], Some)}{map([[1], []], length)}"
+@@@ capt
+adder(n: I64) → (I64 → I64) ← x ↦ x + n
+compose(f: b → c, g: a → b) → (a → c) ← x ↦ f(g(x))
+main(input: String) → String ← f"{compose(adder(1), adder(10))(5)} {fold([1, 2, 3], x ↦ x, (f, n) ↦ compose(f, adder(n)))(100)}"
+@@@ capt2
+compose(f: b → c, g: a → b) → (a → c) ← x ↦ f(g(x))
+id(x: I64) → I64 ← x
+main(input: String) → String ← f"{fold(Array.repeat(100000, 1), id, (f, n) ↦ compose(f, x ↦ x + n))(100)}"
+@@@ parsespeed
+main(input: String) → String ← f"{length(input)}{length(lines(input))}{length(words(input))}"
+@@@ eqdeep
+type T ← L | N(T, I64)
+mk(n: I64, t: T) → T ← if n = 0 then t else mk(n - 1, N(t, n))
+main(input: String) → String ←
+  a ← mk(3000000, L)
+  b ← mk(3000000, L)
+  f"{a = b}"
+@@@ showdeep
+type T ← L | N(T, I64)
+mk(n: I64, t: T) → T ← if n = 0 then t else mk(n - 1, N(t, n))
+main(input: String) → String ← f"{length(f"{mk(20000, L)}")}"

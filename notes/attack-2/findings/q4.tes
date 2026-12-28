@@ -1,0 +1,1 @@
+f(t: String) → I64 ← 1 + I64.parse(t)

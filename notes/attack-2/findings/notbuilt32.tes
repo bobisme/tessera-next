@@ -1,0 +1,2 @@
+double ← Array.map(_, x ↦ x × 2)
+f(a: Array I64) → Array I64 ← double(a)

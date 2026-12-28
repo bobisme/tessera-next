@@ -1,0 +1,48 @@
+# Shortest way in a graph: route FILE FROM TO; each line "a b" is a road both ways.
+use std.cli
+use std.fs
+use std.io
+
+type Problem ← BadRoad(I64, String) | NoWay
+
+addRoad(map: Dict String (Array String), a: String, b: String) → Dict String (Array String) ←
+  insert(map, a, [..getOr(map[a], []), b])
+
+roads(text: String) → Result (Dict String (Array String)) Problem ←
+  pairs ← tryMap(enumerate(lines(text)), ((i, line)) ↦ match words(line)
+    [a, b] → Ok((a, b))
+    _ → Err(BadRoad(i + 1, line)))?
+  Ok(fold(pairs, Dict.from([]), (map, (a, b)) ↦ addRoad(addRoad(map, a, b), b, a)))
+
+search(graph: Dict String (Array String), queue: Array String, at: I64, from: Dict String String, goal: String) → Result (Array String) Problem ←
+  if at = length(queue) then Err(NoWay)
+  else
+    here ← queue[at]
+    if here = goal then Ok(back(from, goal, []))
+    else
+      fresh ← filter(getOr(graph[here], []), n ↦ n ∉ from)
+      known ← fold(fresh, from, (old, n) ↦ insert(old, n, here))
+      search(graph, [..queue, ..fresh], at + 1, known, goal)
+
+back(from: Dict String String, place: String, path: Array String) → Array String ←
+  match from[place]
+    Some(before) if before ≠ place → back(from, before, [place, ..path])
+    _ → [place, ..path]
+
+route(path: String, a: String, b: String) → Result (Array String) (IOError | Problem)
+  uses fs.read
+  ←
+  graph ← roads(fs.readText(path)?)?
+  search(graph, [a], 0, Dict.from([(a, a)]), b)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  match cli.args()
+    [path, a, b] →
+      way ← mapErr(route(path, a, b), why ↦ match why
+        NoWay → cli.exit(1, f"no way from {a} to {b}")
+        BadRoad(line, text) → cli.exit(3, f"line {line}: \"{text}\"")
+        _ → cli.exit(4, f"{path}: {why}"))?
+      io.print(f"{join(way, " > ")} ({length(way) - 1})")
+    _ → Err(cli.exit(2, "usage: route FILE FROM TO"))

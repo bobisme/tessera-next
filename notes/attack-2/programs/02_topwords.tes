@@ -1,0 +1,43 @@
+# The N most frequent words of a file.
+use std.cli
+use std.fs
+use std.io
+
+type Problem ← Usage | BadCount(String) | NoWords
+
+frequency(all: Array String) → Dict String I64 ←
+  start: Dict String I64 ← Dict.from([])
+  fold(all, start, (counts, word) ↦ insert(counts, word, getOr(counts[word], 0) + 1))
+
+top(text: String, n: I64) → Result (Array (String, I64)) Problem ←
+  ranked ← sortBy(entries(frequency(words(text))), ((word, times)) ↦ (descending(times), word))
+  if length(ranked) = 0 then Err(NoWords)
+  else Ok(slice(ranked, 0, if n < length(ranked) then n else length(ranked)))
+
+options(all: Array String) → Result (String, I64) Problem ← match all
+  [path] → Ok((path, 10))
+  [path, count] → match I64.parse(count)
+    Ok(n) if n > 0 → Ok((path, n))
+    _ → Err(BadCount(count))
+  _ → Err(Usage)
+
+report() → Result Unit (IOError | Problem)
+  uses args, fs.read, stdout
+  ←
+  (path, n) ← options(cli.args())?
+  best ← top(fs.readText(path)?, n)?
+  io.print(join(map(best, ((word, times)) ↦ f"{padStart(f"{times}", 4, ' ')} {word}"), "\n"))
+
+main() → Result Unit cli.Exit
+  uses args, fs.read, stdout
+  ←
+  mapErr(report(), why ↦ match why
+    Usage → cli.exit(2, "usage: topwords FILE [COUNT]")
+    BadCount(text) → cli.exit(2, f"not a count: {text}")
+    NoWords → cli.exit(1, "no words")
+    fs.NotFound → cli.exit(1, "no such file")
+    _ → cli.exit(1, f"{why}"))
+
+test top
+  "ties by name": "b a b a c", 2 ⇒ Ok([("a", 2), ("b", 2)])
+  "nothing": " \n", 2 ⇒ Err(NoWords)

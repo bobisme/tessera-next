@@ -1,0 +1,30 @@
+# Like uniq -c: runs of equal lines.
+type Run ← ⟨line: String, times: I64⟩
+
+grow(out: Array Run, row: String) → Array Run ← match out
+  [..before, last] if last.line = row → [..before, ⟨..last, times: last.times + 1⟩]
+  _ → [..out, ⟨line: row, times: 1⟩]
+
+runs(rows: Array String) → Array Run ← fold(rows, [], grow)
+
+main(input: String) → String ←
+  all ← runs(lines(input))
+  nothing: Option Run ← None
+  longest ← fold(all, nothing, (best, r) ↦ match best
+    Some(b) if b.times ≥ r.times → best
+    _ → Some(r))
+  shown ← map(all, r ↦ f"{padStart(f"{r.times}", 4, ' ')} {r.line}")
+  match longest
+    None → "no lines"
+    Some(⟨line, times⟩) → join([..shown, f"longest: {line} ({times})"], "\n")
+
+test runs
+  "two": ["a", "a", "b"] ⇒ [⟨line: "a", times: 2⟩, ⟨line: "b", times: 1⟩]
+  "none": [] ⇒ []
+
+property "no line is lost"
+  for rows: Array String
+    assert sum(map(runs(rows), r ↦ r.times)) = length(rows)
+    assert flat(runs(rows)) = rows
+
+flat(all: Array Run) → Array String ← fold(all, [], (out, r) ↦ [..out, ..Array.repeat(r.times, r.line)])

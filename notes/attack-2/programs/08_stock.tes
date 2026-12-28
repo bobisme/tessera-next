@@ -1,0 +1,35 @@
+# Stock moves "+ item n" and "- item n", what to order again.
+type Stock ← ⟨have: I64, sold: I64⟩
+
+move(stock: Dict String Stock, line: String) → Result (Dict String Stock) String ←
+  match words(line)
+    [sign, item, word] →
+      n ← context(I64.parse(word), item)?
+      old ← getOr(stock[item], ⟨have: 0, sold: 0⟩)
+      match sign
+        "+" → Ok(insert(stock, item, ⟨..old, have: old.have + n⟩))
+        "-" if n ≤ old.have → Ok(insert(stock, item, ⟨have: old.have - n, sold: old.sold + n⟩))
+        "-" → Err(f"{item}: only {old.have} left")
+        other → Err(f"unknown sign {other}")
+    _ → Err(f"bad line: {line}")
+
+readAll(rows: Array String, stock: Dict String Stock) → Result (Dict String Stock) String ←
+  match rows
+    [] → Ok(stock)
+    [row, ..rest] → readAll(rest, move(stock, row)?)
+
+main(input: String) → String ←
+  match readAll(lines(input), Dict.from([]))
+    Err(why) → why
+    Ok(stock) →
+      low ← filter(entries(stock), ((_, s)) ↦ s.have < 5 ∧ s.sold > 0)
+        → sortBy(((name, s)) ↦ (s.have, name))
+        → map(((name, s)) ↦ f"order {name} (have {s.have}, sold {s.sold})")
+      join([f"{length(stock)} items", ..low], "\n")
+
+test "a sale"
+  stock ← match readAll(["+ nut 9", "- nut 5"], Dict.from([]))
+    Ok(s) → s
+    Err(_) → Dict.from([])
+  assert stock["nut"] = Some(⟨have: 4, sold: 5⟩)
+  assert stock["bolt"] = None

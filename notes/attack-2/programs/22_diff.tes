@@ -1,0 +1,64 @@
+# diff OLD NEW, line by line, by the longest common part.
+use std.cli
+use std.fs
+use std.io
+
+type Line ← Same(String) | Removed(String) | Added(String)
+
+# Row i holds the length of the longest common part of a from i and b from j.
+rowsFor(a: Array String, b: Array String) → Array (Array I64) ←
+  last ← Array.repeat(length(b) + 1, 0)
+  rowsFrom(a, b, length(a) - 1, last, [last])
+
+rowsFrom(a: Array String, b: Array String, i: I64, below: Array I64, out: Array (Array I64)) → Array (Array I64) ←
+  if i < 0 then out
+  else
+    row ← rowFor(a[i], b, below, length(b) - 1, [0])
+    rowsFrom(a, b, i - 1, row, [row, ..out])
+
+rowFor(line: String, b: Array String, below: Array I64, j: I64, row: Array I64) → Array I64 ←
+  if j < 0 then row
+  else
+    here ← if line = b[j] then below[j + 1] + 1 else larger(below[j], row[0])
+    rowFor(line, b, below, j - 1, [here, ..row])
+
+larger(a: I64, b: I64) → I64 ← if a > b then a else b
+
+walk(a: Array String, b: Array String, table: Array (Array I64), i: I64, j: I64, out: Array Line) → Array Line ←
+  if i = length(a) ∧ j = length(b) then out
+  else if i = length(a) then walk(a, b, table, i, j + 1, [..out, Added(b[j])])
+  else if j = length(b) then walk(a, b, table, i + 1, j, [..out, Removed(a[i])])
+  else if a[i] = b[j] then walk(a, b, table, i + 1, j + 1, [..out, Same(a[i])])
+  else if table[i + 1][j] ≥ table[i][j + 1] then walk(a, b, table, i + 1, j, [..out, Removed(a[i])])
+  else walk(a, b, table, i, j + 1, [..out, Added(b[j])])
+
+diff(a: Array String, b: Array String) → Array Line ← walk(a, b, rowsFor(a, b), 0, 0, [])
+
+show(line: Line) → String ← match line
+  Same(t) → f"  {t}"
+  Removed(t) → f"- {t}"
+  Added(t) → f"+ {t}"
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ← match cli.args()
+    [old, new] →
+      changes ← diff(lines(fs.readText(old)?), lines(fs.readText(new)?))
+      io.print(join(map(changes, show), "\n"))?
+      if any(changes, c ↦ match c
+        Same(_) → false
+        _ → true) then Err(cli.exit(1, "")) else Ok(())
+    _ → Err(cli.exit(2, "usage: diff OLD NEW"))
+
+property "both sides can be read back"
+  for a: Array String, b: Array String
+    changes ← diff(a, b)
+    old ← fold(changes, [], (out, c) ↦ match c
+      Same(t) → [..out, t]
+      Removed(t) → [..out, t]
+      Added(_) → out)
+    new ← fold(changes, [], (out, c) ↦ match c
+      Same(t) → [..out, t]
+      Added(t) → [..out, t]
+      Removed(_) → out)
+    assert old = a ∧ new = b

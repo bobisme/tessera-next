@@ -1,0 +1,107 @@
+@@@ arith
+use std.io
+show(n: I64) → String ← f"{n}"
+main(input: String) → String ←
+  z ← length(words(input))
+  m ← z - 9223372036854775807 - 1 - z
+  join([show(m), show(-7 // 2 + z), show(7 // -2 + z), show(quotient(-7, 2 + z - z)), show(remainder(-7, 2 + z - z)),
+    show(remainder(m, z - 1)), show(m // (z + 2)), show(sum([9223372036854775807, z, -5])),
+    f"{1.0 ÷ 3.0}", f"{100.0}", f"{1.0e300 × 10}", f"{0.1 + 0.2}", f"{5 ÷ 2}", f"{F64.from(m)}", f"{-0.0}", f"{1e-7}", f"{123456789012345680000.0}"], "\n")
+@@@ ovf1
+main(input: String) → String ← f"{(length(input) + 9223372036854775807) × 1}{length(words(input)) + 9223372036854775807 + 1}"
+@@@ ovf2
+main(input: String) → String ←
+  m ← -9223372036854775808 + length(input)
+  f"{quotient(m, length(input) - 1)}"
+@@@ ovf3
+main(input: String) → String ←
+  m ← -9223372036854775808 + length(input)
+  f"{-m}"
+@@@ ovf4
+main(input: String) → String ←
+  m ← -9223372036854775808 + length(input)
+  f"{m // (length(input) - 1)}"
+@@@ div0
+main(input: String) → String ← f"{1.0 ÷ F64.from(length(input))}"
+@@@ div1
+main(input: String) → String ← f"{remainder(5, length(input))}"
+@@@ div2
+main(input: String) → String ← f"{5 ÷ length(input)}"
+@@@ sumovf
+main(input: String) → String ← f"{sum([9223372036854775807, 1 + length(input)])}"
+@@@ sumbig
+main(input: String) → String ← f"{sum([9223372036854775807, 9223372036854775807, -9223372036854775807, -9223372036854775807, 7])}"
+@@@ sumf
+main(input: String) → String ← f"{sum([1.5, 2.5])} {sum(map(words(input), w ↦ 1.0))}"
+@@@ floatovf
+main(input: String) → String ← f"{1.0e300 × 1.0e300 × F64.from(length(input) + 1)}"
+@@@ fmtfixed
+main(input: String) → String ← join(map([2.5, 124.25, -0.04, 0.0, 1e20, 0.005, 1.005, -1.5, 999.995], x ↦ f"{formatFixed(x, 2)} {formatFixed(x, 0)} {formatFixed(x, 1)}"), "\n")
+@@@ fmtneg
+main(input: String) → String ← formatFixed(1.5, -1)
+@@@ fmtbig
+main(input: String) → String ← formatFixed(1.5, 1000)
+@@@ index
+main(input: String) → String ← f"{[1, 2][length(input) - 1]}"
+@@@ index2
+main(input: String) → String ← f"{[1, 2][length(input) + 2]}"
+@@@ slicebad
+main(input: String) → String ← f"{slice([1, 2], 1, length(input))}"
+@@@ sliceok
+main(input: String) → String ← f"{slice([1, 2], 2, 2)} {slice([1, 2], 0, 1)}"
+@@@ repneg
+main(input: String) → String ← f"{Array.repeat(-3, 1)}"
+@@@ rephuge
+main(input: String) → String ← f"{length(Array.repeat(9223372036854775807, 1))}"
+@@@ rephuge2
+main(input: String) → String ← f"{length(Array.repeat(2305843009213693952, 1))}"
+@@@ rephuge3
+main(input: String) → String ← f"{length(Array.repeat(2000000000, "x"))}"
+@@@ padhuge
+main(input: String) → String ← f"{length(padStart("x", 4000000000, 'y'))}"
+@@@ parse
+main(input: String) → String ← join(map(["+07", "-0", "", "-", "+-1", " 1", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809", "1_000", "١", "00000000000000000000000000012", "99999999999999999999x", "1e3"], t ↦ f"{I64.parse(t)}"), "\n")
+@@@ cmpchain
+main(input: String) → String ← f"{1 ≤ length(input) ≤ 9} {0 ≤ length(input) < 9} {1 = 1} {¬(1 < 2)} {3 - 2 - 1} {2 × 3 // 4} {-2 × -3} {7 - -2}"
+<<< "abc"
+@@@ prec
+main(input: String) → String ←
+  a ← 3
+  b ← 5
+  f"{a - b → negate} {[1, 2] → length} {if true then 1 else 2 → negate}"
+negate(n: I64) → I64 ← -n
+@@@ uni
+main(input: String) → String ← f"{length(input)} {padStart("é", 3, '🙂')} {length("🙂é")} {codePoint('🙂')} {['a', '\n', '\'', '"', '\\']} {"\0"}{["\0\u{7f}", "\r"]}" 
+@@@ uni2
+main(input: String) → String ← f"{length(input)} {lines(input)} {words(input)} {input}"
+<<< "a\r\nb\u2028c \u00a0d\n\n\u3000é\u0301\ufeff\x00x"
+@@@ badutf
+main(input: String) → String ← input
+<<< b"a\xff"
+@@@ empty
+main(input: String) → String ← f"[{input}]{lines(input)}{words(input)}{isBlank(input)}"
+@@@ order
+main(input: String) → String ← f"{sort(["b", "a", "B", "é", "z", "", "ab", "🙂", "\u{ffff}"])} {sort([(2, "a"), (1, "z"), (1, "b")])} {sort([3.5, -1.0, 2.0])} {sort([true, false])} {sort(['b', 'a'])} {compare(1, 2)} {compare("b", "a")}"
+@@@ sortstable
+main(input: String) → String ← f"{sortBy([(2, "a"), (1, "z"), (2, "b"), (1, "y")], p ↦ p.0)} {sortBy([(2, "a"), (1, "z"), (2, "b"), (1, "y")], p ↦ (descending(p.0), p.1))} {sortWith([3, 1, 2], (a, b) ↦ b - a)}"
+@@@ dict
+main(input: String) → String ←
+  d ← Dict.from([("a", 1), ("b", 2), ("a", 3)])
+  e ← insert(d, "c", 9)
+  f"{d} {e} {d = Dict.from([("b", 2), ("a", 3)])} {length(e)} {e["zz"]} {"a" ∈ d} {contains(d, "q")} {groupBy([1, 2, 3], x ↦ remainder(x, 2) = 0)}"
+@@@ dictkeys
+type K ← A(I64) | B(String, Option I64) | C
+main(input: String) → String ←
+  d ← Dict.from([(A(1), 1), (B("x", None), 2), (C, 3), (B("x", Some(1)), 4), (A(1), 5)])
+  g ← Dict.from([((1, [2, 3]), "a"), ((1, [2]), "b"), ((1, [2, 3]), "c")])
+  f"{d} {d[B("x", None)]} {g} {g[(1, [2])]} {Dict.from([((), 1), ((), 2)])}"
+@@@ dictf64
+main(input: String) → String ← f"{Dict.from([(1.5, 1)])}"
+@@@ showall
+type P ← ⟨a: I64, b: Option (Array String), c: (I64, F64), d: Rune, e: Bool, u: Unit⟩
+main(input: String) → String ← f"{⟨a: -1, b: Some(["q\"\\\n\t"]), c: (1, 2.0), d: 'x', e: true, u: ()⟩ → id} {Some(Some(-3))} {Some(None) → id2} {[] → id3}"
+id(p: P) → P ← p
+id2(p: Option (Option I64)) → Option (Option I64) ← p
+id3(p: Array I64) → Array I64 ← p
+@@@ braces
+main(input: String) → String ← f"{{x}} {{{1}}} {"}"} {"{"} {f"{f"{1}"}"} é{1}é"

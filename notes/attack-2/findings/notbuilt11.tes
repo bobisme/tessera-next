@@ -1,0 +1,5 @@
+type S ← ⟨p: I64, m: I64⟩
+  requires p ≤ m
+f(a: I64) → S ← ⟨p: a, m: 0⟩
+test f
+  "a": 1 ⇒ ⟨p: 1, m: 0⟩

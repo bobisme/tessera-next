@@ -1,0 +1,48 @@
+# A configuration file "key = value" with checks.
+use std.cli
+use std.fs
+use std.io
+
+type Config ← ⟨name: String, port: I64, debug: Bool, hosts: Array String⟩
+type Problem ← Unknown(I64, String) | Value(I64, String) | Missing(String)
+
+defaults: Config ← ⟨name: "", port: 80, debug: false, hosts: []⟩
+
+setting(config: Config, (index, line): (I64, String)) → Result Config Problem ←
+  number ← index + 1
+  match words(line)
+    [] → Ok(config)
+    ["#", .._] → Ok(config)
+    ["name", "=", name] → Ok(⟨..config, name⟩)
+    ["port", "=", text] → match I64.parse(text)
+      Ok(port) if 1 ≤ port ≤ 65535 → Ok(⟨..config, port⟩)
+      _ → Err(Value(number, "port"))
+    ["debug", "=", "yes" | "true"] → Ok(⟨..config, debug: true⟩)
+    ["debug", "=", "no" | "false"] → Ok(⟨..config, debug: false⟩)
+    ["hosts", "=", ..hosts] → Ok(⟨..config, hosts⟩)
+    [key, "=", .._] → Err(if key ∈ ["name", "debug"] then Value(number, key) else Unknown(number, key))
+    _ → Err(Value(number, line))
+
+go(rows: Array (I64, String), i: I64, config: Config) → Result Config Problem ←
+  if i = length(rows) then Ok(config) else go(rows, i + 1, setting(config, rows[i])?)
+
+parseConfig(text: String) → Result Config Problem ←
+  config ← go(enumerate(lines(text)), 0, defaults)?
+  if config.name = "" then Err(Missing("name")) else Ok(config)
+
+load(path: String) → Result Config (IOError | Problem)
+  uses fs.read
+  ← parseConfig(fs.readText(path)?)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: config FILE"))?
+  config ← context(load(path), path) → mapErr(why ↦ cli.exit(1, why))?
+  io.print(f"{config.name} on {config.port}{if config.debug then ", debug" else ""}: {config.hosts}")?
+  io.print(f"{config}")
+
+test parseConfig
+  "small": "name = x\nport = 8080" ⇒ Ok(⟨..defaults, name: "x", port: 8080⟩)
+  "no name": "" ⇒ Err(Missing("name"))
+  "bad port": "port = 70000" ⇒ Err(Value(1, "port"))

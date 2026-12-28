@@ -1,0 +1,175 @@
+@@@ g1
+type Parser a ← Parser(Array String → Option (a, Array String))
+run(Parser(p): Parser a, ws: Array String) → Option (a, Array String) ← p(ws)
+pure(x: a) → Parser a ← Parser(ws ↦ Some((x, ws)))
+then2(p: Parser a, next: a → Parser b) → Parser b ← Parser(ws ↦ match run(p, ws)
+  Some((x, rest)) → run(next(x), rest)
+  None → None)
+or2(p: Parser a, q: Parser a) → Parser a ← Parser(ws ↦ match run(p, ws)
+  None → run(q, ws)
+  found → found)
+word(w: String) → Parser String ← Parser(ws ↦ match ws
+  [first, ..rest] if first = w → Some((w, rest))
+  _ → None)
+number ← Parser((ws: Array String) ↦ match ws
+  [first, ..rest] → match I64.parse(first)
+    Ok(n) → Some((n, rest))
+    Err(_) → None
+  [] → None)
+many(p: Parser a, out: Array a) → Parser (Array a) ← or2(then2(p, x ↦ many(p, [..out, x])), pure(out))
+atom() → Parser I64 ← or2(number, then2(word("("), _ ↦ then2(expr(), n ↦ then2(word(")"), _ ↦ pure(n)))))
+expr() → Parser I64 ← then2(atom(), a ↦ then2(many(then2(word("+"), _ ↦ atom()), []), more ↦ pure(a + sum(more))))
+main(input: String) → String ← join(map(lines(input), l ↦ f"{run(expr(), words(l))}"), "\n")
+<<< "1 + 2 + ( 3 + 4 ) + 5\n( ( 7 ) )\n+ 1\n( 1 + 2\n1 2"
+@@@ g2
+type Stack a ← ⟨items: Array a, onPush: (a, I64) → String, log: Array String⟩
+push2(s: Stack a, x: a) → Stack a ← ⟨..s, items: [..s.items, x], log: [..s.log, (s.onPush)(x, length(s.items))]⟩
+main(input: String) → String ←
+  s ← ⟨items: [f"{input}0"], onPush: (x: String, n: I64) ↦ f"{x}@{n}{input}", log: []⟩
+  t ← push2(push2(s, "a"), "b")
+  f"{t.items} {t.log} {s.log}"
+<<< "I"
+@@@ g2b
+type Stack a ← ⟨items: Array a, onPush: (a, I64) → String⟩
+main(input: String) → String ←
+  s: Stack String ← ⟨items: ["z"], onPush: (x, n) ↦ f"{x}@{n}{input}"⟩
+  g ← s.onPush
+  f"{g("q", 1)}{s.onPush("q", 2)}"
+@@@ g3
+type Pair a b ← ⟨left: a, right: b⟩
+flip(p: Pair a b) → Pair b a ← ⟨left: p.right, right: p.left⟩
+zipWith(xs: Array a, ys: Array b, f: (a, b) → c) → Array c ← go(xs, ys, f, 0, [])
+go(xs: Array a, ys: Array b, f: (a, b) → c, i: I64, out: Array c) → Array c ←
+  if i ≥ length(xs) ∨ i ≥ length(ys) then out else go(xs, ys, f, i + 1, [..out, f(xs[i], ys[i])])
+main(input: String) → String ← f"{map(zipWith([1, 2, 3], words(input), (a, b) ↦ ⟨left: a, right: b⟩), flip)} {zipWith(["x"], [1.5], (s, x) ↦ (x, [s]))}"
+<<< "p q"
+@@@ g4
+type Tree k v ← Empty | Node(⟨l: I64⟩)
+@@@ g5
+unfold(state: s, step: s → Option (a, s), out: Array a) → Array a ← match step(state)
+  Some((x, next)) → unfold(next, step, [..out, x])
+  None → out
+main(input: String) → String ← f"{unfold((0, 1), ((a, b)) ↦ if a > 100 then None else Some((a, (b, a + b))), [])} {unfold(words(input), ws ↦ match ws
+    [w, ..r] → Some((f"<{w}>", r))
+    [] → None, [])}"
+@@@ g6
+unfold(state: s, step: s → Option (a, s), out: Array a) → Array a ← match step(state)
+  Some((x, next)) → unfold(next, step, [..out, x])
+  None → out
+fib((a, b): (I64, I64)) → Option (I64, (I64, I64)) ← if a > 100 then None else Some((a, (b, a + b)))
+eat(ws: Array String) → Option (String, Array String) ← match ws
+  [w, ..r] → Some((f"<{w}>", r))
+  [] → None
+main(input: String) → String ← f"{unfold((0, 1), fib, [])} {unfold(words(input), eat, [])}"
+<<< "a b"
+@@@ g7
+group(xs: Array a, same: (a, a) → Bool) → Array (Array a) ← fold(xs, [], (out, x) ↦ match out
+  [..before, [..run, last]] if same(last, x) → [..before, [..run, last, x]]
+  _ → [..out, [x]])
+main(input: String) → String ← f"{group([1, 2, 4, 5, 6, 9], (a, b) ↦ b = a + 1)} {group(words(input), (a, b) ↦ a = b)}"
+<<< "a a b a"
+@@@ g8
+type Json ← Null | Num(F64) | Str(String) | List(Array Json) | Obj(Dict String Json)
+show(j: Json) → String ← match j
+  Null → "null"
+  Num(x) → f"{x}"
+  Str(s) → f"{[s]}"
+  List(xs) → f"[{join(map(xs, show), ",")}]"
+  Obj(d) → f"{{{join(map(entries(d), ((k, v)) ↦ f"{k}:{show(v)}"), ",")}}}"
+size(j: Json) → I64 ← match j
+  List(xs) → 1 + sum(map(xs, size))
+  Obj(d) → 1 + sum(map(entries(d), e ↦ size(e.1)))
+  _ → 1
+main(input: String) → String ←
+  j ← Obj(Dict.from([("a", List([Num(1.0), Str("q\"")])), ("b", Null), ("c", Obj(Dict.from([])))]))
+  f"{show(j)} {size(j)} {j = Obj(Dict.from([("c", Obj(Dict.from([]))), ("b", Null), ("a", List([Num(1.0), Str("q\"")]))]))} {j}"
+@@@ g9
+type Q a ← Q(Array a, Array a)
+pushQ(Q(f, b): Q a, x: a) → Q a ← Q(f, [..b, x])
+popQ(q: Q a) → Option (a, Q a) ← match q
+  Q([], []) → None
+  Q([], b) → popQ(Q(b, []))
+  Q([x, ..f], b) → Some((x, Q(f, b)))
+main(input: String) → String ←
+  q ← fold(words(input), Q([], []), pushQ)
+  f"{popQ(q)} {match popQ(q)
+      Some((_, r)) → popQ(r)
+      None → None}"
+@@@ g10
+type Q a ← Q(Array a, Array a)
+pushQ(Q(f, b): Q a, x: a) → Q a ← Q(f, [..b, x])
+popQ(q: Q a) → Option (a, Q a) ← match q
+  Q([], []) → None
+  Q([], b) → popQ(Q(b, []))
+  Q([x, ..f], b) → Some((x, Q(f, b)))
+drain(q: Q a, out: Array a) → Array a ← match popQ(q)
+  Some((x, r)) → drain(r, [..out, x])
+  None → out
+main(input: String) → String ←
+  q ← fold(words(input), Q([], []), pushQ)
+  f"{popQ(q)} {drain(pushQ(q, "z"), [])} {q}"
+<<< "a b c"
+@@@ nocover
+f(a: Option Bool, b: Option Bool, c: Array Bool) → I64 ← match (a, b, c)
+  (Some(true), _, []) → 1
+  (_, Some(false), [_]) → 2
+  (None, None, _) → 3
+  (Some(_), Some(_), [_, .._]) → 4
+@@@ cover2
+f(a: Option Bool, b: Array I64) → I64 ← match (a, b)
+  (Some(true), _) → 1
+  (Some(false), []) → 2
+  (Some(false), [.._, _]) → 3
+  (None, [_]) → 4
+  (None, [_, _, .._]) → 5
+  (None, []) → 6
+main(input: String) → String ← f"{f(Some(false), [1, 2])}{f(None, [1])}{f(None, [1, 2, 3])}{f(None, [])}"
+@@@ propfn
+property "f"
+  for f: I64 → I64
+    assert f(1) = f(1)
+@@@ proptext
+f(s: String) → String ← join(words(s), " ")
+property "words"
+  for s: String
+    assert f(s) = s
+@@@ proprec
+type T ← Leaf | Node(T, T, I64)
+size(t: T) → I64 ← match t
+  Leaf → 0
+  Node(a, b, _) → size(a) + size(b) + 1
+property "t"
+  for t: T
+    assert size(t) < 3
+@@@ propcond
+property "with a small world"
+  for a: Array Bool, x: (Bool, Option Unit)
+    n ← count(a, x2 ↦ x2)
+    if n > 3 then
+      assert n < 5
+    else assert true
+@@@ testmany
+f(x: I64) → I64 ← x
+test f
+test f
+  "a": 1 ⇒ 1,
+  "b": 1 ⇒ 1
+@@@ testq
+use std.fs
+test "q"
+  x ← I64.parse("1")?
+  assert x = 1
+@@@ testfloat
+test "f"
+  assert 0.1 + 0.2 = 0.3
+@@@ testshow
+type R ← ⟨a: String, d: Dict String I64⟩
+f(n: I64) → R ← ⟨a: "q\n", d: Dict.from([("x", n)])⟩
+test f
+  "r": 1 ⇒ ⟨a: "q\n", d: Dict.from([("x", 2)])⟩
+test "cmp"
+  assert f(1).a < "a"
+  assert ¬(f(1).a < "z")
+  assert 2 ∈ [1, 3]
+test "cmp2"
+  assert f(1).a = "a" ∧ true

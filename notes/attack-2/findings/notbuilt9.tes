@@ -1,0 +1,5 @@
+f(a: I64) → I64 ←
+  assert a > 0
+  a
+test f
+  "a": 0 ⇒ 0

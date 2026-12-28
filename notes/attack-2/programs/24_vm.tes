@@ -1,0 +1,50 @@
+# A small machine: push N, add, sub, mul, dup, swap, jnz LABEL, label NAME, print. With a limit of steps.
+type Op ← Push(I64) | Add | Sub | Mul | Dup | Swap | Jump(I64) | Label | Print
+type Machine ← ⟨pc: I64, stack: Array I64, output: Array String⟩
+type Stop ← Empty(I64) | OutOfFuel | BadOp(I64, String) | NoLabel(String)
+
+labels(rows: Array String) → Dict String I64 ←
+  fold(enumerate(rows), Dict.from([]), (found, (i, row)) ↦ match words(row)
+    ["label", name] → insert(found, name, i)
+    _ → found)
+
+compile(rows: Array String) → Result (Array Op) Stop ←
+  places ← labels(rows)
+  tryMap(enumerate(rows), ((i, row)) ↦ match words(row)
+    ["push", n] → Ok(Push(mapErr(I64.parse(n), _ ↦ BadOp(i, row))?))
+    ["add"] → Ok(Add)
+    ["sub"] → Ok(Sub)
+    ["mul"] → Ok(Mul)
+    ["dup"] → Ok(Dup)
+    ["swap"] → Ok(Swap)
+    ["print"] → Ok(Print)
+    ["label", _] → Ok(Label)
+    ["jnz", name] → Ok(Jump(okOr(places[name], NoLabel(name))?))
+    _ → Err(BadOp(i, row)))
+
+step(op: Op, m: Machine) → Result Machine Stop ←
+  next ← ⟨..m, pc: m.pc + 1⟩
+  match (op, m.stack)
+    (Push(n), s) → Ok(⟨..next, stack: [..s, n]⟩)
+    (Label, _) → Ok(next)
+    (Add, [..s, a, b]) → Ok(⟨..next, stack: [..s, a + b]⟩)
+    (Sub, [..s, a, b]) → Ok(⟨..next, stack: [..s, a - b]⟩)
+    (Mul, [..s, a, b]) → Ok(⟨..next, stack: [..s, a × b]⟩)
+    (Swap, [..s, a, b]) → Ok(⟨..next, stack: [..s, b, a]⟩)
+    (Dup, [..s, a]) → Ok(⟨..next, stack: [..s, a, a]⟩)
+    (Print, [..s, a]) → Ok(⟨..next, stack: s, output: [..m.output, f"{a}"]⟩)
+    (Jump(to), [..s, a]) → Ok(⟨..next, stack: s, pc: if a = 0 then m.pc + 1 else to⟩)
+    (_, _) → Err(Empty(m.pc + 1))
+
+run(ops: Array Op, m: Machine, fuel: I64) → Result (Array String) Stop ←
+  if m.pc = length(ops) then Ok(m.output)
+  else if fuel = 0 then Err(OutOfFuel)
+  else run(ops, step(ops[m.pc], m)?, fuel - 1)
+
+main(input: String) → String ←
+  program ← compile(lines(input))
+  match program
+    Err(why) → f"does not compile: {why}\n"
+    Ok(ops) → match run(ops, ⟨pc: 0, stack: [], output: []⟩, 100000)
+      Ok(output) → f"{join(output, "\n")}\n"
+      Err(why) → f"stopped: {why}\n"

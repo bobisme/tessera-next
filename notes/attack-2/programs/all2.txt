@@ -1,0 +1,538 @@
+@@@ 13_config.tes
+# A configuration file "key = value" with checks.
+use std.cli
+use std.fs
+use std.io
+
+type Config ← ⟨name: String, port: I64, debug: Bool, hosts: Array String⟩
+type Problem ← Unknown(I64, String) | Value(I64, String) | Missing(String)
+
+defaults: Config ← ⟨name: "", port: 80, debug: false, hosts: []⟩
+
+setting(config: Config, (index, line): (I64, String)) → Result Config Problem ←
+  number ← index + 1
+  match words(line)
+    [] → Ok(config)
+    ["#", .._] → Ok(config)
+    ["name", "=", name] → Ok(⟨..config, name⟩)
+    ["port", "=", text] → match I64.parse(text)
+      Ok(port) if 1 ≤ port ≤ 65535 → Ok(⟨..config, port⟩)
+      _ → Err(Value(number, "port"))
+    ["debug", "=", "yes" | "true"] → Ok(⟨..config, debug: true⟩)
+    ["debug", "=", "no" | "false"] → Ok(⟨..config, debug: false⟩)
+    ["hosts", "=", ..hosts] → Ok(⟨..config, hosts⟩)
+    [key, "=", .._] → Err(if key ∈ ["name", "debug"] then Value(number, key) else Unknown(number, key))
+    _ → Err(Value(number, line))
+
+parseConfig(text: String) → Result Config Problem ←
+  go(rows: Array (I64, String), i: I64, config: Config) → Result Config Problem ←
+    if i = length(rows) then Ok(config) else go(rows, i + 1, setting(config, rows[i])?)
+  config ← go(enumerate(lines(text)), 0, defaults)?
+  if config.name = "" then Err(Missing("name")) else Ok(config)
+
+load(path: String) → Result Config (IOError | Problem)
+  uses fs.read
+  ← parseConfig(fs.readText(path)?)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: config FILE"))?
+  config ← context(load(path), path) → mapErr(why ↦ cli.exit(1, why))?
+  io.print(f"{config.name} on {config.port}{if config.debug then ", debug" else ""}: {config.hosts}")?
+  io.print(f"{config}")
+
+test parseConfig
+  "small": "name = x\nport = 8080" ⇒ Ok(⟨..defaults, name: "x", port: 8080⟩)
+  "no name": "" ⇒ Err(Missing("name"))
+  "bad port": "port = 70000" ⇒ Err(Value(1, "port"))
+@@@ 14_primes.tes
+# primes N: factorization of N and how many primes there are up to N.
+use std.cli
+use std.io
+
+factors(n: I64, d: I64, found: Array I64) → Array I64 ←
+  if n = 1 then found
+  else if d × d > n then [..found, n]
+  else if remainder(n, d) = 0 then factors(quotient(n, d), d, [..found, d])
+  else factors(n, d + 1, found)
+
+isPrime(n: I64) → Bool ← n ≥ 2 ∧ length(factors(n, 2, [])) = 1
+
+countPrimes(n: I64, i: I64, total: I64) → I64 ←
+  if i > n then total else countPrimes(n, i + 1, if isPrime(i) then total + 1 else total)
+
+shown(all: Array I64) → String ←
+  groupBy(all, p ↦ p)
+    → entries
+    → map(((p, same)) ↦ if length(same) = 1 then f"{p}" else f"{p}^{length(same)}")
+    → join(" × ")
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, stdout
+  ←
+  word ← okOr(get(cli.args(), 0), cli.exit(2, "usage: primes N"))?
+  n ← mapErr(I64.parse(word), why ↦ match why
+    TooLarge → cli.exit(3, f"{word} is too large")
+    NotANumber → cli.exit(3, f"{word} is not a number"))?
+  if n < 1 then Err(cli.exit(3, "from 1"))
+  else
+    io.print(f"{n} = {shown(factors(n, 2, []))}")?
+    if n ≤ 100000 then io.print(f"{countPrimes(n, 2, 0)} primes") else Ok(())
+
+test factors
+  "360": 360, 2, [] ⇒ [2, 2, 2, 3, 3, 5]
+  "one": 1, 2, [] ⇒ []
+
+property "the factors give the number"
+  for raw: I64
+    r ← remainder(raw, 5000)
+    n ← 1 + (if r < 0 then -r else r)
+    assert fold(factors(n, 2, []), 1, (a, b) ↦ a × b) = n
+@@@ 15_expr.tes
+# Expressions in prefix form: + 1 * x 3. Simplifies, prints and evaluates them with x = 5.
+type Expr ← Num(I64) | Var(String) | Add(Expr, Expr) | Mul(Expr, Expr)
+type Problem ← EndsEarly | TooMuch(Array String) | NoValue(String)
+
+parseFrom(tokens: Array String, at: I64) → Result (Expr, I64) Problem ←
+  token ← okOr(get(tokens, at), EndsEarly)?
+  match token
+    "+" | "*" →
+      (left, next) ← parseFrom(tokens, at + 1)?
+      (right, end) ← parseFrom(tokens, next)?
+      Ok((if token = "+" then Add(left, right) else Mul(left, right), end))
+    _ → match I64.parse(token)
+      Ok(n) → Ok((Num(n), at + 1))
+      Err(_) → Ok((Var(token), at + 1))
+
+parseAll(text: String) → Result Expr Problem ←
+  tokens ← words(text)
+  (tree, end) ← parseFrom(tokens, 0)?
+  if end = length(tokens) then Ok(tree) else Err(TooMuch(slice(tokens, end, length(tokens))))
+
+simplify(e: Expr) → Expr ← match e
+  Add(a, b) → match (simplify(a), simplify(b))
+    (Num(0), x) | (x, Num(0)) → x
+    (Num(m), Num(n)) → Num(m + n)
+    (x, y) → Add(x, y)
+  Mul(a, b) → match (simplify(a), simplify(b))
+    (Num(0), _) | (_, Num(0)) → Num(0)
+    (Num(1), x) | (x, Num(1)) → x
+    (Num(m), Num(n)) → Num(m × n)
+    (x, y) → Mul(x, y)
+  _ → e
+
+show(e: Expr) → String ← match e
+  Num(n) → f"{n}"
+  Var(name) → name
+  Add(a, b) → f"({show(a)} + {show(b)})"
+  Mul(a, b) → f"{show(a)}·{show(b)}"
+
+value(e: Expr, vars: Dict String I64) → Result I64 Problem ← match e
+  Num(n) → Ok(n)
+  Var(name) → okOr(vars[name], NoValue(name))
+  Add(a, b) → Ok(value(a, vars)? + value(b, vars)?)
+  Mul(a, b) → Ok(value(a, vars)? × value(b, vars)?)
+
+line(text: String) → Result String Problem ←
+  tree ← simplify(parseAll(text)?)
+  Ok(f"{show(tree)} = {value(tree, Dict.from([("x", 5)]))?}")
+
+main(input: String) → String ←
+  join(map(lines(input), l ↦ match line(l)
+    Ok(good) → good
+    Err(why) → f"{why}"), "\n")
+
+test simplify
+  "one": Mul(Num(1), Var("x")) ⇒ Var("x")
+  "nested": Add(Mul(Num(0), Var("x")), Num(3)) ⇒ Num(3)
+@@@ 16_log.tes
+# A log "seconds LEVEL words": how many of each level, longest gap, the errors.
+type Level ← Debug | Info | Warning | Error
+type Entry ← ⟨at: I64, level: Level, text: String⟩
+
+rank(level: Level) → I64 ← match level
+  Debug → 0
+  Info → 1
+  Warning → 2
+  Error → 3
+
+level(word: String) → Option Level ← match word
+  "DEBUG" → Some(Debug)
+  "INFO" → Some(Info)
+  "WARN" | "WARNING" → Some(Warning)
+  "ERROR" → Some(Error)
+  _ → None
+
+entry(line: String) → Option Entry ← match words(line)
+  [time, word, ..rest] → match (I64.parse(time), level(word))
+    (Ok(at), Some(l)) → Some(⟨at, level: l, text: join(rest, " ")⟩)
+    _ → None
+  _ → None
+
+gap(all: Array Entry, i: I64, best: I64) → I64 ←
+  if i ≥ length(all) then best
+  else
+    d ← all[i].at - all[i - 1].at
+    gap(all, i + 1, if d > best then d else best)
+
+main(input: String) → String ←
+  read ← map(lines(input), entry)
+  good ← fold(read, [], (out, e) ↦ match e
+    Some(x) → [..out, x]
+    None → out)
+  byLevel ← groupBy(good, e ↦ e.level) → entries → sortBy(((l, _)) ↦ descending(rank(l)))
+  errors ← filter(good, e ↦ e.level = Error)
+  join([
+    f"{length(good)} entries, {count(read, e ↦ e = None)} skipped, longest gap {gap(good, 1, 0)} s",
+    ..map(byLevel, ((l, es)) ↦ f"{l}: {length(es)}"),
+    ..map(errors, e ↦ f"! {e.at} {e.text}"),
+  ], "\n")
+@@@ 17_roman.tes
+# Numbers to Roman numerals.
+use std.cli
+use std.io
+
+type Problem ← Range(I64) | Bad(String)
+
+values: Array (I64, String) ← [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+  (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+
+roman(n: I64) → String ←
+  (_, letters) ← fold(values, (n, ""), ((left, out), (value, letter)) ↦
+    times ← left // value
+    (left - times × value, f"{out}{join(Array.repeat(times, letter), "")}"))
+  letters
+
+convert(word: String) → Result String Problem ←
+  n ← mapErr(I64.parse(word), _ ↦ Bad(word))?
+  match n
+    1..=3999 → Ok(roman(n))
+    _ → Err(Range(n))
+
+main() → Result Unit (IOError | Problem)
+  uses args, stdout
+  ←
+  io.print(join(tryMap(cli.args(), convert)?, " "))
+
+test roman
+  "1994": 1994 ⇒ "MCMXCIV"
+  "3999": 3999 ⇒ "MMMCMXCIX"
+  "4": 4 ⇒ "IV"
+@@@ 18_calendar.tes
+# calendar YEAR MONTH, weeks start on Monday.
+use std.cli
+use std.io
+
+isLeap(y: I64) → Bool ← remainder(y, 4) = 0 ∧ (remainder(y, 100) ≠ 0 ∨ remainder(y, 400) = 0)
+
+days(y: I64, m: I64) → I64 ← match m
+  2 → if isLeap(y) then 29 else 28
+  4 | 6 | 9 | 11 → 30
+  _ → 31
+
+# 0 is Monday.
+firstDay(y: I64, m: I64) → I64 ←
+  before ← sum(map(slice([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 0, m - 1), k ↦ days(y, k)))
+  p ← y - 1
+  remainder(365 × p + p // 4 - p // 100 + p // 400 + before, 7)
+
+cells(y: I64, m: I64) → Array String ←
+  numbers ← map(enumerate(Array.repeat(days(y, m), "")), ((i, _)) ↦ padStart(f"{i + 1}", 2, ' '))
+  [..Array.repeat(firstDay(y, m), "  "), ..numbers]
+
+weeks(all: Array String, i: I64, out: Array String) → Array String ←
+  if i ≥ length(all) then out
+  else
+    end ← if i + 7 > length(all) then length(all) else i + 7
+    weeks(all, end, [..out, join(slice(all, i, end), " ")])
+
+main() → Result Unit (IOError | cli.Exit)
+  uses args, stdout
+  ← match tryMap(cli.args(), I64.parse)
+    Ok([y, m]) if y ≥ 1 ∧ 1 ≤ m ≤ 12 →
+      io.print("Mo Tu We Th Fr Sa Su")?
+      io.print(join(weeks(cells(y, m), 0, []), "\n"))
+    _ → Err(cli.exit(2, "usage: calendar YEAR MONTH"))
+
+test firstDay
+  "this month": 2026, 12 ⇒ 1
+  "2000": 2000, 1 ⇒ 5
+
+test days
+  "1900": 1900, 2 ⇒ 28
+  "2000": 2000, 2 ⇒ 29
+@@@ 19_life.tes
+# Game of life: rows of "." and "#" with spaces between. Prints the generation after 3 steps.
+type Cell ← Dead | Alive
+
+parseCell(word: String) → Result Cell String ← match word
+  "." → Ok(Dead)
+  "#" → Ok(Alive)
+  _ → Err(f"bad cell {word}")
+
+at(grid: Array (Array Cell), i: I64, j: I64) → Cell ←
+  getOr(get(getOr(get(grid, i), []), j), Dead)
+
+around(grid: Array (Array Cell), i: I64, j: I64) → I64 ←
+  places ← [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+  count(places, ((di, dj)) ↦ at(grid, i + di, j + dj) = Alive)
+
+next(grid: Array (Array Cell)) → Array (Array Cell) ←
+  map(enumerate(grid), ((i, row)) ↦ map(enumerate(row), ((j, cell)) ↦
+    match (cell, around(grid, i, j))
+      (Alive, 2 | 3) → Alive
+      (Dead, 3) → Alive
+      _ → Dead))
+
+steps(grid: Array (Array Cell), n: I64) → Array (Array Cell) ← if n = 0 then grid else steps(next(grid), n - 1)
+
+show(grid: Array (Array Cell)) → String ←
+  join(map(grid, row ↦ join(map(row, c ↦ if c = Alive then "#" else "."), " ")), "\n")
+
+main(input: String) → String ←
+  match tryMap(lines(input), line ↦ tryMap(words(line), parseCell))
+    Ok(grid) → show(steps(grid, 3))
+    Err(why) → why
+
+test "a block stays"
+  block ← [[Alive, Alive], [Alive, Alive]]
+  assert next(block) = block
+
+property "nothing comes from nothing"
+  for n: I64
+    size ← remainder(if n < 0 then -(n + 1) else n, 6)
+    empty ← Array.repeat(size, Array.repeat(size, Dead))
+    assert next(empty) = empty
+@@@ 20_bowling.tes
+# Bowling: one game per line, the pins of each roll.
+type Problem ← TooManyPins(I64) | Unfinished | ExtraRolls(I64)
+
+score(rolls: Array I64) → Result I64 Problem ← frame(rolls, 0, 1, 0)
+
+roll(rolls: Array I64, i: I64) → Result I64 Problem ← match get(rolls, i)
+  Some(n) if 0 ≤ n ≤ 10 → Ok(n)
+  Some(n) → Err(TooManyPins(n))
+  None → Err(Unfinished)
+
+frame(rolls: Array I64, i: I64, number: I64, total: I64) → Result I64 Problem ←
+  if number > 10 then
+    if i < length(rolls) then Err(ExtraRolls(length(rolls) - i)) else Ok(total)
+  else
+    a ← roll(rolls, i)?
+    if a = 10 then
+      points ← 10 + roll(rolls, i + 1)? + roll(rolls, i + 2)?
+      if number = 10 then frame(rolls, i + 3, 11, total + points)
+      else frame(rolls, i + 1, number + 1, total + points)
+    else
+      b ← roll(rolls, i + 1)?
+      if a + b > 10 then Err(TooManyPins(a + b))
+      else if a + b = 10 then
+        bonus ← roll(rolls, i + 2)?
+        frame(rolls, if number = 10 then i + 3 else i + 2, number + 1, total + 10 + bonus)
+      else frame(rolls, i + 2, number + 1, total + a + b)
+
+main(input: String) → String ←
+  games ← map(enumerate(lines(input)), ((i, line)) ↦
+    rolls ← tryMap(words(line), I64.parse)
+    match rolls
+      Err(why) → f"game {i + 1}: {why}"
+      Ok(rs) → match score(rs)
+        Ok(points) → f"game {i + 1}: {points}"
+        Err(TooManyPins(n)) → f"game {i + 1}: {n} pins"
+        Err(why) → f"game {i + 1}: {why}")
+  join(games, "\n")
+
+test score
+  "perfect": Array.repeat(12, 10) ⇒ Ok(300)
+  "gutter": Array.repeat(20, 0) ⇒ Ok(0)
+  "spares": Array.repeat(21, 5) ⇒ Ok(150)
+  "short": [1] ⇒ Err(Unfinished)
+@@@ 21_table.tes
+# Aligns the words of each line in columns: numbers to the right, words to the left.
+use std.cli
+use std.fs
+use std.io
+
+type Align ← Left | Right
+type Column ← ⟨width: I64, align: Align⟩
+
+isNumber(cell: String) → Bool ← match I64.parse(cell)
+  Ok(_) → true
+  Err(_) → false
+
+cellsOf(rows: Array (Array String), j: I64) → Array String ←
+  fold(rows, [], (out, row) ↦ match get(row, j)
+    Some(cell) → [..out, cell]
+    None → out)
+
+column(cells: Array String) → Column ←
+  body ← slice(cells, 1, length(cells))
+  align ← if any(body, c ↦ ¬isNumber(c)) then Left else Right
+  ⟨width: fold(cells, 0, (w, c) ↦ if length(c) > w then length(c) else w), align⟩
+
+format(cell: String, c: Column) → String ← match c.align
+  Left → padEnd(cell, c.width, ' ')
+  Right → padStart(cell, c.width, ' ')
+
+table(text: String) → String ←
+  rows ← map(lines(text), words)
+  most ← fold(rows, 0, (m, r) ↦ if length(r) > m then length(r) else m)
+  columns ← map(enumerate(Array.repeat(most, ())), ((j, _)) ↦ column(cellsOf(rows, j)))
+  rule ← join(map(columns, c ↦ join(Array.repeat(c.width, "-"), "")), "-+-")
+  shown ← map(rows, row ↦ join(map(enumerate(row), ((j, cell)) ↦ format(cell, columns[j])), " | "))
+  match shown
+    [head, ..rest] → join([head, rule, ..rest], "\n")
+    [] → ""
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: table FILE"))?
+  io.print(table(fs.readText(path)?))
+
+test table
+  "small": "n é\nabc 1" ⇒ "n   | é\n----+--\nabc | 1"
+@@@ 22_diff.tes
+# diff OLD NEW, line by line, by the longest common part.
+use std.cli
+use std.fs
+use std.io
+
+type Line ← Same(String) | Removed(String) | Added(String)
+
+# Row i holds the length of the longest common part of a from i and b from j.
+rowsFor(a: Array String, b: Array String) → Array (Array I64) ←
+  last ← Array.repeat(length(b) + 1, 0)
+  go(i: I64, below: Array I64, out: Array (Array I64)) → Array (Array I64) ←
+    if i < 0 then out
+    else
+      row ← rowFor(a[i], b, below, length(b) - 1, [0])
+      go(i - 1, row, [row, ..out])
+  go(length(a) - 1, last, [last])
+
+rowFor(line: String, b: Array String, below: Array I64, j: I64, row: Array I64) → Array I64 ←
+  if j < 0 then row
+  else
+    here ← if line = b[j] then below[j + 1] + 1 else larger(below[j], row[0])
+    rowFor(line, b, below, j - 1, [here, ..row])
+
+larger(a: I64, b: I64) → I64 ← if a > b then a else b
+
+walk(a: Array String, b: Array String, table: Array (Array I64), i: I64, j: I64, out: Array Line) → Array Line ←
+  if i = length(a) ∧ j = length(b) then out
+  else if i = length(a) then walk(a, b, table, i, j + 1, [..out, Added(b[j])])
+  else if j = length(b) then walk(a, b, table, i + 1, j, [..out, Removed(a[i])])
+  else if a[i] = b[j] then walk(a, b, table, i + 1, j + 1, [..out, Same(a[i])])
+  else if table[i + 1][j] ≥ table[i][j + 1] then walk(a, b, table, i + 1, j, [..out, Removed(a[i])])
+  else walk(a, b, table, i, j + 1, [..out, Added(b[j])])
+
+diff(a: Array String, b: Array String) → Array Line ← walk(a, b, rowsFor(a, b), 0, 0, [])
+
+show(line: Line) → String ← match line
+  Same(t) → f"  {t}"
+  Removed(t) → f"- {t}"
+  Added(t) → f"+ {t}"
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ← match cli.args()
+    [old, new] →
+      changes ← diff(lines(fs.readText(old)?), lines(fs.readText(new)?))
+      io.print(join(map(changes, show), "\n"))?
+      if any(changes, c ↦ match c
+        Same(_) → false
+        _ → true) then Err(cli.exit(1, "")) else Ok(())
+    _ → Err(cli.exit(2, "usage: diff OLD NEW"))
+
+property "both sides can be read back"
+  for a: Array String, b: Array String
+    changes ← diff(a, b)
+    old ← fold(changes, [], (out, c) ↦ match c
+      Same(t) | Removed(t) → [..out, t]
+      Added(_) → out)
+    new ← fold(changes, [], (out, c) ↦ match c
+      Same(t) | Added(t) → [..out, t]
+      Removed(_) → out)
+    assert old = a ∧ new = b
+@@@ 23_uniq.tes
+# Like uniq -c: runs of equal lines.
+type Run ← ⟨line: String, times: I64⟩
+
+grow(out: Array Run, row: String) → Array Run ← match out
+  [..before, last] if last.line = row → [..before, ⟨..last, times: last.times + 1⟩]
+  _ → [..out, ⟨line: row, times: 1⟩]
+
+runs(rows: Array String) → Array Run ← fold(rows, [], grow)
+
+main(input: String) → String ←
+  all ← runs(lines(input))
+  longest ← fold(all, None, (best, r) ↦ match best
+    Some(b) if b.times ≥ r.times → best
+    _ → Some(r))
+  shown ← map(all, r ↦ f"{padStart(f"{r.times}", 4, ' ')} {r.line}")
+  match longest
+    None → "no lines"
+    Some(⟨line, times⟩) → join([..shown, f"longest: {line} ({times})"], "\n")
+
+test runs
+  "two": ["a", "a", "b"] ⇒ [⟨line: "a", times: 2⟩, ⟨line: "b", times: 1⟩]
+  "none": [] ⇒ []
+
+property "no line is lost"
+  for rows: Array String
+    assert sum(map(runs(rows), r ↦ r.times)) = length(rows)
+    assert flat(runs(rows)) = rows
+
+flat(all: Array Run) → Array String ← fold(all, [], (out, r) ↦ [..out, ..Array.repeat(r.times, r.line)])
+@@@ 24_vm.tes
+# A small machine: push N, add, sub, mul, dup, swap, jnz LABEL, label NAME, print. With a limit of steps.
+type Op ← Push(I64) | Add | Sub | Mul | Dup | Swap | Jump(I64) | Label | Print
+type Machine ← ⟨pc: I64, stack: Array I64, output: Array String⟩
+type Stop ← Empty(I64) | OutOfFuel | BadOp(I64, String) | NoLabel(String)
+
+labels(rows: Array String) → Dict String I64 ←
+  fold(enumerate(rows), Dict.from([]), (found, (i, row)) ↦ match words(row)
+    ["label", name] → insert(found, name, i)
+    _ → found)
+
+compile(rows: Array String) → Result (Array Op) Stop ←
+  places ← labels(rows)
+  tryMap(enumerate(rows), ((i, row)) ↦ match words(row)
+    ["push", n] → Ok(Push(mapErr(I64.parse(n), _ ↦ BadOp(i, row))?))
+    ["add"] → Ok(Add)
+    ["sub"] → Ok(Sub)
+    ["mul"] → Ok(Mul)
+    ["dup"] → Ok(Dup)
+    ["swap"] → Ok(Swap)
+    ["print"] → Ok(Print)
+    ["label", _] → Ok(Label)
+    ["jnz", name] → Ok(Jump(okOr(places[name], NoLabel(name))?))
+    _ → Err(BadOp(i, row)))
+
+step(op: Op, m: Machine) → Result Machine Stop ←
+  next ← ⟨..m, pc: m.pc + 1⟩
+  match (op, m.stack)
+    (Push(n), s) → Ok(⟨..next, stack: [..s, n]⟩)
+    (Label, _) → Ok(next)
+    (Add, [..s, a, b]) → Ok(⟨..next, stack: [..s, a + b]⟩)
+    (Sub, [..s, a, b]) → Ok(⟨..next, stack: [..s, a - b]⟩)
+    (Mul, [..s, a, b]) → Ok(⟨..next, stack: [..s, a × b]⟩)
+    (Swap, [..s, a, b]) → Ok(⟨..next, stack: [..s, b, a]⟩)
+    (Dup, [..s, a]) → Ok(⟨..next, stack: [..s, a, a]⟩)
+    (Print, [..s, a]) → Ok(⟨..next, stack: s, output: [..m.output, f"{a}"]⟩)
+    (Jump(to), [..s, a]) → Ok(⟨..next, stack: s, pc: if a = 0 then m.pc + 1 else to⟩)
+    (_, _) → Err(Empty(m.pc + 1))
+
+run(ops: Array Op, m: Machine, fuel: I64) → Result (Array String) Stop ←
+  if m.pc = length(ops) then Ok(m.output)
+  else if fuel = 0 then Err(OutOfFuel)
+  else run(ops, step(ops[m.pc], m)?, fuel - 1)
+
+main(input: String) → String ←
+  program ← compile(lines(input))
+  match program
+    Err(why) → f"does not compile: {why}\n"
+    Ok(ops) → match run(ops, ⟨pc: 0, stack: [], output: []⟩, 100000)
+      Ok(output) → f"{join(output, "\n")}\n"
+      Err(why) → f"stopped: {why}\n"

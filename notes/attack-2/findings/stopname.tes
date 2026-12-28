@@ -1,0 +1,1 @@
+main(input: String) → String ← f"{padStart("x", 3, 'y')}{slice([1], 0, 2)}"

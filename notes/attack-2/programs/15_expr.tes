@@ -1,0 +1,58 @@
+# Expressions in prefix form: + 1 * x 3. Simplifies, prints and evaluates them with x = 5.
+type Expr ← Num(I64) | Var(String) | Add(Expr, Expr) | Mul(Expr, Expr)
+type Problem ← EndsEarly | TooMuch(Array String) | NoValue(String)
+
+parseFrom(tokens: Array String, at: I64) → Result (Expr, I64) Problem ←
+  token ← okOr(get(tokens, at), EndsEarly)?
+  match token
+    "+" | "*" →
+      (left, next) ← parseFrom(tokens, at + 1)?
+      (right, end) ← parseFrom(tokens, next)?
+      Ok((if token = "+" then Add(left, right) else Mul(left, right), end))
+    _ → match I64.parse(token)
+      Ok(n) → Ok((Num(n), at + 1))
+      Err(_) → Ok((Var(token), at + 1))
+
+parseAll(text: String) → Result Expr Problem ←
+  tokens ← words(text)
+  (tree, end) ← parseFrom(tokens, 0)?
+  if end = length(tokens) then Ok(tree) else Err(TooMuch(slice(tokens, end, length(tokens))))
+
+simplify(e: Expr) → Expr ← match e
+  Add(a, b) → match (simplify(a), simplify(b))
+    (Num(0), x) → x
+    (x, Num(0)) → x
+    (Num(m), Num(n)) → Num(m + n)
+    (x, y) → Add(x, y)
+  Mul(a, b) → match (simplify(a), simplify(b))
+    (Num(0), _) | (_, Num(0)) → Num(0)
+    (Num(1), x) → x
+    (x, Num(1)) → x
+    (Num(m), Num(n)) → Num(m × n)
+    (x, y) → Mul(x, y)
+  _ → e
+
+show(e: Expr) → String ← match e
+  Num(n) → f"{n}"
+  Var(name) → name
+  Add(a, b) → f"({show(a)} + {show(b)})"
+  Mul(a, b) → f"{show(a)}·{show(b)}"
+
+value(e: Expr, vars: Dict String I64) → Result I64 Problem ← match e
+  Num(n) → Ok(n)
+  Var(name) → okOr(vars[name], NoValue(name))
+  Add(a, b) → Ok(value(a, vars)? + value(b, vars)?)
+  Mul(a, b) → Ok(value(a, vars)? × value(b, vars)?)
+
+line(text: String) → Result String Problem ←
+  tree ← simplify(parseAll(text)?)
+  Ok(f"{show(tree)} = {value(tree, Dict.from([("x", 5)]))?}")
+
+main(input: String) → String ←
+  join(map(lines(input), l ↦ match line(l)
+    Ok(good) → good
+    Err(why) → f"{why}"), "\n")
+
+test simplify
+  "one": Mul(Num(1), Var("x")) ⇒ Var("x")
+  "nested": Add(Mul(Num(0), Var("x")), Num(3)) ⇒ Num(3)

@@ -1,0 +1,215 @@
+@@@ m1
+f(x: Option I64) → I64 ← match x
+  Some(n) → n
+  None → 0
+main(input: String) → String ← f"{f(3)}"
+@@@ m2
+main(input: String) → String ← f"{length(3)}"
+@@@ m3
+main(input: String) → String ← "a" + input
+@@@ m4
+f(x: I64) → I64 ←
+  if x > 3
+    return 3
+  x
+@@@ m5
+main(input: String) → String ←
+  x = 3
+  f"{x}"
+@@@ m6
+main(input: String) → String ←
+  x := 3
+  f"{x}"
+@@@ m7
+main(input: String) → String ← input.length()
+@@@ m8
+main(input: String) → String ← f"{if input = "" then 1}"
+@@@ m9
+f(x: Int) → Float ← x
+@@@ m10
+f(x: I64) → I64 ← x % 2
+@@@ m11
+f(x: Bool) → Bool ← !x && true
+@@@ m12
+f(x: Array<I64>) → I64 ← 1
+@@@ m13
+f(xs: Array I64) → I64 ← sum(map(xs, x => x + 1))
+@@@ m14
+f(xs: Array I64) → I64 ← lenght(xs)
+@@@ m15
+type R ← ⟨name: String, size: I64⟩
+f(r: R) → I64 ← r.sise
+@@@ m16
+type R ← ⟨name: String, size: I64⟩
+f(r: R) → R ← ⟨name: "a"⟩
+@@@ m17
+type R ← ⟨name: String, size: I64⟩
+f(r: R) → R ← ⟨name: "a", size: 1, extra: 2⟩
+@@@ m18
+type R ← ⟨name: String, size: I64⟩
+f(r: R) → R ← ⟨name: "a", size: "b"⟩
+@@@ m19
+type R ← ⟨name: String, size: I64⟩
+f(r: R) → R ← ⟨r with size: 3⟩
+@@@ m20
+type R ← {name: String, size: I64}
+@@@ m21
+f(x: I64) → String ← match x
+  1 -> "a"
+  _ -> "b"
+@@@ m22
+f(x: I64) → String ← match x
+  | 1 → "a"
+  | _ → "b"
+@@@ m23
+f(x: I64) → String ← match x with
+  1 → "a"
+  _ → "b"
+@@@ m24
+f(x: I64) → Result I64 String ←
+  y ← g(x)?
+  y
+g(x: I64) → Result I64 String ← Ok(x)
+@@@ m25
+f(x: I64) → I64 ←
+  y ← g(x)?
+  y
+g(x: I64) → Result I64 String ← Ok(x)
+@@@ m26
+g(x: I64) → Result I64 String ← Ok(x)
+f(x: I64) → I64 ← g(x) + 1
+@@@ m27
+f(x: I64) → I64
+  x + 1
+@@@ m28
+f(x: I64): I64 ← x
+@@@ m29
+use std.io
+main() → Result Unit IOError ← io.print("x")
+@@@ m30
+use std.io
+main() → Unit
+  uses stdout
+  ← io.print("x")
+@@@ m31
+main() → Result Unit IOError
+  uses stdout
+  ← io.print("x")
+@@@ m32
+main() → Result Unit IOError
+  uses stdout
+  ← print("x")
+@@@ m33
+use std.fs
+f() → Result String String
+  uses fs.read
+  ← fs.readText("a")
+@@@ m34
+use std.fs
+f() → Result String String
+  uses fs.read
+  ←
+  t ← fs.readText("a")?
+  Ok(t)
+@@@ m35
+use std.fs
+f(r: Result String IOError) → I64 ← match r
+  Ok(_) → 1
+  Err(fs.NotFound) → 2
+  Err(fs.Denied) → 3
+@@@ m36
+use std.fs
+f(r: Result String IOError) → I64 ← match r
+  Ok(_) → 1
+  Err(NotFound) → 2
+  Err(_) → 3
+@@@ m37
+f(r: Result String IOError) → I64 ← match r
+  Ok(_) → 1
+  Err(fs.NotFound) → 2
+  Err(_) → 3
+@@@ m38
+f(x: I64, y: String) → I64 ← x
+g(x: I64) → I64 ← f(x)
+@@@ m39
+f(x: I64) → I64 ← x
+g(x: I64) → I64 ← x → f(1)
+@@@ m40
+f(xs: Array I64) → Array I64 ← sortBy(xs, (a, b) ↦ a - b)
+@@@ m41
+f(xs: Array (I64, I64)) → Array I64 ← map(xs, (a, b) ↦ a - b)
+@@@ m42
+f(xs: Array I64) → I64 ← fold(xs, 0, ((a, b)) ↦ a - b)
+@@@ m43
+f(xs: Array I64) → F64 ← sum(xs) / 2 × 1.5
+@@@ m44
+f(xs: Array I64) → I64 ← sum(xs) / 2
+@@@ m45
+f(n: I64) → String ← match n
+  0 → "a"
+  0 → "b"
+  _ → "c"
+@@@ m46
+f(n: I64) → String ← match n
+  x → "a"
+  0 → "b"
+@@@ m47
+type A ← ⟨x: I64⟩
+f(n: A) → A ← ⟨x: 3, ..n⟩
+@@@ m48
+f(n: I64) → String ← f"{n:03}"
+@@@ m49
+f(n: I64) → String ← '{n}'
+@@@ m50
+f(n: I64) → String ← 'abc'
+@@@ m51
+f(xs: Array String) → String ← join(", ", xs)
+@@@ m52
+f(d: Dict String I64) → I64 ← d["a"] + 1
+@@@ m53
+f(d: Dict String I64) → Dict String I64 ← insert(d, 1, 1)
+@@@ m54
+f(xs: Array I64) → I64 ← xs[0]?
+@@@ m55
+f(a: I64) → I64 ← a.0
+@@@ m56
+f(a: I64) → I64 ← a(3)
+@@@ m57
+type Tree ← Leaf | Node Tree I64
+@@@ m58
+main() → Result Unit (cli.Exit | IOError) ← Ok(())
+@@@ m59
+main(args: Array String) → Unit ← ()
+@@@ m60
+use std.cli
+main(input: String) → Result Unit cli.Exit ← Ok(())
+@@@ m61
+let x = 3
+@@@ m62
+def f(x):
+  return 3
+@@@ m63
+f(x: I64) → I64 ← x +
+  3
+@@@ m64
+f(x: String) → I64 ← match x
+  "a" → 1
+@@@ m65
+f(x: I64) → Unit ← ()
+g(x: I64) → I64 ←
+  f(x)
+  x
+@@@ m66
+f(x: I64) → I64 ←
+  y ← x
+@@@ m67
+f(x: I64) → I64 ← match x
+  1 → "a"
+  _ → 2
+@@@ m68
+f(x: I64) → I64 ← if x then 1 else 2
+@@@ m69
+f(x: Option I64) → I64 ← if x = Some(1) then x else 2
+@@@ m70
+f(g: I64 → I64) → I64 ← g("a")
+h() → I64 ← f(x ↦ f"{x}")

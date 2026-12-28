@@ -1,0 +1,46 @@
+# Accounts: deposit A N, transfer A B N. Stops at the first mistake with its line.
+use std.cli
+use std.fs
+use std.io
+
+type Order ← ⟨from: String, to: String, cents: I64⟩
+type Lack ← ⟨who: String, missing: I64⟩
+type Move ← Deposit(String, I64) | Transfer(Order)
+type ParseError ← BadLine(I64)
+type BankError ← Overdrawn(Lack) | Unknown(String)
+
+parseMove((index, line): (I64, String)) → Result Move ParseError ←
+  bad ← BadLine(index + 1)
+  match words(line)
+    ["deposit", who, n] → Ok(Deposit(who, okOr(I64.parse(n), bad)?))
+    ["transfer", from, to, n] → Ok(Transfer(⟨from, to, cents: okOr(I64.parse(n), bad)?⟩))
+    _ → Err(bad)
+
+apply(bank: Dict String I64, move: Move) → Result (Dict String I64) BankError ← match move
+  Deposit(who, n) → Ok(insert(bank, who, getOr(bank[who], 0) + n))
+  Transfer(⟨from, to, cents⟩) →
+    has ← okOr(bank[from], Unknown(from))?
+    if has < cents then Err(Overdrawn(⟨who: from, missing: cents - has⟩))
+    else
+      paid ← insert(bank, from, has - cents)
+      Ok(insert(paid, to, getOr(paid[to], 0) + cents))
+
+settle(moves: Array Move, i: I64, bank: Dict String I64) → Result (Dict String I64) BankError ←
+  if i = length(moves) then Ok(bank) else settle(moves, i + 1, apply(bank, moves[i])?)
+
+load(path: String) → Result (Dict String I64) (IOError | ParseError | BankError)
+  uses fs.read
+  ←
+  moves ← tryMap(enumerate(lines(fs.readText(path)?)), parseMove)?
+  settle(moves, 0, Dict.from([]))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ← match cli.args()
+    [path] → match load(path)
+      Ok(bank) → io.print(join(map(entries(bank), ((who, n)) ↦ f"{who} {n}"), "\n"))
+      Err(BadLine(n)) → Err(cli.exit(3, f"{path}:{n}: bad line"))
+      Err(Overdrawn(⟨who, missing⟩)) → Err(cli.exit(4, f"{who} lacks {missing}"))
+      Err(Unknown(who)) → Err(cli.exit(5, f"who is {who}?"))
+      Err(why) → Err(cli.exit(1, f"{path}: {why}"))
+    _ → Err(cli.exit(2, "usage: ledger FILE"))

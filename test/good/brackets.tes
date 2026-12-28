@@ -1,0 +1,86 @@
+# A bracket or a comma may stand right behind a block of several lines, however many blocks further in (bn-2sa).
+
+afterMatch(xs: Array I64) → Array I64 ← map(xs, x ↦
+  y ← x + 1
+  match y
+    1 → 0
+    _ → y)
+
+test afterMatch
+  "": [0, 1] ⇒ [0, 2]
+
+afterElse(xs: Array I64) → I64 ←
+  map(xs, x ↦
+    y ← x + 1
+    if y = 1 then 0
+    else
+      z ← y × 2
+      match z
+        4 → 40
+        _ →
+          a ← z
+          a + 1) → sum
+
+test afterElse
+  "": [0, 1, 2] ⇒ 47
+
+commaBehind(xs: Array I64) → I64 ← fold(xs, match length(xs)
+  0 → 100
+  _ →
+    a ← 10
+    a, (sum, x) ↦
+  next ← sum + x
+  match next
+    13 → 0
+    _ → next)
+
+test commaBehind
+  "": [] ⇒ 100
+  "through 13": [3, 4] ⇒ 4
+
+inOthers(n: I64) → (Array I64, Option I64) ← ([1, match n
+  0 → 5
+  _ → n], Some(match n
+  0 →
+    b ← 6
+    b
+  _ → 7
+))
+
+test inOthers
+  "": 0 ⇒ ([1, 5], Some(6))
+  "on a line of its own": 2 ⇒ ([1, 2], Some(7))
+
+# Directly in a bracket, an else or a then may follow a block on its last line.
+elseBehind(n: I64) → Array I64 ← [if n = 0 then
+    a ← 1
+    a + 1 else 3, if match n
+    0 → true
+    _ → false then 4 else 5]
+
+test elseBehind
+  "": 0 ⇒ [2, 4]
+  "else": 1 ⇒ [3, 5]
+
+# Also in the column of the lines of a block.
+ownLine(n: I64) → Array I64 ←
+  map([match n
+    0 → 1
+    _ → 2
+    , 3], x ↦
+    y ← x + 1
+    match y
+      2 → 20
+      _ → y
+    )
+
+test ownLine
+  "": 0 ⇒ [20, 4]
+
+add(a: I64, b: I64) → I64 ← a + b
+
+test add
+  "a comma on the next line": match 1
+      0 → 1
+      _ → 2
+    , 3 ⇒ 5

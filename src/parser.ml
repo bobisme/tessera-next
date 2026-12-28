@@ -11,6 +11,7 @@ type parser = {
   mutable i : int;
   mutable indent : int;
   mutable from : int; (* the token that starts the present line of a block is visible all the same *)
+  mutable inside : bool; (* of a bracket, however many blocks further in *)
   library : bool;
   modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
 }
@@ -78,7 +79,15 @@ let list_until p close read =
   in
   go []
 
-let brackets p close read = within p 0 (-1) (fun () -> advance p; list_until p close read)
+let brackets p close read =
+  let saved = p.inside in
+  p.inside <- true;
+  let items = within p 0 (-1) (fun () -> advance p; list_until p close read) in
+  p.inside <- saved;
+  items
+
+(* A bracket or a comma ends all blocks that were opened inside of its bracket. *)
+let ends_blocks p = p.inside && match (raw p).token with SIGN ("," | ")" | "]" | "⟩") -> true | _ -> false
 
 (* Lines that start at the same column. *)
 let lines_of p read =
@@ -86,10 +95,11 @@ let lines_of p read =
   let column = first.at.col in
   let rec go items =
     let next = raw p in
-    if next.token <> END && next.first && next.at.col = column then
+    if next.token <> END && next.first && next.at.col = column && not (items <> [] && ends_blocks p) then
       let item = within p column p.i read in
       let after = raw p in
-      if after.token <> END && not after.first && p.indent > 0 then fail p "the end of the line" else go (item :: items)
+      (* Directly in a bracket, an else or a then may follow too. *)
+      if after.token = END || after.first || p.indent = 0 || ends_blocks p then go (item :: items) else fail p "the end of the line"
     else List.rev items
   in
   go []
@@ -412,7 +422,7 @@ and atom p =
 and piece p = function
   | PLetters text -> Letters text
   | PCode tokens ->
-      let inner = { p with tokens; i = 0; indent = 0; from = -1 } in
+      let inner = { p with tokens; i = 0; indent = 0; from = -1; inside = false } in
       let value = expr inner in
       if peek inner <> END then fail inner "}";
       Value value
@@ -690,7 +700,7 @@ let used_modules tokens =
 
 let program ?(library = false) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; library; modules = (if library then modules else used_modules tokens) } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; library; modules = (if library then modules else used_modules tokens) } in
   let rec go found =
     if (raw p).token = END then List.rev found
     else if (raw p).at.col > 1 then error (pos p) "a definition starts in the first column"

@@ -1,0 +1,147 @@
+@@@ testnames
+test sum
+  "a": [3, 1] ⇒ 4
+test sortBy
+  "a": [3, 1], x ↦ x ⇒ [1, 3]
+@@@ showfn
+show(x: a) → String ← f"{x}"
+main(input: String) → String ← show(3)
+@@@ dots
+f(xs: Array I64) → I64 ← match xs
+  [] → 0
+  [_, _, ..] → 2
+@@@ nul
+main(input: String) → String ← f"{["\0"]}"
+@@@ gridmap
+f(xs: Array I64) → Array I64 ← [..map(xs, x ↦
+    x + 1), 3]
+main(input: String) → String ← f"{f([1])}"
+@@@ usesnest
+use std.io
+type P ← A | B
+main() → Result Unit (IOError | P)
+  uses stdout
+  ←
+  say(s: String) → Result Unit IOError ← io.print(s)
+  say("x")?
+  Err(B)
+@@@ usesrec
+use std.io
+printAll(rows: Array String, i: I64) → Result Unit IOError
+  uses stdout
+  ←
+  if i = length(rows) then Ok(())
+  else
+    io.print(rows[i])?
+    printAll(rows, i + 1)
+main() → Result Unit IOError
+  uses stdout
+  ← printAll(map(enumerate(Array.repeat(100000, "é")), p ↦ f"{p.0}"), 0)
+@@@ usesfold
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  ←
+  start: Result Unit IOError ← Ok(())
+  fold([1, 2, 3], start, (r, n) ↦
+    r?
+    io.print(f"{n}"))
+@@@ usestry
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  ←
+  tryMap([1, 2, 3], n ↦ io.print(f"{n}"))?
+  Ok(())
+@@@ usestry2
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  ←
+  _ ← tryMap([1, 2, 3], n ↦ io.print(f"{n}"))?
+  Ok(())
+@@@ ifprint
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  ←
+  if 1 < 2 then io.print("yes")? else ()
+  io.print("end")
+@@@ argorder
+use std.io
+a(n: I64) → Result I64 IOError
+  uses stdout
+  ←
+  io.print(f"{n}")?
+  Ok(n)
+three(x: I64, y: I64, z: I64) → I64 ← x - y - z
+main() → Result Unit IOError
+  uses stdout
+  ←
+  r ← three(a(1)?, a(2)?, a(3)?) + a(4)? × a(5)?
+  t ← (a(6)?, [a(7)?, a(8)?], ⟨..⟨p: 1, q: 2⟩, q: a(9)?, p: a(10)?⟩)
+  x ← a(11)? = 0 ∧ a(12)? = 12 ∨ a(13)? = 13
+  y ← a(20)? ≤ a(19)? ≤ a(18)?
+  getOr(Some(1), a(14)?) → plain(a(15)?)
+  io.print(f"{r} {t} {x} {y} {a(16)?}{a(17)?}")
+plain(x: I64, y: I64) → Unit ← ()
+type W ← ⟨p: I64, q: I64⟩
+@@@ sharedmut
+main(input: String) → String ←
+  d ← Dict.from([("a", [1])])
+  e ← insert(d, "a", [..getOr(d["a"], []), 2])
+  xs ← getOr(d["a"], [])
+  g ← fold([1, 2], (d, xs), ((m, ys), n) ↦ (insert(m, f"k{n}", [..ys, n]), [..ys, n]))
+  h ← insert(insert(d, "b", xs), "a", [])
+  f"{d} {e} {xs} {g} {h}"
+@@@ dictcol
+main(input: String) → String ←
+  d ← fold(enumerate(Array.repeat(100000, 0)), Dict.from([]), (d, (i, _)) ↦ insert(d, i × 4294967296, i))
+  e ← fold(enumerate(Array.repeat(100000, 0)), Dict.from([]), (d, (i, _)) ↦ insert(d, (i, f"{i}"), i))
+  f"{length(d)} {length(e)} {d[4294967296 × 77]} {e[(9, "9")]} {e[(9, "8")]}"
+@@@ sortbig
+main(input: String) → String ←
+  xs ← map(enumerate(Array.repeat(1000000, 0)), p ↦ remainder(p.0 × 7919, 1000003))
+  s ← sort(xs)
+  f"{s[0]} {s[999999]} {sum(s) = sum(xs)}"
+@@@ worst
+main(input: String) → String ←
+  xs ← map(enumerate(Array.repeat(1000000, 0)), p ↦ p.0)
+  f"{length(sort(xs))} {length(words(join(map(xs, x ↦ f"{x}"), " ")))} {length(join(map(xs, x ↦ f"é{x}"), "\n"))}"
+@@@ restwalk
+total(xs: Array I64, t: I64) → I64 ← match xs
+  [] → t
+  [x, ..rest] → total(rest, t + x)
+main(input: String) → String ← f"{total(Array.repeat(100000, 1), 0)}"
+@@@ restwalk2
+total(xs: Array I64) → I64 ← match xs
+  [] → 0
+  [x, ..rest] → x + total(rest)
+main(input: String) → String ← f"{total(Array.repeat(30000, 1))}"
+@@@ popback
+total(xs: Array I64, t: I64) → I64 ← match xs
+  [] → t
+  [..rest, x] → total(rest, t + x)
+main(input: String) → String ← f"{total(Array.repeat(100000, 1), 0)}"
+@@@ constorder
+b ← a + 1
+a ← length(c)
+c ← ["x", f"{3}"]
+main(input: String) → String ← f"{a}{b}"
+@@@ constcycle
+b ← a + 1
+a ← b
+main(input: String) → String ← f"{a}{b}"
+@@@ conststop
+b ← 1 // 0
+main(input: String) → String ← "never used"
+@@@ conststop2
+b ← 1 // 0
+main(input: String) → String ← f"{b}"
+@@@ constcycle2
+b ← f(1)
+f(x: I64) → I64 ← if x = 0 then 0 else b + x
+main(input: String) → String ← f"{b}"
+@@@ constbig
+big ← fold(enumerate(Array.repeat(300000, 0)), Dict.from([]), (d, (i, _)) ↦ insert(d, i, f"{i}"))
+main(input: String) → String ← f"{length(big)} {big[5]} {length(insert(big, -1, ""))} {length(big)}"

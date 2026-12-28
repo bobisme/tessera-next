@@ -1,0 +1,32 @@
+# Build order: "target needs needs ..." per line. Finds cycles.
+type Visit ← ⟨done: Dict String Bool, order: Array String⟩
+type Cycle ← Cycle(Array String)
+
+rules(text: String) → Dict String (Array String) ←
+  rows ← map(lines(text), line ↦ words(line)) → filter(ws ↦ length(ws) > 0)
+  Dict.from(map(rows, ws ↦ (ws[0], slice(ws, 1, length(ws)))))
+
+visit(graph: Dict String (Array String), path: Array String, state: Visit, name: String) → Result Visit Cycle ←
+  if name ∈ path then Err(Cycle([..path, name]))
+  else if name ∈ state.done then Ok(state)
+  else
+    needs ← getOr(graph[name], [])
+    after ← visitAll(graph, [..path, name], state, needs, 0)?
+    Ok(⟨done: insert(after.done, name, true), order: [..after.order, name]⟩)
+
+visitAll(graph: Dict String (Array String), path: Array String, state: Visit, names: Array String, i: I64) → Result Visit Cycle ←
+  if i = length(names) then Ok(state)
+  else visitAll(graph, path, visit(graph, path, state, names[i])?, names, i + 1)
+
+order(text: String) → Result (Array String) Cycle ←
+  graph ← rules(text)
+  visited ← visitAll(graph, [], ⟨done: Dict.from([]), order: []⟩, map(entries(graph), e ↦ e.0), 0)?
+  Ok(visited.order)
+
+main(input: String) → String ← match order(input)
+  Ok(names) → join(names, "\n")
+  Err(Cycle(path)) → f"cycle: {join(path, " -> ")}"
+
+test order
+  "chain": "a b\nb c" ⇒ Ok(["c", "b", "a"])
+  "cycle": "a b\nb a" ⇒ Err(Cycle(["a", "b", "a"]))

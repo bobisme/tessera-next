@@ -1,0 +1,27 @@
+== a closing bracket that nobody opened, behind a case
+f(n: I64) → I64 ← match n
+  0 → 1
+  _ → n)
+-- 3:8: expected the end of the line, found )
+
+== a closing bracket too many, behind a block in brackets
+f(xs: Array I64) → Array I64 ←
+  ys ← map(xs, x ↦
+    y ← x
+    match y
+      _ → y))
+  ys
+-- 5:13: expected the end of the line, found )
+
+== the wrong closing bracket behind a block
+f(xs: Array I64) → Array I64 ← map(xs, x ↦
+  y ← x
+  match y
+    _ → y]
+-- 4:10: expected , or ), found ]
+
+== a comma behind a case, outside of brackets
+f(n: I64) → I64 ← match n
+  0 → 1,
+  _ → n
+-- 2:8: expected the end of the line, found ,

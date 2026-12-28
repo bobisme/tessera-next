@@ -1,0 +1,5 @@
+f(n: I64) → I64 ←
+  go(i: I64) → I64 ← if i = n then 0 else i + go(i + 1)
+  go(0)
+test f
+  "a": 4 ⇒ 6

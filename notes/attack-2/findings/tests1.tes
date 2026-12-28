@@ -1,0 +1,18 @@
+f(x: I64) → I64 ← 10 // x
+test f
+  "ok": 5 ⇒ 2
+  "wrong": 5 ⇒ 3
+  "stops": 0 ⇒ 1
+  "after": 1 ⇒ 10
+test "asserts"
+  a ← 3
+  assert a = 3
+  assert a = 4 ∨ a > 7
+test "stops"
+  assert f(0) = 1
+property "false"
+  for n: I64, t: String
+    assert n < 500 ∨ length(t) < 3
+property "stops"
+  for n: I64
+    assert f(n) ≤ 10

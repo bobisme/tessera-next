@@ -1,0 +1,6 @@
+f(d: Dict k v, key: k) → String
+  where Key k
+  ← match d[key]
+    Some(v) → f"{v}"
+    None → "?"
+main(input: String) → String ← f"{f(Dict.from([("a", 1.5)]), "a")} {f(Dict.from([(1, "x")]), 1)}"

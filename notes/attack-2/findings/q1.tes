@@ -1,0 +1,1 @@
+f(d: Dict String I64) → I64 ← d["a"] + 1

@@ -1,0 +1,149 @@
+@@@ uni
+main(input: String) → String ← f"{length(input)} {padStart("é", 3, '🙂')} {length("🙂é")} {codePoint('🙂')} {['a', '\n', '\'', '"', '\\']} {["\0", "\r"]}" 
+@@@ order
+main(input: String) → String ← f"{sort(["b", "a", "B", "é", "z", "", "ab", "🙂", "￿"])} {sort([(2, "a"), (1, "z"), (1, "b")])} {sort([3.5, -1.0, 2.0])} {sort(['b', 'a'])} {compare(1, 2)} {compare("b", "a")} {compare("ab", "abc")}"
+@@@ tailtry
+type P ← Bad | Worse
+f(n: I64, xs: Array I64) → Result (Array I64) P ← if n = 0 then Ok(xs) else f(n - 1, step(xs, n)?)
+step(xs: Array I64, n: I64) → Result (Array I64) P ← if n < 0 then Err(Bad) else Ok([..xs, n])
+main(input: String) → String ← match f(1000000, [])
+  Ok(xs) → f"{length(xs)} {sum(xs)}"
+  Err(_) → "bad"
+@@@ partialerr
+type P ← Bad(String) | X
+g(x: String, y: Array String) → Result (Array String, String) P ←
+  a ← [..y, f"{x}{x}"]
+  b ← (a, chk(x)?)
+  Ok(b)
+chk(x: String) → Result String P ← if x = "q" then Err(Bad(f"{x}!")) else Ok(f"{x}?")
+main(input: String) → String ←
+  r ← map(words(input), w ↦ (g(w, [w]), chk(w)))
+  f"{r}"
+<<< "p q r"
+@@@ f64lit
+main(input: String) → String ←
+  x: F64 ← 42
+  f"{x} {1.5e3} {1_000} {x + 1} {x × 2} {2 × x} {x = 42} {[x, 1]}"
+@@@ f64big
+main(input: String) → String ←
+  y: F64 ← 9007199254740993
+  f"{y}"
+@@@ onecase
+type P ← Bad
+f(x: P) → I64 ← 1
+@@@ gen1
+type Tree a ← Leaf | Node(Tree a, a, Tree a)
+put(t: Tree a, x: a) → Tree a
+  where Ord a
+  ← match t
+    Leaf → Node(Leaf, x, Leaf)
+    Node(l, y, r) → if x < y then Node(put(l, x), y, r) else if y < x then Node(l, y, put(r, x)) else t
+toList(t: Tree a) → Array a ← match t
+  Leaf → []
+  Node(l, y, r) → [..toList(l), y, ..toList(r)]
+twice(x: a, f: a → a) → a ← f(f(x))
+main(input: String) → String ←
+  start: Tree String ← Leaf
+  t ← fold(words(input), start, put)
+  start2: Tree (F64, String) ← Leaf
+  u ← fold([(2.0, "t"), (1.0, "f"), (2.0, "a")], start2, put)
+  f"{toList(t)} {toList(u)} {twice(3, x ↦ x × 2)} {twice("a", x ↦ f"{x}{x}")} {t = t}"
+<<< "m c x a d m z é Z"
+@@@ tests1
+f(x: I64) → I64 ← 10 // x
+test f
+  "ok": 5 ⇒ 2
+  "wrong": 5 ⇒ 3
+  "stops": 0 ⇒ 1
+  "after": 1 ⇒ 10
+test "asserts"
+  a ← 3
+  assert a = 3
+  assert a = 4 ∨ a > 7
+test "stops"
+  assert f(0) = 1
+property "false"
+  for n: I64, t: String
+    assert n < 500 ∨ length(t) < 3
+property "stops"
+  for n: I64
+    assert f(n) ≤ 10
+@@@ tests2
+type T ← ⟨a: I64, b: Array String, c: Option F64⟩
+type U ← A(T) | B(Rune, Bool) | C(Dict String I64) | D
+property "types"
+  for t: T, u: U, d: Dict I64 U, r: Result I64 String, x: (I64, Unit), e: F64
+    assert t = t ∧ u = u ∧ d = d ∧ f"{r}" = f"{r}" ∧ x.0 = x.0 ∧ e = e
+property "show parses back"
+  for n: I64
+    assert I64.parse(f"{n}") = Ok(n)
+property "words and lines"
+  for t: String
+    assert length(join(words(t), "")) ≤ length(t)
+    assert length(join(lines(t), "\n")) ≤ length(t)
+    assert length(join(lines(t), "\n")) ≥ length(t) - 1
+property "sort"
+  for xs: Array (I64, String), k: I64
+    s ← sort(xs)
+    assert length(s) = length(xs) ∧ sort(s) = s ∧ ¬any(slice(enumerate(s), if length(s) = 0 then 0 else 1, length(s)), ((i, x)) ↦ compare(s[i - 1], x) > 0)
+property "dict"
+  for ps: Array (I64, String)
+    d ← Dict.from(ps)
+    assert ¬any(entries(d), ((k, v)) ↦ d[k] ≠ Some(v))
+    assert Dict.from(entries(d)) = d
+@@@ tests3
+f(x: I64) → I64 ← x
+test f
+  "row over
+  "a": 1 ⇒ 1
+@@@ tests4
+f(x: I64, y: I64) → I64 ← x + y
+test f
+  "few": 1 ⇒ 1
+@@@ tests5
+f(x: I64, y: I64) → I64 ← x + y
+test g
+  "few": 1 ⇒ 1
+@@@ tests6
+f(x: I64) → I64 ← x
+test f
+  "a": 1 ⇒ 1
+  "a": 2 ⇒ 3
+test f
+  "a": 2 ⇒ 2
+test "f"
+  assert true
+@@@ tests7
+f(p: (I64, String)) → I64 ← p.0
+test f
+  "tuple": (1, "a") ⇒ 1
+  "over lines": (1,
+    "b") ⇒ f((
+      1, "c"))
+test "empty"
+test "end"
+  assert true
+@@@ tests8
+loop(n: I64) → I64 ← loop(n + 1 - 1)
+test loop
+  "never": 1 ⇒ 1
+@@@ tests9
+deep(n: I64) → I64 ← 1 + deep(n)
+test deep
+  "never": 1 ⇒ 1
+  "fine": 1 ⇒ 1
+@@@ nomain
+f(x: I64) → I64 ← x
+@@@ tests10
+get2(x: I64) → Option I64 ← if x = 0 then None else Some(x)
+test Array.sort
+  "a": [3, 1] ⇒ [1, 3]
+test sum
+  "a": [3, 1] ⇒ 4
+test String.length
+  "a": "é" ⇒ 1
+@@@ asserttext
+test "message"
+  xs ← [1, 2]
+  assert length(xs) = 3
+  assert ¬true

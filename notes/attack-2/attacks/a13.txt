@@ -1,0 +1,173 @@
+@@@ u1
+type P ← A(I64) | B
+type Q ← C(String) | D
+type R ← ⟨last: Option (P | Q), n: I64⟩
+f(n: I64) → Result I64 P ← if n = 0 then Err(B) else Ok(n)
+main(input: String) → String ← match f(0)
+  Ok(_) → "ok"
+  Err(e) → f"{⟨last: Some(e), n: 1⟩ → id}"
+id(r: R) → R ← r
+@@@ u2
+type P ← A(I64) | B
+type Q ← C(String) | D
+f(n: I64) → Result I64 P ← if n = 0 then Err(B) else Ok(n)
+g(n: I64) → Result I64 (P | Q) ← match f(n)
+  Err(B) → Err(D)
+  Ok(1) → Err(C("one"))
+  other → other
+main(input: String) → String ← f"{map([0, 1, 2], g)} {g(0) = Err(D)} {g(2) = Ok(2)}"
+@@@ u3
+type P ← A(I64) | B
+type Q ← C(String) | D
+f(n: I64) → Result I64 (P | Q) ← if n = 0 then Err(B) else if n = 1 then Err(D) else if n = 2 then Err(A(5)) else if n = 3 then Err(C("c")) else Ok(n)
+g(n: I64) → String ← match f(n)
+  Ok(k) if k > 5 → "big"
+  Ok(_) → "ok"
+  Err(B) → "B"
+  Err(A(5)) → "A5"
+  Err(A(_)) → "A"
+  Err(C(t)) → t
+  Err(D) → "D"
+h(n: I64) → Result I64 Q ← mapErr(f(n), e ↦ match e
+  D → D
+  C(t) → C(f"{t}!")
+  other → C(f"{other}"))
+main(input: String) → String ← f"{map([0, 1, 2, 3, 4, 6], g)} {map([0, 1, 2, 3, 4], h)}"
+@@@ u4
+use std.fs
+type P ← NotFound | Closed | Failed(String)
+f(n: I64) → Result I64 (P | IOError) ← if n = 0 then Err(NotFound) else if n = 1 then Err(fs.NotFound) else if n = 2 then Err(io.Failed("x")) else Err(Failed("x"))
+g(n: I64) → I64 ← match f(n)
+  Err(fs.NotFound) → 1
+  Err(NotFound) → 2
+  Err(io.Failed(_)) → 3
+  Err(Failed(_)) → 4
+  _ → 5
+main(input: String) → String ← f"{map([0, 1, 2, 3], g)} {f(0) = f(1)} {f(2) = f(3)} {map([0, 1, 2, 3], f)}"
+@@@ u5
+type P ← A(I64) | B
+f(n: I64) → Result I64 (P | String | NumberError) ←
+  k ← I64.parse(f"{n}x")?
+  Err("s")
+g(xs: Array String) → Result (Array I64) (NumberError | P) ←
+  a ← tryMap(xs, I64.parse)?
+  tryMap(a, n ↦ if n > 2 then Err(A(n)) else Ok(n))
+main(input: String) → String ← f"{f(1)} {g(["1", "3"])} {g(["1", "q"])} {g(["1"])}"
+@@@ u6
+type P a ← A(a) | B
+f(n: I64) → Result I64 (P I64 | String) ← if n = 0 then Err(A(3)) else Err("x")
+g(n: I64) → Result I64 (P String | P I64) ← Err(B)
+main(input: String) → String ← f"{f(0)} {f(1)} {g(1)}"
+@@@ u7
+type P ← A | B
+type Alias ← String
+f(n: I64) → Result I64 (P | Alias) ← if n = 0 then Err("x") else Err(B)
+g(n: I64) → Result I64 (String | P) ← f(n)
+h(n: I64) → Result I64 (String | Alias) ← Err("a")
+main(input: String) → String ← f"{f(0)} {g(1)} {h(1)}"
+@@@ u8
+type P ← A | B
+f(n: I64) → (P | String) ← if n = 0 then A else "x"
+main(input: String) → String ← f"{f(0)} {f(1)}"
+@@@ u9
+type P ← A | B
+type Q ← C | D
+narrow(n: I64) → Result I64 P ← Err(B)
+wide(n: I64) → Result I64 (P | Q) ← narrow(n)
+main(input: String) → String ←
+  w: Array (Result I64 (P | Q)) ← [narrow(1), wide(1), Err(D), Ok(3)]
+  d ← Dict.from([(B, 1), (A, 2)])
+  x: Result I64 (Q | P) ← narrow(3)
+  f"{w} {d[B]} {x} {if true then narrow(1) else narrow(2)} {fold([1, 2], x, (s, n) ↦ if n = 2 then narrow(1) else s)}"
+@@@ u10
+type P ← A | B
+f(n: I64) → Result I64 P ←
+  if n = 0 then
+    Err(A)?
+  else Ok(n)
+g(n: I64) → Result I64 P ←
+  Err(B)?
+  Ok(3)
+main(input: String) → String ← f"{f(0)} {f(1)} {g(1)}"
+@@@ u11
+type P ← A(I64) | B
+f(n: I64) → Result (Result I64 P) P ← if n = 0 then Ok(Err(A(1))) else if n = 1 then Err(B) else Ok(Ok(n))
+g(n: I64) → Result I64 P ← f(n)?
+h(n: I64) → Result I64 P ← Ok(f(n)?? + 1)
+main(input: String) → String ← f"{map([0, 1, 2], g)} {map([0, 1, 2], h)}"
+@@@ acc1
+f(x: I64, x2: I64) → I64 ← match x
+  n → n
+  0 → 5
+main(input: String) → String ← f"{f(0, 0)}"
+@@@ acc2
+f(x: Nope) → I64 ← 1
+@@@ acc3
+type T ← A(Nope)
+@@@ acc4
+type T a ← A(b)
+@@@ acc5
+type T ← A(I64)
+f(x: T I64) → I64 ← 1
+@@@ acc6
+f(x: Option) → I64 ← 1
+@@@ acc7
+f(x: Array I64 I64) → I64 ← 1
+@@@ acc8
+f(x: a) → b ← x
+@@@ acc9
+f(x: a) → I64
+  where Foo a
+  ← 1
+@@@ acc10
+f(x: I64) → I64
+  where Eq b
+  ← 1
+@@@ acc11
+f(xs: Array a) → Array a ← sort(xs)
+@@@ acc12
+use std.nope
+f(x: I64) → I64 ← x
+@@@ acc13
+use std.io
+use std.io
+f(x: I64) → I64 ← x
+@@@ acc14
+f(x: I64) → I64 ← x
+use std.io
+@@@ acc15
+F(x: I64) → I64 ← x
+@@@ acc16
+type t ← A | B
+@@@ acc17
+f(X: I64) → I64 ← X
+@@@ acc18
+type T ← a | b
+@@@ acc19
+f() → I64 ← 1
+g() → I64 ← f
+@@@ acc20
+main(input: String) → String ← f"{(1, 2) = (1, 2, 3)}"
+@@@ acc21
+main(input: String) → String ← f"{[1, "a"]}"
+@@@ acc22
+main(input: String) → String ← f"{(1)} {(1,)} "
+@@@ acc23
+type R ← ⟨⟩
+type S ← ⟨a: I64, a: I64⟩
+@@@ acc24
+f(x: I64) → I64 ← match x
+  1..=0 → 1
+  _ → 2
+@@@ acc25
+main(input: String) → I64 ← 1
+@@@ acc26
+main() → Result I64 String ← Ok(1)
+@@@ acc27
+pub main(input: String) → String ← "x"
+@@@ acc28
+f(x: I64) → I64 ← x where Eq a
+@@@ acc29
+main(input: String) → String ← f"{1 < 2 = true} {1 = 1 = true}"
+@@@ acc30
+main(input: String) → String ← f"{-2 // 3} {-(2 // 3)} {0 - 2 // 3} {2 × -3} {¬true = false} {7 // 2 × 2} {8 ÷ 2 × 2} {-length("ab")}"

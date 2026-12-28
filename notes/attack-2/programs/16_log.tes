@@ -1,0 +1,41 @@
+# A log "seconds LEVEL words": how many of each level, longest gap, the errors.
+type Level ← Debug | Info | Warning | Error
+type Entry ← ⟨at: I64, level: Level, text: String⟩
+
+rank(level: Level) → I64 ← match level
+  Debug → 0
+  Info → 1
+  Warning → 2
+  Error → 3
+
+level(word: String) → Option Level ← match word
+  "DEBUG" → Some(Debug)
+  "INFO" → Some(Info)
+  "WARN" | "WARNING" → Some(Warning)
+  "ERROR" → Some(Error)
+  _ → None
+
+entry(line: String) → Option Entry ← match words(line)
+  [time, word, ..rest] → match (I64.parse(time), level(word))
+    (Ok(at), Some(l)) → Some(⟨at, level: l, text: join(rest, " ")⟩)
+    _ → None
+  _ → None
+
+gap(all: Array Entry, i: I64, best: I64) → I64 ←
+  if i ≥ length(all) then best
+  else
+    d ← all[i].at - all[i - 1].at
+    gap(all, i + 1, if d > best then d else best)
+
+main(input: String) → String ←
+  read ← map(lines(input), entry)
+  good ← fold(read, [], (out, e) ↦ match e
+    Some(x) → [..out, x]
+    None → out)
+  byLevel ← groupBy(good, e ↦ e.level) → entries → sortBy(((l, _)) ↦ descending(rank(l)))
+  errors ← filter(good, e ↦ e.level = Error)
+  join([
+    f"{length(good)} entries, {count(read, e ↦ e = None)} skipped, longest gap {gap(good, 1, 0)} s",
+    ..map(byLevel, ((l, es)) ↦ f"{l}: {length(es)}"),
+    ..map(errors, e ↦ f"! {e.at} {e.text}"),
+  ], "\n")

@@ -1,0 +1,268 @@
+@@@ eff1
+use std.io
+f(x: I64) → I64 ←
+  match io.print("hi")
+    _ → x
+main(input: String) → String ← f"{f(1)}"
+@@@ eff2
+use std.io
+say ← io.print
+main(input: String) → String ←
+  r ← say("hi")
+  "x"
+@@@ eff3
+use std.io
+apply(f: String → Result Unit IOError) → I64 ← match f("hi")
+  Ok(_) → 1
+  Err(_) → 0
+main(input: String) → String ← f"{apply(io.print)}"
+@@@ eff4
+use std.io
+type H ← H(String → Result Unit IOError)
+mk() → H ← H(io.print)
+run(h: H) → I64 ← match h
+  H(f) → match f("hidden")
+    _ → 1
+main(input: String) → String ← f"{run(mk())}"
+@@@ eff5
+use std.io
+mk() → (String → Result Unit IOError) ← s ↦ io.print(s)
+main(input: String) → String ← match mk()("hidden")
+  _ → "x"
+@@@ eff6
+use std.io
+main(input: String) → String ←
+  fs ← [io.print]
+  match fs[0]("hidden")
+    _ → "x"
+@@@ eff7
+use std.io
+quiet ← match io.print("constant")
+  _ → 3
+main(input: String) → String ← f"{quiet}"
+@@@ eff8
+use std.io
+main(input: String) → String
+  uses stdout
+  ←
+  match io.print("a")
+    _ → "b"
+@@@ eff9
+use std.io
+main() → Unit
+  uses stdout
+  ← ()
+@@@ eff10
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  uses args
+  ← io.print("a")
+@@@ eff11
+use std.io
+main() → Result Unit IOError
+  uses stdout, stdout
+  ← io.print("a")
+@@@ eff12
+use std.io
+main() → Result Unit IOError
+  uses
+    stdout
+  ← io.print("a")
+@@@ eff13
+use std.io
+main() → Result Unit IOError
+  uses stdout, foo
+  ← io.print("a")
+@@@ eff14
+use std.io
+f(d: Dict String (String → Result Unit IOError)) → I64 ← match d["x"]
+  Some(p) → match p("hidden")
+    _ → 1
+  None → 0
+main(input: String) → String ← f"{f(Dict.from([("x", io.print)]))}"
+@@@ eff15
+use std.io
+f(xs: Array I64) → I64 ← sum(map(xs, x ↦ match io.print(f"{x}")
+  _ → x))
+main() → Result Unit IOError
+  uses stdout
+  ←
+  io.print(f"{f([1])}")
+@@@ eff16
+use std.io
+both(g: () → Result Unit IOError) → Unit ← match g()
+  _ → ()
+main() → Unit ← both(() ↦ io.print("hidden"))
+@@@ eff17
+use std.io
+main() → Unit
+  uses stdout
+  ← both(() ↦ io.print("seen"))
+both(g: () → Result Unit IOError) → Unit ← match g()
+  _ → ()
+test both
+  "a": () ↦ io.print("in a test") ⇒ ()
+@@@ eff18
+use std.cli
+main() → Result Unit IOError ← Ok(())
+test "args in a test"
+  assert length(cli.args()) = 0
+@@@ unused1
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  ←
+  io.print("a")
+  io.print("b")
+@@@ unused2
+main(input: String) → String ←
+  length(input)
+  input
+@@@ unused3
+f(x: I64) → Result Unit String ← if x = 1 then Ok(()) else Err("no")
+g(x: I64) → Result I64 String ←
+  f(x)
+  Ok(x)
+main(input: String) → String ← f"{g(2)}"
+@@@ unused4
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  ←
+  _ ← io.print("a")
+  x ← io.print("b")
+  io.print("c")
+@@@ err1
+use std.fs
+type P ← fsNotFound | NotFound
+f(p: String) → Result I64 (IOError | P)
+  uses fs.read
+  ←
+  t ← fs.readText(p)?
+  Err(NotFound)
+main(input: String) → String
+  uses fs.read
+  ← f"{f("nope")} {f("/dev/null")}"
+@@@ err2
+use std.fs
+type P ← NotFound | Other(String)
+type Q ← Bad(I64) | Other2
+f(p: String) → Result I64 (IOError | P)
+  uses fs.read
+  ←
+  t ← fs.readText(p)?
+  if t = "" then Err(NotFound) else Err(Other(t))
+g(p: String) → Result I64 (Q | P | IOError)
+  uses fs.read
+  ← match f(p)
+    Err(NotFound) → Err(Bad(1))
+    Err(fs.NotFound) → Err(Other2)
+    Err(why) → Err(why)
+    Ok(n) → Ok(n)
+h(p: String) → String
+  uses fs.read
+  ← match g(p)
+    Ok(_) → "ok"
+    Err(Bad(n)) → f"bad {n}"
+    Err(NotFound) → "mine"
+    Err(Other(t)) → t
+    Err(Other2) → "other2"
+    Err(fs.NotFound) → "theirs"
+    Err(_) → "rest"
+main(input: String) → String
+  uses fs.read
+  ← f"{h("nope")} {h("/dev/null")} {h("/tmp/opencode/fresh1/p/d/l4")} {h("/tmp")} {g("/tmp")} {f("nope") = f("/dev/null")} {f("nope") = f("nope")}"
+@@@ err3
+type P ← A(I64) | B
+type Q ← C(String) | B2
+f(n: I64) → Result I64 P ← if n = 0 then Err(B) else if n < 0 then Err(A(n)) else Ok(n)
+g(n: I64) → Result I64 Q ← if n = 5 then Err(C("five")) else if n = 6 then Err(B2) else Ok(n)
+h(n: I64) → Result I64 (P | Q) ← Ok(f(n)? + g(n)?)
+k(n: I64) → Result I64 (Q | P) ← h(n)
+l(n: I64) → Result I64 (String | P | Q | I64) ←
+  if n = 9 then Err("nine") else if n = 10 then Err(10) else Ok(k(n)?)
+main(input: String) → String ← f"{map([0, -1, 1, 5, 6, 9, 10], l)} {map([0, 5], h)} {map([0, 5], k)}"
+@@@ err4
+type P ← A(I64) | B
+f(n: I64) → Result I64 (P | P) ← Err(B)
+main(input: String) → String ← f"{f(1)}"
+@@@ err5
+type P ← A(I64) | B
+f(n: I64) → Result I64 (P | String) ← if n = 1 then Err(B) else Err("x")
+g(n: I64) → Result I64 P ← Ok(f(n)?)
+main(input: String) → String ← f"{g(2)}"
+@@@ err6
+type P ← A(I64) | B
+type Q ← A(I64) | C
+f(n: I64) → Result I64 (P | Q) ← Err(A(1))
+main(input: String) → String ← f"{f(2)}"
+@@@ err7
+use std.cli
+main() → Result Unit cli.Exit ← Err(cli.exit(0, "zero"))
+@@@ err8
+use std.cli
+main() → Result Unit cli.Exit ← Err(cli.exit(300, "big"))
+@@@ err9
+use std.cli
+main() → Result Unit cli.Exit ← Err(cli.exit(126, "big"))
+@@@ err10
+use std.cli
+main() → Result Unit cli.Exit ← Err(cli.exit(7, ""))
+@@@ err11
+use std.cli
+main() → Result Unit (String | cli.Exit) ← Err("text")
+@@@ err12
+use std.cli
+type P ← A(String) | B
+main() → Result Unit (P | cli.Exit) ← Err(A("x"))
+@@@ err13
+use std.cli
+main() → Result Unit cli.Exit ← Err(⟨code: 3, message: "handmade"⟩)
+@@@ err14
+use std.cli
+f(e: cli.Exit) → I64 ← e.code
+main(input: String) → String ← f"{f(cli.exit(3, "a"))} {cli.exit(3, "a")}"
+@@@ err15
+use std.cli
+main() → Result Unit cli.Exit ← Err(cli.exit(3, "two\nlines\n"))
+@@@ err16
+use std.cli
+main() → Result Unit cli.Exit ← Err(cli.exit(-1, "neg"))
+@@@ ctx
+type P ← A(String) | B
+f(n: I64) → Result I64 (P | String) ← if n = 1 then Err(A("q")) else if n = 2 then Err("plain") else Err(B)
+main(input: String) → String ← f"{context(f(1), "a")} {context(context(f(2), "a"), "b")} {context(f(3), "")}"
+@@@ qopt
+f(xs: Array I64) → Option I64 ← Some(get(xs, 0)? + get(xs, 1)?)
+main(input: String) → String ← f"{f([1, 2])} {f([1])}"
+@@@ qmix
+f(xs: Array I64) → Result I64 String ← Ok(get(xs, 0)?)
+main(input: String) → String ← f"{f([1, 2])} {f([])}"
+@@@ qlambda
+type P ← A(I64) | B
+f(n: I64) → Result I64 P ← if n = 0 then Err(B) else Ok(n)
+g(xs: Array I64) → Result (Array I64) P ← tryMap(xs, x ↦ Ok(f(x)? × 2))
+h(xs: Array I64) → Array (Result I64 P) ← map(xs, x ↦ Ok(f(x)? × 2))
+main(input: String) → String ← f"{g([1, 0])} {g([1, 2])} {h([1, 0])}"
+@@@ qpipe
+type P ← A(I64) | B
+f(n: I64) → Result I64 P ← if n = 0 then Err(B) else Ok(n)
+g(n: I64) → Result I64 P ←
+  m ← n → f?
+  k ← n → (x ↦ x + 1) → f()?
+  Ok(m + k)
+main(input: String) → String ← f"{g(1)}"
+@@@ guardq
+type P ← A(I64) | B
+f(n: I64) → Result I64 P ← if n = 0 then Err(B) else Ok(n)
+g(n: I64) → Result String P ← match n
+  1 → Ok("one")
+  x if f(x)? > 5 → Ok("big")
+  _ → Ok("small")
+main(input: String) → String ← f"{g(1)} {g(0)} {g(7)} {g(3)} {f(0) = Err(B) ∧ true}"
+@@@ andq
+type P ← A(I64) | B
+f(n: I64) → Result Bool P ← if n = 0 then Err(B) else Ok(n > 2)
+g(n: I64) → Result Bool P ← Ok(n ≠ 0 ∧ f(n - 1)? ∨ f(n)?)
+main(input: String) → String ← f"{map([0, 1, 2, 3, 4], g)}"

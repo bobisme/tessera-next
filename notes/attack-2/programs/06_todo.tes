@@ -1,0 +1,38 @@
+# Replays commands: add WORDS, done N, drop N; prints the list.
+type Item ← ⟨id: I64, text: String, done: Bool⟩
+type Command ← Add(String) | Done(I64) | Drop(I64)
+type List ← ⟨next: I64, items: Array Item⟩
+type Problem ← NoSuch(I64) | BadCommand(String)
+
+command(line: String) → Result Command Problem ← match words(line)
+  ["add", first, ..more] → Ok(Add(join([first, ..more], " ")))
+  ["done", n] → Ok(Done(mapErr(I64.parse(n), _ ↦ BadCommand(line))?))
+  ["drop", n] → Ok(Drop(mapErr(I64.parse(n), _ ↦ BadCommand(line))?))
+  _ → Err(BadCommand(line))
+
+need(list: List, id: I64) → Result Unit Problem ←
+  if any(list.items, i ↦ i.id = id) then Ok(()) else Err(NoSuch(id))
+
+apply(list: List, c: Command) → Result List Problem ← match c
+  Add(text) → Ok(⟨next: list.next + 1, items: [..list.items, ⟨id: list.next, text, done: false⟩]⟩)
+  Done(id) →
+    need(list, id)?
+    Ok(⟨..list, items: map(list.items, i ↦ if i.id = id then ⟨..i, done: true⟩ else i)⟩)
+  Drop(id) →
+    need(list, id)?
+    Ok(⟨..list, items: filter(list.items, i ↦ i.id ≠ id)⟩)
+
+replay(rows: Array String, list: List) → Result List Problem ← match rows
+  [] → Ok(list)
+  [row, ..rest] →
+    after ← apply(list, command(row)?)?
+    replay(rest, after)
+
+show(i: Item) → String ← f"[{if i.done then "x" else " "}] {i.id} {i.text}"
+
+main(input: String) → String ← match replay(lines(input), ⟨next: 1, items: []⟩)
+  Ok(list) →
+    open ← count(list.items, i ↦ ¬i.done)
+    join([..map(list.items, show), f"{open} open"], "\n")
+  Err(NoSuch(id)) → f"no item {id}"
+  Err(BadCommand(text)) → f"what is \"{text}\"?"

@@ -1,0 +1,6 @@
+type S ← Circle(I64) | Ball(I64) | No
+f(s: S) → I64 ← match s
+  Circle(r) | Ball(r) → r
+  No → 0
+test f
+  "a": Ball(3) ⇒ 3

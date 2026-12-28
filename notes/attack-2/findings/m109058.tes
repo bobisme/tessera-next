@@ -1,0 +1,6 @@
+type T ←(T, I64)
+mk(n: I64, t: T) → T ← if n = 0 then t else mk(n - 1, N(t, n))
+main(input: String) → String ←
+  a ← mk(3000000, L)
+  b ← mk(3000000, L)
+  f"{a = b}"

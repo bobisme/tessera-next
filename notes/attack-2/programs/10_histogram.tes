@@ -1,0 +1,30 @@
+# Numbers from the input as a histogram with bins of a width.
+binWidth ← 10
+
+largest(xs: Array I64) → I64 ← fold(xs, 0, (m, x) ↦ if x > m then x else m)
+
+bar(n: I64) → String ← join(Array.repeat(n, "█"), "")
+
+bins(xs: Array I64) → Array I64 ←
+  most ← largest(xs) // binWidth
+  map(enumerate(Array.repeat(most + 1, 0)), ((b, _)) ↦ count(xs, x ↦ x // binWidth = b))
+
+line((b, n): (I64, I64)) → String ←
+  from ← b × binWidth
+  label ← f"{from}-{from + binWidth - 1}"
+  if n = 0 then padStart(label, 7, ' ') else f"{padStart(label, 7, ' ')} {bar(n)} {n}"
+
+main(input: String) → String ←
+  numbers ← tryMap(words(input), I64.parse)
+  match numbers
+    Err(NotANumber) → "only numbers, please"
+    Err(_) → "too large"
+    Ok(xs) → if any(xs, x ↦ x < 0) then "nothing below 0" else join(map(enumerate(bins(xs)), line), "\n")
+
+test bins
+  "three": [1, 25, 9] ⇒ [2, 0, 1]
+
+property "every number is in a bin"
+  for raw: Array I64
+    xs ← map(raw, x ↦ (if x < 0 then -(x + 1) else x) → remainder(500))
+    assert sum(bins(xs)) = length(xs)

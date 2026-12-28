@@ -1,0 +1,492 @@
+@@@ 01_wc.tes
+# Lines, words and characters of each file, and a total.
+use std.cli
+use std.fs
+use std.io
+
+type Counts ← ⟨lines: I64, words: I64, chars: I64⟩
+
+zero: Counts ← ⟨lines: 0, words: 0, chars: 0⟩
+
+plus(a: Counts, b: Counts) → Counts ←
+  ⟨lines: a.lines + b.lines, words: a.words + b.words, chars: a.chars + b.chars⟩
+
+measure(text: String) → Counts ←
+  ⟨lines: length(lines(text)), words: length(words(text)), chars: length(text)⟩
+
+row(name: String, c: Counts) → String ←
+  numbers ← map([c.lines, c.words, c.chars], n ↦ padStart(f"{n}", 6, ' '))
+  f"{join(numbers, "")} {name}"
+
+readOne(path: String) → Result (String, Counts) String
+  uses fs.read
+  ←
+  text ← context(fs.readText(path), path)?
+  Ok((path, measure(text)))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  paths ← cli.args()
+  if length(paths) = 0 then Err(cli.exit(2, "usage: wc FILE..."))
+  else
+    counted ← mapErr(tryMap(paths, readOne), why ↦ cli.exit(1, why))?
+    total ← fold(counted, zero, (sum, (_, c)) ↦ plus(sum, c))
+    rows ← map(counted, ((name, c)) ↦ row(name, c))
+    io.print(join([..rows, row("total", total)], "\n"))
+
+test measure
+  "two lines": "a b\nc é\n" ⇒ ⟨lines: 2, words: 4, chars: 8⟩
+  "empty": "" ⇒ zero
+
+property "the total of two texts"
+  for a: String, b: String
+    assert measure(f"{a}{b}").chars = plus(measure(a), measure(b)).chars
+@@@ 02_topwords.tes
+# The N most frequent words of a file.
+use std.cli
+use std.fs
+use std.io
+
+type Problem ← Usage | BadCount(String) | NoWords
+
+frequency(all: Array String) → Dict String I64 ←
+  start: Dict String I64 ← Dict.from([])
+  fold(all, start, (counts, word) ↦ insert(counts, word, getOr(counts[word], 0) + 1))
+
+top(text: String, n: I64) → Result (Array (String, I64)) Problem ←
+  ranked ← sortBy(entries(frequency(words(text))), ((word, times)) ↦ (descending(times), word))
+  if length(ranked) = 0 then Err(NoWords)
+  else Ok(slice(ranked, 0, if n < length(ranked) then n else length(ranked)))
+
+options(all: Array String) → Result (String, I64) Problem ← match all
+  [path] → Ok((path, 10))
+  [path, count] → match I64.parse(count)
+    Ok(n) if n > 0 → Ok((path, n))
+    _ → Err(BadCount(count))
+  _ → Err(Usage)
+
+report() → Result Unit (IOError | Problem)
+  uses args, fs.read, stdout
+  ←
+  (path, n) ← options(cli.args())?
+  best ← top(fs.readText(path)?, n)?
+  io.print(join(map(best, ((word, times)) ↦ f"{padStart(f"{times}", 4, ' ')} {word}"), "\n"))
+
+main() → Result Unit cli.Exit
+  uses args, fs.read, stdout
+  ←
+  mapErr(report(), why ↦ match why
+    Usage → cli.exit(2, "usage: topwords FILE [COUNT]")
+    BadCount(text) → cli.exit(2, f"not a count: {text}")
+    NoWords → cli.exit(1, "no words")
+    fs.NotFound → cli.exit(1, "no such file")
+    _ → cli.exit(1, f"{why}"))
+
+test top
+  "ties by name": "b a b a c", 2 ⇒ Ok([("a", 2), ("b", 2)])
+  "nothing": " \n", 2 ⇒ Err(NoWords)
+@@@ 03_budget.tes
+# Expenses: "category cents" per line. Shares per category, and a warning above a limit.
+type Expense ← ⟨category: String, cents: I64⟩
+type Problem ← Fields(I64) | Amount(String) | Negative(I64)
+
+limits: Dict String I64 ← Dict.from([("food", 5000), ("fun", 2000)])
+
+money(cents: I64) → String ← f"{quotient(cents, 100)}.{padStart(f"{remainder(cents, 100)}", 2, '0')}"
+
+parseExpense(line: String) → Result Expense Problem ← match words(line)
+  [category, amount] →
+    cents ← mapErr(I64.parse(amount), _ ↦ Amount(amount))?
+    if cents < 0 then Err(Negative(cents)) else Ok(⟨category, cents⟩)
+  other → Err(Fields(length(other)))
+
+describe(problem: Problem) → String ← match problem
+  Fields(n) → f"wanted 2 fields, found {n}"
+  Amount(text) → f"bad amount {text}"
+  Negative(n) → f"negative: {n}"
+
+note(category: String, spent: I64) → String ← match limits[category]
+  Some(most) if spent > most → f"  over by {money(spent - most)}"
+  _ → ""
+
+table(expenses: Array Expense) → Array String ←
+  all ← sum(map(expenses, e ↦ e.cents))
+  groupBy(expenses, e ↦ e.category)
+    → entries
+    → map(((category, rows)) ↦
+      spent ← sum(map(rows, r ↦ r.cents))
+      share ← formatFixed(100 × spent ÷ all, 1)
+      f"{padEnd(category, 10, '.')}{padStart(money(spent), 9, ' ')} {padStart(share, 5, ' ')}%{note(category, spent)}")
+
+main(input: String) → String ←
+  numbered ← enumerate(lines(input)) → filter(((_, line)) ↦ ¬isBlank(line))
+  parsed ← tryMap(numbered, ((i, line)) ↦ mapErr(parseExpense(line), p ↦ f"line {i + 1}: {describe(p)}"))
+  match parsed
+    Ok([]) → "nothing spent\n"
+    Ok(expenses) → f"{join(table(expenses), "\n")}\n"
+    Err(why) → f"error: {why}\n"
+
+test parseExpense
+  "good": "food 120" ⇒ Ok(⟨category: "food", cents: 120⟩)
+  "negative": "food -1" ⇒ Err(Negative(-1))
+  "word": "food x" ⇒ Err(Amount("x"))
+  "short": "food" ⇒ Err(Fields(1))
+
+test "money"
+  assert money(5) = "0.05"
+  assert money(12345) = "123.45"
+@@@ 04_grades.tes
+# "name score score ..." per line: mean, grade, best first.
+type Grade ← A | B | C | F
+type Student ← ⟨name: String, scores: Array I64⟩
+
+mean(s: Student) → Option F64 ← if length(s.scores) = 0 then None else Some(sum(s.scores) ÷ length(s.scores))
+
+grade(m: F64) → Grade ←
+  if m ≥ 90 then A
+  else if m ≥ 80 then B
+  else if m ≥ 70 then C
+  else F
+
+student(line: String) → Result Student String ← match words(line)
+  [] → Err("empty line")
+  [name, ..rest] →
+    scores ← tryMap(rest, w ↦ match I64.parse(w)
+      Ok(n) if 0 ≤ n ≤ 100 → Ok(n)
+      Ok(n) → Err(f"{name}: score {n} out of range")
+      Err(TooLarge) → Err(f"{name}: huge score")
+      Err(NotANumber) → Err(f"{name}: bad score {w}"))?
+    Ok(⟨name, scores⟩)
+
+show(s: Student) → String ← match mean(s)
+  None → f"{padEnd(s.name, 8, ' ')}  absent"
+  Some(m) → f"{padEnd(s.name, 8, ' ')}{padStart(formatFixed(m, 2), 8, ' ')} {grade(m)}"
+
+main(input: String) → String ←
+  match tryMap(lines(input), student)
+    Err(why) → why
+    Ok(all) →
+      best ← sortBy(all, s ↦ (descending(getOr(mean(s), -1.0)), s.name))
+      counts ← groupBy(filter(map(all, s ↦ getOr(mean(s), 0.0)), m ↦ m > 0), grade)
+      tail ← map(entries(counts), ((g, ms)) ↦ f"{g}: {length(ms)}")
+      join([..map(best, show), "--", ..tail], "\n")
+
+test grade
+  "edge": 90.0 ⇒ A
+  "below": 89.99 ⇒ B
+  "low": 0.0 ⇒ F
+@@@ 05_rpn.tes
+# Reverse Polish calculator: rpn 3 4 + 2 x
+use std.cli
+use std.io
+
+type Problem ← Underflow(String) | DivideByZero | Unknown(String) | Left(I64)
+
+apply(op: String, a: I64, b: I64) → Result I64 Problem ← match op
+  "+" → Ok(a + b)
+  "-" → Ok(a - b)
+  "x" → Ok(a × b)
+  "/" → if b = 0 then Err(DivideByZero) else Ok(a // b)
+  _ → Err(Unknown(op))
+
+step(stack: Array I64, token: String) → Result (Array I64) Problem ← match I64.parse(token)
+  Ok(n) → Ok([..stack, n])
+  Err(_) → match stack
+    [..below, a, b] → Ok([..below, apply(token, a, b)?])
+    _ → Err(Underflow(token))
+
+run(tokens: Array String) → Result I64 Problem ←
+  start: Result (Array I64) Problem ← Ok([])
+  stack ← fold(tokens, start, (state, token) ↦ step(state?, token))?
+  match stack
+    [answer] → Ok(answer)
+    _ → Err(Left(length(stack)))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, stdout
+  ← match run(cli.args())
+    Ok(answer) → io.print(f"{answer}")
+    Err(DivideByZero) → Err(cli.exit(3, "division by zero"))
+    Err(Left(0)) → Err(cli.exit(2, "usage: rpn TOKENS"))
+    Err(why) → Err(cli.exit(1, f"{why}"))
+
+test run
+  "sum": ["1", "2", "+"] ⇒ Ok(3)
+  "floor": ["-7", "2", "/"] ⇒ Ok(-4)
+  "short": ["1", "+"] ⇒ Err(Underflow("+"))
+  "two left": ["1", "2"] ⇒ Err(Left(2))
+
+property "adding is the same both ways"
+  for a: I64, b: I64
+    x ← quotient(a, 4)
+    y ← quotient(b, 4)
+    assert run([f"{x}", f"{y}", "+"]) = run([f"{y}", f"{x}", "+"])
+@@@ 06_todo.tes
+# Replays commands: add WORDS, done N, drop N; prints the list.
+type Item ← ⟨id: I64, text: String, done: Bool⟩
+type Command ← Add(String) | Done(I64) | Drop(I64)
+type List ← ⟨next: I64, items: Array Item⟩
+type Problem ← NoSuch(I64) | BadCommand(String)
+
+command(line: String) → Result Command Problem ← match words(line)
+  ["add", first, ..more] → Ok(Add(join([first, ..more], " ")))
+  ["done", n] → Ok(Done(mapErr(I64.parse(n), _ ↦ BadCommand(line))?))
+  ["drop", n] → Ok(Drop(mapErr(I64.parse(n), _ ↦ BadCommand(line))?))
+  _ → Err(BadCommand(line))
+
+need(list: List, id: I64) → Result Unit Problem ←
+  if any(list.items, i ↦ i.id = id) then Ok(()) else Err(NoSuch(id))
+
+apply(list: List, c: Command) → Result List Problem ← match c
+  Add(text) → Ok(⟨next: list.next + 1, items: [..list.items, ⟨id: list.next, text, done: false⟩]⟩)
+  Done(id) →
+    need(list, id)?
+    Ok(⟨..list, items: map(list.items, i ↦ if i.id = id then ⟨..i, done: true⟩ else i)⟩)
+  Drop(id) →
+    need(list, id)?
+    Ok(⟨..list, items: filter(list.items, i ↦ i.id ≠ id)⟩)
+
+replay(rows: Array String, list: List) → Result List Problem ← match rows
+  [] → Ok(list)
+  [row, ..rest] →
+    after ← apply(list, command(row)?)?
+    replay(rest, after)
+
+show(i: Item) → String ← f"[{if i.done then "x" else " "}] {i.id} {i.text}"
+
+main(input: String) → String ← match replay(lines(input), ⟨next: 1, items: []⟩)
+  Ok(list) →
+    open ← count(list.items, i ↦ ¬i.done)
+    join([..map(list.items, show), f"{open} open"], "\n")
+  Err(NoSuch(id)) → f"no item {id}"
+  Err(BadCommand(text)) → f"what is \"{text}\"?"
+@@@ 07_ledger.tes
+# Accounts: deposit A N, transfer A B N. Stops at the first mistake with its line.
+use std.cli
+use std.fs
+use std.io
+
+type Order ← ⟨from: String, to: String, cents: I64⟩
+type Lack ← ⟨who: String, missing: I64⟩
+type Move ← Deposit(String, I64) | Transfer(Order)
+type ParseError ← BadLine(I64)
+type BankError ← Overdrawn(Lack) | Unknown(String)
+
+parseMove((index, line): (I64, String)) → Result Move ParseError ←
+  bad ← BadLine(index + 1)
+  match words(line)
+    ["deposit", who, n] → Ok(Deposit(who, okOr(I64.parse(n), bad)?))
+    ["transfer", from, to, n] → Ok(Transfer(⟨from, to, cents: okOr(I64.parse(n), bad)?⟩))
+    _ → Err(bad)
+
+apply(bank: Dict String I64, move: Move) → Result (Dict String I64) BankError ← match move
+  Deposit(who, n) → Ok(insert(bank, who, getOr(bank[who], 0) + n))
+  Transfer(⟨from, to, cents⟩) →
+    has ← okOr(bank[from], Unknown(from))?
+    if has < cents then Err(Overdrawn(⟨who: from, missing: cents - has⟩))
+    else
+      paid ← insert(bank, from, has - cents)
+      Ok(insert(paid, to, getOr(paid[to], 0) + cents))
+
+settle(moves: Array Move, i: I64, bank: Dict String I64) → Result (Dict String I64) BankError ←
+  if i = length(moves) then Ok(bank) else settle(moves, i + 1, apply(bank, moves[i])?)
+
+load(path: String) → Result (Dict String I64) (IOError | ParseError | BankError)
+  uses fs.read
+  ←
+  moves ← tryMap(enumerate(lines(fs.readText(path)?)), parseMove)?
+  settle(moves, 0, Dict.from([]))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ← match cli.args()
+    [path] → match load(path)
+      Ok(bank) → io.print(join(map(entries(bank), ((who, n)) ↦ f"{who} {n}"), "\n"))
+      Err(BadLine(n)) → Err(cli.exit(3, f"{path}:{n}: bad line"))
+      Err(Overdrawn(⟨who, missing⟩)) → Err(cli.exit(4, f"{who} lacks {missing}"))
+      Err(Unknown(who)) → Err(cli.exit(5, f"who is {who}?"))
+      Err(why) → Err(cli.exit(1, f"{path}: {why}"))
+    _ → Err(cli.exit(2, "usage: ledger FILE"))
+@@@ 08_stock.tes
+# Stock moves "+ item n" and "- item n", what to order again.
+type Stock ← ⟨have: I64, sold: I64⟩
+
+move(stock: Dict String Stock, line: String) → Result (Dict String Stock) String ←
+  match words(line)
+    [sign, item, word] →
+      n ← context(I64.parse(word), item)?
+      old ← getOr(stock[item], ⟨have: 0, sold: 0⟩)
+      match sign
+        "+" → Ok(insert(stock, item, ⟨..old, have: old.have + n⟩))
+        "-" if n ≤ old.have → Ok(insert(stock, item, ⟨have: old.have - n, sold: old.sold + n⟩))
+        "-" → Err(f"{item}: only {old.have} left")
+        other → Err(f"unknown sign {other}")
+    _ → Err(f"bad line: {line}")
+
+readAll(rows: Array String, stock: Dict String Stock) → Result (Dict String Stock) String ←
+  match rows
+    [] → Ok(stock)
+    [row, ..rest] → readAll(rest, move(stock, row)?)
+
+main(input: String) → String ←
+  match readAll(lines(input), Dict.from([]))
+    Err(why) → why
+    Ok(stock) →
+      low ← filter(entries(stock), ((_, s)) ↦ s.have < 5 ∧ s.sold > 0)
+        → sortBy(((name, s)) ↦ (s.have, name))
+        → map(((name, s)) ↦ f"order {name} (have {s.have}, sold {s.sold})")
+      join([f"{length(stock)} items", ..low], "\n")
+
+test "a sale"
+  stock ← match readAll(["+ nut 9", "- nut 5"], Dict.from([]))
+    Ok(s) → s
+    Err(_) → Dict.from([])
+  assert stock["nut"] = Some(⟨have: 4, sold: 5⟩)
+  assert stock["bolt"] = None
+@@@ 09_matrix.tes
+# Reads a matrix, prints it transposed with row and column sums.
+type Problem ← Uneven(I64) | NotNumber(String) | Nothing
+
+row(line: String) → Result (Array I64) Problem ← tryMap(words(line), w ↦ okOr(I64.parse(w), NotNumber(w)))
+
+matrix(text: String) → Result (Array (Array I64)) Problem ←
+  rows ← tryMap(lines(text), row)?
+  match rows
+    [] → Err(Nothing)
+    [first, .._] → checkEven(rows, length(first), 1)
+
+checkEven(rows: Array (Array I64), width: I64, i: I64) → Result (Array (Array I64)) Problem ←
+  if i ≥ length(rows) then Ok(rows)
+  else if length(rows[i]) ≠ width then Err(Uneven(i + 1))
+  else checkEven(rows, width, i + 1)
+
+upTo(n: I64) → Array I64 ← map(enumerate(Array.repeat(n, ())), pair ↦ pair.0)
+
+flip(rows: Array (Array I64)) → Array (Array I64) ←
+  map(upTo(length(rows[0])), j ↦ map(rows, r ↦ r[j]))
+
+show(rows: Array (Array I64)) → String ←
+  join(map(rows, r ↦ join(map(r, n ↦ padStart(f"{n}", 5, ' ')), "")), "\n")
+
+main(input: String) → String ← match matrix(input)
+  Ok(rows) → f"{show(flip(rows))}\nrows {map(rows, sum)}\ncolumns {map(flip(rows), sum)}\n"
+  Err(Uneven(n)) → f"row {n} has another length\n"
+  Err(NotNumber(w)) → f"{w}?\n"
+  Err(Nothing) → "empty\n"
+
+test flip
+  "two by three": [[1, 2, 3], [4, 5, 6]] ⇒ [[1, 4], [2, 5], [3, 6]]
+@@@ 10_histogram.tes
+# Numbers from the input as a histogram with bins of a width.
+binWidth ← 10
+
+largest(xs: Array I64) → I64 ← fold(xs, 0, (m, x) ↦ if x > m then x else m)
+
+bar(n: I64) → String ← join(Array.repeat(n, "█"), "")
+
+bins(xs: Array I64) → Array I64 ←
+  most ← largest(xs) // binWidth
+  map(enumerate(Array.repeat(most + 1, 0)), ((b, _)) ↦ count(xs, x ↦ x // binWidth = b))
+
+line((b, n): (I64, I64)) → String ←
+  from ← b × binWidth
+  label ← f"{from}-{from + binWidth - 1}"
+  if n = 0 then padStart(label, 7, ' ') else f"{padStart(label, 7, ' ')} {bar(n)} {n}"
+
+main(input: String) → String ←
+  numbers ← tryMap(words(input), I64.parse)
+  match numbers
+    Err(NotANumber) → "only numbers, please"
+    Err(TooLarge) → "too large"
+    Ok(xs) → if any(xs, x ↦ x < 0) then "nothing below 0" else join(map(enumerate(bins(xs)), line), "\n")
+
+test bins
+  "three": [1, 25, 9] ⇒ [2, 0, 1]
+
+property "every number is in a bin"
+  for raw: Array I64
+    xs ← map(raw, x ↦ (if x < 0 then -(x + 1) else x) → remainder(500))
+    assert sum(bins(xs)) = length(xs)
+@@@ 11_order.tes
+# Build order: "target needs needs ..." per line. Finds cycles.
+type Visit ← ⟨done: Dict String Bool, order: Array String⟩
+type Cycle ← Cycle(Array String)
+
+rules(text: String) → Dict String (Array String) ←
+  rows ← map(lines(text), line ↦ words(line)) → filter(ws ↦ length(ws) > 0)
+  Dict.from(map(rows, ws ↦ (ws[0], slice(ws, 1, length(ws)))))
+
+visit(graph: Dict String (Array String), path: Array String, state: Visit, name: String) → Result Visit Cycle ←
+  if name ∈ path then Err(Cycle([..path, name]))
+  else if name ∈ state.done then Ok(state)
+  else
+    needs ← getOr(graph[name], [])
+    after ← visitAll(graph, [..path, name], state, needs, 0)?
+    Ok(⟨done: insert(after.done, name, true), order: [..after.order, name]⟩)
+
+visitAll(graph: Dict String (Array String), path: Array String, state: Visit, names: Array String, i: I64) → Result Visit Cycle ←
+  if i = length(names) then Ok(state)
+  else visitAll(graph, path, visit(graph, path, state, names[i])?, names, i + 1)
+
+order(text: String) → Result (Array String) Cycle ←
+  graph ← rules(text)
+  visited ← visitAll(graph, [], ⟨done: Dict.from([]), order: []⟩, map(entries(graph), e ↦ e.0), 0)?
+  Ok(visited.order)
+
+main(input: String) → String ← match order(input)
+  Ok(names) → join(names, "\n")
+  Err(Cycle(path)) → f"cycle: {join(path, " -> ")}"
+
+test order
+  "chain": "a b\nb c" ⇒ Ok(["c", "b", "a"])
+  "cycle": "a b\nb a" ⇒ Err(Cycle(["a", "b", "a"]))
+@@@ 12_route.tes
+# Shortest way in a graph: route FILE FROM TO; each line "a b" is a road both ways.
+use std.cli
+use std.fs
+use std.io
+
+type Problem ← BadRoad(I64, String) | NoWay
+
+addRoad(map: Dict String (Array String), a: String, b: String) → Dict String (Array String) ←
+  insert(map, a, [..getOr(map[a], []), b])
+
+roads(text: String) → Result (Dict String (Array String)) Problem ←
+  pairs ← tryMap(enumerate(lines(text)), ((i, line)) ↦ match words(line)
+    [a, b] → Ok((a, b))
+    _ → Err(BadRoad(i + 1, line)))?
+  Ok(fold(pairs, Dict.from([]), (map, (a, b)) ↦ addRoad(addRoad(map, a, b), b, a)))
+
+search(graph: Dict String (Array String), queue: Array String, at: I64, from: Dict String String, goal: String) → Result (Array String) Problem ←
+  if at = length(queue) then Err(NoWay)
+  else
+    here ← queue[at]
+    if here = goal then Ok(back(from, goal, []))
+    else
+      fresh ← filter(getOr(graph[here], []), n ↦ n ∉ from)
+      known ← fold(fresh, from, (old, n) ↦ insert(old, n, here))
+      search(graph, [..queue, ..fresh], at + 1, known, goal)
+
+back(from: Dict String String, place: String, path: Array String) → Array String ←
+  match from[place]
+    Some(before) if before ≠ place → back(from, before, [place, ..path])
+    _ → [place, ..path]
+
+route(path: String, a: String, b: String) → Result (Array String) (IOError | Problem)
+  uses fs.read
+  ←
+  graph ← roads(fs.readText(path)?)?
+  search(graph, [a], 0, Dict.from([(a, a)]), b)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  match cli.args()
+    [path, a, b] →
+      way ← mapErr(route(path, a, b), why ↦ match why
+        NoWay → cli.exit(1, f"no way from {a} to {b}")
+        BadRoad(line, text) → cli.exit(3, f"line {line}: \"{text}\"")
+        _ → cli.exit(4, f"{path}: {why}"))?
+      io.print(f"{join(way, " > ")} ({length(way) - 1})")
+    _ → Err(cli.exit(2, "usage: route FILE FROM TO"))

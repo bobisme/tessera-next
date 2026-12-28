@@ -1,0 +1,4 @@
+f(x: F64) → I64 ← match x
+  1.5 → 1
+  _ → 2
+main(input: String) → String ← f"{map([1.5, 2.0], f)}"

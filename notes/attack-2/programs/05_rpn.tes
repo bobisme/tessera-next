@@ -1,0 +1,45 @@
+# Reverse Polish calculator: rpn 3 4 + 2 x
+use std.cli
+use std.io
+
+type Problem ← Underflow(String) | DivideByZero | Unknown(String) | Left(I64)
+
+apply(op: String, a: I64, b: I64) → Result I64 Problem ← match op
+  "+" → Ok(a + b)
+  "-" → Ok(a - b)
+  "x" → Ok(a × b)
+  "/" → if b = 0 then Err(DivideByZero) else Ok(a // b)
+  _ → Err(Unknown(op))
+
+step(stack: Array I64, token: String) → Result (Array I64) Problem ← match I64.parse(token)
+  Ok(n) → Ok([..stack, n])
+  Err(_) → match stack
+    [..below, a, b] → Ok([..below, apply(token, a, b)?])
+    _ → Err(Underflow(token))
+
+run(tokens: Array String) → Result I64 Problem ←
+  start: Result (Array I64) Problem ← Ok([])
+  stack ← fold(tokens, start, (state, token) ↦ step(state?, token))?
+  match stack
+    [answer] → Ok(answer)
+    _ → Err(Left(length(stack)))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, stdout
+  ← match run(cli.args())
+    Ok(answer) → io.print(f"{answer}")
+    Err(DivideByZero) → Err(cli.exit(3, "division by zero"))
+    Err(Left(0)) → Err(cli.exit(2, "usage: rpn TOKENS"))
+    Err(why) → Err(cli.exit(1, f"{why}"))
+
+test run
+  "sum": ["1", "2", "+"] ⇒ Ok(3)
+  "floor": ["-7", "2", "/"] ⇒ Ok(-4)
+  "short": ["1", "+"] ⇒ Err(Underflow("+"))
+  "two left": ["1", "2"] ⇒ Err(Left(2))
+
+property "adding is the same both ways"
+  for a: I64, b: I64
+    x ← quotient(a, 4)
+    y ← quotient(b, 4)
+    assert run([f"{x}", f"{y}", "+"]) = run([f"{y}", f"{x}", "+"])

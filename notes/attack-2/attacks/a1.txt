@@ -1,0 +1,177 @@
+@@@ close2
+f(xs: Array I64) → Array I64 ← map(xs, x ↦
+  y ← x + 1
+  match y
+    1 → 0
+    _ → y)
+test f
+  "a": [0, 1] ⇒ [0, 2]
+@@@ close2if
+f(xs: Array I64) → Array I64 ←
+  map(xs, x ↦
+    y ← x + 1
+    if y = 1 then 0
+    else
+      z ← y × 2
+      z)
+test f
+  "a": [0, 1] ⇒ [0, 4]
+@@@ close2own
+f(xs: Array I64) → Array I64 ←
+  map(xs, x ↦
+    y ← x + 1
+    match y
+      1 → 0
+      _ → y
+  )
+test f
+  "a": [0, 1] ⇒ [0, 2]
+@@@ localrec
+f(n: I64) → I64 ←
+  go(i: I64) → I64 ← if i = n then 0 else i + go(i + 1)
+  go(0)
+test f
+  "a": 4 ⇒ 6
+@@@ localfn
+f(n: I64) → I64 ←
+  twice(i: I64) → I64 ← i × 2 + n
+  free(j: I64) → Bool ← j > n
+  dbl ← x ↦ x × 2
+  if free(3) then twice(4) else dbl(n)
+test f
+  "a": 1 ⇒ 9
+  "b": 5 ⇒ 10
+@@@ altnames
+type S ← Circle(I64) | Ball(I64) | No
+f(s: S) → I64 ← match s
+  Circle(r) | Ball(r) → r
+  No → 0
+test f
+  "a": Ball(3) ⇒ 3
+@@@ notbuilt1
+main(input: String) → String ← f"{0..<3}"
+@@@ notbuilt2
+main(input: String) → String ← f"{split("a,b", ",")}"
+@@@ notbuilt3
+main(input: String) → String ← trim(input)
+@@@ notbuilt4
+main(input: String) → String ← f"{Set.from([1, 2])}"
+@@@ notbuilt5
+f(x: I64) → Bool ← x is 3
+@@@ notbuilt6
+type L ← Low < High
+f(x: L) → Bool ← x < High
+@@@ notbuilt7
+f(a: I64) → I64
+  requires a > 0
+  ← a
+test f
+  "a": 0 ⇒ 0
+@@@ notbuilt8
+f(a: I64) → (r: I64)
+  ensures r > a
+  ← a
+test f
+  "a": 0 ⇒ 0
+@@@ notbuilt9
+f(a: I64) → I64 ←
+  assert a > 0
+  a
+test f
+  "a": 0 ⇒ 0
+@@@ notbuilt10
+f(a: I64[1..=9]) → I64 ← a
+test f
+  "a": 0 ⇒ 0
+@@@ notbuilt11
+type S ← ⟨p: I64, m: I64⟩
+  requires p ≤ m
+f(a: I64) → S ← ⟨p: a, m: 0⟩
+test f
+  "a": 1 ⇒ ⟨p: 1, m: 0⟩
+@@@ notbuilt12
+type S ← ⟨p: I64 ← 3, m: I64⟩
+f(a: I64) → S ← ⟨m: a, ..⟩
+@@@ notbuilt13
+f(xs: Array I64) → Array I64 ← xs × 2
+@@@ notbuilt14
+f(xs: Array I64) → I64 ←
+  for x in xs
+    debug(x)
+  3
+@@@ notbuilt15
+f(xs: Array I64) → I64 ← max(xs) → must
+@@@ notbuilt16
+f(n: I64) → I64 ← abs(n) + min(n, 3) + n²
+@@@ notbuilt17
+f(n: I64) → Option I64 ← map(Some(n), x ↦ x + 1)
+@@@ notbuilt18
+f(n: String) → String ← toJson(n)
+@@@ notbuilt19
+type M ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+f(n: M) → M ← n + n
+@@@ notbuilt20
+use std.env
+f() → Option String
+  uses env
+  ← env.get("HOME")
+@@@ notbuilt21
+use std.fs
+f() → Result Unit IOError
+  uses fs.write
+  ← fs.writeText("/tmp/opencode/fresh1/x", "a")
+@@@ notbuilt22
+use std.io
+f() → Result Unit IOError
+  uses stderr
+  ← io.printError("x")
+@@@ notbuilt23
+use self.report
+f(a: I64) → I64 ← a
+@@@ notbuilt24
+f(a: Array I64 [3]) → I64 ← a[0]
+@@@ notbuilt25
+f(a: String) → Bool ← startsWith(a, "x") ∨ contains(a, "y") ∨ "z" ∈ a
+@@@ notbuilt26
+f(a: Array I64) → I64 ← loopFuel(1, 50, n ↦ if n > 99 then Stop(n) else Continue(n × 3)) → getOr(0)
+@@@ notbuilt27
+f(a: I64) → Result I64 String ←
+  okIf(a > 0, "neg")?
+  Ok(a)
+@@@ notbuilt28
+f(a: I64) → BigInt ← BigInt.from(a)
+@@@ notbuilt29
+f(a: F64) → I64 ← round(a) + floor(a)
+@@@ notbuilt30
+main(a: I64, b: I64) → I64 ← a + b
+@@@ notbuilt31
+main() → Result Unit String ← Err("bad")
+@@@ notbuilt32
+double ← Array.map(_, x ↦ x × 2)
+f(a: Array I64) → Array I64 ← double(a)
+@@@ notbuilt33
+f(a: I64) → I64 ← debug(a)
+@@@ notbuilt34
+f(a: String) → Result F64 NumberError ← F64.parse(a)
+@@@ notbuilt35
+f(a: F64) → Bool ← a = 2.5 ± 0.01
+@@@ notbuilt36
+f(a: String) → Bool ← a = r"\d"
+@@@ notbuilt37
+type R ← ⟨"content-type": String⟩
+f(a: R) → String ← a."content-type"
+@@@ notbuilt38
+f(a: I64) → I64
+  shrinks a
+  ← if a = 0 then 0 else f(a - 1)
+@@@ helper
+add(a, b) ← a + b
+test add
+  "a": 1, 2 ⇒ 3
+@@@ keys
+f(d: Dict String I64) → Array String ← keys(d)
+@@@ firstlast
+f(d: Array I64) → Option I64 ← first(d)
+@@@ find
+f(d: Array I64) → Option I64 ← find(d, x ↦ x > 1)

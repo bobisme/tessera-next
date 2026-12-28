@@ -1,0 +1,49 @@
+# Expenses: "category cents" per line. Shares per category, and a warning above a limit.
+type Expense ← ⟨category: String, cents: I64⟩
+type Problem ← Fields(I64) | Amount(String) | Negative(I64)
+
+limits: Dict String I64 ← Dict.from([("food", 5000), ("fun", 2000)])
+
+money(cents: I64) → String ← f"{quotient(cents, 100)}.{padStart(f"{remainder(cents, 100)}", 2, '0')}"
+
+parseExpense(line: String) → Result Expense Problem ← match words(line)
+  [category, amount] →
+    cents ← mapErr(I64.parse(amount), _ ↦ Amount(amount))?
+    if cents < 0 then Err(Negative(cents)) else Ok(⟨category, cents⟩)
+  other → Err(Fields(length(other)))
+
+describe(problem: Problem) → String ← match problem
+  Fields(n) → f"wanted 2 fields, found {n}"
+  Amount(text) → f"bad amount {text}"
+  Negative(n) → f"negative: {n}"
+
+note(category: String, spent: I64) → String ← match limits[category]
+  Some(most) if spent > most → f"  over by {money(spent - most)}"
+  _ → ""
+
+table(expenses: Array Expense) → Array String ←
+  all ← sum(map(expenses, e ↦ e.cents))
+  groupBy(expenses, e ↦ e.category)
+    → entries
+    → map(((category, rows)) ↦
+      spent ← sum(map(rows, r ↦ r.cents))
+      share ← formatFixed(100 × spent ÷ all, 1)
+      f"{padEnd(category, 10, '.')}{padStart(money(spent), 9, ' ')} {padStart(share, 5, ' ')}%{note(category, spent)}")
+
+main(input: String) → String ←
+  numbered ← enumerate(lines(input)) → filter(((_, line)) ↦ ¬isBlank(line))
+  parsed ← tryMap(numbered, ((i, line)) ↦ mapErr(parseExpense(line), p ↦ f"line {i + 1}: {describe(p)}"))
+  match parsed
+    Ok([]) → "nothing spent\n"
+    Ok(expenses) → f"{join(table(expenses), "\n")}\n"
+    Err(why) → f"error: {why}\n"
+
+test parseExpense
+  "good": "food 120" ⇒ Ok(⟨category: "food", cents: 120⟩)
+  "negative": "food -1" ⇒ Err(Negative(-1))
+  "word": "food x" ⇒ Err(Amount("x"))
+  "short": "food" ⇒ Err(Fields(1))
+
+test "money"
+  assert money(5) = "0.05"
+  assert money(12345) = "123.45"

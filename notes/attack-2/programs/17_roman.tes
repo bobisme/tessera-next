@@ -1,0 +1,30 @@
+# Numbers to Roman numerals.
+use std.cli
+use std.io
+
+type Problem ← Range(I64) | Bad(String)
+
+values: Array (I64, String) ← [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+  (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+
+roman(n: I64) → String ←
+  (_, letters) ← fold(values, (n, ""), ((left, out), (value, letter)) ↦
+    times ← left // value
+    (left - times × value, f"{out}{join(Array.repeat(times, letter), "")}"))
+  letters
+
+convert(word: String) → Result String Problem ←
+  n ← mapErr(I64.parse(word), _ ↦ Bad(word))?
+  match n
+    1..=3999 → Ok(roman(n))
+    _ → Err(Range(n))
+
+main() → Result Unit (IOError | Problem)
+  uses args, stdout
+  ←
+  io.print(join(tryMap(cli.args(), convert)?, " "))
+
+test roman
+  "1994": 1994 ⇒ "MCMXCIV"
+  "3999": 3999 ⇒ "MMMCMXCIX"
+  "4": 4 ⇒ "IV"

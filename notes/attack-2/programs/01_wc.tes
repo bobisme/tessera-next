@@ -1,0 +1,43 @@
+# Lines, words and characters of each file, and a total.
+use std.cli
+use std.fs
+use std.io
+
+type Counts ← ⟨lines: I64, words: I64, chars: I64⟩
+
+zero: Counts ← ⟨lines: 0, words: 0, chars: 0⟩
+
+plus(a: Counts, b: Counts) → Counts ←
+  ⟨lines: a.lines + b.lines, words: a.words + b.words, chars: a.chars + b.chars⟩
+
+measure(text: String) → Counts ←
+  ⟨lines: length(lines(text)), words: length(words(text)), chars: length(text)⟩
+
+row(name: String, c: Counts) → String ←
+  numbers ← map([c.lines, c.words, c.chars], n ↦ padStart(f"{n}", 6, ' '))
+  f"{join(numbers, "")} {name}"
+
+readOne(path: String) → Result (String, Counts) String
+  uses fs.read
+  ←
+  text ← context(fs.readText(path), path)?
+  Ok((path, measure(text)))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  paths ← cli.args()
+  if length(paths) = 0 then Err(cli.exit(2, "usage: wc FILE..."))
+  else
+    counted ← mapErr(tryMap(paths, readOne), why ↦ cli.exit(1, why))?
+    total ← fold(counted, zero, (sum, (_, c)) ↦ plus(sum, c))
+    rows ← map(counted, ((name, c)) ↦ row(name, c))
+    io.print(join([..rows, row("total", total)], "\n"))
+
+test measure
+  "two lines": "a b\nc é\n" ⇒ ⟨lines: 2, words: 4, chars: 8⟩
+  "empty": "" ⇒ zero
+
+property "the total of two texts"
+  for a: String, b: String
+    assert measure(f"{a}{b}").chars = plus(measure(a), measure(b)).chars

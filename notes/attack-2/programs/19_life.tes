@@ -1,0 +1,40 @@
+# Game of life: rows of "." and "#" with spaces between. Prints the generation after 3 steps.
+type Cell ← Dead | Alive
+
+parseCell(word: String) → Result Cell String ← match word
+  "." → Ok(Dead)
+  "#" → Ok(Alive)
+  _ → Err(f"bad cell {word}")
+
+at(grid: Array (Array Cell), i: I64, j: I64) → Cell ←
+  getOr(get(getOr(get(grid, i), []), j), Dead)
+
+around(grid: Array (Array Cell), i: I64, j: I64) → I64 ←
+  places ← [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+  count(places, ((di, dj)) ↦ at(grid, i + di, j + dj) = Alive)
+
+next(grid: Array (Array Cell)) → Array (Array Cell) ←
+  map(enumerate(grid), ((i, row)) ↦ map(enumerate(row), ((j, cell)) ↦ match (cell, around(grid, i, j))
+      (Alive, 2 | 3) → Alive
+      (Dead, 3) → Alive
+      _ → Dead))
+
+steps(grid: Array (Array Cell), n: I64) → Array (Array Cell) ← if n = 0 then grid else steps(next(grid), n - 1)
+
+show(grid: Array (Array Cell)) → String ←
+  join(map(grid, row ↦ join(map(row, c ↦ if c = Alive then "#" else "."), " ")), "\n")
+
+main(input: String) → String ←
+  match tryMap(lines(input), line ↦ tryMap(words(line), parseCell))
+    Ok(grid) → show(steps(grid, 3))
+    Err(why) → why
+
+test "a block stays"
+  block ← [[Alive, Alive], [Alive, Alive]]
+  assert next(block) = block
+
+property "nothing comes from nothing"
+  for n: I64
+    size ← remainder(if n < 0 then -(n + 1) else n, 6)
+    empty ← Array.repeat(size, Array.repeat(size, Dead))
+    assert next(empty) = empty

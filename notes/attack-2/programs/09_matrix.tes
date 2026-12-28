@@ -1,0 +1,32 @@
+# Reads a matrix, prints it transposed with row and column sums.
+type Problem ← Uneven(I64) | NotNumber(String) | Nothing
+
+row(line: String) → Result (Array I64) Problem ← tryMap(words(line), w ↦ okOr(I64.parse(w), NotNumber(w)))
+
+matrix(text: String) → Result (Array (Array I64)) Problem ←
+  rows ← tryMap(lines(text), row)?
+  match rows
+    [] → Err(Nothing)
+    [first, .._] → checkEven(rows, length(first), 1)
+
+checkEven(rows: Array (Array I64), width: I64, i: I64) → Result (Array (Array I64)) Problem ←
+  if i ≥ length(rows) then Ok(rows)
+  else if length(rows[i]) ≠ width then Err(Uneven(i + 1))
+  else checkEven(rows, width, i + 1)
+
+upTo(n: I64) → Array I64 ← map(enumerate(Array.repeat(n, ())), pair ↦ pair.0)
+
+flip(rows: Array (Array I64)) → Array (Array I64) ←
+  map(upTo(length(rows[0])), j ↦ map(rows, r ↦ r[j]))
+
+show(rows: Array (Array I64)) → String ←
+  join(map(rows, r ↦ join(map(r, n ↦ padStart(f"{n}", 5, ' ')), "")), "\n")
+
+main(input: String) → String ← match matrix(input)
+  Ok(rows) → f"{show(flip(rows))}\nrows {map(rows, sum)}\ncolumns {map(flip(rows), sum)}\n"
+  Err(Uneven(n)) → f"row {n} has another length\n"
+  Err(NotNumber(w)) → f"{w}?\n"
+  Err(Nothing) → "empty\n"
+
+test flip
+  "two by three": [[1, 2, 3], [4, 5, 6]] ⇒ [[1, 4], [2, 5], [3, 6]]

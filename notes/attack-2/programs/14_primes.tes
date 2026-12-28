@@ -1,0 +1,42 @@
+# primes N: factorization of N and how many primes there are up to N.
+use std.cli
+use std.io
+
+factors(n: I64, d: I64, found: Array I64) → Array I64 ←
+  if n = 1 then found
+  else if d × d > n then [..found, n]
+  else if remainder(n, d) = 0 then factors(quotient(n, d), d, [..found, d])
+  else factors(n, d + 1, found)
+
+isPrime(n: I64) → Bool ← n ≥ 2 ∧ length(factors(n, 2, [])) = 1
+
+countPrimes(n: I64, i: I64, total: I64) → I64 ←
+  if i > n then total else countPrimes(n, i + 1, if isPrime(i) then total + 1 else total)
+
+shown(all: Array I64) → String ←
+  groupBy(all, p ↦ p)
+    → entries
+    → map(((p, same)) ↦ if length(same) = 1 then f"{p}" else f"{p}^{length(same)}")
+    → join(" × ")
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, stdout
+  ←
+  word ← okOr(get(cli.args(), 0), cli.exit(2, "usage: primes N"))?
+  n ← mapErr(I64.parse(word), why ↦ match why
+    TooLarge → cli.exit(3, f"{word} is too large")
+    _ → cli.exit(3, f"{word} is not a number"))?
+  if n < 1 then Err(cli.exit(3, "from 1"))
+  else
+    io.print(f"{n} = {shown(factors(n, 2, []))}")?
+    if n ≤ 100000 then io.print(f"{countPrimes(n, 2, 0)} primes") else Ok(())
+
+test factors
+  "360": 360, 2, [] ⇒ [2, 2, 2, 3, 3, 5]
+  "one": 1, 2, [] ⇒ []
+
+property "the factors give the number"
+  for raw: I64
+    r ← remainder(raw, 5000)
+    n ← 1 + (if r < 0 then -r else r)
+    assert fold(factors(n, 2, []), 1, (a, b) ↦ a × b) = n

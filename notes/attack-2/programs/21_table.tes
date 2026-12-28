@@ -1,0 +1,44 @@
+# Aligns the words of each line in columns: numbers to the right, words to the left.
+use std.cli
+use std.fs
+use std.io
+
+type Align ← Left | Right
+type Column ← ⟨width: I64, align: Align⟩
+
+isNumber(cell: String) → Bool ← match I64.parse(cell)
+  Ok(_) → true
+  Err(_) → false
+
+cellsOf(rows: Array (Array String), j: I64) → Array String ←
+  fold(rows, [], (out, row) ↦ match get(row, j)
+    Some(cell) → [..out, cell]
+    None → out)
+
+column(cells: Array String) → Column ←
+  body ← slice(cells, 1, length(cells))
+  align ← if any(body, c ↦ ¬isNumber(c)) then Left else Right
+  ⟨width: fold(cells, 0, (w, c) ↦ if length(c) > w then length(c) else w), align⟩
+
+format(cell: String, c: Column) → String ← match c.align
+  Left → padEnd(cell, c.width, ' ')
+  Right → padStart(cell, c.width, ' ')
+
+table(text: String) → String ←
+  rows ← map(lines(text), words)
+  most ← fold(rows, 0, (m, r) ↦ if length(r) > m then length(r) else m)
+  columns ← map(enumerate(Array.repeat(most, ())), ((j, _)) ↦ column(cellsOf(rows, j)))
+  rule ← join(map(columns, c ↦ join(Array.repeat(c.width, "-"), "")), "-+-")
+  shown ← map(rows, row ↦ join(map(enumerate(row), ((j, cell)) ↦ format(cell, columns[j])), " | "))
+  match shown
+    [head, ..rest] → join([head, rule, ..rest], "\n")
+    [] → ""
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: table FILE"))?
+  io.print(table(fs.readText(path)?))
+
+test table
+  "small": "n é\nabc 1" ⇒ "n   | é\n----+--\nabc | 1"
