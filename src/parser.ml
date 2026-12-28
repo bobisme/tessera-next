@@ -134,7 +134,7 @@ and applied p =
       let rec go arguments =
         match peek p with
         | _ when (raw p).first -> List.rev arguments
-        | LOWER ("where" | "uses" | "requires" | "ensures" | "shrinks") -> List.rev arguments
+        | LOWER ("where" | "uses" | "requires" | "validates" | "ensures" | "shrinks") -> List.rev arguments
         | UPPER _ | LOWER _ | SIGN "(" -> go (type_atom p :: arguments)
         | SIGN "[" -> error (pos p) "lengths and ranges in types are not built yet"
         | _ -> List.rev arguments
@@ -584,7 +584,7 @@ let clauses p =
         (* On this line, or on lines of their own. *)
         let lines = starts_below p in
         go where (Some (if lines then List.concat (lines_of p (fun () -> commas p effect_)) else commas p effect_))
-    | LOWER (("requires" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not built yet" word
+    | LOWER (("requires" | "validates" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not built yet" word
     | _ -> (Option.value where ~default:[], Option.value uses ~default:[])
   in
   go None None

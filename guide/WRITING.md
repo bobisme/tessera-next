@@ -164,7 +164,7 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - Types and cases start with a capital, everything else with a lowercase letter. Reserved: `if then else
   match for in is with and or not true false assert` (`with` has no use yet). `use pub opaque type test property`, and in packages
   `replaced deprecated group`, are special only at the start of a
-  definition, `where uses shrinks requires ensures` only in signatures and below a type, and `as` behind a case.
+  definition, `where uses shrinks requires validates ensures` only in signatures and below a type, and `as` behind a case.
 - A binding may take its value from a `match` or an `if` that stands below it. Comments may stand between any two lines.
 - An array may state its length: `Array I64 [3]`, or a name for it: `dot(a: Array I64 [n], b: Array I64 [n]) → I64` takes two
   arrays of equal length. If the compiler cannot know that they are equal, compare them first:
@@ -630,14 +630,30 @@ position(items: Array a, wanted: a) → Option (index: I64)
   where Eq a
   ensures items[index] = wanted
   ← findIndex(items, item ↦ item = wanted)
+
+type OrderError ← BadCount(I64) | TooFew(I64)
+
+order(stock: I64, count: I64) → Result (left: I64) OrderError
+  requires 0 ≤ stock
+  validates 0 < count else BadCount(count)
+  validates count ≤ stock else TooFew(stock)
+  ensures 0 ≤ left < stock
+  ← Ok(stock - count)
+
+order(5, 2) ⇒ Ok(3)
+order(5, 0) ⇒ Err(BadCount(0))
 ```
 
 - `requires` is what the caller owes, `ensures` what the function promises. One condition on each line. If one is broken, the
   program stops and says whose mistake it is. They are checked each time, also in a built program, unless the compiler can prove
   them; `check` names those that go through a whole list. It refuses a call that is certain to break one.
+- `validates CONDITION else ERROR` is for input that may be wrong, such as what a user types: if the condition is false, the function returns
+  `Err(ERROR)` and its body does not run. So the result has to be a `Result` whose errors include this one. The first broken line decides, from top to
+  bottom, and `requires` is checked before them. A wrong count from a file: `validates`. A count that only a mistake in the program
+  can make wrong: `requires`. For a check in the middle of a function there is `okIf(condition, error)?`.
 - A result gets a name in the signature, like a parameter: `→ (answer: I64)`, `→ (before: Array a, after: Array a)`. The name is
   only a label. An `ensures` holds whenever all that it names is there: the one of `position` says nothing about `None`.
-- `where`, `uses`, `shrinks`, `requires` and `ensures` stand between the signature and `←`, in any order; `tessera fmt` sorts them.
+- `where`, `uses`, `shrinks`, `requires`, `validates` and `ensures` stand between the signature and `←`, in any order; `tessera fmt` sorts them.
 - `assert CONDITION` is a line in the middle of a function, for what has to be true there. In a pipeline, `→ assert(isSorted)`
   hands the value on. Write an assertion where you would write a comment such as "there is exactly one line here".
 - Try them in this order: a type that cannot be wrong (`Set` instead of "no duplicates", a rule on a record), then `requires` and
