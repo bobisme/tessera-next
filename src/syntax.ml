@@ -12,6 +12,7 @@ type typ = { t : typ_desc; tpos : pos }
 and typ_desc =
   | TName of string * typ list (* Array I64, cli.Exit, or a: a lowercase name is any type *)
   | TTuple of typ list
+  | TKinds of typ list (* (IOError | Problem), the errors of a Result *)
   | TFun of typ list * typ
 
 type pattern = { p : pattern_desc; ppos : pos }

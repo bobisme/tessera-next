@@ -120,11 +120,20 @@ let rec show program ty value =
       let one (name, ty) part = (if named then name ^ ": " else "") ^ show program ty part in
       let inside = String.concat ", " (List.map2 one fields parts) in
       if named then "⟨" ^ inside ^ "⟩" else "(" ^ inside ^ ")"
+  | `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> show program (List.hd (snd (List.nth cases tag))) one
   | `Cases (_, cases), C (tag, parts) ->
       let name, types = List.nth cases tag in
       let name = case_text name in
       if parts = [] then name else name ^ "(" ^ String.concat ", " (List.map2 (show program) types parts) ^ ")"
   | _ -> failwith "show"
+
+(* As in f"{value}": a text or a character as it is. *)
+let rec top_text program ty value =
+  match (look ty, parts_of program ty, value) with
+  | _, _, S s -> s
+  | Con ("Rune", _), _, I r -> Syntax.utf8 (Int64.to_int r)
+  | _, `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> top_text program (List.hd (snd (List.nth cases tag))) one
+  | _ -> show program ty value
 
 let rec equal program ty a b =
   let all types a b = List.for_all2 (fun ty (a, b) -> equal program ty a b) types (List.combine a b) in
@@ -240,12 +249,7 @@ let rec eval env e =
   | Bool b -> truth b
   | Unit -> I 0L
   | Join pieces -> S (String.concat "" (List.map (fun e -> text (eval env e)) pieces))
-  | Show value -> (
-      let ty = substitute env.vars value.ty in
-      match (look ty, eval env value) with
-      | _, (S _ as s) -> s
-      | Con ("Rune", _), I r -> S (Syntax.utf8 (Int64.to_int r))
-      | _, v -> S (show env.program ty v))
+  | Show value -> S (top_text env.program (substitute env.vars value.ty) (eval env value))
   | Local name -> Names.find name env.locals
   | Global (id, types) -> Func (func env.program id (List.map (substitute env.vars) types))
   | Constant name -> (

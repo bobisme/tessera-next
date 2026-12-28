@@ -43,7 +43,11 @@ let rec substitute vars ty =
   | Unknown _ as ty -> ty
 
 (* A type of the program with the name of one of the library is another type. Inside of the compiler it has a ' behind it. *)
-let plain name = List.hd (String.split_on_char '\'' name)
+let plain name = String.concat "" (String.split_on_char '\'' name)
+
+(* (IOError | Problem) is a type of the table with a case for each of them, which holds the error. The program never sees these
+   cases: the type checker puts errors in and looks through. *)
+let is_kinds name = name.[0] = '('
 
 (* The text of fs.NotFound is NotFound. *)
 let case_text name = snd (Syntax.split_name name)

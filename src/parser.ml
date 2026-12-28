@@ -101,12 +101,19 @@ let starts_below p = (raw p).first && (raw p).token <> END && (raw p).at.col > p
 let rec typ p =
   let at = pos p in
   if is p "(" then (
-    let parts = brackets p ")" (fun () -> typ p) in
+    let parts = brackets p ")" (fun () -> kinds p) in
     if accept p "→" then { t = TFun (parts, applied p); tpos = at }
     else match parts with [ one ] -> one | _ -> { t = TTuple parts; tpos = at })
   else
     let one = applied p in
     if accept p "→" then { t = TFun ([ one ], applied p); tpos = at } else one
+
+(* In brackets: a type, or several with | between. *)
+and kinds p =
+  let at = pos p in
+  let first = typ p in
+  let rec more found = if accept p "|" then more (typ p :: found) else List.rev found in
+  match more [ first ] with [ one ] -> one | all -> { t = TKinds all; tpos = at }
 
 (* Result (Option a) String *)
 and applied p =
@@ -132,7 +139,7 @@ and type_atom p =
       advance p;
       { t = TName (name, []); tpos = at }
   | SIGN "(" -> (
-      match brackets p ")" (fun () -> typ p) with
+      match brackets p ")" (fun () -> kinds p) with
       | [ one ] -> one
       | parts -> { t = TTuple parts; tpos = at })
   | _ -> fail p "a type"

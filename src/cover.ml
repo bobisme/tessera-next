@@ -87,7 +87,11 @@ let describe table ty kind parts =
       match look ty with
       | Con ("Bool", _) -> if tag = 1 then "true" else "false"
       | Con (name, arguments) -> (
-          match shape table name arguments with Cases cases -> fst (List.nth cases tag) ^ inside parts | _ -> "_")
+          match (shape table name arguments, parts) with
+          | Cases cases, [ "_" ] when is_kinds name -> "_ for " ^ plain (fst (List.nth cases tag))
+          | Cases _, [ one ] when is_kinds name -> one
+          | Cases cases, _ -> fst (List.nth cases tag) ^ inside parts
+          | _ -> "_")
       | _ -> "_")
   | KProduct -> (
       match look ty with

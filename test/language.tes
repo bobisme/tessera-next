@@ -310,9 +310,10 @@ down(n: I64) → I64 ← if n = 0 then 0 else down(n - 1)
 even(n: I64) → Bool ← if n = 0 then true else odd(n - 1)
 odd(n: I64) → Bool ← if n = 0 then false else even(n - 1)
 deep(n: I64) → I64 ← if n = 0 then 0 else 1 + deep(n - 1)
+told(n: I64, t: String) → String ← if n = 0 then f"end {t}" else f"{told(n - 1, f"{n}")}"
 
 test "calls in the last place need no stack"
-  assert down(300000) = 0 ∧ even(300000) ∧ deep(10000) = 10000
+  assert down(300000) = 0 ∧ even(300000) ∧ deep(10000) = 10000 ∧ told(300000, "") = "end 1"
 
 # ---- properties
 

@@ -83,12 +83,15 @@ let rec resolve world ~library (typ : typ) =
   match typ.t with
   | TTuple [] -> unit
   | TTuple parts -> Tuple (List.map resolve parts)
+  | TKinds _ -> error typ.tpos "several kinds stand only in the errors of a Result, as in Result I64 (A | B)"
   | TFun (params, result) -> Fun (List.map resolve params, resolve result)
   | TName (name, []) when not (is_upper_name name) -> Var name
   | TName (name, parts) -> (
       need_use world ~library typ.tpos name;
       let name = Option.value (imported world ~library "type" name) ~default:name in
-      let parts = List.map resolve parts in
+      let errors = name = "Result" && not (Hashtbl.mem own.types name && not library) && not (Hashtbl.mem own.aliases name) in
+      let part i (p : typ) = match p.t with TKinds all when errors && i = 1 -> kinds world (List.map (fun p -> (p.tpos, resolve p)) all) | _ -> resolve p in
+      let parts = List.mapi part parts in
       let check params =
         if List.length params <> List.length parts then
           error typ.tpos "%s takes %d types, not %d" name (List.length params) (List.length parts)
@@ -110,7 +113,32 @@ let rec resolve world ~library (typ : typ) =
               Con (key, parts)
           | None -> error typ.tpos "there is no type %s" name))
 
-let rec variables ty =
+(* The type for several kinds of errors. The order in which they are written does not matter. *)
+and kinds world all =
+  let head (pos, ty) =
+    match look ty with
+    | Con (name, _) -> name
+    | Var _ -> error pos "a type parameter among several kinds of errors is not built yet"
+    | _ -> error pos "each kind of error is a type with a name"
+  in
+  let rec twice = function
+    | one :: rest -> (
+        match List.find_opt (fun other -> head other = head one) rest with
+        | Some (pos, ty) -> error pos "%s stands twice" (show ty)
+        | None -> twice rest)
+    | [] -> ()
+  in
+  twice all;
+  let exact (_, ty) = show ~exact:true ty in
+  (match List.find_opt (fun (_, ty) -> variables ty <> []) all with
+  | Some (pos, _) -> error pos "a type parameter among several kinds of errors is not built yet"
+  | None -> ());
+  let cases = List.sort compare (List.map (fun one -> (exact one, [ snd one ])) all) in
+  let name = "(" ^ String.concat " | " (List.map fst cases) ^ ")" in
+  Hashtbl.replace world.table name { params = []; shape = Types.Cases cases };
+  Con (name, [])
+
+and variables ty =
   match look ty with
   | Var name -> [ name ]
   | Con (_, parts) | Tuple parts -> List.concat_map variables parts
@@ -141,6 +169,19 @@ let demand env pos group ty why =
         match look ty with
         | Var name -> error pos "%s needs 'where %s %s' in the signature" why group name
         | _ -> error pos "%s does not work for %s" why (show ty))
+
+(* The kinds of errors in this type, if it has several. *)
+let kinds_in env ty =
+  match look ty with
+  | Con (name, []) when is_kinds name -> (
+      match shape env.world.table name [] with Cases cases -> List.map (fun (_, parts) -> List.hd parts) cases | _ -> [])
+  | _ -> []
+
+let rec has_kinds env ty =
+  kinds_in env ty <> [] || match look ty with Con (_, parts) | Tuple parts -> List.exists (has_kinds env) parts | _ -> false
+
+(* The place of a type in a list of types without unknown parts. *)
+let place_of ty all = List.find_index (fun other -> show ~exact:true other = show ~exact:true ty) all
 
 let find_case env pos name =
   need_use env.world ~library:env.in_library pos name;
@@ -203,6 +244,14 @@ let waits (e : expr) want =
 (* Gives the names that the pattern binds, too. `free`: a name that may come again, that of the matched value. *)
 let rec pattern env ?(sure = false) ?free ty (p : pattern) : T.pattern * (string * (string * ty)) list =
   let make p' = { T.p = p'; pty = ty } in
+  (* A pattern for one of several kinds of errors. *)
+  let inside fits =
+    match List.find_index fits (kinds_in env ty) with
+    | Some tag ->
+        let inner, names = pattern env ~sure ?free (List.nth (kinds_in env ty) tag) p in
+        Some (make (T.PCase (tag, [ inner ])), names)
+    | None -> None
+  in
   let all types patterns =
     let found = List.map2 (fun ty p -> pattern env ~sure ?free ty p) types patterns in
     let names = List.concat_map snd found in
@@ -213,7 +262,21 @@ let rec pattern env ?(sure = false) ?free ty (p : pattern) : T.pattern * (string
     twice names;
     (List.map fst found, names)
   in
+  let one_kind =
+    if kinds_in env ty = [] then None
+    else
+      match p.p with
+      | PCase (name, _) ->
+          let case = find_case env p.ppos name in
+          inside (fun kind -> match look kind with Con (name, _) -> name = case.type_name | _ -> false)
+      | PText _ -> inside (fun kind -> look kind = string)
+      | PInt _ | PRange _ -> inside (fun kind -> look kind = i64)
+      | PRune _ -> inside (fun kind -> look kind = rune)
+      | PBool _ -> inside (fun kind -> look kind = bool)
+      | _ -> None
+  in
   match p.p with
+  | _ when one_kind <> None -> Option.get one_kind
   | PAny -> (make T.PAny, [])
   | PName name ->
       let taken what =
@@ -304,7 +367,73 @@ let sure env ty (p : pattern) =
 
 (* ---- expressions ---- *)
 
+(* Where one of several kinds of errors is wanted, each of them will do. *)
 let rec expr env want (e : expr) : T.expr =
+  let passes = match e.e with If _ | Match _ | Let _ -> true | _ -> false in
+  let is_result = match look want with Con ("Result", [ _; bad ]) -> kinds_in env bad <> [] | _ -> false in
+  if passes then plain_expr env want e
+  else if kinds_in env want <> [] then
+    let value = plain_expr env (fresh ()) e in
+    into_kinds env e.pos want value
+  else if is_result && not (is_outcome env e) then (
+    match look want with
+    | Con (_, [ good; bad ]) ->
+        let value = plain_expr env (result good (fresh ())) e in
+        fst (result_into_kinds env e.pos good bad value)
+    | _ -> assert false)
+  else plain_expr env want e
+
+(* Ok(...) or Err(...) of the library: what stands in it is looked at by itself. *)
+and is_outcome env (e : expr) =
+  match e.e with
+  | Call ({ e = Name (("Ok" | "Err") as name); pos }, _) -> (find_case env pos name).type_name = "Result"
+  | _ -> false
+
+(* This error as one of several kinds. *)
+and into_kinds env pos want (value : T.expr) =
+  let all = kinds_in env want in
+  let case tag inner = { T.e = T.Case (tag, [ inner ]); ty = want; pos } in
+  match kinds_in env value.ty with
+  | _ when look value.ty = look want -> value
+  | [] when is_unknown value.ty ->
+      expect pos want value.ty;
+      value
+  | [] -> (
+      match place_of value.ty all with
+      | Some tag -> case tag value
+      | None -> (
+          (* Its own parameters may be open: None of an Option I64. *)
+          let head ty = match look ty with Con (name, _) -> name | _ -> "" in
+          match List.find_index (fun kind -> head kind <> "" && head kind = head value.ty && unify kind value.ty) all with
+          | Some tag -> case tag value
+          | None -> mismatch pos want value.ty))
+  | some ->
+      let arm i kind =
+        let own = rename "error" in
+        let tag = match place_of kind all with Some tag -> tag | None -> mismatch pos want value.ty in
+        let pattern = { T.p = T.PCase (i, [ { T.p = T.PName own; pty = kind } ]); pty = value.ty } in
+        { T.pattern; guard = None; body = case tag { T.e = T.Local own; ty = kind; pos } }
+      in
+      { T.e = T.Match (value, List.mapi arm some); ty = want; pos }
+
+(* The same for the error of a Result; and whether anything had to be done. `hand_on`: what becomes of both cases. *)
+and result_into_kinds ?hand_on env pos good bad (value : T.expr) =
+  let from = match look value.ty with Con ("Result", [ _; from ]) -> from | _ -> mismatch pos (result good bad) value.ty in
+  if is_unknown from || look from = look bad then (
+    expect pos (result good bad) value.ty;
+    (value, false))
+  else
+    let () = expect pos (result good from) value.ty in
+    let own = rename "value" and error = rename "error" in
+    let local name ty = { T.e = T.Local name; ty; pos } in
+    let arm tag name ty body = { T.pattern = { T.p = T.PCase (tag, [ { T.p = T.PName name; pty = ty } ]); pty = value.ty }; guard = None; body } in
+    let all = result good bad in
+    let failed = { T.e = T.Case (1, [ into_kinds env pos bad (local error from) ]); ty = all; pos } in
+    let ok = match hand_on with Some _ -> local own good | None -> { T.e = T.Case (0, [ local own good ]); ty = all; pos } in
+    let failed = match hand_on with Some _ -> { T.e = T.Try failed; ty = good; pos } | None -> failed in
+    ({ T.e = T.Match (value, [ arm 0 own good ok; arm 1 error from failed ]); ty = (if hand_on = None then all else good); pos }, true)
+
+and plain_expr env want (e : expr) : T.expr =
   let make ty d = { T.e = d; ty; pos = e.pos } in
   let is ty d =
     expect e.pos want ty;
@@ -442,6 +571,10 @@ let rec expr env want (e : expr) : T.expr =
       let value = expr env (result want bad) value in
       match env.returns with
       | None -> error e.pos "? hands an error to the caller, and there is none here; write match"
+      | Some returns when (match look returns with Con ("Result", [ _; all ]) -> kinds_in env all <> [] | _ -> false) ->
+          let all = match look returns with Con (_, [ _; all ]) -> all | _ -> assert false in
+          let value, changed = result_into_kinds ~hand_on:() env e.pos want all value in
+          if changed then value else make want (T.Try value)
       | Some returns ->
           if not (unify returns (result (fresh ()) bad)) then
             error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show returns);
@@ -468,7 +601,7 @@ and operands env want a b =
     (expr env b.ty a, b)
   else
     let left = expr env (fresh ()) a in
-    if is_literal b || waits b (fresh ()) then (left, expr env left.ty b)
+    if is_literal b || waits b (fresh ()) || has_kinds env left.ty then (left, expr env left.ty b)
     else
       let right = expr env (fresh ()) b in
       let float (x : T.expr) = { x with T.e = T.ToFloat x; ty = f64 } in
@@ -477,6 +610,8 @@ and operands env want a b =
       | Con ("I64", _), Con ("F64", _) when is_length a -> (float left, right)
       | Con ("F64", _), Con ("I64", _) | Con ("I64", _), Con ("F64", _) ->
           error b.pos "%s and %s do not mix; write F64.from(...) around the I64" (show left.ty) (show right.ty)
+      | _, Con ("Result", [ good; bad ]) when kinds_in env bad <> [] -> (fst (result_into_kinds env a.pos good bad left), right)
+      | _ when kinds_in env right.ty <> [] -> (into_kinds env a.pos right.ty left, right)
       | _ ->
           expect b.pos left.ty right.ty;
           (left, right)

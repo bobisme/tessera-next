@@ -206,12 +206,22 @@ and show_function s ty =
           let layout = product_layout (List.map snd fields) in
           let one i (name, ty) = (if named then [ C.Str (name ^ ": ") ] else []) @ [ show s ty (C.Part (value, i, layout)) ] in
           list (if named then "⟨" else "(") (if named then "⟩" else ")") (List.mapi one fields)
+      | `Cases (name, cases) when is_kinds name -> by_case s value cases (fun _ (_, parts) -> show s (List.hd parts) (C.Part (value, 1, case_layout parts)))
       | `Cases (_, cases) ->
           by_case s value cases (fun _ (name, parts) ->
               let name = case_text name in
               if parts = [] then C.Str name
               else list (name ^ "(") ")" (List.mapi (fun i ty -> [ show s ty (C.Part (value, i + 1, case_layout parts)) ]) parts))
       | `Basic _ -> C.Str "")
+
+(* As in f"{value}": a text or a character as it is. *)
+and top_text s ty value =
+  match (ty, parts_of s ty) with
+  | Con ("String", _), _ -> value
+  | Con ("Rune", _), _ -> C.Runtime ("Rune_text", [ value ])
+  | _, `Cases (name, cases) when is_kinds name ->
+      by_case s value cases (fun _ (_, parts) -> top_text s (List.hd parts) (C.Part (value, 1, case_layout parts)))
+  | _ -> show s ty value
 
 (* The same as a function, for the items of an array. *)
 and shower s ty =
@@ -413,11 +423,9 @@ and lower env e : C.exp =
   | Bool b -> truth b
   | Unit -> C.Int 0L
   | Join pieces -> ( match pieces with [] -> C.Str "" | _ -> join (List.map (lower env) pieces))
-  | Show value -> (
-      match type_of value with
-      | Con ("String", _) -> lower env value
-      | Con ("Rune", _) -> C.Runtime ("Rune_text", [ lower env value ])
-      | ty -> bind s (lower env value) (show s ty))
+  (* A text is itself. Nothing may stand around it, or a call in the last place is no loop any more. *)
+  | Show value when type_of value = Con ("String", []) -> lower env value
+  | Show value -> bind s (lower env value) (top_text s (type_of value))
   | Local name -> Names.find name env.locals
   | Global (id, types) ->
       let kinds, result = match type_of e with Fun (params, result) -> (List.map kind_of params, kind_of result) | _ -> assert false in

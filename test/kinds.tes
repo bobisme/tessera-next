@@ -1,0 +1,100 @@
+# Functions that can fail in several ways: Result a (A | B).
+use std.fs
+
+type Problem ← BadLine(I64) | Empty
+type Lost ← Lost(String)
+
+open(path: String) → Result String IOError ← if path = "" then Err(fs.NotFound) else Ok(path)
+number(text: String) → Result I64 Problem ← mapErr(I64.parse(text), length(text))
+mapErr(x: Result I64 NumberError, line: I64) → Result I64 Problem ← match x
+  Ok(n) → Ok(n)
+  Err(_) → Err(BadLine(line))
+
+# ? takes each kind, and so does the value of the function.
+read(path: String) → Result I64 (IOError | Problem) ←
+  text ← open(path)?
+  number(text)
+
+# The other order is the same type. Err(...) of each kind.
+again(path: String) → Result I64 (Problem | IOError) ←
+  n ← read(path)?
+  if n = 0 then Err(Empty)
+  else if n < 0 then Err(fs.Denied)
+  else read(path)
+
+# Fewer kinds go into more.
+wide(path: String) → Result I64 (IOError | Problem | String | Lost) ←
+  n ← again(path)?
+  match n
+    1 → Err("one")
+    2 → Err(Lost(path))
+    3 → again("")
+    _ → Ok(n)
+
+why(path: String) → String ← match wide(path)
+  Ok(n) → f"{n}"
+  Err(fs.NotFound) → "no file"
+  Err(BadLine(n)) if n > 3 → "a long line"
+  Err(BadLine(_) | Empty) → "a problem"
+  Err("one") → "just one"
+  Err(Lost(what)) → f"lost {what}"
+  Err(other) → f"other: {other}"
+
+test why
+  "good": "7" ⇒ "7"
+  "the first ?": "" ⇒ "no file"
+  "the last value": "abcd" ⇒ "a long line"
+  "a case with a part": "ab" ⇒ "a problem"
+  "a case without": "0" ⇒ "a problem"
+  "the other type": "-1" ⇒ "other: Denied"
+  "a text": "1" ⇒ "just one"
+  "a type of one case": "2" ⇒ "lost 2"
+  "from fewer kinds": "3" ⇒ "no file"
+
+test read
+  "expected values are put in too": "" ⇒ Err(fs.NotFound)
+  "of the other type": "x" ⇒ Err(BadLine(1))
+
+test "compared and shown"
+  assert read("") = Err(fs.NotFound) ∧ read("x") ≠ Err(Empty) ∧ read("5") = Ok(5)
+  assert read("") = again("") ∧ read("x") ≠ read("") ∧ Err(fs.NotFound) = read("")
+  assert f"{read("")}{read("x")}{read("5")}" = "Err(NotFound)Err(BadLine(1))Ok(5)"
+  # A text is quoted inside of a value, and stands alone as it is.
+  assert f"{wide("1")}" = "Err(\"one\")"
+  text ← match wide("1")
+    Err(e) → f"{e}"
+    Ok(_) → ""
+  assert text = "one"
+
+# In a list nothing is put in one by one: the two orders have to be one type.
+bad(all: Array (Result I64 (Problem | IOError))) → I64 ← count(all, r ↦ r = Err(Empty) ∨ r = Err(fs.NotFound))
+
+test "the order of the kinds"
+  all: Array (Result I64 (IOError | Problem)) ← [read(""), read("5"), Err(Empty)]
+  assert bad(all) = 2
+
+test "in arrays, records and keys"
+  all ← map(["", "x", "5", ""], read)
+  assert all = [Err(fs.NotFound), Err(BadLine(1)), Ok(5), Err(fs.NotFound)]
+  assert length(groupBy(["", "x", ""], path ↦ f"{read(path)}")) = 2
+  one: Result I64 (IOError | Problem) ← number("x")
+  assert one = read("x")
+
+# Many of them, so that what is not freed is noticed.
+count(n: I64, bad: I64) → I64 ←
+  if n = 0 then bad
+  else
+    match wide(f"{remainder(n, 5)}")
+      Ok(_) → count(n - 1, bad)
+      Err(_) → count(n - 1, bad + 1)
+
+test "often"
+  assert count(5000, 0) = 4000
+
+property "any error"
+  for r: Result I64 (IOError | Problem), n: I64
+    back: Result I64 (Problem | String | IOError) ← r
+    assert (match (r, back)
+      (Ok(a), Ok(b)) → a = b
+      (Err(a), Err(b)) → f"{a}" = f"{b}"
+      _ → false)
