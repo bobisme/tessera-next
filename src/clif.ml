@@ -463,6 +463,7 @@ and operation s op vs =
   match (op, vs) with
   | IAdd, _ -> integer "iadd"
   | ISub, _ -> integer "isub"
+  | IAnd, _ -> integer "band"
   | IQuotient, _ -> integer "sdiv"
   | IRemainder, _ -> integer "srem"
   | IShiftRight, _ -> integer "ushr"

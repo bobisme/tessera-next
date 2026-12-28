@@ -246,6 +246,24 @@ pub unsafe extern "C" fn tes_Array_withRoom(size: Word, references: Word) -> *mu
     }
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_Array_repeat(count: Word, item: Word, references: Word) -> *mut Word {
+    unsafe {
+        let array = tes_array(count.clamp(0, 1 << 40), references);
+        let new = core::slice::from_raw_parts_mut(*array.add(1) as *mut Word, *array as usize);
+        for place in new {
+            *place = item;
+            if references != 0 {
+                dup(item as *const Word)
+            }
+        }
+        if references != 0 {
+            tes_drop(item as *mut Word)
+        }
+        array
+    }
+}
+
 /// The items behind an array that somebody takes over, in memory of their own with this room, all of them counted.
 unsafe fn copy(array: *mut Word, size: usize) -> *mut Word {
     unsafe {

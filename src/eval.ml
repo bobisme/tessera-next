@@ -346,6 +346,10 @@ and primitive program pos id types arguments =
       let from = max 0L (min n from) in
       let until = max from (min n until) in
       A (Array.sub a (Int64.to_int from) (Int64.to_int (Int64.sub until from)))
+  | "Array.at", [ A a; I i ] -> a.(Int64.to_int i)
+  | "Array.repeat", [ I n; item ] -> A (Array.make (Int64.to_int (max 0L n)) item)
+  | "I64.and", [ I a; I b ] -> I (Int64.logand a b)
+  | "I64.shiftRight", [ I a; I b ] -> I (Int64.shift_right_logical a (Int64.to_int b))
   | "Array.exchange", [ A a; I i; _ ] -> P [ a.(Int64.to_int i); primitive program pos "Array.put" types arguments ]
   | "Array.put", [ A a; I i; item ] ->
       let new_ = Array.copy a in

@@ -25,7 +25,9 @@ pub const FOREVER: u32 = 1 << 30;
 
 const STEP: usize = 16;
 const SMALL: usize = 1024;
-const CHUNK: usize = 1 << 20;
+const FIRST: usize = 1 << 18;
+const PAGE: usize = 1 << 21;
+const PIECE: usize = 1 << 23;
 
 static mut FREE: [*mut Word; SMALL / STEP + 1] = [ptr::null_mut(); SMALL / STEP + 1];
 static mut NEXT: usize = 0;
@@ -45,7 +47,30 @@ unsafe fn system(bytes: usize) -> *mut Word {
 }
 
 /// Memory for this many bytes, the word for the count included. Gives the address of that word.
+#[inline(always)]
 pub unsafe fn take(bytes: usize) -> *mut Word {
+    unsafe {
+        if bytes <= SMALL {
+            let class = bytes.div_ceil(STEP);
+            let first = *FREE.get_unchecked(class);
+            if !first.is_null() {
+                *FREE.get_unchecked_mut(class) = *first as *mut Word;
+                return first;
+            }
+            let start = NEXT;
+            if start + class * STEP <= END {
+                NEXT = start + class * STEP;
+                return start as *mut Word;
+            }
+        }
+        take_more(bytes)
+    }
+}
+
+/// Large memory, a new piece for small objects, or the checking mode, where nothing is ever found in the lists.
+#[cold]
+#[inline(never)]
+unsafe fn take_more(bytes: usize) -> *mut Word {
     unsafe {
         if CHECK {
             ALIVE += 1;
@@ -54,41 +79,49 @@ pub unsafe fn take(bytes: usize) -> *mut Word {
         if bytes > SMALL {
             return system(bytes);
         }
-        let class = bytes.div_ceil(STEP);
-        let first = FREE[class];
-        if !first.is_null() {
-            FREE[class] = *first as *mut Word;
-            return first;
+        // The first piece is small. Later ones are a multiple of the large pages of the processor, which saves it much of the
+        // work of looking up addresses.
+        if END == 0 {
+            NEXT = system(FIRST) as usize;
+            END = NEXT + FIRST;
+        } else {
+            let start = libc::mmap(ptr::null_mut(), PIECE + PAGE, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0);
+            if start == libc::MAP_FAILED { fail("out of memory") }
+            NEXT = (start as usize).next_multiple_of(PAGE);
+            END = NEXT + PIECE;
+            libc::madvise(NEXT as *mut libc::c_void, PIECE, libc::MADV_HUGEPAGE);
         }
-        let bytes = class * STEP;
-        if NEXT + bytes > END {
-            NEXT = system(CHUNK) as usize;
-            END = NEXT + CHUNK;
-        }
-        let start = NEXT;
-        NEXT += bytes;
-        start as *mut Word
+        take(bytes)
     }
 }
 
+#[inline(always)]
 pub unsafe fn give_back(start: *mut Word, bytes: usize) {
     unsafe {
         if CHECK {
-            // Kept in a list: the size and the next one stand in front of the bytes that nobody may touch.
-            ALIVE -= 1;
-            ptr::write_bytes(start as *mut u8, DEAD, bytes);
-            let entry = system(24);
-            *entry = start as Word;
-            *entry.add(1) = bytes as Word;
-            *entry.add(2) = GRAVE as Word;
-            GRAVE = entry;
-        } else if bytes > SMALL {
-            libc::free(start.cast());
-        } else {
+            bury(start, bytes)
+        } else if bytes <= SMALL {
             let class = bytes.div_ceil(STEP);
-            *start = FREE[class] as Word;
-            FREE[class] = start;
+            *start = *FREE.get_unchecked(class) as Word;
+            *FREE.get_unchecked_mut(class) = start;
+        } else {
+            libc::free(start.cast());
         }
+    }
+}
+
+/// Kept in a list, filled with bytes that nobody may change.
+#[cold]
+#[inline(never)]
+unsafe fn bury(start: *mut Word, bytes: usize) {
+    unsafe {
+        ALIVE -= 1;
+        ptr::write_bytes(start as *mut u8, DEAD, bytes);
+        let entry = system(24);
+        *entry = start as Word;
+        *entry.add(1) = bytes as Word;
+        *entry.add(2) = GRAVE as Word;
+        GRAVE = entry;
     }
 }
 
@@ -150,6 +183,7 @@ pub unsafe extern "C" fn tes_newWide(words: Word, references: Word) -> *mut Word
 }
 
 /// Where the memory of an object starts, and how large it is.
+#[inline(always)]
 unsafe fn extent(object: *mut Word) -> (*mut Word, usize) {
     unsafe {
         let layout = layout(object);
@@ -202,11 +236,19 @@ unsafe fn wait(object: *mut Word) {
     }
 }
 
+#[inline(always)]
 unsafe fn down(part: Word) {
     unsafe {
         let part = part as *mut Word;
         let count = count(part);
-        if *count == 1 { wait(part) } else { *count -= 1 }
+        if *count != 1 {
+            *count -= 1
+        } else if layout(part) == TEXT {
+            // Holds nothing, and is what most objects hold.
+            give_back(part.sub(1), 16 + *part as usize)
+        } else {
+            wait(part)
+        }
     }
 }
 
@@ -234,7 +276,8 @@ pub unsafe extern "C" fn tes_free(object: *mut Word) {
                 }
                 _ => {}
             }
-            tes_release(object);
+            let (start, bytes) = extent(object);
+            give_back(start, bytes);
             if WAITING_USED == 0 {
                 return;
             }

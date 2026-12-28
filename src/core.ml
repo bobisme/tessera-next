@@ -46,7 +46,7 @@ type exp =
   | Release of int * exp (* memory that nobody used again *)
 
 and op =
-  | IAdd | ISub | IEqual | INotEqual | ILess | ILessEqual | IQuotient | IRemainder | IShiftRight
+  | IAdd | ISub | IAnd | IEqual | INotEqual | ILess | ILessEqual | IQuotient | IRemainder | IShiftRight
   | FAdd | FSub | FMul | FDiv | FNegative | FEqual | FNotEqual | FLess | FLessEqual
   | FromInt
 
@@ -65,11 +65,12 @@ let runtime = function
   | "Array_append" -> ([ true; false ], Ref)
   | "Array_slice" -> ([ true; false; false ], Ref)
   | "Array_exchange" | "Array_put" -> ([ true; false; true ], Ref)
+  | "Array_repeat" -> ([ false; true; false ], Ref)
   | "Array_withRoom" | "Array_join" | "String_byteSlice" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput" -> ([], Ref)
   | _ -> ([], Raw)
 
 let op_name = function
-  | IAdd -> "+" | ISub -> "-" | IEqual -> "=" | INotEqual -> "≠" | ILess -> "<" | ILessEqual -> "≤" | IQuotient -> "quotient"
+  | IAdd -> "+" | ISub -> "-" | IAnd -> "and" | IEqual -> "=" | INotEqual -> "≠" | ILess -> "<" | ILessEqual -> "≤" | IQuotient -> "quotient"
   | IRemainder -> "remainder" | IShiftRight -> "shiftRight" | FAdd -> "+." | FSub -> "-." | FMul -> "×." | FDiv -> "÷."
   | FNegative -> "negative" | FEqual -> "=." | FNotEqual -> "≠." | FLess -> "<." | FLessEqual -> "≤." | FromInt -> "F64.from"
 
