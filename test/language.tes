@@ -1,0 +1,342 @@
+# What the trial can do, with the results that the guide promises. Runs as a native program and in the evaluator.
+
+type Size ← ⟨w: I64, h: I64⟩
+type Shape ← Circle(I64) | Oval(I64, I64) | Box(Size) | Group(Array Shape) | Empty
+type Names ← Array String
+type Pair a b ← ⟨left: a, right: b⟩
+
+grow(s: Size) → Size ← ⟨..s, h: s.h + 1⟩
+
+area(shape: Shape) → I64 ← match shape
+  Circle(r) → 3 × r × r
+  Oval(a, b) → 3 × a × b
+  Box(⟨w, h⟩) if w = h → w × w
+  Box(size) → size.w × size.h
+  Group(items) → sum(map(items, area))
+  Empty → 0
+
+test grow
+  "higher": ⟨w: 1, h: 2⟩ ⇒ ⟨w: 1, h: 3⟩
+
+test area
+  "group": Group([Circle(1), Box(⟨w: 2, h: 5⟩), Empty]) ⇒ 13
+  "square": Box(⟨w: 4, h: 4⟩) ⇒ 16
+  "nothing": Group([]) ⇒ 0
+
+# ---- numbers
+
+test "whole numbers"
+  assert 7 ÷ 2 = 3.5
+  assert 7 // 2 = 3
+  assert -7 // 2 = -4
+  assert 7 // -2 = -4
+  assert -7 // -2 = 3
+  assert -8 // 2 = -4
+  assert quotient(-7, 2) = -3
+  assert remainder(-7, 2) = -1
+  assert remainder(7, -2) = 1
+  assert remainder(-9223372036854775808, -1) = 0
+  assert 2 + 3 × 4 - 1 = 13
+  assert (2 + 3) × 4 = 20
+  assert 10 - 3 - 2 = 5
+  assert -(3) + 5 = 2
+  assert 9223372036854775807 - 1 + 1 = 9223372036854775807
+  assert -9223372036854775807 - 1 = -9223372036854775808
+  assert 3037000499 × 3037000499 = 9223372030926249001
+  assert 4294967296 × -2147483648 = -9223372036854775808
+  assert 1_000_000 = 1000000
+
+test "decimals"
+  half ← 0.5
+  assert half + half = 1.0
+  assert half × 3 = 1.5
+  assert 3 × half = 1.5
+  assert -half < 0
+  assert F64.from(3) ÷ 2 = 1.5
+  assert f"{1.0} {0.1} {100.0} {1e16} {1e-5} {123456.789}" = "1.0 0.1 100.0 1e16 1e-5 123456.789"
+  assert f"{1.0 ÷ 3} {-2.5} {1e300} {0.00012}" = "0.3333333333333333 -2.5 1e300 0.00012"
+
+test formatFixed
+  "two places": 2.0, 2 ⇒ "2.00"
+  "halves go to the even side": 124.25, 1 ⇒ "124.2"
+  "and up": 124.75, 1 ⇒ "124.8"
+  "no places": 2.5, 0 ⇒ "2"
+  "below zero": -0.05, 1 ⇒ "-0.1"
+
+test "sum looks at the result, not at the steps"
+  assert sum([9223372036854775807, 1, -1]) = 9223372036854775807
+  assert sum([-9223372036854775808, -9223372036854775808, 9223372036854775807, 9223372036854775807, 2]) = 0
+  assert sum([0.5, 1, 2]) = 3.5
+  assert sum(filter([1], n ↦ n > 1)) = 0
+
+number(text: String) → String ← match I64.parse(text)
+  Ok(n) → f"{n}"
+  Err(why) → f"{why}"
+
+test number
+  "plain": "42" ⇒ "42"
+  "sign and zeros": "+07" ⇒ "7"
+  "smallest": "-9223372036854775808" ⇒ "-9223372036854775808"
+  "largest": "9223372036854775807" ⇒ "9223372036854775807"
+  "one too many": "9223372036854775808" ⇒ "TooLarge"
+  "one too few": "-9223372036854775809" ⇒ "TooLarge"
+  "far too large": "99999999999999999999" ⇒ "TooLarge"
+  "empty": "" ⇒ "NotANumber"
+  "only a sign": "-" ⇒ "NotANumber"
+  "space": " 1" ⇒ "NotANumber"
+
+# ---- logic and comparing
+
+between(n: I64) → Bool ← 1 ≤ n ≤ 9
+early(xs: Array I64) → Bool ← length(xs) > 0 ∧ xs[0] = 1
+
+test between
+  "low end": 1 ⇒ true
+  "high end": 9 ⇒ true
+  "outside": 10 ⇒ false
+  "below": 0 ⇒ false
+
+test "logic"
+  assert early([1])
+  assert ¬early([])                # stops early, or [][0] would stop the program
+  assert true ∨ [1][5] = 0
+  assert ¬(true ∧ false)
+  assert not (1 > 2) and (false or true)
+  assert ¬true ∨ true              # ¬ binds closer
+  assert "a" < "b" ∧ "Z" < "a" ∧ "ab" > "a" ∧ "" < "a"
+  assert (1, "b") < (2, "a") ∧ (1, "a") < (1, "b")
+  assert ¬((1, "a") < (1, "a")) ∧ (1, "a") ≤ (1, "a")
+  assert 'a' < 'b'
+  assert 1 ≠ 2 ∧ "a" ≠ "b" ∧ [1] ≠ [1, 2] ∧ Circle(1) ≠ Oval(1, 1) ∧ Circle(1) ≠ Circle(2)
+  assert Group([Circle(1), Empty]) = Group([Circle(1), Empty])
+  assert 3 ∈ [1, 2, 3] ∧ 4 ∉ [1, 2, 3] ∧ 3 in [3] ∧ 4 not in [3]
+  assert Some((1, "a")) ∈ [None, Some((1, "a"))]
+
+# ---- texts
+
+test lines
+  "in the middle": "a\n\nb\n" ⇒ ["a", "", "b"]
+  "none": "" ⇒ []
+  "one": "\n" ⇒ [""]
+  "no newline at the end": "a\nb" ⇒ ["a", "b"]
+
+test words
+  "several spaces": "  a  bc\td " ⇒ ["a", "bc", "d"]
+  "none": " \t " ⇒ []
+  "a wide space": "é　日本" ⇒ ["é", "日本"]
+
+test isBlank
+  "empty": "" ⇒ true
+  "spaces": " \t\r " ⇒ true
+  "no": " x" ⇒ false
+
+test "length counts characters"
+  assert length("héé日🙂") = 5
+  assert length("") = 0
+  assert padStart("日", 3, '.') = "..日"
+  assert padEnd("abc", 5, ' ') = "abc  "
+  assert padStart("abc", 2, ' ') = "abc"
+  assert join([], ", ") = "" ∧ join(["a"], ", ") = "a" ∧ join(["a", "b"], ", ") = "a, b"
+
+test "values in texts"
+  name ← "Ada"
+  assert f"{name} is {30 + 6}" = "Ada is 36"
+  assert f"{1 + 1} of {[1, 2]}, {{x}}" = "2 of [1, 2], {x}"
+  assert f"{padStart(f"{7}", 3, '0')}" = "007"
+  assert f"{⟨w: 1, h: 2⟩}" = "⟨w: 1, h: 2⟩"
+  assert f"{(1, "a\"b", 'c', true, ())}" = "(1, \"a\\\"b\", 'c', true, ())"
+  assert f"{[Some("a\n"), None]}" = "[Some(\"a\\n\"), None]"
+  assert f"{'x'}{"y"}" = "xy"
+  assert f"{Group([Box(⟨w: 1, h: 2⟩), Oval(1, 2), Empty])}" = "Group([Box(⟨w: 1, h: 2⟩), Oval(1, 2), Empty])"
+  assert f"" = ""
+
+# ---- arrays
+
+sizes(xs: Array I64) → String ← match xs
+  [] → "none"
+  [1] → "just 1"
+  [a] → f"one: {a}"
+  [a, b] if a = b → "twins"
+  [1, .._, 9] → "from 1 to 9"
+  [first, ..rest] → f"{first} and {rest}"
+
+test sizes
+  "none": [] ⇒ "none"
+  "a literal": [1] ⇒ "just 1"
+  "one": [5] ⇒ "one: 5"
+  "guard": [4, 4] ⇒ "twins"
+  "both ends": [1, 5, 5, 9] ⇒ "from 1 to 9"
+  "rest": [1, 2, 3] ⇒ "1 and [2, 3]"
+
+ends(xs: Array String) → (Array String, Option String) ← match xs
+  [..before, last] → (before, Some(last))
+  [] → ([], None)
+
+test ends
+  "two": ["a", "b"] ⇒ (["a"], Some("b"))
+  "none": [] ⇒ ([], None)
+
+test "arrays"
+  xs ← [3, 1, 2]
+  assert sort(xs) = [1, 2, 3] ∧ xs = [3, 1, 2]
+  assert [1, ..xs, 9, ..[], ..xs] = [1, 3, 1, 2, 9, 3, 1, 2]
+  assert (xs → sort → map(x ↦ x × 2) → filter(x ↦ x > 2)) = [4, 6]
+  assert sortBy(["bb", "a", "ccc", "dd"], w ↦ descending(length(w))) = ["ccc", "bb", "dd", "a"]
+  assert fold(xs, "", (text, x) ↦ f"{text}{x}") = "312"
+  assert enumerate(["a", "b"]) = [(0, "a"), (1, "b")]
+  assert count(xs, x ↦ x > 1) = 2
+  assert xs[0] + xs[2] = 5
+  assert length([[], [1]]) = 2
+
+test "two arrays that grow from the same one"
+  # The first may use the room behind it, the second may not see that.
+  two ← filter([1, 2, 3], x ↦ x < 3)
+  a ← [..two, 10]
+  b ← [..two, 20]
+  c ← [..a, 11]
+  d ← [..a, 21]
+  assert two = [1, 2] ∧ a = [1, 2, 10] ∧ b = [1, 2, 20] ∧ c = [1, 2, 10, 11] ∧ d = [1, 2, 10, 21]
+
+test "groups in the order of the array"
+  groups ← groupBy(["bee", "ant", "bat", "cow", "ape"], w ↦ length(w) // length(w) + (if w < "b" then 0 else 1))
+  assert entries(groups) = [(2, ["bee", "bat", "cow"]), (1, ["ant", "ape"])]
+  assert groups[1] = Some(["ant", "ape"]) ∧ groups[7] = None
+  assert 2 ∈ groups ∧ length(groups) = 2
+
+test "a Dict with many keys"
+  numbers ← map(enumerate(Array.repeat(1000, 0)), ((i, _)) ↦ i)
+  all ← fold(numbers, Dict.empty(), (dict, n) ↦ insert(dict, f"key {remainder(n, 500)}", n))
+  assert length(all) = 500
+  assert get(all, "key 0") = Some(500) ∧ get(all, "key 499") = Some(999) ∧ get(all, "key 500") = None
+  assert entries(all)[3] = ("key 3", 503)
+
+# ---- functions, bindings, layout
+
+twice(f: a → a, x: a) → a ← f(f(x))
+swap((a, b): (a, b)) → (b, a) ← (b, a)
+flip(pair: Pair a b) → Pair b a ← ⟨left: pair.right, right: pair.left⟩
+firstOf(names: Names) → Option String ← match names
+  [first, .._] → Some(first)
+  _ → None
+
+test "functions"
+  step ← 3
+  add ← x ↦ x + step
+  big(n: I64) → Bool ← n > step
+  assert twice(add, 1) = 7 ∧ twice(x ↦ f"{x}!", "a") = "a!!"
+  assert swap((1, "a")) = ("a", 1) ∧ swap(swap((1, "a"))) = (1, "a")
+  assert flip(⟨left: 1, right: "x"⟩) = ⟨left: "x", right: 1⟩
+  assert map([2, 3, 4], big) = [false, false, true]
+  assert map([1, 2], Some) = [Some(1), Some(2)]
+  assert map(["a b", "c"], words) = [["a", "b"], ["c"]]
+  assert firstOf(["x", "y"]) = Some("x")
+  makers ← map([1, 2], n ↦ (x: I64) ↦ x × n + step)
+  assert map(makers, f ↦ f(10)) = [13, 23]
+  (whole, part) ← (7 // 2, 1)
+  assert whole + part = 4 ∧ (5, 6).1 = 6
+
+test "count is a function, also beside a value of this name"
+  count ← 5
+  assert count([1, 2], n ↦ n > 1) + count = 6
+
+sign(n: I64) → String ←
+  if n < 0 then "minus"
+  else if n = 0 then
+    zero ← "ze"
+    f"{zero}ro"
+  else "plus"
+
+kind(n: I64) → String ← match n
+  0 | 2 | 4 → "small and even"
+  -5..=-1 → "a bit below"
+  1..<4 → "small"
+  _ if n > 100 → "large"
+  _ → "other"
+
+test sign
+  "minus": -1 ⇒ "minus"
+  "zero": 0 ⇒ "zero"
+  "plus": 1 ⇒ "plus"
+
+test kind
+  "alternatives": 4 ⇒ "small and even"
+  "range below zero": -5 ⇒ "a bit below"
+  "open range": 3 ⇒ "small"
+  "guard": 101 ⇒ "large"
+  "other": 5 ⇒ "other"
+
+mixed(pair: (Option I64, Bool)) → I64 ← match pair
+  (Some(n), true) → n
+  (Some(_), false) → -1
+  (None, _) → 0
+
+test mixed
+  "both": (Some(5), true) ⇒ 5
+  "false": (Some(5), false) ⇒ -1
+  "none": (None, true) ⇒ 0
+
+half(n: I64) → Result I64 String ← if remainder(n, 2) = 0 then Ok(quotient(n, 2)) else Err(f"{n} is odd")
+
+eighth(n: I64) → Result I64 String ←
+  a ← half(n)?
+  b ← half(a)?
+  Ok(half(b)? + 0)
+
+inside(xs: Array I64) → Result I64 String ←
+  # The ? inside of the function belongs to that function.
+  all ← map(xs, x ↦ Ok(half(x)? + 1))
+  match all
+    [Ok(a), .._] → Ok(a)
+    [Err(why), .._] → Err(f"first: {why}")
+    [] → Ok(half(3)?)
+
+test eighth
+  "good": 24 ⇒ Ok(3)
+  "odd at the second step": 6 ⇒ Err("3 is odd")
+
+test inside
+  "good": [4, 5] ⇒ Ok(3)
+  "bad": [5] ⇒ Err("first: 5 is odd")
+  "outer": [] ⇒ Err("3 is odd")
+
+limit ← 2 + 3
+shapes ← [Circle(limit), Empty]
+start: Pair F64 (Array I64) ← ⟨left: 1, right: []⟩
+
+test "constants"
+  assert limit = 5 ∧ area(shapes[0]) = 75 ∧ start.left = 1.0 ∧ length(start.right) = 0
+
+down(n: I64) → I64 ← if n = 0 then 0 else down(n - 1)
+even(n: I64) → Bool ← if n = 0 then true else odd(n - 1)
+odd(n: I64) → Bool ← if n = 0 then false else even(n - 1)
+deep(n: I64) → I64 ← if n = 0 then 0 else 1 + deep(n - 1)
+
+test "calls in the last place need no stack"
+  assert down(300000) = 0 ∧ even(300000) ∧ deep(10000) = 10000
+
+# ---- properties
+
+property "sorting"
+  for xs: Array I64
+    sorted ← sort(xs)
+    assert length(sorted) = length(xs)
+    assert count(enumerate(sorted), ((i, x)) ↦ i > 0 ∧ sorted[i - 1] > x) = 0
+    assert sort(sorted) = sorted
+
+property "a text comes back from its lines"
+  for parts: Array String, last: Bool
+    clean ← map(parts, p ↦ join(lines(p), ""))
+    assert lines(join(map(clean, c ↦ f"{c}\n"), "")) = clean
+
+property "whole division"
+  for a: I64, b: I64
+    assert b = 0 ∨ b = -1 ∨ (a // b = quotient(a, b) ∨ a // b = quotient(a, b) - 1)
+
+property "every number reads back"
+  for n: I64
+    assert I64.parse(f"{n}") = Ok(n)
+
+property "a value is equal to itself, whatever it is"
+  for value: (Shape, Option (Pair F64 String), Array Bool)
+    assert value = value ∧ f"{value}" = f"{value}"
+    assert contains(groupBy([value.0], v ↦ f"{v}"), f"{value.0}")

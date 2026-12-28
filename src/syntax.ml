@@ -1,0 +1,121 @@
+(* A program as it was written. Names are not looked up and types are not known yet. *)
+
+(* A place in a file, both counted from 1. Columns count characters. *)
+type pos = { file : string; line : int; col : int }
+
+exception Mistake of pos * string
+
+let error pos format = Printf.ksprintf (fun message -> raise (Mistake (pos, message))) format
+
+type typ = { t : typ_desc; tpos : pos }
+
+and typ_desc =
+  | TName of string * typ list (* Array I64, or a: a lowercase name is any type *)
+  | TTuple of typ list
+  | TFun of typ list * typ
+
+type pattern = { p : pattern_desc; ppos : pos }
+
+and pattern_desc =
+  | PAny
+  | PName of string
+  | PInt of int64
+  | PText of string
+  | PRune of int
+  | PBool of bool
+  | PCase of string * pattern list
+  | PTuple of pattern list
+  | PRecord of (string * pattern) list
+  | PArray of pattern list * pattern option * pattern list (* [a, ..rest, z] *)
+  | PRange of int64 option * int64 option (* both ends belong to it *)
+  | POr of pattern list
+
+type compare = Eq | Ne | Lt | Le | Gt | Ge
+type arithmetic = Add | Sub | Mul | Div | FloorDiv
+
+type expr = { e : expr_desc; pos : pos }
+
+and expr_desc =
+  | Int of int64
+  | Float of float
+  | Text of string
+  | Rune of int
+  | Bool of bool
+  | Unit
+  | Format of piece list (* f"..." *)
+  | Name of string (* a value, a function, or a case such as None *)
+  | Member of string * string (* Array.repeat *)
+  | Call of expr * expr list
+  | Field of expr * string
+  | Part of expr * int (* pair.0 *)
+  | Index of expr * expr
+  | Array of item list
+  | Tuple of expr list
+  | Record of expr option * (string * expr) list
+  | Lambda of param list * expr
+  | If of expr * expr * expr
+  | Match of expr * arm list
+  | Let of binding * expr
+  | Arithmetic of arithmetic * expr * expr
+  | Compare of expr * (compare * expr) list (* 1 ≤ n ≤ 9 *)
+  | In of expr * expr
+  | And of expr * expr
+  | Or of expr * expr
+  | Not of expr
+  | Negative of expr
+  | Try of expr
+  | Primitive (* a lone ?, in the library only: the runtime has it *)
+
+and piece = Letters of string | Value of expr
+and item = One of expr | Spread of expr
+and param = { name : pattern; ptype : typ option }
+and arm = { pattern : pattern; guard : expr option; body : expr }
+and binding = { target : pattern; annotation : typ option; value : expr }
+
+type variants = { case : string; parts : typ list; cpos : pos }
+
+type definition =
+  | Function of {
+      name : string; (* total, or Array.map in the library *)
+      params : param list;
+      result : typ;
+      where : (string * typ) list; (* Ord a *)
+      body : expr;
+      pos : pos;
+    }
+  | Constant of { name : string; annotation : typ option; value : expr; pos : pos }
+  | RecordType of { name : string; params : string list; fields : (string * typ) list; pos : pos }
+  | CaseType of { name : string; params : string list; cases : variants list; pos : pos }
+  | Alias of { name : string; params : string list; target : typ; pos : pos }
+  | RowTest of { name : string; rows : row list; pos : pos }
+  | BlockTest of { name : string; body : statement list; pos : pos }
+  | Property of { name : string; draws : (string * typ) list; body : statement list; pos : pos }
+
+and row = { label : string; arguments : expr list; expected : expr; rpos : pos }
+and statement = Assert of expr * pos | Bind of binding
+
+(* ---- texts ---- *)
+
+let utf8 rune =
+  let buffer = Buffer.create 4 in
+  Buffer.add_utf_8_uchar buffer (Uchar.of_int rune);
+  Buffer.contents buffer
+
+(* A text as it stands in a program. *)
+let quoted ?(mark = '"') text =
+  let buffer = Buffer.create (String.length text + 2) in
+  Buffer.add_char buffer mark;
+  String.iter
+    (fun c ->
+      match c with
+      | '\n' -> Buffer.add_string buffer "\\n"
+      | '\t' -> Buffer.add_string buffer "\\t"
+      | '\r' -> Buffer.add_string buffer "\\r"
+      | '\\' -> Buffer.add_string buffer "\\\\"
+      | c when c = mark ->
+          Buffer.add_char buffer '\\';
+          Buffer.add_char buffer c
+      | c -> Buffer.add_char buffer c)
+    text;
+  Buffer.add_char buffer mark;
+  Buffer.contents buffer

@@ -1,0 +1,19 @@
+(executables
+ (names suite random_programs)
+ (libraries tessera unix))
+
+(rule
+ (alias runtest)
+ (deps
+  (glob_files *.tes)
+  (glob_files *.txt)
+  (glob_files ../examples/*)
+  ../backend/target/release/tessera-object
+  ../backend/target/release/libtessera_runtime.a)
+ (action
+  (setenv
+   TESSERA_BACKEND
+   ../backend/target/release
+   (progn
+    (run ./suite.exe)
+    (run ./random_programs.exe 1 60)))))

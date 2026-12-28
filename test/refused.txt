@@ -1,0 +1,239 @@
+== a type that does not fit
+f(n: I64) → String ← n
+-- 1:22: expected String, got I64
+
+== the wrong argument
+f(n: I64) → I64 ← n
+a ← f("x")
+-- 2:7: expected I64, got String
+
+== decimals and whole numbers
+f(n: I64, x: F64) → F64 ← n × x
+-- 1:31: I64 and F64 do not mix; write F64.from(...) around the I64
+
+== a decimal for a whole number
+f(x: F64) → I64 ← x
+-- 1:19: expected I64, got F64; choose round, floor, ceiling or truncate
+
+== + on texts
+f(a: String) → String ← a + a
+-- 1:27: + adds numbers; to join texts write f"{a}{b}". It does not work for String
+
+== a match that forgets a case
+type Shape ← Circle(I64) | Box(I64, I64) | Empty
+f(s: Shape) → I64 ← match s
+  Circle(r) → r
+  Empty → 0
+-- 2:21: this does not cover every case, such as Box(_, _)
+
+== a match that forgets a number
+f(n: I64) → I64 ← match n
+  0 → 1
+  2..=9 → 2
+  -9223372036854775808..<0 → 3
+-- 1:19: this does not cover every case, such as 1
+
+== a match that forgets an array
+f(xs: Array I64) → I64 ← match xs
+  [] → 0
+  [_, _, .._] → 2
+-- 1:26: this does not cover every case, such as [_]
+
+== a match that forgets longer arrays
+f(xs: Array I64) → I64 ← match xs
+  [] → 0
+  [a] → a
+-- 1:26: this does not cover every case, such as [_, _, ..]
+
+== a match that forgets a pair
+f(pair: (Bool, Option I64)) → I64 ← match pair
+  (true, _) → 0
+  (false, Some(n)) → n
+-- 1:37: this does not cover every case, such as (false, None)
+
+== a guard covers nothing
+f(n: I64) → I64 ← match n
+  x if x > 0 → 1
+  x if x ≤ 0 → 2
+-- 1:19: this does not cover every case, such as _
+
+== a text needs a last case
+f(t: String) → I64 ← match t
+  "a" → 1
+-- 1:22: this does not cover every case, such as any other text
+
+== a parameter that does not always fit
+f(Some(n): Option I64) → I64 ← n
+-- 1:3: this does not cover every case, such as None
+
+== a known name in a pattern
+f(x: Option I64, limit: I64) → Bool ← match x
+  Some(limit) → true
+  _ → false
+-- 2:8: limit already has a value here. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
+
+== a constant in a pattern
+limit ← 5
+f(x: I64) → Bool ← match x
+  limit → true
+-- 3:3: limit is a constant. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
+
+== the matched name may come again
+f(x: Option I64) → I64 ← match x
+  Some(x) → x
+  None → 0
+-- good
+
+== a binding with a known name
+f(x: I64) → I64 ←
+  x ← 2
+  x
+-- 2:3: x already has a value here; take another name
+
+== a missing field
+type Size ← ⟨w: I64, h: I64⟩
+a: Size ← ⟨w: 1⟩
+-- 2:11: the field h of Size is missing
+
+== a field that is not there
+type Size ← ⟨w: I64, h: I64⟩
+f(s: Size) → I64 ← s.width
+-- 2:21: Size has no field width, only w, h
+
+== too many fields
+type Size ← ⟨w: I64, h: I64⟩
+f(s: Size) → Size ← ⟨..s, d: 1⟩
+-- 2:30: Size has no field d
+
+== two record types with the same fields
+type Size ← ⟨w: I64, h: I64⟩
+type Move ← ⟨w: I64, h: I64⟩
+a ← ⟨w: 1, h: 2⟩
+-- 3:5: Move and Size have these fields; say which one is meant
+
+== record types are not mixed up
+type Size ← ⟨w: I64, h: I64⟩
+type Move ← ⟨w: I64, h: I64⟩
+f(s: Size) → Move ← s
+-- 3:21: expected Move, got Size
+
+== the copied record stands first
+type Size ← ⟨w: I64, h: I64⟩
+f(s: Size) → Size ← ⟨w: 1, ..s⟩
+-- 2:21: the record that is copied stands first, as in ⟨..old, name: 1⟩
+
+== no such function
+a ← lenght([1])
+-- 1:5: there is no function lenght
+
+== a function for another type
+a ← trimmed("x")
+b ← groupBy("x", c ↦ c)
+-- 1:5: there is no function trimmed
+-- 2:5: there is no groupBy for String, only for Array
+
+== a function that needs an order
+f(xs: Array a) → Array a ← sort(xs)
+-- 1:28: sort needs 'where Ord a' in the signature
+
+== an order that is missing
+type Size ← ⟨w: I64, h: I64⟩
+f(xs: Array Size) → Array Size ← sort(xs)
+-- 2:34: sort does not work for Size
+
+== decimals are no keys
+f(xs: Array F64) → I64 ← length(groupBy(xs, x ↦ x))
+-- 1:33: groupBy does not work for F64
+
+== functions cannot be compared
+f(g: I64 → I64) → Bool ← g = g
+-- 1:28: = does not work for I64 → I64
+
+== a Result in place of its value
+f(t: String) → I64 ← I64.parse(t)
+-- 1:22: expected I64, got Result I64 NumberError; take the value out of the Result with match or ?
+
+== ? without a caller for the error
+f(t: String) → I64 ← I64.parse(t)?
+-- 1:34: ? hands on an error of type NumberError, but this function returns I64
+
+== two kinds of errors
+f(t: String) → Result I64 String ← Ok(I64.parse(t)?)
+-- 1:51: ? hands on an error of type NumberError, but this function returns Result I64 String
+
+== an if without an else
+f(n: I64) → I64 ← if n > 0 then 1
+-- 2:1: this if has no else
+
+== a block without a value
+f(n: I64) → I64 ←
+  a ← n
+-- 2:7: a block ends with its value, not with a binding
+
+== a value that nobody uses
+f(n: I64) → I64 ←
+  n + 1
+  n
+-- 2:5: nobody uses this value; only the last line of a block gives one
+
+== a constant that needs itself
+a ← b + 1
+b ← a
+-- 1:1: the constant a needs its own value
+-- 2:1: the constant b needs its own value
+
+== twice the same name
+f(n: I64) → I64 ← n
+f(n: I64) → I64 ← n
+-- 2:1: f is defined twice
+
+== && is not and
+f(a: Bool) → Bool ← a && a
+-- 1:23: unexpected &, write ∧ or and
+
+== a number that is too large
+a ← 9223372036854775808
+-- 1:5: 9223372036854775808 does not fit into an I64
+
+== an open text
+a ← "abc
+-- 1:5: this text has no closing "
+
+== a tab
+f(n: I64) → I64 ←
+	n
+-- 2:1: indent with spaces, not with a tab
+
+== the wrong number of arguments
+f(n: I64) → I64 ← n
+a ← f(1, 2)
+-- 2:5: f takes 1 arguments, not 2
+
+== an unknown type
+f(n: Int) → I64 ← 1
+-- 1:6: there is no type Int
+
+== several mistakes at once
+f(n: I64) → String ← n
+g(n: I64) → I64 ← n
+h(n: I64) → Bool ← n
+-- 1:22: expected String, got I64
+-- 3:20: expected Bool, got I64
+
+== left out of the trial: effects
+main() → Unit
+  uses stdout
+  ← ()
+-- 2:3: 'uses' is not part of the trial
+
+== left out of the trial: use
+use std.fs
+-- 1:1: 'use' is not part of the trial
+
+== left out of the trial: is
+f(x: Option I64) → Bool ← x is Some(_)
+-- 1:29: 'is' is not part of the trial, use match
+
+== left out of the trial: helpers without types
+f(x) → I64 ← 1
+-- 1:3: give this parameter a type; leaving it out is not part of the trial

@@ -1,0 +1,51 @@
+## One sighting per line: bird, place, count.
+type Sighting ← ⟨bird: String, place: String, count: I64⟩
+## The lines read so far.
+type Read ← ⟨good: Array Sighting, problems: Array String⟩
+
+limit ← 500
+places ← ["marsh", "lake", "forest"]
+
+parseCount(word: String) → Result I64 String ←
+  match I64.parse(word)
+    Ok(n) if 1 ≤ n ≤ limit → Ok(n)
+    Ok(n) → Err(f"{n} is not in 1 to {limit}")
+    Err(_) → Err(f"\"{word}\" is not a number")
+
+parseLine(line: String) → Result Sighting String ←
+  match words(line)
+    [bird, place, word] →
+      count ← parseCount(word)?
+      if place ∈ places then Ok(⟨bird, place, count⟩)
+      else Err(f"unknown place {place}")
+    found → Err(f"expected 3 words, got {length(found)}")
+
+readLine(state: Read, (index, line): (I64, String)) → Read ←
+  if isBlank(line) then state
+  else
+    match parseLine(line)
+      Ok(row) → ⟨..state, good: [..state.good, row]⟩
+      Err(why) → ⟨..state, problems: [..state.problems, f"line {index + 1}: {why}"]⟩
+
+birdRow((bird, rows): (String, Array Sighting)) → String ←
+  total ← sum(map(rows, r ↦ r.count))
+  mean ← formatFixed(total ÷ length(rows), 1)
+  f"{padEnd(bird, 8, ' ')}{padStart(f"{total}", 5, ' ')}{padStart(mean, 7, ' ')}"
+
+main(input: String) → String ←
+  read ← fold(enumerate(lines(input)), ⟨good: [], problems: []⟩, readLine)
+  # Most sightings first, then by name.
+  sorted ← read.good
+    → groupBy(r ↦ r.bird)
+    → entries
+    → sortBy(((bird, rows)) ↦ (descending(length(rows)), bird))
+  join(["bird    total   mean", ..map(sorted, birdRow), ..read.problems], "\n")
+
+test parseLine
+  "good": "heron marsh 4" ⇒ Ok(⟨bird: "heron", place: "marsh", count: 4⟩)
+  "short": "heron marsh" ⇒ Err("expected 3 words, got 2")
+
+property "each line that is not blank is counted or reported"
+  for input: String
+    read ← fold(enumerate(lines(input)), ⟨good: [], problems: []⟩, readLine)
+    assert length(read.good) + length(read.problems) = count(lines(input), l ↦ ¬isBlank(l))

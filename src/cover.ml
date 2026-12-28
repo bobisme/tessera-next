@@ -1,0 +1,127 @@
+(* Does a match cover every case? If not, an example of what is missing.
+
+   The usual way (Maranget, "Warnings for pattern matching"): look at the first column, split it into the kinds of values
+   that the patterns tell apart, and go on with the parts of each kind. *)
+
+open Types
+open Typed
+
+type kind =
+  | KCase of int
+  | KProduct
+  | KBetween of int64 * int64
+  | KText of string option (* None: any other text *)
+  | KLength of int * bool (* true: this length or a longer one *)
+
+let any ty = { p = PAny; pty = ty }
+
+let rec repeat n x = if n <= 0 then [] else x :: repeat (n - 1) x
+
+let rec flatten pattern = match pattern.p with POr parts -> List.concat_map flatten parts | _ -> [ pattern ]
+
+(* The kinds of values of this type, each with the types of its parts. *)
+let kinds table ty column =
+  let patterns = List.concat_map flatten column in
+  let numbers low high =
+    let starts =
+      List.concat_map
+        (fun pattern ->
+          let ends a b = a :: (if b < high then [ Int64.succ b ] else []) in
+          match pattern.p with PInt n -> ends n n | PRange (a, b) -> ends a b | _ -> [])
+        patterns
+    in
+    let rec go = function
+      | a :: (b :: _ as rest) -> (KBetween (a, Int64.pred b), []) :: go rest
+      | [ a ] -> [ (KBetween (a, high), []) ]
+      | [] -> []
+    in
+    go (List.sort_uniq Int64.compare (low :: List.filter (fun n -> n > low) starts))
+  in
+  match look ty with
+  | Con ("Bool", _) -> [ (KCase 0, []); (KCase 1, []) ]
+  | Con ("I64", _) -> numbers Int64.min_int Int64.max_int
+  | Con ("Rune", _) -> numbers 0L 0x10FFFFL
+  | Con ("String", _) ->
+      let texts = List.filter_map (fun pattern -> match pattern.p with PText t -> Some t | _ -> None) patterns in
+      List.map (fun t -> (KText (Some t), [])) (List.sort_uniq compare texts) @ [ (KText None, []) ]
+  | Con ("Array", [ item ]) ->
+      let size pattern = match pattern.p with PArray (a, _, b) -> List.length a + List.length b | _ -> 0 in
+      let longest = List.fold_left (fun n pattern -> max n (size pattern)) 0 patterns + 1 in
+      List.init (longest + 1) (fun n -> (KLength (n, n = longest), repeat n item))
+  | Con (name, parts) -> (
+      match shape table name parts with
+      | Cases cases -> List.mapi (fun tag (_, parts) -> (KCase tag, parts)) cases
+      | Record fields -> [ (KProduct, List.map snd fields) ]
+      | Basic -> [ (KProduct, []) ])
+  | Tuple parts -> [ (KProduct, parts) ]
+  | _ -> [ (KProduct, []) ]
+
+(* The patterns for the parts, if this pattern fits values of this kind. *)
+let specialize kind parts pattern =
+  let fits test = if test then Some [] else None in
+  match (pattern.p, kind) with
+  | (PAny | PName _), _ -> Some (List.map any parts)
+  | PCase (tag, inner), KCase wanted -> if tag = wanted then Some inner else None
+  | PProduct inner, KProduct -> Some inner
+  | PInt n, KBetween (a, b) -> fits (n = a && n = b)
+  | PRange (low, high), KBetween (a, b) -> fits (low <= a && b <= high)
+  | PText t, KText wanted -> fits (Some t = wanted)
+  | PArray (before, rest, after), KLength (n, more) ->
+      let size = List.length before + List.length after in
+      if size = n && ((not more) || rest <> None) then Some (before @ after)
+      else if size < n && rest <> None then Some (before @ List.filteri (fun i _ -> i < n - size) (List.map any parts) @ after)
+      else None
+  | _ -> None
+
+let describe table ty kind parts =
+  let inside = function [] -> "" | parts -> "(" ^ String.concat ", " parts ^ ")" in
+  match kind with
+  | KBetween (a, _) when look ty = rune -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int (max a 32L)))
+  | KBetween (a, b) -> if a = Int64.min_int then Int64.to_string b else Int64.to_string a
+  | KText (Some t) -> Syntax.quoted t
+  | KText None -> "any other text"
+  | KLength (_, more) -> "[" ^ String.concat ", " (parts @ if more then [ ".." ] else []) ^ "]"
+  | KCase tag -> (
+      match look ty with
+      | Con ("Bool", _) -> if tag = 1 then "true" else "false"
+      | Con (name, arguments) -> (
+          match shape table name arguments with Cases cases -> fst (List.nth cases tag) ^ inside parts | _ -> "_")
+      | _ -> "_")
+  | KProduct -> (
+      match look ty with
+      | Con (name, arguments) -> (
+          match shape table name arguments with
+          | Record fields -> "⟨" ^ String.concat ", " (List.map2 (fun (field, _) part -> field ^ ": " ^ part) fields parts) ^ "⟩"
+          | _ -> "_")
+      | Tuple _ -> inside parts
+      | _ -> "_")
+
+(* One value for each column that no row fits. *)
+let rec missing table types rows =
+  match types with
+  | [] -> if rows = [] then Some [] else None
+  | ty :: others ->
+      let rows = List.concat_map (fun row -> List.map (fun first -> first :: List.tl row) (flatten (List.hd row))) rows in
+      let column = List.map List.hd rows in
+      if List.for_all (fun pattern -> match pattern.p with PAny | PName _ -> true | _ -> false) column then
+        Option.map (fun rest -> "_" :: rest) (missing table others (List.map List.tl rows))
+      else
+        List.find_map
+          (fun (kind, parts) ->
+            let rows =
+              List.filter_map
+                (fun row -> Option.map (fun inner -> inner @ List.tl row) (specialize kind parts (List.hd row)))
+                rows
+            in
+            let split found =
+              let n = List.length parts in
+              let mine = List.filteri (fun i _ -> i < n) found and rest = List.filteri (fun i _ -> i >= n) found in
+              describe table ty kind mine :: rest
+            in
+            Option.map split (missing table (parts @ others) rows))
+          (kinds table ty column)
+
+let check table pos ty patterns =
+  match missing table [ ty ] (List.map (fun pattern -> [ pattern ]) patterns) with
+  | Some (example :: _) -> Syntax.error pos "this does not cover every case, such as %s" example
+  | _ -> ()

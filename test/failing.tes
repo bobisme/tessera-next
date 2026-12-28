@@ -1,0 +1,19 @@
+# Tests that fail, to see what is said about it.
+
+double(n: I64) → I64 ← n × 2
+
+test double
+  "good": 2 ⇒ 4
+  "bad": 2 ⇒ 5
+
+test "a block"
+  assert double(1) = 2
+  assert double(1) + 1 = 4
+  assert double(1) = 7
+
+test "a condition"
+  assert double(1) > 5
+
+property "never above 100"
+  for n: I64, word: String
+    assert n ≤ 100

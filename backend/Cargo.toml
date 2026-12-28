@@ -1,0 +1,11 @@
+[workspace]
+members = ["object", "runtime"]
+resolver = "3"
+
+[profile.release]
+panic = "abort"
+debug = false
+
+[profile.release.package.tessera-runtime]
+opt-level = 3
+codegen-units = 1

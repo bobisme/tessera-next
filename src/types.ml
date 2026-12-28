@@ -1,0 +1,124 @@
+(* Types, and how two of them are made equal. *)
+
+type ty =
+  | Con of string * ty list (* I64, Array a, a type of the program *)
+  | Tuple of ty list
+  | Fun of ty list * ty
+  | Var of string (* the a in a signature: any type, but always the same one *)
+  | Unknown of unknown (* to be found out *)
+
+and unknown = { id : int; mutable known : ty option }
+
+let i64 = Con ("I64", [])
+let f64 = Con ("F64", [])
+let bool = Con ("Bool", [])
+let rune = Con ("Rune", [])
+let string = Con ("String", [])
+let unit = Con ("Unit", [])
+let array item = Con ("Array", [ item ])
+let result good bad = Con ("Result", [ good; bad ])
+let option item = Con ("Option", [ item ])
+
+let count = ref 0
+
+let fresh () =
+  incr count;
+  Unknown { id = !count; known = None }
+
+(* What is known so far, at the top. *)
+let rec look ty =
+  match ty with
+  | Unknown ({ known = Some ty; _ } as u) ->
+      let ty = look ty in
+      u.known <- Some ty;
+      ty
+  | _ -> ty
+
+let rec substitute vars ty =
+  match look ty with
+  | Con (name, parts) -> Con (name, List.map (substitute vars) parts)
+  | Tuple parts -> Tuple (List.map (substitute vars) parts)
+  | Fun (params, result) -> Fun (List.map (substitute vars) params, substitute vars result)
+  | Var name as ty -> ( match List.assoc_opt name vars with Some ty -> ty | None -> ty)
+  | Unknown _ as ty -> ty
+
+let rec show ty =
+  match look ty with
+  | Con (name, []) | Var name -> name
+  | Con (name, parts) -> String.concat " " (name :: List.map show_part parts)
+  | Tuple parts -> "(" ^ String.concat ", " (List.map show parts) ^ ")"
+  | Fun ([ one ], result) when (match look one with Tuple _ | Fun _ -> false | _ -> true) -> show one ^ " → " ^ show_part result
+  | Fun (params, result) -> "(" ^ String.concat ", " (List.map show params) ^ ") → " ^ show_part result
+  | Unknown _ -> "_"
+
+and show_part ty =
+  match look ty with Con (_, _ :: _) | Fun _ -> "(" ^ show ty ^ ")" | _ -> show ty
+
+let rec contains u ty =
+  match look ty with
+  | Unknown other -> other == u
+  | Con (_, parts) | Tuple parts -> List.exists (contains u) parts
+  | Fun (params, result) -> List.exists (contains u) (result :: params)
+  | Var _ -> false
+
+let rec unify a b =
+  match (look a, look b) with
+  | Unknown u, Unknown v when u == v -> true
+  | Unknown u, other | other, Unknown u ->
+      (not (contains u other))
+      && (u.known <- Some other;
+          true)
+  | Con (a, xs), Con (b, ys) -> a = b && List.length xs = List.length ys && List.for_all2 unify xs ys
+  | Tuple xs, Tuple ys -> List.length xs = List.length ys && List.for_all2 unify xs ys
+  | Fun (xs, x), Fun (ys, y) -> List.length xs = List.length ys && List.for_all2 unify xs ys && unify x y
+  | Var a, Var b -> a = b
+  | _ -> false
+
+(* The types that a program declares, with those of the library. *)
+type shape =
+  | Record of (string * ty) list
+  | Cases of (string * ty list) list
+  | Basic (* the runtime knows it *)
+
+type declared = { params : string list; shape : shape }
+type table = (string, declared) Hashtbl.t
+
+let shape (table : table) name arguments =
+  match Hashtbl.find_opt table name with
+  | None -> Basic
+  | Some { params; shape } -> (
+      let vars = List.combine params arguments in
+      match shape with
+      | Basic -> Basic
+      | Record fields -> Record (List.map (fun (name, ty) -> (name, substitute vars ty)) fields)
+      | Cases cases -> Cases (List.map (fun (name, parts) -> (name, List.map (substitute vars) parts)) cases))
+
+(* Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... *)
+let rec belongs table given group ty =
+  let all = List.for_all (belongs table given group) in
+  let rec comparable seen ty ~key =
+    match look ty with
+    | Fun _ -> false
+    | Var name -> List.exists (fun (g, v) -> v = name && (g = "Key" || not key)) given
+    | Unknown _ -> true
+    | Tuple parts -> List.for_all (comparable seen ~key) parts
+    | Con ("F64", _) -> not key
+    | Con (name, parts) -> (
+        List.mem ty seen
+        || List.for_all (comparable seen ~key) parts
+           &&
+           let seen = ty :: seen in
+           match shape table name parts with
+           | Basic -> true
+           | Record fields -> List.for_all (fun (_, ty) -> comparable seen ~key ty) fields
+           | Cases cases -> List.for_all (fun (_, parts) -> List.for_all (comparable seen ~key) parts) cases)
+  in
+  match (group, look ty) with
+  | "Eq", _ -> comparable [] ty ~key:false
+  | "Key", _ -> comparable [] ty ~key:true
+  | _, Var name -> List.mem (group, name) given
+  | _, Unknown _ -> true
+  | "Num", Con (("I64" | "F64"), _) -> true
+  | "Ord", Con (("I64" | "F64" | "String" | "Rune"), _) -> true
+  | "Ord", Con ("Descending", parts) | "Ord", Tuple parts -> all parts
+  | _ -> false

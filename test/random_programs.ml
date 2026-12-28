@@ -1,0 +1,226 @@
+(* Random programs, run as native programs and in the evaluator. Both have to give the same text, or stop with the same
+   message.
+
+   random_programs SEED COUNT. Each program holds 40 functions; the input says which one runs. *)
+
+open Tessera
+
+type ty = Num | Dec | Str | Boo | Arr of ty | Opt of ty | Pair of ty * ty | Rec
+
+let rec name = function
+  | Num -> "I64"
+  | Dec -> "F64"
+  | Str -> "String"
+  | Boo -> "Bool"
+  | Arr t -> "Array (" ^ name t ^ ")"
+  | Opt t -> "Option (" ^ name t ^ ")"
+  | Pair (a, b) -> "(" ^ name a ^ ", " ^ name b ^ ")"
+  | Rec -> "Item"
+
+let pick options = List.nth options (Random.int (List.length options))
+let next = ref 0
+
+let fresh () =
+  incr next;
+  Printf.sprintf "x%d" !next
+
+let rec some_type depth =
+  if depth = 0 then pick [ Num; Num; Dec; Str; Boo; Rec ]
+  else pick [ Num; Num; Str; Boo; Dec; Rec; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
+
+let number () =
+  pick [ string_of_int (Random.int 10); string_of_int (Random.int 200 - 100); "9223372036854775807"; "-9223372036854775808"; "4294967296"; "-1"; "0" ]
+
+(* An expression of this type, made of the names in `scope`. `functions`: those that were made before. *)
+let rec make scope functions depth ty =
+  let go = make scope functions (depth - 1) in
+  let sub scope = make scope functions (depth - 1) in
+  let names = List.filter_map (fun (name, t) -> if t = ty then Some name else None) scope in
+  let leaf () =
+    if names <> [] && Random.int 3 > 0 then pick names
+    else
+      match ty with
+      | Num -> number ()
+      | Dec -> pick [ "0.5"; "2.0"; "-1.25"; "1e300"; "0.1"; "3.0" ]
+      | Str -> pick [ "\"\""; "\"a\""; "\"b c\""; "\"é日\""; "\" x\\n\""; "\"12\"" ]
+      | Boo -> pick [ "true"; "false" ]
+      | Arr _ -> "[]"
+      | Opt _ -> "None"
+      | Pair (a, b) -> Printf.sprintf "(%s, %s)" (sub scope a) (sub scope b)
+      | Rec -> Printf.sprintf "⟨n: %s, t: \"r\"⟩" (number ())
+  in
+  if depth <= 0 then match ty with Pair (a, b) -> Printf.sprintf "(%s, %s)" (make scope functions 0 a) (make scope functions 0 b) | _ -> leaf ()
+  else
+    let x = fresh () in
+    let calls = List.filter (fun (_, _, result) -> result = ty) functions in
+    let general =
+      [
+        leaf;
+        (fun () -> Printf.sprintf "(if %s then %s else %s)" (go Boo) (go ty) (go ty));
+        (fun () ->
+          let t = some_type 1 in
+          Printf.sprintf "(match %s\n    Some(%s) → %s\n    None → %s)" (typed (go (Opt t)) (Opt t)) x (sub ((x, t) :: scope) ty) (go ty));
+        (fun () ->
+          let t = some_type 1 in
+          let y = fresh () in
+          Printf.sprintf "(match %s\n    [%s, ..%s] → %s\n    _ → %s)" (typed (go (Arr t)) (Arr t)) x y (sub ((x, t) :: (y, Arr t) :: scope) ty) (go ty));
+        (fun () ->
+          if calls = [] then leaf ()
+          else
+            let f, params, _ = pick calls in
+            Printf.sprintf "%s(%s)" f (String.concat ", " (List.map go params)));
+        (fun () ->
+          let t = some_type 1 in
+          Printf.sprintf "swapped((%s, %s)).0" (typed (go t) t) (typed (go ty) ty));
+      ]
+    in
+    let own =
+      match ty with
+      | Num ->
+          [
+            (fun () -> Printf.sprintf "(%s %s %s)" (go Num) (pick [ "+"; "-"; "×"; "//" ]) (go Num));
+            (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "quotient"; "remainder" ]) (go Num) (go Num));
+            (fun () -> Printf.sprintf "length(%s)" (go Str));
+            (fun () -> Printf.sprintf "sum(%s)" (typed (go (Arr Num)) (Arr Num)));
+            (fun () -> Printf.sprintf "fold(%s, %s, (%s, y%s) ↦ %s)" (typed (go (Arr Num)) (Arr Num)) (go Num) x x (sub ((x, Num) :: ("y" ^ x, Num) :: scope) Num));
+            (fun () -> Printf.sprintf "%s.n" (typed (go Rec) Rec));
+            (fun () -> Printf.sprintf "(-(%s))" (go Num));
+            (fun () -> Printf.sprintf "%s[%d]" (typed (go (Arr Num)) (Arr Num)) (Random.int 3));
+          ]
+      | Dec ->
+          [
+            (fun () -> Printf.sprintf "(%s %s %s)" (typed (go Dec) Dec) (pick [ "+"; "-"; "×"; "÷" ]) (typed (go Dec) Dec));
+            (fun () -> Printf.sprintf "(%s ÷ %s)" (typed (go Num) Num) (typed (go Num) Num));
+            (fun () -> Printf.sprintf "F64.from(%s)" (go Num));
+          ]
+      | Str ->
+          [
+            (fun () -> Printf.sprintf "f\"{%s}-{%s}\"" (flat go Str) (flat go (some_type 1)));
+            (fun () -> Printf.sprintf "f\"{%s}\"" (flat go (some_type 2)));
+            (fun () -> Printf.sprintf "padStart(%s, %d, '.')" (go Str) (Random.int 9));
+            (fun () -> Printf.sprintf "join(%s, \"+\")" (typed (go (Arr Str)) (Arr Str)));
+            (fun () -> Printf.sprintf "formatFixed(%s, %d)" (typed (go Dec) Dec) (Random.int 4));
+          ]
+      | Boo ->
+          [
+            (fun () -> Printf.sprintf "(%s %s %s)" (typed (go Num) Num) (pick [ "<"; "≤"; ">"; "≥"; "="; "≠" ]) (typed (go Num) Num));
+            (fun () -> Printf.sprintf "(%s %s %s)" (typed (go Dec) Dec) (pick [ "<"; "≤"; ">"; "≥"; "="; "≠" ]) (typed (go Dec) Dec));
+            (fun () ->
+              let t = some_type 2 in
+              Printf.sprintf "(%s = %s)" (typed (go t) t) (typed (go t) t));
+            (fun () -> Printf.sprintf "(%s ∧ %s)" (go Boo) (go Boo));
+            (fun () -> Printf.sprintf "(%s ∨ %s)" (go Boo) (go Boo));
+            (fun () -> Printf.sprintf "(¬%s)" (go Boo));
+            (fun () -> Printf.sprintf "(%s < %s)" (typed (go Str) Str) (typed (go Str) Str));
+            (fun () -> Printf.sprintf "(%s ∈ %s)" (typed (go Num) Num) (typed (go (Arr Num)) (Arr Num)));
+          ]
+      | Arr t ->
+          [
+            (fun () -> Printf.sprintf "[%s, ..%s]" (go t) (go ty));
+            (fun () -> Printf.sprintf "[..%s, %s]" (go ty) (go t));
+            (fun () -> Printf.sprintf "[%s, %s]" (go t) (go t));
+            (fun () ->
+              let from = some_type 1 in
+              Printf.sprintf "map(%s, %s ↦ %s)" (typed (go (Arr from)) (Arr from)) x (sub ((x, from) :: scope) t));
+            (fun () -> Printf.sprintf "filter(%s, %s ↦ %s)" (typed (go ty) ty) x (sub ((x, t) :: scope) Boo));
+            (fun () -> Printf.sprintf "sortBy(%s, %s ↦ (%s, descending(%s)))" (typed (go ty) ty) x (sub ((x, t) :: scope) Num) (typed (sub ((x, t) :: scope) Str) Str));
+          ]
+      | Opt t -> [ (fun () -> Printf.sprintf "Some(%s)" (go t)) ]
+      | Pair (a, b) -> [ (fun () -> Printf.sprintf "(%s, %s)" (go a) (go b)) ]
+      | Rec -> [ (fun () -> Printf.sprintf "⟨n: %s, t: %s⟩" (go Num) (go Str)); (fun () -> Printf.sprintf "⟨..%s, t: %s⟩" (typed (go Rec) Rec) (go Str)) ]
+    in
+    (pick (own @ own @ general)) ()
+
+(* A value says its type, where the place does not: by a function that only hands it on. *)
+and typed value ty =
+  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | _ -> "" in
+  if what <> "" then Printf.sprintf "%s(%s)" what value
+  else Printf.sprintf "((v: %s) ↦ v)(%s)" (name ty) value
+
+(* A value in a text has to stand on one line. *)
+and flat go ty =
+  let rec try_ n =
+    let value = typed (go ty) ty in
+    if not (String.contains value '\n') then value else if n = 0 then "\"long\"" else try_ (n - 1)
+  in
+  try_ 20
+
+let head =
+  "type Item ← ⟨n: I64, t: String⟩\nnum(x: I64) → I64 ← x\ndec(x: F64) → F64 ← x\nstr(x: String) → String ← x\n\
+   boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n"
+
+let program size =
+  let rec go i functions lines =
+    if i = size then (functions, List.rev lines)
+    else
+      let params = List.init (Random.int 3) (fun _ -> some_type 1) in
+      let result = some_type 2 in
+      let scope = List.map (fun t -> (fresh (), t)) params in
+      let body = make scope functions 4 result in
+      let f = Printf.sprintf "f%d" i in
+      let line =
+        Printf.sprintf "%s(%s) → %s ←\n  %s" f
+          (String.concat ", " (List.map (fun (x, t) -> x ^ ": " ^ name t) scope))
+          (name result) body
+      in
+      go (i + 1) ((f, params, result) :: functions) (line :: lines)
+  in
+  let functions, lines = go 0 [] [] in
+  let cases =
+    List.mapi
+      (fun i (f, params, _) ->
+        let call = Printf.sprintf "%s(%s)" f (String.concat ", " (List.map (make [] [] 1) params)) in
+        Printf.sprintf "  \"%d\" →\n    value ← %s\n    f\"{value}\"" i call)
+      (List.rev functions)
+  in
+  let main = "main(input: String) → String ← match input\n" ^ String.concat "\n" cases ^ "\n  _ → \"none\"" in
+  head ^ String.concat "\n" lines ^ "\n" ^ main ^ "\n"
+
+let folder = Filename.temp_dir "tessera-random" ""
+
+(* The exit code: 0 if both agree on all functions, and how many of them stopped. *)
+let one seed size =
+  Random.init seed;
+  let text = program size in
+  let base = Filename.concat folder (string_of_int seed) in
+  let bad why =
+    let kept = Printf.sprintf "/tmp/tessera-random-%d.tes" seed in
+    Build.write_file kept text;
+    Printf.printf "seed %d: %s\n  the program is in %s\n%!" seed why kept;
+    1
+  in
+  match Check.program (Parser.program "random.tes" text) with
+  | exception Syntax.Mistake (pos, message) -> bad (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
+  | Error ((pos, message) :: _) -> bad (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
+  | Error [] -> assert false
+  | Ok program -> (
+      match Build.link (Lower.run program) base with
+      | exception Build.Failed why -> bad why
+      | () ->
+          let differs input =
+            let a = Eval.run_main program input and b = Build.execute ~input base [] in
+            if a = b then None
+            else
+              let show (o : Eval.outcome) = Printf.sprintf "%S %S code %d" o.out o.err o.code in
+              Some (Printf.sprintf "input %s\n  evaluator: %s\n  native:    %s" input (show a) (show b))
+          in
+          let result = match List.find_map differs (List.init size string_of_int) with None -> 0 | Some why -> bad why in
+          Sys.remove base;
+          result)
+
+let () =
+  let first = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
+  let size = 40 in
+  let at_once = 16 in
+  let failed = ref 0 in
+  let wait () = match Unix.wait () with _, Unix.WEXITED 0 -> () | _ -> incr failed in
+  for i = 0 to count - 1 do
+    if i >= at_once then wait ();
+    flush_all ();
+    if Unix.fork () = 0 then Unix._exit (one (first + i) size)
+  done;
+  for _ = 1 to min count at_once do wait () done;
+  Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
+  Sys.rmdir folder;
+  Printf.printf "random programs: %d of %d agree, %d functions each\n" (count - !failed) count size;
+  if !failed > 0 then exit 1

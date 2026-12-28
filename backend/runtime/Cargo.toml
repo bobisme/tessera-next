@@ -1,0 +1,13 @@
+[package]
+name = "tessera-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+test = false
+doctest = false
+
+[dependencies]
+libc = { version = "0.2", default-features = false }

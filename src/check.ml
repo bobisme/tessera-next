@@ -1,0 +1,816 @@
+(* Finds the names, works out the types and refuses what does not fit.
+
+   One function does the work, `expr env want e`: `want` is the type that is wanted at this place, or an unknown one. Going
+   from left to right, the type of the first argument is known when the name of a function is looked up. *)
+
+open Types
+open Syntax
+module T = Typed
+
+type signature = {
+  id : string;
+  tparams : string list;
+  ptypes : ty list;
+  result : ty;
+  where : (string * string) list; (* group, parameter *)
+}
+
+type case = { type_name : string; type_params : string list; tag : int; parts : ty list }
+
+(* Names of one side: the library, or the program. *)
+type names = {
+  functions : (string, signature) Hashtbl.t;
+  cases : (string, case) Hashtbl.t;
+  constants : (string, unit) Hashtbl.t;
+}
+
+type world = {
+  table : Types.table;
+  library : names;
+  program : names;
+  sources : (string, typ option * expr * pos * bool) Hashtbl.t; (* constants, checked when somebody asks *)
+  done_constants : (string, T.expr) Hashtbl.t;
+  mutable open_constants : string list;
+}
+
+type env = {
+  world : world;
+  in_library : bool;
+  locals : (string * (string * ty)) list;
+  given : (string * string) list;
+  returns : ty option; (* of the function or lambda around it, for ? *)
+  later : (unit -> unit) list ref; (* what can only be checked when all types of the definition are known *)
+}
+
+let later env check = env.later := check :: !(env.later)
+
+let finish env =
+  let checks = List.rev !(env.later) in
+  env.later := [];
+  List.iter (fun check -> check ()) checks
+
+let local_count = ref 0
+
+let rename name =
+  incr local_count;
+  Printf.sprintf "%s.%d" name !local_count
+
+(* ---- types as they are written ---- *)
+
+let rec resolve world aliases (typ : typ) =
+  match typ.t with
+  | TTuple [] -> unit
+  | TTuple parts -> Tuple (List.map (resolve world aliases) parts)
+  | TFun (params, result) -> Fun (List.map (resolve world aliases) params, resolve world aliases result)
+  | TName (name, []) when Lexer.is_lower name.[0] -> Var name
+  | TName (name, parts) -> (
+      let parts = List.map (resolve world aliases) parts in
+      let check params =
+        if List.length params <> List.length parts then
+          error typ.tpos "%s takes %d types, not %d" name (List.length params) (List.length parts)
+      in
+      match Hashtbl.find_opt aliases name with
+      | Some (params, target) ->
+          check params;
+          substitute (List.combine params parts) (resolve world aliases target)
+      | None -> (
+          match Hashtbl.find_opt world.table name with
+          | Some { params; _ } ->
+              check params;
+              Con (name, parts)
+          | None -> error typ.tpos "there is no type %s" name))
+
+let rec variables ty =
+  match look ty with
+  | Var name -> [ name ]
+  | Con (_, parts) | Tuple parts -> List.concat_map variables parts
+  | Fun (params, result) -> List.concat_map variables params @ variables result
+  | Unknown _ -> []
+
+let distinct names = List.fold_left (fun seen name -> if List.mem name seen then seen else seen @ [ name ]) [] names
+
+(* ---- small things ---- *)
+
+let mismatch pos want got =
+  let hint =
+    match (look want, look got) with
+    | Con ("F64", _), Con ("I64", _) -> "; write F64.from(...)"
+    | Con ("I64", _), Con ("F64", _) -> "; choose round, floor, ceiling or truncate"
+    | _, Con (("Result" | "Option") as name, _) when (match look want with Con (other, _) -> other <> name | _ -> true) ->
+        Printf.sprintf "; take the value out of the %s with match or ?" name
+    | _ -> ""
+  in
+  error pos "expected %s, got %s%s" (show want) (show got) hint
+
+let expect pos want got = if not (unify want got) then mismatch pos want got
+
+let demand env pos group ty why =
+  later env (fun () ->
+      if not (belongs env.world.table env.given group ty) then
+        match look ty with
+        | Var name -> error pos "%s needs 'where %s %s' in the signature" why group name
+        | _ -> error pos "%s does not work for %s" why (show ty))
+
+let find env pick name =
+  match if env.in_library then None else Hashtbl.find_opt (pick env.world.program) name with
+  | Some found -> Some found
+  | None -> Hashtbl.find_opt (pick env.world.library) name
+
+let find_case env pos name =
+  match find env (fun names -> names.cases) name with
+  | Some case -> case
+  | None -> error pos "there is no case %s" name
+
+(* sort for Array.sort *)
+let short id = match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id
+
+let instantiate names = List.map (fun name -> (name, fresh ())) names
+
+(* The place where a name was written matters for texts such as "did you mean". *)
+let types_with env name =
+  Hashtbl.fold
+    (fun full _ found ->
+      match String.index_opt full '.' with
+      | Some i when i > 0 && String.sub full (i + 1) (String.length full - i - 1) = name -> String.sub full 0 i :: found
+      | _ -> found)
+    env.world.library.functions []
+  |> List.sort compare
+
+let is_literal (e : expr) = match e.e with Int _ | Float _ | Negative { e = Int _ | Float _; _ } -> true | _ -> false
+let is_unknown ty = match look ty with Unknown _ -> true | _ -> false
+
+(* Values that say little about their own type, so that the others go first. *)
+let waits (e : expr) want =
+  match (e.e, look want) with
+  | Record (None, _), want -> is_unknown want
+  | Lambda _, Fun (params, _) -> List.exists is_unknown params
+  | Lambda _, _ -> true
+  | Name name, Fun (first :: _, _) -> is_unknown first && Lexer.is_lower name.[0]
+  | _ -> false
+
+(* ---- patterns ---- *)
+
+(* Gives the names that the pattern binds, too. `free`: a name that may come again, that of the matched value. *)
+let rec pattern env ?(sure = false) ?free ty (p : pattern) : T.pattern * (string * (string * ty)) list =
+  let make p' = { T.p = p'; pty = ty } in
+  let all types patterns =
+    let found = List.map2 (fun ty p -> pattern env ~sure ?free ty p) types patterns in
+    let names = List.concat_map snd found in
+    let rec twice = function
+      | (name, _) :: rest -> if List.mem_assoc name rest then error p.ppos "the name %s stands twice in this pattern" name else twice rest
+      | [] -> ()
+    in
+    twice names;
+    (List.map fst found, names)
+  in
+  match p.p with
+  | PAny -> (make T.PAny, [])
+  | PName name ->
+      let taken what =
+        if sure then error p.ppos "%s %s; take another name" name what
+        else error p.ppos "%s %s. A name in a pattern is a new one; to compare, write 'if ... = %s' behind it" name what name
+      in
+      if free <> Some name then (
+        if List.mem_assoc name env.locals then
+          taken "already has a value here";
+        if (not env.in_library) && Hashtbl.mem env.world.program.constants name then
+          taken "is a constant");
+      let own = rename name in
+      (make (T.PName own), [ (name, (own, ty)) ])
+  | PInt n ->
+      expect p.ppos ty i64;
+      (make (T.PInt n), [])
+  | PRune r ->
+      expect p.ppos ty rune;
+      (make (T.PInt (Int64.of_int r)), [])
+  | PRange (low, high) ->
+      expect p.ppos ty i64;
+      let low = Option.value low ~default:Int64.min_int and high = Option.value high ~default:Int64.max_int in
+      if low > high then error p.ppos "this range is empty";
+      (make (T.PRange (low, high)), [])
+  | PText t ->
+      expect p.ppos ty string;
+      (make (T.PText t), [])
+  | PBool b ->
+      expect p.ppos ty bool;
+      (make (T.PCase (Bool.to_int b, [])), [])
+  | PCase (name, parts) ->
+      let case = find_case env p.ppos name in
+      let vars = instantiate case.type_params in
+      expect p.ppos ty (Con (case.type_name, List.map snd vars));
+      if List.length parts <> List.length case.parts then
+        error p.ppos "%s holds %d values, not %d" name (List.length case.parts) (List.length parts);
+      let parts, names = all (List.map (substitute vars) case.parts) parts in
+      (make (T.PCase (case.tag, parts)), names)
+  | PTuple parts ->
+      let types = List.map (fun _ -> fresh ()) parts in
+      expect p.ppos ty (Tuple types);
+      let parts, names = all types parts in
+      (make (T.PProduct parts), names)
+  | PRecord fields -> (
+      match look ty with
+      | Con (name, parts) -> (
+          match shape env.world.table name parts with
+          | Record wanted ->
+              List.iter
+                (fun (field, _) -> if not (List.mem_assoc field wanted) then error p.ppos "%s has no field %s" name field)
+                fields;
+              let inner =
+                List.map
+                  (fun (field, _) ->
+                    match List.assoc_opt field fields with
+                    | Some p -> p
+                    | None -> error p.ppos "name the field %s too, or write %s: _" field field)
+                  wanted
+              in
+              let parts, names = all (List.map snd wanted) inner in
+              (make (T.PProduct parts), names)
+          | _ -> error p.ppos "%s is no record" (show ty))
+      | _ -> error p.ppos "the type of this record is not known here")
+  | PArray (before, rest, after) ->
+      let item = fresh () in
+      expect p.ppos ty (array item);
+      let types = List.map (fun _ -> item) in
+      let rest = Option.to_list rest in
+      let parts, names = all (types before @ List.map (fun _ -> ty) rest @ types after) (before @ rest @ after) in
+      let n = List.length before and r = List.length rest in
+      let between a b = List.filteri (fun i _ -> i >= a && i < b) parts in
+      let rest = match between n (n + r) with [ one ] -> Some one | _ -> None in
+      (make (T.PArray (between 0 n, rest, between (n + r) (List.length parts))), names)
+  | POr parts ->
+      let parts = List.map (fun part -> pattern env ~sure ?free ty part) parts in
+      if List.exists (fun (_, names) -> names <> []) parts then error p.ppos "alternatives with | cannot bind names, write _";
+      (make (T.POr (List.map fst parts)), [])
+
+let bind env names = { env with locals = names @ env.locals }
+
+(* A pattern that has to fit always: of a parameter or a binding. *)
+let sure env ty (p : pattern) =
+  let checked, names = pattern env ~sure:true ty p in
+  (match checked.p with
+  | T.PAny | T.PName _ -> ()
+  | _ -> later env (fun () -> Cover.check env.world.table p.ppos ty [ checked ]));
+  (checked, names)
+
+(* ---- expressions ---- *)
+
+let rec expr env want (e : expr) : T.expr =
+  let make ty d = { T.e = d; ty; pos = e.pos } in
+  let is ty d =
+    expect e.pos want ty;
+    make ty d
+  in
+  match e.e with
+  | Int n -> ( match look want with Con ("F64", _) -> make f64 (T.Float (Int64.to_float n)) | _ -> is i64 (T.Int n))
+  | Float x -> is f64 (T.Float x)
+  | Text t -> is string (T.Text t)
+  | Rune r -> is rune (T.Rune r)
+  | Bool b -> is bool (T.Bool b)
+  | Unit -> is unit T.Unit
+  | Format pieces ->
+      let piece = function Letters t -> { T.e = T.Text t; ty = string; pos = e.pos } | Value value -> text env value in
+      is string (T.Join (List.map piece pieces))
+  | Name name -> value env want e name
+  | Member (typ, name) -> (
+      let full = typ ^ "." ^ name in
+      match Hashtbl.find_opt env.world.library.functions full with
+      | Some f -> as_value env want e.pos f
+      | None -> error e.pos "there is no %s" full)
+  | Call (f, arguments) -> call env want e f arguments
+  | Field (value, name) -> (
+      let value = expr env (fresh ()) value in
+      match look value.ty with
+      | Con (type_name, parts) -> (
+          match shape env.world.table type_name parts with
+          | Record fields -> (
+              match List.find_index (fun (field, _) -> field = name) fields with
+              | Some i -> is (snd (List.nth fields i)) (T.Part (value, i))
+              | None ->
+                  error e.pos "%s has no field %s, only %s" type_name name (String.concat ", " (List.map fst fields)))
+          | _ -> error e.pos "%s has no fields; a function is called as %s(value)" (show value.ty) name)
+      | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one" name
+      | _ -> error e.pos "%s has no field %s" (show value.ty) name)
+  | Part (value, i) -> (
+      let value = expr env (fresh ()) value in
+      match look value.ty with
+      | Tuple parts when i < List.length parts -> is (List.nth parts i) (T.Part (value, i))
+      | _ -> error e.pos "%s has no part %d" (show value.ty) i)
+  | Index (value, index) -> (
+      let value = expr env (fresh ()) value in
+      match look value.ty with
+      | Con ("Array", [ item ]) ->
+          let index = expr env i64 index in
+          is item (T.Index (value, index))
+      | Con ("Dict", _) -> library_call env want e.pos "Dict.get" [ `Done value; `Open index ]
+      | _ -> error e.pos "[ ] takes an item of an Array or a Dict, not of %s" (show value.ty))
+  | Array items ->
+      let item = fresh () in
+      expect e.pos want (array item);
+      let one = function One x -> T.One (expr env item x) | Spread xs -> T.Spread (expr env (array item) xs) in
+      make (array item) (T.Array (List.map one items))
+  | Tuple parts ->
+      let types = List.map (fun _ -> fresh ()) parts in
+      expect e.pos want (Tuple types);
+      make (Tuple types) (T.Product (List.map2 (expr env) types parts))
+  | Record (base, fields) -> record env want e base fields
+  | Lambda (params, body) ->
+      let types = List.map (fun (p : param) -> match p.ptype with Some t -> resolve_in env t | None -> fresh ()) params in
+      let result = fresh () in
+      expect e.pos want (Fun (types, result));
+      let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) types params in
+      let names = List.concat_map (fun ((_, names), _) -> names) params in
+      let body = expr { (bind env names) with returns = Some result } result body in
+      make (Fun (types, result)) (T.Lambda (List.map (fun ((p, _), ty) -> (p, ty)) params, body))
+  | If (test, yes, no) ->
+      let test = expr env bool test in
+      let yes = expr env want yes in
+      let no = expr env want no in
+      make want (T.If (test, yes, no))
+  | Match (value, arms) ->
+      let free = match value.e with Name name -> Some name | _ -> None in
+      let value = expr env (fresh ()) value in
+      let arm (a : arm) =
+        let pattern, names = pattern env ?free value.ty a.pattern in
+        let env = bind env names in
+        { T.pattern; guard = Option.map (expr env bool) a.guard; body = expr env want a.body }
+      in
+      let arms = List.map arm arms in
+      later env (fun () ->
+          Cover.check env.world.table e.pos value.ty
+            (List.filter_map (fun (a : T.arm) -> if a.guard = None then Some a.pattern else None) arms));
+      make want (T.Match (value, arms))
+  | Let (b, body) ->
+      let target, value, names = binding env b in
+      let body = expr (bind env names) want body in
+      make want (T.Let (target, value, body))
+  | Arithmetic (op, a, b) ->
+      let (a : T.expr), (b : T.expr) = operands env (if op = Div then fresh () else want) a b in
+      demand env e.pos "Num" a.ty
+        (match look a.ty with Con ("String", _) -> "+ adds numbers; to join texts write f\"{a}{b}\". It" | _ -> "arithmetic");
+      if op = Div then
+        let float (x : T.expr) = if look x.ty = i64 then { x with T.e = T.ToFloat x; ty = f64 } else x in
+        is f64 (T.Arithmetic (Div, float a, float b))
+      else (
+        if op = FloorDiv then expect e.pos i64 a.ty;
+        is a.ty (T.Arithmetic (op, a, b)))
+  | Negative value ->
+      let value = expr env want value in
+      demand env e.pos "Num" value.ty "-";
+      make value.ty (T.Negative value)
+  | Compare (first, rest) -> compare_chain env want e first rest
+  | In (item, all) -> (
+      let all = expr env (fresh ()) all in
+      match look all.ty with
+      | Con (name, _) when Hashtbl.mem env.world.library.functions (name ^ ".contains") ->
+          (* The item comes first in the program, so it is worked out first. *)
+          let ty = fresh () in
+          let own = rename "item" in
+          let local = { T.e = T.Local own; ty; pos = item.pos } in
+          let found = library_call env want e.pos (name ^ ".contains") [ `Done all; `Done local ] in
+          let item = expr env ty item in
+          make bool (T.Let ({ T.p = T.PName own; pty = ty }, item, found))
+      | _ -> error e.pos "∈ asks an Array, a Dict or a text, not %s" (show all.ty))
+  | And (a, b) ->
+      let a = expr env bool a in
+      let b = expr env bool b in
+      is bool (T.If (a, b, { b with T.e = T.Bool false }))
+  | Or (a, b) ->
+      let a = expr env bool a in
+      let b = expr env bool b in
+      is bool (T.If (a, { b with T.e = T.Bool true }, b))
+  | Not a -> is bool (T.If (expr env bool a, make bool (T.Bool false), make bool (T.Bool true)))
+  | Try value -> (
+      let bad = fresh () in
+      let value = expr env (result want bad) value in
+      match env.returns with
+      | None -> error e.pos "? hands an error to the caller, and there is none here; write match"
+      | Some returns ->
+          if not (unify returns (result (fresh ()) bad)) then
+            error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show returns);
+          make want (T.Try value))
+  | Primitive -> error e.pos "a lone ? is the whole body of a function"
+
+and resolve_in env typ = resolve env.world (Hashtbl.create 1) typ
+
+and binding env (b : binding) =
+  let ty = match b.annotation with Some typ -> resolve_in env typ | None -> fresh () in
+  let value = expr env ty b.value in
+  let target, names = sure env ty b.target in
+  (target, value, names)
+
+(* Two values of one type. A number written out takes the type of the other side. *)
+and operands env want a b =
+  let is_length (x : expr) = match x.e with Call ({ e = Name "length"; _ }, _) -> true | _ -> false in
+  if is_literal a && is_literal b then
+    let ty = if look want = f64 || List.exists (fun (x : expr) -> match x.e with Float _ -> true | _ -> false) [ a; b ] then f64 else i64 in
+    let a = expr env ty a in
+    (a, expr env ty b)
+  else if is_literal a || waits a (fresh ()) then
+    let b = expr env (fresh ()) b in
+    (expr env b.ty a, b)
+  else
+    let left = expr env (fresh ()) a in
+    if is_literal b || waits b (fresh ()) then (left, expr env left.ty b)
+    else
+      let right = expr env (fresh ()) b in
+      let float (x : T.expr) = { x with T.e = T.ToFloat x; ty = f64 } in
+      match (look left.ty, look right.ty) with
+      | Con ("F64", _), Con ("I64", _) when is_length b -> (left, float right)
+      | Con ("I64", _), Con ("F64", _) when is_length a -> (float left, right)
+      | Con ("F64", _), Con ("I64", _) | Con ("I64", _), Con ("F64", _) ->
+          error b.pos "%s and %s do not mix; write F64.from(...) around the I64" (show left.ty) (show right.ty)
+      | _ ->
+          expect b.pos left.ty right.ty;
+          (left, right)
+
+and compare_chain env want e first rest =
+  expect e.pos want bool;
+  let make d = { T.e = d; ty = bool; pos = e.pos } in
+  let one op (a : T.expr) b =
+    let sign = List.assoc op [ (Eq, "="); (Ne, "≠"); (Lt, "<"); (Le, "≤"); (Gt, ">"); (Ge, "≥") ] in
+    demand env e.pos (if op = Eq || op = Ne then "Eq" else "Ord") a.ty sign;
+    make (T.Compare (op, a, b))
+  in
+  match rest with
+  | [ (op, second) ] ->
+      let a, b = operands env (fresh ()) first second in
+      one op a b
+  | [ (op1, second); (op2, third) ] ->
+      (* The one in the middle is worked out once. *)
+      let middle = expr env (fresh ()) second in
+      let a = expr env middle.ty first in
+      let c = expr env middle.ty third in
+      let own = rename "middle" in
+      let local = { middle with T.e = T.Local own } in
+      let test = make (T.If (one op1 a local, one op2 local c, make (T.Bool false))) in
+      make (T.Let ({ T.p = T.PName own; pty = middle.ty }, middle, test))
+  | _ -> error e.pos "compare two or three values, such as 1 ≤ n ≤ 9"
+
+(* The text of a value, as in f"{value}". *)
+and text env value =
+  let value = expr env (fresh ()) value in
+  demand env value.pos "Eq" value.ty "f\"{...}\"";
+  { T.e = T.Show value; ty = string; pos = value.pos }
+
+(* ---- names and calls ---- *)
+
+(* Which function does a name mean, if its first argument has this type? *)
+and choose env name first =
+  let own = if env.in_library then None else Hashtbl.find_opt env.world.program.functions name in
+  let head = match look first with Con (head, _) -> Some head | _ -> None in
+  let fits (f : signature) =
+    match (f.ptypes, head) with
+    | param :: _, Some head -> ( match look param with Con (other, _) -> other = head | Var _ -> true | _ -> false)
+    | _ -> true
+  in
+  match own with
+  | Some f when fits f -> Some f
+  | _ -> (
+      let library = env.world.library.functions in
+      let of_type = Option.bind head (fun head -> Hashtbl.find_opt library (head ^ "." ^ name)) in
+      match (of_type, Hashtbl.find_opt library ("." ^ name)) with
+      | Some f, _ | None, Some f -> Some f
+      | None, None -> own)
+
+and unknown_function env pos name first =
+  match types_with env name with
+  | [] -> error pos "there is no function %s" name
+  | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)
+  | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " types)
+
+and open_signature env pos (f : signature) =
+  let vars = instantiate f.tparams in
+  List.iter (fun (group, var) -> demand env pos group (List.assoc var vars) (short f.id)) f.where;
+  let global = T.Global (f.id, List.map snd vars) in
+  (global, List.map (substitute vars) f.ptypes, substitute vars f.result)
+
+(* A function that is not called but handed on. *)
+and as_value env want pos f =
+  let global, params, result = open_signature env pos f in
+  let ty = Fun (params, result) in
+  expect pos want ty;
+  { T.e = global; ty; pos }
+
+and value env want e name =
+  match List.assoc_opt name env.locals with
+  | Some (own, ty) ->
+      expect e.pos want ty;
+      { T.e = T.Local own; ty; pos = e.pos }
+  | None when Lexer.is_upper name.[0] ->
+      let case = find_case env e.pos name in
+      if case.parts = [] then construct env want e.pos case []
+      else
+        (* map(found, Some) *)
+        let params = List.mapi (fun i _ -> Printf.sprintf "part%d" i) case.parts in
+        let at p = { p; ppos = e.pos } in
+        let arguments = List.map (fun p -> { e = Name p; pos = e.pos }) params in
+        let params = List.map (fun p -> { name = at (PName p); ptype = None }) params in
+        expr env want { e with e = Lambda (params, { e with e = Call (e, arguments) }) }
+  | None -> (
+      match constant env name with
+      | Some value ->
+          expect e.pos want value.T.ty;
+          { T.e = T.Constant name; ty = value.ty; pos = e.pos }
+      | None -> (
+          let first = match look want with Fun (first :: _, _) -> first | _ -> fresh () in
+          match choose env name first with
+          | Some f -> as_value env want e.pos f
+          | None ->
+              if types_with env name = [] then error e.pos "there is no value %s" name
+              else unknown_function env e.pos name first))
+
+and construct env want pos case arguments =
+  let vars = instantiate case.type_params in
+  let ty = Con (case.type_name, List.map snd vars) in
+  expect pos want ty;
+  { T.e = T.Case (case.tag, List.map2 (expr env) (List.map (substitute vars) case.parts) arguments); ty; pos }
+
+and call env want e f arguments =
+  match f.e with
+  | Name name when Lexer.is_upper name.[0] ->
+      let case = find_case env f.pos name in
+      if List.length case.parts <> List.length arguments then
+        error e.pos "%s holds %d values, not %d" name (List.length case.parts) (List.length arguments);
+      construct env want e.pos case arguments
+  | Name name when not (is_function_local env name) -> (
+      let own = if env.in_library then None else Hashtbl.find_opt env.world.program.functions name in
+      match (arguments, own) with
+      | _, Some f when types_with env name = [] || arguments = [] -> apply env want e.pos f (List.map (fun a -> `Open a) arguments)
+      | [], _ -> (
+          match Hashtbl.find_opt env.world.library.functions ("." ^ name) with
+          | Some f -> apply env want e.pos f []
+          | None -> unknown_function env f.pos name (fresh ()))
+      | first :: others, _ -> (
+          let first = expr env (fresh ()) first in
+          match choose env name first.ty with
+          | Some f -> apply env want e.pos f (`Done first :: List.map (fun a -> `Open a) others)
+          | None -> unknown_function env f.pos name first.ty))
+  | Member (typ, name) -> library_call env want e.pos (typ ^ "." ^ name) (List.map (fun a -> `Open a) arguments)
+  | _ -> (
+      let f = expr env (fresh ()) f in
+      match look f.ty with
+      | Fun (params, result) ->
+          let arguments = fill env e.pos "this function" params (List.map (fun a -> `Open a) arguments) in
+          expect e.pos want result;
+          { T.e = T.Call (f, arguments); ty = result; pos = e.pos }
+      | _ -> error e.pos "%s is no function" (show f.ty))
+
+(* A value called `count` does not get in the way of the function `count(...)`. *)
+and is_function_local env name =
+  match List.assoc_opt name env.locals with
+  | Some (_, ty) -> ( match look ty with Fun _ -> true | Unknown _ -> true | _ -> false)
+  | None -> false
+
+and library_call env want pos full arguments =
+  match Hashtbl.find_opt env.world.library.functions full with
+  | Some f -> apply env want pos f arguments
+  | None -> error pos "there is no %s" full
+
+and apply env want pos f arguments =
+  let global, params, result = open_signature env pos f in
+  (* The wanted type helps to find those of the arguments, but only if it says something. *)
+  let early = match look want with Con _ | Tuple _ -> unify want result | _ -> false in
+  let arguments = fill env pos (short f.id) params arguments in
+  if not early then expect pos want result;
+  { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
+
+(* The arguments from left to right, but those that need a hint about their type wait for the others. *)
+and fill env pos name params arguments =
+  if List.length params <> List.length arguments then
+    error pos "%s takes %d arguments, not %d" name (List.length params) (List.length arguments);
+  let found = Array.make (List.length params) None in
+  let pass ~last =
+    List.iteri
+      (fun i (want, argument) ->
+        if found.(i) = None then
+          match argument with
+          | `Done (value : T.expr) ->
+              expect value.pos want value.ty;
+              found.(i) <- Some value
+          | `Open value -> if last || not (waits value want) then found.(i) <- Some (expr env want value))
+      (List.combine params arguments)
+  in
+  pass ~last:false;
+  pass ~last:true;
+  Array.to_list (Array.map Option.get found)
+
+and record env want e base fields =
+  let rec twice = function
+    | (name, _) :: rest -> if List.mem_assoc name rest then error e.pos "the field %s stands twice" name else twice rest
+    | [] -> ()
+  in
+  twice fields;
+  let base = Option.map (fun base -> (base.pos, expr env want base)) base in
+  let ty =
+    match (base, look want) with
+    | Some (_, base), _ -> base.ty
+    | None, Con _ -> want
+    | None, _ -> (
+        (* No hint at all: the one record type with these fields. *)
+        let mine = List.sort compare (List.map fst fields) in
+        let fits name (d : declared) found =
+          match d.shape with
+          | Types.Record wanted when List.sort compare (List.map fst wanted) = mine -> (name, d) :: found
+          | _ -> found
+        in
+        match Hashtbl.fold fits env.world.table [] with
+        | [ (name, d) ] -> Con (name, List.map (fun _ -> fresh ()) d.params)
+        | [] -> error e.pos "no record type has just these fields"
+        | several ->
+            error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map fst several))))
+  in
+  expect e.pos want ty;
+  match look ty with
+  | Con (name, parts) -> (
+      match shape env.world.table name parts with
+      | Types.Record wanted ->
+          List.iter (fun (field, (value : expr)) -> if not (List.mem_assoc field wanted) then error value.pos "%s has no field %s" name field) fields;
+          (* Worked out in the order in which they are written, then put into the order of the type. *)
+          let values = List.map (fun (field, value) -> (field, rename field, expr env (List.assoc field wanted) value)) fields in
+          let copied = rename "old" in
+          let part i (field, ty) =
+            match List.find_opt (fun (other, _, _) -> other = field) values with
+            | Some (_, own, value) -> { value with T.e = T.Local own }
+            | None -> (
+                match base with
+                | Some (pos, base) -> { T.e = T.Part ({ base with T.e = T.Local copied }, i); ty; pos }
+                | None -> error e.pos "the field %s of %s is missing" field name)
+          in
+          let product = { T.e = T.Product (List.mapi part wanted); ty; pos = e.pos } in
+          let bind own (value : T.expr) body = { body with T.e = T.Let ({ T.p = T.PName own; pty = value.ty }, value, body) } in
+          let inner = List.fold_right (fun (_, own, value) body -> bind own value body) values product in
+          (match base with Some (_, base) -> bind copied base inner | None -> inner)
+      | _ -> error e.pos "%s is no record" (show ty))
+  | _ -> error e.pos "expected %s, got a record" (show ty)
+
+(* ---- constants ---- *)
+
+(* Their types are worked out when somebody asks for the first time. *)
+and constant env name =
+  if env.in_library then None
+  else
+    match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find_opt env.world.sources name) with
+    | Some value, _ -> Some value
+    | None, None -> None
+    | None, Some (annotation, source, pos, _) ->
+        let world = env.world in
+        if List.mem name world.open_constants then error pos "the constant %s needs its own value" name;
+        world.open_constants <- name :: world.open_constants;
+        let env = { env with locals = []; given = []; returns = None; later = ref [] } in
+        let ty = match annotation with Some typ -> resolve_in env typ | None -> fresh () in
+        let value = expr env ty source in
+        finish env;
+        world.open_constants <- List.tl world.open_constants;
+        Hashtbl.replace world.done_constants name value;
+        Some value
+
+(* ---- definitions ---- *)
+
+let basic = [ ("I64", 0); ("F64", 0); ("Bool", 0); ("Rune", 0); ("String", 0); ("Unit", 0); ("Array", 1) ]
+let new_names () = { functions = Hashtbl.create 64; cases = Hashtbl.create 16; constants = Hashtbl.create 16 }
+
+(* Types first, then signatures, then bodies, so that the order of definitions does not matter. *)
+let declare world names ~library definitions =
+  let aliases = Hashtbl.create 8 in
+  let seen = Hashtbl.create 16 in
+  let once what name pos =
+    if Hashtbl.mem seen (what, name) then error pos "%s is defined twice" name;
+    Hashtbl.add seen (what, name) ()
+  in
+  let add_type name params pos =
+    once "type" name pos;
+    if List.mem_assoc name basic then error pos "%s is built in" name;
+    Hashtbl.replace world.table name { params; shape = Basic }
+  in
+  List.iter
+    (function
+      | RecordType { name; params; pos; _ } | CaseType { name; params; pos; _ } -> add_type name params pos
+      | Alias { name; params; target; pos } ->
+          once "type" name pos;
+          Hashtbl.replace aliases name (params, target)
+      | _ -> ())
+    definitions;
+  let resolve = resolve world aliases in
+  let known params pos ty =
+    List.iter (fun var -> if not (List.mem var params) then error pos "the type %s is not known here" var) (variables ty);
+    ty
+  in
+  List.iter
+    (function
+      | RecordType { name; params; fields; pos } ->
+          let fields = List.map (fun (field, typ) -> once ("field of " ^ name) field pos; (field, known params pos (resolve typ))) fields in
+          Hashtbl.replace world.table name { params; shape = Types.Record fields }
+      | CaseType { name; params; cases; _ } ->
+          let one tag (c : variants) =
+            once "case" c.case c.cpos;
+            let parts = List.map (fun typ -> known params c.cpos (resolve typ)) c.parts in
+            Hashtbl.replace names.cases c.case { type_name = name; type_params = params; tag; parts };
+            (c.case, parts)
+          in
+          Hashtbl.replace world.table name { params; shape = Types.Cases (List.mapi one cases) }
+      | Function { name; params; result; where; pos; _ } ->
+          once "value" name pos;
+          let ptypes = List.map (fun (p : param) -> resolve (Option.get p.ptype)) params in
+          let result = resolve result in
+          let tparams = distinct (List.concat_map variables (ptypes @ [ result ])) in
+          let where =
+            List.map
+              (fun (group, (typ : typ)) ->
+                if not (List.mem group [ "Eq"; "Ord"; "Key"; "Num" ]) then error typ.tpos "there is no group %s" group;
+                match resolve typ with
+                | Var var when List.mem var tparams -> (group, var)
+                | _ -> error typ.tpos "expected a type parameter of this function")
+              where
+          in
+          let id = if library && not (String.contains name '.') then "." ^ name else name in
+          Hashtbl.replace names.functions id { id; tparams; ptypes; result; where }
+      | Constant { name; annotation; value; pos } ->
+          once "value" name pos;
+          Hashtbl.replace names.constants name ();
+          Hashtbl.replace world.sources name (annotation, value, pos, library)
+      | _ -> ())
+    definitions
+
+let start world ~library = { world; in_library = library; locals = []; given = []; returns = None; later = ref [] }
+
+let statements env body =
+  let one (env, found) = function
+    | Assert (test, pos) ->
+        let test = expr env bool test in
+        (env, T.Assert (test, pos) :: found)
+    | Bind b ->
+        let target, value, names = binding env b in
+        (bind env names, T.Bind (target, value) :: found)
+  in
+  let _, found = List.fold_left one (env, []) body in
+  finish env;
+  List.rev found
+
+let define world names functions ~library definition =
+  let env = start world ~library in
+  match definition with
+  | Function { name; params; body; pos; _ } ->
+      let s = Hashtbl.find names.functions (if library && not (String.contains name '.') then "." ^ name else name) in
+      let env = { env with given = s.where; returns = Some s.result } in
+      let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
+      let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
+      let body = if body.e = Primitive then None else Some (expr env s.result body) in
+      finish env;
+      let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
+      Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; body; at = pos };
+      []
+  | Constant { name; _ } ->
+      ignore (constant env name);
+      []
+  | RowTest { name; rows; pos } ->
+      if not (Hashtbl.mem world.program.functions name) && types_with env name = [] then error pos "there is no function %s to test" name;
+      List.map
+        (fun (row : row) ->
+          let result = fresh () in
+          let at e = { e; pos = row.rpos } in
+          let actual = expr env result (at (Call (at (Name name), row.arguments))) in
+          let expected = expr env result row.expected in
+          demand env row.rpos "Eq" result "a test";
+          finish env;
+          T.Row { name = Printf.sprintf "%s %s" name (quoted row.label); actual; expected })
+        rows
+  | BlockTest { name; body; _ } -> [ T.Block { name = quoted name; body = statements env body } ]
+  | Property { name; draws; body; _ } ->
+      let draws = List.map (fun (name, typ) -> (name, rename name, resolve_in env typ)) draws in
+      let env = bind env (List.map (fun (name, own, ty) -> (name, (own, ty))) draws) in
+      [ T.Property { name = quoted name; draws; body = statements env body } ]
+  | RecordType _ | CaseType _ | Alias _ -> []
+
+(* All mistakes, one for each definition. *)
+let program definitions =
+  let world =
+    {
+      table = Hashtbl.create 32;
+      library = new_names ();
+      program = new_names ();
+      sources = Hashtbl.create 16;
+      done_constants = Hashtbl.create 16;
+      open_constants = [];
+    }
+  in
+  List.iter
+    (fun (name, n) -> Hashtbl.replace world.table name { params = List.init n (fun _ -> "a"); shape = Basic })
+    basic;
+  let functions = Hashtbl.create 64 in
+  let library = Parser.program ~library:true "library" Prelude_text.text in
+  declare world world.library ~library:true library;
+  List.iter (fun d -> ignore (define world world.library functions ~library:true d)) library;
+  declare world world.program ~library:false definitions;
+  let mistakes = ref [] in
+  let tests =
+    List.concat_map
+      (fun d ->
+        try define world world.program functions ~library:false d
+        with Mistake (pos, message) ->
+          world.open_constants <- [];
+          if not (List.mem (pos, message) !mistakes) then mistakes := (pos, message) :: !mistakes;
+          [])
+      definitions
+  in
+  if !mistakes <> [] then Error (List.rev !mistakes)
+  else Ok { T.types = world.table; functions; constants = world.done_constants; tests }

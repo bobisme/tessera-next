@@ -1,0 +1,603 @@
+(* Tokens to a syntax tree, by hand, one function for each level of binding.
+
+   Layout: `indent` is the column of the line that the present definition, binding or case starts on. A token that begins a
+   line at this column or in front of it does not belong to it any more, so `peek` shows END there. Brackets switch that off. *)
+
+open Syntax
+open Lexer
+
+type parser = {
+  tokens : lexeme array;
+  mutable i : int;
+  mutable indent : int;
+  mutable from : int; (* the token that starts the present line of a block is visible all the same *)
+  library : bool;
+}
+
+let raw p = p.tokens.(p.i)
+let hidden p lexeme = lexeme.first && lexeme.at.col <= p.indent && p.i <> p.from
+let peek p = if hidden p (raw p) then END else (raw p).token
+let pos p = (raw p).at
+let advance p = if p.i < Array.length p.tokens - 1 then p.i <- p.i + 1
+
+let found p = if hidden p (raw p) then "the end of the line" else describe (raw p).token
+let fail p expected = error (pos p) "expected %s, found %s" expected (found p)
+
+let is p sign = peek p = SIGN sign
+let is_word p word = peek p = WORD word
+let accept p sign = is p sign && (advance p; true)
+let expect p sign = if not (accept p sign) then fail p sign
+let expect_word p word = if is_word p word then advance p else fail p word
+
+let lower p what =
+  match peek p with
+  | LOWER name when name <> "_" -> advance p; name
+  | _ -> fail p what
+
+let upper p what =
+  match peek p with
+  | UPPER name -> advance p; name
+  | _ -> fail p what
+
+(* With another layout while `read` runs. *)
+let within p indent from read =
+  let saved = (p.indent, p.from) in
+  p.indent <- indent;
+  p.from <- from;
+  let result = read () in
+  p.indent <- fst saved;
+  p.from <- snd saved;
+  result
+
+(* Up to the closing sign, with commas between. A comma may stand at the end. *)
+let list_until p close read =
+  let rec go items =
+    if accept p close then List.rev items
+    else
+      let item = read () in
+      if accept p "," then go (item :: items)
+      else (
+        if not (is p close) then fail p (Printf.sprintf ", or %s" close);
+        advance p;
+        List.rev (item :: items))
+  in
+  go []
+
+let brackets p close read = within p 0 (-1) (fun () -> advance p; list_until p close read)
+
+(* Lines that start at the same column. *)
+let lines_of p read =
+  let first = raw p in
+  let column = first.at.col in
+  let rec go items =
+    let next = raw p in
+    if next.token <> END && next.first && next.at.col = column then
+      let item = within p column p.i read in
+      let after = raw p in
+      if after.token <> END && not after.first && p.indent > 0 then fail p "the end of the line" else go (item :: items)
+    else List.rev items
+  in
+  go []
+
+let starts_below p = (raw p).first && (raw p).token <> END && (raw p).at.col > p.indent
+
+(* ---- types ---- *)
+
+let rec typ p =
+  let at = pos p in
+  if is p "(" then (
+    let parts = brackets p ")" (fun () -> typ p) in
+    if accept p "→" then { t = TFun (parts, applied p); tpos = at }
+    else match parts with [ one ] -> one | _ -> { t = TTuple parts; tpos = at })
+  else
+    let one = applied p in
+    if accept p "→" then { t = TFun ([ one ], applied p); tpos = at } else one
+
+(* Result (Option a) String *)
+and applied p =
+  let at = pos p in
+  match peek p with
+  | UPPER name ->
+      advance p;
+      let rec go arguments =
+        match peek p with
+        | _ when (raw p).first -> List.rev arguments
+        | UPPER _ | LOWER _ | SIGN "(" -> go (type_atom p :: arguments)
+        | SIGN "[" -> error (pos p) "lengths and ranges in types are not part of the trial"
+        | _ -> List.rev arguments
+      in
+      { t = TName (name, go []); tpos = at }
+  | _ -> type_atom p
+
+and type_atom p =
+  let at = pos p in
+  match peek p with
+  | UPPER name | LOWER name ->
+      advance p;
+      { t = TName (name, []); tpos = at }
+  | SIGN "(" -> (
+      match brackets p ")" (fun () -> typ p) with
+      | [ one ] -> one
+      | parts -> { t = TTuple parts; tpos = at })
+  | _ -> fail p "a type"
+
+(* ---- patterns ---- *)
+
+let integer p =
+  let at = pos p in
+  let negative = accept p "-" in
+  match peek p with
+  | INT n ->
+      advance p;
+      if negative then Int64.neg n
+      else if n < 0L then error at "%Lu does not fit into an I64" n
+      else n
+  | _ -> fail p "a whole number"
+
+let rec pattern p =
+  let at = pos p in
+  let first = single_pattern p in
+  if is p "|" then (
+    let rec go found = if accept p "|" then go (single_pattern p :: found) else List.rev found in
+    { p = POr (go [ first ]); ppos = at })
+  else first
+
+and single_pattern p =
+  let at = pos p in
+  let make p = { p; ppos = at } in
+  match peek p with
+  | LOWER "_" -> advance p; make PAny
+  | LOWER name -> advance p; make (PName name)
+  | TEXT text -> advance p; make (PText text)
+  | RUNE rune -> advance p; make (PRune rune)
+  | WORD "true" -> advance p; make (PBool true)
+  | WORD "false" -> advance p; make (PBool false)
+  | INT _ | SIGN "-" ->
+      let low = integer p in
+      if accept p "..=" then make (PRange (Some low, Some (integer p)))
+      else if accept p "..<" then (
+        let high = integer p in
+        if high = Int64.min_int then error at "this range is empty";
+        make (PRange (Some low, Some (Int64.pred high))))
+      else make (PInt low)
+  | UPPER name ->
+      advance p;
+      let parts = if is p "(" && (raw p).glued then brackets p ")" (fun () -> pattern p) else [] in
+      make (PCase (name, parts))
+  | SIGN "(" -> (
+      match brackets p ")" (fun () -> pattern p) with
+      | [ one ] -> one
+      | parts -> make (PTuple parts))
+  | SIGN "⟨" ->
+      let field () =
+        let at = pos p in
+        let name = lower p "the name of a field" in
+        (name, if accept p ":" then pattern p else { p = PName name; ppos = at })
+      in
+      make (PRecord (brackets p "⟩" field))
+  | SIGN "[" ->
+      let item () = if accept p ".." then `Rest (single_pattern p) else `One (pattern p) in
+      let rec split before = function
+        | [] -> make (PArray (List.rev before, None, []))
+        | `One one :: more -> split (one :: before) more
+        | `Rest rest :: more ->
+            let after = List.map (function `One one -> one | `Rest r -> error r.ppos "only one .. in a pattern") more in
+            make (PArray (List.rev before, Some rest, after))
+      in
+      split [] (brackets p "]" item)
+  | _ -> fail p "a pattern"
+
+(* ---- expressions ---- *)
+
+(* At an opening bracket: the token behind the closing one. *)
+let behind_brackets p =
+  let rec go i depth =
+    match p.tokens.(i).token with
+    | SIGN ("(" | "[" | "⟨" | "{") -> go (i + 1) (depth + 1)
+    | SIGN (")" | "]" | "⟩" | "}") -> if depth = 1 then i + 1 else go (i + 1) (depth - 1)
+    | END -> i
+    | _ -> go (i + 1) depth
+  in
+  go p.i 0
+
+(* Does the line hold a ← outside of brackets? Then it is a binding. *)
+let is_binding p =
+  let rec go i depth =
+    let lexeme = p.tokens.(i) in
+    if depth = 0 && lexeme.first && i <> p.i then false
+    else
+      match lexeme.token with
+      | SIGN "←" when depth = 0 -> true
+      | SIGN ("(" | "[" | "⟨" | "{") -> go (i + 1) (depth + 1)
+      | SIGN (")" | "]" | "⟩" | "}") -> depth > 0 && go (i + 1) (depth - 1)
+      | END -> false
+      | _ -> go (i + 1) depth
+  in
+  go p.i 0
+
+let make pos e = { e; pos }
+
+let rec expr p =
+  let rec stages value =
+    let at = pos p in
+    if accept p "→" then stages (stage p at value) else value
+  in
+  stages (disjunction p)
+
+(* x → f(a) is f(x, a); x → f(a, _) is f(a, x). *)
+and stage p at value =
+  let head_at = pos p in
+  let head =
+    match peek p with
+    | LOWER name -> advance p; make head_at (Name name)
+    | UPPER name ->
+        advance p;
+        if accept p "." then make head_at (Member (name, lower p "the name of a function")) else make head_at (Name name)
+    | _ -> fail p "a function"
+  in
+  let arguments = if is p "(" && (raw p).glued then brackets p ")" (fun () -> expr p) else [] in
+  let is_gap a = a.e = Name "_" in
+  let arguments =
+    if List.exists is_gap arguments then List.map (fun a -> if is_gap a then value else a) arguments
+    else value :: arguments
+  in
+  postfix p (make at (Call (head, arguments)))
+
+and disjunction p =
+  let left = conjunction p in
+  let at = pos p in
+  if accept p "∨" || (is_word p "or" && (advance p; true)) then make at (Or (left, disjunction p)) else left
+
+and conjunction p =
+  let left = comparison p in
+  let at = pos p in
+  if accept p "∧" || (is_word p "and" && (advance p; true)) then make at (And (left, conjunction p)) else left
+
+and comparison p =
+  let left = sum p in
+  let at = pos p in
+  let sign () =
+    match peek p with
+    | SIGN "=" -> Some Eq
+    | SIGN "≠" -> Some Ne
+    | SIGN "<" -> Some Lt
+    | SIGN "≤" -> Some Le
+    | SIGN ">" -> Some Gt
+    | SIGN "≥" -> Some Ge
+    | _ -> None
+  in
+  let rec chain found =
+    match sign () with
+    | Some compare ->
+        advance p;
+        chain ((compare, sum p) :: found)
+    | None -> List.rev found
+  in
+  if accept p "∈" || (is_word p "in" && (advance p; true)) then make at (In (left, sum p))
+  else if accept p "∉" then make at (Not (make at (In (left, sum p))))
+  else if is_word p "not" then (
+    advance p;
+    expect_word p "in";
+    make at (Not (make at (In (left, sum p)))))
+  else if is_word p "is" then error at "'is' is not part of the trial, use match"
+  else match chain [] with [] -> left | found -> make at (Compare (left, found))
+
+and sum p =
+  let rec go left =
+    let at = pos p in
+    if accept p "+" then go (make at (Arithmetic (Add, left, factor p)))
+    else if accept p "-" then go (make at (Arithmetic (Sub, left, factor p)))
+    else if is p "..<" || is p "..=" then error at "ranges as values are not part of the trial"
+    else left
+  in
+  go (factor p)
+
+and factor p =
+  let rec go left =
+    let at = pos p in
+    if accept p "×" then go (make at (Arithmetic (Mul, left, prefix p)))
+    else if accept p "÷" then go (make at (Arithmetic (Div, left, prefix p)))
+    else if accept p "//" then go (make at (Arithmetic (FloorDiv, left, prefix p)))
+    else left
+  in
+  go (prefix p)
+
+and prefix p =
+  let at = pos p in
+  if is p "-" then
+    match p.tokens.(p.i + 1) with
+    | { token = INT _; glued = true; _ } -> postfix p (make at (Int (integer p)))
+    | _ ->
+        advance p;
+        make at (Negative (prefix p))
+  else if accept p "¬" || (is_word p "not" && (advance p; true)) then make at (Not (prefix p))
+  else postfix p (atom p)
+
+and postfix p value =
+  let next = raw p in
+  let at = next.at in
+  match peek p with
+  | SIGN "(" when next.glued -> postfix p (make value.pos (Call (value, brackets p ")" (fun () -> expr p))))
+  | SIGN "[" when next.glued -> (
+      match brackets p "]" (fun () -> expr p) with
+      | [ index ] -> postfix p (make at (Index (value, index)))
+      | _ -> error at "expected one index")
+  | SIGN "." -> (
+      advance p;
+      match peek p with
+      | LOWER name -> advance p; postfix p (make at (Field (value, name)))
+      | INT n -> advance p; postfix p (make at (Part (value, Int64.to_int n)))
+      | _ -> fail p "the name of a field")
+  | SIGN "?" -> advance p; postfix p (make at (Try value))
+  | _ -> value
+
+and atom p =
+  let at = pos p in
+  match peek p with
+  | INT _ -> make at (Int (integer p))
+  | FLOAT x -> advance p; make at (Float x)
+  | TEXT text -> advance p; make at (Text text)
+  | RUNE rune -> advance p; make at (Rune rune)
+  | FORMAT parts -> advance p; make at (Format (List.map (piece p) parts))
+  | WORD "true" -> advance p; make at (Bool true)
+  | WORD "false" -> advance p; make at (Bool false)
+  | WORD "if" -> choice p
+  | WORD "match" -> cases p
+  | LOWER name ->
+      advance p;
+      if is p "↦" then lambda p at [ { name = { p = (if name = "_" then PAny else PName name); ppos = at }; ptype = None } ]
+      else make at (Name name)
+  | UPPER name ->
+      advance p;
+      if is p "." && (raw p).glued then (
+        advance p;
+        make at (Member (name, lower p "the name of a function")))
+      else make at (Name name)
+  | SIGN "?" when p.library -> advance p; make at Primitive
+  | SIGN "(" when p.tokens.(behind_brackets p).token = SIGN "↦" ->
+      let param () =
+        let name = pattern p in
+        { name; ptype = (if accept p ":" then Some (typ p) else None) }
+      in
+      lambda p at (brackets p ")" param)
+  | SIGN "(" -> (
+      match brackets p ")" (fun () -> expr p) with
+      | [] -> make at Unit
+      | [ one ] -> one
+      | parts -> make at (Tuple parts))
+  | SIGN "[" -> make at (Array (brackets p "]" (fun () -> if accept p ".." then Spread (expr p) else One (expr p))))
+  | SIGN "⟨" -> record p
+  | _ -> fail p "a value"
+
+and piece p = function
+  | PLetters text -> Letters text
+  | PCode tokens ->
+      let inner = { tokens; i = 0; indent = 0; from = -1; library = p.library } in
+      let value = expr inner in
+      if peek inner <> END then fail inner "}";
+      Value value
+
+and lambda p at params =
+  expect p "↦";
+  make at (Lambda (params, block p))
+
+and record p =
+  let at = pos p in
+  let base = ref None in
+  let field () =
+    let at = pos p in
+    if accept p ".." then (
+      if !base <> None then error at "only one record can be copied";
+      base := Some (expr p);
+      None)
+    else
+      let name = lower p "the name of a field" in
+      Some (name, if accept p ":" then expr p else make at (Name name))
+  in
+  match brackets p "⟩" field with
+  | fields ->
+      (match (!base, fields) with
+      | Some _, Some _ :: _ -> error at "the record that is copied stands first, as in ⟨..old, name: 1⟩"
+      | _ -> ());
+      make at (Record (!base, List.filter_map Fun.id fields))
+
+and choice p =
+  let at = pos p in
+  expect_word p "if";
+  let test = expr p in
+  expect_word p "then";
+  let yes = block p in
+  (* An else may stand right below its if. *)
+  let next = raw p in
+  if next.token = WORD "else" && ((not (hidden p next)) || next.at.col = p.indent) then (
+    advance p;
+    make at (If (test, yes, block p)))
+  else error next.at "this if has no else"
+
+and cases p =
+  let at = pos p in
+  expect_word p "match";
+  let value = within p max_int p.i (fun () -> expr p) in
+  if not (starts_below p) then error (pos p) "expected the cases of this match on the next lines, further in";
+  let arm () =
+    let pattern = pattern p in
+    let guard = if is_word p "if" then (advance p; Some (disjunction p)) else None in
+    expect p "→";
+    { pattern; guard; body = block p }
+  in
+  make at (Match (value, lines_of p arm))
+
+(* One value on this line, or bindings and a value on lines further in. *)
+and block p =
+  if starts_below p then
+    let at = pos p in
+    let line () = if is_binding p then `Bind (binding p) else `Value (expr p) in
+    let rec build = function
+      | [ `Value value ] -> value
+      | [ `Bind { value; _ } ] -> error value.pos "a block ends with its value, not with a binding"
+      | `Bind b :: rest -> make b.target.ppos (Let (b, build rest))
+      | `Value value :: _ -> error value.pos "nobody uses this value; only the last line of a block gives one"
+      | [] -> error at "expected a value"
+    in
+    build (lines_of p line)
+  else expr p
+
+and binding p =
+  let at = pos p in
+  let next = p.tokens.(p.i + 1) in
+  match (peek p, next) with
+  | LOWER name, { token = SIGN "("; glued = true; _ } ->
+      (* free(j: I64) → Bool ← j > n *)
+      advance p;
+      let params, result = signature p in
+      expect p "←";
+      let lambda = make at (Lambda (params, block p)) in
+      let types = List.map (fun q -> Option.get q.ptype) params in
+      let annotation = Some { t = TFun (types, result); tpos = at } in
+      { target = { p = PName name; ppos = at }; annotation; value = lambda }
+  | _ ->
+      let target = pattern p in
+      let annotation = if accept p ":" then Some (typ p) else None in
+      expect p "←";
+      { target; annotation; value = block p }
+
+and signature p =
+  let param () =
+    let name = pattern p in
+    if not (accept p ":") then error name.ppos "give this parameter a type; leaving it out is not part of the trial";
+    { name; ptype = Some (typ p) }
+  in
+  let params = brackets p ")" param in
+  if not (accept p "→") then fail p "→ and the type of the result";
+  (params, typ p)
+
+(* ---- definitions ---- *)
+
+let left_out = [ "opaque"; "use"; "group"; "replaced"; "deprecated" ]
+
+let type_definition p at =
+  let name = upper p "the name of a type" in
+  let rec go params = match peek p with LOWER a -> advance p; go (a :: params) | _ -> List.rev params in
+  let params = go [] in
+  expect p "←";
+  if is p "⟨" then
+    let field () =
+      let field = lower p "the name of a field" in
+      expect p ":";
+      (field, typ p)
+    in
+    RecordType { name; params; fields = brackets p "⟩" field; pos = at }
+  else
+    match (peek p, p.tokens.(p.i + 1).token) with
+    | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ -> Alias { name; params; target = typ p; pos = at }
+    | _ ->
+        ignore (accept p "|");
+        let rec go cases =
+          let cpos = pos p in
+          let case = upper p "the name of a case" in
+          let parts = if is p "(" then brackets p ")" (fun () -> typ p) else [] in
+          let cases = { case; parts; cpos } :: cases in
+          if accept p "|" then go cases else List.rev cases
+        in
+        CaseType { name; params; cases = go []; pos = at }
+
+let where p =
+  if peek p = LOWER "where" then (
+    advance p;
+    let rec go found =
+      let group = upper p "a group such as Ord" in
+      let found = (group, type_atom p) :: found in
+      if accept p "," then go found else List.rev found
+    in
+    go [])
+  else []
+
+let statement p =
+  let at = pos p in
+  if is_word p "assert" then (
+    advance p;
+    Assert (expr p, at))
+  else if is_binding p then Bind (binding p)
+  else fail p "assert or a binding"
+
+let below p what read = if starts_below p then lines_of p read else error (pos p) "expected %s on the next lines, further in" what
+
+let test p at =
+  match peek p with
+  | TEXT name ->
+      advance p;
+      BlockTest { name; body = below p "assert" (fun () -> statement p); pos = at }
+  | LOWER name ->
+      advance p;
+      let row () =
+        let rpos = pos p in
+        let label = match peek p with TEXT label -> advance p; label | _ -> fail p "the name of a row, such as \"empty\"" in
+        expect p ":";
+        let rec go found =
+          let found = expr p :: found in
+          if accept p "," then go found else List.rev found
+        in
+        let arguments = if is p "⇒" then [] else go [] in
+        expect p "⇒";
+        { label; arguments; expected = expr p; rpos }
+      in
+      RowTest { name; rows = below p "rows such as \"zero\": 0 ⇒ 1" row; pos = at }
+  | _ -> fail p "the name of a function or a text"
+
+let property p at =
+  let name = match peek p with TEXT name -> advance p; name | _ -> fail p "what holds, as a text" in
+  let read () =
+    expect_word p "for";
+    let rec draws found =
+      let name = lower p "the name of a value" in
+      expect p ":";
+      let found = (name, typ p) :: found in
+      if accept p "," then draws found else List.rev found
+    in
+    let draws = draws [] in
+    (draws, below p "assert" (fun () -> statement p))
+  in
+  match below p "for and the values to draw" read with
+  | [ (draws, body) ] -> Property { name; draws; body; pos = at }
+  | _ -> error at "a property has one 'for'"
+
+let rec definition p =
+  let at = pos p in
+  match (peek p, p.tokens.(p.i + 1).token) with
+  | LOWER "pub", _ -> advance p; definition p
+  | LOWER "type", UPPER _ -> advance p; type_definition p at
+  | LOWER "test", (LOWER _ | TEXT _) -> advance p; test p at
+  | LOWER "property", TEXT _ -> advance p; property p at
+  | LOWER word, (LOWER _ | UPPER _) when List.mem word left_out -> error at "'%s' is not part of the trial" word
+  | LOWER name, SIGN "(" -> advance p; func p at name
+  | LOWER name, _ ->
+      advance p;
+      let annotation = if accept p ":" then Some (typ p) else None in
+      expect p "←";
+      Constant { name; annotation; value = block p; pos = at }
+  | UPPER typ, SIGN "." when p.library ->
+      advance p;
+      advance p;
+      func p at (typ ^ "." ^ lower p "the name of a function")
+  | _ -> fail p "a definition"
+
+and func p at name =
+  let params, result = signature p in
+  let where = where p in
+  (match peek p with
+  | LOWER (("uses" | "requires" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not part of the trial" word
+  | _ -> ());
+  expect p "←";
+  Function { name; params; result; where; body = block p; pos = at }
+
+let program ?(library = false) file text =
+  let p = { tokens = Lexer.read file text; i = 0; indent = 0; from = -1; library } in
+  let rec go found =
+    if (raw p).token = END then List.rev found
+    else if (raw p).at.col > 1 then error (pos p) "a definition starts in the first column"
+    else
+      let one = within p 1 p.i (fun () -> definition p) in
+      if not ((raw p).token = END || (raw p).first) then fail p "the end of the line";
+      go (one :: found)
+  in
+  go []

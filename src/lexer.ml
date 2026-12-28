@@ -1,0 +1,240 @@
+(* Text to tokens. Each token knows whether it is the first of its line, since the layout has a meaning. *)
+
+open Syntax
+
+type token =
+  | INT of int64
+  | FLOAT of float
+  | TEXT of string
+  | RUNE of int
+  | FORMAT of part list
+  | LOWER of string (* names of values *)
+  | UPPER of string (* names of types and cases *)
+  | WORD of string (* reserved words *)
+  | SIGN of string (* everything else, in its main spelling: × for * *)
+  | END
+
+and part = PLetters of string | PCode of lexeme array
+and lexeme = { token : token; at : pos; first : bool; glued : bool (* no space in front *) }
+
+let reserved =
+  [ "if"; "then"; "else"; "match"; "for"; "in"; "is"; "with"; "and"; "or"; "not"; "true"; "false"; "assert" ]
+
+(* Longer ones first. The second is what the parser sees. *)
+let signs =
+  [
+    ("..=", "..="); ("..<", "..<"); ("..", ".."); ("//", "//"); ("==", "="); ("!=", "≠"); ("<=", "≤"); (">=", "≥");
+    ("<-", "←"); ("->", "→"); ("=>", "⇒"); ("|->", "↦"); ("←", "←"); ("→", "→"); ("⇒", "⇒"); ("↦", "↦"); ("⟨", "⟨");
+    ("⟩", "⟩"); ("≠", "≠"); ("≤", "≤"); ("≥", "≥"); ("×", "×"); ("÷", "÷"); ("∧", "∧"); ("∨", "∨"); ("¬", "¬");
+    ("∈", "∈"); ("∉", "∉"); ("(", "("); (")", ")"); ("[", "["); ("]", "]"); ("{", "{"); ("}", "}"); (",", ",");
+    (":", ":"); (".", "."); ("+", "+"); ("-", "-"); ("*", "×"); ("/", "÷"); ("=", "="); ("<", "<"); (">", ">");
+    ("|", "|"); ("?", "?");
+  ]
+
+let is_digit c = c >= '0' && c <= '9'
+let is_lower c = (c >= 'a' && c <= 'z') || c = '_'
+let is_upper c = c >= 'A' && c <= 'Z'
+let is_name c = is_digit c || is_lower c || is_upper c
+
+type state = { file : string; text : string; mutable i : int; mutable line : int; mutable start : int (* of the line *) }
+
+(* Characters, not bytes, in front of this place on its line. *)
+let position s i =
+  let count = ref 1 in
+  for k = s.start to i - 1 do
+    if Char.code s.text.[k] land 0xC0 <> 0x80 then incr count
+  done;
+  { file = s.file; line = s.line; col = !count }
+
+let here s = position s s.i
+let peek s = if s.i < String.length s.text then s.text.[s.i] else '\000'
+let looking_at s word =
+  let n = String.length word in
+  s.i + n <= String.length s.text && String.sub s.text s.i n = word
+
+let new_line s =
+  s.i <- s.i + 1;
+  s.line <- s.line + 1;
+  s.start <- s.i
+
+let rune s =
+  let d = String.get_utf_8_uchar s.text s.i in
+  if not (Uchar.utf_decode_is_valid d) then error (here s) "this is not valid UTF-8";
+  s.i <- s.i + Uchar.utf_decode_length d;
+  Uchar.to_int (Uchar.utf_decode_uchar d)
+
+(* Behind a backslash. *)
+let escape s =
+  let at = here s in
+  let c = peek s in
+  s.i <- s.i + 1;
+  match c with
+  | 'n' -> 10
+  | 't' -> 9
+  | 'r' -> 13
+  | '0' -> 0
+  | '\\' | '"' | '\'' -> Char.code c
+  | _ -> error at "unknown escape, use \\n \\t \\r \\0 \\\\ \\\" or \\'"
+
+let number s =
+  let from = s.i in
+  let digits () = while is_digit (peek s) || peek s = '_' do s.i <- s.i + 1 done in
+  let at = here s in
+  digits ();
+  let fraction =
+    peek s = '.' && s.i + 1 < String.length s.text && is_digit s.text.[s.i + 1]
+    && (s.i <- s.i + 1; digits (); true)
+  in
+  let exponent =
+    (peek s = 'e' || peek s = 'E')
+    && (s.i <- s.i + 1;
+        if peek s = '-' || peek s = '+' then s.i <- s.i + 1;
+        if not (is_digit (peek s)) then error (here s) "expected the digits of an exponent";
+        digits ();
+        true)
+  in
+  let word = String.concat "" (String.split_on_char '_' (String.sub s.text from (s.i - from))) in
+  if fraction || exponent then FLOAT (float_of_string word)
+  else
+    (* 0u: read without a sign, so that -9223372036854775808 can be written. The parser checks the rest. *)
+    match Int64.of_string_opt ("0u" ^ word) with
+    | Some n when n >= 0L || n = Int64.min_int -> INT n
+    | _ -> error at "%s does not fit into an I64" word
+
+let rec text s =
+  let at = here s in
+  s.i <- s.i + 1;
+  let buffer = Buffer.create 16 in
+  let rec go () =
+    match peek s with
+    | '"' -> s.i <- s.i + 1
+    | '\000' | '\n' -> error at "this text has no closing \""
+    | '\\' ->
+        s.i <- s.i + 1;
+        Buffer.add_string buffer (utf8 (escape s));
+        go ()
+    | _ ->
+        Buffer.add_string buffer (utf8 (rune s));
+        go ()
+  in
+  go ();
+  Buffer.contents buffer
+
+(* f"a {b} c": the code in braces is read by the same lexer, so it may hold texts and braces too. *)
+and format s =
+  let at = here s in
+  s.i <- s.i + 2;
+  let buffer = Buffer.create 16 in
+  let letters rest = if Buffer.length buffer = 0 then rest else (
+    let found = Buffer.contents buffer in
+    Buffer.clear buffer;
+    PLetters found :: rest)
+  in
+  let rec go parts =
+    match peek s with
+    | '"' ->
+        s.i <- s.i + 1;
+        List.rev (letters parts)
+    | '\000' | '\n' -> error at "this text has no closing \""
+    | '\\' ->
+        s.i <- s.i + 1;
+        Buffer.add_string buffer (utf8 (escape s));
+        go parts
+    | '{' when looking_at s "{{" ->
+        s.i <- s.i + 2;
+        Buffer.add_char buffer '{';
+        go parts
+    | '}' when looking_at s "}}" ->
+        s.i <- s.i + 2;
+        Buffer.add_char buffer '}';
+        go parts
+    | '}' -> error (here s) "write }} for a brace in the text"
+    | '{' ->
+        let parts = letters parts in
+        s.i <- s.i + 1;
+        let code = tokens s ~inside:true in
+        go (PCode code :: parts)
+    | _ ->
+        Buffer.add_string buffer (utf8 (rune s));
+        go parts
+  in
+  go []
+
+(* All tokens up to the end, or up to the } that closes a value in a text. *)
+and tokens s ~inside =
+  let found = ref [] in
+  let first = ref (not inside) in
+  let depth = ref 0 in
+  let add ?(glued = false) at token =
+    found := { token; at; first = !first; glued } :: !found;
+    first := false
+  in
+  let rec go glued =
+    let at = here s in
+    match peek s with
+    | '\000' when s.i >= String.length s.text ->
+        if inside then error at "a value in this text has no closing }";
+        add at END
+    | ' ' | '\r' ->
+        s.i <- s.i + 1;
+        go false
+    | '\t' -> error at "indent with spaces, not with a tab"
+    | '\n' ->
+        if inside then error at "a value in a text has to end on its line";
+        new_line s;
+        first := true;
+        go false
+    | '#' ->
+        while s.i < String.length s.text && peek s <> '\n' do s.i <- s.i + 1 done;
+        go false
+    | '}' when inside && !depth = 0 ->
+        add at END;
+        s.i <- s.i + 1
+    | '"' ->
+        let value = text s in
+        add at (TEXT value);
+        go true
+    | 'f' when looking_at s "f\"" ->
+        let parts = format s in
+        add at (FORMAT parts);
+        go true
+    | '\'' ->
+        s.i <- s.i + 1;
+        let value = if peek s = '\\' then (s.i <- s.i + 1; escape s) else rune s in
+        if peek s <> '\'' then error at "a character stands between two ', as in 'a'; a text between \"";
+        s.i <- s.i + 1;
+        add at (RUNE value);
+        go true
+    | c when is_digit c ->
+        let value = number s in
+        add ~glued at value;
+        go true
+    | c when is_lower c || is_upper c ->
+        let from = s.i in
+        while is_name (peek s) do s.i <- s.i + 1 done;
+        let word = String.sub s.text from (s.i - from) in
+        add at (if List.mem word reserved then WORD word else if is_upper c then UPPER word else LOWER word);
+        go true
+    | c -> (
+        match List.find_opt (fun (written, _) -> looking_at s written) signs with
+        | None -> error at "unexpected %s" (if c = '&' then "&, write ∧ or and" else utf8 (rune s))
+        | Some (written, sign) ->
+            s.i <- s.i + String.length written;
+            if sign = "{" then incr depth;
+            if sign = "}" then decr depth;
+            add ~glued at (SIGN sign);
+            go true)
+  in
+  go false;
+  Array.of_list (List.rev !found)
+
+let read file text = tokens { file; text; i = 0; line = 1; start = 0 } ~inside:false
+
+let describe = function
+  | INT n -> Printf.sprintf "%Lu" n
+  | FLOAT x -> string_of_float x
+  | TEXT t -> quoted t
+  | RUNE r -> quoted ~mark:'\'' (utf8 r)
+  | FORMAT _ -> "a text"
+  | LOWER w | UPPER w | WORD w | SIGN w -> w
+  | END -> "the end"
