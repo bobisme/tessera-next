@@ -1,17 +1,28 @@
 # The programs that decide what is built
 
-One after the other, from the top. Each brings only what it needs. Bob agreed to the order on 2026-12-28.
+One after the other, from the top. Each brings only what it needs. **The goal behind them: the compiler is written in Tessera** (Bob,
+2026-12-28), and everyday programs work along the way.
 
-| Program | Brings | State |
+| Program | Brings | For the compiler in Tessera |
 |---|---|---|
-| [birds](birds/program.tes) | the start: records, arrays, texts, `Dict`, `match`, tests | **runs** |
-| [scores](scores/program.tes) | reading a file, several kinds of errors, `uses`, exit codes | next |
-| [clock](clock/task.md), [dice](dice/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is`, random numbers | |
+| [birds](birds/program.tes) | **runs**: records, arrays, texts, `Dict`, `match`, tests | the base |
+| [scores](scores/program.tes) | next: reading a file, several kinds of errors, `uses`, exit codes | reads source files, reports mistakes |
+| a program in several files | `use self.report`, `pub` | it has 14 files |
+| **the lexer and parser of the compiler** | whatever they turn out to need | the first piece, see below |
 | [tickets](tickets/task.md) | JSON, cases with an order and with words | |
+| [clock](clock/task.md), [dice](dice/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is`, random numbers | |
 | [sales](sales/task.md) | dates, money, CSV | |
-| [money](money/task.md) | several files, packages, `replaced` | |
-| `tstat` | the first large real program; it stands in the first Tessera, `examples/packages/tstat` | |
-| the compiler | written in Tessera | |
+| [money](money/task.md) | packages, `replaced` | |
+| `tstat` | the first large everyday program; it stands in the first Tessera, `examples/packages/tstat` | |
+| **the rest of the compiler** | writing files, starting other programs | complete |
+
+**The first piece** shows early whether Tessera is good enough for a compiler. The OCaml version checks it: both have to give the same
+syntax tree and the same messages for every program there is. It also has to answer how long Tessera takes to compile it, and whether
+values that never change make such code clumsy. It does not replace the OCaml part yet.
+
+**The compiler moves over as a whole** when the language has settled and one changed line with all tests still takes less than 2 seconds,
+compiled by itself. Until then OCaml stays. Whoever builds something new asks: could this part of the compiler be written in Tessera today, and if not,
+what is missing?
 
 **`birds` and `scores`** stand in the guide word by word, and a test holds them to it.
 

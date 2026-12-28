@@ -4,6 +4,9 @@ An array programming language that AI agents write and people read. This is its 
 code. The first one (`~/src/tessera`, Rust) had grown to 300,000 lines in ten days and was too slow to change. It stays as it is,
 as a source of test programs and expected results.
 
+**The goal: this compiler is written in Tessera itself.** Everyday programs work along the way; [programs/README.md](programs/README.md)
+has the order.
+
 **Stay quick.** Change a line, run every test, in about a second. If that gets slow, repairing it comes before everything else.
 
 ## What gets built
@@ -15,7 +18,8 @@ as a source of test programs and expected results.
 3. What is missing is refused with "not built yet", never done halfway or wrong.
 4. The library is written in Tessera (`lib/prelude.tes`). The runtime has only what Tessera cannot do itself.
 5. Nothing in the compiler or the runtime is there for one application.
-6. The OCaml is plain: records, cases, `match`, functions. No functors, objects or GADTs. It is to be translated into Tessera one day.
+6. The OCaml is plain: records, cases, `match`, functions. No functors, objects or GADTs. It is to be translated into Tessera, so write nothing
+   that Tessera could not express.
 
 ## What the tests hold you to
 
