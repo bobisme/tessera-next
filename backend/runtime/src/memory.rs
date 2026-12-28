@@ -1,0 +1,291 @@
+//! Objects, their counts, and the memory they stand in.
+//!
+//! In front of every object stands one word: 32 bits for the count of its holders, 32 for its layout.
+//!
+//! ```text
+//! bits 0-1   kind: 0 object, 1 text, 2 array, 3 the items of an array
+//! object     bits 2-8 how many words, bits 9-31 which of them are references. For more than 23 words the references stand
+//!            in a word of their own in front of the count.
+//! items      bit 2: they are references
+//! ```
+//!
+//! Small objects come from lists of free memory, one for each size in steps of 16 bytes; large ones from malloc, so that a
+//! growing array can stay in its place and its memory goes back to the system.
+
+use crate::{Word, fail, stop, write_all};
+use core::ptr;
+
+pub const OBJECT: u32 = 0;
+pub const TEXT: u32 = 1;
+pub const ARRAY: u32 = 2;
+pub const ITEMS: u32 = 3;
+
+/// What stands in the program itself starts with this count, so it never gets down to 0.
+pub const FOREVER: u32 = 1 << 30;
+
+const STEP: usize = 16;
+const SMALL: usize = 1024;
+const CHUNK: usize = 1 << 20;
+
+static mut FREE: [*mut Word; SMALL / STEP + 1] = [ptr::null_mut(); SMALL / STEP + 1];
+static mut NEXT: usize = 0;
+static mut END: usize = 0;
+
+/// For tests: `TESSERA_CHECK=1` counts the objects and never uses freed memory again, but looks at the end whether
+/// somebody did.
+static mut CHECK: bool = false;
+static mut ALIVE: i64 = 0;
+static mut GRAVE: *mut Word = ptr::null_mut();
+const DEAD: u8 = 0xDD;
+
+unsafe fn system(bytes: usize) -> *mut Word {
+    let start = unsafe { libc::malloc(bytes) } as *mut Word;
+    if start.is_null() { fail("out of memory") }
+    start
+}
+
+/// Memory for this many bytes, the word for the count included. Gives the address of that word.
+pub unsafe fn take(bytes: usize) -> *mut Word {
+    unsafe {
+        if CHECK {
+            ALIVE += 1;
+            return system(bytes);
+        }
+        if bytes > SMALL {
+            return system(bytes);
+        }
+        let class = bytes.div_ceil(STEP);
+        let first = FREE[class];
+        if !first.is_null() {
+            FREE[class] = *first as *mut Word;
+            return first;
+        }
+        let bytes = class * STEP;
+        if NEXT + bytes > END {
+            NEXT = system(CHUNK) as usize;
+            END = NEXT + CHUNK;
+        }
+        let start = NEXT;
+        NEXT += bytes;
+        start as *mut Word
+    }
+}
+
+pub unsafe fn give_back(start: *mut Word, bytes: usize) {
+    unsafe {
+        if CHECK {
+            // Kept in a list: the size and the next one stand in front of the bytes that nobody may touch.
+            ALIVE -= 1;
+            ptr::write_bytes(start as *mut u8, DEAD, bytes);
+            let entry = system(24);
+            *entry = start as Word;
+            *entry.add(1) = bytes as Word;
+            *entry.add(2) = GRAVE as Word;
+            GRAVE = entry;
+        } else if bytes > SMALL {
+            libc::free(start.cast());
+        } else {
+            let class = bytes.div_ceil(STEP);
+            *start = FREE[class] as Word;
+            FREE[class] = start;
+        }
+    }
+}
+
+/// Only for large memory: another size, in the same place if possible.
+pub unsafe fn resize(start: *mut Word, bytes: usize) -> *mut Word {
+    let new = unsafe { libc::realloc(start.cast(), bytes) } as *mut Word;
+    if new.is_null() { fail("out of memory") }
+    new
+}
+
+pub unsafe fn is_large(bytes: usize) -> bool {
+    unsafe { CHECK || bytes > SMALL }
+}
+
+#[inline]
+pub fn header(layout: u32) -> Word {
+    ((layout as u64) << 32 | 1) as Word
+}
+
+#[inline]
+pub unsafe fn count(object: *const Word) -> *mut u32 {
+    unsafe { object.sub(1) as *mut u32 }
+}
+
+#[inline]
+pub unsafe fn layout(object: *const Word) -> u32 {
+    unsafe { *count(object).add(1) }
+}
+
+#[inline]
+pub unsafe fn is_alone(object: *const Word) -> bool {
+    unsafe { *count(object) == 1 }
+}
+
+#[inline]
+pub unsafe fn dup(object: *const Word) {
+    unsafe { *count(object) += 1 }
+}
+
+/// An object, a text or an array: this many bytes for its words, and a count of 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_new(bytes: Word, header: Word) -> *mut Word {
+    unsafe {
+        let start = take(bytes as usize + 8);
+        *start = header;
+        start.add(1)
+    }
+}
+
+/// An object with more than 23 words.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_newWide(words: Word, references: Word) -> *mut Word {
+    unsafe {
+        let start = take(words as usize * 8 + 16);
+        *start = references;
+        *start.add(1) = header(OBJECT | (words as u32) << 2);
+        start.add(2)
+    }
+}
+
+/// Where the memory of an object starts, and how large it is.
+unsafe fn extent(object: *mut Word) -> (*mut Word, usize) {
+    unsafe {
+        let layout = layout(object);
+        match layout & 3 {
+            OBJECT => {
+                let words = (layout >> 2 & 127) as usize;
+                if words > 23 { (object.sub(2), words * 8 + 16) } else { (object.sub(1), words * 8 + 8) }
+            }
+            TEXT => (object.sub(1), 16 + *object as usize),
+            ARRAY => (object.sub(1), 32),
+            _ => (object.sub(1), 24 + *object as usize * 8),
+        }
+    }
+}
+
+/// Only the memory: the parts belong to somebody else by now.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_release(object: *mut Word) {
+    unsafe {
+        if !object.is_null() {
+            let (start, bytes) = extent(object);
+            give_back(start, bytes)
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_drop(object: *mut Word) {
+    unsafe {
+        let count = count(object);
+        if *count == 1 { tes_free(object) } else { *count -= 1 }
+    }
+}
+
+/// Objects that nobody holds any more, but whose parts are still to be counted down. Not on the stack of the program, since
+/// a chain can be long.
+static mut WAITING: *mut *mut Word = ptr::null_mut();
+static mut WAITING_ROOM: usize = 0;
+static mut WAITING_USED: usize = 0;
+
+unsafe fn wait(object: *mut Word) {
+    unsafe {
+        if WAITING_USED == WAITING_ROOM {
+            WAITING_ROOM = (WAITING_ROOM * 2).max(256);
+            WAITING = libc::realloc(WAITING.cast(), WAITING_ROOM * 8).cast();
+            if WAITING.is_null() { fail("out of memory") }
+        }
+        *WAITING.add(WAITING_USED) = object;
+        WAITING_USED += 1;
+    }
+}
+
+unsafe fn down(part: Word) {
+    unsafe {
+        let part = part as *mut Word;
+        let count = count(part);
+        if *count == 1 { wait(part) } else { *count -= 1 }
+    }
+}
+
+/// Nobody holds this object any more. Frees it, and what only it held.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_free(object: *mut Word) {
+    unsafe {
+        let mut object = object;
+        loop {
+            let layout = layout(object);
+            match layout & 3 {
+                OBJECT => {
+                    let words = (layout >> 2 & 127) as usize;
+                    let mut references = if words > 23 { *object.sub(2) as u64 } else { (layout >> 9) as u64 };
+                    while references != 0 {
+                        down(*object.add(references.trailing_zeros() as usize));
+                        references &= references - 1;
+                    }
+                }
+                ARRAY => down(*object.add(2)),
+                ITEMS if layout & 4 != 0 => {
+                    for i in 0..*object.add(1) as usize {
+                        down(*object.add(2 + i))
+                    }
+                }
+                _ => {}
+            }
+            tes_release(object);
+            if WAITING_USED == 0 {
+                return;
+            }
+            WAITING_USED -= 1;
+            object = *WAITING.add(WAITING_USED);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the checking mode
+
+/// Constants live as long as the program. In the checking mode they are dropped at the end.
+static mut KEPT: [*mut Word; 1024] = [ptr::null_mut(); 1024];
+static mut KEPT_COUNT: usize = 0;
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_keep(object: *mut Word) {
+    unsafe {
+        if CHECK {
+            if KEPT_COUNT == KEPT.len() { fail("the checking mode has room for 1024 constants") }
+            KEPT[KEPT_COUNT] = object;
+            KEPT_COUNT += 1;
+        }
+    }
+}
+
+pub unsafe fn start() {
+    unsafe { CHECK = !libc::getenv(c"TESSERA_CHECK".as_ptr()).is_null() }
+}
+
+/// At the end of a program that did not stop.
+pub unsafe fn finish() {
+    unsafe {
+        if !CHECK {
+            return;
+        }
+        for i in 0..KEPT_COUNT {
+            tes_drop(KEPT[i])
+        }
+        let mut entry = GRAVE;
+        while !entry.is_null() {
+            let bytes = core::slice::from_raw_parts(*entry as *const u8, *entry.add(1) as usize);
+            if bytes.iter().any(|byte| *byte != DEAD) {
+                write_all(2, b"memory: something was changed after it was freed\n");
+                stop(&[b"checking mode"])
+            }
+            entry = *entry.add(2) as *mut Word;
+        }
+        if ALIVE != 0 {
+            write_all(2, if ALIVE > 0 { b"memory: something was never freed\n" } else { b"memory: something was freed twice\n" });
+            stop(&[b"checking mode"])
+        }
+    }
+}

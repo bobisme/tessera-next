@@ -199,10 +199,11 @@ let one seed size =
       | () ->
           let differs input =
             let a = Eval.run_main program input and b = Build.execute ~input base [] in
-            if a = b then None
+            let c = Build.execute ~check:true ~input base [] in
+            if a = b && b = c then None
             else
               let show (o : Eval.outcome) = Printf.sprintf "%S %S code %d" o.out o.err o.code in
-              Some (Printf.sprintf "input %s\n  evaluator: %s\n  native:    %s" input (show a) (show b))
+              Some (Printf.sprintf "input %s\n  evaluator: %s\n  native:    %s\n  checked:   %s" input (show a) (show b) (show c))
           in
           let result = match List.find_map differs (List.init size string_of_int) with None -> 0 | Some why -> bad why in
           Sys.remove base;

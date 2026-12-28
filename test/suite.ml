@@ -43,7 +43,11 @@ let native functions inputs compare =
       let outcomes =
         try
           Build.link functions base;
-          List.map (fun input -> Build.execute ~input base []) inputs
+          let run input =
+            let usual = Build.execute ~input base [] and checked = Build.execute ~check:true ~input base [] in
+            if usual = checked then usual else { checked with err = "memory: " ^ checked.err }
+          in
+          List.map run inputs
         with Build.Failed why -> [ { Eval.out = ""; err = why; code = -1 } ]
       in
       Out_channel.with_open_bin answer (fun out -> Marshal.to_channel out outcomes []);

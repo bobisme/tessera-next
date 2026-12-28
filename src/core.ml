@@ -1,6 +1,13 @@
 (* The small language between the checked program and the machine code. Every type is concrete, and every value is one word:
    a number, the bits of an F64, or the address of an object. *)
 
+type kind =
+  | Raw (* a number of some sort *)
+  | Ref (* the address of an object with a count *)
+
+(* An object with this many words; bit i of `refs` says that word i is a reference. *)
+type layout = { size : int; refs : int64 }
+
 type exp =
   | Var of int
   | Int of int64
@@ -10,12 +17,14 @@ type exp =
   | Call of string * exp list (* a function of this program *)
   | Runtime of string * exp list (* tes_... *)
   | Closure of string * exp list (* a function, and the values it takes along *)
-  | Apply of exp * exp list
+  | Apply of exp * exp list * kind
   | Object of exp list (* its words, one behind the other *)
   | Plain of int (* a case that holds nothing: an object with only the number of the case *)
-  | Array of exp list
-  | Word of exp * int (* of an object *)
-  | Item of exp * exp (* of an array, the index is known to be good *)
+  | Array of exp list * kind
+  | Tag of exp (* the number of the case *)
+  | Length of exp (* of an array or a text *)
+  | Part of exp * int * layout (* word i of an object *)
+  | Item of exp * exp * kind (* of an array, the index is known to be good *)
   | Byte of exp * exp (* of a text, the same *)
   | Op of op * exp list
   | Checked of checked * exp * exp * string (* stops if the result does not fit; the text is the place *)
@@ -23,9 +32,17 @@ type exp =
   | Block of int * exp * exp (* the first; if it jumps to the label, the second *)
   | Jump of int
   | Return of exp
-  | Once of string * exp (* worked out the first time, for constants *)
+  | Once of string * exp * kind (* worked out the first time, for constants *)
   | Stop of string
   | StopNumbers of string * exp * string * exp * string (* place, a, sign, b, reason *)
+  (* Put in by Memory: *)
+  | Dup of int * exp (* one more holder *)
+  | Drop of int * exp (* one less *)
+  | Open of int * layout * (int * int) list * int option * exp
+      (* Takes an object apart: word i becomes variable v, and the object is dropped. If nobody else held it, the last
+         variable is its memory, otherwise 0. *)
+  | Reuse of int * exp list (* an object in the memory of another one, or in new memory for 0 *)
+  | Release of int * exp (* memory that nobody used again *)
 
 and op =
   | IAdd | ISub | IEqual | INotEqual | ILess | ILessEqual | IQuotient | IRemainder | IShiftRight
@@ -34,7 +51,18 @@ and op =
 
 and checked = CAdd | CSub | CMul
 
-type func = { name : string; params : int list; body : exp }
+type func = { name : string; params : (int * kind) list; result : kind; body : exp }
+
+let is_ref layout i = Int64.logand (Int64.shift_right_logical layout.refs i) 1L = 1L
+
+(* What the runtime does with its arguments, `true` for those that it takes over, and what it gives. *)
+let runtime = function
+  | "Array_push" -> ([ true; true ], Ref)
+  | "Array_append" -> ([ true; false ], Ref)
+  | "Array_slice" -> ([ true; false; false ], Ref)
+  | "Array_exchange" | "Array_put" -> ([ true; false; true ], Ref)
+  | "Array_withRoom" | "Array_join" | "String_byteSlice" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput" -> ([], Ref)
+  | _ -> ([], Raw)
 
 let op_name = function
   | IAdd -> "+" | ISub -> "-" | IEqual -> "=" | INotEqual -> "≠" | ILess -> "<" | ILessEqual -> "≤" | IQuotient -> "quotient"
@@ -49,6 +77,13 @@ let print func =
     Buffer.add_string out text;
     Buffer.add_char out '\n'
   in
+  let opened (v, layout, parts, memory) =
+    Printf.sprintf "⟨%s⟩ ← open v%d%s"
+      (String.concat ", "
+         (List.init layout.size (fun i -> match List.assoc_opt i parts with Some v -> Printf.sprintf "v%d" v | None -> "_")))
+      v
+      (match memory with Some m -> Printf.sprintf ", memory v%d" m | None -> "")
+  in
   let rec small e =
     let all es = String.concat ", " (List.map small es) in
     match e with
@@ -58,12 +93,14 @@ let print func =
     | Call (f, es) -> Printf.sprintf "%s(%s)" f (all es)
     | Runtime (f, es) -> Printf.sprintf "%%%s(%s)" f (all es)
     | Closure (f, es) -> Printf.sprintf "closure %s[%s]" f (all es)
-    | Apply (f, es) -> Printf.sprintf "%s(%s)" (small f) (all es)
+    | Apply (f, es, _) -> Printf.sprintf "%s(%s)" (small f) (all es)
     | Object es -> Printf.sprintf "⟨%s⟩" (all es)
     | Plain n -> Printf.sprintf "⟨%d⟩" n
-    | Array es -> Printf.sprintf "[%s]" (all es)
-    | Word (e, i) -> Printf.sprintf "%s.%d" (small e) i
-    | Item (e, i) | Byte (e, i) -> Printf.sprintf "%s[%s]" (small e) (small i)
+    | Array (es, _) -> Printf.sprintf "[%s]" (all es)
+    | Tag e -> small e ^ ".case"
+    | Length e -> small e ^ ".length"
+    | Part (e, i, _) -> Printf.sprintf "%s.%d" (small e) i
+    | Item (e, i, _) | Byte (e, i) -> Printf.sprintf "%s[%s]" (small e) (small i)
     | Op (op, es) -> Printf.sprintf "(%s)" (String.concat (" " ^ op_name op ^ " ") (List.map small es))
     | Checked (op, a, b, _) ->
         Printf.sprintf "(%s %s! %s)" (small a) (match op with CAdd -> "+" | CSub -> "-" | CMul -> "×") (small b)
@@ -75,11 +112,16 @@ let print func =
     | If (a, b, c) -> Printf.sprintf "if %s then %s else %s" (small a) (small b) (small c)
     | Let (v, a, b) -> Printf.sprintf "(v%d ← %s; %s)" v (small a) (small b)
     | Block (l, a, b) -> Printf.sprintf "(%s; L%d: %s)" (small a) l (small b)
-    | Once (name, e) -> Printf.sprintf "once %s (%s)" name (small e)
+    | Once (name, e, _) -> Printf.sprintf "once %s (%s)" name (small e)
+    | Dup (v, e) -> Printf.sprintf "(dup v%d; %s)" v (small e)
+    | Drop (v, e) -> Printf.sprintf "(drop v%d; %s)" v (small e)
+    | Open (v, layout, parts, memory, e) -> Printf.sprintf "(%s; %s)" (opened (v, layout, parts, memory)) (small e)
+    | Reuse (m, es) -> Printf.sprintf "⟨%s⟩ in v%d" (all es) m
+    | Release (m, e) -> Printf.sprintf "(release v%d; %s)" m (small e)
   in
   let rec go depth e =
     match e with
-    | Let (v, ((If _ | Block _ | Let _) as a), b) ->
+    | Let (v, ((If _ | Block _ | Let _ | Open _ | Drop _ | Dup _) as a), b) ->
         line depth (Printf.sprintf "v%d ←" v);
         go (depth + 1) a;
         go depth b
@@ -95,8 +137,21 @@ let print func =
         go depth a;
         line depth (Printf.sprintf "L%d:" l);
         go depth b
+    | Dup (v, e) ->
+        line depth (Printf.sprintf "dup v%d" v);
+        go depth e
+    | Drop (v, e) ->
+        line depth (Printf.sprintf "drop v%d" v);
+        go depth e
+    | Open (v, layout, parts, memory, e) ->
+        line depth (opened (v, layout, parts, memory));
+        go depth e
+    | Release (m, e) ->
+        line depth (Printf.sprintf "release v%d" m);
+        go depth e
     | e -> line depth (small e)
   in
-  line 0 (Printf.sprintf "%s(%s) ←" func.name (String.concat ", " (List.map (Printf.sprintf "v%d") func.params)));
+  let param (v, _) = Printf.sprintf "v%d" v in
+  line 0 (Printf.sprintf "%s(%s) ←" func.name (String.concat ", " (List.map param func.params)));
   go 1 func.body;
   Buffer.contents out

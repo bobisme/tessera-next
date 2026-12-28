@@ -1,22 +1,24 @@
 //! What a program cannot do in Tessera itself. Everything else stands in `lib/prelude.tes`.
 //!
-//! Every value is one word of 64 bits. An F64 is its bits, the others that do not fit are pointers:
+//! Every value is one word of 64 bits. An F64 is its bits, the others that do not fit are addresses of objects (`memory.rs`):
 //!
 //! ```text
-//! String   [length in bytes] [the bytes]
-//! Array    [length] [pointer to the items]     in front of the items: [room] [used]
+//! text     [length in bytes] [the bytes]
+//! array    [length] [address of its first item] [the items]
+//! items    [room] [used] [the items]
 //! others   [number of the case, for types with cases] [one word for each part]
 //! ```
 //!
-//! Values never change, except for one trick: an array grows in place if nobody has used the room behind it yet.
-//! Older arrays that share the items do not see it, since each has its own length.
-//!
-//! Memory is never freed. That is the largest gap of the trial.
+//! Functions that change something do so only if nobody else can see it: an array that nobody else holds, or the free room
+//! behind the items. What a function takes over and what it only looks at stands in `Core.runtime`.
 #![no_std]
 #![allow(clippy::missing_safety_doc, static_mut_refs)]
 
 use core::fmt::Write;
 use core::ptr;
+
+mod memory;
+use memory::{ARRAY, FOREVER, ITEMS, OBJECT, TEXT, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 
 type Word = i64;
 
@@ -29,49 +31,6 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
 
-// ---------------------------------------------------------------- memory
-
-static mut NEXT: usize = 0;
-static mut END: usize = 0;
-
-unsafe fn reserve() {
-    // Address space only: a page costs memory when it is used for the first time.
-    let mut size: usize = 1 << 40;
-    while size >= 1 << 28 {
-        let start = unsafe {
-            libc::mmap(
-                ptr::null_mut(),
-                size,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                -1,
-                0,
-            )
-        };
-        if start != libc::MAP_FAILED {
-            unsafe {
-                NEXT = start as usize;
-                END = NEXT + size;
-            }
-            return;
-        }
-        size /= 2;
-    }
-    fail("no memory")
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_alloc(bytes: Word) -> *mut Word {
-    unsafe {
-        let start = NEXT;
-        NEXT = start + ((bytes as usize + 7) & !7);
-        if NEXT > END {
-            fail("out of memory")
-        }
-        start as *mut Word
-    }
-}
-
 // ---------------------------------------------------------------- texts
 
 unsafe fn bytes<'a>(text: *const Word) -> &'a [u8] {
@@ -82,40 +41,44 @@ unsafe fn str<'a>(text: *const Word) -> &'a str {
     unsafe { core::str::from_utf8_unchecked(bytes(text)) }
 }
 
-/// Writes a new text at the end of the memory in use.
-struct Builder {
-    start: *mut Word,
-    length: usize,
-}
-
-impl Builder {
-    unsafe fn new() -> Builder {
-        Builder { start: unsafe { tes_alloc(8) }, length: 0 }
-    }
-    unsafe fn add(&mut self, part: &[u8]) {
-        unsafe {
-            let to = (self.start.add(1) as *mut u8).add(self.length);
-            self.length += part.len();
-            if self.start as usize + 16 + self.length > END {
-                fail("out of memory")
-            }
-            ptr::copy_nonoverlapping(part.as_ptr(), to, part.len());
-        }
-    }
-    unsafe fn finish(self) -> *mut Word {
-        unsafe {
-            *self.start = self.length as Word;
-            NEXT = self.start as usize + 8 + ((self.length + 7) & !7);
-            self.start
-        }
+/// A new text of this length. Its bytes are still to be written.
+unsafe fn new_text(length: usize) -> (*mut Word, *mut u8) {
+    unsafe {
+        let text = tes_new((length + 8) as Word, header(TEXT));
+        *text = length as Word;
+        (text, text.add(1) as *mut u8)
     }
 }
 
-impl Write for Builder {
+unsafe fn text_of(part: &[u8]) -> *mut Word {
+    unsafe {
+        let (text, to) = new_text(part.len());
+        ptr::copy_nonoverlapping(part.as_ptr(), to, part.len());
+        text
+    }
+}
+
+/// The text of a number: 309 digits, and up to 1000 behind the point.
+struct Digits {
+    bytes: [u8; 1400],
+    used: usize,
+}
+
+impl Write for Digits {
     fn write_str(&mut self, part: &str) -> core::fmt::Result {
-        unsafe { self.add(part.as_bytes()) };
+        let to = self.bytes.get_mut(self.used..self.used + part.len()).ok_or(core::fmt::Error)?;
+        to.copy_from_slice(part.as_bytes());
+        self.used += part.len();
         Ok(())
     }
+}
+
+unsafe fn written(arguments: core::fmt::Arguments) -> *mut Word {
+    let mut digits = Digits { bytes: [0; 1400], used: 0 };
+    if digits.write_fmt(arguments).is_err() {
+        fail("a number is too long")
+    }
+    unsafe { text_of(&digits.bytes[..digits.used]) }
 }
 
 #[unsafe(no_mangle)]
@@ -132,12 +95,10 @@ pub unsafe extern "C" fn tes_String_byteAt(text: *const Word, index: Word) -> Wo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_String_byteSlice(text: *const Word, from: Word, to: Word) -> *mut Word {
     unsafe {
-        let mut new = Builder::new();
         match bytes(text).get(from as usize..to as usize) {
-            Some(part) => new.add(part),
+            Some(part) => text_of(part),
             None => fail("a text ends before this place"),
         }
-        new.finish()
     }
 }
 
@@ -155,10 +116,8 @@ pub unsafe extern "C" fn tes_String_runeAtByte(text: *const Word, index: Word) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_Rune_text(rune: Word) -> *mut Word {
     unsafe {
-        let mut new = Builder::new();
         let rune = char::from_u32_unchecked(rune as u32);
-        new.add(rune.encode_utf8(&mut [0; 4]).as_bytes());
-        new.finish()
+        text_of(rune.encode_utf8(&mut [0; 4]).as_bytes())
     }
 }
 
@@ -198,19 +157,28 @@ pub unsafe extern "C" fn tes_String_hash(text: *const Word) -> Word {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_I64_text(number: Word) -> *mut Word {
     unsafe {
-        let mut new = Builder::new();
-        let _ = write!(new, "{number}");
-        new.finish()
+        // Often a small number, so without the detour through the general way.
+        let mut digits = [0u8; 20];
+        let (mut left, mut at) = (number.unsigned_abs(), 20);
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (left % 10) as u8;
+            left /= 10;
+            if left == 0 {
+                break;
+            }
+        }
+        if number < 0 {
+            at -= 1;
+            digits[at] = b'-';
+        }
+        text_of(&digits[at..])
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_F64_text(number: Word) -> *mut Word {
-    unsafe {
-        let mut new = Builder::new();
-        let _ = write!(new, "{:?}", f64::from_bits(number as u64));
-        new.finish()
-    }
+    unsafe { written(format_args!("{:?}", f64::from_bits(number as u64))) }
 }
 
 #[unsafe(no_mangle)]
@@ -219,9 +187,7 @@ pub unsafe extern "C" fn tes_F64_formatFixed(number: Word, places: Word) -> *mut
         if !(0..=1000).contains(&places) {
             fail("formatFixed takes 0 to 1000 places")
         }
-        let mut new = Builder::new();
-        let _ = write!(new, "{:.*}", places as usize, f64::from_bits(number as u64));
-        new.finish()
+        written(format_args!("{:.*}", places as usize, f64::from_bits(number as u64)))
     }
 }
 
@@ -231,94 +197,252 @@ unsafe fn items<'a>(array: *const Word) -> &'a [Word] {
     unsafe { core::slice::from_raw_parts(*array.add(1) as *const Word, *array as usize) }
 }
 
-unsafe fn view(length: usize, items: *mut Word) -> *mut Word {
+/// Room for items, `used` of them to be written.
+unsafe fn room(size: usize, used: usize, references: bool) -> *mut Word {
     unsafe {
-        let array = tes_alloc(16);
+        let new = tes_new((size as Word + 2) * 8, header(ITEMS | (references as u32) << 2));
+        *new = size as Word;
+        *new.add(1) = used as Word;
+        new
+    }
+}
+
+unsafe fn view(length: usize, first: *mut Word, items: *mut Word) -> *mut Word {
+    unsafe {
+        let array = tes_new(24, header(ARRAY));
         *array = length as Word;
-        *array.add(1) = items as Word;
+        *array.add(1) = first as Word;
+        *array.add(2) = items as Word;
         array
     }
 }
 
-unsafe fn room(size: usize, used: usize) -> *mut Word {
-    unsafe {
-        let start = tes_alloc((size as Word + 2) * 8);
-        *start = size as Word;
-        *start.add(1) = used as Word;
-        start.add(2)
-    }
-}
+/// The items of all empty arrays: those of numbers, and those of references.
+static mut NOTHING: [[Word; 3]; 2] = [[FOREVER as Word | (ITEMS as Word) << 32, 0, 0], [FOREVER as Word | (ITEMS as Word | 4) << 32, 0, 0]];
 
 /// An array of this length whose items are still to be written.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_array(length: Word) -> *mut Word {
-    unsafe { view(length as usize, room(length as usize, length as usize)) }
+pub unsafe extern "C" fn tes_array(length: Word, references: Word) -> *mut Word {
+    unsafe {
+        if length == 0 {
+            return tes_Array_withRoom(0, references);
+        }
+        let new = room(length as usize, length as usize, references != 0);
+        view(length as usize, new.add(2), new)
+    }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_Array_withRoom(size: Word) -> *mut Word {
-    unsafe { view(0, room(size.clamp(0, 1 << 32) as usize, 0)) }
+pub unsafe extern "C" fn tes_Array_withRoom(size: Word, references: Word) -> *mut Word {
+    unsafe {
+        let new = if size <= 0 {
+            let nothing = NOTHING[references as usize].as_mut_ptr().add(1);
+            dup(nothing);
+            nothing
+        } else {
+            room(size.min(1 << 32) as usize, 0, references != 0)
+        };
+        view(0, new.add(2), new)
+    }
 }
 
-/// The items of `array` with `more` places behind them, already counted as used.
-unsafe fn grow(array: *const Word, more: usize) -> *mut Word {
+/// The items behind an array that somebody takes over, in memory of their own with this room, all of them counted.
+unsafe fn copy(array: *mut Word, size: usize) -> *mut Word {
     unsafe {
         let old = items(array);
-        let start = *array.add(1) as *mut Word;
-        let (size, used) = (*start.sub(2) as usize, *start.sub(1) as usize);
-        if used == old.len() && used + more <= size {
-            *start.sub(1) = (used + more) as Word;
-            return start;
+        let references = layout(*array.add(2) as *const Word) & 4 != 0;
+        let new = room(size, old.len(), references);
+        ptr::copy_nonoverlapping(old.as_ptr(), new.add(2), old.len());
+        if references {
+            for item in old {
+                dup(*item as *const Word)
+            }
         }
-        let new = room((old.len() * 2).max(old.len() + more).max(4), old.len() + more);
-        ptr::copy_nonoverlapping(old.as_ptr(), new, old.len());
         new
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_Array_push(array: *const Word, item: Word) -> *mut Word {
+/// Makes room for `more` items behind the array, which is taken over. They count as used, but are still to be written.
+unsafe fn grow(array: *mut Word, more: usize) -> *mut Word {
     unsafe {
         let length = *array as usize;
+        let first = *array.add(1) as *mut Word;
+        let mut held = *array.add(2) as *mut Word;
+        let before = first.offset_from(held.add(2)) as usize;
+        let alone = is_alone(array);
+        if alone && is_alone(held) {
+            // Nobody else sees what stands behind this array, so it can go.
+            let references = layout(held) & 4 != 0;
+            while *held.add(1) as usize > before + length {
+                *held.add(1) -= 1;
+                if references {
+                    tes_drop(*held.add(2 + *held.add(1) as usize) as *mut Word)
+                }
+            }
+            let needed = before + length + more;
+            let size = *held as usize;
+            if needed > size && before == 0 {
+                let new_size = needed.max(size * 2).max(4);
+                if memory::is_large(24 + size * 8) && memory::is_large(24 + new_size * 8) {
+                    held = memory::resize(held.sub(1), 24 + new_size * 8).add(1);
+                } else {
+                    let new = room(new_size, 0, references);
+                    ptr::copy_nonoverlapping(held.add(2), new.add(2), length);
+                    tes_release(held);
+                    held = new;
+                }
+                *held = new_size as Word;
+                *held.add(1) = length as Word;
+                *array.add(1) = held.add(2) as Word;
+                *array.add(2) = held as Word;
+            }
+        }
+        let used = *held.add(1) as usize;
+        if used != before + length || used + more > *held as usize {
+            let new = copy(array, (length * 2).max(length + more).max(4));
+            *new.add(1) += more as Word;
+            if alone {
+                tes_drop(held);
+                *array = (length + more) as Word;
+                *array.add(1) = new.add(2) as Word;
+                *array.add(2) = new as Word;
+                return array;
+            }
+            tes_drop(array);
+            return view(length + more, new.add(2), new);
+        }
+        *held.add(1) += more as Word;
+        if alone {
+            *array += more as Word;
+            return array;
+        }
+        dup(held);
+        let first = *array.add(1) as *mut Word;
+        tes_drop(array);
+        view(length + more, first, held)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_Array_push(array: *mut Word, item: Word) -> *mut Word {
+    unsafe {
         let new = grow(array, 1);
-        *new.add(length) = item;
-        view(length + 1, new)
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_Array_append(array: *const Word, more: *const Word) -> *mut Word {
-    unsafe {
-        let (length, more) = (*array as usize, items(more));
-        let new = grow(array, more.len());
-        ptr::copy_nonoverlapping(more.as_ptr(), new.add(length), more.len());
-        view(length + more.len(), new)
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_Array_slice(array: *const Word, from: Word, to: Word) -> *mut Word {
-    unsafe {
-        let all = items(array);
-        let from = from.clamp(0, all.len() as Word) as usize;
-        let to = to.clamp(from as Word, all.len() as Word) as usize;
-        let new = tes_array((to - from) as Word);
-        ptr::copy_nonoverlapping(all[from..to].as_ptr(), *new.add(1) as *mut Word, to - from);
+        *(*new.add(1) as *mut Word).add(*new as usize - 1) = item;
         new
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_Array_append(array: *mut Word, more: *const Word) -> *mut Word {
+    unsafe {
+        let count = *more as usize;
+        if count == 0 {
+            return array;
+        }
+        let length = *array as usize;
+        let references = layout(*more.add(2) as *const Word) & 4 != 0;
+        let new = grow(array, count);
+        // Only now, since the items of `more` may be those that just moved.
+        let more = items(more);
+        if references {
+            for item in more {
+                dup(*item as *const Word)
+            }
+        }
+        ptr::copy_nonoverlapping(more.as_ptr(), (*new.add(1) as *mut Word).add(length), count);
+        new
+    }
+}
+
+/// Shows a part of the same items, unless that would keep many others alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_Array_slice(array: *mut Word, from: Word, to: Word) -> *mut Word {
+    unsafe {
+        let length = *array;
+        let from = from.clamp(0, length);
+        let to = to.clamp(from, length);
+        let count = (to - from) as usize;
+        let first = (*array.add(1) as *mut Word).add(from as usize);
+        let held = *array.add(2) as *mut Word;
+        let new = if is_alone(array) {
+            *array = count as Word;
+            *array.add(1) = first as Word;
+            array
+        } else {
+            dup(held);
+            tes_drop(array);
+            view(count, first, held)
+        };
+        if *held as usize > 16 && count * 4 < *held as usize {
+            let own = copy(new, count);
+            tes_drop(held);
+            *new.add(1) = own.add(2) as Word;
+            *new.add(2) = own as Word;
+        }
+        new
+    }
+}
+
+/// The array, with items that nobody else sees.
+unsafe fn own(array: *mut Word) -> *mut Word {
+    unsafe {
+        let held = *array.add(2) as *mut Word;
+        if is_alone(array) && is_alone(held) {
+            return array;
+        }
+        let new = copy(array, *array as usize);
+        let result = view(*array as usize, new.add(2), new);
+        tes_drop(array);
+        result
+    }
+}
+
+/// The item at this place, and the array with another one there. The place is known to be good.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_Array_exchange(array: *mut Word, index: Word, item: Word) -> *mut Word {
+    unsafe {
+        let array = own(array);
+        let place = (*array.add(1) as *mut Word).add(index as usize);
+        let references = layout(*array.add(2) as *const Word) >> 2 & 1;
+        let pair = tes_new(16, header(OBJECT | 2 << 2 | (2 | references) << 9));
+        *pair = *place;
+        *pair.add(1) = array as Word;
+        *place = item;
+        pair
+    }
+}
+
+/// The array with another item at this place, which is known to be good.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_Array_put(array: *mut Word, index: Word, item: Word) -> *mut Word {
+    unsafe {
+        let array = own(array);
+        let place = (*array.add(1) as *mut Word).add(index as usize);
+        if layout(*array.add(2) as *const Word) & 4 != 0 {
+            tes_drop(*place as *mut Word)
+        }
+        *place = item;
+        array
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_Array_join(pieces: *const Word, separator: *const Word) -> *mut Word {
     unsafe {
-        let mut new = Builder::new();
-        for (index, piece) in items(pieces).iter().enumerate() {
+        let (pieces, separator) = (items(pieces), bytes(separator));
+        let between = separator.len() * pieces.len().saturating_sub(1);
+        let length = pieces.iter().map(|piece| *(*piece as *const Word) as usize).sum::<usize>() + between;
+        let (text, mut to) = new_text(length);
+        for (index, piece) in pieces.iter().enumerate() {
             if index > 0 {
-                new.add(bytes(separator));
+                ptr::copy_nonoverlapping(separator.as_ptr(), to, separator.len());
+                to = to.add(separator.len());
             }
-            new.add(bytes(*piece as *const Word));
+            let piece = bytes(*piece as *const Word);
+            ptr::copy_nonoverlapping(piece.as_ptr(), to, piece.len());
+            to = to.add(piece.len());
         }
-        new.finish()
+        text
     }
 }
 
@@ -440,22 +564,32 @@ pub unsafe extern "C" fn tes_stopNumbers(place: *const Word, a: Word, sign: *con
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_readInput() -> *mut Word {
     unsafe {
-        let mut new = Builder::new();
-        let mut part = [0u8; 65536];
+        let mut size = 1 << 16;
+        let mut start = libc::malloc(size) as *mut u8;
+        let mut used = 0;
         loop {
-            let count = libc::read(0, part.as_mut_ptr().cast(), part.len());
+            if start.is_null() {
+                fail("out of memory")
+            }
+            let count = libc::read(0, start.add(used).cast(), size - used);
             if count < 0 {
                 fail("the input cannot be read")
             }
             if count == 0 {
                 break;
             }
-            new.add(&part[..count as usize]);
+            used += count as usize;
+            if used == size {
+                size *= 2;
+                start = libc::realloc(start.cast(), size).cast();
+            }
         }
-        let text = new.finish();
-        if core::str::from_utf8(bytes(text)).is_err() {
+        let input = core::slice::from_raw_parts(start, used);
+        if core::str::from_utf8(input).is_err() {
             fail("the input is not valid UTF-8")
         }
+        let text = text_of(input);
+        libc::free(start.cast());
         text
     }
 }
@@ -475,21 +609,23 @@ extern "C" fn start(_: *mut libc::c_void) -> *mut libc::c_void {
     unsafe {
         // The handler needs a stack of its own, since the other one is full.
         let mut own: libc::stack_t = core::mem::zeroed();
-        own.ss_sp = tes_alloc(65536).cast();
+        own.ss_sp = libc::malloc(65536);
         own.ss_size = 65536;
         libc::sigaltstack(&own, ptr::null_mut());
         let mut action: libc::sigaction = core::mem::zeroed();
         action.sa_sigaction = overflow as extern "C" fn(i32) as usize;
         action.sa_flags = libc::SA_ONSTACK;
         libc::sigaction(libc::SIGSEGV, &action, ptr::null_mut());
-        libc::exit(tessera_entry() as i32)
+        let code = tessera_entry() as i32;
+        memory::finish();
+        libc::exit(code)
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn main(_: i32, _: *const *const u8) -> i32 {
     unsafe {
-        reserve();
+        memory::start();
         let mut attributes: libc::pthread_attr_t = core::mem::zeroed();
         let mut thread: libc::pthread_t = core::mem::zeroed();
         libc::pthread_attr_init(&mut attributes);

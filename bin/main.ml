@@ -59,7 +59,7 @@ let () =
         need_main program path;
         Build.link (Lower.run program) target
     | [ "test"; path ] -> start (Lower.tests (load path))
-    | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (Lower.run (load path))
+    | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))
     | [ "clif"; path ] -> print_string (Clif.program (Lower.run (load path)))
     | _ ->
         prerr_string usage;

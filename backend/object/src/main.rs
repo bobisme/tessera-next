@@ -4,7 +4,8 @@
 //! function local NAME        one line for each function; its number is its place in this list
 //! function import NAME
 //! function export NAME
-//! data NAME HEX              the bytes, read-only
+//! data NAME HEX              the bytes; writable, since every object has a count
+//! code NAME HEX NUMBER       the same, and behind it the address of a function
 //! zero NAME SIZE             writable, starts as zeros
 //! code
 //! function u0:3(i64) -> i64 tail { ... }     Cranelift's own text form, u0:N is function N, u1:N data N
@@ -28,6 +29,10 @@ fn main() {
         eprintln!("tessera-object: {error}");
         std::process::exit(1);
     }
+}
+
+fn bytes(hex: &str) -> Result<Vec<u8>, std::num::ParseIntError> {
+    (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)).collect()
 }
 
 fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
@@ -61,11 +66,22 @@ fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
                 module.declare_function(name, linkage, &Signature::new(CallConv::SystemV))?;
             }
             ["data", name, hex] => {
-                let bytes = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16));
-                let id = module.declare_data(name, Linkage::Local, false, false)?;
+                let id = module.declare_data(name, Linkage::Local, true, false)?;
                 let mut data = DataDescription::new();
-                data.define(bytes.collect::<Result<Vec<u8>, _>>()?.into_boxed_slice());
+                data.define(bytes(hex)?.into_boxed_slice());
                 data.set_align(8);
+                module.define_data(id, &data)?;
+            }
+            ["code", name, hex, number] => {
+                let id = module.declare_data(name, Linkage::Local, true, false)?;
+                let mut data = DataDescription::new();
+                let mut bytes = bytes(hex)?;
+                let place = bytes.len() as u32;
+                bytes.extend([0; 8]);
+                data.define(bytes.into_boxed_slice());
+                data.set_align(8);
+                let function = module.declare_func_in_data(FuncId::from_u32(number.parse()?), &mut data);
+                data.write_function_addr(place, function);
                 module.define_data(id, &data)?;
             }
             ["zero", name, size] => {
