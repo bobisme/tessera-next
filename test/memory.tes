@@ -102,6 +102,42 @@ test "functions that take values along"
   assert map(named, f ↦ f("!")) = ["1-a!", "1-b!"] ∧ named[0]("?") = "1-a?"
   assert prefix = "1-"
 
+doubled(xs: Array String) → Array String ← [..xs, ..xs]
+joined(xs: Array String, ys: Array String) → Array String ← [..xs, f"{length(ys)}{ys[0]}"]
+
+test "the same value twice in one call"
+  assert doubled(map([1, 2], n ↦ f"{n}")) = ["1", "2", "1", "2"]
+  assert doubled(doubled([f"{1}"])) = ["1", "1", "1", "1"]
+  words ← [f"{1}", f"{2}"]
+  assert joined(words, words) = ["1", "2", "21"]
+  assert length(doubled(map(enumerate(Array.repeat(200, "x")), ((i, x)) ↦ f"{x}{i}"))) = 400
+
+# Only looks at the text, but gets a new one each time.
+spelled(text: String, n: I64) → I64 ← if n = 0 then length(text) else spelled(f"{n}{n}", n - 1)
+
+test "a loop that hands on a new value each time"
+  assert spelled("", 300000) = 2
+
+either(pair: (Option String, Option (Array String))) → Array String ← match pair
+  (Some(a), Some([b, ..rest])) if a = b → rest
+  (Some(a), None) → [a]
+  (_, Some([_, one])) → [one]
+  (other, Some(all)) → [..all, f"{other}"]
+  (None, None) → []
+
+test either
+  "guard holds": (Some(f"{1}"), Some([f"{1}", f"{2}", f"{3}"])) ⇒ ["2", "3"]
+  "guard fails": (Some(f"{1}"), Some([f"{3}", f"{2}"])) ⇒ ["2"]
+  "first": (Some(f"{1}"), None) ⇒ ["1"]
+  "late": (Some(f"{1}"), Some([f"{3}"])) ⇒ ["3", "Some(\"1\")"]
+  "none": (None, None) ⇒ []
+
+test "another item in the place of an old one"
+  words ← [f"{1}", f"{2}"]
+  assert Array.put(words, 0, f"{3}") = ["3", "2"] ∧ words = ["1", "2"]
+  assert Array.put(map([1, 2], n ↦ f"{n}"), 1, "x") = ["1", "x"]
+  assert Array.exchange(words, 1, f"{4}") = ("2", ["1", "4"]) ∧ words = ["1", "2"]
+
 early(words: Array String) → Result String String ←
   first ← if length(words) > 0 then Ok(f"{words[0]}.") else Err("empty")
   taken ← first?

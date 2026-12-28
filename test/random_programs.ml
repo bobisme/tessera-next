@@ -65,6 +65,12 @@ let rec make scope functions depth ty =
           let y = fresh () in
           Printf.sprintf "(match %s\n    [%s, ..%s] → %s\n    _ → %s)" (typed (go (Arr t)) (Arr t)) x y (sub ((x, t) :: (y, Arr t) :: scope) ty) (go ty));
         (fun () ->
+          let t = some_type 1 and u = some_type 1 in
+          let y = fresh () and z = fresh () in
+          Printf.sprintf "(match %s\n    (Some(%s), %s) → %s\n    (_, %s) → %s)"
+            (typed (go (Pair (Opt t, u))) (Pair (Opt t, u))) x y
+            (sub ((x, t) :: (y, u) :: scope) ty) z (sub ((z, u) :: scope) ty));
+        (fun () ->
           if calls = [] then leaf ()
           else
             let f, params, _ = pick calls in
@@ -97,6 +103,10 @@ let rec make scope functions depth ty =
           [
             (fun () -> Printf.sprintf "f\"{%s}-{%s}\"" (flat go Str) (flat go (some_type 1)));
             (fun () -> Printf.sprintf "f\"{%s}\"" (flat go (some_type 2)));
+            (fun () ->
+              let t = pick [ Str; Num; Rec ] and k = pick [ Str; Num; Boo ] in
+              let key = flat (sub ((x, t) :: scope)) k in
+              Printf.sprintf "f\"{entries(groupBy(%s, %s ↦ %s))}\"" (flat go (Arr t)) x key);
             (fun () -> Printf.sprintf "padStart(%s, %d, '.')" (go Str) (Random.int 9));
             (fun () -> Printf.sprintf "join(%s, \"+\")" (typed (go (Arr Str)) (Arr Str)));
             (fun () -> Printf.sprintf "formatFixed(%s, %d)" (typed (go Dec) Dec) (Random.int 4));

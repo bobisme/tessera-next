@@ -304,8 +304,12 @@ pub unsafe extern "C" fn tes_keep(object: *mut Word) {
     }
 }
 
-pub unsafe fn start() {
-    unsafe { CHECK = !libc::getenv(c"TESSERA_CHECK".as_ptr()).is_null() }
+/// Gives the size of the stack: a small one in the checking mode, so that a loop that fills it is noticed soon.
+pub unsafe fn start() -> usize {
+    unsafe {
+        CHECK = !libc::getenv(c"TESSERA_CHECK".as_ptr()).is_null();
+        if CHECK { 1 << 22 } else { 1 << 30 }
+    }
 }
 
 /// At the end of a program that did not stop.

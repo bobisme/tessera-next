@@ -147,7 +147,7 @@ let () =
   refused ();
   stops ();
   test_file "language.tes" ~wanted:"76 tests, 0 failed\n(code 0)";
-  test_file "memory.tes" ~wanted:"14 tests, 0 failed\n(code 0)";
+  test_file "memory.tes" ~wanted:"22 tests, 0 failed\n(code 0)";
   test_file "../examples/birds.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
   test_file "failing.tes" ~wanted:failing;
   run_file "../examples/birds.tes" birds;

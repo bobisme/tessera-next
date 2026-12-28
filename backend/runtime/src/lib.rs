@@ -633,8 +633,6 @@ unsafe extern "C" {
     fn tessera_entry() -> Word;
 }
 
-const STACK: usize = 1 << 30;
-
 extern "C" fn overflow(_: i32) {
     fail("calls are nested too deeply")
 }
@@ -659,11 +657,11 @@ extern "C" fn start(_: *mut libc::c_void) -> *mut libc::c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn main(_: i32, _: *const *const u8) -> i32 {
     unsafe {
-        memory::start();
+        let stack = memory::start();
         let mut attributes: libc::pthread_attr_t = core::mem::zeroed();
         let mut thread: libc::pthread_t = core::mem::zeroed();
         libc::pthread_attr_init(&mut attributes);
-        libc::pthread_attr_setstacksize(&mut attributes, STACK);
+        libc::pthread_attr_setstacksize(&mut attributes, stack);
         if libc::pthread_create(&mut thread, &attributes, start, ptr::null_mut()) != 0 {
             fail("no stack")
         }
