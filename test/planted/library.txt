@@ -1,0 +1,111 @@
+== maxBy takes the last of equal ones
+lib/prelude.tes
+--     if next > most then Array.maxFrom(xs, key, xs[i], next, i + 1) else Array.maxFrom(xs, key, best, most, i + 1)
+++     if next ≥ most then Array.maxFrom(xs, key, xs[i], next, i + 1) else Array.maxFrom(xs, key, best, most, i + 1)
+
+== the last run of chunkBy gets lost
+lib/prelude.tes
+--   if i = length(xs) then push(out, (current, slice(xs, start, i)))
+++   if i = length(xs) then out
+
+== the last window gets lost
+lib/prelude.tes
+--   if start > length(xs) - width then out
+++   if start ≥ length(xs) - width then out
+
+== takeLast of more than there is
+lib/prelude.tes
+-- pub Array.takeLast(xs: Array a, n: I64) → Array a ← slice(xs, if n < length(xs) then length(xs) - n else 0, length(xs))
+++ pub Array.takeLast(xs: Array a, n: I64) → Array a ← slice(xs, if n < length(xs) then length(xs) - n else 1, length(xs))
+
+== set writes behind the end
+lib/prelude.tes
+--   if 0 ≤ index < length(xs) then Some(Array.put(xs, index, item)) else None
+++   if 0 ≤ index ≤ length(xs) then Some(Array.put(xs, index, item)) else None
+
+== modulo of an exact division below zero
+lib/prelude.tes
+--   if rest ≠ 0 ∧ (rest < 0) ≠ (b < 0) then rest + b else rest
+++   if (rest < 0) ≠ (b < 0) then rest + b else rest
+
+== gcd can be below zero
+lib/prelude.tes
+-- pub I64.gcd(a: I64, b: I64) → I64 ← abs(I64.lastDivisor(a, b))
+++ pub I64.gcd(a: I64, b: I64) → I64 ← I64.lastDivisor(a, b)
+
+== filter keeps every Some
+lib/prelude.tes
+--   Some(value) if keep(value) → option
+++   Some(value) if keep(value) ∨ true → option
+
+== orElse prefers the other one
+lib/prelude.tes
+-- pub Option.orElse(option: Option a, other: Option a) → Option a ← match option
+--   Some(_) → option
+++ pub Option.orElse(option: Option a, other: Option a) → Option a ← match option
+++   Some(_) → other
+
+== a removed key still counts
+lib/prelude.tes
+-- pub Dict.length(dict: Dict k v) → I64 ← length(dict.entries) - dict.holes
+++ pub Dict.length(dict: Dict k v) → I64 ← length(dict.entries)
+
+== remove opens a gap that ends a search too early
+lib/prelude.tes
+--     if I64.bitAnd(at - home, last) ≥ I64.bitAnd(at - free, last) then Dict.close(entries, Array.put(slots, free, slot), last, at, next)
+++     if I64.bitAnd(at - home, last) > I64.bitAnd(at - free, last) then Dict.close(entries, Array.put(slots, free, slot), last, at, next)
+
+== intersection is difference
+lib/prelude.tes
+--   ← Set.from(filter(items(a), item ↦ contains(b, item)))
+++   ← Set.from(filter(items(a), item ↦ ¬contains(b, item)))
+
+== merge lets the left one win
+lib/prelude.tes
+--   ← fold(entries(right), left, (dict, (key, value)) ↦ insert(dict, key, value))
+++   ← fold(entries(right), left, (dict, (key, value)) ↦ if contains(dict, key) then dict else insert(dict, key, value))
+
+== a search does not go back far enough
+lib/prelude.tes
+--   else String.matched(part, table, table[n - 1], byte)
+++   else 0
+
+== going back stops inside of a character
+lib/prelude.tes
+--   if 128 ≤ String.byteAt(text, i - 1) < 192 then String.previous(text, i - 1) else i - 1
+++   i - 1
+
+== a slice of characters that are not there gives the whole text
+lib/prelude.tes
+--   if to < 0 then String.from(slice(toRunes(text), start, end)) else String.byteSlice(text, from, to)
+++   if to < 0 then text else String.byteSlice(text, from, to)
+
+== split forgets what is behind the last separator
+lib/prelude.tes
+--   if at < 0 then push(out, String.byteSlice(text, start, String.byteLength(text)))
+++   if at < 0 then out
+
+== a search does not go on at the start of the table
+lib/prelude.tes
+--   freed ← Dict.close(entries, slots, last, at, I64.bitAnd(at + 1, last))
+++   freed ← if at = last then Array.put(slots, at, 0) else Dict.close(entries, slots, last, at, at + 1)
+
+== a larger table forgets the holes
+lib/prelude.tes
+--     if count × 2 > length(slots) then ⟨slots: Dict.slotsFor(more, 8), entries: more, holes⟩
+++     if count × 2 > length(slots) then ⟨slots: Dict.slotsFor(more, 8), entries: more, holes: 0⟩
+
+== mapValues forgets the holes
+lib/prelude.tes
+--   ⟨entries, slots: dict.slots, holes: dict.holes⟩
+++   ⟨entries, slots: dict.slots, holes: 0⟩
+
+== min takes the second of equal ones
+lib/prelude.tes
+--   ← if b < a then b else a
+++   ← if b ≤ a then b else a
+
+== max takes the second of equal ones
+lib/prelude.tes
+--   ← if b > a then b else a
+++   ← if b ≥ a then b else a

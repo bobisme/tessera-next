@@ -1,0 +1,36 @@
+== take of a negative count
+main(input: String) → String ← f"{take([1, 2, 3], -1)}"
+-- stopped: slice: 0 to -1 is not in an array of length 3
+
+== drop of a negative count
+main(input: String) → String ← f"{drop([1, 2, 3], -1)}"
+-- stopped: slice: -1 to 3 is not in an array of length 3
+
+== takeLast of a negative count
+main(input: String) → String ← f"{takeLast([1, 2, 3], -1)}"
+-- stopped: slice: 4 to 3 is not in an array of length 3
+
+== dropLast of a negative count
+main(input: String) → String ← f"{dropLast([1, 2, 3], -1)}"
+-- stopped: slice: 0 to 4 is not in an array of length 3
+
+== chunks of width 0
+main(input: String) → String ← f"{chunks([1, 2, 3], 0)}"
+-- stopped: slice: 1 to 0 is not in an array of length 1
+
+== windows of a negative width, also of nothing
+none() → Array I64 ← []
+main(input: String) → String ← f"{windows(none(), -2)}"
+-- stopped: slice: 1 to -2 is not in an array of length 1
+
+== characters behind the end of a text
+main(input: String) → String ← slice("aé日", 1, 4)
+-- stopped: slice: 1 to 4 is not in an array of length 3
+
+== characters that end before they start
+main(input: String) → String ← slice("abc", 2, 1)
+-- stopped: slice: 2 to 1 is not in an array of length 3
+
+== characters before the start of a text
+main(input: String) → String ← slice("abc", -1, 2)
+-- stopped: slice: -1 to 2 is not in an array of length 3

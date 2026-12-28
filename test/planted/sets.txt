@@ -1,0 +1,19 @@
+== the hash of a Set depends on the order
+src/lower.ml
+--           let add = function [ sum; one ] -> C.Op (C.IAdd, [ sum; hash s item (C.Int 1L) one ]) | _ -> assert false in
+++           let add = function [ sum; one ] -> hash s item sum one | _ -> assert false in
+
+== the items of a Set need not be keys
+src/types.ml
+--     | Con ("Set", parts) -> List.for_all (comparable seen ~key) parts
+++     | Con ("Set", parts) -> List.for_all (comparable seen ~key:false) parts
+
+== a Set is shown with its order in the evaluator only
+src/lower.ml
+--           join [ C.Str "Set.from("; show s (Types.array item) (library s "Set.items" [ item ] [ value ]); C.Str ")" ]
+++           join [ C.Str "Set.from("; show s (Types.array item) (library s "Array.reverse" [ item ] [ library s "Set.items" [ item ] [ value ] ]); C.Str ")" ]
+
+== the evaluator hashes a Set by its order
+src/eval.ml
+--       "Set.from([" ^ String.concat ", " (if sorted then List.sort compare all else all) ^ "])"
+++       "Set.from([" ^ String.concat ", " all ^ "])"

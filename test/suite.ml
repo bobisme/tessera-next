@@ -130,7 +130,7 @@ let stock_others = [ "moves.tes"; "stock.tes"; "report.tes" ]
 let failing =
   "FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 11: this does not hold: 3 = 4\n\
    FAILED \"a condition\"\n  line 15: this does not hold\nFAILED \"never above 100\"\n  line 19: this does not hold\n\
-  \  with n = 8392123148533390784\n  with word = \"b \"\n5 tests, 4 failed\n(code 1)"
+  \  with n = 8392123148533390784\n  with word = \"b \"\nFAILED \"a set\"\n  line 22: this does not hold: Set.from([2, 1]) = Set.from([1])\n6 tests, 5 failed\n(code 1)"
 
 (* ---- a program with input ---- *)
 
@@ -385,6 +385,97 @@ let stops () =
           native name (Lower.run program) [ "" ] (compare ", native"))
     (read_lists "stops")
 
+let everything = Sys.getenv_opt "TESSERA_TEST_ALL" <> None
+
+(* ---- one's own functions with the names of the library ---- *)
+
+(* The short names that programs can use: map for Array.map, compare for .compare. *)
+let library_names () =
+  let world, _ = Lazy.force Check.library in
+  let one id _ found =
+    match String.index_opt id '.' with
+    | Some i when (i = 0 || Lexer.is_upper id.[0]) && not (Hashtbl.mem world.library.hidden ("function " ^ id)) -> String.sub id (i + 1) (String.length id - i - 1) :: found
+    | _ -> found
+  in
+  List.sort_uniq compare (Hashtbl.fold one world.library.functions [])
+
+(* From here on, no program of this process sees a function of the library by itself. *)
+let forget_library () =
+  let world, _ = Lazy.force Check.library in
+  Hashtbl.iter (fun id _ -> Hashtbl.replace world.library.hidden ("function " ^ id) ()) world.library.functions
+
+(* A function NAME for each name of the library, and calls of it. They have to do the same as if the library had no functions. *)
+let own_calls =
+  [
+    ( "a record type", "NAME(p: P) → I64 ← p.x + 1",
+      [ "NAME(⟨x: 1⟩)"; "⟨x: 1⟩ → NAME"; "NAME(one)"; "NAME(many[0])"; "each(NAME, one)"; "NAME(same(⟨x: 1⟩))"; "NAME(if yes then ⟨x: 1⟩ else one)";
+        "each(p ↦ NAME(p), one)" ] );
+    ("two of them", "NAME(a: P, b: P) → P ← if b.x < a.x then b else a", [ "NAME(⟨x: 1⟩, ⟨x: 2⟩)"; "NAME(NAME(NAME(one, ⟨x: 0⟩), one), one)" ]);
+    ("I64", "NAME(n: I64) → I64 ← n × 3", [ "NAME(3)"; "NAME(NAME(1 + 2))"; "each(NAME, 5)"; "NAME(one.x)"; "NAME(-4)" ]);
+    ( "F64", "NAME(n: F64) → F64 ← n × 3",
+      [ "NAME(3)"; "NAME(1 + 2)"; "NAME(NAME(3))"; "NAME(-3)"; "NAME(same(3))"; "NAME(same(same(3)))"; "NAME(if yes then 1 else 2)"; "same(NAME(same(1)))"; "each(NAME, 5.0)" ] );
+    ( "any type", "NAME(x: a) → a ← x",
+      [ "NAME(3)"; "NAME(\"a\")"; "NAME([1])"; "NAME(Some(1))"; "NAME((1, 2))"; "NAME(one)"; "decimal(NAME(3))"; "decimal(NAME(NAME(3)))"; "each(NAME, 5)"; "NAME(x ↦ x + 1)(2)" ] );
+    ( "arrays of any type", "NAME(xs: Array a, more: Array a) → Array a ← [..xs, ..more]",
+      [ "decimals(NAME([1], [2]))"; "decimals(NAME(NAME([1], []), [2]))"; "decimals(NAME(same([1]), []))"; "NAME([], [one])"; "NAME(many, [⟨x: 1⟩])"; "NAME([], [])" ] );
+    ("arrays of one type", "NAME(xs: Array P) → I64 ← xs[0].x", [ "NAME([⟨x: 4⟩])"; "NAME(many)"; "NAME([one, ⟨x: 1⟩])"; "NAME(same([⟨x: 1⟩]))" ]);
+    ("arrays of F64", "NAME(xs: Array F64) → F64 ← xs[0]", [ "NAME([1, 2])"; "NAME(same([1]))"; "NAME([..[1], 2.5])" ]);
+    ( "a Result", "NAME(r: Result F64 (P | Q), other: F64) → F64 ← match r\n  Ok(n) → n\n  _ → other",
+      [ "NAME(Ok(1), 2)"; "NAME(Err(one), 2)"; "NAME(failed(one), 2)"; "NAME(same(Ok(1)), 2)" ] );
+    ("an Option", "NAME(o: Option F64, other: F64) → F64 ← match o\n  Some(n) → n\n  None → other", [ "NAME(Some(1), 2)"; "NAME(None, 2)"; "NAME(same(None), 2)" ]);
+    ("a function", "NAME(f: I64 → I64, n: I64) → I64 ← f(n)", [ "NAME(n ↦ n + 1, 2)"; "NAME(same, 2)"; "NAME(if yes then same else double, 2)" ]);
+    ("a tuple", "NAME((a, b): (P, F64)) → F64 ← if a.x = 1 then b else 0.5", [ "NAME((⟨x: 1⟩, 2))"; "NAME((one, 2))"; "NAME(same((one, 2)))" ]);
+    ("a text", "NAME(t: String, n: F64) → String ← f\"{t} {n}\"", [ "NAME(\"a\", 1)"; "NAME(NAME(f\"{1}\", 2), 3)" ]);
+    ("a type with the name of one of the library", "NAME(d: Dict) → I64 ← d.x", [ "NAME(⟨x: 1, own: true⟩)" ]);
+  ]
+
+let own_helpers =
+  "type P ← ⟨x: I64⟩\ntype Q ← ⟨x: I64⟩\ntype Dict ← ⟨x: I64, own: Bool⟩\none: P ← ⟨x: 7⟩\nmany: Array P ← [one, ⟨x: 2⟩]\nyes ← true\n\
+   same(x: a) → a ← x\neach(f: a → b, x: a) → b ← f(x)\ndouble(n: I64) → I64 ← n × 2\ndecimal(x: F64) → F64 ← x\n\
+   decimals(xs: Array F64) → Array F64 ← xs\nfailed(p: P) → Result F64 P ← Err(p)\n"
+
+let own_names () =
+  let replace name text = String.concat name (Str.split_delim (Str.regexp_string "NAME") text) in
+  let every = library_names () in
+  (* There for one type, for several, for any type, and for both. `./check all` takes every name and every file. *)
+  let some = [ "abs"; "compare"; "contains"; "descending"; "from"; "getOr"; "length"; "map"; "min"; "sum" ] in
+  check "names that the library has" ~got:(string_of_bool (List.length every > 80 && List.for_all (fun name -> List.mem name every) some)) ~wanted:"true";
+  let names = if everything then every else some in
+  (* All calls for some names, a third of them for each of all names. *)
+  let chosen name i = (not everything) || List.mem name some || (Hashtbl.hash name + i) mod 3 = 0 in
+  let said (what, definition, calls) () =
+    let each name = replace name definition ^ "\n" ^ String.concat "\n" (List.filteri (fun i _ -> chosen name i) (List.mapi (fun i call -> replace name (Printf.sprintf "NAME%d() → String ← f\"{%s}\"" i call)) calls)) ^ "\n" in
+    let all = List.concat_map (fun name -> List.filteri (fun i _ -> chosen name i) (List.mapi (fun i _ -> Printf.sprintf "{%s%d()}" name i) calls)) names in
+    let main = Printf.sprintf "main(input: String) → String ← f\"%s\"\n" (String.concat "\\n" all) in
+    [ (match mistakes "main.tes" (own_helpers ^ String.concat "" (List.map each names) ^ main) with Error found -> { Eval.out = what ^ ": " ^ found; err = ""; code = 1 } | Ok program -> Eval.run_main program "") ]
+  in
+  let count calls = List.fold_left (fun n name -> n + List.length (List.filteri (fun i _ -> chosen name i) calls)) 0 names in
+  let one ((what, _, calls) as entry) =
+    evaluated
+      (fun () ->
+        let full = said entry () in
+        forget_library ();
+        full @ said entry ())
+      (function
+        | [ full; without ] ->
+            check ("one's own functions for " ^ what ^ ", without a library") ~got:(Printf.sprintf "%d %d" without.code (List.length (String.split_on_char '\n' without.out)))
+              ~wanted:(Printf.sprintf "0 %d" (count calls));
+            check ("one's own functions for " ^ what) ~got:(show full) ~wanted:(show without)
+        | found -> check ("one's own functions for " ^ what) ~got:(all show found) ~wanted:"two answers")
+  in
+  List.iter one own_calls;
+  (* And the other way around: such functions for a type that nobody else uses do not get in the way. *)
+  List.iter
+    (fun path ->
+      let text = Build.read_file path in
+      let lines = String.split_on_char '\n' text in
+      let free = List.filter (fun name -> not (List.exists (fun line -> List.exists (fun after -> String.starts_with ~prefix:(name ^ after) line) [ "("; " ←"; ":" ]) lines)) every in
+      let more = String.concat "" (List.map (fun name -> Printf.sprintf "%s(p: OwnType) → OwnType ← p\n" name) free) in
+      match mistakes path (text ^ "\ntype OwnType ← ⟨own: OwnType2⟩\ntype OwnType2 ← | OwnCase\n" ^ more) with
+      | Error found -> check (path ^ " with functions of one's own") ~got:found ~wanted:"a good program"
+      | Ok program -> evaluated (fun () -> [ Eval.run_tests program ]) (fun o -> check (path ^ " with functions of one's own") ~got:(all show o) ~wanted:(all_good path)))
+    ([ "good/library_arrays.tes"; "good/results.tes" ] @ if everything then [ "good/library_dicts.tes"; "good/library_texts.tes"; "good/library_values.tes" ] else [])
+
 (* ---- the guide ---- *)
 
 (* The programs that the guide shows as a whole stand there word by word. *)
@@ -426,7 +517,6 @@ let results () =
   Results.folder := Filename.temp_dir "tessera-results" "";
   let setup = "setup" and one = "one" and two = "two" and other = [ { Eval.out = "b"; err = ""; code = 0 } ] in
   let found key = if Results.find ~setup key = None then "no" else "yes" in
-  let everything = Sys.getenv_opt "TESSERA_TEST_ALL" <> None in
   Results.passed one outcomes;
   check "what passed is used again" ~got:(found one) ~wanted:(if everything then "no" else "yes");
   Results.passed two outcomes;
@@ -511,10 +601,12 @@ let () =
   guide ();
   stops ();
   List.iter good_file (files "good" ".tes");
+  own_names ();
   good_file ~helpers:true "library.tes";
   good_file "../programs/birds/program.tes";
   test_file "failing.tes" ~wanted:failing;
   good_file "files/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
+  good_file "files/own.tes";
   test_file "files/failing.tes" ~wanted:failing_files;
   good_file stock ~others:stock_others;
   run_file "files/stops.tes" stops_cases;

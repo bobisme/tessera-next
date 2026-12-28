@@ -17,3 +17,6 @@ test "a condition"
 property "never above 100"
   for n: I64, word: String
     assert n ≤ 100
+
+test "a set"
+  assert Set.from([2, 1]) = Set.from([1])

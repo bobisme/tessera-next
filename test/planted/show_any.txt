@@ -1,0 +1,9 @@
+== a function is shown as ()
+src/lower.ml
+--   | Fun _ -> `Basic "function"
+++   | Fun _ -> `Basic "Unit"
+
+== a function in a list is shown as () by the evaluator
+src/eval.ml
+--   | `Basic "function", _ -> "function"
+++   | `Basic "function", _ -> "()"

@@ -1,0 +1,118 @@
+# The functions of the library for Dict and Set.
+
+empty() → Dict I64 String ← Dict.from([])
+no() → Set I64 ← Set.from([])
+three() → Dict String I64 ← Dict.from([("b", 2), ("ä", 1), ("c", 3)])
+
+add(d: Dict I64 I64, k: I64) → Dict I64 I64 ← insert(d, k, k)
+put(d: Dict I64 I64, k: I64) → Dict I64 I64 ← if contains(d, k) then remove(d, k) else insert(d, k, -k)
+# The same in a plain array, to compare with.
+flip(all: Array I64, k: I64) → Array I64 ← if k ∈ all then filter(all, x ↦ x ≠ k) else flatten([all, [k]])
+
+test "keys, values, isEmpty"
+  assert keys(three()) = ["b", "ä", "c"] ∧ values(three()) = [2, 1, 3]
+  assert keys(empty()) = [] ∧ values(empty()) = []
+  assert isEmpty(empty()) ∧ ¬isEmpty(three())
+
+test "remove"
+  d ← three()
+  assert entries(remove(d, "ä")) = [("b", 2), ("c", 3)] ∧ length(remove(d, "ä")) = 2
+  assert entries(d) = [("b", 2), ("ä", 1), ("c", 3)]
+  assert remove(d, "x") = d
+  assert get(remove(d, "b"), "b") = None ∧ get(remove(d, "b"), "c") = Some(3)
+  gone ← remove(remove(remove(d, "b"), "c"), "ä")
+  assert isEmpty(gone) ∧ entries(gone) = [] ∧ gone["b"] = None
+  assert entries(insert(gone, "b", 5)) = [("b", 5)]
+  assert remove(empty(), 1) = empty()
+  # What is put back stands at the end.
+  assert keys(insert(remove(d, "b"), "b", 7)) = ["ä", "c", "b"]
+  assert f"{remove(d, "b")}" = "Dict.from([(\"ä\", 1), (\"c\", 3)])"
+  assert remove(d, "b") = Dict.from([("c", 3), ("ä", 1)])
+
+test "a key stays where it is"
+  assert entries(insert(remove(three(), "b"), "ä", 9)) = [("ä", 9), ("c", 3)]
+
+test "many removed and put again"
+  d ← fold([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], Dict.from([(100, 100)]), add)
+  left ← fold([0, 2, 4, 6, 8, 10, 1, 3, 100], d, (rest, k) ↦ remove(rest, k))
+  assert keys(left) = [5, 7, 9, 11]
+  assert all(keys(left), k ↦ left[k] = Some(k))
+  assert all([0, 1, 2, 3, 4, 6, 8, 10, 100], k ↦ ¬contains(left, k))
+
+test "mapValues"
+  assert entries(mapValues(three(), v ↦ f"{v}!")) = [("b", "2!"), ("ä", "1!"), ("c", "3!")]
+  assert entries(mapValues(remove(three(), "ä"), v ↦ v × 10)) = [("b", 20), ("c", 30)]
+  assert length(mapValues(empty(), v ↦ v)) = 0
+  assert insert(mapValues(three(), v ↦ v), "d", 4)["d"] = Some(4)
+
+test "merge"
+  a ← Dict.from([(1, "a"), (2, "b")])
+  b ← Dict.from([(3, "c"), (1, "x")])
+  assert entries(merge(a, b)) = [(1, "x"), (2, "b"), (3, "c")]
+  assert entries(a) = [(1, "a"), (2, "b")] ∧ entries(b) = [(3, "c"), (1, "x")]
+  assert merge(a, empty()) = a ∧ merge(empty(), a) = a ∧ merge(empty(), empty()) = empty()
+  assert entries(merge(remove(a, 1), remove(b, 3))) = [(2, "b"), (1, "x")]
+
+test "zip"
+  assert entries(Dict.zip(["a", "b"], [1, 2])) = [("a", 1), ("b", 2)]
+  assert entries(Dict.zip(["a", "b", "a"], [1, 2, 3])) = [("a", 3), ("b", 2)]
+  assert entries(Dict.zip(["a", "b"], [1])) = [("a", 1)]
+  none: Array I64 ← []
+  assert isEmpty(Dict.zip(none, none))
+
+test "Set"
+  s ← Set.from([2, 1, 2, 3])
+  assert items(s) = [2, 1, 3] ∧ length(s) = 3 ∧ ¬isEmpty(s)
+  assert items(no()) = [] ∧ length(no()) = 0 ∧ isEmpty(no())
+  assert contains(s, 1) ∧ ¬contains(s, 4) ∧ 1 ∈ s ∧ 4 ∉ s ∧ 4 ∉ no()
+  assert items(insert(s, 4)) = [2, 1, 3, 4] ∧ items(insert(s, 2)) = [2, 1, 3]
+  assert items(remove(s, 1)) = [2, 3] ∧ items(remove(s, 9)) = [2, 1, 3]
+  assert items(s) = [2, 1, 3]
+  assert isEmpty(remove(Set.from([1]), 1))
+  assert items(Set.from(["é", "e", "é"])) = ["é", "e"]
+
+test "the order of a Set does not count"
+  assert Set.from([1, 2]) = Set.from([2, 1])
+  assert Set.from([1, 2]) ≠ Set.from([1, 3]) ∧ Set.from([1]) ≠ Set.from([1, 2])
+  assert remove(Set.from([1, 2]), 2) = Set.from([1])
+
+test "union, intersection, difference"
+  a ← Set.from([2, 1, 5])
+  b ← Set.from([3, 5, 2])
+  assert items(union(a, b)) = [2, 1, 5, 3]
+  assert items(intersection(a, b)) = [2, 5]
+  assert items(difference(a, b)) = [1]
+  assert items(union(a, no())) = [2, 1, 5] ∧ items(union(no(), a)) = [2, 1, 5]
+  assert isEmpty(intersection(a, no())) ∧ isEmpty(intersection(no(), a))
+  assert items(difference(a, no())) = [2, 1, 5] ∧ isEmpty(difference(no(), a)) ∧ isEmpty(difference(a, a))
+  assert items(a) = [2, 1, 5] ∧ items(b) = [3, 5, 2]
+
+property "remove and insert are those of a plain list"
+  for moves: Array I64
+    few ← map(moves, k ↦ remainder(k, 8))
+    d ← fold(few, Dict.from([]), put)
+    wanted ← fold(few, [], flip)
+    assert keys(d) = wanted
+    assert all(wanted, k ↦ d[k] = Some(-k))
+
+upTo(n: I64) → Array I64 ← map(enumerate(Array.repeat(n, 0)), pair ↦ pair.0)
+
+# After each move the same keys as in a plain list, and as many.
+agrees(moves: Array I64) → Bool ←
+  dicts ← scan(moves, Dict.from([]), put)
+  wanted ← scan(moves, [], flip)
+  map(dicts, keys) = wanted ∧ map(dicts, length) = map(wanted, length)
+    ∧ all(dicts, d ↦ all(keys(d), k ↦ d[k] = Some(-k)))
+    ∧ keys(fold(moves, Dict.from([]), put)) = fold(moves, [], flip)
+
+# A table that grows with holes in it.
+test "a long life"
+  assert agrees(map(upTo(300), i ↦ remainder(i × i × 7 + i, 61) - 30))
+
+# Other keys each time, so that some searches go around the end of the table.
+test "many small tables"
+  assert all(upTo(60), n ↦ agrees(map(upTo(24), i ↦ n × 100 + remainder(i × i × 3 + i, 7))))
+
+test "mapValues of a Dict with a hole"
+  same ← mapValues(remove(three(), "ä"), v ↦ v)
+  assert length(same) = 2 ∧ same = remove(three(), "ä")

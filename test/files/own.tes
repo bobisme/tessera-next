@@ -1,0 +1,12 @@
+# Functions of another file with names of the library: one that `use` brings here counts like one of this file.
+use self.own_other
+use self.own_other (find, min)
+
+type Q ← ⟨x: I64⟩
+
+test "by name"
+  assert find(⟨x: 1⟩) = 1 ∧ min(⟨x: 2⟩, ⟨x: 1⟩).x = 1
+  assert find([1, 2], n ↦ n > 1) = Some(2) ∧ min(2, 1) = 1 ∧ fold([2, 1], 3, min) = 1
+
+test "only with the module in front"
+  assert own_other.compare(⟨x: 5⟩, ⟨x: 1⟩) = 4 ∧ compare(5, 1) = 1

@@ -1,0 +1,151 @@
+# The functions of the library for arrays. Expected results are those of the guide, worked out by hand.
+
+# From 0 to n - 1.
+within(k: I64, n: I64) → I64 ← if remainder(k, n) < 0 then remainder(k, n) + n else remainder(k, n)
+isEven(x: I64) → Bool ← within(x, 2) = 0
+parity(x: I64) → I64 ← within(x, 2)
+step(sum: I64, x: I64) → Step I64 I64 ← if sum > 9 then Stop(sum) else Continue(sum + x)
+small(x: I64) → Result I64 String ← if x < 10 then Ok(x) else Err(f"{x}")
+none() → Array I64 ← []
+
+test "ends"
+  assert isEmpty(none()) ∧ ¬isEmpty([0])
+  assert first(none()) = None ∧ first([1, 2]) = Some(1)
+  assert last(none()) = None ∧ last([1, 2]) = Some(2) ∧ last(["ä"]) = Some("ä")
+
+test "filterMap and scan"
+  assert filterMap(["1", "x", "-2"], w ↦ match I64.parse(w)
+    Ok(n) → Some(n)
+    Err(_) → None) = [1, -2]
+  assert filterMap(none(), x ↦ Some(x)) = []
+  assert scan([1, 2], 0, (sum, x) ↦ sum + x) = [1, 3]
+  assert scan(none(), 7, (sum, x) ↦ sum + x) = []
+  assert scan(["a", "b"], "", (text, x) ↦ f"{text}{x}") = ["a", "ab"]
+
+test "folds that stop"
+  assert foldWhile([1, 2, 3, 4, 5, 6, 7, 8], 0, step) = 10
+  assert foldWhile([1, 2], 0, step) = 3
+  assert foldWhile(none(), 5, step) = 5
+
+# Stops by itself if somebody goes on behind the error.
+divide(sum: I64, x: I64) → Result I64 String ← if x < 0 then Err(f"{x}") else Ok(sum + 100 // x)
+
+test "tryFold"
+  assert tryFold([1, 2], 0, divide) = Ok(150)
+  assert tryFold([5, -1, 0], 0, divide) = Err("-1")
+  assert tryFold(none(), 4, divide) = Ok(4)
+
+test "partition and splitResults"
+  assert partition([1, 2, 3, 4], isEven) = ([2, 4], [1, 3])
+  assert partition(none(), isEven) = ([], [])
+  assert partition([1], isEven) = ([], [1])
+  assert splitResults([small(1), small(10), small(2), small(11)]) = ([1, 2], ["10", "11"])
+  empty: Array (Result I64 String) ← []
+  assert splitResults(empty) = ([], [])
+
+test "min and max"
+  assert min([3, 1, 2]) = Some(1) ∧ max([3, 1, 2]) = Some(3)
+  assert min(none()) = None ∧ max(none()) = None
+  assert min([9223372036854775807, -9223372036854775808]) = Some(-9223372036854775808)
+  assert max([-9223372036854775808, 9223372036854775807]) = Some(9223372036854775807)
+  assert min(["b", "Z", "a", "ä"]) = Some("Z") ∧ max(["b", "Z", "a", "ä"]) = Some("ä")
+  assert min([2.5, -1.0]) = Some(-1.0) ∧ max([2.5, -1.0]) = Some(2.5)
+
+test "minBy and maxBy take the first of equal ones"
+  assert minBy([13, 4, 21, 6], parity) = Some(4)
+  assert maxBy([4, 13, 6, 21], parity) = Some(13)
+  assert minBy(["bb", "a", "c"], length) = Some("a")
+  assert maxBy(["a", "bb", "cc"], length) = Some("bb")
+  assert minBy(none(), parity) = None ∧ maxBy(none(), parity) = None
+  assert minBy([1, 3, 2], x ↦ descending(x)) = Some(3)
+
+test "reverse"
+  assert reverse([1, 2, 3]) = [3, 2, 1]
+  assert reverse(none()) = [] ∧ reverse([1]) = [1]
+
+test "find"
+  assert find([1, 2, 3], x ↦ x > 1) = Some(2)
+  assert find([1], x ↦ x > 1) = None
+  assert find(none(), x ↦ true) = None
+  assert findIndex([1, 2, 2], x ↦ x = 2) = Some(1)
+  assert findIndex(none(), x ↦ true) = None
+  assert indexOf(["a", "b", "a"], "a") = Some(0)
+  assert indexOf(["a", "b"], "b") = Some(1)
+  assert indexOf(["a"], "c") = None
+
+test "all"
+  assert all(none(), isEven) ∧ all([2], isEven) ∧ ¬all([2, 3], isEven)
+  # Stops at the first one that does not fit.
+  assert ¬all([1, 0], x ↦ 1 // x > 5)
+
+test "distinct"
+  assert distinct([2, 1, 2, 2, 1]) = [2, 1]
+  assert distinct(none()) = []
+  assert distinct(["é", "e", "é"]) = ["é", "e"]
+  assert distinct([[1], [2], [1]]) = [[1], [2]]
+  assert distinctBy(["a", "b", "cc", "d"], length) = ["a", "cc"]
+
+test "take and drop"
+  xs ← [1, 2, 3]
+  assert take(xs, 0) = [] ∧ take(xs, 2) = [1, 2] ∧ take(xs, 3) = xs ∧ take(xs, 9223372036854775807) = xs
+  assert drop(xs, 0) = xs ∧ drop(xs, 2) = [3] ∧ drop(xs, 3) = [] ∧ drop(xs, 9223372036854775807) = []
+  assert takeLast(xs, 0) = [] ∧ takeLast(xs, 2) = [2, 3] ∧ takeLast(xs, 9223372036854775807) = xs
+  assert dropLast(xs, 0) = xs ∧ dropLast(xs, 2) = [1] ∧ dropLast(xs, 9223372036854775807) = []
+  assert take(none(), 1) = [] ∧ drop(none(), 1) = [] ∧ takeLast(none(), 1) = [] ∧ dropLast(none(), 1) = []
+  assert takeWhile([1, 2, 1], x ↦ x < 2) = [1] ∧ dropWhile([1, 2, 1], x ↦ x < 2) = [2, 1]
+  assert takeWhile(xs, x ↦ true) = xs ∧ dropWhile(xs, x ↦ true) = []
+  assert takeWhile(xs, x ↦ false) = [] ∧ dropWhile(xs, x ↦ false) = xs
+  assert takeWhile(none(), x ↦ true) = [] ∧ dropWhile(none(), x ↦ true) = []
+
+test "set and swap"
+  words ← [f"{1}", f"{2}", f"{3}"]
+  assert set(words, 1, "x") = Some(["1", "x", "3"]) ∧ words = ["1", "2", "3"]
+  assert set(words, 3, "x") = None ∧ set(words, -1, "x") = None
+  assert set(none(), 0, 1) = None
+  assert swap(words, 0, 2) = ["3", "2", "1"] ∧ words = ["1", "2", "3"]
+  assert swap(words, 1, 1) = words
+  assert swap([1, 2], 1, 0) = [2, 1]
+
+test "flatten, flatMap and zip"
+  assert flatten([[1], [], [2, 3]]) = [1, 2, 3]
+  empty: Array (Array String) ← []
+  assert flatten(empty) = []
+  rows ← [["a"], ["ö", "b"]]
+  assert flatten(rows) = ["a", "ö", "b"] ∧ rows = [["a"], ["ö", "b"]]
+  assert flatMap([1, 2], x ↦ [x, x]) = [1, 1, 2, 2]
+  assert flatMap(none(), x ↦ [x]) = [] ∧ flatMap([1], x ↦ none()) = []
+  assert zip([1, 2, 3], ["a", "b"]) = [(1, "a"), (2, "b")]
+  assert zip([1], ["a", "b"]) = [(1, "a")]
+  assert zip(none(), ["a"]) = [] ∧ zip(["a"], none()) = []
+
+test "frequencies and chunkBy"
+  assert entries(frequencies(["b", "a", "b"])) = [("b", 2), ("a", 1)]
+  assert length(frequencies(none())) = 0
+  assert chunkBy([1, 3, 2, 5], parity) = [(1, [1, 3]), (0, [2]), (1, [5])]
+  assert chunkBy(none(), parity) = []
+  assert chunkBy([2], parity) = [(0, [2])]
+  assert chunkBy([2, 4], parity) = [(0, [2, 4])]
+
+test "chunks and windows"
+  assert chunks([1, 2, 3], 2) = [[1, 2], [3]]
+  assert chunks([1, 2, 3, 4], 2) = [[1, 2], [3, 4]]
+  assert chunks([1, 2], 9223372036854775807) = [[1, 2]]
+  assert chunks([1, 2], 1) = [[1], [2]]
+  assert chunks(none(), 3) = []
+  assert windows([1, 2, 3], 2) = [[1, 2], [2, 3]]
+  assert windows([1, 2], 2) = [[1, 2]]
+  assert windows([1, 2], 3) = [] ∧ windows(none(), 1) = []
+  assert windows([1, 2], 9223372036854775807) = []
+
+property "what is taken and what is dropped make the whole"
+  for xs: Array I64, k: I64
+    n ← within(k, 20)
+    assert flatten([take(xs, n), drop(xs, n)]) = xs
+    assert flatten([dropLast(xs, n), takeLast(xs, n)]) = xs
+
+property "chunks hold all items"
+  for xs: Array String, k: I64
+    n ← 1 + within(k, 5)
+    assert flatten(chunks(xs, n)) = xs
+    assert all(chunks(xs, n), part ↦ 1 ≤ length(part) ≤ n)
+

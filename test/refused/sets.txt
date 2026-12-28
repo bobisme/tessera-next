@@ -1,0 +1,10 @@
+== a Set is a key only if its items could be one
+f(n: I64) → I64 ← length(Set.from([Set.from([1.5])]))
+g(n: I64) → I64 ← length(Set.from([Dict.from([(1, 2)])]))
+type R ← ⟨sets: Set (Dict I64 I64)⟩
+h(r: R) → I64 ← length(Set.from([r]))
+i(a: Set I64, b: Set I64) → Bool ← a < b
+-- 1:26: from does not work for Set F64
+-- 2:26: from does not work for Dict I64 I64
+-- 4:24: from does not work for R
+-- 5:38: < does not work for Set I64

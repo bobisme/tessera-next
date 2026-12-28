@@ -42,11 +42,56 @@ pub Result.mapErr(x: Result a e, f: e → d) → Result a d ← match x
   Err(error) → Err(f(error))
 
 ## Any error as text, with these words, a colon and a space in front.
-pub Result.context(x: Result a e, words: String) → Result a String
-  where Eq e
-  ← match x
-    Ok(value) → Ok(value)
-    Err(error) → Err(f"{words}: {error}")
+pub Result.context(x: Result a e, words: String) → Result a String ← match x
+  Ok(value) → Ok(value)
+  Err(error) → Err(f"{words}: {error}")
+
+pub Option.map(x: Option a, f: a → b) → Option b ← match x
+  Some(value) → Some(f(value))
+  None → None
+# map(Some(4), n ↦ n + 1) ⇒ Some(5)
+
+pub Result.map(x: Result a e, f: a → b) → Result b e ← match x
+  Ok(value) → Ok(f(value))
+  Err(error) → Err(error)
+
+pub Result.getOr(x: Result a e, other: a) → a ← match x
+  Ok(value) → value
+  Err(_) → other
+
+pub Option.filter(option: Option a, keep: a → Bool) → Option a ← match option
+  Some(value) if keep(value) → option
+  _ → None
+# filter(Some(3), n ↦ n > 4) ⇒ None
+
+## The other one if there is nothing here.
+pub Option.orElse(option: Option a, other: Option a) → Option a ← match option
+  Some(_) → option
+  None → other
+
+pub Option.isSome(option: Option a) → Bool ← match option
+  Some(_) → true
+  None → false
+pub Option.isNone(option: Option a) → Bool ← ¬isSome(option)
+pub Result.isOk(x: Result a e) → Bool ← match x
+  Ok(_) → true
+  Err(_) → false
+
+pub Result.toOption(result: Result a e) → Option a ← match result
+  Ok(value) → Some(value)
+  Err(_) → None
+
+pub Option.andThen(x: Option a, f: a → Option b) → Option b ← match x
+  Some(value) → f(value)
+  None → None
+
+pub Result.andThen(x: Result a e, f: a → Result b e) → Result b e ← match x
+  Ok(value) → f(value)
+  Err(error) → Err(error)
+
+## For a line of its own with a ?: goes on only if the condition is true.
+pub okIf(condition: Bool, error: e) → Result Unit e ← if condition then Ok(()) else Err(error)
+# okIf(false, "empty") ⇒ Err("empty")
 
 # ---------------------------------------------------------------- numbers
 
@@ -66,6 +111,35 @@ I64.shiftRight(a: I64, bits: I64) → I64 ← ?
 pub I64.floorDiv(a: I64, b: I64) → I64 ←
   cut ← quotient(a, b)
   if (a < 0) = (b < 0) ∨ cut × b = a then cut else cut - 1
+
+## Rounds down, as // does: the result has the sign of b.
+pub I64.modulo(a: I64, b: I64) → I64 ←
+  rest ← remainder(a, b)
+  if rest ≠ 0 ∧ (rest < 0) ≠ (b < 0) then rest + b else rest
+# modulo(-7, 2) ⇒ 1
+
+pub I64.abs(n: I64) → I64 ← if n < 0 then -n else n
+# abs(-3) ⇒ 3
+
+# Also for -0.0, which is not above 0.0 either and becomes 0.0.
+pub F64.abs(x: F64) → F64 ← if x > 0.0 then x else 0.0 - x
+
+## Never below 0.
+pub I64.gcd(a: I64, b: I64) → I64 ← abs(I64.lastDivisor(a, b))
+# gcd(12, -18) ⇒ 6
+
+I64.lastDivisor(a: I64, b: I64) → I64 ← if b = 0 then a else I64.lastDivisor(b, remainder(a, b))
+
+## The first one if they are equal.
+pub min(a: a, b: a) → a
+  where Ord a
+  ← if b < a then b else a
+# min(2, 1) ⇒ 1
+
+pub max(a: a, b: a) → a
+  where Ord a
+  ← if b > a then b else a
+# max(2, 1) ⇒ 2
 
 pub I64.parse(text: String) → Result I64 NumberError ←
   end ← String.byteLength(text)
@@ -178,6 +252,251 @@ pub Array.groupBy(xs: Array a, key: a → k) → Dict k (Array a)
   ←
   fold(xs, Dict.empty(), (groups, x) ↦ Dict.change(groups, key(x), found ↦ push(getOr(found, []), x)))
 
+pub Array.isEmpty(xs: Array a) → Bool ← length(xs) = 0
+# isEmpty([]) ⇒ true
+
+pub Array.first(xs: Array a) → Option a ← get(xs, 0)
+# first([1, 2]) ⇒ Some(1)
+
+pub Array.last(xs: Array a) → Option a ← get(xs, length(xs) - 1)
+# last([1, 2]) ⇒ Some(2)
+
+## Only what there is: without the None.
+pub Array.filterMap(xs: Array a, f: a → Option b) → Array b ←
+  fold(xs, [], (out, x) ↦ match f(x)
+    Some(value) → push(out, value)
+    None → out)
+# filterMap(["1", "x"], w ↦ toOption(I64.parse(w))) ⇒ [1]
+
+## The state after each item.
+pub Array.scan(xs: Array a, start: b, step: (b, a) → b) → Array b ← Array.scanFrom(xs, start, step, 0, Array.withRoom(length(xs)))
+# scan([1, 2], 0, (sum, x) ↦ sum + x) ⇒ [1, 3]
+
+Array.scanFrom(xs: Array a, state: b, step: (b, a) → b, i: I64, out: Array b) → Array b ←
+  if i = length(xs) then out
+  else
+    next ← step(state, xs[i])
+    Array.scanFrom(xs, next, step, i + 1, push(out, next))
+
+## What a step of a loop says: go on with this state, or stop with this answer.
+pub type Step s a ← Continue(s) | Stop(a)
+
+## A fold that may stop early.
+pub Array.foldWhile(xs: Array a, start: b, step: (b, a) → Step b b) → b ← Array.foldWhileFrom(xs, start, step, 0)
+# foldWhile(1..=100, 0, (sum, x) ↦ if sum > 9 then Stop(sum) else Continue(sum + x)) ⇒ 10
+
+Array.foldWhileFrom(xs: Array a, state: b, step: (b, a) → Step b b, i: I64) → b ←
+  if i = length(xs) then state else match step(state, xs[i])
+    Continue(next) → Array.foldWhileFrom(xs, next, step, i + 1)
+    Stop(answer) → answer
+
+## Stops at the first error.
+pub Array.tryFold(xs: Array a, start: b, step: (b, a) → Result b e) → Result b e ← Array.tryFoldFrom(xs, start, step, 0)
+# tryFold([1, 2], 0, (sum, x) ↦ Ok(sum + x)) ⇒ Ok(3)
+
+Array.tryFoldFrom(xs: Array a, state: b, step: (b, a) → Result b e, i: I64) → Result b e ←
+  if i = length(xs) then Ok(state) else match step(state, xs[i])
+    Ok(next) → Array.tryFoldFrom(xs, next, step, i + 1)
+    Err(why) → Err(why)
+
+## Those for which the test is true come first.
+pub Array.partition(xs: Array a, test: a → Bool) → (Array a, Array a) ← Array.partitionFrom(xs, test, 0, [], [])
+# partition([1, 2, 3], x ↦ x > 1) ⇒ ([2, 3], [1])
+
+Array.partitionFrom(xs: Array a, test: a → Bool, i: I64, yes: Array a, no: Array a) → (Array a, Array a) ←
+  if i = length(xs) then (yes, no)
+  else if test(xs[i]) then Array.partitionFrom(xs, test, i + 1, push(yes, xs[i]), no)
+  else Array.partitionFrom(xs, test, i + 1, yes, push(no, xs[i]))
+
+## The good ones and the errors, each in order.
+pub Array.splitResults(xs: Array (Result a e)) → (Array a, Array e) ← Array.splitResultsFrom(xs, 0, [], [])
+# splitResults([Ok(1), Err("a"), Ok(2)]) ⇒ ([1, 2], ["a"])
+
+Array.splitResultsFrom(xs: Array (Result a e), i: I64, good: Array a, bad: Array e) → (Array a, Array e) ←
+  if i = length(xs) then (good, bad) else match xs[i]
+    Ok(value) → Array.splitResultsFrom(xs, i + 1, push(good, value), bad)
+    Err(error) → Array.splitResultsFrom(xs, i + 1, good, push(bad, error))
+
+## The first of equal ones.
+pub Array.min(xs: Array a) → Option a
+  where Ord a
+  ← Array.minBy(xs, x ↦ x)
+# min([3, 1, 2]) ⇒ Some(1)
+
+pub Array.max(xs: Array a) → Option a
+  where Ord a
+  ← Array.maxBy(xs, x ↦ x)
+# max([3, 1, 2]) ⇒ Some(3)
+
+## The item with the smallest key, the first of equal ones.
+pub Array.minBy(xs: Array a, key: a → k) → Option a
+  where Ord k
+  ← if isEmpty(xs) then None else Some(Array.minFrom(xs, key, xs[0], key(xs[0]), 1))
+# minBy(["bb", "a", "c"], length) ⇒ Some("a")
+
+Array.minFrom(xs: Array a, key: a → k, best: a, least: k, i: I64) → a
+  where Ord k
+  ←
+  if i = length(xs) then best
+  else
+    next ← key(xs[i])
+    if next < least then Array.minFrom(xs, key, xs[i], next, i + 1) else Array.minFrom(xs, key, best, least, i + 1)
+
+pub Array.maxBy(xs: Array a, key: a → k) → Option a
+  where Ord k
+  ← if isEmpty(xs) then None else Some(Array.maxFrom(xs, key, xs[0], key(xs[0]), 1))
+# maxBy(["a", "bb", "cc"], length) ⇒ Some("bb")
+
+Array.maxFrom(xs: Array a, key: a → k, best: a, most: k, i: I64) → a
+  where Ord k
+  ←
+  if i = length(xs) then best
+  else
+    next ← key(xs[i])
+    if next > most then Array.maxFrom(xs, key, xs[i], next, i + 1) else Array.maxFrom(xs, key, best, most, i + 1)
+
+pub Array.reverse(xs: Array a) → Array a ← Array.reverseFrom(xs, length(xs), Array.withRoom(length(xs)))
+# reverse([1, 2, 3]) ⇒ [3, 2, 1]
+
+Array.reverseFrom(xs: Array a, i: I64, out: Array a) → Array a ←
+  if i = 0 then out else Array.reverseFrom(xs, i - 1, push(out, xs[i - 1]))
+
+pub Array.findIndex(xs: Array a, wanted: a → Bool) → Option I64 ← Array.findIndexFrom(xs, wanted, 0)
+# findIndex([1, 2, 2], x ↦ x = 2) ⇒ Some(1)
+
+Array.findIndexFrom(xs: Array a, wanted: a → Bool, i: I64) → Option I64 ←
+  if i = length(xs) then None
+  else if wanted(xs[i]) then Some(i)
+  else Array.findIndexFrom(xs, wanted, i + 1)
+
+pub Array.find(xs: Array a, wanted: a → Bool) → Option a ← match findIndex(xs, wanted)
+  Some(i) → Some(xs[i])
+  None → None
+# find([1, 2, 3], x ↦ x > 1) ⇒ Some(2)
+
+## The place of the first one.
+pub Array.indexOf(xs: Array a, item: a) → Option I64
+  where Eq a
+  ← findIndex(xs, x ↦ x = item)
+# indexOf(["a", "b", "a"], "a") ⇒ Some(0)
+
+pub Array.all(xs: Array a, holds: a → Bool) → Bool ← ¬any(xs, x ↦ ¬holds(x))
+# all([], x ↦ x > 0) ⇒ true
+
+## Each item once, where it stands first.
+pub Array.distinct(xs: Array a) → Array a
+  where Key a
+  ← Array.distinctBy(xs, x ↦ x)
+# distinct([2, 1, 2]) ⇒ [2, 1]
+
+## The first item of each key.
+pub Array.distinctBy(xs: Array a, key: a → k) → Array a
+  where Key k
+  ← Array.distinctFrom(xs, key, 0, Dict.empty(), [])
+# distinctBy(["a", "b", "cc"], length) ⇒ ["a", "cc"]
+
+Array.distinctFrom(xs: Array a, key: a → k, i: I64, seen: Dict k Unit, out: Array a) → Array a
+  where Key k
+  ←
+  if i = length(xs) then out
+  else
+    own ← key(xs[i])
+    if contains(seen, own) then Array.distinctFrom(xs, key, i + 1, seen, out)
+    else Array.distinctFrom(xs, key, i + 1, insert(seen, own, ()), push(out, xs[i]))
+
+# For all four: what there is, if n is too large. A negative n asks for a slice that is not there, which stops.
+pub Array.take(xs: Array a, n: I64) → Array a ← slice(xs, 0, if n < length(xs) then n else length(xs))
+# take([1, 2, 3], 2) ⇒ [1, 2]
+
+pub Array.drop(xs: Array a, n: I64) → Array a ← slice(xs, if n < length(xs) then n else length(xs), length(xs))
+# drop([1, 2, 3], 2) ⇒ [3]
+
+pub Array.takeLast(xs: Array a, n: I64) → Array a ← slice(xs, if n < length(xs) then length(xs) - n else 0, length(xs))
+# takeLast([1, 2, 3], 2) ⇒ [2, 3]
+
+pub Array.dropLast(xs: Array a, n: I64) → Array a ← slice(xs, 0, if n < length(xs) then length(xs) - n else 0)
+# dropLast([1, 2, 3], 2) ⇒ [1]
+
+## The items before the first one for which it is not true.
+pub Array.takeWhile(xs: Array a, holds: a → Bool) → Array a ← slice(xs, 0, Array.leading(xs, holds, 0))
+# takeWhile([1, 2, 1], x ↦ x < 2) ⇒ [1]
+
+pub Array.dropWhile(xs: Array a, holds: a → Bool) → Array a ← slice(xs, Array.leading(xs, holds, 0), length(xs))
+# dropWhile([1, 2, 1], x ↦ x < 2) ⇒ [2, 1]
+
+# How many items at the start fit.
+Array.leading(xs: Array a, holds: a → Bool, i: I64) → I64 ←
+  if i < length(xs) ∧ holds(xs[i]) then Array.leading(xs, holds, i + 1) else i
+
+## None if there is no such place.
+pub Array.set(xs: Array a, index: I64, item: a) → Option (Array a) ←
+  if 0 ≤ index < length(xs) then Some(Array.put(xs, index, item)) else None
+# set([1, 2], 0, 9) ⇒ Some([9, 2])
+
+## Stops if there is no such place.
+pub Array.swap(xs: Array a, i: I64, j: I64) → Array a ←
+  one ← xs[i]
+  other ← xs[j]
+  Array.put(Array.put(xs, i, other), j, one)
+# swap([1, 2, 3], 0, 2) ⇒ [3, 2, 1]
+
+pub Array.flatten(parts: Array (Array a)) → Array a ← fold(parts, [], (out, part) ↦ Array.append(out, part))
+# flatten([[1], [], [2, 3]]) ⇒ [1, 2, 3]
+
+pub Array.flatMap(xs: Array a, f: a → Array b) → Array b ← fold(xs, [], (out, x) ↦ Array.append(out, f(x)))
+# flatMap([1, 2], x ↦ [x, x]) ⇒ [1, 1, 2, 2]
+
+## Stops at the shorter one.
+pub Array.zip(xs: Array a, ys: Array b) → Array (a, b) ←
+  end ← if length(xs) < length(ys) then length(xs) else length(ys)
+  Array.zipFrom(xs, ys, end, 0, Array.withRoom(end))
+# zip([1, 2, 3], ["a", "b"]) ⇒ [(1, "a"), (2, "b")]
+
+Array.zipFrom(xs: Array a, ys: Array b, end: I64, i: I64, out: Array (a, b)) → Array (a, b) ←
+  if i = end then out else Array.zipFrom(xs, ys, end, i + 1, push(out, (xs[i], ys[i])))
+
+## How often each item occurs.
+pub Array.frequencies(xs: Array a) → Dict a I64
+  where Key a
+  ← fold(xs, Dict.empty(), (counts, x) ↦ Dict.change(counts, x, found ↦ getOr(found, 0) + 1))
+# entries(frequencies(["b", "a", "b"])) ⇒ [("b", 2), ("a", 1)]
+
+## Runs of equal keys.
+pub Array.chunkBy(xs: Array a, key: a → k) → Array (k, Array a)
+  where Eq k
+  ← if isEmpty(xs) then [] else Array.chunkByFrom(xs, key, key(xs[0]), 0, 1, [])
+# chunkBy([1, 3, 2, 5], x ↦ remainder(x, 2)) ⇒ [(1, [1, 3]), (0, [2]), (1, [5])]
+
+Array.chunkByFrom(xs: Array a, key: a → k, current: k, start: I64, i: I64, out: Array (k, Array a)) → Array (k, Array a)
+  where Eq k
+  ←
+  if i = length(xs) then push(out, (current, slice(xs, start, i)))
+  else
+    next ← key(xs[i])
+    if next = current then Array.chunkByFrom(xs, key, current, start, i + 1, out)
+    else Array.chunkByFrom(xs, key, next, i, i + 1, push(out, (current, slice(xs, start, i))))
+
+# The runtime cannot yet stop with words of one's own. So a width below 1 asks for a slice that is not there.
+Array.width(width: I64) → I64 ← if width ≥ 1 then width else length(slice([width], 1, width))
+
+## Pieces of this width, the last one with what is left.
+pub Array.chunks(xs: Array a, width: I64) → Array (Array a) ← Array.chunksFrom(xs, Array.width(width), 0, [])
+# chunks([1, 2, 3], 2) ⇒ [[1, 2], [3]]
+
+Array.chunksFrom(xs: Array a, width: I64, start: I64, out: Array (Array a)) → Array (Array a) ←
+  if start = length(xs) then out
+  else
+    end ← if width < length(xs) - start then start + width else length(xs)
+    Array.chunksFrom(xs, width, end, push(out, slice(xs, start, end)))
+
+## All pieces of this width, one for each place where they start.
+pub Array.windows(xs: Array a, width: I64) → Array (Array a) ← Array.windowsFrom(xs, Array.width(width), 0, [])
+# windows([1, 2, 3], 2) ⇒ [[1, 2], [2, 3]]
+
+Array.windowsFrom(xs: Array a, width: I64, start: I64, out: Array (Array a)) → Array (Array a) ←
+  if start > length(xs) - width then out
+  else Array.windowsFrom(xs, width, start + 1, push(out, slice(xs, start, start + width)))
+
 # ---------------------------------------------------------------- texts
 
 String.byteLength(text: String) → I64 ← ?
@@ -186,6 +505,144 @@ String.byteSlice(text: String, start: I64, end: I64) → String ← ?
 String.runeAtByte(text: String, i: I64) → Rune ← ?
 pub Rune.codePoint(rune: Rune) → I64 ← ?
 Rune.text(rune: Rune) → String ← ?
+
+pub String.isEmpty(text: String) → Bool ← String.byteLength(text) = 0
+
+## The characters from start to end, without that at end. Stops if they are not there.
+pub String.slice(text: String, start: I64, end: I64) → String ←
+  size ← String.byteLength(text)
+  from ← if 0 ≤ start ∧ start ≤ end then String.forward(text, size, 0, start) else -1
+  to ← if from < 0 then -1 else String.forward(text, size, from, end - start)
+  # A slice of the characters that is not there stops, and says how many there are.
+  if to < 0 then String.from(slice(toRunes(text), start, end)) else String.byteSlice(text, from, to)
+# slice("abcd", 1, 3) ⇒ "bc"
+
+# The byte where the character after this one starts.
+String.next(text: String, size: I64, i: I64) → I64 ←
+  if i + 1 < size ∧ 128 ≤ String.byteAt(text, i + 1) < 192 then String.next(text, size, i + 1) else i + 1
+
+# The byte where the character before this place starts.
+String.previous(text: String, i: I64) → I64 ←
+  if 128 ≤ String.byteAt(text, i - 1) < 192 then String.previous(text, i - 1) else i - 1
+
+# The byte n characters further on, or -1 if the text ends before.
+String.forward(text: String, size: I64, i: I64, n: I64) → I64 ←
+  if n = 0 then i
+  else if i = size then -1
+  else String.forward(text, size, String.next(text, size, i), n - 1)
+
+## Without the spaces at both ends.
+pub String.trim(text: String) → String ←
+  size ← String.byteLength(text)
+  start ← String.skipSpaces(text, size, 0)
+  String.byteSlice(text, start, String.dropSpaces(text, start, size))
+# trim(" a b ") ⇒ "a b"
+
+String.skipSpaces(text: String, size: I64, i: I64) → I64 ←
+  if i = size then i
+  else
+    width ← String.spaceAt(text, i)
+    if width = 0 then i else String.skipSpaces(text, size, i + width)
+
+# Where the spaces at the end begin.
+String.dropSpaces(text: String, start: I64, end: I64) → I64 ←
+  if end = start then end
+  else
+    last ← String.previous(text, end)
+    if String.spaceAt(text, last) > 0 then String.dropSpaces(text, start, last) else end
+
+# Do the bytes of the part stand at this place? There must be room for them.
+String.standsAt(text: String, part: String, at: I64, i: I64) → Bool ←
+  i = String.byteLength(part) ∨ (String.byteAt(text, at + i) = String.byteAt(part, i) ∧ String.standsAt(text, part, at, i + 1))
+
+pub String.startsWith(text: String, prefix: String) → Bool ←
+  String.byteLength(prefix) ≤ String.byteLength(text) ∧ String.standsAt(text, prefix, 0, 0)
+# startsWith("abc", "ab") ⇒ true
+
+pub String.endsWith(text: String, suffix: String) → Bool ←
+  at ← String.byteLength(text) - String.byteLength(suffix)
+  at ≥ 0 ∧ String.standsAt(text, suffix, at, 0)
+# endsWith("abc", "bc") ⇒ true
+
+## None without the prefix.
+pub String.stripPrefix(text: String, prefix: String) → Option String ←
+  if startsWith(text, prefix) then Some(String.byteSlice(text, String.byteLength(prefix), String.byteLength(text))) else None
+# stripPrefix("abc", "a") ⇒ Some("bc")
+
+pub String.stripSuffix(text: String, suffix: String) → Option String ←
+  if endsWith(text, suffix) then Some(String.byteSlice(text, 0, String.byteLength(text) - String.byteLength(suffix))) else None
+
+## Unchanged without the prefix.
+pub String.removePrefix(text: String, prefix: String) → String ← getOr(stripPrefix(text, prefix), text)
+# removePrefix("abc", "x") ⇒ "abc"
+
+pub String.removeSuffix(text: String, suffix: String) → String ← getOr(stripSuffix(text, suffix), text)
+
+# Searching as Knuth, Morris and Pratt do, so that no text makes it quadratic. For each place of the part the table says how
+# many bytes at its start are also the last ones up to there. Bytes will do: a character of UTF-8 cannot be found inside of
+# another one.
+String.table(part: String) → Array I64 ← String.tableFrom(part, 1, [0])
+
+String.tableFrom(part: String, i: I64, out: Array I64) → Array I64 ←
+  if i ≥ String.byteLength(part) then out
+  else
+    same ← String.matched(part, out, out[i - 1], String.byteAt(part, i))
+    String.tableFrom(part, i + 1, push(out, same))
+
+# How many bytes of the part are matched after one more byte of the text.
+String.matched(part: String, table: Array I64, n: I64, byte: I64) → I64 ←
+  if String.byteAt(part, n) = byte then n + 1
+  else if n = 0 then 0
+  else String.matched(part, table, table[n - 1], byte)
+
+# The byte where the part stands next, from this one on, or -1. The part is not empty.
+String.search(text: String, part: String, table: Array I64, i: I64, n: I64) → I64 ←
+  if i = String.byteLength(text) then -1
+  else
+    now ← String.matched(part, table, n, String.byteAt(text, i))
+    if now = String.byteLength(part) then i + 1 - now else String.search(text, part, table, i + 1, now)
+
+pub String.contains(text: String, part: String) → Bool ←
+  isEmpty(part) ∨ String.search(text, part, String.table(part), 0, 0) ≥ 0
+# contains("abc", "bc") ⇒ true
+
+## Before and after the first place where the separator stands.
+pub String.cut(text: String, separator: String) → Option (String, String) ←
+  size ← String.byteLength(text)
+  width ← String.byteLength(separator)
+  at ← if width = 0 then 0 else String.search(text, separator, String.table(separator), 0, 0)
+  if at < 0 then None else Some((String.byteSlice(text, 0, at), String.byteSlice(text, at + width, size)))
+# cut("a=b=c", "=") ⇒ Some(("a", "b=c"))
+
+## An empty separator stands before and after each character.
+pub String.split(text: String, separator: String) → Array String ←
+  if isEmpty(separator) then flatten([[""], map(toRunes(text), Rune.text), [""]])
+  else String.splitFrom(text, separator, String.table(separator), 0, [])
+# split("a,,b", ",") ⇒ ["a", "", "b"]
+
+String.splitFrom(text: String, separator: String, table: Array I64, start: I64, out: Array String) → Array String ←
+  at ← String.search(text, separator, table, start, 0)
+  if at < 0 then push(out, String.byteSlice(text, start, String.byteLength(text)))
+  else
+    part ← String.byteSlice(text, start, at)
+    String.splitFrom(text, separator, table, at + String.byteLength(separator), push(out, part))
+
+## Every place, from left to right.
+pub String.replace(text: String, old: String, new: String) → String ← join(split(text, old), new)
+# replace("banana", "na", "NA") ⇒ "baNANA"
+
+pub String.toRunes(text: String) → Array Rune ← String.runesFrom(text, String.byteLength(text), 0, [])
+# toRunes("aé") ⇒ ['a', 'é']
+
+String.runesFrom(text: String, size: I64, i: I64, out: Array Rune) → Array Rune ←
+  if i = size then out
+  else String.runesFrom(text, size, String.next(text, size, i), push(out, String.runeAtByte(text, i)))
+
+pub String.from(runes: Array Rune) → String ← join(map(runes, Rune.text), "")
+# String.from(['a', 'é']) ⇒ "aé"
+
+## 0 to 9 only.
+pub Rune.isDigit(rune: Rune) → Bool ← 48 ≤ codePoint(rune) ≤ 57
 
 ## In characters.
 pub String.length(text: String) → I64 ← String.lengthFrom(text, String.byteLength(text), 0, 0)
@@ -269,12 +726,14 @@ String.escaped(text: String, end: I64, start: I64, i: I64, out: Array String) �
 # its key says or behind it. A slot is 0 if it is free, otherwise half of the hash and the position of the entry plus 1.
 # At most half of the slots are taken, and their number is a power of 2.
 #
+# Removing leaves a hole among the entries, so that the others keep their places. When more than half are holes, they go.
+#
 # If nobody else holds the Dict, both change where they stand. Otherwise they are copied, so whoever keeps an old Dict and goes
 # on with a new one pays for the whole of it each time.
-pub type Dict k v ← ⟨entries: Array (DictEntry k v), slots: Array I64⟩
+pub type Dict k v ← ⟨entries: Array (DictEntry k v), slots: Array I64, holes: I64⟩
 type DictEntry k v ← DictHole | DictEntry(I64, k, v)     # hash, key, value
 
-Dict.empty() → Dict k v ← ⟨entries: [], slots: []⟩
+Dict.empty() → Dict k v ← ⟨entries: [], slots: [], holes: 0⟩
 
 ## A later pair with the same key wins, and keeps the place of the first.
 pub Dict.from(pairs: Array (k, v)) → Dict k v
@@ -287,7 +746,7 @@ Dict.equalWith(a: Dict k v, b: Dict k v, equal: (v, v) → Bool) → Bool
   ← length(a) = length(b) ∧ ¬any(entries(a), ((key, value)) ↦ match get(b, key)
     Some(other) → ¬equal(value, other)
     None → true)
-pub Dict.length(dict: Dict k v) → I64 ← length(dict.entries)
+pub Dict.length(dict: Dict k v) → I64 ← length(dict.entries) - dict.holes
 
 pub Dict.get(dict: Dict k v, key: k) → Option v
   where Key k
@@ -312,18 +771,18 @@ Dict.change(dict: Dict k v, key: k, step: Option v → v) → Dict k v
   ←
   bits ← hash(key)
   position ← Dict.position(dict, bits, key)
-  ⟨entries, slots⟩ ← dict
+  ⟨entries, slots, holes⟩ ← dict
   if position < 0 then
     more ← push(entries, DictEntry(bits, key, step(None)))
     count ← length(more)
-    if count × 2 > length(slots) then ⟨slots: Dict.slotsFor(more, 8), entries: more⟩
-    else ⟨slots: Dict.take(slots, bits, count, I64.bitAnd(bits, length(slots) - 1)), entries: more⟩
+    if count × 2 > length(slots) then ⟨slots: Dict.slotsFor(more, 8), entries: more, holes⟩
+    else ⟨slots: Dict.take(slots, bits, count, I64.bitAnd(bits, length(slots) - 1)), entries: more, holes⟩
   else
     # The entry is taken out as long as it changes, so that nobody else holds it.
     (entry, others) ← Array.exchange(entries, position, DictHole)
     match entry
-      DictEntry(_, own, value) → ⟨slots, entries: Array.put(others, position, DictEntry(bits, own, step(Some(value))))⟩
-      DictHole → ⟨slots, entries: others⟩
+      DictEntry(_, own, value) → ⟨slots, holes, entries: Array.put(others, position, DictEntry(bits, own, step(Some(value))))⟩
+      DictHole → ⟨slots, holes, entries: others⟩
 
 ## Where the entry of this key stands, or -1.
 Dict.position(dict: Dict k v, bits: I64, key: k) → I64
@@ -367,6 +826,129 @@ pub Dict.entries(dict: Dict k v) → Array (k, v) ←
   fold(dict.entries, Array.withRoom(length(dict.entries)), (out, entry) ↦ match entry
     DictEntry(_, key, value) → push(out, (key, value))
     DictHole → out)
+
+## Without this key; the others keep their order.
+pub Dict.remove(dict: Dict k v, key: k) → Dict k v
+  where Key k
+  ←
+  bits ← hash(key)
+  position ← Dict.position(dict, bits, key)
+  if position < 0 then dict else Dict.removeAt(dict, bits, position)
+# entries(remove(Dict.from([(1, 2), (3, 4)]), 1)) ⇒ [(3, 4)]
+
+Dict.removeAt(dict: Dict k v, bits: I64, position: I64) → Dict k v ←
+  ⟨entries, slots, holes⟩ ← dict
+  last ← length(slots) - 1
+  at ← Dict.slotOf(slots, position + 1, last, I64.bitAnd(bits, last))
+  freed ← Dict.close(entries, slots, last, at, I64.bitAnd(at + 1, last))
+  left ← Array.put(entries, position, DictHole)
+  if (holes + 1) × 2 > length(left) then Dict.compact(left) else ⟨entries: left, slots: freed, holes: holes + 1⟩
+
+# Where the slot stands that holds this entry.
+Dict.slotOf(slots: Array I64, entry: I64, last: I64, at: I64) → I64 ←
+  if I64.bitAnd(Array.at(slots, at), 4294967295) = entry then at
+  else Dict.slotOf(slots, entry, last, I64.bitAnd(at + 1, last))
+
+# A search ends at a free slot, so none may open up between an entry and the place its hash says. Each entry behind the
+# free slot that may stand there moves back into it.
+Dict.close(entries: Array (DictEntry k v), slots: Array I64, last: I64, free: I64, at: I64) → Array I64 ←
+  slot ← Array.at(slots, at)
+  if slot = 0 then Array.put(slots, free, 0)
+  else
+    home ← DictEntry.home(Array.at(entries, I64.bitAnd(slot, 4294967295) - 1), last)
+    next ← I64.bitAnd(at + 1, last)
+    if I64.bitAnd(at - home, last) ≥ I64.bitAnd(at - free, last) then Dict.close(entries, Array.put(slots, free, slot), last, at, next)
+    else Dict.close(entries, slots, last, free, next)
+
+DictEntry.home(entry: DictEntry k v, last: I64) → I64 ← match entry
+  DictEntry(bits, _, _) → I64.bitAnd(bits, last)
+  DictHole → 0
+
+Dict.compact(entries: Array (DictEntry k v)) → Dict k v ←
+  live ← filter(entries, entry ↦ match entry
+    DictHole → false
+    _ → true)
+  ⟨slots: Dict.slotsFor(live, 8), entries: live, holes: 0⟩
+
+pub Dict.isEmpty(dict: Dict k v) → Bool ← length(dict) = 0
+
+## The keys and values in pairs; stops at the shorter one.
+pub Dict.zip(keys: Array k, values: Array v) → Dict k v
+  where Key k
+  ← Dict.from(zip(keys, values))
+# entries(Dict.zip(["a", "b"], [1, 2])) ⇒ [("a", 1), ("b", 2)]
+
+pub Dict.keys(dict: Dict k v) → Array k ←
+  fold(dict.entries, Array.withRoom(length(dict)), (out, entry) ↦ match entry
+    DictEntry(_, key, _) → push(out, key)
+    DictHole → out)
+
+pub Dict.values(dict: Dict k v) → Array v ←
+  fold(dict.entries, Array.withRoom(length(dict)), (out, entry) ↦ match entry
+    DictEntry(_, _, value) → push(out, value)
+    DictHole → out)
+
+## The same keys in the same order, so the table of places stays as it is.
+pub Dict.mapValues(dict: Dict k v, f: v → w) → Dict k w ←
+  entries ← map(dict.entries, entry ↦ match entry
+    DictEntry(bits, key, value) → DictEntry(bits, key, f(value))
+    DictHole → DictHole)
+  ⟨entries, slots: dict.slots, holes: dict.holes⟩
+# entries(mapValues(Dict.from([(1, 2)]), v ↦ v × 10)) ⇒ [(1, 20)]
+
+## The right one wins; a key keeps the place that it has on the left.
+pub Dict.merge(left: Dict k v, right: Dict k v) → Dict k v
+  where Key k
+  ← fold(entries(right), left, (dict, (key, value)) ↦ insert(dict, key, value))
+# entries(merge(Dict.from([(1, 2)]), Dict.from([(1, 3), (4, 5)]))) ⇒ [(1, 3), (4, 5)]
+
+# ---------------------------------------------------------------- Set
+
+# The keys of a Dict. So the order is that of insertion, and it does not count for =.
+pub type Set k ← ⟨table: Dict k Unit⟩
+
+pub Set.from(items: Array k) → Set k
+  where Key k
+  ← ⟨table: fold(items, Dict.empty(), (table, item) ↦ insert(table, item, ()))⟩
+# items(Set.from([2, 1, 2])) ⇒ [2, 1]
+
+pub Set.insert(set: Set k, item: k) → Set k
+  where Key k
+  ←
+  ⟨table⟩ ← set
+  ⟨table: insert(table, item, ())⟩
+
+pub Set.remove(set: Set k, item: k) → Set k
+  where Key k
+  ←
+  ⟨table⟩ ← set
+  ⟨table: remove(table, item)⟩
+
+pub Set.contains(set: Set k, item: k) → Bool
+  where Key k
+  ← contains(set.table, item)
+
+pub Set.length(set: Set k) → I64 ← length(set.table)
+pub Set.isEmpty(set: Set k) → Bool ← length(set) = 0
+pub Set.items(set: Set k) → Array k ← keys(set.table)
+
+## Those of the first, then what the second adds.
+pub Set.union(a: Set k, b: Set k) → Set k
+  where Key k
+  ← fold(items(b), a, (set, item) ↦ insert(set, item))
+# items(union(Set.from([2, 1]), Set.from([3, 2]))) ⇒ [2, 1, 3]
+
+## In the order of the first.
+pub Set.intersection(a: Set k, b: Set k) → Set k
+  where Key k
+  ← Set.from(filter(items(a), item ↦ contains(b, item)))
+# items(intersection(Set.from([2, 1]), Set.from([3, 2]))) ⇒ [2]
+
+## Those of the first that are not in the second.
+pub Set.difference(a: Set k, b: Set k) → Set k
+  where Key k
+  ← Set.from(filter(items(a), item ↦ ¬contains(b, item)))
+# items(difference(Set.from([2, 1]), Set.from([3, 2]))) ⇒ [1]
 
 # ---------------------------------------------------------------- what the compiler uses for =, <, f"{x}" and properties
 

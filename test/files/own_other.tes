@@ -1,0 +1,4 @@
+pub type P ← ⟨x: I64⟩
+pub find(p: P) → I64 ← p.x
+pub min(a: P, b: P) → P ← if b.x < a.x then b else a
+pub compare(a: P, b: P) → I64 ← a.x - b.x

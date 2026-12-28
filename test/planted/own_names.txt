@@ -1,0 +1,34 @@
+== a function of any type in the library is not seen beside one's own
+src/check.ml
+-- and in_library_too env name = library_function env ("." ^ name) <> None || types_with env name <> []
+++ and in_library_too env name = types_with env name <> []
+
+== one's own function is handed on for every type
+src/check.ml
+--   | Some f when fits f -> Some f
+++   | Some f when fits f || true -> Some f
+
+== a hint is not tried when the argument alone is a mistake
+src/check.ml
+--       | Error mistake -> ( match hinted () with
+++       | Error mistake -> ( match Error mistake with
+
+== a number that could be an F64 goes to the library
+src/check.ml
+--   | Con ("F64", _), Con ("I64", _) | (Var _ | Unknown _), _ | _, Unknown _ -> true
+++   | (Var _ | Unknown _), _ | _, Unknown _ -> true
+
+== what was tried out stays known
+src/types.ml
+--   on_undo (swap_with (fun () -> u.known) (fun known -> u.known <- known) old);
+++   ignore old;
+
+== a constant keeps the types of a trial
+src/check.ml
+--         on_undo (swap_with (fun () -> Hashtbl.find_opt world.done_constants name) set None);
+++         ignore set;
+
+== what the look without a hint learned stays known
+src/check.ml
+--               not_again !steps;
+++               steps := [];

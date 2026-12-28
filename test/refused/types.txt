@@ -44,7 +44,7 @@ f(g: I64 → I64) → Bool ← g = g
 
 == a Result in place of its value
 f(t: String) → I64 ← I64.parse(t)
--- 1:22: expected I64, got Result I64 NumberError; take the value out of the Result with match or ?
+-- 1:22: expected I64, got Result I64 NumberError; take the value out with getOr(…, other) or match
 
 == the wrong number of arguments
 f(n: I64) → I64 ← n

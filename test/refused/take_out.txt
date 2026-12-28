@@ -1,0 +1,77 @@
+== a forgotten getOr, where nobody takes the None
+type R ← ⟨n: I64⟩
+a(d: Dict String I64) → I64 ← d["a"] + 1
+b(d: Dict String I64) → I64 ← 1 + d["a"]
+c(d: Dict String I64) → Bool ← d["a"] > 1
+d(d: Dict String I64) → Bool ← 0 < d["a"] < 3
+e(d: Dict String R) → I64 ← d["a"].n
+f(d: Dict String I64) → I64 ← abs(d["a"])
+g(d: Dict String I64) → I64 ← own(d["a"])
+own(n: I64) → I64 ← n
+h(d: Dict String I64) → String ← f"{min(d["a"], 3)}"
+i(xs: Array I64) → F64 ← first(xs) ÷ 2
+j(d: Dict String (Array I64)) → I64 ← d["a"][0]
+k(d: Dict String (I64, I64)) → I64 ←
+  (one, two) ← d["a"]
+  one + two
+l(d: Dict String I64) → I64 ← length([d["a"], 1])
+m(d: Dict String R) → R ← ⟨..d["a"], n: 2⟩
+n(d: Dict String I64, yes: Bool) → I64 ← own(if yes then d["a"] else 0)
+-- 2:32: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 3:36: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 4:33: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 5:37: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 6:30: expected R, got Option R; take the value out with getOr(…, other) or match
+-- 7:36: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 8:36: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 10:42: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 11:26: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 12:40: expected Array I64, got Option (Array I64); take the value out with getOr(…, other) or match
+-- 14:17: expected (I64, I64), got Option (I64, I64); take the value out with getOr(…, other) or match
+-- 16:40: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 17:31: expected R, got Option R; take the value out with getOr(…, other) or match
+-- 18:59: expected I64, got Option I64; take the value out with getOr(…, other) or match
+
+== a forgotten ?, where the function can hand on the error
+type Problem ← | Bad
+a(d: Dict String I64) → Option I64 ← Some(d["a"] + 1)
+b(t: String) → Result I64 NumberError ← Ok(1 + I64.parse(t))
+c(t: String) → Result I64 (NumberError | Problem) ← Ok(1 + I64.parse(t))
+d(xs: Array String) → Result (Array I64) NumberError ← tryMap(xs, x ↦ Ok(I64.parse(x) + 1))
+-- 2:44: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 3:48: expected I64, got Result I64 NumberError; take the value out with getOr(…, other) or match, or write ? behind it to return the error
+-- 4:60: expected I64, got Result I64 NumberError; take the value out with getOr(…, other) or match, or write ? behind it to return the error
+-- 5:74: expected I64, got Result I64 NumberError; take the value out with getOr(…, other) or match, or write ? behind it to return the error
+
+== where it needs another error first
+type Problem ← | Bad
+a(t: String) → Result I64 Problem ← Ok(1 + I64.parse(t))
+b(d: Dict String I64) → Result I64 Problem ← Ok(d["a"] + 1)
+c(t: String) → Option I64 ← Some(1 + I64.parse(t))
+d(t: String) → Option I64 ← I64.parse(t)
+e(d: Dict String I64) → Result I64 String ← d["a"]
+f(d: Dict String I64) → Result (Array I64) Problem ← Ok(map([1], n ↦ d["a"] + n))
+-- 2:44: expected I64, got Result I64 NumberError; take the value out with getOr(…, other), match or okOr(…, error)?
+-- 3:50: expected I64, got Option I64; take the value out with getOr(…, other), match or okOr(…, error)?
+-- 4:38: expected I64, got Result I64 NumberError; take the value out with getOr(…, other) or match
+-- 5:29: expected Option I64, got Result I64 NumberError; write toOption(…)
+-- 6:46: expected Result I64 String, got Option I64; write okOr(…, error)
+-- 7:71: expected I64, got Option I64; take the value out with getOr(…, other) or match
+
+== a value in place of an Option or a Result
+a() → Option I64 ← 3
+b() → Result String I64 ← "a"
+c(d: Dict String I64) → I64 ← match d["a"]
+  3 → 1
+  _ → 2
+d(xs: Array String) → I64 ← sum(map(xs, I64.parse))
+e(xs: Array I64, d: Dict I64 I64) → I64 ← sum(map(xs, x ↦ d[x]))
+f(d: Dict String I64) → Option I64 ← if isEmpty(d) then d["a"] else 0
+g(d: Dict String I64) → I64 ← 1 + missing + d["a"]
+-- 1:20: expected Option I64, got I64; write Some(…)
+-- 2:27: expected Result String I64, got String; write Ok(…)
+-- 4:3: expected Option I64, got I64; write Some(…)
+-- 6:33: expected Array I64, got Array (Result I64 NumberError); tryMap in place of map gives one Result for all of them
+-- 7:47: expected Array I64, got Array (Option I64); filterMap in place of map leaves out each None
+-- 8:69: expected Option I64, got I64; write Some(…)
+-- 9:35: there is no value missing

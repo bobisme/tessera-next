@@ -1,0 +1,95 @@
+# The functions of the library for String and Rune.
+
+test "isEmpty"
+  assert isEmpty("") ∧ ¬isEmpty(" ") ∧ ¬isEmpty("é")
+
+test slice
+  "middle": "abcd", 1, 3 ⇒ "bc"
+  "all": "abcd", 0, 4 ⇒ "abcd"
+  "nothing at the end": "abcd", 4, 4 ⇒ ""
+  "of nothing": "", 0, 0 ⇒ ""
+  "characters": "aé日🙂b", 1, 4 ⇒ "é日🙂"
+  "the last": "aé日🙂", 3, 4 ⇒ "🙂"
+
+test trim
+  "both ends": "  a b  " ⇒ "a b"
+  "nothing to do": "a" ⇒ "a"
+  "only spaces": " \t\n\r " ⇒ ""
+  "empty": "" ⇒ ""
+  "beyond ASCII": "　 é  " ⇒ "é"
+  "wide spaces at the end": "é　  " ⇒ "é"
+  "letters whose bytes look like spaces": "Å…à" ⇒ "Å…à"
+
+test "startsWith and endsWith"
+  assert startsWith("abc", "ab") ∧ startsWith("abc", "") ∧ startsWith("abc", "abc") ∧ startsWith("", "")
+  assert ¬startsWith("abc", "b") ∧ ¬startsWith("ab", "abc") ∧ ¬startsWith("", "a")
+  assert endsWith("abc", "bc") ∧ endsWith("abc", "") ∧ endsWith("abc", "abc") ∧ endsWith("", "")
+  assert ¬endsWith("abc", "b") ∧ ¬endsWith("bc", "abc") ∧ ¬endsWith("", "a")
+  assert startsWith("éa", "é") ∧ endsWith("aé", "é") ∧ ¬endsWith("é", "e")
+
+test "strip and remove"
+  assert stripPrefix("abc", "a") = Some("bc") ∧ stripPrefix("abc", "x") = None ∧ stripPrefix("abc", "") = Some("abc")
+  assert stripPrefix("é", "é") = Some("")
+  assert stripSuffix("abc", "c") = Some("ab") ∧ stripSuffix("abc", "x") = None ∧ stripSuffix("abc", "") = Some("abc")
+  assert removePrefix("abab", "ab") = "ab" ∧ removePrefix("abc", "b") = "abc"
+  assert removeSuffix("abab", "ab") = "ab" ∧ removeSuffix("abc", "b") = "abc"
+
+test "contains"
+  assert contains("abc", "bc") ∧ contains("abc", "") ∧ contains("", "") ∧ ¬contains("", "a") ∧ ¬contains("ab", "abc")
+  # Places where a search that starts again at the next byte only after a mistake goes wrong.
+  assert contains("aaab", "aab") ∧ contains("abababc", "ababc") ∧ contains("aabaabaaa", "aabaaa") ∧ ¬contains("aabaabaa", "aabaaa")
+  assert contains("día", "í") ∧ ¬contains("di", "í")
+  assert "na" ∈ "banana" ∧ "nan" ∈ "banana" ∧ "x" ∉ "banana"
+
+test split
+  "gaps": "a,,b", "," ⇒ ["a", "", "b"]
+  "no separator": "a", "," ⇒ ["a"]
+  "empty text": "", "," ⇒ [""]
+  "empty separator": "ab", "" ⇒ ["", "a", "b", ""]
+  "both empty": "", "" ⇒ ["", ""]
+  "at both ends": ",a,", "," ⇒ ["", "a", ""]
+  "long separator": "a::b:c::", "::" ⇒ ["a", "b:c", ""]
+  "from left to right": "aaaaa", "aa" ⇒ ["", "", "a"]
+  "beyond ASCII": "a→b→é", "→" ⇒ ["a", "b", "é"]
+  "characters": "é日", "" ⇒ ["", "é", "日", ""]
+
+test cut
+  "first place": "a=b=c", "=" ⇒ Some(("a", "b=c"))
+  "none": "abc", "=" ⇒ None
+  "at the end": "a=", "=" ⇒ Some(("a", ""))
+  "empty separator": "ab", "" ⇒ Some(("", "ab"))
+  "long": "k → v", " → " ⇒ Some(("k", "v"))
+
+test replace
+  "every place": "banana", "na", "NA" ⇒ "baNANA"
+  "nothing found": "abc", "x", "y" ⇒ "abc"
+  "removed": "a-b-c", "-", "" ⇒ "abc"
+  "overlapping": "aaa", "aa", "b" ⇒ "ba"
+  "empty old": "ab", "", "-" ⇒ "-a-b-"
+  "empty text": "", "", "x" ⇒ "x"
+  "beyond ASCII": "été", "é", "e" ⇒ "ete"
+
+test "runes"
+  assert toRunes("aé日🙂") = ['a', 'é', '日', '🙂'] ∧ toRunes("") = []
+  none: Array Rune ← []
+  assert String.from(['a', 'é', '日', '🙂']) = "aé日🙂" ∧ String.from(none) = ""
+
+test "isDigit"
+  assert isDigit('0') ∧ isDigit('9') ∧ ¬isDigit('/') ∧ ¬isDigit(':') ∧ ¬isDigit('a') ∧ ¬isDigit('٣') ∧ ¬isDigit('²')
+
+property "the parts and the separator make the text"
+  for text: String, separator: String
+    assert join(split(text, separator), separator) = text ∨ isEmpty(separator)
+    assert contains(text, separator) = (cut(text, separator) ≠ None)
+    assert replace(text, separator, separator) = text ∨ isEmpty(separator)
+
+property "slices make the whole"
+  for text: String, k: I64
+    n ← if length(text) = 0 then 0 else abs(remainder(k, length(text)))
+    assert join([slice(text, 0, n), slice(text, n, length(text))], "") = text
+    assert String.from(toRunes(text)) = text
+    assert trim(trim(text)) = trim(text)
+
+test "every wide space"
+  assert trim("                　x                　") = "x"
+  assert length(trim("​")) = 1

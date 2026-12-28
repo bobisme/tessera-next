@@ -1,0 +1,87 @@
+# The functions of the library for Option, Result and whole numbers.
+
+some(n: I64) → Option I64 ← if n > 0 then Some(n) else None
+ok(n: I64) → Result I64 String ← if n > 0 then Ok(n) else Err(f"{n}")
+# Stops by itself if it is called without a value.
+third(n: I64) → Option I64 ← Some(100 // n)
+
+test "map and getOr"
+  assert map(some(4), n ↦ n + 1) = Some(5) ∧ map(some(0), n ↦ 1 // 0) = None
+  assert map(ok(4), n ↦ f"{n}!") = Ok("4!") ∧ map(ok(0), n ↦ n + 1) = Err("0")
+  assert getOr(ok(3), 9) = 3 ∧ getOr(ok(0), 9) = 9
+  assert getOr(some(3), 9) = 3 ∧ getOr(some(0), 9) = 9
+
+test "filter and orElse"
+  assert filter(some(4), n ↦ n > 3) = some(4) ∧ filter(some(4), n ↦ n > 4) = None
+  assert filter(some(0), n ↦ n > 0) = None
+  assert orElse(some(1), some(2)) = Some(1) ∧ orElse(some(0), some(2)) = Some(2)
+  assert orElse(some(0), some(0)) = None
+
+test "what there is"
+  assert isSome(some(1)) ∧ ¬isSome(some(0)) ∧ isNone(some(0)) ∧ ¬isNone(some(1))
+  assert isOk(ok(1)) ∧ ¬isOk(ok(0))
+  assert toOption(ok(1)) = Some(1) ∧ toOption(ok(0)) = None
+
+test "andThen"
+  assert andThen(some(5), third) = Some(20) ∧ andThen(some(0), third) = None
+  assert andThen(some(5), n ↦ some(0)) = None
+  assert andThen(ok(5), n ↦ ok(n + 1)) = Ok(6) ∧ andThen(ok(5), n ↦ ok(0)) = Err("0")
+  assert andThen(ok(0), n ↦ ok(100 // 0)) = Err("0")
+
+positive(n: I64) → Result I64 String ←
+  okIf(n > 0, "not above 0")?
+  Ok(n)
+
+test "okIf"
+  assert okIf(true, "no") = Ok(())
+  assert okIf(false, "no") = Err("no")
+
+test positive
+  "good": 3 ⇒ Ok(3)
+  "bad": 0 ⇒ Err("not above 0")
+
+test "modulo"
+  assert modulo(7, 2) = 1 ∧ modulo(-7, 2) = 1 ∧ modulo(7, -2) = -1 ∧ modulo(-7, -2) = -1 ∧ modulo(-8, 2) = 0
+  assert modulo(-9223372036854775808, -1) = 0 ∧ modulo(-9223372036854775808, 3) = 1
+  assert modulo(9223372036854775807, -9223372036854775808) = -1
+  assert modulo(-9223372036854775808, 9223372036854775807) = 9223372036854775806
+
+test "quotient and remainder cut toward zero"
+  assert quotient(-7, 2) = -3 ∧ remainder(-7, 2) = -1
+
+test "abs"
+  assert abs(-3) = 3
+  assert abs(0) = 0
+  assert abs(3) = 3
+  assert abs(-9223372036854775807) = 9223372036854775807
+
+test "abs of an F64"
+  assert abs(-2.5) = 2.5 ∧ abs(2.5) = 2.5 ∧ abs(0.0) = 0.0
+  assert f"{abs(-0.0)}" = "0.0"
+  assert map([-1, 2], abs) = [1, 2]
+
+test "gcd"
+  assert gcd(12, 18) = 6
+  assert gcd(12, -18) = 6
+  assert gcd(-12, -18) = 6
+  assert gcd(0, 5) = 5
+  assert gcd(-5, 0) = 5
+  assert gcd(0, 0) = 0
+  assert gcd(9223372036854775807, 2) = 1
+  assert gcd(-9223372036854775808, 6) = 2
+  assert gcd(-9223372036854775808, -1) = 1
+
+test "min and max of two"
+  assert min(2, 1) = 1 ∧ min(1, 2) = 1 ∧ max(2, 1) = 2 ∧ max(1, 2) = 2
+  assert min(-9223372036854775808, 9223372036854775807) = -9223372036854775808
+  assert min("b", "a") = "a" ∧ max("Z", "a") = "a" ∧ max('a', 'ä') = 'ä'
+  assert min((1, "b"), (1, "a")) = (1, "a")
+  assert min(2.5, 2) = 2.0 ∧ max(-1.5, -2) = -1.5
+
+property "modulo goes with //"
+  for a: I64, b: I64
+    assert b = 0 ∨ modulo(a, b) = 0 ∨ (modulo(a, b) < 0) = (b < 0)
+    assert b = 0 ∨ modulo(modulo(a, b), b) = modulo(a, b)
+
+test "the first one of equal ones"
+  assert f"{min(0.0, -0.0)} {max(-0.0, 0.0)}" = "0.0 -0.0"

@@ -1,0 +1,41 @@
+# 0 and 1 in a function for any type of number: an I64 or an F64, as the caller has it.
+next(x: a) → a
+  where Num a
+  ← x + 1
+same(x: a) → a
+  where Num a
+  ← 1 × x - 0
+two(like: a) → a
+  where Num a
+  ←
+  two: a ← 1 + 1
+  two + like × 0
+isZero(x: a) → Bool
+  where Num a
+  ← x = 0 ∨ 0 = x
+times(xs: Array a) → a
+  where Num a
+  ← fold(xs, 1, (total, x) ↦ total × x)
+power(base: a, n: I64) → a
+  where Num a
+  ← if n = 0 then 1 else base × power(base, n - 1)
+ones(like: a) → Array (a, I64)
+  where Num a
+  ←
+  one: a ← 1
+  [(one, 1), (0, 2), (like, 3)]
+less(x: a) → a
+  where Num a
+  ← x - 1
+below(x: a) → Bool
+  where Num a, Ord a
+  ← x < 0
+
+test "I64"
+  assert next(4) = 5 ∧ same(4) = 4 ∧ two(9) = 2 ∧ isZero(0) ∧ ¬isZero(1) ∧ less(3) = 2
+  assert times([2, 3, 4]) = 24 ∧ power(3, 4) = 81 ∧ ones(7) = [(1, 1), (0, 2), (7, 3)] ∧ below(-1) ∧ ¬below(0)
+
+test "F64"
+  assert next(4.5) = 5.5 ∧ same(4.5) = 4.5 ∧ two(9.0) = 2.0 ∧ isZero(0.0) ∧ ¬isZero(1.0) ∧ less(3.5) = 2.5
+  assert times([1.5, 3.0]) = 4.5 ∧ power(0.5, 2) = 0.25 ∧ ones(7.5) = [(1.0, 1), (0.0, 2), (7.5, 3)] ∧ below(-0.5) ∧ ¬below(0.0)
+  assert f"{ones(0.5)}" = "[(1.0, 1), (0.0, 2), (0.5, 3)]"

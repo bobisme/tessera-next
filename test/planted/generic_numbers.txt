@@ -1,0 +1,14 @@
+== a 1 of any type is an I64 in the native program
+src/lower.ml
+--   | Int n -> C.Int (if type_of e = f64 then Int64.bits_of_float (Int64.to_float n) else n)
+++   | Int n -> C.Int (if e.ty = f64 then Int64.bits_of_float (Int64.to_float n) else n)
+
+== a number may be of any type without Num
+src/check.ml
+--       | Var name when not (List.mem ("Num", name) env.given) ->
+++       | Var name when env.given = [] ->
+
+== every number is there for any type of number
+src/check.ml
+--       | Var name when n <> 0L && n <> 1L ->
+++       | Var name when n < 0L ->

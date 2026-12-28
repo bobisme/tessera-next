@@ -54,12 +54,26 @@ type env = {
 
 let later env check = env.later := check :: !(env.later)
 
+(* As in Types, also for what was put aside. *)
+let attempt ?keep ?steps env work =
+  Types.attempt ?keep ?steps (fun () ->
+      let put_aside cell = on_undo (swap_with (fun () -> !cell) (fun old -> cell := old) !cell) in
+      put_aside env.later;
+      put_aside env.world.open_constants;
+      work ())
+
 let finish env =
   let checks = List.rev !(env.later) in
   env.later := [];
   List.iter (fun check -> check ()) checks
 
 let local_count = ref 0
+
+(* How often a first argument was looked at with a hint, in this definition. Such looks inside each other can double at each step.
+   Not a Mistake, since no attempt may catch it: the library's function would be taken in place of one's own. *)
+let hints = ref 0
+
+exception Too_many_hints of pos
 
 let rename name =
   incr local_count;
@@ -230,6 +244,31 @@ let distinct names = List.fold_left (fun seen name -> if List.mem name seen then
 
 (* ---- small things ---- *)
 
+(* What the function or lambda returns that is being checked: a message offers ? only where it helps. *)
+let returns_now : ty option ref = ref None
+
+(* I64 for an Option I64 or a Result I64 e. *)
+let inside ty = match look ty with Con ("Option", [ good ]) | Con ("Result", [ good; _ ]) -> Some good | _ -> None
+
+let is_result ty = match look ty with Con ("Result", _) -> true | _ -> false
+
+(* How to get at the value in an Option or a Result, at this place. *)
+let take_out ty =
+  let returns = match !returns_now with Some returns -> look returns | None -> unit in
+  let accepts bad = function
+    | Con (all, []) when is_kinds all -> List.mem (show ~exact:true bad) (String.split_on_char '|' (String.sub all 1 (String.length all - 2)) |> List.map String.trim)
+    | other -> show ~exact:true other = show ~exact:true bad
+  in
+  let last =
+    match (look ty, returns) with
+    | Con ("Result", [ _; bad ]), Con ("Result", [ _; other ]) when accepts bad (look other) -> " or match, or write ? behind it to return the error"
+    | _, Con ("Result", _) -> ", match or okOr(…, error)?"
+    | _ -> " or match"
+  in
+  "take the value out with getOr(…, other)" ^ last
+
+let is_unknown ty = match look ty with Unknown _ -> true | _ -> false
+
 let mismatch pos want got =
   let exact ty = with_file (show ~exact:true ty) in
   if show want = show got && exact want <> exact got then
@@ -239,11 +278,20 @@ let mismatch pos want got =
     | _ when show want = show got -> "; one of them is the type of this name in the library, the other one that of this program"
     | Con ("F64", _), Con ("I64", _) -> "; write F64.from(...)"
     | Con ("I64", _), Con ("F64", _) -> "; choose round, floor, ceiling or truncate"
-    | _, Con (("Result" | "Option") as name, _) when (match look want with Con (other, _) -> other <> name | _ -> true) ->
-        Printf.sprintf "; take the value out of the %s with match or ?" name
+    | Con ("Option", _), Con ("Result", _) -> "; write toOption(…)"
+    | Con ("Result", _), Con ("Option", _) -> "; write okOr(…, error)"
+    | Con ("Array", [ good ]), Con ("Array", [ item ]) when inside item <> None && inside good = None ->
+        if is_result item then "; tryMap in place of map gives one Result for all of them" else "; filterMap in place of map leaves out each None"
+    | Con (name, _), Con (other, _) when name = other -> ""
+    | _ when inside got <> None -> "; " ^ take_out got
+    | Con (("Option" | "Result") as name, good :: _), got when show good = show got || is_unknown good ->
+        Printf.sprintf "; write %s(…)" (if name = "Option" then "Some" else "Ok")
     | _ -> ""
   in
   error pos "expected %s, got %s%s" (show want) (show got) hint
+
+(* This value is an Option or a Result, but what is in it was needed. *)
+let need_inside (value : T.expr) = Option.iter (fun good -> mismatch value.pos good value.ty) (inside value.ty)
 
 let expect pos want got = if not (unify want got) then mismatch pos want got
 
@@ -309,6 +357,11 @@ let short ~file id =
   | "", _ -> ( match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id)
   | own, name -> if own = file then name else own ^ "." ^ name
 
+let in_function returns work =
+  let outer = !returns_now in
+  returns_now := returns;
+  Fun.protect ~finally:(fun () -> returns_now := outer) work
+
 let instantiate names = List.map (fun name -> (name, fresh ())) names
 
 (* The place where a name was written matters for texts such as "did you mean". *)
@@ -323,7 +376,6 @@ let types_with env name =
   |> List.sort compare
 
 let is_literal (e : expr) = match e.e with Int _ | Float _ | Negative { e = Int _ | Float _; _ } -> true | _ -> false
-let is_unknown ty = match look ty with Unknown _ -> true | _ -> false
 
 (* Values that say little about their own type, so that the others go first. *)
 let waits (e : expr) want =
@@ -535,7 +587,14 @@ and plain_expr env want (e : expr) : T.expr =
     make ty d
   in
   match e.e with
-  | Int n -> ( match look want with Con ("F64", _) -> make f64 (T.Float (Int64.to_float n)) | _ -> is i64 (T.Int n))
+  | Int n -> (
+      match look want with
+      | Con ("F64", _) -> make f64 (T.Float (Int64.to_float n))
+      | Var name when not (List.mem ("Num", name) env.given) ->
+          error e.pos "%Ld is an I64; it can only be of the type %s with 'where Num %s' in the signature" n name name
+      | Var name when n <> 0L && n <> 1L -> error e.pos "where Num %s gives only the numbers 0 and 1, not %Ld; add ones up, or take it as an argument" name n
+      | Var _ as ty -> make ty (T.Int n) (* for an F64 it is a 1.0 *)
+      | _ -> is i64 (T.Int n))
   | Float x -> is f64 (T.Float x)
   | Text t -> is string (T.Text t)
   | Rune r -> is rune (T.Rune r)
@@ -574,14 +633,20 @@ and plain_expr env want (e : expr) : T.expr =
               | Some i -> is (snd (List.nth fields i)) (T.Part (value, i))
               | None ->
                   error e.pos "%s has no field %s, only %s%s" (plain type_name) name (String.concat ", " (List.map fst fields)) hides)
-          | _ -> error e.pos "%s has no fields; a function is called as %s(value)%s" (show value.ty) name hides)
+          | _ ->
+              (match Option.map look (inside value.ty) with
+              | Some (Con (record, parts) as good) when (match seen_shape env record parts with Record _ -> true | _ -> false) -> mismatch value.pos good value.ty
+              | _ -> ());
+              error e.pos "%s has no fields; a function is called as %s(value)%s" (show value.ty) name hides)
       | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one%s" name hides
       | _ -> error e.pos "%s has no field %s%s" (show value.ty) name hides)
   | Part (value, i) -> (
       let value = expr env (fresh ()) value in
       match look value.ty with
       | Tuple parts when i < List.length parts -> is (List.nth parts i) (T.Part (value, i))
-      | _ -> error e.pos "%s has no part %d" (show value.ty) i)
+      | _ ->
+          need_inside value;
+          error e.pos "%s has no part %d" (show value.ty) i)
   | Index (value, index) -> (
       let value = expr env (fresh ()) value in
       match look value.ty with
@@ -589,11 +654,21 @@ and plain_expr env want (e : expr) : T.expr =
           let index = expr env i64 index in
           is item (T.Index (value, index))
       | Con ("Dict", _) -> library_call env want e.pos "Dict.get" [ `Done value; `Open index ]
-      | _ -> error e.pos "[ ] takes an item of an Array or a Dict, not of %s" (show value.ty))
+      | _ ->
+          need_inside value;
+          error e.pos "[ ] takes an item of an Array or a Dict, not of %s" (show value.ty))
   | Array items ->
       let item = fresh () in
       expect e.pos want (array item);
-      let one = function One x -> T.One (expr env item x) | Spread xs -> T.Spread (expr env (array item) xs) in
+      let first = ref None in
+      let one = function
+        | One x ->
+            let value = after env !first item x in
+            if !first = None then first := Some value;
+            T.One value
+        | Spread xs -> T.Spread (expr env (array item) xs)
+      in
+      if not (is_unknown item) then first := None;
       make (array item) (T.Array (List.map one items))
   | Tuple parts ->
       let types = List.map (fun _ -> fresh ()) parts in
@@ -606,12 +681,13 @@ and plain_expr env want (e : expr) : T.expr =
       expect e.pos want (Fun (types, result));
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) types params in
       let names = List.concat_map (fun ((_, names), _) -> names) params in
-      let body = expr { (bind env names) with returns = Some result } result body in
+      let body = in_function (Some result) (fun () -> expr { (bind env names) with returns = Some result } result body) in
       make (Fun (types, result)) (T.Lambda (List.map (fun ((p, _), ty) -> (p, ty)) params, body))
   | If (test, yes, no) ->
       let test = expr env bool test in
+      let open_ = is_unknown want in
       let yes = expr env want yes in
-      let no = expr env want no in
+      let no = after env (if open_ then Some yes else None) want no in
       make want (T.If (test, yes, no))
   | Match (value, arms) ->
       let free = match value.e with Name name -> Some name | _ -> None in
@@ -639,6 +715,7 @@ and plain_expr env want (e : expr) : T.expr =
       make want (T.Let ({ T.p = T.PAny; pty = unit }, line, body))
   | Arithmetic (op, a, b) ->
       let (a : T.expr), (b : T.expr) = operands env (if op = Div then fresh () else want) a b in
+      need_inside a;
       demand env e.pos "Num" a.ty
         (match look a.ty with Con ("String", _) -> "+ adds numbers; to join texts write f\"{a}{b}\". It" | _ -> "arithmetic");
       if op = Div then (
@@ -656,6 +733,7 @@ and plain_expr env want (e : expr) : T.expr =
         is a.ty (T.Arithmetic (op, a, b)))
   | Negative value ->
       let value = expr env want value in
+      need_inside value;
       demand env e.pos "Num" value.ty "-";
       make value.ty (T.Negative value)
   | Compare (first, rest) -> compare_chain env want e first rest
@@ -670,7 +748,9 @@ and plain_expr env want (e : expr) : T.expr =
           let found = library_call env want e.pos (name ^ ".contains") [ `Done all; `Done local ] in
           let item = expr env ty item in
           make bool (T.Let ({ T.p = T.PName own; pty = ty }, item, found))
-      | _ -> error e.pos "∈ asks an Array, a Dict or a text, not %s" (show all.ty))
+      | _ ->
+          need_inside all;
+          error e.pos "∈ asks an Array, a Dict or a text, not %s" (show all.ty))
   | And (a, b) ->
       let a = expr env bool a in
       let b = expr env bool b in
@@ -680,6 +760,8 @@ and plain_expr env want (e : expr) : T.expr =
       let b = expr env bool b in
       is bool (T.If (a, { b with T.e = T.Bool true }, b))
   | Not a -> is bool (T.If (expr env bool a, make bool (T.Bool false), make bool (T.Bool true)))
+  | Try _ when (match env.returns with Some returns -> (match look returns with Con ("Option", _) -> true | _ -> false) | None -> false) ->
+      error e.pos "? in a function that returns an Option is not built yet; write match"
   | Try value -> (
       let bad = fresh () in
       let value = expr env (result want bad) value in
@@ -702,22 +784,35 @@ and resolve_in env typ = resolve env.world ~library:env.in_library typ
 and binding env (b : binding) =
   let ty = match b.annotation with Some typ -> resolve_in env typ | None -> fresh () in
   let value = expr env ty b.value in
+  (match b.target.p with PTuple _ | PRecord _ | PArray _ -> need_inside value | _ -> ());
   let target, names = sure env ty b.target in
   (target, value, names)
+
+(* A value whose type an earlier one says. If only the earlier one is an Option or a Result, that is the mistake. *)
+and after env (earlier : T.expr option) want (e : expr) =
+  match earlier with
+  | Some earlier when inside earlier.ty <> None -> (
+      match attempt env (fun () -> expr env want e) with
+      | Ok value -> value
+      | Error (pos, message) ->
+          (match attempt env (fun () -> expr env (fresh ()) e) with Ok value when inside value.ty = None -> need_inside earlier | _ -> ());
+          error pos "%s" message)
+  | _ -> expr env want e
 
 (* Two values of one type. A number written out takes the type of the other side. *)
 and operands env want a b =
   let is_length (x : expr) = match x.e with Call ({ e = Name "length"; _ }, _) -> true | _ -> false in
   if is_literal a && is_literal b then
-    let ty = if look want = f64 || List.exists (fun (x : expr) -> match x.e with Float _ -> true | _ -> false) [ a; b ] then f64 else i64 in
+    let is_var = match look want with Var _ -> true | _ -> false in
+    let ty = if is_var then want else if look want = f64 || List.exists (fun (x : expr) -> match x.e with Float _ -> true | _ -> false) [ a; b ] then f64 else i64 in
     let a = expr env ty a in
     (a, expr env ty b)
   else if is_literal a || waits a (fresh ()) then
     let b = expr env (fresh ()) b in
-    (expr env b.ty a, b)
+    (after env (Some b) b.ty a, b)
   else
     let left = expr env (fresh ()) a in
-    if is_literal b || waits b (fresh ()) || has_kinds env left.ty then (left, expr env left.ty b)
+    if is_literal b || waits b (fresh ()) || has_kinds env left.ty then (left, after env (Some left) left.ty b)
     else
       let right = expr env (fresh ()) b in
       let float (x : T.expr) = { x with T.e = T.ToFloat x; ty = f64 } in
@@ -729,6 +824,7 @@ and operands env want a b =
       | _, Con ("Result", [ good; bad ]) when kinds_in env bad <> [] -> (fst (result_into_kinds env a.pos good bad left), right)
       | _ when kinds_in env right.ty <> [] -> (into_kinds env a.pos right.ty left, right)
       | _ ->
+          if inside right.ty = None && not (is_unknown right.ty) then need_inside left;
           expect b.pos left.ty right.ty;
           (left, right)
 
@@ -737,6 +833,7 @@ and compare_chain env want e first rest =
   let make d = { T.e = d; ty = bool; pos = e.pos } in
   let one op (a : T.expr) b =
     let sign = List.assoc op [ (Eq, "="); (Ne, "≠"); (Lt, "<"); (Le, "≤"); (Gt, ">"); (Ge, "≥") ] in
+    if op <> Eq && op <> Ne then need_inside a;
     demand env e.pos (if op = Eq || op = Ne then "Eq" else "Ord") a.ty sign;
     make (T.Compare (op, a, b))
   in
@@ -747,38 +844,111 @@ and compare_chain env want e first rest =
   | [ (op1, second); (op2, third) ] ->
       (* The one in the middle is worked out once. *)
       let middle = expr env (fresh ()) second in
-      let a = expr env middle.ty first in
-      let c = expr env middle.ty third in
+      let a = after env (Some middle) middle.ty first in
+      let c = after env (Some middle) middle.ty third in
       let own = rename "middle" in
       let local = { middle with T.e = T.Local own } in
       let test = make (T.If (one op1 a local, one op2 local c, make (T.Bool false))) in
       make (T.Let ({ T.p = T.PName own; pty = middle.ty }, middle, test))
   | _ -> error e.pos "compare two or three values, such as 1 ≤ n ≤ 9"
 
-(* The text of a value, as in f"{value}". *)
+(* The text of a value, as in f"{value}". Every type has one; only a Secret will be refused here. *)
 and text env value =
   let value = expr env (fresh ()) value in
-  demand env value.pos "Eq" value.ty "f\"{...}\"";
   { T.e = T.Show value; ty = string; pos = value.pos }
 
 (* ---- names and calls ---- *)
 
-(* Which function does a name mean, if its first argument has this type? *)
+(* The function of this file, or that `use self.report (total)` brought here. *)
+and own_function env name = if env.in_library then None else Hashtbl.find_opt env.world.program.functions name
+
+and in_library_too env name = library_function env ("." ^ name) <> None || types_with env name <> []
+
+and of_library env name first =
+  let of_type = match look first with Con (head, _) -> library_function env (head ^ "." ^ name) | _ -> None in
+  if of_type = None then library_function env ("." ^ name) else of_type
+
+(* Could a value of this type have been one of the wanted type, if that had been known? 3 can be an F64, a record another one
+   with the same fields, and an error one of several kinds. *)
+and near want got =
+  match (look want, look got) with
+  | Con ("F64", _), Con ("I64", _) | (Var _ | Unknown _), _ | _, Unknown _ -> true
+  | Con (a, xs), Con (b, ys) when a = b -> List.for_all2 near xs ys
+  | Con (a, _), Con (b, _) -> not (List.mem_assoc a basic || List.mem_assoc b basic)
+  | Tuple xs, Tuple ys -> List.length xs = List.length ys && List.for_all2 near xs ys
+  | Fun _, Fun _ -> true
+  | _ -> false
+
+(* The result of a function without type parameters is the same whatever is wanted. *)
+and takes_hint (value : T.expr) = match value.e with T.Call ({ e = T.Global (_, []); _ }, _) -> false | _ -> true
+
+(* Which function does a name mean, if its first argument has this type? One's own if it takes such an argument. *)
 and choose env name first =
-  let own = if env.in_library then None else Hashtbl.find_opt env.world.program.functions name in
-  let head = match look first with Con (head, _) -> Some head | _ -> None in
   let fits (f : signature) =
-    match (f.ptypes, head) with
-    | param :: _, Some head -> ( match look param with Con (other, _) -> other = head | Var _ -> true | _ -> false)
-    | _ -> true
+    match f.ptypes with
+    | [] -> is_unknown first
+    | param :: _ -> attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) param) first) = Ok true
   in
-  match own with
+  match own_function env name with
   | Some f when fits f -> Some f
+  | own -> ( match of_library env name first with Some f -> Some f | None -> own)
+
+(* A call of a name that one's own function `f` and the library have. Whether `f` is meant is found out by checking the first
+   argument as if there was no other: so nothing that comes into the library can change what a program does. *)
+and own_or_library env want (e : expr) name f first others =
+  let others = List.map (fun a -> `Open a) others in
+  let param = match f.ptypes with param :: _ -> look param | [] -> fresh () in
+  let own first = apply env want e.pos f (first :: others) in
+  (* As `apply` does it, but only the first argument. *)
+  let start check =
+    attempt env (fun () ->
+        let ((_, params, result) as opened) = open_signature env e.pos f in
+        let early = hint want result in
+        (opened, early, check (List.hd params)))
+  in
+  let hinted () =
+    incr hints;
+    if !hints > 5000 then raise (Too_many_hints first.pos);
+    start (fun param -> expr env param first)
+  in
+  let go_on (opened, early, value) = apply_opened env want e.pos f opened early (`Done value :: others) in
+  let otherwise (value : T.expr) =
+    match of_library env name value.ty with
+    | Some f -> apply env want e.pos f (`Done value :: others)
+    | None -> own (`Done value)
+  in
+  let raise_again (pos, message) = error pos "%s" message in
+  let is_function name = not (is_upper_name name || List.mem_assoc name env.locals || constant env name <> None) in
+  match (first.e, param) with
+  | _ when f.ptypes = [] -> otherwise (expr env (fresh ()) first)
+  | _, (Var _ | Unknown _) | Lambda _, Fun _ -> own (`Open first)
+  | Name name, Fun _ when is_function name -> own (`Open first)
+  | (Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Text _ | Format _ | Arithmetic _ | Negative _ | Compare _ | In _), _ -> (
+      (* Nearly always they know their type by themselves. So they are looked at without a hint first: with one and without one
+         at each step of a long chain of calls would never end. What this look learned is forgotten before the one with a hint. *)
+      let steps = ref [] in
+      match attempt env ~keep:(fun _ -> false) ~steps (fun () -> expr env (fresh ()) first) with
+      | Error mistake -> ( match hinted () with Ok found -> go_on found | Error _ -> raise_again mistake)
+      | Ok value -> (
+          again !steps;
+          match start (fun param -> expect value.pos param value.ty; value) with
+          | Ok found -> go_on found
+          | Error _ when (takes_hint value || has_kinds env param) && near param value.ty -> (
+              not_again !steps;
+              match hinted () with
+              | Ok found -> go_on found
+              | Error _ ->
+                  again !steps;
+                  otherwise value)
+          | Error _ -> otherwise value))
   | _ -> (
-      let of_type = Option.bind head (fun head -> library_function env (head ^ "." ^ name)) in
-      match (of_type, library_function env ("." ^ name)) with
-      | Some f, _ | None, Some f -> Some f
-      | None, None -> own)
+      match hinted () with
+      | Ok found -> go_on found
+      | Error ((at, _) as mistake) -> (
+          match attempt env (fun () -> expr env (fresh ()) first) with
+          | Ok value -> otherwise value
+          (* What is wrong inside of the argument says more than that it does not fit as a whole. *)
+          | Error other -> raise_again (if at = first.pos then other else mistake)))
 
 and unknown_function env pos name first =
   match types_with env name with
@@ -885,19 +1055,20 @@ and call env want e f arguments =
       let full = Option.get (imported env.world ~library:env.in_library "function" name) in
       apply env want e.pos (Option.get (library_function env full)) (List.map (fun a -> `Open a) arguments)
   | Name name when not (is_function_local env name) -> (
-      let own = if env.in_library then None else Hashtbl.find_opt env.world.program.functions name in
-      match (arguments, own) with
-      | _, Some f when types_with env name = [] || arguments = [] -> apply env want e.pos f (List.map (fun a -> `Open a) arguments)
-      | [], _ -> (
+      match (arguments, own_function env name) with
+      | first :: others, Some f when in_library_too env name -> own_or_library env want e name f first others
+      | _, Some f -> apply env want e.pos f (List.map (fun a -> `Open a) arguments)
+      | [], None -> (
           match library_function env ("." ^ name) with
           | Some f -> apply env want e.pos f []
           | None -> unknown_function env f.pos name (fresh ()))
-      | first :: _, Some f when shows env first (List.hd (f.ptypes @ [ fresh () ])) -> apply env want e.pos f (List.map (fun a -> `Open a) arguments)
-      | first :: others, _ -> (
+      | first :: others, None -> (
           let first = expr env (fresh ()) first in
-          match choose env name first.ty with
+          match of_library env name first.ty with
           | Some f -> apply env want e.pos f (`Done first :: List.map (fun a -> `Open a) others)
-          | None -> unknown_function env f.pos name first.ty))
+          | None ->
+              (match inside first.ty with Some good when of_library env name good <> None -> need_inside first | _ -> ());
+              unknown_function env f.pos name first.ty))
   | Member (typ, name) -> library_call env want e.pos (typ ^ "." ^ name) (List.map (fun a -> `Open a) arguments)
   | _ -> (
       let f = expr env (fresh ()) f in
@@ -906,18 +1077,9 @@ and call env want e f arguments =
           let arguments = fill env e.pos "this function" params (List.map (fun a -> `Open a) arguments) in
           expect e.pos want result;
           { T.e = T.Call (f, arguments); ty = result; pos = e.pos }
-      | _ -> error e.pos "%s is no function" (show f.ty))
-
-(* Can one see without its type that this argument is one for a parameter of the type `want`? Then it is looked at with that
-   type, which a function, a number, an empty list or an error of several kinds may need. *)
-and shows env (e : expr) want =
-  let rec number (e : expr) = match e.e with Arithmetic (_, a, b) -> number a && number b | _ -> is_literal e in
-  match (e.e, look want) with
-  | Lambda _, _ -> true
-  | _, Con ("F64", _) -> number e
-  | Array _, Con ("Array", _) -> true
-  | _, Con ("Result", _) -> is_outcome env e
-  | _ -> false
+      | _ ->
+          need_inside f;
+          error e.pos "%s is no function" (show f.ty))
 
 (* A value called `count` does not get in the way of the function `count(...)`. *)
 and is_function_local env name =
@@ -931,9 +1093,14 @@ and library_call env want pos full arguments =
   | None -> error pos "there is no %s" full
 
 and apply env want pos f arguments =
-  let global, params, result = open_signature env pos f in
-  (* The wanted type helps to find those of the arguments, but only if it says something. *)
-  let early = match look want with Con _ | Tuple _ -> unify want result | _ -> false in
+  let ((_, _, result) as opened) = open_signature env pos f in
+  let early = hint want result in
+  apply_opened env want pos f opened early arguments
+
+(* The wanted type helps to find those of the arguments, but only if it says something. *)
+and hint want result = match look want with Con _ | Tuple _ | Var _ -> unify want result | _ -> false
+
+and apply_opened env want pos f (global, params, result) early arguments =
   let arguments = fill env pos (short ~file:env.world.file f.id) params arguments in
   if not early then expect pos want result;
   { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
@@ -943,27 +1110,26 @@ and fill env pos name params arguments =
   if List.length params <> List.length arguments then
     error pos "%s takes %d arguments, not %d" name (List.length params) (List.length arguments);
   let found = Array.make (List.length params) None in
+  (* An argument before that said what a type parameter stands for: the 3 of min(d["a"], 3) has the type of d["a"]. *)
+  let was_open = List.map is_unknown params in
+  let earlier want =
+    let same i one = List.nth was_open i && List.nth params i == want && one <> None in
+    Option.bind (List.find_index (fun x -> x) (List.mapi same (Array.to_list found))) (fun i -> found.(i))
+  in
   let pass ~last =
     List.iteri
       (fun i (want, argument) ->
         if found.(i) = None then
           match argument with
           | `Done (value : T.expr) ->
-              found.(i) <- Some (known env want value)
-          | `Open value -> if last || not (waits value want) then found.(i) <- Some (expr env want value))
+              expect value.pos want value.ty;
+              found.(i) <- Some value
+          | `Open value -> if last || not (waits value want) then found.(i) <- Some (after env (earlier want) want value))
       (List.combine params arguments)
   in
   pass ~last:false;
   pass ~last:true;
   Array.to_list (Array.map Option.get found)
-
-(* A value whose type is known already, where `want` is wanted. *)
-and known env want (value : T.expr) =
-  match look want with
-  | Con ("Result", [ good; bad ]) when kinds_in env bad <> [] && not (is_unknown value.ty) -> fst (result_into_kinds env value.pos good bad value)
-  | _ ->
-      expect value.pos want value.ty;
-      value
 
 and record env want e base fields =
   let rec twice = function
@@ -992,6 +1158,7 @@ and record env want e base fields =
             error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map (fun (name, _) -> written env.world "type" name (plain name)) several))))
   in
   expect e.pos want ty;
+  (match base with Some (_, base) -> need_inside base | None -> ());
   match look ty with
   | Con (name, parts) -> (
       match seen_shape env name parts with
@@ -1040,10 +1207,12 @@ and constant_value env name =
         world.open_constants := name :: !(world.open_constants);
         let env = { env with world; locals = []; given = []; returns = None; later = ref [] } in
         let ty = match annotation with Some typ -> resolve_in env typ | None -> fresh () in
-        let value = expr env ty source in
+        let value = in_function None (fun () -> expr env ty source) in
         finish env;
         world.open_constants := List.tl !(world.open_constants);
         Hashtbl.replace world.done_constants name value;
+        let set = function Some value -> Hashtbl.replace world.done_constants name value | None -> Hashtbl.remove world.done_constants name in
+        on_undo (swap_with (fun () -> Hashtbl.find_opt world.done_constants name) set None);
         value
 
 (* ---- definitions ---- *)
@@ -1332,7 +1501,7 @@ let define world names functions ~library definition =
       let env = { env with given = s.where; returns = Some s.result } in
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
-      let body = if body.e = Primitive then None else Some (expr env s.result body) in
+      let body = if body.e = Primitive then None else Some (in_function env.returns (fun () -> expr env s.result body)) in
       finish env;
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
       Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; uses = effects_of uses; body; at = pos };
@@ -1389,7 +1558,7 @@ let library =
   let functions = Hashtbl.create 64 in
   let library = Parser.program ~library:true "library" Prelude_text.text in
   declare world world.library ~library:true library;
-  List.iter (fun d -> ignore (define world world.library functions ~library:true d)) library;
+  List.iter (fun d -> hints := 0; ignore (define world world.library functions ~library:true d)) library;
   (match check_effects functions (uses_of world ~library:true library) [] [] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (world, functions))
 
@@ -1447,11 +1616,18 @@ let program ?(helpers = false) ~file sources =
       (fun (world, definitions) ->
         List.concat_map
           (fun d ->
-            try define world world.program functions ~library:false d
-            with Mistake (pos, message) ->
+            let failed pos message =
               world.open_constants := [];
               note (pos, message);
-              [])
+              []
+            in
+            hints := 0;
+            try define world world.program functions ~library:false d with
+            | Mistake (pos, message) -> failed pos message
+            | Too_many_hints pos ->
+                trying := false;
+                undo := [];
+                failed pos "too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own")
           definitions)
       all
   in

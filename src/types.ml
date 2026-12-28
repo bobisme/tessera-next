@@ -25,14 +25,56 @@ let fresh () =
   incr count;
   Unknown { id = !count; known = None }
 
+(* While something is tried out: how to take back what it did, the last step first. Each step is a swap: done once more, it brings
+   back what it took back. *)
+let trying = ref false
+let undo : (unit -> unit) list ref = ref []
+let on_undo swap = if !trying then undo := swap :: !undo
+
+let swap_with get set old =
+  let other = ref old in
+  fun () ->
+    let now = get () in
+    set !other;
+    other := now
+
+let learn u ty =
+  let old = u.known in
+  on_undo (swap_with (fun () -> u.known) (fun known -> u.known <- known) old);
+  u.known <- Some ty
+
 (* What is known so far, at the top. *)
 let rec look ty =
   match ty with
-  | Unknown ({ known = Some ty; _ } as u) ->
-      let ty = look ty in
-      u.known <- Some ty;
+  | Unknown ({ known = Some next; _ } as u) ->
+      let ty = look next in
+      if ty != next then learn u ty;
       ty
   | _ -> ty
+
+(* If this ends with a mistake, or `keep` says no, it is as if it had never been tried. `steps` gets what it did, for `again`. *)
+let attempt ?(keep = fun _ -> true) ?(steps = ref []) work =
+  let outer = !trying and before = !undo in
+  let back () = List.iter (fun back -> back ()) !undo; undo := before in
+  trying := true;
+  undo := [];
+  let found = match work () with value -> Ok value | exception Syntax.Mistake (pos, message) -> Error (pos, message) in
+  trying := outer;
+  (match found with
+  | Ok value when keep value -> undo := if outer then !undo @ before else []
+  | _ ->
+      steps := !undo;
+      back ());
+  found
+
+(* Does the steps of an attempt that was taken back once more, and takes them back again. Nothing else may have changed. *)
+let again steps =
+  List.iter (fun step -> step ()) (List.rev steps);
+  if !trying then undo := steps @ !undo
+
+let not_again steps =
+  List.iter (fun step -> step ()) steps;
+  if !trying then undo := List.filteri (fun i _ -> i >= List.length steps) !undo
 
 let rec substitute vars ty =
   match look ty with
@@ -100,7 +142,7 @@ let rec unify a b =
   | Unknown u, Unknown v when u == v -> true
   | Unknown u, other | other, Unknown u ->
       (not (contains u other))
-      && (u.known <- Some other;
+      && (learn u other;
           true)
   | Con (a, xs), Con (b, ys) -> a = b && List.length xs = List.length ys && List.for_all2 unify xs ys
   | Tuple xs, Tuple ys -> List.length xs = List.length ys && List.for_all2 unify xs ys
@@ -137,6 +179,8 @@ let rec belongs table given group ty =
     | Unknown _ -> true
     | Tuple parts -> List.for_all (comparable seen ~key) parts
     | Con ("F64", _) -> not key
+    (* A Dict is inside of it, but its order does not count for the hash. *)
+    | Con ("Set", parts) -> List.for_all (comparable seen ~key) parts
     | Con ("Dict", parts) -> (not key) && List.for_all (comparable seen ~key) parts
     | Con (name, parts) -> (
         List.mem ty seen

@@ -71,7 +71,11 @@ let parts_of s ty =
       | Record fields -> `Product fields
       | Cases cases -> `Cases (name, cases)
       | Basic -> ( match arguments with [ item ] when name = "Array" -> `Array item | _ -> `Basic name))
+  | Fun _ -> `Basic "function"
   | _ -> `Basic "Unit"
+
+let is_set ty = match ty with Con ("Set", _) -> true | _ -> false
+let item_of ty = match ty with Con (_, [ item ]) -> item | _ -> assert false
 
 (* ---- which words are references ---- *)
 
@@ -177,6 +181,7 @@ and show s ty value =
   | `Basic "String" -> library s "String.quoted" [] [ value ]
   | `Basic "Bool" -> C.If (value, C.Str "true", C.Str "false")
   | `Basic "Rune" -> C.Call (derived s "show" ty [ C.Raw ] C.Ref show_rune, [ value ])
+  | `Basic "function" -> ignore_then s value (C.Str "function")
   | `Basic _ -> ignore_then s value (C.Str "()")
   | _ -> C.Call (show_function s ty, [ value ])
 
@@ -196,6 +201,9 @@ and show_function s ty =
   derived s "show" ty [ C.Ref ] C.Ref (fun values ->
       let value = List.hd values in
       match parts_of s ty with
+      | `Product _ when is_set ty ->
+          let item = item_of ty in
+          join [ C.Str "Set.from("; show s (Types.array item) (library s "Set.items" [ item ] [ value ]); C.Str ")" ]
       | `Dict (k, v) ->
           let pairs = Types.array (Tuple [ k; v ]) in
           join [ C.Str "Dict.from("; show s pairs (library s "Dict.entries" [ k; v ] [ value ]); C.Str ")" ]
@@ -307,6 +315,13 @@ and hash_function s ty =
           let each = derived s "hash each" item kinds C.Raw (function [ a; b ] -> hash s item a b | _ -> assert false) in
           let length = C.Runtime ("mix", [ start; C.Length value ]) in
           library s "Array.hashWith" [ item ] [ value; length; as_value s each kinds C.Raw ]
+      | `Product _ when is_set ty ->
+          (* Added up, so that the order does not count. *)
+          let item = item_of ty in
+          let kinds = [ C.Raw; kind_of item ] in
+          let add = function [ sum; one ] -> C.Op (C.IAdd, [ sum; hash s item (C.Int 1L) one ]) | _ -> assert false in
+          let each = as_value s (derived s "hash and add" item kinds C.Raw add) kinds C.Raw in
+          C.Runtime ("mix", [ start; library s "Array.hashWith" [ item ] [ library s "Set.items" [ item ] [ value ]; C.Int 0L; each ] ])
       | `Product fields ->
           let types = List.map snd fields in
           all start 0 (product_layout types) types
@@ -415,7 +430,7 @@ and lower env e : C.exp =
   let s = env.s in
   let type_of (e : expr) = concrete env.vars e.ty in
   match e.e with
-  | Int n -> C.Int n
+  | Int n -> C.Int (if type_of e = f64 then Int64.bits_of_float (Int64.to_float n) else n)
   | Float x -> C.Int (Int64.bits_of_float x)
   | Text t -> C.Str t
   | Rune r -> C.Int (Int64.of_int r)

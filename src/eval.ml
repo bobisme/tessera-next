@@ -102,6 +102,7 @@ let parts_of program ty =
       | Record fields -> `Product fields
       | Cases cases -> `Cases (name, cases)
       | Basic -> ( match arguments with [ item ] when name = "Array" -> `Array item | _ -> `Basic name))
+  | Fun _ -> `Basic "function"
   | _ -> `Basic "Unit"
 
 (* The entries of a Dict: key and value. *)
@@ -109,17 +110,24 @@ let pairs = function
   | P (A entries :: _) -> List.filter_map (function C (_, [ _; key; value ]) -> Some (key, value) | _ -> None) (Array.to_list entries)
   | _ -> failwith "expected a Dict"
 
-let rec show program ty value =
+(* `sorted`: the items of a Set in an order that does not depend on how it was made, for its hash. *)
+let rec show ?(sorted = false) program ty value =
+  let show = show ~sorted in
   match (parts_of program ty, value) with
   | `Basic "Bool", I n -> if n = 0L then "false" else "true"
   | `Basic "Rune", I n -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int n))
   | `Basic "Unit", _ -> "()"
+  | `Basic "function", _ -> "function"
   | _, I n -> Int64.to_string n
   | _, F x -> float_text x
   | _, S s -> Syntax.quoted s
   | `Dict (k, v), dict ->
       let one (key, value) = "(" ^ show program k key ^ ", " ^ show program v value ^ ")" in
       "Dict.from([" ^ String.concat ", " (List.map one (pairs dict)) ^ "])"
+  | _, P [ dict ] when (match look ty with Con ("Set", _) -> true | _ -> false) ->
+      let item = match look ty with Con (_, [ item ]) -> item | _ -> assert false in
+      let all = List.map (fun (key, _) -> show program item key) (pairs dict) in
+      "Set.from([" ^ String.concat ", " (if sorted then List.sort compare all else all) ^ "])"
   | `Array item, A a -> "[" ^ String.concat ", " (List.map (show program item) (Array.to_list a)) ^ "]"
   | `Product fields, P parts ->
       let named = List.exists (fun (name, _) -> name <> "") fields in
@@ -248,7 +256,7 @@ let constants : (string, value) Hashtbl.t = Hashtbl.create 16
 
 let rec eval env e =
   match e.e with
-  | Int n -> I n
+  | Int n -> if e.ty != i64 && look (substitute env.vars e.ty) = f64 then F (Int64.to_float n) else I n
   | Float x -> F x
   | Text t -> S t
   | Rune r -> I (Int64.of_int r)
@@ -361,7 +369,7 @@ and primitive program pos id types arguments =
   in
   match (id, arguments) with
   | ".compare", [ a; b ] -> I (Int64.of_int (compare (order program (List.hd types) a b) 0))
-  | ".hash", [ value ] -> I (Int64.of_int (Hashtbl.hash (show program (List.hd types) value)))
+  | ".hash", [ value ] -> I (Int64.of_int (Hashtbl.hash (show ~sorted:true program (List.hd types) value)))
   | ".randomBelow", [ I limit ] -> I (random_below limit)
   | "F64.from", [ I n ] -> F (Int64.to_float n)
   | "F64.formatFixed", [ F x; I places ] ->

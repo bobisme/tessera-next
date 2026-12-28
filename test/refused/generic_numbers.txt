@@ -1,0 +1,19 @@
+== only 0 and 1 are there for every type of number
+a(x: a) → a
+  where Num a
+  ← x × 2
+b(x: a) → a ← 1
+c(x: a) → Bool
+  where Eq a
+  ← x = 0
+d(x: a) → a
+  where Num a
+  ← x + 1.5
+e(x: a, n: I64) → a
+  where Num a
+  ← x × n
+-- 3:9: where Num a gives only the numbers 0 and 1, not 2; add ones up, or take it as an argument
+-- 4:15: 1 is an I64; it can only be of the type a with 'where Num a' in the signature
+-- 7:9: 0 is an I64; it can only be of the type a with 'where Num a' in the signature
+-- 10:9: expected a, got F64
+-- 13:9: expected a, got I64
