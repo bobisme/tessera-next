@@ -7,6 +7,12 @@ exception Mistake of pos * string
 
 let error pos format = Printf.ksprintf (fun message -> raise (Mistake (pos, message))) format
 
+(* In front of what a running program says. `main`: the file that the compiler was given; only the others are named. *)
+let place ~main pos =
+  if pos.file = "library" then Printf.sprintf "in the library, line %d: " pos.line
+  else if pos.file = main then Printf.sprintf "line %d: " pos.line
+  else Printf.sprintf "in %s, line %d: " (Filename.basename pos.file) pos.line
+
 type typ = { t : typ_desc; tpos : pos }
 
 and typ_desc =
@@ -84,14 +90,14 @@ type definition =
       where : (string * typ) list; (* Ord a *)
       uses : (string * pos) list; (* fs.read *)
       body : expr;
-      pub : bool; (* in the library: programs may use it *)
+      pub : bool; (* other files may use it; in the library: programs *)
       pos : pos;
     }
-  | Constant of { name : string; annotation : typ option; value : expr; pos : pos }
+  | Constant of { name : string; annotation : typ option; value : expr; pub : bool; pos : pos }
   | RecordType of { name : string; params : string list; fields : (string * typ) list; pub : bool; pos : pos }
   | CaseType of { name : string; params : string list; cases : variants list; pub : bool; pos : pos }
-  | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pos : pos }
-  | Alias of { name : string; params : string list; target : typ; pos : pos }
+  | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pub : bool; pos : pos }
+  | Alias of { name : string; params : string list; target : typ; pub : bool; pos : pos }
   | RowTest of { name : string; rows : row list; pos : pos }
   | BlockTest of { name : string; body : statement list; pos : pos }
   | Property of { name : string; draws : (string * typ) list; body : statement list; pos : pos }

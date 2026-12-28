@@ -1,0 +1,514 @@
+== a function without pub
+use self.report (total)
+a ← total(1)
+=== report.tes
+total(n: I64) → I64 ← n
+-- 1:18: total has no pub in report.tes, so other files cannot use it
+
+== the same through its module: function, constant, type, case
+use self.report
+a ← report.total(1)
+b ← report.limit
+c(x: report.Row) → I64 ← 1
+d ← f"{report.Bad}"
+e ← map([1], report.total)
+f(n: I64) → Bool ← match n
+  1 → true
+  _ → report.limit = n
+=== report.tes
+total(n: I64) → I64 ← n
+limit ← 5
+type Row ← ⟨n: I64⟩
+type Problem ← Bad | Worse
+-- 4:6: Row has no pub in report.tes, so other files cannot use it
+
+== the same in values only
+use self.report
+a ← report.total(1)
+b ← report.limit
+c ← f"{report.Bad}"
+d ← map([1], report.total)
+e(n: I64) → Bool ← match n
+  1 → true
+  _ → report.limit = n
+=== report.tes
+total(n: I64) → I64 ← n
+limit ← 5
+type Problem ← Bad | Worse
+-- 2:5: total has no pub in report.tes, so other files cannot use it
+-- 3:5: limit has no pub in report.tes, so other files cannot use it
+-- 4:8: Bad has no pub in report.tes, so other files cannot use it
+-- 5:14: total has no pub in report.tes, so other files cannot use it
+-- 8:7: limit has no pub in report.tes, so other files cannot use it
+
+== what another file does not have
+use self.report
+a ← report.totl(1)
+b ← report.Bat
+c ← 5 → report.totl
+=== report.tes
+pub total(n: I64) → I64 ← n
+-- 2:5: there is no value totl in report.tes
+-- 3:5: there is no case Bat in report.tes
+-- 4:9: there is no value totl in report.tes
+
+== a name that needs its module
+use self.report
+a ← total(1)
+b ← limit + 1
+c ← Bad
+d ← map([1], total)
+=== report.tes
+pub total(n: I64) → I64 ← n
+pub limit ← 5
+pub type Problem ← Bad | Worse
+-- 2:5: there is no function total; write report.total
+-- 3:5: there is no value limit; write report.limit
+-- 4:5: there is no case Bad; write report.Bad
+-- 5:14: there is no value total; write report.total
+
+== a type that needs its module
+use self.report
+a(r: Row) → I64 ← 1
+=== report.tes
+pub type Row ← ⟨n: I64⟩
+-- 2:6: there is no type Row; write report.Row
+
+== a module that is not in use
+a ← report.total(1)
+b(n: I64) → I64 ← n + report.limit
+c ← report.Bad
+=== report.tes
+pub total(n: I64) → I64 ← n
+-- 1:5: there is no value report; if it is a file of your own, write 'use self.report' at the top
+-- 2:23: there is no value report; if it is a file of your own, write 'use self.report' at the top
+-- 3:5: there is no module report; if it is a file of your own, write 'use self.report' at the top
+
+== a use does not reach other files
+use self.a
+c ← a.x + b.y
+=== a.tes
+use self.b
+pub x ← b.y
+=== b.tes
+pub y ← 1
+-- 2:11: there is no value b; if it is a file of your own, write 'use self.b' at the top
+
+== nor does it bring what the other file imports
+use self.a (y)
+use self.a
+c ← a.y
+=== a.tes
+use self.b (y)
+pub x ← y
+=== b.tes
+pub y ← 1
+-- 1:13: y has no pub in a.tes, so other files cannot use it
+
+== mistakes in several files at once
+use self.a
+use self.b
+f(n: I64) → String ← a.x
+=== a.tes
+pub x ← 1
+g(n: I64) → String ← n
+=== b.tes
+h(n: I64) → Bool ← n
+-- a.tes:2:22: expected String, got I64
+-- b.tes:1:20: expected Bool, got I64
+-- 3:22: expected String, got I64
+
+== syntax in several files at once
+use self.a
+use self.b
+f(n: I64) → String ← a.x
+=== a.tes
+x ← (1
+=== b.tes
+y ← 1 +
+-- a.tes:2:1: expected , or ), found the end
+-- b.tes:2:1: expected a value, found the end of the line
+
+== a file with a mistake in its names, and one that uses it
+use self.a
+use self.b
+f(n: I64) → String ← a.x
+=== a.tes
+pub x ← 1
+pub x ← 2
+=== b.tes
+y(n: I64) → Bool ← n
+-- a.tes:2:5: x is defined twice
+-- b.tes:1:20: expected Bool, got I64
+
+== a file that is not there
+use self.a
+use self.repotr
+=== a.tes
+use self.lost (x)
+-- a.tes:1:1: cannot read the file of self.lost: lost.tes: no such file
+-- 2:1: cannot read the file of self.repotr: repotr.tes: no such file
+
+== a circle
+use self.a
+x ← 1
+=== a.tes
+use self.b
+=== b.tes
+use self.a
+-- b.tes:1:1: files that use each other in a circle are not built yet: main → a → b → a
+
+== the first file in a circle, and one that uses itself
+use self.a
+use self.main
+x ← 1
+=== a.tes
+use self.main
+-- a.tes:1:1: files that use each other in a circle are not built yet: main → a → main
+-- 2:1: files that use each other in a circle are not built yet: main → main
+
+== a constant of another file with a mistake is worked out there, not here
+use self.a
+use self.a (x)
+nope ← "x"
+b: I64 ← a.x
+c: I64 ← x
+=== a.tes
+pub x ← nope
+-- a.tes:1:9: there is no value nope
+
+== one file by two ways is no circle
+use self.a
+use self.b
+x ← a.x + b.x
+=== a.tes
+use self.c
+pub x ← c.x
+=== b.tes
+use self.c
+pub x ← c.x
+=== c.tes
+pub x ← 1
+-- good
+
+== two types of one name
+use self.a
+type Row ← ⟨n: I64⟩
+f(r: a.Row) → Row ← r
+g(rs: Array Row) → Array a.Row ← rs
+h(r: Row) → I64 ← a.take(r)
+=== a.tes
+pub type Row ← ⟨n: I64⟩
+pub take(r: Row) → I64 ← r.n
+-- 3:21: expected Row, got a.Row; types of two files, with the same name
+-- 4:34: expected Array a.Row, got Array Row; types of two files, with the same name
+-- 5:26: expected a.Row, got Row; types of two files, with the same name
+
+== a name that is there already
+use self.a (total)
+total(n: I64) → I64 ← n
+=== a.tes
+pub total(n: I64) → I64 ← n
+-- 2:1: total is defined twice
+
+== one name from two files
+use self.a (total)
+use self.b (total)
+=== a.tes
+pub total(n: I64) → I64 ← n
+=== b.tes
+pub total(n: I64) → I64 ← n
+-- 2:13: total is defined twice
+
+== a type brings its cases, so they can be there already
+use self.a (Problem)
+type Mine ← Bad | Good
+=== a.tes
+pub type Problem ← Bad | Worse
+-- 2:13: Bad is defined twice
+
+== the module has the name of a function here
+use self.a
+a(n: I64) → I64 ← n
+=== a.tes
+pub total(n: I64) → I64 ← n
+-- 2:1: a is defined twice
+
+== a case is no single name
+use self.a (Bad)
+=== a.tes
+pub type Problem ← Bad | Worse
+-- 1:13: Bad is a case; write 'use self.a' and then a.Bad
+
+== a match names the cases as this file writes them
+use self.a
+use self.b (Q)
+f(p: a.P) → I64 ← match p
+  a.Bad → 1
+g(q: Q) → I64 ← match q
+  Odd → 1
+h(r: Result I64 (a.P | Q)) → I64 ← match r
+  Ok(n) → n
+  Err(a.Bad | a.Worse(_) | Odd) → 0
+=== a.tes
+pub type P ← Bad | Worse(I64)
+=== b.tes
+pub type Q ← Odd | Even
+-- 3:19: this does not cover every case, such as a.Worse(_)
+-- 5:17: this does not cover every case, such as Even
+-- 7:36: this does not cover every case, such as Err(Even)
+
+== an imported constant in a pattern
+use self.a (limit)
+f(n: I64) → Bool ← match n
+  limit → true
+=== a.tes
+pub limit ← 5
+-- 3:3: limit is a constant. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
+
+== a type that nobody else can name
+use self.a
+b ← a.make(1)
+=== a.tes
+type Row ← ⟨n: I64⟩
+type P ← Bad | Worse
+pub make(n: I64) → Row ← ⟨n⟩
+-- a.tes:3:5: make is pub, but the type Row in it is not; write pub in front of that, too
+
+== also inside of other types, as an error, in a record, a case and a constant
+use self.a
+use self.b
+use self.c
+use self.d
+=== a.tes
+type P ← Bad | Worse
+pub f(n: I64) → Result I64 (IOError | P) ← Ok(n)
+=== b.tes
+type P ← Bad | Worse
+pub type Row ← ⟨n: I64, all: Array (I64, P)⟩
+=== c.tes
+type P ← Bad | Worse
+pub type Q ← One | Two(I64 → P)
+=== d.tes
+type P ← Bad | Worse
+pub worst ← [Worse]
+-- a.tes:2:5: f is pub, but the type P in it is not; write pub in front of that, too
+-- b.tes:2:5: Row is pub, but the type P in it is not; write pub in front of that, too
+-- c.tes:2:20: Two is pub, but the type P in it is not; write pub in front of that, too
+-- d.tes:2:5: worst is pub, but the type P in it is not; write pub in front of that, too
+
+== a second name without pub hides nothing
+use self.a
+b ← a.f(["x"])
+=== a.tes
+type Names ← Array String
+pub f(names: Names) → I64 ← length(names)
+-- good
+
+== a second name for a type, from another file
+use self.a (Names)
+f(names: Names) → I64 ← names
+g(rows: Row) → I64 ← 1
+=== a.tes
+type Row ← ⟨n: I64⟩
+pub type Row1 ← ⟨n: I64⟩
+pub type Names ← Array Row1
+-- 3:9: there is no type Row
+
+== what it stands for
+use self.a (Names)
+f(names: Names) → I64 ← names
+=== a.tes
+pub type Row ← ⟨n: I64⟩
+pub type Names ← Array Row
+-- 2:25: expected I64, got Array Row
+
+== effects through files
+use self.a
+use self.b (say)
+total(n: I64) → Result Unit IOError ← a.total(n)
+f(n: I64) → Result Unit IOError ← say("x")
+=== a.tes
+use std.io
+pub total(n: I64) → Result Unit IOError
+  uses stdout
+  ← io.print(f"{n}")
+=== b.tes
+use std.io
+pub say(text: String) → Result Unit IOError ← io.print(text)
+test "in a test"
+  assert say("x") = Ok(())
+-- b.tes:2:47: io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- 3:39: a.total uses stdout, so total does too; its signature needs 'uses stdout'
+-- 4:35: b.say uses stdout, so f does too; its signature needs 'uses stdout'
+
+== effects in tests and constants, with the names of their file
+use self.a
+b ← a.say
+test "t"
+  assert a.say("x") = Ok(())
+=== a.tes
+use std.io
+pub say(text: String) → Result Unit IOError
+  uses stdout
+  ← io.print(text)
+test "t"
+  assert say("x") = Ok(())
+-- a.tes:6:10: say uses stdout, and in a test this is not built yet
+-- 2:5: a.say uses stdout, and a constant is only a value; write a function
+-- 4:10: a.say uses stdout, and in a test this is not built yet
+
+== a module of the library is used by each file for itself
+use std.fs
+use self.a
+b ← a.x
+=== a.tes
+pub x: IOError ← fs.NotFound
+-- a.tes:1:18: write 'use std.fs' at the top to use fs.NotFound
+
+== the wrong arguments, with the name as it is written
+use self.a
+use self.b (twice)
+c ← a.total(1, 2)
+d ← twice("x")
+=== a.tes
+pub total(n: I64) → I64 ← n
+c ← total(1, 2)
+=== b.tes
+pub twice(n: I64) → I64 ← n × 2
+-- a.tes:2:5: total takes 1 arguments, not 2
+-- 3:5: a.total takes 1 arguments, not 2
+-- 4:11: expected I64, got String
+
+== a value with the name of the module
+use self.rows
+f(rows: Array I64) → I64 ← rows.total(rows)
+g(rows: rows.Row) → I64 ← rows.total([rows.n])
+=== rows.tes
+pub type Row ← ⟨n: I64⟩
+pub total(rows: Array I64) → I64 ← sum(rows)
+-- 2:28: Array I64 has no fields; a function is called as total(value). The value rows hides the module rows here; give it another name
+-- 3:27: Row has no field total, only n. The value rows hides the module rows here; give it another name
+
+== a record without a hint is one of a type that can be named here
+use self.a
+b ← ⟨n: 1⟩
+c: I64 ← ⟨m: 1⟩
+=== a.tes
+use self.b
+pub f(n: I64) → I64 ← n
+type Row ← ⟨n: I64⟩
+=== b.tes
+pub type Row ← ⟨n: I64⟩
+-- 2:5: no record type has just these fields
+-- 3:10: I64 is no record
+
+== two record types of two files
+use self.a
+type Row ← ⟨n: I64⟩
+b ← ⟨n: 1⟩
+=== a.tes
+pub type Row ← ⟨n: I64⟩
+-- 3:5: Row and a.Row have these fields; say which one is meant
+
+== pub use offers a name
+use self.a (total, Row, limit)
+use self.a
+f(r: Row) → I64 ← total(r) + limit
+g(r: a.Row) → I64 ← a.total(r) + a.limit
+=== a.tes
+pub use self.b (total, Row, limit)
+h(r: Row) → I64 ← total(r) + limit
+=== b.tes
+pub type Row ← ⟨n: I64⟩
+pub total(r: Row) → I64 ← r.n
+pub limit ← 5
+-- good
+
+== pub use of a name without pub
+use self.a
+=== a.tes
+pub use self.b (total)
+=== b.tes
+total(n: I64) → I64 ← n
+-- a.tes:1:17: total has no pub in b.tes, so other files cannot use it
+
+== pub use without names, and of the library
+use self.a
+use self.b
+=== a.tes
+pub use self.b
+=== b.tes
+pub use std.cli (exit)
+-- b.tes:1:5: pub use offers names of a file of your own, as in 'pub use self.report (total)'
+
+== folders
+use self.a.b
+-- 1:1: files in other folders are not built yet
+
+== which file
+use self
+-- 1:1: say which file, as in 'use self.report'
+
+== packages
+use weather
+-- 1:1: 'use weather' is not built yet, only modules of std and files of your own, such as self.report
+
+== pub in front of a test, and twice
+use self.a
+use self.b
+=== a.tes
+pub test "a"
+  assert true
+=== b.tes
+pub pub a ← 1
+-- a.tes:1:5: pub stands once, in front of a function, a type, a constant or use
+-- b.tes:1:5: pub stands once, in front of a function, a type, a constant or use
+
+== a second name for a type without pub
+use self.a
+f(rows: a.Rows) → I64 ← rows[0].n
+=== a.tes
+type Row ← ⟨n: I64⟩
+type Names ← Array String
+pub type Fine ← Array Names
+pub type Rows ← Array Row
+-- a.tes:4:5: Rows is pub, but the type Row in it is not; write pub in front of that, too
+
+== the same behind another second name, and in a function
+type Row ← ⟨n: I64⟩
+type Same ← Array Row
+pub type Later ← I64 → Same
+f(n: I64) → I64 ← n
+-- 3:5: Later is pub, but the type Row in it is not; write pub in front of that, too
+
+== a type of the library and one of the same name, with a type of another file in them
+use self.a
+type Option a ← Nothing | Just(a)
+f(o: Option a.Row) → I64 ← 1
+b ← f(get([a.make(1)], 0))
+=== a.tes
+pub type Row ← ⟨n: I64⟩
+pub make(n: I64) → Row ← ⟨n⟩
+-- 4:7: expected Option Row, got Option Row; one of them is the type of this name in the library, the other one that of this program
+
+== ? hands on an error of the same name from another file
+use self.a
+type Problem ← Bad(I64)
+f(n: I64) → Result I64 Problem ← Ok(a.f(n)?)
+=== a.tes
+pub type Problem ← Bad(I64)
+pub f(n: I64) → Result I64 Problem ← Ok(n)
+-- 3:43: expected Problem, got a.Problem; types of two files, with the same name
+
+== one of two errors of the same name is missing
+use self.a
+use self.b
+f(r: Result I64 (a.Problem | b.Problem)) → String ← match r
+  Ok(v) → f"{v}"
+  Err(a.Bad(n)) → f"{n}"
+=== a.tes
+pub type Problem ← Bad(I64)
+=== b.tes
+pub type Problem ← Bad(I64)
+-- 3:53: this does not cover every case, such as Err(_ for b.Problem)

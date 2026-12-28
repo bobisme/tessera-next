@@ -39,8 +39,7 @@ let bind s value body =
 let rec bind_all s values body =
   match values with [] -> body [] | value :: rest -> bind s value (fun v -> bind_all s rest (fun vs -> body (v :: vs)))
 
-let place (pos : Syntax.pos) =
-  if pos.file = "library" then Printf.sprintf "in the library, line %d: " pos.line else Printf.sprintf "line %d: " pos.line
+let place s pos = Syntax.place ~main:s.program.file pos
 
 let truth b = C.Int (if b then 1L else 0L)
 let negate c = C.If (c, truth false, truth true)
@@ -450,7 +449,7 @@ and lower env e : C.exp =
         | [ xs; i ] ->
             bind s (C.Length xs) (fun length ->
                 let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; length ])) in
-                C.If (inside, C.Item (xs, i, kind_of (type_of e)), C.StopNumbers (place e.pos ^ "index ", i, " is out of bounds, the length is ", length, "")))
+                C.If (inside, C.Item (xs, i, kind_of (type_of e)), C.StopNumbers (place s e.pos ^ "index ", i, " is out of bounds, the length is ", length, "")))
         | _ -> assert false)
   | Call ({ e = Global (id, types); _ }, arguments) -> call env e.pos id (List.map (concrete env.vars) types) (List.map (lower env) arguments)
   | Call (f, arguments) -> C.Apply (lower env f, List.map (lower env) arguments, kind_of (type_of e))
@@ -480,7 +479,7 @@ and lower env e : C.exp =
   | Arithmetic (op, a, b) -> (
       let float = type_of a = f64 in
       let a = lower env a and b = lower env b in
-      let at = place e.pos in
+      let at = place s e.pos in
       let checked op = if float then None else Some (C.Checked (op, a, b, at)) in
       let finite op = C.Finite (C.Op (op, [ a; b ]), at) in
       match op with
@@ -513,7 +512,7 @@ and lower env e : C.exp =
       bind_all s [ lower env a; lower env b ] (function [ a; b ] -> compared a b | _ -> assert false))
   | Negative value ->
       if type_of value = f64 then C.Op (C.FNegative, [ lower env value ])
-      else C.Checked (C.CSub, C.Int 0L, lower env value, place e.pos)
+      else C.Checked (C.CSub, C.Int 0L, lower env value, place s e.pos)
   | ToFloat value -> C.Op (C.FromInt, [ lower env value ])
   | Try value ->
       (* Err is case 1, and it looks the same whatever the good value would be. *)
@@ -582,9 +581,9 @@ and division s pos id a b =
         let quotient = id = "I64.quotient" in
         let usual = C.Op ((if quotient then C.IQuotient else C.IRemainder), [ a; b ]) in
         (* The processor cannot divide the smallest number by -1. *)
-        let minus = if quotient then C.Checked (C.CSub, C.Int 0L, a, place pos) else C.Int 0L in
+        let minus = if quotient then C.Checked (C.CSub, C.Int 0L, a, place s pos) else C.Int 0L in
         let usual = match b with C.Int n when n <> -1L -> usual | _ -> C.If (equal_int b (C.Int (-1L)), minus, usual) in
-        let zero = C.Stop (place pos ^ "division by zero") in
+        let zero = C.Stop (place s pos ^ "division by zero") in
         (match b with C.Int n when n <> 0L -> usual | _ -> C.If (equal_int b (C.Int 0L), zero, usual))
     | _ -> assert false)
 
@@ -681,7 +680,7 @@ let tests program =
     | [] -> nothing
     | Bind (pattern, value) :: rest -> bind s (lower env value) (fun v -> take env pattern v (fun env -> statements env rest))
     | Assert (test, pos) :: rest -> (
-        let failed = Printf.sprintf "line %d: this does not hold" pos.line in
+        let failed = place s pos ^ "this does not hold" in
         match test.e with
         | Compare (Eq, a, b) ->
             let ty_a = concrete [] a.ty and ty_b = concrete [] b.ty in

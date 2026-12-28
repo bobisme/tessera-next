@@ -1,0 +1,26 @@
+use std.cli
+use std.fs
+use std.io
+use self.moves
+use self.report (enough, table)
+use self.stock
+
+summary(text: String) → Result String moves.Problem ←
+  rows ← stock.count(moves.parse(text)?)?
+  Ok(table(rows))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: stock FILE"))?
+  text ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
+  match summary(text)
+    Ok(report) → io.print(report)
+    Err(moves.Problem(line, why)) → Err(cli.exit(1, f"{path}: line {line}: {why}"))
+
+test summary
+  "nothing": "" ⇒ Ok("item           in    out   left\ntotal           0      0      0")
+  "form first": "out nut 1\nin nut" ⇒ Err(moves.Problem(2, "expected 3 words, got 2"))
+
+test "what is low"
+  assert summary(f"in nut {enough}") = Ok("item           in    out   left\nnut             5      0      5\ntotal           5      0      5")

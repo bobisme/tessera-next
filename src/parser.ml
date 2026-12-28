@@ -373,7 +373,7 @@ and postfix p value =
       match peek p with
       | LOWER name ->
           advance p;
-          let at = match value.e with Name m when List.mem m modules -> value.pos | _ -> at in
+          let at = match value.e with Name m when List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
           postfix p (make at (Field (value, name)))
       | INT n -> advance p; postfix p (make at (Part (value, Int64.to_int n)))
       | _ -> fail p "the name of a field")
@@ -542,8 +542,8 @@ let type_definition p ~pub at =
     RecordType { name; params; fields = brackets p "⟩" field; pub; pos = at }
   else
     match (peek p, (next p).token) with
-    | LOWER _, _ when not p.library -> Alias { name; params; target = typ p; pos = at }
-    | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ -> Alias { name; params; target = typ p; pos = at }
+    | LOWER _, _ when not p.library -> Alias { name; params; target = typ p; pub; pos = at }
+    | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ -> Alias { name; params; target = typ p; pub; pos = at }
     | _ ->
         ignore (accept p "|");
         let rec go cases =
@@ -639,7 +639,7 @@ let property p at =
   | _ -> error at "a property has one 'for'"
 
 (* use std.fs, or use std.fs (readText, Info) *)
-let use p at =
+let use p ~pub at =
   let rec path found =
     let found = lower p "the name of a module" :: found in
     if accept p "." then path found else List.rev found
@@ -653,14 +653,15 @@ let use p at =
   in
   let names = if is p "(" then Some (brackets p ")" name) else None in
   if names = Some [] then error at "say which names to use, or leave out the ()";
-  Use { path; names; pos = at }
+  Use { path; names; pub; pos = at }
 
 let rec definition ?(pub = false) p =
   let at = pos p in
   match (peek p, (next p).token) with
-  | LOWER "pub", LOWER "use" -> error at "'pub use' is not built yet"
+  | LOWER ("pub" | "test" | "property"), (LOWER _ | TEXT _) when pub ->
+      error at "pub stands once, in front of a function, a type, a constant or use"
   | LOWER "pub", _ -> advance p; definition ~pub:true p
-  | LOWER "use", LOWER _ -> advance p; use p at
+  | LOWER "use", LOWER _ -> advance p; use p ~pub at
   | LOWER "type", UPPER _ -> advance p; type_definition p ~pub at
   | LOWER "type", LOWER _ when p.library -> advance p; type_definition p ~pub at
   | LOWER "test", (LOWER _ | TEXT _) -> advance p; test p at
@@ -675,7 +676,7 @@ let rec definition ?(pub = false) p =
       advance p;
       let annotation = if accept p ":" then Some (typ p) else None in
       expect p "←";
-      Constant { name; annotation; value = block p; pos = at }
+      Constant { name; annotation; value = block p; pub; pos = at }
   | UPPER typ, SIGN "." when p.library ->
       advance p;
       advance p;
@@ -688,12 +689,12 @@ and func p ~pub at name =
   expect p "←";
   Function { name; params; result; where; uses; body = block p; pub; pos = at }
 
-(* The modules of the lines `use std.fs`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
+(* The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
 let used_modules tokens =
   let token i = if i < Array.length tokens then tokens.(i).token else END in
   let at i (lexeme : lexeme) =
     match (lexeme.token, token (i + 1), token (i + 2), token (i + 3)) with
-    | LOWER "use", LOWER "std", SIGN ".", LOWER m when lexeme.first && lexeme.at.col = 1 && token (i + 4) <> SIGN "(" -> [ m ]
+    | LOWER "use", LOWER ("std" | "self"), SIGN ".", LOWER m when lexeme.first && lexeme.at.col = 1 && token (i + 4) <> SIGN "(" -> [ m ]
     | _ -> []
   in
   List.concat (List.mapi at (Array.to_list tokens))

@@ -21,6 +21,7 @@ let backend =
         up (Filename.dirname Sys.executable_name))
 
 let read_file path = In_channel.with_open_bin path In_channel.input_all
+let try_read path = try Ok (read_file path) with Sys_error why -> Error why
 let write_file path text = Out_channel.with_open_bin path (fun out -> Out_channel.output_string out text)
 
 (* Runs a program with this input. `check`: a program of ours, with the checking mode for memory (memory.rs). *)

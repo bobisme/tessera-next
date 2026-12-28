@@ -208,7 +208,7 @@ let one ~quick seed size =
     Printf.printf "seed %d: %s\n  the program is in %s\n%!" seed why kept;
     1
   in
-  match Check.program (Parser.program "random.tes" text) with
+  match Check.program ~file:"random.tes" [ { name = ""; definitions = Parser.program "random.tes" text } ] with
   | exception Syntax.Mistake (pos, message) -> bad (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
   | Error ((pos, message) :: _) -> bad (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
   | Error [] -> assert false

@@ -1,0 +1,21 @@
+use self.right (Kind)
+
+pub type Row ← ⟨name: String, weight: I64⟩
+pub type Option a ← Nothing | Some(a, a)
+pub type Problem ← Bad(I64) | Good
+pub type Names ← Array String
+
+pub limit: I64 ← 100
+pub triple ← ((n: I64) ↦ n × factor)
+factor ← 3
+
+pub total(rows: Array Row) → I64 ← sum(map(rows, row ↦ row.weight)) + limit
+pub show(row: Row) → String ← f"left {row}"
+pub make(name: String, weight: I64) → Row ← ⟨name, weight⟩
+mine(kind: Kind) → Bool ← kind = Large
+
+test total
+  "its own": [⟨name: "a", weight: 5⟩] ⇒ 105
+
+test "one kind"
+  assert mine(Large) ∧ ¬mine(Small)

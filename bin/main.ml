@@ -6,27 +6,27 @@ let usage =
   "tessera check FILE            is it a good program?\n\
    tessera run FILE [-- WORDS]   build it and start it, with this input and output\n\
    tessera build FILE -o NAME    make a command of it\n\
-   tessera test FILE             run its tests and properties\n\
+   tessera test FILE             run its tests and properties, also those of the files that it uses\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n"
 
 (* The line, and a mark below the place. *)
-let report text (pos : Syntax.pos) message =
+let report texts (pos : Syntax.pos) message =
   Printf.eprintf "%s:%d:%d: %s\n" pos.file pos.line pos.col message;
-  if pos.file <> "library" then
-    match List.nth_opt (String.split_on_char '\n' text) (pos.line - 1) with
-    | Some line -> Printf.eprintf "  %s\n  %s^\n" line (String.make (pos.col - 1) ' ')
-    | None -> ()
+  let line text = List.nth_opt (String.split_on_char '\n' text) (pos.line - 1) in
+  match Option.bind (List.assoc_opt pos.file texts) line with
+  | Some line -> Printf.eprintf "  %s\n  %s^\n" line (String.make (pos.col - 1) ' ')
+  | None -> ()
 
 let load path =
   let text = try Build.read_file path with Sys_error why -> prerr_endline why; exit 2 in
-  match Check.program (Parser.program path text) with
-  | Ok program -> program
-  | Error mistakes ->
-      List.iter (fun (pos, message) -> report text pos message) mistakes;
+  match Files.program ~read:Build.try_read path text with
+  | Ok program, _ -> program
+  | Error mistakes, texts ->
+      List.iter (fun (pos, message) -> report texts pos message) mistakes;
       exit 1
   | exception Syntax.Mistake (pos, message) ->
-      report text pos message;
+      report [] pos message;
       exit 1
 
 let need_main (program : Typed.program) path =

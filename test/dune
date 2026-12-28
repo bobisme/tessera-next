@@ -13,6 +13,7 @@
   ../bin/main.exe
   (glob_files *.tes)
   (source_tree good)
+  (source_tree files)
   (source_tree refused)
   (source_tree stops)
   (glob_files_rec ../programs/**.tes)

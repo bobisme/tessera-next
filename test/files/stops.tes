@@ -1,0 +1,7 @@
+use self.numbers
+
+main(input: String) → String ← match lines(input)
+  ["item"] → f"{numbers.item([1, 2], 2)}"
+  ["here"] → f"{[1, 2][5]}"
+  ["large"] → f"{numbers.twice(9223372036854775807)}"
+  _ → f"{numbers.over(0)}"

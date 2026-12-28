@@ -1,0 +1,11 @@
+pub double(n: I64) → I64 ← n × 2
+
+test double
+  "bad": 3 ⇒ 5
+
+test "a block"
+  assert double(1) = 3
+
+property "never above 0"
+  for b: Bool
+    assert double(1) < 0

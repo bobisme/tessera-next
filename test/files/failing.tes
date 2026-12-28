@@ -1,0 +1,7 @@
+use self.wrong (double)
+
+test double
+  "bad": 2 ⇒ 5
+
+test "a block"
+  assert double(1) = 3

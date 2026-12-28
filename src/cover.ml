@@ -74,7 +74,7 @@ let specialize kind parts pattern =
       else None
   | _ -> None
 
-let describe table ty kind parts =
+let describe ~name table ty kind parts =
   let inside = function [] -> "" | parts -> "(" ^ String.concat ", " parts ^ ")" in
   match kind with
   | KBetween (a, _) when look ty = rune -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int (max a 32L)))
@@ -86,11 +86,14 @@ let describe table ty kind parts =
   | KCase tag -> (
       match look ty with
       | Con ("Bool", _) -> if tag = 1 then "true" else "false"
-      | Con (name, arguments) -> (
-          match (shape table name arguments, parts) with
-          | Cases cases, [ "_" ] when is_kinds name -> "_ for " ^ plain (fst (List.nth cases tag))
-          | Cases _, [ one ] when is_kinds name -> one
-          | Cases cases, _ -> fst (List.nth cases tag) ^ inside parts
+      | Con (type_name, arguments) -> (
+          match (shape table type_name arguments, parts) with
+          | Cases cases, [ "_" ] when is_kinds type_name -> (
+              match List.nth cases tag with
+              | _, [ Con (kind, []) ] -> "_ for " ^ name "type" kind (plain kind)
+              | kind, _ -> "_ for " ^ plain kind)
+          | Cases _, [ one ] when is_kinds type_name -> one
+          | Cases cases, _ -> name "case" type_name (fst (List.nth cases tag)) ^ inside parts
           | _ -> "_")
       | _ -> "_")
   | KProduct -> (
@@ -103,8 +106,8 @@ let describe table ty kind parts =
       | _ -> "_")
 
 (* One value for each column that no row fits. *)
-let rec missing ~grows table types rows =
-  let missing = missing ~grows in
+let rec missing ~grows ~name table types rows =
+  let missing = missing ~grows ~name in
   match types with
   | [] -> if rows = [] then Some [] else None
   | ty :: others ->
@@ -123,13 +126,13 @@ let rec missing ~grows table types rows =
             let split found =
               let n = List.length parts in
               let mine = List.filteri (fun i _ -> i < n) found and rest = List.filteri (fun i _ -> i >= n) found in
-              describe table ty kind mine :: rest
+              describe ~name table ty kind mine :: rest
             in
             Option.map split (missing table (parts @ others) rows))
           (kinds ~grows table ty column)
 
-(* `grows`: may this type get new cases later? *)
-let check ~grows table pos ty patterns =
-  match missing ~grows table [ ty ] (List.map (fun pattern -> [ pattern ]) patterns) with
+(* `grows`: may this type get new cases later? `name`: how this file writes a type, or a case of one. *)
+let check ~grows ~name table pos ty patterns =
+  match missing ~grows ~name table [ ty ] (List.map (fun pattern -> [ pattern ]) patterns) with
   | Some (example :: _) -> Syntax.error pos "this does not cover every case, such as %s" example
   | _ -> ()

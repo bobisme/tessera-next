@@ -18,12 +18,15 @@ let remove folder =
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder
 
-let mistakes ?helpers file text =
-  let show (pos : Syntax.pos) message = Printf.sprintf "%d:%d: %s" pos.line pos.col message in
-  match Check.program ?helpers (Parser.program file text) with
-  | Ok program -> Ok program
-  | Error found -> Error (String.concat "\n" (List.map (fun (pos, message) -> show pos message) found))
-  | exception Syntax.Mistake (pos, message) -> Error (show pos message)
+(* The first file has no name in a message. *)
+let mistakes ?helpers ?(read = Build.try_read) file text =
+  let show ((pos : Syntax.pos), message) =
+    Printf.sprintf "%s%d:%d: %s" (if pos.file = file then "" else Filename.basename pos.file ^ ":") pos.line pos.col message
+  in
+  match Files.program ?helpers ~read file text with
+  | Ok program, _ -> Ok program
+  | Error found, _ -> Error (String.concat "\n" (List.map show found))
+  | exception Syntax.Mistake (pos, message) -> Error (show (pos, message))
 
 let show (o : Eval.outcome) = Printf.sprintf "%s%s(code %d)" o.out o.err o.code
 
@@ -112,10 +115,17 @@ let tests_in text =
   in
   fst (List.fold_left count (0, false) (String.split_on_char '\n' text))
 
-let good_file ?helpers path =
-  let tests = tests_in (Build.read_file path) in
-  check (path ^ " has tests") ~got:(string_of_bool (tests > 0)) ~wanted:"true";
-  test_file ?helpers path ~wanted:(Printf.sprintf "%d tests, 0 failed\n(code 0)" tests)
+(* `others`: files that it uses, whose tests run too. *)
+let all_good ?(others = []) path =
+  let count file = tests_in (Build.read_file (Filename.concat (Filename.dirname path) file)) in
+  Printf.sprintf "%d tests, 0 failed\n(code 0)" (List.fold_left (fun n file -> n + count file) 0 (Filename.basename path :: others))
+
+let good_file ?helpers ?others path =
+  check (path ^ " has tests") ~got:(string_of_bool (tests_in (Build.read_file path) > 0)) ~wanted:"true";
+  test_file ?helpers path ~wanted:(all_good ?others path)
+
+let stock = "../programs/stock/src/main.tes"
+let stock_others = [ "moves.tes"; "stock.tes"; "report.tes" ]
 
 let failing =
   "FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 11: this does not hold: 3 = 4\n\
@@ -137,6 +147,20 @@ let run_file path cases =
       evaluated (fun () -> List.map (Eval.run_main program) inputs) (compare ", evaluator");
       native path (Lower.run program) inputs (compare ", native")
 
+(* Two files with tests of the same names. *)
+let failing_files =
+  "FAILED double \"bad\" in wrong.tes\n  got 6, expected 5\nFAILED \"a block\" in wrong.tes\n  in wrong.tes, line 7: this does not hold: 2 = 3\n\
+   FAILED \"never above 0\" in wrong.tes\n  in wrong.tes, line 11: this does not hold\n  with b = false\n\
+   FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 7: this does not hold: 2 = 3\n5 tests, 5 failed\n(code 1)"
+
+let stops_cases =
+  [
+    ("item", "stopped: in numbers.tes, line 4: index 2 is out of bounds, the length is 2\n(code 101)");
+    ("here", "stopped: line 5: index 5 is out of bounds, the length is 2\n(code 101)");
+    ("large", "stopped: in numbers.tes, line 1: 9223372036854775807 + 9223372036854775807 does not fit into 64 bits\n(code 101)");
+    ("", "stopped: in numbers.tes, line 5: division by zero\n(code 101)");
+  ]
+
 (* ---- words, files, printing and exit codes ---- *)
 
 let most = 8 * 1024 * 1024
@@ -144,6 +168,31 @@ let most = 8 * 1024 * 1024
 (* A word that is the name of one of these files stands for the file. *)
 let words_files =
   [ ("two", "one\ntwo\n"); ("one", "x"); ("empty", ""); ("bad", "a\xff"); ("scores", "10\n20\n12\n"); ("wrong", "10\nabc\n"); ("locked", "a\nb"); ("largest", String.make (most - 1) 'a' ^ "\n"); ("over", String.make (most + 1) 'a') ]
+
+(* The example of programs/stock/task.md, and what else it asks for. *)
+let stock_files =
+  [
+    ("moves", "in bolt 40\nout bolt 38\n\n# second day\nin nut 7\nin axle 5\nout nut 2\nin bolt 1\n");
+    ("no moves", "");
+    ("unknown", "in a 1\nadd a 1\nin a\n");
+    ("no count", "in a 1\n\n#\nin a 4x\n");
+    ("two words", "out a 1\nin a\n");
+    ("too much", "in nut 1\nin bolt 2\nout bolt 3\nout nut 5\n");
+  ]
+
+let stock_cases =
+  let head = "item           in    out   left\n" in
+  [
+    ( [ "moves" ],
+      head ^ "axle            5      0      5\nbolt           41     38      3 low\nnut             7      2      5\ntotal          53     40     13\n(code 0)" );
+    ([ "no moves" ], head ^ "total           0      0      0\n(code 0)");
+    ([ "unknown" ], "unknown: line 2: unknown move \"add\"\n(code 1)");
+    ([ "no count" ], "no count: line 4: \"4x\" is no count from 1 to 10000\n(code 1)");
+    ([ "two words" ], "two words: line 2: expected 3 words, got 2\n(code 1)");
+    ([ "too much" ], "too much: line 3: only 2 of bolt left, not 3\n(code 1)");
+    ([ "nothing" ], "reading nothing: NotFound\n(code 1)");
+    ([], "usage: stock FILE\n(code 2)");
+  ]
 
 let words_cases =
   [
@@ -183,7 +232,7 @@ let without folder text =
   String.concat "" (go 0 0)
 
 (* `others`: more native runs, of this program and of a plain one, and what they give. *)
-let words where path words_cases ?(others = fun _ _ -> []) wanted_others =
+let words where path ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
   let compare how outcomes =
@@ -226,7 +275,7 @@ let words where path words_cases ?(others = fun _ _ -> []) wanted_others =
 
 let programs_with_words () =
   let where = Filename.temp_dir "tessera-words" "" in
-  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) words_files;
+  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) (words_files @ stock_files);
   Unix.chmod (Filename.concat where "locked") 0;
   (* Words that nobody takes, a full disk, a closed pipe. *)
   let others base plain =
@@ -242,6 +291,7 @@ let programs_with_words () =
     "this program takes no words, but got \"a \\\"b\\\"\\n\"\n(code 2)\nDiskFull\n(code 1)\n3\n2\n(code 0)\nClosed\ncode 1\n(code 0)";
   words where "never_fails.tes" [ ([], "a\n(code 0)") ] "";
   words where "../programs/scores/program.tes" scores_cases "";
+  words where stock ~words_files:stock_files stock_cases "";
   fun () -> remove where
 
 let table rows = String.concat "\n" ("bird    total   mean" :: rows) ^ "(code 0)"
@@ -292,10 +342,22 @@ let read_list path =
 
 let read_lists folder = List.concat_map read_list (files folder ".txt")
 
+(* The files of a program: the first is main.tes, each of the others stands behind === and its name. *)
+let split program =
+  let step (name, lines, found) line =
+    if String.starts_with ~prefix:"=== " line then (String.sub line 4 (String.length line - 4), [], (name, lines) :: found)
+    else (name, line :: lines, found)
+  in
+  let name, lines, found = List.fold_left step ("main.tes", [], []) (String.split_on_char '\n' program) in
+  let text i lines = String.concat "\n" (List.rev lines) ^ if i = List.length found then "" else "\n" in
+  List.mapi (fun i (name, lines) -> (name, text i lines)) (List.rev ((name, lines) :: found))
+
 let refused () =
   List.iter
     (fun (name, program, wanted) ->
-      let said () = match mistakes "p.tes" program with Ok _ -> "good" | Error found -> found in
+      let files = split program in
+      let read path = Option.to_result ~none:(path ^ ": no such file") (List.assoc_opt path files) in
+      let said () = match mistakes ~read "main.tes" (snd (List.hd files)) with Ok _ -> "good" | Error found -> found in
       evaluated
         (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ])
         (fun outcomes -> check ("refused: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
@@ -400,6 +462,20 @@ let command () =
   tessera ~input [ "run"; birds ] ~wanted:table;
   tessera [ "test"; birds ] ~wanted:"3 tests, 0 failed\n(code 0)";
   tessera [ "test"; "failing.tes" ] ~wanted:failing;
+  let target = Filename.concat folder "stock" and missing = Filename.concat folder "missing" in
+  tessera [ "check"; stock ] ~wanted:"(code 0)";
+  tessera [ "test"; stock ] ~wanted:(all_good stock ~others:stock_others);
+  tessera [ "run"; stock; "--"; missing ] ~wanted:(Printf.sprintf "reading %s: NotFound\n(code 1)" missing);
+  tessera [ "build"; stock; "-o"; target ] ~wanted:"(code 0)";
+  check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)";
+  (* A mistake in another file, with its line. *)
+  let one = Filename.concat folder "one.tes" and other = Filename.concat folder "other.tes" in
+  Build.write_file one "use self.other\n";
+  Build.write_file other "a ← 1\nb: String ← a\n";
+  tessera [ "check"; one ] ~wanted:(Printf.sprintf "%s:2:13: expected String, got I64\n  b: String ← a\n              ^\n(code 1)" other);
+  Sys.remove other;
+  tessera [ "check"; one ]
+    ~wanted:(Printf.sprintf "%s:1:1: cannot read the file of self.other: %s: No such file or directory\n  use self.other\n  ^\n(code 1)" one other);
   check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2"
 
 (* Too much for the evaluator. If an append copied the list each time, the limit of time would end it. *)
@@ -438,6 +514,10 @@ let () =
   good_file ~helpers:true "library.tes";
   good_file "../programs/birds/program.tes";
   test_file "failing.tes" ~wanted:failing;
+  good_file "files/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
+  test_file "files/failing.tes" ~wanted:failing_files;
+  good_file stock ~others:stock_others;
+  run_file "files/stops.tes" stops_cases;
   run_file "../programs/birds/program.tes" birds_cases;
   let remove_files = programs_with_words () in
   collect ();

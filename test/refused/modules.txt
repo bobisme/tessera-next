@@ -40,7 +40,7 @@ b: IOError ← fs.Lost
 c ← web.NotFound
 -- 3:5: there is no fs.readFile, or it is not built yet
 -- 4:14: there is no case fs.Lost
--- 5:5: there is no module web
+-- 5:5: there is no module web; if it is a file of your own, write 'use self.web' at the top
 
 == modules that are not there
 use std.regex
@@ -60,11 +60,11 @@ a ← "x" → fs.readText
 
 == files of one's own
 use self.report
--- 1:1: 'use self.report' is not built yet, only modules of std
+-- 1:1: cannot read the file of self.report: report.tes: no such file
 
 == pub use
 pub use std.fs
--- 1:1: 'pub use' is not built yet
+-- 1:5: pub use offers names of a file of your own, as in 'pub use self.report (total)'
 
 == a single name that is not there
 use std.cli (exit, quit)

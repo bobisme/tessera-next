@@ -1,0 +1,13 @@
+pub use self.numbers (twice)
+
+pub type Problem ← Bad | Good
+pub type Kind ← Small | Large
+
+pub limit ← twice(500)
+factor ← 7
+
+pub total(numbers: Array I64) → I64 ← sum(numbers) + limit
+pub both(kind: Kind) → Array Kind ← [kind, if kind = Large then Small else Large]
+
+test total
+  "its own": [factor] ⇒ 1007

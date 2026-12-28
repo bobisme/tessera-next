@@ -1,0 +1,45 @@
+## Pieces that came in or went out, and the line of the file that says so.
+pub type Move ← ⟨line: I64, kind: Kind, item: String, pieces: I64⟩
+pub type Kind ← In | Out
+## The line, and what is wrong with it.
+pub type Problem ← Problem(I64, String)
+
+most ← 10000
+
+parsePieces(word: String) → Result I64 String ← match I64.parse(word)
+  Ok(n) if 1 ≤ n ≤ most → Ok(n)
+  _ → Err(f"\"{word}\" is no count from 1 to {most}")
+
+parseKind(word: String) → Result Kind String ← match word
+  "in" → Ok(In)
+  "out" → Ok(Out)
+  _ → Err(f"unknown move \"{word}\"")
+
+## No move for a blank line or a comment.
+parseLine(line: I64, text: String) → Result (Array Move) String ← match words(text)
+  [] → Ok([])
+  ["#", .._] → Ok([])
+  [first, item, last] →
+    kind ← parseKind(first)?
+    pieces ← parsePieces(last)?
+    Ok([⟨line, kind, item, pieces⟩])
+  found → Err(f"expected 3 words, got {length(found)}")
+
+pub parse(text: String) → Result (Array Move) Problem ←
+  found ← tryMap(enumerate(lines(text)), ((index, line)) ↦
+    mapErr(parseLine(index + 1, line), why ↦ Problem(index + 1, why)))?
+  Ok(fold(found, [], (all, moves) ↦ [..all, ..moves]))
+
+test parseLine
+  "in": 4, "in bolt 40" ⇒ Ok([⟨line: 4, kind: In, item: "bolt", pieces: 40⟩])
+  "largest": 1, " out  bolt 10000 " ⇒ Ok([⟨line: 1, kind: Out, item: "bolt", pieces: 10000⟩])
+  "blank": 1, "  " ⇒ Ok([])
+  "comment": 1, "# second day of three" ⇒ Ok([])
+  "too many": 1, "in bolt 10001" ⇒ Err("\"10001\" is no count from 1 to 10000")
+  "none": 1, "in bolt 0" ⇒ Err("\"0\" is no count from 1 to 10000")
+  "no number": 1, "in bolt 4x" ⇒ Err("\"4x\" is no count from 1 to 10000")
+  "unknown": 1, "add bolt x" ⇒ Err("unknown move \"add\"")
+  "short": 1, "in bolt" ⇒ Err("expected 3 words, got 2")
+
+test parse
+  "the first mistake": "in a 1\n\nin a\nadd a 1" ⇒ Err(Problem(3, "expected 3 words, got 2"))

@@ -17,23 +17,27 @@ type signature = {
 
 type case = { type_name : string; type_params : string list; tag : int; parts : ty list }
 
-(* Names of one side: the library, or the program. *)
+(* Names of the library, or of one file of the program with those that it imports from other files. *)
 type names = {
   functions : (string, signature) Hashtbl.t;
   cases : (string, case) Hashtbl.t;
-  constants : (string, unit) Hashtbl.t;
+  constants : (string, string) Hashtbl.t; (* as it is written, and its name among those of all files *)
   types : (string, string) Hashtbl.t; (* as it is written, and as it stands in the table *)
-  aliases : (string, string list * typ) Hashtbl.t;
-  hidden : (string, unit) Hashtbl.t; (* functions, cases and types of the library that programs do not see *)
+  aliases : (string, string list * typ * world) Hashtbl.t; (* and the file where it stands *)
+  hidden : (string, unit) Hashtbl.t; (* "type Row": without pub. Programs do not see it in the library, nor other files in a file *)
 }
 
-type world = {
+(* What one file sees. All files of a program share the tables up to `closed`. *)
+and world = {
   table : Types.table;
   library : names;
-  program : names;
-  sources : (string, typ option * expr * pos * bool) Hashtbl.t; (* constants, checked when somebody asks *)
+  sources : (string, typ option * expr * pos * world) Hashtbl.t; (* constants, checked when somebody asks *)
   done_constants : (string, T.expr) Hashtbl.t;
-  mutable open_constants : string list;
+  open_constants : string list ref;
+  closed : (string, unit) Hashtbl.t; (* types of the program without pub, as they stand in the table *)
+  file : string; (* report for report.tes, "" for the file that the compiler was given and for the library *)
+  program : names;
+  files : (string, world) Hashtbl.t; (* those that this file uses as a module *)
   used : (string, unit) Hashtbl.t; (* modules of the library: fs *)
   imports : (string, string) Hashtbl.t; (* "type Exit" is cli.Exit, "function readText" is fs.readText; also "case ..." *)
   helpers : bool; (* for tests of the library itself: nothing is hidden *)
@@ -67,19 +71,55 @@ let basic = [ ("I64", 0); ("F64", 0); ("Bool", 0); ("Rune", 0); ("String", 0); (
 
 let is_hidden world ~library what name = (not library) && (not world.helpers) && Hashtbl.mem world.library.hidden (what ^ " " ^ name)
 
+(* ---- names of other files ---- *)
+
+(* The name of a definition of this file among those of all files. *)
+let own_id world name = if world.file = "" then name else world.file ^ "/" ^ name
+
+let in_file world = if world.file = "" then "" else Printf.sprintf " in %s.tes" world.file
+
+(* `what`: type, case or value. *)
+let has names what name =
+  match what with
+  | "type" -> Hashtbl.mem names.types name || Hashtbl.mem names.aliases name
+  | "case" -> Hashtbl.mem names.cases name
+  | _ -> Hashtbl.mem names.functions name || Hashtbl.mem names.constants name
+
+let is_pub names what name = has names what name && not (Hashtbl.mem names.hidden (what ^ " " ^ name))
+
+let need_pub other pos what name =
+  if not (has other.program what name) then error pos "there is no %s %s in %s.tes" what name other.file
+  else if not (is_pub other.program what name) then error pos "%s has no pub in %s.tes, so other files cannot use it" name other.file
+
+(* The file and the name in it, for report.Row after `use self.report`. *)
+let of_file world name = match split_name name with m, own -> Option.map (fun other -> (other, own)) (Hashtbl.find_opt world.files m)
+
+(* A name that is not here, but in a file whose module is. *)
+let elsewhere world what name =
+  List.sort compare (Hashtbl.fold (fun m other found -> if is_pub other.program what name then (m ^ "." ^ name) :: found else found) world.files [])
+
+let instead = function [] -> "" | all -> "; write " ^ String.concat " or " all
+
+(* The way this file writes a type, or a case of it. *)
+let written world what key name =
+  match split_file key with
+  | "", _ -> name
+  | file, _ ->
+      let here = match what with "type" -> Hashtbl.find_opt world.program.types name | _ -> Option.map (fun case -> case.type_name) (Hashtbl.find_opt world.program.cases name) in
+      if here = Some key then name else file ^ "." ^ name
+
 (* Of a name with a module in front: may it stand here? *)
 let need_use world ~library pos name =
   match split_name name with
   | "", _ -> ()
   | m, _ when library || Hashtbl.mem world.used m -> ()
   | m, _ when List.mem m modules -> error pos "write 'use std.%s' at the top to use %s" m name
-  | m, _ -> error pos "there is no module %s" m
+  | m, _ -> error pos "there is no module %s; if it is a file of your own, write 'use self.%s' at the top" m m
 
 let imported world ~library what name = if library then None else Hashtbl.find_opt world.imports (what ^ " " ^ name)
 
 let rec resolve world ~library (typ : typ) =
-  let resolve = resolve world ~library in
-  let own = if library then world.library else world.program in
+  let resolve_at = resolve and resolve = resolve world ~library in
   match typ.t with
   | TTuple [] -> unit
   | TTuple parts -> Tuple (List.map resolve parts)
@@ -87,8 +127,16 @@ let rec resolve world ~library (typ : typ) =
   | TFun (params, result) -> Fun (List.map resolve params, resolve result)
   | TName (name, []) when not (is_upper_name name) -> Var name
   | TName (name, parts) -> (
-      need_use world ~library typ.tpos name;
-      let name = Option.value (imported world ~library "type" name) ~default:name in
+      let place, name =
+        match of_file world name with
+        | Some (other, name) ->
+            need_pub other typ.tpos "type" name;
+            (other, name)
+        | None ->
+            need_use world ~library typ.tpos name;
+            (world, Option.value (imported world ~library "type" name) ~default:name)
+      in
+      let own = if library then world.library else place.program in
       let errors = name = "Result" && not (Hashtbl.mem own.types name && not library) && not (Hashtbl.mem own.aliases name) in
       let part i (p : typ) = match p.t with TKinds all when errors && i = 1 -> kinds world (List.map (fun p -> (p.tpos, resolve p)) all) | _ -> resolve p in
       let parts = List.mapi part parts in
@@ -97,9 +145,9 @@ let rec resolve world ~library (typ : typ) =
           error typ.tpos "%s takes %d types, not %d" name (List.length params) (List.length parts)
       in
       match Hashtbl.find_opt own.aliases name with
-      | Some (params, target) ->
+      | Some (params, target, place) ->
           check params;
-          substitute (List.combine params parts) (resolve target)
+          substitute (List.combine params parts) (resolve_at place ~library target)
       | None -> (
           let key =
             match Hashtbl.find_opt own.types name with
@@ -111,7 +159,7 @@ let rec resolve world ~library (typ : typ) =
           | Some key ->
               check (Hashtbl.find world.table key).params;
               Con (key, parts)
-          | None -> error typ.tpos "there is no type %s" name))
+          | None -> error typ.tpos "there is no type %s%s" name (instead (elsewhere world "type" name))))
 
 (* The type for several kinds of errors. The order in which they are written does not matter. *)
 and kinds world all =
@@ -145,11 +193,47 @@ and variables ty =
   | Fun (params, result) -> List.concat_map variables params @ variables result
   | Unknown _ -> []
 
+(* A type without pub in this one. *)
+let rec closed_in world ty =
+  match look ty with
+  | Con (name, _) when Hashtbl.mem world.closed name -> Some (plain name)
+  | Con (name, parts) -> (
+      match if is_kinds name then shape world.table name [] else Basic with
+      | Cases cases -> List.find_map (closed_in world) (List.concat_map snd cases)
+      | _ -> List.find_map (closed_in world) parts)
+  | Tuple parts -> List.find_map (closed_in world) parts
+  | Fun (params, result) -> List.find_map (closed_in world) (params @ [ result ])
+  | Var _ | Unknown _ -> None
+
+(* Others get hold of what is pub, so they have to be able to know its type. *)
+let must_be_open pos name = function
+  | Some hidden -> error pos "%s is pub, but the type %s in it is not; write pub in front of that, too" name hidden
+  | None -> ()
+
+let need_open world pos name ty = must_be_open pos name (closed_in world ty)
+
+(* The same for what a second name stands for. It is not resolved, since it could stand for itself. *)
+let rec closed_behind world seen (typ : typ) =
+  let all = List.find_map (closed_behind world seen) in
+  match typ.t with
+  | TTuple parts | TKinds parts -> all parts
+  | TFun (params, result) -> all (params @ [ result ])
+  | TName (name, parts) -> (
+      let place, own = Option.value (of_file world name) ~default:(world, name) in
+      match (Hashtbl.find_opt place.program.aliases own, Hashtbl.find_opt place.program.types own) with
+      | Some (_, target, home), _ when not (List.mem (home.file, own) seen) -> (
+          match closed_behind home ((home.file, own) :: seen) target with Some hidden -> Some hidden | None -> all parts)
+      | None, Some key when Hashtbl.mem world.closed key -> Some (plain key)
+      | _ -> all parts)
+
 let distinct names = List.fold_left (fun seen name -> if List.mem name seen then seen else seen @ [ name ]) [] names
 
 (* ---- small things ---- *)
 
 let mismatch pos want got =
+  let exact ty = with_file (show ~exact:true ty) in
+  if show want = show got && exact want <> exact got then
+    error pos "expected %s, got %s; types of two files, with the same name" (exact want) (exact got);
   let hint =
     match (look want, look got) with
     | _ when show want = show got -> "; one of them is the type of this name in the library, the other one that of this program"
@@ -183,7 +267,14 @@ let rec has_kinds env ty =
 (* The place of a type in a list of types without unknown parts. *)
 let place_of ty all = List.find_index (fun other -> show ~exact:true other = show ~exact:true ty) all
 
-let find_case env pos name =
+let rec find_case env pos name =
+  match of_file env.world name with
+  | Some (other, name) ->
+      need_pub other pos "case" name;
+      Hashtbl.find other.program.cases name
+  | None -> own_case env pos name
+
+and own_case env pos name =
   need_use env.world ~library:env.in_library pos name;
   let name = Option.value (imported env.world ~library:env.in_library "case" name) ~default:name in
   let hidden = is_hidden env.world ~library:env.in_library "case" name in
@@ -195,7 +286,7 @@ let find_case env pos name =
   | None, None ->
       let ends full _ found = if split_name full |> fun (m, own) -> m <> "" && own = name && not (Hashtbl.mem env.world.library.hidden ("case " ^ full)) then full :: found else found in
       let others = List.sort compare (Hashtbl.fold ends env.world.library.cases []) in
-      error pos "there is no case %s%s" name (if others = [] then "" else "; write " ^ String.concat " or " others)
+      error pos "there is no case %s%s" name (instead (others @ elsewhere env.world "case" name))
 
 let library_function env id =
   if is_hidden env.world ~library:env.in_library "function" id then None else Hashtbl.find_opt env.world.library.functions id
@@ -209,10 +300,14 @@ let seen_shape env name parts =
 let grows env name =
   (not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ])
 
-let cover env = Cover.check ~grows:(grows env) env.world.table
+let cover env = Cover.check ~grows:(grows env) ~name:(written env.world) env.world.table
 
-(* sort for Array.sort, but fs.readText for that of a module *)
-let short id = if Lexer.is_lower id.[0] then id else match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id
+(* sort for Array.sort, but fs.readText for that of a module, and report.total for that of another file *)
+let short ~file id =
+  match split_file id with
+  | "", _ when Lexer.is_lower id.[0] -> id
+  | "", _ -> ( match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id)
+  | own, name -> if own = file then name else own ^ "." ^ name
 
 let instantiate names = List.map (fun name -> (name, fresh ())) names
 
@@ -456,8 +551,20 @@ and plain_expr env want (e : expr) : T.expr =
       | Some f -> as_value env want e.pos f
       | None -> error e.pos "there is no %s" full)
   | Call (f, arguments) -> call env want e f arguments
-  | Field ({ e = Name m; _ }, name) when is_module env m -> as_value env want e.pos (module_function env e.pos m name)
+  | Field ({ e = Name m; _ }, name) when is_module env m -> (
+      match module_constant env e.pos m name with
+      | Some (value : T.expr) ->
+          expect e.pos want value.ty;
+          { value with pos = e.pos }
+      | None -> as_value env want e.pos (module_function env e.pos m name))
+  | Field ({ e = Name m; pos }, _) when is_nothing env m ->
+      error pos "there is no value %s; if it is a file of your own, write 'use self.%s' at the top" m m
   | Field (value, name) -> (
+      let hides =
+        match value.e with
+        | Name m when Hashtbl.mem env.world.files m || Hashtbl.mem env.world.used m -> Printf.sprintf ". The value %s hides the module %s here; give it another name" m m
+        | _ -> ""
+      in
       let value = expr env (fresh ()) value in
       match look value.ty with
       | Con (type_name, parts) -> (
@@ -466,10 +573,10 @@ and plain_expr env want (e : expr) : T.expr =
               match List.find_index (fun (field, _) -> field = name) fields with
               | Some i -> is (snd (List.nth fields i)) (T.Part (value, i))
               | None ->
-                  error e.pos "%s has no field %s, only %s" (plain type_name) name (String.concat ", " (List.map fst fields)))
-          | _ -> error e.pos "%s has no fields; a function is called as %s(value)" (show value.ty) name)
-      | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one" name
-      | _ -> error e.pos "%s has no field %s" (show value.ty) name)
+                  error e.pos "%s has no field %s, only %s%s" (plain type_name) name (String.concat ", " (List.map fst fields)) hides)
+          | _ -> error e.pos "%s has no fields; a function is called as %s(value)%s" (show value.ty) name hides)
+      | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one%s" name hides
+      | _ -> error e.pos "%s has no field %s%s" (show value.ty) name hides)
   | Part (value, i) -> (
       let value = expr env (fresh ()) value in
       match look value.ty with
@@ -584,7 +691,9 @@ and plain_expr env want (e : expr) : T.expr =
           if changed then value else make want (T.Try value)
       | Some returns ->
           if not (unify returns (result (fresh ()) bad)) then
-            error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show returns);
+            (match look returns with
+            | Con ("Result", [ _; wanted ]) when show wanted = show bad -> mismatch e.pos wanted bad
+            | _ -> error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show returns));
           make want (T.Try value))
   | Primitive -> error e.pos "a lone ? is the whole body of a function"
 
@@ -675,13 +784,13 @@ and unknown_function env pos name first =
   match types_with env name with
   | [] when List.mem name modules && not (Hashtbl.mem env.world.used name) ->
       error pos "there is no function %s; for the module write 'use std.%s' at the top" name name
-  | [] -> error pos "there is no function %s" name
+  | [] -> error pos "there is no function %s%s" name (instead (elsewhere env.world "value" name))
   | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)
   | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " types)
 
 and open_signature env pos (f : signature) =
   let vars = instantiate f.tparams in
-  List.iter (fun (group, var) -> demand env pos group (List.assoc var vars) (short f.id)) f.where;
+  List.iter (fun (group, var) -> demand env pos group (List.assoc var vars) (short ~file:env.world.file f.id)) f.where;
   let global = T.Global (f.id, List.map snd vars) in
   (global, List.map (substitute vars) f.ptypes, substitute vars f.result)
 
@@ -694,15 +803,34 @@ and as_value env want pos f =
 
 (* fs in fs.readText, if nothing else here has this name. *)
 and is_module env m =
-  List.mem m modules
+  (List.mem m modules || Hashtbl.mem env.world.files m)
   && (env.in_library || not (List.mem_assoc m env.locals || Hashtbl.mem env.world.program.functions m || Hashtbl.mem env.world.program.constants m))
 
+(* Nothing has this name, as far as one can see without a type. *)
+and is_nothing env name =
+  (not env.in_library)
+  && not (List.mem_assoc name env.locals || has env.world.program "value" name || imported_function env name <> None
+          || library_function env ("." ^ name) <> None || types_with env name <> [])
+
 and module_function env pos m name =
-  let full = m ^ "." ^ name in
-  need_use env.world ~library:env.in_library pos full;
-  match library_function env full with
-  | Some f -> f
-  | None -> error pos "there is no %s, or it is not built yet" full
+  match Hashtbl.find_opt env.world.files m with
+  | Some other ->
+      need_pub other pos "value" name;
+      Hashtbl.find other.program.functions name
+  | None -> (
+      let full = m ^ "." ^ name in
+      need_use env.world ~library:env.in_library pos full;
+      match library_function env full with
+      | Some f -> f
+      | None -> error pos "there is no %s, or it is not built yet" full)
+
+(* report.limit *)
+and module_constant env pos m name =
+  match Hashtbl.find_opt env.world.files m with
+  | Some other when Hashtbl.mem other.program.constants name ->
+      need_pub other pos "value" name;
+      constant { env with world = other } name
+  | _ -> None
 
 (* The function that `use std.fs (readText)` brought here. *)
 and imported_function env name =
@@ -729,13 +857,13 @@ and value env want e name =
       match constant env name with
       | Some value ->
           expect e.pos want value.T.ty;
-          { T.e = T.Constant name; ty = value.ty; pos = e.pos }
+          { value with pos = e.pos }
       | None -> (
           let first = match look want with Fun (first :: _, _) -> first | _ -> fresh () in
           match choose env name first with
           | Some f -> as_value env want e.pos f
           | None ->
-              if types_with env name = [] then error e.pos "there is no value %s" name
+              if types_with env name = [] then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
               else unknown_function env e.pos name first))
 
 and construct env want pos case arguments =
@@ -751,7 +879,7 @@ and call env want e f arguments =
       if List.length case.parts <> List.length arguments then
         error e.pos "%s holds %d values, not %d" name (List.length case.parts) (List.length arguments);
       construct env want e.pos case arguments
-  | Field ({ e = Name m; _ }, name) when is_module env m ->
+  | Field ({ e = Name m; _ }, name) when is_module env m && module_constant env f.pos m name = None ->
       apply env want e.pos (module_function env f.pos m name) (List.map (fun a -> `Open a) arguments)
   | Name name when (not (is_function_local env name)) && imported env.world ~library:env.in_library "function" name <> None ->
       let full = Option.get (imported env.world ~library:env.in_library "function" name) in
@@ -806,7 +934,7 @@ and apply env want pos f arguments =
   let global, params, result = open_signature env pos f in
   (* The wanted type helps to find those of the arguments, but only if it says something. *)
   let early = match look want with Con _ | Tuple _ -> unify want result | _ -> false in
-  let arguments = fill env pos (short f.id) params arguments in
+  let arguments = fill env pos (short ~file:env.world.file f.id) params arguments in
   if not early then expect pos want result;
   { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
 
@@ -851,16 +979,17 @@ and record env want e base fields =
     | None, _ -> (
         (* No hint at all: the one record type with these fields. *)
         let mine = List.sort compare (List.map fst fields) in
-        let fits name (d : declared) found =
+        let fits name =
+          let d : declared = Hashtbl.find env.world.table name in
           match if seen_shape env name (List.map (fun _ -> fresh ()) d.params) = Basic then Basic else d.shape with
-          | Types.Record wanted when List.sort compare (List.map fst wanted) = mine -> (name, d) :: found
-          | _ -> found
+          | Types.Record wanted when List.sort compare (List.map fst wanted) = mine -> Some (name, d)
+          | _ -> None
         in
-        match Hashtbl.fold fits env.world.table [] with
+        match List.filter_map fits (seen_types env) with
         | [ (name, d) ] -> Con (name, List.map (fun _ -> fresh ()) d.params)
         | [] -> error e.pos "no record type has just these fields"
         | several ->
-            error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map (fun (name, _) -> plain name) several))))
+            error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map (fun (name, _) -> written env.world "type" name (plain name)) several))))
   in
   expect e.pos want ty;
   match look ty with
@@ -886,28 +1015,40 @@ and record env want e base fields =
       | _ -> error e.pos "%s is no record" (show ty))
   | _ -> error e.pos "expected %s, got a record" (show ty)
 
+(* The types that a record without a hint can have: those that this file can name. *)
+and seen_types env =
+  let all table = Hashtbl.fold (fun _ key found -> key :: found) table [] in
+  let pub other = Hashtbl.fold (fun name key found -> if is_pub other.program "type" name then key :: found else found) other.program.types [] in
+  if env.in_library || env.world.helpers then List.of_seq (Hashtbl.to_seq_keys env.world.table)
+  else List.sort_uniq compare (all env.world.program.types @ List.concat_map pub (List.of_seq (Hashtbl.to_seq_values env.world.files)))
+
 (* ---- constants ---- *)
 
-(* Their types are worked out when somebody asks for the first time. *)
+(* The constant that has this name here. *)
 and constant env name =
   if env.in_library then None
   else
-    match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find_opt env.world.sources name) with
-    | Some value, _ -> Some value
-    | None, None -> None
-    | None, Some (annotation, source, pos, _) ->
-        let world = env.world in
-        if List.mem name world.open_constants then error pos "the constant %s needs its own value" name;
-        world.open_constants <- name :: world.open_constants;
-        let env = { env with locals = []; given = []; returns = None; later = ref [] } in
+    let use key = let value = constant_value env key in { value with T.e = T.Constant key } in
+    Option.map use (Hashtbl.find_opt env.world.program.constants name)
+
+(* Its type is worked out when somebody asks for the first time, with the names of the file where it stands. *)
+and constant_value env name =
+    match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find env.world.sources name) with
+    | Some value, _ -> value
+    | None, (annotation, source, pos, world) ->
+        if List.mem name !(world.open_constants) then error pos "the constant %s needs its own value" (plain name);
+        world.open_constants := name :: !(world.open_constants);
+        let env = { env with world; locals = []; given = []; returns = None; later = ref [] } in
         let ty = match annotation with Some typ -> resolve_in env typ | None -> fresh () in
         let value = expr env ty source in
         finish env;
-        world.open_constants <- List.tl world.open_constants;
+        world.open_constants := List.tl !(world.open_constants);
         Hashtbl.replace world.done_constants name value;
-        Some value
+        value
 
 (* ---- definitions ---- *)
+
+let function_id world ~library name = if library && not (String.contains name '.') then "." ^ name else own_id world name
 
 let new_names () =
   {
@@ -919,9 +1060,9 @@ let new_names () =
     hidden = Hashtbl.create 64;
   }
 
-(* Types first, then signatures, then bodies, so that the order of definitions does not matter. *)
-let declare world names ~library definitions =
-  let hide what pub name = if library && not pub then Hashtbl.replace names.hidden (what ^ " " ^ name) () in
+(* `others`: the files that this one can use, checked before it. Types first, then signatures, then bodies, so that the order of definitions does not matter. *)
+let declare ?(others = Hashtbl.create 1) world names ~library definitions =
+  let hide what pub name = if not pub then Hashtbl.replace names.hidden (what ^ " " ^ name) () in
   let seen = Hashtbl.create 16 in
   let once what name pos =
     if Hashtbl.mem seen (what, name) then error pos "%s is defined twice" name;
@@ -934,7 +1075,8 @@ let declare world names ~library definitions =
   let add_type name params pub pos =
     new_type name pos;
     hide "type" pub name;
-    let key = if (not library) && Hashtbl.mem world.library.types name then name ^ "'" else name in
+    let key = if world.file = "" && (not library) && Hashtbl.mem world.library.types name then name ^ "'" else own_id world name in
+    if not (library || pub) then Hashtbl.replace world.closed key ();
     Hashtbl.replace names.types name key;
     Hashtbl.replace world.table key { params; shape = Basic }
   in
@@ -963,35 +1105,80 @@ let declare world names ~library definitions =
         once "value" m pos;
         Hashtbl.replace world.used m ()
   in
+  (* The same for a file of one's own. With pub, this file offers the name too. *)
+  let use_file m wanted pub pos =
+    let other = match Hashtbl.find_opt others m with Some other -> other | None -> error pos "there is no file %s.tes" m in
+    let copy table own name = Option.iter (Hashtbl.replace own name) (Hashtbl.find_opt table name) in
+    let import what name pos =
+      once what name pos;
+      hide what pub name
+    in
+    let one (name, pos) =
+      if is_upper_name name then (
+        if has other.program "case" name && not (has other.program "type" name) then
+          error pos "%s is a case; write 'use self.%s' and then %s.%s" name m m name;
+        need_pub other pos "type" name;
+        import "type" name pos;
+        copy other.program.aliases names.aliases name;
+        copy other.program.types names.types name;
+        let key = Hashtbl.find_opt names.types name in
+        let mine case (c : case) found = if Some c.type_name = key then (case, c) :: found else found in
+        List.iter
+          (fun (case, c) ->
+            import "case" case pos;
+            Hashtbl.replace names.cases case c)
+          (List.sort compare (Hashtbl.fold mine other.program.cases [])))
+      else (
+        need_pub other pos "value" name;
+        import "value" name pos;
+        copy other.program.functions names.functions name;
+        copy other.program.constants names.constants name)
+    in
+    match wanted with
+    | Some all -> List.iter one all
+    | None ->
+        once "value" m pos;
+        Hashtbl.replace world.files m other
+  in
   List.iter
     (function
       | RecordType { name; params; pub; pos; _ } | CaseType { name; params; pub; pos; _ } -> add_type name params pub pos
-      | Alias { name; params; target; pos } ->
+      | Alias { name; params; target; pub; pos } ->
           new_type name pos;
-          Hashtbl.replace names.aliases name (params, target)
-      | Use { path = [ "std"; m ]; names; pos } when List.mem m modules -> use m names pos
+          hide "type" pub name;
+          Hashtbl.replace names.aliases name (params, target, world)
+      | Use { path = "self" :: _ :: _ :: _; pos; _ } -> error pos "files in other folders are not built yet"
+      | Use { path = [ "self"; m ]; names = (Some _ as wanted); pub; pos } -> use_file m wanted pub pos
+      | Use { pub = true; pos; _ } -> error pos "pub use offers names of a file of your own, as in 'pub use self.report (total)'"
+      | Use { path = [ "self"; m ]; names = None; pos; _ } -> use_file m None false pos
+      | Use { path = [ "self" ]; pos; _ } -> error pos "say which file, as in 'use self.report'"
+      | Use { path = [ "std"; m ]; names; pos; _ } when List.mem m modules -> use m names pos
       | Use { path = [ "std" ]; pos; _ } -> error pos "say which module, as in 'use std.fs'"
       | Use { path = "std" :: rest; pos; _ } -> error pos "there is no module std.%s, or it is not built yet" (String.concat "." rest)
-      | Use { path; pos; _ } -> error pos "'use %s' is not built yet, only modules of std" (String.concat "." path)
+      | Use { path; pos; _ } -> error pos "'use %s' is not built yet, only modules of std and files of your own, such as self.report" (String.concat "." path)
       | _ -> ())
     definitions;
   let resolve = resolve world ~library in
+  let is_open pub pos name ty = if pub && not library then need_open world pos name ty in
   let known params pos ty =
     List.iter (fun var -> if not (List.mem var params) then error pos "the type %s is not known here" var) (variables ty);
     ty
   in
   List.iter
     (function
-      | RecordType { name; params; fields; pos; _ } ->
+      | RecordType { name; params; fields; pub; pos } ->
           let fields = List.map (fun (field, typ) -> once ("field of " ^ name) field pos; (field, known params pos (resolve typ))) fields in
+          List.iter (fun (_, ty) -> is_open pub pos name ty) fields;
           (* The layout of an object describes 64 words; one is for the number of a case. *)
           if List.length fields > 63 then error pos "a record can have 63 fields; put some of them into a record of their own";
           Hashtbl.replace world.table (key name) { params; shape = Types.Record fields }
+      | Alias { name; target; pub = true; pos; _ } -> must_be_open pos name (closed_behind world [] target)
       | CaseType { name; params; cases; pub; _ } ->
           let one tag (c : variants) =
             once "case" c.case c.cpos;
             hide "case" pub c.case;
             let parts = List.map (fun typ -> known params c.cpos (resolve typ)) c.parts in
+            List.iter (is_open pub c.cpos c.case) parts;
             Hashtbl.replace names.cases c.case { type_name = key name; type_params = params; tag; parts };
             (c.case, parts)
           in
@@ -1010,13 +1197,15 @@ let declare world names ~library definitions =
                 | _ -> error typ.tpos "expected a type parameter of this function")
               where
           in
-          let id = if library && not (String.contains name '.') then "." ^ name else name in
-          hide "function" pub id;
-          Hashtbl.replace names.functions id { id; tparams; ptypes; result; where }
-      | Constant { name; annotation; value; pos } ->
+          is_open pub pos name (Fun (ptypes, result));
+          let id = function_id world ~library name in
+          if library then hide "function" pub id else hide "value" pub name;
+          Hashtbl.replace names.functions (if library then id else name) { id; tparams; ptypes; result; where }
+      | Constant { name; annotation; value; pub; pos } ->
           once "value" name pos;
-          Hashtbl.replace names.constants name ();
-          Hashtbl.replace world.sources name (annotation, value, pos, library)
+          hide "value" pub name;
+          Hashtbl.replace names.constants name (own_id world name);
+          Hashtbl.replace world.sources (own_id world name) (annotation, value, pos, world)
       | _ -> ())
     definitions
 
@@ -1069,20 +1258,20 @@ let rec mentions (e : T.expr) =
    effect gets lost, and nobody has to follow where functions go. Whoever takes a function needs no word about it, since the
    effects count where the function comes from.
 
-   `functions` holds the library too; `definitions` are those to look at. Gives the mistakes. *)
-let check_effects (functions : (string, T.func) Hashtbl.t) ~library definitions constants tests =
+   `functions` holds the library too; `definitions` are the ids of those to look at, with what stands behind their `uses`. Gives
+   the mistakes. *)
+let check_effects (functions : (string, T.func) Hashtbl.t) definitions constants tests =
   let found = ref [] in
   let mistake pos format = Printf.ksprintf (fun message -> found := (pos, message) :: !found) format in
   let find id : T.func = Hashtbl.find functions id in
+  (* The name of a function, for a message about this place. *)
+  let short (pos : pos) id = short ~file:(if (find id).at.file = pos.file then fst (split_file id) else "") id in
   let list some = String.concat ", " (List.filter (fun one -> List.mem one some) effects) in
   let own =
-    List.filter_map
-      (function
-        | Function { name; uses; _ } ->
-            let id = if library && not (String.contains name '.') then "." ^ name else name in
-            let f = find id in
-            Some (id, (f, uses, match f.body with Some body -> mentions body | None -> []))
-        | _ -> None)
+    List.map
+      (fun (id, uses) ->
+        let f = find id in
+        (id, (f, uses, match f.body with Some body -> mentions body | None -> [])))
       definitions
   in
   (* What each of these functions really does. The signature counts for what is not among them, and for what the runtime has. *)
@@ -1111,15 +1300,15 @@ let check_effects (functions : (string, T.func) Hashtbl.t) ~library definitions 
       (match List.find_opt (fun one -> missing one <> []) (others @ itself) with
       | Some ((other, pos) as one) ->
           let needed = List.concat_map (fun (id, _) -> real_of id) mentioned in
-          mistake pos "%s uses %s, so %s does too; its signature needs 'uses %s'" (short other) (list (missing one)) (short id) (list needed)
+          mistake pos "%s uses %s, so %s does too; its signature needs 'uses %s'" (short pos other) (list (missing one)) (short pos id) (list needed)
       | None -> ());
       List.iter
-        (fun (one, pos) -> if not (List.mem one (real_of id)) then mistake pos "%s does not use %s; take it out of the signature" (short id) one)
+        (fun (one, pos) -> if not (List.mem one (real_of id)) then mistake pos "%s does not use %s; take it out of the signature" (short pos id) one)
         uses)
     own;
   let nowhere why e =
     match List.find_opt (fun (id, _) -> (find id).uses <> []) (mentions e) with
-    | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short id) (list (find id).uses) why
+    | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short pos id) (list (find id).uses) why
     | None -> ()
   in
   List.iter (nowhere "a constant is only a value; write a function") constants;
@@ -1132,11 +1321,14 @@ let check_effects (functions : (string, T.func) Hashtbl.t) ~library definitions 
     tests;
   List.sort_uniq compare !found
 
+let uses_of world ~library definitions =
+  List.filter_map (function Function { name; uses; _ } -> Some (function_id world ~library name, uses) | _ -> None) definitions
+
 let define world names functions ~library definition =
   let env = start world ~library in
   match definition with
   | Function { name; params; uses; body; pos; _ } ->
-      let s = Hashtbl.find names.functions (if library && not (String.contains name '.') then "." ^ name else name) in
+      let s = Hashtbl.find names.functions (if library then function_id world ~library name else name) in
       let env = { env with given = s.where; returns = Some s.result } in
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
@@ -1145,8 +1337,8 @@ let define world names functions ~library definition =
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
       Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; uses = effects_of uses; body; at = pos };
       []
-  | Constant { name; _ } ->
-      ignore (constant env name);
+  | Constant { name; pub; pos; _ } ->
+      Option.iter (fun (value : T.expr) -> if pub then need_open world pos name value.ty) (constant env name);
       []
   | RowTest { name; rows; pos } ->
       if (not (Hashtbl.mem world.program.functions name)) && imported_function env name = None && types_with env name = [] then error pos "there is no function %s to test" name;
@@ -1158,9 +1350,9 @@ let define world names functions ~library definition =
           let expected = expr env result row.expected in
           demand env row.rpos "Eq" result "a test";
           finish env;
-          T.Row { name = Printf.sprintf "%s %s" name (quoted row.label); actual; expected })
+          T.Row { name = Printf.sprintf "%s %s%s" name (quoted row.label) (in_file world); actual; expected })
         rows
-  | BlockTest { name; body; _ } -> [ T.Block { name = quoted name; body = statements env body } ]
+  | BlockTest { name; body; _ } -> [ T.Block { name = quoted name ^ in_file world; body = statements env body } ]
   | Property { name; draws; body; _ } ->
       let draw (name, (typ : typ)) =
         let ty = resolve_in env typ in
@@ -1169,7 +1361,7 @@ let define world names functions ~library definition =
       in
       let draws = List.map draw draws in
       let env = bind env (List.map (fun (name, own, ty) -> (name, (own, ty))) draws) in
-      [ T.Property { name = quoted name; draws; body = statements env body } ]
+      [ T.Property { name = quoted name ^ in_file world; draws; body = statements env body } ]
   | RecordType _ | CaseType _ | Alias _ | Use _ -> []
 
 (* The library, checked: once, however many programs a process looks at. The tests look at hundreds. *)
@@ -1182,7 +1374,10 @@ let library =
       program = new_names ();
       sources = Hashtbl.create 16;
       done_constants = Hashtbl.create 16;
-      open_constants = [];
+      open_constants = ref [];
+      closed = Hashtbl.create 1;
+      file = "";
+      files = Hashtbl.create 1;
       used = Hashtbl.create 4;
       imports = Hashtbl.create 4;
       helpers = false;
@@ -1195,40 +1390,73 @@ let library =
   let library = Parser.program ~library:true "library" Prelude_text.text in
   declare world world.library ~library:true library;
   List.iter (fun d -> ignore (define world world.library functions ~library:true d)) library;
-  (match check_effects functions ~library:true library [] [] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
+  (match check_effects functions (uses_of world ~library:true library) [] [] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (world, functions))
 
-(* All mistakes, one for each definition. *)
-let program ?(helpers = false) definitions =
+(* One file: report for report.tes, or "" for the one that the compiler was given. *)
+type source = { name : string; definitions : definition list }
+
+(* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
+   mistakes, one for each definition. *)
+let program ?(helpers = false) ~file sources =
   let checked, functions = Lazy.force library in
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
   let functions = Hashtbl.copy functions in
-  let world =
+  let shared =
     {
       table = Hashtbl.copy checked.table;
       library = checked.library;
-      program = new_names ();
       sources = Hashtbl.copy checked.sources;
       done_constants = Hashtbl.copy checked.done_constants;
-      open_constants = [];
+      open_constants = ref [];
+      closed = Hashtbl.create 16;
+      file = "";
+      program = new_names ();
+      files = Hashtbl.create 4;
       used = Hashtbl.create 4;
       imports = Hashtbl.create 4;
       helpers;
     }
   in
-  declare world world.program ~library:false definitions;
   let mistakes = ref [] in
+  let note (pos, message) = if not (List.mem (pos, message) !mistakes) then mistakes := (pos, message) :: !mistakes in
+  let others = Hashtbl.create 16 in
+  let failed = Hashtbl.create 4 in
+  let one source =
+    let world =
+      { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4 }
+    in
+    let on_failed = function Use { path = [ "self"; m ]; _ } -> Hashtbl.mem failed m | _ -> false in
+    (* Nothing is known of what a file with a mistake in its names offers, so nothing is said about those that use it. *)
+    let known = not (List.exists on_failed source.definitions) in
+    match if known then declare ~others world world.program ~library:false source.definitions with
+    | () when known ->
+        Hashtbl.replace others source.name world;
+        Some (world, source.definitions)
+    | () ->
+        Hashtbl.replace failed source.name ();
+        None
+    | exception Mistake (pos, message) ->
+        Hashtbl.replace failed source.name ();
+        note (pos, message);
+        None
+  in
+  let all = List.filter_map one sources in
   let tests =
     List.concat_map
-      (fun d ->
-        try define world world.program functions ~library:false d
-        with Mistake (pos, message) ->
-          world.open_constants <- [];
-          if not (List.mem (pos, message) !mistakes) then mistakes := (pos, message) :: !mistakes;
-          [])
-      definitions
+      (fun (world, definitions) ->
+        List.concat_map
+          (fun d ->
+            try define world world.program functions ~library:false d
+            with Mistake (pos, message) ->
+              world.open_constants := [];
+              note (pos, message);
+              [])
+          definitions)
+      all
   in
-  if !mistakes = [] then
-    mistakes := List.rev (check_effects functions ~library:false definitions (List.of_seq (Hashtbl.to_seq_values world.done_constants)) tests);
+  if !mistakes = [] then (
+    let uses = List.concat_map (fun (world, definitions) -> uses_of world ~library:false definitions) all in
+    mistakes := List.rev (check_effects functions uses (List.of_seq (Hashtbl.to_seq_values shared.done_constants)) tests));
   if !mistakes <> [] then Error (List.rev !mistakes)
-  else Ok { T.types = world.table; functions; constants = world.done_constants; tests }
+  else Ok { T.types = shared.table; functions; constants = shared.done_constants; tests; file }

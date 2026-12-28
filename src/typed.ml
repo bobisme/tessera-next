@@ -71,4 +71,5 @@ type program = {
   functions : (string, func) Hashtbl.t;
   constants : (string, expr) Hashtbl.t;
   tests : test list;
+  file : string; (* the one that the compiler was given, as in the positions *)
 }

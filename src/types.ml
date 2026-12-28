@@ -43,7 +43,26 @@ let rec substitute vars ty =
   | Unknown _ as ty -> ty
 
 (* A type of the program with the name of one of the library is another type. Inside of the compiler it has a ' behind it. *)
-let plain name = String.concat "" (String.split_on_char '\'' name)
+let without_mark name = String.concat "" (String.split_on_char '\'' name)
+
+(* What stands in report.tes is report/Row inside of the compiler, so two files can use the same name. In the file that the
+   compiler was given it is Row alone. *)
+let split_file name =
+  match String.index_opt name '/' with
+  | Some i -> (String.sub name 0 i, String.sub name (i + 1) (String.length name - i - 1))
+  | None -> ("", name)
+
+(* The name as its own file writes it. There can be several in it, as in (moves/Problem | IOError). *)
+let plain name =
+  let rec last_letter part i = if i > 0 && Lexer.is_name part.[i - 1] then last_letter part (i - 1) else i in
+  let rec go = function
+    | part :: (_ :: _ as rest) -> String.sub part 0 (last_letter part (String.length part)) :: go rest
+    | rest -> rest
+  in
+  String.concat "" (go (String.split_on_char '/' (without_mark name)))
+
+(* report.Row *)
+let with_file name = String.map (fun c -> if c = '/' then '.' else c) (without_mark name)
 
 (* (IOError | Problem) is a type of the table with a case for each of them, which holds the error. The program never sees these
    cases: the type checker puts errors in and looks through. *)

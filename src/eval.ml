@@ -31,8 +31,7 @@ type env = { program : program; vars : (string * ty) list; locals : value Names.
 
 let stop format = Printf.ksprintf (fun message -> raise (Stop message)) format
 
-let place (pos : Syntax.pos) =
-  if pos.file = "library" then Printf.sprintf "in the library, line %d: " pos.line else Printf.sprintf "line %d: " pos.line
+let place (program : program) pos = Syntax.place ~main:program.file pos
 
 let truth b = I (if b then 1L else 0L)
 let int = function I n -> n | _ -> failwith "expected an I64"
@@ -43,8 +42,8 @@ let apply f arguments = match f with Func f -> f arguments | _ -> failwith "expe
 
 (* ---- numbers ---- *)
 
-let arithmetic pos op a b =
-  let too_large sign = stop "%s%Ld %s %Ld does not fit into 64 bits" (place pos) a sign b in
+let arithmetic program pos op a b =
+  let too_large sign = stop "%s%Ld %s %Ld does not fit into 64 bits" (place program pos) a sign b in
   let open Int64 in
   match (op : Syntax.arithmetic) with
   | Add ->
@@ -58,16 +57,16 @@ let arithmetic pos op a b =
       if a <> 0L && ((a = -1L && b = min_int) || (b = -1L && a = min_int) || div r a <> b) then too_large "×" else r
   | Div | FloorDiv -> failwith "handled elsewhere"
 
-let float_arithmetic pos op a b =
+let float_arithmetic program pos op a b =
   let r =
     match (op : Syntax.arithmetic) with
     | Add -> a +. b
     | Sub -> a -. b
     | Mul -> a *. b
-    | Div -> if b = 0.0 then stop "%sdivision by zero" (place pos) else a /. b
+    | Div -> if b = 0.0 then stop "%sdivision by zero" (place program pos) else a /. b
     | FloorDiv -> failwith "handled elsewhere"
   in
-  if Float.is_finite r then r else stop "%sthe result is too large for an F64" (place pos)
+  if Float.is_finite r then r else stop "%sthe result is too large for an F64" (place program pos)
 
 (* As Rust writes it with {:?}: the shortest text that reads back as the same number. *)
 let float_text x =
@@ -275,7 +274,7 @@ let rec eval env e =
       let xs = items (eval env xs) in
       let i = int (eval env i) in
       if i < 0L || i >= Int64.of_int (Array.length xs) then
-        stop "%sindex %Ld is out of bounds, the length is %d" (place e.pos) i (Array.length xs)
+        stop "%sindex %Ld is out of bounds, the length is %d" (place env.program e.pos) i (Array.length xs)
       else xs.(Int64.to_int i)
   | Call ({ e = Global ((("I64.quotient" | "I64.remainder") as id), _); _ }, arguments) when e.pos.file <> "library" ->
       (* So that a stop names the line of the caller. *)
@@ -315,8 +314,8 @@ let rec eval env e =
       let a = eval env a in
       let b = eval env b in
       match (a, b) with
-      | I a, I b -> I (arithmetic e.pos op a b)
-      | a, b -> F (float_arithmetic e.pos op (float a) (float b)))
+      | I a, I b -> I (arithmetic env.program e.pos op a b)
+      | a, b -> F (float_arithmetic env.program e.pos op (float a) (float b)))
   | Compare (op, a, b) -> (
       let ty = substitute env.vars a.ty in
       let a = eval env a in
@@ -329,7 +328,7 @@ let rec eval env e =
       | Le -> truth (order () <= 0)
       | Gt -> truth (order () > 0)
       | Ge -> truth (order () >= 0))
-  | Negative a -> ( match eval env a with I n -> I (arithmetic e.pos Sub 0L n) | a -> F (-.float a))
+  | Negative a -> ( match eval env a with I n -> I (arithmetic env.program e.pos Sub 0L n) | a -> F (-.float a))
   | ToFloat a -> F (Int64.to_float (int (eval env a)))
   | Try value -> ( match eval env value with C (0, [ value ]) -> value | bad -> raise (Return bad))
 
@@ -370,9 +369,9 @@ and primitive program pos id types arguments =
       else S (Printf.sprintf "%.*f" (Int64.to_int places) x)
   | ("I64.quotient" | "I64.remainder"), [ I a; I b ] ->
       let name = String.sub id 4 (String.length id - 4) in
-      if b = 0L then stop "%sdivision by zero" (place pos)
+      if b = 0L then stop "%sdivision by zero" (place program pos)
       else if name = "quotient" then
-        if b = -1L then I (arithmetic pos Sub 0L a) else I (Int64.div a b)
+        if b = -1L then I (arithmetic program pos Sub 0L a) else I (Int64.div a b)
       else I (if b = -1L then 0L else Int64.rem a b)
   | "Array.length", [ A a ] -> I (Int64.of_int (Array.length a))
   | "Array.withRoom", _ -> A [||]
@@ -492,7 +491,7 @@ let run_tests program =
         let value = eval env value in
         { env with locals = Option.get (fits env.locals pattern value) }
     | Assert (test, pos) ->
-        let failed why = raise (Failed [ Printf.sprintf "line %d: this does not hold%s" pos.line why ]) in
+        let failed why = raise (Failed [ Printf.sprintf "%sthis does not hold%s" (place program pos) why ]) in
         (match test.e with
         | Compare (Eq, a, b) ->
             let left = eval env a in
