@@ -234,4 +234,4 @@ let () =
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder;
   Printf.printf "random programs: %d of %d agree, %d functions each\n" (count - !failed) count size;
-  if !failed > 0 then exit 1
+  if !failed > 0 || (count <= 60 && not (Build.within_limit "random programs" 15.0)) then exit 1

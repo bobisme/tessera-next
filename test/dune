@@ -2,6 +2,8 @@
  (names suite random_programs)
  (libraries tessera unix))
 
+; Two rules, so that they run at the same time.
+
 (rule
  (alias runtest)
  (deps
@@ -14,6 +16,15 @@
   (setenv
    TESSERA_BACKEND
    ../backend/target/release
-   (progn
-    (run ./suite.exe)
-    (run ./random_programs.exe 1 60)))))
+   (run ./suite.exe))))
+
+(rule
+ (alias runtest)
+ (deps
+  ../backend/target/release/tessera-object
+  ../backend/target/release/libtessera_runtime.a)
+ (action
+  (setenv
+   TESSERA_BACKEND
+   ../backend/target/release
+   (run ./random_programs.exe 1 60))))

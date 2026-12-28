@@ -46,6 +46,15 @@ let execute ?(input = "") ?(check = false) program arguments =
   Sys.rmdir folder;
   result
 
+(* All tests together have a limit, so that they stay quick: change something, run everything. It counts the work of the
+   processor, since the time on the clock depends on what else the machine does. If this fails, make tests cheaper or the
+   compiler quicker. Do not raise the limit without Bob. *)
+let within_limit name seconds =
+  let t = Unix.times () in
+  let used = t.tms_utime +. t.tms_stime +. t.tms_cutime +. t.tms_cstime in
+  if used > seconds then Printf.printf "%s: %.1f s of CPU, more than the limit of %.0f s\n" name used seconds;
+  used <= seconds
+
 let must what program arguments =
   let result = execute program arguments in
   if result.code <> 0 then raise (Failed (Printf.sprintf "%s failed:\n%s%s" what result.out result.err))

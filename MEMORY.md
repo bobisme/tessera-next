@@ -29,3 +29,36 @@ If 1 to 3 cannot be reached, that goes to Bob before anything else is built.
 - **One word in front of each object:** 32 bits for the count, 32 for the layout (what kind, which words are references). So one function
   can free everything.
 - One thread only. Tasks will need an answer of their own.
+
+# Result, 2026-12-28
+
+All four marks are passed. Built from 0:54 to 1:30 by the agent that also set the marks (tessera-6rf); nobody else has reviewed it.
+
+| Mark | Today's Tessera | This one |
+|---|---|---|
+| Memory, 200 birds | 322 MB | **205 MB** |
+| Memory, 100,000 birds | 352 MB | **228 MB** |
+| Speed, 200 birds | 0.379 s | **0.219 s** |
+| Speed, 100,000 birds | 0.584 s | **0.516 s** |
+| Leaks, use after freeing | | none in 60 + 4,000 random programs with 40 functions each, 107 checks |
+| One line changed, all tests | | **1.19 s** (45 edits, slowest 1.25 s) |
+
+A million lines, medians of 21 runs each in turns, same output, one core, `python3 bench/birds.py 21`. Reading the input as JSON costs today's Tessera
+about 0.04 s of its time. Without that the second input is nearly a draw.
+
+Of 22 mistakes planted into the counting, the machine code and the runtime, all are found. At first it was 18, three of them only by a warning of
+the OCaml compiler; four tests in `test/memory.tes` and pairs in the random programs came from that.
+
+## What came out differently
+
+- **`Dict` is a flat table** and no tree any more. The tree took 0.76 s on the second input. The price: whoever keeps an old `Dict` and goes on with
+  a new one pays for a copy of the whole at each insert, not only for a few branches. Roc and Lean chose the same.
+- Large memory pages took a tenth to a sixth off. They cost up to 8 MB more than needed once a program uses more than 256 KB.
+
+## What it does not show
+
+- One program, one machine. Programs with many small functions or deep recursion were not measured.
+- Small functions are still called and not written in place, and every array is two objects. Both cost time that can be won back.
+- An array that shows a small part of a large one copies it, a larger part keeps the whole alive.
+- One thread only. Tasks need an answer: counts that several cores may change at once are slower.
+- A count has 32 bits: more than four billion holders of one object would be a mistake that nobody notices. That takes 32 GB of memory.

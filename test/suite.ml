@@ -154,4 +154,4 @@ let () =
   collect ();
   remove folder;
   Printf.printf "suite: %d checks passed, %d failed\n" !passed !failures;
-  if !failures > 0 then exit 1
+  if !failures > 0 || not (Build.within_limit "suite" 5.0) then exit 1

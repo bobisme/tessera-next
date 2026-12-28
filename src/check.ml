@@ -699,6 +699,8 @@ let declare world names ~library definitions =
     (function
       | RecordType { name; params; fields; pos } ->
           let fields = List.map (fun (field, typ) -> once ("field of " ^ name) field pos; (field, known params pos (resolve typ))) fields in
+          (* The layout of an object describes 64 words; one is for the number of a case. *)
+          if List.length fields > 63 then error pos "a record can have 63 fields; put some of them into a record of their own";
           Hashtbl.replace world.table name { params; shape = Types.Record fields }
       | CaseType { name; params; cases; _ } ->
           let one tag (c : variants) =
