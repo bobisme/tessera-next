@@ -18,11 +18,13 @@ type numbers = {
 let numbers kinds = { kinds; sizes = Hashtbl.create 64; functions = Hashtbl.create 64; function_list = []; data = Hashtbl.create 64; data_list = [] }
 
 let function_number n kind name =
-  match Hashtbl.find_opt n.functions name with
+  (* A program may have a function that is called like one of the runtime. *)
+  let key = kind ^ " " ^ name in
+  match Hashtbl.find_opt n.functions key with
   | Some i -> i
   | None ->
       let i = Hashtbl.length n.functions in
-      Hashtbl.replace n.functions name i;
+      Hashtbl.replace n.functions key i;
       (* The number keeps it unique; the name is for perf and gdb. *)
       let symbol = if kind = "local" then Printf.sprintf "%s#%d" (String.map (fun c -> if c = ' ' then '_' else c) name) i else name in
       n.function_list <- Printf.sprintf "function %s %s" kind symbol :: n.function_list;
@@ -100,12 +102,12 @@ let signature s count convention =
 let function_name s name =
   let i = function_number s.n "local" name in
   let signature = signature s (Hashtbl.find s.n.sizes name) "tail" in
-  declare s "fn" name (Printf.sprintf "colocated u0:%d %s" i signature)
+  declare s "fn" ("local " ^ name) (Printf.sprintf "colocated u0:%d %s" i signature)
 
 let runtime_name s name count =
   let i = function_number s.n "import" name in
   let signature = signature s count "system_v" in
-  declare s "fn" name (Printf.sprintf "colocated u0:%d %s" i signature)
+  declare s "fn" ("import " ^ name) (Printf.sprintf "colocated u0:%d %s" i signature)
 
 let address s i = compute s "symbol_value.i64 %s" (declare s "gv" (string_of_int i) (Printf.sprintf "symbol colocated u1:%d" i))
 
@@ -249,7 +251,7 @@ let rec emit s env ~last e =
             None)
           else
             let f = function_name s name in
-            if last && s.self <> "tessera_entry" then (
+            if last && s.self <> Core.entry then (
               line s "return_call %s(%s)" f arguments;
               None)
             else give (compute s "call %s(%s)" f arguments))
@@ -263,15 +265,15 @@ let rec emit s env ~last e =
           let code = compute s "load.i64 notrap aligned %s" (List.hd vs) in
           let signature = signature s (List.length vs) "tail" in
           let arguments = String.concat ", " vs in
-          if last && s.self <> "tessera_entry" then (
+          if last && s.self <> Core.entry then (
             line s "return_call_indirect %s, %s(%s)" signature code arguments;
             None)
           else give (compute s "call_indirect %s, %s(%s)" signature code arguments))
   | Object es -> all es (fun vs -> give (create s (layout_of s es) vs))
-  | Array (es, kind) ->
+  | Array (es, flag) ->
       all es (fun vs ->
           let size = compute s "iconst.i64 %d" (List.length vs) in
-          let references = compute s "iconst.i64 %d" (if kind = Ref then 1 else 0) in
+          let references = compute s "iconst.i64 %d" flag in
           let array = runtime s "array" [ size; references ] in
           if vs <> [] then fill s (compute s "load.i64 notrap aligned %s+8" array) vs;
           give array)
@@ -480,8 +482,8 @@ and stop_numbers s place a sign b why =
   ignore (runtime s "stopNumbers" [ text_data s place; a; text_data s sign; b; text_data s why ])
 
 let func n (f : func) =
-  let entry = f.name = "tessera_entry" in
-  let number = function_number n (if entry then "export" else "local") f.name in
+  let entry = f.name = Core.entry in
+  let number = (if entry then function_number n "export" "tessera_entry" else function_number n "local" f.name) in
   let s =
     { n; self = f.name; value = -1; block = 0; declared = []; out = Buffer.create 1024; cold = Buffer.create 256; loop = "block1" }
   in

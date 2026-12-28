@@ -20,7 +20,7 @@ type exp =
   | Apply of exp * exp list * kind
   | Object of exp list (* its words, one behind the other *)
   | Plain of int (* a case that holds nothing: an object with only the number of the case *)
-  | Array of exp list * kind
+  | Array of exp list * int (* what the runtime has to know of the items: Lower.items_flag *)
   | Join of exp list (* texts, one behind the other *)
   | Tag of exp (* the number of the case *)
   | Length of exp (* of an array or a text *)
@@ -55,6 +55,9 @@ and checked = CAdd | CSub | CMul
 type func = { name : string; params : (int * kind) list; result : kind; body : exp }
 
 let is_ref layout i = Int64.logand (Int64.shift_right_logical layout.refs i) 1L = 1L
+
+(* Where a program starts. No function of a program can have this name. *)
+let entry = "the entry"
 
 (* Stands where a test would be, but the checker has proven that the pattern fits. *)
 let no_test = "this pattern is known to fit"

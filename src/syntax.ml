@@ -81,11 +81,12 @@ type definition =
       result : typ;
       where : (string * typ) list; (* Ord a *)
       body : expr;
+      pub : bool; (* in the library: programs may use it *)
       pos : pos;
     }
   | Constant of { name : string; annotation : typ option; value : expr; pos : pos }
-  | RecordType of { name : string; params : string list; fields : (string * typ) list; pos : pos }
-  | CaseType of { name : string; params : string list; cases : variants list; pos : pos }
+  | RecordType of { name : string; params : string list; fields : (string * typ) list; pub : bool; pos : pos }
+  | CaseType of { name : string; params : string list; cases : variants list; pub : bool; pos : pos }
   | Alias of { name : string; params : string list; target : typ; pos : pos }
   | RowTest of { name : string; rows : row list; pos : pos }
   | BlockTest of { name : string; body : statement list; pos : pos }

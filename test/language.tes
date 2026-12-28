@@ -205,7 +205,7 @@ test "groups in the order of the array"
 
 test "a Dict with many keys"
   numbers ← map(enumerate(Array.repeat(1000, 0)), ((i, _)) ↦ i)
-  all ← fold(numbers, Dict.empty(), (dict, n) ↦ insert(dict, f"key {remainder(n, 500)}", n))
+  all ← fold(numbers, Dict.from([]), (dict, n) ↦ insert(dict, f"key {remainder(n, 500)}", n))
   assert length(all) = 500
   assert get(all, "key 0") = Some(500) ∧ get(all, "key 499") = Some(999) ∧ get(all, "key 500") = None
   assert entries(all)[3] = ("key 3", 503)
@@ -340,3 +340,26 @@ property "a value is equal to itself, whatever it is"
   for value: (Shape, Option (Pair F64 String), Array Bool)
     assert value = value ∧ f"{value}" = f"{value}"
     assert contains(groupBy([value.0], v ↦ f"{v}"), f"{value.0}")
+
+# ---- Dict
+
+test "a Dict is what is in it"
+  one ← Dict.from([("a", 1), ("b", 2)])
+  assert one = Dict.from([("b", 2), ("a", 1)]) ∧ one = insert(Dict.from([("b", 2)]), "a", 1)
+  assert one ≠ Dict.from([("a", 1)]) ∧ one ≠ Dict.from([("a", 1), ("b", 3)]) ∧ one ≠ Dict.from([("a", 1), ("c", 2)])
+  assert Dict.from([("a", [one])]) = Dict.from([("a", [insert(Dict.from([("b", 2)]), "a", 1)])])
+  assert entries(Dict.from([("a", 1), ("b", 2), ("a", 3)])) = [("a", 3), ("b", 2)]
+  assert f"{one}" = "Dict.from([(\"a\", 1), (\"b\", 2)])"
+
+property "a Dict from its entries"
+  for d: Dict String I64
+    assert Dict.from(entries(d)) = d ∧ length(d) = length(entries(d))
+
+# Names like those inside of the compiler and the runtime.
+tes_new(n: I64, m: I64) → I64 ← n - m
+tes_free(n: I64) → I64 ← n + 1
+tessera_entry(n: I64) → I64 ← n + 2
+main(input: String) → String ← f"{input}{tes_new(5, 3)}"
+
+test "names are free"
+  assert f"{tes_new(5, 3)}{tes_free(1)}{tessera_entry(1)}{main("x")}" = "223x2"

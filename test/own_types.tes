@@ -1,0 +1,15 @@
+# Types of one's own with names of the library. The library goes on with its own ones.
+
+type Dict k v ← ⟨pairs: Array (k, v), size: I64⟩
+type Option a ← Nothing | Just(a) | Some(a)
+type DictEntry ← ⟨a: I64⟩
+type Descending ← Up | Down
+
+test "both work side by side"
+  mine: Dict String I64 ← ⟨pairs: [("a", 1)], size: 1⟩
+  assert mine.size = 1 ∧ f"{mine}" = "⟨pairs: [(\"a\", 1)], size: 1⟩"
+  groups ← groupBy([1, 2, 3, 4], n ↦ remainder(n, 2))
+  assert entries(groups) = [(1, [1, 3]), (0, [2, 4])] ∧ 1 ∈ groups
+  assert sortBy([1, 3, 2], n ↦ descending(n)) = [3, 2, 1]
+  own: Option I64 ← Some(5)
+  assert f"{own}{Just(1)}{Down}" = "Some(5)Just(1)Down"

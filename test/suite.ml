@@ -18,9 +18,9 @@ let remove folder =
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder
 
-let mistakes file text =
+let mistakes ?helpers file text =
   let show (pos : Syntax.pos) message = Printf.sprintf "%d:%d: %s" pos.line pos.col message in
-  match Check.program (Parser.program file text) with
+  match Check.program ?helpers (Parser.program file text) with
   | Ok program -> Ok program
   | Error found -> Error (String.concat "\n" (List.map (fun (pos, message) -> show pos message) found))
   | exception Syntax.Mistake (pos, message) -> Error (show pos message)
@@ -71,8 +71,8 @@ let all show outcomes = String.concat "\n" (List.map show outcomes)
 
 (* ---- programs with tests ---- *)
 
-let test_file path ~wanted =
-  match mistakes path (Build.read_file path) with
+let test_file ?helpers path ~wanted =
+  match mistakes ?helpers path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
       evaluated (fun () -> [ Eval.run_tests program ]) (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
@@ -139,7 +139,7 @@ let refused () =
     (fun (name, program, wanted) ->
       let got = match mistakes "p.tes" program with Ok _ -> "good" | Error found -> found in
       check ("refused: " ^ name) ~got ~wanted)
-    (read_list "refused.txt" ~size:54)
+    (read_list "refused.txt" ~size:60)
 
 let stops () =
   List.iter
@@ -193,13 +193,29 @@ let command () =
   tessera [ "test"; "failing.tes" ] ~wanted:failing;
   check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2"
 
+(* Too much for the evaluator. If an append copied the list each time, the limit of time would end it. *)
+let large () =
+  let text =
+    "grouped(n: I64, d: Dict String (Array String)) → Dict String (Array String) ←\n\
+    \   if n = 0 then d else grouped(n - 1, insert(d, \"a\", [..getOr(get(d, \"a\"), []), \"x\"]))\n\
+     main(input: String) → String ← f\"{length(getOr(grouped(300000, Dict.from([]))[\"a\"], []))}\"\n"
+  in
+  match mistakes "large.tes" text with
+  | Error found -> check "an append to a list that a Dict still holds" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      native (Lower.run program) [ "" ] (fun o ->
+          check "an append to a list that a Dict still holds does not copy it" ~got:(all show o) ~wanted:"300000(code 0)")
+
 let () =
   refused ();
+  large ();
   command ();
   guide ();
   stops ();
-  test_file "language.tes" ~wanted:"76 tests, 0 failed\n(code 0)";
+  test_file "language.tes" ~wanted:"79 tests, 0 failed\n(code 0)";
   test_file "memory.tes" ~wanted:"28 tests, 0 failed\n(code 0)";
+  test_file ~helpers:true "library.tes" ~wanted:"1 tests, 0 failed\n(code 0)";
+  test_file "own_types.tes" ~wanted:"1 tests, 0 failed\n(code 0)";
   test_file "../programs/birds/program.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
   test_file "failing.tes" ~wanted:failing;
   run_file "../programs/birds/program.tes" birds_cases;

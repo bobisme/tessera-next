@@ -39,6 +39,8 @@ has the order.
 - **Nobody approves their own work.** Another agent reads the change against the guide, tries to break it, and writes on the bone what
   it tried and found. A fresh subagent will do. Then merge, **from the main checkout**, where the lock is:
   `flock -w 60 .bones/lock maw ws merge NAME --into default --destroy --message "..."` (the lock keeps `bn` from writing meanwhile).
+- When a program of the list runs, a fresh agent attacks the compiler before the next one starts, as in `notes/attack-1`. The first attack
+  found 26 mistakes that the tests had missed.
 - Measure before you claim, and say what a measurement does not show. `bench/` has the two that matter.
 - American spelling. Short sentences. Comments say why, not what.
 

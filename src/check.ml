@@ -22,6 +22,9 @@ type names = {
   functions : (string, signature) Hashtbl.t;
   cases : (string, case) Hashtbl.t;
   constants : (string, unit) Hashtbl.t;
+  types : (string, string) Hashtbl.t; (* as it is written, and as it stands in the table *)
+  aliases : (string, string list * typ) Hashtbl.t;
+  hidden : (string, unit) Hashtbl.t; (* functions, cases and types of the library that programs do not see *)
 }
 
 type world = {
@@ -31,6 +34,7 @@ type world = {
   sources : (string, typ option * expr * pos * bool) Hashtbl.t; (* constants, checked when somebody asks *)
   done_constants : (string, T.expr) Hashtbl.t;
   mutable open_constants : string list;
+  helpers : bool; (* for tests of the library itself: nothing is hidden *)
 }
 
 type env = {
@@ -57,27 +61,39 @@ let rename name =
 
 (* ---- types as they are written ---- *)
 
-let rec resolve world aliases (typ : typ) =
+let basic = [ ("I64", 0); ("F64", 0); ("Bool", 0); ("Rune", 0); ("String", 0); ("Unit", 0); ("Array", 1) ]
+
+let is_hidden world ~library what name = (not library) && (not world.helpers) && Hashtbl.mem world.library.hidden (what ^ " " ^ name)
+
+let rec resolve world ~library (typ : typ) =
+  let resolve = resolve world ~library in
+  let own = if library then world.library else world.program in
   match typ.t with
   | TTuple [] -> unit
-  | TTuple parts -> Tuple (List.map (resolve world aliases) parts)
-  | TFun (params, result) -> Fun (List.map (resolve world aliases) params, resolve world aliases result)
+  | TTuple parts -> Tuple (List.map resolve parts)
+  | TFun (params, result) -> Fun (List.map resolve params, resolve result)
   | TName (name, []) when Lexer.is_lower name.[0] -> Var name
   | TName (name, parts) -> (
-      let parts = List.map (resolve world aliases) parts in
+      let parts = List.map resolve parts in
       let check params =
         if List.length params <> List.length parts then
           error typ.tpos "%s takes %d types, not %d" name (List.length params) (List.length parts)
       in
-      match Hashtbl.find_opt aliases name with
+      match Hashtbl.find_opt own.aliases name with
       | Some (params, target) ->
           check params;
-          substitute (List.combine params parts) (resolve world aliases target)
+          substitute (List.combine params parts) (resolve target)
       | None -> (
-          match Hashtbl.find_opt world.table name with
-          | Some { params; _ } ->
-              check params;
-              Con (name, parts)
+          let key =
+            match Hashtbl.find_opt own.types name with
+            | Some key -> Some key
+            | None when is_hidden world ~library "type" name -> None
+            | None -> if List.mem_assoc name basic || Hashtbl.mem world.library.types name then Some name else None
+          in
+          match key with
+          | Some key ->
+              check (Hashtbl.find world.table key).params;
+              Con (key, parts)
           | None -> error typ.tpos "there is no type %s" name))
 
 let rec variables ty =
@@ -94,6 +110,7 @@ let distinct names = List.fold_left (fun seen name -> if List.mem name seen then
 let mismatch pos want got =
   let hint =
     match (look want, look got) with
+    | _ when show want = show got -> "; one of them is the type of this name in the library, the other one that of this program"
     | Con ("F64", _), Con ("I64", _) -> "; write F64.from(...)"
     | Con ("I64", _), Con ("F64", _) -> "; choose round, floor, ceiling or truncate"
     | _, Con (("Result" | "Option") as name, _) when (match look want with Con (other, _) -> other <> name | _ -> true) ->
@@ -111,15 +128,23 @@ let demand env pos group ty why =
         | Var name -> error pos "%s needs 'where %s %s' in the signature" why group name
         | _ -> error pos "%s does not work for %s" why (show ty))
 
-let find env pick name =
-  match if env.in_library then None else Hashtbl.find_opt (pick env.world.program) name with
-  | Some found -> Some found
-  | None -> Hashtbl.find_opt (pick env.world.library) name
-
 let find_case env pos name =
-  match find env (fun names -> names.cases) name with
-  | Some case -> case
-  | None -> error pos "there is no case %s" name
+  let hidden = is_hidden env.world ~library:env.in_library "case" name in
+  match
+    ( (if env.in_library then None else Hashtbl.find_opt env.world.program.cases name),
+      if hidden then None else Hashtbl.find_opt env.world.library.cases name )
+  with
+  | Some case, _ | None, Some case -> case
+  | None, None -> error pos "there is no case %s" name
+
+let library_function env id =
+  if is_hidden env.world ~library:env.in_library "function" id then None else Hashtbl.find_opt env.world.library.functions id
+
+(* What this side may know of a type: programs do not see the fields of a record of the library. *)
+let seen_shape env name parts =
+  match shape env.world.table name parts with
+  | Types.Record _ when (not env.in_library) && (not env.world.helpers) && Hashtbl.mem env.world.library.types name -> Basic
+  | shape -> shape
 
 (* sort for Array.sort *)
 let short id = match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id
@@ -130,6 +155,7 @@ let instantiate names = List.map (fun name -> (name, fresh ())) names
 let types_with env name =
   Hashtbl.fold
     (fun full _ found ->
+      if library_function env full = None then found else
       match String.index_opt full '.' with
       | Some i when i > 0 && String.sub full (i + 1) (String.length full - i - 1) = name -> String.sub full 0 i :: found
       | _ -> found)
@@ -210,10 +236,10 @@ let rec pattern env ?(sure = false) ?free ty (p : pattern) : T.pattern * (string
   | PRecord fields -> (
       match look ty with
       | Con (name, parts) -> (
-          match shape env.world.table name parts with
+          match seen_shape env name parts with
           | Record wanted ->
               List.iter
-                (fun (field, _) -> if not (List.mem_assoc field wanted) then error p.ppos "%s has no field %s" name field)
+                (fun (field, _) -> if not (List.mem_assoc field wanted) then error p.ppos "%s has no field %s" (plain name) field)
                 fields;
               let inner =
                 List.map
@@ -273,7 +299,7 @@ let rec expr env want (e : expr) : T.expr =
   | Name name -> value env want e name
   | Member (typ, name) -> (
       let full = typ ^ "." ^ name in
-      match Hashtbl.find_opt env.world.library.functions full with
+      match library_function env full with
       | Some f -> as_value env want e.pos f
       | None -> error e.pos "there is no %s" full)
   | Call (f, arguments) -> call env want e f arguments
@@ -281,12 +307,12 @@ let rec expr env want (e : expr) : T.expr =
       let value = expr env (fresh ()) value in
       match look value.ty with
       | Con (type_name, parts) -> (
-          match shape env.world.table type_name parts with
+          match seen_shape env type_name parts with
           | Record fields -> (
               match List.find_index (fun (field, _) -> field = name) fields with
               | Some i -> is (snd (List.nth fields i)) (T.Part (value, i))
               | None ->
-                  error e.pos "%s has no field %s, only %s" type_name name (String.concat ", " (List.map fst fields)))
+                  error e.pos "%s has no field %s, only %s" (plain type_name) name (String.concat ", " (List.map fst fields)))
           | _ -> error e.pos "%s has no fields; a function is called as %s(value)" (show value.ty) name)
       | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one" name
       | _ -> error e.pos "%s has no field %s" (show value.ty) name)
@@ -368,7 +394,7 @@ let rec expr env want (e : expr) : T.expr =
   | In (item, all) -> (
       let all = expr env (fresh ()) all in
       match look all.ty with
-      | Con (name, _) when Hashtbl.mem env.world.library.functions (name ^ ".contains") ->
+      | Con (name, _) when library_function env (name ^ ".contains") <> None ->
           (* The item comes first in the program, so it is worked out first. *)
           let ty = fresh () in
           let own = rename "item" in
@@ -397,7 +423,7 @@ let rec expr env want (e : expr) : T.expr =
           make want (T.Try value))
   | Primitive -> error e.pos "a lone ? is the whole body of a function"
 
-and resolve_in env typ = resolve env.world (Hashtbl.create 1) typ
+and resolve_in env typ = resolve env.world ~library:env.in_library typ
 
 and binding env (b : binding) =
   let ty = match b.annotation with Some typ -> resolve_in env typ | None -> fresh () in
@@ -473,9 +499,8 @@ and choose env name first =
   match own with
   | Some f when fits f -> Some f
   | _ -> (
-      let library = env.world.library.functions in
-      let of_type = Option.bind head (fun head -> Hashtbl.find_opt library (head ^ "." ^ name)) in
-      match (of_type, Hashtbl.find_opt library ("." ^ name)) with
+      let of_type = Option.bind head (fun head -> library_function env (head ^ "." ^ name)) in
+      match (of_type, library_function env ("." ^ name)) with
       | Some f, _ | None, Some f -> Some f
       | None, None -> own)
 
@@ -544,7 +569,7 @@ and call env want e f arguments =
       match (arguments, own) with
       | _, Some f when types_with env name = [] || arguments = [] -> apply env want e.pos f (List.map (fun a -> `Open a) arguments)
       | [], _ -> (
-          match Hashtbl.find_opt env.world.library.functions ("." ^ name) with
+          match library_function env ("." ^ name) with
           | Some f -> apply env want e.pos f []
           | None -> unknown_function env f.pos name (fresh ()))
       | first :: others, _ -> (
@@ -569,7 +594,7 @@ and is_function_local env name =
   | None -> false
 
 and library_call env want pos full arguments =
-  match Hashtbl.find_opt env.world.library.functions full with
+  match library_function env full with
   | Some f -> apply env want pos f arguments
   | None -> error pos "there is no %s" full
 
@@ -616,7 +641,7 @@ and record env want e base fields =
         (* No hint at all: the one record type with these fields. *)
         let mine = List.sort compare (List.map fst fields) in
         let fits name (d : declared) found =
-          match d.shape with
+          match if seen_shape env name (List.map (fun _ -> fresh ()) d.params) = Basic then Basic else d.shape with
           | Types.Record wanted when List.sort compare (List.map fst wanted) = mine -> (name, d) :: found
           | _ -> found
         in
@@ -624,14 +649,14 @@ and record env want e base fields =
         | [ (name, d) ] -> Con (name, List.map (fun _ -> fresh ()) d.params)
         | [] -> error e.pos "no record type has just these fields"
         | several ->
-            error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map fst several))))
+            error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map (fun (name, _) -> plain name) several))))
   in
   expect e.pos want ty;
   match look ty with
   | Con (name, parts) -> (
-      match shape env.world.table name parts with
+      match seen_shape env name parts with
       | Types.Record wanted ->
-          List.iter (fun (field, (value : expr)) -> if not (List.mem_assoc field wanted) then error value.pos "%s has no field %s" name field) fields;
+          List.iter (fun (field, (value : expr)) -> if not (List.mem_assoc field wanted) then error value.pos "%s has no field %s" (plain name) field) fields;
           (* Worked out in the order in which they are written, then put into the order of the type. *)
           let values = List.map (fun (field, value) -> (field, rename field, expr env (List.assoc field wanted) value)) fields in
           let copied = rename "old" in
@@ -641,7 +666,7 @@ and record env want e base fields =
             | None -> (
                 match base with
                 | Some (pos, base) -> { T.e = T.Part ({ base with T.e = T.Local copied }, i); ty; pos }
-                | None -> error e.pos "the field %s of %s is missing" field name)
+                | None -> error e.pos "the field %s of %s is missing" field (plain name))
           in
           let product = { T.e = T.Product (List.mapi part wanted); ty; pos = e.pos } in
           let bind own (value : T.expr) body = { body with T.e = T.Let ({ T.p = T.PName own; pty = value.ty }, value, body) } in
@@ -673,51 +698,66 @@ and constant env name =
 
 (* ---- definitions ---- *)
 
-let basic = [ ("I64", 0); ("F64", 0); ("Bool", 0); ("Rune", 0); ("String", 0); ("Unit", 0); ("Array", 1) ]
-let new_names () = { functions = Hashtbl.create 64; cases = Hashtbl.create 16; constants = Hashtbl.create 16 }
+let new_names () =
+  {
+    functions = Hashtbl.create 64;
+    cases = Hashtbl.create 16;
+    constants = Hashtbl.create 16;
+    types = Hashtbl.create 16;
+    aliases = Hashtbl.create 8;
+    hidden = Hashtbl.create 64;
+  }
 
 (* Types first, then signatures, then bodies, so that the order of definitions does not matter. *)
 let declare world names ~library definitions =
-  let aliases = Hashtbl.create 8 in
+  let hide what pub name = if library && not pub then Hashtbl.replace names.hidden (what ^ " " ^ name) () in
   let seen = Hashtbl.create 16 in
   let once what name pos =
     if Hashtbl.mem seen (what, name) then error pos "%s is defined twice" name;
     Hashtbl.add seen (what, name) ()
   in
-  let add_type name params pos =
+  let new_type name pos =
     once "type" name pos;
-    if List.mem_assoc name basic then error pos "%s is built in" name;
-    Hashtbl.replace world.table name { params; shape = Basic }
+    if List.mem_assoc name basic then error pos "%s is built in" name
   in
+  let add_type name params pub pos =
+    new_type name pos;
+    hide "type" pub name;
+    let key = if (not library) && Hashtbl.mem world.library.types name then name ^ "'" else name in
+    Hashtbl.replace names.types name key;
+    Hashtbl.replace world.table key { params; shape = Basic }
+  in
+  let key name = Hashtbl.find names.types name in
   List.iter
     (function
-      | RecordType { name; params; pos; _ } | CaseType { name; params; pos; _ } -> add_type name params pos
+      | RecordType { name; params; pub; pos; _ } | CaseType { name; params; pub; pos; _ } -> add_type name params pub pos
       | Alias { name; params; target; pos } ->
-          once "type" name pos;
-          Hashtbl.replace aliases name (params, target)
+          new_type name pos;
+          Hashtbl.replace names.aliases name (params, target)
       | _ -> ())
     definitions;
-  let resolve = resolve world aliases in
+  let resolve = resolve world ~library in
   let known params pos ty =
     List.iter (fun var -> if not (List.mem var params) then error pos "the type %s is not known here" var) (variables ty);
     ty
   in
   List.iter
     (function
-      | RecordType { name; params; fields; pos } ->
+      | RecordType { name; params; fields; pos; _ } ->
           let fields = List.map (fun (field, typ) -> once ("field of " ^ name) field pos; (field, known params pos (resolve typ))) fields in
           (* The layout of an object describes 64 words; one is for the number of a case. *)
           if List.length fields > 63 then error pos "a record can have 63 fields; put some of them into a record of their own";
-          Hashtbl.replace world.table name { params; shape = Types.Record fields }
-      | CaseType { name; params; cases; _ } ->
+          Hashtbl.replace world.table (key name) { params; shape = Types.Record fields }
+      | CaseType { name; params; cases; pub; _ } ->
           let one tag (c : variants) =
             once "case" c.case c.cpos;
+            hide "case" pub c.case;
             let parts = List.map (fun typ -> known params c.cpos (resolve typ)) c.parts in
-            Hashtbl.replace names.cases c.case { type_name = name; type_params = params; tag; parts };
+            Hashtbl.replace names.cases c.case { type_name = key name; type_params = params; tag; parts };
             (c.case, parts)
           in
-          Hashtbl.replace world.table name { params; shape = Types.Cases (List.mapi one cases) }
-      | Function { name; params; result; where; pos; _ } ->
+          Hashtbl.replace world.table (key name) { params; shape = Types.Cases (List.mapi one cases) }
+      | Function { name; params; result; where; pub; pos; _ } ->
           once "value" name pos;
           let ptypes = List.map (fun (p : param) -> resolve (Option.get p.ptype)) params in
           let result = resolve result in
@@ -732,6 +772,7 @@ let declare world names ~library definitions =
               where
           in
           let id = if library && not (String.contains name '.') then "." ^ name else name in
+          hide "function" pub id;
           Hashtbl.replace names.functions id { id; tparams; ptypes; result; where }
       | Constant { name; annotation; value; pos } ->
           once "value" name pos;
@@ -796,7 +837,7 @@ let define world names functions ~library definition =
   | RecordType _ | CaseType _ | Alias _ -> []
 
 (* All mistakes, one for each definition. *)
-let program definitions =
+let program ?(helpers = false) definitions =
   let world =
     {
       table = Hashtbl.create 32;
@@ -805,6 +846,7 @@ let program definitions =
       sources = Hashtbl.create 16;
       done_constants = Hashtbl.create 16;
       open_constants = [];
+      helpers;
     }
   in
   List.iter

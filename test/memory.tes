@@ -87,7 +87,7 @@ test "arrays that show a part of others"
   assert [..slice(words, 0, 39), "x"][39] = "x" ∧ words[39] = "w39"
 
 test "a Dict that others still hold"
-  one ← insert(insert(Dict.empty(), "a", ["1"]), "b", ["2"])
+  one ← insert(insert(Dict.from([]), "a", ["1"]), "b", ["2"])
   two ← insert(one, "a", ["3"])
   three ← insert(two, "c", ["4"])
   assert one["a"] = Some(["1"]) ∧ two["a"] = Some(["3"]) ∧ two["b"] = Some(["2"])
@@ -131,12 +131,6 @@ test either
   "first": (Some(f"{1}"), None) ⇒ ["1"]
   "late": (Some(f"{1}"), Some([f"{3}"])) ⇒ ["3", "Some(\"1\")"]
   "none": (None, None) ⇒ []
-
-test "another item in the place of an old one"
-  words ← [f"{1}", f"{2}"]
-  assert Array.put(words, 0, f"{3}") = ["3", "2"] ∧ words = ["1", "2"]
-  assert Array.put(map([1, 2], n ↦ f"{n}"), 1, "x") = ["1", "x"]
-  assert Array.exchange(words, 1, f"{4}") = ("2", ["1", "4"]) ∧ words = ["1", "2"]
 
 early(words: Array String) → Result String String ←
   first ← if length(words) > 0 then Ok(f"{words[0]}.") else Err("empty")
@@ -222,3 +216,10 @@ test "functions of one's own with the names of built-in ones"
   assert f"{[Some(1)]}{show([Some(1)])}" = "[Some(1)]mine"
   assert [Some(1)] = [Some(1)] ∧ ¬equal([Some(1)], [Some(1)]) ∧ hash((1, 2)) = 1
   assert length(groupBy([(1, 2), (1, 2)], x ↦ x)) = 1
+
+test "a list that a Dict holds, and one that went on from it"
+  one ← Dict.from([("a", [f"{1}"])])
+  list ← getOr(one["a"], [])
+  two ← [..list, f"{2}"]
+  three ← [..list, f"{3}"]
+  assert two = ["1", "2"] ∧ three = ["1", "3"] ∧ one["a"] = Some(["1"])

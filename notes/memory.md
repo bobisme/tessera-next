@@ -24,10 +24,10 @@ If 1 to 3 cannot be reached, that goes to Bob before anything else is built.
   counting. A function that only looks at a value borrows it.
 - **In place.** If nobody else holds an object, its memory is used again for the next one of the same size, so `⟨..state, n: 1⟩` changes a
   record where it stands, though nobody can see that.
-- **Arrays** are a view (length, first item) of a buffer with room behind it. An append goes in place if nobody else holds the array and
-  its buffer. Numbers also use the free room behind the items of others. References do not: the new item could hold this very buffer,
-  and that would be a circle, which is never freed (found on 2026-12-28, `attack-1`). So `insert(d, k, [..getOr(get(d, k), []), x])` copies
-  the array each time while `d` holds it. A narrower rule is planned: copy only if the type of the items can reach such an array.
+- **Arrays** are a view (length, first item) of a buffer with room behind it. An append goes in place whenever the room behind the
+  view is free, also if others hold the array: `insert(d, k, [..getOr(get(d, k), []), x])` does not copy the old list. One exception: if
+  an item could hold the very array it is put into, that would be a circle, which is never freed. That needs an item whose type
+  reaches an array of its own type, or a function. There an append copies unless nobody else holds the array.
 - **One word in front of each object:** 32 bits for the count, 32 for the layout (what kind, which words are references). So one function
   can free everything.
 - One thread only. Tasks will need an answer of their own.

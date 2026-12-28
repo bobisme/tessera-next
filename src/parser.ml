@@ -481,7 +481,7 @@ and signature p =
 
 let left_out = [ "opaque"; "use"; "group"; "replaced"; "deprecated" ]
 
-let type_definition p at =
+let type_definition p ~pub at =
   let name = upper p "the name of a type" in
   let rec go params = match peek p with LOWER a -> advance p; go (a :: params) | _ -> List.rev params in
   let params = go [] in
@@ -492,7 +492,7 @@ let type_definition p at =
       expect p ":";
       (field, typ p)
     in
-    RecordType { name; params; fields = brackets p "⟩" field; pos = at }
+    RecordType { name; params; fields = brackets p "⟩" field; pub; pos = at }
   else
     match (peek p, p.tokens.(p.i + 1).token) with
     | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ -> Alias { name; params; target = typ p; pos = at }
@@ -505,7 +505,7 @@ let type_definition p at =
           let cases = { case; parts; cpos } :: cases in
           if accept p "|" then go cases else List.rev cases
         in
-        CaseType { name; params; cases = go []; pos = at }
+        CaseType { name; params; cases = go []; pub; pos = at }
 
 let where p =
   if peek p = LOWER "where" then (
@@ -567,15 +567,15 @@ let property p at =
   | [ (draws, body) ] -> Property { name; draws; body; pos = at }
   | _ -> error at "a property has one 'for'"
 
-let rec definition p =
+let rec definition ?(pub = false) p =
   let at = pos p in
   match (peek p, p.tokens.(p.i + 1).token) with
-  | LOWER "pub", _ -> advance p; definition p
-  | LOWER "type", UPPER _ -> advance p; type_definition p at
+  | LOWER "pub", _ -> advance p; definition ~pub:true p
+  | LOWER "type", UPPER _ -> advance p; type_definition p ~pub at
   | LOWER "test", (LOWER _ | TEXT _) -> advance p; test p at
   | LOWER "property", TEXT _ -> advance p; property p at
   | LOWER word, (LOWER _ | UPPER _) when List.mem word left_out -> error at "'%s' is not built yet" word
-  | LOWER name, SIGN "(" -> advance p; func p at name
+  | LOWER name, SIGN "(" -> advance p; func p ~pub at name
   | LOWER name, _ ->
       advance p;
       let annotation = if accept p ":" then Some (typ p) else None in
@@ -584,17 +584,17 @@ let rec definition p =
   | UPPER typ, SIGN "." when p.library ->
       advance p;
       advance p;
-      func p at (typ ^ "." ^ lower p "the name of a function")
+      func p ~pub at (typ ^ "." ^ lower p "the name of a function")
   | _ -> fail p "a definition"
 
-and func p at name =
+and func p ~pub at name =
   let params, result = signature p in
   let where = where p in
   (match peek p with
   | LOWER (("uses" | "requires" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not built yet" word
   | _ -> ());
   expect p "←";
-  Function { name; params; result; where; body = block p; pos = at }
+  Function { name; params; result; where; body = block p; pub; pos = at }
 
 let program ?(library = false) file text =
   let p = { tokens = Lexer.read file text; i = 0; indent = 0; from = -1; library } in

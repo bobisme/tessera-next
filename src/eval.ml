@@ -90,12 +90,18 @@ let float_text x =
 let parts_of program ty =
   match look ty with
   | Tuple parts -> `Product (List.map (fun ty -> ("", ty)) parts)
+  | Con ("Dict", [ key; value ]) -> `Dict (key, value)
   | Con (name, arguments) -> (
       match shape program.types name arguments with
       | Record fields -> `Product fields
       | Cases cases -> `Cases (name, cases)
       | Basic -> ( match arguments with [ item ] when name = "Array" -> `Array item | _ -> `Basic name))
   | _ -> `Basic "Unit"
+
+(* The entries of a Dict: key and value. *)
+let pairs = function
+  | P (A entries :: _) -> List.filter_map (function C (_, [ _; key; value ]) -> Some (key, value) | _ -> None) (Array.to_list entries)
+  | _ -> failwith "expected a Dict"
 
 let rec show program ty value =
   match (parts_of program ty, value) with
@@ -105,6 +111,9 @@ let rec show program ty value =
   | _, I n -> Int64.to_string n
   | _, F x -> float_text x
   | _, S s -> Syntax.quoted s
+  | `Dict (k, v), dict ->
+      let one (key, value) = "(" ^ show program k key ^ ", " ^ show program v value ^ ")" in
+      "Dict.from([" ^ String.concat ", " (List.map one (pairs dict)) ^ "])"
   | `Array item, A a -> "[" ^ String.concat ", " (List.map (show program item) (Array.to_list a)) ^ "]"
   | `Product fields, P parts ->
       let named = List.exists (fun (name, _) -> name <> "") fields in
@@ -116,14 +125,19 @@ let rec show program ty value =
       if parts = [] then name else name ^ "(" ^ String.concat ", " (List.map2 (show program) types parts) ^ ")"
   | _ -> failwith "show"
 
-let rec equal a b =
-  match (a, b) with
-  | I a, I b -> a = b
-  | F a, F b -> a = b
-  | S a, S b -> a = b
-  | A a, A b -> Array.length a = Array.length b && Array.for_all2 equal a b
-  | P a, P b -> List.for_all2 equal a b
-  | C (i, a), C (j, b) -> i = j && List.for_all2 equal a b
+let rec equal program ty a b =
+  let all types a b = List.for_all2 (fun ty (a, b) -> equal program ty a b) types (List.combine a b) in
+  match (parts_of program ty, a, b) with
+  | _, I a, I b -> a = b
+  | _, F a, F b -> a = b
+  | _, S a, S b -> a = b
+  | `Dict (k, v), a, b ->
+      let a = pairs a and b = pairs b in
+      let there (key, value) = List.exists (fun (other, found) -> equal program k key other && equal program v value found) b in
+      List.length a = List.length b && List.for_all there a
+  | `Array item, A a, A b -> Array.length a = Array.length b && Array.for_all2 (equal program item) a b
+  | `Product fields, P a, P b -> all (List.map snd fields) a b
+  | `Cases (_, cases), C (i, a), C (j, b) -> i = j && all (snd (List.nth cases i)) a b
   | _ -> failwith "equal"
 
 let rec order program ty a b =
@@ -297,8 +311,8 @@ let rec eval env e =
       let b = eval env b in
       let order () = order env.program ty a b in
       match op with
-      | Eq -> truth (equal a b)
-      | Ne -> truth (not (equal a b))
+      | Eq -> truth (equal env.program ty a b)
+      | Ne -> truth (not (equal env.program ty a b))
       | Lt -> truth (order () < 0)
       | Le -> truth (order () <= 0)
       | Gt -> truth (order () > 0)
@@ -385,6 +399,7 @@ let rec random program ty =
   | `Basic "Rune" -> I (Int64.add 32L (random_below 95L))
   | `Basic "F64" -> F (Int64.to_float (int (random program i64)) /. 8.0)
   | `Basic _ -> I 0L
+  | `Dict (k, v) -> func program "Dict.from" [ k; v ] [ random program (Types.array (Tuple [ k; v ])) ]
   | `Array item -> func program "Array.randomWith" [ item ] [ Func (fun _ -> random program item) ]
   | `Product fields -> P (List.map (fun (_, ty) -> random program ty) fields)
   | `Cases (_, cases) ->
@@ -418,7 +433,7 @@ let run_tests program =
         | Compare (Eq, a, b) ->
             let left = eval env a in
             let right = eval env b in
-            if not (equal left right) then failed (Printf.sprintf ": %s = %s" (show a.ty left) (show b.ty right))
+            if not (equal program a.ty left right) then failed (Printf.sprintf ": %s = %s" (show a.ty left) (show b.ty right))
         | _ -> if int (eval env test) = 0L then failed "");
         env
   in
@@ -427,7 +442,7 @@ let run_tests program =
     | Row { actual; expected; _ } ->
         let got = eval empty actual in
         let wanted = eval empty expected in
-        if not (equal got wanted) then
+        if not (equal program actual.ty got wanted) then
           raise (Failed [ Printf.sprintf "got %s, expected %s" (show actual.ty got) (show expected.ty wanted) ])
     | Block { body; _ } -> ignore (List.fold_left statement empty body)
     | Property { draws; body; _ } ->

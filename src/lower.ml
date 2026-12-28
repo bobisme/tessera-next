@@ -61,11 +61,12 @@ let concrete vars ty =
   in
   go (substitute vars ty)
 
-let named name types = if types = [] then name else Printf.sprintf "%s<%s>" name (String.concat ", " (List.map Types.show types))
+let named name types = if types = [] then name else Printf.sprintf "%s<%s>" name (String.concat ", " (List.map (Types.show ~exact:true) types))
 
 let parts_of s ty =
   match ty with
   | Tuple parts -> `Product (List.map (fun ty -> ("", ty)) parts)
+  | Con ("Dict", [ key; value ]) -> `Dict (key, value)
   | Con (name, arguments) -> (
       match shape s.program.types name arguments with
       | Record fields -> `Product fields
@@ -83,7 +84,31 @@ let layout kinds =
 
 let product_layout types = layout (List.map kind_of types)
 let case_layout types = layout (C.Raw :: List.map kind_of types)
-let refs_flag ty = C.Int (if kind_of ty = C.Ref then 1L else 0L)
+
+(* Can an item of this type hold the array that it stands in? Only through an array of the same type, or through a function,
+   whose type does not say what it holds. *)
+let can_hold_its_array s item =
+  let rec reaches seen ty =
+    if List.mem ty seen then (seen, false)
+    else if List.length seen > 1000 then (seen, true)
+    else
+      let seen = ty :: seen in
+      match ty with
+      | Fun _ -> (seen, true)
+      | Con ("Array", [ inner ]) when inner = item -> (seen, true)
+      | Tuple parts -> any seen parts
+      | Con (name, arguments) -> (
+          match shape s.program.types name arguments with
+          | Basic -> any seen arguments
+          | Record fields -> any seen (List.map snd fields)
+          | Cases cases -> any seen (List.concat_map snd cases))
+      | Var _ | Unknown _ -> (seen, true)
+  and any seen types = List.fold_left (fun (seen, found) ty -> if found then (seen, true) else reaches seen ty) (seen, false) types in
+  snd (reaches [] item)
+
+(* For the runtime: 1 if the items are references, 2 more if an append must not go in place while others hold them. *)
+let items_flag s ty = if kind_of ty = C.Raw then 0 else if can_hold_its_array s ty then 3 else 1
+let refs_flag s ty = C.Int (Int64.of_int (items_flag s ty))
 
 (* ---- the locals that a function takes along ---- *)
 
@@ -172,6 +197,9 @@ and show_function s ty =
   derived s "show" ty [ C.Ref ] C.Ref (fun values ->
       let value = List.hd values in
       match parts_of s ty with
+      | `Dict (k, v) ->
+          let pairs = Types.array (Tuple [ k; v ]) in
+          join [ C.Str "Dict.from("; show s pairs (library s "Dict.entries" [ k; v ] [ value ]); C.Str ")" ]
       | `Array item -> library s "Array.showWith" [ item ] [ value; as_value s (shower s item) [ kind_of item ] C.Ref ]
       | `Product fields ->
           let named = List.exists (fun (name, _) -> name <> "") fields in
@@ -207,6 +235,8 @@ and equal_function s ty =
         | first :: rest -> List.fold_left both first rest
       in
       match parts_of s ty with
+      | `Dict (k, v) ->
+          library s "Dict.equalWith" [ k; v ] [ a; b; as_value s (equaler s v) [ kind_of v; kind_of v ] C.Raw ]
       | `Array item -> library s "Array.equalWith" [ item ] [ a; b; as_value s (equaler s item) [ kind_of item; kind_of item ] C.Raw ]
       | `Product fields ->
           let types = List.map snd fields in
@@ -273,6 +303,7 @@ and hash_function s ty =
       | `Cases (_, cases) ->
           by_case s value cases (fun i (_, parts) ->
               all (C.Runtime ("mix", [ start; C.Int (Int64.of_int i) ])) 1 (case_layout parts) parts)
+      | `Dict _ -> failwith "a Dict is no key"
       | `Basic _ -> hash s ty start value)
 
 and random s ty =
@@ -285,6 +316,7 @@ and random s ty =
   | `Basic "F64" ->
       C.Op (C.FDiv, [ C.Op (C.FromInt, [ library s "I64.random" [] [] ]); C.Int (Int64.bits_of_float 8.0) ])
   | `Basic _ -> C.Int 0L
+  | `Dict (k, v) -> library s "Dict.from" [ k; v ] [ random s (Types.array (Tuple [ k; v ])) ]
   | `Array item -> library s "Array.randomWith" [ item ] [ as_value s (random_function s item) [] (kind_of item) ]
   | _ -> C.Call (random_function s ty, [])
 
@@ -350,7 +382,12 @@ and words env from layout parts value other body =
   parts_fit env (List.mapi (fun i p -> (p, C.Part (value, i + from, layout))) parts) other body
 
 (* Of a tuple or a record. *)
-and layout_of s ty = match parts_of s ty with `Product fields -> product_layout (List.map snd fields) | _ -> assert false
+and layout_of s ty =
+  match ty with
+  | Tuple parts -> product_layout parts
+  | Con (name, arguments) -> (
+      match shape s.program.types name arguments with Record fields -> product_layout (List.map snd fields) | _ -> assert false)
+  | _ -> assert false
 
 and parts_fit env parts other body =
   match parts with
@@ -398,7 +435,7 @@ and lower env e : C.exp =
   | Case (tag, parts) -> tagged tag (List.map (lower env) parts)
   | Product parts -> C.Object (List.map (lower env) parts)
   | Part (value, i) -> C.Part (lower env value, i, layout_of s (type_of value))
-  | Array items -> array env (match type_of e with Con (_, [ item ]) -> kind_of item | _ -> assert false) items
+  | Array items -> array env (match type_of e with Con (_, [ item ]) -> items_flag s item | _ -> assert false) items
   | Index (xs, i) ->
       bind_all s [ lower env xs; lower env i ] (function
         | [ xs; i ] ->
@@ -474,7 +511,7 @@ and lower env e : C.exp =
       let good = case_layout [ type_of e ] in
       bind s (lower env value) (fun value -> C.If (equal_int (C.Tag value) (C.Int 0L), C.Part (value, 1, good), C.Return value))
 
-and array env kind items =
+and array env flag items =
   let rec go start = function
     | [] -> start
     | One x :: rest -> go (C.Runtime ("Array_push", [ start; lower env x ])) rest
@@ -485,7 +522,7 @@ and array env kind items =
   | Spread xs :: rest -> go (lower env xs) rest
   | _ ->
       let first, rest = leading [] items in
-      go (C.Array (first, kind)) rest
+      go (C.Array (first, flag)) rest
 
 (* The first word is the code, the others are what it takes along. *)
 and lambda env params (body : expr) pos =
@@ -574,10 +611,10 @@ and primitive s pos id types arguments =
   | ("I64.quotient" | "I64.remainder"), [ a; b ], _ -> division s pos id a b
   | ("Array.length" | "String.byteLength"), [ x ], _ -> C.Length x
   | "Array.at", [ xs; i ], [ item ] -> C.Item (xs, i, kind_of item)
-  | "Array.repeat", [ n; item ], [ ty ] -> C.Runtime ("Array_repeat", [ n; item; refs_flag ty ])
+  | "Array.repeat", [ n; item ], [ ty ] -> C.Runtime ("Array_repeat", [ n; item; refs_flag s ty ])
   | "I64.bitAnd", [ a; b ], _ -> C.Op (C.IAnd, [ a; b ])
   | "I64.shiftRight", [ a; b ], _ -> C.Op (C.IShiftRight, [ a; b ])
-  | "Array.withRoom", [ size ], [ item ] -> C.Runtime ("Array_withRoom", [ size; refs_flag item ])
+  | "Array.withRoom", [ size ], [ item ] -> C.Runtime ("Array_withRoom", [ size; refs_flag s item ])
   | "Rune.codePoint", [ rune ], _ -> rune
   | "F64.from", [ n ], _ -> C.Op (C.FromInt, [ n ])
   | "String.byteAt", [ text; i ], _ ->
@@ -587,7 +624,7 @@ and primitive s pos id types arguments =
 
 (* ---- whole programs ---- *)
 
-let entry = "tessera_entry"
+let entry = C.entry
 
 let finish s body =
   Hashtbl.replace s.made entry ();

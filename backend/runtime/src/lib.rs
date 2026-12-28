@@ -198,7 +198,8 @@ unsafe fn items<'a>(array: *const Word) -> &'a [Word] {
 }
 
 /// Room for items, `used` of them to be written.
-unsafe fn room(size: usize, used: usize, references: bool) -> *mut Word {
+/// `references`: 0 for numbers, 1 for references, 3 for references that could hold the very array that they stand in.
+unsafe fn room(size: usize, used: usize, references: Word) -> *mut Word {
     unsafe {
         let new = tes_new((size as Word + 2) * 8, header(ITEMS | (references as u32) << 2));
         *new = size as Word;
@@ -218,7 +219,16 @@ unsafe fn view(length: usize, first: *mut Word, items: *mut Word) -> *mut Word {
 }
 
 /// The items of all empty arrays: those of numbers, and those of references.
-static mut NOTHING: [[Word; 3]; 2] = [[FOREVER as Word | (ITEMS as Word) << 32, 0, 0], [FOREVER as Word | (ITEMS as Word | 4) << 32, 0, 0]];
+static mut NOTHING: [[Word; 3]; 4] = [nothing(0), nothing(1), nothing(2), nothing(3)];
+
+const fn nothing(references: Word) -> [Word; 3] {
+    [FOREVER as Word | (ITEMS as Word | references << 2) << 32, 0, 0]
+}
+
+/// What `room` was told about these items.
+unsafe fn about(held: *const Word) -> Word {
+    unsafe { (layout(held) >> 2 & 3) as Word }
+}
 
 /// An array of this length whose items are still to be written.
 #[unsafe(no_mangle)]
@@ -227,7 +237,7 @@ pub unsafe extern "C" fn tes_array(length: Word, references: Word) -> *mut Word 
         if length == 0 {
             return tes_Array_withRoom(0, references);
         }
-        let new = room(length as usize, length as usize, references != 0);
+        let new = room(length as usize, length as usize, references);
         view(length as usize, new.add(2), new)
     }
 }
@@ -240,7 +250,7 @@ pub unsafe extern "C" fn tes_Array_withRoom(size: Word, references: Word) -> *mu
             dup(nothing);
             nothing
         } else {
-            room(size.min(1 << 32) as usize, 0, references != 0)
+            room(size.min(1 << 32) as usize, 0, references)
         };
         view(0, new.add(2), new)
     }
@@ -268,10 +278,10 @@ pub unsafe extern "C" fn tes_Array_repeat(count: Word, item: Word, references: W
 unsafe fn copy(array: *mut Word, size: usize) -> *mut Word {
     unsafe {
         let old = items(array);
-        let references = layout(*array.add(2) as *const Word) & 4 != 0;
+        let references = about(*array.add(2) as *const Word);
         let new = room(size, old.len(), references);
         ptr::copy_nonoverlapping(old.as_ptr(), new.add(2), old.len());
-        if references {
+        if references != 0 {
             for item in old {
                 dup(*item as *const Word)
             }
@@ -290,10 +300,10 @@ unsafe fn grow(array: *mut Word, more: usize) -> *mut Word {
         let alone = is_alone(array);
         if alone && is_alone(held) {
             // Nobody else sees what stands behind this array, so it can go.
-            let references = layout(held) & 4 != 0;
+            let references = about(held);
             while *held.add(1) as usize > before + length {
                 *held.add(1) -= 1;
-                if references {
+                if references != 0 {
                     tes_drop(*held.add(2 + *held.add(1) as usize) as *mut Word)
                 }
             }
@@ -316,9 +326,9 @@ unsafe fn grow(array: *mut Word, more: usize) -> *mut Word {
             }
         }
         let used = *held.add(1) as usize;
-        // The new item may hold this very buffer. In place that would be a circle, which is never freed. So references go in place
-        // only if nobody else holds the items; numbers can also use the free room behind the items of others.
-        let circle = layout(held) & 4 != 0 && !(alone && is_alone(held));
+        // Where the new item could hold this very buffer, in place would be a circle, which is never freed. So that is done only if
+        // nobody else holds the items. The compiler knows from their type whether they could (Lower.can_hold_its_array).
+        let circle = about(held) == 3 && !(alone && is_alone(held));
         if circle || used != before + length || used + more > *held as usize {
             let new = copy(array, (length * 2).max(length + more).max(4));
             *new.add(1) += more as Word;
@@ -637,6 +647,8 @@ unsafe extern "C" {
     fn tessera_entry() -> Word;
 }
 
+const GUARD: usize = 1 << 20;
+
 /// Where the stack of the program lies.
 static mut STACK: (usize, usize) = (0, 0);
 
@@ -654,7 +666,7 @@ extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
     unsafe {
         // Below its end stands a page that nobody may touch.
         let here = &size as *const _ as usize;
-        STACK = (here - size as usize - (1 << 16), here + (1 << 16));
+        STACK = (here - size as usize - GUARD - (1 << 16), here + (1 << 16));
         // The handler needs a stack of its own, since the other one is full.
         let mut own: libc::stack_t = core::mem::zeroed();
         own.ss_sp = libc::malloc(65536);
@@ -678,6 +690,8 @@ pub unsafe extern "C" fn main(_: i32, _: *const *const u8) -> i32 {
         let mut thread: libc::pthread_t = core::mem::zeroed();
         libc::pthread_attr_init(&mut attributes);
         libc::pthread_attr_setstacksize(&mut attributes, stack);
+        // One call can need more than a page of the stack, and must not jump over the guard.
+        libc::pthread_attr_setguardsize(&mut attributes, GUARD);
         if libc::pthread_create(&mut thread, &attributes, start, stack as *mut libc::c_void) != 0 {
             fail("no stack")
         }

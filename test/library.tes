@@ -1,0 +1,7 @@
+# Helpers of the library that programs do not see. The suite lets this file see them.
+
+test "another item in the place of an old one"
+  words ← [f"{1}", f"{2}"]
+  assert Array.put(words, 0, f"{3}") = ["3", "2"] ∧ words = ["1", "2"]
+  assert Array.put(map([1, 2], n ↦ f"{n}"), 1, "x") = ["1", "x"]
+  assert Array.exchange(words, 1, f"{4}") = ("2", ["1", "4"]) ∧ words = ["1", "2"]

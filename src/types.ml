@@ -42,16 +42,24 @@ let rec substitute vars ty =
   | Var name as ty -> ( match List.assoc_opt name vars with Some ty -> ty | None -> ty)
   | Unknown _ as ty -> ty
 
-let rec show ty =
+(* A type of the program with the name of one of the library is another type. Inside of the compiler it has a ' behind it. *)
+let plain name = List.hd (String.split_on_char '\'' name)
+
+(* `exact`: for names in the compiler, where two types must never look the same. *)
+let rec show ?(exact = false) ty =
+  let show = show ~exact and show_part = show_part ~exact in
+  let plain name = if exact then name else plain name in
   match look ty with
-  | Con (name, []) | Var name -> name
-  | Con (name, parts) -> String.concat " " (name :: List.map show_part parts)
+  | Var name -> name
+  | Con (name, []) -> plain name
+  | Con (name, parts) -> String.concat " " (plain name :: List.map show_part parts)
   | Tuple parts -> "(" ^ String.concat ", " (List.map show parts) ^ ")"
   | Fun ([ one ], result) when (match look one with Tuple _ | Fun _ -> false | _ -> true) -> show one ^ " → " ^ show_part result
   | Fun (params, result) -> "(" ^ String.concat ", " (List.map show params) ^ ") → " ^ show_part result
   | Unknown _ -> "_"
 
-and show_part ty =
+and show_part ~exact ty =
+  let show = show ~exact in
   match look ty with Con (_, _ :: _) | Fun _ -> "(" ^ show ty ^ ")" | _ -> show ty
 
 let rec contains u ty =
@@ -103,6 +111,7 @@ let rec belongs table given group ty =
     | Unknown _ -> true
     | Tuple parts -> List.for_all (comparable seen ~key) parts
     | Con ("F64", _) -> not key
+    | Con ("Dict", parts) -> (not key) && List.for_all (comparable seen ~key) parts
     | Con (name, parts) -> (
         List.mem ty seen
         || List.for_all (comparable seen ~key) parts
