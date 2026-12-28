@@ -1,4 +1,4 @@
-"""Do the tests find mistakes? Plants those of planted.txt into a copy, one at a time, and runs all tests each time.
+"""Do the tests find mistakes? Plants those of planted/*.txt into copies, one at a time in each, and runs all tests each time.
 
 ./check planted [WORDS]     only mistakes whose name or file has these words
 
@@ -12,7 +12,10 @@ src/clif.ml
 The result has to compile. If the lines are not there any more, the entry is out of date: write it anew for the code of today.
 """
 
+import concurrent.futures
+import glob
 import os
+import queue
 import re
 import shutil
 import signal
@@ -24,24 +27,28 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def entries():
-    with open(f"{ROOT}/test/planted.txt") as f:
-        for block in f.read().split("\n== "):
+    for path in sorted(glob.glob(f"{ROOT}/test/planted/*.txt")):
+        with open(path) as f:
+            text = f.read()
+        for block in text.split("\n== "):
             lines = block.removeprefix("== ").rstrip("\n").split("\n")
             old = [l[3:] for l in lines if l.startswith("--")]
             new = [l[3:] for l in lines if l.startswith("++")]
             yield lines[0], lines[1], "\n".join(old), "\n".join(new)
 
 
-def run(folder, *command):
-    r = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+def run(folder, *command, **more):
+    r = subprocess.run(command, cwd=folder, capture_output=True, text=True, env=dict(os.environ, **more))
     return r.returncode, r.stdout + r.stderr
 
 
 def tests(copy):
     """In a group of their own with little memory, so that only they are killed if they need more, and can be ended together."""
-    group = f"tessera-planted-{os.getpid()}"
-    limits = ["-p", "MemoryMax=8G", "-p", "MemorySwapMax=0", "-p", "RuntimeMaxSec=90"]
-    code, out = run(copy, "systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={group}", *limits, "dune", "test", "--root", ".")
+    group = f"tessera-planted-{os.getpid()}-{os.path.basename(os.path.dirname(copy))}"
+    # A place of its own for results, so that a planted failure does not make the tests of other workspaces run again. Only for the
+    # tests: the Rust parts would be built anew for each copy.
+    limits = ["-p", "MemoryMax=4G", "-p", "MemorySwapMax=0", "-p", "RuntimeMaxSec=90"]
+    code, out = run(copy, "systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={group}", *limits, "dune", "test", "--root", ".", XDG_CACHE_HOME=f"{os.path.dirname(copy)}/cache")
     subprocess.run(["systemctl", "--user", "stop", f"{group}.scope"], capture_output=True)
     return code, out
 
@@ -65,7 +72,8 @@ def attempt(copy):
     if said:
         return "found", "; ".join(said)[:110]
     if code in (130, 137, 143, -signal.SIGKILL, -signal.SIGTERM) or "got signal" in out:
-        return "found", "the tests were ended: too much memory or time"
+        # Not found: a busy machine ends them too. Each program has a limit of its own, which the tests report.
+        return "ENDED", "the tests were ended: too much memory or time"
     if not finished:
         return "NOT RUN", out.strip()[-300:] or "nobody ran the tests"
     return ("ONLY SLOW", "over the limit of CPU time, but no test failed") if code else ("MISSED", "")
@@ -87,25 +95,40 @@ if subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "true"]).retur
 wanted = [e for e in entries() if words in e[0] or words in e[1]]
 if not wanted:
     sys.exit(f"no planted mistake has '{words}' in its name or file")
-bad = 0
-with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-") as folder:
-    copy = f"{folder}/tessera"
-    shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("_build", ".git", ".maw", ".bones", "target"))
-    result, said = attempt(copy)
-    if result != "MISSED":
-        sys.exit(f"without a mistake the tests should run and pass, but: {result}, {said}")
-    for name, path, old, new in wanted:
+COPIES = 6
+
+
+def plant(entry):
+    name, path, old, new = entry
+    copy = free.get()
+    try:
         with open(f"{copy}/{path}") as f:
             text = f.read()
         if text.count(old) != 1:
-            result, said = "OUT OF DATE", f"these lines stand {text.count(old)} times in {path}"
-        else:
-            with open(f"{copy}/{path}", "w") as f:
-                f.write(text.replace(old, new))
-            result, said = attempt(copy)
-            with open(f"{copy}/{path}", "w") as f:
-                f.write(text)
-        bad += result != "found"
-        print(f"{result:12} {name} | {said}", flush=True)
+            return name, "OUT OF DATE", f"these lines stand {text.count(old)} times in {path}"
+        with open(f"{copy}/{path}", "w") as f:
+            f.write(text.replace(old, new))
+        result, said = attempt(copy)
+        with open(f"{copy}/{path}", "w") as f:
+            f.write(text)
+        return name, result, said
+    finally:
+        free.put(copy)
+
+
+bad = 0
+free = queue.Queue()
+with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-") as folder:
+    copies = [f"{folder}/{i}/tessera" for i in range(min(COPIES, len(wanted)))]
+    for copy in copies:
+        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("_build", ".git", ".maw", ".bones", "target"))
+    with concurrent.futures.ThreadPoolExecutor(len(copies)) as pool:
+        for copy, (result, said) in zip(copies, pool.map(attempt, copies)):
+            if result != "MISSED":
+                sys.exit(f"without a mistake the tests should run and pass, but: {result}, {said}")
+            free.put(copy)
+        for name, result, said in pool.map(plant, wanted):
+            bad += result != "found"
+            print(f"{result:12} {name} | {said}", flush=True)
 print(f"{len(wanted) - bad} of {len(wanted)} found")
 sys.exit(1 if bad else 0)

@@ -1,0 +1,37 @@
+== no such function
+a ← lenght([1])
+-- 1:5: there is no function lenght
+
+== a constant that needs itself
+a ← b + 1
+b ← a
+-- 1:1: the constant a needs its own value
+-- 2:1: the constant b needs its own value
+
+== twice the same name
+f(n: I64) → I64 ← n
+f(n: I64) → I64 ← n
+-- 2:1: f is defined twice
+
+== nobody sees the inside of a Dict
+f(d: Dict String I64) → I64 ← length(d.slots)
+-- 1:39: Dict String I64 has no fields; a function is called as slots(value)
+
+== nor makes one by hand
+a: Dict String I64 ← ⟨entries: [], slots: []⟩
+-- 1:22: Dict String I64 is no record
+
+== helpers of the library
+a ← Array.at([1, 2], 1000)
+b ← push([1], 2)
+c ← DictHole
+d: DictEntry I64 I64 ← 1
+-- 1:5: there is no Array.at
+-- 2:5: there is no function push
+-- 3:5: there is no case DictHole
+-- 4:4: there is no type DictEntry
+
+== a type of one's own is another one
+type Option a ← None | Some(a)
+f(xs: Dict String I64) → Option I64 ← xs["a"]
+-- 2:41: expected Option I64, got Option I64; one of them is the type of this name in the library, the other one that of this program

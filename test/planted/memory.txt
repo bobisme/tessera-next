@@ -1,0 +1,76 @@
+== handed on although it is still needed
+src/memory.ml
+--             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+
+== handed on twice in one call
+src/memory.ml
+--             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) then (S.add v moved, more)
+
+== handed on and looked at in one call
+src/memory.ml
+--             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (S.mem v after)) && not (S.mem v moved) then (S.add v moved, more)
+
+== not dropped behind its last use
+src/memory.ml
+--       Let (v, e, drops behind (Var v))
+++       Let (v, e, Var v)
+
+== taken apart while a part is still looked at
+src/memory.ml
+--           if S.mem x env.own && (not (S.mem x after)) && only_parts && (not others_look) && (taken || again) then (
+++           if S.mem x env.own && (not (S.mem x after)) && only_parts && not (false && others_look) && (taken || again) then (
+
+== taken apart although it is needed whole
+src/memory.ml
+--           if S.mem x env.own && (not (S.mem x after)) && only_parts && (not others_look) && (taken || again) then (
+++           if S.mem x env.own && (not (S.mem x after)) && (only_parts || true) && (not others_look) && (taken || again) then (
+
+== calls in the last place leave something behind
+src/memory.ml
+--     if not (Hashtbl.mem by_address f.name) then last body
+++     ignore last
+
+== a jump finds an object taken apart
+src/memory.ml
+--       let needed = S.union b.uses (S.map (fun c -> code (c / 128) whole) b.uses) in
+++       let needed = b.uses in
+
+== memory that nobody used again is lost
+src/memory.ml
+--       drops dead (releases unused (piece t env after node))
+++       drops dead (releases (List.filter (fun _ -> false) unused) (piece t env after node))
+
+== a borrowed value is given away
+src/memory.ml
+--       if S.mem v env.own && not (S.mem v after) then Var v else Dup (v, drops (S.diff env.own after) (Var v))
+++       if S.mem v env.own && not (S.mem v after) then Var v else (drops (S.diff env.own after) (Var v))
+
+== the wrong parameter is taken over
+src/memory.ml
+--           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && again) then take f.name i)
+++           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && again) then take f.name 0)
+
+== the items of an array are never freed
+backend/runtime/src/memory.rs
+--                 ARRAY => down(*object.add(2)),
+++                 ARRAY => {}
+
+== freed memory goes into the wrong list
+backend/runtime/src/memory.rs
+--             let class = bytes.div_ceil(STEP);
+--             *start = *FREE.get_unchecked(class) as Word;
+++             let class = bytes / STEP + 2;
+++             *start = *FREE.get_unchecked(class) as Word;
+
+== memory that waits is lost when a ? returns
+src/memory.ml
+--   | NReturn a -> Return (releases env.aside (go t { env with aside = [] } S.empty a))
+++   | NReturn a -> Return (go t { env with aside = [] } S.empty a)
+
+== parts are looked up under their old names
+src/memory.ml
+--           let uses = translate env rest.uses and rest_taken = translate env rest.taken in
+++           let uses = rest.uses and rest_taken = rest.taken in

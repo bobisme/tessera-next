@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as folder:
     copy = f"{folder}/tessera"
     shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("_build", ".git", ".maw", ".bones", "deps", "build", ".fingerprint", "incremental"))
     tests(copy)
-    files = sorted(f"src/{name}" for name in os.listdir(f"{copy}/src") if name.endswith(".ml")) + ["lib/prelude.tes", "test/language.tes"]
+    files = sorted(f"src/{name}" for name in os.listdir(f"{copy}/src") if name.endswith(".ml")) + ["lib/prelude.tes", "test/good/language.tes"]
     found = {path: [] for path in files}
     for n in range(rounds):
         for path in files:

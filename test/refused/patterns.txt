@@ -1,0 +1,82 @@
+== a match that forgets a case
+type Shape ← Circle(I64) | Box(I64, I64) | Empty
+f(s: Shape) → I64 ← match s
+  Circle(r) → r
+  Empty → 0
+-- 2:21: this does not cover every case, such as Box(_, _)
+
+== a match that forgets a number
+f(n: I64) → I64 ← match n
+  0 → 1
+  2..=9 → 2
+  -9223372036854775808..<0 → 3
+-- 1:19: this does not cover every case, such as 1
+
+== a match that forgets an array
+f(xs: Array I64) → I64 ← match xs
+  [] → 0
+  [_, _, .._] → 2
+-- 1:26: this does not cover every case, such as [_]
+
+== a match that forgets longer arrays
+f(xs: Array I64) → I64 ← match xs
+  [] → 0
+  [a] → a
+-- 1:26: this does not cover every case, such as [_, _, ..]
+
+== a match that forgets a pair
+f(pair: (Bool, Option I64)) → I64 ← match pair
+  (true, _) → 0
+  (false, Some(n)) → n
+-- 1:37: this does not cover every case, such as (false, None)
+
+== a guard covers nothing
+f(n: I64) → I64 ← match n
+  x if x > 0 → 1
+  x if x ≤ 0 → 2
+-- 1:19: this does not cover every case, such as _
+
+== a text needs a last case
+f(t: String) → I64 ← match t
+  "a" → 1
+-- 1:22: this does not cover every case, such as any other text
+
+== a parameter that does not always fit
+f(Some(n): Option I64) → I64 ← n
+-- 1:3: this does not cover every case, such as None
+
+== a known name in a pattern
+f(x: Option I64, limit: I64) → Bool ← match x
+  Some(limit) → true
+  _ → false
+-- 2:8: limit already has a value here. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
+
+== a constant in a pattern
+limit ← 5
+f(x: I64) → Bool ← match x
+  limit → true
+-- 3:3: limit is a constant. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
+
+== the matched name may come again
+f(x: Option I64) → I64 ← match x
+  Some(x) → x
+  None → 0
+-- good
+
+== a binding with a known name
+f(x: I64) → I64 ←
+  x ← 2
+  x
+-- 2:3: x already has a value here; take another name
+
+== a match on a type that can grow needs a line _
+use std.fs
+use std.io
+f(e: IOError) → I64 ← match e
+  fs.NotFound | fs.Denied | fs.DiskFull | fs.LimitExceeded | fs.InvalidText → 1
+  io.Closed | io.Failed(_) → 2
+g(e: Result I64 IOError) → I64 ← match e
+  Ok(n) → n
+  Err(fs.NotFound | fs.Denied | fs.DiskFull | fs.LimitExceeded | fs.InvalidText | io.Closed | io.Failed(_)) → 0
+-- 3:23: this does not cover every case, such as _ for the cases that IOError may get later
+-- 6:34: this does not cover every case, such as Err(_ for the cases that IOError may get later)

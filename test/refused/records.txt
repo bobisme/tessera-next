@@ -1,0 +1,31 @@
+== a missing field
+type Size ← ⟨w: I64, h: I64⟩
+a: Size ← ⟨w: 1⟩
+-- 2:11: the field h of Size is missing
+
+== a field that is not there
+type Size ← ⟨w: I64, h: I64⟩
+f(s: Size) → I64 ← s.width
+-- 2:21: Size has no field width, only w, h
+
+== too many fields
+type Size ← ⟨w: I64, h: I64⟩
+f(s: Size) → Size ← ⟨..s, d: 1⟩
+-- 2:30: Size has no field d
+
+== two record types with the same fields
+type Size ← ⟨w: I64, h: I64⟩
+type Move ← ⟨w: I64, h: I64⟩
+a ← ⟨w: 1, h: 2⟩
+-- 3:5: Move and Size have these fields; say which one is meant
+
+== record types are not mixed up
+type Size ← ⟨w: I64, h: I64⟩
+type Move ← ⟨w: I64, h: I64⟩
+f(s: Size) → Move ← s
+-- 3:21: expected Move, got Size
+
+== the copied record stands first
+type Size ← ⟨w: I64, h: I64⟩
+f(s: Size) → Size ← ⟨w: 1, ..s⟩
+-- 2:21: the record that is copied stands first, as in ⟨..old, name: 1⟩

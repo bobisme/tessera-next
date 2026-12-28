@@ -1,0 +1,52 @@
+== an append writes over the items of others
+backend/runtime/src/lib.rs
+--         if circle || used != before + length || used + more > *held as usize {
+++         if circle || used + more > *held as usize {
+
+== copied items are not counted
+backend/runtime/src/lib.rs
+--         if references != 0 {
+--             for item in old {
+--                 dup(*item as *const Word)
+--             }
+--         }
+++ 
+
+== an item is replaced in an array of others
+backend/runtime/src/lib.rs
+--     unsafe {
+--         let array = own(array);
+--         let place = (*array.add(1) as *mut Word).add(index as usize);
+--         if layout(*array.add(2) as *const Word) & 4 != 0 {
+++     unsafe {
+++         let place = (*array.add(1) as *mut Word).add(index as usize);
+++         if layout(*array.add(2) as *const Word) & 4 != 0 {
+
+== the replaced item is never freed
+backend/runtime/src/lib.rs
+--             tes_drop(*place as *mut Word)
+++ 
+
+== appended items are not counted
+backend/runtime/src/lib.rs
+--         if references {
+--             for item in more {
+--                 dup(*item as *const Word)
+--             }
+--         }
+++ 
+
+== a circle of an array and its item
+backend/runtime/src/lib.rs
+--         let circle = about(held) == 3 && !(alone && is_alone(held));
+++         let circle = false;
+
+== a file of exactly 8 MiB is too large
+backend/runtime/src/lib.rs
+--             if used > MOST {
+++             if used >= MOST {
+
+== a closed pipe ends the program
+backend/runtime/src/lib.rs
+--         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+++         libc::signal(libc::SIGPIPE, libc::SIG_DFL);

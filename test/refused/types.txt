@@ -1,0 +1,64 @@
+== a type that does not fit
+f(n: I64) → String ← n
+-- 1:22: expected String, got I64
+
+== the wrong argument
+f(n: I64) → I64 ← n
+a ← f("x")
+-- 2:7: expected I64, got String
+
+== decimals and whole numbers
+f(n: I64, x: F64) → F64 ← n × x
+-- 1:31: I64 and F64 do not mix; write F64.from(...) around the I64
+
+== a decimal for a whole number
+f(x: F64) → I64 ← x
+-- 1:19: expected I64, got F64; choose round, floor, ceiling or truncate
+
+== + on texts
+f(a: String) → String ← a + a
+-- 1:27: + adds numbers; to join texts write f"{a}{b}". It does not work for String
+
+== a function for another type
+a ← trimmed("x")
+b ← groupBy("x", c ↦ c)
+-- 1:5: there is no function trimmed
+-- 2:5: there is no groupBy for String, only for Array
+
+== a function that needs an order
+f(xs: Array a) → Array a ← sort(xs)
+-- 1:28: sort needs 'where Ord a' in the signature
+
+== an order that is missing
+type Size ← ⟨w: I64, h: I64⟩
+f(xs: Array Size) → Array Size ← sort(xs)
+-- 2:34: sort does not work for Size
+
+== decimals are no keys
+f(xs: Array F64) → I64 ← length(groupBy(xs, x ↦ x))
+-- 1:33: groupBy does not work for F64
+
+== functions cannot be compared
+f(g: I64 → I64) → Bool ← g = g
+-- 1:28: = does not work for I64 → I64
+
+== a Result in place of its value
+f(t: String) → I64 ← I64.parse(t)
+-- 1:22: expected I64, got Result I64 NumberError; take the value out of the Result with match or ?
+
+== the wrong number of arguments
+f(n: I64) → I64 ← n
+a ← f(1, 2)
+-- 2:5: f takes 1 arguments, not 2
+
+== an unknown type
+f(n: Int) → I64 ← 1
+-- 1:6: there is no type Int
+
+== a Dict is no key
+f(ds: Array (Dict String I64)) → I64 ← length(groupBy(ds, d ↦ d))
+-- 1:47: groupBy does not work for Dict String I64
+
+== a second name for a built-in type
+type I64 ← Array String
+-- 1:1: I64 is built in

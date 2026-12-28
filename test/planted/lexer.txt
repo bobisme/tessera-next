@@ -1,0 +1,4 @@
+== the lexer reads behind the end
+src/lexer.ml
+--         if s.i >= String.length s.text then no_character ();
+++         if s.i > String.length s.text then no_character ();

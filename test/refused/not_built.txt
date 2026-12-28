@@ -1,0 +1,27 @@
+== not built yet: is
+f(x: Option I64) → Bool ← x is Some(_)
+-- 1:29: 'is' is not built yet, use match
+
+== not built yet: helpers without types
+f(x) → I64 ← 1
+-- 1:3: give this parameter a type; leaving it out is not built yet
+
+== not built yet: a tolerance
+a ← 1.0 = 1.0 ± 0.1
+-- 1:15: ± is not built yet
+
+== not built yet: a tolerance in its plain spelling
+a ← 1.0 = 1.05 +- 0.1
+-- 1:16: +- is not built yet; for a number below zero write + (-n)
+
+== not built yet: ÷ for any number
+f(a: a, b: a) → F64
+  where Num a
+  ← a ÷ b
+-- 3:7: ÷ for any type of number is not built yet
+
+== a property cannot draw functions
+property "p"
+  for f: I64 → I64
+    assert f(1) = f(1)
+-- 2:10: a property does not work for I64 → I64

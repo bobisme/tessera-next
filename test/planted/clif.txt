@@ -1,0 +1,39 @@
+== ≤ is <
+src/clif.ml
+--   | ILessEqual -> Some ("icmp sle", false)
+++   | ILessEqual -> Some ("icmp slt", false)
+
+== overflow of - without a sign
+src/clif.ml
+--           let name, sign = match op with CAdd -> ("sadd", "+") | CSub -> ("ssub", "-") | CMul -> ("smul", "×") in
+++           let name, sign = match op with CAdd -> ("sadd", "+") | CSub -> ("usub", "-") | CMul -> ("smul", "×") in
+
+== a loop mixes up its arguments
+src/clif.ml
+--             line s "jump %s(%s)" s.loop arguments;
+++             line s "jump %s(%s)" s.loop (String.concat ", " (List.rev vs));
+
+== parts of a shared object are not counted
+src/clif.ml
+--       List.iter (fun (i, _, part) -> if is_ref layout i then dup s part) loaded;
+++       ignore loaded;
+
+== the other parts are never freed
+src/clif.ml
+--         if is_ref layout i && not (List.mem_assoc i parts) then
+++         if false && is_ref layout i && not (List.mem_assoc i parts) then
+
+== memory used again keeps the old layout
+src/clif.ml
+--           line s "store notrap aligned %s, %s-8" (compute s "iconst.i64 %Ld" (header 1L (object_layout layout))) memory;
+++           
+
+== a constant is given away
+src/clif.ml
+--       if kind = Ref then dup s value;
+++ 
+
+== a function of the program is taken for one of the runtime
+src/clif.ml
+--   let key = kind ^ " " ^ name in
+++   let key = ignore kind; name in

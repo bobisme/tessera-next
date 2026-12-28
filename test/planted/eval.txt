@@ -1,0 +1,4 @@
+== small decimals in the evaluator
+src/eval.ml
+--       if exponent < -4 || exponent >= 16 then
+++       if exponent < -5 || exponent >= 16 then

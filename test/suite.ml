@@ -101,6 +101,22 @@ let test_file ?helpers path ~wanted =
       native path (Lower.tests program) [ "" ] (fun outcomes ->
           check (path ^ ", native") ~got:(String.concat "\n" (List.map show outcomes)) ~wanted)
 
+(* How many tests a file has, counted without the parser, so that none gets lost unnoticed. *)
+let tests_in text =
+  let starts prefix line = String.starts_with ~prefix line in
+  let count (n, rows) line =
+    if starts "test \"" line || starts "property \"" line then (n + 1, false)
+    else if starts "test " line then (n, true)
+    else if starts "  \"" line && rows then (n + 1, rows)
+    else (n, rows && (line = "" || starts " " line || starts "#" line))
+  in
+  fst (List.fold_left count (0, false) (String.split_on_char '\n' text))
+
+let good_file ?helpers path =
+  let tests = tests_in (Build.read_file path) in
+  check (path ^ " has tests") ~got:(string_of_bool (tests > 0)) ~wanted:"true";
+  test_file ?helpers path ~wanted:(Printf.sprintf "%d tests, 0 failed\n(code 0)" tests)
+
 let failing =
   "FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 11: this does not hold: 3 = 4\n\
    FAILED \"a condition\"\n  line 15: this does not hold\nFAILED \"never above 100\"\n  line 19: this does not hold\n\
@@ -246,8 +262,16 @@ let birds_cases =
 
 (* ---- lists of small programs: == name, the program, -- what is said ---- *)
 
-(* `size`: so that nobody loses some of them unnoticed. *)
-let read_list path ~size =
+(* All files of a folder: a new part of the language gets a file of its own there, so that agents do not meet in one. *)
+let files folder ending =
+  let names, others = List.partition (String.ends_with ~suffix:ending) (List.sort compare (Array.to_list (Sys.readdir folder))) in
+  (* dune leaves an empty folder behind when the last file in it goes away. *)
+  let others = List.filter (fun name -> let path = Filename.concat folder name in not (Sys.is_directory path && Sys.readdir path = [||])) others in
+  check (folder ^ " has files") ~got:(string_of_bool (names <> [])) ~wanted:"true";
+  check (folder ^ ", what nobody runs") ~got:(String.concat ", " others) ~wanted:"";
+  List.map (Filename.concat folder) names
+
+let read_list path =
   let finish (name, program, said) = (name, String.concat "\n" (List.rev program) ^ "\n", String.concat "\n" (List.rev said)) in
   let starts prefix line = String.starts_with ~prefix line in
   let rest line = String.sub line 3 (String.length line - 3) in
@@ -258,10 +282,15 @@ let read_list path ~size =
     | Some (name, program, []) -> (found, Some (name, line :: program, []))
     | _ -> (found, now)
   in
-  let found, last = List.fold_left step ([], None) (String.split_on_char '\n' (Build.read_file path)) in
+  let text = Build.read_file path in
+  check (path ^ " begins with ==") ~got:(string_of_bool (starts "== " text)) ~wanted:"true";
+  let found, last = List.fold_left step ([], None) (String.split_on_char '\n' text) in
   let all = List.rev (Option.to_list (Option.map finish last) @ found) in
-  check (path ^ ", number of programs") ~got:(string_of_int (List.length all)) ~wanted:(string_of_int size);
+  let silent = List.filter_map (fun (name, _, said) -> if said = "" then Some name else None) all in
+  check (path ^ ", programs without -- and what is said") ~got:(String.concat ", " silent) ~wanted:"";
   all
+
+let read_lists folder = List.concat_map read_list (files folder ".txt")
 
 let refused () =
   List.iter
@@ -270,7 +299,7 @@ let refused () =
       evaluated
         (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ])
         (fun outcomes -> check ("refused: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
-    (read_list "refused.txt" ~size:93);
+    (read_lists "refused");
   (* These end without a line break, which no program in the list does. *)
   let ends text wanted = check (Printf.sprintf "the end of %S" text) ~got:(match mistakes "p.tes" text with Ok _ -> "good" | Error found -> found) ~wanted in
   ends "a ← '" "1:5: a character stands between two ', as in 'a'; a text between \"";
@@ -292,7 +321,7 @@ let stops () =
           let compare how o = check ("stops: " ^ name ^ how) ~got:(all said o) ~wanted in
           evaluated (fun () -> [ Eval.run_main program "" ]) (compare ", evaluator");
           native name (Lower.run program) [ "" ] (compare ", native"))
-    (read_list "stops.txt" ~size:20)
+    (read_lists "stops")
 
 (* ---- the guide ---- *)
 
@@ -405,16 +434,9 @@ let () =
   if !failures > before then Results.failed ~setup None;
   guide ();
   stops ();
-  test_file "language.tes" ~wanted:"79 tests, 0 failed\n(code 0)";
-  test_file "memory.tes" ~wanted:"28 tests, 0 failed\n(code 0)";
-  test_file ~helpers:true "library.tes" ~wanted:"1 tests, 0 failed\n(code 0)";
-  test_file "modules.tes" ~wanted:"7 tests, 0 failed\n(code 0)";
-  test_file "kinds.tes" ~wanted:"16 tests, 0 failed\n(code 0)";
-  test_file "names.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
-  test_file "results.tes" ~wanted:"11 tests, 0 failed\n(code 0)";
-  test_file "own_names.tes" ~wanted:"2 tests, 0 failed\n(code 0)";
-  test_file "own_types.tes" ~wanted:"1 tests, 0 failed\n(code 0)";
-  test_file "../programs/birds/program.tes" ~wanted:"3 tests, 0 failed\n(code 0)";
+  List.iter good_file (files "good" ".tes");
+  good_file ~helpers:true "library.tes";
+  good_file "../programs/birds/program.tes";
   test_file "failing.tes" ~wanted:failing;
   run_file "../programs/birds/program.tes" birds_cases;
   let remove_files = programs_with_words () in

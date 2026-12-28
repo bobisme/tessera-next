@@ -1,0 +1,88 @@
+== an effect that is missing
+use std.fs
+use std.io
+f(path: String) → Result String IOError ← fs.readText(path)
+g(path: String) → Result Unit IOError
+  uses fs.read
+  ←
+  text ← f(path)?
+  io.print(fs.readText(path)?)
+main() → Result Unit IOError
+  uses fs.read
+  ← g("a")
+-- 3:43: fs.readText uses fs.read, so f does too; its signature needs 'uses fs.read'
+-- 8:3: io.print uses stdout, so g does too; its signature needs 'uses stdout, fs.read'
+-- 11:5: g uses stdout, so main does too; its signature needs 'uses stdout, fs.read'
+
+== effects that nobody uses, also around a circle
+use std.io
+f(n: I64) → I64
+  uses stdout
+  ← if n = 0 then 0 else g(n - 1)
+g(n: I64) → I64
+  uses stdout, args
+  ← f(n)
+h(n: I64) → Result Unit IOError
+  uses stdout
+  ← if n = 0 then io.print("a") else h(n - 1)
+-- 3:8: f does not use stdout; take it out of the signature
+-- 6:8: g does not use stdout; take it out of the signature
+-- 6:16: g does not use args; take it out of the signature
+
+== an effect in a lambda, a record, a list, a function handed on
+use std.io
+type Tool ← ⟨name: String, run: String → Result Unit IOError⟩
+a() → String → Result Unit IOError ← line ↦ io.print(line)
+b() → Tool ← ⟨name: "print", run: io.print⟩
+c() → Array (String → Result Unit IOError) ← [io.print]
+d(lines: Array String) → Array (Result Unit IOError) ← map(lines, io.print)
+e(tool: Tool) → Result Unit IOError ← tool.run("e")
+f(n: I64) → I64 ← match n
+  1 if io.print("f") = Ok(()) → 1
+  _ → 2
+-- 3:45: io.print uses stdout, so a does too; its signature needs 'uses stdout'
+-- 4:35: io.print uses stdout, so b does too; its signature needs 'uses stdout'
+-- 5:47: io.print uses stdout, so c does too; its signature needs 'uses stdout'
+-- 6:67: io.print uses stdout, so d does too; its signature needs 'uses stdout'
+-- 9:8: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+
+== effects in constants, tests and properties
+use std.io
+say ← io.print
+test "a line"
+  assert io.print("a") = Ok(())
+property "lines"
+  for n: I64
+    assert io.print("a") = Ok(())
+-- 2:7: io.print uses stdout, and a constant is only a value; write a function
+-- 4:10: io.print uses stdout, and in a test this is not built yet
+-- 7:12: io.print uses stdout, and in a test this is not built yet
+
+== a function that prints and calls itself, all on one line
+use std.io
+f(n: I64) → Result Unit IOError ←
+  if n > 0 then f(n - 1) else io.print("a")
+g() → Result Unit IOError uses stdout, args ← io.print("b")
+-- 3:31: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+-- 4:40: g does not use args; take it out of the signature
+
+== names behind uses
+f() → I64
+  uses stdut
+  ← 1
+g() → I64
+  uses net
+  ← 1
+h() → I64
+  uses stdout, stdout
+  ← 1
+-- 2:8: there is no effect stdut; they are args, env, stdin, stdout, stderr, fs.read, fs.write, fs.remove, process, net, time, random, task
+-- 5:8: the effect net is not built yet, only args, stdout, fs.read
+-- 8:16: stdout stands twice
+
+== uses twice
+f() → I64
+  uses stdout
+  uses args
+  ← 1
+-- 3:3: expected 'uses' once, with commas, found uses

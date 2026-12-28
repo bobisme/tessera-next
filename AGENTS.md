@@ -25,7 +25,7 @@ where it matters (`bn-38j`).
 ## What gets built
 
 1. **The next program in [programs/README.md](programs/README.md), and only what it needs.** No program needs it: it is not built.
-   Tests do not count as a program.
+   Tests do not count as a program. Only the library may be ahead: what the guide describes completely can be built.
 2. **[guide/WRITING.md](guide/WRITING.md) is the language.** If it disagrees with the compiler on something that is built, one of them has a mistake. If it
    does not answer a question, ask Bob; do not decide it in the code. A change to the language starts there.
 3. What is missing is refused with "not built yet", never done halfway or wrong.
@@ -44,13 +44,14 @@ where it matters (`bn-38j`).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.
-- Every new part gets two to five entries in `test/planted.txt`: mistakes that somebody could make there. `./check planted` has to find
+- Every new part gets two to five entries in `test/planted/`: mistakes that somebody could make there. `./check planted` has to find
   them all before a merge. A test that never fails proves nothing.
 - Expected results come from the guide or from working them out, not from what the compiler printed.
 
 ## How we work
 
-- Two or three agents at most, each on another program. Tasks are bones (`bn --help`), and only for the next one or two programs.
+- Up to six agents (Bob, 2026-12-28). At most three of them change the compiler, each in files that are its own for that time; two never work
+  on how expressions are checked. Tasks are bones (`bn --help`), and only for the next two or three programs.
 - Work in a maw workspace (`maw ws create NAME --from main`), never in the main checkout.
 - **Nobody approves their own work.** Another agent reads the change against the guide, tries to break it, and writes on the bone what
   it tried and found. A fresh subagent will do. Then merge, **from the main checkout**, where the lock is:
@@ -76,7 +77,7 @@ where it matters (`bn-38j`).
 | `clif.ml`, `build.ml` | to Cranelift's text form, object file, linking |
 | `eval.ml` | the second answer, for tests only |
 | `backend/object`, `backend/runtime` | the two Rust parts: Cranelift, and what a program needs while it runs |
-| `test/` | `suite.ml` runs `*.tes`, `refused.txt`, `stops.txt`; `random_programs.ml`; `planted.txt` |
+| `test/` | `suite.ml` runs all files of `good/`, `refused/`, `stops/`; `random_programs.ml`; `planted/`. A new part of the language gets files of its own there |
 | `notes/` | how the start and the memory were decided and measured |
 
 `_build/default/bin/main.exe` is the compiler: `check`, `run`, `build`, `test`, `core`, `clif`.

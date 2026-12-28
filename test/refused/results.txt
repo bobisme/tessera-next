@@ -1,0 +1,63 @@
+== ? without a caller for the error
+f(t: String) → I64 ← I64.parse(t)?
+-- 1:34: ? hands on an error of type NumberError, but this function returns I64
+
+== two kinds of errors
+f(t: String) → Result I64 String ← Ok(I64.parse(t)?)
+-- 1:51: ? hands on an error of type NumberError, but this function returns Result I64 String
+
+== an error that is not among the kinds
+type A ← | Aa
+type B ← | Bb
+type C ← | Cc
+f(n: I64) → Result I64 C ← Err(Cc)
+g(n: I64) → Result I64 (A | B) ← f(n)
+h(n: I64) → Result I64 (A | B) ← Ok(f(n)? + 1)
+i(n: I64) → Result I64 (A | B) ← Err(Cc)
+j(n: I64) → Result I64 (A | B) ← Err("text")
+-- 5:34: expected (A | B), got C
+-- 6:41: expected (A | B), got C
+-- 7:38: expected (A | B), got C
+-- 8:38: expected (A | B), got String
+
+== more kinds do not go into fewer
+type A ← | Aa
+type B ← | Bb
+f(n: I64) → Result I64 (A | B) ← Err(Aa)
+g(n: I64) → Result I64 A ← f(n)
+h(n: I64) → Result I64 A ← Ok(f(n)?)
+-- 4:28: expected Result I64 A, got Result I64 (A | B)
+-- 5:35: ? hands on an error of type (A | B), but this function returns Result I64 A
+
+== a match covers the cases of all kinds
+type A ← Aa | Ab
+type B ← | Bb
+f(r: Result I64 (A | B)) → I64 ← match r
+  Ok(n) → n
+  Err(Aa | Bb) → 0
+g(r: Result I64 (A | B)) → I64 ← match r
+  Ok(n) → n
+  Err(Aa | Ab) → 0
+h(r: Result I64 (A | IOError)) → I64 ← match r
+  Ok(n) → n
+  Err(Aa | Ab) → 0
+-- 3:34: this does not cover every case, such as Err(Ab)
+-- 6:34: this does not cover every case, such as Err(_ for B)
+-- 9:40: this does not cover every case, such as Err(_ for IOError)
+
+== where several kinds can stand
+type A ← | Aa
+type B ← | Bb
+f(x: (A | B)) → I64 ← 1
+g(x: Option (A | B)) → I64 ← 1
+-- 3:7: several kinds stand only in the errors of a Result, as in Result I64 (A | B)
+
+== twice, and type parameters
+type A ← | Aa
+f(x: Result I64 (A | A)) → I64 ← 1
+-- 2:22: A stands twice
+
+== a type parameter among the kinds
+type A ← | Aa
+f(x: Result I64 (A | e)) → I64 ← 1
+-- 2:22: a type parameter among several kinds of errors is not built yet

@@ -12,7 +12,9 @@
   suite.exe
   ../bin/main.exe
   (glob_files *.tes)
-  (glob_files *.txt)
+  (source_tree good)
+  (source_tree refused)
+  (source_tree stops)
   (glob_files_rec ../programs/**.tes)
   (glob_files ../guide/*.md)
   ../backend/target/release/tessera-object

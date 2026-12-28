@@ -3,7 +3,7 @@
 #
 #   ./check                      about a second. Before every commit. Test programs whose machine code cannot have changed do not run again.
 #   ./check all                  runs them all
-#   ./check planted [WORDS]      plants the mistakes of test/planted.txt, one at a time; the tests have to find each. A minute.
+#   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. A minute.
 #   ./check random SEED COUNT    more random programs
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
 #

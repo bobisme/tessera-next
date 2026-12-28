@@ -49,7 +49,7 @@ A million lines, medians of 21 runs each in turns, same output, one core, `pytho
 about 0.04 s of its time. Without that the second input is nearly a draw.
 
 Of 22 mistakes planted into the counting, the machine code and the runtime, all are found. At first it was 18, three of them only by a warning of
-the OCaml compiler; four tests in `test/memory.tes` and pairs in the random programs came from that.
+the OCaml compiler; four tests in `test/good/memory.tes` and pairs in the random programs came from that.
 
 ## What came out differently
 
