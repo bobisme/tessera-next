@@ -1,0 +1,168 @@
+== a new case
+type State ← Open | Held | Closed
+type Row ← ⟨state: State, n: I64⟩
+one(s: State) → I64 ← match s
+  Open → 1
+  _ → 2
+two(s: State) → I64 ← match s
+  Open | Held → 1
+  other → if other = Closed then 1 else 2
+three(r: Row) → I64 ← match (r.n, r)
+  (1, ⟨state: Open, n: _⟩) → 1
+  (_, ⟨state: Open | Held | Closed, n⟩) if n > 1 → 2
+  _ → 3
+four(s: State) → Bool ← s ≠ Closed ∧ s is not Open
+five(s: State) → Bool ← s ∈ [Open, Held]
+six(s: Option State) → Bool ← s = Some(Held) ∨ s is Some(Open | Closed)
+none(s: State, t: State) → Bool ← s = t
+seven(rows: Array Row) → I64 ← length(filter(rows, row ↦ Held = row.state))
+-- type State ← Open | Held | Closed >> type State ← Open | Held | Closed | Lost
+Lost is new in State. These places compile, but do not name it:
+  `_` takes it: 5 one, 12 three
+  `other` takes it: 8 two
+  `∈ [Open, Held]` is false for it: 14 five
+  `is Open, Closed` is false for it: 15 six
+  `= Closed` is false for it: 8 two
+  `≠ Closed` is true for it: 13 four
+  `is Open` is false for it: 13 four
+  `= Held` is false for it: 15 six, 17 seven
+
+== an order
+type Step ← Low < Middle < High
+a(s: Step) → Bool ← s ≥ High
+b(s: Step) → Bool ← s < Middle
+c(s: Step) → Bool ← High > s
+-- Middle < High >> Middle < High < Urgent
+Urgent is new in Step. These places compile, but do not name it:
+  `≥ High` is true for it: 2 a
+  `< High` is false for it: 4 c
+  `< Middle` is false for it: 3 b
+-- Low < Middle < High >> Lowest < Low < Middle < High
+Lowest is new in Step. These places compile, but do not name it:
+  `< Middle` is true for it: 3 b
+  `≥ High` is false for it: 2 a
+  `< High` is true for it: 4 c
+
+== many cases, and what names the others
+type Sign ← A | B | C | D | E | F
+one(s: Sign) → I64 ← if s = A then 1 else 2
+most(s: Sign) → I64 ← match s
+  A | B | C → 1
+  D → 2
+  _ → 3
+make(n: I64) → Sign ← match n
+  1 → A
+  2 → B
+  3 → C
+  _ → D
+some(n: I64) → Sign ← if n = 1 then A else if n = 2 then B else C
+all ← [A, B, C, D, E, F]
+help ← "one of A, B, C, D, E or F"
+-- D | E | F >> D | E | F | G
+G is new in Sign. These places compile, but do not name it:
+  names 4 of the 6 others, but not it: 7 make
+  names all 6 others, but not it: 13 all
+  the text names all 6 others, but not it: 14 help
+  `_` takes it: 6 most
+  1 more treat it like more than 3 other cases
+-- type Sign ← A >> type Sign ← G | A
+G is new in Sign. These places compile, but do not name it:
+  names 4 of the 6 others, but not it: 7 make
+  names all 6 others, but not it: 13 all
+  the text names all 6 others, but not it: 14 help
+  `_` takes it: 6 most
+  1 more treat it like more than 3 other cases
+
+== two in one match
+type State ← Open | Held | Closed
+pair(a: State, b: State) → I64 ← match (a, b)
+  (Open, Closed) → 1
+  (_, Held) → 2
+  _ → 3
+-- Held | Closed @@ (_, Held) >> Held | Closed | Lost @@ (_, Held | Lost)
+Lost is new in State. These places compile, but do not name it:
+  `_` takes it: 4 pair
+
+== words, two new cases, other names
+type State ← Open as "open" | OnHold as "on-hold" | Closed as "closed"
+help ← "open, on-hold or closed"
+isDone(s: State) → Bool ← s = Closed
+-- Closed as "closed" >> Closed as "closed" | Lost as "lost" | Sold as "sold"
+Lost, Sold are new in State. These places compile, but do not name it:
+  the text names all 3 others, but not it: 2 help
+  `= Closed` is false for it: 3 isDone
+-- OnHold as "on-hold" >> Waiting as "waiting"
+-- type State ← Open >> type State ← Opened
+-- help >> usage
+
+== a test that names it
+type State ← Open | Closed
+isDone(s: State) → Bool ← s = Closed
+isLate(s: State) → Bool ← s ≠ Closed
+late(s: State) → Bool ← isLate(s)
+lost ← Open
+test isDone
+  "a": lost ⇒ false
+test "late"
+  assert late(Open)
+test "nothing"
+  assert 1 = 1
+property "b"
+  for s: State
+    assert late(s) ∨ s is Closed
+-- type State ← Open | Closed >> type State ← Open | Closed | Lost
+Lost is new in State. These places compile, but do not name it:
+  `= Closed` is false for it: 2 isDone
+  `≠ Closed` is true for it: 3 isLate
+-- type State ← Open | Closed @@ lost ← Open >> type State ← Open | Closed | Lost @@ lost ← Lost
+Lost is new in State. These places compile, but do not name it:
+  `≠ Closed` is true for it: 3 isLate
+-- type State ← Open | Closed @@ assert late(Open) >> type State ← Open | Closed | Lost @@ assert late(Lost)
+Lost is new in State. These places compile, but do not name it:
+  `= Closed` is false for it: 2 isDone
+
+== a new field
+type Options ← ⟨path: String, top: I64 ← 10, all: Bool ← false⟩
+read(words: Array String, found: Options) → Options ← match words
+  ["--all", ..rest] → read(rest, ⟨..found, all: true⟩)
+  ["--top", ..rest] → read(rest, ⟨..found, top: 3⟩)
+  [path, ..rest] → read(rest, ⟨..found, path⟩)
+  [] → found
+start(path: String) → Options ← ⟨path, ..⟩
+shown(o: Options) → String ← f"{o.path} {o.top} {o.all}"
+taken(⟨path, top, all: _⟩: Options) → String ← f"{path}{top}"
+copy(o: Options) → Options ← ⟨..o, top: 1⟩
+half(o: Options) → String ← o.path
+-- all: Bool ← false >> all: Bool ← false, sort: Bool ← true @@ all: _⟩ >> all: _, sort: _⟩
+The field sort is new in Options. These places compile, but do not name it:
+  sets all 3 other fields, but not it: 2 read
+  reads all 3 other fields, but not it: 8 shown
+  `..` gives it the default: 7 start
+
+== other code
+base(n: I64) → I64
+  requires n > 0
+  ← n × 2
+tested(n: I64) → I64 ← base(n)
+open(n: I64) → I64 ← base(n) + 1
+handed(xs: Array I64) → Array I64 ← map(xs, base)
+far(n: I64) → I64 ← open(n)
+test tested
+  "a": 1 ⇒ tested(1)
+-- n × 2 >> n + n
+-- requires n > 0 >> requires n > 1
+base requires n > 1 now. These use it, and no test that passed reaches them:
+  5 open, 6 handed
+-- ← n × 2 >> # why\n  ←  n  × 2
+-- requires n > 0 @@ + 1 >> requires n > 1 @@ + 2
+base requires n > 1 now. These use it, and no test that passed reaches them:
+  6 handed
+
+== a type with another name, and code that did not compile
+type State ← Open | Held | Closed
+type Other ← Up | Down
+f(s: State) → Bool ← s = Open
+-- type State ← Open | Held | Closed @@ s: State >> type Status ← Open | Held | Closed | Lost @@ s: Status
+Lost is new in Status. These places compile, but do not name it:
+  `= Open` is false for it: 3 f
+-- type Other ← Up | Down >> type New ← Left | Right

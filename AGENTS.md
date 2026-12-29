@@ -86,6 +86,7 @@ where it matters (`bn-38j`).
 | `check.ml` | the library and the files of a program, one after the other; all mistakes |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |
 | `unchanged.ml` | which tests `tessera test` leaves out: a key over all code that a test reaches, and the cache of what passed |
+| `places.ml` | what compiles, but takes no notice of a new case or field since the last commit: see [notes/places.md](notes/places.md) |
 | `memory.ml` | who holds what, when it is freed or used again |
 | `clif.ml`, `build.ml` | to Cranelift's text form, object file, linking |
 | `eval.ml` | the second answer, for tests only |

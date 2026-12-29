@@ -180,7 +180,7 @@ let into_kinds env pos want (value : T.expr) =
         let own = rename "error" in
         let tag = match place_of kind all with Some tag -> tag | None -> mismatch pos want value.ty in
         let pattern = { T.p = T.PCase (i, [ { T.p = T.PName own; pty = kind } ]); pty = value.ty } in
-        { T.pattern; guard = None; body = case tag { T.e = T.Local own; ty = kind; pos } }
+        { T.pattern; guard = None; body = case tag { T.e = T.Local own; ty = kind; pos }; at = pos }
       in
       { T.e = T.Match (value, List.mapi arm some); ty = want; pos }
 
@@ -194,7 +194,7 @@ let result_into_kinds ?hand_on env pos good bad (value : T.expr) =
     let () = expect pos (result good from) value.ty in
     let own = rename "value" and error = rename "error" in
     let local name ty = { T.e = T.Local name; ty; pos } in
-    let arm tag name ty body = { T.pattern = { T.p = T.PCase (tag, [ { T.p = T.PName name; pty = ty } ]); pty = value.ty }; guard = None; body } in
+    let arm tag name ty body = { T.pattern = { T.p = T.PCase (tag, [ { T.p = T.PName name; pty = ty } ]); pty = value.ty }; guard = None; body; at = pos } in
     let all = result good bad in
     let failed = { T.e = T.Case (1, [ into_kinds env pos bad (local error from) ]); ty = all; pos } in
     let ok = match hand_on with Some _ -> local own good | None -> { T.e = T.Case (0, [ local own good ]); ty = all; pos } in

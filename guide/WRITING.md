@@ -83,6 +83,17 @@ test "it needs two items"
 What passed before is left out as long as nothing that the test reaches has changed, and the last line says so:
 `3 tests run, 0 failed; 412 unchanged since they passed`. That is certain and no guess, so there is no need to run them again; `--all` would.
 
+Behind that stands what compiles, but takes no notice of a case or a field that is new since the last commit in git:
+
+```
+Archived is new in State. These places compile, but do not name it:
+  `≠ Closed` is true for it: report.tes:12 openOnes
+  names all 4 others, but not it: words.tes:7 parseState
+```
+
+Look at each: is that right for the new case? A test that names `Archived` and reaches a place takes it off the list. `tessera places p.tes` shows
+the whole list without running tests, and who uses functions with other code; `tessera places p.tes main` compares with that commit.
+
 A property may draw several values: `for n: I64, d: I64[1..=9]`. In a test nothing can return an `Err`, so write `must(...)`, not `?`.
 
 For the lines `owl forest 2`, `heron marsh 4`, `heron lake 11` and `owl desert 1` it returns

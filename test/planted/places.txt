@@ -1,0 +1,44 @@
+== the order of the cases is turned around
+src/places.ml
+--         let turned = function S.Lt -> S.Gt | Le -> Ge | Gt -> Lt | Ge -> Le | same -> same in
+++         let turned = function S.Lt -> S.Ge | Le -> Gt | Gt -> Le | Ge -> Lt | same -> same in
+
+== a test that failed counts as one that thought of a place
+src/places.ml
+--       let tests = List.filter_map (fun (test, passed) -> if passed then Some test else None) (List.combine program.tests (Option.value passed ~default:(List.map (fun _ -> false) program.tests))) in
+++       let tests = ignore passed; program.tests in
+
+== a copy of a record counts as naming all of its fields
+src/places.ml
+--              | Part ({ ty; _ }, k) when k = i && is_type key ty -> []
+++              | Part ({ ty; _ }, k) when k = i && is_type key ty -> [ Set i ]
+
+== a case with another name counts as new
+src/places.ml
+--         if List.length more <= List.length gone then []
+++         if List.length more < List.length gone then []
+
+== a case that is named in another place of the pattern counts
+src/places.ml
+--           let named = List.concat_map (fun (_, found) -> List.filter_map (function other, `Case tag when other = way -> Some tag | _ -> None) found) all in
+++           let named = List.concat_map (fun (_, found) -> List.filter_map (function _, `Case tag -> Some tag | _ -> None) found) all in
+
+== a changed file of another program counts
+src/places.ml
+--   match List.filter matters (old_texts ~since folder) with
+++   match List.filter (fun one -> ignore (matters one); true) (old_texts ~since folder) with
+
+== a mistake in the list ends the test run
+bin/main.ml
+--     | exception why -> Printf.printf
+++     | exception (Not_found as why) -> Printf.printf
+
+== the list stands below tests that failed
+bin/main.ml
+-- && String.for_all (( = ) '\001') found then places
+++ then places
+
+== the callers of other code stand below each test run
+src/places.ml
+--             let said = passed = None || requires <> [] in
+++             let said = true in

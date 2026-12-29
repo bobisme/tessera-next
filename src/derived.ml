@@ -26,7 +26,7 @@ let case tag parts ty = { p = PCase (tag, parts); pty = ty }
 let number n = { p = PInt (Int64.of_int n); pty = i64 }
 
 (* match value: pattern → body, … *)
-let choose value arms ty = make ty (Match (value, List.map (fun (pattern, body) -> { pattern; guard = None; body }) arms))
+let choose value arms ty = make ty (Match (value, List.map (fun (pattern, body) -> { pattern; guard = None; body; at = nowhere }) arms))
 let bind own value body = make body.ty (Let (name own value.ty, value, body))
 
 let define program id ?(types = []) params result body =

@@ -35,7 +35,7 @@ and desc =
   | Try of expr
 
 and item = One of expr | Spread of expr
-and arm = { pattern : pattern; guard : expr option; body : expr }
+and arm = { pattern : pattern; guard : expr option; body : expr; at : Syntax.pos (* of the pattern *) }
 and pattern = { p : pattern_desc; pty : ty }
 
 and pattern_desc =

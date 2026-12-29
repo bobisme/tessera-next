@@ -41,11 +41,11 @@ let define (table : Types.table) functions key pos =
       let good = match s.result with Con (_, good :: _) -> good | _ -> assert false in
       let all = List.mapi (fun tag (case, _) -> word_of table key tag case) cases in
       let arm tag word =
-        { T.pattern = { T.p = T.PText word; pty = string }; guard = None; body = make s.result (T.Case (0, [ make good (T.Case (tag, [])) ])) }
+        { T.pattern = { T.p = T.PText word; pty = string }; guard = None; body = make s.result (T.Case (0, [ make good (T.Case (tag, [])) ])); at = pos }
       in
       let list = make (array string) (T.Array (List.map (fun word -> T.One (make string (T.Text word))) all)) in
       let failed = make s.result (T.Case (1, [ make error_type (T.Product [ text; list ]) ])) in
-      let otherwise = { T.pattern = { T.p = T.PAny; pty = string }; guard = None; body = failed } in
+      let otherwise = { T.pattern = { T.p = T.PAny; pty = string }; guard = None; body = failed; at = pos } in
       let body = make s.result (T.Match (text, List.mapi arm all @ [ otherwise ])) in
       let params = [ ({ T.p = T.PName own; pty = string }, string) ] in
       Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; uses = []; requires = []; validates = []; ensures = []; body = Some body; at = pos }

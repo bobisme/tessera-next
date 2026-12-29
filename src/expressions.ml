@@ -149,7 +149,7 @@ and plain_expr env want (e : expr) : T.expr =
         if a.guard <> None then few_combinations a.pattern.ppos pattern;
         let env = bind env names in
         let guard, names = match a.guard with Some guard -> (fun (test, names) -> (Some test, names)) (asked env guard) | None -> (None, []) in
-        { T.pattern; guard; body = expr (bind env names) want a.body }
+        { T.pattern; guard; body = expr (bind env names) want a.body; at = a.pattern.ppos }
       in
       let places = List.map (fun (a : arm) -> a.pattern.ppos) arms in
       let arms = List.map arm arms in

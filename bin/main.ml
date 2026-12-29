@@ -8,6 +8,7 @@ let usage =
    tessera build FILE -o NAME    make a command of it\n\
    tessera test FILE [--all]     run its tests and properties, also those of the files that it uses; without --all\n\
   \                              only those whose code has changed since they passed\n\
+   tessera places FILE [COMMIT]  what is new since the last or this commit, and all places that take no notice of it\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n"
 
@@ -19,16 +20,18 @@ let report texts (pos : Syntax.pos) message =
   | Some line -> Printf.eprintf "  %s\n  %s^\n" line (String.make (pos.col - 1) ' ')
   | None -> ()
 
-let load path =
+let load_with_texts path =
   let text = try Build.read_file path with Sys_error why -> prerr_endline why; exit 2 in
   match Files.program ~read:Build.try_read path text with
-  | Ok program, _ -> program
+  | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       List.iter (fun (pos, message) -> report texts pos message) mistakes;
       exit 1
   | exception Syntax.Mistake (pos, message) ->
       report [] pos message;
       exit 1
+
+let load path = fst (load_with_texts path)
 
 let need_main (program : Typed.program) path =
   let is = Types.(fun wanted ty -> look ty = wanted) in
@@ -59,7 +62,9 @@ let run_program words functions =
   exit code
 
 (* `all`: also the tests that have not changed since they passed. *)
-let run_tests ~all program =
+let show_places ?since (program, texts) = print_string (Places.show (Places.after_change ?since program ~texts))
+
+let run_tests ~all (program, texts) =
   let ({ Lower.tests; functions; _ } as made) = Lower.all_tests program in
   let works = List.map (fun (test : Lower.test) -> test.work) tests in
   let versions = Build.versions () in
@@ -68,7 +73,16 @@ let run_tests ~all program =
   let passed = if all then List.map (fun _ -> false) keys else Unchanged.passed keys in
   let chosen = List.filter_map (fun (one, passed) -> if passed then None else Some one) (List.combine (List.combine tests keys) passed) in
   let unchanged = List.length tests - List.length chosen in
-  if chosen = [] then print_string ("0 tests run, 0 failed" ^ Lower.unchanged_words unchanged)
+  (* `good`: which of the chosen tests passed. More than ten lines nobody reads. *)
+  let places good =
+    let rec all passed good = match (passed, good) with true :: rest, _ -> true :: all rest good | false :: rest, one :: good -> one :: all rest good | _ -> [] in
+    (* The results are out before git starts, and stay as they are if something goes wrong here. *)
+    flush stdout;
+    match Places.show ~most:10 (Places.after_change program ~passed:(all passed good) ~texts) with
+    | list -> print_string list
+    | exception why -> Printf.printf "no list of places, by a mistake in Tessera: %s\n" (Printexc.to_string why)
+  in
+  if chosen = [] then (print_string ("0 tests run, 0 failed" ^ Lower.unchanged_words unchanged); places [])
   else
     let tests = List.map fst chosen in
     let functions = Unchanged.needed functions (List.map (fun (test : Lower.test) -> test.work) tests) in
@@ -79,6 +93,7 @@ let run_tests ~all program =
     | Ok found ->
         Sys.remove results;
         (* Not if somebody has built another runtime meanwhile: nobody knows which one these tests had. *)
+        if String.length found = List.length chosen && String.for_all (( = ) '\001') found then places (List.map (( = ) '\001') (List.of_seq (String.to_seq found)));
         if String.length found = List.length chosen && Build.versions () = versions then
           Unchanged.note (List.concat (List.mapi (fun i (_, key) -> List.map (fun key -> (key, found.[i] = '\001')) (Option.to_list key)) chosen))
     | Error _ -> ());
@@ -97,7 +112,9 @@ let () =
         let program = load path in
         need_main program path;
         Build.link (Lower.run program) target
-    | [ "test"; path ] | [ "test"; "--all"; path ] | [ "test"; path; "--all" ] as words -> run_tests ~all:(List.mem "--all" words) (load path)
+    | [ "test"; path ] | [ "test"; "--all"; path ] | [ "test"; path; "--all" ] as words -> run_tests ~all:(List.mem "--all" words) (load_with_texts path)
+    | [ "places"; path ] -> show_places (load_with_texts path)
+    | [ "places"; path; since ] when not (String.starts_with ~prefix:"-" since) -> show_places ~since (load_with_texts path)
     | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))
     | [ "clif"; path ] -> print_string (Clif.program (Lower.run (load path)))
     | _ ->
