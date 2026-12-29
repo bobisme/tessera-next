@@ -884,6 +884,47 @@ let large () =
       native "large.tes" (Lower.run program) [ "" ] (fun o ->
           check "an append to a list that a Dict still holds does not copy it" ~got:(all show o) ~wanted:"300000(code 0)")
 
+(* A state that is handed along keeps no second holder of its arrays, so a step does not copy them (bn-2ya). The runtime counts the copies: exact on
+   any machine, unlike instructions, which are an estimate for a program as short as this if several are counted at the same time. *)
+let holders () =
+  let path = "holders.tes" in
+  let text = Build.read_file path in
+  match mistakes path text with
+  | Error found -> check path ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let form line = match String.split_on_char '"' line with [ "    "; form; _ ] -> Some form | _ -> None in
+      let forms = List.filter_map form (String.split_on_char '\n' text) in
+      let wanted form = if String.ends_with ~suffix:"Copies" form then "copies" else "in place" in
+      let few form = form ^ " 20" in
+      let answers = List.map (fun form -> Eval.run_main program (few form)) forms in
+      let text = Clif.program (Lower.run program) in
+      let key = Results.key ~setup ~text ~inputs:(List.map few forms) in
+      let work base =
+        Build.link_text text base;
+        let count form =
+          let o = Build.execute ~input:(form ^ " 200") "/usr/bin/env" [ "TESSERA_CHECK=copies"; base ] in
+          match String.split_on_char ' ' o.err with
+          | [ n; "arrays"; "copied\n" ] when o.code = 0 -> if int_of_string n < 20 then "in place" else if int_of_string n >= 200 then "copies" else n ^ " copies"
+          | _ -> show o
+        in
+        List.concat_map
+          (fun form ->
+            let input = few form in
+            [ Build.execute ~input base []; Build.execute ~check:true ~input base []; { Eval.out = count form; err = ""; code = 0 } ])
+          forms
+      in
+      incr programs;
+      job ~name:path ~part:", native"
+        (fun base ->
+          match Results.find ~setup key with
+          | Some outcomes -> { outcomes; key = None; ran = false }
+          | None -> { outcomes = work base; key = Some key; ran = true })
+        (fun outcomes ->
+          let all_wanted = List.concat (List.map2 (fun form answer -> [ show answer; show answer; wanted form ^ "(code 0)" ]) forms answers) in
+          let names = List.concat_map (fun form -> [ form; form ^ ", checked"; form ^ ", counted" ]) forms in
+          if List.length outcomes <> List.length names then check path ~got:(all show outcomes) ~wanted:"an answer for each form"
+          else List.iteri (fun i o -> check (path ^ " " ^ List.nth names i) ~got:(show o) ~wanted:(List.nth all_wanted i)) outcomes)
+
 let busy () =
   let busy after = if Build.is_busy ~before:(Some (100.0, 900.0)) ~after ~ours:10.0 then "busy" else "quiet" in
   check "when a machine is busy" ~wanted:"quiet quiet busy quiet"
@@ -940,6 +981,7 @@ let () =
       busy ();
       good_file ~slow:true "files/last_place.tes";
       large ();
+      holders ();
       guide ());
   Cost.part "end";
   collect_sides ();

@@ -1,0 +1,183 @@
+# The input is FORM N: N steps that each write one item into an array that stands in a state. Every form here has one holder of the array when it
+# writes, except those whose names end in Copies: there the old state is really read later. suite.ml counts the instructions.
+
+type Store ← ⟨slots: Array I64⟩
+type State ← ⟨store: Store, names: I64, problems: Array String⟩
+type Run ← ⟨state: State, said: I64⟩
+# In the machine each is the value that it holds.
+type Money ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+  Cents(a) < Cents(b) ← a < b
+type Ledger ← Ledger(Array I64)
+  Ledger(items) + (n: I64) ← entered(Ledger(items), n, 1)
+type Account ← ⟨ledger: Ledger, paid: Money, most: Money⟩
+type Two ← ⟨left: Array I64, right: Array I64⟩
+
+# `set` and not an item more at the end: that goes into free room behind the array, also if it has other holders.
+written(store: Store, n: I64) → Store ← ⟨slots: must(set(store.slots, n, n))⟩
+
+# Calls itself, so that it is never written in place of its call.
+put(store: Store, n: I64, down: I64) → Result Store Store ←
+  if down > 0 then put(store, n, down - 1)
+  else if n < 0 then Err(store)
+  else Ok(written(store, n))
+
+failing(store: Store, n: I64, down: I64) → Result Store String ←
+  if down > 0 then failing(store, n, down - 1)
+  else if n < 0 then Err("negative")
+  else Ok(written(store, n))
+
+fresh(store: Store, n: I64, down: I64) → (I64, Store) ←
+  if down > 0 then fresh(store, n, down - 1) else (length(store.slots), written(store, n))
+
+size(store: Store, down: I64) → I64 ← if down > 0 then size(store, down - 1) else length(store.slots)
+
+# The form of a checker that goes on after a mistake.
+natural(state: State, n: I64) → State ← match put(state.store, n, 1)
+  Ok(store) → ⟨..state, store⟩
+  Err(store) → ⟨..state, store, problems: [..state.problems, f"{n}"]⟩
+
+named(state: State, n: I64) → State ←
+  store ← state.store
+  match put(store, n, 1)
+    Ok(after) → ⟨..state, store: after⟩
+    Err(after) → ⟨..state, store: after, names: state.names + 1⟩
+
+# As intoKinds: another arm hands on the old state, and a guard looks at the store.
+guarded(state: State, n: I64) → Result State String ←
+  store ← state.store
+  match size(store, 1)
+    0 if n > 5 → Ok(state)
+    m if m ≥ 0 ∧ size(store, 1) ≥ 0 → Ok(⟨..state, store: failing(store, n, 1)?⟩)
+    _ → Ok(state)
+
+question(state: State, n: I64) → Result State String ←
+  store ← failing(state.store, n, 1)?
+  Ok(⟨..state, store, names: state.names + size(store, 1)⟩)
+
+both(state: State, n: I64) → (I64, State) ←
+  (id, store) ← fresh(state.store, n, 1)
+  (id, ⟨..state, store⟩)
+
+bothAgain(state: State, n: I64) → (I64, State) ←
+  (one, state) ← both(state, n)
+  if one < 0 then (0, state)
+  else
+    (two, state) ← both(state, n)
+    (one + two, state)
+
+inside(run: Run, n: I64) → Run ← match put(run.state.store, n, 1)
+  Ok(store) → ⟨..run, state: ⟨..run.state, store⟩⟩
+  Err(store) → ⟨..run, state: ⟨..run.state, store, names: run.state.names + 1⟩, said: run.said + 1⟩
+
+insideNamed(run: Run, n: I64) → Result Run String ←
+  state ← run.state
+  store ← failing(state.store, n, 1)?
+  Ok(⟨..run, state: ⟨..state, store⟩⟩)
+
+# The write stands in one branch of a value that has a name.
+branch(state: State, n: I64) → State ←
+  found ← if n > 3 then put(state.store, n, 1) else put(state.store, n - 1, 1)
+  match found
+    Ok(store) → ⟨..state, store⟩
+    Err(store) → ⟨..state, store, names: state.names + 1⟩
+
+insideBranch(run: Run, n: I64) → Run ←
+  found ← if n > 3 then put(run.state.store, n, 1) else put(run.state.store, n - 1, 1)
+  match found
+    Ok(store) → ⟨..run, state: ⟨..run.state, store⟩⟩
+    Err(store) → ⟨..run, state: ⟨..run.state, store⟩, said: run.said + 1⟩
+
+# The state goes into a function that gives back only a part of it.
+part(state: State, n: I64) → Array I64 ← match put(state.store, n, 1)
+  Ok(store) → if state.names < 0 then [] else store.slots
+  Err(store) → store.slots
+
+folded(state: State, n: I64) → State ← fold([n, n - 1], state, (state_, one) ↦ natural(state_, one))
+
+lambda(state: State, n: I64) → State ←
+  step ← (one: State) ↦ match put(one.store, n, 1)
+    Ok(store) → ⟨..one, store⟩
+    Err(store) → ⟨..one, store, names: one.names + n⟩
+  step(state)
+
+two(both_: Two, n: I64) → Two ←
+  left ← both_.left
+  right ← both_.right
+  more ← must(set(left, n, n))
+  ⟨left: more, right: must(set(right, n, length(more)))⟩
+
+# Own operators: one writes to the array.
+entered(ledger: Ledger, n: I64, down: I64) → Ledger ←
+  Ledger(items) ← ledger
+  if down > 0 then entered(ledger, n, down - 1) else Ledger(must(set(items, n, n)))
+
+money(account: Account, n: I64) → Account ←
+  ledger ← account.ledger + n
+  paid ← account.paid + Cents(n)
+  if account.most < paid then ⟨..account, ledger, paid, most: paid⟩ else ⟨..account, ledger, paid⟩
+
+# The store is used up in a condition, or in a guard with another case behind it.
+spent(store: Store, n: I64, down: I64) → I64 ← if down > 0 then spent(store, n, down - 1) else sum(written(store, n).slots)
+
+condition(state: State, n: I64) → State ←
+  if spent(state.store, n, 1) < 0 then ⟨..state, store: ⟨slots: []⟩⟩ else ⟨..state, store: ⟨slots: Array.repeat(n + 1, 0)⟩⟩
+
+guard(state: State, n: I64) → State ← match n
+  m if spent(state.store, m, 1) < 0 → ⟨..state, store: ⟨slots: []⟩⟩
+  _ → ⟨..state, store: ⟨slots: Array.repeat(n + 1, 0)⟩⟩
+
+# One way needs the whole run, the other writes to an array two records below.
+below(run: Run, n: I64) → Run ←
+  store ← run.state.store
+  if size(store, 1) = 0 then run
+  else match put(store, n, 1)
+    Ok(after) → ⟨..run, state: ⟨..run.state, store: after⟩⟩
+    Err(after) → ⟨..run, state: ⟨..run.state, store: after⟩, said: 1⟩
+
+# Nobody knows whether the function that is given writes to the array.
+given(state: State, n: I64, change: (Store, I64) → Store) → Array I64 ← change(state.store, n).slots
+
+# The old state is read again: a copy is right.
+backCopies(state: State, n: I64) → State ← match failing(state.store, n, 1)
+  Ok(store) → if remainder(length(store.slots), 2) = 9 then state else ⟨..state, store⟩
+  Err(_) → state
+
+steps(state: State, n: I64, step: (State, I64) → State) → State ← if n = 0 then state else steps(step(state, n), n - 1, step)
+runs(run: Run, n: I64, step: (Run, I64) → Run) → Run ← if n = 0 then run else runs(step(run, n), n - 1, step)
+accounts(account: Account, n: I64) → Account ← if n = 0 then account else accounts(money(account, n), n - 1)
+twos(both_: Two, n: I64) → Two ← if n = 0 then both_ else twos(two(both_, n), n - 1)
+
+done(state: State) → I64 ← length(state.store.slots) + remainder(sum(state.store.slots), 1000) + state.names + length(state.problems)
+
+result(form: String, n: I64) → I64 ←
+  empty ← Array.repeat(n + 1, 0)
+  start: State ← ⟨store: ⟨slots: empty⟩, names: 0, problems: []⟩
+  run: Run ← ⟨state: start, said: 0⟩
+  match form
+    "natural" → done(steps(start, n, natural))
+    "named" → done(steps(start, n, named))
+    "guarded" → done(steps(start, n, (state, i) ↦ must(guarded(state, i))))
+    "question" → done(steps(start, n, (state, i) ↦ must(question(state, i))))
+    "both" → done(steps(start, n, (state, i) ↦ both(state, i).1))
+    "bothAgain" → done(steps(start, n // 2, (state, i) ↦ bothAgain(state, i).1))
+    "inside" → done(runs(run, n, inside).state)
+    "insideNamed" → done(runs(run, n, (old, i) ↦ must(insideNamed(old, i))).state)
+    "branch" → done(steps(start, n, branch))
+    "insideBranch" → done(runs(run, n, insideBranch).state)
+    "part" → done(steps(start, n, (state, i) ↦ ⟨store: ⟨slots: part(state, i)⟩, names: 0, problems: []⟩))
+    "folded" → done(steps(start, n // 2, folded))
+    "lambda" → done(steps(start, n, lambda))
+    "two" → sum(twos(⟨left: empty, right: empty⟩, n).right)
+    "given" → done(steps(start, n, (state, i) ↦ ⟨store: ⟨slots: given(state, i, written)⟩, names: 0, problems: []⟩))
+    "money" → match accounts(⟨ledger: Ledger(empty), paid: Cents(0), most: Cents(0)⟩, n)
+      ⟨ledger: Ledger(items), paid: Cents(paid), most: Cents(most)⟩ → sum(items) + paid - most
+    "condition" → done(steps(start, n, condition))
+    "guard" → done(steps(start, n, guard))
+    "below" → done(runs(run, n, below).state)
+    "backCopies" → done(steps(start, n, backCopies))
+    _ → -1
+
+main(input: String) → String ← match words(input)
+  [form, n] → f"{result(form, must(I64.parse(n)))}"
+  _ → "FORM N"

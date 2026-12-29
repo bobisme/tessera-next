@@ -5,8 +5,9 @@ type kind =
   | Raw (* a number of some sort *)
   | Ref (* the address of an object with a count *)
 
-(* An object with this many words; bit i of `refs` says that word i is a reference. *)
-type layout = { size : int; refs : int64 }
+(* An object with this many words; bit i of `refs` says that word i is a reference. `always`: a record or a tuple, so its words are there
+   whatever was tested. The words of a case are there only behind the test for it. *)
+type layout = { size : int; refs : int64; always : bool }
 
 type exp =
   | Var of int

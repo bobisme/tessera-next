@@ -1,0 +1,54 @@
+# What a record or a case holds is taken out of it before the rest is needed (bn-2ya). Whoever still holds the old value sees no change.
+
+type Slot ← Empty | Full(Array I64, Array I64)
+type State ← ⟨slots: Array I64, more: Array String, names: I64⟩
+
+# Only one of the two has to be Full: nothing may be read in it before that is known.
+either(pair: (Slot, Slot)) → (Slot, I64) ← match pair
+  (Full(a, b), _) | (_, Full(a, b)) → (Full(getOr(set(a, 0, 9), a), b), 1)
+  _ → (Empty, 0)
+
+put(slots: Array I64, i: I64, down: I64) → Result (Array I64) (Array I64) ←
+  if down > 0 then put(slots, i, down - 1) else okOr(set(slots, i, 7), slots)
+
+step(state: State, i: I64) → State ← match put(state.slots, i, 1)
+  Ok(slots) → ⟨..state, slots⟩
+  Err(slots) → ⟨..state, slots, more: [..state.more, f"{i}"]⟩
+
+# The old state is given back too.
+tried(state: State, i: I64) → (State, State) ← match put(state.slots, i, 1)
+  Ok(slots) → (state, ⟨..state, slots⟩)
+  Err(_) → (state, state)
+
+# A way out in the middle, with the state already apart.
+two(state: State, i: I64) → Result State State ←
+  slots ← mapErr(put(state.slots, i, 1), old ↦ ⟨..state, slots: old, names: -1⟩)?
+  slots ← mapErr(put(slots, i + 1, 1), old ↦ ⟨..state, slots: old, names: -2⟩)?
+  Ok(⟨..state, slots, names: state.names + 1⟩)
+
+start: State ← ⟨slots: [1, 2, 3], more: ["a"], names: 0⟩
+
+test either
+  "the first": (Full([1, 2], [3]), Empty) ⇒ (Full([9, 2], [3]), 1)
+  "the second": (Empty, Full([1, 2], [3])) ⇒ (Full([9, 2], [3]), 1)
+  "none": (Empty, Empty) ⇒ (Empty, 0)
+
+test "a value with another holder does not change"
+  assert step(start, 1) = ⟨..start, slots: [1, 7, 3]⟩
+  assert step(start, 5) = ⟨..start, more: ["a", "5"]⟩
+  assert start.slots = [1, 2, 3]
+  state ← step(start, 0)
+  all ← map([0, 1, 2, 3], i ↦ step(state, i).slots)
+  assert all = [[7, 2, 3], [7, 7, 3], [7, 2, 7], [7, 2, 3]]
+  assert state.slots = [7, 2, 3]
+
+test "both states"
+  (old, new) ← tried(step(start, 0), 1)
+  assert old.slots = [7, 2, 3] ∧ new.slots = [7, 7, 3]
+  assert tried(old, 9) = (old, old)
+
+test "a way out in the middle"
+  assert two(start, 0) = Ok(⟨..start, slots: [7, 7, 3], names: 1⟩)
+  assert two(start, 2) = Err(⟨..start, slots: [1, 2, 7], names: -2⟩)
+  assert two(start, 3) = Err(⟨..start, names: -1⟩)
+  assert start.names = 0

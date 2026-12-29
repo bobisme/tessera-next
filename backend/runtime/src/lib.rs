@@ -21,7 +21,7 @@ use core::ptr;
 extern crate alloc;
 
 mod memory;
-use memory::{ARRAY, FOREVER, ITEMS, OBJECT, TEXT, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
+use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 
 type Word = i64;
 
@@ -340,6 +340,7 @@ pub unsafe extern "C" fn tes_Array_repeat(count: Word, item: Word, references: W
 /// The items behind an array that somebody takes over, in memory of their own with this room, all of them counted.
 unsafe fn copy(array: *mut Word, size: usize) -> *mut Word {
     unsafe {
+        COPIES += 1;
         let old = items(array);
         let references = about(*array.add(2) as *const Word);
         let new = room(size, old.len(), references);

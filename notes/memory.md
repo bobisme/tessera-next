@@ -57,6 +57,32 @@ the OCaml compiler; four tests in `test/good/memory.tes` and pairs in the random
   a new one pays for a copy of the whole at each insert, not only for a few branches. Roc and Lean chose the same.
 - Large memory pages and a shorter way to free small objects together took a sixth off. The pages cost up to 8 MB more than needed once a program uses more than 256 KB.
 
+## A record does not keep an array that somebody writes to (bn-2ya, 2026-12-29)
+
+`match put(state.store) …  Ok(store) → ⟨..state, store⟩  Err(store) → …` copied the array at each step, if `put` writes to an item of it. The second arm is
+code behind a label, and whatever is used behind a label had to stay whole until the jump. So `state` was not taken apart in front of the call and still
+held its store. An append did not show it: it goes into free room behind the array, also with two holders.
+
+Now a jump says which parts are used behind it, and a record is taken apart in front of the piece that gets one of its parts, if behind that only other
+parts are needed. That holds for `store ← state.store`, records in records, tuples, `?`, lambdas and `fold`. A function takes a record over if it writes
+to an array in it. If the old record is needed whole on a way behind the call, as in `Err(_) → state`, the copy stays.
+
+`test/holders.tes` has the forms; the suite counts the copies with `TESSERA_CHECK=copies`, which works for any program.
+
+**Still copied**, all of them natural to write:
+
+- `match set(t.cells, i, x)  Some(cells) → ⟨cells, …⟩  None → t`, the most common one, and `getOr(set(xs, i, x), xs)`: the way without a place needs the
+  old array (bn-23x, bn-3mh). `must(set(…))` writes in place.
+- One number that is read out of the old state behind the call: `vars ← write(s.vars, …)` and then `if vars.used > s.vars.used`. It keeps the whole old
+  table (bn-19s). `used ← s.vars.used` in front of the call helps.
+- `Err(why) → report(s, why)` or `⟨..s, errors: …⟩`, if `Err` does not give the array back: the old state is really needed then. An `Err(store)` that hands
+  it back helps. The same for a `match` on two calls at once, and for `map(unify(s.vars, …), vars ↦ ⟨..s, vars⟩)`, where the function holds `s` during the call.
+- An array in an array: `set(s.scopes, 0, …set(scope, i, x)…)`. The outer array holds `scope` while it is written.
+- A part that only gets its name from a branch: `xs ← if a then s.left else s.right`.
+
+`TESSERA_CHECK=copies` does not count an array with one holder that moves because it has no room left for one item more. That is a copy too, but each
+time the room doubles, so all of them together cost no more than the items.
+
 ## What it does not show
 
 - One program, one machine. Programs with many small functions or deep recursion were not measured.

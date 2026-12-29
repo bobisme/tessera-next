@@ -96,6 +96,6 @@ every later piece of the compiler gains from them.
   That checker took 3.6 times the instructions and 2.6 times the time of OCaml. If the rest is like it: about 0.25 s against 0.1 s for 10,000 lines
   and 9 s against 3.4 s for 350,000, on one core and without parsing.
 - **A second holder of the store copies all slots at each write.** `intoKinds` had `store ← state.store` and wrote through it: 16,000 steps cost 1,850 M
-  instructions, 156 M since `state.store` is handed over. The most natural form does the same and is open in the compiler:
-  `match unify(state.store, …)` with `Ok(store) → ⟨..state, store⟩` and `Err(store) → …` costs 1,714 M, one new state behind the `match` 20 M.
+  instructions, 156 M since `state.store` is handed over. The most natural form did the same: `match unify(state.store, …)` with
+  `Ok(store) → ⟨..state, store⟩` and `Err(store) → …` cost 1,714 M, and 20 M since bn-2ya (see memory.md). Both forms are good now.
 - The 20 old states of the author are not kept. The reviewer planted 24 others: 23 compile, and one of them is harmless.

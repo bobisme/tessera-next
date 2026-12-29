@@ -20,13 +20,13 @@ src/memory.ml
 
 == taken apart while a part is still looked at
 src/memory.ml
---           if S.mem x env.own && (not (S.mem x after)) && only_parts && (not others_look) && (taken || again) then (
-++           if S.mem x env.own && (not (S.mem x after)) && only_parts && not (false && others_look) && (taken || again) then (
+--           names = List.fold_left (fun names child -> M.add child (List.assoc (of_child child) parts) names) env.names children;
+++           names = (ignore children; env.names);
 
 == taken apart although it is needed whole
 src/memory.ml
---           if S.mem x env.own && (not (S.mem x after)) && only_parts && (not others_look) && (taken || again) then (
-++           if S.mem x env.own && (not (S.mem x after)) && (only_parts || true) && (not others_look) && (taken || again) then (
+--     let whole_parts = S.for_all (fun c -> c mod 128 <> whole && c mod 128 <> tag) mine in
+++     let whole_parts = S.for_all (fun c -> c mod 128 <> tag) mine in
 
 == calls in the last place leave something behind
 src/memory.ml
@@ -35,13 +35,13 @@ src/memory.ml
 
 == a jump finds an object taken apart
 src/memory.ml
---       let needed = S.union b.uses (S.map (fun c -> code (c / 128) whole) b.uses) in
-++       let needed = b.uses in
+--     if not (whole_parts && not (M.exists (fun _ uses -> S.mem x (live t env uses)) node.behind)) then None
+++     if not whole_parts then None
 
 == memory that nobody used again is lost
 src/memory.ml
---       drops dead (releases unused (piece t env after node))
-++       drops dead (releases (List.filter (fun _ -> false) unused) (piece t env after node))
+--       drops dead (releases unused (match apart
+++       drops dead (releases (List.filter (fun _ -> false) unused) (match apart
 
 == a borrowed value is given away
 src/memory.ml
@@ -50,8 +50,8 @@ src/memory.ml
 
 == the wrong parameter is taken over
 src/memory.ml
---           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && again) then take f.name i)
-++           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && again) then take f.name 0)
+--           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
+++           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name 0)
 
 == the items of an array are never freed
 backend/runtime/src/memory.rs
@@ -72,5 +72,5 @@ src/memory.ml
 
 == parts are looked up under their old names
 src/memory.ml
---           let uses = translate env rest.uses and rest_taken = translate env rest.taken in
-++           let uses = rest.uses and rest_taken = rest.taken in
+--     let mine = codes_of x (translate env node.uses) in
+++     let mine = codes_of x node.uses in

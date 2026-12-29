@@ -110,11 +110,11 @@ let rec kind_of s ty =
   | _ -> ( match wrapped s ty with Some part -> kind_of s part | None -> C.Ref)
 
 
-let layout kinds =
+let layout ?(always = false) kinds =
   let bit i kind = if kind = C.Ref then Int64.shift_left 1L i else 0L in
-  { C.size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds) }
+  { C.size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds); always }
 
-let product_layout s types = layout (List.map (kind_of s) types)
+let product_layout s types = layout ~always:true (List.map (kind_of s) types)
 let case_layout s types = layout (C.Raw :: List.map (kind_of s) types)
 
 (* Can an item of this type hold the array that it stands in? Only through an array of the same type, or through a function,

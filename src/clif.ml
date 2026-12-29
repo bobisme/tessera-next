@@ -183,7 +183,7 @@ let layout_of s ?(code = false) es =
   let kinds = (if code then [ Raw ] else []) @ List.map (kind_of s) es in
   if List.length kinds > 64 then failwith "an object with more than 64 words is not possible yet";
   let bit i kind = if kind = Ref then Int64.shift_left 1L i else 0L in
-  { size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds) }
+  { size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds); always = true }
 
 let fill s at values = List.iteri (fun i v -> line s "store notrap aligned %s, %s+%d" v at (8 * i)) values
 
@@ -217,10 +217,10 @@ let rec emit s env ~last e =
   | Var v -> give (List.assoc v env.vars)
   | Int n -> give (compute s "iconst.i64 %Ld" n)
   | Str text | Message text -> give (text_data s text)
-  | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout { size = 1; refs = 0L }) "")
+  | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout { size = 1; refs = 0L; always = false }) "")
   | Closure (name, []) ->
       let number = function_number s.n "local" name in
-      give (static s ("closure " ^ name) "code" "" (object_layout { size = 1; refs = 0L }) (Printf.sprintf " %d" number))
+      give (static s ("closure " ^ name) "code" "" (object_layout { size = 1; refs = 0L; always = false }) (Printf.sprintf " %d" number))
   | Let (v, value, body) -> (
       match emit s env ~last:false value with
       | None -> None

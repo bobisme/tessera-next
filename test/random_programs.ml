@@ -12,6 +12,7 @@ open Tessera
 type ty = Num | Dec | Str | Boo | Arr of ty | Opt of ty | Pair of ty * ty | Rec
   | Lev (* cases with an order and words *) | Siz (* cases with an order that hold something *)
   | Def (* a record with defaults *)
+  | Sta (* a state that is handed along, with arrays in a record inside of it *) | Run (* a record with such a state *)
   | Mon | Bag (* one case with a number and with an array; operators, an order and a look of their own *)
 
 let rec name = function
@@ -26,6 +27,8 @@ let rec name = function
   | Lev -> "Level"
   | Siz -> "Size"
   | Def -> "Flags"
+  | Sta -> "State"
+  | Run -> "Run"
   | Mon -> "Money"
   | Bag -> "Bag"
 
@@ -52,7 +55,7 @@ let rest_if_used y bodies = match if_used y bodies with "_" -> pick [ ".."; ".._
 
 let rec some_type depth =
   if depth = 0 then pick [ Num; Num; Dec; Str; Boo; Rec; Lev; Siz; Def; Mon; Bag ]
-  else pick [ Num; Num; Str; Boo; Dec; Rec; Lev; Siz; Def; Mon; Mon; Bag; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
+  else pick [ Num; Num; Str; Boo; Dec; Rec; Lev; Siz; Def; Mon; Mon; Bag; Sta; Run; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
 
 let number () =
   pick [ string_of_int (Random.int 10); string_of_int (Random.int 200 - 100); "9223372036854775807"; "-9223372036854775808"; "4294967296"; "-1"; "0" ]
@@ -63,7 +66,7 @@ let with_json = ref false
 (* Has a type JSON? None in Some would be null, as None is. *)
 let rec has_json = function
   | _ when not !with_json -> false
-  | Opt (Opt _) -> false
+  | Opt (Opt _) | Sta | Run -> false
   | Arr t | Opt t -> has_json t
   | Pair (a, b) -> has_json a && has_json b
   | _ -> true
@@ -89,6 +92,8 @@ let rec make scope functions depth ty =
       | Lev -> pick [ "Low"; "Middle"; "High" ]
       | Def -> pick [ "⟨..⟩"; "⟨level: High, ..⟩"; "⟨size: Huge, ..⟩" ]
       | Siz -> pick [ "Tiny"; "Huge"; "Exact(1, \"a\")"; "Deep(High, (1, Low))" ]
+      | Sta -> "startState(2)"
+      | Run -> "⟨state: startState(3), said: 1⟩"
       | Mon -> Printf.sprintf "Cents(%s)" (number ())
       | Bag -> pick [ "Bag([])"; "Bag([1, 2])" ]
   in
@@ -222,6 +227,7 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "[%s, ..%s]" (go t) (go ty));
             (fun () -> Printf.sprintf "[..%s, %s]" (go ty) (go t));
             (fun () -> Printf.sprintf "[%s, %s]" (go t) (go t));
+            (fun () -> let xs = typed (go ty) ty in Printf.sprintf "getOr(set(%s, %d, %s), %s)" xs (Random.int 3) (go t) (go ty));
             (fun () ->
               let from = some_type 1 in
               let body = sub ((x, from) :: scope) t in
@@ -284,6 +290,8 @@ let rec make scope functions depth ty =
             (fun () -> let body = sub ((x, Arr Num) :: scope) Bag in Printf.sprintf "(match %s\n    Bag(%s) → %s)" (typed (go Bag) Bag) (if_used x [ body ]) body);
           ]
       | Pair (a, b) -> [ (fun () -> Printf.sprintf "(%s, %s)" (go a) (go b)) ]
+      | Sta -> [ (fun () -> steps scope functions depth); (fun () -> steps scope functions depth); (fun () -> Printf.sprintf "%s.state" (typed (go Run) Run)); (fun () -> Printf.sprintf "note(%s, %s)" (go Sta) (go Num)) ]
+      | Run -> [ (fun () -> runs scope functions depth); (fun () -> runs scope functions depth); (fun () -> Printf.sprintf "⟨state: %s, said: %s⟩" (go Sta) (go Num)) ]
       | Rec -> [ (fun () -> Printf.sprintf "⟨n: %s, t: %s⟩" (go Num) (go Str)); (fun () -> Printf.sprintf "⟨..%s, t: %s⟩" (typed (go Rec) Rec) (go Str)) ]
     in
     (pick (own @ own @ general)) ()
@@ -315,9 +323,62 @@ and again scope functions depth ty =
   let used = Printf.sprintf "swapped(((%s, %s), %s)).0" x y (typed (small inside ty) ty) in
   Printf.sprintf "(match %s\n    [%s, ..%s] →\n     %s\n     %s\n     %s\n    _ → %s)" (typed (small scope (Arr t)) (Arr t)) x y (one ()) (one ()) used (small scope ty)
 
+(* Steps that write into the arrays of a state, in a local function that calls itself. The array may be written in place only if nobody
+   reads the old one: here some do, and some hand the old state on. *)
+and steps scope functions depth =
+  let x = fresh () and g = fresh () and n = fresh () and small scope = make scope functions (min 1 (depth - 2)) in
+  let inside = (x, Sta) :: (n, Num) :: scope in
+  let number () = pick [ n; string_of_int (Random.int 4 - 1); small inside Num ] in
+  (* Names that are still to be used. *)
+  let waiting = ref [] in
+  let hold name = waiting := name :: !waiting in
+  let seen () = let all = !waiting in waiting := []; if all = [] then "0" else String.concat " + " all in
+  let statement () =
+    let a = fresh () and b = fresh () in
+    match Random.int 10 with
+    | 9 -> hold (Printf.sprintf "length(f\"{%s}\")" a); Printf.sprintf "%s ← %s.bag\n      %s ← ⟨..%s, bag: %s.bag + Bag([%s]), paid: %s.paid + Cents(%s)⟩" a x x x x (number ()) x (number ())
+    | 0 -> hold (Printf.sprintf "seen(%s)" a); Printf.sprintf "%s ← %s.store" a x
+    | 1 -> hold (Printf.sprintf "seen(%s.store)" a); Printf.sprintf "%s ← %s" a x
+    | 2 -> Printf.sprintf "%s ← ⟨..%s, store: failing(%s.store, %s)?⟩" x x x (number ())
+    | 3 -> Printf.sprintf "%s ← %s.store\n      %s ← failing(%s, %s)?\n      %s ← ⟨..%s, store: %s⟩" a x b a (number ()) x x b
+    | 4 -> hold a; Printf.sprintf "(%s, %s) ← freshIn(%s.store, %s)\n      %s ← ⟨..%s, store: %s⟩" a b x (number ()) x x b
+    | 5 ->
+        hold a;
+        Printf.sprintf "(%s, %s) ← (match putIn(%s.store, %s)\n    Ok(%s) → (%s.names, ⟨..%s, store: %s⟩)\n    Err(%s) → (seen(%s.store), ⟨..%s, store: %s, names: 7⟩))" a x x (number ()) b x x b b x x b
+    | 6 -> Printf.sprintf "%s ← fold([1, %s], %s, (%s, %s) ↦ %s)" x (number ()) x a b (natural a b)
+    | 7 ->
+        Printf.sprintf "%s ← (if %s then putIn(%s.store, %s) else putIn(%s.store, 1))\n      %s ← (match %s\n    Ok(%s) → ⟨..%s, store: %s⟩\n    Err(_) → %s)" a (small inside Boo) x (number ()) x x a b x b
+          (pick [ x; Printf.sprintf "⟨..%s, names: %s.names + 1⟩" x x ])
+    | _ -> hold (Printf.sprintf "%s(1).names" a); Printf.sprintf "%s ← (%s: I64) ↦ (match putIn(%s.store, %s)\n    Ok(%s1) | Err(%s1) → ⟨..%s, store: %s1⟩)" a b x b b b x b
+  in
+  let statements = List.init (1 + Random.int 3) (fun _ -> statement ()) in
+  let last = pick [ x; Printf.sprintf "note(%s, %s)" x (small inside Num); natural x (number ()) ] in
+  let next = Printf.sprintf "%s(note(%s, %s), %s - 1)" g last (seen ()) n in
+  let early = if Random.int 3 = 0 then Printf.sprintf "if %s.names = %d then Err(\"early\") else " x (Random.int 9) else "" in
+  Printf.sprintf "(match 0\n    _ →\n     %s(%s: State, %s: I64) → Result State String ← if %s ≤ 0 then Ok(%s) else\n      %s\n      %s%s\n     getOr(%s(%s, %d), %s))" g x n n x
+    (String.concat "\n      " statements) early next g (typed (small scope Sta) Sta) (1 + Random.int 3) (small scope Sta)
+
+(* The step of a checker that goes on after a mistake. *)
+and natural x n =
+  let a = fresh () in
+  let good = pick [ Printf.sprintf "⟨..%s, store: %s⟩" x a; Printf.sprintf "⟨..%s, store: %s, names: %s.names + seen(%s.store)⟩" x a x x;
+        Printf.sprintf "⟨..%s, store: %s, paid: %s.paid + Cents(1), bag: max(%s.bag, Bag([1, 2]))⟩" x a x x ] in
+  let bad = pick [ Printf.sprintf "⟨..%s, store: %s, said: [..%s.said, \"no\"]⟩" x a x; Printf.sprintf "(if seen(%s) > 3 then %s else ⟨..%s, store: %s⟩)" a x x a ] in
+  Printf.sprintf "(match putIn(%s.store, %s)\n    Ok(%s) → %s\n    Err(%s) → %s)" x n a good a bad
+
+(* The same with the state inside of another record. *)
+and runs scope functions depth =
+  let x = fresh () and a = fresh () and small scope = make scope functions (min 1 (depth - 2)) in
+  let inside = (x, Run) :: scope in
+  let put () = Printf.sprintf "putIn(%s.state.store, %s)" x (small inside Num) in
+  let new_ more = Printf.sprintf "⟨..%s, state: ⟨..%s.state, store: %s%s⟩⟩" x x a more in
+  let found = if Random.bool () then put () else Printf.sprintf "(if %s then %s else %s)" (small inside Boo) (put ()) (put ()) in
+  Printf.sprintf "(match %s\n    %s → (match %s\n    Ok(%s) → %s\n    Err(%s) → %s))" (typed (small scope Run) Run) x found a (new_ "") a
+    (pick [ new_ (Printf.sprintf ", names: %s.state.names + 1" x); Printf.sprintf "(if seen(%s) > 2 then %s else %s)" a x (new_ ""); Printf.sprintf "⟨..%s, said: seen(%s)⟩" x a ])
+
 (* A value says its type, where the place does not: by a function that only hands it on. *)
 and typed value ty =
-  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | Lev -> "lev" | Siz -> "siz" | Def -> "def" | Mon -> "mon" | Bag -> "bag" | _ -> "" in
+  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | Lev -> "lev" | Siz -> "siz" | Def -> "def" | Mon -> "mon" | Bag -> "bag" | Sta -> "sta" | Run -> "run" | _ -> "" in
   if what <> "" then Printf.sprintf "%s(%s)" what value
   else Printf.sprintf "((v: %s) ↦ v)(%s)" (name ty) value
 
@@ -338,15 +399,26 @@ let head =
    type Bag ← Bag(Array I64)\n  Bag(a) + Bag(b) ← Bag([..a, ..b])\n  0 ← Bag([0])\n  Bag(a) < Bag(b) ← length(a) < length(b)\n  f\"{Bag(a)}\" ← f\"{length(a)}{a}\"\n\
    mon(x: Money) → Money ← x\nbag(x: Bag) → Bag ← x\ngeneric(a: a, b: a) → a\n  where Ord a\n  ← if a ≤ b then b else a\n\
    num(x: I64) → I64 ← x\ndec(x: F64) → F64 ← x\nstr(x: String) → String ← x\n\
-   boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n"
+   boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n\
+   type Store ← ⟨slots: Array I64, words: Array String⟩\ntype State ← ⟨store: Store, names: I64, said: Array String, paid: Money, bag: Bag⟩\n\
+   type Run ← ⟨state: State, said: I64⟩\nsta(x: State) → State ← x\nrun(x: Run) → Run ← x\n\
+   startState(n: I64) → State ← ⟨store: ⟨slots: Array.repeat(n + 1, n), words: [\"a\", f\"{n}\"]⟩, names: n, said: [], paid: Cents(n), bag: Bag([n])⟩\n\
+   note(state: State, n: I64) → State ← ⟨..state, names: remainder(state.names, 1000) + remainder(n, 1000)⟩\n\
+   seen(store: Store) → I64 ← fold(store.slots, length(join(store.words, \"\")), (all, one) ↦ remainder(all × 3 + one, 1000))\n\
+   putIn(store: Store, n: I64) → Result Store Store ←\n  if n > 100 then putIn(store, 2)\n  else match set(store.slots, n, seen(store))\n    \
+   Some(slots) → Ok(⟨slots, words: getOr(set(store.words, n, f\"{n}\"), store.words)⟩)\n    None → Err(store)\n\
+   failing(store: Store, n: I64) → Result Store String ← mapErr(putIn(store, n), old ↦ f\"{seen(old)}\")\n\
+   freshIn(store: Store, n: I64) → (I64, Store) ← match putIn(store, n)\n  Ok(new) → (1, new)\n  Err(old) → (0, ⟨..old, slots: [..old.slots, n]⟩)\n"
 
 let program size =
   with_json := Random.int 4 = 0;
   let rec go i functions lines =
     if i = size then (functions, List.rev lines)
     else
-      let params = List.init (Random.int 3) (fun _ -> some_type 1) in
-      let result = some_type 2 in
+      (* A few of each program are about states, where it matters most who holds what. *)
+      let states = i mod 5 = 4 in
+      let params = if states then [ pick [ Sta; Run ]; some_type 1 ] else List.init (Random.int 3) (fun _ -> some_type 1) in
+      let result = if states then pick [ Sta; Run; Pair (Num, Sta) ] else some_type 2 in
       let scope = List.map (fun t -> (fresh (), t)) params in
       let body = make scope functions 4 result in
       let f = Printf.sprintf "f%d" i in

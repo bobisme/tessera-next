@@ -1,0 +1,49 @@
+== a record is taken apart although whoever comes behind this piece needs it
+src/memory.ml
+--   if not (S.mem x env.own && not (S.mem x after)) then None
+++   if ignore after; not (S.mem x env.own) then None
+
+== a record keeps an array while a function writes to it
+src/memory.ml
+--       drops dead (releases unused (match apart t env after node with Some (x, i, layout) -> open_ t env after node x i layout go | None -> piece t env after node))
+++       drops dead (releases unused (piece t env after node))
+
+== whoever calls keeps an array while the function writes to it
+src/memory.ml
+--           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
+++           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && reused) then take f.name i)
+
+== a record in a record is read twice and has two names
+src/memory.ml
+--         let rec shared e = match in_front t (share t M.empty M.empty e) with e, true -> shared e | e, false -> e in
+++         let shared e = share t M.empty M.empty e in
+
+== what a case holds is read in front of the test
+src/lower.ml
+-- let layout ?(always = false) kinds =
+++ let layout ?(always = true) kinds =
+
+== a function that is given is believed not to write to an array
+src/memory.ml
+--   | Apply (_, es, _) -> false :: List.map (fun _ -> true) es
+++   | Apply (_, es, _) -> false :: List.map (fun _ -> 1 > 2) es
+
+== a condition that uses an array up leaves it in its record
+src/memory.ml
+--     | NIf (a, b, c) -> (a.taken, if S.is_empty a.taken then S.empty else S.union b.uses c.uses)
+++     | NIf _ -> (S.empty, S.empty)
+
+== a guard that uses an array up leaves it in its record
+src/memory.ml
+--     | NBlock (_, a, b) -> (a.taken, b.uses)
+++     | NBlock _ -> (S.empty, S.empty)
+
+== only the record right above an array is taken apart
+src/memory.ml
+--           else climb parent)
+++           else if 1 > 2 then climb parent else None)
+
+== a type with one value has the layout of a case in a record
+src/lower.ml
+-- let product_layout s types = layout ~always:true (List.map (kind_of s) types)
+++ let product_layout s types = layout ~always:true (List.map (fun ty -> if wrapped s ty <> None then C.Raw else kind_of s ty) types)

@@ -4,10 +4,15 @@
    the object on exactly once: to a function that takes it over, into another object, as the result, or to `Drop`. A variable
    that does not own its object is *borrowed*: somebody else keeps it alive for long enough.
 
-   1. `norm`: every operation gets a name, so that its operands are variables or numbers.
+   1. `norm`: every operation gets a name, so that its operands are variables or numbers. `share`: a part that is read twice has one name.
    2. `annotate`: what each piece uses, what it hands on, and the sizes of the objects that it makes.
    3. `infer`: which parameters does a function take over? Those that it hands on. It borrows the others.
-   4. `go`: puts Dup, Drop, Open, Reuse and Release into the code. *)
+   4. `go`: puts Dup, Drop, Open, Reuse and Release into the code.
+
+   An array is written in place only if it has one holder. So a record must not hold an array while a function writes to it, if nobody reads
+   the array there again: `match put(state.store) …  Ok(store) → ⟨..state, store⟩`. Then the record is taken apart before the call, and
+   its other parts wait as variables of their own. This happens where a part is read (`bind`) or, if the part has had its name for longer or the
+   record is needed whole on another way, right in front of what the part is handed to (`apart`). *)
 
 open Core
 module S = Set.Make (Int)
@@ -17,12 +22,20 @@ type tables = {
   kinds : (int, kind) Hashtbl.t; (* of all variables *)
   results : (string, kind) Hashtbl.t;
   modes : (string, bool array) Hashtbl.t; (* which parameters a function takes over *)
+  writes : (string, bool array) Hashtbl.t; (* and in which it may write to an array *)
   parents : (int, int option) Hashtbl.t; (* a part of what? None: it stands in the program itself, as a text *)
-  sizes : (int, int) Hashtbl.t; (* of the objects behind a variable, one or more *)
+  origins : (int, int * layout) Hashtbl.t; (* which word of its parent, if that is no array *)
+  layouts : (int, layout) Hashtbl.t; (* of the objects behind a variable, one or more *)
   fresh : unit -> int;
 }
 
 let is_reference t v = Hashtbl.find t.kinds v = Ref
+
+(* A use is a variable and what of it: all, the number of its case, or one part. *)
+let code v what = (v * 128) + what
+let whole = 0
+let tag = 127
+let part i = i + 1
 
 (* Stands in the program itself, so it is always there. *)
 let is_static = function Str _ | Message _ | Plain _ | Closure (_, []) -> true | _ -> false
@@ -62,6 +75,14 @@ let takes t e =
       List.mapi (fun i _ -> match List.nth_opt modes i with Some mode -> mode | None -> false) es
   | Closure _ | Apply _ | Object _ | Array _ -> List.map (fun _ -> true) es
   | _ -> List.map (fun _ -> false) es
+
+(* Which arguments may be an array that is written to, or hold one. An unknown function may do so with all. *)
+let writes_to t e =
+  match e with
+  | Call (f, _) -> Array.to_list (Hashtbl.find t.writes f)
+  | Runtime (f, es) -> ( match runtime f with true :: _, _ -> List.mapi (fun i _ -> i = 0) es | _ -> List.map (fun _ -> false) es)
+  | Apply (_, es, _) -> false :: List.map (fun _ -> true) es
+  | _ -> List.map (fun _ -> false) (fst (operands e))
 
 let rec norm t names e =
   match e with
@@ -103,6 +124,81 @@ let rec norm t names e =
               Let (v, value, Var v)
           | value -> value)
 
+(* `known`: the parts that have a name at this place. *)
+let rec share t known names e =
+  let atom = function Var v -> Var (match M.find_opt v names with Some other -> other | None -> v) | e -> e in
+  match e with
+  | Let (v, (Part (x, i, layout) as part), b) -> (
+      let x = atom x in
+      match x with
+      | Var own when is_ref layout i -> (
+          match M.find_opt own known with
+          | Some parts when List.mem_assoc i parts -> share t known (M.add v (List.assoc i parts) names) b
+          | parts -> Let (v, Part (x, i, layout), share t (M.add own ((i, v) :: Option.value parts ~default:[]) known) names b))
+      | _ -> Let (v, share t known names part, share t known names b))
+  | Let (v, a, b) -> Let (v, share t known names a, share t known names b)
+  | If (a, b, c) -> If (share t known names a, share t known names b, share t known names c)
+  | Block (l, a, b) -> Block (l, share t known names a, share t known names b)
+  | Return a -> Return (share t known names a)
+  | Once (name, a, k) -> Once (name, share t known names a, k)
+  | Var _ -> atom e
+  | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> e
+  | _ ->
+      let es, rebuild = operands e in
+      rebuild (List.map atom es)
+
+(* A record in a record that is taken apart in a branch and again behind it is read once, in front of both: `apart` has to see that it is the
+   same one. Gives also what the piece reads that way: the variable and the word, and the layout. *)
+let in_front t e =
+  let moved = ref false in
+  let without v reads = M.filter (fun c _ -> c / 128 <> v) reads in
+  let both = M.union (fun _ layout _ -> Some layout) in
+  (* What two pieces read that run one after the other. *)
+  let before a b e =
+    if M.is_empty a || M.is_empty b then e
+    else
+      M.fold
+        (fun c layout e ->
+          if M.mem c b then (
+            moved := true;
+            Let (t.fresh (), Part (Var (c / 128), (c mod 128) - 1, layout), e))
+          else e)
+        a e
+  in
+  (* `inner`: the variables that are taken apart in turn. *)
+  let rec go e =
+    match e with
+    | Let (v, Part (Var x, i, layout), b) ->
+        let b, reads, inner = go b in
+        let reads = without v reads in
+        let reads = if layout.always && is_ref layout i && S.mem v inner then M.add (code x (part i)) layout reads else reads in
+        (Let (v, Part (Var x, i, layout), b), reads, S.add x inner)
+    | Let (v, a, b) ->
+        let a, in_a, inner_a = go a in
+        let b, in_b, inner_b = go b in
+        let in_b = without v in_b in
+        (before in_a in_b (Let (v, a, b)), both in_a in_b, S.union inner_a inner_b)
+    | If (a, b, c) ->
+        let a, in_a, inner_a = go a in
+        let b, in_b, inner_b = go b in
+        let c, in_c, inner_c = go c in
+        let behind = both in_b in_c in
+        (before in_a behind (If (a, b, c)), both in_a behind, S.union inner_a (S.union inner_b inner_c))
+    | Block (l, a, b) ->
+        let a, in_a, inner_a = go a in
+        let b, in_b, inner_b = go b in
+        (before in_a in_b (Block (l, a, b)), both in_a in_b, S.union inner_a inner_b)
+    | Return a ->
+        let a, reads, inner = go a in
+        (Return a, reads, inner)
+    | Once (name, a, k) ->
+        let a, reads, inner = go a in
+        (Once (name, a, k), reads, inner)
+    | _ -> (e, M.empty, S.empty)
+  in
+  let e, _, _ = go e in
+  (e, !moved)
+
 (* Notes the kind of every variable. None: this piece never gives a value. *)
 let rec find_kinds t e =
   match e with
@@ -131,16 +227,12 @@ let rec find_kinds t e =
 
 (* ---- 2. what each piece uses ---- *)
 
-(* A use is a variable and what of it: all, the number of its case, or one part. *)
-let code v what = (v * 128) + what
-let whole = 0
-let tag = 127
-let part i = i + 1
-
 type node = {
   d : desc;
   uses : S.t; (* codes, of references only *)
   taken : S.t; (* codes of what is handed on *)
+  written : S.t; (* those of them that may be written to *)
+  behind : S.t M.t; (* what is used behind the labels that it jumps to, outside of it. Must not be taken apart on the way there *)
   makes : S.t; (* sizes of the objects that are made here *)
 }
 
@@ -161,11 +253,14 @@ let codes_of v set =
   mine
 
 let without v set =
+  if S.is_empty set then set
+  else
   let below, _, _ = S.split (code v 0) set and _, _, above = S.split (code v 127) set in
   S.union below above
 
 let rec annotate t labels e =
-  let node d uses taken makes = { d; uses; taken; makes } in
+  let node ?(written = S.empty) ?(behind = M.empty) d uses taken makes = { d; uses; taken; written; behind; makes } in
+  let both a b = if M.is_empty a then b else if M.is_empty b then a else M.union (fun _ uses _ -> Some uses) a b in
   let none = S.empty in
   match e with
   | Var v when is_reference t v ->
@@ -182,26 +277,28 @@ let rec annotate t labels e =
         | _ -> None
       in
       Option.iter (Hashtbl.replace t.parents v) parent;
+      (match a with Part (_, i, layout) -> Hashtbl.replace t.origins v (i, layout) | _ -> ());
       let rest = annotate t labels b in
-      let mine = codes_of v rest.taken in
-      let through =
-        match a with Part (Var x, i, _) when is_reference t v && not (S.is_empty mine) -> S.singleton (code x (part i)) | _ -> none
+      let through set =
+        match a with Part (Var x, i, _) when (not (S.is_empty set)) && is_reference t v && not (S.is_empty (codes_of v set)) -> S.singleton (code x (part i)) | _ -> none
       in
       node (NLet (v, first, rest))
+        ~written:(S.union (through rest.written) (S.union first.written (without v rest.written)))
+        ~behind:(both first.behind rest.behind)
         (S.union first.uses (without v rest.uses))
-        (S.union through (S.union first.taken (without v rest.taken)))
+        (S.union (through rest.taken) (S.union first.taken (without v rest.taken)))
         (S.union first.makes rest.makes)
   | If (a, b, c) ->
       let a = annotate t labels a and b = annotate t labels b and c = annotate t labels c in
       let all f = S.union (f a) (S.union (f b) (f c)) in
-      node (NIf (a, b, c)) (all (fun n -> n.uses)) (all (fun n -> n.taken)) (all (fun n -> n.makes))
+      node (NIf (a, b, c)) ~written:(all (fun n -> n.written)) ~behind:(both a.behind (both b.behind c.behind)) (all (fun n -> n.uses)) (all (fun n -> n.taken)) (all (fun n -> n.makes))
   | Block (l, a, b) ->
       let b = annotate t labels b in
-      (* Whoever jumps there has to leave everything whole that is used there. *)
-      let needed = S.union b.uses (S.map (fun c -> code (c / 128) whole) b.uses) in
-      let a = annotate t (M.add l needed labels) a in
-      node (NBlock (l, a, b)) (S.union a.uses b.uses) (S.union a.taken b.taken) (S.union a.makes b.makes)
-  | Jump l -> node (NJump l) (M.find l labels) none none
+      let a = annotate t (M.add l b.uses labels) a in
+      node (NBlock (l, a, b)) ~written:(S.union a.written b.written) ~behind:(both (M.remove l a.behind) b.behind) (S.union a.uses b.uses) (S.union a.taken b.taken) (S.union a.makes b.makes)
+  | Jump l ->
+      let uses = M.find l labels in
+      node (NJump l) ~behind:(M.singleton l uses) uses none none
   | Return a ->
       let a = annotate t labels a in
       { a with d = NReturn a }
@@ -212,7 +309,7 @@ let rec annotate t labels e =
   | _ ->
       let es, _ = operands e in
       let what = match e with Part (_, i, _) -> part i | Tag _ -> tag | _ -> whole in
-      (match e with Part (Var x, _, layout) when not (List.mem layout.size (Hashtbl.find_all t.sizes x)) -> Hashtbl.add t.sizes x layout.size | _ -> ());
+      (match e with Part (Var x, _, layout) when not (List.mem layout (Hashtbl.find_all t.layouts x)) -> Hashtbl.add t.layouts x layout | _ -> ());
       let add (uses, taken) operand takes =
         match operand with
         | Var v when is_reference t v ->
@@ -221,14 +318,21 @@ let rec annotate t labels e =
         | _ -> (uses, taken)
       in
       let uses, taken = List.fold_left2 add (none, none) es (takes t e) in
-      node (Act e) uses taken (match e with Object es -> S.singleton (List.length es) | _ -> none)
+      let writes = writes_to t e in
+      let written = if List.mem true writes then snd (List.fold_left2 add (none, none) es writes) else none in
+      node (Act e) ~written uses taken (match e with Object es -> S.singleton (List.length es) | _ -> none)
 
 (* ---- 3. which parameters does a function take over? ---- *)
 
 let infer t functions =
   (* Functions that are called by address do not know who calls them: they take over everything. *)
   let by_address = Hashtbl.create 16 in
+  let callers = Hashtbl.create 64 in
+  let caller = ref "" in
   let rec find = function
+    | Call (f, es) ->
+        if not (List.mem !caller (Hashtbl.find_all callers f)) then Hashtbl.add callers f !caller;
+        List.iter find es
     | Closure (f, es) ->
         Hashtbl.replace by_address f ();
         List.iter find es
@@ -238,29 +342,39 @@ let infer t functions =
     | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
     | e -> List.iter find (fst (operands e))
   in
-  List.iter (fun f -> find f.body) functions;
+  List.iter (fun f -> caller := f.name; find f.body) functions;
   List.iter
     (fun f ->
       let all = Hashtbl.mem by_address f.name in
+      Hashtbl.replace t.writes f.name (Array.of_list (List.map (fun _ -> false) f.params));
       Hashtbl.replace t.modes f.name (Array.of_list (List.map (fun (_, kind) -> all && kind = Ref) f.params)))
     functions;
-  let changed = ref true in
+  (* The functions to look at again: what they call, or they themselves, take over more than was known. *)
+  let again = Hashtbl.create 64 in
+  let changed f = List.iter (fun f -> Hashtbl.replace again f ()) (f :: Hashtbl.find_all callers f) in
   let take f i =
     let modes = Hashtbl.find t.modes f in
     if not modes.(i) then (
       modes.(i) <- true;
-      changed := true)
+      changed f)
   in
   let look f =
     let body = annotate t M.empty f.body in
-    let modes = Hashtbl.find t.modes f.name in
+    let modes = Hashtbl.find t.modes f.name and writes = Hashtbl.find t.writes f.name in
+    List.iteri
+      (fun i (v, kind) ->
+        if kind = Ref && (not writes.(i)) && not (S.is_empty (codes_of v body.written)) then (
+          writes.(i) <- true;
+          changed f.name))
+      f.params;
     List.iteri
       (fun i (v, kind) ->
         if kind = Ref && not modes.(i) then
           let mine = codes_of v body.taken in
-          (* A part that is handed on is worth it only if the object can be used again. *)
-          let again = List.exists (fun size -> S.mem size body.makes) (Hashtbl.find_all t.sizes v) in
-          if S.mem (code v whole) mine || ((not (S.is_empty mine)) && again) then take f.name i)
+          (* A part that is handed on is worth it only if the object can be used again, or if somebody writes to the part: whoever
+             calls would hold it all the time. *)
+          let reused = List.exists (fun layout -> S.mem layout.size body.makes) (Hashtbl.find_all t.layouts v) in
+          if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
       f.params;
     (* A call in the last place has to stay there, so nothing may be left to drop behind it. *)
     let rec stays v =
@@ -283,9 +397,14 @@ let infer t functions =
     in
     if not (Hashtbl.mem by_address f.name) then last body
   in
-  while !changed do
-    changed := false;
-    List.iter look functions
+  List.iter (fun f -> Hashtbl.replace again f.name ()) functions;
+  while Hashtbl.length again > 0 do
+    List.iter
+      (fun f ->
+        if Hashtbl.mem again f.name then (
+          Hashtbl.remove again f.name;
+          look f))
+      functions
   done
 
 (* ---- 4. the counting ---- *)
@@ -315,6 +434,16 @@ let live t env uses =
       match Option.bind v (owner t env) with Some v -> S.add v found | None -> found)
     uses S.empty
 
+(* The part of `x` through which this variable is reached: itself, or what it is a part of. *)
+let rec child_of t env x v =
+  let v = name env v in
+  if v = x || S.mem v env.own then None
+  else
+    match Hashtbl.find_opt t.parents v with
+    | Some (Some parent) when name env parent = x -> Some v
+    | Some (Some parent) when not (M.mem (name env parent) env.opened) -> child_of t env x parent
+    | _ -> None
+
 (* What a use means now, if the object was taken apart or has another name. *)
 let translate env set =
   S.of_list
@@ -343,7 +472,101 @@ let rec go t env after node =
       let dead = S.diff env.own needed in
       let memory, unused = List.partition (fun (_, size) -> S.mem size node.makes) env.memory in
       let env = { env with own = S.diff env.own dead; memory } in
-      drops dead (releases unused (piece t env after node))
+      drops dead (releases unused (match apart t env after node with Some (x, i, layout) -> open_ t env after node x i layout go | None -> piece t env after node))
+
+(* Can `x` be taken apart in front of this piece? Only if it is needed as a whole nowhere behind, and by nobody who does not know of it.
+   Then: the words that are needed, and the variables that are parts of it already. *)
+and words_of t env after node x =
+  if not (S.mem x env.own && not (S.mem x after)) then None
+  else
+    let mine = codes_of x (translate env node.uses) in
+    let whole_parts = S.for_all (fun c -> c mod 128 <> whole && c mod 128 <> tag) mine in
+    if not (whole_parts && not (M.exists (fun _ uses -> S.mem x (live t env uses)) node.behind)) then None
+    else
+      let add c found =
+        match child_of t env x (match M.find_opt (name env (c / 128)) env.opened with
+            | Some parts -> Option.value (List.assoc_opt ((c mod 128) - 1) parts) ~default:x
+            | None -> c / 128)
+        with
+        | Some child when not (List.mem child found) -> child :: found
+        | _ -> found
+      in
+      Some (List.map (fun c -> (c mod 128) - 1) (S.elements mine), S.fold add node.uses [])
+
+(* Takes `x` apart in front of this piece, if one can; word i is one of those that are needed. *)
+and open_ t env after node x i layout next =
+  match words_of t env after node x with
+  | None -> assert false
+  | Some (words, children) ->
+      let of_child child = fst (Hashtbl.find t.origins child) in
+      let parts =
+        List.map
+          (fun j ->
+            let own = t.fresh () in
+            Hashtbl.replace t.kinds own (if is_ref layout j then Ref else Raw);
+            (j, own))
+          (List.sort_uniq compare ((i :: words) @ List.map of_child children))
+      in
+      (* The new variable is the old one under another name. *)
+      List.iter (fun child -> List.iter (Hashtbl.add t.layouts (List.assoc (of_child child) parts)) (Hashtbl.find_all t.layouts child)) children;
+      let memory = if S.mem layout.size node.makes then Some (t.fresh ()) else None in
+      Option.iter (fun m -> Hashtbl.replace t.kinds m Raw) memory;
+      let owned = List.filter_map (fun (j, own) -> if is_ref layout j then Some own else None) parts in
+      let env =
+        {
+          env with
+          own = S.union (S.remove x env.own) (S.of_list owned);
+          names = List.fold_left (fun names child -> M.add child (List.assoc (of_child child) parts) names) env.names children;
+          opened = M.add x parts env.opened;
+          memory = (match memory with Some m -> (m, layout.size) :: env.memory | None -> env.memory);
+        }
+      in
+      Open (x, layout, parts, memory, next t env after node)
+
+(* A record that would hold a part while somebody else gets it, although only other parts are needed behind that. *)
+and apart t env after node =
+  let first, rest =
+    match node.d with
+    | NLet (_, { d = Act (Part _ | Item _); _ }, _) -> (S.empty, S.empty)
+    | NLet (_, a, b) -> (a.taken, b.uses)
+    | NIf (a, b, c) -> (a.taken, if S.is_empty a.taken then S.empty else S.union b.uses c.uses)
+    | NBlock (_, a, b) -> (a.taken, b.uses)
+    | _ -> (S.empty, S.empty)
+  in
+  let rec climb v =
+    (* From a variable to the owned object that it is a part of. *)
+    let v = name env v in
+    if S.mem v env.own then None
+    else
+      match Hashtbl.find_opt t.parents v with
+      | Some (Some parent) -> (
+          let parent = name env parent in
+          if S.mem parent env.own then Option.map (fun (i, layout) -> (parent, i, layout)) (Hashtbl.find_opt t.origins v)
+          else if M.mem parent env.opened then None
+          else climb parent)
+      | _ -> None
+  in
+  let candidate c =
+    let v = name env (c / 128) and what = c mod 128 in
+    match M.find_opt v env.opened with
+    | Some _ -> None
+    | None when what = whole -> climb v
+    | None when S.mem v env.own -> (
+        match Hashtbl.find_all t.layouts v with [ layout ] when layout.always -> Some (v, what - 1, layout) | _ -> None)
+    | None -> climb v
+  in
+  if S.is_empty first then None
+  else
+    let later = lazy (live t env rest) in
+    S.fold
+      (fun c found ->
+        match found with
+        | Some _ -> found
+        | None -> (
+            match candidate c with
+            | Some (x, _, _) as good when (not (S.mem x after)) && S.mem x (Lazy.force later) && words_of t env after node x <> None -> good
+            | _ -> None))
+      first None
 
 and rename env = function Var v -> Var (name env v) | e -> e
 
@@ -423,37 +646,11 @@ and bind t env after v first rest =
       match M.find_opt x env.opened with
       | Some parts -> go t { env with names = M.add v (List.assoc i parts) env.names } after rest
       | None ->
-          let uses = translate env rest.uses and rest_taken = translate env rest.taken in
-          let mine = codes_of x uses in
-          let only_parts = S.for_all (fun c -> c mod 128 <> whole && c mod 128 <> tag) mine in
-          let others_look =
-            S.exists (fun c -> c / 128 <> v && name env (c / 128) <> x && owner t env (c / 128) = Some x) uses
-          in
+          let rest_taken = translate env rest.taken in
           let taken = (not (S.is_empty (codes_of v rest_taken))) || not (S.is_empty (codes_of x rest_taken)) in
-          let again = S.mem layout.size rest.makes in
-          if S.mem x env.own && (not (S.mem x after)) && only_parts && (not others_look) && (taken || again) then (
-            let words = List.sort_uniq compare (i :: List.map (fun c -> (c mod 128) - 1) (S.elements mine)) in
-            let parts =
-              List.map
-                (fun j ->
-                  let own = if j = i then v else t.fresh () in
-                  Hashtbl.replace t.kinds own (if is_ref layout j then Ref else Raw);
-                  Hashtbl.remove t.parents own;
-                  (j, own))
-                words
-            in
-            let memory = if again then Some (t.fresh ()) else None in
-            Option.iter (fun m -> Hashtbl.replace t.kinds m Raw) memory;
-            let owned = List.filter_map (fun (j, own) -> if is_ref layout j then Some own else None) parts in
-            let env =
-              {
-                env with
-                own = S.union (S.remove x env.own) (S.of_list owned);
-                opened = M.add x parts env.opened;
-                memory = (match memory with Some m -> (m, layout.size) :: env.memory | None -> env.memory);
-              }
-            in
-            Open (x, layout, parts, memory, go t env after rest))
+          if (taken || S.mem layout.size rest.makes) && words_of t env after rest x <> None then
+            open_ t env after rest x i layout (fun t env after rest ->
+                go t { env with names = M.add v (List.assoc i (M.find x env.opened)) env.names } after rest)
           else Let (v, Part (Var x, i, layout), go t env after rest))
   | Act (Item (xs, i, Ref)) -> Let (v, Item (rename env xs, rename env i, Ref), go t env after rest)
   | _ ->
@@ -470,8 +667,10 @@ let program functions fresh =
       kinds = Hashtbl.create 1024;
       results = Hashtbl.create 64;
       modes = Hashtbl.create 64;
+      writes = Hashtbl.create 64;
       parents = Hashtbl.create 1024;
-      sizes = Hashtbl.create 64;
+      origins = Hashtbl.create 1024;
+      layouts = Hashtbl.create 64;
       fresh;
     }
   in
@@ -480,7 +679,9 @@ let program functions fresh =
     List.map
       (fun f ->
         List.iter (fun (v, kind) -> Hashtbl.replace t.kinds v kind) f.params;
-        let f = { f with body = norm t M.empty f.body } in
+        (* Once more for each level of records in records. *)
+        let rec shared e = match in_front t (share t M.empty M.empty e) with e, true -> shared e | e, false -> e in
+        let f = { f with body = shared (norm t M.empty f.body) } in
         ignore (find_kinds t f.body);
         f)
       functions

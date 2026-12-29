@@ -34,9 +34,10 @@ static mut NEXT: usize = 0;
 static mut END: usize = 0;
 
 /// For tests: `TESSERA_CHECK=1` counts the objects and never uses freed memory again, but looks at the end whether
-/// somebody did.
+/// somebody did. `TESSERA_CHECK=copies` also says at the end how many arrays were copied because they had another holder or no room.
 static mut CHECK: bool = false;
 static mut ALIVE: i64 = 0;
+pub static mut COPIES: u64 = 0;
 static mut GRAVE: *mut Word = ptr::null_mut();
 const DEAD: u8 = 0xDD;
 
@@ -317,6 +318,11 @@ pub unsafe fn finish() {
     unsafe {
         if !CHECK {
             return;
+        }
+        if core::ffi::CStr::from_ptr(libc::getenv(c"TESSERA_CHECK".as_ptr())) == c"copies" {
+            let mut line = [0u8; 64];
+            let bytes = libc::snprintf(line.as_mut_ptr().cast(), line.len(), c"%llu arrays copied\n".as_ptr(), COPIES);
+            write_all(2, &line[..bytes as usize]);
         }
         for i in 0..KEPT_COUNT {
             tes_drop(KEPT[i])
