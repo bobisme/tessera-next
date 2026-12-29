@@ -23,7 +23,7 @@ extern crate alloc;
 #[cfg(feature = "count")]
 mod count;
 mod memory;
-use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
+use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 
 type Word = i64;
 
@@ -427,6 +427,24 @@ unsafe fn grow(array: *mut Word, more: usize) -> *mut Word {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_Array_push(array: *mut Word, item: Word) -> *mut Word {
     unsafe {
+        let (length, held) = (*array as usize, *array.add(2) as *mut Word);
+        let used = *held.add(1);
+        let end = (*array.add(1) as *mut Word).add(length);
+        // The usual case: nobody else holds it, it ends where the used room ends, and there is room.
+        if *count(array) | *count(held) == 1 && end == held.add(2 + used as usize) && used < *held {
+            *end = item;
+            *held.add(1) = used + 1;
+            *array = length as Word + 1;
+            return array;
+        }
+        push_slowly(array, item)
+    }
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn push_slowly(array: *mut Word, item: Word) -> *mut Word {
+    unsafe {
         let new = grow(array, 1);
         *(*new.add(1) as *mut Word).add(*new as usize - 1) = item;
         new
@@ -486,12 +504,17 @@ pub unsafe extern "C" fn tes_Array_slice(array: *mut Word, from: Word, to: Word)
 }
 
 /// The array, with items that nobody else sees.
+#[inline]
 unsafe fn own(array: *mut Word) -> *mut Word {
     unsafe {
-        let held = *array.add(2) as *mut Word;
-        if is_alone(array) && is_alone(held) {
-            return array;
-        }
+        if *count(array) | *count(*array.add(2) as *const Word) == 1 { array } else { own_copy(array) }
+    }
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn own_copy(array: *mut Word) -> *mut Word {
+    unsafe {
         let new = copy(array, *array as usize);
         let result = view(*array as usize, new.add(2), new);
         tes_drop(array);

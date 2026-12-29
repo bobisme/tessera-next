@@ -1,0 +1,39 @@
+== push writes behind the room
+backend/runtime/src/lib.rs
+--  && used < *held {
+++  && used <= *held {
+
+== push writes into an array that somebody else holds
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(held) == 1 && end
+++         if *count(held) == 1 && end
+
+== push writes into items that somebody else holds
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(held) == 1 && end
+++         if *count(array) == 1 && end
+
+== push does not look at what stands behind the array
+backend/runtime/src/lib.rs
+--  == 1 && end == held.add(2 + used as usize) && used
+++  == 1 && (true || end == held.add(2 + used as usize)) && used
+
+== put writes into items that somebody else holds
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(*array.add(2) as *const Word) == 1 { array }
+++         if *count(array) == 1 { array }
+
+== put writes into an array that somebody else holds
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(*array.add(2) as *const Word) == 1 { array }
+++         if *count(*array.add(2) as *const Word) == 1 { array }
+
+== push writes into an array that two others hold
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(held) == 1 && end
+++         if *count(array) & *count(held) == 1 && end
+
+== put writes into an array that two others hold
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(*array.add(2) as *const Word) == 1 { array }
+++         if *count(array) & *count(*array.add(2) as *const Word) == 1 { array }

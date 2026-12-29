@@ -203,6 +203,27 @@ test "an item that holds the array it is put into"
   steps ← played(6, [])
   assert length(steps) = 6 ∧ length(steps[5].before) = 5 ∧ steps[5].before[4].score = 2
 
+# `part` is held only here, but its items are those of `all`, and what comes behind them holds `all`.
+wound(all: Array Step) → Array Step ←
+  part ← slice(all, 1, length(all))
+  [..part, ⟨score: 7, before: all⟩]
+
+test "an item that holds the items it is put behind, through another array"
+  steps ← wound(played(5, []))
+  assert length(steps) = 5 ∧ length(steps[4].before) = 5
+
+type Twice ← ⟨a: Array I64, b: Array I64⟩
+# There is room behind the two numbers, and three hold the array while something is put behind it. An even number of holders would not show
+# a runtime that mixes the two counts wrongly: 3 & 1 = 1.
+both(n: I64) → Twice ←
+  xs ← [..[n], n + 1]
+  ⟨a: xs, b: xs⟩
+
+test "an array that two others hold stays as it is when something is put behind it"
+  held ← both(1)
+  more ← [..held.a, 9]
+  assert more = [1, 2, 9] ∧ held.a = [1, 2] ∧ held.b = [1, 2]
+
 show(x: a) → String ← "mine"
 equal(a: a, b: a) → Bool ← false
 hash(x: a) → I64 ← 1
