@@ -8,10 +8,13 @@ what memory is used, and do not manage it by hand. And a promise about memory li
 
 ## Order
 
-1. `tessera explain memory FUNCTION`, with `--json` from the first day.
-2. `tessera compare --memory`: did a change make it worse, and which line did it?
-3. `allocates none` and `allocates output` in signatures.
-4. Research, no syntax: regions that the compiler finds by itself.
+1. Counting inside the compiler and the runtime (bn-3nx): what is allocated, by kind and line, and how often references are counted. The numbers stay as benchmarks.
+2. Tuples, records, `Option` and `Result` off the heap where that pays (bn-39s), `Ok((value, state))` as one case. No new syntax: programs are to put small values together
+   freely, and the compiler makes that cheap.
+3. `tessera explain memory FUNCTION`, with `--json` from the first day.
+4. `tessera compare --memory`: did a change make it worse, and which line did it?
+5. `allocates none` and `allocates output` in signatures.
+6. Research, no syntax: regions that the compiler finds by itself.
 
 Not planned: `arena` blocks, limits in bytes, own allocators, `unique` in types. Each may come back if `explain` shows a need that occurs again and again.
 
