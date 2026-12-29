@@ -167,3 +167,4 @@
 1798506404871058	tessera-6rf	itc:AQ		item.move	bn-1aa	{"state":"done"}	blake3:K-bqDrLVzkEytc7WO_aRtaeUedMEyWfr82Z_wwd5ooA
 1798506404992795	tessera-6rf	itc:AQ		item.move	bn-164	{"state":"done"}	blake3:miqAuPz8wlVKecOUttqF2Qfc2-W4WEJlTOnUZvVtF5I
 1798506405112326	tessera-6rf	itc:AQ		item.move	bn-25u	{"state":"done"}	blake3:Fb9Xwrc7g0qzKLbraEnX54bpsE0CFH5kjNWiUVFlMeg
+1798506477395608	tessera-6rf	itc:AQ		item.comment	bn-124	{"body":"The lexer is on main (6dd9311). Review: merge, no mistake in the code the compiler makes; speed claim confirmed."}	blake3:2xPp4ltfH14V-X5syFxcOTN5Rnmm68iQ-7X_RBcuwag
