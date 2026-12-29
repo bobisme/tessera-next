@@ -258,3 +258,4 @@
 1798534102833119	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-19s	{"body":"Built in workspace set-place, not merged: 'early' in src/memory.ml reads a number of the old record in front of the call, if only numbers of it are needed behind. To read a field cannot stop and has no effect. Not if the call stands in a condition or an arm and the number is read behind that. Form grew in test/holders.tes."}	blake3:xmqTQORJpplJu5CAq56yRSOqb6aOETE4Zxmprr9LucI
 1798535525520737	tessera-6rf	itc:AQ		item.move	bn-23x	{"state":"done"}	blake3:x9M5Plg6Yjn-UIErCNBjpLgL-IGY0SvJDPRzPrRwUYU
 1798535525542438	tessera-6rf	itc:AQ		item.move	bn-19s	{"state":"done"}	blake3:oMUiRfqdoSPNDCWlH7bPwg5GxNRXl0sYFBA0O86esCM
+1798535778538200	tessera-6rf	itc:AQ		item.move	bn-42b	{"state":"done"}	blake3:vGAjynHDL_DA0OeDNzHSCcTkiykTQ0_9kxNB4n5I80E
