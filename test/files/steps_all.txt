@@ -22,7 +22,7 @@ type	Problem
 type	(IOError | Problem)		
 con	IOError	
 con	Problem	
-con	(IOError | Problem)	
+con	(IOError | Problem)	13 14
 case	IOError	13
 case	Problem	14
 con	Result	0 15

@@ -1,0 +1,82 @@
+# A checked program: every name is found, every value has a type.
+
+use self.lexer (Place)
+use self.syntax
+use self.types (Store, Type)
+
+pub type Expr ← ⟨shape: ExprShape, ty: Type, at: Place⟩
+## Joined: texts, one behind the other. Shown: the text of a value. Local: each has a name of its own, line.3. Global: a function, and what its type
+## parameters stand for. Case: its number. Product: a tuple, or a record with the fields in the order of its type.
+pub type ExprShape ←
+  Whole(I64) | Decimal(F64) | Quote(String) | Letter(Rune) | Truth(Bool) | Unit | Joined(Array Expr) | Shown(Expr)
+  | Local(String) | Global(String, Array Type) | Constant(String)
+  | Case(I64, Array Expr) | Product(Array Expr) | Part(Expr, I64) | List(Array Item) | Index(Expr, Expr) | Call(Expr, Array Expr)
+  | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Let(Pattern, Expr, Expr) | Try(Expr)
+  | Arithmetic(syntax.Operation, Expr, Expr) | Compare(syntax.Order, Expr, Expr) | Negative(Expr) | ToFloat(Expr)
+pub type Item ← One(Expr) | Spread(Expr)
+pub type Arm ← ⟨pattern: Pattern, body: Expr⟩
+
+pub type Pattern ← ⟨shape: PatternShape, ty: Type⟩
+pub type PatternShape ← Any | Named(String) | CaseOf(I64, Array Pattern) | Parts(Array Pattern)
+
+pub type Statement ← Assert(Expr, Place) | Bind(Pattern, Expr)
+
+## Function: its name among those of all files, parameters, result and body; None: the runtime has it. Row: of a test, what comes out and what is
+## expected. Fixed: a constant. Declared: a definition of which nothing is left here, such as `use`.
+pub type Definition ←
+  Function(String, Array Pattern, Type, Option Expr) | Fixed(Expr) | Defaults(Array (String, Expr))
+  | Rows(Array (Expr, Expr)) | Block(Array Statement) | Declared
+
+## What stands directly in an expression.
+pub children(e: Expr) → Array Expr ← match e.shape
+  Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Local(_) | Global(_, _) | Constant(_) → []
+  Joined(all) | Case(_, all) | Product(all) → all
+  Shown(a) | Part(a, _) | Negative(a) | ToFloat(a) | Try(a) → [a]
+  List(items) → map(items, itemValue)
+  Index(a, b) | Let(_, a, b) | Arithmetic(_, a, b) | Compare(_, a, b) → [a, b]
+  Call(f, all) → [f, ..all]
+  If(a, b, c) → [a, b, c]
+  Match(a, arms) → [a, ..map(arms, arm ↦ arm.body)]
+
+itemValue(item: Item) → Expr ← match item
+  One(value) | Spread(value) → value
+
+## Where this local stands for the first time.
+pub placeOf(own: String, e: Expr) → Option Place ←
+  if e.shape = Local(own) then Some(e.at) else first(filterMap(children(e), one ↦ placeOf(own, one)))
+
+# ---------------------------------------------------------------- the final types
+
+## The same tree with what the store knows of its types in it, so that nobody needs the store any more.
+pub finished(store: Store, e: Expr) → Expr ←
+  go(one: Expr) → Expr ← finished(store, one)
+  shape ← match e.shape
+    Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Local(_) | Constant(_) → e.shape
+    Global(name, types) → Global(name, map(types, ty ↦ final(store, ty)))
+    Joined(all) → Joined(map(all, go))
+    Case(tag, all) → Case(tag, map(all, go))
+    Product(all) → Product(map(all, go))
+    Shown(a) → Shown(go(a))
+    Part(a, i) → Part(go(a), i)
+    Negative(a) → Negative(go(a))
+    ToFloat(a) → ToFloat(go(a))
+    Try(a) → Try(go(a))
+    List(items) → List(map(items, item ↦ match item
+      One(value) → One(go(value))
+      Spread(value) → Spread(go(value))))
+    Index(a, b) → Index(go(a), go(b))
+    Let(pattern, a, b) → Let(finishedPattern(store, pattern), go(a), go(b))
+    Arithmetic(sign, a, b) → Arithmetic(sign, go(a), go(b))
+    Compare(sign, a, b) → Compare(sign, go(a), go(b))
+    Call(f, all) → Call(go(f), map(all, go))
+    If(a, b, c) → If(go(a), go(b), go(c))
+    Match(a, arms) → Match(go(a), map(arms, arm ↦ ⟨pattern: finishedPattern(store, arm.pattern), body: go(arm.body)⟩))
+  ⟨shape, ty: final(store, e.ty), at: e.at⟩
+
+pub finishedPattern(store: Store, pattern: Pattern) → Pattern ←
+  all(parts: Array Pattern) → Array Pattern ← map(parts, part ↦ finishedPattern(store, part))
+  shape ← match pattern.shape
+    Any | Named(_) → pattern.shape
+    CaseOf(tag, parts) → CaseOf(tag, all(parts))
+    Parts(parts) → Parts(all(parts))
+  ⟨shape, ty: final(store, pattern.ty)⟩

@@ -52,6 +52,12 @@ let shown_names text =
 (* The parts between two spaces. *)
 let parts text = List.filter (( <> ) "") (String.split_on_char ' ' text)
 
+(* If a step met a form that is new in OCaml (src/not_in_tessera.ml): what was said before it. The rest says nothing about Tessera. *)
+let new_from : string option ref = ref None
+
+(* Right behind `of_text`. *)
+let same (wanted : Eval.outcome) (got : Eval.outcome) = match !new_from with None -> got = wanted | Some before -> String.starts_with ~prefix:before got.out
+
 (* `limit`: a file whose types get larger than that is not for a comparison. *)
 let of_text ?(limit = max_int) text =
   let world = world () in
@@ -63,6 +69,8 @@ let of_text ?(limit = max_int) text =
   names := 0;
   let said = ref [] in
   let say text = said := text :: !said in
+  Not_in_tessera.seen := None;
+  new_from := None;
   let one text = !types.(int_of_string text) in
   let all text = List.map one (parts text) in
   let two text = match all text with a :: b :: _ -> (a, b) | _ -> failwith "two types" in
@@ -107,7 +115,7 @@ let of_text ?(limit = max_int) text =
         change !last (fun d -> { d with own = d.own @ [ (sign, List.map one (parts asked)) ] })
     | [ "given"; group; name ] -> given := !given @ [ (group, name) ]
     | [ "returns"; ty ] -> returns := (match all ty with ty :: _ -> Some ty | [] -> None)
-    | [ "con"; name; inside ] -> add (Con (name, all inside))
+    | [ "con"; name; inside ] -> add (Con (name, if is_kinds name then [] else all inside)) (* Tessera has the kinds in the type, OCaml in the table *)
     | [ "tuple"; inside ] -> add (Tuple (all inside))
     | [ "fun"; params; result ] -> add (Fun (all params, one result))
     | [ "var"; name ] -> add (Var name)
@@ -158,7 +166,9 @@ let of_text ?(limit = max_int) text =
             go !behind
         | Error _ -> failwith "a mistake outside of `answer`")
     | line :: rest ->
+        let before = !said in
         step line;
+        if !new_from = None && !Not_in_tessera.seen <> None then new_from := Some (String.concat "" (List.rev_map (fun text -> text ^ "\n") before));
         if limit < max_int then Array.iter guard !types;
         go rest
   in

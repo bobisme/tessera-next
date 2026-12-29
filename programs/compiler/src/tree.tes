@@ -63,7 +63,7 @@ operation(sign: Operation) → String ← match sign
   Divide → "divide"
   FloorDivide → "floorDivide"
 
-order(sign: Order) → String ← match sign
+pub order(sign: Order) → String ← match sign
   Equal → "equal"
   NotEqual → "notEqual"
   Less → "less"

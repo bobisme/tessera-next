@@ -1,12 +1,15 @@
 # compiler
 
-The compiler of Tessera, in Tessera. So far its first three pieces: the lexer, the parser, and the types with the check whether a value fits (`types.ml`
-and `fit.ml`), under the same names in `src/` here. `src/main.tes` is a command around them that shows what they find, so that both can be compared:
+The compiler of Tessera, in Tessera. So far: the lexer, the parser, the types with the check whether a value fits (`types.ml`
+and `fit.ml`), and the first stage of the rest of the type checker (`notes/checker-in-tessera.md`), under the same names in `src/` here. `src/main.tes` is a command around them that shows what they find, so that both can be compared:
 
 - `compiler tokens FILE`: the tokens
 - `compiler tree FILE`: the syntax tree
 - `compiler types FILE`: what comes of steps with types, see below
 - `compiler library FILE`: the same with the rules for files of the library, such as `Array.map(...)` as the name of a function
+
+`src/checker.tes` is a second command, until the checker is whole. `checker LIBRARY FILE ...` shows checked programs, see below. LIBRARY is `lib/prelude.tes`; without a
+FILE it shows what the library declares.
 
 ## What goes in
 
@@ -78,6 +81,18 @@ spaces. Types have numbers from 0, in the order in which they are made. Steps th
 | `again`, `peek TYPE` | right behind `back`: does it once more; or only shows a type as it was before `back` |
 | `show TYPES`, `holds A B`, `shape NAME PARTS`, `names TEXT`, `group GROUP TYPE`, `order TYPE` | ask `src/types.tes` |
 | `demand GROUP TYPE`, `expect A B`, `inside TYPE`, `error WANT TYPE`, `result GOOD BAD TYPE handOn` or `keep` | ask `src/fit.tes`: `good`, a value, or the message |
+
+## Checked programs
+
+`checker` prints `---- FILE` in front of each file. A mistake in one of them is its result, and the command still ends with code 0.
+
+- First what the file declares: `type NAME PARAMS [ordered] [opaque]` with its `field`, `case` and `own` lines, and `signature NAME ID : TYPE [where GROUPS]`.
+- Then for each definition a line `== LINE:COLUMN KIND NAME` and its typed tree, or its first mistake as `LINE:COLUMN: MESSAGE`. A line of the tree is
+  `LINE:COLUMN KIND [WORDS] : TYPE`, its parts two spaces further in. Local names are counted anew in each definition: `line#1`.
+- `not built here yet: ...` as the message: this checker does not know that form yet. It says nothing about the program.
+- A mistake in the names or the form of the file is all that is printed of it.
+
+`test/checked.ml` prints the same from OCaml, `./check checker SEED COUNT` compares all files, the refused programs and COUNT damaged ones.
 
 ## Mistakes
 

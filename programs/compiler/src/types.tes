@@ -9,11 +9,19 @@ pub type Type ← Con(String, Array Type) | Tuple(Array Type) | Fun(Array Type, 
 pub i64 ← Con("I64", [])
 pub f64 ← Con("F64", [])
 pub bool ← Con("Bool", [])
+pub rune ← Con("Rune", [])
 pub string ← Con("String", [])
 pub unit ← Con("Unit", [])
 pub array(item: Type) → Type ← Con("Array", [item])
 pub result(good: Type, bad: Type) → Type ← Con("Result", [good, bad])
 pub option(item: Type) → Type ← Con("Option", [item])
+
+## (IOError | Problem): one of several kinds of errors. The program never sees that it is a type with a case for each of them, which holds the error:
+## the type checker puts errors in and looks through. The kinds stand in the type itself, so nobody has to declare it. The order in which a program
+## writes them does not matter.
+pub kinds(all: Array Type) → Type ←
+  sorted ← sortBy(all, one ↦ exact(empty, one))
+  Con(f"({join(map(sorted, one ↦ exact(empty, one)), " | ")})", sorted)
 
 ## The value of this name among pairs.
 pub valueOf(name: a, pairs: Array (a, b)) → Option b
@@ -55,6 +63,16 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
       Var(name) → getOr(valueOf(name, vars), Var(name))
       Unknown(u) → Unknown(u)
 
+  ## With all that is known in it. What nobody has found out is a _.
+  pub final(store: Store, ty: Type) → Type ←
+    inside(parts: Array Type) → Array Type ← map(parts, part ↦ final(store, part))
+    match look(store, ty)
+      Con(_, []) | Var(_) → look(store, ty)
+      Con(name, parts) → Con(name, inside(parts))
+      Tuple(parts) → Tuple(inside(parts))
+      Fun(params, result) → Fun(inside(params), final(store, result))
+      Unknown(_) → Var("_")
+
   pub holds(store: Store, u: I64, ty: Type) → Bool ← match look(store, ty)
     Unknown(other) → other = u
     Con(_, parts) | Tuple(parts) → any(parts, part ↦ holds(store, u, part))
@@ -86,6 +104,7 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
     all(parts: Array Type) → String ← join(map(parts, part ↦ shown(store, part, name)), ", ")
     match look(store, ty)
       Var(own) → own
+      Con(own, _) if isKinds(own) → name(own)
       Con(own, parts) → join([name(own), ..map(parts, part ↦ shownPart(store, part, name))], " ")
       Tuple(parts) → f"({all(parts)})"
       Fun(params, result) →
@@ -100,8 +119,9 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
   shownPart(store: Store, ty: Type, name: String → String) → String ←
     text ← shown(store, ty, name)
     match look(store, ty)
-      Con(_, [_, .._]) | Fun(_, _) → f"({text})"
-      Con(_, []) | Tuple(_) | Var(_) | Unknown(_) → text
+      Con(own, [_, .._]) if ¬isKinds(own) → f"({text})"
+      Fun(_, _) → f"({text})"
+      Con(_, _) | Tuple(_) | Var(_) | Unknown(_) → text
 
 pub empty: Store ← ⟨slots: []⟩
 
@@ -131,8 +151,7 @@ withoutFile(text: String) → String ←
 ## report.Row
 pub withFile(name: String) → String ← replace(withoutMark(name), "/", ".")
 
-## (IOError | Problem) is a type of the table with a case for each of them, which holds the error. The program never sees these
-## cases: the type checker puts errors in and looks through.
+## The name of a type for several kinds of errors.
 pub isKinds(name: String) → Bool ← startsWith(name, "(")
 
 ## The text of fs.NotFound is NotFound.
@@ -168,6 +187,7 @@ pub type Declared ← ⟨
 pub type Table ← Table(Dict String Declared)
   ## With these types in the place of its parameters.
   pub shapeOf(Table(all): Table, store: Store, name: String, arguments: Array Type) → Shape ← match all[name]
+    _ if isKinds(name) → Cases(map(arguments, kind ↦ (exact(store, kind), [kind])))
     None → Basic
     Some(declared) →
       vars ← zipped(declared.params, arguments)

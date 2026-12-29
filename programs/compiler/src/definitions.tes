@@ -1,0 +1,160 @@
+# One definition: a function and its body, a constant, tests. Types and `use` stand in declarations.tes. Behind each definition what the store knows goes
+# into its tree, and the next one begins with an empty store.
+
+use self.calls (allMet, constant)
+use self.expressions (bind, check, checkBehind)
+use self.lexer (Mistake, Place)
+use self.names (needOpen)
+use self.patterns (sure)
+use self.records (defaultValue)
+use self.scope (
+  Demand, Local, Locals, Scope, Signature, State, World, bound, imported, inTurn, isAbout, isJson, libraryFunction, noState, notBuilt, ownFunction,
+  ownLook, ownersOf, splitName, typesWith)
+use self.syntax
+use self.typed
+use self.types (Table, Type, bool, plain)
+
+## A definition, and the constants that are worked out by now.
+pub type Defined ← Result (typed.Definition, State) Mistake
+
+## Behind a definition: its constants stay, and nothing else.
+rest(state: State) → State ← ⟨..noState, names: state.names, constants: state.constants⟩
+
+pub define(world: World, state: State, definition: syntax.Definition) → Defined ←
+  scope: Scope ← ⟨world, locals: NoLocals, vars: [], given: [], returns: None, check⟩
+  at ← definition.at
+  match definition.shape
+    syntax.Defined(f) → function(scope, state, f, at)
+    syntax.Constant(name, _, _) →
+      (value, state) ← constant(scope, state, name)?
+      if definition.public ∧ ¬world.inLibrary then needOpen(world, at, name, must(value).ty)? else ()
+      state ← oneMeaning(scope, state, name, at, "take another name for one of them")?
+      Ok((typed.Fixed(must(state.constants[name])), rest(state)))
+    syntax.RecordType(name, _, _, defaults, _) →
+      key ← must(orElse(world.program.types[name], world.library.types[name]))
+      (values, state) ← inTurn(defaults, state, (before, (field, _)) ↦
+        (value, before) ← defaultValue(scope, before, key, field)?
+        Ok(((field, value), before)))?
+      Ok((typed.Defaults(values), rest(state)))
+    syntax.CaseType(_, _, cases, _, _) if any(cases, one ↦ isSome(one.word)) → Err(notBuilt(at, "parse for the words of cases"))
+    syntax.CaseType(_, _, _, _, _) | syntax.Alias(_, _, _) → Ok((typed.Declared, state))
+    syntax.Use(path, Some(names)) →
+      state ← tryFold(names, state, (before, (name, place)) ↦
+        oneMeaning(scope, before, name, place, f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}"))?
+      Ok((typed.Declared, rest(state)))
+    syntax.Use(_, None) → Ok((typed.Declared, state))
+    syntax.RowTest(name, rows) →
+      (owner, _) ← splitName(name)
+      isThere ← name ∈ world.program.functions ∨ isSome(imported(world, "function", name)) ∨ ¬isEmpty(typesWith(world, name))
+      guard owner ≠ "" ∨ isThere else Err(⟨at, message: f"there is no function {name} to test"⟩)
+      (found, state) ← inTurn(rows, state, (before, one) ↦ row(scope, before, name, one))?
+      Ok((typed.Rows(found), state))
+    syntax.BlockTest(_, body) →
+      (found, state) ← statements(scope, state, body)?
+      allMet(scope, state)?
+      Ok((typed.Block(map(found, one ↦ match one
+        typed.Assert(e, place) → typed.Assert(typed.finished(state.store, e), place)
+        typed.Bind(pattern, e) → typed.Bind(typed.finishedPattern(state.store, pattern), typed.finished(state.store, e)))), rest(state)))
+    syntax.Property(_, _, _) → Err(notBuilt(at, "a property"))
+
+function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined ←
+  world ← scope.world
+  (owner, own) ← splitName(f.name)
+  state ← if owner = "" ∧ ¬world.inLibrary then oneMeaning(scope, state, f.name, at, "take another name for one of them")? else state
+  s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.program.functions[f.name])
+  scope ← ⟨..scope, vars: s.vars, given: s.where, returns: Some(s.result)⟩
+  (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, [], ty, param.name))?
+  scope ← bound(scope, flatMap(params, ((_, locals)) ↦ locals))
+  guard isEmpty(f.promises.requires) ∧ isEmpty(f.promises.validates) ∧ isEmpty(f.promises.ensures) ∧ isEmpty(f.promises.results) else
+    Err(notBuilt(at, "requires, validates, ensures, and names in a result"))
+  (body, state) ← if f.body.shape is syntax.Primitive then (None, state)
+    else
+      (body, state) ← expr(scope, state, s.result, f.body)?
+      (Some(body), state)
+  allMet(scope, state)?
+  if world.inLibrary then () else knownEffects(f.effects)?
+  guard ¬isJson(own) else Err(notBuilt(at, "the JSON of a type"))
+  body ← map(body, one ↦ typed.finished(state.store, one))
+  params ← map(params, ((pattern, _)) ↦ typed.finishedPattern(state.store, pattern))
+  match (own = ownLook, params, body)
+    (true, [⟨shape: typed.Named(name), ty: _⟩], Some(whole)) → notTheSameText(name, whole)?
+    _ → ()
+  Ok((typed.Function(s.id, params, s.result, body), rest(state)))
+
+## What a function can do besides returning a value, in the order in which messages name them, and those that are built so far.
+effects ← ["args", "env", "stdin", "stdout", "stderr", "fs.read", "fs.write", "fs.remove", "process", "net", "time", "random", "task"]
+builtEffects ← ["args", "stdout", "fs.read"]
+
+## The names behind `uses`. Whether the body has these effects is not asked here.
+knownEffects(written: Array (String, Place)) → Result Unit Mistake ←
+  for (i, (name, _)) in enumerate(written)
+    match find(drop(written, i + 1), ((other, _)) ↦ other = name)
+      Some((_, at)) → Err(⟨at, message: f"{name} stands twice"⟩)?
+      None → ()
+  for (name, at) in written
+    guard name ∈ ["fs", ..effects] else Err(⟨at, message: f"there is no effect {name}; they are {join(effects, ", ")}"⟩)
+    guard name ∈ builtEffects else Err(⟨at, message: f"the effect {name} is not built yet, only {join(builtEffects, ", ")}"⟩)
+    ()
+  Ok(())
+
+## f"{m}" ← f"{m} €": that is this text again, without end.
+notTheSameText(own: String, e: typed.Expr) → Result Unit Mistake ←
+  guard ¬(e.shape is typed.Shown(⟨shape: typed.Local(name), ty: _, at: _⟩) ∧ name = own) else
+    Err(⟨at: e.at, message: "this is the look in a text that is being made here, so it would never end; take the value apart"⟩)
+  map(tryMap(typed.children(e), one ↦ notTheSameText(own, one)), _ ↦ ())
+
+## A name without a type in front that would take a value of a type with a function of this name below it. Whichever of the two a call took, a new one of
+## the other kind would silently change it.
+oneMeaning(scope: Scope, state: State, name: String, at: Place, instead: String) → Result State Mistake ←
+  world ← scope.world
+  about ← filter(ownersOf(world, name), key ↦ isAbout(key, must(world.below[f"{key}.{name}"])))
+  if isEmpty(about) then Ok(state)
+  else
+    f ← orElse(andThen(imported(world, "function", name), full ↦ libraryFunction(world, full)), ownFunction(world, name))
+    (first, state) ← match f
+      Some(own) → (get(own.params, 0), state)
+      None →
+        (value, state) ← constant(scope, state, name)?
+        (match value
+          Some(⟨ty: Fun([first, .._], _), shape: _, at: _⟩) → Some(first)
+          _ → None, state)
+    takes(key: String) → Bool ← match first
+      Some(Con(other, _)) → other = key
+      Some(Var(_)) → true
+      _ → false
+    match find(about, takes)
+      Some(key) →
+        own ← plain(key)
+        Err(⟨at, message: f"{name} takes a value of type {own}, and so does {own}.{name} below that type, so {name}(…) could mean either; {instead}"⟩)
+      None → Ok(state)
+
+# ---------------------------------------------------------------- tests
+
+row(scope: Scope, state: State, name: String, one: syntax.Row) → Result ((typed.Expr, typed.Expr), State) Mistake ←
+  (result, state) ← unknown(state)
+  (owner, own) ← splitName(name)
+  function: syntax.ExprShape ←
+    if owner = "" then syntax.Value(name) else syntax.Member(⟨shape: syntax.Applied(owner, []), at: one.at⟩, own)
+  call: syntax.Expr ← ⟨shape: syntax.Call(⟨shape: function, at: one.at⟩, one.arguments), at: one.at⟩
+  (actual, state) ← expr(scope, state, result, call)?
+  (expected, state) ← expr(scope, state, result, one.expected)?
+  state ← demand(state, ⟨at: one.at, group: "Eq", ty: result, why: "a test"⟩)
+  allMet(scope, state)?
+  Ok(((typed.finished(state.store, actual), typed.finished(state.store, expected)), rest(state)))
+
+statements(scope: Scope, state: State, body: Array syntax.Statement) → Result (Array typed.Statement, State) Mistake ← match body
+  [] → Ok(([], state))
+  [line, ..more] →
+    before ← length(state.again)
+    (line, scope, state) ← match line
+      syntax.Assert(test, at) →
+        (test, state) ← expr(scope, state, bool, test)?
+        (typed.Assert(test, at), scope, state)
+      syntax.Bind(binding) →
+        (⟨pattern, value, locals, again: _⟩, state) ← bind(scope, state, binding)?
+        (typed.Bind(pattern, value), bound(scope, locals), state)
+    inner ← drop(state.again, before)
+    (behind, state) ← statements(scope, state, more)?
+    checkBehind(inner, map(behind, one ↦ match one
+      typed.Assert(e, _) | typed.Bind(_, e) → e))?
+    Ok(([line, ..behind], state))

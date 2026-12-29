@@ -1,0 +1,125 @@
+(* The type checker in Tessera against the one in OCaml: for all .tes files, the programs of test/refused, and damaged pieces of them.
+
+   compare_checked SEED COUNT FOLDER   the files stand somewhere in this folder
+   compare_checked FILE                only prints what OCaml finds in it; `library` in place of FILE: what the library declares
+   compare_checked cost FILE           only does the work, to count its instructions
+
+   Each definition is compared by itself. What Tessera does not know yet it says: "not built here yet". That is counted, and is no difference. With TESSERA_MESSAGES=1
+   it lists the messages that came up. *)
+
+open Tessera
+
+open Checked_same
+
+(* ---- all of them ---- *)
+
+let workers = 4
+
+(* So many programs for one start of the command: it reads the library only once. *)
+let batch = 100
+
+let rec take n = function x :: rest when n > 0 -> let some, others = take (n - 1) rest in (x :: some, others) | rest -> ([], rest)
+
+let build folder command =
+  let source = Filename.concat folder "programs/compiler/src/checker.tes" in
+  match Files.program ~read:Build.try_read source (Build.read_file source) with
+  | Ok program, _ -> Build.link (Lower.run program) command
+  | Error ((at, message) :: _), _ -> failwith (Printf.sprintf "%s:%d:%d: %s" at.file at.line at.col message)
+  | Error [], _ -> assert false
+
+(* What the command says to each of these files. If it stops, each file by itself, to find the one that did it. *)
+let rec ask command library paths =
+  let outcome = Build.execute command (library :: paths) in
+  if outcome.code = 0 then
+    let parts = answers outcome.out in
+    if List.length parts <> List.length paths then failwith "not one answer for each file";
+    parts
+  else match paths with [ _ ] -> [ Printf.sprintf "%s(code %d)" outcome.err outcome.code ] | _ -> List.concat_map (fun path -> ask command library [ path ]) paths
+
+let compare_all seed damaged_count folder =
+  Random.init seed;
+  let whole = List.map (fun path -> (path, Build.read_file path)) (Pieces.files folder) in
+  let small = Pieces.refused () in
+  let texts = Array.of_list (List.filter (fun text -> text <> "") (List.map snd (whole @ small))) in
+  let pieces = Pieces.phrases @ Pieces.phrases @ Pieces.signs in
+  let damaged = List.init damaged_count (fun i -> (Printf.sprintf "damaged %d" i, Pieces.damaged_program pieces texts)) in
+  let groups = [ ("files", whole); ("refused programs", small); ("damaged programs", damaged) ] in
+  let own = Filename.temp_dir "tessera-checked" "" in
+  let command = Filename.concat own "check" and library = Filename.concat own "library" in
+  build folder command;
+  Build.write_file library Prelude_text.text;
+  let of_library = Build.execute command [ library ] in
+  let form = Checked.library_form () in
+  (match form with
+  | Some form when of_library.code <> 0 ->
+      (* Without the library there is nothing to compare with. *)
+      Printf.printf "NOTHING COMPARED: the library has a form that is new in OCaml, %s, and Tessera cannot read it: %s\n" form of_library.err;
+      List.iter Sys.remove [ command; library ];
+      Unix.rmdir own;
+      exit 0
+  | _ -> ());
+  let library_same = of_library.out = Checked.library_text () || form <> None in
+  if not library_same then Printf.printf "the library does NOT declare the same %s\n" of_library.err;
+  flush_all ();
+  let work n cases =
+    let found = nothing () in
+    let mine = List.filteri (fun i _ -> i mod workers = n) cases in
+    let rec go = function
+      | [] -> ()
+      | cases ->
+          let some, rest = take batch cases in
+          let paths = List.mapi (fun i (_, text) -> let path = Printf.sprintf "%s/%d-%d" own n i in Build.write_file path text; path) some in
+          List.iter2 (fun (name, text) got -> compare_one found name text got) some (ask command library paths);
+          List.iter Sys.remove paths;
+          go rest
+    in
+    go mine;
+    found
+  in
+  let good = ref library_same in
+  let messages = nothing () in
+  List.iter
+    (fun (what, cases) ->
+      let worker n =
+        let path = Filename.concat own (Printf.sprintf "%d.said" n) in
+        flush_all ();
+        match Unix.fork () with
+        | 0 -> Build.write_file path (Marshal.to_string (work n cases) []); Unix._exit 0
+        | pid -> (pid, path)
+      in
+      let said (pid, path) =
+        (match snd (Unix.waitpid [] pid) with Unix.WEXITED 0 -> () | _ -> failwith "a worker ended early");
+        let found : found = Marshal.from_string (Build.read_file path) 0 in
+        Sys.remove path;
+        found
+      in
+      let all = List.map said (List.init workers worker) in
+      let sum f = List.fold_left (fun n one -> n + f one) 0 all in
+      List.iter (fun one -> Hashtbl.iter (count messages.why) one.why; Hashtbl.iter (count messages.said) one.said; Hashtbl.iter (count messages.marked) one.marked; Hashtbl.iter (count messages.differing) one.differing) all;
+      let differ = sum (fun one -> one.differ) in
+      if differ > 0 then good := false;
+      Printf.printf "%d %s: %d handled completely; definitions: %d the same, %d of them with a mistake; %d not built here yet; %s\n%!" (List.length cases) what (sum (fun one -> one.whole))
+        (sum (fun one -> one.same)) (sum (fun one -> one.refused)) (sum (fun one -> one.missing))
+        (if differ = 0 then "no difference" else Printf.sprintf "%d DIFFERENT" differ))
+    groups;
+  Sys.remove command;
+  Sys.remove library;
+  Unix.rmdir own;
+  let list table = List.iter (fun (text, n) -> Printf.printf "%7d %s\n" n text) (List.sort (fun (_, a) (_, b) -> compare b a) (List.of_seq (Hashtbl.to_seq table))) in
+  print_endline "not built here yet:";
+  list messages.why;
+  if Sys.getenv_opt "TESSERA_MESSAGES" <> None then (print_endline "messages:"; list messages.said);
+  Hashtbl.iter
+    (fun form n -> if n >= 5 && not (Hashtbl.mem messages.differing form) then Printf.printf "\"%s\" is new in OCaml, but there is no difference: if Tessera has it, take the mark out of src/\n" form)
+    messages.marked;
+  if not !good then (
+    print_endline "A mistake in one of the two. Or a new form that only OCaml has: then say so in src/, see src/not_in_tessera.ml.";
+    exit 1)
+
+let () =
+  match Array.to_list Sys.argv with
+  | [ _; seed; count; folder ] -> compare_all (int_of_string seed) (int_of_string count) folder
+  | [ _; "library" ] -> print_string (Checked.library_text ())
+  | [ _; "cost"; file ] -> Checked.work (Build.read_file file)
+  | [ _; file ] -> print_string (Checked.of_text (Build.read_file file)).text
+  | _ -> prerr_endline "compare_checked SEED COUNT FOLDER, compare_checked FILE or compare_checked library"; exit 2

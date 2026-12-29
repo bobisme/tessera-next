@@ -10,7 +10,7 @@ let pick list = List.nth list (Random.int (List.length list))
 let chance percent = Random.int 100 < percent
 
 (* The files so far, as lines, the last one first, and how many types they have. *)
-type file = { mutable lines : string list; mutable count : int; known : (string, int) Hashtbl.t; unknowns : (int, int) Hashtbl.t }
+type file = { mutable lines : string list; mutable count : int; known : (string, int) Hashtbl.t; unknowns : (int, int) Hashtbl.t; table : table }
 
 let write file words = file.lines <- String.concat "\t" words :: file.lines
 
@@ -40,7 +40,9 @@ let rec put file ty =
       | None ->
           let i =
             match ty with
-            | Con (name, parts) -> let parts = List.map (put file) parts in add file [ "con"; name; all parts ]
+            | Con (name, parts) ->
+                let parts = match if is_kinds name then shape file.table name [] else Basic with Cases cases -> List.concat_map snd cases | _ -> parts in
+                let parts = List.map (put file) parts in add file [ "con"; name; all parts ]
             | Tuple parts -> let parts = List.map (put file) parts in add file [ "tuple"; all parts ]
             | Fun (params, result) ->
                 let params = List.map (put file) params in
@@ -172,13 +174,13 @@ let names =
     "(A' | x/B' | y/C a/D)"; "日/本.x" ]
 
 let make programs =
-  let file = { lines = []; count = 0; known = Hashtbl.create 50; unknowns = Hashtbl.create 20 } in
   let table, library, some =
     if chance 50 && programs <> [] then
       let table, found = pick programs in
       (table, List.of_seq (Hashtbl.to_seq_keys (Lazy.force Check.library |> fst).Scope.table), fun () -> pick found)
     else (own_types, own_library, fun () -> random_type 3)
   in
+  let file = { lines = []; count = 0; known = Hashtbl.create 50; unknowns = Hashtbl.create 20; table } in
   (* The types of which a type speaks, and those of which these speak. *)
   let told = Hashtbl.create 20 in
   let rec tell ty =
@@ -195,6 +197,8 @@ let make programs =
   in
   let pool = List.init 8 (fun _ -> some ()) in
   List.iter tell pool;
+  (* OCaml has the kinds of such a type only in the table. *)
+  List.iter (fun name -> if is_kinds name then tell (con name)) (List.sort compare (List.of_seq (Hashtbl.to_seq_keys table)));
   if table == own_types then List.iter (fun name -> tell (con name)) (List.sort compare (List.of_seq (Hashtbl.to_seq_keys table)));
   List.iter (fun group -> if chance 50 then write file [ "given"; group; pick [ "a"; "b"; "e" ] ]) [ "Eq"; "Key"; "Ord"; "Num" ];
   let started = file.count in
@@ -288,7 +292,7 @@ let compare_all seed count folder =
     match Unix.fork () with
     | 0 ->
         let path = Filename.concat own (string_of_int n) in
-        let differ = ref 0 and steps = ref 0 and large = ref 0 in
+        let differ = ref 0 and steps = ref 0 and large = ref 0 and newer = ref 0 in
         let seen = Hashtbl.create 100 in
         for i = 0 to count - 1 do
           if i mod workers = n then (
@@ -306,7 +310,8 @@ let compare_all seed count folder =
                   (String.split_on_char '\n' wanted.out);
                 Build.write_file path text;
                 let got = Build.execute command [ "types"; path ] in
-                if got <> wanted then (
+                if !Steps.new_from <> None then incr newer;
+                if not (Steps.same wanted got) then (
                   incr differ;
                   if !differ = 1 then (
                     let kept = Printf.sprintf "/tmp/opencode/tessera-steps-%d" i in
@@ -316,25 +321,29 @@ let compare_all seed count folder =
                     Printf.printf "%s, line %d of the output:\n  OCaml   %s\n  Tessera %s\n%!" kept n x y)))
         done;
         (if Sys.file_exists path then Sys.remove path);
-        Build.write_file (path ^ ".said") (Marshal.to_string (!steps, !large, !differ, List.of_seq (Hashtbl.to_seq seen)) []);
+        Build.write_file (path ^ ".said") (Marshal.to_string (!steps, !large, !differ, !newer, List.of_seq (Hashtbl.to_seq seen)) []);
         Unix._exit 0
     | pid -> pid
   in
   let pids = List.init workers worker in
   let how pid = match snd (Unix.waitpid [] pid) with Unix.WEXITED 0 -> "" | WEXITED code -> Printf.sprintf "code %d" code | WSIGNALED n | WSTOPPED n -> Printf.sprintf "signal %d" n in
   (match List.filter (( <> ) "") (List.map how pids) with [] -> () | ended -> failwith ("a worker ended early: " ^ String.concat ", " ended));
-  let said = List.init workers (fun n -> let path = Filename.concat own (string_of_int n ^ ".said") in let text = Build.read_file path in Sys.remove path; (Marshal.from_string text 0 : int * int * int * (string * int) list)) in
+  let said = List.init workers (fun n -> let path = Filename.concat own (string_of_int n ^ ".said") in let text = Build.read_file path in Sys.remove path; (Marshal.from_string text 0 : int * int * int * int * (string * int) list)) in
   Sys.remove command;
   Unix.rmdir own;
   let sum f = List.fold_left (fun n one -> n + f one) 0 said in
-  let differ = sum (fun (_, _, n, _) -> n) in
-  Printf.printf "types: %d files, %d steps, types of %d programs: %s (%d files left out, their types get too large)\n" count (sum (fun (n, _, _, _) -> n)) (List.length programs)
-    (if differ = 0 then "all the same" else Printf.sprintf "%d files NOT the same" differ) (sum (fun (_, n, _, _) -> n));
+  let differ = sum (fun (_, _, n, _, _) -> n) in
+  Printf.printf "types: %d files, %d steps, types of %d programs: %s (%d files left out, their types get too large)\n" count (sum (fun (n, _, _, _, _) -> n)) (List.length programs)
+    (if differ = 0 then "all the same" else Printf.sprintf "%d files NOT the same" differ) (sum (fun (_, n, _, _, _) -> n));
+  let newer = sum (fun (_, _, _, n, _) -> n) in
+  if newer > 0 then Printf.printf "%d of them only up to a form that is new in OCaml\n" newer;
   if Sys.getenv_opt "TESSERA_MESSAGES" <> None then (
     let seen = Hashtbl.create 100 in
-    List.iter (fun (_, _, _, lines) -> List.iter (fun (line, n) -> if String.starts_with ~prefix:"expected" line || String.starts_with ~prefix:"sort" line || List.mem line [ "good"; "no"; "true"; "false"; "known"; "none" ] then Hashtbl.replace seen line (n + Option.value (Hashtbl.find_opt seen line) ~default:0)) lines) said;
+    List.iter (fun (_, _, _, _, lines) -> List.iter (fun (line, n) -> if String.starts_with ~prefix:"expected" line || String.starts_with ~prefix:"sort" line || List.mem line [ "good"; "no"; "true"; "false"; "known"; "none" ] then Hashtbl.replace seen line (n + Option.value (Hashtbl.find_opt seen line) ~default:0)) lines) said;
     List.iter (fun (line, n) -> Printf.printf "%7d %s\n" n line) (List.filteri (fun i _ -> i < 60) (List.sort (fun (_, a) (_, b) -> compare b a) (List.of_seq (Hashtbl.to_seq seen)))));
-  if differ > 0 then exit 1
+  if differ > 0 then (
+    print_endline "A mistake in one of the two. Or a new form that only OCaml has: then say so in src/, see src/not_in_tessera.ml.";
+    exit 1)
 
 let () =
   match Array.to_list Sys.argv with

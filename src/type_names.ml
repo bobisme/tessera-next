@@ -16,7 +16,9 @@ let rec resolve world ~library (typ : typ) =
   | TTuple [] -> unit
   | TTuple parts -> Tuple (List.map resolve parts)
   | TKinds _ -> error typ.tpos "several kinds stand only in the errors of a Result, as in Result I64 (A | B)"
-  | TFun (params, result) -> Fun (List.map resolve params, resolve result)
+  | TFun (params, result) ->
+      let params = List.map resolve params in
+      Fun (params, resolve result)
   | TName (name, []) when not (is_upper_name name) -> Var name
   | TName (name, parts) -> (
       let place, name =

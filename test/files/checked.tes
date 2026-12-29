@@ -1,0 +1,118 @@
+# Everything that the type checker in Tessera knows so far (programs/compiler): names, declarations, plain expressions. The suite compares what it
+# makes of each definition here with OCaml, so nothing in this file may be a `match`, a lambda or a promise.
+
+use std.date
+use std.date (Date)
+
+type Place ← ⟨name: String, at: (F64, F64), notes: Array String ← [], near: Option Place ← None⟩
+type Kind ← Small | Large(I64) | Named(String, Place)
+type Level ← Low < Middle < High
+type Box a ← ⟨item: a, others: Array a ← []⟩
+type Names ← Dict String (Array Place)
+type Step ← (I64, Place) → Kind
+
+type Meter ← Meter(F64)
+  (a: Meter) + (b: Meter) ← a
+  (a: Meter) × (b: F64) ← a
+  (a: F64) × (b: Meter) ← b
+  -(a: Meter) ← a
+  twice(a: Meter) → Meter ← a + a × 1.0
+
+limit ← 10
+limits: Array F64 ← [1, 2.5, -3]
+home: Place ← ⟨name: "home", at: (0, 1.5), ..⟩
+nobody: Option Place ← None
+late ← early + 1
+early ← 2
+
+plain(n: I64, x: F64, text: String, letter: Rune, yes: Bool) → (Array I64, F64, String, Array Rune, Bool, Unit) ←
+  ([1, n, -n, -3], -x, f"{text}: {n} {{{letter}}}", [letter, 'a', '\''], ¬yes ∨ (yes ∧ true), ())
+
+numbers(n: I64, x: F64) → F64 ←
+  whole ← n // 2 + n × 3 - 1
+  part ← whole ÷ n + x × 2 - 1 ÷ x
+  part ← part + 1
+  part
+
+compared(n: I64, name: String, places: Array Place) → Bool ←
+  (1 ≤ n < limit ∧ name ≠ "" ∧ Low < High) ∨ n ∈ [1, 2, n] ∨ home = places[0] ∨ Some(n) = None
+
+records(place: Place, far: Kind) → (Place, F64, Box I64) ←
+  ⟨name, at: (x, _), notes, near: _⟩ ← place
+  moved ← ⟨..place, at: (x + 1, place.at.1), notes: ["moved", ..notes, name]⟩
+  box ← ⟨item: 3, others: [4]⟩
+  (moved, moved.at.0, ⟨..box, item: length(box.others)⟩)
+
+generic(first: a, second: a, size: b) → Array (a, b) where Num b ← [(first, size + 1), (second, 0)]
+
+calls(names: Names, text: String) → Array Place ←
+  words ← split(trim(text), " ")
+  getOr(get(names, words[0]), [home]) → drop(length(words))
+
+chosen(n: I64, place: Place) → Kind ←
+  if n = 0 then Small
+  else if n > limit then Large(n)
+  else Named(place.name, home)
+
+length2(m: Meter) → Meter ← -(m + m) × 2.0 + 0.5 × twice(m)
+
+wait(n: I64) → Result I64 String ← if n < 0 then Err(f"{n} is negative") else Ok(n)
+
+year(day: Date) → I64 ← day.year + limit
+
+shown(kind: Kind, day: Date) → Unit ←
+  ()
+  ()
+
+lonely ← []
+
+wrongText ← "a" + "b"
+wrongName(n: I64) → I64 ← n + m
+wrongType(n: I64) → String ← if n = 1 then "one" else n
+wrongField(place: Place) → String ← place.nam
+wrongAdd(m: Meter) → Meter ← m + 1.0
+wrongCount(n: I64) → Kind ← Large(n, n)
+wrongMix(n: I64, x: F64) → F64 ← n × x
+
+# Which of two arguments, sides or lines goes first, and which of two mistakes is named.
+type Bag ← ⟨size: I64⟩
+type Crate ← ⟨size: I64⟩
+type Second ← Second(F64)
+  (a: F64) × (b: Second) ← b
+type Width ← Width(F64)
+  (a: Meter) × (b: Width) → F64 ← 1.0
+
+cold ← -2.5 - 324
+both(first: a, second: a) → Array a ← [first, second]
+options(first: Option I64, second: Option I64) → I64 ← 1
+area(long: Meter, wide: Width) → F64 ← long × wide
+waiting(crate: Crate) → I64 ← length(both(⟨size: 1⟩, crate))
+
+wrongGuess() → I64 ← length(both(⟨size: 1⟩, ⟨size: 2⟩))
+wrongSecond(n: I64) → I64 ← options(Some(n), 2)
+wrongInside(n: I64) → Option String ← n
+wrongSides(m: Meter, s: Second) → Meter ← m × s
+wrongOpen ← ([], 1)
+wrongMiddle(n: I64) → Bool ← nope < n < gone
+wrongDemands(step: Step, name: String) → (Bool, String) ← ([step] = [step], sum([name]))
+wrongLibrary(n: I64) → String ← trim(n)
+wrongLine(n: I64) → I64 ←
+  n + 1
+  n
+wrongAgain(n: I64) → I64 ←
+  a ← n
+  b ← n + 1
+  c ←
+    a ← a + 3
+    b ← b + 4
+    a + b
+  a + b + c
+
+test chosen
+  "none": 0, home ⇒ Small
+  "few": 3, home ⇒ Named("home", home)
+
+test "places"
+  box ← ⟨item: home, others: []⟩
+  assert box.item.name = "home"
+  assert length(home.notes) = 0

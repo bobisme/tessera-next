@@ -73,7 +73,7 @@ given	Key	b
 given	Ord	e
 group	Ord	1
 attempt
-con	(IOError | Problem)	
+con	(IOError | Problem)	1 2
 fresh
 tuple	19 20 3
 fresh
@@ -103,7 +103,7 @@ group	Ord	1
 con	report/Row	26
 con	moves/Row	31
 demand	Num	32
-con	(IOError | Wrong I64 (Option String) | report/Problem)	
+con	(IOError | Wrong I64 (Option String) | report/Problem)	1 8 9
 con	Result	9 33
 result	26 33 34	handOn
 shape	Problem	

@@ -39,7 +39,7 @@ let operands ?(own = fun ~right:_ _ -> None) ?(own_right = fun () -> false) ?(ne
   let fits_first (f : signature) ty = attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) (List.hd f.ptypes)) ty) = Ok true in
   if is_literal a && is_literal b then
     let is_var = match look want with Var _ -> true | _ -> false in
-    let ty = if is_var then want else if look want = f64 || List.exists (fun (x : expr) -> match x.e with Float _ -> true | _ -> false) [ a; b ] then f64 else i64 in
+    let ty = if is_var then want else if look want = f64 || is_decimal a || is_decimal b then f64 else i64 in
     let a = expr env ty a in
     same (a, expr env ty b)
   else if is_literal a || waits a (fresh ()) then

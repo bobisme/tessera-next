@@ -10,8 +10,8 @@ programs/compiler/src/types.tes
 
 == the types in Tessera: a message does not know what was learned until the mistake
 programs/compiler/src/fit.tes
---   mapErr(unify(store, want, got), learned ↦ mismatch(scope, learned, at, want, got))
-++   mapErr(unify(store, want, got), _ ↦ mismatch(scope, store, at, want, got))
+--   Err(learned) → Err(mismatch(scope, learned, at, want, got))
+++   Err(_) → Err(mismatch(scope, state.store, at, want, got))
 
 == the types in Tessera: an error as one of several kinds teaches nothing about its parameters
 programs/compiler/src/fit.tes

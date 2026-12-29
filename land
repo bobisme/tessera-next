@@ -22,6 +22,16 @@ git diff --quiet "$(git merge-base main "$tested")" main -- . ':!.bones' || {
 }
 (cd "$space" && ./check >/dev/null 2>&1) || { echo "land: ./check fails in $name"; exit 1; }
 
+# The compiler in Tessera against the one in OCaml. ./check all does not build that checker, so whoever changes one of the two would not notice.
+# A form that is new in OCaml is no difference if src/ says so: src/not_in_tessera.ml.
+if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
+  for compared in "checker 1 1000" "types 1 1000"; do
+    echo "land: src/, programs/compiler/ or lib/ has changed, so: ./check $compared"
+    said=$(cd "$space" && ./check $compared 2>&1) || { echo "$said"; echo "land: ./check $compared fails in $name"; exit 1; }
+    echo "$said" | grep -a "NOTHING COMPARED\|handled\|same\|new in OCaml" | cut -c1-200 || true
+  done
+fi
+
 flock -w 60 .bones/lock maw ws merge "$name" --into default --resolve-all="$name" --message "$message" 2>&1 | grep -E '^(\[OK\]|Error)' || true
 if ! git diff --quiet main "$tested" -- . ':!.bones'; then
   echo "land: maw left something out. These files come from $name now:"

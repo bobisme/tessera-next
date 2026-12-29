@@ -1,0 +1,137 @@
+# A checked program as text, see ../task.md. test/checked.ml prints the same from OCaml.
+
+use self.check (Checked)
+use self.lexer (Mistake, Place, quoted)
+use self.scope (Signature, World, operator)
+use self.syntax
+use self.tree (order)
+use self.typed (Arm, Definition, Expr, ExprShape, Item, Pattern, PatternShape, Statement)
+use self.types (Declared, Shape, Table, Type, empty)
+
+## local: a name such as line.3, or "". Its number says nothing, so the text counts them anew: line#1 is the first one of its definition.
+type Node ← ⟨head: String, local: String, tail: String, children: Array Node⟩
+
+node(head: String, children: Array Node) → Node ← ⟨head, local: "", tail: "", children⟩
+
+type Line ← ⟨indent: String, node: Node⟩
+flat(indent: String, one: Node) → Array Line ← [⟨indent, node: one⟩, ..flatMap(one.children, child ↦ flat(f"{indent}  ", child))]
+
+linesOf(nodes: Array Node) → Array String ←
+  all ← flatMap(nodes, one ↦ flat("  ", one))
+  start: Dict String I64 ← Dict.from([])
+  numbers ← fold(all, start, (known, one) ↦
+    if one.node.local = "" ∨ one.node.local ∈ known then known else insert(known, one.node.local, length(known) + 1))
+  map(all, (⟨indent, node⟩) ↦
+    ⟨head, local, tail, children: _⟩ ← node
+    name ← match numbers[local]
+      Some(n) → f"{getOr(first(split(local, ".")), "")}#{n}"
+      None → ""
+    f"{indent}{head}{name}{tail}")
+
+text(value: String) → String ← quoted(value, '"')
+exactly(ty: Type) → String ← exact(empty, ty)
+placed(at: Place) → String ← f"{at.line}:{at.column}"
+
+ofPattern(pattern: Pattern) → Node ←
+  tail ← f" : {exactly(pattern.ty)}"
+  match pattern.shape
+    Any → ⟨..node("any", []), tail⟩
+    Named(own) → ⟨..node("name ", []), local: own, tail⟩
+    CaseOf(tag, parts) → ⟨..node(f"case {tag}", map(parts, ofPattern)), tail⟩
+    Parts(parts) → ⟨..node("parts", map(parts, ofPattern)), tail⟩
+
+ofExpr(e: Expr) → Node ←
+  of(head: String, parts: Array Expr) → (String, Array Node) ← (head, map(parts, ofExpr))
+  (head, children) ← match e.shape
+    Whole(n) → of(f"int {n}", [])
+    Decimal(x) → of(f"float {x}", [])
+    Quote(value) → of(f"text {text(value)}", [])
+    Letter(rune) → of(f"rune {quoted(f"{rune}", '\'')}", [])
+    Truth(value) → of(f"bool {value}", [])
+    Unit → of("unit", [])
+    Joined(parts) → of("join", parts)
+    Shown(value) → of("show", [value])
+    Local(_) → of("local ", [])
+    Global(id, types) → of(join([f"global {id}", ..map(types, ty ↦ showPart(empty, ty))], " "), [])
+    Constant(name) → of(f"constant {name}", [])
+    Case(tag, parts) → of(f"case {tag}", parts)
+    Product(parts) → of("product", parts)
+    Part(value, i) → of(f"part {i}", [value])
+    List(items) → ("list", map(items, item ↦ match item
+      One(value) → ofExpr(value)
+      Spread(value) → node("spread", [ofExpr(value)])))
+    Index(value, i) → of("index", [value, i])
+    Call(f, arguments) → of("call", [f, ..arguments])
+    If(a, b, c) → of("if", [a, b, c])
+    Match(value, arms) → ("match", [ofExpr(value), ..map(arms, arm ↦ node("arm", [ofPattern(arm.pattern), ofExpr(arm.body)]))])
+    Let(pattern, value, body) → ("let", [ofPattern(pattern), ofExpr(value), ofExpr(body)])
+    Try(value) → of("try", [value])
+    Arithmetic(sign, a, b) → of(f"arithmetic {operator(sign)}", [a, b])
+    Compare(sign, a, b) → of(order(sign), [a, b])
+    Negative(value) → of("negative", [value])
+    ToFloat(value) → of("toFloat", [value])
+  local ← match e.shape
+    Local(own) → own
+    _ → ""
+  ⟨head: f"{placed(e.at)} {head}", local, tail: f" : {exactly(e.ty)}", children⟩
+
+ofDefinition(definition: Definition) → Array String ← match definition
+  Function(id, params, result, body) →
+    whole ← match body
+      Some(e) → [ofExpr(e)]
+      None → []
+    [f"  function {id} : {exactly(result)}", ..linesOf([..map(params, ofPattern), ..whole])]
+  Fixed(value) → linesOf([ofExpr(value)])
+  Defaults(all) → flatMap(all, ((field, value)) ↦ [f"  default {field}", ..linesOf([ofExpr(value)])])
+  Rows(all) → flatMap(all, ((actual, expected)) ↦ linesOf([ofExpr(actual), ofExpr(expected)]))
+  Block(body) → linesOf(map(body, line ↦ match line
+    Assert(e, at) → node(f"{placed(at)} assert", [ofExpr(e)])
+    Bind(pattern, e) → node("bind", [ofPattern(pattern), ofExpr(e)])))
+  Declared → []
+
+# ---------------------------------------------------------------- what a file declares
+
+ofType(name: String, declared: Declared) → Array String ←
+  marks ← f"{if declared.ordered then " ordered" else ""}{if declared.opaque then " opaque" else ""}"
+  parts(all: Array Type) → String ← join(map(all, ty ↦ f" {showPart(empty, ty)}"), "")
+  held ← match declared.shape
+    Record(fields) → map(fields, ((field, ty)) ↦ f"  field {field} : {exactly(ty)}{if field ∈ declared.defaults then " default" else ""}")
+    Cases(cases) → map(enumerate(cases), ((tag, (case, all))) ↦
+      word ← match find(declared.words, ((own, _)) ↦ own = tag)
+        Some((_, word)) → f" as {text(word)}"
+        None → ""
+      f"  case {case}{parts(all)}{word}")
+    Basic → ["  basic"]
+  own ← map(declared.own, ((sign, asked)) ↦ f"  own {sign}{join(map(asked, ((group, i)) ↦ f" {group}:{i}"), "")}")
+  [f"{join([f"type {name}", ..declared.params], " ")}{marks}", ..held, ..sort(own)]
+
+ofSignature(name: String, s: Signature) → String ←
+  where ← join(map(s.where, ((group, var)) ↦ f" {group} {var}"), "")
+  f"signature {name} {s.id} : {exactly(Fun(s.params, s.result))}{if where = "" then "" else f" where{where}"}"
+
+ofWorld(world: World) → Array String ←
+  Table(all) ← world.table
+  names ← if world.inLibrary then world.library else world.program
+  [
+    ..flatMap(sort(values(names.types)), key ↦ ofType(key, must(all[key]))),
+    ..map(sort(keys(names.functions)), name ↦ ofSignature(name, must(names.functions[name])))]
+
+## The name that stands in front of the ←, for the reader.
+title(definition: syntax.Definition) → String ← match definition.shape
+  syntax.Defined(f) → f"function {f.name}"
+  syntax.Constant(name, _, _) → f"constant {name}"
+  syntax.RecordType(name, _, _, _, _) | syntax.CaseType(name, _, _, _, _) | syntax.Alias(name, _, _) → f"type {name}"
+  syntax.Use(path, _) → f"use {join(path, ".")}"
+  syntax.RowTest(name, _) → f"rows {name}"
+  syntax.BlockTest(name, _) → f"test {text(name)}"
+  syntax.Property(name, _, _) → f"property {text(name)}"
+
+pub shownWorld(world: World) → String ← join(ofWorld(world), "\n")
+
+pub shownMistake(mistake: Mistake) → String ← f"{placed(mistake.at)}: {mistake.message}"
+
+pub shownProgram(found: Checked) → String ←
+  join([..ofWorld(found.world), ..flatMap(found.definitions, ((definition, one)) ↦
+    [f"== {placed(definition.at)} {title(definition)}", ..match one
+      Ok(checked) → ofDefinition(checked)
+      Err(mistake) → [f"  {shownMistake(mistake)}"]])], "\n")

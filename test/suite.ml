@@ -398,7 +398,8 @@ let plain_text =
 
 let this_file = lazy (Digest.string (Build.read_file "suite.ml"))
 
-let words where path ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) wanted_others =
+(* `judge`: what is wrong with the answers of `others`, if they are more than a text to compare. *)
+let words where path ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
   let compare how outcomes =
@@ -434,7 +435,7 @@ let words where path ?(words_files = words_files) words_cases ?(others = fun _ _
         (fun outcomes ->
           let mine = List.filteri (fun i _ -> i < List.length words_cases) outcomes in
           compare ", native" mine;
-          check (path ^ ", more runs") ~got:(all show (List.filteri (fun i _ -> i >= List.length words_cases) outcomes)) ~wanted:wanted_others)
+          check (path ^ ", more runs") ~got:(judge (List.filteri (fun i _ -> i >= List.length words_cases) outcomes)) ~wanted:wanted_others)
 
 (* The lexer in Tessera on small pieces, against the one in OCaml. `./check tokens` compares far more. *)
 let compiler = "../programs/compiler/src/main.tes"
@@ -485,7 +486,11 @@ let compiler_cases =
   :: List.map (fun (name, text) -> ([ "tokens"; name ], show (Tokens.of_text text))) token_files
   @ List.map (fun (name, text) -> ([ "tree"; name ], show (Trees.of_text text))) tree_files
   @ List.map (fun (name, text) -> ([ "library"; name ], show (Trees.of_text ~library:true text))) library_files
-  @ List.map (fun (name, text) -> ([ "types"; name ], show (Steps.of_text text))) step_files
+  @ List.filter_map
+      (fun (name, text) ->
+        let wanted = Steps.of_text text in
+        if !Steps.new_from = None then Some ([ "types"; name ], show wanted) else (Printf.printf "%s: not compared, it has a form that is new in OCaml\n" name; None))
+      step_files
 
 (* The example of programs/tickets/task.md, with a new priority, with another state, and no JSON. *)
 let tickets = "../programs/tickets/program.tes"
@@ -557,6 +562,52 @@ let more_programs_with_words () =
 let compiler_with_words () =
   let files = token_files @ tree_files @ library_files @ step_files in
   with_files files @@ fun where -> words where compiler ~words_files:files compiler_cases ""
+
+(* The type checker in Tessera: files/checked.tes, with everything that it knows so far, and all programs of refused/, against OCaml. To build it and compare costs
+   9 G, more than the suite has left. So here only its types are checked, and ./check planted does the rest, as does ./check checker with more programs. It reads the whole
+   library, so only natively. *)
+let checker = "../programs/compiler/src/checker.tes"
+
+(* A form that is new in OCaml is no difference, and hides none beside it. *)
+let new_forms () =
+  let compare what ~whole ~each got wanted =
+    let found = Checked_same.nothing () and text = "type A\n== 1:1 function f\n  1\n== 2:1 function g\n  2\n" in
+    Checked_same.compare_one ~quiet:true ~wanted:{ Checked.text; whole; each } found what "" got;
+    check what ~got:(Printf.sprintf "%d the same, %d not built, %d different" found.same found.missing found.differ) ~wanted
+  in
+  let f = "type A\n== 1:1 function f\n  3\n== 2:1 function g\n  2\n" and new_ = Some "sums" in
+  compare "a new form in one definition" ~whole:None ~each:[ new_; None ] f "1 the same, 1 not built, 0 different";
+  compare "a mistake beside a new form" ~whole:None ~each:[ None; new_ ] f "1 the same, 0 not built, 1 different";
+  compare "a new form in all of the file" ~whole:new_ ~each:[ None; None ] f "1 the same, 1 not built, 0 different";
+  compare "a new form that Tessera cannot read" ~whole:new_ ~each:[] "1:1: what is this" "0 the same, 1 not built, 0 different"
+
+let checker_with_words () =
+  new_forms ();
+  if Sys.getenv_opt "TESSERA_PLANTED" = None then
+    check checker ~got:(match mistakes checker (Build.read_file checker) with Ok _ -> "good" | Error found -> found) ~wanted:"good"
+  else
+    let programs = ("files/checked.tes", Build.read_file "files/checked.tes") :: Pieces.refused () in
+    let paths = List.mapi (fun i (_, text) -> (Printf.sprintf "program %d" i, text)) programs in
+    let files = ("broken", "f(a: Text) → I64 ← ?\n") :: ("prelude", Prelude_text.text) :: paths in
+    with_files files @@ fun where ->
+    let others base _ = [ Build.execute base (List.map (fun (name, _) -> Filename.concat where name) (("prelude", "") :: paths)) ] in
+    let judge = function
+      | [ (o : Eval.outcome) ] when o.code = 0 ->
+          let found = Checked_same.nothing () in
+          let answers = Checked_same.answers o.out in
+          if List.length answers <> List.length programs then "not one answer for each program"
+          else
+            let missing = List.map2 (fun (name, text) got -> Checked_same.compare_one found name text got; found.missing) programs answers in
+            (* So that it cannot say "not built here yet" to more and more of them. *)
+            if found.differ > 0 then Printf.sprintf "%d different" found.differ
+            else if List.hd missing > 0 then "files/checked.tes is not handled completely"
+            else if found.whole < 310 then Printf.sprintf "only %d handled completely" found.whole
+            else ""
+      | outcomes -> all show outcomes
+    in
+    words where checker ~words_files:files
+      [ ([], "usage: checker LIBRARY FILE ...\n(code 2)"); ([ "nothing" ], "reading nothing: NotFound\n(code 1)"); ([ "broken" ], "the library: 1:6: there is no type Text\n(code 1)") ]
+      ~others ~judge ""
 
 let table rows = String.concat "\n" ("bird    total   mean" :: rows) ^ "(code 0)"
 
@@ -818,7 +869,8 @@ let results () =
   check "another key for whatever is different" ~got:(string_of_int (List.length (List.sort_uniq compare all))) ~wanted:"11";
   check "the same key for the same" ~got:(key ()) ~wanted:(List.hd all);
   (* What the evaluator said. The key has to change with its files, the library, the program and what the evaluator does with it. *)
-  check "the files of the evaluator" ~got:(String.concat " " (Results.evaluator_files (Build.read_file "modules.txt")))
+  (* not_in_tessera.ml: whoever uses it in types.ml changes nothing in the evaluator. *)
+  check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
     ~wanted:"derived eval json letter_tables letters lexer syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "lexer" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
@@ -1055,7 +1107,8 @@ let () =
   side "programs with words" programs_with_words;
   side "more programs with words" more_programs_with_words;
   side "compiler in Tessera, with words" compiler_with_words;
-  side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes" ]);
+  side "checker in Tessera" checker_with_words;
+  side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ]);
   side "stops" (fun () -> stops (); without_end ());
   side "other files with tests" (fun () ->
       good_file ~helpers:true "library.tes";

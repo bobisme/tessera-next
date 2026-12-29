@@ -1,0 +1,61 @@
+# Patterns that fit always, of parameters and bindings: names, tuples, records. Those with cases come with `match`.
+
+use self.fit (expect)
+use self.lexer (Mistake, Place)
+use self.scope (Local, Scope, State, inTurn, noRecord, notBuilt, seenShape)
+use self.syntax
+use self.typed
+use self.types (Shape, Type, plain)
+
+## The names in a pattern, with their places.
+pub names(pattern: syntax.Pattern) → Array (String, Place) ← match pattern.shape
+  syntax.Named(name) → [(name, pattern.at)]
+  syntax.CaseOf(_, parts) | syntax.Parts(parts) → flatMap(parts, names)
+  syntax.Fields(fields) → flatMap(fields, ((_, part)) ↦ names(part))
+  syntax.Items(before, rest, behind) → flatMap([..before, ..optional(rest), ..behind], names)
+  syntax.Either(parts) → names(parts[0])
+  syntax.Any | syntax.IntIs(_) | syntax.TextIs(_) | syntax.RuneIs(_) | syntax.BoolIs(_) | syntax.Between(_, _) → []
+
+optional(x: Option a) → Array a ← match x
+  Some(one) → [one]
+  None → []
+
+pub type Fitted ← Result ((typed.Pattern, Array Local), State) Mistake
+
+## The pattern, and the names that it binds. free: names that may come again.
+pub sure(scope: Scope, state: State, free: Array String, ty: Type, pattern: syntax.Pattern) → Fitted ←
+  at ← pattern.at
+  wrong(message: String) → Mistake ← ⟨at, message⟩
+  match pattern.shape
+    syntax.Any → Ok(((⟨shape: typed.Any, ty⟩, []), state))
+    syntax.Named(name) →
+      if name ∉ free then
+        guard isNone(find(scope.locals, name)) else Err(wrong(f"{name} already has a value here; take another name"))
+        guard scope.world.inLibrary ∨ name ∉ scope.world.program.constants else Err(wrong(f"{name} is a constant; take another name"))
+        ()
+      else ()
+      (own, state) ← rename(state, name)
+      Ok(((⟨shape: typed.Named(own), ty⟩, [⟨name, own, ty⟩]), state))
+    syntax.Parts(parts) →
+      (types, state) ← unknowns(state, length(parts))
+      state ← expect(scope, state, at, ty, Tuple(types))?
+      product(scope, state, free, ty, at, types, parts)
+    syntax.Fields(fields) → match look(state.store, ty)
+      Con(name, arguments) → match seenShape(scope.world, state.store, name, arguments)
+        Record(wanted) →
+          match find(fields, ((field, _)) ↦ all(wanted, ((own, _)) ↦ own ≠ field))
+            Some((field, _)) → Err(wrong(f"{plain(name)} has no field {field}"))?
+            None → ()
+          parts ← tryMap(wanted, ((field, _)) ↦
+            okOr(find(fields, ((own, _)) ↦ own = field), wrong(f"name the field {field} too, or write {field}: _")) → map(((_, part)) ↦ part))?
+          product(scope, state, free, ty, at, map(wanted, ((_, one)) ↦ one), parts)
+        Cases(_) | Basic → Err(wrong(noRecord(state.store, ty)))
+      _ → Err(wrong("the type of this record is not known here"))
+    _ → Err(notBuilt(at, "a pattern with cases or items"))
+
+product(scope: Scope, state: State, free: Array String, ty: Type, at: Place, types: Array Type, parts: Array syntax.Pattern) → Fitted ←
+  (found, state) ← inTurn(zip(types, parts), state, (before, (one, part)) ↦ sure(scope, before, free, one, part))?
+  locals ← flatMap(found, ((_, some)) ↦ some)
+  match find(enumerate(locals), ((i, local)) ↦ any(drop(locals, i + 1), other ↦ other.name = local.name))
+    Some((_, local)) → Err(⟨at, message: f"the name {local.name} stands twice in this pattern"⟩)
+    None → Ok(((⟨shape: typed.Parts(map(found, ((one, _)) ↦ one)), ty⟩, locals), state))

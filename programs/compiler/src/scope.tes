@@ -1,0 +1,234 @@
+# What a place in a program can see: the names of the library and of its file, and its locals. Looks names up and says when one is missing. Works out no
+# types of expressions.
+
+use self.lexer (Mistake, Place)
+use self.syntax
+use self.typed
+use self.types (Declared, Shape, Store, Table, Type, belowId, empty, plain)
+
+## A piece of the language that this checker does not know yet. It ends the definition as a mistake does, and nobody may take it for one.
+pub notBuilt(at: Place, what: String) → Mistake ← ⟨at, message: f"not built here yet: {what}"⟩
+pub isNotBuilt(mistake: Mistake) → Bool ← startsWith(mistake.message, "not built here yet: ")
+
+# ---------------------------------------------------------------- names of definitions
+
+## id: its name among those of all files. vars: its type parameters. where: a group and one of them.
+pub type Signature ← ⟨id: String, vars: Array String, params: Array Type, result: Type, where: Array (String, String)⟩
+## owner: the type that it belongs to, and vars the parameters of that.
+pub type Case ← ⟨owner: String, vars: Array String, tag: I64, parts: Array Type⟩
+pub type Alias ← ⟨vars: Array String, target: syntax.Type⟩
+## A constant or the default of a field. Its type is worked out when somebody asks.
+pub type Source ← ⟨annotation: Option syntax.Type, value: syntax.Expr, at: Place⟩
+
+## Of the library, or of the program. types: as it is written, and as it stands in the table; constants the same. hidden: "type Row", without pub.
+## owners: for the name of a function all types that have one below them.
+pub type Names ← ⟨
+  functions: Dict String Signature, cases: Dict String Case, constants: Dict String String, types: Dict String String,
+  aliases: Dict String Alias, hidden: Set String, owners: Dict String (Array String)⟩
+
+## modules: those of the library that this file uses. imports: "type Exit" is cli.Exit, "function readText" is fs.readText; also "case ...".
+## closed: types of the program without pub. below: Money.cents, the functions below its types. inLibrary: this is a file of the library.
+pub type World ← ⟨
+  inLibrary: Bool, table: Table, library: Names, program: Names, sources: Dict String Source, modules: Set String, imports: Dict String String,
+  closed: Set String, below: Dict String Signature⟩
+
+pub noNames: Names ← ⟨
+  functions: Dict.from([]), cases: Dict.from([]), constants: Dict.from([]), types: Dict.from([]), aliases: Dict.from([]), hidden: Set.from([]),
+  owners: Dict.from([])⟩
+
+pub noWorld: World ← ⟨
+  inLibrary: false, table: Table(Dict.from([])), library: noNames, program: noNames, sources: Dict.from([]), modules: Set.from([]),
+  imports: Dict.from([]), closed: Set.from([]), below: Dict.from([])⟩
+
+# ---------------------------------------------------------------- one place, and what changes on the way through a definition
+
+## own: the name that no other local has, line.3; "" for a field, which a default may not use.
+pub type Local ← ⟨name: String, own: String, ty: Type⟩
+## The last one first. No array: each block adds to it and goes on with the old one behind it.
+pub type Locals ← NoLocals | Bound(Local, Locals)
+  pub find(locals: Locals, name: String) → Option Local ← match locals
+    NoLocals → None
+    Bound(local, more) → if local.name = name then Some(local) else find(more, name)
+
+  ## Of two parameters with one name the first one counts, as in OCaml (bn-22d).
+  pub bind(locals: Locals, all: Array Local) → Locals ← fold(reverse(all), locals, (more, local) ↦ Bound(local, more))
+
+## What does not change on the way through an expression. vars: the type parameters of the function around it. given: Ord a, from its signature.
+## returns: what the function or lambda around it returns. check: `expr` of expressions.tes. Calls, records and operators have expressions in
+## them, and no file can use itself through others, so the function comes along here.
+pub type Scope ← ⟨
+  world: World, locals: Locals, vars: Array String, given: Array (String, String), returns: Option Type,
+  check: (Scope, State, Type, syntax.Expr) → Result (typed.Expr, State) Mistake⟩
+  ## The type of an expression, and the expression with it. want: the type that is wanted at this place, or an unknown one.
+  pub expr(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ← scope.check(scope, state, want, e)
+
+pub type Checked ← Result (typed.Expr, State) Mistake
+
+## What does change. names: how many locals have got a name. later: what can only be checked when all types of the definition are known. constants:
+## those that are worked out, with their final types. open: those that are being worked out. again: names that were bound again, the last one last.
+pub type State ← ⟨
+  store: Store, names: I64, later: Array Demand, constants: Dict String typed.Expr, open: Array String, again: Array Rebound⟩
+  ## A type that is to be found out.
+  pub unknown(state: State) → (Type, State) ←
+    (ty, store) ← fresh(state.store)
+    (ty, ⟨..state, store⟩)
+
+  pub unknowns(state: State, n: I64) → (found: Array Type, after: State)
+    requires 0 ≤ n
+    ensures length(found) = n
+    ← fold(Array.repeat(n, ()), ([], state), ((all, before), _) ↦
+      (ty, after) ← unknown(before)
+      ([..all, ty], after))
+
+  ## A name that no program can write.
+  pub rename(state: State, name: String) → (String, State) ← (f"{name}.{state.names + 1}", ⟨..state, names: state.names + 1⟩)
+
+  pub demand(state: State, one: Demand) → State ← ⟨..state, later: [..state.later, one]⟩
+
+## `why` works only for types of this group. The group "÷": whole numbers there become an F64, so it has to be known what they are.
+pub type Demand ← ⟨at: Place, group: String, ty: Type, why: String⟩
+
+## Bound again: the name, what its old value is called, and where that was.
+pub type Rebound ← ⟨name: String, old: String, at: Place⟩
+
+pub noState: State ← ⟨store: empty, names: 0, later: [], constants: Dict.from([]), open: [], again: []⟩
+
+## One after the other, each with the state that the one before has left.
+pub inTurn(items: Array a, start: State, one: (State, a) → Result (b, State) Mistake) → Result (Array b, State) Mistake ←
+  tryFold(items, ([], start), ((done, before), item) ↦
+    (found, after) ← one(before, item)?
+    Ok(([..done, found], after)))
+
+pub bound(scope: Scope, locals: Array Local) → Scope ← ⟨..scope, locals: bind(scope.locals, locals)⟩
+
+# ---------------------------------------------------------------- texts
+
+## fs.NotFound: the module, or "" if there is none, and the name in it.
+pub splitName(name: String) → (String, String) ← getOr(cut(name, "."), ("", name))
+
+## Of a type or a case, also with a module in front.
+pub isUpperName(name: String) → Bool ←
+  (_, own) ← splitName(name)
+  "A" ≤ slice(own, 0, min(1, length(own))) ≤ "Z"
+
+## What stands below a type without a name of its own, such as f"{Cents(n)}" ← …, is a function too, Money."". No program can write such a name.
+pub ownLook ← "\"\""
+pub ownNegative ← "-x"
+
+pub isUnnamed(name: String) → Bool ←
+  start ← slice(name, 0, min(1, length(name)))
+  name ≠ "" ∧ ¬("a" ≤ start ≤ "z" ∨ start = "_")
+
+## Money.+, and Money.…× for (k: I64) × Cents(a), where only the right side is a Money.
+pub operator(sign: syntax.Operation) → String ← match sign
+  syntax.Add → "+"
+  syntax.Subtract → "-"
+  syntax.Multiply → "×"
+  syntax.Divide → "÷"
+  syntax.FloorDivide → "÷÷"
+pub fromRight(name: String) → String ← f"…{name}"
+
+## The sign as a program writes it.
+pub signText(name: String) → String ← match removePrefix(name, "…")
+  "÷÷" → "//"
+  "-x" → "-"
+  sign → sign
+
+pub isJson(name: String) → Bool ← name = "toJson" ∨ name = "fromJson"
+
+## Vec a: this type as the lines below it write it.
+pub ownWords(world: World, key: String) → String ←
+  Table(all) ← world.table
+  join([plain(key), ..getOr(map(all[key], d ↦ d.params), [])], " ")
+
+# ---------------------------------------------------------------- cases and types
+
+## Modules of the library, as far as they are built.
+pub modules ← ["cli", "date", "fs", "io"]
+
+pub isHidden(world: World, what: String, name: String) → Bool ← ¬world.inLibrary ∧ f"{what} {name}" ∈ world.library.hidden
+
+## Of a name with a module in front: may it stand here?
+pub needModule(world: World, at: Place, name: String) → Result Unit Mistake ←
+  (m, _) ← splitName(name)
+  if m = "" ∨ world.inLibrary ∨ m ∈ world.modules then Ok(())
+  else if m ∈ modules then Err(⟨at, message: f"write 'use std.{m}' at the top to use {name}"⟩)
+  else Err(⟨at, message: f"there is no module {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
+
+## The name that `use std.fs (NotFound)` gave another one.
+pub imported(world: World, what: String, name: String) → Option String ← if world.inLibrary then None else world.imports[f"{what} {name}"]
+
+pub findCase(world: World, at: Place, name: String) → Result Case Mistake ←
+  needModule(world, at, name)?
+  full ← getOr(imported(world, "case", name), name)
+  own ← if world.inLibrary then None else world.program.cases[full]
+  match orElse(own, if isHidden(world, "case", full) then None else world.library.cases[full])
+    Some(case) → Ok(case)
+    None →
+      others ← filter(keys(world.library.cases), other ↦ cut(other, ".") is Some((_, last)) ∧ last = full ∧ ¬isHidden(world, "case", other))
+      hint ← if isEmpty(others) then "" else f"; write {join(sort(others), " or ")}"
+      Err(⟨at, message: f"there is no case {full}{hint}"⟩)
+
+## What this side may know of a type: programs do not see the fields of a record of the library.
+pub seenShape(world: World, store: Store, name: String, parts: Array Type) → Shape ← match shapeOf(world.table, store, name, parts)
+  Record(_) if ¬world.inLibrary ∧ name ∈ world.library.types → Basic
+  shape → shape
+
+pub noRecord(store: Store, ty: Type) → String ← f"{show(store, ty)} is no record"
+
+# ---------------------------------------------------------------- functions
+
+pub libraryFunction(world: World, id: String) → Option Signature ← if isHidden(world, "function", id) then None else world.library.functions[id]
+
+## sort for Array.sort, but fs.readText for that of a module.
+pub short(id: String) → String ←
+  first ← slice(id, 0, min(1, length(id)))
+  if "a" ≤ first ≤ "z" ∧ ¬isUpperName(id) then id else getOr(last(split(id, ".")), id)
+
+## The types that have a function of this name below them.
+pub ownersOf(world: World, name: String) → Array String ← if world.inLibrary then [] else sort(getOr(world.program.owners[name], []))
+
+## Is this type its first argument? Then cents(price) is enough, else it needs the full name: Money.ofCents(250).
+pub isAbout(key: String, f: Signature) → Bool ← f.params is [Con(first, _), .._] ∧ first = key
+
+below(world: World, key: String, name: String) → Signature ← must(world.below[belowId(key, name)])
+
+## All types with a function of this name that takes one of them first.
+pub typesWith(world: World, name: String) → Array String ←
+  library ← filter(getOr(world.library.owners[name], []), owner ↦ isSome(libraryFunction(world, belowId(owner, name))))
+  sort([..library, ..map(filter(ownersOf(world, name), key ↦ isAbout(key, below(world, key, name))), plain)])
+
+## The function of this file.
+pub ownFunction(world: World, name: String) → Option Signature ← if world.inLibrary then None else world.program.functions[name]
+
+pub inLibraryToo(world: World, name: String) → Bool ← isSome(libraryFunction(world, f".{name}")) ∨ ¬isEmpty(typesWith(world, name))
+
+pub ofLibrary(world: World, store: Store, name: String, first: Type) → Option Signature ←
+  ofType ← match look(store, first)
+    Con(key, _) if key ∈ ownersOf(world, name) →
+      f ← below(world, key, name)
+      if isAbout(key, f) then Some(f) else None
+    Con(head, _) → libraryFunction(world, belowId(head, name))
+    _ → None
+  orElse(ofType, libraryFunction(world, f".{name}"))
+
+## What stands below this type for a sign.
+pub ownOperator(world: World, store: Store, name: String, ty: Type) → Option Signature ← match look(store, ty)
+  Con(key, _) if ¬world.inLibrary → world.below[belowId(key, name)]
+  _ → None
+
+## fs in fs.readText, if nothing else here has this name.
+pub isModule(scope: Scope, m: String) → Bool ←
+  own ← scope.world.program
+  m ∈ modules ∧ (scope.world.inLibrary ∨ ¬(isSome(find(scope.locals, m)) ∨ m ∈ own.functions ∨ m ∈ own.constants))
+
+## Nothing has this name, as far as one can see without a type.
+pub isNothing(scope: Scope, name: String) → Bool ←
+  own ← scope.world.program
+  ¬(scope.world.inLibrary ∨ isSome(find(scope.locals, name)) ∨ name ∈ own.functions ∨ name ∈ own.constants
+    ∨ isSome(imported(scope.world, "function", name)) ∨ inLibraryToo(scope.world, name))
+
+## A value called `count` does not get in the way of the function `count(...)`.
+pub isFunctionLocal(scope: Scope, store: Store, name: String) → Bool ← match find(scope.locals, name)
+  Some(local) → look(store, local.ty) is Fun(_, _) | Unknown(_)
+  None → false

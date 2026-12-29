@@ -72,10 +72,10 @@ given	Key	e
 given	Ord	a
 attempt
 returns	2
-con	(IOError | Problem)	
+con	(IOError | Problem)	10 15
 error	19 12
 fresh
-con	(IOError | Wrong I64 (Option String) | report/Problem)	
+con	(IOError | Wrong I64 (Option String) | report/Problem)	10 12 13
 fresh
 con	Row'	
 fresh

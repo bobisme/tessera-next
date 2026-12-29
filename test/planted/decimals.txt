@@ -34,3 +34,8 @@ lib/prelude.tes
 lib/prelude.tes
 --     if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(TooLarge)
 ++     if -1.7976931348623157e308 ≤ x then Ok(x) else Err(TooLarge)
+
+== beside a decimal number below zero a whole one stays an I64
+src/operators.ml
+-- look want = f64 || is_decimal a || is_decimal b then
+++ look want = f64 || List.exists (fun (x : expr) -> match x.e with Float _ -> true | _ -> false) [ a; b ] then

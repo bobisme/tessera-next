@@ -1,0 +1,26 @@
+# checker LIBRARY FILE ...: the checked programs, see ../task.md. Without a FILE: what the library declares.
+#
+# A command of its own beside main.tes until the checker is whole: it is as large as all the rest, and the suite builds main.tes after each edit. ./check checker builds this one.
+
+use std.cli
+use std.fs
+use std.io
+use self.check
+use self.shown (shownMistake, shownProgram, shownWorld)
+
+## All of them with one library. A mistake in a file is no failure of this command: it is what was asked for.
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  read(path: String) → Result String cli.Exit ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))
+  (library, files) ← match cli.args()
+    [library, ..files] → (library, files)
+    [] → Err(cli.exit(2, "usage: checker LIBRARY FILE ..."))?
+  world ← mapErr(check.library(read(library)?), why ↦ cli.exit(1, f"the library: {shownMistake(why)}"))?
+  if isEmpty(files) then io.print(shownWorld(world))? else ()
+  for path in files
+    io.print(f"---- {path}")?
+    io.print(match check.program(world, read(path)?)
+      Ok(found) → shownProgram(found)
+      Err(mistake) → shownMistake(mistake))?
+  Ok(())

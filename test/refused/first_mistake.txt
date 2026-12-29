@@ -1,0 +1,3 @@
+== the first mistake in a function type is the one on the left
+apply(f: Missing → Absent) → I64 ← 1
+-- 1:10: there is no type Missing

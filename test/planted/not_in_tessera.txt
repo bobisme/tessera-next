@@ -1,0 +1,9 @@
+== a new form in one definition hides the differences of all others
+test/checked_same.ml
+--           let form = if form = None then whole else form in
+++           let form = if form = None then List.find_opt Option.is_some forms |> Option.join else form in
+
+== a new form that all of the file depends on is forgotten
+test/checked_same.ml
+--           let form = if form = None then whole else form in
+++           ignore whole;

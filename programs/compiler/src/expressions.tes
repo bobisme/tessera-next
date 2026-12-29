@@ -1,0 +1,200 @@
+# The types of expressions. One function does the work, `check(scope, state, want, e)`: `want` is the type that is wanted at this place, or an unknown
+# one. Going from left to right, the type of the first argument is known when the name of a function is looked up. Names and calls, operators and
+# records have files of their own.
+
+use self.calls (Argument, after, call, fits, libraryCall, value)
+use self.fit (expect, intoKinds, isUnknown, kindsIn, needInside, resultIntoKinds)
+use self.lexer (Mistake, Place)
+use self.names (resolveIn)
+use self.operators (arithmetic, comparison, membership, negative)
+use self.patterns (names, sure)
+use self.records (field, record)
+use self.scope (Checked, Local, Locals, Rebound, Scope, State, bound, findCase, inTurn, isModule, isNothing, notBuilt)
+use self.syntax
+use self.typed
+use self.types (Type, array, bool, f64, i64, result, rune, string, unit)
+
+make(at: Place, ty: Type, shape: typed.ExprShape) → typed.Expr ← ⟨shape, ty, at⟩
+
+## Where one of several kinds of errors is wanted, each of them will do.
+pub check(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
+  passes ← e.shape is syntax.If(_, _, _) | syntax.Match(_, _) | syntax.Let(_, _) | syntax.Line(_, _) | syntax.Guard(_, _, _)
+  if passes then plainly(scope, state, want, e)
+  else if ¬isEmpty(kindsIn(state.store, want)) then
+    (open, state) ← unknown(state)
+    (one, state) ← plainly(scope, state, open, e)?
+    intoKinds(scope, state, e.at, want, one)
+  else match look(state.store, want)
+    Con("Result", [good, bad]) if ¬isEmpty(kindsIn(state.store, bad)) ∧ ¬isOutcome(scope, e)? →
+      (open, state) ← unknown(state)
+      (one, state) ← plainly(scope, state, result(good, open), e)?
+      ((changed, _), state) ← resultIntoKinds(scope, state, e.at, good, bad, one, false)?
+      Ok((changed, state))
+    _ → plainly(scope, state, want, e)
+
+## Ok(...) or Err(...) of the library: what stands in it is looked at by itself.
+isOutcome(scope: Scope, e: syntax.Expr) → Result Bool Mistake ← match e.shape
+  syntax.Call(⟨shape: syntax.Value(name), at⟩, _) if name ∈ ["Ok", "Err"] → Ok(findCase(scope.world, at, name)?.owner = "Result")
+  _ → Ok(false)
+
+plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
+  at ← e.at
+  literal(ty: Type, shape: typed.ExprShape) → Checked ← fits(scope, state, at, want, make(at, ty, shape))
+  match e.shape
+    syntax.Whole(n) → whole(scope, state, at, want, n)
+    syntax.Decimal(x) → literal(f64, typed.Decimal(x))
+    syntax.Quote(text) → literal(string, typed.Quote(text))
+    syntax.Letter(letter) → literal(rune, typed.Letter(letter))
+    syntax.Truth(truth) → literal(bool, typed.Truth(truth))
+    syntax.Unit → literal(unit, typed.Unit)
+    syntax.Filled(pieces) →
+      (parts, state) ← inTurn(pieces, state, (before, piece) ↦ match piece
+        syntax.Said(letters) → Ok((make(at, string, typed.Quote(letters)), before))
+        syntax.Shown(one) →
+          (open, before) ← unknown(before)
+          (shown, before) ← expr(scope, before, open, one)?
+          Ok((make(shown.at, string, typed.Shown(shown)), before)))?
+      fits(scope, state, at, want, make(at, string, typed.Joined(parts)))
+    syntax.Value(name) → value(scope, state, at, want, name)
+    syntax.Call(f, arguments) → call(scope, state, at, want, f, arguments)
+    syntax.Field(⟨shape: syntax.Value(m), at: _⟩, _) if isModule(scope, m) → Err(notBuilt(at, "a function handed on by its name"))
+    syntax.Field(⟨shape: syntax.Value(m), at: place⟩, _) if isNothing(scope, m) →
+      Err(⟨at: place, message: f"there is no value {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
+    syntax.Field(one, name) → field(scope, state, at, want, one, name)
+    syntax.Part(one, i) → part(scope, state, at, want, one, i)
+    syntax.Index(one, i) → index(scope, state, at, want, one, i)
+    syntax.List(items) → list(scope, state, at, want, items)
+    syntax.Tuple(parts) →
+      (types, state) ← unknowns(state, length(parts))
+      state ← expect(scope, state, at, want, Tuple(types))?
+      (values, state) ← inTurn(zip(types, parts), state, (before, (ty, one)) ↦ expr(scope, before, ty, one))?
+      Ok((make(at, Tuple(types), typed.Product(values)), state))
+    syntax.Record(base, fields) → record(scope, state, at, want, base, fields)
+    syntax.If(test, yes, no) →
+      wasOpen ← isUnknown(state.store, want)
+      (test, state) ← condition(scope, state, test)?
+      (yes, state) ← expr(scope, state, want, yes)?
+      (no, state) ← after(scope, state, if wasOpen then Some(yes) else None, want, no)?
+      Ok((make(at, want, typed.If(test, yes, no)), state))
+    syntax.Let(binding, body) →
+      before ← length(state.again)
+      (⟨pattern, value, locals, again⟩, state) ← bind(scope, state, binding)?
+      inner ← drop(state.again, before)
+      (body, state) ← expr(bound(scope, locals), state, want, body)?
+      checkBehind(inner, [body])?
+      Ok((make(at, want, typed.Let(pattern, value, body)), ⟨..state, again: [..state.again, ..again]⟩))
+    syntax.Line(line, body) →
+      before ← length(state.again)
+      (open, state) ← unknown(state)
+      (line, state) ← expr(scope, state, open, line)?
+      unused(why: String) → Mistake ← ⟨at: line.at, message: f"nobody uses this value; {why}"⟩
+      guard look(state.store, line.ty) is not Con("Result", _) else Err(unused("write ? behind it to hand on its error"))
+      state ← ⟨..state, store: mapErr(unify(state.store, line.ty, unit), _ ↦ unused("only the last line of a block gives one"))?⟩
+      inner ← drop(state.again, before)
+      (body, state) ← expr(scope, state, want, body)?
+      checkBehind(inner, [body])?
+      Ok((make(at, want, typed.Let(⟨shape: typed.Any, ty: unit⟩, line, body)), state))
+    syntax.Arithmetic(sign, a, b) → arithmetic(scope, state, at, want, sign, a, b)
+    syntax.Negative(one) → negative(scope, state, at, want, one)
+    syntax.Compare(first, rest) → comparison(scope, state, at, want, first, rest)
+    syntax.In(item, all) → membership(scope, state, at, want, item, all)
+    syntax.And(_, _) →
+      (test, state) ← condition(scope, state, e)?
+      fits(scope, state, at, want, make(at, bool, test.shape))
+    syntax.Or(a, b) →
+      (a, state) ← expr(scope, state, bool, a)?
+      (b, state) ← expr(scope, state, bool, b)?
+      fits(scope, state, at, want, make(at, bool, typed.If(a, ⟨..b, shape: typed.Truth(true)⟩, b)))
+    syntax.Not(a) →
+      (a, state) ← expr(scope, state, bool, a)?
+      fits(scope, state, at, want, make(at, bool, typed.If(a, make(at, bool, typed.Truth(false)), make(at, bool, typed.Truth(true)))))
+    syntax.Primitive → Err(⟨at, message: "a lone ? is the whole body of a function"⟩)
+    syntax.Member(_, _) → Err(notBuilt(at, "a function with its type in front, such as Array.repeat"))
+    syntax.Lambda(_, _) → Err(notBuilt(at, "a lambda"))
+    syntax.Match(_, _) → Err(notBuilt(at, "match"))
+    syntax.Is(_, _) → Err(notBuilt(at, "is"))
+    syntax.For(_, _, _) → Err(notBuilt(at, "for"))
+    syntax.Guard(_, _, _) → Err(notBuilt(at, "guard"))
+    syntax.Try(_) → Err(notBuilt(at, "?"))
+
+## A condition. With ∧ a name that the left side binds is known on the right one, as soon as there is an `is`.
+condition(scope: Scope, state: State, e: syntax.Expr) → Checked ← match e.shape
+  syntax.And(a, b) →
+    (a, state) ← condition(scope, state, a)?
+    (b, state) ← condition(scope, state, b)?
+    Ok((make(e.at, bool, typed.If(a, b, ⟨..b, shape: typed.Truth(false)⟩)), state))
+  _ → expr(scope, state, bool, e)
+
+whole(scope: Scope, state: State, at: Place, want: Type, n: I64) → Checked ← match look(state.store, want)
+  Con("F64", _) → Ok((make(at, f64, typed.Decimal(F64.from(n))), state))
+  Var(name) if ("Num", name) ∉ scope.given →
+    Err(⟨at, message: f"{n} is an I64; it can only be of the type {name} with 'where Num {name}' in the signature"⟩)
+  Var(name) if n ≠ 0 ∧ n ≠ 1 →
+    Err(⟨at, message: f"where Num {name} gives only the numbers 0 and 1, not {n}; add ones up, or take it as an argument"⟩)
+  Var(name) → Ok((make(at, Var(name), typed.Whole(n)), state)) # for an F64 it is a 1.0
+  _ → fits(scope, state, at, want, make(at, i64, typed.Whole(n)))
+
+part(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, i: I64) → Checked ←
+  (open, state) ← unknown(state)
+  (value, state) ← expr(scope, state, open, e)?
+  match look(state.store, value.ty)
+    Tuple(parts) if i < length(parts) → fits(scope, state, at, want, make(at, parts[i], typed.Part(value, i)))
+    _ →
+      needInside(scope, state.store, value)?
+      Err(⟨at, message: f"{show(state.store, value.ty)} has no part {i}"⟩)
+
+index(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, i: syntax.Expr) → Checked ←
+  (open, state) ← unknown(state)
+  (value, state) ← expr(scope, state, open, e)?
+  match look(state.store, value.ty)
+    Con("Array", [item]) →
+      (i, state) ← expr(scope, state, i64, i)?
+      fits(scope, state, at, want, make(at, item, typed.Index(value, i)))
+    Con("Dict", _) → libraryCall(scope, state, at, want, "Dict.get", [Done(value), Given(i)])
+    _ →
+      needInside(scope, state.store, value)?
+      Err(⟨at, message: f"[ ] takes an item of an Array or a Dict, not of {show(state.store, value.ty)}"⟩)
+
+list(scope: Scope, state: State, at: Place, want: Type, items: Array syntax.Item) → Checked ←
+  (item, state) ← unknown(state)
+  state ← expect(scope, state, at, want, array(item))?
+  start: Option typed.Expr ← None
+  (values, _, state) ← tryFold(items, ([], start, state), ((done, first, before), one) ↦ match one
+    syntax.One(e) →
+      (value, before) ← after(scope, before, first, item, e)?
+      Ok(([..done, typed.One(value)], orElse(first, Some(value)), before))
+    syntax.Spread(e) →
+      (value, before) ← expr(scope, before, array(item), e)?
+      Ok(([..done, typed.Spread(value)], first, before)))?
+  Ok((make(at, array(item), typed.List(values)), state))
+
+# ---------------------------------------------------------------- bindings
+
+## again: names that it binds once more.
+pub type Binding ← ⟨pattern: typed.Pattern, value: typed.Expr, locals: Array Local, again: Array Rebound⟩
+
+pub bind(scope: Scope, state: State, binding: syntax.Binding) → Result (Binding, State) Mistake ←
+  ⟨target, annotation, value⟩ ← binding
+  (ty, state) ← match annotation
+    Some(written) → (resolveIn(scope, written)?, state)
+    None → unknown(state)
+  (value, state) ← expr(scope, state, ty, value)?
+  if target.shape is syntax.Parts(_) | syntax.Fields(_) | syntax.Items(_, _, _) then needInside(scope, state.store, value)? else ()
+  again ← filterMap(names(target), ((name, at)) ↦ map(find(scope.locals, name), local ↦ rebound(name, local.own, at)))
+  for ⟨name, old, at⟩ in again
+    guard isSome(typed.placeOf(old, value)) else
+      Err(⟨at, message: f"{name} already has a value here. It can get a new one that is made from the old one, but this one is not; take another name"⟩)
+    ()
+  ((pattern, locals), state) ← sure(scope, state, map(again, one ↦ one.name), ty, target)?
+  Ok((⟨pattern, value, locals, again⟩, state))
+
+rebound(name: String, old: String, at: Place) → Rebound ← ⟨name, old, at⟩
+
+## inner: bound again in a block above these. Behind that block the name has its old value, and whoever uses it there has most likely forgotten that.
+pub checkBehind(inner: Array Rebound, behind: Array typed.Expr) → Result Unit Mistake ←
+  for ⟨name, old, at⟩ in reverse(inner)
+    match first(filterMap(behind, e ↦ typed.placeOf(old, e)))
+      Some(place) →
+        Err(⟨at: place, message: f"{name} has its old value here; the new one from line {at.line} is only known in that block. Hand it on, or give it another name"⟩)?
+      None → ()
+  Ok(())

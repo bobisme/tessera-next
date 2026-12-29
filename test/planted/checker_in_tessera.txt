@@ -1,0 +1,46 @@
+== the checker in Tessera takes the store from before the value of a constant for its final types
+programs/compiler/src/calls.tes
+--     value ← typed.finished(done.store, value)
+++     value ← typed.finished(start.store, value)
+
+== the checker in Tessera orders values that only have an equality
+programs/compiler/src/operators.tes
+--     syntax.Less → ("Ord", "<")
+++     syntax.Less → ("Eq", "<")
+
+== the checker in Tessera works out the fields of a record from right to left
+programs/compiler/src/records.tes
+--   inner ← fold(reverse(values), product, (body, (_, name, value)) ↦ named(name, value, body))
+++   inner ← fold(values, product, (body, (_, name, value)) ↦ named(name, value, body))
+
+== the checker in Tessera forgets what a constant still has to keep
+programs/compiler/src/calls.tes
+--     allMet(inner, done)?
+++     ()
+
+== the checker in Tessera does not see that a name has its old value again behind a block
+programs/compiler/src/expressions.tes
+--       (body, state) ← expr(bound(scope, locals), state, want, body)?
+--       checkBehind(inner, [body])?
+++       (body, state) ← expr(bound(scope, locals), state, want, body)?
+++       checkBehind(inner, [])?
+
+== the checker in Tessera looks at a record without its type before the arguments that say it
+programs/compiler/src/calls.tes
+--   (syntax.Record(syntax.New | syntax.Defaults, _), _) → isUnknown(state.store, want)
+++   (syntax.Record(syntax.New | syntax.Defaults, _), _) → false
+
+== the checker in Tessera takes the × of the right side, though it does not fit
+programs/compiler/src/operators.tes
+--           (Some(f), Some(_)) if takesFirst(state, f, left.ty) →
+++           (Some(f), Some(_)) if takesFirst(state, f, left.ty) ∨ true →
+
+== the checker in Tessera names the first of several names that were bound again
+programs/compiler/src/expressions.tes
+--   for ⟨name, old, at⟩ in reverse(inner)
+++   for ⟨name, old, at⟩ in inner
+
+== the checker in Tessera asks the last demand first
+programs/compiler/src/calls.tes
+--   for demand in state.later
+++   for demand in reverse(state.later)

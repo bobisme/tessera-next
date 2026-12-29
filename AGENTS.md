@@ -96,6 +96,7 @@ where it matters (`bn-38j`).
 | `proven.ml` | the hints of `tessera check`: calls whose `requires` it cannot prove, see [notes/hints.md](notes/hints.md). Nothing is left out of a built program because of it |
 | `hints.ml` | what `tessera check` prints of them: only those that are new since the last commit |
 | `definitions.ml`, `declarations.ml` | signatures, bodies, tests; `use` and types, all names of a file |
+| `not_in_tessera.ml` | a form that is new here says so with one line, until the checker in Tessera has it too. `./land` compares the two, and any other difference stops it |
 | `check.ml` | the library and the files of a program, one after the other; all mistakes |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |
 | `unchanged.ml` | which tests `tessera test` leaves out: a key over all code that a test reaches, and the cache of what passed |

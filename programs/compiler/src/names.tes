@@ -1,0 +1,140 @@
+# From a type as it is written to the type that it means: names, second names, several kinds of errors. Also whether something with pub shows a type
+# without. The definitions of types stand in declarations.tes.
+
+use self.lexer (Mistake, Place)
+use self.scope (Scope, World, imported, isHidden, isUpperName, needModule)
+use self.syntax
+use self.types (Table, Type, empty, kinds, plain, unit)
+
+pub basic ← [("I64", 0), ("F64", 0), ("Bool", 0), ("Rune", 0), ("String", 0), ("Unit", 0), ("Array", 1)]
+pub isBasic(name: String) → Bool ← any(basic, ((own, _)) ↦ own = name)
+
+pub resolve(world: World, written: syntax.Type) → Result Type Mistake ←
+  all(parts: Array syntax.Type) → Result (Array Type) Mistake ← tryMap(parts, part ↦ resolve(world, part))
+  match written.shape
+    syntax.TupleOf([]) → Ok(unit)
+    syntax.TupleOf(parts) → Ok(Tuple(all(parts)?))
+    syntax.Kinds(_) → Err(⟨at: written.at, message: "several kinds stand only in the errors of a Result, as in Result I64 (A | B)"⟩)
+    syntax.FunctionOf(params, result) →
+      params ← all(params)?
+      Ok(Fun(params, resolve(world, result)?))
+    syntax.Applied(name, []) if ¬isUpperName(name) → Ok(Var(name))
+    syntax.Applied(name, parts) → resolveName(world, written.at, name, parts)
+
+resolveName(world: World, at: Place, written: String, arguments: Array syntax.Type) → Result Type Mistake ←
+  needModule(world, at, written)?
+  name ← getOr(imported(world, "type", written), written)
+  own ← if world.inLibrary then world.library else world.program
+  # The Result of the library, whose second part can be several kinds of errors.
+  isResult ← name = "Result" ∧ (world.inLibrary ∨ name ∉ own.types) ∧ name ∉ own.aliases
+  parts ← tryMap(enumerate(arguments), ((i, part)) ↦ match part.shape
+    syntax.Kinds(all) if isResult ∧ i = 1 → severalKinds(world, all)
+    _ → resolve(world, part))?
+  counted(vars: Array String) → Result Unit Mistake ←
+    if length(vars) = length(parts) then Ok(()) else Err(⟨at, message: f"{name} takes {length(vars)} types, not {length(parts)}"⟩)
+  match own.aliases[name]
+    Some(alias) →
+      counted(alias.vars)?
+      Ok(substitute(empty, map(enumerate(alias.vars), ((i, var)) ↦ (var, parts[i])), resolve(world, alias.target)?))
+    None →
+      inLibrary ← if isHidden(world, "type", name) then None else if isBasic(name) then Some(name) else world.library.types[name]
+      match orElse(own.types[name], inLibrary)
+        None → Err(⟨at, message: f"there is no type {name}"⟩)
+        Some(key) →
+          Table(declared) ← world.table
+          counted(must(declared[key]).params)?
+          Ok(Con(key, parts))
+
+severalKinds(world: World, written: Array syntax.Type) → Result Type Mistake ←
+  all ← tryMap(written, one ↦ map(resolve(world, one), ty ↦ (one.at, ty)))?
+  heads ← tryMap(all, ((at, ty)) ↦ match ty
+    Con(name, _) → Ok(name)
+    Var(_) → Err(⟨at, message: "a type parameter among several kinds of errors is not built yet"⟩)
+    _ → Err(⟨at, message: "each kind of error is a type with a name"⟩))?
+  again(i: I64) → Option I64 ← findIndex(drop(heads, i + 1), head ↦ head = heads[i])
+  match find(map(enumerate(heads), ((i, _)) ↦ (i, again(i))), ((_, found)) ↦ isSome(found))
+    Some((i, Some(behind))) →
+      (at, ty) ← all[i + 1 + behind]
+      Err(⟨at, message: f"{show(empty, ty)} stands twice"⟩)
+    _ → match find(all, ((_, ty)) ↦ ¬isEmpty(variables(ty)))
+      Some((at, _)) → Err(⟨at, message: "a type parameter among several kinds of errors is not built yet"⟩)
+      None → Ok(kinds(map(all, ((_, ty)) ↦ ty)))
+
+## The type parameters in it, from left to right, each as often as it stands there.
+pub variables(ty: Type) → Array String ← match ty
+  Var(name) → [name]
+  Con(_, parts) | Tuple(parts) → flatMap(parts, variables)
+  Fun(params, result) → [..flatMap(params, variables), ..variables(result)]
+  Unknown(_) → []
+
+## In a body. There a type can only have the type parameters of the signature.
+pub resolveIn(scope: Scope, written: syntax.Type) → Result Type Mistake ← match free(scope.vars, written)
+  Some((name, at)) → Err(⟨at, message: f"there is no type {name} here; only a signature names a type parameter, as in first(xs: Array {name}) → {name}"⟩)
+  None → resolve(scope.world, written)
+
+## A type parameter in it that is none of these.
+free(known: Array String, written: syntax.Type) → Option (String, Place) ←
+  among(parts: Array syntax.Type) → Option (String, Place) ← first(filterMap(parts, part ↦ free(known, part)))
+  match written.shape
+    syntax.Applied(name, []) if ¬isUpperName(name) → if name ∈ known then None else Some((name, written.at))
+    syntax.Applied(_, parts) | syntax.TupleOf(parts) | syntax.Kinds(parts) → among(parts)
+    syntax.FunctionOf(params, result) → among([..params, result])
+
+# ---------------------------------------------------------------- what pub shows
+
+## A type without pub in this one.
+closedIn(world: World, ty: Type) → Option String ←
+  among(parts: Array Type) → Option String ← first(filterMap(parts, part ↦ closedIn(world, part)))
+  match ty
+    Con(name, _) if name ∈ world.closed → Some(plain(name))
+    Con(_, parts) | Tuple(parts) → among(parts)
+    Fun(params, result) → among([..params, result])
+    Var(_) | Unknown(_) → None
+
+## Others get hold of what is pub, so they have to be able to know its type.
+mustBeOpen(at: Place, name: String, closed: Option String) → Result Unit Mistake ← match closed
+  Some(hidden) → Err(⟨at, message: f"{name} is pub, but the type {hidden} in it is not; write pub in front of that, too"⟩)
+  None → Ok(())
+
+pub needOpen(world: World, at: Place, name: String, ty: Type) → Result Unit Mistake ← mustBeOpen(at, name, closedIn(world, ty))
+
+## The same for what a second name stands for. It is not resolved, since it could stand for itself.
+pub needOpenBehind(world: World, at: Place, name: String, target: syntax.Type) → Result Unit Mistake ←
+  behind(seen: Array String, written: syntax.Type) → Option String ←
+    among(parts: Array syntax.Type) → Option String ← first(filterMap(parts, part ↦ behind(seen, part)))
+    match written.shape
+      syntax.TupleOf(parts) | syntax.Kinds(parts) → among(parts)
+      syntax.FunctionOf(params, result) → among([..params, result])
+      syntax.Applied(own, parts) → match (world.program.aliases[own], world.program.types[own])
+        (Some(alias), _) if own ∉ seen → orElse(behind([..seen, own], alias.target), among(parts))
+        (None, Some(key)) if key ∈ world.closed → Some(plain(key))
+        _ → among(parts)
+  mustBeOpen(at, name, behind([], target))
+
+# ---------------------------------------------------------------- second names
+
+## A second name for a type, before anything is resolved.
+pub checkAlias(world: World, at: Place, name: String, vars: Array String, target: syntax.Type) → Result Unit Mistake ←
+  match (free(vars, target), circle(world, name, target))
+    (Some((var, place)), _) → Err(⟨at: place, message: f"the type {var} is not known here"⟩)
+    (None, None) → Ok(())
+    (None, Some(way)) →
+      words ← if length(way) = 1 then f"{name} stands for itself"
+        else f"{way[0]} stands for {join([..drop(way, 1), name], ", which stands for ")}"
+      Err(⟨at, message: f"{words}, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)"⟩)
+
+## The names on the way from this second name back to itself: `resolve` would never end.
+circle(world: World, name: String, target: syntax.Type) → Option (Array String) ←
+  # Err: the way. Else the names that were looked at, each once.
+  go(way: Array String, seen: Set String, written: syntax.Type) → Result (Set String) (Array String) ←
+    among(parts: Array syntax.Type, before: Set String) → Result (Set String) (Array String) ← tryFold(parts, before, (all, part) ↦ go(way, all, part))
+    match written.shape
+      syntax.TupleOf(parts) | syntax.Kinds(parts) → among(parts, seen)
+      syntax.FunctionOf(params, result) → among([..params, result], seen)
+      syntax.Applied(other, parts) → match world.program.aliases[other]
+        Some(_) if other = name → Err(way)
+        Some(alias) if other ∉ seen → among(parts, go([..way, other], insert(seen, other), alias.target)?)
+        _ → among(parts, seen)
+  match go([name], Set.from([]), target)
+    Ok(_) → None
+    Err(way) → Some(way)

@@ -11,6 +11,8 @@
 #   ./check tokens SEED COUNT    the lexer in Tessera against the one in OCaml: all .tes files, and COUNT damaged pieces of them
 #   ./check tree SEED COUNT      the same for the parser; ./check library SEED COUNT: as files of the library
 #   ./check types SEED COUNT     the types in Tessera against those in OCaml: COUNT files of random steps
+#   ./check checker SEED COUNT   the type checker in Tessera, as far as it is built, the same way: whole programs, and COUNT damaged ones.
+#                                ./check all does not do that, but ./land does. A form that only OCaml has: src/not_in_tessera.ml
 #   ./check json SEED COUNT      JSON and dates against Python. The evaluator gets the same derived code as native programs, so it
 #                                cannot find a mistake there
 #   ./check calls [--list] FILES how many conditions at calls can `tessera check` prove? For notes/hints.md
@@ -77,8 +79,9 @@ case "$1" in
   calls) shift; compiler; limit 60; exec ./_build/default/test/count_calls.exe "$@" ;;
   proven) compiler; limit 600; exec ./_build/default/test/proven_says.exe "$2" "$3" $4 ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
-  tokens | tree | library) compiler; limit 120; cd _build/default/test && exec ./compare_tokens.exe "$1" "$2" "$3" "$here" ;;
-  types) compiler; limit 120; cd _build/default/test && exec ./compare_steps.exe "$2" "$3" "$here" ;;
+  tokens | tree | library) compiler; limit 120; cd test && exec ../_build/default/test/compare_tokens.exe "$1" "$2" "$3" "$here" ;;
+  types) compiler; limit 120; cd test && exec ../_build/default/test/compare_steps.exe "$2" "$3" "$here" ;;
+  checker) compiler; limit 120; cd test && exec ../_build/default/test/compare_checked.exe "$2" "$3" "$here" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,18s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,20s/^# \{0,1\}//p' check; exit 2 ;;
 esac
