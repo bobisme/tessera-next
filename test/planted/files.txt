@@ -57,9 +57,9 @@ src/declarations.ml
 
 == a constant of another file is worked out with the names of this one
 src/calls.ml
---       let env = { env with world; locals = []; given = []; returns = None; later = ref [] } in
+--       let env = { env with world; locals; given = []; returns = None; later = ref [] } in
 ++       ignore world;
-++       let env = { env with locals = []; given = []; returns = None; later = ref [] } in
+++       let env = { env with locals; given = []; returns = None; later = ref [] } in
 
 == a second name for a type is read with the names of the wrong file
 src/type_names.ml

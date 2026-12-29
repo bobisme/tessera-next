@@ -81,6 +81,7 @@ where it matters (`bn-38j`).
 | `operators.ml`, `records.ml` | arithmetic, comparisons, `∈`; records and their fields |
 | `expressions.ml` | all other expressions. The files in front of it call it through `expr` in `scope.ml` |
 | `effects.ml` | does `uses` say what a function does |
+| `promises.ml` | calls that are certain to break a `requires`. The promises themselves are checked in `definitions.ml` |
 | `definitions.ml`, `declarations.ml` | signatures, bodies, tests; `use` and types, all names of a file |
 | `check.ml` | the library and the files of a program, one after the other; all mistakes |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |

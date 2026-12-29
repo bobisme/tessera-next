@@ -72,7 +72,7 @@ and kinds world all =
   | None -> ());
   let cases = List.sort compare (List.map (fun one -> (exact one, [ snd one ])) all) in
   let name = "(" ^ String.concat " | " (List.map fst cases) ^ ")" in
-  Hashtbl.replace world.table name { params = []; shape = Types.Cases cases };
+  Hashtbl.replace world.table name (declared [] (Types.Cases cases));
   Con (name, [])
 
 and variables ty =
@@ -114,5 +114,19 @@ let rec closed_behind world seen (typ : typ) =
           match closed_behind home ((home.file, own) :: seen) target with Some hidden -> Some hidden | None -> all parts)
       | None, Some key when Hashtbl.mem world.closed key -> Some (plain key)
       | _ -> all parts)
+
+(* The type of the program that this name means, for State.parse. None: there is none, or it is one of the library. *)
+let type_named world pos name =
+  let place, own =
+    match of_file world name with
+    | Some (other, own) ->
+        need_pub other pos "type" own;
+        (other, own)
+    | None -> (world, name)
+  in
+  match (Hashtbl.find_opt place.program.aliases own, Hashtbl.find_opt place.program.types own) with
+  | Some (params, target, home), _ -> Some (substitute (instantiate params) (resolve home ~library:false target))
+  | None, Some key -> Some (Con (key, List.map (fun _ -> fresh ()) (Hashtbl.find world.table key).params))
+  | None, None -> None
 
 let resolve_in env typ = resolve env.world ~library:env.in_library typ

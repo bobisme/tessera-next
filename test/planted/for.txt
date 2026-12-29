@@ -1,0 +1,21 @@
+== a for goes on after an error
+lib/prelude.tes
+--     Ok(_) → Array.tryEachFrom(xs, act, i + 1)
+--     Err(why) → Err(why)
+++     Ok(_) → Array.tryEachFrom(xs, act, i + 1)
+++     Err(_) → Array.tryEachFrom(xs, act, i + 1)
+
+== a for leaves out the first item
+lib/prelude.tes
+-- Array.each(xs: Array a, act: a → Unit) → Unit ← Array.eachFrom(xs, act, 0)
+++ Array.each(xs: Array a, act: a → Unit) → Unit ← Array.eachFrom(xs, act, if isEmpty(xs) then 0 else 1)
+
+== a ? of a function in a for counts for the for
+src/expressions.ml
+--       tried := before;
+++       tried := before || !tried;
+
+== the ? of an inner for is forgotten
+src/expressions.ml
+--   tried := before || tries;
+++   tried := before;

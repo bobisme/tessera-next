@@ -8,18 +8,23 @@ open Type_names
 open Fit
 module T = Typed
 
+(* The local functions around this place that do not state their types. *)
+let without_types : string list ref = ref []
+
 (* ---- constants ---- *)
 
 (* Its type is worked out when somebody asks for the first time, with the names of the file where it stands. *)
-let constant_value env name =
+let constant_value ?(locals = []) env name =
   match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find env.world.sources name) with
   | Some value, _ -> value
   | None, (annotation, source, pos, world) ->
-      if List.mem name !(world.open_constants) then error pos "the constant %s needs its own value" (plain name);
+      if List.mem name !(world.open_constants) then error pos "the %s %s needs its own value" (if is_default name then "default of" else "constant") (plain name);
       world.open_constants := name :: !(world.open_constants);
-      let env = { env with world; locals = []; given = []; returns = None; later = ref [] } in
+      let env = { env with world; locals; given = []; returns = None; later = ref [] } in
       let ty = match annotation with Some typ -> resolve_in env typ | None -> fresh () in
-      let value = in_function None (fun () -> expr env ty source) in
+      let around = !without_types in
+      without_types := [];
+      let value = Fun.protect ~finally:(fun () -> without_types := around) (fun () -> in_function None (fun () -> expr env ty source)) in
       finish env;
       world.open_constants := List.tl !(world.open_constants);
       Hashtbl.replace world.done_constants name value;
@@ -113,7 +118,19 @@ let apply env want pos f arguments =
 let library_call env want pos full arguments =
   match library_function env full with
   | Some f -> apply env want pos f arguments
-  | None -> error pos "there is no %s" full
+  | None -> error pos "there is no %s, or it is not built yet" full
+
+(* Array.repeat, or State.parse of a type of one's own. *)
+let member env pos typ name =
+  let full = typ ^ "." ^ name in
+  match Words.find env pos typ name with
+  | Some f -> f
+  | None -> (
+      match library_function env full with
+      | Some f -> f
+      | None ->
+          let library = Type_names.type_named env.world pos typ = None && List.mem typ [ "Array"; "Dict"; "Set"; "Option"; "Result"; "I64"; "F64"; "String"; "Rune"; "Bool" ] in
+          error pos "there is no %s%s" full (if library then ", or it is not built yet" else ""))
 
 (* ---- which function is meant ---- *)
 
@@ -209,6 +226,10 @@ let unknown_function env pos name first =
 
 (* ---- names and calls ---- *)
 
+let need_types pos name =
+  if List.mem name !without_types then
+    error pos "to call itself, %s has to state its types, as in %s(n: I64) → I64 ← …" name name
+
 let construct env want pos case arguments =
   let vars = instantiate case.type_params in
   let ty = Con (case.type_name, List.map snd vars) in
@@ -218,6 +239,7 @@ let construct env want pos case arguments =
 let value env want e name =
   match List.assoc_opt name env.locals with
   | None when imported_function env name <> None -> as_value env want e.pos (Option.get (imported_function env name))
+  | Some ("", _) -> error e.pos "%s is a field of this type; a default is a fixed value and cannot use the other fields" name
   | Some (own, ty) ->
       expect e.pos want ty;
       { T.e = T.Local own; ty; pos = e.pos }
@@ -237,6 +259,7 @@ let value env want e name =
           expect e.pos want value.T.ty;
           { value with pos = e.pos }
       | None -> (
+          need_types e.pos name;
           let first = match look want with Fun (first :: _, _) -> first | _ -> fresh () in
           match choose env name first with
           | Some f -> as_value env want e.pos f
@@ -257,6 +280,7 @@ let call env want e f arguments =
       let full = Option.get (imported env.world ~library:env.in_library "function" name) in
       apply env want e.pos (Option.get (library_function env full)) (List.map (fun a -> `Open a) arguments)
   | Name name when not (is_function_local env name) -> (
+      if not (List.mem_assoc name env.locals) then need_types f.pos name;
       match (arguments, own_function env name) with
       | first :: others, Some f when in_library_too env name -> own_or_library env want e name f first others
       | _, Some f -> apply env want e.pos f (List.map (fun a -> `Open a) arguments)
@@ -271,7 +295,7 @@ let call env want e f arguments =
           | None ->
               (match inside first.ty with Some good when of_library env name good <> None -> need_inside first | _ -> ());
               unknown_function env f.pos name first.ty))
-  | Member (typ, name) -> library_call env want e.pos (typ ^ "." ^ name) (List.map (fun a -> `Open a) arguments)
+  | Member (typ, name) -> apply env want e.pos (member env e.pos typ name) (List.map (fun a -> `Open a) arguments)
   | _ -> (
       let f = expr env (fresh ()) f in
       match look f.ty with

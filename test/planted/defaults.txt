@@ -1,0 +1,26 @@
+== a default is that of another field
+src/records.ml
+--                 | None when start = Defaults && List.mem field defaults -> default env e.pos name parts field ty
+++                 | None when start = Defaults && List.mem field defaults -> default env e.pos name parts (List.find (fun other -> List.assoc other wanted = ty) defaults) ty
+
+== given fields are lost
+src/records.ml
+--           let part i (field, ty) =
+--             match List.find_opt (fun (other, _, _) -> other = field) values with
+++           let part i (field, ty) =
+++             match List.find_opt (fun (other, _, _) -> other = field && not (start = Defaults && List.mem field defaults)) values with
+
+== nobody looks at a default that is not used
+src/definitions.ml
+--       Records.define_defaults env functions (Hashtbl.find names.types name);
+++       if false then Records.define_defaults env functions (Hashtbl.find names.types name);
+
+== a default takes a constant for the field with its name
+src/calls.ml
+--       let env = { env with world; locals; given = []; returns = None; later = ref [] } in
+++       let env = { env with world; locals = List.filteri (fun _ _ -> false) locals; given = []; returns = None; later = ref [] } in
+
+== a default may have effects
+src/check.ml
+--     let constants = List.of_seq (Hashtbl.to_seq shared.done_constants) in
+++     let constants = List.filter (fun (name, _) -> not (is_default name)) (List.of_seq (Hashtbl.to_seq shared.done_constants)) in

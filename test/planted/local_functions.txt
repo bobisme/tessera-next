@@ -1,0 +1,20 @@
+== effects inside of a local function that calls itself get lost
+src/effects.ml
+--   | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> mentions a
+++   | Itself _ -> []
+++   | Show a | Part (a, _) | Lambda (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> mentions a
+
+== a local function takes itself along
+src/lower.ml
+--   let taken = List.rev (free (Option.to_list itself @ bound) [] body) in
+++   let taken = List.rev (free bound [] body) in
+
+== an inner function calls the one around it in place of itself
+src/lower.ml
+--       | Some own -> { env with locals = Names.singleton own (C.Var self); name; itself = Some (own, name) }
+++       | Some own -> { env with locals = Names.singleton own (C.Var self); name; itself = Some (own, env.name) }
+
+== the evaluator turns the arguments around when a function calls itself
+src/eval.ml
+--       let itself = Func (fun arguments -> apply !made arguments) in
+++       let itself = Func (fun arguments -> apply !made (List.rev arguments)) in

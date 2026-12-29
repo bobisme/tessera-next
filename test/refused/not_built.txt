@@ -1,7 +1,3 @@
-== not built yet: is
-f(x: Option I64) → Bool ← x is Some(_)
--- 1:29: 'is' is not built yet, use match
-
 == not built yet: helpers without types
 f(x) → I64 ← 1
 -- 1:3: give this parameter a type; leaving it out is not built yet
@@ -26,8 +22,8 @@ property "p"
     assert f(1) = f(1)
 -- 2:10: a property does not work for I64 → I64
 
-== validates
-order(count: I64) → Result I64 String
-  validates 0 < count else "no good"
-  ← Ok(count)
--- 2:3: 'validates' is not built yet
+== not built yet: shrinks
+f(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else f(n - 1)
+-- 2:3: 'shrinks' is not built yet

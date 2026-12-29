@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-") as fo
         shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("_build", ".git", ".maw", ".bones", "target"))
     with concurrent.futures.ThreadPoolExecutor(len(copies)) as pool:
         for copy, (result, said) in zip(copies, pool.map(attempt, copies)):
-            if result != "MISSED":
+            if result not in ("MISSED", "ONLY SLOW"):  # six copies at once cost more CPU time than one
                 sys.exit(f"without a mistake the tests should run and pass, but: {result}, {said}")
             free.put(copy)
         for name, result, said in pool.map(plant, wanted):

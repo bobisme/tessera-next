@@ -1,4 +1,4 @@
-(* Records: a new one, a copy with other fields, reading a field. Their definitions stand in declarations.ml, their patterns in
+(* Records: a new one, with or without defaults, a copy with other fields, reading a field. Their definitions stand in declarations.ml, their patterns in
    patterns.ml. *)
 
 open Types
@@ -7,17 +7,42 @@ open Scope
 open Fit
 module T = Typed
 
-let record env want e base fields =
+(* The default of a field, checked in the file of the type. It sees the names of the other fields, but may not use them: with a
+   constant of the same name, nobody would know which one is meant. *)
+let default_value env type_name field =
+  let fields = match (Hashtbl.find env.world.table type_name).shape with Types.Record fields -> fields | _ -> [] in
+  Calls.constant_value ~locals:(List.map (fun (name, ty) -> (name, ("", ty))) fields) env (default_name type_name field)
+
+(* It is worked out once, like a constant. If its type has parameters, it is a function of them without arguments. *)
+let default env pos type_name parts field ty =
+  let value = default_value env type_name field in
+  let name = default_name type_name field in
+  if Type_names.variables value.T.ty = [] then { T.e = T.Constant name; ty; pos }
+  else { T.e = T.Call ({ T.e = T.Global (name, parts); ty = Fun ([], ty); pos }, []); ty; pos }
+
+(* For the definition of a type: all its defaults, also those that nobody uses. *)
+let define_defaults env functions type_name =
+  let d = Hashtbl.find env.world.table type_name in
+  List.iter
+    (fun field ->
+      let value : T.expr = default_value env type_name field in
+      let id = default_name type_name field in
+      if Type_names.variables value.ty <> [] then
+        Hashtbl.replace functions id { T.id; types = d.params; params = []; result = value.ty; uses = []; requires = []; validates = []; ensures = []; body = Some value; at = value.pos })
+    d.defaults
+
+let record env want e start fields =
   let rec twice = function
     | (name, _) :: rest -> if List.mem_assoc name rest then error e.pos "the field %s stands twice" name else twice rest
     | [] -> ()
   in
   twice fields;
-  let base = Option.map (fun base -> (base.pos, expr env want base)) base in
+  let base = match start with Old base -> Some (base.pos, expr env want base) | New | Defaults -> None in
   let ty =
     match (base, look want) with
     | Some (_, base), _ -> base.ty
     | None, Con _ -> want
+    | None, _ when start = Defaults -> error e.pos "the type of this record is not known here; give it one, as in settings: Settings ← ⟨..⟩"
     | None, _ -> (
         (* No hint at all: the one record type with these fields. *)
         let mine = List.sort compare (List.map fst fields) in
@@ -43,15 +68,20 @@ let record env want e base fields =
           (* Worked out in the order in which they are written, then put into the order of the type. *)
           let values = List.map (fun (field, value) -> (field, rename field, expr env (List.assoc field wanted) value)) fields in
           let copied = rename "old" in
+          let defaults = defaults env.world.table name in
           let part i (field, ty) =
             match List.find_opt (fun (other, _, _) -> other = field) values with
             | Some (_, own, value) -> { value with T.e = T.Local own }
             | None -> (
                 match base with
                 | Some (pos, base) -> { T.e = T.Part ({ base with T.e = T.Local copied }, i); ty; pos }
-                | None -> error e.pos "the field %s of %s is missing" field (plain name))
+                | None when start = Defaults && List.mem field defaults -> default env e.pos name parts field ty
+                | None ->
+                    let hint = if start = Defaults then "; it has no default" else if List.mem field defaults then "; to take its default, write .. at the end" else "" in
+                    error e.pos "the field %s of %s is missing%s" field (plain name) hint)
           in
           let product = { T.e = T.Product (List.mapi part wanted); ty; pos = e.pos } in
+          if start = Defaults && defaults = [] then error e.pos "no field of %s has a default; leave out the two dots at the end" (plain name);
           let bind own (value : T.expr) body = { body with T.e = T.Let ({ T.p = T.PName own; pty = value.ty }, value, body) } in
           let inner = List.fold_right (fun (_, own, value) body -> bind own value body) values product in
           (match base with Some (_, base) -> bind copied base inner | None -> inner)

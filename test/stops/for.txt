@@ -1,0 +1,17 @@
+== a for begins with the first item
+f(ns: Array I64) → I64 ←
+  for n in ns
+    g(quotient(10, n))
+  length(ns)
+g(n: I64) → Unit ← ()
+main(input: String) → String ← f"{f([0, 1])}"
+-- stopped: line 3: division by zero
+
+== a for ends with the last item
+f(ns: Array I64) → I64 ←
+  for n in ns
+    g([1, 2, 3][n])
+  length(ns)
+g(n: I64) → Unit ← ()
+main(input: String) → String ← f"{f([0, 1, 2])} {f([0, 3])}"
+-- stopped: line 3: index 3 is out of bounds, the length is 3

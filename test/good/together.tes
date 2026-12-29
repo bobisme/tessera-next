@@ -1,0 +1,46 @@
+# Parts of the language that different agents built at the same time, together.
+
+type Level ← Low as "low" < Mid as "mid" < High as "high"
+type Note ← ⟨level: Level ← Mid, text: String, tries: I64 ← 0⟩
+type Shape ← Dot(I64) | Line(I64, I64) | Empty
+
+best(notes: Array Note, least: Level) → Result (note: Note) (String | WordError)
+  requires least is Mid ∨ least > Low
+  validates ¬isEmpty(notes) else f"nothing for {least}"
+  ensures note.level ≥ least
+  ←
+  go(i: I64, found: Option Note) → Option Note ←
+    if i = length(notes) then found
+    else if found is Some(old) ∧ old.level ≥ notes[i].level then go(i + 1, found)
+    else go(i + 1, Some(notes[i]))
+  match go(0, None)
+    Some(note) if note.level ≥ least → Ok(note)
+    _ → Ok(⟨text: "made up", level: Level.parse("high")?, ..⟩)
+
+size(shape: Shape) → I64
+  requires shape is not Dot(0)
+  ← match shape
+    Dot(n) | Line(_, n) if n > 2 → n
+    Dot(n) | Line(n, _) → 0 - n
+    Empty → 0
+
+test best
+  "the highest": [⟨text: "a", ..⟩, ⟨text: "b", level: High, ..⟩, ⟨text: "c", ..⟩], Mid ⇒ Ok(⟨level: High, text: "b", tries: 0⟩)
+  "none is high enough": [⟨text: "a", level: Low, ..⟩], High ⇒ Ok(⟨level: High, text: "made up", tries: 0⟩)
+  "nothing": [], High ⇒ Err("nothing for high")
+
+test size
+  "": Dot(3) ⇒ 3
+  "the second one": Line(1, 5) ⇒ 5
+  "the guard says no": Line(4, 1) ⇒ -4
+  "without values": Empty ⇒ 0
+
+each(notes: Array Note) → Result Unit String ←
+  least(level: Level, left: I64) → Bool ← left = 0 ∨ level ≥ Low ∧ least(level, left - 1)
+  for note in notes
+    okIf(least(note.level, 3) ∧ note.level is not Low, f"{note.level}: {note.text}")?
+  Ok(())
+
+test each
+  "all": [⟨text: "a", ..⟩] ⇒ Ok(())
+  "stops at the first": [⟨text: "a", ..⟩, ⟨level: Low, text: "b", ..⟩, ⟨level: Low, text: "c", ..⟩] ⇒ Err("low: b")

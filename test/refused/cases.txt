@@ -1,0 +1,143 @@
+== no order with |
+type State ← Open | Closed
+type Three ← A < B(I64) < C
+f(a: State, b: State) → Bool ← a < b
+g(xs: Array State) → Array State ← sort(xs)
+h(xs: Array (I64, State)) → Array (I64, State) ← sortBy(xs, x ↦ (x.0, descending(x.1)))
+i(a: State, b: State) → Bool ← (1, a) ≤ (1, b)
+j(xs: Array Three) → Bool ← B(1) < C
+k(a: State, b: State) → State ← max(a, b)
+-- 3:34: < does not work for State; for an order, write < in place of | between the cases of State, the smallest first
+-- 4:36: sort does not work for State; for an order, write < in place of | between the cases of State, the smallest first
+-- 5:50: sortBy does not work for (I64, Descending State); for an order, write < in place of | between the cases of State, the smallest first
+-- 6:39: ≤ does not work for (I64, State); for an order, write < in place of | between the cases of State, the smallest first
+-- 8:33: max does not work for State; for an order, write < in place of | between the cases of State, the smallest first
+
+== a type with one case has no order
+type Meters ← Meters(F64)
+f(a: Meters, b: Meters) → Bool ← a < b
+-- 2:36: < does not work for Meters
+
+== an Option has no order
+f(a: Option I64, b: Option I64) → Array (Option I64) ← sort([a, b])
+-- 1:56: sort does not work for Option I64
+
+== | and < in one type
+type Level ← Debug < Info | Warning
+-- 1:27: between the cases of a type stands | everywhere, or < everywhere if they have an order, the smallest first
+
+== | and < in one type, the other way around
+type Level ← Debug as "a" | Info(I64) < Warning
+-- 1:39: between the cases of a type stands | everywhere, or < everywhere if they have an order, the smallest first
+
+== | in front of cases with an order
+type Level ←
+  | Debug
+  < Info
+-- 3:3: between the cases of a type stands | everywhere, or < everywhere if they have an order, the smallest first
+
+== a case with an order holds something without
+type Size ← ⟨w: I64⟩
+type Shape ← Empty < Box(I64, Size)
+-- 2:22: Size has no order, so Box cannot hold it in a type with < between its cases
+
+== a case with an order holds a list of itself
+type Tree ← Leaf < Node(Array Tree)
+-- 1:20: Array Tree has no order, so Node cannot hold it in a type with < between its cases
+
+== a parameter without an order
+type Maybe a ← Nothing < Just(a)
+f(a: Maybe (Array I64)) → Bool ← a < Nothing
+g(a: Maybe b) → Bool ← a < Nothing
+h(a: Maybe b) → Bool
+  where Ord b
+  ← a < Nothing
+-- 2:36: < does not work for Maybe (Array I64)
+-- 3:26: < does not work for Maybe b
+
+== a type that grows inside of itself has no order
+type T a ← A < B(T (a, a))
+-- 1:16: T (a, a) has no order, so B cannot hold it in a type with < between its cases
+
+== two equal words
+type State ← Open as "open" | Closed as "open"
+-- 1:31: Open and Closed would both be shown as "open"; each case needs a word of its own
+
+== a word that is the name of another case
+type State ← Open as "Closed" | Closed
+-- 1:33: Open and Closed would both be shown as "Closed"; each case needs a word of its own
+
+== words that are swapped
+type State ← Open as "Closed" | Closed as "Open"
+a ← State.parse("Open")
+-- good
+
+== an empty word
+type State ← Open as "" | Closed
+-- 1:22: the word of a case cannot be empty
+
+== a word at a case that holds something
+type Shape ← Empty as "empty" | Circle(I64) as "circle"
+-- 1:48: a case that holds values cannot have a word
+
+== a word is a text
+type State ← Open as open | Closed
+-- 1:22: expected the word of this case, as in Open as "open", found open
+
+== a word that is worked out
+type State ← Open as f"open" | Closed
+-- 1:22: expected the word of this case, as in Open as "open", found a text
+
+== parse without words
+type State ← Open | Closed
+a ← State.parse("Open")
+b ← map(["Open"], State.parse)
+-- 2:5: there is no State.parse, because its cases have no words; give them some, as in Open as "open"
+-- 3:19: there is no State.parse, because its cases have no words; give them some, as in Open as "open"
+
+== parse with a case that holds something
+type State ← Open as "open" | Other(String)
+f(s: State) → String ← f"{s}"
+a ← State.parse("open")
+-- 3:5: there is no State.parse, because the case Other holds values; write a function for it
+
+== other functions of a type with words
+type State ← Open as "open" | Closed
+a ← State.pars("open")
+b ← Stat.parse("open")
+c ← State.parse(1)
+d: State ← State.parse("open")
+e ← State.parse("open", 1)
+-- 2:5: there is no State.pars
+-- 3:5: there is no Stat.parse
+-- 4:17: expected String, got I64
+-- 5:12: expected State, got Result State WordError; take the value out with getOr(…, other) or match
+-- 6:5: parse takes 1 arguments, not 2
+
+== the inside of a WordError
+type State ← Open as "open" | Closed
+f(why: WordError) → String ← why.text
+-- 2:33: WordError has no fields; a function is called as text(value)
+
+== words and an order of another file
+use self.report
+use self.moves (Move)
+a ← report.State.parse("open")
+b ← report.Hidden.parse("a")
+c ← Move.parse("in")
+d ← Move.parse("in") = report.State.parse("open")
+e ← In < Out
+f ← report.Hidden.parse
+=== report.tes
+pub type State ← Open as "open" | Closed
+type Hidden ← A as "a" | B
+=== moves.tes
+pub type Move ← In as "in" < Out as "out"
+-- 4:5: Hidden has no pub in report.tes, so other files cannot use it
+-- 6:24: expected Result Move WordError, got Result State WordError
+-- 8:5: Hidden has no pub in report.tes, so other files cannot use it
+
+== words give no order
+type State ← Open as "open" | Closed as "closed"
+f(a: State, b: State) → Bool ← a < b
+-- 2:34: < does not work for State; for an order, write < in place of | between the cases of State, the smallest first

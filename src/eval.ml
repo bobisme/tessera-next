@@ -110,10 +110,15 @@ let pairs = function
   | P (A entries :: _) -> List.filter_map (function C (_, [ _; key; value ]) -> Some (key, value) | _ -> None) (Array.to_list entries)
   | _ -> failwith "expected a Dict"
 
+(* `func`, which stands further down. *)
+let run_function : (program -> string -> value list -> value) ref = ref (fun _ _ _ -> failwith "run_function")
+
 (* `sorted`: the items of a Set in an order that does not depend on how it was made, for its hash. *)
 let rec show ?(sorted = false) program ty value =
   let show = show ~sorted in
   match (parts_of program ty, value) with
+  | _ when own_text program ty <> None -> (
+      match !run_function program (Option.get (own_text program ty)) [ value ] with S text -> text | _ -> failwith "shown")
   | `Basic "Bool", I n -> if n = 0L then "false" else "true"
   | `Basic "Rune", I n -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int n))
   | `Basic "Unit", _ -> "()"
@@ -135,9 +140,9 @@ let rec show ?(sorted = false) program ty value =
       let inside = String.concat ", " (List.map2 one fields parts) in
       if named then "⟨" ^ inside ^ "⟩" else "(" ^ inside ^ ")"
   | `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> show program (List.hd (snd (List.nth cases tag))) one
-  | `Cases (_, cases), C (tag, parts) ->
+  | `Cases (type_name, cases), C (tag, parts) ->
       let name, types = List.nth cases tag in
-      let name = case_text name in
+      let name = word_of program.types type_name tag name in
       if parts = [] then name else name ^ "(" ^ String.concat ", " (List.map2 (show program) types parts) ^ ")"
   | _ -> failwith "show"
 
@@ -165,20 +170,20 @@ let rec equal program ty a b =
   | _ -> failwith "equal"
 
 let rec order program ty a b =
+  let rec all types a b =
+    match (types, a, b) with
+    | ty :: types, x :: a, y :: b ->
+        let found = order program ty x y in
+        if found <> 0 then found else all types a b
+    | _ -> 0
+  in
   match (parts_of program ty, a, b) with
   | _, I a, I b -> Int64.compare a b
   | _, F a, F b -> compare a b
   | _, S a, S b -> compare a b
   | `Cases ("Descending", [ (_, [ item ]) ]), C (_, [ a ]), C (_, [ b ]) -> order program item b a
-  | `Product fields, P a, P b ->
-      let rec go fields a b =
-        match (fields, a, b) with
-        | (_, ty) :: fields, x :: a, y :: b ->
-            let found = order program ty x y in
-            if found <> 0 then found else go fields a b
-        | _ -> 0
-      in
-      go fields a b
+  | `Product fields, P a, P b -> all (List.map snd fields) a b
+  | `Cases (_, cases), C (i, a), C (j, b) -> if i = j then all (snd (List.nth cases i)) a b else Int.compare i j
   | _ -> failwith "order"
 
 (* The same generator as in the runtime, so that properties see the same values. *)
@@ -201,9 +206,9 @@ let rec tries e = has_try e.e
 
 and has_try = function
   | Try _ -> true
-  | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _ | Lambda _ -> false
+  | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _ | Lambda _ | Itself _ -> false
   | Join all | Case (_, all) | Product all -> List.exists tries all
-  | Show a | Part (a, _) | Negative a | ToFloat a -> tries a
+  | Show a | Part (a, _) | Negative a | ToFloat a | Is (a, _) -> tries a
   | Array items -> List.exists (function One a | Spread a -> tries a) items
   | Index (a, b) | Let (_, a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> tries a || tries b
   | Call (f, all) -> List.exists tries (f :: all)
@@ -236,7 +241,7 @@ let rec fits locals pattern value =
   | PCase (tag, _), I n -> test (Int64.of_int tag = n)
   | PCase (tag, parts), C (other, values) -> if tag = other then all locals parts values else None
   | PProduct parts, P values -> all locals parts values
-  | POr parts, _ -> test (List.exists (fun p -> fits locals p value <> None) parts)
+  | POr parts, _ -> List.find_map (fun p -> fits locals p value) parts
   | PArray (before, rest, after), A values ->
       let n = Array.length values and b = List.length before and a = List.length after in
       let part from size = Array.to_list (Array.sub values from size) in
@@ -264,7 +269,16 @@ let rec eval env e =
   | Join pieces -> S (String.concat "" (List.map (fun e -> text (eval env e)) pieces))
   | Show value -> S (top_text env.program (substitute env.vars value.ty) (eval env value))
   | Local name -> Names.find name env.locals
-  | Global (id, types) -> Func (func env.program id (List.map (substitute env.vars) types))
+  | Global (id, types) ->
+      (* A call has the same place as the name in it. *)
+      let types = List.map (substitute env.vars) types in
+      let f = Hashtbl.find env.program.functions id in
+      if f.requires = [] then Func (func env.program id types)
+      else
+        Func (fun arguments ->
+            let own = inside env.program f types arguments in
+            List.iter (fun c -> need own c (place env.program e.pos)) f.requires;
+            func env.program id types arguments)
   | Constant name -> (
       match Hashtbl.find_opt constants name with
       | Some value -> value
@@ -296,7 +310,13 @@ let rec eval env e =
         eval { env with locals } body
       in
       Func (if tries body then fun arguments -> try run arguments with Return value -> value else run)
-  | If (test, yes, no) -> if int (eval env test) <> 0L then eval env yes else eval env no
+  | Itself (name, lambda) ->
+      let made = ref (Func (fun _ -> assert false)) in
+      let itself = Func (fun arguments -> apply !made arguments) in
+      made := eval { env with locals = Names.add name itself env.locals } lambda;
+      !made
+  | Is _ -> truth (holds env e <> None)
+  | If (test, yes, no) -> ( match holds env test with Some env -> eval env yes | None -> eval env no)
   | Match (value, arms) ->
       let value = eval env value in
       let rec go = function
@@ -306,8 +326,9 @@ let rec eval env e =
             | None -> go rest
             | Some locals ->
                 let env = { env with locals } in
-                let holds = match arm.guard with None -> true | Some guard -> int (eval env guard) <> 0L in
-                if holds then eval env arm.body else go rest)
+                match match arm.guard with None -> Some env | Some guard -> holds env guard with
+                | Some env -> eval env arm.body
+                | None -> go rest)
       in
       go arms
   | Let (pattern, value, body) ->
@@ -339,15 +360,48 @@ let rec eval env e =
   | ToFloat a -> F (Int64.to_float (int (eval env a)))
   | Try value -> ( match eval env value with C (0, [ value ]) -> value | bad -> raise (Return bad))
 
+(* With the names that the condition binds; None if it is false. *)
+and holds env test =
+  match test.e with
+  | Is (value, pattern) -> Option.map (fun locals -> { env with locals }) (fits env.locals pattern (eval env value))
+  | If (a, b, { e = Bool false; _ }) -> Option.bind (holds env a) (fun env -> holds env b)
+  | _ -> if int (eval env test) <> 0L then Some env else None
+
 and func program id types arguments =
   let f = Hashtbl.find program.functions id in
-  let vars = List.combine f.types types in
   match f.body with
   | None -> primitive program f.at id types arguments
   | Some body ->
-      let locals = List.fold_left2 (fun locals (p, _) v -> Option.get (fits locals p v)) Names.empty f.params arguments in
-      let env = { program; vars; locals } in
-      if returns_early id body then try eval env body with Return value -> value else eval env body
+      let env = inside program f types arguments in
+      let run () = if returns_early id body then try eval env (whole f body) with Return value -> value else eval env (whole f body) in
+      if f.ensures = [] then run ()
+      else
+        let value = run () in
+        let one (patterns, (c : condition)) =
+          let locals = List.fold_left (fun locals p -> Option.bind locals (fun locals -> fits locals p value)) (Some env.locals) patterns in
+          Option.iter (fun locals -> need { env with locals } c (place program c.test.pos)) locals
+        in
+        List.iter one f.ensures;
+        value
+
+(* What the body and the conditions of a function see. *)
+and inside program f types arguments =
+  let locals = List.fold_left2 (fun locals (p, _) v -> Option.get (fits locals p v)) Names.empty f.params arguments in
+  { program; vars = List.combine f.types types; locals }
+
+and need env (c : condition) at =
+  if int (eval env c.test) = 0L then
+    let one (name, (e : expr)) =
+      let ty = look (substitute env.vars e.ty) and value = eval env e in
+      let size, what =
+        match (ty, value) with
+        | Con ("Array", _), A items -> (I (Int64.of_int (Array.length items)), "items")
+        | Con ("String", _), text -> (func env.program "String.length" [] [ text ], "characters")
+        | _ -> (I 0L, "")
+      in
+      name ^ " = " ^ text (func env.program "String.shortened" [] [ S (show env.program ty value); size; S what ])
+    in
+    stop "%s%s%s" at c.words (if c.shown = [] then "" else ", but " ^ String.concat ", " (List.map one c.shown))
 
 (* What the runtime or the compiler has. *)
 and primitive program pos id types arguments =
@@ -446,6 +500,8 @@ and primitive program pos id types arguments =
               loaded := text))
   | "Rune.text", [ I r ] -> S (Syntax.utf8 (Int64.to_int r))
   | _ -> failwith ("the evaluator has no " ^ id)
+
+let () = run_function := fun program id arguments -> func program id [] arguments
 
 (* ---- values for properties ---- *)
 

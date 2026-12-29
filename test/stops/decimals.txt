@@ -7,8 +7,8 @@ main(input: String) → String ← f"{floor(-9223372036854777856.0)}"
 -- stopped: -9.223372036854778e18 does not fit into 64 bits
 
 == the root of a number below zero
-main(input: String) → String ← f"{sqrt(-5e-324)}"
--- stopped: -5e-324 is below zero and has no root
+main(input: String) → String ← f"{sqrt(F64.from(length(input)) - 1.0)}"
+-- stopped: line 1: sqrt requires 0.0 ≤ x, but x = -1.0
 
 == fewer than no places
 main(input: String) → String ← formatFixed(1.5, -1)

@@ -6,6 +6,7 @@ use self.right
 type Row ← ⟨name: String, size: I64⟩
 type Option a ← Nothing | Some(a)
 type Problem ← Bad(String) | Good
+type State ← Closed as "closed" < Open as "open"
 
 limit ← left.limit + right.limit
 total(rows: Array Row) → I64 ← sum(map(rows, row ↦ row.size)) + limit
@@ -56,6 +57,17 @@ test "types"
   names: left.Names ← ["x"]
   assert length(names) = 1
   assert length(groupBy([Large, Small, Large], k ↦ k)) = 2
+
+test "defaults see the names of their own file"
+  flags: left.Flags ← ⟨name: "a", ..⟩
+  assert flags.most = 300 ∧ flags.states = [left.Open] ∧ f"{flags}" = "⟨most: 300, name: \"a\", states: [left open]⟩"
+
+test "words and orders of two files"
+  assert f"{Open} {left.Open} {[left.Closed]}" = "open left open [left closed]"
+  assert Closed < Open ∧ left.Open < left.Closed ∧ sort([left.Closed, left.Open]) = [left.Open, left.Closed]
+  assert State.parse("open") = Ok(Open) ∧ left.State.parse("left open") = Ok(left.Open)
+  assert map(["open", "left closed"], left.State.parse) = [left.State.parse("open"), Ok(left.Closed)]
+  assert f"{left.State.parse("open")}" = "Err(\"open\" is none of left open, left closed)" ∧ ("open" → left.State.parse → isOk) = false
 
 test total
   "its own": mine ⇒ 1103

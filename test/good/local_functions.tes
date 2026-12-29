@@ -1,0 +1,98 @@
+# Local functions that call themselves (bn-1aa).
+
+total(n: I64) → I64 ←
+  go(i: I64) → I64 ← if i = n then 0 else i + go(i + 1)
+  go(0)
+
+test total
+  "none": 0 ⇒ 0
+  "some": 5 ⇒ 10
+
+# A call in the last place is a loop: so many rounds would take a lot of stack. It takes along a text and a list.
+lastPlace(rounds: I64, word: String, more: Array String) → (I64, Array String) ←
+  go(i: I64, found: Array String) → (I64, Array String) ←
+    if i = rounds then (i, found)
+    else if i < 3 then go(i + 1, [..found, word, ..more])
+    else go(i + 1, found)
+  go(0, [])
+
+test lastPlace
+  "many": 200000, "a", ["b"] ⇒ (200000, ["a", "b", "a", "b", "a", "b"])
+
+# Behind a match, a binding and a ?.
+digits(text: String) → Result I64 String ←
+  runes ← toRunes(text)
+  go(i: I64, sum: I64) → Result I64 String ← match get(runes, i)
+    None → Ok(sum)
+    Some('-') → go(i + 1, sum)
+    Some(rune) →
+      digit ← okOr(I64.parse(f"{rune}"), f"no digit: {rune}")?
+      go(i + 1, sum + digit)
+  go(0, 0)
+
+test digits
+  "good": "1-23" ⇒ Ok(6)
+  "bad": "1x3" ⇒ Err("no digit: x")
+
+# As a value, and from a function inside of it.
+type Tree ← Leaf(I64) | Node(Array Tree)
+
+deep(tree: Tree, factor: I64) → I64 ←
+  go(tree2: Tree) → I64 ← match tree2
+    Leaf(n) → n × factor
+    Node(all) → sum(map(all, go)) + sum(map(all, one ↦ go(one)))
+  go(tree)
+
+test deep
+  "a leaf": Leaf(2), 10 ⇒ 20
+  "two levels": Node([Leaf(1), Node([Leaf(2)])]), 1 ⇒ 10
+
+# One in the other; the inner one calls both.
+inOther(n: I64) → Array I64 ←
+  outer(i: I64, found: Array I64) → Array I64 ←
+    inner(j: I64, row: Array I64) → Array I64 ←
+      if j = 0 then outer(i - 1, row) else inner(j - 1, [..row, i × 10 + j])
+    if i = 0 then found else inner(i, found)
+  outer(n, [])
+
+test inOther
+  "three": 3 ⇒ [33, 32, 31, 22, 21, 11]
+
+# Handed out: it lives on without the function that made it.
+counter(step: String) → I64 → String ←
+  go(n: I64) → String ← if n = 0 then "" else f"{step}{go(n - 1)}"
+  go
+
+test "handed out"
+  three ← counter("ab")
+  assert three(3) = "ababab"
+  assert map([0, 1], three) = ["", "ab"]
+
+# With a type parameter of the function around it.
+times(x: a, n: I64) → Array a ←
+  go(left: I64, found: Array a) → Array a ← if left = 0 then found else go(left - 1, [..found, x])
+  go(n, [])
+
+test "any type"
+  assert times("a", 2) = ["a", "a"]
+  assert times(1.5, 1) = [1.5]
+
+# Its own name comes before that of the library, as everywhere.
+own(xs: Array I64) → I64 ←
+  length(ys: Array I64) → I64 ← match ys
+    [] → 100
+    [_, ..rest] → 1 + length(rest)
+  length(xs)
+
+test own
+  "two": [5, 6] ⇒ 102
+
+# The constant is looked at for the first time inside of a local function that has the name of the function it calls.
+constantInside(n: I64) → I64 ←
+  hundredMore ← (i: I64) ↦ behind + i
+  hundredMore(n)
+hundredMore(n: I64) → I64 ← 100 + n
+behind ← hundredMore(1)
+
+test constantInside
+  "the other function": 3 ⇒ 104

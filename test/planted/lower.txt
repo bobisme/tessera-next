@@ -12,8 +12,8 @@ src/lower.ml
 
 == the order of tuples
 src/lower.ml
---                 bind s (compare s ty (C.Part (a, i, layout)) (C.Part (b, i, layout))) (fun found ->
-++                 bind s (compare s ty (C.Part (b, i, layout)) (C.Part (a, i, layout))) (fun found ->
+--             bind s (compare s ty (C.Part (a, i, layout)) (C.Part (b, i, layout))) (fun found ->
+++             bind s (compare s ty (C.Part (b, i, layout)) (C.Part (a, i, layout))) (fun found ->
 
 == every append to references copies
 src/lower.ml

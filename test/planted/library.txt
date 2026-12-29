@@ -15,8 +15,8 @@ lib/prelude.tes
 
 == takeLast of more than there is
 lib/prelude.tes
--- pub Array.takeLast(xs: Array a, n: I64) → Array a ← slice(xs, if n < length(xs) then length(xs) - n else 0, length(xs))
-++ pub Array.takeLast(xs: Array a, n: I64) → Array a ← slice(xs, if n < length(xs) then length(xs) - n else 1, length(xs))
+--   ← slice(xs, if n < length(xs) then length(xs) - n else 0, length(xs))
+++   ← slice(xs, if n < length(xs) then length(xs) - n else 1, length(xs))
 
 == set writes behind the end
 lib/prelude.tes

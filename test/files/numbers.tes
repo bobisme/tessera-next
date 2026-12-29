@@ -3,3 +3,10 @@ pub twice(n: I64) → I64 ← n + n
 ## Stops in this file.
 pub item(xs: Array I64, i: I64) → I64 ← xs[i]
 pub over(n: I64) → I64 ← quotient(100, n)
+most ← 3
+pub few(n: I64) → I64
+  requires n < most
+  ← n
+pub left(n: I64) → (it: I64)
+  ensures it ≥ most
+  ← most - n

@@ -1,0 +1,105 @@
+# Broken promises, one for each input: in one program, since building many costs the tests time. suite.ml says how each ends.
+
+average(scores: Array F64) → F64
+  requires ¬isEmpty(scores)
+  ← sum(scores) ÷ length(scores)
+
+several(a: I64, b: I64) → I64
+  requires a > 0
+  requires b > a
+  requires b > 100
+  ← a
+
+small(n: I64) → Result I64 String
+  validates n > 5 else "small"
+  requires n > 3
+  ← Ok(n)
+
+half(n: I64) → I64
+  requires remainder(n, 2) = 0
+  ← n // 2
+
+few(f: (Array I64, I64) → Array I64, n: I64) → Array I64 ← f([1], n)
+
+rest(stock: I64, count: I64) → (left: I64)
+  ensures 0 ≤ left < stock
+  ← stock - count
+
+above(n: I64) → Result (it: I64) String
+  ensures it > 5
+  ← if n < 0 then Err("low") else Ok(n)
+
+parsed(text: String) → Result I64 (why: NumberError)
+  ensures why ≠ NotANumber
+  ←
+  n ← I64.parse(text)?
+  Ok(n)
+
+inside(n: I64) → (Option (index: I64), end: I64)
+  ensures index < end
+  ← (Some(n), 3)
+
+unnamed(n: I64) → Result I64 String
+  validates n > 0 else "low"
+  ensures n < 0
+  ← Ok(n)
+
+itself(n: I64) → (it: I64)
+  ensures it ≥ n
+  ← if n < 1 then 0 else itself(n - 1)
+
+limit ← 10
+spelled(n: I64, share: F64) → I64
+  requires 1 <= n<=limit and share * 1.0 > 0.50 and not (f"{n} \"{{" == "a")   # a comment
+  ← n
+
+lines3(a: I64, b: I64) → I64
+  requires (
+    a > b
+    ∨ b > 3
+  )
+  ← a
+
+long(xs: Array I64, text: String) → I64
+  requires length(xs) = length(text)
+  ← 0
+
+holding(x: a, holds: a → Bool) → a
+  requires holds(x)
+  ← x
+
+first(xs: Array I64) → I64
+  requires xs[0] > 0
+  ← 1
+
+main(input: String) → String ←
+  zero ← length(filter([input], text ↦ text = ""))
+  match input
+    "caller" →
+      mean ← average(filter([1.0], s ↦ s > 5.0))
+      f"{mean}"
+    "second condition" → f"{several(zero + 3, zero + 2)}"
+    "before validates" → f"{small(zero)}"
+    "handed on" →
+      halves ← map(
+        [2, 3],
+        half)
+      f"{halves}"
+    "library handed on" → f"{few(take, zero - 1)}"
+    "behind an arrow" →
+      xs ← [1, 2]
+        → take(zero - 1)
+      f"{xs}"
+    "arguments first" → f"{take([quotient(1, zero)], zero - 1)}"
+    "ensures" → f"{rest(2, 3)}"
+    "in Ok" → f"{above(-1)} {above(0)}"
+    "in Err" → f"{parsed("x")}"
+    "further in" → f"{inside(2)} {inside(4)}"
+    "without a name" → f"{unnamed(0)}"
+    "itself" → f"{itself(4)}"
+    "spelled" → f"{spelled(zero + 11, 0.5)}"
+    "several lines" → f"{lines3(zero, 2)}"
+    "long" → f"{long(Array.repeat(1000, 1), padStart("", 200, 'é'))}"
+    "any type" → f"{holding(Some("a"), o ↦ o = None)}"
+    "stops by itself" → f"{first(filter([1], x ↦ x > 1))}"
+    _ → "no such case"

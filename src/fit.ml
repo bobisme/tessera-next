@@ -57,12 +57,30 @@ let need_inside (value : T.expr) = Option.iter (fun good -> mismatch value.pos g
 
 let expect pos want got = if not (unify want got) then mismatch pos want got
 
+(* A type of the program in this one that gets an order if somebody writes < in place of |. *)
+let rec could_have_order env ty =
+  let table = env.world.table in
+  match look ty with
+  | Con ("Descending", parts) | Tuple parts -> List.find_map (could_have_order env) parts
+  | Con (name, parts) when not (Hashtbl.mem env.world.library.types name || is_kinds name) -> (
+      match shape table name parts with
+      | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map (could_have_order env) (List.concat_map snd cases)
+      | Cases (_ :: _ :: _) -> Some (plain name)
+      | _ -> None)
+  | _ -> None
+
 let demand env pos group ty why =
   later env (fun () ->
       if not (belongs env.world.table env.given group ty) then
         match look ty with
         | Var name -> error pos "%s needs 'where %s %s' in the signature" why group name
-        | _ -> error pos "%s does not work for %s" why (show ty))
+        | _ ->
+            let hint =
+              match if group = "Ord" then could_have_order env ty else None with
+              | Some name -> Printf.sprintf "; for an order, write < in place of | between the cases of %s, the smallest first" name
+              | None -> ""
+            in
+            error pos "%s does not work for %s%s" why (show ty) hint)
 
 let make (e : expr) ty d = { T.e = d; ty; pos = e.pos }
 
@@ -79,7 +97,7 @@ let in_function returns work =
 (* Values that say little about their own type, so that the others go first. *)
 let waits (e : expr) want =
   match (e.e, look want) with
-  | Record (None, _), want -> is_unknown want
+  | Record ((New | Defaults), _), want -> is_unknown want
   | Lambda _, Fun (params, _) -> List.exists is_unknown params
   | Lambda _, _ -> true
   | Name name, Fun (first :: _, _) -> is_unknown first && not (is_upper_name name)

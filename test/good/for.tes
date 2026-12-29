@@ -1,0 +1,76 @@
+# for name in names: something for each item. What it prints is tested by loops.tes; here, what `?` in it does.
+use std.fs
+
+check(n: I64) → Result Unit String ← okIf(n < 10, f"{n} is too large")
+nothing(n: I64) → Unit ← ()
+
+all(ns: Array I64) → Result I64 String ←
+  for n in ns
+    twice ← n × 2
+    check(n)?
+    check(twice)?
+  Ok(length(ns))
+
+test all
+  "no item": [] ⇒ Ok(0)
+  "good": [1, 2] ⇒ Ok(2)
+  "the first error counts": [1, 7, 12] ⇒ Err("14 is too large")
+  "the last item": [1, 12] ⇒ Err("12 is too large")
+
+# Without a ? the function may return anything.
+quiet(ns: Array I64) → I64 ←
+  for n in ns
+    nothing(n)
+    nothing(100 // n)
+    # A ? in a function further in, where this one returns no Result.
+    halves ← map([n], k ↦ Ok(check(k)?))
+    nothing(length(halves))
+  length(ns)
+
+nested(rows: Array (String, Array I64)) → Result String (String | IOError) ←
+  for (name, row) in rows
+    okIf(name ≠ "", fs.NotFound)?
+    for n in row
+      check(n)?
+    # A ? in a function further in is its own.
+    small ← map(row, n ↦ Ok(check(n)? ))
+    nothing(length(small))
+  Ok("done")
+
+test nested
+  "good": [("a", [1, 2]), ("b", [])] ⇒ Ok("done")
+  "an error of the outer one": [("a", [1]), ("", [100])] ⇒ Err(fs.NotFound)
+  "an error of the inner one": [("a", [1, 100]), ("", [])] ⇒ Err("100 is too large")
+
+test "in a function without a name"
+  sums ← map([[1, 2], [3, 40]], ns ↦
+    for n in ns
+      check(n)?
+    Ok(sum(ns)))
+  assert sums = [Ok(3), Err("40 is too large")]
+  plain ← map([[1, 2], [3]], ns ↦
+    for n in ns
+      nothing(length(map([n], k ↦ Ok(check(k)?))))
+    sum(ns))
+  assert plain = [3, 3] ∧ quiet([1, 2]) = 2
+
+test "texts, often"
+  words ← Array.repeat(200, "word")
+  assert lengths(words) = Ok(200) ∧ lengths([..words, ""]) = Err("empty behind word")
+
+lengths(texts: Array String) → Result I64 String ←
+  for (i, text) in enumerate(texts)
+    before ← if i = 0 then "" else texts[i - 1]
+    okIf(text ≠ "", f"empty behind {before}")?
+  Ok(length(texts))
+
+# The only ? stands in the inner loop.
+inner(rows: Array (Array I64)) → Result I64 String ←
+  for row in rows
+    for n in row
+      check(n)?
+  Ok(length(rows))
+
+test inner
+  "good": [[1], [], [2, 3]] ⇒ Ok(3)
+  "it leaves both loops": [[1], [2, 30], [40]] ⇒ Err("30 is too large")

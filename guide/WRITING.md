@@ -140,7 +140,7 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - A definition starts in column one, in any order. Give every parameter and the result a type. A helper may leave them all out,
   a `pub` function may not.
   Bodies are indented: bindings `name ← value`, then the result. A binding can take a tuple or a record apart:
-  `(whole, part) ← pair`. A name is bound once in its block; another arm next to it, a later `match` or another function may use it again.
+  `(whole, part) ← pair`. Another arm next to it, a later `match` or another function may use the same name.
 - A binding can state its type, which an empty value needs: `seen: Set I64 ← Set.from([])`.
   Local functions: `double ← x ↦ x × 2`, `free(j: I64) → Bool ← j > n`. One that states its types may call itself:
   `go(i: I64) → I64 ← if i = n then 0 else i + go(i + 1)`. A constant is a top-level `limit ← 100`, or with its type `start: Game ← ⟨...⟩`;
@@ -165,6 +165,10 @@ not get in the way of the function `count(...)` or `lines(...)`.
   match for in is with and or not true false assert` (`with` has no use yet). `use pub opaque type test property`, and in packages
   `replaced deprecated group`, are special only at the start of a
   definition, `where uses shrinks requires validates ensures` only in signatures and below a type, and `as` behind a case.
+- A name can be bound again if the right side uses its old value: `(one, p) ← atom(p)?`, then `(two, p) ← atom(p)?`. From there on the name means the new value, so
+  a state that has been used up cannot be taken by mistake. Without the old value on the right it is refused: `total ← 0` a second time is a
+  mistake. No value changes by it, so it is also refused inside of a `for` or a lambda for a name from outside: `total ← total + x` there would be forgotten
+  after each round. Use `fold` or `sum`.
 - A binding may take its value from a `match` or an `if` that stands below it. Comments may stand between any two lines.
 - An array may state its length: `Array I64 [3]`, or a name for it: `dot(a: Array I64 [n], b: Array I64 [n]) → I64` takes two
   arrays of equal length. If the compiler cannot know that they are equal, compare them first:
@@ -263,8 +267,8 @@ type Score ← ⟨points: I64, most: I64⟩
 - `match` must cover every case. Patterns: cases, literals, `1..=9` and `1..<9`, `0 | 2 | 4` (also inside another pattern, and between
   cases, `Circle(r) | Ball(r)`: each alternative has the same names, with the same types),
   tuples, records, `[]`, `[a, b]`, `["max", a, ..rest]`, `[..before, last]`, a name or `_`. A guard is `if` before the arrow and
-  covers all alternatives of its line.
-- A name in a pattern is always a new one. One that already has a value at this place is refused, be it a parameter, a binding
+  covers all alternatives of its line: if it says no for one that fits, the next one is tried, as in Rust.
+- A name in a pattern of a `match` or an `is` is always a new one. One that already has a value at this place is refused, be it a parameter, a binding
   above, a name of the pattern around it or a constant, also an imported one: `Some(limit)` would not compare
   with `limit`. Write `Some(n) if n = limit`. Only the matched name itself may come again: `match user` with `Some(user)`.
 - `x is PATTERN` asks for one pattern and gives a `Bool`. Its names can be used where the test has succeeded, behind `∧` and `then`,
@@ -380,9 +384,9 @@ loopFuel(1, 50, n ↦ if n > 99 then Stop(n) else Continue(n × 3)) ⇒ Ok(243)
 
 - `iterate(start, n, step)` applies a step `n` times: `iterate(1, 3, x ↦ x × 2) ⇒ 8`.
 - A function may call itself on a part of its argument (a field, an item, `rest`), or on a smaller number. `shrinks` says which
-  number, and it is proved or checked like that of a loop; it can be left out if one `I64` argument goes down in every call. A list that is
-  split or filtered needs it: `shrinks length(xs)`. So do functions that call each other: each has its own `shrinks`, and its number has to be
-  smaller than at its own call before:
+  number, and it is proved or checked like that of a loop. It may always be left out; then nothing promises that the function ends. Write it where that is not
+  plain to see: a list that is split or filtered, `shrinks length(xs)`, or functions that call each other, each with its own `shrinks`, whose number has to
+  be smaller than at its own call before:
 
 ```tessera
 power(base: I64, n: I64) → I64
@@ -647,6 +651,10 @@ order(5, 0) ⇒ Err(BadCount(0))
 - `requires` is what the caller owes, `ensures` what the function promises. One condition on each line. If one is broken, the
   program stops and says whose mistake it is. They are checked each time, also in a built program, unless the compiler can prove
   them; `check` names those that go through a whole list. It refuses a call that is certain to break one.
+  `main` has no `requires`, since nobody in the program calls it: use `validates` there. A function handed on by name, as in `map(xs, average)`, is
+  called for by the line where its name stands.
+- A simple condition costs next to nothing. An `ensures` can: a function with one that calls itself is no loop any more, and one that compares the result with
+  a parameter keeps the old value alive, so that each `insert` into a `Dict` copies the whole.
   Where it cannot tell whether a `requires` holds, `check` gives a hint with the line of the call and the condition; the program compiles all the same. If the
   value comes from outside, add a `validates` or an `if` there.
 - `tessera test` tries every function that has a `requires`, `validates` or `ensures` on random values, without a test of yours. It takes only values that
@@ -711,8 +719,8 @@ contains(xs, item) → Bool               indexOf(xs, item) → Option I64     #
 find(xs, wanted: a → Bool) → Option a   findIndex(xs, wanted) → Option I64
 any(xs, holds: a → Bool) → Bool         all(xs, holds) → Bool
 count(xs, holds) → I64                  distinct(xs) → Array a             # also distinctBy(xs, key)
-take(xs, n) → Array a                   drop(xs, n) → Array a              # what there is, if n is too large;
-                                        # also takeLast, dropLast, takeWhile, dropWhile
+take(xs, n) → Array a                   drop(xs, n) → Array a              # requires 0 ≤ n; what there is, if n is too large;
+                                        # also takeLast, dropLast, and takeWhile, dropWhile with a test
 slice(xs, start, end) → Array a         set(xs, index, item) → Option (Array a)
 swap(xs, i, j) → Array a                # stops if there is no such place, like xs[i]
 flatten(parts: Array (Array a)) → Array a                                  # transpose, reshape, size and toGrid: see Arrays of numbers
@@ -721,7 +729,7 @@ flatMap(xs, f: a → Array b) → Array b
 groupBy(xs, key: a → k) → Dict k (Array a)                                 # each group in the order of xs
 frequencies(xs) → Dict a I64            # how often each item occurs
 chunkBy(xs, key: a → k) → Array (k, Array a)                               # runs of equal keys
-chunks(xs, width) → Array (Array a)     windows(xs, width) → Array (Array a)    # a width below 1 stops
+chunks(xs, width) → Array (Array a)     windows(xs, width) → Array (Array a)    # requires 1 ≤ width
 join(pieces: Array String, separator: String) → String
 Array.repeat(n: I64, item: a) → Array a
 ```
@@ -776,7 +784,7 @@ quotient(a, b) → a                      remainder(a, b) → a                #
 modulo(a, b) → a                        abs(n)                             # modulo(-7, 2) ⇒ 1
 min(a, b)                               max(a, b)                          # everything with <; also compare(a, b) → I64: -1, 0 or 1
 gcd(a, b) → a                           F64.from(n) → F64
-floor(x: F64) → I64                     sqrt(x) → a                        # also ceiling, round, truncate
+floor(x: F64) → I64                     sqrt(x) → a                        # requires 0 ≤ x; also ceiling, round, truncate
 formatFixed(x: F64, places: I64) → String                                  # formatFixed(2.0, 2) ⇒ "2.00"
                                         # halves go to the even side, as in Python: round(2.5) ⇒ 2, formatFixed(124.25, 1) ⇒ "124.2"
 ```

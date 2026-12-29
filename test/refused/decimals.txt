@@ -21,3 +21,7 @@ f(text: String) → Bool ← isLetter(text)
 == a helper of the library that stops
 f(n: I64) → I64 ← stop("no")
 -- 1:19: there is no function stop
+
+== the root of a constant below zero
+a ← sqrt(-5e-324)
+-- 1:5: sqrt requires 0.0 ≤ x

@@ -1,0 +1,160 @@
+== take of a count below zero
+f(xs: Array I64) → Array I64 ← take(xs, -1)
+-- 1:32: take requires 0 ≤ n, but n = -1
+
+== all of the library, behind arrows too
+a(xs: Array I64) → Array I64 ← drop(xs, -1)
+b(xs: Array I64) → Array I64 ← takeLast(xs, 2 - 3)
+c(xs: Array I64) → Array I64 ← xs → dropLast(-2)
+d(xs: Array I64) → Array (Array I64) ← chunks(xs, 0)
+e(xs: Array I64) → Array (Array I64) ← map(xs, x ↦ windows([x], 0)) → flatten
+-- 1:32: drop requires 0 ≤ n, but n = -1
+-- 2:32: takeLast requires 0 ≤ n, but n = -1
+-- 3:35: dropLast requires 0 ≤ n, but n = -2
+-- 4:40: chunks requires 1 ≤ width, but width = 0
+-- 5:52: windows requires 1 ≤ width, but width = 0
+
+== a function of one's own, further down, and a condition with a function
+f() → F64 ← average([])
+average(scores: Array F64) → F64
+  requires ¬isEmpty(scores)
+  ← sum(scores) ÷ length(scores)
+test "in a test"
+  assert average([]) = 0.0
+-- 1:13: average requires ¬isEmpty(scores), but scores = []
+-- 6:10: average requires ¬isEmpty(scores), but scores = []
+
+== a condition with a constant
+most ← 10
+f(n: I64, unknown: I64) → I64
+  requires unknown > 0
+  requires n ≤ most
+  ← n
+g(n: I64) → I64 ← f(11, n)
+-- 6:19: f requires n ≤ most, but n = 11, most = 10
+
+== the condition of another file, with a name that only that file knows
+use self.sizes
+f() → I64 ← sizes.half(3)
+=== sizes.tes
+step ← 2
+isEven(n: I64) → Bool ← remainder(n, step) = 0
+pub half(n: I64) → I64
+  requires n > step ∧ n ≠ 3
+  ← n // step
+-- 2:13: half requires n > step ∧ n ≠ 3, but n = 3, step = 2
+
+== validates without a Result
+f(n: I64) → I64
+  validates n > 0 else "low"
+  ← n
+-- 2:15: validates returns an Err, so the result of f has to be a Result, as in Result I64 String; write requires if only a mistake in the program can break this
+
+== validates with another error
+type Problem ← Low(I64)
+f(n: I64) → Result I64 String
+  validates n > 0 else Low(n)
+  ← Ok(n)
+-- 3:24: this error is of type Problem, but f returns errors of type String; add it to the result: Result I64 (String | Problem)
+
+== validates without an error
+f(n: I64) → Result I64 String
+  validates n > 0
+  ← Ok(n)
+-- 3:3: expected else and the error, as in 'validates 0 < n else "too small"', found ←
+
+== a condition is a Bool
+f(n: I64) → I64
+  requires n
+  ← n
+-- 2:12: expected Bool, got I64
+
+== two conditions on one line
+f(n: I64) → I64
+  requires n > 0, n < 5
+  ← n
+-- 2:17: one condition on each line; write 'requires' again for the next one
+
+== the name of a result only in ensures
+f(n: I64) → (it: I64)
+  requires it > 0
+  ← n
+-- 2:12: there is no value it
+
+== the name of a result is not known in the body
+f(n: I64) → (it: I64)
+  ensures it > 0
+  ← it
+-- 3:5: there is no value it
+
+== the name of a result that is a parameter
+f(n: I64) → (n: I64)
+  ensures n > 0
+  ← n
+-- 1:14: n already has a value here; take another name
+
+== two results with one name
+f(n: I64) → (a: I64, a: I64) ← (n, n)
+-- 1:22: the name a stands twice
+
+== a name at a place that may be there many times
+f(n: I64) → Array (item: I64) ← [n]
+-- 1:20: a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here
+
+== names that are never there together
+f(n: I64) → Result (it: I64) (why: String)
+  ensures it > length(why)
+  ← Ok(n)
+-- 2:14: it and why are never there together, so this would never be checked
+
+== a condition compares what cannot be compared
+f(a: a, b: a) → a
+  requires a = b
+  ← a
+-- 2:14: = needs 'where Eq a' in the signature
+
+== a ? in a condition
+f(n: String) → Result I64 NumberError
+  validates I64.parse(n)? > 0 else NotANumber
+  ← Ok(1)
+-- 2:25: ? hands an error to the caller, and there is none here; write match
+
+== conditions have no effects
+use std.io
+log(n: I64) → Bool
+  uses stdout
+  ← match io.print("a")
+    Ok(_) → true
+    _ → n > 0
+f(n: I64) → Result I64 Bool
+  uses stdout
+  requires log(n)
+  validates n > 0 else log(n)
+  ensures log(n)
+  ← if log(n) then Ok(n) else Err(false)
+-- 9:12: log uses stdout, and a condition in a signature has no effects
+-- 10:24: log uses stdout, and a condition in a signature has no effects
+-- 11:11: log uses stdout, and a condition in a signature has no effects
+
+== main is called from outside
+main(input: String) → String
+  requires input ≠ ""
+  ← input
+-- 2:18: main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body
+
+== not built yet: the name of a local result
+f(n: I64) → I64 ←
+  g(x: I64) → (y: I64) ← x
+  g(n)
+-- 2:16: a name for the result of a local function is not built yet
+
+== not built yet: rules of a type
+type Score ← ⟨points: I64⟩
+  requires 0 ≤ points
+-- 2:3: 'requires' below a type is not built yet
+
+== requires with an error
+f(n: I64) → Result I64 String
+  requires n > 0 else "low"
+  ← Ok(n)
+-- 2:18: 'requires' has no else: it stops the program. To return an error write 'validates'

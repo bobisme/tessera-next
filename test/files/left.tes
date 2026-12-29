@@ -5,6 +5,10 @@ pub type Option a ← Nothing | Some(a, a)
 pub type Problem ← Bad(I64) | Good
 pub type Names ← Array String
 
+pub type State ← Open as "left open" < Closed as "left closed"
+
+pub type Flags ← ⟨most: I64 ← limit × factor, name: String, states: Array State ← [Open]⟩
+
 pub limit: I64 ← 100
 pub triple ← ((n: I64) ↦ n × factor)
 factor ← 3

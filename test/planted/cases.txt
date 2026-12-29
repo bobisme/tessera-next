@@ -1,0 +1,24 @@
+== an enum is ordered the other way around
+src/lower.ml
+--   | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag a; C.Tag b ]))
+++   | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag b; C.Tag a ]))
+
+== only the first part of a case is compared
+src/lower.ml
+--                 let same = by_case s a cases (fun _ (_, parts) -> all 1 (case_layout parts) parts) in
+++                 let same = by_case s a cases (fun _ (_, parts) -> all 1 (case_layout parts) (List.filteri (fun i _ -> i = 0) parts)) in
+
+== a word is forgotten inside of other values
+src/lower.ml
+--               let name = word_of s.program.types type_name tag name in
+++               let name = if parts = [] && is_enum cases then case_text name else word_of s.program.types type_name tag name in
+
+== a case without a word cannot be read
+src/words.ml
+--       let all = List.mapi (fun tag (case, _) -> word_of table key tag case) cases in
+++       let all = List.mapi (fun tag (_, _) -> word_of table key tag "") cases in
+
+== any type with cases has an order
+src/types.ml
+--     | Con (name, parts) when has_order table name -> (
+++     | Con (name, parts) when has_order table name || words table name <> [] -> (

@@ -10,6 +10,12 @@ type Descending a ← Descending(a)
 
 pub type NumberError ← NotANumber | TooLarge
 
+## A text that is none of the words of a type: what State.parse gives.
+pub type WordError ← ⟨text: String, words: Array String⟩
+
+# What f"{why}" shows. The compiler takes such a function for the text of a type.
+WordError.shown(why: WordError) → String ← f"{String.quoted(why.text)} is none of {join(why.words, ", ")}"
+
 pub descending(x: a) → Descending a
   where Ord a
   ← Descending(x)
@@ -134,7 +140,9 @@ pub F64.round(x: F64) → I64 ←
   else cut + 1
 # round(2.5) ⇒ 2
 
-pub F64.sqrt(x: F64) → F64 ← if x < 0.0 then stop(f"{x} is below zero and has no root") else F64.root(x)
+pub F64.sqrt(x: F64) → F64
+  requires 0.0 ≤ x
+  ← F64.root(x)
 # sqrt(6.25) ⇒ 2.5
 
 ## Digits, with a sign, a point between digits and an exponent if you like: "7", "-0.5", "+1e-3".
@@ -267,6 +275,22 @@ pub Array.fold(xs: Array a, start: b, step: (b, a) → b) → b ← Array.foldFr
 
 Array.foldFrom(xs: Array a, state: b, step: (b, a) → b, i: I64) → b ←
   if i = length(xs) then state else Array.foldFrom(xs, step(state, xs[i]), step, i + 1)
+
+# for x in xs, without a ? in its lines, and with one.
+Array.each(xs: Array a, act: a → Unit) → Unit ← Array.eachFrom(xs, act, 0)
+
+Array.eachFrom(xs: Array a, act: a → Unit, i: I64) → Unit ←
+  if i = length(xs) then ()
+  else
+    act(xs[i])
+    Array.eachFrom(xs, act, i + 1)
+
+Array.tryEach(xs: Array a, act: a → Result Unit e) → Result Unit e ← Array.tryEachFrom(xs, act, 0)
+
+Array.tryEachFrom(xs: Array a, act: a → Result Unit e, i: I64) → Result Unit e ←
+  if i = length(xs) then Ok(()) else match act(xs[i])
+    Ok(_) → Array.tryEachFrom(xs, act, i + 1)
+    Err(why) → Err(why)
 
 pub Array.enumerate(xs: Array a) → Array (I64, a) ← Array.enumerateFrom(xs, 0, Array.withRoom(length(xs)))
 
@@ -470,17 +494,25 @@ Array.distinctFrom(xs: Array a, key: a → k, i: I64, seen: Dict k Unit, out: Ar
     if contains(seen, own) then Array.distinctFrom(xs, key, i + 1, seen, out)
     else Array.distinctFrom(xs, key, i + 1, insert(seen, own, ()), push(out, xs[i]))
 
-# For all four: what there is, if n is too large. A negative n asks for a slice that is not there, which stops.
-pub Array.take(xs: Array a, n: I64) → Array a ← slice(xs, 0, if n < length(xs) then n else length(xs))
+# For all four: what there is, if n is too large.
+pub Array.take(xs: Array a, n: I64) → Array a
+  requires 0 ≤ n
+  ← slice(xs, 0, if n < length(xs) then n else length(xs))
 # take([1, 2, 3], 2) ⇒ [1, 2]
 
-pub Array.drop(xs: Array a, n: I64) → Array a ← slice(xs, if n < length(xs) then n else length(xs), length(xs))
+pub Array.drop(xs: Array a, n: I64) → Array a
+  requires 0 ≤ n
+  ← slice(xs, if n < length(xs) then n else length(xs), length(xs))
 # drop([1, 2, 3], 2) ⇒ [3]
 
-pub Array.takeLast(xs: Array a, n: I64) → Array a ← slice(xs, if n < length(xs) then length(xs) - n else 0, length(xs))
+pub Array.takeLast(xs: Array a, n: I64) → Array a
+  requires 0 ≤ n
+  ← slice(xs, if n < length(xs) then length(xs) - n else 0, length(xs))
 # takeLast([1, 2, 3], 2) ⇒ [2, 3]
 
-pub Array.dropLast(xs: Array a, n: I64) → Array a ← slice(xs, 0, if n < length(xs) then length(xs) - n else 0)
+pub Array.dropLast(xs: Array a, n: I64) → Array a
+  requires 0 ≤ n
+  ← slice(xs, 0, if n < length(xs) then length(xs) - n else 0)
 # dropLast([1, 2, 3], 2) ⇒ [1]
 
 ## The items before the first one for which it is not true.
@@ -542,10 +574,10 @@ Array.chunkByFrom(xs: Array a, key: a → k, current: k, start: I64, i: I64, out
     if next = current then Array.chunkByFrom(xs, key, current, start, i + 1, out)
     else Array.chunkByFrom(xs, key, next, i, i + 1, push(out, (current, slice(xs, start, i))))
 
-Array.width(width: I64) → I64 ← if width ≥ 1 then width else stop(f"a width of {width} is below 1")
-
 ## Pieces of this width, the last one with what is left.
-pub Array.chunks(xs: Array a, width: I64) → Array (Array a) ← Array.chunksFrom(xs, Array.width(width), 0, [])
+pub Array.chunks(xs: Array a, width: I64) → Array (Array a)
+  requires 1 ≤ width
+  ← Array.chunksFrom(xs, width, 0, [])
 # chunks([1, 2, 3], 2) ⇒ [[1, 2], [3]]
 
 Array.chunksFrom(xs: Array a, width: I64, start: I64, out: Array (Array a)) → Array (Array a) ←
@@ -555,7 +587,9 @@ Array.chunksFrom(xs: Array a, width: I64, start: I64, out: Array (Array a)) → 
     Array.chunksFrom(xs, width, end, push(out, slice(xs, start, end)))
 
 ## All pieces of this width, one for each place where they start.
-pub Array.windows(xs: Array a, width: I64) → Array (Array a) ← Array.windowsFrom(xs, Array.width(width), 0, [])
+pub Array.windows(xs: Array a, width: I64) → Array (Array a)
+  requires 1 ≤ width
+  ← Array.windowsFrom(xs, width, 0, [])
 # windows([1, 2, 3], 2) ⇒ [[1, 2], [2, 3]]
 
 Array.windowsFrom(xs: Array a, width: I64, start: I64, out: Array (Array a)) → Array (Array a) ←
@@ -708,6 +742,11 @@ pub String.from(runes: Array Rune) → String ← join(map(runes, Rune.text), ""
 
 ## 0 to 9 only.
 pub Rune.isDigit(rune: Rune) → Bool ← 48 ≤ codePoint(rune) ≤ 57
+
+# A value in a message about a broken promise. A long one is cut, and then says its size: 5000 items.
+String.shortened(shown: String, size: I64, what: String) → String ←
+  if length(shown) ≤ 100 then shown
+  else f"{slice(shown, 0, 100)}…{if what = "" then "" else f" ({size} {what})"}"
 
 # Alphabetic, Uppercase and Lowercase of Unicode.
 pub Rune.isLetter(rune: Rune) → Bool ← ?

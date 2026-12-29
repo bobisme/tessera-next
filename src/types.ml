@@ -156,22 +156,40 @@ type shape =
   | Cases of (string * ty list) list
   | Basic (* the runtime knows it *)
 
-type declared = { params : string list; shape : shape }
+type declared = {
+  params : string list;
+  shape : shape;
+  ordered : bool; (* its cases stand with < between them, the smallest first *)
+  words : (int * string) list; (* the number of a case and its word: OnHold as "on-hold" *)
+  defaults : string list; (* the fields that have one *)
+}
+
+let declared params shape = { params; shape; ordered = false; words = []; defaults = [] }
 type table = (string, declared) Hashtbl.t
 
 let shape (table : table) name arguments =
   match Hashtbl.find_opt table name with
   | None -> Basic
-  | Some { params; shape } -> (
+  | Some { params; shape; _ } -> (
       let vars = List.combine params arguments in
       match shape with
       | Basic -> Basic
       | Record fields -> Record (List.map (fun (name, ty) -> (name, substitute vars ty)) fields)
       | Cases cases -> Cases (List.map (fun (name, parts) -> (name, List.map (substitute vars) parts)) cases))
 
+let has_order (table : table) name = match Hashtbl.find_opt table name with Some d -> d.ordered | None -> false
+let words (table : table) name = match Hashtbl.find_opt table name with Some d -> d.words | None -> []
+let defaults (table : table) name = match Hashtbl.find_opt table name with Some d -> d.defaults | None -> []
+
+(* The default of a field is worked out like a constant of this name; no constant has a dot in its own. *)
+let default_name type_name field = type_name ^ "." ^ field
+let is_default name = String.contains name '.'
+
+(* What stands in a text for a case of this type: its word, or its name. *)
+let word_of table type_name tag case = match List.assoc_opt tag (words table type_name) with Some word -> word | None -> case_text case
+
 (* Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... *)
-let rec belongs table given group ty =
-  let all = List.for_all (belongs table given group) in
+let belongs table given group ty =
   let rec comparable seen ty ~key =
     match look ty with
     | Fun _ -> false
@@ -192,12 +210,23 @@ let rec belongs table given group ty =
            | Record fields -> List.for_all (fun (_, ty) -> comparable seen ~key ty) fields
            | Cases cases -> List.for_all (fun (_, parts) -> List.for_all (comparable seen ~key) parts) cases)
   in
+  (* Of a type whose cases have an order, all that they hold has one. *)
+  let rec ordered seen ty =
+    match look ty with
+    | Con (("I64" | "F64" | "String" | "Rune"), _) | Unknown _ -> true
+    | Var name -> List.mem ("Ord", name) given
+    | Con ("Descending", parts) | Tuple parts -> List.for_all (ordered seen) parts
+    | Con (name, parts) when has_order table name -> (
+        List.mem ty seen
+        || List.length seen < 100
+           && match shape table name parts with Cases cases -> List.for_all (fun (_, parts) -> List.for_all (ordered (ty :: seen)) parts) cases | _ -> false)
+    | _ -> false
+  in
   match (group, look ty) with
   | "Eq", _ -> comparable [] ty ~key:false
   | "Key", _ -> comparable [] ty ~key:true
   | _, Var name -> List.mem (group, name) given
   | _, Unknown _ -> true
   | "Num", Con (("I64" | "F64"), _) -> true
-  | "Ord", Con (("I64" | "F64" | "String" | "Rune"), _) -> true
-  | "Ord", Con ("Descending", parts) | "Ord", Tuple parts -> all parts
+  | "Ord", ty -> ordered [] ty
   | _ -> false

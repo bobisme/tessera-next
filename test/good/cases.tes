@@ -1,0 +1,100 @@
+# Cases with an order and with words.
+
+type Level ← Debug < Info < Warning
+type State ← Open as "open" | OnHold as "on-hold" | Closed
+type Priority ← Low as "low" < Normal as "normal" < High as "a first letter"
+# The place of the case decides, then what it holds, from left to right.
+type Size ← Small < Exact(I64, String) < Rough(F64) < Named(Priority, (I64, Level)) < Huge
+type Maybe a ← Nothing < Just(a)
+type Tree ← Leaf < Node(Tree, I64, Tree)
+type Phase a ← Solid as "solid" | Liquid as "liquid"
+
+type Stage ← Phase I64
+
+levels ← [Warning, Debug, Info, Debug, Warning]
+
+test "comparison"
+  assert Debug < Info ∧ Info < Warning ∧ Debug < Warning
+  assert ¬(Info < Info) ∧ ¬(Warning < Info) ∧ Info ≤ Info ∧ Debug ≤ Info ∧ ¬(Warning ≤ Info)
+  assert Warning > Info ∧ ¬(Info > Info) ∧ Info ≥ Info ∧ Warning ≥ Debug ∧ ¬(Debug ≥ Info)
+  assert Debug < Info < Warning ∧ ¬(Debug ≤ Warning ≤ Info)
+  assert compare(Debug, Warning) = -1 ∧ compare(Info, Info) = 0 ∧ compare(Warning, Debug) = 1
+  # The order in the type counts, not that of the words or names.
+  assert Low < Normal ∧ Normal < High ∧ High > Low
+
+test "library"
+  assert sort(levels) = [Debug, Debug, Info, Warning, Warning]
+  assert min(levels) = Some(Debug) ∧ max(levels) = Some(Warning)
+  assert min(Info, Debug) = Debug ∧ max(Info, Warning) = Warning
+  assert sortBy([(1, Low), (2, High), (3, Low), (4, Normal)], ((n, p)) ↦ descending(p)) = [(2, High), (4, Normal), (1, Low), (3, Low)]
+  assert sortBy([(1, Low), (2, High), (3, Low)], ((n, p)) ↦ (p, descending(n))) = [(3, Low), (1, Low), (2, High)]
+  assert maxBy([(1, Debug), (2, Info), (3, Info)], ((n, level)) ↦ level) = Some((2, Info))
+  assert entries(frequencies(levels)) = [(Warning, 2), (Debug, 2), (Info, 1)]
+
+test "in tuples"
+  assert (Info, 1) < (Info, 2) ∧ (Info, 9) < (Warning, 1) ∧ (1, Warning) < (2, Debug)
+  assert ¬((Info, 1) < (Info, 1)) ∧ (Info, 1) ≤ (Info, 1)
+
+test "cases that hold something"
+  assert Small < Exact(-5, "") ∧ Exact(9, "z") < Rough(-1.0) ∧ Rough(1e9) < Named(Low, (0, Debug)) ∧ Named(High, (9, Warning)) < Huge
+  assert Exact(1, "z") < Exact(2, "a") ∧ Exact(1, "a") < Exact(1, "b") ∧ ¬(Exact(1, "b") < Exact(1, "b"))
+  assert Rough(-0.5) < Rough(0.25) ∧ Named(Low, (9, Info)) < Named(Normal, (0, Debug)) ∧ Named(Low, (1, Info)) < Named(Low, (1, Warning))
+  assert sort([Huge, Rough(0.5), Exact(2, "a"), Small, Exact(1, "b"), Exact(1, "a")]) = [Small, Exact(1, "a"), Exact(1, "b"), Exact(2, "a"), Rough(0.5), Huge]
+
+test "types with parameters, and types that hold themselves"
+  assert Nothing < Just(-1) ∧ Just(1) < Just(2) ∧ Just(Debug) < Just(Info) ∧ Just(Nothing) < Just(Just(1))
+  assert Leaf < Node(Leaf, 0, Leaf) ∧ Node(Leaf, 9, Leaf) < Node(Node(Leaf, 0, Leaf), 0, Leaf) ∧ Node(Leaf, 1, Leaf) < Node(Leaf, 1, Node(Leaf, 0, Leaf))
+
+largest(items: Array a) → Option a
+  where Ord a
+  ← fold(items, None, (best, x) ↦ match best
+      Some(b) if b ≥ x → best
+      _ → Some(x))
+
+test "in a function for any type with an order"
+  assert largest(levels) = Some(Warning) ∧ largest([Small, Exact(1, "a"), Exact(0, "b")]) = Some(Exact(1, "a"))
+  assert largest([(Info, 2), (Info, 3), (Debug, 4)]) = Some((Info, 3))
+
+test "a word stands in every text"
+  assert f"{OnHold}" = "on-hold" ∧ f"{Open} {Closed}" = "open Closed" ∧ f"{High}" = "a first letter"
+  assert f"{[Open, OnHold]}" = "[open, on-hold]" ∧ f"{(Some(OnHold), Named(Low, (1, Info)))}" = "(Some(on-hold), Named(low, (1, Info)))"
+  liquid: Phase I64 ← Liquid
+  assert f"{liquid}" = "liquid"
+
+test "a word is read"
+  assert State.parse("open") = Ok(Open) ∧ State.parse("on-hold") = Ok(OnHold)
+  # A case without a word goes by its name.
+  assert State.parse("Closed") = Ok(Closed)
+  assert Priority.parse("a first letter") = Ok(High)
+  assert map(["low", "open"], Priority.parse) = [Ok(Low), Priority.parse("open")]
+  assert ("low" → Priority.parse) = Ok(Low)
+  solid: Result (Phase I64) WordError ← Phase.parse("solid")
+  assert solid = Ok(Solid) ∧ Stage.parse("solid") = solid
+
+said(text: String) → String ← match State.parse(text)
+  Ok(state) → f"{state}"
+  Err(why) → f"{why}"
+
+test said
+  "a word": "on-hold" ⇒ "on-hold"
+  "the name of a case that has a word": "OnHold" ⇒ "\"OnHold\" is none of open, on-hold, Closed"
+  "other letters": "Open" ⇒ "\"Open\" is none of open, on-hold, Closed"
+  "a space": "open " ⇒ "\"open \" is none of open, on-hold, Closed"
+  "nothing": "" ⇒ "\"\" is none of open, on-hold, Closed"
+  "a quote": "\"" ⇒ "\"\\\"\" is none of open, on-hold, Closed"
+
+readBoth(a: String, b: String) → Result (State, Priority) WordError ← Ok((State.parse(a)?, Priority.parse(b)?))
+
+test "the error is handed on"
+  assert readBoth("open", "low") = Ok((Open, Low))
+  assert context(readBoth("open", "x"), "line 1") = Err("line 1: \"x\" is none of low, normal, a first letter")
+  assert f"{State.parse("x")}" = "Err(\"x\" is none of open, on-hold, Closed)"
+
+property "an order puts all values into one row"
+  for a: Size, b: Size, c: Size
+    assert (a < b ∨ b < a ∨ a = b) ∧ ¬(a < b ∧ b < a) ∧ (a ≤ b) = ¬(b < a)
+    assert ¬(a ≤ b ∧ b ≤ c) ∨ a ≤ c
+
+property "the word that is shown is the one that is read"
+  for state: State, priority: Priority
+    assert State.parse(f"{state}") = Ok(state) ∧ Priority.parse(f"{priority}") = Ok(priority)

@@ -12,6 +12,7 @@ type parser = {
   mutable indent : int;
   mutable from : int; (* the token that starts the present line of a block is visible all the same *)
   mutable inside : bool; (* of a bracket, however many blocks further in *)
+  mutable results : (string * pos * typ) list option; (* the names in the type of a result, while it is read *)
   library : bool;
   modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
 }
@@ -121,9 +122,18 @@ let rec typ p =
 (* In brackets: a type, or several with | between. *)
 and kinds p =
   let at = pos p in
-  let first = typ p in
-  let rec more found = if accept p "|" then more (typ p :: found) else List.rev found in
-  match more [ first ] with [ one ] -> one | all -> { t = TKinds all; tpos = at }
+  match (p.results, peek p, (next p).token) with
+  | Some _, LOWER name, SIGN ":" ->
+      (* → Result (left: I64) String *)
+      advance p;
+      advance p;
+      let named = kinds p in
+      p.results <- Option.map (fun others -> (name, at, named) :: others) p.results;
+      named
+  | _ -> (
+      let first = typ p in
+      let rec more found = if accept p "|" then more (typ p :: found) else List.rev found in
+      match more [ first ] with [ one ] -> one | all -> { t = TKinds all; tpos = at })
 
 (* Result (Option a) String *)
 and applied p =
@@ -257,6 +267,13 @@ let is_binding p =
 
 let make pos e = { e; pos }
 
+(* Behind the name of a type or a case: State.parse, or the case alone. *)
+let of_type p at name =
+  if is p "." && (raw p).glued then (
+    advance p;
+    make at (Member (name, lower p "the name of a function")))
+  else make at (Name name)
+
 let rec expr p =
   let rec stages value =
     let at = pos p in
@@ -269,16 +286,14 @@ and stage p at value =
   let head_at = pos p in
   let head =
     match peek p with
-    | LOWER _ when in_module p <> None -> make head_at (Name (upper_of_module p "a case"))
+    | LOWER _ when in_module p <> None -> of_type p head_at (upper_of_module p "a case")
     | LOWER name when List.mem name p.modules && (next p).token = SIGN "." ->
         (* path → fs.readText is a function of the module, not a field of fs(path). *)
         advance p;
         advance p;
         make head_at (Field (make head_at (Name name), lower p "the name of a function"))
     | LOWER name -> advance p; make head_at (Name name)
-    | UPPER name ->
-        advance p;
-        if accept p "." then make head_at (Member (name, lower p "the name of a function")) else make head_at (Name name)
+    | UPPER name -> advance p; of_type p head_at name
     | _ -> fail p "a function"
   in
   let arguments = if is p "(" && (raw p).glued then brackets p ")" (fun () -> expr p) else [] in
@@ -325,7 +340,25 @@ and comparison p =
     advance p;
     expect_word p "in";
     make at (Not (make at (In (left, sum p)))))
-  else if is_word p "is" then error at "'is' is not built yet, use match"
+  else if is_word p "is" then (
+    advance p;
+    let opposite = is_word p "not" && (advance p; true) in
+    let wanted = pattern p in
+    let rec binds q =
+      match q.p with
+      | PName _ -> true
+      | PCase (_, parts) | PTuple parts | POr parts -> List.exists binds parts
+      | PRecord fields -> List.exists (fun (_, q) -> binds q) fields
+      | PArray (a, rest, b) -> List.exists binds (a @ Option.to_list rest @ b)
+      | PAny | PInt _ | PText _ | PRune _ | PBool _ | PRange _ -> false
+    in
+    (match wanted.p with
+    | PName name -> error wanted.ppos "behind 'is' stands a pattern such as Some(_); to compare with a value, write %s %s" (if opposite then "≠" else "=") name
+    | PAny -> error wanted.ppos "_ fits everything, so this asks nothing"
+    | _ when opposite && binds wanted -> error wanted.ppos "'is not' binds no names, since the pattern does not fit then; write _"
+    | _ -> ());
+    let asked = make at (Is (left, wanted)) in
+    if opposite then make at (Not asked) else asked)
   else match chain [] with [] -> left | found -> make at (Compare (left, found))
 
 and sum p =
@@ -392,17 +425,12 @@ and atom p =
   | WORD "false" -> advance p; make at (Bool false)
   | WORD "if" -> choice p
   | WORD "match" -> cases p
-  | LOWER _ when in_module p <> None -> make at (Name (upper_of_module p "a case"))
+  | LOWER _ when in_module p <> None -> of_type p at (upper_of_module p "a case")
   | LOWER name ->
       advance p;
       if is p "↦" then lambda p at [ { name = { p = (if name = "_" then PAny else PName name); ppos = at }; ptype = None } ]
       else make at (Name name)
-  | UPPER name ->
-      advance p;
-      if is p "." && (raw p).glued then (
-        advance p;
-        make at (Member (name, lower p "the name of a function")))
-      else make at (Name name)
+  | UPPER name -> advance p; of_type p at name
   | SIGN "?" when p.library -> advance p; make at Primitive
   | SIGN "(" when p.tokens.(behind_brackets p).token = SIGN "↦" ->
       let param () =
@@ -433,12 +461,17 @@ and lambda p at params =
 
 and record p =
   let at = pos p in
-  let base = ref None in
+  let base = ref New in
   let field () =
     let at = pos p in
+    if !base = Defaults then error at "the two dots that take the defaults stand at the end, as in ⟨name: 1, ..⟩";
     if accept p ".." then (
-      if !base <> None then error at "only one record can be copied";
-      base := Some (expr p);
+      let ends = is p "⟩" || is p "," in
+      (match !base with
+      | Old _ when ends -> error at "a copy has all fields already; leave out the two dots at the end"
+      | Old _ -> error at "only one record can be copied"
+      | _ -> ());
+      base := if ends then Defaults else Old (expr p);
       None)
     else
       let name = lower p "the name of a field" in
@@ -447,7 +480,7 @@ and record p =
   match brackets p "⟩" field with
   | fields ->
       (match (!base, fields) with
-      | Some _, Some _ :: _ -> error at "the record that is copied stands first, as in ⟨..old, name: 1⟩"
+      | Old _, Some _ :: _ -> error at "the record that is copied stands first, as in ⟨..old, name: 1⟩"
       | _ -> ());
       make at (Record (!base, List.filter_map Fun.id fields))
 
@@ -481,12 +514,27 @@ and cases p =
 and block p =
   if starts_below p then
     let at = pos p in
-    let line () = if is_binding p then `Bind (binding p) else `Value (expr p) in
-    let rec build = function
+    let rec line () =
+      let at = pos p in
+      if is_word p "for" then (
+        advance p;
+        let target = pattern p in
+        expect_word p "in";
+        let list = within p max_int p.i (fun () -> expr p) in
+        if not (starts_below p) then error (pos p) "expected the lines of this for below it, further in";
+        let lines = lines_of p line in
+        (match List.nth lines (List.length lines - 1) with
+        | `Bind (b : binding) -> error b.target.ppos "nobody can use this name, since the for ends here"
+        | `Value _ | `For _ -> ());
+        `For (make at (For (target, list, build (lines @ [ `Value (make at Unit) ])))))
+      else if is_binding p then `Bind (binding p)
+      else `Value (expr p)
+    and build = function
       | [ `Value value ] -> value
+      | [ `For { pos; _ } ] -> error pos "a for has no value; below it stands what this block gives, such as Ok(())"
       | [ `Bind { value; _ } ] -> error value.pos "a block ends with its value, not with a binding"
       | `Bind b :: rest -> make b.target.ppos (Let (b, build rest))
-      | `Value value :: rest -> make value.pos (Line (value, build rest))
+      | (`Value value | `For value) :: rest -> make value.pos (Line (value, build rest))
       | [] -> error at "expected a value"
     in
     build (lines_of p line)
@@ -499,7 +547,8 @@ and binding p =
   | LOWER name, { token = SIGN "("; glued = true; _ } ->
       (* free(j: I64) → Bool ← j > n *)
       advance p;
-      let params, result = signature p in
+      let params, result, names = signature p in
+      List.iter (fun (_, at, _) -> error at "a name for the result of a local function is not built yet") names;
       expect p "←";
       let lambda = make at (Lambda (params, block p)) in
       let types = List.map (fun q -> Option.get q.ptype) params in
@@ -519,7 +568,11 @@ and signature p =
   in
   let params = brackets p ")" param in
   if not (accept p "→") then fail p "→ and the type of the result";
-  (params, typ p)
+  p.results <- Some [];
+  let result = typ p in
+  let names = List.rev (Option.get p.results) in
+  p.results <- None;
+  (params, result, names)
 
 (* ---- definitions ---- *)
 
@@ -534,33 +587,94 @@ let type_definition p ~pub at =
   let params = go [] in
   expect p "←";
   if is p "⟨" then
+    let defaults = ref [] in
     let field () =
       let field = lower p "the name of a field" in
       expect p ":";
-      (field, typ p)
+      let ty = typ p in
+      if accept p "←" then defaults := (field, expr p) :: !defaults;
+      (field, ty)
     in
-    RecordType { name; params; fields = brackets p "⟩" field; pub; pos = at }
+    let fields = brackets p "⟩" field in
+    RecordType { name; params; fields; defaults = List.rev !defaults; pub; pos = at }
   else
+    (* Open as "open" *)
+    let at_word () = (next p).token = LOWER "as" && not (List.mem "as" params) in
     match (peek p, (next p).token) with
     | LOWER _, _ when not p.library -> Alias { name; params; target = typ p; pub; pos = at }
-    | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ -> Alias { name; params; target = typ p; pub; pos = at }
+    | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ when not (at_word ()) -> Alias { name; params; target = typ p; pub; pos = at }
     | _ ->
-        ignore (accept p "|");
+        (* The sign between the cases, as soon as there was one. *)
+        let sign = ref (if accept p "|" then Some "|" else None) in
+        let another () =
+          match peek p with
+          | SIGN (("|" | "<") as found) ->
+              if !sign <> None && !sign <> Some found then
+                error (pos p) "between the cases of a type stands | everywhere, or < everywhere if they have an order, the smallest first";
+              sign := Some found;
+              advance p;
+              true
+          | _ -> false
+        in
+        let word parts =
+          if peek p <> LOWER "as" then None
+          else (
+            advance p;
+            let at = pos p in
+            match peek p with
+            | TEXT "" -> error at "the word of a case cannot be empty"
+            | TEXT _ when parts <> [] -> error at "a case that holds values cannot have a word"
+            | TEXT word -> advance p; Some word
+            | _ -> fail p "the word of this case, as in Open as \"open\"")
+        in
         let rec go cases =
           let cpos = pos p in
           let case = own_upper p "the name of a case" in
           let parts = if is p "(" then brackets p ")" (fun () -> typ p) else [] in
-          let cases = { case; parts; cpos } :: cases in
-          if accept p "|" then go cases else List.rev cases
+          let cases = { case; parts; word = word parts; cpos } :: cases in
+          if another () then go cases else List.rev cases
         in
-        CaseType { name; params; cases = go []; pub; pos = at }
+        let cases = go [] in
+        CaseType { name; params; cases; ordered = !sign = Some "<"; pub; pos = at }
 
 let rec commas p read =
   let one = read () in
   if accept p "," then one :: commas p read else [ one ]
 
-(* What stands between the signature and the ←, in any order. *)
-let clauses p =
+(* Tokens as text again, for messages: with the spaces of the program, but on one line and with the main spelling of each sign. *)
+let rec written tokens =
+  let is signs lexeme = match lexeme.token with SIGN sign -> List.mem sign signs | _ -> false in
+  let one = function
+    | FLOAT x ->
+        let rec shortest n =
+          let text = Printf.sprintf "%.*g" n x in
+          if n >= 17 || float_of_string text = x then text else shortest (n + 1)
+        in
+        let text = shortest 1 in
+        if String.exists (fun c -> c = '.' || c = 'e') text then text else text ^ ".0"
+    | FORMAT parts ->
+        let part = function
+          | PLetters text ->
+              let text = quoted text in
+              let double text c = String.concat (String.make 2 c) (String.split_on_char c text) in
+              double (double (String.sub text 1 (String.length text - 2)) '{') '}'
+          | PCode tokens -> "{" ^ written (Array.to_list tokens) ^ "}"
+        in
+        "f\"" ^ String.concat "" (List.map part parts) ^ "\""
+    | END -> ""
+    | token -> describe token
+  in
+  let rec go = function
+    | a :: (b :: _ as rest) ->
+        let close = b.glued || b.token = END || (b.first && (is [ "("; "["; "⟨" ] a || is [ ")"; "]"; "⟩" ] b)) in
+        one a.token ^ (if close then "" else " ") ^ go rest
+    | [ last ] -> one last.token
+    | [] -> ""
+  in
+  go tokens
+
+(* What stands between the signature and the ←, in any order. `results`: the names in the type of the result. *)
+let clauses p results =
   let group () =
     let group = upper p "a group such as Ord" in
     (group, type_atom p)
@@ -570,7 +684,15 @@ let clauses p =
     let first = lower p "an effect such as stdout" in
     ((if accept p "." then first ^ "." ^ lower p "an effect such as fs.read" else first), at)
   in
-  let rec go where uses =
+  let condition word =
+    advance p;
+    let from = p.i in
+    let test = expr p in
+    if word <> "validates" && is_word p "else" then error (pos p) "'%s' has no else: it stops the program. To return an error write 'validates'" word;
+    if is p "," then error (pos p) "one condition on each line; write '%s' again for the next one" word;
+    { test; words = written (Array.to_list (Array.sub p.tokens from (p.i - from))) }
+  in
+  let rec go where uses promises =
     let once what found =
       if found <> None then fail p (Printf.sprintf "'%s' once, with commas" what);
       advance p
@@ -578,16 +700,24 @@ let clauses p =
     match peek p with
     | LOWER "where" ->
         once "where" where;
-        go (Some (commas p group)) uses
+        go (Some (commas p group)) uses promises
     | LOWER "uses" ->
         once "uses" uses;
         (* On this line, or on lines of their own. *)
         let lines = starts_below p in
-        go where (Some (if lines then List.concat (lines_of p (fun () -> commas p effect_)) else commas p effect_))
-    | LOWER (("requires" | "validates" | "ensures" | "shrinks") as word) -> error (pos p) "'%s' is not built yet" word
-    | _ -> (Option.value where ~default:[], Option.value uses ~default:[])
+        go where (Some (if lines then List.concat (lines_of p (fun () -> commas p effect_)) else commas p effect_)) promises
+    | LOWER "requires" -> let one = condition "requires" in go where uses { promises with requires = promises.requires @ [ one ] }
+    | LOWER "ensures" -> let one = condition "ensures" in go where uses { promises with ensures = promises.ensures @ [ one ] }
+    | LOWER "validates" ->
+        let one = condition "validates" in
+        if not (is_word p "else") then fail p "else and the error, as in 'validates 0 < n else \"too small\"'";
+        advance p;
+        let bad = expr p in
+        go where uses { promises with validates = promises.validates @ [ (one, bad) ] }
+    | LOWER "shrinks" -> error (pos p) "'shrinks' is not built yet"
+    | _ -> (Option.value where ~default:[], Option.value uses ~default:[], promises)
   in
-  go None None
+  go None None { requires = []; validates = []; ensures = []; results }
 
 let statement p =
   let at = pos p in
@@ -684,10 +814,10 @@ let rec definition ?(pub = false) p =
   | _ -> fail p "a definition"
 
 and func p ~pub at name =
-  let params, result = signature p in
-  let where, uses = clauses p in
+  let params, result, names = signature p in
+  let where, uses, promises = clauses p names in
   expect p "←";
-  Function { name; params; result; where; uses; body = block p; pub; pos = at }
+  Function { name; params; result; where; uses; promises; body = block p; pub; pos = at }
 
 (* The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
 let used_modules tokens =
@@ -701,9 +831,10 @@ let used_modules tokens =
 
 let program ?(library = false) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; library; modules = (if library then modules else used_modules tokens) } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; library; modules = (if library then modules else used_modules tokens) } in
   let rec go found =
     if (raw p).token = END then List.rev found
+    else if (raw p).at.col > 1 && (raw p).token = LOWER "requires" then error (pos p) "'requires' below a type is not built yet"
     else if (raw p).at.col > 1 then error (pos p) "a definition starts in the first column"
     else
       let one = within p 1 p.i (fun () -> definition p) in

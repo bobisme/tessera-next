@@ -1,0 +1,95 @@
+# Defaults of fields: ⟨..⟩ takes all of them, ⟨top: 2, ..⟩ the others.
+
+type Level ← Low < High
+type Settings ← ⟨top: I64 ← 10, above: F64 ← 0, name: String, tags: Array String ← [], level: Level ← High⟩
+type Flags ← ⟨path: Option String ← None, json: Bool ← false, count: I64 ← -1⟩
+type Limits ← ⟨most: I64 ← limit + 1, table: Array I64 ← doubled([1, limit]), inner: Flags ← ⟨json: true, ..⟩, step: I64 → I64 ← n ↦ n + limit⟩
+type Page a ← ⟨items: Array a ← [], next: Option a ← None, number: I64 ← 1, more: Array (Array a) ← [[], []]⟩
+type Three ← ⟨first: I64 ← 1, second: I64 ← 2, third: I64 ← 3⟩
+type Node ← ⟨value: I64 ← 0, left: Option Node ← None⟩
+
+limit ← 5
+doubled(xs: Array I64) → Array I64 ← map(xs, x ↦ x × 2)
+plain: Flags ← ⟨..⟩
+
+test "all defaults, and some"
+  assert plain = ⟨path: None, json: false, count: -1⟩
+  some: Flags ← ⟨json: true, ..⟩
+  assert some = ⟨path: None, json: true, count: -1⟩
+  settings: Settings ← ⟨name: "a", ..⟩
+  assert settings = ⟨top: 10, above: 0.0, name: "a", tags: [], level: High⟩
+  assert f"{settings}" = "⟨top: 10, above: 0.0, name: \"a\", tags: [], level: High⟩"
+  other: Settings ← ⟨level: Low, name: "b", top: 2, tags: ["x"], ..,⟩
+  assert other = ⟨top: 2, above: 0.0, name: "b", tags: ["x"], level: Low⟩
+
+test "each field takes its own default"
+  three: Three ← ⟨..⟩
+  other: Three ← ⟨third: 9, first: 8, ..⟩
+  assert three = ⟨first: 1, second: 2, third: 3⟩ ∧ other = ⟨first: 8, second: 2, third: 9⟩
+
+test "the dots in front copy, the dots at the end reset"
+  mine: Flags ← ⟨path: Some("p"), json: true, count: 3⟩
+  assert ⟨..mine, count: 4⟩ = ⟨path: Some("p"), json: true, count: 4⟩
+  again: Flags ← ⟨count: 4, ..⟩
+  assert again = ⟨path: None, json: false, count: 4⟩
+  assert ⟨..mine, json: false⟩.path = Some("p")
+
+show(flags: Flags, n: I64) → String ← f"{flags.json} {flags.count} {n}"
+last(all: Array Flags) → Option Flags ← get(all, length(all) - 1)
+
+test "where the type is known"
+  assert show(⟨..⟩, 1) = "false -1 1" ∧ show(⟨count: 7, ..⟩, 2) = "false 7 2"
+  assert last([⟨..⟩, ⟨json: true, ..⟩]) = Some(⟨json: true, path: None, count: -1⟩)
+  assert map([1, 2], n ↦ show(⟨count: n, ..⟩, n)) = ["false 1 1", "false 2 2"]
+  assert plain = ⟨..⟩ ∧ plain ≠ ⟨json: true, ..⟩
+
+test "constants, calls, other types and functions"
+  limits: Limits ← ⟨..⟩
+  assert limits.most = 6 ∧ limits.table = [2, 10] ∧ limits.inner = ⟨path: None, json: true, count: -1⟩ ∧ limits.step(1) = 6
+  # A value from outside is worked out first, in the order in which it is written.
+  more: Limits ← ⟨most: limits.most × 2, ..⟩
+  assert more.most = 12 ∧ more.table = [2, 10]
+
+test "types with parameters"
+  numbers: Page I64 ← ⟨..⟩
+  assert numbers = ⟨items: [], next: None, number: 1, more: [[], []]⟩
+  texts: Page String ← ⟨items: ["a"], ..⟩
+  assert texts = ⟨items: ["a"], next: None, number: 1, more: [[], []]⟩ ∧ f"{texts}" = "⟨items: [\"a\"], next: None, number: 1, more: [[], []]⟩"
+  assert pageOf(Some(3)) = ⟨items: [], next: Some(Some(3)), number: 1, more: [[], []]⟩
+
+pageOf(next: a) → Page a ← ⟨next: Some(next), ..⟩
+
+test "a type that holds itself"
+  tree: Node ← ⟨left: Some(⟨value: 3, ..⟩), ..⟩
+  assert tree = ⟨value: 0, left: Some(⟨value: 3, left: None⟩)⟩
+
+read(args: Array String, found: Flags) → Result Flags String ← match args
+  [] → Ok(found)
+  ["--json", ..rest] → read(rest, ⟨..found, json: true⟩)
+  ["--count", word, ..rest] → read(rest, ⟨..found, count: okOr(I64.parse(word), f"no number: {word}")?⟩)
+  [word, ..rest] → read(rest, ⟨..found, path: Some(word)⟩)
+
+test read
+  "nothing": [], ⟨..⟩ ⇒ Ok(⟨..⟩)
+  "each once": ["--count", "3", "p", "--json"], ⟨..⟩ ⇒ Ok(⟨path: Some("p"), json: true, count: 3⟩)
+  "a mistake": ["--count", "x"], ⟨..⟩ ⇒ Err("no number: x")
+
+# Many of them, so that what is not freed, or freed twice, is noticed.
+often(n: I64, page: Page String) → I64 ←
+  if n = 0 then length(page.items) + length(page.more) else often(n - 1, ⟨items: [..page.items, "a"], ..⟩)
+
+test "often"
+  assert often(200, ⟨..⟩) = 202
+  tables ← map([1, 2, 3], n ↦ withTable(n))
+  assert map(tables, limits ↦ sum(limits.table)) = [13, 14, 15]
+
+withTable(n: I64) → Limits ←
+  limits: Limits ← ⟨..⟩
+  ⟨..limits, table: [..limits.table, n]⟩
+
+type Two a b ← ⟨left: Array a ← [], right: Array (b, Option a) ← [], both: Option (a, b) ← None⟩
+two(a: a, b: b) → Two a b ← ⟨right: [(b, Some(a))], ..⟩
+
+test "a type with two parameters"
+  t ← two(1, "x")
+  assert f"{t}" = "⟨left: [], right: [(\"x\", Some(1))], both: None⟩" ∧ f"{two("y", t).right[0].0.right}" = "[(\"x\", Some(1))]"

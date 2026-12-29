@@ -35,7 +35,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
     let key = if world.file = "" && (not library) && Hashtbl.mem world.library.types name then name ^ "'" else own_id world name in
     if not (library || pub) then Hashtbl.replace world.closed key ();
     Hashtbl.replace names.types name key;
-    Hashtbl.replace world.table key { params; shape = Basic }
+    Hashtbl.replace world.table key (declared params Basic)
   in
   let key name = Hashtbl.find names.types name in
   (* A name that comes with `use` is a name of this program too, so nothing else can be called the same. *)
@@ -123,14 +123,18 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
   in
   List.iter
     (function
-      | RecordType { name; params; fields; pub; pos } ->
-          let fields = List.map (fun (field, typ) -> once ("field of " ^ name) field pos; (field, known params pos (resolve typ))) fields in
+      | RecordType { name; params; fields = written; defaults; pub; pos } ->
+          let fields = List.map (fun (field, typ) -> once ("field of " ^ name) field pos; (field, known params pos (resolve typ))) written in
           List.iter (fun (_, ty) -> is_open pub pos name ty) fields;
           (* The layout of an object describes 64 words; one is for the number of a case. *)
           if List.length fields > 63 then error pos "a record can have 63 fields; put some of them into a record of their own";
-          Hashtbl.replace world.table (key name) { params; shape = Types.Record fields }
+          Hashtbl.replace world.table (key name) { (declared params (Types.Record fields)) with defaults = List.map fst defaults };
+          let default (field, (value : expr)) =
+            Hashtbl.replace world.sources (default_name (key name) field) (Some (List.assoc field written), value, value.pos, world)
+          in
+          List.iter default defaults
       | Alias { name; target; pub = true; pos; _ } -> must_be_open pos name (closed_behind world [] target)
-      | CaseType { name; params; cases; pub; _ } ->
+      | CaseType { name; params; cases; ordered; pub; _ } ->
           let one tag (c : variants) =
             once "case" c.case c.cpos;
             hide "case" pub c.case;
@@ -139,7 +143,20 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
             Hashtbl.replace names.cases c.case { type_name = key name; type_params = params; tag; parts };
             (c.case, parts)
           in
-          Hashtbl.replace world.table (key name) { params; shape = Types.Cases (List.mapi one cases) }
+          let shape = Types.Cases (List.mapi one cases) in
+          let words = List.concat (List.mapi (fun tag (c : variants) -> match c.word with Some word -> [ (tag, word) ] | None -> []) cases) in
+          (* A case without a word goes by its name, also where the others have one. *)
+          if words <> [] then
+            ignore
+              (List.fold_left
+                 (fun seen (c : variants) ->
+                   let shown = Option.value c.word ~default:(case_text c.case) in
+                   (match List.assoc_opt shown seen with
+                   | Some other -> error c.cpos "%s and %s would both be shown as %s; each case needs a word of its own" other c.case (quoted shown)
+                   | None -> ());
+                   (shown, c.case) :: seen)
+                 [] cases);
+          Hashtbl.replace world.table (key name) { (declared params shape) with ordered; words }
       | Function { name; params; result; where; pub; pos; _ } ->
           once "value" name pos;
           let s = signature world ~library name params result where in
@@ -151,5 +168,18 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
           hide "value" pub name;
           Hashtbl.replace names.constants name (own_id world name);
           Hashtbl.replace world.sources (own_id world name) (annotation, value, pos, world)
+      | _ -> ())
+    definitions;
+  (* All types are known now. What a case holds is compared too, so it needs an order. *)
+  List.iter
+    (function
+      | CaseType { name; params; cases; ordered = true; _ } ->
+          let given = List.map (fun param -> ("Ord", param)) params in
+          let one (c : variants) (_, parts) =
+            match List.find_opt (fun ty -> not (belongs world.table given "Ord" ty)) parts with
+            | Some ty -> error c.cpos "%s has no order, so %s cannot hold it in a type with < between its cases" (show ty) c.case
+            | None -> ()
+          in
+          (match (Hashtbl.find world.table (key name)).shape with Types.Cases all -> List.iter2 one cases all | _ -> ())
       | _ -> ())
     definitions

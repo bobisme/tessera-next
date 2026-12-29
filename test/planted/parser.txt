@@ -10,8 +10,8 @@ src/parser.ml
 
 == every file uses every module
 src/parser.ml
---   let p = { tokens; i = 0; indent = 0; from = -1; inside = false; library; modules = (if library then modules else used_modules tokens) } in
-++   let p = { tokens; i = 0; indent = 0; from = -1; inside = false; library; modules = (if library || used_modules tokens = [] then modules else modules) } in
+--   let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; library; modules = (if library then modules else used_modules tokens) } in
+++   let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; library; modules = (if library || used_modules tokens = [] then modules else modules) } in
 
 == a bracket behind a block in a block is refused
 src/parser.ml

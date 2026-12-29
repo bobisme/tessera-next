@@ -1,0 +1,47 @@
+== a function that is handed on checks nothing
+src/lower.ml
+--       if (Hashtbl.find s.program.functions id).requires = [] then as_value s (func s id types) kinds result
+++       if true then as_value s (func s id types) kinds result
+
+== an Err that a ? returns escapes ensures
+src/lower.ml
+--               (C.Call (inside ("the body of " ^ name), values))
+++               (match f.body with Some body -> let locals = List.fold_left2 (fun all (p, _) v -> match p.p with PName n -> Names.add n v all | _ -> all) env.locals f.params values in lower { env with locals } (whole f body) | None -> C.Int 0L)
+
+== ensures counts for a result without the name
+src/lower.ml
+--                     | pattern :: patterns -> fits env pattern value (C.Int 0L) (fun env -> go env patterns)
+++                     | pattern :: patterns -> fits env pattern value (C.Stop "nothing there") (fun env -> go env patterns)
+
+== the last line of validates decides
+src/typed.ml
+--   List.fold_right (fun (test, bad) rest -> { rest with e = If (test, rest, bad) }) f.validates body
+++   List.fold_left (fun rest (test, bad) -> { rest with e = If (test, rest, bad) }) body f.validates
+
+== the value of a constant counts as certain
+src/promises.ml
+--     let locals = opened f (List.map (value (look_at None) []) arguments) in
+++     let locals = opened f (List.map (value (look_at (Some all_constants)) []) arguments) in
+
+== effects in a condition are allowed
+src/typed.ml
+--   List.map (fun c -> c.test) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures
+++   List.map (fun c -> c.test) f.requires @ List.concat_map (fun (test, _) -> [ test ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures
+
+== chunks of width 0 are allowed
+lib/prelude.tes
+--   requires 1 ≤ width
+--   ← Array.chunksFrom(xs, width, 0, [])
+++   requires 0 ≤ width
+++   ← Array.chunksFrom(xs, width, 0, [])
+
+== the size of a value costs no steps while compiling
+src/promises.ml
+--   t.steps <- t.steps - 1;
+--   t.steps >= 0 && match known with
+++   match known with
+
+== the length of an array costs no steps while compiling
+src/promises.ml
+--           t.steps <- t.steps - List.length items;
+++           t.steps <- t.steps - 1;

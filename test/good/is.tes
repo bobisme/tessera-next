@@ -1,0 +1,96 @@
+# x is PATTERN: a pattern as a condition. Its names are there where the test has succeeded.
+use std.fs
+
+type Token ← Name(String) | Number(I64) | Pair(Token, Token) | End
+type Size ← ⟨w: I64, h: I64⟩
+
+long(token: Token) → String ← if token is Name(text) ∧ length(text) > 3 then text else "?"
+
+test long
+  "the name is used behind ∧ and then": Name("heron") ⇒ "heron"
+  "the second condition fails": Name("owl") ⇒ "?"
+  "another case": Number(5) ⇒ "?"
+
+test "a Bool"
+  assert Name("a") is Name(_) ∧ End is End ∧ ¬(End is Name(_)) ∧ ¬(Number(1) is Number(2))
+  assert Number(7) is Number(1..=9) ∧ Number(7) is Name(_) | Number(5 | 7) ∧ ¬(Number(7) is End | Name(_))
+  assert End is not Name(_) ∧ ¬(End is not End)
+  assert 5 is 1..<6 ∧ "a" is "a" ∧ 'a' is not 'b' ∧ true is true ∧ (1, "x") is (1, _) ∧ ¬([] is [1, .._])
+  shapes ← [Name("a"), End, Name("b")]
+  assert length(filter(shapes, s ↦ s is Name(_))) = 2
+  found ← shapes[1] is End
+  assert found ∧ (if found then 1 else 2) = 1
+
+sums(pair: (Option I64, Result I64 String)) → I64 ←
+  if pair.0 is Some(a) ∧ pair.1 is Ok(b) ∧ a < b then b - a
+  else if pair.0 is Some(a) then a
+  else if pair.1 is Err(why) ∧ I64.parse(why) is Ok(n) then n
+  else -1
+
+test sums
+  "both": (Some(3), Ok(10)) ⇒ 7
+  "the last condition fails": (Some(10), Ok(3)) ⇒ 10
+  "the first": (Some(3), Err("5")) ⇒ 3
+  "a call is asked": (None, Err("5")) ⇒ 5
+  "neither": (None, Err("x")) ⇒ -1
+
+test "the condition of an assert"
+  loaded: Result I64 (String | IOError) ← Err(fs.NotFound)
+  assert loaded is Err(fs.NotFound) ∧ loaded is not Err(fs.Denied | "x")
+  why: Result I64 String ← Err("line 4: bad")
+  assert why is Err(text) ∧ contains(text, "bad") ∧ length(text) = 11
+
+test "parts of tuples, records, lists and cases"
+  size ← ⟨w: 2, h: 3⟩
+  assert size is ⟨w, h: 3⟩ ∧ w = 2
+  assert (1, [2, 3, 4]) is (a, [b, ..rest]) ∧ a < b ∧ rest = [3, 4]
+  assert Pair(Name("a"), Pair(Number(1), End)) is Pair(Name(a), Pair(Number(n), _)) ∧ f"{a}{n}" = "a1"
+  # The inner condition stands in brackets.
+  assert (Some(1) is Some(a) ∧ a = 1) ∧ Some(2) is Some(b) ∧ a + b = 3
+
+kind(n: I64, names: Array (Option String)) → String ← match n
+  0 if names[0] is Some(first) ∧ first ≠ "" → f"0 {first}"
+  0 → "0"
+  k if get(names, k) is Some(Some(name)) → name
+  _ if names is [Some(name)] → f"only {name}"
+  _ → "nothing"
+
+test kind
+  "a guard binds a name": 0, [Some("a")] ⇒ "0 a"
+  "and goes on if it fails": 0, [Some("")] ⇒ "0"
+  "the next line": 1, [None, Some("b")] ⇒ "b"
+  "a pattern without a name": 5, [Some("c")] ⇒ "only c"
+  "none of them": 5, [None] ⇒ "nothing"
+
+# A function in the `then` takes the name along, and one in the condition too.
+adders(all: Array (Option I64)) → Array (I64 → I64) ←
+  map(all, one ↦ if one is Some(n) ∧ any([1, 2], k ↦ k = n) then x ↦ x + n else x ↦ x)
+
+test "functions keep the names"
+  assert map(adders([Some(1), None, Some(2), Some(5)]), f ↦ f(10)) = [11, 10, 12, 10]
+
+# What is asked is worked out once, also with a ? in it.
+half(n: I64) → Result (Option I64) String ← if n < 0 then Err("below 0") else if remainder(n, 2) = 0 then Ok(Some(n // 2)) else Ok(None)
+quarter(n: I64) → Result I64 String ←
+  if half(n)? is Some(a) ∧ half(a)? is Some(b) then Ok(b) else Err(f"{n} is not a multiple of 4")
+
+test quarter
+  "good": 12 ⇒ Ok(3)
+  "bad": 6 ⇒ Err("6 is not a multiple of 4")
+  "an error": -4 ⇒ Err("below 0")
+
+# Many rounds, so that what is not freed is noticed.
+often(n: I64, tokens: Array Token) → I64 ←
+  if n = 0 then length(tokens)
+  else if tokens is [Name(text), ..rest] ∧ length(text) > 1 then often(n - 1, [..rest, Name("a")])
+  else often(n - 1, [Name("ab"), Number(n)])
+
+test "often"
+  assert often(300, []) = 2
+
+later(all: Array I64, one: Option I64) → Array I64 ← match all
+  [_, .._] if one is Some(n) → map(all, x ↦ x + n)
+  _ → all
+
+test "a function behind the arrow keeps the names of its guard"
+  assert later([1, 2], Some(10)) = [11, 12] ∧ later([1], None) = [1]

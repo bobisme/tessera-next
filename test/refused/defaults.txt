@@ -1,0 +1,90 @@
+== a field without a default
+type Settings ← ⟨top: I64 ← 10, name: String⟩
+a: Settings ← ⟨..⟩
+b: Settings ← ⟨top: 1, ..⟩
+c: Settings ← ⟨name: "a"⟩
+-- 2:15: the field name of Settings is missing; it has no default
+-- 3:15: the field name of Settings is missing; it has no default
+-- 4:15: the field top of Settings is missing; to take its default, write .. at the end
+
+== a type without defaults
+type Size ← ⟨w: I64, h: I64⟩
+a: Size ← ⟨w: 1, h: 2, ..⟩
+b: Size ← ⟨w: 1, ..⟩
+c: I64 ← ⟨..⟩
+-- 2:11: no field of Size has a default; leave out the two dots at the end
+-- 3:11: the field h of Size is missing; it has no default
+-- 4:10: I64 is no record
+
+== the type of the record is not known
+type Flags ← ⟨json: Bool ← false⟩
+a ← ⟨..⟩
+b ← ⟨json: true, ..⟩
+c ← ⟨json: true⟩
+-- 2:5: the type of this record is not known here; give it one, as in settings: Settings ← ⟨..⟩
+-- 3:5: the type of this record is not known here; give it one, as in settings: Settings ← ⟨..⟩
+
+== the dots stand at the end
+type Flags ← ⟨json: Bool ← false, top: I64 ← 1⟩
+a: Flags ← ⟨.., top: 2⟩
+-- 2:17: the two dots that take the defaults stand at the end, as in ⟨name: 1, ..⟩
+
+== a copy with defaults
+type Flags ← ⟨json: Bool ← false, top: I64 ← 1⟩
+f(old: Flags) → Flags ← ⟨..old, top: 2, ..⟩
+-- 2:41: a copy has all fields already; leave out the two dots at the end
+
+== two records to copy
+type Flags ← ⟨json: Bool ← false, top: I64 ← 1⟩
+f(old: Flags) → Flags ← ⟨..old, ..old⟩
+-- 2:33: only one record can be copied
+
+== a default of another type, though nobody uses it
+type Flags ← ⟨json: Bool ← 1, top: I64 ← "a", good: F64 ← 1⟩
+type Page a ← ⟨first: a ← 0⟩
+type List a ← ⟨items: Array a ← [1]⟩
+-- 1:28: expected Bool, got I64
+-- 2:27: 0 is an I64; it can only be of the type a with 'where Num a' in the signature
+-- 3:34: 1 is an I64; it can only be of the type a with 'where Num a' in the signature
+
+== a default cannot use other fields
+type Range ← ⟨start: I64 ← 1, end: I64 ← start + 1⟩
+-- 1:42: start is a field of this type; a default is a fixed value and cannot use the other fields
+
+== not even if a constant has the same name
+start ← 5
+type Range ← ⟨start: I64 ← 1, end: I64 ← start + 1⟩
+-- 2:42: start is a field of this type; a default is a fixed value and cannot use the other fields
+
+== a default needs its own value
+type Node ← ⟨next: Array Node ← [⟨..⟩]⟩
+type Page a ← ⟨next: Array (Page a) ← [⟨..⟩]⟩
+a: Node ← ⟨..⟩
+-- 1:33: the default of Node.next needs its own value
+-- 2:39: the default of Page.next needs its own value
+
+== a default has no effects
+use std.cli
+use std.fs
+type Flags ← ⟨words: Array String ← cli.args(), top: I64 ← 1⟩
+type Lines a ← ⟨items: Array a ← none(cli.args())⟩
+none(xs: Array String) → Array a ← []
+-- 3:37: cli.args uses args, and a default is a fixed value; give this field its value where the record is made
+-- 4:39: cli.args uses args, and a default is a fixed value; give this field its value where the record is made
+
+== a ? in a default
+type Flags ← ⟨top: I64 ← I64.parse("1")?⟩
+-- 1:40: ? hands an error to the caller, and there is none here; write match
+
+== a type of another file: its defaults see its own names
+use self.report (Flags)
+use self.report
+limit ← 1
+a: Flags ← ⟨..⟩
+b: report.Settings ← ⟨n: 1, ..⟩
+c: report.Settings ← ⟨..⟩
+=== report.tes
+pub type Flags ← ⟨top: I64 ← limit⟩
+pub type Settings ← ⟨n: I64, flags: Flags ← ⟨..⟩⟩
+limit ← 7
+-- 6:22: the field n of Settings is missing; it has no default

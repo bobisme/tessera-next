@@ -1,0 +1,185 @@
+# What a function promises: requires, validates and ensures.
+
+type OrderError ← BadCount(I64) | TooFew(I64)
+
+order(stock: I64, count: I64) → Result (left: I64) OrderError
+  requires 0 ≤ stock
+  validates 0 < count else BadCount(count)
+  validates count ≤ stock else TooFew(stock)
+  ensures 0 ≤ left < stock
+  ← Ok(stock - count)
+
+test order
+  "good": 5, 2 ⇒ Ok(3)
+  "the first condition decides": 0, 0 ⇒ Err(BadCount(0))
+  "the second": 5, 6 ⇒ Err(TooFew(5))
+
+position(items: Array a, wanted: a) → Option (index: I64)
+  where Eq a
+  ensures items[index] = wanted
+  ← findIndex(items, item ↦ item = wanted)
+
+test position
+  "found": ["a", "b"], "b" ⇒ Some(1)
+  "nothing is promised about None": [1], 2 ⇒ None
+
+average(scores: Array F64) → F64
+  requires ¬isEmpty(scores)
+  ← sum(scores) ÷ length(scores)
+
+test average
+  "two": [1.0, 2.0] ⇒ 1.5
+
+# The names of a tuple are only labels, and the clauses stand in any order.
+halves(xs: Array a) → (before: Array a, after: Array a)
+  ensures length(before) + length(after) = length(xs)
+  where Eq a
+  ensures [..before, ..after] = xs
+  requires length(xs) ≥ 1
+  ← (take(xs, length(xs) // 2), drop(xs, length(xs) // 2))
+
+test halves
+  "three": [1, 2, 3] ⇒ ([1], [2, 3])
+
+# Parts further in, and the error.
+search(n: I64) → Result (Option (found: I64), rest: I64) (why: String)
+  ensures found > 0
+  ensures rest = n
+  ensures found = rest
+  ensures why ≠ ""
+  ← if n < 0 then Err("below 0") else Ok((if n > 0 then Some(n) else None, n))
+
+test search
+  "all": 2 ⇒ Ok((Some(2), 2))
+  "without the first": 0 ⇒ Ok((None, 0))
+  "an error": -1 ⇒ Err("below 0")
+
+# Each condition on what is there, also behind a ? that returns early.
+type Low ← Low(I64)
+
+checked(n: I64) → Result I64 Low
+  validates n > 0 else Low(n)
+  ← Ok(n)
+
+several(n: I64, text: String) → Result (n2: I64) (Low | NumberError)
+  validates n ≠ 7 else Low(7)
+  ensures n2 > n
+  ←
+  more ← I64.parse(text)?
+  Ok(checked(n)? + checked(more)?)
+
+test several
+  "good": 1, "2" ⇒ Ok(3)
+  "a wrong error becomes one of several": 7, "x" ⇒ Err(Low(7))
+  "from the body": 1, "x" ⇒ Err(NotANumber)
+  "from another function": 1, "0" ⇒ Err(Low(0))
+
+size(n: I64) → Result I64 String
+  validates n > 0 else "nothing"
+  validates n > 5 else "too small"
+  ← Ok(n)
+
+test size
+  "the first broken line decides": 0 ⇒ Err("nothing")
+  "the second alone": 5 ⇒ Err("too small")
+
+# The error is worked out only if it is needed.
+strict(xs: Array I64) → Result I64 String
+  validates isEmpty(xs) else f"starts with {xs[0]}"
+  ← Ok(0)
+
+test strict
+  "empty": [] ⇒ Ok(0)
+  "not empty": [4] ⇒ Err("starts with 4")
+
+# requires comes before validates, wherever it stands. So the index is good.
+startsLow(xs: Array I64) → Result I64 String
+  validates xs[0] < 5 else "high"
+  requires ¬isEmpty(xs)
+  ← Ok(xs[0])
+
+test startsLow
+  "low": [4] ⇒ Ok(4)
+  "high": [5] ⇒ Err("high")
+
+# Patterns as parameters, and functions inside of a condition.
+type Size ← ⟨w: I64, h: I64⟩
+
+area(⟨w, h⟩: Size, (low, high): (I64, I64)) → (it: I64)
+  requires all([w, h], n ↦ low ≤ n ≤ high)
+  ensures it = h × w
+  ← w × h
+
+test area
+  "record": ⟨w: 2, h: 3⟩, (1, 3) ⇒ 6
+
+# With requires, a call of itself in the last place is still a loop.
+countDown(n: I64, steps: I64) → I64
+  requires n ≥ 0
+  ← if n = 0 then steps else countDown(n - 1, steps + 1)
+
+# With validates too, and the text is not copied each time.
+countUp(n: I64, out: Array I64) → Result (Array I64) String
+  validates n ≥ 0 else "never"
+  ← if n = 0 then Ok(out) else countUp(n - 1, [..out, n])
+
+# With ensures, each call waits for the one inside of it.
+sumTo(n: I64) → (total: I64)
+  requires n ≥ 0
+  ensures total ≥ n
+  ← if n = 0 then 0 else n + sumTo(n - 1)
+
+test "functions that call themselves"
+  assert countDown(3000, 0) = 3000
+  assert map(countUp(3000, []), length) = Ok(3000)
+  assert sumTo(300) = 45150
+
+# Handed on by name, a function still checks what it requires.
+apply(f: (Array a, I64) → Array a, xs: Array a, n: I64) → Array a ← f(xs, n)
+
+test "handed on"
+  assert apply(take, [1, 2, 3], 2) = [1, 2]
+  assert apply(drop, ["a", "b"], 1) = ["b"]
+  assert map([1.0, 2.0], x ↦ average([x])) = [1.0, 2.0]
+  assert map([[1.0], [2.0]], average) = [1.0, 2.0]
+
+# The value of a constant is no reason to refuse a call that may never happen.
+width ← 0
+
+test "behind an if"
+  assert (if width > 0 then chunks([1], width) else []) = []
+
+# What an if with a fixed condition leaves out is no call.
+test "never called"
+  assert (if false then take([1], -1) else [2]) = [2]
+
+test "the counts of the library"
+  assert take([1, 2], 0) = []
+  assert drop([1, 2], 5) = []
+  assert takeLast([1, 2], 0) = []
+  assert dropLast([1, 2], 0) = [1, 2]
+  assert chunks([1, 2], 1) = [[1], [2]]
+  assert windows([1, 2], 3) = []
+
+property "take and drop share the items"
+  for xs: Array I64, n: I64
+    count ← modulo(n, 10)
+    assert [..take(xs, count), ..drop(xs, count)] = xs
+    assert [..dropLast(xs, count), ..takeLast(xs, count)] = xs
+
+# A few steps make a value that is far too large to look through while compiling. Such a condition waits until the program runs.
+type Twig ← Bud | Fork(Twig, Twig)
+doubled(twig: Twig, times: I64) → Twig ← if times = 0 then twig else doubled(Fork(twig, twig), times - 1)
+repeated(xs: Array I64, times: I64) → Array I64 ← if times = 0 then xs else repeated([..xs, ..xs], times - 1)
+
+unforked(times: I64) → I64
+  requires doubled(Bud, times) = Bud
+  ← times
+
+fewCopies(times: I64) → I64
+  requires length(repeated([1], times)) < 9
+  ← times
+
+test "conditions with large values"
+  assert (if width > 0 then unforked(12) else 0) = 0
+  assert (if width > 0 then fewCopies(12) else 0) = 0

@@ -14,7 +14,13 @@ type state = {
   mutable next : int;
 }
 
-type env = { s : state; vars : (string * ty) list; locals : C.exp Names.t; name : string }
+type env = {
+  s : state;
+  vars : (string * ty) list;
+  locals : C.exp Names.t;
+  name : string;
+  itself : (string * string) option; (* the local function around this place that can call itself: its name in there, and in Core *)
+}
 
 let fresh s =
   s.next <- s.next + 1;
@@ -121,16 +127,20 @@ let rec free bound found e =
   | Local name -> if List.mem name bound || List.mem_assoc name found then found else (name, e.ty) :: found
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Global _ | Constant _ -> found
   | Join es | Case (_, es) | Product es -> all found es
-  | Show a | Part (a, _) | Negative a | ToFloat a | Try a -> free bound found a
+  | Show a | Part (a, _) | Negative a | ToFloat a | Try a | Is (a, _) -> free bound found a
   | Array items -> all found (List.map (function One a | Spread a -> a) items)
   | Index (a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> all found [ a; b ]
   | Call (f, es) -> all found (f :: es)
-  | If (a, b, c) -> all found [ a; b; c ]
+  | If (a, b, c) -> all (free (bound_by a @ bound) (free bound found a) b) [ c ]
   | Lambda (params, body) -> free (List.concat_map (fun (p, _) -> names p) params @ bound) found body
+  | Itself (name, lambda) -> free (name :: bound) found lambda
   | Let (p, a, b) -> free (names p @ bound) (free bound found a) b
   | Match (a, arms) ->
       List.fold_left
-        (fun found (arm : arm) -> List.fold_left (free (names arm.pattern @ bound)) found (Option.to_list arm.guard @ [ arm.body ]))
+        (fun found (arm : arm) ->
+          let bound = names arm.pattern @ bound in
+          let more = match arm.guard with Some guard -> bound_by guard | None -> [] in
+          free (more @ bound) (List.fold_left (free bound) found (Option.to_list arm.guard)) arm.body)
         (free bound found a) arms
 
 and names pattern =
@@ -138,7 +148,29 @@ and names pattern =
   | PName name -> [ name ]
   | PCase (_, parts) | PProduct parts -> List.concat_map names parts
   | PArray (a, rest, b) -> List.concat_map names (a @ Option.to_list rest @ b)
-  | PAny | PInt _ | PText _ | PRange _ | POr _ -> []
+  | POr parts -> names (List.hd parts) (* all have the same *)
+  | PAny | PInt _ | PText _ | PRange _ -> []
+
+(* The names that a condition binds if it is true. They are there behind the ∧, in the `then` and behind the arrow of a guard. *)
+and bound_by test =
+  match test.e with
+  | Is (_, pattern) -> names pattern
+  | If (a, b, { e = Bool false; _ }) -> bound_by a @ bound_by b (* a ∧ b *)
+  | _ -> []
+
+(* The same pattern, but it binds only this name. *)
+let rec only name pattern =
+  let all = List.map (only name) in
+  let p =
+    match pattern.p with
+    | PName other when other <> name -> PAny
+    | PCase (tag, parts) -> PCase (tag, all parts)
+    | PProduct parts -> PProduct (all parts)
+    | PArray (a, rest, b) -> PArray (all a, Option.map (only name) rest, all b)
+    | POr parts -> POr (all parts)
+    | p -> p
+  in
+  { pattern with p }
 
 (* ---- what a type brings along: its text, =, <, a hash, random values ---- *)
 
@@ -176,6 +208,7 @@ and derived s what ty kinds result body =
 
 and show s ty value =
   match parts_of s ty with
+  | _ when own_text s.program ty <> None -> C.Call (func s (Option.get (own_text s.program ty)) [], [ value ])
   | `Basic "I64" -> C.Runtime ("I64_text", [ value ])
   | `Basic "F64" -> C.Runtime ("F64_text", [ value ])
   | `Basic "String" -> library s "String.quoted" [] [ value ]
@@ -214,9 +247,9 @@ and show_function s ty =
           let one i (name, ty) = (if named then [ C.Str (name ^ ": ") ] else []) @ [ show s ty (C.Part (value, i, layout)) ] in
           list (if named then "⟨" else "(") (if named then "⟩" else ")") (List.mapi one fields)
       | `Cases (name, cases) when is_kinds name -> by_case s value cases (fun _ (_, parts) -> show s (List.hd parts) (C.Part (value, 1, case_layout parts)))
-      | `Cases (_, cases) ->
-          by_case s value cases (fun _ (name, parts) ->
-              let name = case_text name in
+      | `Cases (type_name, cases) ->
+          by_case s value cases (fun tag (name, parts) ->
+              let name = word_of s.program.types type_name tag name in
               if parts = [] then C.Str name
               else list (name ^ "(") ")" (List.mapi (fun i ty -> [ show s ty (C.Part (value, i + 1, case_layout parts)) ]) parts))
       | `Basic _ -> C.Str "")
@@ -233,6 +266,7 @@ and top_text s ty value =
 (* The same as a function, for the items of an array. *)
 and shower s ty =
   match parts_of s ty with
+  | _ when own_text s.program ty <> None -> derived s "show each" ty [ kind_of ty ] C.Ref (fun values -> show s ty (List.hd values))
   | `Basic _ -> derived s "show each" ty [ kind_of ty ] C.Ref (fun values -> show s ty (List.hd values))
   | _ -> show_function s ty
 
@@ -278,22 +312,28 @@ and compare s ty a b =
   | `Basic _ -> words (fun a b -> C.Op (C.ILess, [ a; b ]))
   | `Cases ("Descending", [ (_, ([ item ] as parts)) ]) ->
       compare s item (C.Part (b, 1, case_layout parts)) (C.Part (a, 1, case_layout parts))
+  | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag a; C.Tag b ]))
   | _ -> C.Call (compare_function s ty, [ a; b ])
 
 and compare_function s ty =
   derived s "compare" ty [ C.Ref; C.Ref ] C.Raw (fun values ->
       let a, b = match values with [ a; b ] -> (a, b) | _ -> assert false in
+      (* The first part that is different decides. *)
+      let rec all i layout = function
+        | [] -> C.Int 0L
+        | [ ty ] -> compare s ty (C.Part (a, i, layout)) (C.Part (b, i, layout))
+        | ty :: rest ->
+            bind s (compare s ty (C.Part (a, i, layout)) (C.Part (b, i, layout))) (fun found ->
+                C.If (equal_int found (C.Int 0L), all (i + 1) layout rest, found))
+      in
       match parts_of s ty with
-      | `Product fields ->
-          let layout = product_layout (List.map snd fields) in
-          let rec go i = function
-            | [] -> C.Int 0L
-            | [ (_, ty) ] -> compare s ty (C.Part (a, i, layout)) (C.Part (b, i, layout))
-            | (_, ty) :: rest ->
-                bind s (compare s ty (C.Part (a, i, layout)) (C.Part (b, i, layout))) (fun found ->
-                    C.If (equal_int found (C.Int 0L), go (i + 1) rest, found))
-          in
-          go 0 fields
+      | `Product fields -> all 0 (product_layout (List.map snd fields)) (List.map snd fields)
+      | `Cases (_, cases) ->
+          bind_all s [ C.Tag a; C.Tag b ] (function
+            | [ i; j ] ->
+                let same = by_case s a cases (fun _ (_, parts) -> all 1 (case_layout parts) parts) in
+                C.If (equal_int i j, same, C.If (C.Op (C.ILess, [ i; j ]), C.Int (-1L), C.Int 1L))
+            | _ -> assert false)
       | _ -> failwith "this type has no order")
 
 (* Goes on with a hash that is there already. *)
@@ -374,6 +414,29 @@ and fits env pattern value other body =
   match pattern.p with
   | PAny -> body env
   | PName name -> body { env with locals = Names.add name value env.locals }
+  | POr parts when names pattern <> [] ->
+      (* First which alternative fits, the first one that does. Then each name gets its value from there, so that the body stands here only once. *)
+      let rec which i = function
+        | [ _ ] when sure -> C.Int (Int64.of_int i)
+        | part :: rest -> C.If (fits env part value (truth false) (fun _ -> truth true), C.Int (Int64.of_int i), which (i + 1) rest)
+        | [] -> C.Int (-1L)
+      in
+      bind s (which 0 parts) (fun chosen ->
+          let value_of name =
+            let from part = take env (only name part) value (fun env -> Names.find name env.locals) in
+            let rec go i = function
+              | [] -> assert false
+              | [ last ] -> from last
+              | part :: rest -> C.If (equal_int chosen (C.Int (Int64.of_int i)), from part, go (i + 1) rest)
+            in
+            go 0 parts
+          in
+          let rec bind_names env = function
+            | [] -> body env
+            | name :: rest -> bind s (value_of name) (fun own -> bind_names { env with locals = Names.add name own env.locals } rest)
+          in
+          let inside = bind_names env (names pattern) in
+          choose (C.Op (C.ILessEqual, [ C.Int 0L; chosen ])) inside)
   | POr parts ->
       let any = List.fold_right (fun part rest -> C.If (fits env part value (truth false) (fun _ -> truth true), truth true, rest)) parts (truth false) in
       test any
@@ -424,6 +487,14 @@ and parts_fit env parts other body =
 (* Where the pattern is known to fit: of a parameter, a binding, or the last case. *)
 and take env pattern value body = fits env pattern value C.(Stop no_test) body
 
+(* Goes on with `body` and the names that the condition binds if it is true, and to `other` if not. `other` stands there several
+   times, so it is a jump or a plain value. *)
+and holds env test other body =
+  match test.e with
+  | Is (value, pattern) -> bind env.s (lower env value) (fun value -> fits env pattern value other body)
+  | If (a, b, { e = Bool false; _ }) when bound_by a <> [] || bound_by b <> [] -> holds env a other (fun env -> holds env b other body)
+  | _ -> C.If (lower env test, body env, other)
+
 (* ---- expressions ---- *)
 
 and lower env e : C.exp =
@@ -443,7 +514,16 @@ and lower env e : C.exp =
   | Local name -> Names.find name env.locals
   | Global (id, types) ->
       let kinds, result = match type_of e with Fun (params, result) -> (List.map kind_of params, kind_of result) | _ -> assert false in
-      as_value s (func s id (List.map (concrete env.vars) types)) kinds result
+      let types = List.map (concrete env.vars) types in
+      if (Hashtbl.find s.program.functions id).requires = [] then as_value s (func s id types) kinds result
+      else
+        (* Who calls it later cannot be blamed: it is the place where it is handed on that the message names. *)
+        let name = Printf.sprintf "%s, handed on, %s" (named id types) (place s e.pos) in
+        let make () =
+          let params = List.map (fun kind -> (fresh s, kind)) kinds in
+          { C.name; params; result; body = call env e.pos id types (List.map (fun (v, _) -> C.Var v) params) }
+        in
+        as_value s (ask s name make) kinds result
   | Constant name -> (
       match Hashtbl.find s.program.constants name with
       | { e = Int _ | Float _ | Text _ | Rune _ | Bool _; _ } as literal -> lower env literal
@@ -467,8 +547,17 @@ and lower env e : C.exp =
                 C.If (inside, C.Item (xs, i, kind_of (type_of e)), C.StopNumbers (place s e.pos ^ "index ", i, " is out of bounds, the length is ", length, "")))
         | _ -> assert false)
   | Call ({ e = Global (id, types); _ }, arguments) -> call env e.pos id (List.map (concrete env.vars) types) (List.map (lower env) arguments)
+  (* Not by address, so that in the last place it is a loop. *)
+  | Call ({ e = Local name; _ }, arguments) when Option.map fst env.itself = Some name ->
+      C.Call (snd (Option.get env.itself), Names.find name env.locals :: List.map (lower env) arguments)
   | Call (f, arguments) -> C.Apply (lower env f, List.map (lower env) arguments, kind_of (type_of e))
   | Lambda (params, body) -> lambda env params body e.pos
+  | Itself (own, { e = Lambda (params, body); _ }) -> lambda ~own env params body e.pos
+  | Itself _ -> assert false
+  | Is _ -> holds env e (truth false) (fun _ -> truth true)
+  | If (test, yes, no) when bound_by test <> [] ->
+      let next = fresh s in
+      C.Block (next, holds env test (C.Jump next) (fun env -> lower env yes), lower env no)
   | If (test, yes, no) -> C.If (lower env test, lower env yes, lower env no)
   | Let (pattern, value, body) -> bind s (lower env value) (fun value -> take env pattern value (fun env -> lower env body))
   | Match (value, arms) ->
@@ -485,7 +574,7 @@ and lower env e : C.exp =
                     fits env arm.pattern value (C.Jump next) (fun env ->
                         match arm.guard with
                         | None -> lower env arm.body
-                        | Some guard -> C.If (lower env guard, lower env arm.body, C.Jump next))
+                        | Some guard -> holds env guard (C.Jump next) (fun env -> lower env arm.body))
                   in
                   C.Block (next, first, go rest)
           in
@@ -547,12 +636,13 @@ and array env flag items =
       let first, rest = leading [] items in
       go (C.Array (first, flag)) rest
 
-(* The first word is the code, the others are what it takes along. *)
-and lambda env params (body : expr) pos =
+(* The first word is the code, the others are what it takes along. `own`: the name by which it calls itself. That is no word of the
+   object, which would hold itself for ever: whoever calls it hands it over anyway. *)
+and lambda ?own:itself env params (body : expr) pos =
   let s = env.s in
   let body_type = body.ty in
   let bound = List.concat_map (fun (p, _) -> names p) params in
-  let taken = List.rev (free bound [] body) in
+  let taken = List.rev (free (Option.to_list itself @ bound) [] body) in
   let name = Printf.sprintf "%s, function in line %d #%d" env.name pos.line (fresh s) in
   let kind ty = kind_of (concrete env.vars ty) in
   let inside = layout (C.Raw :: List.map (fun (_, ty) -> kind ty) taken) in
@@ -568,7 +658,11 @@ and lambda env params (body : expr) pos =
       | (pattern, _) :: params, v :: own -> take env pattern (C.Var v) (fun env -> open_params env params own body)
       | _ -> body env
     in
-    let inner = { env with locals = Names.empty; name } in
+    let inner =
+      match itself with
+      | Some own -> { env with locals = Names.singleton own (C.Var self); name; itself = Some (own, name) }
+      | None -> { env with locals = Names.empty; name }
+    in
     let body = load 1 taken inner (fun env -> open_params env params own (fun env -> lower env body)) in
     { C.name; params = (self, C.Ref) :: List.map2 (fun v (_, ty) -> (v, kind ty)) own params; result = kind body_type; body }
   in
@@ -582,13 +676,18 @@ and call env pos id types arguments =
   | "Rune.codePoint", [ rune ] -> rune
   | "F64.from", [ n ] -> C.Op (C.FromInt, [ n ])
   | _ -> (
-      let f = Hashtbl.find env.s.program.functions id in
-      match f.body with
-      | Some _ -> C.Call (func env.s id types, arguments)
-      | None ->
-          (* Stands in place, no call. A stop names the line of the caller, unless that is in the library itself. *)
-          let pos = if pos.Syntax.file = "library" then f.at else pos in
-          bind_all env.s arguments (primitive env.s pos id types))
+      let s = env.s in
+      let f = Hashtbl.find s.program.functions id in
+      let go arguments =
+        match f.body with
+        | Some _ -> C.Call (func s id types, arguments)
+        | None ->
+            (* Stands in place, no call. A stop names the line of the caller, unless that is in the library itself. *)
+            let pos = if pos.Syntax.file = "library" then f.at else pos in
+            bind_all s arguments (primitive s pos id types)
+      in
+      if f.requires = [] then go arguments
+      else bind_all s arguments (fun values -> ignore_then s (C.Call (owed s f types, C.Str (place s pos) :: values)) (go values)))
 
 and division s pos id a b =
   bind_all s [ a; b ] (function
@@ -606,23 +705,60 @@ and division s pos id a b =
 and func s id types =
   let f = Hashtbl.find s.program.functions id in
   let name = named id types in
+  let result = kind_of (concrete (List.combine f.types types) f.result) in
+  match f.body with
+  | None -> made s f types name result (fun _ values -> primitive s f.at id types values)
+  | Some body ->
+      let inside name = made s f types name result (fun env _ -> lower env (whole f body)) in
+      if f.ensures = [] then inside name
+      else
+        (* Around the whole body, since a ? in it returns too. *)
+        made s f types name result (fun env values ->
+            bind s
+              (C.Call (inside ("the body of " ^ name), values))
+              (fun value ->
+                let one (patterns, (c : condition)) rest =
+                  let rec go env = function
+                    | pattern :: patterns -> fits env pattern value (C.Int 0L) (fun env -> go env patterns)
+                    | [] -> C.If (lower env c.test, C.Int 0L, broken env c (C.Str (place s c.test.pos)))
+                  in
+                  ignore_then s (go env patterns) rest
+                in
+                List.fold_right one f.ensures value))
+
+(* A function with the parameters of `f`. *)
+and made s f types name ?(more = []) result body =
   ask s name (fun () ->
       let vars = List.combine f.types types in
-      let kind ty = kind_of (concrete vars ty) in
-      let params = List.map (fun (_, ty) -> (fresh s, kind ty)) f.params in
+      let params = List.map (fun (_, ty) -> (fresh s, kind_of (concrete vars ty))) f.params in
       let values = List.map (fun (v, _) -> C.Var v) params in
-      let env = { s; vars; locals = Names.empty; name } in
-      let body =
-        match f.body with
-        | None -> primitive s f.at id types values
-        | Some body ->
-            let rec go env = function
-              | (pattern, _) :: rest, value :: values -> take env pattern value (fun env -> go env (rest, values))
-              | _ -> lower env body
-            in
-            go env (f.params, values)
+      let rec go env = function
+        | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
+        | _ -> body env values
       in
-      { C.name; params; result = kind f.result; body })
+      { C.name; params = more @ params; result; body = go { s; vars; locals = Names.empty; name; itself = None } (f.params, values) })
+
+(* A function that stops if the arguments break what `f` requires. It gets the place of the caller too. *)
+and owed s f types =
+  let at = fresh s in
+  let check env _ = List.fold_right (fun (c : condition) rest -> C.If (lower env c.test, rest, broken env c (C.Var at))) f.requires (C.Int 0L) in
+  made s f types ("what is owed to " ^ named f.id types) ~more:[ (at, C.Ref) ] C.Raw check
+
+(* The same words as in the evaluator. *)
+and broken env (c : condition) at =
+  let s = env.s in
+  let one i (name, (e : expr)) =
+    let ty = concrete env.vars e.ty in
+    bind s (lower env e) (fun value ->
+        let size, what =
+          match ty with
+          | Con ("Array", _) -> (C.Length value, "items")
+          | Con ("String", _) -> (library s "String.length" [] [ value ], "characters")
+          | _ -> (C.Int 0L, "")
+        in
+        join [ C.Str ((if i = 0 then ", but " else ", ") ^ name ^ " = "); library s "String.shortened" [] [ show s ty value; size; C.Str what ] ])
+  in
+  C.Runtime ("stop", [ join ((at :: [ C.Str c.words ]) @ List.mapi one c.shown) ])
 
 and primitive s pos id types arguments =
   match (id, arguments, types) with
@@ -691,7 +827,7 @@ let run program =
 (* The same words as in the evaluator. *)
 let tests program =
   let s = start program in
-  let env name = { s; vars = []; locals = Names.empty; name } in
+  let env name = { s; vars = []; locals = Names.empty; name; itself = None } in
   let fail pieces = C.Runtime ("testFail", [ join pieces ]) in
   let nothing = C.Int 0L in
   let rec statements env = function

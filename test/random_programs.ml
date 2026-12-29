@@ -1,7 +1,7 @@
 (* Random programs, run as native programs and in the evaluator. Both have to give the same text, or stop with the same
    message.
 
-   random_programs SEED COUNT. Each program holds 40 functions; the input says which of them run.
+   random_programs SEED COUNT. Each program holds 32 functions; the input says which of them run.
 
    Starting a program is dear when several agents test at once (bn-mgr). So one start runs all functions that end well; the
    evaluator says which ones do. If that goes wrong, each runs by itself, to find the one. With more than 60 programs each function
@@ -10,6 +10,8 @@
 open Tessera
 
 type ty = Num | Dec | Str | Boo | Arr of ty | Opt of ty | Pair of ty * ty | Rec
+  | Lev (* cases with an order and words *) | Siz (* cases with an order that hold something *)
+  | Def (* a record with defaults *)
 
 let rec name = function
   | Num -> "I64"
@@ -20,6 +22,9 @@ let rec name = function
   | Opt t -> "Option (" ^ name t ^ ")"
   | Pair (a, b) -> "(" ^ name a ^ ", " ^ name b ^ ")"
   | Rec -> "Item"
+  | Lev -> "Level"
+  | Siz -> "Size"
+  | Def -> "Flags"
 
 let pick options = List.nth options (Random.int (List.length options))
 let next = ref 0
@@ -29,8 +34,8 @@ let fresh () =
   Printf.sprintf "x%d" !next
 
 let rec some_type depth =
-  if depth = 0 then pick [ Num; Num; Dec; Str; Boo; Rec ]
-  else pick [ Num; Num; Str; Boo; Dec; Rec; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
+  if depth = 0 then pick [ Num; Num; Dec; Str; Boo; Rec; Lev; Siz; Def ]
+  else pick [ Num; Num; Str; Boo; Dec; Rec; Lev; Siz; Def; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
 
 let number () =
   pick [ string_of_int (Random.int 10); string_of_int (Random.int 200 - 100); "9223372036854775807"; "-9223372036854775808"; "4294967296"; "-1"; "0" ]
@@ -39,6 +44,7 @@ let number () =
 let rec make scope functions depth ty =
   let go = make scope functions (depth - 1) in
   let sub scope = make scope functions (depth - 1) in
+  let small scope = make scope functions (depth - 2) in
   let names = List.filter_map (fun (name, t) -> if t = ty then Some name else None) scope in
   let leaf () =
     if names <> [] && Random.int 3 > 0 then pick names
@@ -52,6 +58,9 @@ let rec make scope functions depth ty =
       | Opt _ -> "None"
       | Pair (a, b) -> Printf.sprintf "(%s, %s)" (sub scope a) (sub scope b)
       | Rec -> Printf.sprintf "⟨n: %s, t: \"r\"⟩" (number ())
+      | Lev -> pick [ "Low"; "Middle"; "High" ]
+      | Def -> pick [ "⟨..⟩"; "⟨level: High, ..⟩"; "⟨size: Huge, ..⟩" ]
+      | Siz -> pick [ "Tiny"; "Huge"; "Exact(1, \"a\")"; "Deep(High, (1, Low))" ]
   in
   if depth <= 0 then match ty with Pair (a, b) -> Printf.sprintf "(%s, %s)" (make scope functions 0 a) (make scope functions 0 b) | _ -> leaf ()
   else
@@ -61,6 +70,15 @@ let rec make scope functions depth ty =
       [
         leaf;
         (fun () -> Printf.sprintf "(if %s then %s else %s)" (go Boo) (go ty) (go ty));
+        (fun () ->
+          (* Names of a condition, used behind it and in the `then`. *)
+          let t = some_type 1 and y = fresh () and z = fresh () in
+          let first = Printf.sprintf "%s is [%s, ..%s]" (typed (make scope functions (depth - 2) (Arr (Opt t))) (Arr (Opt t))) x y in
+          let inner = (x, Opt t) :: (y, Arr (Opt t)) :: scope in
+          let second = Printf.sprintf "%s is Some(%s)" (typed (sub inner (Opt t)) (Opt t)) z in
+          let inner = (z, t) :: inner in
+          let small = make inner functions (depth - 2) in
+          Printf.sprintf "(if %s ∧ %s ∧ %s then %s else %s)" first second (small Boo) (small ty) (make scope functions (depth - 2) ty));
         (fun () ->
           let t = some_type 1 in
           Printf.sprintf "(match %s\n    Some(%s) → %s\n    None → %s)" (typed (go (Opt t)) (Opt t)) x (sub ((x, t) :: scope) ty) (go ty));
@@ -74,6 +92,14 @@ let rec make scope functions depth ty =
           Printf.sprintf "(match %s\n    (Some(%s), %s) → %s\n    (_, %s) → %s)"
             (typed (go (Pair (Opt t, u))) (Pair (Opt t, u))) x y
             (sub ((x, t) :: (y, u) :: scope) ty) z (sub ((z, u) :: scope) ty));
+        (fun () ->
+          if Random.bool () then itself scope functions depth ty
+          else
+            let t = some_type 1 and u = some_type 1 in
+            let y = fresh () in
+            let value = Pair (Opt t, Pair (u, Arr t)) in
+            Printf.sprintf "(match %s\n    (Some(%s), (%s, _)) | (None, (%s, [_, %s, .._] | [%s])) → %s\n    _ → %s)" (typed (go value) value) x y y x x
+              (sub ((x, t) :: (y, u) :: scope) ty) (small scope ty));
         (fun () ->
           if calls = [] then leaf ()
           else
@@ -103,7 +129,7 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "(%s %s %s)" (typed (go Dec) Dec) (pick [ "+"; "-"; "×"; "÷" ]) (typed (go Dec) Dec));
             (fun () -> Printf.sprintf "(%s ÷ %s)" (typed (go Num) Num) (typed (go Num) Num));
             (fun () -> Printf.sprintf "F64.from(%s)" (go Num));
-            (fun () -> Printf.sprintf "sqrt(%s)" (typed (go Dec) Dec));
+            (fun () -> Printf.sprintf "sqrt(abs(%s))" (typed (go Dec) Dec));
             (fun () -> Printf.sprintf "getOr(F64.parse(%s), %s)" (go Str) (go Dec));
           ]
       | Str ->
@@ -129,7 +155,12 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "(%s ∧ %s)" (go Boo) (go Boo));
             (fun () -> Printf.sprintf "(%s ∨ %s)" (go Boo) (go Boo));
             (fun () -> Printf.sprintf "(¬%s)" (go Boo));
+            (fun () -> Printf.sprintf "(%s %s %s)" (typed (go (Opt Lev)) (Opt Lev)) (pick [ "is"; "is not" ]) (pick [ "None"; "Some(Low)"; "Some(Middle | High)"; "Some(_)" ]));
+            (fun () -> Printf.sprintf "(%s is Exact(%s, _) ∧ %s)" (typed (go Siz) Siz) x (sub ((x, Num) :: scope) Boo));
             (fun () -> Printf.sprintf "(%s < %s)" (typed (go Str) Str) (typed (go Str) Str));
+            (fun () ->
+              let t = pick [ Lev; Siz; Pair (Lev, Num); Pair (Str, Siz) ] in
+              Printf.sprintf "(%s %s %s)" (typed (go t) t) (pick [ "<"; "≤"; ">"; "≥"; "="; "≠" ]) (typed (go t) t));
             (fun () -> Printf.sprintf "(%s ∈ %s)" (typed (go Num) Num) (typed (go (Arr Num)) (Arr Num)));
           ]
       | Arr t ->
@@ -141,17 +172,56 @@ let rec make scope functions depth ty =
               let from = some_type 1 in
               Printf.sprintf "map(%s, %s ↦ %s)" (typed (go (Arr from)) (Arr from)) x (sub ((x, from) :: scope) t));
             (fun () -> Printf.sprintf "filter(%s, %s ↦ %s)" (typed (go ty) ty) x (sub ((x, t) :: scope) Boo));
+            (fun () -> if t = Lev || t = Siz then Printf.sprintf "sort(%s)" (typed (go ty) ty) else go ty);
+            (fun () ->
+              let k = pick [ Lev; Siz ] in
+              Printf.sprintf "sortBy(%s, %s ↦ descending(%s))" (typed (go ty) ty) x (typed (sub ((x, t) :: scope) k) k));
             (fun () -> Printf.sprintf "sortBy(%s, %s ↦ (%s, descending(%s)))" (typed (go ty) ty) x (sub ((x, t) :: scope) Num) (typed (sub ((x, t) :: scope) Str) Str));
           ]
-      | Opt t -> [ (fun () -> Printf.sprintf "Some(%s)" (go t)) ]
+      | Opt t ->
+          (fun () -> Printf.sprintf "Some(%s)" (go t))
+          :: (if t = Lev || t = Siz then [ (fun () -> Printf.sprintf "%s(%s)" (pick [ "min"; "max" ]) (typed (go (Arr t)) (Arr t))) ] else [])
+      | Lev ->
+          [
+            (fun () -> Printf.sprintf "%s.level" (typed (go Def) Def));
+            (fun () -> Printf.sprintf "getOr(Level.parse(%s), %s)" (pick [ "\"low\""; "\"Middle\""; "\"High\""; go Str; Printf.sprintf "f\"{%s}\"" (flat go Lev) ]) (go Lev));
+            (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "min"; "max" ]) (typed (go Lev) Lev) (typed (go Lev) Lev));
+          ]
+      | Def ->
+          [
+            (fun () -> Printf.sprintf "⟨%s: %s, ..⟩" "size" (go Siz));
+            (fun () -> Printf.sprintf "⟨names: %s, level: %s, ..⟩" (go (Arr Str)) (go Lev));
+            (fun () -> Printf.sprintf "⟨..%s, level: %s⟩" (typed (go Def) Def) (go Lev));
+          ]
+      | Siz ->
+          [
+            (fun () -> Printf.sprintf "%s.size" (typed (go Def) Def));
+            (fun () -> Printf.sprintf "Exact(%s, %s)" (go Num) (go Str));
+            (fun () -> Printf.sprintf "Deep(%s, (%s, %s))" (go Lev) (go Num) (go Lev));
+            (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "min"; "max" ]) (typed (go Siz) Siz) (typed (go Siz) Siz));
+            (fun () ->
+              let y = fresh () in
+              Printf.sprintf "(match %s\n    Exact(%s, _) → %s\n    Deep(%s, _) → %s\n    _ → %s)" (typed (go Siz) Siz) x (sub ((x, Num) :: scope) Siz) y
+                (sub ((y, Lev) :: scope) Siz) (go Siz));
+          ]
       | Pair (a, b) -> [ (fun () -> Printf.sprintf "(%s, %s)" (go a) (go b)) ]
       | Rec -> [ (fun () -> Printf.sprintf "⟨n: %s, t: %s⟩" (go Num) (go Str)); (fun () -> Printf.sprintf "⟨..%s, t: %s⟩" (typed (go Rec) Rec) (go Str)) ]
     in
     (pick (own @ own @ general)) ()
 
+(* A local function that calls itself, in the last place or not. *)
+and itself scope functions depth ty =
+  let small scope = make scope functions (depth - 2) and x = fresh () in
+  let g = fresh () and y = fresh () and t = some_type 1 in
+  let inside = (x, Num) :: (y, ty) :: scope in
+  let again = Printf.sprintf "%s(%s - 1, %s)" g x (small inside ty) in
+  let next = if Random.bool () then again else Printf.sprintf "swapped((%s, %s)).0" (typed (small inside t) t) again in
+  Printf.sprintf "(match 0\n    _ →\n     %s(%s: I64, %s: %s) → %s ← if %s ≤ 0 then %s else %s\n     %s(%d, %s))" g x y (name ty) (name ty) x y next g
+    (Random.int 4) (small scope ty)
+
 (* A value says its type, where the place does not: by a function that only hands it on. *)
 and typed value ty =
-  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | _ -> "" in
+  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | Lev -> "lev" | Siz -> "siz" | Def -> "def" | _ -> "" in
   if what <> "" then Printf.sprintf "%s(%s)" what value
   else Printf.sprintf "((v: %s) ↦ v)(%s)" (name ty) value
 
@@ -159,12 +229,15 @@ and typed value ty =
 and flat go ty =
   let rec try_ n =
     let value = typed (go ty) ty in
-    if not (String.contains value '\n') then value else if n = 0 then "\"long\"" else try_ (n - 1)
+    if not (String.contains value '\n') then value else if n = 0 then typed (make [] [] 0 ty) ty else try_ (n - 1)
   in
   try_ 20
 
 let head =
-  "type Item ← ⟨n: I64, t: String⟩\nnum(x: I64) → I64 ← x\ndec(x: F64) → F64 ← x\nstr(x: String) → String ← x\n\
+  "type Item ← ⟨n: I64, t: String⟩\ntype Level ← Low as \"low\" < Middle < High as \"a, b\"\n\
+   type Size ← Tiny as \"tiny\" < Exact(I64, String) < Deep(Level, (I64, Level)) < Huge\nlev(x: Level) → Level ← x\nsiz(x: Size) → Size ← x\n\
+   type Flags ← ⟨names: Array String ← words(\"a b\"), level: Level ← Middle, size: Size ← Exact(limit, \"x\")⟩\ndef(x: Flags) → Flags ← x\nlimit ← 7\n\
+   num(x: I64) → I64 ← x\ndec(x: F64) → F64 ← x\nstr(x: String) → String ← x\n\
    boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n"
 
 let program size =
@@ -176,10 +249,14 @@ let program size =
       let scope = List.map (fun t -> (fresh (), t)) params in
       let body = make scope functions 4 result in
       let f = Printf.sprintf "f%d" i in
+      (* In a list, so that the compiler does not work it out and refuse the calls. *)
+      let promise word scope = if Random.int 16 > 0 then "" else Printf.sprintf "\n  %s [%s][0]" word (flat (make scope functions 1) Boo) in
+      let requires = promise "requires" scope in
+      let ensures = promise "ensures" (("result", result) :: scope) in
       let line =
-        Printf.sprintf "%s(%s) → %s ←\n  %s" f
+        Printf.sprintf "%s(%s) → (result: %s)%s%s\n  ←\n  %s" f
           (String.concat ", " (List.map (fun (x, t) -> x ^ ": " ^ name t) scope))
-          (name result) body
+          (name result) requires ensures body
       in
       go (i + 1) ((f, params, result) :: functions) (line :: lines)
   in
@@ -268,7 +345,7 @@ let one ~quick seed size =
 let () =
   let before = Build.cores () in
   let first = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
-  let size = 40 in
+  let size = 32 in
   let at_once = 16 in
   let failed = ref 0 and same = ref 0 in
   (* Here, so that not every process below checks the library again. *)

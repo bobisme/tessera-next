@@ -26,7 +26,7 @@ let rec mentions (e : T.expr) =
   | Global (id, _) -> [ (id, e.pos) ]
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Constant _ -> []
   | Join es | Case (_, es) | Product es -> all es
-  | Show a | Part (a, _) | Lambda (_, a) | Negative a | ToFloat a | Try a -> mentions a
+  | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> mentions a
   | Array items -> List.concat_map (function T.One a | T.Spread a -> mentions a) items
   | Index (a, b) | Let (_, a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> all [ a; b ]
   | Call (f, es) -> all (f :: es)
@@ -90,7 +90,11 @@ let check_effects (functions : (string, T.func) Hashtbl.t) definitions constants
     | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short pos id) (list (find id).uses) why
     | None -> ()
   in
-  List.iter (nowhere "a constant is only a value; write a function") constants;
+  List.iter (fun (id, _) -> List.iter (nowhere "a condition in a signature has no effects") (T.conditions (find id))) definitions;
+  List.iter
+    (fun (name, value) ->
+      nowhere (if is_default name then "a default is a fixed value; give this field its value where the record is made" else "a constant is only a value; write a function") value)
+    constants;
   let in_test = nowhere "in a test this is not built yet" in
   let statement = function T.Assert (e, _) | T.Bind (_, e) -> in_test e in
   List.iter

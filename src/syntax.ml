@@ -58,15 +58,17 @@ and expr_desc =
   | Index of expr * expr
   | Array of item list
   | Tuple of expr list
-  | Record of expr option * (string * expr) list
+  | Record of base * (string * expr) list
   | Lambda of param list * expr
   | If of expr * expr * expr
   | Match of expr * arm list
   | Let of binding * expr
   | Line of expr * expr (* io.print("...")? on a line of its own, and what follows *)
+  | For of pattern * expr * expr (* for name in names, and its lines, which end with a Unit; stands only as a Line *)
   | Arithmetic of arithmetic * expr * expr
   | Compare of expr * (compare * expr) list (* 1 ≤ n ≤ 9 *)
   | In of expr * expr
+  | Is of expr * pattern
   | And of expr * expr
   | Or of expr * expr
   | Not of expr
@@ -74,13 +76,26 @@ and expr_desc =
   | Try of expr
   | Primitive (* a lone ?, in the library only: the runtime has it *)
 
+(* What a record written out begins with, or ends with: nothing, ⟨..old, n: 1⟩, ⟨n: 1, ..⟩ *)
+and base = New | Old of expr | Defaults
+
 and piece = Letters of string | Value of expr
 and item = One of expr | Spread of expr
 and param = { name : pattern; ptype : typ option }
 and arm = { pattern : pattern; guard : expr option; body : expr }
 and binding = { target : pattern; annotation : typ option; value : expr }
 
-type variants = { case : string; parts : typ list; cpos : pos }
+(* A condition in a signature, and how it is written: `0 ≤ n`. *)
+type condition = { test : expr; words : string }
+
+type promises = {
+  requires : condition list;
+  validates : (condition * expr) list; (* and the error *)
+  ensures : condition list;
+  results : (string * pos * typ) list; (* names in the type of the result, each with the very part of it that has this name *)
+}
+
+type variants = { case : string; parts : typ list; word : string option (* Open as "open" *); cpos : pos }
 
 type definition =
   | Function of {
@@ -89,13 +104,14 @@ type definition =
       result : typ;
       where : (string * typ) list; (* Ord a *)
       uses : (string * pos) list; (* fs.read *)
+      promises : promises;
       body : expr;
       pub : bool; (* other files may use it; in the library: programs *)
       pos : pos;
     }
   | Constant of { name : string; annotation : typ option; value : expr; pub : bool; pos : pos }
-  | RecordType of { name : string; params : string list; fields : (string * typ) list; pub : bool; pos : pos }
-  | CaseType of { name : string; params : string list; cases : variants list; pub : bool; pos : pos }
+  | RecordType of { name : string; params : string list; fields : (string * typ) list; defaults : (string * expr) list; pub : bool; pos : pos }
+  | CaseType of { name : string; params : string list; cases : variants list; ordered : bool (* < between them *); pub : bool; pos : pos }
   | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pub : bool; pos : pos }
   | Alias of { name : string; params : string list; target : typ; pub : bool; pos : pos }
   | RowTest of { name : string; rows : row list; pos : pos }

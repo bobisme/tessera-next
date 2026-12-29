@@ -1,0 +1,52 @@
+== a local function without types cannot call itself
+f(n: I64) → I64 ←
+  go ← i ↦ if i = 0 then 0 else go(i - 1)
+  go(n)
+-- 2:33: to call itself, go has to state its types, as in go(n: I64) → I64 ← …
+
+== nor hand itself on
+f(n: I64) → Array I64 ←
+  go ← i ↦ map([i], go)
+  go(n)
+-- 2:21: to call itself, go has to state its types, as in go(n: I64) → I64 ← …
+
+== two local functions that call each other
+f(n: I64) → Bool ←
+  even(i: I64) → Bool ← if i = 0 then true else odd(i - 1)
+  odd(i: I64) → Bool ← if i = 0 then false else even(i - 1)
+  even(n)
+-- 2:49: there is no function odd
+
+== the types of a call of itself
+f(n: I64) → I64 ←
+  go(i: I64) → I64 ← if i = 0 then 0 else go("a")
+  go(n)
+-- 2:46: expected I64, got String
+
+== a parameter cannot have the name of its function
+f(n: I64) → I64 ←
+  go(go: I64) → I64 ← go
+  go(n)
+-- 2:6: go already has a value here; take another name
+
+== a value cannot use itself
+f(n: I64) → I64 ←
+  x: I64 ← x + n
+  x
+-- 2:12: there is no value x
+
+== what a local function that calls itself does counts for the one around it
+use std.io
+f(n: I64) → Result Unit IOError ←
+  go(i: I64) → Result Unit IOError ←
+    io.print("a")?
+    if i = 0 then Ok(()) else go(i - 1)
+  go(n)
+-- 4:5: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+
+== a local function without types, and another function with its name
+go(n: I64) → I64 ← 1000 + n
+f(n: I64) → I64 ←
+  go ← (i: I64) ↦ if i = 0 then 0 else go(i - 1)
+  go(n)
+-- 3:40: to call itself, go has to state its types, as in go(n: I64) → I64 ← …

@@ -23,8 +23,10 @@ and desc =
   | Index of expr * expr
   | Call of expr * expr list
   | Lambda of (pattern * ty) list * expr
+  | Itself of string * expr (* a local function that can call itself: its name in there, and the Lambda *)
   | If of expr * expr * expr
   | Match of expr * arm list
+  | Is of expr * pattern (* binds the names of the pattern where it is true: see Lower.bound_by *)
   | Let of pattern * expr * expr
   | Arithmetic of Syntax.arithmetic * expr * expr
   | Compare of Syntax.compare * expr * expr
@@ -47,15 +49,41 @@ and pattern_desc =
   | PRange of int64 * int64
   | POr of pattern list
 
+(* `words`: take requires 0 ≤ n. `shown`: the names in it, for a message. *)
+type condition = { test : expr; words : string; shown : (string * expr) list }
+
 type func = {
   id : string; (* parseLine, Array.map, .descending for a library function without a type *)
   types : string list; (* its type parameters *)
   params : (pattern * ty) list;
   result : ty;
   uses : string list; (* its effects: fs.read *)
+  requires : condition list; (* the caller checks them *)
+  validates : (expr * expr) list; (* a condition, and the Err if it is false *)
+  ensures : (pattern list * condition) list; (* only for results that all these patterns fit; they give the names *)
   body : expr option; (* None: the runtime has it *)
   at : Syntax.pos;
 }
+
+(* The body, behind what the function validates. *)
+let whole f body =
+  List.fold_right (fun (test, bad) rest -> { rest with e = If (test, rest, bad) }) f.validates body
+
+(* What stands directly in an expression. *)
+let children e =
+  match e.e with
+  | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _ -> []
+  | Join all | Case (_, all) | Product all -> all
+  | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> [ a ]
+  | Array items -> List.map (function One a | Spread a -> a) items
+  | Index (a, b) | Let (_, a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> [ a; b ]
+  | Call (f, all) -> f :: all
+  | If (a, b, c) -> [ a; b; c ]
+  | Match (a, arms) -> a :: List.concat_map (fun (arm : arm) -> Option.to_list arm.guard @ [ arm.body ]) arms
+
+(* All expressions in the signature of a function. They have no effects. *)
+let conditions f =
+  List.map (fun c -> c.test) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures
 
 type statement =
   | Assert of expr * Syntax.pos
@@ -73,3 +101,9 @@ type program = {
   tests : test list;
   file : string; (* the one that the compiler was given, as in the positions *)
 }
+
+(* A type of the library whose text is not that of its parts has a function for it: WordError.shown. *)
+let own_text program ty =
+  match look ty with
+  | Con (name, []) when Hashtbl.mem program.functions (name ^ ".shown") -> Some (name ^ ".shown")
+  | _ -> None

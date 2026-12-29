@@ -1,0 +1,53 @@
+== a lone name behind is
+limit ← 5
+f(x: I64) → Bool ← x is limit
+g(x: I64) → Bool ← x is not other
+-- 2:25: behind 'is' stands a pattern such as Some(_); to compare with a value, write = limit
+
+== a lone name behind is not
+f(x: I64) → Bool ← x is not other
+-- 1:29: behind 'is' stands a pattern such as Some(_); to compare with a value, write ≠ other
+
+== everything fits
+f(x: I64) → Bool ← x is _
+-- 1:25: _ fits everything, so this asks nothing
+
+== is not binds no names
+f(x: Option I64) → I64 ← if x is not Some(n) then 0 else n
+-- 1:38: 'is not' binds no names, since the pattern does not fit then; write _
+
+== a name that exists already
+limit ← 5
+f(x: Option I64) → Bool ← x is Some(limit)
+g(x: Option I64) → Bool ← x is Some(x) ∧ x > 1
+h(x: Option I64, y: Option I64) → Bool ← x is Some(n) ∧ y is Some(n)
+-- 2:37: limit is a constant. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
+-- 3:37: x already has a value here. A name in a pattern is a new one; to compare, write 'if ... = x' behind it
+-- 4:67: n already has a value here. A name in a pattern is a new one; to compare, write 'if ... = n' behind it
+
+== the names are only there where the test has succeeded
+f(x: Option I64) → I64 ← if x is Some(n) then 1 else n
+g(x: Option I64) → Bool ← x is Some(n) ∨ n > 1
+h(x: Option I64) → I64 ← if ¬(x is Some(n)) then n else 1
+i(x: Option I64) → Bool ← (x is Some(n) ∨ true) ∧ n > 1
+j(x: Option I64) → Bool ← n > 1 ∧ x is Some(n)
+k(x: Option I64) → I64 ← match 1
+  1 if x is Some(n) → n
+  _ → n
+-- 1:54: there is no value n
+-- 2:42: there is no value n
+-- 3:50: there is no value n
+-- 4:51: there is no value n
+-- 5:27: there is no value n
+-- 8:7: there is no value n
+
+== a pattern of another type
+f(x: Option I64) → Bool ← x is Ok(_)
+g(x: Option I64) → Bool ← x is Some("a")
+-- 1:32: expected Option I64, got Result _ _; write toOption(…)
+-- 2:37: expected I64, got String
+
+== an effect in what is asked
+use std.io
+f(x: String) → Bool ← io.print(x) is Ok(_)
+-- 2:23: io.print uses stdout, so f does too; its signature needs 'uses stdout'

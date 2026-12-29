@@ -29,7 +29,7 @@ let library =
     }
   in
   List.iter
-    (fun (name, n) -> Hashtbl.replace world.table name { params = List.init n (fun _ -> "a"); shape = Basic })
+    (fun (name, n) -> Hashtbl.replace world.table name (declared (List.init n (fun _ -> "a")) Basic))
     basic;
   let functions = Hashtbl.create 64 in
   let library = Parser.program ~library:true "library" Prelude_text.text in
@@ -109,6 +109,8 @@ let program ?(helpers = false) ~file sources =
   in
   if !mistakes = [] then (
     let uses = List.concat_map (fun (world, definitions) -> uses_of world ~library:false definitions) all in
-    mistakes := List.rev (check_effects functions uses (List.of_seq (Hashtbl.to_seq_values shared.done_constants)) tests));
+    let constants = List.of_seq (Hashtbl.to_seq shared.done_constants) in
+    let broken = Promises.check functions shared.done_constants (List.map fst uses) (List.map snd constants) tests in
+    mistakes := List.rev (List.sort compare (check_effects functions uses constants tests @ broken)));
   if !mistakes <> [] then Error (List.rev !mistakes)
   else Ok { T.types = shared.table; functions; constants = shared.done_constants; tests; file }

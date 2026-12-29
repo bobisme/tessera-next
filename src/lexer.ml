@@ -36,15 +36,17 @@ let is_lower c = (c >= 'a' && c <= 'z') || c = '_'
 let is_upper c = c >= 'A' && c <= 'Z'
 let is_name c = is_digit c || is_lower c || is_upper c
 
-type state = { file : string; text : string; mutable i : int; mutable line : int; mutable start : int (* of the line *) }
+type state = { file : string; text : string; mutable i : int; mutable line : int; mutable start : int (* of the line *);
+  mutable known : int; mutable col : int (* the column of a place on this line, to count on from there *) }
 
 (* Characters, not bytes, in front of this place on its line. *)
 let position s i =
-  let count = ref 1 in
-  for k = s.start to i - 1 do
-    if Char.code s.text.[k] land 0xC0 <> 0x80 then incr count
+  if i < s.known then (s.known <- s.start; s.col <- 1);
+  for k = s.known to i - 1 do
+    if Char.code s.text.[k] land 0xC0 <> 0x80 then s.col <- s.col + 1
   done;
-  { file = s.file; line = s.line; col = !count }
+  s.known <- i;
+  { file = s.file; line = s.line; col = s.col }
 
 let here s = position s s.i
 let peek s = if s.i < String.length s.text then s.text.[s.i] else '\000'
@@ -56,7 +58,9 @@ let looking_at s word =
 let new_line s =
   s.i <- s.i + 1;
   s.line <- s.line + 1;
-  s.start <- s.i
+  s.start <- s.i;
+  s.known <- s.i;
+  s.col <- 1
 
 let rune s =
   let d = String.get_utf_8_uchar s.text s.i in
@@ -168,12 +172,12 @@ and tokens s ~inside =
   let found = ref [] in
   let first = ref (not inside) in
   let depth = ref 0 in
-  let add ?(glued = false) at token =
+  let add ~glued at token =
     found := { token; at; first = !first; glued } :: !found;
     first := false
   in
   let rec go glued =
-    let at = here s in
+    let at = here s and add = add ~glued in
     match peek s with
     | '\000' when s.i >= String.length s.text ->
         if inside then error at "a value in this text has no closing }";
@@ -204,7 +208,7 @@ and tokens s ~inside =
     | '\'' ->
         let no_character () = error at "a character stands between two ', as in 'a'; a text between \"" in
         s.i <- s.i + 1;
-        if s.i >= String.length s.text then no_character ();
+        if s.i >= String.length s.text || peek s = '\n' then no_character ();
         let value = if peek s = '\\' then (s.i <- s.i + 1; escape s) else rune s in
         if peek s <> '\'' then no_character ();
         s.i <- s.i + 1;
@@ -212,7 +216,7 @@ and tokens s ~inside =
         go true
     | c when is_digit c ->
         let value = number s in
-        add ~glued at value;
+        add at value;
         go true
     | c when is_lower c || is_upper c ->
         let from = s.i in
@@ -229,13 +233,13 @@ and tokens s ~inside =
             s.i <- s.i + String.length written;
             if sign = "{" then incr depth;
             if sign = "}" then decr depth;
-            add ~glued at (SIGN sign);
+            add at (SIGN sign);
             go true)
   in
   go false;
   Array.of_list (List.rev !found)
 
-let read file text = tokens { file; text; i = 0; line = 1; start = 0 } ~inside:false
+let read file text = tokens { file; text; i = 0; line = 1; start = 0; known = 0; col = 1 } ~inside:false
 
 let describe = function
   | INT n -> Printf.sprintf "%Lu" n

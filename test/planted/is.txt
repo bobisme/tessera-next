@@ -1,0 +1,25 @@
+== the second condition counts for nothing
+src/lower.ml
+--   | If (a, b, { e = Bool false; _ }) when bound_by a <> [] || bound_by b <> [] -> holds env a other (fun env -> holds env b other body)
+++   | If (a, b, { e = Bool false; _ }) when bound_by a <> [] || bound_by b <> [] -> holds env a other (fun env -> if bound_by b = [] then body env else holds env b other body)
+
+== a function does not take the names of a condition along
+src/lower.ml
+--   | If (a, b, c) -> all (free (bound_by a @ bound) (free bound found a) b) [ c ]
+++   | If (a, b, c) -> all (free bound (free bound found a) b) [ c ]
+
+== is not is the same as is
+src/parser.ml
+--     if opposite then make at (Not asked) else asked)
+++     if opposite then asked else asked)
+
+== a name behind is may exist already
+src/expressions.ml
+--       let wanted, names = pattern env value.ty wanted in
+++       let wanted, names = pattern { env with locals = [] } value.ty wanted in
+
+== effects in what is asked are not seen
+src/effects.ml
+--   | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> mentions a
+++   | Is _ -> []
+++   | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a -> mentions a

@@ -1,27 +1,35 @@
 == take of a negative count
-main(input: String) → String ← f"{take([1, 2, 3], -1)}"
--- stopped: slice: 0 to -1 is not in an array of length 3
+few(n: I64) → Array I64 ←
+  take([1, 2, 3], n)
+main(input: String) → String ← f"{few(-1)}"
+-- stopped: line 2: take requires 0 ≤ n, but n = -1
 
 == drop of a negative count
-main(input: String) → String ← f"{drop([1, 2, 3], -1)}"
--- stopped: slice: -1 to 3 is not in an array of length 3
+few(n: I64) → Array I64 ←
+  drop([1, 2, 3], n)
+main(input: String) → String ← f"{few(-1)}"
+-- stopped: line 2: drop requires 0 ≤ n, but n = -1
 
 == takeLast of a negative count
-main(input: String) → String ← f"{takeLast([1, 2, 3], -1)}"
--- stopped: slice: 4 to 3 is not in an array of length 3
+few(n: I64) → Array I64 ←
+  takeLast([1, 2, 3], n)
+main(input: String) → String ← f"{few(-1)}"
+-- stopped: line 2: takeLast requires 0 ≤ n, but n = -1
 
 == dropLast of a negative count
-main(input: String) → String ← f"{dropLast([1, 2, 3], -1)}"
--- stopped: slice: 0 to 4 is not in an array of length 3
+few(n: I64) → Array I64 ←
+  dropLast([1, 2, 3], n)
+main(input: String) → String ← f"{few(-1)}"
+-- stopped: line 2: dropLast requires 0 ≤ n, but n = -1
 
 == chunks of width 0
-main(input: String) → String ← f"{chunks([1, 2, 3], 0)}"
--- stopped: a width of 0 is below 1
+main(input: String) → String ← f"{chunks([1, 2, 3], length(input))}"
+-- stopped: line 1: chunks requires 1 ≤ width, but width = 0
 
 == windows of a negative width, also of nothing
 none() → Array I64 ← []
-main(input: String) → String ← f"{windows(none(), -2)}"
--- stopped: a width of -2 is below 1
+main(input: String) → String ← f"{windows(none(), length(input) - 2)}"
+-- stopped: line 2: windows requires 1 ≤ width, but width = -2
 
 == characters behind the end of a text
 main(input: String) → String ← slice("aé日", 1, 4)

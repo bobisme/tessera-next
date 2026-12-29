@@ -13,6 +13,9 @@ open Records
 open Operators
 module T = Typed
 
+(* Was there a ? since somebody set this to false? Not one in a function further in. *)
+let tried = ref false
+
 (* Where one of several kinds of errors is wanted, each of them will do. *)
 let rec expr env want (e : expr) : T.expr =
   let passes = match e.e with If _ | Match _ | Let _ | Line _ -> true | _ -> false in
@@ -49,11 +52,7 @@ and plain_expr env want (e : expr) : T.expr =
       let piece = function Letters t -> { T.e = T.Text t; ty = string; pos = e.pos } | Value value -> text env value in
       is string (T.Join (List.map piece pieces))
   | Name name -> value env want e name
-  | Member (typ, name) -> (
-      let full = typ ^ "." ^ name in
-      match library_function env full with
-      | Some f -> as_value env want e.pos f
-      | None -> error e.pos "there is no %s" full)
+  | Member (typ, name) -> as_value env want e.pos (member env e.pos typ name)
   | Call (f, arguments) -> call env want e f arguments
   | Field ({ e = Name m; _ }, name) when is_module env m -> (
       match module_constant env e.pos m name with
@@ -105,12 +104,14 @@ and plain_expr env want (e : expr) : T.expr =
       expect e.pos want (Fun (types, result));
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) types params in
       let names = List.concat_map (fun ((_, names), _) -> names) params in
+      let before = !tried in
       let body = in_function (Some result) (fun () -> expr { (bind env names) with returns = Some result } result body) in
+      tried := before;
       make (Fun (types, result)) (T.Lambda (List.map (fun ((p, _), ty) -> (p, ty)) params, body))
   | If (test, yes, no) ->
-      let test = expr env bool test in
+      let test, names = asked env test in
       let open_ = is_unknown want in
-      let yes = expr env want yes in
+      let yes = expr (bind env names) want yes in
       let no = after env (if open_ then Some yes else None) want no in
       make want (T.If (test, yes, no))
   | Match (value, arms) ->
@@ -119,7 +120,8 @@ and plain_expr env want (e : expr) : T.expr =
       let arm (a : arm) =
         let pattern, names = pattern env ?free value.ty a.pattern in
         let env = bind env names in
-        { T.pattern; guard = Option.map (expr env bool) a.guard; body = expr env want a.body }
+        let guard, names = match a.guard with Some guard -> (fun (test, names) -> (Some test, names)) (asked env guard) | None -> (None, []) in
+        { T.pattern; guard; body = expr (bind env names) want a.body }
       in
       let arms = List.map arm arms in
       later env (fun () ->
@@ -137,14 +139,12 @@ and plain_expr env want (e : expr) : T.expr =
       | _ -> if not (unify line.ty unit) then error line.pos "nobody uses this value; only the last line of a block gives one");
       let body = expr env want body in
       make want (T.Let ({ T.p = T.PAny; pty = unit }, line, body))
+  | For (target, list, body) -> for_each env e target list body
   | Arithmetic (op, a, b) -> arithmetic env want e op a b
   | Negative value -> negative env want e value
   | Compare (first, rest) -> compare_chain env want e first rest
   | In (item, all) -> contains env want e item all
-  | And (a, b) ->
-      let a = expr env bool a in
-      let b = expr env bool b in
-      is bool (T.If (a, b, { b with T.e = T.Bool false }))
+  | And _ | Is _ -> is bool (fst (asked env e)).T.e
   | Or (a, b) ->
       let a = expr env bool a in
       let b = expr env bool b in
@@ -153,6 +153,7 @@ and plain_expr env want (e : expr) : T.expr =
   | Try _ when (match env.returns with Some returns -> (match look returns with Con ("Option", _) -> true | _ -> false) | None -> false) ->
       error e.pos "? in a function that returns an Option is not built yet; write match"
   | Try value -> (
+      tried := true;
       let bad = fresh () in
       let value = expr env (result want bad) value in
       match env.returns with
@@ -165,13 +166,72 @@ and plain_expr env want (e : expr) : T.expr =
           if not (unify returns (result (fresh ()) bad)) then
             (match look returns with
             | Con ("Result", [ _; wanted ]) when show wanted = show bad -> mismatch e.pos wanted bad
-            | _ -> error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show returns));
+            | _ -> error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show (Option.value !returns_now ~default:returns)));
           make want (T.Try value))
   | Primitive -> error e.pos "a lone ? is the whole body of a function"
 
+(* A condition, and the names that it binds if it is true. *)
+and asked env (e : expr) : T.expr * (string * (string * ty)) list =
+  match e.e with
+  | Is (value, wanted) ->
+      let value = expr env (fresh ()) value in
+      let wanted, names = pattern env value.ty wanted in
+      (make e bool (T.Is (value, wanted)), names)
+  | And (a, b) ->
+      let a, before = asked env a in
+      let b, names = asked (bind env before) b in
+      (make e bool (T.If (a, b, { b with T.e = T.Bool false })), names @ before)
+  | _ -> (expr env bool e, [])
+
+(* The lines of a for are a function that the library calls for each item. If there is a ? in them, that function returns the error,
+   and the ? around the whole hands it on. *)
+and for_each env (e : expr) target list body =
+  let list = expr env (fresh ()) list in
+  let item =
+    match look list.ty with
+    | Con ("Array", [ item ]) -> item
+    | _ ->
+        need_inside list;
+        error list.pos "for goes through an Array, not through %s" (show list.ty)
+  in
+  let target, names = sure env item target in
+  let own_result, bad =
+    match Option.map look env.returns with
+    | Some (Con ("Result", [ _; bad ])) -> (true, bad)
+    | Some (Unknown _) -> (true, fresh ())
+    | _ -> (false, unit)
+  in
+  let outcome = result unit bad in
+  let before = !tried in
+  tried := false;
+  let body = expr { (bind env names) with returns = (if own_result then Some outcome else env.returns) } unit body in
+  let tries = !tried in
+  tried := before || tries;
+  let make ty d = make e ty d in
+  let call id types result body =
+    let act = make (Fun ([ item ], result)) (T.Lambda ([ (target, item) ], body)) in
+    make result (T.Call (make (Fun ([ list.ty; act.ty ], result)) (T.Global (id, types)), [ list; act ]))
+  in
+  if not tries then call "Array.each" [ item ] unit body
+  else (
+    Option.iter (fun returns -> ignore (unify returns (result (fresh ()) bad))) env.returns;
+    let good = make outcome (T.Case (0, [ make unit T.Unit ])) in
+    make unit (T.Try (call "Array.tryEach" [ item; bad ] outcome (make outcome (T.Let ({ T.p = T.PAny; pty = unit }, body, good))))))
+
 and binding env (b : binding) =
   let ty = match b.annotation with Some typ -> resolve_in env typ | None -> fresh () in
-  let value = expr env ty b.value in
+  let value =
+    match (b.target.p, b.annotation, b.value.e) with
+    | PName name, Some _, Lambda (params, _) when List.for_all (fun (q : param) -> q.ptype <> None) params ->
+        let own = rename name in
+        let value = expr (bind env [ (name, (own, ty)) ]) ty b.value in
+        { value with e = T.Itself (own, value) }
+    | PName name, _, Lambda _ ->
+        let outer = !without_types in
+        without_types := name :: outer;
+        Fun.protect ~finally:(fun () -> without_types := outer) (fun () -> expr env ty b.value)
+    | _ -> expr env ty b.value
+  in
   (match b.target.p with PTuple _ | PRecord _ | PArray _ -> need_inside value | _ -> ());
   let target, names = sure env ty b.target in
   (target, value, names)

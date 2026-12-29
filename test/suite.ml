@@ -158,7 +158,33 @@ let stops_cases =
     ("item", "stopped: in numbers.tes, line 4: index 2 is out of bounds, the length is 2\n(code 101)");
     ("here", "stopped: line 5: index 5 is out of bounds, the length is 2\n(code 101)");
     ("large", "stopped: in numbers.tes, line 1: 9223372036854775807 + 9223372036854775807 does not fit into 64 bits\n(code 101)");
+    ("few", "stopped: line 7: few requires n < most, but n = 3, most = 3\n(code 101)");
+    ("handed on", "stopped: line 8: few requires n < most, but n = 9, most = 3\n(code 101)");
+    ("left", "stopped: in numbers.tes, line 11: left ensures it ≥ most, but it = -1, most = 3\n(code 101)");
     ("", "stopped: in numbers.tes, line 5: division by zero\n(code 101)");
+  ]
+
+(* The place is that of the caller for requires, and that of the condition for ensures. *)
+let promises_cases =
+  [
+    ("caller", "stopped: line 79: average requires ¬isEmpty(scores), but scores = []" ^ "\n(code 101)");
+    ("second condition", "stopped: line 81: several requires b > a, but b = 2, a = 3" ^ "\n(code 101)");
+    ("before validates", "stopped: line 82: small requires n > 3, but n = 0" ^ "\n(code 101)");
+    ("handed on", "stopped: line 86: half requires remainder(n, 2) = 0, but n = 3" ^ "\n(code 101)");
+    ("library handed on", "stopped: line 88: take requires 0 ≤ n, but n = -1" ^ "\n(code 101)");
+    ("behind an arrow", "stopped: line 91: take requires 0 ≤ n, but n = -1" ^ "\n(code 101)");
+    ("arguments first", "stopped: line 93: division by zero" ^ "\n(code 101)");
+    ("ensures", "stopped: line 25: rest ensures 0 ≤ left < stock, but left = -1, stock = 2" ^ "\n(code 101)");
+    ("in Ok", "stopped: line 29: above ensures it > 5, but it = 0" ^ "\n(code 101)");
+    ("in Err", "stopped: line 33: parsed ensures why ≠ NotANumber, but why = NotANumber" ^ "\n(code 101)");
+    ("further in", "stopped: line 39: inside ensures index < end, but index = 4, end = 3" ^ "\n(code 101)");
+    ("without a name", "stopped: line 44: unnamed ensures n < 0, but n = 0" ^ "\n(code 101)");
+    ("itself", "stopped: line 48: itself ensures it ≥ n, but it = 0, n = 1" ^ "\n(code 101)");
+    ("spelled", "stopped: line 100: spelled requires 1 ≤ n≤limit and share × 1.0 > 0.5 and not (f\"{n} \\\"{{\" = \"a\"), but n = 11, limit = 10, share = 0.5" ^ "\n(code 101)");
+    ("several lines", "stopped: line 101: lines3 requires (a > b ∨ b > 3), but a = 0, b = 2" ^ "\n(code 101)");
+    ("long", "stopped: line 102: long requires length(xs) = length(text), but xs = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, … (1000 items), text = \"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé… (200 characters)" ^ "\n(code 101)");
+    ("any type", "stopped: line 103: holding requires holds(x), but x = Some(\"a\")" ^ "\n(code 101)");
+    ("stops by itself", "stopped: line 72: index 0 is out of bounds, the length is 0" ^ "\n(code 101)");
   ]
 
 (* ---- words, files, printing and exit codes ---- *)
@@ -273,9 +299,27 @@ let words where path ?(words_files = words_files) words_cases ?(others = fun _ _
           compare ", native" mine;
           check (path ^ ", more runs") ~got:(all show (List.filteri (fun i _ -> i >= List.length words_cases) outcomes)) ~wanted:wanted_others)
 
+(* The lexer in Tessera on small pieces, against the one in OCaml. `./check tokens` compares far more. *)
+let compiler = "../programs/compiler/src/main.tes"
+
+let token_files =
+  List.mapi
+    (fun i text -> (Printf.sprintf "piece %d" i, text))
+    [
+      "a ← 2*x\nf\"n {a}\"\n"; "# only a comment"; " \r\n\n  é"; "x_1 A if ..=..<..//==!=<=>=<-->=>|->|";
+      "1 1_000 1.5 1..2 1.a 007 2e3 2.5E-3 1e400"; "9223372036854775808 9223372036854775807"; "9223372036854775809"; "1e+"; "0.1 4.9e-324 1e16 123456789012345680.0 1e-5";
+      "\"a\\n\\t\\r\\0\\\\\\\"\\'日\" 'a' '\\'' '\"' '\\\\'"; "\"a\n"; "\"\\x\""; "'ab'"; "'"; "'\\"; "'\n'"; "\"\000\""; "a \000"; "\tx";
+      "f\"a {{b}} {f\"{x} \"} {{ {[{1}, {2}]}\" {}}"; "f\"}\""; "f\"{a"; "f\"{a\n}\""; "f\"a"; "a +- 1"; "a &"; "2²"; "€"; "f\"{\t}\"";
+      "← → ⇒ ↦ ⟨ ⟩ ≠ ≤ ≥ × ÷ ∧ ∨ ¬ ∈ ∉ ( ) [ ] { } , : . + - * / = < > | ? if then else match for in is with and or not true false assert";
+    ]
+
+let compiler_cases =
+  ([], "usage: tokens FILE\n(code 2)") :: ([ "nothing" ], "reading nothing: NotFound\n(code 1)")
+  :: List.map (fun (name, text) -> ([ name ], show (Tokens.of_text text))) token_files
+
 let programs_with_words () =
   let where = Filename.temp_dir "tessera-words" "" in
-  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) (words_files @ stock_files);
+  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) (words_files @ stock_files @ token_files);
   Unix.chmod (Filename.concat where "locked") 0;
   (* Words that nobody takes, a full disk, a closed pipe. *)
   let others base plain =
@@ -289,9 +333,17 @@ let programs_with_words () =
   in
   words where "words.tes" words_cases ~others
     "this program takes no words, but got \"a \\\"b\\\"\\n\"\n(code 2)\nDiskFull\n(code 1)\n3\n2\n(code 0)\nClosed\ncode 1\n(code 0)";
+  words where "loops.tes"
+    [
+      ([], "(code 0)");
+      ([ "plain"; "tea"; "b" ], "tea\n  e\n  a\nb\n2 in plain\n(code 0)");
+      ([ "loud"; "a"; "stop"; "b" ], "a!\n  a\nstopped at 1\n(code 1)");
+      ([ "Loud"; "a" ], "\"Loud\" is none of plain, loud\n(code 2)");
+    ] "";
   words where "never_fails.tes" [ ([], "a\n(code 0)") ] "";
   words where "../programs/scores/program.tes" scores_cases "";
   words where stock ~words_files:stock_files stock_cases "";
+  words where compiler ~words_files:token_files compiler_cases "";
   fun () -> remove where
 
 let table rows = String.concat "\n" ("bird    total   mean" :: rows) ^ "(code 0)"
@@ -609,7 +661,9 @@ let () =
   good_file "files/own.tes";
   test_file "files/failing.tes" ~wanted:failing_files;
   good_file stock ~others:stock_others;
+  good_file compiler ~others:[ "lexer.tes" ];
   run_file "files/stops.tes" stops_cases;
+  run_file "files/promises.tes" promises_cases;
   run_file "../programs/birds/program.tes" birds_cases;
   let remove_files = programs_with_words () in
   collect ();

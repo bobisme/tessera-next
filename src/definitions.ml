@@ -45,21 +45,131 @@ let statements env body =
   finish env;
   List.rev found
 
+(* ---- what a function promises ---- *)
+
+(* The names of values from outside that an expression mentions, each once: parameters, names of the result, constants. *)
+let mentioned env test =
+  let rec go found (e : T.expr) =
+    let found =
+      match e.e with
+      | T.Local own -> (
+          match List.find_opt (fun (_, (other, _)) -> other = own) env.locals with
+          | Some (name, _) when not (List.mem_assoc name found) -> (name, e) :: found
+          | _ -> found)
+      | T.Constant key when not (List.mem_assoc (plain key) found) -> (plain key, e) :: found
+      | _ -> found
+    in
+    List.fold_left go found (T.children e)
+  in
+  List.rev (go [] test)
+
+(* `said`: take requires *)
+let condition env said (c : condition) =
+  let test = in_function None (fun () -> expr { env with returns = None } bool c.test) in
+  let is_value (_, (e : T.expr)) = match look e.ty with Fun _ -> false | _ -> true in
+  { T.test; words = said ^ " " ^ c.words; shown = List.filter is_value (mentioned env test) }
+
+(* The pattern that takes the part `named` out of a result of type `ty`, which is written as `typ`; `leaf` makes that of the part. *)
+let rec around env (typ : typ) named ty leaf =
+  if typ == named then Some (leaf ty)
+  else
+    let make p = Some { T.p; pty = ty } in
+    match (typ.t, look ty) with
+    | TTuple parts, Tuple types ->
+        let found = List.map2 (fun part ty -> around env part named ty leaf) parts types in
+        let other ty = { T.p = T.PAny; pty = ty } in
+        if List.for_all Option.is_none found then None
+        else make (T.PProduct (List.map2 (fun ty part -> Option.value part ~default:(other ty)) types found))
+    | TName (name, parts), Con (head, types) when name = head && List.mem name [ "Option"; "Result" ] ->
+        let one (i, inside) =
+          let case = if name = "Option" then "Some" else if i = 0 then "Ok" else "Err" in
+          make (T.PCase ((Hashtbl.find env.world.library.cases case).tag, [ inside ]))
+        in
+        Option.bind (List.find_mapi (fun i (part, ty) -> Option.map (fun inside -> (i, inside)) (around env part named ty leaf)) (List.combine parts types)) one
+    | _ -> None
+
+(* The names in the type of a result: for each its pattern, and what `bind` needs. *)
+let names_of_result env typ ty names =
+  let rec twice = function
+    | (name, _, _) :: rest -> (match List.find_opt (fun (other, _, _) -> other = name) rest with Some (_, pos, _) -> error pos "the name %s stands twice" name | None -> twice rest)
+    | [] -> ()
+  in
+  twice names;
+  let one (name, pos, named) =
+    let bound = ref [] in
+    let leaf ty =
+      let found, names = pattern env ~sure:true ty { p = PName name; ppos = pos } in
+      bound := names;
+      found
+    in
+    match around env typ named ty leaf with
+    | Some found -> (name, (found, List.hd !bound))
+    | None -> error pos "a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here"
+  in
+  List.map one names
+
+(* Can both patterns fit one result? *)
+let rec together (a : T.pattern) (b : T.pattern) =
+  match (a.p, b.p) with
+  | T.PCase (i, xs), T.PCase (j, ys) -> i = j && List.for_all2 together xs ys
+  | T.PProduct xs, T.PProduct ys -> List.for_all2 together xs ys
+  | _ -> true
+
+let ensured env said names (c : condition) =
+  let env = bind env (List.map (fun (_, (_, name)) -> name) names) in
+  let found = condition env said c in
+  let used = List.filter (fun (name, _) -> List.mem_assoc name (mentioned env found.test)) names in
+  List.iter
+    (fun (a, (first, _)) ->
+      List.iter (fun (b, (other, _)) -> if not (together first other) then error c.test.pos "%s and %s are never there together, so this would never be checked" a b) used)
+    used;
+  (List.map (fun (_, (pattern, _)) -> pattern) used, found)
+
+(* The condition, and the Err that the function returns if it is false. *)
+let validated env name result ((c : condition), (bad : expr)) =
+  let test = (condition env "" c).test in
+  let error_as want = in_function None (fun () -> expr { env with returns = None } want bad) in
+  let type_of_error () = match attempt env (fun () -> error_as (fresh ())) with Ok value when not (is_unknown value.ty) -> Some value.ty | _ -> None in
+  match look result with
+  | Con ("Result", [ good; wanted ]) -> (
+      match attempt env (fun () -> error_as wanted) with
+      | Ok value -> (test, { T.e = T.Case (1, [ value ]); ty = result; pos = bad.pos })
+      | Error (pos, message) -> (
+          match (type_of_error (), look wanted) with
+          | Some ty, (Con _ as wanted) when show ~exact:true ty <> show ~exact:true wanted ->
+              let kinds = match kinds_in env wanted with [] -> [ wanted ] | all -> all in
+              error bad.pos "this error is of type %s, but %s returns errors of type %s; add it to the result: Result %s (%s)" (show ty) name (show wanted)
+                (show_part ~exact:false good)
+                (String.concat " | " (List.map (fun kind -> show kind) (kinds @ [ ty ])))
+          | _ -> error pos "%s" message))
+  | _ ->
+      let kind = match type_of_error () with Some ty -> show_part ~exact:false ty | None -> "…" in
+      error c.test.pos "validates returns an Err, so the result of %s has to be a Result, as in Result %s %s; write requires if only a mistake in the program can break this" name
+        (show_part ~exact:false result) kind
+
 let uses_of world ~library definitions =
   List.filter_map (function Function { name; uses; _ } -> Some (function_id world ~library name, uses) | _ -> None) definitions
 
 let define world names functions ~library definition =
   let env = start world ~library in
   match definition with
-  | Function { name; params; uses; body; pos; _ } ->
+  | Function { name; params; result; uses; promises; body; pos; _ } ->
       let s = Hashtbl.find names.functions (if library then function_id world ~library name else name) in
       let env = { env with given = s.where; returns = Some s.result } in
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
+      let own = short ~file:world.file s.id in
+      if own = "main" && (not library) && world.file = "" then
+        List.iter (fun (c : condition) -> error c.test.pos "main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body") promises.requires;
+      let requires = List.map (condition env (own ^ " requires")) promises.requires in
+      let validates = List.map (validated env own s.result) promises.validates in
+      let names = names_of_result env result s.result promises.results in
+      let ensures = List.map (ensured env (own ^ " ensures") names) promises.ensures in
+      if body.e = Primitive && (validates <> [] || ensures <> []) then error pos "what the runtime has can only have requires";
       let body = if body.e = Primitive then None else Some (in_function env.returns (fun () -> expr env s.result body)) in
       finish env;
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
-      Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; uses = effects_of uses; body; at = pos };
+      Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; uses = effects_of uses; requires; validates; ensures; body; at = pos };
       []
   | Constant { name; pub; pos; _ } ->
       Option.iter (fun (value : T.expr) -> if pub then need_open world pos name value.ty) (constant env name);
@@ -86,4 +196,10 @@ let define world names functions ~library definition =
       let draws = List.map draw draws in
       let env = bind env (List.map (fun (name, own, ty) -> (name, (own, ty))) draws) in
       [ T.Property { name = quoted name ^ in_file world; draws; body = statements env body } ]
-  | RecordType _ | CaseType _ | Alias _ | Use _ -> []
+  | CaseType { name; pos; _ } ->
+      Words.define world.table functions (Hashtbl.find names.types name) pos;
+      []
+  | RecordType { name; _ } ->
+      Records.define_defaults env functions (Hashtbl.find names.types name);
+      []
+  | Alias _ | Use _ -> []
