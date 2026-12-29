@@ -171,7 +171,14 @@ let add a b =
   }
 
 (* Shorter: types of one copy of a function say little here. *)
-let short name = match String.index_opt name '<' with Some i when i > 0 -> String.sub name 0 i ^ (if String.contains name ',' && String.contains name '#' then ", a lambda" else "") | _ -> name
+let short name =
+  (* The numbers of lambdas change with every other one. *)
+  let name = Str.global_replace (Str.regexp " #[0-9]+") "" name and is_made_here = String.contains name ',' && String.contains name '#' in
+  match String.index_opt name '<' with
+  | Some i when i > 0 ->
+      let is_joined = try ignore (Str.search_forward (Str.regexp_string ", joined") name i); true with Not_found -> false in
+      String.sub name 0 i ^ (if is_joined then ", joined" else if is_made_here then ", a lambda" else "")
+  | _ -> name
 
 let where_of (site : Clif.site) =
   let pos = site.mark.pos in

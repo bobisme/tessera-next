@@ -1,0 +1,65 @@
+# Arrays that nobody keeps are not made: notes/joined-loops.md. Each result is that of the same program with an array for each step.
+
+type Item ← ⟨name: String, price: F64, count: I64⟩
+
+items(n: I64) → Array Item ← map(0..<n, i ↦ ⟨name: f"n{i}", price: 0.5 × F64.from(i), count: i⟩)
+
+test "one after the other"
+  xs ← [5, 3, 8, 1]
+  assert sum(map(xs, x ↦ x × 2)) = 34 ∧ sum(filter(map(xs, x ↦ x + 1), x ↦ x > 3)) = 19
+  assert map(filter(map(xs, x ↦ x + 1), x ↦ x > 3), x ↦ f"{x}") = ["6", "4", "9"]
+  assert count(map(xs, x ↦ x + 1), x ↦ x > 3) = 3 ∧ fold(filter(xs, x ↦ x > 2), [], (out, x) ↦ [x, ..out]) = [8, 3, 5]
+  assert filterMap(map(xs, x ↦ x - 1), x ↦ if x > 2 then Some(f"{x}") else None) = ["4", "7"]
+  assert groupBy(filter(xs, x ↦ x ≠ 3), x ↦ remainder(x, 2)) = Dict.from([(1, [5, 1]), (0, [8])])
+  assert flatMap(map(xs, x ↦ x - 4), x ↦ if x > 0 then [x, x] else []) = [1, 1, 4, 4]
+
+test "with an index"
+  xs ← ["a", "b", "c"]
+  assert map(enumerate(xs), ((i, x)) ↦ f"{i}{x}") = ["0a", "1b", "2c"]
+  assert map(enumerate(filter(xs, x ↦ x ≠ "a")), ((i, x)) ↦ f"{i}{x}") = ["0b", "1c"]
+  assert enumerate(filter(xs, x ↦ x ≠ "b")) = [(0, "a"), (1, "c")]
+  assert enumerate(map(xs, x ↦ f"{x}{x}")) = [(0, "aa"), (1, "bb"), (2, "cc")]
+  assert filter(enumerate(xs), pair ↦ pair.0 ≠ 1) = [(0, "a"), (2, "c")]
+  assert fold(enumerate(enumerate(xs)), "", (t, (i, (j, x))) ↦ f"{t}{i}{j}{x}") = "00a11b22c"
+  assert find(enumerate(xs), ((_, x)) ↦ x = "b") = Some((1, "b")) ∧ any(enumerate(xs), ((i, x)) ↦ i = 2 ∧ x = "c")
+
+test "two at once"
+  xs ← [1, 2, 3]
+  assert fold(zip(xs, map(xs, x ↦ x × x)), 0, (t, (a, b)) ↦ t + a × b) = 36
+  assert map(zip(filter(xs, x ↦ x > 1), [7, 8]), ((a, b)) ↦ a × b) = [14, 24]
+  assert map(zip(enumerate(xs), 5..<8), (((i, x), y)) ↦ i + x + y) = [6, 9, 12]
+
+test "fields and arithmetic"
+  all ← items(4)
+  assert sum(all[].price) = 3.0 ∧ sum(all[].price × F64.from(2)) = 6.0 ∧ sum(all[].count × all[].count) = 14
+  assert all[].count + map(all, x ↦ x.count) = [0, 2, 4, 6] ∧ length(all) = 4
+
+number(text: String) → Result I64 String ← if text = "x" then Err("x") else Ok(length(text))
+
+test "a function that ends at a ?"
+  read(texts: Array String) → Result (Array I64) String ← tryMap(enumerate(texts), ((i, text)) ↦ Ok(i + number(text)?))
+  assert read(["a", "bb"]) = Ok([1, 3]) ∧ read(["a", "x"]) = Err("x")
+  assert map(filter(["a", "x"], t ↦ t ≠ "b"), t ↦ map(number(t), n ↦ n + 1)) = [Ok(2), Err("x")]
+  assert map(map(["a", "x"], t ↦ Ok(number(t)? + 1)), r ↦ r is Err(_)) = [false, true]
+
+test "functions with a name, and those that take values along"
+  double(x: I64) → I64 ← x × 2
+  power(n: I64, x: I64) → I64 ← if n = 0 then 1 else x × power(n - 1, x)
+  xs ← [3, 4]
+  by ← if length(xs) = 2 then double else abs
+  assert sum(map(xs, double)) = 14 ∧ map(map(xs, by), power(2, _)) = [36, 64] ∧ sum(map(map(xs, abs), F64.from)) = 7.0
+  assert map(xs, x ↦ sum(map(xs, y ↦ sum(map(xs, z ↦ x × y + z))))) = [56, 70]
+  assert minBy(map(xs, x ↦ 10 - x), x ↦ x) = Some(6) ∧ map(map(xs, Some), x ↦ getOr(x, 0)) = xs
+
+tail(xs: Array I64, n: I64) → I64 ← if n = 0 then sum(xs) else tail(map(filter(xs, x ↦ x ≠ n), x ↦ x + n), n - 1)
+
+test "in a function that calls itself"
+  assert tail([1, 2, 3, 9], 5) = 75 ∧ length(map(enumerate(0..<300), ((i, x)) ↦ i - x)) = 300
+
+property "the same as with names"
+  for xs: Array I64, ys: Array String
+    a ← map(xs, x ↦ remainder(x, 10))
+    b ← filter(a, x ↦ x ≠ 3)
+    assert sum(b) = sum(filter(map(xs, x ↦ remainder(x, 10)), x ↦ x ≠ 3))
+    c ← enumerate(ys)
+    assert map(c, ((i, y)) ↦ f"{y}{i}") = map(enumerate(ys), ((i, y)) ↦ f"{y}{i}")

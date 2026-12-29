@@ -760,6 +760,17 @@ let without_end () =
   let ten x = "(" ^ String.concat ", " (List.init 10 (fun _ -> x)) ^ ")" in
   refused "a wide type does not grow" (Printf.sprintf "wide(x: a) → %s ← %s\none(_: a) → I64 ← 1\ntest \"a\"\n  assert one(wide(wide(wide(1)))) = 1\n" (ten "a") (ten "x")) "good"
 
+(* minBy calls its function in two places. If that stood in both, each level would double the code. *)
+let calls_in_two_places () =
+  let rec nested n = if n = 0 then "x0" else Printf.sprintf "getOr(minBy(xs, x%d ↦ x%d + %s), 0)" n n (nested (n - 1)) in
+  let size n =
+    match mistakes "p.tes" (Printf.sprintf "f(xs: Array I64, x0: I64) → I64 ← %s\nmain(input: String) → String ← f\"{f([1, 2], length(input))}\"\n" (nested n)) with
+    | Error found -> check "minBy in minBy" ~got:found ~wanted:"a good program"; 0
+    | Ok program -> String.length (Clif.program (Lower.run program))
+  in
+  let small = size 2 and large = size 8 in
+  check "minBy in minBy: the code does not double at each level" ~got:(string_of_bool (large < 5 * small)) ~wanted:"true"
+
 let stops () =
   List.iter
     (fun (name, program, wanted) ->
@@ -769,9 +780,15 @@ let stops () =
           let said (o : Eval.outcome) =
             match o.code with 101 when o.out = "" -> String.trim o.err | 0 when o.err = "" -> o.out | _ -> show o
           in
-          let compare how o = check ("stops: " ^ name ^ how) ~got:(all said o) ~wanted in
-          main_in_evaluator program [ "" ] (compare ", evaluator");
-          native name (Lower.run program) [ "" ] (compare ", native"))
+          (* With a second line `joined: …` a program names another one of two mistakes than the evaluator, but not if its loops are not joined. *)
+          let evaluated, joined = match Str.bounded_split_delim (Str.regexp_string "\njoined: ") wanted 2 with [ a; b ] -> (a, Some b) | _ -> (wanted, None) in
+          let compare how wanted o = check ("stops: " ^ name ^ how) ~got:(all said o) ~wanted in
+          main_in_evaluator program [ "" ] (compare ", evaluator" evaluated);
+          native name (Lower.run program) [ "" ] (compare ", native" (Option.value joined ~default:evaluated));
+          if joined <> None then (
+            Lower.joins := false;
+            let apart = Fun.protect ~finally:(fun () -> Lower.joins := true) (fun () -> Lower.run program) in
+            native (name ^ ", not joined") apart [ "" ] (compare ", not joined" evaluated)))
     (read_lists "stops")
 
 
@@ -1165,7 +1182,7 @@ let () =
   side "compiler in Tessera, with words" compiler_with_words;
   side "checker in Tessera" checker_with_words;
   side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ]);
-  side "stops" (fun () -> stops (); without_end ());
+  side "stops" (fun () -> stops (); calls_in_two_places (); without_end ());
   side "other files with tests" (fun () ->
       good_file ~helpers:true "library.tes";
       good_file ~slow:true "long.tes";

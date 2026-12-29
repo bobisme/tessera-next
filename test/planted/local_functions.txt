@@ -10,8 +10,8 @@ src/lower.ml
 
 == an inner function calls the one around it in place of itself
 src/lower.ml
---       | Some own -> { env with locals = Names.singleton own (C.Var self); name; itself = Some (own, name) }
-++       | Some own -> { env with locals = Names.singleton own (C.Var self); name; itself = Some (own, env.name) }
+--       | Some own -> { env with locals = Names.singleton own (C.Var self); known = []; name; itself = Some (own, name) }
+++       | Some own -> { env with locals = Names.singleton own (C.Var self); known = []; name; itself = Some (own, env.name) }
 
 == the evaluator turns the arguments around when a function calls itself
 src/eval.ml

@@ -30,8 +30,8 @@ lib/prelude.tes
 
 == in place, the first item stays as it is
 src/lower.ml
--- [ List.hd types ] [ xs; f; C.Int 0L ]
-++ [ List.hd types ] [ xs; f; C.Int 1L ]
+-- [ xs; f; { e = Int 0L; ty = i64; pos = e.pos } ]
+++ [ xs; f; { e = Int 1L; ty = i64; pos = e.pos } ]
 
 == the last item stays as it is
 lib/prelude.tes

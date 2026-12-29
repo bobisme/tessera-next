@@ -19,7 +19,7 @@ let item_type ty = match look ty with Con ("Array", [ item ]) -> Some item | _ -
    the item of `own` there. If the value is itself such a loop, it gets none of its own and no array. *)
 type source = { lets : (T.pattern * T.expr) list; own : string; from : ty; item : T.expr -> T.expr -> T.expr }
 
-let read (value : T.expr) =
+let rec read (value : T.expr) =
   let pos = value.pos in
   let rec loop lets (value : T.expr) =
     match value.e with
@@ -31,6 +31,10 @@ let read (value : T.expr) =
   in
   match (loop [] value, value.e) with
   | Some found, _ -> found
+  (* items[].price: no array of prices. Nothing can stop there, so no other mistake comes first. *)
+  | None, Call ({ e = Global ("Array.map", _); _ }, [ xs; { e = Lambda ([ (x, _) ], body); _ } ]) when Joined.only_reads body ->
+      let below = read xs in
+      { below with item = (fun index one -> make pos body.ty (T.Let (x, below.item index one, body))) }
   | None, Local own -> { lets = []; own; from = Option.get (item_type value.ty); item = (fun _ one -> one) }
   | None, _ ->
       let own = rename "items" in

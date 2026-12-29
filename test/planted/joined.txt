@@ -1,0 +1,67 @@
+== a function that may end early gets items that can stop
+src/joined.ml
+--         found.all && (found.can_skip || not leaves_out) && is_quiet
+++         (found.all || goes_through id) && (found.can_skip || not leaves_out) && is_quiet
+
+== the index of what is left out is counted along
+src/lower.ml
+--     | Some { leaves_out = true; _ } when by_index ->
+++     | Some { leaves_out = true; _ } when by_index && false ->
+
+== a loop that uses its index gets a source that leaves items out
+src/joined.ml
+-- i_only_reads = count_of (is_local i) next = 1 + calls && count_of (is_local i) last = 0 }
+++ i_only_reads = true }
+
+== a ? in a later argument does not matter
+src/joined.ml
+-- is_quiet functions (work @ rest) && not (List.exists returns (work @ rest))
+++ is_quiet functions (work @ rest)
+
+== what prints is joined with what can stop
+src/joined.ml
+-- is_quiet functions (work @ rest) && not (List.exists returns (work @ rest))
+++ (is_quiet functions [] && not (List.exists returns (work @ rest)))
+
+== map with a division counts as one that cannot stop
+src/joined.ml
+-- let is_still_function (e : expr) = match e.e with Lambda (_, body) -> only_reads body | _ -> false
+++ let is_still_function (e : expr) = match e.e with Lambda _ -> true | _ -> false
+
+== an item is worked out only where it is used
+src/lower.ml
+--   | PAny, C.Object (values, _) -> bind_all env.s values (fun _ -> body env)
+--   | _ -> bind env.s value (fun value -> take env pattern value body)
+++   | PAny, _ -> body env
+++   | _ -> bind env.s value (fun value -> take env pattern value body)
+
+== zip does not ask whether both are equally long
+src/lower.ml
+--       List.fold_right check f.requires (next ())
+++       ignore check;
+++       next ()
+
+== a function with a ? stands in the loop
+src/lower.ml
+--   | Written (env, { e = Lambda (params, body); _ }) when not (Joined.returns body) ->
+++   | Written (env, { e = Lambda (params, body); _ }) when params <> [] ->
+
+== what is left out ends the loop
+src/lower.ml
+--       C.If (equal_int i (count_of source), lower env last, item s source i ~skip:again each)
+++       C.If (equal_int i (count_of source), lower env last, item s source i ~skip:(fun () -> ignore again; lower env last) each)
+
+== filterMap takes None for an item
+src/lower.ml
+--                   C.If (equal_int (C.Tag found) (C.Int 1L), next
+++                   C.If (equal_int (C.Tag found) (C.Int 0L), next
+
+== a field that can stop is read in place of an array
+src/items.ml
+--  when Joined.only_reads body ->
+++  when true || Joined.only_reads body ->
+
+== a function that is called in two places stands there twice
+src/joined.ml
+--                   !good && !places <= 1
+++                   !good && !places <= 9

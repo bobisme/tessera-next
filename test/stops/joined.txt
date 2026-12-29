@@ -1,0 +1,94 @@
+== two mistakes in one loop: the evaluator makes the array first, a program goes item by item
+main(input: String) → String ←
+  xs ← [1, 2, length(input)]
+  all ← fold(
+    map(xs, x ↦ 6 // x), 1, (t, x) ↦
+      t // (x - 6))
+  f"{all}"
+-- stopped: line 4: division by zero
+-- joined: stopped: line 5: division by zero
+
+== the start is worked out before the first item
+main(input: String) → String ←
+  xs ← [length(input)]
+  all ← fold(map(xs, x ↦ 6 // x),
+    5 // length(input), (t, x) ↦ t + x)
+  f"{all}"
+-- stopped: line 3: division by zero
+-- joined: stopped: line 4: division by zero
+
+== any would end before the item that stops: the array is made
+main(input: String) → String ←
+  xs ← [1, 2, length(input)]
+  f"{any(map(xs, x ↦ 6 // x), x ↦ x = 6)}"
+-- stopped: line 3: division by zero
+
+== so would a ? in a later argument
+start(n: I64) → Result I64 String ← if n = 0 then Err("none") else Ok(n)
+all(xs: Array I64) → Result I64 String ← Ok(fold(map(xs, x ↦ 6 // x), start(length(xs) - 1)?, (t, x) ↦ t + x))
+main(input: String) → String ← f"{all([length(input)])}"
+-- stopped: line 2: division by zero
+
+== an item that filter leaves out has been worked out
+main(input: String) → String ←
+  xs ← [1, 2, length(input)]
+  f"{sum(filter(map(xs, x ↦ 6 // x), _ ↦ false))}"
+-- stopped: line 3: division by zero
+
+== and one that nobody looks at
+main(input: String) → String ←
+  xs ← [1, 2, length(input)]
+  f"{count(map(xs, x ↦ 6 // x), _ ↦ true)}"
+-- stopped: line 3: division by zero
+
+== zip of arrays that are not made and not equally long
+main(input: String) → String ←
+  xs ← [1, 2, length(input)]
+  f"{sum(map(zip(xs, map([1, 2], x ↦ x + 1)), ((a, b)) ↦ a × b))}"
+-- stopped: line 3: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 2; for neighbors write pairs(xs)
+
+== the place of a sum over a chain is that of the sum
+main(input: String) → String ←
+  xs ← [9223372036854775807, 1 + length(input)]
+  all ← map(xs, x ↦ x + 0)
+    → sum
+  f"{all}"
+-- stopped: line 4: the sum does not fit into 64 bits
+
+== what is printed before a mistake stays the same
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  ←
+  xs ← [1, 0]
+  for x in map(xs, x ↦ 6 // x)
+    io.print(f"{x}")?
+  Ok(())
+-- stopped: line 6: division by zero
+
+== arithmetic with two arrays: the left one is made first
+main(input: String) → String ←
+  xs ← [1, length(input)]
+  all ← map(xs, x ↦ 6 // x)
+    + map(xs, x ↦ 5 // (x - 1))
+  f"{all}"
+-- stopped: line 3: division by zero
+
+== a product, with its functions in the loop and as values of their own
+main(input: String) → String ← f"{product([9223372036854775807, 2 + length(input)])}"
+-- stopped: line 1: the product does not fit into 64 bits
+-- joined: stopped: line 1: the product does not fit into 64 bits
+
+== the same, with nothing that could end the loop early
+use std.io
+note(n: I64, x: I64) → I64
+  uses stdout
+  ←
+  _ ← io.print(f"{x}")
+  n + x
+main() → Result Unit IOError
+  uses stdout
+  ←
+  xs ← [1, 0]
+  io.print(f"{fold(map(xs, x ↦ 6 // x), 0, note)}")
+-- stopped: line 11: division by zero

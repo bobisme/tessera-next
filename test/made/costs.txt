@@ -1,8 +1,8 @@
 == states
     7826  new in all
   200188  bytes
-    3302  dup
-    4204  drop
+    3301  dup
+    4203  drop
     7187  taken apart
        2  arrays copied
        6  arrays that moved to grow
@@ -14,7 +14,7 @@
      300  Result in Option.okOr
      300  State in check
      300  function in Dict.insert
-     300  text in check, function in line 10 #24
+     300  text in check, function in line 10
      300  tuple in fresh
      293  Array_exchange in Dict.change
        7  DictEntry in Dict.change
@@ -30,60 +30,53 @@
        1  text in the entry
 
 == birds
-   31611  new in all
-  992041  bytes
-   41639  dup
-   35717  drop
-   15974  taken apart
+   29507  new in all
+  909305  bytes
+   23347  dup
+   23432  drop
+   11916  taken apart
     2105  arrays copied
      219  arrays that moved to grow
     6000  text in String.wordsFrom
+    2050  tuple in Array.foldFrom, joined
     2000  Result in I64.parseDigits
     2000  Result in parseCount
     2000  Result in parseLine
     2000  array in String.words
-    2000  function in Array.contains
     2000  items in String.wordsFrom
     2000  text in String.linesFrom
-    2000  tuple in Array.enumerateFrom
     1979  Sighting in parseLine
-    1979  array in Array.groupBy, a lambda
-    1979  function in Array.groupBy, a lambda
+    1979  array in main, function in line 896
+    1979  function in Array.foldFrom, joined
     1929  Array_exchange in Dict.change
      300  text in String.filled
-     250  items in Array.groupBy, a lambda
+     250  items in main, function in line 896
      150  array in String.filled
      150  text in birdRow
      126  items in String.filled
      100  text in String.padStart
+     100  tuple in Array.mapFrom, joined
       99  items in Array.sortRange
       98  array in Array.sortRange
-      53  array in Array.map
-      53  items in Array.map
       50  DictEntry in Dict.change
       50  text in String.padEnd
-      50  tuple in Array.sortBy, a lambda
-      50  tuple in Dict.entries, a lambda
-      50  tuple in main, function in line 41 #8
       42  text in readLine
       21  text in parseLine
       10  items in readLine
        6  items in String.linesFrom
        5  array in Dict.slotsFor
+       5  array in main
        5  items in Dict.change
        5  items in Dict.slotsFor
-       3  array in main
-       3  items in main
+       5  items in main
        2  array in Dict.empty
        1  Dict in Dict.empty
        1  Read in main
-       1  array in Array.enumerate
+       1  array in Array.map
        1  array in Dict.entries
        1  array in String.lines
        1  array in constant places
-       1  function in Array.groupBy
-       1  function in Array.sortBy
-       1  items in Array.enumerate
+       1  items in Array.map
        1  items in Array.merge
        1  items in Dict.entries
        1  items in constant places
@@ -91,11 +84,11 @@
        1  text in the entry
 
 == tickets
-    9257  new in all
-  349246  bytes
-   15265  dup
-   15370  drop
-    3751  taken apart
+    9251  new in all
+  348286  bytes
+   13860  dup
+   14465  drop
+    3351  taken apart
      505  arrays copied
       10  arrays that moved to grow
     1700  JsonMember in Json.member
@@ -118,35 +111,31 @@
      200  items in Json.write
      200  text in .toJson
      200  text in Json.member
+     200  tuple in Array.mapFrom, joined
      199  items in Array.sortRange
      198  array in Array.sortRange
      100  Option in Json.readOption
      100  Result in io.print
-     100  Result in main, function in line 109 #20
-     100  tuple in Array.sortBy, a lambda
-     100  tuple in pick, function in line 74 #134
-       6  items in Array.filter, a lambda
+     100  Result in main, function in line 109
+       6  items in Array.mapFrom, joined
        5  array in constant Json.read
        5  items in constant Json.read
-       3  array in Array.map
-       3  items in Array.map
        3  items in Array.merge
        3  text in main
        2  Flags in readFlags
        2  Option in readFlags
+       2  array in pick
        2  array in readFlags
        1  Flags in readRequest
-       1  Result in Array.tryEachFrom
+       1  Result in Array.tryEachFrom, joined
        1  Result in fs.readText
        1  Result in main
        1  Result in readFlags
        1  Result in readRequest
-       1  array in Array.filter
        1  array in main
-       1  function in Array.filter
-       1  function in Array.sortBy
-       1  function in pick
-       1  function in report
+       1  array in report
        1  items in main
+       1  items in pick
+       1  items in report
        1  text in Result.mapErr
        1  text in load

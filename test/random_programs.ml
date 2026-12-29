@@ -168,6 +168,8 @@ let rec make scope functions depth ty =
         (fun () ->
           let t = some_type 1 in
           Printf.sprintf "swapped((%s, %s)).0" (typed (go t) t) (typed (go ty) ty));
+        (fun () -> through scope functions depth ty);
+        (fun () -> through scope functions depth ty);
       ]
     in
     let own =
@@ -357,6 +359,41 @@ let rec make scope functions depth ty =
       | Rec -> [ (fun () -> Printf.sprintf "⟨n: %s, t: %s⟩" (go Num) (go Str)); (fun () -> Printf.sprintf "⟨..%s, t: %s⟩" (typed (go Rec) Rec) (go Str)) ]
     in
     (pick (own @ own @ general)) ()
+
+(* An array of `ty` that map, filter and the like make, several of them one in the other: nothing stands around it, so that a loop can join them. *)
+and chain scope functions depth ty =
+  let x = fresh () and y = fresh () in
+  let small more ty = typed (make (more @ scope) functions (depth - 2) ty) ty in
+  let from ty = if depth > 1 && Random.bool () then chain scope functions (depth - 1) ty else typed (make scope functions (depth - 2) (Arr ty)) (Arr ty) in
+  let t = some_type 0 in
+  match Random.int 9 with
+  | 0 | 1 -> let body = small [ (x, t) ] ty in Printf.sprintf "map(%s, %s ↦ %s)" (from t) (if_used x [ body ]) body
+  | 2 | 3 -> let body = small [ (x, ty) ] Boo in Printf.sprintf "filter(%s, %s ↦ %s)" (from ty) (if_used x [ body ]) body
+  | 4 -> let body = small [ (x, t) ] (Opt ty) in Printf.sprintf "filterMap(%s, %s ↦ %s)" (from t) (if_used x [ body ]) body
+  | 5 | 6 -> let body = small [ (x, Num); (y, t) ] ty in Printf.sprintf "map(enumerate(%s), ((%s, %s)) ↦ %s)" (from t) (if_used x [ body ]) (if_used y [ body ]) body
+  | 7 ->
+      (* Now and then they are not equally long. *)
+      let body = small [ (x, t); (y, Num) ] ty and z = fresh () in
+      let other = if Random.int 4 = 0 then from Num else Printf.sprintf "map(%s, _ ↦ %s)" z (small [] Num) in
+      Printf.sprintf "((%s: %s) ↦ map(zip(%s, %s), ((%s, %s)) ↦ %s))(%s)" z (name (Arr t)) z other (if_used x [ body ]) (if_used y [ body ]) body (typed (from t) (Arr t))
+  | _ -> let body = small [ (x, Num) ] ty in Printf.sprintf "map(0..<%d, %s ↦ %s)" (Random.int 6) (if_used x [ body ]) body
+
+(* What goes through such a chain: all of it, or not to its end. *)
+and through scope functions depth ty =
+  let x = fresh () and y = fresh () and t = some_type 0 in
+  let small more ty = typed (make (more @ scope) functions (depth - 2) ty) ty in
+  let from ty = chain scope functions depth ty in
+  match (ty, Random.int 4) with
+  | (Num | Dec), 0 -> Printf.sprintf "sum(%s)" (from ty)
+  | Num, 1 -> let body = small [ (x, t) ] Boo in Printf.sprintf "count(%s, %s ↦ %s)" (from t) (if_used x [ body ]) body
+  | Boo, 0 -> let body = small [ (x, t) ] Boo in Printf.sprintf "%s(%s, %s ↦ %s)" (pick [ "any"; "all" ]) (from t) (if_used x [ body ]) body
+  | Boo, 1 -> let body = small [ (x, Num); (y, t) ] Boo in Printf.sprintf "any(enumerate(%s), ((%s, %s)) ↦ %s)" (from t) (if_used x [ body ]) (if_used y [ body ]) body
+  | Arr t, (0 | 1) -> chain scope functions depth t
+  | Opt t, 0 -> Printf.sprintf "first(%s)" (from t)
+  | Opt t, 1 -> let body = small [ (x, t) ] Boo in Printf.sprintf "find(%s, %s ↦ %s)" (from t) (if_used x [ body ]) body
+  | _, 3 -> let body = small [ (x, ty); (y, Num) ] ty in
+      Printf.sprintf "fold(enumerate(%s), %s, (%s, (%s, _)) ↦ %s)" (from t) (small [] ty) (if_used x [ body ]) (if_used y [ body ]) body
+  | _ -> let body = small [ (x, ty); (y, t) ] ty in Printf.sprintf "fold(%s, %s, (%s, %s) ↦ %s)" (from t) (small [] ty) (if_used x [ body ]) (if_used y [ body ]) body
 
 (* A local function that calls itself, in the last place or not. *)
 and itself scope functions depth ty =
@@ -629,11 +666,24 @@ let one ~quick seed size =
               bad why
           | () ->
               let native = Hashtbl.create size in
+              (* If two mistakes stand in one loop, a program may name another one than the evaluator, which makes every array first
+                 (notes/joined-loops.md). Then the same program without joined loops has to name that of the evaluator. *)
+              let apart = base ^ "-apart" in
+              let without_joining =
+                lazy
+                  (Lower.joins := false;
+                   Build.link_text (Fun.protect ~finally:(fun () -> Lower.joins := true) (fun () -> Clif.program (Lower.run program))) apart)
+              in
+              let names_another input (wanted : Eval.outcome) (usual : Eval.outcome) =
+                wanted.code = 101 && usual.code = 101 && wanted.out = usual.out
+                && String.starts_with ~prefix:"stopped: " usual.err
+                && (Lazy.force without_joining; Build.execute ~input apart [] = wanted)
+              in
               let differs (input, wanted) =
                 let usual = Build.execute ~input base [] in
                 let checked = Build.execute ~check:true ~input base [] in
                 Hashtbl.replace native input usual;
-                if wanted = usual && usual = checked then None
+                if usual = checked && (wanted = usual || names_another input wanted usual) then None
                 else
                   let show (o : Eval.outcome) = Printf.sprintf "%S %S code %d" o.out o.err o.code in
                   Some
@@ -649,6 +699,7 @@ let one ~quick seed size =
                 | found -> found
               in
               Sys.remove base;
+              if Lazy.is_val without_joining then Sys.remove apart;
               let outcomes = List.filter_map (fun (input, _) -> Hashtbl.find_opt native input) runs in
               match found with
               | Some why ->
