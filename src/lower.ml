@@ -894,7 +894,7 @@ and broken env (c : condition) at =
         in
         join [ C.Message ((if i = 0 then ", but " else ", ") ^ name ^ " = "); library s "String.shortened" [] [ show ?from:(view s c.test.pos) s ty value; size; C.Str what ] ])
   in
-  C.Runtime ("stop", [ join ((at :: [ C.Message c.words ]) @ List.mapi one c.shown) ])
+  C.Runtime ("stop", [ join ((at :: [ C.Message c.words ]) @ List.mapi one c.shown @ List.map (lower env) (Option.to_list c.advice)) ])
 
 and primitive s pos id types arguments =
   match (id, arguments, types) with

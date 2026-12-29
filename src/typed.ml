@@ -49,8 +49,9 @@ and pattern_desc =
   | PRange of int64 * int64
   | POr of pattern list
 
-(* `words`: take requires 0 ≤ n. `shown`: the names in it, for a message. *)
-type condition = { test : expr; words : string; shown : (string * expr) list }
+(* `words`: take requires 0 ≤ n. `shown`: the names in it, for a message, or length(xs) if it asks only how long xs is. `advice`: a text that stands
+   behind them, "" if there is none for these values. *)
+type condition = { test : expr; words : string; shown : (string * expr) list; advice : expr option }
 
 type func = {
   id : string; (* parseLine, Array.map, .descending for a library function without a type *)
@@ -106,7 +107,7 @@ let rec combinations pattern =
 
 (* All expressions in the signature of a function. They have no effects. *)
 let conditions f =
-  List.map (fun c -> c.test) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures
+  List.concat_map (fun c -> c.test :: Option.to_list c.advice) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures
 
 type statement =
   | Assert of expr * Syntax.pos

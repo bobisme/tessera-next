@@ -458,7 +458,8 @@ and need env (c : condition) at =
       in
       name ^ " = " ^ text (func env.program "String.shortened" [] [ S (show ~from:(file_of env.program c.test.pos) env.program ty value); size; S what ])
     in
-    stop "%s%s%s" at c.words (if c.shown = [] then "" else ", but " ^ String.concat ", " (List.map one c.shown))
+    let advice = match Option.map (eval env) c.advice with Some (S text) -> text | _ -> "" in
+    stop "%s%s%s%s" at c.words (if c.shown = [] then "" else ", but " ^ String.concat ", " (List.map one c.shown)) advice
 
 (* What the runtime or the compiler has. *)
 and primitive program pos id types arguments =

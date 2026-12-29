@@ -37,11 +37,11 @@ part gives something else for 16 of 259 inputs; no input reaches p.tes:2, old p.
 == order and rounding
 type Row ← ⟨name: String, points: I64⟩
 best(rows: Array Row) → Array Row ← sortBy(rows, r ↦ (descending(r.points), r.name))
-mean(xs: Array F64) → F64 ← if length(xs) = 0 then 0.0 else sum(xs) ÷ length(xs)
+mean(xs: Array F64) → F64 ← if length(xs) = 0 then 0.0 else sum(xs) ÷ F64.from(length(xs))
 -- (descending(r.points), r.name) >> descending(r.points)
 best gives something else for 24 of 213 inputs:
   best([⟨name: "x", points: 1⟩, ⟨name: "", points: 1⟩]) was [⟨name: "", points: 1⟩, ⟨name: "x", points: 1⟩], is [⟨name: "x", points: 1⟩, ⟨name: "", points: 1⟩]
--- sum(xs) ÷ length(xs) >> sum(map(xs, x ↦ x ÷ length(xs)))
+-- sum(xs) ÷ F64.from(length(xs)) >> sum(map(xs, x ↦ x ÷ F64.from(length(xs))))
 mean gives something else for 28 of 183 inputs, only in the last digits:
   mean([0.001, 0.0, 0.5]) was 0.167, is 0.16699999999999998
 

@@ -1,7 +1,7 @@
 == nothing is known
 average(xs: Array F64) → F64
   requires ¬isEmpty(xs)
-  ← sum(xs) ÷ length(xs)
+  ← sum(xs) ÷ F64.from(length(xs))
 f(text: String) → F64 ← average(map(words(text), _ ↦ 1.0))
 -- 4:25: average requires ¬isEmpty(xs)
 
@@ -242,3 +242,7 @@ f(n: I64) → Result (good: I64) (bad: I64)
   x ← (if n > 3 then Ok(n) else Err(n))?
   Ok(x)
 -- 5:11: needs requires n ≥ 1
+
+== scan keeps the length
+f(xs: Array I64) → Array (I64, I64) ← zip(xs, scan(xs, 0, (a, b) ↦ a + b))
+-- proven

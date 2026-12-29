@@ -9,7 +9,42 @@ a ← f("x")
 
 == decimals and whole numbers
 f(n: I64, x: F64) → F64 ← n × x
--- 1:31: I64 and F64 do not mix; write F64.from(...) around the I64
+-- 1:31: I64 and F64 do not mix; write F64.from(n)
+
+== a length is no exception, and the message repairs it in the words of the program
+a(xs: Array F64) → F64 ← sum(xs) ÷ length(xs)
+-- 1:36: F64 and I64 do not mix; write F64.from(length(xs))
+
+== a length on the left
+a(xs: Array F64, price: F64) → F64 ← length(xs) × price
+-- 1:51: I64 and F64 do not mix; write F64.from(length(xs))
+
+== a length in a sum
+a(xs: Array F64, price: F64) → F64 ← price × (length(xs) - 1)
+-- 1:58: F64 and I64 do not mix; write F64.from(length(xs) - 1)
+
+== a length and a decimal written out, in a comparison
+a(xs: Array F64) → Bool ← length(xs) < -2.5
+-- 1:40: I64 and F64 do not mix; write F64.from(length(xs))
+
+== a decimal written out on the left
+type Order ← ⟨counts: Array I64⟩
+a(order: Order, i: I64) → F64 ← 2.5 × order.counts[i]
+-- 2:51: F64 and I64 do not mix; write F64.from(order.counts[i])
+
+== the repair keeps the brackets that it needs, an index
+a(x: F64, ns: Array Pair) → F64 ← x × (ns[0] + ns[0]).n
+type Pair ← ⟨n: I64⟩
+  (a: Pair) + (b: Pair) ← ⟨n: a.n + b.n⟩
+-- 1:54: F64 and I64 do not mix; write F64.from((ns[0] + ns[0]).n)
+
+== a part of a part
+a(x: F64, both: (I64, (I64, I64))) → F64 ← x × (both.1).0
+-- 1:56: F64 and I64 do not mix; write F64.from((both.1).0)
+
+== a value that is too long to say again
+a(x: F64, n: I64) → F64 ← x + (if n > 0 then n else 1)
+-- 1:32: F64 and I64 do not mix; write F64.from(…)
 
 == a decimal for a whole number
 f(x: F64) → I64 ← x

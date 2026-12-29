@@ -77,11 +77,35 @@ let mentioned env test =
   in
   List.rev (go [] test)
 
+(* The same for a message. A name that stands only in length(xs) is shown as that. *)
+let shown env test =
+  let value_of (e : T.expr) = match e.e with T.Local own -> Some own | T.Constant key -> Some key | _ -> None in
+  let rec uses own (e : T.expr) = (if value_of e = Some own then 1 else 0) + List.fold_left (fun n e -> n + uses own e) 0 (T.children e) in
+  let rec lengths own (e : T.expr) =
+    match e.e with
+    | T.Call ({ e = T.Global (("Array.length" | "String.length" | "Dict.length" | "Set.length"), _); _ }, [ of_ ]) when value_of of_ = Some own -> [ e ]
+    | _ -> List.concat_map (lengths own) (T.children e)
+  in
+  let length_only (name, (e : T.expr)) =
+    let own = Option.get (value_of e) in
+    match lengths own test with length :: _ as all when List.length all = uses own test -> ("length(" ^ name ^ ")", length) | _ -> (name, e)
+  in
+  let is_value (_, (e : T.expr)) = match look e.ty with Fun _ -> false | _ -> true in
+  List.map length_only (List.filter is_value (mentioned env test))
+
 (* `said`: take requires *)
 let condition env said (c : condition) =
   let test = in_function None (fun () -> expr { env with returns = None } bool c.test) in
-  let is_value (_, (e : T.expr)) = match look e.ty with Fun _ -> false | _ -> true in
-  { T.test; words = said ^ " " ^ c.words; shown = List.filter is_value (mentioned env test) }
+  { T.test; words = said ^ " " ^ c.words; shown = shown env test; advice = None }
+
+(* Array.zipAdvice in the library says something behind the message if a call breaks what Array.zip requires. It gets the same arguments. *)
+let advice env name pos =
+  match name with
+  | "Array.zip" ->
+      let make e = { e; pos } in
+      let call = Call (make (Member ({ t = TName ("Array", []); tpos = pos }, "zipAdvice")), [ make (Name "xs"); make (Name "ys") ]) in
+      Some (in_function None (fun () -> expr env string (make call)))
+  | _ -> None
 
 (* The pattern that takes the part `named` out of a result of type `ty`, which is written as `typ`; `leaf` makes that of the part. *)
 let rec around env (typ : typ) named ty leaf =
@@ -262,6 +286,7 @@ let define world names functions ~library definition =
       if s.id = "main" then
         List.iter (fun (c : condition) -> error c.test.pos "main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body") promises.requires;
       let requires = List.map (condition env (own ^ " requires")) promises.requires in
+      let requires = if library then List.map (fun c -> { c with T.advice = advice env name pos }) requires else requires in
       let validates = List.map (validated env own s.result) promises.validates in
       let names = names_of_result env result s.result promises.results in
       let ensures = List.map (ensured env (own ^ " ensures") names) promises.ensures in

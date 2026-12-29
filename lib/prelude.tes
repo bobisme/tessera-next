@@ -559,11 +559,15 @@ pub Array.flatten(parts: Array (Array a)) → Array a ← fold(parts, [], (out, 
 pub Array.flatMap(xs: Array a, f: a → Array b) → Array b ← fold(xs, [], (out, x) ↦ Array.append(out, f(x)))
 # flatMap([1, 2], x ↦ [x, x]) ⇒ [1, 1, 2, 2]
 
-## Stops at the shorter one.
-pub Array.zip(xs: Array a, ys: Array b) → Array (a, b) ←
-  end ← if length(xs) < length(ys) then length(xs) else length(ys)
-  Array.zipFrom(xs, ys, end, 0, Array.withRoom(end))
-# zip([1, 2, 3], ["a", "b"]) ⇒ [(1, "a"), (2, "b")]
+## Each item with the one at the same place of the other array.
+pub Array.zip(xs: Array a, ys: Array b) → Array (a, b)
+  requires length(xs) = length(ys)
+  ← Array.zipFrom(xs, ys, length(xs), 0, Array.withRoom(length(xs)))
+# zip([1, 2], ["a", "b"]) ⇒ [(1, "a"), (2, "b")]
+
+# Stands behind the message if the lengths differ. By one: probably zip(xs, drop(xs, 1)).
+Array.zipAdvice(xs: Array a, ys: Array b) → String ←
+  if length(xs) - length(ys) = 1 ∨ length(ys) - length(xs) = 1 then "; for neighbors write windows(xs, 2)" else ""
 
 Array.zipFrom(xs: Array a, ys: Array b, end: I64, i: I64, out: Array (a, b)) → Array (a, b) ←
   if i = end then out else Array.zipFrom(xs, ys, end, i + 1, push(out, (xs[i], ys[i])))
@@ -1006,9 +1010,10 @@ Dict.compact(entries: Array (DictEntry k v)) → Dict k v ←
 
 pub Dict.isEmpty(dict: Dict k v) → Bool ← length(dict) = 0
 
-## The keys and values in pairs; stops at the shorter one.
+## The keys and values in pairs.
 pub Dict.zip(keys: Array k, values: Array v) → Dict k v
   where Key k
+  requires length(keys) = length(values)
   ← Dict.from(zip(keys, values))
 # entries(Dict.zip(["a", "b"], [1, 2])) ⇒ [("a", 1), ("b", 2)]
 

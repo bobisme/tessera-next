@@ -1,5 +1,5 @@
 # A sorted list of numbers: the first line are the numbers, each other line a number to look up, or "+n" to put it in.
-isSorted(xs: Array I64) → Bool ← all(zip(xs, drop(xs, 1)), ((a, b)) ↦ a ≤ b)
+isSorted(xs: Array I64) → Bool ← all(windows(xs, 2), w ↦ w[0] ≤ w[1])
 
 ## The first place whose number is not below `wanted`; the length if there is none.
 lowerBound(xs: Array I64, wanted: I64) → (at: I64)

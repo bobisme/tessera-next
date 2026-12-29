@@ -281,7 +281,7 @@ let promises_cases =
     ("itself", "stopped: line 48: itself ensures it ≥ n, but it = 0, n = 1" ^ "\n(code 101)");
     ("spelled", "stopped: line 100: spelled requires 1 ≤ n≤limit and share × 1.0 > 0.5 and not (f\"{n} \\\"{{\" = \"a\"), but n = 11, limit = 10, share = 0.5" ^ "\n(code 101)");
     ("several lines", "stopped: line 101: lines3 requires (a > b ∨ b > 3), but a = 0, b = 2" ^ "\n(code 101)");
-    ("long", "stopped: line 102: long requires length(xs) = length(text), but xs = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, … (1000 items), text = \"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé… (200 characters)" ^ "\n(code 101)");
+    ("long", "stopped: line 102: long requires length(xs) = length(text) ∧ xs ≠ [] ∧ text ≠ \"\", but xs = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, … (1000 items), text = \"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé… (200 characters)" ^ "\n(code 101)");
     ("any type", "stopped: line 103: holding requires holds(x), but x = Some(\"a\")" ^ "\n(code 101)");
     ("stops by itself", "stopped: line 72: index 0 is out of bounds, the length is 0" ^ "\n(code 101)");
   ]

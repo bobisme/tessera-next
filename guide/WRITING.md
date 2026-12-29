@@ -221,7 +221,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - `÷` of whole numbers gives an `F64`: `7 ÷ 2 ⇒ 3.5`; of two `F32` an `F32`. Whole division is `7 // 2 ⇒ 3`; it rounds
   down, `-7 // 2 ⇒ -4`, and goes with `modulo`. `quotient` cuts toward zero and goes with `remainder`. An `F64` holds about 16 digits,
   so for exact results with larger numbers use `//`, not `÷`.
-  An `I64` and an `F64` do not mix, except for a number written out and a `length`: write `F64.from(n) × x`.
+  An `I64` and an `F64` do not mix; only a number written out fits both: write `F64.from(n) × x`, and `sum(xs) ÷ F64.from(length(xs))` for the
+  mean of `F64`s. `total ÷ length(rows)` of two `I64` needs nothing.
 - **The type you want comes first.** `F64.from(n)`, `String.from(runes)` and `Set.from(items)` make it of another value; `I64.parse(text)` and
   `Date.parse(text)` read a text and give a `Result`. Name such functions of your own types in the same way. `I64.from(2.7)` is refused:
   choose `round`, `floor`, `ceiling` or `truncate`.
@@ -511,7 +512,7 @@ grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices
 - Functions do not work item by item: `map(xs, abs)`, `map(row, F64.from)`.
 - `sum(grid)` is refused, because a row has no `0`: that depends on its length. Say which sum you mean, as above.
 - **What the compiler knows about lengths:** arrays written out; names in signatures; `map`, `tryMap`, `sort`, `reverse`, `enumerate`, `scan`, `set`,
-  `swap` and the operators keep a length, and so does `zip` of two arrays of equal length; `transpose` turns two around; `0..<n`, `Array.repeat(n, 0.0)` and
+  `swap` and the operators keep a length, and so does `zip`; `transpose` turns two around; `0..<n`, `Array.repeat(n, 0.0)` and
   `take(xs, n)` with the same `n` are equally long if there are so many; `[1.0, ..row]` has one more. `filter` loses it.
 - A comparison tells it, in an `if`, a guard, an `okIf(...)?` or a `requires`: `length(a) = length(b)`, and for grids `size(a) = size(b)`, where
   `size(grid) ⇒ (2, 3)` gives rows and columns.
@@ -519,8 +520,8 @@ grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices
   `withOnes(table: Array F64 [m, n]) → Array F64 [m, n + 1]`.
 - `_` is a length that nobody knows, `[_, _]` a grid of unknown size whose rows are equally long. `toGrid(rows)` gives a
   `Result (Array a [_, _]) Uneven` for rows that were read; `Uneven(index)` is the first row that is not as long as the one before.
-- `reshape(xs, [rows, 3])` makes a grid of a plain array and stops if the count does not fit. A length named in the signature is a number
-  in the body, and mixes with an `F64` as `length(xs)` does: `sum(xs) ÷ n`.
+- `reshape(xs, [rows, 3])` makes a grid of a plain array and stops if the count does not fit. A length named in the signature is an `I64`
+  in the body, as `length(xs)` is: `sum(xs) ÷ F64.from(n)`.
 
 ## Streams
 
@@ -690,7 +691,7 @@ pub upload(items: Set a, url: String, tries: I64)
 
 average(scores: Array F64) → F64
   requires ¬isEmpty(scores)
-  ← sum(scores) ÷ length(scores)
+  ← sum(scores) ÷ F64.from(length(scores))
 
 position(items: Array a, wanted: a) → Option (index: I64)
   where Eq a
@@ -792,12 +793,12 @@ take(xs, n) → Array a                   drop(xs, n) → Array a              #
 slice(xs, start, end) → Array a         set(xs, index, item) → Option (Array a)
 swap(xs, i, j) → Array a                # stops if there is no such place, like xs[i]
 flatten(parts: Array (Array a)) → Array a                                  # transpose, reshape, size and toGrid: see Arrays of numbers
-enumerate(xs) → Array (I64, a)          zip(xs, ys) → Array (a, b)         # zip stops at the shorter one
+enumerate(xs) → Array (I64, a)          zip(xs, ys) → Array (a, b)         # requires equal lengths
 flatMap(xs, f: a → Array b) → Array b
 groupBy(xs, key: a → k) → Dict k (Array a)                                 # each group in the order of xs
 frequencies(xs) → Dict a I64            # how often each item occurs
 chunkBy(xs, key: a → k) → Array (k, Array a)                               # runs of equal keys
-chunks(xs, width) → Array (Array a)     windows(xs, width) → Array (Array a)    # requires 1 ≤ width
+chunks(xs, width) → Array (Array a)     windows(xs, width) → Array (Array a)    # requires 1 ≤ width; neighbors: windows(xs, 2)
 join(pieces: Array String, separator: String) → String
 Array.repeat(n: I64, item: a) → Array a
 ```
@@ -830,7 +831,7 @@ If you go on with the new `Dict` only, as in a `fold`, an `insert` costs the sam
 copies the whole each time:
 
 ```text
-Dict.from(pairs: Array (k, v)) → Dict k v                                  # Dict.zip(keys, values)
+Dict.from(pairs: Array (k, v)) → Dict k v                                  # Dict.zip(keys, values), of equal lengths
 get(dict, key) → Option v               contains(dict, key) → Bool         # dict[key] is get(dict, key)
 insert(dict, key, value) → Dict k v     remove(dict, key) → Dict k v
 entries(dict) → Array (k, v)            keys(dict) → Array k               # also values(dict)

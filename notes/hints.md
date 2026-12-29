@@ -55,6 +55,9 @@ with 400 bindings that each call one: 2.8 G instructions, before the review 31 G
 The ten stand in `hints/programs/`, the changed ones in `hints/repaired/`. The agent that built this wrote them, before it had looked at what the compiler could prove; ranges as
 values had to be replaced by a helper. The prover was then improved with them in view (from 112 to 120 of 174), so for other programs it may find a little less.
 
+Changed later on 2026-12-29, after these numbers were measured (bn-41k): `isSorted` in `04_search.tes` uses `windows(xs, 2)` in place
+of `zip(xs, drop(xs, 1))`, since `zip` requires equal lengths now, and `mean` in `08_histogram.tes` says `F64.from(length(xs))`.
+
 ## The 54 hints
 None is a mistake: 600 random inputs for each program never stopped at one. How to get rid of them:
 

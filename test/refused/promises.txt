@@ -18,11 +18,19 @@ e(xs: Array I64) → Array (Array I64) ← map(xs, x ↦ windows([x], 0)) → fl
 f() → F64 ← average([])
 average(scores: Array F64) → F64
   requires ¬isEmpty(scores)
-  ← sum(scores) ÷ length(scores)
+  ← sum(scores) ÷ F64.from(length(scores))
 test "in a test"
   assert average([]) = 0.0
 -- 1:13: average requires ¬isEmpty(scores), but scores = []
 -- 6:10: average requires ¬isEmpty(scores), but scores = []
+
+== zip of two lengths, and neighbors
+a() → Array (I64, String) ← zip([1, 2, 3], ["a"])
+b() → Array (I64, I64) ← zip([1, 2, 3], [2, 3])
+c() → Dict String I64 ← Dict.zip(["a"], [])
+-- 1:29: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 1
+-- 2:26: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 2; for neighbors write windows(xs, 2)
+-- 3:25: zip requires length(keys) = length(values), but length(keys) = 1, length(values) = 0
 
 == a condition with a constant
 most ← 10

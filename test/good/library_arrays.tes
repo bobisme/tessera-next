@@ -114,9 +114,9 @@ test "flatten, flatMap and zip"
   assert flatten(rows) = ["a", "ö", "b"] ∧ rows = [["a"], ["ö", "b"]]
   assert flatMap([1, 2], x ↦ [x, x]) = [1, 1, 2, 2]
   assert flatMap(none(), x ↦ [x]) = [] ∧ flatMap([1], _ ↦ none()) = []
-  assert zip([1, 2, 3], ["a", "b"]) = [(1, "a"), (2, "b")]
-  assert zip([1], ["a", "b"]) = [(1, "a")]
-  assert zip(none(), ["a"]) = [] ∧ zip(["a"], none()) = []
+  assert zip([1, 2], ["a", "b"]) = [(1, "a"), (2, "b")]
+  assert zip(none(), none()) = []
+  assert map(windows([1, 3, 2], 2), w ↦ w[0] ≤ w[1]) = [true, false] ∧ windows([1], 2) = []
 
 test "frequencies and chunkBy"
   assert entries(frequencies(["b", "a", "b"])) = [("b", 2), ("a", 1)]

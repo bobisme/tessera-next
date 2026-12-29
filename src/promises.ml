@@ -135,7 +135,8 @@ let check ~find ~looked all_constants own constants tests =
     match List.find_opt is_broken f.requires with
     | Some c ->
         let values = List.filter_map shown c.shown in
-        found := (pos, c.words ^ if values = [] then "" else ", but " ^ String.concat ", " values) :: !found
+        let advice = match Option.map (value (look_at (Some all_constants)) locals) c.advice with Some (S text) -> text | _ -> "" in
+        found := (pos, c.words ^ (if values = [] then "" else ", but " ^ String.concat ", " values) ^ advice) :: !found
     | None -> ()
   in
   let rec go (e : expr) =

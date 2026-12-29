@@ -9,10 +9,32 @@ module T = Typed
 
 let is_literal (e : expr) = match e.e with Int _ | Float _ | Negative { e = Int _ | Float _; _ } -> true | _ -> false
 
+(* A short expression in the words of the program, for a repair in a message: length(xs), order.count, (a + b) × 2. *)
+let in_words (e : expr) =
+  let exception Too_long in
+  let rec go (e : expr) =
+    let all es = String.concat ", " (List.map go es) in
+    match e.e with
+    | Name name -> name
+    | Int n -> Int64.to_string n
+    | Text text -> quoted text
+    | Field (whole, name) -> front whole ^ "." ^ name
+    | Part (whole, i) -> Printf.sprintf "%s.%d" (match whole.e with Part _ -> "(" ^ go whole ^ ")" | _ -> front whole) i
+    | Index (whole, i) -> Printf.sprintf "%s[%s]" (front whole) (go i)
+    | Call (f, arguments) -> Printf.sprintf "%s(%s)" (go f) (all arguments)
+    | Try value -> front value ^ "?"
+    | Arithmetic (op, a, b) -> Printf.sprintf "%s %s %s" (side a) (match op with FloorDiv -> "//" | op -> operator op) (side b)
+    | _ -> raise Too_long
+  and side e = match e.e with Arithmetic _ -> "(" ^ go e ^ ")" | _ -> go e
+  (* In front of a dot, an index or a ?, which bind closer than any sign. *)
+  and front e = side e in
+  match go e with text when String.length text <= 60 -> text | _ | (exception Too_long) -> "…"
+
 (* Two values of one type. A number written out takes the type of the other side. `own`: what stands below the type of the left or of the right
    side for this sign; the other side may have another type then. *)
 let operands ?(own = fun ~right:_ _ -> None) ?(own_right = fun () -> false) ?(need_line = fun ~right:_ _ -> ()) env want a b =
-  let is_length (x : expr) = match x.e with Call ({ e = Name "length"; _ }, _) -> true | _ -> false in
+  let is_decimal (x : expr) = match x.e with Float _ | Negative { e = Float _; _ } -> true | _ -> false in
+  let do_not_mix left right whole = error b.pos "%s and %s do not mix; write F64.from(%s)" (show left) (show right) (in_words whole) in
   let same (a, b) = `Same (a, b) in
   let fits_first (f : signature) ty = attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) (List.hd f.ptypes)) ty) = Ok true in
   if is_literal a && is_literal b then
@@ -21,15 +43,22 @@ let operands ?(own = fun ~right:_ _ -> None) ?(own_right = fun () -> false) ?(ne
     let a = expr env ty a in
     same (a, expr env ty b)
   else if is_literal a || waits a (fresh ()) then
+    let second = b in
     let b = expr env (fresh ()) b in
     match own ~right:true b.ty with
     | Some f -> `Own (f, `Open a, `Done b)
-    | None -> need_line ~right:true b.ty; same (after env (Some b) b.ty a, b)
+    | None ->
+        need_line ~right:true b.ty;
+        if is_decimal a && look b.ty = i64 then do_not_mix f64 b.ty second;
+        same (after env (Some b) b.ty a, b)
   else
     let left = expr env (fresh ()) a in
     let of_left = own ~right:false left.ty in
     if is_literal b || waits b (fresh ()) || has_kinds env left.ty then (
-      match of_left with Some f -> `Own (f, `Done left, `Open b) | None -> need_line ~right:false left.ty; same (left, after env (Some left) left.ty b))
+      match of_left with Some f -> `Own (f, `Done left, `Open b) | None ->
+          need_line ~right:false left.ty;
+          if is_decimal b && look left.ty = i64 then do_not_mix left.ty f64 a;
+          same (left, after env (Some left) left.ty b))
     else
       match of_left with
       | Some f when not (own_right ()) -> `Own (f, `Done left, `Open b)
@@ -43,12 +72,9 @@ let operands ?(own = fun ~right:_ _ -> None) ?(own_right = fun () -> false) ?(ne
           | None, None -> (
               need_line ~right:false left.ty;
               need_line ~right:true right.ty;
-              let float (x : T.expr) = { x with T.e = T.ToFloat x; ty = f64 } in
               match (look left.ty, look right.ty) with
-              | Con ("F64", _), Con ("I64", _) when is_length b -> same (left, float right)
-              | Con ("I64", _), Con ("F64", _) when is_length a -> same (float left, right)
-              | Con ("F64", _), Con ("I64", _) | Con ("I64", _), Con ("F64", _) ->
-                  error b.pos "%s and %s do not mix; write F64.from(...) around the I64" (show left.ty) (show right.ty)
+              | Con ("F64", _), Con ("I64", _) -> do_not_mix left.ty right.ty b
+              | Con ("I64", _), Con ("F64", _) -> do_not_mix left.ty right.ty a
               | _, Con ("Result", [ good; bad ]) when kinds_in env bad <> [] -> same (fst (result_into_kinds env a.pos good bad left), right)
               | _ when kinds_in env right.ty <> [] -> same (into_kinds env a.pos right.ty left, right)
               | _ ->

@@ -65,7 +65,10 @@ and array scope depth =
     | 7 -> sp "filter(%s, q ↦ q > %s)" xs (number scope 0)
     | 8 -> sp "map(%s, q ↦ q + %s)" xs (number scope 0)
     | 9 -> sp "Array.repeat(max(0, %s), 7)" (number scope 0)
-    | 10 -> sp "map(zip(%s, %s), ((q, r)) ↦ q + r)" xs (pick scope.arrays)
+    | 10 ->
+        let a = pick scope.arrays and b = pick scope.arrays in
+        if Random.bool () then sp "map(zip(%s, sort(%s)), ((q, r)) ↦ q + r)" a a
+        else sp "(if length(%s) = length(%s) then map(zip(%s, %s), ((q, r)) ↦ q + r) else %s)" a b a b xs
     | 11 -> "[1, 2]"
     | _ -> xs
 

@@ -47,7 +47,7 @@ chart(counts: Array I64, rows: I64) → Array String
 
 mean(xs: Array F64) → F64
   requires ¬isEmpty(xs)
-  ← sum(xs) ÷ length(xs)
+  ← sum(xs) ÷ F64.from(length(xs))
 
 deviation(xs: Array F64) → F64
   requires length(xs) ≥ 2

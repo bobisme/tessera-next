@@ -25,7 +25,7 @@ test position
 
 average(scores: Array F64) → F64
   requires ¬isEmpty(scores)
-  ← sum(scores) ÷ length(scores)
+  ← sum(scores) ÷ F64.from(length(scores))
 
 test average
   "two": [1.0, 2.0] ⇒ 1.5

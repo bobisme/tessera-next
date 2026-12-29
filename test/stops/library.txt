@@ -42,3 +42,26 @@ main(input: String) → String ← slice("abc", 2, 1)
 == characters before the start of a text
 main(input: String) → String ← slice("abc", -1, 2)
 -- stopped: slice: -1 to 2 is not in an array of length 3
+
+== zip of neighbors
+isSorted(xs: Array I64) → Bool ← all(zip(xs, drop(xs, 1)), ((a, b)) ↦ a ≤ b)
+main(input: String) → String ← f"{isSorted([1, 2, 3])}"
+-- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 2; for neighbors write windows(xs, 2)
+
+== zip with one more on the right
+main(input: String) → String ← f"{zip(words(input), ["a"])}"
+-- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 0, length(ys) = 1; for neighbors write windows(xs, 2)
+
+== zip of quite different lengths
+pairs(xs: Array I64) → Array (I64, I64) ← zip(xs, takeLast(xs, 1))
+main(input: String) → String ← f"{pairs([1, 2, 3])}"
+-- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 1
+
+== Dict.zip says where it was called
+main(input: String) → String ← f"{Dict.zip(["a", "b"], words(input))}"
+-- stopped: line 1: zip requires length(keys) = length(values), but length(keys) = 2, length(values) = 0
+
+== zip handed on by name
+both(f: (Array I64, Array I64) → Array (I64, I64), n: I64) → Array (I64, I64) ← f([1, 2], Array.repeat(n, 1))
+main(input: String) → String ← f"{both(zip, length(input))}"
+-- stopped: line 2: zip requires length(xs) = length(ys), but length(xs) = 2, length(ys) = 0

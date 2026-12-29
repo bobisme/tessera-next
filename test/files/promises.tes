@@ -2,7 +2,7 @@
 
 average(scores: Array F64) → F64
   requires ¬isEmpty(scores)
-  ← sum(scores) ÷ length(scores)
+  ← sum(scores) ÷ F64.from(length(scores))
 
 several(a: I64, b: I64) → I64
   requires a > 0
@@ -61,7 +61,7 @@ lines3(a: I64, b: I64) → I64
   ← a
 
 long(xs: Array I64, text: String) → I64
-  requires length(xs) = length(text)
+  requires length(xs) = length(text) ∧ xs ≠ [] ∧ text ≠ ""
   ← 0
 
 holding(x: a, holds: a → Bool) → a

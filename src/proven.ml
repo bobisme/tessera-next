@@ -106,7 +106,7 @@ let characters text =
   String.iter (fun c -> if Char.code c land 0xC0 <> 0x80 then incr n) text;
   !n
 
-let same_length = [ "Array.map"; "Array.sort"; "Array.sortBy"; "Array.sortWith"; "Array.reverse"; "Array.enumerate"; "Array.swap" ]
+let same_length = [ "Array.map"; "Array.sort"; "Array.sortBy"; "Array.sortWith"; "Array.reverse"; "Array.enumerate"; "Array.swap"; "Array.scan" ]
 let not_longer = [ "Array.filter"; "Array.filterMap"; "Array.distinct"; "Array.distinctBy"; "Array.takeWhile"; "Array.dropWhile"; "Array.slice" ]
 
 (* Of an Array, a text, a Dict or a Set. *)

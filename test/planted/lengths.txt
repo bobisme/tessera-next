@@ -1,0 +1,26 @@
+== a length mixes with an F64 again
+src/operators.ml
+--               | Con ("F64", _), Con ("I64", _) -> do_not_mix left.ty right.ty b
+++               | Con ("F64", _), Con ("I64", _) when (match b.e with Call _ -> true | _ -> false) -> same (left, { right with T.e = T.ToFloat right; ty = f64 })
+++               | Con ("F64", _), Con ("I64", _) -> do_not_mix left.ty right.ty b
+
+== the message repairs the wrong side
+src/operators.ml
+--               | Con ("I64", _), Con ("F64", _) -> do_not_mix left.ty right.ty a
+++               | Con ("I64", _), Con ("F64", _) -> do_not_mix left.ty right.ty b
+
+== zip stops at the shorter one again
+lib/prelude.tes
+--   requires length(xs) = length(ys)
+--   ← Array.zipFrom(xs, ys, length(xs), 0, Array.withRoom(length(xs)))
+++   ← Array.zipFrom(xs, ys, if length(xs) < length(ys) then length(xs) else length(ys), 0, Array.withRoom(length(xs)))
+
+== neighbors are named for every two lengths
+lib/prelude.tes
+--   if length(xs) - length(ys) = 1 ∨ length(ys) - length(xs) = 1 then
+++   if length(xs) ≠ length(ys) then
+
+== the compiled program does not name windows
+src/lower.ml
+-- @ List.map (lower env) (Option.to_list c.advice)) ])
+++ @ List.map (lower env) (List.filter (fun _ -> 1 > 2) (Option.to_list c.advice))) ])
