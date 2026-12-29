@@ -81,7 +81,7 @@ widest(texts: Array String) → I64 ← getOr(max(map(texts, length)), 0)
 
 alignRight(texts: Array String) → Array String ←
   width ← widest(texts)
-  map(texts, text ↦ padStart(text, width, ' '))
+  map(texts, padStart(_, width, ' '))
 
 tableLines(rows: Array CityRow) → Array String ←
   cities ← rows[].city

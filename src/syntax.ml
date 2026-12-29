@@ -70,6 +70,7 @@ and expr_desc =
   | For of pattern * expr * expr * bool (* for name in names, and its lines, which end with a Unit; stands only as a Line. Is there a guard in them? *)
   | Guard of expr * expr * expr (* guard n > 0 else None, and what follows *)
   | Arithmetic of arithmetic * expr * expr
+  | Range of expr * expr * bool (* 0..<n, or 1..=n, which is true *)
   | Compare of expr * (compare * expr) list (* 1 ≤ n ≤ 9 *)
   | In of expr * expr
   | Is of expr * pattern
@@ -90,6 +91,10 @@ and item = One of expr | Spread of expr
 and param = { name : pattern; ptype : typ option }
 and arm = { pattern : pattern; guard : expr option; body : expr }
 and binding = { target : pattern; annotation : typ option; value : expr }
+
+(* f(a, _): a function that waits for the value in the gap. notes/gaps.md *)
+let is_gap e = match e.e with Name "_" -> true | _ -> false
+let has_gap e = match e.e with Call (_, arguments) -> List.exists is_gap arguments | _ -> false
 
 (* A condition in a signature, and how it is written: `0 ≤ n`. *)
 type condition = { test : expr; words : string }

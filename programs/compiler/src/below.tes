@@ -22,7 +22,7 @@ pub checkJson(key: String, name: String, s: Signature, f: syntax.Function, at: P
       Err(⟨at, message: f"fromJson below {own} takes a text and gives one or an error, as in fromJson(text: String) → Result {own} String; for anything else, take another name"⟩)?
   guard isEmpty(parts) ∨ name ≠ "fromJson" else
     Err(⟨at, message: f"fromJson for a type with parameters, such as {own}, is not built yet; take another name"⟩)
-  letters ← map(enumerate(parts), ((i, _)) ↦ slice("abcdefghijklmnopqrstuvwxyz", i, i + 1))
+  letters ← map(0..<length(parts), i ↦ slice("abcdefghijklmnopqrstuvwxyz", i, i + 1))
   guard length(distinct(vars(parts))) = length(parts) else
     Err(⟨at, message: f"toJson is for every {own}, so its type is {join([own, ..letters], " ")} here; for only some of them, take another name"⟩)
   match (f.effects, f.promises.requires)

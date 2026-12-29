@@ -65,7 +65,7 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
 
   ## With all that is known in it. What nobody has found out is a _.
   pub final(store: Store, ty: Type) → Type ←
-    inside(parts: Array Type) → Array Type ← map(parts, part ↦ final(store, part))
+    inside(parts: Array Type) → Array Type ← map(parts, final(store, _))
     match look(store, ty)
       Con(_, []) | Var(_) → look(store, ty)
       Con(name, parts) → Con(name, inside(parts))
@@ -75,8 +75,8 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
 
   pub holds(store: Store, u: I64, ty: Type) → Bool ← match look(store, ty)
     Unknown(other) → other = u
-    Con(_, parts) | Tuple(parts) → any(parts, part ↦ holds(store, u, part))
-    Fun(params, result) → holds(store, u, result) ∨ any(params, param ↦ holds(store, u, param))
+    Con(_, parts) | Tuple(parts) → any(parts, holds(store, u, _))
+    Fun(params, result) → holds(store, u, result) ∨ any(params, holds(store, u, _))
     Var(_) → false
 
   ## Err: they do not fit. It holds what was learned before that was seen, for the message.
@@ -108,7 +108,7 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
       Con(own, parts) → join([name(own), ..map(parts, part ↦ shownPart(store, part, name))], " ")
       Tuple(parts) → f"({all(parts)})"
       Fun(params, result) →
-        before ← match map(params, param ↦ look(store, param))
+        before ← match map(params, look(store, _))
           [Con(_, _) | Var(_) | Unknown(_)] → all(params)
           _ → f"({all(params)})"
         f"{before} → {shownPart(store, result, name)}"
@@ -296,7 +296,7 @@ pub hasEnd(store: Store, depth: I64, ty: Type) → Bool ←
 
 ## So many unknowns in an empty store.
 unknowns(n: I64) → (Array Type, Store) ←
-  fold(Array.repeat(n, ()), ([], empty), ((found, store), _) ↦
+  fold(0..<n, ([], empty), ((found, store), _) ↦
     (one, store) ← fresh(store)
     ([..found, one], store))
 

@@ -8,9 +8,6 @@ span(xs: Array F64) → (range: Range)
   ensures range.low ≤ range.high
   ← ⟨low: must(min(xs)), high: must(max(xs))⟩
 
-## All numbers from `from` to `to`.
-numbers(from: I64, to: I64) → Array I64 ← if from > to then [] else map(enumerate(Array.repeat(to - from + 1, 0)), ((i, _)) ↦ from + i)
-
 ## Which of `count` equal parts of the range holds x.
 bucket(x: F64, range: Range, count: I64) → (index: I64)
   requires range.low < range.high
@@ -28,7 +25,7 @@ fill(xs: Array F64, count: I64) → (parts: Array I64)
   if range.low = range.high then [length(xs)]
   else
     found ← frequencies(map(xs, x ↦ bucket(x, range, count)))
-    map(numbers(0, count - 1), i ↦ getOr(found[i], 0))
+    map(0..<count, i ↦ getOr(found[i], 0))
 
 ## `value` of `most` as a number of rows.
 scaled(value: I64, most: I64, rows: I64) → I64
@@ -43,7 +40,7 @@ chart(counts: Array I64, rows: I64) → Array String
   ←
   most ← must(max(counts))
   heights ← map(counts, n ↦ scaled(n, most, rows))
-  map(reverse(numbers(1, rows)), row ↦ join(map(heights, h ↦ if h ≥ row then "#" else " "), ""))
+  map(reverse(1..=rows), row ↦ join(map(heights, h ↦ if h ≥ row then "#" else " "), ""))
 
 mean(xs: Array F64) → F64
   requires ¬isEmpty(xs)
@@ -63,7 +60,7 @@ report(xs: Array F64) → String
   requires ¬isEmpty(xs)
   ←
   spread ← if length(xs) > 1 then f" ± {formatFixed(deviation(xs), 2)}" else ""
-  trend ← if length(xs) ≥ 3 then join(map(smooth(xs, 3), x ↦ formatFixed(x, 1)), " ") else "-"
+  trend ← if length(xs) ≥ 3 then join(map(smooth(xs, 3), formatFixed(_, 1)), " ") else "-"
   join([..chart(fill(xs, 10), height), f"{formatFixed(mean(xs), 2)}{spread}", trend], "\n")
 
 main(input: String) → String ←

@@ -324,6 +324,20 @@ f(xs: Array I64) → (all: Array I64)
 f(xs: Array I64) → Array (I64, I64) ← zip(xs, scan(xs, 0, (a, b) ↦ a + b))
 -- proven
 
+== places in a range are in bounds
+need(xs: Array I64, i: I64) → I64
+  requires 0 ≤ i < length(xs)
+  ← xs[i]
+a(xs: Array I64) → Array I64 ← map(0..<length(xs), i ↦ need(xs, i))
+b(xs: Array I64) → Array I64 ← map(1..=length(xs), i ↦ need(xs, i - 1))
+c(n: I64) → Array (I64, I64) ← zip(1..=n, Array.repeat(n, 0))
+d(xs: Array I64) → Array I64 ← map(0..=length(xs), i ↦ need(xs, i))
+e(xs: Array I64) → Array I64 ← map(-1..<length(xs), i ↦ need(xs, i))
+g(n: I64) → Array (I64, I64) ← zip(0..=n, Array.repeat(n, 0))
+-- 7:56: need requires 0 ≤ i < length(xs)
+-- 8:57: need requires 0 ≤ i < length(xs)
+-- 9:32: zip requires length(xs) = length(ys)
+
 == pairs has one item less, and none for an empty array
 need(ps: Array (I64, I64)) → I64
   requires ¬isEmpty(ps)

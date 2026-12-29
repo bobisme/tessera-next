@@ -235,6 +235,18 @@ let rec make scope functions depth ty =
           ]
       | Arr t ->
           [
+            (fun () ->
+              (* One's own function with a gap. *)
+              match List.filter (fun (_, params, result) -> result = t && List.length params > 1) functions with
+              | [] when t = Num -> Printf.sprintf "map(%s, %s(_, %s))" (typed (go ty) ty) (pick [ "quotient"; "remainder" ]) (go Num)
+              | [] -> go ty
+              | some ->
+                  let f, params, _ = pick some in
+                  let gap = Random.int (List.length params) in
+                  let given = List.mapi (fun i want -> if i = gap then "_" else flat go want) params in
+                  let from = Arr (List.nth params gap) in
+                  Printf.sprintf "map(%s, %s(%s))" (typed (go from) from) f (String.concat ", " given));
+            (fun () -> if t = Num then range (go Num) else Printf.sprintf "[%s, ..%s]" (go t) (go ty));
             (fun () -> Printf.sprintf "[%s, ..%s]" (go t) (go ty));
             (fun () -> Printf.sprintf "[..%s, %s]" (go ty) (go t));
             (fun () -> Printf.sprintf "[%s, %s]" (go t) (go t));
@@ -468,7 +480,15 @@ and runs scope functions depth =
     (pick [ new_ (Printf.sprintf ", names: %s.state.names + 1" x); Printf.sprintf "(if seen(%s) > 2 then %s else %s)" a x (new_ ""); Printf.sprintf "⟨..%s, said: seen(%s)⟩" x a ])
 
 (* A value says its type, where the place does not: by a function that only hands it on. *)
+(* At most nine numbers. It stands bare in map, sum and the like, where no array is made of it. *)
+and range n =
+  let low = pick [ "0"; "1"; "-3"; "9223372036854775790"; "-9223372036854775808" ] in
+  if Random.bool () then Printf.sprintf "(%s..<%s + modulo(%s, 9))" low low n else Printf.sprintf "(%s..=%s + modulo(%s, 8))" low low n
+
+and is_range text = Str.string_match (Str.regexp "(-?[0-9]+\\.\\.[<=]") text 0
+
 and typed value ty =
+  if is_range value then value else
   let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | Lev -> "lev" | Siz -> "siz" | Def -> "def" | Mon -> "mon" | Bag -> "bag" | Sta -> "sta" | Run -> "run" | _ -> "" in
   if what <> "" then Printf.sprintf "%s(%s)" what value
   else Printf.sprintf "((v: %s) ↦ v)(%s)" (name ty) value
@@ -507,7 +527,7 @@ let head =
 let cases_of scope functions result =
   let line (pattern, ty) =
     let x = fresh () in
-    let test = Printf.sprintf "[%s][0]" (flat (make (Option.fold ~none:scope ~some:(fun ty -> (x, ty) :: scope) ty) functions 1) Boo) in
+    let test = Printf.sprintf "reverse([%s])[0]" (flat (make (Option.fold ~none:scope ~some:(fun ty -> (x, ty) :: scope) ty) functions 1) Boo) in
     Printf.sprintf "\n    %s → %s" (Str.global_replace (Str.regexp "\\bx\\b") (if_used x [ test ]) pattern) test
   in
   let some lines last = List.filter (fun _ -> Random.int 4 > 0) lines @ if Random.bool () then [ last ] else [] in
@@ -538,8 +558,8 @@ let program size =
       let scope = List.map (fun t -> (fresh (), t)) params in
       let body = make scope functions 4 result in
       let f = Printf.sprintf "f%d" i in
-      (* In a list, so that the compiler does not work it out and refuse the calls. *)
-      let promise word scope = if Random.int 16 > 0 then "" else Printf.sprintf "\n  %s [%s][0]" word (flat (make scope functions 1) Boo) in
+      (* In a list turned around, so that the compiler does not work it out and refuse the calls. *)
+      let promise word scope = if Random.int 16 > 0 then "" else Printf.sprintf "\n  %s reverse([%s])[0]" word (flat (make scope functions 1) Boo) in
       let requires = promise "requires" scope in
       let ensures = promise "ensures" (("result", result) :: scope) ^ cases_of (("result", result) :: scope) functions result in
       let line =

@@ -24,7 +24,7 @@ words(e: syntax.Expr) → Option String ←
   both(a: Option String, b: Option String, put: (String, String) → String) → Option String ← andThen(a, x ↦ map(b, y ↦ put(x, y)))
   inBrackets(one: syntax.Expr) → Option String ← map(words(one), text ↦ f"({text})")
   # In front of a dot, an index or a ?, which bind closer than any sign.
-  side(one: syntax.Expr) → Option String ← if one.shape is syntax.Arithmetic(_, _, _) then inBrackets(one) else words(one)
+  side(one: syntax.Expr) → Option String ← if one.shape is syntax.Arithmetic(_, _, _) | syntax.Below(_, _) | syntax.Through(_, _) then inBrackets(one) else words(one)
   match e.shape
     syntax.Value(name) → Some(name)
     syntax.Whole(n) → Some(f"{n}")
@@ -34,6 +34,8 @@ words(e: syntax.Expr) → Option String ←
     syntax.Index(whole, i) → both(side(whole), words(i), (x, y) ↦ f"{x}[{y}]")
     syntax.Call(f, arguments) → both(words(f), all(arguments), (x, y) ↦ f"{x}({y})")
     syntax.Try(one) → map(side(one), text ↦ f"{text}?")
+    syntax.Below(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..<{y}")
+    syntax.Through(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..={y}")
     syntax.Arithmetic(sign, a, b) → both(side(a), side(b), (x, y) ↦ f"{x} {signText(operator(sign))} {y}")
     _ → None
 

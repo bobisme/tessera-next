@@ -17,6 +17,9 @@ module T = Typed
 let item_name = "[]"
 let each_form = "items[].price and .price"
 
+(* What the value of a gap is among the locals. *)
+let gap_name = "_ of a call"
+
 (* Was there a ? or a guard since somebody set this to false? Not one in a function further in. *)
 let tried = ref false
 
@@ -76,10 +79,19 @@ and plain_expr env want (e : expr) : T.expr =
   let rec is_new (e : expr) = match e.e with Each _ | Reads _ -> true | Call (f, _) | Try f -> is_new f | _ -> false in
   if is_new e then Not_in_tessera.form each_form;
   (match e.e with
-  | Arithmetic (_, a, b) | In (a, b) | And (a, b) | Or (a, b) -> List.iter need_whole [ a; b ]
+  | Arithmetic (_, a, b) | Range (a, b, _) | In (a, b) | And (a, b) | Or (a, b) -> List.iter need_whole [ a; b ]
   | Not a | Negative a -> need_whole a
   | Compare (a, rest) -> List.iter need_whole (a :: List.map snd rest)
   | _ -> ());
+  let within =
+    match e.e with
+    | Compare (a, rest) -> a :: List.map snd rest
+    | In (a, b) | And (a, b) | Or (a, b) -> [ a; b ]
+    | Tuple parts -> parts
+    | Array items -> List.map (function One a | Spread a -> a) items
+    | _ -> []
+  in
+  List.iter (fun a -> if is_gap a then ignore (value env (fresh ()) a "_")) within;
   let make ty d = make e ty d and is ty d = is e want ty d in
   match e.e with
   | Int n -> (
@@ -102,6 +114,7 @@ and plain_expr env want (e : expr) : T.expr =
   | Member (typ, name) -> member_value env want e.pos typ name
   | Call ({ e = Each (list, read); _ }, arguments) -> call_of_each env e list read arguments
   | Call (({ e = Reads _; _ } as f), _) -> error f.pos "there is nothing in front of %s; a function is called as name(value) or value → name" (in_words f)
+  | Call (f, arguments) when has_gap e -> with_gap env want e f arguments
   | Call (f, arguments) -> call env want e f arguments
   | Field ({ e = Name m; _ }, name) when is_module env m -> (
       match module_constant env e.pos m name with
@@ -109,7 +122,7 @@ and plain_expr env want (e : expr) : T.expr =
           expect e.pos want value.ty;
           { value with pos = e.pos }
       | None -> as_value env want e.pos (module_function env e.pos m name))
-  | Field ({ e = Name m; pos }, _) when is_nothing env m ->
+  | Field ({ e = Name m; pos }, _) when m <> "_" && is_nothing env m ->
       error pos "there is no value %s; if it is a file of your own, write 'use self.%s' at the top" m m
   | Field (value, name) -> field env want e value name
   | Part (value, i) -> (
@@ -226,6 +239,13 @@ and plain_expr env want (e : expr) : T.expr =
       let rest = expr (bind env names) want rest in
       make want (T.If (test, rest, leave env want other))
   | Arithmetic (op, a, b) -> arithmetic env want e op a b
+  | Range (low, high, closed) ->
+      let number (e : expr) = match e.e with Int n -> Some n | _ -> None in
+      (match (number low, number high) with
+      | Some a, Some b when b < a ->
+          error e.pos "this range is empty; to count down, write reverse(%Ld..=%Ld)" (if closed then b else Int64.succ b) a
+      | _ -> ());
+      apply env want e.pos (Hashtbl.find env.world.library.functions (if closed then Ranges.through else Ranges.below)) [ `Open low; `Open high ]
   | Negative value -> negative env want e value
   | Square value -> square env want e value
   | Product (a, b) -> product env want e a b
@@ -248,6 +268,7 @@ and plain_expr env want (e : expr) : T.expr =
           | Con ("Option", _), 1 -> error e.pos "? stands behind a Result, and this is an %s; to leave out each None write filterMap(%s, %s)" (show all.ty) words behind
           | _ -> error e.pos "? stands behind a Result, and this is an %s" (show all.ty)))
   | Try ({ e = Reads _; _ } as f) -> error e.pos "behind %s alone stands no ?; write x ↦ x%s?" (in_words f) (in_words f)
+  | Try value when has_gap value -> error e.pos "in front of this ? stands a function that still waits for the value in its gap; for the first error of many write tryMap(xs, f(_, …))?"
   | Try _ when (match env.returns with Some returns -> (match look returns with Con ("Option", _) -> true | _ -> false) | None -> false) ->
       error e.pos "? in a function that returns an Option is not built yet; write match"
   | Try value -> (
@@ -301,6 +322,62 @@ and reads env (e : expr) item result read =
         body)
   in
   make e (Fun ([ item ], result)) (T.Lambda ([ ({ T.p = T.PName own; pty = item }, item) ], body))
+
+(* join(_, sep) is x ↦ join(x, sep), but whatever has to be worked out for it is so once, before there is a function: a ? in there belongs to the
+   function around it. *)
+and with_gap env want (e : expr) f arguments =
+  (match (f.e, List.filter is_gap arguments) with
+  | _, _ :: second :: _ -> error second.pos "a call has one gap; for more of them write a function, as in (x, y) ↦ …"
+  | Name name, _ when is_upper_name name ->
+      error e.pos "only a call of a function has a gap; write x ↦ %s(…), or 'value is %s(…)' to ask for this case" name name
+  | _, _ when List.length arguments = 1 -> error e.pos "a function that waits for its only argument is the function itself; leave out the (_)"
+  | _ -> ());
+  let item, result =
+    match look want with
+    | Fun ([ item ], result) -> (item, result)
+    | Unknown _ -> (fresh (), fresh ())
+    | Fun (params, _) -> error e.pos "a call with a gap is a function of one value, and here one of %d values is wanted" (List.length params)
+    | ty -> error e.pos "a call with a gap is a function that waits for a value, and here stands a value of type %s" (show ty)
+  in
+  (match (f.e, arguments) with
+  | Name name, first :: _ when is_gap first && is_unknown item && (not (is_function_local env name)) && own_function env name = None
+      && imported env.world ~library:env.in_library "function" name = None -> (
+      (* max(_, 1) is no Array.max, which takes one argument. *)
+      let takes_all kind = match library_function env (kind ^ "." ^ name) with Some f -> List.length f.ptypes = List.length arguments | None -> true in
+      match List.filter takes_all (types_with env name) with
+      | [] -> ()
+      | types ->
+          error f.pos "the first argument of %s says which one is meant, and here it is the gap; write its full name, as in %s.%s(_, …)" name
+            (List.hd types) name)
+  | _ -> ());
+  let own = rename "gap" in
+  let called = { e with e = Call (f, List.map (fun a -> if is_gap a then { a with e = Name gap_name } else a) arguments) } in
+  let value = expr (bind env [ (gap_name, (own, item)) ]) result called in
+  let before = ref [] in
+  let once (a : T.expr) =
+    match a.e with
+    | Local _ | Global _ | Constant _ | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Lambda _ | Itself _ | Case (_, []) -> a
+    | _ ->
+        let given = rename "given" in
+        before := (given, a) :: !before;
+        { a with e = T.Local given }
+  in
+  (* The call may stand in what makes one of several kinds of errors of its result. *)
+  let rec inside (v : T.expr) =
+    match v.e with
+    | T.Call (f, given) when List.exists (fun (a : T.expr) -> T.places_of own a <> []) given ->
+        let f = once f in
+        { v with e = T.Call (f, List.map (fun (a : T.expr) -> if T.places_of own a = [] then once a else a) given) }
+    | Match (a, arms) -> { v with e = Match (inside a, arms) }
+    | Case (tag, [ a ]) -> { v with e = Case (tag, [ inside a ]) }
+    | ToFloat a -> { v with e = ToFloat (inside a) }
+    | _ -> failwith "no call for a gap"
+  in
+  let body = inside value in
+  let ty = Fun ([ item ], result) in
+  expect e.pos want ty;
+  let waiting = make e ty (T.Lambda ([ ({ T.p = T.PName own; pty = item }, item) ], body)) in
+  List.fold_left (fun rest (given, (a : T.expr)) -> { rest with T.e = T.Let ({ T.p = T.PName given; pty = a.ty }, a, rest) }) waiting !before
 
 and need_whole (e : expr) = match e.e with Reads _ -> Not_in_tessera.form each_form; ignore (alone e "") | _ -> ()
 

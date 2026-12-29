@@ -1,0 +1,33 @@
+== the other arguments of a gap are worked out for each value
+src/expressions.ml
+--         before := (given, a) :: !before;
+--         { a with e = T.Local given }
+++         ignore given;
+++         a
+
+== two gaps get the same value
+src/expressions.ml
+--   | _, _ :: second :: _ -> error second.pos "a call has one gap;
+++   | _, _ :: second :: _ when not (is_gap second) -> error second.pos "a call has one gap;
+
+== a gap does not wait until its type is known
+src/fit.ml
+--   | Call _, Fun (params, _) when has_gap e -> List.exists is_unknown params
+++   | Call _, Fun (params, _) when has_gap e -> List.exists is_unknown params && false
+
+== the value of a pipeline goes in front although there is a gap, in Tessera
+programs/compiler/src/parser.tes
+--     [_] → map(arguments, a ↦ if isGap(a) then value else a)
+++     [_] → [value, ..arguments]
+
+== a pipeline may begin with a gap, in Tessera
+programs/compiler/src/parser.tes
+--   guard ¬isGap(value) else
+++   guard ¬isGap(value) ∨ true else
+
+== a join without its type takes the first one there is
+src/expressions.ml
+--       | [] -> ()
+--       | types ->
+++       | [] | [ _ ] | _ :: _ when true -> ()
+++       | types ->

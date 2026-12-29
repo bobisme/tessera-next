@@ -82,6 +82,7 @@ let rec of_expr (e : expr) =
     | For (target, list, body, _) -> ("for", [ of_pattern target; of_expr list; of_expr body ])
     | Arithmetic (op, a, b) ->
         all (match op with Add -> "add" | Sub -> "subtract" | Mul -> "multiply" | Div -> "divide" | FloorDiv -> "floorDivide") [ a; b ]
+    | Range (low, high, closed) -> all (if closed then "through" else "below") [ low; high ]
     | Compare (first, others) ->
         let sign = function Eq -> "equal" | Ne -> "notEqual" | Lt -> "less" | Le -> "lessEqual" | Gt -> "greater" | Ge -> "greaterEqual" in
         ("compare", of_expr first :: List.map (fun (op, value) -> node (sign op) [ of_expr value ]) others)

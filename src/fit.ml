@@ -138,6 +138,8 @@ let waits (e : expr) want =
   | Record ((New | Defaults), _), want -> is_unknown want
   | (Lambda _ | Reads _), Fun (params, _) -> List.exists is_unknown params
   | (Lambda _ | Reads _), _ -> true
+  | Call _, Fun (params, _) when has_gap e -> List.exists is_unknown params
+  | Call _, _ when has_gap e -> true
   | Name name, Fun (first :: _, _) -> is_unknown first && not (is_upper_name name)
   | _ -> false
 

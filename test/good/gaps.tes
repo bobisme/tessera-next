@@ -1,0 +1,39 @@
+# f(a, _) is a function that waits for the value in the gap: notes/gaps.md.
+
+double ← Array.map(_, x ↦ x × 2)
+minus(a: I64, b: I64) → I64 ← a - b
+applied(f: a → b, x: a) → b ← f(x)
+# The library has a contains too.
+contains(n: I64, digit: I64) → Bool ← n = digit
+checked(n: I64, limit: I64) → Result I64 (String | I64) ← if n > limit then Err(n) else Ok(n)
+limit(text: String) → Result I64 String ← if text = "" then Err("no limit") else Ok(length(text))
+
+# The ? belongs to all(...), and is asked also if there is no n.
+all(ns: Array I64, text: String) → Result (Array I64) String ← Ok(map(ns, minus(_, limit(text)?)))
+within(ns: Array I64) → Result (Array I64) (String | I64) ← tryMap(ns, checked(_, 5))
+
+test "which function"
+  assert double([1, 2]) = [2, 4]
+  assert map([["a", "b"], ["c"]], join(_, ", ")) = ["a, b", "c"]
+  assert map([5, 6], modulo(_, 4)) = [1, 2] ∧ map([1, 2], minus(10, _)) = [9, 8]
+  assert filter([1, 2], contains(_, 2)) = [2] ∧ filter(["a", "b"], contains(_, "b")) = ["b"]
+  assert map([[1, 5], [6]], map(_, modulo(_, 4))) = [[1, 1], [2]]
+  # The type of the gap comes from an argument further on.
+  assert applied(join(_, "-"), ["a", "b"]) = "a-b"
+  startsHere ← startsWith("abc", _)
+  assert startsHere("ab") ∧ ¬startsHere("b")
+
+test "in a pipeline"
+  assert (8 → modulo(20, _)) = 4
+  assert ([[1], [2, 3]] → map(map(_, minus(_, 1))) → filter(contains(_, 0))) = [[0]]
+
+test "the other arguments are worked out once"
+  assert all([], "") = Err("no limit") ∧ all([5], "abc") = Ok([2])
+  k ← 3
+  less ← minus(_, k × k)
+  assert map([10, 20], less) = [1, 11]
+  assert within([1, 5]) = Ok([1, 5]) ∧ within([1, 9]) = Err(9)
+
+test "a function of the library without a type in front of its name"
+  most ← max(_, 3)
+  assert map([1, 5], most) = [3, 5]

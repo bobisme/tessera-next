@@ -18,7 +18,7 @@ the index of `enumerate`, groups of `groupBy`, and `insert` into a `Dict`. Every
 What it does not see: something about every item (`all(parts, …)`, `value ≤ max(values)`), products of two unknown numbers beyond their sign, squares of an `F64`,
 what a `fold` keeps, and what the body of another function does without saying it in `ensures`.
 
-Not there, since the language is not there yet: `assert` in the middle of a function, ranges as values, rules on record types, `reshape`. For each of
+Not there, since the language is not there yet: `assert` in the middle of a function, rules on record types, lengths in types. For each of
 them `proven.ml` needs a few lines when it is built.
 
 ## Is it true?
@@ -64,7 +64,7 @@ None is a mistake: 600 random inputs for each program never stopped at one. How 
 | | | does the code get clearer? |
 |---|---|---|
 | 14 | one line of `ensures` or `requires` at another function | yes |
-| 5 | ranges as values: `map(1..=12, …)` | yes, once they are built |
+| 5 | ranges as values: `map(1..=12, …)` | yes; done in `hints/repaired/` since they are built (bn-2wn) |
 | 11 | a rule on a type: marks that are not empty, minutes above 0 | yes, once they are built |
 | 3 | lengths in the type of a grid | yes, once they are built |
 | 21 | only a check that never fails, or a type of its own | mostly no: `sqrt` of a sum of squares, a value and its maximum, a sorted list in a `fold` |

@@ -66,6 +66,22 @@ both(f: (Array I64, Array I64) → Array (I64, I64), n: I64) → Array (I64, I64
 main(input: String) → String ← f"{both(zip, length(input))}"
 -- stopped: line 2: zip requires length(xs) = length(ys), but length(xs) = 2, length(ys) = 0
 
+== a range that nobody could store
+main(input: String) → String ← f"{[..0..<100000000000 + length(input)]}"
+-- stopped: an array of 100000000000 numbers is too large; to go through a range, hand it to map, fold or for directly
+
+== more numbers than an I64 can count
+main(input: String) → String ← f"{find(-1..<9223372036854775807 - length(input), x ↦ x > 0)}"
+-- stopped: the range -1..<9223372036854775807 has more numbers than an I64 can count
+
+== the sum of a range that does not fit
+main(input: String) → String ← f"{sum(0..<9223372036854775807 - length(input))}"
+-- stopped: the sum does not fit into 64 bits
+
+== a product that does not fit
+main(input: String) → String ← f"{product(1..=21 + length(input))}"
+-- stopped: the product does not fit into 64 bits
+
 == two arrays that are not equally long
 numbers(input: String) → Array I64 ← map(words(input), length)
 main(input: String) → String ← f"{[1, 2, 3] + numbers(input)}"
@@ -110,3 +126,7 @@ main(input: String) → String ← f"{[[1, 2]] @ grid(length(input))}"
 grid(n: I64) → Array (Array I64) ← [[1, 2], [n]]
 main(input: String) → String ← f"{transpose(grid(length(input)))}"
 -- stopped: line 2: transpose requires all(grid, row ↦ length(row) = length(grid[0])), but grid = [[1, 2], [0]]
+
+== the sum of a range up to the largest number
+main(input: String) → String ← f"{sum(5 + length(input)..=9223372036854775807)}"
+-- stopped: the sum does not fit into 64 bits

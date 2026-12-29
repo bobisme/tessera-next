@@ -25,7 +25,7 @@ let phrases =
     "if "; " then "; " else "; "\n  else "; "match x"; "match x\n    1 → 2\n"; "for x in xs\n"; "for "; "guard "; "guard a else b\n"; "\n  guard a else b\n  "; "guard"; "assert "; "test "; "test \"a\"\n  "; "property \"p\"\n  for x: I64\n    ";
     "type A ← "; "type "; "pub "; "use "; "use std.fs\n"; "use std.io (print)\n"; "opaque "; "a: "; "\nx ← 1\n"; "\n  y ← 2\n  "; "\nf(a: I64) → I64 ← a\n"; "where Ord a ";
     " uses stdout "; "\n  ensures\n    Some(i) → i > 0\n    None → a < 1\n"; "\n  ensures\n"; "    _ → true\n"; " ensures Some(i) → a "; " requires a > 0 "; " ensures a > 0 "; " validates a > 0 else 1 "; " shrinks a "; " as \"a\""; " as "; "fs.readText"; "fs."; "io.Failed"; ".0"; ".name"; ".";
-    "1..=2"; "1..<2"; "_"; "a"; "A"; "Some(a)"; "A.b"; "1"; "2.5"; "\"t\""; "'c'"; "f\"{a}\""; "f\"{\""; "f\"{a b}\""; "9223372036854775808"; "-9223372036854775808"; "true"; "go(i: I64) → I64 ← i\n" ]
+    "1..=2"; "1..<2"; "_"; "(_, "; ", _)"; "f(_, 1)"; "a"; "A"; "Some(a)"; "A.b"; "1"; "2.5"; "\"t\""; "'c'"; "f\"{a}\""; "f\"{\""; "f\"{a b}\""; "9223372036854775808"; "-9223372036854775808"; "true"; "go(i: I64) → I64 ← i\n" ]
 
 let pick options = options.(Random.int (Array.length options))
 

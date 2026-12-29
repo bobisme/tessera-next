@@ -57,3 +57,4 @@ test "a block"
 property "it holds"
   for a: I64, b: Array String
     assert a ≠ b[0]
+    assert a in 0..<n ∧ b = 1 + 1..=2 × n

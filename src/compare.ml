@@ -33,8 +33,9 @@ let within ?(visit = ignore) ?(call = fun _ _ -> ()) { constants; known; _ } wor
   (Eval.called :=
      fun id arguments ->
        (* What grows without many steps has to pass here: a text that is doubled again and again, or repeat(1000000000, x). *)
+       let too_long = match (id, arguments) with (("Array.range" | "Array.through"), [ I low; I high ]) -> low < high && (let n = Int64.sub high low in n < 0L || n > Int64.of_int most_items) | _ -> false in
        let large = function Eval.S s -> String.length s > 10 * most_items | A a -> Array.length a > most_items | I n -> id = "Array.repeat" && n > Int64.of_int most_items | _ -> false in
-       if List.exists large arguments then raise Enough;
+       if too_long || List.exists large arguments then raise Enough;
        call id arguments);
   Fun.protect work ~finally:(fun () ->
       Eval.step := ignore;

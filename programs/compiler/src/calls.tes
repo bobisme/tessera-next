@@ -200,6 +200,8 @@ pub value(scope: Scope, state: State, at: Place, want: Type, name: String) → C
   Some(⟨own: "", name: _, ty: _⟩) →
     Err(⟨at, message: f"{name} is a field of this type; a default is a fixed value and cannot use the other fields"⟩)
   Some(local) → fits(scope, state, at, want, ⟨shape: typed.Local(local.own), ty: local.ty, at⟩)
+  None if name = "_" →
+    Err(⟨at, message: "_ leaves a gap only if it is a whole argument of a call, as in join(_, \", \"); here write a function, as in x ↦ x × 2"⟩)
   None if isSome(imported(scope.world, "function", name)) → Err(notBuilt(at, "a function handed on by its name"))
   None if isUpperName(name) →
     case ← findCase(scope.world, at, name)?

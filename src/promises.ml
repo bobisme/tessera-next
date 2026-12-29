@@ -98,6 +98,7 @@ let rec value t locals (e : expr) =
     | If (test, yes, no) -> ( match go test with B true -> go yes | B false -> go no | _ -> Open)
     | Compare (op, a, b) -> compared t op (go a) (go b)
     | Arithmetic (op, a, b) -> arithmetic op (go a) (go b)
+    | Index (xs, i) -> ( match (go xs, go i) with A items, N n when 0L <= n && n < Int64.of_int (List.length items) -> List.nth items (Int64.to_int n) | _ -> Open)
     | Negative a -> ( match go a with N n -> arithmetic Sub (N 0L) (N n) | F x -> F (-.x) | _ -> Open)
     | ToFloat a -> ( match go a with N n -> F (Int64.to_float n) | _ -> Open)
     | Call ({ e = Global (id, _); _ }, arguments) -> (
@@ -108,7 +109,7 @@ let rec value t locals (e : expr) =
         | "String.byteLength", [ S s ], _ -> N (Int64.of_int (String.length s))
         | _, values, Some body -> value t (opened f values) (whole f body)
         | _ -> Open)
-    | Join _ | Show _ | Global _ | Index _ | Call _ | Lambda _ | Itself _ | Match _ | Try _ | Return _ | Is _ -> Open
+    | Join _ | Show _ | Global _ | Call _ | Lambda _ | Itself _ | Match _ | Try _ | Return _ | Is _ -> Open
 
 and opened f values = List.fold_left2 (fun locals (pattern, _) value -> names locals pattern value) [] f.params values
 

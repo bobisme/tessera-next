@@ -39,7 +39,7 @@ partLines(part: Part, indent: String) → Array String ←
 
 shown(source: String) → Result String Mistake ←
   lexemes ← read(source)?
-  Ok(join(flatMap(lexemes, lexeme ↦ lexemeLines(lexeme, "")), "\n"))
+  Ok(join(flatMap(lexemes, lexemeLines(_, "")), "\n"))
 
 main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout

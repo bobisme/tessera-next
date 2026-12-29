@@ -1,7 +1,7 @@
 == the types in Tessera: a function can contain itself as its result
 programs/compiler/src/types.tes
---     Fun(params, result) → holds(store, u, result) ∨ any(params, param ↦ holds(store, u, param))
-++     Fun(params, _) → any(params, param ↦ holds(store, u, param))
+--     Fun(params, result) → holds(store, u, result) ∨ any(params, holds(store, u, _))
+++     Fun(params, _) → any(params, holds(store, u, _))
 
 == the types in Tessera: only the parts of a function are made equal, not its result
 programs/compiler/src/types.tes

@@ -895,7 +895,7 @@ let results () =
   (* What the evaluator said. The key has to change with its files, the library, the program and what the evaluator does with it. *)
   (* not_in_tessera.ml: whoever uses it in types.ml changes nothing in the evaluator. *)
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
-    ~wanted:"derived eval json letter_tables letters lexer syntax typed types";
+    ~wanted:"derived eval json letter_tables letters lexer ranges syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "lexer" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
   let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in
@@ -1113,8 +1113,9 @@ let () =
   Cost.part "checking the library";
   ignore (Lazy.force checked_library);
   ignore (Lazy.force library);
-  (* A program or two reach this limit, and take longer than all others together. ./check all tries the real one. *)
-  if not everything then Cover.most_steps := 100_000;
+  (* A program or two reach this limit, and take longer than all others together. ./check all takes a third of
+     the real one, 3,000,000, which alone was 1.9 of its 60 G. *)
+  Cover.most_steps := if everything then 1_000_000 else 100_000;
   Cost.part "starting the parts";
   side "command" command;
   let good = files "good" ".tes" in

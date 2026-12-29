@@ -57,3 +57,8 @@ src/places.ml
 src/places.ml
 --     if not (Hashtbl.mem seen key || grows deep id types) then (
 ++     if not (Hashtbl.mem seen key || (grows deep id types && false)) then (
+
+== the operators that product uses are not seen
+src/places.ml
+--         | Some { body = None; _ }, [ _ ] when id = "Array.product" -> visit "Array.productOf" types
+++ 

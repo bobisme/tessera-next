@@ -352,6 +352,7 @@ let of_type p at name =
 let rec expr p =
   let rec stages value =
     let at = pos p in
+    if is p "→" && is_gap value then error value.pos "a pipeline begins with a value, not with a gap; for a function write x ↦ x → …";
     if accept p "→" then stages (stage p at value) else value
   in
   stages (disjunction p)
@@ -374,10 +375,11 @@ and stage p at value =
     | _ -> fail p "a function"
   in
   let arguments = if is p "(" && (raw p).glued then brackets p ")" (fun () -> expr p) else [] in
-  let is_gap a = a.e = Name "_" in
   let arguments =
-    if List.exists is_gap arguments then List.map (fun a -> if is_gap a then value else a) arguments
-    else value :: arguments
+    match List.filter is_gap arguments with
+    | [] -> value :: arguments
+    | [ _ ] -> List.map (fun a -> if is_gap a then value else a) arguments
+    | _ :: second :: _ -> error second.pos "the value in front of → goes into one gap; to use it twice, give it a name on a line above"
   in
   postfix p (make at (Call (head, arguments)))
 
@@ -392,7 +394,7 @@ and conjunction p =
   if accept p "∧" || (is_word p "and" && (advance p; true)) then make at (And (left, conjunction p)) else left
 
 and comparison p =
-  let left = sum p in
+  let left = range p in
   let at = pos p in
   let sign () =
     match peek p with
@@ -408,15 +410,15 @@ and comparison p =
     match sign () with
     | Some compare ->
         advance p;
-        chain ((compare, sum p) :: found)
+        chain ((compare, range p) :: found)
     | None -> List.rev found
   in
-  if accept p "∈" || (is_word p "in" && (advance p; true)) then make at (In (left, sum p))
-  else if accept p "∉" then make at (Not (make at (In (left, sum p))))
+  if accept p "∈" || (is_word p "in" && (advance p; true)) then make at (In (left, range p))
+  else if accept p "∉" then make at (Not (make at (In (left, range p))))
   else if is_word p "not" then (
     advance p;
     expect_word p "in";
-    make at (Not (make at (In (left, sum p)))))
+    make at (Not (make at (In (left, range p)))))
   else if is_word p "is" then (
     advance p;
     let opposite = is_word p "not" && (advance p; true) in
@@ -438,12 +440,23 @@ and comparison p =
     if opposite then make at (Not asked) else asked)
   else match chain [] with [] -> left | found -> make at (Compare (left, found))
 
+and range p =
+  let left = sum p in
+  let at = pos p in
+  if is p "..<" || is p "..=" then (
+    let closed = is p "..=" in
+    advance p;
+    let right = sum p in
+    if is p "..<" || is p "..=" then error (pos p) "a range has two ends, as in 0..<n";
+    make at (Range (left, right, closed)))
+  else if is p ".." then error at "a range is written 0..<n without its end, or 1..=n with it"
+  else left
+
 and sum p =
   let rec go left =
     let at = pos p in
     if accept p "+" then go (make at (Arithmetic (Add, left, factor p)))
     else if accept p "-" then go (make at (Arithmetic (Sub, left, factor p)))
-    else if is p "..<" || is p "..=" then error at "ranges as values are not built yet"
     else left
   in
   go (factor p)

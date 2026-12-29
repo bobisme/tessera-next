@@ -79,7 +79,7 @@ type Money ← Cents(I64)
 type Box ← ⟨w: I64⟩
   size(b: Box) → I64 ← b.w
 f(n: I64) → I64 ← size(n)
--- 5:19: there is no size for I64, only for Box, Money
+-- 5:19: there is no size for I64, only for Array, Box, Money
 
 == without pub, from another file
 use self.money

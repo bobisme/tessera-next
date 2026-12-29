@@ -4,7 +4,7 @@
 
 use self.lexer (Lexeme, Mistake, Part, Place, Token, describe, quoted, read)
 use self.syntax (Arm, Base, Binding, Condition, Definition, DefinitionShape, Ensured, Expr, ExprShape, Item, NamedPart, Operation, Order, Param, Pattern,
-  PatternShape, Piece, Promises, Row, Statement, Type, TypeShape, Variant)
+  PatternShape, Piece, Promises, Row, Statement, Type, TypeShape, Variant, isGap)
 
 ## Layout: `indent` is the column of the line that the present definition, binding or case starts on. A token that begins a line at
 ## this column or in front of it does not belong to it any more, so `peek` shows End there. Brackets switch that off.
@@ -340,6 +340,7 @@ expr(p: Parser) → Read Expr ←
 
 stages(p: Parser, value: Expr) → Read Expr ←
   guard atSign(p, "→") else Ok((value, p))
+  guard ¬isGap(value) else wrong(value.at, "a pipeline begins with a value, not with a gap; for a function write x ↦ x → …")
   (value, p) ← stage(advance(p), place(p), value)?
   stages(p, value)
 
@@ -347,8 +348,10 @@ stages(p: Parser, value: Expr) → Read Expr ←
 stage(p: Parser, at: Place, value: Expr) → Read Expr ←
   (head, p) ← stageHead(p)?
   (arguments, p) ← if atSign(p, "(") ∧ raw(p).glued then brackets(p, ")", expr)? else ([], p)
-  isGap(a: Expr) → Bool ← a.shape is Value("_")
-  arguments ← if any(arguments, isGap) then map(arguments, a ↦ if isGap(a) then value else a) else [value, ..arguments]
+  arguments ← match filter(arguments, isGap)
+    [] → [value, ..arguments]
+    [_] → map(arguments, a ↦ if isGap(a) then value else a)
+    [_, second, ..] → wrong(second.at, "the value in front of → goes into one gap; to use it twice, give it a name on a line above")?
   postfix(p, ⟨shape: Call(head, arguments), at⟩)
 
 stageHead(p: Parser) → Read Expr ←
@@ -384,10 +387,10 @@ conjunction(p: Parser) → Read Expr ←
   Ok((⟨shape: And(left, right), at⟩, p))
 
 comparison(p: Parser) → Read Expr ←
-  (left, p) ← sum(p)?
+  (left, p) ← range(p)?
   at ← place(p)
   contained(q: Parser, isIn: Bool) → Read Expr ←
-    (all, q) ← sum(q)?
+    (all, q) ← range(q)?
     found: Expr ← ⟨shape: In(left, all), at⟩
     Ok((if isIn then found else ⟨shape: Not(found), at⟩, q))
   match peek(p)
@@ -410,7 +413,7 @@ chain(p: Parser, found: Array (Order, Expr)) → Read (Array (Order, Expr)) ←
     Sign("≥") → Some(GreaterEqual)
     _ → None
   guard order is Some(order) else Ok((found, p))
-  (right, p) ← sum(advance(p))?
+  (right, p) ← range(advance(p))?
   chain(p, [..found, (order, right)])
 
 ## Behind `is`.
@@ -433,13 +436,23 @@ binds(wanted: Pattern) → Bool ← match wanted.shape
   Items(before, rest, after) → any([..before, ..after], binds) ∨ (rest is Some(name) ∧ binds(name))
   Any | IntIs(_) | TextIs(_) | RuneIs(_) | BoolIs(_) | Between(_, _) → false
 
+range(p: Parser) → Read Expr ←
+  (low, p) ← sum(p)?
+  at ← place(p)
+  isEnd(q: Parser) → Bool ← atSign(q, "..<") ∨ atSign(q, "..=")
+  guard ¬atSign(p, "..") else wrong(at, "a range is written 0..<n without its end, or 1..=n with it")
+  guard isEnd(p) else Ok((low, p))
+  isThrough ← atSign(p, "..=")
+  (high, p) ← sum(advance(p))?
+  guard ¬isEnd(p) else wrong(place(p), "a range has two ends, as in 0..<n")
+  Ok((⟨shape: if isThrough then Through(low, high) else Below(low, high), at⟩, p))
+
 sum(p: Parser) → Read Expr ←
   go(q: Parser, left: Expr) → Read Expr ←
     at ← place(q)
     match peek(q)
       Sign("+") → operation(advance(q), Add, factor, left, at, go)
       Sign("-") → operation(advance(q), Subtract, factor, left, at, go)
-      Sign("..<" | "..=") → wrong(at, "ranges as values are not built yet")
       _ → Ok((left, q))
   (first, p) ← factor(p)?
   go(p, first)
@@ -540,7 +553,7 @@ atom(p: Parser) → Read Expr ←
     Float(x) → simple(Decimal(x))
     Text(text) → simple(Quote(text))
     Character(rune) → simple(Letter(rune))
-    Format(parts) → simple(Filled(tryMap(parts, part ↦ piece(p, part))?))
+    Format(parts) → simple(Filled(tryMap(parts, piece(p, _))?))
     Word("true") → simple(Truth(true))
     Word("false") → simple(Truth(false))
     Word("if") → choice(p)

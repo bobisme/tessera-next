@@ -4,7 +4,7 @@ use self.stock
 pub enough ← 5
 
 line(name: String, cells: Array String) → String ←
-  f"{padEnd(name, 10, ' ')}{join(map(cells, cell ↦ padStart(cell, 7, ' ')), "")}"
+  f"{padEnd(name, 10, ' ')}{join(map(cells, padStart(_, 7, ' ')), "")}"
 
 numbers(name: String, came: I64, went: I64) → String ← line(name, [f"{came}", f"{went}", f"{came - went}"])
 

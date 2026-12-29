@@ -11,6 +11,7 @@ type value =
   | F of float
   | S of string
   | A of value array
+  | R of int64 * int64 (* the first number of a range and how many there are; only as the first argument of a function that goes through it: Ranges *)
   | P of value list (* a tuple or a record *)
   | C of int * value list
   | Func of (value list -> value)
@@ -63,7 +64,7 @@ let truth b = I (if b then 1L else 0L)
 let int = function I n -> n | _ -> failwith "expected an I64"
 let float = function F x -> x | _ -> failwith "expected an F64"
 let text = function S s -> s | _ -> failwith "expected a text"
-let items = function A a -> a | _ -> failwith "expected an array"
+let items = function A a -> a | R _ -> failwith "a range is no array here" | _ -> failwith "expected an array"
 let apply f arguments = match f with Func f -> f arguments | _ -> failwith "expected a function"
 
 (* ---- numbers ---- *)
@@ -319,6 +320,13 @@ let part s from until =
   if from < 0L || until < from || until > Int64.of_int (String.length s) then stop "a text ends before this place"
   else String.sub s (Int64.to_int from) (Int64.to_int (Int64.sub until from))
 
+(* Asked for each call, so the last program is remembered. *)
+let through = ref (Hashtbl.create 1, fun _ -> false)
+
+let goes_through (program : program) id =
+  if fst !through != program.functions then through := (program.functions, Ranges.goes_through program.functions);
+  snd !through id
+
 let compared (op : Syntax.compare) c = truth (match op with Eq -> c = 0 | Ne -> c <> 0 | Lt -> c < 0 | Le -> c <= 0 | Gt -> c > 0 | Ge -> c >= 0)
 
 let rec eval env e =
@@ -364,11 +372,11 @@ let rec eval env e =
   | Array all ->
       A (Array.concat (List.map (function One x -> [| eval env x |] | Spread xs -> items (eval env xs)) all))
   | Index (xs, i) ->
-      let xs = items (eval env xs) in
+      let xs = eval env xs in
       let i = int (eval env i) in
-      if i < 0L || i >= Int64.of_int (Array.length xs) then
-        stop "%sindex %Ld is out of bounds, the length is %d" (place env.program e.pos) i (Array.length xs)
-      else xs.(Int64.to_int i)
+      let length = match xs with R (_, count) -> count | xs -> Int64.of_int (Array.length (items xs)) in
+      if i < 0L || i >= length then stop "%sindex %Ld is out of bounds, the length is %Ld" (place env.program e.pos) i length
+      else (match xs with R (low, _) -> I (Int64.add low i) | xs -> (items xs).(Int64.to_int i))
   | Call ({ e = Global ((("I64.quotient" | "I64.remainder" | ".impossible") as id), _); _ }, arguments) when e.pos.file <> "library" ->
       (* So that a stop names the line of the caller. *)
       primitive env.program e.pos id [] (eval_all env arguments)
@@ -378,8 +386,18 @@ let rec eval env e =
       (* The same as below, without a value for the function. *)
       | { f = { requires = []; _ }; _ } as found ->
           !step f;
-          let arguments = eval_all env arguments in
-          call env.program found id types arguments
+          let given =
+            match arguments with
+            | first :: rest when Ranges.ends first <> None && (Ranges.is_known id || goes_through env.program id) ->
+                let which, low, high = Option.get (Ranges.ends first) in
+                let low = eval env low in
+                let count = func env.program (Ranges.count which) [] [ low; eval env high ] in
+                R (int low, int count) :: eval_all env rest
+            | _ -> eval_all env arguments
+          in
+          (match (id, given) with
+          | "Array.contains", [ R (low, count); x ] -> func env.program "I64.isWithin" [] [ I low; I count; x ]
+          | _ -> call env.program found id types given)
       | _ -> call_value env f arguments)
   | Call (f, arguments) -> call_value env f arguments
   | Lambda (params, body) ->
@@ -550,6 +568,9 @@ and primitive program pos id types arguments =
       else if name = "quotient" then
         if b = -1L then I (arithmetic program pos Sub 0L a) else I (Int64.div a b)
       else I (if b = -1L then 0L else Int64.rem a b)
+  | "Array.length", [ R (_, count) ] -> I count
+  | "Array.sum", [ R (low, count) ] -> func program "I64.sumOfRange" [] [ I low; I count ]
+  | "Array.product", [ a ] -> if look (List.hd types) = i64 then func program "I64.productOf" [] [ a ] else func program "Array.productOf" types [ a ]
   | "Array.length", [ A a ] -> I (Int64.of_int (Array.length a))
   | "Array.withRoom", _ -> A [||]
   | "Array.push", [ A a; item ] -> A (Array.append a [| item |])

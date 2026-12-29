@@ -77,7 +77,7 @@ pub type State ← ⟨
   pub unknowns(state: State, n: I64) → (found: Array Type, after: State)
     requires 0 ≤ n
     ensures length(found) = n
-    ← fold(Array.repeat(n, ()), ([], state), ((all, before), _) ↦
+    ← fold(0..<n, ([], state), ((all, before), _) ↦
       (ty, after) ← unknown(before)
       ([..all, ty], after))
 

@@ -27,11 +27,15 @@ let in_words (e : expr) =
     | It -> "" (* only what is read from it has words *)
     | Try value -> front value ^ "?"
     | Arithmetic (op, a, b) -> Printf.sprintf "%s %s %s" (side a) (match op with FloorDiv -> "//" | op -> operator op) (side b)
+    | Range (a, b, closed) -> go a ^ (if closed then "..=" else "..<") ^ go b
     | _ -> raise Too_long
-  and side e = match e.e with Arithmetic _ -> "(" ^ go e ^ ")" | _ -> go e
+  and side e = match e.e with Arithmetic _ | Range _ -> "(" ^ go e ^ ")" | _ -> go e
   (* In front of a dot, an index or a ?, which bind closer than any sign. *)
   and front e = match e.e with Each _ -> "(" ^ go e ^ ")" | _ -> side e in
   match go e with text when String.length text <= 60 -> text | _ | (exception Too_long) -> "…"
+
+(* The same as one side of an × *)
+let factor (e : expr) = match e.e with Range _ | Arithmetic _ -> "(" ^ in_words e ^ ")" | _ -> in_words e
 
 let is_calculation (e : expr) = match e.e with Arithmetic _ | Negative _ | Square _ | Product _ -> true | _ -> false
 
@@ -291,7 +295,7 @@ let product env want (e : expr) a b =
   need_same_numbers a b left.ty right.ty;
   (match (depth left.ty, depth right.ty) with
   | 2, (1 | 2) -> ()
-  | 1, 1 -> error e.pos "@ is the product of a matrix and a matrix or an array; for two arrays write sum(%s × %s)" (in_words a) (in_words b)
+  | 1, 1 -> error e.pos "@ is the product of a matrix and a matrix or an array; for two arrays write sum(%s × %s)" (factor a) (factor b)
   | 1, 2 -> error e.pos "@ has the matrix on its left side; write transpose(%s) @ %s" (in_words b) (in_words a)
   | _ -> error e.pos "@ is the product of a matrix, such as an Array (Array F64), and a matrix or an array, not of %s and %s" (show left.ty) (show right.ty));
   let item ty = Option.get (Items.item_type ty) in

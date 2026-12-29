@@ -13,6 +13,7 @@ type state = {
   made : (string, unit) Hashtbl.t; (* functions that exist or are waiting *)
   waiting : (unit -> C.func) Queue.t;
   mutable next : int;
+  goes_through : string -> bool; (* Ranges *)
   hides : bool; (* some opaque type has no text of its own *)
 }
 
@@ -20,6 +21,7 @@ type env = {
   s : state;
   vars : (string * ty) list;
   locals : C.exp Names.t;
+  range : (string * C.exp * C.exp) option; (* the parameter that is no array but a range: its first number, and how many *)
   name : string;
   itself : (string * string) option; (* the local function around this place that can call itself: its name in there, and in Core *)
 }
@@ -413,7 +415,7 @@ and own_call s id types values =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> lower env body
       in
-      bind_all s values (fun values -> go { s; vars; locals = Names.empty; name = id; itself = None } (f.params, values))
+      bind_all s values (fun values -> go { s; vars; locals = Names.empty; range = None; name = id; itself = None } (f.params, values))
   | _ -> C.Call (func s id types, values)
 
 (* total + item for each item, from the 0 of the type on. *)
@@ -659,12 +661,32 @@ and lower env e : C.exp =
   | Product parts -> C.Object (List.map (lower env) parts)
   | Part (value, i) -> C.Part (lower env value, i, layout_of s (type_of value))
   | Array items -> array env (match type_of e with Con (_, [ item ]) -> items_flag s item | _ -> assert false) items
+  | Index ({ e = Local own; _ }, i) when is_range env own ->
+      let _, low, count = Option.get env.range in
+      bind s (lower env i) (fun i ->
+          let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; count ])) in
+          C.If (inside, C.Op (C.IAdd, [ low; i ]), C.StopNumbers (place s e.pos ^ "index ", i, " is out of bounds, the length is ", count, "")))
   | Index (xs, i) ->
       bind_all s [ lower env xs; lower env i ] (function
         | [ xs; i ] ->
             bind s (C.Length xs) (fun length ->
                 let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; length ])) in
                 C.If (inside, C.Item (xs, i, kind_of s (type_of e)), C.StopNumbers (place s e.pos ^ "index ", i, " is out of bounds, the length is ", length, "")))
+        | _ -> assert false)
+  | Call ({ e = Global (id, types); _ }, { e = Local own; _ } :: rest) when is_range env own -> (
+      let _, low, count = Option.get env.range in
+      match (id, rest) with
+      | "Array.length", _ -> count
+      | _ -> C.Call (over_range s id (List.map (concrete env.vars) types), low :: count :: List.map (lower env) rest))
+  | Call ({ e = Global (id, types); _ }, first :: rest) when Ranges.ends first <> None && (Ranges.is_known id || s.goes_through id) ->
+      let which, low, high = Option.get (Ranges.ends first) in
+      bind_all s [ lower env low; lower env high ] (function
+        | [ low; high ] ->
+            bind s (library s (Ranges.count which) [] [ low; high ]) (fun count ->
+                if id = "Array.length" then count
+                else if id = "Array.sum" then library s "I64.sumOfRange" [] [ low; count ]
+                else if id = "Array.contains" then library s "I64.isWithin" [] (low :: count :: List.map (lower env) rest)
+                else C.Call (over_range s id (List.map (concrete env.vars) types), low :: count :: List.map (lower env) rest))
         | _ -> assert false)
   | Call ({ e = Global (id, types); _ }, arguments) -> call env e.pos id (List.map (concrete env.vars) types) (List.map (lower env) arguments)
   (* Not by address, so that in the last place it is a loop. *)
@@ -876,7 +898,25 @@ and made s f types name ?(more = []) result body =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> body env values
       in
-      { C.name; params = more @ params; result; body = go { s; vars; locals = Names.empty; name; itself = None } (f.params, values) })
+      { C.name; params = more @ params; result; body = go { s; vars; locals = Names.empty; range = None; name; itself = None } (f.params, values) })
+
+and is_range env own = match env.range with Some (name, _, _) -> name = own | None -> false
+
+(* The same function for a range in place of its first argument. *)
+and over_range s id types =
+  let f = Derived.find s.program id types in
+  let vars = List.combine f.types types in
+  let name = named id types ^ " over a range" in
+  let first, others = match f.params with ({ p = PName own; _ }, _) :: others -> (own, others) | _ -> assert false in
+  ask s name (fun () ->
+      let low = fresh s and count = fresh s in
+      let params = List.map (fun (_, ty) -> (fresh s, kind_of s (concrete vars ty))) others in
+      let rec go env = function
+        | (pattern, _) :: rest, (v, _) :: left -> take env pattern (C.Var v) (fun env -> go env (rest, left))
+        | _ -> lower env (whole f (Option.get f.body))
+      in
+      let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); name; itself = None } in
+      { C.name; params = (low, C.Raw) :: (count, C.Raw) :: params; result = kind_of s (concrete vars f.result); body = go env (others, params) })
 
 (* A function that stops if the arguments break what `f` requires. It gets the place of the caller too. *)
 and owed s f types =
@@ -910,6 +950,8 @@ and primitive s pos id types arguments =
   | "Array.sum", [ xs ], [ Con ("I64", _) ] -> C.Runtime ("I64_sumOf", [ xs ])
   | "Array.sum", [ xs ], [ Con ("F64", _) ] -> library s "F64.sumOf" [] [ xs ]
   | "Array.sum", [ xs ], [ ty ] -> sum_of s ty xs
+  | "Array.product", [ xs ], [ Con ("I64", _) ] -> library s "I64.productOf" [] [ xs ]
+  | "Array.product", [ xs ], [ ty ] -> library s "Array.productOf" [ ty ] [ xs ]
   | ("I64.quotient" | "I64.remainder"), [ a; b ], _ -> division s pos id a b
   | ("Array.length" | "String.byteLength"), [ x ], _ -> C.Length x
   | "Array.at", [ xs; i ], [ item ] -> C.Item (xs, i, kind_of s item)
@@ -941,7 +983,7 @@ let finish s body =
 
 let start (program : program) =
   let is_silent name (d : declared) found = found || (d.opaque && not (Hashtbl.mem program.functions (below_id name Syntax.own_look))) in
-  { program; deep = Hashtbl.create 8; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; hides = Hashtbl.fold is_silent program.types false }
+  { program; deep = Hashtbl.create 8; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; goes_through = Ranges.goes_through program.functions; hides = Hashtbl.fold is_silent program.types false }
 
 let run program =
   let s = start program in
@@ -980,7 +1022,7 @@ type tests = { state : state; functions : C.func list; tests : test list }
 (* The same words as in the evaluator. *)
 let all_tests program =
   let s = start program in
-  let env name = { s; vars = []; locals = Names.empty; name; itself = None } in
+  let env name = { s; vars = []; locals = Names.empty; range = None; name; itself = None } in
   let fail pieces = C.Runtime ("testFail", [ join pieces ]) in
   let nothing = C.Int 0L in
   let rec statements env = function

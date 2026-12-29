@@ -111,6 +111,8 @@ ofExpr(e: Expr) → Node ←
     Guard(test, other, rest) → of("guard", [test, other, rest])
     For(target, list, body, _) → ("for", [ofPattern(target), ofExpr(list), ofExpr(body)])
     Arithmetic(sign, a, b) → of(operation(sign), [a, b])
+    Below(low, high) → of("below", [low, high])
+    Through(low, high) → of("through", [low, high])
     Compare(first, others) → ("compare", [ofExpr(first), ..map(others, ((sign, value)) ↦ node(order(sign), [ofExpr(value)]))])
     In(item, all) → of("in", [item, all])
     Is(value, wanted) → ("is", [ofExpr(value), ofPattern(wanted)])

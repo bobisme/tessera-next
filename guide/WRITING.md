@@ -156,7 +156,10 @@ expected result has a say in it.
 The full name is `Type.name`: `trim(line)` and `String.trim(line)` are the same call. Write the full name when there is no
 first argument of that type yet, such as `Dict.from([("a", 1)])`, `Set.from([1, 2])` or `Array.repeat(3, 0)`, or to be clear.
 A function can be passed by its name, short or full: `map(lines, trim)`, `map(texts, Date.parse)`, `map(found, Some)`.
-`_` leaves a gap: `double ← Array.map(_, x ↦ x × 2)` is a function that waits for its array.
+`_` leaves a gap: `double ← Array.map(_, x ↦ x × 2)` is a function that waits for its array. A gap is one whole argument of a call,
+as in `map(rows, join(_, ", "))`; for more, as in `_ × 2`, write a function: `x ↦ x × 2`.
+The other arguments are worked out once, right away, also if the function is never called: in `map(xs, f(_, g(y)))`, `g` runs once, in `map(xs, x ↦ f(x, g(y)))`
+once for each item.
 
 A function of your own file, or one that you import, comes first: if it takes a first argument of this type, the built-in
 one is not looked at, and a mistake in the other arguments is an error. Your own types and cases come first too: a

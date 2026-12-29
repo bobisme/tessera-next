@@ -121,6 +121,11 @@ let rec length t x =
   | Op ("rest", [ xs; behind ]) -> raw t "max" [ number t 0; minus t (length t xs) behind ]
   | Op ("if", [ test; a; b ]) -> choice t test (length t a) (length t b)
   | Op ("call Array.repeat", [ n; _ ]) -> raw t "max" [ number t 0; n ]
+  | Op ("call Array.range", [ low; high ]) -> raw t "max" [ number t 0; minus t high low ]
+  | Op ("call Array.through", [ { node = Number low; _ }; high ]) -> raw t "max" [ number t 0; minus t high (number t (low - 1)) ]
+  | Op ("call Array.through", [ low; high ]) -> raw t "max" [ number t 0; plus t (minus t high low) (number t 1) ]
+  | Op ("call Array.reshape", [ _; { node = Op ("array", { node = Op ("one", [ rows ]); _ } :: _); _ } ]) -> rows
+  | Op ("payload 0 0", [ { node = Op ("call Array.toGrid", [ rows ]); _ } ]) -> length t rows
   | Op (("call Array.take" | "call Array.takeLast"), [ xs; n ]) -> raw t "min" [ n; length t xs ]
   | Op (("call Array.drop" | "call Array.dropLast"), [ xs; n ]) -> raw t "max" [ number t 0; minus t (length t xs) n ]
   | Op ("call Array.pairs", [ xs ]) -> raw t "max" [ number t 0; minus t (length t xs) (number t 1) ]
@@ -236,7 +241,13 @@ let rec term ?(depth = 0) t env (e : expr) =
         let found = part t (go whole) i in
         if t.has_function e.ty then fresh_term t else found
     | Array items -> raw t "array" (List.map (function One x -> raw t "one" [ go x ] | Spread xs -> raw t "spread" [ go xs ]) items)
-    | Index (xs, i) -> raw t "at" [ go xs; go i ]
+    | Index (xs, i) -> (
+        let xs = go xs and i = go i in
+        let is_one item = match item.node with Op ("one", _) -> true | _ -> false in
+        match (xs.node, i.node) with
+        (* [rows, 3][1] *)
+        | Op ("array", items), Number n when 0 <= n && n < List.length items && List.for_all is_one items -> (match (List.nth items n).node with Op (_, [ item ]) -> item | _ -> assert false)
+        | _ -> raw t "at" [ xs; i ])
     | Let (pattern, value, body) -> term ~depth t (bind t env pattern (go value)) body
     (* A guard that is not in the last place: whoever has the value is behind it. *)
     | If (test, a, { e = Return _; _ }) -> term ~depth t (names_if_true ~depth t env test) a
@@ -292,7 +303,11 @@ and compared t op ty a b =
   let whole = is_whole ty in
   let less = if whole then "<" else if is_float ty then "f<" else "any <" and at_most = if whole then "≤" else if is_float ty then "f≤" else "any ≤" in
   match (op : Syntax.compare) with
-  | Eq -> equal t ~whole a b
+  | Eq -> (
+      match (look ty, a.node, b.node) with
+      (* size(a) = size(b) *)
+      | Tuple types, Op ("tuple", xs), Op ("tuple", ys) when List.for_all is_whole types -> List.fold_left2 (fun all x y -> and_ t all (equal t ~whole:true x y)) (yes t) xs ys
+      | _ -> equal t ~whole a b)
   | Ne -> not_ t (equal t ~whole a b)
   | Lt -> raw t less [ a; b ]
   | Gt -> raw t less [ b; a ]
@@ -310,6 +325,7 @@ and called t id ~whole values =
   | "Option.isNone", [ x ] | "Result.isOk", [ x ] -> tagged t ~two:true 0 x
   | "Option.must", [ x ] -> payload t 1 0 x
   | "Result.must", [ x ] -> payload t 0 0 x
+  | "Array.size", [ grid ] -> raw t "tuple" [ length t grid; raw t "columns" [ grid ] ]
   | (".min" | ".max"), [ a; b ] when whole -> raw t (String.sub id 1 3) [ a; b ]
   | _ -> raw t ("call " ^ id) values
 
@@ -453,6 +469,13 @@ and learn ?(ran = true) ~depth t facts term =
   in
   if depth > 3 then facts else List.fold_left one facts found
 
+(* What a number in this range is like. *)
+and between t range x =
+  match range.node with
+  | Op ("call Array.range", [ low; high ]) -> [ raw t "≤" [ low; x ]; raw t "<" [ x; high ] ]
+  | Op ("call Array.through", [ low; high ]) -> [ raw t "≤" [ low; x ]; raw t "≤" [ x; high ] ]
+  | _ -> []
+
 and always t term =
   let zero = number t 0 in
   let le a b = raw t "≤" [ a; b ] and lt a b = raw t "<" [ a; b ] in
@@ -483,6 +506,7 @@ and always t term =
   | Op ("float", [ a ]) -> [ unless [ lt a zero ] (raw t "f≤" [ real t 0.0; term ]); unless [ lt a (number t 1) ] (raw t "f<" [ real t 0.0; term ]) ]
   | Op ("call F64.abs", [ a ]) -> [ raw t "f≤" [ real t 0.0; term ]; raw t "f≤" [ a; term ] ]
   | Op ("call Array.count", [ xs; _ ]) -> [ le zero term; le term (length t xs) ]
+  | Op ("call Array.contains", [ ({ node = Op (("call Array.range" | "call Array.through"), _); _ } as range); x ]) -> List.map (or_ t (not_ t term)) (between t range x)
   | Op ("call Array.contains", [ { node = Op ("array", items); _ }; x ]) when List.length items <= 20 && List.for_all (fun item -> match item.node with Op ("one", [ { node = Number _; _ } ]) -> true | _ -> false) items ->
       let one item = match item.node with Op (_, [ item ]) -> equal t ~whole:true x item | _ -> no t in
       let any = List.fold_left (fun all item -> or_ t all (one item)) (no t) items in
@@ -520,6 +544,7 @@ let rec about_item t xs item =
   | Op (("call Array.filter" | "call Array.reverse" | "call Array.sort" | "call Array.sortBy" | "call Array.sortWith" | "call Array.take" | "call Array.drop" | "call Array.takeLast"
         | "call Array.dropLast" | "call Array.distinct" | "call Array.takeWhile" | "call Array.dropWhile" | "call Array.slice" | "rest"), source :: _) ->
       about_item t source item
+  | Op (("call Array.range" | "call Array.through"), _) -> between t xs item
   | Op ("call Array.enumerate", [ source ]) ->
       let index = part t item 0 in
       raw t "≤" [ number t 0; index ] :: raw t "<" [ index; length t source ] :: about_item t source (part t item 1)

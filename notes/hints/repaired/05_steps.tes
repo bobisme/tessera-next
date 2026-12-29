@@ -1,12 +1,9 @@
 # Ways through a graph: "size steps", then a line "from to" for each edge. How many ways of that many steps lead from 0 to each place.
 type Problem ← BadLine(String) | OutOfRange(I64)
 
-## All numbers from `from` to `to`.
-numbers(from: I64, to: I64) → Array I64 ← if from > to then [] else map(enumerate(Array.repeat(to - from + 1, 0)), ((i, _)) ↦ from + i)
-
 identity(n: I64) → Array (Array I64)
   requires n ≥ 1
-  ← map(numbers(0, n - 1), i ↦ map(numbers(0, n - 1), j ↦ if i = j then 1 else 0))
+  ← map(0..<n, i ↦ map(0..<n, j ↦ if i = j then 1 else 0))
 
 dot(a: Array I64, b: Array I64) → I64
   requires length(a) = length(b)
@@ -21,7 +18,7 @@ times(a: Array (Array I64), b: Array (Array I64)) → Array (Array I64)
   requires ¬isEmpty(a)
   requires length(a) = length(b)
   ←
-  columns ← map(numbers(0, length(b) - 1), j ↦ column(b, j))
+  columns ← map(0..<length(b), j ↦ column(b, j))
   map(a, row ↦ map(columns, c ↦ dot(row, c)))
 
 power(grid: Array (Array I64), n: I64) → (out: Array (Array I64))

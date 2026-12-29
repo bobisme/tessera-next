@@ -190,7 +190,7 @@ test "from the text of the server to the lines"
     "!#7 high, in-progress, 26 days, ida: Login fails",
     "#9 low, open, 7 days, nobody: Typo on the start page"]
   # Without blanks, so that it does not matter where `toJson` puts them.
-  json ← map(shown(["--json"]), line ↦ replace(line, " ", ""))
+  json ← map(shown(["--json"]), replace(_, " ", ""))
   assert json = [replace("[{'id':7,'priority':'high','state':'in-progress','days':26}]", "'", "\"")]
   assert shown(["--json", "--label", "nobody has this"]) = ["[]"]
 

@@ -28,8 +28,11 @@ pub type ExprShape ←
   | Value(String) | Member(Type, String) | Call(Expr, Array Expr) | Field(Expr, String) | Part(Expr, I64) | Index(Expr, Expr) | Each(Expr, Expr) | Reads(Expr) | It
   | List(Array Item) | Tuple(Array Expr) | Record(Base, Array (String, Expr)) | Lambda(Array Param, Expr)
   | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Let(Binding, Expr) | Line(Expr, Expr) | For(Pattern, Expr, Expr, Bool) | Guard(Expr, Expr, Expr)
-  | Arithmetic(Operation, Expr, Expr) | Compare(Expr, Array (Order, Expr)) | In(Expr, Expr) | Is(Expr, Pattern)
+  | Arithmetic(Operation, Expr, Expr) | Below(Expr, Expr) | Through(Expr, Expr) | Compare(Expr, Array (Order, Expr)) | In(Expr, Expr) | Is(Expr, Pattern)
   | And(Expr, Expr) | Or(Expr, Expr) | Not(Expr) | Negative(Expr) | Square(Expr) | Product(Expr, Expr) | Try(Expr) | Primitive
+
+## f(a, _) is a function that waits for the value in the gap.
+pub isGap(e: Expr) → Bool ← e.shape is Value("_")
 
 ## What a record written out begins with, or ends with: nothing, ⟨..old, n: 1⟩, ⟨n: 1, ..⟩
 pub type Base ← New | Old(Expr) | Defaults

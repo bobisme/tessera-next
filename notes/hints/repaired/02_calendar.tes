@@ -1,9 +1,6 @@
 # Prints the calendar of a month: "2024 2".
 isLeap(year: I64) → Bool ← modulo(year, 4) = 0 ∧ (modulo(year, 100) ≠ 0 ∨ modulo(year, 400) = 0)
 
-## All numbers from `from` to `to`.
-numbers(from: I64, to: I64) → Array I64 ← if from > to then [] else map(enumerate(Array.repeat(to - from + 1, 0)), ((i, _)) ↦ from + i)
-
 daysInMonth(year: I64, month: I64) → (days: I64)
   requires 1 ≤ month ≤ 12
   ensures 28 ≤ days ≤ 31
@@ -16,7 +13,7 @@ dayOfYear(year: I64, month: I64, day: I64) → (n: I64)
   requires 1 ≤ month ≤ 12
   requires 1 ≤ day ≤ 31
   ensures 1 ≤ n
-  ← sum(map(numbers(1, month - 1), m ↦ daysInMonth(year, m))) + day
+  ← sum(map(1..<month, m ↦ daysInMonth(year, m))) + day
 
 ## 0 for Monday.
 weekday(year: I64, month: I64, day: I64) → (w: I64)
@@ -42,8 +39,8 @@ weeks(year: I64, month: I64) → Array String
   ←
   empty ← weekday(year, month, 1)
   days ← daysInMonth(year, month)
-  cells ← [..Array.repeat(empty, "  "), ..map(numbers(1, days), cell)]
-  map(chunks(cells, 7), week ↦ join(week, " "))
+  cells ← [..Array.repeat(empty, "  "), ..map(1..=days, cell)]
+  map(chunks(cells, 7), join(_, " "))
 
 nextMonth(year: I64, month: I64) → (nextYear: I64, next: I64)
   requires 1 ≤ month ≤ 12
@@ -63,7 +60,7 @@ main(input: String) → String ←
       else
         (nextYear, next) ← nextMonth(year, month)
         f"{page(year, month)}\n\n{page(nextYear, next)}\n"
-    [Ok(year)] if year ≥ 1 → f"{join(map(numbers(1, 12), m ↦ page(year, m)), "\n\n")}\n"
+    [Ok(year)] if year ≥ 1 → f"{join(map(1..=12, m ↦ page(year, m)), "\n\n")}\n"
     _ → "wanted a year and a month\n"
 
 test weekday

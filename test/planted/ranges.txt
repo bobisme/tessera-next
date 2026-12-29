@@ -1,0 +1,44 @@
+== slice gets two numbers all the same
+src/ranges.ml
+--           | _ -> false
+++           | _ -> true
+
+== ..= leaves out its last number
+lib/prelude.tes
+--   else high - low + 1
+++   else high - low
+
+== the numbers of a range begin one later
+lib/prelude.tes
+-- push(out, low + length(out))
+++ push(out, low + length(out) + 1)
+
+== the sum of an odd count is halved too early
+lib/prelude.tes
+-- else (count, quotient(both, 2))
+++ else (quotient(count, 2), both)
+
+== an item of a range that is no array begins at 0
+src/lower.ml
+-- C.If (inside, C.Op (C.IAdd, [ low; i ]),
+++ C.If (inside, C.Op (C.IAdd, [ low; low ]),
+
+== the last number of ..< counts as inside
+src/proven.ml
+-- [ raw t "≤" [ low; x ]; raw t "<" [ x; high ] ]
+++ [ raw t "≤" [ low; x ]; raw t "≤" [ x; high ] ]
+
+== the parser in Tessera takes ..= for ..<
+programs/compiler/src/parser.tes
+-- if isThrough then Through(low, high) else
+++ if isThrough ∧ false then Through(low, high) else
+
+== toGrid finds the wrong row
+lib/prelude.tes
+--     Some(i) → Err(Uneven(i))
+++     Some(_) → Err(Uneven(0))
+
+== loopFuel takes one step too few
+lib/prelude.tes
+--   if left = 0 then Err(state) else match step(state)
+++   if left ≤ 1 then Err(state) else match step(state)

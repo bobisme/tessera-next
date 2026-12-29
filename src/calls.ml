@@ -260,8 +260,9 @@ let own_or_library env want (e : expr) name f first others =
   match (first.e, param) with
   | _ when f.ptypes = [] -> otherwise (expr env (fresh ()) first)
   | _, (Var _ | Unknown _) | (Lambda _ | Reads _), Fun _ -> own (`Open first)
+  | Call _, Fun _ when has_gap first -> own (`Open first)
   | Name name, Fun _ when is_function name -> own (`Open first)
-  | (Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Each _ | Text _ | Format _ | Arithmetic _ | Negative _ | Square _ | Product _ | Compare _ | In _), _ -> (
+  | (Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Each _ | Text _ | Format _ | Arithmetic _ | Range _ | Negative _ | Square _ | Product _ | Compare _ | In _), _ -> (
       (* Nearly always they know their type by themselves. So they are looked at without a hint first: with one and without one
          at each step of a long chain of calls would never end. What this look learned is forgotten before the one with a hint. *)
       let steps = ref [] in
@@ -317,6 +318,7 @@ let construct env want pos case arguments =
   { T.e = T.Case (case.tag, List.map2 (expr env) (List.map (substitute vars) case.parts) arguments); ty; pos }
 
 let value env want e name =
+  if name = "_" then error e.pos "_ leaves a gap only if it is a whole argument of a call, as in join(_, \", \"); here write a function, as in x ↦ x × 2";
   match List.assoc_opt name env.locals with
   | None when imported_function env name <> None -> as_value env want e.pos (Option.get (imported_function env name))
   | Some ("", _) -> error e.pos "%s is a field of this type; a default is a fixed value and cannot use the other fields" name
@@ -353,7 +355,7 @@ let value env want e name =
 let could_hold_function env key =
   match Hashtbl.find env.world.sources key with
   | Some typ, _, _, world -> (match look (Type_names.resolve world ~library:env.in_library typ) with Fun _ -> true | _ -> false)
-  | None, value, _, _ -> (match value.e with Lambda _ | Reads _ -> true | _ -> List.hd !(env.world.open_constants) <> key)
+  | None, value, _, _ -> (match value.e with Lambda _ | Reads _ -> true | Call _ when has_gap value -> true | _ -> List.hd !(env.world.open_constants) <> key)
 
 (* A constant that holds a function is called by its name, as map(xs, name) hands it on. *)
 let is_function_constant env name =

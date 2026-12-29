@@ -1,0 +1,63 @@
+== a gap within a calculation, an index, an array and a field
+a(xs: Array I64) → Array I64 ← map(xs, _ × 2)
+b(xs: Array I64) → I64 ← xs[_]
+c() → Array I64 ← [_, 1]
+d(xs: Array I64) → Array I64 ← map(xs, modulo(_.n, 1))
+-- 1:40: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+-- 2:29: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+-- 3:20: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+-- 4:47: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+
+== two gaps, one of them within the other argument
+clamp(a: I64, b: I64, c: I64) → I64 ← a + b + c
+f(xs: Array I64) → Array I64 ← map(xs, clamp(_, 0, _))
+g(xs: Array I64) → Array I64 ← map(xs, clamp(_, 0, _ + 1))
+-- 2:52: a call has one gap; for more of them write a function, as in (x, y) ↦ …
+-- 3:52: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+
+== the value of a pipeline twice
+f(n: I64) → I64 ← n → modulo(_, _)
+-- 1:33: the value in front of → goes into one gap; to use it twice, give it a name on a line above
+
+== a pipeline that begins with a gap
+f(xs: Array I64) → Array I64 ← map(xs, _ → modulo(3))
+-- 1:40: a pipeline begins with a value, not with a gap; for a function write x ↦ x → …
+
+== the only argument
+f(xs: Array I64) → Array I64 ← map(xs, abs(_))
+-- 1:40: a function that waits for its only argument is the function itself; leave out the (_)
+
+== a case with a gap
+f(x: Option I64) → Bool ← x = Some(_)
+-- 1:31: only a call of a function has a gap; write x ↦ Some(…), or 'value is Some(…)' to ask for this case
+
+== the first argument says which function is meant
+f(xs: Array (Array String)) → Array String ←
+  g ← join(_, ", ")
+  map(xs, g)
+-- 2:7: the first argument of join says which one is meant, and here it is the gap; write its full name, as in Array.join(_, …)
+
+== a ? behind a function that waits
+p(a: String, n: I64) → Result I64 String ← if n = 0 then Err(a) else Ok(n)
+f(xs: Array String) → Result (Array I64) String ← Ok(map(xs, p(_, 1)?))
+-- 2:69: in front of this ? stands a function that still waits for the value in its gap; for the first error of many write tryMap(xs, f(_, …))?
+
+== something else is wanted
+f(xs: Array I64) → I64 ← fold(xs, 0, max(_, 1))
+g(xs: Array String) → String ← join(_, ", ")
+-- 1:38: a call with a gap is a function of one value, and here one of 2 values is wanted
+-- 2:32: a call with a gap is a function that waits for a value, and here stands a value of type String
+
+== an argument of the wrong type
+f(xs: Array String) → Array Bool ← map(xs, startsWith(_, 1))
+-- 1:58: expected String, got I64
+
+== a gap in a comparison, a tuple and an array where a function is wanted
+a(xs: Array I64) → Array I64 ← filter(xs, _ > 2)
+b(xs: Array I64, ys: Array I64) → Array I64 ← filter(xs, _ ∈ ys)
+c(xs: Array I64) → Array (I64, I64) ← map(xs, (_, 1))
+d(xs: Array I64) → Array (Array I64) ← map(xs, [_, 1])
+-- 1:43: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+-- 2:58: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+-- 3:48: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+-- 4:49: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2

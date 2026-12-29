@@ -2,7 +2,7 @@
 # one. Going from left to right, the type of the first argument is known when the name of a function is looked up. Names and calls, operators and
 # records have files of their own.
 
-use self.calls (Argument, after, call, fits, libraryCall, value)
+use self.calls (Argument, after, apply, call, fits, libraryCall, value)
 use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds)
 use self.lexer (Mistake, Place)
 use self.names (resolveIn)
@@ -33,10 +33,20 @@ pub check(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked �
       Ok((changed, state))
     _ → plainly(scope, state, want, e)
 
+## What stands in a comparison, an array and the like, where no _ can stand.
+within(e: syntax.Expr) → Array syntax.Expr ← match e.shape
+  syntax.Compare(first, rest) → [first, ..rest[].1]
+  syntax.In(a, b) | syntax.And(a, b) | syntax.Or(a, b) → [a, b]
+  syntax.Tuple(parts) → parts
+  syntax.List(items) → map(items, item ↦ match item
+    syntax.One(one) | syntax.Spread(one) → one)
+  _ → []
+
 plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
   at ← e.at
   literal(ty: Type, shape: typed.ExprShape) → Checked ← fits(scope, state, at, want, make(at, ty, shape))
   match e.shape
+    _ if find(within(e), syntax.isGap) is Some(gap) → value(scope, state, gap.at, want, "_")
     syntax.Whole(n) → whole(scope, state, at, want, n)
     syntax.Decimal(x) → literal(f64, typed.Decimal(x))
     syntax.Quote(text) → literal(string, typed.Quote(text))
@@ -52,9 +62,10 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
           Ok((make(shown.at, string, typed.Shown(shown)), before)))?
       fits(scope, state, at, want, make(at, string, typed.Joined(parts)))
     syntax.Value(name) → value(scope, state, at, want, name)
+    syntax.Call(_, arguments) if any(arguments, syntax.isGap) → Err(notBuilt(at, "a gap in a call"))
     syntax.Call(f, arguments) → call(scope, state, at, want, f, arguments)
     syntax.Field(⟨shape: syntax.Value(m), at: _⟩, _) if isModule(scope, m) → Err(notBuilt(at, "a function handed on by its name"))
-    syntax.Field(⟨shape: syntax.Value(m), at: place⟩, _) if isNothing(scope, m) →
+    syntax.Field(⟨shape: syntax.Value(m), at: place⟩, _) if m ≠ "_" ∧ isNothing(scope, m) →
       Err(⟨at: place, message: f"there is no value {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
     syntax.Field(one, name) → field(scope, state, at, want, one, name)
     syntax.Part(one, i) → part(scope, state, at, want, one, i)
@@ -91,6 +102,8 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
       checkBehind(inner, [body])?
       Ok((make(at, want, typed.Let(⟨shape: typed.Any, ty: unit⟩, line, body)), state))
     syntax.Arithmetic(sign, a, b) → arithmetic(scope, state, at, want, sign, a, b)
+    syntax.Below(low, high) → range(scope, state, at, want, "Array.range", low, high)
+    syntax.Through(low, high) → range(scope, state, at, want, "Array.through", low, high)
     syntax.Negative(one) → negative(scope, state, at, want, one)
     syntax.Square(_) → Err(notBuilt(at, "²"))
     syntax.Product(_, _) → Err(notBuilt(at, "@"))
@@ -167,6 +180,17 @@ matched(scope: Scope, state: State, at: Place, want: Type, one: syntax.Expr, arm
   state ← askLater(state, Covers(at, value.ty, filterMap(found, arm ↦ if isNone(arm.guard) then Some(arm.pattern) else None)))
   state ← askLater(state, MayBeImpossible(value.ty, zip(arms[].pattern.at, found)))
   Ok((make(at, want, typed.Match(value, found)), state))
+
+## 0..<n is a call of a function of the library.
+range(scope: Scope, state: State, at: Place, want: Type, function: String, low: syntax.Expr, high: syntax.Expr) → Checked ←
+  match (number(low), number(high))
+    (Some(a), Some(b)) if b < a →
+      Err(⟨at, message: f"this range is empty; to count down, write reverse({if function = "Array.through" then b else b + 1}..={a})"⟩)
+    _ → apply(scope, state, at, want, must(scope.world.library.functions[function]), [Given(low), Given(high)])
+
+number(e: syntax.Expr) → Option I64 ← match e.shape
+  syntax.Whole(n) → Some(n)
+  _ → None
 
 whole(scope: Scope, state: State, at: Place, want: Type, n: I64) → Checked ← match look(state.store, want)
   Con("F64", _) → Ok((make(at, f64, typed.Decimal(F64.from(n))), state))

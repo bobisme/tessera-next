@@ -91,7 +91,7 @@ pub finished(store: Store, e: Expr) → Expr ←
   go(one: Expr) → Expr ← finished(store, one)
   shape ← match e.shape
     Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Local(_) | Constant(_) → e.shape
-    Global(name, types) → Global(name, map(types, ty ↦ final(store, ty)))
+    Global(name, types) → Global(name, map(types, final(store, _)))
     Joined(all) → Joined(map(all, go))
     Case(tag, all) → Case(tag, map(all, go))
     Product(all) → Product(map(all, go))
@@ -116,7 +116,7 @@ pub finished(store: Store, e: Expr) → Expr ←
   ⟨shape, ty: final(store, e.ty), at: e.at⟩
 
 pub finishedPattern(store: Store, pattern: Pattern) → Pattern ←
-  all(parts: Array Pattern) → Array Pattern ← map(parts, part ↦ finishedPattern(store, part))
+  all(parts: Array Pattern) → Array Pattern ← map(parts, finishedPattern(store, _))
   shape ← match pattern.shape
     Any | Named(_) | IntIs(_) | TextIs(_) | Between(_, _) → pattern.shape
     CaseOf(tag, parts) → CaseOf(tag, all(parts))

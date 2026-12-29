@@ -54,9 +54,9 @@ justify(line: Array String, width: I64) → String
 
 paragraph(text: String, width: I64) → Array String
   requires width ≥ 1
-  ← match fill(flatMap(words(text), w ↦ pieces(w, width)), width)
+  ← match fill(flatMap(words(text), pieces(_, width)), width)
     [] → [""]
-    [..full, end] → [..map(full, line ↦ justify(line, width)), join(end, " ")]
+    [..full, end] → [..map(full, justify(_, width)), join(end, " ")]
 
 parseWidth(word: String) → Result (width: I64) String
   ensures width ≥ narrowest
@@ -72,7 +72,7 @@ main(input: String) → String ←
         Err(why) → f"error: {why}\n"
         Ok(width) →
           head ← if length(title) ≤ width then center(title, width) else title
-          f"{join([head, ..flatMap(rest, text ↦ paragraph(text, width))], "\n")}\n"
+          f"{join([head, ..flatMap(rest, paragraph(_, width))], "\n")}\n"
     _ → "error: wanted a width, a title and a text\n"
 
 test pieces

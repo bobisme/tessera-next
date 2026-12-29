@@ -52,7 +52,7 @@ shownValue(store: Store, value: Expr) → String ←
 
 shownShape(table: Table, store: Store, name: String, arguments: Array Type) → String ←
   defaults ← defaultsOf(table, name)
-  all(types: Array Type) → String ← join(map(types, ty ↦ showPart(store, ty)), " ")
+  all(types: Array Type) → String ← join(map(types, showPart(store, _)), " ")
   shape ← match shapeOf(table, store, name, arguments)
     Basic → "basic"
     Record(fields) → join(["record", ..map(fields, ((field, ty)) ↦ f"{fieldText(field)}{if field ∈ defaults then "=" else ""}: {show(store, ty)}")], "; ")

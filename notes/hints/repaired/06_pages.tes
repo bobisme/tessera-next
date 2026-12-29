@@ -23,11 +23,7 @@ pageOf(items: Array String, number: I64, size: I64) → Page
 around(number: I64, pages: I64, reach: I64) → Array I64
   requires 1 ≤ number ≤ pages
   requires reach ≥ 0
-  ← toList(max(1, number - reach), min(pages, number + reach))
-
-toList(from: I64, to: I64) → Array I64
-  requires from ≤ to
-  ← map(enumerate(Array.repeat(to - from + 1, 0)), ((i, _)) ↦ from + i)
+  ← max(1, number - reach)..=min(pages, number + reach)
 
 link(n: I64, current: I64) → String
   requires n ≥ 1

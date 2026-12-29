@@ -418,6 +418,7 @@ let reached ?(through = fun _ _ -> true) program code =
       if through id types then
         match (Hashtbl.find_opt program.functions id, types) with
         | Some { body = None; _ }, [ ty ] when id = "Array.sum" -> List.iter (fun name -> Option.iter (fun (id, types) -> visit id types) (own_function program ty name)) [ "+"; "0" ]
+        | Some { body = None; _ }, [ _ ] when id = "Array.product" -> visit "Array.productOf" types
         | Some { body = None; _ }, [ ty ] when id = ".compare" -> List.iter (fun (id, types) -> visit id types) (orders program ty)
         | Some f, _ -> go (if types = [] then [] else List.combine f.types types) (conditions f @ Option.to_list f.body)
         | None, _ -> go [] (Option.to_list (Hashtbl.find_opt program.constants id)))
