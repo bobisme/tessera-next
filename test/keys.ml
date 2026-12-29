@@ -155,7 +155,23 @@ let hints (check : check) =
   ignore (look ~asked:false ~main 0);
   let folder = Build.cache_folder "checked" in
   Array.iter (fun name -> if Filename.check_suffix name ".rest" then Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
-  check "each hint once, though something is lost" ~got:(look ~main 0) ~wanted:both
+  check "each hint once, though something is lost" ~got:(look ~main 0) ~wanted:both;
+  (* The new states that are dropped: not asked for, then new, then kept. *)
+  let state = "pub type State ← ⟨at: I64⟩\npub next(s: State) → (I64, State) ← (s.at, ⟨at: s.at + 1⟩)\npub f(s: State) → I64 ←\n  (n, _) ← next(s)\n  n + s.at\n" in
+  let drops ?(asked = true) main =
+    let found = ref [] in
+    let on_dropped (one : Dropped.t) = found := Printf.sprintf "%s:%d %d" one.at.file one.at.line one.used.line :: !found in
+    ignore (Files.program ~keep:0 ~whole:false ?on_dropped:(if asked then Some on_dropped else None) ~read:(function "state.tes" -> Ok state | _ -> Error "no such file") "main.tes" main);
+    String.concat ", " (List.rev !found)
+  in
+  let main = "use self.state (State, next)\ng(s: State) → I64 ←\n  (n, _) ← next(s)\n  n + s.at\n" in
+  let not_asked = drops ~asked:false main in
+  let all = "state.tes:4 5, main.tes:3 4" in
+  check "dropped states: not asked, new, kept" ~got:(String.concat "; " [ not_asked; drops main; drops main ]) ~wanted:(String.concat "; " [ ""; all; all ]);
+  let main = main ^ "h(n: I64) → I64 ← n\n" in
+  ignore (drops ~asked:false main);
+  Array.iter (fun name -> if Filename.check_suffix name ".rest" then Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
+  check "each dropped state once, though something is lost" ~got:(drops main) ~wanted:all
 
 (* ---- the command ---- *)
 

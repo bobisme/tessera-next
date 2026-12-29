@@ -29,6 +29,19 @@ let command (tessera : tessera) (check : Keys.check) cache =
   Build.write_file main several;
   hints (head ^ String.concat "" (List.init 10 line) ^ Printf.sprintf "  and 2 more conditions: tessera check %s --all\n" main ^ repair);
   hints ~all:true (head ^ String.concat "" (List.init 12 line) ^ repair);
+  let drops = "a good program. But a new state is dropped, and the old one is used after it:\n" in
+  let dropped line = Printf.sprintf "  %s:%d:3: next gets state and gives back a new State, dropped with _; line %d still uses the old state\n    write new in place of _, and use new; if you mean the old one: n ← next(…).0\n" main line (line + 1) in
+  let state = "type State ← ⟨at: I64⟩\nnext(state: State) → (I64, State) ← (state.at, ⟨at: state.at + 1⟩)\n" in
+  let use name = name ^ "(state: State) → I64 ←\n  (n, _) ← next(state)\n  n + state.at\n" in
+  Build.write_file main (state ^ use "f");
+  hints (drops ^ dropped 4);
+  Build.write_file main (state ^ String.concat "" (List.init 11 (fun i -> use (Printf.sprintf "f%d" i))));
+  hints (Printf.sprintf "%s%s  and 1 more: tessera check %s --all\n" drops (String.concat "" (List.init 10 (fun i -> dropped ((3 * i) + 4)))) main);
+  hints ~all:true (drops ^ String.concat "" (List.init 11 (fun i -> dropped ((3 * i) + 4))));
+  (* Both kinds. *)
+  Build.write_file main (state ^ use "f" ^ need ^ "g(n: I64) → I64 ← need(n)\n");
+  let tail = String.sub head 20 (String.length head - 20) in
+  hints (Printf.sprintf "%s%sAnd %s  need requires n > 0: %s:9:19\n%s" drops (dropped 4) tail main repair);
   (* ---- with git ---- *)
   git [ "init"; "-q" ];
   Build.write_file main (need ^ "f(n: I64) → I64 ← need(n)\n");
@@ -51,6 +64,14 @@ let command (tessera : tessera) (check : Keys.check) cache =
   hints (Printf.sprintf "%s  need requires n > 0: %s:6:19\n%s%s" head main repair (count 1));
   Build.write_file main ("# more\n\nk ← 3\n" ^ start ^ "g(n: I64) → I64 ← need(safe(n)) + k\n");
   hints (count ~only:true 1);
+  (* A state that the last commit dropped as well, and a new one. *)
+  Build.write_file main (state ^ use "f");
+  git [ "commit"; "-qam"; "states" ];
+  hints (count ~only:true 1);
+  Build.write_file main (state ^ use "g" ^ use "f");
+  hints (drops ^ dropped 4 ^ count 1);
+  Build.write_file main (start ^ "g(n: I64) → I64 ← need(safe(n))\n");
+  git [ "commit"; "-qam"; "back" ];
   (* The definition itself has changed. *)
   Build.write_file main (Str.global_replace (Str.regexp_string "← need(n)") "← need(n) + 1" start ^ "g(n: I64) → I64 ← need(safe(n))\n");
   hints (Printf.sprintf "%s  need requires n > 0: %s:5:19\n%s" head main repair);

@@ -67,6 +67,6 @@ let load ?(keep = max_int) ~read path text =
   { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes }
 
 (* The checked program or all mistakes, and the texts of the files. *)
-let program ?helpers ?keep ?whole ?on_call ~read path text =
+let program ?helpers ?keep ?whole ?on_call ?on_dropped ~read path text =
   let { sources; texts; mistakes } = load ?keep ~read path text in
-  ((if mistakes = [] then Check.program ?helpers ?whole ?on_call ~file:path sources else Error mistakes), texts)
+  ((if mistakes = [] then Check.program ?helpers ?whole ?on_call ?on_dropped ~file:path sources else Error mistakes), texts)

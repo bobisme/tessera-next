@@ -32,6 +32,7 @@ type facts = {
   promises : (string * string) list option;
       (* Some: no call breaks a promise, as long as these other files have this digest. Promises looks into the bodies of functions. *)
   calls : ((string * string) list * Proven.call list) option; (* the same for what Proven found *)
+  dropped : Dropped.t list option; (* None: nobody has asked yet *)
 }
 
 (* The bulk, which only `test`, `build` and Promises need. *)

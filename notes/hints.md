@@ -1,4 +1,8 @@
-# Hints for a `requires` that may not hold (bn-3tz)
+# Hints of `tessera check`
+
+There are two: a call may break what a function requires (all but the last part of this note), and a new state is dropped (the last part).
+
+# A `requires` that may not hold (bn-3tz)
 
 `tessera check` names each call for which it cannot prove what the called function requires (`src/proven.ml`). One line for each condition with all its
 places, ten lines at most, and at the end one usual repair (`src/hints.ml`). The program compiles all the same, and **every condition is still checked when it runs**: no check is left out because of a proof. Measured on 2026-12-29.
@@ -79,3 +83,57 @@ Measured with the first version; the counts above are the same for both.
 | 12 | give a new hint: 3 fail in `tessera test`, too, 6 are a note there, and **3 only the hint tells** |
 
 These three stop the program for bad input: `from > length(grid)` instead of `≥`, twice, and a missing `guard 0 ≤ percent ≤ 100 else …`. All three guard against input.
+
+# A new state is dropped, and the old one is used (bn-2d3)
+
+```
+(token, _) ← next(state)
+parse(state)
+
+main.tes:10:3: next gets state and gives back a new State, dropped with _; line 11 still uses the old state
+  write new in place of _, and use new; if you mean the old one: token ← next(…).0
+```
+
+The program compiles, and both states have the same type, so nothing else says it. `src/dropped.ml` finds it, in bindings, `Ok(_)`, `Some((x, _))`, `_ ← f(state)`
+and behind `is`: a part of the result of a call is `_`, a value of the same type went into this call, and that value, a part of it or the record around it stands
+further on. It is a hint and no error (decided by Bob), and like the others it shows only if it is new since the last commit.
+
+**Which types count:** only those that the program declares, records and cases. With `I64`, `String` or an array it would be noise: `(first, _) ← split(text)`.
+So a state that is a plain `I64`, an `Array Token` or a `Dict` is not seen.
+
+**What it advises** depends on the type of the result, so that it compiles: `test/advised.txt` has 24 programs, and the test does what the hint says to each and checks
+the program again. "I mean the old one" needs nothing new in the language: `token ← next(state).0` for a tuple, `.token` for a record, `Some(found) → …` with `found.0`
+for what is in an `Option` or `Result`. A bare `Ok(_)` has no such advice: `Ok(new) → new.item` is better anyway, since that is the one that was checked. Nor has a pattern
+that asks for a certain value, `Some((Comma, _))`. After a commit the hint is only counted.
+
+**What gives no hint:** another part of the same type has a name (that may be the new state); `Err(_)`, which gives the old state back; `Some(_)`, which only asks whether
+there is one; a call whose argument is worked out of the state and is something else (`add(users, nameOf(user))`); a part of a tree (`look(ty) is List(_)`); two calls side by
+side (`match (look(a), look(b))`); tests; a result that got a name first (`found ← put(state)`, then `match found`).
+
+## False alarms that are known
+The review wrote 24 short programs in which the old state is meant, 22 of them compile. 18 had a hint at first, now 8 have one. To look at again when agents write programs:
+
+| | |
+|---|---|
+| a parser looks which token is next, and another function reads it from the old state | `Some((Word(_), _)) → match item(state)` |
+| the better one of two moves, both from the same game | `(one, _) ← takeFirst(game)`, `(two, _) ← takeLast(game)` |
+| a dice thrown twice from the same seed, to see that it gives the same | `(a, _) ← roll(dice)`, `(b, _) ← roll(dice)` |
+| an order is checked, and then the one that came is used | `Ok(_) → … order.item` |
+| a field that `next` never changes | `(n, _) ← next(state)`, then `state.text` |
+| a message says in which line the parser was | `Some((_, _)) → Err(f"line {state.line}: …")` |
+| is there enough on the account? | `Ok(_) → f"{a.owner} can pay"` |
+| has a step changed anything? then something about the old one | `(changed, _) ← step(grid)`, then `grid.cells` |
+
+## Measured on 2026-12-29
+
+| | |
+|---|---|
+| all `.tes` files here and in `agent-tasks` without `arrays`: 217 that compile | 0 hints |
+| the new state replaced by `_` in 380 places of them that still compile | 367 give a hint |
+| the compiler in Tessera, 294 kB: `check` for the first time | 826 → 832 M instructions |
+| the same with what is kept | 158 M, as before |
+
+`agent-tasks/large` has no programs in Tessera, only a list of failures. Nearly all planted places are in the compiler in Tessera, which hands on its state in
+one style, so they say little about other styles. `./check dropped FILES` counts again.
+
+The other half of the idea, a part that was copied out (`store ← state.store`) and is used after its whole is new, was left out: 1 place, a false alarm.

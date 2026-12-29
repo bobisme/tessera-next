@@ -93,7 +93,7 @@ type known = { source : source; mutable facts : Kept.facts; rest : Kept.rest Laz
 let first_local = 100_000
 
 (* `reuse`: also what is kept. `whole`: with the functions and tests of files that are the same as before. *)
-let check ~reuse ~whole ~helpers ~on_call ~file sources =
+let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
   let checked, library_functions = Lazy.force !library_now in
   ignore (Unused.take ());
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
@@ -212,7 +212,7 @@ let check ~reuse ~whole ~helpers ~on_call ~file sources =
       if good then
         let constants = constants source.name in
         let effects = Effects.summary ~library:library_functions own uses constants tests in
-        let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; promises = None; calls = None } in
+        let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; promises = None; calls = None; dropped = None } in
         let rest = Lazy.from_val { Kept.functions = List.of_seq (Hashtbl.to_seq_values own); tests } in
         Hashtbl.replace known source.name { source; facts; rest; changed = true; fresh = true })
     defined;
@@ -248,19 +248,32 @@ let check ~reuse ~whole ~helpers ~on_call ~file sources =
     let broken = List.concat_map promises all in
     mistakes := List.rev (List.sort compare (Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken));
     (* Only `tessera check` asks. *)
+    let written one = List.filter_map (fun (f : Effects.one) -> Option.map (fun _ -> find f.id) f.written) one.facts.effects.functions in
     let calls one =
       match one.facts.calls with
       | Some (looked, calls) when List.for_all is_same looked -> calls
       | _ ->
           let looked = Hashtbl.create 8 in
           let look path = if path <> "library" && path <> one.source.path then Hashtbl.replace looked path () in
-          let own = List.filter_map (fun (f : Effects.one) -> Option.map (fun _ -> find f.id) f.written) one.facts.effects.functions in
-          let calls = Proven.calls ~find ~looked:look ~table:shared.table shared.done_constants own in
+          let calls = Proven.calls ~find ~looked:look ~table:shared.table shared.done_constants (written one) in
           one.facts <- { one.facts with calls = Some (List.map (fun path -> (path, Hashtbl.find texts path)) (List.of_seq (Hashtbl.to_seq_keys looked)), calls) };
           one.changed <- true;
           calls
     in
-    if !mistakes = [] then Option.iter (fun on_call -> List.iter (fun one -> List.iter on_call (calls one)) all) on_call);
+    let is_own name = (not (is_kinds name || Hashtbl.mem checked.table name)) && Hashtbl.mem shared.table name in
+    (* It looks into no other function, so nothing has to be noted about other files. *)
+    let dropped one =
+      match one.facts.dropped with
+      | Some found -> found
+      | None ->
+          let found = Dropped.find ~is_own ~table:shared.table (written one) in
+          one.facts <- { one.facts with dropped = Some found };
+          one.changed <- true;
+          found
+    in
+    if !mistakes = [] then (
+      Option.iter (fun on_call -> List.iter (fun one -> List.iter on_call (calls one)) all) on_call;
+      Option.iter (fun on_dropped -> List.iter (fun one -> List.iter on_dropped (dropped one)) all) on_dropped));
   (* Each file without mistakes is kept, also if there are some in others. *)
   let save one key =
     if one.fresh then Kept.save_rest key (Lazy.force one.rest);
@@ -274,15 +287,17 @@ let check ~reuse ~whole ~helpers ~on_call ~file sources =
 
 (* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
    mistakes, one for each definition. Not `whole`: only whether there are mistakes; the program lacks what is the same as before. *)
-let program ?(helpers = false) ?(whole = true) ?on_call ~file sources =
+let program ?(helpers = false) ?(whole = true) ?on_call ?on_dropped ~file sources =
   (* Handed on at the end, since what is kept can get lost halfway. *)
-  let calls = ref [] in
-  let note call = calls := call :: !calls in
+  let calls = ref [] and dropped = ref [] in
+  let noted all = Option.map (fun _ one -> all := one :: !all) in
   let check reuse =
     calls := [];
-    check ~reuse ~whole ~helpers ~on_call:(Option.map (fun _ -> note) on_call) ~file sources
+    dropped := [];
+    check ~reuse ~whole ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~file sources
   in
   let found = try check true with Kept.Lost -> check false in
   Kept.finish ();
   Option.iter (fun on_call -> List.iter on_call (List.rev !calls)) on_call;
+  Option.iter (fun on_dropped -> List.iter on_dropped (List.rev !dropped)) on_dropped;
   found

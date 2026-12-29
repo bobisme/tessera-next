@@ -367,6 +367,7 @@ e(n: I64) → I64 ← pow(n, 3) + pow(2, n)
 -- 4:35: pow requires x ≠ 0.0 ∨ 0.0 ≤ y
 -- 5:31: pow requires 0 ≤ n
 
+
 == a case of what a call ensures counts only where no case above it fits
 size(n: I64) → I64
   ensures
@@ -430,3 +431,106 @@ f(xs: Array I64, k: I64, j: I64) → I64
   length(take(xs, k)) + need(k) + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17 + a18 + a19 + a20 + a21 + a22 + a23 + a24 + a25 + a26 + a27 + a28 + a29 + a30 + a31 + a32 + a33 + a34 + a35 + a36 + a37 + a38 + a39 + a40
 g(k: I64) → I64 ← need(k)
 -- 48:19: need requires 0 ≤ n
+
+== a new state is dropped and the old one used
+type State ← ⟨text: String, at: I64⟩
+type Run ← ⟨state: State, name: String⟩
+next(state: State) → (String, State) ← (state.text, ⟨..state, at: state.at + 1⟩)
+maybe(state: State) → Option (String, State) ← if state.at > 3 then Some(next(state)) else None
+moved(state: State) → Result State String ← if state.at > 3 then Ok(⟨..state, at: 0⟩) else Err("no")
+parse(state: State) → I64 ← state.at
+a(state: State) → I64 ←
+  (token, _) ← next(state)
+  parse(state) + length(token)
+b(state: State) → I64 ←
+  _ ← next(state)
+  parse(state)
+c(state: State) → I64 ← match moved(state)
+  Ok(_) → parse(state)
+  Err(_) → 0
+d(state: State) → I64 ← match maybe(state)
+  Some((token, _)) → state.at + length(token)
+  None → 0
+e(run: Run) → Result I64 String ←
+  _ ← moved(run.state)?
+  Ok(parse(run.state))
+f(run: Run) → I64 ←
+  (token, _) ← next(⟨..run.state, at: 1⟩)
+  whole(run) + length(token)
+whole(run: Run) → I64 ← length(run.name)
+g(run: Run) → I64 ←
+  (token, _) ← if run.name = "" then next(run.state) else ("", run.state)
+  run.state.at + length(token)
+h(state: State) → I64 ←
+  guard maybe(state) is Some((token, _)) else 0
+  length(token) + parse(state)
+i(state: State) → I64 ←
+  (token, _) ← if state.at = 0 then ("", state) else ("a", next(state).1)
+  length(token) + parse(state)
+-- 8:3: next drops State, but 9:9 is state
+-- 11:3: next drops State, but 12:9 is state
+-- 14:3: moved drops State, but 14:17 is state
+-- 17:3: maybe drops State, but 17:27 is state
+-- 20:3: moved drops State, but 21:15 is run.state
+-- 23:3: next drops State, but 24:9 is run.state
+-- 27:3: next drops State, but 28:12 is run.state
+-- 30:22: maybe drops State, but 31:25 is state
+-- 33:3: next drops State, but 34:25 is state
+
+== the old state is meant, or it is no state
+type State ← ⟨text: String, at: I64⟩
+type Run ← ⟨state: State, name: String⟩
+type Tree ← Leaf | Twig(Tree)
+next(state: State) → (String, State) ← (state.text, ⟨..state, at: state.at + 1⟩)
+maybe(state: State) → Option (String, State) ← if state.at > 3 then Some(next(state)) else None
+put(state: State) → Result State State ← if state.at > 3 then Ok(state) else Err(state)
+both(state: State) → (State, State) ← (state, state)
+split(text: String) → (String, String) ← (text, text)
+look(tree: Tree) → Tree ← tree
+size(tree: Tree) → I64 ← 1
+taken(state: State) → I64 ←
+  token ← next(state).0
+  state.at + length(token)
+found(state: State) → I64 ← match maybe(state)
+  Some(found) → state.at + length(found.0)
+  None → state.at
+asked(state: State) → I64 ← if isOk(put(state)) then state.at else 0
+unused(state: State) → I64 ←
+  (token, _) ← next(state)
+  length(token)
+other(run: Run) → I64 ←
+  (token, _) ← next(run.state)
+  length(token) + length(run.name)
+again(state: State) → I64 ←
+  (token, state) ← next(state)
+  state.at + length(token)
+one(state: State) → I64 ←
+  (first, _) ← both(state)
+  first.at + state.at
+every(state: State) → I64 ← match put(state)
+  Err(_) → state.at
+  _ → state.at
+simple(text: String) → I64 ←
+  (first, _) ← split(text)
+  length(first) + length(text)
+counted(text: String) → (I64, String) ← (1, text)
+simpler(text: String) → I64 ←
+  (n, _) ← counted(text)
+  n + length(text)
+after(state: State) → Option State ← if state.at > 3 then Some(⟨..state, at: 0⟩) else None
+canGo(state: State) → I64 ← if after(state) is Some(_) then state.at else 0
+textOf(state: State) → String ← state.text
+named(all: Dict String State, text: String) → Result State String ← okOr(get(all, text), "none")
+known(all: Dict String State, state: State) → I64 ← match named(all, textOf(state))
+  Ok(_) → state.at
+  Err(_) → 0
+seen(from: Dict State State, state: State) → I64 ← if get(from, state) is Some(_) then state.at else 0
+swapped(state: State) → (I64, Option State) ← (state.at, after(state))
+before(state: State) → I64 ←
+  (n, _) ← swapped(state)
+  n + state.at
+tree(tree: Tree) → I64 ← if look(tree) is Twig(_) then size(tree) else 0
+two(a: Tree, b: Tree) → I64 ← match (look(a), look(b))
+  (Leaf, _) → size(b)
+  _ → 0
+-- proven

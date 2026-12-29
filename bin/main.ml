@@ -4,7 +4,7 @@ open Tessera
 
 let usage =
   "tessera check FILE [--all]    is it a good program? With hints where a call may break what a function requires,\n\
-  \                              if they are new since the last commit.\n\
+  \                              or a new state is dropped with _ and the old one is used, if that is new since the last commit.\n\
   \                              Of a large one, only what has changed is checked; --all: everything, and all hints\n\
    tessera run FILE [-- WORDS]   build it and start it, with this input and output\n\
    tessera build FILE -o NAME    make a command of it\n\
@@ -26,9 +26,9 @@ let report texts (pos : Syntax.pos) message =
 (* Below this size, nothing is kept: checking the library takes longer than the program. *)
 let large = 100_000
 
-let load_with_texts ?(all = false) ?whole ?on_call path =
+let load_with_texts ?(all = false) ?whole ?on_call ?on_dropped path =
   let text = try Build.read_file path with Sys_error why -> prerr_endline why; exit 2 in
-  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ~read:Build.try_read path text with
+  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ~read:Build.try_read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       List.iter (fun (pos, message) -> report texts pos message) mistakes;
@@ -41,8 +41,8 @@ let load ?all ?whole path = fst (load_with_texts ?all ?whole path)
 
 (* With hints. The program compiles all the same. *)
 let check ~all path =
-  let (_, texts), calls = Hints.unproven (fun on_call -> load_with_texts ~all ~whole:all ~on_call path) in
-  print_string (Hints.answer ~all ~keep:large ~file:path ~texts calls)
+  let (_, texts), found = Hints.found (fun ~on_call ~on_dropped -> load_with_texts ~all ~whole:all ~on_call ~on_dropped path) in
+  print_string (Hints.answer ~all ~keep:large ~file:path ~texts found)
 
 let need_main (program : Typed.program) path =
   let is = Types.(fun wanted ty -> look ty = wanted) in

@@ -94,7 +94,8 @@ where it matters (`bn-38j`).
 | `effects.ml` | does `uses` say what a function does |
 | `promises.ml` | calls that are certain to break a `requires`. The promises themselves are checked in `definitions.ml` |
 | `proven.ml` | the hints of `tessera check`: calls whose `requires` it cannot prove, see [notes/hints.md](notes/hints.md). Nothing is left out of a built program because of it |
-| `hints.ml` | what `tessera check` prints of them: only those that are new since the last commit |
+| `dropped.ml` | the other hint: a new state is dropped with `_` and the old one used |
+| `hints.ml` | what `tessera check` prints of both: only those that are new since the last commit |
 | `definitions.ml`, `declarations.ml` | signatures, bodies, tests; `use` and types, all names of a file |
 | `not_in_tessera.ml` | a form that is new here says so with one line, until the checker in Tessera has it too. `./land` compares the two, and any other difference stops it |
 | `check.ml` | the library and the files of a program, one after the other; all mistakes |

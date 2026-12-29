@@ -1,0 +1,209 @@
+== a tuple
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → (String, State) ← (state.text, ⟨..state, at: state.at + 1⟩)
+f(state: State) → I64 ←
+  (token, _) ← next(state)
+  state.at + length(token)
+-- write new in place of _, and use new
+-- old: token ← next(…).0
+
+== two names in a tuple
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → (String, I64, State) ← (state.text, 1, ⟨..state, at: 0⟩)
+f(state: State) → I64 ←
+  (token, n, _) ← next(state)
+  state.at + length(token) + n
+-- write new in place of _, and use new
+-- old: found ← …, and found.0 in place of token and found.1 in place of n
+
+== a tuple in a tuple
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → ((String, I64), State) ← ((state.text, 1), ⟨..state, at: 0⟩)
+f(state: State) → I64 ←
+  ((token, _), _) ← next(state)
+  state.at + length(token)
+-- write new in place of the _ for State, and use new
+-- old: token ← (next(…).0).0
+
+== a record
+type State ← ⟨text: String, at: I64⟩
+type Step ← ⟨token: String, state: State⟩
+next(state: State) → Step ← ⟨token: state.text, state⟩
+f(state: State) → I64 ←
+  ⟨token, state: _⟩ ← next(state)
+  state.at + length(token)
+-- write new in place of _, and use new
+-- old: token ← next(…).token
+
+== a tuple out of a Result
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Result (String, State) String ← if state.at > 3 then Ok((state.text, ⟨..state, at: 0⟩)) else Err("no")
+f(state: State) → Result I64 String ←
+  (token, _) ← next(state)?
+  Ok(state.at + length(token))
+-- write new in place of _, and use new
+-- old: token ← next(…)?.0
+
+== a tuple out of an if
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → (String, State) ← (state.text, ⟨..state, at: state.at + 1⟩)
+f(state: State) → I64 ←
+  (token, _) ← if state.at = 0 then next(state) else ("", state)
+  state.at + length(token)
+-- write new in place of _, and use new
+-- old: found ← …, and found.0 in place of token
+
+== the whole tuple
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → (String, State) ← (state.text, ⟨..state, at: state.at + 1⟩)
+f(state: State) → I64 ←
+  _ ← next(state)
+  state.at
+-- write (_, new) in place of _, and use new
+
+== the whole state
+type State ← ⟨text: String, at: I64⟩
+skip(state: State) → State ← ⟨..state, at: 0⟩
+f(state: State) → I64 ←
+  _ ← skip(state)
+  state.at
+-- write new in place of _, and use new
+
+== a state out of a Result
+type State ← ⟨text: String, at: I64⟩
+moved(state: State) → Result State String ← if state.at > 3 then Ok(⟨..state, at: 0⟩) else Err("no")
+f(state: State) → Result I64 String ←
+  _ ← moved(state)?
+  Ok(state.at)
+-- write new in place of _, and use new
+
+== a whole Result
+type State ← ⟨text: String, at: I64⟩
+moved(state: State) → Result State String ← if state.at > 3 then Ok(⟨..state, at: 0⟩) else Err("no")
+f(state: State) → I64 ←
+  _ ← moved(state)
+  state.at
+-- write new in place of _, and take the new State out of it with match
+
+== Ok
+type State ← ⟨text: String, at: I64⟩
+moved(state: State) → Result State String ← if state.at > 3 then Ok(⟨..state, at: 0⟩) else Err("no")
+f(state: State) → I64 ← match moved(state)
+  Ok(_) → state.at
+  Err(_) → 0
+-- write new in place of _, and use new
+
+== a tuple in Ok
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Result (String, State) String ← if state.at > 3 then Ok((state.text, ⟨..state, at: 0⟩)) else Err("no")
+f(state: State) → I64 ← match next(state)
+  Ok((token, _)) → state.at + length(token)
+  Err(_) → 0
+-- write new in place of _, and use new
+-- old: Ok(found), and found.0 in place of token
+
+== Ok of a whole tuple
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Result (String, State) String ← if state.at > 3 then Ok((state.text, ⟨..state, at: 0⟩)) else Err("no")
+f(state: State) → I64 ← match next(state)
+  Ok(_) → state.at
+  Err(_) → 0
+-- write (_, new) in place of _, and use new
+
+== a tuple in Some
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Option (String, State) ← if state.at > 3 then Some((state.text, ⟨..state, at: 0⟩)) else None
+f(state: State) → I64 ← match next(state)
+  Some((token, _)) → state.at + length(token)
+  None → 0
+-- write new in place of _, and use new
+-- old: Some(found), and found.0 in place of token
+
+== a record in Some
+type State ← ⟨text: String, at: I64⟩
+type Step ← ⟨token: String, state: State⟩
+next(state: State) → Option Step ← if state.at > 3 then Some(⟨token: state.text, state⟩) else None
+f(state: State) → I64 ← match next(state)
+  Some(⟨token, state: _⟩) → state.at + length(token)
+  None → 0
+-- write new in place of _, and use new
+-- old: Some(found), and found.token in place of token
+
+== a certain token in Some
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Option (String, State) ← if state.at > 3 then Some((state.text, ⟨..state, at: 0⟩)) else None
+f(state: State) → I64 ← match next(state)
+  Some(("a", _)) → state.at
+  _ → 0
+-- write new in place of _, and use new
+
+== several _ in Some
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Option (String, State) ← if state.at > 3 then Some((state.text, ⟨..state, at: 0⟩)) else None
+f(state: State) → I64 ← match next(state)
+  Some((_, _)) → state.at
+  None → 0
+-- write new in place of the _ for State, and use new
+
+== two cases in one line
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Option (String, State) ← if state.at > 3 then Some((state.text, ⟨..state, at: 0⟩)) else None
+f(state: State) → I64 ← match next(state)
+  Some(("a", _)) | Some(("b", _)) → state.at
+  _ → 0
+-- give the case with the new State a line of its own, with a name in place of _
+
+== behind is
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Option (String, State) ← if state.at > 3 then Some((state.text, ⟨..state, at: 0⟩)) else None
+f(state: State) → I64 ← if next(state) is Some((token, _)) then state.at + length(token) else 0
+-- write new in place of _, and use new
+-- old: Some(found), and found.0 in place of token
+
+== behind guard
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Option (String, State) ← if state.at > 3 then Some((state.text, ⟨..state, at: 0⟩)) else None
+f(state: State) → I64 ←
+  guard next(state) is Some((token, _)) else 0
+  length(token) + state.at
+-- write new in place of _, and use new
+-- old: Some(found), and found.0 in place of token
+
+== new and found have a meaning already
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → Result (String, State) String ← if state.at > 3 then Ok((state.text, ⟨..state, at: 0⟩)) else Err("no")
+f(state: State, new: I64) → I64 ←
+  found ← new + 1
+  match next(state)
+    Ok((token, _)) → state.at + length(token) + found
+    Err(_) → 0
+-- write new2 in place of _, and use new2
+-- old: Ok(found2), and found2.0 in place of token
+
+== a local function
+type State ← ⟨text: String, at: I64⟩
+f(state: State) → I64 ←
+  step(s: State) → (I64, State) ← (s.at, ⟨..s, at: 1⟩)
+  (n, _) ← step(state)
+  n + state.at
+-- write new in place of _, and use new
+-- old: n ← step(…).0
+
+== a state inside of another record
+type State ← ⟨text: String, at: I64⟩
+next(state: State) → (String, State) ← (state.text, ⟨..state, at: state.at + 1⟩)
+type Run ← ⟨state: State, name: String⟩
+f(run: Run) → I64 ←
+  (token, _) ← next(run.state)
+  run.state.at + length(token)
+-- write new in place of _, and use new
+-- old: token ← next(…).0
+
+== a type with a parameter
+type Stack a ← ⟨items: Array a⟩
+pop(s: Stack a) → Option (a, Stack a) ← map(last(s.items), x ↦ (x, ⟨items: dropLast(s.items, 1)⟩))
+f(stack: Stack I64) → I64 ← match pop(stack)
+  Some((x, _)) → x + length(stack.items)
+  None → 0
+-- write new in place of _, and use new
+-- old: Some(found), and found.0 in place of x

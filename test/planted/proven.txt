@@ -88,8 +88,8 @@ src/check.ml
 == after something kept is lost, each hint comes twice
 src/check.ml
 --     calls := [];
---     check ~reuse
-++     check ~reuse
+--     dropped := [];
+++     dropped := [];
 
 == what only follows by arithmetic counts as worked out
 src/proven.ml
@@ -115,14 +115,14 @@ src/hints.ml
 
 == a hint is new because it stands in another line now
 src/hints.ml
--- let key hint = (hint.block, hint.line, hint.call.at.col,
-++ let key hint = (hint.block, hint.call.at.line, hint.call.at.col,
+-- let key hint = (hint.block, hint.line, hint.at.col,
+++ let key hint = (hint.block, hint.at.line, hint.at.col,
 
 == only the text of the definition decides whether a hint is new
 src/hints.ml
---           List.iter (fun hint -> Hashtbl.replace known (key hint) ()) (placed old_texts calls);
+--           List.iter (fun hint -> Hashtbl.replace known (key hint) ()) (placed old_texts all);
 --           List.iter (fun hint -> hint.is_new <- not (Hashtbl.mem known (key hint))) hints
-++           ignore calls;
+++           ignore all;
 ++           let old = List.concat_map (fun (_, text) -> List.map String.trim (Places.blocks text)) old_texts in
 ++           List.iter (fun hint -> Hashtbl.replace known (key hint) (); hint.is_new <- not (List.mem hint.block old)) hints
 
@@ -133,8 +133,8 @@ src/hints.ml
 
 == nobody hears that there are older hints
 src/hints.ml
---     ^ if older = [] then "" else count
-++     ^ if older = older then "" else count
+-- parts ^ if older = [] then "" else count
+++ parts ^ if older = older then "" else count
 
 == the places of one condition are cut without a word
 src/hints.ml

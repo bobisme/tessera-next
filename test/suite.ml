@@ -685,7 +685,7 @@ let read_lists folder = List.concat_map read_list (files folder ".txt")
 
 let split = Pieces.split
 
-(* What `check` cannot prove at the calls of a program. *)
+(* What `check` cannot prove at the calls of a program, and the new states that are dropped. *)
 let hinted () =
   List.iter
     (fun (name, program, wanted) ->
@@ -696,7 +696,10 @@ let hinted () =
         let on_call (c : Proven.call) =
           if not c.is_proven then hints := Printf.sprintf "%s%d:%d: %s" (if c.at.file = "main.tes" then "" else c.at.file ^ ":") c.at.line c.at.col c.words :: !hints
         in
-        match Files.program ~on_call ~read "main.tes" (snd (List.hd files)) with
+        let on_dropped (one : Dropped.t) =
+          hints := Printf.sprintf "%s%d:%d: %s drops %s, but %d:%d is %s" (if one.at.file = "main.tes" then "" else one.at.file ^ ":") one.at.line one.at.col one.callee one.ty one.used.line one.used.col one.old :: !hints
+        in
+        match Files.program ~on_call ~on_dropped ~read "main.tes" (snd (List.hd files)) with
         | Ok _, _ -> if !hints = [] then "proven" else String.concat "\n" (List.rev !hints)
         | Error ((pos, why) :: _), _ -> Printf.sprintf "%d:%d: %s" pos.line pos.col why
         | Error [], _ -> "refused"
@@ -707,6 +710,13 @@ let hinted () =
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
       let said, proven, wrong = Proven_random.run 1 8 in
       check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %d" (proven > 100) wrong) ~wanted:"true 0")
+
+(* What it says about dropped states can be done, and the program is a good one then. *)
+let advised () =
+  List.iter
+    (fun (name, program, wanted) ->
+      evaluated (fun () -> [ { Eval.out = Advised.said program; err = ""; code = 0 } ]) (fun outcomes -> check ("advice: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
+    (read_list "advised.txt")
 
 let refused () =
   List.iter
@@ -1120,6 +1130,7 @@ let () =
   List.iter (fun paths -> side "good files" (fun () -> List.iter good_file paths)) shares;
   side "refused" refused;
   side "hints" hinted;
+  side "advice" advised;
   side "programs with words" programs_with_words;
   side "more programs with words" more_programs_with_words;
   side "compiler in Tessera, with words" compiler_with_words;

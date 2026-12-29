@@ -1,0 +1,123 @@
+== a dropped state in an arm gives no hint
+src/dropped.ml
+-- if arm.pattern.p <> PAny then look_at
+++ if arm.pattern.p = PAny then look_at
+
+== a dropped state behind is gives no hint
+src/dropped.ml
+--     | If (test, yes, _) -> List.iter (fun (at, value, pattern) -> look_at at pattern value [ yes ]) (holds test)
+++     | If (test, yes, _) -> List.iter (fun (at, value, pattern) -> look_at at pattern value [ yes ]) (List.drop 1 (holds test))
+
+== _ for a whole result does not count as dropping what is in it
+src/dropped.ml
+--   | PAny -> inside pattern.pty
+++   | PAny -> [ pattern.pty ]
+
+== every type counts as a state
+src/dropped.ml
+-- Con (name, _) -> is_own name | _ -> false in
+++ Con (name, _) -> is_own name || name <> "" | _ -> false in
+
+== another part with the same type does not matter
+src/dropped.ml
+-- not (List.exists (fun (_, other) -> same ty other) names)
+++ not (List.exists (fun (_, other) -> same ty other && names = []) names)
+
+== an Err that gives the old state back counts as a new one
+src/dropped.ml
+--   | PCase (1, _) when
+++   | PCase (7, _) when
+
+== a part of a tree counts as a new state
+src/dropped.ml
+-- List.filter (fun ty -> not (same ty pattern.pty)) (List.concat_map dropped parts)
+++ List.filter (fun ty -> not (same ty pattern.pty && parts = [])) (List.concat_map dropped parts)
+
+== two results side by side count as one
+src/dropped.ml
+--     if types <> [] && not is_several then
+++     if types <> [] && not (is_several && names <> []) then
+
+== a use of the part does not count as a use of the whole
+src/dropped.ml
+-- (begins parts found || begins found parts)
+++ (begins found parts)
+
+== any use of the record around the state counts
+src/dropped.ml
+-- (begins parts found || begins found parts)
+++ (begins parts found || begins found parts || found <> [])
+
+== a changed copy of the state is not the state
+src/dropped.ml
+-- when same base.ty e.ty -> argument callee base
+++ when same base.ty e.ty && callee = "" -> argument callee base
+
+== calls in the branches of a value are not looked at
+src/dropped.ml
+--   | If (_, yes, no) -> given yes @ given no
+++   | If (_, _, _) -> []
+
+== dropped states that were kept are not said
+src/check.ml
+--       | Some found -> found
+--       | None ->
+--           let found = Dropped.find
+++       | Some _ -> []
+++       | None ->
+++           let found = Dropped.find
+
+== a dropped state counts as new each time
+src/hints.ml
+-- | Drops one -> "drops " ^ one.old)
+++ | Drops one -> "drops " ^ one.old ^ string_of_int one.used.line)
+
+== a dropped state is said twice if something kept is lost
+src/check.ml
+--     dropped := [];
+++     ignore dropped;
+
+== asking whether there is one counts as dropping it
+src/dropped.ml
+-- Con ("Option", _), _ -> true | _ -> false) -> []
+++ Con ("Option", _), _ -> false | _ -> false) -> []
+
+== a call that gives back something else counts as getting the state
+src/dropped.ml
+-- (same one.ty) (inside e.ty)) (given e)
+++ (same one.ty) (one.ty :: inside e.ty)) (given e)
+
+== the advice for a dropped state takes a name that is there already
+src/dropped.ml
+--   if Hashtbl.mem taken name then go 2 else name
+++   if Hashtbl.mem taken name && name = "" then go 2 else name
+
+== the advice reads a tuple in a tuple as .0.0
+src/dropped.ml
+-- (if ends_with_number then "(%s).%d" else "%s.%d")
+++ (if ends_with_number then "%s.%d" else "%s.%d")
+
+== the advice forgets the ? behind the call
+src/dropped.ml
+--     | Try inner -> Option.map (fun words -> words ^ "?") (call inner)
+++     | Try inner -> call inner
+
+== the advice names a whole tuple as if it were the state
+src/dropped.ml
+-- Some ("(" ^ String.concat ", " (List.filter_map Fun.id all) ^ ")")
+++ Some fresh
+
+== the advice takes a Result for the state in it
+src/dropped.ml
+--       | None -> Printf.sprintf "write %s in place of %s, and take the new %s out of it with match" fresh which (show ty))
+++       | None -> Printf.sprintf "write %s in place of %s, and use %s" fresh which fresh)
+
+== the advice names a state in one of two alternatives
+src/dropped.ml
+--   | Some blank when not (has_choices pattern) -> (
+++   | Some blank when not (has_choices pattern && all = []) -> (
+
+== the advice for an Option takes the field of the Option itself
+src/dropped.ml
+-- (if kind = "Result" then "Ok" else if tag = 1 then "Some" else "None") found (instead all)
+++ (if kind = "Result" then "Ok" else if tag = 1 then "Some" else "None") found (instead (List.map (fun (name, _) -> (name, found)) all))
