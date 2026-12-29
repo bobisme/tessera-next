@@ -194,14 +194,20 @@ and has_try = function
       tries a || List.exists (fun (arm : arm) -> tries arm.body || Option.fold ~none:false ~some:tries arm.guard) arms
 
 (* The same for a function, looked up only once: calls are frequent. *)
-let known_tries : (string, bool) Hashtbl.t = Hashtbl.create 64
+let known_tries : (string, bool) Hashtbl.t ref = ref (Hashtbl.create 64)
+
+let constants : (string, value) Hashtbl.t ref = ref (Hashtbl.create 16)
+
+(* For compare.ml: each expression before it is worked out, and each call of a function with its name. *)
+let step : (expr -> unit) ref = ref ignore
+let called : (string -> value list -> unit) ref = ref (fun _ _ -> ())
 
 let returns_early id body =
-  match Hashtbl.find_opt known_tries id with
+  match Hashtbl.find_opt !known_tries id with
   | Some found -> found
   | None ->
       let found = tries body in
-      Hashtbl.replace known_tries id found;
+      Hashtbl.replace !known_tries id found;
       found
 
 (* Goes on with `next` and the names of the pattern if it fits. If `next` gives None, the other alternatives are tried. *)
@@ -235,9 +241,9 @@ let rec fits_and : 'a. value Names.t -> pattern -> value -> (value Names.t -> 'a
 
 let fits locals pattern value = fits_and locals pattern value Option.some
 
-let constants : (string, value) Hashtbl.t = Hashtbl.create 16
 
 let rec eval env e =
+  !step e;
   match e.e with
   | Int n -> if e.ty != i64 && look (substitute env.vars e.ty) = f64 then F (Int64.to_float n) else I n
   | Float x -> F x
@@ -259,11 +265,11 @@ let rec eval env e =
             List.iter (fun c -> need own c (place env.program e.pos)) f.requires;
             func env.program id types arguments)
   | Constant name -> (
-      match Hashtbl.find_opt constants name with
+      match Hashtbl.find_opt !constants name with
       | Some value -> value
       | None ->
           let value = eval { env with vars = []; locals = Names.empty } (Hashtbl.find env.program.constants name) in
-          Hashtbl.replace constants name value;
+          Hashtbl.replace !constants name value;
           value)
   | Case (tag, parts) -> C (tag, List.map (eval env) parts)
   | Product parts -> P (List.map (eval env) parts)
@@ -345,6 +351,7 @@ and holds env test =
   | _ -> if int (eval env test) <> 0L then Some env else None
 
 and func program id types arguments =
+  !called id arguments;
   let f = Derived.find program id types in
   match f.body with
   | None -> primitive program f.at id types arguments
@@ -504,8 +511,8 @@ let rec random program ty =
 type outcome = { out : string; err : string; code : int }
 
 let run_main ?(arguments = []) program input =
-  Hashtbl.reset constants;
-  Hashtbl.reset known_tries;
+  Hashtbl.reset !constants;
+  Hashtbl.reset !known_tries;
   Buffer.clear printed;
   words := arguments;
   let main = Hashtbl.find program.functions "main" in
@@ -534,8 +541,8 @@ exception Failed of string list
 
 (* For each test its name, and why it failed: nothing if it passed. *)
 let test_results program =
-  Hashtbl.reset constants;
-  Hashtbl.reset known_tries;
+  Hashtbl.reset !constants;
+  Hashtbl.reset !known_tries;
   let show ty value = show program ty value in
   let statement env = function
     | Bind (pattern, value) ->

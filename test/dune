@@ -14,6 +14,7 @@
   (glob_files *.tes)
   unchanged.txt
   places.txt
+  differences.txt
   (source_tree good)
   (source_tree files)
   (source_tree refused)

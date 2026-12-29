@@ -1,0 +1,89 @@
+== numbers and texts of the code are not used
+src/compare.ml
+--   let pool = literals (code old @ code now) in
+++   let pool = ignore code; literals [] in
+
+== what the tests give to a function is not used
+src/compare.ml
+--   let there = from_tests old id in
+++   let there = ignore (from_tests old id); [] in
+
+== inputs that break requires count
+src/compare.ml
+--         | Some true, Some false -> `Refused input
+++         | Some true, Some false -> `Nothing
+
+== a function that stops now is the same
+src/compare.ml
+--               | Stopped _, Stopped _ -> Some true
+++               | _, Stopped _ -> Some true
+
+== the argument of a test counts as what all callers write
+src/compare.ml
+--   if outside_tests = 0 || 
+++   if outside_tests < 0 || !calls = 0 || 
+
+== the callers of a difference are not looked at
+src/compare.ml
+--     | Some found when found.differ > 0 || found.refused <> None ->
+++     | Some found when found.differ < 0 || found.refused <> None ->
+
+== a function that cannot be compared has no caller that can
+src/compare.ml
+--           good @ near (List.concat_map (Hashtbl.find_all callers) others)
+++           good @ near (List.concat_map (Hashtbl.find_all callers) (List.filter (fun _ -> false) others))
+
+== other names of locals are other code
+src/compare.ml
+--         let n = string_of_int (Hashtbl.length numbers) in
+++         let n = name in
+
+== a branch that no input reaches is not named
+src/compare.ml
+--     missed = missed false now @ missed true old;
+++     missed = missed true old;
+
+== a new field gets no default
+src/compare.ml
+--                   if Hashtbl.mem b.constants id then
+++                   if Hashtbl.mem b.constants (id ^ "?") then
+
+== nobody says that no input gets to the change
+src/compare.ml
+--     arrives = Hashtbl.length watched = 0 || Hashtbl.length seen > 0;
+++     arrives = Hashtbl.length watched = 0 || Hashtbl.length seen >= 0;
+
+== only a branch on a changed line counts, not one below a changed condition
+src/compare.ml
+--     | If (c, a, b) -> [ (a, places c); (b, places c) ]
+++     | If (c, a, b) -> ignore (places c); [ (a, []); (b, []) ]
+
+== a new function is not looked at
+src/compare.ml
+--   (List.sort compare (List.map fst (List.of_seq (Hashtbl.to_seq chosen))), lost, changed @ only after before @ only before after,
+++   ignore only; (List.sort compare (List.map fst (List.of_seq (Hashtbl.to_seq chosen))), lost, changed,
+
+== another order of the cases changes nothing
+src/compare.ml
+--     ((match a.shape with Cases _ -> a.ordered || b.ordered | _ -> true) && common a b <> common b a) ||
+++
+
+== another default changes nothing
+src/compare.ml
+--  || default old name <> default now name in
+++  || default old name <> default old name in
+
+== what is = is the same
+src/compare.ml
+-- Eval.equal now.program result a b && looks_same now result a b)
+++ Eval.equal now.program result a b)
+
+== what made a function differ is not handed to its callers
+src/compare.ml
+--         if seeds <> [] && chance 50 then
+++         if seeds = [] && chance 50 then
+
+== a caller that never gets there counts as the same
+src/compare.ml
+--         let equal, silent = List.partition (fun (c : found) -> c.arrives && c.stopped < c.tried) rest in
+++         let equal, silent = List.partition (fun (c : found) -> c.tried >= 0) rest in

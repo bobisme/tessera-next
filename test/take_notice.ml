@@ -26,7 +26,7 @@ let list ?(passed = true) ~old now =
   let found = Places.find program ~passed:(List.map (fun _ -> passed) program.tests) ~old:[ ("", old) ] ~now:[ ("", now) ] in
   Str.global_replace (Str.regexp "p\\.tes:") "" (Places.show found)
 
-let changes check text =
+let changes ?(list = list ?passed:None) check text =
   let entry block =
     let rec split before = function
       | line :: rest when String.starts_with ~prefix:"-- " line -> (List.rev before, line :: rest)

@@ -694,7 +694,7 @@ let command () =
     ~wanted:(Printf.sprintf "%s:1:1: cannot read the file of self.other: %s: No such file or directory\n  use self.other\n  ^\n(code 1)" one other);
   List.iter
     (fun part -> apart (fun check -> Keys.with_cache (fun cache -> part (fun ?check:memory words ~wanted -> tessera ~check ?check_memory:memory words ~wanted) check cache)))
-    [ Keys.command; Keys.command_stops; Take_notice.command ];
+    [ Keys.command; Keys.command_stops; Take_notice.command; Compared.command ];
   check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2"
 
 (* Too much for the evaluator. If an append copied the list each time, the limit of time would end it. *)
@@ -726,6 +726,8 @@ let () =
   Keys.unknown check;
   apart (fun check -> Take_notice.changes check (Build.read_file "places.txt"));
   apart Take_notice.others;
+  List.iter (fun entry -> apart (fun check -> Compared.changes check entry)) (Compared.entries (Build.read_file "differences.txt"));
+  apart Compared.others;
   apart Keys.kept;
   busy ();
   large ();

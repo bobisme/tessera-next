@@ -9,6 +9,7 @@ let usage =
    tessera test FILE [--all]     run its tests and properties, also those of the files that it uses; without --all\n\
   \                              only those whose code has changed since they passed\n\
    tessera places FILE [COMMIT]  what is new since the last or this commit, and all places that take no notice of it\n\
+   tessera compare FILE [COMMIT] do the functions that are not as in the last or this commit still give the same?\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n"
 
@@ -67,6 +68,15 @@ let run_program words functions =
 (* `all`: also the tests that have not changed since they passed. *)
 let show_places ?since (program, texts) = print_string (Places.show (Places.after_change ?since program ~texts))
 
+(* It runs code that nobody has looked at yet. A list that doubles with each step takes all memory of the PC before anything here can count, so
+   the system has to say no: 4 GB for each process. *)
+let with_a_limit () =
+  Unix.putenv "TESSERA_LIMITED" "1";
+  let again = "ulimit -v 4194304 2>/dev/null; exec \"$0\" \"$@\"" in
+  Unix.execv "/bin/sh" (Array.append [| "sh"; "-c"; again; Sys.executable_name |] (Array.sub Sys.argv 1 (Array.length Sys.argv - 1)))
+
+let show_compared ?since (program, texts) = print_string (Compare.after_change ?since ~keep:large program ~texts)
+
 let run_tests ~all (program, texts) =
   let ({ Lower.tests; functions; _ } as made) = Lower.all_tests program in
   let works = List.map (fun (test : Lower.test) -> test.work) tests in
@@ -123,6 +133,9 @@ let () =
         run_tests ~all (load_with_texts ~all path)
     | [ "places"; path ] -> show_places (load_with_texts path)
     | [ "places"; path; since ] when not (String.starts_with ~prefix:"-" since) -> show_places ~since (load_with_texts path)
+    | [ "compare"; _ ] | [ "compare"; _; _ ] when Sys.getenv_opt "TESSERA_LIMITED" = None && Sys.file_exists "/bin/sh" -> with_a_limit ()
+    | [ "compare"; path ] -> show_compared (load_with_texts path)
+    | [ "compare"; path; since ] when not (String.starts_with ~prefix:"-" since) -> show_compared ~since (load_with_texts path)
     | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))
     | [ "clif"; path ] -> print_string (Clif.program (Lower.run (load path)))
     | _ ->

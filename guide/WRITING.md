@@ -94,6 +94,19 @@ Archived is new in State. These places compile, but do not name it:
 Look at each: is that right for the new case? A test that names `Archived` and reaches a place takes it off the list. `tessera places p.tes` shows
 the whole list without running tests, and who uses functions with other code; `tessera places p.tes main` compares with that commit.
 
+After a change that should not change what a function returns, `tessera compare p.tes` gives the same inputs to the old function of the last
+commit and to the new one; `tessera compare p.tes main` takes the old one from that commit:
+
+```
+total gives something else for 207 of 728 inputs:
+  total([⟨price: 0, count: 1⟩]) was 0, is 1
+  so do its callers: report
+shorten: the same for 684 inputs; no input reaches p.tes:14
+```
+
+The same for all inputs that were tried is no proof, least of all for a line that none reaches; `not compared` says nothing at all. Functions with effects are not compared, so
+keep calculations in functions of their own. If a difference is wanted, write a test for it.
+
 A property may draw several values: `for n: I64, d: I64[1..=9]`. In a test nothing can return an `Err`, so write `must(...)`, not `?`.
 
 For the lines `owl forest 2`, `heron marsh 4`, `heron lake 11` and `owl desert 1` it returns
