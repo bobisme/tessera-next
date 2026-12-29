@@ -47,8 +47,8 @@ src/proven.ml
 
 == a filter keeps the length
 src/proven.ml
--- "Array.enumerate"; "Array.swap" ]
-++ "Array.enumerate"; "Array.swap"; "Array.filter" ]
+-- "Array.enumerate"; "Array.swap"; "Array.scan" ]
+++ "Array.enumerate"; "Array.swap"; "Array.scan"; "Array.filter" ]
 
 == what is known in one branch of an if stays known behind it
 src/proven.ml
