@@ -18,3 +18,8 @@ programs/compiler/src/lexer.tes
 programs/compiler/src/lexer.tes
 --     '\0' if s.i = length(s.line.source) →
 ++     '\0' →
+
+== the lexer in Tessera takes != for one character
+programs/compiler/src/lexer.tes
+--   ('!', '=', _) → Some(("≠", 2))
+++   ('!', '=', _) → Some(("≠", 1))

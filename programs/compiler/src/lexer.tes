@@ -19,16 +19,26 @@ pub type Lexeme ← ⟨token: Token, at: Place, first: Bool, glued: Bool⟩
 
 pub reserved ← Set.from(["if", "then", "else", "match", "for", "in", "is", "with", "and", "or", "not", "true", "false", "assert"])
 
-# Longer ones first. The second is what the parser sees.
-signs: Array (Array Rune, String) ← map(
-  [
-    ("..=", "..="), ("..<", "..<"), ("|->", "↦"), ("..", ".."), ("//", "//"), ("==", "="), ("!=", "≠"), ("<=", "≤"), (">=", "≥"),
-    ("<-", "←"), ("->", "→"), ("=>", "⇒"), ("←", "←"), ("→", "→"), ("⇒", "⇒"), ("↦", "↦"), ("⟨", "⟨"), ("⟩", "⟩"), ("≠", "≠"),
-    ("≤", "≤"), ("≥", "≥"), ("×", "×"), ("÷", "÷"), ("∧", "∧"), ("∨", "∨"), ("¬", "¬"), ("²", "²"), ("@", "@"), ("∈", "∈"), ("∉", "∉"), ("(", "("), (")", ")"),
-    ("[", "["), ("]", "]"), ("{", "{"), ("}", "}"), (",", ","), (":", ":"), (".", "."), ("+", "+"), ("-", "-"), ("*", "×"), ("/", "÷"),
-    ("=", "="), ("<", "<"), (">", ">"), ("|", "|"), ("?", "?")
-  ],
-  ((written, sign)) ↦ (toRunes(written), sign))
+## The sign that these characters start with, as the parser sees it, and how many of them it takes. Longer ones first.
+known(first: Rune, second: Rune, third: Rune) → Option (String, I64) ← match (first, second, third)
+  ('.', '.', '=') → Some(("..=", 3))
+  ('.', '.', '<') → Some(("..<", 3))
+  ('|', '-', '>') → Some(("↦", 3))
+  ('.', '.', _) → Some(("..", 2))
+  ('/', '/', _) → Some(("//", 2))
+  ('=', '=', _) → Some(("=", 2))
+  ('!', '=', _) → Some(("≠", 2))
+  ('<', '=', _) → Some(("≤", 2))
+  ('>', '=', _) → Some(("≥", 2))
+  ('<', '-', _) → Some(("←", 2))
+  ('-', '>', _) → Some(("→", 2))
+  ('=', '>', _) → Some(("⇒", 2))
+  ('*', _, _) → Some(("×", 1))
+  ('/', _, _) → Some(("÷", 1))
+  _ if first ∈ alone → Some((f"{first}", 1))
+  _ → None
+
+alone ← toRunes("()[]{},:.+-=<>|?←→⇒↦⟨⟩≠≤≥×÷∧∨¬²@∈∉")
 
 # ---------------------------------------------------------------- places
 
@@ -133,15 +143,11 @@ withLetters(parts: Array Part, letters: Array Rune) → Array Part ←
   if isEmpty(letters) then parts else [..parts, Letters(String.from(letters))]
 
 sign(line: Line, start: I64) → Result (String, I64) Mistake ←
-  stands(written: Array Rune) → Bool ←
-    same(k: I64) → Bool ← k = length(written) ∨ (peek(line, start + k) = written[k] ∧ same(k + 1))
-    same(0)
   rune ← peek(line, start)
-  # The first character alone says no to nearly all of them: with it, reading a file takes a third less time.
-  match find(signs, ((written, _)) ↦ written[0] = rune ∧ stands(written))
-    Some((_, "+")) if peek(line, start + 1) = '-' →
-      Err(mistake(line, start, "+- is not built yet; for a number below zero write + (-n)"))
-    Some((written, sign)) → Ok((sign, start + length(written)))
+  next ← peek(line, start + 1)
+  match known(rune, next, peek(line, start + 2))
+    Some(("+", _)) if next = '-' → Err(mistake(line, start, "+- is not built yet; for a number below zero write + (-n)"))
+    Some((sign, size)) → Ok((sign, start + size))
     None if rune ∈ ['±', '∑'] → Err(mistake(line, start, f"{rune} is not built yet"))
     None if rune = '&' → Err(mistake(line, start, "unexpected &, write ∧ or and"))
     None → Err(mistake(line, start, f"unexpected {rune}"))
