@@ -258,7 +258,10 @@ let without folder text =
   String.concat "" (go 0 0)
 
 (* `others`: more native runs, of this program and of a plain one, and what they give. *)
-let words where path ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) wanted_others =
+let everything = Sys.getenv_opt "TESSERA_TEST_ALL" <> None
+
+(* Without `slowly` the evaluator runs it only in ./check all: nothing keeps its answers, so it would run them after each edit. *)
+let words ?(slowly = true) where path ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
   let compare how outcomes =
@@ -268,7 +271,7 @@ let words where path ?(words_files = words_files) words_cases ?(others = fun _ _
   match mistakes path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
-      evaluated (fun () -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) words_cases) (compare ", evaluator");
+      if slowly || everything then evaluated (fun () -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) words_cases) (compare ", evaluator");
       let text = Clif.program (Lower.run program) in
       let plain_text =
         match mistakes "p.tes" "main(input: String) → String ← input\n" with
@@ -307,15 +310,39 @@ let token_files =
     (fun i text -> (Printf.sprintf "piece %d" i, text))
     [
       "a ← 2*x\nf\"n {a}\"\n"; "# only a comment"; " \r\n\n  é"; "x_1 A if ..=..<..//==!=<=>=<-->=>|->|";
-      "1 1_000 1.5 1..2 1.a 007 2e3 2.5E-3 1e400"; "9223372036854775808 9223372036854775807"; "9223372036854775809"; "1e+"; "0.1 4.9e-324 1e16 123456789012345680.0 1e-5";
+      "1 1_000 1.5 1..2 1.a 007 2e3 2.5E-3 1e400"; "9223372036854775808 9223372036854775807"; "9223372036854775809"; "1e+"; "999999999999990.25 -999999999999990.75 0.5 2.5 0.1 4.9e-324 1e16 123456789012345680.0 1e-5";
       "\"a\\n\\t\\r\\0\\\\\\\"\\'日\" 'a' '\\'' '\"' '\\\\'"; "\"a\n"; "\"\\x\""; "'ab'"; "'"; "'\\"; "'\n'"; "\"\000\""; "a \000"; "\tx";
       "f\"a {{b}} {f\"{x} \"} {{ {[{1}, {2}]}\" {}}"; "f\"}\""; "f\"{a"; "f\"{a\n}\""; "f\"a"; "a +- 1"; "a &"; "2²"; "€"; "f\"{\t}\"";
       "← → ⇒ ↦ ⟨ ⟩ ≠ ≤ ≥ × ÷ ∧ ∨ ¬ ∈ ∉ ( ) [ ] { } , : . + - * / = < > | ? if then else match for in is with and or not true false assert";
     ]
 
+(* For the parser: a program with every kind of node, and the mistakes that the damaged pieces of `./check tree` hardly meet. *)
+let tree_files =
+  List.mapi
+    (fun i text -> (Printf.sprintf "tree %d" i, text))
+    [
+      Build.read_file "files/every_node.txt"; "a ← match b\n  1..<-9223372036854775808 → 1"; "a ← match b\n  [..c, 1, ..d] → 1"; "property \"p\"\n  for a: I64\n    assert a\n  for b: I64\n    assert b";
+      "test 1"; "f(a: I64) → I64\n  requires a +\n  b, c\n  ← a"; "a ← (b\n  c)"; "a ← ⟨b, ..c⟩"; "a ← ⟨.., b⟩"; "a ← ⟨..b, ..⟩"; "a ← ⟨..b, ..c⟩"; "a ← f\"{b c}\""; "a ← b is not Some(c)"; "a ← b is c";
+      "type A ← B | C < D"; "type A ← B as \"\""; "type A ← B(I64) as \"b\""; "a ←\n  for b in c\n    d ← b\n  d"; "a ←\n  b ← 1"; "a ←\n  (b, c) ← 1"; "a ←\n  for b in c\n    b"; "a ← if b then c\nelse d\n e"; "x ← a.9223372036854775807";
+      "type A ← ⟨\"\": I64⟩"; "a ← b.\"\""; "a ← ⟨\"b\"⟩"; "a ← match b\n  ⟨\"c\"⟩ → 1"; "a ← (b).fromJson"; "a ← (b.c).fromJson"; "a ← (B c, d).fromJson"; "a ← b → (C).fromJso()"; "a ← date.b";
+      "f(a: I64) → I64 where toJson(a) → I64 ← 1"; "f(a: I64) → I64 where toJson(a) String ← 1"; "f(a: I64) → I64 where shown(a) → String ← 1"; "f(a: I64) → I64 where toJson ← 1";
+      "a ← (b)\n- c"; "a ← (x ↦\n  y ↦\n    b, c)";
+      "type A ← A (I64)"; "type A ← B (I64)\n  | C"; "type A ← B (I64) < C"; "type A ← B (I64) C";
+      "a ←\n    b ← if c then d\n  else e\n    b"; "a ← match b\n  - c\n  1 → 2"; "a ← b → c(1, 2, _)"; "a ← - 1 - 1"; "a ← (b ↦\n  c ↦\n    d ← (1)\n    d, e)";
+    ]
+
+(* A mistake in there would hide all the rest of it, since both parsers would print the same message. *)
+let () = if (Trees.of_text (snd (List.hd tree_files))).code <> 0 then failwith "files/every_node.txt has a mistake"
+
+(* As a file of the library. *)
+let library_files = [ ("library 0", "pub type date.Date ← ⟨day: I64⟩\npub date.Date.parse(text: String) → date.Date ← ?\nfs.read(a: I64) → I64 ← a\nArray.first(xs: Array a) → a ← xs[0]\n") ]
+
 let compiler_cases =
-  ([], "usage: tokens FILE\n(code 2)") :: ([ "nothing" ], "reading nothing: NotFound\n(code 1)")
-  :: List.map (fun (name, text) -> ([ name ], show (Tokens.of_text text))) token_files
+  ([], "usage: compiler tokens FILE, compiler tree FILE or compiler library FILE\n(code 2)")
+  :: ([ "tree"; "nothing" ], "reading nothing: NotFound\n(code 1)")
+  :: List.map (fun (name, text) -> ([ "tokens"; name ], show (Tokens.of_text text))) token_files
+  @ List.map (fun (name, text) -> ([ "tree"; name ], show (Trees.of_text text))) tree_files
+  @ List.map (fun (name, text) -> ([ "library"; name ], show (Trees.of_text ~library:true text))) library_files
 
 (* The example of programs/tickets/task.md, with a new priority, with another state, and no JSON. *)
 let tickets = "../programs/tickets/program.tes"
@@ -347,7 +374,7 @@ let tickets_cases =
 
 let programs_with_words () =
   let where = Filename.temp_dir "tessera-words" "" in
-  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) (words_files @ stock_files @ token_files @ tickets_files);
+  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) (words_files @ stock_files @ token_files @ tree_files @ library_files @ tickets_files);
   Unix.chmod (Filename.concat where "locked") 0;
   (* Words that nobody takes, a full disk, a closed pipe. *)
   let others base plain =
@@ -371,8 +398,8 @@ let programs_with_words () =
   words where "never_fails.tes" [ ([], "a\n(code 0)") ] "";
   words where "../programs/scores/program.tes" scores_cases "";
   words where stock ~words_files:stock_files stock_cases "";
+  words ~slowly:false where compiler ~words_files:(token_files @ tree_files @ library_files) compiler_cases "";
   words where tickets ~words_files:tickets_files tickets_cases "";
-  words where compiler ~words_files:token_files compiler_cases "";
   fun () -> remove where
 
 let table rows = String.concat "\n" ("bird    total   mean" :: rows) ^ "(code 0)"
@@ -466,7 +493,6 @@ let stops () =
           native name (Lower.run program) [ "" ] (compare ", native"))
     (read_lists "stops")
 
-let everything = Sys.getenv_opt "TESSERA_TEST_ALL" <> None
 
 (* ---- one's own functions with the names of the library ---- *)
 
@@ -690,8 +716,8 @@ let () =
   good_file "files/own.tes";
   test_file "files/failing.tes" ~wanted:failing_files;
   good_file stock ~others:stock_others;
+  good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes" ];
   good_file tickets;
-  good_file compiler ~others:[ "lexer.tes" ];
   run_file "files/stops.tes" stops_cases;
   run_file "files/promises.tes" promises_cases;
   run_file "../programs/birds/program.tes" birds_cases;

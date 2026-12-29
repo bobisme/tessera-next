@@ -430,6 +430,7 @@ and postfix p value =
           advance p;
           let at = match value.e with Name m when List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
           postfix p (make at (Field (value, name)))
+      | INT n when n < 0L || n > 1000000L -> error (pos p) "no tuple has so many parts"
       | TEXT _ -> let name = field_name p in postfix p (make at (Field (value, name)))
       | INT n -> advance p; postfix p (make at (Part (value, Int64.to_int n)))
       | _ -> fail p "the name of a field")
@@ -630,6 +631,8 @@ let type_definition p ~pub at =
     let at_word () = (next p).token = LOWER "as" && not (List.mem "as" params) in
     match (peek p, (next p).token) with
     | LOWER _, _ when not p.library -> Alias { name; params; target = typ p; pub; pos = at }
+    (* Result (a, b) String is a type, Circle(I64) a case. So is what has the name of its type, or another case behind it. *)
+    | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> Alias { name; params; target = typ p; pub; pos = at }
     | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ when not (at_word ()) -> Alias { name; params; target = typ p; pub; pos = at }
     | _ ->
         (* The sign between the cases, as soon as there was one. *)
@@ -673,13 +676,6 @@ let rec commas p read =
 let rec written tokens =
   let is signs lexeme = match lexeme.token with SIGN sign -> List.mem sign signs | _ -> false in
   let one = function
-    | FLOAT x ->
-        let rec shortest n =
-          let text = Printf.sprintf "%.*g" n x in
-          if n >= 17 || float_of_string text = x then text else shortest (n + 1)
-        in
-        let text = shortest 1 in
-        if String.exists (fun c -> c = '.' || c = 'e') text then text else text ^ ".0"
     | FORMAT parts ->
         let part = function
           | PLetters text ->

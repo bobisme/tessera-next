@@ -27,3 +27,15 @@ src/lower.ml
 src/eval.ml
 --   | POr parts, _ -> List.find_map (fun p -> fits_and locals p value next) parts
 ++   | POr parts, _ -> next (List.find_map (fun p -> fits_and locals p value Option.some) parts |> Option.value ~default:locals)
+
+== the text of a number between two others takes the even digit
+src/syntax.ml
+--       if float_of_string up = x then up else s
+--     else s
+++       if float_of_string up = x then s else s
+++     else s
+
+== the text of a power of two has a digit too many
+src/syntax.ml
+--       if float_of_string up = x then up else shortest (n + 1)
+++       if up = "" then up else shortest (n + 1)

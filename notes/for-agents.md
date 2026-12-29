@@ -8,8 +8,9 @@ Whoever hands out a task names the workspace, the bones and the files that are t
   under "Questions for Bob" with your reason.
 - Other agents change the compiler at the same time. Outside of your own files change as few lines as possible, in one place; tests go into files of
   your own in `test/good/`, `test/refused/`, `test/stops/`, `test/planted/`.
-- **Limits.** Outside of `./check` never start the compiler, a compiled program or a generator without `(ulimit -v 2097152 -t 10 && ...)`. One mistake
-  took 81 GB and killed the desktop.
+- **Limits.** Start every script of your own with `./limited COMMAND ...`, and never a compiler, a compiled program or a generator without it or
+  `./check`. It ends what takes more than 6 GB or ten minutes. `ulimit` alone does not do: it counts each process, and what a script keeps itself is
+  easily forgotten. Twice a script without limits took over 80 GB, and the kernel ended Bob's OpenCode and terminals.
 - `/tmp` is memory. Use a folder of your own below `/tmp/opencode/`, less than 1 GB, and delete it at the end.
 - At most 4 cores outside of the test commands. No `pkill` with a pattern: end only processes whose number you know.
 - The OCaml tools are in `~/.opam/default/bin`. Use `./check`; plain `dune test` in a workspace tests the main checkout.

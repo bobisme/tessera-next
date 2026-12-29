@@ -1,0 +1,59 @@
+# Every kind of node, for the parser in Tessera. It is only parsed, never checked: most of it means nothing.
+use std.fs
+pub use self.report (Row, total)
+pub type Row ← ⟨name: String, parts: Array (Option a) ← [], f: (I64, a) → Bool ← x ↦ true⟩
+type Header ← ⟨"content-type": String ← "a", size: I64⟩
+type State ← | Open as "open" | Done(I64, (String, a)) | Shut
+type Level ← Low < High
+type Pair a b ← (a, b)
+type Read a ← Result (a, Parser) (IOError | cli.Exit)
+limit ← 5
+start: Set I64 ← Set.from([])
+
+sum(xs: Array a, (from, _): (I64, I64)) → Result (left: I64, (inner: String)) (Bad | Worse)
+  where Ord a, toJson(a) → String, Num a
+  uses
+    fs.read, stdout
+    args
+  requires from ≥ 0 ∧ f"{{{from}" ≠ "a\n" + (-1.50)
+  validates length(xs) < 9 else Bad(1)
+  ensures left ≤
+    9
+  requires xs → any(x ↦ x = 'a')
+  ←
+  (a, ⟨name, at: Place(b, _)⟩) ← pair
+  total: I64 ← if a < b ≤ c then a - b - 1 else
+    a × b ÷ c // -2 + -a
+  go(i: I64) → I64 ← match i
+    0 | -1 → 1
+  go(1)
+
+calls(a: I64) → I64 ←
+  for x in xs[1](2)
+    for _ in [..a, 1, ..b]
+      print(x)?
+    y ← ()
+    y
+  io.print("a")?
+  match (Array (Option a)).fromJson(b) → (Set I64).fromJsonStrict(1, _)
+    ⟨"content-type": x, n⟩ → ⟨..old, "a b": x."c d".e⟩
+    _ → (a.b).c
+  match a → fs.readText → State.parse → f(1, _) → io.Failed → Some
+    1..=9 | 1..<9 if a ∈ b ∨ a ∉ c and not (a in b) or a not in c → ⟨..old, a: 1, b⟩
+    "t" | 'c' | true | false → ⟨a, ..⟩
+    [a, ..rest, "z"] | [] | [.._] if a is Some(_) → a.b.0?.c
+    fs.NotFound | A(1) if a is not None →
+      ¬a ∧ ()
+    _ → ((a, b): (I64, I64), c) ↦
+      b ← a
+      a
+
+test sum
+  "zero": [], (0, 0) ⇒ Ok(1)
+  "none": ⇒ 2
+test "a block"
+  x ← 1
+  assert x = 1
+property "it holds"
+  for a: I64, b: Array String
+    assert a ≠ b[0]

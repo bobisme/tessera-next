@@ -18,7 +18,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [scores](scores/program.tes) | **runs**: reading a file, several kinds of errors, `uses`, exit codes | reads source files, reports mistakes |
 | [stock](stock/task.md), in four files | **runs**: `use self.report`, `pub`, `pub use` | it has 14 files |
 | [the lexer of the compiler](compiler/task.md) | **runs**: local functions that call themselves, names in alternatives | the first piece; [what it showed](../notes/lexer-in-tessera.md) |
-| **the parser of the compiler** | whatever it turns out to need | the second piece, see below |
+| [the parser of the compiler](compiler/task.md) | **runs**: names that are bound again, guards that try each alternative | the second piece; [what it showed](../notes/parser-in-tessera.md) |
 | [tickets](tickets/task.md) | JSON, cases with an order and with words | |
 | [clock](clock/task.md), [dice](dice/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is`, random numbers | |
 | [sales](sales/task.md) | dates, money, CSV | |

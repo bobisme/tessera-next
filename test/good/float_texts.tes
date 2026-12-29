@@ -1,0 +1,12 @@
+# Numbers that lie exactly between two of their shortest texts: 999999999999990.2 and 999999999999990.3 both read back.
+test "the upper one"
+  assert f"{999999999999990.25}" = "999999999999990.3"
+  assert f"{-999999999999990.25}" = "-999999999999990.3"
+  assert f"{999999999999990.75}" = "999999999999990.8"
+  assert f"{0.5} {2.5} {1.25}" = "0.5 2.5 1.25"
+  assert f"{9007199254740992.0}" = "9007199254740992.0"
+
+# Above a power of two there is twice as much room as below it.
+test "a power of two"
+  assert f"{7.120236347223045e-307} {-8.209073602596753e289}" = "7.120236347223045e-307 -8.209073602596753e289"
+  assert f"{8.209073602596753e-289} {5.641232424577593e-278}" = "8.209073602596753e-289 5.641232424577593e-278"

@@ -68,7 +68,8 @@ def attempt(copy):
         return "BROKEN", out.strip()[-300:]
     code, out = tests(copy)
     said = [l for l in out.split("\n") if l.startswith(("FAILED", "seed", "Fatal error"))]
-    finished = "suite:" in out and "random programs:" in out
+    # The random programs do not run again if only a .tes file has changed.
+    finished = "suite:" in out
     if said:
         return "found", "; ".join(said)[:110]
     if code in (130, 137, 143, -signal.SIGKILL, -signal.SIGTERM) or "got signal" in out:

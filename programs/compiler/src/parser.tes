@@ -1,0 +1,989 @@
+# Tokens to a syntax tree, by hand, one function for each level of binding.
+#
+# Every function that reads takes the parser and returns what it found together with the parser behind it: (value, p) ← expr(p)?
+
+use self.lexer (Lexeme, Mistake, Part, Place, Token, describe, quoted, read)
+use self.syntax (Arm, Base, Binding, Condition, Definition, DefinitionShape, Expr, ExprShape, Item, NamedPart, Operation, Order, Param, Pattern,
+  PatternShape, Piece, Promises, Row, Statement, Type, TypeShape, Variant)
+
+## Layout: `indent` is the column of the line that the present definition, binding or case starts on. A token that begins a line at
+## this column or in front of it does not belong to it any more, so `peek` shows End there. Brackets switch that off.
+##   from: the token that starts the present line of a block is visible all the same.
+##   inside: of a bracket, however many blocks further in.
+##   results: the names in the type of a result, while it is read.
+##   modules: those that this file uses. Behind an arrow, fs.readText is one of their functions.
+type Parser ← ⟨
+  tokens: Array Lexeme, i: I64, indent: I64, from: I64, inside: Bool, results: Option (Array NamedPart), library: Bool, modules: Array String⟩
+
+type Read a ← Result (a, Parser) Mistake
+
+raw(p: Parser) → Lexeme ← p.tokens[p.i]
+place(p: Parser) → Place ← p.tokens[p.i].at
+isHidden(p: Parser) → Bool ← raw(p).first ∧ place(p).column ≤ p.indent ∧ p.i ≠ p.from
+peek(p: Parser) → Token ← if isHidden(p) then End else raw(p).token
+ahead(p: Parser, n: I64) → Lexeme ← p.tokens[min(p.i + n, length(p.tokens) - 1)]
+advance(p: Parser) → Parser ← if p.i < length(p.tokens) - 1 then ⟨..p, i: p.i + 1⟩ else p
+
+wrong(at: Place, message: String) → Result a Mistake ← Err(⟨at, message⟩)
+
+fail(p: Parser, expected: String) → Result a Mistake ←
+  found ← if isHidden(p) then "the end of the line" else describe(raw(p).token)
+  wrong(place(p), f"expected {expected}, found {found}")
+
+atSign(p: Parser, sign: String) → Bool ← peek(p) is Sign(found) ∧ found = sign
+atWord(p: Parser, word: String) → Bool ← peek(p) is Word(found) ∧ found = word
+accept(p: Parser, sign: String) → (Bool, Parser) ← if atSign(p, sign) then (true, advance(p)) else (false, p)
+acceptWord(p: Parser, word: String) → (Bool, Parser) ← if atWord(p, word) then (true, advance(p)) else (false, p)
+expect(p: Parser, sign: String) → Result Parser Mistake ← if atSign(p, sign) then Ok(advance(p)) else fail(p, sign)
+expectWord(p: Parser, word: String) → Result Parser Mistake ← if atWord(p, word) then Ok(advance(p)) else fail(p, word)
+
+# ∨ or `or`
+acceptEither(p: Parser, sign: String, word: String) → (Bool, Parser) ←
+  if atSign(p, sign) ∨ atWord(p, word) then (true, advance(p)) else (false, p)
+
+lower(p: Parser, what: String) → Read String ← match peek(p)
+  Lower(name) if name ≠ "_" → Ok((name, advance(p)))
+  _ → fail(p, what)
+
+upper(p: Parser, what: String) → Read String ← match peek(p)
+  Upper(name) → Ok((name, advance(p)))
+  _ → fail(p, what)
+
+## size, or "content-type" for a name that cannot stand without quotes.
+fieldName(p: Parser) → Read String ← match peek(p)
+  Text("") → wrong(place(p), "the name of a field cannot be empty")
+  Text(name) → Ok((name, advance(p)))
+  _ → lower(p, "the name of a field")
+
+## At fs.NotFound or cli.Exit? A field never starts with a capital letter.
+inModule(p: Parser) → Option String ← match (peek(p), ahead(p, 1).token, ahead(p, 2).token)
+  (Lower(module), Sign("."), Upper(name)) if ahead(p, 1).glued → Some(f"{module}.{name}")
+  _ → None
+
+isUpper(p: Parser) → Bool ← inModule(p) ≠ None ∨ peek(p) is Upper(_)
+
+## The name of a type or a case, where a module may stand in front.
+upperOfModule(p: Parser, what: String) → Read String ← match inModule(p)
+  Some(name) → Ok((name, advance(advance(advance(p)))))
+  None → upper(p, what)
+
+## With another layout while `read` runs.
+within(p: Parser, indent: I64, from: I64, read: Parser → Read a) → Read a ←
+  (oldIndent, oldFrom) ← (p.indent, p.from)
+  (found, p) ← read(⟨..p, indent, from⟩)?
+  Ok((found, ⟨..p, indent: oldIndent, from: oldFrom⟩))
+
+## Up to the closing sign, with commas between. A comma may stand at the end. `read` also gets what was found before.
+listUntil(p: Parser, close: String, read: (Parser, Array a) → Read a, found: Array a) → Read (Array a) ←
+  (closed, p) ← accept(p, close)
+  if closed then Ok((found, p))
+  else
+    (item, p) ← read(p, found)?
+    (more, p) ← accept(p, ",")
+    if more then listUntil(p, close, read, [..found, item])
+    else if atSign(p, close) then Ok(([..found, item], advance(p)))
+    else fail(p, f", or {close}")
+
+bracketsWith(p: Parser, close: String, read: (Parser, Array a) → Read a) → Read (Array a) ←
+  inside ← p.inside
+  (items, p) ← within(⟨..p, inside: true⟩, 0, -1, q ↦ listUntil(advance(q), close, read, []))?
+  Ok((items, ⟨..p, inside⟩))
+
+brackets(p: Parser, close: String, read: Parser → Read a) → Read (Array a) ← bracketsWith(p, close, (q, _) ↦ read(q))
+
+## A bracket or a comma ends all blocks that were opened inside of its bracket.
+endsBlocks(p: Parser) → Bool ← p.inside ∧ raw(p).token is Sign("," | ")" | "]" | "⟩")
+
+## Lines that start at the same column.
+linesOf(p: Parser, read: Parser → Read a) → Read (Array a) ← linesAt(p, place(p).column, read, [])
+
+linesAt(p: Parser, column: I64, read: Parser → Read a, found: Array a) → Read (Array a) ←
+  isNext ← raw(p).token is not End ∧ raw(p).first ∧ place(p).column = column
+  if ¬isNext ∨ (¬isEmpty(found) ∧ endsBlocks(p)) then Ok((found, p))
+  else
+    (item, p) ← within(p, column, p.i, read)?
+    # Directly in a bracket, an else or a then may follow too.
+    if raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 ∨ endsBlocks(p) then linesAt(p, column, read, [..found, item])
+    else fail(p, "the end of the line")
+
+startsBelow(p: Parser) → Bool ← raw(p).first ∧ raw(p).token is not End ∧ place(p).column > p.indent
+
+# ---------------------------------------------------------------- types
+
+typ(p: Parser) → Read Type ←
+  at ← place(p)
+  if atSign(p, "(") then
+    (parts, p) ← brackets(p, ")", kinds)?
+    (isFunction, p) ← accept(p, "→")
+    if isFunction then
+      (result, p) ← applied(p)?
+      Ok((⟨shape: FunctionOf(parts, result), at⟩, p))
+    else match parts
+      [one] → Ok((one, p))
+      _ → Ok((⟨shape: TupleOf(parts), at⟩, p))
+  else
+    (one, p) ← applied(p)?
+    (isFunction, p) ← accept(p, "→")
+    if isFunction then
+      (result, p) ← applied(p)?
+      Ok((⟨shape: FunctionOf([one], result), at⟩, p))
+    else Ok((one, p))
+
+## In brackets: a type, or several with | between. In the type of a result it may have a name: → Result (left: I64) String
+kinds(p: Parser) → Read Type ←
+  at ← place(p)
+  match (p.results, peek(p), ahead(p, 1).token)
+    (Some(_), Lower(name), Sign(":")) →
+      (kind, p) ← kinds(advance(advance(p)))?
+      Ok((kind, ⟨..p, results: map(p.results, others ↦ [..others, ⟨name, at, kind⟩])⟩))
+    _ →
+      (all, p) ← between(p, "|", typ)?
+      match all
+        [one] → Ok((one, p))
+        _ → Ok((⟨shape: Kinds(all), at⟩, p))
+
+## At least one, with this sign between.
+between(p: Parser, sign: String, read: Parser → Read a) → Read (Array a) ←
+  (first, p) ← read(p)?
+  moreBehind(p, sign, read, [first])
+
+moreBehind(p: Parser, sign: String, read: Parser → Read a, found: Array a) → Read (Array a) ←
+  (more, p) ← accept(p, sign)
+  if more then
+    (item, p) ← read(p)?
+    moreBehind(p, sign, read, [..found, item])
+  else Ok((found, p))
+
+## Result (Option a) String
+applied(p: Parser) → Read Type ←
+  if ¬isUpper(p) then typeAtom(p)
+  else
+    at ← place(p)
+    (name, p) ← upperOfModule(p, "a type")?
+    (arguments, p) ← typeArguments(p, [])?
+    Ok((⟨shape: Applied(name, arguments), at⟩, p))
+
+typeArguments(p: Parser, found: Array Type) → Read (Array Type) ←
+  match peek(p)
+    _ if raw(p).first → Ok((found, p))
+    Lower("where" | "uses" | "requires" | "validates" | "ensures" | "shrinks") → Ok((found, p))
+    Upper(_) | Lower(_) | Sign("(") →
+      (one, p) ← typeAtom(p)?
+      typeArguments(p, [..found, one])
+    Sign("[") → wrong(place(p), "lengths and ranges in types are not built yet")
+    _ → Ok((found, p))
+
+typeAtom(p: Parser) → Read Type ←
+  at ← place(p)
+  match peek(p)
+    Lower(_) if inModule(p) ≠ None →
+      (name, p) ← upperOfModule(p, "a type")?
+      Ok((⟨shape: Applied(name, []), at⟩, p))
+    Upper(name) | Lower(name) → Ok((⟨shape: Applied(name, []), at⟩, advance(p)))
+    Sign("(") →
+      (parts, p) ← brackets(p, ")", kinds)?
+      match parts
+        [one] → Ok((one, p))
+        _ → Ok((⟨shape: TupleOf(parts), at⟩, p))
+    _ → fail(p, "a type")
+
+# ---------------------------------------------------------------- patterns
+
+smallest ← -9223372036854775808
+
+integer(p: Parser) → Read I64 ←
+  at ← place(p)
+  (negative, p) ← accept(p, "-")
+  match peek(p)
+    Int(n) if n = smallest → if negative then Ok((n, advance(p))) else wrong(at, "9223372036854775808 does not fit into an I64")
+    Int(n) → Ok((if negative then -n else n, advance(p)))
+    _ → fail(p, "a whole number")
+
+pattern(p: Parser) → Read Pattern ←
+  at ← place(p)
+  (all, p) ← between(p, "|", singlePattern)?
+  match all
+    [one] → Ok((one, p))
+    _ → Ok((⟨shape: Either(all), at⟩, p))
+
+restPattern(p: Parser) → Read Pattern ←
+  at ← place(p)
+  (rest, p) ← singlePattern(p)?
+  if rest.shape is Any ∨ rest.shape is Named(_) then Ok((rest, p)) else wrong(at, "behind .. stands a name or _")
+
+singlePattern(p: Parser) → Read Pattern ←
+  at ← place(p)
+  simple(shape: PatternShape) → Read Pattern ← Ok((⟨shape, at⟩, advance(p)))
+  match peek(p)
+    _ if isUpper(p) →
+      (name, p) ← upperOfModule(p, "a case")?
+      if atSign(p, "(") ∧ raw(p).glued then
+        (parts, p) ← brackets(p, ")", pattern)?
+        Ok((⟨shape: CaseOf(name, parts), at⟩, p))
+      else Ok((⟨shape: CaseOf(name, []), at⟩, p))
+    Lower("_") → simple(Any)
+    Lower(name) → simple(Named(name))
+    Text(text) → simple(TextIs(text))
+    Character(rune) → simple(RuneIs(rune))
+    Word("true") → simple(BoolIs(true))
+    Word("false") → simple(BoolIs(false))
+    Int(_) | Sign("-") →
+      (low, p) ← integer(p)?
+      if atSign(p, "..=") then
+        (high, p) ← integer(advance(p))?
+        Ok((⟨shape: Between(low, high), at⟩, p))
+      else if atSign(p, "..<") then
+        (high, p) ← integer(advance(p))?
+        if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: Between(low, high - 1), at⟩, p))
+      else Ok((⟨shape: IntIs(low), at⟩, p))
+    Sign("(") →
+      (parts, p) ← brackets(p, ")", pattern)?
+      match parts
+        [one] → Ok((one, p))
+        _ → Ok((⟨shape: Parts(parts), at⟩, p))
+    Sign("⟨") →
+      (fields, p) ← brackets(p, "⟩", fieldPattern)?
+      Ok((⟨shape: Fields(fields), at⟩, p))
+    Sign("[") →
+      (items, p) ← brackets(p, "]", itemPattern)?
+      Ok((⟨shape: itemsAround(items)?, at⟩, p))
+    _ → fail(p, "a pattern")
+
+fieldPattern(p: Parser) → Read (String, Pattern) ←
+  at ← place(p)
+  (name, p) ← fieldName(p)?
+  if atSign(p, ":") then
+    (inner, p) ← pattern(advance(p))?
+    Ok(((name, inner), p))
+  else Ok(((name, ⟨shape: Named(name), at⟩), p))
+
+type ItemPattern ← Single(Pattern) | Rest(Pattern)
+
+itemPattern(p: Parser) → Read ItemPattern ←
+  if atSign(p, "..") then
+    (rest, p) ← restPattern(advance(p))?
+    Ok((Rest(rest), p))
+  else
+    (one, p) ← pattern(p)?
+    Ok((Single(one), p))
+
+itemsAround(items: Array ItemPattern) → Result PatternShape Mistake ←
+  singles(some: Array ItemPattern) → Array Pattern ← map(some, (Single(one) | Rest(one)) ↦ one)
+  rests ← filter(items, item ↦ item is Rest(_))
+  match (rests, findIndex(items, item ↦ item is Rest(_)))
+    ([_, Rest(second), .._], _) → wrong(second.at, "only one .. in a pattern")
+    ([Rest(rest)], Some(i)) → Ok(Items(singles(take(items, i)), Some(rest), singles(drop(items, i + 1))))
+    _ → Ok(Items(singles(items), None, []))
+
+# ---------------------------------------------------------------- expressions
+
+## At an opening bracket, or a name in front of it: where the token behind the closing one stands.
+closedAt(p: Parser) → I64 ←
+  go(i: I64, depth: I64) → I64 ← match p.tokens[i].token
+    Sign("(" | "[" | "⟨" | "{") → go(i + 1, depth + 1)
+    Sign(")" | "]" | "⟩" | "}") → if depth = 1 then i + 1 else go(i + 1, depth - 1)
+    End → i
+    _ → go(i + 1, depth)
+  go(p.i, 0)
+
+behindBrackets(p: Parser) → Token ← p.tokens[closedAt(p)].token
+
+## Does the line hold a ← outside of brackets? Then it is a binding.
+isBinding(p: Parser) → Bool ←
+  go(i: I64, depth: I64) → Bool ←
+    if depth = 0 ∧ p.tokens[i].first ∧ i ≠ p.i then false
+    else match p.tokens[i].token
+      Sign("←") if depth = 0 → true
+      Sign("(" | "[" | "⟨" | "{") → go(i + 1, depth + 1)
+      Sign(")" | "]" | "⟩" | "}") → depth > 0 ∧ go(i + 1, depth - 1)
+      End → false
+      _ → go(i + 1, depth)
+  go(p.i, 0)
+
+## At (Array Sale).fromJson? Only for these names: in (Cents(3) + tax).cents a value stands in the brackets.
+atMember(p: Parser) → Bool ←
+  atSign(p, "(") ∧ behindBrackets(p) = Sign(".") ∧ p.tokens[closedAt(p) + 1].token is Lower("fromJson" | "fromJsonStrict")
+
+member(p: Parser) → Read Expr ←
+  at ← place(p)
+  (owner, p) ← typeAtom(p)?
+  (name, p) ← lower(advance(p), "the name of a function")?
+  Ok((⟨shape: Member(owner, name), at⟩, p))
+
+## Behind the name of a type or a case: State.parse, or the case alone.
+ofType(p: Parser, at: Place, name: String) → Read Expr ←
+  if atSign(p, ".") ∧ raw(p).glued then
+    (function, p) ← lower(advance(p), "the name of a function")?
+    Ok((⟨shape: Member(⟨shape: Applied(name, []), at⟩, function), at⟩, p))
+  else Ok((⟨shape: Value(name), at⟩, p))
+
+expr(p: Parser) → Read Expr ←
+  (value, p) ← disjunction(p)?
+  stages(p, value)
+
+stages(p: Parser, value: Expr) → Read Expr ←
+  if atSign(p, "→") then
+    (value, p) ← stage(advance(p), place(p), value)?
+    stages(p, value)
+  else Ok((value, p))
+
+## x → f(a) is f(x, a); x → f(a, _) is f(a, x).
+stage(p: Parser, at: Place, value: Expr) → Read Expr ←
+  (head, p) ← stageHead(p)?
+  (arguments, p) ← if atSign(p, "(") ∧ raw(p).glued then brackets(p, ")", expr)? else ([], p)
+  isGap(a: Expr) → Bool ← a.shape is Value("_")
+  arguments ← if any(arguments, isGap) then map(arguments, a ↦ if isGap(a) then value else a) else [value, ..arguments]
+  postfix(p, ⟨shape: Call(head, arguments), at⟩)
+
+stageHead(p: Parser) → Read Expr ←
+  at ← place(p)
+  match peek(p)
+    Lower(_) if inModule(p) ≠ None →
+      (name, p) ← upperOfModule(p, "a case")?
+      ofType(p, at, name)
+    Lower(name) if name ∈ p.modules ∧ ahead(p, 1).token = Sign(".") →
+      # path → fs.readText is a function of the module, not a field of fs(path).
+      (function, p) ← lower(advance(advance(p)), "the name of a function")?
+      Ok((⟨shape: Field(⟨shape: Value(name), at⟩, function), at⟩, p))
+    Lower(name) → Ok((⟨shape: Value(name), at⟩, advance(p)))
+    Upper(name) → ofType(advance(p), at, name)
+    _ if atMember(p) → member(p)
+    _ → fail(p, "a function")
+
+disjunction(p: Parser) → Read Expr ←
+  (left, p) ← conjunction(p)?
+  at ← place(p)
+  (more, p) ← acceptEither(p, "∨", "or")
+  if more then
+    (right, p) ← disjunction(p)?
+    Ok((⟨shape: Or(left, right), at⟩, p))
+  else Ok((left, p))
+
+conjunction(p: Parser) → Read Expr ←
+  (left, p) ← comparison(p)?
+  at ← place(p)
+  (more, p) ← acceptEither(p, "∧", "and")
+  if more then
+    (right, p) ← conjunction(p)?
+    Ok((⟨shape: And(left, right), at⟩, p))
+  else Ok((left, p))
+
+comparison(p: Parser) → Read Expr ←
+  (left, p) ← sum(p)?
+  at ← place(p)
+  contained(q: Parser, isIn: Bool) → Read Expr ←
+    (all, q) ← sum(q)?
+    found: Expr ← ⟨shape: In(left, all), at⟩
+    Ok((if isIn then found else ⟨shape: Not(found), at⟩, q))
+  match peek(p)
+    Sign("∈") | Word("in") → contained(advance(p), true)
+    Sign("∉") → contained(advance(p), false)
+    Word("not") → contained(expectWord(advance(p), "in")?, false)
+    Word("is") → asked(advance(p), at, left)
+    _ →
+      (found, p) ← chain(p, [])?
+      if isEmpty(found) then Ok((left, p)) else Ok((⟨shape: Compare(left, found), at⟩, p))
+
+## 1 ≤ n ≤ 9
+chain(p: Parser, found: Array (Order, Expr)) → Read (Array (Order, Expr)) ←
+  order ← match peek(p)
+    Sign("=") → Some(Equal)
+    Sign("≠") → Some(NotEqual)
+    Sign("<") → Some(Less)
+    Sign("≤") → Some(LessEqual)
+    Sign(">") → Some(Greater)
+    Sign("≥") → Some(GreaterEqual)
+    _ → None
+  match order
+    None → Ok((found, p))
+    Some(order) →
+      (right, p) ← sum(advance(p))?
+      chain(p, [..found, (order, right)])
+
+## Behind `is`.
+asked(p: Parser, at: Place, left: Expr) → Read Expr ←
+  (opposite, p) ← acceptWord(p, "not")
+  (wanted, p) ← pattern(p)?
+  test: Expr ← ⟨shape: Is(left, wanted), at⟩
+  match wanted.shape
+    Named(name) →
+      sign ← if opposite then "≠" else "="
+      wrong(wanted.at, f"behind 'is' stands a pattern such as Some(_); to compare with a value, write {sign} {name}")
+    Any → wrong(wanted.at, "_ fits everything, so this asks nothing")
+    _ if opposite ∧ binds(wanted) → wrong(wanted.at, "'is not' binds no names, since the pattern does not fit then; write _")
+    _ → Ok((if opposite then ⟨shape: Not(test), at⟩ else test, p))
+
+binds(wanted: Pattern) → Bool ← match wanted.shape
+  Named(_) → true
+  CaseOf(_, parts) | Parts(parts) | Either(parts) → any(parts, binds)
+  Fields(fields) → any(fields, ((_, part)) ↦ binds(part))
+  Items(before, rest, after) → any([..before, ..after], binds) ∨ (rest is Some(name) ∧ binds(name))
+  Any | IntIs(_) | TextIs(_) | RuneIs(_) | BoolIs(_) | Between(_, _) → false
+
+sum(p: Parser) → Read Expr ←
+  go(q: Parser, left: Expr) → Read Expr ←
+    at ← place(q)
+    match peek(q)
+      Sign("+") → operation(advance(q), Add, factor, left, at, go)
+      Sign("-") → operation(advance(q), Subtract, factor, left, at, go)
+      Sign("..<" | "..=") → wrong(at, "ranges as values are not built yet")
+      _ → Ok((left, q))
+  (first, p) ← factor(p)?
+  go(p, first)
+
+factor(p: Parser) → Read Expr ←
+  go(q: Parser, left: Expr) → Read Expr ←
+    at ← place(q)
+    match peek(q)
+      Sign("×") → operation(advance(q), Multiply, prefix, left, at, go)
+      Sign("÷") → operation(advance(q), Divide, prefix, left, at, go)
+      Sign("//") → operation(advance(q), FloorDivide, prefix, left, at, go)
+      _ → Ok((left, q))
+  (first, p) ← prefix(p)?
+  go(p, first)
+
+## Reads the right side and goes on behind it.
+operation(p: Parser, sign: Operation, read: Parser → Read Expr, left: Expr, at: Place, next: (Parser, Expr) → Read Expr) → Read Expr ←
+  (right, p) ← read(p)?
+  next(p, ⟨shape: Arithmetic(sign, left, right), at⟩)
+
+prefix(p: Parser) → Read Expr ←
+  at ← place(p)
+  if atSign(p, "-") then
+    if ahead(p, 1).token is Int(_) ∧ ahead(p, 1).glued then
+      (n, p) ← integer(p)?
+      postfix(p, ⟨shape: Whole(n), at⟩)
+    else
+      (value, p) ← prefix(advance(p))?
+      Ok((⟨shape: Negative(value), at⟩, p))
+  else if atSign(p, "¬") ∨ atWord(p, "not") then
+    (value, p) ← prefix(advance(p))?
+    Ok((⟨shape: Not(value), at⟩, p))
+  else
+    (value, p) ← atom(p)?
+    postfix(p, value)
+
+postfix(p: Parser, value: Expr) → Read Expr ←
+  at ← place(p)
+  match peek(p)
+    Sign("(") if raw(p).glued →
+      (arguments, p) ← brackets(p, ")", expr)?
+      postfix(p, ⟨shape: Call(value, arguments), at: value.at⟩)
+    Sign("[") if raw(p).glued →
+      (all, p) ← brackets(p, "]", expr)?
+      match all
+        [index] → postfix(p, ⟨shape: Index(value, index), at⟩)
+        _ → wrong(at, "expected one index")
+    Sign(".") →
+      p ← advance(p)
+      match peek(p)
+        Lower(name) →
+          isModule ← value.shape is Value(m) ∧ (m ∈ built ∨ m ∈ p.modules)
+          postfix(advance(p), ⟨shape: Field(value, name), at: if isModule then value.at else at⟩)
+        Text(_) →
+          (name, p) ← fieldName(p)?
+          postfix(p, ⟨shape: Field(value, name), at⟩)
+        Int(n) if 0 ≤ n ≤ 1000000 → postfix(advance(p), ⟨shape: Part(value, n), at⟩)
+        Int(_) → wrong(place(p), "no tuple has so many parts")
+        _ → fail(p, "the name of a field")
+    Sign("?") → postfix(advance(p), ⟨shape: Try(value), at⟩)
+    _ → Ok((value, p))
+
+# Modules of the library.
+built ← ["cli", "date", "fs", "io"]
+
+atom(p: Parser) → Read Expr ←
+  at ← place(p)
+  simple(shape: ExprShape) → Read Expr ← Ok((⟨shape, at⟩, advance(p)))
+  match peek(p)
+    Int(_) →
+      (n, p) ← integer(p)?
+      Ok((⟨shape: Whole(n), at⟩, p))
+    Float(x) → simple(Decimal(x))
+    Text(text) → simple(Quote(text))
+    Character(rune) → simple(Letter(rune))
+    Format(parts) → simple(Filled(tryMap(parts, part ↦ piece(p, part))?))
+    Word("true") → simple(Truth(true))
+    Word("false") → simple(Truth(false))
+    Word("if") → choice(p)
+    Word("match") → cases(p)
+    Lower(_) if inModule(p) ≠ None →
+      (name, p) ← upperOfModule(p, "a case")?
+      ofType(p, at, name)
+    Lower(name) →
+      p ← advance(p)
+      if atSign(p, "↦") then
+        lambda(p, at, [⟨name: ⟨shape: if name = "_" then Any else Named(name), at⟩, kind: None⟩])
+      else Ok((⟨shape: Value(name), at⟩, p))
+    Upper(name) → ofType(advance(p), at, name)
+    Sign("?") if p.library → simple(Primitive)
+    Sign("(") if atMember(p) → member(p)
+    Sign("(") if behindBrackets(p) = Sign("↦") →
+      (params, p) ← brackets(p, ")", param)?
+      lambda(p, at, params)
+    Sign("(") →
+      (parts, p) ← brackets(p, ")", expr)?
+      match parts
+        [] → Ok((⟨shape: Unit, at⟩, p))
+        [one] → Ok((one, p))
+        _ → Ok((⟨shape: Tuple(parts), at⟩, p))
+    Sign("[") →
+      (items, p) ← brackets(p, "]", item)?
+      Ok((⟨shape: List(items), at⟩, p))
+    Sign("⟨") → record(p)
+    _ → fail(p, "a value")
+
+item(p: Parser) → Read Item ←
+  (spread, p) ← accept(p, "..")
+  (value, p) ← expr(p)?
+  Ok((if spread then Spread(value) else One(value), p))
+
+## The type may be left out: in a lambda.
+param(p: Parser) → Read Param ←
+  (name, p) ← pattern(p)?
+  (kind, p) ← annotation(p)?
+  Ok((⟨name, kind⟩, p))
+
+annotation(p: Parser) → Read (Option Type) ←
+  if atSign(p, ":") then
+    (kind, p) ← typ(advance(p))?
+    Ok((Some(kind), p))
+  else Ok((None, p))
+
+piece(p: Parser, part: Part) → Result Piece Mistake ← match part
+  Letters(text) → Ok(Said(text))
+  Code(tokens) →
+    (value, end) ← expr(⟨..p, tokens, i: 0, indent: 0, from: -1, inside: false⟩)?
+    if peek(end) is End then Ok(Shown(value)) else fail(end, "}")
+
+lambda(p: Parser, at: Place, params: Array Param) → Read Expr ←
+  (body, p) ← block(expect(p, "↦")?)?
+  Ok((⟨shape: Lambda(params, body), at⟩, p))
+
+type FieldPart ← Named2(String, Expr) | Copied(Expr) | TheDefaults
+
+record(p: Parser) → Read Expr ←
+  at ← place(p)
+  (parts, p) ← bracketsWith(p, "⟩", fieldPart)?
+  fields ← filterMap(parts, part ↦ match part
+    Named2(name, value) → Some((name, value))
+    _ → None)
+  copied ← filterMap(parts, part ↦ match part
+    Copied(value) → Some(value)
+    _ → None)
+  match (copied, parts)
+    ([_, .._], [Named2(_, _), .._]) → wrong(at, "the record that is copied stands first, as in ⟨..old, name: 1⟩")
+    ([old, .._], _) → Ok((⟨shape: Record(Old(old), fields), at⟩, p))
+    ([], [.._, TheDefaults]) → Ok((⟨shape: Record(Defaults, fields), at⟩, p))
+    _ → Ok((⟨shape: Record(New, fields), at⟩, p))
+
+## name: value, name, ..old, or .. at the end. `before`: what stands in front of it.
+fieldPart(p: Parser, before: Array FieldPart) → Read FieldPart ←
+  at ← place(p)
+  if last(before) = Some(TheDefaults) then wrong(at, "the two dots that take the defaults stand at the end, as in ⟨name: 1, ..⟩")
+  else if atSign(p, "..") then
+    p ← advance(p)
+    ends ← atSign(p, "⟩") ∨ atSign(p, ",")
+    if any(before, part ↦ part is Copied(_)) then
+      wrong(at, if ends then "a copy has all fields already; leave out the two dots at the end" else "only one record can be copied")
+    else if ends then Ok((TheDefaults, p))
+    else
+      (old, p) ← expr(p)?
+      Ok((Copied(old), p))
+  else
+    isQuoted ← peek(p) is Text(_)
+    (name, p) ← fieldName(p)?
+    if atSign(p, ":") then
+      (value, p) ← expr(advance(p))?
+      Ok((Named2(name, value), p))
+    else if isQuoted then fail(p, "a colon and the value of this field")
+    else Ok((Named2(name, ⟨shape: Value(name), at⟩), p))
+
+choice(p: Parser) → Read Expr ←
+  at ← place(p)
+  (test, p) ← expr(expectWord(p, "if")?)?
+  (yes, p) ← block(expectWord(p, "then")?)?
+  # An else may stand right below its if.
+  if raw(p).token = Word("else") ∧ (¬isHidden(p) ∨ place(p).column = p.indent) then
+    (no, p) ← block(advance(p))?
+    Ok((⟨shape: If(test, yes, no), at⟩, p))
+  else wrong(place(p), "this if has no else")
+
+## Up to the end of the line.
+onThisLine(p: Parser) → Read Expr ← within(p, 9223372036854775807, p.i, expr)
+
+cases(p: Parser) → Read Expr ←
+  at ← place(p)
+  (value, p) ← onThisLine(expectWord(p, "match")?)?
+  if startsBelow(p) then
+    (arms, p) ← linesOf(p, arm)?
+    Ok((⟨shape: Match(value, arms), at⟩, p))
+  else wrong(place(p), "expected the cases of this match on the next lines, further in")
+
+arm(p: Parser) → Read Arm ←
+  (wanted, p) ← pattern(p)?
+  (guard, p) ← guard(p)?
+  (body, p) ← block(expect(p, "→")?)?
+  Ok((⟨pattern: wanted, guard, body⟩, p))
+
+guard(p: Parser) → Read (Option Expr) ←
+  if atWord(p, "if") then
+    (test, p) ← disjunction(advance(p))?
+    Ok((Some(test), p))
+  else Ok((None, p))
+
+type BlockLine ← Bound(Binding) | Plain(Expr) | Loop(Expr)
+
+## One value on this line, or bindings and a value on lines further in.
+block(p: Parser) → Read Expr ←
+  if startsBelow(p) then
+    at ← place(p)
+    (lines, p) ← linesOf(p, line)?
+    Ok((build(lines, at)?, p))
+  else expr(p)
+
+line(p: Parser) → Read BlockLine ←
+  if atWord(p, "for") then loop(p)
+  else if isBinding(p) then
+    (one, p) ← binding(p)?
+    Ok((Bound(one), p))
+  else
+    (value, p) ← expr(p)?
+    Ok((Plain(value), p))
+
+loop(p: Parser) → Read BlockLine ←
+  at ← place(p)
+  (target, p) ← pattern(advance(p))?
+  (list, p) ← onThisLine(expectWord(p, "in")?)?
+  if ¬startsBelow(p) then wrong(place(p), "expected the lines of this for below it, further in")
+  else
+    (lines, p) ← linesOf(p, line)?
+    match lines
+      [.._, Bound(b)] →
+        wrong(b.target.at, "nobody can use this name, since each round of the for ends here; to add up use fold or sum")
+      _ → Ok((Loop(⟨shape: For(target, list, build([..lines, Plain(⟨shape: Unit, at⟩)], at)?), at⟩), p))
+
+build(lines: Array BlockLine, at: Place) → Result Expr Mistake ← match lines
+  [Plain(value)] → Ok(value)
+  [Loop(value)] → wrong(value.at, "a for has no value; below it stands what this block gives, such as Ok(())")
+  [Bound(b)] →
+    ends ← "a block ends with its value, not with a binding"
+    wrong(b.value.at, match b.target.shape
+      Named(name) → f"{ends}; behind it {name} is forgotten. To go on with a new value, write {name} ← if … then … else …"
+      _ → ends)
+  [Bound(b), ..rest] → Ok(⟨shape: Let(b, build(rest, at)?), at: b.target.at⟩)
+  [Plain(value) | Loop(value), ..rest] → Ok(⟨shape: Line(value, build(rest, at)?), at: value.at⟩)
+  [] → wrong(at, "expected a value")
+
+binding(p: Parser) → Read Binding ←
+  at ← place(p)
+  match (peek(p), ahead(p, 1).token)
+    (Lower(name), Sign("(")) if ahead(p, 1).glued →
+      # free(j: I64) → Bool ← j > n
+      (⟨params, result, names⟩, p) ← signature(advance(p))?
+      match names
+        [first, .._] → wrong(first.at, "a name for the result of a local function is not built yet")
+        [] →
+          (body, p) ← block(expect(p, "←")?)?
+          kind: Type ← ⟨shape: FunctionOf(filterMap(params, one ↦ one.kind), result), at⟩
+          Ok((⟨target: ⟨shape: Named(name), at⟩, annotation: Some(kind), value: ⟨shape: Lambda(params, body), at⟩⟩, p))
+    _ →
+      (target, p) ← pattern(p)?
+      (annotation, p) ← annotation(p)?
+      (value, p) ← block(expect(p, "←")?)?
+      Ok((⟨target, annotation, value⟩, p))
+
+type Signature ← ⟨params: Array Param, result: Type, names: Array NamedPart⟩
+
+signature(p: Parser) → Read Signature ←
+  (params, p) ← brackets(p, ")", typedParam)?
+  if ¬atSign(p, "→") then fail(p, "→ and the type of the result")
+  else
+    (result, p) ← typ(⟨..advance(p), results: Some([])⟩)?
+    Ok((⟨params, result, names: getOr(p.results, [])⟩, ⟨..p, results: None⟩))
+
+typedParam(p: Parser) → Read Param ←
+  (one, p) ← param(p)?
+  if one.kind = None then wrong(one.name.at, "give this parameter a type; leaving it out is not built yet") else Ok((one, p))
+
+# ---------------------------------------------------------------- definitions
+
+leftOut ← ["opaque", "group", "replaced", "deprecated"]
+
+# Only the library defines names with a module in front.
+ownUpper(p: Parser, what: String) → Read String ← if p.library then upperOfModule(p, what) else upper(p, what)
+
+typeDefinition(p: Parser) → Read DefinitionShape ←
+  (name, p) ← ownUpper(p, "the name of a type")?
+  (params, p) ← typeParams(p, [])
+  p ← expect(p, "←")?
+  # Open as "open"
+  isWord ← ahead(p, 1).token = Lower("as") ∧ "as" ∉ params
+  isAlias ← match (peek(p), ahead(p, 1).token)
+    (Lower(_), _) if ¬p.library → true
+    # Result (a, b) String is a type, Circle(I64) a case. So is what has the name of its type, or another case behind it.
+    (Upper(first), Sign("(")) if ¬ahead(p, 1).glued → first ≠ name ∧ behindBrackets(p) is not Sign("|" | "<")
+    (Upper(_), Upper(_) | Lower(_) | Sign("→")) | (Sign("("), _) → ¬isWord
+    _ → false
+  if atSign(p, "⟨") then
+    (fields, p) ← brackets(p, "⟩", typedField)?
+    defaults ← filterMap(fields, ((field, _, default)) ↦ map(default, value ↦ (field, value)))
+    Ok((RecordType(name, params, map(fields, ((field, kind, _)) ↦ (field, kind)), defaults), p))
+  else if isAlias then
+    (target, p) ← typ(p)?
+    Ok((Alias(name, params, target), p))
+  else
+    (started, p) ← accept(p, "|")
+    (cases, sign, p) ← variants(p, if started then Some("|") else None, [])?
+    Ok((CaseType(name, params, cases, sign = Some("<")), p))
+
+typeParams(p: Parser, found: Array String) → (Array String, Parser) ← match peek(p)
+  Lower(name) → typeParams(advance(p), [..found, name])
+  _ → (found, p)
+
+typedField(p: Parser) → Read (String, Type, Option Expr) ←
+  (name, p) ← fieldName(p)?
+  (kind, p) ← typ(expect(p, ":")?)?
+  if atSign(p, "←") then
+    (default, p) ← expr(advance(p))?
+    Ok(((name, kind, Some(default)), p))
+  else Ok(((name, kind, None), p))
+
+## `sign`: the one between the cases, as soon as there was one.
+variants(p: Parser, sign: Option String, found: Array Variant) → Result (Array Variant, Option String, Parser) Mistake ←
+  at ← place(p)
+  (name, p) ← ownUpper(p, "the name of a case")?
+  (parts, p) ← if atSign(p, "(") then brackets(p, ")", typ)? else ([], p)
+  (word, p) ← wordOfCase(p, isEmpty(parts))?
+  found ← [..found, ⟨name, parts, word, at⟩]
+  match peek(p)
+    Sign("|" | "<") →
+      another ← if atSign(p, "|") then "|" else "<"
+      if sign ≠ None ∧ sign ≠ Some(another) then
+        wrong(place(p), "between the cases of a type stands | everywhere, or < everywhere if they have an order, the smallest first")
+      else variants(advance(p), Some(another), found)
+    _ → Ok((found, sign, p))
+
+wordOfCase(p: Parser, isBare: Bool) → Read (Option String) ←
+  if peek(p) ≠ Lower("as") then Ok((None, p))
+  else
+    p ← advance(p)
+    match peek(p)
+      Text("") → wrong(place(p), "the word of a case cannot be empty")
+      Text(_) if ¬isBare → wrong(place(p), "a case that holds values cannot have a word")
+      Text(word) → Ok((Some(word), advance(p)))
+      _ → fail(p, "the word of this case, as in Open as \"open\"")
+
+## Tokens as text again, for messages: with the spaces of the program, but on one line and with the main spelling of each sign.
+written(tokens: Array Lexeme) → String ←
+  join(map(enumerate(tokens), ((i, lexeme)) ↦
+    isGlued ← match get(tokens, i + 1)
+      None → true
+      Some(next) → next.glued ∨ next.token is End
+        ∨ (next.first ∧ (lexeme.token is Sign("(" | "[" | "⟨") ∨ next.token is Sign(")" | "]" | "⟩")))
+    f"{writtenToken(lexeme.token)}{if isGlued then "" else " "}"), "")
+
+writtenToken(token: Token) → String ← match token
+  Format(parts) →
+    inside ← map(parts, part ↦ match part
+      Letters(text) → removePrefix(removeSuffix(quoted(text, '"'), "\""), "\"") → replace("{", "{{") → replace("}", "}}")
+      Code(tokens) → f"{{{written(tokens)}}}")
+    f"f\"{join(inside, "")}\""
+  End → ""
+  _ → describe(token)
+
+nothingPromised: Promises ← ⟨requires: [], validates: [], ensures: [], results: []⟩
+
+type Clauses ← ⟨where: Option (Array (String, Type)), effects: Option (Array (String, Place)), promises: Promises⟩
+
+## What stands between the signature and the ←, in any order.
+clauses(p: Parser, all: Clauses) → Read Clauses ←
+  match peek(p)
+    Lower("where") if all.where ≠ None → fail(p, "'where' once, with commas")
+    Lower("where") →
+      (groups, p) ← between(advance(p), ",", group)?
+      clauses(p, ⟨..all, where: Some(groups)⟩)
+    Lower("uses") if all.effects ≠ None → fail(p, "'uses' once, with commas")
+    Lower("uses") →
+      (effects, p) ← effectList(advance(p))?
+      clauses(p, ⟨..all, effects: Some(effects)⟩)
+    Lower("requires") →
+      (one, p) ← condition(p, "requires")?
+      clauses(p, ⟨..all, promises: ⟨..all.promises, requires: [..all.promises.requires, one]⟩⟩)
+    Lower("ensures") →
+      (one, p) ← condition(p, "ensures")?
+      clauses(p, ⟨..all, promises: ⟨..all.promises, ensures: [..all.promises.ensures, one]⟩⟩)
+    Lower("validates") →
+      (one, p) ← condition(p, "validates")?
+      if ¬atWord(p, "else") then fail(p, "else and the error, as in 'validates 0 < n else \"too small\"'")
+      else
+        (bad, p) ← expr(advance(p))?
+        clauses(p, ⟨..all, promises: ⟨..all.promises, validates: [..all.promises.validates, (one, bad)]⟩⟩)
+    Lower("shrinks") → wrong(place(p), "'shrinks' is not built yet")
+    _ → Ok((all, p))
+
+## Ord a, or toJson(a) → String
+group(p: Parser) → Read (String, Type) ← match (peek(p), ahead(p, 1).token)
+  (Lower("toJson"), _) →
+    (kind, p) ← typeAtom(expect(advance(p), "(")?)?
+    (result, p) ← upper(expect(expect(p, ")")?, "→")?, "String")?
+    if result = "String" then Ok((("toJson", kind), p)) else wrong(place(p), "toJson gives a String, as in 'where toJson(a) → String'")
+  (Lower(name), Sign("(")) → wrong(place(p), f"a function such as {name} behind where is not built yet, only toJson(a) → String")
+  _ →
+    (name, p) ← upper(p, "a group such as Ord")?
+    (kind, p) ← typeAtom(p)?
+    Ok(((name, kind), p))
+
+## On this line, or on lines of their own.
+effectList(p: Parser) → Read (Array (String, Place)) ←
+  oneLine(q: Parser) → Read (Array (String, Place)) ← between(q, ",", effect)
+  if startsBelow(p) then
+    (lines, p) ← linesOf(p, oneLine)?
+    Ok((flatten(lines), p))
+  else oneLine(p)
+
+effect(p: Parser) → Read (String, Place) ←
+  at ← place(p)
+  (first, p) ← lower(p, "an effect such as stdout")?
+  if atSign(p, ".") then
+    (second, p) ← lower(advance(p), "an effect such as fs.read")?
+    Ok(((f"{first}.{second}", at), p))
+  else Ok(((first, at), p))
+
+condition(p: Parser, word: String) → Read Condition ←
+  p ← advance(p)
+  start ← p.i
+  (test, p) ← expr(p)?
+  if word ≠ "validates" ∧ atWord(p, "else") then
+    wrong(place(p), f"'{word}' has no else: it stops the program. To return an error write 'validates'")
+  else if atSign(p, ",") then wrong(place(p), f"one condition on each line; write '{word}' again for the next one")
+  else Ok((⟨test, words: written(slice(p.tokens, start, p.i))⟩, p))
+
+statement(p: Parser) → Read Statement ←
+  at ← place(p)
+  if atWord(p, "assert") then
+    (test, p) ← expr(advance(p))?
+    Ok((Assert(test, at), p))
+  else if isBinding(p) then
+    (one, p) ← binding(p)?
+    Ok((Bind(one), p))
+  else fail(p, "assert or a binding")
+
+below(p: Parser, what: String, read: Parser → Read a) → Read (Array a) ←
+  if startsBelow(p) then linesOf(p, read) else wrong(place(p), f"expected {what} on the next lines, further in")
+
+test_(p: Parser) → Read DefinitionShape ← match peek(p)
+  Text(name) →
+    (body, p) ← below(advance(p), "assert", statement)?
+    Ok((BlockTest(name, body), p))
+  Lower(name) →
+    (rows, p) ← below(advance(p), "rows such as \"zero\": 0 ⇒ 1", row)?
+    Ok((RowTest(name, rows), p))
+  _ → fail(p, "the name of a function or a text")
+
+row(p: Parser) → Read Row ←
+  at ← place(p)
+  match peek(p)
+    Text(label) →
+      p ← expect(advance(p), ":")?
+      (arguments, p) ← if atSign(p, "⇒") then ([], p) else between(p, ",", expr)?
+      (expected, p) ← expr(expect(p, "⇒")?)?
+      Ok((⟨label, arguments, expected, at⟩, p))
+    _ → fail(p, "the name of a row, such as \"empty\"")
+
+property_(p: Parser, at: Place) → Read DefinitionShape ← match peek(p)
+  Text(name) →
+    (all, p) ← below(advance(p), "for and the values to draw", drawn)?
+    match all
+      [(draws, body)] → Ok((Property(name, draws, body), p))
+      _ → wrong(at, "a property has one 'for'")
+  _ → fail(p, "what holds, as a text")
+
+drawn(p: Parser) → Read (Array (String, Type), Array Statement) ←
+  (draws, p) ← between(expectWord(p, "for")?, ",", draw)?
+  (body, p) ← below(p, "assert", statement)?
+  Ok(((draws, body), p))
+
+draw(p: Parser) → Read (String, Type) ←
+  (name, p) ← lower(p, "the name of a value")?
+  (kind, p) ← typ(expect(p, ":")?)?
+  Ok(((name, kind), p))
+
+## use std.fs, or use std.fs (readText, Info)
+use_(p: Parser, at: Place) → Read DefinitionShape ←
+  (path, p) ← between(p, ".", q ↦ lower(q, "the name of a module"))?
+  if ¬atSign(p, "(") then Ok((Use(path, None), p))
+  else
+    (names, p) ← brackets(p, ")", nameOfModule)?
+    if isEmpty(names) then wrong(at, "say which names to use, or leave out the ()") else Ok((Use(path, Some(names)), p))
+
+nameOfModule(p: Parser) → Read (String, Place) ←
+  at ← place(p)
+  match peek(p)
+    Lower(name) if name ≠ "_" → Ok(((name, at), advance(p)))
+    _ →
+      (name, p) ← upper(p, "a name of this module")?
+      Ok(((name, at), p))
+
+definition(p: Parser, public: Bool) → Read Definition ←
+  at ← place(p)
+  next ← ahead(p, 1).token
+  match (peek(p), next)
+    (Lower("pub" | "test" | "property"), Lower(_) | Text(_)) if public →
+      wrong(at, "pub stands once, in front of a function, a type, a constant or use")
+    (Lower("pub"), _) → definition(advance(p), true)
+    _ →
+      (shape, p) ← definitionShape(p, at)?
+      Ok((⟨shape, public, at⟩, p))
+
+definitionShape(p: Parser, at: Place) → Read DefinitionShape ← match (peek(p), ahead(p, 1).token)
+  (Lower("use"), Lower(_)) → use_(advance(p), at)
+  (Lower("type"), Upper(_)) → typeDefinition(advance(p))
+  (Lower("type"), Lower(_)) if p.library → typeDefinition(advance(p))
+  (Lower("test"), Lower(_) | Text(_)) → test_(advance(p))
+  (Lower("property"), Text(_)) → property_(advance(p), at)
+  (Lower(word), Lower(_) | Upper(_)) if word ∈ leftOut → wrong(at, f"'{word}' is not built yet")
+  (Lower(name), Sign("(")) → function(advance(p), name)
+  (Lower(owner) | Upper(owner), Sign(".")) if p.library →
+    # Array.map, fs.readText, date.Date.parse
+    isModule ← peek(p) is Lower(_)
+    p ← advance(advance(p))
+    (owner, p) ← match peek(p)
+      Upper(name) if isModule → (f"{owner}.{name}", expect(advance(p), ".")?)
+      _ → (owner, p)
+    (name, p) ← lower(p, "the name of a function")?
+    function(p, f"{owner}.{name}")
+  (Lower(name), _) →
+    (annotation, p) ← annotation(advance(p))?
+    (value, p) ← block(expect(p, "←")?)?
+    Ok((Constant(name, annotation, value), p))
+  _ → fail(p, "a definition")
+
+function(p: Parser, name: String) → Read DefinitionShape ←
+  (⟨params, result, names⟩, p) ← signature(p)?
+  (all, p) ← clauses(p, ⟨where: None, effects: None, promises: ⟨..nothingPromised, results: names⟩⟩)?
+  (body, p) ← block(expect(p, "←")?)?
+  where ← getOr(all.where, [])
+  Ok((Defined(⟨name, params, result, where, effects: getOr(all.effects, []), promises: all.promises, body⟩), p))
+
+## The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own
+## can be called fs.
+usedModules(tokens: Array Lexeme) → Array String ←
+  token(i: I64) → Token ← map(get(tokens, i), lexeme ↦ lexeme.token) → getOr(End)
+  flatten(map(enumerate(tokens), ((i, lexeme)) ↦ match (lexeme.token, token(i + 1), token(i + 2), token(i + 3))
+    (Lower("use"), Lower("std" | "self"), Sign("."), Lower(name)) if lexeme.first ∧ lexeme.at.column = 1 ∧ token(i + 4) ≠ Sign("(") → [name]
+    _ → []))
+
+definitions(p: Parser, found: Array Definition) → Result (Array Definition) Mistake ←
+  if raw(p).token is End then Ok(found)
+  else if place(p).column > 1 then
+    wrong(place(p), if raw(p).token = Lower("requires") then "'requires' below a type is not built yet"
+      else "a definition starts in the first column")
+  else
+    (one, p) ← within(p, 1, p.i, q ↦ definition(q, false))?
+    if raw(p).token is End ∨ raw(p).first then definitions(p, [..found, one]) else fail(p, "the end of the line")
+
+pub parse(text: String, library: Bool) → Result (Array Definition) Mistake ←
+  tokens ← read(text)?
+  modules ← if library then built else usedModules(tokens)
+  definitions(⟨tokens, i: 0, indent: 0, from: -1, inside: false, results: None, library, modules⟩, [])

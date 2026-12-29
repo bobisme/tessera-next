@@ -68,29 +68,6 @@ let float_arithmetic program pos op a b =
   in
   if Float.is_finite r then r else stop "%sthe result is too large for an F64" (place program pos)
 
-(* As Rust writes it with {:?}: the shortest text that reads back as the same number. *)
-let float_text x =
-  let rec shortest n =
-    let s = Printf.sprintf "%.*e" n x in
-    if n >= 17 || float_of_string s = x then s else shortest (n + 1)
-  in
-  if x = 0.0 then if 1.0 /. x < 0.0 then "-0.0" else "0.0"
-  else
-    let s = shortest 0 in
-    let e = String.index s 'e' in
-    let exponent = int_of_string (String.sub s (e + 1) (String.length s - e - 1) |> fun t -> if t.[0] = '+' then String.sub t 1 (String.length t - 1) else t) in
-    let negative = s.[0] = '-' in
-    let digits = String.concat "" (String.split_on_char '.' (String.sub s (Bool.to_int negative) (e - Bool.to_int negative))) in
-    let n = String.length digits in
-    let body =
-      if exponent < -4 || exponent >= 16 then
-        String.sub digits 0 1 ^ (if n > 1 then "." ^ String.sub digits 1 (n - 1) else "") ^ "e" ^ string_of_int exponent
-      else if exponent < 0 then "0." ^ String.make (-exponent - 1) '0' ^ digits
-      else if n <= exponent + 1 then digits ^ String.make (exponent + 1 - n) '0' ^ ".0"
-      else String.sub digits 0 (exponent + 1) ^ "." ^ String.sub digits (exponent + 1) (n - exponent - 1)
-    in
-    (if negative then "-" else "") ^ body
-
 (* ---- what a type brings along ---- *)
 
 let parts_of program ty =
@@ -124,7 +101,7 @@ let rec show ?(sorted = false) program ty value =
   | `Basic "Unit", _ -> "()"
   | `Basic "function", _ -> "function"
   | _, I n -> Int64.to_string n
-  | _, F x -> float_text x
+  | _, F x -> Syntax.float_text x
   | _, S s -> Syntax.quoted s
   | `Dict (k, v), dict ->
       let one (key, value) = "(" ^ show program k key ^ ", " ^ show program v value ^ ")" in

@@ -1,0 +1,34 @@
+== the parser in Tessera forgets the layout behind a block
+programs/compiler/src/parser.tes
+--   Ok((found, ⟨..p, indent: oldIndent, from: oldFrom⟩))
+++   Ok((found, ⟨..p, indent: min(oldIndent, 0), from: oldFrom⟩))
+
+== the parser in Tessera takes a - b - c from the right
+programs/compiler/src/parser.tes
+--       Sign("-") → operation(advance(q), Subtract, factor, left, at, go)
+++       Sign("-") → operation(advance(q), Subtract, sum, left, at, go)
+
+== the parser in Tessera does not see that a bracket ends a block
+programs/compiler/src/parser.tes
+--     if raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 ∨ endsBlocks(p) then linesAt(p, column, read, [..found, item])
+++     if raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 then linesAt(p, column, read, [..found, item])
+
+== the parser in Tessera takes 1..<9 for 1..=9
+programs/compiler/src/parser.tes
+--         if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: Between(low, high - 1), at⟩, p))
+++         if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: Between(low, high), at⟩, p))
+
+== a type in front of a bracket is taken for a case
+src/parser.ml
+--     | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> Alias { name; params; target = typ p; pub; pos = at }
+++     | UPPER _, SIGN "(" when false -> Alias { name; params; target = typ p; pub; pos = at }
+
+== the parser in Tessera takes an else that stands further left than its if
+programs/compiler/src/parser.tes
+--   if raw(p).token = Word("else") ∧ (¬isHidden(p) ∨ place(p).column = p.indent) then
+++   if raw(p).token = Word("else") then
+
+== a case with the name of its type is taken for a type
+src/parser.ml
+--     | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not
+++     | UPPER first, SIGN "(" when (not (next p).glued) && first <> "" && not

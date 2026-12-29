@@ -1,0 +1,61 @@
+# A program as it was written. Names are not looked up and types are not known yet.
+
+use self.lexer (Place)
+
+pub type Type ← ⟨shape: TypeShape, at: Place⟩
+## Applied: Array I64, cli.Exit, or a, since a lowercase name is any type. Kinds: (IOError | Problem), the errors of a Result.
+pub type TypeShape ← Applied(String, Array Type) | TupleOf(Array Type) | Kinds(Array Type) | FunctionOf(Array Type, Type)
+
+pub type Pattern ← ⟨shape: PatternShape, at: Place⟩
+## Items: [a, ..rest, z]. Between: both ends belong to it.
+pub type PatternShape ←
+  Any | Named(String) | IntIs(I64) | TextIs(String) | RuneIs(Rune) | BoolIs(Bool) | CaseOf(String, Array Pattern)
+  | Parts(Array Pattern) | Fields(Array (String, Pattern)) | Items(Array Pattern, Option Pattern, Array Pattern)
+  | Between(I64, I64) | Either(Array Pattern)
+
+pub type Order ← Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual
+pub type Operation ← Add | Subtract | Multiply | Divide | FloorDivide
+
+pub type Expr ← ⟨shape: ExprShape, at: Place⟩
+## Value: a value, a function, or a case such as None or fs.NotFound; fs.readText is a Field. Member: Array.repeat, (Array Sale).fromJson. Part: pair.0.
+## Line: io.print("...")? on a line of its own, and what follows. For stands only as such a line, and its own lines end with a Unit.
+## Primitive: a lone ?, in the library only; the runtime has it.
+pub type ExprShape ←
+  Whole(I64) | Decimal(F64) | Quote(String) | Letter(Rune) | Truth(Bool) | Unit | Filled(Array Piece)
+  | Value(String) | Member(Type, String) | Call(Expr, Array Expr) | Field(Expr, String) | Part(Expr, I64) | Index(Expr, Expr)
+  | List(Array Item) | Tuple(Array Expr) | Record(Base, Array (String, Expr)) | Lambda(Array Param, Expr)
+  | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Let(Binding, Expr) | Line(Expr, Expr) | For(Pattern, Expr, Expr)
+  | Arithmetic(Operation, Expr, Expr) | Compare(Expr, Array (Order, Expr)) | In(Expr, Expr) | Is(Expr, Pattern)
+  | And(Expr, Expr) | Or(Expr, Expr) | Not(Expr) | Negative(Expr) | Try(Expr) | Primitive
+
+## What a record written out begins with, or ends with: nothing, ⟨..old, n: 1⟩, ⟨n: 1, ..⟩
+pub type Base ← New | Old(Expr) | Defaults
+pub type Piece ← Said(String) | Shown(Expr)
+pub type Item ← One(Expr) | Spread(Expr)
+pub type Param ← ⟨name: Pattern, kind: Option Type⟩
+pub type Arm ← ⟨pattern: Pattern, guard: Option Expr, body: Expr⟩
+pub type Binding ← ⟨target: Pattern, annotation: Option Type, value: Expr⟩
+
+## A condition in a signature, and how it is written: `0 ≤ n`.
+pub type Condition ← ⟨test: Expr, words: String⟩
+
+## A part of the type of a result that has a name: → (left: I64, right: I64)
+pub type NamedPart ← ⟨name: String, at: Place, kind: Type⟩
+
+pub type Promises ← ⟨requires: Array Condition, validates: Array (Condition, Expr), ensures: Array Condition, results: Array NamedPart⟩
+
+pub type Function ← ⟨
+  name: String, params: Array Param, result: Type, where: Array (String, Type), effects: Array (String, Place), promises: Promises, body: Expr⟩
+
+## word: Open as "open"
+pub type Variant ← ⟨name: String, parts: Array Type, word: Option String, at: Place⟩
+pub type Row ← ⟨label: String, arguments: Array Expr, expected: Expr, at: Place⟩
+pub type Statement ← Assert(Expr, Place) | Bind(Binding)
+
+pub type Definition ← ⟨shape: DefinitionShape, public: Bool, at: Place⟩
+## The first text is the name. RecordType: parameters, fields, defaults. CaseType: parameters, cases, and whether they have an order.
+pub type DefinitionShape ←
+  Defined(Function) | Constant(String, Option Type, Expr) | Alias(String, Array String, Type)
+  | RecordType(String, Array String, Array (String, Type), Array (String, Expr)) | CaseType(String, Array String, Array Variant, Bool)
+  | Use(Array String, Option (Array (String, Place)))
+  | RowTest(String, Array Row) | BlockTest(String, Array Statement) | Property(String, Array (String, Type), Array Statement)

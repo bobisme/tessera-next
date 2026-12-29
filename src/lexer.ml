@@ -243,7 +243,7 @@ let read file text = tokens { file; text; i = 0; line = 1; start = 0; known = 0;
 
 let describe = function
   | INT n -> Printf.sprintf "%Lu" n
-  | FLOAT x -> string_of_float x
+  | FLOAT x -> float_text x
   | TEXT t -> quoted t
   | RUNE r -> quoted ~mark:'\'' (utf8 r)
   | FORMAT _ -> "a text"

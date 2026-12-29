@@ -1,0 +1,163 @@
+# A syntax tree as text, see ../task.md.
+
+use self.lexer (Place, quoted)
+use self.syntax (Base, Binding, Condition, Definition, DefinitionShape, Expr, ExprShape, Function, Item, NamedPart, Operation, Order, Param, Pattern, PatternShape, Piece,
+  Statement, Type, TypeShape)
+
+type Node ← ⟨head: String, children: Array Node⟩
+
+node(head: String, children: Array Node) → Node ← ⟨head, children⟩
+placed(at: Place, head: String, children: Array Node) → Node ← ⟨head: f"{at.line}:{at.column} {head}", children⟩
+
+linesOf(tree: Node, indent: String) → Array String ←
+  [f"{indent}{tree.head}", ..flatMap(tree.children, child ↦ linesOf(child, f"{indent}  "))]
+
+text(value: String) → String ← quoted(value, '"')
+
+ofType(kind: Type) → Node ←
+  (head, children) ← match kind.shape
+    Applied(name, arguments) → (f"type {name}", arguments)
+    TupleOf(parts) → ("types", parts)
+    Kinds(all) → ("kinds", all)
+    FunctionOf(params, result) → ("function", [..params, result])
+  placed(kind.at, head, map(children, ofType))
+
+ofPattern(wanted: Pattern) → Node ←
+  (head, children) ← match wanted.shape
+    Any → ("any", [])
+    Named(name) → (f"name {name}", [])
+    IntIs(n) → (f"int {n}", [])
+    TextIs(value) → (f"text {text(value)}", [])
+    RuneIs(rune) → (f"rune {quoted(f"{rune}", '\'')}", [])
+    BoolIs(value) → (f"bool {value}", [])
+    CaseOf(name, parts) → (f"case {name}", map(parts, ofPattern))
+    Parts(parts) → ("parts", map(parts, ofPattern))
+    Fields(fields) → ("fields", map(fields, ((name, part)) ↦ node(f"field {name}", [ofPattern(part)])))
+    Items(before, rest, after) →
+      middle ← match rest
+        Some(one) → [node("rest", [ofPattern(one)])]
+        None → []
+      ("items", [..map(before, ofPattern), ..middle, ..map(after, ofPattern)])
+    Between(low, high) → (f"between {low} {high}", [])
+    Either(parts) → ("either", map(parts, ofPattern))
+  placed(wanted.at, head, children)
+
+optional(value: Option a, shown: a → Node) → Array Node ← match value
+  Some(one) → [shown(one)]
+  None → []
+
+ofParam(param: Param) → Node ← node("param", [ofPattern(param.name), ..optional(param.kind, ofType)])
+
+ofBinding(b: Binding) → Node ← node("binding", [ofPattern(b.target), ..optional(b.annotation, ofType), ofExpr(b.value)])
+
+ofPiece(piece: Piece) → Node ← match piece
+  Said(letters) → node(f"letters {text(letters)}", [])
+  Shown(value) → node("shown", [ofExpr(value)])
+
+named(what: String, name: String, value: Expr) → Node ← node(f"{what} {name}", [ofExpr(value)])
+
+operation(sign: Operation) → String ← match sign
+  Add → "add"
+  Subtract → "subtract"
+  Multiply → "multiply"
+  Divide → "divide"
+  FloorDivide → "floorDivide"
+
+order(sign: Order) → String ← match sign
+  Equal → "equal"
+  NotEqual → "notEqual"
+  Less → "less"
+  LessEqual → "lessEqual"
+  Greater → "greater"
+  GreaterEqual → "greaterEqual"
+
+ofExpr(e: Expr) → Node ←
+  of(head: String, parts: Array Expr) → (String, Array Node) ← (head, map(parts, ofExpr))
+  (head, children) ← match e.shape
+    Whole(n) → of(f"int {n}", [])
+    Decimal(x) → of(f"float {x}", [])
+    Quote(value) → of(f"text {text(value)}", [])
+    Letter(rune) → of(f"rune {quoted(f"{rune}", '\'')}", [])
+    Truth(value) → of(f"bool {value}", [])
+    Unit → of("unit", [])
+    Filled(pieces) → ("format", map(pieces, ofPiece))
+    Value(name) → of(f"value {name}", [])
+    Member(owner, name) → (f"member {name}", [ofType(owner)])
+    Call(f, arguments) → of("call", [f, ..arguments])
+    Field(value, name) → of(f"field {name}", [value])
+    Part(value, i) → of(f"part {i}", [value])
+    Index(value, index) → of("index", [value, index])
+    List(items) → ("list", map(items, item ↦ match item
+      One(value) → ofExpr(value)
+      Spread(value) → node("spread", [ofExpr(value)])))
+    Tuple(parts) → of("tuple", parts)
+    Record(base, fields) →
+      first ← match base
+        New → []
+        Old(value) → [node("old", [ofExpr(value)])]
+        Defaults → [node("defaults", [])]
+      ("record", [..first, ..map(fields, ((name, value)) ↦ named("field", name, value))])
+    Lambda(params, body) → ("lambda", [..map(params, ofParam), ofExpr(body)])
+    If(test, yes, no) → of("if", [test, yes, no])
+    Match(value, arms) →
+      ("match", [ofExpr(value), ..map(arms, arm ↦
+        guard ← optional(arm.guard, test ↦ node("guard", [ofExpr(test)]))
+        node("arm", [ofPattern(arm.pattern), ..guard, ofExpr(arm.body)]))])
+    Let(b, body) → ("let", [ofBinding(b), ofExpr(body)])
+    Line(line, body) → of("line", [line, body])
+    For(target, list, body) → ("for", [ofPattern(target), ofExpr(list), ofExpr(body)])
+    Arithmetic(sign, a, b) → of(operation(sign), [a, b])
+    Compare(first, others) → ("compare", [ofExpr(first), ..map(others, ((sign, value)) ↦ node(order(sign), [ofExpr(value)]))])
+    In(item, all) → of("in", [item, all])
+    Is(value, wanted) → ("is", [ofExpr(value), ofPattern(wanted)])
+    And(a, b) → of("and", [a, b])
+    Or(a, b) → of("or", [a, b])
+    Not(a) → of("not", [a])
+    Negative(a) → of("negative", [a])
+    Try(a) → of("try", [a])
+    Primitive → of("primitive", [])
+  placed(e.at, head, children)
+
+ofStatement(statement: Statement) → Node ← match statement
+  Assert(test, at) → placed(at, "assert", [ofExpr(test)])
+  Bind(b) → ofBinding(b)
+
+ofFunction(f: Function) → Array Node ←
+  owed(what: String, c: Condition, bad: Array Expr) → Node ← node(f"{what} {text(c.words)}", map([c.test, ..bad], ofExpr))
+  [
+    ..map(f.params, ofParam),
+    node("result", [ofType(f.result)]),
+    ..map(f.promises.results, part ↦ placed(part.at, f"named {part.name}", [ofType(part.kind)])),
+    ..map(f.where, ((group, kind)) ↦ node(f"where {group}", [ofType(kind)])),
+    ..map(f.effects, ((name, at)) ↦ placed(at, f"uses {name}", [])),
+    ..map(f.promises.requires, c ↦ owed("requires", c, [])),
+    ..map(f.promises.validates, ((c, bad)) ↦ owed("validates", c, [bad])),
+    ..map(f.promises.ensures, c ↦ owed("ensures", c, [])),
+    ofExpr(f.body)
+  ]
+
+ofDefinition(definition: Definition) → Node ←
+  typed(what: String, name: String, kind: Type) → Node ← node(f"{what} {name}", [ofType(kind)])
+  (head, children) ← match definition.shape
+    Defined(f) → (f"function {f.name}", ofFunction(f))
+    Constant(name, annotation, value) → (f"constant {name}", [..optional(annotation, ofType), ofExpr(value)])
+    Alias(name, params, target) → (join(["alias", name, ..params], " "), [ofType(target)])
+    RecordType(name, params, fields, defaults) →
+      (join(["record", name, ..params], " "), [
+        ..map(fields, ((field, kind)) ↦ typed("field", field, kind)),
+        ..map(defaults, ((field, value)) ↦ named("default", field, value))])
+    CaseType(name, params, cases, ordered) →
+      (join([if ordered then "ordered" else "cases", name, ..params], " "), map(cases, one ↦
+        word ← match one.word
+          Some(word) → f" as {text(word)}"
+          None → ""
+        placed(one.at, f"case {one.name}{word}", map(one.parts, ofType))))
+    Use(path, names) → (f"use {join(path, ".")}", map(getOr(names, []), ((name, at)) ↦ placed(at, f"name {name}", [])))
+    RowTest(name, rows) → (f"rows {name}", map(rows, row ↦
+      placed(row.at, f"row {text(row.label)}", [..map(row.arguments, ofExpr), node("expected", [ofExpr(row.expected)])])))
+    BlockTest(name, body) → (f"test {text(name)}", map(body, ofStatement))
+    Property(name, draws, body) →
+      (f"property {text(name)}", [..map(draws, ((value, kind)) ↦ typed("draw", value, kind)), ..map(body, ofStatement)])
+  placed(definition.at, f"{if definition.public then "pub " else ""}{head}", children)
+
+pub shown(definitions: Array Definition) → String ← join(flatMap(definitions, one ↦ linesOf(ofDefinition(one), "")), "\n")

@@ -7,7 +7,7 @@ open Lexer
 
 let rec named = function
   | INT _ as token -> "int " ^ describe token
-  | FLOAT x -> "float " ^ Eval.float_text x (* all of its digits; `describe` rounds *)
+  | FLOAT x -> "float " ^ Syntax.float_text x
   | TEXT _ as token -> "text " ^ describe token
   | RUNE _ as token -> "rune " ^ describe token
   | LOWER word -> "lower " ^ word

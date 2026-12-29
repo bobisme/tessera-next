@@ -1,9 +1,11 @@
-# tokens FILE: what the lexer finds in it, see ../task.md
+# compiler tokens FILE, compiler tree FILE and compiler library FILE: what the lexer and the parser find in it, see ../task.md
 
 use std.cli
 use std.fs
 use std.io
 use self.lexer (Lexeme, Mistake, Part, Token, describe, quoted, read)
+use self.parser (parse)
+use self.tree
 
 ## The kind of a token, and its value if it has one.
 named(token: Token) → String ←
@@ -40,10 +42,12 @@ shown(source: String) → Result String Mistake ←
 main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
-  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: tokens FILE"))?
+  (what, path) ← match cli.args()
+    [what, path] if what ∈ ["tokens", "tree", "library"] → (what, path)
+    _ → Err(cli.exit(2, "usage: compiler tokens FILE, compiler tree FILE or compiler library FILE"))?
   source ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
-  match shown(source)
-    Ok(tokens) → io.print(tokens)
+  match if what = "tokens" then shown(source) else map(parse(source, what = "library"), tree.shown)
+    Ok(found) → io.print(found)
     Err(⟨at, message⟩) → Err(cli.exit(1, f"{at.line}:{at.column}: {message}"))
 
 test "the example of the task"

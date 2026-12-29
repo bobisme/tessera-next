@@ -1,13 +1,17 @@
 # compiler
 
-The compiler of Tessera, in Tessera. So far its first piece: the lexer, `src/lexer.ml` in OCaml, `src/lexer.tes` here. `src/main.tes` is a
-command around it, `tokens FILE`, that shows what the lexer finds, so that both can be compared.
+The compiler of Tessera, in Tessera. So far its first two pieces: the lexer and the parser, `lexer.ml` and `parser.ml` in OCaml, `src/lexer.tes` and
+`src/parser.tes` here. `src/main.tes` is a command around them that shows what they find, so that both can be compared:
+
+- `compiler tokens FILE`: the tokens
+- `compiler tree FILE`: the syntax tree
+- `compiler library FILE`: the same with the rules for files of the library, such as `Array.map(...)` as the name of a function
 
 ## What goes in
 
 A file of Tessera, UTF-8, at most 8 MiB.
 
-## What comes out
+## What comes out: tokens
 
 One line for each token, the last one is `end`:
 
@@ -39,13 +43,33 @@ For the lines `a ← 2*x` and `f"n {a}"`:
 3:1 first end
 ```
 
-A mistake ends the program with code 1. It prints no tokens, and `LINE:COLUMN: MESSAGE` to the error output, with the words of the OCaml
-lexer. A file that cannot be read: code 1 and `reading FILE: NotFound`. No file: code 2 and `usage: tokens FILE`.
+## What comes out: the tree
+
+One line for each node, its parts below it, two spaces further in: `[LINE:COLUMN] KIND [WORDS]`. The place is there if the tree has one. The kinds are those of
+`src/syntax.tes`; `test/trees.ml` and `src/tree.tes` name them all. For `half(n: I64) → I64 ← n // 2`:
+
+```text
+1:1 function half
+  param
+    1:6 name n
+    1:9 type I64
+  result
+    1:16 type I64
+  1:24 floorDivide
+    1:22 value n
+    1:27 int 2
+```
+
+## Mistakes
+
+A mistake ends the program with code 1. It prints nothing else, and `LINE:COLUMN: MESSAGE` to the error output, with the words of the OCaml
+compiler. A file that cannot be read: code 1 and `reading FILE: NotFound`. Other words than those above: code 2 and how to call it.
 
 ## How it is checked
 
-A small OCaml command in `test/` prints the same form from the OCaml lexer. Both have to agree byte for byte, for all `.tes` files of the
-repository and for at least 5,000 damaged pieces of them.
+`test/tokens.ml` and `test/trees.ml` print the same forms from OCaml. Both have to agree byte for byte, for all `.tes` files of the repository, the programs in
+`test/refused`, and at least 5,000 damaged pieces of them: `./check tokens SEED COUNT`, `./check tree SEED COUNT` and `./check library SEED COUNT`. A few pieces
+are in the suite.
 
 One difference is known: the OCaml lexer names the place of bytes that are no UTF-8, and lets them pass in a comment. Here `fs.readText`
 refuses the whole file: `reading FILE: InvalidText`.
