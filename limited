@@ -3,6 +3,16 @@
 #
 # It and everything it starts get 6 GB of memory together, no swap, and ten minutes. Then only they are ended. More or less:
 #   MEMORY=2G SECONDS_=60 ./limited ...
+# They can read the settings in ~/.config, ~/dot, ~/.ssh and ~/.gnupg, but not change them.
 # For every script of your own. On 2026-12-28 one without limits took 96 GB, twice, and the kernel ended Bob's OpenCode and a terminal.
-[ -n "$1" ] || { sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2; }
+# Another one replaced his name and address in the settings of git: it had set HOME, but not XDG_CONFIG_HOME.
+[ -n "$1" ] || { sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 2; }
+if command -v bwrap > /dev/null; then
+  for folder in "$HOME/.config" "$HOME/dot" "$HOME/.ssh" "$HOME/.gnupg"; do
+    [ -d "$folder" ] && set -- --ro-bind "$folder" "$folder" "$@"
+  done
+  set -- bwrap --dev-bind / / "$@"
+else
+  echo "limited: no bwrap here, so the settings are not protected" >&2
+fi
 exec systemd-run --user --scope --quiet --collect -p "MemoryMax=${MEMORY:-6G}" -p MemorySwapMax=0 -p "RuntimeMaxSec=${SECONDS_:-600}" -- "$@"

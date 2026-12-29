@@ -11,6 +11,8 @@ Whoever hands out a task names the workspace, the bones and the files that are t
 - **Limits.** Start every script of your own with `./limited COMMAND ...`, and never a compiler, a compiled program or a generator without it or
   `./check`. It ends what takes more than 6 GB or ten minutes. `ulimit` alone does not do: it counts each process, and what a script keeps itself is
   easily forgotten. Twice a script without limits took over 80 GB, and the kernel ended Bob's OpenCode and terminals.
+- **Never change Bob's settings.** No `git config --global`, nothing in `~/.config` or `~/dot`, not even with another `HOME`: `XDG_CONFIG_HOME` still points
+  to the real folder. Settings for a test belong into its own repository, with `git -C REPO config`. Within `./limited` those folders cannot be written.
 - `/tmp` is memory. Use a folder of your own below `/tmp/opencode/`, less than 1 GB, and delete it at the end.
 - At most 4 cores outside of the test commands. No `pkill` with a pattern: end only processes whose number you know.
 - The OCaml tools are in `~/.opam/default/bin`. Use `./check`; plain `dune test` in a workspace tests the main checkout.
