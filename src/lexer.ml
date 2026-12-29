@@ -31,6 +31,9 @@ let signs =
     ("|", "|"); ("?", "?");
   ]
 
+(* Those that start with this byte. *)
+let signs_from = Array.init 256 (fun byte -> List.filter (fun (written, _) -> Char.code written.[0] = byte) signs)
+
 let is_digit c = c >= '0' && c <= '9'
 let is_lower c = (c >= 'a' && c <= 'z') || c = '_'
 let is_upper c = c >= 'A' && c <= 'Z'
@@ -183,7 +186,7 @@ and tokens s ~inside =
         if inside then error at "a value in this text has no closing }";
         add at END
     | ' ' | '\r' ->
-        s.i <- s.i + 1;
+        while peek s = ' ' || peek s = '\r' do s.i <- s.i + 1 done;
         go false
     | '\t' -> error at "indent with spaces, not with a tab"
     | '\n' ->
@@ -222,10 +225,10 @@ and tokens s ~inside =
         let from = s.i in
         while is_name (peek s) do s.i <- s.i + 1 done;
         let word = String.sub s.text from (s.i - from) in
-        add at (if List.mem word reserved then WORD word else if is_upper c then UPPER word else LOWER word);
+        add at (if String.length word <= 6 && List.exists (String.equal word) reserved then WORD word else if is_upper c then UPPER word else LOWER word);
         go true
     | c -> (
-        match List.find_opt (fun (written, _) -> looking_at s written) signs with
+        match List.find_opt (fun (written, _) -> looking_at s written) signs_from.(Char.code c) with
         | None when List.exists (looking_at s) [ "±"; "²"; "@"; "∑" ] -> error at "%s is not built yet" (utf8 (rune s))
         | Some ("+", _) when looking_at s "+-" -> error at "+- is not built yet; for a number below zero write + (-n)"
         | None -> error at "unexpected %s" (if c = '&' then "&, write ∧ or and" else utf8 (rune s))
@@ -240,6 +243,15 @@ and tokens s ~inside =
   Array.of_list (List.rev !found)
 
 let read file text = tokens { file; text; i = 0; line = 1; start = 0; known = 0; col = 1 } ~inside:false
+
+(* For a digest that stays the same if only other lines have changed. The columns count, since the layout has a meaning. *)
+let rec without_lines tokens =
+  let one lexeme =
+    let part = function PCode tokens -> PCode (without_lines tokens) | letters -> letters in
+    let token = match lexeme.token with FORMAT parts -> FORMAT (List.map part parts) | token -> token in
+    { lexeme with token; at = { file = ""; line = 0; col = lexeme.at.col } }
+  in
+  Array.map one tokens
 
 let describe = function
   | INT n -> Printf.sprintf "%Lu" n

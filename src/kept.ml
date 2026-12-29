@@ -1,0 +1,136 @@
+(* What the checker found out about the files of a program, kept in ~/.cache/tessera/checked for the next time. Check decides what it
+   needs, this file only says under which key something is kept, and reads and writes it. notes/quick-check.md has the reasons.
+
+   A key is a digest of everything that the result depends on, the compiler too. So nothing here is ever out of date: after a change it
+   has another key, and the old one is deleted when nobody has asked for it for some days. *)
+
+open Syntax
+module T = Typed
+
+(* ---- keys ---- *)
+
+(* Count this up if the same compiler could give another result for the same text. The digest of the compiler does the rest. *)
+let version = "1"
+
+let digest parts = Digest.to_hex (Digest.string (Marshal.to_string (parts : string list) [ Marshal.No_sharing ]))
+let compiler = ref (lazy (digest [ version; Build.compiler () ]))
+
+(* ---- what is kept ---- *)
+
+(* Of one file, by its path and its text alone. *)
+type header = {
+  uses : (string * pos) list; (* files of the program *)
+  offers : string; (* digest of all that the check of another file can see of it, without the numbers of lines *)
+  outline : string; (* a definition list for Declarations.declare: no bodies, no tests *)
+}
+
+(* Of one file without mistakes, by its text and by what the files that it uses offer. *)
+type facts = {
+  effects : Effects.summary;
+  types : (string * Types.declared) list; (* also those for several kinds of errors that it mentions *)
+  constants : (string * T.expr) list; (* and defaults *)
+  promises : (string * string) list option;
+      (* Some: no call breaks a promise, as long as these other files have this digest. Promises looks into the bodies of functions. *)
+}
+
+(* The bulk, which only `test`, `build` and Promises need. *)
+type rest = { functions : T.func list; tests : T.test list }
+
+(* ---- the header ---- *)
+
+let uses parts = List.filter_map (function Use { path = [ "self"; other ]; pos; _ }, _ -> Some (other, pos) | _ -> None) parts
+
+(* A constant without a type gets that of its value, and so any function of its file can matter to others. A function toJson does
+   without pub (Fit.demand). Of all others without pub, a file that uses this one sees nothing unless it has a mistake, and such files are not kept. *)
+let header parts =
+  let is_open = List.exists (function Constant { annotation = None; _ }, _ -> true | _ -> false) parts in
+  let offered (definition, tokens) =
+    match definition with
+    | Function { pub; name; _ } when not (pub || is_open || name = "toJson") -> None
+    | RowTest _ | BlockTest _ | Property _ -> None
+    | _ -> Some (Lexer.without_lines tokens)
+  in
+  let outlined (definition, _) =
+    match definition with
+    | Function f ->
+        let promises = { requires = []; validates = []; ensures = []; results = [] } in
+        Some (Function { f with body = { e = Primitive; pos = f.pos }; promises })
+    | RowTest _ | BlockTest _ | Property _ -> None
+    | other -> Some other
+  in
+  {
+    uses = uses parts;
+    offers = Digest.to_hex (Digest.string (Marshal.to_string (List.filter_map offered parts) [ Marshal.No_sharing ]));
+    outline = Marshal.to_string (List.filter_map outlined parts) [];
+  }
+
+let outline header : definition list = Marshal.from_string header.outline 0
+
+(* ---- files ---- *)
+
+let folder () = Build.cache_folder "checked"
+let day = 86400.0
+let most_days = 7.0
+let most_bytes = 1 lsl 30
+
+(* Bytes that this process has written since it last cleaned up. *)
+let written = ref 0
+
+(* Deletes what nobody has asked for lately, and the oldest half if all together is too much: once an hour, or after a lot was written. *)
+let clean ?(most_bytes = most_bytes) folder =
+  let now = Unix.gettimeofday () and mark = Filename.concat folder "cleaned" in
+  let is_due = !written > 10_000_000 || match Unix.stat mark with s -> Float.abs (now -. s.st_mtime) > 3600.0 | exception Unix.Unix_error _ -> true in
+  if is_due then (
+    written := 0;
+    Build.write_file mark "";
+    let one name =
+      let path = Filename.concat folder name in
+      match Unix.stat path with s when name <> "cleaned" -> Some (now -. s.st_mtime, s.st_size, path) | _ | (exception Unix.Unix_error _) -> None
+    in
+    let all = List.sort compare (List.filter_map one (Array.to_list (Sys.readdir folder))) in
+    let total = List.fold_left (fun sum (_, size, _) -> sum + size) 0 all in
+    let most = if total > most_bytes then most_bytes / 2 else most_bytes in
+    let remove path = try Sys.remove path with Sys_error _ -> () (* another process was quicker *) in
+    ignore
+      (List.fold_left
+         (fun sum (age, size, path) ->
+           if sum + size > most || age > most_days *. day then remove path;
+           sum + size)
+         0 all))
+
+(* In front of the content stands its digest, together with its name: Marshal must not see anything that is damaged or belongs elsewhere. *)
+let sum name body = Digest.string (name ^ Digest.string body)
+
+let save kind key value =
+  try
+    let folder = folder () in
+    Build.make_folder folder;
+    let body = Marshal.to_string value [] in
+    let path = Filename.concat folder (key ^ kind) in
+    (* Under another name first, so that nobody ever reads half of it. *)
+    let unfinished = Printf.sprintf "%s.%d" path (Unix.getpid ()) in
+    Build.write_file unfinished (sum (key ^ kind) body ^ body);
+    Sys.rename unfinished path;
+    written := !written + String.length body
+  with Sys_error _ | Unix.Unix_error _ -> ()
+
+let read kind key =
+  let path = Filename.concat (folder ()) (key ^ kind) in
+  match Build.read_file path with
+  | exception (Sys_error _ | End_of_file) -> None
+  | text when String.length text < 16 || sum (key ^ kind) (String.sub text 16 (String.length text - 16)) <> String.sub text 0 16 -> None
+  | text ->
+      (try if Unix.gettimeofday () -. (Unix.stat path).st_mtime > day then Unix.utimes path 0.0 0.0 with Unix.Unix_error _ -> ());
+      Some (Marshal.from_string text 16)
+
+let save_header key (header : header) = save ".header" key header
+let read_header key : header option = read ".header" key
+let save_facts key (facts : facts) = save ".facts" key facts
+let read_facts key : facts option = read ".facts" key
+let save_rest key (rest : rest) = save ".rest" key rest
+
+(* The facts are there, but not the rest. Then the whole program is checked anew. *)
+exception Lost
+
+let read_rest key : rest = match read ".rest" key with Some rest -> rest | None -> raise Lost
+let finish () = if !written > 0 then try clean (folder ()) with Sys_error _ | Unix.Unix_error _ -> ()

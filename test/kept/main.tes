@@ -1,0 +1,43 @@
+use self.middle
+use self.middle (Item, item)
+use self.side (Kind, above, kind, mark, sum2)
+use self.side
+use self.far (far)
+use self.base
+
+items ← [item("a", 3), item("b", middle.half)]
+
+high ← above(5)
+
+show(k: Kind) → String ← match k
+  Small → "small"
+  Large(pair) → f"{sum2(pair)}"
+
+why(text: String) → String ← match middle.check(text)
+  Ok(n) → f"{n}"
+  Err(middle.TooBig) → "too big"
+  Err(middle.Odd(n)) → f"odd {n}"
+  Err(base.Bad(n)) → f"bad {n}"
+  Err(base.Missing) → "missing"
+  Err(NotANumber | TooLarge) → "no number"
+  Err(_) → "something new"
+
+main(input: String) → String ← f"{toJson(items)} {show(kind(length(input)))} {why(input)}"
+
+test "all together"
+  assert toJson(items[0].price) = "{\"cents\":3}"
+  assert f"{middle.settings}" = "⟨most: 6, name: \"a\", level: low⟩"
+  assert middle.start = [1, 2] ∧ middle.never([4, 5, 6]) = [4, 5]
+  assert base.found = Ok(7) ∧ base.Level.parse("high") = Ok(base.High)
+  assert why("0") = "missing"
+
+test "nothing"
+  assert length(base.none) = 0 ∧ f"{base.none}" = "[]" ∧ isEmpty(middle.some) ∧ high = 5 ∧ far = 4 ∧ toJson(mark) = "{\"n\":1}"
+
+test show
+  "small": kind(1) ⇒ "small"
+  "large": kind(2) ⇒ "6"
+
+property "sizes"
+  for all: Array Item, level: middle.Level
+    assert length(all) ≥ 0 ∧ level = level

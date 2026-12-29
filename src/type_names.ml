@@ -7,6 +7,9 @@ open Scope
 
 let basic = [ ("I64", 0); ("F64", 0); ("Bool", 0); ("Rune", 0); ("String", 0); ("Unit", 0); ("Array", 1) ]
 
+(* The types for several kinds of errors that a file mentions, also those that stood in the table already. Check takes them. *)
+let made_kinds : (string * declared) list ref = ref []
+
 let rec resolve world ~library (typ : typ) =
   let resolve_at = resolve and resolve = resolve world ~library in
   match typ.t with
@@ -72,7 +75,9 @@ and kinds world all =
   | None -> ());
   let cases = List.sort compare (List.map (fun one -> (exact one, [ snd one ])) all) in
   let name = "(" ^ String.concat " | " (List.map fst cases) ^ ")" in
-  Hashtbl.replace world.table name (declared [] (Types.Cases cases));
+  let made = declared [] (Types.Cases cases) in
+  made_kinds := (name, made) :: !made_kinds;
+  Hashtbl.replace world.table name made;
   Con (name, [])
 
 and variables ty =

@@ -20,6 +20,5 @@ src/expressions.ml
 
 == effects in what is asked are not seen
 src/effects.ml
---   | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> mentions a
-++   | Is _ -> []
-++   | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a -> mentions a
+--      List.iter go (T.children e)
+++      match e.e with Is _ -> () | _ -> List.iter go (T.children e)

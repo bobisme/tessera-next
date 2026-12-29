@@ -1,0 +1,60 @@
+# `check` looks only at what has changed (bn-15j)
+
+Aim: after changing one body in 352,000 lines, `check` below 0.5 s and `test` below 1 s. Measured on 2026-12-28 with 201 files of 1,760
+lines ("large") and 1,001 files of 350 lines, on a busy machine. Instructions in millions, since times vary.
+
+## Where the time went
+
+2.5 s, 39,200 M: tokens 1.0 s, parser 0.45, names 0.25, bodies 0.7, effects 0.2, promises 0.1; making Core nearly nothing. Within that the
+garbage collector took about a third. Reading and digests: 0.02 s.
+
+## Steps
+
+1. **Waste (a).** The lexer tried 45 signs one after the other, and the parser compared tokens with the general `=`. A young heap of 8 MB and
+   `space_overhead` 400; a larger young heap needs fewer instructions but more time, since it does not fit into the cache. Now 25,900 M,
+   2.0 s. A program of 300 lines: 191 M → 99 M.
+2. **Several cores (b): no.** The checker has state for the whole process (`Types.undo`, `Scope.hints`, ...), the total work stays the same, and
+   the other agents need the cores. Four of them on the tokens and the parser would have left more than 1.2 s.
+3. **Results kept on disk (c).** 331 more lines in `src` and `bin`.
+
+| `check`, large project | before | now |
+|---|---|---|
+| first run | 2.5 s, 39,200 M | 2.6 s, 30,500 M |
+| nothing changed | 2.5 s | 0.14 s, 1,500 M |
+| one body, or a function more without `pub` | 2.5 s | 0.24 s, 3,100 M |
+| a mistake in a body | 2.5 s | 0.20 s |
+| a signature that one file uses | 2.5 s | 0.34 s |
+| a signature in a file that all use, also through others | 2.5 s | 2.3 s |
+| `test` after one body | 2.6 s | 0.53 s, 7,700 M |
+
+1,001 files: the same or a little less. 88,000 lines: 0.08 s for one body, 0.15 s with `test`. The first run writes 54 MB. `test` reads all
+functions back (0.3 s of its time), since Core is made of the whole program.
+
+## How it works
+
+- `src/kept.ml` keeps three things for each file in `~/.cache/tessera/checked`: a **header** (what others can see of it), **facts** (types,
+  constants, who mentions a function with effects) and the **rest** (functions, tests), which only `test`, `build` and promises read.
+- The key is a digest of the compiler, the path, the text, and what the files that it uses *offer*, also through others. So nothing is ever out
+  of date, and workspaces share results. What a file offers has columns but no lines: a line more at its top changes nothing for others.
+- Offered is all in front of the ← of a function, and everything of types and constants. Functions without `pub` do not count, with two
+  exceptions: `toJson` (`Fit.demand` looks at it), and all of them if a constant of the file has no type, since it gets that of its value.
+- Effects are worked out anew each time, from the facts. **Promises look into the bodies of functions in other files**, so the facts say into
+  which files, and with which text. If one of them has changed, the promises of this file are looked at again.
+- Only files without a mistake are kept, also if others have some. A program below 100 KB keeps nothing,
+  and `--all` uses nothing that is kept.
+- Each kept file begins with a digest of its name and content. If anything is damaged or gone, the check does the work itself. Files are
+  written under another name first. After 7 days without use they go, and the oldest ones if all together have more than 1 GB.
+
+## How it is checked
+
+`./check kept SEED COUNT` edits a program step by step, also through versions with mistakes: signatures, types, constants, effects, `pub`,
+files with other names, damaged and misplaced files in the cache, three processes at once. Each version is checked with what is kept from all
+versions before, and without. Mistakes with their places, or the finished Core with the lines in its messages, have to be the same.
+180,000 versions: 0 wrong. It found one mistake of mine: a good file under the name of another one counted. 250 versions run in every `./check`, with
+12 fixed edits that also say which files have to be checked anew.
+**Whoever lets the checker of one file see more of another** has to add that to `Kept.header`, and an edit to `one_change` in `test/kept_same.ml`.
+
+## Left out
+
+- A changed signature in a file that everybody uses checks everybody anew, also those who do not use this name. Keys for each name would
+  help, but one that is forgotten there would accept a wrong program. Only with a real project that suffers from it.

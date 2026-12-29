@@ -13,6 +13,14 @@ let without_types : string list ref = ref []
 
 (* ---- constants ---- *)
 
+(* Is something of this type not known yet? *)
+let rec is_open ty =
+  match look ty with
+  | Unknown _ -> true
+  | Con (_, parts) | Tuple parts -> List.exists is_open parts
+  | Fun (parts, result) -> List.exists is_open (result :: parts)
+  | Var _ -> false
+
 (* Its type is worked out when somebody asks for the first time, with the names of the file where it stands. *)
 let constant_value ?(locals = []) env name =
   match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find env.world.sources name) with
@@ -26,6 +34,17 @@ let constant_value ?(locals = []) env name =
       without_types := [];
       let value = Fun.protect ~finally:(fun () -> without_types := around) (fun () -> in_function None (fun () -> expr env ty source)) in
       finish env;
+      (* Otherwise the first who uses it would decide: a body or a test that no other file sees, so Kept.header would not notice. *)
+      if annotation = None && is_open value.ty then
+        (let rec example ty =
+           match look ty with
+           | Unknown _ -> Con ("I64", [])
+           | Con (name, parts) -> Con (name, List.map example parts)
+           | Tuple parts -> Tuple (List.map example parts)
+           | Fun (parts, result) -> Fun (List.map example parts, example result)
+           | Var _ as other -> other
+         in
+         error pos "the value of %s does not say its whole type; write it, as in %s: %s ← …" (plain name) (plain name) (show (example value.ty)));
       world.open_constants := List.tl !(world.open_constants);
       Hashtbl.replace world.done_constants name value;
       let set = function Some value -> Hashtbl.replace world.done_constants name value | None -> Hashtbl.remove world.done_constants name in
@@ -142,13 +161,6 @@ let from_json env pos (typ : typ) name =
     let named = match typ.t with TName (name, []) -> Type_names.type_named env.world pos name | _ -> None in
     let ty = match named with Some ty -> ty | None -> resolve_in env typ in
     if variables ty <> [] then error typ.tpos "%s needs a type without parameters such as %s here" name (List.hd (variables ty));
-    let rec is_open ty =
-      match look ty with
-      | Unknown _ -> true
-      | Con (_, parts) | Tuple parts -> List.exists is_open parts
-      | Fun (parts, result) -> List.exists is_open (result :: parts)
-      | Var _ -> false
-    in
     later env (fun () -> if is_open ty then error typ.tpos "the type %s is not known here as a whole; write it in brackets, as in (Pair I64).%s(text)" (show ty) name);
     demand env pos "toJson" ty name;
     Some (T.Global ("Json." ^ name, [ ty ]), [ string ], result ty (Con ("JsonError", [])))

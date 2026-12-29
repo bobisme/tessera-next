@@ -198,12 +198,8 @@ let function_keys functions =
   List.iter (fun (func : func) -> let one = node func.name in if one.index < 0 then visit one) functions;
   keys
 
-(* Everything behind the code: the compiler, the object writer, the runtime, the linker, and the checking mode for memory.
-
-   Of the compiler, the file that this process was started from, even if there is a new one at its place by now. *)
-let setup () =
-  let compiler = try Build.file_digest "/proc/self/exe" with Sys_error _ | Unix.Unix_error _ -> Build.file_digest Sys.executable_name in
-  digest (compiler, Build.setup (), Sys.getenv_opt "TESSERA_CHECK")
+(* Everything behind the code: the compiler, the object writer, the runtime, the linker, and the checking mode for memory. *)
+let setup () = digest (Build.compiler (), Build.setup (), Sys.getenv_opt "TESSERA_CHECK")
 
 (* `setup`: as above. *)
 let keys ~setup functions works : key list =

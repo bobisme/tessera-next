@@ -131,6 +131,9 @@ let file_digest path =
          with Sys_error _ | Unix.Unix_error _ -> ());
       found
 
+(* Of the compiler: the file that this process was started from, even if there is a new one at its place by now. *)
+let compiler () = try file_digest "/proc/self/exe" with Sys_error _ | Unix.Unix_error _ -> file_digest Sys.executable_name
+
 (* Everything behind the text for Cranelift: the commands as they are started, and the programs and libraries that they use. Where these
    stand does not count, so that workspaces share their results. *)
 let setup_of ~commands ~files = digest ((Sys.ocaml_version :: files) @ List.concat_map (fun (program, words) -> digest (program :: words) :: []) commands)

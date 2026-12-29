@@ -3,7 +3,7 @@
 open Tessera
 
 let usage =
-  "tessera check FILE            is it a good program?\n\
+  "tessera check FILE [--all]    is it a good program? Of a large one, only what has changed is checked; --all: everything\n\
    tessera run FILE [-- WORDS]   build it and start it, with this input and output\n\
    tessera build FILE -o NAME    make a command of it\n\
    tessera test FILE [--all]     run its tests and properties, also those of the files that it uses; without --all\n\
@@ -20,9 +20,12 @@ let report texts (pos : Syntax.pos) message =
   | Some line -> Printf.eprintf "  %s\n  %s^\n" line (String.make (pos.col - 1) ' ')
   | None -> ()
 
-let load_with_texts path =
+(* Below this size, nothing is kept: checking the library takes longer than the program. *)
+let large = 100_000
+
+let load_with_texts ?(all = false) ?whole path =
   let text = try Build.read_file path with Sys_error why -> prerr_endline why; exit 2 in
-  match Files.program ~read:Build.try_read path text with
+  match Files.program ?keep:(if all then None else Some large) ?whole ~read:Build.try_read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       List.iter (fun (pos, message) -> report texts pos message) mistakes;
@@ -31,7 +34,7 @@ let load_with_texts path =
       report [] pos message;
       exit 1
 
-let load path = fst (load_with_texts path)
+let load ?all ?whole path = fst (load_with_texts ?all ?whole path)
 
 let need_main (program : Typed.program) path =
   let is = Types.(fun wanted ty -> look ty = wanted) in
@@ -101,9 +104,12 @@ let run_tests ~all (program, texts) =
     exit code
 
 let () =
+  (* A quarter less work for a large program and a third less for a small one, for 80 MB more and 8 MB more (notes/quick-check.md). *)
+  Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 400 };
   try
     match List.tl (Array.to_list Sys.argv) with
-    | [ "check"; path ] -> ignore (load path)
+    | [ "check"; path ] -> ignore (load ~whole:false path)
+    | [ "check"; path; "--all" ] | [ "check"; "--all"; path ] -> ignore (load ~all:true path)
     | "run" :: path :: (([] | "--" :: _) as rest) ->
         let program = load path in
         need_main program path;
@@ -112,7 +118,9 @@ let () =
         let program = load path in
         need_main program path;
         Build.link (Lower.run program) target
-    | [ "test"; path ] | [ "test"; "--all"; path ] | [ "test"; path; "--all" ] as words -> run_tests ~all:(List.mem "--all" words) (load_with_texts path)
+    | [ "test"; path ] | [ "test"; "--all"; path ] | [ "test"; path; "--all" ] as words ->
+        let all = List.mem "--all" words in
+        run_tests ~all (load_with_texts ~all path)
     | [ "places"; path ] -> show_places (load_with_texts path)
     | [ "places"; path; since ] when not (String.starts_with ~prefix:"-" since) -> show_places ~since (load_with_texts path)
     | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))

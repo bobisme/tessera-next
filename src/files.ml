@@ -10,8 +10,15 @@ type loaded = {
 
 let ending = ".tes"
 
-(* `read` gives the contents of a file, or why there are none. *)
-let load ~read path text =
+(* `read` gives the contents of a file, or why there are none.
+
+   `keep`: what is found out about files is kept, and used if it is there already. But only if the program has at least so many bytes: for a
+   small one, checking the library takes longer than all the rest. *)
+let load ?(keep = max_int) ~read path text =
+  let bytes = ref 0 in
+  let is_large () = !bytes >= keep in
+  (* What each file offers, together with those that it uses. *)
+  let offers = Hashtbl.create 16 in
   let folder = String.sub path 0 (String.length path - String.length (Filename.basename path)) in
   let sources = ref [] and texts = ref [] and mistakes = ref [] in
   let mistake pos message = mistakes := (pos, message) :: !mistakes in
@@ -19,11 +26,31 @@ let load ~read path text =
   (* `chain`: the files on the way here, the last one first. *)
   let rec visit chain name path text =
     texts := (path, text) :: !texts;
-    match Parser.program path text with
+    bytes := !bytes + String.length text;
+    match with_header path text with
     | exception Mistake (pos, message) -> mistake pos message
-    | definitions ->
-        List.iter (function Use { path = [ "self"; other ]; pos; _ } -> follow chain pos other | _ -> ()) definitions;
-        sources := { Check.name; definitions } :: !sources
+    | header, uses, definitions ->
+        List.iter (fun (other, pos) -> follow chain pos other) uses;
+        let uses = List.map fst uses in
+        let others = lazy (List.concat_map (fun other -> [ other; Lazy.force (Hashtbl.find offers other) ]) uses) in
+        Hashtbl.replace offers name (lazy (Kept.digest ((Lazy.force header).Kept.offers :: Lazy.force others)));
+        (* Asked for when all files are there. *)
+        let key = lazy (if is_large () then Some (Kept.digest ([ Lazy.force !Kept.compiler; name; path; text ] @ Lazy.force others)) else None) in
+        let outline = lazy (Kept.outline (Lazy.force header)) in
+        sources := { Check.name; path; text = Digest.string text; uses; definitions; outline; key } :: !sources
+  and with_header path text =
+    let large = is_large () in
+    let key = lazy (Kept.digest [ Lazy.force !Kept.compiler; path; text ]) in
+    match if large then Kept.read_header (Lazy.force key) else None with
+    | Some header -> (Lazy.from_val header, header.uses, lazy (Parser.program path text))
+    | None ->
+        let parts = Parser.parts path text in
+        let header () =
+          let header = Kept.header parts in
+          if large then Kept.save_header (Lazy.force key) header;
+          header
+        in
+        (Lazy.from_fun header, Kept.uses parts, Lazy.from_val (List.map fst parts))
   and follow chain pos other =
     let other_path = folder ^ other ^ ending in
     if List.mem other chain then
@@ -40,6 +67,6 @@ let load ~read path text =
   { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes }
 
 (* The checked program or all mistakes, and the texts of the files. *)
-let program ?helpers ~read path text =
-  let { sources; texts; mistakes } = load ~read path text in
-  ((if mistakes = [] then Check.program ?helpers ~file:path sources else Error mistakes), texts)
+let program ?helpers ?keep ?whole ~read path text =
+  let { sources; texts; mistakes } = load ?keep ~read path text in
+  ((if mistakes = [] then Check.program ?helpers ?whole ~file:path sources else Error mistakes), texts)

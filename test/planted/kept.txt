@@ -1,0 +1,74 @@
+== what a file is kept by does not say what the files offer that it uses
+src/files.ml
+--name; path; text ] @ Lazy.force others)) else None) in
+++name; path; text ] @ List.filter (fun _ -> false) (Lazy.force others))) else None) in
+
+== a file does not offer what others offer through it
+src/files.ml
+--(Lazy.force header).Kept.offers :: Lazy.force others)));
+++(Lazy.force header).Kept.offers :: List.filter (fun _ -> false) (Lazy.force others))));
+
+== the header of a file is kept without its path
+src/files.ml
+--    let key = lazy (Kept.digest [ Lazy.force !Kept.compiler; path; text ]) in
+++    let key = lazy (Kept.digest [ Lazy.force !Kept.compiler; text ]) in
+
+== a function toJson without pub does not count for other files
+src/kept.ml
+--(pub || is_open || name = "toJson")
+++(pub || is_open || name = "")
+
+== a constant without a type does not count for other files
+src/kept.ml
+--(pub || is_open || name = "toJson")
+++(pub || (is_open && false) || name = "toJson")
+
+== another compiler uses what is kept
+src/files.ml
+--then Some (Kept.digest ([ Lazy.force !Kept.compiler; name;
+++then Some (Kept.digest ([ name;
+
+== the types for several kinds of errors are not kept
+src/check.ml
+--types = List.sort_uniq compare (kinds @ types source.name);
+++types = (ignore kinds; types source.name);
+
+== a promise holds although the code in another file has changed
+src/check.ml
+--      | Some looked when List.for_all is_same looked -> []
+++      | Some looked when List.for_all is_same looked || looked <> [] -> []
+
+== nobody notes whose functions Promises has looked into
+src/promises.ml
+--        t.looked f.at.file;
+++
+
+== nobody notes whose constants Promises has looked at
+src/promises.ml
+--        t.looked found.pos.file;
+++
+
+== a damaged file is read
+src/kept.ml
+--String.length text < 16 || sum (key ^ kind) (String.sub text 16 (String.length text - 16)) <> String.sub text 0 16 -> None
+++String.length text < 16 -> None
+
+== what is kept counts under any name
+src/kept.ml
+--let sum name body = Digest.string (name ^ Digest.string body)
+++let sum name body = Digest.string (String.sub name 0 0 ^ Digest.string body)
+
+== a file with a mistake is kept
+src/check.ml
+--      if good then
+++      if good || true then
+
+== the columns do not count for what a file offers, nor do the lines
+src/lexer.ml
+--at = { file = ""; line = 0; col = lexeme.at.col } }
+++at = lexeme.at }
+
+== the first who uses a constant decides its type
+src/calls.ml
+--      if annotation = None && is_open value.ty then
+++      if annotation = None && is_open value.ty && false then

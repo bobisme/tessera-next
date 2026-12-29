@@ -1,0 +1,4 @@
+# Sees base only through middle.
+use self.middle
+
+pub far: I64 ← middle.twice(2)

@@ -1,0 +1,345 @@
+(* Does the checker say the same with what it has kept as without? ./check kept SEED COUNT
+
+   Goes from one version of a program to the next with random changes, as somebody who edits it: also through versions with mistakes, and
+   back. Each version is checked twice, with what is kept from all versions before, and without anything. Both have to give the same
+   mistakes at the same places, or the same finished code, with the lines in its messages. In between, files in the cache are
+   damaged or deleted, and two processes check at the same time. *)
+
+open Tessera
+open Changes
+
+let folder = Filename.temp_dir "tessera-kept" ""
+let cache = List.fold_left Filename.concat folder [ "tessera"; "checked" ]
+let wrong = ref 0
+let endless = ref 0
+
+(* ---- what a check says ---- *)
+
+(* All that comes out behind the checker: the code of the program and of its tests, with the words of all messages. *)
+let code program =
+  let tests = Lower.all_tests program in
+  let main = if Hashtbl.mem program.functions "main" then fst (Lower.run program) else [] in
+  let work (test : Lower.test) = Core.print { name = "test"; params = []; result = Core.Raw; body = test.work } in
+  String.concat "\n" (List.map Core.print (tests.functions @ main) @ List.map work tests.tests)
+
+let said ?keep ?whole source =
+  let read path = Option.to_result ~none:"no such file" (List.assoc_opt path source.files) in
+  match Files.program ?keep ?whole ~read source.main (List.assoc source.main source.files) with
+  | Ok program, _ -> if whole = Some false then "good" else "good " ^ code program
+  | Error found, _ -> String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message) found)
+
+exception Too_long
+
+(* A change can make a function that needs itself for more and more types. That has no end, with or without what is kept. *)
+let guarded work =
+  let timer seconds = ignore (Unix.setitimer Unix.ITIMER_VIRTUAL { it_interval = 0.0; it_value = seconds }) in
+  timer 3.0;
+  let said =
+    try work () with
+    | Too_long ->
+        Types.trying := false;
+        Types.undo := [];
+        "too long"
+    | Stack_overflow | Out_of_memory -> "too large"
+    | e -> "the compiler fails: " ^ Printexc.to_string e
+  in
+  timer 0.0;
+  said
+
+let is_good text = String.starts_with ~prefix:"good" text
+
+(* The first line that is not the same. *)
+let difference one other =
+  let rec go n = function
+    | a :: xs, b :: ys -> if a = b then go (n + 1) (xs, ys) else Printf.sprintf "line %d\n%s\nand without\n%s" n a b
+    | a :: _, [] -> Printf.sprintf "line %d\n%s\nand without nothing" n a
+    | [], b :: _ -> Printf.sprintf "line %d\nnothing, and without\n%s" n b
+    | [], [] -> "no difference"
+  in
+  go 1 (String.split_on_char '\n' one, String.split_on_char '\n' other)
+
+let complain source name more =
+  incr wrong;
+  if !wrong <= 10 then (
+    let kept = Filename.concat (Filename.dirname Sys.executable_name) (Printf.sprintf "kept-%d" !wrong) in
+    List.iter (fun (path, text) -> if path <> "library" then Build.write_file (Printf.sprintf "%s-%s" kept (Filename.basename path)) text) source.files;
+    Printf.printf "FAILED %s, %s: %s\n  the files are %s-*\n%!" source.main name more kept)
+
+(* First as `check` does it and then as `test`, or only as `test`. Gives what is right. *)
+let compare_one name source =
+  let alone = guarded (fun () -> said source) in
+  if chance 2 then (
+    let quick = guarded (fun () -> said ~keep:0 ~whole:false source) in
+    if (if is_good alone then "good" else alone) <> quick then complain source name (Printf.sprintf "check says\n%s\nand without what is kept\n%s" quick alone));
+  let kept = guarded (fun () -> said ~keep:0 source) in
+  if alone <> kept then complain source name ("with what is kept: " ^ difference kept alone);
+  if String.starts_with ~prefix:"the compiler fails" alone then complain source name alone;
+  if alone = "too long" then (
+    incr endless;
+    if !endless = 1 && Sys.getenv_opt "SHOW" <> None then List.iter (fun (path, text) -> if path <> "library" then Printf.printf "---- %s\n%s\n%!" path text) source.files);
+  alone
+
+(* ---- changes that matter for what files see of each other ---- *)
+
+let replaced old new_ text = match Str.search_forward (Str.regexp old) text 0 with _ -> Some (Str.replace_first (Str.regexp old) new_ text) | exception Not_found -> None
+
+(* pub comes or goes *)
+let pub text =
+  change_definition text (fun block ->
+      if String.starts_with ~prefix:"pub " block then Some (String.sub block 4 (String.length block - 4))
+      else if block = "" || block.[0] = ' ' || block.[0] = '#' || String.starts_with ~prefix:"test" block || String.starts_with ~prefix:"property" block then None
+      else Some ("pub " ^ block))
+
+(* A constant or a default gets a type or loses it. *)
+let annotation text =
+  let lines = Array.of_list (String.split_on_char '\n' text) in
+  try_some (fun () ->
+      let i = Random.int (Array.length lines) in
+      let new_ = if chance 2 then replaced "^\\(\\(pub \\)?[a-z0-9]+\\): [A-Za-z0-9.]+ ←" "\\1 ←" lines.(i) else replaced "^\\(\\(pub \\)?[a-z0-9]+\\) ←" "\\1: I64 ←" lines.(i) in
+      Option.map (fun line -> lines.(i) <- line; String.concat "\n" (Array.to_list lines)) new_)
+
+let new_line text =
+  let lines = String.split_on_char '\n' text in
+  let at = Random.int (List.length lines) in
+  Some (String.concat "\n" (List.concat (List.mapi (fun i line -> if i = at then [ (if chance 2 then "" else "# more"); line ] else [ line ]) lines)))
+
+(* A function without pub gets the name toJson, or another one with this name comes. *)
+let to_json text =
+  if chance 2 then replaced "asJson\\|markText" "toJson" text
+  else Some (behind text (pick [ "toJson(problem: Problem) → String ← \"p\""; "toJson(level: Level) → String ← \"l\""; "toJson(kind: Kind) → String ← \"k\"" ]))
+
+let effect_ text =
+  if chance 2 then replaced "\n  uses fs.read" "" text
+  else change_definition text (fun block -> if is_function block then replaced " ←" "\n  uses fs.read\n  ←" block else None)
+
+(* What the body of a function says matters to Promises in other files. *)
+let truth text = if chance 2 then replaced "false" "true" text else replaced "true" "false" text
+
+(* The type of `none` follows from this function, which has no pub. *)
+let result_type text = if chance 2 then replaced "→ Array I64 ← \\[\\]" "→ Array String ← []" text else replaced "→ Array String ← \\[\\]" "→ Array I64 ← []" text
+
+let base path = Filename.remove_extension (Filename.basename path)
+
+(* A file gets another name; those that use it follow, or not. *)
+let renamed source =
+  match List.filter (fun (path, _) -> path <> "library" && path <> source.main) source.files with
+  | [] -> None
+  | files ->
+      let path, _ = pick files in
+      let old = base path in
+      let new_ = pick [ old ^ "2"; "moved"; "other" ] in
+      let target = Filename.concat (Filename.dirname path) (new_ ^ ".tes") in
+      if List.mem_assoc target source.files then None
+      else
+        let follow = not (chance 4) in
+        let words text = if follow then Str.global_replace (Str.regexp ("\\bself\\." ^ old ^ "\\b")) ("self." ^ new_) text |> Str.global_replace (Str.regexp ("\\b" ^ old ^ "\\.")) (new_ ^ ".") else text in
+        Some { source with files = List.map (fun (other, text) -> ((if other = path then target else other), words text)) source.files }
+
+(* Two files change their contents. *)
+let exchanged source =
+  match List.filter (fun (path, _) -> path <> "library" && path <> source.main) source.files with
+  | (_ :: _ :: _) as files ->
+      let a, one = pick files and b, two = pick files in
+      if a = b then None else Some { source with files = List.map (fun (path, text) -> (path, if path = a then two else if path = b then one else text)) source.files }
+  | _ -> None
+
+(* The same program from another folder: the places in messages are others. *)
+let moved source =
+  let to_ path = if path = "library" then path else if String.starts_with ~prefix:"else/" path then String.sub path 5 (String.length path - 5) else "else/" ^ path in
+  Some { main = to_ source.main; files = List.map (fun (path, text) -> (to_ path, text)) source.files }
+
+let changes =
+  [
+    ("one piece", 6, fun s -> in_file s change_piece);
+    ("a type, a word, a default, a condition", 5, fun s -> in_file s (change_piece ~where:special));
+    ("a constant", 3, fun s -> in_file s (fun text -> match constant_lines text with [] -> None | lines -> change_piece ~where:[ pick lines ] text));
+    ("a signature", 5, fun s -> in_file s (change_piece ~where:[ ") → " ]));
+    ("the order of two parts", 2, fun s -> in_file s swap_parts);
+    ("a line less", 2, fun s -> in_file s drop_line);
+    ("a line more", 4, fun s -> in_file s new_line);
+    ("one more requires", 2, fun s -> in_file s add_condition);
+    ("the order of definitions", 1, fun s -> in_file s definitions_swapped);
+    ("something that nobody uses", 1, fun s -> in_file s unrelated);
+    ("one's own function with a name of the library", 3, fun s -> in_file s (fun text -> Some (behind text ((if chance 2 then "pub " else "") ^ pick own))));
+    ("a new import", 1, new_import);
+    ("pub", 3, fun s -> in_file s pub);
+    ("a constant with or without a type", 3, fun s -> in_file s annotation);
+    ("toJson", 2, fun s -> in_file s to_json);
+    ("an effect", 2, fun s -> in_file s effect_);
+    ("true and false", 2, fun s -> in_file s truth);
+    ("the type of a constant", 3, fun s -> in_file ~only:(fun path -> base path = "base") s result_type);
+    ("another name for a file", 2, renamed);
+    ("two files exchanged", 1, exchanged);
+    ("another folder", 1, moved);
+  ]
+
+(* ---- what can happen to the cache ---- *)
+
+let damage () =
+  match Sys.readdir cache with
+  | [||] | (exception Sys_error _) -> ()
+  | all -> (
+      let path = Filename.concat cache all.(Random.int (Array.length all)) in
+      let text = Build.read_file path in
+      let n = String.length text in
+      match Random.int 5 with
+      | 0 -> Sys.remove path
+      | 1 -> Build.write_file path (String.sub text 0 (Random.int (n + 1)))
+      | 2 -> Build.write_file path ""
+      | 3 when n > 0 ->
+          let at = Random.int n in
+          Build.write_file path (String.mapi (fun i c -> if i = at then Char.chr (Char.code c lxor (1 + Random.int 255)) else c) text)
+      | _ ->
+          (* Something that was good under another name. *)
+          Build.write_file path (Build.read_file (Filename.concat cache all.(Random.int (Array.length all)))))
+
+(* The same work in several processes with one cache. *)
+let at_once name sources =
+  flush_all ();
+  let seed = Random.bits () in
+  let start i source =
+    match Unix.fork () with
+    | 0 ->
+        Random.init (seed + i);
+        wrong := 0;
+        ignore (compare_one name source);
+        flush_all ();
+        Unix._exit (min 1 !wrong)
+    | pid -> pid
+  in
+  let ended pid = if snd (Unix.waitpid [] pid) <> Unix.WEXITED 0 then incr wrong in
+  List.iter ended (List.mapi start sources)
+
+let sources source = (Files.load ~keep:0 ~read:(fun path -> Option.to_result ~none:"" (List.assoc_opt path source.files)) source.main (List.assoc source.main source.files)).sources
+let is_kept (s : Check.source) = Option.bind (Lazy.force s.key) Kept.read_facts <> None
+
+(* One change each, the files that have to be checked anew, and whether the program is still good. *)
+let one_change =
+  [
+    ("a line more", "base", "pub limit", "\n\npub limit", "base", true);
+    ("a body", "base", "n × 2", "n + n", "base", true);
+    ("one more function without pub", "side", "type Own", "more(n: I64) → I64 ← n\ntype Own", "side", true);
+    ("one more function without pub, where a constant has no type", "base", "pub step", "more(n: I64) → I64 ← n\npub step", "base side middle far main", true);
+    ("one more function with pub", "middle", "pub half", "pub more(n: I64) → I64 ← n\npub half", "middle far main", true);
+    ("a mistake in a body", "side", "pair.one", "pair.three", "side", false);
+    ("toJson without pub", "side", "markText", "toJson", "side main", false);
+    ("a signature that another file hands on", "base", "twice(n: I64) → I64 ← n × 2", "twice(n: F64) → F64 ← n × 2.0", "base side middle far main", false);
+    ("the type of a constant", "base", "→ Array I64 ← \\[\\]", "→ Array String ← []", "base side middle far main", false);
+    (* middle.never then calls first(xs, 0 - 1), although nothing has changed in middle. *)
+    ("a promise by a body in another file", "base", "∧ false", "∨ true", "base", false);
+    (* high in main then breaks `requires lowest ≤ n`. *)
+    ("a promise by a constant in another file", "side", "type Own", "abs(n: I64) → I64 ← n + 10\ntype Own", "side", false);
+    ("the type of an error", "base", "| Missing", "| Missing | Lost", "base side middle far main", true);
+  ]
+
+let changed_once source (name, file, old, new_, wanted, good) =
+  ignore (guarded (fun () -> said ~keep:0 source));
+  let edit (path, text) = (path, if base path = file then Option.get (replaced old new_ text) else text) in
+  let after = { source with files = List.map edit source.files } in
+  let anew = List.filter_map (fun (s : Check.source) -> if is_kept s then None else Some (if s.name = "" then "main" else s.name)) (sources after) in
+  let anew = List.filter (fun name -> List.mem name anew) [ "base"; "side"; "middle"; "far"; "main" ] in
+  if String.concat " " anew <> wanted then complain after name ("these are checked anew: " ^ String.concat " " anew ^ ", but it should be: " ^ wanted);
+  if is_good (compare_one name after) <> good then complain after name (if good then "this has no mistake" else "this has a mistake")
+
+(* Each kept file gets the content of another one of its kind. *)
+let misplaced source =
+  ignore (guarded (fun () -> said ~keep:0 source));
+  let all = List.map (Filename.concat cache) (List.sort compare (Array.to_list (Sys.readdir cache))) in
+  let one kind =
+    match List.filter (fun path -> Filename.check_suffix path kind) all with
+    | first :: _ as paths -> let text = Build.read_file first in List.iter (fun path -> Build.write_file path text) paths
+    | [] -> ()
+  in
+  List.iter one [ ".header"; ".facts"; ".rest" ];
+  ignore (compare_one "kept files under other names" source)
+
+(* Old files go once an hour; if all together is too much, the oldest ones. *)
+let cleaned () =
+  let folder = Filename.concat folder "clean" in
+  Sys.mkdir folder 0o755;
+  let now = Unix.gettimeofday () in
+  let file name days = let path = Filename.concat folder name in Build.write_file path (String.make 100 'x'); Unix.utimes path (now -. (days *. 86400.0)) (now -. (days *. 86400.0)) in
+  let wanted what names =
+    let there = List.filter (( <> ) "cleaned") (List.sort compare (Array.to_list (Sys.readdir folder))) in
+    if there <> names then (
+      incr wrong;
+      Printf.printf "FAILED cleaning, %s: there is %s\n" what (String.concat " " there))
+  in
+  List.iter (fun (name, days) -> file name days) [ ("a", 8.0); ("b", 6.0); ("c", 3.0); ("d", 0.0) ];
+  Kept.written := 0;
+  Kept.clean folder;
+  wanted "a week" [ "b"; "c"; "d" ];
+  Kept.clean ~most_bytes:250 folder;
+  wanted "not twice in an hour" [ "b"; "c"; "d" ];
+  Kept.written := 20_000_000;
+  Kept.clean ~most_bytes:250 folder;
+  wanted "too much" [ "d" ];
+  Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
+  Sys.rmdir folder
+
+(* Another compiler must find nothing. *)
+let other_compiler source =
+  ignore (guarded (fun () -> said ~keep:0 source));
+  let before = Array.length (Sys.readdir cache) in
+  let compiler = !Kept.compiler in
+  Kept.compiler := lazy "another one";
+  if List.exists is_kept (sources source) then complain source "another compiler" "it uses what is kept";
+  ignore (guarded (fun () -> said ~keep:0 source));
+  if not (List.for_all is_kept (sources source)) || Array.length (Sys.readdir cache) <= before then complain source "another compiler" "nothing is kept";
+  Kept.compiler := compiler
+
+(* ---- all rounds ---- *)
+
+let load main =
+  match Files.program ~read:Build.try_read main (Build.read_file main) with
+  | Ok _, texts -> { main; files = ("library", "") :: texts }
+  | Error ((pos, message) :: _), _ -> failwith (Printf.sprintf "%s:%d: %s" pos.file pos.line message)
+  | Error [], _ -> assert false
+
+let () =
+  let seed = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
+  Random.init seed;
+  Unix.putenv "XDG_CACHE_HOME" folder;
+  let programs = Array.of_list (List.map load [ "kept/main.tes"; "kept/main.tes"; "files/main.tes"; "files/own.tes"; "../programs/stock/src/main.tes"; "../programs/compiler/src/main.tes" ]) in
+  Sys.set_signal Sys.sigvtalrm (Sys.Signal_handle (fun _ -> raise Too_long));
+  other_compiler programs.(0);
+  List.iter (changed_once programs.(0)) one_change;
+  misplaced programs.(0);
+  cleaned ();
+  let all = List.concat_map (fun ((_, n, _) as change) -> List.init n (fun _ -> change)) changes in
+  let rounds = Hashtbl.create 32 and good = ref 0 in
+  let number = ref 0 in
+  while !number < count do
+    (* The large programs are slow, and have less that others can see. *)
+    let first = programs.(if chance 40 then 4 + Random.int 2 else Random.int 4) in
+    let last_good = ref first and now = ref first in
+    let steps = 1 + Random.int 25 in
+    let step = ref 0 in
+    while !step < steps && !number < count do
+      incr step;
+      let name, _, change = pick all in
+      match change !now with
+      | None | (exception (Not_found | Invalid_argument _)) -> ()
+      | Some source ->
+          incr number;
+          if chance 10 then damage ();
+          let answer = compare_one name source in
+          let row = Option.value ~default:(0, 0) (Hashtbl.find_opt rounds name) in
+          Hashtbl.replace rounds name (fst row + 1, snd row + Bool.to_int (is_good answer));
+          if is_good answer then (incr good; last_good := source);
+          if chance 30 then at_once "two at once" [ !now; source; !last_good ];
+          (* With a mistake: often the change is taken back, as somebody would do it; else the next one comes on top. *)
+          now := if is_good answer || not (chance 2) then source else !last_good;
+          if (not (is_good answer)) && chance 2 then now := !last_good
+    done
+  done;
+  if count >= 1000 then List.iter (fun (name, _, _) -> let all, good = Option.value ~default:(0, 0) (Hashtbl.find_opt rounds name) in Printf.printf "%-48s %6d, %6d good\n" name all good) changes;
+  Array.iter (fun name -> Sys.remove (Filename.concat cache name)) (Sys.readdir cache);
+  let digests = Filename.concat folder "tessera/digests" in
+  if Sys.file_exists digests then (
+    Array.iter (fun name -> Sys.remove (Filename.concat digests name)) (Sys.readdir digests);
+    Sys.rmdir digests);
+  List.iter Sys.rmdir [ cache; Filename.dirname cache; folder ];
+  Printf.printf "kept: %d versions of programs, %d good ones, %d without an end; %d wrong\n" !number !good !endless !wrong;
+  if not (Build.within_limit "kept" 4.0) && count < 1000 then exit 1;
+  if !wrong > 0 then exit 1

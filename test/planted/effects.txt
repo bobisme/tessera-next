@@ -1,9 +1,9 @@
 == an effect that a function hands on is forgotten
 src/effects.ml
---   | Global (id, _) -> [ (id, e.pos) ]
-++   | Global (id, _) -> (match e.ty with Fun _ when String.contains id '.' -> [ (id, e.pos) ] | _ -> [])
+--Global (id, _) when matters id ->
+++Global (id, _) when matters id && (match e.ty with Fun _ -> String.contains id '.' | _ -> false) ->
 
 == effects in a guard are forgotten
 src/effects.ml
---   | Match (a, arms) -> mentions a @ List.concat_map (fun (arm : T.arm) -> all (Option.to_list arm.guard @ [ arm.body ])) arms
-++   | Match (a, arms) -> mentions a @ List.concat_map (fun (arm : T.arm) -> all [ arm.body ]) arms
+--      List.iter go (T.children e)
+++      match e.e with Match (a, arms) -> List.iter go (a :: List.map (fun (arm : T.arm) -> arm.body) arms) | _ -> List.iter go (T.children e)

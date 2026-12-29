@@ -1,8 +1,7 @@
 == effects inside of a local function that calls itself get lost
 src/effects.ml
---   | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> mentions a
-++   | Itself _ -> []
-++   | Show a | Part (a, _) | Lambda (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> mentions a
+--      List.iter go (T.children e)
+++      match e.e with Itself _ -> () | _ -> List.iter go (T.children e)
 
 == a local function takes itself along
 src/lower.ml

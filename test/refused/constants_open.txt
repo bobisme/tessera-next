@@ -1,0 +1,8 @@
+== a constant whose type its value does not say
+none ← []
+nix ← None
+some: Array I64 ← []
+same ← none
+f(n: I64) → Bool ← contains(some, n)
+-- 1:1: the value of none does not say its whole type; write it, as in none: Array I64 ← …
+-- 2:1: the value of nix does not say its whole type; write it, as in nix: Option I64 ← …

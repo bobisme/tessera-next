@@ -158,7 +158,7 @@ not get in the way of the function `count(...)` or `lines(...)`.
   `(whole, part) ← pair`. Another arm next to it, a later `match` or another function may use the same name.
 - A binding can state its type, which an empty value needs: `seen: Set I64 ← Set.from([])`.
   Local functions: `double ← x ↦ x × 2`, `free(j: I64) → Bool ← j > n`. One that states its types may call itself:
-  `go(i: I64) → I64 ← if i = n then 0 else i + go(i + 1)`. A constant is a top-level `limit ← 100`, or with its type `start: Game ← ⟨...⟩`;
+  `go(i: I64) → I64 ← if i = n then 0 else i + go(i + 1)`. A constant is a top-level `limit ← 100`, or with its type `start: Game ← ⟨...⟩`, which `[]` and `None` need;
   it may be any expression.
 - `if a then b else c`, also `else if`. After `then`, `else` and the arrow of a `match` case, several lines may follow, indented:
   bindings, then the value.

@@ -19,44 +19,76 @@ let effects_of uses =
   twice uses;
   List.map one uses
 
-(* The functions that this expression mentions, called or not. *)
-let rec mentions (e : T.expr) =
-  let all = List.concat_map mentions in
-  match e.e with
-  | Global (id, _) -> [ (id, e.pos) ]
-  | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Constant _ -> []
-  | Join es | Case (_, es) | Product es -> all es
-  | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> mentions a
-  | Array items -> List.concat_map (function T.One a | T.Spread a -> mentions a) items
-  | Index (a, b) | Let (_, a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> all [ a; b ]
-  | Call (f, es) -> all (f :: es)
-  | If (a, b, c) -> all [ a; b; c ]
-  | Match (a, arms) -> mentions a @ List.concat_map (fun (arm : T.arm) -> all (Option.to_list arm.guard @ [ arm.body ])) arms
+(* Functions that an expression mentions, called or not, with the places. *)
+type mentions = (string * pos) list
+
+(* All that the effects of one file depend on. *)
+type summary = { functions : one list; constants : (string * mentions) list; tests : mentions list }
+
+and one = {
+  id : string;
+  at : pos;
+  says : string list; (* the effects in its signature *)
+  written : (string * pos) list option; (* the same as it stands behind `uses`; None: the compiler has made this function *)
+  body : mentions option; (* None: the runtime has it *)
+  conditions : mentions list;
+}
+
+(* `library`: its functions, if this is not the library itself. Those without effects do not matter. *)
+let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) (functions : (string, T.func) Hashtbl.t) definitions constants tests =
+  let matters id = match Hashtbl.find_opt library id with Some f -> f.uses <> [] | None -> true in
+  let mentions e =
+    let found = ref [] in
+    let rec go (e : T.expr) =
+      (match e.e with Global (id, _) when matters id -> found := (id, e.pos) :: !found | _ -> ());
+      List.iter go (T.children e)
+    in
+    go e;
+    List.rev !found
+  in
+  let written = Hashtbl.create 64 in
+  List.iter (fun (id, uses) -> Hashtbl.replace written id uses) definitions;
+  let one id (f : T.func) found =
+    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions f.body; conditions = List.map mentions (T.conditions f) } :: found
+  in
+  let statement = function T.Assert (e, _) | T.Bind (_, e) -> mentions e in
+  let test = function
+    | T.Row { actual; expected; _ } -> [ mentions actual; mentions expected ]
+    | T.Block { body; _ } | T.Property { body; _ } -> List.map statement body
+  in
+  {
+    functions = Hashtbl.fold one functions [];
+    constants = List.map (fun (name, value) -> (name, mentions value)) constants;
+    tests = List.filter (fun one -> one <> []) (List.concat_map test tests);
+  }
 
 (* Who mentions a function has its effects: whether it is called here, handed on, or kept in a record or a list for later. So no
    effect gets lost, and nobody has to follow where functions go. Whoever takes a function needs no word about it, since the
    effects count where the function comes from.
 
-   `functions` holds the library too; `definitions` are the ids of those to look at, with what stands behind their `uses`. Gives
-   the mistakes. *)
-let check_effects (functions : (string, T.func) Hashtbl.t) definitions constants tests =
+   `library`: its functions, which are right already. Gives the mistakes. *)
+let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let found = ref [] in
   let mistake pos format = Printf.ksprintf (fun message -> found := (pos, message) :: !found) format in
-  let find id : T.func = Hashtbl.find functions id in
+  let known = Hashtbl.create 1024 in
+  List.iter (fun summary -> List.iter (fun one -> Hashtbl.replace known one.id one) summary.functions) summaries;
+  let find id =
+    match Hashtbl.find_opt known id with
+    | Some one -> one
+    | None -> let f = Hashtbl.find library id in { id; at = f.at; says = f.uses; written = None; body = None; conditions = [] }
+  in
   (* The name of a function, for a message about this place. *)
   let short (pos : pos) id = short ~file:(if (find id).at.file = pos.file then fst (split_file id) else "") id in
   let list some = String.concat ", " (List.filter (fun one -> List.mem one some) effects) in
   let own =
-    List.map
-      (fun (id, uses) ->
-        let f = find id in
-        (id, (f, uses, match f.body with Some body -> mentions body | None -> [])))
-      definitions
+    List.concat_map
+      (fun summary -> List.filter_map (fun f -> Option.map (fun uses -> (f.id, (f, uses, Option.value f.body ~default:[]))) f.written) summary.functions)
+      summaries
   in
   (* What each of these functions really does. The signature counts for what is not among them, and for what the runtime has. *)
   let real = Hashtbl.create 16 in
-  let real_of id = match Hashtbl.find_opt real id with Some some -> some | None -> (find id).uses in
-  List.iter (fun (id, ((f : T.func), _, _)) -> if f.body <> None then Hashtbl.replace real id []) own;
+  let real_of id = match Hashtbl.find_opt real id with Some some -> some | None -> (find id).says in
+  List.iter (fun (id, (f, _, _)) -> if f.body <> None then Hashtbl.replace real id []) own;
   let callers = Hashtbl.create 64 in
   List.iter (fun (id, (_, _, mentioned)) -> List.iter (fun (other, _) -> Hashtbl.add callers other id) mentioned) own;
   (* From where an effect comes to everybody who mentions it, once for each function. *)
@@ -69,11 +101,11 @@ let check_effects (functions : (string, T.func) Hashtbl.t) definitions constants
   in
   let outside = Hashtbl.create 16 in
   Hashtbl.iter (fun other _ -> if not (Hashtbl.mem real other) then Hashtbl.replace outside other ()) callers;
-  Hashtbl.iter (fun other () -> List.iter (fun one -> spread one (Hashtbl.find_all callers other)) (find other).uses) outside;
+  Hashtbl.iter (fun other () -> List.iter (fun one -> spread one (Hashtbl.find_all callers other)) (find other).says) outside;
   List.iter
-    (fun (id, ((f : T.func), uses, mentioned)) ->
+    (fun (id, (f, uses, mentioned)) ->
       (* What the others really do, not what they say: so all signatures on the way get their message at once. *)
-      let missing (id, _) = List.filter (fun one -> not (List.mem one f.uses)) (real_of id) in
+      let missing (id, _) = List.filter (fun one -> not (List.mem one f.says)) (real_of id) in
       (* Rather another function than this one itself. *)
       let others, itself = List.partition (fun (other, _) -> other <> id) mentioned in
       (match List.find_opt (fun one -> missing one <> []) (others @ itself) with
@@ -85,21 +117,14 @@ let check_effects (functions : (string, T.func) Hashtbl.t) definitions constants
         (fun (one, pos) -> if not (List.mem one (real_of id)) then mistake pos "%s does not use %s; take it out of the signature" (short pos id) one)
         uses)
     own;
-  let nowhere why e =
-    match List.find_opt (fun (id, _) -> (find id).uses <> []) (mentions e) with
-    | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short pos id) (list (find id).uses) why
+  let nowhere why mentions =
+    match List.find_opt (fun (id, _) -> (find id).says <> []) mentions with
+    | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short pos id) (list (find id).says) why
     | None -> ()
   in
-  List.iter (fun (id, _) -> List.iter (nowhere "a condition in a signature has no effects") (T.conditions (find id))) definitions;
-  List.iter
-    (fun (name, value) ->
-      nowhere (if is_default name then "a default is a fixed value; give this field its value where the record is made" else "a constant is only a value; write a function") value)
-    constants;
-  let in_test = nowhere "in a test this is not built yet" in
-  let statement = function T.Assert (e, _) | T.Bind (_, e) -> in_test e in
-  List.iter
-    (function
-      | T.Row { actual; expected; _ } -> List.iter in_test [ actual; expected ]
-      | T.Block { body; _ } | T.Property { body; _ } -> List.iter statement body)
-    tests;
+  List.iter (fun (_, (f, _, _)) -> List.iter (nowhere "a condition in a signature has no effects") f.conditions) own;
+  let constant (name, value) =
+    nowhere (if is_default name then "a default is a fixed value; give this field its value where the record is made" else "a constant is only a value; write a function") value
+  in
+  List.iter (fun summary -> List.iter constant summary.constants; List.iter (nowhere "in a test this is not built yet") summary.tests) summaries;
   List.sort_uniq compare !found

@@ -1,0 +1,35 @@
+# All that one file can see of another, for ./check kept.
+use std.fs (readText)
+
+pub type Money ← ⟨cents: I64⟩
+asJson(price: Money) → String ← f"{price.cents}"
+
+pub type Level ← Low as "low" < High as "high"
+pub type Problem ← Bad(I64) | Missing
+pub type Settings ← ⟨most: I64 ← limit + 1, name: String, level: Level ← Low⟩
+pub type Pair a ← ⟨one: a, two: a⟩
+pub type Checked ← Result I64 (Problem | NumberError)
+
+pub limit: I64 ← 5
+pub step ← 2
+hidden(n: I64) → I64 ← n + step
+pub least ← hidden(1)
+pub found ← read("7")
+empty(n: I64) → Array I64 ← []
+pub none ← empty(1)
+
+pub twice(n: I64) → I64 ← n × 2
+pub isBig(n: I64) → Bool ← n > limit
+pub isNever(n: I64) → Bool ← n < 0 ∧ false
+
+pub first(xs: Array I64, n: I64) → Array I64
+  requires 0 ≤ n
+  ← take(xs, n)
+
+pub read(text: String) → Checked ←
+  n ← I64.parse(text)?
+  if n = 0 then Err(Missing) else Ok(n)
+
+pub load(path: String) → Result String IOError
+  uses fs.read
+  ← readText(path)

@@ -9,7 +9,6 @@ open Fit
 open Patterns
 open Calls
 open Expressions
-open Effects
 module T = Typed
 
 let function_id world ~library name = if library && not (String.contains name '.') then "." ^ name else own_id world name
@@ -179,7 +178,7 @@ let define world names functions ~library definition =
       let body = if body.e = Primitive then None else Some (in_function env.returns (fun () -> expr env s.result body)) in
       finish env;
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
-      let f = { T.id = s.id; types = s.tparams; params; result = s.result; uses = effects_of uses; requires; validates; ensures; body; at = pos } in
+      let f = { T.id = s.id; types = s.tparams; params; result = s.result; uses = Effects.effects_of uses; requires; validates; ensures; body; at = pos } in
       Unused.check [] (T.conditions f @ Option.to_list body);
       Hashtbl.replace functions s.id f;
       []

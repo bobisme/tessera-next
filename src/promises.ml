@@ -17,8 +17,9 @@ type known =
   | Open (* not known *)
 
 type looking = {
-  functions : (string, func) Hashtbl.t;
+  find : string -> func;
   constants : (string, expr) Hashtbl.t option; (* None: a constant is not known *)
+  looked : string -> unit; (* gets the path of each file whose code counts for the answer *)
   mutable steps : int; (* that are left. A condition may call any function, also one that does not end *)
 }
 
@@ -77,7 +78,11 @@ let rec value t locals (e : expr) =
     | Bool b -> B b
     | Unit -> N 0L
     | Local name -> Option.value (List.assoc_opt name locals) ~default:Open
-    | Constant name -> ( match t.constants with Some all when Hashtbl.mem all name -> value t [] (Hashtbl.find all name) | _ -> Open)
+    | Constant name -> ( match t.constants with Some all when Hashtbl.mem all name ->
+        let found : expr = Hashtbl.find all name in
+        t.looked found.pos.file;
+        value t [] found
+      | _ -> Open)
     | Case (tag, parts) -> C (tag, List.map go parts)
     | Product parts -> P (List.map go parts)
     | Part (whole, i) -> ( match go whole with P parts -> List.nth parts i | _ -> Open)
@@ -96,7 +101,8 @@ let rec value t locals (e : expr) =
     | Negative a -> ( match go a with N n -> arithmetic Sub (N 0L) (N n) | F x -> F (-.x) | _ -> Open)
     | ToFloat a -> ( match go a with N n -> F (Int64.to_float n) | _ -> Open)
     | Call ({ e = Global (id, _); _ }, arguments) -> (
-        let f = Hashtbl.find t.functions id in
+        let f = t.find id in
+        t.looked f.at.file;
         match (id, List.map go arguments, f.body) with
         | "Array.length", [ A items ], _ -> N (Int64.of_int (List.length items))
         | "String.byteLength", [ S s ], _ -> N (Int64.of_int (String.length s))
@@ -117,10 +123,10 @@ let rec text ty value =
       if List.mem None all then None else Some ("[" ^ String.concat ", " (List.map Option.get all) ^ "]")
   | _ -> None
 
-(* `own`: the functions of the program. Gives the mistakes. *)
-let check functions all_constants own constants tests =
+(* `own`: the functions of one file, with its constants and tests. Gives the mistakes. *)
+let check ~find ~looked all_constants own constants tests =
   let found = ref [] in
-  let look_at constants = { functions; constants; steps = 1000 } in
+  let look_at constants = { find; looked; constants; steps = 1000 } in
   let call pos f types arguments =
     let locals = opened f (List.map (value (look_at None) []) arguments) in
     let vars = List.combine f.types types in
@@ -141,14 +147,14 @@ let check functions all_constants own constants tests =
         | B false -> go no
         | _ -> go yes; go no)
     | Call ({ e = Global (id, types); _ }, arguments) ->
-        let f : func = Hashtbl.find functions id in
+        let f : func = find id in
         if f.requires <> [] then call e.pos f types arguments;
         List.iter go arguments
     | _ -> List.iter go (children e)
   in
   List.iter
     (fun id ->
-      let f = Hashtbl.find functions id in
+      let f = find id in
       List.iter go (conditions f @ Option.to_list f.body))
     own;
   List.iter go constants;

@@ -1,5 +1,5 @@
 (executables
- (names suite random_programs evaluate compare_tokens affected)
+ (names suite random_programs evaluate compare_tokens affected kept_same)
  (libraries tessera unix str))
 
 ; Two rules, so that they run at the same time. Every program that they start inherits the limits: about 1 GB of memory beside
@@ -39,3 +39,14 @@
    TESSERA_BACKEND
    ../backend/target/release
    (system "ulimit -v 2097152 && ulimit -t 5 && exec ./random_programs.exe 1 60"))))
+
+; What is kept of large programs, against a run without: ./check kept with few rounds.
+(rule
+ (alias runtest)
+ (deps
+  kept_same.exe
+  (glob_files kept/*.tes)
+  (source_tree files)
+  (glob_files_rec ../programs/**.tes))
+ (action
+  (system "ulimit -v 2097152 && ulimit -t 5 && exec ./kept_same.exe 1 ${TESSERA_TEST_ALL:+2}60")))

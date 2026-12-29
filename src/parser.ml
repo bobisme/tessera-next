@@ -13,6 +13,7 @@ type parser = {
   mutable from : int; (* the token that starts the present line of a block is visible all the same *)
   mutable inside : bool; (* of a bracket, however many blocks further in *)
   mutable results : (string * pos * typ) list option; (* the names in the type of a result, while it is read *)
+  mutable arrow : int; (* the token ← of the last function *)
   library : bool;
   modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
 }
@@ -27,8 +28,8 @@ let advance p = if p.i < Array.length p.tokens - 1 then p.i <- p.i + 1
 let found p = if hidden p (raw p) then "the end of the line" else describe (raw p).token
 let fail p expected = error (pos p) "expected %s, found %s" expected (found p)
 
-let is p sign = peek p = SIGN sign
-let is_word p word = peek p = WORD word
+let is p sign = match peek p with SIGN other -> String.equal sign other | _ -> false
+let is_word p word = match peek p with WORD other -> String.equal word other | _ -> false
 let accept p sign = is p sign && (advance p; true)
 let expect p sign = if not (accept p sign) then fail p sign
 let expect_word p word = if is_word p word then advance p else fail p word
@@ -103,7 +104,7 @@ let lines_of p read =
   let column = first.at.col in
   let rec go items =
     let next = raw p in
-    if next.token <> END && next.first && next.at.col = column && not (items <> [] && ends_blocks p) then
+    if next.first && next.at.col = column && next.token <> END && not (items <> [] && ends_blocks p) then
       let item = within p column p.i read in
       let after = raw p in
       (* Directly in a bracket, an else or a then may follow too. *)
@@ -857,6 +858,7 @@ let rec definition ?(pub = false) p =
 and func p ~pub at name =
   let params, result, names = signature p in
   let where, uses, promises = clauses p names in
+  p.arrow <- p.i;
   expect p "←";
   Function { name; params; result; where; uses; promises; body = block p; pub; pos = at }
 
@@ -870,16 +872,21 @@ let used_modules tokens =
   in
   List.concat (List.mapi at (Array.to_list tokens))
 
-let program ?(library = false) file text =
+(* Each definition with its tokens; of a function only those in front of the ←. *)
+let parts ?(library = false) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; library; modules = (if library then modules else used_modules tokens) } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; arrow = 0; library; modules = (if library then modules else used_modules tokens) } in
   let rec go found =
     if (raw p).token = END then List.rev found
     else if (raw p).at.col > 1 && (raw p).token = LOWER "requires" then error (pos p) "'requires' below a type is not built yet"
     else if (raw p).at.col > 1 then error (pos p) "a definition starts in the first column"
     else
-      let one = within p 1 p.i (fun () -> definition p) in
+      let from = p.i in
+      let one = within p 1 from (fun () -> definition p) in
       if not ((raw p).token = END || (raw p).first) then fail p "the end of the line";
-      go (one :: found)
+      let until = match one with Function _ -> p.arrow | _ -> p.i in
+      go ((one, Array.sub tokens from (until - from)) :: found)
   in
   go []
+
+let program ?library file text = List.map fst (parts ?library file text)

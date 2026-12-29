@@ -1,0 +1,18 @@
+use self.base (Pair, step)
+
+pub type Kind ← Small | Large(Pair I64)
+
+pub kind(n: I64) → Kind ← if n < step then Small else Large(⟨one: n, two: n + step⟩)
+pub sum2(pair: Pair I64) → I64 ← pair.one + pair.two
+pub lowest: I64 ← abs(0 - 1)
+pub above(n: I64) → I64
+  requires lowest ≤ n
+  ← n
+pub type Mark ← ⟨n: I64⟩
+pub mark: Mark ← ⟨n: 1⟩
+markText(one: Mark) → String ← f"mark {one.n}"
+type Own ← ⟨a: I64, b: String⟩
+own(n: I64) → Own ← ⟨a: n, b: "x"⟩
+
+test "own"
+  assert own(1).a = 1 ∧ own(2).b = "x"

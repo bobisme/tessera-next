@@ -4,7 +4,6 @@ open Types
 open Syntax
 open Scope
 open Type_names
-open Effects
 open Definitions
 open Declarations
 module T = Typed
@@ -34,7 +33,7 @@ let check_library text =
   let library = Parser.program ~library:true "library" text in
   declare world world.library ~library:true library;
   List.iter (fun d -> hints := 0; ignore (define world world.library functions ~library:true d)) library;
-  (match check_effects functions (uses_of world ~library:true library) [] [] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
+  (match Effects.check_effects functions [ Effects.summary functions (uses_of world ~library:true library) [] [] ] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (match Unused.take () with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (world, functions)
 
@@ -43,17 +42,32 @@ let library = lazy (check_library Prelude_text.text)
 (* Another one only in test/affected.ml. *)
 let library_now = ref library
 
-(* One file: report for report.tes, or "" for the one that the compiler was given. *)
-type source = { name : string; definitions : definition list }
+type source = {
+  name : string; (* report for report.tes, or "" for the one that the compiler was given *)
+  path : string;
+  text : string; (* its digest *)
+  uses : string list; (* files of the program *)
+  definitions : definition list Lazy.t;
+  outline : definition list Lazy.t; (* the same without bodies and tests, for `declare` *)
+  key : string option Lazy.t; (* of what is kept; None: nothing is *)
+}
 
-(* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
-   mistakes, one for each definition. *)
-let program ?(helpers = false) ~file sources =
-  let checked, functions = Lazy.force !library_now in
-  Hashtbl.reset Unused.notes;
+(* A program of one file, of which nothing is kept. *)
+let single path definitions =
+  { name = ""; path; text = ""; uses = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; key = Lazy.from_val None }
+
+(* What is known of one file without mistakes: kept from another time, or found out now. *)
+type known = { source : source; mutable facts : Kept.facts; rest : Kept.rest Lazy.t; mutable changed : bool (* since it was kept *); fresh : bool }
+
+(* The number of the first local of each file: more than the library has. *)
+let first_local = 100_000
+
+(* `reuse`: also what is kept. `whole`: with the functions and tests of files that are the same as before. *)
+let check ~reuse ~whole ~helpers ~file sources =
+  let checked, library_functions = Lazy.force !library_now in
   ignore (Unused.take ());
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
-  let functions = Hashtbl.copy functions in
+  let functions = Hashtbl.copy library_functions in
   let shared =
     {
       table = Hashtbl.copy checked.table;
@@ -72,55 +86,148 @@ let program ?(helpers = false) ~file sources =
   in
   let mistakes = ref [] in
   let note (pos, message) = if not (List.mem (pos, message) !mistakes) then mistakes := (pos, message) :: !mistakes in
+  (* ---- what is kept ---- *)
+  let known = Hashtbl.create 64 in
+  let reused source =
+    let use key =
+      Option.iter
+        (fun (facts : Kept.facts) ->
+          List.iter (fun (name, declared) -> Hashtbl.replace shared.table name declared) facts.types;
+          List.iter (fun (name, value) -> Hashtbl.replace shared.done_constants name value) facts.constants;
+          Hashtbl.replace known source.name { source; facts; rest = lazy (Kept.read_rest key); changed = false; fresh = false })
+        (Kept.read_facts key)
+    in
+    if reuse then Option.iter use (Lazy.force source.key)
+  in
+  List.iter reused sources;
+  (* The names of a file that is the same as before matter only if one that is not uses it, also through others. *)
+  let needed = Hashtbl.create 64 in
+  let is_fresh source = not (Hashtbl.mem known source.name) in
+  List.iter (fun source -> if is_fresh source || Hashtbl.mem needed source.name then List.iter (fun other -> Hashtbl.replace needed other ()) source.uses) (List.rev sources);
+  (* ---- the names of all files, then their bodies ---- *)
   let others = Hashtbl.create 16 in
   let failed = Hashtbl.create 4 in
-  let one source =
-    let world =
-      { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4 }
+  let declared source =
+    let fresh = is_fresh source in
+    if not (fresh || Hashtbl.mem needed source.name) then None
+    else
+      let world =
+        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4 }
+      in
+      let definitions = Lazy.force (if fresh then source.definitions else source.outline) in
+      made_kinds := [];
+      (* Nothing is known of what a file with a mistake in its names offers, so nothing is said about those that use it. *)
+      let sure = not (List.exists (Hashtbl.mem failed) source.uses) in
+      match if sure then declare ~others world world.program ~library:false definitions with
+      | () when sure ->
+          Hashtbl.replace others source.name world;
+          if fresh then Some (source, world, definitions, !made_kinds) else None
+      | () ->
+          Hashtbl.replace failed source.name ();
+          None
+      | exception Mistake (pos, message) ->
+          Hashtbl.replace failed source.name ();
+          note (pos, message);
+          None
+  in
+  let define_file (source, world, definitions, kinds) =
+    (* Each file starts anew with the numbers of locals, so that nothing in it depends on other files. *)
+    local_count := first_local;
+    Hashtbl.reset Unused.notes;
+    made_kinds := kinds;
+    let own = Hashtbl.create 64 and good = ref true in
+    let failed found =
+      good := false;
+      note found;
+      []
     in
-    let on_failed = function Use { path = [ "self"; m ]; _ } -> Hashtbl.mem failed m | _ -> false in
-    (* Nothing is known of what a file with a mistake in its names offers, so nothing is said about those that use it. *)
-    let known = not (List.exists on_failed source.definitions) in
-    match if known then declare ~others world world.program ~library:false source.definitions with
-    | () when known ->
-        Hashtbl.replace others source.name world;
-        Some (world, source.definitions)
-    | () ->
-        Hashtbl.replace failed source.name ();
-        None
-    | exception Mistake (pos, message) ->
-        Hashtbl.replace failed source.name ();
-        note (pos, message);
-        None
+    let one d =
+      hints := 0;
+      match define world world.program own ~library:false d with
+      | tests ->
+          List.iter (fun found -> ignore (failed found)) (Unused.take ());
+          tests
+      | exception Mistake (pos, message) ->
+          world.open_constants := [];
+          failed (pos, message)
+      | exception Too_many_hints pos ->
+          world.open_constants := [];
+          trying := false;
+          undo := [];
+          failed (pos, "too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own")
+    in
+    let tests = List.concat_map one definitions in
+    (source, own, uses_of world ~library:false definitions, tests, !made_kinds, !good)
   in
-  let all = List.filter_map one sources in
-  let tests =
-    List.concat_map
-      (fun (world, definitions) ->
-        List.concat_map
-          (fun d ->
-            let failed pos message =
-              world.open_constants := [];
-              note (pos, message);
-              []
-            in
-            hints := 0;
-            match define world world.program functions ~library:false d with
-            | tests ->
-                List.iter note (Unused.take ());
-                tests
-            | exception Mistake (pos, message) -> failed pos message
-            | exception Too_many_hints pos ->
-                trying := false;
-                undo := [];
-                failed pos "too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own")
-          definitions)
-      all
+  let defined = List.map define_file (List.filter_map declared sources) in
+  (* ---- what is known of the new ones ---- *)
+  (* Of each file, by the name of the file in front of a name. *)
+  let by_file table of_library =
+    let all = Hashtbl.create 64 in
+    let add name value =
+      if not (Hashtbl.mem of_library name || is_kinds name) then
+        let own = fst (split_file name) in
+        Hashtbl.replace all own ((name, value) :: Option.value ~default:[] (Hashtbl.find_opt all own))
+    in
+    if defined <> [] then Hashtbl.iter add table;
+    fun name -> Option.value ~default:[] (Hashtbl.find_opt all name)
   in
+  let types = by_file shared.table checked.table and constants = by_file shared.done_constants checked.done_constants in
+  List.iter
+    (fun (source, own, uses, tests, kinds, good) ->
+      if good then
+        let constants = constants source.name in
+        let effects = Effects.summary ~library:library_functions own uses constants tests in
+        let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; promises = None } in
+        let rest = Lazy.from_val { Kept.functions = List.of_seq (Hashtbl.to_seq_values own); tests } in
+        Hashtbl.replace known source.name { source; facts; rest; changed = true; fresh = true })
+    defined;
+  let all = List.filter_map (fun source -> Hashtbl.find_opt known source.name) sources in
+  (* ---- what only all files together show ---- *)
+  let add one = List.iter (fun (f : T.func) -> Hashtbl.replace functions f.id f) (Lazy.force one.rest).functions in
   if !mistakes = [] then (
-    let uses = List.concat_map (fun (world, definitions) -> uses_of world ~library:false definitions) all in
-    let constants = List.of_seq (Hashtbl.to_seq shared.done_constants) in
-    let broken = Promises.check functions shared.done_constants (List.map fst uses) (List.map snd constants) tests in
-    mistakes := List.rev (List.sort compare (check_effects functions uses constants tests @ broken)));
+    List.iter (fun one -> if whole || one.fresh then add one) all;
+    let find id =
+      match Hashtbl.find_opt functions id with
+      | Some f -> f
+      | None ->
+          add (Hashtbl.find known (fst (split_file id)));
+          Hashtbl.find functions id
+    in
+    let texts = Hashtbl.create 64 in
+    List.iter (fun source -> Hashtbl.replace texts source.path source.text) sources;
+    let is_same (path, text) = Hashtbl.find_opt texts path = Some text in
+    let promises one =
+      match one.facts.promises with
+      | Some looked when List.for_all is_same looked -> []
+      | _ ->
+          let looked = Hashtbl.create 8 in
+          let look path = if path <> "library" && path <> one.source.path then Hashtbl.replace looked path () in
+          let { Kept.effects; constants; _ } = one.facts in
+          let own = List.filter_map (fun (f : Effects.one) -> Option.map (fun _ -> f.id) f.written) effects.functions in
+          let broken = Promises.check ~find ~looked:look shared.done_constants own (List.map snd constants) (Lazy.force one.rest).tests in
+          if broken = [] then (
+            one.facts <- { one.facts with promises = Some (List.map (fun path -> (path, Hashtbl.find texts path)) (List.of_seq (Hashtbl.to_seq_keys looked))) };
+            one.changed <- true);
+          broken
+    in
+    let broken = List.concat_map promises all in
+    mistakes := List.rev (List.sort compare (Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken)));
+  (* Each file without mistakes is kept, also if there are some in others. *)
+  let save one key =
+    if one.fresh then Kept.save_rest key (Lazy.force one.rest);
+    if one.changed then Kept.save_facts key one.facts
+  in
+  List.iter (fun one -> Option.iter (save one) (Lazy.force one.source.key)) all;
   if !mistakes <> [] then Error (List.rev !mistakes)
-  else Ok { T.types = shared.table; functions; constants = shared.done_constants; tests; file }
+  else
+    let tests = List.concat_map (fun one -> if whole || one.fresh then (Lazy.force one.rest).tests else []) all in
+    Ok { T.types = shared.table; functions; constants = shared.done_constants; tests; file }
+
+(* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
+   mistakes, one for each definition. Not `whole`: only whether there are mistakes; the program lacks what is the same as before. *)
+let program ?(helpers = false) ?(whole = true) ~file sources =
+  let check reuse = check ~reuse ~whole ~helpers ~file sources in
+  let found = try check true with Kept.Lost -> check false in
+  Kept.finish ();
+  found

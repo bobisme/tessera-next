@@ -1,0 +1,30 @@
+use self.base
+pub use self.base (Money, twice, Level)
+
+pub type Item ← ⟨name: String, price: Money, level: Level⟩
+pub type Failure ← TooBig | Odd(I64)
+
+pub item(name: String, cents: I64) → Item ← ⟨name, price: ⟨cents⟩, level: if base.isBig(cents) then High else Low⟩
+pub start ← base.first([1, 2, 3], base.twice(1))
+pub settings: base.Settings ← ⟨name: "a", ..⟩
+pub half ← twice(base.limit)
+pub some ← base.first(base.none, 1)
+
+pub never(xs: Array I64) → Array I64 ← if base.isNever(1) then base.first(xs, 0 - 1) else base.first(xs, base.step)
+
+pub check(text: String) → Result I64 (Failure | base.Problem | NumberError) ←
+  n ← base.read(text)?
+  if n > base.least then Err(TooBig)
+  else if remainder(n, 2) = 1 then Err(Odd(n))
+  else Ok(n)
+
+pub size(path: String) → Result I64 IOError
+  uses fs.read
+  ←
+  text ← base.load(path)?
+  Ok(length(text))
+
+total(items: Array Item) → I64 ← sum(map(items, one ↦ one.price.cents))
+
+test total
+  "two": [item("a", 1), item("b", 2)] ⇒ 3
