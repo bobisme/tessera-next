@@ -1,0 +1,162 @@
+(* Does a value fit the type that is wanted? If not, the message says how to repair it. Where one of several kinds of errors is
+   wanted, the value becomes one. How the type of an expression is found stands in expressions.ml. *)
+
+open Types
+open Syntax
+open Scope
+module T = Typed
+
+(* What the function or lambda returns that is being checked: a message offers ? only where it helps. *)
+let returns_now : ty option ref = ref None
+
+(* I64 for an Option I64 or a Result I64 e. *)
+let inside ty = match look ty with Con ("Option", [ good ]) | Con ("Result", [ good; _ ]) -> Some good | _ -> None
+
+let is_result ty = match look ty with Con ("Result", _) -> true | _ -> false
+
+(* How to get at the value in an Option or a Result, at this place. *)
+let take_out ty =
+  let returns = match !returns_now with Some returns -> look returns | None -> unit in
+  let accepts bad = function
+    | Con (all, []) when is_kinds all -> List.mem (show ~exact:true bad) (String.split_on_char '|' (String.sub all 1 (String.length all - 2)) |> List.map String.trim)
+    | other -> show ~exact:true other = show ~exact:true bad
+  in
+  let last =
+    match (look ty, returns) with
+    | Con ("Result", [ _; bad ]), Con ("Result", [ _; other ]) when accepts bad (look other) -> " or match, or write ? behind it to return the error"
+    | _, Con ("Result", _) -> ", match or okOr(…, error)?"
+    | _ -> " or match"
+  in
+  "take the value out with getOr(…, other)" ^ last
+
+let is_unknown ty = match look ty with Unknown _ -> true | _ -> false
+
+let mismatch pos want got =
+  let exact ty = with_file (show ~exact:true ty) in
+  if show want = show got && exact want <> exact got then
+    error pos "expected %s, got %s; types of two files, with the same name" (exact want) (exact got);
+  let hint =
+    match (look want, look got) with
+    | _ when show want = show got -> "; one of them is the type of this name in the library, the other one that of this program"
+    | Con ("F64", _), Con ("I64", _) -> "; write F64.from(...)"
+    | Con ("I64", _), Con ("F64", _) -> "; choose round, floor, ceiling or truncate"
+    | Con ("Option", _), Con ("Result", _) -> "; write toOption(…)"
+    | Con ("Result", _), Con ("Option", _) -> "; write okOr(…, error)"
+    | Con ("Array", [ good ]), Con ("Array", [ item ]) when inside item <> None && inside good = None ->
+        if is_result item then "; tryMap in place of map gives one Result for all of them" else "; filterMap in place of map leaves out each None"
+    | Con (name, _), Con (other, _) when name = other -> ""
+    | _ when inside got <> None -> "; " ^ take_out got
+    | Con (("Option" | "Result") as name, good :: _), got when show good = show got || is_unknown good ->
+        Printf.sprintf "; write %s(…)" (if name = "Option" then "Some" else "Ok")
+    | _ -> ""
+  in
+  error pos "expected %s, got %s%s" (show want) (show got) hint
+
+(* This value is an Option or a Result, but what is in it was needed. *)
+let need_inside (value : T.expr) = Option.iter (fun good -> mismatch value.pos good value.ty) (inside value.ty)
+
+let expect pos want got = if not (unify want got) then mismatch pos want got
+
+let demand env pos group ty why =
+  later env (fun () ->
+      if not (belongs env.world.table env.given group ty) then
+        match look ty with
+        | Var name -> error pos "%s needs 'where %s %s' in the signature" why group name
+        | _ -> error pos "%s does not work for %s" why (show ty))
+
+let make (e : expr) ty d = { T.e = d; ty; pos = e.pos }
+
+(* What `e` becomes, if its type is the wanted one. *)
+let is (e : expr) want ty d =
+  expect e.pos want ty;
+  make e ty d
+
+let in_function returns work =
+  let outer = !returns_now in
+  returns_now := returns;
+  Fun.protect ~finally:(fun () -> returns_now := outer) work
+
+(* Values that say little about their own type, so that the others go first. *)
+let waits (e : expr) want =
+  match (e.e, look want) with
+  | Record (None, _), want -> is_unknown want
+  | Lambda _, Fun (params, _) -> List.exists is_unknown params
+  | Lambda _, _ -> true
+  | Name name, Fun (first :: _, _) -> is_unknown first && not (is_upper_name name)
+  | _ -> false
+
+(* A value whose type an earlier one says. If only the earlier one is an Option or a Result, that is the mistake. *)
+let after env (earlier : T.expr option) want (e : expr) =
+  match earlier with
+  | Some earlier when inside earlier.ty <> None -> (
+      match attempt env (fun () -> expr env want e) with
+      | Ok value -> value
+      | Error (pos, message) ->
+          (match attempt env (fun () -> expr env (fresh ()) e) with Ok value when inside value.ty = None -> need_inside earlier | _ -> ());
+          error pos "%s" message)
+  | _ -> expr env want e
+
+(* ---- several kinds of errors ---- *)
+
+(* The kinds of errors in this type, if it has several. *)
+let kinds_in env ty =
+  match look ty with
+  | Con (name, []) when is_kinds name -> (
+      match shape env.world.table name [] with Cases cases -> List.map (fun (_, parts) -> List.hd parts) cases | _ -> [])
+  | _ -> []
+
+let rec has_kinds env ty =
+  kinds_in env ty <> [] || match look ty with Con (_, parts) | Tuple parts -> List.exists (has_kinds env) parts | _ -> false
+
+(* The place of a type in a list of types without unknown parts. *)
+let place_of ty all = List.find_index (fun other -> show ~exact:true other = show ~exact:true ty) all
+
+(* Ok(...) or Err(...) of the library: what stands in it is looked at by itself. *)
+let is_outcome env (e : expr) =
+  match e.e with
+  | Call ({ e = Name (("Ok" | "Err") as name); pos }, _) -> (find_case env pos name).type_name = "Result"
+  | _ -> false
+
+(* This error as one of several kinds. *)
+let into_kinds env pos want (value : T.expr) =
+  let all = kinds_in env want in
+  let case tag inner = { T.e = T.Case (tag, [ inner ]); ty = want; pos } in
+  match kinds_in env value.ty with
+  | _ when look value.ty = look want -> value
+  | [] when is_unknown value.ty ->
+      expect pos want value.ty;
+      value
+  | [] -> (
+      match place_of value.ty all with
+      | Some tag -> case tag value
+      | None -> (
+          (* Its own parameters may be open: None of an Option I64. *)
+          let head ty = match look ty with Con (name, _) -> name | _ -> "" in
+          match List.find_index (fun kind -> head kind <> "" && head kind = head value.ty && unify kind value.ty) all with
+          | Some tag -> case tag value
+          | None -> mismatch pos want value.ty))
+  | some ->
+      let arm i kind =
+        let own = rename "error" in
+        let tag = match place_of kind all with Some tag -> tag | None -> mismatch pos want value.ty in
+        let pattern = { T.p = T.PCase (i, [ { T.p = T.PName own; pty = kind } ]); pty = value.ty } in
+        { T.pattern; guard = None; body = case tag { T.e = T.Local own; ty = kind; pos } }
+      in
+      { T.e = T.Match (value, List.mapi arm some); ty = want; pos }
+
+(* The same for the error of a Result; and whether anything had to be done. `hand_on`: what becomes of both cases. *)
+let result_into_kinds ?hand_on env pos good bad (value : T.expr) =
+  let from = match look value.ty with Con ("Result", [ _; from ]) -> from | _ -> mismatch pos (result good bad) value.ty in
+  if is_unknown from || look from = look bad then (
+    expect pos (result good bad) value.ty;
+    (value, false))
+  else
+    let () = expect pos (result good from) value.ty in
+    let own = rename "value" and error = rename "error" in
+    let local name ty = { T.e = T.Local name; ty; pos } in
+    let arm tag name ty body = { T.pattern = { T.p = T.PCase (tag, [ { T.p = T.PName name; pty = ty } ]); pty = value.ty }; guard = None; body } in
+    let all = result good bad in
+    let failed = { T.e = T.Case (1, [ into_kinds env pos bad (local error from) ]); ty = all; pos } in
+    let ok = match hand_on with Some _ -> local own good | None -> { T.e = T.Case (0, [ local own good ]); ty = all; pos } in
+    let failed = match hand_on with Some _ -> { T.e = T.Try failed; ty = good; pos } | None -> failed in
+    ({ T.e = T.Match (value, [ arm 0 own good ok; arm 1 error from failed ]); ty = (if hand_on = None then all else good); pos }, true)

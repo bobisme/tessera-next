@@ -1,0 +1,4 @@
+== a pattern is looked for in the first kind only
+src/patterns.ml
+--     match List.find_index fits (kinds_in env ty) with
+++     match Option.map (fun _ -> 0) (List.find_index fits (kinds_in env ty)) with

@@ -1,0 +1,4 @@
+== the order of the kinds matters
+src/type_names.ml
+--   let cases = List.sort compare (List.map (fun one -> (exact one, [ snd one ])) all) in
+++   let cases = List.map (fun one -> (exact one, [ snd one ])) all in

@@ -1,0 +1,4 @@
+== an error of several kinds as the first argument of one's own function
+src/calls.ml
+--   | Con (a, _), Con (b, _) -> not (List.mem_assoc a basic || List.mem_assoc b basic)
+++   | Con (a, _), Con (b, _) -> not (List.mem_assoc a basic || List.mem_assoc b basic || is_kinds a)

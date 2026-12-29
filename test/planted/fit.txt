@@ -1,0 +1,4 @@
+== an error keeps its number when it goes into more kinds
+src/fit.ml
+--         let tag = match place_of kind all with Some tag -> tag | None -> mismatch pos want value.ty in
+++         let tag = match place_of kind all with Some _ -> i | None -> mismatch pos want value.ty in

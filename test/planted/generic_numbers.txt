@@ -4,11 +4,11 @@ src/lower.ml
 ++   | Int n -> C.Int (if e.ty = f64 then Int64.bits_of_float (Int64.to_float n) else n)
 
 == a number may be of any type without Num
-src/check.ml
+src/expressions.ml
 --       | Var name when not (List.mem ("Num", name) env.given) ->
 ++       | Var name when env.given = [] ->
 
 == every number is there for any type of number
-src/check.ml
+src/expressions.ml
 --       | Var name when n <> 0L && n <> 1L ->
 ++       | Var name when n < 0L ->

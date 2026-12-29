@@ -14,61 +14,61 @@ src/files.ml
 ++     let other_path = ignore folder; other ^ ending in
 
 == other files see what has no pub, if it is imported by its name
-src/check.ml
+src/declarations.ml
 --         need_pub other pos "value" name;
 --         import "value" name pos;
 ++         import "value" name pos;
 
 == other files see a constant without pub
-src/check.ml
+src/declarations.ml
 --           hide "value" pub name;
 --           Hashtbl.replace names.constants name (own_id world name);
 ++           hide "value" (pub || true) name;
 ++           Hashtbl.replace names.constants name (own_id world name);
 
 == what a file imports is there for others, without pub use
-src/check.ml
+src/declarations.ml
 --       once what name pos;
 --       hide what pub name
 ++       once what name pos;
 ++       ignore pub
 
 == a type without pub in the signature of something with pub
-src/check.ml
---           is_open pub pos name (Fun (ptypes, result));
-++           is_open pub pos name (Fun (ptypes, unit));
+src/declarations.ml
+--           is_open pub pos name (Fun (s.ptypes, s.result));
+++           is_open pub pos name (Fun (s.ptypes, unit));
 
 == a type without pub among several kinds of errors
-src/check.ml
+src/type_names.ml
 --       match if is_kinds name then shape world.table name [] else Basic with
 ++       match if is_kinds name && parts <> [] then shape world.table name [] else Basic with
 
 == functions of two files with the same name are one
-src/check.ml
---           Hashtbl.replace names.functions (if library then id else name) { id; tparams; ptypes; result; where }
-++           Hashtbl.replace names.functions (if library then id else name) { id = (if name = "show" then name else id); tparams; ptypes; result; where }
+src/declarations.ml
+--           Hashtbl.replace names.functions (if library then s.id else name) s
+++           Hashtbl.replace names.functions (if library then s.id else name) { s with id = (if name = "show" then name else s.id) }
 
 == constants of two files with the same name are one
-src/check.ml
+src/declarations.ml
 --           Hashtbl.replace names.constants name (own_id world name);
 --           Hashtbl.replace world.sources (own_id world name) (annotation, value, pos, world)
 ++           Hashtbl.replace names.constants name name;
 ++           Hashtbl.replace world.sources name (annotation, value, pos, world)
 
 == a constant of another file is worked out with the names of this one
-src/check.ml
---         let env = { env with world; locals = []; given = []; returns = None; later = ref [] } in
-++         ignore world;
-++         let env = { env with locals = []; given = []; returns = None; later = ref [] } in
+src/calls.ml
+--       let env = { env with world; locals = []; given = []; returns = None; later = ref [] } in
+++       ignore world;
+++       let env = { env with locals = []; given = []; returns = None; later = ref [] } in
 
 == a second name for a type is read with the names of the wrong file
-src/check.ml
+src/type_names.ml
 --           substitute (List.combine params parts) (resolve_at place ~library target)
 ++           ignore place;
 ++           substitute (List.combine params parts) (resolve_at world ~library target)
 
 == an imported type comes without its cases
-src/check.ml
+src/declarations.ml
 --         let mine case (c : case) found = if Some c.type_name = key then (case, c) :: found else found in
 ++         let mine case (c : case) found = if Some c.type_name = key && c.tag = 0 then (case, c) :: found else found in
 
@@ -83,7 +83,7 @@ src/syntax.ml
 ++   else Printf.sprintf "line %d: " pos.line
 
 == a test does not say in which file
-src/check.ml
+src/definitions.ml
 --   | BlockTest { name; body; _ } -> [ T.Block { name = quoted name ^ in_file world; body = statements env body } ]
 ++   | BlockTest { name; body; _ } -> [ T.Block { name = quoted name; body = statements env body } ]
 
@@ -93,15 +93,15 @@ src/check.ml
 ++     let uses = List.concat_map (fun (world, definitions) -> if world.file = "" then uses_of world ~library:false definitions else []) all in
 
 == a record without a hint can have a type that this file cannot name
-src/check.ml
+src/scope.ml
 --   if env.in_library || env.world.helpers then List.of_seq
 ++   if true then List.of_seq
 
 == a second name lets a type without pub out
-src/check.ml
+src/declarations.ml
 --       | Alias { name; target; pub = true; pos; _ } -> must_be_open pos name (closed_behind world [] target)
 
 == a second name behind a second name is not looked at
-src/check.ml
+src/type_names.ml
 --           match closed_behind home ((home.file, own) :: seen) target with Some hidden -> Some hidden | None -> all parts)
 ++           match closed_behind home ((home.file, own) :: seen) { target with t = TTuple [] } with Some hidden -> Some hidden | None -> all parts)

@@ -1,0 +1,14 @@
+== a module works without use
+src/scope.ml
+--   | m, _ when library || Hashtbl.mem world.used m -> ()
+++   | m, _ when library || Hashtbl.mem world.used m || List.mem m modules -> ()
+
+== a type of the library cannot grow
+src/scope.ml
+--   (not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ])
+++   (not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result"; "IOError" ])
+
+== a value with the name of a module is not seen
+src/scope.ml
+--   && (env.in_library || not (List.mem_assoc m env.locals ||
+++   && (env.in_library || not (

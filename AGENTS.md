@@ -72,7 +72,17 @@ where it matters (`bn-38j`).
 |---|---|
 | `src/lexer.ml`, `parser.ml`, `syntax.ml` | text to a syntax tree |
 | `files.ml` | finds the files of a program, from `use self.report` |
-| `check.ml`, `types.ml`, `cover.ml`, `typed.ml` | names, types, does a `match` cover everything |
+| `types.ml`, `typed.ml` | what a type is, `unify`, trials that can be undone; the checked program |
+| `scope.ml` | what a place can see: names of the library, of other files, locals |
+| `type_names.ml` | types as they are written; may something with `pub` show this type |
+| `fit.ml` | does a value fit the wanted type, how to repair it if not, several kinds of errors |
+| `patterns.ml`, `cover.ml` | patterns and their names; does a `match` cover everything |
+| `calls.ml` | which function a name means, arguments, constants |
+| `operators.ml`, `records.ml` | arithmetic, comparisons, `∈`; records and their fields |
+| `expressions.ml` | all other expressions. The files in front of it call it through `expr` in `scope.ml` |
+| `effects.ml` | does `uses` say what a function does |
+| `definitions.ml`, `declarations.ml` | signatures, bodies, tests; `use` and types, all names of a file |
+| `check.ml` | the library and the files of a program, one after the other; all mistakes |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |
 | `memory.ml` | who holds what, when it is freed or used again |
 | `clif.ml`, `build.ml` | to Cranelift's text form, object file, linking |

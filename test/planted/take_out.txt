@@ -1,24 +1,24 @@
 == a number behind an Option is blamed
-src/check.ml
+src/fit.ml
 --   | Some earlier when inside earlier.ty <> None -> (
 ++   | Some earlier when inside earlier.ty <> None && e.pos.line < 0 -> (
 
 == a message in a lambda offers the ? of the function around it
-src/check.ml
+src/expressions.ml
 --       let body = in_function (Some result) (fun () ->
 ++       let body = in_function !returns_now (fun () ->
 
 == ? is offered for every error
-src/check.ml
+src/fit.ml
 --     | other -> show ~exact:true other = show ~exact:true bad
 ++     | _ -> true
 
 == ? is not offered for one of several kinds of errors
-src/check.ml
+src/fit.ml
 --     | Con (all, []) when is_kinds all ->
 ++     | Con (all, []) when is_kinds all && all = "" ->
 
 == an Option in front of the function of the library
-src/check.ml
+src/calls.ml
 --               (match inside first.ty with Some good when of_library env name good <> None -> need_inside first | _ -> ());
 ++               ();

@@ -1,0 +1,284 @@
+(* Names of values, and calls: which function is meant, its arguments, constants. What a name says without any types stands in
+   scope.ml, the definitions of functions in definitions.ml. *)
+
+open Types
+open Syntax
+open Scope
+open Type_names
+open Fit
+module T = Typed
+
+(* ---- constants ---- *)
+
+(* Its type is worked out when somebody asks for the first time, with the names of the file where it stands. *)
+let constant_value env name =
+  match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find env.world.sources name) with
+  | Some value, _ -> value
+  | None, (annotation, source, pos, world) ->
+      if List.mem name !(world.open_constants) then error pos "the constant %s needs its own value" (plain name);
+      world.open_constants := name :: !(world.open_constants);
+      let env = { env with world; locals = []; given = []; returns = None; later = ref [] } in
+      let ty = match annotation with Some typ -> resolve_in env typ | None -> fresh () in
+      let value = in_function None (fun () -> expr env ty source) in
+      finish env;
+      world.open_constants := List.tl !(world.open_constants);
+      Hashtbl.replace world.done_constants name value;
+      let set = function Some value -> Hashtbl.replace world.done_constants name value | None -> Hashtbl.remove world.done_constants name in
+      on_undo (swap_with (fun () -> Hashtbl.find_opt world.done_constants name) set None);
+      value
+
+(* The constant that has this name here. *)
+let constant env name =
+  if env.in_library then None
+  else
+    let use key = let value = constant_value env key in { value with T.e = T.Constant key } in
+    Option.map use (Hashtbl.find_opt env.world.program.constants name)
+
+(* ---- functions and constants of a module ---- *)
+
+let module_function env pos m name =
+  match Hashtbl.find_opt env.world.files m with
+  | Some other ->
+      need_pub other pos "value" name;
+      Hashtbl.find other.program.functions name
+  | None -> (
+      let full = m ^ "." ^ name in
+      need_use env.world ~library:env.in_library pos full;
+      match library_function env full with
+      | Some f -> f
+      | None -> error pos "there is no %s, or it is not built yet" full)
+
+(* report.limit *)
+let module_constant env pos m name =
+  match Hashtbl.find_opt env.world.files m with
+  | Some other when Hashtbl.mem other.program.constants name ->
+      need_pub other pos "value" name;
+      constant { env with world = other } name
+  | _ -> None
+
+(* ---- the arguments of a function that is known ---- *)
+
+let open_signature env pos (f : signature) =
+  let vars = instantiate f.tparams in
+  List.iter (fun (group, var) -> demand env pos group (List.assoc var vars) (short ~file:env.world.file f.id)) f.where;
+  let global = T.Global (f.id, List.map snd vars) in
+  (global, List.map (substitute vars) f.ptypes, substitute vars f.result)
+
+(* A function that is not called but handed on. *)
+let as_value env want pos f =
+  let global, params, result = open_signature env pos f in
+  let ty = Fun (params, result) in
+  expect pos want ty;
+  { T.e = global; ty; pos }
+
+(* The arguments from left to right, but those that need a hint about their type wait for the others. *)
+let fill env pos name params arguments =
+  if List.length params <> List.length arguments then
+    error pos "%s takes %d arguments, not %d" name (List.length params) (List.length arguments);
+  let found = Array.make (List.length params) None in
+  (* An argument before that said what a type parameter stands for: the 3 of min(d["a"], 3) has the type of d["a"]. *)
+  let was_open = List.map is_unknown params in
+  let earlier want =
+    let same i one = List.nth was_open i && List.nth params i == want && one <> None in
+    Option.bind (List.find_index (fun x -> x) (List.mapi same (Array.to_list found))) (fun i -> found.(i))
+  in
+  let pass ~last =
+    List.iteri
+      (fun i (want, argument) ->
+        if found.(i) = None then
+          match argument with
+          | `Done (value : T.expr) ->
+              expect value.pos want value.ty;
+              found.(i) <- Some value
+          | `Open value -> if last || not (waits value want) then found.(i) <- Some (after env (earlier want) want value))
+      (List.combine params arguments)
+  in
+  pass ~last:false;
+  pass ~last:true;
+  Array.to_list (Array.map Option.get found)
+
+(* The wanted type helps to find those of the arguments, but only if it says something. *)
+let hint want result = match look want with Con _ | Tuple _ | Var _ -> unify want result | _ -> false
+
+let apply_opened env want pos f (global, params, result) early arguments =
+  let arguments = fill env pos (short ~file:env.world.file f.id) params arguments in
+  if not early then expect pos want result;
+  { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
+
+let apply env want pos f arguments =
+  let ((_, _, result) as opened) = open_signature env pos f in
+  let early = hint want result in
+  apply_opened env want pos f opened early arguments
+
+let library_call env want pos full arguments =
+  match library_function env full with
+  | Some f -> apply env want pos f arguments
+  | None -> error pos "there is no %s" full
+
+(* ---- which function is meant ---- *)
+
+(* Could a value of this type have been one of the wanted type, if that had been known? 3 can be an F64, a record another one
+   with the same fields, and an error one of several kinds. *)
+let rec near want got =
+  match (look want, look got) with
+  | Con ("F64", _), Con ("I64", _) | (Var _ | Unknown _), _ | _, Unknown _ -> true
+  | Con (a, xs), Con (b, ys) when a = b -> List.for_all2 near xs ys
+  | Con (a, _), Con (b, _) -> not (List.mem_assoc a basic || List.mem_assoc b basic)
+  | Tuple xs, Tuple ys -> List.length xs = List.length ys && List.for_all2 near xs ys
+  | Fun _, Fun _ -> true
+  | _ -> false
+
+(* The result of a function without type parameters is the same whatever is wanted. *)
+let takes_hint (value : T.expr) = match value.e with T.Call ({ e = T.Global (_, []); _ }, _) -> false | _ -> true
+
+(* Which function does a name mean, if its first argument has this type? One's own if it takes such an argument. *)
+let choose env name first =
+  let fits (f : signature) =
+    match f.ptypes with
+    | [] -> is_unknown first
+    | param :: _ -> attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) param) first) = Ok true
+  in
+  match own_function env name with
+  | Some f when fits f -> Some f
+  | own -> ( match of_library env name first with Some f -> Some f | None -> own)
+
+(* A call of a name that one's own function `f` and the library have. Whether `f` is meant is found out by checking the first
+   argument as if there was no other: so nothing that comes into the library can change what a program does. *)
+let own_or_library env want (e : expr) name f first others =
+  let others = List.map (fun a -> `Open a) others in
+  let param = match f.ptypes with param :: _ -> look param | [] -> fresh () in
+  let own first = apply env want e.pos f (first :: others) in
+  (* As `apply` does it, but only the first argument. *)
+  let start check =
+    attempt env (fun () ->
+        let ((_, params, result) as opened) = open_signature env e.pos f in
+        let early = hint want result in
+        (opened, early, check (List.hd params)))
+  in
+  let hinted () =
+    incr hints;
+    if !hints > 5000 then raise (Too_many_hints first.pos);
+    start (fun param -> expr env param first)
+  in
+  let go_on (opened, early, value) = apply_opened env want e.pos f opened early (`Done value :: others) in
+  let otherwise (value : T.expr) =
+    match of_library env name value.ty with
+    | Some f -> apply env want e.pos f (`Done value :: others)
+    | None -> own (`Done value)
+  in
+  let raise_again (pos, message) = error pos "%s" message in
+  let is_function name = not (is_upper_name name || List.mem_assoc name env.locals || constant env name <> None) in
+  match (first.e, param) with
+  | _ when f.ptypes = [] -> otherwise (expr env (fresh ()) first)
+  | _, (Var _ | Unknown _) | Lambda _, Fun _ -> own (`Open first)
+  | Name name, Fun _ when is_function name -> own (`Open first)
+  | (Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Text _ | Format _ | Arithmetic _ | Negative _ | Compare _ | In _), _ -> (
+      (* Nearly always they know their type by themselves. So they are looked at without a hint first: with one and without one
+         at each step of a long chain of calls would never end. What this look learned is forgotten before the one with a hint. *)
+      let steps = ref [] in
+      match attempt env ~keep:(fun _ -> false) ~steps (fun () -> expr env (fresh ()) first) with
+      | Error mistake -> ( match hinted () with Ok found -> go_on found | Error _ -> raise_again mistake)
+      | Ok value -> (
+          again !steps;
+          match start (fun param -> expect value.pos param value.ty; value) with
+          | Ok found -> go_on found
+          | Error _ when (takes_hint value || has_kinds env param) && near param value.ty -> (
+              not_again !steps;
+              match hinted () with
+              | Ok found -> go_on found
+              | Error _ ->
+                  again !steps;
+                  otherwise value)
+          | Error _ -> otherwise value))
+  | _ -> (
+      match hinted () with
+      | Ok found -> go_on found
+      | Error ((at, _) as mistake) -> (
+          match attempt env (fun () -> expr env (fresh ()) first) with
+          | Ok value -> otherwise value
+          (* What is wrong inside of the argument says more than that it does not fit as a whole. *)
+          | Error other -> raise_again (if at = first.pos then other else mistake)))
+
+let unknown_function env pos name first =
+  match types_with env name with
+  | [] when List.mem name modules && not (Hashtbl.mem env.world.used name) ->
+      error pos "there is no function %s; for the module write 'use std.%s' at the top" name name
+  | [] -> error pos "there is no function %s%s" name (instead (elsewhere env.world "value" name))
+  | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)
+  | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " types)
+
+(* ---- names and calls ---- *)
+
+let construct env want pos case arguments =
+  let vars = instantiate case.type_params in
+  let ty = Con (case.type_name, List.map snd vars) in
+  expect pos want ty;
+  { T.e = T.Case (case.tag, List.map2 (expr env) (List.map (substitute vars) case.parts) arguments); ty; pos }
+
+let value env want e name =
+  match List.assoc_opt name env.locals with
+  | None when imported_function env name <> None -> as_value env want e.pos (Option.get (imported_function env name))
+  | Some (own, ty) ->
+      expect e.pos want ty;
+      { T.e = T.Local own; ty; pos = e.pos }
+  | None when is_upper_name name ->
+      let case = find_case env e.pos name in
+      if case.parts = [] then construct env want e.pos case []
+      else
+        (* map(found, Some) *)
+        let params = List.mapi (fun i _ -> Printf.sprintf "part%d" i) case.parts in
+        let at p = { p; ppos = e.pos } in
+        let arguments = List.map (fun p -> { e = Name p; pos = e.pos }) params in
+        let params = List.map (fun p -> { name = at (PName p); ptype = None }) params in
+        expr env want { e with e = Lambda (params, { e with e = Call (e, arguments) }) }
+  | None -> (
+      match constant env name with
+      | Some value ->
+          expect e.pos want value.T.ty;
+          { value with pos = e.pos }
+      | None -> (
+          let first = match look want with Fun (first :: _, _) -> first | _ -> fresh () in
+          match choose env name first with
+          | Some f -> as_value env want e.pos f
+          | None ->
+              if types_with env name = [] then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
+              else unknown_function env e.pos name first))
+
+let call env want e f arguments =
+  match f.e with
+  | Name name when is_upper_name name ->
+      let case = find_case env f.pos name in
+      if List.length case.parts <> List.length arguments then
+        error e.pos "%s holds %d values, not %d" name (List.length case.parts) (List.length arguments);
+      construct env want e.pos case arguments
+  | Field ({ e = Name m; _ }, name) when is_module env m && module_constant env f.pos m name = None ->
+      apply env want e.pos (module_function env f.pos m name) (List.map (fun a -> `Open a) arguments)
+  | Name name when (not (is_function_local env name)) && imported env.world ~library:env.in_library "function" name <> None ->
+      let full = Option.get (imported env.world ~library:env.in_library "function" name) in
+      apply env want e.pos (Option.get (library_function env full)) (List.map (fun a -> `Open a) arguments)
+  | Name name when not (is_function_local env name) -> (
+      match (arguments, own_function env name) with
+      | first :: others, Some f when in_library_too env name -> own_or_library env want e name f first others
+      | _, Some f -> apply env want e.pos f (List.map (fun a -> `Open a) arguments)
+      | [], None -> (
+          match library_function env ("." ^ name) with
+          | Some f -> apply env want e.pos f []
+          | None -> unknown_function env f.pos name (fresh ()))
+      | first :: others, None -> (
+          let first = expr env (fresh ()) first in
+          match of_library env name first.ty with
+          | Some f -> apply env want e.pos f (`Done first :: List.map (fun a -> `Open a) others)
+          | None ->
+              (match inside first.ty with Some good when of_library env name good <> None -> need_inside first | _ -> ());
+              unknown_function env f.pos name first.ty))
+  | Member (typ, name) -> library_call env want e.pos (typ ^ "." ^ name) (List.map (fun a -> `Open a) arguments)
+  | _ -> (
+      let f = expr env (fresh ()) f in
+      match look f.ty with
+      | Fun (params, result) ->
+          let arguments = fill env e.pos "this function" params (List.map (fun a -> `Open a) arguments) in
+          expect e.pos want result;
+          { T.e = T.Call (f, arguments); ty = result; pos = e.pos }
+      | _ ->
+          need_inside f;
+          error e.pos "%s is no function" (show f.ty))

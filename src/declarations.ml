@@ -1,0 +1,155 @@
+(* The names of a file, before any body is checked: `use`, types with their fields and cases, signatures, constants. What is behind
+   the ← of a function or a constant is not looked at here. *)
+
+open Types
+open Syntax
+open Scope
+open Type_names
+open Definitions
+
+let new_names () =
+  {
+    functions = Hashtbl.create 64;
+    cases = Hashtbl.create 16;
+    constants = Hashtbl.create 16;
+    types = Hashtbl.create 16;
+    aliases = Hashtbl.create 8;
+    hidden = Hashtbl.create 64;
+  }
+
+(* `others`: the files that this one can use, checked before it. Types first, then signatures, then bodies, so that the order of definitions does not matter. *)
+let declare ?(others = Hashtbl.create 1) world names ~library definitions =
+  let hide what pub name = if not pub then Hashtbl.replace names.hidden (what ^ " " ^ name) () in
+  let seen = Hashtbl.create 16 in
+  let once what name pos =
+    if Hashtbl.mem seen (what, name) then error pos "%s is defined twice" name;
+    Hashtbl.add seen (what, name) ()
+  in
+  let new_type name pos =
+    once "type" name pos;
+    if List.mem_assoc name basic then error pos "%s is built in" name
+  in
+  let add_type name params pub pos =
+    new_type name pos;
+    hide "type" pub name;
+    let key = if world.file = "" && (not library) && Hashtbl.mem world.library.types name then name ^ "'" else own_id world name in
+    if not (library || pub) then Hashtbl.replace world.closed key ();
+    Hashtbl.replace names.types name key;
+    Hashtbl.replace world.table key { params; shape = Basic }
+  in
+  let key name = Hashtbl.find names.types name in
+  (* A name that comes with `use` is a name of this program too, so nothing else can be called the same. *)
+  let use m wanted pos =
+    let import what kind name full pos =
+      once kind name pos;
+      Hashtbl.replace world.imports (what ^ " " ^ name) full
+    in
+    let one (name, pos) =
+      let full = m ^ "." ^ name in
+      let what = if is_upper_name name then "type" else "function" in
+      let there = if is_upper_name name then Hashtbl.mem world.library.types full else Hashtbl.mem world.library.functions full in
+      if (not there) && Hashtbl.mem world.library.cases full then
+        error pos "%s is a case; write 'use std.%s' and then %s" name m full;
+      if (not there) || is_hidden world ~library what full then error pos "there is no %s, or it is not built yet" full;
+      import what (if is_upper_name name then "type" else "value") name full pos;
+      (* A type brings its cases along. *)
+      if is_upper_name name then
+        Hashtbl.iter (fun case (c : case) -> if c.type_name = full then import "case" "case" (snd (split_name case)) case pos) world.library.cases
+    in
+    match wanted with
+    | Some all -> List.iter one all
+    | None ->
+        once "value" m pos;
+        Hashtbl.replace world.used m ()
+  in
+  (* The same for a file of one's own. With pub, this file offers the name too. *)
+  let use_file m wanted pub pos =
+    let other = match Hashtbl.find_opt others m with Some other -> other | None -> error pos "there is no file %s.tes" m in
+    let copy table own name = Option.iter (Hashtbl.replace own name) (Hashtbl.find_opt table name) in
+    let import what name pos =
+      once what name pos;
+      hide what pub name
+    in
+    let one (name, pos) =
+      if is_upper_name name then (
+        if has other.program "case" name && not (has other.program "type" name) then
+          error pos "%s is a case; write 'use self.%s' and then %s.%s" name m m name;
+        need_pub other pos "type" name;
+        import "type" name pos;
+        copy other.program.aliases names.aliases name;
+        copy other.program.types names.types name;
+        let key = Hashtbl.find_opt names.types name in
+        let mine case (c : case) found = if Some c.type_name = key then (case, c) :: found else found in
+        List.iter
+          (fun (case, c) ->
+            import "case" case pos;
+            Hashtbl.replace names.cases case c)
+          (List.sort compare (Hashtbl.fold mine other.program.cases [])))
+      else (
+        need_pub other pos "value" name;
+        import "value" name pos;
+        copy other.program.functions names.functions name;
+        copy other.program.constants names.constants name)
+    in
+    match wanted with
+    | Some all -> List.iter one all
+    | None ->
+        once "value" m pos;
+        Hashtbl.replace world.files m other
+  in
+  List.iter
+    (function
+      | RecordType { name; params; pub; pos; _ } | CaseType { name; params; pub; pos; _ } -> add_type name params pub pos
+      | Alias { name; params; target; pub; pos } ->
+          new_type name pos;
+          hide "type" pub name;
+          Hashtbl.replace names.aliases name (params, target, world)
+      | Use { path = "self" :: _ :: _ :: _; pos; _ } -> error pos "files in other folders are not built yet"
+      | Use { path = [ "self"; m ]; names = (Some _ as wanted); pub; pos } -> use_file m wanted pub pos
+      | Use { pub = true; pos; _ } -> error pos "pub use offers names of a file of your own, as in 'pub use self.report (total)'"
+      | Use { path = [ "self"; m ]; names = None; pos; _ } -> use_file m None false pos
+      | Use { path = [ "self" ]; pos; _ } -> error pos "say which file, as in 'use self.report'"
+      | Use { path = [ "std"; m ]; names; pos; _ } when List.mem m modules -> use m names pos
+      | Use { path = [ "std" ]; pos; _ } -> error pos "say which module, as in 'use std.fs'"
+      | Use { path = "std" :: rest; pos; _ } -> error pos "there is no module std.%s, or it is not built yet" (String.concat "." rest)
+      | Use { path; pos; _ } -> error pos "'use %s' is not built yet, only modules of std and files of your own, such as self.report" (String.concat "." path)
+      | _ -> ())
+    definitions;
+  let resolve = resolve world ~library in
+  let is_open pub pos name ty = if pub && not library then need_open world pos name ty in
+  let known params pos ty =
+    List.iter (fun var -> if not (List.mem var params) then error pos "the type %s is not known here" var) (variables ty);
+    ty
+  in
+  List.iter
+    (function
+      | RecordType { name; params; fields; pub; pos } ->
+          let fields = List.map (fun (field, typ) -> once ("field of " ^ name) field pos; (field, known params pos (resolve typ))) fields in
+          List.iter (fun (_, ty) -> is_open pub pos name ty) fields;
+          (* The layout of an object describes 64 words; one is for the number of a case. *)
+          if List.length fields > 63 then error pos "a record can have 63 fields; put some of them into a record of their own";
+          Hashtbl.replace world.table (key name) { params; shape = Types.Record fields }
+      | Alias { name; target; pub = true; pos; _ } -> must_be_open pos name (closed_behind world [] target)
+      | CaseType { name; params; cases; pub; _ } ->
+          let one tag (c : variants) =
+            once "case" c.case c.cpos;
+            hide "case" pub c.case;
+            let parts = List.map (fun typ -> known params c.cpos (resolve typ)) c.parts in
+            List.iter (is_open pub c.cpos c.case) parts;
+            Hashtbl.replace names.cases c.case { type_name = key name; type_params = params; tag; parts };
+            (c.case, parts)
+          in
+          Hashtbl.replace world.table (key name) { params; shape = Types.Cases (List.mapi one cases) }
+      | Function { name; params; result; where; pub; pos; _ } ->
+          once "value" name pos;
+          let s = signature world ~library name params result where in
+          is_open pub pos name (Fun (s.ptypes, s.result));
+          if library then hide "function" pub s.id else hide "value" pub name;
+          Hashtbl.replace names.functions (if library then s.id else name) s
+      | Constant { name; annotation; value; pub; pos } ->
+          once "value" name pos;
+          hide "value" pub name;
+          Hashtbl.replace names.constants name (own_id world name);
+          Hashtbl.replace world.sources (own_id world name) (annotation, value, pos, world)
+      | _ -> ())
+    definitions

@@ -1,0 +1,4 @@
+== a guard counts as covering
+src/expressions.ml
+--             (List.filter_map (fun (a : T.arm) -> if a.guard = None then Some a.pattern else None) arms));
+++             (List.filter_map (fun (a : T.arm) -> if true then Some a.pattern else None) arms));
