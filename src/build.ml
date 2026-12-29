@@ -49,15 +49,6 @@ let execute ?(input = "") ?(check = false) program arguments =
   Sys.rmdir folder;
   result
 
-(* All tests together have a limit, so that they stay quick: change something, run everything. It counts the time that the
-   processor works in our own code. The time on the clock depends on what else the machine does, and that in the system on
-   how full its memory is. If this fails, make tests cheaper or the compiler quicker. Only Bob raises a limit. *)
-let within_limit name seconds =
-  let t = Unix.times () in
-  let used = t.tms_utime +. t.tms_cutime in
-  Printf.printf "%s: %.1f of at most %.0f s of CPU\n" name used seconds;
-  used <= seconds
-
 (* Seconds that all cores together worked and rested since the machine started. *)
 let cores () =
   match String.split_on_char ' ' (In_channel.with_open_bin "/proc/stat" (fun file -> Option.get (In_channel.input_line file))) with

@@ -1,5 +1,8 @@
-(* What native test programs said, so that a program that has not changed does not run again. The compiler still makes its text
+(* What test programs said, so that a program that has not changed does not run again. First the native ones: the compiler still makes the text
    for Cranelift; if that is the same, and so is everything behind it, Cranelift, the linker and the program are left out.
+
+   The evaluator is left out if nothing that it sees has changed: the checked program, the library, its own source files. That is
+   more than what counts, so sometimes it runs for nothing.
 
    Kept in ~/.cache/tessera/tests, for all workspaces, for a day at most. TESSERA_TEST_ALL=1 (./check all) runs everything.
 
@@ -15,6 +18,46 @@ let version = "2"
 let digest = Build.digest
 let setup_of ~commands ~files = Build.setup_of ~commands ~files:(version :: files)
 let setup () = digest [ version; Build.setup () ]
+
+(* ---- the evaluator ---- *)
+
+(* The files of src/ that the evaluator consists of, from the output of ocamldep. Nothing in eval.ml names json.ml: it puts its functions
+   into Derived.makers when the program starts. *)
+let evaluator_files modules =
+  let uses = Hashtbl.create 64 in
+  let line text =
+    match String.index_opt text ':' with
+    | Some i ->
+        let name = Filename.remove_extension (Filename.basename (String.sub text 0 i)) in
+        Hashtbl.replace uses name (List.map String.uncapitalize_ascii (String.split_on_char ' ' (String.sub text (i + 1) (String.length text - i - 1))))
+    | None -> ()
+  in
+  List.iter line (String.split_on_char '\n' modules);
+  let rec go found = function
+    | [] -> List.sort compare found
+    | name :: rest when List.mem name found || not (Hashtbl.mem uses name) -> go found rest
+    | name :: rest -> go (name :: found) (Hashtbl.find uses name @ rest)
+  in
+  go [] [ "eval"; "json" ]
+
+let evaluator_setup ~read modules =
+  digest (version :: "evaluator" :: Sys.ocaml_version :: List.concat_map (fun name -> [ name; read name ]) (evaluator_files modules))
+
+(* Everything that the checker knows of a program, with all of the library, used or not. That is the same for all programs, so its
+   digest is made once. `inputs`: what the evaluator does with the program. *)
+let evaluator_key ~setup ~library (program : Typed.program) ~inputs =
+  let library_functions, library_digest = library in
+  let own = Hashtbl.fold (fun id f found -> if (match Hashtbl.find_opt library_functions id with Some other -> other == f | None -> false) then found else (id, f) :: found) program.functions [] in
+  let own = List.sort (fun (a, _) (b, _) -> compare a b) own in
+  let table all = List.sort (fun (a, _) (b, _) -> compare a b) (List.of_seq (Hashtbl.to_seq all)) in
+  let text = Marshal.to_string (own, table program.types, table program.constants, program.tests, program.file) [] in
+  digest (setup :: library_digest :: text :: inputs)
+
+(* With the files as they stand beside the tests. *)
+let evaluator () =
+  evaluator_setup ~read:(fun name -> Build.read_file (Printf.sprintf "../src/%s.ml" name)) (Build.read_file "modules.txt")
+
+let library_for_keys (functions : (string, Typed.func) Hashtbl.t) = (functions, Digest.to_hex (Digest.string (Marshal.to_string functions [])))
 
 let started = Unix.gettimeofday ()
 

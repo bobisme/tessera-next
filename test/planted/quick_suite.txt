@@ -1,0 +1,24 @@
+== another file of the evaluator does not count
+test/results.ml
+--   go [] [ "eval"; "json" ]
+++   go [] [ "eval" ]
+
+== the library does not count for what the evaluator said
+test/results.ml
+--   digest (setup :: library_digest :: text :: inputs)
+++   ignore library_digest; digest (setup :: text :: inputs)
+
+== the inputs do not count for what the evaluator said
+test/results.ml
+--   digest (setup :: library_digest :: text :: inputs)
+++   ignore inputs; digest (setup :: library_digest :: [ text ])
+
+== the constants do not count for what the evaluator said
+test/results.ml
+-- table program.types, table program.constants, program.tests
+++ table program.types, program.tests
+
+== the key of a program depends on those before it
+test/suite.ml
+--   Types.count := Lazy.force unknown_types;
+++   ignore (Lazy.force unknown_types);

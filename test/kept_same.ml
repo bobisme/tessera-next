@@ -8,9 +8,25 @@
 open Tessera
 open Changes
 
-let folder = Filename.temp_dir "tessera-kept" ""
-let cache = List.fold_left Filename.concat folder [ "tessera"; "checked" ]
+let folder = ref ""
+let cache = ref ""
+
+(* Each of the processes that work at the same time has a cache of its own. *)
+let with_folder work =
+  folder := Filename.temp_dir "tessera-kept" "";
+  Unix.putenv "XDG_CACHE_HOME" !folder;
+  cache := Build.cache_folder "checked";
+  work ();
+  let rec remove path =
+    if Sys.is_directory path then (
+      Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path);
+      Sys.rmdir path)
+    else Sys.remove path
+  in
+  remove !folder
+
 let wrong = ref 0
+let part = ref 0 (* of several at the same time; 0: the random changes *)
 let endless = ref 0
 
 (* ---- what a check says ---- *)
@@ -61,7 +77,7 @@ let difference one other =
 let complain source name more =
   incr wrong;
   if !wrong <= 10 then (
-    let kept = Filename.concat (Filename.dirname Sys.executable_name) (Printf.sprintf "kept-%d" !wrong) in
+    let kept = Filename.concat (Filename.dirname Sys.executable_name) (if !part = 0 then Printf.sprintf "kept-%d" !wrong else Printf.sprintf "kept-part%d-%d" !part !wrong) in
     List.iter (fun (path, text) -> if path <> "library" then Build.write_file (Printf.sprintf "%s-%s" kept (Filename.basename path)) text) source.files;
     Printf.printf "FAILED %s, %s: %s\n  the files are %s-*\n%!" source.main name more kept)
 
@@ -176,10 +192,10 @@ let changes =
 (* ---- what can happen to the cache ---- *)
 
 let damage () =
-  match Sys.readdir cache with
+  match Sys.readdir !cache with
   | [||] | (exception Sys_error _) -> ()
   | all -> (
-      let path = Filename.concat cache all.(Random.int (Array.length all)) in
+      let path = Filename.concat !cache all.(Random.int (Array.length all)) in
       let text = Build.read_file path in
       let n = String.length text in
       match Random.int 5 with
@@ -191,7 +207,7 @@ let damage () =
           Build.write_file path (String.mapi (fun i c -> if i = at then Char.chr (Char.code c lxor (1 + Random.int 255)) else c) text)
       | _ ->
           (* Something that was good under another name. *)
-          Build.write_file path (Build.read_file (Filename.concat cache all.(Random.int (Array.length all)))))
+          Build.write_file path (Build.read_file (Filename.concat !cache all.(Random.int (Array.length all)))))
 
 (* The same work in several processes with one cache. *)
 let at_once name sources =
@@ -248,7 +264,7 @@ let changed_once source (name, file, old, new_, wanted, good) =
 (* Each kept file gets the content of another one of its kind. *)
 let misplaced source =
   ignore (guarded (fun () -> said ~keep:0 source));
-  let all = List.map (Filename.concat cache) (List.sort compare (Array.to_list (Sys.readdir cache))) in
+  let all = List.map (Filename.concat !cache) (List.sort compare (Array.to_list (Sys.readdir !cache))) in
   let one kind =
     match List.filter (fun path -> Filename.check_suffix path kind) all with
     | first :: _ as paths -> let text = Build.read_file first in List.iter (fun path -> Build.write_file path text) paths
@@ -259,7 +275,7 @@ let misplaced source =
 
 (* Old files go once an hour; if all together is too much, the oldest ones. *)
 let cleaned () =
-  let folder = Filename.concat folder "clean" in
+  let folder = Filename.concat !folder "clean" in
   Sys.mkdir folder 0o755;
   let now = Unix.gettimeofday () in
   let file name days = let path = Filename.concat folder name in Build.write_file path (String.make 100 'x'); Unix.utimes path (now -. (days *. 86400.0)) (now -. (days *. 86400.0)) in
@@ -284,12 +300,12 @@ let cleaned () =
 (* Another compiler must find nothing. *)
 let other_compiler source =
   ignore (guarded (fun () -> said ~keep:0 source));
-  let before = Array.length (Sys.readdir cache) in
+  let before = Array.length (Sys.readdir !cache) in
   let compiler = !Kept.compiler in
   Kept.compiler := lazy "another one";
   if List.exists is_kept (sources source) then complain source "another compiler" "it uses what is kept";
   ignore (guarded (fun () -> said ~keep:0 source));
-  if not (List.for_all is_kept (sources source)) || Array.length (Sys.readdir cache) <= before then complain source "another compiler" "nothing is kept";
+  if not (List.for_all is_kept (sources source)) || Array.length (Sys.readdir !cache) <= before then complain source "another compiler" "nothing is kept";
   Kept.compiler := compiler
 
 (* ---- all rounds ---- *)
@@ -302,14 +318,25 @@ let load main =
 
 let () =
   let seed = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
-  Random.init seed;
-  Unix.putenv "XDG_CACHE_HOME" folder;
   let programs = Array.of_list (List.map load [ "kept/main.tes"; "kept/main.tes"; "files/main.tes"; "files/own.tes"; "files/json.tes"; "../programs/stock/src/main.tes"; "../programs/compiler/src/main.tes" ]) in
   Sys.set_signal Sys.sigvtalrm (Sys.Signal_handle (fun _ -> raise Too_long));
-  other_compiler programs.(0);
-  List.iter (changed_once programs.(0)) one_change;
-  misplaced programs.(0);
-  cleaned ();
+  (* What is the same each time runs beside the random changes. Each part gives the number of mistakes that it found. *)
+  let beside i work =
+    flush_all ();
+    match Unix.fork () with
+    | 0 ->
+        part := i;
+        Random.init (seed + i);
+        with_folder work;
+        flush_all ();
+        Unix._exit (min 100 !wrong)
+    | pid -> pid
+  in
+  let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once programs.(0) change) one_change in
+  let others () = other_compiler programs.(0); misplaced programs.(0); cleaned () in
+  let fixed = List.mapi (fun i work -> beside (i + 1) work) [ changed_once 0; changed_once 1; others ] in
+  Random.init seed;
+  with_folder @@ fun () ->
   let all = List.concat_map (fun ((_, n, _) as change) -> List.init n (fun _ -> change)) changes in
   let rounds = Hashtbl.create 32 and good = ref 0 in
   let number = ref 0 in
@@ -338,12 +365,7 @@ let () =
     done
   done;
   if count >= 1000 then List.iter (fun (name, _, _) -> let all, good = Option.value ~default:(0, 0) (Hashtbl.find_opt rounds name) in Printf.printf "%-48s %6d, %6d good\n" name all good) changes;
-  Array.iter (fun name -> Sys.remove (Filename.concat cache name)) (Sys.readdir cache);
-  let digests = Filename.concat folder "tessera/digests" in
-  if Sys.file_exists digests then (
-    Array.iter (fun name -> Sys.remove (Filename.concat digests name)) (Sys.readdir digests);
-    Sys.rmdir digests);
-  List.iter Sys.rmdir [ cache; Filename.dirname cache; folder ];
+  List.iter (fun pid -> match Unix.waitpid [] pid with _, Unix.WEXITED n -> wrong := !wrong + n | _ -> incr wrong; print_endline "FAILED a part ended: too much memory or time") fixed;
   Printf.printf "kept: %d versions of programs, %d good ones, %d without an end; %d wrong\n" !number !good !endless !wrong;
-  if not (Build.within_limit "kept" 4.0) && count < 1000 then exit 1;
+  if not (Cost.within_limit "kept" 4.0) && count < 1000 then exit 1;
   if !wrong > 0 then exit 1

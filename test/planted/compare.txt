@@ -87,3 +87,13 @@ src/compare.ml
 src/compare.ml
 --         let equal, silent = List.partition (fun (c : found) -> c.arrives && c.stopped < c.tried) rest in
 ++         let equal, silent = List.partition (fun (c : found) -> c.tried >= 0) rest in
+
+== long loops are not run
+src/compare.ml
+-- let most_steps = ref 100_000
+++ let most_steps = ref 50_000
+
+== a loop without an end is not noticed as a difference
+src/compare.ml
+--               | Gave _, Unknown_outcome when left > !most_steps * 9 / 10 -> Some false
+++               | Gave _, Unknown_outcome when left > !most_steps * 11 / 10 -> Some false

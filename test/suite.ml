@@ -4,12 +4,13 @@ open Tessera
 
 let failures = ref 0
 let passed = ref 0
+let complaints = Buffer.create 1000
 
 let check name ~got ~wanted =
   if got = wanted then incr passed
   else (
     incr failures;
-    Printf.printf "FAILED %s\n--- wanted\n%s\n--- got\n%s\n" name wanted got)
+    Printf.bprintf complaints "FAILED %s\n--- wanted\n%s\n--- got\n%s\n" name wanted got)
 
 (* A new folder, removed at the end. *)
 let folder = Filename.temp_dir "tessera-suite" ""
@@ -18,11 +19,19 @@ let remove folder =
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder
 
+(* The number of the last unknown type in the library. *)
+let unknown_types = lazy (ignore (Lazy.force Check.library); !Types.count)
+
+let library_digest () = Digest.to_hex (Digest.string (Marshal.to_string (Lazy.force Check.library) []))
+let checked_library = lazy (library_digest ())
+
 (* The first file has no name in a message. *)
 let mistakes ?helpers ?(read = Build.try_read) file text =
   let show ((pos : Syntax.pos), message) =
     Printf.sprintf "%s%d:%d: %s" (if pos.file = file then "" else Filename.basename pos.file ^ ":") pos.line pos.col message
   in
+  (* These numbers stay in the checked program, and so in Results.evaluator_key. They must not depend on the tests before this one. *)
+  Types.count := Lazy.force unknown_types;
   match Files.program ?helpers ~read file text with
   | Ok program, _ -> Ok program
   | Error found, _ -> Error (String.concat "\n" (List.map show found))
@@ -33,7 +42,7 @@ let show (o : Eval.outcome) = Printf.sprintf "%s%s(code %d)" o.out o.err o.code
 (* Everything runs in processes of its own, all at the same time, so one that does not end has a name and takes nobody along.
    The answer comes back in a file. *)
 type answer = { outcomes : Eval.outcome list; key : string option (* of a program that ran *); ran : bool }
-type job = { pid : int; name : string option (* of a native program *); file : string; compare : Eval.outcome list -> unit }
+type job = { pid : int; part : string; name : string option (* of a native program *); file : string; compare : Eval.outcome list -> unit }
 
 let jobs = ref []
 let count = ref 0
@@ -41,26 +50,41 @@ let programs = ref 0
 let unchanged = ref 0
 let failure why = { outcomes = [ { Eval.out = ""; err = why; code = -1 } ]; key = None; ran = true }
 
-let job ?name work compare =
+let job ?name ?(part = "") work compare =
   incr count;
-  let base = Filename.concat folder (string_of_int !count) in
+  let base = Filename.concat folder (Printf.sprintf "%d-%d" (Unix.getpid ()) !count) in
   let file = base ^ ".answer" in
   flush_all ();
   match Unix.fork () with
   | 0 ->
+      let cost = Cost.count ~children:true in
       let answer = try work base with Build.Failed why -> failure why | e -> failure (Printexc.to_string e) in
-      Out_channel.with_open_bin file (fun out -> Marshal.to_channel out answer []);
+      Out_channel.with_open_bin file (fun out -> Marshal.to_channel out ((answer, cost ()) : answer * float option) []);
       Unix._exit 0
-  | pid -> jobs := { pid; name; file; compare } :: !jobs
+  | pid -> jobs := { pid; part = !Cost.now ^ part; name; file; compare } :: !jobs
 
 let evaluated work = job (fun _ -> { outcomes = work (); key = None; ran = true })
 
 (* Read once, before the processes start. *)
 let setup = Results.setup ()
+let evaluator = Results.evaluator ()
+let library = lazy (Results.library_for_keys (snd (Lazy.force Check.library)))
+
+(* What the evaluator says to a program, or said before. `inputs`: all that `work` depends on beside the program. *)
+let in_evaluator program ~inputs work =
+  let library = Lazy.force library in
+  job ~part:", evaluator" (fun _ ->
+      let key = Results.evaluator_key ~setup:evaluator ~library program ~inputs in
+      match Results.find ~setup:evaluator key with
+      | Some outcomes -> { outcomes; key = None; ran = false }
+      | None -> { outcomes = work program; key = Some key; ran = true })
+
+let tests_in_evaluator program = in_evaluator program ~inputs:[ "tests" ] (fun program -> [ Eval.run_tests program ])
+let main_in_evaluator program inputs = in_evaluator program ~inputs:("main" :: inputs) (fun program -> List.map (Eval.run_main program) inputs)
 
 let native name functions inputs =
   incr programs;
-  job ~name (fun base ->
+  job ~name ~part:", native" (fun base ->
       let text = Clif.program functions in
       let key = Results.key ~setup ~text ~inputs in
       let run input =
@@ -79,18 +103,73 @@ let collect () =
       let before = !failures in
       (match Unix.waitpid [] job.pid with
       | _, Unix.WEXITED 0 ->
-          let { outcomes; key; ran } = In_channel.with_open_bin job.file Marshal.from_channel in
+          let ({ outcomes; key; ran }, cost) : answer * float option = In_channel.with_open_bin job.file Marshal.from_channel in
+          Option.iter (Cost.add_to job.part) cost;
           job.compare outcomes;
-          if not ran then incr unchanged;
+          if job.name <> None && not ran then incr unchanged;
           Option.iter
             (fun key ->
-              ignore (Results.note_change (Option.get job.name) key outcomes);
-              if !failures = before then Results.passed key outcomes else Results.failed ~setup (Some (key, outcomes)))
+              Option.iter (fun name -> ignore (Results.note_change name key outcomes)) job.name;
+              if !failures = before then Results.passed key outcomes
+              else if job.name <> None then Results.failed ~setup (Some (key, outcomes)))
             key
       | _ -> job.compare (failure "ended: too much memory or time").outcomes);
       if job.name <> None && !failures > before then Results.failed ~setup None)
     (List.rev !jobs);
   jobs := []
+
+(* ---- several parts of the suite at the same time ---- *)
+
+type side = { name : string; pid : int; file : string }
+type found = { checks : int; wrong : int; said : string; native : int; same : int; costs : (string * float) list }
+
+let sides = ref []
+
+(* This part of the suite in a process of its own, with all jobs that it starts. The longest one decides how long an edit takes: if you add
+   something slow, put it into a short one or into a new one. *)
+let side name work =
+  let file = Filename.concat folder (Printf.sprintf "side-%d" (List.length !sides)) in
+  flush_all ();
+  match Unix.fork () with
+  | 0 ->
+      List.iter (fun n -> n := 0) [ passed; failures; programs; unchanged ];
+      Buffer.clear complaints;
+      let start = Unix.gettimeofday () in
+      let work () =
+        Cost.part name;
+        (try work () with e -> check name ~got:(Printexc.to_string e) ~wanted:"no exception");
+        Cost.part "collect";
+        collect ();
+        Cost.part "library again";
+        check (name ^ ": no program changes the checked library") ~got:(library_digest ()) ~wanted:(Lazy.force checked_library)
+      in
+      let costs = Cost.parts_of work in
+      if Sys.getenv_opt "TESSERA_TEST_PARTS" <> None then Printf.bprintf complaints "%8.2f s  %s\n" (Unix.gettimeofday () -. start) name;
+      Out_channel.with_open_bin file (fun out ->
+          Marshal.to_channel out { checks = !passed; wrong = !failures; said = Buffer.contents complaints; native = !programs; same = !unchanged; costs } []);
+      Unix._exit 0
+  | pid -> sides := { name; pid; file } :: !sides
+
+let collect_sides () =
+  List.iter
+    (fun side ->
+      match Unix.waitpid [] side.pid with
+      | _, Unix.WEXITED 0 ->
+          let found : found = In_channel.with_open_bin side.file Marshal.from_channel in
+          passed := !passed + found.checks;
+          failures := !failures + found.wrong;
+          programs := !programs + found.native;
+          unchanged := !unchanged + found.same;
+          Buffer.add_string complaints found.said;
+          List.iter (fun (name, n) -> Cost.add_to name n) found.costs
+      | _ -> check side.name ~got:"ended: too much memory or time" ~wanted:"an answer")
+    (List.rev !sides)
+
+(* `n` lists of about the same work, if the longest files have the most. *)
+let spread n paths =
+  let sized = List.map (fun path -> (String.length (Build.read_file path), path)) paths in
+  let sorted = List.map snd (List.sort (fun a b -> compare b a) sized) in
+  List.init n (fun k -> List.filteri (fun i _ -> i mod n = k) sorted)
 
 (* Checks in a process of their own. *)
 let apart work =
@@ -107,11 +186,12 @@ let all show outcomes = String.concat "\n" (List.map show outcomes)
 
 (* ---- programs with tests ---- *)
 
-let test_file ?helpers path ~wanted =
+(* `slow`: not in the evaluator. *)
+let test_file ?helpers ?(slow = false) path ~wanted =
   match mistakes ?helpers path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
-      evaluated (fun () -> [ Eval.run_tests program ]) (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
+      if not slow then tests_in_evaluator program (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
       native path (Lower.tests program) [ "" ] (fun outcomes ->
           check (path ^ ", native") ~got:(String.concat "\n" (List.map show outcomes)) ~wanted)
 
@@ -131,9 +211,9 @@ let all_good ?(others = []) path =
   let count file = tests_in (Build.read_file (Filename.concat (Filename.dirname path) file)) in
   Printf.sprintf "%d tests run, 0 failed\n(code 0)" (List.fold_left (fun n file -> n + count file) 0 (Filename.basename path :: others))
 
-let good_file ?helpers ?others path =
+let good_file ?helpers ?slow ?others path =
   check (path ^ " has tests") ~got:(string_of_bool (tests_in (Build.read_file path) > 0)) ~wanted:"true";
-  test_file ?helpers path ~wanted:(all_good ?others path)
+  test_file ?helpers ?slow path ~wanted:(all_good ?others path)
 
 let stock = "../programs/stock/src/main.tes"
 let stock_others = [ "moves.tes"; "stock.tes"; "report.tes" ]
@@ -160,7 +240,7 @@ let run_file path cases =
         else List.iter2 (fun (input, wanted) o -> check (name input ^ how) ~got:(show o) ~wanted) cases outcomes
       in
       let inputs = List.map fst cases in
-      evaluated (fun () -> List.map (Eval.run_main program) inputs) (compare ", evaluator");
+      main_in_evaluator program inputs (compare ", evaluator");
       native path (Lower.run program) inputs (compare ", native")
 
 (* Two files with tests of the same names. *)
@@ -276,8 +356,26 @@ let without folder text =
 (* `others`: more native runs, of this program and of a plain one, and what they give. *)
 let everything = Sys.getenv_opt "TESSERA_TEST_ALL" <> None
 
-(* Without `slowly` the evaluator runs it only in ./check all: nothing keeps its answers, so it would run them after each edit. *)
-let words ?(slowly = true) where path ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) wanted_others =
+(* Of files, for a key: each once, since some are large. *)
+let contents =
+  let known = ref [] in
+  fun files ->
+    match List.assq_opt files !known with
+    | Some found -> found
+    | None ->
+        let found = List.concat_map (fun (name, text) -> [ name; Digest.string text ]) files in
+        known := (files, found) :: !known;
+        found
+
+let plain_text =
+  lazy
+    (match mistakes "p.tes" "main(input: String) → String ← input\n" with
+    | Ok program -> Clif.program (Lower.run program)
+    | Error why -> failwith why)
+
+let this_file = lazy (Digest.string (Build.read_file "suite.ml"))
+
+let words where path ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
   let compare how outcomes =
@@ -287,16 +385,13 @@ let words ?(slowly = true) where path ?(words_files = words_files) words_cases ?
   match mistakes path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
-      if slowly || everything then evaluated (fun () -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) words_cases) (compare ", evaluator");
+      (* This file too: it makes the files, says who may read them, and takes the folder out of the answers. *)
+      let contents = (Lazy.force this_file :: contents words_files) @ List.concat_map (fun (words, _) -> "" :: words) words_cases in
+      in_evaluator program ~inputs:("words" :: contents) (fun program -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) words_cases) (compare ", evaluator");
       let text = Clif.program (Lower.run program) in
-      let plain_text =
-        match mistakes "p.tes" "main(input: String) → String ← input\n" with
-        | Ok program -> Clif.program (Lower.run program)
-        | Error why -> failwith why
-      in
+      let plain_text = Lazy.force plain_text in
       (* The files are made here, so their contents belong to the inputs. *)
-      let contents = List.concat_map (fun (name, text) -> [ name; Digest.string text ]) words_files in
-      let key = Results.key ~setup ~text ~inputs:((plain_text :: contents) @ List.concat_map (fun (words, _) -> "" :: words) words_cases) in
+      let key = Results.key ~setup ~text ~inputs:(plain_text :: contents) in
       let work base =
         Build.link_text text base;
         let run (words, _) =
@@ -308,7 +403,7 @@ let words ?(slowly = true) where path ?(words_files = words_files) words_cases ?
         List.map run words_cases @ others base plain
       in
       incr programs;
-      job ~name:path
+      job ~name:path ~part:", native"
         (fun base ->
           match Results.find ~setup key with
           | Some outcomes -> { outcomes; key = None; ran = false }
@@ -389,9 +484,16 @@ let tickets_cases =
     ([ "tickets" ], "--today is missing" ^ usage);
   ]
 
-let programs_with_words () =
+(* `work` with a folder that has these files. *)
+let with_files files work =
   let where = Filename.temp_dir "tessera-words" "" in
-  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) (words_files @ stock_files @ token_files @ tree_files @ library_files @ tickets_files);
+  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) files;
+  work where;
+  collect ();
+  remove where
+
+let programs_with_words () =
+  with_files words_files @@ fun where ->
   Unix.chmod (Filename.concat where "locked") 0;
   (* Words that nobody takes, a full disk, a closed pipe. *)
   let others base plain =
@@ -413,11 +515,16 @@ let programs_with_words () =
       ([ "Loud"; "a" ], "\"Loud\" is none of plain, loud\n(code 2)");
     ] "";
   words where "never_fails.tes" [ ([], "a\n(code 0)") ] "";
-  words where "../programs/scores/program.tes" scores_cases "";
+  words where "../programs/scores/program.tes" scores_cases ""
+
+let more_programs_with_words () =
+  with_files (stock_files @ tickets_files) @@ fun where ->
   words where stock ~words_files:stock_files stock_cases "";
-  words ~slowly:false where compiler ~words_files:(token_files @ tree_files @ library_files) compiler_cases "";
-  words where tickets ~words_files:tickets_files tickets_cases "";
-  fun () -> remove where
+  words where tickets ~words_files:tickets_files tickets_cases ""
+
+let compiler_with_words () =
+  let files = token_files @ tree_files @ library_files in
+  with_files files @@ fun where -> words where compiler ~words_files:files compiler_cases ""
 
 let table rows = String.concat "\n" ("bird    total   mean" :: rows) ^ "(code 0)"
 
@@ -506,7 +613,7 @@ let stops () =
             match o.code with 101 when o.out = "" -> String.trim o.err | 0 when o.err = "" -> o.out | _ -> show o
           in
           let compare how o = check ("stops: " ^ name ^ how) ~got:(all said o) ~wanted in
-          evaluated (fun () -> [ Eval.run_main program "" ]) (compare ", evaluator");
+          main_in_evaluator program [ "" ] (compare ", evaluator");
           native name (Lower.run program) [ "" ] (compare ", native"))
     (read_lists "stops")
 
@@ -598,7 +705,7 @@ let own_names () =
       let more = String.concat "" (List.map (fun name -> Printf.sprintf "%s(p: OwnType) → OwnType ← p\n" name) free) in
       match mistakes path (text ^ "\ntype OwnType ← ⟨own: OwnType2⟩\ntype OwnType2 ← | OwnCase\n" ^ more) with
       | Error found -> check (path ^ " with functions of one's own") ~got:found ~wanted:"a good program"
-      | Ok program -> evaluated (fun () -> [ Eval.run_tests program ]) (fun o -> check (path ^ " with functions of one's own") ~got:(all show o) ~wanted:(all_good path)))
+      | Ok program -> tests_in_evaluator program (fun o -> check (path ^ " with functions of one's own") ~got:(all show o) ~wanted:(all_good path)))
     ([ "good/library_arrays.tes"; "good/results.tes" ] @ if everything then [ "good/library_dicts.tes"; "good/library_texts.tes"; "good/library_values.tes" ] else [])
 
 (* ---- the guide ---- *)
@@ -632,6 +739,27 @@ let results () =
   in
   check "another key for whatever is different" ~got:(string_of_int (List.length (List.sort_uniq compare all))) ~wanted:"11";
   check "the same key for the same" ~got:(key ()) ~wanted:(List.hd all);
+  (* What the evaluator said. The key has to change with its files, the library, the program and what the evaluator does with it. *)
+  check "the files of the evaluator" ~got:(String.concat " " (Results.evaluator_files (Build.read_file "modules.txt")))
+    ~wanted:"derived eval json letter_tables letters lexer syntax typed types";
+  let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "lexer" ] in
+  check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
+  let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in
+  let functions = snd (Lazy.force Check.library) in
+  let library = Results.library_for_keys functions in
+  let key ?(setup = "s") ?(library = library) ?(inputs = [ "i" ]) text = Results.evaluator_key ~setup ~library (program text) ~inputs in
+  let base = "type A ← B | C\nlimit ← 1\nlist ← map([1], n ↦ n)\nf(n: I64) → I64 ← n\ntest f\n  \"a\": 1 ⇒ 1\n" in
+  let changed (old, new_) = key (Str.replace_first (Str.regexp_string old) new_ base) in
+  let other = Hashtbl.copy functions in
+  Hashtbl.remove other "Array.map";
+  (* Only the digest: a function that is not in the table counts as one of the program, which would change the key as well. *)
+  let other = (functions, snd (Results.library_for_keys other)) in
+  let keys =
+    [ key base; key ~setup:"r" base; key ~inputs:[] base; key ~inputs:[ "i"; "" ] base; key ~library:other base ]
+    @ List.map changed [ ("| C", "| D"); ("limit ← 1", "limit ← 2"); ("← n\n", "← n + 0\n"); ("1 ⇒ 1", "1 ⇒ 2"); ("\"a\"", "\"b\""); ("limit", "\nlimit") ]
+  in
+  check "another key for whatever the evaluator could say otherwise" ~got:(string_of_int (List.length (List.sort_uniq compare keys))) ~wanted:"11";
+  check "the same key for the same program" ~got:(key base) ~wanted:(List.hd keys);
   let outcomes = [ { Eval.out = "a\n1 2 3\n"; err = ""; code = 0 }; { out = ""; err = "é"; code = 101 } ] in
   let text = Results.to_text outcomes in
   let read text = match Results.of_text text with Some found when found = outcomes -> "the same" | Some _ -> "wrong" | None -> "damaged" in
@@ -662,40 +790,54 @@ let results () =
 (* ---- the command itself ---- *)
 
 let command () =
-  let birds = "../programs/birds/program.tes" and target = Filename.concat folder "birds" in
+  let birds = "../programs/birds/program.tes" in
   let input, table = List.hd birds_cases in
-  let tessera ?(check = check) ?input ?check_memory words ~wanted =
-    check ("tessera " ^ String.concat " " words) ~got:(show (Build.execute ?input ?check:check_memory "../bin/main.exe" words)) ~wanted
+  let file name = Filename.concat folder name in
+  let tessera check ?input ?check:memory words ~wanted =
+    check ("tessera " ^ String.concat " " words) ~got:(show (Build.execute ?input ?check:memory "../bin/main.exe" words)) ~wanted
   in
-  let wrong = Filename.concat folder "wrong.tes" in
-  Build.write_file wrong "f(n: I64) → String ← n\n";
-  tessera [ "check"; birds ] ~wanted:"(code 0)";
-  tessera [ "check"; wrong ]
-    ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' '));
-  tessera [ "build"; birds; "-o"; target ] ~wanted:"(code 0)";
-  check "the program that tessera build made" ~got:(show (Build.execute ~input target [])) ~wanted:table;
-  tessera ~input [ "run"; birds ] ~wanted:table;
+  (* All parts at the same time. One cache for them, in which the digests of the Rust parts stand already. *)
+  let part work = apart (fun check -> work (check : Keys.check) (tessera check)) in
   Keys.with_cache @@ fun _ ->
-  tessera [ "test"; birds ] ~wanted:"3 tests run, 0 failed\n(code 0)";
-  tessera [ "test"; "failing.tes" ] ~wanted:failing;
-  let target = Filename.concat folder "stock" and missing = Filename.concat folder "missing" in
-  tessera [ "check"; stock ] ~wanted:"(code 0)";
-  tessera [ "test"; stock ] ~wanted:(all_good stock ~others:stock_others);
-  tessera [ "run"; stock; "--"; missing ] ~wanted:(Printf.sprintf "reading %s: NotFound\n(code 1)" missing);
-  tessera [ "build"; stock; "-o"; target ] ~wanted:"(code 0)";
-  check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)";
-  (* A mistake in another file, with its line. *)
-  let one = Filename.concat folder "one.tes" and other = Filename.concat folder "other.tes" in
-  Build.write_file one "use self.other\n";
-  Build.write_file other "a ← 1\nb: String ← a\n";
-  tessera [ "check"; one ] ~wanted:(Printf.sprintf "%s:2:13: expected String, got I64\n  b: String ← a\n              ^\n(code 1)" other);
-  Sys.remove other;
-  tessera [ "check"; one ]
-    ~wanted:(Printf.sprintf "%s:1:1: cannot read the file of self.other: %s: No such file or directory\n  use self.other\n  ^\n(code 1)" one other);
+  ignore (Build.setup ());
+  part (fun _ tessera ->
+      let wrong = file "wrong.tes" in
+      Build.write_file wrong "f(n: I64) → String ← n\n";
+      tessera [ "check"; birds ] ~wanted:"(code 0)";
+      tessera [ "check"; wrong ]
+        ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' ')));
+  part (fun check tessera ->
+      let target = file "birds" in
+      tessera [ "build"; birds; "-o"; target ] ~wanted:"(code 0)";
+      check "the program that tessera build made" ~got:(show (Build.execute ~input target [])) ~wanted:table);
+  part (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
+  part (fun _ tessera -> tessera [ "test"; birds ] ~wanted:"3 tests run, 0 failed\n(code 0)");
+  part (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:failing);
+  part (fun _ tessera ->
+      let missing = file "missing" in
+      tessera [ "check"; stock ] ~wanted:"(code 0)";
+      tessera [ "run"; stock; "--"; missing ] ~wanted:(Printf.sprintf "reading %s: NotFound\n(code 1)" missing));
+  part (fun _ tessera -> tessera [ "test"; stock ] ~wanted:(all_good stock ~others:stock_others));
+  part (fun check tessera ->
+      let target = file "stock" in
+      tessera [ "build"; stock; "-o"; target ] ~wanted:"(code 0)";
+      check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)");
+  part (fun check tessera ->
+      (* A mistake in another file, with its line. *)
+      let one = file "one.tes" and other = file "other.tes" in
+      Build.write_file one "use self.other\n";
+      Build.write_file other "a ← 1\nb: String ← a\n";
+      tessera [ "check"; one ] ~wanted:(Printf.sprintf "%s:2:13: expected String, got I64\n  b: String ← a\n              ^\n(code 1)" other);
+      Sys.remove other;
+      tessera [ "check"; one ]
+        ~wanted:(Printf.sprintf "%s:1:1: cannot read the file of self.other: %s: No such file or directory\n  use self.other\n  ^\n(code 1)" one other);
+      check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2");
   List.iter
-    (fun part -> apart (fun check -> Keys.with_cache (fun cache -> part (fun ?check:memory words ~wanted -> tessera ~check ?check_memory:memory words ~wanted) check cache)))
-    [ Keys.command; Keys.command_stops; Take_notice.command; Compared.command ];
-  check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2"
+    (fun work -> part (fun check tessera -> Keys.with_cache ~digests:true (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
+    [ Keys.command; Keys.command_stops; Take_notice.command_test; Take_notice.command_places; Compared.command ];
+  let before = !failures in
+  collect ();
+  if !failures > before then Results.failed ~setup None
 
 (* Too much for the evaluator. If an append copied the list each time, the limit of time would end it. *)
 let large () =
@@ -718,46 +860,59 @@ let busy () =
 
 let () =
   (* Before anything runs beside this process, so that the others do not check the library again. *)
-  let library () = Digest.to_hex (Digest.string (Marshal.to_string (Lazy.force Check.library) [])) in
-  let checked = library () in
-  refused ();
-  results ();
-  List.iter (fun entry -> apart (fun check -> Keys.changes check [ entry ])) (read_list "unchanged.txt");
-  Keys.unknown check;
-  apart (fun check -> Take_notice.changes check (Build.read_file "places.txt"));
-  apart Take_notice.others;
-  List.iter (fun entry -> apart (fun check -> Compared.changes check entry)) (Compared.entries (Build.read_file "differences.txt"));
-  apart Compared.others;
-  apart Keys.kept;
-  busy ();
-  large ();
-  let before = !failures in
-  command ();
-  if !failures > before then Results.failed ~setup None;
-  guide ();
-  stops ();
-  List.iter good_file (files "good" ".tes");
-  own_names ();
-  good_file ~helpers:true "library.tes";
-  good_file "../programs/birds/program.tes";
-  test_file "failing.tes" ~wanted:failing;
-  good_file "files/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
-  good_file "files/own.tes";
-  good_file "files/json.tes";
-  test_file "files/failing.tes" ~wanted:failing_files;
-  good_file stock ~others:stock_others;
-  good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes" ];
-  good_file tickets;
-  run_file "files/stops.tes" stops_cases;
-  run_file "files/promises.tes" promises_cases;
-  run_file "../programs/birds/program.tes" birds_cases;
-  let remove_files = programs_with_words () in
-  collect ();
-  remove_files ();
-  check "no program changes the checked library" ~got:(library ()) ~wanted:checked;
+  Cost.part "checking the library";
+  ignore (Lazy.force checked_library);
+  ignore (Lazy.force library);
+  (* A program or two reach this limit, and take longer than all others together. ./check all tries the real one. *)
+  if not everything then Cover.most_steps := 100_000;
+  Cost.part "starting the parts";
+  side "command" command;
+  let good = files "good" ".tes" in
+  let shares = spread 4 good in
+  check "each good file is in one part" ~got:(String.concat " " (List.sort compare (List.concat shares))) ~wanted:(String.concat " " (List.sort compare good));
+  List.iter (fun paths -> side "good files" (fun () -> List.iter good_file paths)) shares;
+  side "refused" refused;
+  side "programs with words" programs_with_words;
+  side "more programs with words" more_programs_with_words;
+  side "compiler in Tessera, with words" compiler_with_words;
+  side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes" ]);
+  side "stops" stops;
+  side "other files with tests" (fun () ->
+      good_file ~helpers:true "library.tes";
+      good_file ~slow:true "long.tes";
+      good_file "../programs/birds/program.tes";
+      test_file "failing.tes" ~wanted:failing;
+      good_file "files/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
+      good_file "files/own.tes";
+      good_file "files/json.tes";
+      test_file "files/failing.tes" ~wanted:failing_files;
+      good_file stock ~others:stock_others;
+      good_file tickets);
+  side "programs with input" (fun () ->
+      run_file "files/stops.tes" stops_cases;
+      run_file "files/promises.tes" promises_cases;
+      run_file "../programs/birds/program.tes" birds_cases);
+  side "compared" (fun () ->
+      List.iter (fun entry -> apart (fun check -> Compared.changes check entry)) (Compared.entries (Build.read_file "differences.txt"));
+      apart Compared.others);
+  side "one's own names" own_names;
+  side "small ones" (fun () ->
+      results ();
+      List.iter (fun entry -> apart (fun check -> Keys.changes check [ entry ])) (read_list "unchanged.txt");
+      Keys.unknown check;
+      apart (fun check -> Take_notice.changes check (Build.read_file "places.txt"));
+      apart Take_notice.others;
+      apart Keys.kept;
+      busy ();
+      large ();
+      guide ());
+  Cost.part "end";
+  collect_sides ();
   remove folder;
   Results.forget_old ();
+  print_string (Buffer.contents complaints);
+  Cost.show ();
   Printf.printf "suite: %d checks passed, %d failed; %d of %d programs unchanged, not run again\n" !passed !failures !unchanged !programs;
   (* Bob on 2026-12-28: 4 s after an edit, 8 s if everything runs before a merge. *)
   let most = if Sys.getenv_opt "TESSERA_TEST_ALL" = None then 4.0 else 8.0 in
-  if not (Build.within_limit "suite" most) || !failures > 0 then exit 1
+  if not (Cost.within_limit "suite" most) || !failures > 0 then exit 1

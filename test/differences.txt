@@ -112,10 +112,10 @@ down(n: I64) → I64 ← if n ≤ 0 then 0 else down(n - 1)
 twice(n: I64, text: String) → String ← if n ≤ 0 then text else twice(n - 1, text)
 rows(n: I64) → I64 ← if n < 0 then 0 else length(Array.repeat(n, 'a'))
 -- n ≤ 0 then 0 else down(n - 1) >> n = 0 then 0 else down(n - 1)
-down gives something else for 14 of 61 inputs:
+down gives something else for 13 of 32 inputs:
   down(-1) was 0, is takes too long
 -- twice(n - 1, text) >> twice(n - 1, f"{text}{text}a")
-twice gives something else for 116 of 153 inputs:
+twice gives something else for 110 of 147 inputs:
   twice(1, "") was "", is "a"
 -- repeat(n, 'a') >> repeat(n × 1000000000, 'a')
 rows gives something else for 15 of 26 inputs:

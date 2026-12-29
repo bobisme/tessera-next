@@ -69,19 +69,27 @@ let others check =
       "D is new in A. These places compile, but do not name it:\n  `= B` is false for it: p.tes:2 f0, p.tes:3 f1, p.tes:4 f2, p.tes:5 f3, p.tes:6 f4, p.tes:7 f5 and 3 more\n\
       \  2 more places of other kinds; tessera places FILE shows all\n"
 
-(* With git, in several files. *)
-let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ cache =
+(* ---- with git, in several files: two stories, which run at the same time ---- *)
+
+let main_text = "use self.kinds (Kind)\nisIn(k: Kind) → Bool ← k = In\n\ntest isIn\n  \"in\": In ⇒ true\n"
+let list of_file = Printf.sprintf "Lost is new in Kind. These places compile, but do not name it:\n  `= In` is false for it: %s isIn\n(code 0)" of_file
+
+(* A folder with these two files. *)
+let start cache =
   let folder = Filename.concat (Filename.dirname cache) "a program" in
   Build.make_folder folder;
   let file name = Filename.concat folder name in
   let write name text = Build.write_file (file name) text in
   let git words = ignore (Build.must "git" "git" ([ "-C"; folder; "-c"; "user.name=a"; "-c"; "user.email=a"; "-c"; "commit.gpgsign=false" ] @ words)) in
-  let main = file "main.tes" in
-  let kinds = "pub type Kind ← In | Out\n" in
-  let main_text = "use self.kinds (Kind)\nisIn(k: Kind) → Bool ← k = In\n\ntest isIn\n  \"in\": In ⇒ true\n" in
-  let list of_file = Printf.sprintf "Lost is new in Kind. These places compile, but do not name it:\n  `= In` is false for it: %s isIn\n(code 0)" of_file in
-  write "kinds.tes" kinds;
+  write "kinds.tes" "pub type Kind ← In | Out\n";
   write "main.tes" main_text;
+  (file, write, git, file "main.tes")
+
+type tessera = ?check:bool -> string list -> wanted:string -> unit
+
+(* The list behind the tests, also behind those that passed before. *)
+let command_test (tessera : tessera) _ cache =
+  let file, write, git, main = start cache in
   tessera [ "test"; main ] ~wanted:"1 tests run, 0 failed\n(code 0)";
   git [ "init"; "-q" ];
   tessera [ "test"; main ] ~wanted:"0 tests run, 0 failed; 1 unchanged since they passed\n(code 0)";
@@ -90,6 +98,25 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   write "kinds.tes" "# more\npub type Kind ← In | Out | Lost\n";
   tessera [ "test"; main ] ~wanted:("0 tests run, 0 failed; 1 unchanged since they passed\n" ^ list "main.tes:2");
   tessera [ "test"; main; "--all" ] ~wanted:("1 tests run, 0 failed\n" ^ list "main.tes:2");
+  (* What git says makes no sense: the tests count all the same. *)
+  let path = Sys.getenv "PATH" and fake = file "fake" in
+  Build.make_folder fake;
+  Build.write_file (Filename.concat fake "git") "#!/bin/sh\ncase \"$*\" in *diff*) printf 'kinds.tes\\0';; *) printf 'a blob 500\\nx\\n';; esac\n";
+  Unix.chmod (Filename.concat fake "git") 0o755;
+  Unix.putenv "PATH" (fake ^ ":" ^ path);
+  tessera [ "test"; main ] ~wanted:"0 tests run, 0 failed; 1 unchanged since they passed\nno list of places, by a mistake in Tessera: Invalid_argument(\"String.sub / Bytes.sub\")\n(code 0)";
+  Unix.putenv "PATH" path;
+  (* First the test has to be right. *)
+  write "main.tes" (Str.global_replace (Str.regexp_string "⇒ true") "⇒ false" main_text);
+  tessera [ "test"; main ] ~wanted:"FAILED isIn \"in\"\n  got true, expected false\n1 tests run, 1 failed\n(code 1)"
+
+(* Since the last commit, and since others. *)
+let command_places (tessera : tessera) _ cache =
+  let file, write, git, main = start cache in
+  git [ "init"; "-q" ];
+  git [ "add"; "." ];
+  git [ "commit"; "-qm"; "a" ];
+  write "kinds.tes" "# more\npub type Kind ← In | Out | Lost\n";
   tessera [ "places"; main ] ~wanted:(list "main.tes:2");
   (* The type goes to another file, which git does not know. *)
   Sys.remove (file "kinds.tes");
@@ -104,15 +131,4 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   (* Another program in this folder has a type with the same name. *)
   write "alone.tes" "type Kind ← In | Out | Lost | Found\nisIn(k: Kind) → Bool ← k = In\n";
   write "parts.tes" "pub type Kind ← In | Out | Lost | Gone\n";
-  tessera [ "places"; file "alone.tes" ] ~wanted:"(code 0)";
-  (* What git says makes no sense: the tests count all the same. *)
-  let path = Sys.getenv "PATH" and fake = file "fake" in
-  Build.make_folder fake;
-  Build.write_file (Filename.concat fake "git") "#!/bin/sh\ncase \"$*\" in *diff*) printf 'parts.tes\\0';; *) printf 'a blob 500\\nx\\n';; esac\n";
-  Unix.chmod (Filename.concat fake "git") 0o755;
-  Unix.putenv "PATH" (fake ^ ":" ^ path);
-  tessera [ "test"; main ] ~wanted:"0 tests run, 0 failed; 1 unchanged since they passed\nno list of places, by a mistake in Tessera: Invalid_argument(\"String.sub / Bytes.sub\")\n(code 0)";
-  Unix.putenv "PATH" path;
-  (* First the test has to be right. *)
-  write "main.tes" (Str.global_replace (Str.regexp_string "kinds") "parts" (Str.global_replace (Str.regexp_string "⇒ true") "⇒ false" main_text));
-  tessera [ "test"; main ] ~wanted:"FAILED isIn \"in\"\n  got true, expected false\n1 tests run, 1 failed\n(code 1)"
+  tessera [ "places"; file "alone.tes" ] ~wanted:"(code 0)"

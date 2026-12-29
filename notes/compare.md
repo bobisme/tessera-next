@@ -29,9 +29,11 @@ Found, for three seeds, and without one of the sources:
 |---|---|---|---|---|
 | 144, 147, 146 | 135, 137, 137 | 138, 142, 141 | 141, 144, 140 | 120, 122, 120 |
 
-**The tests of these programs let 85 of the 144 through.** That is the use of it.
+Again on 2026-12-29 with what is on main: 145 found, 13 the same, 28 not compared. **The tests of these programs let 86 of the 145
+through**, 23 of them in programs without tests. That is the use of it.
 
-- Kept: the three sources of the table, and arguments that all callers write in place (`factors(n, 2, [])`), which avoid needless differences.
+- Kept: the three sources of the table, and arguments that all callers write in place (`factors(n, 2, [])`), which avoid needless
+  differences: they find no more mistakes, but without them 6 of 8 right refactorings of such functions give a difference, with them 1.
 - Left out, since they found 0 or 1 more: small values first, texts of the tests, and lines made from patterns like `["port", "=", n]`. Solving
   conditions was not tried: what is missed needs a hundred thousand steps or a whole input with sales, not a clever number.
 - It takes 0.2 s for most changes, at most 4 s.

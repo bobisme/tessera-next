@@ -17,14 +17,14 @@ let side program = { program; constants = Hashtbl.create 16; tries = Hashtbl.cre
 exception Enough
 
 let steps = ref 0
-let most_steps = 100_000
+let most_steps = ref 100_000
 let most_items = 100_000
 
 (* `visit` gets each expression that is worked out, `call` each function with its arguments. *)
 let within ?(visit = ignore) ?(call = fun _ _ -> ()) { constants; tries; _ } work =
   Eval.constants := constants;
   Eval.known_tries := tries;
-  steps := most_steps;
+  steps := !most_steps;
   (Eval.step :=
      fun e ->
        decr steps;
@@ -580,7 +580,7 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
               match (was, is) with
               | Gave a, Gave b -> (match convert old now result a with Some a -> Some (Eval.equal now.program result a b && looks_same now result a b) | None -> Some false)
               | Stopped _, Stopped _ -> Some true
-              | Gave _, Unknown_outcome when left > most_steps * 9 / 10 -> Some false
+              | Gave _, Unknown_outcome when left > !most_steps * 9 / 10 -> Some false
               | Unknown_outcome, _ | _, Unknown_outcome -> None
               | _ -> Some false
             in

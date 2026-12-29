@@ -118,6 +118,7 @@ let describe ~name table ty kind parts =
 exception Too_long
 
 let steps = ref 0
+let most_steps = ref 3_000_000
 
 (* One value for each column that no row fits. *)
 let rec missing ~grows ~name table types rows =
@@ -130,7 +131,7 @@ let rec missing ~grows ~name table types rows =
       let rows = List.concat_map (fun row -> List.map (fun first -> first :: List.tl row) (flatten (List.hd row))) rows in
       let column = List.map List.hd rows in
       steps := !steps + 1 + List.length rows;
-      if !steps > 3_000_000 then raise Too_long;
+      if !steps > !most_steps then raise Too_long;
       if fits_all column then
         Option.map (fun rest -> "_" :: rest) (missing table others (List.map List.tl rows))
       else

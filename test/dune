@@ -1,6 +1,19 @@
 (executables
  (names suite random_programs evaluate compare_tokens affected kept_same)
- (libraries tessera unix str))
+ (libraries tessera unix str)
+ (foreign_stubs
+  (language c)
+  (names instructions)))
+
+; Which modules use which, for the keys of what the evaluator said (results.ml).
+(rule
+ (target modules.txt)
+ (deps
+  (glob_files ../src/*.ml))
+ (action
+  (with-stdout-to
+   modules.txt
+   (run ocamldep -modules %{deps}))))
 
 ; Two rules, so that they run at the same time. Every program that they start inherits the limits: about 1 GB of memory beside
 ; its stack, and 5 seconds of CPU (15 for ./check all). So a mistake in the compiler cannot take the machine down (see ./check). The programs stand
@@ -14,7 +27,10 @@
   (glob_files *.tes)
   unchanged.txt
   places.txt
+  modules.txt
   differences.txt
+  suite.ml
+  (glob_files ../src/*.ml)
   (source_tree good)
   (source_tree files)
   (source_tree refused)

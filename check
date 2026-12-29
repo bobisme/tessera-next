@@ -45,6 +45,9 @@ if [ -z "$TESSERA_LIMITED" ]; then
   exit $code
 fi
 cd "$(dirname "$0")" || exit 1
+# Some tests crash on purpose. Without this, systemd-coredump keeps the memory of each: 4 GB in half a day. 0 would not stop it, since the
+# kernel hands the dump to a program; it leaves it out for a limit of exactly 1 byte.
+command -v prlimit > /dev/null && prlimit --pid $$ --core=1:1
 here=$PWD
 compiler() { opam exec -- dune build --root . --no-print-directory || exit 1; }
 # For one program: memory, its stack included, and seconds of CPU.

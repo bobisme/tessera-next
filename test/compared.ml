@@ -2,22 +2,30 @@
 
 open Tessera
 
-let answer ~old now =
+(* A loop without an end costs all steps that it may take, and 20 of them are tried. So fewer here; `others` tries the real limit once. *)
+let answer ?(rounds = 400) ?(steps = 10_000) ~old now =
   let one text =
     match Files.program ~read:Build.try_read "p.tes" text with
     | Ok program, _ -> (program, [ (program.file, text) ])
     | Error ((pos, message) :: _), _ -> failwith (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
     | Error [], _ -> assert false
   in
-  Compare.rounds := 400;
+  Compare.rounds := rounds;
+  Compare.most_steps := steps;
   Compare.answer ~old:(one old) ~now:(one now)
 
 (* differences.txt is written like places.txt. *)
 let entries text = List.map (( ^ ) "== ") (Str.split (Str.regexp "^== ") text)
-let changes check entry = Take_notice.changes ~list:answer check entry
+
+let changes check entry = Take_notice.changes ~list:(answer ?rounds:None ?steps:None) check entry
 
 let others check =
+  let steps = !Compare.most_steps in
   let apart work = match Compare.apart 5 work with Some n -> string_of_int n | None -> "nothing" in
+  let long = "down(n: I64) → I64 ← if n ≤ 0 then 0 else down(n - 1)\nlong(n: I64) → I64 ← down(NUMBER) × n + 1\n" in
+  let long number = Str.global_replace (Str.regexp_string "NUMBER") number long in
+  check "a loop of 90,000 steps is not too long" ~got:(answer ~rounds:1 ~steps ~old:(long "10000") (long "10001")) ~wanted:"long: the same for 1 inputs\n";
+  check "a loop of 108,000 steps is" ~got:(answer ~rounds:1 ~steps ~old:(long "12000") (long "12001")) ~wanted:"long: not compared, it takes too much for all inputs that were tried\n";
   check "work in a process of its own" ~got:(apart (fun () -> 7)) ~wanted:"7";
   check "that process ends" ~got:(apart (fun () -> Unix.kill (Unix.getpid ()) Sys.sigkill; 7)) ~wanted:"nothing"
 

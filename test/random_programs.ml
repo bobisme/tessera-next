@@ -433,7 +433,7 @@ let () =
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder;
   Printf.printf "random programs: %d of %d agree, %d functions each; %d unchanged, not run again\n" (count - !failed) count size !same;
-  let quick = Build.within_limit "random programs" (float_of_int count /. 5.0) in
+  let quick = Cost.within_limit "random programs" (float_of_int count /. 5.0) in
   let busy () =
     let t = Unix.times () in
     Build.is_busy ~before ~after:(Build.cores ()) ~ours:(t.tms_utime +. t.tms_stime +. t.tms_cutime +. t.tms_cstime)

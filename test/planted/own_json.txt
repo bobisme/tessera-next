@@ -10,8 +10,8 @@ src/derived.ml
 
 == nobody looks whether an own toJson gives JSON
 src/definitions.ml
---       let body = if own = "toJson" && not library then Option.map (valid_json (List.hd s.ptypes) pos) body else body in
-++       let body = if own = "toJson" && not library && false then Option.map (valid_json (List.hd s.ptypes) pos) body else body in
+--       let body = if own = "toJson" && not library then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
+++       let body = if own = "toJson" && not library && false then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
 
 == more behind the JSON of an own toJson is not seen
 lib/prelude.tes

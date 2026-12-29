@@ -38,10 +38,15 @@ where it matters (`bn-38j`).
 
 - `./check` builds everything and runs all tests, right where you are. (`dune test` in a workspace would test the main checkout.)
 - A test program whose code for Cranelift, runtime, linker flags and inputs are the same as when it passed, within a day, does not run
-  again (`test/results.ml`); the evaluator does. After a failure of a native program all of them run again. `./check all` always runs
+  again (`test/results.ml`). Nor does the evaluator, if the checked program, the library and its own files (`src/eval.ml` and what that uses) are the
+  same. After a failure of a native program all of them run again. `./check all` always runs
   everything: use it before a merge, and when you measure tests.
-- The suite and the random programs each have a limit of CPU time (`Build.within_limit`): the suite 4 s after an edit, 8 s with
-  `./check all`. Only Bob raises one. If you hit it, make something cheaper.
+- The suite and the random programs each have a limit of CPU time (`Cost.within_limit`): the suite 4 s after an edit, 8 s with
+  `./check all`. They count instructions, 10 G for a second, so a busy PC makes no difference. Only Bob raises one. If you hit it, make something
+  cheaper: `TESSERA_TEST_ALL=1 TESSERA_TEST_PARTS=1` or only the latter, in front of `./check`, shows what each part of the suite costs.
+  The parts of the suite run at the same time (`side` in `test/suite.ml`), so the longest one decides how long an edit takes; the same output
+  shows the seconds of each.
+  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-29: 19 G in all).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.

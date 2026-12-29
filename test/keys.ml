@@ -69,11 +69,20 @@ let rec remove path =
     Sys.rmdir path)
   else Sys.remove path
 
-(* `work` with a cache of its own. *)
-let with_cache work =
+(* `work` with a cache of its own. `digests`: with those of the cache around it (Build.file_digest), so that the command does not read
+   the Rust parts again. *)
+let with_cache ?(digests = false) work =
   let before = Option.value ~default:"" (Sys.getenv_opt "XDG_CACHE_HOME") in
   let folder = Filename.temp_dir "tessera-cache" "" in
+  let known = Build.cache_folder "digests" in
   Unix.putenv "XDG_CACHE_HOME" folder;
+  (if digests && Sys.file_exists known then
+     let own = Build.cache_folder "digests" in
+     Build.make_folder own;
+     (* The processes beside this one write there too, under another name first. *)
+     Array.iter
+       (fun name -> if not (String.contains name '.') then match Build.try_read (Filename.concat known name) with Ok text -> Build.write_file (Filename.concat own name) text | Error _ -> ())
+       (Sys.readdir known));
   Fun.protect ~finally:(fun () -> Unix.putenv "XDG_CACHE_HOME" before; remove folder) (fun () -> work (Filename.concat folder "tessera/passed"))
 
 let kept (check : check) =
