@@ -370,3 +370,54 @@ need(n: I64) → I64
 a(n: I64) → I64 ← if size(n) = 0 then 0 else need(n)
 b(n: I64) → I64 ← size(n) + need(n)
 -- 10:29: need requires n ≥ 1
+
+== forty lines about something else do not hide what the function requires itself
+need(n: I64) → I64
+  requires 0 ≤ n
+  ← n
+f(xs: Array I64, k: I64, j: I64) → I64
+  requires 0 ≤ k ≤ length(xs)
+  ←
+  a1 ← need(max(j, 1))
+  a2 ← need(max(j, 2))
+  a3 ← need(max(j, 3))
+  a4 ← need(max(j, 4))
+  a5 ← need(max(j, 5))
+  a6 ← need(max(j, 6))
+  a7 ← need(max(j, 7))
+  a8 ← need(max(j, 8))
+  a9 ← need(max(j, 9))
+  a10 ← need(max(j, 10))
+  a11 ← need(max(j, 11))
+  a12 ← need(max(j, 12))
+  a13 ← need(max(j, 13))
+  a14 ← need(max(j, 14))
+  a15 ← need(max(j, 15))
+  a16 ← need(max(j, 16))
+  a17 ← need(max(j, 17))
+  a18 ← need(max(j, 18))
+  a19 ← need(max(j, 19))
+  a20 ← need(max(j, 20))
+  a21 ← need(max(j, 21))
+  a22 ← need(max(j, 22))
+  a23 ← need(max(j, 23))
+  a24 ← need(max(j, 24))
+  a25 ← need(max(j, 25))
+  a26 ← need(max(j, 26))
+  a27 ← need(max(j, 27))
+  a28 ← need(max(j, 28))
+  a29 ← need(max(j, 29))
+  a30 ← need(max(j, 30))
+  a31 ← need(max(j, 31))
+  a32 ← need(max(j, 32))
+  a33 ← need(max(j, 33))
+  a34 ← need(max(j, 34))
+  a35 ← need(max(j, 35))
+  a36 ← need(max(j, 36))
+  a37 ← need(max(j, 37))
+  a38 ← need(max(j, 38))
+  a39 ← need(max(j, 39))
+  a40 ← need(max(j, 40))
+  length(take(xs, k)) + need(k) + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17 + a18 + a19 + a20 + a21 + a22 + a23 + a24 + a25 + a26 + a27 + a28 + a29 + a30 + a31 + a32 + a33 + a34 + a35 + a36 + a37 + a38 + a39 + a40
+g(k: I64) → I64 ← need(k)
+-- 48:19: need requires 0 ≤ n

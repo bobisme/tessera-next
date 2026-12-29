@@ -632,9 +632,15 @@ let settle t facts =
   in
   go 4 facts
 
+(* First without what follows from several things together: 20 lines with a max about something else used up all steps, and then not even what stands
+   in the function's own `requires` was proven. It is also cheaper. *)
 let proven t facts goal =
-  let facts = settle t (learn ~depth:0 t facts goal) in
-  holds t facts goal && t.steps >= 0
+  let steps = t.steps in
+  (holds ~splits:0 t (learn ~depth:0 t facts goal) goal && t.steps >= 0)
+  ||
+  (t.steps <- steps;
+   let facts = settle t (learn ~depth:0 t facts goal) in
+   holds t facts goal && t.steps >= 0)
 
 (* ---- through a function ---- *)
 

@@ -1,0 +1,142 @@
+# Lengths in types and numbers with limits (bn-2c6)
+
+A proposal of 2026-12-29. Nothing of it is built, and only its author has reviewed it. "Run" means tried with a prototype: `proven.ml`, asking also at every `xs[i]`.
+
+**The core.** A length or limit in a type is a short way to write a promise that `requires` and `ensures` can state already:
+
+| in the signature | means |
+|---|---|
+| `dot(a: Array F64 [n], b: Array F64 [n])` | `requires length(b) = length(a)` |
+| `→ Array F64 [n + 1]` | `ensures length(result) = length(a) + 1` |
+| `i: I64[0..<n]` | `requires 0 ≤ i < n` |
+
+The type checker stays as it is and sees only `Array F64` and `I64`. A second pass goes to each place where a value meets a written type (argument, result, field, binding)
+and asks `proven.ml` whether length and limit fit. An unknown length needs no variable: values never change, so the length of `x` is always called `length(x)`.
+An `I64[0..<n]` is also an `I64[0..<n + 1]`; `I64[0..<0]` has no value. `type Index [n] ← I64[0..<n]` is a plain definition in the library.
+**Equal lengths do not mean the same things:** `revenue(sales, discounts)` with `[100, 100]` and `[100]` passes.
+
+## 1. If something cannot be proven
+
+Counted in 20 programs: the compiler in Tessera (5,286 lines), the ten of `hints/programs/`, nine others. Five do not compile yet and were read by hand.
+
+| | places | proven today (run) | with lengths and limits written down |
+|---|---|---|---|
+| `xs[i]` | 71, and 9 by hand | 26 of 71 | about 60 of 80 (by reading) |
+| `zip` | 13 | 7 | 8 (run); the others are equal only by custom |
+| `take`, `sqrt`, … | 33 | 30 | 30 |
+| own `requires` | 169 | 116 | in the ten programs 21 of 54 hints stay (`hints.md`) |
+| `xs + ys` | 0 | – | – |
+
+Promises move work to the callers: nine better signatures in the compiler proved 7 more `xs[i]` and asked 43 new questions, 11 of them open (run). So not everything can be strict.
+
+| my recommendation | cannot be told | surely wrong |
+|---|---|---|
+| length or limit in a type | **refused**, with the comparison to write | refused |
+| `requires`, also of `zip` and `xs + ys` | hint, checked when it runs (as decided) | refused |
+| `xs[i]` | nothing said, checked when it runs | refused |
+
+Types are stricter because they also stand inside: checking an `Array Day` costs a loop, and a `Day → Day` cannot be checked at all. An agent chooses the strength by the word it writes.
+The price where limits are used everywhere: about two `guard … else impossible("…")` for 80 lines.
+
+## 2. What is proven
+
+Sums `c + c₁·t₁ + c₂·t₂ …` of whole numbers, where `c` is written out and `t` is a name, a field, a `length(…)` or a call of a pure function, compared with `=`, `<`, `≤`. Known are the signature,
+`if`, `guard`, `match`, what a call that surely ran promises, and a table for the library. `//`, `modulo`, `min` and `max` give two comparisons each. Up to six known comparisons are added up.
+No products of unknown numbers, nothing about all items, no predicates of one's own, no solver. Twenty examples, all run; `same(a, b)` requires equal lengths:
+
+| known | proven | | not proven | why, and what to write |
+|---|---|---|---|---|
+| `0 ≤ i < length(xs)` | `xs[i]` | | `same(xs, drop(xs, 1))` | wrong, unless empty |
+| `¬isEmpty(xs)` | `xs[0]` | | `cells[r × columns + c]` | a product; `grid[r][c]` |
+| `1 ≤ i < length(xs)` | `xs[i - 1]` | | `same(a, b)` behind `length(a) = length(b) ∨ force` | `∨` tells nothing |
+| `0 ≤ low ≤ high < length(xs)` | `xs[(low + high) // 2]` | | `ys[i]` in `fold(xs, 0, (i, x) ↦ …)` | what a loop keeps; `enumerate` |
+| `length(xs) ≥ 1` | `xs[modulo(k, length(xs))]` | | `xs[i]` behind `i × i < length(xs)` | a square; compare `i` |
+| `length(xs) = 3 × k`, `0 ≤ i < k` | `xs[3 × i + 2]` | | | |
+| `length(ys) = length(xs) + 1`, `0 ≤ i < length(xs)` | `ys[i]` | | | |
+| `0 ≤ i ≤ length(xs)` | `if i = length(xs) then 0 else xs[i] + again(xs, i + 1)` | | | |
+| `xs`, `ys` equally long | `map(enumerate(xs), ((i, x)) ↦ x × ys[i])` | | | |
+| `a` as long as `b`, `b` as `c` | `same(a, c)` | | | |
+| `0 ≤ n ≤ length(xs)` | `same([..take(xs, n), ..drop(xs, n)], xs)` | | | |
+| nothing | `same(xs, map(xs, f))`, `same([..xs, 1], [1, ..xs])`, `same(if big then map(xs, f) else xs, xs)`, and `same(some, sort(some))` with `some ← filter(xs, f)` | | | |
+
+**One core for both.** `proven.ml` has the arithmetic; it lacks facts and questions from types, and facts about each item.
+**A mistake in it, found here:** 40 lines such as `a ← need(max(j, 7))` used up all its steps. Then not even the function's own `requires` counted: 15 false hints. As refusals that would be a disaster;
+the old compiler had verdicts that depended on the size of a program (bn-21ifr). Repair attached: ten lines and a test, `./check` passes on main. The rule for refusals: each question has its own steps,
+and lines about something else change no verdict. All examples above should be tested behind 320 such lines.
+
+**Kept true** as today by random programs against the evaluator, which has to check every written length and limit, inside arrays too. They need the forms that went wrong in the old compiler: an `if` whose
+branches differ in length (bn-143g0), a loop that filters its state (bn-1xn3u), a function that calls itself (bn-3jq2a). **Built programs keep all their checks:** a wrong proof costs a wrong message, never memory.
+
+## 3. Overflow
+
+No limit is needed. Proofs count without bounds, and arithmetic that does not fit stops, so a number that exists is exact. "Below 2³²" is also no longer true: a range is an array that is not stored, and
+`length(0..<9000000000000)` is 9000000000000 (run). Behind `i < length(xs)`, `i + 1` always fits; the sum of two lengths may stop, like any sum. An `[m + n]` in a type is never calculated.
+
+## 4. Lengths of results
+
+```tessera
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+read(text: String) → Result (Table [_]) Mistake          # some length, the same in both columns
+older(t: Table [n]) → Table [n] ← ⟨names: t.names, ages: t.ages + 1⟩
+adults(t: Table [_]) → Table [_] ←
+  keep ← filter(0..<length(t.names), i ↦ t.ages[i] ≥ 18)
+  ⟨names: map(keep, i ↦ t.names[i]), ages: map(keep, i ↦ t.ages[i])⟩    # both length(keep)
+```
+
+- `_` is some length, a new one at each place, but the same everywhere within one `Table [_]`. `Array a` means `Array a [_]`, and so `filter → Array a`.
+- Nobody names or unpacks it: behind `t ← read(text)?` both columns have `length(t.names)`. Futhark writes `?[k].[k]a` and refused pairs with a length inside; Dex packs the length beside the table, and its
+  own prelude goes around that with `unsafe_from_ordinal`.
+- A name comes from a parameter: an array's length, a number handed over (`zeros(n: I64)`), or the `[n]` of a type. One that stands only in the result is refused: a slip, `[m]` for `[n]`, would quietly mean "some length".
+- Two branches, or two places of one type variable, keep a length only if both have it. The state of a `fold` starts with the length of its first value; if the function does not keep it, it becomes `_` and the function is looked at once more, never a third time.
+
+It gets ugly where a length would stand inside a type that is everywhere, as in point 5.
+
+## 5. Arrays that grow
+
+One writes nothing, as today: the state of `fold(xs, [], (all, x) ↦ [..all, x])` is an `Array a [_]`. A `Table [_]` can grow by `⟨names: [..t.names, a], ages: [..t.ages, b]⟩` (run). The compiler's table could say
+`fresh(store: Store [n]) → (I64[0..<n + 1], Store [n + 1])`, and older numbers would stay good. But then `Unknown(u)`, every `Type` and most signatures would carry `[n]`. Advice: do not; its three `slots[u]` stay checked.
+
+## 6. Checking time
+
+| with prototype and repair | instructions |
+|---|---|
+| compiler in Tessera: without proofs / with / asking in every function | 758 M / 827 M / 1,014 M |
+| made up, 20,000 lines, 12,000 questions: without / with | 2,685 M / 4,710 M |
+| one function of 100 / 800 lines, two questions a line: only the proofs | 456 M / 6,597 M |
+
+48,000 to 101,000 instructions a line, evenly from 2,500 to 20,000 lines. **100,000 lines: 5 to 10 G, 0.5 to 1 s on one core here**, beside about 14 G for the rest of the check. Looking into items and function types is not in it; twice as much is a guess.
+A caller needs only signatures. Today it is proven again when the text of a used file changed; that should be when its signatures did.
+
+## 7. Messages
+
+```
+dot wants two arrays of the same length; nothing says that prices (line 3) and amounts (line 4) are equally long
+  → guard length(prices) = length(amounts) else Err(...)
+Table wants names and ages of the same length; each filter keeps a length of its own
+  → keep ← filter(0..<length(names), i ↦ ...), then map(keep, i ↦ names[i]) for each column
+nextDay wants a Day, 1 to 7; day + 1 is 2 to 8
+  → modulo(day, 7) + 1, or Day.from(day + 1) for an Option Day
+```
+
+`(accounts[].address)[i]` is the address of account `i`; `accounts[].address[i]` is item `i` of every address. If `address` is a `String`, the second is refused today; the message should propose `accounts[i].address`.
+If it is an `Array String`, **both are an `Array String`, and no length tells them apart**. A hint could: `i` is known to be good for `accounts`, but not for each address.
+
+## 8. Steps
+
+| | useful for | lines, a guess: OCaml / tests |
+|---|---|---|
+| 0. Repair of `proven.ml` | hints today | done: 10 / 50 |
+| **1. First:** `[n]`, `[n + 1]`, `[3]`, `[_]`, `I64[1..=9]`, `type Day` directly at parameters and results; deeper inside "not built yet". `[1, 2] + [1, 2, 3]` is refused (a hint today) | 4 `xs[i]` in `sales`; 14 hints that want an `ensures` | 350 / 250 |
+| 2. Fields, `type Table [n]`, `type Index [n]`; JSON checks limits when it reads | 11 hints that want a rule on a type | 250 / 200 |
+| 3. Inside arrays, grids, function types, type variables, `fold` | `Array Day`, matrices | 450 / 400 |
+| 4. Leave out checks in built programs | only if a profile asks for it, with its own review | – |
+
+The compiler in Tessera has no prover and needs one to refuse the same programs: about 700 lines.
+**In the guide:** `+ - × ÷` want lengths "known to the compiler" → a hint if it cannot tell. "`n + 1` is an `I64` again" → it fits where it is known to be within the limits. New: the three strengths of point 1, `_` in a `Table [_]`, names only in results, `revenue`.
+
+## 9. Questions for Bob
+
+1. **Types refuse, `requires` hints, `xs[i]` is silent?** `dot(prices, amounts)` with two columns of a file is refused until a `guard` compares them. My answer: yes.
+2. **May a length have a limit, `Either(Array Pattern [1..])` for "never empty"?** 10 of the compiler's 42 open `xs[i]` are `parts[0]` of such an array. My answer: yes, it is the same question to the core.
+3. **May a name stand only in the result, `split(xs: Array a) → (Array a [k], Array a [k])`?** My answer: no. A record type or `ensures` says it, and allowing it later breaks nothing.
+4. **Does the compiler in Tessera get the prover at once?** My answer: after step 2, when the rules have settled. Until then it accepts more than the one in OCaml.
