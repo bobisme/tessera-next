@@ -22,7 +22,11 @@ let check name ~got ~wanted =
   if got = wanted then incr passed
   else (
     incr failures;
-    if planted <> None then Printf.printf "PART %s\nFAILED %s\n%!" !this_part name;
+    if planted <> None then (
+      (* In front of FAILED, since nobody reads on behind it. In one piece, below the 4096 bytes that a pipe keeps together. *)
+      let short text = if String.length text > 1200 then String.sub text 0 1200 ^ " …" else text in
+      let said = String.concat "\n| " (String.split_on_char '\n' (Printf.sprintf "| --- wanted\n%s\n--- got\n%s" (short wanted) (short got))) in
+      Printf.printf "%s\nPART %s\nFAILED %s\n%!" said !this_part name);
     Printf.bprintf complaints "FAILED %s\n--- wanted\n%s\n--- got\n%s\n" name wanted got)
 
 (* A new folder, removed at the end. *)

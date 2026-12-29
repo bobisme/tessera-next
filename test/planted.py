@@ -366,11 +366,13 @@ def stop(*_):
 ending = threading.Lock()
 
 
-def need_good(result, said):
+def need_good(result, said, out=""):
+    """`out`: all that the tests said. Its end has what a test wanted and got."""
     if result != "MISSED":
         # Only the first one speaks: the others fail because it ends their tests.
         ending.acquire()
-        print(f"without a mistake the tests should run and pass, but: {result}, {said}", file=sys.stderr, flush=True)
+        more = "\n".join(out.strip().split("\n")[-60:])
+        print(f"without a mistake the tests should run and pass, but: {result}, {said}\n{more}".rstrip(), file=sys.stderr, flush=True)
         stop()
 
 
@@ -380,14 +382,27 @@ def build_base(copy, with_rust, made):
         need_good("BROKEN", broken.strip()[-300:])
 
 
+OF_RUST = ("tessera-object", "libtessera_runtime.a")
+
+
+def stands(copy):
+    """`tessera test` keeps what passed only if these files are the same behind the tests as before, with the time of their last change (ctime).
+    A link to such a file that is made or removed counts as a change."""
+    found = [os.stat(f"{copy}/_build/default/backend/target/release/{name}") for name in OF_RUST]
+    return [(s.st_ino, s.st_size, s.st_ctime_ns) for s in found]
+
+
 def test_base(copy, kinds):
     # The clones get what the last one of these keeps, so it is the one that most of them run.
     if "made" in kinds:
         found, _, codes, out, _ = tests(copy, "made")
-        need_good(*judge(found, codes, out, ["made"]))
+        need_good(*judge(found, codes, out, ["made"]), out)
     if "tests" in kinds:
+        before = stands(copy)
         found, _, codes, out, _ = tests(copy)
-        need_good(*judge(found, codes, out))
+        if stands(copy) != before:
+            need_good("DISTURBED", "somebody has changed or linked the Rust parts of the copy while its tests ran", out)
+        need_good(*judge(found, codes, out), out)
 
 
 def test_alone(copies, parts):
@@ -404,23 +419,28 @@ def test_alone(copies, parts):
                 return
             found, _, codes, out, starved = tests(copy, part)
             if found or starved or any(codes.values()) or not codes:
-                need_good("the part alone does not", f"{part}: {found or out.strip()[-300:]}")
+                need_good("the part alone does not", f"{part}: {found or 'see below'}", out)
 
     with concurrent.futures.ThreadPoolExecutor(len(copies)) as pool:
         list(pool.map(work, copies))
 
 
 def clone(number, with_rust):
-    """What dune and cargo make are links: both replace such files and never write into them. What is written into is copied."""
+    """What dune and cargo make are links: both replace such files and never write into them. What is written into is copied, and so are the Rust
+    parts: see stands. With links, a clone that was made or built anew while the others ran their tests made some of these fail
+    now and then (2026-12-29)."""
     copy = f"{FOLDER}/{number}/tessera"
     os.makedirs(os.path.dirname(copy))
     base = f"{BASE}/tessera"
     shutil.copytree(base, copy, ignore=shutil.ignore_patterns("_build", "target"))
-    subprocess.run(["cp", "-al", f"{base}/_build", f"{copy}/_build"], check=True)
-    for name in os.listdir(f"{base}/_build"):
-        if os.path.isfile(f"{base}/_build/{name}"):
-            os.remove(f"{copy}/_build/{name}")
-            shutil.copy2(f"{base}/_build/{name}", f"{copy}/_build/{name}")
+
+    def link_or_copy(old, new):
+        if os.path.dirname(old) == f"{base}/_build" or os.path.basename(old) in OF_RUST:
+            shutil.copy2(old, new)
+        else:
+            os.link(old, new, follow_symlinks=False)
+
+    shutil.copytree(f"{base}/_build", f"{copy}/_build", symlinks=True, copy_function=link_or_copy)
     if with_rust:
         shutil.copytree(f"{base}/backend/target", f"{copy}/backend/target")
     else:
