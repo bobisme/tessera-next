@@ -12,7 +12,7 @@ type kind =
   | KProduct
   | KBetween of int64 * int64
   | KText of string option (* None: any other text *)
-  | KLength of int * bool (* true: this length or a longer one *)
+  | KLength of int * int option (* Some front: this length or a longer one, with so many parts in front of the others *)
 
 let any ty = { p = PAny; pty = ty }
 
@@ -47,8 +47,12 @@ let kinds ~grows table ty column =
       List.map (fun t -> (KText (Some t), [])) (List.sort_uniq compare texts) @ [ (KText None, []) ]
   | Con ("Array", [ item ]) ->
       let size pattern = match pattern.p with PArray (a, _, b) -> List.length a + List.length b | _ -> 0 in
-      let longest = List.fold_left (fun n pattern -> max n (size pattern)) 0 patterns + 1 in
-      List.init (longest + 1) (fun n -> (KLength (n, n = longest), repeat n item))
+      let most count = List.fold_left (fun n pattern -> max n (count pattern)) 0 patterns in
+      let front = most (fun pattern -> match pattern.p with PArray (a, Some _, _) -> List.length a | _ -> 0) in
+      let back = most (fun pattern -> match pattern.p with PArray (_, Some _, b) -> List.length b | _ -> 0) in
+      (* From here on no place is counted from the front by one line and from the end by another: [_, true, ..] and [.., false, _]. *)
+      let longest = max (most size + 1) (front + back) in
+      List.init (longest + 1) (fun n -> (KLength (n, if n = longest then Some (n - back) else None), repeat n item))
   | Con (name, parts) -> (
       match shape table name parts with
       | Cases cases -> List.mapi (fun tag (_, parts) -> (KCase tag, parts)) cases @ if grows name then [ (KLater, []) ] else []
@@ -69,7 +73,7 @@ let specialize kind parts pattern =
   | PText t, KText wanted -> fits (Some t = wanted)
   | PArray (before, rest, after), KLength (n, more) ->
       let size = List.length before + List.length after in
-      if size = n && ((not more) || rest <> None) then Some (before @ after)
+      if size = n && (more = None || rest <> None) then Some (before @ after)
       else if size < n && rest <> None then Some (before @ List.filteri (fun i _ -> i < n - size) (List.map any parts) @ after)
       else None
   | _ -> None
@@ -86,7 +90,8 @@ let describe ~name table ty kind parts =
   | KLater -> Printf.sprintf "_ for the cases that %s may get later" (show ty)
   | KText (Some t) -> Syntax.quoted t
   | KText None -> "any other text"
-  | KLength (_, more) -> "[" ^ String.concat ", " (parts @ if more then [ ".." ] else []) ^ "]"
+  | KLength (_, None) -> "[" ^ String.concat ", " parts ^ "]"
+  | KLength (_, Some front) -> "[" ^ String.concat ", " (List.filteri (fun i _ -> i < front) parts @ (".." :: List.filteri (fun i _ -> i >= front) parts)) ^ "]"
   | KCase tag -> (
       match look ty with
       | Con ("Bool", _) -> if tag = 1 then "true" else "false"

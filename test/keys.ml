@@ -53,7 +53,7 @@ let unknown (check : check) =
   (* Whoever gives the runtime something new says here or in Unchanged.only_arguments what it is. *)
   let _, functions = Lazy.force Check.library in
   let others (id, (f : Typed.func)) = if f.body = None && not (Unchanged.only_arguments (String.map (fun c -> if c = '.' then '_' else c) id)) then Some id else None in
-  let compiler = [ ".compare"; ".hash"; ".randomBelow"; ".stop"; "Array.at"; "Array.length"; "Array.sum"; "F64.from"; "F64.root"; "F64.whole"; "I64.bitAnd"; "I64.quotient"; "I64.remainder"; "I64.shiftRight"; "Rune.codePoint"; "Rune.of"; "String.byteLength" ] in
+  let compiler = [ ".compare"; ".hash"; ".impossible"; ".randomBelow"; ".stop"; "Array.at"; "Array.length"; "Array.sum"; "F64.from"; "F64.root"; "F64.whole"; "I64.bitAnd"; "I64.quotient"; "I64.remainder"; "I64.shiftRight"; "Rune.codePoint"; "Rune.of"; "String.byteLength" ] in
   let from_types = [ "Json.read"; "Json.write" ] in
   let outside = [ "cli.args"; "fs.load"; "fs.loaded"; "io.reason"; "io.write" ] in
   let known = compiler @ from_types @ outside in

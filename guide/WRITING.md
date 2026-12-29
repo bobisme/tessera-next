@@ -336,6 +336,20 @@ may get new cases later, so a `match` on them needs a line `_`; `check` asks for
 `fs.Denied`, `fs.Exists`, `fs.NotEmpty`, `fs.DiskFull`, `fs.LimitExceeded`, `fs.InvalidText`, `io.Closed`. Anything rarer is
 `io.Failed(reason)` with the words of the system, such as `io.Failed("Is a directory")`.
 
+`impossible("why")` stands where something cannot happen, and fits every type. If it is reached after all, the program stops with
+`line 4: this cannot happen: a table has at least one column`. Write the reason there, as a text or an f-string:
+
+```tessera
+longest(widths: Array I64) → I64 ← match max(widths)
+  Some(n) → n
+  None → impossible("a table has at least one column")
+```
+
+It is never for wrong input: that is an `Err`. If the caller owes something, say so with `requires`. Behind a `_`, or a name that takes everything, it is
+refused where the cases can be named: write `Closed | Archived → impossible(...)`. So the compiler asks again when somebody adds a case. Numbers, texts, the length of an array
+and the errors of the library have no such names, and there `_ → impossible("two words")` is fine.
+An `if … else impossible(…)` hides later cases too, and nothing checks that: use `match`. The reason needs words of its own; `f"{x}"` is refused.
+
 Write `_` for the errors and let the tool list them: `→ Result Config _` and then `tessera check --fix`.
 
 Toward the top of a program, `context(result, "reading a.csv")` turns any error into text with these words, a colon

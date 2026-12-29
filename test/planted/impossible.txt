@@ -1,0 +1,29 @@
+== a line below that covers the rest counts as one above
+src/impossible.ml
+--       let rows = List.filteri (fun j _ -> j <> i) (List.mapi (fun j (_, (other : arm)) -> (j < i && other.guard = None, other.pattern)) arms) in
+++       let rows = List.filteri (fun j _ -> j <> i) (List.mapi (fun j (_, (other : arm)) -> (j < i, other.pattern)) arms) in
+
+== lines that never fit the same value count
+src/impossible.ml
+--     let rows = List.filter (fun (_, other) -> together pattern other) rows in
+++     let rows = List.filter (fun (_, other) -> together pattern other || true) rows in
+
+== one side of an if is enough
+src/impossible.ml
+--   | If (test, yes, no) -> certain test || (certain yes && certain no)
+++   | If (test, yes, no) -> certain test || (certain yes || certain no)
+
+== the evaluator names the line in the library
+src/eval.ml
+--   | Call ({ e = Global ((("I64.quotient" | "I64.remainder" | ".impossible") as id), _); _ }, arguments) when e.pos.file <> "library" ->
+++   | Call ({ e = Global ((("I64.quotient" | "I64.remainder") as id), _); _ }, arguments) when e.pos.file <> "library" ->
+
+== a reason of blanks
+src/impossible.ml
+--   let rec says e = match e.e with Text s -> String.trim s <> "" | Join parts -> List.exists says parts | _ -> false in
+++   let rec says e = match e.e with Text s -> s <> "" | Join parts -> List.exists says parts | _ -> false in
+
+== places from the start and from the end of an array are mixed up
+src/cover.ml
+--       let longest = max (most size + 1) (front + back) in
+++       let longest = max (most size + 1) (min front back) in

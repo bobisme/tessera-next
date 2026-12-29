@@ -276,7 +276,7 @@ let rec eval env e =
       if i < 0L || i >= Int64.of_int (Array.length xs) then
         stop "%sindex %Ld is out of bounds, the length is %d" (place env.program e.pos) i (Array.length xs)
       else xs.(Int64.to_int i)
-  | Call ({ e = Global ((("I64.quotient" | "I64.remainder") as id), _); _ }, arguments) when e.pos.file <> "library" ->
+  | Call ({ e = Global ((("I64.quotient" | "I64.remainder" | ".impossible") as id), _); _ }, arguments) when e.pos.file <> "library" ->
       (* So that a stop names the line of the caller. *)
       primitive env.program e.pos id [] (List.map (eval env) arguments)
   | Call (f, arguments) ->
@@ -402,6 +402,7 @@ and primitive program pos id types arguments =
   | ".hash", [ value ] -> I (Int64.of_int (Hashtbl.hash (show ~sorted:true program (List.hd types) value)))
   | ".randomBelow", [ I limit ] -> I (random_below limit)
   | ".stop", [ S why ] -> stop "%s" why
+  | ".impossible", [ S why ] -> stop "%sthis cannot happen: %s" (place program pos) why
   | "F64.from", [ I n ] -> F (Int64.to_float n)
   | "F64.whole", [ F x ] -> I (Int64.of_float x)
   | "F64.root", [ F x ] -> F (sqrt x)

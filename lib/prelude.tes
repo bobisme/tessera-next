@@ -27,6 +27,8 @@ pub compare(a: a, b: a) → I64
 
 # Ends the program with these words.
 stop(why: String) → a ← ?
+## For what cannot happen. The compiler adds the line; the rules for it stand in impossible.ml.
+pub impossible(why: String) → a ← ?
 
 ## 0 or more. Equal values have the same one.
 hash(x: a) → I64

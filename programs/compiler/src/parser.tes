@@ -642,9 +642,8 @@ type BlockLine ← Bound(Binding) | Plain(Expr) | Loop(Expr)
 ## One value on this line, or bindings and a value on lines further in.
 block(p: Parser) → Read Expr ←
   if startsBelow(p) then
-    at ← place(p)
     (lines, p) ← linesOf(p, line)?
-    Ok((build(lines, at)?, p))
+    Ok((build(lines)?, p))
   else expr(p)
 
 line(p: Parser) → Read BlockLine ←
@@ -666,9 +665,9 @@ loop(p: Parser) → Read BlockLine ←
     match lines
       [.._, Bound(b)] →
         wrong(b.target.at, "nobody can use this name, since each round of the for ends here; to add up use fold or sum")
-      _ → Ok((Loop(⟨shape: For(target, list, build([..lines, Plain(⟨shape: Unit, at⟩)], at)?), at⟩), p))
+      _ → Ok((Loop(⟨shape: For(target, list, build([..lines, Plain(⟨shape: Unit, at⟩)])?), at⟩), p))
 
-build(lines: Array BlockLine, at: Place) → Result Expr Mistake ← match lines
+build(lines: Array BlockLine) → Result Expr Mistake ← match lines
   [Plain(value)] → Ok(value)
   [Loop(value)] → wrong(value.at, "a for has no value; below it stands what this block gives, such as Ok(())")
   [Bound(b)] →
@@ -676,9 +675,9 @@ build(lines: Array BlockLine, at: Place) → Result Expr Mistake ← match lines
     wrong(b.value.at, match b.target.shape
       Named(name) → f"{ends}; behind it {name} is forgotten. To go on with a new value, write {name} ← if … then … else …"
       _ → ends)
-  [Bound(b), ..rest] → Ok(⟨shape: Let(b, build(rest, at)?), at: b.target.at⟩)
-  [Plain(value) | Loop(value), ..rest] → Ok(⟨shape: Line(value, build(rest, at)?), at: value.at⟩)
-  [] → wrong(at, "expected a value")
+  [Bound(b), ..rest] → Ok(⟨shape: Let(b, build(rest)?), at: b.target.at⟩)
+  [Plain(value) | Loop(value), ..rest] → Ok(⟨shape: Line(value, build(rest)?), at: value.at⟩)
+  [] → impossible("a block has at least one line")
 
 binding(p: Parser) → Read Binding ←
   at ← place(p)

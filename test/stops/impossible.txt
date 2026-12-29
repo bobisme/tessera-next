@@ -1,0 +1,90 @@
+== a decimal
+f(n: I64) → F64 ←
+  impossible("a")
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: a
+
+== a text, with a value in the reason
+f(n: I64) → String ←
+  impossible(f"{n} is not {n + 1}")
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: 0 is not 1
+
+== in a sum
+f(n: I64) → I64 ←
+  n + impossible("b") × 3
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: b
+
+== in a tuple
+f(n: I64) → (I64, String) ←
+  (impossible("c"), f"{n}")
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: c
+
+== in an array
+f(n: I64) → Array String ←
+  [f"{n}", impossible("d"), "x"]
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: d
+
+== nothing
+f(n: I64) → Unit ←
+  impossible("e")
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: e
+
+== a result with several errors
+f(n: I64) → Result I64 (IOError | NumberError) ←
+  if n > 3 then Ok(n) else impossible("f")
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: f
+
+== with a ?
+f(n: I64) → Result I64 NumberError ←
+  Ok(impossible("g")? + n)
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: g
+
+== as a condition
+f(n: I64) → I64 ←
+  if impossible("h") then n else 2
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: h
+
+== a lambda
+f(n: I64) → I64 ←
+  sum(map([n], x ↦ impossible(f"i {x}")))
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: i 0
+
+== in a pipeline
+f(n: I64) → I64 ←
+  "j" → impossible
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: j
+
+== a name for it, and a line of its own
+f(n: I64) → I64 ←
+  x ← impossible("k")
+  n + x
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: k
+
+== a line of its own
+f(n: I64) → I64 ←
+  impossible("l")
+  n
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 2: this cannot happen: l
+
+== one's own function comes first
+impossible(why: String) → I64 ← quotient(length(why), 0)
+main(input: String) → String ← f"{impossible(input)}"
+-- stopped: line 1: division by zero
+
+== but not for another type
+impossible(n: I64) → I64 ← n
+f(n: I64) → I64 ← impossible("m")
+main(input: String) → String ← f"{impossible(1)}{f(2)}"
+-- stopped: line 2: this cannot happen: m

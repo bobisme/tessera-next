@@ -1,0 +1,85 @@
+# impossible("why") where it is accepted (bn-19l).
+use std.fs
+
+type State ← Open | Closed(I64) | Archived
+type Problem ← Bad(I64) | Worse
+type Size ← ⟨w: I64, s: State⟩
+
+longest(widths: Array I64) → I64 ← match max(widths)
+  Some(n) → n
+  None → impossible("a table has at least one column")
+
+both(p: (Option I64, Option I64)) → I64 ← match p
+  (Some(x), Some(y)) → x + y
+  (None, _) | (Some(_), None) → impossible("both are there")
+
+# Nobody tells the cases inside apart.
+nothing(p: Option State) → I64 ← match p
+  None → 1
+  Some(_) → impossible("nothing is there")
+
+# What the messages say is accepted.
+size(p: Size) → I64 ← match p
+  ⟨w, s: Open⟩ → w
+  ⟨w: 0, s: Closed(_)⟩ | ⟨w: 0, s: Archived⟩ → impossible("it is open")
+  _ → 2
+
+one(xs: Array State) → I64 ← match xs
+  [Open] → 1
+  [] | [Closed(_)] | [Archived] | [_, _, ..] → impossible("one that is open")
+
+# Numbers, texts, characters and lengths have no names, and the errors of the library no end.
+digit(n: I64) → String ← match modulo(n, 3)
+  0 → "zero"
+  1 → "one"
+  2 → "two"
+  other → impossible(f"{other} is not below 3")
+
+pair(p: (I64, State), text: String) → I64 ← match (p, words(text))
+  ((5, Open), [_, _]) → 1
+  ((_, _), [_, _]) → 2
+  _ → impossible("two words")
+
+error(p: Result I64 (IOError | Problem)) → I64 ← match p
+  Ok(n) → n
+  Err(Bad(n)) → n
+  Err(fs.NotFound) → 0
+  Err(Worse) → impossible("not worse")
+  Err(_) → impossible("the file was there")
+
+# The other side of the if is for the cases that come later.
+open_(state: State) → I64 ← match state
+  Open → 1
+  _ → if state = Closed(-1) then impossible("no number below zero") else 2
+
+# Only another case ends up here.
+last(p: (State, State)) → I64 ← match p
+  (Open, Open) → 1
+  (_, Closed(_)) → impossible("the second one is not closed")
+  _ → 2
+
+# As a value of any type.
+decimal(n: I64) → F64 ← if n > 0 then 0.5 else impossible("above zero")
+part(n: I64) → (I64, String) ← if n > 0 then (n, "a") else (impossible("above zero"), "b")
+result(n: I64) → Result I64 (IOError | Problem) ← if n > 0 then Ok(n) else impossible("above zero")
+nested(n: I64) → Array String ← if n > 0 then [f"{n}"] else ["a", impossible("above zero"), "b"]
+unit(n: I64) → Unit ← if n > 0 then () else impossible("above zero")
+later(n: I64) → F64 → F64 ← x ↦ if x > 1.0 then impossible(f"{x} is above {n}") else x
+
+test "not reached"
+  assert longest([1, 3, 2]) = 3
+  assert both((Some(1), Some(2))) = 3
+  assert nothing(None) = 1
+  assert size(⟨w: 3, s: Open⟩) + size(⟨w: 3, s: Archived⟩) = 5
+  assert one([Open]) = 1
+  assert digit(8) = "two"
+  assert pair((5, Open), "a b") + pair((5, Archived), "a b") = 3
+  assert error(Err(Bad(4))) + error(Err(fs.NotFound)) = 4
+  assert open_(Closed(1)) = 2
+  assert last((Open, Archived)) = 2
+  assert decimal(1) = 0.5
+  assert part(1).1 = "a"
+  assert result(1) = Ok(1)
+  assert nested(1) = ["1"]
+  assert unit(1) = ()
+  assert later(1)(0.5) = 0.5

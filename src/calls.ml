@@ -70,7 +70,8 @@ let open_signature env pos (f : signature) =
   (global, List.map (substitute vars) f.ptypes, substitute vars f.result)
 
 (* A function that is not called but handed on. *)
-let as_value env want pos f =
+let as_value env want pos (f : signature) =
+  if f.id = Impossible.id then error pos "impossible is called at the place that cannot be reached, as in _ ↦ impossible(\"there is no such line\")";
   let global, params, result = open_signature env pos f in
   let ty = Fun (params, result) in
   expect pos want ty;
@@ -108,6 +109,7 @@ let hint want result = match look want with Con _ | Tuple _ | Var _ -> unify wan
 let apply_opened env want pos f (global, params, result) early arguments =
   let arguments = fill env pos (short ~file:env.world.file f.id) params arguments in
   if not early then expect pos want result;
+  if f.id = Impossible.id then List.iter Impossible.check_reason arguments;
   { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
 
 let apply env want pos f arguments =

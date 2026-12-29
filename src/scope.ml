@@ -177,6 +177,8 @@ let grows env name =
 
 let cover env = Cover.check ~grows:(grows env) ~name:(written env.world) env.world.table
 
+let cover_impossible env = Impossible.check ~grows:(grows env) ~name:(written env.world) env.world.table
+
 (* The types that a record without a hint can have: those that this file can name. *)
 let seen_types env =
   let all table = Hashtbl.fold (fun _ key found -> key :: found) table [] in

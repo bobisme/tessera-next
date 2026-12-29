@@ -1,0 +1,125 @@
+== the cases can be named
+type State ← Open | Closed(I64) | Archived
+f(state: State) → I64 ← match state
+  Open → 1
+  _ → impossible("there are no others")
+g(state: State) → I64 ← match state
+  Closed(n) if n > 3 → n
+  Open → 1
+  other → impossible(f"{other} is not here")
+h(state: State) → I64 ← match state
+  Open → 1
+  Closed(n) → n
+  Archived → 3
+  _ → impossible("there are no others")
+i(state: State) → I64 ← match state
+  _ if 1 > 2 → impossible("one is less")
+  _ → 1
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+-- 8:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived; other has no value then, so use the matched value itself
+-- 13:3: every case has a line of its own already, and this one would also take those that are added later; leave it out
+-- 15:3: name the cases that cannot happen, since this would also take those that are added later: write Open | Closed(_) | Archived
+
+== inside of other patterns
+type State ← Open | Closed(I64) | Archived
+type Size ← ⟨w: I64, s: State⟩
+f(p: (Option I64, Option I64)) → I64 ← match p
+  (Some(x), Some(y)) → x + y
+  _ → impossible("both are there")
+g(p: Option State) → I64 ← match p
+  None → 1
+  Some(Open) → 2
+  Some(_) → impossible("it is open")
+h(p: Size) → I64 ← match p
+  ⟨w, s: Open⟩ → w
+  ⟨w: 0, s: _⟩ → impossible("it is open")
+  _ → 2
+i(xs: Array State) → I64 ← match xs
+  [Open] → 1
+  _ → impossible("one that is open")
+j(p: Bool) → I64 ← match p
+  true → 1
+  _ → impossible("it is true")
+-- 5:3: name the cases that cannot happen, since this would also take those that are added later: write (None, _) | (Some(_), None)
+-- 9:3: name the cases that cannot happen, since this would also take those that are added later: write Some(Closed(_)) | Some(Archived)
+-- 12:3: name the cases that cannot happen, since this would also take those that are added later: write ⟨w: 0, s: Closed(_)⟩ | ⟨w: 0, s: Archived⟩
+-- 16:3: name the cases that cannot happen, since this would also take those that are added later: write [] | [Closed(_)] | [Archived] | [_, _, ..]
+-- 19:3: name the cases that cannot happen, since this would also take those that are added later: write false
+
+== errors of the library have no end, but one's own can be named
+type Problem ← Bad(I64) | Worse
+f(p: Result I64 (IOError | Problem)) → I64 ← match p
+  Ok(n) → n
+  Err(Bad(n)) → n
+  Err(_) → impossible("the file was there")
+-- 5:3: name the cases that cannot happen, since this would also take those that are added later: write Err(Worse) in a line above this one
+
+== a block, an if with it on both sides, a lambda, an argument
+type State ← Open | Closed(I64) | Archived
+f(state: State) → I64 → I64 ← match state
+  Open → n ↦ n
+  _ →
+    x ← 3
+    n ↦ if n > x then impossible("large") else impossible("small")
+g(state: State) → Option I64 ← match state
+  Open → None
+  _ → Some(1 + impossible("it is open"))
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+-- 9:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+
+== many cases
+type Letter ← A | B | C | D | E | F | G | H | I | J | K | L | M | N | O
+f(l: Letter) → I64 ← match l
+  A → 1
+  _ → impossible("it is A")
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write B | C | D | E | F | G | H | I | J | K | L | M, and 2 more
+
+== a reason
+f(n: I64) → I64 ← impossible("")
+g(n: I64) → I64 ← impossible(f"{n} ")
+h(why: String) → I64 ← impossible(why)
+i(n: I64) → I64 ← impossible()
+j(all: Array String) → Array I64 ← map(all, impossible)
+-- 1:30: say here why this cannot happen, as in impossible("a block has at least one line")
+-- 2:30: say here why this cannot happen, as in impossible("a block has at least one line")
+-- 3:35: say here why this cannot happen, as in impossible("a block has at least one line")
+-- 4:19: impossible takes 1 arguments, not 0
+-- 5:45: impossible is called at the place that cannot be reached, as in _ ↦ impossible("there is no such line")
+
+== the end of an array
+type State ← Open | Closed(I64) | Archived
+f(xs: Array State) → I64 ← match xs
+  [.., Open] → 1
+  _ → impossible("the last one is open")
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write [] | [Closed(_)] | [Archived] | [_, .., Closed(_)] | [_, .., Archived]
+
+== the second one, and the last but one
+f(xs: Array Bool) → I64 ← match xs
+  [] | [_] | [_, _] → 1
+  [_, true, ..] → 2
+  [.., false, _] → 3
+-- 1:27: this does not cover every case, such as [_, false, .., true, _]
+
+== a name beside the cases stays
+type State ← Open | Closed(I64) | Archived
+f(p: (I64, State)) → I64 ← match p
+  (_, Open) → 1
+  (n, _) if n > 3 → impossible(f"{n} is above 3")
+  _ → 2
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write (n, Closed(_)) | (n, Archived)
+
+== also at the end of a record
+type State ← Open | Closed(I64) | Archived
+type R ← ⟨s: State, n: I64⟩
+f(p: R) → I64 ← match p
+  ⟨s: Open, n⟩ → n
+  ⟨s, n⟩ → impossible(f"not {s} and {n}")
+-- 5:3: name the cases that cannot happen, since this would also take those that are added later: write ⟨s: Closed(_), n: n⟩ | ⟨s: Archived, n: n⟩; s has no value then, so use the matched value itself
+
+== many cases of two values
+type A ← A1 | A2 | A3 | A4 | A5
+f(p: (A, A)) → I64 ← match p
+  (A1, _) → 1
+  (_, A1) → 2
+  _ → impossible("only the first one")
+-- 5:3: name the cases that cannot happen, since this would also take those that are added later: write (A2, A2) | (A2, A3) | (A2, A4) | (A2, A5) | (A3, A2) | (A3, A3) | (A3, A4) | (A3, A5) | (A4, A2) | (A4, A3) | (A4, A4) | (A4, A5), and 4 more (shorter: match on one value, and inside its arms on the next)

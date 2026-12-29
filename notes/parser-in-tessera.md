@@ -84,7 +84,7 @@ anywhere: each function says that it can fail.
 
 ## What the guide did not say
 
-1. What to write where something cannot happen. I gave a message that nobody will ever see.
+1. What to write where something cannot happen. I gave a message that nobody will ever see. Since bn-19l there is `impossible("why")`.
 2. That `..` in a pattern needs a name or `_`. The message, "expected a pattern, found ]", does not say it either.
 3. That a name bound again inside of a block has its old value behind it. The compiler refuses to use it there since bn-2kj; the guide does not say so.
 4. That the values handed to `okIf` and `okOr` are worked out in any case.

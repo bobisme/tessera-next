@@ -108,6 +108,7 @@ let rec make scope functions depth ty =
           let t = some_type 1 in
           let body = sub ((x, t) :: scope) ty in
           Printf.sprintf "(match %s\n    Some(%s) → %s\n    None → %s)" (typed (go (Opt t)) (Opt t)) (if_used x [ body ]) body (go ty));
+        (fun () -> Printf.sprintf "(match [%s]\n    [%s] → %s\n    _ → impossible(f\"one, and not {%s}\"))" (typed (go ty) ty) x x (match List.find_opt (fun (_, t) -> t = Num) scope with Some (name, _) -> name | None -> "1"));
         (fun () ->
           let t = some_type 1 in
           let y = fresh () in

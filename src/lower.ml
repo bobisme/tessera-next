@@ -805,6 +805,7 @@ and primitive s pos id types arguments =
   | ".hash", [ value ], [ ty ] -> C.Op (C.IShiftRight, [ hash s ty (C.Int 1L) value; C.Int 1L ])
   | ".randomBelow", _, _ -> C.Runtime ("randomBelow", arguments)
   | ".stop", _, _ -> C.Runtime ("stop", arguments)
+  | ".impossible", _, _ -> C.Runtime ("stop", [ join (C.Message (place s pos ^ "this cannot happen: ") :: arguments) ])
   | "Array.sum", [ xs ], [ Con ("I64", _) ] -> C.Runtime ("I64_sumOf", [ xs ])
   | "Array.sum", [ xs ], _ -> library s "F64.sumOf" [] [ xs ]
   | ("I64.quotient" | "I64.remainder"), [ a; b ], _ -> division s pos id a b
