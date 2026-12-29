@@ -30,7 +30,7 @@ sum(xs: Array a, (from, _): (I64, I64)) → Result (left: I64, (inner: String)) 
 
 calls(a: I64) → I64 ←
   for x in xs[1](2)
-    for _ in [..a, 1, ..b]
+    for _ in [..a[].b.c[1][]."d".0, 1, ..map(a[][0].b, .c.d[].0)]
       print(x)?
     y ← ()
     y

@@ -89,6 +89,24 @@ let record env want e start fields =
       | _ -> error e.pos "%s" (no_record env ty))
   | _ -> error e.pos "expected %s, got a record" (show ty)
 
+(* Of an array of arrays the items of the innermost one, and how deep they are. *)
+let rec innermost ?(depth = 0) ty = match look ty with Con ("Array", [ item ]) -> innermost ~depth:(depth + 1) item | ty -> (ty, depth)
+
+(* There is no field `name` here. Perhaps that of each item is meant, or a function. *)
+let no_field env (e : expr) (value : expr) ty name =
+  let item, depth = innermost ty in
+  let fields = match item with Con (key, parts) -> (match seen_shape env key parts with Types.Record fields -> List.map fst fields | _ -> []) | _ -> [] in
+  if depth > 0 && List.mem name fields then (
+    let words = match Operators.in_words value with "" -> "…" | words -> words in
+    (* In orders[].items one [] stands there already, and what follows goes on behind it. *)
+    let rec there (e : expr) = match e.e with Each (_, read) -> 1 + there read | Field (e, _) | Part (e, _) | Index (e, _) -> there e | _ -> 0 in
+    error e.pos "%s is an array; for the %s of each item write %s%s.%s" words name words (String.concat "" (List.init (max 0 (depth - there value)) (fun _ -> "[]"))) name);
+  (* For any other value the usual message names the call. *)
+  let rec of_item (e : expr) = match e.e with It -> true | Field (e, _) | Part (e, _) | Index (e, _) -> of_item e | _ -> false in
+  if of_item value && (of_library env name ty <> None || own_function env name <> None) then
+    let call = if value.e = It then name else Printf.sprintf "x ↦ %s(x%s)" name (Operators.in_words value) in
+    error e.pos "%s is a function and no field; for each item write map(…, %s)" name call
+
 (* value.name, where `value` is no module. *)
 let field env want (e : expr) value name =
   let hides =
@@ -96,6 +114,7 @@ let field env want (e : expr) value name =
     | Name m when Hashtbl.mem env.world.files m || Hashtbl.mem env.world.used m -> Printf.sprintf ". The value %s hides the module %s here; give it another name" m m
     | _ -> ""
   in
+  let source = value in
   let value = expr env (fresh ()) value in
   match look value.ty with
   | Con (type_name, parts) -> (
@@ -104,11 +123,13 @@ let field env want (e : expr) value name =
           match List.find_index (fun (field, _) -> field = name) fields with
           | Some i -> is e want (snd (List.nth fields i)) (T.Part (value, i))
           | None ->
+              no_field env e source value.ty name;
               error e.pos "%s has no field %s, only %s%s" (plain type_name) name (String.concat ", " (List.map fst fields)) hides)
       | _ ->
           (match Option.map look (inside value.ty) with
           | Some (Con (record, parts) as good) when (match seen_shape env record parts with Record _ -> true | _ -> false) -> mismatch value.pos good value.ty
           | _ -> ());
+          no_field env e source value.ty name;
           if is_foreign env.world type_name then error e.pos "%s, so .%s is not known here; a function is called as %s(value)" (opaque_words type_name) name name;
           error e.pos "%s has no fields; a function is called as %s(value)%s" (show value.ty) name hides)
   | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one%s" name hides

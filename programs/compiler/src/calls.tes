@@ -21,8 +21,8 @@ pub type Argument ← Done(typed.Expr) | Given(syntax.Expr)
 ## Values that say little about their own type, so that the others go first.
 pub waits(state: State, e: syntax.Expr, want: Type) → Bool ← match (e.shape, look(state.store, want))
   (syntax.Record(syntax.New | syntax.Defaults, _), _) → isUnknown(state.store, want)
-  (syntax.Lambda(_, _), Fun(params, _)) → any(params, param ↦ isUnknown(state.store, param))
-  (syntax.Lambda(_, _), _) → true
+  (syntax.Lambda(_, _) | syntax.Reads(_), Fun(params, _)) → any(params, param ↦ isUnknown(state.store, param))
+  (syntax.Lambda(_, _) | syntax.Reads(_), _) → true
   (syntax.Value(name), Fun([first, .._], _)) → isUnknown(state.store, first) ∧ ¬isUpperName(name)
   _ → false
 
@@ -164,7 +164,7 @@ isFunctionConstant(scope: Scope, state: State, name: String) → Result (Bool, S
       source ← must(scope.world.sources[key])
       holds ← match source.annotation
         Some(ty) → resolve(scope.world, ty)? is Fun(_, _)
-        None → source.value.shape is syntax.Lambda(_, _) ∨ last(state.open) ≠ Some(key)
+        None → source.value.shape is (syntax.Lambda(_, _) | syntax.Reads(_)) ∨ last(state.open) ≠ Some(key)
       Ok((holds, state))
     Some(_) →
       (value, state) ← constant(scope, state, name)?

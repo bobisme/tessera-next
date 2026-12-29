@@ -41,7 +41,7 @@ readLine(state: Read, (index, line): (I64, String)) → Read ←
       Err(why) → ⟨..state, problems: [..state.problems, f"line {index + 1}: {why}"]⟩
 
 birdRow((bird, rows): (String, Array Sighting)) → String ←
-  total ← sum(map(rows, r ↦ r.count))
+  total ← sum(rows[].count)
   mean ← formatFixed(total ÷ length(rows), 1)
   f"{padEnd(bird, 8, ' ')}{padStart(f"{total}", 5, ' ')}{padStart(mean, 7, ' ')}"
 
@@ -49,7 +49,7 @@ main(input: String) → String ←
   read ← fold(enumerate(lines(input)), ⟨good: [], problems: []⟩, readLine)
   # Most sightings first, then by name.
   sorted ← read.good
-    → groupBy(r ↦ r.bird)
+    → groupBy(.bird)
     → entries
     → sortBy(((bird, rows)) ↦ (descending(length(rows)), bird))
   join(["bird    total   mean", ..map(sorted, birdRow), ..read.problems], "\n")
@@ -322,6 +322,28 @@ assert loaded is Err(fs.NotFound)
   `else if` that asks the same value again, use `match`, which tells you about a case that you forgot.
 - Tuples, records and the case of a type with only one can be taken apart in parameters too: `value(Meters(m): Meters) → F64 ← m`.
 
+## Reading from each item
+
+```tessera
+type Supplier ← ⟨name: String⟩
+type Item ← ⟨price: I64, supplier: Supplier⟩
+type Order ← ⟨items: Array Item⟩
+
+total(items: Array Item) → I64 ← sum(items[].price)
+names(items: Array Item) → Array String ← items[].supplier.name
+prices(orders: Array Order) → Array (Array I64) ← orders[].items[].price
+cheapest(items: Array Item) → Array Item ← sortBy(items, .price)
+```
+
+- `items[].price` is the price of each item, `map(items, x ↦ x.price)`. Everything that is read right behind the `[]` belongs to it: fields, `pair.0`, an
+  index as in `grid[][0]`, and a further `[]`. The shape stays, so `prices` gives an array for each order. `items.price` is refused.
+- What stands around it is about the whole array: `items[].price → sum`, `(items[].price)[0]`.
+- `.price` alone is the function `x ↦ x.price`, for `map`, `filter`, `sortBy`, `groupBy` and the like; also `.supplier.name`. For more than reading write a
+  function: `filter(items, x ↦ x.price > 18)`, `sortBy(items, x ↦ descending(x.price))`.
+- `[]` goes through arrays only. For an `Option` write `map(found, .price)`, for a `Dict` `values(all)[].price`.
+- Results stay as they are: `rows[].amount` of `Result`s is an array of `Result`s. To stop at the first `Err`, write `tryMap(rows, .amount)?`; `rows[].amount?` is refused.
+- It calls no function: `map(names, trim)`, not `names[].trim()` and not `trim[](names)`.
+
 ## Option and Result
 
 `x?` takes the value out of `Ok`, or returns the `Err` from the nearest function or lambda. Where that returns an `Option`, it
@@ -517,7 +539,7 @@ grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices
   the number of rows, `grid[0]` the first one, `grid[0][2]` a number, and `map`, `filter` and `reverse` work on rows.
 - `+ - × ÷`, `²` and `-x` work item by item. Two arrays need the same lengths, known to the compiler. A single number goes with every item.
   **Nothing is repeated to make sizes fit:** to add a row to every row, write `map(grid, row ↦ row + extra)`.
-- Functions do not work item by item: `map(xs, abs)`, `map(row, F64.from)`.
+- Functions do not work item by item: `map(xs, abs)`, `map(row, F64.from)`. With fields: `points[].x² + points[].y² → map(sqrt)`.
 - `sum(grid)` is refused, because a row has no `0`: that depends on its length. Say which sum you mean, as above.
 - **What the compiler knows about lengths:** arrays written out; names in signatures; `map`, `tryMap`, `sort`, `reverse`, `enumerate`, `scan`, `set`,
   `swap` and the operators keep a length, and so does `zip`; `transpose` turns two around; `0..<n`, `Array.repeat(n, 0.0)` and

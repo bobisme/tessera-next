@@ -1,0 +1,81 @@
+# items[].price and .price (notes/each.md): each stands beside the map that it means.
+type Supplier ← ⟨name: String, "zip-code": String⟩
+type Item ← ⟨price: I64, count: I64, supplier: Supplier, done: Bool, tag: Option String, cost: Result I64 String⟩
+type Order ← ⟨id: I64, items: Array Item⟩
+type Pair a b ← ⟨left: a, right: b⟩
+
+item(price: I64, count: I64, name: String) → Item ←
+  ⟨price, count, supplier: ⟨name, "zip-code": f"{count}{name}"⟩, done: count > 1, tag: if count = 1 then None else Some(name), cost: if price > 5 then Err(name) else Ok(price)⟩
+
+items: Array Item ← [item(5, 1, "b"), item(3, 2, "a"), item(9, 3, "b")]
+orders: Array Order ← [⟨id: 1, items⟩, ⟨id: 2, items: []⟩, ⟨id: 3, items: take(items, 1)⟩]
+none: Array Item ← []
+
+# The type of what is read is known from the parameter, also in generic code.
+lefts(pairs: Array (Pair a b)) → Array a ← pairs[].left
+firstOf: ((I64, String)) → I64 ← .0
+apply(x: a, f: a → b) → b ← f(x)
+using(f: a → b, x: a) → b ← f(x)
+column(grid: Array (Array I64), j: I64) → Array I64 ← grid[][j]
+atLeast(all: Array Item, least: I64) → (found: Array Item)
+  requires ¬(0 ∈ all[].count)
+  ensures length(found) ≤ length(all)
+  ← filter(all, x ↦ x.price ≥ least)
+
+main(input: String) → String ← f"{items[].price} {items[].supplier.name} {length(input)}"
+
+test "a field, a part and an index of each item"
+  assert items[].price = map(items, x ↦ x.price)
+  assert items[].price = [5, 3, 9]
+  assert items[].supplier.name = ["b", "a", "b"]
+  assert items[].supplier."zip-code" = ["1b", "2a", "3b"]
+  assert [(1, "x"), (2, "y")][].1 = ["x", "y"]
+  assert [(item(1, 2, "a"), 3)][].0.count = [2]
+  assert [[1, 2], [3, 4]][][1] = [2, 4]
+  assert column([[1, 2], [3, 4]], 0) = [1, 3]
+  assert none[].price = []
+  assert lefts([⟨left: 1, right: "a"⟩]) = [1]
+
+test "the shape stays"
+  assert orders[].items[].price = [[5, 3, 9], [], [5]]
+  assert orders[].items[].price = map(orders, o ↦ map(o.items, x ↦ x.price))
+  assert [[(1, 2)], []][][].0 = [[1], []]
+  assert flatten(orders[].items)[].count = [1, 2, 3, 1]
+  assert [[[1, 2], [3, 4]]][][][1] = [[2, 4]]
+
+test "options and results stay what they are"
+  assert items[].tag = [None, Some("a"), Some("b")]
+  assert items[].cost = [Ok(5), Ok(3), Err("b")]
+  assert tryMap(items, .cost) = Err("b")
+  assert filterMap(items, .tag) = ["a", "b"]
+  assert [Dict.from([("a", 1)]), Dict.from([])][]["a"] = [Some(1), None]
+
+test "an accessor alone"
+  assert map(items, .supplier.name) = ["b", "a", "b"]
+  assert length(filter(items, .done)) = 2
+  assert sortBy(items, .price)[].price = [3, 5, 9]
+  assert keys(groupBy(items, .supplier.name)) = ["b", "a"]
+  assert map(orders, .items[].count) = [[1, 2, 3], [], [1]]
+  assert map(drop(orders, 2), .items[0].price) = [5]
+  assert map(get(items, 1), .price) = Some(3)
+  assert (items → filter(.done) → map(.price) → sum) = 12
+  assert map([(1, 2)], .1) = [2]
+  assert firstOf((4, "a")) = 4
+  assert apply(items[0], .count) = 1
+  assert using(.count, items[0]) = 1
+
+test "what stands around it is about the whole"
+  assert (items[].price)[2] = 9
+  assert sum(items[].price) = 17
+  assert (items[].price → sum) = 17
+  assert (items[].price → sort → reverse) = [9, 5, 3]
+  assert 9 ∈ items[].price
+  assert [..items[].price, 1] = [5, 3, 9, 1]
+  assert items[].price is [5, ..]
+  assert length(atLeast(items, 5)) = 2
+
+test "brackets that are no projection"
+  xs: Array I64 ← []
+  assert xs = []
+  assert xs is []
+  assert isEmpty(xs) ∧ [xs, []] = [[], []]

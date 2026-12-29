@@ -96,7 +96,7 @@ localTimes(day: Day, minutes: I64) → String ←
 
 meeting(day: Day, minutes: I64) → String ←
   (start, able) ← bestStart(day, minutes)
-  names ← if isEmpty(able) then "nobody" else join(map(able, office ↦ office.name), ", ")
+  names ← if isEmpty(able) then "nobody" else join(able[].name, ", ")
   f"{showTime((day, start))} UTC, {length(able)} of {length(offices)}: {names}"
 
 answer(args: Array String) → Result String String ←

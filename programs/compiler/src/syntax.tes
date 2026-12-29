@@ -18,12 +18,13 @@ pub type Operation ← Add | Subtract | Multiply | Divide | FloorDivide
 
 pub type Expr ← ⟨shape: ExprShape, at: Place⟩
 ## Value: a value, a function, or a case such as None or fs.NotFound; fs.readText is a Field. Member: Array.repeat, (Array Sale).fromJson. Part: pair.0.
+## Each: items[].price.cents, the array and what is read from each item, which is an It in there. Reads: .price.cents alone, a function.
 ## Line: io.print("...")? on a line of its own, and what follows. For stands only as such a line, and its own lines end with a Unit.
 ## Guard: guard n > 0 else None, and what follows.
 ## Primitive: a lone ?, in the library only; the runtime has it.
 pub type ExprShape ←
   Whole(I64) | Decimal(F64) | Quote(String) | Letter(Rune) | Truth(Bool) | Unit | Filled(Array Piece)
-  | Value(String) | Member(Type, String) | Call(Expr, Array Expr) | Field(Expr, String) | Part(Expr, I64) | Index(Expr, Expr)
+  | Value(String) | Member(Type, String) | Call(Expr, Array Expr) | Field(Expr, String) | Part(Expr, I64) | Index(Expr, Expr) | Each(Expr, Expr) | Reads(Expr) | It
   | List(Array Item) | Tuple(Array Expr) | Record(Base, Array (String, Expr)) | Lambda(Array Param, Expr)
   | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Let(Binding, Expr) | Line(Expr, Expr) | For(Pattern, Expr, Expr) | Guard(Expr, Expr, Expr)
   | Arithmetic(Operation, Expr, Expr) | Compare(Expr, Array (Order, Expr)) | In(Expr, Expr) | Is(Expr, Pattern)

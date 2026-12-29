@@ -111,6 +111,7 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
     syntax.Primitive → Err(⟨at, message: "a lone ? is the whole body of a function"⟩)
     syntax.Member(_, _) → Err(notBuilt(at, "a function with its type in front, such as Array.repeat"))
     syntax.Lambda(_, _) → Err(notBuilt(at, "a lambda"))
+    syntax.Each(_, _) | syntax.Reads(_) | syntax.It → Err(notBuilt(at, "items[].price and .price"))
     syntax.Match(_, _) → Err(notBuilt(at, "match"))
     syntax.Is(_, _) → Err(notBuilt(at, "is"))
     syntax.For(_, _, _) → Err(notBuilt(at, "for"))

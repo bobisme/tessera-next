@@ -28,7 +28,7 @@ readLine(state: Read, (index, line): (I64, String)) → Read ←
       Err(why) → ⟨..state, problems: [..state.problems, f"line {index + 1}: {why}"]⟩
 
 birdRow((bird, rows): (String, Array Sighting)) → String ←
-  total ← sum(map(rows, r ↦ r.count))
+  total ← sum(rows[].count)
   mean ← formatFixed(total ÷ length(rows), 1)
   f"{padEnd(bird, 8, ' ')}{padStart(f"{total}", 5, ' ')}{padStart(mean, 7, ' ')}"
 
@@ -36,7 +36,7 @@ main(input: String) → String ←
   read ← fold(enumerate(lines(input)), ⟨good: [], problems: []⟩, readLine)
   # Most sightings first, then by name.
   sorted ← read.good
-    → groupBy(r ↦ r.bird)
+    → groupBy(.bird)
     → entries
     → sortBy(((bird, rows)) ↦ (descending(length(rows)), bird))
   join(["bird    total   mean", ..map(sorted, birdRow), ..read.problems], "\n")

@@ -63,6 +63,9 @@ let rec of_expr (e : expr) =
     | Field (value, name) -> all ("field " ^ name) [ value ]
     | Part (value, i) -> all (Printf.sprintf "part %d" i) [ value ]
     | Index (value, index) -> all "index" [ value; index ]
+    | Each (list, read) -> all "each" [ list; read ]
+    | Reads read -> all "reads" [ read ]
+    | It -> all "it" []
     | Array items -> ("list", List.map (function One value -> of_expr value | Spread value -> node "spread" [ of_expr value ]) items)
     | Tuple parts -> all "tuple" parts
     | Record (base, fields) ->

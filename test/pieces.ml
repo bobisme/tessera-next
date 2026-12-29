@@ -21,7 +21,7 @@ let signs =
 (* The same for the parser. *)
 let phrases =
   [ " "; "\n"; "\n  "; "\n    "; ", "; ")"; "("; "["; "]"; "⟨"; "⟩"; ".."; "..old, "; "|"; " | "; "<"; ":"; ": I64"; " ← "; "←"; " → "; "→"; " ⇒ "; "↦"; "x ↦ "; "(a, b) ↦ ";
-    "("; "?"; "-"; " - "; "-1"; "+ "; " × "; "÷"; "//"; "="; " ≠ "; " < b < "; " ∧ "; " or "; " and "; "not "; "¬"; " is "; " is not "; " is Some(x)"; " in "; " ∉ "; " not in ";
+    "("; "?"; "[]"; "[].price"; "[0]"; ".price"; ".0"; "x.y[][].z"; "[]("; "-"; " - "; "-1"; "+ "; " × "; "÷"; "//"; "="; " ≠ "; " < b < "; " ∧ "; " or "; " and "; "not "; "¬"; " is "; " is not "; " is Some(x)"; " in "; " ∉ "; " not in ";
     "if "; " then "; " else "; "\n  else "; "match x"; "match x\n    1 → 2\n"; "for x in xs\n"; "for "; "guard "; "guard a else b\n"; "\n  guard a else b\n  "; "guard"; "assert "; "test "; "test \"a\"\n  "; "property \"p\"\n  for x: I64\n    ";
     "type A ← "; "type "; "pub "; "use "; "use std.fs\n"; "use std.io (print)\n"; "opaque "; "a: "; "\nx ← 1\n"; "\n  y ← 2\n  "; "\nf(a: I64) → I64 ← a\n"; "where Ord a ";
     " uses stdout "; "\n  ensures\n    Some(i) → i > 0\n    None → a < 1\n"; "\n  ensures\n"; "    _ → true\n"; " ensures Some(i) → a "; " requires a > 0 "; " ensures a > 0 "; " validates a > 0 else 1 "; " shrinks a "; " as \"a\""; " as "; "fs.readText"; "fs."; "io.Failed"; ".0"; ".name"; ".";

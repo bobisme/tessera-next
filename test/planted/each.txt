@@ -1,0 +1,78 @@
+== only one step belongs to each item
+src/parser.ml
+--     | [] -> make at (Each (value, steps p (make at It)))
+++     | [] -> make at (Each (value, if is p "." then step p (make at It) else make at It))
+
+== an accessor takes only one step
+src/parser.ml
+--   | SIGN "." -> make at (Reads (steps p (make at It)))
+++   | SIGN "." -> make at (Reads (step p (make at It)))
+
+== a [ with a space in front goes on with an accessor
+src/parser.ml
+--   | SIGN "[" when (raw p).glued -> steps p (step p value)
+++   | SIGN "[" -> steps p (step p value)
+
+== the parser in Tessera gives each item one step
+programs/compiler/src/parser.tes
+--         (read, p) ← steps(p, ⟨shape: It, at⟩)?
+--         Ok((⟨shape: Each
+++         (read, p) ← step(p, ⟨shape: It, at⟩)?
+++         Ok((⟨shape: Each
+
+== the parser in Tessera takes xs [0] for an index
+programs/compiler/src/parser.tes
+-- atSign(p, ".") ∨ (atSign(p, "[") ∧ raw(p).glued)
+++ atSign(p, ".") ∨ atSign(p, "[")
+
+== an accessor does not wait until its record is known
+src/fit.ml
+--   | (Lambda _ | Reads _), Fun (params, _) -> List.exists is_unknown params
+--   | (Lambda _ | Reads _), _ -> true
+++   | Lambda _, Fun (params, _) -> List.exists is_unknown params
+++   | Lambda _, _ -> true
+
+== a ? behind [] is about all items
+src/expressions.ml
+--   | Try ({ e = Each (list, read); _ } as whole) when read.e <> It ->
+++   | Try ({ e = Each (list, read); _ } as whole) when read.e = It ->
+
+== a ? behind [] names tryMap for Options too
+src/expressions.ml
+--           | Con ("Option", _), 1 -> error e.pos
+++           | Con ("Option ", _), 1 -> error e.pos
+
+== a ? in an index behind [] goes unnoticed
+src/expressions.ml
+--         if !tried then error e.pos "a ? or a guard in an index
+++         if false then error e.pos "a ? or a guard in an index
+
+== a field of an array names no []
+src/records.ml
+--   if depth > 0 && List.mem name fields then (
+++   if depth > 1 && List.mem name fields then (
+
+== one [] is named for a grid
+src/records.ml
+-- String.concat "" (List.init (max 0 (depth - there value)) (fun _ -> "[]"))
+++ String.concat "" (List.init (min 1 (depth - there value)) (fun _ -> "[]"))
+
+== .price > 18 says only that types do not fit
+src/expressions.ml
+--   | Compare (a, rest) -> List.iter need_whole (a :: List.map snd rest)
+++   | Compare (_, _) -> ()
+
+== in messages the [] is lost
+src/operators.ml
+-- front list ^ "[]" ^ go read
+++ front list ^ go read
+
+== sqrt[](xs) names the wrong thing
+src/expressions.ml
+-- write map(%s, %s)" (in_words one) words
+++ write map(%s, %s)" words (in_words one)
+
+== the [] that stands there already is named again
+src/records.ml
+--     let rec there (e : expr) = match e.e with Each (_, read) -> 1 + there read | Field (e, _) | Part (e, _) | Index (e, _) -> there e | _ -> 0 in
+++     let rec there (e : expr) = match e.e with Each (_, read) -> there read | Field (e, _) | Part (e, _) | Index (e, _) -> there e | _ -> 0 in

@@ -15,7 +15,7 @@ dot(a: Array I64, b: Array I64) → I64
 column(grid: Array (Array I64), j: I64) → Array I64
   requires 0 ≤ j
   requires all(grid, row ↦ j < length(row))
-  ← map(grid, row ↦ row[j])
+  ← grid[][j]
 
 times(a: Array (Array I64), b: Array (Array I64)) → Array (Array I64)
   requires ¬isEmpty(a)

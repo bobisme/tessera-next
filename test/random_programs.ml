@@ -247,6 +247,22 @@ let rec make scope functions depth ty =
               Printf.sprintf "filter(%s, %s ↦ %s)" (typed (go ty) ty) (if_used x [ body ]) body);
             (fun () -> if has_order t then Printf.sprintf "sort(%s)" (typed (go ty) ty) else go ty);
             (fun () ->
+              (* What each item holds, in three spellings. *)
+              let u = some_type 1 and spelling = Random.int 3 in
+              let of_ from read =
+                let list = typed (go (Arr from)) (Arr from) in
+                match spelling with
+                | 0 -> list ^ "[]" ^ read
+                | 1 when read.[0] = '.' -> Printf.sprintf "map(%s, %s)" list read
+                | _ -> Printf.sprintf "map(%s, %s ↦ %s%s)" list x x read
+              in
+              match (t, Random.int 4) with
+              | Num, 0 -> of_ Rec ".n"
+              | Arr inner, (0 | 1) -> of_ (Arr (Pair (inner, u))) "[].0"
+              | _, 0 -> of_ (Arr t) (Printf.sprintf "[%d]" (Random.int 2))
+              | _, 1 -> of_ (Pair (u, t)) ".1"
+              | _ -> of_ (Pair (t, u)) ".0");
+            (fun () ->
               let k = pick [ Lev; Siz; Mon; Bag ] in
               let key = typed (sub ((x, t) :: scope) k) k in
               Printf.sprintf "sortBy(%s, %s ↦ descending(%s))" (typed (go ty) ty) (if_used x [ key ]) key);

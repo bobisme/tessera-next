@@ -363,6 +363,7 @@ stageHead(p: Parser) → Read Expr ←
     Lower(name) → Ok((⟨shape: Value(name), at⟩, advance(p)))
     Upper(name) → ofType(advance(p), at, name)
     _ if atMember(p) → member(p)
+    Sign(".") → wrong(at, "behind → stands a function; read a field right behind the value, as in value.name, and that of each item with → map(.name)")
     _ → fail(p, "a function")
 
 disjunction(p: Parser) → Read Expr ←
@@ -480,25 +481,43 @@ postfix(p: Parser, value: Expr) → Read Expr ←
     Sign("(") if raw(p).glued →
       (arguments, p) ← brackets(p, ")", expr)?
       postfix(p, ⟨shape: Call(value, arguments), at: value.at⟩)
-    Sign("[") if raw(p).glued →
-      (all, p) ← brackets(p, "]", expr)?
-      match all
-        [index] → postfix(p, ⟨shape: Index(value, index), at⟩)
-        _ → wrong(at, "expected one index")
-    Sign(".") →
-      p ← advance(p)
-      match peek(p)
-        Lower(name) →
-          isModule ← value.shape is Value(m) ∧ (m ∈ built ∨ m ∈ p.modules)
-          postfix(advance(p), ⟨shape: Field(value, name), at: if isModule then value.at else at⟩)
-        Text(_) →
-          (name, p) ← fieldName(p)?
-          postfix(p, ⟨shape: Field(value, name), at⟩)
-        Int(n) if 0 ≤ n ≤ 1000000 → postfix(advance(p), ⟨shape: Part(value, n), at⟩)
-        Int(_) → wrong(place(p), "no tuple has so many parts")
-        _ → fail(p, "the name of a field")
     Sign("?") → postfix(advance(p), ⟨shape: Try(value), at⟩)
+    _ if atStep(p) →
+      (value, p) ← step(p, value)?
+      postfix(p, value)
     _ → Ok((value, p))
+
+atStep(p: Parser) → Bool ← atSign(p, ".") ∨ (atSign(p, "[") ∧ raw(p).glued)
+
+## One .name, .0 or [index], or a [] with all steps behind it: those are for each item.
+step(p: Parser, value: Expr) → Read Expr ←
+  at ← place(p)
+  if atSign(p, "[") then
+    (all, p) ← brackets(p, "]", expr)?
+    match all
+      [index] → Ok((⟨shape: Index(value, index), at⟩, p))
+      [] →
+        (read, p) ← steps(p, ⟨shape: It, at⟩)?
+        Ok((⟨shape: Each(value, read), at⟩, p))
+      _ → wrong(at, "expected one index")
+  else
+    p ← advance(p)
+    match peek(p)
+      Lower(name) →
+        isModule ← value.shape is Value(m) ∧ (m ∈ built ∨ m ∈ p.modules)
+        Ok((⟨shape: Field(value, name), at: if isModule then value.at else at⟩, advance(p)))
+      Text(_) →
+        (name, p) ← fieldName(p)?
+        Ok((⟨shape: Field(value, name), at⟩, p))
+      Int(n) if 0 ≤ n ≤ 1000000 → Ok((⟨shape: Part(value, n), at⟩, advance(p)))
+      Int(_) → wrong(place(p), "no tuple has so many parts")
+      _ → fail(p, "the name of a field")
+
+## All steps that follow. A ? or a call is none: it is about the whole.
+steps(p: Parser, value: Expr) → Read Expr ←
+  guard atStep(p) else Ok((value, p))
+  (value, p) ← step(p, value)?
+  steps(p, value)
 
 # Modules of the library.
 built ← ["cli", "date", "fs", "io"]
@@ -544,6 +563,9 @@ atom(p: Parser) → Read Expr ←
       (items, p) ← brackets(p, "]", item)?
       Ok((⟨shape: List(items), at⟩, p))
     Sign("⟨") → record(p)
+    Sign(".") →
+      (read, p) ← steps(p, ⟨shape: It, at⟩)?
+      Ok((⟨shape: Reads(read), at⟩, p))
     _ → fail(p, "a value")
 
 item(p: Parser) → Read Item ←
@@ -714,7 +736,7 @@ binding(p: Parser) → Read Binding ←
         [first, .._] → wrong(first.at, "a name for the result of a local function is not built yet")
         [] →
           (body, p) ← block(expect(p, "←")?)?
-          kind: Type ← ⟨shape: FunctionOf(filterMap(params, one ↦ one.kind), result), at⟩
+          kind: Type ← ⟨shape: FunctionOf(filterMap(params, .kind), result), at⟩
           Ok((⟨target: ⟨shape: Named(name), at⟩, annotation: Some(kind), value: ⟨shape: Lambda(params, body), at⟩⟩, p))
     _ →
       (target, p) ← pattern(p)?
@@ -1143,7 +1165,7 @@ type Above ← OfType(String, Array String, I64) | SecondName(String) | Nothing
 ## The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own
 ## can be called fs.
 usedModules(tokens: Array Lexeme) → Array String ←
-  token(i: I64) → Token ← map(get(tokens, i), lexeme ↦ lexeme.token) → getOr(End)
+  token(i: I64) → Token ← map(get(tokens, i), .token) → getOr(End)
   flatten(map(enumerate(tokens), ((i, lexeme)) ↦ match (lexeme.token, token(i + 1), token(i + 2), token(i + 3))
     (Lower("use"), Lower("std" | "self"), Sign("."), Lower(name)) if lexeme.first ∧ lexeme.at.column = 1 ∧ token(i + 4) ≠ Sign("(") → [name]
     _ → []))

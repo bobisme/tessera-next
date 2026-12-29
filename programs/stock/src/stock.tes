@@ -16,7 +16,7 @@ add(rows: Dict String Row, move: Move) → Result (Dict String Row) Problem ←
 pub count(moves: Array Move) → Result (Array Row) Problem ←
   start: Result (Dict String Row) Problem ← Ok(Dict.from([]))
   rows ← fold(moves, start, (rows, move) ↦ add(rows?, move))?
-  Ok(entries(rows) → map(((_, row)) ↦ row) → sortBy(row ↦ row.item))
+  Ok(entries(rows) → map(((_, row)) ↦ row) → sortBy(.item))
 
 test count
   "nothing": [] ⇒ Ok([])

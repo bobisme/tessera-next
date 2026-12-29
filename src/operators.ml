@@ -22,12 +22,15 @@ let in_words (e : expr) =
     | Part (whole, i) -> Printf.sprintf "%s.%d" (match whole.e with Part _ -> "(" ^ go whole ^ ")" | _ -> front whole) i
     | Index (whole, i) -> Printf.sprintf "%s[%s]" (front whole) (go i)
     | Call (f, arguments) -> Printf.sprintf "%s(%s)" (go f) (all arguments)
+    | Each (list, read) -> front list ^ "[]" ^ go read
+    | Reads read -> go read
+    | It -> "" (* only what is read from it has words *)
     | Try value -> front value ^ "?"
     | Arithmetic (op, a, b) -> Printf.sprintf "%s %s %s" (side a) (match op with FloorDiv -> "//" | op -> operator op) (side b)
     | _ -> raise Too_long
   and side e = match e.e with Arithmetic _ -> "(" ^ go e ^ ")" | _ -> go e
   (* In front of a dot, an index or a ?, which bind closer than any sign. *)
-  and front e = side e in
+  and front e = match e.e with Each _ -> "(" ^ go e ^ ")" | _ -> side e in
   match go e with text when String.length text <= 60 -> text | _ | (exception Too_long) -> "…"
 
 (* Two values of one type. A number written out takes the type of the other side. `own`: what stands below the type of the left or of the right

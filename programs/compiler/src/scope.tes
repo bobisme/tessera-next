@@ -139,7 +139,7 @@ pub isJson(name: String) → Bool ← name = "toJson" ∨ name = "fromJson"
 ## Vec a: this type as the lines below it write it.
 pub ownWords(world: World, key: String) → String ←
   Table(all) ← world.table
-  join([plain(key), ..getOr(map(all[key], d ↦ d.params), [])], " ")
+  join([plain(key), ..getOr(map(all[key], .params), [])], " ")
 
 # ---------------------------------------------------------------- cases and types
 

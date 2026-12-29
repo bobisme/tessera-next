@@ -462,7 +462,7 @@ let tree_files =
       "type A ← ⟨\"\": I64⟩"; "a ← b.\"\""; "a ← ⟨\"b\"⟩"; "a ← match b\n  ⟨\"c\"⟩ → 1"; "a ← (b).fromJson"; "a ← (b.c).fromJson"; "a ← (B c, d).fromJson"; "a ← b → (C).fromJso()"; "a ← date.b";
       "f(a: I64) → I64 where toJson(a) → I64 ← 1"; "f(a: I64) → I64 where toJson(a) String ← 1"; "f(a: I64) → I64 where shown(a) → String ← 1"; "f(a: I64) → I64 where toJson ← 1";
       "a ← match b\n  [.., 1, ..] → 1"; "a ← match b\n  [..c, ..] → 1"; "a ← match b\n  [..1] → 1"; "a ← match b\n  1.50 → 1";
-      "a ← (b)\n- c"; "a ← (x ↦\n  y ↦\n    b, c)";
+      "a ← b[]"; "a ← b[](c)"; "a ← b[][].c?.d"; "a ← b []"; "a ← b .c [0]"; "a ← b(.c [0])"; "a ← b → .c"; "a ← b[1, 2]"; "a ← .1.0"; "a ← ."; "a ← (b)\n- c"; "a ← (x ↦\n  y ↦\n    b, c)";
       "type A ← A (I64)"; "type A ← B (I64)\n  | C"; "type A ← B (I64) < C"; "type A ← B (I64) C";
       "a ←\n    b ← if c then d\n  else e\n    b"; "a ← match b\n  - c\n  1 → 2"; "a ← b → c(1, 2, _)";
       "f(a: I64) → I64\n  ensures\n    Some([b, ..]) → f(b → c)\n      → d\n    (_, 1) → a\n  requires a\n  ensures b → c\n  ← a"; "f(a: I64) → I64 ensures\n  Ok(b) → b\n  ← a";

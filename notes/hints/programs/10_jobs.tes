@@ -95,7 +95,7 @@ test firstFree
 test "a plan"
   plan ← schedule([⟨name: "a", minutes: 10, priority: 1⟩, ⟨name: "b", minutes: 20, priority: 5⟩], 1)
   assert plan.free = [30]
-  assert map(plan.slots, s ↦ s.job) = ["b", "a"]
+  assert plan.slots[].job = ["b", "a"]
   assert usage(plan) = 100
   assert clock(75) = "09:15"
   assert occupy([0, 0], 1, 5) = [0, 5]

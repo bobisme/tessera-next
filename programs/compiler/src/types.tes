@@ -198,8 +198,8 @@ pub type Table ← Table(Dict String Declared)
 
   pub hasOrder(Table(all): Table, name: String) → Bool ← all[name] is Some(d) ∧ d.ordered
   pub isOpaque(Table(all): Table, name: String) → Bool ← all[name] is Some(d) ∧ d.opaque
-  pub wordsOf(Table(all): Table, name: String) → Array (I64, String) ← getOr(map(all[name], d ↦ d.words), [])
-  pub defaultsOf(Table(all): Table, name: String) → Array String ← getOr(map(all[name], d ↦ d.defaults), [])
+  pub wordsOf(Table(all): Table, name: String) → Array (I64, String) ← getOr(map(all[name], .words), [])
+  pub defaultsOf(Table(all): Table, name: String) → Array String ← getOr(map(all[name], .defaults), [])
 
   ## What stands below this type for a sign, by what it asks of the parameters.
   pub ownOperation(Table(all): Table, name: String, sign: String) → Option (Array (String, I64)) ← match all[name]

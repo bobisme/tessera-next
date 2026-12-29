@@ -82,7 +82,7 @@ percent(part: I64, whole: I64) → String ← f"{formatFixed(part × 100 ÷ whol
 report(games: Array Game) → String
   requires ¬isEmpty(games)
   ←
-  turns ← map(games, game ↦ game.turn)
+  turns ← games[].turn
   wins ← count(turns, isPlayerOne)
   sums ← flatMap(games, game ↦ map(game.moves, move ↦ sumOf(move.roll)))
   times ← frequencies(sums)
@@ -260,6 +260,6 @@ property "a game ends with the first field from 40 on, and nobody stays on a tra
 property "a turn has at most three rolls, and all but the last are doubles"
   for seed: I64, number: I64
     game ← playNumber(seed, number)
-    turns ← map(chunkBy(game.moves, move ↦ move.turn), ((_, moves)) ↦ moves)
+    turns ← map(chunkBy(game.moves, .turn), ((_, moves)) ↦ moves)
     assert all(turns, moves ↦ length(moves) ≤ 3)
     assert all(turns, moves ↦ all(dropLast(moves, 1), move ↦ move.doubles > 0))

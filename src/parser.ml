@@ -370,6 +370,7 @@ and stage p at value =
     | LOWER name -> advance p; make head_at (Name name)
     | UPPER name -> advance p; of_type p head_at name
     | _ when at_member p -> member p
+    | SIGN "." -> error head_at "behind → stands a function; read a field right behind the value, as in value.name, and that of each item with → map(.name)"
     | _ -> fail p "a function"
   in
   let arguments = if is p "(" && (raw p).glued then brackets p ")" (fun () -> expr p) else [] in
@@ -474,22 +475,36 @@ and postfix p value =
   match peek p with
   | SIGN "(" when next.glued && (match value.e with Name "okIf" -> true | _ -> false) -> postfix p (make value.pos (Call (value, old_guard p value.pos)))
   | SIGN "(" when next.glued -> postfix p (make value.pos (Call (value, brackets p ")" (fun () -> expr p))))
-  | SIGN "[" when next.glued -> (
-      match brackets p "]" (fun () -> expr p) with
-      | [ index ] -> postfix p (make at (Index (value, index)))
-      | _ -> error at "expected one index")
-  | SIGN "." -> (
-      advance p;
-      match peek p with
-      | LOWER name ->
-          advance p;
-          let at = match value.e with Name m when List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
-          postfix p (make at (Field (value, name)))
-      | INT n when n < 0L || n > 1000000L -> error (pos p) "no tuple has so many parts"
-      | TEXT _ -> let name = field_name p in postfix p (make at (Field (value, name)))
-      | INT n -> advance p; postfix p (make at (Part (value, Int64.to_int n)))
-      | _ -> fail p "the name of a field")
+  | SIGN "[" when next.glued -> postfix p (step p value)
+  | SIGN "." -> postfix p (step p value)
   | SIGN "?" -> advance p; postfix p (make at (Try value))
+  | _ -> value
+
+(* One .name, .0 or [index], or a [] with all steps behind it: those are for each item (notes/each.md). *)
+and step p value =
+  let at = pos p in
+  if is p "[" then
+    match brackets p "]" (fun () -> expr p) with
+    | [ index ] -> make at (Index (value, index))
+    | [] -> make at (Each (value, steps p (make at It)))
+    | _ -> error at "expected one index"
+  else (
+    advance p;
+    match peek p with
+    | LOWER name ->
+        advance p;
+        let at = match value.e with Name m when List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
+        make at (Field (value, name))
+    | TEXT _ -> make at (Field (value, field_name p))
+    | INT n when n < 0L || n > 1000000L -> error (pos p) "no tuple has so many parts"
+    | INT n -> advance p; make at (Part (value, Int64.to_int n))
+    | _ -> fail p "the name of a field")
+
+(* All steps that follow. A ? or a call is none: it is about the whole. *)
+and steps p value =
+  match peek p with
+  | SIGN "." -> steps p (step p value)
+  | SIGN "[" when (raw p).glued -> steps p (step p value)
   | _ -> value
 
 and old_guard p at =
@@ -537,6 +552,7 @@ and atom p =
       | parts -> make at (Tuple parts))
   | SIGN "[" -> make at (Array (brackets p "]" (fun () -> if accept p ".." then Spread (expr p) else One (expr p))))
   | SIGN "⟨" -> record p
+  | SIGN "." -> make at (Reads (steps p (make at It)))
   | _ -> fail p "a value"
 
 and piece p = function

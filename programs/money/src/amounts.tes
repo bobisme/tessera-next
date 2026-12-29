@@ -28,9 +28,9 @@ pub type Amount ← ⟨cents: I64, currency: String⟩
 
 ## Adds amounts of one currency.
 pub total(amounts: Array Amount) → Result Amount String ←
-  match distinct(map(amounts, a ↦ a.currency))
+  match distinct(amounts[].currency)
     [] → Err("no amounts to add")
-    [currency] → Ok(⟨cents: sum(map(amounts, a ↦ a.cents)), currency⟩)
+    [currency] → Ok(⟨cents: sum(amounts[].cents), currency⟩)
     several → Err(f"amounts of different currencies: {join(several, ", ")}")
 
 digits(text: String) → Bool ← text ≠ "" ∧ all(toRunes(text), isDigit)

@@ -1,0 +1,5 @@
+== an index behind [] that one row does not have
+firsts(grid: Array (Array I64)) → Array I64 ←
+  grid[][0]
+main(input: String) → String ← f"{firsts([[1], take([2], length(input))])}"
+-- stopped: line 2: index 0 is out of bounds, the length is 0

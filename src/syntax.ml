@@ -56,6 +56,9 @@ and expr_desc =
   | Field of expr * string
   | Part of expr * int (* pair.0 *)
   | Index of expr * expr
+  | Each of expr * expr (* items[].price.cents: the array, and what is read from each item, which is an It in there *)
+  | Reads of expr (* .price.cents alone: a function that reads this from an It *)
+  | It
   | Array of item list
   | Tuple of expr list
   | Record of base * (string * expr) list

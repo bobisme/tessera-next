@@ -53,7 +53,7 @@ row(pupil: Pupil) → String ←
 summary(pupils: Array Pupil) → String
   requires ¬isEmpty(pupils)
   ←
-  all ← sort(flatMap(pupils, p ↦ p.marks))
+  all ← sort(flatMap(pupils, .marks))
   f"class: median {median(all)}, best tenth from {percentile(all, 90)}"
 
 main(input: String) → String ←

@@ -13,6 +13,10 @@ open Records
 open Operators
 module T = Typed
 
+(* What an It is among the locals. No program can write it. *)
+let item_name = "[]"
+let each_form = "items[].price and .price"
+
 (* Was there a ? or a guard since somebody set this to false? Not one in a function further in. *)
 let tried = ref false
 
@@ -62,7 +66,20 @@ let rec expr env want (e : expr) : T.expr =
     | _ -> assert false)
   else plain_expr env want e
 
+(* .price where a value is needed, as in .price > 18. *)
+and alone (e : expr) why =
+  match e.e with
+  | Reads { e = Part ({ e = It; _ }, n); _ } -> error e.pos "a number begins with a digit, as in 0.%d; .%d alone is a function%s" n n why
+  | _ -> error e.pos "%s alone is a function%s; put the whole into one function, as in x ↦ x%s …" (in_words e) why (in_words e)
+
 and plain_expr env want (e : expr) : T.expr =
+  let rec is_new (e : expr) = match e.e with Each _ | Reads _ -> true | Call (f, _) | Try f -> is_new f | _ -> false in
+  if is_new e then Not_in_tessera.form each_form;
+  (match e.e with
+  | Arithmetic (_, a, b) | In (a, b) | And (a, b) | Or (a, b) -> List.iter need_whole [ a; b ]
+  | Not a | Negative a -> need_whole a
+  | Compare (a, rest) -> List.iter need_whole (a :: List.map snd rest)
+  | _ -> ());
   let make ty d = make e ty d and is ty d = is e want ty d in
   match e.e with
   | Int n -> (
@@ -83,6 +100,8 @@ and plain_expr env want (e : expr) : T.expr =
       is string (T.Join (List.map piece pieces))
   | Name name -> value env want e name
   | Member (typ, name) -> member_value env want e.pos typ name
+  | Call ({ e = Each (list, read); _ }, arguments) -> call_of_each env e list read arguments
+  | Call (({ e = Reads _; _ } as f), _) -> error f.pos "there is nothing in front of %s; a function is called as name(value) or value → name" (in_words f)
   | Call (f, arguments) -> call env want e f arguments
   | Field ({ e = Name m; _ }, name) when is_module env m -> (
       match module_constant env e.pos m name with
@@ -100,8 +119,8 @@ and plain_expr env want (e : expr) : T.expr =
       | _ ->
           need_inside value;
           error e.pos "%s has no part %d" (show value.ty) i)
-  | Index (value, index) -> (
-      let value = expr env (fresh ()) value in
+  | Index (source, index) -> (
+      let value = expr env (fresh ()) source in
       match look value.ty with
       | Con ("Array", [ item ]) ->
           let index = expr env i64 index in
@@ -109,7 +128,22 @@ and plain_expr env want (e : expr) : T.expr =
       | Con ("Dict", _) -> library_call env want e.pos "Dict.get" [ `Done value; `Open index ]
       | _ ->
           need_inside value;
-          error e.pos "[ ] takes an item of an Array or a Dict, not of %s" (show value.ty))
+          let rec of_each (e : expr) = match e.e with It -> true | Field (e, _) | Part (e, _) | Index (e, _) -> of_each e | _ -> false in
+          let whole = if of_each source then "; behind [] it is about each item, so for one of all of them write (items[].name)[0]" else "" in
+          error e.pos "[ ] takes an item of an Array or a Dict, not of %s%s" (show value.ty) whole)
+  | Each (list, read) -> each env want e list read
+  | Reads read -> (
+      let words = in_words e in
+      match look want with
+      | Fun ([ item ], result) when not (is_unknown item) -> reads env e item result read
+      | Unknown _ when (match read.e with Part ({ e = It; _ }, _) -> true | _ -> false) ->
+          error e.pos "the type that %s reads from is not known here; if it is a number, write 0%s" words words
+      | Fun ([ _ ], _) | Unknown _ -> error e.pos "the type that %s reads from is not known here; write a function that names it, as in (x: Item) ↦ x%s" words words
+      | Fun (params, _) -> error e.pos "%s is a function of one value, and here one of %d values is wanted" words (List.length params)
+      | ty -> alone e (Printf.sprintf ", and here stands a value of type %s" (show ty)))
+  | It ->
+      let own, ty = List.assoc item_name env.locals in
+      is ty (T.Local own)
   | Array items ->
       let item = fresh () in
       expect e.pos want (array item);
@@ -119,6 +153,7 @@ and plain_expr env want (e : expr) : T.expr =
             let value = after env !first item x in
             if !first = None then first := Some value;
             T.One value
+        | Spread ({ e = Reads _; _ } as xs) -> error xs.pos "two dots put all items of an array in here, as in [.%s]" (in_words xs)
         | Spread xs -> T.Spread (expr env (array item) xs)
       in
       if not (is_unknown item) then first := None;
@@ -200,6 +235,17 @@ and plain_expr env want (e : expr) : T.expr =
       let b = expr env bool b in
       is bool (T.If (a, { b with T.e = T.Bool true }, b))
   | Not a -> is bool (T.If (expr env bool a, make bool (T.Bool false), make bool (T.Bool true)))
+  | Try ({ e = Each (list, read); _ } as whole) when read.e <> It ->
+      let words = in_words list and behind = in_words { e with e = Reads read } in
+      (match attempt env (fun () -> each env (fresh ()) whole list read) with
+      | Error (pos, why) -> error pos "%s" why
+      | Ok all -> (
+          match innermost all.ty with
+          | Con ("Result", _), 1 | Unknown _, _ -> error e.pos "this ? could be about each item or about all of them; for each item write tryMap(%s, %s)?" words behind
+          | Con ("Result", _), _ -> error e.pos "this ? could be about each item or about all of them; for each item of each row write tryMap(rows, row ↦ tryMap(row, …))?"
+          | Con ("Option", _), 1 -> error e.pos "? stands behind a Result, and this is an %s; to leave out each None write filterMap(%s, %s)" (show all.ty) words behind
+          | _ -> error e.pos "? stands behind a Result, and this is an %s" (show all.ty)))
+  | Try ({ e = Reads _; _ } as f) -> error e.pos "behind %s alone stands no ?; write x ↦ x%s?" (in_words f) (in_words f)
   | Try _ when (match env.returns with Some returns -> (match look returns with Con ("Option", _) -> true | _ -> false) | None -> false) ->
       error e.pos "? in a function that returns an Option is not built yet; write match"
   | Try value -> (
@@ -219,6 +265,57 @@ and plain_expr env want (e : expr) : T.expr =
             | _ -> error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show (Option.value !returns_now ~default:returns)));
           hand_on env e.pos want bad value)
   | Primitive -> error e.pos "a lone ? is the whole body of a function"
+
+(* items[].price is map(items, .price), whatever is read from each item: see notes/each.md. *)
+and each env want (e : expr) list read =
+  let words = in_words list and behind = in_words { e with e = Reads read } in
+  (match (read.e, list.e) with
+  | It, Call (({ e = Name _; _ } as f), [ one ]) ->
+      error e.pos "behind [] stands what to read from each item, as in items[].name; to call %s for each item write map(%s, %s)" (in_words f) (in_words one) (in_words f)
+  | _ -> ());
+  let value = expr env (fresh ()) list in
+  (match look value.ty with
+  | Con ("Array", _) when read.e = It -> error e.pos "behind [] stands what to read from each item, as in %s[].name; for the array itself leave out the []" words
+  | Con ("Array", _) -> ()
+  | Con (("Option" | "Result"), inner :: _) -> (
+      match look inner with Con ("Array", _) -> need_inside value | _ -> error e.pos "[] goes through an Array, not through %s; write map(%s, %s)" (show value.ty) words behind)
+  | Con ("Dict", _) -> error e.pos "[] goes through an Array, not through a Dict; write values(%s)[]%s" words behind
+  | Con ("Set", _) -> error e.pos "[] goes through an Array, not through a Set; write items(%s)[]%s" words behind
+  | Unknown _ -> error e.pos "the type of the value in front of [] is not known here; give it one"
+  | ty -> error e.pos "[] goes through an Array, and this is one %s; leave out the [], as in %s%s" (show ty) words behind);
+  let all = library_call env (fresh ()) e.pos "Array.map" [ `Done value; `Open { e with e = Reads read } ] in
+  expect e.pos want all.ty;
+  all
+
+(* .price is x ↦ x.price. *)
+and reads env (e : expr) item result read =
+  let own = rename "item" in
+  let before = !tried in
+  let body =
+    Fun.protect ~finally:(fun () -> tried := before) (fun () ->
+        tried := false;
+        let body = expr { (bind env [ (item_name, (own, item)) ]) with rounds = false } result read in
+        if !tried then error e.pos "a ? or a guard in an index behind [] would end only the work for one item; give the index a name on a line above";
+        body)
+  in
+  make e (Fun ([ item ], result)) (T.Lambda ([ ({ T.p = T.PName own; pty = item }, item) ], body))
+
+and need_whole (e : expr) = match e.e with Reads _ -> Not_in_tessera.form each_form; ignore (alone e "") | _ -> ()
+
+(* items[].trim(), items[].f(1), or sqrt[](xs), which Bob may want some day: so it has no other meaning. *)
+and call_of_each env (e : expr) list read arguments =
+  let words = in_words list and given = String.concat ", " (List.map in_words arguments) in
+  let rec only_brackets (read : expr) = match read.e with It -> true | Each (_, read) -> only_brackets read | _ -> false in
+  match (read.e, arguments) with
+  | It, [ one ] -> error e.pos "there is no f[](…); for each item write map(%s, %s)" (in_words one) words
+  | Each (_, { e = It; _ }), [ one ] when only_brackets read -> error e.pos "there is no f[][](…); for each item of each row write map(%s, row ↦ map(row, %s))" (in_words one) words
+  | _ when only_brackets read -> error e.pos "there is no f[](…); a function is called for each item as in map(xs, sqrt)"
+  | Field (from, name), _ ->
+      let value = expr env (fresh ()) list in
+      let is_field = match look value.ty with Con ("Array", [ item ]) -> Result.is_ok (attempt env (fun () -> reads env e item (fresh ()) read)) | _ -> false in
+      if is_field then error e.pos "a call behind [] could be about each item or about all of them; for each item write map(%s, x ↦ x%s(%s))" words (in_words read) given
+      else error e.pos "there is no x.%s(); for each item write map(%s, x ↦ %s(%s))" name words name (String.concat ", " (("x" ^ in_words from) :: if given = "" then [] else [ given ]))
+  | _ -> error e.pos "a call behind [] could be about each item or about all of them; for each item write map(%s, x ↦ x%s(%s))" words (in_words read) given
 
 (* A condition, and the names that it binds if it is true. *)
 and asked env (e : expr) : T.expr * (string * (string * ty)) list =

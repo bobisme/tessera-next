@@ -39,6 +39,7 @@ let mismatch pos want got =
     match (look want, look got) with
     | _ when show want = show got -> "; one of them is the type of this name in the library, the other one that of this program"
     | Con ("F64", _), Con ("I64", _) -> "; write F64.from(...)"
+    | Con ("Array", [ good ]), Con ("Array", [ item ]) when look good = f64 && look item = i64 -> "; write map(…, F64.from)"
     | Con ("I64", _), Con ("F64", _) -> "; choose round, floor, ceiling or truncate"
     | Con ("Option", _), Con ("Result", _) -> "; write toOption(…)"
     | Con ("Result", _), Con ("Option", _) -> "; write okOr(…, error)"
@@ -132,8 +133,8 @@ let in_function returns work =
 let waits (e : expr) want =
   match (e.e, look want) with
   | Record ((New | Defaults), _), want -> is_unknown want
-  | Lambda _, Fun (params, _) -> List.exists is_unknown params
-  | Lambda _, _ -> true
+  | (Lambda _ | Reads _), Fun (params, _) -> List.exists is_unknown params
+  | (Lambda _ | Reads _), _ -> true
   | Name name, Fun (first :: _, _) -> is_unknown first && not (is_upper_name name)
   | _ -> false
 

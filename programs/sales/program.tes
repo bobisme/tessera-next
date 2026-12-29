@@ -52,7 +52,7 @@ salesOf(orders: Array Order, month: String) → Array Sale ←
 ## `average` is in whole units of money, `share` goes from 0 to 1.
 type CityRow ← ⟨city: String, orders: I64, cents: I64, average: F64, share: F64⟩
 
-totalCents(sales: Array Sale) → I64 ← sum(map(sales, sale ↦ sale.cents))
+totalCents(sales: Array Sale) → I64 ← sum(sales[].cents)
 
 ## The row of one city. `total` is that of all cities.
 cityRow(city: String, sales: Array Sale, total: I64) → CityRow ←
@@ -64,13 +64,13 @@ cityRow(city: String, sales: Array Sale, total: I64) → CityRow ←
 ## The highest total comes first, equal ones by name, and `elsewhere` is always last.
 cityRows(sales: Array Sale) → Array CityRow ←
   total ← totalCents(sales)
-  rows ← entries(groupBy(sales, sale ↦ sale.city)) → map(((city, own)) ↦ cityRow(city, own, total))
+  rows ← entries(groupBy(sales, .city)) → map(((city, own)) ↦ cityRow(city, own, total))
   (others, shopRows) ← partition(rows, row ↦ row.city = elsewhere)
   [..sortBy(shopRows, row ↦ (descending(row.cents), row.city)), ..others]
 
 ## Everybody with the highest number of orders, by name, and this number.
 busiest(sales: Array Sale) → (Array String, I64) ←
-  counts ← frequencies(map(sales, sale ↦ sale.rep))
+  counts ← frequencies(sales[].rep)
   most ← getOr(max(values(counts)), 0)
   names ← keys(counts) → filter(name ↦ counts[name] = Some(most)) → sort
   (names, most)
@@ -84,7 +84,7 @@ alignRight(texts: Array String) → Array String ←
   map(texts, text ↦ padStart(text, width, ' '))
 
 tableLines(rows: Array CityRow) → Array String ←
-  cities ← map(rows, row ↦ row.city)
+  cities ← rows[].city
   width ← widest(cities)
   orders ← alignRight(map(rows, row ↦ f"{row.orders}"))
   totals ← alignRight(map(rows, row ↦ formatFixed(row.cents ÷ 100, 2)))
@@ -155,19 +155,19 @@ test "columns may move, and new ones do not matter"
 test "averages and shares as numbers"
   rows ← cityRows([sold("Oslo", 8000, "tom"), sold("Bergen", 12050, "ida"), sold("Bergen", 9950, "ida")])
   assert map(rows, row ↦ (row.city, row.orders, row.cents)) = [("Bergen", 2, 22000), ("Oslo", 1, 8000)]
-  assert map(rows, row ↦ row.average) = [110.0, 80.0] ± 0.0001
-  assert map(rows, row ↦ row.share) = [0.73333, 0.26667] ± 0.0001
+  assert rows[].average = [110.0, 80.0] ± 0.0001
+  assert rows[].share = [0.73333, 0.26667] ± 0.0001
 
 test "an average that is no whole number of cents"
   rows ← cityRows([sold("Oslo", 100, "tom"), sold("Oslo", 100, "tom"), sold("Oslo", 101, "tom")])
-  assert map(rows, row ↦ row.average) = [1.00333] ± 0.0001
+  assert rows[].average = [1.00333] ± 0.0001
 
 test "orders for nothing have a share of 0"
-  assert map(cityRows([sold("Oslo", 0, "tom")]), row ↦ row.share) = [0.0] ± 0.0001
+  assert cityRows([sold("Oslo", 0, "tom")])[].share = [0.0] ± 0.0001
 
 test "other comes last, equal totals by name"
   rows ← cityRows([sold("other", 90000, "kim"), sold("Tromsø", 500, "ida"), sold("Oslo", 500, "ida")])
-  assert map(rows, row ↦ row.city) = ["Oslo", "Tromsø", "other"]
+  assert rows[].city = ["Oslo", "Tromsø", "other"]
 
 test "columns stay aligned"
   rows ← cityRows([..Array.repeat(10, sold("Tromsø", 100000, "ida")), sold("other", 5000, "kim")])
@@ -218,14 +218,14 @@ property "no order gets lost, and the shares add up to 1"
     sales ← map(picks, ((place, cents)) ↦ sold(places[place], cents, "ida"))
     rows ← cityRows(sales)
     wanted ← if isEmpty(sales) then 0.0 else 1.0
-    assert sum(map(rows, row ↦ row.orders)) = length(sales)
-    assert sum(map(rows, row ↦ row.cents)) = totalCents(sales)
-    assert sum(map(rows, row ↦ row.share)) = wanted ± 0.000001
+    assert sum(rows[].orders) = length(sales)
+    assert sum(rows[].cents) = totalCents(sales)
+    assert sum(rows[].share) = wanted ± 0.000001
 
 property "the totals of the shops go down, and other is last"
   for picks: Array (I64[0..=3], I64[1..=100000])
     rows ← cityRows(map(picks, ((place, cents)) ↦ sold(places[place], cents, "ida")))
-    totals ← rows → filter(row ↦ row.city ≠ elsewhere) → map(row ↦ row.cents)
+    totals ← rows → filter(row ↦ row.city ≠ elsewhere) → map(.cents)
     assert totals = reverse(sort(totals))
     assert all(dropLast(rows, 1), row ↦ row.city ≠ elsewhere)
 

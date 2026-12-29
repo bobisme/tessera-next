@@ -175,7 +175,7 @@ test "which tickets, and in which order"
     ⟨..login, id: 2, priority: Urgent, opened: day("2026-12-26")⟩,
     ⟨..login, id: 1, priority: Urgent, state: Closed⟩,
     typo]
-  ids ← (least, label) ↦ map(pick(tickets, least, label), t ↦ t.id)
+  ids ← (least, label) ↦ pick(tickets, least, label)[].id
   assert ids(Low, None) = [2, 8, 3, 5, 4, 9]
   assert ids(Normal, None) = [2, 8, 3, 5, 4]
   assert ids(High, Some("customer")) = [2, 3, 5]

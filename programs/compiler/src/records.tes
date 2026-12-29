@@ -4,10 +4,11 @@ use self.calls (constantValue, fits)
 use self.fit (expect, inside, mismatch, needInside)
 use self.lexer (Mistake, Place)
 use self.names (variables)
+use self.operators (inWords)
 use self.scope (Checked, Local, Scope, State, World, inTurn, noRecord, seenShape)
 use self.syntax
 use self.typed
-use self.types (Shape, Table, Type, defaultName, plain)
+use self.types (Shape, Store, Table, Type, defaultName, plain)
 
 ## The default of a field. It sees the names of the other fields, but may not use them: with a constant of the same name, nobody would know which one
 ## is meant.
@@ -127,9 +128,28 @@ pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, nam
           match inside(state.store, value.ty)
             Some(good) if isRecord(scope, state, good) → Err(mismatch(scope, state.store, value.at, good, value.ty))?
             _ → ()
+          noArray(scope, state, at, e, value.ty, name)?
           wrong(f"{show(state.store, value.ty)} has no fields; a function is called as {name}(value)")
     Unknown(_) → wrong(f"the type of the value in front of .{name} is not known here; give it one")
     _ → wrong(f"{show(state.store, value.ty)} has no field {name}")
+
+## Of an array of arrays the items of the innermost one, and how deep they are.
+innermost(store: Store, ty: Type, depth: I64) → (Type, I64) ← match look(store, ty)
+  Con("Array", [item]) → innermost(store, item, depth + 1)
+  found → (found, depth)
+
+## For an array of records the field of each item is meant.
+noArray(scope: Scope, state: State, at: Place, e: syntax.Expr, ty: Type, name: String) → Result Unit Mistake ←
+  (item, depth) ← innermost(state.store, ty, 0)
+  guard depth > 0 ∧ hasField(scope, state, item, name) else Ok(())
+  words ← inWords(e)
+  Err(⟨at, message: f"{words} is an array; for the {name} of each item write {words}{join(Array.repeat(depth, "[]"), "")}.{name}"⟩)
+
+hasField(scope: Scope, state: State, ty: Type, name: String) → Bool ← match look(state.store, ty)
+  Con(key, parts) → match seenShape(scope.world, state.store, key, parts)
+    Record(fields) → name ∈ fields[].0
+    Cases(_) | Basic → false
+  _ → false
 
 isRecord(scope: Scope, state: State, ty: Type) → Bool ← match look(state.store, ty)
   Con(name, parts) → seenShape(scope.world, state.store, name, parts) is Record(_)

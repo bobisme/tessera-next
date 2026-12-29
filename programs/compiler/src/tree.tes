@@ -87,6 +87,9 @@ ofExpr(e: Expr) → Node ←
     Field(value, name) → of(f"field {name}", [value])
     Part(value, i) → of(f"part {i}", [value])
     Index(value, index) → of("index", [value, index])
+    Each(list, read) → of("each", [list, read])
+    Reads(read) → of("reads", [read])
+    It → of("it", [])
     List(items) → ("list", map(items, item ↦ match item
       One(value) → ofExpr(value)
       Spread(value) → node("spread", [ofExpr(value)])))

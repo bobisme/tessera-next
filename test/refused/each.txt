@@ -1,0 +1,200 @@
+== a field of an array
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array I64 ← items.price
+-- 2:41: items is an array; for the price of each item write items[].price
+
+== a field of an array inside of each item
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+type Order ← ⟨items: Array Item⟩
+f(orders: Array Order) → Array (Array I64) ← orders[].items.price
+-- 3:60: .items is an array; for the price of each item write .items[].price
+
+== a field of a grid
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(grid: Array (Array Item)) → Array (Array I64) ← grid.price
+-- 2:55: grid is an array; for the price of each item write grid[][].price
+
+== [] of one record
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(item: Item) → I64 ← item[].price
+-- 2:27: [] goes through an Array, and this is one Item; leave out the [], as in item.price
+
+== [] of an Option
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(item: Option Item) → Option I64 ← item[].price
+-- 2:41: [] goes through an Array, not through Option Item; write map(item, .price)
+
+== [] of a Dict
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Dict String Item) → Array I64 ← all[].price
+-- 2:43: [] goes through an Array, not through a Dict; write values(all)[].price
+
+== [] of a Set
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Set (I64, I64)) → Array I64 ← all[].0
+-- 2:41: [] goes through an Array, not through a Set; write items(all)[].0
+
+== [] of an array that may be missing
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Option (Array Item)) → Array I64 ← all[].price
+-- 2:43: expected Array Item, got Option (Array Item); take the value out with getOr(…, other) or match
+
+== nothing behind []
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array Item ← items[]
+-- 2:42: behind [] stands what to read from each item, as in items[].name; for the array itself leave out the []
+
+== a ? behind [] could be about one or all
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Result (Array I64) String ← items[].tag?
+-- 2:63: this ? could be about each item or about all of them; for each item write tryMap(items, .tag)?
+
+== a ? behind an accessor
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Result (Array I64) String ← tryMap(items, .tag?)
+-- 2:70: behind .tag alone stands no ?; write x ↦ x.tag?
+
+== a field that no item has
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array I64 ← items[].prize
+-- 2:43: Item has no field prize, only price, tag, f
+
+== a field that no item has, in an accessor
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array I64 ← map(items, .prize)
+-- 2:47: Item has no field prize, only price, tag, f
+
+== a function is no field of each item
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Array String) → Array I64 ← all[].length
+-- 2:41: length is a function and no field; for each item write map(…, length)
+
+== a function is no accessor
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Array String) → Array String ← map(all, .trim)
+-- 2:48: trim is a function and no field; for each item write map(…, trim)
+
+== a method for each item
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Array String) → Array String ← all[].trim()
+-- 2:42: there is no x.trim(); for each item write map(all, x ↦ trim(x))
+
+== a method with arguments for each item
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Array String) → Array String ← all[].padStart(3, '0')
+-- 2:42: there is no x.padStart(); for each item write map(all, x ↦ padStart(x, 3, …))
+
+== a function in a field of each item
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array I64 ← items[].f(1)
+-- 2:41: a call behind [] could be about each item or about all of them; for each item write map(items, x ↦ x.f(1))
+
+== a function with [] behind its name
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Array F64) → Array F64 ← sqrt[](all)
+-- 2:37: there is no f[](…); for each item write map(all, sqrt)
+
+== a function with [][] behind its name
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Array (Array F64)) → Array (Array F64) ← sqrt[][](all)
+-- 2:53: there is no f[][](…); for each item of each row write map(all, row ↦ map(row, sqrt))
+
+== a function with [] behind its name in a pipeline
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Array F64) → Array F64 ← all → sqrt[]
+-- 2:43: behind [] stands what to read from each item, as in items[].name; to call sqrt for each item write map(all, sqrt)
+
+== an index behind [] is for each item
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → I64 ← items[].price[0]
+-- 2:43: [ ] takes an item of an Array or a Dict, not of I64; behind [] it is about each item, so for one of all of them write (items[].name)[0]
+
+== an accessor whose record nobody knows
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f ← .price
+-- 2:5: the type that .price reads from is not known here; write a function that names it, as in (x: Item) ↦ x.price
+
+== an accessor in a calculation
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array Item ← filter(items, .price > 18)
+-- 2:51: .price alone is a function; put the whole into one function, as in x ↦ x.price …
+
+== an accessor behind ¬
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array Item ← filter(items, ¬.price)
+-- 2:52: .price alone is a function; put the whole into one function, as in x ↦ x.price …
+
+== an accessor where a number is wanted
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f() → I64 ← .price
+-- 2:13: .price alone is a function, and here stands a value of type I64; put the whole into one function, as in x ↦ x.price …
+
+== an accessor of the wrong type
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array Item ← filter(items, .price)
+-- 2:51: expected Bool, got I64
+
+== an accessor for a function of two values
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → I64 ← fold(items, 0, .price)
+-- 2:45: .price is a function of one value, and here one of 2 values is wanted
+
+== an accessor behind an arrow
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array I64 ← items → .price
+-- 2:44: behind → stands a function; read a field right behind the value, as in value.name, and that of each item with → map(.name)
+
+== a line that begins with a method
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(all: Array I64) → Array I64 ←
+  .map(all)
+-- 3:3: there is nothing in front of .map; a function is called as name(value) or value → name
+
+== a number that begins with a point
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(x: F64) → F64 ← x × .5
+-- 2:23: a number begins with a digit, as in 0.5; .5 alone is a function
+
+== a ? in an index behind []
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(grid: Array (Array I64), i: Result I64 String) → Result (Array I64) String ← Ok(grid[][i?])
+-- 2:87: a ? or a guard in an index behind [] would end only the work for one item; give the index a name on a line above
+
+== a projection of whole numbers for F64s
+type Item ← ⟨price: I64, tag: Result I64 String, f: I64 → I64⟩
+f(items: Array Item) → Array F64 ← items[].price
+-- 2:41: expected Array F64, got Array I64; write map(…, F64.from)
+
+== a field of what was read from each item
+type Item ← ⟨price: I64⟩
+type Order ← ⟨items: Array Item⟩
+f(orders: Array Order) → Array (Array I64) ← (orders[].items).price
+-- 3:62: orders[].items is an array; for the price of each item write orders[].items[].price
+
+== a ? behind [] of what is no Result
+type Item ← ⟨price: I64, tag: Result I64 String, code: Option I64, name: String⟩
+f(items: Array Item) → Result (Array I64) String ← Ok(items[].price?)
+-- 2:68: ? stands behind a Result, and this is an Array I64
+
+== a ? behind [] of Options
+type Item ← ⟨price: I64, tag: Result I64 String, code: Option I64, name: String⟩
+f(items: Array Item) → Result (Array I64) String ← Ok(items[].code?)
+-- 2:67: ? stands behind a Result, and this is an Array (Option I64); to leave out each None write filterMap(items, .code)
+
+== a ? behind two []
+type Item ← ⟨price: I64, tag: Result I64 String, code: Option I64, name: String⟩
+f(rows: Array (Array Item)) → Result (Array (Array I64)) String ← Ok(rows[][].tag?)
+-- 2:82: this ? could be about each item or about all of them; for each item of each row write tryMap(rows, row ↦ tryMap(row, …))?
+
+== a function behind a field of each item
+type Item ← ⟨price: I64, tag: Result I64 String, code: Option I64, name: String⟩
+f(items: Array Item) → Array String ← items[].name.trim
+-- 2:51: trim is a function and no field; for each item write map(…, x ↦ trim(x.name))
+
+== a number that begins with a point, where any type could stand
+f() → F64 ← sum([.5, 1.0])
+-- 1:18: the type that .5 reads from is not known here; if it is a number, write 0.5
+
+== three dots
+f(xs: Array I64) → Array I64 ← [...xs, 1]
+-- 1:35: two dots put all items of an array in here, as in [..xs]

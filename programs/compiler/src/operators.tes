@@ -13,7 +13,7 @@ isDecimal(e: syntax.Expr) → Bool ← e.shape is syntax.Decimal(_) | syntax.Neg
 isLiteral(e: syntax.Expr) → Bool ← isDecimal(e) ∨ e.shape is syntax.Whole(_) | syntax.Negative(⟨shape: syntax.Whole(_), at: _⟩)
 
 ## A short expression in the words of the program, for a repair in a message: length(xs), order.count, (a + b) × 2.
-inWords(e: syntax.Expr) → String ← match words(e)
+pub inWords(e: syntax.Expr) → String ← match words(e)
   Some(text) if length(text) ≤ 60 → text
   _ → "…"
 

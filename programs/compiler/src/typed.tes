@@ -36,7 +36,7 @@ pub children(e: Expr) → Array Expr ← match e.shape
   Index(a, b) | Let(_, a, b) | Arithmetic(_, a, b) | Compare(_, a, b) → [a, b]
   Call(f, all) → [f, ..all]
   If(a, b, c) → [a, b, c]
-  Match(a, arms) → [a, ..map(arms, arm ↦ arm.body)]
+  Match(a, arms) → [a, ..arms[].body]
 
 itemValue(item: Item) → Expr ← match item
   One(value) | Spread(value) → value
