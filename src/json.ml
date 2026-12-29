@@ -13,14 +13,15 @@ let wrapped table ty =
   | Con (name, parts) when name <> "Option" -> ( match shape table name parts with Cases [ (_, [ inner ]) ] -> Some inner | _ -> None)
   | _ -> None
 
-let rec can_be_null ?(depth = 0) table ty =
+let rec can_be_null ?(depth = 0) ~own table ty =
   match look ty with
+  | ty when own "toJson" ty <> None || own "fromJson" ty <> None -> false
   | Con (("Option" | "Unit"), _) -> true
-  | ty -> depth < 100 && ( match wrapped table ty with Some inner -> can_be_null ~depth:(depth + 1) table inner | None -> false)
+  | ty -> depth < 100 && ( match wrapped table ty with Some inner -> can_be_null ~depth:(depth + 1) ~own table inner | None -> false)
 
-(* Why this type has no JSON, or None if it has. `given`: what the signature says about its own a, b, … `texts`: Date. `library`: is
-   this a type of the library? `own`: has the program a function toJson for this type? *)
-let refused table ~texts ~library ~own given ty =
+(* `group`: toJson to write it, fromJson to read it. Why this type has no JSON, or None if it has. `given`: what the signature says about its own a, b, … `texts`: Date. `library`: is
+   this a type of the library? `own`: has the program such a function for this type, and what does that ask of its parts? *)
+let refused table ~texts ~library ~own given group ty =
   let rec go seen ty =
     let all = List.find_map (go (ty :: seen)) in
     match look ty with
@@ -28,11 +29,23 @@ let refused table ~texts ~library ~own given ty =
     | Unknown _ -> None
     | Var name -> if List.mem ("toJson", name) given then None else Some (Printf.sprintf "for that, write 'where toJson(%s) → String' in the signature" name)
     | Fun _ -> Some "a function has no JSON"
-    | ty when own ty ->
-        Some (Printf.sprintf "the function toJson of this program for %s is not called inside of other values yet; turn it into a type that looks like its JSON" (show ty))
+    | ty when own group ty <> None ->
+        let part (needed, part) =
+          if needed = "toJson" then go (ty :: seen) part
+          else if belongs table given needed part then None
+          else Some (Printf.sprintf "the toJson of %s needs %s %s" (show ty) needed (show_part ~exact:false part))
+        in
+        List.find_map part (Option.get (own group ty))
+    (* Derived, it would not fit the other one. *)
+    | Con (_, parts) as ty when own "toJson" ty <> None ->
+        Some
+          (Printf.sprintf "%s has a toJson of its own, so reading it needs a fromJson beside the type too%s" (show ty)
+             (if parts = [] then Printf.sprintf ": fromJson(text: String) → Result %s String" (show ty) else ", and that is not built yet for types with parameters"))
+    | ty when own "fromJson" ty <> None ->
+        Some (Printf.sprintf "%s has a fromJson of its own, so writing it needs a toJson beside the type too: toJson(value: %s) → String" (show ty) (show ty))
     | Tuple parts -> all parts
     | Con (("I64" | "F64" | "Bool" | "Rune" | "String" | "Unit"), _) -> None
-    | Con ("Option", [ inner ]) when can_be_null table inner ->
+    | Con ("Option", [ inner ]) when can_be_null ~own table inner ->
         Some (Printf.sprintf "in the JSON of %s nobody could tell None from what is in Some, since both can be null" (show ty))
     | Con ("Dict", [ key; value ]) -> (
         match look key with
@@ -106,6 +119,8 @@ let write_body program ty value out =
     push (one_by_one out (List.mapi part parts)) (text "]")
   in
   match ty with
+  (* Its text goes in as it is. Definitions.valid_json has made sure that it is JSON. *)
+  | Con (_, parts) when beside program "toJson" ty <> None -> push out (call (Option.get (beside program "toJson" ty)).id parts [ value ] string)
   | Con (("I64" | "F64" | "Bool"), _) -> push out (make string (Show value))
   | Con ("String", _) -> call "Json.writeText" [] [ value; out ] texts
   | Con ("Rune", _) -> call "Json.writeText" [] [ make string (Show value); out ] texts
@@ -116,7 +131,14 @@ let write_body program ty value out =
   | Con ("Dict", [ key; item ]) ->
       call "Json.writeEntries" [ item ] [ call "Dict.entries" [ key; item ] [ value ] (array (Tuple [ key; item ])); int 0; out ] texts
   | Con ("Option", [ inner ]) ->
-      choose value [ (case 0 [] ty, push out (text "null")); (case 1 [ name "inner" inner ] ty, write inner (local "inner" inner) out) ] texts
+      (* The type whose own toJson writes it, also through types with a single case. *)
+      let rec own ty = if beside program "toJson" ty <> None then Some ty else Option.bind (wrapped program.types ty) own in
+      let some =
+        match own inner with
+        | Some ty -> call "Json.writeSome" [ inner ] [ local "inner" inner; text (show ty); out ] texts
+        | None -> write inner (local "inner" inner) out
+      in
+      choose value [ (case 0 [] ty, push out (text "null")); (case 1 [ name "inner" inner ] ty, some) ] texts
   | Con (own, []) when is_text program.functions own -> call "Json.writeText" [] [ make string (Show value); out ] texts
   | Con (own, parts) -> (
       match shape program.types own parts with
@@ -338,10 +360,32 @@ let read_parsed program ty own =
     ]
     (step ty)
 
+(* What the function fromJson beside the type says to the text of this value. *)
+let read_beside ty (f : func) =
+  let bad = match look f.result with Con (_, [ _; bad ]) -> bad | _ -> failwith "fromJson gives a Result" in
+  let outcome = result ty bad and why = local "why" bad in
+  let refuse =
+    (* With the places that it names. *)
+    if look bad = Con ("JsonError", []) then call "Json.failed" [ ty ] [ make (array problem) (Part (why, 0)); nothing_found ] (step ty)
+    else call "Json.refuse" [ ty ] [ text ""; make string (Show why); nothing_found ] (step ty)
+  in
+  choose
+    (call "Json.skip" [] [ input; at; depth ] (step unit))
+    [
+      ( is_good unit (any unit) "next" "more",
+        choose
+          (call f.id [] [ call "String.byteSlice" [] [ input; at; local "next" i64 ] string ] outcome)
+          [ (case 0 [ name "value" ty ] outcome, good ty (local "value" ty) (local "next" i64) nothing_found); (case 1 [ name "why" bad ] outcome, refuse) ]
+          (step ty) );
+      (name "wrong" (step unit), hand_on ~place:"" unit ty (local "wrong" (step unit)) nothing_found);
+    ]
+    (step ty)
+
 let read_body program own ty =
   let simple id = call id [] [ input; at ] (step ty) in
   let general id item = call id [ item ] [ input; at; depth; strict ] (step ty) in
   match ty with
+  | _ when beside program "fromJson" ty <> None -> read_beside ty (Option.get (beside program "fromJson" ty))
   | Con (("I64" | "F64" | "Bool" | "String" | "Rune" | "Unit") as basic, _) -> simple (if basic = "String" then "Json.readText" else "Json.read" ^ basic)
   | Tuple parts -> read_tuple ty parts
   | Con ("Array", [ item ]) -> general "Json.readArray" item

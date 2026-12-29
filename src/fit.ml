@@ -72,26 +72,17 @@ let rec could_have_order env ty =
 let demand env pos group ty why =
   later env (fun () ->
       let library = env.world.library in
-      if group = "toJson" then
+      if is_json group then
         let texts name = Hashtbl.mem library.functions (name ^ ".parse") && Hashtbl.mem library.functions (name ^ ".shown") in
-        (* toJson(price: Money) is not called inside of other values yet, so nothing may look as if it was. One for a type of the
-           library, a tuple or everything counts only where one can call it. *)
-        let fits (f : signature) ty =
-          match f.ptypes with
-          | [ param ] -> attempt env ~keep:(fun _ -> false) (fun () -> (not (is_unknown param)) && unify (substitute (instantiate f.tparams) param) ty) = Ok true
-          | _ -> false
-        in
-        let own ty =
+        (* What the signature of an own toJson asks of the parts of this type. *)
+        let own name ty =
           match look ty with
-          | Con (name, _) when Hashtbl.mem env.world.json name -> true
-          | Con _ | Tuple _ -> ( match own_function env "toJson" with Some f -> fits f ty | None -> false)
-          | _ -> false
+          | Con (key, parts) ->
+              let asked (s : signature) = List.map (fun (group, var) -> (group, List.assoc var (List.combine s.tparams parts))) s.where in
+              Option.map asked (Hashtbl.find_opt env.world.json (name ^ " " ^ key))
+          | _ -> None
         in
-        let file = match look ty with Con (name, _) when why = "toJson" -> Hashtbl.find_opt env.world.json name | _ -> None in
-        match Json.refused env.world.table ~texts ~library:(Hashtbl.mem library.types) ~own env.given ty with
-        | Some _ when file <> None && file <> Some env.world.file ->
-            let file = Option.get file in
-            error pos "%s has a toJson of its own in %s.tes; write 'use self.%s' and %s.toJson(…), with pub in front of the function" (show ty) file file file
+        match Json.refused env.world.table ~texts ~library:(Hashtbl.mem library.types) ~own env.given group ty with
         | Some reason -> error pos "%s does not work for %s: %s" why (show ty) reason
         | None -> ()
       else if not (belongs env.world.table env.given group ty) then

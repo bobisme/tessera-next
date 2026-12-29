@@ -1,3 +1,28 @@
+== functions toJson and fromJson of one's own
+type Mark ← ⟨n: I64⟩
+type Sale ← ⟨amount: I64, mark: Mark⟩
+toJson(m: Mark) → String ← f"{m.n}"
+fromJson(text: String) → Result Mark String ← Ok(⟨n: 1⟩)
+sale: Sale ← ⟨amount: 3, mark: ⟨n: 5⟩⟩
+test "inside"
+  assert contains(toJson([sale]), "5")
+test "without"
+  assert toJson(sale.amount) = "3"
+test "read"
+  assert (Array Mark).fromJson("[2]") is Ok(_)
+-- f"{m.n}" >> f"{m.n + 0}": run - -
+-- Ok(⟨n: 1⟩) >> Ok(⟨n: 1 + 1⟩): - - run
+
+== one that comes
+type Mark ← ⟨n: I64⟩
+asJson(m: Mark) → String ← f"{m.n}"
+marks: Array Mark ← [⟨n: 5⟩]
+test "inside"
+  assert contains(toJson(marks), "5")
+test "without"
+  assert toJson(3) = "3"
+-- asJson(m: >> toJson(m:: run -
+
 == constants
 limit ← 7
 squares ← map([1, limit], n ↦ n × n)

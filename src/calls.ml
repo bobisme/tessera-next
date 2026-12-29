@@ -164,7 +164,7 @@ let from_json env pos (typ : typ) name =
     let ty = match named with Some ty -> ty | None -> resolve env.world ~library:false typ in
     if variables ty <> [] then error typ.tpos "%s needs a type without parameters such as %s here" name (List.hd (variables ty));
     later env (fun () -> if is_open ty then error typ.tpos "the type %s is not known here as a whole; write it in brackets, as in (Pair I64).%s(text)" (show ty) name);
-    demand env pos "toJson" ty name;
+    demand env pos "fromJson" ty name;
     Some (T.Global ("Json." ^ name, [ ty ]), [ string ], result ty (Con ("JsonError", [])))
 
 let named_type pos (typ : typ) name =

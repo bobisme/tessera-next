@@ -122,15 +122,31 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
     definitions;
   if not library then List.iter (function Alias { name; params; target; pos; _ } -> check_alias world name params target pos | _ -> ()) definitions;
   let resolve = resolve world ~library in
-  (* The JSON of a type is the same everywhere, so its toJson stands beside it. In another file, a third one would know nothing of it. *)
-  let own_json (s : signature) pos =
-    match List.map look s.ptypes with
-    | [ Con (key, _) ] when not (List.mem_assoc key basic || is_kinds key || Hashtbl.mem world.library.types key) ->
-        let home = fst (split_file key) in
+  (* The JSON of a type is the same everywhere, so its toJson and fromJson stand beside it and fit every value of it. In another file, a
+     third one would know nothing of them. So Derived.beside finds them by their name. *)
+  let own_json name (s : signature) uses (promises : promises) pos =
+    let ty =
+      match (name, List.map look s.ptypes, look s.result) with
+      | "toJson", [ ty ], Con ("String", _) -> ty
+      | "fromJson", [ Con ("String", _) ], Con ("Result", [ ty; _ ]) -> look ty
+      | "toJson", _, _ -> error pos "toJson takes one value and gives its JSON, as in toJson(m: Money) → String; for anything else, take another name"
+      | _ -> error pos "fromJson takes a text and gives a value or an error, as in fromJson(text: String) → Result Money String; for anything else, take another name"
+    in
+    let around () = Printf.sprintf "take another name, or a type of your own around it, as in type Own ← Own(%s)" (show ty) in
+    match ty with
+    | Var var -> error pos "%s is for one type of this file, not for every %s; take another name" name var
+    | Con (key, parts) when not (List.mem_assoc key basic || is_kinds key || Hashtbl.mem world.library.types key) ->
+        let home = fst (split_file key) and own = plain key in
         if home <> world.file then
-          error pos "toJson for %s belongs into %s.tes, beside the type; other files that use it would not see this one" (plain key) home;
-        Hashtbl.replace world.json key world.file
-    | _ -> ()
+          error pos "%s for %s belongs into %s.tes, beside the type; other files that use it would not see this one. Here, %s" name own home (around ());
+        if parts <> [] && name = "fromJson" then error pos "fromJson for a type with parameters, such as %s, is not built yet; take another name" own;
+        if List.length (distinct (List.concat_map (fun part -> match look part with Var var -> [ var ] | _ -> []) parts)) < List.length parts then
+          error pos "toJson is for every %s, so its type is %s here; for only some of them, take another name" own
+            (String.concat " " (own :: List.mapi (fun i _ -> String.make 1 (Char.chr (97 + i))) parts));
+        List.iter (fun (_, pos) -> error pos "%s is called wherever JSON is made or read, so it has no effects; take another name" name) uses;
+        List.iter (fun (c : condition) -> error c.test.pos "%s is called wherever JSON is made or read, where nobody sees what it requires; take another name" name) promises.requires;
+        Hashtbl.replace world.json (name ^ " " ^ key) s
+    | _ -> error pos "%s stands beside a type of this file, and %s is none; %s" name (show ty) (around ())
   in
   let is_open pub pos name ty = if pub && not library then need_open world pos name ty in
   let known params pos ty =
@@ -175,14 +191,15 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
                    (shown, c.case) :: seen)
                  [] cases);
           Hashtbl.replace world.table (key name) { (declared params shape) with ordered; words }
-      | Function { name; params; result; where; pub; pos; _ } ->
+      | Function { name; params; result; where; uses; promises; pub; pos; _ } ->
           once "value" name pos;
           let s = signature world ~library name params result where in
-          if name = "toJson" && not library then own_json s pos;
+          if is_json name && not library then own_json name s uses promises pos;
           is_open pub pos name (Fun (s.ptypes, s.result));
           if library then hide "function" pub s.id else hide "value" pub name;
           Hashtbl.replace names.functions (if library then s.id else name) s
       | Constant { name; annotation; value; pub; pos } ->
+          if is_json name && not library then error pos "%s is the function for the JSON of a type; give this value another name" name;
           once "value" name pos;
           hide "value" pub name;
           Hashtbl.replace names.constants name (own_id world name);

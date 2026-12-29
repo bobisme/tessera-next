@@ -156,6 +156,35 @@ let validated env name result ((c : condition), (bad : expr)) =
       error c.test.pos "validates returns an Err, so the result of %s has to be a Result, as in Result %s %s; write requires if only a mistake in the program can break this" name
         (show_part ~exact:false result) kind
 
+(* ---- one's own JSON ---- *)
+
+(* The text of an own toJson, or a stop that names its line if that is no JSON. Here and not where the text goes into another one, so that
+   a direct call and a test of the function find it too. *)
+let valid_json ty pos (body : T.expr) =
+  let open Derived in
+  let mistake = option string and json = local "json" string in
+  let why = make string (T.Join [ text (Printf.sprintf "toJson for %s gave a text that is no JSON: " (show ty)); local "why" string ]) in
+  bind "json" body
+    (choose (call "Json.mistake" [] [ json ] mistake)
+       [ (case 0 [] mistake, json); (case 1 [ name "why" string ] mistake, { (call ".stop" [ string ] [ why ] string) with pos }) ]
+       string)
+
+(* The toJson of the library gives JSON, so nobody has to look again. For a type that contains itself, each level would look at all below it. *)
+let rec is_surely_json (e : T.expr) =
+  match e.e with
+  | Call ({ e = Global (".toJson", _); _ }, _) -> true
+  | Let (_, _, body) -> is_surely_json body
+  | If (_, a, b) -> is_surely_json a && is_surely_json b
+  | Match (_, arms) -> List.for_all (fun (arm : T.arm) -> is_surely_json arm.body) arms
+  | _ -> false
+
+(* Mark.fromJson inside of the fromJson for Mark *)
+let rec not_itself own (e : T.expr) =
+  match e.e with
+  | Global (("Json.fromJson" | "Json.fromJsonStrict"), [ ty ]) when show ~exact:true ty = show ~exact:true own ->
+      error e.pos "this is the function itself, so it would never end; read a type that looks like the JSON, and turn that into %s" (show own)
+  | _ -> List.iter (not_itself own) (T.children e)
+
 let uses_of world ~library definitions =
   List.filter_map (function Function { name; uses; _ } -> Some (function_id world ~library name, uses) | _ -> None) definitions
 
@@ -177,6 +206,8 @@ let define world names functions ~library definition =
       if body.e = Primitive && (validates <> [] || ensures <> []) then error pos "what the runtime has can only have requires";
       let body = if body.e = Primitive then None else Some (in_function env.returns (fun () -> expr env s.result body)) in
       finish env;
+      let body = if own = "toJson" && not library then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
+      (match look s.result with Con (_, [ ty; _ ]) when own = "fromJson" && not library -> Option.iter (not_itself ty) body | _ -> ());
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
       let f = { T.id = s.id; types = s.tparams; params; result = s.result; uses = Effects.effects_of uses; requires; validates; ensures; body; at = pos } in
       Unused.check [] (T.conditions f @ Option.to_list body);

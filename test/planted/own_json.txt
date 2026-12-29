@@ -1,0 +1,79 @@
+== an own toJson is found only in the file that the compiler was given
+src/derived.ml
+--       let id = match split_file key with "", _ -> name | file, _ -> file ^ "/" ^ name in
+++       let id = match split_file key with _ -> name in
+
+== the toJson of a file counts for each of its types
+src/derived.ml
+--(match look ty with Con (other, _) -> other = key | _ -> false)
+++(match look ty with Con (other, _) -> fst (split_file other) = fst (split_file key) | _ -> false)
+
+== nobody looks whether an own toJson gives JSON
+src/definitions.ml
+--       let body = if own = "toJson" && not library then Option.map (valid_json (List.hd s.ptypes) pos) body else body in
+++       let body = if own = "toJson" && not library && false then Option.map (valid_json (List.hd s.ptypes) pos) body else body in
+
+== more behind the JSON of an own toJson is not seen
+lib/prelude.tes
+--     if end = String.byteLength(text) then None else Some(join(map(Json.broken(text, end, "the end"), JsonProblem.shown), "; "))
+++     if end ≤ String.byteLength(text) then None else Some(join(map(Json.broken(text, end, "the end"), JsonProblem.shown), "; "))
+
+== the places in the error of an own fromJson are lost
+src/json.ml
+--     if look bad = Con ("JsonError", []) then
+++     if look bad = Con ("JsonError", []) && false then
+
+== a toJson without fromJson does not matter for reading
+src/json.ml
+--     | Con (_, parts) as ty when own "toJson" ty <> None ->
+++     | Con (_, parts) as ty when own "toJson" ty <> None && parts <> [] ->
+
+== a fromJson without toJson does not matter for writing
+src/json.ml
+--     | ty when own "fromJson" ty <> None ->
+++     | ty when own "fromJson" ty <> None && own "toJson" ty <> None ->
+
+== what is in a Box is not looked at
+src/json.ml
+--           if needed = "toJson" then go (ty :: seen) part
+++           if needed = "toJson" then None
+
+== a toJson can be a constant
+src/declarations.ml
+--           if is_json name && not library then error pos "%s is the function
+++           if is_json name && library then error pos "%s is the function
+
+== a toJson can be for only some values of a type
+src/declarations.ml
+--parts)) < List.length parts then
+++parts)) < 0 then
+
+== a fromJson can call itself
+src/definitions.ml
+--   | Global (("Json.fromJson" | "Json.fromJsonStrict"), [ ty ]) when
+++   | Global ("Json.fromJsonStrict", [ ty ]) when
+
+== a fromJson without pub does not count for other files
+src/kept.ml
+--(pub || is_open || Scope.is_json name)
+++(pub || is_open || name = "toJson")
+
+== toJson for a type of another file is accepted
+src/declarations.ml
+--         if home <> world.file then
+++         if home <> world.file && home = "" then
+
+== a toJson for an Option is accepted
+src/declarations.ml
+--     | Con (key, parts) when not (List.mem_assoc key basic || is_kinds key || Hashtbl.mem world.library.types key) ->
+++     | Con (key, parts) when not (List.mem_assoc key basic || is_kinds key || (key <> "Option" && Hashtbl.mem world.library.types key)) ->
+
+== null in a Some is written, and read as None
+src/json.ml
+--         match own inner with
+++         match if true then None else own inner with
+
+== a text is not looked at although only one arm comes from the library
+src/definitions.ml
+--   | If (_, a, b) -> is_surely_json a && is_surely_json b
+++   | If (_, a, b) -> is_surely_json a || is_surely_json b

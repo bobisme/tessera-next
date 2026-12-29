@@ -1,0 +1,26 @@
+use self.json_mark
+use self.json_mark (Mark, mark, Box)
+use std.date (Date)
+
+type Row ← ⟨mark: Mark, others: Array Mark, maybe: Option Mark, named: Dict String Mark, box: Box Mark, day: (I64, Mark)⟩
+type Kind ← None2 | One(Mark) | Two(Mark, I64)
+type Wrap ← Wrap(Mark)
+type Price ← Price(I64)
+toJson(Price(n): Price) → String ← f"{n}.00"
+
+shown(x: a) → String
+  where toJson(a) → String
+  ← toJson([x])
+
+row: Row ← ⟨mark, others: [mark, mark], maybe: Some(mark), named: Dict.from([("a", mark)]), box: ⟨inside: mark⟩, day: (1, mark)⟩
+
+test "written"
+  assert toJson(mark) = "{\"m\": 1}" ∧ shown(mark) = "[{\"m\": 1}]" ∧ shown(Price(3)) = "[3.00]" ∧ toJson(Price(3)) = "3.00"
+  assert toJson(row) = "{\"mark\":{\"m\": 1},\"others\":[{\"m\": 1},{\"m\": 1}],\"maybe\":{\"m\": 1},\"named\":{\"a\":{\"m\": 1}},\"box\":[\"box\",{\"m\": 1}],\"day\":[1,{\"m\": 1}]}"
+  assert toJson([None2, One(mark), Two(mark, 2)]) = "[\"None2\",{\"One\":{\"m\": 1}},{\"Two\":[{\"m\": 1},2]}]" ∧ toJson(Wrap(mark)) = "{\"m\": 1}"
+  assert toJson(Set.from([mark])) = "[{\"m\": 1}]" ∧ json_mark.shown(mark) = "{\"m\": 1}"
+
+test "read"
+  assert Mark.fromJson(" {\"m\": 4} ") = Ok(⟨n: 4⟩) ∧ (Array Mark).fromJson("[{\"m\":4}, {\"m\":5}]") = Ok([⟨n: 4⟩, ⟨n: 5⟩])
+  assert f"{(Array Mark).fromJson("[{\"m\":4}, {\"m\":\"x\"}]")}" = "Err([1].m: expected a whole number, found \"x\")"
+  assert f"{(Array Mark).fromJson("[{\"m\":4}, {\"m\":}]")}" = "Err([1].m: expected a value, found '}' in line 1)"

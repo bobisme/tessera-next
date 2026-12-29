@@ -106,7 +106,7 @@ let new_line text =
 (* A function without pub gets the name toJson, or another one with this name comes. *)
 let to_json text =
   if chance 2 then replaced "asJson\\|markText" "toJson" text
-  else Some (behind text (pick [ "toJson(problem: Problem) → String ← \"p\""; "toJson(level: Level) → String ← \"l\""; "toJson(kind: Kind) → String ← \"k\"" ]))
+  else own_json text
 
 let effect_ text =
   if chance 2 then replaced "\n  uses fs.read" "" text
@@ -164,7 +164,7 @@ let changes =
     ("a new import", 1, new_import);
     ("pub", 3, fun s -> in_file s pub);
     ("a constant with or without a type", 3, fun s -> in_file s annotation);
-    ("toJson", 2, fun s -> in_file s to_json);
+    ("toJson and fromJson", 5, fun s -> in_file s to_json);
     ("an effect", 2, fun s -> in_file s effect_);
     ("true and false", 2, fun s -> in_file s truth);
     ("the type of a constant", 3, fun s -> in_file ~only:(fun path -> base path = "base") s result_type);
@@ -222,8 +222,11 @@ let one_change =
     ("one more function without pub, where a constant has no type", "base", "pub step", "more(n: I64) → I64 ← n\npub step", "base side middle far main", true);
     ("one more function with pub", "middle", "pub half", "pub more(n: I64) → I64 ← n\npub half", "middle far main", true);
     ("a mistake in a body", "side", "pair.one", "pair.three", "side", false);
-    ("toJson without pub", "side", "markText", "toJson", "side main", false);
-    ("toJson without pub, also through others", "base", "asJson", "toJson", "base side middle far main", false);
+    ("toJson without pub", "side", "markText", "toJson", "side main", true);
+    ("toJson without pub, also through others", "base", "asJson", "toJson", "base side middle far main", true);
+    ("fromJson without pub", "side", "markFrom", "fromJson", "side main", false);
+    ("what a toJson says", "middle", "\"\\\\\"failed", "\"\\\\\"broken", "middle", true);
+    ("a toJson less", "middle", "toJson(why", "asJson(why", "middle far main", true);
     ("a signature that another file hands on", "base", "twice(n: I64) → I64 ← n × 2", "twice(n: F64) → F64 ← n × 2.0", "base side middle far main", false);
     ("the type of a constant", "base", "→ Array I64 ← \\[\\]", "→ Array String ← []", "base side middle far main", false);
     (* middle.never then calls first(xs, 0 - 1), although nothing has changed in middle. *)
@@ -301,7 +304,7 @@ let () =
   let seed = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
   Random.init seed;
   Unix.putenv "XDG_CACHE_HOME" folder;
-  let programs = Array.of_list (List.map load [ "kept/main.tes"; "kept/main.tes"; "files/main.tes"; "files/own.tes"; "../programs/stock/src/main.tes"; "../programs/compiler/src/main.tes" ]) in
+  let programs = Array.of_list (List.map load [ "kept/main.tes"; "kept/main.tes"; "files/main.tes"; "files/own.tes"; "files/json.tes"; "../programs/stock/src/main.tes"; "../programs/compiler/src/main.tes" ]) in
   Sys.set_signal Sys.sigvtalrm (Sys.Signal_handle (fun _ -> raise Too_long));
   other_compiler programs.(0);
   List.iter (changed_once programs.(0)) one_change;
@@ -312,7 +315,7 @@ let () =
   let number = ref 0 in
   while !number < count do
     (* The large programs are slow, and have less that others can see. *)
-    let first = programs.(if chance 40 then 4 + Random.int 2 else Random.int 4) in
+    let first = programs.(if chance 40 then 5 + Random.int 2 else Random.int 5) in
     let last_good = ref first and now = ref first in
     let steps = 1 + Random.int 25 in
     let step = ref 0 in

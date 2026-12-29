@@ -29,6 +29,7 @@ let changes =
     ("the order of definitions", 1, fun s -> in_file s definitions_swapped);
     ("one's own function with a name of the library", 2, fun s -> in_file s (fun text -> Some (behind text (pick own))));
     ("a new import", 2, new_import);
+    ("toJson and fromJson", 6, fun s -> in_file s own_json);
     ("the library", 5, fun s -> in_library s change_piece);
     ("the order in the library", 1, fun s -> in_library s swap_parts);
   ]
@@ -76,7 +77,12 @@ let start number source work =
       (* Ends the process: a change can make a loop that never ends. *)
       ignore (Unix.setitimer Unix.ITIMER_VIRTUAL { it_interval = 0.0; it_value = 5.0 });
       (match work () with
-      | None -> write Refused
+      (* The checker has to say what is wrong. *)
+      | exception e when List.assoc "library" source.files = Prelude_text.text ->
+          Printf.printf "the checker fails for %s: %s\n%!" source.main (Printexc.to_string e);
+          keep source number;
+          Unix._exit 1
+      | None | (exception _) -> write Refused
       | Some program -> (
           let keys =
             try keys program
@@ -111,7 +117,7 @@ let load path text =
 
 let of_repository () =
   let programs = List.concat_map (fun name -> [ "../programs/" ^ name ^ "/program.tes"; "../programs/" ^ name ^ "/src/main.tes" ]) (Array.to_list (Sys.readdir "../programs")) in
-  let paths = tes "good" @ [ "failing.tes"; "files/main.tes"; "files/own.tes"; "files/failing.tes" ] @ List.filter Sys.file_exists programs in
+  let paths = tes "good" @ [ "failing.tes"; "files/main.tes"; "files/own.tes"; "files/json.tes"; "kept/main.tes"; "files/failing.tes" ] @ List.filter Sys.file_exists programs in
   List.filter_map (fun path -> load path (Build.read_file path)) paths
 
 (* With a test for each of its functions; the evaluator says what they give. *)
@@ -201,10 +207,11 @@ let () =
   in
   (* Made for this, so it gets more rounds than the others. *)
   let reached = Option.get (Array.find_index (fun source -> source.main = "good/reached.tes") programs) in
+  let with_json = Option.get (Array.find_index (fun source -> source.main = "files/json.tes") programs) in
   let of_several = List.filter (fun i -> List.length programs.(i).files > 2) (List.init (Array.length programs) Fun.id) in
   while !good < count do
     let name, _, change = pick all in
-    let i = if name = "another file" then pick of_several else if chance 5 then reached else Random.int (Array.length programs) in
+    let i = if name = "another file" then pick of_several else if name = "toJson and fromJson" && not (chance 3) then with_json else if chance 5 then reached else Random.int (Array.length programs) in
     (match change programs.(i) with
     | Some source ->
         incr number;

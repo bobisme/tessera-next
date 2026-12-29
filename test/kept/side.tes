@@ -11,6 +11,7 @@ pub above(n: I64) → I64
 pub type Mark ← ⟨n: I64⟩
 pub mark: Mark ← ⟨n: 1⟩
 markText(one: Mark) → String ← f"mark {one.n}"
+markFrom(text: String) → Result Mark String ← Err(text)
 type Own ← ⟨a: I64, b: String⟩
 own(n: I64) → Own ← ⟨a: n, b: "x"⟩
 

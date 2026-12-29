@@ -854,6 +854,24 @@ Fields that the type does not have are ignored. A missing field gets its default
 name does not go unnoticed. The error names all of them with their places, such as `servers[2].allowdDown: unknown field`.
 Functions, streams, a `Secret` and opaque types without a `toJson` of their own have no JSON.
 
+A type can say itself how it looks as JSON, with functions beside it in the same file:
+
+```tessera
+type Money ← Cents(I64)
+
+toJson(Cents(n): Money) → String ← toJson((n, "ct"))
+
+fromJson(text: String) → Result Money String ←
+  (n, unit) ← okOr(((I64, String)).fromJson(text), "expected an amount and its unit")?
+  if unit = "ct" then Ok(Cents(n)) else Err(f"{unit} is no unit")
+```
+
+- They are used wherever a `Money` is written or read, also in other files, without `pub`: `toJson([price])` is `[[250,"ct"]]`, and
+  `(Array Money).fromJson(text)` reads that. An error gets its place in front: `[1]: kg is no unit`. For an `Err` of type `JsonError` the places inside count too.
+- The text goes in as it is. If it is no JSON, the program stops; so it does for `null` in a `Some`, since `null` in an `Option` always means `None`.
+- With only one of the two, the other direction is refused. Both take only a type of their file, have no effects and no `requires`. For `Array I64` or
+  a type of another file, write a type of your own around it. `toJson(box: Box a) → String` with `where toJson(a) → String` is for every `Box`; reading such a type is not built yet.
+
 CSV *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the
 names of the columns, and a field takes the column of its name, wherever it stands. A column that the type
 does not have is ignored. One that is missing is an `Err`, also for an `Option`, unless the field has a default: `returned: Option Date ← None`. An empty cell is `None` for an `Option`, and an `Err` for a number. A broken rule of the type is an `Err` too.

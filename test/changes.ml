@@ -209,6 +209,29 @@ let constant_lines text = List.filter (fun line -> Str.string_match (Str.regexp 
 
 let other_file source change = in_file ~only:(fun path -> path <> source.main) source change
 
+(* A type of this file gets a toJson or a fromJson of its own, loses it, or it says something else. What other files make of the type
+   changes with it, although nothing changes in them. *)
+let own_json text =
+  let there name = Str.string_match (Str.regexp ("\\(.*\n\\)*\\(pub \\)?" ^ name ^ "(")) text 0 in
+  let is name block = Str.string_match (Str.regexp ("\\(pub \\)?" ^ name ^ "(")) block 0 in
+  let name = pick [ "toJson"; "toJson"; "fromJson" ] in
+  if there name && chance 2 then
+    change_definition text (fun block ->
+        if not (is name block) then None
+        else if chance 2 then Some ""
+        else Some (Str.replace_first (Str.regexp name) "otherJson" block))
+  else
+    let types = List.filter_map (fun line -> if Str.string_match (Str.regexp "\\(pub \\)?type \\([A-Z][A-Za-z0-9]*\\) ←") line 0 then Some (Str.matched_group 2 line) else None) (String.split_on_char '\n' text) in
+    if types = [] then None
+    else
+      let ty = pick types in
+      let new_ =
+        if name = "toJson" then Printf.sprintf "toJson(value: %s) → String ← %s" ty (pick [ "\"1\""; "\"[2, null]\""; "\"no JSON\""; "f\"[\\\"{length(f\"{value}\")}\\\"]\""; "\"null\"" ])
+        else Printf.sprintf "fromJson(text: String) → Result %s String ← Err(%s)" ty (pick [ "text"; "\"never\"" ])
+      in
+      let without = String.concat "\n" (List.filter (fun block -> not (is name block)) (definitions text)) in
+      Some (behind without ((if chance 3 then "pub " else "") ^ new_))
+
 let new_import source =
   let one = pick own in
   let folder = Filename.dirname source.main in

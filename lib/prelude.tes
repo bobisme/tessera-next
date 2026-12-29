@@ -1505,6 +1505,21 @@ Json.skip(text: String, i: I64, depth: I64) → JsonStep Unit ← match Json.byt
       else Json.numberEnd(text, i)
     if end < 0 then JsonBad(Json.broken(text, i, "a value")) else JsonGood((), end, None)
 
+# The value in a Some, if a toJson of the program writes it. null there would be read as None.
+Json.writeSome(value: a, what: String, out: Array String) → Array String
+  where toJson(a) → String
+  ←
+  text ← join(Json.write(value, []), "")
+  if trim(text) = "null" then stop(f"toJson for {what} gave null inside of an Option, where null means None") else push(out, text)
+
+# Why this text is no JSON, for the function toJson of a program.
+Json.mistake(text: String) → Option String ← match Json.skip(text, Json.blank(text, 0), 0)
+  JsonGood(_, next, _) →
+    end ← Json.blank(text, next)
+    if end = String.byteLength(text) then None else Some(join(map(Json.broken(text, end, "the end"), JsonProblem.shown), "; "))
+  JsonBad(problems) → Some(join(map(problems, JsonProblem.shown), "; "))
+  JsonNothing → stop("Json.skip gave nothing")
+
 Json.skipItems(text: String, i: I64, depth: I64) → JsonStep Unit ← match Json.skip(text, i, depth)
   JsonGood(_, next, _) →
     at ← Json.blank(text, next)

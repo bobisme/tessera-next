@@ -31,6 +31,8 @@ test "all together"
   assert base.found = Ok(7) ∧ base.Level.parse("high") = Ok(base.High)
   assert why("0") = "missing"
 
+  assert toJson([Some(middle.TooBig), None]) = "[\"failed\",null]"
+
 test "nothing"
   assert length(base.none) = 0 ∧ f"{base.none}" = "[]" ∧ isEmpty(middle.some) ∧ high = 5 ∧ far = 4 ∧ toJson(mark) = "{\"n\":1}"
 

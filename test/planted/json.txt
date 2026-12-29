@@ -25,8 +25,8 @@ src/json.ml
 
 == None in Some is allowed inside of a type
 src/json.ml
---   | ty -> depth < 100 && ( match wrapped table ty with Some inner -> can_be_null ~depth:(depth + 1) table inner | None -> false)
-++   | ty -> depth < 0 && ( match wrapped table ty with Some inner -> can_be_null ~depth:(depth + 1) table inner | None -> false)
+--   | ty -> depth < 100 && ( match wrapped table ty with Some inner -> can_be_null ~depth:(depth + 1) ~own table inner | None -> false)
+++   | ty -> depth < 0 && ( match wrapped table ty with Some inner -> can_be_null ~depth:(depth + 1) ~own table inner | None -> false)
 
 == control characters are written as they are
 lib/prelude.tes

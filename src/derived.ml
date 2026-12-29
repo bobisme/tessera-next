@@ -8,6 +8,20 @@ open Typed
 (* A library type that is a text to the world outside has both of these functions: date.Date.parse and date.Date.shown. *)
 let is_text functions name = Hashtbl.mem functions (name ^ ".parse") && Hashtbl.mem functions (name ^ ".shown")
 
+(* The function toJson or fromJson of the program that stands beside this type. A file has at most one of each, and Declarations sees to it
+   that they are for a type of the same file. *)
+let beside program name ty =
+  match look ty with
+  | Con (key, _) -> (
+      let id = match split_file key with "", _ -> name | file, _ -> file ^ "/" ^ name in
+      let about f =
+        match (name, f.params, look f.result) with
+        | "toJson", [ (_, ty) ], _ | "fromJson", _, Con (_, [ ty; _ ]) -> ( match look ty with Con (other, _) -> other = key | _ -> false)
+        | _ -> false
+      in
+      match Hashtbl.find_opt program.functions id with Some f when about f -> Some f | _ -> None)
+  | _ -> None
+
 (* ---- to write checked code ---- *)
 
 let nowhere = { Syntax.file = "library"; line = 1; col = 1 }

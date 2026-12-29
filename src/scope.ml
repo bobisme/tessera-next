@@ -38,8 +38,8 @@ and world = {
   files : (string, world) Hashtbl.t; (* those that this file uses as a module *)
   used : (string, unit) Hashtbl.t; (* modules of the library: fs *)
   imports : (string, string) Hashtbl.t; (* "type Exit" is cli.Exit, "function readText" is fs.readText; also "case ..." *)
-  json : (string, string) Hashtbl.t; (* types for which this file or one that it uses, also through others and however it is imported, has a
-                                        function toJson, and that file *)
+  json : (string, signature) Hashtbl.t; (* "toJson side/Mark": the functions toJson and fromJson of this file and of those that it uses, also
+                                           through others and however they are imported *)
   helpers : bool; (* for tests of the library itself: nothing is hidden *)
 }
 
@@ -100,6 +100,9 @@ let is_hidden world ~library what name = (not library) && (not world.helpers) &&
 
 (* The name of a definition of this file among those of all files. *)
 let own_id world name = if world.file = "" then name else world.file ^ "/" ^ name
+
+(* The functions that can say how a type looks as JSON. *)
+let is_json name = name = "toJson" || name = "fromJson"
 
 let in_file world = if world.file = "" then "" else Printf.sprintf " in %s.tes" world.file
 

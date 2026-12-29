@@ -6,8 +6,7 @@ g(n: I64) → String ← toJson([mark])
 pub type Mark ← ⟨n: I64⟩
 pub mark: Mark ← ⟨n: 1⟩
 toJson(m: Mark) → String ← "\"mark\""
--- 2:22: Mark has a toJson of its own in side.tes; write 'use self.side' and side.toJson(…), with pub in front of the function
--- 3:22: toJson does not work for Array Mark: the function toJson of this program for Mark is not called inside of other values yet; turn it into a type that looks like its JSON
+-- good
 
 == the same for the type by name, reading too
 use self.side (Mark)
@@ -16,8 +15,7 @@ g(t: String) → Result Mark JsonError ← Mark.fromJson(t)
 === side.tes
 pub type Mark ← ⟨n: I64⟩
 pub toJson(m: Mark) → String ← "\"mark\""
--- 2:23: toJson does not work for (I64, Mark): the function toJson of this program for Mark is not called inside of other values yet; turn it into a type that looks like its JSON
--- 3:40: fromJson does not work for Mark: the function toJson of this program for Mark is not called inside of other values yet; turn it into a type that looks like its JSON
+-- 3:40: fromJson does not work for Mark: Mark has a toJson of its own, so reading it needs a fromJson beside the type too: fromJson(text: String) → Result Mark String
 
 == through pub use, and in a type of a file between
 use self.between (Mark, make, Box)
@@ -31,9 +29,7 @@ pub type Box ← Full(Mark) | Empty
 pub type Mark ← ⟨n: I64⟩
 pub make(n: I64) → Mark ← ⟨n⟩
 toJson(m: Mark) → String ← "\"mark\""
--- 2:23: toJson does not work for Array Mark: the function toJson of this program for Mark is not called inside of other values yet; turn it into a type that looks like its JSON
--- 3:22: toJson does not work for Option Mark: the function toJson of this program for Mark is not called inside of other values yet; turn it into a type that looks like its JSON
--- 4:22: toJson does not work for Box: the function toJson of this program for Mark is not called inside of other values yet; turn it into a type that looks like its JSON
+-- good
 
 == in the result of a function, through three files
 use self.one (first)
@@ -54,30 +50,6 @@ pub type Mark ← ⟨n: I64⟩
 pub make(n: I64) → Mark ← ⟨n⟩
 type Same ← Mark
 toJson(m: Same) → String ← "\"mark\""
--- 2:22: toJson does not work for Array Mark: the function toJson of this program for Mark is not called inside of other values yet; turn it into a type that looks like its JSON
--- 3:22: shown does not work for Array Mark: the function toJson of this program for Mark is not called inside of other values yet; turn it into a type that looks like its JSON
-
-== a toJson for a type of another file
-use self.side (Mark)
-toJson(m: Mark) → String ← "\"mark\""
-=== side.tes
-pub type Mark ← ⟨n: I64⟩
--- 2:1: toJson for Mark belongs into side.tes, beside the type; other files that use it would not see this one
-
-== a toJson for a list or a number, inside of other values
-type Bill ← ⟨sums: Array I64⟩
-toJson(sums: Array I64) → String ← "\"sums\""
-f(b: Bill) → String ← toJson(b)
-g(b: Array I64) → String ← toJson(b)
-h(b: Array String) → String ← toJson(b)
--- 3:23: toJson does not work for Bill: the function toJson of this program for Array I64 is not called inside of other values yet; turn it into a type that looks like its JSON
-
-== a toJson for a number in another file is only a function
-use self.side (one)
-f(n: I64) → String ← toJson([n, one])
-=== side.tes
-pub one ← 1
-toJson(n: I64) → String ← "\"number\""
 -- good
 
 == second names that contain themselves
@@ -176,30 +148,6 @@ g(xs: Array a) → Array a ←
 type P a ← ⟨list: Array a ← ((v: Array a) ↦ v)([])⟩
 p: P I64 ← ⟨..⟩
 -- good
-
-== a toJson for an Option in another file is only a function
-use self.side (one)
-f(t: String) → String ← toJson([Some(t), None])
-g(n: I64) → String ← toJson(Some(one + n))
-=== side.tes
-pub one ← 1
-toJson(o: Option I64) → String ← "\"option\""
--- good
-
-== and in the same file only for this Option
-toJson(o: Option I64) → String ← "\"option\""
-f(t: String) → String ← toJson(Some(t))
-g(n: I64) → String ← toJson([Some(n)])
--- 3:22: toJson does not work for Array (Option I64): the function toJson of this program for Option I64 is not called inside of other values yet; turn it into a type that looks like its JSON
-
-== a toJson for everything
-type Color ← Red | Green
-toJson(x: a) → String ← "\"mine\""
-shown(x: a) → String
-  where toJson(a) → String
-  ← toJson(x)
-f(c: Color) → String ← shown(c)
--- 6:24: shown does not work for Color: the function toJson of this program for Color is not called inside of other values yet; turn it into a type that looks like its JSON
 
 == second names that nobody uses, with types that nobody knows
 type A ← Array Nobody

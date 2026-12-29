@@ -36,7 +36,7 @@ toJson(m: Money) → String ← "\"money\""
 f(m: Money) → String ← toJson(m)
 g(b: Bill) → String ← toJson(b)
 h(b: Bill) → String ← toJson(1)
--- 5:23: toJson does not work for Bill: the function toJson of this program for Money is not called inside of other values yet; turn it into a type that looks like its JSON
+-- good
 
 == a function behind where
 f(x: a) → String
@@ -78,8 +78,7 @@ pub type Bill ← ⟨sum: money.Money⟩
 === money.tes
 pub type Money ← Cents(I64)
 pub toJson(m: Money) → String ← "\"money\""
--- 3:30: toJson does not work for Array Money: the function toJson of this program for Money is not called inside of other values yet; turn it into a type that looks like its JSON
--- 4:30: toJson does not work for Bill: the function toJson of this program for Money is not called inside of other values yet; turn it into a type that looks like its JSON
+-- good
 
 == a toJson that only a file between sees
 use self.report
@@ -90,4 +89,4 @@ pub type Bill ← ⟨sum: money.Money⟩
 === money.tes
 pub type Money ← Cents(I64)
 pub toJson(m: Money) → String ← "\"money\""
--- 2:30: toJson does not work for Bill: the function toJson of this program for Money is not called inside of other values yet; turn it into a type that looks like its JSON
+-- good

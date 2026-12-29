@@ -560,7 +560,8 @@ let own_helpers =
 
 let own_names () =
   let replace name text = String.concat name (Str.split_delim (Str.regexp_string "NAME") text) in
-  let every = library_names () in
+  (* These two stand only beside a type: refused/own_json.txt *)
+  let every = List.filter (fun name -> not (Scope.is_json name)) (library_names ()) in
   (* There for one type, for several, for any type, and for both. `./check all` takes every name and every file. *)
   let some = [ "abs"; "compare"; "contains"; "descending"; "from"; "getOr"; "length"; "map"; "min"; "sum" ] in
   check "names that the library has" ~got:(string_of_bool (List.length every > 80 && List.for_all (fun name -> List.mem name every) some)) ~wanted:"true";
@@ -740,6 +741,7 @@ let () =
   test_file "failing.tes" ~wanted:failing;
   good_file "files/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
   good_file "files/own.tes";
+  good_file "files/json.tes";
   test_file "files/failing.tes" ~wanted:failing_files;
   good_file stock ~others:stock_others;
   good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes" ];
