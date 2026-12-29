@@ -1,12 +1,12 @@
 == an operator of the right side is not found
 src/operators.ml
---           match (own ~right:true right.ty, of_left) with
-++           match ((if of_left = None then None else own ~right:true right.ty), of_left) with
+--           let of_right = own ~right:true right.ty in
+++           let of_right = if of_left = None then None else own ~right:true right.ty in
 
 == the left side takes what fits only the right one
 src/operators.ml
--- | Some f, Some _ when fits_first f left.ty ->
-++ | Some f, Some _ when fits_first f left.ty && f.ptypes = [] ->
+-- | Some f, Some _ when fits 0 f left.ty ->
+++ | Some f, Some _ when fits 0 f left.ty && f.ptypes = [] ->
 
 == native programs do not ask < below a type inside of others
 src/lower.ml

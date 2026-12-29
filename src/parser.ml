@@ -453,6 +453,7 @@ and factor p =
     let at = pos p in
     if accept p "×" then go (make at (Arithmetic (Mul, left, prefix p)))
     else if accept p "÷" then go (make at (Arithmetic (Div, left, prefix p)))
+    else if accept p "@" then go (make at (Product (left, prefix p)))
     else if accept p "//" then go (make at (Arithmetic (FloorDiv, left, prefix p)))
     else left
   in
@@ -461,8 +462,9 @@ and factor p =
 and prefix p =
   let at = pos p in
   if is p "-" then
-    match (next p) with
-    | { token = INT _; glued = true; _ } -> postfix p (make at (Int (integer p)))
+    match next p with
+    (* -3² is -(3²), as -x² is. *)
+    | { token = INT _; glued = true; _ } when p.i + 2 >= Array.length p.tokens || p.tokens.(p.i + 2).token <> SIGN "²" -> postfix p (make at (Int (integer p)))
     | _ ->
         advance p;
         make at (Negative (prefix p))
@@ -478,6 +480,7 @@ and postfix p value =
   | SIGN "[" when next.glued -> postfix p (step p value)
   | SIGN "." -> postfix p (step p value)
   | SIGN "?" -> advance p; postfix p (make at (Try value))
+  | SIGN "²" -> advance p; postfix p (make at (Square value))
   | _ -> value
 
 (* One .name, .0 or [index], or a [] with all steps behind it: those are for each item (notes/each.md). *)

@@ -106,7 +106,7 @@ let characters text =
   String.iter (fun c -> if Char.code c land 0xC0 <> 0x80 then incr n) text;
   !n
 
-let same_length = [ "Array.map"; "Array.sort"; "Array.sortBy"; "Array.sortWith"; "Array.reverse"; "Array.enumerate"; "Array.swap"; "Array.scan" ]
+let same_length = [ "Array.map"; "Array.eachItem"; "Array.sort"; "Array.sortBy"; "Array.sortWith"; "Array.reverse"; "Array.enumerate"; "Array.swap"; "Array.scan" ]
 let not_longer = [ "Array.filter"; "Array.filterMap"; "Array.distinct"; "Array.distinctBy"; "Array.takeWhile"; "Array.dropWhile"; "Array.slice" ]
 
 (* Of an Array, a text, a Dict or a Set. *)
@@ -123,6 +123,7 @@ let rec length t x =
   | Op ("call Array.repeat", [ n; _ ]) -> raw t "max" [ number t 0; n ]
   | Op (("call Array.take" | "call Array.takeLast"), [ xs; n ]) -> raw t "min" [ n; length t xs ]
   | Op (("call Array.drop" | "call Array.dropLast"), [ xs; n ]) -> raw t "max" [ number t 0; minus t (length t xs) n ]
+  | Op ("call Array.pairs", [ xs ]) -> raw t "max" [ number t 0; minus t (length t xs) (number t 1) ]
   | Op ("call Array.zip", [ a; b ]) -> if (length t a).id = (length t b).id then length t a else raw t "min" [ length t a; length t b ]
   | Op ("payload 0 0", [ { node = Op ("call Array.tryMap", [ xs; _ ]); _ } ]) | Op ("payload 1 0", [ { node = Op ("call Array.set", [ xs; _; _ ]); _ } ]) -> length t xs
   | Op (name, xs :: _) when String.starts_with ~prefix:"call " name && List.mem (String.sub name 5 (String.length name - 5)) same_length -> length t xs
@@ -623,7 +624,7 @@ let gets_item id =
   | "Array.map" | "Array.filter" | "Array.filterMap" | "Array.flatMap" | "Array.tryMap" | "Array.each" | "Array.tryEach" | "Array.any" | "Array.all" | "Array.count" | "Array.find" | "Array.findIndex"
   | "Array.sortBy" | "Array.groupBy" | "Array.partition" | "Array.minBy" | "Array.maxBy" | "Array.distinctBy" | "Array.takeWhile" | "Array.dropWhile" | "Array.chunkBy" ->
       Some 0
-  | "Array.fold" | "Array.tryFold" | "Array.foldWhile" | "Array.scan" -> Some 1
+  | "Array.fold" | "Array.tryFold" | "Array.foldWhile" | "Array.scan" | "Array.eachItem" | "I64.sumItems" | "F64.sumItems" -> Some 1
   | _ -> None
 
 (* Is there a function in such a value? It may have effects that nobody sees here. *)

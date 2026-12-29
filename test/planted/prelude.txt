@@ -24,3 +24,8 @@ lib/prelude.tes
 lib/prelude.tes
 -- if 0 ≤ index < length(xs) then Some(xs[index]) else None
 ++ if 0 ≤ index ≤ length(xs) then Some(xs[index]) else None
+
+== pairs leaves out the last pair
+lib/prelude.tes
+--   if i < length(xs) then Array.pairsFrom(xs, i + 1, push(out, (xs[i - 1], xs[i]))) else out
+++   if i < length(xs) - 1 then Array.pairsFrom(xs, i + 1, push(out, (xs[i - 1], xs[i]))) else out

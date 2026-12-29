@@ -204,8 +204,8 @@ property "nothing closed, too low or without the label is shown"
 
 property "each ticket comes before the next one"
   for tickets: Array Ticket
-    assert all(windows(pick(tickets, Low, None), 2), pair ↦
-      (pair[1].priority, pair[0].opened, pair[0].id) ≤ (pair[0].priority, pair[1].opened, pair[1].id))
+    assert all(pairs(pick(tickets, Low, None)), ((a, b)) ↦
+      (b.priority, a.opened, a.id) ≤ (a.priority, b.opened, b.id))
 
 property "the word that is shown is the one that is read"
   for priority: Priority, state: State

@@ -268,6 +268,59 @@ pub Array.map(xs: Array a, f: a → b) → Array b ← Array.mapFrom(xs, f, 0, A
 Array.mapFrom(xs: Array a, f: a → b, i: I64, out: Array b) → Array b ←
   if i = length(xs) then out else Array.mapFrom(xs, f, i + 1, push(out, f(xs[i])))
 
+# Arithmetic with whole arrays, such as xs × 2 + ys: src/items.ml. The function gets the index, too, for the items of other arrays.
+Array.eachItem(xs: Array a, f: (I64, a) → b) → Array b ← Array.eachItemFrom(xs, f, 0, Array.withRoom(length(xs)))
+
+Array.eachItemFrom(xs: Array a, f: (I64, a) → b, i: I64, out: Array b) → Array b ←
+  if i = length(xs) then out else Array.eachItemFrom(xs, f, i + 1, push(out, f(i, Array.at(xs, i))))
+
+# The same for numbers that become numbers of their own type, in a compiled program: src/lower.ml.
+Array.renewItems(xs: Array a, f: (I64, a) → a, i: I64) → Array a ←
+  if i = length(xs) then xs else Array.renewItems(Array.put(xs, i, f(i, Array.at(xs, i))), f, i + 1)
+
+# What operators between two arrays ask. For the words of the message see definitions.ml.
+Array.sameLength(left: Array a, right: Array b) → Unit
+  requires length(left) = length(right)
+  ← ()
+
+# And what @ asks.
+Array.canMultiply(left: Array (Array a), right: Array b) → Unit
+  requires all(left, row ↦ length(row) = length(right))
+  ← ()
+
+Array.isEven(right: Array (Array a)) → Unit
+  requires all(right, row ↦ length(row) = length(right[0]))
+  ← ()
+
+## Rows become columns.
+pub Array.transpose(grid: Array (Array a)) → Array (Array a)
+  requires all(grid, row ↦ length(row) = length(grid[0]))
+  ← Array.columns(grid)
+# transpose([[1, 2, 3], [4, 5, 6]]) ⇒ [[1, 4], [2, 5], [3, 6]]
+
+Array.columns(grid: Array (Array a)) → Array (Array a) ←
+  if isEmpty(grid) then [] else Array.columnsFrom(grid, 0, Array.withRoom(length(grid[0])))
+
+Array.columnsFrom(grid: Array (Array a), i: I64, out: Array (Array a)) → Array (Array a) ←
+  if i = length(grid[0]) then out else Array.columnsFrom(grid, i + 1, push(out, map(grid, row ↦ Array.at(row, i))))
+
+F64.sumItems(xs: Array a, f: (I64, a) → F64) → F64 ← F64.sumItemsFrom(xs, f, 0, 0.0)
+
+F64.sumItemsFrom(xs: Array a, f: (I64, a) → F64, i: I64, total: F64) → F64 ←
+  if i = length(xs) then total else F64.sumItemsFrom(xs, f, i + 1, total + f(i, Array.at(xs, i)))
+
+# As exact as sum: a total in between may need more than 64 bits, so its two halves are added up apart.
+I64.sumItems(xs: Array a, f: (I64, a) → I64) → I64 ← I64.sumItemsFrom(xs, f, 0, 0, 0)
+
+I64.sumItemsFrom(xs: Array a, f: (I64, a) → I64, i: I64, high: I64, low: I64) → I64 ←
+  if i = length(xs) then
+    all ← high + I64.shiftRight(low, 32)
+    if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else stop("the sum does not fit into 64 bits")
+  else
+    n ← f(i, Array.at(xs, i))
+    upper ← I64.shiftRight(n, 32)
+    I64.sumItemsFrom(xs, f, i + 1, high + (if n < 0 then upper - 4294967296 else upper), low + I64.bitAnd(n, 4294967295))
+
 ## Stops at the first error.
 pub Array.tryMap(xs: Array a, f: a → Result b e) → Result (Array b) e ← Array.tryMapFrom(xs, f, 0, Array.withRoom(length(xs)))
 
@@ -561,9 +614,17 @@ pub Array.zip(xs: Array a, ys: Array b) → Array (a, b)
   ← Array.zipFrom(xs, ys, length(xs), 0, Array.withRoom(length(xs)))
 # zip([1, 2], ["a", "b"]) ⇒ [(1, "a"), (2, "b")]
 
+## Each item with the next one.
+pub Array.pairs(xs: Array a) → Array (a, a) ← Array.pairsFrom(xs, 1, Array.withRoom(length(xs)))
+# pairs([1, 4, 9]) ⇒ [(1, 4), (4, 9)]
+# pairs([1]) ⇒ []
+
+Array.pairsFrom(xs: Array a, i: I64, out: Array (a, a)) → Array (a, a) ←
+  if i < length(xs) then Array.pairsFrom(xs, i + 1, push(out, (xs[i - 1], xs[i]))) else out
+
 # Stands behind the message if the lengths differ. By one: probably zip(xs, drop(xs, 1)).
 Array.zipAdvice(xs: Array a, ys: Array b) → String ←
-  if length(xs) - length(ys) = 1 ∨ length(ys) - length(xs) = 1 then "; for neighbors write windows(xs, 2)" else ""
+  if length(xs) - length(ys) = 1 ∨ length(ys) - length(xs) = 1 then "; for neighbors write pairs(xs)" else ""
 
 Array.zipFrom(xs: Array a, ys: Array b, end: I64, i: I64, out: Array (a, b)) → Array (a, b) ←
   if i = end then out else Array.zipFrom(xs, ys, end, i + 1, push(out, (xs[i], ys[i])))

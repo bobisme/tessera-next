@@ -808,6 +808,8 @@ and call env pos id types arguments =
   | ("Array.length" | "String.byteLength"), [ x ] -> C.Length x
   | ("Rune.codePoint" | "Rune.of"), [ rune ] -> rune
   | "F64.from", [ n ] -> C.Op (C.FromInt, [ n ])
+  (* Numbers of the same type: into the array itself, which is copied first if somebody else still has it. *)
+  | "Array.eachItem", [ xs; f ] when List.mem types [ [ i64; i64 ]; [ f64; f64 ] ] -> library env.s "Array.renewItems" [ List.hd types ] [ xs; f; C.Int 0L ]
   | _ -> (
       let s = env.s in
       let f = Derived.find s.program id types in

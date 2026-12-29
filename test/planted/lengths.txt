@@ -20,7 +20,7 @@ lib/prelude.tes
 --   if length(xs) - length(ys) = 1 ∨ length(ys) - length(xs) = 1 then
 ++   if length(xs) ≠ length(ys) then
 
-== the compiled program does not name windows
+== the compiled program does not name pairs
 src/lower.ml
 -- @ List.map (lower env) (Option.to_list c.advice)) ])
 ++ @ List.map (lower env) (List.filter (fun _ -> 1 > 2) (Option.to_list c.advice))) ])

@@ -29,7 +29,7 @@ a() → Array (I64, String) ← zip([1, 2, 3], ["a"])
 b() → Array (I64, I64) ← zip([1, 2, 3], [2, 3])
 c() → Dict String I64 ← Dict.zip(["a"], [])
 -- 1:29: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 1
--- 2:26: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 2; for neighbors write windows(xs, 2)
+-- 2:26: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 2; for neighbors write pairs(xs)
 -- 3:25: zip requires length(keys) = length(values), but length(keys) = 1, length(values) = 0
 
 == a condition with a constant

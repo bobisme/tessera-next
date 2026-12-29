@@ -537,9 +537,11 @@ grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices
 
 - **A grid is an array of rows.** `Array I64 [2, 3]` is exactly `Array (Array I64 [3]) [2]`, so every function sees rows: `length(grid)` is
   the number of rows, `grid[0]` the first one, `grid[0][2]` a number, and `map`, `filter` and `reverse` work on rows.
-- `+ - × ÷`, `²` and `-x` work item by item. Two arrays need the same lengths, known to the compiler. A single number goes with every item.
+- `+ - × ÷ //`, `²` and `-x` work item by item. Two arrays need the same lengths, known to the compiler. A single number goes with every item.
   **Nothing is repeated to make sizes fit:** to add a row to every row, write `map(grid, row ↦ row + extra)`.
-- Functions do not work item by item: `map(xs, abs)`, `map(row, F64.from)`. With fields: `points[].x² + points[].y² → map(sqrt)`.
+  If a calculation has several mistakes, giving a step a name can change which one stops the program.
+- Functions and comparisons do not work item by item: `map(xs, abs)`, `map(row, F64.from)`, `map(xs, x ↦ x < 2)`.
+  With fields: `points[].x² + points[].y² → map(sqrt)`.
 - `sum(grid)` is refused, because a row has no `0`: that depends on its length. Say which sum you mean, as above.
 - **What the compiler knows about lengths:** arrays written out; names in signatures; `map`, `tryMap`, `sort`, `reverse`, `enumerate`, `scan`, `set`,
   `swap` and the operators keep a length, and so does `zip`; `transpose` turns two around; `0..<n`, `Array.repeat(n, 0.0)` and
@@ -834,7 +836,8 @@ flatMap(xs, f: a → Array b) → Array b
 groupBy(xs, key: a → k) → Dict k (Array a)                                 # each group in the order of xs
 frequencies(xs) → Dict a I64            # how often each item occurs
 chunkBy(xs, key: a → k) → Array (k, Array a)                               # runs of equal keys
-chunks(xs, width) → Array (Array a)     windows(xs, width) → Array (Array a)    # requires 1 ≤ width; neighbors: windows(xs, 2)
+chunks(xs, width) → Array (Array a)     windows(xs, width) → Array (Array a)    # requires 1 ≤ width
+pairs(xs) → Array (a, a)                # each item with the next one: pairs([1, 4, 9]) ⇒ [(1, 4), (4, 9)]
 join(pieces: Array String, separator: String) → String
 Array.repeat(n: I64, item: a) → Array a
 ```

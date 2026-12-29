@@ -227,6 +227,8 @@ and plain_expr env want (e : expr) : T.expr =
       make want (T.If (test, rest, leave env want other))
   | Arithmetic (op, a, b) -> arithmetic env want e op a b
   | Negative value -> negative env want e value
+  | Square value -> square env want e value
+  | Product (a, b) -> product env want e a b
   | Compare (first, rest) -> compare_chain env want e first rest
   | In (item, all) -> contains env want e item all
   | And _ | Is _ -> is bool (fst (asked env e)).T.e
@@ -240,7 +242,7 @@ and plain_expr env want (e : expr) : T.expr =
       (match attempt env (fun () -> each env (fresh ()) whole list read) with
       | Error (pos, why) -> error pos "%s" why
       | Ok all -> (
-          match innermost all.ty with
+          match Records.innermost all.ty with
           | Con ("Result", _), 1 | Unknown _, _ -> error e.pos "this ? could be about each item or about all of them; for each item write tryMap(%s, %s)?" words behind
           | Con ("Result", _), _ -> error e.pos "this ? could be about each item or about all of them; for each item of each row write tryMap(rows, row ↦ tryMap(row, …))?"
           | Con ("Option", _), 1 -> error e.pos "? stands behind a Result, and this is an %s; to leave out each None write filterMap(%s, %s)" (show all.ty) words behind

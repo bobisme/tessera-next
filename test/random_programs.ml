@@ -179,6 +179,7 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "length(%s)" (go Str));
             (fun () -> Printf.sprintf "%s(%s)" (pick [ "floor"; "ceiling"; "round"; "truncate" ]) (typed (go Dec) Dec));
             (fun () -> Printf.sprintf "sum(%s)" (typed (go (Arr Num)) (Arr Num)));
+            (fun () -> Printf.sprintf "sum(%s × %s)" (typed (go (Arr Num)) (Arr Num)) (typed (go Num) Num));
             (fun () ->
               let body = sub ((x, Num) :: ("y" ^ x, Num) :: scope) Num in
               Printf.sprintf "fold(%s, %s, (%s, %s) ↦ %s)" (typed (go (Arr Num)) (Arr Num)) (go Num) (if_used x [ body ]) (if_used ("y" ^ x) [ body ]) body);
@@ -237,6 +238,21 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "[%s, ..%s]" (go t) (go ty));
             (fun () -> Printf.sprintf "[..%s, %s]" (go ty) (go t));
             (fun () -> Printf.sprintf "[%s, %s]" (go t) (go t));
+            (* With each item, with an array that is as long, or now and then with any other one. *)
+            (fun () ->
+              let rec innermost = function Arr t -> innermost t | t -> t in
+              let number = innermost t in
+              if not (List.mem number [ Num; Dec ]) then go ty
+              else
+                let sign = pick (if number = Dec then [ "+"; "-"; "×"; "÷" ] else [ "+"; "-"; "×"; "//" ]) in
+                let all = typed (go ty) ty in
+                match Random.int 6 with
+                | 0 -> Printf.sprintf "(-%s)" all
+                | 1 -> Printf.sprintf "%s²" all
+                | 2 -> Printf.sprintf "(%s %s %s)" (typed (go number) number) sign all
+                | 3 when Random.int 3 = 0 -> Printf.sprintf "(%s %s %s)" all sign (typed (go ty) ty)
+                | 3 | 4 -> Printf.sprintf "((%s: %s) ↦ %s %s 2 %s reverse(%s))(%s)" x (name ty) x sign (pick [ "+"; "-" ]) x (go ty)
+                | _ -> Printf.sprintf "(%s %s %s)" all sign (typed (go number) number));
             (fun () -> let xs = typed (go ty) ty in Printf.sprintf "getOr(set(%s, %d, %s), %s)" xs (Random.int 3) (go t) (go ty));
             (fun () ->
               let from = some_type 1 in

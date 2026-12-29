@@ -323,3 +323,23 @@ f(xs: Array I64) → (all: Array I64)
 == scan keeps the length
 f(xs: Array I64) → Array (I64, I64) ← zip(xs, scan(xs, 0, (a, b) ↦ a + b))
 -- proven
+
+== pairs has one item less, and none for an empty array
+need(ps: Array (I64, I64)) → I64
+  requires ¬isEmpty(ps)
+  ← length(ps)
+a(xs: Array I64) → I64 ← if length(xs) > 1 then need(pairs(xs)) else 0
+b(xs: Array I64) → I64 ← if length(xs) > 0 then need(pairs(xs)) else 0
+-- 5:49: need requires ¬isEmpty(ps)
+
+== arithmetic with two arrays
+a(xs: Array I64, ys: Array I64) → Array I64 ← xs + ys
+b(xs: Array I64, ys: Array I64) → Array I64
+  requires length(xs) = length(ys)
+  ← xs + ys
+c(xs: Array I64, ys: Array I64) → Array I64 ← if length(xs) = length(ys) then xs × ys + xs else -xs
+d(xs: Array I64) → Array I64 ← (xs + 1) × xs² - map(xs, x ↦ x) + sort(xs)
+e(xs: Array I64) → Array I64 ← xs + drop(xs, 1)
+f(xs: Array I64) → Array (I64, I64) ← zip(xs, xs × 2)
+-- 1:50: arithmetic item by item requires length(left) = length(right)
+-- 7:35: arithmetic item by item requires length(left) = length(right)

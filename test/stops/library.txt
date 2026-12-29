@@ -46,11 +46,11 @@ main(input: String) → String ← slice("abc", -1, 2)
 == zip of neighbors
 isSorted(xs: Array I64) → Bool ← all(zip(xs, drop(xs, 1)), ((a, b)) ↦ a ≤ b)
 main(input: String) → String ← f"{isSorted([1, 2, 3])}"
--- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 2; for neighbors write windows(xs, 2)
+-- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 2; for neighbors write pairs(xs)
 
 == zip with one more on the right
 main(input: String) → String ← f"{zip(words(input), ["a"])}"
--- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 0, length(ys) = 1; for neighbors write windows(xs, 2)
+-- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 0, length(ys) = 1; for neighbors write pairs(xs)
 
 == zip of quite different lengths
 pairs(xs: Array I64) → Array (I64, I64) ← zip(xs, takeLast(xs, 1))
@@ -65,3 +65,48 @@ main(input: String) → String ← f"{Dict.zip(["a", "b"], words(input))}"
 both(f: (Array I64, Array I64) → Array (I64, I64), n: I64) → Array (I64, I64) ← f([1, 2], Array.repeat(n, 1))
 main(input: String) → String ← f"{both(zip, length(input))}"
 -- stopped: line 2: zip requires length(xs) = length(ys), but length(xs) = 2, length(ys) = 0
+
+== two arrays that are not equally long
+numbers(input: String) → Array I64 ← map(words(input), length)
+main(input: String) → String ← f"{[1, 2, 3] + numbers(input)}"
+-- stopped: line 2: arithmetic item by item requires length(left) = length(right), but length(left) = 3, length(right) = 0; to join two arrays write [..xs, ..ys]
+
+== // of an array by 0, as for single numbers
+main(input: String) → String ← f"{[7, 8] // length(input)}"
+-- stopped: in the library, line 188: division by zero
+
+== the first item whose result is too large
+numbers(n: I64) → Array I64 ← [n, 5000000000000000000 + n, 6000000000000000000 + n]
+main(input: String) → String ← f"{numbers(length(input)) × 2}"
+-- stopped: line 2: 5000000000000000000 × 2 does not fit into 64 bits
+
+== all that is done with one item comes before the next one
+numbers(n: I64) → Array I64 ← [4000000000000000000 + n, 5000000000000000000 + n]
+main(input: String) → String ←
+  xs ← numbers(length(input))
+  f"{xs × 2 + xs}"
+-- stopped: line 4: 8000000000000000000 + 4000000000000000000 does not fit into 64 bits
+
+== a sum without an array is as exact as one with it
+numbers(n: I64) → Array I64 ← [9000000000000000000 + n, 9000000000000000000 + n]
+main(input: String) → String ← f"{sum(numbers(length(input)) × 1)}"
+-- stopped: the sum does not fit into 64 bits
+
+== each item by 0
+main(input: String) → String ← f"{[1, 2] ÷ length(input)}"
+-- stopped: line 1: division by zero
+
+== a matrix whose rows do not fit
+grid(n: I64) → Array (Array I64) ← [[1, 2], [3, n]]
+main(input: String) → String ← f"{grid(length(input)) @ map(words(input), length)}"
+-- stopped: line 2: @ requires all(left, row ↦ length(row) = length(right)), but left = [[1, 2], [3, 0]], length(right) = 0
+
+== a matrix with uneven rows on the right
+grid(n: I64) → Array (Array I64) ← [[1, 2], [n]]
+main(input: String) → String ← f"{[[1, 2]] @ grid(length(input))}"
+-- stopped: line 2: @ requires all(right, row ↦ length(row) = length(right[0])), but right = [[1, 2], [0]]
+
+== transpose of uneven rows
+grid(n: I64) → Array (Array I64) ← [[1, 2], [n]]
+main(input: String) → String ← f"{transpose(grid(length(input)))}"
+-- stopped: line 2: transpose requires all(grid, row ↦ length(row) = length(grid[0])), but grid = [[1, 2], [0]]

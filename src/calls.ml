@@ -131,7 +131,9 @@ let apply_opened env want pos f (global, params, result) early arguments =
   let arguments = fill env pos (short ~file:env.world.file f.id) params arguments in
   if not early then expect pos want result;
   if f.id = Impossible.id then List.iter Impossible.check_reason arguments;
-  { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
+  match if f.id = "Array.sum" then Items.sum (List.hd arguments) else None with
+  | Some value -> { value with T.pos }
+  | None -> { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
 
 let apply env want pos f arguments =
   let ((_, _, result) as opened) = open_signature env pos f in
@@ -259,7 +261,7 @@ let own_or_library env want (e : expr) name f first others =
   | _ when f.ptypes = [] -> otherwise (expr env (fresh ()) first)
   | _, (Var _ | Unknown _) | (Lambda _ | Reads _), Fun _ -> own (`Open first)
   | Name name, Fun _ when is_function name -> own (`Open first)
-  | (Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Each _ | Text _ | Format _ | Arithmetic _ | Negative _ | Compare _ | In _), _ -> (
+  | (Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Each _ | Text _ | Format _ | Arithmetic _ | Negative _ | Square _ | Product _ | Compare _ | In _), _ -> (
       (* Nearly always they know their type by themselves. So they are looked at without a hint first: with one and without one
          at each step of a long chain of calls would never end. What this look learned is forgotten before the one with a hint. *)
       let steps = ref [] in

@@ -118,6 +118,8 @@ ofExpr(e: Expr) → Node ←
     Or(a, b) → of("or", [a, b])
     Not(a) → of("not", [a])
     Negative(a) → of("negative", [a])
+    Square(a) → of("square", [a])
+    Product(a, b) → of("product", [a, b])
     Try(a) → of("try", [a])
     Primitive → of("primitive", [])
   placed(e.at, head, children)

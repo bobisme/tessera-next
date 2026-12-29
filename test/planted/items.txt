@@ -1,0 +1,114 @@
+== two arrays of different lengths go on until one ends
+src/items.ml
+--     | [ (a, _); (b, _) ] when check && a.own <> b.own ->
+++     | [ (a, _); (b, _) ] when check && a.own <> b.own && a.lets <> [] ->
+
+== xs × 2 + xs reads the new items
+src/items.ml
+--   let one s = if s.own = main.own then make pos s.from (T.Local x) else
+++   let one s = if s.own = main.own || s.lets = [] then make pos s.from (T.Local x) else
+
+== an array for xs × 2 is thrown away
+src/items.ml
+--         Some { lets = List.rev lets; own; from = Option.get (item_type ty); item }
+++         Some { lets = List.rev lets; own; from = Option.get (item_type ty); item = (fun index one -> if true then one else item index one) }
+
+== the lines in front come in the wrong order
+src/items.ml
+--         Some { lets = List.rev lets; own;
+++         Some { lets; own;
+
+== a sum of products adds halves without a sign
+lib/prelude.tes
+--     I64.sumItemsFrom(xs, f, i + 1, high + (if n < 0 then upper - 4294967296 else upper), low + I64.bitAnd(n, 4294967295))
+++     I64.sumItemsFrom(xs, f, i + 1, high + upper, low + I64.bitAnd(n, 4294967295))
+
+== a sum that is too large is some number
+lib/prelude.tes
+--     if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else stop("the sum does not fit into 64 bits")
+++     if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else 0
+
+== in place, the first item stays as it is
+src/lower.ml
+-- [ List.hd types ] [ xs; f; C.Int 0L ]
+++ [ List.hd types ] [ xs; f; C.Int 1L ]
+
+== the last item stays as it is
+lib/prelude.tes
+--   if i = length(xs) then xs else Array.renewItems(
+++   if i ≥ length(xs) - 1 then xs else Array.renewItems(
+
+== numbers written out in an array stay whole beside decimals
+src/operators.ml
+--     let is_f64 = function `Done (value : T.expr) -> innermost value.ty = f64 | `Open _ -> false in
+++     let is_f64 = function `Done (value : T.expr) -> value.ty = unit | `Open _ -> false in
+
+== a type's own line for a whole array is not seen
+src/operators.ml
+--     if of_a_type left || of_a_type right then
+++     if of_a_type left && of_a_type right then
+
+== price × quantities is refused
+src/operators.ml
+--             | Ok right, `Array -> (
+++             | Ok right, `Array when is_literal a -> (
+
+== an array beside a grid goes row by row
+src/operators.ml
+--   if deep_a > 0 && deep_b > 0 && deep_a <> deep_b
+++   if deep_a > 1 && deep_b > 1 && deep_a <> deep_b
+
+== @ takes rows of any length
+src/operators.ml
+--   let lets = [ rows_are; other_is; line "Array.canMultiply" [ rows; other ] ] in
+++   let lets = [ rows_are; other_is ] @ List.filter (fun _ -> depth right.ty > 1) [ line "Array.canMultiply" [ rows; other ] ] in
+
+== the matrix on the right may have uneven rows
+src/operators.ml
+--       each (lets @ [ even; columns_are ])
+++       each (lets @ List.drop 1 [ even; columns_are ])
+
+== -3² is 9
+src/parser.ml
+--  when p.i + 2 >= Array.length p.tokens || p.tokens.(p.i + 2).token <> SIGN "²" -> postfix
+++  -> postfix
+
+== arithmetic keeps no length
+src/proven.ml
+-- let same_length = [ "Array.map"; "Array.eachItem"; 
+++ let same_length = [ "Array.map"; 
+
+== a record beside an array is worked out for each item
+src/operators.ml
+--     if is_literal x then `Open x
+++     if is_literal x || not (is_literal x) then `Open x
+
+== a type of the program beside written arrays is looked at twice at each step
+src/operators.ml
+--  then plain_arithmetic ~known:(known left, known right) env
+++  then plain_arithmetic ~known:(known right, None) env
+
+== a right side that fits is looked at once more at each step
+src/operators.ml
+--             | Ok right, `Fits -> `Own (f, `Done left, `Done right)
+++             | Ok _, `Fits -> own
+
+== numbers in a quotient take the type of the result
+src/operators.ml
+--       let wanted = innermost want = f64 && op <> Div && op <> FloorDiv in
+++       let wanted = innermost want = f64 && op <> FloorDiv in
+
+== numbers in a quotient of // take the type of the result
+src/operators.ml
+--       let wanted = innermost want = f64 && op <> Div && op <> FloorDiv in
+++       let wanted = innermost want = f64 && op <> Div in
+
+== xs // 2.5 asks for F64.from
+src/operators.ml
+--   if op = FloorDiv then List.iter
+++   if op = FloorDiv && op = Mul then List.iter
+
+== xs < 2 only says which type it expected
+src/operators.ml
+--  (if right then second else first) ty in
+++  (if right then first else second) ty in

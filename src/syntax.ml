@@ -77,6 +77,8 @@ and expr_desc =
   | Or of expr * expr
   | Not of expr
   | Negative of expr
+  | Square of expr
+  | Product of expr * expr (* @, of two matrices, or of a matrix and an array *)
   | Try of expr
   | Primitive (* a lone ?, in the library only: the runtime has it *)
 

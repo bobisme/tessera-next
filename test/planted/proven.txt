@@ -150,3 +150,8 @@ src/proven.ml
 src/tried.ml
 -- let most_seconds = Option.value ~default:0.8 (Option.bind (Sys.getenv_opt "TESSERA_TRY_SECONDS") float_of_string_opt)
 ++ let most_seconds = Option.value ~default:0.8 (Option.bind (Sys.getenv_opt "TESSERA_TRY_SECONDS") (fun _ -> Some 0.0))
+
+== there are as many pairs as items
+src/proven.ml
+--   | Op ("call Array.pairs", [ xs ]) -> raw t "max" [ number t 0; minus t (length t xs) (number t 1) ]
+++   | Op ("call Array.pairs", [ xs ]) -> length t xs

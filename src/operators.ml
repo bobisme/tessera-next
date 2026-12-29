@@ -33,44 +33,101 @@ let in_words (e : expr) =
   and front e = match e.e with Each _ -> "(" ^ go e ^ ")" | _ -> side e in
   match go e with text when String.length text <= 60 -> text | _ | (exception Too_long) -> "…"
 
+let is_calculation (e : expr) = match e.e with Arithmetic _ | Negative _ | Square _ | Product _ -> true | _ -> false
+
+let rec innermost ty = match Items.item_type ty with Some item -> innermost item | None -> look ty
+
 (* Two values of one type. A number written out takes the type of the other side. `own`: what stands below the type of the left or of the right
-   side for this sign; the other side may have another type then. *)
-let operands ?(own = fun ~right:_ _ -> None) ?(own_right = fun () -> false) ?(need_line = fun ~right:_ _ -> ()) env want a b =
+   side for this sign; the other side may have another type then. `by_item`: an array on one side goes with the other side item by item. `known`: what
+   was found out about the two sides before. Nothing here may be looked at twice where once is enough: at each step of a long chain, that would double. *)
+let operands ?(known = (None, None)) ?(by_item = false) ?(own = fun ~right:_ _ -> None) ?(own_right = fun () -> false) ?(need_line = fun ~right:_ _ -> ()) env want a b =
   let is_decimal (x : expr) = match x.e with Float _ | Negative { e = Float _; _ } -> true | _ -> false in
   let do_not_mix left right whole = error b.pos "%s and %s do not mix; write F64.from(%s)" (show left) (show right) (in_words whole) in
   let same (a, b) = `Same (a, b) in
-  let fits_first (f : signature) ty = attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) (List.hd f.ptypes)) ty) = Ok true in
+  let known_a, known_b = known in
+  let look_at known x = match known with Some value -> value | None -> expr env (fresh ()) x in
+  let waits known x = known = None && waits x (fresh ()) in
+  let fits i (f : signature) ty = attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) (List.nth f.ptypes i)) ty) = Ok true in
+  let is_array ty = by_item && Items.item_type ty <> None in
+  (* What stands beside an array and says little about its type. A number can stand in the loop as it is, but a record is worked out once and before
+     it, also for the sake of a ? in it. *)
+  let beside ~right array (x : expr) =
+    if is_literal x then `Open x
+    else
+      match own ~right:(not right) (innermost array) with
+      | None -> `Open x
+      | Some f -> (
+          match open_signature env x.pos f with
+          | _, [ left; other ], _ ->
+              let its, mine = if right then (left, other) else (other, left) in
+              if fits (if right then 0 else 1) f (innermost array) then ignore (unify its (innermost array));
+              `Done (expr env mine x)
+          | _ -> `Open x)
+  in
   if is_literal a && is_literal b then
     let is_var = match look want with Var _ -> true | _ -> false in
     let ty = if is_var then want else if look want = f64 || is_decimal a || is_decimal b then f64 else i64 in
     let a = expr env ty a in
     same (a, expr env ty b)
-  else if is_literal a || waits a (fresh ()) then
+  else if is_literal a || waits known_a a then
     let second = b in
-    let b = expr env (fresh ()) b in
-    match own ~right:true b.ty with
+    let b = look_at known_b b in
+    if is_array b.ty then `Items (beside ~right:false b.ty a, `Done b)
+    else match own ~right:true b.ty with
     | Some f -> `Own (f, `Open a, `Done b)
     | None ->
         need_line ~right:true b.ty;
         if is_decimal a && look b.ty = i64 then do_not_mix f64 b.ty second;
         same (after env (Some b) b.ty a, b)
   else
-    let left = expr env (fresh ()) a in
+    let left = look_at known_a a in
     let of_left = own ~right:false left.ty in
-    if is_literal b || waits b (fresh ()) || has_kinds env left.ty then (
+    if is_array left.ty && (is_literal b || waits known_b b) then `Items (`Done left, beside ~right:true left.ty b)
+    else if is_literal b || waits known_b b || has_kinds env left.ty then (
       match of_left with Some f -> `Own (f, `Done left, `Open b) | None ->
           need_line ~right:false left.ty;
           if is_decimal b && look left.ty = i64 then do_not_mix left.ty f64 a;
           same (left, after env (Some left) left.ty b))
     else
       match of_left with
-      | Some f when not (own_right ()) -> `Own (f, `Done left, `Open b)
+      | Some f when not (own_right ()) -> (
+          (* price × quantities, unless the line below the type takes the array itself. *)
+          let own = `Own (f, `Done left, `Open b) in
+          let may_take_array = match f.ptypes with [ _; ty ] -> (match look ty with Var _ | Unknown _ -> true | ty -> Items.item_type ty <> None) | _ -> true in
+          let takes () =
+            let as_wanted () =
+              match open_signature env b.pos f with
+              | _, [ first; ty ], _ ->
+                  if fits 0 f left.ty then ignore (unify first left.ty);
+                  expr env ty b
+              | _ -> look_at known_b b
+            in
+            Result.to_option (attempt env as_wanted)
+          in
+          (* What it was is decided before it is forgotten: afterwards its type may be unknown. *)
+          let look otherwise =
+            let was = ref `Neither in
+            let keep (right : T.expr) = was := if fits 1 f right.ty then `Fits else if is_array right.ty then `Array else `Neither; !was <> `Neither in
+            match (attempt env ~keep (fun () -> look_at known_b b), !was) with
+            | Ok right, `Fits -> `Own (f, `Done left, `Done right)
+            | Ok right, `Array -> ( match otherwise () with Some right -> `Own (f, `Done left, `Done right) | None -> `Items (`Done left, `Done right))
+            (* A calculation does not get better by knowing what is wanted of it. *)
+            | Error (pos, message), _ when is_calculation b -> error pos "%s" message
+            | _ -> own
+          in
+          if not by_item then own
+          else if not may_take_array then look (fun () -> None)
+          else if is_calculation b then look takes
+          else match takes () with Some right -> `Own (f, `Done left, `Done right) | None -> look (fun () -> None))
       | _ -> (
           (* Length × Time can stand below Time, although Length has a × for something else. *)
-          let right = expr env (fresh ()) b in
-          match (own ~right:true right.ty, of_left) with
+          let right = look_at known_b b in
+          let of_right = own ~right:true right.ty in
+          let takes i f ty = match f with Some f -> fits i f ty | None -> false in
+          match (of_right, of_left) with
+          | _ when (is_array left.ty && not (takes 0 of_right left.ty)) || (is_array right.ty && not (takes 1 of_left right.ty)) -> `Items (`Done left, `Done right)
           | Some f, None -> `Own (f, `Done left, `Done right)
-          | Some f, Some _ when fits_first f left.ty -> `Own (f, `Done left, `Done right)
+          | Some f, Some _ when fits 0 f left.ty -> `Own (f, `Done left, `Done right)
           | _, Some f -> `Own (f, `Done left, `Done right)
           | None, None -> (
               need_line ~right:false left.ty;
@@ -98,12 +155,91 @@ let need_line env pos name ty =
     else if String.starts_with ~prefix:"…" name && is_there (String.sub name (String.length "…") (String.length name - String.length "…")) then error pos "%s stands on the left side of %s only; turn the two around, or write a line for it below the type" own sign
     else error pos "there is no %s for %s; it needs a line below the type, such as (a: %s) %s (b: %s) ← …" sign own (words ()) sign (words ())
 
-let arithmetic env want (e : expr) op a b =
+let rec depth ty = match Items.item_type ty with Some item -> 1 + depth item | None -> 0
+
+(* An array of numbers written out, or of such arrays: each number takes the type that the other side has. *)
+let rec is_literal_array (e : expr) =
+  match e.e with Array (_ :: _ as items) -> List.for_all (function One x -> is_literal x || is_literal_array x | Spread _ -> false) items | _ -> false
+
+let rec has_decimal (e : expr) =
+  match e.e with Float _ | Negative { e = Float _; _ } -> true | Array items -> List.exists (function One x | Spread x -> has_decimal x) items | _ -> false
+
+(* What an item of a side is called: no name of a program has a space. *)
+let left_item = "left item"
+let right_item = "right item"
+
+let need_same_shape pos op (a : expr) (b : expr) left right =
+  let deep_a = depth left and deep_b = depth right in
+  if deep_a > 0 && deep_b > 0 && deep_a <> deep_b && not (is_unknown (innermost left) || is_unknown (innermost right)) then
+    let grid, each = if deep_a > deep_b then (a, Printf.sprintf "row %s %s" (operator op) (in_words b)) else (b, Printf.sprintf "%s %s row" (in_words a) (operator op)) in
+    error pos "%s and %s do not have the same shape, and nothing is repeated to make sizes fit; for each row write map(%s, row ↦ %s)" (show left) (show right) (in_words grid) each
+
+let need_same_numbers (a : expr) (b : expr) left right =
+  let rec map_all n from =
+    if n = 0 then Printf.sprintf "F64.from(%s)" from
+    else if n = 1 then Printf.sprintf "map(%s, F64.from)" from
+    else Printf.sprintf "map(%s, row ↦ %s)" from (map_all (n - 1) "row")
+  in
+  let stop ty (whole : expr) = error b.pos "%s and %s do not mix; write %s" (show left) (show right) (map_all (depth ty) (in_words whole)) in
+  match (innermost left, innermost right) with
+  | Con ("F64", _), Con ("I64", _) -> stop right b
+  | Con ("I64", _), Con ("F64", _) -> stop left a
+  | _ -> ()
+
+let rec arithmetic env want (e : expr) op a b =
+  let is_written x = is_literal x || is_literal_array x in
+  let side x = if is_written x then `Open x else `Done (expr env (fresh ()) x) in
+  let of_a_type = function `Done (value : T.expr) -> of_program env (innermost value.ty) | `Open _ -> false in
+  let known = function `Done value -> Some value | `Open _ -> None in
+  if not (is_literal_array a || is_literal_array b) then plain_arithmetic env want e op a b
+  else (
+    Not_in_tessera.form "arithmetic with whole arrays";
+    let left = side a in
+    let right = side b in
+    (* A type of the program may have a line for an array on the other side. *)
+    if of_a_type left || of_a_type right then plain_arithmetic ~known:(known left, known right) env want e op a b
+    else
+      let is_f64 = function `Done (value : T.expr) -> innermost value.ty = f64 | `Open _ -> false in
+      (* Not what is wanted of a quotient: of two whole numbers ÷ gives an F64, too, and // never does. *)
+      let wanted = innermost want = f64 && op <> Div && op <> FloorDiv in
+      let decimal = has_decimal a || has_decimal b || is_f64 left || is_f64 right || wanted in
+      let rec like (x : expr) = match x.e with Array (One first :: _) -> array (like first) | _ -> if decimal then f64 else fresh () in
+      let close (x : expr) = function `Open _ when is_literal_array x -> `Done (expr env (like x) x) | side -> side in
+      let left = close a left in
+      by_item env want e op a b left (close b right))
+
+and by_item env want (e : expr) op a b left right =
+  Not_in_tessera.form "arithmetic with whole arrays";
+  let type_of (x : expr) = function `Done (value : T.expr) -> need_inside value; value.ty | `Open _ -> if has_decimal x then f64 else fresh () in
+  let left_type = type_of a left in
+  let right_type = type_of b right in
+  need_same_shape e.pos op a b left_type right_type;
+  (* // takes no F64 at all, so F64.from is no help. *)
+  if op = FloorDiv then List.iter (fun ((x : expr), ty) -> if innermost ty = f64 then expect x.pos i64 f64) [ (a, left_type); (b, right_type) ];
+  need_same_numbers a b left_type right_type;
+  (* The lines before the loop, the array, the name for its item, and the side as it stands in the loop. *)
+  let side own name (x : expr) = function
+    | `Open x -> ([], [], [], x)
+    | `Done (value : T.expr) -> (
+        let x = { x with e = Name name } in
+        match Items.item_type value.ty with
+        | Some item -> let source = Items.read value in (source.lets, [ (source, own) ], [ (name, (own, item)) ], x)
+        | None -> ([ (Items.name own value.ty, value) ], [], [ (name, (own, value.ty)) ], x))
+  in
+  let before, sources, names, a = side (rename "left") left_item a left in
+  let before', sources', names', b = side (rename "right") right_item b right in
+  let wanted = match Items.item_type want with Some item -> item | None -> fresh () in
+  let body : T.expr = arithmetic (bind env (names @ names')) wanted { e with e = Arithmetic (op, a, b) } op a b in
+  expect e.pos want (array body.ty);
+  Items.loop e.pos (before @ before') (sources @ sources') body
+
+and plain_arithmetic ?known env want (e : expr) op a b =
   let name = operator op in
   let named right = if right then from_right name else name in
   let own ~right ty = own_operator env (named right) ty and need_line ~right ty = need_line env e.pos (named right) ty in
-  match operands ~own ~own_right:(fun () -> types_with_own env (from_right name) <> []) ~need_line env (if op = Div then fresh () else want) a b with
+  match operands ?known ~by_item:true ~own ~own_right:(fun () -> types_with_own env (from_right name) <> []) ~need_line env (if op = Div then fresh () else want) a b with
   | `Own (f, a, b) -> own_call env want e.pos f a b
+  | `Items (left, right) -> by_item env want e op a b left right
   | `Same ((a : T.expr), (b : T.expr)) ->
       need_inside a;
       demand env e.pos "Num" a.ty
@@ -122,8 +258,74 @@ let arithmetic env want (e : expr) op a b =
         if op = FloorDiv then expect e.pos i64 a.ty;
         is e want a.ty (T.Arithmetic (op, a, b)))
 
-let negative env want (e : expr) value =
+(* The same for each item of this array: `make` gets its name. *)
+let each_item env want (e : expr) (value : T.expr) item make =
+  Not_in_tessera.form "arithmetic with whole arrays";
+  let own = rename "item" in
+  let wanted = match Items.item_type want with Some item -> item | None -> fresh () in
+  let body : T.expr = make (bind env [ (left_item, (own, item)) ]) wanted { e = Name left_item; pos = value.pos } in
+  expect e.pos want (array body.ty);
+  let source = Items.read value in
+  Items.loop e.pos source.lets [ (source, own) ] body
+
+(* value² is value × value, but the value is worked out once. *)
+let rec square env want (e : expr) value =
+  if is_literal value then arithmetic env want e Mul value value
+  else
+    let value = expr env (if Items.item_type want <> None then want else fresh ()) value in
+    match Items.item_type value.ty with
+    | Some item -> each_item env want e value item (fun env want x -> square env want { e with e = Square x } x)
+    | None ->
+        let own = rename "value" in
+        let x = { e = Name left_item; pos = value.pos } in
+        let body = plain_arithmetic (bind env [ (left_item, (own, value.ty)) ]) want e Mul x x in
+        Items.first [ (Items.name own value.ty, value) ] body
+
+(* a @ b: for each row of a, the sum of row × b, or one such sum for each column of b. *)
+let product env want (e : expr) a b =
+  let left = expr env (fresh ()) a in
+  let right = expr env (fresh ()) b in
+  need_inside left;
+  need_inside right;
+  need_same_numbers a b left.ty right.ty;
+  (match (depth left.ty, depth right.ty) with
+  | 2, (1 | 2) -> ()
+  | 1, 1 -> error e.pos "@ is the product of a matrix and a matrix or an array; for two arrays write sum(%s × %s)" (in_words a) (in_words b)
+  | 1, 2 -> error e.pos "@ has the matrix on its left side; write transpose(%s) @ %s" (in_words b) (in_words a)
+  | _ -> error e.pos "@ is the product of a matrix, such as an Array (Array F64), and a matrix or an array, not of %s and %s" (show left.ty) (show right.ty));
+  let item ty = Option.get (Items.item_type ty) in
+  let local own ty = { T.e = T.Local own; ty; pos = e.pos } in
+  let named what (value : T.expr) = let own = rename what in ((Items.name own value.ty, value), local own value.ty) in
+  let line id (arguments : T.expr list) = ({ T.p = T.PAny; pty = unit }, Items.call e.pos id [ item (item left.ty); item right.ty ] arguments unit) in
+  let sum_of row column =
+    let l = rename "left" and r = rename "right" in
+    let x name (side : expr) = { side with e = Name name } in
+    let names = [ (left_item, (l, item row.T.ty)); (right_item, (r, item column.T.ty)) ] in
+    let body = plain_arithmetic (bind env names) (fresh ()) e Mul (x left_item a) (x right_item b) in
+    library_call env (fresh ()) e.pos "Array.sum" [ `Done (Items.loop ~check:false e.pos [] [ (Items.read row, l); (Items.read column, r) ] body) ]
+  in
+  let each lets (all : T.expr) make = let own = rename "row" in Items.loop e.pos lets [ (Items.read all, own) ] (make (local own (item all.ty))) in
+  let rows_are, rows = named "rows" left in
+  let other_is, other = named "other" right in
+  let lets = [ rows_are; other_is; line "Array.canMultiply" [ rows; other ] ] in
+  let value =
+    if depth right.ty = 1 then each lets rows (fun row -> sum_of row other)
+    else
+      let numbers = item (item right.ty) in
+      let even = ({ T.p = T.PAny; pty = unit }, Items.call e.pos "Array.isEven" [ numbers ] [ other ] unit) in
+      let columns_are, columns = named "columns" (Items.call e.pos "Array.columns" [ numbers ] [ other ] right.ty) in
+      each (lets @ [ even; columns_are ]) rows (fun row -> each [] columns (fun column -> sum_of row column))
+  in
+  expect e.pos want value.ty;
+  value
+
+let rec negative env want (e : expr) value =
   let value = expr env want value in
+  match Items.item_type value.ty with
+  | Some item -> each_item env want e value item (fun env want x -> negative env want { e with e = Negative x } x)
+  | None -> negative_number env want e value
+
+and negative_number env want e (value : T.expr) =
   match own_operator env own_negative value.ty with
   | Some f -> apply env want e.pos f [ `Done value ]
   | None ->
@@ -132,21 +334,34 @@ let negative env want (e : expr) value =
       demand env e.pos "Num" value.ty "-";
       make e value.ty (T.Negative value)
 
+let signs = [ (Eq, "="); (Ne, "≠"); (Lt, "<"); (Le, "≤"); (Gt, ">"); (Ge, "≥") ]
+
+(* xs < 2 compares no items. *)
+let need_no_array (e : expr) first rest (array : expr) ty =
+  let others = List.filter (fun x -> x != array) (first :: List.map snd rest) in
+  if depth ty = 1 && List.exists is_literal others then (
+    Not_in_tessera.form "what is said about xs < 2";
+    let side x = if x == array then "x" else in_words x in
+    let test = side first ^ String.concat "" (List.map (fun (op, x) -> Printf.sprintf " %s %s" (List.assoc op signs) (side x)) rest) in
+    error e.pos "%s does not work item by item; for each item write map(%s, x ↦ %s)" (List.assoc (fst (List.hd rest)) signs) (in_words array) test)
+
 let compare_chain env want e first rest =
   expect e.pos want bool;
   let make d = { T.e = d; ty = bool; pos = e.pos } in
   let one op (a : T.expr) b =
-    let sign = List.assoc op [ (Eq, "="); (Ne, "≠"); (Lt, "<"); (Le, "≤"); (Gt, ">"); (Ge, "≥") ] in
+    let sign = List.assoc op signs in
     if op <> Eq && op <> Ne then need_inside a;
     demand env e.pos (if op = Eq || op = Ne then "Eq" else "Ord") a.ty sign;
     make (T.Compare (op, a, b))
   in
   match rest with
   | [ (op, second) ] ->
-      (match operands env (fresh ()) first second with `Same (a, b) -> one op a b | `Own _ -> assert false)
+      let need_line ~right ty = need_no_array e first rest (if right then second else first) ty in
+      (match operands ~need_line env (fresh ()) first second with `Same (a, b) -> one op a b | `Own _ | `Items _ -> assert false)
   | [ (op1, second); (op2, third) ] ->
       (* The one in the middle is worked out once. *)
       let middle = expr env (fresh ()) second in
+      need_no_array e first rest second middle.ty;
       let a = after env (Some middle) middle.ty first in
       let c = after env (Some middle) middle.ty third in
       let own = rename "middle" in

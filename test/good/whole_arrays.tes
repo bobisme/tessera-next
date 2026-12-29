@@ -1,0 +1,105 @@
+# Arithmetic with whole arrays, and @.
+type Money ← ⟨cents: I64⟩
+  (a: Money) + (b: Money) ← ⟨cents: a.cents + b.cents⟩
+  (a: Money) - (b: Money) ← ⟨cents: a.cents - b.cents⟩
+  (a: Money) × (n: I64) ← ⟨cents: a.cents × n⟩
+  0 ← ⟨cents: 0⟩
+
+residuals(inputs: Array (Array F64), weights: Array F64, wanted: Array F64) → Array F64
+  ← map(inputs, row ↦ sum(row × weights)) - wanted
+
+total(xs: Array a, ys: Array a) → a
+  where Num a
+  ← sum(xs × ys + xs)
+
+test "guide"
+  grid ← [[1, 2, 3], [4, 5, 6]]
+  assert grid × 2 = [[2, 4, 6], [8, 10, 12]]
+  assert map(grid, sum) = [6, 15] ∧ map(transpose(grid), sum) = [5, 7, 9] ∧ sum(flatten(grid)) = 21
+  assert grid @ transpose(grid) = [[14, 32], [32, 77]]
+  assert grid @ [1, 0, 2] = [7, 16]
+  assert residuals([[1.0, 2.0], [3.0, 4.0]], [0.5, 1.0], [1.0, 1.0]) = [1.5, 4.5]
+
+test "numbers"
+  xs ← [1, 2, 3]
+  ys ← [10, 20, 30]
+  assert xs × 2 + ys = [12, 24, 36] ∧ 2 × xs = [2, 4, 6] ∧ ys - xs = [9, 18, 27] ∧ xs ÷ 2 = [0.5, 1.0, 1.5]
+  assert -xs = [-1, -2, -3] ∧ xs² = [1, 4, 9] ∧ 3² = 9 ∧ -3² = -9 ∧ (xs + 1)² = [4, 9, 16]
+  assert sum(xs × ys) = 140 ∧ sum((xs - 2)²) = 2 ∧ sum([9000000000000000000, 9000000000000000000, -9000000000000000000] + 0) = 9000000000000000000
+  assert total(xs, ys) = 146 ∧ total([0.5], [2.0]) = 1.5
+  assert [1, 2] × 1.5 = [1.5, 3.0] ∧ 1 - [1, 2] = [0, -1] ∧ [[1, 2], [3]] × [[1, 2], [3]] = [[1, 4], [9]]
+  zs: Array F64 ← [1, 2] × 2
+  half ← sum(zs) ÷ 12.0
+  assert zs = [2.0, 4.0] ∧ half × [1, 2] = [0.5, 1.0] ∧ [[1, 2]] - half = [[0.5, 1.5]]
+
+test "money"
+  prices ← [⟨cents: 5⟩, ⟨cents: 7⟩]
+  one: Money ← ⟨cents: 3⟩
+  assert prices × 2 = [⟨cents: 10⟩, ⟨cents: 14⟩] ∧ prices × [1, 2] = [⟨cents: 5⟩, ⟨cents: 14⟩] ∧ prices - prices = prices × 0
+  assert one × [1, 2] = [⟨cents: 3⟩, ⟨cents: 6⟩] ∧ sum(prices × [2, 3]) = ⟨cents: 31⟩ ∧ prices + one = [⟨cents: 8⟩, ⟨cents: 10⟩]
+
+type Vec ← ⟨all: Array F64⟩
+  (a: Vec) × (b: Array F64) ← ⟨all: a.all × b⟩
+
+plusOne(xs: Array I64) → (Array I64, Array I64) ← (xs + 1, xs)
+
+again(xs: Array I64, left: I64) → Array I64 ← if left = 0 then xs else again(xs × 2 - xs, left - 1)
+
+test "nobody sees that an array is written in place"
+  xs ← [1, 2, 3]
+  assert plusOne(xs) = ([2, 3, 4], [1, 2, 3]) ∧ again(xs, 3) = xs ∧ xs + (xs + 1) × xs = [3, 8, 15] ∧ (xs + 1) × 2 - (xs + 1) = [2, 3, 4]
+  grid ← [xs, xs]
+  assert grid + grid = [[2, 4, 6], [2, 4, 6]] ∧ -grid = grid × -1 ∧ grid² ÷ 2 = [[0.5, 2.0, 4.5], [0.5, 2.0, 4.5]] ∧ grid = [xs, xs]
+
+test "a line below the type takes a whole array"
+  v: Vec ← ⟨all: [1.0, 2.0]⟩
+  assert v × [2.0, 3.0] = ⟨all: [2.0, 6.0]⟩ ∧ v × v.all = ⟨all: [1.0, 4.0]⟩
+
+test "nothing in it"
+  none ← drop([1], 1)
+  assert none × 2 = [] ∧ sum(none × none) = 0 ∧ [] + none = [] ∧ transpose(drop([none], 1)) = [] ∧ drop([none], 1) @ [1] = []
+  assert [none, none] @ drop([none], 1) = [[], []]
+
+test "@"
+  assert [[1.0, 2.0], [3.0, 4.0]] @ [[0.5], [1.0]] = [[2.5], [5.5]]
+  assert sum([[1, 2], [3, 4]] @ [1, 1] × [1, 2]) = 17
+  assert ([[1, 0], [0, 2]] @ [[1, 2], [3, 4]]) @ [1, 1] = [3, 14]
+
+type Length ← Length(F64)
+  (Length(a): Length) + (Length(b): Length) ← Length(a + b)
+  (Length(a): Length) × (n: F64) ← Length(a × n)
+
+test "a value of a type of the program beside an array of numbers"
+  one ← Length(2.0)
+  assert one × [1.0, 0.5] = [Length(2.0), Length(1.0)] ∧ one × (1 + 2.0) = Length(6.0) ∧ one × [1.0] + [one] = [Length(4.0)]
+
+twoMore(n: I64) → Result I64 String ← if n = 0 then Err("nothing") else Ok(n + 2)
+plusTwoMore(prices: Array Money, n: I64) → Result (Array Money) String ← Ok(prices + ⟨cents: twoMore(n)?⟩)
+
+test "a record beside an array is worked out once, before the first item"
+  assert plusTwoMore([⟨cents: 1⟩, ⟨cents: 2⟩], 3) = Ok([⟨cents: 6⟩, ⟨cents: 7⟩])
+  assert plusTwoMore([⟨cents: 1⟩], 0) = Err("nothing") ∧ plusTwoMore([], 0) = Err("nothing")
+
+test "quotients of whole numbers, where F64 is wanted"
+  ns ← [2, 4]
+  halves: Array F64 ← [1, 2] ÷ ns
+  assert halves = [0.5, 0.5]
+
+type Turn ← Turn(F64)
+  (Turn(a): Turn) × (xs: Array F64) → Array F64 ← map(xs, x ↦ x × a)
+
+test "//"
+  ns ← [7, -7, 8]
+  assert ns // 2 = [3, -4, 4] ∧ 7 // [2, -2] = [3, -4] ∧ ns // [2, 2, 3] = [3, -4, 2] ∧ [[7, 9], [1]] // 2 = [[3, 4], [0]]
+  assert (ns + 1) // 2 × 2 = [8, -6, 8] ∧ sum(ns // 2) = 3
+
+# If the checker looked at each side twice, these would take minutes.
+test "many steps"
+  xs ← [0, 0]
+  assert xs + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] + [1, 0] = [40, 0]
+  one ← Length(1.0)
+  assert one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one + (one × 2 + (one)))))))))))))))))))))))))))))))))))))))) = Length(61.0)
+  assert one × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] × [1.0, 1.0] = [one, one]
+  half ← Turn(0.5)
+  large ← [1048576.0]
+  assert half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (large)))))))))))))))))))) = [1.0]

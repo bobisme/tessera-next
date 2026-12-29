@@ -24,7 +24,7 @@ signs: Array (Array Rune, String) ← map(
   [
     ("..=", "..="), ("..<", "..<"), ("|->", "↦"), ("..", ".."), ("//", "//"), ("==", "="), ("!=", "≠"), ("<=", "≤"), (">=", "≥"),
     ("<-", "←"), ("->", "→"), ("=>", "⇒"), ("←", "←"), ("→", "→"), ("⇒", "⇒"), ("↦", "↦"), ("⟨", "⟨"), ("⟩", "⟩"), ("≠", "≠"),
-    ("≤", "≤"), ("≥", "≥"), ("×", "×"), ("÷", "÷"), ("∧", "∧"), ("∨", "∨"), ("¬", "¬"), ("∈", "∈"), ("∉", "∉"), ("(", "("), (")", ")"),
+    ("≤", "≤"), ("≥", "≥"), ("×", "×"), ("÷", "÷"), ("∧", "∧"), ("∨", "∨"), ("¬", "¬"), ("²", "²"), ("@", "@"), ("∈", "∈"), ("∉", "∉"), ("(", "("), (")", ")"),
     ("[", "["), ("]", "]"), ("{", "{"), ("}", "}"), (",", ","), (":", ":"), (".", "."), ("+", "+"), ("-", "-"), ("*", "×"), ("/", "÷"),
     ("=", "="), ("<", "<"), (">", ">"), ("|", "|"), ("?", "?")
   ],
@@ -142,7 +142,7 @@ sign(line: Line, start: I64) → Result (String, I64) Mistake ←
     Some((_, "+")) if peek(line, start + 1) = '-' →
       Err(mistake(line, start, "+- is not built yet; for a number below zero write + (-n)"))
     Some((written, sign)) → Ok((sign, start + length(written)))
-    None if rune ∈ ['±', '²', '@', '∑'] → Err(mistake(line, start, f"{rune} is not built yet"))
+    None if rune ∈ ['±', '∑'] → Err(mistake(line, start, f"{rune} is not built yet"))
     None if rune = '&' → Err(mistake(line, start, "unexpected &, write ∧ or and"))
     None → Err(mistake(line, start, f"unexpected {rune}"))
 

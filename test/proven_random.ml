@@ -58,7 +58,11 @@ and array scope depth =
   if depth = 0 then pick scope.arrays
   else
     let xs = array scope (depth - 1) in
-    match Random.int 16 with
+    match Random.int 18 with
+    | 12 -> sp "(%s %s %s)" xs (pick [ "+"; "×" ]) (number scope 0)
+    | 13 ->
+        let a = pick scope.arrays and b = pick scope.arrays in
+        pick [ sp "(%s + sort(%s))" a a; sp "(if length(%s) = length(%s) then %s - %s else %s)" a b a b xs; sp "map(pairs(%s), ((q, r)) ↦ r - q)" xs ]
     | 0 -> sp "take(%s, %s)" xs (number scope 0)
     | 1 -> sp "drop(%s, %s)" xs (number scope 0)
     | 2 -> sp "dropLast(%s, 1)" xs

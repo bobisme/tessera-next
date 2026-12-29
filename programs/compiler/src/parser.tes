@@ -450,6 +450,9 @@ factor(p: Parser) → Read Expr ←
       Sign("×") → operation(advance(q), Multiply, prefix, left, at, go)
       Sign("÷") → operation(advance(q), Divide, prefix, left, at, go)
       Sign("//") → operation(advance(q), FloorDivide, prefix, left, at, go)
+      Sign("@") →
+        (right, q) ← prefix(advance(q))?
+        go(q, ⟨shape: Product(left, right), at⟩)
       _ → Ok((left, q))
   (first, p) ← prefix(p)?
   go(p, first)
@@ -462,7 +465,8 @@ operation(p: Parser, sign: Operation, read: Parser → Read Expr, left: Expr, at
 prefix(p: Parser) → Read Expr ←
   at ← place(p)
   if atSign(p, "-") then
-    if ahead(p, 1).token is Int(_) ∧ ahead(p, 1).glued then
+    # -3² is -(3²), as -x² is.
+    if ahead(p, 1).token is Int(_) ∧ ahead(p, 1).glued ∧ ahead(p, 2).token ≠ Sign("²") then
       (n, p) ← integer(p)?
       postfix(p, ⟨shape: Whole(n), at⟩)
     else
@@ -482,6 +486,7 @@ postfix(p: Parser, value: Expr) → Read Expr ←
       (arguments, p) ← brackets(p, ")", expr)?
       postfix(p, ⟨shape: Call(value, arguments), at: value.at⟩)
     Sign("?") → postfix(advance(p), ⟨shape: Try(value), at⟩)
+    Sign("²") → postfix(advance(p), ⟨shape: Square(value), at⟩)
     _ if atStep(p) →
       (value, p) ← step(p, value)?
       postfix(p, value)

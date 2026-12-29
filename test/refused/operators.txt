@@ -133,3 +133,69 @@ h(a: Row b, c: Row b) → Bool ← a < c
 -- 4:64: sort does not work for Row (Option I64)
 -- 5:37: sort does not work for Other; it needs (a: Other) < (b: Other) ← … below the type
 -- 6:34: < does not work for Row b
+
+== numbers of two types, in arrays
+a(xs: Array I64, ys: Array F64) → Array F64 ← xs × ys
+b(xs: Array F64, n: I64) → Array F64 ← xs × n
+c(g: Array (Array I64), y: F64) → Array (Array F64) ← y × g
+d(xs: Array I64) → Array I64 ← xs + [1.5, 2]
+-- 1:52: Array I64 and Array F64 do not mix; write map(xs, F64.from)
+-- 2:45: Array F64 and I64 do not mix; write F64.from(n)
+-- 3:59: F64 and Array (Array I64) do not mix; write map(g, row ↦ map(row, F64.from))
+-- 4:37: Array I64 and Array F64 do not mix; write map(xs, F64.from)
+
+== an array beside a grid
+a(grid: Array (Array I64), extra: Array I64) → Array (Array I64) ← grid + extra
+b(grid: Array (Array I64), extra: Array I64) → Array (Array I64) ← extra - grid
+-- 1:73: Array (Array I64) and Array I64 do not have the same shape, and nothing is repeated to make sizes fit; for each row write map(grid, row ↦ row + extra)
+-- 2:74: Array I64 and Array (Array I64) do not have the same shape, and nothing is repeated to make sizes fit; for each row write map(grid, row ↦ extra - row)
+
+== what does not work item by item
+a(xs: Array I64) → Array Bool ← 1 ≤ xs ≤ 2
+b(xs: Array I64) → Array I64 ← abs(xs)
+c(xs: Array I64) → Bool ← xs = 2
+d(grid: Array (Array I64)) → Array I64 ← sum(grid)
+e(xs: Array String) → Array String ← xs + "a"
+f(xs: Array (Option I64)) → Array I64 ← xs × 2
+g(xs: Array I64) → Array I64 ← filter(xs, _ ↦ xs < 2)
+h(xs: Array F64) → Array I64 ← 1 + xs // 2
+i(xs: Array I64) → Array F64 ← [7, 8] // 2
+-- 1:35: expected Array Bool, got Bool
+-- 2:32: there is no abs for Array I64, only for F64, I64
+-- 3:30: = does not work item by item; for each item write map(xs, x ↦ x = 2)
+-- 4:42: sum does not work for Array I64
+-- 5:41: + adds numbers; to join texts write f"{a}{b}". It does not work for String
+-- 6:41: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 7:50: < does not work item by item; for each item write map(xs, x ↦ x < 2)
+-- 8:36: expected I64, got F64; choose round, floor, ceiling or truncate
+-- 9:39: expected F64, got I64; write F64.from(...)
+
+== an array of a type that has no line for it
+type Money ← ⟨cents: I64⟩
+  (a: Money) × (n: I64) ← ⟨cents: a.cents × n⟩
+a(xs: Array Money) → Array Money ← 2 × xs
+b(xs: Array Money) → Array Money ← xs - xs
+-- 3:38: Money stands on the left side of × only; turn the two around, or write a line for it below the type
+-- 4:39: there is no - for Money; it needs a line below the type, such as (a: Money) - (b: Money) ← …
+
+== an array that is not known in time
+a(xs: Array I64) → Array I64 ←
+  add ← (x, y) ↦ x + y
+  add(xs, xs)
+-- 2:20: arithmetic does not work for Array I64 here, where the type was not known in time; write it, as in (xs: Array I64) ↦ …
+
+== @ of something else
+a(xs: Array I64) → I64 ← xs @ xs
+b(grid: Array (Array I64), xs: Array I64) → Array I64 ← xs @ grid
+c(grid: Array (Array I64)) → Array I64 ← grid @ 2
+-- 1:29: @ is the product of a matrix and a matrix or an array; for two arrays write sum(xs × xs)
+-- 2:60: @ has the matrix on its left side; write transpose(grid) @ xs
+-- 3:47: @ is the product of a matrix, such as an Array (Array F64), and a matrix or an array, not of Array (Array I64) and I64
+
+== whole numbers beside a type that takes F64
+type Meters ← Meters(F64)
+  (Meters(a): Meters) × (n: F64) → Meters ← Meters(a × n)
+a(one: Meters) → Array Meters ← [one] × [2]
+b(xs: Array Meters, ns: Array I64) → Array Meters ← xs × ns
+-- 3:41: expected F64, got I64; write F64.from(...)
+-- 4:58: expected F64, got I64; write F64.from(...)

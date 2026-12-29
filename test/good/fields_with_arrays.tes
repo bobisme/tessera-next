@@ -1,0 +1,17 @@
+# Arithmetic with whole arrays and the fields of each item, together.
+
+type Vec ← ⟨x: F64, y: F64⟩
+  (a: Vec) + (b: Vec) → Vec ← ⟨x: a.x + b.x, y: a.y + b.y⟩
+  (a: Vec) × (by: F64) → Vec ← ⟨x: a.x × by, y: a.y × by⟩
+type Particle ← ⟨position: Vec, velocity: Vec⟩
+type Item ← ⟨price: I64, count: I64⟩
+
+items: Array Item ← [⟨price: 3, count: 2⟩, ⟨price: 5, count: 4⟩]
+particles: Array Particle ← [⟨position: ⟨x: 3.0, y: 0.0⟩, velocity: ⟨x: 0.0, y: 8.0⟩⟩, ⟨position: ⟨x: 6.0, y: 8.0⟩, velocity: ⟨x: 0.0, y: 0.0⟩⟩]
+moved(all: Array Particle, dt: F64) → Array Vec ← all[].position + all[].velocity × dt
+
+test "fields of each item in arithmetic"
+  assert sum(items[].price × items[].count) = 26
+  assert items[].price // 2 = [1, 2] ∧ -items[].price = [-3, -5]
+  assert (particles[].position.x² + particles[].position.y² → map(sqrt)) = [3.0, 10.0]
+  assert moved(particles, 0.5)[0] = ⟨x: 3.0, y: 4.0⟩

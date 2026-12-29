@@ -105,6 +105,7 @@ let advice env name pos =
       let make e = { e; pos } in
       let call = Call (make (Member ({ t = TName ("Array", []); tpos = pos }, "zipAdvice")), [ make (Name "xs"); make (Name "ys") ]) in
       Some (in_function None (fun () -> expr env string (make call)))
+  | "Array.sameLength" -> Some (in_function None (fun () -> expr env string { e = Text "; to join two arrays write [..xs, ..ys]"; pos }))
   | _ -> None
 
 (* The pattern that takes the part `named` out of a result of type `ty`, which is written as `typ`; `leaf` makes that of the part. *)
@@ -306,7 +307,8 @@ let define world names functions ~library definition =
       let own = short ~file:world.file s.id in
       if s.id = "main" then
         List.iter (fun (c : condition) -> error c.test.pos "main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body") promises.requires;
-      let requires = List.map (condition env (own ^ " requires")) promises.requires in
+      let said = match s.id with "Array.sameLength" -> "arithmetic item by item" | "Array.canMultiply" | "Array.isEven" -> "@" | _ -> own in
+      let requires = List.map (condition env (said ^ " requires")) promises.requires in
       let requires = if library then List.map (fun c -> { c with T.advice = advice env name pos }) requires else requires in
       let validates = List.map (validated env own s.result) promises.validates in
       let names = names_of_result env result s.result promises.results in

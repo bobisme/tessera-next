@@ -133,6 +133,7 @@ test "chunks and windows"
   assert chunks([1, 2], 1) = [[1], [2]]
   assert chunks(none(), 3) = []
   assert windows([1, 2, 3], 2) = [[1, 2], [2, 3]]
+  assert pairs([1, 4, 9]) = [(1, 4), (4, 9)] ∧ pairs([1]) = [] ∧ pairs(drop([1], 1)) = []
   assert windows([1, 2], 2) = [[1, 2]]
   assert windows([1, 2], 3) = [] ∧ windows(none(), 1) = []
   assert windows([1, 2], 9223372036854775807) = []

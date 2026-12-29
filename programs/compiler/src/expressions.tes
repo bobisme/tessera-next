@@ -96,6 +96,8 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
       Ok((make(at, want, typed.Let(⟨shape: typed.Any, ty: unit⟩, line, body)), state))
     syntax.Arithmetic(sign, a, b) → arithmetic(scope, state, at, want, sign, a, b)
     syntax.Negative(one) → negative(scope, state, at, want, one)
+    syntax.Square(_) → Err(notBuilt(at, "²"))
+    syntax.Product(_, _) → Err(notBuilt(at, "@"))
     syntax.Compare(first, rest) → comparison(scope, state, at, want, first, rest)
     syntax.In(item, all) → membership(scope, state, at, want, item, all)
     syntax.And(_, _) →

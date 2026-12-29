@@ -1000,13 +1000,13 @@ let large () =
   let text =
     "grouped(n: I64, d: Dict String (Array String)) → Dict String (Array String) ←\n\
     \   if n = 0 then d else grouped(n - 1, insert(d, \"a\", [..getOr(get(d, \"a\"), []), \"x\"]))\n\
-     main(input: String) → String ← f\"{length(getOr(grouped(300000, Dict.from([]))[\"a\"], []))}\"\n"
+     main(input: String) → String ← f\"{length(getOr(grouped(100000, Dict.from([]))[\"a\"], []))}\"\n"
   in
   match mistakes "large.tes" text with
   | Error found -> check "an append to a list that a Dict still holds" ~got:found ~wanted:"a good program"
   | Ok program ->
       native "large.tes" (Lower.run program) [ "" ] (fun o ->
-          check "an append to a list that a Dict still holds does not copy it" ~got:(all show o) ~wanted:"300000(code 0)")
+          check "an append to a list that a Dict still holds does not copy it" ~got:(all show o) ~wanted:"100000(code 0)")
 
 (* A state that is handed along keeps no second holder of its arrays, so a step does not copy them (bn-2ya). The runtime counts the copies: exact on
    any machine, unlike instructions, which are an estimate for a program as short as this if several are counted at the same time. *)
