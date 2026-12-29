@@ -414,6 +414,7 @@ let one ~quick seed size =
                   0))
 
 let () =
+  if Sys.argv.(1) = "text" then (Random.init (int_of_string Sys.argv.(2)); print_string (program 32); exit 0);
   let before = Build.cores () in
   let first = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
   let size = 32 in

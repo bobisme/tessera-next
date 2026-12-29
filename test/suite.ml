@@ -92,6 +92,17 @@ let collect () =
     (List.rev !jobs);
   jobs := []
 
+(* Checks in a process of their own. *)
+let apart work =
+  evaluated
+    (fun () ->
+      let found = ref [] in
+      work (fun name ~got ~wanted -> found := (name, got, wanted) :: !found);
+      [ { Eval.out = Marshal.to_string (List.rev !found) []; err = ""; code = 0 } ])
+    (function
+      | [ { Eval.out; code = 0; _ } ] -> List.iter (fun (name, got, wanted) -> check name ~got ~wanted) (Marshal.from_string out 0 : (string * string * string) list)
+      | outcomes -> check "checks in a process of their own" ~got:(String.concat "" (List.map show outcomes)) ~wanted:"an answer")
+
 let all show outcomes = String.concat "\n" (List.map show outcomes)
 
 (* ---- programs with tests ---- *)
@@ -118,7 +129,7 @@ let tests_in text =
 (* `others`: files that it uses, whose tests run too. *)
 let all_good ?(others = []) path =
   let count file = tests_in (Build.read_file (Filename.concat (Filename.dirname path) file)) in
-  Printf.sprintf "%d tests, 0 failed\n(code 0)" (List.fold_left (fun n file -> n + count file) 0 (Filename.basename path :: others))
+  Printf.sprintf "%d tests run, 0 failed\n(code 0)" (List.fold_left (fun n file -> n + count file) 0 (Filename.basename path :: others))
 
 let good_file ?helpers ?others path =
   check (path ^ " has tests") ~got:(string_of_bool (tests_in (Build.read_file path) > 0)) ~wanted:"true";
@@ -130,7 +141,12 @@ let stock_others = [ "moves.tes"; "stock.tes"; "report.tes" ]
 let failing =
   "FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 11: this does not hold: 3 = 4\n\
    FAILED \"a condition\"\n  line 15: this does not hold\nFAILED \"never above 100\"\n  line 19: this does not hold\n\
-  \  with n = 8392123148533390784\n  with word = \"b \"\nFAILED \"a set\"\n  line 22: this does not hold: Set.from([2, 1]) = Set.from([1])\n6 tests, 5 failed\n(code 1)"
+  \  with n = 8392123148533390784\n  with word = \"b \"\nFAILED \"a set\"\n  line 22: this does not hold: Set.from([2, 1]) = Set.from([1])\n\
+   FAILED \"it stops\"\n  stopped: line 31: index 2 is out of bounds, the length is 1\n\
+   FAILED \"a constant that stops\"\n  stopped: line 27: index 1 is out of bounds, the length is 1\n\
+   FAILED \"the same constant\"\n  stopped: line 27: index 1 is out of bounds, the length is 1\n\
+   FAILED \"it stops for some values\"\n  stopped: line 41: division by zero\n\
+   FAILED double \"it stops\"\n  stopped: line 3: 4611686018427387904 × 2 does not fit into 64 bits\n12 tests run, 10 failed\n(code 1)"
 
 (* ---- a program with input ---- *)
 
@@ -151,7 +167,7 @@ let run_file path cases =
 let failing_files =
   "FAILED double \"bad\" in wrong.tes\n  got 6, expected 5\nFAILED \"a block\" in wrong.tes\n  in wrong.tes, line 7: this does not hold: 2 = 3\n\
    FAILED \"never above 0\" in wrong.tes\n  in wrong.tes, line 11: this does not hold\n  with b = false\n\
-   FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 7: this does not hold: 2 = 3\n5 tests, 5 failed\n(code 1)"
+   FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 7: this does not hold: 2 = 3\n5 tests run, 5 failed\n(code 1)"
 
 let stops_cases =
   [
@@ -647,8 +663,8 @@ let results () =
 let command () =
   let birds = "../programs/birds/program.tes" and target = Filename.concat folder "birds" in
   let input, table = List.hd birds_cases in
-  let tessera ?input words ~wanted =
-    check ("tessera " ^ String.concat " " words) ~got:(show (Build.execute ?input "../bin/main.exe" words)) ~wanted
+  let tessera ?(check = check) ?input ?check_memory words ~wanted =
+    check ("tessera " ^ String.concat " " words) ~got:(show (Build.execute ?input ?check:check_memory "../bin/main.exe" words)) ~wanted
   in
   let wrong = Filename.concat folder "wrong.tes" in
   Build.write_file wrong "f(n: I64) → String ← n\n";
@@ -658,7 +674,8 @@ let command () =
   tessera [ "build"; birds; "-o"; target ] ~wanted:"(code 0)";
   check "the program that tessera build made" ~got:(show (Build.execute ~input target [])) ~wanted:table;
   tessera ~input [ "run"; birds ] ~wanted:table;
-  tessera [ "test"; birds ] ~wanted:"3 tests, 0 failed\n(code 0)";
+  Keys.with_cache @@ fun _ ->
+  tessera [ "test"; birds ] ~wanted:"3 tests run, 0 failed\n(code 0)";
   tessera [ "test"; "failing.tes" ] ~wanted:failing;
   let target = Filename.concat folder "stock" and missing = Filename.concat folder "missing" in
   tessera [ "check"; stock ] ~wanted:"(code 0)";
@@ -674,6 +691,9 @@ let command () =
   Sys.remove other;
   tessera [ "check"; one ]
     ~wanted:(Printf.sprintf "%s:1:1: cannot read the file of self.other: %s: No such file or directory\n  use self.other\n  ^\n(code 1)" one other);
+  List.iter
+    (fun part -> apart (fun check -> Keys.with_cache (fun cache -> part (fun ?check:memory words ~wanted -> tessera ~check ?check_memory:memory words ~wanted) check cache)))
+    [ Keys.command; Keys.command_stops ];
   check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2"
 
 (* Too much for the evaluator. If an append copied the list each time, the limit of time would end it. *)
@@ -701,6 +721,9 @@ let () =
   let checked = library () in
   refused ();
   results ();
+  List.iter (fun entry -> apart (fun check -> Keys.changes check [ entry ])) (read_list "unchanged.txt");
+  Keys.unknown check;
+  apart Keys.kept;
   busy ();
   large ();
   let before = !failures in

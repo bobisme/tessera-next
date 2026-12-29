@@ -10,9 +10,8 @@ open Declarations
 module T = Typed
 
 (* The library, checked: once, however many programs a process looks at. The tests look at hundreds. *)
-let library =
-  lazy
-    (let world =
+let check_library text =
+  let world =
     {
       table = Hashtbl.create 32;
       library = new_names ();
@@ -32,12 +31,17 @@ let library =
     (fun (name, n) -> Hashtbl.replace world.table name (declared (List.init n (fun _ -> "a")) Basic))
     basic;
   let functions = Hashtbl.create 64 in
-  let library = Parser.program ~library:true "library" Prelude_text.text in
+  let library = Parser.program ~library:true "library" text in
   declare world world.library ~library:true library;
   List.iter (fun d -> hints := 0; ignore (define world world.library functions ~library:true d)) library;
   (match check_effects functions (uses_of world ~library:true library) [] [] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (match Unused.take () with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
-  (world, functions))
+  (world, functions)
+
+let library = lazy (check_library Prelude_text.text)
+
+(* Another one only in test/affected.ml. *)
+let library_now = ref library
 
 (* One file: report for report.tes, or "" for the one that the compiler was given. *)
 type source = { name : string; definitions : definition list }
@@ -45,7 +49,7 @@ type source = { name : string; definitions : definition list }
 (* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
    mistakes, one for each definition. *)
 let program ?(helpers = false) ~file sources =
-  let checked, functions = Lazy.force library in
+  let checked, functions = Lazy.force !library_now in
   Hashtbl.reset Unused.notes;
   ignore (Unused.take ());
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)

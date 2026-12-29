@@ -1,0 +1,157 @@
+(* Which tests of a program tessera test leaves out: src/unchanged.ml. test/affected.ml tries it with thousands of random changes. *)
+
+open Tessera
+
+type check = string -> got:string -> wanted:string -> unit
+
+let program text =
+  match Files.program ~read:Build.try_read "p.tes" text with
+  | Ok program, _ -> program
+  | Error ((pos, message) :: _), _ | (exception Syntax.Mistake (pos, message)) -> failwith (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
+  | Error [], _ -> assert false
+
+let keys text =
+  let { Lower.tests; functions; _ } = Lower.all_tests (program text) in
+  Unchanged.keys ~setup:"" functions (List.map (fun (test : Lower.test) -> test.work) tests)
+
+(* unchanged.txt: a program, and below it changes: -- OLD >> NEW: for each test whether it has to run. \n is a new line. *)
+let after_a_change text line =
+  let cut separator text =
+    match Str.bounded_split_delim (Str.regexp_string separator) text 2 with [ a; b ] -> (a, b) | _ -> failwith ("no " ^ separator ^ " in " ^ line)
+  in
+  let lines text = Str.global_replace (Str.regexp_string "\\n") "\n" text in
+  let old, rest = cut " >> " line in
+  let at = Str.search_backward (Str.regexp ": [-run ]+$") rest (String.length rest) in
+  let new_ = String.sub rest 0 at and wanted = String.sub rest (at + 2) (String.length rest - at - 2) in
+  let before, behind = cut (lines old) text in
+  let changed = before ^ lines new_ ^ behind in
+  let said = List.map2 (fun a b -> if a <> None && a = b then "-" else "run") (keys text) (keys changed) in
+  (String.concat " " said, wanted)
+
+let changes (check : check) entries =
+  List.iter
+    (fun (name, text, lines) ->
+      List.iter
+        (fun line ->
+          let got, wanted = try after_a_change text line with Failure why -> (why, "") | Not_found -> ("no answer behind it", "") in
+          check (Printf.sprintf "%s: %s" name line) ~got ~wanted)
+        (String.split_on_char '\n' lines))
+    entries
+
+(* What nobody knows always runs. *)
+let unknown (check : check) =
+  let open Core in
+  let f body = { name = "f"; params = []; result = Raw; body } in
+  let has work functions = if Unchanged.keys ~setup:"" functions [ work ] = [ None ] then "runs" else "has a key" in
+  check "a test that reads a file" ~got:(has (Runtime ("fs_load", [ Str "a" ])) []) ~wanted:"runs";
+  check "a test that reaches a function that reads a file" ~got:(has (Call ("f", [])) [ f (Runtime ("fs_load", [ Str "a" ])) ]) ~wanted:"runs";
+  check "a test that hands such a function on" ~got:(has (Closure ("f", [])) [ f (Let (1, Runtime ("fs_load", []), Int 1L)) ]) ~wanted:"runs";
+  check "something new in the runtime" ~got:(has (Runtime ("invented", [])) []) ~wanted:"runs";
+  check "a test that reads nothing" ~got:(has (Call ("f", [])) [ f (Int 1L) ]) ~wanted:"has a key";
+  let key setup = Unchanged.keys ~setup [] [ Int 1L ] in
+  check "another compiler" ~got:(string_of_bool (key "a" = key "b")) ~wanted:"false";
+  (* Whoever gives the runtime something new says here or in Unchanged.only_arguments what it is. *)
+  let _, functions = Lazy.force Check.library in
+  let others (id, (f : Typed.func)) = if f.body = None && not (Unchanged.only_arguments (String.map (fun c -> if c = '.' then '_' else c) id)) then Some id else None in
+  let compiler = [ ".compare"; ".hash"; ".randomBelow"; ".stop"; "Array.at"; "Array.length"; "Array.sum"; "F64.from"; "F64.root"; "F64.whole"; "I64.bitAnd"; "I64.quotient"; "I64.remainder"; "I64.shiftRight"; "Rune.codePoint"; "Rune.of"; "String.byteLength" ] in
+  let from_types = [ "Json.read"; "Json.write" ] in
+  let outside = [ "cli.args"; "fs.load"; "fs.loaded"; "io.reason"; "io.write" ] in
+  let known = compiler @ from_types @ outside in
+  check "functions of the library without a body, neither here nor in Unchanged.only_arguments"
+    ~got:(String.concat " " (List.sort compare (List.filter (fun id -> not (List.mem id known)) (List.filter_map others (List.of_seq (Hashtbl.to_seq functions))))))
+    ~wanted:""
+
+(* ---- what is kept ---- *)
+
+let rec remove path =
+  if Sys.is_directory path then (
+    Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path);
+    Sys.rmdir path)
+  else Sys.remove path
+
+(* `work` with a cache of its own. *)
+let with_cache work =
+  let before = Option.value ~default:"" (Sys.getenv_opt "XDG_CACHE_HOME") in
+  let folder = Filename.temp_dir "tessera-cache" "" in
+  Unix.putenv "XDG_CACHE_HOME" folder;
+  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_CACHE_HOME" before; remove folder) (fun () -> work (Filename.concat folder "tessera/passed"))
+
+let kept (check : check) =
+  with_cache @@ fun folder ->
+  let key i = Digest.string (string_of_int i) in
+  let known all = String.concat "" (List.map (fun passed -> if passed then "+" else "-") (Unchanged.passed (List.map Option.some all))) in
+  let one = key 1 and two = key 2 in
+  check "nothing is known at first" ~got:(known [ one; two ]) ~wanted:"--";
+  Unchanged.note [ (one, true); (two, false) ];
+  check "what passed is known, what failed is not" ~got:(known [ one; two ]) ~wanted:"+-";
+  check "a test without a key" ~got:(string_of_bool (Unchanged.passed [ None ] = [ false ])) ~wanted:"true";
+  Unchanged.note [ (one, false) ];
+  check "nor what failed later" ~got:(known [ one ]) ~wanted:"-";
+  Unchanged.note [ (one, true); (one, false); (one, true) ];
+  check "nor what passed and failed" ~got:(known [ one ]) ~wanted:"-";
+  Unchanged.note [ (one, true) ];
+  let file = Unchanged.file folder one.[0] in
+  let text = Build.read_file file in
+  let damaged = List.concat (List.init (String.length text) (fun i -> [ String.sub text 0 i; String.mapi (fun k c -> if k = i then Char.chr (Char.code c lxor 1) else c) text ])) in
+  let after text = Build.write_file file text; known [ one ] in
+  check "a damaged file" ~got:(String.concat "" (List.sort_uniq compare (List.map after damaged))) ~wanted:"-";
+  check "the same file, whole" ~got:(after text) ~wanted:"+";
+  let at time = Unchanged.write file (Hashtbl.of_seq (List.to_seq [ (one, time) ])); known [ one ] in
+  let now = Unix.gettimeofday () in
+  check "from yesterday, from last week, from tomorrow" ~got:(at (now -. Unchanged.day) ^ at (now -. (7.1 *. Unchanged.day)) ^ at (now +. Unchanged.day)) ~wanted:"+--";
+  let many = Hashtbl.of_seq (Seq.init 3000 (fun i -> (key i, now -. float_of_int i))) in
+  Unchanged.write file many;
+  check "the newest stay" ~got:(string_of_int (Hashtbl.length (Unchanged.read file)) ^ known [ one ]) ~wanted:"2000+";
+  (* Eight at once, each with keys of its own for the same files. *)
+  let start i = match Unix.fork () with 0 -> Unchanged.note (List.init 100 (fun k -> (key ((1000 * i) + k), true))); Unix._exit 0 | pid -> pid in
+  List.iter (fun pid -> ignore (Unix.waitpid [] pid)) (List.init 8 start);
+  let all = List.concat (List.init 8 (fun i -> List.init 100 (fun k -> key ((1000 * i) + k)))) in
+  check "several at once lose nothing" ~got:(known all) ~wanted:(String.make 800 '+');
+  Build.write_file (Filename.concat folder "aa.123") "left behind";
+  Unix.chmod folder 0o500;
+  let new_ = key 9999 in
+  Unchanged.note [ (new_, true) ];
+  check "a folder that cannot be written" ~got:(known [ new_ ]) ~wanted:"-";
+  Unix.chmod folder 0o700;
+  Unchanged.note [ (new_, true) ];
+  check "what an ended process left behind" ~got:(string_of_bool (Sys.file_exists (Filename.concat folder "aa.123"))) ~wanted:"false"
+
+(* ---- the command ---- *)
+
+type tessera = ?check:bool -> string list -> wanted:string -> unit
+
+(* Both get a cache of their own, and put their files beside it. *)
+let command (tessera : tessera) (check : check) cache =
+  let folder = Filename.dirname cache in
+  Unchanged.make_folder folder;
+  let main = Filename.concat folder "main.tes" and other = Filename.concat folder "steps.tes" in
+  let write ?(double = "n × 2") ?(more = "") () =
+    Build.write_file other (Printf.sprintf "pub double(n: I64) → I64 ← %s\npub half(n: I64) → I64 ← quotient(n, 2)\n%s\ntest half\n  \"a\": 4 ⇒ 2\n" double more);
+    Build.write_file main "use self.steps\n\ntest \"double\"\n  assert steps.double(2) = 4\n\ntest \"both\"\n  assert steps.half(steps.double(3)) = 3\n"
+  in
+  write ();
+  tessera [ "test"; main ] ~wanted:"3 tests run, 0 failed\n(code 0)";
+  tessera [ "test"; main ] ~wanted:"0 tests run, 0 failed; 3 unchanged since they passed\n(code 0)";
+  tessera [ "test"; main; "--all" ] ~wanted:"3 tests run, 0 failed\n(code 0)";
+  write ~double:"n × 3" ();
+  let wrong =
+    "FAILED \"double\"\n  line 4: this does not hold: 6 = 4\nFAILED \"both\"\n  line 7: this does not hold: 4 = 3\n2 tests run, 2 failed; 1 unchanged since they passed\n(code 1)"
+  in
+  tessera [ "test"; main ] ~wanted:wrong;
+  tessera [ "test"; main ] ~wanted:wrong;
+  (* Back to what passed before, and lines that move. *)
+  write ~more:"# more\n\n" ();
+  tessera [ "test"; main ] ~wanted:"0 tests run, 0 failed; 3 unchanged since they passed\n(code 0)";
+  check "one cache" ~got:(string_of_bool (Sys.file_exists (Filename.concat cache "lock"))) ~wanted:"true"
+
+let command_stops (tessera : tessera) (_ : check) cache =
+  let folder = Filename.dirname cache in
+  Unchanged.make_folder folder;
+  let main = Filename.concat folder "deep.tes" in
+  (* Too deep, and what a test before it had bound is still right behind it. In the checking mode, since the stack is small there: a
+     large one takes a second to fill. *)
+  Build.write_file main
+    "names ← map([\"a\", \"b\"], upper)\ndeep(n: I64) → I64 ← 1 + deep(n + 1)\n\ntest \"before\"\n  assert names = [\"A\", \"B\"]\n\ntest \"too deep\"\n  assert deep(1) = 0\n\n\
+     test \"behind\"\n  assert names[1] = \"B\"\n";
+  tessera ~check:true [ "test"; main ] ~wanted:"FAILED \"too deep\"\n  stopped: calls are nested too deeply\n3 tests run, 1 failed\n(code 1)";
+  tessera ~check:true [ "test"; main ] ~wanted:"FAILED \"too deep\"\n  stopped: calls are nested too deeply\n1 tests run, 1 failed; 2 unchanged since they passed\n(code 1)"

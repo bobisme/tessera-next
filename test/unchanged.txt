@@ -1,0 +1,117 @@
+== constants
+limit ← 7
+squares ← map([1, limit], n ↦ n × n)
+other ← 3
+f(n: I64) → I64 ← n + limit
+test f
+  "a": 1 ⇒ 8
+test "b"
+  assert squares[0] = 1
+test "c"
+  assert other = 3
+-- limit ← 7 >> limit ← 8: run run -
+-- limit ← 7 >> limit ← 7 + 0: run run -
+-- other ← 3 >> other ← 4: - - run
+-- n × n >> n + n: - run -
+-- 1 ⇒ 8 >> 1 ⇒ 9: run - -
+-- "a": 1 >> "another name": 1: - - -
+
+== functions that call each other
+one(n: I64) → I64 ← if n = 0 then 1 else two(three(n - 1))
+two(n: I64) → I64 ← if n = 0 then 2 else one(n - 1)
+three(n: I64) → I64 ← if n = 0 then 3 else one(n - 1)
+four(n: I64) → I64 ← if n = 0 then 4 else four(n - 1)
+test one
+  "a": 2 ⇒ one(2)
+test three
+  "b": 1 ⇒ 1
+test four
+  "c": 1 ⇒ 4
+-- two(three(n - 1)) >> three(two(n - 1)): run run -
+-- then 3 else one >> then 3 else two: run run -
+-- then 2 >> then 5: run run -
+-- four(n - 1) >> one(n - 1): - - run
+
+== lines, names and comments
+type Row ← ⟨left: I64, price: I64⟩
+# here
+worth(row: Row, times: Array I64) → I64
+  requires row.price > 0
+  ← quotient(row.left × row.price, times[0]) + -(row.left)
+test worth
+  "a": ⟨left: 1, price: 2⟩, [1] ⇒ 1
+test "b"
+  value ← 3
+  assert value + 1 = 4
+  assert ¬(value = 4)
+-- # here >> # there\n\n# and more\n: - -
+-- # here >> unused(n: I64) → I64 ← n: - -
+-- # here >> worth2(n: I64) → I64 ← worth(⟨left: n, price: n⟩, [n]): - -
+-- value ← 3\n  assert value + 1 = 4\n  assert ¬(value >> more ← 3\n  assert more + 1 = 4\n  assert ¬(more: - -
+-- requires row.price > 0 >> requires  row.price>0: - -
+-- requires row.price > 0 >> requires row.price > 1: run -
+-- row.left × >> row.price ×: run -
+-- times[0] >> times[1]: run -
+
+== types: words, order, fields, defaults
+type State ← Open as "open" | Held as "held"
+type Step ← Low < High
+type Pair ← ⟨a: I64, b: I64⟩
+type Options ← ⟨top: I64 ← 10, name: String⟩
+test "a word"
+  assert f"{Open}" = "open"
+test "no word"
+  assert Open ≠ Held
+test "an order"
+  assert Low < High
+test "fields"
+  pair: Pair ← ⟨a: 1, b: 2⟩
+  assert f"{pair}" = "⟨a: 1, b: 2⟩"
+test "a default"
+  options: Options ← ⟨name: "x", ..⟩
+  assert options.top = 10
+test "without the default"
+  options: Options ← ⟨name: "x", top: 1⟩
+  assert options.top = 1
+-- as "open" >> as "opened": run - - - - -
+-- Open as "open" | Held as "held" >> Held as "held" | Open as "open": run run - - - -
+-- Low < High\n >> High < Low\n: - - run - - -
+-- a: I64, b: I64 >> b: I64, a: I64: - - - run - -
+-- I64 ← 10 >> I64 ← 11: - - - - run -
+
+== what the runtime and the library do
+text ← "Ab"
+test "letters"
+  assert upper(text) = "AB"
+test "numbers"
+  assert quotient(7, 2) = 3
+test "handed on"
+  assert map(["Ab"], upper) = ["AB"]
+test "a library function"
+  assert reverse([1, 2]) = [2, 1]
+# own
+-- upper(text) >> lower(text): run - - -
+-- quotient(7, 2) >> remainder(7, 2): - run - -
+-- (["Ab"], upper) >> (["Ab"], lower): - - run -
+-- # own >> reverse(xs: Array I64) → Array I64 ← xs: - - - run
+-- # own >> reverse(xs: Array String) → Array String ← xs: - - - -
+-- # own >> upper(t: String) → String ← t: run - run -
+
+== code that follows from a type; a test that compares also has the text of the type, for its message
+type Sale ← ⟨amount: I64, note: Option String⟩
+twice(n: I64) → I64 ← n × 2
+sale: Sale ← ⟨amount: 3, note: None⟩
+test "json"
+  assert contains(toJson(sale), "3")
+test "read"
+  assert Sale.fromJson("{}") is Err(_)
+test "equal"
+  assert sale = sale
+property "random"
+  for one: Sale, n: Bool
+    assert one = one ∧ (n ∨ ¬n)
+test twice
+  "a": 1 ⇒ 2
+-- amount: I64, note: Option String⟩\ntwice(n: I64) → I64 ← n × 2\nsale: Sale ← ⟨amount: 3 >> total: I64, note: Option String⟩\ntwice(n: I64) → I64 ← n × 2\nsale: Sale ← ⟨total: 3: run run run run -
+-- for one: Sale, n: Bool >> for one: Sale, n: Bool, more: I64: - - - run -
+-- note: Option String⟩ >> note: Option String ← Some("x")⟩: - run - - -

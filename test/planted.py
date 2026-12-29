@@ -38,7 +38,7 @@ def entries():
 
 
 def run(folder, *command, **more):
-    r = subprocess.run(command, cwd=folder, capture_output=True, text=True, env=dict(os.environ, **more))
+    r = subprocess.run(command, cwd=folder, capture_output=True, text=True, errors="replace", env=dict(os.environ, **more))
     return r.returncode, r.stdout + r.stderr
 
 

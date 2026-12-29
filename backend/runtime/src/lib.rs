@@ -610,51 +610,179 @@ pub unsafe extern "C" fn tes_print(text: *const Word) {
     unsafe { write_all(1, bytes(text)) }
 }
 
-/// Set while a test runs, so that a stop can say which one it was.
-static mut TEST: *const Word = ptr::null();
-static mut FAILED: bool = false;
+/// How the tests go. Two processes see it: the one that runs them, and the one that waits for it (tes_tests).
+#[repr(C)]
+struct Tests {
+    /// How many have started. The last of them may still run.
+    started: usize,
+    failed: usize,
+    /// The test that runs, or null. It stands in the program itself, so at the same place in both processes.
+    name: *const Word,
+    /// Is it printed already that this one failed?
+    said: bool,
+    ended: bool,
+}
 
+static mut TESTS: *mut Tests = ptr::null_mut();
+/// One byte for each test: 1 if it passed.
+static mut PASSED: *mut u8 = ptr::null_mut();
+/// How many tests this process has come to, and how many ran before it started.
+static mut MET: usize = 0;
+static mut BEFORE: usize = 0;
+
+/// Runs all that is behind this call in a process of its own. If a test ends that process, it has failed, and another process goes on
+/// behind it. So a process is needed only for each test that stops. At the end, the file that the first word names gets a
+/// byte for each test: 1 if it passed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_testStart(name: *const Word) {
+pub unsafe extern "C" fn tes_tests(count: Word) -> Word {
     unsafe {
-        TEST = name;
-        FAILED = false;
+        let count = count as usize;
+        let size = size_of::<Tests>() + count;
+        let shared = libc::mmap(ptr::null_mut(), size, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0);
+        if shared == libc::MAP_FAILED {
+            fail("out of memory")
+        }
+        TESTS = shared.cast();
+        PASSED = TESTS.add(1).cast();
+        // If somebody ends `tessera test`, as `timeout` does, a test without an end must not run on.
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+        loop {
+            BEFORE = (*TESTS).started;
+            let parent = libc::getpid();
+            let child = libc::fork();
+            if child < 0 {
+                fail("the system starts no other process")
+            }
+            if child == 0 {
+                // It does not go on alone if somebody ends the one that waits.
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                if libc::getppid() != parent {
+                    libc::_exit(1)
+                }
+                return 0;
+            }
+            let mut status = 0;
+            while libc::waitpid(child, &mut status, 0) < 0 && interrupted() {}
+            let signal = if libc::WIFSIGNALED(status) { libc::WTERMSIG(status) } else { 0 };
+            let code = if signal != 0 { 128 + signal } else { libc::WEXITSTATUS(status) };
+            if (*TESTS).ended && code <= 1 {
+                write_passed(count);
+            }
+            // 101 is a stop. Any other code says that it was not the test that ended the process.
+            let by_test = !(*TESTS).ended && !(*TESTS).name.is_null() && (code == 101 || signal != 0);
+            if !by_test || [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT].contains(&signal) {
+                libc::_exit(code)
+            }
+            if signal != 0 {
+                start_reason();
+                write_all(1, b"ended by signal ");
+                write_all(1, bytes(tes_I64_text(signal as Word)));
+                write_all(1, b"\n");
+            }
+            // Also if nothing could be printed.
+            (*TESTS).said = true;
+            tes_testEnd();
+        }
     }
 }
 
-/// Prints the name the first time, and the reason each time.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_testFail(reason: *const Word) {
+/// If this goes wrong, nobody knows what passed, and the tests run again.
+unsafe fn write_passed(count: usize) {
     unsafe {
-        if !FAILED {
-            FAILED = true;
+        if WORDS.0 > 1 {
+            let file = libc::open(*WORDS.1.add(1), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC | libc::O_CLOEXEC, 0o600);
+            if file >= 0 {
+                libc::write(file, PASSED.cast(), count);
+                libc::close(file);
+            }
+        }
+    }
+}
+
+/// Gives 0 for a test that ran before this process started.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_testStart(name: *const Word) -> Word {
+    unsafe {
+        MET += 1;
+        if MET <= BEFORE {
+            return 0;
+        }
+        (*TESTS).said = false;
+        (*TESTS).name = name;
+        (*TESTS).started = MET;
+        1
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_testEnd() -> Word {
+    unsafe {
+        let tests = &mut *TESTS;
+        tests.name = ptr::null();
+        if tests.said {
+            tests.failed += 1
+        } else {
+            *PASSED.add(tests.started - 1) = 1
+        }
+        0
+    }
+}
+
+/// The start of a line that says why the test failed. The first time, its name stands in front.
+unsafe fn start_reason() {
+    unsafe {
+        let tests = &mut *TESTS;
+        if !tests.said {
+            tests.said = true;
             write_all(1, b"FAILED ");
-            tes_print(TEST);
+            write_all(1, bytes(tests.name));
             write_all(1, b"\n");
         }
         write_all(1, b"  ");
-        tes_print(reason);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_testFail(reason: *const Word) {
+    unsafe {
+        start_reason();
+        write_all(1, bytes(reason));
         write_all(1, b"\n");
     }
 }
 
+/// Has the test that runs failed?
 #[unsafe(no_mangle)]
 pub extern "C" fn tes_testFailed() -> Word {
-    unsafe { FAILED as Word }
+    unsafe { (*TESTS).said as Word }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_testsFailed() -> Word {
+    unsafe { (*TESTS).failed as Word }
+}
+
+/// Gives the exit code.
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_testsEnd() -> Word {
+    unsafe {
+        (*TESTS).ended = true;
+        ((*TESTS).failed > 0) as Word
+    }
 }
 
 unsafe fn stop(parts: &[&[u8]]) -> ! {
     unsafe {
-        write_all(2, b"stopped");
-        if !TEST.is_null() {
-            write_all(2, b" in the test ");
-            write_all(2, bytes(TEST));
+        let in_test = !TESTS.is_null() && !(*TESTS).name.is_null();
+        let to = if in_test { 1 } else { 2 };
+        if in_test {
+            start_reason()
         }
-        write_all(2, b": ");
+        write_all(to, b"stopped: ");
         for part in parts {
-            write_all(2, part);
+            write_all(to, part);
         }
-        write_all(2, b"\n");
+        write_all(to, b"\n");
         libc::_exit(101)
     }
 }

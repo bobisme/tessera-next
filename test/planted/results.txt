@@ -1,10 +1,10 @@
 == a changed runtime does not make tests run again
-test/results.ml
--- let setup_of ~commands ~files = digest ((version :: Sys.ocaml_version :: files) @
-++ let setup_of ~commands ~files = ignore files; digest ((version :: Sys.ocaml_version :: []) @
+src/build.ml
+-- let setup_of ~commands ~files = digest ((Sys.ocaml_version :: files) @
+++ let setup_of ~commands ~files = ignore files; digest ((Sys.ocaml_version :: []) @
 
 == parts of a key run into each other
-test/results.ml
+src/build.ml
 --   let part text = string_of_int (String.length text) ^ ":" ^ text in
 ++   let part text = text in
 

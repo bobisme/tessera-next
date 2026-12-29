@@ -93,6 +93,70 @@ let commands ~backend target =
       @ [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-o"; target; object_file; Filename.concat backend "libtessera_runtime.a" ] );
   ]
 
+(* The length stands in front of each part, so that nothing can move from one part into the next. *)
+let digest parts =
+  let part text = string_of_int (String.length text) ^ ":" ^ text in
+  Digest.to_hex (Digest.string (String.concat "" (List.map part parts)))
+
+let rec make_folder path =
+  if not (Sys.file_exists path) then (
+    make_folder (Filename.dirname path);
+    try Unix.mkdir path 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+
+(* ~/.cache/tessera/NAME *)
+let cache_folder name =
+  let home = try Sys.getenv "HOME" with Not_found -> Filename.get_temp_dir_name () in
+  let cache = match Sys.getenv_opt "XDG_CACHE_HOME" with Some folder when folder <> "" -> folder | _ -> Filename.concat home ".cache" in
+  List.fold_left Filename.concat cache [ "tessera"; name ]
+
+(* The digest of a large file. It is kept, since reading the compiler and the runtime takes longer than checking a small program. What is
+   kept counts only as long as the file is the same one, with the same size and times. Nobody can set the last of them (ctime). *)
+let file_digest path =
+  let s = Unix.stat path in
+  let stands = Printf.sprintf "%d %d %d %h %h" s.st_dev s.st_ino s.st_size s.st_mtime s.st_ctime in
+  let folder = cache_folder "digests" in
+  let kept = Filename.concat folder (digest [ string_of_int s.st_dev; string_of_int s.st_ino ]) in
+  let whole found = digest [ stands; found ] ^ found in
+  match try_read kept with
+  | Ok text when String.length text = 64 && text = whole (String.sub text 32 32) -> String.sub text 32 32
+  | _ ->
+      let found = Digest.to_hex (Digest.file path) in
+      (* Not for a file that is so new that it could change once more without another time. *)
+      (if Float.abs (Unix.gettimeofday () -. s.st_ctime) > 2.0 then
+         try
+           make_folder folder;
+           let unfinished = Printf.sprintf "%s.%d" kept (Unix.getpid ()) in
+           write_file unfinished (whole found);
+           Sys.rename unfinished kept
+         with Sys_error _ | Unix.Unix_error _ -> ());
+      found
+
+(* Everything behind the text for Cranelift: the commands as they are started, and the programs and libraries that they use. Where these
+   stand does not count, so that workspaces share their results. *)
+let setup_of ~commands ~files = digest ((Sys.ocaml_version :: files) @ List.concat_map (fun (program, words) -> digest (program :: words) :: []) commands)
+
+let setup () =
+  let backend = Lazy.force backend in
+  let ours name = file_digest (Filename.concat backend name) in
+  (* Too large to read each time, so only when it was changed. *)
+  let tool name =
+    let stands folder = match Unix.stat (Filename.concat folder name) with s -> Some (Printf.sprintf "%s %d %f" name s.st_size s.st_mtime) | exception Unix.Unix_error _ -> None in
+    Option.value ~default:name (List.find_map stands (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))))
+  in
+  setup_of
+    ~commands:(List.map (fun (_, program, words) -> (program, words)) (commands ~backend:"BACKEND" "TARGET"))
+    ~files:[ ours "tessera-object"; ours "libtessera_runtime.a"; tool "cc"; tool "ld"; tool "mold"; tool "ld.mold" ]
+
+(* Has somebody built other Rust parts between two calls of this? Quicker than their digests. *)
+let versions () =
+  let backend = Lazy.force backend in
+  let one name =
+    match Unix.stat (Filename.concat backend name) with
+    | s -> (s.st_ino, s.st_size, s.st_mtime, s.st_ctime)
+    | exception Unix.Unix_error _ -> raise (Failed (Filename.concat backend name ^ " is missing; run: cd backend && cargo build --release"))
+  in
+  List.map one [ "tessera-object"; "libtessera_runtime.a" ]
+
 (* `code`: the text for Cranelift. *)
 let link_text code target =
   let backend = Lazy.force backend in

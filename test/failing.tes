@@ -20,3 +20,26 @@ property "never above 100"
 
 test "a set"
   assert Set.from([2, 1]) = Set.from([1])
+
+# Those that stop. The others run all the same.
+
+letters ← ["a"]
+missing ← letters[1]
+
+test "it stops"
+  assert double(1) = 2
+  assert letters[double(1)] = "a"
+
+test "a constant that stops"
+  assert missing = "a"
+
+test "the same constant"
+  assert missing = "a"
+
+property "it stops for some values"
+  for word: String, zero: Bool
+    assert quotient(10, if zero then 0 else 1) = 10
+
+test double
+  "it stops": double(4611686018427387904) ⇒ 0
+  "behind those that stop": 3 ⇒ 6

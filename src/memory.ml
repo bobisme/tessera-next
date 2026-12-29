@@ -25,7 +25,7 @@ type tables = {
 let is_reference t v = Hashtbl.find t.kinds v = Ref
 
 (* Stands in the program itself, so it is always there. *)
-let is_static = function Str _ | Plain _ | Closure (_, []) -> true | _ -> false
+let is_static = function Str _ | Message _ | Plain _ | Closure (_, []) -> true | _ -> false
 
 (* ---- 1. names for everything ---- *)
 
@@ -66,7 +66,7 @@ let takes t e =
 let rec norm t names e =
   match e with
   | Var v -> ( match M.find_opt v names with Some other -> Var other | None -> e)
-  | Int _ | Str _ | Plain _ | Jump _ | Stop _ -> e
+  | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> e
   | If (a, b, c) -> If (norm t names a, norm t names b, norm t names c)
   | Block (l, a, b) -> Block (l, norm t names a, norm t names b)
   | Return a -> Return (norm t names a)
@@ -107,7 +107,7 @@ let rec norm t names e =
 let rec find_kinds t e =
   match e with
   | Var v -> Hashtbl.find_opt t.kinds v
-  | Str _ | Plain _ | Closure _ | Object _ | Array _ | Join _ -> Some Ref
+  | Str _ | Message _ | Plain _ | Closure _ | Object _ | Array _ | Join _ -> Some Ref
   | Let (v, a, b) ->
       Hashtbl.replace t.kinds v (Option.value (find_kinds t a) ~default:Raw);
       find_kinds t b
@@ -235,7 +235,7 @@ let infer t functions =
     | Let (_, a, b) | Block (_, a, b) -> find a; find b
     | If (a, b, c) -> find a; find b; find c
     | Return a | Once (_, a, _) -> find a
-    | Var _ | Int _ | Str _ | Plain _ | Jump _ | Stop _ -> ()
+    | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
     | e -> List.iter find (fst (operands e))
   in
   List.iter (fun f -> find f.body) functions;

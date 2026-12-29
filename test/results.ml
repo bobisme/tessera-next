@@ -12,27 +12,11 @@ open Tessera
 (* Count this up if a test does something else with a program. *)
 let version = "2"
 
+let digest = Build.digest
+let setup_of ~commands ~files = Build.setup_of ~commands ~files:(version :: files)
+let setup () = digest [ version; Build.setup () ]
+
 let started = Unix.gettimeofday ()
-
-(* The length stands in front of each part, so that nothing can move from one part into the next. *)
-let digest parts =
-  let part text = string_of_int (String.length text) ^ ":" ^ text in
-  Digest.to_hex (Digest.string (String.concat "" (List.map part parts)))
-
-(* Everything behind the text for Cranelift: the commands as they are started, and the programs and libraries that they use. *)
-let setup_of ~commands ~files = digest ((version :: Sys.ocaml_version :: files) @ List.concat_map (fun (program, words) -> digest (program :: words) :: []) commands)
-
-let setup () =
-  let backend = Lazy.force Build.backend in
-  let ours name = Digest.file (Filename.concat backend name) in
-  (* Too large to read each time, so only when it was changed. *)
-  let tool name =
-    let stands folder = match Unix.stat (Filename.concat folder name) with s -> Some (Printf.sprintf "%s %d %f" name s.st_size s.st_mtime) | exception Unix.Unix_error _ -> None in
-    Option.value ~default:name (List.find_map stands (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))))
-  in
-  setup_of
-    ~commands:(List.map (fun (_, program, words) -> (program, words)) (Build.commands ~backend "TARGET"))
-    ~files:[ ours "tessera-object"; ours "libtessera_runtime.a"; tool "cc"; tool "ld"; tool "mold"; tool "ld.mold" ]
 
 let key ~setup ~text ~inputs = digest (setup :: text :: inputs)
 

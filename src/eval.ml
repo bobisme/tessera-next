@@ -531,10 +531,10 @@ let run_main ?(arguments = []) program input =
 
 exception Failed of string list
 
-let run_tests program =
+(* For each test its name, and why it failed: nothing if it passed. *)
+let test_results program =
   Hashtbl.reset constants;
   Hashtbl.reset known_tries;
-  let out = Buffer.create 256 in
   let show ty value = show program ty value in
   let statement env = function
     | Bind (pattern, value) ->
@@ -559,7 +559,6 @@ let run_tests program =
           raise (Failed [ Printf.sprintf "got %s, expected %s" (show actual.ty got) (show expected.ty wanted) ])
     | Block { body; _ } -> ignore (List.fold_left statement empty body)
     | Property { draws; body; _ } ->
-        seed := 1L;
         for _ = 1 to 100 do
           let values = List.map (fun (name, own, ty) -> (name, own, ty, random program ty)) draws in
           let locals = List.fold_left (fun locals (_, own, _, value) -> Names.add own value locals) Names.empty values in
@@ -569,18 +568,15 @@ let run_tests program =
         done
   in
   let name = function Row { name; _ } | Block { name; _ } | Property { name; _ } -> name in
-  let failed = ref 0 in
-  let total = List.length program.tests in
-  try
-    List.iter
-      (fun test ->
-        try run test with
-        | Failed reasons ->
-            incr failed;
-            Buffer.add_string out (Printf.sprintf "FAILED %s\n" (name test));
-            List.iter (fun reason -> Buffer.add_string out ("  " ^ reason ^ "\n")) reasons
-        | Stop message -> raise (Stop (Printf.sprintf " in the test %s: %s" (name test) message)))
-      program.tests;
-    Buffer.add_string out (Printf.sprintf "%d tests, %d failed\n" total !failed);
-    { out = Buffer.contents out; err = ""; code = (if !failed = 0 then 0 else 1) }
-  with Stop message -> { out = Buffer.contents out; err = "stopped" ^ message ^ "\n"; code = 101 }
+  List.map
+    (fun test ->
+      seed := 1L;
+      (name test, try run test; [] with Failed reasons -> reasons | Stop message -> [ "stopped: " ^ message ]))
+    program.tests
+
+let run_tests program =
+  let results = test_results program in
+  let failed = List.filter (fun (_, reasons) -> reasons <> []) results in
+  let one (name, reasons) = String.concat "\n  " (("FAILED " ^ name) :: reasons) ^ "\n" in
+  let last = Printf.sprintf "%d tests run, %d failed\n" (List.length results) (List.length failed) in
+  { out = String.concat "" (List.map one failed) ^ last; err = ""; code = (if failed = [] then 0 else 1) }

@@ -36,7 +36,7 @@ let ask s name make =
 (* Binds a value to a variable, unless it is one already. *)
 let bind s value body =
   match value with
-  | C.Var _ | C.Int _ | C.Str _ -> body value
+  | C.Var _ | C.Int _ | C.Str _ | C.Message _ -> body value
   | _ ->
       let v = fresh s in
       let rest = body (C.Var v) in
@@ -726,7 +726,7 @@ and call env pos id types arguments =
             bind_all s arguments (primitive s pos id types)
       in
       if f.requires = [] then go arguments
-      else bind_all s arguments (fun values -> ignore_then s (C.Call (owed s f types, C.Str (place s pos) :: values)) (go values)))
+      else bind_all s arguments (fun values -> ignore_then s (C.Call (owed s f types, C.Message (place s pos) :: values)) (go values)))
 
 and division s pos id a b =
   bind_all s [ a; b ] (function
@@ -759,7 +759,7 @@ and func s id types =
                 let one (patterns, (c : condition)) rest =
                   let rec go env = function
                     | pattern :: patterns -> fits env pattern value (C.Int 0L) (fun env -> go env patterns)
-                    | [] -> C.If (lower env c.test, C.Int 0L, broken env c (C.Str (place s c.test.pos)))
+                    | [] -> C.If (lower env c.test, C.Int 0L, broken env c (C.Message (place s c.test.pos)))
                   in
                   ignore_then s (go env patterns) rest
                 in
@@ -795,9 +795,9 @@ and broken env (c : condition) at =
           | Con ("String", _) -> (library s "String.length" [] [ value ], "characters")
           | _ -> (C.Int 0L, "")
         in
-        join [ C.Str ((if i = 0 then ", but " else ", ") ^ name ^ " = "); library s "String.shortened" [] [ show s ty value; size; C.Str what ] ])
+        join [ C.Message ((if i = 0 then ", but " else ", ") ^ name ^ " = "); library s "String.shortened" [] [ show s ty value; size; C.Str what ] ])
   in
-  C.Runtime ("stop", [ join ((at :: [ C.Str c.words ]) @ List.mapi one c.shown) ])
+  C.Runtime ("stop", [ join ((at :: [ C.Message c.words ]) @ List.mapi one c.shown) ])
 
 and primitive s pos id types arguments =
   match (id, arguments, types) with
@@ -827,12 +827,14 @@ and primitive s pos id types arguments =
 
 let entry = C.entry
 
-let finish s body =
-  Hashtbl.replace s.made entry ();
-  let first = { C.name = entry; params = []; result = C.Raw; body } in
+(* All that somebody asked for, and what these ask for. *)
+let made_functions s =
   let rec go found = match Queue.take_opt s.waiting with None -> List.rev found | Some make -> go (make () :: found) in
-  let functions = go [ first ] in
-  Memory.program functions (fun () -> fresh s)
+  go []
+
+let finish s body =
+  let first = { C.name = entry; params = []; result = C.Raw; body } in
+  Memory.program (first :: made_functions s) (fun () -> fresh s)
 
 let start program = { program; made = Hashtbl.create 64; waiting = Queue.create (); next = 0 }
 
@@ -863,8 +865,15 @@ let run program =
   in
   finish s (if List.mem "args" f.uses then ended else ignore_then s (C.Runtime ("noWords", [])) ended)
 
+(* ---- tests ---- *)
+
+(* `work`: a test from beginning to end. What it does depends only on this and the functions that it reaches, not on the tests
+   before it. Unchanged needs that. *)
+type test = { title : string; work : C.exp }
+type tests = { state : state; functions : C.func list; tests : test list }
+
 (* The same words as in the evaluator. *)
-let tests program =
+let all_tests program =
   let s = start program in
   let env name = { s; vars = []; locals = Names.empty; name; itself = None } in
   let fail pieces = C.Runtime ("testFail", [ join pieces ]) in
@@ -879,16 +888,17 @@ let tests program =
             let ty_a = concrete [] a.ty and ty_b = concrete [] b.ty in
             bind_all s [ lower env a; lower env b ] (function
               | [ x; y ] ->
-                  let report = fail [ C.Str (failed ^ ": "); show s ty_a x; C.Str " = "; show s ty_b y ] in
+                  let report = fail [ C.Message (failed ^ ": "); show s ty_a x; C.Str " = "; show s ty_b y ] in
                   C.If (equal s ty_a x y, statements env rest, report)
               | _ -> assert false)
-        | _ -> C.If (lower env test, statements env rest, fail [ C.Str failed ]))
+        | _ -> C.If (lower env test, statements env rest, fail [ C.Message failed ]))
   in
-  let one i test =
+  let one i given =
     let own = Printf.sprintf "test %d" i in
     let make name params body = ask s name (fun () -> { C.name; params; result = C.Raw; body = body () }) in
-    let start name rest = ignore_then s (C.Runtime ("testStart", [ C.Str name ])) rest in
-    match test with
+    (* The same random numbers for each test, whatever ran before it. *)
+    let test title call = { title; work = ignore_then s (C.Runtime ("startRandom", [ C.Int 1L ])) call } in
+    match given with
     | Row { name; actual; expected } ->
         let ty = concrete [] actual.ty in
         let body () =
@@ -897,8 +907,8 @@ let tests program =
                 C.If (equal s ty got wanted, nothing, fail [ C.Str "got "; show s ty got; C.Str ", expected "; show s ty wanted ])
             | _ -> assert false)
         in
-        start name (C.Call (make own [] body, []))
-    | Block { name; body } -> start name (C.Call (make own [] (fun () -> statements (env own) body), []))
+        test name (C.Call (make own [] body, []))
+    | Block { name; body } -> test name (C.Call (make own [] (fun () -> statements (env own) body), []))
     | Property { name; draws; body } ->
         let params = List.map (fun (_, _, ty) -> (fresh s, kind_of (concrete [] ty))) draws in
         let locals = List.fold_left2 (fun locals (_, local, _) (v, _) -> Names.add local (C.Var v) locals) Names.empty draws params in
@@ -907,7 +917,7 @@ let tests program =
         let loop () =
           let draw =
             bind_all s (List.map (fun (_, _, ty) -> random s (concrete [] ty)) draws) (fun values ->
-                let with_ (name, _, ty) value rest = ignore_then s (fail [ C.Str ("with " ^ name ^ " = "); show s (concrete [] ty) value ]) rest in
+                let with_ (name, _, ty) value rest = ignore_then s (fail [ C.Message ("with " ^ name ^ " = "); show s (concrete [] ty) value ]) rest in
                 ignore_then s
                   (C.Call (holds, values))
                   (C.If
@@ -917,17 +927,33 @@ let tests program =
           in
           C.If (equal_int (C.Var round) (C.Int 100L), nothing, draw)
         in
-        let call = C.Call (make own [ (round, C.Raw) ] loop, [ C.Int 0L ]) in
-        start name (ignore_then s (C.Runtime ("startRandom", [ C.Int 1L ])) call)
+        test name (C.Call (make own [ (round, C.Raw) ] loop, [ C.Int 0L ]))
   in
-  let total = List.length program.tests in
-  let rec go i failed = function
-    | [] ->
-        let last = join [ C.Str (Printf.sprintf "%d tests, " total); C.Runtime ("I64_text", [ failed ]); C.Str " failed\n" ] in
-        ignore_then s (C.Runtime ("print", [ last ])) (C.If (equal_int failed (C.Int 0L), C.Int 0L, C.Int 1L))
-    | test :: rest ->
-        ignore_then s (one i test)
-          (bind s (C.Op (C.IAdd, [ failed; C.Runtime ("testFailed", []) ])) (fun failed -> go (i + 1) failed rest))
+  let tests = List.mapi (fun i test -> one (i + 1) test) program.tests in
+  { state = s; tests; functions = made_functions s }
+
+(* The end of the last line of tessera test. *)
+let unchanged_words unchanged = if unchanged = 0 then "\n" else Printf.sprintf "; %d unchanged since they passed\n" unchanged
+
+(* A program of these tests, which need these functions. If one stops, the runtime goes on behind it in another process: see tes_tests. *)
+let test_program { state = s; tests; functions } ~unchanged =
+  let one { title; work } rest =
+    let run = ignore_then s work (ignore_then s (C.Runtime ("testEnd", [])) (C.Int 0L)) in
+    ignore_then s (C.If (C.Runtime ("testStart", [ C.Str title ]), run, C.Int 0L)) rest
   in
-  let body = go 1 (C.Int 0L) program.tests in
-  finish s body
+  (* Fifty in each function, since the time for a function grows faster than its size. *)
+  let rec groups i tests =
+    if tests = [] then []
+    else
+      let mine = List.take 50 tests and others = List.drop 50 tests in
+      { C.name = Printf.sprintf "tests, part %d" i; params = []; result = C.Raw; body = List.fold_right one mine (C.Int 0L) } :: groups (i + 1) others
+  in
+  let groups = groups 1 tests in
+  let count = List.length tests in
+  let last = join [ C.Str (Printf.sprintf "%d tests run, " count); C.Runtime ("I64_text", [ C.Runtime ("testsFailed", []) ]); C.Str (" failed" ^ unchanged_words unchanged) ] in
+  let ended = ignore_then s (C.Runtime ("print", [ last ])) (C.Runtime ("testsEnd", [])) in
+  let body = List.fold_right (fun (f : C.func) rest -> ignore_then s (C.Call (f.name, [])) rest) groups ended in
+  let first = { C.name = entry; params = []; result = C.Raw; body = ignore_then s (C.Runtime ("tests", [ C.Int (Int64.of_int count) ])) body } in
+  Memory.program ((first :: groups) @ functions) (fun () -> fresh s)
+
+let tests program = test_program (all_tests program) ~unchanged:0

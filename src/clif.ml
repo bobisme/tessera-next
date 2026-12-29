@@ -216,7 +216,7 @@ let rec emit s env ~last e =
   match e with
   | Var v -> give (List.assoc v env.vars)
   | Int n -> give (compute s "iconst.i64 %Ld" n)
-  | Str text -> give (text_data s text)
+  | Str text | Message text -> give (text_data s text)
   | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout { size = 1; refs = 0L }) "")
   | Closure (name, []) ->
       let number = function_number s.n "local" name in

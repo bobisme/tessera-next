@@ -1,0 +1,83 @@
+# Many ways in which a test reaches something. ./check affected changes this file, among others.
+
+limit ← 7
+share: F64 ← 0.5
+names ← ["ada", "bo", "cy"]
+doubled ← map([1, 2, limit], twice)
+longest: Settings ← ⟨width: limit, ..⟩
+
+type Settings ← ⟨width: I64 ← 3, mark: String ← "-", step: Step ← Slow⟩
+type Step ← Slow as "slow" < Fast as "fast" < Still as "still"
+type Tree ← Leaf(I64) | Fork(Tree, Tree)
+
+twice(n: I64) → I64 ← n × 2
+thrice(n: I64) → I64 ← n × 3
+
+# Three that call each other, in one order and in the other.
+red(n: I64) → String ← if n ≤ 0 then "r" else f"R{green(n - 1)}"
+green(n: I64) → String ← if n ≤ 0 then "g" else f"G{blue(n - 1)}"
+blue(n: I64) → String ← if n ≤ 0 then "b" else f"B{red(n - 1)}"
+
+isEven(n: I64) → Bool ← if n = 0 then true else isOdd(n - 1)
+isOdd(n: I64) → Bool ← if n = 0 then false else isEven(n - 1)
+
+total(tree: Tree) → I64 ← match tree
+  Leaf(n) → n
+  Fork(a, b) → total(a) + total(b)
+
+line(s: Settings) → String ← f"{padEnd("", s.width, '=')}{s.mark}{s.step}"
+
+part(n: I64, most: I64) → (found: F64)
+  requires 0 < most
+  requires n ≤ most
+  ensures found ≤ 1.0
+  ← n ÷ most
+
+chosen(step: Step) → I64 → I64 ← match step
+  Slow → twice
+  Fast → thrice
+  Still → (n ↦ n + limit)
+
+test red
+  "three rounds": 4 ⇒ "RGBRg"
+  "none": 0 ⇒ "r"
+
+test blue
+  "two": 2 ⇒ "BRg"
+
+test isOdd
+  "seven": limit ⇒ true
+  "ten": 10 ⇒ false
+
+test "constants"
+  assert doubled = [2, 4, 14]
+  assert join(names, " ") = "ada bo cy"
+  assert share × 3.0 = 1.5
+
+test line
+  "defaults": ⟨..⟩ ⇒ "===-slow"
+  "a constant with defaults": longest ⇒ "=======-slow"
+  "all given": ⟨width: 1, mark: "+", step: Fast⟩ ⇒ "=+fast"
+
+test "an order"
+  assert sort([Still, Slow, Fast]) = [Slow, Fast, Still]
+  assert max([Slow, Fast]) = Some(Fast)
+
+test "words"
+  assert Step.parse("fast") = Ok(Fast)
+
+test "handed on by name"
+  assert map([1, 2], chosen(Slow)) = [2, 4]
+  assert map([1, 2], chosen(Fast)) = [3, 6]
+  assert map([1, 2], chosen(Still)) = [8, 9]
+
+test part
+  "half": 1, 2 ⇒ 0.5
+
+test total
+  "two": Fork(Leaf(1), Fork(Leaf(2), Leaf(3))) ⇒ 6
+
+property "twice and thrice"
+  for n: Bool, more: Array Rune
+    m ← length(more) + (if n then 1 else 0)
+    assert twice(m) + m = thrice(m)

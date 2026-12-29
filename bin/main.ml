@@ -6,7 +6,8 @@ let usage =
   "tessera check FILE            is it a good program?\n\
    tessera run FILE [-- WORDS]   build it and start it, with this input and output\n\
    tessera build FILE -o NAME    make a command of it\n\
-   tessera test FILE             run its tests and properties, also those of the files that it uses\n\
+   tessera test FILE [--all]     run its tests and properties, also those of the files that it uses; without --all\n\
+  \                              only those whose code has changed since they passed\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n"
 
@@ -42,16 +43,47 @@ let need_main (program : Typed.program) path =
           prerr_endline (path ^ ": so far main is one of main(input: String) → String, main() → Unit and main() → Result Unit e");
           exit 1)
 
-(* Builds into a folder of its own, starts it in place of this program. *)
-let start ?(words = []) functions =
-  let folder = Filename.temp_dir "tessera" "" in
+(* Builds into a folder of its own, and starts it with this input and output. Gives its exit code. *)
+let start folder words functions =
   let target = Filename.concat folder "program" in
   Build.link functions target;
   let pid = Unix.create_process target (Array.of_list (target :: words)) Unix.stdin Unix.stdout Unix.stderr in
   let _, status = Unix.waitpid [] pid in
   Sys.remove target;
+  match status with Unix.WEXITED code -> code | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 134
+
+let run_program words functions =
+  let folder = Filename.temp_dir "tessera" "" in
+  let code = start folder words functions in
   Sys.rmdir folder;
-  exit (match status with Unix.WEXITED code -> code | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 134)
+  exit code
+
+(* `all`: also the tests that have not changed since they passed. *)
+let run_tests ~all program =
+  let ({ Lower.tests; functions; _ } as made) = Lower.all_tests program in
+  let works = List.map (fun (test : Lower.test) -> test.work) tests in
+  let versions = Build.versions () in
+  let setup = Unchanged.setup () in
+  let keys = Unchanged.keys ~setup functions works in
+  let passed = if all then List.map (fun _ -> false) keys else Unchanged.passed keys in
+  let chosen = List.filter_map (fun (one, passed) -> if passed then None else Some one) (List.combine (List.combine tests keys) passed) in
+  let unchanged = List.length tests - List.length chosen in
+  if chosen = [] then print_string ("0 tests run, 0 failed" ^ Lower.unchanged_words unchanged)
+  else
+    let tests = List.map fst chosen in
+    let functions = Unchanged.needed functions (List.map (fun (test : Lower.test) -> test.work) tests) in
+    let folder = Filename.temp_dir "tessera" "" in
+    let results = Filename.concat folder "results" in
+    let code = start folder [ results ] (Lower.test_program { made with tests; functions } ~unchanged) in
+    (match Build.try_read results with
+    | Ok found ->
+        Sys.remove results;
+        (* Not if somebody has built another runtime meanwhile: nobody knows which one these tests had. *)
+        if String.length found = List.length chosen && Build.versions () = versions then
+          Unchanged.note (List.concat (List.mapi (fun i (_, key) -> List.map (fun key -> (key, found.[i] = '\001')) (Option.to_list key)) chosen))
+    | Error _ -> ());
+    Sys.rmdir folder;
+    exit code
 
 let () =
   try
@@ -60,12 +92,12 @@ let () =
     | "run" :: path :: (([] | "--" :: _) as rest) ->
         let program = load path in
         need_main program path;
-        start ~words:(match rest with [] -> [] | _ :: words -> words) (Lower.run program)
+        run_program (match rest with [] -> [] | _ :: words -> words) (Lower.run program)
     | [ "build"; path; "-o"; target ] ->
         let program = load path in
         need_main program path;
         Build.link (Lower.run program) target
-    | [ "test"; path ] -> start (Lower.tests (load path))
+    | [ "test"; path ] | [ "test"; "--all"; path ] | [ "test"; path; "--all" ] as words -> run_tests ~all:(List.mem "--all" words) (load path)
     | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))
     | [ "clif"; path ] -> print_string (Clif.program (Lower.run (load path)))
     | _ ->

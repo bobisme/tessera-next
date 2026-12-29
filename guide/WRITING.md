@@ -79,6 +79,10 @@ test "it needs two items"
   expectFailure(Bounds, second, () ↦ second([4]))     # use std.test (expectFailure); also Arithmetic, Precondition, Assertion
 ```
 
+`tessera test p.tes` runs the tests of this file and of all files that it uses. A test that stops counts as failed, and the others run on.
+What passed before is left out as long as nothing that the test reaches has changed, and the last line says so:
+`3 tests run, 0 failed; 412 unchanged since they passed`. That is certain and no guess, so there is no need to run them again; `--all` would.
+
 A property may draw several values: `for n: I64, d: I64[1..=9]`. In a test nothing can return an `Err`, so write `must(...)`, not `?`.
 
 For the lines `owl forest 2`, `heron marsh 4`, `heron lake 11` and `owl desert 1` it returns

@@ -12,6 +12,7 @@ type exp =
   | Var of int
   | Int of int64
   | Str of string
+  | Message of string (* the same, but only for whoever reads why something failed: Unchanged leaves it out *)
   | Let of int * exp * exp
   | If of exp * exp * exp
   | Call of string * exp list (* a function of this program *)
@@ -100,7 +101,7 @@ let print func =
     match e with
     | Var v -> Printf.sprintf "v%d" v
     | Int n -> Int64.to_string n
-    | Str s -> Syntax.quoted s
+    | Str s | Message s -> Syntax.quoted s
     | Call (f, es) -> Printf.sprintf "%s(%s)" f (all es)
     | Runtime (f, es) -> Printf.sprintf "%%%s(%s)" f (all es)
     | Closure (f, es) -> Printf.sprintf "closure %s[%s]" f (all es)

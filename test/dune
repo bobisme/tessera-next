@@ -1,5 +1,5 @@
 (executables
- (names suite random_programs evaluate compare_tokens)
+ (names suite random_programs evaluate compare_tokens affected)
  (libraries tessera unix str))
 
 ; Two rules, so that they run at the same time. Every program that they start inherits the limits: about 1 GB of memory beside
@@ -12,6 +12,7 @@
   suite.exe
   ../bin/main.exe
   (glob_files *.tes)
+  unchanged.txt
   (source_tree good)
   (source_tree files)
   (source_tree refused)

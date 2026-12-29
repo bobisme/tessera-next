@@ -1,0 +1,41 @@
+== functions that call each other look alike for a key
+src/unchanged.ml
+--       let name f = if Hashtbl.mem mine f then "#" ^ string_of_int (number f) else Option.get (Hashtbl.find keys f) in
+++       let name f = if Hashtbl.mem mine f then (ignore (number f); "#") else Option.get (Hashtbl.find keys f) in
+
+== which part of an object does not count for a key
+src/unchanged.ml
+--     | Part (a, i, layout) -> Part (go a, i, layout)
+++     | Part (a, _, layout) -> Part (go a, 0, layout)
+
+== a function that is handed on does not count for a key
+src/unchanged.ml
+--         Closure (f, all es)
+++         ignore f; Closure ("", all es)
+
+== a test that reads a file has a key
+src/unchanged.ml
+--         if not (only_arguments f) then known := false;
+++         ignore (only_arguments f);
+
+== a damaged cache is believed
+src/unchanged.ml
+--      if size >= 0 && size mod 24 = 0 && Digest.substring text 16 size = String.sub text 0 16 then
+++      if size >= 0 && size mod 24 = 0 then
+
+== a test that fails stays known
+src/unchanged.ml
+--               List.iter (fun key -> if Hashtbl.mem failed key then Hashtbl.remove known key else Hashtbl.replace known key now) keys;
+++               List.iter (fun key -> if not (Hashtbl.mem failed key) then Hashtbl.replace known key now) keys;
+
+== the test behind one that stops is left out
+backend/runtime/src/lib.rs
+--         if MET <= BEFORE {
+++         if MET <= BEFORE + (BEFORE > 0) as usize {
+
+== a test that stops counts as passed
+backend/runtime/src/lib.rs
+--             (*TESTS).said = true;
+--             tes_testEnd();
+++             (*TESTS).said = false;
+++             tes_testEnd();
