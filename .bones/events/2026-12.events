@@ -314,3 +314,4 @@
 1798572165314126	tessera-6rf	itc:AQ		item.create	bn-xee	{"kind":"task","title":"Ok(()) → is refused with 'expected Unit, got ()'; in impossible.tes the is_foreign check of OCaml is missing (matters with several files)"}	blake3:keL-u4h6bosg1clP4pLxkCP4lF_mASDz-5uJLmgSMWY
 1798572592233142	tessera-6rf	itc:AQ		item.move	bn-1ha	{"state":"done"}	blake3:jTrdTQCmWCUE_cG7prWY9aZMtishcTlaC0FGQ9rHYkU
 1798572592451138	tessera-6rf	itc:AQ		item.create	bn-1tj	{"kind":"task","title":"Checker in Tessera, stage 4: ways out of a function: ?, guard, for, errors of several kinds"}	blake3:1qtkeWjkX4i-Q_guE8eZ6c1wRkDKu3XEniy9OS9TJ50
+1798573353548519	tessera-6rf	itc:AQ		item.create	bn-8ic	{"kind":"task","title":"Lexer in Tessera: find(signs, …) takes each sign and its text out of the table to compare one character: 30% of all dups of the checker"}	blake3:qI_EHkQu8aBN_423luIg5WzP1UydQ9cyN5OHpMupi0c
