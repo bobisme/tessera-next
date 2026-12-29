@@ -1,0 +1,39 @@
+== native programs do not know the look of a type inside of others
+src/lower.ml
+--   | _ when own_text s.program ty <> None -> let id, types
+++   | _ when own_text s.program ty <> None && from <> None -> let id, types
+
+== an opaque type shows what is in it
+src/typed.ml
+-- fst (split_file name) <> file && own_text program ty = None
+++ fst (split_file name) = "" && fst (split_file name) <> file && own_text program ty = None
+
+== an opaque type hides its look, too
+src/typed.ml
+-- <> file && own_text program ty = None
+++ <> file
+
+== a look without pub is not noticed by files that use this one
+src/scope.ml
+-- let counts_everywhere name = is_json name || is_unnamed name
+++ let counts_everywhere name = is_json name
+
+== a look can show its own value again
+src/definitions.ml
+--       if snd (split_name name) = own_look then Option.iter
+++       if snd (split_name name) = own_look && params = [] then Option.iter
+
+== the hash of a value follows its look
+src/eval.ml
+-- own_text program ty <> None && not sorted -> (
+++ own_text program ty <> None -> (
+
+== a look for only some values of a type
+src/declarations.ml
+-- if List.length (distinct vars) < several then
+++ if List.length (distinct vars) > several then
+
+== nobody compares what shows a type with another look
+src/compare.ml
+-- if same || List.mem key all
+++ if true || same || List.mem key all

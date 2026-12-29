@@ -238,3 +238,37 @@ make(name: String) → Mark ← ⟨name, ..⟩
 -- m.name >> f"{m.name}!"
 Mark.stars gives something else for 271 of 271 inputs:
   Mark.stars(⟨name: "", stars: 0⟩) was "", is "!"
+
+== the look of a type in a text
+type Money ← Cents(I64)
+  f"{Cents(n)}" ← f"{n} ct"
+  cents(Cents(n): Money) → I64 ← n
+label(m: Money) → String ← f"<{m}>"
+double(m: Money) → Money ← Cents(cents(m) × 2)
+-- } ct >> } cents
+f"{Money}" gives something else for 60 of 60 inputs:
+  f"{Cents(0)}" was "0 ct", is "0 cents"
+label gives something else for 60 of 60 inputs:
+  label(0 ct) was "<0 ct>", is "<0 cents>"
+-- × 2 >> × 3
+double gives something else for 59 of 62 inputs:
+  double(1 ct) was 2 ct, is 3 ct
+
+== operators below a type
+type Money ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+  Cents(a) < Cents(b) ← a < b
+  0 ← Cents(0)
+total(ms: Array Money) → Money ← sum(ms)
+ordered(ms: Array Money) → Array Money ← sort(ms)
+count(ms: Array Money) → I64 ← length(ms)
+-- a < b >> b < a
+Money.< gives something else for 129 of 160 inputs:
+  Cents(0) < Cents(1) was true, is false
+ordered gives something else for 105 of 159 inputs:
+  ordered([Cents(0), Cents(1)]) was [Cents(0), Cents(1)], is [Cents(1), Cents(0)]
+-- Cents(a + b) >> Cents(a + b + 1)
+Money.+ gives something else for 145 of 155 inputs:
+  Cents(0) + Cents(0) was Cents(0), is Cents(1)
+total gives something else for 126 of 155 inputs:
+  total([Cents(0)]) was Cents(0), is Cents(1)

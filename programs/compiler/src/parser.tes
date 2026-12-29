@@ -800,6 +800,7 @@ writtenToken(token: Token) → String ← match token
   _ → describe(token)
 
 nothingPromised: Promises ← ⟨requires: [], validates: [], ensures: [], results: []⟩
+nothingBetween: Clauses ← ⟨where: None, effects: None, promises: nothingPromised⟩
 
 type Clauses ← ⟨where: Option (Array (String, Type)), effects: Option (Array (String, Place)), promises: Promises⟩
 
@@ -984,25 +985,96 @@ function(p: Parser, name: String) → Read DefinitionShape ←
   where ← getOr(all.where, [])
   Ok((Defined(⟨name, params, result, where, effects: getOr(all.effects, []), promises: all.promises, body⟩), p))
 
-## What stands below the type `owner`. Its functions become definitions like all others, with the name of the type in front.
-belowType(p: Parser, owner: String, public: Bool) → Read Definition ←
+## One value of the type below which it stands: Cents(n), or (g: Goods).
+operand(p: Parser, own: Type) → Read Param ←
   at ← place(p)
+  typed(q: Parser) → Read Param ←
+    (name, q) ← pattern(q)?
+    (kind, q) ← typ(expect(q, ":")?)?
+    Ok((⟨name, kind: Some(kind)⟩, q))
+  if atSign(p, "(") then
+    (all, p) ← brackets(p, ")", typed)?
+    match all
+      [one] → Ok((one, p))
+      _ → wrong(at, "in these brackets stands one value with its type, as in (k: I64)")
+  else
+    (one, p) ← singlePattern(p)?
+    match one.shape
+      CaseOf(_, _) | Fields(_) → Ok((⟨name: one, kind: Some(own)⟩, p))
+      Named(name) → wrong(at, f"give this value a type, as in ({name}: I64)")
+      _ → wrong(at, "expected a case of this type, or a name with a type, as in (k: I64)")
+
+## A function without a name of its own: the look of a type in a text, an operator, 0 or 1.
+unnamed(p: Parser, at: Place, name: String, params: Array Param, result: Type) → Read Definition ←
+  (all, p) ← if endsWith(name, "\"\"") then (nothingBetween, p) else clauses(p, nothingBetween)?
+  if all.effects ≠ None ∨ all.promises ≠ nothingPromised then
+    wrong(at, "an operator is called wherever its sign stands, so behind it stands only 'where'; for anything else write a function")
+  else
+    (body, p) ← block(expect(p, "←")?)?
+    Ok((⟨shape: Defined(⟨name, params, result, where: getOr(all.where, []), effects: [], promises: nothingPromised, body⟩), public: false, at⟩, p))
+
+## Cents(a) + Cents(b) ← …, or Cents(a) × (k: I64) ← …. The name of what has only its right side of this type begins with a …
+binary(p: Parser, at: Place, owner: String, itself: Type) → Read Definition ←
+  isOwn(param: Param) → Bool ← match param.kind
+    Some(kind) → (match kind.shape
+      Applied(name, _) → name = owner
+      _ → false)
+    None → true
+  (a, p) ← operand(p, itself)?
+  signAt ← place(p)
+  sign ← match peek(p)
+    Sign("+" | "-" | "×" | "÷" | "//" | "<") → peek(p)
+    Sign("=" | "≠") → wrong(signAt, "= compares all parts and cannot be changed")?
+    Sign(">" | "≤" | "≥") → wrong(signAt, "write the line for <; it gives >, ≤, ≥, sort, min and max as well")?
+    _ → fail(p, "an operator: + - × ÷ // or <")?
+  (b, p) ← operand(advance(p), itself)?
+  name ← match sign
+    Sign("//") → "÷÷"
+    Sign(text) → text
+    _ → ""
+  if ¬(isOwn(a) ∨ isOwn(b)) then wrong(at, f"one of the two sides is a {owner}")
+  else if name = "<" ∧ ¬(isOwn(a) ∧ isOwn(b)) then wrong(at, f"< compares two values of type {owner}")
+  else if name = "<" then unnamed(p, at, f"{owner}.<", [a, b], ⟨shape: Applied("Bool", []), at⟩)
+  else
+    (result, p) ← if atSign(p, "→") then typ(advance(p))? else (itself, p)
+    unnamed(p, at, f"{owner}.{if isOwn(a) then "" else "…"}{name}", [a, b], result)
+
+## What stands below the type `owner`. Its functions become definitions like all others, with the name of the type in front.
+belowType(p: Parser, owner: String, params: Array String, public: Bool) → Read Definition ←
+  at ← place(p)
+  itself: Type ← ⟨shape: Applied(owner, map(params, name ↦ ⟨shape: Applied(name, []), at⟩)), at⟩
   next ← ahead(p, 1).token
   match (peek(p), next)
-    (Lower("pub"), _) if ¬public → belowType(advance(p), owner, true)
+    (Lower("pub"), _) if ¬public → belowType(advance(p), owner, params, true)
     (Lower(word), _) if word ∈ ["requires", "where"] ∧ next ≠ Sign("(") → wrong(at, f"'{word}' below a type is not built yet")
     (Lower(name), Sign("(")) if name ≠ "_" →
       (shape, p) ← function(advance(p), f"{owner}.{name}")?
       Ok((⟨shape, public, at⟩, p))
     (Lower(_), _) → wrong(at, "only functions stand below a type; every other definition starts in the first column")
+    (Format([Code(tokens)]), _) →
+      inner ← ⟨..p, tokens, i: 0, indent: 0, from: -1, inside: false⟩
+      (value, end) ← if peek(inner) is Lower(_) ∧ ahead(inner, 1).token is End then
+        (name, end) ← pattern(inner)?
+        (⟨name, kind: Some(itself)⟩, end)
+      else operand(inner, itself)?
+      if ¬(peek(end) is End) then fail(end, "}")
+      else if public then wrong(at, "without pub: other files find this by the type")
+      else unnamed(advance(p), at, f"{owner}.\"\"", [value], ⟨shape: Applied("String", []), at⟩)
     (Format(_), _) →
-      wrong(at, f"how a type looks in a text is not built yet; write a function such as shown(value: {owner}) → String")
-    (Upper(_) | Int(_) | Sign("(" | "⟨" | "-"), _) →
-      wrong(at, f"operators, 0 and 1 below a type are not built yet; write a function such as add(a: {owner}, b: {owner}) → {owner}")
+      wrong(at, "in front of the ← stands one value alone, as in f\"{value}\" ← …, and behind it the whole text")
+    (Upper(_) | Int(_) | Sign("(" | "⟨" | "-"), _) if public → wrong(at, "without pub: other files find this by the type")
+    (Int(n), _) if n = 0 ∨ n = 1 → unnamed(advance(p), at, f"{owner}.{n}", [], itself)
+    (Int(_), _) → wrong(at, f"only 0 and 1 stand below a type; for another number write a function, as in ofCents(n: I64) → {owner}")
+    (Sign("-"), _) →
+      (value, p) ← operand(advance(p), itself)?
+      (match (value.kind → getOr(itself)).shape
+        Applied(name, _) if name = owner → unnamed(p, at, f"{owner}.-x", [value], itself)
+        _ → wrong(at, f"behind this - stands a {owner}"))
+    (Upper(_) | Sign("(" | "⟨"), _) → binary(p, at, owner, itself)
     _ → fail(p, "a function of this type")
 
-## What stands above a line that is further in. OfType: its name, and the column of what stands below it, or 0 if nothing does so far.
-type Above ← OfType(String, I64) | SecondName(String) | Nothing
+## What stands above a line that is further in. OfType: its name, its parameters, and the column of what stands below it, or 0 if nothing does so far.
+type Above ← OfType(String, Array String, I64) | SecondName(String) | Nothing
 
 ## The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own
 ## can be called fs.
@@ -1020,14 +1092,14 @@ definitions(p: Parser, above: Above, found: Array Definition) → Result (Array 
       _ if at.column = 1 →
         (one, p) ← within(p, 1, p.i, q ↦ definition(q, false))?
         next ← match one.shape
-          (RecordType(name, _, _, _, _) | CaseType(name, _, _, _, _)) if ¬p.library → OfType(name, 0)
+          (RecordType(name, params, _, _, _) | CaseType(name, params, _, _, _)) if ¬p.library → OfType(name, params, 0)
           Alias(name, _, _) → SecondName(name)
           _ → Nothing
         ((one, next), p)
-      OfType(_, column) if column > 0 ∧ column ≠ at.column → wrong(at, "all that stands below a type starts in the same column")?
-      OfType(name, _) →
-        (one, p) ← within(p, at.column, p.i, q ↦ belowType(q, name, false))?
-        ((one, OfType(name, at.column)), p)
+      OfType(_, _, column) if column > 0 ∧ column ≠ at.column → wrong(at, "all that stands below a type starts in the same column")?
+      OfType(name, params, _) →
+        (one, p) ← within(p, at.column, p.i, q ↦ belowType(q, name, params, false))?
+        ((one, OfType(name, params, at.column)), p)
       SecondName(name) →
         wrong(at, f"{name} is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type {name} ← {name}(…)")?
       Nothing → wrong(at, "a definition starts in the first column")?

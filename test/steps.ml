@@ -102,6 +102,9 @@ let of_text ?(limit = max_int) text =
         change !last (fun d ->
             let old = match d.shape with Cases cases -> cases | _ -> [] in
             { d with shape = Cases (old @ [ (name, all inside) ]); words = d.words @ List.map (fun word -> (List.length old, word)) word })
+    | [ "own"; sign; asked ] ->
+        let one text = match String.split_on_char ':' text with [ group; i ] -> (group, int_of_string i) | _ -> failwith "GROUP:NUMBER" in
+        change !last (fun d -> { d with own = d.own @ [ (sign, List.map one (parts asked)) ] })
     | [ "given"; group; name ] -> given := !given @ [ (group, name) ]
     | [ "returns"; ty ] -> returns := (match all ty with ty :: _ -> Some ty | [] -> None)
     | [ "con"; name; inside ] -> add (Con (name, all inside))

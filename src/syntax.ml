@@ -144,6 +144,16 @@ let is_upper_name name =
   let _, own = split_name name in
   own <> "" && own.[0] >= 'A' && own.[0] <= 'Z'
 
+(* What stands below a type without a name of its own, such as f"{Cents(n)}" ← …, is a function too, Money."". No program can write such a
+   name, and other files need no pub: it counts wherever a value of the type is. *)
+let own_look = "\"\""
+
+(* Money.+, and Money.…× for (k: I64) × Cents(a), where only the right side is a Money. No / in it, which stands behind the name of a file. *)
+let operator = function Add -> "+" | Sub -> "-" | Mul -> "×" | Div -> "÷" | FloorDiv -> "÷÷"
+let from_right name = "…" ^ name
+let own_negative = "-x"
+let is_unnamed name = name <> "" && not ((name.[0] >= 'a' && name.[0] <= 'z') || name.[0] = '_')
+
 (* ---- texts ---- *)
 
 let utf8 rune =

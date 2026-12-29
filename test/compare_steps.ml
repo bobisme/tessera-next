@@ -59,7 +59,8 @@ let declare file (table : table) library name =
   let marks = (if d.ordered then [ "ordered" ] else []) @ (if d.opaque then [ "opaque" ] else []) @ if List.mem name library then [ "library" ] else [] in
   write file [ "type"; name; String.concat " " d.params; String.concat " " marks ];
   List.iter (fun (field, ty) -> write file ([ "field"; field; string_of_int ty ] @ if List.mem field d.defaults then [ "default" ] else [])) fields;
-  List.iteri (fun tag (case, parts) -> write file ([ "case"; case; all parts ] @ Option.to_list (List.assoc_opt tag d.words))) cases
+  List.iteri (fun tag (case, parts) -> write file ([ "case"; case; all parts ] @ Option.to_list (List.assoc_opt tag d.words))) cases;
+  List.iter (fun (sign, asked) -> write file [ "own"; sign; String.concat " " (List.map (fun (group, i) -> Printf.sprintf "%s:%d" group i) asked) ]) d.own
 
 (* ---- types that nobody wrote ---- *)
 
@@ -90,6 +91,12 @@ let own_types : table =
          ("Pair", { (ordered (declared [ "a"; "b" ] (Cases [ ("First", [ a ]); ("Both", [ a; b ]) ]))) with words = [ (0, "first"); (1, "a \"b\"") ] });
          ("Wrong", declared [ "a"; "b" ] (Cases [ ("Left", [ a ]); ("Right", [ b; Tuple [ a; b ] ]) ]));
          ("Problem", declared [] (Cases [ ("Bad", []) ]));
+         (* With operators, which can lead back to the type that holds them. *)
+         ("Money", { (declared [] (Cases [ ("Cents", [ i64 ]) ])) with own = List.map (fun sign -> (sign, [])) [ "+"; "-"; "×"; "0"; "1"; "<" ] });
+         ("Vec", { (declared [ "a" ] (Cases [ ("Vec", [ a ]) ])) with own = [ ("0", [ ("Num", 0) ]); ("+", [ ("Num", 0) ]) ] });
+         ("Own", { (declared [ "a"; "b" ] (Cases [ ("Own", [ a ]); ("Not", [ b ]) ])) with own = [ ("<", [ ("Ord", 0); ("Num", 1) ]) ] });
+         ("Ring", ordered (declared [ "a" ] (Cases [ ("End", []); ("Link", [ Con ("Own", [ Con ("Ring", [ a ]); a ]) ]) ])));
+         ("Swell", ordered (declared [ "a" ] (Cases [ ("Flat", []); ("Up", [ Con ("Own", [ Con ("Swell", [ Con ("Descending", [ a ]) ]); i64 ]) ]) ])));
          kinds_of [ con "IOError"; con "Problem" ]; kinds_of [ con "IOError"; wrong; con "report/Problem" ];
        ])
 
@@ -99,7 +106,8 @@ let own_library = [ "I64"; "Array"; "Option"; "Result"; "Descending"; "IOError" 
 let own_heads =
   [ ("I64", 0); ("I64", 0); ("F64", 0); ("String", 0); ("Bool", 0); ("Rune", 0); ("date.Date", 0); ("Array", 1); ("Array", 1); ("Option", 1); ("Option", 1); ("Result", 2); ("Result", 2);
     ("Dict", 2); ("Set", 1); ("Descending", 1); ("IOError", 0); ("Row", 0); ("Row'", 0); ("report/Row", 1); ("moves/Row", 1); ("Size", 0); ("Other", 0); ("Tree", 1);
-    ("Pair", 2); ("Wrong", 2); ("Problem", 0); ("report/Problem", 0) ]
+    ("Pair", 2); ("Wrong", 2); ("Problem", 0); ("report/Problem", 0);
+    ("Money", 0); ("Money", 0); ("Vec", 1); ("Own", 2); ("Own", 2); ("Ring", 1) ]
 
 let some_kinds = [ kinds [ con "IOError"; con "Problem" ]; kinds [ con "IOError"; wrong; con "report/Problem" ] ]
 
@@ -112,7 +120,7 @@ let rec random_type depth =
   | 4 | 5 when depth > 0 -> Fun (List.init (Random.int 3) (fun _ -> below ()), below ())
   | 6 -> pick some_kinds
   | 7 -> pick [ con "IOError"; con "Problem"; wrong ]
-  | 8 when depth > 0 && chance 20 -> Con ("Grow", [ i64 ])
+  | 8 when depth > 0 && chance 20 -> Con (pick [ "Grow"; "Swell" ], [ i64 ])
   | 9 when depth > 0 -> result (below ()) (pick some_kinds)
   | _ ->
       let name, n = pick (if depth > 0 then own_heads else List.filter (fun (_, n) -> n = 0) own_heads) in
@@ -227,9 +235,9 @@ let make programs =
           just_back := true)
     | 10 | 11 | 12 | 13 -> if file.count > 0 then write file [ "show"; string_of_int (Random.int file.count) ]
     | 14 -> let u = unknown () in let a = put file u in let b = put file (one ()) in write file [ "holds"; all [ a; b ] ]
-    | 15 | 16 | 17 -> let ty = number (one ()) in write file [ "group"; pick [ "Eq"; "Key"; "Ord"; "Num"; "Eq"; "Ord"; "Other" ]; ty ]
+    | 15 | 16 | 17 -> let ty = number (one ()) in write file [ "group"; pick [ "Eq"; "Key"; "Ord"; "Num"; "Eq"; "Ord"; "Sum"; "Other" ]; ty ]
     | 18 -> let ty = number (one ()) in write file [ "order"; ty ]
-    | 19 | 20 -> let ty = number (one ()) in write file [ "demand"; pick [ "Eq"; "Ord"; "Ord"; "Num" ]; ty ]
+    | 19 | 20 -> let ty = number (one ()) in write file [ "demand"; pick [ "Eq"; "Ord"; "Ord"; "Num"; "Sum" ]; ty ]
     | 21 | 22 | 23 ->
         let a, b =
           match Random.int 5 with

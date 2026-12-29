@@ -264,7 +264,7 @@ Array.put(xs: Array a, i: I64, item: a) → Array a ← ?
 
 ## Exact: stops only if the result does not fit.
 pub Array.sum(xs: Array a) → a
-  where Num a
+  where Sum a
   ← ?
 
 pub Array.map(xs: Array a, f: a → b) → Array b ← Array.mapFrom(xs, f, 0, Array.withRoom(length(xs)))

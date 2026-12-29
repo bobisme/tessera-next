@@ -8,32 +8,6 @@ type Index k ← Parts(Dict k I64)
   where Key k
 -- 2:3: 'where' below a type is not built yet
 
-== an operator
-type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(a + b)
--- 2:3: operators, 0 and 1 below a type are not built yet; write a function such as add(a: Money, b: Money) → Money
-
-== an operator of a record, behind functions
-type Goods ← ⟨pieces: I64⟩
-  pieces(g: Goods) → I64 ← g.pieces
-  (a: Goods) + (b: Goods) ← ⟨pieces: a.pieces + b.pieces⟩
--- 3:3: operators, 0 and 1 below a type are not built yet; write a function such as add(a: Goods, b: Goods) → Goods
-
-== behind a case that holds nothing
-type Side ← Left | Right
-  (a: Side) < (b: Side) ← true
--- 2:3: operators, 0 and 1 below a type are not built yet; write a function such as add(a: Side, b: Side) → Side
-
-== zero
-type Money ← Cents(I64)
-  0 ← Cents(0)
--- 2:3: operators, 0 and 1 below a type are not built yet; write a function such as add(a: Money, b: Money) → Money
-
-== the look in a text
-type Money ← Cents(I64)
-  f"{Cents(n)}" ← f"{n} ct"
--- 2:3: how a type looks in a text is not built yet; write a function such as shown(value: Money) → String
-
 == a constant
 type Money ← Cents(I64)
   zero: Money ← Cents(0)

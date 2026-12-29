@@ -11,7 +11,7 @@ let count ~children =
 let all = count ~children:true
 let own = ref (count ~children:false)
 
-(* ---- part by part, for TESSERA_TEST_PARTS=1 ---- *)
+(* ---- part by part, for TESSERA_TEST_PARTS=1, and file by file, for TESSERA_TEST_PARTS=files ---- *)
 
 let parts : (string * float ref) list ref = ref []
 let now = ref "before the tests"

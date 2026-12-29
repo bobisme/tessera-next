@@ -875,16 +875,75 @@ and func p ~pub at name =
   expect p "←";
   Function { name; params; result; where; uses; promises; body = block p; pub; pos = at }
 
-(* What stands below the type `owner`. Its functions become definitions like all others, with the name of the type in front. *)
-let rec below_type ?(pub = false) p owner =
+(* One value of the type `owner` in a pattern: Cents(n), or (g: Goods). *)
+let operand p =
   let at = pos p in
+  let typed () =
+    let name = pattern p in
+    expect p ":";
+    { name; ptype = Some (typ p) }
+  in
+  if is p "(" then match brackets p ")" typed with [ one ] -> one | _ -> error at "in these brackets stands one value with its type, as in (k: I64)"
+  else
+    match single_pattern p with
+    | { p = PCase _ | PRecord _; _ } as name -> { name; ptype = None }
+    | { p = PName name; _ } -> error at "give this value a type, as in (%s: I64)" name
+    | _ -> error at "expected a case of this type, or a name with a type, as in (k: I64)"
+
+let nothing_promised = { requires = []; validates = []; ensures = []; results = [] }
+
+(* What stands below the type `owner`. Its functions become definitions like all others, with the name of the type in front. *)
+let rec below_type ?(pub = false) p ((owner, params) as own) =
+  let at = pos p in
+  let itself = { t = TName (owner, List.map (fun name -> { t = TName (name, []); tpos = at }) params); tpos = at } in
+  let of_itself (param : param) = if param.ptype = None then { param with ptype = Some itself } else param in
+  let unnamed name params result =
+    if pub then error at "without pub: other files find this by the type";
+    let where, uses, promises = if name = own_look then ([], [], nothing_promised) else clauses p [] in
+    if uses <> [] || promises <> nothing_promised then error at "an operator is called wherever its sign stands, so behind it stands only 'where'; for anything else write a function";
+    p.arrow <- p.i;
+    expect p "←";
+    Function { name = owner ^ "." ^ name; params = List.map of_itself params; result; where; uses; promises; body = block p; pub; pos = at }
+  in
+  let is_own (param : param) = match param.ptype with None -> true | Some { t = TName (name, _); _ } -> name = owner | Some _ -> false in
+  let binary () =
+    let a = operand p in
+    let sign_at = pos p in
+    let sign = match peek p with SIGN sign -> sign | _ -> "" in
+    (match sign with
+    | "+" | "-" | "×" | "÷" | "//" | "<" -> advance p
+    | "=" | "≠" -> error sign_at "= compares all parts and cannot be changed"
+    | ">" | "≤" | "≥" -> error sign_at "write the line for <; it gives >, ≤, ≥, sort, min and max as well"
+    | _ -> fail p "an operator: + - × ÷ // or <");
+    let b = operand p in
+    let name = if sign = "//" then operator FloorDiv else sign in
+    if not (is_own a || is_own b) then error at "one of the two sides is a %s" owner;
+    if sign = "<" then
+      if is_own a && is_own b then unnamed name [ a; b ] { t = TName ("Bool", []); tpos = at } else error at "< compares two values of type %s" owner
+    else
+      let result = if accept p "→" then typ p else itself in
+      unnamed (if is_own a then name else from_right name) [ a; b ] result
+  in
   match (peek p, (next p).token) with
-  | LOWER "pub", _ when not pub -> advance p; below_type ~pub:true p owner
+  | LOWER "pub", _ when not pub -> advance p; below_type ~pub:true p own
   | LOWER ("requires" | "where" as word), _ when (next p).token <> SIGN "(" -> error at "'%s' below a type is not built yet" word
   | LOWER name, SIGN "(" when name <> "_" -> advance p; func p ~pub at (owner ^ "." ^ name)
   | LOWER _, _ -> error at "only functions stand below a type; every other definition starts in the first column"
-  | FORMAT _, _ -> error at "how a type looks in a text is not built yet; write a function such as shown(value: %s) → String" owner
-  | (UPPER _ | INT _ | SIGN ("(" | "⟨" | "-")), _ -> error at "operators, 0 and 1 below a type are not built yet; write a function such as add(a: %s, b: %s) → %s" owner owner owner
+  | FORMAT [ PCode tokens ], _ ->
+      advance p;
+      let inner = { p with tokens; i = 0; indent = 0; from = -1; inside = false } in
+      let value = if (match peek inner with LOWER _ -> true | _ -> false) && (next inner).token = END then { name = pattern inner; ptype = None } else operand inner in
+      if peek inner <> END then fail inner "}";
+      unnamed own_look [ value ] { t = TName ("String", []); tpos = at }
+  | FORMAT _, _ -> error at "in front of the ← stands one value alone, as in f\"{value}\" ← …, and behind it the whole text"
+  | (UPPER _ | INT _ | SIGN ("(" | "⟨" | "-")), _ when pub -> error at "without pub: other files find this by the type"
+  | INT ((0L | 1L) as n), _ -> advance p; unnamed (Int64.to_string n) [] itself
+  | INT _, _ -> error at "only 0 and 1 stand below a type; for another number write a function, as in ofCents(n: I64) → %s" owner
+  | SIGN "-", _ ->
+      advance p;
+      let value = operand p in
+      if is_own value then unnamed own_negative [ value ] itself else error at "behind this - stands a %s" owner
+  | (UPPER _ | SIGN ("(" | "⟨")), _ -> binary ()
   | _ -> fail p "a function of this type"
 
 (* The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
@@ -902,7 +961,7 @@ let parts ?(library = false) file text =
   let tokens = Lexer.read file text in
   let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; arrow = 0; library; modules = (if library then modules else used_modules tokens) } in
   (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
-  let rec go (owner : [ `Type of string * int | `Second of string | `None ]) found =
+  let rec go (owner : [ `Type of (string * string list) * int | `Second of string | `None ]) found =
     let { token; at; _ } = raw p in
     if token = END then List.rev found
     else
@@ -912,7 +971,7 @@ let parts ?(library = false) file text =
         | _ when at.col = 1 -> (
             let one = within p 1 from (fun () -> definition p) in
             match one with
-            | (RecordType { name; _ } | CaseType { name; _ }) when not library -> (one, `Type (name, 0))
+            | (RecordType { name; params; _ } | CaseType { name; params; _ }) when not library -> (one, `Type ((name, params), 0))
             | Alias { name; _ } -> (one, `Second name)
             | _ -> (one, `None))
         | `Type (_, column) when column > 0 && column <> at.col -> error at "all that stands below a type starts in the same column"

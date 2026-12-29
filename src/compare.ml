@@ -9,9 +9,9 @@ open Typed
 
 (* ---- two programs ---- *)
 
-type side = { program : program; constants : (string, Eval.value) Hashtbl.t; tries : (string, bool) Hashtbl.t }
+type side = { program : program; constants : Eval.value Eval.Known.t; known : Eval.ready Eval.Known.t }
 
-let side program = { program; constants = Hashtbl.create 16; tries = Hashtbl.create 64 }
+let side program = { program; constants = Eval.Known.create 16; known = Eval.Known.create 64 }
 
 (* An input that takes too much. *)
 exception Enough
@@ -21,9 +21,9 @@ let most_steps = ref 100_000
 let most_items = 100_000
 
 (* `visit` gets each expression that is worked out, `call` each function with its arguments. *)
-let within ?(visit = ignore) ?(call = fun _ _ -> ()) { constants; tries; _ } work =
+let within ?(visit = ignore) ?(call = fun _ _ -> ()) { constants; known; _ } work =
   Eval.constants := constants;
-  Eval.known_tries := tries;
+  Eval.known := known;
   steps := !most_steps;
   (Eval.step :=
      fun e ->
@@ -160,7 +160,7 @@ let declared program name =
         | Basic -> Basic ))
     (Hashtbl.find_opt program.types name)
 
-(* The types in both programs whose cases or fields have another order, other words or other defaults. Code that is the same may give something
+(* The types in both programs whose cases or fields have another order, other words or other defaults, or another look in a text. Code that is the same may give something
    else then: it sorts, shows or reads JSON. *)
 let turned old now =
   let names (d : declared) = match d.shape with Cases all -> List.map (fun (name, _) -> snd (Syntax.split_name name)) all | Record all -> List.map fst all | Basic -> [] in
@@ -171,7 +171,19 @@ let turned old now =
     let is_other name = word old a name <> word now b name || default old name <> default now name in
     ((match a.shape with Cases _ -> a.ordered || b.ordered | _ -> true) && common a b <> common b a) || List.exists is_other (common a b)
   in
-  Hashtbl.fold (fun key a all -> match Hashtbl.find_opt now.types key with Some b when a != b && differs key a b -> key :: all | _ -> all) old.types []
+  (* What stands below a type without a name: nobody calls the look in a text, but whoever shows the type gives another text. *)
+  let below =
+    let one program other id (f : func) all =
+      match String.rindex_opt id '.' with
+      | Some i when f.at.file <> "library" && Syntax.is_unnamed (String.sub id (i + 1) (String.length id - i - 1)) ->
+          let same = match Hashtbl.find_opt other.functions id with Some g -> digest_of f = digest_of g | None -> false in
+          let key = String.sub id 0 i in
+          if same || List.mem key all || not (Hashtbl.mem other.types key && Hashtbl.mem program.types key) then all else key :: all
+      | _ -> all
+    in
+    Hashtbl.fold (one old now) old.functions (Hashtbl.fold (one now old) now.functions [])
+  in
+  Hashtbl.fold (fun key a all -> match Hashtbl.find_opt now.types key with Some b when a != b && (not (List.mem key all)) && differs key a b -> key :: all | _ -> all) old.types below
 
 (* The types in this one, also those in their parts. *)
 let types_in program ty =
@@ -510,6 +522,14 @@ type task = {
 
 let key (pos : Syntax.pos) = (pos.file, pos.line, pos.col)
 
+(* Places of the old (true) and the new code. One is looked up at each step, and the usual table would spend more on that than the step costs. *)
+module Marks = Hashtbl.Make (struct
+  type t = bool * (string * int * int)
+
+  let equal (old, (file, line, col)) (old', (file', line', col')) = Int.equal line line' && Int.equal col col' && Bool.equal old old' && String.equal file file'
+  let hash (old, (_, line, col)) = (((line * 512) + col) * 2) + Bool.to_int old
+end)
+
 (* The branches in this code: where one of several ways starts. *)
 let branches code =
   let places e = List.map (fun (e : expr) -> e.pos) (Places.all_of e) in
@@ -534,7 +554,7 @@ let from_tests side id =
   let found = ref [] and count = ref 0 in
   let call other arguments = if other = id && !count < 200 && not (List.mem arguments !found) then (incr count; found := arguments :: !found) in
   let one test =
-    if !count < 200 && Hashtbl.mem (Places.reached side.program (Places.mentions (Places.code_of_test test))) id then
+    if !count < 200 && Hashtbl.mem (Places.reached side.program (Places.code_of_test test)) id then
       try ignore (within ~call side (fun () -> Eval.test_results { side.program with tests = [ test ] })) with Enough | Stack_overflow | Failure _ -> ()
   in
   List.iter one side.program.tests;
@@ -550,15 +570,15 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
   let f = Hashtbl.find old.program.functions id in
   let types = types_of f and params = of_params f and result = of_result f in
   let mine side id = match Hashtbl.find_opt side.program.functions id with Some f -> f.at.file <> "library" | None -> not (is_default id) in
-  let code side = List.concat_map (code_in side.program) (List.filter (mine side) (List.of_seq (Hashtbl.to_seq_keys (Places.reached side.program [ id ])))) in
+  let code side = List.concat_map (code_in side.program) (List.filter (mine side) (List.of_seq (Hashtbl.to_seq_keys (Places.reached_from side.program id)))) in
   let pool = literals (code old @ code now) in
   (* ---- what is reached ---- *)
-  let watched = Hashtbl.create 64 and seen = Hashtbl.create 64 in
-  let watch is_old program = List.iter (fun id -> List.iter (fun e -> Hashtbl.replace watched (is_old, key e.pos) ()) (List.concat_map Places.all_of (code_in program id))) changed in
+  let watched = Marks.create 64 and seen = Marks.create 64 in
+  let watch is_old program = List.iter (fun id -> List.iter (fun e -> Marks.replace watched (is_old, key e.pos) ()) (List.concat_map Places.all_of (code_in program id))) changed in
   watch true old.program;
   watch false now.program;
   let visit is_old mine e =
-    let mark pos = let k = (is_old, key pos) in if Hashtbl.mem watched k && not (Hashtbl.mem mine k) then Hashtbl.replace mine k () in
+    let mark pos = let k = (is_old, key pos) in if Marks.mem watched k && not (Marks.mem mine k) then Marks.replace mine k () in
     mark e.pos;
     (* A constant is worked out only once, maybe by another input. *)
     match e.e with Constant name when List.mem name changed -> List.iter (fun (e : expr) -> mark e.pos) (code_in (if is_old then old else now).program name) | _ -> ()
@@ -566,7 +586,7 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
   (* ---- one input ---- *)
   let endless = ref 0 and homeless = ref 0 in
   let ask input =
-    let mine = Hashtbl.create 32 in
+    let mine = Marks.create 32 in
     match List.map2 (convert old now) params input with
     | converted when not (List.mem None converted) -> (
         let converted = List.map Option.get converted in
@@ -625,13 +645,13 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
       | `Ran (same, d, mine) ->
           incr tried;
           (match (d.was, d.is) with Stopped _, Stopped _ -> incr stopped | _ -> ());
-          let more = Hashtbl.fold (fun k () more -> if Hashtbl.mem seen k then more else (Hashtbl.replace seen k (); true)) mine false in
+          let more = Marks.fold (fun k () more -> if Marks.mem seen k then more else (Marks.replace seen k (); true)) mine false in
           if more then corpus := Array.append !corpus [| input |];
           if not same then (
             incr differ;
             if nearly d then incr rounding;
             if is_equal d then incr looks;
-            let way = (nearly d, List.sort compare (List.of_seq (Hashtbl.to_seq_keys mine))) in
+            let way = (nearly d, List.sort compare (List.of_seq (Marks.to_seq_keys mine))) in
             if (not (Hashtbl.mem ways way)) && Hashtbl.length ways < 12 then Hashtbl.replace ways way d))
   in
   let from_tests side id = List.filter (fun input -> side != old || fits input) (from_tests side id) in
@@ -672,13 +692,13 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
     let body id = match Hashtbl.find_opt side.program.functions id with Some f -> Option.to_list f.body | None -> code_in side.program id in
     let start (e : expr) = (e, List.map (fun (e : expr) -> e.pos) (Places.all_of e)) in
     let all = List.concat_map (fun id -> List.map start (body id) @ branches (body id)) changed in
-    let is_missed ((e : expr), because) = List.exists (is_new is_old) (e.pos :: because) && not (Hashtbl.mem seen (is_old, key e.pos)) in
+    let is_missed ((e : expr), because) = List.exists (is_new is_old) (e.pos :: because) && not (Marks.mem seen (is_old, key e.pos)) in
     List.sort_uniq compare (List.map (fun ((e : expr), _) -> (is_old, e.pos.file, e.pos.line)) (List.filter is_missed all))
   in
   {
     id; tried = !tried; stopped = !stopped; differ = !differ; rounding = !rounding; looks = !looks; examples;
     given = List.concat (List.map2 (fun ((p : pattern), ty) fixed -> match (p.p, fixed) with PName own, Some [| value |] -> [ (List.hd (String.split_on_char '.' own), value, closed ty) ] | _ -> []) f.params fixed);
-    arrives = Hashtbl.length watched = 0 || Hashtbl.length seen > 0; endless = !endless; homeless = !homeless;
+    arrives = Marks.length watched = 0 || Marks.length seen > 0; endless = !endless; homeless = !homeless;
     refused = Option.map (fun (input, n) -> (shrink (function `Refused input -> Some input | _ -> None) Fun.id input, n)) !refused;
     accepted = Option.map (fun (input, n) -> (shrink (function `Accepted input -> Some input | _ -> None) Fun.id input, n)) !accepted;
     missed = missed false now @ missed true old;
@@ -756,7 +776,7 @@ let most_seconds = 20.0
 let find ~is_new old now =
   let chosen, lost, changed, quiet, direct, above = targets old now in
   let one seeds id =
-    let reached = Places.reached now.program [ id ] and before = Places.reached old.program [ id ] in
+    let reached = Places.reached_from now.program id and before = Places.reached_from old.program id in
     let changed = List.filter (fun id -> Hashtbl.mem reached id || Hashtbl.mem before id) changed in
     apart 8 (fun () -> compare_one ~seeds { id; old; now; changed; is_new })
   in
@@ -797,12 +817,19 @@ let find ~is_new old now =
 
 (* ---- what is shown ---- *)
 
+(* If the look of a type stops, or takes too long, or hides what matters here (`plain`), the parts are shown. *)
+let shown ?(plain = false) ~from side ty value =
+  let text sorted = within side (fun () -> Eval.show ~sorted ~from side.program ty value) in
+  if plain then text true else try text false with Enough | Eval.Stop _ | Stack_overflow | Out_of_memory -> text true
+
 (* A large value without the fields that say nothing: zero and empty ones, or those that `other` has, too. *)
-let rec brief side ty ?other (value : Eval.value) =
+let rec brief ~from side ty ?other (value : Eval.value) =
   let program = side.program in
+  let brief = brief ~from in
   let rec is_plain = function Eval.I 0L | F 0.0 | S "" | A [||] -> true | P all -> List.for_all is_plain all | _ -> false in
   let nth i = match (other : Eval.value option) with Some (P all) when i < List.length all -> List.nth_opt all i | _ -> None in
   match (Eval.parts_of program ty, value) with
+  | _ when hides_text program (Some from) ty -> hidden_text ty
   | `Product ((first, _) :: _ as fields), P values when first <> "" ->
       let own = match look ty with Con (own, _) -> own | _ -> "" in
       (* .. stands for the default, if there is one. *)
@@ -816,35 +843,48 @@ let rec brief side ty ?other (value : Eval.value) =
       let name, types = List.nth cases tag in
       let others = match other with Some (C (same, others)) when same = tag -> List.map Option.some others | _ -> List.map (fun _ -> None) values in
       name ^ "(" ^ String.concat ", " (List.map2 (fun ty (value, other) -> brief side ty ?other value) types (List.combine values others)) ^ ")"
-  | _ -> within side (fun () -> Eval.show program ty value)
+  | _ -> shown ~from side ty value
 
 let most_differing = 5
 
 let show old now answers =
   let shorten most text = let all = characters text in if List.length all > most then String.concat "" (List.take (most - 3) all) ^ "..." else text in
-  let value (side : side) ty ?other value =
-    let whole = within side (fun () -> Eval.show side.program ty value) in
-    if List.length (characters whole) > 80 then brief side ty ?other value else whole
+  (* An opaque type shows in the file of this function what an f-string there would show. *)
+  let from_of id = file_of old.program (Hashtbl.find old.program.functions id).at in
+  let value ?(plain = false) ~from (side : side) ty ?other value =
+    let whole = shown ~plain ~from side ty value in
+    if List.length (characters whole) > 80 && own_text side.program ty = None then brief ~from side ty ?other value else whole
   in
-  let ended side ty ?other = function
-    | Gave v -> value side ty ?other:(match other with Some (Gave v) -> Some v | _ -> None) v
+  let ended ?plain ~from side ty ?other = function
+    | Gave v -> value ?plain ~from side ty ?other:(match other with Some (Gave v) -> Some v | _ -> None) v
     | Stopped why -> "stops: " ^ why
     | Unknown_outcome -> "takes too long"
   in
-  let call id input =
+  let call ?plain id input =
     let f = Hashtbl.find old.program.functions id in
-    Printf.sprintf "%s(%s)" (with_file id) (String.concat ", " (List.map2 (fun ty input -> shorten 160 (value old ty input)) (of_params f) input))
+    (* The look of a type itself is asked for the parts, not for what it makes of them. *)
+    let plain = plain = Some true || String.ends_with ~suffix:Syntax.own_look id in
+    let values = List.map2 (fun ty input -> shorten 160 (value ~plain ~from:(from_of id) old ty input)) (of_params f) input in
+    let own = match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id in
+    match values with
+    | [ value ] when own = Syntax.own_look -> Printf.sprintf "f\"{%s}\"" value
+    | [ value ] when Syntax.is_unnamed own -> "-" ^ value
+    | [ a; b ] when Syntax.is_unnamed own -> Printf.sprintf "%s %s %s" a (Scope.sign_text own) b
+    | _ -> Printf.sprintf "%s(%s)" (Scope.title id) (String.concat ", " values)
   in
   let example id (d : difference) =
     let result = of_result (Hashtbl.find old.program.functions id) in
-    let was = characters (ended old result ~other:d.is d.was) and is = characters (ended now result ~other:d.was d.is) in
+    let both plain = (ended ~plain ~from:(from_of id) old result ~other:d.is d.was, ended ~plain ~from:(from_of id) now result ~other:d.was d.is) in
+    let plain = let was, is = both false in was = is in
+    let was, is = both plain in
+    let was = characters was and is = characters is in
     (* Both from a little before the first character that differs, if that stands far behind. *)
     let rec same n a b = match (a, b) with x :: a, y :: b when x = y -> same (n + 1) a b | _ -> n in
     let from = same 0 was is - 40 in
     let shown all = if from > 80 then "..." ^ shorten 120 (String.concat "" (List.drop from all)) else shorten 160 (String.concat "" all) in
-    Printf.sprintf "  %s was %s, is %s\n" (call id d.input) (shown was) (shown is)
+    Printf.sprintf "  %s was %s, is %s\n" (call ~plain id d.input) (shown was) (shown is)
   in
-  let names all = String.concat ", " (List.map (fun (c : found) -> with_file c.id) all) in
+  let names all = String.concat ", " (List.map (fun (c : found) -> Scope.title c.id) all) in
   let places all =
     let place (is_old, file, line) = Printf.sprintf "%s%s:%d" (if is_old then "old " else "") (Filename.basename file) line in
     String.concat ", " (List.map place (List.take 4 all)) ^ if List.length all > 4 then ", ..." else ""
@@ -854,12 +894,12 @@ let show old now answers =
   in
   let is_different = function Compared (c, _, _) -> c.differ > 0 | Lost _ -> false in
   let one = function
-    | Lost (id, why) -> Printf.sprintf "%s: not compared, %s\n" (with_file id) why
+    | Lost (id, why) -> Printf.sprintf "%s: not compared, %s\n" (Scope.title id) why
     | Compared (c, callers, others) ->
         let other, rest = List.partition (fun (c : found) -> c.differ > 0) callers in
         (* A caller that never came to what differs, or always stops, says nothing. *)
         let equal, silent = List.partition (fun (c : found) -> c.arrives && c.stopped < c.tried) rest in
-        let unknown = List.map (fun (c : found) -> with_file c.id) silent @ List.map with_file others in
+        let unknown = List.map (fun (c : found) -> Scope.title c.id) silent @ List.map Scope.title others in
         let of_callers =
           (if other = [] then "" else Printf.sprintf "  so do its callers: %s\n" (names other))
           ^ (if equal = [] then "" else Printf.sprintf "  no difference found in callers: %s\n" (names equal))
@@ -870,16 +910,16 @@ let show old now answers =
           else if c.homeless > 0 then "the types of today cannot hold the inputs of before"
           else "no input was found that both take"
         in
-        let demands words = function None -> "" | Some (input, n) -> Printf.sprintf "%s %s %s%s\n" (with_file c.id) words (call c.id input) (if n > 1 then Printf.sprintf " and %d more" (n - 1) else "") in
-        (if c.differ = 0 && c.tried = 0 then Printf.sprintf "%s: not compared, %s\n" (with_file c.id) why_none
-         else if c.differ = 0 && not c.arrives then Printf.sprintf "%s: not compared, none of %d inputs gets to what differs%s\n" (with_file c.id) c.tried (match c.missed with [] -> "" | all -> ": " ^ places all)
+        let demands words = function None -> "" | Some (input, n) -> Printf.sprintf "%s %s %s%s\n" (Scope.title c.id) words (call c.id input) (if n > 1 then Printf.sprintf " and %d more" (n - 1) else "") in
+        (if c.differ = 0 && c.tried = 0 then Printf.sprintf "%s: not compared, %s\n" (Scope.title c.id) why_none
+         else if c.differ = 0 && not c.arrives then Printf.sprintf "%s: not compared, none of %d inputs gets to what differs%s\n" (Scope.title c.id) c.tried (match c.missed with [] -> "" | all -> ": " ^ places all)
          else if c.differ = 0 then
-           Printf.sprintf "%s: the same for %d inputs%s%s%s%s\n" (with_file c.id) c.tried
-             (match c.given with [] -> "" | all -> ", as all callers write with " ^ String.concat ", " (List.map (fun (name, given, ty) -> Printf.sprintf "%s = %s" name (shorten 40 (value old ty given))) all))
+           Printf.sprintf "%s: the same for %d inputs%s%s%s%s\n" (Scope.title c.id) c.tried
+             (match c.given with [] -> "" | all -> ", as all callers write with " ^ String.concat ", " (List.map (fun (name, given, ty) -> Printf.sprintf "%s = %s" name (shorten 40 (value ~from:(from_of c.id) old ty given))) all))
              (if c.stopped * 2 > c.tried then Printf.sprintf ", but %d of them stop" c.stopped else "")
              (if c.homeless > 0 then Printf.sprintf "; the types of today cannot hold %d more" c.homeless else "") (missed c)
          else
-           Printf.sprintf "%s gives something else for %d of %d inputs%s%s:\n" (with_file c.id) c.differ c.tried (if c.looks = c.differ then ", which are equal but look different" else if c.rounding = c.differ then ", only in the last digits" else "") (missed c)
+           Printf.sprintf "%s gives something else for %d of %d inputs%s%s:\n" (Scope.title c.id) c.differ c.tried (if c.looks = c.differ then ", which are equal but look different" else if c.rounding = c.differ then ", only in the last digits" else "") (missed c)
            ^ String.concat "" (List.map (example c.id) c.examples)
            ^ of_callers)
         ^ demands "requires more now, which excludes" c.refused

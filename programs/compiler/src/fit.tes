@@ -75,6 +75,9 @@ pub couldHaveOrder(scope: Scope, store: Store, ty: Type) → Option String ←
       Con("Descending", parts) | Tuple(parts) → each(depth, seen, parts)
       Con(name, parts) if ¬(name ∈ scope.library ∨ isKinds(name) ∨ one ∈ seen) ∧ hasEnd(store, depth, one) →
         match shapeOf(scope.table, store, name, parts)
+          # With a < below it, only what this asks of the parameters can be missing.
+          _ if ownOperation(scope.table, name, "<") is Some(asked) →
+            each(depth + 1, [..seen, one], filterMap(asked, ((group, i)) ↦ if group = "Ord" then Some(parts[i]) else None))
           Cases(cases) if length(cases) > 1 →
             if hasOrder(scope.table, name) then each(depth + 1, [..seen, one], flatMap(cases, case ↦ case.1)) else Err(plain(name))
           Cases(_) | Record(_) | Basic → Ok(seen)
@@ -83,16 +86,34 @@ pub couldHaveOrder(scope: Scope, store: Store, ty: Type) → Option String ←
     Ok(_) → None
     Err(name) → Some(name)
 
+## A type that this program or one of its files declares.
+isOfProgram(scope: Scope, name: String) → Bool ←
+  Table(all) ← scope.table
+  ¬(isKinds(name) ∨ name ∈ scope.library) ∧ all[name] is Some(d) ∧ d.shape ≠ Basic
+
+## What has to stand below this type, so that it belongs to a group.
+linesMissing(scope: Scope, group: String, name: String) → String ←
+  Table(all) ← scope.table
+  own ← join([plain(name), ..getOr(map(all[name], d ↦ d.params), [])], " ")
+  signs ← match group
+    "Num" → ["+", "-", "×", "0", "1"]
+    "Sum" → ["+", "0"]
+    "Ord" if ¬hasOrder(scope.table, name) → ["<"]
+    _ → []
+  match filter(signs, sign ↦ isNone(ownOperation(scope.table, name, sign)))
+    [] → ""
+    missing → f"; it needs {join(map(missing, sign ↦ if sign ∈ ["0", "1"] then sign else f"(a: {own}) {sign} (b: {own})"), " ← …, ")} ← … below the type"
+
 ## What can only be checked when all types of the definition are known: `why` works only for types of this group.
 pub type Demand ← ⟨at: Place, group: String, ty: Type, why: String⟩
   pub isMet(⟨at, group, ty, why⟩: Demand, scope: Scope, store: Store) → Result Unit Mistake ←
     if belongs(scope.table, store, scope.given, group, ty) then Ok(())
     else match look(store, ty)
-      Var(name) → Err(⟨at, message: f"{why} needs 'where {group} {name}' in the signature"⟩)
-      _ →
+      Var(name) → Err(⟨at, message: f"{why} needs 'where {if group = "Sum" then "Num" else group} {name}' in the signature"⟩)
+      top →
         hint ← match if group = "Ord" then couldHaveOrder(scope, store, ty) else None
           Some(name) → f"; for an order, write < in place of | between the cases of {name}, the smallest first"
-          None → ""
+          None → if top is Con(name, _) ∧ isOfProgram(scope, name) then linesMissing(scope, group, name) else ""
         Err(⟨at, message: f"{why} does not work for {show(store, ty)}{hint}"⟩)
 
 # ---------------------------------------------------------------- several kinds of errors

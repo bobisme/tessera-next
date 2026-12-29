@@ -1,0 +1,24 @@
+== a function that is derived for one type counts for all types
+src/eval.ml
+--           Known.replace !known f.id found;
+++           Known.replace !known id found;
+
+== a ? does not end a function in the evaluator
+src/eval.ml
+-- early = Option.fold ~none:false ~some:tries f.body } in
+++ early = Option.fold ~none:false ~some:(fun body -> tries body && false) f.body } in
+
+== what a function validates is left out in the evaluator
+src/eval.ml
+-- code = Option.map (whole f) f.body;
+++ code = f.body;
+
+== ≥ of two numbers is > in the evaluator
+src/eval.ml
+-- | Ge -> c >= 0) in
+++ | Ge -> c > 0) in
+
+== what is reached in the new code counts for the old code
+src/compare.ml
+--     let mark pos = let k = (is_old, key pos) in
+++     let mark pos = let k = (is_old || true, key pos) in

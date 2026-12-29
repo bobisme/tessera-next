@@ -32,7 +32,7 @@ f(xs: Array a) → Array a ← sort(xs)
 == an order that is missing
 type Size ← ⟨w: I64, h: I64⟩
 f(xs: Array Size) → Array Size ← sort(xs)
--- 2:34: sort does not work for Size
+-- 2:34: sort does not work for Size; it needs (a: Size) < (b: Size) ← … below the type
 
 == decimals are no keys
 f(xs: Array F64) → I64 ← length(groupBy(xs, x ↦ x))

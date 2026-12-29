@@ -141,6 +141,11 @@ let () =
     | _ ->
         prerr_string usage;
         exit 2
-  with Build.Failed why ->
-    prerr_endline why;
-    exit 1
+  with
+  | Build.Failed why ->
+      prerr_endline why;
+      exit 1
+  (* What only shows when machine code is made: see Lower.func. *)
+  | Syntax.Mistake (pos, message) ->
+      report [ (pos.file, Result.value ~default:"" (Build.try_read pos.file)) ] pos message;
+      exit 1

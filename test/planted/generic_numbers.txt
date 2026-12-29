@@ -1,7 +1,9 @@
 == a 1 of any type is an I64 in the native program
 src/lower.ml
---   | Int n -> C.Int (if type_of e = f64 then Int64.bits_of_float (Int64.to_float n) else n)
-++   | Int n -> C.Int (if e.ty = f64 then Int64.bits_of_float (Int64.to_float n) else n)
+--       match type_of e with
+--       | Con ("F64", _) -> C.Int
+++       match e.ty with
+++       | Con ("F64", _) -> C.Int
 
 == a number may be of any type without Num
 src/expressions.ml

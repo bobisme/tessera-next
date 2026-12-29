@@ -26,7 +26,7 @@ let signature world ~library name params result where =
   let where =
     List.map
       (fun (group, (typ : typ)) ->
-        if not (List.mem group [ "Eq"; "Ord"; "Key"; "Num"; "toJson" ]) then error typ.tpos "there is no group %s" group;
+        if not (List.mem group [ "Eq"; "Ord"; "Key"; "Num"; "toJson" ] || (library && group = "Sum")) then error typ.tpos "there is no group %s" group;
         match resolve typ with
         | Var var when List.mem var tparams -> (group, var)
         | _ -> error typ.tpos "expected a type parameter of this function")
@@ -193,6 +193,13 @@ let rec not_itself own (e : T.expr) =
 let uses_of world ~library definitions =
   List.filter_map (function Function { name; uses; _ } -> Some (function_id world ~library name, uses) | _ -> None) definitions
 
+(* f"{m}" ← f"{m} €": that is this text again, without end. *)
+let rec not_the_same_text params (e : T.expr) =
+  match (e.e, params) with
+  | Show { e = Local own; _ }, [ ({ T.p = T.PName name; _ }, _) ] when own = name ->
+      error e.pos "this is the look in a text that is being made here, so it would never end; take the value apart"
+  | _ -> List.iter (not_the_same_text params) (T.children e)
+
 (* A name without a type in front that would take a value of a type with a function of this name below it. Whichever of the two a call took,
    a new one of the other kind would silently change it. *)
 let one_meaning env name pos ~instead =
@@ -265,6 +272,7 @@ let define world names functions ~library definition =
       let body = if json = "toJson" then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
       (match look s.result with Con (_, [ ty; _ ]) when json = "fromJson" -> Option.iter (not_itself ty) body | _ -> ());
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
+      if snd (split_name name) = own_look then Option.iter (not_the_same_text params) body;
       let f = { T.id = s.id; types = s.tparams; params; result = s.result; uses = Effects.effects_of uses; requires; validates; ensures; body; at = pos } in
       Unused.check [] (T.conditions f @ Option.to_list body);
       Hashtbl.replace functions s.id f;

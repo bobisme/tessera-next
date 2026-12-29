@@ -1,0 +1,59 @@
+== an operator of the right side is not found
+src/operators.ml
+--           match (own ~right:true right.ty, of_left) with
+++           match ((if of_left = None then None else own ~right:true right.ty), of_left) with
+
+== the left side takes what fits only the right one
+src/operators.ml
+-- | Some f, Some _ when fits_first f left.ty ->
+++ | Some f, Some _ when fits_first f left.ty && f.ptypes = [] ->
+
+== native programs do not ask < below a type inside of others
+src/lower.ml
+--   | _ when own_function s.program ty "<" <> None -> words
+++   | _ when s.next < 0 && own_function s.program ty "<" <> None -> words
+
+== a ≤ b asks a < b
+src/lower.ml
+-- if integer = C.ILess then less a b else negate (less b a)
+++ if integer = C.ILess then less a b else less a b
+
+== the evaluator does not ask < below a type inside of others
+src/eval.ml
+--   | _ when own <> None ->
+++   | _ when own <> None && program.tests = [] ->
+
+== the sum of a type begins with its first item
+src/lower.ml
+-- C.Call (ask s loop make, [ xs; C.Int 0L; the "0" [] ])
+++ C.Call (ask s loop make, [ xs; C.Int 1L; the "0" [] ])
+
+== 1 in generic code is a number for every type
+src/lower.ml
+--       | ty -> Option.value (own s ty (Int64.to_string n) []) ~default:(C.Int n))
+++       | ty -> Option.value (own s ty "0" []) ~default:(C.Int n))
+
+== what an order asks of the parameters is forgotten
+src/types.ml
+--         List.length own = List.length signs && once group depth ty (fun depth -> List.for_all (fun (group, i) -> belongs
+++         List.length own = List.length signs && once group depth ty (fun depth -> List.for_all (fun (group, i) -> group = "Ord" || belongs
+
+== two orders for one type
+src/declarations.ml
+-- if name = "<" && d.ordered then
+++ if name = "<" && d.ordered && d.opaque then
+
+== an operator between two types stands below both
+src/declarations.ml
+--             | Some (f, _) when List.for_all2
+++             | Some (f, _) when s.where <> [] && List.for_all2
+
+== a generic function takes a type that lacks something
+src/types.ml
+--     | "Num", ty -> has group depth ty [ "+"; "-"; "×"; "0"; "1" ]
+++     | "Num", ty -> has group depth ty [ "+"; "0" ]
+
+== the evaluator does not turn a ≥ b around
+src/eval.ml
+--       | Ge -> truth (order b a <= 0)
+++       | Ge -> truth (order a b >= 0)

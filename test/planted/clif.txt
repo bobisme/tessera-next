@@ -37,3 +37,19 @@ src/clif.ml
 src/clif.ml
 --   let key = kind ^ " " ^ name in
 ++   let key = ignore kind; name in
+
+== calls in the last place are ordinary ones
+src/clif.ml
+--   | Call (name, es) ->
+--       all es (fun vs ->
+++   | Call (name, es) ->
+++       let last = false in
+++       all es (fun vs ->
+
+== calls of values in the last place are ordinary ones
+src/clif.ml
+--   | Apply (f, es, _) ->
+--       all (f :: es) (fun vs ->
+++   | Apply (f, es, _) ->
+++       let last = false in
+++       all (f :: es) (fun vs ->

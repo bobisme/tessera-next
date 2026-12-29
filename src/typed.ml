@@ -128,11 +128,29 @@ type program = {
 (* Below a type of the program can stand a function with any name, which means nothing here. *)
 let of_library functions id = match Hashtbl.find_opt functions id with Some (f : func) -> f.at.file = "library" | None -> false
 
-(* A type of the library whose text is not that of its parts has a function for it: WordError.shown. *)
+(* What stands below a type for a sign, for 0 or for its look, and what its type parameters stand for. *)
+let own_function program ty name =
+  match look ty with Con (key, parts) when Hashtbl.mem program.functions (below_id key name) -> Some (below_id key name, parts) | _ -> None
+
+(* The function for the text of a type, and what its type parameters stand for, if the text is not that of its parts: WordError.shown in the
+   library, and what stands below a type of the program as f"{Cents(n)}" ← … *)
 let own_text program ty =
   match look ty with
-  | Con (name, []) when of_library program.functions (name ^ ".shown") -> Some (name ^ ".shown")
+  | Con _ when own_function program ty Syntax.own_look <> None -> own_function program ty Syntax.own_look
+  | Con (name, []) when of_library program.functions (name ^ ".shown") -> Some (name ^ ".shown", [])
   | _ -> None
+
+(* The file of this place as it stands in the names of types: "" for the one that the compiler was given. *)
+let file_of (program : program) (pos : Syntax.pos) =
+  if pos.file = program.file then "" else if pos.file = "library" then "the library" else Filename.remove_extension (Filename.basename pos.file)
+
+(* An opaque type without a text of its own shows only its name in other files. `from`: the file with the f-string, None: somebody who may see all. *)
+let hides_text program from ty =
+  match (look ty, from) with
+  | Con (name, _), Some file -> is_opaque program.types name && fst (split_file name) <> file && own_text program ty = None
+  | _ -> false
+
+let hidden_text ty = match look ty with Con (name, _) -> plain name ^ "(…)" | _ -> ""
 
 (* The same for its random values: a Date has to be a day that exists. *)
 let own_random program ty =

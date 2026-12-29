@@ -16,7 +16,7 @@ k(a: State, b: State) → State ← max(a, b)
 == a type with one case has no order
 type Meters ← Meters(F64)
 f(a: Meters, b: Meters) → Bool ← a < b
--- 2:36: < does not work for Meters
+-- 2:36: < does not work for Meters; it needs (a: Meters) < (b: Meters) ← … below the type
 
 == an Option has no order
 f(a: Option I64, b: Option I64) → Array (Option I64) ← sort([a, b])

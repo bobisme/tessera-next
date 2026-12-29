@@ -105,6 +105,33 @@ let own_id world name = if world.file = "" then name else world.file ^ "/" ^ nam
 (* The functions that can say how a type looks as JSON. *)
 let is_json name = name = "toJson" || name = "fromJson"
 
+(* What stands below a type and counts in all files without pub, since nobody calls it by its name there. *)
+let counts_everywhere name = is_json name || is_unnamed name
+
+(* The sign as a program writes it. *)
+let sign_text name =
+  let name = if String.starts_with ~prefix:"…" name then String.sub name 3 (String.length name - 3) else name in
+  if name = operator FloorDiv then "//" else if name = own_negative then "-" else name
+
+(* Money.cents, or for what has no name of its own the way it is written. *)
+let title id =
+  let id = with_file id in
+  let i = Option.value ~default:(-1) (String.rindex_opt id '.') in
+  let own = String.sub id (i + 1) (String.length id - i - 1) in
+  if i > 0 && own = own_look then Printf.sprintf "f\"{%s}\"" (String.sub id 0 i) else if i > 0 && is_unnamed own then String.sub id 0 (i + 1) ^ sign_text own else id
+
+(* A type that this program or one of its files declares. *)
+let of_program env ty =
+  match look ty with
+  | Con (key, _) when not (is_kinds key || Hashtbl.mem env.world.library.types key) -> ( match Hashtbl.find_opt env.world.table key with Some { shape = Record _ | Cases _; _ } -> true | _ -> false)
+  | _ -> false
+
+(* Vec a: this type as the lines below it write it. *)
+let own_words env key = String.concat " " (plain key :: match Hashtbl.find_opt env.world.table key with Some d -> d.params | None -> [])
+
+(* What stands below this type for a sign. *)
+let own_operator env name ty = match look ty with Con (key, _) when not env.in_library -> Option.map fst (Hashtbl.find_opt env.world.below (below_id key name)) | _ -> None
+
 let in_file world = if world.file = "" then "" else Printf.sprintf " in %s.tes" world.file
 
 (* `what`: type, case or value. *)

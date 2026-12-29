@@ -10,5 +10,20 @@ src/types.ml
 
 == a type that is in itself twice is looked at twice each time
 src/types.ml
---   let once depth ty inside = List.mem ty !seen || (has_end depth ty && (seen := ty :: !seen; inside (depth + 1))) in
-++   let once depth ty inside = let old = !seen in List.mem ty old || (has_end depth ty && (seen := ty :: old; let good = inside (depth + 1) in seen := old; good)) in
+--   let once group depth ty inside = List.mem (group, ty) !seen || (has_end depth ty && (seen := (group, ty) :: !seen; inside (depth + 1))) in
+++   let once group depth ty inside = let old = !seen in List.mem (group, ty) old || (has_end depth ty && (seen := (group, ty) :: old; let good = inside (depth + 1) in seen := old; good)) in
+
+== what an own < asks of its parameters forgets which types were looked at
+src/types.ml
+--         List.length own = List.length signs && once group depth ty (fun depth -> List.for_all (fun (group, i) -> belongs depth group (List.nth parts i)) (List.concat own))
+++         List.length own = List.length signs && once group depth ty (fun depth -> seen := []; List.for_all (fun (group, i) -> belongs depth group (List.nth parts i)) (List.concat own))
+
+== the hint for an order wants < between the cases of a type that has its own
+src/fit.ml
+--         | _ when own_operation table name "<" <> None ->
+++         | _ when own_operation table name "<" = Some [ ("Key", 9) ] ->
+
+== machine code for larger and larger types is made for ever
+src/lower.ml
+--   if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.deep id types then
+++   if types <> [] && Array.length Sys.argv > 100 then

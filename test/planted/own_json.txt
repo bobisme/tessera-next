@@ -55,8 +55,8 @@ src/definitions.ml
 
 == a fromJson without pub does not count for other files
 src/kept.ml
--- Scope.is_json (snd (split_name name)))
-++ snd (split_name name) = "toJson")
+-- Scope.counts_everywhere (snd (split_name name)))
+++ (Scope.counts_everywhere (snd (split_name name)) && snd (split_name name) <> "fromJson"))
 
 == a toJson in the first column is accepted
 src/declarations.ml

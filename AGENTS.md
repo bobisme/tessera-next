@@ -43,7 +43,8 @@ where it matters (`bn-38j`).
   everything: use it before a merge, and when you measure tests.
 - The suite and the random programs each have a limit of CPU time (`Cost.within_limit`): the suite 4 s after an edit, 8 s with
   `./check all`. They count instructions, 10 G for a second, so a busy PC makes no difference. Only Bob raises one. If you hit it, make something
-  cheaper: `TESSERA_TEST_ALL=1 TESSERA_TEST_PARTS=1` or only the latter, in front of `./check`, shows what each part of the suite costs.
+  cheaper: `TESSERA_TEST_ALL=1 TESSERA_TEST_PARTS=1` or only the latter, in front of `./check`, shows what each part of the suite costs, and
+  `TESSERA_TEST_PARTS=files` what each file does.
   The parts of the suite run at the same time (`side` in `test/suite.ml`), so the longest one decides how long an edit takes; the same output
   shows the seconds of each.
   One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-29: 19 G in all).

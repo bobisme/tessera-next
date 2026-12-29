@@ -15,3 +15,10 @@ pub opaque type Token ← ⟨n: I64 ← 4⟩
 
 pub prices ← [Money.ofCents(1), Money.ofCents(2)]
 pub hidden(m: Money) → I64 ← secret(m)
+
+pub opaque type Weight ← Grams(I64)
+  f"{Grams(n)}" ← f"{n} g"
+  pub ofGrams(n: I64) → Weight ← Grams(n)
+
+pub inside(m: Money) → String ← f"{m}"
+pub anything(value: a) → String ← f"{value}"

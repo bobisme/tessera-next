@@ -1,0 +1,18 @@
+# Operators below types that contain themselves: every question about them has an end (bn-3sd). With parameters that grow: files/grows.tes
+type Own a ← Own(a)
+  Own(a) < Own(b) where Ord a ← a < b
+  Own(a) + Own(b) where Num a ← Own(a + b)
+  0 where Num a ← Own(0)
+type Tree a ← Leaf < Node(a, Own (Tree a))
+type Ring ← Ring(Array Ring)
+  Ring(a) + Ring(b) ← Ring([..a, ..b])
+  0 ← Ring([])
+
+start: Tree I64 ← Node(1, Own(Leaf))
+largest(x: a, y: a) → a
+  where Ord a
+  ← if x < y then y else x
+
+test "a tree in a type with its own <"
+  assert sort([start, Leaf]) = [Leaf, start] ∧ Leaf < start ∧ start = start ∧ largest(start, Leaf) = start ∧ Own(Leaf) < Own(start)
+  assert sum([Own(1), Own(2)]) = Own(3) ∧ sum([Ring([]), Ring([Ring([])])]) = Ring([Ring([])])

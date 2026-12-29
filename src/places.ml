@@ -348,22 +348,91 @@ let forgetting_fields part key index ~old =
 (* ---- which tests reach what ---- *)
 
 (* The functions and constants that stand in some code. *)
-let mentions code = List.filter_map (fun e -> match e.e with Global (id, _) | Constant id -> Some id | _ -> None) (List.concat_map all_of code)
+let named (e : expr) = match e.e with Global (id, _) | Constant id -> [ id ] | _ -> []
+let mentions code = List.concat_map named (List.concat_map all_of code)
 
 let code_of_test = function
   | Row { actual; expected; _ } -> [ actual; expected ]
   | Block { body; _ } | Property { body; _ } -> List.map (function Assert (e, _) | Bind (_, e) -> e) body
 
-let reached program starts =
-  let seen = Hashtbl.create 256 in
-  let rec visit id =
-    if not (Hashtbl.mem seen id) then (
-      Hashtbl.replace seen id ();
-      let code = match Hashtbl.find_opt program.functions id with Some f -> conditions f @ Option.to_list f.body | None -> Option.to_list (Hashtbl.find_opt program.constants id) in
-      List.iter visit (mentions code))
+(* What stands below a type and nobody calls by a name: + 0 < or the look in a text. *)
+let is_unnamed id = match String.rindex_opt id '.' with Some i -> S.is_unnamed (String.sub id (i + 1) (String.length id - i - 1)) | None -> false
+let has_unnamed program = Seq.exists (fun (id, (f : func)) -> f.at.file <> "library" && is_unnamed id) (Hashtbl.to_seq program.functions)
+
+(* What is taken for a value of this type, or for the parts of it: its < or its look. `find` gives that of one type; the parts of such a type
+   do not count. Some None: neither do these, but there is nothing to find. *)
+let below_parts program find ty =
+  let seen = ref [] in
+  let rec go depth ty =
+    let ty = look ty in
+    match find ty with
+    | Some found -> Option.to_list found
+    | None -> (
+        match ty with
+        | Tuple parts -> List.concat_map (go depth) parts
+        | Con (name, parts) when has_end depth ty && List.length !seen < 500 && not (List.mem ty !seen) -> (
+            seen := ty :: !seen;
+            let all = List.concat_map (go (depth + 1)) in
+            match shape program.types name parts with Basic -> all parts | Record fields -> all (List.map snd fields) | Cases cases -> all (List.concat_map snd cases))
+        | _ -> [])
   in
-  List.iter visit starts;
-  seen
+  go 0 ty
+
+let orders program = below_parts program (fun ty -> Option.map Option.some (own_function program ty "<"))
+
+(* The functions that this expression itself takes by a type and not by a name, with what their type parameters stand for. *)
+let by_type program ty_of (e : expr) =
+  let own name ty = Option.to_list (own_function program ty name) in
+  match e.e with
+  | Int n when n = 0L || n = 1L -> own (Int64.to_string n) (ty_of e)
+  | Arithmetic (op, _, _) -> own (S.operator op) (ty_of e)
+  | Negative a -> ( match own S.own_negative (ty_of a) with [] -> own "0" (ty_of a) @ own "-" (ty_of a) | found -> found)
+  | Compare ((Lt | Le | Gt | Ge), a, _) -> orders program (ty_of a)
+  | Show a -> below_parts program (fun ty -> if hides_text program (Some (file_of program e.pos)) ty then Some None else Option.map Option.some (own_text program ty)) (ty_of a)
+  | _ -> []
+
+(* All functions and constants that some code gets to. A function with type parameters is looked at for each set of types, since they choose
+   the operators in it: sum, for an Array Money, gets to Money.+. `through`: whether to go on in this function, with these types. *)
+let reached ?(through = fun _ _ -> true) program code =
+  let found = Hashtbl.create 256 and seen = Hashtbl.create 256 and deep = Hashtbl.create 8 in
+  let unnamed = has_unnamed program in
+  let rec go vars code =
+    let ty_of (e : expr) = substitute vars e.ty in
+    let one (e : expr) =
+      (match e.e with
+      | Global (id, types) -> visit id (if unnamed then List.map (substitute vars) types else [])
+      | Constant id -> visit id []
+      | _ -> ());
+      if unnamed then List.iter (fun (id, types) -> visit id types) (by_type program ty_of e)
+    in
+    List.iter one (List.concat_map all_of code)
+  and visit id types =
+    let key = (id, List.map (show ~exact:true) types) in
+    if not (Hashtbl.mem seen key || grows deep id types) then (
+      Hashtbl.replace seen key ();
+      Hashtbl.replace found id ();
+      if through id types then
+        match (Hashtbl.find_opt program.functions id, types) with
+        | Some { body = None; _ }, [ ty ] when id = "Array.sum" -> List.iter (fun name -> Option.iter (fun (id, types) -> visit id types) (own_function program ty name)) [ "+"; "0" ]
+        | Some { body = None; _ }, [ ty ] when id = ".compare" -> List.iter (fun (id, types) -> visit id types) (orders program ty)
+        | Some f, _ -> go (if types = [] then [] else List.combine f.types types) (conditions f @ Option.to_list f.body)
+        | None, _ -> go [] (Option.to_list (Hashtbl.find_opt program.constants id)))
+  in
+  go [] code;
+  found
+
+let reached_from program id = reached program [ { e = Global (id, []); ty = unit; pos = { S.file = ""; line = 0; col = 0 } } ]
+
+(* What an expression uses: what it names, and the operators that it chooses by handing types to a function: sort(prices) uses Money.< *)
+let uses_directly program (e : expr) =
+  let by_types =
+    match e.e with
+    | Global (_, types) when types <> [] ->
+        let found = reached program ~through:(fun id types -> types <> [] && not (is_unnamed id)) [ e ] in
+        List.filter is_unnamed (List.of_seq (Hashtbl.to_seq_keys found))
+    | _ -> List.map fst (by_type program (fun (e : expr) -> e.ty) e)
+  in
+  named e @ by_types
 
 (* What a test itself says, and the constants that it takes. *)
 let own_code program test =
@@ -403,14 +472,16 @@ let find ?passed program ~old ~now =
       let parts = List.sort order (List.of_seq (Seq.append functions constants)) in
       let tests = List.filter_map (fun (test, passed) -> if passed then Some test else None) (List.combine program.tests (Option.value passed ~default:(List.map (fun _ -> false) program.tests))) in
       (* A test that says the new name itself and reaches a place: somebody has thought of it there. *)
-      let thought_of says_it = reached program (List.concat_map (fun test -> if List.exists says_it (own_code program test) then mentions (code_of_test test) else []) tests) in
+      let thought_of says_it = reached program (List.concat_map (fun test -> if List.exists says_it (own_code program test) then code_of_test test else []) tests) in
       let list subject about names_it places =
         let known = lazy (thought_of names_it) in
         let open_ = List.filter (fun place -> not (Hashtbl.mem (Lazy.force known) place.part.id)) places in
         let shown, hidden = List.partition (fun place -> place.like <= few) open_ in
         { subject; about; places = List.stable_sort (fun a b -> compare a.like b.like) shown; hidden = List.length hidden }
       in
-      let tested = lazy (reached program (List.concat_map (fun test -> mentions (code_of_test test)) tests)) in
+      let tested = lazy (reached program (List.concat_map code_of_test tests)) in
+      let unnamed = has_unnamed program in
+      let uses (e : expr) = if unnamed then uses_directly program e else named e in
       let changed = List.filter_map (function New_code { id; _ } -> Some id | _ -> None) news in
       (* Whether code names what is new. *)
       let names_case key tag e = List.mem tag (cases_in key e) || List.exists (fun p -> List.mem tag (cases_in_pattern key p)) (List.concat_map patterns_of (all_of e)) in
@@ -431,20 +502,19 @@ let find ?passed program ~old ~now =
         | New_code { id; name; requires } ->
             (* After the tests only what callers owe now: in thirty changes, 3 of 43 callers of other code had to change too. *)
             let said = passed = None || requires <> [] in
-            let calls (part : part) = part.id <> id && List.mem id (mentions part.code) && (not (List.mem part.id changed)) && not (Hashtbl.mem (Lazy.force tested) part.id) in
-            let place part =
-              let pos = List.find_map (fun e -> match e.e with Global (other, _) when other = id -> Some e.pos | _ -> None) (List.concat_map all_of part.code) in
-              { part; pos = Option.get pos; says = ""; like = 0 }
+            let place (part : part) =
+              if part.id = id || List.mem part.id changed || Hashtbl.mem (Lazy.force tested) part.id then None
+              else Option.map (fun (e : expr) -> { part; pos = e.pos; says = ""; like = 0 }) (List.find_opt (fun e -> List.mem id (uses e)) (List.concat_map all_of part.code))
             in
             let what = if requires = [] then "has other code" else Printf.sprintf "requires %s now" (String.concat " and " requires) in
-            { subject = name; about = (what ^ if passed = None then ". These use it:" else ". These use it, and no test that passed reaches them:"); places = (if follows id || not said then [] else List.map place (List.filter calls parts)); hidden = 0 }
+            { subject = Scope.title name; about = (what ^ if passed = None then ". These use it:" else ". These use it, and no test that passed reaches them:"); places = (if follows id || not said then [] else List.filter_map place parts); hidden = 0 }
       in
       List.filter (fun found -> found.places <> []) (List.map one news)
 
 (* What is said of several places stands on one line. `most`: lines for everything together, and places on each. *)
 let show ?(most = max_int) found =
   let left = ref most and on_a_line = if most = max_int then max_int else 6 in
-  let where p = Printf.sprintf "%s:%d %s" (Filename.basename p.pos.file) p.pos.line p.part.own in
+  let where p = Printf.sprintf "%s:%d %s" (Filename.basename p.pos.file) p.pos.line (Scope.title p.part.own) in
   let same (a : found) (b : found) = a.about = b.about && List.map (fun p -> (p.pos, p.says)) a.places = List.map (fun p -> (p.pos, p.says)) b.places in
   let one = function
     | [] -> ""

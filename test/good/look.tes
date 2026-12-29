@@ -1,0 +1,54 @@
+# The look of a type in a text, which stands below it (bn-3sd).
+type Money ← Cents(I64)
+  f"{Cents(n)}" ← f"{if n < 0 then "-" else ""}{quotient(abs(n), 100)}.{padStart(f"{remainder(abs(n), 100)}", 2, '0')}"
+  toCents(Cents(n): Money) → I64 ← n
+  # A function with a name is another one.
+  look(m: Money) → String ← f"<{m}>"
+
+type Goods ← ⟨pieces: I64, price: Money⟩
+  f"{g}" ← f"{g.pieces} for {g.price}"
+type Both ← ⟨a: I64, b: I64⟩
+  f"{⟨a, b⟩}" ← f"{a}/{b}"
+type Tree a ← Leaf | Node(Tree a, a, Tree a)
+  f"{(tree: Tree a)}" ← match tree
+    Leaf → "."
+    Node(left, x, right) → f"({left}{x}{right})"
+type Level ← Low < High as "high"
+  f"{level}" ← if level = Low then "l" else "h"
+type Bag ← Bag(Set I64)
+  f"{Bag(all)}" ← f"{items(all)}"
+type Problem ← Wrong(Money)
+  f"{Wrong(m)}" ← f"{m} is wrong"
+
+shown(value: a) → String ← f"{value}"
+fail(n: I64) → Result I64 (Problem | NumberError) ← if n = 0 then Err(Wrong(Cents(5))) else Ok(I64.parse("x")?)
+
+price: Money ← Cents(-250)
+both: Both ← ⟨a: 1, b: 2⟩
+goods: Goods ← ⟨pieces: 3, price: Cents(5)⟩
+
+test "alone, inside of others, and in generic code"
+  assert f"{price}" = "-2.50" ∧ look(price) = "<-2.50>" ∧ shown(price) = "-2.50" ∧ toCents(price) = -250
+  assert f"{[price, Cents(1)]}" = "[-2.50, 0.01]" ∧ shown((Some(price), goods)) = "(Some(-2.50), 3 for 0.05)"
+  assert f"{Dict.from([(price, goods)])}" = "Dict.from([(-2.50, 3 for 0.05)])" ∧ f"{⟨..goods, pieces: 1⟩}" = "1 for 0.05"
+  assert f"{both}" = "1/2"
+
+test "with parameters, and with itself in it"
+  one ← Node(Leaf, price, Leaf)
+  assert f"{Node(one, Cents(7), Leaf)}" = "((.-2.50.)0.07.)" ∧ shown([Node(Leaf, "a", Leaf)]) = "[(.a.)]"
+
+test "words and an order stay"
+  assert f"{[Low, High]}" = "[l, h]" ∧ Low < High ∧ Level.parse("high") = Ok(High) ∧ toJson(High) = "\"high\""
+
+test "JSON has nothing to do with it"
+  assert toJson(price) = toJson(Dict.from([("Cents", -250)])) ∨ toJson(price) = "-250"
+  assert (Array Money).fromJson(toJson([price])) = Ok([price]) ∧ toJson(goods.pieces) = "3"
+
+test "an error"
+  assert f"{fail(0)}" = "Err(0.05 is wrong)" ∧ f"{fail(1)}" = "Err(NotANumber)"
+
+# Two that are = can look different, and are one key all the same.
+test "the order of a set"
+  a ← Bag(Set.from([1, 2]))
+  b ← Bag(Set.from([2, 1]))
+  assert a = b ∧ f"{a}" ≠ f"{b}" ∧ length(Set.from([a, b])) = 1

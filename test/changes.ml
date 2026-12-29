@@ -213,13 +213,18 @@ let other_file source change = in_file ~only:(fun path -> path <> source.main) s
    is in it. What other files make of the type changes with it, although nothing changes in them. *)
 let below_type text =
   let is_type block = Str.string_match (Str.regexp "\\(pub \\)?\\(opaque \\)?type \\([A-Z][A-Za-z0-9]*\\)[a-z ]* ←") block 0 in
-  let starts name line = Str.string_match (Str.regexp ("  \\(pub \\)?" ^ name ^ "(")) line 0 in
   (* The type itself, and each function below it. *)
   let parts block =
-    let step found line = match found with part :: rest when not (starts "[a-z][A-Za-z0-9]*" line) -> (line :: part) :: rest | _ -> [ line ] :: found in
+    let step found line = match found with part :: rest when not (String.length line > 2 && String.starts_with ~prefix:"  " line && line.[2] <> ' ') -> (line :: part) :: rest | _ -> [ line ] :: found in
     List.rev_map (fun part -> String.concat "\n" (List.rev part)) (List.fold_left step [] (String.split_on_char '\n' block))
   in
-  let name_of part = ignore (Str.string_match (Str.regexp "  \\(pub \\)?\\([A-Za-z0-9]*\\)(") part 0); Str.matched_group 2 part in
+  (* The look in a text and the operators have no names: there is one of each. *)
+  let name_of part =
+    if String.starts_with ~prefix:"  f\"" part then "f\""
+    else if Str.string_match (Str.regexp "  (a: [^()]*) \\([^ ]*\\) (") part 0 then Str.matched_group 1 part
+    else if Str.string_match (Str.regexp "  \\(pub \\)?\\([A-Za-z0-9]*\\)(") part 0 then Str.matched_group 2 part
+    else String.trim part
+  in
   let replaced a b text = Str.replace_first (Str.regexp_string a) b text in
   change_definition text (fun block ->
       if not (is_type block) then None
@@ -244,11 +249,17 @@ let below_type text =
               pick
                 [
                   ("toJson", Printf.sprintf "(value: %s) → String ← %s" ty (pick [ "\"1\""; "\"[2, null]\""; "\"no JSON\""; "f\"[\\\"{length(f\"{value}\")}\\\"]\""; "\"null\"" ]));
+                  ("f\"", Printf.sprintf "{value}\" ← %s" (pick [ "\"money\""; "\"\""; "text(3)"; "f\"{1 + 1} of it\""; "f\"{value}\"" ]));
+                  ("<", Printf.sprintf " (b: %s) ← %s" ty (pick [ "true"; "false"; "f\"{a}\" < f\"{b}\""; "length(f\"{b}\") < length(f\"{a}\")" ]));
+                  ("+", Printf.sprintf " (b: %s) ← %s" ty (pick [ "a"; "b"; "if a = b then a else b" ]));
+                  ("×", Printf.sprintf " (k: I64) ← if k < %s then a else a" (pick [ "1"; "2" ]));
                   ("fromJson", Printf.sprintf "(text: String) → Result %s String ← Err(%s)" ty (pick [ "text"; "\"never\"" ]));
                   (pick [ "length"; "min"; "euros"; "next"; "half"; "size" ], Printf.sprintf "(value: %s) → I64 ← %s" ty (pick [ "5"; "length(f\"{value}\")" ]));
                 ]
             in
-            all (List.filter (fun part -> name_of part <> name) functions @ [ "  " ^ (if chance 2 then "pub " else "") ^ name ^ rest ]))
+            let is_operator = List.mem name [ "<"; "+"; "×" ] in
+            let front = if is_operator then Printf.sprintf "(a: %s) " ty else if name <> "f\"" && chance 2 then "pub " else "" in
+            all (List.filter (fun part -> name_of part <> name) functions @ [ "  " ^ front ^ name ^ rest ]))
 
 let new_import source =
   let one = pick own in

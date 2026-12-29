@@ -12,6 +12,7 @@ open Tessera
 type ty = Num | Dec | Str | Boo | Arr of ty | Opt of ty | Pair of ty * ty | Rec
   | Lev (* cases with an order and words *) | Siz (* cases with an order that hold something *)
   | Def (* a record with defaults *)
+  | Mon | Bag (* one case with a number and with an array; operators, an order and a look of their own *)
 
 let rec name = function
   | Num -> "I64"
@@ -25,6 +26,10 @@ let rec name = function
   | Lev -> "Level"
   | Siz -> "Size"
   | Def -> "Flags"
+  | Mon -> "Money"
+  | Bag -> "Bag"
+
+let has_order t = List.mem t [ Lev; Siz; Mon; Bag ]
 
 let pick options = List.nth options (Random.int (List.length options))
 let next = ref 0
@@ -46,8 +51,8 @@ let if_used x bodies =
 let rest_if_used y bodies = match if_used y bodies with "_" -> pick [ ".."; ".._" ] | y -> ".." ^ y
 
 let rec some_type depth =
-  if depth = 0 then pick [ Num; Num; Dec; Str; Boo; Rec; Lev; Siz; Def ]
-  else pick [ Num; Num; Str; Boo; Dec; Rec; Lev; Siz; Def; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
+  if depth = 0 then pick [ Num; Num; Dec; Str; Boo; Rec; Lev; Siz; Def; Mon; Bag ]
+  else pick [ Num; Num; Str; Boo; Dec; Rec; Lev; Siz; Def; Mon; Mon; Bag; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
 
 let number () =
   pick [ string_of_int (Random.int 10); string_of_int (Random.int 200 - 100); "9223372036854775807"; "-9223372036854775808"; "4294967296"; "-1"; "0" ]
@@ -84,6 +89,8 @@ let rec make scope functions depth ty =
       | Lev -> pick [ "Low"; "Middle"; "High" ]
       | Def -> pick [ "⟨..⟩"; "⟨level: High, ..⟩"; "⟨size: Huge, ..⟩" ]
       | Siz -> pick [ "Tiny"; "Huge"; "Exact(1, \"a\")"; "Deep(High, (1, Low))" ]
+      | Mon -> Printf.sprintf "Cents(%s)" (number ())
+      | Bag -> pick [ "Bag([])"; "Bag([1, 2])" ]
   in
   if depth <= 0 then match ty with Pair (a, b) -> Printf.sprintf "(%s, %s)" (make scope functions 0 a) (make scope functions 0 b) | _ -> leaf ()
   else
@@ -206,7 +213,7 @@ let rec make scope functions depth ty =
               Printf.sprintf "(%s is Exact(%s, _) ∧ %s)" (typed (go Siz) Siz) (if_used x [ body ]) body);
             (fun () -> Printf.sprintf "(%s < %s)" (typed (go Str) Str) (typed (go Str) Str));
             (fun () ->
-              let t = pick [ Lev; Siz; Pair (Lev, Num); Pair (Str, Siz) ] in
+              let t = pick [ Lev; Siz; Mon; Bag; Pair (Lev, Num); Pair (Str, Siz); Pair (Bag, Mon) ] in
               Printf.sprintf "(%s %s %s)" (typed (go t) t) (pick [ "<"; "≤"; ">"; "≥"; "="; "≠" ]) (typed (go t) t));
             (fun () -> Printf.sprintf "(%s ∈ %s)" (typed (go Num) Num) (typed (go (Arr Num)) (Arr Num)));
           ]
@@ -222,9 +229,9 @@ let rec make scope functions depth ty =
             (fun () ->
               let body = sub ((x, t) :: scope) Boo in
               Printf.sprintf "filter(%s, %s ↦ %s)" (typed (go ty) ty) (if_used x [ body ]) body);
-            (fun () -> if t = Lev || t = Siz then Printf.sprintf "sort(%s)" (typed (go ty) ty) else go ty);
+            (fun () -> if has_order t then Printf.sprintf "sort(%s)" (typed (go ty) ty) else go ty);
             (fun () ->
-              let k = pick [ Lev; Siz ] in
+              let k = pick [ Lev; Siz; Mon; Bag ] in
               let key = typed (sub ((x, t) :: scope) k) k in
               Printf.sprintf "sortBy(%s, %s ↦ descending(%s))" (typed (go ty) ty) (if_used x [ key ]) key);
             (fun () ->
@@ -233,7 +240,7 @@ let rec make scope functions depth ty =
           ]
       | Opt t ->
           (fun () -> Printf.sprintf "Some(%s)" (go t))
-          :: (if t = Lev || t = Siz then [ (fun () -> Printf.sprintf "%s(%s)" (pick [ "min"; "max" ]) (typed (go (Arr t)) (Arr t))) ] else [])
+          :: (if has_order t then [ (fun () -> Printf.sprintf "%s(%s)" (pick [ "min"; "max" ]) (typed (go (Arr t)) (Arr t))) ] else [])
       | Lev ->
           [
             (fun () -> Printf.sprintf "%s.level" (typed (go Def) Def));
@@ -257,6 +264,24 @@ let rec make scope functions depth ty =
               let first = sub ((x, Num) :: scope) Siz and second = sub ((y, Lev) :: scope) Siz in
               Printf.sprintf "(match %s\n    Exact(%s, _) → %s\n    Deep(%s, _) → %s\n    _ → %s)" (typed (go Siz) Siz) (if_used x [ first ]) first (if_used y [ second ]) second
                 (go Siz));
+          ]
+      | Mon ->
+          [
+            (fun () -> Printf.sprintf "(%s %s %s)" (typed (go Mon) Mon) (pick [ "+"; "-" ]) (typed (go Mon) Mon));
+            (fun () -> Printf.sprintf "(%s × %s)" (typed (go Mon) Mon) (typed (go Num) Num));
+            (fun () -> Printf.sprintf "(%s × %s)" (typed (go Num) Num) (typed (go Mon) Mon));
+            (fun () -> Printf.sprintf "(-%s)" (typed (go Mon) Mon));
+            (fun () -> Printf.sprintf "sum(%s)" (typed (go (Arr Mon)) (Arr Mon)));
+            (fun () -> Printf.sprintf "Cents(%s)" (go Num));
+            (fun () -> let body = sub ((x, Num) :: scope) Mon in Printf.sprintf "(match %s\n    Cents(%s) → %s)" (typed (go Mon) Mon) (if_used x [ body ]) body);
+            (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "min"; "max"; "generic" ]) (typed (go Mon) Mon) (typed (go Mon) Mon));
+          ]
+      | Bag ->
+          [
+            (fun () -> Printf.sprintf "(%s + %s)" (typed (go Bag) Bag) (typed (go Bag) Bag));
+            (fun () -> Printf.sprintf "sum(%s)" (typed (go (Arr Bag)) (Arr Bag)));
+            (fun () -> Printf.sprintf "Bag(%s)" (go (Arr Num)));
+            (fun () -> let body = sub ((x, Arr Num) :: scope) Bag in Printf.sprintf "(match %s\n    Bag(%s) → %s)" (typed (go Bag) Bag) (if_used x [ body ]) body);
           ]
       | Pair (a, b) -> [ (fun () -> Printf.sprintf "(%s, %s)" (go a) (go b)) ]
       | Rec -> [ (fun () -> Printf.sprintf "⟨n: %s, t: %s⟩" (go Num) (go Str)); (fun () -> Printf.sprintf "⟨..%s, t: %s⟩" (typed (go Rec) Rec) (go Str)) ]
@@ -292,7 +317,7 @@ and again scope functions depth ty =
 
 (* A value says its type, where the place does not: by a function that only hands it on. *)
 and typed value ty =
-  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | Lev -> "lev" | Siz -> "siz" | Def -> "def" | _ -> "" in
+  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | Lev -> "lev" | Siz -> "siz" | Def -> "def" | Mon -> "mon" | Bag -> "bag" | _ -> "" in
   if what <> "" then Printf.sprintf "%s(%s)" what value
   else Printf.sprintf "((v: %s) ↦ v)(%s)" (name ty) value
 
@@ -308,6 +333,10 @@ let head =
   "type Item ← ⟨n: I64, t: String⟩\ntype Level ← Low as \"low\" < Middle < High as \"a, b\"\n\
    type Size ← Tiny as \"tiny\" < Exact(I64, String) < Deep(Level, (I64, Level)) < Huge\nlev(x: Level) → Level ← x\nsiz(x: Size) → Size ← x\n\
    type Flags ← ⟨names: Array String ← words(\"a b\"), level: Level ← Middle, size: Size ← Exact(limit, \"x\")⟩\ndef(x: Flags) → Flags ← x\nlimit ← 7\n\
+   type Money ← Cents(I64)\n  Cents(a) + Cents(b) ← Cents(a + b)\n  Cents(a) - Cents(b) ← Cents(a - b)\n  Cents(a) × (k: I64) ← Cents(a × k)\n\
+  \  (a: I64) × Cents(b) ← Cents(b - a)\n  -Cents(a) ← Cents(remainder(a, 7))\n  0 ← Cents(3)\n  Cents(a) < Cents(b) ← remainder(a, 10) < remainder(b, 10)\n  f\"{Cents(a)}\" ← f\"{a} ct\"\n\
+   type Bag ← Bag(Array I64)\n  Bag(a) + Bag(b) ← Bag([..a, ..b])\n  0 ← Bag([0])\n  Bag(a) < Bag(b) ← length(a) < length(b)\n  f\"{Bag(a)}\" ← f\"{length(a)}{a}\"\n\
+   mon(x: Money) → Money ← x\nbag(x: Bag) → Bag ← x\ngeneric(a: a, b: a) → a\n  where Ord a\n  ← if a ≤ b then b else a\n\
    num(x: I64) → I64 ← x\ndec(x: F64) → F64 ← x\nstr(x: String) → String ← x\n\
    boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n"
 

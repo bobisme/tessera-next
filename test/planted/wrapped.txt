@@ -1,0 +1,10 @@
+== a wrapped number is taken for an object
+src/lower.ml
+--   | _ -> ( match wrapped s ty with Some part -> kind_of s part | None -> C.Ref)
+++   | _ -> ( match wrapped s ty with Some part when kind_of s part = C.Ref -> C.Ref | _ -> C.Ref)
+
+== a type without end is looked through for ever, or as another one
+src/lower.ml
+-- if left > 1 && ends (left - 1) s part then Some part else None
+++ if left > 1 && not (ends (left - 1) s part) then Some part else None
+

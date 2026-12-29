@@ -1,0 +1,28 @@
+# Operators below a type that holds itself with larger and larger parameters (bn-3sd). Only in the evaluator: an array of them costs a second of
+# compiling, in Lower.can_hold_its_array.
+# Grow has no =, since that would never end. What stands below it does not look at the rest.
+type Grow a ← Stop | On(a, Grow (Array a))
+  (x: Grow a) < (y: Grow a) where Ord a ← match (x, y)
+    (Stop, On(_, _)) → true
+    (On(v, _), On(w, _)) → v < w
+    _ → false
+  (x: Grow a) + (y: Grow a) ← if x is Stop then y else x
+  (x: Grow a) - (y: Grow a) ← if y is Stop then x else Stop
+  (x: Grow a) × (y: Grow a) ← if x is Stop then x else y
+  0 ← Stop
+  1 ← Stop
+
+grow(n: I64) → Grow I64 ← On(n, On([n], Stop))
+head(x: Grow I64) → I64 ← match x
+  Stop → 0
+  On(n, _) → n
+largest(x: a, y: a) → a
+  where Ord a
+  ← if x < y then y else x
+twice(x: a) → a
+  where Num a
+  ← x + x - 0
+
+test "a type that grows"
+  assert map(sort([grow(3), Stop, grow(1)]), head) = [0, 1, 3] ∧ grow(1) < grow(2) ∧ ¬(grow(1) > grow(1)) ∧ (grow(1), 2) > (grow(1), 1)
+  assert head(sum([Stop, grow(4), grow(5)])) = 4 ∧ head(largest(grow(1), grow(2))) = 2 ∧ head(twice(grow(7))) = 7

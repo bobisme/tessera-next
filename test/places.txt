@@ -199,3 +199,60 @@ use1(name: String) → String ← stars(make(name))
 -- > 0 >> > 1
 Mark.stars requires length(m.name) > 1 now. These use it, and no test that passed reaches them:
   6 use1
+
+== an operator requires more of its callers
+type Money ← Cents(I64)
+  (k: I64) × Cents(a) ← Cents(plus(a, k))
+plus(a: I64, k: I64) → I64
+  requires a > 0
+  ← a + k
+-- a > 0 >> a > 1
+plus requires a > 1 now. These use it, and no test that passed reaches them:
+  2 Money.×
+
+== a test reaches an operator through sum
+type Money ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(plus(a, b))
+  0 ← Cents(0)
+plus(a: I64, b: I64) → I64
+  requires a ≥ 0
+  ← a + b
+test "a"
+  assert sum([Cents(1), Cents(2)]) = Cents(3)
+-- a ≥ 0 >> a ≥ -1
+
+== a test reaches < in a tuple through sort, and - through a function of the program, but not +
+type Money ← Cents(I64)
+  Cents(a) < Cents(b) ← less(a, b)
+  Cents(a) + Cents(b) ← if less(a, b) then Cents(a) else Cents(b)
+  Cents(a) - Cents(b) ← if less(a, b) then Cents(a) else Cents(b)
+  Cents(a) × Cents(b) ← Cents(a × b)
+  0 ← Cents(0)
+  1 ← Cents(1)
+  f"{Cents(a)}" ← if less(a, 0) then "-" else "+"
+less(a: I64, b: I64) → Bool
+  requires a > -9
+  ← a < b
+minus(x: a, y: a) → a
+  where Num a
+  ← x - y
+test "a"
+  assert length(sort([2, 1])) = 2 ∧ length(sort([(1, Cents(1)), (1, Cents(2))])) = 2 ∧ minus(Cents(1), Cents(2)) = Cents(1)
+-- a > -9 >> a > -8
+less requires a > -8 now. These use it, and no test that passed reaches them:
+  3 Money.+, 8 f"{Money}"
+
+== the way to what is used ends, also through types that grow in two ways
+type M ← M(I64)
+  f"{M(k)}" ← f"m{plus(k)}"
+plus(k: I64) → I64
+  requires k > 0
+  ← k
+type G a ← E | G(G (Array a), G (Option a))
+f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)
+s(x: G I64) → String ← f"{x}"
+test "a"
+  assert f(1, 2) = 0 ∧ s(E) = "E"
+-- k > 0 >> k > 1
+plus requires k > 1 now. These use it, and no test that passed reaches them:
+  2 f"{M}"

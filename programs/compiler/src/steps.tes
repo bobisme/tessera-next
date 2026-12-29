@@ -77,6 +77,11 @@ step(run: Run, line: String) → Run ←
     ["case", name, parts, ..word] → extend(run, old ↦
       cases ← if old.shape is Cases(cases) then cases else []
       ⟨..old, shape: Cases([..cases, (name, of(parts))]), words: [..old.words, ..map(word, one ↦ (length(cases), one))]⟩)
+    ["own", sign, asked] →
+      one(word: String) → (String, I64) ←
+        (group, i) ← must(cut(word, ":"))
+        (group, must(I64.parse(i)))
+      extend(run, old ↦ ⟨..old, own: [..old.own, (sign, map(words(asked), one))]⟩)
     ["given", group, name] → ⟨..run, scope: ⟨..scope, given: [..scope.given, (group, name)]⟩⟩
     ["returns", ty] → ⟨..run, now: ⟨..run.now, returns: first(of(ty))⟩⟩
 

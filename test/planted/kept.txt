@@ -15,13 +15,13 @@ src/files.ml
 
 == a function toJson without pub does not count for other files
 src/kept.ml
---(pub || is_open || Scope.is_json (snd (split_name name)))
+--(pub || is_open || Scope.counts_everywhere (snd (split_name name)))
 ++(pub || is_open || name = "")
 
 == a constant without a type does not count for other files
 src/kept.ml
---(pub || is_open || Scope.is_json (snd (split_name name)))
-++(pub || (is_open && false) || Scope.is_json (snd (split_name name)))
+--(pub || is_open || Scope.counts_everywhere (snd (split_name name)))
+++(pub || (is_open && false) || Scope.counts_everywhere (snd (split_name name)))
 
 == another compiler uses what is kept
 src/files.ml

@@ -243,6 +243,12 @@ let one_change =
     ("fromJson without pub", "side", "markFrom", "fromJson", "side main", false);
     ("what a toJson says", "middle", "\"\\\\\"failed", "\"\\\\\"broken", "middle", true);
     ("a toJson less", "middle", "toJson(why", "asJson(why", "middle far main", true);
+    ("a look in a text", "side", "  size(coin", "  f\"{coin}\" ← \"a coin\"\n  size(coin", "side main", true);
+    ("what a look in a text says", "side", "\"mark {m.n}\"$", "\"{m.n}\"", "side", true);
+    ("an operator", "side", "  size(coin", "  (a: Coin) + (b: Coin) ← a\n  size(coin", "side main", true);
+    ("an operator that others use", "base", "  (a: Money) \\+ (b: Money) ← .*\n", "", "base side middle far main", false);
+    ("what an operator does", "base", "a.cents \\+ b.cents", "b.cents + a.cents", "base", true);
+    ("an order that others use", "side", "  (a: Mark) < (b: Mark) .*\n", "", "side main", false);
     ("one more below a type, without pub", "side", "  size(coin", "  more(coin: Coin) → I64 ← 1\n  size(coin", "side", true);
     ("one more below a type, with pub", "side", "  size(coin", "  pub more(coin: Coin) → I64 ← 1\n  size(coin", "side main", true);
     ("one less, also through others", "base", "pub euros(", "euros(", "base side middle far main", false);

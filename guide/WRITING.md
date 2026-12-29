@@ -646,12 +646,22 @@ pub opaque type Money ← Cents(I64)
 - `sum(prices) × 3`, `sort(prices)`, `max(prices)` and `f"{price}"` then work for `Money`. `sum` needs `+` and `0`.
 - `a < b` gives `>`, `≤`, `≥`, `sort`, `min`, `max` and `descending` as well. `=` compares all parts and cannot be changed; for a `Dict` and a `Set` the order does not count.
   The other side of an operator may have another type, as in `× (k: I64)`; `3 × price` needs a line of its own.
+- One line for each sign and type, for every value of the type: `Point(x, y) + Point(v, w) where Num a ← Point(x + v, y + w)`. If the result is of another type, that stands in front of the `←`:
+  `Cents(a) ÷ Cents(b) → F64 ← a ÷ b`. `0` and `1` stand for the numbers in generic code and in `sum`; a program writes `Cents(0)` all the same.
+  With `+ - ×`, `0` and `1`, all for two of the type, it is a `Num`.
+- If neither of two values is smaller, `sort` leaves them in their order, and `≤` holds both ways although they may not be `=`. A `<` that is no proper order gives some order, but loses nothing.
+  A type whose cases stand with `<` between them has its order already and gets no other one.
 - For a record, name the two sides: `(a: Goods) + (b: Goods) ← ⟨pieces: a.pieces + b.pieces, cents: a.cents + b.cents⟩`.
 - Arrays work item by item: `prices × 2`.
+- A type with one case around one value, such as `Cents(I64)`, takes no memory of its own, and `sort` and `sum` are about as fast as for plain numbers.
 - `cents(price)` and `Money.cents(price)` are the same call. `Money.ofCents(250)` needs the full name, since its first argument is no `Money`.
   Two types can have a function of the same name: the type of the first argument says which one is meant. If it is not known there, write the full name.
   A call means one function or is refused: what stands in the first column or behind `use` cannot have this name if it takes such a value too, also a constant that holds a function. `min`, `max`, `compare`, `descending` and `debug` take every type, so no function that takes a value of its type first is called so.
 - Another file calls `cents(price)` for any `Money` that it has, without a `use` for it, if `cents` is `pub`. The full name needs the type: `Money.cents` or `report.Money.cents`.
+- `f"{price}"` gives `2.50` wherever a `Money` becomes a text: also inside of others, as in `[2.50, 3.00]` and `Some(2.50)`, in a failed test and in the message of a
+  broken `requires`. In the look stands one value, as a pattern or with a name: `f"{goods}" ← f"{goods.pieces} pieces"`. JSON, `State.parse` and `as "word"` have nothing to do with it.
+  An opaque type without a look shows only its name in other files: `Money(…)`. It is the file with the f-string that counts.
+- The look, operators and `0` have no `pub`: they count wherever a value of the type is.
 - What stands below a type is further in, all in the same column. Rows for a test: `test Money.cents`. Below a second name, as in `type Names ← Array String`, nothing can stand.
 - Amounts, units and identifiers that must not be mixed up deserve such a type.
 - `pub type` offers a type with its fields and cases. `opaque` hides the inside from other files: the case `Cents` here, or the fields of `pub opaque type Token ← ⟨...⟩`. `=` and `f"{price}"` work there all the same, JSON only with a `toJson` below the type. A property there cannot draw one; it draws what `ofCents` takes. An opaque type says what its

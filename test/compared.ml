@@ -52,6 +52,15 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   git [ "commit"; "-qam"; "b" ];
   compare "no function differs that was there before\n(code 0)";
   compare ~since:[ "HEAD~1" ] differs;
+  (* An opaque type shows no more in the file of a function than an f-string there would. *)
+  let about n = write "main.tes" (Printf.sprintf "use self.prices\nmain(n: I64) → String ← f\"{about(prices.of(n))}\"\nabout(m: prices.Money) → Bool ← m = prices.of(%d)\n" n) in
+  write "prices.tes" "pub opaque type Money ← Cents(I64)\npub of(n: I64) → Money ← Cents(n)\n";
+  about 5;
+  git [ "add"; "." ];
+  git [ "commit"; "-qm"; "opaque" ];
+  about 6;
+  compare "about gives something else for 2 of 192 inputs:\n  about(Money(…)) was true, is false\n  so do its callers: main\n(code 0)";
+  write "main.tes" "use self.prices\nmain(n: I64) → String ← f\"{prices.price(n)}\"\n";
   write "prices.tes" "pub price(n: I64) → I64 ← n +\n";
   git [ "commit"; "-qam"; "c" ];
   write "prices.tes" (price 6);

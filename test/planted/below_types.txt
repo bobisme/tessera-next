@@ -41,7 +41,7 @@ src/typed.ml
 == what stands below a second name belongs to nothing
 src/parser.ml
 --            | Alias { name; _ } -> (one, `Second name)
-++            | Alias { name; _ } -> (one, `Type (name, 0))
+++            | Alias { name; _ } -> (one, `Type ((name, []), 0))
 
 == a default has the name of a function
 src/types.ml

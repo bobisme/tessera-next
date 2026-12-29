@@ -1,0 +1,63 @@
+== more than the value
+type Money ← Cents(I64)
+  f"{Cents(n)} ct" ← f"{n}"
+-- 2:3: in front of the ← stands one value alone, as in f"{value}" ← …, and behind it the whole text
+
+== with pub
+type Money ← Cents(I64)
+  pub f"{Cents(n)}" ← f"{n}"
+-- 2:7: without pub: other files find this by the type
+
+== twice
+type Money ← Cents(I64)
+  f"{Cents(n)}" ← f"{n}"
+  f"{m}" ← "money"
+-- 3:3: Money has a look in a text already
+
+== of another type
+type Mark ← Mark(I64)
+type Money ← Cents(I64)
+  f"{(m: Mark)}" ← "mark"
+-- 3:3: here stands a value of type Money, and not of another type
+
+== only some of them
+type Pair a ← Pair(a, a)
+  f"{(p: Pair I64)}" ← "numbers"
+-- 2:3: this is for every Pair, not only for Pair I64
+
+== no text
+type Money ← Cents(I64)
+  f"{Cents(n)}" ← n
+-- 2:19: expected String, got I64
+
+== not all cases
+type Money ← Cents(I64) | Nothing
+  f"{Cents(n)}" ← f"{n}"
+-- 2:6: this does not cover every case, such as Nothing
+
+== without end
+type Money ← Cents(I64)
+  f"{m}" ← f"{m} €"
+-- 2:15: this is the look in a text that is being made here, so it would never end; take the value apart
+
+== an effect
+use std.io
+type Money ← Cents(I64)
+  f"{m}" ← if io.print("a") = Ok(()) then "a" else "b"
+-- 3:15: io.print uses stdout, but what stands below a type without a name, such as its look in a text, has no effects
+
+== two values
+type Money ← Cents(I64)
+  f"{(a: Money, b: Money)}" ← "a"
+-- 2:6: in these brackets stands one value with its type, as in (k: I64)
+
+== of a second name
+type Names ← Array String
+  f"{names}" ← "names"
+-- 2:3: Names is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type Names ← Names(…)
+
+== the case of another type
+type Mark ← Mark(I64)
+type Money ← Cents(I64)
+  f"{Mark(m)}" ← "mark"
+-- 3:6: expected Money, got Mark

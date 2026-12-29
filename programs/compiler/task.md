@@ -71,6 +71,7 @@ spaces. Types have numbers from 0, in the order in which they are made. Steps th
 | `con NAME PARTS`, `tuple PARTS`, `fun PARAMS RESULT`, `var NAME`, `fresh` | makes a type of others; `fresh`: an unknown one |
 | `put TYPE NAMES PARTS` | makes this type with others in the place of its parameters |
 | `type NAME PARAMS MARKS`, then `field NAME TYPE [default]` or `case NAME PARTS [WORD]` | declares a type. MARKS: `ordered`, `opaque`, `library` |
+| `own SIGN ASKED` | below the last type stands `+ - × < 0` or `1`, and asks this of its parameters: `Ord:0 Num:1` |
 | `given GROUP NAME`, `returns [TYPE]` | what the signature says; what the function around it returns |
 | `unify A B` | makes both equal: `good` or `no`. What was learned before a `no` stays |
 | `attempt`, then `keep` or `back` | `back`: as if nothing since `attempt` had been done, types and `returns` included |

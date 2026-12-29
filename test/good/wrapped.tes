@@ -1,0 +1,58 @@
+# A type with one case around one value is that value in the machine (bn-3sd). Here with values of all sorts, wherever values go.
+type Meters ← Meters(F64)
+type Name ← Name(String)
+type Outer ← Outer(Name)
+type Twice ← Twice(Outer)
+type Tree ← Tree(Array Tree)
+type Pair ← Pair(I64, String)
+type Lone ← | Lone
+type Box a ← Box(a)
+type Later ← Later(I64 → I64)
+type Never ← Never(Never)
+type Letter ← Letter(Rune)
+type Yes ← Yes(Bool)
+
+inside(Twice(Outer(Name(text))): Twice) → String ← text
+depth(Tree(all): Tree) → I64 ← 1 + fold(map(all, depth), 0, max)
+unbox(Box(x): Box a) → a ← x
+rebox(box: Box a, f: a → b) → Box b ← match box
+  Box(x) → Box(f(x))
+nobody(all: Array Never) → I64 ← length(all)
+found(text: String) → Result Name String ← if text = "" then Err("empty") else Ok(Name(text))
+both(text: String) → Result (Box Name) String ←
+  name ← found(text)?
+  Ok(Box(name))
+
+one ← Twice(Outer(Name("a")))
+tree ← Tree([Tree([]), Tree([Tree([])])])
+
+test "texts"
+  assert f"{one}" = "Twice(Outer(Name(\"a\")))" ∧ f"{[Meters(1.5)]}" = "[Meters(1.5)]" ∧ f"{tree}" = "Tree([Tree([]), Tree([Tree([])])])"
+  assert f"{(Letter('x'), Yes(true), Lone, Pair(1, "b"), Box(Box(())))}" = "(Letter('x'), Yes(true), Lone, Pair(1, \"b\"), Box(Box(())))"
+  assert nobody([]) = 0
+
+test "patterns and equality"
+  assert inside(one) = "a" ∧ depth(tree) = 3 ∧ unbox(rebox(Box(3), n ↦ f"{n}!")) = "3!" ∧ unbox(unbox(Box(Box(0.5)))) = 0.5
+  assert Meters(0.5) = Meters(0.5) ∧ Meters(0.5) ≠ Meters(1.0) ∧ tree = Tree([Tree([]), Tree([Tree([])])]) ∧ Lone = Lone ∧ Yes(true) ≠ Yes(false)
+  assert (match Box(4)
+    Box(3) → "three"
+    Box(4 | 5) → "more"
+    Box(_) → "other") = "more"
+  assert Box(Some(3)) is Box(Some(_)) ∧ [Name("a"), Name("b")] is [Name("a"), ..]
+
+test "in arrays, functions, keys and results"
+  names ← [Name("b"), Name("a"), Name("b")]
+  assert distinct(names) = [Name("b"), Name("a")] ∧ Dict.from([(Meters2(1), "x"), (Meters2(2), "y")])[Meters2(2)] = Some("y")
+  assert map(["a"], Name) = [Name("a")] ∧ both("a") = Ok(Box(Name("a"))) ∧ both("") = Err("empty")
+  Later(f) ← Later(n ↦ n + length(names))
+  assert f(1) = 4 ∧ [..names, Name("c")][3] = Name("c") ∧ length(names) = 3
+  assert sortBy([3, 1, 2], n ↦ descending(n)) = [3, 2, 1] ∧ max((descending(1), 5), (descending(2), 0)) = (descending(1), 5)
+
+type Meters2 ← Meters2(I64)
+
+test "JSON stays"
+  assert (Array Name).fromJson(toJson([Name("a")])) = Ok([Name("a")]) ∧ (Box Meters).fromJson(toJson(Box(Meters(0.5)))) = Ok(Box(Meters(0.5)))
+
+property "random ones"
+  for name: Box Name, far: Meters
+    assert Box(unbox(name)) = name ∧ [far][0] = far

@@ -163,9 +163,10 @@ type declared = {
   words : (int * string) list; (* the number of a case and its word: OnHold as "on-hold" *)
   defaults : string list; (* the fields that have one *)
   opaque : bool; (* other files do not see what is in it *)
+  own : (string * (string * int) list) list; (* + - × < 0 1 below it, for two of it; and the groups that they ask of its parameters: Ord for the first *)
 }
 
-let declared params shape = { params; shape; ordered = false; words = []; defaults = []; opaque = false }
+let declared params shape = { params; shape; ordered = false; words = []; defaults = []; opaque = false; own = [] }
 type table = (string, declared) Hashtbl.t
 
 let shape (table : table) name arguments =
@@ -198,6 +199,8 @@ let word_of table type_name tag case = match List.assoc_opt tag (words table typ
 let field_text name =
   if Lexer.is_lower name.[0] && String.for_all Lexer.is_name name && not (List.mem name Lexer.reserved) then name else Syntax.quoted name
 
+let own_operation (table : table) name sign = match Hashtbl.find_opt table name with Some d -> List.assoc_opt sign d.own | None -> None
+
 (* A type can contain itself with larger and larger parameters. This ends the way through it: too far in, or too large. *)
 let has_end depth ty =
   let rec left n ty =
@@ -206,12 +209,44 @@ let has_end depth ty =
   in
   depth < 100 && left 1000 ty > 0
 
-(* Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... *)
+(* Whether a function that is looked at for each set of types gets larger ones for ever: they are nested very deep, or already deep for very many
+   sets, as with f([x]) and f(Some(x)) in f. `deep` counts these for each function. Wide types say nothing. Ask once for each set. *)
+let grows deep id types =
+  let parts_of ty = match look ty with Con (_, parts) | Tuple parts -> parts | Fun (params, result) -> result :: params | Var _ | Unknown _ -> [] in
+  let rec over n ty = n <= 0 || List.exists (over (n - 1)) (parts_of ty) in
+  let rec left n ty = if n <= 0 then n else List.fold_left left (n - 1) (parts_of ty) in
+  List.exists (over 10) types
+  &&
+  let count = 1 + Option.value ~default:0 (Hashtbl.find_opt deep id) in
+  Hashtbl.replace deep id count;
+  count > 200 || List.exists (fun ty -> over 40 ty || left 20_000 ty <= 0) types
+
+(* Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0. *)
 let belongs table given group ty =
-  (* Each type once: if one does not belong, the answer is known. So a type that contains itself is no problem, nor one that is in many others. *)
+  (* Each type once for each group: if one does not belong, the answer is known. So a type that contains itself is no problem, nor one that is in
+     many others. All ways share this, also those through what an operator below a type asks of its parameters: they can lead back. *)
   let seen = ref [] in
-  let once depth ty inside = List.mem ty !seen || (has_end depth ty && (seen := ty :: !seen; inside (depth + 1))) in
-  let rec comparable depth ty ~key =
+  let once group depth ty inside = List.mem (group, ty) !seen || (has_end depth ty && (seen := (group, ty) :: !seen; inside (depth + 1))) in
+  let rec belongs depth group ty =
+    match (group, look ty) with
+    | "Eq", ty -> comparable depth ty ~key:false
+    | "Key", ty -> comparable depth ty ~key:true
+    | "Sum", Var name when List.mem ("Num", name) given -> true
+    | _, Var name -> List.mem (group, name) given
+    | _, Unknown _ -> true
+    | ("Num" | "Sum"), Con (("I64" | "F64"), _) -> true
+    | "Num", ty -> has group depth ty [ "+"; "-"; "×"; "0"; "1" ]
+    | "Sum", ty -> has group depth ty [ "+"; "0" ]
+    | "Ord", ty -> ordered depth ty
+    | _ -> false
+  (* All these stand below the type, and its parameters are what they ask for. *)
+  and has group depth ty signs =
+    match ty with
+    | Con (name, parts) ->
+        let own = List.filter_map (own_operation table name) signs in
+        List.length own = List.length signs && once group depth ty (fun depth -> List.for_all (fun (group, i) -> belongs depth group (List.nth parts i)) (List.concat own))
+    | _ -> false
+  and comparable depth ty ~key =
     let each depth = List.for_all (comparable depth ~key) in
     match look ty with
     | Fun _ -> false
@@ -223,25 +258,18 @@ let belongs table given group ty =
     | Con ("Set", parts) -> each depth parts
     | Con ("Dict", parts) -> (not key) && each depth parts
     | Con (name, parts) as ty ->
-        once depth ty (fun depth ->
+        once (if key then "Key" else "Eq") depth ty (fun depth ->
             each depth parts
             && match shape table name parts with Basic -> true | Record fields -> each depth (List.map snd fields) | Cases cases -> each depth (List.concat_map snd cases))
-  in
-  (* Of a type whose cases have an order, all that they hold has one. *)
-  let rec ordered depth ty =
+  (* Of a type whose cases have an order, all that they hold has one. A type with a < below it has no such cases. *)
+  and ordered depth ty =
     match look ty with
     | Con (("I64" | "F64" | "String" | "Rune" | "date.Date"), _) | Unknown _ -> true
     | Var name -> List.mem ("Ord", name) given
     | Con ("Descending", parts) | Tuple parts -> List.for_all (ordered depth) parts
+    | Con (name, _) as ty when own_operation table name "<" <> None -> has "Ord" depth ty [ "<" ]
     | Con (name, parts) as ty when has_order table name ->
-        once depth ty (fun depth -> match shape table name parts with Cases cases -> List.for_all (ordered depth) (List.concat_map snd cases) | _ -> false)
+        once "Ord" depth ty (fun depth -> match shape table name parts with Cases cases -> List.for_all (ordered depth) (List.concat_map snd cases) | _ -> false)
     | _ -> false
   in
-  match (group, look ty) with
-  | "Eq", _ -> comparable 0 ty ~key:false
-  | "Key", _ -> comparable 0 ty ~key:true
-  | _, Var name -> List.mem (group, name) given
-  | _, Unknown _ -> true
-  | "Num", Con (("I64" | "F64"), _) -> true
-  | "Ord", ty -> ordered 0 ty
-  | _ -> false
+  belongs 0 group ty

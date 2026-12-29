@@ -50,8 +50,8 @@ src/compare.ml
 
 == nobody says that no input gets to the change
 src/compare.ml
---     arrives = Hashtbl.length watched = 0 || Hashtbl.length seen > 0;
-++     arrives = Hashtbl.length watched = 0 || Hashtbl.length seen >= 0;
+--     arrives = Marks.length watched = 0 || Marks.length seen > 0;
+++     arrives = Marks.length watched = 0 || Marks.length seen >= 0;
 
 == only a branch on a changed line counts, not one below a changed condition
 src/compare.ml

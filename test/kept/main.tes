@@ -48,4 +48,4 @@ test "functions below types of other files"
   assert euros(items[0].price) = 0 ∧ euros(base.Money.ofEuros(2)) = 2
 
 # In a text, since Promises works out a comparison and would look at side.tes for it. The test of a constant there needs to be the only reason.
-others(one: side.Mark, coins: Array side.Coin) → String ← f"{next(one)} {map(coins, half)}"
+others(one: side.Mark, coins: Array side.Coin) → String ← f"{next(one)} {map(coins, half)} {one < next(one)}"

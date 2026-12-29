@@ -25,7 +25,22 @@ let words = ref []
 let loaded = ref ""
 let reason = ref ""
 
-module Names = Map.Make (String)
+(* The names in a function, the last one first. There are few, so a list is quicker than a table. *)
+module Names = struct
+  type 'a t = (string * 'a) list
+
+  let empty = []
+  let add name value names = (name, value) :: names
+  let rec find name = function (other, value) :: rest -> if String.equal name other then value else find name rest | [] -> raise Not_found
+end
+
+(* Without the compare that works for all types, which costs more than the rest of a call. *)
+module Known = Hashtbl.Make (struct
+  type t = string
+
+  let equal = String.equal
+  let hash (name : string) = Hashtbl.hash name
+end)
 
 type env = { program : program; vars : (string * ty) list; locals : value Names.t }
 
@@ -88,14 +103,17 @@ let pairs = function
   | _ -> failwith "expected a Dict"
 
 (* `func`, which stands further down. *)
-let run_function : (program -> string -> value list -> value) ref = ref (fun _ _ _ -> failwith "run_function")
+let run_function : (program -> string -> ty list -> value list -> value) ref = ref (fun _ _ _ _ -> failwith "run_function")
 
-(* `sorted`: the items of a Set in an order that does not depend on how it was made, for its hash. *)
-let rec show ?(sorted = false) program ty value =
-  let show = show ~sorted in
+(* `from`: see hides_text. `sorted`: for a hash. The items of a Set in an order that does not depend on how it was made, and no texts of the
+   program's own, since two that are = could have different ones. *)
+let rec show ?(sorted = false) ?from program ty value =
+  let show = show ~sorted ?from in
   match (parts_of program ty, value) with
-  | _ when own_text program ty <> None -> (
-      match !run_function program (Option.get (own_text program ty)) [ value ] with S text -> text | _ -> failwith "shown")
+  | _ when hides_text program from ty -> hidden_text ty
+  | _ when own_text program ty <> None && not sorted -> (
+      let id, types = Option.get (own_text program ty) in
+      match !run_function program id types [ value ] with S text -> text | _ -> failwith "shown")
   | `Basic "Bool", I n -> if n = 0L then "false" else "true"
   | `Basic "Rune", I n -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int n))
   | `Basic "Unit", _ -> "()"
@@ -124,19 +142,23 @@ let rec show ?(sorted = false) program ty value =
   | _ -> failwith "show"
 
 (* As in f"{value}": a text or a character as it is. *)
-let rec top_text program ty value =
+let rec top_text ?from program ty value =
   match (look ty, parts_of program ty, value) with
   | _, _, S s -> s
   | Con ("Rune", _), _, I r -> Syntax.utf8 (Int64.to_int r)
-  | _, `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> top_text program (List.hd (snd (List.nth cases tag))) one
-  | _ -> show program ty value
+  | _, `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> top_text ?from program (List.hd (snd (List.nth cases tag))) one
+  | _ -> show ?from program ty value
 
 let rec equal program ty a b =
+  match (a, b) with
+  | I a, I b -> Int64.equal a b
+  | F a, F b -> a = b
+  | S a, S b -> String.equal a b
+  | _ -> equal_parts program ty a b
+
+and equal_parts program ty a b =
   let all types a b = List.for_all2 (fun ty (a, b) -> equal program ty a b) types (List.combine a b) in
   match (parts_of program ty, a, b) with
-  | _, I a, I b -> a = b
-  | _, F a, F b -> a = b
-  | _, S a, S b -> a = b
   | `Dict (k, v), a, b ->
       let a = pairs a and b = pairs b in
       let there (key, value) = List.exists (fun (other, found) -> equal program k key other && equal program v value found) b in
@@ -146,7 +168,17 @@ let rec equal program ty a b =
   | `Cases (_, cases), C (i, a), C (j, b) -> i = j && all (snd (List.nth cases i)) a b
   | _ -> failwith "equal"
 
+(* The < below a type. Numbers go first, since loops compare them most of all. *)
+let own_order program ty value = match value with C _ | P _ -> own_function program ty "<" | _ -> None
+
 let rec order program ty a b =
+  match (a, b) with
+  | I a, I b -> Int64.compare a b
+  | F a, F b -> Float.compare a b
+  | S a, S b -> String.compare a b
+  | _ -> order_parts program ty a b
+
+and order_parts program ty a b =
   let rec all types a b =
     match (types, a, b) with
     | ty :: types, x :: a, y :: b ->
@@ -154,10 +186,12 @@ let rec order program ty a b =
         if found <> 0 then found else all types a b
     | _ -> 0
   in
+  let own = own_order program ty a in
   match (parts_of program ty, a, b) with
-  | _, I a, I b -> Int64.compare a b
-  | _, F a, F b -> compare a b
-  | _, S a, S b -> compare a b
+  | _ when own <> None ->
+      let id, types = Option.get own in
+      let less a b = !run_function program id types [ a; b ] = I 1L in
+      if less a b then -1 else if less b a then 1 else 0
   | `Cases ("Descending", [ (_, [ item ]) ]), C (_, [ a ]), C (_, [ b ]) -> order program item b a
   | `Product fields, P a, P b -> all (List.map snd fields) a b
   | `Cases (_, cases), C (i, a), C (j, b) -> if i = j then all (snd (List.nth cases i)) a b else Int.compare i j
@@ -193,22 +227,29 @@ and has_try = function
   | Match (a, arms) ->
       tries a || List.exists (fun (arm : arm) -> tries arm.body || Option.fold ~none:false ~some:tries arm.guard) arms
 
-(* The same for a function, looked up only once: calls are frequent. *)
-let known_tries : (string, bool) Hashtbl.t ref = ref (Hashtbl.create 64)
+(* A function as a call needs it, looked up only once for each: calls are frequent. `code`: its body behind what it validates. *)
+type ready = { f : func; code : expr option; early : bool (* a ? in it can end it *) }
 
-let constants : (string, value) Hashtbl.t ref = ref (Hashtbl.create 16)
+let known : ready Known.t ref = ref (Known.create 64)
+
+let constants : value Known.t ref = ref (Known.create 16)
 
 (* For compare.ml: each expression before it is worked out, and each call of a function with its name. *)
 let step : (expr -> unit) ref = ref ignore
 let called : (string -> value list -> unit) ref = ref (fun _ _ -> ())
 
-let returns_early id body =
-  match Hashtbl.find_opt !known_tries id with
-  | Some found -> found
-  | None ->
-      let found = tries body in
-      Hashtbl.replace !known_tries id found;
-      found
+let ready program id types =
+  match Known.find !known id with
+  | found -> found
+  | exception Not_found -> (
+      (* A function that is derived for these types has a name of its own, and stands below that. *)
+      let f = Derived.find program id types in
+      match Known.find !known f.id with
+      | found -> found
+      | exception Not_found ->
+          let found = { f; code = Option.map (whole f) f.body; early = Option.fold ~none:false ~some:tries f.body } in
+          Known.replace !known f.id found;
+          found)
 
 (* Goes on with `next` and the names of the pattern if it fits. If `next` gives None, the other alternatives are tried. *)
 let rec fits_and : 'a. value Names.t -> pattern -> value -> (value Names.t -> 'a option) -> 'a option =
@@ -245,31 +286,38 @@ let fits locals pattern value = fits_and locals pattern value Option.some
 let rec eval env e =
   !step e;
   match e.e with
-  | Int n -> if e.ty != i64 && look (substitute env.vars e.ty) = f64 then F (Int64.to_float n) else I n
+  | Int n -> (
+      if e.ty == i64 then I n
+      else
+        match look (substitute env.vars e.ty) with
+        | Con ("F64", _) -> F (Int64.to_float n)
+        | ty -> Option.value (own env.program ty (Int64.to_string n) []) ~default:(I n))
   | Float x -> F x
   | Text t -> S t
   | Rune r -> I (Int64.of_int r)
   | Bool b -> truth b
   | Unit -> I 0L
+  | Join [ piece ] -> eval env piece (* f"{f(x)}" is a call in the last place *)
   | Join pieces -> S (String.concat "" (List.map (fun e -> text (eval env e)) pieces))
-  | Show value -> S (top_text env.program (substitute env.vars value.ty) (eval env value))
+  | Show value when value.ty == string || look value.ty = string -> eval env value
+  | Show value -> S (top_text ~from:(file_of env.program e.pos) env.program (substitute env.vars value.ty) (eval env value))
   | Local name -> Names.find name env.locals
   | Global (id, types) ->
       (* A call has the same place as the name in it. *)
       let types = List.map (substitute env.vars) types in
-      let f = Hashtbl.find env.program.functions id in
-      if f.requires = [] then Func (func env.program id types)
+      let ({ f; _ } as found) = ready env.program id types in
+      if f.requires = [] then Func (call env.program found id types)
       else
         Func (fun arguments ->
             let own = inside env.program f types arguments in
             List.iter (fun c -> need own c (place env.program e.pos)) f.requires;
-            func env.program id types arguments)
+            call env.program found id types arguments)
   | Constant name -> (
-      match Hashtbl.find_opt !constants name with
+      match Known.find_opt !constants name with
       | Some value -> value
       | None ->
           let value = eval { env with vars = []; locals = Names.empty } (Hashtbl.find env.program.constants name) in
-          Hashtbl.replace !constants name value;
+          Known.replace !constants name value;
           value)
   | Case (tag, parts) -> C (tag, List.map (eval env) parts)
   | Product parts -> P (List.map (eval env) parts)
@@ -326,20 +374,42 @@ let rec eval env e =
       let b = eval env b in
       match (a, b) with
       | I a, I b -> I (arithmetic env.program e.pos op a b)
+      | (C _ | P _), _ -> Option.get (own env.program (substitute env.vars e.ty) (Syntax.operator op) [ a; b ])
       | a, b -> F (float_arithmetic env.program e.pos op (float a) (float b)))
-  | Compare (op, a, b) -> (
-      let ty = substitute env.vars a.ty in
-      let a = eval env a in
-      let b = eval env b in
-      let order () = order env.program ty a b in
-      match op with
-      | Eq -> truth (equal env.program ty a b)
-      | Ne -> truth (not (equal env.program ty a b))
-      | Lt -> truth (order () < 0)
-      | Le -> truth (order () <= 0)
-      | Gt -> truth (order () > 0)
-      | Ge -> truth (order () >= 0))
-  | Negative a -> ( match eval env a with I n -> I (arithmetic env.program e.pos Sub 0L n) | a -> F (-.float a))
+  | Compare (op, one, other) -> (
+      let a = eval env one in
+      let b = eval env other in
+      let found c = truth (match op with Eq -> c = 0 | Ne -> c <> 0 | Lt -> c < 0 | Le -> c <= 0 | Gt -> c > 0 | Ge -> c >= 0) in
+      match (a, b) with
+      | I a, I b -> found (Int64.compare a b)
+      (* As in `equal`: a NaN is not even equal to itself. *)
+      | F a, F b when op = Eq || op = Ne -> truth (a = b = (op = Eq))
+      | F a, F b -> found (Float.compare a b)
+      | S a, S b -> found (String.compare a b)
+      | _ -> (
+          let ty = substitute env.vars one.ty in
+          (* a > b is b < a, as in lower.ml: with a < that is no proper order inside of a tuple it is not the same as: not a ≤ b. *)
+          let order a b = order env.program ty a b in
+          let less a b = Option.get (own env.program ty "<" [ a; b ]) and has_own = own_order env.program ty a <> None in
+          let negate value = truth (value = I 0L) in
+          match op with
+          | Lt when has_own -> less a b
+          | Gt when has_own -> less b a
+          | Le when has_own -> negate (less b a)
+          | Ge when has_own -> negate (less a b)
+          | Eq -> truth (equal env.program ty a b)
+          | Ne -> truth (not (equal env.program ty a b))
+          | Lt -> truth (order a b < 0)
+          | Le -> truth (order a b <= 0)
+          | Gt -> truth (order b a < 0)
+          | Ge -> truth (order b a <= 0)))
+  | Negative a -> (
+      match eval env a with
+      | I n -> I (arithmetic env.program e.pos Sub 0L n)
+      | F x -> F (-.x)
+      | value -> (
+          let own = own env.program (substitute env.vars a.ty) in
+          match own Syntax.own_negative [ value ] with Some found -> found | None -> Option.get (own "-" [ Option.get (own "0" []); value ])))
   | ToFloat a -> F (Int64.to_float (int (eval env a)))
   | Try value -> ( match eval env value with C (0, [ value ]) -> value | bad -> raise (Return bad))
 
@@ -350,14 +420,15 @@ and holds env test =
   | If (a, b, { e = Bool false; _ }) -> Option.bind (holds env a) (fun env -> holds env b)
   | _ -> if int (eval env test) <> 0L then Some env else None
 
-and func program id types arguments =
+and func program id types arguments = call program (ready program id types) id types arguments
+
+and call program { f; code; early } id types arguments =
   !called id arguments;
-  let f = Derived.find program id types in
-  match f.body with
+  match code with
   | None -> primitive program f.at id types arguments
-  | Some body ->
+  | Some code ->
       let env = inside program f types arguments in
-      let run () = if returns_early id body then try eval env (whole f body) with Return value -> value else eval env (whole f body) in
+      let run () = if early then try eval env code with Return value -> value else eval env code in
       if f.ensures = [] then run ()
       else
         let value = run () in
@@ -367,6 +438,8 @@ and func program id types arguments =
         in
         List.iter one f.ensures;
         value
+
+and own program ty name arguments = Option.map (fun (id, types) -> func program id types arguments) (own_function program ty name)
 
 (* What the body and the conditions of a function see. *)
 and inside program f types arguments =
@@ -383,7 +456,7 @@ and need env (c : condition) at =
         | Con ("String", _), text -> (func env.program "String.length" [] [ text ], "characters")
         | _ -> (I 0L, "")
       in
-      name ^ " = " ^ text (func env.program "String.shortened" [] [ S (show env.program ty value); size; S what ])
+      name ^ " = " ^ text (func env.program "String.shortened" [] [ S (show ~from:(file_of env.program c.test.pos) env.program ty value); size; S what ])
     in
     stop "%s%s%s" at c.words (if c.shown = [] then "" else ", but " ^ String.concat ", " (List.map one c.shown))
 
@@ -406,6 +479,9 @@ and primitive program pos id types arguments =
   in
   match (id, arguments) with
   | ".compare", [ a; b ] -> I (Int64.of_int (compare (order program (List.hd types) a b) 0))
+  (* Not Hashtbl.hash: it lays the upper half over the lower one, so all multiples of 2^32 + 1 have the same, and n always that of -n - 1. *)
+  | ".hash", [ I n ] -> I (Int64.shift_right_logical (mix n) 34)
+  | ".hash", [ S text ] -> I (Int64.of_int (Hashtbl.hash text))
   | ".hash", [ value ] -> I (Int64.of_int (Hashtbl.hash (show ~sorted:true program (List.hd types) value)))
   | ".randomBelow", [ I limit ] -> I (random_below limit)
   | ".stop", [ S why ] -> stop "%s" why
@@ -456,7 +532,10 @@ and primitive program pos id types arguments =
       let high = Int64.add high carry in
       if high < -0x80000000L || high > 0x7FFFFFFFL then stop "the sum does not fit into 64 bits"
       else I (Int64.logor (Int64.shift_left high 32) low)
-  | "Array.sum", [ a ] -> func program "F64.sumOf" [] [ a ]
+  | "Array.sum", [ a ] when look (List.hd types) = f64 -> func program "F64.sumOf" [] [ a ]
+  | "Array.sum", [ A a ] ->
+      let own name values = Option.get (own program (List.hd types) name values) in
+      Array.fold_left (fun total item -> own "+" [ total; item ]) (own "0" []) a
   | "String.byteLength", [ S s ] -> I (Int64.of_int (String.length s))
   | "String.byteAt", [ S s; I i ] -> I (Int64.of_int (Char.code (part s i (Int64.succ i)).[0]))
   | "String.byteSlice", [ S s; I from; I until ] -> S (part s from until)
@@ -486,7 +565,7 @@ and primitive program pos id types arguments =
   | "Rune.text", [ I r ] -> S (Syntax.utf8 (Int64.to_int r))
   | _ -> failwith ("the evaluator has no " ^ id)
 
-let () = run_function := fun program id arguments -> func program id [] arguments
+let () = run_function := func
 
 (* ---- values for properties ---- *)
 
@@ -511,8 +590,8 @@ let rec random program ty =
 type outcome = { out : string; err : string; code : int }
 
 let run_main ?(arguments = []) program input =
-  Hashtbl.reset !constants;
-  Hashtbl.reset !known_tries;
+  Known.reset !constants;
+  Known.reset !known;
   Buffer.clear printed;
   words := arguments;
   let main = Hashtbl.find program.functions "main" in
@@ -524,7 +603,7 @@ let run_main ?(arguments = []) program input =
         if code < 1L || code > 125L then stop "cli.exit takes a code from 1 to 125, not %Ld" code;
         ended (line message) (Int64.to_int code)
     | _, `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> failed (List.hd (snd (List.nth cases tag))) one
-    | _ -> ended (line (top_text program ty value)) 1
+    | _ -> ended (line (top_text ~from:"" program ty value)) 1
   in
   try
     if arguments <> [] && not (List.mem "args" main.uses) then ended (Printf.sprintf "this program takes no words, but got %s\n" (Syntax.quoted (List.hd arguments))) 2
@@ -541,9 +620,9 @@ exception Failed of string list
 
 (* For each test its name, and why it failed: nothing if it passed. *)
 let test_results program =
-  Hashtbl.reset !constants;
-  Hashtbl.reset !known_tries;
-  let show ty value = show program ty value in
+  Known.reset !constants;
+  Known.reset !known;
+  let show pos ty value = show ~from:(file_of program pos) program ty value in
   let statement env = function
     | Bind (pattern, value) ->
         let value = eval env value in
@@ -554,7 +633,7 @@ let test_results program =
         | Compare (Eq, a, b) ->
             let left = eval env a in
             let right = eval env b in
-            if not (equal program a.ty left right) then failed (Printf.sprintf ": %s = %s" (show a.ty left) (show b.ty right))
+            if not (equal program a.ty left right) then failed (Printf.sprintf ": %s = %s" (show pos a.ty left) (show pos b.ty right))
         | _ -> if int (eval env test) = 0L then failed "");
         env
   in
@@ -564,9 +643,10 @@ let test_results program =
         let got = eval empty actual in
         let wanted = eval empty expected in
         if not (equal program actual.ty got wanted) then
-          raise (Failed [ Printf.sprintf "got %s, expected %s" (show actual.ty got) (show expected.ty wanted) ])
+          raise (Failed [ Printf.sprintf "got %s, expected %s" (show actual.pos actual.ty got) (show actual.pos expected.ty wanted) ])
     | Block { body; _ } -> ignore (List.fold_left statement empty body)
     | Property { draws; body; _ } ->
+        let show = match body with (Assert (_, pos) | Bind (_, { pos; _ })) :: _ -> show pos | [] -> show { Syntax.file = ""; line = 0; col = 0 } in
         for _ = 1 to 100 do
           let values = List.map (fun (name, own, ty) -> (name, own, ty, random program ty)) draws in
           let locals = List.fold_left (fun locals (_, own, _, value) -> Names.add own value locals) Names.empty values in

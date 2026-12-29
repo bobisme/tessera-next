@@ -2,6 +2,9 @@
 
 open Tessera
 
+(* As in bin/main.ml. All processes of the suite inherit it. *)
+let () = Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 400 }
+
 let failures = ref 0
 let passed = ref 0
 let complaints = Buffer.create 1000
@@ -50,7 +53,7 @@ let programs = ref 0
 let unchanged = ref 0
 let failure why = { outcomes = [ { Eval.out = ""; err = why; code = -1 } ]; key = None; ran = true }
 
-let job ?name ?(part = "") work compare =
+let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare =
   incr count;
   let base = Filename.concat folder (Printf.sprintf "%d-%d" (Unix.getpid ()) !count) in
   let file = base ^ ".answer" in
@@ -61,7 +64,7 @@ let job ?name ?(part = "") work compare =
       let answer = try work base with Build.Failed why -> failure why | e -> failure (Printexc.to_string e) in
       Out_channel.with_open_bin file (fun out -> Marshal.to_channel out ((answer, cost ()) : answer * float option) []);
       Unix._exit 0
-  | pid -> jobs := { pid; part = !Cost.now ^ part; name; file; compare } :: !jobs
+  | pid -> jobs := { pid; part = !Cost.now ^ part ^ (if Sys.getenv_opt "TESSERA_TEST_PARTS" = Some "files" then " " ^ about else ""); name; file; compare } :: !jobs
 
 let evaluated work = job (fun _ -> { outcomes = work (); key = None; ran = true })
 
@@ -73,7 +76,7 @@ let library = lazy (Results.library_for_keys (snd (Lazy.force Check.library)))
 (* What the evaluator says to a program, or said before. `inputs`: all that `work` depends on beside the program. *)
 let in_evaluator program ~inputs work =
   let library = Lazy.force library in
-  job ~part:", evaluator" (fun _ ->
+  job ~part:", evaluator" ~about:program.Typed.file (fun _ ->
       let key = Results.evaluator_key ~setup:evaluator ~library program ~inputs in
       match Results.find ~setup:evaluator key with
       | Some outcomes -> { outcomes; key = None; ran = false }
@@ -607,6 +610,29 @@ let refused () =
   ends "pub" "1:4: expected a definition, found the end";
   ends "type A ←" "1:9: expected the name of a case, found the end"
 
+(* What the checker lets pass, but no machine code can be made for. *)
+let without_end () =
+  let grows = "files/grows.tes" in
+  (match mistakes grows (Build.read_file grows) with
+  | Error found -> check grows ~got:found ~wanted:"a good program"
+  | Ok program -> tests_in_evaluator program (fun o -> check (grows ^ ", evaluator") ~got:(all show o) ~wanted:(all_good grows)));
+  let refused name text wanted =
+    let got = match mistakes "p.tes" text with Error found -> found | Ok program -> ( match Lower.tests program with _ -> "good" | exception Syntax.Mistake (pos, why) -> Printf.sprintf "%d: %s" pos.line why) in
+    check ("without an end: " ^ name) ~got ~wanted
+  in
+  let grow = "type Grow a ← Stop | On(a, Grow (a, a))\n" and words = "calls itself, or what leads back to it, with a larger type each time, and no code can be made for types without end" in
+  refused "a function" (grow ^ "depth(x: Grow a) → I64 ← match x\n  Stop → 0\n  On(_, rest) → 1 + depth(rest)\ntest \"a\"\n  assert depth(On(1, Stop)) = 1\n") ("2: depth " ^ words);
+  refused "an operator"
+    (grow ^ "  (x: Grow a) + (y: Grow a) ← match (x, y)\n    (On(a, v), On(_, w)) → On(a, v + w)\n    _ → Stop\n  0 ← Stop\ntest \"a\"\n  assert On(1, Stop) + Stop is Stop\n")
+    ("2: Grow.+ " ^ words);
+  refused "an order"
+    (grow ^ "  (x: Grow a) < (y: Grow a) where Ord a ← match (x, y)\n    (On(_, v), On(_, w)) → v < w\n    _ → false\ntest \"a\"\n  assert ¬(On(1, Stop) < Stop)\n")
+    ("2: Grow.< " ^ words);
+  refused "one step at a time" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
+  refused "in two ways" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
+  let ten x = "(" ^ String.concat ", " (List.init 10 (fun _ -> x)) ^ ")" in
+  refused "a wide type does not grow" (Printf.sprintf "wide(x: a) → %s ← %s\none(_: a) → I64 ← 1\ntest \"a\"\n  assert one(wide(wide(wide(1)))) = 1\n" (ten "a") (ten "x")) "good"
+
 let stops () =
   List.iter
     (fun (name, program, wanted) ->
@@ -804,6 +830,8 @@ let command () =
   let part work = apart (fun check -> work (check : Keys.check) (tessera check)) in
   Keys.with_cache @@ fun _ ->
   ignore (Build.setup ());
+  (* It is 7 MB, and each command asks for it. *)
+  ignore (Build.file_digest "../bin/main.exe");
   part (fun _ tessera ->
       let wrong = file "wrong.tes" in
       Build.write_file wrong "f(n: I64) → String ← n\n";
@@ -880,7 +908,7 @@ let () =
   side "more programs with words" more_programs_with_words;
   side "compiler in Tessera, with words" compiler_with_words;
   side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes" ]);
-  side "stops" stops;
+  side "stops" (fun () -> stops (); without_end ());
   side "other files with tests" (fun () ->
       good_file ~helpers:true "library.tes";
       good_file ~slow:true "long.tes";
@@ -892,7 +920,8 @@ let () =
       good_file "files/below.tes" ~others:[ "below_between.tes"; "below_money.tes" ];
       test_file "files/failing.tes" ~wanted:failing_files;
       good_file stock ~others:stock_others;
-      good_file tickets);
+      good_file tickets;
+      good_file "../programs/money/src/amounts.tes");
   side "programs with input" (fun () ->
       run_file "files/stops.tes" stops_cases;
       run_file "files/promises.tes" promises_cases;
@@ -909,6 +938,7 @@ let () =
       apart Take_notice.others;
       apart Keys.kept;
       busy ();
+      good_file ~slow:true "files/last_place.tes";
       large ();
       guide ());
   Cost.part "end";

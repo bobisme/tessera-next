@@ -159,9 +159,11 @@ pub belowId(typeName: String, name: String) → String ← f"{typeName}.{name}"
 pub type Shape ← Record(Array (String, Type)) | Cases(Array (String, Array Type)) | Basic
 
 ## ordered: its cases stand with < between them, the smallest first. words: the number of a case and its word, OnHold as "on-hold".
-## defaults: the fields that have one. opaque: other files do not see what is in it.
+## defaults: the fields that have one. opaque: other files do not see what is in it. own: + - × < 0 1 below it, for two of it, and the groups
+## that they ask of its parameters: Ord for the first.
 pub type Declared ← ⟨
-  params: Array String, shape: Shape, ordered: Bool ← false, words: Array (I64, String) ← [], defaults: Array String ← [], opaque: Bool ← false⟩
+  params: Array String, shape: Shape, ordered: Bool ← false, words: Array (I64, String) ← [], defaults: Array String ← [], opaque: Bool ← false,
+  own: Array (String, Array (String, I64)) ← []⟩
 
 pub type Table ← Table(Dict String Declared)
   ## With these types in the place of its parameters.
@@ -179,24 +181,46 @@ pub type Table ← Table(Dict String Declared)
   pub wordsOf(Table(all): Table, name: String) → Array (I64, String) ← getOr(map(all[name], d ↦ d.words), [])
   pub defaultsOf(Table(all): Table, name: String) → Array String ← getOr(map(all[name], d ↦ d.defaults), [])
 
+  ## What stands below this type for a sign, by what it asks of the parameters.
+  pub ownOperation(Table(all): Table, name: String, sign: String) → Option (Array (String, I64)) ← match all[name]
+    Some(d) → valueOf(sign, d.own)
+    None → None
+
   ## What stands in a text for a case of this type: its word, or its name.
   pub wordOf(table: Table, typeName: String, tag: I64, case: String) → String ←
     getOr(valueOf(tag, wordsOf(table, typeName)), caseText(case))
 
-  ## Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ...
+  ## Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0.
   pub belongs(table: Table, store: Store, given: Array (String, String), group: String, ty: Type) → Bool ←
-    match (group, look(store, ty))
-      ("Eq" | "Key", _) → isOk(comparable(table, store, given, group = "Key", 0, [], ty))
-      (_, Var(name)) → (group, name) ∈ given
-      (_, Unknown(_)) → true
-      ("Num", Con("I64" | "F64", _)) → true
-      ("Ord", _) → isOk(isOrdered(table, store, given, 0, [], ty))
-      _ → false
+    isOk(isIn(table, store, given, group, 0, [], ty))
 
-  ## Err: it does not belong. Else the types that were looked at so far: each once, since after one that does not belong the answer is known.
-  ## So a type that contains itself is no problem, nor one that is in many others.
-  comparable(table: Table, store: Store, given: Array (String, String), key: Bool, depth: I64, seen: Array Type, ty: Type) → Result (Array Type) Unit ←
-    each(next: I64, before: Array Type, parts: Array Type) → Result (Array Type) Unit ←
+  ## Err: it does not belong. Else the types that were looked at so far, each once for each group, since after one that does not belong the
+  ## answer is known. So a type that contains itself is no problem, nor one that is in many others. All ways hand this on, also those through
+  ## what an operator below a type asks of its parameters: they can lead back.
+  isIn(table: Table, store: Store, given: Array (String, String), group: String, depth: I64, seen: Seen, ty: Type) → Result Seen Unit ←
+    match (group, look(store, ty))
+      ("Eq" | "Key", _) → comparable(table, store, given, group = "Key", depth, seen, ty)
+      ("Sum", Var(name)) if ("Num", name) ∈ given → Ok(seen)
+      (_, Var(name)) → seenIf((group, name) ∈ given, seen)
+      (_, Unknown(_)) → Ok(seen)
+      ("Num" | "Sum", Con("I64" | "F64", _)) → Ok(seen)
+      ("Num", _) → hasAll(table, store, given, group, ["+", "-", "×", "0", "1"], depth, seen, ty)
+      ("Sum", _) → hasAll(table, store, given, group, ["+", "0"], depth, seen, ty)
+      ("Ord", _) → isOrdered(table, store, given, depth, seen, ty)
+      _ → Err(())
+
+  ## All these stand below the type, and its parameters are what they ask for.
+  hasAll(table: Table, store: Store, given: Array (String, String), group: String, signs: Array String, depth: I64, seen: Seen, ty: Type) → Result Seen Unit ←
+    match look(store, ty)
+      Con(name, parts) →
+        own ← filterMap(signs, sign ↦ ownOperation(table, name, sign))
+        if length(own) < length(signs) then Err(()) else if (group, ty) ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
+        else tryFold(flatMap(own, asked ↦ asked), [..seen, (group, ty)], (all, (wanted, i)) ↦ isIn(table, store, given, wanted, depth + 1, all, parts[i]))
+      _ → Err(())
+
+  comparable(table: Table, store: Store, given: Array (String, String), key: Bool, depth: I64, seen: Seen, ty: Type) → Result Seen Unit ←
+    itself ← (if key then "Key" else "Eq", ty)
+    each(next: I64, before: Seen, parts: Array Type) → Result Seen Unit ←
       tryFold(parts, before, (all, part) ↦ comparable(table, store, given, key, next, all, part))
     match look(store, ty)
       Fun(_, _) → Err(())
@@ -208,30 +232,34 @@ pub type Table ← Table(Dict String Declared)
       Con("Set", parts) → each(depth, seen, parts)
       Con("Dict", parts) → if key then Err(()) else each(depth, seen, parts)
       Con(name, parts) →
-        if ty ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
+        if itself ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
         else
-          inside ← each(depth + 1, [..seen, ty], parts)?
+          inside ← each(depth + 1, [..seen, itself], parts)?
           match shapeOf(table, store, name, parts)
             Basic → Ok(inside)
             Record(fields) → each(depth + 1, inside, map(fields, field ↦ field.1))
             Cases(cases) → each(depth + 1, inside, flatMap(cases, case ↦ case.1))
 
-  ## The same for an order. Of a type whose cases have one, all that they hold has one.
-  isOrdered(table: Table, store: Store, given: Array (String, String), depth: I64, seen: Array Type, ty: Type) → Result (Array Type) Unit ←
-    each(next: I64, before: Array Type, parts: Array Type) → Result (Array Type) Unit ←
+  ## Of a type whose cases have an order, all that they hold has one. A type with a < below it has no such cases.
+  isOrdered(table: Table, store: Store, given: Array (String, String), depth: I64, seen: Seen, ty: Type) → Result Seen Unit ←
+    each(next: I64, before: Seen, parts: Array Type) → Result Seen Unit ←
       tryFold(parts, before, (all, part) ↦ isOrdered(table, store, given, next, all, part))
     match look(store, ty)
       Con("I64" | "F64" | "String" | "Rune" | "date.Date", _) | Unknown(_) → Ok(seen)
       Var(name) → seenIf(("Ord", name) ∈ given, seen)
       Con("Descending", parts) | Tuple(parts) → each(depth, seen, parts)
+      Con(name, _) if isSome(ownOperation(table, name, "<")) → hasAll(table, store, given, "Ord", ["<"], depth, seen, ty)
       Con(name, parts) if hasOrder(table, name) →
-        if ty ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
+        if ("Ord", ty) ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
         else match shapeOf(table, store, name, parts)
-          Cases(cases) → each(depth + 1, [..seen, ty], flatMap(cases, case ↦ case.1))
+          Cases(cases) → each(depth + 1, [..seen, ("Ord", ty)], flatMap(cases, case ↦ case.1))
           Record(_) | Basic → Err(())
       Con(_, _) | Fun(_, _) → Err(())
 
-seenIf(good: Bool, seen: Array Type) → Result (Array Type) Unit ← if good then Ok(seen) else Err(())
+## A group, and a type that was asked about it.
+type Seen ← Array (String, Type)
+
+seenIf(good: Bool, seen: Seen) → Result Seen Unit ← if good then Ok(seen) else Err(())
 
 ## A type can contain itself with larger and larger parameters. This ends the way through it: too far in, or too large.
 pub hasEnd(store: Store, depth: I64, ty: Type) → Bool ←
@@ -299,6 +327,15 @@ test "groups"
   assert ¬belongs(table, empty, [], "Ord", of(bool))
   assert belongs(table, empty, [], "Eq", of(bool)) ∧ belongs(table, empty, [], "Eq", of(f64)) ∧ ¬belongs(table, empty, [], "Key", of(f64))
   assert belongs(table, empty, [("Key", "k")], "Eq", Var("k")) ∧ ¬belongs(table, empty, [("Eq", "k")], "Key", Var("k"))
+
+test "what stands below a type, and leads back to it"
+  # Tree a ← Leaf < Node(Own (Tree a)), and Grow a with Own (Grow (Array a)): the < of Own asks for the order of its parameter.
+  cases(inside: Type) → Declared ← ⟨params: ["a"], shape: Cases([("Leaf", []), ("Node", [Con("Own", [inside])])]), ordered: true, ..⟩
+  own: Declared ← ⟨params: ["a"], shape: Basic, own: [("<", [("Ord", 0)]), ("+", [("Num", 0)]), ("0", [])], ..⟩
+  table ← Table(Dict.from([("Own", own), ("Tree", cases(Con("Tree", [Var("a")]))), ("Grow", cases(Con("Grow", [array(Var("a"))])))]))
+  has(group: String, name: String, inside: Type) → Bool ← belongs(table, empty, [], group, Con(name, [inside]))
+  assert has("Ord", "Tree", i64) ∧ ¬has("Ord", "Grow", i64) ∧ has("Ord", "Own", i64) ∧ ¬has("Ord", "Own", bool)
+  assert has("Sum", "Own", i64) ∧ ¬has("Sum", "Own", string) ∧ ¬has("Num", "Own", i64)
 
 test "the result of a function is made equal behind its parameters"
   (found, store) ← unknowns(2)

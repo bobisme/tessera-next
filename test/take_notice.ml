@@ -64,6 +64,13 @@ let others check =
   let code = "base(n: I64) → I64 ← n + n\nuser(n: I64) → I64 ← base(n)\n" in
   let users = Places.find (Keys.program code) ~old:[ ("", changed code "n + n >> n × 2") ] ~now:[ ("", code) ] in
   check "without tests" ~got:(Places.show users) ~wanted:"base has other code. These use it:\n  p.tes:2 user\n";
+  (* Operators are chosen by the type: through sort and a function of the program, but not where the order is that of a number. *)
+  let code =
+    "type M ← M(I64)\n  M(a) < M(b) ← a < b\ntop(ms: Array M) → Array M ← sort(ms)\nless(a: a, b: a) → Bool\n  where Ord a\n  ← a < b\nm(n: I64) → Bool ← less((n, M(n)), (1, M(1)))\n\
+     no(n: I64) → Bool ← less(n, 1)\nlevel(m: M) → Bool ← Some(m) = None ∨ m ≥ M(1)\n"
+  in
+  let users = Places.find (Keys.program code) ~old:[ ("", changed code "a < b\ntop >> b < a\ntop") ] ~now:[ ("", code) ] in
+  check "who uses an operator" ~got:(Places.show users) ~wanted:"M.< has other code. These use it:\n  p.tes:3 top, p.tes:7 m, p.tes:9 level\n";
   check "a short list" ~got:(Places.show ~most:1 found)
     ~wanted:
       "D is new in A. These places compile, but do not name it:\n  `= B` is false for it: p.tes:2 f0, p.tes:3 f1, p.tes:4 f2, p.tes:5 f3, p.tes:6 f4, p.tes:7 f5 and 3 more\n\

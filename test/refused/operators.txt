@@ -1,0 +1,135 @@
+== how it is written
+type Money ← Cents(I64)
+  Cents(a) = Cents(b) ← true
+-- 2:12: = compares all parts and cannot be changed
+
+== another order
+type Money ← Cents(I64)
+  Cents(a) ≥ Cents(b) ← a ≥ b
+-- 2:12: write the line for <; it gives >, ≤, ≥, sort, min and max as well
+
+== a name without a type
+type Money ← Cents(I64)
+  Cents(a) × k ← Cents(a × k)
+-- 2:14: give this value a type, as in (k: I64)
+
+== no side of this type
+type Money ← Cents(I64)
+  (a: I64) × (k: F64) ← Cents(a)
+-- 2:3: one of the two sides is a Money
+
+== another number
+type Money ← Cents(I64)
+  2 ← Cents(200)
+-- 2:3: only 0 and 1 stand below a type; for another number write a function, as in ofCents(n: I64) → Money
+
+== a promise
+type Money ← Cents(I64)
+  Cents(a) // (k: I64)
+    requires k ≠ 0
+    ← Cents(a // k)
+-- 2:3: an operator is called wherever its sign stands, so behind it stands only 'where'; for anything else write a function
+
+== with pub
+type Money ← Cents(I64)
+  pub Cents(a) + Cents(b) ← Cents(a + b)
+-- 2:7: without pub: other files find this by the type
+
+== twice
+type Money ← Cents(I64)
+  Cents(a) × (k: I64) ← Cents(a × k)
+  Cents(a) × (k: F64) ← Cents(round(F64.from(a) × k))
+-- 3:3: × stands below Money already; an operator means one thing for a type
+
+== twice, below two types
+type Speed ← Speed(I64)
+  Speed(a) × (t: Seconds) → I64 ← a
+type Seconds ← Seconds(I64)
+  (v: Speed) × Seconds(b) → I64 ← b
+-- 4:3: Speed × Seconds stands below Speed already
+
+== only some of them
+type Point a ← Point(a, a)
+  (p: Point I64) + (q: Point I64) ← p
+-- 2:3: this is for every Point, not only for Point I64
+
+== two different ones
+type Point a ← Point(a, a)
+  (p: Point a) - (q: Point b) ← p
+-- 2:3: both sides have the same type, not Point a and Point b
+
+== an operator that is not there
+type Money ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+  Cents(a) × (k: I64) ← Cents(a × k)
+a(m: Money) → Money ← m - m
+b(m: Money) → Money ← 2 × m
+c(m: Money) → Money ← m + 2
+d(m: Money) → Money ← m × m
+e(m: Money) → Money ← -m
+f(ms: Array Money) → Money ← sum(ms)
+g(m: Option Money) → Money ← m + m
+h(m: Money) → I64 ← m × 2
+i(m: Money) → Money ← m // 2
+-- 4:25: there is no - for Money; it needs a line below the type, such as (a: Money) - (b: Money) ← …
+-- 5:25: Money stands on the left side of × only; turn the two around, or write a line for it below the type
+-- 6:27: expected Money, got I64
+-- 7:27: expected I64, got Money
+-- 8:23: there is no - in front of Money; it needs a line below the type, such as -(a: Money) ← …
+-- 9:30: sum does not work for Money; it needs 0 ← … below the type
+-- 10:30: expected Money, got Option Money; take the value out with getOr(…, other) or match
+-- 11:23: expected I64, got Money
+-- 12:25: there is no // for Money; it needs a line below the type, such as (a: Money) // (b: Money) ← …
+
+== a type that is not known here
+type Money ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+f(ms: Array Money) → Array Money ←
+  twice ← x ↦ x + x
+  map(ms, twice)
+-- 4:17: arithmetic does not work for Money; it needs (a: Money) - (b: Money) ← …, (a: Money) × (b: Money) ← …, 0 ← …, 1 ← … below the type
+
+== generic code
+type Money ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+  0 ← Cents(0)
+type Point a ← Point(a, a)
+  Point(x, y) + Point(v, w) where Num a ← Point(x + v, y + w)
+  Point(x, y) - Point(v, w) ← Point(x - v, y - w)
+twice(x: a) → a
+  where Num a
+  ← x + x
+f(m: Money) → Money ← twice(m)
+g(p: Point String) → Point String ← p + p
+h(xs: Array a) → a ← sum(xs)
+-- 6:39: arithmetic needs 'where Num a' in the signature
+-- 10:23: twice does not work for Money; it needs (a: Money) - (b: Money) ← …, (a: Money) × (b: Money) ← …, 1 ← … below the type
+-- 11:39: + does not work for String
+-- 12:22: sum needs 'where Num a' in the signature
+
+== a group of the library
+f(xs: Array a) → a
+  where Sum a
+  ← sum(xs)
+-- 2:13: there is no group Sum
+
+== an order for cases that have one
+type Level ← Low < High
+  (a: Level) < (b: Level) ← a = High ∧ b = Low
+-- 2:3: the cases of Level have an order already, since they stand with < between them; write | there to have another one
+
+== an order between two types
+type Row ← ⟨n: I64⟩
+  (a: Row) < (n: I64) ← a.n < n
+-- 2:3: < compares two values of type Row
+
+== no order
+type Row a ← ⟨n: a⟩
+  (a: Row a) < (b: Row a) where Ord a ← a.n < b.n
+type Other ← ⟨row: Row I64⟩
+f(rows: Array (Row (Option I64))) → Array (Row (Option I64)) ← sort(rows)
+g(all: Array Other) → Array Other ← sort(all)
+h(a: Row b, c: Row b) → Bool ← a < c
+-- 4:64: sort does not work for Row (Option I64)
+-- 5:37: sort does not work for Other; it needs (a: Other) < (b: Other) ← … below the type
+-- 6:34: < does not work for Row b

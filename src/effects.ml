@@ -109,6 +109,8 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
       (* Rather another function than this one itself. *)
       let others, itself = List.partition (fun (other, _) -> other <> id) mentioned in
       (match List.find_opt (fun one -> missing one <> []) (others @ itself) with
+      | Some ((other, pos) as one) when is_unnamed (snd (split_name (snd (split_file id)))) ->
+          mistake pos "%s uses %s, but what stands below a type without a name, such as its look in a text, has no effects" (short pos other) (list (missing one))
       | Some ((other, pos) as one) ->
           let needed = List.concat_map (fun (id, _) -> real_of id) mentioned in
           mistake pos "%s uses %s, so %s does too; its signature needs 'uses %s'" (short pos other) (list (missing one)) (short pos id) (list needed)

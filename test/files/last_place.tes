@@ -1,0 +1,25 @@
+# Calls in the last place take no room on the stack (bn-3sd). An ordinary call takes 16 bytes or more, and 300,000 of them do not fit into the
+# 4 MB of the checking mode. Not in the evaluator, which needs too long for so many.
+down(n: I64) → I64 ← if n = 0 then 0 else down(n - 1)
+even(n: I64) → Bool ← if n = 0 then true else odd(n - 1)
+odd(n: I64) → Bool ← if n = 0 then false else even(n - 1)
+local(rounds: I64) → I64 ←
+  go(i: I64) → I64 ← if i = rounds then i else go(i + 1)
+  go(0)
+# What a round has made is freed before the next one, not behind it.
+text(n: I64, last: String) → String ← if n = 0 then last else words(n - 1, [last, "b"])
+words(n: I64, all: Array String) → String ← if n = 0 then all[0] else text(n - 1, all[1])
+# The last call goes to a function that is a value.
+loop(n: I64) → I64 ← if n = 0 then 0 else call(k ↦ loop(k), n - 1)
+call(f: I64 → I64, n: I64) → I64 ← f(n)
+
+test "a function that calls itself"
+  assert down(300000) = 0
+test "two that call each other"
+  assert even(300000)
+test "a local function"
+  assert local(300000) = 300000
+test "with a text and an array to free"
+  assert text(300000, "a") = "b"
+test "to a function that is a value"
+  assert loop(300000) = 0

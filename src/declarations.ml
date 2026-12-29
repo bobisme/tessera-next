@@ -145,6 +145,40 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
     List.iter (fun (_, pos) -> error pos "%s is called wherever JSON is made or read, so it has no effects; take another name" name) uses;
     List.iter (fun (c : condition) -> error c.test.pos "%s is called wherever JSON is made or read, where nobody sees what it requires; take another name" name) promises.requires
   in
+  let twice_below name =
+    let owner, own = split_name name in
+    if own = own_look then Printf.sprintf "%s has a look in a text already" owner else Printf.sprintf "%s stands below %s already; an operator means one thing for a type" (sign_text own) owner
+  in
+  (* What has no name of its own is for every value of the type. *)
+  let unnamed key name (s : signature) pos =
+    let own = plain key in
+    let is_own ty = match look ty with Con (other, _) -> other = key | _ -> false in
+    let parts ty = match look ty with Con (_, parts) -> List.filter_map (fun part -> match look part with Var var -> Some var | _ -> None) parts | _ -> [] in
+    let itself = match List.filter is_own (s.ptypes @ [ s.result ]) with ty :: _ -> ty | [] -> error pos "here stands a value of type %s, and not of another type" own in
+    let vars = parts itself in
+    let several = match look itself with Con (_, all) -> List.length all | _ -> 0 in
+    if List.length (distinct vars) < several then error pos "this is for every %s, not only for %s" own (show itself);
+    let same ty = show ~exact:true ty = show ~exact:true itself in
+    List.iter (fun ty -> if is_own ty && not (same ty) then error pos "both sides have the same type, not %s and %s" (show itself) (show ty)) s.ptypes;
+    List.iter (fun (group, _) -> if is_json group || group = "Sum" then error pos "an operator can ask Eq, Ord, Key and Num of its parameters, not %s" group) s.where;
+    (match s.ptypes with
+    | [ a; b ] when not (is_own a && is_own b) -> (
+        (* Length × Time can stand below one of the two only. *)
+        let other, name' = if is_own a then (b, from_right name) else (a, String.sub name (String.length "…") (String.length name - String.length "…")) in
+        match look other with
+        | Con (home, _) -> (
+            match Hashtbl.find_opt world.below (below_id home name') with
+            | Some (f, _) when List.for_all2 (fun a b -> match (look a, look b) with Con (a, _), Con (b, _) -> a = b | _ -> false) f.ptypes s.ptypes ->
+                error pos "%s %s %s stands below %s already" (show a) (sign_text name) (show b) (show other)
+            | _ -> ())
+        | _ -> ())
+    | _ -> ());
+    let d = Hashtbl.find world.table key in
+    if name = "<" && d.ordered then error pos "the cases of %s have an order already, since they stand with < between them; write | there to have another one" own;
+    if List.mem name [ "+"; "-"; "×"; "<"; "0"; "1" ] && List.for_all is_own s.ptypes && (name = "<" || same s.result) then
+      let asked = List.filter_map (fun (group, var) -> Option.map (fun i -> (group, i)) (List.find_index (( = ) var) vars)) s.where in
+      Hashtbl.replace world.table key { d with own = (name, asked) :: d.own }
+  in
   (* In the first column: where does it belong? *)
   let misplaced name (s : signature) pos =
     let ty = match (name, List.map look s.ptypes, look s.result) with "toJson", ty :: _, _ -> Some ty | "fromJson", _, Con ("Result", [ ty; _ ]) -> Some (look ty) | _ -> None in
@@ -202,6 +236,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
                  [] cases);
           Hashtbl.replace world.table (key name) { (declared params shape) with ordered; words; opaque }
       | Function { name; params; result; where; uses; promises; pub; pos; _ } ->
+          if is_unnamed (snd (split_name name)) && Hashtbl.mem seen ("value", name) then error pos "%s" (twice_below name);
           once "value" name pos;
           let s = signature world ~library name params result where in
           (match split_name name with
@@ -210,6 +245,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
           | owner, own ->
               let key = key owner in
               if is_json own then own_json key own s uses promises pos;
+              if is_unnamed own then unnamed key own s pos;
               (* Lambdas, generic functions and files that do not see this one would call the other one, and nobody would notice. *)
               let takes_all (f : signature) = match List.map look f.ptypes with Var _ :: _ -> true | _ -> false in
               if (not (is_json own)) && is_about key s && not (is_hidden world ~library "function" ("." ^ own)) then
@@ -217,7 +253,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
                 | Some f when takes_all f -> error pos "%s of the library takes every type, so %s(…) could mean either; take another name" own own
                 | _ -> ());
               if own = "parse" && words world.table key <> [] then error pos "%s is there already, because the cases of %s have words; take another name" name owner;
-              Hashtbl.replace world.below s.id (s, pub || is_json own);
+              Hashtbl.replace world.below s.id (s, pub || counts_everywhere own);
               Hashtbl.add world.below_names own key);
           is_open pub pos name (Fun (s.ptypes, s.result));
           if library then hide "function" pub s.id else hide "value" pub name;

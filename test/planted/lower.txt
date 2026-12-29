@@ -17,15 +17,15 @@ src/lower.ml
 
 == every append to references copies
 src/lower.ml
--- let items_flag s ty = if kind_of ty = C.Raw then 0 else if can_hold_its_array s ty then 3 else 1
-++ let items_flag s ty = if kind_of ty = C.Raw then 0 else if can_hold_its_array s ty || true then 3 else 1
+-- let items_flag s ty = if kind_of s ty = C.Raw then 0 else if can_hold_its_array s ty then 3 else 1
+++ let items_flag s ty = if kind_of s ty = C.Raw then 0 else if can_hold_its_array s ty || true then 3 else 1
 
 == a text among the kinds is quoted
 src/lower.ml
 --   | _, `Cases (name, cases) when is_kinds name ->
---       by_case s value cases (fun _ (_, parts) -> top_text s (List.hd parts) (C.Part (value, 1, case_layout parts)))
+--       by_case s value cases (fun _ (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s parts)))
 ++   | _, `Cases (name, cases) when is_kinds name && cases = [] ->
-++       by_case s value cases (fun _ (_, parts) -> top_text s (List.hd parts) (C.Part (value, 1, case_layout parts)))
+++       by_case s value cases (fun _ (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s parts)))
 
 == a text around a call in the last place is no loop
 src/lower.ml

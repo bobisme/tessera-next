@@ -18,3 +18,12 @@ test "a match on what is opaque"
   assert (match below_money.prices[0]
     one if cents(one) = 2 → 1
     _ → 2) = 2
+
+test "an opaque type shows only its name here"
+  assert f"{below_money.prices}" = "[Money(…), Money(…)]" ∧ f"{below_between.rows[0]}" = "⟨price: Money(…), count: 3⟩" ∧ f"{Token.first()}" = "Token(…)"
+  assert below_money.inside(below_money.prices[0]) = "Cents(⟨cents: 1⟩)" ∧ shown(below_money.prices[0]) = "Money(…)" ∧ below_money.anything([below_money.prices[0]]) = "[Cents(⟨cents: 1⟩)]"
+
+test "unless it has a look of its own"
+  assert f"{Some(below_money.Weight.ofGrams(1500))}" = "Some(1500 g)" ∧ below_money.anything(below_money.Weight.ofGrams(2)) = "2 g"
+
+shown(value: a) → String ← f"{value}"

@@ -2,6 +2,8 @@
 use std.fs (readText)
 
 pub type Money ← ⟨cents: I64⟩
+  (a: Money) + (b: Money) ← ⟨cents: a.cents + b.cents⟩
+  0 ← ⟨cents: 0⟩
   asJson(price: Money) → String ← f"{price.cents}"
   pub euros(price: Money) → I64 ← price.cents // 100
   pub ofEuros(n: I64) → Money ← ⟨cents: n × 100⟩

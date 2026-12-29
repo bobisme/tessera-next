@@ -2,3 +2,4 @@
 use self.middle
 
 pub far: I64 ← middle.twice(2)
+pub both(a: middle.Money) → middle.Money ← sum([a, a]) + a

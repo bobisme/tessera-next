@@ -42,3 +42,18 @@ bin/main.ml
 src/places.ml
 --             let said = passed = None || requires <> [] in
 ++             let said = true in
+
+== a test does not reach the + that sum takes by the type
+src/places.ml
+--         | Some { body = None; _ }, [ ty ] when id = "Array.sum" ->
+++         | Some { body = None; _ }, [ ty ] when id = "Array.sum" && ty = i64 ->
+
+== a function is looked at for the first types only
+src/places.ml
+--     let key = (id, List.map (show ~exact:true) types) in
+++     let key = (id, []) in
+
+== the way to what is used has no end
+src/places.ml
+--     if not (Hashtbl.mem seen key || grows deep id types) then (
+++     if not (Hashtbl.mem seen key || (grows deep id types && false)) then (

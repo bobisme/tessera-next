@@ -68,12 +68,25 @@ let could_have_order env ty =
     | Con (name, parts) as ty when has_end depth ty && not (Hashtbl.mem env.world.library.types name || is_kinds name || List.mem ty !seen) -> (
         seen := ty :: !seen;
         match shape table name parts with
+        (* With a < below it, only what this asks of the parameters can be missing. *)
+        | _ when own_operation table name "<" <> None ->
+            List.find_map (fun (group, i) -> if group = "Ord" then go (depth + 1) (List.nth parts i) else None) (Option.get (own_operation table name "<"))
         | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map (go (depth + 1)) (List.concat_map snd cases)
         | Cases (_ :: _ :: _) -> Some (plain name)
         | _ -> None)
     | _ -> None
   in
   go 0 ty
+
+(* What has to stand below this type, so that it belongs to a group. *)
+let lines_missing env group ty =
+  let key = match look ty with Con (key, _) -> key | _ -> "" in
+  let has sign = own_operation env.world.table key sign <> None in
+  let own = own_words env key in
+  let one = function "0" | "1" as n -> n | sign -> Printf.sprintf "(a: %s) %s (b: %s)" own sign own in
+  match List.filter (fun sign -> not (has sign)) (match group with "Num" -> [ "+"; "-"; "×"; "0"; "1" ] | "Sum" -> [ "+"; "0" ] | "Ord" when not (has_order env.world.table key) -> [ "<" ] | _ -> []) with
+  | [] -> ""
+  | missing -> Printf.sprintf "; it needs %s ← … below the type" (String.concat " ← …, " (List.map one missing))
 
 let demand env pos group ty why =
   later env (fun () ->
@@ -93,11 +106,12 @@ let demand env pos group ty why =
         | None -> ()
       else if not (belongs env.world.table env.given group ty) then
         match look ty with
-        | Var name -> error pos "%s needs 'where %s %s' in the signature" why group name
+        | Var name -> error pos "%s needs 'where %s %s' in the signature" why (if group = "Sum" then "Num" else group) name
         | _ ->
             let hint =
               match if group = "Ord" then could_have_order env ty else None with
               | Some name -> Printf.sprintf "; for an order, write < in place of | between the cases of %s, the smallest first" name
+              | None when of_program env ty -> lines_missing env group ty
               | None -> ""
             in
             error pos "%s does not work for %s%s" why (show ty) hint)
