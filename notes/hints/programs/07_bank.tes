@@ -1,0 +1,80 @@
+# Accounts: "open ann 500", "pay ann bob 200", "interest 2" per line. Amounts in cents.
+type Bank ← ⟨accounts: Dict String I64⟩
+type Refusal ← NoAccount(String) | TooLittle(String, I64) | BadAmount(I64) | BadLine | Exists(String)
+
+balance(bank: Bank, name: String) → I64
+  requires contains(bank.accounts, name)
+  ← must(bank.accounts[name])
+
+deposit(bank: Bank, name: String, cents: I64) → (after: Bank)
+  requires contains(bank.accounts, name)
+  requires cents > 0
+  ensures balance(after, name) = balance(bank, name) + cents
+  ← ⟨accounts: insert(bank.accounts, name, balance(bank, name) + cents)⟩
+
+withdraw(bank: Bank, name: String, cents: I64) → (after: Bank)
+  requires contains(bank.accounts, name)
+  requires 0 < cents ≤ balance(bank, name)
+  ensures balance(after, name) ≥ 0
+  ← ⟨accounts: insert(bank.accounts, name, balance(bank, name) - cents)⟩
+
+open(bank: Bank, name: String, cents: I64) → Result Bank Refusal
+  validates ¬contains(bank.accounts, name) else Exists(name)
+  validates cents ≥ 0 else BadAmount(cents)
+  ← Ok(⟨accounts: insert(bank.accounts, name, cents)⟩)
+
+pay(bank: Bank, from: String, to: String, cents: I64) → Result Bank Refusal
+  validates cents > 0 else BadAmount(cents)
+  validates contains(bank.accounts, from) else NoAccount(from)
+  validates contains(bank.accounts, to) else NoAccount(to)
+  ←
+  okIf(cents ≤ balance(bank, from), TooLittle(from, balance(bank, from)))?
+  Ok(deposit(withdraw(bank, from, cents), to, cents))
+
+## Half a cent goes to the customer.
+interest(cents: I64, percent: I64) → (extra: I64)
+  requires cents ≥ 0
+  requires 0 ≤ percent ≤ 100
+  ensures extra ≥ 0
+  ← (cents × percent + 50) // 100
+
+addInterest(bank: Bank, percent: I64) → Bank
+  requires 0 ≤ percent ≤ 100
+  ← ⟨accounts: mapValues(bank.accounts, cents ↦ cents + interest(cents, percent))⟩
+
+run(bank: Bank, line: String) → Result Bank Refusal ←
+  match words(line)
+    ["open", name, amount] → open(bank, name, parseCents(amount)?)
+    ["pay", from, to, amount] → pay(bank, from, to, parseCents(amount)?)
+    ["interest", word] →
+      percent ← parseCents(word)?
+      okIf(0 ≤ percent ≤ 100, BadAmount(percent))?
+      Ok(addInterest(bank, percent))
+    _ → Err(BadLine)
+
+parseCents(word: String) → Result I64 Refusal ← mapErr(I64.parse(word), _ ↦ BadLine)
+
+money(cents: I64) → String
+  requires cents ≥ 0
+  ← f"{cents // 100}.{padStart(f"{modulo(cents, 100)}", 2, '0')}"
+
+describe(why: Refusal) → String ← match why
+  NoAccount(name) → f"{name} has no account"
+  TooLittle(name, has) → f"{name} has only {money(has)}"
+  BadAmount(n) → f"bad amount {n}"
+  BadLine → "cannot read this"
+  Exists(name) → f"{name} has an account already"
+
+main(input: String) → String ←
+  orders ← filter(lines(input), line ↦ ¬isBlank(line))
+  match tryFold(orders, ⟨accounts: Dict.from([])⟩, run)
+    Ok(bank) → f"{join(map(entries(bank.accounts), ((name, cents)) ↦ f"{name} {money(cents)}"), "\n")}\n"
+    Err(why) → f"error: {describe(why)}\n"
+
+test "paying"
+  start: Bank ← ⟨accounts: Dict.from([("ann", 500), ("bob", 0)])⟩
+  assert pay(start, "ann", "bob", 200) = Ok(⟨accounts: Dict.from([("ann", 300), ("bob", 200)])⟩)
+  assert pay(start, "bob", "ann", 1) = Err(TooLittle("bob", 0))
+  assert balance(deposit(start, "bob", 7), "bob") = 7
+  assert interest(150, 1) = 2
+  assert money(1205) = "12.05"

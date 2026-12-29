@@ -1,0 +1,147 @@
+== not a < b is taken for b < a
+src/proven.ml
+--   | Op ("<", [ a; b ]) -> raw t "≤" [ b; a ]
+++   | Op ("<", [ a; b ]) -> raw t "<" [ b; a ]
+
+== rounding helps by one too much
+src/proven.ml
+-- (more (1 - abs m) (less_by
+++ (more (- abs m) (less_by
+
+== a fact is added the wrong way around
+src/proven.ml
+-- (less_by (scaled (abs m) sum) (scaled (abs n) fact))
+++ (added (scaled (abs m) sum) (scaled (abs n) fact))
+
+== of an or, both are true
+src/proven.ml
+-- { facts with either = (a, b, ran) :: facts.either }
+--     | Op ("≤"
+++ assume (assume facts a) b
+++     | Op ("≤"
+
+== a guard that fails means nothing for the pattern, but the arm is ruled out
+src/proven.ml
+-- (assume before (not_ t whole), if behind.never
+++ (assume before (not_ t (if whole.id < 0 then whole else fitting)), if behind.never
+
+== the names of an or in a pattern have one value
+src/proven.ml
+--   | POr _ -> List.fold_left (fun env (name, _) -> Names.add name (fresh_term t) env) env (bound pattern)
+++   | POr parts -> bind t env (List.hd parts) value
+
+== something with an effect gives the same twice
+src/proven.ml
+--         if f.uses <> [] then fresh_term t else called
+++         if f.uses <> [] && id = "" then fresh_term t else called
+
+== a function that was handed over gives the same twice
+src/proven.ml
+--         | Own _ when t.has_function e.ty -> fresh_term t
+++         | Own _ when false -> fresh_term t
+
+== a division by something negative goes down, too
+src/proven.ml
+--   | Op ("//", [ a; b ]) -> [ unless [ lt a zero; lt b (number t 1) ] (le zero term); unless [ lt a zero; lt b (number t 1) ] (le term a) ]
+++   | Op ("//", [ a; b ]) -> [ unless [ lt a zero ] (le zero term); unless [ lt a zero; lt b (number t 1) ] (le term a) ]
+
+== a filter keeps the length
+src/proven.ml
+-- "Array.enumerate"; "Array.swap" ]
+++ "Array.enumerate"; "Array.swap"; "Array.filter" ]
+
+== what is known in one branch of an if stays known behind it
+src/proven.ml
+-- if after_no.never then after_yes else if after_yes.never then after_no else facts
+++ if after_no.never then after_yes else after_yes
+
+== an Err counts as checked by validates
+src/proven.ml
+--       let has_run = f.validates = [] ||
+++       let has_run = f.validates = f.validates ||
+
+== what a function ensures counts for every result
+src/proven.ml
+--       or_ t (not_ t is_there) (term t env c.test)
+++       (if is_there.id < 0 then is_there else term t env c.test)
+
+== a hint although it was said in an okIf
+src/proven.ml
+--     | Op ("call .okIf", [ test; _ ]) -> test
+++     | Op ("call okIf", [ test; _ ]) -> test
+
+== nothing is known behind a call that has checked it
+src/proven.ml
+--           assume facts goal
+++           facts
+
+== what is kept of another file is not looked at again
+src/check.ml
+--       | Some (looked, calls) when List.for_all is_same looked -> calls
+++       | Some (_, calls) -> calls
+
+== after something kept is lost, each hint comes twice
+src/check.ml
+--     calls := [];
+--     check ~reuse
+++     check ~reuse
+
+== what only follows by arithmetic counts as worked out
+src/proven.ml
+--         let take x = changed := true; assume ~ran t facts x in
+++         let take x = changed := true; assume t facts x in
+
+== an Err that a ? has handed on is what stands at the end
+src/proven.ml
+--       let result = if may_hand_on && not is_good then fresh_term t else result in
+++       let result = if may_hand_on && not is_good && false then fresh_term t else result in
+
+== a file that git does not know has only older hints
+src/hints.ml
+--   | None -> ()
+--   | Some _ when
+++   | None -> List.iter (fun hint -> hint.is_new <- false) hints
+++   | Some _ when
+
+== a hint is older although its definition has changed
+src/hints.ml
+-- let key hint = (hint.block, hint.line,
+++ let key hint = (String.sub hint.block 0 (min 1 (String.length hint.block)), hint.line,
+
+== a hint is new because it stands in another line now
+src/hints.ml
+-- let key hint = (hint.block, hint.line, hint.call.at.col,
+++ let key hint = (hint.block, hint.call.at.line, hint.call.at.col,
+
+== only the text of the definition decides whether a hint is new
+src/hints.ml
+--           List.iter (fun hint -> Hashtbl.replace known (key hint) ()) (placed old_texts calls);
+--           List.iter (fun hint -> hint.is_new <- not (Hashtbl.mem known (key hint))) hints
+++           ignore calls;
+++           let old = List.concat_map (fun (_, text) -> List.map String.trim (Places.blocks text)) old_texts in
+++           List.iter (fun hint -> Hashtbl.replace known (key hint) (); hint.is_new <- not (List.mem hint.block old)) hints
+
+== if the old program has mistakes, no hint is new
+src/hints.ml
+--       | (Error _, _), _ | (exception Syntax.Mistake _) -> ())
+++       | (Error _, _), _ | (exception Syntax.Mistake _) -> List.iter (fun hint -> hint.is_new <- false) hints)
+
+== nobody hears that there are older hints
+src/hints.ml
+--     ^ if older = [] then "" else count
+++     ^ if older = older then "" else count
+
+== the places of one condition are cut without a word
+src/hints.ml
+-- (if left = 0 then "" else Printf.sprintf " and %d more" left)
+++ (if left >= 0 then "" else Printf.sprintf " and %d more" left)
+
+== a call behind ∧ counts as made
+src/proven.ml
+--           let state = List.fold_left (go false) (go ran (facts, found) first) others in
+++           let state = List.fold_left (go ran) (go ran (facts, found) first) others in
+
+== the time for promises hangs on the clock again
+src/tried.ml
+-- let most_seconds = Option.value ~default:0.8 (Option.bind (Sys.getenv_opt "TESSERA_TRY_SECONDS") float_of_string_opt)
+++ let most_seconds = Option.value ~default:0.8 (Option.bind (Sys.getenv_opt "TESSERA_TRY_SECONDS") (fun _ -> Some 0.0))

@@ -630,8 +630,8 @@ let show ~unchanged outcomes =
   let left = if left = [] then "" else Printf.sprintf "promises not tried: %s\n" (String.concat ", " (List.take 4 left) ^ if List.length left > 4 then Printf.sprintf " and %d more" (List.length left - 4) else "") in
   String.concat "" (List.map failure failed @ List.map note enough @ List.map seldom few) ^ last ^ left
 
-(* An edit should get its answer within a second. *)
-let most_seconds = 0.8
+(* An edit should get its answer within a second. The suite says another number: on a busy PC a second function is not begun in this time. *)
+let most_seconds = Option.value ~default:0.8 (Option.bind (Sys.getenv_opt "TESSERA_TRY_SECONDS") float_of_string_opt)
 
 (* What the functions of a program promise, and whether it is kept. Each function with its key; None: always tried. `all`: also those that have not
    changed since they were good, and without an end. *)

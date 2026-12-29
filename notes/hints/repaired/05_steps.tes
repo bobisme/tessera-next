@@ -1,0 +1,86 @@
+# Ways through a graph: "size steps", then a line "from to" for each edge. How many ways of that many steps lead from 0 to each place.
+type Problem ← BadLine(String) | OutOfRange(I64)
+
+## All numbers from `from` to `to`.
+numbers(from: I64, to: I64) → Array I64 ← if from > to then [] else map(enumerate(Array.repeat(to - from + 1, 0)), ((i, _)) ↦ from + i)
+
+identity(n: I64) → Array (Array I64)
+  requires n ≥ 1
+  ← map(numbers(0, n - 1), i ↦ map(numbers(0, n - 1), j ↦ if i = j then 1 else 0))
+
+dot(a: Array I64, b: Array I64) → I64
+  requires length(a) = length(b)
+  ← sum(map(zip(a, b), ((x, y)) ↦ x × y))
+
+column(grid: Array (Array I64), j: I64) → Array I64
+  requires 0 ≤ j
+  requires all(grid, row ↦ j < length(row))
+  ← map(grid, row ↦ row[j])
+
+times(a: Array (Array I64), b: Array (Array I64)) → Array (Array I64)
+  requires ¬isEmpty(a)
+  requires length(a) = length(b)
+  ←
+  columns ← map(numbers(0, length(b) - 1), j ↦ column(b, j))
+  map(a, row ↦ map(columns, c ↦ dot(row, c)))
+
+power(grid: Array (Array I64), n: I64) → (out: Array (Array I64))
+  requires ¬isEmpty(grid)
+  requires n ≥ 0
+  ensures length(out) = length(grid)
+  ←
+  if n = 0 then identity(length(grid))
+  else if modulo(n, 2) = 1 then times(grid, power(grid, n - 1))
+  else
+    half ← power(grid, n // 2)
+    times(half, half)
+
+connect(grid: Array (Array I64), from: I64, to: I64) → Array (Array I64)
+  requires 0 ≤ from < length(grid)
+  requires 0 ≤ to < length(grid)
+  ← map(enumerate(grid), ((i, row)) ↦ if i = from then bump(row, to) else row)
+
+bump(row: Array I64, at: I64) → Array I64
+  requires 0 ≤ at < length(row)
+  ← map(enumerate(row), ((i, n)) ↦ if i = at then n + 1 else n)
+
+parsePair(line: String) → Result (I64, I64) Problem ←
+  match map(words(line), I64.parse)
+    [Ok(a), Ok(b)] → Ok((a, b))
+    _ → Err(BadLine(line))
+
+addEdge(grid: Array (Array I64), line: String) → Result (Array (Array I64)) Problem ←
+  (from, to) ← parsePair(line)?
+  if from < 0 ∨ from ≥ length(grid) then Err(OutOfRange(from))
+  else if to < 0 ∨ to ≥ length(grid) then Err(OutOfRange(to))
+  else Ok(connect(grid, from, to))
+
+ways(size: I64, steps: I64, edges: Array String) → Result (Array I64) Problem
+  validates 1 ≤ size ≤ 100 else OutOfRange(size)
+  validates 0 ≤ steps ≤ 20 else OutOfRange(steps)
+  ←
+  empty ← Array.repeat(size, Array.repeat(size, 0))
+  grid ← tryFold(edges, empty, addEdge)?
+  Ok(power(grid, steps)[0])
+
+main(input: String) → String ←
+  match filter(lines(input), line ↦ ¬isBlank(line))
+    [] → "nothing to do\n"
+    [first, ..edges] →
+      found ← match parsePair(first)
+        Ok((size, steps)) → ways(size, steps, edges)
+        Err(why) → Err(why)
+      match found
+        Ok(counts) → f"{join(map(counts, n ↦ f"{n}"), " ")}\n"
+        Err(BadLine(line)) → f"error: {line}\n"
+        Err(OutOfRange(n)) → f"error: {n} is out of range\n"
+
+test dot
+  "two": [1, 2], [3, 4] ⇒ 11
+
+test "powers"
+  turn ← [[0, 1], [1, 0]]
+  assert power(turn, 2) = identity(2)
+  assert power(turn, 3) = turn
+  assert column([[1, 2], [3, 4]], 1) = [2, 4]
+  assert connect([[0, 0], [0, 0]], 0, 1) = [[0, 1], [0, 0]]

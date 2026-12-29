@@ -3,7 +3,9 @@
 open Tessera
 
 let usage =
-  "tessera check FILE [--all]    is it a good program? Of a large one, only what has changed is checked; --all: everything\n\
+  "tessera check FILE [--all]    is it a good program? With hints where a call may break what a function requires,\n\
+  \                              if they are new since the last commit.\n\
+  \                              Of a large one, only what has changed is checked; --all: everything, and all hints\n\
    tessera run FILE [-- WORDS]   build it and start it, with this input and output\n\
    tessera build FILE -o NAME    make a command of it\n\
    tessera test FILE [--all]     run its tests and properties, also those of the files that it uses; without --all\n\
@@ -24,9 +26,9 @@ let report texts (pos : Syntax.pos) message =
 (* Below this size, nothing is kept: checking the library takes longer than the program. *)
 let large = 100_000
 
-let load_with_texts ?(all = false) ?whole path =
+let load_with_texts ?(all = false) ?whole ?on_call path =
   let text = try Build.read_file path with Sys_error why -> prerr_endline why; exit 2 in
-  match Files.program ?keep:(if all then None else Some large) ?whole ~read:Build.try_read path text with
+  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ~read:Build.try_read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       List.iter (fun (pos, message) -> report texts pos message) mistakes;
@@ -36,6 +38,11 @@ let load_with_texts ?(all = false) ?whole path =
       exit 1
 
 let load ?all ?whole path = fst (load_with_texts ?all ?whole path)
+
+(* With hints. The program compiles all the same. *)
+let check ~all path =
+  let (_, texts), calls = Hints.unproven (fun on_call -> load_with_texts ~all ~whole:all ~on_call path) in
+  print_string (Hints.answer ~all ~keep:large ~file:path ~texts calls)
 
 let need_main (program : Typed.program) path =
   let is = Types.(fun wanted ty -> look ty = wanted) in
@@ -141,8 +148,8 @@ let () =
   Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 400 };
   try
     match List.tl (Array.to_list Sys.argv) with
-    | [ "check"; path ] -> ignore (load ~whole:false path)
-    | [ "check"; path; "--all" ] | [ "check"; "--all"; path ] -> ignore (load ~all:true path)
+    | [ "check"; path ] -> check ~all:false path
+    | [ "check"; path; "--all" ] | [ "check"; "--all"; path ] -> check ~all:true path
     | "run" :: path :: (([] | "--" :: _) as rest) ->
         let program = load path in
         need_main program path;

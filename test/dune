@@ -1,5 +1,5 @@
 (executables
- (names suite random_programs evaluate compare_tokens compare_steps affected kept_same)
+ (names suite random_programs evaluate compare_tokens compare_steps affected kept_same count_calls proven_says)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
@@ -29,6 +29,7 @@
   places.txt
   modules.txt
   differences.txt
+  hinted.txt
   tried.txt
   suite.ml
   (glob_files ../src/*.ml)

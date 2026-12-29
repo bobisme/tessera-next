@@ -9,32 +9,36 @@ module S = Syntax
 
 (* ---- the last commit ---- *)
 
+let git ?input folder words =
+  let folder = if folder = "" then "." else folder in
+  try Build.execute ?input "git" ([ "--no-optional-locks"; "-c"; "core.fsmonitor=false"; "-C"; folder ] @ words) with Unix.Unix_error _ -> { Eval.out = ""; err = ""; code = 1 }
+
+(* These files as they are in the commit. Those that it does not have are left out. *)
+let texts_at ~since folder names =
+  let found = (git ~input:(String.concat "" (List.map (fun name -> since ^ ":./" ^ name ^ "\n") names)) folder [ "cat-file"; "--batch" ]).out in
+  (* A line with the size in front of each text, or one that ends with "missing" for a new file. *)
+  let rec read i = function
+    | [] -> []
+    | name :: rest -> (
+        match String.index_from_opt found i '\n' with
+        | None -> []
+        | Some till -> (
+            match String.split_on_char ' ' (String.sub found i (till - i)) with
+            | [ _; "blob"; size ] ->
+                let size = int_of_string size in
+                (name, String.sub found (till + 1) size) :: read (till + size + 2) rest
+            | _ -> read (till + 1) rest))
+  in
+  read 0 names
+
 (* The files in this folder that are not as in the last commit, with their texts from there. Nothing without git or without a commit. *)
 let old_texts ~since folder =
-  let folder = if folder = "" then "." else folder in
-  let git ?input words = try Build.execute ?input "git" ([ "--no-optional-locks"; "-c"; "core.fsmonitor=false"; "-C"; folder ] @ words) with Unix.Unix_error _ -> { Eval.out = ""; err = ""; code = 1 } in
-  let changed = git [ "diff"; "--no-ext-diff"; "--no-renames"; "--relative"; "--name-only"; "-z"; since; "--"; "*.tes" ] in
+  let changed = git folder [ "diff"; "--no-ext-diff"; "--no-renames"; "--relative"; "--name-only"; "-z"; since; "--"; "*.tes" ] in
   (* Without this a commit that does not exist would look as if nothing had to be done. *)
   if changed.code <> 0 && since <> "HEAD" then raise (Build.Failed (Printf.sprintf "git cannot compare with %s: %s" since (List.hd (String.split_on_char '\n' changed.err))));
   let fine name = name <> "" && not (String.exists (fun c -> c = '/' || c = '\n') name) in
   let names = if changed.code = 0 then List.filter fine (String.split_on_char '\000' changed.out) else [] in
-  if names = [] then []
-  else
-    let found = (git ~input:(String.concat "" (List.map (fun name -> since ^ ":./" ^ name ^ "\n") names)) [ "cat-file"; "--batch" ]).out in
-    (* A line with the size in front of each text, or one that ends with "missing" for a new file. *)
-    let rec read i = function
-      | [] -> []
-      | name :: rest -> (
-          match String.index_from_opt found i '\n' with
-          | None -> []
-          | Some till -> (
-              match String.split_on_char ' ' (String.sub found i (till - i)) with
-              | [ _; "blob"; size ] ->
-                  let size = int_of_string size in
-                  (name, String.sub found (till + 1) size) :: read (till + size + 2) rest
-              | _ -> read (till + 1) rest))
-    in
-    read 0 names
+  if names = [] then [] else texts_at ~since folder names
 
 (* ---- what is new ---- *)
 

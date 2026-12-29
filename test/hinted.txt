@@ -1,0 +1,244 @@
+== nothing is known
+average(xs: Array F64) → F64
+  requires ¬isEmpty(xs)
+  ← sum(xs) ÷ length(xs)
+f(text: String) → F64 ← average(map(words(text), _ ↦ 1.0))
+-- 4:25: average requires ¬isEmpty(xs)
+
+== said in other words
+average(xs: Array I64) → F64
+  requires ¬isEmpty(xs)
+  ← sum(xs) ÷ length(xs)
+a(xs: Array I64) → F64 ← if isEmpty(xs) then 0.0 else average(xs)
+b(xs: Array I64) → F64 ← if length(xs) > 0 then average(xs) else 0.0
+c(xs: Array I64) → F64 ← if 1 ≤ length(xs) then average(sort(xs)) else 0.0
+d(xs: Array I64) → F64 ← if length(xs) = 0 then 0.0 else average(map(xs, x ↦ x + 1))
+e(xs: Array I64) → F64 ← match xs
+  [_, ..] → average(xs)
+  _ → 0.0
+f(xs: Array I64) → F64 ← match xs
+  [] → 0.0
+  _ → average(xs)
+g(xs: Array I64) → Result F64 String ←
+  okIf(¬isEmpty(xs), "empty")?
+  Ok(average(xs))
+h(xs: Array I64) → F64
+  requires length(xs) ≥ 2
+  ← average(drop(xs, 1))
+i(xs: Array I64) → Result F64 String
+  validates xs ≠ [] else "empty"
+  ← Ok(average([1, ..xs]) + average(xs))
+j(xs: Array I64) → F64 ← if xs = [] then 0.0 else 1.0
+-- 22:29: average requires ¬isEmpty(xs)
+
+== almost the same is not enough
+average(xs: Array I64) → F64
+  requires ¬isEmpty(xs)
+  ← sum(xs) ÷ length(xs)
+a(xs: Array I64) → F64 ← if isEmpty(xs) then 0.0 else average(drop(xs, 1))
+b(xs: Array I64) → F64 ← if length(xs) ≥ 0 then average(xs) else 0.0
+c(xs: Array I64, ys: Array I64) → F64 ← if isEmpty(ys) then 0.0 else average(xs)
+d(xs: Array I64) → F64 ← if isEmpty(xs) then 0.0 else average(filter(xs, x ↦ x > 0))
+e(xs: Array I64) → F64 ← if isEmpty(xs) ∨ length(xs) < 5 then average(xs) else 0.0
+f(xs: Array I64) → F64 ← match xs
+  [1, ..] → 0.0
+  _ → average(xs)
+g(xs: Array I64) → F64 ← match xs
+  _ if length(xs) = 1 → 0.0
+  _ → average(xs)
+-- 4:55: average requires ¬isEmpty(xs)
+-- 5:49: average requires ¬isEmpty(xs)
+-- 6:70: average requires ¬isEmpty(xs)
+-- 7:55: average requires ¬isEmpty(xs)
+-- 8:63: average requires ¬isEmpty(xs)
+-- 11:7: average requires ¬isEmpty(xs)
+-- 14:7: average requires ¬isEmpty(xs)
+
+== numbers
+at(n: I64, most: I64) → I64
+  requires 0 ≤ n < most
+  ← n
+a(n: I64, m: I64) → I64 ← if n ≥ 0 ∧ n + 1 < m then at(n + 1, m) else 0
+b(low: I64, high: I64) → I64
+  requires 0 ≤ low ≤ high
+  ← if low = high then 0 else at((low + high) // 2, high)
+c(n: I64) → I64 ← if n < 0 ∨ n > 9 then 0 else at(n, 10) + at(modulo(n × n, 7), 7) + at(min(n, 3), 4)
+d(n: I64) → I64 ← match n
+  1..=5 → at(n, 6) + at(n, 5)
+  _ → 0
+e(n: I64) → I64 ← if n < 0 then 0 else at(n, n + 1) + at(n, n)
+f(n: I64) → I64 ← if 0 ≤ n then at(n × 2, n × 2 + 1) else at(-n, 9)
+-- 10:22: at requires 0 ≤ n < most
+-- 12:55: at requires 0 ≤ n < most
+-- 13:59: at requires 0 ≤ n < most
+
+== what others ensure, and behind a call
+count(n: I64) → Result (c: I64) String
+  ensures 0 < c ≤ n
+  ← if n > 0 then Ok(n) else Err("no")
+half(n: I64) → I64
+  requires n > 0
+  ← n // 2
+a(n: I64) → Result I64 String ←
+  c ← count(n)?
+  Ok(half(c))
+b(n: I64) → I64 ← half(n) + half(n) + half(n - 1)
+c(n: I64) → I64 ← match count(n)
+  Ok(c) → half(c)
+  Err(_) → half(n)
+-- 10:19: half requires n > 0
+-- 10:39: half requires n > 0
+-- 13:12: half requires n > 0
+
+== an Err may come from validates, so its ensures knows nothing of them
+half(n: I64) → I64
+  requires n > 0
+  ← n // 2
+a(n: I64) → Result (good: I64) (bad: I64)
+  validates n > 0 else n
+  ensures half(n) ≤ good
+  ensures half(n) ≥ bad
+  ← Ok(n)
+-- 7:11: half requires n > 0
+
+== items of an array, and functions that are handed on
+half(n: I64) → I64
+  requires n ≥ 0
+  ← n // 2
+filled(group: Array I64) → I64
+  requires ¬isEmpty(group)
+  ← group[0]
+a(xs: Array I64) → I64 ← sum(map(enumerate(xs), ((i, _)) ↦ half(i))) + sum(map(xs, half))
+b(xs: Array I64) → Array I64 ← map(values(groupBy(xs, x ↦ x)), filled)
+c(xs: Array I64) → Array I64 ← map(chunks(xs, 2), filled)
+d(xs: Array I64) → Array I64 ← map([xs], filled)
+-- 7:84: half requires n ≥ 0
+-- 10:42: filled requires ¬isEmpty(group)
+
+== the library, and must is no question
+a(xs: Array I64, n: I64) → Array I64 ← take(xs, n)
+b(xs: Array I64) → Array I64 ← take(drop(xs, 1), length(xs))
+c(x: F64) → F64 ← if x < 0.0 then 0.0 else sqrt(x) + sqrt(x + 1.0)
+d(xs: Array I64) → I64 ← must(first(xs))
+-- 1:40: take requires 0 ≤ n
+-- 3:54: sqrt requires 0.0 ≤ x
+
+== an effect gives something else each time
+use std.cli
+next() → I64
+  uses args
+  ← length(cli.args())
+half(n: I64) → I64
+  requires n > 0
+  ← n // 2
+f() → I64
+  uses args
+  ← if next() > 0 then half(next()) else 0
+-- 10:24: half requires n > 0
+
+== a function in a record may have effects, too
+type Way ← ⟨go: I64 → I64⟩
+half(n: I64) → I64
+  requires n > 0
+  ← n // 2
+f(way: Way, go: I64 → I64) → I64 ← if (way.go)(1) > 0 ∧ go(1) > 0 then half((way.go)(1)) + half(go(1)) else 0
+-- 5:72: half requires n > 0
+-- 5:92: half requires n > 0
+
+== a function that was handed over, inside of a call
+half(n: I64) → I64
+  requires n > 0
+  ← n // 2
+f(go: I64 → I64) → I64 ← if sum(map([1], go)) > 0 then half(sum(map([1], go))) else 0
+g(xs: Array I64) → I64 ← if sum(map(xs, x ↦ x × 2)) > 0 then half(sum(map(xs, y ↦ y × 2))) else 0
+-- 4:56: half requires n > 0
+
+== one of two patterns, and a divisor that may be negative
+half(n: I64) → I64
+  requires n ≥ 0
+  ← n // 2
+f(x: I64, y: I64) → I64 ← if y < 0 then 0 else match (x, y)
+  (0, n) | (n, 1) → half(n)
+  _ → 0
+g(n: I64, m: I64) → I64 ← if n < 0 then 0 else half(n // m)
+h(n: I64, m: I64) → I64 ← if n < 0 ∨ m ≤ 0 then 0 else half(n // m)
+-- 5:21: half requires n ≥ 0
+-- 7:48: half requires n ≥ 0
+
+== two files
+use self.other (half, most)
+f(n: I64) → I64 ← if n > most then half(n) else half(n)
+=== other.tes
+pub most ← 3
+pub half(n: I64) → I64
+  requires n > most - 1
+  ← n // 2
+g(n: I64) → I64 ← half(n)
+-- other.tes:5:19: half requires n > most - 1
+-- 2:49: half requires n > most - 1
+
+== a guard counts for the next lines, and tests get no hints
+type Order ← In(I64) | Out(I64)
+good(n: I64) → I64
+  requires n > 0
+  ← n
+f(order: Order) → I64 ← match order
+  In(n) if n > 0 → good(n)
+  In(n) → good(1 - n)
+  Out(n) if n ≤ 0 → 0
+  Out(n) → good(n)
+test "a"
+  n ← f(In(1))
+  assert good(n) = 1
+-- proven
+
+== what a call ensures says nothing where nobody knows whether it was made
+half(n: I64) → (h: I64)
+  requires n ≥ 1
+  ensures 0 ≤ h < n
+  ← n // 2
+needs(n: I64) → I64
+  requires n ≥ 1
+  ← 100 // n
+a(n: I64) → I64 ← if n > 0 ∧ half(n) > 3 then needs(n) else needs(n)
+b(n: I64) → I64 ← if n < 1 ∨ half(n) > 3 then needs(n) else needs(n)
+c(n: I64) → I64 ←
+  x ← if n > 0 then half(n) else 0
+  needs(x + n)
+d(xs: Array I64) → I64 ← match indexOf(xs, 3)
+  Some(i) if i > 2 → needs(length(xs))
+  _ → needs(length(xs))
+e(n: I64) → I64 ← if n > 0 ∧ half(n) ≥ 0 then needs(n - half(n)) else 0
+f(n: I64) → I64 ←
+  h ← half(n)
+  needs(n) + h
+-- 8:61: needs requires n ≥ 1
+-- 9:47: needs requires n ≥ 1
+-- 12:3: needs requires n ≥ 1
+-- 15:7: needs requires n ≥ 1
+-- 18:7: half requires n ≥ 1
+
+== nor what follows from it only later
+half(n: I64) → (h: I64)
+  requires n ≥ 1
+  ensures 0 ≤ h < n
+  ← n // 2
+needs(n: I64) → I64
+  requires n ≥ 1
+  ← 100 // n
+a(k: I64, n: I64) → I64 ←
+  if k < 0 then 0
+  else if n > 0 ∧ remainder(k, half(n)) > 3 then needs(n)
+  else needs(n)
+-- 11:8: needs requires n ≥ 1
+
+== an Err that a ? hands on is a result, too
+needs(n: I64) → I64
+  requires n ≥ 1
+  ← 100 // n
+f(n: I64) → Result (good: I64) (bad: I64)
+  ensures needs(bad) ≥ 0
+  ←
+  x ← (if n > 3 then Ok(n) else Err(n))?
+  Ok(x)
+-- 5:11: needs requires n ≥ 1

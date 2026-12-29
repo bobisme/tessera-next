@@ -1,0 +1,86 @@
+# Shows one page of a list: "page size" in the first line, then the items.
+type Page ← ⟨number: I64, of: I64, items: Array String⟩
+type Problem ← BadHead | NoSuchPage(I64, I64)
+
+largest ← 50
+
+## How many pages `count` items need; one if there are none.
+pageCount(count: I64, size: I64) → (pages: I64)
+  requires count ≥ 0
+  requires size ≥ 1
+  ensures pages ≥ 1
+  ← max(1, (count + size - 1) // size)
+
+## The items of page `number`, from 1.
+pageOf(items: Array String, number: I64, size: I64) → Page
+  requires size ≥ 1
+  requires 1 ≤ number ≤ pageCount(length(items), size)
+  ←
+  start ← (number - 1) × size
+  ⟨number, of: pageCount(length(items), size), items: take(drop(items, start), size)⟩
+
+## The numbers around `number` that are shown as links.
+around(number: I64, pages: I64, reach: I64) → Array I64
+  requires 1 ≤ number ≤ pages
+  requires reach ≥ 0
+  ← toList(max(1, number - reach), min(pages, number + reach))
+
+toList(from: I64, to: I64) → Array I64
+  requires from ≤ to
+  ← map(enumerate(Array.repeat(to - from + 1, 0)), ((i, _)) ↦ from + i)
+
+link(n: I64, current: I64) → String
+  requires n ≥ 1
+  ← if n = current then f"[{n}]" else f"{n}"
+
+shorten(text: String, width: I64) → (short: String)
+  requires width ≥ 2
+  ensures length(short) ≤ width
+  ← if length(text) ≤ width then text else f"{slice(text, 0, width - 1)}…"
+
+number(index: I64, width: I64) → String
+  requires index ≥ 1
+  requires width ≥ 1
+  ← padStart(f"{index}", width, ' ')
+
+show(page: Page, size: I64) → String
+  requires size ≥ 1
+  ←
+  first ← (page.number - 1) × size + 1
+  rows ← map(enumerate(page.items), ((i, item)) ↦ f"{number(first + i, 4)} {shorten(item, 20)}")
+  links ← map(around(page.number, page.of, 2), n ↦ link(n, page.number))
+  join([..rows, join(links, " ")], "\n")
+
+parseHead(line: String) → Result (I64, I64) Problem ←
+  match map(words(line), I64.parse)
+    [Ok(page), Ok(size)] if 1 ≤ size ≤ largest → Ok((page, size))
+    _ → Err(BadHead)
+
+choose(items: Array String, wanted: I64, size: I64) → Result Page Problem
+  requires size > 0
+  validates 1 ≤ wanted ≤ pageCount(length(items), size) else NoSuchPage(wanted, pageCount(length(items), size))
+  ← Ok(pageOf(items, wanted, size))
+
+answer(head: String, items: Array String) → Result String Problem ←
+  (wanted, size) ← parseHead(head)?
+  page ← choose(items, wanted, size)?
+  Ok(show(page, size))
+
+main(input: String) → String ←
+  match lines(input)
+    [] → "nothing to show\n"
+    [head, ..items] →
+      match answer(head, items)
+        Ok(text) → f"{text}\n"
+        Err(BadHead) → "error: wanted a page and a size\n"
+        Err(NoSuchPage(n, most)) → f"error: page {n} of {most}\n"
+
+test pageCount
+  "none": 0, 10 ⇒ 1
+  "exact": 20, 10 ⇒ 2
+  "one more": 21, 10 ⇒ 3
+
+test "pages"
+  assert pageOf(["a", "b", "c"], 2, 2) = ⟨number: 2, of: 2, items: ["c"]⟩
+  assert around(1, 9, 2) = [1, 2, 3]
+  assert shorten("abcdef", 4) = "abc…"

@@ -125,6 +125,38 @@ let kept (check : check) =
   Unchanged.note [ (new_, true) ];
   check "what an ended process left behind" ~got:(string_of_bool (Sys.file_exists (Filename.concat folder "aa.123"))) ~wanted:"false"
 
+(* ---- the hints of check ---- *)
+
+(* They are kept with the files, which look into each other. *)
+let hints (check : check) =
+  with_cache @@ fun _ ->
+  let third = "pub third(n: I64) → Array I64 ← take([1], n)\n" in
+  (* `least` has no pub, so what others can see of this file is the same after a change in it. *)
+  let other limit =
+    Printf.sprintf "pub other(n: I64) → I64\n  requires n > 3\n  ← n\npub more(n: I64) → (m: I64)\n  ensures m > least(n)\n  ← least(n) + 1\nleast(n: I64) → (l: I64)\n  ensures l ≥ %d\n  ← max(n, 9)\n" limit
+  in
+  let look ?(asked = true) ~main limit =
+    let found = ref [] in
+    let on_call (c : Proven.call) = if not c.is_proven then found := Printf.sprintf "%s:%d" c.at.file c.at.line :: !found in
+    let read = function "third.tes" -> Ok third | "other.tes" -> Ok (other limit) | _ -> Error "no such file" in
+    match Files.program ~keep:0 ~whole:false ?on_call:(if asked then Some on_call else None) ~read "main.tes" main with
+    | Ok _, _ -> String.concat " " (List.rev !found)
+    | Error _, _ -> "refused"
+  in
+  let good = "third.tes:1" and both = "third.tes:1 main.tes:3" in
+  let main_of text = "use self.third\nuse self.other (other, more)\n" ^ text in
+  let main = main_of "f(n: I64) → I64 ← length(third.third(n)) + other(more(n))\n" in
+  check "hints" ~got:(look ~main 3) ~wanted:good;
+  check "hints that were kept" ~got:(look ~main 3) ~wanted:good;
+  check "hints after a change in another file" ~got:(look ~main 2) ~wanted:both;
+  check "and back" ~got:(look ~main 3) ~wanted:good;
+  (* Nobody has asked for the hints of this one yet, only for those of third.tes. Then half of what is kept of other.tes is gone. *)
+  let main = main_of "f(n: I64) → I64 ← length(third.third(n)) + other(1 + more(n))\n" in
+  ignore (look ~asked:false ~main 0);
+  let folder = Build.cache_folder "checked" in
+  Array.iter (fun name -> if Filename.check_suffix name ".rest" then Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
+  check "each hint once, though something is lost" ~got:(look ~main 0) ~wanted:both
+
 (* ---- the command ---- *)
 
 type tessera = ?check:bool -> string list -> wanted:string -> unit

@@ -1,0 +1,75 @@
+# A warehouse: "in apple 5", "out apple 3", "move apple pear 2" per line. What is left, and what could not be done.
+type Stock ← ⟨pieces: Dict String I64, problems: Array String⟩
+type Order ← In(String, I64) | Out(String, I64) | Move(String, String, I64)
+
+most ← 1000
+
+have(stock: Stock, item: String) → I64 ← getOr(stock.pieces[item], 0)
+
+add(stock: Stock, item: String, count: I64) → Stock
+  requires count > 0
+  requires have(stock, item) + count ≤ most
+  ← ⟨..stock, pieces: insert(stock.pieces, item, have(stock, item) + count)⟩
+
+remove(stock: Stock, item: String, count: I64) → Stock
+  requires count > 0
+  requires count ≤ have(stock, item)
+  ←
+  left ← have(stock, item) - count
+  ⟨..stock, pieces: if left = 0 then Dict.remove(stock.pieces, item) else insert(stock.pieces, item, left)⟩
+
+problem(stock: Stock, line: I64, why: String) → Stock
+  requires line ≥ 1
+  ← ⟨..stock, problems: [..stock.problems, f"line {line}: {why}"]⟩
+
+parseCount(word: String) → Result (n: I64) String
+  ensures n > 0
+  ←
+  n ← mapErr(I64.parse(word), _ ↦ f"{word} is no number")?
+  if n > 0 then Ok(n) else Err(f"{n} is no count")
+
+parseOrder(line: String) → Result Order String ←
+  match words(line)
+    ["in", item, count] → Ok(In(item, parseCount(count)?))
+    ["out", item, count] → Ok(Out(item, parseCount(count)?))
+    ["move", from, to, count] → Ok(Move(from, to, parseCount(count)?))
+    _ → Err("unknown order")
+
+step(stock: Stock, number: I64, order: Order) → Stock
+  requires number ≥ 1
+  ← match order
+    In(item, count) →
+      if have(stock, item) + count > most then problem(stock, number, f"no room for {count} {item}")
+      else add(stock, item, count)
+    Out(item, count) →
+      if count ≤ have(stock, item) then remove(stock, item, count)
+      else problem(stock, number, f"only {have(stock, item)} {item}")
+    Move(from, to, count) →
+      if count > have(stock, from) then problem(stock, number, f"only {have(stock, from)} {from}")
+      else if have(stock, to) + count > most then problem(stock, number, f"no room for {count} {to}")
+      else add(remove(stock, from, count), to, count)
+
+read(stock: Stock, (index, line): (I64, String)) → Stock ←
+  if isBlank(line) then stock
+  else
+    match parseOrder(line)
+      Ok(order) → step(stock, index + 1, order)
+      Err(why) → problem(stock, index + 1, why)
+
+share(part: I64, whole: I64) → I64
+  requires whole > 0
+  requires 0 ≤ part ≤ whole
+  ← 100 × part // whole
+
+main(input: String) → String ←
+  end ← fold(enumerate(lines(input)), ⟨pieces: Dict.from([]), problems: []⟩, read)
+  all ← sum(values(end.pieces))
+  rows ← map(entries(end.pieces), ((item, n)) ↦ f"{item} {n} {share(n, all)}%")
+  f"{join([..rows, ..end.problems], "\n")}\n"
+
+test "in and out"
+  start: Stock ← ⟨pieces: Dict.from([]), problems: []⟩
+  some ← add(start, "apple", 5)
+  assert have(remove(some, "apple", 3), "apple") = 2
+  assert length(remove(some, "apple", 5).pieces) = 0
+  assert share(1, 4) = 25

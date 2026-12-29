@@ -12,6 +12,8 @@
 #   ./check types SEED COUNT     the types in Tessera against those in OCaml: COUNT files of random steps
 #   ./check json SEED COUNT      JSON and dates against Python. The evaluator gets the same derived code as native programs, so it
 #                                cannot find a mistake there
+#   ./check calls [--list] FILES how many conditions at calls can `tessera check` prove? For notes/hints.md
+#   ./check proven SEED COUNT    is it true what check says about calls whose requires it can prove? 10,000 programs take a minute.
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
 #
 # Plain `dune test` in a maw workspace would test the main checkout, since dune looks for the outermost project.
@@ -62,9 +64,11 @@ case "$1" in
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
   affected) compiler; limit 600; cd test && exec ../_build/default/test/affected.exe "$2" "$3" ;;
   kept) compiler; limit 600; cd test && exec ../_build/default/test/kept_same.exe "$2" "$3" ;;
+  calls) shift; compiler; limit 60; exec ./_build/default/test/count_calls.exe "$@" ;;
+  proven) compiler; limit 600; exec ./_build/default/test/proven_says.exe "$2" "$3" $4 ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
   tokens | tree | library) compiler; limit 120; cd _build/default/test && exec ./compare_tokens.exe "$1" "$2" "$3" "$here" ;;
   types) compiler; limit 120; cd _build/default/test && exec ./compare_steps.exe "$2" "$3" "$here" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,15s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,17s/^# \{0,1\}//p' check; exit 2 ;;
 esac

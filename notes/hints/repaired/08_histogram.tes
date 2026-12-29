@@ -1,0 +1,85 @@
+# A histogram of numbers, one per line or several.
+type Range ← ⟨low: F64, high: F64⟩
+
+height ← 5
+
+span(xs: Array F64) → (range: Range)
+  requires ¬isEmpty(xs)
+  ensures range.low ≤ range.high
+  ← ⟨low: must(min(xs)), high: must(max(xs))⟩
+
+## All numbers from `from` to `to`.
+numbers(from: I64, to: I64) → Array I64 ← if from > to then [] else map(enumerate(Array.repeat(to - from + 1, 0)), ((i, _)) ↦ from + i)
+
+## Which of `count` equal parts of the range holds x.
+bucket(x: F64, range: Range, count: I64) → (index: I64)
+  requires range.low < range.high
+  requires range.low ≤ x ≤ range.high
+  requires count ≥ 1
+  ensures 0 ≤ index < count
+  ← min(count - 1, floor((x - range.low) ÷ (range.high - range.low) × F64.from(count)))
+
+fill(xs: Array F64, count: I64) → (parts: Array I64)
+  requires length(xs) ≥ 1
+  requires count > 0
+  ensures ¬isEmpty(parts)
+  ←
+  range ← span(xs)
+  if range.low = range.high then [length(xs)]
+  else
+    found ← frequencies(map(xs, x ↦ bucket(x, range, count)))
+    map(numbers(0, count - 1), i ↦ getOr(found[i], 0))
+
+## `value` of `most` as a number of rows.
+scaled(value: I64, most: I64, rows: I64) → I64
+  requires most > 0
+  requires 0 ≤ value ≤ most
+  requires rows ≥ 1
+  ← (value × rows + most - 1) // most
+
+chart(counts: Array I64, rows: I64) → Array String
+  requires ¬isEmpty(counts)
+  requires rows ≥ 1
+  ←
+  most ← must(max(counts))
+  heights ← map(counts, n ↦ scaled(n, most, rows))
+  map(reverse(numbers(1, rows)), row ↦ join(map(heights, h ↦ if h ≥ row then "#" else " "), ""))
+
+mean(xs: Array F64) → F64
+  requires ¬isEmpty(xs)
+  ← sum(xs) ÷ length(xs)
+
+deviation(xs: Array F64) → F64
+  requires length(xs) ≥ 2
+  ←
+  middle ← mean(xs)
+  sqrt(sum(map(xs, x ↦ (x - middle) × (x - middle))) ÷ F64.from(length(xs) - 1))
+
+smooth(xs: Array F64, width: I64) → Array F64
+  requires 1 ≤ width ≤ length(xs)
+  ← map(windows(xs, width), mean)
+
+report(xs: Array F64) → String
+  requires ¬isEmpty(xs)
+  ←
+  spread ← if length(xs) > 1 then f" ± {formatFixed(deviation(xs), 2)}" else ""
+  trend ← if length(xs) ≥ 3 then join(map(smooth(xs, 3), x ↦ formatFixed(x, 1)), " ") else "-"
+  join([..chart(fill(xs, 10), height), f"{formatFixed(mean(xs), 2)}{spread}", trend], "\n")
+
+main(input: String) → String ←
+  numbers ← tryMap(words(input), F64.parse)
+  match numbers
+    Err(_) → "error: not all of these are numbers\n"
+    Ok(xs) → if isEmpty(xs) then "no numbers\n" else f"{report(xs)}\n"
+
+test bucket
+  "first": 0.0, ⟨low: 0.0, high: 10.0⟩, 5 ⇒ 0
+  "last": 10.0, ⟨low: 0.0, high: 10.0⟩, 5 ⇒ 4
+
+test "parts"
+  assert fill([1.0, 2.0, 3.0], 2) = [1, 2]
+  assert fill([4.0, 4.0], 3) = [2]
+  assert scaled(1, 10, 5) = 1
+  assert mean([1.0, 2.0]) = 1.5
+  assert smooth([1.0, 2.0, 3.0], 2) = [1.5, 2.5]
+  assert chart([1, 2], 2) = [" #", "##"]

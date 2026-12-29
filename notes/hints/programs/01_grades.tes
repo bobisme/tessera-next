@@ -1,0 +1,75 @@
+# Grades of a class: "name mark mark ..." per line, marks from 0 to 100. A line for each pupil and the middle of the class.
+type Pupil ← ⟨name: String, marks: Array I64⟩
+
+best ← 100
+
+## The mean of the marks.
+average(marks: Array I64) → F64
+  requires ¬isEmpty(marks)
+  ← sum(marks) ÷ length(marks)
+
+## The mark that `percent` of the marks do not exceed.
+percentile(sorted: Array I64, percent: I64) → I64
+  requires length(sorted) > 0
+  requires 0 ≤ percent ≤ 100
+  ← sorted[(length(sorted) - 1) × percent // 100]
+
+median(marks: Array I64) → I64
+  requires ¬isEmpty(marks)
+  ← percentile(sort(marks), 50)
+
+## The mean without the worst mark.
+withoutWorst(marks: Array I64) → F64
+  requires length(marks) ≥ 2
+  ← average(drop(sort(marks), 1))
+
+letter(mark: F64) → String
+  requires 0 ≤ mark ≤ 100
+  ← if mark ≥ 90 then "A" else if mark ≥ 75 then "B" else if mark ≥ 50 then "C" else "D"
+
+bar(mark: I64, width: I64) → String
+  requires 0 ≤ mark ≤ best
+  requires width > 0
+  ← join(Array.repeat(mark × width // best, "#"), "")
+
+parseMark(word: String) → Result I64 String ←
+  match I64.parse(word)
+    Ok(n) if 0 ≤ n ≤ best → Ok(n)
+    Ok(n) → Err(f"{n} is not in 0 to {best}")
+    Err(_) → Err(f"{word} is no mark")
+
+parsePupil(line: String) → Result Pupil String ←
+  match words(line)
+    [name, first, ..rest] →
+      marks ← tryMap([first, ..rest], parseMark)?
+      Ok(⟨name, marks⟩)
+    _ → Err("wanted a name and marks")
+
+row(pupil: Pupil) → String ←
+  mean ← average(pupil.marks)
+  fair ← if length(pupil.marks) ≥ 3 then withoutWorst(pupil.marks) else mean
+  f"{padEnd(pupil.name, 8, ' ')}{formatFixed(mean, 1)} {letter(fair)} {bar(median(pupil.marks), 20)}"
+
+summary(pupils: Array Pupil) → String
+  requires ¬isEmpty(pupils)
+  ←
+  all ← sort(flatMap(pupils, p ↦ p.marks))
+  f"class: median {median(all)}, best tenth from {percentile(all, 90)}"
+
+main(input: String) → String ←
+  match tryMap(filter(lines(input), line ↦ ¬isBlank(line)), parsePupil)
+    Err(why) → f"error: {why}\n"
+    Ok([]) → "no pupils\n"
+    Ok(pupils) → f"{join([..map(pupils, row), summary(pupils)], "\n")}\n"
+
+test average
+  "two": [1, 2] ⇒ 1.5
+
+test percentile
+  "lowest": [1, 2, 3], 0 ⇒ 1
+  "highest": [1, 2, 3], 100 ⇒ 3
+
+test "the worst mark does not count"
+  assert withoutWorst([10, 90, 80]) = 85.0
+  assert median([3, 1, 2]) = 2
+  assert bar(50, 10) = "#####"

@@ -592,6 +592,28 @@ let split program =
   let text i lines = String.concat "\n" (List.rev lines) ^ if i = List.length found then "" else "\n" in
   List.mapi (fun i (name, lines) -> (name, text i lines)) (List.rev ((name, lines) :: found))
 
+(* What `check` cannot prove at the calls of a program. *)
+let hinted () =
+  List.iter
+    (fun (name, program, wanted) ->
+      let files = split program in
+      let read path = Option.to_result ~none:(path ^ ": no such file") (List.assoc_opt path files) in
+      let said () =
+        let hints = ref [] in
+        let on_call (c : Proven.call) =
+          if not c.is_proven then hints := Printf.sprintf "%s%d:%d: %s" (if c.at.file = "main.tes" then "" else c.at.file ^ ":") c.at.line c.at.col c.words :: !hints
+        in
+        match Files.program ~on_call ~read "main.tes" (snd (List.hd files)) with
+        | Ok _, _ -> if !hints = [] then "proven" else String.concat "\n" (List.rev !hints)
+        | Error ((pos, why) :: _), _ -> Printf.sprintf "%d:%d: %s" pos.line pos.col why
+        | Error [], _ -> "refused"
+      in
+      evaluated (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ]) (fun outcomes -> check ("hints: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
+    (read_list "hinted.txt");
+  apart (fun check ->
+      let said, proven, wrong = Proven_random.run 1 25 in
+      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %d" (proven > 100) wrong) ~wanted:"true 0")
+
 let refused () =
   List.iter
     (fun (name, program, wanted) ->
@@ -867,7 +889,7 @@ let command () =
       check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2");
   List.iter
     (fun work -> part (fun check tessera -> Keys.with_cache ~digests:true (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
-    [ Keys.command; Keys.command_stops; Take_notice.command_test; Take_notice.command_places; Compared.command; Promised.command ];
+    [ Keys.command; Keys.command_stops; Take_notice.command_test; Take_notice.command_places; Compared.command; Promised.command; Hinting.command ];
   let before = !failures in
   collect ();
   if !failures > before then Results.failed ~setup None
@@ -946,6 +968,7 @@ let () =
   check "each good file is in one part" ~got:(String.concat " " (List.sort compare (List.concat shares))) ~wanted:(String.concat " " (List.sort compare good));
   List.iter (fun paths -> side "good files" (fun () -> List.iter good_file paths)) shares;
   side "refused" refused;
+  side "hints" hinted;
   side "programs with words" programs_with_words;
   side "more programs with words" more_programs_with_words;
   side "compiler in Tessera, with words" compiler_with_words;
@@ -982,6 +1005,7 @@ let () =
       apart (fun check -> Take_notice.changes check (Build.read_file "places.txt"));
       apart Take_notice.others;
       apart Keys.kept;
+      apart Keys.hints;
       busy ();
       good_file ~slow:true "files/last_place.tes";
       large ();

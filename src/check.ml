@@ -66,7 +66,7 @@ type known = { source : source; mutable facts : Kept.facts; rest : Kept.rest Laz
 let first_local = 100_000
 
 (* `reuse`: also what is kept. `whole`: with the functions and tests of files that are the same as before. *)
-let check ~reuse ~whole ~helpers ~file sources =
+let check ~reuse ~whole ~helpers ~on_call ~file sources =
   let checked, library_functions = Lazy.force !library_now in
   ignore (Unused.take ());
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
@@ -184,7 +184,7 @@ let check ~reuse ~whole ~helpers ~file sources =
       if good then
         let constants = constants source.name in
         let effects = Effects.summary ~library:library_functions own uses constants tests in
-        let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; promises = None } in
+        let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; promises = None; calls = None } in
         let rest = Lazy.from_val { Kept.functions = List.of_seq (Hashtbl.to_seq_values own); tests } in
         Hashtbl.replace known source.name { source; facts; rest; changed = true; fresh = true })
     defined;
@@ -218,7 +218,21 @@ let check ~reuse ~whole ~helpers ~file sources =
           broken
     in
     let broken = List.concat_map promises all in
-    mistakes := List.rev (List.sort compare (Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken)));
+    mistakes := List.rev (List.sort compare (Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken));
+    (* Only `tessera check` asks. *)
+    let calls one =
+      match one.facts.calls with
+      | Some (looked, calls) when List.for_all is_same looked -> calls
+      | _ ->
+          let looked = Hashtbl.create 8 in
+          let look path = if path <> "library" && path <> one.source.path then Hashtbl.replace looked path () in
+          let own = List.filter_map (fun (f : Effects.one) -> Option.map (fun _ -> find f.id) f.written) one.facts.effects.functions in
+          let calls = Proven.calls ~find ~looked:look ~table:shared.table shared.done_constants own in
+          one.facts <- { one.facts with calls = Some (List.map (fun path -> (path, Hashtbl.find texts path)) (List.of_seq (Hashtbl.to_seq_keys looked)), calls) };
+          one.changed <- true;
+          calls
+    in
+    if !mistakes = [] then Option.iter (fun on_call -> List.iter (fun one -> List.iter on_call (calls one)) all) on_call);
   (* Each file without mistakes is kept, also if there are some in others. *)
   let save one key =
     if one.fresh then Kept.save_rest key (Lazy.force one.rest);
@@ -232,8 +246,15 @@ let check ~reuse ~whole ~helpers ~file sources =
 
 (* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
    mistakes, one for each definition. Not `whole`: only whether there are mistakes; the program lacks what is the same as before. *)
-let program ?(helpers = false) ?(whole = true) ~file sources =
-  let check reuse = check ~reuse ~whole ~helpers ~file sources in
+let program ?(helpers = false) ?(whole = true) ?on_call ~file sources =
+  (* Handed on at the end, since what is kept can get lost halfway. *)
+  let calls = ref [] in
+  let note call = calls := call :: !calls in
+  let check reuse =
+    calls := [];
+    check ~reuse ~whole ~helpers ~on_call:(Option.map (fun _ -> note) on_call) ~file sources
+  in
   let found = try check true with Kept.Lost -> check false in
   Kept.finish ();
+  Option.iter (fun on_call -> List.iter on_call (List.rev !calls)) on_call;
   found

@@ -717,8 +717,10 @@ order(5, 0) ⇒ Err(BadCount(0))
   called for by the line where its name stands.
 - A simple condition costs next to nothing. An `ensures` can: a function with one that calls itself is no loop any more, and one that compares the result with
   a parameter keeps the old value alive, so that each `insert` into a `Dict` copies the whole.
-  Where it cannot tell whether a `requires` holds, `check` gives a hint with the line of the call and the condition; the program compiles all the same. If the
-  value comes from outside, add a `validates` or an `if` there.
+  Where it cannot tell whether a `requires` holds, `check` gives a hint with the line of the call and the condition; the program compiles all the same. Of hints that the last commit
+  had already it says only how many there are, and `--all` shows them too. If the
+  value comes from outside, add a `validates` or an `if` there. If it comes from another function, let that one say it with `ensures`. It follows
+  `if`, guards, patterns, `okIf(...)?`, comparisons and sums of whole numbers, lengths, and `ensures`. For calls in a test and for `must` there is no hint.
 - `tessera test` tries every function that has a `requires`, `validates` or `ensures` on random values, without a test of yours. It takes only values that
   `requires` allows; bad input has to give the error that `validates` names, and `ensures` has to hold. If not, it shows a small
   example. Functions with effects are left out, and those that take a function; it says which. A lowercase type is `I64` there. Values of an opaque type come from what has `pub` in its file.

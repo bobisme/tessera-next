@@ -1,0 +1,86 @@
+# Sets a text in lines of a given width: the first line is the width, then the paragraphs, with full lines on both sides.
+narrowest ← 10
+
+blanks(n: I64) → String
+  requires n ≥ 0
+  ← join(Array.repeat(n, " "), "")
+
+center(text: String, width: I64) → (line: String)
+  requires length(text) ≤ width
+  ensures length(line) = width
+  ←
+  left ← (width - length(text)) // 2
+  f"{blanks(left)}{text}{blanks(width - length(text) - left)}"
+
+## Words that are too long are cut into pieces.
+pieces(word: String, width: I64) → Array String
+  requires width ≥ 1
+  ← if length(word) ≤ width then [word]
+    else [slice(word, 0, width), ..pieces(slice(word, width, length(word)), width)]
+
+## The words for each line.
+fill(parts: Array String, width: I64) → Array (Array String)
+  requires width ≥ 1
+  requires all(parts, p ↦ length(p) ≤ width)
+  ←
+  (done, open) ← fold(parts, ([], []), ((done, open), part) ↦
+    if fits(open, part, width) then (done, [..open, part]) else ([..done, open], [part]))
+  if isEmpty(open) then done else [..done, open]
+
+fits(line: Array String, part: String, width: I64) → Bool
+  requires width ≥ 1
+  ← isEmpty(line) ∨ size(line) + length(line) + length(part) ≤ width
+
+size(line: Array String) → I64 ← sum(map(line, length))
+
+## The blanks for the gap with this index, more in the first ones.
+gap(index: I64, gaps: I64, all: I64) → (blanks: I64)
+  requires gaps > 0
+  requires 0 ≤ index < gaps
+  requires all ≥ gaps
+  ensures blanks ≥ 1
+  ← all // gaps + (if index < modulo(all, gaps) then 1 else 0)
+
+justify(line: Array String, width: I64) → String
+  requires ¬isEmpty(line)
+  requires size(line) + length(line) - 1 ≤ width
+  ← match line
+    [only] → only
+    _ →
+      gaps ← length(line) - 1
+      all ← width - size(line)
+      middle ← map(enumerate(dropLast(line, 1)), ((i, word)) ↦ f"{word}{blanks(gap(i, gaps, all))}")
+      f"{join(middle, "")}{must(last(line))}"
+
+paragraph(text: String, width: I64) → Array String
+  requires width ≥ 1
+  ← match fill(flatMap(words(text), w ↦ pieces(w, width)), width)
+    [] → [""]
+    [..full, end] → [..map(full, line ↦ justify(line, width)), join(end, " ")]
+
+parseWidth(word: String) → Result (width: I64) String
+  ensures width ≥ narrowest
+  ←
+  n ← mapErr(I64.parse(trim(word)), _ ↦ "the first line has to be a width")?
+  okIf(n ≥ narrowest, f"{n} is too narrow")?
+  Ok(n)
+
+main(input: String) → String ←
+  match lines(input)
+    [first, title, ..rest] →
+      match parseWidth(first)
+        Err(why) → f"error: {why}\n"
+        Ok(width) →
+          head ← if length(title) ≤ width then center(title, width) else title
+          f"{join([head, ..flatMap(rest, text ↦ paragraph(text, width))], "\n")}\n"
+    _ → "error: wanted a width, a title and a text\n"
+
+test pieces
+  "short": "ab", 3 ⇒ ["ab"]
+  "long": "abcde", 2 ⇒ ["ab", "cd", "e"]
+
+test "lines"
+  assert center("ab", 5) = " ab  "
+  assert justify(["a", "b", "c"], 8) = "a   b  c"
+  assert fill(["aa", "b", "cc"], 4) = [["aa", "b"], ["cc"]]
+  assert gap(0, 2, 5) = 3

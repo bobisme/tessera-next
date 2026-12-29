@@ -40,8 +40,11 @@ let code program =
 
 let said ?keep ?whole source =
   let read path = Option.to_result ~none:"no such file" (List.assoc_opt path source.files) in
-  match Files.program ?keep ?whole ~read source.main (List.assoc source.main source.files) with
-  | Ok program, _ -> if whole = Some false then "good" else "good " ^ code program
+  (* The hints as well, but only for `check`, as in bin/main.ml. *)
+  let calls = ref [] in
+  let on_call = if whole = Some false then Some (fun (c : Proven.call) -> calls := Printf.sprintf " %s:%d:%d %s %b" c.at.file c.at.line c.at.col c.words c.is_proven :: !calls) else None in
+  match Files.program ?keep ?whole ?on_call ~read source.main (List.assoc source.main source.files) with
+  | Ok program, _ -> if whole = Some false then "good" ^ String.concat "\n" (List.sort compare !calls) else "good " ^ code program
   | Error found, _ -> String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message) found)
 
 exception Too_long
@@ -86,7 +89,8 @@ let compare_one name source =
   let alone = guarded (fun () -> said source) in
   if chance 2 then (
     let quick = guarded (fun () -> said ~keep:0 ~whole:false source) in
-    if (if is_good alone then "good" else alone) <> quick then complain source name (Printf.sprintf "check says\n%s\nand without what is kept\n%s" quick alone));
+    let wanted = if is_good alone then guarded (fun () -> said ~whole:false source) else alone in
+    if wanted <> quick then complain source name (Printf.sprintf "check says\n%s\nand without what is kept\n%s" quick wanted));
   let kept = guarded (fun () -> said ~keep:0 source) in
   if alone <> kept then complain source name ("with what is kept: " ^ difference kept alone);
   if String.starts_with ~prefix:"the compiler fails" alone then complain source name alone;

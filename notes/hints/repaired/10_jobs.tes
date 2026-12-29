@@ -1,0 +1,103 @@
+# Jobs on machines: "machines n" in the first line, then "name minutes priority". Which machine does which job, and when.
+type Job ← ⟨name: String, minutes: I64, priority: I64⟩
+type Slot ← ⟨job: String, machine: I64, start: I64, end: I64⟩
+type Plan ← ⟨free: Array I64, slots: Array Slot⟩
+
+day ← 480
+
+parseJob(line: String) → Result Job String ←
+  match words(line)
+    [name, minutes, priority] →
+      m ← mapErr(I64.parse(minutes), _ ↦ f"{minutes} is no number")?
+      p ← mapErr(I64.parse(priority), _ ↦ f"{priority} is no number")?
+      if m < 1 ∨ m > day then Err(f"{name} takes {m} minutes")
+      else if 1 ≤ p ≤ 5 then Ok(⟨name, minutes: m, priority: p⟩)
+      else Err(f"{name} has priority {p}")
+    _ → Err(f"cannot read {line}")
+
+## The index of the machine that is free first.
+firstFree(free: Array I64) → (index: I64)
+  requires ¬isEmpty(free)
+  ensures 0 ≤ index < length(free)
+  ←
+  soonest ← must(min(free))
+  must(indexOf(free, soonest))
+
+occupy(free: Array I64, machine: I64, until: I64) → Array I64
+  requires 0 ≤ machine < length(free)
+  requires until > free[machine]
+  ← must(set(free, machine, until))
+
+assign(plan: Plan, job: Job) → Plan
+  requires length(plan.free) ≥ 1
+  requires job.minutes > 0
+  ←
+  machine ← firstFree(plan.free)
+  start ← plan.free[machine]
+  end ← start + job.minutes
+  ⟨free: occupy(plan.free, machine, end), slots: [..plan.slots, ⟨job: job.name, machine, start, end⟩]⟩
+
+schedule(jobs: Array Job, machines: I64) → (plan: Plan)
+  requires machines ≥ 1
+  ensures length(plan.free) = machines
+  ensures length(plan.slots) = length(jobs)
+  ←
+  ordered ← sortBy(jobs, j ↦ (descending(j.priority), j.minutes))
+  fold(ordered, ⟨free: Array.repeat(machines, 0), slots: []⟩, assign)
+
+clock(minute: I64) → String
+  requires minute ≥ 0
+  ← f"{padStart(f"{8 + minute // 60}", 2, '0')}:{two(modulo(minute, 60))}"
+
+two(n: I64) → String
+  requires 0 ≤ n < 100
+  ← padStart(f"{n}", 2, '0')
+
+show(slot: Slot) → String ← f"{clock(slot.start)}-{clock(slot.end)} {slot.machine + 1} {slot.job}"
+
+## How much of the time until the end the machines work, in percent.
+usage(plan: Plan) → I64
+  requires ¬isEmpty(plan.free)
+  requires ¬isEmpty(plan.slots)
+  ←
+  end ← must(max(plan.free))
+  busy ← sum(map(plan.slots, s ↦ s.end - s.start))
+  percent(busy, end × length(plan.free))
+
+percent(part: I64, whole: I64) → I64
+  requires whole > 0
+  requires 0 ≤ part ≤ whole
+  ← 100 × part // whole
+
+parseMachines(line: String) → Result (n: I64) String
+  ensures 1 ≤ n ≤ 20
+  ← match words(line)
+    ["machines", word] → match I64.parse(word)
+      Ok(n) if 1 ≤ n ≤ 20 → Ok(n)
+      _ → Err(f"{word} machines")
+    _ → Err("the first line has to be: machines n")
+
+run(head: String, rows: Array String) → Result String String ←
+  machines ← parseMachines(head)?
+  jobs ← tryMap(rows, parseJob)?
+  okIf(¬isEmpty(jobs), "no jobs")?
+  plan ← schedule(jobs, machines)
+  Ok(join([..map(plan.slots, show), f"{usage(plan)}% used"], "\n"))
+
+main(input: String) → String ←
+  match filter(lines(input), line ↦ ¬isBlank(line))
+    [] → "nothing to do\n"
+    [head, ..rows] → match run(head, rows)
+      Ok(text) → f"{text}\n"
+      Err(why) → f"error: {why}\n"
+
+test firstFree
+  "second": [5, 3, 3] ⇒ 1
+
+test "a plan"
+  plan ← schedule([⟨name: "a", minutes: 10, priority: 1⟩, ⟨name: "b", minutes: 20, priority: 5⟩], 1)
+  assert plan.free = [30]
+  assert map(plan.slots, s ↦ s.job) = ["b", "a"]
+  assert usage(plan) = 100
+  assert clock(75) = "09:15"
+  assert occupy([0, 0], 1, 5) = [0, 5]

@@ -17,6 +17,8 @@ let changes check entry = Take_notice.changes ~list:answer check entry
 
 (* What is kept, and how the command ends. There are no tests, so nothing has to be linked. *)
 let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ cache =
+  (* What is tried must not hang on the clock. `others` has the end of the time. *)
+  Unix.putenv "TESSERA_TRY_SECONDS" "1000";
   let folder = Filename.concat (Filename.dirname cache) "promised" in
   Build.make_folder folder;
   let file name = Filename.concat folder name in
