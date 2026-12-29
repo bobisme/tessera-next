@@ -37,22 +37,22 @@ let statements env body =
     | [] -> []
     | line :: rest ->
         let before = !bound_again in
-        let env, line, again =
+        let env, line =
           match line with
-          | Assert (test, pos) -> (env, T.Assert (expr env bool test, pos), [])
+          | Assert (test, pos) -> (env, T.Assert (expr env bool test, pos))
           | Bind b ->
-              let target, value, names, again = binding env b in
-              (bind env names, T.Bind (target, value), again)
+              let target, value, names, _ = binding env b in
+              (bind env names, T.Bind (target, value))
         in
         let inner = bound_since before in
         let rest = go env rest in
         let behind = List.map (function T.Assert (e, _) | T.Bind (_, e) -> e) rest in
         check_behind inner behind;
-        check_used again behind;
         line :: rest
   in
   let found = go env body in
   finish env;
+  Unused.check (List.filter_map (function T.Bind (p, _) -> Some p | T.Assert _ -> None) found) (List.map (function T.Assert (e, _) | T.Bind (_, e) -> e) found);
   found
 
 (* ---- what a function promises ---- *)
@@ -179,10 +179,16 @@ let define world names functions ~library definition =
       let body = if body.e = Primitive then None else Some (in_function env.returns (fun () -> expr env s.result body)) in
       finish env;
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
-      Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; uses = effects_of uses; requires; validates; ensures; body; at = pos };
+      let f = { T.id = s.id; types = s.tparams; params; result = s.result; uses = effects_of uses; requires; validates; ensures; body; at = pos } in
+      Unused.check [] (T.conditions f @ Option.to_list body);
+      Hashtbl.replace functions s.id f;
       []
   | Constant { name; pub; pos; _ } ->
-      Option.iter (fun (value : T.expr) -> if pub then need_open world pos name value.ty) (constant env name);
+      Option.iter
+        (fun (value : T.expr) ->
+          if pub then need_open world pos name value.ty;
+          match value.e with T.Constant key -> Unused.check [] [ Hashtbl.find world.done_constants key ] | _ -> ())
+        (constant env name);
       []
   | RowTest { name; rows; pos } ->
       if (not (Hashtbl.mem world.program.functions name)) && imported_function env name = None && types_with env name = [] then error pos "there is no function %s to test" name;
@@ -194,6 +200,7 @@ let define world names functions ~library definition =
           let expected = expr env result row.expected in
           demand env row.rpos "Eq" result "a test";
           finish env;
+          Unused.check [] [ actual; expected ];
           T.Row { name = Printf.sprintf "%s %s%s" name (quoted row.label) (in_file world); actual; expected })
         rows
   | BlockTest { name; body; _ } -> [ T.Block { name = quoted name ^ in_file world; body = statements env body } ]

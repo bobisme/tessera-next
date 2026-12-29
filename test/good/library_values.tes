@@ -6,7 +6,7 @@ ok(n: I64) → Result I64 String ← if n > 0 then Ok(n) else Err(f"{n}")
 third(n: I64) → Option I64 ← Some(100 // n)
 
 test "map and getOr"
-  assert map(some(4), n ↦ n + 1) = Some(5) ∧ map(some(0), n ↦ 1 // 0) = None
+  assert map(some(4), n ↦ n + 1) = Some(5) ∧ map(some(0), _ ↦ 1 // 0) = None
   assert map(ok(4), n ↦ f"{n}!") = Ok("4!") ∧ map(ok(0), n ↦ n + 1) = Err("0")
   assert getOr(ok(3), 9) = 3 ∧ getOr(ok(0), 9) = 9
   assert getOr(some(3), 9) = 3 ∧ getOr(some(0), 9) = 9
@@ -24,9 +24,9 @@ test "what there is"
 
 test "andThen"
   assert andThen(some(5), third) = Some(20) ∧ andThen(some(0), third) = None
-  assert andThen(some(5), n ↦ some(0)) = None
-  assert andThen(ok(5), n ↦ ok(n + 1)) = Ok(6) ∧ andThen(ok(5), n ↦ ok(0)) = Err("0")
-  assert andThen(ok(0), n ↦ ok(100 // 0)) = Err("0")
+  assert andThen(some(5), _ ↦ some(0)) = None
+  assert andThen(ok(5), n ↦ ok(n + 1)) = Ok(6) ∧ andThen(ok(5), _ ↦ ok(0)) = Err("0")
+  assert andThen(ok(0), _ ↦ ok(100 // 0)) = Err("0")
 
 positive(n: I64) → Result I64 String ←
   okIf(n > 0, "not above 0")?

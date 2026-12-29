@@ -1,0 +1,24 @@
+== a name that nobody uses is accepted
+src/unused.ml
+--   List.iter one (List.sort compare (List.filter_map forgotten !names))
+++   if !names = [ "" ] then List.iter one (List.sort compare (List.filter_map forgotten !names))
+
+== a function that only calls itself counts as used
+src/unused.ml
+--         (match (p.p, value.e) with PName own, Itself (inside, _) -> functions := (own, inside) :: !functions | _ -> ())
+++         (match (p.p, value.e) with PName own, Itself (inside, _) -> functions := (own, inside) :: !functions; Hashtbl.replace used own () | _ -> ())
+
+== names behind is are not looked at
+src/unused.ml
+--     | Is (_, p) -> binds p
+++     | Is (_, _) -> ()
+
+== names in a test are not looked at
+src/unused.ml
+--   List.iter binds patterns;
+++   ignore patterns;
+
+== .. in front of a bracket is refused
+src/parser.ml
+--         if not (accept p "..") then `One (pattern p) else if is p "," || is p "]" then `Rest { p = PAny; ppos = at } else `Rest (rest_pattern p)
+++         if not (accept p "..") then `One (pattern p) else if is p "," then `Rest { p = PAny; ppos = at } else `Rest (rest_pattern p)

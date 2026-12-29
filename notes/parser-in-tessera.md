@@ -60,7 +60,8 @@ How bad would it be? I gave the new state another name at each of the 148 places
 - **The compiler accepts all 148.** A new value for an old name has to be used, but a name that is new may stand there for nothing.
 - Four files as input show all 148: a wrong message, another tree, or a program that does not end.
 
-So **a name that nobody uses should be refused**, unless it is `_`. That would find each of these. It is a question for Bob, since the guide does not have it.
+So **a name that nobody uses should be refused**, unless it is `_`. Bob said yes the same day (bn-n1g). The same trial again: all 148 are refused, and the 8
+places with a plain `p ← …` too, each with the name and its place.
 
 The other gap: in a local function the parser cannot be called `p` again, since that name is taken. It is `q` there, and `p` is still visible, with the old state. 7 lines
 have such a `q`.

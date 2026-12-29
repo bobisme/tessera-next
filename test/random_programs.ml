@@ -33,6 +33,18 @@ let fresh () =
   incr next;
   Printf.sprintf "x%d" !next
 
+(* A name that nobody uses is refused. So a pattern has the name only if it stands in what follows. *)
+let if_used x bodies =
+  let n = String.length x in
+  let stands_in body =
+    let is_other i = i >= 0 && i < String.length body && match body.[i] with 'a' .. 'z' | '0' .. '9' -> true | _ -> false in
+    let rec go i = i + n <= String.length body && ((String.sub body i n = x && not (is_other (i - 1) || is_other (i + n))) || go (i + 1)) in
+    go 0
+  in
+  if List.exists stands_in bodies then x else "_"
+
+let rest_if_used y bodies = match if_used y bodies with "_" -> pick [ ".."; ".._" ] | y -> ".." ^ y
+
 let rec some_type depth =
   if depth = 0 then pick [ Num; Num; Dec; Str; Boo; Rec; Lev; Siz; Def ]
   else pick [ Num; Num; Str; Boo; Dec; Rec; Lev; Siz; Def; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
@@ -84,25 +96,30 @@ let rec make scope functions depth ty =
         (fun () ->
           (* Names of a condition, used behind it and in the `then`. *)
           let t = some_type 1 and y = fresh () and z = fresh () in
-          let first = Printf.sprintf "%s is [%s, ..%s]" (typed (make scope functions (depth - 2) (Arr (Opt t))) (Arr (Opt t))) x y in
           let inner = (x, Opt t) :: (y, Arr (Opt t)) :: scope in
-          let second = Printf.sprintf "%s is Some(%s)" (typed (sub inner (Opt t)) (Opt t)) z in
-          let inner = (z, t) :: inner in
-          let small = make inner functions (depth - 2) in
-          Printf.sprintf "(if %s ∧ %s ∧ %s then %s else %s)" first second (small Boo) (small ty) (make scope functions (depth - 2) ty));
+          let value = typed (sub inner (Opt t)) (Opt t) in
+          let small = make ((z, t) :: inner) functions (depth - 2) in
+          let test = small Boo and yes = small ty in
+          let second = Printf.sprintf "%s is Some(%s)" value (if_used z [ test; yes ]) in
+          let behind = [ value; test; yes ] in
+          let first = Printf.sprintf "%s is [%s, %s]" (typed (make scope functions (depth - 2) (Arr (Opt t))) (Arr (Opt t))) (if_used x behind) (rest_if_used y behind) in
+          Printf.sprintf "(if %s ∧ %s ∧ %s then %s else %s)" first second test yes (make scope functions (depth - 2) ty));
         (fun () ->
           let t = some_type 1 in
-          Printf.sprintf "(match %s\n    Some(%s) → %s\n    None → %s)" (typed (go (Opt t)) (Opt t)) x (sub ((x, t) :: scope) ty) (go ty));
+          let body = sub ((x, t) :: scope) ty in
+          Printf.sprintf "(match %s\n    Some(%s) → %s\n    None → %s)" (typed (go (Opt t)) (Opt t)) (if_used x [ body ]) body (go ty));
         (fun () ->
           let t = some_type 1 in
           let y = fresh () in
-          Printf.sprintf "(match %s\n    [%s, ..%s] → %s\n    _ → %s)" (typed (go (Arr t)) (Arr t)) x y (sub ((x, t) :: (y, Arr t) :: scope) ty) (go ty));
+          let body = sub ((x, t) :: (y, Arr t) :: scope) ty in
+          Printf.sprintf "(match %s\n    [%s, %s] → %s\n    _ → %s)" (typed (go (Arr t)) (Arr t)) (if_used x [ body ]) (rest_if_used y [ body ]) body (go ty));
         (fun () ->
           let t = some_type 1 and u = some_type 1 in
           let y = fresh () and z = fresh () in
+          let first = sub ((x, t) :: (y, u) :: scope) ty and second = sub ((z, u) :: scope) ty in
           Printf.sprintf "(match %s\n    (Some(%s), %s) → %s\n    (_, %s) → %s)"
-            (typed (go (Pair (Opt t, u))) (Pair (Opt t, u))) x y
-            (sub ((x, t) :: (y, u) :: scope) ty) z (sub ((z, u) :: scope) ty));
+            (typed (go (Pair (Opt t, u))) (Pair (Opt t, u))) (if_used x [ first ]) (if_used y [ first ])
+            first (if_used z [ second ]) second);
         (fun () ->
           let which = Random.int 5 in
           if which < 2 then itself scope functions depth ty
@@ -112,8 +129,10 @@ let rec make scope functions depth ty =
             let y = fresh () in
             let value = Pair (Opt t, Pair (u, Arr t)) in
             let guard = if Random.bool () then "" else " if " ^ small ((x, t) :: (y, u) :: scope) Boo in
-            Printf.sprintf "(match %s\n    (Some(%s), (%s, _)) | (_, (%s, [_, %s, .._] | [%s, .._]))%s → %s\n    _ → %s)" (typed (go value) value) x y y x x guard
-              (sub ((x, t) :: (y, u) :: scope) ty) (small scope ty));
+            let body = sub ((x, t) :: (y, u) :: scope) ty in
+            let x = if_used x [ guard; body ] and y = if_used y [ guard; body ] in
+            Printf.sprintf "(match %s\n    (Some(%s), (%s, _)) | (_, (%s, [_, %s, ..] | [%s, .._]))%s → %s\n    _ → %s)" (typed (go value) value) x y y x x guard
+              body (small scope ty));
         (fun () ->
           (* To JSON and back. The other value would show a mistake. *)
           if Random.bool () || not (has_json ty) then leaf ()
@@ -137,7 +156,9 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "length(%s)" (go Str));
             (fun () -> Printf.sprintf "%s(%s)" (pick [ "floor"; "ceiling"; "round"; "truncate" ]) (typed (go Dec) Dec));
             (fun () -> Printf.sprintf "sum(%s)" (typed (go (Arr Num)) (Arr Num)));
-            (fun () -> Printf.sprintf "fold(%s, %s, (%s, y%s) ↦ %s)" (typed (go (Arr Num)) (Arr Num)) (go Num) x x (sub ((x, Num) :: ("y" ^ x, Num) :: scope) Num));
+            (fun () ->
+              let body = sub ((x, Num) :: ("y" ^ x, Num) :: scope) Num in
+              Printf.sprintf "fold(%s, %s, (%s, %s) ↦ %s)" (typed (go (Arr Num)) (Arr Num)) (go Num) (if_used x [ body ]) (if_used ("y" ^ x) [ body ]) body);
             (fun () -> Printf.sprintf "%s.n" (typed (go Rec) Rec));
             (fun () -> Printf.sprintf "(-(%s))" (go Num));
             (fun () -> Printf.sprintf "%s[%d]" (typed (go (Arr Num)) (Arr Num)) (Random.int 3));
@@ -162,7 +183,7 @@ let rec make scope functions depth ty =
             (fun () ->
               let t = pick [ Str; Num; Rec ] and k = pick [ Str; Num; Boo ] in
               let key = flat (sub ((x, t) :: scope)) k in
-              Printf.sprintf "f\"{entries(groupBy(%s, %s ↦ %s))}\"" (flat go (Arr t)) x key);
+              Printf.sprintf "f\"{entries(groupBy(%s, %s ↦ %s))}\"" (flat go (Arr t)) (if_used x [ key ]) key);
             (fun () -> Printf.sprintf "padStart(%s, %d, '.')" (go Str) (Random.int 9));
             (fun () -> Printf.sprintf "join(%s, \"+\")" (typed (go (Arr Str)) (Arr Str)));
             (fun () -> Printf.sprintf "formatFixed(%s, %d)" (typed (go Dec) Dec) (Random.int 4));
@@ -179,7 +200,9 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "(%s ∨ %s)" (go Boo) (go Boo));
             (fun () -> Printf.sprintf "(¬%s)" (go Boo));
             (fun () -> Printf.sprintf "(%s %s %s)" (typed (go (Opt Lev)) (Opt Lev)) (pick [ "is"; "is not" ]) (pick [ "None"; "Some(Low)"; "Some(Middle | High)"; "Some(_)" ]));
-            (fun () -> Printf.sprintf "(%s is Exact(%s, _) ∧ %s)" (typed (go Siz) Siz) x (sub ((x, Num) :: scope) Boo));
+            (fun () ->
+              let body = sub ((x, Num) :: scope) Boo in
+              Printf.sprintf "(%s is Exact(%s, _) ∧ %s)" (typed (go Siz) Siz) (if_used x [ body ]) body);
             (fun () -> Printf.sprintf "(%s < %s)" (typed (go Str) Str) (typed (go Str) Str));
             (fun () ->
               let t = pick [ Lev; Siz; Pair (Lev, Num); Pair (Str, Siz) ] in
@@ -193,13 +216,19 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "[%s, %s]" (go t) (go t));
             (fun () ->
               let from = some_type 1 in
-              Printf.sprintf "map(%s, %s ↦ %s)" (typed (go (Arr from)) (Arr from)) x (sub ((x, from) :: scope) t));
-            (fun () -> Printf.sprintf "filter(%s, %s ↦ %s)" (typed (go ty) ty) x (sub ((x, t) :: scope) Boo));
+              let body = sub ((x, from) :: scope) t in
+              Printf.sprintf "map(%s, %s ↦ %s)" (typed (go (Arr from)) (Arr from)) (if_used x [ body ]) body);
+            (fun () ->
+              let body = sub ((x, t) :: scope) Boo in
+              Printf.sprintf "filter(%s, %s ↦ %s)" (typed (go ty) ty) (if_used x [ body ]) body);
             (fun () -> if t = Lev || t = Siz then Printf.sprintf "sort(%s)" (typed (go ty) ty) else go ty);
             (fun () ->
               let k = pick [ Lev; Siz ] in
-              Printf.sprintf "sortBy(%s, %s ↦ descending(%s))" (typed (go ty) ty) x (typed (sub ((x, t) :: scope) k) k));
-            (fun () -> Printf.sprintf "sortBy(%s, %s ↦ (%s, descending(%s)))" (typed (go ty) ty) x (sub ((x, t) :: scope) Num) (typed (sub ((x, t) :: scope) Str) Str));
+              let key = typed (sub ((x, t) :: scope) k) k in
+              Printf.sprintf "sortBy(%s, %s ↦ descending(%s))" (typed (go ty) ty) (if_used x [ key ]) key);
+            (fun () ->
+              let first = sub ((x, t) :: scope) Num and second = typed (sub ((x, t) :: scope) Str) Str in
+              Printf.sprintf "sortBy(%s, %s ↦ (%s, descending(%s)))" (typed (go ty) ty) (if_used x [ first; second ]) first second);
           ]
       | Opt t ->
           (fun () -> Printf.sprintf "Some(%s)" (go t))
@@ -224,8 +253,9 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "min"; "max" ]) (typed (go Siz) Siz) (typed (go Siz) Siz));
             (fun () ->
               let y = fresh () in
-              Printf.sprintf "(match %s\n    Exact(%s, _) → %s\n    Deep(%s, _) → %s\n    _ → %s)" (typed (go Siz) Siz) x (sub ((x, Num) :: scope) Siz) y
-                (sub ((y, Lev) :: scope) Siz) (go Siz));
+              let first = sub ((x, Num) :: scope) Siz and second = sub ((y, Lev) :: scope) Siz in
+              Printf.sprintf "(match %s\n    Exact(%s, _) → %s\n    Deep(%s, _) → %s\n    _ → %s)" (typed (go Siz) Siz) (if_used x [ first ]) first (if_used y [ second ]) second
+                (go Siz));
           ]
       | Pair (a, b) -> [ (fun () -> Printf.sprintf "(%s, %s)" (go a) (go b)) ]
       | Rec -> [ (fun () -> Printf.sprintf "⟨n: %s, t: %s⟩" (go Num) (go Str)); (fun () -> Printf.sprintf "⟨..%s, t: %s⟩" (typed (go Rec) Rec) (go Str)) ]

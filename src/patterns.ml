@@ -6,20 +6,30 @@ open Scope
 open Fit
 module T = Typed
 
+(* The code has one test for each combination, and with a guard the guard too. *)
+let few_combinations pos pattern =
+  let n = T.combinations pattern and most = 64 in
+  if n > most then
+    error pos "these alternatives stand for %s%d patterns, one for each combination, and at most %d are possible; take fewer in one line, or ask for a part behind the arrow"
+      (if n = 1_000_000 then "more than " else "") n most
+
 (* Gives the names that the pattern binds, too. `free`: names that may come again, such as that of the matched value. `again`: what the
-   first of several alternatives has bound; the others bind the same. *)
-let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ty (p : pattern) : T.pattern * (string * (string * ty)) list =
+   first of several alternatives has bound; the others bind the same. `instead`: what to write if nobody uses the name. *)
+let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ?(instead = "write _ instead") ty (p : pattern) : T.pattern * (string * (string * ty)) list =
   let make p' = { T.p = p'; pty = ty } in
   (* A pattern for one of several kinds of errors. *)
   let inside fits =
     match List.find_index fits (kinds_in env ty) with
     | Some tag ->
-        let inner, names = pattern env ~sure ~free ~again (List.nth (kinds_in env ty) tag) p in
+        let inner, names = pattern env ~sure ~free ~again ~instead (List.nth (kinds_in env ty) tag) p in
         Some (make (T.PCase (tag, [ inner ])), names)
     | None -> None
   in
-  let all types patterns =
-    let found = List.map2 (fun ty p -> pattern env ~sure ~free ~again ty p) types patterns in
+  (* The same name may be a field in one alternative and the rest of an array in the next. *)
+  let everywhere = "take it out of every alternative: write _, in a record field: _, for the rest of an array .." in
+  let write what = if instead = everywhere then everywhere else what in
+  let all ?(instead = fun _ -> write "write _ instead") types patterns =
+    let found = List.mapi (fun i (ty, p) -> pattern env ~sure ~free ~again ~instead:(instead i) ty p) (List.combine types patterns) in
     let names = List.concat_map snd found in
     let rec twice = function
       | (name, _) :: rest -> if List.mem_assoc name rest then error p.ppos "the name %s stands twice in this pattern" name else twice rest
@@ -59,13 +69,16 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ty (p : pattern) 
         if (not env.in_library) && Hashtbl.mem env.world.program.constants name then
           taken "is a constant");
       let own = rename name in
+      Unused.note own p.ppos name instead;
       (make (T.PName own), [ (name, (own, ty)) ])
   | PInt n ->
+      if look ty = f64 then error p.ppos "an F64 cannot be a pattern; write n if n = %Ld" n;
       expect p.ppos ty i64;
       (make (T.PInt n), [])
   | PRune r ->
       expect p.ppos ty rune;
       (make (T.PInt (Int64.of_int r)), [])
+  | PRange _ when look ty = f64 -> error p.ppos "an F64 cannot be a pattern; write n if 0 ≤ n ≤ 1"
   | PRange (low, high) ->
       expect p.ppos ty i64;
       let low = Option.value low ~default:Int64.min_int and high = Option.value high ~default:Int64.max_int in
@@ -106,7 +119,8 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ty (p : pattern) 
                     | None -> error p.ppos "name the field %s too, or write %s: _" field field)
                   wanted
               in
-              let parts, names = all (List.map snd wanted) inner in
+              let leave_out i = write (Printf.sprintf "write %s: _" (fst (List.nth wanted i))) in
+              let parts, names = all ~instead:leave_out (List.map snd wanted) inner in
               (make (T.PProduct parts), names)
           | _ -> error p.ppos "%s is no record" (show ty))
       | _ -> error p.ppos "the type of this record is not known here")
@@ -115,27 +129,31 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ty (p : pattern) 
       expect p.ppos ty (array item);
       let types = List.map (fun _ -> item) in
       let rest = Option.to_list rest in
-      let parts, names = all (types before @ List.map (fun _ -> ty) rest @ types after) (before @ rest @ after) in
       let n = List.length before and r = List.length rest in
+      let leave_out i = write (if r = 1 && i = n then "write .. without a name" else "write _ instead") in
+      let parts, names = all ~instead:leave_out (types before @ List.map (fun _ -> ty) rest @ types after) (before @ rest @ after) in
       let between a b = List.filteri (fun i _ -> i >= a && i < b) parts in
       let rest = match between n (n + r) with [ one ] -> Some one | _ -> None in
       (make (T.PArray (between 0 n, rest, between (n + r) (List.length parts))), names)
   | POr parts ->
-      let first, names = pattern env ~sure ~free ~again ty (List.hd parts) in
+      let instead = everywhere in
+      let first, names = pattern env ~sure ~free ~again ~instead ty (List.hd parts) in
       let missing some others = List.find_opt (fun (name, _) -> not (List.mem_assoc name others)) some in
       let other part =
-        let checked, own = pattern env ~sure ~free ~again:(names @ again) ty part in
+        let checked, own = pattern env ~sure ~free ~again:(names @ again) ~instead ty part in
         let say pos name = error pos "%s has a value in the other alternatives, but not in this one; each binds the same names" name in
         Option.iter (fun (name, _) -> say part.ppos name) (missing names own);
         Option.iter (fun (name, _) -> say (List.hd parts).ppos name) (missing own names);
         checked
       in
       let others = List.map other (List.tl parts) in
-      (make (T.POr (first :: others)), names)
+      let found = make (T.POr (first :: others)) in
+      few_combinations p.ppos found;
+      (found, names)
 
 (* A pattern that has to fit always: of a parameter or a binding. *)
-let sure ?free env ty (p : pattern) =
-  let checked, names = pattern env ~sure:true ?free ty p in
+let sure ?free ?instead env ty (p : pattern) =
+  let checked, names = pattern env ~sure:true ?free ?instead ty p in
   (match checked.p with
   | T.PAny | T.PName _ -> ()
   | _ -> later env (fun () -> cover env p.ppos ty [ checked ]));

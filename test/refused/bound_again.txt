@@ -62,7 +62,7 @@ f(n: I64, c: Bool) → I64 ←
     n ← n + 1
     3
   else n
--- 3:5: nobody uses this new value of n, and behind this block it is forgotten. Hand it on, or write _ for it
+-- 3:5: nobody uses this n; leave it out, or write _ ← …
 
 == the old value behind the block
 f(n: I64, c: Bool) → I64 ←
@@ -103,7 +103,7 @@ test "a"
   n ← 1
   n ← n + 1
   assert true
--- 3:3: nobody uses this new value of n, and behind this block it is forgotten. Hand it on, or write _ for it
+-- 3:3: nobody uses this n; leave it out, or write _ ← …
 
 == in a test the old value behind the block
 test "a"

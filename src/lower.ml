@@ -428,7 +428,9 @@ and fits env pattern value other body =
   match pattern.p with
   | PAny -> body env
   | PName name -> body { env with locals = Names.add name value env.locals }
-  | POr parts when names pattern <> [] ->
+  | POr _ when names pattern <> [] ->
+      (* Alternatives inside of others side by side: one inside of the other, the code would double and more at each level. *)
+      let parts = choices pattern in
       (* First which alternative fits, the first one that does. Then each name gets its value from there, so that the body stands here only once. *)
       let rec which i = function
         | [ _ ] when sure -> C.Int (Int64.of_int i)

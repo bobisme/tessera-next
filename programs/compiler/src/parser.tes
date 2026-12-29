@@ -209,7 +209,7 @@ pattern(p: Parser) → Read Pattern ←
 restPattern(p: Parser) → Read Pattern ←
   at ← place(p)
   (rest, p) ← singlePattern(p)?
-  if rest.shape is Any ∨ rest.shape is Named(_) then Ok((rest, p)) else wrong(at, "behind .. stands a name or _")
+  if rest.shape is Any ∨ rest.shape is Named(_) then Ok((rest, p)) else wrong(at, "behind .. stands a name, or nothing")
 
 singlePattern(p: Parser) → Read Pattern ←
   at ← place(p)
@@ -247,6 +247,7 @@ singlePattern(p: Parser) → Read Pattern ←
     Sign("[") →
       (items, p) ← brackets(p, "]", itemPattern)?
       Ok((⟨shape: itemsAround(items)?, at⟩, p))
+    Float(x) → wrong(at, f"an F64 cannot be a pattern; write n if n = {x}")
     _ → fail(p, "a pattern")
 
 fieldPattern(p: Parser) → Read (String, Pattern) ←
@@ -260,9 +261,13 @@ fieldPattern(p: Parser) → Read (String, Pattern) ←
 type ItemPattern ← Single(Pattern) | Rest(Pattern)
 
 itemPattern(p: Parser) → Read ItemPattern ←
+  at ← place(p)
   if atSign(p, "..") then
-    (rest, p) ← restPattern(advance(p))?
-    Ok((Rest(rest), p))
+    p ← advance(p)
+    if atSign(p, ",") ∨ atSign(p, "]") then Ok((Rest(⟨shape: Any, at⟩), p))
+    else
+      (rest, p) ← restPattern(p)?
+      Ok((Rest(rest), p))
   else
     (one, p) ← pattern(p)?
     Ok((Single(one), p))

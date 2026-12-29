@@ -5,7 +5,7 @@ f(path: String) → Result String IOError ← fs.readText(path)
 g(path: String) → Result Unit IOError
   uses fs.read
   ←
-  text ← f(path)?
+  _ ← f(path)?
   io.print(fs.readText(path)?)
 main() → Result Unit IOError
   uses fs.read

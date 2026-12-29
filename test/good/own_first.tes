@@ -36,7 +36,7 @@ test "one's own"
   assert compare(⟨x: 5⟩, ⟨x: 1⟩) = 4 ∧ contains(⟨x: 5⟩, 5)
   assert abs(3) = 3.5 ∧ abs(1 + 2) = 3.5 ∧ abs(getOr(None, 3)) = 3.5
   assert sum([⟨x: 1⟩, ⟨x: 2⟩]) = 3 ∧ sum([]) = 0
-  assert decimals(sort([1], [2])) = [1.0, 2.0] ∧ decimals(sort(map([1], n ↦ 2), [])) = [2.0]
+  assert decimals(sort([1], [2])) = [1.0, 2.0] ∧ decimals(sort(map([1], _ ↦ 2), [])) = [2.0]
   two: P ← ⟨x: 2⟩
   three: P ← ⟨x: 3⟩
   assert fold([two], three, min).x = 2 ∧ first([1, 2]) = 0.25
@@ -58,6 +58,6 @@ test "what was tried for one's own is forgotten"
 pick(a: a, b: a) → a ← a
 
 test "one's own, however deep, and whatever the first look learned"
-  assert first(sort(sort(sort(sort(sort(map([1], n ↦ 2), []), []), []), []), [])) = 0.25
+  assert first(sort(sort(sort(sort(sort(map([1], _ ↦ 2), []), []), []), []), [])) = 0.25
   half ← x ↦ abs(pick(x, 1))
   assert half(3) = 3.5

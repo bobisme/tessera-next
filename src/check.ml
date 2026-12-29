@@ -36,6 +36,7 @@ let library =
   declare world world.library ~library:true library;
   List.iter (fun d -> hints := 0; ignore (define world world.library functions ~library:true d)) library;
   (match check_effects functions (uses_of world ~library:true library) [] [] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
+  (match Unused.take () with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (world, functions))
 
 (* One file: report for report.tes, or "" for the one that the compiler was given. *)
@@ -45,6 +46,8 @@ type source = { name : string; definitions : definition list }
    mistakes, one for each definition. *)
 let program ?(helpers = false) ~file sources =
   let checked, functions = Lazy.force library in
+  Hashtbl.reset Unused.notes;
+  ignore (Unused.take ());
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
   let functions = Hashtbl.copy functions in
   let shared =
@@ -98,9 +101,12 @@ let program ?(helpers = false) ~file sources =
               []
             in
             hints := 0;
-            try define world world.program functions ~library:false d with
-            | Mistake (pos, message) -> failed pos message
-            | Too_many_hints pos ->
+            match define world world.program functions ~library:false d with
+            | tests ->
+                List.iter note (Unused.take ());
+                tests
+            | exception Mistake (pos, message) -> failed pos message
+            | exception Too_many_hints pos ->
                 trying := false;
                 undo := [];
                 failed pos "too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own")

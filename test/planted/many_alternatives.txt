@@ -1,0 +1,14 @@
+== seven pairs are too many
+src/patterns.ml
+--   let n = T.combinations pattern and most = 64 in
+++   let n = T.combinations pattern and most = 63 in
+
+== a line that fits nearly everything ends the search
+src/cover.ml
+--   | _ when List.exists fits_all rows -> None
+++   | _ when List.exists (fun row -> fits_all [ List.hd row ]) rows -> None
+
+== a guard may stand for any number of patterns
+src/expressions.ml
+--         if a.guard <> None then few_combinations a.pattern.ppos pattern;
+++         if a.guard = None then few_combinations a.pattern.ppos pattern;

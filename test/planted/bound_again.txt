@@ -8,11 +8,6 @@ src/expressions.ml
 --     else if T.places_of (old name) value = [] then
 ++     else if false then
 
-== a new value may be forgotten
-src/expressions.ml
---     if List.for_all (fun e -> T.places_of own e = []) body then
-++     if own = "" && body = [] then
-
 == a block that binds a name again hides nothing behind it
 src/expressions.ml
 --   List.iter one inner

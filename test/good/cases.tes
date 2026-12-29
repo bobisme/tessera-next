@@ -26,9 +26,9 @@ test "library"
   assert sort(levels) = [Debug, Debug, Info, Warning, Warning]
   assert min(levels) = Some(Debug) ∧ max(levels) = Some(Warning)
   assert min(Info, Debug) = Debug ∧ max(Info, Warning) = Warning
-  assert sortBy([(1, Low), (2, High), (3, Low), (4, Normal)], ((n, p)) ↦ descending(p)) = [(2, High), (4, Normal), (1, Low), (3, Low)]
+  assert sortBy([(1, Low), (2, High), (3, Low), (4, Normal)], ((_, p)) ↦ descending(p)) = [(2, High), (4, Normal), (1, Low), (3, Low)]
   assert sortBy([(1, Low), (2, High), (3, Low)], ((n, p)) ↦ (p, descending(n))) = [(3, Low), (1, Low), (2, High)]
-  assert maxBy([(1, Debug), (2, Info), (3, Info)], ((n, level)) ↦ level) = Some((2, Info))
+  assert maxBy([(1, Debug), (2, Info), (3, Info)], ((_, level)) ↦ level) = Some((2, Info))
   assert entries(frequencies(levels)) = [(Warning, 2), (Debug, 2), (Info, 1)]
 
 test "in tuples"

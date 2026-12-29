@@ -41,7 +41,7 @@ calls(a: I64) → I64 ←
   match a → fs.readText → State.parse → f(1, _) → io.Failed → Some
     1..=9 | 1..<9 if a ∈ b ∨ a ∉ c and not (a in b) or a not in c → ⟨..old, a: 1, b⟩
     "t" | 'c' | true | false → ⟨a, ..⟩
-    [a, ..rest, "z"] | [] | [.._] if a is Some(_) → a.b.0?.c
+    [a, ..rest, "z"] | [] | [.._] | [..] | [1, .., 2] if a is Some(_) → a.b.0?.c
     fs.NotFound | A(1) if a is not None →
       ¬a ∧ ()
     _ → ((a, b): (I64, I64), c) ↦

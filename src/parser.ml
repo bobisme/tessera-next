@@ -197,7 +197,7 @@ and rest_pattern p =
   let at = pos p in
   match single_pattern p with
   | { p = PAny | PName _; _ } as rest -> rest
-  | _ -> error at "behind .. stands a name or _"
+  | _ -> error at "behind .. stands a name, or nothing"
 
 and single_pattern p =
   let at = pos p in
@@ -233,7 +233,10 @@ and single_pattern p =
       in
       make (PRecord (brackets p "⟩" field))
   | SIGN "[" ->
-      let item () = if accept p ".." then `Rest (rest_pattern p) else `One (pattern p) in
+      let item () =
+        let at = pos p in
+        if not (accept p "..") then `One (pattern p) else if is p "," || is p "]" then `Rest { p = PAny; ppos = at } else `Rest (rest_pattern p)
+      in
       let rec split before = function
         | [] -> make (PArray (List.rev before, None, []))
         | `One one :: more -> split (one :: before) more
@@ -242,6 +245,7 @@ and single_pattern p =
             make (PArray (List.rev before, Some rest, after))
       in
       split [] (brackets p "]" item)
+  | FLOAT x -> error at "an F64 cannot be a pattern; write n if n = %s" (float_text x)
   | _ -> fail p "a pattern"
 
 (* ---- expressions ---- *)

@@ -43,14 +43,6 @@ let check_behind inner body =
   in
   List.iter one inner
 
-(* `again`: bound again in the block that goes on with `body`. *)
-let check_used again body =
-  let one (name, _, own, pos) =
-    if List.for_all (fun e -> T.places_of own e = []) body then
-      error pos "nobody uses this new value of %s, and behind this block it is forgotten. Hand it on, or write _ for it" name
-  in
-  List.iter one again
-
 (* Where one of several kinds of errors is wanted, each of them will do. *)
 let rec expr env want (e : expr) : T.expr =
   let passes = match e.e with If _ | Match _ | Let _ | Line _ -> true | _ -> false in
@@ -154,6 +146,7 @@ and plain_expr env want (e : expr) : T.expr =
       let value = expr env (fresh ()) value in
       let arm (a : arm) =
         let pattern, names = pattern env ~free value.ty a.pattern in
+        if a.guard <> None then few_combinations a.pattern.ppos pattern;
         let env = bind env names in
         let guard, names = match a.guard with Some guard -> (fun (test, names) -> (Some test, names)) (asked env guard) | None -> (None, []) in
         { T.pattern; guard; body = expr (bind env names) want a.body }
@@ -169,7 +162,6 @@ and plain_expr env want (e : expr) : T.expr =
       let inner = bound_since before in
       let body = expr (bind env names) want body in
       check_behind inner [ body ];
-      check_used again [ body ];
       bound_again := again @ !bound_again;
       make want (T.Let (target, value, body))
   | Line (line, body) ->
@@ -286,7 +278,8 @@ and binding env (b : binding) =
       error pos "%s already has a value here. It can get a new one that is made from the old one, but this one is not; take another name" name
   in
   List.iter allowed again;
-  let target, names = sure env ~free:(List.map fst again) ty b.target in
+  let instead = match b.target.p with PName _ -> Some "leave it out, or write _ ← …" | _ -> None in
+  let target, names = sure env ~free:(List.map fst again) ?instead ty b.target in
   (target, value, names, List.map (fun (name, pos) -> (name, old name, fst (List.assoc name names), pos)) again)
 
 (* The text of a value, as in f"{value}". Every type has one; only a Secret will be refused here. *)

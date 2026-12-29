@@ -1,0 +1,22 @@
+== seven pairs with a guard
+f(p: ((Option I64, Option I64), (Option I64, Option I64), (Option I64, Option I64), (Option I64, Option I64), (Option I64, Option I64), (Option I64, Option I64), (Option I64, Option I64))) → I64 ← match p
+  ((Some(a0), _) | (_, Some(a0)), (Some(a1), _) | (_, Some(a1)), (Some(a2), _) | (_, Some(a2)), (Some(a3), _) | (_, Some(a3)), (Some(a4), _) | (_, Some(a4)), (Some(a5), _) | (_, Some(a5)), (Some(a6), _) | (_, Some(a6))) if a0 + a1 + a2 + a3 + a4 + a5 + a6 > 3 → a0 + a1 + a2 + a3 + a4 + a5 + a6
+  _ → 0
+-- 2:3: these alternatives stand for 128 patterns, one for each combination, and at most 64 are possible; take fewer in one line, or ask for a part behind the arrow
+
+== alternatives inside each other
+type Tree ← Leaf(I64) | Other(I64) | Left(Tree) | Right(Tree)
+f(t: Tree) → I64 ← match t
+  Left(Left(Left(Left(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))) | Right(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))))) | Right(Left(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))) | Right(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))))) | Right(Left(Left(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))) | Right(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))))) | Right(Left(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))) | Right(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))))))) | Right(Left(Left(Left(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))) | Right(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))))) | Right(Left(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))) | Right(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))))) | Right(Left(Left(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))) | Right(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))))) | Right(Left(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x)))) | Right(Left(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))) | Right(Left(Leaf(x) | Other(x)) | Right(Leaf(x) | Other(x))))))) → x
+  _ → 0
+-- 3:3: these alternatives stand for 128 patterns, one for each combination, and at most 64 are possible; take fewer in one line, or ask for a part behind the arrow
+
+== too many to know whether they cover everything
+f(p: (Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64, Option I64)) → I64 ← match p
+  (None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_), None | Some(_)) → 1
+-- 1:304: there are too many alternatives here to find out whether they cover every case; end it with _ → …, split it, or take fewer in one line
+
+== a letter that is missing
+f(c: Rune) → I64 ← match c
+  ' ' → 1
+-- 1:20: this does not cover every case, such as '\n'

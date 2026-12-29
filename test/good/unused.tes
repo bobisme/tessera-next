@@ -1,0 +1,63 @@
+# Names that nobody has to use: _ and .. without a name (bn-n1g), and names that look unused but are not.
+type Size ← ⟨w: I64, h: I64⟩
+
+# Parameters of named functions may stand there for nothing, and names of results.
+first(a: I64, b: I64) → (left: I64, right: I64) ← (a, a)
+
+ends(xs: Array I64) → I64 ← match xs
+  [] → 0
+  [x] → x
+  [first, .., 9] → first
+  [.., last] → last
+
+begins(xs: Array I64) → Bool ← match xs
+  [1, ..] | [_, 2, .._] → true
+  _ → false
+
+long(xs: Array I64) → Bool ← match xs
+  [..] if length(xs) > 2 → true
+  _ → false
+
+width(size: Size) → I64 ←
+  ⟨w, h: _⟩ ← size
+  w
+
+# A name that only a guard uses, only another function, or only a text.
+only(o: Option I64, n: I64) → String ←
+  add ← x ↦ x + n
+  shown ← x ↦ f"{add(x)}"
+  match o
+    Some(k) if k > 5 → "large"
+    Some(k) → shown(k)
+    None → "none"
+
+# A function that calls itself, called once from outside. A name only the new value of which is used.
+down(n: I64) → I64 ←
+  go(i: I64, _: String) → I64 ← if i ≤ 0 then i else go(i - 2, "")
+  m ← n + 1
+  m ← m × 2
+  _ ← m
+  go(m, "")
+
+test ends
+  "none": [] ⇒ 0
+  "one": [4] ⇒ 4
+  "first": [3, 1, 2, 9] ⇒ 3
+  "first of two": [3, 9] ⇒ 3
+  "last": [3, 1, 2] ⇒ 2
+
+test begins
+  "first": [1] ⇒ true
+  "second": [3, 2, 1] ⇒ true
+  "neither": [2] ⇒ false
+
+test "others"
+  assert first(1, 2) = (1, 1) ∧ long([1, 2, 3]) ∧ ¬long([1])
+  assert width(⟨w: 1, h: 2⟩) = 1
+  assert only(Some(1), 2) = "3" ∧ only(Some(6), 2) = "large" ∧ only(None, 1) = "none"
+  assert down(3) = 0
+  assert map([1, 2], _ ↦ 0) = [0, 0]
+
+property "drawn values may stand there for nothing"
+  for a: I64, b: I64
+    assert a = a

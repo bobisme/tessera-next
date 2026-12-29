@@ -77,7 +77,11 @@ let specialize kind parts pattern =
 let describe ~name table ty kind parts =
   let inside = function [] -> "" | parts -> "(" ^ String.concat ", " parts ^ ")" in
   match kind with
-  | KBetween (a, _) when look ty = rune -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int (max a 32L)))
+  | KBetween (a, b) when look ty = rune -> (
+      match List.find_opt (fun n -> a <= n && n <= b) [ max a 32L; 10L; 9L; 13L; 0L ] with
+      | Some 0L -> "'\\0'"
+      | Some n -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int n))
+      | None -> "any other character")
   | KBetween (a, b) -> if a = Int64.min_int then Int64.to_string b else Int64.to_string a
   | KLater -> Printf.sprintf "_ for the cases that %s may get later" (show ty)
   | KText (Some t) -> Syntax.quoted t
@@ -105,15 +109,24 @@ let describe ~name table ty kind parts =
       | Tuple _ -> inside parts
       | _ -> "_")
 
+(* Alternatives in many places of one line can take time without end. *)
+exception Too_long
+
+let steps = ref 0
+
 (* One value for each column that no row fits. *)
 let rec missing ~grows ~name table types rows =
   let missing = missing ~grows ~name in
+  let fits_all = List.for_all (fun pattern -> match pattern.p with PAny | PName _ -> true | _ -> false) in
   match types with
   | [] -> if rows = [] then Some [] else None
+  | _ when List.exists fits_all rows -> None
   | ty :: others ->
       let rows = List.concat_map (fun row -> List.map (fun first -> first :: List.tl row) (flatten (List.hd row))) rows in
       let column = List.map List.hd rows in
-      if List.for_all (fun pattern -> match pattern.p with PAny | PName _ -> true | _ -> false) column then
+      steps := !steps + 1 + List.length rows;
+      if !steps > 3_000_000 then raise Too_long;
+      if fits_all column then
         Option.map (fun rest -> "_" :: rest) (missing table others (List.map List.tl rows))
       else
         List.find_map
@@ -133,6 +146,8 @@ let rec missing ~grows ~name table types rows =
 
 (* `grows`: may this type get new cases later? `name`: how this file writes a type, or a case of one. *)
 let check ~grows ~name table pos ty patterns =
+  steps := 0;
   match missing ~grows ~name table [ ty ] (List.map (fun pattern -> [ pattern ]) patterns) with
   | Some (example :: _) -> Syntax.error pos "this does not cover every case, such as %s" example
   | _ -> ()
+  | exception Too_long -> Syntax.error pos "there are too many alternatives here to find out whether they cover every case; end it with _ → …, split it, or take fewer in one line"

@@ -93,6 +93,17 @@ let rec bound pattern =
   | POr parts -> bound (List.hd parts) (* all have the same *)
   | PAny | PInt _ | PText _ | PRange _ -> []
 
+(* For how many patterns without alternatives does this one stand, if those that bind no name count as one? (A(x) | B(x), C(y) | D(y)): 4 *)
+let rec combinations pattern =
+  let many = 1_000_000 in
+  let product = List.fold_left (fun n p -> min many (n * combinations p)) 1 in
+  match pattern.p with
+  | _ when bound pattern = [] -> 1
+  | POr parts -> List.fold_left (fun n p -> min many (n + combinations p)) 0 parts
+  | PCase (_, parts) | PProduct parts -> product parts
+  | PArray (a, rest, b) -> product (a @ Option.to_list rest @ b)
+  | PName _ | PAny | PInt _ | PText _ | PRange _ -> 1
+
 (* All expressions in the signature of a function. They have no effects. *)
 let conditions f =
   List.map (fun c -> c.test) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures

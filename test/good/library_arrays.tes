@@ -66,9 +66,9 @@ test "reverse"
 test "find"
   assert find([1, 2, 3], x ↦ x > 1) = Some(2)
   assert find([1], x ↦ x > 1) = None
-  assert find(none(), x ↦ true) = None
+  assert find(none(), _ ↦ true) = None
   assert findIndex([1, 2, 2], x ↦ x = 2) = Some(1)
-  assert findIndex(none(), x ↦ true) = None
+  assert findIndex(none(), _ ↦ true) = None
   assert indexOf(["a", "b", "a"], "a") = Some(0)
   assert indexOf(["a", "b"], "b") = Some(1)
   assert indexOf(["a"], "c") = None
@@ -93,9 +93,9 @@ test "take and drop"
   assert dropLast(xs, 0) = xs ∧ dropLast(xs, 2) = [1] ∧ dropLast(xs, 9223372036854775807) = []
   assert take(none(), 1) = [] ∧ drop(none(), 1) = [] ∧ takeLast(none(), 1) = [] ∧ dropLast(none(), 1) = []
   assert takeWhile([1, 2, 1], x ↦ x < 2) = [1] ∧ dropWhile([1, 2, 1], x ↦ x < 2) = [2, 1]
-  assert takeWhile(xs, x ↦ true) = xs ∧ dropWhile(xs, x ↦ true) = []
-  assert takeWhile(xs, x ↦ false) = [] ∧ dropWhile(xs, x ↦ false) = xs
-  assert takeWhile(none(), x ↦ true) = [] ∧ dropWhile(none(), x ↦ true) = []
+  assert takeWhile(xs, _ ↦ true) = xs ∧ dropWhile(xs, _ ↦ true) = []
+  assert takeWhile(xs, _ ↦ false) = [] ∧ dropWhile(xs, _ ↦ false) = xs
+  assert takeWhile(none(), _ ↦ true) = [] ∧ dropWhile(none(), _ ↦ true) = []
 
 test "set and swap"
   words ← [f"{1}", f"{2}", f"{3}"]
@@ -113,7 +113,7 @@ test "flatten, flatMap and zip"
   rows ← [["a"], ["ö", "b"]]
   assert flatten(rows) = ["a", "ö", "b"] ∧ rows = [["a"], ["ö", "b"]]
   assert flatMap([1, 2], x ↦ [x, x]) = [1, 1, 2, 2]
-  assert flatMap(none(), x ↦ [x]) = [] ∧ flatMap([1], x ↦ none()) = []
+  assert flatMap(none(), x ↦ [x]) = [] ∧ flatMap([1], _ ↦ none()) = []
   assert zip([1, 2, 3], ["a", "b"]) = [(1, "a"), (2, "b")]
   assert zip([1], ["a", "b"]) = [(1, "a")]
   assert zip(none(), ["a"]) = [] ∧ zip(["a"], none()) = []

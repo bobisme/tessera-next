@@ -169,8 +169,10 @@ not get in the way of the function `count(...)` or `lines(...)`.
   a state that has been used up cannot be taken by mistake. Without the old value on the right it is refused: `total ← 0` a second time is a
   mistake. No value changes by it, so it is also refused inside of a `for` or a lambda for a name from outside: `total ← total + x` there would be forgotten
   after each round. Use `fold` or `sum`.
-  Two more are refused, since they nearly always are a mistake: a new value that nobody uses, where the last `(two, p) ← atom(p)?` becomes `(two, _) ← atom(p)?`;
-  and a name that got a new value inside of a block, an arm or an `if`, and is used again behind it, where it would have its old value.
+  A name that got a new value inside of a block, an arm or an `if` is refused behind it, where it would have its old value.
+- A local name that nobody uses is refused: of a binding, a pattern, a lambda or a local function. Write `_` for it: `(two, _) ← atom(p)?`, `_ ↦ 0`,
+  `Some(_)`, `h: _` for a field of a record, `..` for the rest of an array; or leave the binding out. Parameters of named functions, names of results and the values of a
+  property may stand there for nothing.
 - A binding may take its value from a `match` or an `if` that stands below it. Comments may stand between any two lines.
 - An array may state its length: `Array I64 [3]`, or a name for it: `dot(a: Array I64 [n], b: Array I64 [n]) → I64` takes two
   arrays of equal length. If the compiler cannot know that they are equal, compare them first:
@@ -268,8 +270,10 @@ type Score ← ⟨points: I64, most: I64⟩
   number, and `sortBy(things, place)`.
 - `match` must cover every case. Patterns: cases, literals, `1..=9` and `1..<9`, `0 | 2 | 4` (also inside another pattern, and between
   cases, `Circle(r) | Ball(r)`: each alternative has the same names, with the same types),
-  tuples, records, `[]`, `[a, b]`, `["max", a, ..rest]`, `[..before, last]`, a name or `_`. A guard is `if` before the arrow and
-  covers all alternatives of its line: if it says no for one that fits, the next one is tried, as in Rust.
+  tuples, records, `[]`, `[a, b]`, `["max", a, ..rest]`, `[..before, last]`, `[first, ..]`, a name or `_`. An `F64` is no
+  pattern: write `n if n = 1.5`. A guard is `if` before the arrow and
+  covers all alternatives of its line: if it says no for one that fits, the next one is tried, as in Rust. `(a | b, c | d)` stands for four patterns; one line
+  with a guard may stand for 64.
 - A name in a pattern of a `match` or an `is` is always a new one. One that already has a value at this place is refused, be it a parameter, a binding
   above, a name of the pattern around it or a constant, also an imported one: `Some(limit)` would not compare
   with `limit`. Write `Some(n) if n = limit`. Only the matched name itself may come again: `match user` with `Some(user)`.
@@ -374,7 +378,7 @@ greet(names: Array String) → Result Unit IOError
 
 ```tessera
 gcd(a: I64, b: I64) → I64 ←
-  loopDecreasing((a, b), ((x, y)) ↦ abs(y), ((x, y)) ↦
+  loopDecreasing((a, b), ((_, y)) ↦ abs(y), ((x, y)) ↦
     if y = 0 then Stop(x) else Continue((y, remainder(x, y))))
 ```
 

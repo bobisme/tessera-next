@@ -1,0 +1,136 @@
+== names of patterns, all of them at once
+type Size ← ⟨w: I64, h: I64⟩
+type Shape ← Circle(I64) | Box(Size, I64) | Empty
+f(shape: Shape, xs: Array I64) → I64 ← match shape
+  Circle(r) → 1
+  Box(⟨w, h⟩, n) → w
+  Empty → match xs
+    [a, ..rest] → 1
+    [] → 2
+-- 4:10: nobody uses this r; write _ instead
+-- 5:11: nobody uses this h; write h: _
+-- 5:15: nobody uses this n; write _ instead
+-- 7:6: nobody uses this a; write _ instead
+-- 7:11: nobody uses this rest; write .. without a name
+
+== what the messages say is accepted
+type Size ← ⟨w: I64, h: I64⟩
+type Shape ← Circle(I64) | Box(Size, I64) | Empty
+f(shape: Shape, xs: Array I64) → I64 ← match shape
+  Circle(_) → 1
+  Box(⟨w, h: _⟩, _) → w
+  Empty → match xs
+    [_, ..] → 1
+    [] → 2
+main(input: String) → String ← f"{input}{x}"
+-- 9:42: there is no value x
+
+== in alternatives
+type Size ← ⟨w: I64, h: I64⟩
+f(p: (Option I64, Option Size)) → I64 ← match p
+  (Some(w), _) | (_, Some(⟨w, h: _⟩)) → 1
+  _ → 0
+g(p: (Size, Size)) → I64 ← match p
+  (⟨w, h: 1⟩, _) | (_, ⟨w, h: _⟩) → 1
+-- 3:9: nobody uses this w; take it out of every alternative: write _, in a record field: _, for the rest of an array ..
+-- 6:5: nobody uses this w; take it out of every alternative: write _, in a record field: _, for the rest of an array ..
+
+== bindings
+use std.io
+f(n: I64) → Result I64 IOError
+  uses stdout
+  ←
+  half ← n // 2
+  (a, b) ← (n, n)
+  done ← io.print("a")?
+  Ok(b)
+-- 5:3: nobody uses this half; leave it out, or write _ ← …
+-- 6:4: nobody uses this a; write _ instead
+-- 7:3: nobody uses this done; leave it out, or write _ ← …
+
+== local functions, and one that only calls itself
+f(n: I64) → I64 ←
+  go(i: I64) → I64 ← if i = 0 then 0 else go(i - 1)
+  other(i: I64) → I64 ← i + 1
+  twice ← x ↦ x × 2
+  same(i: I64, j: I64) → I64 ← i
+  same(n, n)
+-- 2:3: only go itself calls go; leave it out
+-- 3:3: nobody uses this other; leave it out
+-- 4:3: nobody uses this twice; leave it out, or write _ ← …
+-- 5:16: nobody uses this j; write _ instead
+
+== lambdas, for and is
+use std.io
+f(xs: Array I64, o: Option I64) → Result Bool IOError
+  uses stdout
+  ←
+  for x in xs
+    io.print("a")?
+  Ok(o is Some(n) ∧ any(xs, x ↦ true))
+-- 5:7: nobody uses this x; write _ instead
+-- 7:16: nobody uses this n; write _ instead
+-- 7:29: nobody uses this x; write _ instead
+
+== a new state that was forgotten
+next(p: I64) → (I64, I64) ← (p, p + 1)
+f(p: I64) → I64 ←
+  (a, q) ← next(p)
+  (b, p) ← next(p)
+  a + b
+-- 3:7: nobody uses this q; write _ instead
+-- 4:7: nobody uses this p; write _ instead
+
+== a function of the same name does not count
+f(xs: Array I64) → I64 ←
+  length ← 5
+  length(xs)
+-- 2:3: nobody uses this length; leave it out, or write _ ← …
+
+== in a constant, a default, a test and a condition
+limit ← map([1], x ↦ 2)
+type Rule ← ⟨name: String, holds: I64 → Bool ← x ↦ true⟩
+g(xs: Array I64) → I64
+  requires all(xs, x ↦ true)
+  ← length(xs)
+f(n: I64) → I64 ← n
+test f
+  "row": length(map([1], x ↦ 2)) ⇒ 1
+test "block"
+  n ← 1
+  assert f(1) = 1
+-- 1:18: nobody uses this x; write _ instead
+-- 2:48: nobody uses this x; write _ instead
+-- 4:20: nobody uses this x; write _ instead
+-- 8:26: nobody uses this x; write _ instead
+-- 10:3: nobody uses this n; leave it out, or write _ ← …
+
+== an F64 is no pattern
+f(x: F64) → I64 ← match x
+  1.5 → 1
+  _ → 2
+-- 2:3: an F64 cannot be a pattern; write n if n = 1.5
+
+== a whole number for an F64
+f(x: F64) → I64 ← match x
+  1 → 1
+  _ → 2
+-- 2:3: an F64 cannot be a pattern; write n if n = 1
+
+== two .. without a name
+f(xs: Array I64) → I64 ← match xs
+  [.., 1, ..] → 1
+  _ → 2
+-- 2:11: only one .. in a pattern
+
+== what a match suggests can be written
+f(xs: Array I64) → I64 ← match xs
+  [] → 1
+  [_] → 1
+-- 1:26: this does not cover every case, such as [_, _, ..]
+
+== the rest of an array in one alternative, a value in the other
+f(t: (Array I64, Array I64)) → I64 ← match t
+  ([1, ..w], _) | (w, [3]) → 1
+  _ → 3
+-- 2:10: nobody uses this w; take it out of every alternative: write _, in a record field: _, for the rest of an array ..
