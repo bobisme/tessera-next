@@ -5,6 +5,10 @@ open Tessera
 (* As in bin/main.ml. All processes of the suite inherit it. *)
 let () = Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 400 }
 
+(* As the compiler starts, so that all tests see the library as users do. *)
+let snapshot = try Scanf.sscanf (Build.read_file "../bin/library_snapshot.ml") "let text = %S" Fun.id with Scanf.Scan_failure _ | End_of_file -> ""
+let () = Check.use_snapshot snapshot
+
 let failures = ref 0
 let passed = ref 0
 let complaints = Buffer.create 1000
@@ -23,9 +27,9 @@ let remove folder =
   Sys.rmdir folder
 
 (* The number of the last unknown type in the library. *)
-let unknown_types = lazy (ignore (Lazy.force Check.library); !Types.count)
+let unknown_types = lazy (ignore (Lazy.force !Check.library_now); !Types.count)
 
-let library_digest () = Digest.to_hex (Digest.string (Marshal.to_string (Lazy.force Check.library) []))
+let library_digest () = Digest.to_hex (Digest.string (Marshal.to_string (Lazy.force !Check.library_now) []))
 let checked_library = lazy (library_digest ())
 
 (* The first file has no name in a message. *)
@@ -45,6 +49,10 @@ let show (o : Eval.outcome) = Printf.sprintf "%s%s(code %d)" o.out o.err o.code
 (* Everything runs in processes of its own, all at the same time, so one that does not end has a name and takes nobody along.
    The answer comes back in a file. *)
 type answer = { outcomes : Eval.outcome list; key : string option (* of a program that ran *); ran : bool }
+
+(* For test/costs.txt: what a native program costs from here on it costs only if its machine code has changed. *)
+let before_running = ref None
+let running = ref (fun () -> ())
 type job = { pid : int; part : string; name : string option (* of a native program *); file : string; compare : Eval.outcome list -> unit }
 
 let jobs = ref []
@@ -61,8 +69,10 @@ let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare
   match Unix.fork () with
   | 0 ->
       let cost = Cost.count ~children:true in
+      before_running := None;
+      running := (fun () -> before_running := cost ());
       let answer = try work base with Build.Failed why -> failure why | e -> failure (Printexc.to_string e) in
-      Out_channel.with_open_bin file (fun out -> Marshal.to_channel out ((answer, cost ()) : answer * float option) []);
+      Out_channel.with_open_bin file (fun out -> Marshal.to_channel out ((answer, cost (), !before_running) : answer * float option * float option) []);
       Unix._exit 0
   | pid -> jobs := { pid; part = !Cost.now ^ part ^ (if Sys.getenv_opt "TESSERA_TEST_PARTS" = Some "files" then " " ^ about else ""); name; file; compare } :: !jobs
 
@@ -71,14 +81,14 @@ let evaluated work = job (fun _ -> { outcomes = work (); key = None; ran = true 
 (* Read once, before the processes start. *)
 let setup = Results.setup ()
 let evaluator = Results.evaluator ()
-let library = lazy (Results.library_for_keys (snd (Lazy.force Check.library)))
+let library = lazy (Results.library_for_keys (snd (Lazy.force !Check.library_now)))
 
 (* What the evaluator says to a program, or said before. `inputs`: all that `work` depends on beside the program. *)
 let in_evaluator program ~inputs work =
   let library = Lazy.force library in
   job ~part:", evaluator" ~about:program.Typed.file (fun _ ->
       let key = Results.evaluator_key ~setup:evaluator ~library program ~inputs in
-      match Results.find ~setup:evaluator key with
+      match if Sys.getenv_opt "TESSERA_COSTS" = None then Results.find ~setup:evaluator key else None with
       | Some outcomes -> { outcomes; key = None; ran = false }
       | None -> { outcomes = work program; key = Some key; ran = true })
 
@@ -97,6 +107,7 @@ let native name functions inputs =
       match Results.find ~setup key with
       | Some outcomes -> { outcomes; key = None; ran = false }
       | None ->
+          !running ();
           Build.link_text text base;
           { outcomes = List.map run inputs; key = Some key; ran = true })
 
@@ -106,8 +117,10 @@ let collect () =
       let before = !failures in
       (match Unix.waitpid [] job.pid with
       | _, Unix.WEXITED 0 ->
-          let ({ outcomes; key; ran }, cost) : answer * float option = In_channel.with_open_bin job.file Marshal.from_channel in
-          Option.iter (Cost.add_to job.part) cost;
+          let ({ outcomes; key; ran }, cost, making) : answer * float option * float option = In_channel.with_open_bin job.file Marshal.from_channel in
+          (match (cost, making) with
+          | Some all, Some making -> Cost.add_to job.part making; Cost.add_to (job.part ^ Cost.run) (all -. making)
+          | _ -> Option.iter (Cost.add_to job.part) cost);
           job.compare outcomes;
           if job.name <> None && not ran then incr unchanged;
           Option.iter
@@ -417,7 +430,7 @@ let words where path ?(words_files = words_files) words_cases ?(others = fun _ _
         (fun base ->
           match Results.find ~setup key with
           | Some outcomes -> { outcomes; key = None; ran = false }
-          | None -> { outcomes = work base; key = Some key; ran = true })
+          | None -> !running (); { outcomes = work base; key = Some key; ran = true })
         (fun outcomes ->
           let mine = List.filteri (fun i _ -> i < List.length words_cases) outcomes in
           compare ", native" mine;
@@ -686,7 +699,7 @@ let stops () =
 
 (* The short names that programs can use: map for Array.map, compare for .compare. *)
 let library_names () =
-  let world, _ = Lazy.force Check.library in
+  let world, _ = Lazy.force !Check.library_now in
   let one id _ found =
     match String.index_opt id '.' with
     | Some i when (i = 0 || Lexer.is_upper id.[0]) && not (Hashtbl.mem world.library.hidden ("function " ^ id)) -> String.sub id (i + 1) (String.length id - i - 1) :: found
@@ -696,7 +709,7 @@ let library_names () =
 
 (* From here on, no program of this process sees a function of the library by itself. *)
 let forget_library () =
-  let world, _ = Lazy.force Check.library in
+  let world, _ = Lazy.force !Check.library_now in
   Hashtbl.iter (fun id _ -> Hashtbl.replace world.library.hidden ("function " ^ id) ()) world.library.functions
 
 (* A function NAME for each name of the library, and calls of it. They have to do the same as if the library had no functions. *)
@@ -810,7 +823,7 @@ let results () =
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "lexer" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
   let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in
-  let functions = snd (Lazy.force Check.library) in
+  let functions = snd (Lazy.force !Check.library_now) in
   let library = Results.library_for_keys functions in
   let key ?(setup = "s") ?(library = library) ?(inputs = [ "i" ]) text = Results.evaluator_key ~setup ~library (program text) ~inputs in
   let base = "type A ← B | C\nlimit ← 1\nlist ← map([1], n ↦ n)\nf(n: I64) → I64 ← n\ntest f\n  \"a\": 1 ⇒ 1\n" in
@@ -877,9 +890,20 @@ let command () =
   (* All parts at the same time. One cache for them, in which the digests of the Rust parts stand already. *)
   let part work = apart (fun check -> work (check : Keys.check) (tessera check)) in
   Keys.with_cache @@ fun _ ->
+  (* Each command asks for the digests of these. After an edit, and in a new workspace, they are so new that the commands would not keep them: 3 G
+     instructions for each kind. But dune is done with them. *)
+  let of_rust name = Filename.concat (Lazy.force Build.backend) name in
+  List.iter (fun path -> ignore (Build.file_digest ~settled:true path)) [ "../bin/main.exe"; of_rust "tessera-object"; of_rust "libtessera_runtime.a" ];
   ignore (Build.setup ());
-  (* It is 7 MB, and each command asks for it. *)
-  ignore (Build.file_digest "../bin/main.exe");
+  apart (fun check ->
+      Types.count := 0;
+      Scope.local_count := 0;
+      Check.use_snapshot snapshot;
+      ignore (Lazy.force !Check.library_now);
+      let counts = (!Types.count, !Scope.local_count) in
+      ignore (Check.snapshot ());
+      check "and goes on counting where the library ends" ~got:(string_of_bool (counts = !Check.library_counts && fst counts > 0 && snd counts > 0)) ~wanted:"true";
+      check "the compiler starts with the library as the checker leaves it" ~got:(Digest.to_hex (Digest.string snapshot)) ~wanted:(Digest.to_hex (Digest.string (Check.snapshot ()))));
   part (fun _ tessera ->
       let wrong = file "wrong.tes" in
       Build.write_file wrong "f(n: I64) → String ← n\n";
@@ -966,12 +990,46 @@ let holders () =
         (fun base ->
           match Results.find ~setup key with
           | Some outcomes -> { outcomes; key = None; ran = false }
-          | None -> { outcomes = work base; key = Some key; ran = true })
+          | None -> !running (); { outcomes = work base; key = Some key; ran = true })
         (fun outcomes ->
           let all_wanted = List.concat (List.map2 (fun form answer -> [ show answer; show answer; wanted form ^ "(code 0)" ]) forms answers) in
           let names = List.concat_map (fun form -> [ form; form ^ ", checked"; form ^ ", counted" ]) forms in
           if List.length outcomes <> List.length names then check path ~got:(all show outcomes) ~wanted:"an answer for each form"
           else List.iteri (fun i o -> check (path ^ " " ^ List.nth names i) ~got:(show o) ~wanted:(List.nth all_wanted i)) outcomes)
+
+(* The object writer looks at a function once, for what it gets. Without that, a mistake in clif.ml would become machine code. *)
+let refused_text () =
+  let text = "function local f#0\ncode\nfunction u0:0(i64) -> i64 tail {\nblock0(v0: i64):\n    v1 = bitcast.f64 v0\n    return v1\n}\n" in
+  let said =
+    match Build.link_text text (Filename.concat folder "refused") with
+    | () -> "it made a program"
+    | exception Build.Failed why -> if Str.string_match (Str.regexp "the object writer failed:[^\000]*Verifier") why 0 then "refused" else why
+  in
+  check "a text with a wrong type is no machine code" ~got:said ~wanted:"refused"
+
+let costs () =
+  let read text = match Cost.read_costs text with Ok all -> string_of_int (List.length all) | Error line -> line in
+  check "costs.txt after a merge" ~got:(read "  12  a, b\n   3  c\n" ^ " " ^ read "  12  a, b\n=======\n   3  c\n") ~wanted:"2 =======";
+  let judge parts = Option.value ~default:"fine" (Cost.above ~written:[ ("a", 1000.0); ("b", 200.0) ] parts) in
+  let got =
+    String.concat "\n"
+      (List.map judge
+         [
+           [ ("a", 1290.0); ("b", 490.0) ];
+           [ ("a", 1310.0); ("b", 600.0) ];
+           [ ("b", 0.0); ("new", 310.0) ];
+           (* That b had less to do is no room for the others. *)
+           [ ("a", 1290.0); ("b", 0.0); ("c", 280.0); ("d", 280.0); ("e", 100.0) ];
+         ])
+  in
+  check "which part costs more than costs.txt says" ~got
+    ~wanted:"fine\nb: 600 M instructions, not 200\nnew: 310 M instructions, not 0\nall together: 950 M instructions more, most of them in a"
+
+(* A table of 1024 places. By chance 1000 names would stand in 640 of them. *)
+let names_apart () =
+  let places name = List.length (List.sort_uniq compare (List.init 1000 (fun i -> Eval.hash_of_name (name i) land 1023))) in
+  let forms = [ Printf.sprintf "step%04d"; Printf.sprintf "of_the_same_%04d"; Printf.sprintf "f%04d_of_the_same"; Printf.sprintf "f%d" ] in
+  check "names that are alike have places of their own" ~got:(String.concat " " (List.map (fun form -> string_of_bool (places form > 400)) forms)) ~wanted:"true true true true"
 
 let busy () =
   let busy after = if Build.is_busy ~before:(Some (100.0, 900.0)) ~after ~ours:10.0 then "busy" else "quiet" in
@@ -1032,6 +1090,9 @@ let () =
       apart Keys.kept;
       apart Keys.hints;
       busy ();
+      costs ();
+      refused_text ();
+      names_apart ();
       good_file ~slow:true "files/last_place.tes";
       large ();
       holders ();
@@ -1045,4 +1106,8 @@ let () =
   Printf.printf "suite: %d checks passed, %d failed; %d of %d programs unchanged, not run again\n" !passed !failures !unchanged !programs;
   let by = Digest.to_hex (Digest.file Sys.executable_name) in
   let most, why = Results.limit ~setup ~by ~programs:!programs ~unchanged:!unchanged in
-  if not (Cost.within_limit ~why "suite" most) || !failures > 0 then exit 1
+  let cheap = Cost.within_limit ~why "suite" most in
+  let as_written = Cost.as_written () in
+  (* What the evaluator said is kept, and would cost nothing the next time: then the same tests would pass. *)
+  if not as_written then Results.failed ~setup:evaluator None;
+  if not (cheap && as_written) || !failures > 0 then exit 1

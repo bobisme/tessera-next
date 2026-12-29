@@ -223,10 +223,19 @@ let program () =
   done;
   Buffer.contents out
 
-let count_of sub text =
+let is_at text i sub =
   let n = String.length sub in
-  let rec go i found = if i + n > String.length text then found else go (i + 1) (if String.sub text i n = sub then found + 1 else found) in
-  go 0 0
+  let rec same k = k = n || (String.unsafe_get text (i + k) = String.unsafe_get sub k && same (k + 1)) in
+  i + n <= String.length text && same 0
+
+(* Where `sub` stands. A search for each condition, with a copy of each piece of the text, cost more than the programs themselves. *)
+let places_of sub text =
+  let rec go i found =
+    match String.index_from_opt text i sub.[0] with
+    | None -> List.rev found
+    | Some i -> go (i + 1) (if is_at text i sub then i :: found else found)
+  in
+  go 0 []
 
 (* Prints what is wrong, and gives how much was looked at, how much was proven, and what was wrong. `show`: also why a program is refused. *)
 let run ?(show = false) seed rounds =
@@ -241,7 +250,8 @@ let run ?(show = false) seed rounds =
     | Ok program, _ ->
         Random.init round;
         let said = (Eval.run_tests program).out in
-        stopped := !stopped + count_of " requires " said;
+        stopped := !stopped + List.length (places_of " requires " said);
+        let lines = places_of "line " said in
         List.iter
           (fun (call : Proven.call) ->
             incr all;
@@ -249,7 +259,7 @@ let run ?(show = false) seed rounds =
               incr proven;
               (* The same words can stand twice in a line, once proven and once not. And b ≤ a is not the beginning of b ≤ a < 1. *)
               let twice = List.exists (fun (other : Proven.call) -> other.at.line = call.at.line && other.words = call.words && not other.is_proven) !calls in
-              if (not twice) && List.exists (fun behind -> count_of (sp "line %d: %s%s" call.at.line call.words behind) said > 0) [ ", but "; "\n" ] then (
+              if (not twice) && List.exists (fun behind -> let words = sp "line %d: %s%s" call.at.line call.words behind in List.exists (fun i -> is_at said i words) lines) [ ", but "; "\n" ] then (
                 incr wrong;
                 Printf.printf "WRONG in program %d: line %d: %s is said to be proven\n" round call.at.line call.words;
                 if !wrong < 3 then print_endline text)))

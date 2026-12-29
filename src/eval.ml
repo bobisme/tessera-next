@@ -34,12 +34,23 @@ module Names = struct
   let rec find name = function (other, value) :: rest -> if String.equal name other then value else find name rest | [] -> raise Not_found
 end
 
-(* Without the compare that works for all types, which costs more than the rest of a call. *)
+(* Without the compare and the hash that work for all types, which cost more than the rest of a call. The first and the last eight bytes of a
+   name and its length are enough. A table looks at the lowest bits, and a product carries nothing down: so its upper half is laid over the lower
+   one, twice. Otherwise all names that differ only in their last letters would stand in one place. *)
+let hash_of_name name =
+  let n = String.length name in
+  if n >= 8 then
+    let eight from = Int64.to_int (String.get_int64_le name from) in
+    let mixed = (eight 0 * 0x1E3779B97F4A7C15) lxor eight (n - 8) in
+    let mixed = (mixed lxor (mixed lsr 32)) * 0x2545F4914F6CDD1D in
+    (mixed lxor (mixed lsr 32)) + n
+  else String.fold_left (fun sum c -> (sum * 31) + Char.code c) n name
+
 module Known = Hashtbl.Make (struct
   type t = string
 
   let equal = String.equal
-  let hash (name : string) = Hashtbl.hash name
+  let hash = hash_of_name
 end)
 
 type env = { program : program; vars : (string * ty) list; locals : value Names.t }
@@ -57,19 +68,20 @@ let apply f arguments = match f with Func f -> f arguments | _ -> failwith "expe
 
 (* ---- numbers ---- *)
 
+let does_not_fit program pos a sign b = stop "%s%Ld %s %Ld does not fit into 64 bits" (place program pos) a sign b
+
 let arithmetic program pos op a b =
-  let too_large sign = stop "%s%Ld %s %Ld does not fit into 64 bits" (place program pos) a sign b in
   let open Int64 in
   match (op : Syntax.arithmetic) with
   | Add ->
       let r = add a b in
-      if compare a 0L >= 0 = (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then too_large "+" else r
+      if compare a 0L >= 0 = (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then does_not_fit program pos a "+" b else r
   | Sub ->
       let r = sub a b in
-      if compare a 0L >= 0 <> (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then too_large "-" else r
+      if compare a 0L >= 0 <> (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then does_not_fit program pos a "-" b else r
   | Mul ->
       let r = mul a b in
-      if a <> 0L && ((a = -1L && b = min_int) || (b = -1L && a = min_int) || div r a <> b) then too_large "×" else r
+      if a <> 0L && ((a = -1L && b = min_int) || (b = -1L && a = min_int) || div r a <> b) then does_not_fit program pos a "×" b else r
   | Div | FloorDiv -> failwith "handled elsewhere"
 
 let float_arithmetic program pos op a b =
@@ -282,16 +294,43 @@ let rec fits_and : 'a. value Names.t -> pattern -> value -> (value Names.t -> 'a
 
 let fits locals pattern value = fits_and locals pattern value Option.some
 
+(* A pattern that fits every value of its type. Nearly always it is a name. *)
+let bind locals pattern value = match pattern.p with PName name -> Names.add name value locals | PAny -> locals | _ -> Option.get (fits locals pattern value)
+
+let rec bind_all locals params values =
+  match (params, values) with
+  | (pattern, _) :: params, value :: values -> bind_all (bind locals pattern value) params values
+  | [], [] -> locals
+  | _ -> failwith "arguments"
+
+(* How a primitive that asks the system ended. *)
+let went_well work =
+  I (try work (); 0L with
+    | Unix.Unix_error (error, _, _) -> (
+        match error with
+        | ENOENT | ENOTDIR -> 1L
+        | EACCES | EPERM | EROFS -> 2L
+        | ENOSPC -> 3L
+        | EPIPE -> 6L
+        | _ -> reason := Unix.error_message error; 7L)
+    | Went number -> number)
+
+let part s from until =
+  if from < 0L || until < from || until > Int64.of_int (String.length s) then stop "a text ends before this place"
+  else String.sub s (Int64.to_int from) (Int64.to_int (Int64.sub until from))
+
+let compared (op : Syntax.compare) c = truth (match op with Eq -> c = 0 | Ne -> c <> 0 | Lt -> c < 0 | Le -> c <= 0 | Gt -> c > 0 | Ge -> c >= 0)
 
 let rec eval env e =
   !step e;
   match e.e with
   | Int n -> (
-      if e.ty == i64 then I n
-      else
-        match look (substitute env.vars e.ty) with
-        | Con ("F64", _) -> F (Int64.to_float n)
-        | ty -> Option.value (own env.program ty (Int64.to_string n) []) ~default:(I n))
+      match e.ty with
+      | Con ("I64", _) -> I n
+      | _ -> (
+          match look (substitute env.vars e.ty) with
+          | Con ("F64", _) -> F (Int64.to_float n)
+          | ty -> Option.value (own env.program ty (Int64.to_string n) []) ~default:(I n)))
   | Float x -> F x
   | Text t -> S t
   | Rune r -> I (Int64.of_int r)
@@ -299,7 +338,7 @@ let rec eval env e =
   | Unit -> I 0L
   | Join [ piece ] -> eval env piece (* f"{f(x)}" is a call in the last place *)
   | Join pieces -> S (String.concat "" (List.map (fun e -> text (eval env e)) pieces))
-  | Show value when value.ty == string || look value.ty = string -> eval env value
+  | Show value when (match look value.ty with Con ("String", _) -> true | _ -> false) -> eval env value
   | Show value -> S (top_text ~from:(file_of env.program e.pos) env.program (substitute env.vars value.ty) (eval env value))
   | Local name -> Names.find name env.locals
   | Global (id, types) ->
@@ -319,8 +358,8 @@ let rec eval env e =
           let value = eval { env with vars = []; locals = Names.empty } (Hashtbl.find env.program.constants name) in
           Known.replace !constants name value;
           value)
-  | Case (tag, parts) -> C (tag, List.map (eval env) parts)
-  | Product parts -> P (List.map (eval env) parts)
+  | Case (tag, parts) -> C (tag, eval_all env parts)
+  | Product parts -> P (eval_all env parts)
   | Part (value, i) -> ( match eval env value with P parts -> List.nth parts i | _ -> failwith "part")
   | Array all ->
       A (Array.concat (List.map (function One x -> [| eval env x |] | Spread xs -> items (eval env xs)) all))
@@ -332,14 +371,20 @@ let rec eval env e =
       else xs.(Int64.to_int i)
   | Call ({ e = Global ((("I64.quotient" | "I64.remainder" | ".impossible") as id), _); _ }, arguments) when e.pos.file <> "library" ->
       (* So that a stop names the line of the caller. *)
-      primitive env.program e.pos id [] (List.map (eval env) arguments)
-  | Call (f, arguments) ->
-      let f = eval env f in
-      let arguments = List.map (eval env) arguments in
-      apply f arguments
+      primitive env.program e.pos id [] (eval_all env arguments)
+  | Call (({ e = Global (id, types); _ } as f), arguments) -> (
+      let types = if types = [] then [] else List.map (substitute env.vars) types in
+      match ready env.program id types with
+      (* The same as below, without a value for the function. *)
+      | { f = { requires = []; _ }; _ } as found ->
+          !step f;
+          let arguments = eval_all env arguments in
+          call env.program found id types arguments
+      | _ -> call_value env f arguments)
+  | Call (f, arguments) -> call_value env f arguments
   | Lambda (params, body) ->
       let run arguments =
-        let locals = List.fold_left2 (fun locals (p, _) v -> Option.get (fits locals p v)) env.locals params arguments in
+        let locals = bind_all env.locals params arguments in
         eval { env with locals } body
       in
       Func (if tries body then fun arguments -> try run arguments with Return value -> value else run)
@@ -364,7 +409,7 @@ let rec eval env e =
       go arms
   | Let (pattern, value, body) ->
       let value = eval env value in
-      eval { env with locals = Option.get (fits env.locals pattern value) } body
+      eval { env with locals = bind env.locals pattern value } body
   | Arithmetic (FloorDiv, a, b) ->
       let a = eval env a in
       let b = eval env b in
@@ -379,13 +424,12 @@ let rec eval env e =
   | Compare (op, one, other) -> (
       let a = eval env one in
       let b = eval env other in
-      let found c = truth (match op with Eq -> c = 0 | Ne -> c <> 0 | Lt -> c < 0 | Le -> c <= 0 | Gt -> c > 0 | Ge -> c >= 0) in
       match (a, b) with
-      | I a, I b -> found (Int64.compare a b)
+      | I a, I b -> compared op (Int64.compare a b)
       (* As in `equal`: a NaN is not even equal to itself. *)
       | F a, F b when op = Eq || op = Ne -> truth (a = b = (op = Eq))
-      | F a, F b -> found (Float.compare a b)
-      | S a, S b -> found (String.compare a b)
+      | F a, F b -> compared op (Float.compare a b)
+      | S a, S b -> compared op (String.compare a b)
       | _ -> (
           let ty = substitute env.vars one.ty in
           (* a > b is b < a, as in lower.ml: with a < that is no proper order inside of a tuple it is not the same as: not a ≤ b. *)
@@ -413,6 +457,18 @@ let rec eval env e =
   | ToFloat a -> F (Int64.to_float (int (eval env a)))
   | Try value -> ( match eval env value with C (0, [ value ]) -> value | bad -> raise (Return bad))
   | Return value -> raise (Return (eval env value))
+
+and call_value env f arguments =
+  let f = eval env f in
+  let arguments = eval_all env arguments in
+  apply f arguments
+
+and eval_all env = function
+  | [] -> []
+  | [ a ] -> [ eval env a ]
+  | a :: rest ->
+      let a = eval env a in
+      a :: eval_all env rest
 
 (* With the names that the condition binds; None if it is false. *)
 and holds env test =
@@ -447,7 +503,7 @@ and is_about env promise value =
 
 (* What the body and the conditions of a function see. *)
 and inside program f types arguments =
-  let locals = List.fold_left2 (fun locals (p, _) v -> Option.get (fits locals p v)) Names.empty f.params arguments in
+  let locals = bind_all Names.empty f.params arguments in
   { program; vars = List.combine f.types types; locals }
 
 and need env (c : condition) at =
@@ -467,21 +523,6 @@ and need env (c : condition) at =
 
 (* What the runtime or the compiler has. *)
 and primitive program pos id types arguments =
-  let went_well work =
-    I (try work (); 0L with
-      | Unix.Unix_error (error, _, _) -> (
-          match error with
-          | ENOENT | ENOTDIR -> 1L
-          | EACCES | EPERM | EROFS -> 2L
-          | ENOSPC -> 3L
-          | EPIPE -> 6L
-          | _ -> reason := Unix.error_message error; 7L)
-      | Went number -> number)
-  in
-  let part s from until =
-    if from < 0L || until < from || until > Int64.of_int (String.length s) then stop "a text ends before this place"
-    else String.sub s (Int64.to_int from) (Int64.to_int (Int64.sub until from))
-  in
   match (id, arguments) with
   | ".compare", [ a; b ] -> I (Int64.of_int (compare (order program (List.hd types) a b) 0))
   (* Not Hashtbl.hash: it lays the upper half over the lower one, so all multiples of 2^32 + 1 have the same, and n always that of -n - 1. *)

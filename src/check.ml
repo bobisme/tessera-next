@@ -40,10 +40,36 @@ let check_library text =
   (match Unused.take () with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (world, functions)
 
-let library = lazy (check_library Prelude_text.text)
+(* How many unknown types and locals it has: what comes later counts on from there. *)
+let library_counts = ref (0, 0)
+
+let library =
+  lazy
+    ((* So that it is the same in every process, whatever was checked there before. *)
+     Types.count := 0;
+     local_count := 0;
+     let found = check_library Prelude_text.text in
+     library_counts := (!Types.count, !local_count);
+     found)
 
 (* Another one only in test/affected.ml. *)
 let library_now = ref library
+
+(* The checked library as a text. It is made when the compiler is built, and is part of it (bin/dune), since checking the library took five sixths of
+   the time for a small program. *)
+let snapshot () =
+  let found = Lazy.force library in
+  Marshal.to_string (!library_counts, found) []
+
+(* An empty one: the library has a mistake, or the checker. Then it is checked here, and that says so. *)
+let use_snapshot text =
+  if text <> "" then
+    library_now :=
+      lazy
+        (let (types, locals), found = (Marshal.from_string text 0 : (int * int) * (world * (string, T.func) Hashtbl.t)) in
+         Types.count := types;
+         local_count := locals;
+         found)
 
 type source = {
   name : string; (* report for report.tes, or "" for the one that the compiler was given *)

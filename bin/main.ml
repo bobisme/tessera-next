@@ -146,6 +146,7 @@ let run_tests ~all ((program : Typed.program), texts) =
 let () =
   (* A quarter less work for a large program and a third less for a small one, for 80 MB more and 8 MB more (notes/quick-check.md). *)
   Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 400 };
+  Check.use_snapshot Library_snapshot.text;
   try
     match List.tl (Array.to_list Sys.argv) with
     | [ "check"; path ] -> check ~all:false path

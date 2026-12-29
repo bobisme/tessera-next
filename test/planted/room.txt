@@ -1,0 +1,74 @@
+== the checked library in the compiler does not say how many unknown types it has
+src/check.ml
+--          Types.count := types;
+++          ignore types;
+
+== the checked library in the compiler does not say how many locals it has
+src/check.ml
+--          local_count := locals;
+++          ignore locals;
+
+== the checked library in the compiler depends on what was checked before it
+src/check.ml
+--      Types.count := 0;
+--      local_count := 0;
+++      ignore (Types.count, local_count);
+
+== the compiler comes without the checked library
+bin/dune
+--    (system "ulimit -v 2097152 && ulimit -t 5 && ./snapshot/make_snapshot.exe 2> /dev/null || echo 'let text = \"\"'"))))
+++    (system "echo 'let text = \"\"'"))))
+
+== nobody looks at what the object writer gets
+backend/object/src/main.rs
+--         cranelift_codegen::verify_function(&context.func, module.isa()).map_err(|error| format!("{error:?}\n{}", context.func.display()))?;
+++         let _ = module.isa();
+
+== a call in the evaluator does not look at what the function requires
+src/eval.ml
+--       | { f = { requires = []; _ }; _ } as found ->
+++       | found when id <> "" ->
+
+== a call in the evaluator is a step less
+src/eval.ml
+--           !step f;
+++           ignore (step, f);
+
+== the types of a call in the evaluator are those of the function around it
+src/eval.ml
+--       let types = if types = [] then [] else List.map (substitute env.vars) types in
+--       match ready env.program id types with
+++       match ready env.program id types with
+
+== two kinds of declarations with the same words are one
+src/clif.ml
+--   match List.find_opt (fun one -> String.equal one.key key && String.equal one.prefix prefix) s.declared with
+++   match List.find_opt (fun one -> String.equal one.key key) s.declared with
+
+== a value has the number of the one before it
+src/clif.ml
+--   s.value <- s.value + 1;
+--   "v" ^ string_of_int s.value
+++   s.value <- s.value + 1;
+++   "v" ^ string_of_int (s.value - 1)
+
+== a part that had less to do is room for the others
+test/cost.ml
+--       let more = List.fold_left (fun sum (more, _, _) -> sum +. Float.max 0.0 more) 0.0 grown in
+++       let more = List.fold_left (fun sum (more, _, _) -> sum +. more) 0.0 grown in
+
+== a new part may cost what it wants
+test/cost.ml
+--   let was name = Option.value ~default:0.0 (List.assoc_opt name written) in
+++   let was name = Option.value ~default:Float.infinity (List.assoc_opt name written) in
+
+== names that differ in their last letters stand in one place
+src/eval.ml
+--     let mixed = (mixed lxor (mixed lsr 32)) * 0x2545F4914F6CDD1D in
+--     (mixed lxor (mixed lsr 32)) + n
+++     ((mixed * 0x2545F4914F6CDD1D) lsr 20) + n
+
+== names with the same end stand in one place
+src/eval.ml
+--     let mixed = (eight 0 * 0x1E3779B97F4A7C15) lxor eight (n - 8) in
+++     let mixed = eight (n - 8) in

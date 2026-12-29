@@ -24,12 +24,14 @@
  (deps
   suite.exe
   ../bin/main.exe
+  ../bin/library_snapshot.ml
   (glob_files *.tes)
   unchanged.txt
   places.txt
   modules.txt
   differences.txt
   hinted.txt
+  costs.txt
   tried.txt
   suite.ml
   (glob_files ../src/*.ml)

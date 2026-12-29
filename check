@@ -3,6 +3,7 @@
 #
 #   ./check                      about a second. Before every commit. Test programs whose machine code cannot have changed do not run again.
 #   ./check all                  runs them all, and a small ./check json
+#   ./check costs                writes what each part of the suite costs after an edit into test/costs.txt
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. A minute.
 #   ./check random SEED COUNT    more random programs
 #   ./check affected SEED COUNT  does tessera test leave out a test whose result has changed? 20,000 changes take 15 minutes.
@@ -26,6 +27,8 @@ if [ -z "$TESSERA_LIMITED" ]; then
   cd "$(dirname "$0")" || exit 1
   # Before the limits start, since Rust can take half a minute the first time.
   (cd backend && cargo build --release --quiet --target-dir target) || { echo "check: FAILED (the Rust part)"; exit 1; }
+  # As after an edit: the evaluator does everything again, and native programs run only if their machine code has changed.
+  if [ "$1" = costs ]; then export TESSERA_COSTS=1; rm -f _build/default/test/costs.new; shift; fi
   if [ "$1" = all ]; then export TESSERA_TEST_ALL=1; shift; fi
   unit=tessera-check-$$
   scope="systemd-run --user --scope --quiet --collect --unit=$unit -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue"
@@ -44,6 +47,7 @@ if [ -z "$TESSERA_LIMITED" ]; then
     wait $!
     code=$?
   fi
+  if [ $code = 0 ] && [ -n "$TESSERA_COSTS" ]; then cp _build/default/test/costs.new test/costs.txt && chmod u+w test/costs.txt; fi
   if [ $code = 0 ]; then echo "check: passed"; else echo "check: FAILED (exit $code; 130 and more: too much memory or time)"; fi
   exit $code
 fi
@@ -57,7 +61,7 @@ compiler() { opam exec -- dune build --root . --no-print-directory || exit 1; }
 limit() { ulimit -v 2097152 && ulimit -t "$1" || exit 1; }
 case "$1" in
   "")
-    if [ -n "$TESSERA_TEST_ALL" ]; then compiler; exec opam exec -- dune test --root . --no-print-directory --force; fi
+    if [ -n "$TESSERA_TEST_ALL$TESSERA_COSTS" ]; then compiler; exec opam exec -- dune test --root . --no-print-directory --force; fi
     # Prints nothing of the tests if nothing has changed since they passed.
     exec opam exec -- dune build --root . --no-print-directory @default @runtest ;;
   planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
@@ -70,5 +74,5 @@ case "$1" in
   tokens | tree | library) compiler; limit 120; cd _build/default/test && exec ./compare_tokens.exe "$1" "$2" "$3" "$here" ;;
   types) compiler; limit 120; cd _build/default/test && exec ./compare_steps.exe "$2" "$3" "$here" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,17s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,18s/^# \{0,1\}//p' check; exit 2 ;;
 esac

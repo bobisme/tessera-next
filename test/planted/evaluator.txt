@@ -15,8 +15,8 @@ src/eval.ml
 
 == ≥ of two numbers is > in the evaluator
 src/eval.ml
--- | Ge -> c >= 0) in
-++ | Ge -> c > 0) in
+-- | Ge -> c >= 0)
+++ | Ge -> c > 0)
 
 == what is reached in the new code counts for the old code
 src/compare.ml

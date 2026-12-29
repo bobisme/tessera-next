@@ -49,7 +49,9 @@ def tests(copy):
     # tests: the Rust parts would be built anew for each copy.
     # The parts of the suite run at the same time, and a mistake can make each of them eat memory.
     limits = ["-p", "MemoryMax=8G", "-p", "CPUWeight=20", "-p", "MemorySwapMax=0", "-p", "RuntimeMaxSec=90"]
-    code, out = run(copy, "systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={group}", *limits, "dune", "test", "--root", ".", XDG_CACHE_HOME=f"{os.path.dirname(copy)}/cache")
+    # TESSERA_PLANTED: no limit of CPU time for all tests together, since six copies on a busy machine would exceed it. Each program keeps its own.
+    more = {"XDG_CACHE_HOME": f"{os.path.dirname(copy)}/cache", "TESSERA_PLANTED": "1"}
+    code, out = run(copy, "systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={group}", *limits, "dune", "test", "--root", ".", **more)
     subprocess.run(["systemctl", "--user", "stop", f"{group}.scope"], capture_output=True)
     return code, out
 
@@ -78,7 +80,7 @@ def attempt(copy):
         return "ENDED", "the tests were ended: too much memory or time"
     if not finished:
         return "NOT RUN", out.strip()[-300:] or "nobody ran the tests"
-    return ("ONLY SLOW", "over the limit of CPU time, but no test failed") if code else ("MISSED", "")
+    return ("UNCLEAR", "no test failed, but: " + out.strip()[-300:]) if code else ("MISSED", "")
 
 
 def leftovers():
@@ -126,7 +128,7 @@ with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-") as fo
         shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("_build", ".git", ".maw", ".bones", "target"))
     with concurrent.futures.ThreadPoolExecutor(len(copies)) as pool:
         for copy, (result, said) in zip(copies, pool.map(attempt, copies)):
-            if result not in ("MISSED", "ONLY SLOW"):  # six copies at once cost more CPU time than one
+            if result != "MISSED":
                 sys.exit(f"without a mistake the tests should run and pass, but: {result}, {said}")
             free.put(copy)
         for name, result, said in pool.map(plant, wanted):

@@ -101,8 +101,9 @@ let cache_folder name =
   List.fold_left Filename.concat cache [ "tessera"; name ]
 
 (* The digest of a large file. It is kept, since reading the compiler and the runtime takes longer than checking a small program. What is
-   kept counts only as long as the file is the same one, with the same size and times. Nobody can set the last of them (ctime). *)
-let file_digest path =
+   kept counts only as long as the file is the same one, with the same size and times. Nobody can set the last of them (ctime).
+   `settled`: nobody writes it any more, however new it is. *)
+let file_digest ?(settled = false) path =
   let s = Unix.stat path in
   let stands = Printf.sprintf "%d %d %d %h %h" s.st_dev s.st_ino s.st_size s.st_mtime s.st_ctime in
   let folder = cache_folder "digests" in
@@ -113,7 +114,7 @@ let file_digest path =
   | _ ->
       let found = Digest.to_hex (Digest.file path) in
       (* Not for a file that is so new that it could change once more without another time. *)
-      (if Float.abs (Unix.gettimeofday () -. s.st_ctime) > 2.0 then
+      (if settled || Float.abs (Unix.gettimeofday () -. s.st_ctime) > 2.0 then
          try
            make_folder folder;
            let unfinished = Printf.sprintf "%s.%d" kept (Unix.getpid ()) in

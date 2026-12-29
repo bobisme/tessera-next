@@ -46,9 +46,13 @@ where it matters (`bn-38j`).
   line says which limit counted and why). They count instructions, 10 G for a second, so a busy PC makes no difference. Only Bob raises one. If you hit it, make something
   cheaper: `TESSERA_TEST_ALL=1 TESSERA_TEST_PARTS=1` or only the latter, in front of `./check`, shows what each part of the suite costs, and
   `TESSERA_TEST_PARTS=files` what each file does.
+- `test/costs.txt` says what each part of the suite costs after an edit. A part that needs 300 M instructions more than its line fails the tests, with its
+  name; so do 28 G after an edit and 60 G for `./check all` (`test/cost.ml`; only Bob raises these two). First look whether the compiler itself has become
+  slow: `perf record -e instructions:u -c 1000003`. If the tests are worth it, `./check costs` writes the new numbers, and the reviewer sees them in the diff.
+  If two branches changed the file, run it again after the merge.
   The parts of the suite run at the same time (`side` in `test/suite.ml`), so the longest one decides how long an edit takes; the same output
   shows the seconds of each.
-  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-29: 19 G in all).
+  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-29: 26 G in all after an edit, 57 G for `./check all`).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.

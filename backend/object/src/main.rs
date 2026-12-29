@@ -45,6 +45,8 @@ fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
         ("is_pic", "true"),
         ("preserve_frame_pointers", "true"),
         ("enable_probestack", "false"),
+        // It would look at each function again after every step of Cranelift: a third of the time. Below, once for what it gets.
+        ("enable_verifier", "false"),
     ] {
         flags.set(name, value)?;
     }
@@ -103,6 +105,7 @@ fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
         };
         let id = FuncId::from_u32(name.index);
         context.func = function;
+        cranelift_codegen::verify_function(&context.func, module.isa()).map_err(|error| format!("{error:?}\n{}", context.func.display()))?;
         if let Err(error) = module.define_function(id, &mut context) {
             return Err(format!("{error:?}\n{}", context.func.display()).into());
         }

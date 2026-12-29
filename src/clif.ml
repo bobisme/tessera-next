@@ -52,22 +52,26 @@ let forever = 0x40000000L
 let object_layout l = Int64.logor (Int64.of_int (l.size lsl 2)) (if l.size > 23 then 0L else Int64.shift_left l.refs 9)
 let text_layout = 1L
 
+type declared = { prefix : string; key : string; name : string; line : string }
+
 type state = {
   n : numbers;
   self : string;
   mutable value : int;
   mutable block : int;
-  mutable declared : (string * string) list; (* what stands at the top of the function: key, line *)
+  mutable declared : declared list; (* what stands at the top of the function *)
   mutable out : Buffer.t;
   cold : Buffer.t; (* the stops, behind everything else *)
   mutable loop : string; (* the block that a call of itself in the last place goes to *)
 }
 
-let line s format = Printf.ksprintf (fun text -> Buffer.add_string s.out ("    " ^ text ^ "\n")) format
+let line s format =
+  Buffer.add_string s.out "    ";
+  Printf.kbprintf (fun out -> Buffer.add_char out '\n') s.out format
 
 let new_value s =
   s.value <- s.value + 1;
-  Printf.sprintf "v%d" s.value
+  "v" ^ string_of_int s.value
 
 let new_block s =
   s.block <- s.block + 1;
@@ -76,24 +80,18 @@ let new_block s =
 let start_block s name = Buffer.add_string s.out (name ^ ":\n")
 
 let compute s format =
-  Printf.ksprintf
-    (fun text ->
-      let v = new_value s in
-      line s "%s = %s" v text;
-      v)
-    format
+  let v = new_value s in
+  List.iter (Buffer.add_string s.out) [ "    "; v; " = " ];
+  Printf.kbprintf (fun out -> Buffer.add_char out '\n'; v) s.out format
 
 (* Entries such as fn0, sig3 or gv2, one for each key. *)
 let declare s prefix key text =
-  let mine = List.filter (fun (k, _) -> String.starts_with ~prefix:(prefix ^ " ") k) s.declared in
-  let full = prefix ^ " " ^ key in
-  let rec place i = function (k, _) :: rest -> if k = full then i else place (i - 1) rest | [] -> -1 in
-  let found = place (List.length mine - 1) mine in
-  if found >= 0 then Printf.sprintf "%s%d" prefix found
-  else
-    let name = Printf.sprintf "%s%d" prefix (List.length mine) in
-    s.declared <- (full, Printf.sprintf "    %s = %s\n" name text) :: s.declared;
-    name
+  match List.find_opt (fun one -> String.equal one.key key && String.equal one.prefix prefix) s.declared with
+  | Some one -> one.name
+  | None ->
+      let name = prefix ^ string_of_int (List.length (List.filter (fun one -> String.equal one.prefix prefix) s.declared)) in
+      s.declared <- { prefix; key; name; line = Printf.sprintf "    %s = %s\n" name text } :: s.declared;
+      name
 
 let signature s count convention =
   let text = Printf.sprintf "(%s) -> i64 %s" (String.concat ", " (List.init count (fun _ -> "i64"))) convention in
@@ -500,7 +498,7 @@ let func n (f : func) =
   let types = String.concat ", " (List.map (fun _ -> "i64") f.params) in
   Printf.sprintf "; %s\nfunction u0:%d(%s) -> i64 %s {\n%s%s%s}\n" f.name number types
     (if entry then "system_v" else "tail")
-    (String.concat "" (List.rev_map snd s.declared))
+    (String.concat "" (List.rev_map (fun one -> one.line) s.declared))
     (Buffer.contents s.out) (Buffer.contents s.cold)
 
 (* The whole file for the object writer. *)

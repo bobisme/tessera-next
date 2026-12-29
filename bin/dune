@@ -3,3 +3,11 @@
  (public_name tessera)
  (package tessera)
  (libraries tessera))
+
+; The checked library. The limits are for a checker with a mistake: then the text stays empty, and the compiler checks the library itself.
+(rule
+ (deps snapshot/make_snapshot.exe)
+ (action
+  (with-stdout-to
+   library_snapshot.ml
+   (system "ulimit -v 2097152 && ulimit -t 5 && ./snapshot/make_snapshot.exe 2> /dev/null || echo 'let text = \"\"'"))))
