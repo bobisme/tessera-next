@@ -10,7 +10,9 @@ name=$1 message=$2 space=.maw/workspaces/$1
 [ -d "$space" ] || { echo "land: there is no workspace $name"; exit 1; }
 
 if [ -n "$(git status --porcelain -- .bones)" ]; then git add .bones && git commit -qm Bones; fi
-[ -z "$(git status --porcelain)" ] || { echo "land: main has changes that are not committed"; exit 1; }
+# ./check has to test what is pushed, so nothing else may lie here. A new .md in notes/ that nobody has added yet does no harm: no test reads it.
+others=$(git status --porcelain --untracked-files=all | grep -v '^?? "\{0,1\}notes/.*\.md"\{0,1\}$' || true)
+[ -z "$others" ] || { echo "land: main has changes that are not committed:"; echo "$others"; exit 1; }
 [ -z "$(git -C "$space" status --porcelain)" ] || { echo "land: $name has changes that are not committed"; exit 1; }
 tested=$(git -C "$space" rev-parse HEAD)
 # Only the bones may be newer in main.
