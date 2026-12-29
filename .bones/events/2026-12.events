@@ -368,3 +368,5 @@
 1798583210113151	tessera-6rf	itc:AQ		item.move	bn-148	{"state":"done"}	blake3:fkUiL4r_4bgW6Lk9xEFUo-7JkKJDTuTFB3DtXNX3pQA
 1798583532828976	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-2lw	{"body":"Lambdas and local functions are ready for review: 5ee87140 in workspace lambdas; the commit after it is only the merge with main. 646 of the checker's own 785 definitions are checked, no difference. ./check all, ./check checker 1 5000 and ./check planted (627 of 627) passed on 5ee87140; ./check and ./check checker 1 5000 on the merge. Next: functions handed on by name."}	blake3:Z38WepS6Mj8GdvM5Q8GdfXYErKtr1VvanmIGoA0CcsI
 1798583689723294	tessera-6rf	itc:AQ		item.move	bn-2d3	{"state":"done"}	blake3:z2rW6cIjQo6GUJYI-tOKP9ulM_V8jqTvkxSI6NcVthk
+1798583957160901	tessera-6rf	itc:AQ		item.move	bn-3em	{"state":"done"}	blake3:0jyI9QyWHXVBUR6aYMWuxVV7DgSk3PhhEGs3xUSLakE
+1798583957163717	tessera-6rf	itc:AQ		item.move	bn-37p	{"state":"done"}	blake3:7U86tmzFC4KydFcJZRXgoCX2i4mCgxeutTSYRk7uXyI
