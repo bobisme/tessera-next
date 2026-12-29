@@ -258,7 +258,7 @@ and show_function s ty =
       | `Product fields ->
           let named = List.exists (fun (name, _) -> name <> "") fields in
           let layout = product_layout (List.map snd fields) in
-          let one i (name, ty) = (if named then [ C.Str (name ^ ": ") ] else []) @ [ show s ty (C.Part (value, i, layout)) ] in
+          let one i (name, ty) = (if named then [ C.Str (field_text name ^ ": ") ] else []) @ [ show s ty (C.Part (value, i, layout)) ] in
           list (if named then "⟨" else "(") (if named then "⟩" else ")") (List.mapi one fields)
       | `Cases (name, cases) when is_kinds name -> by_case s value cases (fun _ (_, parts) -> show s (List.hd parts) (C.Part (value, 1, case_layout parts)))
       | `Cases (type_name, cases) ->
@@ -388,8 +388,7 @@ and hash_function s ty =
 and random s ty =
   let below n = C.Runtime ("randomBelow", [ C.Int (Int64.of_int n) ]) in
   match parts_of s ty with
-  | `Basic "I64" -> library s "I64.random" [] []
-  | `Basic "String" -> library s "String.random" [] []
+  | _ when own_random s.program ty <> None -> library s (Option.get (own_random s.program ty)) [] []
   | `Basic "Bool" -> below 2
   | `Basic "Rune" -> C.Op (C.IAdd, [ C.Int 32L; below 95 ])
   | `Basic "F64" ->
@@ -402,6 +401,7 @@ and random s ty =
 and random_function s ty =
   derived s "random" ty [] (kind_of ty) (fun _ ->
       match parts_of s ty with
+      | _ when own_random s.program ty <> None -> random s ty
       | `Product fields -> bind_all s (List.map (fun (_, ty) -> random s ty) fields) (fun parts -> C.Object parts)
       | `Cases (_, cases) ->
           bind s (C.Runtime ("randomBelow", [ C.Int (Int64.of_int (List.length cases)) ])) (fun tag ->
@@ -710,11 +710,11 @@ and lambda ?own:itself env params (body : expr) pos =
 and call env pos id types arguments =
   match (id, arguments) with
   | ("Array.length" | "String.byteLength"), [ x ] -> C.Length x
-  | "Rune.codePoint", [ rune ] -> rune
+  | ("Rune.codePoint" | "Rune.of"), [ rune ] -> rune
   | "F64.from", [ n ] -> C.Op (C.FromInt, [ n ])
   | _ -> (
       let s = env.s in
-      let f = Hashtbl.find s.program.functions id in
+      let f = Derived.find s.program id types in
       let go arguments =
         match f.body with
         | Some _ -> C.Call (func s id types, arguments)
@@ -740,7 +740,7 @@ and division s pos id a b =
 
 (* The name of a function for these types. *)
 and func s id types =
-  let f = Hashtbl.find s.program.functions id in
+  let f = Derived.find s.program id types in
   let name = named id types in
   let result = kind_of (concrete (List.combine f.types types) f.result) in
   match f.body with
@@ -812,7 +812,7 @@ and primitive s pos id types arguments =
   | "I64.bitAnd", [ a; b ], _ -> C.Op (C.IAnd, [ a; b ])
   | "I64.shiftRight", [ a; b ], _ -> C.Op (C.IShiftRight, [ a; b ])
   | "Array.withRoom", [ size ], [ item ] -> C.Runtime ("Array_withRoom", [ size; refs_flag s item ])
-  | "Rune.codePoint", [ rune ], _ -> rune
+  | ("Rune.codePoint" | "Rune.of"), [ rune ], _ -> rune
   | "F64.from", [ n ], _ -> C.Op (C.FromInt, [ n ])
   | "F64.whole", [ x ], _ -> C.Op (C.ToInt, [ x ])
   | "F64.root", [ x ], _ -> C.Op (C.FRoot, [ x ])

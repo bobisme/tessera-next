@@ -98,7 +98,7 @@ let field env want (e : expr) value name =
   let value = expr env (fresh ()) value in
   match look value.ty with
   | Con (type_name, parts) -> (
-      match seen_shape env type_name parts with
+      match if is_readable type_name then shape env.world.table type_name parts else seen_shape env type_name parts with
       | Record fields -> (
           match List.find_index (fun (field, _) -> field = name) fields with
           | Some i -> is e want (snd (List.nth fields i)) (T.Part (value, i))

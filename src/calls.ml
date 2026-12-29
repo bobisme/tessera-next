@@ -122,15 +122,53 @@ let library_call env want pos full arguments =
 
 (* Array.repeat, or State.parse of a type of one's own. *)
 let member env pos typ name =
-  let full = typ ^ "." ^ name in
+  let full = Option.value (imported env.world ~library:env.in_library "type" typ) ~default:typ ^ "." ^ name in
   match Words.find env pos typ name with
   | Some f -> f
   | None -> (
+      need_use env.world ~library:env.in_library pos typ;
       match library_function env full with
       | Some f -> f
       | None ->
           let library = Type_names.type_named env.world pos typ = None && List.mem typ [ "Array"; "Dict"; "Set"; "Option"; "Result"; "I64"; "F64"; "String"; "Rune"; "Bool" ] in
           error pos "there is no %s%s" full (if library then ", or it is not built yet" else ""))
+
+(* Ticket.fromJson and (Array Ticket).fromJson. The type is one of the program or of the library. *)
+let from_json env pos (typ : typ) name =
+  if env.in_library || not (List.mem name [ "fromJson"; "fromJsonStrict" ]) then None
+  else
+    let named = match typ.t with TName (name, []) -> Type_names.type_named env.world pos name | _ -> None in
+    let ty = match named with Some ty -> ty | None -> resolve_in env typ in
+    if variables ty <> [] then error typ.tpos "%s needs a type without parameters such as %s here" name (List.hd (variables ty));
+    let rec is_open ty =
+      match look ty with
+      | Unknown _ -> true
+      | Con (_, parts) | Tuple parts -> List.exists is_open parts
+      | Fun (parts, result) -> List.exists is_open (result :: parts)
+      | Var _ -> false
+    in
+    later env (fun () -> if is_open ty then error typ.tpos "the type %s is not known here as a whole; write it in brackets, as in (Pair I64).%s(text)" (show ty) name);
+    demand env pos "toJson" ty name;
+    Some (T.Global ("Json." ^ name, [ ty ]), [ string ], result ty (Con ("JsonError", [])))
+
+let named_type pos (typ : typ) name =
+  match typ.t with TName (typ, []) -> typ | _ -> error pos "only fromJson and fromJsonStrict stand behind a type in brackets, not %s" name
+
+(* As a value: map(texts, Ticket.fromJson) *)
+let member_value env want pos typ name =
+  match from_json env pos typ name with
+  | Some (global, params, result) ->
+      let ty = Fun (params, result) in
+      expect pos want ty;
+      { T.e = global; ty; pos }
+  | None -> as_value env want pos (member env pos (named_type pos typ name) name)
+
+let member_call env want pos typ name arguments =
+  match from_json env pos typ name with
+  | Some ((_, _, result) as opened) ->
+      let early = hint want result in
+      apply_opened env want pos (Hashtbl.find env.world.library.functions ("Json." ^ name)) opened early arguments
+  | None -> apply env want pos (member env pos (named_type pos typ name) name) arguments
 
 (* ---- which function is meant ---- *)
 
@@ -295,7 +333,7 @@ let call env want e f arguments =
           | None ->
               (match inside first.ty with Some good when of_library env name good <> None -> need_inside first | _ -> ());
               unknown_function env f.pos name first.ty))
-  | Member (typ, name) -> apply env want e.pos (member env e.pos typ name) (List.map (fun a -> `Open a) arguments)
+  | Member (typ, name) -> member_call env want e.pos typ name (List.map (fun a -> `Open a) arguments)
   | _ -> (
       let f = expr env (fresh ()) f in
       match look f.ty with

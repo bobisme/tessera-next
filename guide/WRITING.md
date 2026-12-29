@@ -834,6 +834,8 @@ too, and `State.parse("on-hold")` reads it and gives a `Result`. A case without 
 with look the same. As soon as they differ, write two types and a function between them:
 
 ```tessera
+use std.date (Date, DateError)
+
 type PostJson ← ⟨id: I64, created_at: String⟩     # what the server sends
 type Post ← ⟨id: I64, created: Date⟩              # what the program works with
 

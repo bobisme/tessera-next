@@ -317,9 +317,37 @@ let compiler_cases =
   ([], "usage: tokens FILE\n(code 2)") :: ([ "nothing" ], "reading nothing: NotFound\n(code 1)")
   :: List.map (fun (name, text) -> ([ name ], show (Tokens.of_text text))) token_files
 
+(* The example of programs/tickets/task.md, with a new priority, with another state, and no JSON. *)
+let tickets = "../programs/tickets/program.tes"
+
+let tickets_files =
+  let two priority state =
+    Printf.sprintf
+      "[\n  {\"id\": 7, \"title\": \"Login fails\", \"priority\": \"high\", \"state\": \"%s\",\n   \"labels\": [\"auth\", \"customer\"], \"opened\": \"2026-12-01\", \
+       \"assignee\": \"ida\", \"url\": \"https://...\"},\n  {\"id\": 9, \"title\": \"Typo\", \"priority\": \"%s\", \"state\": \"open\",\n   \"labels\": [], \
+       \"opened\": \"2026-12-20\", \"url\": {\"new\": [null, {}]}}\n]\n"
+      state priority
+  in
+  [ ("tickets", two "low" "in-progress"); ("critical", two "critical" "open"); ("waiting", two "low" "waiting"); ("page", "<html>") ]
+
+let tickets_cases =
+  let usage = "\nusage: tickets FILE --today YYYY-MM-DD [--least PRIORITY] [--label LABEL] [--json]\n(code 2)" in
+  let today = [ "--today"; "2026-12-27" ] in
+  [
+    ("tickets" :: today, "!#7 high, in-progress, 26 days, ida: Login fails\n(code 0)");
+    ([ "tickets"; "--least"; "low" ] @ today, "!#7 high, in-progress, 26 days, ida: Login fails\n#9 low, open, 7 days, nobody: Typo\n(code 0)");
+    ( [ "tickets"; "--json"; "--least"; "low" ] @ today,
+      "[{\"id\":7,\"priority\":\"high\",\"state\":\"in-progress\",\"days\":26},{\"id\":9,\"priority\":\"low\",\"state\":\"open\",\"days\":7}]\n(code 0)" );
+    ("critical" :: today, "critical: [1].priority: \"critical\" is none of low, normal, high, urgent\n(code 1)");
+    ("waiting" :: today, "waiting: [0].state: \"waiting\" is none of open, in-progress, on-hold, closed\n(code 1)");
+    ("page" :: today, "page: expected a list, found '<'\n(code 1)");
+    ([ "tickets"; "--today"; "2026-02-30" ], "--today: there is no day 2026-02-30" ^ usage);
+    ([ "tickets" ], "--today is missing" ^ usage);
+  ]
+
 let programs_with_words () =
   let where = Filename.temp_dir "tessera-words" "" in
-  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) (words_files @ stock_files @ token_files);
+  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) (words_files @ stock_files @ token_files @ tickets_files);
   Unix.chmod (Filename.concat where "locked") 0;
   (* Words that nobody takes, a full disk, a closed pipe. *)
   let others base plain =
@@ -343,6 +371,7 @@ let programs_with_words () =
   words where "never_fails.tes" [ ([], "a\n(code 0)") ] "";
   words where "../programs/scores/program.tes" scores_cases "";
   words where stock ~words_files:stock_files stock_cases "";
+  words where tickets ~words_files:tickets_files tickets_cases "";
   words where compiler ~words_files:token_files compiler_cases "";
   fun () -> remove where
 
@@ -661,6 +690,7 @@ let () =
   good_file "files/own.tes";
   test_file "files/failing.tes" ~wanted:failing_files;
   good_file stock ~others:stock_others;
+  good_file tickets;
   good_file compiler ~others:[ "lexer.tes" ];
   run_file "files/stops.tes" stops_cases;
   run_file "files/promises.tes" promises_cases;

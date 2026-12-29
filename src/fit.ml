@@ -71,7 +71,29 @@ let rec could_have_order env ty =
 
 let demand env pos group ty why =
   later env (fun () ->
-      if not (belongs env.world.table env.given group ty) then
+      let library = env.world.library in
+      if group = "toJson" then
+        let texts name = Hashtbl.mem library.functions (name ^ ".parse") && Hashtbl.mem library.functions (name ^ ".shown") in
+        (* toJson(price: Money) of this file or of one that it uses, also through others: inside of other values it is not called yet, so
+           nothing may look as if it was. *)
+        let seen = Hashtbl.create 8 in
+        let rec own world name =
+          (match Option.map (fun (f : signature) -> List.map look f.ptypes) (Hashtbl.find_opt world.program.functions "toJson") with
+          | Some [ Con (other, _) ] -> other = name && not (List.mem_assoc name Type_names.basic)
+          | _ -> false)
+          || Hashtbl.fold
+               (fun _ other found ->
+                 found
+                 || (not (Hashtbl.mem seen (name, other.file)))
+                    && (Hashtbl.replace seen (name, other.file) ();
+                        own other name))
+               world.files false
+        in
+        let own = own env.world in
+        match Json.refused env.world.table ~texts ~library:(Hashtbl.mem library.types) ~own env.given ty with
+        | Some reason -> error pos "%s does not work for %s: %s" why (show ty) reason
+        | None -> ()
+      else if not (belongs env.world.table env.given group ty) then
         match look ty with
         | Var name -> error pos "%s needs 'where %s %s' in the signature" why group name
         | _ ->

@@ -188,6 +188,10 @@ let is_default name = String.contains name '.'
 (* What stands in a text for a case of this type: its word, or its name. *)
 let word_of table type_name tag case = match List.assoc_opt tag (words table type_name) with Some word -> word | None -> case_text case
 
+(* The name of a field as a program writes it. *)
+let field_text name =
+  if Lexer.is_lower name.[0] && String.for_all Lexer.is_name name && not (List.mem name Lexer.reserved) then name else Syntax.quoted name
+
 (* Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... *)
 let belongs table given group ty =
   let rec comparable seen ty ~key =
@@ -213,7 +217,7 @@ let belongs table given group ty =
   (* Of a type whose cases have an order, all that they hold has one. *)
   let rec ordered seen ty =
     match look ty with
-    | Con (("I64" | "F64" | "String" | "Rune"), _) | Unknown _ -> true
+    | Con (("I64" | "F64" | "String" | "Rune" | "date.Date"), _) | Unknown _ -> true
     | Var name -> List.mem ("Ord", name) given
     | Con ("Descending", parts) | Tuple parts -> List.for_all (ordered seen) parts
     | Con (name, parts) when has_order table name -> (

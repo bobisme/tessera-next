@@ -38,6 +38,13 @@ let lower p what =
   | LOWER name when name <> "_" -> advance p; name
   | _ -> fail p what
 
+(* size, or "content-type" for a name that cannot stand without quotes. *)
+let field_name p =
+  match peek p with
+  | TEXT "" -> error (pos p) "the name of a field cannot be empty"
+  | TEXT name -> advance p; name
+  | _ -> lower p "the name of a field"
+
 let upper p what =
   match peek p with
   | UPPER name -> advance p; name
@@ -221,7 +228,7 @@ and single_pattern p =
   | SIGN "⟨" ->
       let field () =
         let at = pos p in
-        let name = lower p "the name of a field" in
+        let name = field_name p in
         (name, if accept p ":" then pattern p else { p = PName name; ppos = at })
       in
       make (PRecord (brackets p "⟩" field))
@@ -267,11 +274,25 @@ let is_binding p =
 
 let make pos e = { e; pos }
 
+(* At (Array Sale).fromJson? Only for these names: in (Cents(3) + tax).cents a value stands in the brackets. *)
+let at_member p =
+  is p "("
+  &&
+  let i = behind_brackets p in
+  let token i = p.tokens.(min i (Array.length p.tokens - 1)).token in
+  token i = SIGN "." && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict") -> true | _ -> false
+
+let member p =
+  let at = pos p in
+  let typ = type_atom p in
+  advance p;
+  make at (Member (typ, lower p "the name of a function"))
+
 (* Behind the name of a type or a case: State.parse, or the case alone. *)
 let of_type p at name =
   if is p "." && (raw p).glued then (
     advance p;
-    make at (Member (name, lower p "the name of a function")))
+    make at (Member ({ t = TName (name, []); tpos = at }, lower p "the name of a function")))
   else make at (Name name)
 
 let rec expr p =
@@ -294,6 +315,7 @@ and stage p at value =
         make head_at (Field (make head_at (Name name), lower p "the name of a function"))
     | LOWER name -> advance p; make head_at (Name name)
     | UPPER name -> advance p; of_type p head_at name
+    | _ when at_member p -> member p
     | _ -> fail p "a function"
   in
   let arguments = if is p "(" && (raw p).glued then brackets p ")" (fun () -> expr p) else [] in
@@ -408,6 +430,7 @@ and postfix p value =
           advance p;
           let at = match value.e with Name m when List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
           postfix p (make at (Field (value, name)))
+      | TEXT _ -> let name = field_name p in postfix p (make at (Field (value, name)))
       | INT n -> advance p; postfix p (make at (Part (value, Int64.to_int n)))
       | _ -> fail p "the name of a field")
   | SIGN "?" -> advance p; postfix p (make at (Try value))
@@ -432,6 +455,7 @@ and atom p =
       else make at (Name name)
   | UPPER name -> advance p; of_type p at name
   | SIGN "?" when p.library -> advance p; make at Primitive
+  | SIGN "(" when at_member p -> member p
   | SIGN "(" when p.tokens.(behind_brackets p).token = SIGN "↦" ->
       let param () =
         let name = pattern p in
@@ -474,7 +498,9 @@ and record p =
       base := if ends then Defaults else Old (expr p);
       None)
     else
-      let name = lower p "the name of a field" in
+      let quoted = match peek p with TEXT _ -> true | _ -> false in
+      let name = field_name p in
+      if quoted && not (is p ":") then fail p "a colon and the value of this field";
       Some (name, if accept p ":" then expr p else make at (Name name))
   in
   match brackets p "⟩" field with
@@ -591,7 +617,7 @@ let type_definition p ~pub at =
   if is p "⟨" then
     let defaults = ref [] in
     let field () =
-      let field = lower p "the name of a field" in
+      let field = field_name p in
       expect p ":";
       let ty = typ p in
       if accept p "←" then defaults := (field, expr p) :: !defaults;
@@ -678,8 +704,19 @@ let rec written tokens =
 (* What stands between the signature and the ←, in any order. `results`: the names in the type of the result. *)
 let clauses p results =
   let group () =
-    let group = upper p "a group such as Ord" in
-    (group, type_atom p)
+    match peek p with
+    | LOWER "toJson" ->
+        advance p;
+        expect p "(";
+        let typ = type_atom p in
+        expect p ")";
+        expect p "→";
+        if upper p "String" <> "String" then error (pos p) "toJson gives a String, as in 'where toJson(a) → String'";
+        ("toJson", typ)
+    | LOWER name when (next p).token = SIGN "(" -> error (pos p) "a function such as %s behind where is not built yet, only toJson(a) → String" name
+    | _ ->
+        let group = upper p "a group such as Ord" in
+        (group, type_atom p)
   in
   let effect_ () =
     let at = pos p in
@@ -803,6 +840,8 @@ let rec definition ?(pub = false) p =
   | LOWER name, SIGN "." when p.library ->
       advance p;
       advance p;
+      (* date.Date.parse *)
+      let name = match peek p with UPPER typ -> advance p; expect p "."; name ^ "." ^ typ | _ -> name in
       func p ~pub at (name ^ "." ^ lower p "the name of a function")
   | LOWER name, _ ->
       advance p;

@@ -188,10 +188,13 @@ fn mix(value: u64) -> u64 {
     value ^ (value >> 31)
 }
 
+/// Another number in every run, so that nobody can write an input whose keys all collide. The order of a Dict does not depend on it.
+static mut HASH_SEED: u64 = 0;
+
 /// Mixes one more word into a hash.
 #[unsafe(no_mangle)]
 pub extern "C" fn tes_mix(hash: Word, value: Word) -> Word {
-    mix((hash as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ value as u64) as Word
+    mix((hash as u64 ^ unsafe { HASH_SEED }).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ value as u64) as Word
 }
 
 #[unsafe(no_mangle)]
@@ -969,6 +972,11 @@ extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
 pub unsafe extern "C" fn main(count: i32, words: *const *const libc::c_char) -> i32 {
     unsafe {
         WORDS = (count as usize, words);
+        // The kernel puts 16 random bytes there for every program.
+        let random = libc::getauxval(libc::AT_RANDOM) as *const u64;
+        if !random.is_null() {
+            HASH_SEED = random.read_unaligned()
+        }
         // Whoever prints to a pipe that is closed gets io.Closed, and no signal ends the program.
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
         // The same for a file that may not get larger: io.Failed.

@@ -8,6 +8,11 @@ type Option a ← Nothing | Some(a)
 type Problem ← Bad(String) | Good
 type State ← Closed as "closed" < Open as "open"
 
+test "JSON of types of other files"
+  text ← "{\"name\":\"a\",\"weight\":2,\"size\":3}"
+  assert left.Row.fromJson(text) = Ok(left.make("a", 2)) ∧ Row.fromJson(text) = Ok(⟨name: "a", size: 3⟩) ∧ left.Names.fromJson("[\"b\"]") = Ok(["b"])
+  assert toJson(must(left.Flags.fromJson("{\"name\":\"\"}"))) = "{\"most\":300,\"name\":\"\",\"states\":[\"left open\"]}"
+
 limit ← left.limit + right.limit
 total(rows: Array Row) → I64 ← sum(map(rows, row ↦ row.size)) + limit
 show(row: Row) → String ← f"main {row}"

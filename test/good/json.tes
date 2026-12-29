@@ -1,0 +1,145 @@
+# What values look like as JSON, and reading them again. test/json_python.py compares far more with Python.
+use std.date (Date)
+use std.date
+
+type Level ← Low as "low" < Middle < High as "hi\"gh"
+type Shape ← Empty | Circle(F64) | Rect(F64, I64) | Named(Part)
+type Meters ← Meters(F64)
+type Link ← End | Link(I64, Link) | More(Option Link)
+type Pair a ← ⟨left: a, right: Option a, more: Array a ← []⟩
+type Part ← ⟨"content-type": String, "in": Bool ← false, size: I64 ← 3⟩
+type Nothing ← ⟨⟩
+type Mixed ← ⟨a: Shape, b: Array Shape, c: Meters, d: (I64, String, Rune), e: Dict String (Option I64), f: Pair Level, g: Link,
+  h: Set I64, i: Result I64 String, j: Date, k: Unit, l: Bool, m: (Date, Array Bool)⟩
+type Point ← ⟨x: I64, y: I64⟩
+
+property "there and back"
+  for x: Mixed
+    text ← toJson(x)
+    assert Mixed.fromJson(text) = Ok(x) ∧ Mixed.fromJsonStrict(text) = Ok(x)
+
+part: Part ← ⟨"content-type": "x", ..⟩
+
+test "what it looks like"
+  assert toJson([Empty, Circle(1.5), Rect(2.0, 3), Named(part)]) = "[\"Empty\",{\"Circle\":1.5},{\"Rect\":[2.0,3]},{\"Named\":{\"content-type\":\"x\",\"in\":false,\"size\":3}}]"
+  assert toJson([Low, Middle, High]) = "[\"low\",\"Middle\",\"hi\\\"gh\"]" ∧ toJson(Meters(3.5)) = "3.5"
+  assert toJson("é\"\\/\n\r\t\0") = "\"é\\\"\\\\/\\n\\r\\t\\u0000\"" ∧ toJson(String.from(['🙂', 'a'])) = "\"🙂a\""
+  assert toJson(Dict.from([("b", Some(1)), ("a", None)])) = "{\"b\":1,\"a\":null}" ∧ toJson(must(Date.parse("0987-02-03"))) = "\"0987-02-03\""
+  assert toJson((1, 'x', (), [true])) = "[1,\"x\",null,[true]]" ∧ toJson([[], [1]]) = "[[],[1]]" ∧ toJson(None) = "null"
+  assert f"{part} {part."content-type"}" = "⟨\"content-type\": \"x\", \"in\": false, size: 3⟩ x"
+
+point(text: String) → String ← shown(Point.fromJson(text))
+strict(text: String) → String ← shown((Array Point).fromJsonStrict(text))
+shown(read: Result a JsonError) → String ← match read
+  Ok(value) → f"{value}"
+  Err(why) → f"{why}"
+
+test point
+  "blanks and other fields": " { \"y\" : 2 , \"z\": [ {\"x\":[]}, null, -1.5e3, \"\\n\" ], \"\\u0078\":\t1 }\n" ⇒ "⟨x: 1, y: 2⟩"
+  "missing": "{\"x\":1}" ⇒ "y: missing"
+  "twice": "{\"x\":1,\"y\":2,\"x\":1}" ⇒ "x: stands twice"
+  "twice, further on": "{\"y\":2,\"x\":1,\"y\":3}" ⇒ "y: stands twice"
+  "whole numbers only": "{\"x\":1.0,\"y\":2}" ⇒ "x: expected a whole number, found 1.0"
+  "too large": "{\"x\":1,\"y\":9223372036854775808}" ⇒ "y: 9223372036854775808 does not fit into 64 bits"
+  "a zero in front": "{\"x\":1,\"y\":07}" ⇒ "expected , or }, found 7 in line 1"
+  "behind the end": "{\"x\":1,\"y\":2}\n\n x" ⇒ "expected the end, found x in line 3"
+  "a comma too many": "{\"x\":1,\"y\":2,}" ⇒ "expected the name of a field in quotes, found '}' in line 1"
+  "no comma": "{\"x\":1 \"y\":2}" ⇒ "expected , or }, found \"y\" in line 1"
+  "another kind": "[1,2]" ⇒ "expected an object, found a list"
+  "what is skipped is JSON too": "{\"z\":[1 2]}" ⇒ "z: expected , or ], found 2 in line 1"
+  "nothing": "" ⇒ "expected an object, found the end of the text"
+
+test strict
+  "good": "[{\"x\":1,\"y\":2}]" ⇒ "[⟨x: 1, y: 2⟩]"
+  "all unknown fields": "[{\"x\":1,\"y\":2,\"z\":3},{\"w\":0,\"x\":1,\"y\":2,\"a b\":{}}]" ⇒ "[0].z: unknown field; [1].w: unknown field; [1].\"a b\": unknown field"
+  "and what is missing": "[{\"x\":1,\"Y\":2}]" ⇒ "[0].Y: unknown field; [0].y: missing"
+
+text(json: String) → String ← shown(String.fromJson(json))
+test text
+  "escapes": "\"\\ud83d\\ude42\\u00e9\\/\\b\"" ⇒ f"🙂é/{getOr(String.fromJson("\"\\u0008\""), "")}"
+  "half of a character": "\"\\ud83d\"" ⇒ "a \\u with half of a character in line 1"
+  "the halves the other way around": "\"\\ude42\\ud83d\"" ⇒ "a \\u with half of a character in line 1"
+  "a line in it": "\"a\nb\"" ⇒ "a text with a control character in it, such as the end of a line, in line 1"
+  "no end": "\"abc" ⇒ "a text without an end in line 1"
+  "wrong sign": "\"\\x\"" ⇒ "a \\ without a sign that may stand behind it in line 1"
+
+type All ← ⟨shape: Shape ← Empty, far: Meters ← Meters(1.0), pair: (I64, F64) ← (1, 2.0), day: Option Date, names: Dict String I64 ← Dict.from([]),
+  one: Rune ← 'a', set: Set I64 ← Set.from([]), limit: Option I64 ← Some(5), own: Pair I64 ← ⟨left: 1, right: None, ..⟩⟩
+all(field: String) → String ← match All.fromJson(f"{{{field}}}")
+  Ok(value) → join(split(toJson(value), "\""), "")
+  Err(why) → f"{why}"
+
+test all
+  "defaults": "" ⇒ "{shape:Empty,far:1.0,pair:[1,2.0],day:null,names:{},one:a,set:[],limit:5,own:{left:1,right:null,more:[]}}"
+  "null is a value": "\"limit\":null,\"far\":2" ⇒ "{shape:Empty,far:2.0,pair:[1,2.0],day:null,names:{},one:a,set:[],limit:null,own:{left:1,right:null,more:[]}}"
+  "no case": "\"shape\":\"Circel\"" ⇒ "shape: \"Circel\" is none of Empty, Circle, Rect, Named"
+  "no case that holds something": "\"shape\":{\"Circel\":1}" ⇒ "shape: \"Circel\" is none of Empty, Circle, Rect, Named"
+  "holds something": "\"shape\":\"Circle\"" ⇒ "shape: Circle holds something, so it is an object and no text"
+  "holds nothing": "\"shape\":{\"Empty\":1}" ⇒ "shape: Empty holds nothing, so it is a text and no object"
+  "two cases": "\"shape\":{\"Circle\":1,\"Rect\":[1,2]}" ⇒ "shape: expected } behind the only case, found ',' in line 1"
+  "in a case": "\"shape\":{\"Rect\":[1,2.5]}" ⇒ "shape.Rect[1]: expected a whole number, found 2.5"
+  "a field of a case": "\"shape\":{\"Named\":{}}" ⇒ "shape.Named.\"content-type\": missing"
+  "too few": "\"pair\":[1]" ⇒ "pair: expected , and 2 items in all, found ']' in line 1"
+  "too many": "\"pair\":[1,2,3]" ⇒ "pair: expected ] behind 2 items, found ',' in line 1"
+  "no day": "\"day\":\"2023-02-29\"" ⇒ "day: there is no day 2023-02-29"
+  "no date": "\"day\":\"1.2.2023\"" ⇒ "day: \"1.2.2023\" is no date such as 2024-02-28"
+  "a name twice": "\"names\":{\"a\":1,\"a\":2}" ⇒ "names.a: stands twice"
+  "in a Dict": "\"names\":{\"a b\":\"1\"}" ⇒ "names.\"a b\": expected a whole number, found \"1\""
+  "two characters": "\"one\":\"ab\"" ⇒ "one: expected one character, found \"ab\""
+  "twice in a set": "\"set\":[1,1]" ⇒ "set: an item stands twice in this set"
+  "too large": "\"far\":1e999" ⇒ "far: 1e999 is too large for an F64"
+
+number(json: String) → Option F64 ← toOption(F64.fromJson(json))
+test number
+  "whole": "-3" ⇒ Some(-3.0)
+  "exponent": "1E+2" ⇒ Some(100.0)
+  "no digit in front": ".5" ⇒ None
+  "no digit behind": "5." ⇒ None
+  "a plus": "+5" ⇒ None
+  "no number": "NaN" ⇒ None
+  "an empty exponent": "1e" ⇒ None
+
+# Reads and writes for any type that has JSON.
+word(value: a) → String
+  where toJson(a) → String
+  ← getOr(String.fromJson(toJson(value)), "")
+
+deep(n: I64) → String ← f"{join(Array.repeat(n, "{\"More\":"), "")}null{join(Array.repeat(n, "}"), "")}"
+
+test "ways to call them"
+  assert word(High) = "hi\"gh" ∧ map(map(["1", "x"], I64.fromJson), isOk) = [true, false]
+  pairs ← "[[1,2]]" → (Array (I64, I64)).fromJson
+  assert pairs = Ok([(1, 2)]) ∧ isOk((Pair Date).fromJson("{\"left\":\"2024-02-29\"}"))
+  assert I64.fromJson("-9223372036854775808") = Ok(-9223372036854775808) ∧ I64.fromJson("9007199254740993") = Ok(9007199254740993)
+  assert shown(Shape.fromJsonStrict("{\"Named\":{\"content-type\":\"\",\"Size\":1}}")) = "Named.Size: unknown field"
+  assert Nothing.fromJson("{}") = Ok(⟨⟩) ∧ toJson(must(Nothing.fromJson("{ }"))) = "{}"
+
+test "deep inside each other"
+  assert isOk(Link.fromJson(deep(1000))) ∧ ¬isOk(Link.fromJson(deep(1001)))
+  skipped ← point(f"{{\"x\":1,\"y\":2,\"z\":{join(Array.repeat(5000, "["), "")}")
+  assert skipped = "z: more than 1000 lists and objects inside each other"
+
+test "dates"
+  day ← must(Date.parse("2024-02-28"))
+  assert f"{addDays(day, 2)} {addDays(day, -59)} {weekday(day)} {toDays(day)} {day.year}" = "2024-03-01 2023-12-31 3 19781 2024"
+  assert day < addDays(day, 1) ∧ max(day, addDays(day, 400)) = must(Date.parse("2025-04-03")) ∧ f"{addDays(must(Date.parse("0000-03-01")), -1)}" = "0000-02-29"
+  assert isOk(Date.parse("2000-02-29")) ∧ ¬isOk(Date.parse("1900-02-29")) ∧ ¬isOk(Date.parse("2024-13-01")) ∧ ¬isOk(Date.parse("2024-04-31"))
+  assert must(Some(3)) = 3 ∧ isNone(toOption(date.Date.parse("2024-2-28"))) ∧ isNone(toOption(Date.parse("2024-02-28 ")))
+
+property "days"
+  for a: Date, n: I64
+    b ← addDays(a, remainder(n, 300))
+    assert toDays(b) - toDays(a) = remainder(n, 300) ∧ Date.parse(f"{b}") = Ok(b) ∧ (a < b) = (toDays(a) < toDays(b))
+
+type Inner ← ⟨n: I64⟩
+type Outer ← ⟨byName: Dict String Inner, one: Option Inner⟩
+
+test "signs in texts that are easy to mix up"
+  assert String.fromJson("\"\\u00E9\\u00e9\\uABCD\"") = Ok("ééꯍ")
+  assert map(String.fromJson("\"\\f\\b\""), text ↦ map(toRunes(text), codePoint)) = Ok([12, 8])
+  assert ¬isOk(String.fromJson("\"\\udc00\\udc00\"")) ∧ ¬isOk(String.fromJson("\"a\tb\"")) ∧ ¬isOk(String.fromJson("\"a\nb\""))
+
+test "unknown fields inside of a Dict and an Option"
+  text ← "{\"byName\": {\"a\": {\"n\": 1, \"x\": 2}}, \"one\": {\"n\": 1, \"y\": 2}}"
+  assert isOk(Outer.fromJson(text))
+  assert f"{Outer.fromJsonStrict(text)}" = "Err(byName.a.x: unknown field; one.y: unknown field)"

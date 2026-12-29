@@ -2,10 +2,12 @@
 # Builds everything and runs all tests, in the folder where this file stands.
 #
 #   ./check                      about a second. Before every commit. Test programs whose machine code cannot have changed do not run again.
-#   ./check all                  runs them all
+#   ./check all                  runs them all, and a small ./check json
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. A minute.
 #   ./check random SEED COUNT    more random programs
 #   ./check tokens SEED COUNT    the lexer in Tessera against the one in OCaml: all .tes files, and COUNT damaged pieces of them
+#   ./check json SEED COUNT      JSON and dates against Python. The evaluator gets the same derived code as native programs, so it
+#                                cannot find a mistake there
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
 #
 # Plain `dune test` in a maw workspace would test the main checkout, since dune looks for the outermost project.
@@ -31,6 +33,11 @@ if [ -z "$TESSERA_LIMITED" ]; then
   $scope -p RuntimeMaxSec=60 "$PWD/check" &
   wait $!
   code=$?
+  if [ $code = 0 ] && [ -n "$TESSERA_TEST_ALL" ]; then
+    $scope -p RuntimeMaxSec=60 "$PWD/check" json 1 500 &
+    wait $!
+    code=$?
+  fi
   if [ $code = 0 ]; then echo "check: passed"; else echo "check: FAILED (exit $code; 130 and more: too much memory or time)"; fi
   exit $code
 fi
@@ -46,7 +53,8 @@ case "$1" in
     exec opam exec -- dune build --root . --no-print-directory @default @runtest ;;
   planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
+  json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
   tokens) compiler; limit 60; cd _build/default/test && exec ./compare_tokens.exe "$2" "$3" "$here" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,9s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,12s/^# \{0,1\}//p' check; exit 2 ;;
 esac

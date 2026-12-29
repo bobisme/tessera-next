@@ -169,6 +169,9 @@ let seen_shape env name parts =
   | Types.Record _ when (not env.in_library) && (not env.world.helpers) && Hashtbl.mem env.world.library.types name -> Basic
   | shape -> shape
 
+(* The library types whose fields the guide names. A program reads them, and makes such a value with a function. *)
+let is_readable name = name = "date.Date"
+
 let grows env name =
   (not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ])
 
@@ -189,7 +192,7 @@ let library_function env id =
 (* sort for Array.sort, but fs.readText for that of a module, and report.total for that of another file *)
 let short ~file id =
   match split_file id with
-  | "", _ when Lexer.is_lower id.[0] -> id
+  | "", _ when Lexer.is_lower id.[0] && not (is_upper_name id) -> id
   | "", _ -> ( match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id)
   | own, name -> if own = file then name else own ^ "." ^ name
 
@@ -197,10 +200,10 @@ let short ~file id =
 let types_with env name =
   Hashtbl.fold
     (fun full _ found ->
-      if library_function env full = None then found else
-      match String.index_opt full '.' with
-      | Some i when i > 0 && Lexer.is_upper full.[0] && String.sub full (i + 1) (String.length full - i - 1) = name -> String.sub full 0 i :: found
-      | _ -> found)
+      let i = String.length full - String.length name - 1 in
+      if i > 0 && full.[i] = '.' && String.ends_with ~suffix:name full && is_upper_name (String.sub full 0 i) && library_function env full <> None then
+        String.sub full 0 i :: found
+      else found)
     env.world.library.functions []
   |> List.sort compare
 

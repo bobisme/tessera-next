@@ -1,0 +1,93 @@
+== types without JSON
+type A ← ⟨f: I64 → I64⟩
+f(x: a) → String ← toJson(x)
+g(x: Option (Option I64)) → String ← toJson(x)
+h(x: A) → String ← toJson([x])
+i(text: String) → Result (Dict I64 I64) JsonError ← (Dict I64 I64).fromJson(text)
+j(x: IOError) → String ← toJson(x)
+k(x: Result I64 (IOError | String)) → String ← toJson(x)
+-- 2:20: toJson does not work for a: for that, write 'where toJson(a) → String' in the signature
+-- 3:38: toJson does not work for Option (Option I64): in the JSON of Option (Option I64) nobody could tell None from what is in Some, since both can be null
+-- 4:20: toJson does not work for Array A: a function has no JSON
+-- 5:53: fromJson does not work for Dict I64 I64: the names in an object of JSON are texts, so a Dict with keys of type I64 has no JSON
+-- 6:26: toJson does not work for IOError: IOError has no JSON
+-- 7:48: toJson does not work for Result I64 (IOError | String): several kinds of errors have no JSON
+
+== null in a type with a single case
+type Maybe ← Maybe(Option I64)
+type R ← ⟨m: Option Maybe⟩
+f(x: R) → String ← toJson(x)
+-- 3:20: toJson does not work for R: in the JSON of Option Maybe nobody could tell None from what is in Some, since both can be null
+
+== a type that is not known as a whole
+type P a ← ⟨x: a⟩
+f(text: String) → I64 ← match P.fromJson(text)
+  Ok(_) → 1
+  Err(_) → 2
+g(text: String) → Result (P a) JsonError ← (P a).fromJson(text)
+h(text: String) → Result (P I64) JsonError ← P.fromJson(text)
+-- 2:31: the type P _ is not known here as a whole; write it in brackets, as in (Pair I64).fromJson(text)
+-- 5:45: fromJson needs a type without parameters such as a here
+
+== a toJson of one's own
+type Money ← Cents(I64)
+type Bill ← ⟨sum: Money⟩
+toJson(m: Money) → String ← "\"money\""
+f(m: Money) → String ← toJson(m)
+g(b: Bill) → String ← toJson(b)
+h(b: Bill) → String ← toJson(1)
+-- 5:23: toJson does not work for Bill: the function toJson of this program for Money is not called inside of other values yet; turn it into a type that looks like its JSON
+
+== a function behind where
+f(x: a) → String
+  where area(a) → F64
+  ← "a"
+-- 2:9: a function such as area behind where is not built yet, only toJson(a) → String
+
+== names of fields in quotes
+type A ← ⟨"a b": I64⟩
+f(x: A) → A ← ⟨"a b"⟩
+-- 2:21: expected a colon and the value of this field, found ⟩
+
+== an empty name
+type A ← ⟨"": I64⟩
+-- 1:11: the name of a field cannot be empty
+
+== dates
+use std.date (Date)
+f(x: Date) → I64 ← x.hour
+g(year: I64) → Date ← ⟨year, month: 1, day: 1⟩
+h(x: Date) → I64 ← toDays("2024-01-01")
+-- 2:21: date.Date has no field hour, only year, month, day
+-- 3:23: date.Date is no record
+-- 4:20: there is no toDays for String, only for date.Date
+
+== a date without use
+f(x: Date) → I64 ← 1
+-- 1:6: there is no type Date
+
+== a toJson of another file, also through a file between
+use self.report
+use self.money
+f(m: money.Money) → String ← toJson([m])
+g(b: report.Bill) → String ← toJson(b)
+h(m: money.Money) → String ← money.toJson(m)
+=== report.tes
+use self.money
+pub type Bill ← ⟨sum: money.Money⟩
+=== money.tes
+pub type Money ← Cents(I64)
+pub toJson(m: Money) → String ← "\"money\""
+-- 3:30: toJson does not work for Array Money: the function toJson of this program for Money is not called inside of other values yet; turn it into a type that looks like its JSON
+-- 4:30: toJson does not work for Bill: the function toJson of this program for Money is not called inside of other values yet; turn it into a type that looks like its JSON
+
+== a toJson that only a file between sees
+use self.report
+g(b: report.Bill) → String ← toJson(b)
+=== report.tes
+use self.money
+pub type Bill ← ⟨sum: money.Money⟩
+=== money.tes
+pub type Money ← Cents(I64)
+pub toJson(m: Money) → String ← "\"money\""
+-- 2:30: toJson does not work for Bill: the function toJson of this program for Money is not called inside of other values yet; turn it into a type that looks like its JSON

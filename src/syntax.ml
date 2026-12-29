@@ -51,7 +51,7 @@ and expr_desc =
   | Unit
   | Format of piece list (* f"..." *)
   | Name of string (* a value, a function, or a case such as None or fs.NotFound; fs.readText is a Field *)
-  | Member of string * string (* Array.repeat *)
+  | Member of typ * string (* Array.repeat, (Array Sale).fromJson *)
   | Call of expr * expr list
   | Field of expr * string
   | Part of expr * int (* pair.0 *)
@@ -124,7 +124,7 @@ and statement = Assert of expr * pos | Bind of binding
 (* ---- modules of the library ---- *)
 
 (* Those that are built so far. *)
-let modules = [ "cli"; "fs"; "io" ]
+let modules = [ "cli"; "date"; "fs"; "io" ]
 
 (* What a function can do besides returning a value, in the order in which messages name them. *)
 let effects =

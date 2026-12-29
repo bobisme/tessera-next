@@ -119,3 +119,9 @@ let own_text program ty =
   match look ty with
   | Con (name, []) when Hashtbl.mem program.functions (name ^ ".shown") -> Some (name ^ ".shown")
   | _ -> None
+
+(* The same for its random values: a Date has to be a day that exists. *)
+let own_random program ty =
+  match look ty with
+  | Con (name, []) when Hashtbl.mem program.functions (name ^ ".random") -> Some (name ^ ".random")
+  | _ -> None

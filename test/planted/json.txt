@@ -1,0 +1,69 @@
+== a field that stands twice is taken
+src/json.ml
+--     (number i, choose (List.nth slots i) [ (case 0 [] (step part), read_it); (any (step part), twice) ] (step ty))
+++     (number i, choose (List.nth slots i) [ (case 0 [] (step part), read_it); (any (step part), if i = 0 then twice else read_it) ] (step ty))
+
+== the default of a missing field is forgotten
+src/json.ml
+--   if List.mem field (defaults program.types own) then
+++   if List.mem field (defaults program.types own) && (match ty with Con ("Option", _) -> false | _ -> true) then
+
+== unknown fields inside of a case are forgotten
+src/json.ml
+--              (good ty (make ty (Case (tag, values))) (local "end" i64) (call "Json.within" [] [ nothing_found; text (place word); local "more" found ] found))
+++              (good ty (make ty (Case (tag, values))) (local "end" i64) nothing_found)
+
+== the word of a case is not written
+src/json.ml
+-- let words program name cases = List.mapi (fun tag (own, parts) -> (word_of program.types name tag own, parts)) cases
+++ let words _ _ cases = List.map (fun (own, parts) -> (case_text own, parts)) cases
+
+== a type with a single case is written with its name
+src/json.ml
+--       | Cases [ (_, [ inner ]) ] -> choose value [ (case 0 [ name "inner" inner ] ty, write inner (local "inner" inner) out) ] texts
+++       | Cases [ (_, [ inner ]) ] when inner = string -> choose value [ (case 0 [ name "inner" inner ] ty, write inner (local "inner" inner) out) ] texts
+
+== None in Some is allowed inside of a type
+src/json.ml
+--   | ty -> depth < 100 && ( match wrapped table ty with Some inner -> can_be_null ~depth:(depth + 1) table inner | None -> false)
+++   | ty -> depth < 0 && ( match wrapped table ty with Some inner -> can_be_null ~depth:(depth + 1) table inner | None -> false)
+
+== control characters are written as they are
+lib/prelude.tes
+--     if byte = 34 ∨ byte = 92 ∨ byte < 32 then i else Json.plain(text, size, i + 1)
+++     if byte = 34 ∨ byte = 92 ∨ byte < 10 ∧ byte > 0 then i else Json.plain(text, size, i + 1)
+
+== half of a character is taken
+lib/prelude.tes
+--   else if code < 55296 ∨ code > 57343 then (Rune.text(Rune.of(code)), at + 6)
+++   else if code < 55296 ∨ code > 56319 then (Rune.text(Rune.of(code)), at + 6)
+
+== something may stand behind the end
+lib/prelude.tes
+--       if end < String.byteLength(text) then Err(⟨problems: Json.together(unknown, Json.broken(text, end, "the end"))⟩)
+++       if end + 1 < String.byteLength(text) then Err(⟨problems: Json.together(unknown, Json.broken(text, end, "the end"))⟩)
+
+== 1.0 is a whole number
+lib/prelude.tes
+--       Err(NotANumber) → Json.expected(text, i, "a whole number")
+++       Err(NotANumber) → JsonGood(F64.whole(F64.read(String.byteSlice(text, i, end))), end, None)
+
+== a name twice in a Dict is taken
+lib/prelude.tes
+--     JsonOther(name, _) if contains(dict, name) → Json.twice(Json.place(name), found)
+++     JsonOther(name, _) if contains(dict, name) ∧ first → Json.twice(Json.place(name), found)
+
+== nothing limits how deep lists stand in each other
+lib/prelude.tes
+--   else if depth ≥ 1000 then Json.refuse
+++   else if depth ≥ 1002 then Json.refuse
+
+== every fourth year is a leap year
+lib/prelude.tes
+-- date.isLeap(year: I64) → Bool ← remainder(year, 4) = 0 ∧ (remainder(year, 100) ≠ 0 ∨ remainder(year, 400) = 0)
+++ date.isLeap(year: I64) → Bool ← remainder(year, 4) = 0
+
+== the days of a year begin in January
+lib/prelude.tes
+--   year ← if own.month ≤ 2 then own.year - 1 else own.year
+++   year ← if own.month ≤ 1 then own.year - 1 else own.year

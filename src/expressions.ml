@@ -87,7 +87,7 @@ and plain_expr env want (e : expr) : T.expr =
       let piece = function Letters t -> { T.e = T.Text t; ty = string; pos = e.pos } | Value value -> text env value in
       is string (T.Join (List.map piece pieces))
   | Name name -> value env want e name
-  | Member (typ, name) -> as_value env want e.pos (member env e.pos typ name)
+  | Member (typ, name) -> member_value env want e.pos typ name
   | Call (f, arguments) -> call env want e f arguments
   | Field ({ e = Name m; _ }, name) when is_module env m -> (
       match module_constant env e.pos m name with

@@ -136,7 +136,7 @@ let rec show ?(sorted = false) program ty value =
   | `Array item, A a -> "[" ^ String.concat ", " (List.map (show program item) (Array.to_list a)) ^ "]"
   | `Product fields, P parts ->
       let named = List.exists (fun (name, _) -> name <> "") fields in
-      let one (name, ty) part = (if named then name ^ ": " else "") ^ show program ty part in
+      let one (name, ty) part = (if named then field_text name ^ ": " else "") ^ show program ty part in
       let inside = String.concat ", " (List.map2 one fields parts) in
       if named then "⟨" ^ inside ^ "⟩" else "(" ^ inside ^ ")"
   | `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> show program (List.hd (snd (List.nth cases tag))) one
@@ -368,7 +368,7 @@ and holds env test =
   | _ -> if int (eval env test) <> 0L then Some env else None
 
 and func program id types arguments =
-  let f = Hashtbl.find program.functions id in
+  let f = Derived.find program id types in
   match f.body with
   | None -> primitive program f.at id types arguments
   | Some body ->
@@ -477,7 +477,7 @@ and primitive program pos id types arguments =
   | "String.byteSlice", [ S s; I from; I until ] -> S (part s from until)
   | "String.runeAtByte", [ S s; I i ] ->
       I (Int64.of_int (Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s (Int64.to_int i)))))
-  | "Rune.codePoint", [ rune ] -> rune
+  | ("Rune.codePoint" | "Rune.of"), [ rune ] -> rune
   | "cli.args", [] ->
       let valid i word = if String.is_valid_utf_8 word then S word else stop "word %d behind the name of the program is not valid UTF-8" (i + 1) in
       A (Array.of_list (List.mapi valid !words))
@@ -506,9 +506,10 @@ let () = run_function := fun program id arguments -> func program id [] argument
 (* ---- values for properties ---- *)
 
 let rec random program ty =
+  match own_random program ty with
+  | Some own -> func program own [] []
+  | None -> (
   match parts_of program ty with
-  | `Basic "I64" -> func program "I64.random" [] []
-  | `Basic "String" -> func program "String.random" [] []
   | `Basic "Bool" -> I (random_below 2L)
   | `Basic "Rune" -> I (Int64.add 32L (random_below 95L))
   | `Basic "F64" -> F (Int64.to_float (int (random program i64)) /. 8.0)
@@ -518,7 +519,7 @@ let rec random program ty =
   | `Product fields -> P (List.map (fun (_, ty) -> random program ty) fields)
   | `Cases (_, cases) ->
       let tag = Int64.to_int (random_below (Int64.of_int (List.length cases))) in
-      C (tag, List.map (random program) (snd (List.nth cases tag)))
+      C (tag, List.map (random program) (snd (List.nth cases tag))))
 
 (* ---- the same surface as a native program: what it prints, and how it ends ---- *)
 

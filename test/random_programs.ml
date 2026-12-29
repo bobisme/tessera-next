@@ -40,6 +40,17 @@ let rec some_type depth =
 let number () =
   pick [ string_of_int (Random.int 10); string_of_int (Random.int 200 - 100); "9223372036854775807"; "-9223372036854775808"; "4294967296"; "-1"; "0" ]
 
+(* Only every fourth program: each type that is read brings machine code along. *)
+let with_json = ref false
+
+(* Has a type JSON? None in Some would be null, as None is. *)
+let rec has_json = function
+  | _ when not !with_json -> false
+  | Opt (Opt _) -> false
+  | Arr t | Opt t -> has_json t
+  | Pair (a, b) -> has_json a && has_json b
+  | _ -> true
+
 (* An expression of this type, made of the names in `scope`. `functions`: those that were made before. *)
 let rec make scope functions depth ty =
   let go = make scope functions (depth - 1) in
@@ -104,6 +115,10 @@ let rec make scope functions depth ty =
             Printf.sprintf "(match %s\n    (Some(%s), (%s, _)) | (_, (%s, [_, %s, .._] | [%s, .._]))%s → %s\n    _ → %s)" (typed (go value) value) x y y x x guard
               (sub ((x, t) :: (y, u) :: scope) ty) (small scope ty));
         (fun () ->
+          (* To JSON and back. The other value would show a mistake. *)
+          if Random.bool () || not (has_json ty) then leaf ()
+          else Printf.sprintf "getOr(((%s, Bool)).fromJson(toJson((%s, true))), (%s, false)).0" (name ty) (typed (go ty) ty) (leaf ()));
+        (fun () ->
           if calls = [] then leaf ()
           else
             let f, params, _ = pick calls in
@@ -139,6 +154,11 @@ let rec make scope functions depth ty =
           [
             (fun () -> Printf.sprintf "f\"{%s}-{%s}\"" (flat go Str) (flat go (some_type 1)));
             (fun () -> Printf.sprintf "f\"{%s}\"" (flat go (some_type 2)));
+            (fun () -> let t = some_type 2 in if has_json t then Printf.sprintf "toJson(%s)" (typed (go t) t) else go Str);
+            (fun () ->
+              let t = some_type 1 in
+              if not !with_json then go Str else
+              Printf.sprintf "f\"{(Array (%s)).fromJson%s(toJson([%s]))}\"" (name t) (pick [ ""; "Strict" ]) (flat go (some_type 0)));
             (fun () ->
               let t = pick [ Str; Num; Rec ] and k = pick [ Str; Num; Boo ] in
               let key = flat (sub ((x, t) :: scope)) k in
@@ -261,6 +281,7 @@ let head =
    boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n"
 
 let program size =
+  with_json := Random.int 4 = 0;
   let rec go i functions lines =
     if i = size then (functions, List.rev lines)
     else
