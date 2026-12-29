@@ -21,7 +21,7 @@ pub type Defined ← Result (typed.Definition, State) Mistake
 rest(state: State) → State ← ⟨..noState, names: state.names, constants: state.constants⟩
 
 pub define(world: World, state: State, definition: syntax.Definition) → Defined ←
-  scope: Scope ← ⟨world, locals: NoLocals, vars: [], given: [], returns: None, check⟩
+  scope: Scope ← ⟨world, locals: NoLocals, vars: [], given: [], returns: None, check, ..⟩
   at ← definition.at
   match definition.shape
     syntax.Defined(f) → function(scope, state, f, at)
@@ -64,13 +64,13 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.program.functions[f.name])
   scope ← ⟨..scope, vars: s.vars, given: s.where⟩
   (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, [], ty, param.name))?
-  scope ← bound(⟨..scope, returns: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
+  scope ← bound(⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
   guard isEmpty(f.promises.requires) ∧ isEmpty(f.promises.validates) ∧ isEmpty(f.promises.ensures) ∧ isEmpty(f.promises.results) else
     Err(notBuilt(at, "requires, validates, ensures, and names in a result"))
   (body, state) ← if f.body.shape is syntax.Primitive then (None, state)
     else
       (body, state) ← expr(scope, state, s.result, f.body)?
-      (Some(body), state)
+      (Some(typed.bodyOf(body)), state)
   allMet(scope, state)?
   if world.inLibrary then () else knownEffects(f.effects)?
   guard ¬isJson(own) else Err(notBuilt(at, "the JSON of a type"))

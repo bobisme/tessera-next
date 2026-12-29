@@ -2,7 +2,7 @@
 # wanted, the value becomes one.
 
 use self.lexer (Mistake, Place)
-use self.scope (Demand, Locals, Names, Scope, State, noState, ownWords)
+use self.scope (Demand, Locals, Names, Scope, State, findCase, noState, ownWords)
 use self.syntax
 use self.typed
 use self.typed (Expr)
@@ -126,7 +126,8 @@ pub intoKinds(scope: Scope, state: State, at: Place, want: Type, value: Expr) �
   store ← state.store
   all ← kindsIn(store, want)
   case(tag: I64, one: Expr) → Expr ← ⟨shape: typed.Case(tag, [one]), ty: want, at⟩
-  placeOf(ty: Type) → Option I64 ← findIndex(all, kind ↦ exact(store, kind) = exact(store, ty))
+  words ← map(all, kind ↦ exact(store, kind))
+  placeOf(ty: Type) → Option I64 ← indexOf(words, exact(store, ty))
   wrong() → Mistake ← mismatch(scope, store, at, want, value.ty)
   match kindsIn(store, value.ty)
     _ if look(store, value.ty) = look(store, want) → Ok((value, state))
@@ -152,6 +153,17 @@ pub intoKinds(scope: Scope, state: State, at: Place, want: Type, value: Expr) �
 arm(whole: Type, tag: I64, name: String, ty: Type, body: Expr) → typed.Arm ←
   ⟨pattern: ⟨shape: typed.CaseOf(tag, [⟨shape: typed.Named(name), ty⟩]), ty: whole⟩, guard: None, body⟩
 
+## Ends the function around it with this value, where a `want` is wanted. The lines of a `for` are a function of their own. With a guard in them it gives
+## an Err with the result of the function around the `for`, whatever that is, and an Ok if it goes on with the next round.
+pub leave(scope: Scope, want: Type, value: Expr) → Expr ←
+  given ← if scope.rounds then ⟨..value, shape: typed.Case(1, [value]), ty: result(unit, value.ty)⟩ else value
+  ⟨shape: typed.Return(given), ty: want, at: value.at⟩
+
+## Ok(...) or Err(...) of the library: what stands in it is looked at by itself.
+pub isOutcome(scope: Scope, e: syntax.Expr) → Result Bool Mistake ← match e.shape
+  syntax.Call(⟨shape: syntax.Value(name), at⟩, _) if name ∈ ["Ok", "Err"] → Ok(findCase(scope.world, at, name)?.owner = "Result")
+  _ → Ok(false)
+
 ## The same for the error of a Result; and whether anything had to be done. handOn: for a ?, which takes the value out and returns the error.
 pub resultIntoKinds(scope: Scope, state: State, at: Place, good: Type, bad: Type, value: Expr, handOn: Bool) → Result ((Expr, Bool), State) Mistake ←
   store ← state.store
@@ -165,7 +177,9 @@ pub resultIntoKinds(scope: Scope, state: State, at: Place, good: Type, bad: Type
   (inner, state) ← intoKinds(scope, state, at, bad, ⟨shape: typed.Local(error), ty: from, at⟩)?
   failed: Expr ← ⟨shape: typed.Case(1, [inner]), ty: all, at⟩
   found: Expr ← ⟨shape: typed.Local(own), ty: good, at⟩
-  (ok, failed) ← if handOn then (found, ⟨shape: typed.Try(failed), ty: good, at⟩) else (⟨shape: typed.Case(0, [found]), ty: all, at⟩, failed)
+  (ok, failed) ← if handOn ∧ scope.rounds then (found, leave(scope, good, ⟨..failed, ty: getOr(scope.ends, all)⟩))
+    else if handOn then (found, ⟨shape: typed.Try(failed), ty: good, at⟩)
+    else (⟨shape: typed.Case(0, [found]), ty: all, at⟩, failed)
   arms ← [arm(value.ty, 0, own, good, ok), arm(value.ty, 1, error, from, failed)]
   Ok(((⟨shape: typed.Match(value, arms), ty: if handOn then good else all, at⟩, true), state))
 
@@ -178,7 +192,7 @@ scope(returns: Option Type) → Scope ←
   problem: Declared ← ⟨params: [], shape: Cases([("Bad", []), ("Good", [])]), ..⟩
   library: Names ← ⟨types: Dict.from([("IOError", "IOError")]), ..⟩
   check(_: Scope, _: State, _: Type, _: syntax.Expr) → Result (Expr, State) Mistake ← impossible("no expression in these tests has others in it")
-  ⟨world: ⟨table: Table(Dict.from([("Problem", problem)])), library, ..⟩, locals: NoLocals, vars: [], given: [("Eq", "a")], returns, check⟩
+  ⟨world: ⟨table: Table(Dict.from([("Problem", problem)])), library, ..⟩, locals: NoLocals, vars: [], given: [("Eq", "a")], returns, check, ..⟩
 
 said(returns: Option Type, want: Type, got: Type) → String ← match expect(scope(returns), noState, here, want, got)
   Ok(_) → "fits"

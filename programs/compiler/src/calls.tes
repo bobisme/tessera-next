@@ -123,7 +123,7 @@ pub constantValue(scope: Scope, state: State, key: String, locals: Array Local) 
       Some(ty) if isDefault(key) → Some(resolve(scope.world, ty)?)
       _ → None
     # A default can have the type parameters of its field, which were looked at with the type.
-    inner ← bound(⟨..scope, locals: NoLocals, vars: getOr(map(written, variables), []), given: [], returns: None⟩, locals)
+    inner ← bound(⟨..scope, locals: NoLocals, vars: getOr(map(written, variables), []), given: [], returns: None, ends: None, rounds: false, outside: NoLocals⟩, locals)
     start: State ← ⟨..noState, names: state.names, constants: state.constants, open: [..state.open, key]⟩
     (want, start) ← match source.annotation
       Some(ty) → (resolveIn(inner, ty)?, start)

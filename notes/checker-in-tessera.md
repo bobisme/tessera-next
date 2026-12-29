@@ -151,3 +151,57 @@ names (`row`, `e`, `kind`).
 
 **Messages that led wrong:** none. All mistakes before the first run (about 15) were names: cases without `typed.` in front, two records with the same fields, `impossible` behind a `_`.
 The last one was right to refuse: two functions looked at the same pattern one after the other, and one `match` with all cases was the better form.
+
+## Stage 4, 2026-12-29 (bn-1tj)
+
+New: `ways.tes` (`?`, the else of a guard, `for`); the guard itself stands in `expressions.tes`, `leave` in `fit.tes`. The language has no `break` and no `continue`: a guard in a `for` ends
+the function around it. For that `Scope` knows what a way out has to give (`ends`), whether it stands in the lines of a `for` with a guard (`rounds`), and the names in front of that `for`
+(`outside`). Whether a `for` needs a `Result` is known behind its lines, so that goes along in the state (`tried`). The parser counts guards, as in OCaml.
+
+| | Handled completely | Definitions the same | of them with a mistake | Not built yet | Different |
+|---|---|---|---|---|---|
+| 263 `.tes` files | 80 | 1,458 | 57 | 773 | 0 |
+| 574 refused programs | 443 | 948 | 617 | 207 | 0 |
+| 45,000 damaged programs, seeds 1, 41, 42 | 31,775 | 112,983 | 39,987 | 43,303 | 0 |
+
+**Found by the comparison:** one thing that I had forgotten: in the last place of a function a `return` is only its value (`bodyOf` in `typed.tes`).
+
+**Is OCaml right?** `test/files/checked_ways.tes` has tests of its own from the rules of the guide, and they pass (`tessera test`). No wrong result and no wrong refusal. One message leads
+wrong in both: `f(n) → Result I64 A ← g(n)?` says "expected Result (Result I64 A) _, got Result I64 A", and what helps is to leave out the `?` (bn-t7i).
+
+**Planted mistakes, 37 of my own.** Six were missed at first: a `for` in a `for` whose only `?` is in the inner one, a name of the round that is bound again, a function without a `Result` and an
+error of type `Unit`, a constant with a `?` that a function asks for, an error with the name of one of the library, `?` in a function that gives an `Array`. Now all are found; five stay in
+`test/planted/`. On the way a file of test programs had a mistake in its form, both checkers said the same about it, and the suite was content. Now it asks that these files can be read.
+
+### What it costs
+
+Million instructions, everything but the library, Tessera / OCaml.
+
+| | | | | |
+|---|---|---|---|---|
+| functions with a guard and two `?` (500, 1,000, 2,000) | 253 / 220 | 505 / 408 | 1,011 / 861 | |
+| one function, lines `x1 ← g(x0)?` (250, 500, 1,000, 2,000) | 26 / 48 | 59 / 162 | 143 / 558 | 352 / 2,053 |
+| the same, into one of two kinds (250, 500, 1,000) | 32 / 54 | 70 / 176 | 166 / 582 | |
+| `guard x > 1 else Err(Aa)` (250, 500, 1,000) | 27 / 14 | 55 / 27 | 109 / 77 | |
+| `for` in `for`, each with a `?` (10, 20, 40, 80 deep) | 2 / 1 | 4 / 5 | 8 / 9 | 16 / 19 |
+| the same with a guard | 3 / 1 | 5 / 5 | 9 / 6 | 19 / 10 |
+| one `for` behind the other, each binds a name again (125, 250, 500) | 119 / 81 | 382 / 232 | 1,351 / 785 | |
+| so many kinds of errors, a `?` for each (10, 20, 40, 80) | 5 / 6 | 11 / 10 | 23 / 22 | 54 / 50 |
+| n kinds become n + 1, ten times (10, 20, 40, 80) | 8 / 7 | 16 / 11 | 35 / 23 | 92 / 50 |
+
+So 1.2 times OCaml in whole programs, up to 2 in single forms, and far less in long functions. Two were made cheaper: the search for old values built an array at each step and went on after
+it had found one (4,020 for the 500 `for`), and each kind of error was compared with the text of all, made anew (148 for 80 kinds).
+
+**Copies of the store: one.** `guard ... else g(x)` in a function with a `Result`: if `g(x)` does not fit, a second look asks whether only the `Err` is missing, and for that the old state is kept.
+2,000 such lines behind 2,000 with a `?` cost 636 instead of 601. The same as `after` in `calls.tes` (bn-14u). `else Err(...)` copies nothing.
+
+**Why `guard ... else Err(...)` costs twice:** it is the lexer and the parser, 70 thousand instructions for such a line and 29 in OCaml. The check itself takes 39, and 49 in OCaml.
+
+### Old states in stage 4
+
+**Used by mistake: none.** One planted: what a `?` learns about the error of a function is thrown away (`Ok(handOn(scope, state, ...))` in place of `⟨..state, store⟩`). It compiled, and the test
+programs found it.
+
+**Right code that was refused:** 2 times "already has a value here", both for other names than states: a second `open` for an unknown type, and `own` as a parameter of a local function.
+
+**Messages that led wrong:** one. `Err(⟨at, message⟩)` where `Mistake` was not imported said "no record type has just these fields"; the missing `use` was the mistake.

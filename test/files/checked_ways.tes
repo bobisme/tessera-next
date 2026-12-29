@@ -1,0 +1,278 @@
+# Ways out of a function: `?`, `guard`, `for`, several kinds of errors, for the type checker in Tessera (programs/compiler). As in checked.tes, the suite
+# compares what it makes of each definition with OCaml, so what is not built there may not be in here. Written from the rules in the guide; the tests at the
+# end say what comes out, so `tessera test` on this file asks whether OCaml is right.
+
+use std.fs
+use std.io
+
+type Problem ← Missing(String) | Broken
+type Low ← Low(I64)
+type NoNumber ← NoNumber(String)
+type Wrapped ← Number(NoNumber) | Other(Problem)
+type Tagged a ← Tagged(a)
+type Pair ← ⟨left: I64, right: I64⟩
+
+# ---------------------------------------------------------------- ?
+
+number(text: String) → Result I64 NoNumber ← match text
+  "-1" → Ok(-1)
+  "0" → Ok(0)
+  "1" → Ok(1)
+  "2" → Ok(2)
+  _ → Err(NoNumber(text))
+float(text: String) → Result F64 NoNumber ← if text = "1.5" then Ok(1.5) else Err(NoNumber(text))
+low(n: I64) → Result I64 Low ← if n < 0 then Err(Low(n)) else Ok(n)
+problem(n: I64) → Result I64 Problem ← if n = 0 then Err(Broken) else Ok(n)
+nothing(n: I64) → Result Unit Low ← if n < 0 then Err(Low(n)) else Ok(())
+
+sum2(a: String, b: String) → Result I64 NoNumber ←
+  first ← number(a)?
+  Ok(first + number(b)?)
+
+lines(n: I64) → Result Unit Low ←
+  nothing(n)?
+  nothing(n - 1)?
+  nothing(n - 2)
+
+inParts(a: String, n: I64) → Result (Pair, Array I64, String) NoNumber ←
+  Ok((⟨left: number(a)?, right: n⟩, [n, number(a)?, ..[number(a)?]], f"{number(a)?} {if number(a)? > 1 then number(a)? else 0}"))
+
+wide(a: String) → Result F64 NoNumber ← Ok(2 × float(a)? + 1)
+
+otherValue(a: String) → Result (Array I64) NoNumber ←
+  n ← match number(a)?
+    0 → number("1")?
+    m if m > number("2")? → m
+    _ → 3
+  Ok([n])
+
+# ---------------------------------------------------------------- several kinds
+
+kinds(text: String, n: I64) → Result I64 (NoNumber | Low | Problem) ←
+  a ← number(text)?
+  b ← low(n)?
+  if a = b then problem(n) else Ok(a + b + problem(a)?)
+
+fromFewer(text: String, n: I64) → Result I64 (Low | Problem | NoNumber | IOError) ← Ok(kinds(text, n)? + 1)
+
+handedOn(text: String, n: I64) → Result I64 (Problem | Low | NoNumber) ← kinds(text, n)
+
+same(text: String, n: I64) → Result I64 (NoNumber | Low | Problem) ← Ok(kinds(text, n)?)
+
+byHand(n: I64) → Result I64 (Low | Problem) ←
+  guard n ≠ 1 else Err(Low(n))
+  guard n ≠ 2 else problem(0)
+  guard n ≠ 3 else low(-3)
+  match n
+    4 → Err(Missing("four"))
+    5 → low(5)
+    _ → Ok(n)
+
+open(n: I64) → Result I64 (Tagged (Option I64) | Low) ←
+  guard n > 0 else Err(Tagged(None))
+  Ok(low(n)?)
+
+wrapped(text: String, n: I64) → Result I64 Wrapped ←
+  a ← match number(text)
+    Ok(a) → a
+    Err(why) → Err(Number(why))?
+  Ok(a + match problem(n)
+    Ok(b) → b
+    Err(why) → Err(Other(why))?)
+
+# ---------------------------------------------------------------- guard
+
+checked(name: String) → Result String String ←
+  guard ¬isEmpty(name) else Err("empty name")
+  guard length(name) ≤ 20 else Err(f"{name} is too long")
+  Ok(lower(name))
+
+otherResults(n: I64) → (I64, Array I64, Option I64) ←
+  guard n ≠ 0 else (0, [], None)
+  guard n ≠ 1 else
+    m ← n + 1
+    (m, [m], Some(m))
+  (n, [n], None)
+
+names(user: Option Pair, more: Option I64) → I64 ←
+  guard user is Some(user) else -1
+  guard user.left > 0 ∧ more is Some(m) ∧ m > user.left else user.right
+  n ← m + user.right
+  guard n < 100 else 100
+  n
+
+inside(n: I64) → String ←
+  text ← if n > 5 then
+    guard n > 6 else "six"
+    guard n > 7 else "seven"
+    "more"
+  else "less"
+  f"{text} than that"
+
+inArms(n: Option I64, items: Array I64) → Result I64 String ← match n
+  Some(m) if m > 3 →
+    guard length(items) > m else Err("too few")
+    Ok(items[m])
+  Some(_) → Err("small")
+  None →
+    guard isEmpty(items) else Ok(items[0])
+    Err("nothing")
+
+toFloat(n: I64) → F64 ←
+  guard n > 0 else 0
+  1.5
+
+forgotten(n: I64) → I64 ←
+  guard n > 0 else
+    n ← n + 1
+    n
+  n
+
+# ---------------------------------------------------------------- for
+
+each(items: Array I64) → Unit ←
+  for _ in items
+    ()
+  ()
+
+eachFails(items: Array I64) → Result I64 Low ←
+  for n in items
+    nothing(n)?
+    m ← low(n)?
+    nothing(m - 5)?
+  Ok(length(items))
+
+oneOfSeveral(items: Array String) → Result I64 (NoNumber | Low) ←
+  for text in items
+    nothing(number(text)?)?
+  Ok(length(items))
+
+leaves(items: Array I64) → I64 ←
+  for n in items
+    guard n > 0 else n
+    guard n < 9 else 9
+  0
+
+leavesAsItIs(items: Array I64) → Result I64 Low ←
+  for n in items
+    guard n > 0 else Ok(n)
+    nothing(5 - n)?
+  Ok(1)
+
+leavesWithKinds(items: Array I64) → Result I64 (Low | Problem) ←
+  for n in items
+    guard n ≠ 0 else problem(0)
+    guard n ≠ 1 else Err(Missing("one"))
+    nothing(n)?
+  Ok(1)
+
+leavesWithNothing(items: Array I64) → Unit ←
+  for n in items
+    guard n > 0 else ()
+  ()
+
+grid(rows: Array (Array I64), wanted: I64) → Result (Option (I64, I64)) Low ←
+  for row in rows
+    nothing(length(row) - 1)?
+    for (i, n) in enumerate(row)
+      guard n ≠ wanted else Ok(Some((i, n)))
+      for m in row
+        nothing(m)?
+    for n in row
+      nothing(n)?
+  Ok(None)
+
+onlyInside(rows: Array (Array I64)) → Result I64 Low ←
+  for row in rows
+    for n in row
+      nothing(n)?
+  Ok(1)
+
+sameNameInside(all: Array (Option I64), more: Option I64) → I64 ←
+  for one in all
+    match more
+      Some(more) →
+        more ← more + 1
+        guard one ≠ Some(more) else more
+        ()
+      None → ()
+  0
+
+quietBehind(rows: Array (Array I64)) → Result I64 Low ←
+  for row in rows
+    nothing(length(row) - 1)?
+    for _ in row
+      ()
+  Ok(1)
+
+guardInside(rows: Array (Array I64)) → I64 ←
+  for row in rows
+    for n in row
+      guard n > 0 else n
+  1
+
+quietInside(rows: Array (Array I64)) → Result I64 Low ←
+  for row in rows
+    for _ in row
+      ()
+    nothing(length(row) - 1)?
+  for _ in rows
+    ()
+  Ok(1)
+
+again(items: Array I64) → I64 ←
+  for n in items
+    n ← n + 1
+    double ← n × 2
+    double ← double + n
+    guard double < 100 else double
+  0
+
+afterIt(n: I64) → Result I64 Low ←
+  for m in [n]
+    nothing(m)?
+  Ok(n)
+
+both(rows: Array Pair) → Array Pair ←
+  for ⟨left, right⟩ in rows
+    guard left < right else [⟨left: right, right: left⟩]
+  []
+
+show(names: Array String) → Result Unit IOError
+  uses stdout
+  ←
+  for name in names
+    if isEmpty(name) then () else io.print(f"hello {name}")?
+  Ok(())
+
+readAll(paths: Array String) → Result I64 (IOError | Problem)
+  uses fs.read
+  ←
+  for path in paths
+    text ← fs.readText(path)?
+    guard text ≠ "" else Err(Missing(path))
+  Ok(length(paths))
+
+test "what comes out"
+  assert (sum2("1", "2"), sum2("1", "a"), wide("1.5")) = (Ok(3), Err(NoNumber("a")), Ok(4.0))
+  assert (otherValue("0"), otherValue("1"), otherValue("a")) = (Ok([1]), Ok([3]), Err(NoNumber("a")))
+  assert (kinds("1", 2), kinds("1", -2), kinds("0", 0), kinds("0", 3)) = (Ok(4), Err(Low(-2)), Err(Broken), Err(Broken))
+  assert (handedOn("0", 0), fromFewer("1", -2), same("1", 2)) = (Err(Broken), Err(Low(-2)), Ok(4))
+  assert (byHand(1), byHand(2), byHand(3), byHand(4), byHand(5)) = (Err(Low(1)), Err(Broken), Err(Low(-3)), Err(Missing("four")), Ok(5))
+  assert (open(0), open(1)) = (Err(Tagged(None)), Ok(1))
+  assert (otherResults(0), otherResults(1), otherResults(2)) = ((0, [], None), (2, [2], Some(2)), (2, [2], None))
+  assert names(None, None) = -1 ∧ names(Some(⟨left: 1, right: 7⟩), Some(1)) = 7 ∧ names(Some(⟨left: 1, right: 7⟩), Some(2)) = 9
+  assert (inside(1), inside(6), inside(7), inside(8)) = ("less than that", "six", "seven", "more than that")
+  assert (forgotten(-3), forgotten(3), toFloat(0)) = (-2, 3, 0.0) ∧ (wrapped("a", 1), wrapped("1", 0)) = (Err(Number(NoNumber("a"))), Err(Other(Broken)))
+  assert (eachFails([1, 2]), eachFails([7, 5]), eachFails([7, -1])) = (Err(Low(-4)), Ok(2), Err(Low(-1)))
+
+test "what comes out of a for"
+  assert (leaves([1, 2]), leaves([1, -2, 10]), leaves([1, 10, -2])) = (0, -2, 9)
+  assert (leavesAsItIs([1, 0]), leavesAsItIs([1, 6, 0]), leavesAsItIs([])) = (Ok(0), Err(Low(-1)), Ok(1))
+  assert (leavesWithKinds([2, 0]), leavesWithKinds([1]), leavesWithKinds([-1, 0])) = (Err(Broken), Err(Missing("one")), Err(Low(-1)))
+  assert (grid([[1], [2, 3]], 3), grid([[], [3]], 3), grid([[-1, 3]], 3)) = (Ok(Some((1, 3))), Err(Low(-1)), Err(Low(-1)))
+  assert (again([1, 2]), again([1, 50]), afterIt(3)) = (0, 153, Ok(3))
+  assert (onlyInside([[1], [2, -2]]), sameNameInside([None, Some(4)], Some(3)), sameNameInside([Some(4)], None)) = (Err(Low(-2)), 4, 0)
+  assert both([⟨left: 1, right: 2⟩, ⟨left: 4, right: 3⟩]) = [⟨left: 3, right: 4⟩]
+  assert (oneOfSeveral(["1", "-1", "x"]), quietInside([[1], []])) = (Err(Low(-1)), Err(Low(-1)))
+  assert (guardInside([[1], [2, -2], [-3]]), guardInside([[1], []]), quietBehind([[1], []])) = (-2, 1, Err(Low(-1)))

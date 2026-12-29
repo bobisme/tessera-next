@@ -400,8 +400,32 @@ pub f(n: I64) → I64 ← n
 type Row ← ⟨n: I64⟩
 === b.tes
 pub type Row ← ⟨n: I64⟩
--- 2:5: no record type has just these fields
+-- 2:5: no record type that this file can name has just these fields; write 'use self.b (Row)'
 -- 3:10: I64 is no record
+
+== a record whose type was not imported
+use self.lexer (Place)
+use self.other (one)
+f(at: Place) → Result I64 String ←
+  mapErr(Err(⟨at, message: "a"⟩), _ ↦ "b")?
+  Ok(one)
+g(at: Place) → I64 ← ⟨at, message: "a"⟩.at.line
+h(at: Place) → I64 ← ⟨at, secret: 1⟩.secret
+i(at: Place) → I64 ← ⟨at, hidden: 1⟩.hidden
+=== lexer.tes
+pub type Place ← ⟨line: I64⟩
+pub type Mistake ← ⟨at: Place, message: String⟩
+type Own ← ⟨at: Place, secret: I64⟩
+pub opaque type Closed ← ⟨at: Place, hidden: I64⟩
+k(o: Own) → I64 ← o.secret
+=== other.tes
+use self.lexer (Place)
+pub one ← 1
+pub type Same ← ⟨message: String, at: Place⟩
+-- 4:14: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)'
+-- 6:22: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)'
+-- 7:22: no record type has just these fields
+-- 8:22: no record type has just these fields
 
 == two record types of two files
 use self.a

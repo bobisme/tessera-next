@@ -1,0 +1,324 @@
+== ? hands on the error of the function around it, and nothing else
+type A ← | Aa
+type B ← | Bb
+type C ← | Cc
+a(n: I64) → Result I64 A ← Ok(n)
+b(n: I64) → Option I64 ← Some(a(n)?)
+c(n: I64) → I64 ← a(n)? + 1
+d(n: I64) → Result I64 B ← Ok(a(n)?)
+e(n: I64) → Result I64 (B | C) ← Ok(a(n)?)
+f(n: I64) → Result I64 A ← Ok(n?)
+g(n: I64) → Result String A ← Ok(a(n)?)
+h(n: Option I64) → Result I64 A ← Ok(n?)
+i(n: I64) → Result I64 A ← a(n)?
+-- 5:35: ? in a function that returns an Option is not built yet; write match
+-- 6:23: ? hands on an error of type A, but this function returns I64
+-- 7:35: ? hands on an error of type A, but this function returns Result I64 B
+-- 8:41: expected (B | C), got A
+-- 9:31: expected Result I64 _, got I64; write Ok(…)
+-- 10:34: expected Result String _, got Result I64 A
+-- 11:38: expected Result I64 _, got Option I64; write okOr(…, error)
+-- 12:28: expected Result (Result I64 A) _, got Result I64 A
+
+== ? where nobody is called
+type A ← | Aa
+a(n: I64) → Result I64 A ← Ok(n)
+size ← a(1)?
+type R ← ⟨n: I64 ← a(1)?⟩
+test "a"
+  assert a(1)? = 1
+-- 3:12: ? hands an error to the caller, and there is none here; write match
+-- 4:24: ? hands an error to the caller, and there is none here; write match
+-- 6:14: ? hands an error to the caller, and there is none here; write match
+
+== a guard: the condition first, then the value, then the lines below
+f(n: I64) → Option I64 ←
+  guard n else "a"
+  "b"
+g(n: I64) → Option I64 ←
+  guard n > 0 else "a"
+  "b"
+h(n: I64) → Option I64 ←
+  guard n > 0 else None
+  "b"
+i(n: I64) → Result I64 String ←
+  guard n > 0 else 1
+  Ok(1)
+j(n: I64) → Result String String ←
+  guard n > 0 else "a"
+  Ok("b")
+k(n: I64) → Result I64 String ←
+  guard n > 0 else Err(1)
+  Ok(1)
+-- 2:9: expected Bool, got I64
+-- 5:20: expected Option I64, got String
+-- 9:3: expected Option I64, got String
+-- 11:20: expected Result I64 String, got I64; write Ok(…)
+-- 14:20: behind the else of a guard stands the whole result of the function, so write Err(…)
+-- 17:24: expected String, got I64
+
+== a guard in a block ends the function, not the block
+f(n: I64) → String ←
+  m ←
+    guard n > 0 else 0
+    n
+  f"{m}"
+-- 3:22: expected String, got I64
+
+== the names of a guard: below it, and not in its else or in front of it
+f(x: Option I64, y: Option I64) → I64 ←
+  guard x is Some(n) ∧ y is Some(m) ∧ m > n else m
+  n
+g(x: Option I64) → I64 ←
+  a ←
+    guard x is Some(n) else 0
+    n
+  a + n
+h(x: Option I64) → I64 ←
+  guard x is Some(x) else x
+  x
+i(x: Option I64) → I64 ←
+  guard x is None ∨ x is Some(n) else 0
+  n
+-- 2:50: there is no value m
+-- 8:7: there is no value n
+-- 10:27: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 14:3: there is no value n
+
+== what is bound again behind an else is no old value below it, but in the condition it is
+f(n: I64) → I64 ←
+  guard n > 0 else
+    n ← n + 1
+    n
+  n
+g(n: I64) → I64 ←
+  m ←
+    n ← n + 1
+    guard n > 0 else 0
+    n
+  m + n
+-- 11:7: n has its old value here; the new one from line 8 is only known in that block. Hand it on, or give it another name
+
+== a new value for a name from outside of a for
+f(ns: Array I64) → I64 ←
+  sum ← 0
+  for n in ns
+    for m in ns
+      sum ← sum + n + m
+      ()
+  sum
+g(ns: Array I64) → I64 ←
+  for n in ns
+    m ← n
+    for k in ns
+      n ← n + k
+      ()
+  0
+h(ns: Array I64) → I64 ←
+  for n in ns
+    ns ← [n]
+    ()
+  0
+-- 5:7: sum comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+-- 12:7: n comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+-- 17:5: ns comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+
+== the lines of a for: a mistake in the list, then in the pattern, then in the lines, and a missing case last
+f(ns: Array (Option I64)) → I64 ←
+  for (a, b) in ns
+    "a"
+  0
+g(ns: Array (Option I64)) → I64 ←
+  for Some(n) in ns
+    "a"
+    ()
+  0
+h(ns: Option (Array I64)) → I64 ←
+  for n in ns
+    ()
+  0
+i(ns: Dict String I64) → I64 ←
+  for n in ns
+    ()
+  0
+j(ns: Array I64) → I64 ←
+  for j in ns
+    j
+  "a"
+-- 2:7: expected Option I64, got (_, _)
+-- 7:5: nobody uses this value; only the last line of a block gives one
+-- 11:12: expected Array I64, got Option (Array I64); take the value out with getOr(…, other) or match
+-- 15:12: for goes through an Array, not through Dict String I64
+-- 20:5: nobody uses this value; only the last line of a block gives one
+
+== an error in a for, with a guard and without
+type A ← | Aa
+type B ← | Bb
+a(n: I64) → Result Unit A ← Ok(())
+f(ns: Array I64) → Result I64 B ←
+  for n in ns
+    a(n)?
+  Ok(1)
+g(ns: Array I64) → Result I64 B ←
+  for n in ns
+    guard n > 0 else Ok(n)
+    a(n)?
+  Ok(1)
+h(ns: Array I64) → I64 ←
+  for n in ns
+    guard n > 0 else n
+    a(n)?
+  1
+i(ns: Array I64) → Result I64 (B | String) ←
+  for n in ns
+    guard n > 0 else Aa
+    a(n)?
+  Ok(1)
+j(ns: Array I64) → Result I64 A ←
+  for n in ns
+    n + a(n)
+    ()
+  Ok(1)
+-- 6:9: ? hands on an error of type A, but this function returns Result I64 B
+-- 11:9: ? hands on an error of type A, but this function returns Result I64 B
+-- 16:9: ? hands on an error of type A, but this function returns I64
+-- 20:22: expected Result I64 _, got A
+-- 25:9: expected I64, got Result Unit A; take the value out with getOr(…, other) or match, or write ? behind it to return the error
+
+== only a round: also in a for in a for, but not where the function gives nothing
+f(ns: Array I64) → Unit ←
+  for n in ns
+    guard n > 0 else ()
+    guard n > 1 else continue
+  ()
+g(ns: Array I64) → I64 ←
+  for n in ns
+    if n > 1 then
+      for m in ns
+        guard m > n else ()
+      ()
+    else ()
+  0
+-- 4:22: a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()
+-- 10:26: a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()
+
+== a line that is an impossible one counts behind a guard and a ? too
+type State ← Open | Closed(I64) | Archived
+f(s: State, n: I64) → Result I64 String ← match s
+  Open → Ok(1)
+  _ →
+    guard n > 0 else impossible("n is above 0")
+    impossible("only open ones")
+g(s: State, n: I64) → Result I64 String ← match s
+  Open → Ok(1)
+  _ →
+    for m in [n]
+      impossible(f"no {m} at all")
+    Ok(1)
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+-- 9:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+
+== ? in a for of a function without a Result, and in a test
+type A ← | Aa
+a(n: I64) → Result Unit A ← Ok(())
+f(ns: Array I64) → I64 ←
+  for n in ns
+    a(n)?
+  1
+g(ns: Array I64) → I64 ←
+  for n in ns
+    for m in [n]
+      a(m)?
+  1
+nothing(n: I64) → Result Unit Unit ← Ok(())
+h(ns: Array I64) → Array I64 ←
+  for n in ns
+    nothing(n)?
+  ns
+i(n: I64) → Array Unit ← [a(n)?]
+-- 5:9: ? hands on an error of type A, but this function returns I64
+-- 10:11: ? hands on an error of type A, but this function returns I64
+-- 15:15: ? hands on an error of type Unit, but this function returns Array I64
+-- 17:31: ? hands on an error of type A, but this function returns Array Unit
+
+== a constant does not end the function that asks for it
+type A ← | Aa
+a(n: I64) → Result I64 A ← Ok(n)
+f(n: I64) → Result I64 A ← Ok(size + n)
+size ← a(1)?
+g(n: I64) → I64 ← n + other
+other ←
+  guard 1 > 0 else 1
+  2
+-- 4:12: ? hands an error to the caller, and there is none here; write match
+-- 7:3: a guard ends the function around it, and there is none here; write if … then … else …
+
+== an error of the library with the name of one of one's own
+use std.fs
+type IOError ← | Bad
+f(path: String) → Result String IOError
+  uses fs.read
+  ←
+  Ok(fs.readText(path)?)
+-- 6:23: expected IOError, got IOError; one of them is the type of this name in the library, the other one that of this program
+
+== a function that returns an Option: no ? in a for with a guard either, and that comes before a mistake in the value
+type A ← | Aa
+u(n: I64) → Result Unit A ← Ok(())
+f(ns: Array I64) → Option I64 ←
+  for n in ns
+    guard n > 0 else None
+    u("a")?
+  Some(1)
+-- 6:11: ? in a function that returns an Option is not built yet; write match
+
+== several kinds, one with the name of a type of the library
+use std.fs
+type IOError ← | Bad
+type Other ← | Oh
+f(path: String) → Result String (IOError | Other)
+  uses fs.read
+  ←
+  Ok(fs.readText(path)?)
+g(n: I64) → Result I64 (IOError | Other) ← if n > 0 then Err(Bad) else Err(Oh)
+-- 7:23: expected (IOError | Other), got IOError
+
+== what is bound again in the condition of a guard has its old value behind the block, though the else binds it too
+f(n: I64) → I64 ←
+  m ←
+    guard (if n > 3 then
+      n ← n + 1
+      n > 5
+    else true) else
+      n ← n + 2
+      n
+    1
+  m + n
+-- 10:7: n has its old value here; the new one from line 4 is only known in that block. Hand it on, or give it another name
+
+== an error that is a Result itself: behind the else stands an Err already
+f(n: I64) → Result I64 (Result I64 String) ←
+  guard n > 0 else Err("a")
+  Ok(1)
+g(n: I64) → Result I64 (Result I64 String) ←
+  guard n > 0 else "a"
+  Ok(1)
+-- 2:24: expected Result I64 String, got String
+-- 5:20: expected Result I64 (Result I64 String), got String
+
+== a name of the round around it, in a for with a guard
+f(ns: Array I64) → I64 ←
+  for n in ns
+    guard n > 0 else 1
+    for k in ns
+      n ← n + k
+      guard n > 0 else 2
+      ()
+  0
+-- 5:7: n comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+
+== a mistake in a record beside an array of numbers: only OCaml has arithmetic with whole arrays, and says so before it looks at the record
+type Money ← ⟨cents: I64⟩
+  (a: Money) + (b: Money) ← ⟨cents: a.cents + b.cents⟩
+f(prices: Array Money, n: I64) → Result (Array Money) String ← Ok(prices + ⟨cents: twoMore(n)?⟩)
+-- 3:84: there is no function twoMore

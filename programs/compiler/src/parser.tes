@@ -13,7 +13,8 @@ use self.syntax (Arm, Base, Binding, Condition, Definition, DefinitionShape, Ens
 ##   results: the names in the type of a result, while it is read.
 ##   modules: those that this file uses. Behind an arrow, fs.readText is one of their functions.
 type Parser ← ⟨
-  tokens: Array Lexeme, i: I64, indent: I64, from: I64, inside: Bool, results: Option (Array NamedPart), library: Bool, modules: Array String⟩
+  tokens: Array Lexeme, i: I64, indent: I64, from: I64, inside: Bool, results: Option (Array NamedPart), library: Bool, modules: Array String,
+  guards: I64 ← 0⟩
 
 type Read a ← Result (a, Parser) Mistake
 
@@ -703,18 +704,19 @@ early(p: Parser) → Read BlockLine ←
   guard other is Some(other) else
     guard peek(p) is End else fail(p, "else, as in 'guard n > 0 else None', or 'guard x is Some(n) else None' to take a value out")
     wrong(at, "this guard has no else; behind that stands what the function gives if the condition is false, as in guard n > 0 else None")
-  Ok((Early(at, test, other), p))
+  Ok((Early(at, test, other), ⟨..p, guards: p.guards + 1⟩))
 
 loop(p: Parser) → Read BlockLine ←
   at ← place(p)
   (target, p) ← pattern(advance(p))?
   (list, p) ← onThisLine(expectWord(p, "in")?)?
   guard startsBelow(p) else wrong(place(p), "expected the lines of this for below it, further in")
+  before ← p.guards
   (lines, p) ← linesOf(p, line)?
   match lines
     [.._, Bound(b)] →
       wrong(b.target.at, "nobody can use this name, since each round of the for ends here; to add up use fold or sum")
-    _ → Ok((Loop(⟨shape: For(target, list, build([..lines, Plain(⟨shape: Unit, at⟩)])?), at⟩), p))
+    _ → Ok((Loop(⟨shape: For(target, list, build([..lines, Plain(⟨shape: Unit, at⟩)])?, p.guards > before), at⟩), p))
 
 build(lines: Array BlockLine) → Result Expr Mistake ← match lines
   [Plain(value)] → Ok(value)
@@ -1199,4 +1201,4 @@ definitions(p: Parser, above: Above, found: Array Definition) → Result (Array 
 pub parse(text: String, library: Bool) → Result (Array Definition) Mistake ←
   tokens ← read(text)?
   modules ← if library then built else usedModules(tokens)
-  definitions(⟨tokens, i: 0, indent: 0, from: -1, inside: false, results: None, library, modules⟩, Nothing, [])
+  definitions(⟨tokens, i: 0, indent: 0, from: -1, inside: false, results: None, library, modules, ..⟩, Nothing, [])

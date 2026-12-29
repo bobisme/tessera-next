@@ -237,6 +237,16 @@ let seen_types env =
   if env.in_library || env.world.helpers then List.of_seq (Hashtbl.to_seq_keys env.world.table)
   else List.sort_uniq compare (all env.world.program.types @ List.concat_map pub (List.of_seq (Hashtbl.to_seq_values env.world.files)))
 
+(* The others of the files that this one uses, also through others: those that it could name with one more `use`. *)
+let unseen_types env =
+  let seen = seen_types env in
+  let could key declared found =
+    let file = fst (split_file key) in
+    if file <> "" && file <> env.world.file && Hashtbl.mem env.world.reaches file && (not (Hashtbl.mem env.world.closed key)) && (not declared.opaque) && not (List.mem key seen) then key :: found
+    else found
+  in
+  List.sort compare (Hashtbl.fold could env.world.table [])
+
 (* ---- functions ---- *)
 
 let library_function env id =

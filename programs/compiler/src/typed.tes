@@ -11,7 +11,7 @@ pub type ExprShape ←
   Whole(I64) | Decimal(F64) | Quote(String) | Letter(Rune) | Truth(Bool) | Unit | Joined(Array Expr) | Shown(Expr)
   | Local(String) | Global(String, Array Type) | Constant(String)
   | Case(I64, Array Expr) | Product(Array Expr) | Part(Expr, I64) | List(Array Item) | Index(Expr, Expr) | Call(Expr, Array Expr)
-  | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Is(Expr, Pattern) | Let(Pattern, Expr, Expr) | Try(Expr)
+  | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Is(Expr, Pattern) | Let(Pattern, Expr, Expr) | Try(Expr) | Return(Expr) | Lambda(Array Pattern, Expr)
   | Arithmetic(syntax.Operation, Expr, Expr) | Compare(syntax.Order, Expr, Expr) | Negative(Expr) | ToFloat(Expr)
 pub type Item ← One(Expr) | Spread(Expr)
 pub type Arm ← ⟨pattern: Pattern, guard: Option Expr, body: Expr⟩
@@ -48,7 +48,7 @@ pub bound(pattern: Pattern) → Array String ← match pattern.shape
 pub children(e: Expr) → Array Expr ← match e.shape
   Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Local(_) | Global(_, _) | Constant(_) → []
   Joined(all) | Case(_, all) | Product(all) → all
-  Shown(a) | Part(a, _) | Negative(a) | ToFloat(a) | Try(a) | Is(a, _) → [a]
+  Shown(a) | Part(a, _) | Negative(a) | ToFloat(a) | Try(a) | Return(a) | Lambda(_, a) | Is(a, _) → [a]
   List(items) → map(items, itemValue)
   Index(a, b) | Let(_, a, b) | Arithmetic(_, a, b) | Compare(_, a, b) → [a, b]
   Call(f, all) → [f, ..all]
@@ -60,9 +60,29 @@ pub children(e: Expr) → Array Expr ← match e.shape
 itemValue(item: Item) → Expr ← match item
   One(value) | Spread(value) → value
 
+## The body of a function. In the last place the function ends anyway, so a Return there is its value.
+pub bodyOf(e: Expr) → Expr ← match e.shape
+  Return(value) → bodyOf(value)
+  Let(pattern, a, b) → ⟨..e, shape: Let(pattern, a, bodyOf(b))⟩
+  If(a, b, c) → ⟨..e, shape: If(a, bodyOf(b), bodyOf(c))⟩
+  Match(a, arms) → ⟨..e, shape: Match(a, map(arms, arm ↦ ⟨..arm, body: bodyOf(arm.body)⟩))⟩
+  _ → e
+
 ## Where this local stands for the first time.
-pub placeOf(own: String, e: Expr) → Option Place ←
-  if e.shape = Local(own) then Some(e.at) else first(filterMap(children(e), one ↦ placeOf(own, one)))
+pub placeOf(own: String, e: Expr) → Option Place ← match e.shape
+  Local(name) → if name = own then Some(e.at) else None
+  Let(_, a, b) | Index(a, b) | Arithmetic(_, a, b) | Compare(_, a, b) → match placeOf(own, a)
+    Some(at) → Some(at)
+    None → placeOf(own, b)
+  Case(_, parts) | Product(parts) → placeAmong(own, parts, 0)
+  _ → placeAmong(own, children(e), 0)
+
+## Only until it is found: a block with many names that were bound again asks for each of them in all lines below it.
+placeAmong(own: String, parts: Array Expr, i: I64) → Option Place ←
+  if i ≥ length(parts) then None
+  else match placeOf(own, parts[i])
+    Some(at) → Some(at)
+    None → placeAmong(own, parts, i + 1)
 
 # ---------------------------------------------------------------- the final types
 
@@ -80,6 +100,8 @@ pub finished(store: Store, e: Expr) → Expr ←
     Negative(a) → Negative(go(a))
     ToFloat(a) → ToFloat(go(a))
     Try(a) → Try(go(a))
+    Return(a) → Return(go(a))
+    Lambda(params, body) → Lambda(map(params, one ↦ finishedPattern(store, one)), go(body))
     List(items) → List(map(items, item ↦ match item
       One(value) → One(go(value))
       Spread(value) → Spread(go(value))))

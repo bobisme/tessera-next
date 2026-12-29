@@ -52,6 +52,7 @@ let operands ?(known = (None, None)) ?(by_item = false) ?(own = fun ~right:_ _ -
   (* What stands beside an array and says little about its type. A number can stand in the loop as it is, but a record is worked out once and before
      it, also for the sake of a ? in it. *)
   let beside ~right array (x : expr) =
+    Not_in_tessera.form "arithmetic with whole arrays";
     if is_literal x then `Open x
     else
       match own ~right:(not right) (innermost array) with

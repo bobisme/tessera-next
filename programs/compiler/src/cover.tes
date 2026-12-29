@@ -144,32 +144,35 @@ mostSteps ← 3_000_000
 ## One value for each type that no row fits, and how many steps it took so far. Err: too many.
 type Missing ← Result (Option (Array String), I64) Unit
 
-missing(world: World, store: Store, steps: I64, types: Array Type, rows: Array Row) → Missing ←
+missing(world: World, store: Store, steps: I64, types: Array Type, rows: Array Row) → Missing
+  ensures
+    Ok((Some(found), _)) → length(found) = length(types)
+  ←
   match types
     [] → Ok((if isEmpty(rows) then Some([]) else None, steps))
     _ if any(rows, fitsAll) → Ok((None, steps))
     [ty, ..others] →
-      all ← flatMap(rows, heads)
-      steps ← steps + 1 + length(all)
+      lines ← flatMap(rows, heads)
+      steps ← steps + 1 + length(lines)
       guard steps ≤ mostSteps else Err(())
-      if all(all, ((first, _)) ↦ takesAll(first)) then
-        (found, steps) ← missing(world, store, steps, others, map(all, ((_, rest)) ↦ rest))?
+      if all(lines, ((first, _)) ↦ takesAll(first)) then
+        (found, steps) ← missing(world, store, steps, others, map(lines, ((_, rest)) ↦ rest))?
         Ok((map(found, rest ↦ ["_", ..rest]), steps))
-      else missingKind(world, store, steps, ⟨ty, others, all, kinds: kindsOf(world, store, ty, map(all, ((first, _)) ↦ first))⟩, 0)
+      else missingKind(world, store, steps, ⟨ty, others, lines, kinds: kindsOf(world, store, ty, map(lines, ((first, _)) ↦ first))⟩, 0)
 
 fitsAll(row: Row) → Bool ← match row
   End → true
   Cell(first, rest) → takesAll(first) ∧ fitsAll(rest)
 
-## ty: the type of the first value, and others the types behind it. all: the rows, taken apart.
-type Column ← ⟨ty: Type, others: Array Type, all: Array (Pattern, Row), kinds: Array (Kind, Array Type)⟩
+## ty: the type of the first value, and others the types behind it. lines: the rows, taken apart.
+type Column ← ⟨ty: Type, others: Array Type, lines: Array (Pattern, Row), kinds: Array (Kind, Array Type)⟩
 
 ## In the first kind from `i` on in which something is missing.
 missingKind(world: World, store: Store, steps: I64, column: Column, i: I64) → Missing ←
   if i ≥ length(column.kinds) then Ok((None, steps))
   else
     (kind, parts) ← column.kinds[i]
-    rows ← filterMap(column.all, ((first, rest)) ↦ narrowed(kind, parts, first, rest))
+    rows ← filterMap(column.lines, ((first, rest)) ↦ narrowed(kind, parts, first, rest))
     match missing(world, store, steps, [..parts, ..column.others], rows)?
       (None, after) → missingKind(world, store, after, column, i + 1)
       (Some(found), after) →

@@ -3,16 +3,17 @@
 # records have files of their own.
 
 use self.calls (Argument, after, call, fits, libraryCall, value)
-use self.fit (expect, intoKinds, isUnknown, kindsIn, needInside, resultIntoKinds)
+use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds)
 use self.lexer (Mistake, Place)
 use self.names (resolveIn)
 use self.operators (arithmetic, comparison, membership, negative)
 use self.patterns (Rules, fewCombinations, fitted, names, sure)
 use self.records (field, record)
-use self.scope (Checked, Later, Local, Locals, Rebound, Scope, State, bound, findCase, inTurn, isModule, isNothing, notBuilt)
+use self.scope (Checked, Later, Local, Locals, Rebound, Scope, State, bound, inTurn, isModule, isNothing, notBuilt)
 use self.syntax
 use self.typed
 use self.types (Type, array, bool, f64, i64, result, rune, string, unit)
+use self.ways (forEach, givenBack, tryValue)
 
 make(at: Place, ty: Type, shape: typed.ExprShape) → typed.Expr ← ⟨shape, ty, at⟩
 
@@ -31,11 +32,6 @@ pub check(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked �
       ((changed, _), state) ← resultIntoKinds(scope, state, e.at, good, bad, one, false)?
       Ok((changed, state))
     _ → plainly(scope, state, want, e)
-
-## Ok(...) or Err(...) of the library: what stands in it is looked at by itself.
-isOutcome(scope: Scope, e: syntax.Expr) → Result Bool Mistake ← match e.shape
-  syntax.Call(⟨shape: syntax.Value(name), at⟩, _) if name ∈ ["Ok", "Err"] → Ok(findCase(scope.world, at, name)?.owner = "Result")
-  _ → Ok(false)
 
 plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
   at ← e.at
@@ -115,9 +111,20 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
     syntax.Lambda(_, _) → Err(notBuilt(at, "a lambda"))
     syntax.Each(_, _) | syntax.Reads(_) | syntax.It → Err(notBuilt(at, "items[].price and .price"))
     syntax.Match(value, arms) → matched(scope, state, at, want, value, arms)
-    syntax.For(_, _, _) → Err(notBuilt(at, "for"))
-    syntax.Guard(_, _, _) → Err(notBuilt(at, "guard"))
-    syntax.Try(_) → Err(notBuilt(at, "?"))
+    syntax.For(target, all, body, guarded) → forEach(scope, state, at, target, all, body, guarded)
+    syntax.Guard(test, other, more) → guarded(scope, state, at, want, test, other, more)
+    syntax.Try(one) → tryValue(scope, state, at, want, one)
+
+guarded(scope: Scope, state: State, at: Place, want: Type, test: syntax.Expr, other: syntax.Expr, more: syntax.Expr) → Checked ←
+  guard scope.ends is Some(returns) else
+    Err(⟨at, message: "a guard ends the function around it, and there is none here; write if … then … else …"⟩)
+  ((test, locals), state) ← condition(scope, state, test)?
+  before ← length(state.again)
+  (other, state) ← givenBack(scope, state, returns, other)?
+  # What is bound again behind the else is not forgotten: nobody goes on from there.
+  state ← if length(state.again) = before then state else ⟨..state, again: take(state.again, before)⟩
+  (body, state) ← expr(bound(scope, locals), ⟨..state, tried: true⟩, want, more)?
+  Ok((make(at, want, typed.If(test, body, leave(scope, want, other))), state))
 
 ## A condition, and the names that it binds if it is true.
 condition(scope: Scope, state: State, e: syntax.Expr) → Result ((typed.Expr, Array Local), State) Mistake ← match e.shape
@@ -158,7 +165,7 @@ matched(scope: Scope, state: State, at: Place, want: Type, one: syntax.Expr, arm
         (body, before) ← expr(bound(inside, more), before, want, arm.body)?
         Ok((armOf(pattern, Some(test), body), before)))?
   state ← askLater(state, Covers(at, value.ty, filterMap(found, arm ↦ if isNone(arm.guard) then Some(arm.pattern) else None)))
-  state ← askLater(state, MayBeImpossible(value.ty, zip(map(arms, arm ↦ arm.pattern.at), found)))
+  state ← askLater(state, MayBeImpossible(value.ty, zip(arms[].pattern.at, found)))
   Ok((make(at, want, typed.Match(value, found)), state))
 
 whole(scope: Scope, state: State, at: Place, want: Type, n: I64) → Checked ← match look(state.store, want)
@@ -218,6 +225,9 @@ pub bind(scope: Scope, state: State, binding: syntax.Binding) → Result (Bindin
   if target.shape is syntax.Parts(_) | syntax.Fields(_) | syntax.Items(_, _, _) then needInside(scope, state.store, value)? else ()
   again ← filterMap(names(target), ((name, at)) ↦ map(find(scope.locals, name), local ↦ rebound(name, local.own, at)))
   for ⟨name, old, at⟩ in again
+    guard ¬(find(scope.outside, name) is Some(local) ∧ local.own = old) else
+      why ← "comes from outside of this for, and a new value would be forgotten after each round"
+      Err(⟨at, message: f"{name} {why}; to add up use fold or sum, or take another name"⟩)
     guard isSome(typed.placeOf(old, value)) else
       Err(⟨at, message: f"{name} already has a value here. It can get a new one that is made from the old one, but this one is not; take another name"⟩)
     ()

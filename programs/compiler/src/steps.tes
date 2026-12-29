@@ -139,7 +139,7 @@ step(run: Run, line: String) → Run ←
 
 pub done(text: String) → String ←
   check(_: Scope, _: State, _: Type, _: syntax.Expr) → Result (Expr, State) Mistake ← impossible("no step has expressions in it")
-  first: Scope ← ⟨world: ⟨..⟩, locals: NoLocals, vars: [], given: [], returns: None, check⟩
+  first: Scope ← ⟨world: ⟨..⟩, locals: NoLocals, vars: [], given: [], returns: None, check, ..⟩
   start: Run ← ⟨now: ⟨state: noState, types: [], returns: None⟩, scope: first, ..⟩
   join(fold(lines(text), start, step).said, "\n")
 

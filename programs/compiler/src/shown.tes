@@ -72,6 +72,8 @@ ofExpr(e: Expr) → Node ←
     Is(value, pattern) → ("is", [ofExpr(value), ofPattern(pattern)])
     Let(pattern, value, body) → ("let", [ofPattern(pattern), ofExpr(value), ofExpr(body)])
     Try(value) → of("try", [value])
+    Return(value) → of("return", [value])
+    Lambda(params, body) → ("lambda", [..map(params, ofPattern), ofExpr(body)])
     Arithmetic(sign, a, b) → of(f"arithmetic {operator(sign)}", [a, b])
     Compare(sign, a, b) → of(order(sign), [a, b])
     Negative(value) → of("negative", [value])

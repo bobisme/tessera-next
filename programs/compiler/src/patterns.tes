@@ -151,7 +151,7 @@ each(scope: Scope, state: State, rules: Rules, at: Place, types: Array Type, par
 
 ## The first name that comes again further behind.
 twice(locals: Array Local) → Option String ←
-  known ← frequencies(map(locals, local ↦ local.name))
+  known ← frequencies(locals[].name)
   map(find(locals, local ↦ known[local.name] ≠ Some(1)), local ↦ local.name)
 
 alternatives(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, parts: Array syntax.Pattern) → Fitted ←

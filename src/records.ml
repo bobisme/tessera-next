@@ -32,6 +32,15 @@ let define_defaults env functions type_name =
         Hashtbl.replace functions id { T.id; types = d.params; params = []; result = value.ty; uses = []; requires = []; validates = []; ensures = []; body = Some value; at = value.pos })
     d.defaults
 
+(* Most likely the type stands in another file, and only its name is missing here. mine: the fields, in order. *)
+let elsewhere env mine =
+  let fits key =
+    match (Hashtbl.find env.world.table key).shape with Types.Record fields -> List.sort compare (List.map fst fields) = mine | _ -> false
+  in
+  match List.filter fits (unseen_types env) with
+  | [] -> ""
+  | all -> "; write " ^ String.concat " or " (List.map (fun key -> Printf.sprintf "'use self.%s (%s)'" (fst (split_file key)) (plain key)) all)
+
 let record env want e start fields =
   let rec twice = function
     | (name, _) :: rest -> if List.mem_assoc name rest then error e.pos "the field %s stands twice" name else twice rest
@@ -55,7 +64,7 @@ let record env want e start fields =
         in
         match List.filter_map fits (seen_types env) with
         | [ (name, d) ] -> Con (name, List.map (fun _ -> fresh ()) d.params)
-        | [] -> error e.pos "no record type has just these fields"
+        | [] -> error e.pos "no record type %shas just these fields%s" (let hint = elsewhere env mine in if hint = "" then "" else "that this file can name ") (elsewhere env mine)
         | several ->
             error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map (fun (name, _) -> written env.world "type" name (plain name)) several))))
   in

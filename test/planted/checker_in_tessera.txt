@@ -57,8 +57,8 @@ programs/compiler/src/patterns.tes
 
 == the checker in Tessera asks impossible lines before missing cases
 programs/compiler/src/expressions.tes
---   state ← askLater(state, MayBeImpossible(value.ty, zip(map(arms, arm ↦ arm.pattern.at), found)))
-++   state ← ⟨..state, later: [MayBeImpossible(value.ty, zip(map(arms, arm ↦ arm.pattern.at), found)), ..state.later]⟩
+--   state ← askLater(state, MayBeImpossible(value.ty, zip(arms[].pattern.at, found)))
+++   state ← ⟨..state, later: [MayBeImpossible(value.ty, zip(arms[].pattern.at, found)), ..state.later]⟩
 
 == the checker in Tessera does not see an old value in the condition of a line
 programs/compiler/src/typed.tes
@@ -69,3 +69,28 @@ programs/compiler/src/typed.tes
 programs/compiler/src/impossible.tes
 --       typed.Named(own) if ¬isEmpty(more) → [..after.kept, own]
 ++       typed.Named(own) → [..after.kept, own]
+
+== the checker in Tessera forgets that a for in a for has a ?
+programs/compiler/src/ways.tes
+-- tried: before ∨ tries⟩
+++ tried: before⟩
+
+== the checker in Tessera lets a ? end a function that gives no Result, from inside of a for
+programs/compiler/src/ways.tes
+--     _ → (false, unit, state)
+++     _ → (true, unit, state)
+
+== the checker in Tessera forgets what a ? learns about the error
+programs/compiler/src/ways.tes
+-- Ok(handOn(scope, ⟨..state, store⟩, at, want, bad, value))
+++ Ok(handOn(scope, state, at, want, bad, value))
+
+== the checker in Tessera lets a constant end the function that asks for it
+programs/compiler/src/calls.tes
+-- returns: None, ends: None, rounds
+++ returns: None, rounds
+
+== the checker in Tessera takes a name of the round for one from outside of the for
+programs/compiler/src/expressions.tes
+-- find(scope.outside, name) is Some(local) ∧ local.own = old
+++ isSome(find(scope.outside, name))
