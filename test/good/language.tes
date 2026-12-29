@@ -326,7 +326,7 @@ property "sorting"
 
 property "a text comes back from its lines"
   for parts: Array String, last: Bool
-    clean ← map(parts, p ↦ join(lines(p), ""))
+    clean ← map(parts, p ↦ replace(join(lines(p), ""), "\r", ""))
     assert lines(join(map(clean, c ↦ f"{c}\n"), "")) = clean
 
 property "whole division"

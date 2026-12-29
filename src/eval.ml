@@ -212,15 +212,14 @@ and has_try = function
       tries a || List.exists (fun (arm : arm) -> tries arm.body || Option.fold ~none:false ~some:tries arm.guard) arms
 
 (* The same for a function, looked up only once: calls are frequent. *)
-let known_tries : (func, bool) Hashtbl.t = Hashtbl.create 64
+let known_tries : (string, bool) Hashtbl.t = Hashtbl.create 64
 
-let returns_early (f : func) body =
-  let key = { f with params = []; body = None } in
-  match Hashtbl.find_opt known_tries key with
+let returns_early id body =
+  match Hashtbl.find_opt known_tries id with
   | Some found -> found
   | None ->
       let found = tries body in
-      Hashtbl.replace known_tries key found;
+      Hashtbl.replace known_tries id found;
       found
 
 let rec fits locals pattern value =
@@ -348,7 +347,7 @@ and func program id types arguments =
   | Some body ->
       let locals = List.fold_left2 (fun locals (p, _) v -> Option.get (fits locals p v)) Names.empty f.params arguments in
       let env = { program; vars; locals } in
-      if returns_early f body then try eval env body with Return value -> value else eval env body
+      if returns_early id body then try eval env body with Return value -> value else eval env body
 
 (* What the runtime or the compiler has. *)
 and primitive program pos id types arguments =
@@ -371,7 +370,16 @@ and primitive program pos id types arguments =
   | ".compare", [ a; b ] -> I (Int64.of_int (compare (order program (List.hd types) a b) 0))
   | ".hash", [ value ] -> I (Int64.of_int (Hashtbl.hash (show ~sorted:true program (List.hd types) value)))
   | ".randomBelow", [ I limit ] -> I (random_below limit)
+  | ".stop", [ S why ] -> stop "%s" why
   | "F64.from", [ I n ] -> F (Int64.to_float n)
+  | "F64.whole", [ F x ] -> I (Int64.of_float x)
+  | "F64.root", [ F x ] -> F (sqrt x)
+  | "F64.read", [ S s ] -> F (float_of_string s)
+  | "Rune.isLetter", [ I r ] -> truth (Letters.is_letter (Int64.to_int r))
+  | "Rune.isUpper", [ I r ] -> truth (Letters.is_upper (Int64.to_int r))
+  | "Rune.isLower", [ I r ] -> truth (Letters.is_lower (Int64.to_int r))
+  | "String.upper", [ S s ] -> S (Letters.upper s)
+  | "String.lower", [ S s ] -> S (Letters.lower s)
   | "F64.formatFixed", [ F x; I places ] ->
       if places < 0L || places > 1000L then stop "formatFixed takes 0 to 1000 places"
       else S (Printf.sprintf "%.*f" (Int64.to_int places) x)

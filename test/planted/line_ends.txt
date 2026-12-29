@@ -1,0 +1,16 @@
+== lines looks in front of the text for a \r
+lib/prelude.tes
+--     until ← if i > start ∧ String.byteAt(text, i - 1) = 13 then i - 1 else i
+++     until ← if String.byteAt(text, i - 1) = 13 then i - 1 else i
+
+== lines keeps \r
+lib/prelude.tes
+--     until ← if i > start ∧ String.byteAt(text, i - 1) = 13 then i - 1 else i
+++     until ← i
+
+== a \r at the end of the text goes
+lib/prelude.tes
+--   if i = end then (if start = end then out else push(out, String.byteSlice(text, start, end)))
+--   else if String.byteAt(text, i) = 10 then
+++   if i = end then (if start = end then out else push(out, String.byteSlice(text, start, if String.byteAt(text, end - 1) = 13 then end - 1 else end)))
+++   else if String.byteAt(text, i) = 10 then

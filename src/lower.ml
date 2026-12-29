@@ -629,6 +629,7 @@ and primitive s pos id types arguments =
   | ".compare", [ a; b ], [ ty ] -> compare s ty a b
   | ".hash", [ value ], [ ty ] -> C.Op (C.IShiftRight, [ hash s ty (C.Int 1L) value; C.Int 1L ])
   | ".randomBelow", _, _ -> C.Runtime ("randomBelow", arguments)
+  | ".stop", _, _ -> C.Runtime ("stop", arguments)
   | "Array.sum", [ xs ], [ Con ("I64", _) ] -> C.Runtime ("I64_sumOf", [ xs ])
   | "Array.sum", [ xs ], _ -> library s "F64.sumOf" [] [ xs ]
   | ("I64.quotient" | "I64.remainder"), [ a; b ], _ -> division s pos id a b
@@ -640,6 +641,8 @@ and primitive s pos id types arguments =
   | "Array.withRoom", [ size ], [ item ] -> C.Runtime ("Array_withRoom", [ size; refs_flag s item ])
   | "Rune.codePoint", [ rune ], _ -> rune
   | "F64.from", [ n ], _ -> C.Op (C.FromInt, [ n ])
+  | "F64.whole", [ x ], _ -> C.Op (C.ToInt, [ x ])
+  | "F64.root", [ x ], _ -> C.Op (C.FRoot, [ x ])
   | "String.byteAt", [ text; i ], _ ->
       let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; C.Length text ])) in
       C.If (inside, C.Byte (text, i), C.Stop "a text ends before this place")

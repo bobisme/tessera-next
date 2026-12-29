@@ -1,0 +1,23 @@
+== a whole number is not rounded
+f(n: I64) → I64 ← round(n)
+-- 1:19: there is no round for I64, only for F64
+
+== the root of a whole number
+f(n: I64) → F64 ← sqrt(n)
+-- 1:19: there is no sqrt for I64, only for F64
+
+== a rounded number is an I64
+f(x: F64) → F64 ← floor(x)
+-- 1:19: expected F64, got I64; write F64.from(...)
+
+== upper of a character
+f(r: Rune) → Rune ← upper(r)
+-- 1:21: there is no upper for Rune, only for String
+
+== isLetter of a text
+f(text: String) → Bool ← isLetter(text)
+-- 1:26: there is no isLetter for String, only for Rune
+
+== a helper of the library that stops
+f(n: I64) → I64 ← stop("no")
+-- 1:19: there is no function stop

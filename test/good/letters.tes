@@ -1,0 +1,37 @@
+# Letters of all languages. test/against_python.py compares every character.
+
+test upper
+  "a word": "abc xyz 1" ⇒ "ABC XYZ 1"
+  "beyond ASCII": "äéñøж" ⇒ "ÄÉÑØЖ"
+  "one letter becomes two": "Maß" ⇒ "MASS"
+  "one letter becomes three": "ﬃ" ⇒ "FFI"
+  "a shorter letter": "ı" ⇒ "I"
+  "no letters": "日本 +-🙂" ⇒ "日本 +-🙂"
+  "nothing": "" ⇒ ""
+
+test lower
+  "a word": "ABC XYZ 1" ⇒ "abc xyz 1"
+  "beyond ASCII": "ÄÉÑØЖẞ" ⇒ "äéñøжß"
+  "one letter becomes two": "İ" ⇒ "i̇"
+  "outside of the first 65536": "𐐀" ⇒ "𐐨"
+  "nothing": "" ⇒ ""
+
+test "the sigma at the end of a word"
+  assert lower("ΟΔΟΣ ΟΔΟΣ") = "οδος οδος" ∧ lower("ΣΑΣ, Σ") = "σας, σ" ∧ lower("ΑΣ'Α ΑΣ'") = "ασ'α ας'"
+
+test "kinds of letters"
+  runes ← ['a', 'Z', 'ß', 'Ä', '日', 'ǅ', 'Ⅷ', 'ⅷ', '1', '_', ' ', '🙂', '٣', 'ʰ', '𐐀']
+  assert filter(runes, isLetter) = ['a', 'Z', 'ß', 'Ä', '日', 'ǅ', 'Ⅷ', 'ⅷ', 'ʰ', '𐐀']
+  assert filter(runes, isUpper) = ['Z', 'Ä', 'Ⅷ', '𐐀']
+  assert filter(runes, isLower) = ['a', 'ß', 'ⅷ', 'ʰ']
+  # A vowel sign stands inside of words.
+  assert all(toRunes("हिन्दी"), r ↦ isLetter(r) ∨ codePoint(r) = 2381)
+
+test "of a text that others hold"
+  word ← f"{"stra"}ße"
+  assert (upper(word), word, lower(upper(word))) = ("STRASSE", "straße", "strasse")
+
+property "once is enough"
+  for text: String
+    assert upper(upper(text)) = upper(text) ∧ lower(lower(text)) = lower(text)
+    assert ¬any(toRunes(upper(text)), isLower) ∧ ¬any(toRunes(lower(text)), isUpper)

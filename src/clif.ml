@@ -474,6 +474,8 @@ and operation s op vs =
   | FMul, _ -> floating "fmul"
   | FDiv, _ -> floating "fdiv"
   | FNegative, [ a ] -> bits s (compute s "fneg %s" (float s a))
+  | FRoot, [ a ] -> bits s (compute s "sqrt %s" (float s a))
+  | ToInt, [ a ] -> compute s "fcvt_to_sint_sat.i64 %s" (float s a)
   | FromInt, [ a ] -> bits s (compute s "fcvt_from_sint.f64 %s" a)
   | _, [ a; b ] -> compute s "uextend.i64 %s" (compare s op a b)
   | _ -> assert false

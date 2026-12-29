@@ -731,6 +731,7 @@ Array.repeat(n: I64, item: a) → Array a
 ```text
 length(text) → I64                      slice(text, start, end) → String   # slice("abcd", 1, 3) ⇒ "bc"
 lines(text) → Array String              words(text) → Array String         # lines("a\n\nb\n") ⇒ ["a", "", "b"], lines("") ⇒ []
+                                        # lines drops a \r directly before \n, and keeps every other one; split(text, "\n") keeps all
 split(text, separator) → Array String   # split("a,,b", ",") ⇒ ["a", "", "b"], split("a", ",") ⇒ ["a"]
                                         # split("ab", "") ⇒ ["", "a", "b", ""], as in Rust
 cut(text, separator) → Option (String, String)                             # cut("a=b=c", "=") ⇒ Some(("a", "b=c"))

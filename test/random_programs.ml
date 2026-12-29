@@ -46,7 +46,7 @@ let rec make scope functions depth ty =
       match ty with
       | Num -> number ()
       | Dec -> pick [ "0.5"; "2.0"; "-1.25"; "1e300"; "0.1"; "3.0" ]
-      | Str -> pick [ "\"\""; "\"a\""; "\"b c\""; "\"é日\""; "\" x\\n\""; "\"12\"" ]
+      | Str -> pick [ "\"\""; "\"a\""; "\"b c\""; "\"é日ßΣ\""; "\" x\\n\""; "\"12\"" ]
       | Boo -> pick [ "true"; "false" ]
       | Arr _ -> "[]"
       | Opt _ -> "None"
@@ -91,6 +91,7 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "(%s %s %s)" (go Num) (pick [ "+"; "-"; "×"; "//" ]) (go Num));
             (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "quotient"; "remainder" ]) (go Num) (go Num));
             (fun () -> Printf.sprintf "length(%s)" (go Str));
+            (fun () -> Printf.sprintf "%s(%s)" (pick [ "floor"; "ceiling"; "round"; "truncate" ]) (typed (go Dec) Dec));
             (fun () -> Printf.sprintf "sum(%s)" (typed (go (Arr Num)) (Arr Num)));
             (fun () -> Printf.sprintf "fold(%s, %s, (%s, y%s) ↦ %s)" (typed (go (Arr Num)) (Arr Num)) (go Num) x x (sub ((x, Num) :: ("y" ^ x, Num) :: scope) Num));
             (fun () -> Printf.sprintf "%s.n" (typed (go Rec) Rec));
@@ -102,6 +103,8 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "(%s %s %s)" (typed (go Dec) Dec) (pick [ "+"; "-"; "×"; "÷" ]) (typed (go Dec) Dec));
             (fun () -> Printf.sprintf "(%s ÷ %s)" (typed (go Num) Num) (typed (go Num) Num));
             (fun () -> Printf.sprintf "F64.from(%s)" (go Num));
+            (fun () -> Printf.sprintf "sqrt(%s)" (typed (go Dec) Dec));
+            (fun () -> Printf.sprintf "getOr(F64.parse(%s), %s)" (go Str) (go Dec));
           ]
       | Str ->
           [
@@ -114,6 +117,7 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "padStart(%s, %d, '.')" (go Str) (Random.int 9));
             (fun () -> Printf.sprintf "join(%s, \"+\")" (typed (go (Arr Str)) (Arr Str)));
             (fun () -> Printf.sprintf "formatFixed(%s, %d)" (typed (go Dec) Dec) (Random.int 4));
+            (fun () -> Printf.sprintf "%s(%s)" (pick [ "upper"; "lower" ]) (typed (go Str) Str));
           ]
       | Boo ->
           [

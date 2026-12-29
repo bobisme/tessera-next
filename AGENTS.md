@@ -88,7 +88,7 @@ where it matters (`bn-38j`).
 | `clif.ml`, `build.ml` | to Cranelift's text form, object file, linking |
 | `eval.ml` | the second answer, for tests only |
 | `backend/object`, `backend/runtime` | the two Rust parts: Cranelift, and what a program needs while it runs |
-| `test/` | `suite.ml` runs all files of `good/`, `refused/`, `stops/`, and the programs of several files in `files/`; `random_programs.ml`; `planted/`. A new part of the language gets files of its own there |
+| `test/` | `suite.ml` runs all files of `good/`, `refused/`, `stops/`, and the programs of several files in `files/`; `random_programs.ml`; `planted/`; `against_python.py` for numbers and letters, by hand. A new part of the language gets files of its own there |
 | `notes/` | how the start and the memory were decided and measured |
 
 `_build/default/bin/main.exe` is the compiler: `check`, `run`, `build`, `test`, `core`, `clif`.

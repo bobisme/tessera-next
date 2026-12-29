@@ -48,7 +48,7 @@ type exp =
 and op =
   | IAdd | ISub | IAnd | IEqual | INotEqual | ILess | ILessEqual | IQuotient | IRemainder | IShiftRight
   | FAdd | FSub | FMul | FDiv | FNegative | FEqual | FNotEqual | FLess | FLessEqual
-  | FromInt
+  | FRoot | FromInt | ToInt
 
 and checked = CAdd | CSub | CMul
 
@@ -70,6 +70,7 @@ let runtime = function
   | "Array_exchange" | "Array_put" -> ([ true; false; true ], Ref)
   | "Array_repeat" -> ([ false; true; false ], Ref)
   | "Array_withRoom" | "Array_join" | "String_byteSlice" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput"
+  | "String_upper" | "String_lower"
   | "cli_args" | "fs_loaded" | "io_reason" -> ([], Ref)
   | _ -> ([], Raw)
 
@@ -77,6 +78,7 @@ let op_name = function
   | IAdd -> "+" | ISub -> "-" | IAnd -> "and" | IEqual -> "=" | INotEqual -> "≠" | ILess -> "<" | ILessEqual -> "≤" | IQuotient -> "quotient"
   | IRemainder -> "remainder" | IShiftRight -> "shiftRight" | FAdd -> "+." | FSub -> "-." | FMul -> "×." | FDiv -> "÷."
   | FNegative -> "negative" | FEqual -> "=." | FNotEqual -> "≠." | FLess -> "<." | FLessEqual -> "≤." | FromInt -> "F64.from"
+  | FRoot -> "root" | ToInt -> "whole"
 
 (* For people: tessera core p.tes *)
 let print func =

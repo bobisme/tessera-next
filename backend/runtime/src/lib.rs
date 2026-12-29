@@ -14,8 +14,11 @@
 #![no_std]
 #![allow(clippy::missing_safety_doc, static_mut_refs)]
 
+use alloc::alloc::{GlobalAlloc, Layout};
 use core::fmt::Write;
 use core::ptr;
+
+extern crate alloc;
 
 mod memory;
 use memory::{ARRAY, FOREVER, ITEMS, OBJECT, TEXT, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
@@ -30,6 +33,26 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 /// Named by Rust's core library, which is compiled for unwinding. Nothing unwinds here.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
+
+/// Only for what Rust itself allocates, which is a text with other letters. Objects come from `memory.rs`.
+struct System;
+
+unsafe impl GlobalAlloc for System {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let start = unsafe { libc::malloc(layout.size()) };
+        if start.is_null() {
+            fail("out of memory")
+        }
+        start.cast()
+    }
+
+    unsafe fn dealloc(&self, start: *mut u8, _: Layout) {
+        unsafe { libc::free(start.cast()) }
+    }
+}
+
+#[global_allocator]
+static SYSTEM: System = System;
 
 // ---------------------------------------------------------------- texts
 
@@ -116,9 +139,37 @@ pub unsafe extern "C" fn tes_String_runeAtByte(text: *const Word, index: Word) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_Rune_text(rune: Word) -> *mut Word {
     unsafe {
-        let rune = char::from_u32_unchecked(rune as u32);
-        text_of(rune.encode_utf8(&mut [0; 4]).as_bytes())
+        text_of(self::rune(rune).encode_utf8(&mut [0; 4]).as_bytes())
     }
+}
+
+fn rune(rune: Word) -> char {
+    unsafe { char::from_u32_unchecked(rune as u32) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_Rune_isLetter(letter: Word) -> Word {
+    rune(letter).is_alphabetic() as Word
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_Rune_isUpper(letter: Word) -> Word {
+    rune(letter).is_uppercase() as Word
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_Rune_isLower(letter: Word) -> Word {
+    rune(letter).is_lowercase() as Word
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_String_upper(text: *const Word) -> *mut Word {
+    unsafe { text_of(str(text).to_uppercase().as_bytes()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_String_lower(text: *const Word) -> *mut Word {
+    unsafe { text_of(str(text).to_lowercase().as_bytes()) }
 }
 
 #[unsafe(no_mangle)]
@@ -179,6 +230,15 @@ pub unsafe extern "C" fn tes_I64_text(number: Word) -> *mut Word {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_F64_text(number: Word) -> *mut Word {
     unsafe { written(format_args!("{:?}", f64::from_bits(number as u64))) }
+}
+
+/// The text is known to be a number. Rounded correctly, and infinite if it is too large.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_F64_read(text: *const Word) -> Word {
+    match unsafe { str(text) }.parse::<f64>() {
+        Ok(number) => number.to_bits() as Word,
+        Err(_) => fail("this text is no number"),
+    }
 }
 
 #[unsafe(no_mangle)]

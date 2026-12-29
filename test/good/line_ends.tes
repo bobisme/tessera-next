@@ -1,0 +1,14 @@
+# lines takes both kinds of line ends, as in Rust.
+
+test lines
+  "both kinds": "a\r\nb\nc" ⇒ ["a", "b", "c"]
+  "at the end": "a\r\n" ⇒ ["a"]
+  "empty lines": "\r\n\r\n" ⇒ ["", ""]
+  "only one goes": "a\r\r\nb" ⇒ ["a\r", "b"]
+  "inside of a line": "a\rb\r\n" ⇒ ["a\rb"]
+  "a last line without an end": "a\r\nb\r" ⇒ ["a", "b\r"]
+  "alone": "\r" ⇒ ["\r"]
+  "in front of the line before": "\r\n\n" ⇒ ["", ""]
+
+test "split keeps every one"
+  assert split("a\r\nb\r\n", "\n") = ["a\r", "b\r", ""]

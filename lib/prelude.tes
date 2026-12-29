@@ -19,6 +19,9 @@ pub compare(a: a, b: a) → I64
   where Ord a
   ← ?
 
+# Ends the program with these words.
+stop(why: String) → a ← ?
+
 ## 0 or more. Equal values have the same one.
 hash(x: a) → I64
   where Key a
@@ -96,7 +99,70 @@ pub okIf(condition: Bool, error: e) → Result Unit e ← if condition then Ok((
 # ---------------------------------------------------------------- numbers
 
 pub F64.from(n: I64) → F64 ← ?
+# For a number that is known to fit: what stands in front of the point.
+F64.whole(x: F64) → I64 ← ?
+F64.root(x: F64) → F64 ← ?
+# For a text that is known to be a number. Infinite if it is too large.
+F64.read(text: String) → F64 ← ?
+
+## Halves go to the even side.
 pub F64.formatFixed(x: F64, places: I64) → String ← ?
+# formatFixed(124.25, 1) ⇒ "124.2"
+
+## Cuts toward zero.
+pub F64.truncate(x: F64) → I64 ←
+  if -9223372036854775808.0 ≤ x < 9223372036854775808.0 then F64.whole(x) else stop(f"{x} does not fit into 64 bits")
+# truncate(-2.7) ⇒ -2
+
+pub F64.floor(x: F64) → I64 ←
+  cut ← truncate(x)
+  if F64.from(cut) > x then cut - 1 else cut
+# floor(-2.1) ⇒ -3
+
+pub F64.ceiling(x: F64) → I64 ←
+  cut ← truncate(x)
+  if F64.from(cut) < x then cut + 1 else cut
+# ceiling(2.1) ⇒ 3
+
+## Halves go to the even side.
+pub F64.round(x: F64) → I64 ←
+  cut ← truncate(x)
+  # Exact. Adding a half and cutting would not be: 0.49999999999999994 + 0.5 is 1.0.
+  rest ← abs(x - F64.from(cut))
+  if rest < 0.5 ∨ (rest = 0.5 ∧ remainder(cut, 2) = 0) then cut
+  else if x < 0.0 then cut - 1
+  else cut + 1
+# round(2.5) ⇒ 2
+
+pub F64.sqrt(x: F64) → F64 ← if x < 0.0 then stop(f"{x} is below zero and has no root") else F64.root(x)
+# sqrt(6.25) ⇒ 2.5
+
+## Digits, with a sign, a point between digits and an exponent if you like: "7", "-0.5", "+1e-3".
+pub F64.parse(text: String) → Result F64 NumberError ←
+  if ¬F64.isWritten(text, String.byteLength(text)) then Err(NotANumber)
+  else
+    x ← F64.read(text)
+    if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(TooLarge)
+
+F64.isWritten(text: String, size: I64) → Bool ←
+  start ← String.skipSign(text, size, 0)
+  point ← String.skipDigits(text, size, start)
+  end ← if point < size ∧ String.byteAt(text, point) = 46 then String.skipDigits(text, size, point + 1) else point
+  if point = start ∨ end = point + 1 then false
+  else if end = size then true
+  else
+    exponent ← String.skipSign(text, size, end + 1)
+    (String.byteAt(text, end) = 101 ∨ String.byteAt(text, end) = 69)
+      ∧ exponent < size ∧ String.skipDigits(text, size, exponent) = size
+
+# The byte behind a + or -, if one stands here.
+String.skipSign(text: String, size: I64, i: I64) → I64 ←
+  if i < size ∧ (String.byteAt(text, i) = 43 ∨ String.byteAt(text, i) = 45) then i + 1 else i
+
+# The byte behind all digits that stand here.
+String.skipDigits(text: String, size: I64, i: I64) → I64 ←
+  if i < size ∧ 48 ≤ String.byteAt(text, i) ≤ 57 then String.skipDigits(text, size, i + 1) else i
+
 F64.sumOf(xs: Array F64) → F64 ← fold(xs, 0.0, (total, x) ↦ total + x)
 
 ## Cuts toward zero.
@@ -476,8 +542,7 @@ Array.chunkByFrom(xs: Array a, key: a → k, current: k, start: I64, i: I64, out
     if next = current then Array.chunkByFrom(xs, key, current, start, i + 1, out)
     else Array.chunkByFrom(xs, key, next, i, i + 1, push(out, (current, slice(xs, start, i))))
 
-# The runtime cannot yet stop with words of one's own. So a width below 1 asks for a slice that is not there.
-Array.width(width: I64) → I64 ← if width ≥ 1 then width else length(slice([width], 1, width))
+Array.width(width: I64) → I64 ← if width ≥ 1 then width else stop(f"a width of {width} is below 1")
 
 ## Pieces of this width, the last one with what is left.
 pub Array.chunks(xs: Array a, width: I64) → Array (Array a) ← Array.chunksFrom(xs, Array.width(width), 0, [])
@@ -644,6 +709,17 @@ pub String.from(runes: Array Rune) → String ← join(map(runes, Rune.text), ""
 ## 0 to 9 only.
 pub Rune.isDigit(rune: Rune) → Bool ← 48 ≤ codePoint(rune) ≤ 57
 
+# Alphabetic, Uppercase and Lowercase of Unicode.
+pub Rune.isLetter(rune: Rune) → Bool ← ?
+pub Rune.isUpper(rune: Rune) → Bool ← ?
+pub Rune.isLower(rune: Rune) → Bool ← ?
+
+## As Unicode says for all languages: one letter may become several.
+pub String.upper(text: String) → String ← ?
+# upper("Maß") ⇒ "MASS"
+pub String.lower(text: String) → String ← ?
+# lower("ΟΔΟΣ") ⇒ "οδος"
+
 ## In characters.
 pub String.length(text: String) → I64 ← String.lengthFrom(text, String.byteLength(text), 0, 0)
 
@@ -679,12 +755,14 @@ String.isBlankFrom(text: String, end: I64, i: I64) → Bool ←
     width ← String.spaceAt(text, i)
     width > 0 ∧ String.isBlankFrom(text, end, i + width)
 
+## A line ends at \n, or at \r\n.
 pub String.lines(text: String) → Array String ← String.linesFrom(text, String.byteLength(text), 0, 0, [])
 
 String.linesFrom(text: String, end: I64, start: I64, i: I64, out: Array String) → Array String ←
   if i = end then (if start = end then out else push(out, String.byteSlice(text, start, end)))
   else if String.byteAt(text, i) = 10 then
-    String.linesFrom(text, end, i + 1, i + 1, push(out, String.byteSlice(text, start, i)))
+    until ← if i > start ∧ String.byteAt(text, i - 1) = 13 then i - 1 else i
+    String.linesFrom(text, end, i + 1, i + 1, push(out, String.byteSlice(text, start, until)))
   else String.linesFrom(text, end, start, i + 1, out)
 
 pub String.words(text: String) → Array String ← String.wordsFrom(text, String.byteLength(text), 0, 0, [])

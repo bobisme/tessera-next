@@ -16,12 +16,12 @@ main(input: String) → String ← f"{dropLast([1, 2, 3], -1)}"
 
 == chunks of width 0
 main(input: String) → String ← f"{chunks([1, 2, 3], 0)}"
--- stopped: slice: 1 to 0 is not in an array of length 1
+-- stopped: a width of 0 is below 1
 
 == windows of a negative width, also of nothing
 none() → Array I64 ← []
 main(input: String) → String ← f"{windows(none(), -2)}"
--- stopped: slice: 1 to -2 is not in an array of length 1
+-- stopped: a width of -2 is below 1
 
 == characters behind the end of a text
 main(input: String) → String ← slice("aé日", 1, 4)

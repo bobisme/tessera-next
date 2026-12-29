@@ -1,0 +1,77 @@
+# From F64 to I64 and to text, and back.
+
+test "whole numbers"
+  xs ← [2.5, 3.5, -2.5, -3.5, 2.4, -2.4, 2.6, -2.6, 0.5, -0.5, 0.0, -0.0, 7.0]
+  assert map(xs, floor) = [2, 3, -3, -4, 2, -3, 2, -3, 0, -1, 0, 0, 7]
+  assert map(xs, ceiling) = [3, 4, -2, -3, 3, -2, 3, -2, 1, 0, 0, 0, 7]
+  assert map(xs, round) = [2, 4, -2, -4, 2, -2, 3, -3, 0, 0, 0, 0, 7]
+  assert map(xs, truncate) = [2, 3, -2, -3, 2, -2, 2, -2, 0, 0, 0, 0, 7]
+
+test "next to a half"
+  # Adding 0.5 and cutting gives 1 for the first.
+  assert map([0.49999999999999994, 0.5000000000000001, 1.4999999999999998, -0.49999999999999994, -0.5000000000000001], round) = [0, 1, 1, 0, -1]
+  # The last halves that there are.
+  assert map([4503599627370494.5, 4503599627370495.5, -4503599627370495.5], round) = [4503599627370494, 4503599627370496, -4503599627370496]
+  # Above 2⁵³ an F64 plus 0.5 or 1.0 is another even number.
+  assert round(9007199254740993.0) = 9007199254740992 ∧ round(4503599627370497.0) = 4503599627370497
+
+test "the smallest and the largest"
+  all: Array (F64 → I64) ← [floor, ceiling, round, truncate]
+  assert map(all, f ↦ f(-9223372036854775808.0)) = [-9223372036854775808, -9223372036854775808, -9223372036854775808, -9223372036854775808]
+  assert map(all, f ↦ f(9223372036854774784.0)) = [9223372036854774784, 9223372036854774784, 9223372036854774784, 9223372036854774784]
+  assert map(all, f ↦ f(5e-324)) = [0, 1, 0, 0] ∧ map(all, f ↦ f(-5e-324)) = [-1, 0, 0, 0]
+
+test "sqrt"
+  assert sqrt(6.25) = 2.5 ∧ sqrt(0.0) = 0.0 ∧ sqrt(2.0) = 1.4142135623730951 ∧ sqrt(5e-324) = 2.2227587494850775e-162
+  assert f"{sqrt(-0.0)}" = "-0.0"
+
+test formatFixed
+  "a half in two": 124.25, 1 ⇒ "124.2"
+  "a half to the even side above": 124.75, 1 ⇒ "124.8"
+  "below a half in two": 1.005, 2 ⇒ "1.00"
+  "above a half in two": 0.15, 1 ⇒ "0.1"
+  "above": 0.35, 1 ⇒ "0.3"
+  "no places": 2.5, 0 ⇒ "2"
+  "no places, odd": 3.5, 0 ⇒ "4"
+  "carried over": 9.996, 2 ⇒ "10.00"
+  "below zero": -0.001, 2 ⇒ "-0.00"
+  "large": 1e22, 1 ⇒ "10000000000000000000000.0"
+  "what is in it": 0.1, 20 ⇒ "0.10000000000000000555"
+
+read(text: String) → Result F64 NumberError ← F64.parse(text)
+
+test read
+  "point": "3.25" ⇒ Ok(3.25)
+  "no point": "42" ⇒ Ok(42.0)
+  "signs": "-0.5" ⇒ Ok(-0.5)
+  "plus and zeros": "+007.50" ⇒ Ok(7.5)
+  "exponent": "1e3" ⇒ Ok(1000.0)
+  "exponent with everything": "-12.5E-1" ⇒ Ok(-1.25)
+  "exponent with plus": "1e+2" ⇒ Ok(100.0)
+  "the largest": "1.7976931348623158e308" ⇒ Ok(1.7976931348623157e308)
+  "too large": "1.7976931348623159e308" ⇒ Err(TooLarge)
+  "too large below zero": "-1e309" ⇒ Err(TooLarge)
+  "a long exponent": "1e99999999999999999999" ⇒ Err(TooLarge)
+  "the smallest": "5e-324" ⇒ Ok(5e-324)
+  "right between two": "9007199254740993" ⇒ Ok(9007199254740992.0)
+  "just above the middle": "9007199254740993.00000000000000000000000001" ⇒ Ok(9007199254740994.0)
+
+test "too small to be more than zero"
+  assert F64.parse("1e-400") = Ok(0.0) ∧ F64.parse("0e999") = Ok(0.0)
+  assert f"{F64.parse("-0")}" = "Ok(-0.0)"
+
+test "what is no number"
+  wrong ← ["", "+", "-", ".", ".5", "5.", "5.e1", "e5", "1e", "1e+", "1e5.0", "1.2.3", "--1", "+-1", "1-", " 1", "1 ", "1\n", "1_000", "1,5", "0x10", "inf", "-inf", "infinity", "nan", "NaN", "1f", "٣"]
+  assert filter(wrong, w ↦ F64.parse(w) ≠ Err(NotANumber)) = []
+
+property "a number comes back from its text"
+  for x: F64, n: I64
+    assert F64.parse(f"{x}") = Ok(x)
+    assert F64.parse(f"{n}") = Ok(F64.from(n))
+
+property "the four lie next to each other"
+  for n: I64, d: I64
+    x ← F64.from(remainder(n, 100000)) ÷ F64.from(1 + abs(remainder(d, 16)))
+    assert F64.from(floor(x)) ≤ x ∧ x ≤ F64.from(ceiling(x)) ∧ ceiling(x) - floor(x) ≤ 1
+    assert truncate(x) = (if x < 0.0 then ceiling(x) else floor(x))
+    assert abs(F64.from(round(x)) - x) ≤ 0.5 ∧ f"{round(x)}" = removePrefix(formatFixed(x, 0), if round(x) = 0 then "-" else "")
