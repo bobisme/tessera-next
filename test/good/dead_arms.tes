@@ -1,0 +1,32 @@
+# An arm that can never be reached, since the case is written out, asks for words that are not there or are something else.
+
+type T ← N(I64) | S(String) | Two(I64, String)
+
+a(n: I64) → I64 ← match N(n)
+  Two(x, t) → x + length(t)
+  N(x) → x
+  S(_) → 0
+
+b(input: String) → I64 ← match S(f"{input}!")
+  N(k) → k
+  S(t) → length(t)
+  Two(_, _) → 0
+
+c(input: String) → String ← match (N(length(input)), S(f"{input}."))
+  (S(t), _) → t
+  (_, N(k)) → f"{k}"
+  (N(k), S(t)) → f"{k}{t}"
+  _ → "else"
+
+d(input: String) → String ←
+  r: Result I64 String ← Err(f"{input}?")
+  n ← match r
+    Ok(k) → k
+    Err(t) → length(t)
+  if N(n) is S(t) then t else f"{n}"
+
+test "the arms that fit are taken, and the others ask for nothing"
+  assert a(3) = 3
+  assert b("abc") = 4
+  assert c("abc") = "3abc."
+  assert d("abc") = "4"

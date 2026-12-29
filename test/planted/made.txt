@@ -77,3 +77,8 @@ backend/runtime/src/count.rs
 backend/runtime/src/count.rs
 --             front[1] |= if front[1] & PASSED != 0 { RETURNED | PASSED_ON } else { RETURNED };
 ++             front[1] |= RETURNED;
+
+== the inner one of two is made
+src/memory.ml
+--     not_made t (if !decided > 0 then norm t M.empty e else e)
+++     if !decided > 0 then not_made t (norm t M.empty e) else e

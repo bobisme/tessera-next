@@ -2,13 +2,23 @@ Programs whose counts were worked out by hand, each loop ten times. For ./check 
 An array that grows by one has room for 4, 8, 16 items: three times new items. The first time counts as a copy, since [] has none.
 To take an object apart is a drop if it holds only numbers. If not, it is opened, which is no drop; nor is it one if its memory is used again.
 
-== a tuple that is taken apart where it is made
+== a tuple that is taken apart where it is made, but would be needed whole on another way
+turned((a, b): (I64, I64), n: I64) → (I64, I64) ← if n = 0 then (a, b) else turned((b, a), n - 1)
 go(n: I64, a: I64, b: I64) → I64 ←
   if n = 0 then a else
-    (c, d) ← (b, a)
+    pair ← (b, a)
+    (c, d) ← if n > 100 then turned(pair, n) else pair
     go(n - 1, c, d)
 main(input: String) → String ← f"{go(10, 1, 2)}"
--- line 3 tuple: new 10, of bytes 24, here 10, saved 10, drop 10
+-- line 4 tuple: new 10, of bytes 24, here 10, saved 10, drop 10
+
+== one that nobody needs whole is not made, nor is one in it: only the result is there
+go(n: I64, a: I64, b: I64) → Option I64 ←
+  if n = 0 then Some(a) else
+    (c, (d, _)) ← (b, (a, n))
+    go(n - 1, c, d)
+main(input: String) → String ← f"{getOr(go(10, 1, 2), 0)}"
+-- line 2 Option: new 1, of bytes 24, at once 1, drop 1
 
 == a tuple that comes back from a function
 swap(a: I64, b: I64) → (I64, I64) ← if a > 5 then swap(b, 1) else (b, a)

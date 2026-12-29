@@ -1,0 +1,14 @@
+== the wrong word of a tuple that is not made
+src/memory.ml
+--     let word v i = atom (List.nth (Hashtbl.find made v) i) in
+++     let word v i = atom (List.nth (Hashtbl.find made v) (i * 0)) in
+
+== a tuple that is needed whole on one way is not made
+src/memory.ml
+--     | Var v -> Hashtbl.replace needed v ()
+++     | Var _ -> ()
+
+== the case of what is not made is not decided, so arms for other cases ask it for words
+src/memory.ml
+--           | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 1L else 0L)
+++           | Op (IEqual, [ Int a; Int b ]) when Int64.sub a b > 99L -> Int 0L

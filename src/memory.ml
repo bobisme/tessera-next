@@ -103,6 +103,54 @@ let rec norm t names e =
               Let (v, value, Var v)
           | value -> value)
 
+(* What nobody needs whole is not made: `match (a, b)`, `(c, d) ← (b, a)`. If an object is only asked for its words, whoever asks gets the word itself.
+   One that is needed whole on some way is made: with its words under other names besides, an array in it would have two holders.
+   The tests of its case are decided here, and what is never reached goes away: an arm for another case asks for words that are not there, or that
+   are something else. *)
+let rec not_made t e =
+  let made = Hashtbl.create 8 and needed = Hashtbl.create 32 in
+  let rec look e =
+    match e with
+    | Var v -> Hashtbl.replace needed v ()
+    | Part (Var _, _, _) | Tag (Var _) -> ()
+    | Let (v, (Object (words, _) as a), b) -> Hashtbl.replace made v words; look a; look b
+    | _ -> List.iter look (Cases.parts e)
+  in
+  look e;
+  Hashtbl.iter (fun v () -> Hashtbl.remove made v) needed;
+  if Hashtbl.length made = 0 then e
+  else
+    let names = Hashtbl.create 8 and decided = ref 0 in
+    let atom = function Var v as e -> Option.value (Hashtbl.find_opt names v) ~default:e | e -> e in
+    let word v i = atom (List.nth (Hashtbl.find made v) i) in
+    let rec go e =
+      match e with
+      | Let (v, _, b) when Hashtbl.mem made v -> go b
+      | Let (w, Part (Var v, i, _), b) when Hashtbl.mem made v -> Hashtbl.replace names w (word v i); go b
+      | Let (w, a, b) -> ( match go a with Int _ as a -> Hashtbl.replace names w a; go b | a -> Let (w, a, go b))
+      | If (a, b, c) -> (
+          match go a with
+          | Int n -> incr decided; go (if n = 0L then c else b)
+          | a -> let b = go b in If (a, b, go c))
+      | Block (l, a, b) ->
+          let before = !decided in
+          let a = go a in
+          if !decided > before && not (Cases.exists (fun e -> e = Jump l) a) then a else Block (l, a, go b)
+      | Return a -> Return (go a)
+      | Once (name, a, k) -> Once (name, go a, k)
+      | Tag (Var v) when Hashtbl.mem made v -> word v 0
+      | Var _ -> atom e
+      | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> e
+      | _ -> let es, rebuild = operands e in (
+          match rebuild (List.map atom es) with
+          | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 1L else 0L)
+          | Op (INotEqual, [ Int a; Int b ]) -> Int (if a = b then 0L else 1L)
+          | e -> e)
+    in
+    let e = go e in
+    (* One in the other: the inner one may be needed no more. *)
+    not_made t (if !decided > 0 then norm t M.empty e else e)
+
 (* `known`: the parts that have a name at this place. *)
 let rec share t known names e =
   let atom = function Var v -> Var (match M.find_opt v names with Some other -> other | None -> v) | e -> e in
@@ -707,7 +755,7 @@ let program functions fresh =
     }
   in
   List.iter (fun f -> Hashtbl.replace t.results f.name f.result) functions;
-  let functions = Cases.program fresh (norm t M.empty) (List.map (fun f -> { f with body = norm t M.empty f.body }) functions) in
+  let functions = Cases.program fresh (norm t M.empty) (List.map (fun f -> { f with body = not_made t (norm t M.empty f.body) }) functions) in
   let functions =
     List.map
       (fun f ->

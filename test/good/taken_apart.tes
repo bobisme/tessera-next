@@ -1,0 +1,45 @@
+# What is taken apart where it is made is not made (`not_made` in src/memory.ml). Nobody can see that, except in the time it takes.
+
+type State ← ⟨slots: Array I64, name: String, at: F64⟩
+
+turned(n: I64, a: Array I64, b: Array I64) → (Array I64, Array I64) ←
+  if n = 0 then (a, b) else
+    (c, d) ← (b, a)
+    turned(n - 1, getOr(set(c, 0, n), c), d)
+
+test "two values change places"
+  (a, b) ← ([1, 2], [3, 4])
+  assert turned(3, a, b) = ([1, 4], [2, 2]) ∧ (a, b) = ([1, 2], [3, 4])
+
+which(a: Option String, b: Option String) → String ← match (a, b)
+  (Some(x), Some(y)) if x = y → f"both {x}"
+  (Some(x), None) | (None, Some(x)) → x
+  (None, None) → "none"
+  both → f"{both}"
+
+test which
+  "the same": Some("a"), Some("a") ⇒ "both a"
+  "the left one": Some("a"), None ⇒ "a"
+  "the right one": None, Some("b") ⇒ "b"
+  "none": None, None ⇒ "none"
+  "whole, on one way": Some("a"), Some("b") ⇒ "(Some(\"a\"), Some(\"b\"))"
+
+inside(a: I64, b: F64, c: String) → String ←
+  ((x, y), z) ← ((a, b), (c, [a]))
+  (t, all) ← z
+  f"{x + 1} {y × 2.0} {t} {all}"
+
+test "one in the other, with all sorts of words"
+  assert inside(1, 0.75, "c") = "2 1.5 c [1]"
+
+test "a record"
+  state: State ← ⟨slots: [1, 2], name: "s", at: 0.5⟩
+  next: State ← ⟨..state, slots: getOr(set(state.slots, 0, 9), [])⟩
+  assert next.slots = [9, 2] ∧ next.name = "s" ∧ state.slots = [1, 2] ∧ next.at + state.at = 1.0
+
+test "a case"
+  whole(n: I64) → I64 ← match Some((n, [n]))
+    Some((x, xs)) if x > 1 → x + sum(xs)
+    Some((_, xs)) → length(xs)
+    None → 0
+  assert whole(5) = 10 ∧ whole(0) = 1

@@ -1,0 +1,11 @@
+== what nobody looks at in a tuple is worked out all the same
+main(input: String) → String ←
+  (a, _) ← (length(input), 5 // length(input))
+  f"{a}"
+-- stopped: line 2: division by zero
+
+== and in its order
+main(input: String) → String ← match (5 // length(input),
+    6 // length(input))
+  (a, b) → f"{a}{b}"
+-- stopped: line 1: division by zero
