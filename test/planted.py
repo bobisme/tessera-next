@@ -47,7 +47,8 @@ def tests(copy):
     group = f"tessera-planted-{os.getpid()}-{os.path.basename(os.path.dirname(copy))}"
     # A place of its own for results, so that a planted failure does not make the tests of other workspaces run again. Only for the
     # tests: the Rust parts would be built anew for each copy.
-    limits = ["-p", "MemoryMax=4G", "-p", "MemorySwapMax=0", "-p", "RuntimeMaxSec=90"]
+    # The parts of the suite run at the same time, and a mistake can make each of them eat memory.
+    limits = ["-p", "MemoryMax=8G", "-p", "CPUWeight=20", "-p", "MemorySwapMax=0", "-p", "RuntimeMaxSec=90"]
     code, out = run(copy, "systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={group}", *limits, "dune", "test", "--root", ".", XDG_CACHE_HOME=f"{os.path.dirname(copy)}/cache")
     subprocess.run(["systemctl", "--user", "stop", f"{group}.scope"], capture_output=True)
     return code, out
