@@ -1,17 +1,17 @@
 == an own toJson is found only in the file that the compiler was given
 src/derived.ml
---       let id = match split_file key with "", _ -> name | file, _ -> file ^ "/" ^ name in
-++       let id = match split_file key with _ -> name in
+-- (below_id key name) | _ -> None
+++ (below_id (plain key) name) | _ -> None
 
-== the toJson of a file counts for each of its types
-src/derived.ml
---(match look ty with Con (other, _) -> other = key | _ -> false)
-++(match look ty with Con (other, _) -> fst (split_file other) = fst (split_file key) | _ -> false)
+== a toJson below a type can be for another one
+src/declarations.ml
+-- Con ("String", _) when other = key -> parts
+++ Con ("String", _) when other <> "" -> parts
 
 == nobody looks whether an own toJson gives JSON
 src/definitions.ml
---       let body = if own = "toJson" && not library then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
-++       let body = if own = "toJson" && not library && false then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
+-- if is_surely_json body then body else valid_json
+++ if json = "toJson" then body else valid_json
 
 == more behind the JSON of an own toJson is not seen
 lib/prelude.tes
@@ -45,8 +45,8 @@ src/declarations.ml
 
 == a toJson can be for only some values of a type
 src/declarations.ml
---parts)) < List.length parts then
-++parts)) < 0 then
+-- parts)) < List.length parts then
+++ parts)) < 0 then
 
 == a fromJson can call itself
 src/definitions.ml
@@ -55,18 +55,18 @@ src/definitions.ml
 
 == a fromJson without pub does not count for other files
 src/kept.ml
---(pub || is_open || Scope.is_json name)
-++(pub || is_open || name = "toJson")
+-- Scope.is_json (snd (split_name name)))
+++ snd (split_name name) = "toJson")
 
-== toJson for a type of another file is accepted
+== a toJson in the first column is accepted
 src/declarations.ml
---         if home <> world.file then
-++         if home <> world.file && home = "" then
+-- if is_json own then misplaced own s pos
+++ if is_json own && s.tparams <> [] then misplaced own s pos
 
-== a toJson for an Option is accepted
+== the message for a type of another file says to write it below that type here
 src/declarations.ml
---     | Con (key, parts) when not (List.mem_assoc key basic || is_kinds key || Hashtbl.mem world.library.types key) ->
-++     | Con (key, parts) when not (List.mem_assoc key basic || is_kinds key || (key <> "Option" && Hashtbl.mem world.library.types key)) ->
+--        if home = world.file then error pos
+++        if home <> "" || world.file = "" then error pos
 
 == null in a Some is written, and read as None
 src/json.ml

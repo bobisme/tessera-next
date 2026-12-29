@@ -79,7 +79,7 @@ let demand env pos group ty why =
           match look ty with
           | Con (key, parts) ->
               let asked (s : signature) = List.map (fun (group, var) -> (group, List.assoc var (List.combine s.tparams parts))) s.where in
-              Option.map asked (Hashtbl.find_opt env.world.json (name ^ " " ^ key))
+              Option.map asked (Option.map fst (Hashtbl.find_opt env.world.below (below_id key name)))
           | _ -> None
         in
         match Json.refused env.world.table ~texts ~library:(Hashtbl.mem library.types) ~own env.given group ty with

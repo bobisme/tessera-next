@@ -1,31 +1,26 @@
-== toJson and fromJson stand beside a type of this file
+== toJson in the first column
+type Mark ← ⟨n: I64⟩
+type Box a ← ⟨inside: a⟩
+toJson(m: Mark) → String ← "1"
+-- 3:1: toJson stands below its type, further in: on the lines behind 'type Mark ← …' write '  toJson(value: Mark) → String ← …'
+
+== fromJson too
+type Mark ← ⟨n: I64⟩
+fromJson(text: String) → Result Mark String ← Ok(⟨n: 1⟩)
+-- 2:1: fromJson stands below its type, further in: on the lines behind 'type Mark ← …' write '  fromJson(text: String) → Result Mark String ← …'
+
+== for no type of this file
 toJson(xs: Array I64) → String ← "1"
--- 1:1: toJson stands beside a type of this file, and Array I64 is none; take another name, or a type of your own around it, as in type Own ← Own(Array I64)
-
-== not for an Option of an own type
-type Mark ← ⟨n: I64⟩
-toJson(m: Option Mark) → String ← "1"
--- 2:1: toJson stands beside a type of this file, and Option Mark is none; take another name, or a type of your own around it, as in type Own ← Own(Option Mark)
-
-== nor a Dict or a tuple
-type Mark ← ⟨n: I64⟩
-toJson(m: (Mark, Mark)) → String ← "1"
--- 2:1: toJson stands beside a type of this file, and (Mark, Mark) is none; take another name, or a type of your own around it, as in type Own ← Own((Mark, Mark))
+-- 1:1: toJson stands below a type of this file, and Array I64 is none; take another name, or a type of your own around it, as in type Own ← Own(Array I64)
 
 == nor a type of the library
 use std.date (Date)
 fromJson(text: String) → Result Date String ← Err(text)
--- 2:1: fromJson stands beside a type of this file, and date.Date is none; take another name, or a type of your own around it, as in type Own ← Own(date.Date)
-
-== nor a second name for one
-type Marks ← Array Mark
-type Mark ← ⟨n: I64⟩
-toJson(m: Marks) → String ← "1"
--- 3:1: toJson stands beside a type of this file, and Array Mark is none; take another name, or a type of your own around it, as in type Own ← Own(Array Mark)
+-- 2:1: fromJson stands below a type of this file, and date.Date is none; take another name, or a type of your own around it, as in type Own ← Own(date.Date)
 
 == nor everything
 toJson(x: a) → String ← "1"
--- 1:1: toJson is for one type of this file, not for every a; take another name
+-- 1:1: toJson is the function for the JSON of one type and stands below that; take another name
 
 == nor a type of another file, in a file that others use
 use self.middle
@@ -35,85 +30,96 @@ use self.side (Mark)
 toJson(m: Mark) → String ← "1"
 === side.tes
 pub type Mark ← ⟨n: I64⟩
--- middle.tes:2:1: toJson for Mark belongs into side.tes, beside the type; other files that use it would not see this one. Here, take another name, or a type of your own around it, as in type Own ← Own(Mark)
+-- middle.tes:2:1: toJson for Mark stands below the type, in side.tes. Here, take another name, or a type of your own around it, as in type Own ← Own(Mark)
 
 == a constant with this name
 type Mark ← ⟨n: I64⟩
 toJson: Mark → String ← (m ↦ "1")
 -- 2:1: toJson is the function for the JSON of a type; give this value another name
 
+== below a type, but for another one
+type Row ← ⟨n: I64⟩
+type Mark ← ⟨n: I64⟩
+  toJson(m: Row) → String ← "1"
+-- 3:3: toJson below Mark gives the JSON of one, as in toJson(value: Mark) → String; for anything else, take another name
+
+== or for an Option of it
+type Mark ← ⟨n: I64⟩
+  toJson(m: Option Mark) → String ← "1"
+-- 2:3: toJson below Mark gives the JSON of one, as in toJson(value: Mark) → String; for anything else, take another name
+
 == other parameters
 type Mark ← ⟨n: I64⟩
-toJson(m: Mark, deep: Bool) → String ← "1"
--- 2:1: toJson takes one value and gives its JSON, as in toJson(m: Money) → String; for anything else, take another name
+  toJson(m: Mark, deep: Bool) → String ← "1"
+-- 2:3: toJson below Mark gives the JSON of one, as in toJson(value: Mark) → String; for anything else, take another name
 
 == another result
 type Mark ← ⟨n: I64⟩
-toJson(m: Mark) → I64 ← 1
--- 2:1: toJson takes one value and gives its JSON, as in toJson(m: Money) → String; for anything else, take another name
+  toJson(m: Mark) → I64 ← 1
+-- 2:3: toJson below Mark gives the JSON of one, as in toJson(value: Mark) → String; for anything else, take another name
 
 == a fromJson without a Result
 type Mark ← ⟨n: I64⟩
-fromJson(text: String) → Mark ← ⟨n: 1⟩
--- 2:1: fromJson takes a text and gives a value or an error, as in fromJson(text: String) → Result Money String; for anything else, take another name
+  fromJson(text: String) → Mark ← ⟨n: 1⟩
+-- 2:3: fromJson below Mark takes a text and gives one or an error, as in fromJson(text: String) → Result Mark String; for anything else, take another name
 
 == for only some values of a type
 type Box a ← ⟨inside: a⟩
-toJson(b: Box I64) → String ← "1"
--- 2:1: toJson is for every Box, so its type is Box a here; for only some of them, take another name
+  toJson(b: Box I64) → String ← "1"
+-- 2:3: toJson is for every Box, so its type is Box a here; for only some of them, take another name
 
 == the same parameter twice
 type Two a b ← ⟨one: a, two: b⟩
-toJson(b: Two a a) → String ← "1"
--- 2:1: toJson is for every Two, so its type is Two a b here; for only some of them, take another name
+  toJson(b: Two a a) → String ← "1"
+-- 2:3: toJson is for every Two, so its type is Two a b here; for only some of them, take another name
 
 == a fromJson for a type with parameters
 type Box a ← ⟨inside: a⟩
-fromJson(text: String) → Result (Box a) String ← Err("")
--- 2:1: fromJson for a type with parameters, such as Box, is not built yet; take another name
+  fromJson(text: String) → Result (Box a) String ← Err("")
+-- 2:3: fromJson for a type with parameters, such as Box, is not built yet; take another name
 
 == reading a type with parameters and an own toJson
 type Box a ← ⟨inside: a⟩
-toJson(b: Box a) → String ← "1"
+  toJson(b: Box a) → String ← "1"
 f(text: String) → Result (Box I64) JsonError ← (Box I64).fromJson(text)
 g(b: Box (I64 → I64)) → String ← toJson(b)
--- 3:48: fromJson does not work for Box I64: Box I64 has a toJson of its own, so reading it needs a fromJson beside the type too, and that is not built yet for types with parameters
+-- 3:48: fromJson does not work for Box I64: Box I64 has a toJson of its own, so reading it needs a fromJson below the type too, and that is not built yet for types with parameters
 
 == with effects
 use std.fs (readText)
 type Mark ← ⟨n: I64⟩
-toJson(m: Mark) → String
-  uses fs.read
-  ← getOr(readText("a"), "1")
--- 4:8: toJson is called wherever JSON is made or read, so it has no effects; take another name
+  toJson(m: Mark) → String
+    uses fs.read
+    ← getOr(readText("a"), "1")
+-- 4:10: toJson is called wherever JSON is made or read, so it has no effects; take another name
 
 == with an effect that the signature forgets
 use std.fs (readText)
 type Mark ← ⟨n: I64⟩
-toJson(m: Mark) → String ← getOr(readText("a"), "1")
--- 3:34: fs.readText uses fs.read, so toJson does too; its signature needs 'uses fs.read'
+  toJson(m: Mark) → String ← getOr(readText("a"), "1")
+-- 3:36: fs.readText uses fs.read, so toJson does too; its signature needs 'uses fs.read'
 
 == with requires
 type Mark ← ⟨n: I64⟩
-toJson(m: Mark) → String
-  requires m.n > 0
-  ← "1"
--- 3:16: toJson is called wherever JSON is made or read, where nobody sees what it requires; take another name
+  toJson(m: Mark) → String
+    requires m.n > 0
+    ← "1"
+-- 3:18: toJson is called wherever JSON is made or read, where nobody sees what it requires; take another name
 
 == only one of the two
 type Mark ← ⟨n: I64⟩
+  fromJson(text: String) → Result Mark String ← Ok(⟨n: 1⟩)
 type Row ← ⟨mark: Option Mark⟩
-fromJson(text: String) → Result Mark String ← Ok(⟨n: 1⟩)
 f(r: Row) → String ← toJson(r)
 g(text: String) → Result Row JsonError ← Row.fromJson(text)
--- 4:22: toJson does not work for Row: Mark has a fromJson of its own, so writing it needs a toJson beside the type too: toJson(value: Mark) → String
+-- 4:22: toJson does not work for Row: Mark has a fromJson of its own, so writing it needs a toJson below the type too: toJson(value: Mark) → String
 
 == what a toJson asks of the parts
 type Box a ← ⟨inside: a⟩
+  toJson(b: Box a) → String
+    where toJson(a) → String, Key a
+    ← toJson(Set.from([b.inside]))
 type Bag a ← ⟨items: Array a⟩
-toJson(b: Box a) → String
-  where toJson(a) → String, Key a
-  ← toJson(Set.from([b.inside]))
 f(b: Box (I64 → I64)) → String ← toJson([b])
 g(b: Box F64) → String ← toJson([b])
 h(b: Box a) → String ← toJson([b])
@@ -124,24 +130,24 @@ i(b: Box I64) → String ← toJson([b])
 
 == a fromJson that calls itself
 type Mark ← ⟨n: I64⟩
-fromJson(text: String) → Result Mark JsonError ←
-  mark ← Mark.fromJson(text)?
-  if mark.n < 0 then Ok(⟨n: 0⟩) else Ok(mark)
--- 3:10: this is the function itself, so it would never end; read a type that looks like the JSON, and turn that into Mark
+  fromJson(text: String) → Result Mark JsonError ←
+    mark ← Mark.fromJson(text)?
+    if mark.n < 0 then Ok(⟨n: 0⟩) else Ok(mark)
+-- 3:12: this is the function itself, so it would never end; read a type that looks like the JSON, and turn that into Mark
 
 == a type that contains itself, and a single case around an Option
 type Tree ← ⟨name: String, kids: Array Tree⟩
+  toJson(t: Tree) → String ← toJson((t.name, t.kids))
+  fromJson(text: String) → Result Tree JsonError ←
+    (name, kids) ← ((String, Array Tree)).fromJson(text)?
+    Ok(⟨name, kids⟩)
 type Maybe ← Maybe(Option I64)
-toJson(t: Tree) → String ← toJson((t.name, t.kids))
-fromJson(text: String) → Result Tree JsonError ←
-  (name, kids) ← ((String, Array Tree)).fromJson(text)?
-  Ok(⟨name, kids⟩)
 f(t: Tree) → String ← toJson(Some(t))
 -- good
 
 == an own look around an Option
 type Maybe ← Maybe(Option I64)
-toJson(m: Maybe) → String ← "1"
+  toJson(m: Maybe) → String ← "1"
 f(m: Option Maybe) → String ← toJson(m)
 -- good
 
@@ -159,5 +165,5 @@ use self.side (Mark)
 pub type Row ← ⟨mark: Mark⟩
 === side.tes
 pub type Mark ← ⟨n: I64⟩
-toJson(m: Mark) → String ← "1"
--- 2:42: fromJson does not work for Row: Mark has a toJson of its own, so reading it needs a fromJson beside the type too: fromJson(text: String) → Result Mark String
+  toJson(m: Mark) → String ← "1"
+-- 2:42: fromJson does not work for Row: Mark has a toJson of its own, so reading it needs a fromJson below the type too: fromJson(text: String) → Result Mark String

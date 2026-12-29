@@ -1,0 +1,20 @@
+# Functions below the types of other files (bn-11i): with the module, the type by name, and through another file.
+use self.below_between
+use self.below_money (Token)
+use self.below_money
+
+test "of a type that comes along in a value"
+  assert map(below_between.rows, total) = [3, 6] ∧ cents(below_between.rows[1].price) = 2
+  assert map(below_money.prices, cents) = [1, 2] ∧ below_money.hidden(below_money.prices[0]) = 2
+
+test "with the full name"
+  assert below_money.Money.cents(below_money.Money.ofCents(5)) = 5 ∧ Token.first() ≠ next(Token.first()) ∧ isFirst(Token.first())
+
+test "JSON, without pub"
+  assert toJson(below_between.rows) = "[{\"price\":1,\"count\":3},{\"price\":2,\"count\":3}]" ∧ toJson(below_money.prices[0]) = "1"
+  assert map(below_money.Money.fromJson("8"), cents) = Ok(8)
+
+test "a match on what is opaque"
+  assert (match below_money.prices[0]
+    one if cents(one) = 2 → 1
+    _ → 2) = 2

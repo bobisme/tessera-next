@@ -3,10 +3,9 @@ pub use self.base (Money, twice, Level)
 
 pub type Item ← ⟨name: String, price: Money, level: Level⟩
 pub type Failure ← TooBig | Odd(I64)
-
-toJson(why: Failure) → String ← match why
-  TooBig → "\"failed\""
-  Odd(n) → toJson(("odd", n))
+  toJson(why: Failure) → String ← match why
+    TooBig → "\"failed\""
+    Odd(n) → toJson(("odd", n))
 
 pub item(name: String, cents: I64) → Item ← ⟨name, price: ⟨cents⟩, level: if base.isBig(cents) then High else Low⟩
 pub start ← base.first([1, 2, 3], base.twice(1))

@@ -1,0 +1,17 @@
+type Inside ← ⟨cents: I64⟩
+
+pub opaque type Money ← Cents(Inside)
+  pub cents(Cents(inside): Money) → I64 ← inside.cents
+  pub ofCents(n: I64) → Money ← Cents(⟨cents: n⟩)
+  secret(m: Money) → I64 ← cents(m) + 1
+  length(m: Money) → I64 ← 99
+  toJson(m: Money) → String ← toJson(cents(m))
+  fromJson(text: String) → Result Money JsonError ← Ok(Money.ofCents(I64.fromJson(text)?))
+
+pub opaque type Token ← ⟨n: I64 ← 4⟩
+  pub first() → Token ← ⟨..⟩
+  pub next(t: Token) → Token ← ⟨n: t.n + 1⟩
+  pub isFirst(t: Token) → Bool ← t = Token.first()
+
+pub prices ← [Money.ofCents(1), Money.ofCents(2)]
+pub hidden(m: Money) → I64 ← secret(m)

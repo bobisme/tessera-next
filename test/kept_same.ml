@@ -122,7 +122,7 @@ let new_line text =
 (* A function without pub gets the name toJson, or another one with this name comes. *)
 let to_json text =
   if chance 2 then replaced "asJson\\|markText" "toJson" text
-  else own_json text
+  else below_type text
 
 let effect_ text =
   if chance 2 then replaced "\n  uses fs.read" "" text
@@ -243,6 +243,11 @@ let one_change =
     ("fromJson without pub", "side", "markFrom", "fromJson", "side main", false);
     ("what a toJson says", "middle", "\"\\\\\"failed", "\"\\\\\"broken", "middle", true);
     ("a toJson less", "middle", "toJson(why", "asJson(why", "middle far main", true);
+    ("one more below a type, without pub", "side", "  size(coin", "  more(coin: Coin) → I64 ← 1\n  size(coin", "side", true);
+    ("one more below a type, with pub", "side", "  size(coin", "  pub more(coin: Coin) → I64 ← 1\n  size(coin", "side main", true);
+    ("one less, also through others", "base", "pub euros(", "euros(", "base side middle far main", false);
+    ("one less, that another file calls", "side", "  pub next(one: Mark) → Mark ← ⟨n: one.n .*\npub mark", "pub mark", "side main", false);
+    ("a type becomes opaque", "side", "pub type Kind", "pub opaque type Kind", "side main", false);
     ("a signature that another file hands on", "base", "twice(n: I64) → I64 ← n × 2", "twice(n: F64) → F64 ← n × 2.0", "base side middle far main", false);
     ("the type of a constant", "base", "→ Array I64 ← \\[\\]", "→ Array String ← []", "base side middle far main", false);
     (* middle.never then calls first(xs, 0 - 1), although nothing has changed in middle. *)
@@ -260,6 +265,21 @@ let changed_once source (name, file, old, new_, wanted, good) =
   let anew = List.filter (fun name -> List.mem name anew) [ "base"; "side"; "middle"; "far"; "main" ] in
   if String.concat " " anew <> wanted then complain after name ("these are checked anew: " ^ String.concat " " anew ^ ", but it should be: " ^ wanted);
   if is_good (compare_one name after) <> good then complain after name (if good then "this has no mistake" else "this has a mistake")
+
+(* What is said about a file has to name this file, and not the one where the same text stood before. *)
+let swapped one two source =
+  let text name = List.find_map (fun (path, text) -> if base path = name then Some text else None) source.files in
+  match (text one, text two) with
+  | Some first, Some second -> Some { source with files = List.map (fun (path, text) -> (path, if base path = one then second else if base path = two then first else text)) source.files }
+  | _ -> None
+
+(* The same texts at another place, each time and not only when the random changes come to it. *)
+let placed_otherwise source =
+  let one (name, change) =
+    ignore (guarded (fun () -> said ~keep:0 source));
+    match change source with Some other -> ignore (compare_one name other) | None -> complain source name "this program has nothing to change"
+  in
+  List.iter one [ ("another folder, once", moved); ("another name for a file, once", renamed); ("two files exchanged, once", swapped "base" "middle") ]
 
 (* Each kept file gets the content of another one of its kind. *)
 let misplaced source =
@@ -333,7 +353,7 @@ let () =
     | pid -> pid
   in
   let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once programs.(0) change) one_change in
-  let others () = other_compiler programs.(0); misplaced programs.(0); cleaned () in
+  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); cleaned () in
   let fixed = List.mapi (fun i work -> beside (i + 1) work) [ changed_once 0; changed_once 1; others ] in
   Random.init seed;
   with_folder @@ fun () ->

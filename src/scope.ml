@@ -25,7 +25,7 @@ type names = {
   hidden : (string, unit) Hashtbl.t; (* "type Row": without pub. Programs do not see it in the library, nor other files in a file *)
 }
 
-(* What one file sees. All files of a program share the tables up to `closed`. *)
+(* What one file sees. All files of a program share the tables up to `closed`, `below` and `below_names`. *)
 and world = {
   table : Types.table;
   library : names;
@@ -38,8 +38,9 @@ and world = {
   files : (string, world) Hashtbl.t; (* those that this file uses as a module *)
   used : (string, unit) Hashtbl.t; (* modules of the library: fs *)
   imports : (string, string) Hashtbl.t; (* "type Exit" is cli.Exit, "function readText" is fs.readText; also "case ..." *)
-  json : (string, signature) Hashtbl.t; (* "toJson side/Mark": the functions toJson and fromJson of this file and of those that it uses, also
-                                           through others and however they are imported *)
+  below : (string, signature * bool) Hashtbl.t; (* side/Mark.name: the functions below the types of all files so far, and whether others may call them *)
+  below_names : (string, string) Hashtbl.t; (* the same by their names: for `name` all types that have one *)
+  reaches : (string, unit) Hashtbl.t; (* this file and those that it uses, also through others: a value of their types can come here *)
   helpers : bool; (* for tests of the library itself: nothing is hidden *)
 }
 
@@ -116,7 +117,11 @@ let has names what name =
 let is_pub names what name = has names what name && not (Hashtbl.mem names.hidden (what ^ " " ^ name))
 
 let need_pub other pos what name =
-  if not (has other.program what name) then error pos "there is no %s %s in %s.tes" what name other.file
+  if not (has other.program what name) then
+    let is_below key = fst (split_file key) = other.file in
+    let types = if what <> "value" then [] else List.sort compare (List.filter is_below (Hashtbl.find_all other.below_names name)) in
+    if types = [] then error pos "there is no %s %s in %s.tes" what name other.file
+    else error pos "%s stands below a type in %s.tes; with its full name it is %s" name other.file (String.concat " or " (List.map (fun key -> Printf.sprintf "%s.%s.%s" other.file (plain key) name) types))
   else if not (is_pub other.program what name) then error pos "%s has no pub in %s.tes, so other files cannot use it" name other.file
 
 (* The file and the name in it, for report.Row after `use self.report`. *)
@@ -148,9 +153,15 @@ let imported world ~library what name = if library then None else Hashtbl.find_o
 
 (* ---- cases and types ---- *)
 
+(* An opaque type of another file: this one does not see what is in it. *)
+let is_foreign world key = is_opaque world.table key && fst (split_file key) <> world.file
+let opaque_words key = Printf.sprintf "%s is opaque: only %s.tes knows what is in it" (plain key) (fst (split_file key))
+let no_record env ty = match look ty with Con (key, _) when is_foreign env.world key -> opaque_words key | _ -> show ty ^ " is no record"
+
 let rec find_case env pos name =
   match of_file env.world name with
   | Some (other, name) ->
+      (match Hashtbl.find_opt other.program.cases name with Some case when is_foreign env.world case.type_name -> error pos "%s" (opaque_words case.type_name) | _ -> ());
       need_pub other pos "case" name;
       Hashtbl.find other.program.cases name
   | None -> own_case env pos name
@@ -165,6 +176,9 @@ and own_case env pos name =
   with
   | Some case, _ | None, Some case -> case
   | None, None ->
+      (* Of an opaque type that is imported by name. *)
+      let has_it _ key found = match (Hashtbl.find env.world.table key).shape with Cases all when is_foreign env.world key && List.mem_assoc name all -> key :: found | _ -> found in
+      List.iter (fun key -> error pos "%s" (opaque_words key)) (List.sort compare (Hashtbl.fold has_it env.world.program.types []));
       let ends full _ found = if split_name full |> fun (m, own) -> m <> "" && own = name && not (Hashtbl.mem env.world.library.hidden ("case " ^ full)) then full :: found else found in
       let others = List.sort compare (Hashtbl.fold ends env.world.library.cases []) in
       error pos "there is no case %s%s" name (instead (others @ elsewhere env.world "case" name))
@@ -172,6 +186,7 @@ and own_case env pos name =
 (* What this side may know of a type: programs do not see the fields of a record of the library. *)
 let seen_shape env name parts =
   match shape env.world.table name parts with
+  | _ when is_foreign env.world name -> Basic
   | Types.Record _ when (not env.in_library) && (not env.world.helpers) && Hashtbl.mem env.world.library.types name -> Basic
   | shape -> shape
 
@@ -179,11 +194,11 @@ let seen_shape env name parts =
 let is_readable name = name = "date.Date"
 
 let grows env name =
-  (not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ])
+  is_foreign env.world name || ((not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ]))
 
 let cover env = Cover.check ~grows:(grows env) ~name:(written env.world) env.world.table
 
-let cover_impossible env = Impossible.check ~grows:(grows env) ~name:(written env.world) env.world.table
+let cover_impossible env = Impossible.check ~grows:(grows env) ~is_foreign:(is_foreign env.world) ~name:(written env.world) env.world.table
 
 (* The types that a record without a hint can have: those that this file can name. *)
 let seen_types env =
@@ -204,6 +219,15 @@ let short ~file id =
   | "", _ -> ( match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id)
   | own, name -> if own = file then name else own ^ "." ^ name
 
+(* The types that have a function of this name below them which this file may call. *)
+let types_with_own env name =
+  let is_there key = Hashtbl.mem env.world.reaches (fst (split_file key)) && snd (Hashtbl.find env.world.below (below_id key name)) || fst (split_file key) = env.world.file in
+  if env.in_library then [] else List.sort compare (List.filter is_there (Hashtbl.find_all env.world.below_names name))
+
+(* Is this type its first argument? Then cents(price) is enough, else it needs the full name: Money.ofCents(250). *)
+let is_about key (f : signature) = match List.map look f.ptypes with Con (first, _) :: _ -> first = key | _ -> false
+let type_name env key = written env.world "type" key (plain key)
+
 (* The place where a name was written matters for texts such as "did you mean". *)
 let types_with env name =
   Hashtbl.fold
@@ -212,7 +236,8 @@ let types_with env name =
       if i > 0 && full.[i] = '.' && String.ends_with ~suffix:name full && is_upper_name (String.sub full 0 i) && library_function env full <> None then
         String.sub full 0 i :: found
       else found)
-    env.world.library.functions []
+    env.world.library.functions
+    (List.filter_map (fun key -> if is_about key (fst (Hashtbl.find env.world.below (below_id key name))) then Some (type_name env key) else None) (types_with_own env name))
   |> List.sort compare
 
 (* The function of this file, or that `use self.report (total)` brought here. *)
@@ -221,7 +246,14 @@ let own_function env name = if env.in_library then None else Hashtbl.find_opt en
 let in_library_too env name = library_function env ("." ^ name) <> None || types_with env name <> []
 
 let of_library env name first =
-  let of_type = match look first with Con (head, _) -> library_function env (head ^ "." ^ name) | _ -> None in
+  let of_type =
+    match look first with
+    | Con (key, _) when List.mem key (types_with_own env name) ->
+        let f, _ = Hashtbl.find env.world.below (below_id key name) in
+        if is_about key f then Some f else None
+    | Con (head, _) -> library_function env (head ^ "." ^ name)
+    | _ -> None
+  in
   if of_type = None then library_function env ("." ^ name) else of_type
 
 (* The function that `use std.fs (readText)` brought here. *)

@@ -9,9 +9,16 @@ pub above(n: I64) → I64
   requires lowest ≤ n
   ← n
 pub type Mark ← ⟨n: I64⟩
+  markText(one: Mark) → String ← f"mark {one.n}"
+  markFrom(text: String) → Result Mark String ← Err(text)
+  pub next(one: Mark) → Mark ← ⟨n: one.n + 1⟩
 pub mark: Mark ← ⟨n: 1⟩
-markText(one: Mark) → String ← f"mark {one.n}"
-markFrom(text: String) → Result Mark String ← Err(text)
+pub opaque type Coin ← Cents(I64) | NoCoin
+  pub half(coin: Coin) → Coin ← match coin
+    Cents(n) → Cents(n // 2)
+    NoCoin → NoCoin
+  size(coin: Coin) → I64 ← 1
+pub coins: Array Coin ← [Cents(8), NoCoin]
 type Own ← ⟨a: I64, b: String⟩
 own(n: I64) → Own ← ⟨a: n, b: "x"⟩
 

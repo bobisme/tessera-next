@@ -37,7 +37,7 @@ functions back (0.3 s of its time), since Core is made of the whole program.
 - The key is a digest of the compiler, the path, the text, and what the files that it uses *offer*, also through others. So nothing is ever out
   of date, and workspaces share results. What a file offers has columns but no lines: a line more at its top changes nothing for others.
 - Offered is all in front of the ← of a function, and everything of types and constants. Functions without `pub` do not count, with two
-  exceptions: `toJson` and `fromJson` (`own_json` in `declarations.ml` looks at it), and all of them if a constant of the file has no type, since it gets that of its value.
+  exceptions: `toJson` and `fromJson` below a type (`own_json` in `declarations.ml` looks at it), and all of them if a constant of the file has no type, since it gets that of its value.
 - Effects are worked out anew each time, from the facts. **Promises look into the bodies of functions in other files**, so the facts say into
   which files, and with which text. If one of them has changed, the promises of this file are looked at again.
 - Only files without a mistake are kept, also if others have some. A program below 100 KB keeps nothing,

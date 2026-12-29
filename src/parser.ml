@@ -610,16 +610,20 @@ and signature p =
 
 (* ---- definitions ---- *)
 
-let left_out = [ "opaque"; "group"; "replaced"; "deprecated" ]
+let left_out = [ "group"; "replaced"; "deprecated" ]
 
 (* Only the library defines names with a module in front. *)
 let own_upper p what = if p.library then upper_of_module p what else upper p what
 
-let type_definition p ~pub at =
+let type_definition ?(opaque = false) p ~pub at =
   let name = own_upper p "the name of a type" in
   let rec go params = match peek p with LOWER a -> advance p; go (a :: params) | _ -> List.rev params in
   let params = go [] in
   expect p "←";
+  let alias () =
+    if opaque then error at "a second name hides nothing; give the type a case of its own, as in pub opaque type %s ← %s(…)" name name;
+    Alias { name; params; target = typ p; pub; pos = at }
+  in
   if is p "⟨" then
     let defaults = ref [] in
     let field () =
@@ -630,15 +634,15 @@ let type_definition p ~pub at =
       (field, ty)
     in
     let fields = brackets p "⟩" field in
-    RecordType { name; params; fields; defaults = List.rev !defaults; pub; pos = at }
+    RecordType { name; params; fields; defaults = List.rev !defaults; opaque; pub; pos = at }
   else
     (* Open as "open" *)
     let at_word () = (next p).token = LOWER "as" && not (List.mem "as" params) in
     match (peek p, (next p).token) with
-    | LOWER _, _ when not p.library -> Alias { name; params; target = typ p; pub; pos = at }
+    | LOWER _, _ when not p.library -> alias ()
     (* Result (a, b) String is a type, Circle(I64) a case. So is what has the name of its type, or another case behind it. *)
-    | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> Alias { name; params; target = typ p; pub; pos = at }
-    | UPPER _, (UPPER _ | LOWER _ | SIGN "→" | END) | SIGN "(", _ when not (at_word ()) -> Alias { name; params; target = typ p; pub; pos = at }
+    | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> alias ()
+    | UPPER _, (UPPER _ | LOWER _ | SIGN "→" | END) | SIGN "(", _ when not (at_word ()) -> alias ()
     | _ ->
         (* The sign between the cases, as soon as there was one. *)
         let sign = ref (if accept p "|" then Some "|" else None) in
@@ -666,12 +670,13 @@ let type_definition p ~pub at =
         let rec go cases =
           let cpos = pos p in
           let case = own_upper p "the name of a case" in
-          let parts = if is p "(" then brackets p ")" (fun () -> typ p) else [] in
+          (* On the next line it begins something that stands below the type. *)
+          let parts = if is p "(" && not (raw p).first then brackets p ")" (fun () -> typ p) else [] in
           let cases = { case; parts; word = word parts; cpos } :: cases in
           if another () then go cases else List.rev cases
         in
         let cases = go [] in
-        CaseType { name; params; cases; ordered = !sign = Some "<"; pub; pos = at }
+        CaseType { name; params; cases; ordered = !sign = Some "<"; opaque; pub; pos = at }
 
 let rec commas p read =
   let one = read () in
@@ -774,8 +779,10 @@ let test p at =
   | TEXT name ->
       advance p;
       BlockTest { name; body = below p "assert" (fun () -> statement p); pos = at }
-  | LOWER name ->
-      advance p;
+  | LOWER _ | UPPER _ ->
+      (* cents, or Money.cents *)
+      let owner = match peek p with UPPER owner -> advance p; expect p "."; owner ^ "." | _ -> "" in
+      let name = owner ^ lower p "the name of a function" in
       let row () =
         let rpos = pos p in
         let label = match peek p with TEXT label -> advance p; label | _ -> fail p "the name of a row, such as \"empty\"" in
@@ -828,13 +835,19 @@ let use p ~pub at =
 let rec definition ?(pub = false) p =
   let at = pos p in
   match (peek p, (next p).token) with
-  | LOWER ("pub" | "test" | "property"), (LOWER _ | TEXT _) when pub ->
+  | LOWER ("pub" | "test" | "property"), (LOWER _ | UPPER _ | TEXT _) when pub ->
       error at "pub stands once, in front of a function, a type, a constant or use"
   | LOWER "pub", _ -> advance p; definition ~pub:true p
   | LOWER "use", LOWER _ -> advance p; use p ~pub at
   | LOWER "type", UPPER _ -> advance p; type_definition p ~pub at
   | LOWER "type", LOWER _ when p.library -> advance p; type_definition p ~pub at
-  | LOWER "test", (LOWER _ | TEXT _) -> advance p; test p at
+  | LOWER "opaque", LOWER "type" ->
+      if not pub then error at "opaque hides from other files what is in a type, so pub stands in front of it: pub opaque type";
+      advance p;
+      let at = pos p in
+      advance p;
+      type_definition ~opaque:true p ~pub at
+  | LOWER "test", (LOWER _ | UPPER _ | TEXT _) -> advance p; test p at
   | LOWER "property", TEXT _ -> advance p; property p at
   | LOWER word, (LOWER _ | UPPER _) when List.mem word left_out -> error at "'%s' is not built yet" word
   | LOWER name, SIGN "(" -> advance p; func p ~pub at name
@@ -862,6 +875,18 @@ and func p ~pub at name =
   expect p "←";
   Function { name; params; result; where; uses; promises; body = block p; pub; pos = at }
 
+(* What stands below the type `owner`. Its functions become definitions like all others, with the name of the type in front. *)
+let rec below_type ?(pub = false) p owner =
+  let at = pos p in
+  match (peek p, (next p).token) with
+  | LOWER "pub", _ when not pub -> advance p; below_type ~pub:true p owner
+  | LOWER ("requires" | "where" as word), _ when (next p).token <> SIGN "(" -> error at "'%s' below a type is not built yet" word
+  | LOWER name, SIGN "(" when name <> "_" -> advance p; func p ~pub at (owner ^ "." ^ name)
+  | LOWER _, _ -> error at "only functions stand below a type; every other definition starts in the first column"
+  | FORMAT _, _ -> error at "how a type looks in a text is not built yet; write a function such as shown(value: %s) → String" owner
+  | (UPPER _ | INT _ | SIGN ("(" | "⟨" | "-")), _ -> error at "operators, 0 and 1 below a type are not built yet; write a function such as add(a: %s, b: %s) → %s" owner owner owner
+  | _ -> fail p "a function of this type"
+
 (* The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
 let used_modules tokens =
   let token i = if i < Array.length tokens then tokens.(i).token else END in
@@ -876,17 +901,29 @@ let used_modules tokens =
 let parts ?(library = false) file text =
   let tokens = Lexer.read file text in
   let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; arrow = 0; library; modules = (if library then modules else used_modules tokens) } in
-  let rec go found =
-    if (raw p).token = END then List.rev found
-    else if (raw p).at.col > 1 && (raw p).token = LOWER "requires" then error (pos p) "'requires' below a type is not built yet"
-    else if (raw p).at.col > 1 then error (pos p) "a definition starts in the first column"
+  (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
+  let rec go (owner : [ `Type of string * int | `Second of string | `None ]) found =
+    let { token; at; _ } = raw p in
+    if token = END then List.rev found
     else
       let from = p.i in
-      let one = within p 1 from (fun () -> definition p) in
+      let one, owner =
+        match owner with
+        | _ when at.col = 1 -> (
+            let one = within p 1 from (fun () -> definition p) in
+            match one with
+            | (RecordType { name; _ } | CaseType { name; _ }) when not library -> (one, `Type (name, 0))
+            | Alias { name; _ } -> (one, `Second name)
+            | _ -> (one, `None))
+        | `Type (_, column) when column > 0 && column <> at.col -> error at "all that stands below a type starts in the same column"
+        | `Type (name, _) -> (within p at.col from (fun () -> below_type p name), `Type (name, at.col))
+        | `Second name -> error at "%s is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type %s ← %s(…)" name name name
+        | `None -> error at "a definition starts in the first column"
+      in
       if not ((raw p).token = END || (raw p).first) then fail p "the end of the line";
       let until = match one with Function _ -> p.arrow | _ -> p.i in
-      go ((one, Array.sub tokens from (until - from)) :: found)
+      go owner ((one, Array.sub tokens from (until - from)) :: found)
   in
-  go []
+  go `None []
 
 let program ?library file text = List.map fst (parts ?library file text)

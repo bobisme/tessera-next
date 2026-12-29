@@ -648,9 +648,13 @@ pub opaque type Money ← Cents(I64)
   The other side of an operator may have another type, as in `× (k: I64)`; `3 × price` needs a line of its own.
 - For a record, name the two sides: `(a: Goods) + (b: Goods) ← ⟨pieces: a.pieces + b.pieces, cents: a.cents + b.cents⟩`.
 - Arrays work item by item: `prices × 2`.
-- `cents(price)` and `Money.cents(price)` are the same call. `Money.ofCents(250)` needs the full name.
+- `cents(price)` and `Money.cents(price)` are the same call. `Money.ofCents(250)` needs the full name, since its first argument is no `Money`.
+  Two types can have a function of the same name: the type of the first argument says which one is meant. If it is not known there, write the full name.
+  A call means one function or is refused: what stands in the first column or behind `use` cannot have this name if it takes such a value too, also a constant that holds a function. `min`, `max`, `compare`, `descending` and `debug` take every type, so no function that takes a value of its type first is called so.
+- Another file calls `cents(price)` for any `Money` that it has, without a `use` for it, if `cents` is `pub`. The full name needs the type: `Money.cents` or `report.Money.cents`.
+- What stands below a type is further in, all in the same column. Rows for a test: `test Money.cents`. Below a second name, as in `type Names ← Array String`, nothing can stand.
 - Amounts, units and identifiers that must not be mixed up deserve such a type.
-- `pub type` offers a type with its fields and cases. `opaque` hides the inside from other files: the case `Cents` here, or the fields of `pub opaque type Token ← ⟨...⟩`. An opaque type says what its
+- `pub type` offers a type with its fields and cases. `opaque` hides the inside from other files: the case `Cents` here, or the fields of `pub opaque type Token ← ⟨...⟩`. `=` and `f"{price}"` work there all the same, JSON only with a `toJson` below the type. A property there cannot draw one; it draws what `ofCents` takes. An opaque type says what its
   parameters need: `pub opaque type Index k ← Parts(Dict k I64)` with `where Key k` below it.
 - Rules come first below a type, then operators, then functions. `make` of a type with rules is as public as the type.
 
@@ -867,22 +871,21 @@ Fields that the type does not have are ignored. A missing field gets its default
 name does not go unnoticed. The error names all of them with their places, such as `servers[2].allowdDown: unknown field`.
 Functions, streams, a `Secret` and opaque types without a `toJson` of their own have no JSON.
 
-A type can say itself how it looks as JSON, with functions beside it in the same file:
+A type can say itself how it looks as JSON, with functions below it:
 
 ```tessera
 type Money ← Cents(I64)
+  toJson(Cents(n): Money) → String ← toJson((n, "ct"))
 
-toJson(Cents(n): Money) → String ← toJson((n, "ct"))
-
-fromJson(text: String) → Result Money String ←
-  (n, unit) ← okOr(((I64, String)).fromJson(text), "expected an amount and its unit")?
-  if unit = "ct" then Ok(Cents(n)) else Err(f"{unit} is no unit")
+  fromJson(text: String) → Result Money String ←
+    (n, unit) ← okOr(((I64, String)).fromJson(text), "expected an amount and its unit")?
+    if unit = "ct" then Ok(Cents(n)) else Err(f"{unit} is no unit")
 ```
 
 - They are used wherever a `Money` is written or read, also in other files, without `pub`: `toJson([price])` is `[[250,"ct"]]`, and
   `(Array Money).fromJson(text)` reads that. An error gets its place in front: `[1]: kg is no unit`. For an `Err` of type `JsonError` the places inside count too.
 - The text goes in as it is. If it is no JSON, the program stops; so it does for `null` in a `Some`, since `null` in an `Option` always means `None`.
-- With only one of the two, the other direction is refused. Both take only a type of their file, have no effects and no `requires`. For `Array I64` or
+- With only one of the two, the other direction is refused. Both stand only below the type that they are for, and have no effects and no `requires`. For `Array I64` or
   a type of another file, write a type of your own around it. `toJson(box: Box a) → String` with `where toJson(a) → String` is for every `Box`; reading such a type is not built yet.
 
 CSV *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the

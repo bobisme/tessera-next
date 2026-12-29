@@ -125,14 +125,17 @@ type program = {
   file : string; (* the one that the compiler was given, as in the positions *)
 }
 
+(* Below a type of the program can stand a function with any name, which means nothing here. *)
+let of_library functions id = match Hashtbl.find_opt functions id with Some (f : func) -> f.at.file = "library" | None -> false
+
 (* A type of the library whose text is not that of its parts has a function for it: WordError.shown. *)
 let own_text program ty =
   match look ty with
-  | Con (name, []) when Hashtbl.mem program.functions (name ^ ".shown") -> Some (name ^ ".shown")
+  | Con (name, []) when of_library program.functions (name ^ ".shown") -> Some (name ^ ".shown")
   | _ -> None
 
 (* The same for its random values: a Date has to be a day that exists. *)
 let own_random program ty =
   match look ty with
-  | Con (name, []) when Hashtbl.mem program.functions (name ^ ".random") -> Some (name ^ ".random")
+  | Con (name, []) when of_library program.functions (name ^ ".random") -> Some (name ^ ".random")
   | _ -> None

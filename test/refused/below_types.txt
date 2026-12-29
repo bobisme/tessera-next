@@ -1,0 +1,425 @@
+== what is not built yet
+type Money ← Cents(I64)
+  requires 0 ≤ 1
+-- 2:3: 'requires' below a type is not built yet
+
+== where
+type Index k ← Parts(Dict k I64)
+  where Key k
+-- 2:3: 'where' below a type is not built yet
+
+== an operator
+type Money ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+-- 2:3: operators, 0 and 1 below a type are not built yet; write a function such as add(a: Money, b: Money) → Money
+
+== an operator of a record, behind functions
+type Goods ← ⟨pieces: I64⟩
+  pieces(g: Goods) → I64 ← g.pieces
+  (a: Goods) + (b: Goods) ← ⟨pieces: a.pieces + b.pieces⟩
+-- 3:3: operators, 0 and 1 below a type are not built yet; write a function such as add(a: Goods, b: Goods) → Goods
+
+== behind a case that holds nothing
+type Side ← Left | Right
+  (a: Side) < (b: Side) ← true
+-- 2:3: operators, 0 and 1 below a type are not built yet; write a function such as add(a: Side, b: Side) → Side
+
+== zero
+type Money ← Cents(I64)
+  0 ← Cents(0)
+-- 2:3: operators, 0 and 1 below a type are not built yet; write a function such as add(a: Money, b: Money) → Money
+
+== the look in a text
+type Money ← Cents(I64)
+  f"{Cents(n)}" ← f"{n} ct"
+-- 2:3: how a type looks in a text is not built yet; write a function such as shown(value: Money) → String
+
+== a constant
+type Money ← Cents(I64)
+  zero: Money ← Cents(0)
+-- 2:3: only functions stand below a type; every other definition starts in the first column
+
+== a type
+type Money ← Cents(I64)
+  type Row ← ⟨n: I64⟩
+-- 2:3: only functions stand below a type; every other definition starts in the first column
+
+== below a second name
+type Names ← Array String
+  first(n: Names) → I64 ← 1
+-- 2:3: Names is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type Names ← Names(…)
+
+== below a function
+f(n: I64) → I64 ← n
+  g(n: I64) → I64 ← n
+-- 2:3: a definition starts in the first column
+
+== in another column
+type Money ← Cents(I64)
+  cents(Cents(n): Money) → I64 ← n
+    more(Cents(n): Money) → I64 ← n
+-- 3:5: all that stands below a type starts in the same column
+
+== opaque without pub
+opaque type Money ← Cents(I64)
+-- 1:1: opaque hides from other files what is in a type, so pub stands in front of it: pub opaque type
+
+== an opaque second name
+pub opaque type Names ← Array String
+-- 1:12: a second name hides nothing; give the type a case of its own, as in pub opaque type Names ← Names(…)
+
+== twice
+type Money ← Cents(I64)
+  cents(Cents(n): Money) → I64 ← n
+  cents(m: Money) → I64 ← 1
+-- 3:3: Money.cents is defined twice
+
+== the full name is needed
+type Money ← Cents(I64)
+  ofCents(n: I64) → Money ← Cents(n)
+  zero() → Money ← Cents(0)
+f(n: I64) → Money ← ofCents(n)
+g(n: I64) → Money ← zero()
+h(ns: Array I64) → Array Money ← map(ns, ofCents)
+i(n: I64) → Money ← Money.ofCent(n)
+-- 4:21: ofCents does not take a value of its type first, so it needs its full name: Money.ofCents
+-- 5:21: zero does not take a value of its type first, so it needs its full name: Money.zero
+-- 6:42: ofCents does not take a value of its type first, so it needs its full name: Money.ofCents
+-- 7:21: there is no Money.ofCent
+
+== a value of another type, and one whose type is not known
+type Money ← Cents(I64)
+  cents(Cents(n): Money) → I64 ← n
+f(n: I64) → I64 ← cents(n)
+g(m: Option Money) → I64 ← cents(m)
+h(n: I64) → I64 ←
+  of ← x ↦ cents(x)
+  n
+-- 3:19: there is no cents for I64, only for Money
+-- 4:34: expected Money, got Option Money; take the value out with getOr(…, other) or match
+-- 6:12: cents is there for Money; the type of its first argument is not known here
+
+== two types with a function of the same name
+type Money ← Cents(I64)
+  size(Cents(n): Money) → I64 ← n
+type Box ← ⟨w: I64⟩
+  size(b: Box) → I64 ← b.w
+f(n: I64) → I64 ← size(n)
+-- 5:19: there is no size for I64, only for Box, Money
+
+== without pub, from another file
+use self.money
+use self.money (Money)
+f(m: Money) → I64 ← cents(m)
+g(m: money.Money) → I64 ← Money.cents(m)
+h(m: money.Money) → I64 ← money.Money.cents(m)
+i(m: money.Money) → I64 ← money.cents(m)
+=== money.tes
+pub type Money ← Cents(I64)
+  cents(Cents(n): Money) → I64 ← n
+-- 3:21: Money.cents has no pub in money.tes, so other files cannot use it
+-- 4:27: Money.cents has no pub in money.tes, so other files cannot use it
+-- 5:27: Money.cents has no pub in money.tes, so other files cannot use it
+-- 6:27: cents stands below a type in money.tes; with its full name it is money.Money.cents
+
+== a type without pub in a function with pub
+type Row ← ⟨n: I64⟩
+  pub n(r: Row) → I64 ← r.n
+-- 2:7: Row.n is pub, but the type Row in it is not; write pub in front of that, too
+
+== the words of a type have a parse already
+type State ← Open as "open" | Held as "held"
+  parse(text: String) → Option State ← None
+-- 2:3: State.parse is there already, because the cases of State have words; take another name
+
+== effects
+use std.fs (readText)
+type Page ← ⟨path: String⟩
+  text(p: Page) → String ← getOr(readText(p.path), "")
+-- 3:34: fs.readText uses fs.read, so text does too; its signature needs 'uses fs.read'
+
+== what an opaque type hides
+use self.money
+use self.money (Money, Token)
+f(m: Money) → I64 ← match m
+  Cents(n) → n
+g(m: Money) → I64 ← match m
+  money.Cents(n) → n
+h(t: Token) → I64 ← t.n
+i(n: I64) → Token ← ⟨n⟩
+j(⟨n⟩: Token) → I64 ← n
+k(t: Token) → Token ← ⟨..t, n: 2⟩
+l(m: Money) → String ← toJson([m])
+m(t: String) → Result Token JsonError ← Token.fromJson(t)
+n(m: Money) → I64 ← match m
+  a if a = m → 1
+o(m: Money) → I64 ← match m
+  _ → impossible("there is no money")
+=== money.tes
+type Inside ← ⟨n: I64⟩
+pub opaque type Money ← Cents(I64) | None2(Inside)
+pub opaque type Token ← ⟨n: I64⟩
+-- 4:3: Money is opaque: only money.tes knows what is in it
+-- 6:3: Money is opaque: only money.tes knows what is in it
+-- 7:22: Token is opaque: only money.tes knows what is in it, so .n is not known here; a function is called as n(value)
+-- 8:21: Token is opaque: only money.tes knows what is in it
+-- 9:3: Token is opaque: only money.tes knows what is in it
+-- 10:23: Token is opaque: only money.tes knows what is in it
+-- 11:24: toJson does not work for Array Money: Money is opaque, so its JSON needs a function toJson of its own below the type: toJson(value: Money) → String
+-- 12:41: fromJson does not work for Token: Token is opaque, so its JSON needs a function fromJson of its own below the type: fromJson(text: String) → Result Token String
+-- 13:21: this does not cover every case, such as _
+
+== no record type is found by the fields of an opaque one
+use self.money
+i(n: I64) → I64 ←
+  a ← ⟨n⟩
+  n
+=== money.tes
+pub opaque type Token ← ⟨n: I64⟩
+-- 3:7: no record type has just these fields
+
+== no function to test
+type Money ← Cents(I64)
+test Money.cents
+  "a": Cents(1) ⇒ 1
+-- 3:3: there is no Money.cents
+
+== an ensures that the wrong constant breaks
+type Money ← Cents(I64)
+  half(Cents(n): Money) → I64
+    requires n > 0
+    ← n // 2
+f(n: I64) → I64 ← half(Cents(0)) + Money.half(Cents(-1))
+-- 5:19: half requires n > 0, but n = 0
+-- 5:36: half requires n > 0, but n = -1
+
+== the fields of an opaque record are no advice
+use self.money (Token)
+f(b: Bool, t: Token) → I64 ← match (b, t)
+  (true, _) → 1
+  _ → impossible("b is true")
+=== money.tes
+pub opaque type Token ← ⟨n: I64, open: Bool⟩
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write (false, _)
+
+== found by the type of a value, from a file that is imported only by a name, and from one behind that
+use self.between (rows)
+f(n: I64) → I64 ← total(rows[n]) + cents(rows[n].price)
+=== between.tes
+use self.money
+pub type Row ← ⟨price: money.Money, count: I64⟩
+  pub total(r: Row) → I64 ← cents(r.price) × r.count
+pub rows: Array Row ← [⟨price: money.Money.ofCents(2), count: 3⟩]
+=== money.tes
+pub opaque type Money ← Cents(I64)
+  pub cents(Cents(n): Money) → I64 ← n
+  pub ofCents(n: I64) → Money ← Cents(n)
+-- good
+
+== a function that makes such a value, given one
+type Money ← Cents(I64)
+  ofCents(n: I64) → Money ← Cents(n)
+f(m: Money) → Money ← ofCents(m)
+-- 3:23: ofCents does not take a value of its type first, so it needs its full name: Money.ofCents
+
+== a name of the library that takes every type
+type Size ← Small < Big
+  max(a: Size, b: Size) → Size ← if a = Small then a else b
+  min() → Size ← Small
+-- 2:3: max of the library takes every type, so max(…) could mean either; take another name
+
+== in the first column, too
+type Money ← Cents(I64)
+  size(Cents(n): Money) → I64 ← n
+  cents(Cents(n): Money) → I64 ← n
+  ofCents(n: I64) → Money ← Cents(n)
+size(m: Money) → I64 ← 1000 + cents(m)
+cents(n: I64) → I64 ← n
+ofCents(m: Money) → I64 ← cents(m)
+-- 5:1: size takes a value of type Money, and so does Money.size below that type, so size(…) could mean either; take another name for one of them
+
+== one for every type in the first column, too
+type Money ← Cents(I64)
+  count(Cents(n): Money) → I64 ← n
+count(_: a) → I64 ← 1
+-- 3:1: count takes a value of type Money, and so does Money.count below that type, so count(…) could mean either; take another name for one of them
+
+== the type of a file has no such function
+use self.money
+f(n: I64) → money.Money ← money.Money.ofCents(n)
+=== money.tes
+pub type Money ← Cents(I64)
+-- 2:27: there is no money.Money.ofCents
+
+== a constant that holds a function
+type Money ← Cents(I64)
+  cents(Cents(n): Money) → I64 ← n
+cents: Money → I64 ← _ ↦ 77
+-- 3:1: cents takes a value of type Money, and so does Money.cents below that type, so cents(…) could mean either; take another name for one of them
+
+== one without a type, that gets it from its value
+type Money ← Cents(I64)
+  cents(Cents(n): Money) → I64 ← n
+  other(m: Money) → I64 ← 77
+cents ← Money.other
+-- 4:1: cents takes a value of type Money, and so does Money.cents below that type, so cents(…) could mean either; take another name for one of them
+
+== a constant that holds no function, or one for something else
+type Money ← Cents(I64)
+  cents(Cents(n): Money) → I64 ← n
+  size(m: Money) → I64 ← 1
+cents ← 5
+size: String → I64 ← _ ↦ 2
+f(m: Money) → I64 ← cents(m) + cents + Money.size(m) + size("a")
+-- good
+
+== for a type of another file, with and without pub, and for every type
+use self.money
+size(m: money.Money) → I64 ← 1
+secret(m: money.Money) → I64 ← 1
+count(x: a) → I64 ← 1
+half: money.Money → I64 ← _ ↦ 1
+=== money.tes
+pub type Money ← Cents(I64)
+  pub size(m: Money) → I64 ← 2
+  secret(m: Money) → I64 ← 2
+  pub count(m: Money) → I64 ← 2
+  pub half(m: Money) → I64 ← 2
+-- 2:1: size takes a value of type money.Money, and so does money.Money.size below that type, so size(…) could mean either; take another name for one of them
+-- 4:1: count takes a value of type money.Money, and so does money.Money.count below that type, so count(…) could mean either; take another name for one of them
+-- 5:1: half takes a value of type money.Money, and so does money.Money.half below that type, so half(…) could mean either; take another name for one of them
+
+== behind use, a function and a constant
+use self.money
+use self.report (size, half, count)
+=== report.tes
+use self.other
+pub size(m: other.Row) → I64 ← 1
+pub half: other.Row → I64 ← _ ↦ 1
+pub count(n: I64) → I64 ← 1
+=== other.tes
+pub type Row ← ⟨n: I64⟩
+=== money.tes
+use self.other
+pub type Money ← Cents(I64)
+  pub size(m: Money) → I64 ← 2
+-- good
+
+== behind use, beside the function of the type
+use self.report (size, half)
+=== report.tes
+use self.money
+pub size(m: Array money.Money) → I64 ← 1
+pub half: I64 → I64 ← _ ↦ 1
+=== money.tes
+pub type Money ← Cents(I64)
+  pub size(m: Money) → I64 ← 2
+  pub half(m: Money) → I64 ← 2
+-- good
+
+== a function of a module that takes everything is not there, but one behind use for every type
+use self.report (size, half)
+use self.money
+=== report.tes
+pub size(m: a) → I64 ← 1
+pub half(m: Array a) → I64 ← 1
+=== money.tes
+pub type Money ← Cents(I64)
+  pub size(m: Money) → I64 ← 2
+  pub half(m: Money) → I64 ← 2
+-- 1:18: size takes a value of type money.Money, and so does money.Money.size below that type, so size(…) could mean either; write 'use self.report' and then report.size
+
+== a function of the library with the name of an own type
+type Set ← S(I64)
+  one(n: I64) → Set ← S(n)
+f(n: I64) → Bool ← Set.from([n]) = Set.from([n])
+g(n: I64) → Set ← Set.two(n)
+-- 3:20: there is no Set.from; Set is a type of this program here, not that of the library. To use both, give it another name
+-- 4:19: there is no Set.two
+
+== and with that of a second name, and of a type behind use
+use self.sets (Dict)
+type Set ← Array I64
+f(n: I64) → Bool ← Set.from([n]) = Set.from([n])
+g(n: I64) → Bool ← Dict.from([(n, n)]) = Dict.from([])
+=== sets.tes
+pub type Dict ← ⟨n: I64⟩
+-- 3:20: there is no Set.from; Set is a type of this program here, not that of the library. To use both, give it another name
+-- 4:20: there is no Dict.from; Dict is a type of this program here, not that of the library. To use both, give it another name
+
+== a case behind use
+use self.money (Hidden, Inside, Open)
+=== money.tes
+pub opaque type Money ← Hidden(I64)
+type Row ← Inside | Outside
+pub type Door ← Open | Closed
+-- 1:17: Money is opaque: only money.tes knows what is in it
+
+== a case without pub behind use
+use self.money (Inside)
+=== money.tes
+type Row ← Inside | Outside
+-- 1:17: Inside has no pub in money.tes, so other files cannot use it
+
+== a case behind use that has pub
+use self.money (Open)
+=== money.tes
+pub type Door ← Open | Closed
+-- 1:17: Open is a case; write 'use self.money' and then money.Open
+
+== a property draws opaque values of another file
+use self.money (Money, Token, Price, Row, State)
+property "one"
+  for m: Money
+    assert m = m
+property "inside"
+  for rows: Array (I64, Row)
+    assert rows = rows
+property "no function makes one"
+  for t: Token
+    assert t = t
+property "one with a Result"
+  for p: Price
+    assert p = p
+property "with words"
+  for s: State
+    assert s = s
+=== money.tes
+pub opaque type Money ← Cents(I64)
+  pub ofCents(n: I64) → Money ← Cents(n)
+  pub twice(m: Money) → Money ← m
+pub opaque type Token ← ⟨n: I64⟩
+pub opaque type Price ← Price(I64)
+  pub of(n: I64, unit: String) → Result Price String ← Ok(Price(n))
+pub type Row ← ⟨n: I64, more: Option Row, price: Money⟩
+pub opaque type State ← Low as "low" | High as "high"
+-- 3:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.ofCents takes, as in 'for a: I64', and call that
+-- 6:13: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.ofCents takes, as in 'for a: I64', and call that
+-- 9:10: Token is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
+-- 12:10: Price is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Price.of takes, as in 'for a: I64, b: String', and call that
+-- 15:10: State is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
+
+== in its own file it does, and elsewhere what the functions take
+use self.money (Money)
+property "made"
+  for n: I64
+    assert Money.ofCents(n) = Money.ofCents(n)
+=== money.tes
+pub opaque type Money ← Cents(I64)
+  pub ofCents(n: I64) → Money ← Cents(n)
+type Row ← ⟨price: Money⟩
+property "all of them"
+  for row: Row
+    assert row = row
+-- good
+
+== a constant that holds a function, called while it is worked out
+length: String → I64 ← s ↦ if s = "stop" then 77 else other("stop")
+other: String → I64 ← s ↦ length(s)
+-- 1:1: the constant length needs its own value
+-- 2:1: the constant other needs its own value
+
+== a constant with the value of a function of the same name
+words ← words("a b")
+f(n: I64) → I64 ← length(words) + length(words("c d")) + n
+-- good

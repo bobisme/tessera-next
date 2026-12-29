@@ -1,4 +1,4 @@
 == types with one name are mixed up
 src/declarations.ml
---     let key = if world.file = "" && (not library) && Hashtbl.mem world.library.types name then name ^ "'" else own_id world name in
-++     let key = if world.file = "" && library && Hashtbl.mem world.library.types name then name ^ "'" else own_id world name in
+--     let key = if world.file = "" && (not library) && taken name then name ^ "'" else own_id world name in
+++     let key = if world.file = "" && library && taken name then name ^ "'" else own_id world name in

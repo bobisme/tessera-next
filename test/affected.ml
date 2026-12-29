@@ -29,7 +29,7 @@ let changes =
     ("the order of definitions", 1, fun s -> in_file s definitions_swapped);
     ("one's own function with a name of the library", 2, fun s -> in_file s (fun text -> Some (behind text (pick own))));
     ("a new import", 2, new_import);
-    ("toJson and fromJson", 6, fun s -> in_file s own_json);
+    ("functions below a type", 6, fun s -> in_file s below_type);
     ("the library", 5, fun s -> in_library s change_piece);
     ("the order in the library", 1, fun s -> in_library s swap_parts);
   ]

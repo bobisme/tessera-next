@@ -20,8 +20,8 @@ programs/compiler/src/parser.tes
 
 == a type in front of a bracket is taken for a case
 src/parser.ml
---     | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> Alias { name; params; target = typ p; pub; pos = at }
-++     | UPPER _, SIGN "(" when false -> Alias { name; params; target = typ p; pub; pos = at }
+--     | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> alias ()
+++     | UPPER _, SIGN "(" when false -> alias ()
 
 == the parser in Tessera takes an else that stands further left than its if
 programs/compiler/src/parser.tes

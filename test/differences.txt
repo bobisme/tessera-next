@@ -230,3 +230,11 @@ price gives something else for 61 of 64 inputs:
   callers that were not compared: hard, never, given
 -- then 0 else n + width >> then 1 else n + width
 wide: the same for 55 inputs, as all callers write with width = 10; no input reaches p.tes:6, old p.tes:6
+
+== a function below a type with the name of a field that has a default
+type Mark ← ⟨name: String, stars: I64 ← 3⟩
+  stars(m: Mark) → String ← m.name
+make(name: String) → Mark ← ⟨name, ..⟩
+-- m.name >> f"{m.name}!"
+Mark.stars gives something else for 271 of 271 inputs:
+  Mark.stars(⟨name: "", stars: 0⟩) was "", is "!"

@@ -142,12 +142,12 @@ ofDefinition(definition: Definition) → Node ←
     Defined(f) → (f"function {f.name}", ofFunction(f))
     Constant(name, annotation, value) → (f"constant {name}", [..optional(annotation, ofType), ofExpr(value)])
     Alias(name, params, target) → (join(["alias", name, ..params], " "), [ofType(target)])
-    RecordType(name, params, fields, defaults) →
-      (join(["record", name, ..params], " "), [
+    RecordType(name, params, fields, defaults, opaque) →
+      (join([if opaque then "opaque record" else "record", name, ..params], " "), [
         ..map(fields, ((field, kind)) ↦ typed("field", field, kind)),
         ..map(defaults, ((field, value)) ↦ named("default", field, value))])
-    CaseType(name, params, cases, ordered) →
-      (join([if ordered then "ordered" else "cases", name, ..params], " "), map(cases, one ↦
+    CaseType(name, params, cases, ordered, opaque) →
+      (join([f"{if opaque then "opaque " else ""}{if ordered then "ordered" else "cases"}", name, ..params], " "), map(cases, one ↦
         word ← match one.word
           Some(word) → f" as {text(word)}"
           None → ""

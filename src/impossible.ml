@@ -54,7 +54,7 @@ let literal ty pattern =
 
 (* What `pattern` still takes, in patterns that name the cases, and whether it has a `_` in the place of names. `rows`: the other lines,
    and for each whether it certainly takes what fits it before this one does. *)
-let named ~grows ~name table ty rows pattern =
+let named ~grows ~is_foreign ~name table ty rows pattern =
   let hides = ref false in
   let can_be_named ty =
     match look ty with
@@ -65,7 +65,7 @@ let named ~grows ~name table ty rows pattern =
   let has_parts ty =
     match look ty with
     | Con ("Array", _) | Tuple _ -> true
-    | Con (name, parts) -> (match shape table name parts with Record _ -> true | _ -> false)
+    | Con (name, parts) -> (match shape table name parts with Record _ -> not (is_foreign name) | _ -> false)
     | _ -> false
   in
   let is_union ty = match look ty with Con (name, _) -> is_kinds name | _ -> false in
@@ -120,13 +120,13 @@ let without_name text =
   let rec at i = i + n <= String.length text && (String.sub text i n = part || at (i + 1)) in
   at 0
 
-let check ~grows ~name table ty (arms : (Syntax.pos * arm) list) =
+let check ~grows ~is_foreign ~name table ty (arms : (Syntax.pos * arm) list) =
   let one i (pos, (arm : arm)) =
     if certain arm.body then (
       let rows = List.filteri (fun j _ -> j <> i) (List.mapi (fun j (_, (other : arm)) -> (j < i && other.guard = None, other.pattern)) arms) in
       steps := 0;
       kept := [];
-      match named ~grows ~name table ty rows arm.pattern with
+      match named ~grows ~is_foreign ~name table ty rows arm.pattern with
       | exception Too_long -> ()
       | false, _ -> ()
       | true, [] -> Syntax.error pos "every case has a line of its own already, and this one would also take those that are added later; leave it out"

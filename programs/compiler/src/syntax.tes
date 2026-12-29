@@ -44,6 +44,7 @@ pub type NamedPart ← ⟨name: String, at: Place, kind: Type⟩
 
 pub type Promises ← ⟨requires: Array Condition, validates: Array (Condition, Expr), ensures: Array Condition, results: Array NamedPart⟩
 
+## name: total; Money.cents if it stands below the type Money; Array.map in the library.
 pub type Function ← ⟨
   name: String, params: Array Param, result: Type, where: Array (String, Type), effects: Array (String, Place), promises: Promises, body: Expr⟩
 
@@ -53,9 +54,11 @@ pub type Row ← ⟨label: String, arguments: Array Expr, expected: Expr, at: Pl
 pub type Statement ← Assert(Expr, Place) | Bind(Binding)
 
 pub type Definition ← ⟨shape: DefinitionShape, public: Bool, at: Place⟩
-## The first text is the name. RecordType: parameters, fields, defaults. CaseType: parameters, cases, and whether they have an order.
+## The first text is the name. RecordType: parameters, fields, defaults, and whether it is opaque. CaseType: parameters, cases, whether they have an
+## order, and whether it is opaque. RowTest: the name of a function, as there.
 pub type DefinitionShape ←
   Defined(Function) | Constant(String, Option Type, Expr) | Alias(String, Array String, Type)
-  | RecordType(String, Array String, Array (String, Type), Array (String, Expr)) | CaseType(String, Array String, Array Variant, Bool)
+  | RecordType(String, Array String, Array (String, Type), Array (String, Expr), Bool)
+  | CaseType(String, Array String, Array Variant, Bool, Bool)
   | Use(Array String, Option (Array (String, Place)))
   | RowTest(String, Array Row) | BlockTest(String, Array Statement) | Property(String, Array (String, Type), Array Statement)

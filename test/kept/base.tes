@@ -2,7 +2,9 @@
 use std.fs (readText)
 
 pub type Money ← ⟨cents: I64⟩
-asJson(price: Money) → String ← f"{price.cents}"
+  asJson(price: Money) → String ← f"{price.cents}"
+  pub euros(price: Money) → I64 ← price.cents // 100
+  pub ofEuros(n: I64) → Money ← ⟨cents: n × 100⟩
 
 pub type Level ← Low as "low" < High as "high"
 pub type Problem ← Bad(I64) | Missing

@@ -99,7 +99,7 @@ type variants = { case : string; parts : typ list; word : string option (* Open 
 
 type definition =
   | Function of {
-      name : string; (* total, or Array.map in the library *)
+      name : string; (* total; Money.cents if it stands below the type Money; Array.map in the library *)
       params : param list;
       result : typ;
       where : (string * typ) list; (* Ord a *)
@@ -110,11 +110,11 @@ type definition =
       pos : pos;
     }
   | Constant of { name : string; annotation : typ option; value : expr; pub : bool; pos : pos }
-  | RecordType of { name : string; params : string list; fields : (string * typ) list; defaults : (string * expr) list; pub : bool; pos : pos }
-  | CaseType of { name : string; params : string list; cases : variants list; ordered : bool (* < between them *); pub : bool; pos : pos }
+  | RecordType of { name : string; params : string list; fields : (string * typ) list; defaults : (string * expr) list; opaque : bool; pub : bool; pos : pos }
+  | CaseType of { name : string; params : string list; cases : variants list; ordered : bool (* < between them *); opaque : bool; pub : bool; pos : pos }
   | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pub : bool; pos : pos }
   | Alias of { name : string; params : string list; target : typ; pub : bool; pos : pos }
-  | RowTest of { name : string; rows : row list; pos : pos }
+  | RowTest of { name : string; (* of a function, as there *) rows : row list; pos : pos }
   | BlockTest of { name : string; body : statement list; pos : pos }
   | Property of { name : string; draws : (string * typ) list; body : statement list; pos : pos }
 

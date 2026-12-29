@@ -162,9 +162,10 @@ type declared = {
   ordered : bool; (* its cases stand with < between them, the smallest first *)
   words : (int * string) list; (* the number of a case and its word: OnHold as "on-hold" *)
   defaults : string list; (* the fields that have one *)
+  opaque : bool; (* other files do not see what is in it *)
 }
 
-let declared params shape = { params; shape; ordered = false; words = []; defaults = [] }
+let declared params shape = { params; shape; ordered = false; words = []; defaults = []; opaque = false }
 type table = (string, declared) Hashtbl.t
 
 let shape (table : table) name arguments =
@@ -181,9 +182,14 @@ let has_order (table : table) name = match Hashtbl.find_opt table name with Some
 let words (table : table) name = match Hashtbl.find_opt table name with Some d -> d.words | None -> []
 let defaults (table : table) name = match Hashtbl.find_opt table name with Some d -> d.defaults | None -> []
 
-(* The default of a field is worked out like a constant of this name; no constant has a dot in its own. *)
-let default_name type_name field = type_name ^ "." ^ field
-let is_default name = String.contains name '.'
+(* The default of a field, among the constants, or among the functions if the type has parameters. A function Mark.stars can stand below the
+   type, too, so this one is Mark.stars= *)
+let default_name type_name field = type_name ^ "." ^ field ^ "="
+let is_default name = String.ends_with ~suffix:"=" name
+
+(* The function `name` below a type, among those of all files. *)
+let below_id type_name name = type_name ^ "." ^ name
+let is_opaque (table : table) name = match Hashtbl.find_opt table name with Some d -> d.opaque | None -> false
 
 (* What stands in a text for a case of this type: its word, or its name. *)
 let word_of table type_name tag case = match List.assoc_opt tag (words table type_name) with Some word -> word | None -> case_text case

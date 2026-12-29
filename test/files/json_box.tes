@@ -1,4 +1,4 @@
 pub type Box a ← ⟨inside: a⟩
-toJson(b: Box a) → String
-  where toJson(a) → String
-  ← toJson(("box", b.inside))
+  toJson(b: Box a) → String
+    where toJson(a) → String
+    ← toJson(("box", b.inside))

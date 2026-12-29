@@ -1,0 +1,100 @@
+# Functions that stand below a type (bn-11i).
+type Money ← Cents(I64)
+  ## An amount in euros is a text.
+  toJson(Cents(n): Money) → String ← toJson((n, "ct"))
+  fromJson(text: String) → Result Money String ←
+    (n, unit) ← okOr(((I64, String)).fromJson(text), "expected an amount and its unit")?
+    if unit = "ct" then Ok(Cents(n)) else Err(f"{unit} is no unit")
+
+  # Between functions there can be comments and empty lines.
+  cents(Cents(n): Money) → I64 ← n
+  ofCents(n: I64) → Money ← Cents(n)
+  zero() → Money ← ofEuros(0)
+  parse(text: String) → Result Money NumberError ← Ok(Cents(I64.parse(text)?))
+  add(a: Money, b: Money) → Money ← Money.ofCents(cents(a) + cents(b))
+  size(m: Money) → I64 ← cents(m)
+  countdown(m: Money) → I64 ← if cents(m) ≤ 0 then 0 else countdown(Cents(cents(m) - 1)) + 1
+  length(m: Money) → I64 ← 77
+  half(m: Money) → Money
+    requires cents(m) ≥ 0
+    ← Cents(cents(m) // 2)
+  shown(m: Money) → String ← "not the look in a text"
+  random(n: I64) → Money ← Cents(n)
+
+ofEuros(n: I64) → Money ← Cents(n × 100)
+
+# A second type with its own JSON in the same file.
+type Mark ← ⟨name: String, stars: I64 ← 3⟩
+  toJson(m: Mark) → String ← toJson(m.name)
+  fromJson(text: String) → Result Mark String ← Ok(⟨name: text, ..⟩)
+  size(m: Mark) → I64 ← length(m.name)
+  # The same name as a field, and as a default of it.
+  stars(m: Mark) → String ← join(Array.repeat(m.stars, "*"), "")
+
+# With parameters: a default that is a function, and a function with its name.
+type Pair a b ← ⟨left: a, right: Option b ← None⟩
+  right(p: Pair a b) → Option b ← p.right
+  swap(p: Pair a a) → Pair a a ← ⟨left: getOr(p.right, p.left), right: Some(p.left)⟩
+  of(a: a) → Pair a a ← ⟨left: a, right: Some(a)⟩
+  toJson(p: Pair a b) → String
+    where toJson(a) → String, toJson(b) → String
+    ← toJson([toJson(p.left), toJson(p.right)])
+
+type Side ←
+  | Left
+  | Right
+  other(s: Side) → Side ← match s
+    Left → Right
+    Right → Left
+
+# Names that the library and the compiler have too.
+type Json ← Json(I64)
+  write(j: Json) → String ← "own"
+  read(text: String) → Json ← Json(length(text))
+type Option2 ← None2 | Some2(I64)
+  getOr(o: Option2, other: I64) → I64 ← match o
+    Some2(n) → n
+    None2 → other
+
+# A function of the file comes first, if it takes such a value.
+size(n: I64) → I64 ← n + 1000
+
+price: Money ← Cents(250)
+
+test "both names"
+  assert cents(price) = 250 ∧ Money.cents(price) = 250 ∧ (price → cents) = 250 ∧ (price → Money.cents) = 250
+  assert Money.ofCents(3) = Cents(3) ∧ cents(Money.zero()) = 0 ∧ countdown(Cents(3)) = 3
+  assert map([price, Cents(1)], cents) = [250, 1] ∧ map([1, 2], Money.ofCents) = [Cents(1), Cents(2)]
+  assert sum(map([price, price], m ↦ cents(m))) = 500 ∧ cents(half(price)) = 125
+
+test "two types, and a function of the file"
+  assert size(price) = 250 ∧ size(⟨name: "abc", stars: 1⟩) = 3 ∧ size(5) = 1005
+  assert map([price], size) = [250] ∧ map(["a"], length) = [1] ∧ length(price) = 77 ∧ length([price]) = 1
+
+five: Mark ← ⟨name: "5", ..⟩
+
+test "JSON of both"
+  mark: Mark ← ⟨name: "a", ..⟩
+  assert toJson((price, mark)) = "[[250,\"ct\"],\"a\"]" ∧ toJson(price) = "[250,\"ct\"]" ∧ Money.toJson(price) = "[250,\"ct\"]"
+  assert ((Money, Mark)).fromJson("[[7, \"ct\"], 5]") = Ok((Cents(7), five))
+  assert f"{(Array Money).fromJson("[[7, \"kg\"]]")}" = "Err([0]: kg is no unit)"
+  assert toJson([Pair.of(price)]) = "[[\"[250,\\\"ct\\\"]\",\"[250,\\\"ct\\\"]\"]]"
+
+test "names that mean something else too"
+  mark: Mark ← ⟨name: "a", ..⟩
+  assert stars(mark) = "***" ∧ mark.stars = 3 ∧ f"{price}" = "Cents(250)"
+  pair: Pair I64 I64 ← ⟨left: 1, ..⟩
+  assert right(pair) = None ∧ swap(Pair.of(2)) = Pair.of(2) ∧ swap(pair).right = Some(1)
+  assert write(Json.read("abc")) = "own" ∧ toJson(Json(4)) = "4" ∧ getOr(Some2(1), 2) + getOr(None2, 2) + getOr(Some(3), 0) = 6
+  assert other(Left) = Right
+
+test Money.cents
+  "a row": Cents(4) ⇒ 4
+test Money.parse
+  "a number": "12" ⇒ Ok(Cents(12))
+test add
+  "by the type": Cents(4), Cents(5) ⇒ Cents(9)
+
+property "random values are made as before"
+  for m: Money
+    assert Money.ofCents(cents(m)) = m

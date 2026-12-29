@@ -116,11 +116,11 @@ let of_definition definition =
         @ List.map (fun c -> owed "ensures" c []) promises.ensures
         @ [ of_expr body ])
   | Constant { name; annotation; value; pub; pos } -> make ~pub pos ("constant " ^ name) (some annotation of_type @ [ of_expr value ])
-  | RecordType { name; params; fields; defaults; pub; pos } ->
-      make ~pub pos (words ("record" :: name :: params)) (List.map (typed "field") fields @ List.map (named "default") defaults)
-  | CaseType { name; params; cases; ordered; pub; pos } ->
+  | RecordType { name; params; fields; defaults; opaque; pub; pos } ->
+      make ~pub pos (words ((if opaque then "opaque record" else "record") :: name :: params)) (List.map (typed "field") fields @ List.map (named "default") defaults)
+  | CaseType { name; params; cases; ordered; opaque; pub; pos } ->
       let one v = placed v.cpos (Printf.sprintf "case %s%s" v.case (match v.word with Some word -> " as " ^ quoted word | None -> "")) (List.map of_type v.parts) in
-      make ~pub pos (words ((if ordered then "ordered" else "cases") :: name :: params)) (List.map one cases)
+      make ~pub pos (words (((if opaque then "opaque " else "") ^ if ordered then "ordered" else "cases") :: name :: params)) (List.map one cases)
   | Use { path; names; pub; pos } ->
       make ~pub pos ("use " ^ String.concat "." path) (List.map (fun (name, at) -> placed at ("name " ^ name) []) (Option.value names ~default:[]))
   | Alias { name; params; target; pub; pos } -> make ~pub pos (words ("alias" :: name :: params)) [ of_type target ]

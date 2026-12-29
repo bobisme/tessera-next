@@ -209,28 +209,46 @@ let constant_lines text = List.filter (fun line -> Str.string_match (Str.regexp 
 
 let other_file source change = in_file ~only:(fun path -> path <> source.main) source change
 
-(* A type of this file gets a toJson or a fromJson of its own, loses it, or it says something else. What other files make of the type
-   changes with it, although nothing changes in them. *)
-let own_json text =
-  let there name = Str.string_match (Str.regexp ("\\(.*\n\\)*\\(pub \\)?" ^ name ^ "(")) text 0 in
-  let is name block = Str.string_match (Str.regexp ("\\(pub \\)?" ^ name ^ "(")) block 0 in
-  let name = pick [ "toJson"; "toJson"; "fromJson" ] in
-  if there name && chance 2 then
-    change_definition text (fun block ->
-        if not (is name block) then None
-        else if chance 2 then Some ""
-        else Some (Str.replace_first (Str.regexp name) "otherJson" block))
-  else
-    let types = List.filter_map (fun line -> if Str.string_match (Str.regexp "\\(pub \\)?type \\([A-Z][A-Za-z0-9]*\\) ←") line 0 then Some (Str.matched_group 2 line) else None) (String.split_on_char '\n' text) in
-    if types = [] then None
-    else
-      let ty = pick types in
-      let new_ =
-        if name = "toJson" then Printf.sprintf "toJson(value: %s) → String ← %s" ty (pick [ "\"1\""; "\"[2, null]\""; "\"no JSON\""; "f\"[\\\"{length(f\"{value}\")}\\\"]\""; "\"null\"" ])
-        else Printf.sprintf "fromJson(text: String) → Result %s String ← Err(%s)" ty (pick [ "text"; "\"never\"" ])
-      in
-      let without = String.concat "\n" (List.filter (fun block -> not (is name block)) (definitions text)) in
-      Some (behind without ((if chance 3 then "pub " else "") ^ new_))
+(* A type of this file gets a function below it, such as a toJson of its own, or loses it, or it says something else, or the type hides what
+   is in it. What other files make of the type changes with it, although nothing changes in them. *)
+let below_type text =
+  let is_type block = Str.string_match (Str.regexp "\\(pub \\)?\\(opaque \\)?type \\([A-Z][A-Za-z0-9]*\\)[a-z ]* ←") block 0 in
+  let starts name line = Str.string_match (Str.regexp ("  \\(pub \\)?" ^ name ^ "(")) line 0 in
+  (* The type itself, and each function below it. *)
+  let parts block =
+    let step found line = match found with part :: rest when not (starts "[a-z][A-Za-z0-9]*" line) -> (line :: part) :: rest | _ -> [ line ] :: found in
+    List.rev_map (fun part -> String.concat "\n" (List.rev part)) (List.fold_left step [] (String.split_on_char '\n' block))
+  in
+  let name_of part = ignore (Str.string_match (Str.regexp "  \\(pub \\)?\\([A-Za-z0-9]*\\)(") part 0); Str.matched_group 2 part in
+  let replaced a b text = Str.replace_first (Str.regexp_string a) b text in
+  change_definition text (fun block ->
+      if not (is_type block) then None
+      else
+        let ty = Str.matched_group 3 block in
+        let head, functions = match parts block with head :: functions -> (head, functions) | [] -> (block, []) in
+        let all functions = Some (String.concat "\n" (List.map (fun part -> if String.ends_with ~suffix:"\n" part then String.sub part 0 (String.length part - 1) else part) (head :: functions)) ^ "\n") in
+        let one () = pick functions in
+        let instead part other = all (List.filter_map (fun p -> if p == part then other else Some p) functions) in
+        match Random.int 7 with
+        | 0 when has "opaque type" head -> Some (replaced "opaque type" "type" block)
+        | 0 when String.starts_with ~prefix:"pub type" head -> Some (replaced "pub type" "pub opaque type" block)
+        | 1 when functions <> [] -> instead (one ()) None
+        | 2 when functions <> [] ->
+            let part = one () in
+            instead part (Some (if has "  pub " part then replaced "  pub " "  " part else "  pub " ^ String.sub part 2 (String.length part - 2)))
+        | 3 when functions <> [] ->
+            let part = one () in
+            instead part (Some (replaced (name_of part ^ "(") (pick [ "otherJson("; "length("; "toJson("; "twice(" ]) part))
+        | _ ->
+            let name, rest =
+              pick
+                [
+                  ("toJson", Printf.sprintf "(value: %s) → String ← %s" ty (pick [ "\"1\""; "\"[2, null]\""; "\"no JSON\""; "f\"[\\\"{length(f\"{value}\")}\\\"]\""; "\"null\"" ]));
+                  ("fromJson", Printf.sprintf "(text: String) → Result %s String ← Err(%s)" ty (pick [ "text"; "\"never\"" ]));
+                  (pick [ "length"; "min"; "euros"; "next"; "half"; "size" ], Printf.sprintf "(value: %s) → I64 ← %s" ty (pick [ "5"; "length(f\"{value}\")" ]));
+                ]
+            in
+            all (List.filter (fun part -> name_of part <> name) functions @ [ "  " ^ (if chance 2 then "pub " else "") ^ name ^ rest ]))
 
 let new_import source =
   let one = pick own in

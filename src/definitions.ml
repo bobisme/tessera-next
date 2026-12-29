@@ -11,7 +11,12 @@ open Calls
 open Expressions
 module T = Typed
 
-let function_id world ~library name = if library && not (String.contains name '.') then "." ^ name else own_id world name
+let function_id world ~library name =
+  match split_name name with
+  | "", _ when library -> "." ^ name
+  | "", _ -> own_id world name
+  | _ when library -> name
+  | owner, own -> below_id (Hashtbl.find world.program.types owner) own
 
 let signature world ~library name params result where =
   let resolve = resolve world ~library in
@@ -188,8 +193,58 @@ let rec not_itself own (e : T.expr) =
 let uses_of world ~library definitions =
   List.filter_map (function Function { name; uses; _ } -> Some (function_id world ~library name, uses) | _ -> None) definitions
 
+(* A name without a type in front that would take a value of a type with a function of this name below it. Whichever of the two a call took,
+   a new one of the other kind would silently change it. *)
+let one_meaning env name pos ~instead =
+  if (not env.in_library) && types_with_own env name <> [] then
+    let first =
+      match (imported_function env name, own_function env name) with
+      | Some f, _ | None, Some f -> List.nth_opt f.ptypes 0
+      | None, None -> ( match constant env name with Some { T.ty; _ } -> (match look ty with Fun (first :: _, _) -> Some first | _ -> None) | None -> None)
+    in
+    let is_taken key = is_about key (fst (Hashtbl.find env.world.below (below_id key name))) in
+    let takes key = match Option.map look first with Some (Con (other, _)) -> other = key | Some (Var _) -> true | _ -> false in
+    match List.filter (fun key -> is_taken key && takes key) (types_with_own env name) with
+    | key :: _ -> error pos "%s takes a value of type %s, and so does %s.%s below that type, so %s(…) could mean either; %s" name (type_name env key) (type_name env key) name name instead
+    | [] -> ()
+
+(* Does somebody who draws values of this type need those of an opaque type of another file? *)
+let rec opaque_in env seen ty =
+  match look ty with
+  | Con (key, _) when is_foreign env.world key -> Some key
+  | Con _ when List.mem (show ~exact:true ty) seen -> None
+  | Con (key, parts) ->
+      let seen = show ~exact:true ty :: seen in
+      let inside =
+        if Hashtbl.mem env.world.library.types key then []
+        else match shape env.world.table key parts with Types.Record fields -> List.map snd fields | Cases cases -> List.concat_map snd cases | Basic -> []
+      in
+      List.find_map (opaque_in env seen) (parts @ inside)
+  | Tuple parts -> List.find_map (opaque_in env seen) parts
+  | _ -> None
+
+let refuse_opaque env pos key =
+  let makes id ((f : signature), pub) found =
+    if pub && String.starts_with ~prefix:(below_id key "") id && f.ptypes <> [] && not (Scope.is_json (snd (split_name id))) then
+      match look f.result with
+      | Con (other, parts) when (other = key || List.exists (fun ty -> match look ty with Con (part, _) -> part = key | _ -> false) parts) && not (is_about key f) -> (id, f) :: found
+      | _ -> found
+    else found
+  in
+  let own = type_name env key in
+  let advice =
+    match List.sort compare (Hashtbl.fold (fun id f found -> List.map (fun (id, (f : signature)) -> (id, f.ptypes)) (makes id f []) @ found) env.world.below []) with
+    | (id, params) :: _ ->
+        let letters = List.mapi (fun i ty -> (String.make 1 (Char.chr (97 + (i mod 26))), show ty)) params in
+        Printf.sprintf "draw what %s.%s takes, as in 'for %s', and call that" own (snd (split_name id)) (String.concat ", " (List.map (fun (a, ty) -> a ^ ": " ^ ty) letters))
+    | [] -> "draw something else, and make the value from that"
+  in
+  error pos "%s, and a random one could be a value that its functions never make; %s" (opaque_words key) advice
+
 let define world names functions ~library definition =
   let env = start world ~library in
+  let another_name = "take another name for one of them" in
+  (match definition with Function { name; pos; _ } when not library && not (String.contains name '.') -> one_meaning env name pos ~instead:another_name | _ -> ());
   match definition with
   | Function { name; params; result; uses; promises; body; pos; _ } ->
       let s = Hashtbl.find names.functions (if library then function_id world ~library name else name) in
@@ -197,7 +252,7 @@ let define world names functions ~library definition =
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
       let own = short ~file:world.file s.id in
-      if own = "main" && (not library) && world.file = "" then
+      if s.id = "main" then
         List.iter (fun (c : condition) -> error c.test.pos "main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body") promises.requires;
       let requires = List.map (condition env (own ^ " requires")) promises.requires in
       let validates = List.map (validated env own s.result) promises.validates in
@@ -206,8 +261,9 @@ let define world names functions ~library definition =
       if body.e = Primitive && (validates <> [] || ensures <> []) then error pos "what the runtime has can only have requires";
       let body = if body.e = Primitive then None else Some (in_function env.returns (fun () -> expr env s.result body)) in
       finish env;
-      let body = if own = "toJson" && not library then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
-      (match look s.result with Con (_, [ ty; _ ]) when own = "fromJson" && not library -> Option.iter (not_itself ty) body | _ -> ());
+      let json = if library then "" else snd (split_name name) in
+      let body = if json = "toJson" then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
+      (match look s.result with Con (_, [ ty; _ ]) when json = "fromJson" -> Option.iter (not_itself ty) body | _ -> ());
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
       let f = { T.id = s.id; types = s.tparams; params; result = s.result; uses = Effects.effects_of uses; requires; validates; ensures; body; at = pos } in
       Unused.check [] (T.conditions f @ Option.to_list body);
@@ -217,16 +273,18 @@ let define world names functions ~library definition =
       Option.iter
         (fun (value : T.expr) ->
           if pub then need_open world pos name value.ty;
+          one_meaning env name pos ~instead:another_name;
           match value.e with T.Constant key -> Unused.check [] [ Hashtbl.find world.done_constants key ] | _ -> ())
         (constant env name);
       []
   | RowTest { name; rows; pos } ->
-      if (not (Hashtbl.mem world.program.functions name)) && imported_function env name = None && types_with env name = [] then error pos "there is no function %s to test" name;
+      let owner, own = split_name name in
+      if owner = "" && (not (Hashtbl.mem world.program.functions name)) && imported_function env name = None && types_with env name = [] then error pos "there is no function %s to test" name;
       List.map
         (fun (row : row) ->
           let result = fresh () in
           let at e = { e; pos = row.rpos } in
-          let actual = expr env result (at (Call (at (Name name), row.arguments))) in
+          let actual = expr env result (at (Call (at (if owner = "" then Name name else Member ({ t = TName (owner, []); tpos = row.rpos }, own)), row.arguments))) in
           let expected = expr env result row.expected in
           demand env row.rpos "Eq" result "a test";
           finish env;
@@ -238,6 +296,7 @@ let define world names functions ~library definition =
       let draw (name, (typ : typ)) =
         let ty = resolve_in env typ in
         demand env typ.tpos "Eq" ty "a property";
+        if not library then Option.iter (refuse_opaque env typ.tpos) (opaque_in env [] ty);
         (name, rename name, ty)
       in
       let draws = List.map draw draws in
@@ -248,5 +307,16 @@ let define world names functions ~library definition =
       []
   | RecordType { name; _ } ->
       Records.define_defaults env functions (Hashtbl.find names.types name);
+      []
+  | Use { path; names = Some all; _ } when not library ->
+      let m = List.nth path (List.length path - 1) in
+      (* A constant with a mistake: that is said for its own file. *)
+      let one (name, pos) =
+        if not (is_upper_name name) then
+          match one_meaning env name pos ~instead:(Printf.sprintf "write 'use %s' and then %s.%s" (String.concat "." path) m name) with
+          | () -> ()
+          | exception Mistake (at, _) when at <> pos -> ()
+      in
+      List.iter one all;
       []
   | Alias _ | Use _ -> []

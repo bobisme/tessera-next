@@ -166,3 +166,36 @@ f(s: State) → Bool ← s = Open
 Lost is new in Status. These places compile, but do not name it:
   `= Open` is false for it: 3 f
 -- type Other ← Up | Down >> type New ← Left | Right
+
+== in functions below a type
+type State ← Open | Held
+  isOpen(s: State) → Bool ← s = Open
+type Row ← ⟨state: State⟩
+  number(r: Row) → I64 ← match r.state
+    Open → 1
+    _ → 2
+-- Open | Held >> Open | Held | Lost
+Lost is new in State. These places compile, but do not name it:
+  `= Open` is false for it: 2 State.isOpen
+  `_` takes it: 6 Row.number
+
+== a promise below a type
+type Money ← Cents(I64)
+  half(Cents(n): Money) → I64
+    requires n > 0
+    ← n // 2
+use1(n: I64) → I64 ← if n > 5 then half(Cents(n)) else 0
+-- requires n > 0 >> requires n > 1
+Money.half requires n > 1 now. These use it, and no test that passed reaches them:
+  5 use1
+
+== a function with the name of a field that has a default
+type Mark ← ⟨name: String, stars: I64 ← 3⟩
+  stars(m: Mark) → String
+    requires length(m.name) > 0
+    ← m.name
+make(name: String) → Mark ← ⟨name, ..⟩
+use1(name: String) → String ← stars(make(name))
+-- > 0 >> > 1
+Mark.stars requires length(m.name) > 1 now. These use it, and no test that passed reaches them:
+  6 use1

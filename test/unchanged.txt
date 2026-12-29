@@ -1,8 +1,8 @@
 == functions toJson and fromJson of one's own
 type Mark ← ⟨n: I64⟩
+  toJson(m: Mark) → String ← f"{m.n}"
+  fromJson(text: String) → Result Mark String ← Ok(⟨n: 1⟩)
 type Sale ← ⟨amount: I64, mark: Mark⟩
-toJson(m: Mark) → String ← f"{m.n}"
-fromJson(text: String) → Result Mark String ← Ok(⟨n: 1⟩)
 sale: Sale ← ⟨amount: 3, mark: ⟨n: 5⟩⟩
 test "inside"
   assert contains(toJson([sale]), "5")
@@ -15,7 +15,7 @@ test "read"
 
 == one that comes
 type Mark ← ⟨n: I64⟩
-asJson(m: Mark) → String ← f"{m.n}"
+  asJson(m: Mark) → String ← f"{m.n}"
 marks: Array Mark ← [⟨n: 5⟩]
 test "inside"
   assert contains(toJson(marks), "5")

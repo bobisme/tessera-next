@@ -69,8 +69,8 @@ src/type_names.ml
 
 == an imported type comes without its cases
 src/declarations.ml
---         let mine case (c : case) found = if Some c.type_name = key then (case, c) :: found else found in
-++         let mine case (c : case) found = if Some c.type_name = key && c.tag = 0 then (case, c) :: found else found in
+--         let mine case (c : case) found = if Some c.type_name = key && is_pub other.program "case" case then (case, c) :: found else found in
+++         let mine case (c : case) found = if Some c.type_name = key && is_pub other.program "case" case && c.tag = 0 then (case, c) :: found else found in
 
 == the text of a type shows its file
 src/types.ml

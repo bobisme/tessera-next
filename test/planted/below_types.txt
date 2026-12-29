@@ -1,0 +1,99 @@
+== without pub, other files can call it all the same
+src/scope.ml
+-- && snd (Hashtbl.find env.world.below (below_id key name)) ||
+++ ||
+
+== and with its full name
+src/calls.ml
+--        | Some (_, false) when fst (split_file key) <> env.world.file ->
+++        | Some (_, false) when fst (split_file key) = "" ->
+
+== a function that takes no value of its type is found without the full name
+src/scope.ml
+--        if is_about key f then Some f else None
+++        if is_about key f || true then Some f else None
+
+== the case of an opaque type is known in other files, with the module
+src/scope.ml
+--      (match Hashtbl.find_opt other.program.cases name with Some case when is_foreign env.world case.type_name ->
+++      (match Hashtbl.find_opt other.program.cases name with Some case when is_foreign env.world case.type_name && other.file = "" ->
+
+== the fields of an opaque type are known in other files
+src/scope.ml
+--  | _ when is_foreign env.world name -> Basic
+++  | _ when is_foreign env.world name && not (is_foreign env.world name) -> Basic
+
+== an opaque type has JSON in other files
+src/json.ml
+--    | Con (name, parts) when is_opaque table name ->
+++    | Con (name, parts) when is_opaque table name && parts <> [] ->
+
+== parse can stand below a type whose cases have words
+src/declarations.ml
+-- if own = "parse" && words world.table key <> [] then
+++ if own = "parse" && words world.table key <> [] && owner = "" then
+
+== the look of a type in a text is a function shown below it
+src/typed.ml
+-- Some (f : func) -> f.at.file = "library" | None -> false
+++ Some (f : func) -> f.at.file <> "" | None -> false
+
+== what stands below a second name belongs to nothing
+src/parser.ml
+--            | Alias { name; _ } -> (one, `Second name)
+++            | Alias { name; _ } -> (one, `Type (name, 0))
+
+== a default has the name of a function
+src/types.ml
+-- let default_name type_name field = type_name ^ "." ^ field ^ "="
+++ let default_name type_name field = type_name ^ "." ^ field
+
+== a function below a type can be called as one for every type
+src/declarations.ml
+--                 | Some f when takes_all f ->
+++                 | Some f when takes_all f && owner = "" ->
+
+== a function in the first column takes the calls of one below a type
+src/definitions.ml
+--     let takes key = match Option.map look first with Some (Con (other, _)) -> other = key | Some (Var _) -> true | _ -> false in
+++     let takes key = match Option.map look first with Some (Con (other, _)) -> other = key && fst (split_file key) = "" | Some (Var _) -> true | _ -> false in
+
+== a function for every type takes the calls of one below a type
+src/definitions.ml
+-- other = key | Some (Var _) -> true | _ -> false in
+++ other = key | _ -> false in
+
+== a constant that holds a function takes the calls of one below a type
+src/definitions.ml
+--           one_meaning env name pos ~instead:another_name;
+++
+
+== a name behind use takes the calls of one below a type
+src/definitions.ml
+--         if not (is_upper_name name) then
+++         if is_upper_name name then
+
+== a constant that holds a function is not called by its name
+src/calls.ml
+-- (is_function_local env name || is_function_constant env name) -> (
+++ (is_function_local env name) -> (
+
+== the library has the functions of an own type
+src/calls.ml
+--   | None when (not env.in_library) && Type_names.type_named env.world pos typ <> None ->
+++   | None when (not env.in_library) && Type_names.type_named env.world pos typ <> None && library_function env full = None ->
+
+== a property draws opaque values inside of others
+src/definitions.ml
+--       List.find_map (opaque_in env seen) (parts @ inside)
+++       List.find_map (opaque_in env seen) (if true then parts else inside)
+
+== a missing function of a type is taken for a missing module
+src/calls.ml
+--   | None when (not env.in_library) && Type_names.type_named env.world pos typ <> None ->
+++   | None when (not env.in_library) && Type_names.type_named env.world pos typ <> None && not (String.contains typ '.') ->
+
+== a constant that is worked out right now is taken for no function
+src/calls.ml
+--   | Some key when List.mem key !(env.world.open_constants) -> could_hold_function env key
+++   | Some key when List.mem key !(env.world.open_constants) -> could_hold_function env key && false

@@ -1,12 +1,12 @@
-== the toJson of a file counts only if the file is used as a module
+== a function below a type is found only if its file is used as a module
 src/declarations.ml
---    Hashtbl.iter (Hashtbl.replace world.json) (Hashtbl.find others m).json
-++    if wanted = None then Hashtbl.iter (Hashtbl.replace world.json) (Hashtbl.find others m).json
+--    Hashtbl.iter (Hashtbl.replace world.reaches) (Hashtbl.find others m).reaches
+++    if wanted = None then Hashtbl.iter (Hashtbl.replace world.reaches) (Hashtbl.find others m).reaches
 
-== a toJson behind another file is not seen
+== a function below a type behind another file is not seen
 src/declarations.ml
---    Hashtbl.iter (Hashtbl.replace world.json) (Hashtbl.find others m).json
-++    Hashtbl.iter (fun key (s : signature) -> if fst (split_file s.id) = m then Hashtbl.replace world.json key s) (Hashtbl.find others m).json
+--    Hashtbl.iter (Hashtbl.replace world.reaches) (Hashtbl.find others m).reaches
+++    Hashtbl.replace world.reaches m ()
 
 == a second name finds itself only directly
 src/type_names.ml

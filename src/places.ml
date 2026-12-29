@@ -56,7 +56,7 @@ let blocks text =
    the lines with `use` stay. *)
 let differing old now =
   let known text = let all = Hashtbl.create 64 in List.iter (fun block -> Hashtbl.replace all block ()) text; all in
-  let stays block = List.exists (fun prefix -> String.starts_with ~prefix block) [ "type "; "pub type "; "use "; "pub use " ] in
+  let stays block = List.exists (fun prefix -> String.starts_with ~prefix block) [ "type "; "pub type "; "pub opaque type "; "use "; "pub use " ] in
   let old = blocks old and now = blocks now in
   let left some others = String.concat "\n" (List.filter (fun block -> stays block || (block.[0] <> '#' && not (Hashtbl.mem others block))) (List.filter (( <> ) "") some)) ^ "\n" in
   (left old (known now), left now (known old))
@@ -103,6 +103,18 @@ let functions_of text definitions =
 
 (* `file`: moves for moves.tes, "" for the file that the compiler was given. *)
 let key_of file name = if file = "" then name else file ^ "/" ^ name
+
+(* The id of a function, or of Money.cents. A type with the name of one in the library has a ' behind it. *)
+let function_of program file name =
+  let id = key_of file name in
+  let marked = match S.split_name name with "", _ -> id | owner, own -> below_id (key_of file owner ^ "'") own in
+  List.find_opt (Hashtbl.mem program.functions) [ marked; id ]
+
+(* State.parse of a type whose cases have words, and defaults: nobody has written these as functions. *)
+let is_made program id =
+  match String.rindex_opt id '.' with
+  | Some i -> String.contains id '=' || (String.ends_with ~suffix:".parse" id && Types.words program.types (String.sub id 0 i) <> [])
+  | None -> false
 
 (* `old`, `now`: for each changed file its name and its text. *)
 let news program ~old ~now =
@@ -158,8 +170,7 @@ let news program ~old ~now =
   let of_function file before (name, (signature, requires, code)) =
     match Hashtbl.find_opt before name with
     | Some (signature', requires', code') when signature = signature' && not (same_code code code') ->
-        let id = key_of file name in
-        if Hashtbl.mem program.functions id then Some (New_code { id; name; requires = List.filter (fun c -> not (List.mem c requires')) requires }) else None
+        Option.map (fun id -> New_code { id; name; requires = List.filter (fun c -> not (List.mem c requires')) requires }) (function_of program file name)
     | _ -> None
   in
   let of_file (file, text, d) =
@@ -383,7 +394,7 @@ let find ?passed program ~old ~now =
       let own id = snd (split_file (without_mark id)) in
       let of_library (pos : S.pos) = pos.file = "library" in
       let functions =
-        Seq.filter_map (fun (f : func) -> if of_library f.at || String.contains (own f.id) '.' then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ Option.to_list f.body }) (Hashtbl.to_seq_values program.functions)
+        Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ Option.to_list f.body }) (Hashtbl.to_seq_values program.functions)
       in
       let constants =
         Seq.filter_map (fun (id, (value : expr)) -> if of_library value.pos || is_default (own id) then None else Some { id; own = own id; at = value.pos; code = [ value ] }) (Hashtbl.to_seq program.constants)

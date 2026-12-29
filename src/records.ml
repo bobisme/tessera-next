@@ -86,7 +86,7 @@ let record env want e start fields =
           let bind own (value : T.expr) body = { body with T.e = T.Let ({ T.p = T.PName own; pty = value.ty }, value, body) } in
           let inner = List.fold_right (fun (_, own, value) body -> bind own value body) values product in
           (match base with Some (_, base) -> bind copied base inner | None -> inner)
-      | _ -> error e.pos "%s is no record" (show ty))
+      | _ -> error e.pos "%s" (no_record env ty))
   | _ -> error e.pos "expected %s, got a record" (show ty)
 
 (* value.name, where `value` is no module. *)
@@ -109,6 +109,7 @@ let field env want (e : expr) value name =
           (match Option.map look (inside value.ty) with
           | Some (Con (record, parts) as good) when (match seen_shape env record parts with Record _ -> true | _ -> false) -> mismatch value.pos good value.ty
           | _ -> ());
+          if is_foreign env.world type_name then error e.pos "%s, so .%s is not known here; a function is called as %s(value)" (opaque_words type_name) name name;
           error e.pos "%s has no fields; a function is called as %s(value)%s" (show value.ty) name hides)
   | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one%s" name hides
   | _ -> error e.pos "%s has no field %s%s" (show value.ty) name hides

@@ -6,8 +6,7 @@ type Row ← ⟨mark: Mark, others: Array Mark, maybe: Option Mark, named: Dict 
 type Kind ← None2 | One(Mark) | Two(Mark, I64)
 type Wrap ← Wrap(Mark)
 type Price ← Price(I64)
-toJson(Price(n): Price) → String ← f"{n}.00"
-
+  toJson(Price(n): Price) → String ← f"{n}.00"
 shown(x: a) → String
   where toJson(a) → String
   ← toJson([x])

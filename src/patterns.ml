@@ -122,7 +122,7 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ?(instead = "writ
               let leave_out i = write (Printf.sprintf "write %s: _" (fst (List.nth wanted i))) in
               let parts, names = all ~instead:leave_out (List.map snd wanted) inner in
               (make (T.PProduct parts), names)
-          | _ -> error p.ppos "%s is no record" (show ty))
+          | _ -> error p.ppos "%s" (no_record env ty))
       | _ -> error p.ppos "the type of this record is not known here")
   | PArray (before, rest, after) ->
       let item = fresh () in

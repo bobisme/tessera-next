@@ -4,8 +4,8 @@ f(n: I64) → String ← toJson(mark)
 g(n: I64) → String ← toJson([mark])
 === side.tes
 pub type Mark ← ⟨n: I64⟩
+  toJson(m: Mark) → String ← "\"mark\""
 pub mark: Mark ← ⟨n: 1⟩
-toJson(m: Mark) → String ← "\"mark\""
 -- good
 
 == the same for the type by name, reading too
@@ -14,8 +14,8 @@ f(m: Mark) → String ← toJson((1, m))
 g(t: String) → Result Mark JsonError ← Mark.fromJson(t)
 === side.tes
 pub type Mark ← ⟨n: I64⟩
-pub toJson(m: Mark) → String ← "\"mark\""
--- 3:40: fromJson does not work for Mark: Mark has a toJson of its own, so reading it needs a fromJson beside the type too: fromJson(text: String) → Result Mark String
+  pub toJson(m: Mark) → String ← "\"mark\""
+-- 3:40: fromJson does not work for Mark: Mark has a toJson of its own, so reading it needs a fromJson below the type too: fromJson(text: String) → Result Mark String
 
 == through pub use, and in a type of a file between
 use self.between (Mark, make, Box)
@@ -27,8 +27,8 @@ pub use self.side (Mark, make)
 pub type Box ← Full(Mark) | Empty
 === side.tes
 pub type Mark ← ⟨n: I64⟩
+  toJson(m: Mark) → String ← "\"mark\""
 pub make(n: I64) → Mark ← ⟨n⟩
-toJson(m: Mark) → String ← "\"mark\""
 -- good
 
 == in the result of a function, through three files
@@ -47,9 +47,9 @@ use self.three (Mark, make)
 pub second(n: I64) → Array Mark ← [make(n)]
 === three.tes
 pub type Mark ← ⟨n: I64⟩
+  toJson(m: Same) → String ← "\"mark\""
 pub make(n: I64) → Mark ← ⟨n⟩
 type Same ← Mark
-toJson(m: Same) → String ← "\"mark\""
 -- good
 
 == second names that contain themselves

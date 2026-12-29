@@ -712,12 +712,12 @@ typedParam(p: Parser) → Read Param ←
 
 # ---------------------------------------------------------------- definitions
 
-leftOut ← ["opaque", "group", "replaced", "deprecated"]
+leftOut ← ["group", "replaced", "deprecated"]
 
 # Only the library defines names with a module in front.
 ownUpper(p: Parser, what: String) → Read String ← if p.library then upperOfModule(p, what) else upper(p, what)
 
-typeDefinition(p: Parser) → Read DefinitionShape ←
+typeDefinition(p: Parser, at: Place, opaque: Bool) → Read DefinitionShape ←
   (name, p) ← ownUpper(p, "the name of a type")?
   (params, p) ← typeParams(p, [])
   p ← expect(p, "←")?
@@ -732,14 +732,16 @@ typeDefinition(p: Parser) → Read DefinitionShape ←
   if atSign(p, "⟨") then
     (fields, p) ← brackets(p, "⟩", typedField)?
     defaults ← filterMap(fields, ((field, _, default)) ↦ map(default, value ↦ (field, value)))
-    Ok((RecordType(name, params, map(fields, ((field, kind, _)) ↦ (field, kind)), defaults), p))
+    Ok((RecordType(name, params, map(fields, ((field, kind, _)) ↦ (field, kind)), defaults, opaque), p))
+  else if isAlias ∧ opaque then
+    wrong(at, f"a second name hides nothing; give the type a case of its own, as in pub opaque type {name} ← {name}(…)")
   else if isAlias then
     (target, p) ← typ(p)?
     Ok((Alias(name, params, target), p))
   else
     (started, p) ← accept(p, "|")
     (cases, sign, p) ← variants(p, if started then Some("|") else None, [])?
-    Ok((CaseType(name, params, cases, sign = Some("<")), p))
+    Ok((CaseType(name, params, cases, sign = Some("<"), opaque), p))
 
 typeParams(p: Parser, found: Array String) → (Array String, Parser) ← match peek(p)
   Lower(name) → typeParams(advance(p), [..found, name])
@@ -757,7 +759,8 @@ typedField(p: Parser) → Read (String, Type, Option Expr) ←
 variants(p: Parser, sign: Option String, found: Array Variant) → Result (Array Variant, Option String, Parser) Mistake ←
   at ← place(p)
   (name, p) ← ownUpper(p, "the name of a case")?
-  (parts, p) ← if atSign(p, "(") then brackets(p, ")", typ)? else ([], p)
+  # On the next line it begins something that stands below the type.
+  (parts, p) ← if atSign(p, "(") ∧ ¬raw(p).first then brackets(p, ")", typ)? else ([], p)
   (word, p) ← wordOfCase(p, isEmpty(parts))?
   found ← [..found, ⟨name, parts, word, at⟩]
   match peek(p)
@@ -880,9 +883,14 @@ test_(p: Parser) → Read DefinitionShape ← match peek(p)
   Text(name) →
     (body, p) ← below(advance(p), "assert", statement)?
     Ok((BlockTest(name, body), p))
-  Lower(name) →
-    (rows, p) ← below(advance(p), "rows such as \"zero\": 0 ⇒ 1", row)?
-    Ok((RowTest(name, rows), p))
+  Lower(_) | Upper(_) →
+    # cents, or Money.cents
+    (owner, p) ← match peek(p)
+      Upper(owner) → (f"{owner}.", expect(advance(p), ".")?)
+      _ → ("", p)
+    (name, p) ← lower(p, "the name of a function")?
+    (rows, p) ← below(p, "rows such as \"zero\": 0 ⇒ 1", row)?
+    Ok((RowTest(f"{owner}{name}", rows), p))
   _ → fail(p, "the name of a function or a text")
 
 row(p: Parser) → Read Row ←
@@ -933,18 +941,24 @@ definition(p: Parser, public: Bool) → Read Definition ←
   at ← place(p)
   next ← ahead(p, 1).token
   match (peek(p), next)
-    (Lower("pub" | "test" | "property"), Lower(_) | Text(_)) if public →
+    (Lower("pub" | "test" | "property"), Lower(_) | Upper(_) | Text(_)) if public →
       wrong(at, "pub stands once, in front of a function, a type, a constant or use")
     (Lower("pub"), _) → definition(advance(p), true)
+    (Lower("opaque"), Lower("type")) if public →
+      p ← advance(p)
+      (shape, q) ← typeDefinition(advance(p), place(p), true)?
+      Ok((⟨shape, public, at: place(p)⟩, q))
+    (Lower("opaque"), Lower("type")) →
+      wrong(at, "opaque hides from other files what is in a type, so pub stands in front of it: pub opaque type")
     _ →
       (shape, p) ← definitionShape(p, at)?
       Ok((⟨shape, public, at⟩, p))
 
 definitionShape(p: Parser, at: Place) → Read DefinitionShape ← match (peek(p), ahead(p, 1).token)
   (Lower("use"), Lower(_)) → use_(advance(p), at)
-  (Lower("type"), Upper(_)) → typeDefinition(advance(p))
-  (Lower("type"), Lower(_)) if p.library → typeDefinition(advance(p))
-  (Lower("test"), Lower(_) | Text(_)) → test_(advance(p))
+  (Lower("type"), Upper(_)) → typeDefinition(advance(p), at, false)
+  (Lower("type"), Lower(_)) if p.library → typeDefinition(advance(p), at, false)
+  (Lower("test"), Lower(_) | Upper(_) | Text(_)) → test_(advance(p))
   (Lower("property"), Text(_)) → property_(advance(p), at)
   (Lower(word), Lower(_) | Upper(_)) if word ∈ leftOut → wrong(at, f"'{word}' is not built yet")
   (Lower(name), Sign("(")) → function(advance(p), name)
@@ -970,6 +984,26 @@ function(p: Parser, name: String) → Read DefinitionShape ←
   where ← getOr(all.where, [])
   Ok((Defined(⟨name, params, result, where, effects: getOr(all.effects, []), promises: all.promises, body⟩), p))
 
+## What stands below the type `owner`. Its functions become definitions like all others, with the name of the type in front.
+belowType(p: Parser, owner: String, public: Bool) → Read Definition ←
+  at ← place(p)
+  next ← ahead(p, 1).token
+  match (peek(p), next)
+    (Lower("pub"), _) if ¬public → belowType(advance(p), owner, true)
+    (Lower(word), _) if word ∈ ["requires", "where"] ∧ next ≠ Sign("(") → wrong(at, f"'{word}' below a type is not built yet")
+    (Lower(name), Sign("(")) if name ≠ "_" →
+      (shape, p) ← function(advance(p), f"{owner}.{name}")?
+      Ok((⟨shape, public, at⟩, p))
+    (Lower(_), _) → wrong(at, "only functions stand below a type; every other definition starts in the first column")
+    (Format(_), _) →
+      wrong(at, f"how a type looks in a text is not built yet; write a function such as shown(value: {owner}) → String")
+    (Upper(_) | Int(_) | Sign("(" | "⟨" | "-"), _) →
+      wrong(at, f"operators, 0 and 1 below a type are not built yet; write a function such as add(a: {owner}, b: {owner}) → {owner}")
+    _ → fail(p, "a function of this type")
+
+## What stands above a line that is further in. OfType: its name, and the column of what stands below it, or 0 if nothing does so far.
+type Above ← OfType(String, I64) | SecondName(String) | Nothing
+
 ## The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own
 ## can be called fs.
 usedModules(tokens: Array Lexeme) → Array String ←
@@ -978,16 +1012,28 @@ usedModules(tokens: Array Lexeme) → Array String ←
     (Lower("use"), Lower("std" | "self"), Sign("."), Lower(name)) if lexeme.first ∧ lexeme.at.column = 1 ∧ token(i + 4) ≠ Sign("(") → [name]
     _ → []))
 
-definitions(p: Parser, found: Array Definition) → Result (Array Definition) Mistake ←
+definitions(p: Parser, above: Above, found: Array Definition) → Result (Array Definition) Mistake ←
+  at ← place(p)
   if raw(p).token is End then Ok(found)
-  else if place(p).column > 1 then
-    wrong(place(p), if raw(p).token = Lower("requires") then "'requires' below a type is not built yet"
-      else "a definition starts in the first column")
   else
-    (one, p) ← within(p, 1, p.i, q ↦ definition(q, false))?
-    if raw(p).token is End ∨ raw(p).first then definitions(p, [..found, one]) else fail(p, "the end of the line")
+    ((one, above), p) ← match above
+      _ if at.column = 1 →
+        (one, p) ← within(p, 1, p.i, q ↦ definition(q, false))?
+        next ← match one.shape
+          (RecordType(name, _, _, _, _) | CaseType(name, _, _, _, _)) if ¬p.library → OfType(name, 0)
+          Alias(name, _, _) → SecondName(name)
+          _ → Nothing
+        ((one, next), p)
+      OfType(_, column) if column > 0 ∧ column ≠ at.column → wrong(at, "all that stands below a type starts in the same column")?
+      OfType(name, _) →
+        (one, p) ← within(p, at.column, p.i, q ↦ belowType(q, name, false))?
+        ((one, OfType(name, at.column)), p)
+      SecondName(name) →
+        wrong(at, f"{name} is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type {name} ← {name}(…)")?
+      Nothing → wrong(at, "a definition starts in the first column")?
+    if raw(p).token is End ∨ raw(p).first then definitions(p, above, [..found, one]) else fail(p, "the end of the line")
 
 pub parse(text: String, library: Bool) → Result (Array Definition) Mistake ←
   tokens ← read(text)?
   modules ← if library then built else usedModules(tokens)
-  definitions(⟨tokens, i: 0, indent: 0, from: -1, inside: false, results: None, library, modules⟩, [])
+  definitions(⟨tokens, i: 0, indent: 0, from: -1, inside: false, results: None, library, modules⟩, Nothing, [])
