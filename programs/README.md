@@ -3,6 +3,15 @@
 One after the other, from the top. Each brings only what it needs. **The goal behind them: the compiler is written in Tessera** (Bob,
 2026-12-28), and everyday programs work along the way.
 
+**Tools for large projects come first now** (Bob, 2026-12-28), before `clock` and everything below it. Agents already read and change programs of 500 lines
+almost without mistakes; they fail in projects of hundreds of files. 102 such mistakes are sorted in `~/src/agent-tasks/large/failures.md`: the right
+existing tests and tests from promises would have caught the most, a language alone little. So, behind the parser and `tickets`:
+
+1. `tessera test` runs only the tests whose result could have changed (`bn-ms7`).
+2. After a change: a list of the places that may have to change too.
+3. `check` looks only at what changed, so that this stays quick with a million lines.
+4. Old and new code are compared, with inputs that reach the change.
+
 | Program | Brings | For the compiler in Tessera |
 |---|---|---|
 | [birds](birds/program.tes) | **runs**: records, arrays, texts, `Dict`, `match`, tests | the base |
