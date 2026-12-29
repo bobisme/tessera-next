@@ -55,8 +55,7 @@ where it matters (`bn-38j`).
 - Work in a maw workspace (`maw ws create NAME --from main`), never in the main checkout.
 - **Nobody approves their own work.** Another agent reads the change against the guide, tries to break it, and writes on the bone what
   it tried and found. A fresh subagent will do. Then merge, **from the main checkout**, where the lock is:
-  `flock -w 60 .bones/lock maw ws merge NAME --into default --destroy --message "..."` (the lock keeps `bn` from writing meanwhile).
-  Then `git push`.
+  `./land NAME "..."` in the main checkout: it merges, compares main with what was tested in the workspace, and pushes only if both are the same.
 - **Nobody waits for a review** (Bob, 2026-12-28). The next step starts at once, on top of the work that is being reviewed. What is not
   reviewed is not merged.
 - **One review for each step.** It takes about 15 minutes and starts where a mistake would do the most harm. If the reviewer names the
