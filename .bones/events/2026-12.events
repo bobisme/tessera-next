@@ -339,3 +339,5 @@
 1798580463201498	tessera-6rf	itc:AQ		item.create	bn-2c6	{"description":"Agreed with Bob and the critic, 2026-12-29: design first. Later, only if real programs show the need: domain Users, tracked identities. Named lengths say that two lengths are equal, not that they mean the same: f(sales, discounts) with [100, 100] and [100] passes.","kind":"task","title":"Design: lengths in types (Array a [n]) and numbers with limits (I64[0..<n]) on one shared foundation; Index [n] in the library"}	blake3:J71PVTIKgTv5X2_ByXCXx6Dgn89M_pqhsI6Cxqyr9ys
 1798580651365219	tessera-6rf	itc:AQ		item.move	bn-2wn	{"state":"done"}	blake3:KF4_E_RwNhWWdNd4U7vSwnOL9PlKrFHIAzssOhcckrU
 1798580651371693	tessera-6rf	itc:AQ		item.move	bn-1ah	{"state":"done"}	blake3:8BfPdNEH4dwRI1ZApib8VhJbtpYFNSZuALAsvNb-PVg
+1798580897288648	tessera-6rf	itc:AQ		item.move	bn-3em	{"state":"done"}	blake3:FJwIXSn_MOyrC6awsfr7W_BshzMDsdjx5gT0DObkVkw
+1798580910937532	tessera-6rf	itc:AQ		item.move	bn-3em	{"reopen":true,"state":"open"}	blake3:UqkE0RLSFZ4GeGDYJCoWUOXhT6OWx9WoTdCZS4_iUcc
