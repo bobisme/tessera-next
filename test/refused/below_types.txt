@@ -365,7 +365,7 @@ type Row ← Inside | Outside
 use self.money (Open)
 === money.tes
 pub type Door ← Open | Closed
--- 1:17: Open is a case; write 'use self.money' and then money.Open
+-- 1:17: Open is a case, and comes along with its type: write 'use self.money (Door)'
 
 == a property draws opaque values of another file
 use self.money (Money, Token, Price, Row, State)

@@ -1,0 +1,14 @@
+== the hint for an order does not look into a type that has one
+src/fit.ml
+--         | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map (go (depth + 1)) (List.concat_map snd cases)
+++         | Cases (_ :: _ :: _) when has_order table name -> None
+
+== types that get larger inside of themselves have no end for =
+src/types.ml
+--   depth < 100 && left 1000 ty > 0
+++   depth < 100 && left 1000 ty > min_int
+
+== a type that is in itself twice is looked at twice each time
+src/types.ml
+--   let once depth ty inside = List.mem ty !seen || (has_end depth ty && (seen := ty :: !seen; inside (depth + 1))) in
+++   let once depth ty inside = let old = !seen in List.mem ty old || (has_end depth ty && (seen := ty :: old; let good = inside (depth + 1) in seen := old; good)) in

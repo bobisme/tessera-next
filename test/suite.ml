@@ -449,12 +449,16 @@ let () = if (Trees.of_text (snd (List.hd tree_files))).code <> 0 then failwith "
 (* As a file of the library. *)
 let library_files = [ ("library 0", "pub type date.Date ← ⟨day: I64⟩\npub date.Date.parse(text: String) → date.Date ← ?\nfs.read(a: I64) → I64 ← a\nArray.first(xs: Array a) → a ← xs[0]\n") ]
 
+(* For the types: every kind of step, and a few files of `./check types`. *)
+let step_files = List.map (fun name -> (name, Build.read_file ("files/" ^ name))) [ "steps_all.txt"; "steps_12.txt"; "steps_16.txt"; "steps_26.txt" ]
+
 let compiler_cases =
-  ([], "usage: compiler tokens FILE, compiler tree FILE or compiler library FILE\n(code 2)")
+  ([], "usage: compiler tokens FILE, compiler tree FILE, compiler library FILE or compiler types FILE\n(code 2)")
   :: ([ "tree"; "nothing" ], "reading nothing: NotFound\n(code 1)")
   :: List.map (fun (name, text) -> ([ "tokens"; name ], show (Tokens.of_text text))) token_files
   @ List.map (fun (name, text) -> ([ "tree"; name ], show (Trees.of_text text))) tree_files
   @ List.map (fun (name, text) -> ([ "library"; name ], show (Trees.of_text ~library:true text))) library_files
+  @ List.map (fun (name, text) -> ([ "types"; name ], show (Steps.of_text text))) step_files
 
 (* The example of programs/tickets/task.md, with a new priority, with another state, and no JSON. *)
 let tickets = "../programs/tickets/program.tes"
@@ -523,7 +527,7 @@ let more_programs_with_words () =
   words where tickets ~words_files:tickets_files tickets_cases ""
 
 let compiler_with_words () =
-  let files = token_files @ tree_files @ library_files in
+  let files = token_files @ tree_files @ library_files @ step_files in
   with_files files @@ fun where -> words where compiler ~words_files:files compiler_cases ""
 
 let table rows = String.concat "\n" ("bird    total   mean" :: rows) ^ "(code 0)"
@@ -875,7 +879,7 @@ let () =
   side "programs with words" programs_with_words;
   side "more programs with words" more_programs_with_words;
   side "compiler in Tessera, with words" compiler_with_words;
-  side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes" ]);
+  side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes" ]);
   side "stops" stops;
   side "other files with tests" (fun () ->
       good_file ~helpers:true "library.tes";

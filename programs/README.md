@@ -19,6 +19,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [stock](stock/task.md), in four files | **runs**: `use self.report`, `pub`, `pub use` | it has 14 files |
 | [the lexer of the compiler](compiler/task.md) | **runs**: local functions that call themselves, names in alternatives | the first piece; [what it showed](../notes/lexer-in-tessera.md) |
 | [the parser of the compiler](compiler/task.md) | **runs**: names that are bound again, guards that try each alternative | the second piece; [what it showed](../notes/parser-in-tessera.md) |
+| [the types of the compiler](compiler/task.md) | **runs**: state that is handed along, attempts that are dropped, functions below an opaque type | the third piece; [what it showed](../notes/types-in-tessera.md) |
 | [tickets](tickets/task.md) | JSON, cases with an order and with words | |
 | [clock](clock/task.md), [dice](dice/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is`, random numbers | |
 | [sales](sales/task.md) | dates, money, CSV | |

@@ -198,45 +198,50 @@ let word_of table type_name tag case = match List.assoc_opt tag (words table typ
 let field_text name =
   if Lexer.is_lower name.[0] && String.for_all Lexer.is_name name && not (List.mem name Lexer.reserved) then name else Syntax.quoted name
 
+(* A type can contain itself with larger and larger parameters. This ends the way through it: too far in, or too large. *)
+let has_end depth ty =
+  let rec left n ty =
+    if n <= 0 then n
+    else match look ty with Con (_, parts) | Tuple parts -> List.fold_left left (n - 1) parts | Fun (params, result) -> List.fold_left left (n - 1) (result :: params) | Var _ | Unknown _ -> n - 1
+  in
+  depth < 100 && left 1000 ty > 0
+
 (* Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... *)
 let belongs table given group ty =
-  let rec comparable seen ty ~key =
+  (* Each type once: if one does not belong, the answer is known. So a type that contains itself is no problem, nor one that is in many others. *)
+  let seen = ref [] in
+  let once depth ty inside = List.mem ty !seen || (has_end depth ty && (seen := ty :: !seen; inside (depth + 1))) in
+  let rec comparable depth ty ~key =
+    let each depth = List.for_all (comparable depth ~key) in
     match look ty with
     | Fun _ -> false
     | Var name -> List.exists (fun (g, v) -> v = name && (g = "Key" || not key)) given
     | Unknown _ -> true
-    | Tuple parts -> List.for_all (comparable seen ~key) parts
+    | Tuple parts -> each depth parts
     | Con ("F64", _) -> not key
     (* A Dict is inside of it, but its order does not count for the hash. *)
-    | Con ("Set", parts) -> List.for_all (comparable seen ~key) parts
-    | Con ("Dict", parts) -> (not key) && List.for_all (comparable seen ~key) parts
-    | Con (name, parts) -> (
-        List.mem ty seen
-        || List.for_all (comparable seen ~key) parts
-           &&
-           let seen = ty :: seen in
-           match shape table name parts with
-           | Basic -> true
-           | Record fields -> List.for_all (fun (_, ty) -> comparable seen ~key ty) fields
-           | Cases cases -> List.for_all (fun (_, parts) -> List.for_all (comparable seen ~key) parts) cases)
+    | Con ("Set", parts) -> each depth parts
+    | Con ("Dict", parts) -> (not key) && each depth parts
+    | Con (name, parts) as ty ->
+        once depth ty (fun depth ->
+            each depth parts
+            && match shape table name parts with Basic -> true | Record fields -> each depth (List.map snd fields) | Cases cases -> each depth (List.concat_map snd cases))
   in
   (* Of a type whose cases have an order, all that they hold has one. *)
-  let rec ordered seen ty =
+  let rec ordered depth ty =
     match look ty with
     | Con (("I64" | "F64" | "String" | "Rune" | "date.Date"), _) | Unknown _ -> true
     | Var name -> List.mem ("Ord", name) given
-    | Con ("Descending", parts) | Tuple parts -> List.for_all (ordered seen) parts
-    | Con (name, parts) when has_order table name -> (
-        List.mem ty seen
-        || List.length seen < 100
-           && match shape table name parts with Cases cases -> List.for_all (fun (_, parts) -> List.for_all (ordered (ty :: seen)) parts) cases | _ -> false)
+    | Con ("Descending", parts) | Tuple parts -> List.for_all (ordered depth) parts
+    | Con (name, parts) as ty when has_order table name ->
+        once depth ty (fun depth -> match shape table name parts with Cases cases -> List.for_all (ordered depth) (List.concat_map snd cases) | _ -> false)
     | _ -> false
   in
   match (group, look ty) with
-  | "Eq", _ -> comparable [] ty ~key:false
-  | "Key", _ -> comparable [] ty ~key:true
+  | "Eq", _ -> comparable 0 ty ~key:false
+  | "Key", _ -> comparable 0 ty ~key:true
   | _, Var name -> List.mem (group, name) given
   | _, Unknown _ -> true
   | "Num", Con (("I64" | "F64"), _) -> true
-  | "Ord", ty -> ordered [] ty
+  | "Ord", ty -> ordered 0 ty
   | _ -> false

@@ -1,0 +1,78 @@
+con	I64	
+con	F64	
+con	String	
+con	Dict	2 0
+con	Set	0
+con	Dict	2 1
+var	a
+tuple	0 6
+type	Row		opaque
+field	size	0
+field	in	1	default
+type	Tree	a	ordered
+con	Tree	6
+case	Leaf		a leaf
+case	Node	8 6 8
+con	Tree	0
+con	Tree	1
+con	Row	
+con	Tree	11
+type	IOError		library
+type	Problem		
+type	(IOError | Problem)		
+con	IOError	
+con	Problem	
+con	(IOError | Problem)	
+case	IOError	13
+case	Problem	14
+con	Result	0 15
+con	Result	0 14
+fresh
+con	Result	0 18
+con	Array	0
+con	Result	20 14
+con	Array	16
+given	Key	a
+group	Key	3
+group	Eq	3
+group	Key	4
+group	Eq	5
+group	Key	7
+group	Ord	7
+group	Ord	9
+group	Ord	12
+order	12
+demand	Ord	12
+demand	Ord	6
+shape	Tree	0
+shape	Row	
+names	(moves/Problem | IOError)
+names	a/b's.c
+names	in
+error	15 14
+error	15 13
+error	15 0
+result	0 15 17	handOn
+result	0 15 17	keep
+result	0 15 16	keep
+result	0 15 19	keep
+returns	16
+expect	0 17
+expect	1 0
+expect	20 0
+expect	20 22
+returns	
+inside	17
+inside	0
+attempt
+fresh
+fun	23 18	0
+fresh
+unify	24 23
+unify	23 24
+unify	18 24
+show	18 23 24
+back
+peek	18
+show	18
+nothing

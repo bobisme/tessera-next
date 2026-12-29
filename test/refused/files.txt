@@ -238,7 +238,7 @@ pub total(n: I64) → I64 ← n
 use self.a (Bad)
 === a.tes
 pub type Problem ← Bad | Worse
--- 1:13: Bad is a case; write 'use self.a' and then a.Bad
+-- 1:13: Bad is a case, and comes along with its type: write 'use self.a (Problem)'
 
 == a match names the cases as this file writes them
 use self.a

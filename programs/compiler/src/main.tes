@@ -1,10 +1,12 @@
 # compiler tokens FILE, compiler tree FILE and compiler library FILE: what the lexer and the parser find in it, see ../task.md
+# compiler types FILE: steps with types, see steps.tes
 
 use std.cli
 use std.fs
 use std.io
 use self.lexer (Lexeme, Mistake, Part, Token, describe, quoted, read)
 use self.parser (parse)
+use self.steps
 use self.tree
 
 ## The kind of a token, and its value if it has one.
@@ -43,10 +45,14 @@ main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
   (what, path) ← match cli.args()
-    [what, path] if what ∈ ["tokens", "tree", "library"] → (what, path)
-    _ → Err(cli.exit(2, "usage: compiler tokens FILE, compiler tree FILE or compiler library FILE"))?
+    [what, path] if what ∈ ["tokens", "tree", "library", "types"] → (what, path)
+    _ → Err(cli.exit(2, "usage: compiler tokens FILE, compiler tree FILE, compiler library FILE or compiler types FILE"))?
   source ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
-  match if what = "tokens" then shown(source) else map(parse(source, what = "library"), tree.shown)
+  found ← match what
+    "tokens" → shown(source)
+    "types" → Ok(steps.done(source))
+    _ → map(parse(source, what = "library"), tree.shown)
+  match found
     Ok(found) → io.print(found)
     Err(⟨at, message⟩) → Err(cli.exit(1, f"{at.line}:{at.column}: {message}"))
 

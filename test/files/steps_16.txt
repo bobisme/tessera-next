@@ -1,0 +1,481 @@
+type	Array	a	library
+type	I64		library
+type	F64		library
+type	String		library
+type	Rune		library
+con	String	
+con	lexer/Lexeme	
+con	Array	1
+type	lexer/Part		
+case	Letters	0
+case	Code	2
+con	I64	
+con	F64	
+con	Rune	
+con	lexer/Part	
+con	Array	6
+type	lexer/Token		
+case	Int	3
+case	Float	4
+case	Text	0
+case	Character	5
+case	Format	7
+case	Lower	0
+case	Upper	0
+case	Word	0
+case	Sign	0
+case	End	
+type	lexer/Place		
+field	line	3
+field	column	3
+type	Bool		library
+con	lexer/Token	
+con	lexer/Place	
+con	Bool	
+type	lexer/Lexeme		
+field	token	8
+field	at	9
+field	first	10
+field	glued	10
+con	syntax/Type	
+con	Array	11
+type	syntax/TypeShape		
+case	Applied	0 12
+case	TupleOf	12
+case	Kinds	12
+case	FunctionOf	12 11
+con	syntax/TypeShape	
+type	syntax/Type		
+field	shape	13
+field	at	9
+type	syntax/NamedPart		
+field	name	0
+field	at	9
+field	kind	11
+var	a
+type	Option	a	library
+case	None	
+case	Some	14
+con	syntax/NamedPart	
+con	Array	15
+con	Option	16
+con	Array	0
+type	parser/Parser		
+field	tokens	2
+field	i	3
+field	indent	3
+field	from	3
+field	inside	10
+field	results	17
+field	library	10
+field	modules	18
+type	lexer/Mistake		
+field	at	9
+field	message	0
+var	e
+type	Result	a e	library
+case	Ok	14
+case	Err	19
+type	syntax/Order		
+case	Equal	
+case	NotEqual	
+case	Less	
+case	LessEqual	
+case	Greater	
+case	GreaterEqual	
+con	syntax/Expr	
+type	syntax/Piece		
+case	Said	0
+case	Shown	20
+type	syntax/Item		
+case	One	20
+case	Spread	20
+type	syntax/Base		
+case	New	
+case	Old	20
+case	Defaults	
+con	syntax/Pattern	
+con	Array	21
+tuple	0 21
+con	Array	23
+con	Option	21
+type	syntax/PatternShape		
+case	Any	
+case	Named	0
+case	IntIs	3
+case	TextIs	0
+case	RuneIs	5
+case	BoolIs	10
+case	CaseOf	0 22
+case	Parts	22
+case	Fields	24
+case	Items	22 25 22
+case	Between	3 3
+case	Either	22
+con	syntax/PatternShape	
+type	syntax/Pattern		
+field	shape	26
+field	at	9
+con	Option	11
+type	syntax/Param		
+field	name	21
+field	kind	27
+con	Option	20
+type	syntax/Arm		
+field	pattern	21
+field	guard	28
+field	body	20
+type	syntax/Binding		
+field	target	21
+field	annotation	27
+field	value	20
+type	syntax/Operation		
+case	Add	
+case	Subtract	
+case	Multiply	
+case	Divide	
+case	FloorDivide	
+con	syntax/Piece	
+con	Array	29
+con	Array	20
+con	syntax/Item	
+con	Array	32
+con	syntax/Base	
+tuple	0 20
+con	Array	35
+con	syntax/Param	
+con	Array	37
+con	syntax/Arm	
+con	Array	39
+con	syntax/Binding	
+con	syntax/Operation	
+con	syntax/Order	
+tuple	43 20
+con	Array	44
+type	syntax/ExprShape		
+case	Whole	3
+case	Decimal	4
+case	Quote	0
+case	Letter	5
+case	Truth	10
+case	Unit	
+case	Filled	30
+case	Value	0
+case	Member	11 0
+case	Call	20 31
+case	Field	20 0
+case	Part	20 3
+case	Index	20 20
+case	List	33
+case	Tuple	31
+case	Record	34 36
+case	Lambda	38 20
+case	If	20 20 20
+case	Match	20 40
+case	Let	41 20
+case	Line	20 20
+case	For	21 20 20
+case	Arithmetic	42 20 20
+case	Compare	20 45
+case	In	20 20
+case	Is	20 21
+case	And	20 20
+case	Or	20 20
+case	Not	20
+case	Negative	20
+case	Try	20
+case	Primitive	
+con	syntax/ExprShape	
+type	syntax/Expr		
+field	shape	46
+field	at	9
+con	types/Type	
+con	Array	47
+type	types/Type		
+case	Con	0 48
+case	Tuple	48
+case	Fun	48 47
+case	Var	0
+case	Unknown	3
+type	types/Slot		
+case	Open	3
+case	Known	47
+con	types/Slot	
+con	Array	49
+type	types/Store		opaque
+field	slots	50
+given	Num	e
+tuple	3 1
+con	Array	51
+fun	2	52
+demand	Num	53
+fresh
+con	parser/Parser	
+tuple	38 55
+fresh
+con	Result	56 57
+error	54 58
+con	syntax/DefinitionShape	
+tuple	59 55
+con	lexer/Mistake	
+con	Result	60 61
+fresh
+tuple	63 55
+con	Result	64 57
+fresh
+put	62	a b	65 66
+con	types/Store	
+con	Result	68 61
+group	Ord	69
+con	Result	56 53
+fresh
+con	Array	14
+tuple	14 55
+con	Result	73 61
+fun	71 72	74
+tuple	72 55
+con	Result	76 61
+fun	55 0 75 72	77
+unify	70 78
+show	70 78
+fresh
+fun	79	57
+fresh
+con	Array	81
+fun	82	52
+put	63	a b	80 83
+fresh
+holds	81 85
+attempt
+error	62 62
+fun	6	0
+fun	7 86	18
+fun	87	52
+con	Array	88
+con	Option	88
+con	Array	90
+expect	89 91
+order	87
+fun	0	10
+con	parser/Signature	
+tuple	93 55
+unify	92 94
+show	92 94
+con	Result	68 81
+put	95	a b	53 87
+fun	68 47	47
+demand	Ord	97
+con	lexer/Line	
+tuple	18 55
+con	Result	99 61
+con	Result	100 61
+fun	98 3	101
+fun	6	79
+fun	7 103	18
+unify	102 104
+show	102 104
+tuple	45 55
+con	Result	105 61
+fun	55 45	106
+fun	6	107
+fun	7 108	18
+group	Ord	109
+fresh
+fun	55	110
+holds	110 111
+fresh
+fun	2	112
+error	107 113
+con	Result	56 61
+error	114 53
+tuple	62 55
+con	Result	115 61
+unify	110 116
+show	110 116
+con	Array	69
+fresh
+tuple	117 118
+con	Result	119 61
+con	Result	0 120
+inside	121
+tuple	112 55
+con	Result	122 61
+fun	55 45	123
+demand	Ord	124
+error	114 69
+fresh
+con	Array	125
+con	Array	126
+order	127
+shape	Result	99 61
+tuple	125 1
+con	Array	128
+fun	2	129
+tuple	125 20
+con	Array	131
+fresh
+tuple	45 133
+con	Result	134 61
+fun	55 132	135
+con	Array	112
+fun	137	52
+put	130	a b	136 138
+con	Result	68 69
+group	Key	140
+tuple	47 68
+group	Ord	141
+con	Unit	
+fresh
+con	Result	142 143
+unify	114 144
+show	114 144
+fresh
+unify	145 145
+show	145 145
+fresh
+tuple	43 146
+con	Array	147
+tuple	148 55
+con	Result	149 61
+fun	110 45	150
+con	Option	151
+inside	152
+tuple	18 133
+shape	Result	153 133
+unify	69 69
+show	69 69
+con	Option	8
+fun	154 8	8
+con	NumberError	
+con	Result	3 156
+error	155 157
+back
+peek	33
+tuple	18 62
+con	Result	86 61
+group	Ord	87
+names	(moves/Problem | IOError)
+fresh
+fresh
+tuple	89 53
+con	Array	90
+tuple	45 55
+con	Result	92 61
+fun	88 91	93
+expect	69 94
+attempt
+tuple	89 55
+con	Result	95 61
+fun	68 47	47
+error	96 97
+con	Array	89
+tuple	3 0
+fun	0	99
+con	Array	99
+fun	98 100	101
+demand	Ord	102
+expect	97 97
+fresh
+error	103 53
+show	48
+con	tree/Node	
+con	Array	104
+fresh
+fun	0 105	106
+group	Ord	107
+returns	
+demand	Ord	88
+tuple	18 55
+con	Result	108 61
+demand	Eq	109
+fun	68 47	88
+unify	110 89
+show	110 89
+fresh
+tuple	45 111
+con	Result	112 61
+fun	55 45	113
+group	Eq	114
+fun	55 45	93
+con	Array	106
+tuple	116 55
+con	Result	117 61
+fun	55 45	118
+unify	115 119
+show	115 119
+tuple	43 109
+con	Array	120
+tuple	121 55
+con	Result	122 53
+fun	55 45	123
+con	Result	124 97
+expect	125 124
+con	Result	68 111
+unify	88 126
+show	88 126
+demand	Eq	69
+fresh
+tuple	3 127
+con	Array	128
+fun	106	129
+con	Array	79
+tuple	131 55
+con	Result	132 61
+put	130	a b	133 62
+con	Option	47
+fresh
+tuple	136 55
+con	Result	137 61
+fun	55 45	138
+unify	135 139
+show	135 139
+fun	6	0
+fun	7 140	18
+con	Option	141
+expect	142 141
+con	Result	109 53
+returns	143
+tuple	10 55
+con	Result	108 111
+con	Result	144 145
+expect	146 144
+fun	88	0
+con	Array	79
+fun	7 147	148
+put	149	a b	62 79
+con	Option	62
+inside	151
+group	Ord	69
+demand	Eq	62
+demand	Ord	97
+fun	88 140	18
+con	Array	115
+fun	153 140	18
+unify	152 154
+show	152 154
+demand	Ord	69
+con	Result	56 61
+con	Result	60 155
+fun	55	156
+fun	55	62
+unify	157 158
+show	157 158
+group	Eq	111
+tuple	97 55
+con	Result	159 61
+fresh
+tuple	161 55
+con	Result	162 61
+unify	160 163
+show	160 163
+keep
+con	fit/Scope	
+con	Option	0
+fun	164 136 47	165
+fresh
+unify	166 167
+show	166 167
+attempt
+names	/
+unify	12 97
+show	12 97

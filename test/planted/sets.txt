@@ -5,8 +5,8 @@ src/lower.ml
 
 == the items of a Set need not be keys
 src/types.ml
---     | Con ("Set", parts) -> List.for_all (comparable seen ~key) parts
-++     | Con ("Set", parts) -> List.for_all (comparable seen ~key:false) parts
+--     | Con ("Set", parts) -> each depth parts
+++     | Con ("Set", parts) -> List.for_all (comparable depth ~key:false) parts
 
 == a Set is shown with its order in the evaluator only
 src/lower.ml

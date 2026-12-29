@@ -17,7 +17,7 @@ pub type Part ← Letters(String) | Code(Array Lexeme)
 ## glued: no space in front.
 pub type Lexeme ← ⟨token: Token, at: Place, first: Bool, glued: Bool⟩
 
-reserved ← Set.from(["if", "then", "else", "match", "for", "in", "is", "with", "and", "or", "not", "true", "false", "assert"])
+pub reserved ← Set.from(["if", "then", "else", "match", "for", "in", "is", "with", "and", "or", "not", "true", "false", "assert"])
 
 # Longer ones first. The second is what the parser sees.
 signs: Array (Array Rune, String) ← map(
@@ -50,7 +50,7 @@ between(line: Line, start: I64, end: I64) → String ← String.from(slice(line.
 
 isLowerLetter(c: Rune) → Bool ← 'a' ≤ c ≤ 'z' ∨ c = '_'
 isUpperLetter(c: Rune) → Bool ← 'A' ≤ c ≤ 'Z'
-isInName(c: Rune) → Bool ← isLowerLetter(c) ∨ isUpperLetter(c) ∨ isDigit(c)
+pub isInName(c: Rune) → Bool ← isLowerLetter(c) ∨ isUpperLetter(c) ∨ isDigit(c)
 isInNumber(c: Rune) → Bool ← isDigit(c) ∨ c = '_'
 
 # ---------------------------------------------------------------- one token, and the place behind it

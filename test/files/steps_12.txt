@@ -1,0 +1,291 @@
+type	Problem		
+case	Bad	
+type	I64		library
+con	String	
+type	IOError		library
+case	fs.NotFound	
+case	io.Failed	0
+con	IOError	
+con	Problem	
+type	(IOError | Problem)		
+case	IOError	1
+case	Problem	2
+var	a
+type	Descending	a	library
+case	Descending	3
+type	Option	a	library
+case	None	
+case	Some	3
+var	b
+tuple	3 4
+type	Wrong	a b	
+case	Left	3
+case	Right	4 5
+con	I64	
+con	Option	0
+con	Wrong	6 7
+con	report/Problem	
+type	(IOError | Wrong I64 (Option String) | report/Problem)		
+case	IOError	1
+case	Wrong I64 (Option String)	8
+case	report/Problem	9
+type	Array	a	library
+con	Descending	3
+con	Grow	10
+type	Grow	a	ordered
+case	Stop	
+case	On	3 11
+type	Other		
+case	A	
+case	B	6
+type	Pair	a b	ordered
+case	First	3	first
+case	Both	3 4	a "b"
+var	e
+type	Result	a e	library
+case	Ok	3
+case	Err	12
+con	Bool	
+con	F64	
+con	Option	14
+type	Row		
+field	size	6
+field	in	13	default
+field	Size	15
+con	Row	
+type	Row'		
+field	a'b	16
+type	Size		ordered
+case	Small	
+case	Large		x-large
+con	Tree	3
+type	Tree	a	ordered
+case	Leaf	
+case	Node	17 3 17
+type	moves/Row	a	
+field	a	3
+fun	3	3
+type	report/Row	a	opaque
+field	a	3
+field	more	18
+given	Eq	e
+given	Key	b
+given	Ord	e
+group	Ord	1
+attempt
+con	(IOError | Problem)	
+fresh
+tuple	19 20 3
+fresh
+tuple	22 4 3
+unify	21 23
+show	21 23
+fresh
+unify	1 24
+show	1 24
+demand	Eq	1
+tuple	19 4 3
+returns	25
+names	Size
+unify	2 2
+show	2 2
+group	Eq	1
+fresh
+con	Result	25 26
+result	20 19 27	keep
+attempt
+con	date.Date	
+shape	Descending	28
+fun		2
+con	Wrong	29 24
+group	Ord	30
+group	Ord	1
+con	report/Row	26
+con	moves/Row	31
+demand	Num	32
+con	(IOError | Wrong I64 (Option String) | report/Problem)	
+con	Result	9 33
+result	26 33 34	handOn
+shape	Problem	
+fresh
+tuple	35 12
+con	Descending	36
+con	Result	6 33
+tuple	38 20
+fun	37	39
+tuple	13 26
+con	Descending	41
+con	Size	
+tuple	0 3 43
+tuple	38 44
+fun	42	45
+con	Result	46 33
+result	40 33 47	keep
+unify	1 25
+show	1 25
+fresh
+con	Option	48
+put	24	a b	49 1
+con	Wrong	6 22
+error	33 51
+con	Result	9 2
+result	9 19 52	keep
+con	Option	25
+expect	53 25
+group	Eq	2
+error	19 19
+keep
+returns	
+attempt
+error	33 33
+expect	12 12
+unify	9 9
+show	9 9
+group	Ord	1
+unify	14 14
+show	14 14
+con	Result	2 9
+result	2 33 54	handOn
+con	Option	6
+expect	55 6
+unify	2 16
+show	2 16
+demand	Ord	2
+shape	I64	
+con	Descending	28
+group	Ord	56
+fresh
+fresh
+tuple	57 58 3
+put	59	a b	2 6
+holds	48 56
+group	Ord	2
+attempt
+names	a b
+expect	58 2
+shape	I64	
+shape	I64	
+con	Result	1 2
+returns	61
+group	Ord	12
+unify	19 19
+show	19 19
+unify	12 58
+show	12 58
+demand	Eq	25
+con	Array	3
+con	Result	3 0
+con	Array	63
+expect	62 64
+show	37
+group	Key	9
+con	Rune	
+tuple	2 43 6
+tuple	65 66 19
+fun	2	16
+fun		68
+con	Result	67 69
+order	70
+con	Result	8 33
+returns	71
+attempt
+fresh
+fresh
+holds	72 73
+con	Row'	
+con	Descending	74
+unify	75 1
+show	75 1
+show	14
+group	Eq	9
+shape	I64	
+tuple	19 4 73
+unify	25 76
+show	25 76
+con	Result	6 2
+inside	77
+back
+group	Key	6
+tuple	58 4 3
+order	72
+unify	25 25
+show	25 25
+fresh
+unify	73 12
+show	73 12
+back
+fresh
+con	Result	61 1
+result	56 19 62	handOn
+group	Ord	2
+error	19 1
+fresh
+holds	63 16
+group	Key	25
+returns	25
+con	Descending	58
+demand	Ord	64
+fresh
+tuple	19 65 3
+con	Array	66
+tuple	19 65 3
+con	Option	68
+con	Array	69
+expect	67 70
+keep
+group	Other	9
+unify	1 1
+show	1 1
+attempt
+returns	38
+attempt
+unify	1 1
+show	1 1
+group	Ord	65
+back
+error	33 8
+show	48
+show	36
+con	Result	1 8
+result	65 9 71	handOn
+tuple	19 65 3
+con	Array	72
+tuple	19 65 3
+con	Option	74
+con	Array	75
+expect	73 76
+shape	Descending	28
+demand	Num	2
+inside	56
+unify	1 1
+show	1 1
+fresh
+fun	77 1	2
+inside	78
+expect	2 2
+group	Key	56
+unify	6 6
+show	6 6
+con	Result	1 12
+inside	79
+attempt
+fresh
+inside	80
+keep
+names	a b
+unify	6 77
+show	6 77
+fresh
+group	Ord	81
+expect	6 6
+fresh
+unify	1 82
+show	1 82
+unify	6 6
+show	6 6
+unify	77 9
+show	77 9
+error	19 6
+keep
+unify	58 6
+show	58 6

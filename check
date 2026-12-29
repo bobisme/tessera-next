@@ -9,6 +9,7 @@
 #   ./check kept SEED COUNT      does check say the same with what it has kept as without? 20,000 changes take four minutes.
 #   ./check tokens SEED COUNT    the lexer in Tessera against the one in OCaml: all .tes files, and COUNT damaged pieces of them
 #   ./check tree SEED COUNT      the same for the parser; ./check library SEED COUNT: as files of the library
+#   ./check types SEED COUNT     the types in Tessera against those in OCaml: COUNT files of random steps
 #   ./check json SEED COUNT      JSON and dates against Python. The evaluator gets the same derived code as native programs, so it
 #                                cannot find a mistake there
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
@@ -63,6 +64,7 @@ case "$1" in
   kept) compiler; limit 600; cd test && exec ../_build/default/test/kept_same.exe "$2" "$3" ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
   tokens | tree | library) compiler; limit 120; cd _build/default/test && exec ./compare_tokens.exe "$1" "$2" "$3" "$here" ;;
+  types) compiler; limit 120; cd _build/default/test && exec ./compare_steps.exe "$2" "$3" "$here" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,14s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,15s/^# \{0,1\}//p' check; exit 2 ;;
 esac

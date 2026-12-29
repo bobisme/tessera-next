@@ -1,0 +1,307 @@
+# Types, and how two of them are made equal.
+
+use self.lexer (isInName, quoted, reserved)
+
+## Con: I64, Array a, a type of the program. Var: the a in a signature, any type, but always the same one.
+## Unknown: to be found out; what is known of it stands in a Store, and only the one that it comes from, or a later one.
+pub type Type ← Con(String, Array Type) | Tuple(Array Type) | Fun(Array Type, Type) | Var(String) | Unknown(I64)
+
+pub i64 ← Con("I64", [])
+pub f64 ← Con("F64", [])
+pub bool ← Con("Bool", [])
+pub string ← Con("String", [])
+pub unit ← Con("Unit", [])
+pub array(item: Type) → Type ← Con("Array", [item])
+pub result(good: Type, bad: Type) → Type ← Con("Result", [good, bad])
+pub option(item: Type) → Type ← Con("Option", [item])
+
+## The value of this name among pairs.
+pub valueOf(name: a, pairs: Array (a, b)) → Option b
+  where Eq a
+  ← map(find(pairs, ((own, _)) ↦ own = name), ((_, value)) ↦ value)
+
+# ---------------------------------------------------------------- what is known
+
+## Open: nothing is known, and so many others lead here, this one included.
+type Slot ← Open(I64) | Known(Type)
+
+## What is known of each Unknown, by its number. To try something out, keep the old store and go on with the new one, or not.
+pub opaque type Store ← ⟨slots: Array Slot⟩
+  pub fresh(⟨slots⟩: Store) → (Type, Store) ← (Unknown(length(slots)), ⟨slots: [..slots, Open(1)]⟩)
+
+  ## What is known so far, at the top. Two unknowns that are the same have the same number here.
+  pub look(store: Store, ty: Type) → Type ← match ty
+    Unknown(u) → match store.slots[u]
+      Known(next) → look(store, next)
+      Open(_) → ty
+    _ → ty
+
+  learn(⟨slots⟩: Store, u: I64, ty: Type) → Store ← ⟨slots: must(set(slots, u, Known(ty)))⟩
+
+  ## The one with fewer others behind it leads to the other one, so that no way gets long.
+  join(⟨slots⟩: Store, u: I64, v: I64) → Store ←
+    (m, n) ← match (slots[u], slots[v])
+      (Open(m), Open(n)) → (m, n)
+      (Known(_), _) | (_, Known(_)) → impossible("look goes on where something is known")
+    (from, to) ← if m ≤ n then (u, v) else (v, u)
+    ⟨slots: must(set(must(set(slots, from, Known(Unknown(to)))), to, Open(m + n)))⟩
+
+  pub substitute(store: Store, vars: Array (String, Type), ty: Type) → Type ←
+    inside(parts: Array Type) → Array Type ← map(parts, part ↦ substitute(store, vars, part))
+    match look(store, ty)
+      Con(name, parts) → Con(name, inside(parts))
+      Tuple(parts) → Tuple(inside(parts))
+      Fun(params, result) → Fun(inside(params), substitute(store, vars, result))
+      Var(name) → getOr(valueOf(name, vars), Var(name))
+      Unknown(u) → Unknown(u)
+
+  pub holds(store: Store, u: I64, ty: Type) → Bool ← match look(store, ty)
+    Unknown(other) → other = u
+    Con(_, parts) | Tuple(parts) → any(parts, part ↦ holds(store, u, part))
+    Fun(params, result) → holds(store, u, result) ∨ any(params, param ↦ holds(store, u, param))
+    Var(_) → false
+
+  ## Err: they do not fit. It holds what was learned before that was seen, for the message.
+  pub unify(store: Store, a: Type, b: Type) → Result Store Store ← match (look(store, a), look(store, b))
+    (Unknown(u), Unknown(v)) → Ok(if u = v then store else join(store, u, v))
+    (Unknown(u), other) | (other, Unknown(u)) → if holds(store, u, other) then Err(store) else Ok(learn(store, u, other))
+    (Con(name, xs), Con(other, ys)) if name = other → unifyAll(store, xs, ys, 0)
+    (Tuple(xs), Tuple(ys)) → unifyAll(store, xs, ys, 0)
+    (Fun(xs, x), Fun(ys, y)) if length(xs) = length(ys) → unify(unifyAll(store, xs, ys, 0)?, x, y)
+    (Var(name), Var(other)) if name = other → Ok(store)
+    _ → Err(store)
+
+  ## By number, since an array of pairs would cost more than all the rest.
+  unifyAll(store: Store, xs: Array Type, ys: Array Type, i: I64) → Result Store Store ←
+    if length(xs) ≠ length(ys) then Err(store) else if i = length(xs) then Ok(store)
+    else unifyAll(unify(store, xs[i], ys[i])?, xs, ys, i + 1)
+
+  ## For people: the names as a program writes them.
+  pub show(store: Store, ty: Type) → String ← shown(store, ty, plain)
+
+  ## For names in the compiler, where two types must never look the same.
+  pub exact(store: Store, ty: Type) → String ← shown(store, ty, name ↦ name)
+
+  shown(store: Store, ty: Type, name: String → String) → String ←
+    all(parts: Array Type) → String ← join(map(parts, part ↦ shown(store, part, name)), ", ")
+    match look(store, ty)
+      Var(own) → own
+      Con(own, parts) → join([name(own), ..map(parts, part ↦ shownPart(store, part, name))], " ")
+      Tuple(parts) → f"({all(parts)})"
+      Fun(params, result) →
+        before ← match map(params, param ↦ look(store, param))
+          [Con(_, _) | Var(_) | Unknown(_)] → all(params)
+          _ → f"({all(params)})"
+        f"{before} → {shownPart(store, result, name)}"
+      Unknown(_) → "_"
+
+  pub showPart(store: Store, ty: Type) → String ← shownPart(store, ty, plain)
+
+  shownPart(store: Store, ty: Type, name: String → String) → String ←
+    text ← shown(store, ty, name)
+    match look(store, ty)
+      Con(_, [_, .._]) | Fun(_, _) → f"({text})"
+      Con(_, []) | Tuple(_) | Var(_) | Unknown(_) → text
+
+pub empty: Store ← ⟨slots: []⟩
+
+zipped(xs: Array a, ys: Array b) → Array (a, b) ← map(enumerate(xs), ((i, x)) ↦ (x, ys[i]))
+
+# ---------------------------------------------------------------- names
+
+## A type of the program with the name of one of the library is another type. Inside of the compiler it has a ' behind it.
+withoutMark(name: String) → String ← replace(name, "'", "")
+
+## What stands in report.tes is report/Row inside of the compiler, so two files can use the same name. In the file that the
+## compiler was given it is Row alone.
+pub splitFile(name: String) → (String, String) ← getOr(cut(name, "/"), ("", name))
+
+## The name as its own file writes it. There can be several in it, as in (moves/Problem | IOError).
+pub plain(name: String) → String ←
+  match split(withoutMark(name), "/")
+    [one] → one
+    [..before, last] → f"{join(map(before, withoutFile), "")}{last}"
+    [] → impossible("split gives at least one part")
+
+withoutFile(text: String) → String ←
+  runes ← toRunes(text)
+  start(i: I64) → I64 ← if i > 0 ∧ isInName(runes[i - 1]) then start(i - 1) else i
+  String.from(slice(runes, 0, start(length(runes))))
+
+## report.Row
+pub withFile(name: String) → String ← replace(withoutMark(name), "/", ".")
+
+## (IOError | Problem) is a type of the table with a case for each of them, which holds the error. The program never sees these
+## cases: the type checker puts errors in and looks through.
+pub isKinds(name: String) → Bool ← startsWith(name, "(")
+
+## The text of fs.NotFound is NotFound.
+pub caseText(name: String) → String ← match cut(name, ".")
+  Some((_, own)) → own
+  None → name
+
+## The name of a field as a program writes it.
+pub fieldText(name: String) → String ←
+  runes ← toRunes(name)
+  if all(runes, isInName) ∧ ¬isUpper(runes[0]) ∧ ¬isDigit(runes[0]) ∧ name ∉ reserved then name else quoted(name, '"')
+
+## The default of a field, among the constants, or among the functions if the type has parameters. A function Mark.stars can stand below the
+## type, too, so this one is Mark.stars=
+pub defaultName(typeName: String, field: String) → String ← f"{typeName}.{field}="
+pub isDefault(name: String) → Bool ← endsWith(name, "=")
+
+## The function `name` below a type, among those of all files.
+pub belowId(typeName: String, name: String) → String ← f"{typeName}.{name}"
+
+# ---------------------------------------------------------------- the types that a program declares, with those of the library
+
+## Basic: the runtime knows it.
+pub type Shape ← Record(Array (String, Type)) | Cases(Array (String, Array Type)) | Basic
+
+## ordered: its cases stand with < between them, the smallest first. words: the number of a case and its word, OnHold as "on-hold".
+## defaults: the fields that have one. opaque: other files do not see what is in it.
+pub type Declared ← ⟨
+  params: Array String, shape: Shape, ordered: Bool ← false, words: Array (I64, String) ← [], defaults: Array String ← [], opaque: Bool ← false⟩
+
+pub type Table ← Table(Dict String Declared)
+  ## With these types in the place of its parameters.
+  pub shapeOf(Table(all): Table, store: Store, name: String, arguments: Array Type) → Shape ← match all[name]
+    None → Basic
+    Some(declared) →
+      vars ← zipped(declared.params, arguments)
+      match declared.shape
+        Basic → Basic
+        Record(fields) → Record(map(fields, ((field, ty)) ↦ (field, substitute(store, vars, ty))))
+        Cases(cases) → Cases(map(cases, ((case, parts)) ↦ (case, map(parts, part ↦ substitute(store, vars, part)))))
+
+  pub hasOrder(Table(all): Table, name: String) → Bool ← all[name] is Some(d) ∧ d.ordered
+  pub isOpaque(Table(all): Table, name: String) → Bool ← all[name] is Some(d) ∧ d.opaque
+  pub wordsOf(Table(all): Table, name: String) → Array (I64, String) ← getOr(map(all[name], d ↦ d.words), [])
+  pub defaultsOf(Table(all): Table, name: String) → Array String ← getOr(map(all[name], d ↦ d.defaults), [])
+
+  ## What stands in a text for a case of this type: its word, or its name.
+  pub wordOf(table: Table, typeName: String, tag: I64, case: String) → String ←
+    getOr(valueOf(tag, wordsOf(table, typeName)), caseText(case))
+
+  ## Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ...
+  pub belongs(table: Table, store: Store, given: Array (String, String), group: String, ty: Type) → Bool ←
+    match (group, look(store, ty))
+      ("Eq" | "Key", _) → isOk(comparable(table, store, given, group = "Key", 0, [], ty))
+      (_, Var(name)) → (group, name) ∈ given
+      (_, Unknown(_)) → true
+      ("Num", Con("I64" | "F64", _)) → true
+      ("Ord", _) → isOk(isOrdered(table, store, given, 0, [], ty))
+      _ → false
+
+  ## Err: it does not belong. Else the types that were looked at so far: each once, since after one that does not belong the answer is known.
+  ## So a type that contains itself is no problem, nor one that is in many others.
+  comparable(table: Table, store: Store, given: Array (String, String), key: Bool, depth: I64, seen: Array Type, ty: Type) → Result (Array Type) Unit ←
+    each(next: I64, before: Array Type, parts: Array Type) → Result (Array Type) Unit ←
+      tryFold(parts, before, (all, part) ↦ comparable(table, store, given, key, next, all, part))
+    match look(store, ty)
+      Fun(_, _) → Err(())
+      Var(name) → seenIf(any(given, ((group, own)) ↦ own = name ∧ (group = "Key" ∨ ¬key)), seen)
+      Unknown(_) → Ok(seen)
+      Tuple(parts) → each(depth, seen, parts)
+      Con("F64", _) → seenIf(¬key, seen)
+      # A Dict is inside of it, but its order does not count for the hash.
+      Con("Set", parts) → each(depth, seen, parts)
+      Con("Dict", parts) → if key then Err(()) else each(depth, seen, parts)
+      Con(name, parts) →
+        if ty ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
+        else
+          inside ← each(depth + 1, [..seen, ty], parts)?
+          match shapeOf(table, store, name, parts)
+            Basic → Ok(inside)
+            Record(fields) → each(depth + 1, inside, map(fields, field ↦ field.1))
+            Cases(cases) → each(depth + 1, inside, flatMap(cases, case ↦ case.1))
+
+  ## The same for an order. Of a type whose cases have one, all that they hold has one.
+  isOrdered(table: Table, store: Store, given: Array (String, String), depth: I64, seen: Array Type, ty: Type) → Result (Array Type) Unit ←
+    each(next: I64, before: Array Type, parts: Array Type) → Result (Array Type) Unit ←
+      tryFold(parts, before, (all, part) ↦ isOrdered(table, store, given, next, all, part))
+    match look(store, ty)
+      Con("I64" | "F64" | "String" | "Rune" | "date.Date", _) | Unknown(_) → Ok(seen)
+      Var(name) → seenIf(("Ord", name) ∈ given, seen)
+      Con("Descending", parts) | Tuple(parts) → each(depth, seen, parts)
+      Con(name, parts) if hasOrder(table, name) →
+        if ty ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
+        else match shapeOf(table, store, name, parts)
+          Cases(cases) → each(depth + 1, [..seen, ty], flatMap(cases, case ↦ case.1))
+          Record(_) | Basic → Err(())
+      Con(_, _) | Fun(_, _) → Err(())
+
+seenIf(good: Bool, seen: Array Type) → Result (Array Type) Unit ← if good then Ok(seen) else Err(())
+
+## A type can contain itself with larger and larger parameters. This ends the way through it: too far in, or too large.
+pub hasEnd(store: Store, depth: I64, ty: Type) → Bool ←
+  left(n: I64, one: Type) → I64 ←
+    if n ≤ 0 then n
+    else match look(store, one)
+      Con(_, parts) | Tuple(parts) → fold(parts, n - 1, left)
+      Fun(params, result) → left(fold(params, n - 1, left), result)
+      Var(_) | Unknown(_) → n - 1
+  depth < 100 ∧ left(1000, ty) > 0
+
+# ---------------------------------------------------------------- tests
+
+## So many unknowns in an empty store.
+unknowns(n: I64) → (Array Type, Store) ←
+  fold(Array.repeat(n, ()), ([], empty), ((found, store), _) ↦
+    (one, store) ← fresh(store)
+    ([..found, one], store))
+
+test plain
+  "of another file": "report/Row" ⇒ "Row"
+  "several": "(moves/Problem | IOError | a.b/Other')" ⇒ "(Problem | IOError | a.Other)"
+  "with a mark": "Row'" ⇒ "Row"
+
+test fieldText
+  "a name": "size" ⇒ "size"
+  "a reserved word": "in" ⇒ "\"in\""
+  "a capital": "Size" ⇒ "\"Size\""
+  "a sign": "content-type" ⇒ "\"content-type\""
+
+test "what is learned goes through all that are the same"
+  (found, store) ← unknowns(3)
+  store ← must(unify(store, found[0], found[1]))
+  store ← must(unify(store, array(found[1]), array(found[2])))
+  assert show(store, Fun([found[0]], found[2])) = "_ → _"
+  store ← must(unify(store, found[2], option(i64)))
+  assert show(store, Fun(found, found[0])) = "(Option I64, Option I64, Option I64) → (Option I64)"
+
+test "nothing contains itself"
+  (found, store) ← unknowns(2)
+  store ← must(unify(store, found[0], array(found[1])))
+  assert unify(store, found[1], Fun([i64], found[0])) is Err(_)
+  assert unify(store, found[1], found[1]) = Ok(store)
+
+test "a failure keeps what was learned before it, and the old store does not"
+  (found, store) ← unknowns(1)
+  wanted ← Tuple([found[0], i64])
+  got ← Tuple([bool, string])
+  learned ← match unify(store, wanted, got)
+    Err(learned) → learned
+    Ok(_) → empty
+  assert show(learned, wanted) = "(Bool, I64)"
+  assert show(store, wanted) = "(_, I64)"
+
+test "the brackets of functions"
+  assert show(empty, Fun([Tuple([i64, bool])], array(i64))) = "((I64, Bool)) → (Array I64)"
+  assert show(empty, Fun([], Fun([i64], unit))) = "() → (I64 → Unit)"
+  assert show(empty, array(Fun([Fun([i64], i64)], i64))) = "Array ((I64 → I64) → I64)"
+
+test "groups"
+  tree: Declared ← ⟨params: ["a"], shape: Cases([("Leaf", []), ("Node", [Con("Tree", [Var("a")]), Var("a")])]), ordered: true, ..⟩
+  table ← Table(Dict.from([("Tree", tree)]))
+  of(ty: Type) → Type ← Con("Tree", [ty])
+  assert belongs(table, empty, [], "Ord", of(i64))
+  assert ¬belongs(table, empty, [], "Ord", of(bool))
+  assert belongs(table, empty, [], "Eq", of(bool)) ∧ belongs(table, empty, [], "Eq", of(f64)) ∧ ¬belongs(table, empty, [], "Key", of(f64))
+  assert belongs(table, empty, [("Key", "k")], "Eq", Var("k")) ∧ ¬belongs(table, empty, [("Eq", "k")], "Key", Var("k"))
+
+test "the result of a function is made equal behind its parameters"
+  (found, store) ← unknowns(2)
+  want ← Fun([found[0]], found[1])
+  assert show(must(unify(store, want, Fun([i64], array(found[0])))), want) = "I64 → (Array I64)"
+  assert unify(store, Fun([i64], bool), Fun([i64], string)) is Err(_)

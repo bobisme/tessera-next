@@ -76,9 +76,9 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       if is_upper_name name then (
         (match if has other.program "type" name then None else Hashtbl.find_opt other.program.cases name with
         | Some case when is_foreign world case.type_name -> error pos "%s" (opaque_words case.type_name)
-        | Some _ ->
+        | Some case ->
             need_pub other pos "case" name;
-            error pos "%s is a case; write 'use self.%s' and then %s.%s" name m m name
+            error pos "%s is a case, and comes along with its type: write 'use self.%s (%s)'" name m (plain case.type_name)
         | None -> ());
         need_pub other pos "type" name;
         import "type" name pos;

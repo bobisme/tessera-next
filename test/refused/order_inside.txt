@@ -1,0 +1,6 @@
+== a type that contains itself first, and then what has no order
+type Other ← A | B
+type Tree a ← Leaf < Node(Tree a, a)
+start: Tree Other ← Leaf
+main(input: String) → String ← f"{max(start, start)}"
+-- 4:35: max does not work for Tree Other; for an order, write < in place of | between the cases of Other, the smallest first

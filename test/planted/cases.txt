@@ -20,5 +20,5 @@ src/words.ml
 
 == any type with cases has an order
 src/types.ml
---     | Con (name, parts) when has_order table name -> (
-++     | Con (name, parts) when has_order table name || words table name <> [] -> (
+--     | Con (name, parts) as ty when has_order table name ->
+++     | Con (name, parts) as ty when has_order table name || words table name <> [] ->

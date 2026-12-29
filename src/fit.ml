@@ -58,16 +58,22 @@ let need_inside (value : T.expr) = Option.iter (fun good -> mismatch value.pos g
 let expect pos want got = if not (unify want got) then mismatch pos want got
 
 (* A type of the program in this one that gets an order if somebody writes < in place of |. *)
-let rec could_have_order env ty =
+let could_have_order env ty =
   let table = env.world.table in
-  match look ty with
-  | Con ("Descending", parts) | Tuple parts -> List.find_map (could_have_order env) parts
-  | Con (name, parts) when not (Hashtbl.mem env.world.library.types name || is_kinds name) -> (
-      match shape table name parts with
-      | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map (could_have_order env) (List.concat_map snd cases)
-      | Cases (_ :: _ :: _) -> Some (plain name)
-      | _ -> None)
-  | _ -> None
+  (* Each type once, as in Types.belongs. *)
+  let seen = ref [] in
+  let rec go depth ty =
+    match look ty with
+    | Con ("Descending", parts) | Tuple parts -> List.find_map (go depth) parts
+    | Con (name, parts) as ty when has_end depth ty && not (Hashtbl.mem env.world.library.types name || is_kinds name || List.mem ty !seen) -> (
+        seen := ty :: !seen;
+        match shape table name parts with
+        | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map (go (depth + 1)) (List.concat_map snd cases)
+        | Cases (_ :: _ :: _) -> Some (plain name)
+        | _ -> None)
+    | _ -> None
+  in
+  go 0 ty
 
 let demand env pos group ty why =
   later env (fun () ->

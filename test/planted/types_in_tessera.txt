@@ -1,0 +1,24 @@
+== the types in Tessera: a function can contain itself as its result
+programs/compiler/src/types.tes
+--     Fun(params, result) → holds(store, u, result) ∨ any(params, param ↦ holds(store, u, param))
+++     Fun(params, _) → any(params, param ↦ holds(store, u, param))
+
+== the types in Tessera: only the parts of a function are made equal, not its result
+programs/compiler/src/types.tes
+--     (Fun(xs, x), Fun(ys, y)) if length(xs) = length(ys) → unify(unifyAll(store, xs, ys, 0)?, x, y)
+++     (Fun(xs, _), Fun(ys, _)) if length(xs) = length(ys) → unifyAll(store, xs, ys, 0)
+
+== the types in Tessera: a message does not know what was learned until the mistake
+programs/compiler/src/fit.tes
+--   mapErr(unify(store, want, got), learned ↦ mismatch(scope, learned, at, want, got))
+++   mapErr(unify(store, want, got), _ ↦ mismatch(scope, store, at, want, got))
+
+== the types in Tessera: an error as one of several kinds teaches nothing about its parameters
+programs/compiler/src/fit.tes
+--         Some(tag) → Ok((case(tag, value), ⟨..state, store: mapErr(unify(state.store, all[tag], value.ty), learned ↦ mismatch(scope, learned, at, want, value.ty))?⟩))
+++         Some(tag) → Ok((case(tag, value), state))
+
+== the types in Tessera: a Dict can be a key
+programs/compiler/src/types.tes
+--       Con("Dict", parts) → if key then Err(()) else each(depth, seen, parts)
+++       Con("Dict", parts) → each(depth, seen, parts)

@@ -1,10 +1,11 @@
 # compiler
 
-The compiler of Tessera, in Tessera. So far its first two pieces: the lexer and the parser, `lexer.ml` and `parser.ml` in OCaml, `src/lexer.tes` and
-`src/parser.tes` here. `src/main.tes` is a command around them that shows what they find, so that both can be compared:
+The compiler of Tessera, in Tessera. So far its first three pieces: the lexer, the parser, and the types with the check whether a value fits (`types.ml`
+and `fit.ml`), under the same names in `src/` here. `src/main.tes` is a command around them that shows what they find, so that both can be compared:
 
 - `compiler tokens FILE`: the tokens
 - `compiler tree FILE`: the syntax tree
+- `compiler types FILE`: what comes of steps with types, see below
 - `compiler library FILE`: the same with the rules for files of the library, such as `Array.map(...)` as the name of a function
 
 ## What goes in
@@ -60,6 +61,23 @@ One line for each node, its parts below it, two spaces further in: `[LINE:COLUMN
     1:27 int 2
 ```
 
+## Steps with types
+
+`compiler types FILE` reads one step from each line and does it. The words of a line are separated by tabs, numbers and names within a word by
+spaces. Types have numbers from 0, in the order in which they are made. Steps that ask print a line (`show` one for each type).
+
+| Step | |
+|---|---|
+| `con NAME PARTS`, `tuple PARTS`, `fun PARAMS RESULT`, `var NAME`, `fresh` | makes a type of others; `fresh`: an unknown one |
+| `put TYPE NAMES PARTS` | makes this type with others in the place of its parameters |
+| `type NAME PARAMS MARKS`, then `field NAME TYPE [default]` or `case NAME PARTS [WORD]` | declares a type. MARKS: `ordered`, `opaque`, `library` |
+| `given GROUP NAME`, `returns [TYPE]` | what the signature says; what the function around it returns |
+| `unify A B` | makes both equal: `good` or `no`. What was learned before a `no` stays |
+| `attempt`, then `keep` or `back` | `back`: as if nothing since `attempt` had been done, types and `returns` included |
+| `again`, `peek TYPE` | right behind `back`: does it once more; or only shows a type as it was before `back` |
+| `show TYPES`, `holds A B`, `shape NAME PARTS`, `names TEXT`, `group GROUP TYPE`, `order TYPE` | ask `src/types.tes` |
+| `demand GROUP TYPE`, `expect A B`, `inside TYPE`, `error WANT TYPE`, `result GOOD BAD TYPE handOn` or `keep` | ask `src/fit.tes`: `good`, a value, or the message |
+
 ## Mistakes
 
 A mistake ends the program with code 1. It prints nothing else, and `LINE:COLUMN: MESSAGE` to the error output, with the words of the OCaml
@@ -69,7 +87,8 @@ compiler. A file that cannot be read: code 1 and `reading FILE: NotFound`. Other
 
 `test/tokens.ml` and `test/trees.ml` print the same forms from OCaml. Both have to agree byte for byte, for all `.tes` files of the repository, the programs in
 `test/refused`, and at least 5,000 damaged pieces of them: `./check tokens SEED COUNT`, `./check tree SEED COUNT` and `./check library SEED COUNT`. A few pieces
-are in the suite.
+are in the suite. For the types, `test/steps.ml` does the steps in OCaml, and `./check types SEED COUNT` compares COUNT files of random steps, half of them with
+the types of our programs.
 
 One difference is known: the OCaml lexer names the place of bytes that are no UTF-8, and lets them pass in a comment. Here `fs.readText`
 refuses the whole file: `reading FILE: InvalidText`.
