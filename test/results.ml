@@ -156,7 +156,8 @@ let note_change name key outcomes =
 (* ---- how much the suite may cost ---- *)
 
 (* Bob on 2026-12-28 and 2026-12-29: 4 s of CPU, and 8 s if every program has to run again. That is so for ./check all, and where nothing
-   that is kept fits: the first run of all, or the first one with another compiler. A single program that did not run makes it 4 s.
+   that is kept fits: the first run of all, or the first one with another compiler. Bob, the same day: where only a part has to run again it is that part of
+   the 4 s more, in whole seconds: most changes of the compiler leave a few programs as they were.
 
    Each compiler gets the 8 s once. `by` stands for everything that decides what the programs do: the tests with the compiler in them, and
    the setup. A run of all programs is noted under it. If the same tests come again and still find nothing, then the keys are wrong or
@@ -164,18 +165,21 @@ let note_change name key outcomes =
 let limit ~setup ~by ~programs ~unchanged =
   let note = digest [ "everything ran"; setup; by ] in
   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then (8.0, "everything was asked for")
-  else if programs = 0 || unchanged > 0 then (4.0, "not every program had to run again")
   else
-    let before = match (time note, float_of_string_opt (Build.read_file (file note))) with
-      | Some ended, Some began when ended < started -> Some began
-      | _ -> None
-      | exception (Sys_error _ | End_of_file) -> None
-    in
-    match (before, time (setup ^ ".failed")) with
-    | Some began, failed when Option.value failed ~default:0.0 < began -> (4.0, "every program ran again, but the same tests have run them all before: why was nothing kept?")
-    | _ ->
-        write note ~time:(Unix.gettimeofday ()) (Printf.sprintf "%.6f" started);
-        (8.0, "nothing was kept for this compiler, so every program had to run again")
+    let again = programs - unchanged in
+    let more = if programs = 0 then 0.0 else Float.round (4.0 *. float_of_int again /. float_of_int programs) in
+    if more = 0.0 then (4.0, "few programs had to run again")
+    else
+      let before = match (time note, float_of_string_opt (Build.read_file (file note))) with
+        | Some ended, Some began when ended < started -> Some began
+        | _ -> None
+        | exception (Sys_error _ | End_of_file) -> None
+      in
+      match (before, time (setup ^ ".failed")) with
+      | Some began, failed when Option.value failed ~default:0.0 < began -> (4.0, Printf.sprintf "%d of %d programs ran again, but the same tests have run them before: why was nothing kept?" again programs)
+      | _ ->
+          write note ~time:(Unix.gettimeofday ()) (Printf.sprintf "%.6f" started);
+          (4.0 +. more, Printf.sprintf "the first run with this compiler, and %d of %d programs had to run again" again programs)
 
 let forget_old () =
   let names = try Sys.readdir !folder with Sys_error _ -> [||] in

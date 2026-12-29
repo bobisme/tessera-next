@@ -850,14 +850,14 @@ let results () =
   let limit ?(setup = "new") ?(by = "a") ?(programs = 9) unchanged = Printf.bprintf limits "%.0f " (fst (Results.limit ~setup ~by ~programs ~unchanged)) in
   let ran_before setup = Results.write (digest [ "everything ran"; setup; "a" ]) ~time:(Results.started -. 10.0) (string_of_float (Results.started -. 20.0)) in
   let failed_before setup ago = Results.write (setup ^ ".failed") ~time:(Results.started -. ago) "" in
-  limit 9; limit 1; limit ~programs:0 0;
+  limit 9; limit 8; limit ~programs:0 0; limit 5; limit 1;
   (* The second one ran at the same time, in another workspace. *)
   limit 0; limit 0;
   ran_before "new"; limit 0;
   limit ~by:"b" 0; limit ~setup:"other" 0;
   failed_before "new" 30.0; limit 0;
   failed_before "new" 15.0; limit 0;
-  check "8 s only where every program has to run again" ~got:(Buffer.contents limits) ~wanted:(if everything then "8 8 8 8 8 8 8 8 8 8 " else "4 4 4 8 8 4 8 8 4 8 ");
+  check "8 s only where every program has to run again" ~got:(Buffer.contents limits) ~wanted:(if everything then "8 8 8 8 8 8 8 8 8 8 8 8 " else "4 4 4 6 8 8 8 4 8 8 4 8 ");
   Results.folder := Filename.concat (Filename.concat !Results.folder one) "below a file";
   Results.passed two outcomes;
   check "a folder that cannot be written" ~got:(found two) ~wanted:"no";

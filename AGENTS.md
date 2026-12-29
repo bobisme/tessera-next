@@ -42,7 +42,7 @@ where it matters (`bn-38j`).
   same. After a failure of a native program all of them run again. `./check all` always runs
   everything: use it before a merge, and when you measure tests.
 - The suite and the random programs each have a limit of CPU time (`Cost.within_limit`): the suite 4 s after an edit, 8 s with
-  `./check all` and where every program has to run again: the first run of all, or the first with another compiler (`Results.limit`; its last
+  `./check all` and where every program has to run again: the first run of all, or the first with another compiler; less if only a part has to (`Results.limit`; its last
   line says which limit counted and why). They count instructions, 10 G for a second, so a busy PC makes no difference. Only Bob raises one. If you hit it, make something
   cheaper: `TESSERA_TEST_ALL=1 TESSERA_TEST_PARTS=1` or only the latter, in front of `./check`, shows what each part of the suite costs, and
   `TESSERA_TEST_PARTS=files` what each file does.
