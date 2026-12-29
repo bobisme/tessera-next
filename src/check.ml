@@ -23,6 +23,7 @@ let check_library text =
       files = Hashtbl.create 1;
       used = Hashtbl.create 4;
       imports = Hashtbl.create 4;
+      json = Hashtbl.create 4;
       helpers = false;
     }
   in
@@ -81,6 +82,7 @@ let check ~reuse ~whole ~helpers ~file sources =
       files = Hashtbl.create 4;
       used = Hashtbl.create 4;
       imports = Hashtbl.create 4;
+      json = Hashtbl.create 4;
       helpers;
     }
   in
@@ -112,7 +114,7 @@ let check ~reuse ~whole ~helpers ~file sources =
     if not (fresh || Hashtbl.mem needed source.name) then None
     else
       let world =
-        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4 }
+        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4; json = Hashtbl.create 4 }
       in
       let definitions = Lazy.force (if fresh then source.definitions else source.outline) in
       made_kinds := [];

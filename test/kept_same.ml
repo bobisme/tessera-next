@@ -223,6 +223,7 @@ let one_change =
     ("one more function with pub", "middle", "pub half", "pub more(n: I64) → I64 ← n\npub half", "middle far main", true);
     ("a mistake in a body", "side", "pair.one", "pair.three", "side", false);
     ("toJson without pub", "side", "markText", "toJson", "side main", false);
+    ("toJson without pub, also through others", "base", "asJson", "toJson", "base side middle far main", false);
     ("a signature that another file hands on", "base", "twice(n: I64) → I64 ← n × 2", "twice(n: F64) → F64 ← n × 2.0", "base side middle far main", false);
     ("the type of a constant", "base", "→ Array I64 ← \\[\\]", "→ Array String ← []", "base side middle far main", false);
     (* middle.never then calls first(xs, 0 - 1), although nothing has changed in middle. *)

@@ -29,7 +29,7 @@ let signature world ~library name params result where =
   in
   { id = function_id world ~library name; tparams; ptypes; result; where }
 
-let start world ~library = { world; in_library = library; locals = []; outside = []; around = ""; given = []; returns = None; later = ref []; expr }
+let start world ~library = { world; in_library = library; locals = []; outside = []; around = ""; tparams = []; given = []; returns = None; later = ref []; expr }
 
 let statements env body =
   let rec go env = function
@@ -164,7 +164,7 @@ let define world names functions ~library definition =
   match definition with
   | Function { name; params; result; uses; promises; body; pos; _ } ->
       let s = Hashtbl.find names.functions (if library then function_id world ~library name else name) in
-      let env = { env with given = s.where; returns = Some s.result } in
+      let env = { env with tparams = s.tparams; given = s.where; returns = Some s.result } in
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
       let own = short ~file:world.file s.id in

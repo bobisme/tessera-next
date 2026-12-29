@@ -74,23 +74,24 @@ let demand env pos group ty why =
       let library = env.world.library in
       if group = "toJson" then
         let texts name = Hashtbl.mem library.functions (name ^ ".parse") && Hashtbl.mem library.functions (name ^ ".shown") in
-        (* toJson(price: Money) of this file or of one that it uses, also through others: inside of other values it is not called yet, so
-           nothing may look as if it was. *)
-        let seen = Hashtbl.create 8 in
-        let rec own world name =
-          (match Option.map (fun (f : signature) -> List.map look f.ptypes) (Hashtbl.find_opt world.program.functions "toJson") with
-          | Some [ Con (other, _) ] -> other = name && not (List.mem_assoc name Type_names.basic)
-          | _ -> false)
-          || Hashtbl.fold
-               (fun _ other found ->
-                 found
-                 || (not (Hashtbl.mem seen (name, other.file)))
-                    && (Hashtbl.replace seen (name, other.file) ();
-                        own other name))
-               world.files false
+        (* toJson(price: Money) is not called inside of other values yet, so nothing may look as if it was. One for a type of the
+           library, a tuple or everything counts only where one can call it. *)
+        let fits (f : signature) ty =
+          match f.ptypes with
+          | [ param ] -> attempt env ~keep:(fun _ -> false) (fun () -> (not (is_unknown param)) && unify (substitute (instantiate f.tparams) param) ty) = Ok true
+          | _ -> false
         in
-        let own = own env.world in
+        let own ty =
+          match look ty with
+          | Con (name, _) when Hashtbl.mem env.world.json name -> true
+          | Con _ | Tuple _ -> ( match own_function env "toJson" with Some f -> fits f ty | None -> false)
+          | _ -> false
+        in
+        let file = match look ty with Con (name, _) when why = "toJson" -> Hashtbl.find_opt env.world.json name | _ -> None in
         match Json.refused env.world.table ~texts ~library:(Hashtbl.mem library.types) ~own env.given ty with
+        | Some _ when file <> None && file <> Some env.world.file ->
+            let file = Option.get file in
+            error pos "%s has a toJson of its own in %s.tes; write 'use self.%s' and %s.toJson(…), with pub in front of the function" (show ty) file file file
         | Some reason -> error pos "%s does not work for %s: %s" why (show ty) reason
         | None -> ()
       else if not (belongs env.world.table env.given group ty) then

@@ -1,0 +1,58 @@
+== the toJson of a file counts only if the file is used as a module
+src/declarations.ml
+--    Hashtbl.iter (Hashtbl.replace world.json) (Hashtbl.find others m).json
+++    if wanted = None then Hashtbl.iter (Hashtbl.replace world.json) (Hashtbl.find others m).json
+
+== a toJson behind another file is not seen
+src/declarations.ml
+--    Hashtbl.iter (Hashtbl.replace world.json) (Hashtbl.find others m).json
+++    Hashtbl.iter (fun key file -> if file = m then Hashtbl.replace world.json key file) (Hashtbl.find others m).json
+
+== toJson for a type of another file is accepted
+src/declarations.ml
+--        if home <> world.file then
+++        if home <> world.file && home = "" then
+
+== a toJson for a list is ignored inside of other values
+src/fit.ml
+--          | Con _ | Tuple _ -> ( match own_function env "toJson" with Some f -> fits f ty | None -> false)
+++          | Tuple _ -> ( match own_function env "toJson" with Some f -> fits f ty | None -> false)
+
+== a second name finds itself only directly
+src/type_names.ml
+--            match go home (own :: way) target with Some way -> Some way | None -> all parts)
+++            ignore target; all parts)
+
+== what stands behind a second name is not looked at
+src/type_names.ml
+--            match go home (own :: way) target with Some way -> Some way | None -> all parts)
+++            go home (own :: way) target)
+
+== a second name can have any type parameter
+src/type_names.ml
+--"the type %s is not known here" var) (free params target);
+++"the type %s is not known here" var) (if params = [] then None else free params target);
+
+== a body can have any type parameter
+src/type_names.ml
+--    (free env.tparams typ);
+++    (if env.locals = [] then free env.tparams typ else None);
+
+== a default forgets the type parameters of its field
+src/calls.ml
+--Some typ when is_default name -> { env with
+++Some typ when is_default name && locals = [] -> { env with
+
+== a toJson for an Option of one file counts for each Option in others
+src/declarations.ml
+--     | [ Con (key, _) ] when not (List.mem_assoc key basic || is_kinds key || Hashtbl.mem world.library.types key) ->
+++     | [ Con (key, _) ] when not (List.mem_assoc key basic || is_kinds key) ->
+
+== a second name in the last line of a file is a case
+src/parser.ml
+--     | UPPER _, (UPPER _ | LOWER _ | SIGN "→" | END) | SIGN "(", _ when not (at_word ())
+++     | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ when not (at_word ())
+
+== nobody looks at a second name that is not used
+src/declarations.ml
+--           if not library then ignore (resolve target);

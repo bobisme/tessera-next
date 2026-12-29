@@ -38,6 +38,8 @@ and world = {
   files : (string, world) Hashtbl.t; (* those that this file uses as a module *)
   used : (string, unit) Hashtbl.t; (* modules of the library: fs *)
   imports : (string, string) Hashtbl.t; (* "type Exit" is cli.Exit, "function readText" is fs.readText; also "case ..." *)
+  json : (string, string) Hashtbl.t; (* types for which this file or one that it uses, also through others and however it is imported, has a
+                                        function toJson, and that file *)
   helpers : bool; (* for tests of the library itself: nothing is hidden *)
 }
 
@@ -45,6 +47,7 @@ type env = {
   world : world;
   in_library : bool;
   locals : (string * (string * ty)) list;
+  tparams : string list; (* of the function around it *)
   given : (string * string) list;
   outside : (string * (string * ty)) list; (* the names that were there when the present lambda or `for` began *)
   around : string; (* which of them it is, for messages *)

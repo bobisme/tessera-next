@@ -41,7 +41,7 @@ type rest = { functions : T.func list; tests : T.test list }
 let uses parts = List.filter_map (function Use { path = [ "self"; other ]; pos; _ }, _ -> Some (other, pos) | _ -> None) parts
 
 (* A constant without a type gets that of its value, and so any function of its file can matter to others. A function toJson does
-   without pub (Fit.demand). Of all others without pub, a file that uses this one sees nothing unless it has a mistake, and such files are not kept. *)
+   without pub (Declarations.own_json). Of all others without pub, a file that uses this one sees nothing unless it has a mistake, and such files are not kept. *)
 let header parts =
   let is_open = List.exists (function Constant { annotation = None; _ }, _ -> true | _ -> false) parts in
   let offered (definition, tokens) =

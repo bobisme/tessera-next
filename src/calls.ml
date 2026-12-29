@@ -28,7 +28,9 @@ let constant_value ?(locals = []) env name =
   | None, (annotation, source, pos, world) ->
       if List.mem name !(world.open_constants) then error pos "the %s %s needs its own value" (if is_default name then "default of" else "constant") (plain name);
       world.open_constants := name :: !(world.open_constants);
-      let env = { env with world; locals; given = []; returns = None; later = ref [] } in
+      let env = { env with world; locals; tparams = []; given = []; returns = None; later = ref [] } in
+      (* A default can have the type parameters of its field, which were looked at with the type. *)
+      let env = match annotation with Some typ when is_default name -> { env with tparams = Type_names.variables (Type_names.resolve world ~library:env.in_library typ) } | _ -> env in
       let ty = match annotation with Some typ -> resolve_in env typ | None -> fresh () in
       let around = !without_types in
       without_types := [];
@@ -159,7 +161,7 @@ let from_json env pos (typ : typ) name =
   if env.in_library || not (List.mem name [ "fromJson"; "fromJsonStrict" ]) then None
   else
     let named = match typ.t with TName (name, []) -> Type_names.type_named env.world pos name | _ -> None in
-    let ty = match named with Some ty -> ty | None -> resolve_in env typ in
+    let ty = match named with Some ty -> ty | None -> resolve env.world ~library:false typ in
     if variables ty <> [] then error typ.tpos "%s needs a type without parameters such as %s here" name (List.hd (variables ty));
     later env (fun () -> if is_open ty then error typ.tpos "the type %s is not known here as a whole; write it in brackets, as in (Pair I64).%s(text)" (show ty) name);
     demand env pos "toJson" ty name;

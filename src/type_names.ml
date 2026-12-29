@@ -120,6 +120,42 @@ let rec closed_behind world seen (typ : typ) =
       | None, Some key when Hashtbl.mem world.closed key -> Some (plain key)
       | _ -> all parts)
 
+(* A type parameter in it that is none of these. *)
+let rec free known (typ : typ) =
+  match typ.t with
+  | TName (name, []) when not (is_upper_name name) -> if List.mem name known then None else Some (name, typ.tpos)
+  | TName (_, parts) | TTuple parts | TKinds parts -> List.find_map (free known) parts
+  | TFun (params, result) -> List.find_map (free known) (params @ [ result ])
+
+(* The names on the way from this second name back to itself: `resolve` would never end. A file cannot use itself through others, so
+   all of them stand in one file, but the names between them can have a module in front. *)
+let circle (world : world) name target =
+  let seen = Hashtbl.create 8 in
+  let rec go (world : world) way (typ : typ) =
+    let all = List.find_map (go world way) in
+    match typ.t with
+    | TTuple parts | TKinds parts -> all parts
+    | TFun (params, result) -> all (params @ [ result ])
+    | TName (other, parts) -> (
+        let place, own = Option.value (of_file world other) ~default:(world, other) in
+        match Hashtbl.find_opt place.program.aliases own with
+        | Some (_, _, home) when home.file = world_file && own = name -> Some (List.rev way)
+        | Some (_, target, home) when not (Hashtbl.mem seen (home.file, own)) -> (
+            Hashtbl.replace seen (home.file, own) ();
+            match go home (own :: way) target with Some way -> Some way | None -> all parts)
+        | _ -> all parts)
+  and world_file = world.file in
+  go world [ name ] target
+
+(* A second name for a type, before anything is resolved. *)
+let check_alias world name params target pos =
+  Option.iter (fun (var, pos) -> error pos "the type %s is not known here" var) (free params target);
+  match circle world name target with
+  | None -> ()
+  | Some way ->
+      let way = match way with [ _ ] -> name ^ " stands for itself" | first :: rest -> first ^ " stands for " ^ String.concat ", which stands for " (rest @ [ name ]) | [] -> assert false in
+      error pos "%s, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)" way
+
 (* The type of the program that this name means, for State.parse. None: there is none, or it is one of the library. *)
 let type_named world pos name =
   let place, own =
@@ -134,4 +170,9 @@ let type_named world pos name =
   | None, Some key -> Some (Con (key, List.map (fun _ -> fresh ()) (Hashtbl.find world.table key).params))
   | None, None -> None
 
-let resolve_in env typ = resolve env.world ~library:env.in_library typ
+(* In a body. There a type can only have the type parameters of the signature. *)
+let resolve_in env typ =
+  Option.iter
+    (fun (name, pos) -> error pos "there is no type %s here; only a signature names a type parameter, as in first(xs: Array %s) → %s" name name name)
+    (free env.tparams typ);
+  resolve env.world ~library:env.in_library typ

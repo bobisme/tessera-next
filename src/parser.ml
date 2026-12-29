@@ -638,7 +638,7 @@ let type_definition p ~pub at =
     | LOWER _, _ when not p.library -> Alias { name; params; target = typ p; pub; pos = at }
     (* Result (a, b) String is a type, Circle(I64) a case. So is what has the name of its type, or another case behind it. *)
     | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> Alias { name; params; target = typ p; pub; pos = at }
-    | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ when not (at_word ()) -> Alias { name; params; target = typ p; pub; pos = at }
+    | UPPER _, (UPPER _ | LOWER _ | SIGN "→" | END) | SIGN "(", _ when not (at_word ()) -> Alias { name; params; target = typ p; pub; pos = at }
     | _ ->
         (* The sign between the cases, as soon as there was one. *)
         let sign = ref (if accept p "|" then Some "|" else None) in

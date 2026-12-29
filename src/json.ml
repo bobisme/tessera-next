@@ -28,8 +28,8 @@ let refused table ~texts ~library ~own given ty =
     | Unknown _ -> None
     | Var name -> if List.mem ("toJson", name) given then None else Some (Printf.sprintf "for that, write 'where toJson(%s) → String' in the signature" name)
     | Fun _ -> Some "a function has no JSON"
-    | Con (name, _) when own name ->
-        Some (Printf.sprintf "the function toJson of this program for %s is not called inside of other values yet; turn it into a type that looks like its JSON" (plain name))
+    | ty when own ty ->
+        Some (Printf.sprintf "the function toJson of this program for %s is not called inside of other values yet; turn it into a type that looks like its JSON" (show ty))
     | Tuple parts -> all parts
     | Con (("I64" | "F64" | "Bool" | "Rune" | "String" | "Unit"), _) -> None
     | Con ("Option", [ inner ]) when can_be_null table inner ->

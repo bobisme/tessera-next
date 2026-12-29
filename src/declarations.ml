@@ -97,6 +97,11 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
         once "value" m pos;
         Hashtbl.replace world.files m other
   in
+  let use_file m wanted pub pos =
+    use_file m wanted pub pos;
+    (* Whatever is imported: its types can come along in a result, without a name here. *)
+    Hashtbl.iter (Hashtbl.replace world.json) (Hashtbl.find others m).json
+  in
   List.iter
     (function
       | RecordType { name; params; pub; pos; _ } | CaseType { name; params; pub; pos; _ } -> add_type name params pub pos
@@ -115,7 +120,18 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       | Use { path; pos; _ } -> error pos "'use %s' is not built yet, only modules of std and files of your own, such as self.report" (String.concat "." path)
       | _ -> ())
     definitions;
+  if not library then List.iter (function Alias { name; params; target; pos; _ } -> check_alias world name params target pos | _ -> ()) definitions;
   let resolve = resolve world ~library in
+  (* The JSON of a type is the same everywhere, so its toJson stands beside it. In another file, a third one would know nothing of it. *)
+  let own_json (s : signature) pos =
+    match List.map look s.ptypes with
+    | [ Con (key, _) ] when not (List.mem_assoc key basic || is_kinds key || Hashtbl.mem world.library.types key) ->
+        let home = fst (split_file key) in
+        if home <> world.file then
+          error pos "toJson for %s belongs into %s.tes, beside the type; other files that use it would not see this one" (plain key) home;
+        Hashtbl.replace world.json key world.file
+    | _ -> ()
+  in
   let is_open pub pos name ty = if pub && not library then need_open world pos name ty in
   let known params pos ty =
     List.iter (fun var -> if not (List.mem var params) then error pos "the type %s is not known here" var) (variables ty);
@@ -133,7 +149,9 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
             Hashtbl.replace world.sources (default_name (key name) field) (Some (List.assoc field written), value, value.pos, world)
           in
           List.iter default defaults
-      | Alias { name; target; pub = true; pos; _ } -> must_be_open pos name (closed_behind world [] target)
+      | Alias { name; target; pub; pos; _ } ->
+          if not library then ignore (resolve target);
+          if pub then must_be_open pos name (closed_behind world [] target)
       | CaseType { name; params; cases; ordered; pub; _ } ->
           let one tag (c : variants) =
             once "case" c.case c.cpos;
@@ -160,6 +178,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       | Function { name; params; result; where; pub; pos; _ } ->
           once "value" name pos;
           let s = signature world ~library name params result where in
+          if name = "toJson" && not library then own_json s pos;
           is_open pub pos name (Fun (s.ptypes, s.result));
           if library then hide "function" pub s.id else hide "value" pub name;
           Hashtbl.replace names.functions (if library then s.id else name) s

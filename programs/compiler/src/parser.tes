@@ -727,7 +727,7 @@ typeDefinition(p: Parser) → Read DefinitionShape ←
     (Lower(_), _) if ¬p.library → true
     # Result (a, b) String is a type, Circle(I64) a case. So is what has the name of its type, or another case behind it.
     (Upper(first), Sign("(")) if ¬ahead(p, 1).glued → first ≠ name ∧ behindBrackets(p) is not Sign("|" | "<")
-    (Upper(_), Upper(_) | Lower(_) | Sign("→")) | (Sign("("), _) → ¬isWord
+    (Upper(_), Upper(_) | Lower(_) | Sign("→") | End) | (Sign("("), _) → ¬isWord
     _ → false
   if atSign(p, "⟨") then
     (fields, p) ← brackets(p, "⟩", typedField)?
