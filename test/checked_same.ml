@@ -1,5 +1,6 @@
 (* What the checker in Tessera says to a program, against the one in OCaml (checked.ml): file by file, definition by definition. What is not built there yet is counted, and is no
-   difference; nor is a difference where OCaml has met a form that is new (src/not_in_tessera.ml). For compare_checked.ml and the suite. *)
+   difference; nor is a difference where OCaml has met a form that is new (src/not_in_tessera.ml), unless Tessera refuses
+   there what is right: it has to say that it does not know the form. For compare_checked.ml and the suite. *)
 
 open Tessera
 
@@ -63,7 +64,8 @@ let compare_one ?(quiet = false) found name ~kept { Checked.file; text = wanted;
   let header, all = split_blocks [] (lines wanted) and header', all' = split_blocks [] (lines got) in
   (match not_built header' with
   | Some why -> not_yet why
-  | None when header <> header' -> differs whole "names and types" header header'
+  (* As below: a mistake in Tessera's words, where OCaml finds none. *)
+  | None when header <> header' -> differs (if message header = None && message header' <> None then None else whole) "names and types" header header'
   | None when List.length all <> List.length all' -> differs whole "how many definitions" [ string_of_int (List.length all) ] [ string_of_int (List.length all') ]
   | None ->
       if all = [] && header <> [] then same header;
@@ -72,6 +74,8 @@ let compare_one ?(quiet = false) found name ~kept { Checked.file; text = wanted;
         (fun ((title, body), form) (title', body') ->
           if whole = None then Option.iter (fun form -> count found.marked form 1) form;
           let form = if form = None then whole else form in
+          (* A mistake in Tessera's words, where OCaml finds none. *)
+          let form = if message body = None && message body' <> None then None else form in
           if title <> title' then differs form title [ title ] [ title' ]
           else match not_built body' with Some why -> not_yet why | None -> if body = body' then same body else differs form title body body')
         (List.combine all forms) all');

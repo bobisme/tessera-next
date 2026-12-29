@@ -1,0 +1,122 @@
+# Functions by their name: handed on, with a type or a module in front, and cases as functions. What the first argument has to be says which one is meant.
+
+use std.date (Date)
+use self.checked_money
+use self.checked_money (Money)
+
+type Shape ← Circle(I64) | Box(I64, String) | Dot
+type Set ← Set(I64)
+  size(Set(n): Set) → I64 ← n
+  of(n: I64) → Set ← Set(n)
+type Names ← Array String
+
+# By the short name: of this file, of the library, of a type.
+double(n: I64) → I64 ← n × 2
+own(xs: Array I64) → Array I64 ← map(xs, double)
+trimmed(lines: Array String) → Array String ← map(lines, trim)
+lengths(rows: Array (Array I64), words: Array String) → (Array I64, Array I64) ← (map(rows, length), map(words, length))
+generic(pairs: Array (I64, String)) → Array (String, I64) ← map(pairs, turned)
+turned((a, b): (a, b)) → (b, a) ← (b, a)
+sizes(all: Array Set) → Array I64 ← map(all, size)
+moneys(all: Array Money) → Array I64 ← map(all, cents)
+folded(xs: Array I64) → I64 ← fold(xs, 0, max)
+asked(xs: Array I64) → Array (I64 → I64) ← [double, x ↦ x + length(xs), abs]
+type Job ← ⟨run: I64 → I64⟩
+inRecord() → Job ← ⟨run: double⟩
+apply(f: I64 → a, n: I64) → a ← f(n)
+noArguments(f: () → I64) → I64 ← f()
+seven() → I64 ← 7
+ordered(xs: Array String) → Array String ← sortBy(xs, length)
+
+# One of this file with a name of the library counts if it takes such a value; else that of the library.
+contains(n: I64, digit: I64) → Bool ← n = digit
+reverse(n: I64) → I64 ← -n
+reversed(xs: Array I64, rows: Array (Array I64)) → (Array I64, Array (Array I64)) ← (map(xs, reverse), map(rows, reverse))
+# A value of the name does not hide the function where a function is called, but it does where a value stands.
+hides(xs: Array I64) → I64 ←
+  double ← (n: I64) ↦ n × 3
+  sum(map(xs, double))
+
+# One of this file beside one of the library: it takes a whole number written out for its F64, a record for its Point, and an error for one of several kinds.
+type Point ← ⟨x: I64, y: I64⟩
+type Size ← ⟨x: I64, y: I64⟩
+type A ← A1 | A2
+type B ← B1 | B2
+abs(x: F64) → F64 ← x + 0.5
+min(a: Point, b: Point) → Point ← if a.x < b.x then a else b
+okOr(x: Result I64 (A | B), other: I64) → I64 ← getOr(x, other)
+first(xs: Array F64) → F64 ← 0.25
+isEmpty(rule: I64 → Bool) → Bool ← rule(1)
+bad(n: I64) → Result I64 A ← if n = 0 then Err(A1) else Ok(n)
+bigger: I64 → Bool ← n ↦ n > 0
+hints(n: I64) → (F64, F64, I64, I64) ← (abs(3), abs(getOr(None, 1)), abs(n), min(⟨x: 1, y: 2⟩, ⟨x: 0, y: 3⟩).y)
+kindsToo(r: Result I64 A) → Array I64 ← [okOr(r, 1), okOr(bad(0), 2), okOr(bad(3), 2), okOr(Err(B1), 3)]
+# The look with a hint fails here, and what it has learned of xs must not stay.
+forgets() → (F64, I64, Bool) ←
+  xs ← []
+  n ← first([xs, []])
+  (first([1, 2]), sum(xs), isSome(n))
+# Without a hint, last(xs) would be an I64 beside the 1.
+forgetsToo() → (F64, I64) ←
+  xs ← []
+  a ← abs(getOr(last(xs), 1))
+  (a, count(xs, x ↦ x > 0.5))
+functionsToo() → Array Bool ← [isEmpty(steps), isEmpty(n ↦ n > 1), isEmpty(bigger), isEmpty(isOne), isEmpty([1])]
+isOne(n: I64) → Bool ← n = 1
+
+# With the type in front.
+zeros(n: I64) → Array I64 ← Array.repeat(n, 0)
+full(rows: Array (Array I64)) → Array I64 ← map(rows, Array.length)
+texts(words: Array String) → Array I64 ← map(words, String.length)
+empty() → Dict String I64 ← Dict.from([])
+counted(words: Array String) → Dict String I64 ← Dict.from(map(words, word ↦ (word, String.length(word))))
+numbers(words: Array String) → Array (Option I64) ← map(words, word ↦ toOption(I64.parse(word)))
+sets(xs: Array I64) → Array Set ← map(xs, Set.of)
+setSizes(xs: Array Set) → Array I64 ← map(xs, Set.size)
+decimals(xs: Array I64) → Array F64 ← map(xs, F64.from)
+joined(words: Names) → String ← Array.join(words, "-")
+half() → F64 ← F64.pi ÷ 2.0
+unknownYet() → Array I64 ←
+  xs ← Array.repeat(2, 1)
+  Array.map(xs, double)
+dates(words: Array String) → Array (Option Date) ← map(words, word ↦ toOption(Date.parse(word)))
+
+# Of another file, with it or its type in front.
+otherFile(names: Array String) → Array checked_money.Token ← map(names, checked_money.fresh)
+withType(all: Array Money) → Array I64 ← [..map(all, Money.cents), ..map(all, checked_money.Money.cents)]
+
+# Cases.
+some(xs: Array I64) → Array (Option I64) ← map(xs, Some)
+circles(xs: Array I64) → Array Shape ← map(xs, Circle)
+boxes(xs: Array (I64, String)) → Array Shape ← map(xs, ((n, word)) ↦ Box(n, word))
+use2(f: (I64, String) → Shape) → Shape ← f(1, "a")
+box() → Shape ← use2(Box)
+missing(paths: Array String) → Array NotFoundOr ← map(paths, Missing)
+type NotFoundOr ← Missing(String) | Other
+errors(xs: Array I64) → Array (Result String I64) ← map(xs, Err)
+withPart(part0: I64, xs: Array I64) → Array (Option I64) ← [Some(part0), ..map(xs, Some)]
+
+toUpper ← String.trim
+steps: Array (I64 → I64) ← [double, seventh]
+seventh(n: I64) → I64 ← n // 7
+
+test "by the short name"
+  assert (own([1, 2]), trimmed([" a "]), lengths([[1], []], ["ab"])) = ([2, 4], ["a"], ([1, 0], [2]))
+  assert (generic([(1, "a")]), sizes([Set(3)]), folded([1, 5, 2]), map(asked([1, 2]), f ↦ f(-3))) = ([("a", 1)], [3], 5, [-6, -1, 3])
+  assert (inRecord().run(4), apply(double, 2), noArguments(seven), ordered(["bbb", "a"]), hides([1, 2])) = (8, 4, 7, ["a", "bbb"], 9)
+  assert (reversed([1, 2], [[1, 2]]), contains(3, 3)) = (([-1, -2], [[2, 1]]), true)
+
+test "with a type in front"
+  assert (zeros(2), full([[1, 2]]), texts(["ab"]), length(empty()), counted(["ab"])["ab"]) = ([0, 0], [2], [2], 0, Some(2))
+  assert (numbers(["1", "x"]), sets([1]), setSizes([Set.of(4)]), decimals([1]), joined(["a", "b"])) = ([Some(1), None], [Set(1)], [4], [1.0], "a-b")
+  assert 1.57 < half() < 1.58
+  assert (unknownYet(), map(dates(["2026-01-02", "x"]), isSome)) = ([2, 2], [true, false])
+  assert (withType([Money.ofCents(3)]), otherFile(["a"])[0].name) = ([3, 3], "a")
+
+test "beside the library"
+  assert forgetsToo() = (1.5, 0)
+  assert (hints(-2), kindsToo(Ok(4)), forgets(), functionsToo()) = ((3.5, 1.5, 2, 3), [4, 2, 3, 3], (0.25, 0, true), [false, false, true, true, false])
+
+test "cases and constants"
+  assert (some([1]), circles([2]), boxes([(1, "b")]), box(), errors([3])) = ([Some(1)], [Circle(2)], [Box(1, "b")], Box(1, "a"), [Err(3)])
+  assert (missing(["a"]), withPart(1, [2]), toUpper(" x"), map(steps, f ↦ f(14))) = ([Missing("a")], [Some(1), Some(2)], "x", [28, 2])

@@ -1,7 +1,7 @@
 # A checked program as text, see ../task.md. test/checked.ml prints the same from OCaml.
 
-use self.check (Checked)
-use self.files (Source)
+use self.check (Outcome)
+use self.files (SourceFile)
 use self.lexer (Mistake, Place, quoted)
 use self.scope (Names, Signature, World, operator)
 use self.syntax
@@ -75,6 +75,7 @@ ofExpr(e: Expr) → Node ←
     Try(value) → of("try", [value])
     Return(value) → of("return", [value])
     Lambda(params, body) → ("lambda", [..map(params, ofPattern), ofExpr(body)])
+    Itself(_, value) → of("itself", [value])
     Arithmetic(sign, a, b) → of(f"arithmetic {operator(sign)}", [a, b])
     Compare(sign, a, b) → of(order(sign), [a, b])
     Negative(value) → of("negative", [value])
@@ -142,7 +143,7 @@ pub shownLibrary(world: World) → String ← join(ofNames(world.table, world.li
 pub shownMistake(⟨at, message⟩: Mistake) → String ← f"{if at.file = "" then "" else f"{at.file}:"}{placed(at)}: {message}"
 
 ## One file of a program.
-pub shownFile(source: Source, checked: Checked) → String ←
+pub shownFile(source: SourceFile, checked: Outcome) → String ←
   lines ← match checked
     Broken(mistake) → [shownMistake(mistake)]
     NotAsked → ["nothing is said about it, since a file that it uses has a mistake in its names"]

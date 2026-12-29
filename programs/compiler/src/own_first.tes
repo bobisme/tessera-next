@@ -1,0 +1,127 @@
+# A call of a name that one's own function and the library have. One's own is meant if it takes the first argument, and whether it does is found out by checking
+# that argument as if there was no other function: so nothing that comes into the library can change what a program does.
+#
+# To try something out, the state from before is kept, and what does not count is not handed on.
+
+use self.arguments (Argument, Begun, apply, begin, goOn)
+use self.fit (expect, hasKinds)
+use self.lexer (Mistake, Place)
+use self.names (isBasic)
+use self.scope (Checked, Scope, Signature, State, inLibraryToo, isNotBuilt, isUpperName, ofLibrary, ownFunction)
+use self.syntax
+use self.typed
+use self.types (Store, Type)
+
+## The first argument, checked with the type that one's own function wants there.
+type Started ← ⟨begun: Begun, value: typed.Expr, state: State⟩
+
+pub tooManyHints ← "too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own"
+
+## Looks with a hint, inside of each other, can double at each step.
+mostHints ← 5000
+
+twice(looks: I64) → I64 ← min(mostHints, 2 × looks + 1)
+
+## How often a hint was tried in here, if the look failed with a mistake at this place: the calls around the mistake were looked at twice each. What
+## stands beside them is not counted, since the way to the mistake is what doubles. If no expression has this place, as if everything in here had failed. So the count hangs only on what stands there: a look that
+## failed hands no state on.
+looksIn(scope: Scope, at: Place, e: syntax.Expr) → I64 ← match looksAround(scope, at, e)
+  Some(looks) → looks
+  None → allLooks(scope, e)
+
+allLooks(scope: Scope, e: syntax.Expr) → I64 ← match e.shape
+  syntax.Call(⟨shape: syntax.Value(name), at: _⟩, [first, .._]) if isOwnAndLibrary(scope, name) → twice(allLooks(scope, first))
+  _ → fold(syntax.inside(e), 0, (sum, one) ↦ min(mostHints, sum + allLooks(scope, one)))
+
+## None: the mistake is not in here.
+looksAround(scope: Scope, at: Place, e: syntax.Expr) → Option I64 ←
+  among(all: Array syntax.Expr) → Option I64 ←
+    found ← fold(all, None, (found, one) ↦ if isSome(found) then found else looksAround(scope, at, one))
+    if isNone(found) ∧ e.at = at then Some(0) else found
+  match e.shape
+    syntax.Call(⟨shape: syntax.Value(name), at: _⟩, [first, ..others]) if isOwnAndLibrary(scope, name) → match looksAround(scope, at, first)
+      Some(looks) → Some(twice(looks))
+      None → among(others)
+    _ → among(syntax.inside(e))
+
+isOwnAndLibrary(scope: Scope, name: String) → Bool ←
+  ownFunction(scope.world, name) is Some(f) ∧ f.params is [Con(_, _) | Tuple(_), .._] ∧ inLibraryToo(scope.world, name)
+
+## No attempt may hide this: the library's function would be taken in place of one's own.
+stops(why: Mistake) → Bool ← isNotBuilt(why) ∨ why.message = tooManyHints
+
+## Could a value of this type have been one of the wanted type, if that had been known? 3 can be an F64, a record another one with the same fields, and an
+## error one of several kinds.
+near(store: Store, want: Type, got: Type) → Bool ←
+  each(xs: Array Type, ys: Array Type) → Bool ← length(xs) = length(ys) ∧ all(zip(xs, ys), ((x, y)) ↦ near(store, x, y))
+  match (look(store, want), look(store, got))
+    (Con("F64", _), Con("I64", _)) | (Var(_) | Unknown(_), _) | (_, Unknown(_)) → true
+    (Con(a, xs), Con(b, ys)) if a = b → each(xs, ys)
+    (Con(a, _), Con(b, _)) → ¬(isBasic(a) ∨ isBasic(b))
+    (Tuple(xs), Tuple(ys)) → each(xs, ys)
+    (Fun(_, _), Fun(_, _)) → true
+    _ → false
+
+## The result of a function without type parameters is the same whatever is wanted.
+takesHint(value: typed.Expr) → Bool ← match value.shape
+  typed.Call(function, _) → function.shape is not typed.Global(_, [])
+  _ → true
+
+## A function, as far as one can see without any types.
+isFunction(scope: Scope, e: syntax.Expr) → Bool ← match e.shape
+  syntax.Lambda(_, _) | syntax.Reads(_) → true
+  syntax.Call(_, _) → syntax.hasGap(e)
+  syntax.Value(name) → ¬(isUpperName(name) ∨ isSome(find(scope.locals, name)) ∨ ¬scope.world.inLibrary ∧ name ∈ scope.world.file.names.constants)
+  _ → false
+
+## Nearly always these know their type by themselves.
+knowsItself(e: syntax.Expr) → Bool ← e.shape is
+  syntax.Call(_, _) | syntax.Try(_) | syntax.Value(_) | syntax.Field(_, _) | syntax.Part(_, _) | syntax.Index(_, _) | syntax.Each(_, _) | syntax.Quote(_)
+  | syntax.Filled(_) | syntax.Arithmetic(_, _, _) | syntax.Below(_, _) | syntax.Through(_, _) | syntax.Negative(_) | syntax.Square(_) | syntax.Product(_, _)
+  | syntax.Compare(_, _) | syntax.In(_, _)
+
+pub ownOrLibrary(scope: Scope, state: State, at: Place, want: Type, name: String, f: Signature, first: syntax.Expr, others: Array syntax.Expr) → Checked ←
+  others ← map(others, Given)
+  own(now: State, argument: Argument) → Checked ← apply(scope, now, at, want, f, [argument, ..others])
+  # It has this type, and one's own function does not take that.
+  otherwise(now: State, value: typed.Expr) → Checked ← match ofLibrary(scope.world, now.store, name, value.ty)
+    Some(other) → apply(scope, now, at, want, other, [Done(value), ..others])
+    None → own(now, Done(value))
+  start(now: State, check: (State, Type) → Checked) → Result Started Mistake ←
+    (begun, now) ← begin(scope, now, at, want, f)
+    (value, now) ← check(now, begun.opened.params[0])?
+    Ok(⟨begun, value, state: now⟩)
+  hinted(now: State) → Result Started Mistake ←
+    guard now.hints < mostHints else Err(⟨at: first.at, message: tooManyHints⟩)
+    start(⟨..now, hints: now.hints + 1⟩, (begun, param) ↦ expr(scope, begun, param, first))
+  end(⟨begun, value, state: now⟩: Started) → Checked ← goOn(scope, now, at, want, f, begun, [Done(value), ..others])
+  (open, fresh) ← unknown(state)
+  match f.params
+    [] →
+      (value, now) ← expr(scope, fresh, open, first)?
+      otherwise(now, value)
+    [Var(_), .._] → own(state, Given(first))
+    [Fun(_, _), .._] if isFunction(scope, first) → own(state, Given(first))
+    [param, .._] if knowsItself(first) →
+      # So they are looked at without a hint first: with one and without one at each step of a long chain of calls would never end.
+      match expr(scope, fresh, open, first)
+        Err(why) if stops(why) → Err(why)
+        Err(why) → match hinted(⟨..state, hints: state.hints + looksIn(scope, why.at, first)⟩)
+          Ok(started) → end(started)
+          Err(other) → Err(if stops(other) then other else why)
+        Ok((value, looked)) → match start(looked, (now, wanted) ↦ Ok((value, expect(scope, now, value.at, wanted, value.ty)?)))
+          Ok(started) → end(started)
+          Err(_) if (takesHint(value) ∨ hasKinds(state.store, param)) ∧ near(looked.store, param, value.ty) →
+            match hinted(⟨..state, hints: looked.hints, names: looked.names, constants: looked.constants⟩)
+              Ok(started) → end(started)
+              Err(why) if stops(why) → Err(why)
+              # It has tried as often as the look without a hint.
+              Err(_) → otherwise(⟨..looked, hints: 2 × looked.hints - state.hints + 1⟩, value)
+          Err(_) → otherwise(looked, value)
+    _ → match hinted(state)
+      Ok(started) → end(started)
+      Err(why) if stops(why) → Err(why)
+      Err(why) → match expr(scope, ⟨..fresh, hints: state.hints + looksIn(scope, why.at, first) + 1⟩, open, first)
+        Ok((value, now)) → otherwise(now, value)
+        # What is wrong inside of the argument says more than that it does not fit as a whole.
+        Err(other) → Err(if stops(other) ∨ why.at = first.at then other else why)

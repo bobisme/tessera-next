@@ -200,7 +200,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
           world.open_constants := [];
           trying := false;
           undo := [];
-          failed (pos, "too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own")
+          failed (pos, too_many_hints)
     in
     let tests = List.concat_map one definitions in
     (source, own, uses_of world ~library:false definitions, tests, !made_kinds, !good)

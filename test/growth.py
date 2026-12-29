@@ -4,6 +4,7 @@ Counts instructions, so that other work on this PC does not matter. Fails if fou
 something is there often that a careless loop would walk again and again."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -80,6 +81,32 @@ def by_name(f, last):
     return uses + f"use self.file0 ({', '.join(f'f{u}' for u in range(100))})\n" + "".join(f"g{u}(n: I64) → I64 ← f{u}(n)\n" for u in range(20))
 
 
+def lambdas(f, last):
+    """Functions without a name, in others, before the argument that says their types, and local functions."""
+    text = "".join(f"use self.file{g}\n" for g in before(f)) + "type Row ← ⟨name: String, count: I64⟩\ncontains(row: Row, n: I64) → Bool ← row.count = n\n"
+    for u in range(UNITS):
+        there = f"file{f - 1}.sums{u}(xs)" if f else "1"
+        text += f"""
+pub sums{u}(xs: Array I64) → I64 ←
+  ys ← map(xs, x ↦ x + {u})
+  fold(ys, {there}, (sum, y) ↦ sum + y) + count(ys, y ↦ y > {u})
+
+rows{u}(rows: Array Row) → Array (Array I64) ← map(rows, (⟨name: _, count⟩) ↦ map([1, 2], n ↦ n × count))
+
+steps{u}(n: I64) → Result (Array I64) String ←
+  down(k: I64) → I64 ← if k ≤ 0 then n else down(k - 1)
+  half ← k ↦ down(k) + 1
+  tryMap([n, {u}], k ↦
+    guard k > 0 else Err("none")
+    Ok(half(k)))
+
+short{u}(rows: Array Row) → I64 ←
+  sorted ← sortBy(rows, .count)
+  if contains(sorted[0], {u}) ∨ contains(rows[].count, {u}) then sum(map(rows[].count, max(_, {u}))) else length(map(rows[].name, trim))
+"""
+    return text
+
+
 def constants(f, last):
     """Each reads one of the file before it."""
     text = f"use self.file{f - 1}\npub c ← file{f - 1}.c + 1\n" if f else "pub c ← 1\n"
@@ -96,6 +123,7 @@ SHAPES = {
     "records that fit no type": (lambda f, last: records(f, last, "b"), 16),
     "100 names from the first": (by_name, 5),
     "constants of constants": (constants, 5),
+    "lambdas and local functions": (lambdas, 5),
 }
 
 
@@ -117,6 +145,15 @@ def giga(command):
     return sum(float(line.split(",")[0]) for line in done.stderr.splitlines() if "instructions" in line and line[0].isdigit()) / 1e9
 
 
+def need_good(folder, shape):
+    """Most of a program with a mistake is not looked at, so it costs little and says nothing."""
+    write(folder, shape, 4)
+    said = subprocess.run([CHECKED, f"{folder}/main.tes"], capture_output=True, text=True, check=True).stdout
+    mistakes = re.findall(r"^ *\d+:\d+: .*", said, flags=re.M)
+    if mistakes and shape != "records that fit no type":
+        sys.exit(f"{shape}: the program has a mistake, {mistakes[0].strip()}")
+
+
 def main():
     own = tempfile.mkdtemp()
     checker = f"{own}/checker"
@@ -128,6 +165,7 @@ def main():
     good = True
     print("Giga-instructions without the library, which costs " + ", ".join(f"{name} {n:.2f}" for name, n in library.items()))
     for number, (shape, (_, most)) in enumerate(SHAPES.items()):
+        need_good(f"{own}/{number}-good", shape)
         folders = [f"{own}/{number}-{files}" for files in (SMALL, LARGE)]
         lines = [write(folder, shape, files) for folder, files in zip(folders, (SMALL, LARGE))]
         said = []

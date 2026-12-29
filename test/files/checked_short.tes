@@ -1,0 +1,82 @@
+# Functions that are written short: .price, items[].price, and a gap in a call. What stands beside a gap is worked out once, when the function is made.
+
+type Tag ← ⟨name: String, sizes: Array I64⟩
+type Item ← ⟨price: I64, tag: Tag, all: Array Tag, made: Result I64 String⟩
+type A ← A1 | A2
+type B ← B1 | B2
+
+item(n: I64) → Item ← ⟨price: n, tag: ⟨name: f"t{n}", sizes: [n, n + 1]⟩, all: [⟨name: "x", sizes: [n]⟩], made: if n > 0 then Ok(n) else Err("none")⟩
+
+# What is read from each item: a field of a field, a part, an index, an array in it, and the fields of what is in that.
+prices(items: Array Item) → Array I64 ← items[].price
+names(items: Array Item) → Array String ← items[].tag.name
+firsts(items: Array Item) → Array I64 ← items[].tag.sizes[0]
+inner(items: Array Item) → Array (Array String) ← items[].all[].name
+deep(items: Array Item) → Array (Array (Array I64)) ← items[].all[].sizes
+parts(pairs: Array (I64, (String, I64))) → Array I64 ← (pairs[].1)[].1
+grid(rows: Array (Array Item)) → Array (Array I64) ← rows[][].price
+decimals(items: Array Item) → Array F64 ← map(items[].price, F64.from)
+at(items: Array Item, i: I64) → Array I64 ← items[].tag.sizes[i]
+one(items: Array Item) → I64 ← (items[].price)[1] + sum(items[].price)
+
+# Alone it is a function: its type comes from the first argument, from the place, or from the signature.
+sorted(items: Array Item) → Array Item ← sortBy(items, .price)
+kept(items: Array Item) → Array I64 ← filterMap(items, x ↦ toOption(x.made))
+toPrice() → Item → I64 ← .price
+readers() → Array (Item → I64) ← [.price, .tag.sizes[1], x ↦ x.price × 2]
+tried(items: Array Item) → Result (Array I64) String ← tryMap(items, .made)
+
+# A gap, first, in the middle and last. The type of the first argument comes from the place, or from the full name.
+join2(rows: Array (Array String)) → Array String ← map(rows, join(_, "+"))
+clamped(xs: Array I64) → Array I64 ← map(map(xs, max(_, 0)), min(9, _))
+add3(a: I64, b: I64, c: I64) → I64 ← a × 100 + b × 10 + c
+middle(xs: Array I64) → Array I64 ← map(xs, add3(1, _, 3))
+last3(xs: Array I64) → Array I64 ← map(xs, add3(1, 2, _))
+named() → Array I64 ←
+  double ← Array.map(_, x ↦ x × 2)
+  double([1, 2])
+ofLocal(xs: Array I64) → Array I64 ←
+  add(a: I64, b: I64) → I64 ← a - b
+  map(xs, add(10, _))
+inPipe(text: String) → Array String ← text → replace("a,b", ",", _)  → split("-")
+gapOfGap(rows: Array (Array I64)) → Array (Array I64) ← map(rows, map(_, add3(0, 0, _)))
+
+# The ? belongs to the function around it, and stops it although there is no item.
+number(n: I64) → Result I64 A ← if n < 0 then Err(A1) else Ok(n)
+once(xs: Array I64, n: I64) → Result (Array I64) A ← Ok(map(xs, add3(number(n)?, _, 0)))
+check(limit: I64, n: I64) → Result I64 A ← if n > limit then Err(A2) else Ok(n)
+kinds(xs: Array I64, n: I64) → Result (Array I64) (A | B) ← tryMap(xs, check(number(n)?, _))
+
+# The first ? counts, and the answer becomes one of several kinds of errors.
+other(n: I64) → Result I64 A ← if n < 0 then Err(A2) else Ok(n)
+inTurn(a: I64, b: I64) → Result (Array I64) A ← Ok(map([1], add3(number(a)?, _, other(b)?)))
+asKinds(n: I64) → Result (I64 → Result I64 (A | B)) A ←
+  f: I64 → Result I64 (A | B) ← check(number(n)?, _)
+  Ok(f)
+# It waits for the argument behind it.
+called(f: a → b, x: a) → b ← f(x)
+later() → (String, I64) ← (called(join(_, "-"), ["a", "b"]), called(.price, item(6)))
+free() → I64 ←
+  atLeast ← max(_, 1)
+  atLeast(0)
+
+short: Item → I64 ← .price
+half: I64 → I64 ← max(_, 5)
+
+test "items[].price"
+  items ← [item(2), item(0)]
+  assert (prices(items), names(items), firsts(items), inner(items)) = ([2, 0], ["t2", "t0"], [2, 0], [["x"], ["x"]])
+  assert (deep(items), parts([(1, ("a", 2))]), grid([items, []]), decimals(items)) = ([[[2]], [[0]]], [2], [[2, 0], []], [2.0, 0.0])
+  assert (at(items, 1), one(items)) = ([3, 1], 2)
+
+test ".price"
+  items ← [item(2), item(0)]
+  assert (sorted(items)[].price, toPrice()(item(7)), map(readers(), f ↦ f(item(3)))) = ([0, 2], 7, [3, 4, 6])
+  assert (tried(items), tried([item(1)]), short(item(4))) = (Err("none"), Ok([1]), 4)
+
+test "a gap"
+  assert (join2([["a", "b"], []]), clamped([-1, 5, 12]), middle([2]), last3([3])) = (["a+b", ""], [0, 5, 9], [123], [123])
+  assert (named(), ofLocal([1]), gapOfGap([[1], [2, 3]]), half(3)) = ([2, 4], [9], [[1], [2, 3]], 5)
+  assert (inTurn(-1, -1), inTurn(1, -1), later(), free()) = (Err(A1), Err(A2), ("a-b", 6), 1)
+  assert map(asKinds(3), f ↦ [f(2), f(4)]) = Ok([Ok(2), Err(A2)])
+  assert (once([], -1), once([1], 2), kinds([1, 5], 3), kinds([], -1)) = (Err(A1), Ok([210]), Err(A2), Err(A1))

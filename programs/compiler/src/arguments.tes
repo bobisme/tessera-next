@@ -1,0 +1,120 @@
+# The arguments of a function that is known, and the call with them. Which one is meant is found out in calls.tes, functions.tes and own_first.tes.
+
+use self.fit (expect, inside, isUnknown, needInside)
+use self.impossible (checkReason, impossibleId)
+use self.lexer (Mistake, Place)
+use self.scope (Case, Checked, Demand, Scope, Signature, State, inTurn, isUpperName, libraryFunction, short)
+use self.syntax
+use self.typed
+use self.types (Type)
+
+## What is done with a value whose type is the wanted one.
+pub fits(scope: Scope, state: State, at: Place, want: Type, value: typed.Expr) → Checked ← Ok((value, expect(scope, state, at, want, value.ty)?))
+
+# ---------------------------------------------------------------- arguments
+
+## Done: its type is known already. Given: as it was written.
+pub type Argument ← Done(typed.Expr) | Given(syntax.Expr)
+
+## Values that say little about their own type, so that the others go first.
+pub waits(state: State, e: syntax.Expr, want: Type) → Bool ← match (e.shape, look(state.store, want))
+  (syntax.Record(syntax.New | syntax.Defaults, _), _) → isUnknown(state.store, want)
+  (syntax.Lambda(_, _) | syntax.Reads(_), Fun(params, _)) → any(params, param ↦ isUnknown(state.store, param))
+  (syntax.Lambda(_, _) | syntax.Reads(_), _) → true
+  (syntax.Call(_, _), wanted) if syntax.hasGap(e) →
+    if wanted is Fun(params, _) then any(params, param ↦ isUnknown(state.store, param)) else true
+  (syntax.Value(name), Fun([first, .._], _)) → isUnknown(state.store, first) ∧ ¬isUpperName(name)
+  _ → false
+
+## A value whose type an earlier one says. If only the earlier one is an Option or a Result, that is the mistake.
+pub after(scope: Scope, state: State, earlier: Option typed.Expr, want: Type, e: syntax.Expr) → Checked ← match earlier
+  Some(first) if isSome(inside(state.store, first.ty)) → match expr(scope, state, want, e)
+    Ok(found) → Ok(found)
+    Err(mistake) →
+      (open, state) ← unknown(state)
+      match expr(scope, state, open, e)
+        Ok((value, behind)) if isNone(inside(behind.store, value.ty)) → needInside(scope, behind.store, first)?
+        _ → ()
+      Err(mistake)
+  _ → expr(scope, state, want, e)
+
+## The arguments from left to right, but those that need a hint about their type wait for the others.
+pub fill(scope: Scope, state: State, at: Place, name: String, params: Array Type, arguments: Array Argument)
+  → Result (found: Array typed.Expr, State) Mistake
+  ensures length(found) = length(params)
+  ←
+  guard length(params) = length(arguments) else Err(⟨at, message: f"{name} takes {length(params)} arguments, not {length(arguments)}"⟩)
+  wasOpen ← map(params, param ↦ isUnknown(state.store, param))
+  # An argument before that said what a type parameter stands for: the 3 of min(d["a"], 3) has the type of d["a"].
+  earlier(found: Array (Option typed.Expr), i: I64) → Option typed.Expr ←
+    first(filterMap(enumerate(found), ((j, one)) ↦ if wasOpen[j] ∧ params[j] = params[i] then one else None))
+  pass(start: Array (Option typed.Expr), before: State, isLast: Bool) → Result (Array (Option typed.Expr), State) Mistake ←
+    tryFold(enumerate(arguments), (start, before), ((found, now), (i, argument)) ↦ match argument
+      _ if isSome(found[i]) → Ok((found, now))
+      Done(value) → Ok((must(set(found, i, Some(value))), expect(scope, now, value.at, params[i], value.ty)?))
+      Given(e) if ¬isLast ∧ waits(now, e, params[i]) → Ok((found, now))
+      Given(e) →
+        (value, now) ← after(scope, now, earlier(found, i), params[i], e)?
+        Ok((must(set(found, i, Some(value))), now)))
+  (found, state) ← pass(Array.repeat(length(params), None), state, false)?
+  (found, state) ← if all(found, isSome) then (found, state) else pass(found, state, true)?
+  Ok((map(found, must), state))
+
+# ---------------------------------------------------------------- a function that is known
+
+## Its types with unknown ones in the place of its parameters, and what `where` asks of these.
+pub type Opened ← ⟨types: Array Type, params: Array Type, result: Type⟩
+
+## why: its name, for the message.
+open(state: State, at: Place, f: Signature, why: String) → (Opened, State) ←
+  (types, state) ← unknowns(state, length(f.vars))
+  vars ← zip(f.vars, types)
+  state ← fold(f.where, state, (before, (group, var)) ↦
+    demand(before, ⟨at, group, ty: types[must(indexOf(f.vars, var))], why⟩))
+  (⟨types, params: map(f.params, param ↦ substitute(state.store, vars, param)), result: substitute(state.store, vars, f.result)⟩, state)
+
+## A function that is not called but handed on.
+pub asValue(scope: Scope, state: State, at: Place, want: Type, f: Signature) → Checked ←
+  guard f.id ≠ impossibleId else
+    Err(⟨at, message: "impossible is called at the place that cannot be reached, as in _ ↦ impossible(\"there is no such line\")"⟩)
+  (⟨types, params, result⟩, state) ← open(state, at, f, short(scope.world, f.id))
+  fits(scope, state, at, want, ⟨shape: typed.Global(f.id, types), ty: Fun(params, result), at⟩)
+
+## A call of it that has begun. early: the wanted type has said something about its result.
+pub type Begun ← ⟨opened: Opened, early: Bool⟩
+
+## The wanted type helps to find those of the arguments, but only if it says something.
+pub begin(scope: Scope, state: State, at: Place, want: Type, f: Signature) → (Begun, State) ←
+  (opened, state) ← open(state, at, f, short(scope.world, f.id))
+  if isUnknown(state.store, want) ∨ look(state.store, want) is Fun(_, _) then (⟨opened, early: false⟩, state)
+  else match unify(state.store, want, opened.result)
+    Ok(store) → (⟨opened, early: true⟩, ⟨..state, store⟩)
+    Err(store) → (⟨opened, early: false⟩, ⟨..state, store⟩)
+
+pub goOn(scope: Scope, state: State, at: Place, want: Type, f: Signature, begun: Begun, arguments: Array Argument) → Checked ←
+  ⟨types, params, result⟩ ← begun.opened
+  (arguments, state) ← fill(scope, state, at, short(scope.world, f.id), params, arguments)?
+  state ← if begun.early then state else expect(scope, state, at, want, result)?
+  if f.id = impossibleId then checkReason(arguments[0])? else ()
+  function: typed.Expr ← ⟨shape: typed.Global(f.id, types), ty: Fun(params, result), at⟩
+  Ok((⟨shape: typed.Call(function, arguments), ty: result, at⟩, state))
+
+pub apply(scope: Scope, state: State, at: Place, want: Type, f: Signature, arguments: Array Argument) → Checked ←
+  (begun, state) ← begin(scope, state, at, want, f)
+  goOn(scope, state, at, want, f, begun, arguments)
+
+pub libraryCall(scope: Scope, state: State, at: Place, want: Type, full: String, arguments: Array Argument) → Checked ←
+  match libraryFunction(scope.world, full)
+    Some(f) → apply(scope, state, at, want, f, arguments)
+    None → Err(⟨at, message: f"there is no {full}, or it is not built yet"⟩)
+
+pub construct(scope: Scope, state: State, at: Place, want: Type, case: Case, arguments: Array syntax.Expr) → Checked ←
+  (types, state) ← unknowns(state, length(case.vars))
+  vars ← zip(case.vars, types)
+  ty ← Con(case.owner, types)
+  state ← expect(scope, state, at, want, ty)?
+  (parts, state) ← fillCase(scope, state, map(case.parts, part ↦ substitute(state.store, vars, part)), arguments)?
+  Ok((⟨shape: typed.Case(case.tag, parts), ty, at⟩, state))
+
+fillCase(scope: Scope, state: State, types: Array Type, values: Array syntax.Expr) → Result (Array typed.Expr, State) Mistake ←
+  inTurn(zip(types, values), state, (before, (ty, e)) ↦ expr(scope, before, ty, e))

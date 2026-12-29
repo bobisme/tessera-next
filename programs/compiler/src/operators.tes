@@ -1,7 +1,8 @@
 # Operators: the types of their two sides, and what they work for. ∧, ∨ and ¬ become an `if` and stand in expressions.tes.
 
-use self.calls (Argument, after, apply, fits, libraryCall, waits)
+use self.arguments (Argument, after, apply, fits, libraryCall, waits)
 use self.fit (expect, hasKinds, inside, intoKinds, isOfProgram, isUnknown, kindsIn, needInside, resultIntoKinds)
+use self.functions (takesFirst)
 use self.lexer (Mistake, Place, quoted)
 use self.scope (
   Checked, Demand, Scope, Signature, State, fromRight, hasOwner, libraryFunction, notBuilt, operator, ownNegative, ownOperator, ownWords,
@@ -24,17 +25,22 @@ words(e: syntax.Expr) → Option String ←
     if length(found) = length(parts) then Some(join(found, ", ")) else None
   both(a: Option String, b: Option String, put: (String, String) → String) → Option String ← andThen(a, x ↦ map(b, y ↦ put(x, y)))
   inBrackets(one: syntax.Expr) → Option String ← map(words(one), text ↦ f"({text})")
-  # In front of a dot, an index or a ?, which bind closer than any sign.
   side(one: syntax.Expr) → Option String ← if one.shape is syntax.Arithmetic(_, _, _) | syntax.Below(_, _) | syntax.Through(_, _) then inBrackets(one) else words(one)
+  # In front of a dot, an index or a ?, which bind closer than any sign.
+  front(one: syntax.Expr) → Option String ← if one.shape is syntax.Each(_, _) then inBrackets(one) else side(one)
   match e.shape
     syntax.Value(name) → Some(name)
     syntax.Whole(n) → Some(f"{n}")
     syntax.Quote(text) → Some(quoted(text, '"'))
-    syntax.Field(whole, name) → map(side(whole), text ↦ f"{text}.{name}")
-    syntax.Part(whole, i) → map(if whole.shape is syntax.Part(_, _) then inBrackets(whole) else side(whole), text ↦ f"{text}.{i}")
-    syntax.Index(whole, i) → both(side(whole), words(i), (x, y) ↦ f"{x}[{y}]")
+    syntax.Field(whole, name) → map(front(whole), text ↦ f"{text}.{name}")
+    syntax.Part(whole, i) → map(if whole.shape is syntax.Part(_, _) then inBrackets(whole) else front(whole), text ↦ f"{text}.{i}")
+    syntax.Index(whole, i) → both(front(whole), words(i), (x, y) ↦ f"{x}[{y}]")
     syntax.Call(f, arguments) → both(words(f), all(arguments), (x, y) ↦ f"{x}({y})")
-    syntax.Try(one) → map(side(one), text ↦ f"{text}?")
+    syntax.Try(one) → map(front(one), text ↦ f"{text}?")
+    syntax.Each(list, read) → both(front(list), words(read), (x, y) ↦ f"{x}[]{y}")
+    syntax.Reads(read) → words(read)
+    # Only what is read from it has words.
+    syntax.It → Some("")
     syntax.Below(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..<{y}")
     syntax.Through(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..={y}")
     syntax.Arithmetic(sign, a, b) → both(side(a), side(b), (x, y) ↦ f"{x} {signText(operator(sign))} {y}")
@@ -114,10 +120,6 @@ operands(scope: Scope, state: State, at: Place, want: Type, sign: Option String,
               (Con("I64", _), Con("F64", _)) → Err(doNotMix(i64, f64, a))
               _ → alike(scope, state, a.at, left, right)
 
-takesFirst(state: State, f: Signature, ty: Type) → Bool ←
-  (types, state) ← unknowns(state, length(f.vars))
-  isOk(unify(state.store, substitute(state.store, zip(f.vars, types), f.params[0]), ty))
-
 ## Both have said their type. The left one can be one of several kinds of errors on the right.
 alike(scope: Scope, state: State, at: Place, left: typed.Expr, right: typed.Expr) → Result (Sides, State) Mistake ← match look(state.store, right.ty)
   Con("Result", [good, bad]) if ¬isEmpty(kindsIn(state.store, bad)) →
@@ -132,11 +134,15 @@ alike(scope: Scope, state: State, at: Place, left: typed.Expr, right: typed.Expr
 
 # ---------------------------------------------------------------- the operators
 
+## price × prices goes through the array, which is not built here (bn-3pk). The line below the type of price was asked first, and this is what it says to an array.
+takesArray(why: Mistake, side: syntax.Expr) → Bool ← why.at = side.at ∧ contains(why.message, ", got Array ")
+
 pub arithmetic(scope: Scope, state: State, at: Place, want: Type, sign: syntax.Operation, a: syntax.Expr, b: syntax.Expr) → Checked ←
   (open, state) ← unknown(state)
   (sides, state) ← operands(scope, state, at, if sign = syntax.Divide then open else want, Some(operator(sign)), a, b)?
   match sides
-    Own(f, left, right) → apply(scope, state, at, want, f, [left, right])
+    Own(f, left, right) → mapErr(apply(scope, state, at, want, f, [left, right]), why ↦
+      if takesArray(why, a) ∨ takesArray(why, b) then notBuilt(at, "arithmetic with whole arrays") else why)
     Same(left, right) →
       needInside(scope, state.store, left)?
       top ← look(state.store, left.ty)

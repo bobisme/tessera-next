@@ -26,7 +26,7 @@ programs/compiler/src/expressions.tes
 ++       checkBehind(inner, [])?
 
 == the checker in Tessera looks at a record without its type before the arguments that say it
-programs/compiler/src/calls.tes
+programs/compiler/src/arguments.tes
 --   (syntax.Record(syntax.New | syntax.Defaults, _), _) → isUnknown(state.store, want)
 ++   (syntax.Record(syntax.New | syntax.Defaults, _), _) → false
 
@@ -111,6 +111,68 @@ programs/compiler/src/scope.tes
 ++   else false
 
 == the checker in Tessera does not say that a function of another file has no pub, if another type has one of that name
-programs/compiler/src/calls.tes
+programs/compiler/src/functions.tes
 -- ∧ isSome(below(world, key, name)) ∧ key ∉ owners
 ++ ∧ isSome(below(world, key, name)) ∧ isEmpty(owners)
+
+== the checker in Tessera does not learn from a for what the lambda around it gives
+programs/compiler/src/ways.tes
+-- match unify(state.store, returns, result(good, bad))
+++ match unify(state.store, returns, if false then result(good, bad) else returns)
+
+== the checker in Tessera does not look for a ? in a for if the result of the lambda around it is not known yet
+programs/compiler/src/ways.tes
+--       (bad, state) ← unknown(state)
+--       (true, bad, state)
+++       (_, state) ← unknown(state)
+++       (false, unit, state)
+
+== the checker in Tessera takes else () in a for for a skipped round, though nobody knows what the lambda gives
+programs/compiler/src/ways.tes
+--   syntax.Unit → look(state.store, returns) ≠ unit ∧ ¬isUnknown(state.store, returns)
+++   syntax.Unit → look(state.store, returns) ≠ unit
+
+== the checker in Tessera counts a ? in a lambda as one of the for around it
+programs/compiler/src/expressions.tes
+-- typed.bodyOf(body))), ⟨..state, tried: before⟩))
+++ typed.bodyOf(body))), ⟨..state, tried: before ∨ state.tried⟩))
+
+== the checker in Tessera lets a function call itself that says only half of its types
+programs/compiler/src/expressions.tes
+-- if isSome(annotation) ∧ all(params, param ↦ isSome(param.kind))
+++ if isSome(annotation) ∧ length(params) > 0
+
+== the checker in Tessera keeps what a look has learned that did not count
+programs/compiler/src/own_first.tes
+-- match hinted(⟨..state, hints: looked.hints,
+++ match hinted(⟨..looked, hints: looked.hints,
+
+== the checker in Tessera does not count the hints of a look that failed
+programs/compiler/src/own_first.tes
+-- match hinted(⟨..state, hints: state.hints + looksIn(scope, why.at, first)⟩)
+++ match hinted(state)
+
+== the checker in Tessera takes one's own function when it is handed on, whatever is wanted
+programs/compiler/src/functions.tes
+--   Some(f) if takesFirst(state, f, first) → Some(f)
+++   Some(f) → Some(f)
+
+== the checker in Tessera names the parameters of a case as a program could
+programs/compiler/src/calls.tes
+-- f"part {i}"
+++ f"part{i}"
+
+== the checker in Tessera works out what stands beside a gap for each item
+programs/compiler/src/short_functions.tes
+--   if isThere(one) then ⟨value: one
+++   if isThere(one) ∨ before is [] then ⟨value: one
+
+== the checker in Tessera works out the last argument beside a gap first
+programs/compiler/src/short_functions.tes
+-- fold(reverse(before), waiting
+++ fold(before, waiting
+
+== the checker in Tessera loses the ? of a for behind a .price in it
+programs/compiler/src/short_functions.tes
+-- ⟨..state, tried: before⟩))
+++ ⟨..state, tried: false⟩))

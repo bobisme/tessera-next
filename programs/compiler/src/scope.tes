@@ -73,11 +73,12 @@ pub type Locals ← NoLocals | Bound(Local, Locals)
 ## What does not change on the way through an expression. vars: the type parameters of the function around it. given: Ord a, from its signature.
 ## returns: what the function or lambda around it returns. ends: what a ? or a guard has to give here; that is the same, but the lines of a `for` are a
 ## function of their own, with an error of their own. rounds: they are, and have a guard in them, see `leave` in fit.tes. outside: the names in front of
-## that `for`. check: `expr` of expressions.tes. Calls, records and operators have expressions in
+## that `for` or lambda, and around: which of the two it is, for messages. untyped: the local functions around this place that do not state their types.
+## check: `expr` of expressions.tes. Calls, records and operators have expressions in
 ## them, and no file can use itself through others, so the function comes along here.
 pub type Scope ← ⟨
   world: World, locals: Locals, vars: Array String, given: Array (String, String), returns: Option Type,
-  ends: Option Type ← None, rounds: Bool ← false, outside: Locals ← NoLocals,
+  ends: Option Type ← None, rounds: Bool ← false, outside: Locals ← NoLocals, around: String ← "for", untyped: Array String ← [],
   check: (Scope, State, Type, syntax.Expr) → Result (typed.Expr, State) Mistake⟩
   ## The type of an expression, and the expression with it. want: the type that is wanted at this place, or an unknown one.
   pub expr(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ← scope.check(scope, state, want, e)
@@ -86,9 +87,10 @@ pub type Checked ← Result (typed.Expr, State) Mistake
 
 ## What does change. names: how many locals have got a name. later: what can only be checked when all types of the definition are known. constants:
 ## those that are worked out, with their final types. open: those that are being worked out. again: names that were bound again, the last one last. tried: was there a ? or a guard in this `for` so far?
+## hints: how often a first argument was looked at with a hint, in this definition (own_first.tes).
 pub type State ← ⟨
   store: Store, names: I64, later: Array Later, constants: Dict String typed.Expr, open: Array String, again: Array Rebound,
-  tried: Bool ← false⟩
+  tried: Bool ← false, hints: I64 ← 0⟩
   ## A type that is to be found out.
   pub unknown(state: State) → (Type, State) ←
     (ty, store) ← fresh(state.store)

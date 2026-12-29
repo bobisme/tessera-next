@@ -601,8 +601,11 @@ let new_forms () =
   let f = "type A\n== 1:1 function f\n  3\n== 2:1 function g\n  2\n" and new_ = Some "sums" in
   compare "a new form in one definition" ~whole:None ~each:[ new_; None ] f "1 the same, 1 not built, 0 different";
   compare "a mistake beside a new form" ~whole:None ~each:[ None; new_ ] f "1 the same, 0 not built, 1 different";
+  compare "a new form that Tessera refuses" ~whole:None ~each:[ new_; None ] "type A\n== 1:1 function f\n  1:9: + does not work\n== 2:1 function g\n  2\n" "1 the same, 0 not built, 1 different";
+  compare "a new form that Tessera does not know" ~whole:None ~each:[ new_; None ] "type A\n== 1:1 function f\n  1:9: not built here yet: sums\n== 2:1 function g\n  2\n" "1 the same, 1 not built, 0 different";
   compare "a new form in all of the file" ~whole:new_ ~each:[ None; None ] f "1 the same, 1 not built, 0 different";
-  compare "a new form that Tessera cannot read" ~whole:new_ ~each:[] "1:1: what is this" "0 the same, 1 not built, 0 different"
+  compare "a new form that Tessera cannot read" ~whole:new_ ~each:[] "1:1: what is this" "0 the same, 0 not built, 1 different";
+  compare "a new form that Tessera reads and does not know" ~whole:new_ ~each:[] "1:1: not built here yet: sums" "0 the same, 1 not built, 0 different"
 
 let checker_with_words () =
   new_forms ();
@@ -610,7 +613,7 @@ let checker_with_words () =
     check checker ~got:(match mistakes checker (Build.read_file checker) with Ok _ -> "good" | Error found -> found) ~wanted:"good"
   else
     let own name = { Pieces.name; files = Option.value (Pieces.small_program name) ~default:[ (Pieces.main, Build.read_file name) ] } in
-    let own = List.map own [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes"; "files/checked_files.tes" ] in
+    let own = List.map own [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes"; "files/checked_files.tes"; "files/checked_lambdas.tes"; "files/checked_functions.tes"; "files/checked_short.tes" ] in
     let programs = own @ List.map (fun (name, text) -> { Pieces.name; files = Pieces.split text }) (Pieces.refused ()) in
     let folder i = Printf.sprintf "program %d" i in
     let files = [ ("broken", "f(a: Text) → I64 ← ?\n"); ("prelude", Prelude_text.text) ] in
@@ -631,7 +634,7 @@ let checker_with_words () =
             else if List.nth missing (List.length own - 1) > 0 then "one of files/checked*.tes is not handled completely"
             (* A mistake in the form of a file hides all the rest of it. *)
             else if not (List.for_all is_whole (List.mapi (fun i _ -> i) own)) then "one of files/checked*.tes cannot be read"
-            else if found.whole < 520 then Printf.sprintf "only %d handled completely" found.whole
+            else if found.whole < 600 then Printf.sprintf "only %d handled completely" found.whole
             else ""
       | outcomes -> all show outcomes
     in

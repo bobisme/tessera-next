@@ -1,0 +1,141 @@
+# Functions without a name and local functions: what says the types of their parameters, and what ends them.
+
+type Problem ← Bad(I64) | Empty
+type Row ← ⟨name: String, price: I64⟩
+type Handler ← ⟨name: String, act: I64 → I64⟩
+
+# The type of a parameter comes from the first argument, from a later one, from the place, or from the function itself.
+doubled(xs: Array I64) → Array I64 ← map(xs, x ↦ x × 2)
+prices(rows: Array Row) → Array I64 ← map(rows, row ↦ row.price)
+total(rows: Array Row) → I64 ← fold(rows, 0, (sum, ⟨price, name: _⟩) ↦ sum + price)
+stated() → I64 → String ← n ↦ f"{n}!"
+written(xs: Array I64) → Array F64 ← map(xs, (x: I64) ↦ x ÷ 2)
+late(n: I64) → Array (I64, String) ← sortBy([(n, "b"), (2, "a")], ((_, word)) ↦ word)
+use2(f: (I64, I64) → I64, n: I64) → I64 ← f(n, n + 1)
+mixed(n: I64) → I64 ← use2((a, b) ↦ a × b, n) + use2((_, b) ↦ b, n)
+nothing(f: () → I64) → I64 ← f()
+handler(n: I64) → Handler ← ⟨name: "add", act: x ↦ x + n⟩
+several(n: I64) → Array (I64 → I64) ← [x ↦ x + n, x ↦ x × n, _ ↦ n]
+nested(xs: Array I64) → Array (Array I64) ← map(xs, x ↦ map(xs, y ↦ x × y))
+pairUp(xs: Array a, f: a → b) → Array (a, b) ← map(xs, x ↦ (x, f(x)))
+generic(xs: Array I64) → Array (I64, Bool) ← pairUp(xs, x ↦ x > 1)
+# The argument behind it says what it takes.
+called(f: a → b, x: a) → b ← f(x)
+called2(f: (a, b) → c, x: a, y: b) → c ← f(x, y)
+laterSays(row: Row) → I64 ← called(one ↦ one.price, row) + called2((a, b) ↦ a + b.price, 1, row)
+
+# Local functions: with types they can call themselves; without them the first use says what they take.
+factorial(n: I64) → I64 ←
+  go(k: I64) → I64 ← if k ≤ 1 then 1 else k × go(k - 1)
+  go(n)
+annotated(n: I64) → I64 ←
+  go: I64 → I64 ← (k: I64) ↦ if k ≤ 0 then 0 else 1 + go(k - 1)
+  go(n)
+plain(n: I64) → I64 ←
+  double ← x ↦ x × 2
+  double(double(n))
+twoOfThem(n: I64) → I64 ←
+  add(a: I64) → I64 ← a + n
+  both(a: I64) → I64 ← add(a) + add(n)
+  both(1)
+shadows(n: I64) → I64 ←
+  length(_: Array I64) → I64 ← 100 + n
+  length([1, 2])
+# A value of the same name in it is no call of itself.
+go(n: I64) → I64 ← n + 1
+sameName(n: I64) → I64 ←
+  go ← (go: I64) ↦ go(go)
+  go(n)
+
+# A ? and a guard end the nearest function, and that one may be a lambda whose result is not known yet.
+number(n: I64) → Result I64 Problem ← if n < 0 then Err(Bad(n)) else Ok(n)
+inLambda(xs: Array I64) → Result (Array I64) Problem ← tryMap(xs, x ↦
+  n ← number(x)?
+  Ok(n + 1))
+guarded(xs: Array I64) → Array I64 ← map(xs, x ↦
+  guard x > 0 else 0
+  x × 10)
+guardFirst(xs: Array I64) → Array String ← map(xs, x ↦
+  guard x > 0 else "none"
+  f"{x}")
+asValue(xs: Array I64) → I64 ← sum(map(xs, x ↦ getOr(number(x), 5)))
+kinds(xs: Array I64) → Result (Array I64) (Problem | IOError) ← tryMap(xs, x ↦ Ok(number(x)? + 1))
+
+# A for in a lambda: only its lines say that the lambda gives a Result, and with which error.
+learned(xs: Array (Array I64)) → Array (Result I64 Problem) ← map(xs, all ↦
+  for x in all
+    _ ← number(x)?
+    ()
+  Ok(length(all)))
+learnedAlone(xs: Array (Array I64)) → I64 ←
+  results ← map(xs, all ↦
+    for x in all
+      _ ← number(x)?
+      ()
+    Ok(length(all)))
+  count(results, one ↦ one is Err(Bad(_)))
+unitOf(xs: Array (Array I64)) → I64 ← length(map(xs, all ↦
+  for x in all
+    guard x > 0 else ()
+    ()
+  ()))
+
+# A lambda in a for: its ? is not one of the for, and what stands around it is not lost.
+notOfTheFor(xs: Array I64) → I64 ←
+  for x in xs
+    _ ← tryMap([x], y ↦ Ok(number(y)?))
+    ()
+  length(xs)
+inGuardedFor(xs: Array I64) → I64 ←
+  for x in xs
+    guard x < 9 else x
+    _ ← tryMap([x], y ↦ Ok(number(y)?))
+    _ ← map([x], y ↦
+      guard y > 0 else 0
+      y)
+    ()
+  0
+inText(xs: Array (Array I64)) → String ←
+  results ← map(xs, all ↦
+    for x in all
+      _ ← number(x)?
+      ()
+    Ok(1))
+  f"{results}"
+afterwards(xs: Array I64) → Result I64 Problem ←
+  for x in xs
+    n ← number(x)?
+    _ ← map([n], y ↦ y + 1)
+    ()
+  Ok(1)
+again(xs: Array I64) → Array I64 ← map(xs, x ↦
+  y ← x + 1
+  y ← y × 2
+  y)
+
+# The value of the second constant is worked out while the first one asks for it: go is the function of the file there.
+total2 ←
+  go ← x ↦ x + limit
+  go(1)
+limit ← go(2)
+constantOne ← map([1, 2], x ↦ x + 1)
+adder: I64 → I64 ← x ↦ x + constantOne[0]
+usesAdder(n: I64) → I64 ← adder(n)
+
+test "functions without a name"
+  assert (doubled([1, 2]), prices([⟨name: "a", price: 3⟩]), total([⟨name: "a", price: 3⟩, ⟨name: "b", price: 4⟩])) = ([2, 4], [3], 7)
+  assert (stated()(3), written([3]), late(1), mixed(3)) = ("3!", [1.5], [(2, "a"), (1, "b")], 16)
+  assert (nothing(() ↦ 4), handler(2).act(5), map(several(3), f ↦ f(5)), nested([1, 2])) = (4, 7, [8, 15, 3], [[1, 2], [2, 4]])
+  assert (laterSays(⟨name: "a", price: 3⟩), total2, sameName(3)) = (7, 4, 4)
+  assert generic([1, 2]) = [(1, false), (2, true)]
+
+test "local functions"
+  assert (factorial(5), annotated(4), plain(3), twoOfThem(5), shadows(1)) = (120, 4, 12, 16, 101)
+
+test "ways out"
+  assert (inLambda([1, 2]), inLambda([1, -2])) = (Ok([2, 3]), Err(Bad(-2)))
+  assert (guarded([1, -1]), guardFirst([-1, 2]), asValue([1, -1])) = ([10, 0], ["none", "2"], 6)
+  assert (learned([[1], [-1]]), learnedAlone([[1], [-1], []]), unitOf([[1], [0, 1]])) = ([Ok(1), Err(Bad(-1))], 1, 2)
+  assert (notOfTheFor([1, -1]), afterwards([1]), afterwards([-1]), again([1]), usesAdder(1)) = (2, Ok(1), Err(Bad(-1)), [4], 3)
+  assert (inGuardedFor([1, -1]), inGuardedFor([1, 10]), inText([[1], [-1]])) = (0, 10, "[Ok(1), Err(Bad(-1))]")
+  assert kinds([-1]) = Err(Bad(-1))

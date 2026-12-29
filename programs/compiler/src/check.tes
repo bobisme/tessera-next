@@ -3,7 +3,7 @@
 
 use self.declarations (declare, include)
 use self.definitions (define)
-use self.files (Source)
+use self.files (SourceFile)
 use self.lexer (Mistake)
 use self.names (basic)
 use self.parser (parse)
@@ -22,17 +22,17 @@ pub library(source: String) → Result World Mistake ←
 
 ## What became of each definition of a file: an example of a mistake does not hide what is behind it. NotAsked: a file that it uses has a mistake in its
 ## names, so nobody knows what that one offers, and nothing is said about this one.
-pub type Checked ← Bodies(World, Array (syntax.Definition, Result typed.Definition Mistake)) | Broken(Mistake) | NotAsked
+pub type Outcome ← Bodies(World, Array (syntax.Definition, Result typed.Definition Mistake)) | Broken(Mistake) | NotAsked
 
-pub program(library: World, sources: Array Source) → Array (Source, Checked) ←
+pub program(library: World, sources: Array SourceFile) → Array (SourceFile, Outcome) ←
   start: World ← ⟨..library, inLibrary: false, files: Dict.from([])⟩
-  names: Array (Source, Result File (Option Mistake)) ← []
+  names: Array (SourceFile, Result File (Option Mistake)) ← []
   (world, declared) ← fold(sources, (start, names), ((world, done), source) ↦
     if any(source.uses, other ↦ other ∉ world.files) then (world, [..done, (source, Err(None))])
     else match declare(world, source.name, source.definitions)
       Ok(file) → (include(world, file), [..done, (source, Ok(file))])
       Err(mistake) → (world, [..done, (source, Err(Some(mistake)))]))
-  bodies: Array (Source, Checked) ← []
+  bodies: Array (SourceFile, Outcome) ← []
   (found, _) ← fold(declared, (bodies, noState), ((done, state), (source, file)) ↦ match file
     Err(why) → ([..done, (source, getOr(map(why, Broken), NotAsked))], state)
     Ok(file) →
@@ -41,7 +41,7 @@ pub program(library: World, sources: Array Source) → Array (Source, Checked) �
   found
 
 ## state: the constants of the files before it, with their final types.
-bodiesOf(world: World, state: State, definitions: Array syntax.Definition) → (Checked, State) ←
+bodiesOf(world: World, state: State, definitions: Array syntax.Definition) → (Outcome, State) ←
   # A definition with a mistake gives no state back, so what it has worked out is lost. So the constants and defaults go first: else each wrong function
   # would work out the same table again.
   known ← fold(definitions, state, (before, one) ↦ match one.shape

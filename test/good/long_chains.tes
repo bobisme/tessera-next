@@ -1,0 +1,12 @@
+# Failed looks count what they did: long chains beside a mistake that only the type of the parameter takes away are no reason to stop.
+
+type V ← ⟨x: I64, y: I64⟩
+type W ← ⟨x: I64, y: I64⟩
+
+take(v: V, n: I64) → V ← ⟨..v, x: v.x + n⟩
+trim(o: Option V) → Option V ← o
+
+chain(v: V) → I64 ← must(trim(Some(⟨x: take(take(take(take(take(take(take(take(take(take(take(take(take(take(v, 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1).x, y: 2⟩))).x
+
+test "a long chain in a record whose type the parameter says"
+  assert chain(⟨x: 1, y: 1⟩) = 15

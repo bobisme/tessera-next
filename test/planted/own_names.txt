@@ -10,8 +10,10 @@ src/calls.ml
 
 == a hint is not tried when the argument alone is a mistake
 src/calls.ml
---       | Error mistake -> ( match hinted () with
-++       | Error mistake -> ( match Error mistake with
+--           hints := before + looks_in env (fst mistake) first;
+--           match hinted () with
+++           hints := before + looks_in env (fst mistake) first;
+++           match Error mistake with
 
 == a number that could be an F64 goes to the library
 src/calls.ml
@@ -32,3 +34,8 @@ src/calls.ml
 src/calls.ml
 --               not_again !steps;
 ++               steps := [];
+
+== a failed look counts as if everything in it had failed
+src/calls.ml
+--   match around e with Some n -> n | None -> all e
+++   ignore around; all e

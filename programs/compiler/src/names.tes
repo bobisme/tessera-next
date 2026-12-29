@@ -71,6 +71,18 @@ pub variables(ty: Type) → Array String ← match ty
   Fun(params, result) → [..flatMap(params, variables), ..variables(result)]
   Unknown(_) → []
 
+## The type that a name of the program means, and None for one of the library. Without what it is made of: only its key is asked.
+pub named(world: World, at: Place, name: String) → Result (Option Type) Mistake ←
+  (place, own) ← match ofFile(world, name)
+    Some((other, own)) →
+      needPub(world, other, at, "type", own)?
+      (other, own)
+    None → (world.file, name)
+  match (place.names.aliases[own], place.names.types[own])
+    (Some(alias), _) → Ok(Some(resolve(inFile(world, alias.home), alias.target)?))
+    (None, Some(key)) → Ok(Some(Con(key, [])))
+    (None, None) → Ok(None)
+
 ## In a body. There a type can only have the type parameters of the signature.
 pub resolveIn(scope: Scope, written: syntax.Type) → Result Type Mistake ← match free(scope.vars, written)
   Some((name, at)) → Err(⟨at, message: f"there is no type {name} here; only a signature names a type parameter, as in first(xs: Array {name}) → {name}"⟩)

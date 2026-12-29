@@ -81,8 +81,11 @@ let local_count = ref 0
 (* How often a first argument was looked at with a hint, in this definition. Such looks inside each other can double at each step.
    Not a Mistake, since no attempt may catch it: the library's function would be taken in place of one's own. *)
 let hints = ref 0
+let most_hints = 5000
 
 exception Too_many_hints of pos
+
+let too_many_hints = "too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own"
 
 let rename name =
   incr local_count;

@@ -2,14 +2,17 @@
 # one. Going from left to right, the type of the first argument is known when the name of a function is looked up. Names and calls, operators and
 # records have files of their own.
 
-use self.calls (Argument, after, apply, call, fits, libraryCall, moduleConstant, moduleFunction, value)
+use self.arguments (Argument, after, apply, asValue, fits, libraryCall)
+use self.calls (call, memberValue, moduleConstant, value)
 use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds)
+use self.functions (moduleFunction)
 use self.lexer (Mistake, Place)
 use self.names (resolveIn)
-use self.operators (arithmetic, comparison, membership, negative)
+use self.operators (arithmetic, comparison, inWords, membership, negative)
 use self.patterns (Rules, fewCombinations, fitted, names, sure)
-use self.records (field, record)
+use self.records (field, ofItem, record)
 use self.scope (Checked, Later, Local, Locals, Rebound, Scope, State, bound, inTurn, isModule, isNothing, notBuilt)
+use self.short_functions (accessor, callOfEach, each, needWhole, reading, theItem, withGap)
 use self.syntax
 use self.typed
 use self.types (Type, array, bool, f64, i64, result, rune, string, unit)
@@ -44,6 +47,7 @@ within(e: syntax.Expr) → Array syntax.Expr ← match e.shape
 
 plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
   at ← e.at
+  needWhole(e)?
   literal(ty: Type, shape: typed.ExprShape) → Checked ← fits(scope, state, at, want, make(at, ty, shape))
   match e.shape
     _ if find(within(e), syntax.isGap) is Some(gap) → value(scope, state, gap.at, want, "_")
@@ -62,15 +66,18 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
           Ok((make(shown.at, string, typed.Shown(shown)), before)))?
       fits(scope, state, at, want, make(at, string, typed.Joined(parts)))
     syntax.Value(name) → value(scope, state, at, want, name)
-    syntax.Call(_, arguments) if any(arguments, syntax.isGap) → Err(notBuilt(at, "a gap in a call"))
+    syntax.Call(⟨shape: syntax.Each(list, read), at: _⟩, arguments) → callOfEach(scope, state, at, list, read, arguments)
+    syntax.Call(⟨shape: syntax.Reads(read), at: place⟩, _) →
+      Err(⟨at: place, message: f"there is nothing in front of {reading(read)}; a function is called as name(value) or value → name"⟩)
+    syntax.Call(f, arguments) if syntax.hasGap(e) → withGap(scope, state, at, want, f, arguments)
     syntax.Call(f, arguments) → call(scope, state, at, want, f, arguments)
     syntax.Field(⟨shape: syntax.Value(m), at: _⟩, name) if isModule(scope, m) →
       (constant, state) ← moduleConstant(scope, state, at, m, name)?
       match constant
         Some(one) → fits(scope, state, at, want, one)
         None →
-          _ ← moduleFunction(scope, at, m, name)?
-          Err(notBuilt(at, "a function handed on by its name"))
+          f ← moduleFunction(scope, at, m, name)?
+          asValue(scope, state, at, want, f)
     syntax.Field(⟨shape: syntax.Value(m), at: place⟩, _) if m ≠ "_" ∧ isNothing(scope, m) →
       Err(⟨at: place, message: f"there is no value {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
     syntax.Field(one, name) → field(scope, state, at, want, one, name)
@@ -126,13 +133,29 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
       (a, state) ← expr(scope, state, bool, a)?
       fits(scope, state, at, want, make(at, bool, typed.If(a, make(at, bool, typed.Truth(false)), make(at, bool, typed.Truth(true)))))
     syntax.Primitive → Err(⟨at, message: "a lone ? is the whole body of a function"⟩)
-    syntax.Member(_, _) → Err(notBuilt(at, "a function with its type in front, such as Array.repeat"))
-    syntax.Lambda(_, _) → Err(notBuilt(at, "a lambda"))
-    syntax.Each(_, _) | syntax.Reads(_) | syntax.It → Err(notBuilt(at, "items[].price and .price"))
+    syntax.Member(owner, name) → memberValue(scope, state, at, want, owner, name)
+    syntax.Lambda(params, body) → lambda(scope, state, at, want, params, body)
+    syntax.Each(items, read) → each(scope, state, at, want, items, read)
+    syntax.Reads(read) → accessor(scope, state, want, e, read)
+    syntax.It → theItem(scope, state, at, want)
     syntax.Match(value, arms) → matched(scope, state, at, want, value, arms)
     syntax.For(target, all, body, guarded) → forEach(scope, state, at, target, all, body, guarded)
     syntax.Guard(test, other, more) → guarded(scope, state, at, want, test, other, more)
     syntax.Try(one) → tryValue(scope, state, at, want, one)
+
+lambda(scope: Scope, state: State, at: Place, want: Type, params: Array syntax.Param, body: syntax.Expr) → Checked ←
+  (types, state) ← inTurn(params, state, (before, param) ↦ match param.kind
+    Some(written) → Ok((resolveIn(scope, written)?, before))
+    None → Ok(unknown(before)))?
+  (given, state) ← unknown(state)
+  ty ← Fun(types, given)
+  state ← expect(scope, state, at, want, ty)?
+  (found, state) ← inTurn(zip(types, params), state, (before, (one, param)) ↦ sure(scope, before, [], one, param.name))?
+  own ← ⟨..scope, returns: Some(given), ends: Some(given), rounds: false, outside: scope.locals, around: "function"⟩
+  # A ? in it ends only this function, not the `for` around it.
+  before ← state.tried
+  (body, state) ← expr(bound(own, flatMap(found, ((_, locals)) ↦ locals)), state, given, body)?
+  Ok((make(at, ty, typed.Lambda(map(found, ((pattern, _)) ↦ pattern), typed.bodyOf(body))), ⟨..state, tried: before⟩))
 
 guarded(scope: Scope, state: State, at: Place, want: Type, test: syntax.Expr, other: syntax.Expr, more: syntax.Expr) → Checked ←
   guard scope.ends is Some(returns) else
@@ -226,7 +249,8 @@ index(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, i: synt
     Con("Dict", _) → libraryCall(scope, state, at, want, "Dict.get", [Done(value), Given(i)])
     _ →
       needInside(scope, state.store, value)?
-      Err(⟨at, message: f"[ ] takes an item of an Array or a Dict, not of {show(state.store, value.ty)}"⟩)
+      whole ← if ofItem(e) then "; behind [] it is about each item, so for one of all of them write (items[].name)[0]" else ""
+      Err(⟨at, message: f"[ ] takes an item of an Array or a Dict, not of {show(state.store, value.ty)}{whole}"⟩)
 
 list(scope: Scope, state: State, at: Place, want: Type, items: Array syntax.Item) → Checked ←
   (item, state) ← unknown(state)
@@ -237,6 +261,8 @@ list(scope: Scope, state: State, at: Place, want: Type, items: Array syntax.Item
       (value, before) ← after(scope, before, first, item, e)?
       Ok(([..done, typed.One(value)], orElse(first, Some(value)), before))
     syntax.Spread(e) →
+      guard e.shape is not syntax.Reads(_) else
+        Err(⟨at: e.at, message: f"two dots put all items of an array in here, as in [.{inWords(e)}]"⟩)
       (value, before) ← expr(scope, before, array(item), e)?
       Ok(([..done, typed.Spread(value)], first, before)))?
   Ok((make(at, array(item), typed.List(values)), state))
@@ -251,12 +277,20 @@ pub bind(scope: Scope, state: State, binding: syntax.Binding) → Result (Bindin
   (ty, state) ← match annotation
     Some(written) → (resolveIn(scope, written)?, state)
     None → unknown(state)
-  (value, state) ← expr(scope, state, ty, value)?
+  (value, state) ← match (target.shape, value.shape)
+    # A local function that states its types can call itself.
+    (syntax.Named(name), syntax.Lambda(params, _)) if isSome(annotation) ∧ all(params, param ↦ isSome(param.kind)) →
+      (own, state) ← rename(state, name)
+      (found, state) ← expr(bound(scope, [⟨name, own, ty⟩]), state, ty, value)?
+      (⟨..found, shape: typed.Itself(own, found)⟩, state)
+    (syntax.Named(name), syntax.Lambda(_, _)) → expr(⟨..scope, untyped: [name, ..scope.untyped]⟩, state, ty, value)?
+    _ → expr(scope, state, ty, value)?
   if target.shape is syntax.Parts(_) | syntax.Fields(_) | syntax.Items(_, _, _) then needInside(scope, state.store, value)? else ()
   again ← filterMap(names(target), ((name, at)) ↦ map(find(scope.locals, name), local ↦ rebound(name, local.own, at)))
   for ⟨name, old, at⟩ in again
     guard ¬(find(scope.outside, name) is Some(local) ∧ local.own = old) else
-      why ← "comes from outside of this for, and a new value would be forgotten after each round"
+      each ← if scope.around = "for" then "round" else "call"
+      why ← f"comes from outside of this {scope.around}, and a new value would be forgotten after each {each}"
       Err(⟨at, message: f"{name} {why}; to add up use fold or sum, or take another name"⟩)
     guard isSome(typed.placeOf(old, value)) else
       Err(⟨at, message: f"{name} already has a value here. It can get a new one that is made from the old one, but this one is not; take another name"⟩)

@@ -96,6 +96,22 @@ and binding = { target : pattern; annotation : typ option; value : expr }
 let is_gap e = match e.e with Name "_" -> true | _ -> false
 let has_gap e = match e.e with Call (_, arguments) -> List.exists is_gap arguments | _ -> false
 
+(* The expressions in this one. *)
+let inner e =
+  match e.e with
+  | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Name _ | Member _ | It | Primitive -> []
+  | Format pieces -> List.filter_map (function Letters _ -> None | Value e -> Some e) pieces
+  | Call (f, arguments) -> f :: arguments
+  | Field (a, _) | Part (a, _) | Reads a | Lambda (_, a) | Is (a, _) | Not a | Negative a | Square a | Try a -> [ a ]
+  | Index (a, b) | Each (a, b) | Line (a, b) | Arithmetic (_, a, b) | Range (a, b, _) | In (a, b) | And (a, b) | Or (a, b) | Product (a, b) | For (_, a, b, _) -> [ a; b ]
+  | Array items -> List.map (function One e | Spread e -> e) items
+  | Tuple parts -> parts
+  | Record (base, fields) -> (match base with Old e -> [ e ] | New | Defaults -> []) @ List.map snd fields
+  | If (a, b, c) | Guard (a, b, c) -> [ a; b; c ]
+  | Match (value, arms) -> value :: List.concat_map (fun (arm : arm) -> Option.to_list arm.guard @ [ arm.body ]) arms
+  | Let (binding, body) -> [ binding.value; body ]
+  | Compare (first, rest) -> first :: List.map snd rest
+
 (* A condition in a signature, and how it is written: `0 ≤ n`. *)
 type condition = { test : expr; words : string }
 

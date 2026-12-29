@@ -15,8 +15,6 @@ module T = Typed
 
 (* What an It is among the locals. No program can write it. *)
 let item_name = "[]"
-let each_form = "items[].price and .price"
-
 (* What the value of a gap is among the locals. *)
 let gap_name = "_ of a call"
 
@@ -76,8 +74,6 @@ and alone (e : expr) why =
   | _ -> error e.pos "%s alone is a function%s; put the whole into one function, as in x ↦ x%s …" (in_words e) why (in_words e)
 
 and plain_expr env want (e : expr) : T.expr =
-  let rec is_new (e : expr) = match e.e with Each _ | Reads _ -> true | Call (f, _) | Try f -> is_new f | _ -> false in
-  if is_new e then Not_in_tessera.form each_form;
   (match e.e with
   | Arithmetic (_, a, b) | Range (a, b, _) | In (a, b) | And (a, b) | Or (a, b) -> List.iter need_whole [ a; b ]
   | Not a | Negative a -> need_whole a
@@ -382,7 +378,7 @@ and with_gap env want (e : expr) f arguments =
   let waiting = make e ty (T.Lambda ([ ({ T.p = T.PName own; pty = item }, item) ], body)) in
   List.fold_left (fun rest (given, (a : T.expr)) -> { rest with T.e = T.Let ({ T.p = T.PName given; pty = a.ty }, a, rest) }) waiting !before
 
-and need_whole (e : expr) = match e.e with Reads _ -> Not_in_tessera.form each_form; ignore (alone e "") | _ -> ()
+and need_whole (e : expr) = match e.e with Reads _ -> ignore (alone e "") | _ -> ()
 
 (* items[].trim(), items[].f(1), or sqrt[](xs), which Bob may want some day: so it has no other meaning. *)
 and call_of_each env (e : expr) list read arguments =

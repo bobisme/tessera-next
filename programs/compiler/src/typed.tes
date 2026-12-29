@@ -6,12 +6,13 @@ use self.types (Store, Type)
 
 pub type Expr ← ⟨shape: ExprShape, ty: Type, at: Place⟩
 ## Joined: texts, one behind the other. Shown: the text of a value. Local: each has a name of its own, line.3. Global: a function, and what its type
-## parameters stand for. Case: its number. Product: a tuple, or a record with the fields in the order of its type.
+## parameters stand for. Itself: a local function that can call itself, its name in there and the Lambda. Case: its number. Product: a tuple, or a record with the fields in the order of its type.
 pub type ExprShape ←
   Whole(I64) | Decimal(F64) | Quote(String) | Letter(Rune) | Truth(Bool) | Unit | Joined(Array Expr) | Shown(Expr)
   | Local(String) | Global(String, Array Type) | Constant(String)
   | Case(I64, Array Expr) | Product(Array Expr) | Part(Expr, I64) | List(Array Item) | Index(Expr, Expr) | Call(Expr, Array Expr)
   | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Is(Expr, Pattern) | Let(Pattern, Expr, Expr) | Try(Expr) | Return(Expr) | Lambda(Array Pattern, Expr)
+  | Itself(String, Expr)
   | Arithmetic(syntax.Operation, Expr, Expr) | Compare(syntax.Order, Expr, Expr) | Negative(Expr) | ToFloat(Expr)
 pub type Item ← One(Expr) | Spread(Expr)
 pub type Arm ← ⟨pattern: Pattern, guard: Option Expr, body: Expr⟩
@@ -48,7 +49,7 @@ pub bound(pattern: Pattern) → Array String ← match pattern.shape
 pub children(e: Expr) → Array Expr ← match e.shape
   Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Local(_) | Global(_, _) | Constant(_) → []
   Joined(all) | Case(_, all) | Product(all) → all
-  Shown(a) | Part(a, _) | Negative(a) | ToFloat(a) | Try(a) | Return(a) | Lambda(_, a) | Is(a, _) → [a]
+  Shown(a) | Part(a, _) | Negative(a) | ToFloat(a) | Try(a) | Return(a) | Lambda(_, a) | Itself(_, a) | Is(a, _) → [a]
   List(items) → map(items, itemValue)
   Index(a, b) | Let(_, a, b) | Arithmetic(_, a, b) | Compare(_, a, b) → [a, b]
   Call(f, all) → [f, ..all]
@@ -102,6 +103,7 @@ pub finished(store: Store, e: Expr) → Expr ←
     Try(a) → Try(go(a))
     Return(a) → Return(go(a))
     Lambda(params, body) → Lambda(map(params, one ↦ finishedPattern(store, one)), go(body))
+    Itself(own, a) → Itself(own, go(a))
     List(items) → List(map(items, item ↦ match item
       One(value) → One(go(value))
       Spread(value) → Spread(go(value))))

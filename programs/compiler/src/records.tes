@@ -1,11 +1,12 @@
 # Records: a new one, with or without defaults, a copy with other fields, reading a field. Their definitions stand in declarations.tes.
 
-use self.calls (constantValue, fits)
+use self.arguments (fits)
+use self.calls (constantValue)
 use self.fit (expect, inside, mismatch, needInside)
 use self.lexer (Mistake, Place)
 use self.names (variables)
 use self.operators (inWords)
-use self.scope (Checked, Local, Scope, State, World, inTurn, isForeign, isPub, noRecord, opaqueWords, seenShape, typeName)
+use self.scope (Checked, Local, Scope, State, World, inTurn, isForeign, isPub, noRecord, ofLibrary, opaqueWords, ownFunction, seenShape, typeName)
 use self.syntax
 use self.typed
 use self.types (Declared, Shape, Store, Table, Type, defaultName, plain, splitFile)
@@ -139,12 +140,14 @@ pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, nam
       match shape
         Record(fields) → match findIndex(fields, ((own, _)) ↦ own = name)
           Some(i) → fits(scope, state, at, want, ⟨shape: typed.Part(value, i), ty: fields[i].1, at⟩)
-          None → wrong(f"{plain(typeName)} has no field {name}, only {join(map(fields, ((own, _)) ↦ own), ", ")}")
+          None →
+            noField(scope, state, at, e, value.ty, name)?
+            wrong(f"{plain(typeName)} has no field {name}, only {join(map(fields, ((own, _)) ↦ own), ", ")}")
         Cases(_) | Basic →
           match inside(state.store, value.ty)
             Some(good) if isRecord(scope, state, good) → Err(mismatch(scope, state.store, value.at, good, value.ty))?
             _ → ()
-          noArray(scope, state, at, e, value.ty, name)?
+          noField(scope, state, at, e, value.ty, name)?
           guard ¬isForeign(world, typeName) else
             Err(⟨at, message: f"{opaqueWords(typeName)}, so .{name} is not known here; a function is called as {name}(value)"⟩)
           wrong(f"{show(state.store, value.ty)} has no fields; a function is called as {name}(value)")
@@ -152,16 +155,35 @@ pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, nam
     _ → wrong(f"{show(state.store, value.ty)} has no field {name}")
 
 ## Of an array of arrays the items of the innermost one, and how deep they are.
-innermost(store: Store, ty: Type, depth: I64) → (Type, I64) ← match look(store, ty)
+pub innermost(store: Store, ty: Type, depth: I64) → (Type, I64) ← match look(store, ty)
   Con("Array", [item]) → innermost(store, item, depth + 1)
   found → (found, depth)
 
-## For an array of records the field of each item is meant.
-noArray(scope: Scope, state: State, at: Place, e: syntax.Expr, ty: Type, name: String) → Result Unit Mistake ←
+## There is no field of this name. Perhaps that of each item is meant, or a function.
+noField(scope: Scope, state: State, at: Place, e: syntax.Expr, ty: Type, name: String) → Result Unit Mistake ←
   (item, depth) ← innermost(state.store, ty, 0)
-  guard depth > 0 ∧ hasField(scope, state, item, name) else Ok(())
-  words ← inWords(e)
-  Err(⟨at, message: f"{words} is an array; for the {name} of each item write {words}{join(Array.repeat(depth, "[]"), "")}.{name}"⟩)
+  guard ¬(depth > 0 ∧ hasField(scope, state, item, name)) else
+    words ← if inWords(e) = "" then "…" else inWords(e)
+    # In orders[].items one [] stands there already, and what follows goes on behind it.
+    more ← join(Array.repeat(max(0, depth - bracketsIn(e)), "[]"), "")
+    Err(⟨at, message: f"{words} is an array; for the {name} of each item write {words}{more}.{name}"⟩)
+  # For any other value the usual message names the call.
+  isFunction ← isSome(ofLibrary(scope.world, state.store, name, ty)) ∨ isSome(ownFunction(scope.world, name))
+  guard ¬(ofItem(e) ∧ isFunction) else
+    call ← if e.shape is syntax.It then name else f"x ↦ {name}(x{inWords(e)})"
+    Err(⟨at, message: f"{name} is a function and no field; for each item write map(…, {call})"⟩)
+  Ok(())
+
+bracketsIn(e: syntax.Expr) → I64 ← match e.shape
+  syntax.Each(_, read) → 1 + bracketsIn(read)
+  syntax.Field(one, _) | syntax.Part(one, _) | syntax.Index(one, _) → bracketsIn(one)
+  _ → 0
+
+## Is this read from the item behind []?
+pub ofItem(e: syntax.Expr) → Bool ← match e.shape
+  syntax.It → true
+  syntax.Field(one, _) | syntax.Part(one, _) | syntax.Index(one, _) → ofItem(one)
+  _ → false
 
 hasField(scope: Scope, state: State, ty: Type, name: String) → Bool ← match look(state.store, ty)
   Con(key, parts) → match seenShape(scope.world, state.store, key, parts)

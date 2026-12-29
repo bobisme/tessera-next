@@ -23,6 +23,7 @@ rest(state: State) → State ← ⟨..noState, names: state.names, constants: st
 pub define(world: World, state: State, definition: syntax.Definition) → Defined ←
   scope: Scope ← ⟨world, locals: NoLocals, vars: [], given: [], returns: None, check, ..⟩
   at ← definition.at
+  state ← ⟨..state, hints: 0⟩
   match definition.shape
     syntax.Defined(f) → function(scope, state, f, at)
     syntax.Constant(name, _, _) →

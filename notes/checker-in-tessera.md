@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4 and several files are done; then 3 (lambda, function by its name, local function, `Array.repeat`, one's own function with a name of the library, `items[].x`, case as a function), 5, the rest of 6.
+Order: 2, 4, several files and 3 are done; then 5 and the rest of 6. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -266,7 +266,7 @@ Where the instructions go for the 300 files: reading 3.2 G, names 0.8, bodies 2.
 
 | `kept.ml` | here |
 |---|---|
-| `header.uses`, by the text alone | `Source.uses` in `files.tes` |
+| `header.uses`, by the text alone | `SourceFile.uses` in `files.tes` |
 | `header.outline`: definitions without bodies, declared again whenever a file that uses this one has changed | `File`: declared already, so it could be kept as it is |
 | `header.offers`: a digest of all that others can see | a digest of `File`. It has names without `pub` too, for messages; those must not count. And it has places (lines), in `Source.at` |
 | `facts.types`, `facts.constants` | `File.types`, and `state.constants` under the names of this file |
@@ -285,3 +285,78 @@ code and not at files, so nothing changes there. Two things are in the way: the 
 **Messages that led wrong:** none. "The value files hides the module files here" was new to me and right.
 
 **The one real mistake of mine that a run found** was no old state: "this type belongs to this file" was taken for "it has this function". `must` stopped the program, with the line.
+
+## Lambdas and local functions, 2026-12-29 (bn-2lw)
+
+The first part of stage 3. `x ↦ …`, `(a, (b, _)) ↦ …`, `(x: I64) ↦ …`, `() ↦ …`, `go(k: I64) → I64 ← …` in a function, arguments that wait for the others, and `?`, `guard` and `for` in a
+lambda whose result nobody knows yet. Everything is in `lambda` and `bind` in `expressions.tes`; the calls, the `for` and the constants had been written for it.
+
+Of the 785 definitions of the checker's own 24 files **646 are checked, all the same as in OCaml** (527 of 782 before). The other 139: 62 a function handed on by its name, 29 a function with its type in
+front (`Array.repeat`), 20 a function of one's own with a name of the library, 12 `items[].price`, 10 a gap in a call, 6 others.
+
+### How it is compared
+
+`test/files/checked_lambdas.tes` and 32 refused programs in `test/refused/lambda_rules.txt`, written from the guide before looking at an answer. No answer of OCaml was wrong.
+
+**`./check checker` was too kind until now:** where OCaml had met a form marked as new, any answer of Tessera counted as "not built". Now a mistake in Tessera's words is a difference if OCaml finds none.
+That found `price × prices`, with "expected F64, got Array F64" in place of "not built here yet" (bn-3pk). A form that OCaml refuses in other words is still not seen.
+
+Of 21 mistakes that I planted 20 are found, the four of the review of stage 4 that only a lambda can reach among them; six are kept in `test/planted/checker_in_tessera.txt`. Two were missed at first and got a program each. The one that
+is left changes no answer: a constant that fails while another one asks for it is worked out again by itself.
+
+### What it costs
+
+Giga-instructions, Tessera / OCaml:
+
+| | |
+|---|---|
+| the checker's own 24 files | 1.17 / 0.80 |
+| 75 files with lambdas, 9,069 lines | 1.77 / 0.95 |
+| 300 files, 36,294 lines | 7.20 / 3.88 |
+
+4.0 times the lines, 4.1 times the cost. The shape is in `./check growth`; the other shapes cost what they did before. 80 lambdas inside of each other, 800 in one list, 400 calls behind each other and 400 local functions
+where each calls the last grow with their number, too. Copies: 25 arrays for each line with 75 files, 23 with 300.
+
+### Old states with lambdas
+
+**Used by mistake: none. Right code that was refused: none.**
+
+**Messages that led wrong:** none, but one did not help: "there is no function mapError" does not say that there is `mapErr`.
+
+## Functions as values, the rest of stage 3, 2026-12-29 (bn-2lw)
+
+Functions handed on by their name, with a type or a module in front (`Array.length`, `State.parse`, `fs.readText`), cases as functions, one's own function with a name that the library has too,
+`.price`, `items[].price`, and a gap in a call. Of the checker's own 873 definitions **869 are checked, all the same as in OCaml**. The other four: three with `ensures`, one property.
+
+New files: `functions.tes` (which function does a name mean), `arguments.tes` (a function that is known, and its arguments; from `calls.tes`), `own_first.tes`, `short_functions.tes`.
+
+### One's own function beside the library's
+
+`own_or_library` in OCaml tries the first argument out, takes back what that has learned, and sometimes does it once more. Here an attempt is a state that is not handed on, so nothing has to be taken back.
+
+One thing was harder: OCaml stops after 5,000 looks with a hint, and counted them in a variable, in looks that fail too. Here a look that fails hands no state on. My first answer, a limit of 8 for failed looks inside
+of each other, was wrong: 40 calls of one's own `abs` around one wrong `+` took minutes. Now a failed look counts as if everything in it had been tried, which hangs only on what stands there.
+**OCaml counts the same way since then**, so the message comes at the same place. Only programs with about 12 such calls inside of each other can notice.
+
+### How it is compared
+
+`test/files/checked_functions.tes` and `checked_short.tes`, and 36 refused programs in `test/refused/function_rules.txt`, beside the 51 for `items[].price` and gaps that were there. 60,000 damaged programs, seeds 1 and 93: no difference.
+
+**OCaml was wrong once:** `map(xs, Some)` was refused if a value was called `part0`. The parameters that the checker makes up have names now that no program can write.
+
+**Planted mistakes, 49 of my own:** 45 are found, 17 of them only after programs were added for them. The other four change what a look costs, or need 5,000 looks in one file, but no answer. Seven are kept. The one about `continue` from the review of stage 4 is gone from the list: functions by their name are built now, so it changes no answer any more.
+
+### What it costs
+
+Giga-instructions, Tessera / OCaml: the checker's own files 1.47 / 0.86, with nearly all of them checked now. 75 files with lambdas, gaps, `rows[].count` and functions by name 2.74 / 1.41, 300 files 11.07 / 5.68:
+4.0 times the lines, 4.0 times the cost. Copies: 23 arrays for each line with 75 files, 21 with 300.
+
+`./check growth` measured programs with a mistake twice, which cost little since most of them is not looked at. It says so now and stops. The numbers for 75 and 300 files in the section above are of a smaller program.
+
+### Old states in this part
+
+**Used by mistake: none.** The nearest to it: what the count of a failed look was, see above.
+
+**Right code that was refused:** 3 times "already has a value here", for `f` and twice for `open`, which is an unknown type and no state.
+
+**Messages that led wrong:** one. "There is no case Cases; write syntax.Cases": what was missing was `Shape` in a `use` of `types.tes`.

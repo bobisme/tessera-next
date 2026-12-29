@@ -34,6 +34,29 @@ pub type ExprShape ←
 ## f(a, _) is a function that waits for the value in the gap.
 pub isGap(e: Expr) → Bool ← e.shape is Value("_")
 
+## The expressions in this one, from left to right.
+pub inside(e: Expr) → Array Expr ← match e.shape
+  Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Value(_) | Member(_, _) | It | Primitive → []
+  Filled(pieces) → filterMap(pieces, piece ↦ match piece
+    Said(_) → None
+    Shown(one) → Some(one))
+  Call(f, arguments) → [f, ..arguments]
+  Field(a, _) | Part(a, _) | Reads(a) | Lambda(_, a) | Is(a, _) | Not(a) | Negative(a) | Square(a) | Try(a) → [a]
+  Index(a, b) | Each(a, b) | Line(a, b) | Arithmetic(_, a, b) | Below(a, b) | Through(a, b) | In(a, b) | And(a, b) | Or(a, b) | Product(a, b) → [a, b]
+  For(_, a, b, _) → [a, b]
+  List(items) → map(items, item ↦ match item
+    One(one) | Spread(one) → one)
+  Tuple(parts) → parts
+  Record(base, fields) →
+    old ← if base is Old(one) then [one] else []
+    [..old, ..fields[].1]
+  If(a, b, c) | Guard(a, b, c) → [a, b, c]
+  Match(value, arms) → [value, ..flatMap(arms, arm ↦ [..if arm.guard is Some(test) then [test] else [], arm.body])]
+  Let(binding, body) → [binding.value, body]
+  Compare(first, rest) → [first, ..rest[].1]
+
+pub hasGap(e: Expr) → Bool ← e.shape is Call(_, arguments) ∧ any(arguments, isGap)
+
 ## What a record written out begins with, or ends with: nothing, ⟨..old, n: 1⟩, ⟨n: 1, ..⟩
 pub type Base ← New | Old(Expr) | Defaults
 pub type Piece ← Said(String) | Shown(Expr)

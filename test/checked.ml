@@ -143,7 +143,7 @@ let of_definition file (world : Scope.world) functions definition =
   | exception Mistake (at, message) ->
       world.open_constants := [];
       [ "  " ^ mistake file (at, message) ]
-  | exception Scope.Too_many_hints at -> trying := false; undo := []; world.open_constants := []; [ "  " ^ mistake file (at, "too many hints") ]
+  | exception Scope.Too_many_hints at -> trying := false; undo := []; world.open_constants := []; [ "  " ^ mistake file (at, Scope.too_many_hints) ]
 
 let library_text () = let world, _ = Lazy.force Check.library in String.concat "\n" (of_names world.table world.library) ^ "\n"
 

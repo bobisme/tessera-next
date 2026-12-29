@@ -1,0 +1,100 @@
+# Which function does a name mean? One of this file or of another one, of a module, or one below a type; and what is said if there is none. Its arguments
+# are looked at in calls.tes.
+
+use self.fit (isUnknown)
+use self.lexer (Mistake, Place)
+use self.names (named)
+use self.scope (
+  Scope, Signature, State, World, below, elsewhere, imported, libraryFunction, modules, needModule, needPub, notBuilt, ofLibrary, ownFunction, ownersOf,
+  typeName, typesWith, usedFile)
+use self.syntax
+use self.types (Shape, Type, belowId, plain, result, splitFile, string)
+
+# ---------------------------------------------------------------- by a short name
+
+## Could this be its first argument?
+pub takesFirst(state: State, f: Signature, ty: Type) → Bool ← match f.params
+  [] → isUnknown(state.store, ty)
+  _ if isUnknown(state.store, ty) → true
+  [param, .._] →
+    (types, state) ← unknowns(state, length(f.vars))
+    isOk(unify(state.store, substitute(state.store, zip(f.vars, types), param), ty))
+
+## The function that a name means if its first argument has this type: one's own if it takes such an argument.
+pub choose(scope: Scope, state: State, name: String, first: Type) → Option Signature ← match ownFunction(scope.world, name)
+  Some(f) if takesFirst(state, f, first) → Some(f)
+  own → orElse(ofLibrary(scope.world, state.store, name, first), own)
+
+# ---------------------------------------------------------------- with a module or a type in front
+
+pub moduleFunction(scope: Scope, at: Place, m: String, name: String) → Result Signature Mistake ← match usedFile(scope.world, m)
+  Some(other) →
+    needPub(scope.world, other, at, "value", name)?
+    Ok(must(other.names.functions[name]))
+  None →
+    full ← f"{m}.{name}"
+    needModule(scope.world, at, full)?
+    okOr(libraryFunction(scope.world, full), ⟨at, message: f"there is no {full}, or it is not built yet"⟩)
+
+## Array.repeat, or State.parse of a type of one's own.
+pub member(scope: Scope, at: Place, owner: syntax.Type, name: String) → Result Signature Mistake ←
+  world ← scope.world
+  guard world.inLibrary ∨ name ∉ ["fromJson", "fromJsonStrict"] else Err(notBuilt(at, "the JSON of a type"))
+  guard owner.shape is syntax.Applied(typ, []) else
+    Err(⟨at, message: f"only fromJson and fromJsonStrict stand behind a type in brackets, not {name}"⟩)
+  full ← belowId(getOr(imported(world, "type", typ), typ), name)
+  match if world.inLibrary then None else named(world, at, typ)?
+    Some(ty) →
+      found ← belowOwn(world, at, typ, name, ty)?
+      # Set.from of the library is not meant if the program has a type Set.
+      other ← if isNone(libraryFunction(world, full)) then ""
+        else f"; {typ} is a type of this program here, not that of the library. To use both, give it another name"
+      okOr(found, ⟨at, message: f"there is no {typ}.{name}{other}"⟩)
+    None →
+      needModule(world, at, typ)?
+      maybe ← if typ ∈ ["Array", "Dict", "Set", "Option", "Result", "I64", "F64", "String", "Rune", "Bool"] then ", or it is not built yet" else ""
+      okOr(libraryFunction(world, full), ⟨at, message: f"there is no {full}{maybe}"⟩)
+
+belowOwn(world: World, at: Place, typ: String, name: String, ty: Type) → Result (Option Signature) Mistake ← match ty
+  Con(key, _) → match world.below[belowId(key, name)]
+    Some(f) →
+      guard f.isOpen ∨ splitFile(key).0 = world.file.name else Err(⟨at, message: noPub(key, name)⟩)
+      Ok(Some(f.signature))
+    None → if name = "parse" then parseOf(world, at, typ, key) else Ok(None)
+  _ → Ok(None)
+
+## State.parse for a type whose cases have words: Open as "open".
+parseOf(world: World, at: Place, typ: String, key: String) → Result (Option Signature) Mistake ←
+  declared ← must(entry(world.table, key))
+  match declared.shape
+    Cases(cases) if ¬isEmpty(declared.words) → match find(cases, ((_, parts)) ↦ ¬isEmpty(parts))
+      Some((case, _)) → Err(⟨at, message: f"there is no {typ}.parse, because the case {case} holds values; write a function for it"⟩)
+      None →
+        good ← Con(key, map(declared.params, Var))
+        Ok(Some(⟨id: belowId(key, "parse"), vars: declared.params, params: [string], result: result(good, Con("WordError", [])), where: []⟩))
+    Cases(_) if key ∉ world.library.types →
+      Err(⟨at, message: f"there is no {typ}.parse, because its cases have no words; give them some, as in Open as \"open\""⟩)
+    _ → Ok(None)
+
+noPub(key: String, name: String) → String ← f"{plain(key)}.{name} has no pub in {splitFile(key).0}.tes, so other files cannot use it"
+
+# ---------------------------------------------------------------- there is none
+
+pub noReturn ← "there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None"
+
+pub noSuchFunction(scope: Scope, state: State, at: Place, name: String, first: Type) → Mistake ←
+  world ← scope.world
+  owners ← ownersOf(world, name)
+  message ← match typesWith(world, name)
+    _ if look(state.store, first) is Con(key, _) ∧ isSome(below(world, key, name)) ∧ key ∉ owners →
+      noPub(key, name)
+    [] if ¬isEmpty(owners) →
+      f"{name} does not take a value of its type first, so it needs its full name: {join(map(owners, key ↦ f"{typeName(world, key)}.{name}"), " or ")}"
+    [] if name ∈ modules ∧ name ∉ world.file.modules → f"there is no function {name}; for the module write 'use std.{name}' at the top"
+    [] if name = "return" → noReturn
+    [] if name = "okIf" → notBuilt(at, "what stands in place of okIf").message
+    [] → f"there is no function {name}{elsewhere(world, "value", name)}"
+    types if isUnknown(state.store, first) → f"{name} is there for {join(types, ", ")}; the type of its first argument is not known here"
+    types → f"there is no {name} for {show(state.store, first)}, only for {join(types, ", ")}"
+  ⟨at, message⟩
+

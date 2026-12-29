@@ -1,0 +1,219 @@
+== without types cannot call itself
+f(n: I64) → I64 ←
+  go ← k ↦ if k = 0 then 0 else go(k - 1)
+  go(n)
+-- 2:33: to call itself, go has to state its types, as in go(n: I64) → I64 ← …
+
+== the same handed on
+f(n: I64) → Array I64 ←
+  go ← k ↦ sum(map([k], go))
+  [go(n)]
+-- 2:25: to call itself, go has to state its types, as in go(n: I64) → I64 ← …
+
+== half stated, with an annotation
+f(n: I64) → I64 ←
+  go: I64 → I64 ← k ↦ if k = 0 then 0 else go(k - 1)
+  go(n)
+-- 2:44: to call itself, go has to state its types, as in go(n: I64) → I64 ← …
+
+== in a lambda in it too
+f(n: I64) → I64 ←
+  go ← k ↦ sum(map([k], j ↦ go(j)))
+  go(n)
+-- 2:29: to call itself, go has to state its types, as in go(n: I64) → I64 ← …
+
+== the name exists as a function outside
+go(n: I64) → I64 ← n
+f(n: I64) → I64 ←
+  go2 ← k ↦ go(k)
+  go2(n)
+g(n: I64) → I64 ←
+  go ← k ↦ go(k)
+  go(n)
+-- 6:12: to call itself, go has to state its types, as in go(n: I64) → I64 ← …
+
+== unknown type of a parameter
+f() → I64 ←
+  g ← x ↦ x.price
+  length([g])
+-- 2:12: the type of the value in front of .price is not known here; give it one
+
+== two arguments wanted
+use2(f: (I64, I64) → I64) → I64 ← f(1, 2)
+f() → I64 ← use2(x ↦ x)
+-- 2:18: expected (I64, I64) → I64, got _ → _
+
+== result does not fit
+f(xs: Array I64) → Array String ← map(xs, x ↦ x + 1)
+-- 1:49: expected String, got I64
+
+== a name from outside
+f(xs: Array I64) → Array I64 ←
+  total ← 0
+  map(xs, x ↦
+    total ← total + x
+    total)
+-- 4:5: total comes from outside of this function, and a new value would be forgotten after each call; to add up use fold or sum, or take another name
+
+== the same in a local function
+f(n: I64) → I64 ←
+  total ← 0
+  add(x: I64) → I64 ←
+    total ← total + x
+    total
+  add(n)
+-- 4:5: total comes from outside of this function, and a new value would be forgotten after each call; to add up use fold or sum, or take another name
+
+== a lambda in a for
+f(xs: Array I64) → I64 ←
+  total ← 0
+  for x in xs
+    _ ← map(xs, y ↦
+      total ← total + y
+      total)
+    ()
+  total
+-- 5:7: total comes from outside of this function, and a new value would be forgotten after each call; to add up use fold or sum, or take another name
+
+== a for in a lambda
+f(xs: Array I64) → Array I64 ← map(xs, y ↦
+  total ← 0
+  for x in xs
+    total ← total + x
+    ()
+  total)
+-- 4:5: total comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+
+== name of the lambda bound again in the lambda is fine, behind a for it is not
+f(xs: Array I64) → Array I64 ← map(xs, y ↦
+  y ← y + 1
+  for x in xs
+    y ← y + x
+    ()
+  y)
+-- 4:5: y comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+
+== ? in a lambda that gives a number
+f(xs: Array I64, r: Result I64 String) → Array I64 ← map(xs, x ↦
+  y ← r?
+  x + y)
+g(xs: Array I64, r: Result I64 String) → I64 ← sum(map(xs, x ↦ x + r?))
+-- 2:8: ? hands on an error of type String, but this function returns I64
+-- 4:66: expected Result _ String, got I64; write Ok(…)
+
+== ? hands on an error of another type than the lambda gives
+f(xs: Array I64, r: Result I64 String) → Array (Result I64 Bool) ← map(xs, x ↦ Ok(x + r?))
+g(xs: Array I64, r: Result I64 String, s: Result I64 Bool) → I64 ← length(map(xs, x ↦ Ok(r? + s?)))
+-- 1:88: ? hands on an error of type String, but this function returns Result I64 Bool
+-- 2:96: ? hands on an error of type Bool, but this function returns Result _ String
+
+== hint about ? is for the lambda, not the function around it
+f(xs: Array I64, r: Result I64 String) → Result (Array I64) String ← Ok(map(xs, x ↦ x + r))
+-- 1:89: expected I64, got Result I64 String; take the value out with getOr(…, other) or match
+
+== hint for a lambda that gives a Result
+f(xs: Array I64, r: Result I64 String) → Result (Array I64) String ← tryMap(xs, x ↦ Ok(x + r))
+-- 1:92: expected I64, got Result I64 String; take the value out with getOr(…, other) or match, or write ? behind it to return the error
+
+== guard in a lambda with the wrong value
+f(xs: Array I64) → Array I64 ← map(xs, x ↦
+  guard x > 0 else "no"
+  x)
+-- 2:20: expected I64, got String
+
+== guard in a for in a lambda: () though the result is a number
+f(xs: Array I64) → Array I64 ← map(xs, y ↦
+  for x in xs
+    guard x > 0 else ()
+    ()
+  y)
+g(xs: Array I64) → I64 ← sum(map(xs, y ↦
+  for x in xs
+    guard x > 0 else ()
+    ()
+  y))
+-- 3:22: a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()
+-- 10:3: expected Unit, got I64
+
+== continue in a for, with a function of this name
+continue() → I64 ← 1
+f(xs: Array I64) → I64 ←
+  for x in xs
+    guard x > 0 else continue
+    ()
+  0
+-- 4:22: expected I64, got () → I64
+
+== continue in a for in a lambda
+f(xs: Array I64) → I64 ← length(map(xs, y ↦
+  for x in xs
+    guard x > 0 else continue
+    ()
+  y))
+-- 3:22: a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()
+
+== patterns in parameters have to fit
+f(xs: Array (Option I64)) → Array I64 ← map(xs, (Some(x)) ↦ x)
+-- 1:50: this does not cover every case, such as None
+
+== a parameter with a name that has a value
+f(x: I64) → Array I64 ← map([1], x ↦ x)
+-- 1:34: x already has a value here; take another name
+
+== a local function with the name of a parameter
+f(x: I64) → I64 ←
+  x(n: I64) → I64 ← n
+  x(1)
+-- 2:3: x already has a value here. It can get a new one that is made from the old one, but this one is not; take another name
+
+== a type parameter that is none here
+f(xs: Array a) → I64 ←
+  g(x: b) → I64 ← 1
+  1
+-- 2:8: there is no type b here; only a signature names a type parameter, as in first(xs: Array b) → b
+
+== calling with too many
+f(n: I64) → I64 ←
+  g ← x ↦ x + 1
+  g(n, n)
+-- 3:3: this function takes 1 arguments, not 2
+
+== a constant that does not say its type
+adder ← x ↦ x
+pairs ← map([], x ↦ x)
+k ← adder(1)
+-- 1:1: the value of adder does not say its whole type; write it, as in adder: I64 → I64 ← …
+-- 2:1: the value of pairs does not say its whole type; write it, as in pairs: Array I64 ← …
+
+== a constant that calls itself
+down: I64 → I64 ← n ↦ if n = 0 then 0 else down(n - 1)
+up ← n ↦ up(n)
+-- 1:1: the constant down needs its own value
+-- 2:1: the constant up needs its own value
+
+== old value behind a lambda with a block
+f(xs: Array I64) → Array I64 ←
+  map(xs, x ↦
+    y ← 1
+    z ← if x > 1 then
+        y ← y + 1
+        y
+      else 2
+    y + z)
+-- 8:5: y has its old value here; the new one from line 5 is only known in that block. Hand it on, or give it another name
+
+== two lambdas where the first says the type for the second
+f(n: I64) → Bool ← map([n], x ↦ x + 1) = map([n], x ↦ "a")
+-- 1:42: expected Array I64, got Array String
+
+== needs an order
+f(xs: Array a) → Array a ← sortBy(xs, x ↦ x)
+-- 1:28: sortBy needs 'where Ord a' in the signature
+
+== one function without types in another one
+f(n: I64) → I64 ←
+  outer ← k ↦
+    inner ← j ↦ outer(j)
+    inner(k)
+  outer(n)
+-- 3:17: to call itself, outer has to state its types, as in outer(n: I64) → I64 ← …

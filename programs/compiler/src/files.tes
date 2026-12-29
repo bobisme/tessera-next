@@ -6,10 +6,10 @@ use self.parser (parse)
 use self.syntax
 
 ## name: report for report.tes, "" for the one that was given. file: how messages call it. uses: files of the program.
-pub type Source ← ⟨name: String, file: String, uses: Array String, definitions: Array syntax.Definition⟩
+pub type SourceFile ← ⟨name: String, file: String, uses: Array String, definitions: Array syntax.Definition⟩
 
 ## found: each behind those that it uses. mistakes: if there are any, nothing else is said about the program.
-pub type Loaded ← ⟨found: Array Source, mistakes: Array Mistake, seen: Set String⟩
+pub type Loaded ← ⟨found: Array SourceFile, mistakes: Array Mistake, seen: Set String⟩
 
 pub load(path: String, source: String) → Loaded
   uses fs.read

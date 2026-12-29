@@ -199,7 +199,6 @@ let member_value env want pos typ name =
       let f = member env pos (named_type pos typ name) name in
       match f.id with
       | "F64.pi" ->
-          Not_in_tessera.form "F64.pi";
           expect pos want f.result;
           { T.e = T.Call ({ T.e = T.Global (f.id, []); ty = Fun ([], f.result); pos }, []); ty = f.result; pos }
       | _ -> as_value env want pos f)
@@ -241,6 +240,29 @@ let choose env name first =
   | Some f when fits f -> Some f
   | own -> ( match of_library env name first with Some f -> Some f | None -> own)
 
+(* How often a hint was tried in here, if the look failed with a mistake at this place: the calls around the mistake were looked at twice each. What
+   stands beside them is not counted, since the way to the mistake is what doubles. If no expression has this place, as if everything in here had failed. So the count hangs only on what stands there. *)
+let looks_in env (at : pos) (e : expr) =
+  let is_own name =
+    match own_function env name with
+    | Some { ptypes = first :: _; _ } -> (match look first with Con _ | Tuple _ -> in_library_too env name | _ -> false)
+    | _ -> false
+  in
+  let twice n = min most_hints ((2 * n) + 1) in
+  let rec all (e : expr) =
+    match e.e with
+    | Call ({ e = Name name; _ }, first :: _) when is_own name -> twice (all first)
+    | _ -> List.fold_left (fun sum one -> min most_hints (sum + all one)) 0 (inner e)
+  in
+  (* None: the mistake is not in here. *)
+  let rec around (e : expr) =
+    let among es = match List.find_map around es with None when e.pos = at -> Some 0 | found -> found in
+    match e.e with
+    | Call ({ e = Name name; _ }, first :: others) when is_own name -> ( match around first with Some n -> Some (twice n) | None -> among others)
+    | _ -> among (inner e)
+  in
+  match around e with Some n -> n | None -> all e
+
 (* A call of a name that one's own function `f` and the library have. Whether `f` is meant is found out by checking the first
    argument as if there was no other: so nothing that comes into the library can change what a program does. *)
 let own_or_library env want (e : expr) name f first others =
@@ -256,7 +278,7 @@ let own_or_library env want (e : expr) name f first others =
   in
   let hinted () =
     incr hints;
-    if !hints > 5000 then raise (Too_many_hints first.pos);
+    if !hints > most_hints then raise (Too_many_hints first.pos);
     start (fun param -> expr env param first)
   in
   let go_on (opened, early, value) = apply_opened env want e.pos f opened early (`Done value :: others) in
@@ -267,6 +289,7 @@ let own_or_library env want (e : expr) name f first others =
   in
   let raise_again (pos, message) = error pos "%s" message in
   let is_function name = not (is_upper_name name || List.mem_assoc name env.locals || constant env name <> None) in
+  let before = !hints in
   match (first.e, param) with
   | _ when f.ptypes = [] -> otherwise (expr env (fresh ()) first)
   | _, (Var _ | Unknown _) | (Lambda _ | Reads _), Fun _ -> own (`Open first)
@@ -277,16 +300,21 @@ let own_or_library env want (e : expr) name f first others =
          at each step of a long chain of calls would never end. What this look learned is forgotten before the one with a hint. *)
       let steps = ref [] in
       match attempt env ~keep:(fun _ -> false) ~steps (fun () -> expr env (fresh ()) first) with
-      | Error mistake -> ( match hinted () with Ok found -> go_on found | Error _ -> raise_again mistake)
+      | Error mistake -> (
+          hints := before + looks_in env (fst mistake) first;
+          match hinted () with Ok found -> go_on found | Error _ -> raise_again mistake)
       | Ok value -> (
           again !steps;
           match start (fun param -> expect value.pos param value.ty; value) with
           | Ok found -> go_on found
           | Error _ when (takes_hint value || has_kinds env param) && near param value.ty -> (
               not_again !steps;
+              let looked = !hints in
               match hinted () with
               | Ok found -> go_on found
               | Error _ ->
+                  (* It has tried as often as the look without a hint. *)
+                  hints := (2 * looked) - before + 1;
                   again !steps;
                   otherwise value)
           | Error _ -> otherwise value))
@@ -294,6 +322,7 @@ let own_or_library env want (e : expr) name f first others =
       match hinted () with
       | Ok found -> go_on found
       | Error ((at, _) as mistake) -> (
+          hints := before + looks_in env at first + 1;
           match attempt env (fun () -> expr env (fresh ()) first) with
           | Ok value -> otherwise value
           (* What is wrong inside of the argument says more than that it does not fit as a whole. *)
@@ -344,8 +373,8 @@ let value env want e name =
       let case = find_case env e.pos name in
       if case.parts = [] then construct env want e.pos case []
       else
-        (* map(found, Some) *)
-        let params = List.mapi (fun i _ -> Printf.sprintf "part%d" i) case.parts in
+        (* map(found, Some). No name of a program has a space. *)
+        let params = List.mapi (fun i _ -> Printf.sprintf "part %d" i) case.parts in
         let at p = { p; ppos = e.pos } in
         let arguments = List.map (fun p -> { e = Name p; pos = e.pos }) params in
         let params = List.map (fun p -> { name = at (PName p); ptype = None }) params in
@@ -362,8 +391,8 @@ let value env want e name =
           | Some f -> as_value env want e.pos f
           | None ->
               if name = "return" then error e.pos "%s" Parser.no_return
-              else if name = "log" && types_with_own env name = [] then no_log e.pos
-              else if name = "pi" && types_with_own env name = [] then (
+              else if name = "log" && not (has_owner env name) then no_log e.pos
+              else if name = "pi" && not (has_owner env name) then (
                 Not_in_tessera.form "what is said about pi";
                 error e.pos "there is no value pi; write F64.pi")
               else if not (Lazy.force (snd (in_owners env name)) || has_owner env name) then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
