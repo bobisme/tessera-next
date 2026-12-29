@@ -536,3 +536,83 @@ pub type Problem ← Bad(I64)
 === b.tes
 pub type Problem ← Bad(I64)
 -- 3:53: this does not cover every case, such as Err(_ for b.Problem)
+
+== nobody hears of names without pub
+use self.report
+c ← Bad
+d ← total(1)
+=== report.tes
+type Problem ← Bad | Worse
+total(n: I64) → I64 ← n
+pub limit ← total(5)
+-- 2:5: there is no case Bad
+-- 3:5: there is no function total
+
+== a function below the type of another file without pub, and one of the same name for a type here
+use self.report
+type Own ← ⟨n: I64⟩
+  size(o: Own) → I64 ← o.n
+f(t: report.Token) → I64 ← size(t)
+=== report.tes
+pub type Token ← ⟨n: I64⟩
+  size(t: Token) → I64 ← t.n
+-- 4:28: Token.size has no pub in report.tes, so other files cannot use it
+
+== a function with the name of a module that is not in use
+fs(n: I64) → I64 ← n
+g(n: I64) → I64 ← fs.readText
+-- 2:19: I64 → I64 has no field readText
+
+== second names of two files that stand for each other
+use self.b
+type X ← Option b.Y
+=== b.tes
+pub type Y ← Array Z
+type Z ← Option Y
+-- b.tes:1:5: Y stands for Z, which stands for Y, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)
+
+== nobody can name the cases of an opaque type
+use self.report
+f(t: report.Token, b: Bool) → I64 ← match (t, b)
+  (_, true) → 1
+  _ → impossible("no")
+g(t: Option report.Kind) → I64 ← match t
+  None → 1
+  _ → impossible("no")
+=== report.tes
+pub opaque type Token ← ⟨n: Bool, m: Bool⟩
+pub opaque type Kind ← A | B
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write (_, false)
+-- 7:3: name the cases that cannot happen, since this would also take those that are added later: write Some(_)
+
+== a name below more types than there are files: one of another file has it
+use self.a
+size(r: a.Aa) → I64 ← 1
+=== a.tes
+pub type Aa ← ⟨a: I64⟩
+  pub size(r: Aa) → I64 ← r.a
+pub type Bb ← ⟨b: I64⟩
+  pub size(r: Bb) → I64 ← r.b
+pub type Cc ← ⟨c: I64⟩
+  pub size(r: Cc) → I64 ← r.c
+-- 2:1: size takes a value of type a.Aa, and so does a.Aa.size below that type, so size(…) could mean either; take another name for one of them
+
+== a constant of a constant with a mistake, two files down
+use self.a
+x ← a.y + 1
+=== a.tes
+use self.b
+pub y ← b.z + 1
+=== b.tes
+pub z: I64 ← "s"
+-- b.tes:1:14: expected I64, got String
+
+== a function below several types of one file, not in the order of their names
+use self.b
+t(n: I64) → I64 ← b.size(n)
+=== b.tes
+pub type Row ← ⟨n: I64⟩
+  pub size(r: Row) → I64 ← r.n
+pub type Other ← ⟨m: I64⟩
+  pub size(r: Other) → I64 ← r.m
+-- 2:19: size stands below a type in b.tes; with its full name it is b.Other.size or b.Row.size

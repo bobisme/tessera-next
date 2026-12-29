@@ -81,8 +81,7 @@ pub couldHaveOrder(scope: Scope, store: Store, ty: Type) → Option String ←
 
 ## A type that this program or one of its files declares.
 pub isOfProgram(scope: Scope, name: String) → Bool ←
-  Table(all) ← scope.world.table
-  ¬(isKinds(name) ∨ name ∈ scope.world.library.types) ∧ all[name] is Some(d) ∧ d.shape ≠ Basic
+  ¬(isKinds(name) ∨ name ∈ scope.world.library.types) ∧ entry(scope.world.table, name) is Some(d) ∧ d.shape ≠ Basic
 
 ## What has to stand below this type, so that it belongs to a group.
 linesMissing(scope: Scope, group: String, name: String) → String ←
@@ -185,14 +184,14 @@ pub resultIntoKinds(scope: Scope, state: State, at: Place, good: Type, bad: Type
 
 # ---------------------------------------------------------------- tests
 
-here: Place ← ⟨line: 1, column: 1⟩
+here: Place ← ⟨line: 1, column: 1, ..⟩
 both ← kinds([Con("Problem", []), Con("IOError", [])])
 
 scope(returns: Option Type) → Scope ←
   problem: Declared ← ⟨params: [], shape: Cases([("Bad", []), ("Good", [])]), ..⟩
   library: Names ← ⟨types: Dict.from([("IOError", "IOError")]), ..⟩
   check(_: Scope, _: State, _: Type, _: syntax.Expr) → Result (Expr, State) Mistake ← impossible("no expression in these tests has others in it")
-  ⟨world: ⟨table: Table(Dict.from([("Problem", problem)])), library, ..⟩, locals: NoLocals, vars: [], given: [("Eq", "a")], returns, check, ..⟩
+  ⟨world: ⟨table: ⟨known: Dict.from([("Problem", problem)]), ..⟩, library, ..⟩, locals: NoLocals, vars: [], given: [("Eq", "a")], returns, check, ..⟩
 
 said(returns: Option Type, want: Type, got: Type) → String ← match expect(scope(returns), noState, here, want, got)
   Ok(_) → "fits"

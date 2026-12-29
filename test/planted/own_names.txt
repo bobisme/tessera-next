@@ -1,7 +1,7 @@
 == a function of any type in the library is not seen beside one's own
 src/scope.ml
--- let in_library_too env name = library_function env ("." ^ name) <> None || types_with env name <> []
-++ let in_library_too env name = types_with env name <> []
+-- let in_library_too env name = library_function env ("." ^ name) <> None || Lazy.force
+++ let in_library_too env name = Lazy.force
 
 == one's own function is handed on for every type
 src/calls.ml

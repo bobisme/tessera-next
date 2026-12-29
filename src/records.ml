@@ -32,12 +32,12 @@ let define_defaults env functions type_name =
         Hashtbl.replace functions id { T.id; types = d.params; params = []; result = value.ty; uses = []; requires = []; validates = []; ensures = []; body = Some value; at = value.pos })
     d.defaults
 
-(* Most likely the type stands in another file, and only its name is missing here. mine: the fields, in order. *)
+(* mine: the fields, in order. *)
+let has_fields mine (d : declared) = match d.shape with Types.Record fields -> List.compare_lengths fields mine = 0 && List.sort compare (List.map fst fields) = mine | _ -> false
+
+(* Most likely the type stands in another file, and only its name is missing here. *)
 let elsewhere env mine =
-  let fits key =
-    match (Hashtbl.find env.world.table key).shape with Types.Record fields -> List.sort compare (List.map fst fields) = mine | _ -> false
-  in
-  match List.filter fits (unseen_types env) with
+  match unseen_types env (has_fields mine) with
   | [] -> ""
   | all -> "; write " ^ String.concat " or " (List.map (fun key -> Printf.sprintf "'use self.%s (%s)'" (fst (split_file key)) (plain key)) all)
 
@@ -58,11 +58,9 @@ let record env want e start fields =
         let mine = List.sort compare (List.map fst fields) in
         let fits name =
           let d : declared = Hashtbl.find env.world.table name in
-          match if seen_shape env name (List.map (fun _ -> fresh ()) d.params) = Basic then Basic else d.shape with
-          | Types.Record wanted when List.sort compare (List.map fst wanted) = mine -> Some (name, d)
-          | _ -> None
+          if seen_shape env name (List.map (fun _ -> fresh ()) d.params) = Basic then None else Some (name, d)
         in
-        match List.filter_map fits (seen_types env) with
+        match List.filter_map fits (seen_types env (has_fields mine)) with
         | [ (name, d) ] -> Con (name, List.map (fun _ -> fresh ()) d.params)
         | [] -> error e.pos "no record type %shas just these fields%s" (let hint = elsewhere env mine in if hint = "" then "" else "that this file can name ") (elsewhere env mine)
         | several ->

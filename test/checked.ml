@@ -118,9 +118,10 @@ let title = function
 let place = function
   | Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | Alias { pos; _ } | Use { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos
 
-let mistake (at, message) = Printf.sprintf "%s: %s" (placed at) message
+(* `file`: the one that is being looked at. A constant of another file can have a mistake in that one. *)
+let mistake (file : string) ((at : pos), message) = Printf.sprintf "%s%s: %s" (if at.file = file then "" else Filename.basename at.file ^ ":") (placed at) message
 
-let of_definition (world : Scope.world) functions definition =
+let of_definition file (world : Scope.world) functions definition =
   let constant name = Hashtbl.find world.done_constants name in
   match Definitions.define world world.program functions ~library:false definition with
   | tests -> (
@@ -129,7 +130,7 @@ let of_definition (world : Scope.world) functions definition =
           let id = Definitions.function_id world ~library:false name in
           let f : T.func = Hashtbl.find functions id in
           ("  function " ^ id ^ " : " ^ exact f.result) :: lines (List.map (fun (p, _) -> of_pattern p) f.params @ List.map of_expr (Option.to_list f.body))
-      | Constant { name; _ }, _ -> lines [ of_expr (constant name) ]
+      | Constant { name; _ }, _ -> lines [ of_expr (constant (Scope.own_id world name)) ]
       | RecordType { name; defaults; _ }, _ ->
           List.concat_map (fun (field, _) -> ("  default " ^ field) :: lines [ of_expr (constant (default_name (Hashtbl.find world.program.types name) field)) ]) defaults
       | _, tests ->
@@ -141,58 +142,87 @@ let of_definition (world : Scope.world) functions definition =
           List.concat_map one tests)
   | exception Mistake (at, message) ->
       world.open_constants := [];
-      [ "  " ^ mistake (at, message) ]
-  | exception Scope.Too_many_hints at -> trying := false; undo := []; world.open_constants := []; [ "  " ^ mistake (at, "too many hints") ]
+      [ "  " ^ mistake file (at, message) ]
+  | exception Scope.Too_many_hints at -> trying := false; undo := []; world.open_constants := []; [ "  " ^ mistake file (at, "too many hints") ]
 
 let library_text () = let world, _ = Lazy.force Check.library in String.concat "\n" (of_names world.table world.library) ^ "\n"
 
-(* The names of the file and its definitions, each with what `one` makes of it and the new form that was met there. `whole`: one that all of the file can depend on. *)
-let each_of text ~whole one =
+(* One file of a program, as a program that ended: what it printed. A mistake in the names of the file, or in its form, is all that is said. *)
+type said = { file : string; text : string; whole : string option; each : string option list (* for each definition: a new form in it *) }
+
+(* The compiler says it in the words of the system, with the whole path. *)
+let no_such_file path = Filename.basename path ^ ": no such file"
+let from_disk path = Result.map_error (fun _ -> no_such_file path) (Build.try_read path)
+
+(* All files of a program, each behind those that it uses: first the names of all of them, then each definition with what `one` makes of it and the new form that was met
+   there. Error: the mistakes that end it before that. *)
+let each_of ~read path text ~names one =
   Not_in_tessera.seen := None;
+  let whole = ref None in
+  (* What all that comes behind it can depend on. *)
   let all_of_it () = if !whole = None then whole := !Not_in_tessera.seen in
-  Fun.protect ~finally:all_of_it @@ fun () ->
-  let checked, functions = Lazy.force Check.library in
-  let table () = Hashtbl.create 8 in
-  let world =
-    {
-      checked with
-      table = Hashtbl.copy checked.table; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants; open_constants = ref []; closed = table ();
-      program = Declarations.new_names (); files = table (); used = table (); imports = table (); below = table (); below_names = table (); reaches = Hashtbl.of_seq (Seq.return ("", ()));
-    }
-  in
-  let own = Hashtbl.copy functions in
   (* By place, so one of another program could be meant. *)
   Hashtbl.reset Parser.ok_ifs;
-  let definitions = Parser.program "" text in
-  Declarations.declare world world.program ~library:false definitions;
+  let { Files.sources; mistakes; _ } = Files.load ~read path text in
   all_of_it ();
-  let checked definition =
-    Not_in_tessera.seen := None;
-    let constants = Hashtbl.length world.done_constants in
-    Scope.hints := 0;
-    Hashtbl.reset Unused.notes;
-    let found = one world own definition in
-    ignore (Unused.take ());
-    let form = !Not_in_tessera.seen in
-    (* Others use a constant, and do not check it again. *)
-    (match definition with Constant _ | RecordType _ -> all_of_it () | _ -> if Hashtbl.length world.done_constants > constants then all_of_it ());
-    Not_in_tessera.seen := None;
-    (found, form)
-  in
-  (world, List.map checked definitions)
+  if mistakes <> [] then (!whole, Error mistakes)
+  else
+    let checked, functions = Lazy.force Check.library in
+    let table () = Hashtbl.create 8 in
+    let shared =
+      {
+        checked with
+        table = Hashtbl.copy checked.table; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants; open_constants = ref []; closed = table ();
+        below = table (); below_names = table (); has_owners = table ();
+      }
+    in
+    let others = table () in
+    let declared (source : Check.source) =
+      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); used = table (); imports = table (); has_owners = table (); reaches = Hashtbl.of_seq (Seq.return (source.name, ())) } in
+      let found =
+        if List.exists (fun other -> not (Hashtbl.mem others other)) source.uses then Error None
+        else
+          match Declarations.declare ~others world world.program ~library:false (Lazy.force source.definitions) with
+          | () -> Hashtbl.replace others source.name world; Ok world
+          | exception Mistake (at, message) -> Error (Some (at, message))
+      in
+      all_of_it ();
+      (source, found)
+    in
+    let own = Hashtbl.copy functions in
+    let checked (world : Scope.world) (source : Check.source) definition =
+      Not_in_tessera.seen := None;
+      let constants = Hashtbl.length world.done_constants in
+      Scope.hints := 0;
+      Hashtbl.reset Unused.notes;
+      let found = one source.path world own definition in
+      ignore (Unused.take ());
+      let form = !Not_in_tessera.seen in
+      (* Others use a constant, and do not check it again. *)
+      (match definition with Constant _ | RecordType _ -> all_of_it () | _ -> if Hashtbl.length world.done_constants > constants then all_of_it ());
+      Not_in_tessera.seen := None;
+      (found, form)
+    in
+    let file ((source : Check.source), found) =
+      (source, match found with Error why -> Error why | Ok world -> let names = names world in Ok (names, List.map (checked world source) (Lazy.force source.definitions)))
+    in
+    let found = List.map file (List.map declared sources) in
+    (!whole, Ok found)
 
-(* As a program that ended: what it printed. A mistake in the names of the file, or in its form, is all that is said. *)
-type said = { text : string; whole : string option; each : string option list (* for each definition: a new form in it *) }
-
-let of_text text =
-  let whole = ref None in
-  let one world own definition = Printf.sprintf "== %s %s" (placed (place definition)) (title definition) :: of_definition world own definition in
-  let found = 
-    match each_of text ~whole one with
-    | world, bodies -> (of_names world.table world.program @ List.concat_map fst bodies, List.map snd bodies)
-    | exception Mistake (at, message) -> ([ mistake (at, message) ], [])
-  in
-  { text = String.concat "\n" (fst found) ^ "\n"; whole = !whole; each = snd found }
+(* All files of a program, the one that was given as the last one. *)
+let of_program ~read path text =
+  let one file world own definition = Printf.sprintf "== %s %s" (placed (place definition)) (title definition) :: of_definition file world own definition in
+  let said whole file lines each = { file = Filename.basename file; text = String.concat "\n" lines ^ "\n"; whole; each } in
+  match each_of ~read path text ~names:(fun world -> of_names world.table world.program) one with
+  | whole, Error mistakes -> [ said whole path (List.map (mistake path) mistakes) [] ]
+  | whole, Ok files ->
+      let file ((source : Check.source), found) =
+        match found with
+        | Ok (names, bodies) -> said whole source.path (names @ List.concat_map fst bodies) (List.map snd bodies)
+        | Error None -> said whole source.path [ "nothing is said about it, since a file that it uses has a mistake in its names" ] []
+        | Error (Some found) -> said whole source.path [ mistake source.path found ] []
+      in
+      List.map file files
 
 (* A new form in the library. The library that Check has was checked when somebody asked for it first, or when the compiler was built. *)
 let library_form () =
@@ -204,6 +234,6 @@ let library_form () =
   !Not_in_tessera.seen
 
 (* The same work without the text, to count instructions. *)
-let work text =
-  let one world own definition = try ignore (Definitions.define world world.Scope.program own ~library:false definition) with Mistake _ -> () in
-  try ignore (each_of text ~whole:(ref None) one) with Mistake _ -> ()
+let work path text =
+  let one _ world own definition = try ignore (Definitions.define world world.Scope.program own ~library:false definition) with Mistake _ -> world.open_constants := [] in
+  ignore (each_of ~read:from_disk path text ~names:ignore one)

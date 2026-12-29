@@ -12,7 +12,7 @@ let world () =
   let table () = Hashtbl.create 8 in
   {
     Scope.table = table (); library = Declarations.new_names (); program = Declarations.new_names (); sources = table (); done_constants = table (); open_constants = ref [];
-    closed = table (); file = ""; files = table (); used = table (); imports = table (); below = table (); below_names = table (); reaches = table (); helpers = false;
+    closed = table (); file = ""; files = table (); used = table (); imports = table (); below = table (); below_names = table (); has_owners = table (); reaches = table (); helpers = false;
   }
 
 let rec shown_value (value : T.expr) =

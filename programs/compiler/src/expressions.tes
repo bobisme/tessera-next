@@ -2,7 +2,7 @@
 # one. Going from left to right, the type of the first argument is known when the name of a function is looked up. Names and calls, operators and
 # records have files of their own.
 
-use self.calls (Argument, after, apply, call, fits, libraryCall, value)
+use self.calls (Argument, after, apply, call, fits, libraryCall, moduleConstant, moduleFunction, value)
 use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds)
 use self.lexer (Mistake, Place)
 use self.names (resolveIn)
@@ -64,7 +64,13 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
     syntax.Value(name) → value(scope, state, at, want, name)
     syntax.Call(_, arguments) if any(arguments, syntax.isGap) → Err(notBuilt(at, "a gap in a call"))
     syntax.Call(f, arguments) → call(scope, state, at, want, f, arguments)
-    syntax.Field(⟨shape: syntax.Value(m), at: _⟩, _) if isModule(scope, m) → Err(notBuilt(at, "a function handed on by its name"))
+    syntax.Field(⟨shape: syntax.Value(m), at: _⟩, name) if isModule(scope, m) →
+      (constant, state) ← moduleConstant(scope, state, at, m, name)?
+      match constant
+        Some(one) → fits(scope, state, at, want, one)
+        None →
+          _ ← moduleFunction(scope, at, m, name)?
+          Err(notBuilt(at, "a function handed on by its name"))
     syntax.Field(⟨shape: syntax.Value(m), at: place⟩, _) if m ≠ "_" ∧ isNothing(scope, m) →
       Err(⟨at: place, message: f"there is no value {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
     syntax.Field(one, name) → field(scope, state, at, want, one, name)

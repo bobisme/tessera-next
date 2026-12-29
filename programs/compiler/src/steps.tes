@@ -18,19 +18,17 @@ type Now ← ⟨state: State, types: Array Type, returns: Option Type⟩
 type Run ← ⟨
   now: Now, scope: Scope, last: String ← "", open: Array Now ← [], undone: Option Now ← None, said: Array String ← []⟩
 
-at: Place ← ⟨line: 1, column: 1⟩
+at: Place ← ⟨line: 1, column: 1, ..⟩
 
 numbers(text: String) → Array I64 ← map(words(text), word ↦ must(I64.parse(word)))
 
 declare(run: Run, name: String, declared: Declared) → Run ←
   world ← run.scope.world
-  Table(all) ← world.table
-  ⟨..run, last: name, scope: ⟨..run.scope, world: ⟨..world, table: Table(insert(all, name, declared))⟩⟩⟩
+  ⟨..run, last: name, scope: ⟨..run.scope, world: ⟨..world, table: ⟨known: insert(world.table.known, name, declared), ..⟩⟩⟩⟩
 
 ## The declaration that began further up, with one part more.
 extend(run: Run, change: Declared → Declared) → Run ←
-  Table(all) ← run.scope.world.table
-  declare(run, run.last, change(must(all[run.last])))
+  declare(run, run.last, change(must(entry(run.scope.world.table, run.last))))
 
 add(run: Run, ty: Type) → Run ← ⟨..run, now: ⟨..run.now, types: [..run.now.types, ty]⟩⟩
 say(run: Run, text: String) → Run ← ⟨..run, said: [..run.said, text]⟩

@@ -8,11 +8,11 @@ use self.names (needOpen)
 use self.patterns (sure)
 use self.records (defaultValue)
 use self.scope (
-  Demand, Local, Locals, Scope, Signature, State, World, bound, imported, inTurn, isAbout, isJson, keyOf, libraryFunction, noState, notBuilt, ownFunction,
-  ownLook, ownersOf, splitName, typesWith)
+  Demand, Local, Locals, Scope, Signature, State, World, below, bound, hasOwner, imported, inTurn, isAbout, isJson, isThere, isUpperName, keyOf,
+  libraryFunction, noState, notBuilt, ownFunction, ownLook, ownersOf, splitName, typeName, typesWith)
 use self.syntax
 use self.typed
-use self.types (Table, Type, bool, plain)
+use self.types (Type, bool)
 
 ## A definition, and the constants that are worked out by now.
 pub type Defined ← Result (typed.Definition, State) Mistake
@@ -29,7 +29,7 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
       (value, state) ← constant(scope, state, name)?
       if definition.public ∧ ¬world.inLibrary then needOpen(world, at, name, must(value).ty)? else ()
       state ← oneMeaning(scope, state, name, at, "take another name for one of them")?
-      Ok((typed.Fixed(must(state.constants[name])), rest(state)))
+      Ok((typed.Fixed(must(state.constants[must(world.file.names.constants[name])])), rest(state)))
     syntax.RecordType(name, _, _, defaults, _) →
       key ← keyOf(world, name)
       (values, state) ← inTurn(defaults, state, (before, (field, _)) ↦
@@ -40,12 +40,16 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
     syntax.CaseType(_, _, _, _, _) | syntax.Alias(_, _, _) → Ok((typed.Declared, state))
     syntax.Use(path, Some(names)) →
       state ← tryFold(names, state, (before, (name, place)) ↦
-        oneMeaning(scope, before, name, place, f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}"))?
+        match oneMeaning(scope, before, name, place, f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}")
+          _ if isUpperName(name) → Ok(before)
+          # A constant with a mistake: that is said for its own file.
+          Err(mistake) if mistake.at ≠ place → Ok(before)
+          found → found)?
       Ok((typed.Declared, rest(state)))
     syntax.Use(_, None) → Ok((typed.Declared, state))
     syntax.RowTest(name, rows) →
       (owner, _) ← splitName(name)
-      isThere ← name ∈ world.program.functions ∨ isSome(imported(world, "function", name)) ∨ ¬isEmpty(typesWith(world, name))
+      isThere ← name ∈ world.file.names.functions ∨ isSome(imported(world, "function", name)) ∨ ¬isEmpty(typesWith(world, name))
       guard owner ≠ "" ∨ isThere else Err(⟨at, message: f"there is no function {name} to test"⟩)
       (found, state) ← inTurn(rows, state, (before, one) ↦ row(scope, before, name, one))?
       Ok((typed.Rows(found), state))
@@ -61,7 +65,7 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   world ← scope.world
   (owner, own) ← splitName(f.name)
   state ← if owner = "" ∧ ¬world.inLibrary then oneMeaning(scope, state, f.name, at, "take another name for one of them")? else state
-  s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.program.functions[f.name])
+  s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.file.names.functions[f.name])
   scope ← ⟨..scope, vars: s.vars, given: s.where⟩
   (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, [], ty, param.name))?
   scope ← bound(⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
@@ -107,8 +111,7 @@ notTheSameText(own: String, e: typed.Expr) → Result Unit Mistake ←
 ## the other kind would silently change it.
 oneMeaning(scope: Scope, state: State, name: String, at: Place, instead: String) → Result State Mistake ←
   world ← scope.world
-  about ← filter(ownersOf(world, name), key ↦ isAbout(key, must(world.below[f"{key}.{name}"])))
-  if isEmpty(about) then Ok(state)
+  if ¬hasOwner(world, name) then Ok(state)
   else
     f ← orElse(andThen(imported(world, "function", name), full ↦ libraryFunction(world, full)), ownFunction(world, name))
     (first, state) ← match f
@@ -118,13 +121,13 @@ oneMeaning(scope: Scope, state: State, name: String, at: Place, instead: String)
         (match value
           Some(⟨ty: Fun([first, .._], _), shape: _, at: _⟩) → Some(first)
           _ → None, state)
-    takes(key: String) → Bool ← match first
-      Some(Con(other, _)) → other = key
-      Some(Var(_)) → true
-      _ → false
-    match find(about, takes)
+    couldBe ← match first
+      Some(Con(key, _)) if isThere(world, key, name) → [key]
+      Some(Var(_)) → ownersOf(world, name)
+      _ → []
+    match find(couldBe, key ↦ isAbout(key, must(below(world, key, name))))
       Some(key) →
-        own ← plain(key)
+        own ← typeName(world, key)
         Err(⟨at, message: f"{name} takes a value of type {own}, and so does {own}.{name} below that type, so {name}(…) could mean either; {instead}"⟩)
       None → Ok(state)
 

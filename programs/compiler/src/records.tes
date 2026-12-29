@@ -5,16 +5,15 @@ use self.fit (expect, inside, mismatch, needInside)
 use self.lexer (Mistake, Place)
 use self.names (variables)
 use self.operators (inWords)
-use self.scope (Checked, Local, Scope, State, World, inTurn, noRecord, seenShape)
+use self.scope (Checked, Local, Scope, State, World, inTurn, isForeign, isPub, noRecord, opaqueWords, seenShape, typeName)
 use self.syntax
 use self.typed
-use self.types (Shape, Store, Table, Type, defaultName, plain)
+use self.types (Declared, Shape, Store, Table, Type, defaultName, plain, splitFile)
 
 ## The default of a field. It sees the names of the other fields, but may not use them: with a constant of the same name, nobody would know which one
 ## is meant.
 pub defaultValue(scope: Scope, state: State, typeName: String, field: String) → Checked ←
-  Table(all) ← scope.world.table
-  fields ← match must(all[typeName]).shape
+  fields ← match must(entry(scope.world.table, typeName)).shape
     Record(fields) → fields
     Cases(_) | Basic → []
   constantValue(scope, state, defaultName(typeName, field), map(fields, ((name, ty)) ↦ ⟨name, own: "", ty⟩))
@@ -26,22 +25,39 @@ defaultOf(scope: Scope, state: State, at: Place, typeName: String, parts: Array 
   if isEmpty(variables(value.ty)) then Ok((⟨shape: typed.Constant(name), ty, at⟩, state))
   else Ok((⟨shape: typed.Call(⟨shape: typed.Global(name, parts), ty: Fun([], ty), at⟩, []), ty, at⟩, state))
 
-## The types that a record without a hint can have.
-withFields(world: World, state: State, fields: Array String) → Array String ←
-  Table(all) ← world.table
-  mine ← sort(fields)
-  filter(sort(distinct(if world.inLibrary then keys(all) else values(world.program.types))), name ↦ match map(all[name], declared ↦ declared.shape)
-    Some(Record(wanted)) → sort(map(wanted, ((field, _)) ↦ field)) = mine
-    _ → false)
+## The types that a record with just these fields and without a hint can have: those that this file can name. They can be thousands, so the fields come first.
+seenTypes(world: World, fields: Array String) → Array String ←
+  fits(key: String) → Bool ← entry(world.table, key) is Some(one) ∧ hasFields(one, fields)
+  if world.inLibrary then filter(keys(world.table.known), fits)
+  else
+    ofFiles ← flatMap(items(world.file.uses), m ↦
+      names ← must(world.files[m]).names
+      filterMap(entries(names.types), ((name, key)) ↦ if fits(key) ∧ isPub(names, "type", name) then Some(key) else None))
+    distinct([..filter(values(world.file.names.types), fits), ..ofFiles])
+
+## Is this a record with just these fields?
+hasFields(declared: Declared, fields: Array String) → Bool ←
+  declared.shape is Record(own) ∧ length(own) = length(fields) ∧ all(own, ((field, _)) ↦ field ∈ fields)
 
 ## The type of a record that nobody has said: the one record type with these fields.
-guessed(scope: Scope, state: State, at: Place, fields: Array String) → Result (Type, State) Mistake ← match withFields(scope.world, state, fields)
-  [name] →
-    Table(all) ← scope.world.table
-    (types, state) ← unknowns(state, length(must(all[name]).params))
-    Ok((Con(name, types), state))
-  [] → Err(⟨at, message: "no record type has just these fields"⟩)
-  several → Err(⟨at, message: f"{join(sort(map(several, plain)), " and ")} have these fields; say which one is meant"⟩)
+guessed(scope: Scope, state: State, at: Place, fields: Array String) → Result (Type, State) Mistake ←
+  world ← scope.world
+  seen ← seenTypes(world, fields)
+  match filter(seen, key ↦ ¬isForeign(world, key))
+    [key] →
+      (types, state) ← unknowns(state, length(must(entry(world.table, key)).params))
+      Ok((Con(key, types), state))
+    [] →
+      # Most likely the type stands in another file, and only its name is missing here: one of those that this file uses, also through others.
+      fitting ← filter(entries(world.table.known), ((_, one)) ↦ hasFields(one, fields))
+      others ← sort(filterMap(fitting, ((key, one)) ↦
+        (file, name) ← splitFile(key)
+        couldBe ← file ≠ "" ∧ file ≠ world.file.name ∧ file ∈ world.file.reaches ∧ ¬one.closed ∧ ¬one.opaque ∧ key ∉ seen
+        if couldBe then Some(f"'use self.{file} ({name})'") else None))
+      Err(⟨at, message: if isEmpty(others) then "no record type has just these fields"
+        else f"no record type that this file can name has just these fields; write {join(others, " or ")}"⟩)
+    several →
+      Err(⟨at, message: f"{join(sort(map(several, key ↦ typeName(world, key))), " and ")} have these fields; say which one is meant"⟩)
 
 pub record(scope: Scope, state: State, at: Place, want: Type, base: syntax.Base, fields: Array (String, syntax.Expr)) → Checked ←
   names ← map(fields, ((name, _)) ↦ name)
@@ -66,7 +82,7 @@ pub record(scope: Scope, state: State, at: Place, want: Type, base: syntax.Base,
   match look(state.store, ty)
     Con(name, parts) → match seenShape(scope.world, state.store, name, parts)
       Record(wanted) → filled(scope, state, at, base, old, fields, ⟨name, parts, ty, fields: wanted⟩)
-      Cases(_) | Basic → Err(⟨at, message: noRecord(state.store, ty)⟩)
+      Cases(_) | Basic → Err(⟨at, message: noRecord(scope.world, state.store, ty)⟩)
     other → Err(⟨at, message: f"expected {show(state.store, other)}, got a record"⟩)
 
 ## The type of a record that is being made.
@@ -112,7 +128,7 @@ isReadable(name: String) → Bool ← name = "date.Date"
 pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, name: String) → Checked ←
   world ← scope.world
   hides ← match e.shape
-    syntax.Value(m) if m ∈ world.modules → f". The value {m} hides the module {m} here; give it another name"
+    syntax.Value(m) if m ∈ world.file.modules ∨ m ∈ world.file.uses → f". The value {m} hides the module {m} here; give it another name"
     _ → ""
   (open, state) ← unknown(state)
   (value, state) ← expr(scope, state, open, e)?
@@ -129,6 +145,8 @@ pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, nam
             Some(good) if isRecord(scope, state, good) → Err(mismatch(scope, state.store, value.at, good, value.ty))?
             _ → ()
           noArray(scope, state, at, e, value.ty, name)?
+          guard ¬isForeign(world, typeName) else
+            Err(⟨at, message: f"{opaqueWords(typeName)}, so .{name} is not known here; a function is called as {name}(value)"⟩)
           wrong(f"{show(state.store, value.ty)} has no fields; a function is called as {name}(value)")
     Unknown(_) → wrong(f"the type of the value in front of .{name} is not known here; give it one")
     _ → wrong(f"{show(state.store, value.ty)} has no field {name}")

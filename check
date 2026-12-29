@@ -13,6 +13,7 @@
 #   ./check types SEED COUNT     the types in Tessera against those in OCaml: COUNT files of random steps
 #   ./check checker SEED COUNT   the type checker in Tessera, as far as it is built, the same way: whole programs, and COUNT damaged ones.
 #                                ./check all does not do that, but ./land does. A form that only OCaml has: src/not_in_tessera.ml
+#   ./check growth               what 300 files cost the two type checkers, against 75. Half a minute.
 #   ./check json SEED COUNT      JSON and dates against Python. The evaluator gets the same derived code as native programs, so it
 #                                cannot find a mistake there
 #   ./check made                 do some programs make no more objects, texts and arrays than test/made/costs.txt says? Also in ./check all.
@@ -105,6 +106,7 @@ case "$1" in
   tokens | tree | library) compiler; limit 120; cd test && exec ../_build/default/test/compare_tokens.exe "$1" "$2" "$3" "$here" ;;
   types) compiler; limit 120; cd test && exec ../_build/default/test/compare_steps.exe "$2" "$3" "$here" ;;
   checker) compiler; limit 120; cd test && exec ../_build/default/test/compare_checked.exe "$2" "$3" "$here" ;;
+  growth) compiler; limit 60; exec python3 test/growth.py ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,25s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,26s/^# \{0,1\}//p' check; exit 2 ;;
 esac

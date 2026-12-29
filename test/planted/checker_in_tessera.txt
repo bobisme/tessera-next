@@ -1,7 +1,7 @@
 == the checker in Tessera takes the store from before the value of a constant for its final types
 programs/compiler/src/calls.tes
---     value ← typed.finished(done.store, value)
-++     value ← typed.finished(start.store, value)
+--   value ← typed.finished(done.store, value)
+++   value ← typed.finished(start.store, value)
 
 == the checker in Tessera orders values that only have an equality
 programs/compiler/src/operators.tes
@@ -15,8 +15,8 @@ programs/compiler/src/records.tes
 
 == the checker in Tessera forgets what a constant still has to keep
 programs/compiler/src/calls.tes
---     allMet(inner, done)?
-++     ()
+--   allMet(inner, done)?
+++   ()
 
 == the checker in Tessera does not see that a name has its old value again behind a block
 programs/compiler/src/expressions.tes
@@ -94,3 +94,23 @@ programs/compiler/src/calls.tes
 programs/compiler/src/expressions.tes
 -- find(scope.outside, name) is Some(local) ∧ local.own = old
 ++ isSome(find(scope.outside, name))
+
+== the checker in Tessera counts functions below types of files that this one does not use
+programs/compiler/src/scope.tes
+-- ∨ f.isOpen ∧ file ∈ world.file.reaches
+++ ∨ f.isOpen
+
+== the checker in Tessera works out a constant of another file with the names of this one
+programs/compiler/src/calls.tes
+--   world ← inFile(scope.world, source.file)
+++   world ← scope.world
+
+== the checker in Tessera finds no function below a type if it goes through the files and not through the types
+programs/compiler/src/scope.tes
+--   else any(items(near), file ↦ any(getOr(must(world.files[file]).names.owners[name], []), counts))
+++   else false
+
+== the checker in Tessera does not say that a function of another file has no pub, if another type has one of that name
+programs/compiler/src/calls.tes
+-- ∧ isSome(below(world, key, name)) ∧ key ∉ owners
+++ ∧ isSome(below(world, key, name)) ∧ isEmpty(owners)

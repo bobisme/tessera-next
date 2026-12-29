@@ -1,4 +1,5 @@
-(* The type checker in Tessera against the one in OCaml: for all .tes files, the programs of test/refused, and damaged pieces of them.
+(* The type checker in Tessera against the one in OCaml: for all .tes files with those that they use, the programs of test/refused, and
+   damaged pieces of them.
 
    compare_checked SEED COUNT FOLDER   the files stand somewhere in this folder
    compare_checked FILE                only prints what OCaml finds in it; `library` in place of FILE: what the library declares
@@ -27,23 +28,26 @@ let build folder command =
   | Error ((at, message) :: _), _ -> failwith (Printf.sprintf "%s:%d:%d: %s" at.file at.line at.col message)
   | Error [], _ -> assert false
 
-(* What the command says to each of these files. If it stops, each file by itself, to find the one that did it. *)
+(* What the command says to each of these programs. If it stops, each by itself, to find the one that did it. *)
 let rec ask command library paths =
   let outcome = Build.execute command (library :: paths) in
   if outcome.code = 0 then
     let parts = answers outcome.out in
-    if List.length parts <> List.length paths then failwith "not one answer for each file";
+    if List.length parts <> List.length paths then failwith "not one answer for each program";
     parts
   else match paths with [ _ ] -> [ Printf.sprintf "%s(code %d)" outcome.err outcome.code ] | _ -> List.concat_map (fun path -> ask command library [ path ]) paths
 
 let compare_all seed damaged_count folder =
   Random.init seed;
-  let whole = List.map (fun path -> (path, Build.read_file path)) (Pieces.files folder) in
-  let small = Pieces.refused () in
-  let texts = Array.of_list (List.filter (fun text -> text <> "") (List.map snd (whole @ small))) in
+  let on_disk = Pieces.files folder in
+  let small = List.map (fun (name, text) -> { Pieces.name; files = Pieces.split text }) (Pieces.refused ()) in
+  let one path = Option.value (Pieces.small_program path) ~default:[ (Pieces.main, Build.read_file path) ] in
+  let bases = Array.of_list (List.filter (List.for_all (fun (_, text) -> text <> "")) (List.map one on_disk @ List.map (fun (program : Pieces.program) -> program.files) small)) in
   let pieces = Pieces.phrases @ Pieces.phrases @ Pieces.signs in
-  let damaged = List.init damaged_count (fun i -> (Printf.sprintf "damaged %d" i, Pieces.damaged_program pieces texts)) in
-  let groups = [ ("files", whole); ("refused programs", small); ("damaged programs", damaged) ] in
+  let damaged = List.init damaged_count (fun i -> { Pieces.name = Printf.sprintf "damaged %d" i; files = Pieces.damaged_program pieces bases }) in
+  let itself = Filename.concat folder "programs/compiler/src/checker.tes" in
+  let at path = { Pieces.name = path; files = [] } in
+  let groups = [ ("files", true, List.map at on_disk); ("refused programs", false, small); ("damaged programs", false, damaged); ("program, the checker itself with all its files", false, [ at itself ]) ] in
   let own = Filename.temp_dir "tessera-checked" "" in
   let command = Filename.concat own "check" and library = Filename.concat own "library" in
   build folder command;
@@ -61,16 +65,18 @@ let compare_all seed damaged_count folder =
   let library_same = of_library.out = Checked.library_text () || form <> None in
   if not library_same then Printf.printf "the library does NOT declare the same %s\n" of_library.err;
   flush_all ();
-  let work n cases =
+  let work n ~last_only cases =
     let found = nothing () in
     let mine = List.filteri (fun i _ -> i mod workers = n) cases in
     let rec go = function
       | [] -> ()
       | cases ->
           let some, rest = take batch cases in
-          let paths = List.mapi (fun i (_, text) -> let path = Printf.sprintf "%s/%d-%d" own n i in Build.write_file path text; path) some in
-          List.iter2 (fun (name, text) got -> compare_one found name text got) some (ask command library paths);
-          List.iter Sys.remove paths;
+          let folder i = Printf.sprintf "%s/%d-%d" own n i in
+          let place i (program : Pieces.program) = if program.files = [] then program.name else (Pieces.write (folder i) program; Filename.concat (folder i) Pieces.main) in
+          let paths = List.mapi place some in
+          List.iter2 (compare_program ~last_only found) some (ask command library paths);
+          List.iteri (fun i (program : Pieces.program) -> if program.files <> [] then Pieces.remove (folder i) program) some;
           go rest
     in
     go mine;
@@ -79,12 +85,12 @@ let compare_all seed damaged_count folder =
   let good = ref library_same in
   let messages = nothing () in
   List.iter
-    (fun (what, cases) ->
+    (fun (what, last_only, cases) ->
       let worker n =
         let path = Filename.concat own (Printf.sprintf "%d.said" n) in
         flush_all ();
         match Unix.fork () with
-        | 0 -> Build.write_file path (Marshal.to_string (work n cases) []); Unix._exit 0
+        | 0 -> Build.write_file path (Marshal.to_string (work n ~last_only cases) []); Unix._exit 0
         | pid -> (pid, path)
       in
       let said (pid, path) =
@@ -98,7 +104,7 @@ let compare_all seed damaged_count folder =
       List.iter (fun one -> Hashtbl.iter (count messages.why) one.why; Hashtbl.iter (count messages.said) one.said; Hashtbl.iter (count messages.marked) one.marked; Hashtbl.iter (count messages.differing) one.differing) all;
       let differ = sum (fun one -> one.differ) in
       if differ > 0 then good := false;
-      Printf.printf "%d %s: %d handled completely; definitions: %d the same, %d of them with a mistake; %d not built here yet; %s\n%!" (List.length cases) what (sum (fun one -> one.whole))
+      Printf.printf "%d %s: %d files handled completely; definitions: %d the same, %d of them with a mistake; %d not built here yet; %s\n%!" (List.length cases) what (sum (fun one -> one.whole))
         (sum (fun one -> one.same)) (sum (fun one -> one.refused)) (sum (fun one -> one.missing))
         (if differ = 0 then "no difference" else Printf.sprintf "%d DIFFERENT" differ))
     groups;
@@ -120,6 +126,6 @@ let () =
   match Array.to_list Sys.argv with
   | [ _; seed; count; folder ] -> compare_all (int_of_string seed) (int_of_string count) folder
   | [ _; "library" ] -> print_string (Checked.library_text ())
-  | [ _; "cost"; file ] -> Checked.work (Build.read_file file)
-  | [ _; file ] -> print_string (Checked.of_text (Build.read_file file)).text
+  | [ _; "cost"; file ] -> Checked.work file (Build.read_file file)
+  | [ _; file ] -> List.iter (fun (one : Checked.said) -> Printf.printf "-- %s\n%s" one.file one.text) (Checked.of_program ~read:Checked.from_disk file (Build.read_file file))
   | _ -> prerr_endline "compare_checked SEED COUNT FOLDER, compare_checked FILE or compare_checked library"; exit 2

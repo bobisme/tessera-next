@@ -4,10 +4,11 @@ use self.calls (Argument, after, apply, fits, libraryCall, waits)
 use self.fit (expect, hasKinds, inside, intoKinds, isOfProgram, isUnknown, kindsIn, needInside, resultIntoKinds)
 use self.lexer (Mistake, Place, quoted)
 use self.scope (
-  Checked, Demand, Scope, Signature, State, fromRight, libraryFunction, operator, ownNegative, ownOperator, ownWords, ownersOf, signText)
+  Checked, Demand, Scope, Signature, State, fromRight, hasOwner, libraryFunction, notBuilt, operator, ownNegative, ownOperator, ownWords,
+  signText, typeName)
 use self.syntax
 use self.typed
-use self.types (Store, Type, belowId, bool, empty, f64, i64, plain)
+use self.types (Store, Type, belowId, bool, empty, f64, i64)
 
 isDecimal(e: syntax.Expr) → Bool ← e.shape is syntax.Decimal(_) | syntax.Negative(⟨shape: syntax.Decimal(_), at: _⟩)
 isLiteral(e: syntax.Expr) → Bool ← isDecimal(e) ∨ e.shape is syntax.Whole(_) | syntax.Negative(⟨shape: syntax.Whole(_), at: _⟩)
@@ -52,8 +53,9 @@ ownSign(scope: Scope, store: Store, sign: Option String, ofRight: Bool, ty: Type
 ## A type of the program without a line for this sign. Said first, since for prices × 2 it is not the 2 that is wrong.
 needLine(scope: Scope, store: Store, at: Place, sign: Option String, ofRight: Bool, ty: Type) → Result Unit Mistake ←
   match (sign, look(store, ty))
+    (Some(_), Con("Array", _)) → Err(notBuilt(at, "arithmetic with whole arrays"))
     (Some(name), Con(key, _)) if isOfProgram(scope, key) →
-      (own, text, words) ← (plain(key), signText(name), ownWords(scope.world, key))
+      (own, text, words) ← (typeName(scope.world, key), signText(name), ownWords(scope.world, key))
       isThere ← isSome(ownSign(scope, store, sign, ¬ofRight, ty))
       hint ← "turn the two around, or write a line for it below the type"
       Err(⟨at, message:
@@ -98,7 +100,7 @@ operands(scope: Scope, state: State, at: Place, want: Type, sign: Option String,
         Ok((Same(left, right), state))
     else match ofLeft
       # Length × Time can stand below Time, although Length has a × for something else.
-      Some(f) if getOr(map(sign, name ↦ isEmpty(ownersOf(scope.world, fromRight(name)))), true) → Ok((Own(f, Done(left), Given(b)), state))
+      Some(f) if getOr(map(sign, name ↦ ¬hasOwner(scope.world, fromRight(name))), true) → Ok((Own(f, Done(left), Given(b)), state))
       _ →
         (right, state) ← expr(scope, state, other, b)?
         match (ownSign(scope, state.store, sign, true, right.ty), ofLeft)
@@ -158,6 +160,7 @@ pub negative(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr) 
       own ← show(state.store, value.ty)
       guard ¬(look(state.store, value.ty) is Con(key, _) ∧ isOfProgram(scope, key)) else
         Err(⟨at, message: f"there is no - in front of {own}; it needs a line below the type, such as -(a: {own}) ← …"⟩)
+      guard ¬(look(state.store, value.ty) is Con("Array", _)) else Err(notBuilt(at, "arithmetic with whole arrays"))
       needInside(scope, state.store, value)?
       Ok((⟨shape: typed.Negative(value), ty: value.ty, at⟩, demand(state, ⟨at, group: "Num", ty: value.ty, why: "-"⟩)))
 

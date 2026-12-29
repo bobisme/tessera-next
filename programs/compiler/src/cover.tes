@@ -4,7 +4,7 @@
 # and go on with the parts of each kind. All types are known here, since this is asked behind the definition.
 
 use self.lexer (Mistake, Place, quoted)
-use self.scope (World)
+use self.scope (World, caseName, isForeign, typeName)
 use self.typed (Pattern, PatternShape)
 use self.types (Shape, Store, Type, isKinds, plain, rune)
 
@@ -35,8 +35,9 @@ pub heads(row: Row) → Array (Pattern, Row) ← match row
 
 # ---------------------------------------------------------------- kinds of values
 
-## May this type get new cases later?
-pub grows(world: World, name: String) → Bool ← ¬world.inLibrary ∧ name ∈ world.library.types ∧ name ∉ ["Option", "Result"]
+## May this type get new cases later, or cases that this file does not know?
+pub grows(world: World, name: String) → Bool ←
+  isForeign(world, name) ∨ ¬world.inLibrary ∧ name ∈ world.library.types ∧ name ∉ ["Option", "Result"]
 
 lowest ← -9223372036854775808
 highest ← 9223372036854775807
@@ -124,10 +125,10 @@ pub inWords(world: World, store: Store, ty: Type, kind: Kind, parts: Array Strin
   (OneCase(tag), Con(name, held)) → match shapeOf(world.table, store, name, held)
     Cases(cases) →
       (case, inside) ← cases[tag]
-      if ¬isKinds(name) then if isEmpty(parts) then case else listed(f"{case}(", parts, ")")
+      if ¬isKinds(name) then if isEmpty(parts) then caseName(world, name, case) else listed(f"{caseName(world, name, case)}(", parts, ")")
       else if parts ≠ ["_"] then parts[0]
       else match inside
-        [Con(own, [])] → f"_ for {plain(own)}"
+        [Con(own, [])] → f"_ for {typeName(world, own)}"
         _ → f"_ for {plain(case)}"
     Record(_) | Basic → "_"
   (Whole, Con(name, held)) → match shapeOf(world.table, store, name, held)

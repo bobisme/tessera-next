@@ -1,4 +1,4 @@
-# checker LIBRARY FILE ...: the checked programs, see ../task.md. Without a FILE: what the library declares.
+# checker LIBRARY FILE ...: the checked programs, each with all files that it uses, see ../task.md. Without a FILE: what the library declares.
 #
 # A command of its own beside main.tes until the checker is whole: it is as large as all the rest, and the suite builds main.tes after each edit. ./check checker builds this one.
 
@@ -6,21 +6,23 @@ use std.cli
 use std.fs
 use std.io
 use self.check
-use self.shown (shownMistake, shownProgram, shownWorld)
+use self.files
+use self.shown (shownFile, shownLibrary, shownMistake)
 
 ## All of them with one library. A mistake in a file is no failure of this command: it is what was asked for.
 main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
   read(path: String) → Result String cli.Exit ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))
-  (library, files) ← match cli.args()
-    [library, ..files] → (library, files)
+  (library, paths) ← match cli.args()
+    [library, ..paths] → (library, paths)
     [] → Err(cli.exit(2, "usage: checker LIBRARY FILE ..."))?
   world ← mapErr(check.library(read(library)?), why ↦ cli.exit(1, f"the library: {shownMistake(why)}"))?
-  if isEmpty(files) then io.print(shownWorld(world))? else ()
-  for path in files
+  if isEmpty(paths) then io.print(shownLibrary(world))? else ()
+  for path in paths
     io.print(f"---- {path}")?
-    io.print(match check.program(world, read(path)?)
-      Ok(found) → shownProgram(found)
-      Err(mistake) → shownMistake(mistake))?
+    loaded ← files.load(path, read(path)?)
+    said ← if isEmpty(loaded.mistakes) then map(check.program(world, loaded.found), ((source, checked)) ↦ shownFile(source, checked))
+      else [f"-- {must(last(split(path, "/")))}", ..map(loaded.mistakes, shownMistake)]
+    io.print(join(said, "\n"))?
   Ok(())

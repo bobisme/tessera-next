@@ -77,6 +77,28 @@ let damaged_definition pieces texts =
     in
     times (pick [| 0; 1; 1; 1; 2 |]) edit text
 
+(* files: name and text; none: the program stands in the file `name`, with others beside it. *)
+type program = { name : string; files : (string * string) list }
+
+let main = "main.tes"
+
+let write folder program =
+  Build.make_folder folder;
+  List.iter (fun (name, text) -> Build.write_file (Filename.concat folder name) text) program.files
+
+let remove folder program =
+  List.iter (fun (name, _) -> Sys.remove (Filename.concat folder name)) program.files;
+  Unix.rmdir folder
+
+(* The first file is main.tes, each of the others stands behind === and its name. *)
+let split text =
+  let step (name, lines, found) line =
+    if String.starts_with ~prefix:"=== " line then (String.sub line 4 (String.length line - 4), [], (name, lines) :: found) else (name, line :: lines, found)
+  in
+  let name, lines, found = List.fold_left step (main, [], []) (String.split_on_char '\n' text) in
+  let text i lines = String.concat "\n" (List.rev lines) ^ if i = List.length found then "" else "\n" in
+  List.mapi (fun i (name, lines) -> (name, text i lines)) (List.rev ((name, lines) :: found))
+
 (* The programs of test/refused, which have nearly every message: each stands between a line with == and one with --. *)
 let refused () =
   let of_file path =
@@ -90,26 +112,42 @@ let refused () =
   in
   List.concat_map (fun name -> of_file (Filename.concat "refused" name)) (List.sort compare (Array.to_list (Sys.readdir "refused")))
 
-(* A whole program with a little damage: most of its definitions stay as they are, so a type checker gets far. A smaller part of a large one, with
-   the definitions that stand in front of it. *)
-let damaged_program pieces texts =
-  let text = pick texts in
-  let text = if String.length text < 12_000 then text else damaged_definition [ "" ] texts in
+(* The files of the program that begins with this one, if they are small together: whoever checks one of its files checks all that it uses. *)
+let small_program path =
+  let text = Build.read_file path in
+  let { Files.texts; mistakes; _ } = Files.load ~read:Build.try_read path text in
+  let files = List.map (fun (own, text) -> ((if own = path then main else Filename.basename own), text)) texts in
+  let bytes = List.fold_left (fun sum (_, text) -> sum + String.length text) 0 files in
+  if mistakes <> [] || List.length files = 1 || bytes > 12_000 || List.length (List.sort_uniq compare (List.map fst files)) < List.length files then None else Some files
+
+(* A whole program with a little damage in one of its files: most of its definitions stay as they are, so a type checker gets far. A smaller part of a large file, with the
+   definitions that stand in front of it. *)
+let damaged_program pieces programs =
+  let files = pick programs in
+  let files = match files with [ (name, text) ] when String.length text >= 12_000 -> [ (name, damaged_definition [ "" ] [| text |]) ] | _ -> files in
+  let chosen, text = pick (Array.of_list files) in
+  (* Often another word of the same program: a name for a name, a type for a type. *)
+  let source = String.concat "\n" (List.map snd files) in
+  let words = lazy (Array.of_list (edges source)) in
+  let some_word () =
+    let all = Lazy.force words in
+    let i = Random.int (Array.length all) in
+    String.sub source all.(i) ((if i + 1 < Array.length all then all.(i + 1) else String.length source) - all.(i))
+  in
   let edit text =
     match edges text with
     | [] -> text
     | all ->
         let all = Array.of_list all in
-        let word i = String.sub text all.(i) ((if i + 1 < Array.length all then all.(i + 1) else String.length text) - all.(i)) in
         let i = Random.int (Array.length all) in
-        (* Often another word of the same program: a name for a name, a type for a type. *)
         let same_kind a b = a <> "" && b <> "" && (Char.lowercase_ascii a.[0] = a.[0]) = (Char.lowercase_ascii b.[0] = b.[0]) && (Char.code (Char.lowercase_ascii a.[0]) >= 97) = (Char.code (Char.lowercase_ascii b.[0]) >= 97) in
-        let old = word i in
-        let rec other n = let one = word (Random.int (Array.length all)) in if n = 0 || (same_kind old one && one <> old) then one else other (n - 1) in
+        let old = String.sub text all.(i) ((if i + 1 < Array.length all then all.(i + 1) else String.length text) - all.(i)) in
+        let rec other n = let one = some_word () in if n = 0 || (same_kind old one && one <> old) then one else other (n - 1) in
         let new_ = match Random.int 8 with 0 -> "" | 1 -> pick (Array.of_list pieces) | 2 -> pick [| "1"; "2.5"; "true"; "\"t\""; "()"; "None"; "[]"; "(1, 2)" |] | _ -> other 30 in
         String.sub text 0 all.(i) ^ new_ ^ String.sub text (all.(i) + String.length old) (String.length text - all.(i) - String.length old)
   in
   (* Nearly always one that the parser takes, since its messages are compared elsewhere. *)
   let is_good text = match Parser.program "" text with _ -> true | exception Syntax.Mistake _ -> false in
   let rec go tries = let found = times (pick [| 1; 1; 1; 2; 3 |]) edit text in if tries = 0 || is_good found then found else go (tries - 1) in
-  go 12
+  let damaged = go 12 in
+  List.map (fun (name, text) -> (name, if name = chosen then damaged else text)) files

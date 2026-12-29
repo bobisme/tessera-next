@@ -2,7 +2,7 @@
 # without. The definitions of types stand in declarations.tes.
 
 use self.lexer (Mistake, Place)
-use self.scope (Scope, World, imported, isHidden, isUpperName, needModule)
+use self.scope (File, Scope, World, elsewhere, imported, inFile, isHidden, isUpperName, needModule, needPub, ofFile)
 use self.syntax
 use self.types (Table, Type, empty, kinds, plain, unit)
 
@@ -22,9 +22,14 @@ pub resolve(world: World, written: syntax.Type) → Result Type Mistake ←
     syntax.Applied(name, parts) → resolveName(world, written.at, name, parts)
 
 resolveName(world: World, at: Place, written: String, arguments: Array syntax.Type) → Result Type Mistake ←
-  needModule(world, at, written)?
-  name ← getOr(imported(world, "type", written), written)
-  own ← if world.inLibrary then world.library else world.program
+  (place, name) ← match ofFile(world, written)
+    Some((other, own)) →
+      needPub(world, other, at, "type", own)?
+      (other, own)
+    None →
+      needModule(world, at, written)?
+      (world.file, getOr(imported(world, "type", written), written))
+  own ← if world.inLibrary then world.library else place.names
   # The Result of the library, whose second part can be several kinds of errors.
   isResult ← name = "Result" ∧ (world.inLibrary ∨ name ∉ own.types) ∧ name ∉ own.aliases
   parts ← tryMap(enumerate(arguments), ((i, part)) ↦ match part.shape
@@ -35,14 +40,13 @@ resolveName(world: World, at: Place, written: String, arguments: Array syntax.Ty
   match own.aliases[name]
     Some(alias) →
       counted(alias.vars)?
-      Ok(substitute(empty, map(enumerate(alias.vars), ((i, var)) ↦ (var, parts[i])), resolve(world, alias.target)?))
+      Ok(substitute(empty, map(enumerate(alias.vars), ((i, var)) ↦ (var, parts[i])), resolve(inFile(world, alias.home), alias.target)?))
     None →
       inLibrary ← if isHidden(world, "type", name) then None else if isBasic(name) then Some(name) else world.library.types[name]
       match orElse(own.types[name], inLibrary)
-        None → Err(⟨at, message: f"there is no type {name}"⟩)
+        None → Err(⟨at, message: f"there is no type {name}{elsewhere(world, "type", name)}"⟩)
         Some(key) →
-          Table(declared) ← world.table
-          counted(must(declared[key]).params)?
+          counted(must(entry(world.table, key)).params)?
           Ok(Con(key, parts))
 
 severalKinds(world: World, written: Array syntax.Type) → Result Type Mistake ←
@@ -86,7 +90,7 @@ free(known: Array String, written: syntax.Type) → Option (String, Place) ←
 closedIn(world: World, ty: Type) → Option String ←
   among(parts: Array Type) → Option String ← first(filterMap(parts, closedIn(world, _)))
   match ty
-    Con(name, _) if name ∈ world.closed → Some(plain(name))
+    Con(name, _) if isClosed(world.table, name) → Some(plain(name))
     Con(_, parts) | Tuple(parts) → among(parts)
     Fun(params, result) → among([..params, result])
     Var(_) | Unknown(_) → None
@@ -98,17 +102,19 @@ mustBeOpen(at: Place, name: String, closed: Option String) → Result Unit Mista
 
 pub needOpen(world: World, at: Place, name: String, ty: Type) → Result Unit Mistake ← mustBeOpen(at, name, closedIn(world, ty))
 
-## The same for what a second name stands for. It is not resolved, since it could stand for itself.
+## The same for what a second name stands for. It is not resolved, since it could stand for itself. Only second names of this file are followed: one of another
+## file has pub, else it could not stand here, so the same was asked there.
 pub needOpenBehind(world: World, at: Place, name: String, target: syntax.Type) → Result Unit Mistake ←
   behind(seen: Array String, written: syntax.Type) → Option String ←
     among(parts: Array syntax.Type) → Option String ← first(filterMap(parts, behind(seen, _)))
     match written.shape
       syntax.TupleOf(parts) | syntax.Kinds(parts) → among(parts)
       syntax.FunctionOf(params, result) → among([..params, result])
-      syntax.Applied(own, parts) → match (world.program.aliases[own], world.program.types[own])
-        (Some(alias), _) if own ∉ seen → orElse(behind([..seen, own], alias.target), among(parts))
-        (None, Some(key)) if key ∈ world.closed → Some(plain(key))
-        _ → among(parts)
+      syntax.Applied(other, parts) →
+        match (world.file.names.aliases[other], world.file.names.types[other])
+          (Some(alias), _) if alias.home = world.file.name ∧ other ∉ seen → orElse(behind([..seen, other], alias.target), among(parts))
+          (None, Some(key)) if isClosed(world.table, key) → Some(plain(key))
+          _ → among(parts)
   mustBeOpen(at, name, behind([], target))
 
 # ---------------------------------------------------------------- second names
@@ -123,7 +129,8 @@ pub checkAlias(world: World, at: Place, name: String, vars: Array String, target
         else f"{way[0]} stands for {join([..drop(way, 1), name], ", which stands for ")}"
       Err(⟨at, message: f"{words}, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)"⟩)
 
-## The names on the way from this second name back to itself: `resolve` would never end.
+## The names on the way from this second name back to itself: `resolve` would never end. All of them stand in this file, since files do not use each other in
+## a circle.
 circle(world: World, name: String, target: syntax.Type) → Option (Array String) ←
   # Err: the way. Else the names that were looked at, each once.
   go(way: Array String, seen: Set String, written: syntax.Type) → Result (Set String) (Array String) ←
@@ -131,9 +138,9 @@ circle(world: World, name: String, target: syntax.Type) → Option (Array String
     match written.shape
       syntax.TupleOf(parts) | syntax.Kinds(parts) → among(parts, seen)
       syntax.FunctionOf(params, result) → among([..params, result], seen)
-      syntax.Applied(other, parts) → match world.program.aliases[other]
+      syntax.Applied(other, parts) → match world.file.names.aliases[other]
         Some(_) if other = name → Err(way)
-        Some(alias) if other ∉ seen → among(parts, go([..way, other], insert(seen, other), alias.target)?)
+        Some(alias) if alias.home = world.file.name ∧ other ∉ seen → among(parts, go([..way, other], insert(seen, other), alias.target)?)
         _ → among(parts, seen)
   match go([name], Set.from([]), target)
     Ok(_) → None

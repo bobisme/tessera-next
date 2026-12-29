@@ -179,14 +179,20 @@ pub type Shape ← Record(Array (String, Type)) | Cases(Array (String, Array Typ
 
 ## ordered: its cases stand with < between them, the smallest first. words: the number of a case and its word, OnHold as "on-hold".
 ## defaults: the fields that have one. opaque: other files do not see what is in it. own: + - × < 0 1 below it, for two of it, and the groups
-## that they ask of its parameters: Ord for the first.
+## that they ask of its parameters: Ord for the first. closed: a type of the program without pub, so nothing with pub may show it.
 pub type Declared ← ⟨
   params: Array String, shape: Shape, ordered: Bool ← false, words: Array (I64, String) ← [], defaults: Array String ← [], opaque: Bool ← false,
-  own: Array (String, Array (String, I64)) ← []⟩
+  own: Array (String, Array (String, I64)) ← [], closed: Bool ← false⟩
 
-pub type Table ← Table(Dict String Declared)
+## known: those of the library and of all files that are declared. new: those of the file that is being declared. They go to the others when it is done:
+## in one Dict, each file would copy all those before it.
+pub type Table ← ⟨known: Dict String Declared ← Dict.from([]), new: Dict String Declared ← Dict.from([])⟩
+  pub entry(table: Table, name: String) → Option Declared ← match table.known[name]
+    Some(declared) → Some(declared)
+    None → table.new[name]
+
   ## With these types in the place of its parameters.
-  pub shapeOf(Table(all): Table, store: Store, name: String, arguments: Array Type) → Shape ← match all[name]
+  pub shapeOf(table: Table, store: Store, name: String, arguments: Array Type) → Shape ← match entry(table, name)
     _ if isKinds(name) → Cases(map(arguments, kind ↦ (exact(store, kind), [kind])))
     None → Basic
     Some(declared) if isEmpty(declared.params) → declared.shape
@@ -197,13 +203,14 @@ pub type Table ← Table(Dict String Declared)
         Record(fields) → Record(map(fields, ((field, ty)) ↦ (field, substitute(store, vars, ty))))
         Cases(cases) → Cases(map(cases, ((case, parts)) ↦ (case, map(parts, part ↦ substitute(store, vars, part)))))
 
-  pub hasOrder(Table(all): Table, name: String) → Bool ← all[name] is Some(d) ∧ d.ordered
-  pub isOpaque(Table(all): Table, name: String) → Bool ← all[name] is Some(d) ∧ d.opaque
-  pub wordsOf(Table(all): Table, name: String) → Array (I64, String) ← getOr(map(all[name], .words), [])
-  pub defaultsOf(Table(all): Table, name: String) → Array String ← getOr(map(all[name], .defaults), [])
+  pub hasOrder(table: Table, name: String) → Bool ← entry(table, name) is Some(d) ∧ d.ordered
+  pub isOpaque(table: Table, name: String) → Bool ← entry(table, name) is Some(d) ∧ d.opaque
+  pub isClosed(table: Table, name: String) → Bool ← entry(table, name) is Some(d) ∧ d.closed
+  pub wordsOf(table: Table, name: String) → Array (I64, String) ← getOr(map(entry(table, name), .words), [])
+  pub defaultsOf(table: Table, name: String) → Array String ← getOr(map(entry(table, name), .defaults), [])
 
   ## What stands below this type for a sign, by what it asks of the parameters.
-  pub ownOperation(Table(all): Table, name: String, sign: String) → Option (Array (String, I64)) ← match all[name]
+  pub ownOperation(table: Table, name: String, sign: String) → Option (Array (String, I64)) ← match entry(table, name)
     Some(d) → valueOf(sign, d.own)
     None → None
 
@@ -342,7 +349,7 @@ test "the brackets of functions"
 
 test "groups"
   tree: Declared ← ⟨params: ["a"], shape: Cases([("Leaf", []), ("Node", [Con("Tree", [Var("a")]), Var("a")])]), ordered: true, ..⟩
-  table ← Table(Dict.from([("Tree", tree)]))
+  table: Table ← ⟨known: Dict.from([("Tree", tree)]), ..⟩
   of(ty: Type) → Type ← Con("Tree", [ty])
   assert belongs(table, empty, [], "Ord", of(i64))
   assert ¬belongs(table, empty, [], "Ord", of(bool))
@@ -353,7 +360,9 @@ test "what stands below a type, and leads back to it"
   # Tree a ← Leaf < Node(Own (Tree a)), and Grow a with Own (Grow (Array a)): the < of Own asks for the order of its parameter.
   cases(inside: Type) → Declared ← ⟨params: ["a"], shape: Cases([("Leaf", []), ("Node", [Con("Own", [inside])])]), ordered: true, ..⟩
   own: Declared ← ⟨params: ["a"], shape: Basic, own: [("<", [("Ord", 0)]), ("+", [("Num", 0)]), ("0", [])], ..⟩
-  table ← Table(Dict.from([("Own", own), ("Tree", cases(Con("Tree", [Var("a")]))), ("Grow", cases(Con("Grow", [array(Var("a"))])))]))
+  # Those of the file that is being declared count as the others do.
+  new ← Dict.from([("Tree", cases(Con("Tree", [Var("a")]))), ("Grow", cases(Con("Grow", [array(Var("a"))])))])
+  table: Table ← ⟨known: Dict.from([("Own", own)]), new⟩
   has(group: String, name: String, inside: Type) → Bool ← belongs(table, empty, [], group, Con(name, [inside]))
   assert has("Ord", "Tree", i64) ∧ ¬has("Ord", "Grow", i64) ∧ has("Ord", "Own", i64) ∧ ¬has("Ord", "Own", bool)
   assert has("Sum", "Own", i64) ∧ ¬has("Sum", "Own", string) ∧ ¬has("Num", "Own", i64)

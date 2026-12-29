@@ -1,7 +1,8 @@
 # Text to tokens. Each token knows whether it is the first of its line, since the layout has a meaning.
 
 ## A place in a file, both counted from 1. Columns count characters.
-pub type Place ← ⟨line: I64, column: I64⟩
+## file: other.tes, if this stands in another file than the one that is being looked at.
+pub type Place ← ⟨line: I64, column: I64, file: String ← ""⟩
 
 pub type Mistake ← ⟨at: Place, message: String⟩
 
@@ -45,7 +46,7 @@ alone ← toRunes("()[]{},:.+-=<>|?←→⇒↦⟨⟩≠≤≥×÷∧∨¬²@∈
 ## A line of the source: its number, and where it starts among all characters.
 type Line ← ⟨source: Array Rune, number: I64, start: I64⟩
 
-place(line: Line, i: I64) → Place ← ⟨line: line.number, column: i - line.start + 1⟩
+place(line: Line, i: I64) → Place ← ⟨line: line.number, column: i - line.start + 1, ..⟩
 
 mistake(line: Line, i: I64, message: String) → Mistake ← ⟨at: place(line, i), message⟩
 
@@ -235,10 +236,10 @@ test describe
 
 test "places"
   assert read("a\n 2") = Ok([
-    ⟨token: Lower("a"), at: ⟨line: 1, column: 1⟩, first: true, glued: false⟩,
-    ⟨token: Int(2), at: ⟨line: 2, column: 2⟩, first: true, glued: false⟩,
-    ⟨token: End, at: ⟨line: 2, column: 3⟩, first: false, glued: true⟩])
-  assert read("é &") = Err(⟨at: ⟨line: 1, column: 1⟩, message: "unexpected é"⟩)
+    ⟨token: Lower("a"), at: ⟨line: 1, column: 1, ..⟩, first: true, glued: false⟩,
+    ⟨token: Int(2), at: ⟨line: 2, column: 2, ..⟩, first: true, glued: false⟩,
+    ⟨token: End, at: ⟨line: 2, column: 3, ..⟩, first: false, glued: true⟩])
+  assert read("é &") = Err(⟨at: ⟨line: 1, column: 1, ..⟩, message: "unexpected é"⟩)
 
 property "whatever stands in quotes is read again"
   for text: String

@@ -1,0 +1,52 @@
+# From the file that the checker was given to all files of its program: `use self.report` is report.tes in the same folder.
+
+use std.fs
+use self.lexer (Mistake, Place)
+use self.parser (parse)
+use self.syntax
+
+## name: report for report.tes, "" for the one that was given. file: how messages call it. uses: files of the program.
+pub type Source ← ⟨name: String, file: String, uses: Array String, definitions: Array syntax.Definition⟩
+
+## found: each behind those that it uses. mistakes: if there are any, nothing else is said about the program.
+pub type Loaded ← ⟨found: Array Source, mistakes: Array Mistake, seen: Set String⟩
+
+pub load(path: String, source: String) → Loaded
+  uses fs.read
+  ←
+  own ← must(last(split(path, "/")))
+  folder ← slice(path, 0, length(path) - length(own))
+  visit(⟨found: [], mistakes: [], seen: Set.from([])⟩, folder, [if endsWith(own, ".tes") then slice(own, 0, length(own) - 4) else own], "", own, source)
+
+## chain: the files on the way here, the last one last.
+visit(loaded: Loaded, folder: String, chain: Array String, name: String, file: String, source: String) → Loaded
+  uses fs.read
+  ← match parse(source, false)
+    Err(mistake) → wrong(loaded, name, mistake.at, mistake.message)
+    Ok(definitions) →
+      used ← filterMap(definitions, one ↦ match one.shape
+        syntax.Use(["self", other], _) → Some((other, one.at))
+        _ → None)
+      ⟨found, mistakes, seen⟩ ← follow(loaded, folder, chain, name, used, 0)
+      ⟨found: [..found, ⟨name, file, uses: map(used, ((other, _)) ↦ other), definitions⟩], mistakes, seen⟩
+
+## From number i on, one after the other.
+follow(loaded: Loaded, folder: String, chain: Array String, name: String, used: Array (String, Place), i: I64) → Loaded
+  uses fs.read
+  ←
+  if i ≥ length(used) then loaded
+  else
+    (other, at) ← used[i]
+    file ← f"{other}.tes"
+    after ← if other ∈ chain then wrong(loaded, name, at, f"files that use each other in a circle are not built yet: {join([..chain, other], " → ")}")
+      else if other ∈ loaded.seen then loaded
+      else match fs.readText(f"{folder}{file}")
+        Err(why) →
+          reason ← if why = fs.NotFound then "no such file" else f"{why}"
+          wrong(loaded, name, at, f"cannot read the file of self.{other}: {file}: {reason}")
+        Ok(text) → visit(⟨..loaded, seen: insert(loaded.seen, other)⟩, folder, [..chain, other], other, file, text)
+    follow(after, folder, chain, name, used, i + 1)
+
+wrong(loaded: Loaded, name: String, at: Place, message: String) → Loaded ←
+  mistake: Mistake ← ⟨at: if name = "" then at else ⟨..at, file: f"{name}.tes"⟩, message⟩
+  ⟨..loaded, mistakes: [..loaded.mistakes, mistake]⟩

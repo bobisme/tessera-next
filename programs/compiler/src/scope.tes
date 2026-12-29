@@ -1,10 +1,10 @@
-# What a place in a program can see: the names of the library and of its file, and its locals. Looks names up and says when one is missing. Works out no
+# What a place in a program can see: the names of the library, of its file and of the files that this one uses, and its locals. Looks names up and says when one is missing. Works out no
 # types of expressions.
 
 use self.lexer (Mistake, Place)
 use self.syntax
 use self.typed
-use self.types (Declared, Shape, Store, Table, Type, belowId, empty, plain)
+use self.types (Declared, Shape, Store, Table, Type, belowId, empty, plain, splitFile)
 
 ## A piece of the language that this checker does not know yet. It ends the definition as a mistake does, and nobody may take it for one.
 pub notBuilt(at: Place, what: String) → Mistake ← ⟨at, message: f"not built here yet: {what}"⟩
@@ -16,26 +16,46 @@ pub isNotBuilt(mistake: Mistake) → Bool ← startsWith(mistake.message, "not b
 pub type Signature ← ⟨id: String, vars: Array String, params: Array Type, result: Type, where: Array (String, String)⟩
 ## owner: the type that it belongs to, and vars the parameters of that.
 pub type Case ← ⟨owner: String, vars: Array String, tag: I64, parts: Array Type⟩
-pub type Alias ← ⟨vars: Array String, target: syntax.Type⟩
-## A constant or the default of a field. Its type is worked out when somebody asks.
-pub type Source ← ⟨annotation: Option syntax.Type, value: syntax.Expr, at: Place⟩
+## home: the file where it stands. Its target is read with the names of that one.
+pub type Alias ← ⟨vars: Array String, target: syntax.Type, home: String⟩
+## A constant or the default of a field, and its file. Its type is worked out when somebody asks.
+pub type Source ← ⟨annotation: Option syntax.Type, value: syntax.Expr, at: Place, file: String⟩
+## A function below a type. isOpen: other files may call it.
+pub type Below ← ⟨signature: Signature, isOpen: Bool⟩
 
-## Of the library, or of the program. types: as it is written, and as it stands in the table; constants the same. hidden: "type Row", without pub.
+## Of the library, or of one file with those that it imports from other files. types: as it is written, and as it stands in the table; constants the same.
+## hidden: "type Row", without pub.
 ## owners: for the name of a function all types that have one below them.
 pub type Names ← ⟨
   functions: Dict String Signature ← Dict.from([]), cases: Dict String Case ← Dict.from([]), constants: Dict String String ← Dict.from([]),
   types: Dict String String ← Dict.from([]), aliases: Dict String Alias ← Dict.from([]), hidden: Set String ← Set.from([]),
   owners: Dict String (Array String) ← Dict.from([])⟩
 
-## modules: those of the library that this file uses. imports: "type Exit" is cli.Exit, "function readText" is fs.readText; also "case ...".
-## closed: types of the program without pub. below: Money.cents, the functions below its types. inLibrary: this is a file of the library.
+## One file, and all that the check of others needs of it: no bodies but those of constants and defaults. Of other files it has only names, so it could be
+## kept as it is. name: report for report.tes, "" for the file that the compiler was given.
+## modules: those of the library that it uses. uses: files that it uses as a module. imports: "type Exit" is cli.Exit, "function readText" is fs.readText;
+## also "case ...". reaches: this file and those that it uses, also through others: a value of their types can come here. For thousands of files in a deep
+## program these sets together become large (bn-2m9).
+## types, below, sources: what it adds to the tables of all files.
+pub type File ← ⟨
+  name: String ← "", names: Names ← ⟨..⟩, modules: Set String ← Set.from([]), uses: Set String ← Set.from([]),
+  imports: Dict String String ← Dict.from([]), reaches: Set String ← Set.from([]), types: Dict String Declared ← Dict.from([]),
+  below: Dict String Below ← Dict.from([]), sources: Dict String Source ← Dict.from([])⟩
+
+## What one file sees. inLibrary: it is a file of the library. files: all that are declared. below: report/Money.cents, the functions below their types;
+## owners: for the name of such a function all types that have one.
 pub type World ← ⟨
-  inLibrary: Bool ← false, table: Table ← Table(Dict.from([])), library: Names ← ⟨..⟩, program: Names ← ⟨..⟩,
-  sources: Dict String Source ← Dict.from([]), modules: Set String ← Set.from([]), imports: Dict String String ← Dict.from([]),
-  closed: Set String ← Set.from([]), below: Dict String Signature ← Dict.from([])⟩
+  inLibrary: Bool ← false, library: Names ← ⟨..⟩, file: File ← ⟨..⟩, files: Dict String File ← Dict.from([]), table: Table ← ⟨..⟩,
+  below: Dict String Below ← Dict.from([]), owners: Dict String (Array String) ← Dict.from([]), sources: Dict String Source ← Dict.from([])⟩
+
+## The same place in another file: with the names of that one.
+pub inFile(world: World, name: String) → World ← if name = world.file.name then world else ⟨..world, file: must(world.files[name])⟩
 
 ## How the table calls the type that this name means in this file.
-pub keyOf(world: World, name: String) → String ← must(orElse(world.program.types[name], world.library.types[name]))
+pub keyOf(world: World, name: String) → String ← must(orElse(world.file.names.types[name], world.library.types[name]))
+
+## The name of a definition of this file among those of all files.
+pub ownId(file: String, name: String) → String ← if file = "" then name else f"{file}/{name}"
 
 # ---------------------------------------------------------------- one place, and what changes on the way through a definition
 
@@ -144,8 +164,51 @@ pub isJson(name: String) → Bool ← name = "toJson" ∨ name = "fromJson"
 
 ## Vec a: this type as the lines below it write it.
 pub ownWords(world: World, key: String) → String ←
-  Table(all) ← world.table
-  join([plain(key), ..getOr(map(all[key], .params), [])], " ")
+  join([plain(key), ..getOr(map(entry(world.table, key), .params), [])], " ")
+
+# ---------------------------------------------------------------- names of other files
+
+## what: type, case or value.
+has(names: Names, what: String, name: String) → Bool ← match what
+  "type" → name ∈ names.types ∨ name ∈ names.aliases
+  "case" → name ∈ names.cases
+  _ → name ∈ names.functions ∨ name ∈ names.constants
+
+pub isPub(names: Names, what: String, name: String) → Bool ← has(names, what, name) ∧ f"{what} {name}" ∉ names.hidden
+
+pub needPub(world: World, other: File, at: Place, what: String, name: String) → Result Unit Mistake ←
+  wrong(message: String) → Result Unit Mistake ← Err(⟨at, message⟩)
+  if isPub(other.names, what, name) then Ok(())
+  else if has(other.names, what, name) then wrong(f"{name} has no pub in {other.name}.tes, so other files cannot use it")
+  else match if what = "value" then sort(getOr(other.names.owners[name], [])) else []
+    [] → wrong(f"there is no {what} {name} in {other.name}.tes")
+    types →
+      full ← map(types, key ↦ f"{other.name}.{plain(key)}.{name}")
+      wrong(f"{name} stands below a type in {other.name}.tes; with its full name it is {join(full, " or ")}")
+
+## The file that this module is.
+pub usedFile(world: World, m: String) → Option File ← if m ∈ world.file.uses then world.files[m] else None
+
+## The file and the name in it, for report.Row after `use self.report`.
+pub ofFile(world: World, name: String) → Option (File, String) ←
+  (m, own) ← splitName(name)
+  map(if m = "" then None else usedFile(world, m), other ↦ (other, own))
+
+## A name that is not here, but in a file whose module is: "; write report.Row".
+pub elsewhere(world: World, what: String, name: String) → String ← instead(othersWith(world, what, name))
+othersWith(world: World, what: String, name: String) → Array String ←
+  sort(map(filter(items(world.file.uses), m ↦ isPub(must(world.files[m]).names, what, name)), m ↦ f"{m}.{name}"))
+instead(all: Array String) → String ← if isEmpty(all) then "" else f"; write {join(all, " or ")}"
+
+## The way this file writes a type of this key.
+pub typeName(world: World, key: String) → String ←
+  name ← plain(key)
+  written(world, key, name, world.file.names.types[name])
+## The same for a case of it.
+pub caseName(world: World, key: String, name: String) → String ← written(world, key, name, map(world.file.names.cases[name], .owner))
+written(world: World, key: String, name: String, here: Option String) → String ←
+  (file, _) ← splitFile(key)
+  if file = "" ∨ here = Some(key) then name else f"{file}.{name}"
 
 # ---------------------------------------------------------------- cases and types
 
@@ -157,80 +220,118 @@ pub isHidden(world: World, what: String, name: String) → Bool ← ¬world.inLi
 ## Of a name with a module in front: may it stand here?
 pub needModule(world: World, at: Place, name: String) → Result Unit Mistake ←
   (m, _) ← splitName(name)
-  if m = "" ∨ world.inLibrary ∨ m ∈ world.modules then Ok(())
+  if m = "" ∨ world.inLibrary ∨ m ∈ world.file.modules then Ok(())
   else if m ∈ modules then Err(⟨at, message: f"write 'use std.{m}' at the top to use {name}"⟩)
   else Err(⟨at, message: f"there is no module {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
 
 ## The name that `use std.fs (NotFound)` gave another one.
-pub imported(world: World, what: String, name: String) → Option String ← if world.inLibrary then None else world.imports[f"{what} {name}"]
+pub imported(world: World, what: String, name: String) → Option String ← if world.inLibrary then None else world.file.imports[f"{what} {name}"]
 
-pub findCase(world: World, at: Place, name: String) → Result Case Mistake ←
-  needModule(world, at, name)?
-  full ← getOr(imported(world, "case", name), name)
-  own ← if world.inLibrary then None else world.program.cases[full]
-  match orElse(own, if isHidden(world, "case", full) then None else world.library.cases[full])
-    Some(case) → Ok(case)
+## An opaque type of another file: this one does not see what is in it.
+pub isForeign(world: World, key: String) → Bool ← isOpaque(world.table, key) ∧ splitFile(key).0 ≠ world.file.name
+pub opaqueWords(key: String) → String ← f"{plain(key)} is opaque: only {splitFile(key).0}.tes knows what is in it"
+
+pub findCase(world: World, at: Place, name: String) → Result Case Mistake ← match ofFile(world, name)
+  Some((other, own)) →
+    found ← other.names.cases[own]
+    guard ¬(found is Some(case) ∧ isForeign(world, case.owner)) else Err(⟨at, message: opaqueWords(must(found).owner)⟩)
+    needPub(world, other, at, "case", own)?
+    Ok(must(found))
+  None →
+    needModule(world, at, name)?
+    full ← getOr(imported(world, "case", name), name)
+    own ← if world.inLibrary then None else world.file.names.cases[full]
+    okOr(orElse(own, if isHidden(world, "case", full) then None else world.library.cases[full]), noCase(world, at, full))
+
+noCase(world: World, at: Place, name: String) → Mistake ←
+  # Of an opaque type that is imported by name.
+  holds(key: String) → Bool ← isForeign(world, key) ∧ entry(world.table, key) is Some(d) ∧ d.shape is Cases(all) ∧ any(all, ((case, _)) ↦ case = name)
+  match find(sort(values(world.file.names.types)), holds)
+    Some(key) → ⟨at, message: opaqueWords(key)⟩
     None →
-      others ← filter(keys(world.library.cases), other ↦ cut(other, ".") is Some((_, last)) ∧ last = full ∧ ¬isHidden(world, "case", other))
-      hint ← if isEmpty(others) then "" else f"; write {join(sort(others), " or ")}"
-      Err(⟨at, message: f"there is no case {full}{hint}"⟩)
+      library ← filter(keys(world.library.cases), other ↦ cut(other, ".") is Some((_, last)) ∧ last = name ∧ ¬isHidden(world, "case", other))
+      ⟨at, message: f"there is no case {name}{instead([..sort(library), ..othersWith(world, "case", name)])}"⟩
 
 ## What this side may know of a type: programs do not see the fields of a record of the library.
 pub seenShape(world: World, store: Store, name: String, parts: Array Type) → Shape ← match shapeOf(world.table, store, name, parts)
   Record(_) if ¬world.inLibrary ∧ name ∈ world.library.types → Basic
-  shape → shape
+  shape → if isForeign(world, name) then Basic else shape
 
-pub noRecord(store: Store, ty: Type) → String ← f"{show(store, ty)} is no record"
+pub noRecord(world: World, store: Store, ty: Type) → String ← match look(store, ty)
+  Con(key, _) if isForeign(world, key) → opaqueWords(key)
+  _ → f"{show(store, ty)} is no record"
 
 # ---------------------------------------------------------------- functions
 
 pub libraryFunction(world: World, id: String) → Option Signature ← if isHidden(world, "function", id) then None else world.library.functions[id]
 
-## sort for Array.sort, but fs.readText for that of a module.
-pub short(id: String) → String ←
-  first ← slice(id, 0, min(1, length(id)))
-  if "a" ≤ first ≤ "z" ∧ ¬isUpperName(id) then id else getOr(last(split(id, ".")), id)
+## sort for Array.sort, but fs.readText for that of a module, and report.total for that of another file.
+pub short(world: World, id: String) → String ← match splitFile(id)
+  ("", _) →
+    first ← slice(id, 0, min(1, length(id)))
+    if "a" ≤ first ≤ "z" ∧ ¬isUpperName(id) then id else getOr(last(split(id, ".")), id)
+  (file, name) → if file = world.file.name then name else f"{file}.{name}"
 
-## The types that have a function of this name below them.
-pub ownersOf(world: World, name: String) → Array String ← if world.inLibrary then [] else sort(getOr(world.program.owners[name], []))
+pub below(world: World, key: String, name: String) → Option Signature ← map(world.below[belowId(key, name)], .signature)
+
+## May this file call the function of this name below this type?
+pub isThere(world: World, key: String, name: String) → Bool ←
+  (file, _) ← splitFile(key)
+  world.below[belowId(key, name)] is Some(f) ∧ (file = world.file.name ∨ f.isOpen ∧ file ∈ world.file.reaches)
+
+## Is there a type with a function of this name below it, which this file may call and for which this holds? Each call of a function asks this, and a name
+## such as `show` can stand below thousands of types. So it goes through them or through the files in reach, whichever are fewer.
+anyOwner(world: World, name: String, holds: String → Bool) → Bool ←
+  counts(key: String) → Bool ← isThere(world, key, name) ∧ holds(key)
+  all ← getOr(world.owners[name], [])
+  near ← world.file.reaches
+  if world.inLibrary then false
+  else if length(all) ≤ length(near) then any(all, counts)
+  else any(items(near), file ↦ any(getOr(must(world.files[file]).names.owners[name], []), counts))
+
+pub hasOwner(world: World, name: String) → Bool ← anyOwner(world, name, _ ↦ true)
+
+## All of them.
+pub ownersOf(world: World, name: String) → Array String ←
+  if world.inLibrary then [] else sort(filter(getOr(world.owners[name], []), key ↦ isThere(world, key, name)))
 
 ## Is this type its first argument? Then cents(price) is enough, else it needs the full name: Money.ofCents(250).
 pub isAbout(key: String, f: Signature) → Bool ← f.params is [Con(first, _), .._] ∧ first = key
 
-below(world: World, key: String, name: String) → Signature ← must(world.below[belowId(key, name)])
-
 ## All types with a function of this name that takes one of them first.
 pub typesWith(world: World, name: String) → Array String ←
-  library ← filter(getOr(world.library.owners[name], []), owner ↦ isSome(libraryFunction(world, belowId(owner, name))))
-  sort([..library, ..map(filter(ownersOf(world, name), key ↦ isAbout(key, below(world, key, name))), plain)])
+  sort([..libraryTypesWith(world, name), ..map(filter(ownersOf(world, name), key ↦ takesFirst(world, name, key)), key ↦ typeName(world, key))])
+libraryTypesWith(world: World, name: String) → Array String ←
+  filter(getOr(world.library.owners[name], []), owner ↦ isSome(libraryFunction(world, belowId(owner, name))))
+takesFirst(world: World, name: String, key: String) → Bool ← isAbout(key, must(below(world, key, name)))
 
-## The function of this file.
-pub ownFunction(world: World, name: String) → Option Signature ← if world.inLibrary then None else world.program.functions[name]
+## The function of this file, or that `use self.report (total)` brought here.
+pub ownFunction(world: World, name: String) → Option Signature ← if world.inLibrary then None else world.file.names.functions[name]
 
-pub inLibraryToo(world: World, name: String) → Bool ← isSome(libraryFunction(world, f".{name}")) ∨ ¬isEmpty(typesWith(world, name))
+pub inLibraryToo(world: World, name: String) → Bool ←
+  isSome(libraryFunction(world, f".{name}")) ∨ ¬isEmpty(libraryTypesWith(world, name)) ∨ anyOwner(world, name, key ↦ takesFirst(world, name, key))
 
 pub ofLibrary(world: World, store: Store, name: String, first: Type) → Option Signature ←
   ofType ← match look(store, first)
-    Con(key, _) if key ∈ ownersOf(world, name) →
-      f ← below(world, key, name)
-      if isAbout(key, f) then Some(f) else None
-    Con(head, _) → libraryFunction(world, belowId(head, name))
+    Con(key, _) → match if world.inLibrary then None else below(world, key, name)
+      Some(f) if isThere(world, key, name) → if isAbout(key, f) then Some(f) else None
+      _ → libraryFunction(world, belowId(key, name))
     _ → None
   orElse(ofType, libraryFunction(world, f".{name}"))
 
 ## What stands below this type for a sign.
 pub ownOperator(world: World, store: Store, name: String, ty: Type) → Option Signature ← match look(store, ty)
-  Con(key, _) if ¬world.inLibrary → world.below[belowId(key, name)]
+  Con(key, _) if ¬world.inLibrary → below(world, key, name)
   _ → None
 
 ## fs in fs.readText, if nothing else here has this name.
 pub isModule(scope: Scope, m: String) → Bool ←
-  own ← scope.world.program
-  m ∈ modules ∧ (scope.world.inLibrary ∨ ¬(isSome(find(scope.locals, m)) ∨ m ∈ own.functions ∨ m ∈ own.constants))
+  file ← scope.world.file
+  (m ∈ modules ∨ m ∈ file.uses) ∧ (scope.world.inLibrary ∨ ¬(isSome(find(scope.locals, m)) ∨ m ∈ file.names.functions ∨ m ∈ file.names.constants))
 
 ## Nothing has this name, as far as one can see without a type.
 pub isNothing(scope: Scope, name: String) → Bool ←
-  own ← scope.world.program
+  own ← scope.world.file.names
   ¬(scope.world.inLibrary ∨ isSome(find(scope.locals, name)) ∨ name ∈ own.functions ∨ name ∈ own.constants
     ∨ isSome(imported(scope.world, "function", name)) ∨ inLibraryToo(scope.world, name))
 

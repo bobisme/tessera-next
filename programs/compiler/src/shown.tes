@@ -1,8 +1,9 @@
 # A checked program as text, see ../task.md. test/checked.ml prints the same from OCaml.
 
 use self.check (Checked)
+use self.files (Source)
 use self.lexer (Mistake, Place, quoted)
-use self.scope (Signature, World, operator)
+use self.scope (Names, Signature, World, operator)
 use self.syntax
 use self.tree (order)
 use self.typed (Arm, Definition, Expr, ExprShape, Item, Pattern, PatternShape, Statement, inner)
@@ -121,11 +122,9 @@ ofSignature(name: String, s: Signature) → String ←
   where ← join(map(s.where, ((group, var)) ↦ f" {group} {var}"), "")
   f"signature {name} {s.id} : {exactly(Fun(s.params, s.result))}{if where = "" then "" else f" where{where}"}"
 
-ofWorld(world: World) → Array String ←
-  Table(all) ← world.table
-  names ← if world.inLibrary then world.library else world.program
+ofNames(table: Table, names: Names) → Array String ←
   [
-    ..flatMap(sort(values(names.types)), key ↦ ofType(key, must(all[key]))),
+    ..flatMap(sort(values(names.types)), key ↦ ofType(key, must(entry(table, key)))),
     ..map(sort(keys(names.functions)), name ↦ ofSignature(name, must(names.functions[name])))]
 
 ## The name that stands in front of the ←, for the reader.
@@ -138,12 +137,17 @@ title(definition: syntax.Definition) → String ← match definition.shape
   syntax.BlockTest(name, _) → f"test {text(name)}"
   syntax.Property(name, _, _) → f"property {text(name)}"
 
-pub shownWorld(world: World) → String ← join(ofWorld(world), "\n")
+pub shownLibrary(world: World) → String ← join(ofNames(world.table, world.library), "\n")
 
-pub shownMistake(mistake: Mistake) → String ← f"{placed(mistake.at)}: {mistake.message}"
+pub shownMistake(⟨at, message⟩: Mistake) → String ← f"{if at.file = "" then "" else f"{at.file}:"}{placed(at)}: {message}"
 
-pub shownProgram(found: Checked) → String ←
-  join([..ofWorld(found.world), ..flatMap(found.definitions, ((definition, one)) ↦
-    [f"== {placed(definition.at)} {title(definition)}", ..match one
-      Ok(checked) → ofDefinition(checked)
-      Err(mistake) → [f"  {shownMistake(mistake)}"]])], "\n")
+## One file of a program.
+pub shownFile(source: Source, checked: Checked) → String ←
+  lines ← match checked
+    Broken(mistake) → [shownMistake(mistake)]
+    NotAsked → ["nothing is said about it, since a file that it uses has a mistake in its names"]
+    Bodies(world, definitions) → [..ofNames(world.table, world.file.names), ..flatMap(definitions, ((definition, one)) ↦
+      [f"== {placed(definition.at)} {title(definition)}", ..match one
+        Ok(found) → ofDefinition(found)
+        Err(mistake) → [f"  {shownMistake(mistake)}"]])]
+  join([f"-- {source.file}", ..lines], "\n")

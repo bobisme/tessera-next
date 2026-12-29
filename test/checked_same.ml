@@ -1,4 +1,4 @@
-(* What the checker in Tessera says to a program, against the one in OCaml (checked.ml): definition by definition. What is not built there yet is counted, and is no
+(* What the checker in Tessera says to a program, against the one in OCaml (checked.ml): file by file, definition by definition. What is not built there yet is counted, and is no
    difference; nor is a difference where OCaml has met a form that is new (src/not_in_tessera.ml). For compare_checked.ml and the suite. *)
 
 open Tessera
@@ -15,17 +15,17 @@ and blocks = function
       let body, rest = go [] rest in
       (title, body) :: blocks rest
 
-let marker = Str.regexp "^ *[0-9]+:[0-9]+: not built here yet: \\(.*\\)$"
-let not_built = function [ line ] when Str.string_match marker line 0 -> Some (Str.matched_group 1 line) | _ -> None
+let marker = Str.regexp "^ *\\([^ :]+:\\)?[0-9]+:[0-9]+: not built here yet: \\(.*\\)$"
+let not_built = function [ line ] when Str.string_match marker line 0 -> Some (Str.matched_group 2 line) | _ -> None
 
 (* A message alone, without its place. *)
-let message = function [ line ] when Str.string_match (Str.regexp "^ *[0-9]+:[0-9]+: \\(.*\\)$") line 0 -> Some (Str.matched_group 1 line) | _ -> None
+let message = function [ line ] when Str.string_match (Str.regexp "^ *\\([^ :]+:\\)?[0-9]+:[0-9]+: \\(.*\\)$") line 0 -> Some (Str.matched_group 2 line) | _ -> None
 
 type found = {
   mutable same : int; (* definitions *)
   mutable missing : int;
   mutable refused : int; (* of the same ones: a message *)
-  mutable whole : int; (* programs of which nothing is missing *)
+  mutable whole : int; (* files of which nothing is missing *)
   mutable differ : int;
   why : (string, int) Hashtbl.t; (* what is not built, and how often *)
   said : (string, int) Hashtbl.t;
@@ -38,16 +38,14 @@ let count table key n = Hashtbl.replace table key (n + Option.value ~default:0 (
 
 let lines text = List.filter (( <> ) "") (String.split_on_char '\n' text)
 
-let compare_one ?wanted ?(quiet = false) found name text got =
-  let { Checked.text = wanted; whole; each } = match wanted with Some said -> said | None -> Checked.of_text text in
+(* One file. `kept`: writes the program down for whoever wants to look at a difference, and says where. *)
+let compare_one ?(quiet = false) found name ~kept { Checked.file; text = wanted; whole; each } got =
   let differs title a b =
     found.differ <- found.differ + 1;
     if found.differ <= 4 && not quiet then (
       let rec first = function x :: a, y :: b -> if x = y then first (a, b) else (x, y) | x :: _, [] -> (x, "nothing") | [], y :: _ -> ("nothing", y) | [], [] -> ("", "") in
       let x, y = first (a, b) in
-      let kept = Printf.sprintf "/tmp/opencode/tessera-checked-%d-%d.tes" (Unix.getpid ()) found.differ in
-      Build.write_file kept text;
-      Printf.printf "%s, %s\n  in %s\n  OCaml   %s\n  Tessera %s\n%!" name title kept x y)
+      Printf.printf "%s, %s, %s\n  in %s\n  OCaml   %s\n  Tessera %s\n%!" name file title (kept found.differ) x y)
   in
   let before = found.differ and missing = found.missing in
   let same body =
@@ -79,7 +77,44 @@ let compare_one ?wanted ?(quiet = false) found name text got =
         (List.combine all forms) all');
   if found.differ = before && found.missing = missing then found.whole <- found.whole + 1
 
-(* The answers of `checker LIBRARY FILE ...`, one for each file. *)
+(* The answers of `checker LIBRARY FILE ...`, one for each program, and of that one for each of its files: its name and what is said. *)
 let answers out =
   let start = Str.regexp "^---- .*\n" in
   List.filter_map (function Str.Text text -> Some text | Str.Delim _ -> None) (Str.full_split start out)
+
+let files_of answer =
+  let name title = String.trim (String.sub title 3 (String.length title - 3)) in
+  let rec go = function
+    | Str.Delim title :: Str.Text text :: rest -> (name title, text) :: go rest
+    | Str.Delim title :: rest -> (name title, "") :: go rest
+    | Str.Text text :: rest -> ("in front of the first file", text) :: go rest
+    | [] -> []
+  in
+  go (Str.full_split (Str.regexp "^-- .*\n") answer)
+
+(* `last_only`: its other files are programs of their own, so they only have to be the same, and do not count again. *)
+let compare_program ?(last_only = false) found (program : Pieces.program) answer =
+  let read path = Option.to_result ~none:(Checked.no_such_file path) (List.assoc_opt path program.files) in
+  let wanted = if program.files = [] then Checked.of_program ~read:Checked.from_disk program.name (Build.read_file program.name) else Checked.of_program ~read Pieces.main (List.assoc Pieces.main program.files) in
+  let kept n =
+    if program.files = [] then program.name
+    else
+      let folder = Printf.sprintf "/tmp/opencode/tessera-checked-%d-%d" (Unix.getpid ()) n in
+      Pieces.write folder program;
+      Filename.concat folder Pieces.main
+  in
+  let got = files_of answer in
+  let names = List.map (fun (one : Checked.said) -> one.file) wanted in
+  if names <> List.map fst got then (
+    found.differ <- found.differ + 1;
+    if found.differ <= 4 then Printf.printf "%s\n  in %s\n  OCaml's files   %s\n  Tessera's files %s\n%!" program.name (kept found.differ) (String.concat " " names) (String.concat " " (List.map fst got)))
+  else
+    let last = List.length got - 1 in
+    List.iteri
+      (fun i (one, (_, got)) ->
+        if i = last || not last_only then compare_one found program.name ~kept one got
+        else (
+          let apart = nothing () in
+          compare_one apart program.name ~kept one got;
+          found.differ <- found.differ + apart.differ))
+      (List.combine wanted got)

@@ -1,35 +1,55 @@
-# A program of one file: its names first, then one definition after the other. Unused names, effects and calls that are certain to break a promise are
-# not looked at yet, see notes/checker-in-tessera.md.
+# A whole program: the names of all its files first, each behind those that it uses, then one definition after the other. Unused names, effects and calls that
+# are certain to break a promise are not looked at yet, see notes/checker-in-tessera.md.
 
-use self.declarations (declare)
+use self.declarations (declare, include)
 use self.definitions (define)
+use self.files (Source)
 use self.lexer (Mistake)
 use self.names (basic)
 use self.parser (parse)
-use self.scope (World, noState)
+use self.scope (File, State, World, noState)
 use self.syntax
 use self.typed
-use self.types (Shape, Table)
+use self.types (Declared, Shape)
 
 ## The names and types of the library. Its bodies are not checked yet.
 pub library(source: String) → Result World Mistake ←
-  known ← Table(Dict.from(map(basic, ((name, n)) ↦ (name, ⟨params: Array.repeat(n, "a"), shape: Basic, ..⟩))))
-  declare(⟨inLibrary: true, table: known, ..⟩, parse(source, true)?)
+  known: Dict String Declared ← Dict.from(map(basic, ((name, n)) ↦ (name, ⟨params: Array.repeat(n, "a"), shape: Basic, ..⟩)))
+  start: World ← ⟨inLibrary: true, table: ⟨known, ..⟩, ..⟩
+  file ← declare(start, "", parse(source, true)?)?
+  # What stands below its types is found by the names of the library, not by those of files.
+  Ok(⟨..include(start, file), library: file.names, owners: Dict.from([])⟩)
 
-## What a file declares, and what became of each definition: an example of a mistake does not hide what is behind it.
-pub type Checked ← ⟨world: World, definitions: Array (syntax.Definition, Result typed.Definition Mistake)⟩
+## What became of each definition of a file: an example of a mistake does not hide what is behind it. NotAsked: a file that it uses has a mistake in its
+## names, so nobody knows what that one offers, and nothing is said about this one.
+pub type Checked ← Bodies(World, Array (syntax.Definition, Result typed.Definition Mistake)) | Broken(Mistake) | NotAsked
 
-pub program(library: World, source: String) → Result Checked Mistake ←
-  definitions ← parse(source, false)?
-  world ← declare(⟨..library, inLibrary: false⟩, definitions)?
+pub program(library: World, sources: Array Source) → Array (Source, Checked) ←
+  start: World ← ⟨..library, inLibrary: false, files: Dict.from([])⟩
+  names: Array (Source, Result File (Option Mistake)) ← []
+  (world, declared) ← fold(sources, (start, names), ((world, done), source) ↦
+    if any(source.uses, other ↦ other ∉ world.files) then (world, [..done, (source, Err(None))])
+    else match declare(world, source.name, source.definitions)
+      Ok(file) → (include(world, file), [..done, (source, Ok(file))])
+      Err(mistake) → (world, [..done, (source, Err(Some(mistake)))]))
+  bodies: Array (Source, Checked) ← []
+  (found, _) ← fold(declared, (bodies, noState), ((done, state), (source, file)) ↦ match file
+    Err(why) → ([..done, (source, getOr(map(why, Broken), NotAsked))], state)
+    Ok(file) →
+      (checked, after) ← bodiesOf(⟨..world, file⟩, state, source.definitions)
+      ([..done, (source, checked)], after))
+  found
+
+## state: the constants of the files before it, with their final types.
+bodiesOf(world: World, state: State, definitions: Array syntax.Definition) → (Checked, State) ←
   # A definition with a mistake gives no state back, so what it has worked out is lost. So the constants and defaults go first: else each wrong function
   # would work out the same table again.
-  known ← fold(definitions, noState, (state, one) ↦ match one.shape
-    syntax.Constant(_, _, _) | syntax.RecordType(_, _, _, _, _) → match define(world, state, one)
+  known ← fold(definitions, state, (before, one) ↦ match one.shape
+    syntax.Constant(_, _, _) | syntax.RecordType(_, _, _, _, _) → match define(world, before, one)
       Ok((_, after)) → after
-      Err(_) → state
-    _ → state)
-  (found, _) ← fold(definitions, ([], known), ((done, state), one) ↦ match define(world, state, one)
+      Err(_) → before
+    _ → before)
+  (found, last) ← fold(definitions, ([], known), ((done, before), one) ↦ match define(world, before, one)
     Ok((checked, after)) → ([..done, (one, Ok(checked))], after)
-    Err(mistake) → ([..done, (one, Err(mistake))], state))
-  Ok(⟨world, definitions: found⟩)
+    Err(mistake) → ([..done, (one, Err(mistake))], before))
+  (Bodies(world, found), last)

@@ -249,15 +249,14 @@ let rec not_the_same_text params (e : T.expr) =
 (* A name without a type in front that would take a value of a type with a function of this name below it. Whichever of the two a call took,
    a new one of the other kind would silently change it. *)
 let one_meaning env name pos ~instead =
-  if (not env.in_library) && types_with_own env name <> [] then
+  if has_owner env name then
     let first =
       match (imported_function env name, own_function env name) with
       | Some f, _ | None, Some f -> List.nth_opt f.ptypes 0
       | None, None -> ( match constant env name with Some { T.ty; _ } -> (match look ty with Fun (first :: _, _) -> Some first | _ -> None) | None -> None)
     in
-    let is_taken key = is_about key (fst (Hashtbl.find env.world.below (below_id key name))) in
-    let takes key = match Option.map look first with Some (Con (other, _)) -> other = key | Some (Var _) -> true | _ -> false in
-    match List.filter (fun key -> is_taken key && takes key) (types_with_own env name) with
+    let could_be = match Option.map look first with Some (Con (key, _)) when is_there env name key -> [ key ] | Some (Var _) -> types_with_own env name | _ -> [] in
+    match List.filter (takes_first env name) could_be with
     | key :: _ -> error pos "%s takes a value of type %s, and so does %s.%s below that type, so %s(…) could mean either; %s" name (type_name env key) (type_name env key) name name instead
     | [] -> ()
 

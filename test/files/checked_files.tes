@@ -1,0 +1,39 @@
+# Several files: what `use` brings, what comes along without a name, and the same name in two files.
+
+use self.checked_money
+use self.checked_shop
+use self.checked_shop (Coin, Goods, Prices, allowed)
+
+# Taken by both others, and by this file.
+total(n: I64) → I64 ← n + checked_shop.total(n) + limit
+limit ← checked_shop.limit × 2
+free ← checked_money.free
+
+# A second name of another file means what it means there.
+price(p: checked_shop.Price) → checked_money.Money ← p + checked_money.free
+
+# Money has no name here without the module, but its functions, operators and look are there.
+known(g: Goods) → String ← f"{g.price}, {worth(g)}, {cents(g.price)}, {worth(g) < g.price}, {max(g.price, free)}"
+double(m: checked_money.Money) → checked_shop.Price ← m × 2
+twice(g: Goods) → Goods ← g + g
+sums(gs: Array Goods) → checked_money.Money ← sum([gs[0].price])
+
+# Cases come along with their type, also when a file hands them on.
+side(c: Coin) → I64 ← match c
+  Heads → 1
+  Tails → allowed
+  Edge(m) → cents(m)
+sameSide(c: checked_money.Coin) → Bool ← c = Heads ∨ c = checked_money.Tails ∨ c is checked_money.Edge(_)
+
+# Records: with a type, without one, and with a default of another file, which is worked out there.
+token(name: String) → checked_money.Token ← ⟨name, ..⟩
+spent(t: checked_money.Token) → checked_money.Token ← ⟨..t, uses: 0⟩
+guessed() → Bool
+  ←
+  t ← ⟨name: "a", uses: 1⟩
+  isSpent(t) ∨ isSpent(checked_money.fresh("b")) ∨ isSpent(checked_shop.fresh("c"))
+goods(n: I64) → Goods ← ⟨pieces: n, ..⟩
+priced(g: Goods) → Prices String ← ⟨each: [g.price], note: "one"⟩
+
+test total
+  "one": 1 ⇒ 56

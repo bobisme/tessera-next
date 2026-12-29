@@ -8,7 +8,7 @@ and `fit.ml`), and the first stage of the rest of the type checker (`notes/check
 - `compiler types FILE`: what comes of steps with types, see below
 - `compiler library FILE`: the same with the rules for files of the library, such as `Array.map(...)` as the name of a function
 
-`src/checker.tes` is a second command, until the checker is whole. `checker LIBRARY FILE ...` shows checked programs, see below. LIBRARY is `lib/prelude.tes`; without a
+`src/checker.tes` is a second command, until the checker is whole. `checker LIBRARY FILE ...` shows checked programs, each with all files that it uses, see below. LIBRARY is `lib/prelude.tes`; without a
 FILE it shows what the library declares.
 
 ## What goes in
@@ -84,13 +84,17 @@ spaces. Types have numbers from 0, in the order in which they are made. Steps th
 
 ## Checked programs
 
-`checker` prints `---- FILE` in front of each file. A mistake in one of them is its result, and the command still ends with code 0.
+`checker` prints `---- FILE` in front of each program, and in it `-- report.tes` in front of each of its files, each behind those that it uses, the one that was given last.
+A mistake in one of them is its result, and the command still ends with code 0.
 
 - First what the file declares: `type NAME PARAMS [ordered] [opaque]` with its `field`, `case` and `own` lines, and `signature NAME ID : TYPE [where GROUPS]`.
 - Then for each definition a line `== LINE:COLUMN KIND NAME` and its typed tree, or its first mistake as `LINE:COLUMN: MESSAGE`. A line of the tree is
   `LINE:COLUMN KIND [WORDS] : TYPE`, its parts two spaces further in. Local names are counted anew in each definition: `line#1`.
 - `not built here yet: ...` as the message: this checker does not know that form yet. It says nothing about the program.
-- A mistake in the names or the form of the file is all that is printed of it.
+- A mistake in the names of a file is all that is printed of it. Of the files that use it: `nothing is said about it, since a file that it uses has a mistake in its names`.
+- If a file cannot be read, has a mistake in its form or uses itself through others, only that is printed, for all files under the name of the one that was given.
+- `report.tes:LINE:COLUMN: MESSAGE` if a mistake stands in another file than the one that is shown: in a constant of that file.
+- The compiler says `/the/whole/path/lost.tes: No such file or directory` in the words of the system, `checker` `lost.tes: no such file`.
 
 `test/checked.ml` prints the same from OCaml, `./check checker SEED COUNT` compares all files, the refused programs and COUNT damaged ones.
 

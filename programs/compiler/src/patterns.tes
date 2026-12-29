@@ -89,7 +89,7 @@ bindName(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, name: St
   None →
     taken ← if name ∈ rules.free then None
       else if isSome(find(scope.locals, name)) then Some("already has a value here")
-      else if ¬scope.world.inLibrary ∧ name ∈ scope.world.program.constants then Some("is a constant")
+      else if ¬scope.world.inLibrary ∧ name ∈ scope.world.file.names.constants then Some("is a constant")
       else None
     match taken
       Some(why) if rules.sure → Err(⟨at, message: f"{name} {why}; take another name"⟩)
@@ -121,7 +121,7 @@ record(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, fields: Ar
           Some((_, part)) → Ok(part)
           None → Err(wrong(f"name the field {field} too, or write {field}: _")))?
         product(ty, each(scope, state, rules, at, map(wanted, ((_, one)) ↦ one), parts)?)
-      Cases(_) | Basic → Err(wrong(noRecord(state.store, ty)))
+      Cases(_) | Basic → Err(wrong(noRecord(scope.world, state.store, ty)))
     _ → Err(wrong("the type of this record is not known here"))
 
 ## others: the name for the rest of the array, or nothing.

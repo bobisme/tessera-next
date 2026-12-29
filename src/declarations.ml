@@ -257,7 +257,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
                 | _ -> ());
               if own = "parse" && words world.table key <> [] then error pos "%s is there already, because the cases of %s have words; take another name" name owner;
               Hashtbl.replace world.below s.id (s, pub || counts_everywhere own);
-              Hashtbl.add world.below_names own key);
+              Hashtbl.replace world.below_names own (key :: types_below world own));
           is_open pub pos name (Fun (s.ptypes, s.result));
           if library then hide "function" pub s.id else hide "value" pub name;
           Hashtbl.replace names.functions (if library then s.id else name) s

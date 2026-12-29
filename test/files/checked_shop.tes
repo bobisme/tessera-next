@@ -1,0 +1,15 @@
+# For checked_files.tes: a file between the two. It has a name of its own for a type of the other, hands on some of its names, and calls some as that one does.
+
+use self.checked_money
+pub use self.checked_money (Coin, allowed, fresh)
+
+pub type Price ← checked_money.Money
+pub type Prices a ← ⟨each: Array Price, note: a⟩
+pub type Goods ← ⟨pieces: I64, price: Price ← checked_money.free⟩
+  (a: Goods) + (b: Goods) ← ⟨pieces: a.pieces + b.pieces, price: a.price + b.price⟩
+  pub worth(g: Goods) → Price ← g.price × g.pieces
+
+# The same name as in the other file, and another one than there.
+free ← 12
+pub limit ← free + checked_money.allowed + allowed
+pub total(n: I64) → I64 ← n + limit

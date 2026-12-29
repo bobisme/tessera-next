@@ -305,7 +305,7 @@ let no_log pos =
 
 let unknown_function env pos name first =
   (match look first with
-  | Con (key, _) when Hashtbl.mem env.world.below (below_id key name) && not (List.mem key (types_with_own env name)) -> error pos "%s" (no_pub key name)
+  | Con (key, _) when Hashtbl.mem env.world.below (below_id key name) && not (is_there env name key) -> error pos "%s" (no_pub key name)
   | _ -> ());
   match types_with env name with
   | [] when types_with_own env name <> [] ->
@@ -366,7 +366,7 @@ let value env want e name =
               else if name = "pi" && types_with_own env name = [] then (
                 Not_in_tessera.form "what is said about pi";
                 error e.pos "there is no value pi; write F64.pi")
-              else if types_with env name = [] && types_with_own env name = [] then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
+              else if not (Lazy.force (snd (in_owners env name)) || has_owner env name) then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
               else unknown_function env e.pos name first))
 
 (* A constant that is worked out right now: could it hold a function? Then a call of its name means it, and says that it needs its own value.

@@ -5,7 +5,7 @@ use self.lexer (Mistake, Place)
 use self.names (isBasic)
 use self.scope (Signature, World, fromRight, isJson, isUnnamed, ownWords, signText)
 use self.syntax
-use self.types (Declared, Table, Type, belowId, empty, isKinds, plain)
+use self.types (Declared, Table, Type, belowId, empty, isKinds, plain, splitFile)
 
 shown(ty: Type) → String ← show(empty, ty)
 isOf(key: String, ty: Type) → Bool ← ty is Con(own, _) ∧ own = key
@@ -42,19 +42,19 @@ pub misplacedJson(world: World, name: String, s: Signature, at: Place) → Resul
     ("toJson", [ty, .._], _) → Some(ty)
     ("fromJson", _, Con("Result", [ty, _])) → Some(ty)
     _ → None
-  Table(all) ← world.table
   Err(⟨at, message: match about
     None | Some(Var(_)) → f"{name} is the function for the JSON of one type and stands below that; take another name"
-    Some(Con(key, _)) if key ∈ all ∧ ¬(isBasic(key) ∨ isKinds(key) ∨ key ∈ world.library.types) →
-      own ← plain(key)
+    Some(Con(key, _)) if isSome(entry(world.table, key)) ∧ ¬(isBasic(key) ∨ isKinds(key) ∨ key ∈ world.library.types) →
+      ((home, _), own) ← (splitFile(key), plain(key))
       line ← if name = "toJson" then f"toJson(value: {shown(must(about))}) → String ← …" else f"fromJson(text: String) → Result {own} String ← …"
-      f"{name} stands below its type, further in: on the lines behind 'type {own} ← …' write '  {line}'"
+      if home = world.file.name then f"{name} stands below its type, further in: on the lines behind 'type {own} ← …' write '  {line}'"
+      else f"{name} for {own} stands below the type, in {home}.tes. Here, take another name, or a type of your own around it, as in type Own ← Own({own})"
     Some(ty) →
       f"{name} stands below a type of this file, and {shown(ty)} is none; take another name, or a type of your own around it, as in type Own ← Own({shown(ty)})"⟩)
 
 ## What has no name of its own is for every value of the type. Some: it is one of + - × < 0 1 for two of the type, and asks this of its parameters:
-## Ord for the first. below: what stands below the types so far.
-pub checkUnnamed(declared: Declared, below: Dict String Signature, key: String, name: String, s: Signature, at: Place)
+## Ord for the first. below: what stands below the types so far, by its name among those of all files.
+pub checkUnnamed(declared: Declared, below: String → Option Signature, key: String, name: String, s: Signature, at: Place)
   → Result (Option (Array (String, I64))) Mistake
   ←
   own ← plain(key)
@@ -78,11 +78,11 @@ pub checkUnnamed(declared: Declared, below: Dict String Signature, key: String, 
   Ok(if forTwo then Some(filterMap(s.where, ((group, var)) ↦ map(indexOf(params, var), i ↦ (group, i)))) else None)
 
 ## Length × Time can stand below one of the two only.
-onOneSide(below: Dict String Signature, key: String, name: String, s: Signature, at: Place) → Result Unit Mistake ←
+onOneSide(below: String → Option Signature, key: String, name: String, s: Signature, at: Place) → Result Unit Mistake ←
   match s.params
     [a, b] if ¬(isOf(key, a) ∧ isOf(key, b)) →
       (other, there) ← if isOf(key, a) then (b, fromRight(name)) else (a, removePrefix(name, "…"))
-      match if other is Con(home, _) then below[belowId(home, there)] else None
+      match if other is Con(home, _) then below(belowId(home, there)) else None
         Some(f) if all(enumerate(f.params), ((i, one)) ↦ one is Con(first, _) ∧ isOf(first, s.params[i])) →
           Err(⟨at, message: f"{shown(a)} {signText(name)} {shown(b)} stands below {shown(other)} already"⟩)
         _ → Ok(())

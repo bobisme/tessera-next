@@ -28,8 +28,8 @@ let check name ~got ~wanted =
 (* A new folder, removed at the end. *)
 let folder = Filename.temp_dir "tessera-suite" ""
 
-let remove folder =
-  Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
+let rec remove folder =
+  Array.iter (fun name -> let path = Filename.concat folder name in if Sys.is_directory path then remove path else Sys.remove path) (Sys.readdir folder);
   Sys.rmdir folder
 
 (* The number of the last unknown type in the library. *)
@@ -591,7 +591,7 @@ let checker = "../programs/compiler/src/checker.tes"
 let new_forms () =
   let compare what ~whole ~each got wanted =
     let found = Checked_same.nothing () and text = "type A\n== 1:1 function f\n  1\n== 2:1 function g\n  2\n" in
-    Checked_same.compare_one ~quiet:true ~wanted:{ Checked.text; whole; each } found what "" got;
+    Checked_same.compare_one ~quiet:true found what ~kept:(fun _ -> "") { Checked.file = "main.tes"; text; whole; each } got;
     check what ~got:(Printf.sprintf "%d the same, %d not built, %d different" found.same found.missing found.differ) ~wanted
   in
   let f = "type A\n== 1:1 function f\n  3\n== 2:1 function g\n  2\n" and new_ = Some "sums" in
@@ -605,26 +605,29 @@ let checker_with_words () =
   if Sys.getenv_opt "TESSERA_PLANTED" = None then
     check checker ~got:(match mistakes checker (Build.read_file checker) with Ok _ -> "good" | Error found -> found) ~wanted:"good"
   else
-    let own = List.map (fun name -> (name, Build.read_file name)) [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes" ] in
-    let programs = own @ Pieces.refused () in
-    let paths = List.mapi (fun i (_, text) -> (Printf.sprintf "program %d" i, text)) programs in
-    let files = ("broken", "f(a: Text) → I64 ← ?\n") :: ("prelude", Prelude_text.text) :: paths in
+    let own name = { Pieces.name; files = Option.value (Pieces.small_program name) ~default:[ (Pieces.main, Build.read_file name) ] } in
+    let own = List.map own [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes"; "files/checked_files.tes" ] in
+    let programs = own @ List.map (fun (name, text) -> { Pieces.name; files = Pieces.split text }) (Pieces.refused ()) in
+    let folder i = Printf.sprintf "program %d" i in
+    let files = [ ("broken", "f(a: Text) → I64 ← ?\n"); ("prelude", Prelude_text.text) ] in
     with_files files @@ fun where ->
-    let others base _ = [ Build.execute base (List.map (fun (name, _) -> Filename.concat where name) (("prelude", "") :: paths)) ] in
+    List.iteri (fun i program -> Pieces.write (Filename.concat where (folder i)) program) programs;
+    let paths = List.mapi (fun i _ -> Filename.concat (folder i) Pieces.main) programs in
+    let others base _ = [ Build.execute base (List.map (Filename.concat where) ("prelude" :: paths)) ] in
     let judge = function
       | [ (o : Eval.outcome) ] when o.code = 0 ->
           let found = Checked_same.nothing () in
           let answers = Checked_same.answers o.out in
           if List.length answers <> List.length programs then "not one answer for each program"
           else
-            let missing = List.map2 (fun (name, text) got -> Checked_same.compare_one found name text got; found.missing) programs answers in
+            let missing = List.map2 (fun program got -> Checked_same.compare_program found program got; found.missing) programs answers in
             let is_whole i = snd (Checked_same.split_blocks [] (Checked_same.lines (List.nth answers i))) <> [] in
             (* So that it cannot say "not built here yet" to more and more of them. *)
             if found.differ > 0 then Printf.sprintf "%d different" found.differ
             else if List.nth missing (List.length own - 1) > 0 then "one of files/checked*.tes is not handled completely"
             (* A mistake in the form of a file hides all the rest of it. *)
             else if not (List.for_all is_whole (List.mapi (fun i _ -> i) own)) then "one of files/checked*.tes cannot be read"
-            else if found.whole < 430 then Printf.sprintf "only %d handled completely" found.whole
+            else if found.whole < 520 then Printf.sprintf "only %d handled completely" found.whole
             else ""
       | outcomes -> all show outcomes
     in
@@ -680,15 +683,7 @@ let read_list path =
 
 let read_lists folder = List.concat_map read_list (files folder ".txt")
 
-(* The files of a program: the first is main.tes, each of the others stands behind === and its name. *)
-let split program =
-  let step (name, lines, found) line =
-    if String.starts_with ~prefix:"=== " line then (String.sub line 4 (String.length line - 4), [], (name, lines) :: found)
-    else (name, line :: lines, found)
-  in
-  let name, lines, found = List.fold_left step ("main.tes", [], []) (String.split_on_char '\n' program) in
-  let text i lines = String.concat "\n" (List.rev lines) ^ if i = List.length found then "" else "\n" in
-  List.mapi (fun i (name, lines) -> (name, text i lines)) (List.rev ((name, lines) :: found))
+let split = Pieces.split
 
 (* What `check` cannot prove at the calls of a program. *)
 let hinted () =

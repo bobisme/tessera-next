@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order after the review: 2, 4, 3, several files, 5, the rest of 6.
+Order: 2, 4 and several files are done; then 3 (lambda, function by its name, local function, `Array.repeat`, one's own function with a name of the library, `items[].x`, case as a function), 5, the rest of 6.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -205,3 +205,83 @@ programs found it.
 **Right code that was refused:** 2 times "already has a value here", both for other names than states: a second `open` for an unknown type, and `own` as a parameter of a local function.
 
 **Messages that led wrong:** one. `Err(⟨at, message⟩)` where `Mistake` was not imported said "no record type has just these fields"; the missing `use` was the mistake.
+
+## Several files, 2026-12-29 (bn-hwv)
+
+New: `files.tes` (from the first file to all others, circles, files that are not there). `World` in `scope.tes` is now what one file sees; `File` is what others need of it. `checker` shows all
+files of a program, each behind those that it uses.
+
+**It checks itself:** 24 files, 782 definitions: 527 the same as in OCaml, 255 not built here yet, none different (after the merge with main, ranges and gaps included). Before it, 254, of them 155 are for lambdas, 45 for functions handed on by name, 23 for
+`Array.repeat` and the like, 17 for a function of one's own with a name of the library. So nearly all that is left is stage 3.
+
+| | Files handled completely | Definitions the same | of them with a mistake | Not built yet | Different |
+|---|---|---|---|---|---|
+| 267 `.tes` files, each with those that it uses | 87 | 2,158 | 57 | 1,025 | 0 |
+| 586 refused programs | 530 | 1,273 | 643 | 259 | 0 |
+| 42,000 damaged programs, seeds 7 and 31 | 34,893 | 135,584 | 39,143 | 42,727 | 0 |
+
+A damaged program can have several files now, with the damage in one of them. The numbers are not those of stage 4 plus something: definitions of files that others use count with each program.
+
+**Is OCaml right?** 46 small programs and `test/files/checked_files.tes`, written from the rules before looking at an answer: no wrong result, no wrong refusal, no message that leads wrong. In
+size it was not right, see below.
+
+**Planted mistakes, 24 of my own.** One changes nothing: `impossible.tes` asked whether a record is opaque, where no pattern can look into one; the question is gone. Of the other 23 the programs
+found 20. Missed: a hint with a case that has no `pub`, a function without `pub` below the type of another file beside one of the same name here, and `fs.readText` where `fs` is a function of the file.
+Five refused programs more, and all are found; four mistakes stay in `test/planted/`.
+
+### Large programs
+
+Giga-instructions without the library (0.11 / 0.13), Tessera / OCaml. `./check growth` measures this in ten seconds and fails if four times as many files cost much more than four times as much.
+
+| | 75 files | 300 files |
+|---|---|---|
+| 200 lines each, each uses the three before it (57,558 lines) | 1.85 / 1.00 | 7.55 / 4.18 |
+| the same, one file that 299 others use | 1.84 / 1.00 | 7.39 / 4.00 |
+| the same, one behind the other | 1.84 / 0.99 | 7.44 / 4.13 |
+| one function name below each type | 0.28 / 0.19 | 1.27 / 0.87 |
+| 299 records without a type, among 2,691 types | 0.15 / 0.09 | 1.59 / 0.88 |
+| the same, and none fits | 0.19 / 0.21 | 2.32 / 2.82 |
+| 100 names imported from the first file | 0.44 / 0.35 | 1.72 / 1.39 |
+| constants of constants | 0.20 / 0.12 | 0.84 / 0.53 |
+
+So 1.8 times OCaml, half a second and 112 MB for 57,558 lines. The text that `checker` prints is part of that, 1.5 of the 7.55; OCaml prints nothing here.
+
+**Two forms were bad, in OCaml too**, and are repaired in both: 300 files, each with a function `weight` and nine types with a `weight` below them, cost 124 G in Tessera and 87 G in OCaml (now 1.3 and 0.9),
+since each call sorted all types with that name to ask whether there is one. 299 records that fit no type cost 92 and 338 G (now 2.3 and 2.8).
+
+**One is left (bn-2m9):** each file knows all files that it reaches. A chain of 4,000 files of two lines costs 640 MB, in OCaml 380 MB. 1,000 files: 47 MB.
+
+**Copies:** 16 arrays for each line, with 75 files as with 300, so none grows with the program. Two places could have copied the table of all types for each file: a file writes its types into a
+small table of its own (`Table.new`), and `include` puts them to the others, one by one.
+
+### What is kept of a file
+
+`File`: its names (functions with their signatures, constants, types, second names, cases, what has no `pub`), the entries of its types, the functions below them, which files and modules it
+uses and reaches, and the source of its constants and defaults. No bodies of functions, no tests. Of other files it has only names such as `report/Row`. Beside it stand the values of its constants,
+in the state, under the same kind of name.
+
+Where the instructions go for the 300 files: reading 3.2 G, names 0.8, bodies 2.1, printing 1.5. So a file of 200 lines costs 11 M to read, 3 M for its names and 7 M for its bodies.
+
+**How that fits to `kept.ml`:**
+
+| `kept.ml` | here |
+|---|---|
+| `header.uses`, by the text alone | `Source.uses` in `files.tes` |
+| `header.outline`: definitions without bodies, declared again whenever a file that uses this one has changed | `File`: declared already, so it could be kept as it is |
+| `header.offers`: a digest of all that others can see | a digest of `File`. It has names without `pub` too, for messages; those must not count. And it has places (lines), in `Source.at` |
+| `facts.types`, `facts.constants` | `File.types`, and `state.constants` under the names of this file |
+| `rest`: the bodies | `typed.Definition`, only for `test` and `build` |
+
+A `File` depends on its text and on the `File`s of those that it uses, so its key is the same as that of `facts` today. If one of 300 files changes inside, there is one to read and to check, 21 M, and
+299 to put into the tables. If it offers something else, those that use it are read and checked again, here three files of 300, and all of them if it is the one that 299 use: 6 G. `unchanged.ml` (which tests need not run again) looks at finished
+code and not at files, so nothing changes there. Two things are in the way: the state hands on the count of local names, which has to start anew in each file as in `check.ml`, and `reaches` (bn-2m9).
+
+### Old states with several files
+
+**Used by mistake: none**, and none in the costs.
+
+**Right code that was refused:** 3 times "already has a value here", for `name`, `written` and `names`, all inner names in a pattern, none a state.
+
+**Messages that led wrong:** none. "The value files hides the module files here" was new to me and right.
+
+**The one real mistake of mine that a run found** was no old state: "this type belongs to this file" was taken for "it has this function". `must` stopped the program, with the line.

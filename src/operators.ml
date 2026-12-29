@@ -242,7 +242,7 @@ and plain_arithmetic ?known env want (e : expr) op a b =
   let name = operator op in
   let named right = if right then from_right name else name in
   let own ~right ty = own_operator env (named right) ty and need_line ~right ty = need_line env e.pos (named right) ty in
-  match operands ?known ~by_item:true ~own ~own_right:(fun () -> types_with_own env (from_right name) <> []) ~need_line env (if op = Div then fresh () else want) a b with
+  match operands ?known ~by_item:true ~own ~own_right:(fun () -> has_owner env (from_right name)) ~need_line env (if op = Div then fresh () else want) a b with
   | `Own (f, a, b) -> own_call env want e.pos f a b
   | `Items (left, right) -> by_item env want e op a b left right
   | `Same ((a : T.expr), (b : T.expr)) ->
