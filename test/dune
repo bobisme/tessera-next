@@ -29,6 +29,7 @@
   places.txt
   modules.txt
   differences.txt
+  tried.txt
   suite.ml
   (glob_files ../src/*.ml)
   (source_tree good)

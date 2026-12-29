@@ -1,0 +1,650 @@
+(* What functions promise, tried on random values: guide/WRITING.md, "What a function promises".
+
+   The evaluator (eval.ml) runs each function that has a `requires`, `validates` or `ensures`, with inputs made as for `tessera compare`
+   (compare.ml). Only inputs that `requires` allows count. Random ones seldom fit together, so some are made to: indexes that are in the
+   array, equal lengths, a number that is what a condition compares it with. Nothing is proven: 200 inputs that keep a promise are not all.
+
+   That a broken `validates` gives its error needs no test here: the compiler puts it in front of the body (Typed.whole). *)
+
+open Types
+open Typed
+
+(* ---- which functions ---- *)
+
+let has_promises (f : func) = f.requires <> [] || f.validates <> [] || f.ensures <> []
+
+(* Why it cannot be tried. *)
+let obstacle program (f : func) =
+  if f.uses <> [] then Some ("uses " ^ String.concat ", " f.uses)
+  else if List.exists (fun ty -> List.mem "→" (Compare.types_in program ty)) (Compare.of_params f) then Some "takes a function"
+  else None
+
+(* Those with promises, in the order in which they stand in the files. `all`: also those without, to measure what this would say. *)
+let functions ?(all = false) program =
+  let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && (all || has_promises f) then f :: found else found) program.functions [] in
+  List.sort (fun (a : func) (b : func) -> compare (a.at.file, a.at.line, a.id) (b.at.file, b.at.line, b.id)) ours
+
+(* ---- values of opaque types ---- *)
+
+exception Nobody_makes of string
+
+type makers = { functions : func list; constants : string list }
+
+(* The functions and constants with `pub` in the file of an opaque type that give one, alone or in an Option, a Result or a tuple. Others may
+   give what nobody outside of that file ever sees. *)
+let makers program ~texts key =
+  let is_about (f : func) =
+    let rec go ty =
+      match look ty with
+      | Con (name, _) when name = key -> true
+      | Con (("Option" | "Result"), good :: _) -> go good
+      | Tuple parts -> List.exists go parts
+      | _ -> false
+    in
+    f.uses = [] && go f.result && obstacle program f = None
+  in
+  let file = fst (split_file key) in
+  let is_own (path, _) = file_of program { Syntax.file = path; line = 0; col = 0 } = file in
+  let definitions = match List.find_opt is_own texts with Some (path, text) -> Parser.program path text | None -> [] in
+  let pub = List.filter_map (function Syntax.Function { pub = true; pos; _ } -> Some pos | _ -> None) definitions in
+  let functions = Hashtbl.fold (fun _ (f : func) all -> if List.mem f.at pub && is_about f then f :: all else all) program.functions [] in
+  let is_constant id = match Hashtbl.find_opt program.constants id with Some { ty; _ } -> (match look ty with Con (name, _) -> name = key | _ -> false) | None -> false in
+  let constants = List.filter_map (function Syntax.Constant { pub = true; name; _ } when is_constant (Places.key_of file name) -> Some (Places.key_of file name) | _ -> None) definitions in
+  { functions = List.sort (fun (a : func) (b : func) -> compare a.id b.id) functions; constants = List.sort compare constants }
+
+(* The opaque types of the program in these types. *)
+let opaque_in program types =
+  let all = List.concat_map (Compare.types_in program) types in
+  List.filter (fun key -> is_opaque program.types key && not (String.contains key '.')) (List.sort_uniq compare all)
+
+(* Those that are needed for this function, each with what makes it. *)
+let needed_makers program ~texts (f : func) =
+  let known = Hashtbl.create 8 in
+  let rec go = function
+    | [] -> ()
+    | key :: rest when Hashtbl.mem known key -> go rest
+    | key :: rest ->
+        let all = makers program ~texts key in
+        Hashtbl.replace known key all;
+        go (opaque_in program (List.concat_map Compare.of_params all.functions) @ rest)
+  in
+  go (opaque_in program (Compare.of_params f));
+  known
+
+(* The parts of a result that have the wanted type. *)
+let rec parts_like program key ty (value : Eval.value) =
+  match (look ty, value) with
+  | Con (name, _), _ when name = key -> [ value ]
+  | Con ("Option", [ good ]), C (1, [ value ]) | Con ("Result", good :: _), C (0, [ value ]) -> parts_like program key good value
+  | Tuple types, P values -> List.concat (List.map2 (parts_like program key) types values)
+  | _ -> []
+
+(* ---- what is found out ---- *)
+
+type found = {
+  id : string;
+  tried : int; (* different inputs that `requires` allows *)
+  refused : int; (* those that it does not *)
+  because : string; (* the condition that most of them break *)
+  broken : string list; (* lines about a small input that breaks a promise *)
+  only : string; (* None or Err, if it gave nothing else *)
+  unchecked : bool; (* it has an `ensures`, but no result had what they name *)
+  stops : (int * string) option; (* how many inputs made it stop, and one of them; without numbers that get too large *)
+  ended : int; (* how many inputs gave a result *)
+  endless : int; (* inputs that take too much *)
+  cut_short : bool; (* it takes so long that there was no time for all inputs *)
+}
+
+let wanted = ref 200
+let most_rounds = ref 4000
+let most_steps = ref 20_000 (* for one input *)
+let most_work = ref 2_000_000 (* steps for one function *)
+
+(* Fewer than these, although `requires` refused most: that says nothing. *)
+let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < 20 && found.refused > found.tried)
+
+(* ---- inputs that fit together ---- *)
+
+let below = Compare.below
+let chance = Compare.chance
+let pick_from all = List.nth all (below (List.length all))
+
+(* `change` gets each part of a value with its type, from outside to inside; None: look into it. *)
+let rec rework program change ty (value : Eval.value) : Eval.value =
+  let all types values = List.map2 (rework program change) types values in
+  if Compare.drawn_by program ty <> None then value
+  else
+    match change (look ty) value with
+    | Some value -> value
+    | None -> (
+        match (Eval.parts_of program ty, value) with
+        | `Array item, A items -> A (Array.map (rework program change item) items)
+        | `Product fields, P values -> P (all (List.map snd fields) values)
+        | `Cases (_, cases), C (tag, values) -> C (tag, all (snd (List.nth cases tag)) values)
+        | _ -> value)
+
+let is_number ty = look ty = i64
+
+(* How long the arrays and texts are, those in others left out. *)
+let lengths program params input =
+  let found = ref [] in
+  let look_at _ : Eval.value -> Eval.value option = function
+    | A items as value -> found := Array.length items :: !found; Some value
+    | S text as value -> found := List.length (Compare.characters text) :: !found; Some value
+    | _ -> None
+  in
+  List.iter2 (fun ty value -> ignore (rework program look_at ty value)) params input;
+  !found
+
+(* Numbers from 0 to 9. *)
+let small program params input =
+  let one ty : Eval.value -> Eval.value option = function
+    | I n when is_number ty -> Some (I (Int64.abs (Int64.rem n 10L)))
+    | F x -> Some (F (Float.abs (if chance 30 then Float.rem x 1.0 else Float.rem x 10.0)))
+    | _ -> None
+  in
+  List.map2 (rework program one) params input
+
+let fitted (side : Compare.side) params input =
+  let program = side.program in
+  let with_all change input = List.map2 (rework program change) params input in
+  let equal_lengths input =
+    match List.filter (( < ) 0) (lengths program params input) with
+    | [] -> input
+    | all ->
+        let n = List.fold_left min max_int all in
+        let cut _ : Eval.value -> Eval.value option = function
+          | A items when Array.length items >= n -> Some (A (Array.sub items 0 n))
+          | S text -> Some (S (String.concat "" (List.take n (Compare.characters text))))
+          | A _ as value -> Some value
+          | _ -> None
+        in
+        with_all cut input
+  in
+  let places input =
+    match lengths program params input with
+    | [] -> input
+    | all -> with_all (fun ty value -> match value with I _ when is_number ty -> Some (I (Int64.of_int (below (pick_from all + if chance 25 then 2 else 0)))) | _ -> None) input
+  in
+  let in_order input =
+    let one ty (value : Eval.value) : Eval.value option =
+      match (ty, value) with
+      | Con ("Array", [ item ]), A items ->
+          let compare a b = Eval.order program item a b in
+          let items = Array.to_list items in
+          Some (A (Array.of_list (if chance 50 then List.sort_uniq compare items else List.stable_sort compare items)))
+      | _ -> None
+    in
+    (* Some types have no order. *)
+    try Compare.within side (fun () -> with_all one input) with Failure _ -> input
+  in
+  (* An item of an array that is handed over, too. *)
+  let items_of input =
+    let one ty value =
+      let known = List.concat (List.map2 (fun other (value : Eval.value) -> match (look other, value) with Con ("Array", [ item ]), A items when Compare.closed item = ty -> Array.to_list items | _ -> []) params input) in
+      if known <> [] && chance 50 then pick_from known else value
+    in
+    List.map2 one params input
+  in
+  let sometimes percent change input = if chance percent then change input else input in
+  input |> sometimes 25 (small program params) |> sometimes 25 equal_lengths |> sometimes 30 places |> sometimes 15 in_order |> sometimes 40 items_of
+
+(* The conditions of a chain or a ∧, each for itself. *)
+let rec conjuncts (e : expr) = match e.e with If (a, b, { e = Bool false; _ }) -> conjuncts a @ conjuncts b | _ -> [ e ]
+
+(* A parameter that a broken condition compares with something becomes what it is compared with, or lies just beside it:
+   for total = sum(parts) the sum. *)
+let solved (side : Compare.side) (f : func) types (c : condition) input =
+  let env = Eval.inside side.program f types input in
+  let is_broken e = Eval.int (Eval.eval env e) = 0L in
+  let place name = List.find_index (fun ((p : pattern), _) -> p.p = PName name) f.params in
+  let near op : Eval.value -> Eval.value = function
+    | I n -> let by = Int64.of_int (below 3) in I (match (op : Syntax.compare) with Eq | Ne -> n | Lt | Le -> Int64.sub n by | Gt | Ge -> Int64.add n by)
+    | F x -> let by = float_of_int (below 3) in F (match op with Eq | Ne -> x | Lt | Le -> x -. by | Gt | Ge -> x +. by)
+    | value -> value
+  in
+  let turned : Syntax.compare -> Syntax.compare = function Lt -> Gt | Le -> Ge | Gt -> Lt | Ge -> Le | same -> same in
+  let one e =
+    let ways =
+      match e.e with
+      | Compare (op, a, b) ->
+          let from op a b = match a.e with Local name -> Option.to_list (Option.map (fun i -> (i, op, b)) (place name)) | _ -> [] in
+          from op a b @ from (turned op) b a
+      | _ -> []
+    in
+    match ways with
+    | [] -> None
+    | _ when not (is_broken e) -> None
+    | _ ->
+        let i, op, other = pick_from ways in
+        let value = near op (Eval.eval env other) in
+        Some (List.mapi (fun k old -> if k = i then value else old) input)
+  in
+  Compare.within side (fun () -> List.find_map one (conjuncts c.test))
+
+(* ---- one function ---- *)
+
+type answer =
+  | Refused of int (* by the condition with this number *)
+  | Endless
+  | Gave of Eval.value * int (* for how many `ensures` there was something to check *)
+  | Stopped of string
+  | Broken of Eval.value option * string
+
+(* 9223372036854775807 + 1: nearly every function has such inputs, and nobody means them. Only at the end, as arithmetic says it: the words of
+   an error of the program can say "too large" as well. *)
+let is_large why = List.exists (fun words -> String.ends_with ~suffix:words why) [ " does not fit into 64 bits"; "the result is too large for an F64" ]
+
+(* For each function with promises, which tests reach it. Found out once for a program, since it goes through all that each test reaches. *)
+let reaching : (program * (string, bool list) Hashtbl.t) option ref = ref None
+
+let tests_of program =
+  match !reaching with
+  | Some (known, tests) when known == program -> tests
+  | _ ->
+      let promising = functions program and tests = Hashtbl.create 64 in
+      let reached = List.map (fun test -> Places.reached program (Places.code_of_test test)) program.tests in
+      List.iter (fun (f : func) -> Hashtbl.replace tests f.id (List.map (fun all -> Hashtbl.mem all f.id) reached)) promising;
+      reaching := Some (program, tests);
+      tests
+
+let try_one program ~texts id =
+  (* The same inputs each time, so that the same program gets the same answer. *)
+  Random.init 1;
+  Eval.seed := 1L;
+  Compare.most_steps := !most_steps;
+  let side = Compare.side program in
+  let f = Hashtbl.find program.functions id in
+  let types = Compare.types_of f and params = Compare.of_params f and result = Compare.of_result f in
+  let work = ref 0 in
+  let within ?visit todo = Fun.protect (fun () -> Compare.within ?visit side todo) ~finally:(fun () -> work := !work + !most_steps - max 0 !Compare.steps) in
+  let reached = List.of_seq (Hashtbl.to_seq_keys (Places.reached_from program id)) in
+  let ours id = match Hashtbl.find_opt program.functions id with Some f -> f.at.file <> "library" | None -> not (is_default id) in
+  let pool = Compare.literals (List.concat_map (Compare.code_in program) (List.sort compare (List.filter ours reached))) in
+  (* ---- opaque types ---- *)
+  let known = needed_makers program ~texts f in
+  let made : (string, Eval.value list) Hashtbl.t = Hashtbl.create 8 in
+  (* prices.of(5), for a value that shows only Price(…) in other files. *)
+  let origins : (string * Eval.value, string) Hashtbl.t = Hashtbl.create 64 in
+  let source ty =
+    match look ty with
+    | Con (key, own) when Hashtbl.mem known key ->
+        let { functions = all; constants } = Hashtbl.find known key in
+        let size value = let text = Eval.show program ty value in (String.length text, text) in
+        let make recent depth =
+          if all = [] && constants = [] then raise (Nobody_makes key);
+          let simple = List.filter (fun m -> not (List.mem key (List.concat_map (Compare.types_in program) (Compare.of_params m)))) all in
+          let rec again n =
+            if n = 0 then raise Compare.Too_deep;
+            let i = below (List.length constants + List.length all) in
+            if i < List.length constants || (constants <> [] && depth <= 0) then
+              let id = pick_from constants in
+              let value = within (fun () -> Eval.eval { program; vars = []; locals = Eval.Names.empty } { e = Constant id; ty; pos = f.at }) in
+              Hashtbl.replace origins (key, value) (Scope.title id);
+              value
+            else
+            let (m : func) = pick_from (if (depth <= 0 || chance 40) && simple <> [] then simple else all) in
+            (* Only the types that stand right behind the name of the type, as in Index k. The others are I64. *)
+            let rec vars ty = match look ty with
+              | Con (name, parts) when name = key -> List.concat (List.map2 (fun part ty -> match look part with Var name -> [ (name, ty) ] | _ -> []) parts own)
+              | Con (_, parts) | Tuple parts -> List.concat_map vars parts
+              | _ -> []
+            in
+            let vars = vars m.result in
+            let vars = List.map (fun name -> (name, Option.value ~default:i64 (List.assoc_opt name vars))) m.types in
+            let types = List.map snd vars in
+            let arguments = List.map (fun (_, ty) -> Compare.draw side pool recent (min 2 (depth - 1)) (substitute vars ty)) m.params in
+            let run () =
+              let env = Eval.inside program m types arguments in
+              if List.for_all (fun (c : condition) -> Eval.int (Eval.eval env c.test) <> 0L) m.requires then parts_like program key (substitute vars m.result) (Eval.func program m.id types arguments) else []
+            in
+            match within run with
+            | [] -> again (n - 1)
+            | found ->
+                let value = pick_from found in
+                if m.types = [] && not (Hashtbl.mem origins (key, value)) then Hashtbl.replace origins (key, value) (Compare.call_text side m.id arguments);
+                Hashtbl.replace made key (value :: Option.value ~default:[] (Hashtbl.find_opt made key));
+                value
+            | exception (Eval.Stop _ | Compare.Enough | Stack_overflow) -> again (n - 1)
+          in
+          again 8
+        in
+        let below value =
+          let largest = size value in
+          let all = List.filter (fun other -> size other < largest) (Option.value ~default:[] (Hashtbl.find_opt made key)) in
+          List.take 5 (List.sort_uniq (fun a b -> compare (size a) (size b)) all)
+        in
+        Some { Compare.make; below }
+    | _ -> None
+  in
+  Compare.sources := source;
+  (* ---- one input ---- *)
+  let ready = Eval.ready program id types in
+  let bare = { ready with f = { f with ensures = [] } } in
+  let requires = Array.of_list f.requires in
+  let refusals = Array.make (max 1 (Array.length requires)) 0 in
+  let own_words = List.map (fun (_, (c : condition)) -> Eval.place program c.test.pos ^ c.words) f.ensures in
+  (* The function calls itself with what it does not allow: then it is the caller at fault. The message has the place of the call, so a call that
+     another function makes looks different. *)
+  let own_calls =
+    let names (e : expr) = match e.e with Global (other, _) when other = id -> List.map (fun (c : condition) -> Eval.place program e.pos ^ c.words) f.requires | _ -> [] in
+    List.sort_uniq compare (List.concat_map names (List.concat_map Places.all_of (Compare.code_of f)))
+  in
+  let starts_with_one all why = List.exists (fun words -> String.starts_with ~prefix:words why) all in
+  let ask ?visit input =
+    (* A condition that stops says no, like one that is false: the caller owes that it can be worked out. *)
+    let first = ref 0 in
+    let refusal =
+      let rec go env i = if i = Array.length requires then None else (first := i; if Eval.int (Eval.eval env requires.(i).test) <> 0L then go env (i + 1) else Some i) in
+      match within (fun () -> go (Eval.inside program f types input) 0) with
+      | answer -> answer
+      | exception (Eval.Stop _ | Compare.Enough | Stack_overflow) -> Some !first
+    in
+    match refusal with
+    | Some i -> Refused i
+    | None -> (
+        match within ?visit (fun () -> Eval.call program bare id types input) with
+        | exception Eval.Stop why -> if starts_with_one own_words why || starts_with_one own_calls why then Broken (None, why) else Stopped why
+        | exception (Compare.Enough | Stack_overflow | Out_of_memory) -> Endless
+        | value -> (
+            let checked = ref 0 in
+            let one env (patterns, (c : condition)) =
+              let locals = List.fold_left (fun locals p -> Option.bind locals (fun locals -> Eval.fits locals p value)) (Some env.Eval.locals) patterns in
+              Option.iter
+                (fun locals ->
+                  incr checked;
+                  try Eval.need { env with locals } c (Eval.place program c.test.pos)
+                  with Eval.Stop why when not (starts_with_one own_words why) ->
+                    (* A number that gets too large only in the condition says nothing about the function. *)
+                    if is_large why then decr checked
+                    else Eval.stop "%s%s cannot be worked out: %s" (Eval.place program c.test.pos) c.words why)
+                locals
+            in
+            match within (fun () -> let env = Eval.inside program f types input in List.iter (one env) f.ensures) with
+            | () -> Gave (value, !checked)
+            | exception Eval.Stop why -> Broken (Some value, why)
+            | exception (Compare.Enough | Stack_overflow | Out_of_memory) -> Endless))
+  in
+  let shrink is_wanted first answer =
+    let left = ref 400 in
+    let rec go input answer =
+      let one_of i (ty, value) = List.map (fun other -> List.mapi (fun k x -> if k = i then other else x) input) (Compare.simpler side ty value) in
+      (* A number that stands in several places, in all of them at once. *)
+      let numbers = ref [] in
+      let note ty (value : Eval.value) = (match value with I n when is_number ty && Int64.abs n > 2L && not (List.mem n !numbers) -> numbers := n :: !numbers | _ -> ()); None in
+      List.iter2 (fun ty value -> ignore (rework program note ty value)) params input;
+      let instead n m = List.map2 (rework program (fun ty value -> if is_number ty && value = Eval.I n then Some (Eval.I m) else None)) params input in
+      let together = List.concat_map (fun n -> List.map (instead n) [ 0L; 1L; 2L ]) (List.take 10 !numbers) in
+      let candidates = together @ List.concat (List.mapi one_of (List.combine params input)) in
+      let good input = if !left <= 0 then None else (decr left; match ask input with answer when is_wanted answer -> Some (input, answer) | _ -> None | exception _ -> None) in
+      match List.find_map good candidates with Some (input, answer) -> go input answer | None -> (input, answer)
+    in
+    go first answer
+  in
+  (* ---- all inputs ---- *)
+  let tried = ref 0 and refused = ref 0 and endless = ref 0 and checked = ref 0 and stopped = ref 0 in
+  let ended = ref 0 in
+  let tags = Hashtbl.create 4 and first_stop = ref None and broken = ref None in
+  let known_inputs = Hashtbl.create 256 in
+  (* Inputs that reached something new, and the ones that came closest to being allowed. *)
+  let corpus = ref [||] and nearest = ref [||] and nearest_of = ref 0 in
+  let reached_places = Bytes.make 65536 '0' and is_new = ref false in
+  let visit (e : expr) =
+    let i = ((e.pos.line * 211) + e.pos.col) land 65535 in
+    if Bytes.unsafe_get reached_places i = '0' && e.pos.file <> "library" then (Bytes.unsafe_set reached_places i '1'; is_new := true)
+  in
+  (* Gives the condition that refused it. *)
+  let one input =
+    if Hashtbl.mem known_inputs input then None
+    else (
+      Hashtbl.replace known_inputs input ();
+      is_new := false;
+      let answer = ask ~visit input in
+      (match answer with Refused _ | Endless -> () | _ -> incr tried);
+      if !is_new then corpus := Array.append !corpus [| input |];
+      (match answer with
+      | Refused i ->
+          incr refused;
+          refusals.(i) <- refusals.(i) + 1;
+          if i > !nearest_of then (nearest := [||]; nearest_of := i);
+          if i = !nearest_of && Array.length !nearest < 20 then nearest := Array.append !nearest [| input |]
+      | Endless -> incr endless
+      | Gave (value, n) ->
+          checked := !checked + n;
+          incr ended;
+          Hashtbl.replace tags (match value with C (tag, _) -> tag | _ -> -1) ()
+      | Stopped why -> if not (is_large why) then (incr stopped; if !first_stop = None then first_stop := Some (input, answer))
+      | Broken _ -> broken := Some (input, answer));
+      match answer with Refused i -> Some i | _ -> None)
+  in
+  let fresh () =
+    let recent = Hashtbl.create 16 in
+    fitted side params (List.map (Compare.draw side pool recent (1 + below 4)) params)
+  in
+  let changed input =
+    let k = below (List.length input) in
+    List.mapi (fun i (ty, value) -> if i = k then Compare.mutate side pool ty value else value) (List.combine params input)
+  in
+  (* An input that a condition refused, a little closer to what it asks for. *)
+  let repaired i input =
+    match below 10 with
+    | 0 | 1 | 2 | 3 | 4 -> (
+        match solved side f types requires.(i) input with
+        | Some input -> input
+        | None -> fitted side params input
+        | exception (Eval.Stop _ | Compare.Enough | Stack_overflow) -> fitted side params input)
+    | 5 | 6 -> fitted side params input
+    | _ -> changed input
+  in
+  let next () =
+    if params = [] then []
+    else if !nearest <> [||] && !tried * 4 < !refused && chance 50 then repaired !nearest_of (Compare.pick !nearest)
+    else if !corpus <> [||] && chance 40 then changed (Compare.pick !corpus)
+    else if !endless > 3 && chance 80 then small program params (fresh ()) (* a function that counts down *)
+    else fresh ()
+  in
+  (* A change to a good input often breaks only one condition, so it is worth another try. *)
+  let rec attempt more input = match one input with Some i when more > 0 -> attempt (more - 1) (repaired i input) | _ -> () in
+  (* What the author's own tests hand over: a good line for a parser is hard to make up. Up to a quarter, so that there is room for others. *)
+  Compare.most_steps := 10 * !most_steps;
+  let reaching = Hashtbl.find_opt (tests_of program) id in
+  let given = Compare.from_tests ?reaching side id in
+  (* Spread over all of them, since a function that calls itself hands over 3000, 2999, 2998, ... *)
+  let each = 1 + (List.length given * 4 / !wanted) in
+  let given = List.filteri (fun i _ -> i mod each = 0) given in
+  Compare.most_steps := !most_steps;
+  List.iter (fun input -> if !broken = None then ignore (one input)) given;
+  corpus := Array.append !corpus (Array.of_list given);
+  endless := 0;
+  let rounds = ref 0 in
+  while !tried < !wanted && !rounds < !most_rounds && !work < !most_work && !endless < 20 && !broken = None do
+    incr rounds;
+    try attempt 2 (next ()) with Compare.Too_deep | Compare.Enough | Eval.Stop _ | Stack_overflow | Out_of_memory -> ()
+  done;
+  (* ---- what to say ---- *)
+  let shorten = Compare.shorten 160 in
+  let call input = Compare.call_text side id input in
+  let lines (input, answer) =
+    let gives = function Some value -> " gives " ^ shorten (Compare.value_text ~from:(Compare.from_of side id) side result value) | None -> "" in
+    let from = Compare.from_of side id in
+    let origin ((p : pattern), _) ty value =
+      match (look ty, p.p) with
+      | Con (key, _), PName name when hides_text program (Some from) ty ->
+          Option.to_list (Option.map (fun text -> Printf.sprintf "with %s = %s" (List.hd (String.split_on_char '.' name)) text) (Hashtbl.find_opt origins (key, value)))
+      | _ -> []
+    in
+    let origins = List.concat (List.map2 (fun param (ty, value) -> origin param ty value) f.params (List.combine params input)) in
+    match answer with Broken (value, why) -> ((call input ^ gives value) :: origins) @ [ why ] | Stopped why -> (call input :: origins) @ [ why ] | _ -> []
+  in
+  let is_broken = function Broken _ -> true | _ -> false and is_stop = function Stopped why -> not (is_large why) | _ -> false in
+  let most = ref 0 in
+  Array.iteri (fun i n -> if n > refusals.(!most) then most := i) refusals;
+  let only =
+    match (look result, List.of_seq (Hashtbl.to_seq_keys tags)) with
+    | Con ("Option", _), [ 0 ] -> "None"
+    | Con ("Result", _), [ 1 ] -> "Err"
+    | _ -> ""
+  in
+  {
+    id; cut_short = !work >= !most_work && !tried < !wanted; ended = !ended; tried = !tried; refused = !refused; endless = !endless; only;
+    because = (if requires = [||] then "" else 
+      (* Without "take requires " in front. *)
+      let words = requires.(!most).words in
+      let before = Scope.title id ^ " requires " in
+      if String.starts_with ~prefix:before words then String.sub words (String.length before) (String.length words - String.length before) else words);
+    broken = (match !broken with Some (input, answer) -> lines (shrink is_broken input answer) | None -> []);
+    unchecked = f.ensures <> [] && !checked = 0 && !ended > 0 && !broken = None;
+    stops = Option.map (fun (input, answer) -> (!stopped, String.concat ": " (lines (shrink is_stop input answer)))) !first_stop;
+  }
+
+(* ---- all functions ---- *)
+
+type outcome = Found of found | Not_tried of string (* and why not *)
+
+(* In a process of its own, with a limit of memory if the system has that command and no lower one stands already: a list that doubles with each step
+   takes all memory of the PC before anything here can count. *)
+let limited work =
+  ignore (Sys.command (Printf.sprintf "command -v prlimit > /dev/null && prlimit --pid %d --as=4294967296 2> /dev/null" (Unix.getpid ())));
+  work ()
+
+let work program ~texts (f : func) () =
+  limited (fun () -> try Found (try_one program ~texts f.id) with Nobody_makes key -> Not_tried (Printf.sprintf "nothing with pub in its file gives %s" (plain key)))
+
+(* Several at once, in this order. `seconds`: after so many no new one starts, but at least one is always tried. What is left out is not in the
+   list. Whether a function is tried hangs on the clock, but not what is said about it. *)
+let outcomes ?seconds ?(cores = min 8 (Domain.recommended_domain_count ())) program ~texts functions =
+  let start = Unix.gettimeofday () in
+  let is_over () = match seconds with Some most -> Unix.gettimeofday () -. start >= most | None -> false in
+  (* A second of CPU for each, so that the last ones do not take long behind the end. *)
+  let each = if seconds = None then 5 else 1 in
+  let found = ref [] in
+  let rec go running waiting =
+    match waiting with
+    | f :: rest when List.length running < cores && ((running = [] && !found = []) || not (is_over ())) -> go ((f, Compare.launch ~megabytes:256 each (work program ~texts f)) :: running) rest
+    | _ when running = [] -> ()
+    | _ ->
+        let ready, _, _ = Unix.select (List.map (fun (_, (_, from)) -> from) running) [] [] (-1.0) in
+        let ended, running = List.partition (fun (_, (_, from)) -> List.mem from ready) running in
+        List.iter (fun (f, one) -> found := (f, Option.value ~default:(Not_tried "it takes too much time or memory") (Compare.collect one)) :: !found) ended;
+        go running waiting
+  in
+  go [] functions;
+  !found
+
+(* ---- what is kept ---- *)
+
+(* A test that calls the function, and whatever makes values for it, with random values. It never runs: its key (unchanged.ml) says whether
+   something has changed that this function reaches. *)
+let as_test program ~texts (f : func) =
+  let makers = List.of_seq (Hashtbl.to_seq_values (needed_makers program ~texts f)) in
+  let functions = List.sort_uniq (fun (a : func) (b : func) -> compare a.id b.id) (List.concat_map (fun all -> all.functions) makers) in
+  let constant id = let ty = (Hashtbl.find program.constants id).ty in Bind ({ p = PAny; pty = ty }, { e = Constant id; ty; pos = f.at }) in
+  let constants = List.map constant (List.sort_uniq compare (List.concat_map (fun all -> all.constants) makers)) in
+  let one n (f : func) =
+    let types = Compare.types_of f and params = Compare.of_params f in
+    let draws = List.mapi (fun i ty -> (Printf.sprintf "tried.%d.%d" n i, ty)) params in
+    let called = { e = Global (f.id, types); ty = Fun (params, Compare.of_result f); pos = f.at } in
+    let call = { e = Call (called, List.map (fun (own, ty) -> { e = Local own; ty; pos = f.at }) draws); ty = Compare.of_result f; pos = f.at } in
+    (List.map (fun (own, ty) -> (own, own, ty)) draws, Bind ({ p = PAny; pty = call.ty }, call))
+  in
+  let all = List.mapi one (f :: functions) in
+  Property { name = f.id; draws = List.concat_map fst all; body = List.map snd all @ constants }
+
+let version = "1"
+
+(* The key of what was found out, from that of the test above and those of the tests that hand something over to this function. *)
+let key program (f : func) own tests =
+  let theirs = List.filter_map (fun (reaches, key) -> if reaches then Some key else None) (List.combine (Hashtbl.find (tests_of program) f.id) tests) in
+  Option.map (fun own -> Unchanged.digest ("tried", version, own, theirs)) own
+
+(* Only what says nothing has to be tried again. *)
+let is_good = function Found found -> found.broken = [] && found.tried > 0 && not (too_few found) | Not_tried _ -> false
+let is_broken = function Found { broken = _ :: _; _ } -> true | _ -> false
+
+(* Two more keys, only for the order. The code of the function itself: if it is not known, somebody has just changed it, or it broke a promise. And
+   whether it was tried as it is now, though not enough: such a function must not take the time of the others again and again. *)
+let own_key f = Some (Unchanged.digest ("tried itself", version, Compare.digest_of f))
+let seen_key key = Option.map (fun key -> Unchanged.digest ("tried before", key)) key
+
+let in_order functions =
+  let known key = Unchanged.passed (List.map key functions) in
+  let rank own seen = if not own then 0 else if not seen then 1 else 2 in
+  let ranks = List.map2 rank (known (fun (f, _) -> own_key f)) (known (fun (_, key) -> seen_key key)) in
+  List.map snd (List.stable_sort (fun (a, _) (b, _) -> Int.compare a b) (List.combine ranks functions))
+
+let note functions outcomes =
+  let one (f, key) =
+    match List.find_opt (fun (other, _) -> other == f) outcomes with
+    | None -> []
+    | Some (_, outcome) -> [ (key, is_good outcome); (own_key f, not (is_broken outcome)); (seen_key key, true) ]
+  in
+  Unchanged.note (List.filter_map (fun (key, good) -> Option.map (fun key -> (key, good)) key) (List.concat_map one functions))
+
+(* ---- what is shown ---- *)
+
+let show ~unchanged outcomes =
+  let title (f : func) = Scope.title f.id ^ match f.types with [] -> "" | types -> Printf.sprintf " (I64 for %s)" (String.concat ", " types) in
+  let names all = String.concat ", " (List.map title (List.take 8 all)) ^ if List.length all > 8 then Printf.sprintf " and %d more" (List.length all - 8) else "" in
+  let owner id = Scope.title id in
+  let of_function (f, _) = f in
+  let found = List.filter_map (fun (f, outcome) -> match outcome with Found found -> Some (f, found) | Not_tried _ -> None) outcomes in
+  let few, enough = List.partition (fun (_, (found : found)) -> found.broken = [] && (found.tried = 0 || too_few found)) found in
+  let failed = List.filter (fun (_, (found : found)) -> found.broken <> []) found in
+  let failure (_, (found : found)) = String.concat "\n  " (Printf.sprintf "FAILED what %s promises" (owner found.id) :: found.broken) ^ "\n" in
+  let note ((f : func), (found : found)) =
+    let stops =
+      match found.stops with
+      | Some (n, example) when found.broken = [] ->
+          Printf.sprintf "%s stops for %d of %d inputs%s, as in %s\n" (owner found.id) n found.tried (if f.requires = [] then "" else " that its requires allows") example
+      | _ -> ""
+    in
+    let only = if found.only <> "" && found.tried >= 20 && found.broken = [] then Printf.sprintf "%s gave %s for all %d inputs" (owner found.id) found.only found.tried else "" in
+    let unchecked = if found.unchecked then "no result had what its ensures is about" else "" in
+    stops ^ match (only, unchecked) with "", "" -> "" | "", why -> Printf.sprintf "%s: %s\n" (owner found.id) why | only, "" -> only ^ "\n" | only, _ -> only ^ ", so its ensures was never checked\n"
+  in
+  let seldom ((f : func), (found : found)) =
+    let not_tested = owner found.id ^ " is not tested by this: " in
+    if found.tried > 0 && found.ended = 0 then
+      Printf.sprintf "%sit stops for all %d inputs%s\n" not_tested found.tried
+        (match found.stops with Some (_, example) -> ", as in " ^ example | None -> ", since numbers get too large")
+    else if found.endless > found.tried then
+      Printf.sprintf "%sit takes too long for %d of %d inputs%s\n" not_tested found.endless (found.tried + found.endless) (if f.requires = [] then "" else " that its requires allows")
+    else if found.refused > 0 then
+      Printf.sprintf "%s%s of %d random inputs had %s\n" not_tested (if found.tried = 0 then "none" else "only " ^ string_of_int found.tried) (found.tried + found.refused) found.because
+    else not_tested ^ "no values were found for its parameters\n"
+  in
+  let counts =
+    match List.sort compare (List.map (fun (_, (found : found)) -> found.ended) (List.filter (fun one -> not (List.memq one failed)) enough)) with
+    | [] -> ""
+    | all -> let least = List.hd all and most = List.nth all (List.length all - 1) in Printf.sprintf " with %s inputs" (if least = most then string_of_int most else Printf.sprintf "%d to %d" least most)
+  in
+  let short = List.length (List.filter (fun (_, (found : found)) -> found.cut_short && found.broken = []) enough) in
+  let counts = if short = 0 then counts else Printf.sprintf "%s (%d of them with fewer than %d, since they take long)" counts short !wanted in
+  let words = if unchanged = 0 then "" else Printf.sprintf "; %d unchanged since they were kept" unchanged in
+  let last =
+    if enough <> [] then Printf.sprintf "promises of %s tried%s, %d broken%s\n" (names (List.map of_function enough)) counts (List.length failed) words
+    else if unchanged > 0 then Printf.sprintf "0 promises tried%s\n" words
+    else ""
+  in
+  let left = List.filter_map (fun ((f : func), outcome) -> match outcome with Not_tried why -> Some (Printf.sprintf "%s (%s)" (owner f.id) why) | Found _ -> None) outcomes in
+  let left = if left = [] then "" else Printf.sprintf "promises not tried: %s\n" (String.concat ", " (List.take 4 left) ^ if List.length left > 4 then Printf.sprintf " and %d more" (List.length left - 4) else "") in
+  String.concat "" (List.map failure failed @ List.map note enough @ List.map seldom few) ^ last ^ left
+
+(* An edit should get its answer within a second. *)
+let most_seconds = 0.8
+
+(* What the functions of a program promise, and whether it is kept. Each function with its key; None: always tried. `all`: also those that have not
+   changed since they were good, and without an end. *)
+let answer ?(seconds = most_seconds) ?cores ~all program ~texts functions =
+  let known = if all then List.map (fun _ -> false) functions else Unchanged.passed (List.map snd functions) in
+  let chosen = List.filter_map (fun (one, known) -> if known then None else Some one) (List.combine functions known) in
+  let left_out, can_be = List.partition_map (fun ((f, _) as one) -> match obstacle program f with Some why -> Left (f, Not_tried why) | None -> Right one) chosen in
+  (* Before each function gets a process of its own. *)
+  if can_be <> [] then ignore (tests_of program);
+  let tried = outcomes ?seconds:(if all then None else Some seconds) ?cores program ~texts (List.map fst (if all then can_be else in_order can_be)) in
+  note can_be tried;
+  let outcome (f, _) = Option.map (fun (_, outcome) -> (f, outcome)) (List.find_opt (fun (other, _) -> other == f) (tried @ left_out)) in
+  let words = show ~unchanged:(List.length functions - List.length chosen) (List.filter_map outcome chosen) in
+  let later = List.length can_be - List.length tried in
+  let later = if later = 0 then "" else Printf.sprintf "promises of %d more functions not tried yet, to keep this short: the next tessera test goes on with them, --all tries all\n" later in
+  (words ^ later, not (List.exists (fun (_, outcome) -> is_broken outcome) tried))

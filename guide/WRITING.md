@@ -720,8 +720,12 @@ order(5, 0) ⇒ Err(BadCount(0))
   Where it cannot tell whether a `requires` holds, `check` gives a hint with the line of the call and the condition; the program compiles all the same. If the
   value comes from outside, add a `validates` or an `if` there.
 - `tessera test` tries every function that has a `requires`, `validates` or `ensures` on random values, without a test of yours. It takes only values that
-  `requires` allows; bad input has to give the error that `validates` names, and `ensures` has to hold. If not, it shows the smallest example it
-  finds. Functions with effects are left out.
+  `requires` allows; bad input has to give the error that `validates` names, and `ensures` has to hold. If not, it shows a small
+  example. Functions with effects are left out, and those that take a function; it says which. A lowercase type is `I64` there. Values of an opaque type come from what has `pub` in its file.
+  If hardly any value satisfies `requires`, it says that the function is not tested by this: write a test with such values, and they are used here, too.
+  Two notes are no failures: `position gave None for all 200 inputs`, and `average stops for 1 of 200 inputs that its requires allows, as in average([])`:
+  then a `requires` is missing, or the function has a mistake. Numbers that get too large are not told.
+  A function that calls itself with what its own `requires` forbids is a failure.
 - `validates CONDITION else ERROR` is for input that may be wrong, such as what a user types: if the condition is false, the function returns
   `Err(ERROR)` and its body does not run. So the result has to be a `Result` whose errors include this one. The first broken line decides, from top to
   bottom, and `requires` is checked before them. A wrong count from a file: `validates`. A count that only a mistake in the program

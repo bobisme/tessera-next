@@ -1,0 +1,196 @@
+== a result that is promised
+type OrderError ← BadCount(I64) | TooFew(I64)
+order(stock: I64, count: I64) → Result (left: I64) OrderError
+  requires 0 ≤ stock
+  validates 0 < count else BadCount(count)
+  validates count ≤ stock else TooFew(stock)
+  ensures 0 ≤ left < stock
+  ← Ok(stock - count)
+-- 0 ≤ stock >> 0 ≤ stock
+promises of order tried with 60 inputs, 0 broken
+-- 0 < count else >> 0 ≤ count else
+FAILED what order promises
+  order(0, 0) gives Ok(0)
+  line 6: order ensures 0 ≤ left < stock, but left = 0, stock = 0
+promises of order tried, 1 broken
+-- count ≤ stock else >> count ≤ stock + 1 else
+FAILED what order promises
+  order(1, 2) gives Ok(-1)
+  line 6: order ensures 0 ≤ left < stock, but left = -1, stock = 1
+promises of order tried, 1 broken
+
+== an index
+position(items: Array a, wanted: a) → Option (index: I64)
+  where Eq a
+  ensures items[index] = wanted
+  ← findIndex(items, item ↦ item = wanted)
+-- items >> items
+promises of position (I64 for a) tried with 60 inputs, 0 broken
+-- ← findIndex(items, item ↦ item = wanted) >> ← map(findIndex(items, item ↦ item = wanted), i ↦ i + 1)
+FAILED what position promises
+  position([0], 0) gives Some(1)
+  line 3: position ensures items[index] = wanted cannot be worked out: line 3: index 1 is out of bounds, the length is 1
+promises of position (I64 for a) tried, 1 broken
+-- ← findIndex(items, item ↦ item = wanted) >> ← None
+position gave None for all 60 inputs, so its ensures was never checked
+promises of position (I64 for a) tried with 60 inputs, 0 broken
+
+== a stop is told, and no failure; numbers that get too large are not
+average(scores: Array I64) → I64
+  requires ¬isEmpty(scores)
+  ← sum(scores) // length(scores)
+more(n: I64) → (it: I64)
+  ensures it > n
+  ← n + 1
+-- requires ¬isEmpty(scores) >> requires length(scores) < 9
+average stops for 1 of 60 inputs that its requires allows, as in average([]): in the library, line 192: division by zero
+promises of average, more tried with 58 to 59 inputs, 0 broken
+
+== inputs that have to fit together
+at(cells: Array I64, names: Array String, row: I64, total: I64) → (n: I64)
+  requires length(cells) = length(names)
+  requires 0 ≤ row < length(cells)
+  requires total = sum(cells)
+  ensures n ≤ total ∨ total < 5
+  ← cells[row]
+-- names >> names
+promises of at tried with 60 inputs, 0 broken
+
+== hardly any input, or none
+seldom(n: I64) → I64
+  requires n × n = 1369
+  ← n
+few(n: I64) → I64
+  requires n × n = 9
+  ← n
+never(n: I64) → I64
+  requires n < n
+  ← n
+-- n < n >> n < n
+seldom is not tested by this: none of 99 random inputs had n × n = 1369
+few is not tested by this: only 2 of 84 random inputs had n × n = 9
+never is not tested by this: none of 90 random inputs had n < n
+
+== what cannot be tried
+holding(x: a, holds: a → Bool) → a
+  requires holds(x)
+  ← x
+-- x: a >> x: a
+promises not tried: holding (takes a function)
+
+== what the tests hand over
+year(text: String) → Result (n: I64) String
+  ensures n > 0
+  ← match split(text, "/")
+    ["of", y, "AD"] → mapErr(I64.parse(y), _ ↦ "no number")
+    _ → Err("no year")
+test year
+  "one": "of/1987/AD" ⇒ Ok(1987)
+-- n > 0 >> n > 0
+FAILED what year promises
+  year("of/0/AD") gives Ok(0)
+  line 2: year ensures n > 0, but n = 0
+promises of year tried, 1 broken
+
+== a type with values that only its file makes
+pub opaque type Even ← Even(I64)
+  pub half(Even(n): Even) → (out: I64)
+    ensures out × 2 = n
+    ← n // 2
+  pub plus(Even(a): Even, Even(b): Even) → Even ← Even(a + b)
+pub zero: Even ← Even(0)
+pub even(n: I64) → Option Even ← if modulo(n, 2) = 0 then Some(Even(n)) else None
+odd: Even ← Even(1)
+private(n: I64) → Even ← if n > 0 then odd else Even(n)
+test "what nobody else gets does not count"
+  assert private(1) = odd
+-- n // 2 >> n // 2
+promises of Even.half tried with 60 inputs, 0 broken
+-- Even(a + b) >> Even(a + b + 1)
+FAILED what Even.half promises
+  Even.half(Even(5)) gives 2
+  line 3: half ensures out × 2 = n, but out = 2, n = 5
+promises of Even.half tried, 1 broken
+-- pub zero >> zero @@ pub even >> even @@ pub plus >> plus
+promises not tried: Even.half (nothing with pub in its file gives Even)
+
+== a condition that gets too large says nothing, but the others count
+half(n: I64) → (h: I64)
+  ensures h + h ≤ n < h + h + 2
+  ensures h < 4000000000000000000 ∨ n > 5
+  ← n // 2
+-- n // 2 >> n // 2
+promises of half tried with 60 inputs, 0 broken
+-- n // 2 >> n // 2 + 1
+FAILED what half promises
+  half(0) gives 1
+  line 2: half ensures h + h ≤ n < h + h + 2, but n = 0, h = 1
+promises of half tried, 1 broken
+
+== nothing is said of a function that never gives a result
+grown(n: I64) → (g: I64)
+  requires n > 100
+  ensures g < 0
+  ← n × 9000000000000000000
+forever(n: I64) → (g: I64)
+  requires n > 0
+  ensures g < 0
+  ← forever(n)
+-- n > 0 >> n > 0
+grown is not tested by this: it stops for all 60 inputs, since numbers get too large
+forever is not tested by this: it takes too long for 20 of 20 inputs that its requires allows
+
+== a function that breaks its own requires is the caller at fault, and another one a note
+evens(n: I64) → (out: I64)
+  requires 0 ≤ n < 500
+  ensures out ≤ n
+  ← if n = 0 then 0 else evens(n - 2)
+odds(n: I64) → (out: I64)
+  requires -9 ≤ n < 500
+  ensures out ≤ 50
+  ← evens(n)
+handed(n: I64) → (out: Array I64)
+  requires 0 ≤ n < 500
+  ensures length(out) ≤ 2
+  ← if n > 40 then map([n + 9], small) else []
+small(n: I64) → I64
+  requires n < 500
+  ← n
+-- n = 0 then >> n = 0 then
+FAILED what evens promises
+  evens(1)
+  line 4: evens requires 0 ≤ n < 500, but n = -1
+odds stops for 24 of 40 inputs that its requires allows, as in odds(1): line 4: evens requires 0 ≤ n < 500, but n = -1
+handed stops for 2 of 34 inputs that its requires allows, as in handed(491): line 12: small requires n < 500, but n = 500
+promises of evens, odds, handed, small tried with 16 to 51 inputs, 1 broken
+-- n = 0 then >> n < 2 then
+odds stops for 9 of 40 inputs that its requires allows, as in odds(-1): line 8: evens requires 0 ≤ n < 500, but n = -1
+handed stops for 2 of 34 inputs that its requires allows, as in handed(491): line 12: small requires n < 500, but n = 500
+promises of evens, odds, handed, small tried with 28 to 51 inputs, 0 broken
+
+== the words of an error are no number that gets too large
+size(n: I64) → Result I64 String ← if n > 5 then Err("the result is too large for an F64") else Ok(n)
+twice(n: I64) → (out: I64)
+  requires -9 < n < 50
+  ensures out = must(size(n)) × 2
+  ← n × 2
+-- n > 5 >> n > 5
+FAILED what twice promises
+  twice(6) gives 12
+  line 4: twice ensures out = must(size(n)) × 2 cannot be worked out: line 4: must requires isOk(x), but x = Err("the result is too large for an F64")
+promises of twice tried, 1 broken
+
+== the reason is that few inputs are allowed, though one of them takes too long
+root(n: I64) → (out: I64)
+  requires n × n = 9
+  ensures out ≤ n
+  ← if n > 0 then root(n) else n
+-- n > 0 >> n > 0
+root is not tested by this: only 1 of 89 random inputs had n × n = 9
+
+== an end that never comes, without a requires
+forever(n: I64) → (g: I64)
+  ensures g < 0
+  ← forever(n)
+-- g < 0 >> g < 0
+forever is not tested by this: it takes too long for 20 of 20 inputs

@@ -77,12 +77,30 @@ let with_a_limit () =
 
 let show_compared ?since (program, texts) = print_string (Compare.after_change ?since ~keep:large program ~texts)
 
-let run_tests ~all (program, texts) =
-  let ({ Lower.tests; functions; _ } as made) = Lower.all_tests program in
+let run_tests ~all ((program : Typed.program), texts) =
+  let promising = Tried.functions program in
+  let can_be, cannot_be = List.partition (fun f -> Tried.obstacle program f = None) promising in
+  let count = List.length program.tests in
+  (* Behind the tests stands one for each function with promises, which only gives a key. If one of them cannot be made, they have none. *)
+  let ({ Lower.tests; functions; _ } as made) =
+    if can_be = [] then Lower.all_tests program
+    else try Lower.all_tests { program with tests = program.tests @ List.map (Tried.as_test program ~texts) can_be } with Syntax.Mistake _ -> Lower.all_tests program
+  in
   let works = List.map (fun (test : Lower.test) -> test.work) tests in
   let versions = Build.versions () in
   let setup = Unchanged.setup () in
   let keys = Unchanged.keys ~setup functions works in
+  let tests = List.take count tests and own = List.drop count keys and keys = List.take count keys in
+  let tried_keys = if own = [] then List.map (fun _ -> None) can_be else List.map2 (fun f own -> Tried.key program f own keys) can_be own in
+  (* Says what it found, and whether everything is kept. *)
+  let try_promises () =
+    if promising = [] then true
+    else (
+      flush stdout;
+      let words, kept = Tried.answer ~all program ~texts (List.combine can_be tried_keys @ List.map (fun f -> (f, None)) cannot_be) in
+      print_string words;
+      kept)
+  in
   let passed = if all then List.map (fun _ -> false) keys else Unchanged.passed keys in
   let chosen = List.filter_map (fun (one, passed) -> if passed then None else Some one) (List.combine (List.combine tests keys) passed) in
   let unchanged = List.length tests - List.length chosen in
@@ -95,13 +113,18 @@ let run_tests ~all (program, texts) =
     | list -> print_string list
     | exception why -> Printf.printf "no list of places, by a mistake in Tessera: %s\n" (Printexc.to_string why)
   in
-  if chosen = [] then (print_string ("0 tests run, 0 failed" ^ Lower.unchanged_words unchanged); places [])
+  if chosen = [] then (
+    print_string ("0 tests run, 0 failed" ^ Lower.unchanged_words unchanged);
+    let kept = try_promises () in
+    places [];
+    if not kept then exit 1)
   else
     let tests = List.map fst chosen in
     let functions = Unchanged.needed functions (List.map (fun (test : Lower.test) -> test.work) tests) in
     let folder = Filename.temp_dir "tessera" "" in
     let results = Filename.concat folder "results" in
     let code = start folder [ results ] (Lower.test_program { made with tests; functions } ~unchanged) in
+    let kept = try_promises () in
     (match Build.try_read results with
     | Ok found ->
         Sys.remove results;
@@ -111,7 +134,7 @@ let run_tests ~all (program, texts) =
           Unchanged.note (List.concat (List.mapi (fun i (_, key) -> List.map (fun key -> (key, found.[i] = '\001')) (Option.to_list key)) chosen))
     | Error _ -> ());
     Sys.rmdir folder;
-    exit code
+    exit (if code = 0 && not kept then 1 else code)
 
 let () =
   (* A quarter less work for a large program and a third less for a small one, for 80 MB more and 8 MB more (notes/quick-check.md). *)

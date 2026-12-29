@@ -1,0 +1,114 @@
+== inputs that break requires are tried, too
+src/tried.ml
+-- requires.(i).test) <> 0L then go env (i + 1) else Some i
+++ requires.(i).test) <> 2L then go env (i + 1) else Some i
+
+== a broken ensures counts as a stop
+src/tried.ml
+--             | exception Eval.Stop why -> Broken (Some value, why)
+++             | exception Eval.Stop why -> Stopped why
+
+== hardly any input is enough
+src/tried.ml
+-- let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < 20
+++ let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < 0
+
+== what the tests hand over is not used
+src/tried.ml
+--   let given = Compare.from_tests ?reaching side id in
+++   let given = List.filter (fun _ -> false) (Compare.from_tests ?reaching side id) in
+
+== functions without pub make values of an opaque type
+src/tried.ml
+--   let pub = List.filter_map (function Syntax.Function { pub = true; pos; _ } -> Some pos | _ -> None) definitions in
+++   let pub = List.filter_map (function Syntax.Function { pos; _ } -> Some pos | _ -> None) definitions in
+
+== an opaque type is put together from its parts
+src/tried.ml
+--     | Con (key, own) when Hashtbl.mem known key ->
+++     | Con (key, own) when Hashtbl.mem known (key ^ "?") ->
+
+== a function that gave only None is not told
+src/tried.ml
+--     | Con ("Option", _), [ 0 ] -> "None"
+++     | Con ("Option", _), [ 1 ] -> "None"
+
+== what is broken is kept as good
+src/tried.ml
+-- let is_good = function Found found -> found.broken = [] && found.tried > 0
+++ let is_good = function Found found -> found.tried > 0
+
+== what makes the values does not count for what is kept
+src/tried.ml
+--   let all = List.mapi one (f :: functions) in
+++   let all = List.mapi one (f :: List.filter (fun _ -> false) functions) in
+
+== a broken promise ends with code 0
+bin/main.ml
+--     if not kept then exit 1)
+++     if not kept then exit 0)
+
+== numbers that get too large are told
+src/tried.ml
+-- [ " does not fit into 64 bits"; "the result
+++ [ " does not fit into 65 bits"; "the result
+
+== a right function is broken because its ensures gets too large
+src/tried.ml
+--                     if is_large why then decr checked
+++                     if false then decr checked
+
+== a function that never gave a result counts as tried
+src/tried.ml
+-- let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < 20
+++ let too_few found = (found.tried < 20
+
+== a function that breaks its own requires is only a note
+src/tried.ml
+-- starts_with_one own_words why || starts_with_one own_calls why
+++ starts_with_one own_words why || (starts_with_one own_calls why && false)
+
+== the words of an error count as a number that gets too large
+src/tried.ml
+-- String.ends_with ~suffix:words why) [
+++ List.mem words (List.init (max 0 (String.length why - String.length words + 1)) (fun i -> String.sub why i (String.length words)))) [
+
+== one input that takes too long is the reason
+src/tried.ml
+--     else if found.endless > found.tried then
+++     else if found.endless > 0 then
+
+== when the time ends, nothing is said of it
+src/tried.ml
+--   let later = List.length can_be - List.length tried in
+++   let later = 0 * List.length tried in
+
+== what was changed itself does not come first
+src/tried.ml
+-- if not own then 0 else if not seen then 1 else 2 in
+++ if not own then 1 else if not seen then 1 else 2 in
+
+== a function that is never good takes the time each time
+src/tried.ml
+-- if not own then 0 else if not seen then 1 else 2 in
+++ if not own then 0 else if not seen then 1 else 1 in
+
+== the time has no end
+src/tried.ml
+-- Some most -> Unix.gettimeofday () -. start >= most
+++ Some most -> Unix.gettimeofday () -. start >= most +. 9.0
+
+== an answer that comes later is lost
+src/tried.ml
+--         go running waiting
+++         if waiting <> [] then go running waiting
+
+== random inputs are not made to fit together
+src/tried.ml
+--     fitted side params (List.map (Compare.draw side pool recent (1 + below 4)) params)
+++     ignore fitted; List.map (Compare.draw side pool recent (1 + below 4)) params
+
+== nobody hears that a slow function had fewer inputs
+src/tried.ml
+--   let counts = if short = 0 then counts else
+++   let counts = if short >= 0 then counts else

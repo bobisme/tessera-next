@@ -336,8 +336,24 @@ let characters text =
 
 exception Too_deep
 
+type recent = (ty, Eval.value list) Hashtbl.t
+
+(* Values of a type that are not put together from their parts, and those that are simpler than one of them. *)
+type source = { make : recent -> int -> Eval.value; below : Eval.value -> Eval.value list }
+
+(* For tried.ml: opaque types, whose values come from the functions of their file. *)
+let sources : (ty -> source option) ref = ref (fun _ -> None)
+
 (* A Date has to be a day that exists. Numbers and texts are drawn here. *)
-let drawn_by program ty = match look ty with Con (("I64" | "F64" | "String" | "Rune" | "Bool"), _) -> None | _ -> own_random program ty
+let drawn_by program ty =
+  match look ty with
+  | Con (("I64" | "F64" | "String" | "Rune" | "Bool"), _) -> None
+  | _ -> (
+      match !sources ty with
+      | Some source -> Some source
+      | None ->
+          let one own = { make = (fun _ _ -> within (side program) (fun () -> Eval.func program own [] [])); below = (fun _ -> []) } in
+          Option.map one (own_random program ty))
 
 (* `recent`: what this input holds already, by its type. Taken again, it gives keys that are the same, items in order, and names that are found. *)
 let rec draw side pool recent depth ty : Eval.value =
@@ -354,7 +370,7 @@ and fresh side pool recent depth ty : Eval.value =
   let draw = draw side pool recent in
   let program = side.program in
   match drawn_by program ty with
-  | Some own -> within side (fun () -> Eval.func program own [] [])
+  | Some { make; _ } -> make recent depth
   | None -> (
       match Eval.parts_of program ty with
       | `Basic "Bool" -> I (Int64.of_int (below 2))
@@ -411,7 +427,7 @@ let rec mutate side pool ty (value : Eval.value) : Eval.value =
     let i = below (List.length values) in
     List.mapi (fun k (ty, value) -> if k = i then mutate side pool ty value else value) (List.combine types values)
   in
-  if chance 15 || drawn_by side.program ty <> None then again ()
+  if chance 15 || Option.is_some (drawn_by side.program ty) then again ()
   else
     match (Eval.parts_of side.program ty, value) with
     | `Basic "I64", I n when chance 60 -> I (Int64.add n (if chance 50 then 1L else -1L))
@@ -455,8 +471,9 @@ let rec simpler side ty (value : Eval.value) : Eval.value list =
     let n = List.length all in
     (if n > 0 then [ [] ] else []) @ (if n > 3 then [ List.take (n / 2) all; List.drop (n / 2) all ] else []) @ if n > 1 && n < 40 then List.init n (fun i -> List.filteri (fun k _ -> k <> i) all) else []
   in
-  if drawn_by side.program ty <> None then []
-  else
+  match drawn_by side.program ty with
+  | Some { below; _ } -> below value
+  | None -> (
     match (Eval.parts_of side.program ty, value) with
     | `Basic "Rune", I n -> List.filter_map (fun c -> let c = Int64.of_int (Char.code c) in if n > 127L || (n <> c && (n < 97L || n > c)) && n <> 97L then Some (Eval.I c) else None) [ 'a' ]
     | `Basic "Bool", I n -> if n = 1L then [ I 0L ] else []
@@ -479,7 +496,7 @@ let rec simpler side ty (value : Eval.value) : Eval.value list =
         List.concat (List.map2 (fun part value -> if closed part = closed ty then [ value ] else []) types values)
         @ List.concat (List.mapi (fun i (_, parts) -> if parts = [] && (i < tag || values <> []) then [ Eval.C (i, []) ] else []) cases)
         @ one_of types values (fun all -> C (tag, all))
-    | _ -> []
+    | _ -> [])
 
 (* ---- one function ---- *)
 
@@ -549,15 +566,30 @@ let looks_same side ty a b =
   let rec is_zero = function Eval.F 0.0 -> true | A all -> Array.exists is_zero all | P all | C (_, all) -> List.exists is_zero all | _ -> false in
   (compare a b = 0 && not (is_zero a)) || text a = text b
 
+(* Can this be a value of this type? Tests may call a function with type parameters for others than I64. *)
+let rec is_value program ty (value : Eval.value) =
+  let all types values = List.compare_lengths types values = 0 && List.for_all2 (is_value program) types values in
+  match (Eval.parts_of program ty, value) with
+  | `Basic "String", S _ | `Basic "F64", F _ -> true
+  | `Basic name, I _ -> name <> "String" && name <> "F64"
+  | `Array item, A items -> Array.for_all (is_value program item) items
+  | `Dict (k, v), P (A _ :: _) -> List.for_all (fun (key, value) -> is_value program k key && is_value program v value) (Eval.pairs value)
+  | `Product fields, P values -> all (List.map snd fields) values
+  | `Cases (_, cases), C (tag, values) -> tag < List.length cases && all (snd (List.nth cases tag)) values
+  | _ -> false
+
 (* The arguments that this function gets while the tests run. *)
-let from_tests side id =
+let from_tests ?reaching side id =
+  let params = of_params (Hashtbl.find side.program.functions id) in
   let found = ref [] and count = ref 0 in
-  let call other arguments = if other = id && !count < 200 && not (List.mem arguments !found) then (incr count; found := arguments :: !found) in
-  let one test =
-    if !count < 200 && Hashtbl.mem (Places.reached side.program (Places.code_of_test test)) id then
+  let call other arguments = if other = id && !count < 200 && (not (List.mem arguments !found)) && List.for_all2 (is_value side.program) params arguments then (incr count; found := arguments :: !found) in
+  let known = Option.map Array.of_list reaching in
+  let reaches i test = match known with Some known -> known.(i) | None -> Hashtbl.mem (Places.reached side.program (Places.code_of_test test)) id in
+  let one i test =
+    if !count < 200 && reaches i test then
       try ignore (within ~call side (fun () -> Eval.test_results { side.program with tests = [ test ] })) with Enough | Stack_overflow | Failure _ -> ()
   in
-  List.iter one side.program.tests;
+  List.iteri one side.program.tests;
   List.rev !found
 
 (* At most so many inputs, and no more after a second of work or 20 that take too much. On the clock a busy PC would give other answers. *)
@@ -711,24 +743,30 @@ type answer =
   | Lost of string * string (* a function, and why not *)
 
 (* In a process of its own, so that whatever goes wrong there harms nothing. *)
-let apart seconds work =
+let launch ?(megabytes = 1024) seconds work =
   let from, into = Unix.pipe ~cloexec:true () in
   flush_all ();
   match Unix.fork () with
   | 0 ->
       ignore (Unix.setitimer ITIMER_PROF { it_interval = 0.0; it_value = float_of_int seconds });
-      let heavy = 1024 * 1024 * 128 in
+      let heavy = 1024 * 1024 / 8 * megabytes in
       ignore (Gc.create_alarm (fun () -> if (Gc.quick_stat ()).heap_words > heavy then Unix._exit 3));
       let out = Unix.out_channel_of_descr into in
       (match work () with found -> Marshal.to_channel out found []; flush out | exception e -> prerr_endline (Printexc.to_string e); Unix._exit 2);
       Unix._exit 0
   | pid ->
       Unix.close into;
-      let input = Unix.in_channel_of_descr from in
-      let found = try Some (Marshal.from_channel input) with End_of_file | Failure _ -> None in
-      close_in input;
-      ignore (Unix.waitpid [] pid);
-      found
+      (pid, from)
+
+(* Its answer. None: it was ended. *)
+let collect (pid, from) =
+  let input = Unix.in_channel_of_descr from in
+  let found = try Some (Marshal.from_channel input) with End_of_file | Failure _ -> None in
+  close_in input;
+  ignore (Unix.waitpid [] pid);
+  found
+
+let apart seconds work = collect (launch seconds work)
 
 (* The functions to compare for what differs: itself, or else the nearest callers that can be. *)
 let targets old now =
@@ -847,30 +885,34 @@ let rec brief ~from side ty ?other (value : Eval.value) =
 
 let most_differing = 5
 
+let shorten most text = let all = characters text in if List.length all > most then String.concat "" (List.take (most - 3) all) ^ "..." else text
+
+(* An opaque type shows in the file of this function what an f-string there would show. *)
+let from_of side id = file_of side.program (Hashtbl.find side.program.functions id).at
+
+let value_text ?(plain = false) ~from (side : side) ty ?other value =
+  let whole = shown ~plain ~from side ty value in
+  if List.length (characters whole) > 80 && own_text side.program ty = None then brief ~from side ty ?other value else whole
+
+(* prices.price(6) *)
+let call_text ?plain side id input =
+  let f = Hashtbl.find side.program.functions id in
+  (* The look of a type itself is asked for the parts, not for what it makes of them. *)
+  let plain = plain = Some true || String.ends_with ~suffix:Syntax.own_look id in
+  let values = List.map2 (fun ty input -> shorten 160 (value_text ~plain ~from:(from_of side id) side ty input)) (of_params f) input in
+  let own = match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id in
+  match values with
+  | [ value ] when own = Syntax.own_look -> Printf.sprintf "f\"{%s}\"" value
+  | [ value ] when Syntax.is_unnamed own -> "-" ^ value
+  | [ a; b ] when Syntax.is_unnamed own -> Printf.sprintf "%s %s %s" a (Scope.sign_text own) b
+  | _ -> Printf.sprintf "%s(%s)" (Scope.title id) (String.concat ", " values)
+
 let show old now answers =
-  let shorten most text = let all = characters text in if List.length all > most then String.concat "" (List.take (most - 3) all) ^ "..." else text in
-  (* An opaque type shows in the file of this function what an f-string there would show. *)
-  let from_of id = file_of old.program (Hashtbl.find old.program.functions id).at in
-  let value ?(plain = false) ~from (side : side) ty ?other value =
-    let whole = shown ~plain ~from side ty value in
-    if List.length (characters whole) > 80 && own_text side.program ty = None then brief ~from side ty ?other value else whole
-  in
+  let from_of = from_of old and value = value_text and call ?plain = call_text ?plain old in
   let ended ?plain ~from side ty ?other = function
     | Gave v -> value ?plain ~from side ty ?other:(match other with Some (Gave v) -> Some v | _ -> None) v
     | Stopped why -> "stops: " ^ why
     | Unknown_outcome -> "takes too long"
-  in
-  let call ?plain id input =
-    let f = Hashtbl.find old.program.functions id in
-    (* The look of a type itself is asked for the parts, not for what it makes of them. *)
-    let plain = plain = Some true || String.ends_with ~suffix:Syntax.own_look id in
-    let values = List.map2 (fun ty input -> shorten 160 (value ~plain ~from:(from_of id) old ty input)) (of_params f) input in
-    let own = match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id in
-    match values with
-    | [ value ] when own = Syntax.own_look -> Printf.sprintf "f\"{%s}\"" value
-    | [ value ] when Syntax.is_unnamed own -> "-" ^ value
-    | [ a; b ] when Syntax.is_unnamed own -> Printf.sprintf "%s %s %s" a (Scope.sign_text own) b
-    | _ -> Printf.sprintf "%s(%s)" (Scope.title id) (String.concat ", " values)
   in
   let example id (d : difference) =
     let result = of_result (Hashtbl.find old.program.functions id) in

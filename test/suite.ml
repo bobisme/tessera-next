@@ -867,7 +867,7 @@ let command () =
       check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2");
   List.iter
     (fun work -> part (fun check tessera -> Keys.with_cache ~digests:true (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
-    [ Keys.command; Keys.command_stops; Take_notice.command_test; Take_notice.command_places; Compared.command ];
+    [ Keys.command; Keys.command_stops; Take_notice.command_test; Take_notice.command_places; Compared.command; Promised.command ];
   let before = !failures in
   collect ();
   if !failures > before then Results.failed ~setup None
@@ -971,6 +971,9 @@ let () =
   side "compared" (fun () ->
       List.iter (fun entry -> apart (fun check -> Compared.changes check entry)) (Compared.entries (Build.read_file "differences.txt"));
       apart Compared.others);
+  side "promises" (fun () ->
+      List.iter (fun entry -> apart (fun check -> Promised.changes check entry)) (Compared.entries (Build.read_file "tried.txt"));
+      apart Promised.others);
   side "one's own names" own_names;
   side "small ones" (fun () ->
       results ();
