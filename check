@@ -5,6 +5,7 @@
 #   ./check all                  runs them all
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. A minute.
 #   ./check random SEED COUNT    more random programs
+#   ./check tokens SEED COUNT    the lexer in Tessera against the one in OCaml: all .tes files, and COUNT damaged pieces of them
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
 #
 # Plain `dune test` in a maw workspace would test the main checkout, since dune looks for the outermost project.
@@ -45,6 +46,7 @@ case "$1" in
     exec opam exec -- dune build --root . --no-print-directory @default @runtest ;;
   planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
+  tokens) compiler; limit 60; cd _build/default/test && exec ./compare_tokens.exe "$2" "$3" "$here" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,8s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,9s/^# \{0,1\}//p' check; exit 2 ;;
 esac

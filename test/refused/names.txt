@@ -26,7 +26,7 @@ a ← Array.at([1, 2], 1000)
 b ← push([1], 2)
 c ← DictHole
 d: DictEntry I64 I64 ← 1
--- 1:5: there is no Array.at
+-- 1:5: there is no Array.at, or it is not built yet
 -- 2:5: there is no function push
 -- 3:5: there is no case DictHole
 -- 4:4: there is no type DictEntry

@@ -1,0 +1,110 @@
+# Names in alternatives of a pattern: each alternative gives them a value of its own (bn-164).
+use std.io
+
+type Shape ← Circle(I64) | Ball(I64) | Box(I64, I64) | Named(String, Shape) | Titled(I64, String) | Empty
+
+size(shape: Shape) → I64 ← match shape
+  Circle(r) | Ball(r) → r
+  Box(a, b) → a × b
+  Named(_, inside) → size(inside)
+  Titled(_, _) | Empty → 0
+
+test size
+  "the first": Circle(3) ⇒ 3
+  "the second": Ball(4) ⇒ 4
+  "neither": Box(2, 3) ⇒ 6
+  "inside of another case": Named("a", Ball(5)) ⇒ 5
+
+# At other places, and texts, which are counted.
+title(shape: Shape) → String ← match shape
+  Named(text, _) | Titled(_, text) → f"{text}!"
+  _ → "?"
+
+test title
+  "first place": Named("a", Empty) ⇒ "a!"
+  "second place": Titled(1, "b") ⇒ "b!"
+  "nothing": Empty ⇒ "?"
+
+# Several names, in another order.
+pair(p: (Option I64, Option I64, I64)) → (I64, I64) ← match p
+  (Some(a), None, b) | (None, Some(b), a) → (a, b)
+  (None, None, a) → (a, 100)
+  _ → (-1, -1)
+
+test pair
+  "first": (Some(1), None, 2) ⇒ (1, 2)
+  "second": (None, Some(1), 2) ⇒ (2, 1)
+  "neither": (None, None, 7) ⇒ (7, 100)
+  "both": (Some(1), Some(2), 3) ⇒ (-1, -1)
+
+# The guard looks at the first alternative that fits, and at no other one.
+guarded(p: (I64, I64)) → I64 ← match p
+  (1, n) | (n, 1) if n > 5 → n
+  _ → 0
+
+test guarded
+  "first": (1, 6) ⇒ 6
+  "second": (7, 1) ⇒ 7
+  "too small": (3, 1) ⇒ 0
+  "neither": (6, 6) ⇒ 0
+
+# Alternatives in alternatives, and arrays with a rest.
+nested(x: Result (Option (Array String)) (I64, String)) → String ← match x
+  Ok(Some([text] | ["a", _, text] | ["b", .._, text])) | Err((0 | 1, text)) → text
+  Ok(Some(["c", ..texts] | [..texts, _])) → join(texts, "+")
+  _ → "none"
+
+test nested
+  "one": Ok(Some(["x"])) ⇒ "x"
+  "three": Ok(Some(["a", "x", "y"])) ⇒ "y"
+  "the last of many": Ok(Some(["b", "x", "y", "z"])) ⇒ "z"
+  "an error": Err((1, "e")) ⇒ "e"
+  "another error": Err((2, "e")) ⇒ "none"
+  "behind the first": Ok(Some(["c", "x", "y"])) ⇒ "x+y"
+  "before the last": Ok(Some(["d", "x", "y"])) ⇒ "d+x"
+  "nothing": Ok(None) ⇒ "none"
+
+# Where the pattern has to fit always.
+type Side ← Left(String) | Right(I64, String) | Both((String, String))
+
+word((Left(w) | Right(_, w) | Both((w, _))): Side) → String ← w
+
+words2(side: Side, other: Side) → String ←
+  (Left(a) | Right(_, a) | Both((_, a))) ← side
+  Left(b) | Right(_, b) | Both((_, b)) ← other
+  join(map([side, other], (Left(w) | Right(_, w) | Both((w, _))) ↦ w), f"{a}{b}")
+
+test word
+  "left": Left("a") ⇒ "a"
+  "right": Right(1, "b") ⇒ "b"
+  "both": Both(("c", "d")) ⇒ "c"
+
+test words2
+  "two": Right(1, "x"), Both(("c", "d")) ⇒ "xxdc"
+
+# One of several kinds of errors, and a kind for which any type stands.
+type Problem ← Bad(String) | Worse(I64, String)
+
+said(x: Result a (IOError | Problem)) → String ← match x
+  Err(Bad(why) | Worse(_, why)) → why
+  Err(io.Failed(why)) → f"io: {why}"
+  _ → "good"
+
+either(p: (Option a, Option a), other: a) → a ← match p
+  (Some(x), _) | (_, Some(x)) → x
+  _ → other
+
+test "types"
+  worse: Result I64 (IOError | Problem) ← Err(Worse(1, "w"))
+  assert said(worse) = "w"
+  assert either((None, Some("b")), "c") = "b"
+  assert either((Some(1.5), Some(2.5)), 0.0) = 1.5
+
+# The value is used again, whole and in parts.
+twice(shape: Shape) → Array Shape ← match shape
+  Named(text, _) | Titled(_, text) → [shape, Titled(length(text), text), shape]
+  _ → [shape]
+
+test twice
+  "named": Named("ab", Empty) ⇒ [Named("ab", Empty), Titled(2, "ab"), Named("ab", Empty)]
+  "titled": Titled(1, "abc") ⇒ [Titled(1, "abc"), Titled(3, "abc"), Titled(1, "abc")]

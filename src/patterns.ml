@@ -6,19 +6,20 @@ open Scope
 open Fit
 module T = Typed
 
-(* Gives the names that the pattern binds, too. `free`: a name that may come again, that of the matched value. *)
-let rec pattern env ?(sure = false) ?free ty (p : pattern) : T.pattern * (string * (string * ty)) list =
+(* Gives the names that the pattern binds, too. `free`: a name that may come again, that of the matched value. `again`: what the
+   first of several alternatives has bound; the others bind the same. *)
+let rec pattern env ?(sure = false) ?free ?(again = []) ty (p : pattern) : T.pattern * (string * (string * ty)) list =
   let make p' = { T.p = p'; pty = ty } in
   (* A pattern for one of several kinds of errors. *)
   let inside fits =
     match List.find_index fits (kinds_in env ty) with
     | Some tag ->
-        let inner, names = pattern env ~sure ?free (List.nth (kinds_in env ty) tag) p in
+        let inner, names = pattern env ~sure ?free ~again (List.nth (kinds_in env ty) tag) p in
         Some (make (T.PCase (tag, [ inner ])), names)
     | None -> None
   in
   let all types patterns =
-    let found = List.map2 (fun ty p -> pattern env ~sure ?free ty p) types patterns in
+    let found = List.map2 (fun ty p -> pattern env ~sure ?free ~again ty p) types patterns in
     let names = List.concat_map snd found in
     let rec twice = function
       | (name, _) :: rest -> if List.mem_assoc name rest then error p.ppos "the name %s stands twice in this pattern" name else twice rest
@@ -43,6 +44,10 @@ let rec pattern env ?(sure = false) ?free ty (p : pattern) : T.pattern * (string
   match p.p with
   | _ when one_kind <> None -> Option.get one_kind
   | PAny -> (make T.PAny, [])
+  | PName name when List.mem_assoc name again ->
+      let own, first = List.assoc name again in
+      if not (unify first ty) then error p.ppos "%s is of the type %s in the first alternative, and %s here" name (show first) (show ty);
+      (make (T.PName own), [ (name, (own, ty)) ])
   | PName name ->
       let taken what =
         if sure then error p.ppos "%s %s; take another name" name what
@@ -116,9 +121,17 @@ let rec pattern env ?(sure = false) ?free ty (p : pattern) : T.pattern * (string
       let rest = match between n (n + r) with [ one ] -> Some one | _ -> None in
       (make (T.PArray (between 0 n, rest, between (n + r) (List.length parts))), names)
   | POr parts ->
-      let parts = List.map (fun part -> pattern env ~sure ?free ty part) parts in
-      if List.exists (fun (_, names) -> names <> []) parts then error p.ppos "alternatives with | cannot bind names, write _";
-      (make (T.POr (List.map fst parts)), [])
+      let first, names = pattern env ~sure ?free ~again ty (List.hd parts) in
+      let missing some others = List.find_opt (fun (name, _) -> not (List.mem_assoc name others)) some in
+      let other part =
+        let checked, own = pattern env ~sure ?free ~again:(names @ again) ty part in
+        let say pos name = error pos "%s has a value in the other alternatives, but not in this one; each binds the same names" name in
+        Option.iter (fun (name, _) -> say part.ppos name) (missing names own);
+        Option.iter (fun (name, _) -> say (List.hd parts).ppos name) (missing own names);
+        checked
+      in
+      let others = List.map other (List.tl parts) in
+      (make (T.POr (first :: others)), names)
 
 (* A pattern that has to fit always: of a parameter or a binding. *)
 let sure env ty (p : pattern) =

@@ -1,0 +1,45 @@
+== a name that the second alternative lacks
+type Shape ← Circle(I64) | Box(I64, I64) | Empty
+f(s: Shape) → I64 ← match s
+  Circle(r) | Empty → r
+  Box(a, _) → a
+-- 3:15: r has a value in the other alternatives, but not in this one; each binds the same names
+
+== a name that the first alternative lacks
+f(p: (I64, I64)) → I64 ← match p
+  (0, _) | (_, n) → 1
+-- 2:3: n has a value in the other alternatives, but not in this one; each binds the same names
+
+== another type
+f(p: (I64, String)) → I64 ← match p
+  (0, x) | (x, _) → 1
+  _ → 2
+-- 2:13: x is of the type String in the first alternative, and I64 here
+
+== twice in one alternative
+f(p: (I64, I64)) → I64 ← match p
+  (0, x) | (x, x) → 1
+  _ → 2
+-- 2:12: the name x stands twice in this pattern
+
+== all names of all alternatives, also further in
+f(p: (Option I64, (I64, I64))) → I64 ← match p
+  (Some(a), (b, _) | (_, c)) → a
+  _ → 2
+-- 2:22: b has a value in the other alternatives, but not in this one; each binds the same names
+
+== a name that has a value already
+f(p: (I64, I64), n: I64) → I64 ← match p
+  (0, n) | (n, _) → n
+-- 2:7: n already has a value here. A name in a pattern is a new one; to compare, write 'if ... = n' behind it
+
+== alternatives with names do not cover everything
+type Shape ← Circle(I64) | Ball(I64) | Empty
+f(s: Shape) → I64 ← match s
+  Circle(r) | Ball(r) → r
+-- 2:21: this does not cover every case, such as Empty
+
+== nor do they in a parameter
+type Shape ← Circle(I64) | Ball(I64) | Empty
+f((Circle(r) | Ball(r)): Shape) → I64 ← r
+-- 2:4: this does not cover every case, such as Empty

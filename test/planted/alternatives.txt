@@ -1,0 +1,24 @@
+== all alternatives take their values from the first
+src/lower.ml
+--               | part :: rest -> C.If (equal_int chosen (C.Int (Int64.of_int i)), from part, go (i + 1) rest)
+++               | part :: rest -> C.If (truth true, from part, go (i + 1) rest)
+
+== a function does not take along what stands next to a name in alternatives
+src/lower.ml
+--   | POr parts -> names (List.hd parts) (* all have the same *)
+++   | POr parts -> List.concat_map names (List.tl (List.tl parts))
+
+== the last alternative is taken for granted
+src/lower.ml
+--         | [ _ ] when sure -> C.Int (Int64.of_int i)
+++         | [ _ ] -> C.Int (Int64.of_int i)
+
+== a name may be missing in the second alternative
+src/patterns.ml
+--         Option.iter (fun (name, _) -> say part.ppos name) (missing names own);
+++         ignore (missing names own);
+
+== alternatives may give a name two types
+src/patterns.ml
+--       if not (unify first ty) then error p.ppos "%s is of the type %s in the first alternative, and %s here" name (show first) (show ty);
+++       ignore (first, ty);

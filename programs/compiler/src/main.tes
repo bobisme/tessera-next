@@ -1,0 +1,63 @@
+# tokens FILE: what the lexer finds in it, see ../task.md
+
+use std.cli
+use std.fs
+use std.io
+use self.lexer (Lexeme, Mistake, Part, Token, describe, quoted, read)
+
+## The kind of a token, and its value if it has one.
+named(token: Token) → String ←
+  value ← describe(token)
+  match token
+    Int(_) → f"int {value}"
+    Float(_) → f"float {value}"
+    Text(_) → f"text {value}"
+    Character(_) → f"rune {value}"
+    Lower(_) → f"lower {value}"
+    Upper(_) → f"upper {value}"
+    Word(_) → f"word {value}"
+    Sign(_) → f"sign {value}"
+    Format(_) → "format"
+    End → "end"
+
+lexemeLines(lexeme: Lexeme, indent: String) → Array String ←
+  ⟨token, at, first, glued⟩ ← lexeme
+  marks ← f"{if first then "first " else ""}{if glued then "glued " else ""}"
+  line ← f"{indent}{at.line}:{at.column} {marks}{named(token)}"
+  match token
+    Format(parts) → [line, ..flatMap(parts, part ↦ partLines(part, f"{indent}  "))]
+    _ → [line]
+
+partLines(part: Part, indent: String) → Array String ←
+  match part
+    Letters(letters) → [f"{indent}letters {quoted(letters, '"')}"]
+    Code(lexemes) → [f"{indent}code", ..flatMap(lexemes, lexeme ↦ lexemeLines(lexeme, f"{indent}  "))]
+
+shown(source: String) → Result String Mistake ←
+  lexemes ← read(source)?
+  Ok(join(flatMap(lexemes, lexeme ↦ lexemeLines(lexeme, "")), "\n"))
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: tokens FILE"))?
+  source ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
+  match shown(source)
+    Ok(tokens) → io.print(tokens)
+    Err(⟨at, message⟩) → Err(cli.exit(1, f"{at.line}:{at.column}: {message}"))
+
+test "the example of the task"
+  wanted ← [
+    "1:1 first lower a",
+    "1:3 sign ←",
+    "1:5 int 2",
+    "1:6 glued sign ×",
+    "1:7 glued lower x",
+    "2:1 first format",
+    "  letters \"n \"",
+    "  code",
+    "    2:6 lower a",
+    "    2:7 glued end",
+    "3:1 first end"
+  ]
+  assert shown("a ← 2*x\nf\"n {a}\"\n") = Ok(join(wanted, "\n"))

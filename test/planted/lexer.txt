@@ -1,4 +1,9 @@
 == the lexer reads behind the end
 src/lexer.ml
---         if s.i >= String.length s.text then no_character ();
-++         if s.i > String.length s.text then no_character ();
+--         if s.i >= String.length s.text || peek s = '\n' then no_character ();
+++         if s.i > String.length s.text || peek s = '\n' then no_character ();
+
+== a line may end between two '
+src/lexer.ml
+--         if s.i >= String.length s.text || peek s = '\n' then no_character ();
+++         if s.i >= String.length s.text then no_character ();

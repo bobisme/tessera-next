@@ -1,0 +1,5 @@
+== a character is not the end of a line
+a ← '
+'
+b ← 1
+-- 1:5: a character stands between two ', as in 'a'; a text between "

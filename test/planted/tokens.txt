@@ -1,0 +1,20 @@
+== the lexer in Tessera counts a tab as a space
+programs/compiler/src/lexer.tes
+--     ' ' | '\r' → tokens(⟨..s, i: s.i + 1, glued: false⟩, inside)
+--     '\t' → Err(mistake(s.line, s.i, "indent with spaces, not with a tab"))
+++     ' ' | '\r' | '\t' → tokens(⟨..s, i: s.i + 1, glued: false⟩, inside)
+
+== the lexer in Tessera forgets that a line has started
+programs/compiler/src/lexer.tes
+--   ⟨..s, line: ⟨..s.line, number: s.line.number + 1, start⟩, i: start, first: true, glued: false⟩
+++   ⟨..s, line: ⟨..s.line, number: s.line.number + 1, start⟩, i: start, first: false, glued: false⟩
+
+== the lexer in Tessera ends a value in a text at the first brace
+programs/compiler/src/lexer.tes
+--     '}' if inside ∧ s.depth = 0 → Ok(add(s, End, s.i + 1))
+++     '}' if inside → Ok(add(s, End, s.i + 1))
+
+== the lexer in Tessera takes a zero character for the end
+programs/compiler/src/lexer.tes
+--     '\0' if s.i = length(s.line.source) →
+++     '\0' →
