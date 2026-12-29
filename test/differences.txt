@@ -4,13 +4,13 @@ total(items: Array Item) → I64 ← sum(map(items, i ↦ i.price × i.count))
 report(items: Array Item) → String ← f"total {total(items)}"
 size(items: Array Item) → String ← if total(items) > 1000000 then "large" else "small"
 -- i.price × i.count >> if i.price = 0 then i.count else i.price × i.count
-total gives something else for 64 of 221 inputs:
+total gives something else for 37 of 123 inputs:
   total([⟨price: 0, count: 1⟩]) was 0, is 1
   so do its callers: report, size
 -- i ↦ i.price × i.count >> item ↦ item.price × item.count
 no function differs that was there before
 -- i.price × i.count >> i.count × i.price
-total: the same for 212 inputs
+total: the same for 122 inputs
 
 == a promise about another case
 digit(n: I64) → I64
@@ -19,7 +19,7 @@ digit(n: I64) → I64
     _ → n > -5
   ← max(n, 0)
 -- 0 → n < 5 >> 1 → n < 5
-digit gives something else for 11 of 65 inputs:
+digit gives something else for 10 of 45 inputs:
   digit(-5) was 0, is stops: line 4: digit ensures _ → n > -5, but n = -5
 
 == boundaries
@@ -31,7 +31,7 @@ port(text: String) → Option I64 ← match words(text)
 test port
   "one": "port = 80" ⇒ Some(80)
 -- 65535 >> 65534
-port gives something else for 1 of 263 inputs:
+port gives something else for 1 of 144 inputs:
   port("port = 65535") was Some(65535), is None
 
 == a text of a certain form
@@ -41,7 +41,7 @@ part(text: String) → String ← match split(text, "/")
 test part
   "one": "main/lib/a.tes" ⇒ "lib"
 -- → b >> → c
-part gives something else for 16 of 259 inputs; no input reaches p.tes:2, old p.tes:2:
+part gives something else for 6 of 137 inputs; no input reaches p.tes:2, old p.tes:2:
   part("main/lib/a.tes") was "lib", is "a.tes"
 
 == order and rounding
@@ -49,10 +49,10 @@ type Row ← ⟨name: String, points: I64⟩
 best(rows: Array Row) → Array Row ← sortBy(rows, r ↦ (descending(r.points), r.name))
 mean(xs: Array F64) → F64 ← if length(xs) = 0 then 0.0 else sum(xs) ÷ F64.from(length(xs))
 -- (descending(r.points), r.name) >> descending(r.points)
-best gives something else for 24 of 213 inputs:
+best gives something else for 13 of 108 inputs:
   best([⟨name: "x", points: 1⟩, ⟨name: "", points: 1⟩]) was [⟨name: "", points: 1⟩, ⟨name: "x", points: 1⟩], is [⟨name: "x", points: 1⟩, ⟨name: "", points: 1⟩]
 -- sum(xs) ÷ F64.from(length(xs)) >> sum(map(xs, x ↦ x ÷ F64.from(length(xs))))
-mean gives something else for 28 of 183 inputs, only in the last digits:
+mean gives something else for 16 of 107 inputs, only in the last digits:
   mean([0.001, 0.0, 0.5]) was 0.167, is 0.16699999999999998
 
 == what is required
@@ -61,14 +61,14 @@ half(n: I64) → I64
   ← n // 2
 use2(n: I64) → I64 ← if n < 0 then 0 else half(n)
 -- n ≥ 0 >> n ≥ 0 ∧ n ≠ 7
-half: the same for 49 inputs
+half: the same for 30 inputs
 half requires more now, which excludes half(7)
   so its callers give something else: use2
 -- n ≥ 0 >> n ≥ -1
-half: the same for 50 inputs
+half: the same for 31 inputs
 half requires less now, and takes half(-1)
 -- n // 2 >> if n < 0 then impossible("no") else n // 2
-half: the same for 50 inputs; no input reaches p.tes:3
+half: the same for 31 inputs; no input reaches p.tes:3
 
 == other types
 type Kind ← In | Out
@@ -78,15 +78,15 @@ worth(row: Row) → I64 ← match row.kind
   Out → 0
 kinds(rows: Array Row) → Dict String I64 ← Dict.from(map(rows, r ↦ (f"{r.kind}", worth(r))))
 -- n: I64⟩ @@ Out → 0 >> n: I64, more: I64 ← 2⟩ @@ Out → row.more
-worth gives something else for 38 of 74 inputs:
+worth gives something else for 26 of 47 inputs:
   worth(⟨kind: Out, n: 0⟩) was 0, is 2
   so do its callers: kinds
 -- In | Out @@ In → row.n >> Lost | In | Out @@ Lost → 1\n  In → row.n
-worth: the same for 74 inputs; no input reaches p.tes:4
+worth: the same for 47 inputs; no input reaches p.tes:4
 -- worth(row: Row) → I64 ← match row.kind @@ worth(r) >> worth(row: Row, by: I64) → I64 ← by × match row.kind @@ worth(r, 1)
-kinds: the same for 160 inputs
+kinds: the same for 92 inputs
 -- worth(row: Row) → I64 ← match row.kind @@ worth(r) >> worth(row: Row, by: I64) → I64 ← by × match row.kind @@ worth(r, 2)
-kinds gives something else for 118 of 163 inputs:
+kinds gives something else for 65 of 92 inputs:
   kinds([⟨kind: In, n: 1⟩]) was Dict.from([("In", 1)]), is Dict.from([("In", 2)])
 
 == trees
@@ -96,9 +96,9 @@ depth(t: Tree) → I64 ← match t
   Node(a, b) → 1 + larger(depth(a), depth(b))
 larger(a: I64, b: I64) → I64 ← if a > b then a else b
 -- if a > b then a else b >> if a ≥ b then a else b
-larger: the same for 199 inputs
+larger: the same for 127 inputs
 -- if a > b then a else b >> a
-larger gives something else for 85 of 196 inputs:
+larger gives something else for 53 of 129 inputs:
   larger(0, 1) was 1, is 0
   so do its callers: depth
 
@@ -108,13 +108,13 @@ property "at most ten"
   for n: I64
     assert capped(n, 10) ≤ 10
 -- then most >> then 10
-capped gives something else for 91 of 313 inputs:
+capped gives something else for 54 of 204 inputs:
   capped(1, 0) was 0, is 10
 
 == a stop instead of a value
 first(xs: Array I64) → I64 ← if length(xs) = 0 then 0 else xs[0]
 -- if length(xs) = 0 then 0 else xs[0] >> xs[0]
-first gives something else for 1 of 160 inputs:
+first gives something else for 1 of 103 inputs:
   first([]) was 0, is stops: line 1: index 0 is out of bounds, the length is 0
 
 == no end, and too much
@@ -125,7 +125,7 @@ rows(n: I64) → I64 ← if n < 0 then 0 else length(Array.repeat(n, 'a'))
 down gives something else for 13 of 32 inputs:
   down(-1) was 0, is takes too long
 -- twice(n - 1, text) >> twice(n - 1, f"{text}{text}a")
-twice gives something else for 110 of 147 inputs:
+twice gives something else for 95 of 128 inputs:
   twice(1, "") was "", is "a"
 -- repeat(n, 'a') >> repeat(n × 1000000000, 'a')
 rows gives something else for 15 of 26 inputs:
@@ -155,9 +155,9 @@ greet: not compared, uses stdout
 -- ← f(n) >> ← f(n + 1)
 apply: not compared, takes or gives a function
 -- then\n    1 >> then\n    3
-rare: the same for 67 inputs; no input reaches p.tes:15, old p.tes:15
+rare: the same for 46 inputs; no input reaches p.tes:15, old p.tes:15
 -- f"no {n}" >> f"never {n}"
-fails: the same for 64 inputs, but 64 of them stop; no input reaches p.tes:18, old p.tes:18
+fails: the same for 44 inputs, but 44 of them stop; no input reaches p.tes:18, old p.tes:18
 -- most ← 5 >> most ← 6
 most: not compared, a constant, and what uses it cannot be compared
 -- wanted ← 7 >> wanted ← 8
@@ -177,11 +177,11 @@ rare(n: I64) → I64 ←
 fee(n: I64) → I64 ← n × 2
 endless(n: I64) → I64 ← if n = n + 0 then endless(n) + 1 else n
 -- f(n) + 1 >> f(n) + 2
-run: not compared, none of 273 inputs gets to what differs: p.tes:1, old p.tes:1
+run: not compared, none of 143 inputs gets to what differs: p.tes:1, old p.tes:1
 -- 123456789 × 3 >> 123456789 × 4
-rare: the same for 67 inputs; no input reaches p.tes:7, old p.tes:7
+rare: the same for 46 inputs; no input reaches p.tes:7, old p.tes:7
 -- n × 2 >> extra(n)\nextra(n: I64) → I64 ←\n  if n = 123456789 × 3 then\n    0\n  else n × 2
-fee: the same for 67 inputs; no input reaches p.tes:12
+fee: the same for 47 inputs; no input reaches p.tes:12
 -- endless(n) + 1 >> endless(n) + 2
 endless: not compared, it takes too much for all inputs that were tried
 
@@ -198,19 +198,19 @@ read(text: String) → I64 ← match Row.fromJson(text)
 test read
   "a": "{\"name\": \"x\"}" ⇒ 1
 -- Small < Large as "large" >> Large as "large" < Small
-Size.parse gives something else for 286 of 288 inputs:
+Size.parse gives something else for 148 of 150 inputs:
   Size.parse("") was Err("" is none of Small, large), is Err("" is none of large, Small)
 isLarge gives something else for 1 of 2 inputs:
   isLarge(large) was true, is false
-sorted gives something else for 55 of 66 inputs:
+sorted gives something else for 32 of 40 inputs:
   sorted([Small, Small, large]) was [Small, Small, large], is [large, Small, Small]
 -- as "large" @@ + 1 >> as "big" @@ + 1
-Size.parse gives something else for 288 of 289 inputs:
+Size.parse gives something else for 156 of 157 inputs:
   Size.parse("") was Err("" is none of Small, large), is Err("" is none of Small, big)
 word gives something else for 1 of 2 inputs:
   word(large) was "large", is "big"
 -- n: I64 ← 1 @@ ⇒ 1 >> n: I64 ← 5 @@ ⇒ 5
-read gives something else for 15 of 240 inputs:
+read gives something else for 12 of 139 inputs:
   read("{\"name\":\"\"}") was 1, is 5
 
 == equal, but it does not look so; and long texts
@@ -219,10 +219,10 @@ once(words: Array String) → Set String ← Set.from(words)
 long(n: I64) → String ← f"{join(Array.repeat(60, "abcd"), "")}{n}"
 empty(row: Row) → I64 ← if row.n = 0 ∧ length(row.name) + length(row.note) + length(row.more) > 60 then 1 else 2
 -- from(words) >> from(reverse(words))
-once gives something else for 151 of 216 inputs, which are equal but look different:
+once gives something else for 71 of 116 inputs, which are equal but look different:
   once(["", "2"]) was Set.from(["", "2"]), is Set.from(["2", ""])
 -- {n}" >> {n + 1}"
-long gives something else for 67 of 67 inputs:
+long gives something else for 46 of 46 inputs:
   long(0) was ...abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd0", is ...abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd1"
 
 == what is known of callers
@@ -234,19 +234,19 @@ given(f: I64 → I64) → I64 ← f(price(1))
 wide(n: I64, width: I64) → I64 ← if width < 3 then 0 else n + width
 row(n: I64) → I64 ← wide(n, 10)
 -- n × 2 >> n × 3
-price gives something else for 61 of 64 inputs:
+price gives something else for 40 of 43 inputs:
   price(1) was 2, is 3
   no difference found in callers: always
   callers that were not compared: hard, never, given
 -- then 0 else n + width >> then 1 else n + width
-wide: the same for 55 inputs, as all callers write with width = 10; no input reaches p.tes:6, old p.tes:6
+wide: the same for 37 inputs, as all callers write with width = 10; no input reaches p.tes:6, old p.tes:6
 
 == a function below a type with the name of a field that has a default
 type Mark ← ⟨name: String, stars: I64 ← 3⟩
   stars(m: Mark) → String ← m.name
 make(name: String) → Mark ← ⟨name, ..⟩
 -- m.name >> f"{m.name}!"
-Mark.stars gives something else for 271 of 271 inputs:
+Mark.stars gives something else for 144 of 144 inputs:
   Mark.stars(⟨name: "", stars: 0⟩) was "", is "!"
 
 == the look of a type in a text
@@ -256,12 +256,12 @@ type Money ← Cents(I64)
 label(m: Money) → String ← f"<{m}>"
 double(m: Money) → Money ← Cents(cents(m) × 2)
 -- } ct >> } cents
-f"{Money}" gives something else for 60 of 60 inputs:
+f"{Money}" gives something else for 46 of 46 inputs:
   f"{Cents(0)}" was "0 ct", is "0 cents"
-label gives something else for 60 of 60 inputs:
+label gives something else for 46 of 46 inputs:
   label(0 ct) was "<0 ct>", is "<0 cents>"
 -- × 2 >> × 3
-double gives something else for 59 of 62 inputs:
+double gives something else for 40 of 42 inputs:
   double(1 ct) was 2 ct, is 3 ct
 
 == operators below a type
@@ -273,12 +273,12 @@ total(ms: Array Money) → Money ← sum(ms)
 ordered(ms: Array Money) → Array Money ← sort(ms)
 count(ms: Array Money) → I64 ← length(ms)
 -- a < b >> b < a
-Money.< gives something else for 129 of 160 inputs:
+Money.< gives something else for 80 of 103 inputs:
   Cents(0) < Cents(1) was true, is false
-ordered gives something else for 105 of 159 inputs:
+ordered gives something else for 60 of 94 inputs:
   ordered([Cents(0), Cents(1)]) was [Cents(0), Cents(1)], is [Cents(1), Cents(0)]
 -- Cents(a + b) >> Cents(a + b + 1)
-Money.+ gives something else for 145 of 155 inputs:
+Money.+ gives something else for 92 of 97 inputs:
   Cents(0) + Cents(0) was Cents(0), is Cents(1)
-total gives something else for 126 of 155 inputs:
+total gives something else for 68 of 86 inputs:
   total([Cents(0)]) was Cents(0), is Cents(1)

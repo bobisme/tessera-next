@@ -4,7 +4,7 @@
 #   ./check                      about a second. Before every commit. Test programs whose machine code cannot have changed do not run again.
 #   ./check all                  runs them all, and a small ./check json
 #   ./check costs                writes what each part of the suite costs after an edit into test/costs.txt
-#   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. A minute.
+#   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. Two minutes for all, seconds for a few.
 #   ./check random SEED COUNT    more random programs
 #   ./check affected SEED COUNT  does tessera test leave out a test whose result has changed? 20,000 changes take 15 minutes.
 #   ./check kept SEED COUNT      does check say the same with what it has kept as without? 20,000 changes take four minutes.
@@ -39,11 +39,15 @@ if [ -z "$TESSERA_LIMITED" ]; then
     exec "$PWD/check" "$@"
   fi
   # exec, so that whoever ends this process ends the work and not only a shell in front of it.
-  # Only one of these at a time on this PC: each uses all cores, and three at once took over ten minutes instead of two (2026-12-29).
+  # Only one of these at a time on this PC: each uses many cores, and three at once took over ten minutes instead of two (2026-12-29). Runs of a
+  # few entries use at most eight, so three of those run beside it.
   # The lock is free again when the last process with it has ended, whatever happens.
   if [ "$1" = planted ] && command -v flock > /dev/null; then
-    exec 9> "/tmp/tessera-planted-$(id -u).lock"
-    flock -n 9 || { echo "check: waits for another ./check planted" >&2; flock 9; }
+    lock=/tmp/tessera-planted-$(id -u)
+    if [ "$(shift; python3 test/planted.py --count "$@")" = few ]; then locks="$lock-few-1 $lock-few-2 $lock-few-3"; else locks=$lock; fi
+    got=
+    for one in $locks; do exec 9> "$one.lock"; flock -n 9 && { got=1; break; }; done
+    [ -n "$got" ] || { echo "check: waits for another ./check planted" >&2; flock 9; }
   fi
   [ -n "$1" ] && exec $scope -p RuntimeMaxSec=1800 "$PWD/check" "$@"
   trap 'systemctl --user stop $unit.scope; exit 143' INT TERM HUP

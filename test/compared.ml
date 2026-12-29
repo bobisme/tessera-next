@@ -3,7 +3,7 @@
 open Tessera
 
 (* A loop without an end costs all steps that it may take, and 20 of them are tried. So fewer here; `others` tries the real limit once. *)
-let answer ?(rounds = 400) ?(steps = 10_000) ~old now =
+let answer ?(rounds = 200) ?(steps = 10_000) ~old now =
   let one text =
     match Files.program ~read:Build.try_read "p.tes" text with
     | Ok program, _ -> (program, [ (program.file, text) ])
@@ -17,7 +17,12 @@ let answer ?(rounds = 400) ?(steps = 10_000) ~old now =
 (* differences.txt is written like places.txt. *)
 let entries text = List.map (( ^ ) "== ") (Str.split (Str.regexp "^== ") text)
 
-let changes check entry = Take_notice.changes ~list:(answer ?rounds:None ?steps:None) check entry
+(* ./check all tries twice as many inputs. The numbers in differences.txt are those of 200 rounds, so there it compares all but them. *)
+let changes check entry =
+  if Sys.getenv_opt "TESSERA_TEST_ALL" = None then Take_notice.changes ~list:(answer ?rounds:None ?steps:None) check entry
+  else
+    let plain = Str.global_replace (Str.regexp "\\([0-9]+ of \\)?[0-9]+ \\(inputs\\|of them\\)") "\\2" in
+    Take_notice.changes ~list:(answer ~rounds:400 ?steps:None) (fun name ~got ~wanted -> check name ~got:(plain got) ~wanted:(plain wanted)) entry
 
 let others check =
   let steps = !Compare.most_steps in

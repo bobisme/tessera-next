@@ -343,3 +343,16 @@ e(xs: Array I64) → Array I64 ← xs + drop(xs, 1)
 f(xs: Array I64) → Array (I64, I64) ← zip(xs, xs × 2)
 -- 1:50: arithmetic item by item requires length(left) = length(right)
 -- 7:35: arithmetic item by item requires length(left) = length(right)
+
+== a case of what a call ensures counts only where no case above it fits
+size(n: I64) → I64
+  ensures
+    0 → n ≤ 0
+    _ → n ≥ 1
+  ← max(n, 0)
+need(n: I64) → I64
+  requires n ≥ 1
+  ← n
+a(n: I64) → I64 ← if size(n) = 0 then 0 else need(n)
+b(n: I64) → I64 ← size(n) + need(n)
+-- 10:29: need requires n ≥ 1

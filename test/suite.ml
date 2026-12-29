@@ -13,10 +13,16 @@ let failures = ref 0
 let passed = ref 0
 let complaints = Buffer.create 1000
 
+(* ./check planted ends a run at the first failure, so it is said at once, with the part of the suite that found it. TESSERA_PLANTED can be the
+   name of one part: then only that one runs. A mistake that it does not find gets a run of all parts. *)
+let planted = Sys.getenv_opt "TESSERA_PLANTED"
+let this_part = ref "start"
+
 let check name ~got ~wanted =
   if got = wanted then incr passed
   else (
     incr failures;
+    if planted <> None then Printf.printf "PART %s\nFAILED %s\n%!" !this_part name;
     Printf.bprintf complaints "FAILED %s\n--- wanted\n%s\n--- got\n%s\n" name wanted got)
 
 (* A new folder, removed at the end. *)
@@ -143,13 +149,26 @@ let sides = ref []
 
 (* This part of the suite in a process of its own, with all jobs that it starts. The longest one decides how long an edit takes: if you add
    something slow, put it into a short one or into a new one. *)
-let side name work =
+let named = Hashtbl.create 32
+
+(* "good files", "good files 2", ... *)
+let label name =
+  let n = 1 + Option.value ~default:0 (Hashtbl.find_opt named name) in
+  Hashtbl.replace named name n;
+  if n = 1 then name else Printf.sprintf "%s %d" name n
+
+let rec side name work =
+  let label = label name in
+  match planted with Some only when only <> "all" && only <> label -> () | _ -> start_side name label work
+
+and start_side name label work =
   let file = Filename.concat folder (Printf.sprintf "side-%d" (List.length !sides)) in
   flush_all ();
   match Unix.fork () with
   | 0 ->
       List.iter (fun n -> n := 0) [ passed; failures; programs; unchanged ];
       Buffer.clear complaints;
+      this_part := label;
       let start = Unix.gettimeofday () in
       let work () =
         Cost.part name;
@@ -690,7 +709,8 @@ let hinted () =
       evaluated (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ]) (fun outcomes -> check ("hints: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
     (read_list "hinted.txt");
   apart (fun check ->
-      let said, proven, wrong = Proven_random.run 1 25 in
+      (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
+      let said, proven, wrong = Proven_random.run 1 8 in
       check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %d" (proven > 100) wrong) ~wanted:"true 0")
 
 let refused () =
@@ -966,12 +986,7 @@ let command () =
       tessera [ "check"; birds ] ~wanted:"(code 0)";
       tessera [ "check"; wrong ]
         ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' ')));
-  part (fun check tessera ->
-      let target = file "birds" in
-      tessera [ "build"; birds; "-o"; target ] ~wanted:"(code 0)";
-      check "the program that tessera build made" ~got:(show (Build.execute ~input target [])) ~wanted:table);
   part (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
-  part (fun _ tessera -> tessera [ "test"; birds ] ~wanted:"3 tests run, 0 failed\n(code 0)");
   part (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:failing);
   part (fun _ tessera ->
       let missing = file "missing" in

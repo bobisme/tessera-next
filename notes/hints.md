@@ -22,8 +22,8 @@ Not there, since the language is not there yet: `assert` in the middle of a func
 them `proven.ml` needs a few lines when it is built.
 
 ## Is it true?
-`./check proven SEED COUNT` makes random programs and runs them in the evaluator: a call that is said to be proven must not stop there. 25 programs run
-with each `./check`.
+`./check proven SEED COUNT` makes random programs and runs them in the evaluator: a call that is said to be proven must not stop there. 8 programs run
+with each `./check`, and 200 with each `./land` that changes `src/`, `programs/compiler/` or `lib/`.
 
 **The first version was wrong**, and this note said "none wrong" after 10,000 programs: they never had the form that matters. If `half` requires `n ≥ 1`
 and ensures `h < n`, then behind `if n > 0 ∧ half(n) > 3 then … else needs(n)` nobody knows whether `half` was called, but what it ensures counted all the

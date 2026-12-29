@@ -1,6 +1,7 @@
-"""Do the tests find mistakes? Plants those of planted/*.txt into copies, one at a time in each, and runs all tests each time.
+"""Do the tests find mistakes? Plants those of planted/*.txt into copies, one at a time in each, and runs the tests each time.
 
 ./check planted [WORDS]     only mistakes whose name or file has these words
+./check planted --again     all of them, also those that were found with exactly these files before
 
 An entry has a name, a file, the lines as they are (--) and the lines with the mistake (++):
 
@@ -10,20 +11,51 @@ src/clif.ml
 ++   | ILessEqual -> Some ("icmp slt", false)
 
 The result has to compile. If the lines are not there any more, the entry is out of date: write it anew for the code of today.
+
+What makes it quick:
+- One failed test is enough, so a run ends there. Only a complete run of all tests, in which nothing fails, says MISSED.
+- What found a mistake the last time runs first and alone (~/.cache/tessera/planted.json). If it finds nothing now, everything runs. So the file
+  decides about the order, never about a result. For that, each of these parts has to pass alone without a mistake too, in every run.
+- "found" is kept for a day together with all that it depends on: every file that is copied, the entry, the tools. If one byte of that is
+  different, it runs again. So after a repair of one entry the others do not run, and after `git merge main` all do.
+- The copies are clones of one that was built and tested without a mistake.
 """
 
 import concurrent.futures
+import fcntl
 import glob
+import hashlib
+import json
 import os
 import queue
 import re
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CACHE = f"{os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')}/tessera/planted.json"
+DAY = 86400
+# So many entries are few: ./check gives them a lock of their own.
+FEW = 12
+COPIES, COPIES_FOR_FEW = 16, 2
+# In GB, for all tests that run at the same time: as much as six complete runs with 8 each. One part of the suite needs far less than 2; if it is
+# ended for that, a complete run decides.
+MEMORY, WHOLE, PART = 48, 8, 2
+# For all tests of a few entries together.
+CORES_FOR_FEW = 8
+SKIPPED = ("_build", ".git", ".maw", ".bones", "target", "__pycache__")
+# Such a variable, forgotten in a shell, changes what the tests do, and would do so for results that are kept.
+for name in [name for name in os.environ if name.startswith("TESSERA_")]:
+    del os.environ[name]
+# These change what the compilers make.
+SETTINGS = ("OCAMLRUNPARAM", "OCAMLPARAM", "RUSTFLAGS")
+BEGAN = time.time()
 
 
 def entries():
@@ -42,45 +74,249 @@ def run(folder, *command, **more):
     return r.returncode, r.stdout + r.stderr
 
 
-def tests(copy):
-    """In a group of their own with little memory, so that only they are killed if they need more, and can be ended together."""
-    group = f"tessera-planted-{os.getpid()}-{os.path.basename(os.path.dirname(copy))}"
-    # A place of its own for results, so that a planted failure does not make the tests of other workspaces run again. Only for the
-    # tests: the Rust parts would be built anew for each copy.
-    # The parts of the suite run at the same time, and a mistake can make each of them eat memory.
-    limits = ["-p", "MemoryMax=8G", "-p", "CPUWeight=20", "-p", "MemorySwapMax=0", "-p", "RuntimeMaxSec=90"]
-    # TESSERA_PLANTED: no limit of CPU time for all tests together, since six copies on a busy machine would exceed it. Each program keeps its own.
-    more = {"XDG_CACHE_HOME": f"{os.path.dirname(copy)}/cache", "TESSERA_PLANTED": "1"}
-    code, out = run(copy, "systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={group}", *limits, "dune", "test", "--root", ".", **more)
-    subprocess.run(["systemctl", "--user", "stop", f"{group}.scope"], capture_output=True)
-    return code, out
+def digest(*parts):
+    h = hashlib.sha256()
+    for part in parts:
+        part = part if isinstance(part, bytes) else part.encode()
+        h.update(b"%d " % len(part) + part)
+    return h.hexdigest()
 
 
-def attempt(copy):
-    """(result, what the tests said)"""
-    code, out = run(f"{copy}/backend", "cargo", "build", "--release", "--quiet", "--target-dir", "target")
-    if code == 0:
-        code, out = run(copy, "dune", "build", "--root", ".")
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+# ---------------------------------------------------------------- what is kept
+
+
+def everything(copy):
+    """A digest of all that the result of an entry depends on beside the entry itself: the files of the copy, without the entries, and the tools."""
+    parts = []
+    for folder, folders, names in os.walk(copy):
+        folders[:] = sorted(n for n in folders if n not in SKIPPED)
+        for name in sorted(names):
+            path = os.path.join(folder, name)
+            own = os.path.relpath(path, copy)
+            if not (own.startswith("test/planted/") and own.endswith(".txt")):
+                parts += [own, str(os.stat(path).st_mode), read(path)]
+    parts += [f"{name} {os.environ.get(name)}" for name in SETTINGS]
+    for tool in ("dune", "ocamlopt.opt", "ocamldep.opt", "cargo", "rustc", "cc", "as", "ld", "mold", "ld.lld", "git"):
+        path = shutil.which(tool)
+        found = os.stat(os.path.realpath(path)) if path else None
+        parts.append(f"{tool} {path} {found and (found.st_size, found.st_mtime_ns)}")
+    for name in ("release/tessera-object", "release/libtessera_runtime.a"):
+        parts.append(read(f"{copy}/backend/target/{name}"))
+    return digest(*parts)
+
+
+def kept():
+    try:
+        with open(CACHE) as f:
+            return {k: v for k, v in json.load(f).items() if isinstance(v, dict)}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def keep(news):
+    """Beside what other runs have written meanwhile."""
+    try:
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        with open(f"{CACHE}.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            all_ = kept()
+            for name, new in news.items():
+                all_[name] = {**all_.get(name, {}), **new}
+            all_ = {name: v for name, v in all_.items() if time.time() - v.get("at", 0) < 30 * DAY}
+            with open(f"{CACHE}.new", "w") as f:
+                json.dump(all_, f, ensure_ascii=False, indent=0)
+            os.replace(f"{CACHE}.new", CACHE)
+    except OSError as why:
+        print(f"nothing is kept for the next time: {why}", file=sys.stderr)
+
+
+# ---------------------------------------------------------------- the tests
+
+
+class Memory:
+    """Lets tests start only while all that run may take MEMORY together."""
+
+    def __init__(self):
+        self.free, self.changed = MEMORY, threading.Condition()
+
+    def take(self, n):
+        with self.changed:
+            self.changed.wait_for(lambda: self.free >= n)
+            self.free -= n
+
+    def give(self, n):
+        with self.changed:
+            self.free += n
+            self.changed.notify_all()
+
+
+memory = Memory()
+SCOPES = os.path.dirname(open("/proc/self/cgroup").read().strip().split("::")[-1])
+SUITE = "ulimit -v 2097152 && ulimit -t 5 && exec ./suite.exe"
+RANDOM = "ulimit -v 2097152 && ulimit -t 5 && exec ./random_programs.exe {} {}"
+KEPT = "ulimit -v 2097152 && ulimit -t 5 && exec ./kept_same.exe 1 60"
+
+
+def programs(part, same_random):
+    """What to start: {name: (command, TESSERA_PLANTED)}. part None: all tests, as `dune test` runs them."""
+    if part is None:
+        # As dune does it, the random programs do not run if they and all that they use are what passed without a mistake.
+        rest = {} if same_random else {"random": (RANDOM.format(1, 60), "all")}
+        return {"suite": (SUITE, "all"), **rest, "kept": (KEPT, "all")}
+    if part.startswith("random "):
+        return {"random": (RANDOM.format(int(part.split()[1]), 1), "all")}
+    return {"kept": (KEPT, "all")} if part == "kept" else {"suite": (SUITE, part)}
+
+
+def remove(folder):
+    """Tests take the permissions of some folders away, and may be ended before they give them back."""
+    if os.path.isdir(folder):
+        for where, folders, _ in os.walk(folder):
+            for name in folders:
+                path = os.path.join(where, name)
+                if not os.path.islink(path):
+                    try:
+                        os.chmod(path, 0o700)
+                    except OSError:
+                        pass
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def tests(copy, part=None, same_random=False):
+    """(what failed first, the part that found it, exit codes, all output, whether something was ended for its memory)
+
+    In a group of their own with little memory, so that only they are killed if they need more, and can be ended together."""
+    size = WHOLE if part is None else PART
+    number = os.path.basename(os.path.dirname(copy))
+    group = f"tessera-planted-{os.getpid()}-{number}.scope"
+    control = f"/sys/fs/cgroup{SCOPES}/{group}"
+    own = os.path.dirname(copy)
+    # Places of their own for what is kept and for other files. What is kept is each time that of the run without a mistake.
+    for name in ("cache", "tmp"):
+        remove(f"{own}/{name}")
+    if BASE_IS_TESTED and copy != f"{BASE}/tessera":
+        subprocess.run(["cp", "-a", f"{BASE}/cache", f"{own}/cache"], check=True)
+    os.makedirs(f"{own}/cache", exist_ok=True)
+    os.makedirs(f"{own}/tmp")
+    limits = ["-p", f"MemoryMax={size}G", "-p", "CPUWeight=20", "-p", "MemorySwapMax=0", "-p", "RuntimeMaxSec=90", "-p", "OOMPolicy=continue"]
+    if len(wanted) <= FEW:
+        # The run without a mistake goes on beside them.
+        limits += ["-p", f"CPUQuota={CORES_FOR_FEW // (min(COPIES_FOR_FEW, len(wanted)) + 1)}00%"]
+    # TESSERA_PLANTED: no limit of CPU time for all tests together, since many copies on a busy machine would exceed it. Each program keeps its own.
+    lines = [f"(export TESSERA_PLANTED={shlex.quote(value)}; {command}); echo \"EXIT {name} $?\"" for name, (command, value) in programs(part, same_random).items()]
+    script = "\n".join(f"{{ {line}; }} &" for line in lines) + "\nwait\n"
+    env = dict(os.environ, XDG_CACHE_HOME=f"{own}/cache", TMPDIR=f"{own}/tmp", TESSERA_BACKEND="../backend/target/release")
+    env.pop("TESSERA_TEST_ALL", None)
+    memory.take(size)
+    try:
+        p = subprocess.Popen(
+            ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={group}", *limits, "sh", "-c", script],
+            cwd=f"{copy}/_build/default/test", env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        found, finder, codes, said, starved = None, None, {}, [""], False
+        for line in p.stdout:
+            line = line.rstrip("\n")
+            said.append(line)
+            if line.startswith("EXIT "):
+                _, name, code = line.split()
+                codes[name] = int(code)
+            elif line.startswith(("FAILED", "seed", "Fatal error")):
+                found = line
+                seed = re.match(r"seed (\d+)", line)
+                if seed:
+                    finder = f"random {seed[1]}"
+                elif line.startswith("FAILED"):
+                    # The suite says both lines at once.
+                    finder = said[-2][5:] if said[-2].startswith("PART ") else "kept"
+                break
+        try:
+            starved = "oom_kill 0\n" not in read(f"{control}/memory.events").decode()
+        except OSError:
+            pass
+        end(group, control, p)
+        return found, finder, codes, "\n".join(said), starved
+    finally:
+        memory.give(size)
+        remove(f"{own}/tmp")
+
+
+def end(group, control, p):
+    """All that still runs in there."""
+    try:
+        with open(f"{control}/cgroup.kill", "w") as f:
+            f.write("1")
+    except OSError:
+        if p.poll() is None:
+            subprocess.run(["systemctl", "--user", "kill", "-s", "KILL", group], capture_output=True)
+    p.stdout.close()
+    p.wait()
+    # The same name is needed again.
+    for _ in range(1000):
+        if not os.path.exists(control):
+            return
+        time.sleep(0.005)
+    subprocess.run(["systemctl", "--user", "stop", group], capture_output=True)
+
+
+def build(copy, path=""):
+    """None, or why it cannot be built. The files for the tests are put in their places too."""
+    if path.startswith("backend/"):
+        code, out = run(f"{copy}/backend", "cargo", "build", "--release", "--quiet", "--target-dir", "target")
+        if code:
+            return out
+    code, out = run(copy, "dune", "build", "--root", ".", "-j", "8" if len(wanted) > FEW else "4", "@default", "@runtest", TESSERA_PLANTED="files")
     if code:
-        return "BROKEN", out.strip()[-300:]
+        return out
     # The library is only a text for dune. The compiler reads it.
     # If it does not end, the tests decide.
     limited = 'ulimit -v 2097152 && ulimit -t 5 && exec "$0" "$@"'
-    _, out = run(copy, "sh", "-c", limited, "_build/default/bin/main.exe", "check", "programs/birds/program.tes")
-    if out.startswith("library:"):
-        return "BROKEN", out.strip()[-300:]
-    code, out = tests(copy)
-    said = [l for l in out.split("\n") if l.startswith(("FAILED", "seed", "Fatal error"))]
-    # The random programs do not run again if only a .tes file has changed.
-    finished = "suite:" in out
-    if said:
-        return "found", "; ".join(said)[:110]
-    if code in (130, 137, 143, -signal.SIGKILL, -signal.SIGTERM) or "got signal" in out:
-        # Not found: a busy machine ends them too. Each program has a limit of its own, which the tests report.
+    _, out = run(copy, "sh", "-c", limited, "_build/default/bin/main.exe", "check", "programs/birds/program.tes", XDG_CACHE_HOME=f"{os.path.dirname(copy)}/cache")
+    return out if out.startswith("library:") else None
+
+
+def of_random(copy):
+    """All that the random programs depend on."""
+    names = ("test/random_programs.exe", "backend/target/release/tessera-object", "backend/target/release/libtessera_runtime.a")
+    return digest(*(read(f"{copy}/_build/default/{name}") for name in names))
+
+
+def by_the_machine(found):
+    """No room or no more processes: that says nothing about a mistake."""
+    return re.search(r"ENOSPC|EAGAIN|EMFILE|ENFILE|EDQUOT", found) or shutil.disk_usage(FOLDER).free < 1 << 29
+
+
+def judge(found, codes, out):
+    """(result, what the tests said) of a complete run"""
+    if found and by_the_machine(found):
+        return "ENDED", f"the machine and not a test: {found[:80]}"
+    if found:
+        return "found", found[:110]
+    # Not found: a busy machine ends them too. Each program has a limit of its own, which the tests report.
+    if any(code >= 128 for code in codes.values()) or not {"suite", "kept"} <= set(codes):
         return "ENDED", "the tests were ended: too much memory or time"
-    if not finished:
+    if "suite:" not in out:
         return "NOT RUN", out.strip()[-300:] or "nobody ran the tests"
-    return ("UNCLEAR", "no test failed, but: " + out.strip()[-300:]) if code else ("MISSED", "")
+    return ("UNCLEAR", "no test failed, but: " + out.strip()[-300:]) if any(codes.values()) else ("MISSED", "")
+
+
+def attempt(copy, path, first):
+    """(result, what the tests said, the part that found it)"""
+    broken = build(copy, path)
+    if broken is not None:
+        return "BROKEN", broken.strip()[-300:], None
+    if first:
+        found, _, _, _, starved = tests(copy, first)
+        if found and not starved and not by_the_machine(found):
+            return "found", found[:110], first
+    found, finder, codes, out, _ = tests(copy, same_random=of_random(copy) == BASE_RANDOM)
+    return *judge(found, codes, out), finder
+
+
+# ---------------------------------------------------------------- the copies
 
 
 def leftovers():
@@ -88,51 +324,193 @@ def leftovers():
     for name in os.listdir(tempfile.gettempdir()):
         found = re.fullmatch(r"tessera-planted-(\d+)-.*", name)
         if found and not os.path.exists(f"/proc/{found[1]}"):
-            shutil.rmtree(f"{tempfile.gettempdir()}/{name}", ignore_errors=True)
+            remove(f"{tempfile.gettempdir()}/{name}")
 
 
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-leftovers()
-words = " ".join(sys.argv[1:])
-if subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "true"]).returncode:
-    sys.exit("this needs systemd-run: without limits, a planted mistake can use up all memory of the machine")
-wanted = [e for e in entries() if words in e[0] or words in e[1]]
-if not wanted:
-    sys.exit(f"no planted mistake has '{words}' in its name or file")
-COPIES = 6
+def make_base(with_rust):
+    """One copy, built and tested without a mistake."""
+    copy = f"{BASE}/tessera"
+    shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(*SKIPPED))
+    os.makedirs(f"{copy}/backend/target/release")
+    if with_rust:
+        shutil.copytree(f"{ROOT}/backend/target", f"{copy}/backend/target", dirs_exist_ok=True)
+    else:
+        # ./check has built them a moment ago.
+        for name in ("tessera-object", "libtessera_runtime.a"):
+            shutil.copy2(f"{ROOT}/backend/target/release/{name}", f"{copy}/backend/target/release/{name}")
+    return copy
 
 
-def plant(entry):
+def stop(*_):
+    """The tests run in groups of their own, which nobody else ends."""
+    folder = globals().get("FOLDER")
+    subprocess.run(["systemctl", "--user", "kill", "-s", "KILL", f"tessera-planted-{os.getpid()}-*.scope"], capture_output=True)
+    if folder:
+        remove(folder)
+    os._exit(143)
+
+
+ending = threading.Lock()
+
+
+def need_good(result, said):
+    if result != "MISSED":
+        # Only the first one speaks: the others fail because it ends their tests.
+        ending.acquire()
+        print(f"without a mistake the tests should run and pass, but: {result}, {said}", file=sys.stderr, flush=True)
+        stop()
+
+
+def build_base(copy, with_rust):
+    broken = build(copy, "backend/" if with_rust else "")
+    if broken is not None:
+        need_good("BROKEN", broken.strip()[-300:])
+
+
+def test_base(copy):
+    found, _, codes, out, _ = tests(copy)
+    need_good(*judge(found, codes, out))
+
+
+def test_alone(copies, parts):
+    """Without a mistake each of these parts passes by itself, or it would "find" every mistake. In clones in which nothing was planted yet."""
+    waiting = queue.Queue()
+    for part in parts:
+        waiting.put(part)
+
+    def work(copy):
+        while True:
+            try:
+                part = waiting.get_nowait()
+            except queue.Empty:
+                return
+            found, _, codes, out, starved = tests(copy, part)
+            if found or starved or any(codes.values()) or not codes:
+                need_good("the part alone does not", f"{part}: {found or out.strip()[-300:]}")
+
+    with concurrent.futures.ThreadPoolExecutor(len(copies)) as pool:
+        list(pool.map(work, copies))
+
+
+def clone(number, with_rust):
+    """What dune and cargo make are links: both replace such files and never write into them. What is written into is copied."""
+    copy = f"{FOLDER}/{number}/tessera"
+    os.makedirs(os.path.dirname(copy))
+    base = f"{BASE}/tessera"
+    shutil.copytree(base, copy, ignore=shutil.ignore_patterns("_build", "target"))
+    subprocess.run(["cp", "-al", f"{base}/_build", f"{copy}/_build"], check=True)
+    for name in os.listdir(f"{base}/_build"):
+        if os.path.isfile(f"{base}/_build/{name}"):
+            os.remove(f"{copy}/_build/{name}")
+            shutil.copy2(f"{base}/_build/{name}", f"{copy}/_build/{name}")
+    if with_rust:
+        shutil.copytree(f"{base}/backend/target", f"{copy}/backend/target")
+    else:
+        os.makedirs(f"{copy}/backend/target/release")
+        for name in ("tessera-object", "libtessera_runtime.a"):
+            shutil.copy2(f"{base}/backend/target/release/{name}", f"{copy}/backend/target/release/{name}")
+    return copy
+
+
+def plant(entry, free):
     name, path, old, new = entry
     copy = free.get()
     try:
         with open(f"{copy}/{path}") as f:
             text = f.read()
         if text.count(old) != 1:
-            return name, "OUT OF DATE", f"these lines stand {text.count(old)} times in {path}"
+            return "OUT OF DATE", f"these lines stand {text.count(old)} times in {path}", None
         with open(f"{copy}/{path}", "w") as f:
             f.write(text.replace(old, new))
-        result, said = attempt(copy)
-        with open(f"{copy}/{path}", "w") as f:
-            f.write(text)
-        return name, result, said
+        try:
+            return attempt(copy, path, first_of(entry))
+        finally:
+            with open(f"{copy}/{path}", "w") as f:
+                f.write(text)
     finally:
         free.put(copy)
 
 
-bad = 0
-free = queue.Queue()
-with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-") as folder:
-    copies = [f"{folder}/{i}/tessera" for i in range(min(COPIES, len(wanted)))]
-    for copy in copies:
-        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("_build", ".git", ".maw", ".bones", "target"))
-    with concurrent.futures.ThreadPoolExecutor(len(copies)) as pool:
-        for copy, (result, said) in zip(copies, pool.map(attempt, copies)):
-            if result != "MISSED":
-                sys.exit(f"without a mistake the tests should run and pass, but: {result}, {said}")
-            free.put(copy)
-        for name, result, said in pool.map(plant, wanted):
-            bad += result != "found"
-            print(f"{result:12} {name} | {said}", flush=True)
-print(f"{len(wanted) - bad} of {len(wanted)} found")
+def is_of_rust(entry):
+    return entry[1].startswith("backend/")
+
+
+def first_of(entry):
+    """The part that found it the last time, or None."""
+    return before.get(f"{entry[1]}: {entry[0]}", {}).get("first")
+
+
+signal.signal(signal.SIGTERM, stop)
+signal.signal(signal.SIGINT, stop)
+# The terminal was closed. Not with nohup.
+if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+    signal.signal(signal.SIGHUP, stop)
+again = "--again" in sys.argv
+words = " ".join(w for w in sys.argv[1:] if w not in ("--again", "--count"))
+wanted = [e for e in entries() if words in e[0] or words in e[1]]
+if "--count" in sys.argv:
+    # For ./check, which chooses the lock.
+    print("few" if len(wanted) <= FEW else "many")
+    sys.exit()
+if not wanted:
+    sys.exit(f"no planted mistake has '{words}' in its name or file")
+if subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "true"]).returncode:
+    sys.exit("this needs systemd-run: without limits, a planted mistake can use up all memory of the machine")
+leftovers()
+
+BASE_IS_TESTED = False
+bad = same = 0
+news = {}
+before = kept()
+with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-", ignore_cleanup_errors=True) as FOLDER:
+    BASE = f"{FOLDER}/base"
+    rust = [e for e in wanted if is_of_rust(e)]
+    base = make_base(bool(rust))
+    all_files = everything(base)
+    key = lambda entry: digest(all_files, *entry)
+    now = time.time()
+
+    def is_known(entry):
+        was = before.get(f"{entry[1]}: {entry[0]}", {})
+        return not again and was.get("found") == key(entry) and 0 <= now - was.get("found_at", 0) < DAY
+
+    to_run = [e for e in wanted if not is_known(e)]
+    if to_run:
+        build_base(base, bool(rust))
+        BASE_RANDOM = of_random(base)
+        # For many, what the programs said without a mistake is worth waiting for: most of them do not have to run again. A few run beside it, and
+        # say nothing before it has passed.
+        base_test = concurrent.futures.ThreadPoolExecutor(1).submit(test_base, base)
+        if len(wanted) > FEW:
+            base_test.result()
+            BASE_IS_TESTED = True
+        copies = min(COPIES if len(wanted) > FEW else COPIES_FOR_FEW, len(to_run))
+        # Those with Rust need its large folder, so only a few of the copies have it.
+        rust = [e for e in to_run if is_of_rust(e)]
+        for_rust = min(len(rust), max(1, copies // 4)) if rust else 0
+        others = min(copies - for_rust, len(to_run) - len(rust))
+        if rust and len(to_run) > len(rust):
+            others = max(1, others)
+        free = {True: queue.Queue(), False: queue.Queue()}
+        clones = [clone(i, i < for_rust) for i in range(for_rust + others)]
+        test_alone(clones, sorted({part for part in map(first_of, to_run) if part}))
+        for i, copy in enumerate(clones):
+            free[i < for_rust].put(copy)
+        pools = {True: concurrent.futures.ThreadPoolExecutor(max(1, for_rust)), False: concurrent.futures.ThreadPoolExecutor(max(1, others))}
+        # What nothing found the last time takes longest, up to 90 seconds if it never ends. So it begins.
+        running = {e: pools[is_of_rust(e)].submit(plant, e, free[is_of_rust(e)]) for e in sorted(to_run, key=lambda e: first_of(e) is not None)}
+        base_test.result()
+    for entry in wanted:
+        name, path = entry[:2]
+        if entry not in (running if to_run else {}):
+            same += 1
+            continue
+        result, said, first = running[entry].result()
+        bad += result != "found"
+        print(f"{result:12} {name} | {said}", flush=True)
+        # What was found with these files before and is not now, as with --again, must not count as found the next time.
+        news[f"{path}: {name}"] = {"first": first, "at": now, "found": key(entry), "found_at": now} if result == "found" else {"found": None}
+    keep(news)
+took = time.time() - BEGAN
+print(f"{len(wanted) - bad} of {len(wanted)} found, in {took // 60:.0f}:{took % 60:02.0f} minutes" + (f"; {same} of them before, with exactly these files" if same else ""))
 sys.exit(1 if bad else 0)
