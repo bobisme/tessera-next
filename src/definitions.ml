@@ -30,20 +30,30 @@ let signature world ~library name params result where =
   in
   { id = function_id world ~library name; tparams; ptypes; result; where }
 
-let start world ~library = { world; in_library = library; locals = []; given = []; returns = None; later = ref []; expr }
+let start world ~library = { world; in_library = library; locals = []; outside = []; around = ""; given = []; returns = None; later = ref []; expr }
 
 let statements env body =
-  let one (env, found) = function
-    | Assert (test, pos) ->
-        let test = expr env bool test in
-        (env, T.Assert (test, pos) :: found)
-    | Bind b ->
-        let target, value, names = binding env b in
-        (bind env names, T.Bind (target, value) :: found)
+  let rec go env = function
+    | [] -> []
+    | line :: rest ->
+        let before = !bound_again in
+        let env, line, again =
+          match line with
+          | Assert (test, pos) -> (env, T.Assert (expr env bool test, pos), [])
+          | Bind b ->
+              let target, value, names, again = binding env b in
+              (bind env names, T.Bind (target, value), again)
+        in
+        let inner = bound_since before in
+        let rest = go env rest in
+        let behind = List.map (function T.Assert (e, _) | T.Bind (_, e) -> e) rest in
+        check_behind inner behind;
+        check_used again behind;
+        line :: rest
   in
-  let _, found = List.fold_left one (env, []) body in
+  let found = go env body in
   finish env;
-  List.rev found
+  found
 
 (* ---- what a function promises ---- *)
 

@@ -40,7 +40,8 @@ where it matters (`bn-38j`).
 - A test program whose code for Cranelift, runtime, linker flags and inputs are the same as when it passed, within a day, does not run
   again (`test/results.ml`); the evaluator does. After a failure of a native program all of them run again. `./check all` always runs
   everything: use it before a merge, and when you measure tests.
-- The suite and the random programs each have a limit of CPU time (`Build.within_limit`). Only Bob raises one. If you hit it, make something cheaper.
+- The suite and the random programs each have a limit of CPU time (`Build.within_limit`): the suite 4 s after an edit, 8 s with
+  `./check all`. Only Bob raises one. If you hit it, make something cheaper.
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.

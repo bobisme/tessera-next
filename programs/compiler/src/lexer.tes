@@ -192,7 +192,8 @@ tokens(s: State, inside: Bool) → Result State Mistake ←
     _ →
       (sign, end) ← sign(s.line, s.i)?
       depth ← s.depth + (if sign = "{" then 1 else if sign = "}" then -1 else 0)
-      tokens(⟨..add(s, Sign(sign), end), depth⟩, inside)
+      s ← add(s, Sign(sign), end)
+      tokens(⟨..s, depth⟩, inside)
 
 pub read(text: String) → Result (Array Lexeme) Mistake ←
   line ← ⟨source: toRunes(text), number: 1, start: 0⟩

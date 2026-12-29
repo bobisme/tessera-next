@@ -16,6 +16,41 @@ module T = Typed
 (* Was there a ? since somebody set this to false? Not one in a function further in. *)
 let tried = ref false
 
+(* Names that were bound again, the last one first: the name, what the old and the new value are called, and the place. *)
+let bound_again : (string * string * string * pos) list ref = ref []
+
+let rec names_in (p : pattern) =
+  match p.p with
+  | PName name -> [ (name, p.ppos) ]
+  | PCase (_, parts) | PTuple parts -> List.concat_map names_in parts
+  | PRecord fields -> List.concat_map (fun (_, p) -> names_in p) fields
+  | PArray (before, rest, after) -> List.concat_map names_in (before @ Option.to_list rest @ after)
+  | POr parts -> names_in (List.hd parts)
+  | PAny | PInt _ | PRune _ | PText _ | PBool _ | PRange _ -> []
+
+(* Those since `before`. *)
+let bound_since before =
+  let rec go = function all when all == before -> [] | one :: rest -> one :: go rest | [] -> [] in
+  go !bound_again
+
+(* `inner`: bound again in a block above `body`. Behind that block the name has its old value, and whoever uses it there has most
+   likely forgotten that. `body`: the expressions behind the block. *)
+let check_behind inner body =
+  let one (name, old, _, (pos : pos)) =
+    match List.concat_map (T.places_of old) body with
+    | at :: _ -> error at "%s has its old value here; the new one from line %d is only known in that block. Hand it on, or give it another name" name pos.line
+    | [] -> ()
+  in
+  List.iter one inner
+
+(* `again`: bound again in the block that goes on with `body`. *)
+let check_used again body =
+  let one (name, _, own, pos) =
+    if List.for_all (fun e -> T.places_of own e = []) body then
+      error pos "nobody uses this new value of %s, and behind this block it is forgotten. Hand it on, or write _ for it" name
+  in
+  List.iter one again
+
 (* Where one of several kinds of errors is wanted, each of them will do. *)
 let rec expr env want (e : expr) : T.expr =
   let passes = match e.e with If _ | Match _ | Let _ | Line _ -> true | _ -> false in
@@ -105,7 +140,7 @@ and plain_expr env want (e : expr) : T.expr =
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) types params in
       let names = List.concat_map (fun ((_, names), _) -> names) params in
       let before = !tried in
-      let body = in_function (Some result) (fun () -> expr { (bind env names) with returns = Some result } result body) in
+      let body = in_function (Some result) (fun () -> expr { (bind env names) with returns = Some result; outside = env.locals; around = "function" } result body) in
       tried := before;
       make (Fun (types, result)) (T.Lambda (List.map (fun ((p, _), ty) -> (p, ty)) params, body))
   | If (test, yes, no) ->
@@ -115,10 +150,10 @@ and plain_expr env want (e : expr) : T.expr =
       let no = after env (if open_ then Some yes else None) want no in
       make want (T.If (test, yes, no))
   | Match (value, arms) ->
-      let free = match value.e with Name name -> Some name | _ -> None in
+      let free = match value.e with Name name -> [ name ] | _ -> [] in
       let value = expr env (fresh ()) value in
       let arm (a : arm) =
-        let pattern, names = pattern env ?free value.ty a.pattern in
+        let pattern, names = pattern env ~free value.ty a.pattern in
         let env = bind env names in
         let guard, names = match a.guard with Some guard -> (fun (test, names) -> (Some test, names)) (asked env guard) | None -> (None, []) in
         { T.pattern; guard; body = expr (bind env names) want a.body }
@@ -129,15 +164,23 @@ and plain_expr env want (e : expr) : T.expr =
             (List.filter_map (fun (a : T.arm) -> if a.guard = None then Some a.pattern else None) arms));
       make want (T.Match (value, arms))
   | Let (b, body) ->
-      let target, value, names = binding env b in
+      let before = !bound_again in
+      let target, value, names, again = binding env b in
+      let inner = bound_since before in
       let body = expr (bind env names) want body in
+      check_behind inner [ body ];
+      check_used again [ body ];
+      bound_again := again @ !bound_again;
       make want (T.Let (target, value, body))
   | Line (line, body) ->
+      let before = !bound_again in
       let line = expr env (fresh ()) line in
       (match look line.ty with
       | Con ("Result", _) -> error line.pos "nobody uses this value; write ? behind it to hand on its error"
       | _ -> if not (unify line.ty unit) then error line.pos "nobody uses this value; only the last line of a block gives one");
+      let inner = bound_since before in
       let body = expr env want body in
+      check_behind inner [ body ];
       make want (T.Let ({ T.p = T.PAny; pty = unit }, line, body))
   | For (target, list, body) -> for_each env e target list body
   | Arithmetic (op, a, b) -> arithmetic env want e op a b
@@ -204,7 +247,7 @@ and for_each env (e : expr) target list body =
   let outcome = result unit bad in
   let before = !tried in
   tried := false;
-  let body = expr { (bind env names) with returns = (if own_result then Some outcome else env.returns) } unit body in
+  let body = expr { (bind env names) with returns = (if own_result then Some outcome else env.returns); outside = env.locals; around = "for" } unit body in
   let tries = !tried in
   tried := before || tries;
   let make ty d = make e ty d in
@@ -233,8 +276,18 @@ and binding env (b : binding) =
     | _ -> expr env ty b.value
   in
   (match b.target.p with PTuple _ | PRecord _ | PArray _ -> need_inside value | _ -> ());
-  let target, names = sure env ty b.target in
-  (target, value, names)
+  let again = List.filter (fun (name, _) -> List.mem_assoc name env.locals) (names_in b.target) in
+  let old name = fst (List.assoc name env.locals) in
+  let allowed (name, pos) =
+    if List.exists (fun (_, (own, _)) -> own = old name) env.outside then
+      error pos "%s comes from outside of this %s, and a new value would be forgotten after each %s; to add up use fold or sum, or take another name" name
+        env.around (if env.around = "for" then "round" else "call")
+    else if T.places_of (old name) value = [] then
+      error pos "%s already has a value here. It can get a new one that is made from the old one, but this one is not; take another name" name
+  in
+  List.iter allowed again;
+  let target, names = sure env ~free:(List.map fst again) ty b.target in
+  (target, value, names, List.map (fun (name, pos) -> (name, old name, fst (List.assoc name names), pos)) again)
 
 (* The text of a value, as in f"{value}". Every type has one; only a Secret will be refused here. *)
 and text env value =

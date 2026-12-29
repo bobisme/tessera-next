@@ -12,11 +12,12 @@ name=$1 message=$2 space=.maw/workspaces/$1
 if [ -n "$(git status --porcelain -- .bones)" ]; then git add .bones && git commit -qm Bones; fi
 [ -z "$(git status --porcelain)" ] || { echo "land: main has changes that are not committed"; exit 1; }
 [ -z "$(git -C "$space" status --porcelain)" ] || { echo "land: $name has changes that are not committed"; exit 1; }
-git merge-base --is-ancestor main "$(git -C "$space" rev-parse HEAD)" || {
+tested=$(git -C "$space" rev-parse HEAD)
+# Only the bones may be newer in main.
+git diff --quiet "$(git merge-base main "$tested")" main -- . ':!.bones' || {
   echo "land: $name does not have all of main. There: git merge main, then ./check all"
   exit 1
 }
-tested=$(git -C "$space" rev-parse HEAD)
 (cd "$space" && ./check >/dev/null 2>&1) || { echo "land: ./check fails in $name"; exit 1; }
 
 flock -w 60 .bones/lock maw ws merge "$name" --into default --resolve-all="$name" --message "$message" 2>&1 | grep -E '^(\[OK\]|Error)' || true

@@ -93,12 +93,15 @@ let rec make scope functions depth ty =
             (typed (go (Pair (Opt t, u))) (Pair (Opt t, u))) x y
             (sub ((x, t) :: (y, u) :: scope) ty) z (sub ((z, u) :: scope) ty));
         (fun () ->
-          if Random.bool () then itself scope functions depth ty
+          let which = Random.int 5 in
+          if which < 2 then itself scope functions depth ty
+          else if which = 2 then again scope functions depth ty
           else
             let t = some_type 1 and u = some_type 1 in
             let y = fresh () in
             let value = Pair (Opt t, Pair (u, Arr t)) in
-            Printf.sprintf "(match %s\n    (Some(%s), (%s, _)) | (None, (%s, [_, %s, .._] | [%s])) → %s\n    _ → %s)" (typed (go value) value) x y y x x
+            let guard = if Random.bool () then "" else " if " ^ small ((x, t) :: (y, u) :: scope) Boo in
+            Printf.sprintf "(match %s\n    (Some(%s), (%s, _)) | (_, (%s, [_, %s, .._] | [%s, .._]))%s → %s\n    _ → %s)" (typed (go value) value) x y y x x guard
               (sub ((x, t) :: (y, u) :: scope) ty) (small scope ty));
         (fun () ->
           if calls = [] then leaf ()
@@ -218,6 +221,23 @@ and itself scope functions depth ty =
   let next = if Random.bool () then again else Printf.sprintf "swapped((%s, %s)).0" (typed (small inside t) t) again in
   Printf.sprintf "(match 0\n    _ →\n     %s(%s: I64, %s: %s) → %s ← if %s ≤ 0 then %s else %s\n     %s(%d, %s))" g x y (name ty) (name ty) x y next g
     (Random.int 4) (small scope ty)
+
+(* Names that are bound again, from their old values. *)
+and again scope functions depth ty =
+  let small scope = make scope functions (depth - 2) and x = fresh () and y = fresh () in
+  let t = some_type 1 in
+  let inside = (x, t) :: (y, Arr t) :: scope in
+  let one () =
+    pick
+      [
+        Printf.sprintf "%s ← (if %s then %s else %s)" x (small inside Boo) (typed (small inside t) t) x;
+        Printf.sprintf "%s ← [..%s, %s]" y y (small inside t);
+        Printf.sprintf "(%s, %s) ← (%s, [%s, ..%s])" x y (typed (small inside t) t) x y;
+        Printf.sprintf "(%s, %s) ← swapped((%s, %s))" y x x y;
+      ]
+  in
+  let used = Printf.sprintf "swapped(((%s, %s), %s)).0" x y (typed (small inside ty) ty) in
+  Printf.sprintf "(match %s\n    [%s, ..%s] →\n     %s\n     %s\n     %s\n    _ → %s)" (typed (small scope (Arr t)) (Arr t)) x y (one ()) (one ()) used (small scope ty)
 
 (* A value says its type, where the place does not: by a function that only hands it on. *)
 and typed value ty =

@@ -143,20 +143,34 @@ let rec free bound found e =
           free (more @ bound) (List.fold_left (free bound) found (Option.to_list arm.guard)) arm.body)
         (free bound found a) arms
 
-and names pattern =
-  match pattern.p with
-  | PName name -> [ name ]
-  | PCase (_, parts) | PProduct parts -> List.concat_map names parts
-  | PArray (a, rest, b) -> List.concat_map names (a @ Option.to_list rest @ b)
-  | POr parts -> names (List.hd parts) (* all have the same *)
-  | PAny | PInt _ | PText _ | PRange _ -> []
+and names pattern = List.map fst (bound pattern)
 
 (* The names that a condition binds if it is true. They are there behind the ∧, in the `then` and behind the arrow of a guard. *)
-and bound_by test =
+and bound_by test = List.map fst (bound_if test)
+
+and bound_if test =
   match test.e with
-  | Is (_, pattern) -> names pattern
-  | If (a, b, { e = Bool false; _ }) -> bound_by a @ bound_by b (* a ∧ b *)
+  | Is (_, pattern) -> bound pattern
+  | If (a, b, { e = Bool false; _ }) -> bound_if a @ bound_if b (* a ∧ b *)
   | _ -> []
+
+(* The same pattern without alternatives that bind names: one pattern for each choice, in the order in which they are tried. *)
+let rec choices pattern =
+  let rec all = function [] -> [ [] ] | p :: rest -> List.concat_map (fun p -> List.map (List.cons p) (all rest)) (choices p) in
+  let make found = List.map (fun p -> { pattern with p }) found in
+  match pattern.p with
+  | _ when bound pattern = [] -> [ pattern ]
+  | POr parts -> List.concat_map choices parts
+  | PCase (tag, parts) -> make (List.map (fun parts -> PCase (tag, parts)) (all parts))
+  | PProduct parts -> make (List.map (fun parts -> PProduct parts) (all parts))
+  | PArray (a, rest, b) ->
+      let n = List.length a and r = List.length (Option.to_list rest) in
+      let split parts =
+        let between from until = List.filteri (fun i _ -> i >= from && i < until) parts in
+        PArray (between 0 n, List.nth_opt (between n (n + r)) 0, between (n + r) (List.length parts))
+      in
+      make (List.map split (all (a @ Option.to_list rest @ b)))
+  | PName _ | PAny | PInt _ | PText _ | PRange _ -> [ pattern ]
 
 (* The same pattern, but it binds only this name. *)
 let rec only name pattern =
@@ -495,6 +509,27 @@ and holds env test other body =
   | If (a, b, { e = Bool false; _ }) when bound_by a <> [] || bound_by b <> [] -> holds env a other (fun env -> holds env b other body)
   | _ -> C.If (lower env test, body env, other)
 
+(* An arm with a guard and several alternatives: if the guard says no for one that fits, the next one is tried. The guard stands here
+   once for each, but the body only once. So the alternative that is taken hands on its names in an object, a case 1; a case 0
+   says that there is none. *)
+and guarded env choices guard value body other =
+  let s = env.s in
+  let all = bound (List.hd choices) @ bound_if guard in
+  let layout = case_layout (List.map (fun (_, ty) -> concrete env.vars ty) all) in
+  let rec try_each = function
+    | [] -> C.Plain 0
+    | pattern :: rest ->
+        let next = fresh s in
+        let found env = tagged 1 (List.map (fun (name, _) -> Names.find name env.locals) all) in
+        C.Block (next, fits env pattern value (C.Jump next) (fun env -> holds env guard (C.Jump next) found), try_each rest)
+  in
+  bind s (try_each choices) (fun found ->
+      let rec take_out i env = function
+        | [] -> lower env body
+        | (name, _) :: rest -> bind s (C.Part (found, i, layout)) (fun own -> take_out (i + 1) { env with locals = Names.add name own env.locals } rest)
+      in
+      C.If (equal_int (C.Tag found) (C.Int 1L), take_out 1 env all, other))
+
 (* ---- expressions ---- *)
 
 and lower env e : C.exp =
@@ -567,7 +602,9 @@ and lower env e : C.exp =
             | (arm : arm) :: rest ->
                 let always = arm.guard = None && (match arm.pattern.p with PAny | PName _ -> true | _ -> rest = []) in
                 (* The checker knows that the cases cover everything, so the last one needs no test. *)
+                let choices = if arm.guard = None then [] else choices arm.pattern in
                 if always then take env arm.pattern value (fun env -> lower env arm.body)
+                else if List.length choices > 1 then guarded env choices (Option.get arm.guard) value arm.body (go rest)
                 else
                   let next = fresh s in
                   let first =

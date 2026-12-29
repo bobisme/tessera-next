@@ -1,0 +1,116 @@
+== a new value that has nothing to do with the old one
+f(n: I64) → I64 ←
+  total ← n
+  total ← 0
+  total
+-- 3:3: total already has a value here. It can get a new one that is made from the old one, but this one is not; take another name
+
+== one of two names
+f(n: I64) → I64 ←
+  (n, m) ← (n, 1)
+  (n, m) ← (n, 2)
+  n + m
+-- 3:7: m already has a value here. It can get a new one that is made from the old one, but this one is not; take another name
+
+== a local function that calls itself does not use the old one
+f(n: I64) → I64 ←
+  g ← x ↦ x + 1
+  g(x: I64) → I64 ← g(x)
+  g(n)
+-- 3:3: g already has a value here. It can get a new one that is made from the old one, but this one is not; take another name
+
+== a sum in a for
+use std.io
+f(xs: Array I64) → Result I64 IOError
+  uses stdout
+  ←
+  total ← 0
+  for x in xs
+    total ← total + x
+    io.print(f"{total}")?
+  Ok(total)
+-- 7:5: total comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+
+== a sum in a lambda
+f(xs: Array I64) → Array I64 ←
+  total ← 0
+  map(xs, x ↦
+    total ← total + x
+    total)
+-- 4:5: total comes from outside of this function, and a new value would be forgotten after each call; to add up use fold or sum, or take another name
+
+== a parameter in a local function
+f(n: I64) → I64 ←
+  go(i: I64) → I64 ←
+    n ← n - 1
+    n + i
+  go(1)
+-- 3:5: n comes from outside of this function, and a new value would be forgotten after each call; to add up use fold or sum, or take another name
+
+== in an arm of a for, further in
+f(xs: Array I64, n: I64) → Array I64 ← map(xs, x ↦
+  y ← x + 1
+  if y > 2 then
+    n ← n + y
+    n
+  else y)
+-- 4:5: n comes from outside of this function, and a new value would be forgotten after each call; to add up use fold or sum, or take another name
+
+== a new value that nobody uses
+f(n: I64, c: Bool) → I64 ←
+  if c then
+    n ← n + 1
+    3
+  else n
+-- 3:5: nobody uses this new value of n, and behind this block it is forgotten. Hand it on, or write _ for it
+
+== the old value behind the block
+f(n: I64, c: Bool) → I64 ←
+  out ← if c then
+    n ← n + 1
+    n × 2
+  else 4
+  out + n
+-- 6:9: n has its old value here; the new one from line 3 is only known in that block. Hand it on, or give it another name
+
+== the same behind a line without a value
+use std.io
+f(n: I64, c: Bool) → Result I64 IOError
+  uses stdout
+  ←
+  if c then
+    n ← n + 1
+    io.print(f"{n}")?
+  else ()
+  Ok(n)
+-- 9:6: n has its old value here; the new one from line 6 is only known in that block. Hand it on, or give it another name
+
+== a constant
+limit ← 5
+f(n: I64) → I64 ←
+  limit ← limit + n
+  limit
+-- 3:3: limit is a constant; take another name
+
+== a name of a match is a new one
+f(n: I64, p: Option I64) → I64 ← match p
+  Some(n) → n
+  None → 0
+-- 2:8: n already has a value here. A name in a pattern is a new one; to compare, write 'if ... = n' behind it
+
+== in a test nobody uses the new value
+test "a"
+  n ← 1
+  n ← n + 1
+  assert true
+-- 3:3: nobody uses this new value of n, and behind this block it is forgotten. Hand it on, or write _ for it
+
+== in a test the old value behind the block
+test "a"
+  n ← 1
+  out ← if n > 0 then
+    n ← n + 1
+    n
+  else 0
+  assert out = 2 ∧ n = 1
+-- 7:20: n has its old value here; the new one from line 4 is only known in that block. Hand it on, or give it another name

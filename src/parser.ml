@@ -524,7 +524,7 @@ and block p =
         if not (starts_below p) then error (pos p) "expected the lines of this for below it, further in";
         let lines = lines_of p line in
         (match List.nth lines (List.length lines - 1) with
-        | `Bind (b : binding) -> error b.target.ppos "nobody can use this name, since the for ends here"
+        | `Bind (b : binding) -> error b.target.ppos "nobody can use this name, since each round of the for ends here; to add up use fold or sum"
         | `Value _ | `For _ -> ());
         `For (make at (For (target, list, build (lines @ [ `Value (make at Unit) ])))))
       else if is_binding p then `Bind (binding p)
@@ -532,6 +532,8 @@ and block p =
     and build = function
       | [ `Value value ] -> value
       | [ `For { pos; _ } ] -> error pos "a for has no value; below it stands what this block gives, such as Ok(())"
+      | [ `Bind { target = { p = PName name; _ }; value; _ } ] ->
+          error value.pos "a block ends with its value, not with a binding; behind it %s is forgotten. To go on with a new value, write %s ← if … then … else …" name name
       | [ `Bind { value; _ } ] -> error value.pos "a block ends with its value, not with a binding"
       | `Bind b :: rest -> make b.target.ppos (Let (b, build rest))
       | (`Value value | `For value) :: rest -> make value.pos (Line (value, build rest))

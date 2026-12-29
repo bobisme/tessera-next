@@ -4,9 +4,9 @@ src/lower.ml
 ++               | part :: rest -> C.If (truth true, from part, go (i + 1) rest)
 
 == a function does not take along what stands next to a name in alternatives
-src/lower.ml
---   | POr parts -> names (List.hd parts) (* all have the same *)
-++   | POr parts -> List.concat_map names (List.tl (List.tl parts))
+src/typed.ml
+--   | POr parts -> bound (List.hd parts) (* all have the same *)
+++   | POr parts -> List.concat_map bound (List.tl (List.tl parts))
 
 == the last alternative is taken for granted
 src/lower.ml

@@ -37,7 +37,7 @@ test pair
   "neither": (None, None, 7) ⇒ (7, 100)
   "both": (Some(1), Some(2), 3) ⇒ (-1, -1)
 
-# The guard looks at the first alternative that fits, and at no other one.
+# If the guard says no for an alternative that fits, the next one is tried.
 guarded(p: (I64, I64)) → I64 ← match p
   (1, n) | (n, 1) if n > 5 → n
   _ → 0
@@ -47,6 +47,42 @@ test guarded
   "second": (7, 1) ⇒ 7
   "too small": (3, 1) ⇒ 0
   "neither": (6, 6) ⇒ 0
+
+either2(p: (Option I64, Option I64)) → I64 ← match p
+  (Some(x), _) | (_, Some(x)) if x > 5 → x
+  (Some(x), _) | (_, Some(x)) → -x
+  _ → 0
+
+test either2
+  "the first": (Some(8), Some(7)) ⇒ 8
+  "the second, since the first is too small": (Some(1), Some(7)) ⇒ 7
+  "only the second": (None, Some(6)) ⇒ 6
+  "no one": (Some(1), Some(2)) ⇒ -1
+  "nothing": (None, None) ⇒ 0
+
+# Every choice of two, in the order of the text; the guard has a name of its own, and texts are counted.
+choice(p: ((String, String), (String, String))) → (String, String, String) ← match p
+  ((a, _) | (_, a), (b, _) | (_, b)) if a < b ∧ Some(f"{a}{b}") is Some(all) ∧ length(all) > 2 → (a, b, all)
+  _ → ("", "", "")
+
+test choice
+  "first and first": (("ab", "a"), ("cd", "z")) ⇒ ("ab", "cd", "abcd")
+  "first and second": (("bc", "a"), ("a", "z")) ⇒ ("bc", "z", "bcz")
+  "second and first": (("z", "a"), ("bb", "z")) ⇒ ("a", "bb", "abb")
+  "second and second": (("z", "a"), ("a", "yy")) ⇒ ("a", "yy", "ayy")
+  "none": (("a", "a"), ("b", "c")) ⇒ ("", "", "")
+
+# Inside of an array, with a rest.
+line(words: Array String) → String ← match words
+  ["a" | "b", ..rest] | [..rest, "a"] if length(rest) = 1 → join(rest, "+")
+  [first, .._] | [.._, first] if first ≠ "" → first
+  _ → "?"
+
+test line
+  "first": ["b", "x"] ⇒ "x"
+  "rest in front": ["y", "a"] ⇒ "y"
+  "not empty": ["", "", "z"] ⇒ "z"
+  "empty": ["", ""] ⇒ "?"
 
 # Alternatives in alternatives, and arrays with a rest.
 nested(x: Result (Option (Array String)) (I64, String)) → String ← match x

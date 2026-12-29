@@ -227,34 +227,36 @@ let returns_early id body =
       Hashtbl.replace known_tries id found;
       found
 
-let rec fits locals pattern value =
-  let all locals patterns values =
-    List.fold_left2 (fun locals p v -> Option.bind locals (fun locals -> fits locals p v)) (Some locals) patterns values
+(* Goes on with `next` and the names of the pattern if it fits. If `next` gives None, the other alternatives are tried. *)
+let rec fits_and : 'a. value Names.t -> pattern -> value -> (value Names.t -> 'a option) -> 'a option =
+ fun locals pattern value next ->
+  let rec all locals patterns values next =
+    match (patterns, values) with
+    | p :: patterns, v :: values -> fits_and locals p v (fun locals -> all locals patterns values next)
+    | _ -> next locals
   in
-  let test b = if b then Some locals else None in
+  let test b = if b then next locals else None in
   match (pattern.p, value) with
-  | PAny, _ -> Some locals
-  | PName name, _ -> Some (Names.add name value locals)
+  | PAny, _ -> next locals
+  | PName name, _ -> next (Names.add name value locals)
   | PInt n, I m -> test (n = m)
   | PRange (a, b), I n -> test (a <= n && n <= b)
   | PText t, S s -> test (t = s)
   | PCase (tag, _), I n -> test (Int64.of_int tag = n)
-  | PCase (tag, parts), C (other, values) -> if tag = other then all locals parts values else None
-  | PProduct parts, P values -> all locals parts values
-  | POr parts, _ -> List.find_map (fun p -> fits locals p value) parts
+  | PCase (tag, parts), C (other, values) -> if tag = other then all locals parts values next else None
+  | PProduct parts, P values -> all locals parts values next
+  | POr parts, _ when bound pattern = [] -> test (List.exists (fun p -> fits_and locals p value Option.some <> None) parts)
+  | POr parts, _ -> List.find_map (fun p -> fits_and locals p value next) parts
   | PArray (before, rest, after), A values ->
       let n = Array.length values and b = List.length before and a = List.length after in
       let part from size = Array.to_list (Array.sub values from size) in
       if n < b + a || (rest = None && n > b + a) then None
       else
-        let locals = all locals before (part 0 b) in
-        let locals =
-          match (locals, rest) with
-          | Some locals, Some rest -> fits locals rest (A (Array.sub values b (n - a - b)))
-          | locals, _ -> locals
-        in
-        Option.bind locals (fun locals -> all locals after (part (n - a) a))
+        let middle = if rest = None then [] else [ A (Array.sub values b (n - a - b)) ] in
+        all locals (before @ Option.to_list rest @ after) (part 0 b @ middle @ part (n - a) a) next
   | _ -> failwith "pattern"
+
+let fits locals pattern value = fits_and locals pattern value Option.some
 
 let constants : (string, value) Hashtbl.t = Hashtbl.create 16
 
@@ -322,13 +324,11 @@ let rec eval env e =
       let rec go = function
         | [] -> failwith "no case fits"
         | arm :: rest -> (
-            match fits env.locals arm.pattern value with
-            | None -> go rest
-            | Some locals ->
-                let env = { env with locals } in
-                match match arm.guard with None -> Some env | Some guard -> holds env guard with
-                | Some env -> eval env arm.body
-                | None -> go rest)
+            let guarded locals =
+              let env = { env with locals } in
+              match arm.guard with None -> Some env | Some guard -> holds env guard
+            in
+            match fits_and env.locals arm.pattern value guarded with Some env -> eval env arm.body | None -> go rest)
       in
       go arms
   | Let (pattern, value, body) ->

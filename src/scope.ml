@@ -46,6 +46,8 @@ type env = {
   in_library : bool;
   locals : (string * (string * ty)) list;
   given : (string * string) list;
+  outside : (string * (string * ty)) list; (* the names that were there when the present lambda or `for` began *)
+  around : string; (* which of them it is, for messages *)
   returns : ty option; (* of the function or lambda around it, for ? *)
   later : (unit -> unit) list ref; (* what can only be checked when all types of the definition are known *)
   expr : env -> ty -> expr -> T.expr;

@@ -1,0 +1,29 @@
+== a name from outside may be bound again in a lambda
+src/expressions.ml
+--     if List.exists (fun (_, (own, _)) -> own = old name) env.outside then
+++     if List.exists (fun (_, (own, _)) -> own = old name) [] then
+
+== a new value need not use the old one
+src/expressions.ml
+--     else if T.places_of (old name) value = [] then
+++     else if false then
+
+== a new value may be forgotten
+src/expressions.ml
+--     if List.for_all (fun e -> T.places_of own e = []) body then
+++     if own = "" && body = [] then
+
+== a block that binds a name again hides nothing behind it
+src/expressions.ml
+--   List.iter one inner
+++   ignore (one, inner)
+
+== native code does not try the next alternative after a guard
+src/lower.ml
+--         C.Block (next, fits env pattern value (C.Jump next) (fun env -> holds env guard (C.Jump next) found), try_each rest)
+++         C.Block (next, fits env pattern value (C.Jump next) (fun env -> holds env guard (C.Plain 0) found), try_each rest)
+
+== the evaluator does not try the next alternative after a guard
+src/eval.ml
+--   | POr parts, _ -> List.find_map (fun p -> fits_and locals p value next) parts
+++   | POr parts, _ -> next (List.find_map (fun p -> fits_and locals p value Option.some) parts |> Option.value ~default:locals)

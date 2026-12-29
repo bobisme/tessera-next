@@ -67,7 +67,7 @@ f(x: Option I64) → I64 ← match x
 f(x: I64) → I64 ←
   x ← 2
   x
--- 2:3: x already has a value here; take another name
+-- 2:3: x already has a value here. It can get a new one that is made from the old one, but this one is not; take another name
 
 == a match on a type that can grow needs a line _
 use std.fs

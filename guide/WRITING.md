@@ -169,6 +169,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
   a state that has been used up cannot be taken by mistake. Without the old value on the right it is refused: `total ← 0` a second time is a
   mistake. No value changes by it, so it is also refused inside of a `for` or a lambda for a name from outside: `total ← total + x` there would be forgotten
   after each round. Use `fold` or `sum`.
+  Two more are refused, since they nearly always are a mistake: a new value that nobody uses, where the last `(two, p) ← atom(p)?` becomes `(two, _) ← atom(p)?`;
+  and a name that got a new value inside of a block, an arm or an `if`, and is used again behind it, where it would have its old value.
 - A binding may take its value from a `match` or an `if` that stands below it. Comments may stand between any two lines.
 - An array may state its length: `Array I64 [3]`, or a name for it: `dot(a: Array I64 [n], b: Array I64 [n]) → I64` takes two
   arrays of equal length. If the compiler cannot know that they are equal, compare them first:

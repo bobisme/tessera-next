@@ -6,20 +6,20 @@ open Scope
 open Fit
 module T = Typed
 
-(* Gives the names that the pattern binds, too. `free`: a name that may come again, that of the matched value. `again`: what the
+(* Gives the names that the pattern binds, too. `free`: names that may come again, such as that of the matched value. `again`: what the
    first of several alternatives has bound; the others bind the same. *)
-let rec pattern env ?(sure = false) ?free ?(again = []) ty (p : pattern) : T.pattern * (string * (string * ty)) list =
+let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ty (p : pattern) : T.pattern * (string * (string * ty)) list =
   let make p' = { T.p = p'; pty = ty } in
   (* A pattern for one of several kinds of errors. *)
   let inside fits =
     match List.find_index fits (kinds_in env ty) with
     | Some tag ->
-        let inner, names = pattern env ~sure ?free ~again (List.nth (kinds_in env ty) tag) p in
+        let inner, names = pattern env ~sure ~free ~again (List.nth (kinds_in env ty) tag) p in
         Some (make (T.PCase (tag, [ inner ])), names)
     | None -> None
   in
   let all types patterns =
-    let found = List.map2 (fun ty p -> pattern env ~sure ?free ~again ty p) types patterns in
+    let found = List.map2 (fun ty p -> pattern env ~sure ~free ~again ty p) types patterns in
     let names = List.concat_map snd found in
     let rec twice = function
       | (name, _) :: rest -> if List.mem_assoc name rest then error p.ppos "the name %s stands twice in this pattern" name else twice rest
@@ -53,7 +53,7 @@ let rec pattern env ?(sure = false) ?free ?(again = []) ty (p : pattern) : T.pat
         if sure then error p.ppos "%s %s; take another name" name what
         else error p.ppos "%s %s. A name in a pattern is a new one; to compare, write 'if ... = %s' behind it" name what name
       in
-      if free <> Some name then (
+      if not (List.mem name free) then (
         if List.mem_assoc name env.locals then
           taken "already has a value here";
         if (not env.in_library) && Hashtbl.mem env.world.program.constants name then
@@ -121,10 +121,10 @@ let rec pattern env ?(sure = false) ?free ?(again = []) ty (p : pattern) : T.pat
       let rest = match between n (n + r) with [ one ] -> Some one | _ -> None in
       (make (T.PArray (between 0 n, rest, between (n + r) (List.length parts))), names)
   | POr parts ->
-      let first, names = pattern env ~sure ?free ~again ty (List.hd parts) in
+      let first, names = pattern env ~sure ~free ~again ty (List.hd parts) in
       let missing some others = List.find_opt (fun (name, _) -> not (List.mem_assoc name others)) some in
       let other part =
-        let checked, own = pattern env ~sure ?free ~again:(names @ again) ty part in
+        let checked, own = pattern env ~sure ~free ~again:(names @ again) ty part in
         let say pos name = error pos "%s has a value in the other alternatives, but not in this one; each binds the same names" name in
         Option.iter (fun (name, _) -> say part.ppos name) (missing names own);
         Option.iter (fun (name, _) -> say (List.hd parts).ppos name) (missing own names);
@@ -134,8 +134,8 @@ let rec pattern env ?(sure = false) ?free ?(again = []) ty (p : pattern) : T.pat
       (make (T.POr (first :: others)), names)
 
 (* A pattern that has to fit always: of a parameter or a binding. *)
-let sure env ty (p : pattern) =
-  let checked, names = pattern env ~sure:true ty p in
+let sure ?free env ty (p : pattern) =
+  let checked, names = pattern env ~sure:true ?free ty p in
   (match checked.p with
   | T.PAny | T.PName _ -> ()
   | _ -> later env (fun () -> cover env p.ppos ty [ checked ]));

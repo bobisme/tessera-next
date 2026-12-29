@@ -1,0 +1,110 @@
+# A name can be bound again if the right side uses its old value (bn-2kj).
+use std.io
+
+step(n: I64) → (I64, I64) ← (n - n // 10 × 10, n // 10)
+
+digits(n: I64) → Array I64 ←
+  (a, n) ← step(n)
+  (b, n) ← step(n)
+  (c, _) ← step(n)
+  [c, b, a]
+
+test digits
+  "a state that goes on": 1234 ⇒ [2, 3, 4]
+
+# With another type, and two at once.
+size(line: String) → I64 ←
+  line ← trim(line)
+  line ← length(line)
+  line × 2
+
+swap(a: I64, b: I64) → (I64, I64) ←
+  (a, b) ← (b, a)
+  (a, b)
+
+test size
+  "trimmed": " ab " ⇒ 4
+
+test swap
+  "swapped": 1, 2 ⇒ (2, 1)
+
+# In an arm and in both branches; the other arm still has the old value.
+part(p: Option I64, n: I64) → I64 ← match p
+  Some(k) →
+    n ← n × k
+    if n > 10 then
+      n ← n - 10
+      n
+    else
+      k ← k + n
+      k
+  None → n
+
+test part
+  "large": Some(4), 5 ⇒ 10
+  "small": Some(2), 3 ⇒ 8
+  "other arm": None, 7 ⇒ 7
+
+# Names of the lambda or of the round itself, also of a local function that calls itself.
+twice(xs: Array I64) → Array I64 ← map(xs, x ↦
+  x ← x + 1
+  x ← x × 2
+  x)
+
+count(xs: Array I64) → I64 ←
+  go(i: I64, sum: I64) → I64 ←
+    if i = length(xs) then sum
+    else
+      sum ← sum + xs[i]
+      i ← i + 1
+      go(i, sum)
+  go(0, 0)
+
+show(xs: Array I64) → Result Unit IOError
+  uses stdout
+  ←
+  for x in xs
+    x ← x + 1
+    io.print(f"{x}")?
+  Ok(())
+
+test twice
+  "each": [1, 2] ⇒ [4, 6]
+
+test count
+  "all": [1, 2, 3] ⇒ 6
+
+# A function made from the old one.
+chain(n: I64) → I64 ←
+  f ← x ↦ x + 1
+  f ← x ↦ f(x) × 2
+  f(n)
+
+test chain
+  "both": 3 ⇒ 8
+
+# requires and ensures mean the value at the call.
+half(n: I64) → (out: I64)
+  requires n ≥ 0
+  ensures out ≤ n
+  ←
+  n ← n + 1
+  n // 2
+
+test half
+  "below the old one": 9 ⇒ 5
+
+# The old value may be held by somebody else, then it stays as it was.
+grown(xs: Array I64) → (Array I64, Array I64) ←
+  old ← xs
+  xs ← [..xs, 1]
+  xs ← [..xs, 2]
+  (old, xs)
+
+test grown
+  "both": [7] ⇒ ([7], [7, 1, 2])
+
+test "in a test"
+  n ← 1
+  n ← n + 1
+  assert n = 2

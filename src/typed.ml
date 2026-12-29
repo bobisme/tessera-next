@@ -81,6 +81,18 @@ let children e =
   | If (a, b, c) -> [ a; b; c ]
   | Match (a, arms) -> a :: List.concat_map (fun (arm : arm) -> Option.to_list arm.guard @ [ arm.body ]) arms
 
+(* The places where this local stands. *)
+let rec places_of own e = (match e.e with Local name when name = own -> [ e.pos ] | _ -> []) @ List.concat_map (places_of own) (children e)
+
+(* The names that a pattern binds, with their types. *)
+let rec bound pattern =
+  match pattern.p with
+  | PName name -> [ (name, pattern.pty) ]
+  | PCase (_, parts) | PProduct parts -> List.concat_map bound parts
+  | PArray (a, rest, b) -> List.concat_map bound (a @ Option.to_list rest @ b)
+  | POr parts -> bound (List.hd parts) (* all have the same *)
+  | PAny | PInt _ | PText _ | PRange _ -> []
+
 (* All expressions in the signature of a function. They have no effects. *)
 let conditions f =
   List.map (fun c -> c.test) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures

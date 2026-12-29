@@ -3,7 +3,7 @@
  (libraries tessera unix str))
 
 ; Two rules, so that they run at the same time. Every program that they start inherits the limits: about 1 GB of memory beside
-; its stack, and 5 seconds of CPU. So a mistake in the compiler cannot take the machine down (see ./check). The programs stand
+; its stack, and 5 seconds of CPU (15 for ./check all). So a mistake in the compiler cannot take the machine down (see ./check). The programs stand
 ; among the deps because dune does not look into `system`: without that, a change in the compiler would not run the tests.
 
 (rule
@@ -24,7 +24,7 @@
   (setenv
    TESSERA_BACKEND
    ../backend/target/release
-   (system "ulimit -v 2097152 && ulimit -t 5 && exec ./suite.exe"))))
+   (system "ulimit -v 2097152 && ulimit -t ${TESSERA_TEST_ALL:+1}5 && exec ./suite.exe"))))
 
 (rule
  (alias runtest)

@@ -5,7 +5,7 @@ f(n: I64) → I64 ← if n > 0 then 1
 == a block without a value
 f(n: I64) → I64 ←
   a ← n
--- 2:7: a block ends with its value, not with a binding
+-- 2:7: a block ends with its value, not with a binding; behind it a is forgotten. To go on with a new value, write a ← if … then … else …
 
 == a value that nobody uses
 f(n: I64) → I64 ←

@@ -672,4 +672,6 @@ let () =
   remove folder;
   Results.forget_old ();
   Printf.printf "suite: %d checks passed, %d failed; %d of %d programs unchanged, not run again\n" !passed !failures !unchanged !programs;
-  if not (Build.within_limit "suite" 4.0) || !failures > 0 then exit 1
+  (* Bob on 2026-12-28: 4 s after an edit, 8 s if everything runs before a merge. *)
+  let most = if Sys.getenv_opt "TESSERA_TEST_ALL" = None then 4.0 else 8.0 in
+  if not (Build.within_limit "suite" most) || !failures > 0 then exit 1
