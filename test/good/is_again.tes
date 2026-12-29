@@ -1,0 +1,93 @@
+# x is Some(x): the matched name again. Where the test has succeeded it is the value inside, everywhere else the old one.
+type Token ← Name(String) | Pair(Token, Token) | End
+
+plain(x: Option I64) → String ← if x is Some(x) then f"{x + 1}" else f"{x}"
+below(x: Option I64) → String ←
+  guard x is Some(x) ∧ x > 0 else f"{x}"
+  f"{x + 1}"
+
+test plain
+  "inside": Some(3) ⇒ "4"
+  "the old one": None ⇒ "None"
+
+test below
+  "inside": Some(3) ⇒ "4"
+  "the old one": None ⇒ "None"
+  "the old one, though the pattern fits": Some(0) ⇒ "Some(0)"
+
+# Twice in one condition, each time a step further in.
+deep(x: Option (Option (Option I64))) → String ←
+  if x is Some(x) ∧ x is Some(x) ∧ x is Some(x) ∧ x ≠ 7 then f"{x}"
+  else if x is Some(x) ∧ x is Some(x) then f"in {x}"
+  else f"out {x}"
+
+test deep
+  "all": Some(Some(Some(3))) ⇒ "3"
+  "all fit, but the last condition fails": Some(Some(Some(7))) ⇒ "in Some(7)"
+  "two": Some(Some(None)) ⇒ "in None"
+  "one": Some(None) ⇒ "out Some(None)"
+
+# Behind the ∨ and outside of the ¬ the old one.
+either(x: Option I64) → Bool ← (x is Some(x) ∧ x > 5) ∨ x = None ∨ ¬(x is Some(x) ∧ x > 1)
+
+test either
+  "large": Some(6) ⇒ true
+  "none": None ⇒ true
+  "between": Some(3) ⇒ false
+  "small": Some(1) ⇒ true
+
+# In the guard of an arm, in alternatives, and a binding that has its name from there.
+arms(x: Token, y: Option I64) → String ← match x
+  Pair(x, _) if x is Name(x) ∧ y is Some(y) → f"{x}{y}"
+  Name(x) if y is Some(y) →
+    y ← y + 1
+    f"{x}{y}"
+  _ if x is Pair(Name(x), _) | Pair(_, Name(x)) → f"a pair with {x}"
+  _ → f"{x} {y}"
+
+test arms
+  "both": Pair(Name("a"), End), Some(1) ⇒ "a1"
+  "a new value": Name("a"), Some(1) ⇒ "a2"
+  "the first alternative": Pair(Name("a"), End), None ⇒ "a pair with a"
+  "the second": Pair(End, Name("b")), Some(2) ⇒ "a pair with b"
+  "neither": End, None ⇒ "End None"
+
+# From outside of a lambda, a local function or a `for`: only for this call or round.
+offsets(all: Array (Option I64), x: Option I64) → Array I64 ←
+  own(k: I64) → I64 ← if x is Some(x) then k + x else k
+  [..map(all, one ↦ if one is Some(one) ∧ x is Some(x) then own(one) + x else own(0)), if x is Some(x) then x else -1]
+
+test offsets
+  "there": [Some(1), None, Some(3)], Some(10) ⇒ [21, 10, 23, 10]
+  "not there": [Some(1), None], None ⇒ [0, 0, -1]
+
+firstFar(all: Array (Option I64), x: Option I64) → Option I64 ←
+  for one in all
+    guard x is Some(x) else Some(-1)
+    guard one is Some(one) ∧ one < x else one
+  x
+
+test firstFar
+  "a far one": [Some(1), Some(12)], Some(10) ⇒ Some(12)
+  "none": [Some(1), None], Some(10) ⇒ None
+  "all near": [Some(1)], Some(10) ⇒ Some(10)
+  "no limit": [Some(1)], None ⇒ Some(-1)
+
+# A loop, and an array that is changed on the way: the old value is still whole.
+steps(x: Option (Array I64), n: I64) → Option (Array I64) ←
+  guard n > 0 ∧ x is Some(x) else x
+  steps(set(x, n - 1, n), n - 1)
+
+both(x: Option (Array I64)) → String ←
+  new ← if x is Some(x) then set(x, 0, 9) else None
+  f"{new} {x}"
+
+test "arrays"
+  assert steps(Some([0, 0, 0]), 3) = Some([1, 2, 3]) ∧ steps(Some([0]), 2) = None
+  assert both(Some([1, 2])) = "Some([9, 2]) Some([1, 2])" ∧ both(None) = "None None"
+
+# In a test the name is the new one up to the end of its condition.
+test "in an assert"
+  x ← Some(3)
+  assert x is Some(x) ∧ x = 3
+  assert x = Some(3)

@@ -1,5 +1,5 @@
 (* Does a call keep what the function requires? Follows each function from top to bottom with what is known at each place: from its own `requires`
-   and `validates`, an `if`, a guard, a pattern, an okIf(…)?, and what the functions that it calls ensure. What it cannot tell becomes a hint of
+   and `validates`, an `if`, a guard, a pattern, and what the functions that it calls ensure. What it cannot tell becomes a hint of
    `tessera check`. Nothing is left out of the built program because of it: every condition is still checked when the program runs.
 
    It is no solver. Whole numbers are sums of a few unknown ones, and a condition has to follow from a few comparisons that are added up;
@@ -117,7 +117,8 @@ let rec length t x =
       (* All that are one item first, so that this is one number. *)
       let single, others = List.partition (fun item -> match item.node with Op ("spread", _) -> false | _ -> true) items in
       List.fold_left one (number t (List.length single)) others
-  | Op ("rest", [ xs; behind ]) -> minus t (length t xs) behind
+  (* Not just the difference: the name also stands in terms for places where the pattern does not fit, and there nothing may follow from it. *)
+  | Op ("rest", [ xs; behind ]) -> raw t "max" [ number t 0; minus t (length t xs) behind ]
   | Op ("if", [ test; a; b ]) -> choice t test (length t a) (length t b)
   | Op ("call Array.repeat", [ n; _ ]) -> raw t "max" [ number t 0; n ]
   | Op (("call Array.take" | "call Array.takeLast"), [ xs; n ]) -> raw t "min" [ n; length t xs ]
@@ -153,7 +154,6 @@ let rec tagged t ~two tag x =
     let filled xs = equal t ~whole:true (length t xs) (number t 0) in
     match x.node with
     | Op (name, _) when String.starts_with ~prefix:"case " name -> truth t (name = Printf.sprintf "case %d" tag)
-    | Op ("call .okIf", [ test; _ ]) -> test
     | Op (("call Result.mapErr" | "call Result.context"), x :: _) -> tagged t ~two:true 0 x
     | Op (("call Option.okOr"), x :: _) -> tagged t ~two:true 1 x
     | Op ("call Result.toOption", x :: _) -> tagged t ~two:true 1 x
@@ -237,6 +237,8 @@ let rec term ?(depth = 0) t env (e : expr) =
     | Array items -> raw t "array" (List.map (function One x -> raw t "one" [ go x ] | Spread xs -> raw t "spread" [ go xs ]) items)
     | Index (xs, i) -> raw t "at" [ go xs; go i ]
     | Let (pattern, value, body) -> term ~depth t (bind t env pattern (go value)) body
+    (* A guard that is not in the last place: whoever has the value is behind it. *)
+    | If (test, a, { e = Return _; _ }) -> term ~depth t (names_if_true ~depth t env test) a
     | If (test, a, b) -> (
         let test' = go test in
         let a = term ~depth t (names_if_true ~depth t env test) a and b = go b in
@@ -274,9 +276,9 @@ let rec term ?(depth = 0) t env (e : expr) =
         let values = List.map go arguments in
         if f.uses <> [] then fresh_term t else called t id ~whole:(is_whole e.ty) values
     (* A ? whose error becomes one of several kinds: see Fit.result_into_kinds. *)
-    | Match (value, [ { pattern = { p = PCase (0, [ { p = PName own; _ } ]); _ }; guard = None; body = { e = Local same; _ }; _ }; { guard = None; body = { e = Try { e = Case (1, _); _ }; _ }; _ } ]) when own = same ->
+    | Match (value, [ { pattern = { p = PCase (0, [ { p = PName own; _ } ]); _ }; guard = None; body = { e = Local same; _ }; _ }; { guard = None; body = { e = Try { e = Case (1, _); _ } | Return _; _ }; _ } ]) when own = same ->
         payload t 0 0 (go value)
-    | Call _ | Itself _ | Match _ -> fresh_term t
+    | Call _ | Itself _ | Match _ | Return _ -> fresh_term t
 
 (* The names that patterns behind `is` bind where the whole is true. *)
 and names_if_true ?(depth = 0) t env (e : expr) =
@@ -709,6 +711,7 @@ let calls ~find ~looked ~table constants (functions : func list) =
       | Try value ->
           let facts = go env facts value in
           assume facts (tagged t ~two:true 0 (term env value))
+      | Return value -> { (go env facts value) with never = true }
       | Call ({ e = Global (id, _); _ }, arguments) ->
           let position = gets_item id in
           let first = match arguments with first :: _ -> Some (term env first) | [] -> None in
@@ -748,12 +751,13 @@ let calls ~find ~looked ~table constants (functions : func list) =
     (* What `ensures` says about an Ok is only checked if the body has run, so everything that `validates` names was true. An Err may come from there. *)
     let valid = List.fold_left (fun facts (test, _) -> assume facts (term Names.empty test)) facts f.validates in
     let result = match f.body with Some body -> term Names.empty body | None -> fresh_term t in
-    let rec hands_on (e : expr) = (match e.e with Try _ -> true | _ -> false) || List.exists hands_on (children e) in
-    let may_hand_on = Option.fold ~none:false ~some:hands_on f.body in
+    let rec ends_early how (e : expr) = how e.e || List.exists (ends_early how) (children e) in
+    let may how = Option.fold ~none:false ~some:(ends_early how) f.body in
+    let may_hand_on = may (function Try _ -> true | _ -> false) and may_return = may (function Return _ -> true | _ -> false) in
     let promise ({ fits = patterns; holds = c; _ } as promise) =
       let is_good = List.exists (fun pattern -> match pattern.p with PCase (0, _) -> true | _ -> false) patterns in
-      (* An Err that a ? has handed on is not what stands at the end of the body. *)
-      let result = if may_hand_on && not is_good then fresh_term t else result in
+      (* An Err that a ? has handed on is not what stands at the end of the body, nor is what a guard gives in the middle of it. *)
+      let result = if may_return || (may_hand_on && not is_good) then fresh_term t else result in
       let has_run = f.validates = [] || is_good in
       let result = if has_run then result else fresh_term t in
       let here = assume (if has_run then valid else facts) (is_about t promise result) in

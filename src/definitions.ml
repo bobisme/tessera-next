@@ -34,7 +34,7 @@ let signature world ~library name params result where =
   in
   { id = function_id world ~library name; tparams; ptypes; result; where }
 
-let start world ~library = { world; in_library = library; locals = []; outside = []; around = ""; tparams = []; given = []; returns = None; later = ref []; expr }
+let start world ~library = { world; in_library = library; locals = []; outside = []; around = ""; tparams = []; given = []; returns = None; rounds = false; later = ref []; expr }
 
 let statements env body =
   let rec go env = function
@@ -312,7 +312,7 @@ let define world names functions ~library definition =
       let names = names_of_result env result s.result promises.results in
       let ensures = List.concat_map (promised env (own ^ " ensures") names s.result) promises.ensures in
       if body.e = Primitive && (validates <> [] || ensures <> []) then error pos "what the runtime has can only have requires";
-      let body = if body.e = Primitive then None else Some (in_function env.returns (fun () -> expr env s.result body)) in
+      let body = if body.e = Primitive then None else Some (T.body_of (in_function env.returns (fun () -> expr env s.result body))) in
       finish env;
       let json = if library then "" else snd (split_name name) in
       let body = if json = "toJson" then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in

@@ -78,7 +78,7 @@ parseMachines(line: String) → Result (n: I64) String
 run(head: String, rows: Array String) → Result String String ←
   machines ← parseMachines(head)?
   jobs ← tryMap(rows, parseJob)?
-  okIf(¬isEmpty(jobs), "no jobs")?
+  guard ¬isEmpty(jobs) else Err("no jobs")
   plan ← schedule(jobs, machines)
   Ok(join([..map(plan.slots, show), f"{usage(plan)}% used"], "\n"))
 

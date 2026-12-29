@@ -150,7 +150,7 @@ let rec free bound found e =
   | Local name -> if List.mem name bound || List.mem_assoc name found then found else (name, e.ty) :: found
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Global _ | Constant _ -> found
   | Join es | Case (_, es) | Product es -> all found es
-  | Show a | Part (a, _) | Negative a | ToFloat a | Try a | Is (a, _) -> free bound found a
+  | Show a | Part (a, _) | Negative a | ToFloat a | Try a | Return a | Is (a, _) -> free bound found a
   | Array items -> all found (List.map (function One a | Spread a -> a) items)
   | Index (a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> all found [ a; b ]
   | Call (f, es) -> all found (f :: es)
@@ -754,6 +754,7 @@ and lower env e : C.exp =
       (* Err is case 1, and it looks the same whatever the good value would be. *)
       let good = case_layout s [ type_of e ] in
       bind s (lower env value) (fun value -> C.If (equal_int (C.Tag value) (C.Int 0L), C.Part (value, 1, good), C.Return value))
+  | Return value -> C.Return (lower env value)
 
 and array env flag items =
   let rec go start = function

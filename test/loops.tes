@@ -8,7 +8,7 @@ shout(mode: Mode, words: Array String) → Result I64 (IOError | String)
   uses stdout
   ←
   for (i, word) in enumerate(words)
-    okIf(word ≠ "stop", f"stopped at {i}")?
+    guard word ≠ "stop" else Err(f"stopped at {i}")
     io.print(if mode ≥ Loud then f"{word}!" else word)?
     for rune in toRunes(word)
       if rune is 'a' | 'e' then io.print(f"  {rune}")? else ()

@@ -64,7 +64,8 @@ and expr_desc =
   | Match of expr * arm list
   | Let of binding * expr
   | Line of expr * expr (* io.print("...")? on a line of its own, and what follows *)
-  | For of pattern * expr * expr (* for name in names, and its lines, which end with a Unit; stands only as a Line *)
+  | For of pattern * expr * expr * bool (* for name in names, and its lines, which end with a Unit; stands only as a Line. Is there a guard in them? *)
+  | Guard of expr * expr * expr (* guard n > 0 else None, and what follows *)
   | Arithmetic of arithmetic * expr * expr
   | Compare of expr * (compare * expr) list (* 1 ≤ n ≤ 9 *)
   | In of expr * expr

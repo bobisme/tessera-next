@@ -216,7 +216,7 @@ let random_below limit =
 let rec tries e = has_try e.e
 
 and has_try = function
-  | Try _ -> true
+  | Try _ | Return _ -> true
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _ | Lambda _ | Itself _ -> false
   | Join all | Case (_, all) | Product all -> List.exists tries all
   | Show a | Part (a, _) | Negative a | ToFloat a | Is (a, _) -> tries a
@@ -228,7 +228,7 @@ and has_try = function
       tries a || List.exists (fun (arm : arm) -> tries arm.body || Option.fold ~none:false ~some:tries arm.guard) arms
 
 (* A function as a call needs it, looked up only once for each: calls are frequent. `code`: its body behind what it validates. *)
-type ready = { f : func; code : expr option; early : bool (* a ? in it can end it *) }
+type ready = { f : func; code : expr option; early : bool (* a ? or a guard in it can end it *) }
 
 let known : ready Known.t ref = ref (Known.create 64)
 
@@ -412,6 +412,7 @@ let rec eval env e =
           match own Syntax.own_negative [ value ] with Some found -> found | None -> Option.get (own "-" [ Option.get (own "0" []); value ])))
   | ToFloat a -> F (Int64.to_float (int (eval env a)))
   | Try value -> ( match eval env value with C (0, [ value ]) -> value | bad -> raise (Return bad))
+  | Return value -> raise (Return (eval env value))
 
 (* With the names that the condition binds; None if it is false. *)
 and holds env test =

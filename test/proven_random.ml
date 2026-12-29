@@ -58,7 +58,7 @@ and array scope depth =
   if depth = 0 then pick scope.arrays
   else
     let xs = array scope (depth - 1) in
-    match Random.int 14 with
+    match Random.int 16 with
     | 0 -> sp "take(%s, %s)" xs (number scope 0)
     | 1 -> sp "drop(%s, %s)" xs (number scope 0)
     | 2 -> sp "dropLast(%s, 1)" xs
@@ -86,7 +86,7 @@ and condition scope depth =
     | 1 -> sp "¬(%s)" (condition scope (depth - 1))
     | _ -> sp "(%s ∧ %s)" (condition scope (depth - 1)) (condition scope (depth - 1))
   else
-    match Random.int 14 with
+    match Random.int 16 with
     | 0 -> sp "%s ≤ %s < %s" (n ()) (n ()) (n ())
     | 1 -> sp "0 ≤ %s ≤ %s" (n ()) (n ())
     | 2 -> sp "¬isEmpty(%s)" (array scope (Random.int 2))
@@ -116,10 +116,22 @@ let program () =
     let line text = Printf.bprintf out "%s%s\n" (String.make indent ' ') text in
     let with_number n = { scope with numbers = n :: n :: scope.numbers } in
     let go scope = block scope indent (depth - 1) and inner scope = block scope (indent + 2) (depth - 1) in
+    let given scope = if Random.bool () then "Err(\"no\")" else sp "Ok(%s)" (number scope 1) in
     let last () = line (sp "Ok(%s)" (String.concat " + " (List.sort_uniq compare scope.numbers @ List.map (sp "length(%s)") (List.sort_uniq compare scope.arrays)))) in
     if depth = 0 then last ()
     else
-      match Random.int 16 with
+      match Random.int 19 with
+      (* A name that comes again, for the rest of the array or for its first item. In the else it is the old one. *)
+      | 17 | 18 ->
+          let xs = pick scope.arrays and n = name "n" in
+          let others = List.filter (( <> ) xs) scope.arrays in
+          let wanted, below =
+            if others <> [] && Random.bool () then (sp "[%s, .._]" xs, { numbers = xs :: xs :: scope.numbers; arrays = others })
+            else (sp "[%s, ..%s]" n xs, with_number n)
+          in
+          let test = sp "%s ∧ %s is %s ∧ %s" (condition scope 0) xs wanted (condition below 1) in
+          if Random.bool () then (line (sp "guard %s else %s" test (given scope)); block below indent (depth - 1))
+          else (line (sp "if %s then" test); block below (indent + 2) (depth - 1); line "else"; inner scope)
       (* What the promises above say about one case, and what about those that are left. *)
       | 14 ->
           let k = name "k" in
@@ -141,7 +153,20 @@ let program () =
       | 2 -> let xs = name "xs" in line (sp "%s ← %s" xs (array scope 2)); go { scope with arrays = xs :: scope.arrays }
       | 3 | 4 | 5 -> let n = name "n" in line (sp "%s ← %s" n (call scope)); go (with_number n)
       | 6 | 7 -> line (sp "if %s then" (condition scope 2)); inner scope; line "else"; inner scope
-      | 8 -> line (sp "okIf(%s, \"no\")?" (condition scope 1)); go scope
+      | 8 -> line (sp "guard %s else %s" (condition scope 1) (given scope)); go scope
+      (* Not in the last place, where a call stands behind it. *)
+      | 13 ->
+          let n = name "n" in
+          line (sp "%s ←" n);
+          line (sp "  guard %s else %s" (condition scope 1) (given scope));
+          line (sp "  %s" (if Random.bool () then call scope else number scope 1));
+          go (with_number n)
+      | 16 ->
+          let x = name "x" in
+          line (sp "for %s in %s" x (array scope 1));
+          line (sp "  guard %s else %s" (condition (with_number x) 1) (given (with_number x)));
+          line (sp "  guard %s > %s - 1000 else Err(\"a\")" (call (with_number x)) x);
+          go scope
       | 9 -> let n = name "n" in line (sp "%s ← checked(%s, %s)?" n (number scope 1) (number scope 0)); go (with_number n)
       | 10 ->
           let xs = array scope 1 in

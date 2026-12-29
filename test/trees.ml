@@ -75,7 +75,8 @@ let rec of_expr (e : expr) =
         ("match", of_expr value :: List.map arm arms)
     | Let (b, body) -> ("let", [ of_binding b; of_expr body ])
     | Line (line, body) -> all "line" [ line; body ]
-    | For (target, list, body) -> ("for", [ of_pattern target; of_expr list; of_expr body ])
+    | Guard (test, other, rest) -> ("guard", [ of_expr test; of_expr other; of_expr rest ])
+    | For (target, list, body, _) -> ("for", [ of_pattern target; of_expr list; of_expr body ])
     | Arithmetic (op, a, b) ->
         all (match op with Add -> "add" | Sub -> "subtract" | Mul -> "multiply" | Div -> "divide" | FloorDiv -> "floorDivide") [ a; b ]
     | Compare (first, others) ->

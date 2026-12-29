@@ -19,11 +19,60 @@ f(x: Option I64) → I64 ← if x is not Some(n) then 0 else n
 == a name that exists already
 limit ← 5
 f(x: Option I64) → Bool ← x is Some(limit)
-g(x: Option I64) → Bool ← x is Some(x) ∧ x > 1
+g(x: Option I64, y: Option I64) → Bool ← y is Some(x) ∧ x > 1
 h(x: Option I64, y: Option I64) → Bool ← x is Some(n) ∧ y is Some(n)
 -- 2:37: limit is a constant. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
--- 3:37: x already has a value here. A name in a pattern is a new one; to compare, write 'if ... = x' behind it
+-- 3:52: x already has a value here. A name in a pattern is a new one; to compare, write 'if ... = x' behind it
 -- 4:67: n already has a value here. A name in a pattern is a new one; to compare, write 'if ... = n' behind it
+
+== the matched name comes again only for itself
+f(x: (Option I64, I64), n: I64) → I64 ← if x is (Some(x), n) then x + n else 0
+g(x: Option I64) → Bool ← Some(1) is Some(x) ∧ x = 1
+h(x: Array (Option I64)) → Bool ← x[0] is Some(x) ∧ x = 1
+type S ← ⟨x: Option I64⟩
+i(x: S) → Bool ← x.x is Some(x) ∧ x = 1
+-- 1:59: n already has a value here. A name in a pattern is a new one; to compare, write 'if ... = n' behind it
+-- 2:43: x already has a value here. A name in a pattern is a new one; to compare, write 'if ... = x' behind it
+-- 3:48: x already has a value here. A name in a pattern is a new one; to compare, write 'if ... = x' behind it
+-- 5:30: x already has a value here. A name in a pattern is a new one; to compare, write 'if ... = x' behind it
+
+== where the matched name came again, it is the old one outside of the test
+f(x: Option I64) → I64 ← if x is Some(x) then x else x
+g(x: Option I64) → Bool ← x is Some(x) ∧ x > 0 ∨ x > 1
+h(x: Option I64) → I64 ← if ¬(x is Some(x) ∧ x > 0) then x else 1
+i(x: Option I64) → I64 ←
+  guard x is Some(x) ∧ x > 0 else x
+  x
+j(x: Option I64) → I64 ←
+  y ← if x is Some(x) then x else 0
+  x + y
+k(x: Option I64) → Bool ← x > 1 ∧ x is Some(x)
+l(x: Option I64) → I64 ← match 1
+  1 if x is Some(x) → x
+  _ → x
+-- 1:54: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 2:50: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 3:58: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 5:35: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 9:3: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 10:27: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 13:7: expected I64, got Option I64; take the value out with getOr(…, other) or match
+
+== the matched name again, and nobody uses it
+f(x: Option I64) → Bool ← x is Some(x)
+g(x: Option I64) → Bool ← ¬(x is Some(x))
+h(x: Option (Option I64)) → Bool ← x is Some(x) ∧ x is Some(x)
+i(x: Option I64) → I64 ←
+  guard x is Some(x) else 0
+  1
+-- 1:37: nobody uses this x; write _ instead
+-- 2:39: nobody uses this x; write _ instead
+-- 3:61: nobody uses this x; write _ instead
+-- 5:19: nobody uses this x; write _ instead
+
+== is not binds nothing, also not the matched name
+f(x: Option I64) → I64 ← if x is not Some(x) then 0 else x
+-- 1:38: 'is not' binds no names, since the pattern does not fit then; write _
 
 == the names are only there where the test has succeeded
 f(x: Option I64) → I64 ← if x is Some(n) then 1 else n

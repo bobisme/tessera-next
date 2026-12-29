@@ -9,8 +9,7 @@ pub type Rate ← ⟨from: String, to: String, factor: F64⟩
 
 ## Changes the currency, rounded to a cent. An amount that is not in the currency `rate.from` is an error.
 pub exchange(amount: Amount, rate: Rate) → Result Amount String ←
-  okIf(amount.currency = rate.from,
-    f"the rate leads from {rate.from} to {rate.to}, but the amount is in {amount.currency}")?
+  guard amount.currency = rate.from else Err(f"the rate leads from {rate.from} to {rate.to}, but the amount is in {amount.currency}")
   Ok(⟨cents: round(F64.from(amount.cents) × rate.factor), currency: rate.to⟩)
 
 test exchange

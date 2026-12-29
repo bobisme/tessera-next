@@ -29,12 +29,8 @@ test "andThen"
   assert andThen(ok(0), _ ↦ ok(100 // 0)) = Err("0")
 
 positive(n: I64) → Result I64 String ←
-  okIf(n > 0, "not above 0")?
+  guard n > 0 else Err("not above 0")
   Ok(n)
-
-test "okIf"
-  assert okIf(true, "no") = Ok(())
-  assert okIf(false, "no") = Err("no")
 
 test positive
   "good": 3 ⇒ Ok(3)

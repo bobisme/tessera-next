@@ -13,11 +13,6 @@ src/parser.ml
 --     if opposite then make at (Not asked) else asked)
 ++     if opposite then asked else asked)
 
-== a name behind is may exist already
-src/expressions.ml
---       let wanted, names = pattern env value.ty wanted in
-++       let wanted, names = pattern { env with locals = [] } value.ty wanted in
-
 == effects in what is asked are not seen
 src/effects.ml
 --      List.iter go (T.children e)

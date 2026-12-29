@@ -113,10 +113,6 @@ pub Result.andThen(x: Result a e, f: a → Result b e) → Result b e ← match 
   Ok(value) → f(value)
   Err(error) → Err(error)
 
-## For a line of its own with a ?: goes on only if the condition is true.
-pub okIf(condition: Bool, error: e) → Result Unit e ← if condition then Ok(()) else Err(error)
-# okIf(false, "empty") ⇒ Err("empty")
-
 # ---------------------------------------------------------------- numbers
 
 pub F64.from(n: I64) → F64 ← ?

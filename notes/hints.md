@@ -11,7 +11,7 @@ hints: 5 ms more for 80 lines.
 
 ## What it can prove
 It goes through each function from top to bottom with what is known: its own `requires` and `validates`, `if`, guards, patterns and the arms before,
-`okIf(…)?`, what called functions `ensures`, and what an earlier call has checked. Whole numbers and lengths are sums of unknown ones, and a
+what called functions `ensures`, and what an earlier call has checked. Whole numbers and lengths are sums of unknown ones, and a
 condition has to follow from up to six known comparisons added up. It knows `//`, `modulo`, `min`, `max`, `abs`, the length after `map`, `take`, `drop`, …,
 the index of `enumerate`, groups of `groupBy`, and `insert` into a `Dict`. Everything else counts only in the same words: `isSorted(xs)`.
 
@@ -78,4 +78,4 @@ Measured with the first version; the counts above are the same for both.
 | 49 | `tessera test` fails |
 | 12 | give a new hint: 3 fail in `tessera test`, too, 6 are a note there, and **3 only the hint tells** |
 
-These three stop the program for bad input: `from > length(grid)` instead of `≥`, twice, and a missing `okIf(0 ≤ percent ≤ 100, …)?`. All three guard against input.
+These three stop the program for bad input: `from > length(grid)` instead of `≥`, twice, and a missing `guard 0 ≤ percent ≤ 100 else …`. All three guard against input.

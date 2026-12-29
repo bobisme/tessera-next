@@ -18,3 +18,16 @@ spelled(text: String, n: I64) → I64 ← if n = 0 then length(text) else spelle
 
 test "a loop that hands on a new value each time"
   assert spelled("", 300000) = 2
+
+# A loop where it stands in front of a call in the last place, also of a local function.
+count(n: I64, found: I64) → I64 ←
+  guard n > 0 else found
+  next ← n - 1
+  guard next // 2 × 2 = next else count(next, found)
+  count(next, found + 1)
+
+test "a guard in front of a call in the last place"
+  go(n: I64) → I64 ←
+    guard n < 300000 else n
+    go(n + 1)
+  assert count(300000, 0) = 150000 ∧ go(0) = 300000

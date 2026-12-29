@@ -117,6 +117,15 @@ let rec make scope functions depth ty =
           let first = Printf.sprintf "%s is [%s, %s]" (typed (make scope functions (depth - 2) (Arr (Opt t))) (Arr (Opt t))) (if_used x behind) (rest_if_used y behind) in
           Printf.sprintf "(if %s ∧ %s ∧ %s then %s else %s)" first second test yes (make scope functions (depth - 2) ty));
         (fun () ->
+          (* x is Some(x): the same name for what is inside, once or twice. In the else it is the old one. *)
+          let t = some_type 1 and twice = Random.bool () in
+          let outer = if twice then Opt (Opt t) else Opt t in
+          let small scope = make scope functions (depth - 2) in
+          let test = small ((x, t) :: scope) Boo and yes = small ((x, t) :: scope) ty and no = small ((x, outer) :: scope) ty in
+          let last = Printf.sprintf "%s is Some(%s)" x (if_used x [ test; yes ]) in
+          Printf.sprintf "((%s: %s) ↦ if %s%s ∧ %s then %s else %s)(%s)" x (name outer) (if twice then Printf.sprintf "%s is Some(%s) ∧ " x x else "") last test (typed yes ty) (typed no ty)
+            (small scope outer));
+        (fun () ->
           let t = some_type 1 in
           let body = sub ((x, t) :: scope) ty in
           Printf.sprintf "(match %s\n    Some(%s) → %s\n    None → %s)" (typed (go (Opt t)) (Opt t)) (if_used x [ body ]) body (go ty));
@@ -134,9 +143,10 @@ let rec make scope functions depth ty =
             (typed (go (Pair (Opt t, u))) (Pair (Opt t, u))) (if_used x [ first ]) (if_used y [ first ])
             first (if_used z [ second ]) second);
         (fun () ->
-          let which = Random.int 5 in
+          let which = Random.int 7 in
           if which < 2 then itself scope functions depth ty
           else if which = 2 then again scope functions depth ty
+          else if which < 5 then guards scope functions depth ty
           else
             let t = some_type 1 and u = some_type 1 in
             let y = fresh () in
@@ -306,6 +316,37 @@ and itself scope functions depth ty =
   Printf.sprintf "(match 0\n    _ →\n     %s(%s: I64, %s: %s) → %s ← if %s ≤ 0 then %s else %s\n     %s(%d, %s))" g x y (name ty) (name ty) x y next g
     (Random.int 4) (small scope ty)
 
+(* A local function with guards: in its last place, in the middle of a value and in a `for`. *)
+and guards scope functions depth ty =
+  let small scope = make scope functions (depth - 2) and g = fresh () and n = fresh () and y = fresh () in
+  let guard indent scope =
+    let other = small scope ty in
+    Printf.sprintf "guard %s else %s" (small scope Boo) (if Random.bool () then other else Printf.sprintf "\n%s  %s" (String.make indent ' ') other)
+  in
+  let rec go left scope =
+    let t = some_type 1 and z = fresh () in
+    let more = (z, t) :: scope in
+    if left = 0 then if Random.bool () then small scope ty else Printf.sprintf "%s(%s - 1, %s)" g n (small scope ty)
+    else
+      match Random.int 6 with
+      | 0 | 1 -> let line = guard 6 scope in line ^ "\n      " ^ go (left - 1) scope
+      | 5 ->
+          let test = small more Boo and rest = go (left - 1) more in
+          Printf.sprintf "%s ← %s\n      guard %s is Some(%s) ∧ %s else %s\n      %s" z (typed (small scope (Opt t)) (Opt t)) z (if_used z [ test; rest ]) test
+            (small ((z, Opt t) :: scope) ty) rest
+      | 2 ->
+          let test = small more Boo and rest = go (left - 1) more in
+          Printf.sprintf "guard %s is Some(%s) ∧ %s else %s\n      %s" (typed (small scope (Opt t)) (Opt t)) (if_used z [ test; rest ]) test (small scope ty) rest
+      | 3 ->
+          let inner = Printf.sprintf "%s\n        %s" (guard 8 scope) (typed (small scope t) t) and rest = go (left - 1) more in
+          Printf.sprintf "%s ←\n        %s\n      %s" (if_used z [ rest ]) inner rest
+      | _ ->
+          let inner = guard 8 more in
+          Printf.sprintf "for %s in %s\n        %s\n      %s" (if_used z [ inner ]) (typed (small scope (Arr t)) (Arr t)) inner (go (left - 1) scope)
+  in
+  Printf.sprintf "(match 0\n    _ →\n     %s(%s: I64, %s: %s) → %s ←\n      guard %s > 0 else %s\n      %s\n     %s(%d, %s))" g n y (name ty) (name ty) n y
+    (go (1 + Random.int 2) ((n, Num) :: (y, ty) :: scope)) g (1 + Random.int 3) (small scope ty)
+
 (* Names that are bound again, from their old values. *)
 and again scope functions depth ty =
   let small scope = make scope functions (depth - 2) and x = fresh () and y = fresh () in
@@ -367,7 +408,12 @@ and steps scope functions depth =
   let statements = List.init (1 + Random.int 3) (fun _ -> statement ()) in
   let last = pick [ x; Printf.sprintf "note(%s, %s)" x (small inside Num); natural x (number ()) ] in
   let next = Printf.sprintf "%s(note(%s, %s), %s - 1)" g last (seen ()) n in
-  let early = if Random.int 3 = 0 then Printf.sprintf "if %s.names = %d then Err(\"early\") else " x (Random.int 9) else "" in
+  let early =
+    match Random.int 6 with
+    | 0 -> Printf.sprintf "if %s.names = %d then Err(\"early\") else " x (Random.int 9)
+    | 1 -> Printf.sprintf "guard %s.names ≠ %d else %s\n      " x (Random.int 9) (pick [ "Err(\"early\")"; Printf.sprintf "Ok(%s)" x ])
+    | _ -> ""
+  in
   Printf.sprintf "(match 0\n    _ →\n     %s(%s: State, %s: I64) → Result State String ← if %s ≤ 0 then Ok(%s) else\n      %s\n      %s%s\n     getOr(%s(%s, %d), %s))" g x n n x
     (String.concat "\n      " statements) early next g (typed (small scope Sta) Sta) (1 + Random.int 3) (small scope Sta)
 

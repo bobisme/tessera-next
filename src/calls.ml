@@ -296,6 +296,8 @@ let unknown_function env pos name first =
       error pos "%s does not take a value of its type first, so it needs its full name: %s" name (String.concat " or " (List.map one (types_with_own env name)))
   | [] when List.mem name modules && not (Hashtbl.mem env.world.used name) ->
       error pos "there is no function %s; for the module write 'use std.%s' at the top" name name
+  | [] when name = "return" -> error pos "%s" Parser.no_return
+  | [] when Hashtbl.mem Parser.ok_ifs pos -> error pos "there is no function okIf; on a line of its own write %s" (Hashtbl.find Parser.ok_ifs pos)
   | [] -> error pos "there is no function %s%s" name (instead (elsewhere env.world "value" name))
   | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)
   | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " types)
@@ -340,7 +342,8 @@ let value env want e name =
           match choose env name first with
           | Some f -> as_value env want e.pos f
           | None ->
-              if types_with env name = [] && types_with_own env name = [] then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
+              if name = "return" then error e.pos "%s" Parser.no_return
+              else if types_with env name = [] && types_with_own env name = [] then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
               else unknown_function env e.pos name first))
 
 (* A constant that is worked out right now: could it hold a function? Then a call of its name means it, and says that it needs its own value.

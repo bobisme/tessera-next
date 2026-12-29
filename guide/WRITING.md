@@ -192,7 +192,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - Types and cases start with a capital, everything else with a lowercase letter. Reserved: `if then else
   match for in is with and or not true false assert` (`with` has no use yet). `use pub opaque type test property`, and in packages
   `replaced deprecated group`, are special only at the start of a
-  definition, `where uses shrinks requires validates ensures` only in signatures and below a type, and `as` behind a case.
+  definition, `where uses shrinks requires validates ensures` only in signatures and below a type, `as` behind a case, and `guard` at the start of a
+  line where a value follows: `guard(n)`, `guard ← 1` and `guard - 1` are a function and a value of yours.
 - A name can be bound again if the right side uses its old value: `(one, p) ← atom(p)?`, then `(two, p) ← atom(p)?`. From there on the name means the new value, so
   a state that has been used up cannot be taken by mistake. Without the old value on the right it is refused: `total ← 0` a second time is a
   mistake. No value changes by it, so it is also refused inside of a `for` or a lambda for a name from outside: `total ← total + x` there would be forgotten
@@ -305,7 +306,8 @@ type Score ← ⟨points: I64, most: I64⟩
   with a guard may stand for 64.
 - A name in a pattern of a `match` or an `is` is always a new one. One that already has a value at this place is refused, be it a parameter, a binding
   above, a name of the pattern around it or a constant, also an imported one: `Some(limit)` would not compare
-  with `limit`. Write `Some(n) if n = limit`. Only the matched name itself may come again: `match user` with `Some(user)`.
+  with `limit`. Write `Some(n) if n = limit`. Only the matched name itself may come again: `match user` with `Some(user)`,
+  or `user is Some(user)`. Where the test has succeeded, `user` is then the value inside; everywhere else, as in the `else`, it is still the old one.
 - `x is PATTERN` asks for one pattern and gives a `Bool`. Its names can be used where the test has succeeded, behind `∧` and `then`,
   and behind the arrow of a guard:
 
@@ -316,7 +318,7 @@ assert loaded is Err(fs.NotFound)
 ```
 
   `is not` is the opposite and binds no names. To compare with a value, write `x = limit`: a lone name behind `is` is refused, and so
-  is one that already exists, as in `x is Some(limit)`; write `x is Some(n) ∧ n = limit`. Instead of a chain of `if` and
+  is another one that already exists, as in `x is Some(limit)`; write `x is Some(n) ∧ n = limit`. Instead of a chain of `if` and
   `else if` that asks the same value again, use `match`, which tells you about a case that you forgot.
 - Tuples, records and the case of a type with only one can be taken apart in parameters too: `value(Meters(m): Meters) → F64 ← m`.
 
@@ -342,14 +344,20 @@ map(Some(4), n ↦ n + 1) ⇒ Some(5)
 
 `okOr` puts your own error in the place of `None` or of any other error: `okOr(Date.parse(day), "bad date")?`.
 
-`okIf(condition, error)?` on a line of its own goes on if the condition is true and returns the error otherwise:
+`guard CONDITION else VALUE` on a line of its own goes on if the condition is true. Otherwise the nearest function or lambda ends with the value, which is
+only worked out then:
 
 ```tessera
 checkName(name: String) → Result String String ←
-  okIf(¬isEmpty(name), "empty name")?
-  okIf(length(name) ≤ 20, f"{name} is too long")?
+  guard ¬isEmpty(name) else Err("empty name")
+  guard length(name) ≤ 20 else Err(f"{name} is too long")
   Ok(lower(name))
 ```
+
+The value is the whole result, of any type: `Err(…)` for a `Result`, but also `None`, `[]` or `0`. It may take several lines, further in. The lines
+below know the condition, and the names that it binds: `guard token is Name(text) else None`, then `text`;
+or `guard user is Some(user) else None`, and below it `user` is the value inside. In a `for` it leaves the function around that,
+as `?` does; to go on with the next item write `if … then … else ()`. In the last line write an `if`.
 
 A function that can fail in several ways lists them: `Result Config (IOError | Problem)`. `?` accepts each of them, and so
 does a `Result` with one of them as the value of the function. A `match` on the error has to cover the cases of all. To wrap errors in a type of your own, use `mapErr(result, Read)?` with
@@ -514,7 +522,7 @@ grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices
 - **What the compiler knows about lengths:** arrays written out; names in signatures; `map`, `tryMap`, `sort`, `reverse`, `enumerate`, `scan`, `set`,
   `swap` and the operators keep a length, and so does `zip`; `transpose` turns two around; `0..<n`, `Array.repeat(n, 0.0)` and
   `take(xs, n)` with the same `n` are equally long if there are so many; `[1.0, ..row]` has one more. `filter` loses it.
-- A comparison tells it, in an `if`, a guard, an `okIf(...)?` or a `requires`: `length(a) = length(b)`, and for grids `size(a) = size(b)`, where
+- A comparison tells it, in an `if`, also in a pattern, a `guard` or a `requires`: `length(a) = length(b)`, and for grids `size(a) = size(b)`, where
   `size(grid) ⇒ (2, 3)` gives rows and columns.
 - In a signature a length may be a number that is handed over, or a sum: `zeros(n: I64) → Array F64 [n]`,
   `withOnes(table: Array F64 [m, n]) → Array F64 [m, n + 1]`.
@@ -723,7 +731,7 @@ order(5, 0) ⇒ Err(BadCount(0))
   Where it cannot tell whether a `requires` holds, `check` gives a hint with the line of the call and the condition; the program compiles all the same. Of hints that the last commit
   had already it says only how many there are, and `--all` shows them too. If the
   value comes from outside, add a `validates` or an `if` there. If it comes from another function, let that one say it with `ensures`. It follows
-  `if`, guards, patterns, `okIf(...)?`, comparisons and sums of whole numbers, lengths, and `ensures`. For calls in a test and for `must` there is no hint.
+  `if`, `guard`, patterns, comparisons and sums of whole numbers, lengths, and `ensures`. For calls in a test and for `must` there is no hint.
 - `tessera test` tries every function that has a `requires`, `validates` or `ensures` on random values, without a test of yours. It takes only values that
   `requires` allows; bad input has to give the error that `validates` names, and `ensures` has to hold. If not, it shows a small
   example. Functions with effects are left out, and those that take a function; it says which. A lowercase type is `I64` there. Values of an opaque type come from what has `pub` in its file.
@@ -734,7 +742,7 @@ order(5, 0) ⇒ Err(BadCount(0))
 - `validates CONDITION else ERROR` is for input that may be wrong, such as what a user types: if the condition is false, the function returns
   `Err(ERROR)` and its body does not run. So the result has to be a `Result` whose errors include this one. The first broken line decides, from top to
   bottom, and `requires` is checked before them. A wrong count from a file: `validates`. A count that only a mistake in the program
-  can make wrong: `requires`. For a check in the middle of a function there is `okIf(condition, error)?`.
+  can make wrong: `requires`. For a check in the middle of a function there is `guard`.
 - A result gets a name in the signature, like a parameter: `→ (answer: I64)`, `→ (before: Array a, after: Array a)`. The name is
   only a label. An `ensures` counts whenever all that it names is there: the one of `order` says nothing about an `Err`.
 - If each case of the result promises something else, write a line for each below `ensures`, as in `position`: a pattern as in `match`, `→` and one condition.
@@ -851,7 +859,7 @@ items(set) → Array k                    union(a, b) → Set k                #
 
 ```text
 map(x, f)                               getOr(x, other: a) → a             # for both; must(x) → a stops without a value
-filter(option, keep) → Option a         okIf(condition, error: e) → Result Unit e
+filter(option, keep) → Option a
 okOr(x, error: e) → Result a e          orElse(option, other) → Option a   # okOr for both; also isSome, isNone, isOk
 mapErr(result, f: e → d) → Result a d   context(result, words: String) → Result a String
 toOption(result) → Option a             andThen(x, f)                      # f gives an Option or a Result itself

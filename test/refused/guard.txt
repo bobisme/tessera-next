@@ -1,0 +1,145 @@
+== without an else
+f(n: I64) → Option I64 ←
+  guard n > 0
+  Some(n)
+-- 2:3: this guard has no else; behind that stands what the function gives if the condition is false, as in guard n > 0 else None
+
+== as the last line
+f(n: I64) → Option I64 ←
+  guard n > 0 else None
+-- 2:3: behind a guard the function goes on, so more lines stand below it; in the last line write if … then … else …
+
+== behind the ←
+f(n: I64) → Option I64 ← guard n > 0 else None
+-- 1:26: a guard stands on a line of its own, with the lines that need it below
+
+== a value of another type
+f(n: I64) → Option I64 ←
+  guard n > 0 else "no"
+  Some(n)
+-- 2:20: expected Option I64, got String
+
+== the error without Err
+f(n: I64) → Result I64 String ←
+  guard n > 0 else f"{n} is too small"
+  Ok(n)
+-- 2:20: behind the else of a guard stands the whole result of the function, so write Err(…)
+
+== one of several kinds of errors without Err
+type Small ← Small(I64)
+f(n: I64) → Result I64 (String | Small) ←
+  guard n > 0 else Small(n)
+  Ok(n)
+-- 3:20: behind the else of a guard stands the whole result of the function, so write Err(…)
+
+== a condition that is no Bool
+f(n: I64) → Option I64 ←
+  guard n else None
+  Some(n)
+-- 2:9: expected Bool, got I64
+
+== in a test
+f(n: I64) → I64 ← n
+test "f"
+  guard f(1) = 1 else ()
+  assert f(1) = 1
+-- 3:3: a guard ends the function around it, and a test is none; write assert
+
+== in a constant
+size ←
+  guard 1 > 0 else 0
+  1
+-- 2:3: a guard ends the function around it, and there is none here; write if … then … else …
+
+== a name of the condition behind the else
+f(x: Option I64) → I64 ←
+  guard x is Some(n) else n
+  n
+-- 2:27: there is no value n
+
+== a name that is not used
+f(x: Option I64) → I64 ←
+  guard x is Some(n) else 0
+  1
+-- 2:19: nobody uses this n; write _ instead
+
+== like a call
+f(n: I64) → I64 ←
+  guard(n > 0) else 0
+  n
+-- 2:3: write a space behind guard: guard … else …
+
+== a new value in a for is forgotten all the same
+f(ns: Array I64) → I64 ←
+  last ← 0
+  for n in ns
+    guard n > 0 else last
+    last ← last + n
+    guard last > 0 else 1
+  2
+-- 5:5: last comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+
+== okIf, which the library had before
+f(name: String) → Result String String ←
+  okIf(length(name) ≤ 20 and name != "", f"{name} {{is}} too long")?
+  Ok(name)
+-- 2:3: there is no function okIf; on a line of its own write guard length(name) ≤ 20 and name ≠ "" else Err(f"{name} {{is}} too long")
+
+== okIf with a function in it
+f(ns: Array I64) → Result I64 I64 ←
+  okIf(all(ns, n ↦ n > 0),
+    max(1, 2))?
+  Ok(1)
+-- 2:3: there is no function okIf; on a line of its own write guard all(ns, n ↦ n > 0) else Err(max(1, 2))
+
+== with a return
+f(n: I64) → Result I64 String ←
+  guard n > 0 else return Err("too small")
+  Ok(n)
+-- 2:20: there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None
+
+== a return with a minus
+f(n: I64) → I64 ←
+  guard n > 0 else return -1
+  n
+-- 2:20: there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None
+
+== a return like a call
+f(n: I64) → I64 ←
+  guard n > 0 else return(0)
+  n
+-- 2:20: there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None
+
+== a return without a guard
+f(n: I64) → I64 ←
+  m ← n + 1
+  return m
+-- 3:3: there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None
+
+== guard let
+f(x: Option I64) → I64 ←
+  guard let Some(n) = x else 0
+  n
+-- 2:13: expected else, as in 'guard n > 0 else None', or 'guard x is Some(n) else None' to take a value out, found Some
+
+== with a then
+f(n: I64) → I64 ←
+  guard n > 0 then n else 0
+  n
+-- 2:15: expected else, as in 'guard n > 0 else None', or 'guard x is Some(n) else None' to take a value out, found then
+
+== a () that should skip only a round
+f(ns: Array I64) → Result Unit String ←
+  for n in ns
+    guard n > 0 else ()
+    (if n < 9 then Ok(()) else Err("too large"))?
+  Ok(())
+-- 3:22: a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()
+
+== continue
+f(ns: Array I64) → I64 ←
+  for n in ns
+    guard n > 0 else continue
+    guard n < 9 else n
+  0
+-- 3:22: a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()

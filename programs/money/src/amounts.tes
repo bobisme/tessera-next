@@ -6,7 +6,7 @@ pub type Amount ← ⟨cents: I64, currency: String⟩
     match words(text)
       [number, currency] →
         (whole, part) ← okOr(cut(number, "."), problem)?
-        okIf(digits(removePrefix(whole, "-")) ∧ digits(part) ∧ length(part) = 2, problem)?
+        guard digits(removePrefix(whole, "-")) ∧ digits(part) ∧ length(part) = 2 else Err(problem)
         # Read as one number, so an amount that is too large is an Err here and does not stop the program.
         cents ← okOr(I64.parse(f"{whole}{part}"), problem)?
         Ok(⟨cents, currency⟩)
@@ -23,7 +23,7 @@ pub type Amount ← ⟨cents: I64, currency: String⟩
 
   ## Whether an amount reaches a limit, for example the one for a second signature. Both need the same currency.
   pub isAtLeast(amount: Amount, limit: Amount) → Result Bool String ←
-    okIf(amount.currency = limit.currency, f"the limit is in {limit.currency}, the amount in {amount.currency}")?
+    guard amount.currency = limit.currency else Err(f"the limit is in {limit.currency}, the amount in {amount.currency}")
     Ok(amount.cents ≥ limit.cents)
 
 ## Adds amounts of one currency.

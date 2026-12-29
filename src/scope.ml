@@ -52,7 +52,8 @@ type env = {
   given : (string * string) list;
   outside : (string * (string * ty)) list; (* the names that were there when the present lambda or `for` began *)
   around : string; (* which of them it is, for messages *)
-  returns : ty option; (* of the function or lambda around it, for ? *)
+  returns : ty option; (* of the function or lambda around it, for ? and guard *)
+  rounds : bool; (* in a `for` with a guard: see Expressions.leave *)
   later : (unit -> unit) list ref; (* what can only be checked when all types of the definition are known *)
   expr : env -> ty -> expr -> T.expr;
       (* Expressions.expr. Calls, records and operators have expressions in them. Since the function comes along here, they can be

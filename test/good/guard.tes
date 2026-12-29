@@ -1,0 +1,186 @@
+# guard CONDITION else VALUE: the lines below go on if the condition is true, otherwise the function around it gives the value.
+use std.fs
+
+short(name: String) → Result String String ←
+  guard ¬isEmpty(name) else Err("empty name")
+  guard length(name) ≤ 5 else Err(f"{name} is too long")
+  Ok(lower(name))
+
+test short
+  "good": "Ann" ⇒ Ok("ann")
+  "empty": "" ⇒ Err("empty name")
+  "long": "Leopold" ⇒ Err("Leopold is too long")
+
+type Token ← Name(String) | Number(I64) | End
+
+# The names behind `is` are there below, whatever the function returns. The value may take several lines, and stand below its guard.
+shown(token: Token, more: Option I64) → String ←
+  guard token is not End
+  else "nothing"
+  guard token is Name(text) ∧ text ≠ "" else
+    kind ← if token is Number(n) then f"{n}" else "no name"
+    guard more is Some(m) else kind
+    f"{kind}, {m}"
+  guard more is Some(size) ∧ size > 0 else text
+  f"{text} {size + 100 // size}"
+
+test shown
+  "end": End, None ⇒ "nothing"
+  "a number": Number(3), None ⇒ "3"
+  "an empty name, and more": Name(""), Some(4) ⇒ "no name, 4"
+  "a name": Name("a"), None ⇒ "a"
+  "a name and 0": Name("a"), Some(0) ⇒ "a"
+  "both": Name("a"), Some(5) ⇒ "a 25"
+
+# The value is worked out only if the condition is false, and what stands below only if it is true.
+first(ns: Array I64) → I64 ←
+  guard length(ns) > 0 else 0
+  guard ns[0] ≠ 0 else length(ns) // 1000
+  n ← 100 // ns[0]
+  guard 0 ≤ n ≤ 99 else 99
+  n
+
+test first
+  "none": [] ⇒ 0
+  "0": [0] ⇒ 0
+  "3": [3] ⇒ 33
+  "1": [1] ⇒ 99
+
+# Not in the last place: it leaves the whole function all the same.
+middle(n: I64) → Option String ←
+  half ←
+    guard n ≥ 0 else None
+    other ← if n > 10 then
+      guard n < 20 else Some("large")
+      n - 10
+    else n
+    other // 2
+  Some(match half
+    0 → "0"
+    one →
+      guard one ≠ 3 else Some("three")
+      f"{one}!")
+
+test middle
+  "below": -1 ⇒ None
+  "large": 20 ⇒ Some("large")
+  "above 10": 15 ⇒ Some("2!")
+  "0": 1 ⇒ Some("0")
+  "three": 7 ⇒ Some("three")
+
+# A new n behind the else is not the one below.
+again(n: I64) → I64 ←
+  m ←
+    guard n > 0 else
+      n ← n - 1
+      n × 10
+    n + 1
+  m + n
+
+test again
+  "above 0": 1 ⇒ 3
+  "0": 0 ⇒ -10
+
+# In a `for` it leaves the function around that, with any type of result, also next to a ?.
+place(rows: Array (Array I64), wanted: I64) → (I64, I64) ←
+  for (i, row) in enumerate(rows)
+    for (k, n) in enumerate(row)
+      guard n ≠ wanted else (i, k)
+    guard length(row) < 3 else (i, -1)
+  (-1, -1)
+
+test place
+  "there": [[1, 2], [3]], 3 ⇒ (1, 0)
+  "a long row": [[1, 2, 3], [4]], 4 ⇒ (0, -1)
+  "not there": [[1], []], 4 ⇒ (-1, -1)
+
+number(text: String) → Result I64 String ← okOr(I64.parse(text), f"no number: {text}")
+
+total(rows: Array (Array String)) → Result I64 (String | IOError) ←
+  for row in rows
+    for text in row
+      n ← number(text)?
+      guard n < 100 else Ok(n)
+      guard n > 0 else Err(fs.NotFound)
+    nothing(number(join(row, ""))?)
+  Ok(0)
+
+nothing(n: I64) → Unit ←
+  guard n > 0 else ()
+  ()
+
+test total
+  "good": [["1", "2"], ["3"]] ⇒ Ok(0)
+  "an Ok from the inner one": [["1", "200"], ["x"]] ⇒ Ok(200)
+  "an Err": [["1"], ["0"]] ⇒ Err(fs.NotFound)
+  "a ? in the inner one": [["1", "x"]] ⇒ Err("no number: x")
+  "a ? in the outer one": [["1"], []] ⇒ Err("no number: ")
+
+# In a function without a name it leaves only that. What is bound again behind the else is not missing below.
+test "inside of a function"
+  halves ← map([4, 0, -6], n ↦
+    guard n ≠ 0 else
+      n ← n + 1000
+      n
+    small(k: I64) → I64 ←
+      guard k > 0 else -k
+      k // 2
+    small(n))
+  assert halves = [2, 1000, 6]
+  found ← map([[1, 2], [3]], row ↦
+    for n in row
+      guard n < 3 else f"{n}"
+    "none")
+  assert found = ["none", "3"]
+
+# A function without a name in a `for` with a guard ends by itself, too.
+signs(rows: Array (Array I64)) → String ←
+  for row in rows
+    all ← map(row, n ↦
+      guard n ≥ 0 else "-"
+      "+")
+    checked ← map(row, n ↦ Ok(number(f"{n}")? + 1))
+    guard join(all, "") ≠ "+-" else f"{all[1]}{checked[0]}"
+  "none"
+
+test signs
+  "there": [[1], [2, -2], [3]] ⇒ "-Ok(3)"
+  "not there": [[1, 2]] ⇒ "none"
+
+# In front of a call in the last place, also of a local function. That it stays a loop is tested by long.tes.
+count(n: I64, found: I64) → I64 ←
+  guard n > 0 else found
+  next ← n - 1
+  guard next // 2 × 2 = next else count(next, found)
+  count(next, found + 1)
+
+test "in front of a call"
+  go(n: I64) → I64 ←
+    guard n < 300 else n
+    go(n + 1)
+  assert count(300, 0) = 150 ∧ go(0) = 300
+
+# It is no reserved word.
+guard(guard: I64) → I64 ←
+  guard ← guard + 1
+  guard guard > 0 else guard - 1
+  guard (guard + 1) > 2 ∧ [guard][0] ≠ 7 else -guard
+  guard -guard < -2 else 50
+  guard
+
+# Nor are these.
+less(return: I64) → I64 ← return -1
+continue ← 7
+firstAbove(ns: Array I64) → I64 ←
+  for n in ns
+    guard n < 3 else continue
+  0
+
+test "values called return and continue"
+  assert less(3) = 2 ∧ firstAbove([1, 4]) = 7 ∧ firstAbove([1]) = 0
+
+test "a function and a value called guard"
+  assert guard(-5) = -5 ∧ guard(0) = -1 ∧ guard(6) = -7 ∧ guard(1) = 50 ∧ guard(2) = 3
+  guards ← map([1], guard ↦
+    guard - 1)
+  assert guards = [0]

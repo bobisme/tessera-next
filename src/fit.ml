@@ -196,7 +196,8 @@ let into_kinds env pos want (value : T.expr) =
       in
       { T.e = T.Match (value, List.mapi arm some); ty = want; pos }
 
-(* The same for the error of a Result; and whether anything had to be done. `hand_on`: what becomes of both cases. *)
+(* The same for the error of a Result; and whether anything had to be done. `hand_on`: ends the function with a new error, and what
+   was in an Ok is the value. *)
 let result_into_kinds ?hand_on env pos good bad (value : T.expr) =
   let from = match look value.ty with Con ("Result", [ _; from ]) -> from | _ -> mismatch pos (result good bad) value.ty in
   if is_unknown from || look from = look bad then (
@@ -210,5 +211,5 @@ let result_into_kinds ?hand_on env pos good bad (value : T.expr) =
     let all = result good bad in
     let failed = { T.e = T.Case (1, [ into_kinds env pos bad (local error from) ]); ty = all; pos } in
     let ok = match hand_on with Some _ -> local own good | None -> { T.e = T.Case (0, [ local own good ]); ty = all; pos } in
-    let failed = match hand_on with Some _ -> { T.e = T.Try failed; ty = good; pos } | None -> failed in
+    let failed = match hand_on with Some hand_on -> hand_on failed | None -> failed in
     ({ T.e = T.Match (value, [ arm 0 own good ok; arm 1 error from failed ]); ty = (if hand_on = None then all else good); pos }, true)

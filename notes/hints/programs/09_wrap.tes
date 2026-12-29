@@ -59,7 +59,7 @@ paragraph(text: String, width: I64) → Array String
 
 parseWidth(word: String) → Result I64 String ←
   n ← mapErr(I64.parse(trim(word)), _ ↦ "the first line has to be a width")?
-  okIf(n ≥ narrowest, f"{n} is too narrow")?
+  guard n ≥ narrowest else Err(f"{n} is too narrow")
   Ok(n)
 
 main(input: String) → String ←

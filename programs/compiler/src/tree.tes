@@ -105,6 +105,7 @@ ofExpr(e: Expr) → Node ←
         node("arm", [ofPattern(arm.pattern), ..guard, ofExpr(arm.body)]))])
     Let(b, body) → ("let", [ofBinding(b), ofExpr(body)])
     Line(line, body) → of("line", [line, body])
+    Guard(test, other, rest) → of("guard", [test, other, rest])
     For(target, list, body) → ("for", [ofPattern(target), ofExpr(list), ofExpr(body)])
     Arithmetic(sign, a, b) → of(operation(sign), [a, b])
     Compare(first, others) → ("compare", [ofExpr(first), ..map(others, ((sign, value)) ↦ node(order(sign), [ofExpr(value)]))])

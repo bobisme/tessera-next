@@ -66,7 +66,7 @@ more(n: I64) → (it: I64)
   ensures it > n
   ← n + 1
 -- requires ¬isEmpty(scores) >> requires length(scores) < 9
-average stops for 1 of 60 inputs that its requires allows, as in average([]): in the library, line 192: division by zero
+average stops for 1 of 60 inputs that its requires allows, as in average([]): in the library, line 188: division by zero
 promises of average, more tried with 58 to 59 inputs, 0 broken
 
 == inputs that have to fit together

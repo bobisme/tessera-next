@@ -1,0 +1,47 @@
+== a guard in a for ends only the round
+src/expressions.ml
+--   let value = if env.rounds then { value with e = T.Case (1, [ value ]); ty = result unit value.ty } else value in
+++   let value = if env.rounds then { value with e = T.Case (0, [ value ]); ty = result unit value.ty } else value in
+
+== a lambda in a for with a guard belongs to its rounds
+src/expressions.ml
+--  returns = Some result; rounds = false; outside
+++  returns = Some result; outside
+
+== a ? beside a guard in a for gives the error without its Err
+src/expressions.ml
+--     let failed own = leave env want { T.e = T.Case (1, [ own ]); ty = returns_of env; pos } in
+++     let failed own = leave env want { T.e = T.Case (0, [ own ]); ty = returns_of env; pos } in
+
+== a guard that is not in the last place goes on
+src/typed.ml
+--   | Let (p, a, b) -> { e with e = Let (p, a, body_of b) }
+++   | Let (p, a, b) -> { e with e = Let (p, body_of a, body_of b) }
+
+== the evaluator does not end a function at a guard
+src/eval.ml
+--   | Try _ | Return _ -> true
+++   | Return _ -> false
+++   | Try _ -> true
+
+== the names of a guard are not there below it
+src/expressions.ml
+--       let rest = expr (bind env names) want rest in
+++       let rest = expr (if is_unknown unit then bind env names else env) want rest in
+
+== what is bound again behind the else counts as forgotten
+src/expressions.ml
+--       bound_again := before;
+--       let rest
+++       ignore before;
+++       let rest
+
+== a function called guard is taken for a guard
+src/parser.ml
+--   | SIGN ("(" | "[") -> not behind.glued
+++   | SIGN ("(" | "[") -> true
+
+== guard - 1 is taken for a guard
+src/parser.ml
+--   | SIGN "-" -> (not behind.glued) && p.tokens
+++   | SIGN "-" -> (not behind.glued) || p.tokens

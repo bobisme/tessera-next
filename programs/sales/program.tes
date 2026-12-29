@@ -31,7 +31,7 @@ hasCents(amount: F64) → Bool ← amount × 100 = F64.from(round(amount × 100)
 parseTable(text: String) → Result (Array Order) String ←
   # Without this column every order would look as if nobody had sent it back.
   columns ← getOr(first(lines(text)), "")
-  okIf(contains(columns, "returned"), "there is no column returned")?
+  guard contains(columns, "returned") else Err("there is no column returned")
   mapErr((Array Order).fromCsv(text), why ↦ f"{why}")
 
 isMonth(text: String) → Bool ← isOk(Date.parse(f"{text}-01"))

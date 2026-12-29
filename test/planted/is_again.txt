@@ -1,0 +1,45 @@
+== behind is every name may come again
+src/expressions.ml
+--       let free = asked_again value in
+--       let value = expr env (fresh ()) value in
+--       let wanted, names
+++       let free = asked_again value @ List.map fst env.locals in
+++       let value = expr env (fresh ()) value in
+++       let wanted, names
+
+== a name that comes again is the same as the old one
+src/patterns.ml
+--       let own = rename name in
+--       Unused.note
+++       let own = if List.mem name free && List.mem_assoc name env.locals then fst (List.assoc name env.locals) else rename name in
+++       Unused.note
+
+== behind the else a name that came again is the new one
+src/expressions.ml
+--       let no = after env (if open_ then Some yes else None) want no in
+++       let no = after (bind env names) (if open_ then Some yes else None) want no in
+
+== the value behind the else of a guard knows the names of its condition
+src/expressions.ml
+--       let other = given_back env returns other in
+++       let other = given_back (bind env names) returns other in
+
+== of two names behind ∧ the first one counts
+src/expressions.ml
+--       (make e bool (T.If (a, b, { b with T.e = T.Bool false })), names @ before)
+++       (make e bool (T.If (a, b, { b with T.e = T.Bool false })), before @ names)
+
+== the rest of an array has a length also where the pattern does not fit
+src/proven.ml
+--   | Op ("rest", [ xs; behind ]) -> raw t "max" [ number t 0; minus t (length t xs) behind ]
+++   | Op ("rest", [ xs; behind ]) -> minus t (length t xs) behind
+
+== return - 1 is no value called return
+src/parser.ml
+--   | LOWER "return" when is_before_value p "return" && (next p).token <> SIGN "-" ->
+++   | LOWER "return" when is_before_value p "return" ->
+
+== a guard with () skips only a round, says nobody
+src/expressions.ml
+--   if skips then error
+++   if skips && false then error

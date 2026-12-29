@@ -71,11 +71,10 @@ number(line: Line, start: I64) → Result (Token, I64) Mistake ←
 
 ## The place behind e-12, or the same place if there is no exponent.
 exponent(line: Line, i: I64) → Result I64 Mistake ←
-  if peek(line, i) ≠ 'e' ∧ peek(line, i) ≠ 'E' then Ok(i)
-  else
-    digits ← if peek(line, i + 1) = '-' ∨ peek(line, i + 1) = '+' then i + 2 else i + 1
-    if isDigit(peek(line, digits)) then Ok(skip(line, digits, isInNumber))
-    else Err(mistake(line, digits, "expected the digits of an exponent"))
+  guard peek(line, i) = 'e' ∨ peek(line, i) = 'E' else Ok(i)
+  digits ← if peek(line, i + 1) = '-' ∨ peek(line, i + 1) = '+' then i + 2 else i + 1
+  guard isDigit(peek(line, digits)) else Err(mistake(line, digits, "expected the digits of an exponent"))
+  Ok(skip(line, digits, isInNumber))
 
 ## The character that stands for this one behind a backslash.
 escape(line: Line, i: I64) → Result Rune Mistake ←
@@ -91,12 +90,12 @@ escape(line: Line, i: I64) → Result Rune Mistake ←
 
 character(line: Line, start: I64) → Result (Token, I64) Mistake ←
   none ← mistake(line, start, "a character stands between two ', as in 'a'; a text between \"")
-  okIf(start + 1 < length(line.source), none)?
+  guard start + 1 < length(line.source) else Err(none)
   (value, end) ← match peek(line, start + 1)
     '\\' → (escape(line, start + 2)?, start + 3)
     '\n' → Err(none)?
     other → (other, start + 2)
-  okIf(peek(line, end) = '\'', none)?
+  guard peek(line, end) = '\'' else Err(none)
   Ok((Character(value), end + 1))
 
 notClosed(line: Line, start: I64) → Mistake ← mistake(line, start, "this text has no closing \"")

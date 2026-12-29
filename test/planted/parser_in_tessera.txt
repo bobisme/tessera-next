@@ -10,8 +10,8 @@ programs/compiler/src/parser.tes
 
 == the parser in Tessera does not see that a bracket ends a block
 programs/compiler/src/parser.tes
---     if raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 ∨ endsBlocks(p) then linesAt(p, column, read, [..found, item])
-++     if raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 then linesAt(p, column, read, [..found, item])
+--   guard raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 ∨ endsBlocks(p) else
+++   guard raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 else
 
 == the parser in Tessera takes 1..<9 for 1..=9
 programs/compiler/src/parser.tes
@@ -25,8 +25,8 @@ src/parser.ml
 
 == the parser in Tessera takes an else that stands further left than its if
 programs/compiler/src/parser.tes
---   if raw(p).token = Word("else") ∧ (¬isHidden(p) ∨ place(p).column = p.indent) then
-++   if raw(p).token = Word("else") then
+--   guard raw(p).token = Word("else") ∧ (¬isHidden(p) ∨ place(p).column = p.indent) else
+++   guard raw(p).token = Word("else") else
 
 == a case with the name of its type is taken for a type
 src/parser.ml

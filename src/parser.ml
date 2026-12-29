@@ -13,6 +13,7 @@ type parser = {
   mutable from : int; (* the token that starts the present line of a block is visible all the same *)
   mutable inside : bool; (* of a bracket, however many blocks further in *)
   mutable results : (string * pos * typ) list option; (* the names in the type of a result, while it is read *)
+  mutable guards : int; (* so many lines began with one so far *)
   mutable arrow : int; (* the token ← of the last function *)
   library : bool;
   modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
@@ -279,6 +280,54 @@ let is_binding p =
 
 let make pos e = { e; pos }
 
+(* This name, and another value right behind it on the same line? *)
+let is_before_value p word =
+  (match peek p with LOWER name -> String.equal name word | _ -> false)
+  &&
+  let behind = next p in
+  (not behind.first)
+  &&
+  match behind.token with
+  | INT _ | FLOAT _ | TEXT _ | RUNE _ | FORMAT _ | LOWER _ | UPPER _ | WORD ("true" | "false" | "if" | "match") | SIGN ("¬" | "⟨") -> true
+  | SIGN ("(" | "[") -> not behind.glued
+  | SIGN "-" -> (not behind.glued) && p.tokens.(min (p.i + 2) (Array.length p.tokens - 1)).glued
+  | WORD "not" -> p.tokens.(min (p.i + 2) (Array.length p.tokens - 1)).token <> WORD "in"
+  | _ -> false
+
+(* Does a guard begin here, as in guard n > 0 else None? It is no reserved word. A line that begins with a value or a function of this name goes
+   on with a sign, or right behind the name: guard ← n, guard(n), guard - 1. So what counts is that another value begins. *)
+let is_guard p = is_before_value p "guard"
+
+let no_return = "there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None"
+
+(* Tokens as text again, for messages: with the spaces of the program, but on one line and with the main spelling of each sign. *)
+let rec written tokens =
+  let is signs lexeme = match lexeme.token with SIGN sign -> List.mem sign signs | _ -> false in
+  let one = function
+    | FORMAT parts ->
+        let part = function
+          | PLetters text ->
+              let text = quoted text in
+              let double text c = String.concat (String.make 2 c) (String.split_on_char c text) in
+              double (double (String.sub text 1 (String.length text - 2)) '{') '}'
+          | PCode tokens -> "{" ^ written (Array.to_list tokens) ^ "}"
+        in
+        "f\"" ^ String.concat "" (List.map part parts) ^ "\""
+    | END -> ""
+    | token -> describe token
+  in
+  let rec go = function
+    | a :: (b :: _ as rest) ->
+        let close = b.glued || b.token = END || (b.first && (is [ "("; "["; "⟨" ] a || is [ ")"; "]"; "⟩" ] b)) in
+        one a.token ^ (if close then "" else " ") ^ go rest
+    | [ last ] -> one last.token
+    | [] -> ""
+  in
+  go tokens
+
+(* What to write in place of each okIf(condition, error), which the library had before there was a guard. *)
+let ok_ifs : (pos, string) Hashtbl.t = Hashtbl.create 1
+
 (* At (Array Sale).fromJson? Only for these names: in (Cents(3) + tax).cents a value stands in the brackets. *)
 let at_member p =
   is p "("
@@ -423,6 +472,7 @@ and postfix p value =
   let next = raw p in
   let at = next.at in
   match peek p with
+  | SIGN "(" when next.glued && (match value.e with Name "okIf" -> true | _ -> false) -> postfix p (make value.pos (Call (value, old_guard p value.pos)))
   | SIGN "(" when next.glued -> postfix p (make value.pos (Call (value, brackets p ")" (fun () -> expr p))))
   | SIGN "[" when next.glued -> (
       match brackets p "]" (fun () -> expr p) with
@@ -442,9 +492,21 @@ and postfix p value =
   | SIGN "?" -> advance p; postfix p (make at (Try value))
   | _ -> value
 
+and old_guard p at =
+  let argument () =
+    let from = p.i in
+    let value = expr p in
+    (value, written (Array.to_list (Array.sub p.tokens from (p.i - from))))
+  in
+  let found = brackets p ")" argument in
+  (match found with [ (_, test); (_, bad) ] -> Hashtbl.replace ok_ifs at (Printf.sprintf "guard %s else Err(%s)" test bad) | _ -> ());
+  List.map fst found
+
 and atom p =
   let at = pos p in
   match peek p with
+  (* With a minus it may be a value of this name, minus something: if there is none, calls.ml says the same. *)
+  | LOWER "return" when is_before_value p "return" && (next p).token <> SIGN "-" -> error at "%s" no_return
   | INT _ -> make at (Int (integer p))
   | FLOAT x -> advance p; make at (Float x)
   | TEXT text -> advance p; make at (Text text)
@@ -522,12 +584,15 @@ and choice p =
   let test = expr p in
   expect_word p "then";
   let yes = block p in
-  (* An else may stand right below its if. *)
+  match otherwise p with Some no -> make at (If (test, yes, no)) | None -> error (raw p).at "this if has no else"
+
+(* An else may stand right below its if or guard. *)
+and otherwise p =
   let next = raw p in
   if next.token = WORD "else" && ((not (hidden p next)) || next.at.col = p.indent) then (
     advance p;
-    make at (If (test, yes, block p)))
-  else error next.at "this if has no else"
+    Some (block p))
+  else None
 
 and cases p =
   let at = pos p in
@@ -548,30 +613,47 @@ and block p =
     let at = pos p in
     let rec line () =
       let at = pos p in
-      if is_word p "for" then (
+      if is_guard p then (
+        advance p;
+        p.guards <- p.guards + 1;
+        let test = expr p in
+        match otherwise p with
+        | Some other -> `Guard (at, test, other)
+        | None when peek p <> END -> fail p "else, as in 'guard n > 0 else None', or 'guard x is Some(n) else None' to take a value out"
+        | None -> error at "this guard has no else; behind that stands what the function gives if the condition is false, as in guard n > 0 else None")
+      else if is_word p "for" then (
         advance p;
         let target = pattern p in
         expect_word p "in";
         let list = within p max_int p.i (fun () -> expr p) in
         if not (starts_below p) then error (pos p) "expected the lines of this for below it, further in";
+        let guards = p.guards in
         let lines = lines_of p line in
         (match List.nth lines (List.length lines - 1) with
         | `Bind (b : binding) -> error b.target.ppos "nobody can use this name, since each round of the for ends here; to add up use fold or sum"
-        | `Value _ | `For _ -> ());
-        `For (make at (For (target, list, build (lines @ [ `Value (make at Unit) ])))))
+        | `Value _ | `For _ | `Guard _ -> ());
+        `For (make at (For (target, list, build (lines @ [ `Value (make at Unit) ]), p.guards > guards))))
       else if is_binding p then `Bind (binding p)
-      else `Value (expr p)
+      else
+        let value = expr p in
+        (match value.e with
+        | Call ({ e = Name "guard"; pos }, _) when is_word p "else" -> error pos "write a space behind guard: guard … else …"
+        | _ -> ());
+        `Value value
     and build = function
       | [ `Value value ] -> value
       | [ `For { pos; _ } ] -> error pos "a for has no value; below it stands what this block gives, such as Ok(())"
+      | [ `Guard (at, _, _) ] -> error at "behind a guard the function goes on, so more lines stand below it; in the last line write if … then … else …"
       | [ `Bind { target = { p = PName name; _ }; value; _ } ] ->
           error value.pos "a block ends with its value, not with a binding; behind it %s is forgotten. To go on with a new value, write %s ← if … then … else …" name name
       | [ `Bind { value; _ } ] -> error value.pos "a block ends with its value, not with a binding"
       | `Bind b :: rest -> make b.target.ppos (Let (b, build rest))
+      | `Guard (at, test, other) :: rest -> make at (Guard (test, other, build rest))
       | (`Value value | `For value) :: rest -> make value.pos (Line (value, build rest))
       | [] -> error at "expected a value"
     in
     build (lines_of p line)
+  else if is_guard p then error (pos p) "a guard stands on a line of its own, with the lines that need it below"
   else expr p
 
 and binding p =
@@ -682,31 +764,6 @@ let rec commas p read =
   let one = read () in
   if accept p "," then one :: commas p read else [ one ]
 
-(* Tokens as text again, for messages: with the spaces of the program, but on one line and with the main spelling of each sign. *)
-let rec written tokens =
-  let is signs lexeme = match lexeme.token with SIGN sign -> List.mem sign signs | _ -> false in
-  let one = function
-    | FORMAT parts ->
-        let part = function
-          | PLetters text ->
-              let text = quoted text in
-              let double text c = String.concat (String.make 2 c) (String.split_on_char c text) in
-              double (double (String.sub text 1 (String.length text - 2)) '{') '}'
-          | PCode tokens -> "{" ^ written (Array.to_list tokens) ^ "}"
-        in
-        "f\"" ^ String.concat "" (List.map part parts) ^ "\""
-    | END -> ""
-    | token -> describe token
-  in
-  let rec go = function
-    | a :: (b :: _ as rest) ->
-        let close = b.glued || b.token = END || (b.first && (is [ "("; "["; "⟨" ] a || is [ ")"; "]"; "⟩" ] b)) in
-        one a.token ^ (if close then "" else " ") ^ go rest
-    | [ last ] -> one last.token
-    | [] -> ""
-  in
-  go tokens
-
 (* What stands between the signature and the ←, in any order. `results`: the names in the type of the result. *)
 let clauses p results =
   let group () =
@@ -810,6 +867,7 @@ let statement p =
   if is_word p "assert" then (
     advance p;
     Assert (expr p, at))
+  else if is_guard p then error at "a guard ends the function around it, and a test is none; write assert"
   else if is_binding p then Bind (binding p)
   else fail p "assert or a binding"
 
@@ -1000,7 +1058,7 @@ let used_modules tokens =
 (* Each definition with its tokens; of a function only those in front of the ←. *)
 let parts ?(library = false) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; arrow = 0; library; modules = (if library then modules else used_modules tokens) } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; modules = (if library then modules else used_modules tokens) } in
   (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
   let rec go (owner : [ `Type of (string * string list) * int | `Second of string | `None ]) found =
     let { token; at; _ } = raw p in

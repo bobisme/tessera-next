@@ -28,7 +28,7 @@ pay(bank: Bank, from: String, to: String, cents: I64) → Result Bank Refusal
   validates contains(bank.accounts, from) else NoAccount(from)
   validates contains(bank.accounts, to) else NoAccount(to)
   ←
-  okIf(cents ≤ balance(bank, from), TooLittle(from, balance(bank, from)))?
+  guard cents ≤ balance(bank, from) else Err(TooLittle(from, balance(bank, from)))
   Ok(deposit(withdraw(bank, from, cents), to, cents))
 
 ## Half a cent goes to the customer.
@@ -48,7 +48,7 @@ run(bank: Bank, line: String) → Result Bank Refusal ←
     ["pay", from, to, amount] → pay(bank, from, to, parseCents(amount)?)
     ["interest", word] →
       percent ← parseCents(word)?
-      okIf(0 ≤ percent ≤ 100, BadAmount(percent))?
+      guard 0 ≤ percent ≤ 100 else Err(BadAmount(percent))
       Ok(addInterest(bank, percent))
     _ → Err(BadLine)
 

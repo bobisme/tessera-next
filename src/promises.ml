@@ -108,7 +108,7 @@ let rec value t locals (e : expr) =
         | "String.byteLength", [ S s ], _ -> N (Int64.of_int (String.length s))
         | _, values, Some body -> value t (opened f values) (whole f body)
         | _ -> Open)
-    | Join _ | Show _ | Global _ | Index _ | Call _ | Lambda _ | Itself _ | Match _ | Try _ | Is _ -> Open
+    | Join _ | Show _ | Global _ | Index _ | Call _ | Lambda _ | Itself _ | Match _ | Try _ | Return _ | Is _ -> Open
 
 and opened f values = List.fold_left2 (fun locals (pattern, _) value -> names locals pattern value) [] f.params values
 

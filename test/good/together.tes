@@ -38,7 +38,7 @@ test size
 each(notes: Array Note) → Result Unit String ←
   least(level: Level, left: I64) → Bool ← left = 0 ∨ level ≥ Low ∧ least(level, left - 1)
   for note in notes
-    okIf(least(note.level, 3) ∧ note.level is not Low, f"{note.level}: {note.text}")?
+    guard least(note.level, 3) ∧ note.level is not Low else Err(f"{note.level}: {note.text}")
   Ok(())
 
 test each

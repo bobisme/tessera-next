@@ -65,10 +65,15 @@ src/proven.ml
 --       or_ t (not_ t (is_about t promise result)) (term t env promise.holds.test)
 ++       term t env promise.holds.test
 
-== a hint although it was said in an okIf
+== what a guard gives in the middle of a function is not among its results
 src/proven.ml
---     | Op ("call .okIf", [ test; _ ]) -> test
-++     | Op ("call okIf", [ test; _ ]) -> test
+--       let result = if may_return || (may_hand_on && not is_good) then fresh_term t else result in
+++       let result = if (may_return && t.steps < 0) || (may_hand_on && not is_good) then fresh_term t else result in
+
+== behind a value with a guard in it, its condition is not known
+src/proven.ml
+--       | Return value -> { (go env facts value) with never = true }
+++       | Return value -> go env facts value
 
 == nothing is known behind a call that has checked it
 src/proven.ml
@@ -93,8 +98,8 @@ src/proven.ml
 
 == an Err that a ? has handed on is what stands at the end
 src/proven.ml
---       let result = if may_hand_on && not is_good then fresh_term t else result in
-++       let result = if may_hand_on && not is_good && false then fresh_term t else result in
+--       let result = if may_return || (may_hand_on && not is_good) then fresh_term t else result in
+++       let result = if may_return || (may_hand_on && not is_good && false) then fresh_term t else result in
 
 == a file that git does not know has only older hints
 src/hints.ml

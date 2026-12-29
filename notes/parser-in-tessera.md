@@ -74,8 +74,8 @@ have such a `q`.
 - **`Ok((⟨shape: Or(left, right), at⟩, p))`** stands there about 60 times, where OCaml has `make at (Or (left, right))`. A function for it would need another
   one for each of the three types.
 - **`if accept p "," then`** becomes two lines, `(more, p) ← accept(p, ",")` and the `if`.
-- **An early end.** A check in the middle, `if bad then error …;` in OCaml, puts the rest of the function into an `else`. `okIf(good, mistake)?` avoids that, but
-  makes the text of the message each time, also when all is well. In code that runs for each token I did not use it.
+- **An early end.** A check in the middle, `if bad then error …;` in OCaml, put the rest of the function into an `else`. Since bn-2gt there is
+  `guard good else mistake`. 32 places in `src/` use it, for as many instructions as before.
 - `⟨shape: In(left, all), at⟩` needs `found: Expr ←`, although only `Expr` can hold an `In`: the compiler looks at the names of the fields, not at what is in them.
 - Tokens and expressions both want `Int`, `Text`, `Format`. The tree has `Whole`, `Quote`, `Filled` instead, which nobody would choose.
 
@@ -87,4 +87,4 @@ anywhere: each function says that it can fail.
 1. What to write where something cannot happen. I gave a message that nobody will ever see. Since bn-19l there is `impossible("why")`.
 2. That `..` in a pattern needs a name or `_`. The message, "expected a pattern, found ]", does not say it either.
 3. That a name bound again inside of a block has its old value behind it. The compiler refuses to use it there since bn-2kj; the guide does not say so.
-4. That the values handed to `okIf` and `okOr` are worked out in any case.
+4. That the values handed to `okOr` are worked out in any case.

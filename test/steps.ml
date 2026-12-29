@@ -57,7 +57,7 @@ let of_text ?(limit = max_int) text =
   let world = world () in
   let given = ref [] and returns = ref None and last = ref "" in
   let env () =
-    { Scope.world; in_library = false; locals = []; tparams = []; given = !given; outside = []; around = ""; returns = None; later = ref []; expr = (fun _ _ _ -> assert false) }
+    { Scope.world; in_library = false; locals = []; tparams = []; given = !given; outside = []; around = ""; returns = None; rounds = false; later = ref []; expr = (fun _ _ _ -> assert false) }
   in
   let types = ref [||] and names = Scope.local_count in
   names := 0;
@@ -135,7 +135,7 @@ let of_text ?(limit = max_int) text =
         answer (fun () ->
             match all three with
             | [ good; bad; ty ] ->
-                let hand_on = if how = "handOn" then Some () else None in
+                let hand_on = if how = "handOn" then Some (fun failed -> { failed with T.e = T.Try failed; ty = good }) else None in
                 let found, changed = Fit.result_into_kinds ?hand_on (env ()) at good bad (value ty) in
                 Printf.sprintf "%b %s" changed (shown_value found)
             | _ -> failwith "three types")

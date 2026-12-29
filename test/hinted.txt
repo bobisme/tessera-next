@@ -20,7 +20,7 @@ f(xs: Array I64) → F64 ← match xs
   [] → 0.0
   _ → average(xs)
 g(xs: Array I64) → Result F64 String ←
-  okIf(¬isEmpty(xs), "empty")?
+  guard ¬isEmpty(xs) else Err("empty")
   Ok(average(xs))
 h(xs: Array I64) → F64
   requires length(xs) ≥ 2
@@ -242,6 +242,83 @@ f(n: I64) → Result (good: I64) (bad: I64)
   x ← (if n > 3 then Ok(n) else Err(n))?
   Ok(x)
 -- 5:11: needs requires n ≥ 1
+
+== the rest of an array says nothing where the pattern does not fit
+need(xs: Array I64) → I64
+  requires ¬isEmpty(xs)
+  ← length(xs)
+a(zs: Array I64) → Result (good: I64) String
+  ensures need(zs) + good ≥ -10
+  ← if zs is [_, ..rest] then Ok(count(rest, x ↦ x > 0)) else Ok(0)
+b(zs: Array I64) → I64 ← if zs is [_, ..rest] ∧ count(rest, x ↦ x > 0) > 1 then 1 else need(zs)
+c(zs: Array I64) → I64 ←
+  guard zs is [_, _, ..zs] ∧ ¬isEmpty(zs) else 0
+  need(drop([1, ..zs], 1))
+d(zs: Array I64) → I64 ← match zs
+  [_, ..rest] if length(zs) > 1 → need(rest)
+  _ → 0
+-- 5:11: need requires ¬isEmpty(xs)
+-- 7:88: need requires ¬isEmpty(xs)
+
+== a name that comes again behind is: what was known about the old value says nothing about the new one
+average(xs: Array I64) → F64
+  requires ¬isEmpty(xs)
+  ← sum(xs) ÷ length(xs)
+half(n: I64) → I64
+  requires n > 0
+  ← n // 2
+a(xs: Array (Array I64)) → F64 ←
+  guard length(xs) > 0 ∧ xs is [xs, .._] else 0.0
+  average(xs)
+b(n: (I64, I64)) → I64 ← if n.0 > 0 ∧ n is (n, _) then half(n) else 0
+c(xs: Option (Array I64)) → F64 ←
+  guard xs is Some(xs) ∧ ¬isEmpty(xs) else 0.0
+  average(xs)
+d(xs: Array (Array I64)) → F64 ←
+  out ← if xs is [xs, .._] ∧ ¬isEmpty(xs) then average(xs) else 0.0
+  out + F64.from(length(xs[0])) + (if xs is [xs, .._] then average(xs) else 0.0)
+e(xs: Array (Array I64)) → F64 ←
+  guard ¬(xs is [xs, .._] ∧ isEmpty(xs)) else 0.0
+  average(map(xs, x ↦ length(x)))
+f(n: Array I64) → I64 ← if n ≠ [] ∧ n is [n, .._] ∧ [n] ≠ [] then half(n) else 0
+-- 9:3: average requires ¬isEmpty(xs)
+-- 16:60: average requires ¬isEmpty(xs)
+-- 19:3: average requires ¬isEmpty(xs)
+-- 20:67: half requires n > 0
+
+== a guard: what is known behind it, in the middle of a value and in a for
+average(xs: Array I64) → F64
+  requires ¬isEmpty(xs)
+  ← sum(xs) ÷ length(xs)
+a(xs: Array I64) → F64 ←
+  guard length(xs) > 1 else 0.0
+  average(drop(xs, 1))
+b(xs: Array I64) → F64 ←
+  n ←
+    guard ¬isEmpty(xs) else 0.0
+    length(xs)
+  average(xs) + F64.from(n)
+c(rows: Array (Array I64)) → F64 ←
+  for row in rows
+    guard ¬isEmpty(row) else average(row)
+    guard average(row) > 0.0 else 1.0
+  0.0
+d(found: Option (Array I64)) → F64 ←
+  guard found is Some(xs) ∧ ¬isEmpty(xs) else 0.0
+  average(xs)
+e(xs: Array I64) → F64 ←
+  guard ¬isEmpty(xs) else 0.0
+  average(drop(xs, 1))
+f(xs: Array I64) → (all: Array I64)
+  ensures average(all) > 0.0
+  ←
+  n ←
+    guard length(xs) > 3 else xs
+    1
+  [n]
+-- 14:30: average requires ¬isEmpty(xs)
+-- 22:3: average requires ¬isEmpty(xs)
+-- 24:11: average requires ¬isEmpty(xs)
 
 == scan keeps the length
 f(xs: Array I64) → Array (I64, I64) ← zip(xs, scan(xs, 0, (a, b) ↦ a + b))

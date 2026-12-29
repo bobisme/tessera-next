@@ -1,6 +1,6 @@
 """How long does it take to change a line and run all tests? python3 bench/edits.py [ROUNDS]
 
-Works on a copy, without dune's cache. An edit in a test file, in files.ml, unchanged.ml, places.ml or compare.ml does not run the random programs, since they do not use it.
+Works on a copy, without dune's cache. An edit in a test file, in files.ml, hints.ml, proven.ml, tried.ml, unchanged.ml, places.ml or compare.ml does not run the random programs, since they do not use it.
 """
 
 import os
@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as folder:
             line = f'\nlet edit_{n} = "{path} {n}"\n' if path.endswith(".ml") else f"\nedit{n}(x: I64) → I64 ← x + {n}\n"
             with open(f"{copy}/{path}", "w") as f:
                 f.write(text + line)
-            found[path].append(tests(copy, all_of_them=not path.startswith(("test/", "src/files.ml", "src/unchanged.ml", "src/places.ml", "src/compare.ml"))))
+            found[path].append(tests(copy, all_of_them=not path.startswith(("test/", "src/files.ml", "src/hints.ml", "src/proven.ml", "src/tried.ml", "src/unchanged.ml", "src/places.ml", "src/compare.ml"))))
     for path, runs in found.items():
         print(f"{path:20} {statistics.median(w for w, _ in runs):.2f} s, {statistics.median(c for _, c in runs):.1f} s of CPU")
     walls = [w for runs in found.values() for w, _ in runs]

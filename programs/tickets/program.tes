@@ -49,8 +49,8 @@ readFlags(args: Array String, found: Flags) → Result Flags String ←
       readFlags(rest, ⟨..found, least⟩)
     [flag] if flag ∈ ["--today", "--least", "--label"] → Err(f"{flag} needs a value")
     [word, ..rest] →
-      okIf(¬startsWith(word, "-"), f"unknown option {word}")?
-      okIf(isNone(found.path), f"only one file can be read, not also {word}")?
+      guard ¬startsWith(word, "-") else Err(f"unknown option {word}")
+      guard isNone(found.path) else Err(f"only one file can be read, not also {word}")
       readFlags(rest, ⟨..found, path: Some(word)⟩)
 
 readRequest(args: Array String) → Result Request String ←

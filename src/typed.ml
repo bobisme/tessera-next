@@ -33,6 +33,7 @@ and desc =
   | Negative of expr
   | ToFloat of expr
   | Try of expr
+  | Return of expr (* the function or lambda around it ends with this value; its type is the one that is wanted at this place *)
 
 and item = One of expr | Spread of expr
 and arm = { pattern : pattern; guard : expr option; body : expr; at : Syntax.pos (* of the pattern *) }
@@ -74,12 +75,22 @@ type func = {
 let whole f body =
   List.fold_right (fun (test, bad) rest -> { rest with e = If (test, rest, bad) }) f.validates body
 
+(* A body. In the last place the function ends anyway, so a Return there is its value: a guard costs no more than an `if`, and a call below it is
+   still in the last place. *)
+let rec body_of e =
+  match e.e with
+  | Return value -> body_of value
+  | Let (p, a, b) -> { e with e = Let (p, a, body_of b) }
+  | If (a, b, c) -> { e with e = If (a, body_of b, body_of c) }
+  | Match (a, arms) -> { e with e = Match (a, List.map (fun (arm : arm) -> { arm with body = body_of arm.body }) arms) }
+  | _ -> e
+
 (* What stands directly in an expression. *)
 let children e =
   match e.e with
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _ -> []
   | Join all | Case (_, all) | Product all -> all
-  | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Is (a, _) -> [ a ]
+  | Show a | Part (a, _) | Lambda (_, a) | Itself (_, a) | Negative a | ToFloat a | Try a | Return a | Is (a, _) -> [ a ]
   | Array items -> List.map (function One a | Spread a -> a) items
   | Index (a, b) | Let (_, a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> [ a; b ]
   | Call (f, all) -> f :: all

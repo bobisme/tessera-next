@@ -164,21 +164,18 @@ pub intoKinds(scope: Scope, state: State, at: Place, want: Type, value: Value) �
 pub resultIntoKinds(scope: Scope, state: State, at: Place, good: Type, bad: Type, value: Value, handOn: Bool) → Result ((Value, Bool), State) Mistake ←
   store ← state.store
   all ← result(good, bad)
-  from ← match look(store, value.ty)
-    Con("Result", [_, from]) → from
-    _ → Err(mismatch(scope, store, at, all, value.ty))?
-  if isUnknown(store, from) ∨ look(store, from) = look(store, bad) then
+  guard look(store, value.ty) is Con("Result", [_, from]) else Err(mismatch(scope, store, at, all, value.ty))
+  guard ¬isUnknown(store, from) ∧ look(store, from) ≠ look(store, bad) else
     Ok(((value, false), ⟨..state, store: expect(scope, store, at, all, value.ty)?⟩))
-  else
-    state ← ⟨..state, store: expect(scope, store, at, result(good, from), value.ty)?⟩
-    (own, state) ← rename(state, "value")
-    (error, state) ← rename(state, "error")
-    (inner, state) ← intoKinds(scope, state, at, bad, ⟨shape: Local(error), ty: from, at⟩)?
-    failed: Value ← ⟨shape: Case(1, inner), ty: all, at⟩
-    found: Value ← ⟨shape: Local(own), ty: good, at⟩
-    (ok, failed) ← if handOn then (found, ⟨shape: Try(failed), ty: good, at⟩) else (⟨shape: Case(0, found), ty: all, at⟩, failed)
-    arms ← [⟨tag: 0, name: own, ty: good, body: ok⟩, ⟨tag: 1, name: error, ty: from, body: failed⟩]
-    Ok(((⟨shape: Match(value, arms), ty: if handOn then good else all, at⟩, true), state))
+  state ← ⟨..state, store: expect(scope, store, at, result(good, from), value.ty)?⟩
+  (own, state) ← rename(state, "value")
+  (error, state) ← rename(state, "error")
+  (inner, state) ← intoKinds(scope, state, at, bad, ⟨shape: Local(error), ty: from, at⟩)?
+  failed: Value ← ⟨shape: Case(1, inner), ty: all, at⟩
+  found: Value ← ⟨shape: Local(own), ty: good, at⟩
+  (ok, failed) ← if handOn then (found, ⟨shape: Try(failed), ty: good, at⟩) else (⟨shape: Case(0, found), ty: all, at⟩, failed)
+  arms ← [⟨tag: 0, name: own, ty: good, body: ok⟩, ⟨tag: 1, name: error, ty: from, body: failed⟩]
+  Ok(((⟨shape: Match(value, arms), ty: if handOn then good else all, at⟩, true), state))
 
 # ---------------------------------------------------------------- tests
 

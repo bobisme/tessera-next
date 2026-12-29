@@ -127,6 +127,7 @@ let bare expressions patterns =
     | Negative a -> Negative (go a)
     | ToFloat a -> ToFloat (go a)
     | Try a -> Try (go a)
+    | Return a -> Return (go a)
   in
   let patterns = List.map pattern patterns in
   (patterns, all expressions)
