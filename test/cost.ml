@@ -64,8 +64,9 @@ let in_a_second = 10.0e9
 (* All tests together have a limit, so that they stay quick: change something, run everything. It is one of seconds on a quiet machine,
    worked out from the instructions, so that a busy one does not fail it. Where nobody may count, it is the time that the processor
    works in our own code; not that on the clock or in the system, which depend even more on the rest of the machine. If this fails, make tests
-   cheaper or the compiler quicker: TESSERA_TEST_PARTS=1 shows what the suite spends. Only Bob raises a limit. *)
-let within_limit name seconds =
+   cheaper or the compiler quicker: TESSERA_TEST_PARTS=1 shows what the suite spends. Only Bob raises a limit. `why`: this one and no
+   other. *)
+let within_limit ?why name seconds =
   let used =
     match all () with
     | Some n ->
@@ -76,5 +77,5 @@ let within_limit name seconds =
         Printf.printf "%s: " name;
         t.tms_utime +. t.tms_cutime
   in
-  Printf.printf "%.1f of at most %.0f s of CPU\n" used seconds;
+  Printf.printf "%.1f of at most %.0f s of CPU%s\n" used seconds (match why with Some why -> " (" ^ why ^ ")" | None -> "");
   used <= seconds

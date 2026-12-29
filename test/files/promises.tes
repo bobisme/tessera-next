@@ -102,4 +102,28 @@ main(input: String) → String ←
     "long" → f"{long(Array.repeat(1000, 1), padStart("", 200, 'é'))}"
     "any type" → f"{holding(Some("a"), o ↦ o = None)}"
     "stops by itself" → f"{first(filter([1], x ↦ x > 1))}"
+    "case none" → f"{place([5, 6], 6, 0)} {place([5, 6], 7, 0)} {place([5, 6], 6, zero + 9)}"
+    "case first" → f"{place([5, 6], 5, 0)} {place([5, 6], 6, zero - 1)}"
+    "case second" → f"{place([5, 6, 6], 6, 1)} {place([5, 6, 7], 6, 1)}"
+    "cases" → f"{map([3, 12, 27, 29], sorted)}"
+    "case of alternatives" → f"{sorted(zero + 21)}"
+    "case in Err" → f"{sorted(zero + 30)}"
+    "case of the rest" → f"{sorted(zero + 40)}"
     _ → "no such case"
+
+# A line for each case, from top to bottom.
+place(xs: Array I64, x: I64, shift: I64) → Option I64
+  ensures
+    Some(0) → xs[0] = x
+    Some(i) →
+      0 < i ∧ xs[i] = x
+    None → x ∉ xs
+  ← if shift = 9 then None else map(findIndex(xs, y ↦ y = x), i ↦ i + shift)
+
+sorted(n: I64) → Result (Option I64) (I64, String)
+  ensures
+    Ok(Some(1..=5)) → n < 10
+    Ok(Some(_) | None) → n < 20
+    Err((1 | 2, _)) → n < 30
+    _ → n < 40
+  ← if n < 15 then Ok(Some(n)) else if n < 25 then Ok(None) else if n < 35 then Err((n - 28, "")) else Err((n, ""))

@@ -52,4 +52,14 @@ was 36 of 135.
 - A function that takes a function is not tried. Type parameters are `I64`.
 - A note is shown when a function is tried, so not again until something changes. A broken promise, and a function with hardly any input, come again each time.
 - What is kept hangs on the code that the function reaches, on what makes its values, and on the tests that reach it, since their inputs are used.
-- `ensures` for each case would only need more entries in `Typed.func.ensures`: each has patterns already, and counts only if they fit.
+
+## A line for each case (bn-1xs, Bob on 2026-12-29)
+`ensures`, and below it `Some(i) → items[i] = wanted` and `None → wanted ∉ items`. Each line is a promise of its own (`Typed.promise`): `fits` has its pattern,
+`unless` those of the lines above it that can fit the same result. The evaluator, native code and `src/proven.ml` all go by these two.
+
+- The reviewer's 24 planted mistakes, in 12 functions: 21 were found with names in the signature, 23 with lines for `None` and `Err` in the four functions
+  that have such results. New are the two in the binary search that gives `None` too often. Missed: `power` with a wrong product, about which nothing is promised.
+- Not every case needs a line. `tessera test` says how many results had none, with an example, but only for a function that has such lines. For the form with a
+  name in the signature it would have been a note for 4 functions of all programs here: three times about an `Err` that needs none, once about the `None` of `position`.
+- `ensures Some(i) → …` on one line is refused, with a message. There a `→` can also hand a value on: `ensures short → isShort`.
+- `tessera places` names a line `_ → …` that takes a new case. If the lines name all old cases and have no `_`, it says nothing; `tessera test` does then.

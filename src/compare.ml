@@ -137,9 +137,9 @@ let code_of (f : func) = conditions f @ Option.to_list f.body
 
 let digest_of (f : func) =
   digest
-    ( bare (code_of f) (List.map fst f.params @ List.concat_map fst f.ensures),
+    ( bare (code_of f) (List.map fst f.params @ List.concat_map (fun one -> one.fits @ one.unless) f.ensures),
       List.map (fun (_, ty) -> closed ty) f.params, closed f.result, f.types, List.sort compare f.uses,
-      (List.length f.requires, List.length f.validates, List.length f.ensures) )
+      (List.length f.requires, List.length f.validates, List.map (fun one -> (List.length one.fits, List.length one.unless)) f.ensures) )
 
 (* The functions and constants of a program that are not from the library, with their code. *)
 let parts program =

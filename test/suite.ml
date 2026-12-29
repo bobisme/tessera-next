@@ -284,6 +284,13 @@ let promises_cases =
     ("long", "stopped: line 102: long requires length(xs) = length(text) ∧ xs ≠ [] ∧ text ≠ \"\", but xs = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, … (1000 items), text = \"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé… (200 characters)" ^ "\n(code 101)");
     ("any type", "stopped: line 103: holding requires holds(x), but x = Some(\"a\")" ^ "\n(code 101)");
     ("stops by itself", "stopped: line 72: index 0 is out of bounds, the length is 0" ^ "\n(code 101)");
+    ("case none", "stopped: line 120: place ensures None → x ∉ xs, but x = 6, xs = [5, 6]" ^ "\n(code 101)");
+    ("case first", "stopped: line 117: place ensures Some(0) → xs[0] = x, but xs = [5, 6], x = 6" ^ "\n(code 101)");
+    ("case second", "stopped: line 119: place ensures Some(i) → 0 < i ∧ xs[i] = x, but i = 2, xs = [5, 6, 7], x = 6" ^ "\n(code 101)");
+    ("cases", "[Ok(Some(3)), Ok(Some(12)), Err((-1, \"\")), Err((1, \"\"))](code 0)");
+    ("case of alternatives", "stopped: line 126: sorted ensures Ok(Some(_) | None) → n < 20, but n = 21" ^ "\n(code 101)");
+    ("case in Err", "stopped: line 127: sorted ensures Err((1 | 2, _)) → n < 30, but n = 30" ^ "\n(code 101)");
+    ("case of the rest", "stopped: line 128: sorted ensures _ → n < 40, but n = 40" ^ "\n(code 101)");
   ]
 
 (* ---- words, files, printing and exit codes ---- *)
@@ -443,7 +450,11 @@ let tree_files =
       "a ← match b\n  [.., 1, ..] → 1"; "a ← match b\n  [..c, ..] → 1"; "a ← match b\n  [..1] → 1"; "a ← match b\n  1.50 → 1";
       "a ← (b)\n- c"; "a ← (x ↦\n  y ↦\n    b, c)";
       "type A ← A (I64)"; "type A ← B (I64)\n  | C"; "type A ← B (I64) < C"; "type A ← B (I64) C";
-      "a ←\n    b ← if c then d\n  else e\n    b"; "a ← match b\n  - c\n  1 → 2"; "a ← b → c(1, 2, _)"; "a ← - 1 - 1"; "a ← (b ↦\n  c ↦\n    d ← (1)\n    d, e)";
+      "a ←\n    b ← if c then d\n  else e\n    b"; "a ← match b\n  - c\n  1 → 2"; "a ← b → c(1, 2, _)";
+      "f(a: I64) → I64\n  ensures\n    Some([b, ..]) → f(b → c)\n      → d\n    (_, 1) → a\n  requires a\n  ensures b → c\n  ← a"; "f(a: I64) → I64 ensures\n  Ok(b) → b\n  ← a";
+      "f(a: I64) → I64\n  ensures Ok(b) → b\n  ← a"; "f(a: I64) → I64\n  ensures\n  None → b\n  ← a"; "f(a: I64) → I64\n  ensures\n    b → a\n    a\n  ← a";
+      "f(a: I64) → I64\n  ensures\n    b if a → a\n  ← a"; "f(a: I64) → I64\n  ensures\n    b → a else c\n  ← a"; "f(a: I64) → I64\n  ensures\n    b → a, c\n  ← a";
+      "f(a: I64) → I64\n  ensures\n    [b → c]\n  ← a"; "a ← - 1 - 1"; "a ← (b ↦\n  c ↦\n    d ← (1)\n    d, e)";
     ]
 
 (* A mistake in there would hide all the rest of it, since both parsers would print the same message. *)
@@ -782,6 +793,7 @@ let guide () =
 (* ---- when a program does not have to run again ---- *)
 
 let results () =
+  let digest = Results.digest in
   let key ?(setup = "s") ?(text = "t") ?(inputs = [ "i"; "" ]) () = Results.key ~setup ~text ~inputs in
   let setup ?(words = [ "a"; "b" ]) ?(files = [ "f" ]) () = Results.setup_of ~commands:[ ("p", words) ] ~files in
   let all =
@@ -833,6 +845,19 @@ let results () =
   Results.write two ~time:(Unix.gettimeofday () +. 0.5) (Results.to_text outcomes);
   Results.write one ~time:(Unix.gettimeofday () +. 0.5) (Results.to_text outcomes);
   check "what started later is, but not the program that failed" ~got:(found two ^ found one) ~wanted:(if everything then "nono" else "yesno");
+  (* 8 s where every program has to run again, and only there. *)
+  let limits = Buffer.create 100 in
+  let limit ?(setup = "new") ?(by = "a") ?(programs = 9) unchanged = Printf.bprintf limits "%.0f " (fst (Results.limit ~setup ~by ~programs ~unchanged)) in
+  let ran_before setup = Results.write (digest [ "everything ran"; setup; "a" ]) ~time:(Results.started -. 10.0) (string_of_float (Results.started -. 20.0)) in
+  let failed_before setup ago = Results.write (setup ^ ".failed") ~time:(Results.started -. ago) "" in
+  limit 9; limit 1; limit ~programs:0 0;
+  (* The second one ran at the same time, in another workspace. *)
+  limit 0; limit 0;
+  ran_before "new"; limit 0;
+  limit ~by:"b" 0; limit ~setup:"other" 0;
+  failed_before "new" 30.0; limit 0;
+  failed_before "new" 15.0; limit 0;
+  check "8 s only where every program has to run again" ~got:(Buffer.contents limits) ~wanted:(if everything then "8 8 8 8 8 8 8 8 8 8 " else "4 4 4 8 8 4 8 8 4 8 ");
   Results.folder := Filename.concat (Filename.concat !Results.folder one) "below a file";
   Results.passed two outcomes;
   check "a folder that cannot be written" ~got:(found two) ~wanted:"no";
@@ -1018,6 +1043,6 @@ let () =
   print_string (Buffer.contents complaints);
   Cost.show ();
   Printf.printf "suite: %d checks passed, %d failed; %d of %d programs unchanged, not run again\n" !passed !failures !unchanged !programs;
-  (* Bob on 2026-12-28: 4 s after an edit, 8 s if everything runs before a merge. *)
-  let most = if Sys.getenv_opt "TESSERA_TEST_ALL" = None then 4.0 else 8.0 in
-  if not (Cost.within_limit "suite" most) || !failures > 0 then exit 1
+  let by = Digest.to_hex (Digest.file Sys.executable_name) in
+  let most, why = Results.limit ~setup ~by ~programs:!programs ~unchanged:!unchanged in
+  if not (Cost.within_limit ~why "suite" most) || !failures > 0 then exit 1

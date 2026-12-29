@@ -19,6 +19,29 @@ FAILED what order promises
   line 6: order ensures 0 ≤ left < stock, but left = -1, stock = 1
 promises of order tried, 1 broken
 
+== a promise for each case
+position(items: Array a, wanted: a) → Option I64
+  where Eq a
+  ensures
+    Some(i) → items[i] = wanted
+    None → wanted ∉ items
+  ← findIndex(items, item ↦ item = wanted)
+-- items >> items
+promises of position (I64 for a) tried with 60 inputs, 0 broken
+-- ← findIndex(items, item ↦ item = wanted) >> ← None
+FAILED what position promises
+  position([0], 0) gives None
+  line 5: position ensures None → wanted ∉ items, but wanted = 0, items = [0]
+promises of position (I64 for a) tried, 1 broken
+-- ← findIndex(items, item ↦ item = wanted) >> ← map(findIndex(items, item ↦ item = wanted), i ↦ i + 1)
+FAILED what position promises
+  position([0], 0) gives Some(1)
+  line 4: position ensures Some(i) → items[i] = wanted cannot be worked out: line 4: index 1 is out of bounds, the length is 1
+promises of position (I64 for a) tried, 1 broken
+-- Some(i) → items[i] = wanted >> Some(0) → items[0] = wanted
+position: its ensures has no line for 3 of 60 results, as in position([1, 0], 0) gives Some(1)
+promises of position (I64 for a) tried with 60 inputs, 0 broken
+
 == an index
 position(items: Array a, wanted: a) → Option (index: I64)
   where Eq a

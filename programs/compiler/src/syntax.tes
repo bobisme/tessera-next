@@ -39,10 +39,13 @@ pub type Binding ← ⟨target: Pattern, annotation: Option Type, value: Expr⟩
 ## A condition in a signature, and how it is written: `0 ≤ n`.
 pub type Condition ← ⟨test: Expr, words: String⟩
 
+## Behind ensures a condition, or below it a line for each case of the result: Some(i) → items[i] = wanted
+pub type Ensured ← Always(Condition) | Cases(Array (Pattern, Condition))
+
 ## A part of the type of a result that has a name: → (left: I64, right: I64)
 pub type NamedPart ← ⟨name: String, at: Place, kind: Type⟩
 
-pub type Promises ← ⟨requires: Array Condition, validates: Array (Condition, Expr), ensures: Array Condition, results: Array NamedPart⟩
+pub type Promises ← ⟨requires: Array Condition, validates: Array (Condition, Expr), ensures: Array Ensured, results: Array NamedPart⟩
 
 ## name: total; Money.cents if it stands below the type Money; Array.map in the library.
 pub type Function ← ⟨

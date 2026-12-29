@@ -17,3 +17,23 @@ test/results.ml
 test/results.ml
 --   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None || time (key ^ ".answer") <> None then None
 ++   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then None
+
+== a program that did not have to run is no reason for 4 s
+test/results.ml
+--   else if programs = 0 || unchanged > 0 then
+++   else if programs = 0 || unchanged >= programs then
+
+== the same tests may take 8 s again and again
+test/results.ml
+--       | Some ended, Some began when ended < started -> Some began
+++       | Some ended, Some began when ended < started && began < 0.0 -> Some began
+
+== after a failure there are only 4 s
+test/results.ml
+--     | Some began, failed when Option.value failed ~default:0.0 < began ->
+++     | Some began, failed when Option.value failed ~default:0.0 < began || true ->
+
+== another compiler does not get 8 s
+test/results.ml
+--   let note = digest [ "everything ran"; setup; by ] in
+++   let note = ignore by; digest [ "everything ran"; setup; "a" ] in

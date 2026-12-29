@@ -88,10 +88,13 @@ and binding = { target : pattern; annotation : typ option; value : expr }
 (* A condition in a signature, and how it is written: `0 ≤ n`. *)
 type condition = { test : expr; words : string }
 
+(* Behind ensures stands a condition, or below it a line for each case of the result: Some(i) → items[i] = wanted. *)
+type ensured = Always of condition | Cases of (pattern * condition) list
+
 type promises = {
   requires : condition list;
   validates : (condition * expr) list; (* and the error *)
-  ensures : condition list;
+  ensures : ensured list;
   results : (string * pos * typ) list; (* names in the type of the result, each with the very part of it that has this name *)
 }
 

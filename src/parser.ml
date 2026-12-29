@@ -737,6 +737,47 @@ let clauses p results =
     if is p "," then error (pos p) "one condition on each line; write '%s' again for the next one" word;
     { test; words = written (Array.to_list (Array.sub p.tokens from (p.i - from))) }
   in
+  (* Is there a → in this line, outside of brackets? *)
+  let is_case () =
+    let rec look i depth =
+      match p.tokens.(i) with
+      | { first = true; _ } when i <> p.i && depth = 0 -> false
+      | { token = SIGN "→"; _ } when depth = 0 -> true
+      | { token = END | SIGN "←"; _ } -> false
+      | { token = SIGN ("(" | "[" | "⟨"); _ } -> look (i + 1) (depth + 1)
+      | { token = SIGN (")" | "]" | "⟩"); _ } -> look (i + 1) (depth - 1)
+      | _ -> look (i + 1) depth
+    in
+    look p.i 0
+  in
+  (* Some(i) → items[i] = wanted *)
+  let case () =
+    let from = p.i in
+    if not (is_case ()) then
+      error (pos p) "each line below ensures is about one case of the result, as in Some(i) → 0 ≤ i; a condition about every result stands behind an ensures of its own";
+    let wanted = pattern p in
+    if is_word p "if" then error (pos p) "a case below ensures has no if; write it behind the →, as in Some(i) → i < 0 ∨ i > 9";
+    expect p "→";
+    let test = expr p in
+    if is_word p "else" then error (pos p) "'ensures' has no else: it stops the program. To return an error write 'validates'";
+    if is p "," then error (pos p) "one condition for each case; put several together with ∧";
+    (wanted, { test; words = written (Array.to_list (Array.sub p.tokens from (p.i - from))) })
+  in
+  let ensured () =
+    let word = raw p in
+    let next = p.tokens.(p.i + 1) in
+    if next.first && next.at.col > (if word.first then word.at.col else p.indent) && (advance p; let found = is_case () in p.i <- p.i - 1; found) then (
+      advance p;
+      Cases (lines_of p case))
+    else (
+      let from = p.i in
+      advance p;
+      (* Any other word can begin a condition with a → in it: names → isSorted. *)
+      let is_one = match (raw p).token with UPPER ("Some" | "None" | "Ok" | "Err") | LOWER "_" -> is_case () | _ -> false in
+      if is_one then error (pos p) "the cases of a result stand on lines of their own below ensures, further in";
+      p.i <- from;
+      Always (condition "ensures"))
+  in
   let rec go where uses promises =
     let once what found =
       if found <> None then fail p (Printf.sprintf "'%s' once, with commas" what);
@@ -752,7 +793,7 @@ let clauses p results =
         let lines = starts_below p in
         go where (Some (if lines then List.concat (lines_of p (fun () -> commas p effect_)) else commas p effect_)) promises
     | LOWER "requires" -> let one = condition "requires" in go where uses { promises with requires = promises.requires @ [ one ] }
-    | LOWER "ensures" -> let one = condition "ensures" in go where uses { promises with ensures = promises.ensures @ [ one ] }
+    | LOWER "ensures" -> let one = ensured () in go where uses { promises with ensures = promises.ensures @ [ one ] }
     | LOWER "validates" ->
         let one = condition "validates" in
         if not (is_word p "else") then fail p "else and the error, as in 'validates 0 < n else \"too small\"'";

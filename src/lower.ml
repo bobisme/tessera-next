@@ -853,12 +853,13 @@ and func s id types =
             bind s
               (C.Call (inside ("the body of " ^ name), values))
               (fun value ->
-                let one (patterns, (c : condition)) rest =
+                let one { fits = patterns; unless; holds = c; _ } rest =
                   let rec go env = function
                     | pattern :: patterns -> fits env pattern value (C.Int 0L) (fun env -> go env patterns)
                     | [] -> C.If (lower env c.test, C.Int 0L, broken env c (C.Message (place s c.test.pos)))
                   in
-                  ignore_then s (go env patterns) rest
+                  let above = List.fold_right (fun p rest -> C.If (fits env p value (truth false) (fun _ -> truth true), truth true, rest)) unless (truth false) in
+                  ignore_then s (if unless = [] then go env patterns else C.If (above, C.Int 0L, go env patterns)) rest
                 in
                 List.fold_right one f.ensures value))
 

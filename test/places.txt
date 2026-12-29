@@ -27,6 +27,22 @@ Lost is new in State. These places compile, but do not name it:
   `is Open` is false for it: 13 four
   `= Held` is false for it: 15 six, 17 seven
 
+== the cases of a result
+type State ← Open | Held | Closed
+one(n: I64) → (State, Option State)
+  ensures
+    (Open, _) → n > 0
+    (_, Some(Held | Closed)) → n = 0
+    _ → n < 0
+  ensures
+    (Open | Held, _) → n > 0
+    (Closed, _) → n < 3
+  ← if n > 0 then (Open, None) else (Closed, None)
+-- type State ← Open | Held | Closed >> type State ← Open | Held | Closed | Lost
+Lost is new in State. These places compile, but do not name it:
+  names 2 of the 3 others, but not it: 2 one
+  `_` takes it: 4 one, 5 one
+
 == an order
 type Step ← Low < Middle < High
 a(s: Step) → Bool ← s ≥ High

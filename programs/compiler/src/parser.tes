@@ -3,7 +3,7 @@
 # Every function that reads takes the parser and returns what it found together with the parser behind it: (value, p) ← expr(p)?
 
 use self.lexer (Lexeme, Mistake, Part, Place, Token, describe, quoted, read)
-use self.syntax (Arm, Base, Binding, Condition, Definition, DefinitionShape, Expr, ExprShape, Item, NamedPart, Operation, Order, Param, Pattern,
+use self.syntax (Arm, Base, Binding, Condition, Definition, DefinitionShape, Ensured, Expr, ExprShape, Item, NamedPart, Operation, Order, Param, Pattern,
   PatternShape, Piece, Promises, Row, Statement, Type, TypeShape, Variant)
 
 ## Layout: `indent` is the column of the line that the present definition, binding or case starts on. A token that begins a line at
@@ -819,7 +819,7 @@ clauses(p: Parser, all: Clauses) → Read Clauses ←
       (one, p) ← condition(p, "requires")?
       clauses(p, ⟨..all, promises: ⟨..all.promises, requires: [..all.promises.requires, one]⟩⟩)
     Lower("ensures") →
-      (one, p) ← condition(p, "ensures")?
+      (one, p) ← ensured(p)?
       clauses(p, ⟨..all, promises: ⟨..all.promises, ensures: [..all.promises.ensures, one]⟩⟩)
     Lower("validates") →
       (one, p) ← condition(p, "validates")?
@@ -866,6 +866,47 @@ condition(p: Parser, word: String) → Read Condition ←
     wrong(place(p), f"'{word}' has no else: it stops the program. To return an error write 'validates'")
   else if atSign(p, ",") then wrong(place(p), f"one condition on each line; write '{word}' again for the next one")
   else Ok((⟨test, words: written(slice(p.tokens, start, p.i))⟩, p))
+
+## A condition, or lines for the cases of the result.
+ensured(p: Parser) → Read Ensured ←
+  word ← raw(p)
+  below ← advance(p)
+  next ← raw(below)
+  if next.first ∧ next.at.column > (if word.first then word.at.column else p.indent) ∧ hasArrow(below) then
+    (all, below) ← linesOf(below, caseOfResult)?
+    Ok((Cases(all), below))
+  # Any other word can begin a condition with a → in it: names → isSorted.
+  else if next.token is Upper("Some" | "None" | "Ok" | "Err") | Lower("_") ∧ hasArrow(below) then
+    wrong(place(below), "the cases of a result stand on lines of their own below ensures, further in")
+  else
+    (one, p) ← condition(p, "ensures")?
+    Ok((Always(one), p))
+
+## Is there a → in this line, outside of brackets?
+hasArrow(p: Parser) → Bool ← hasArrowFrom(p, p.i, 0)
+
+hasArrowFrom(p: Parser, i: I64, depth: I64) → Bool ←
+  if p.tokens[i].first ∧ i ≠ p.i ∧ depth = 0 then false
+  else match p.tokens[i].token
+    Sign("→") if depth = 0 → true
+    End | Sign("←") → false
+    Sign("(" | "[" | "⟨") → hasArrowFrom(p, i + 1, depth + 1)
+    Sign(")" | "]" | "⟩") → hasArrowFrom(p, i + 1, depth - 1)
+    _ → hasArrowFrom(p, i + 1, depth)
+
+## Some(i) → items[i] = wanted
+caseOfResult(p: Parser) → Read (Pattern, Condition) ←
+  start ← p.i
+  if ¬hasArrow(p) then
+    wrong(place(p), "each line below ensures is about one case of the result, as in Some(i) → 0 ≤ i; a condition about every result stands behind an ensures of its own")
+  else
+    (wanted, p) ← pattern(p)?
+    if atWord(p, "if") then wrong(place(p), "a case below ensures has no if; write it behind the →, as in Some(i) → i < 0 ∨ i > 9")
+    else
+      (test, p) ← expr(expect(p, "→")?)?
+      if atWord(p, "else") then wrong(place(p), "'ensures' has no else: it stops the program. To return an error write 'validates'")
+      else if atSign(p, ",") then wrong(place(p), "one condition for each case; put several together with ∧")
+      else Ok(((wanted, ⟨test, words: written(slice(p.tokens, start, p.i))⟩), p))
 
 statement(p: Parser) → Read Statement ←
   at ← place(p)

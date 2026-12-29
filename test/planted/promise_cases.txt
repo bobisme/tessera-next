@@ -1,0 +1,89 @@
+== a case of ensures counts for what a line above takes, in the evaluator
+src/eval.ml
+--   if List.exists (fun p -> fits env.locals p value <> None) promise.unless then None
+++   if List.length promise.unless > 99 then None
+
+== a case of ensures counts for what a line above takes, natively
+src/lower.ml
+--                   ignore_then s (if unless = [] then go env patterns else
+++                   ignore_then s (if unless <> [] || unless = [] then go env patterns else
+
+== a case of ensures is known for what a line above takes
+src/proven.ml
+--   List.fold_left (fun all pattern -> and_ t all (not_ t (fits t pattern result))) fitting promise.unless
+++   List.fold_left (fun all _ -> all) fitting promise.unless
+
+== a case of ensures is known for every result
+src/proven.ml
+--   let fitting = List.fold_left (fun all pattern -> and_ t all (fits t pattern result)) (yes t) promise.fits in
+++   let fitting = List.fold_left (fun all _ -> all) (yes t) promise.fits in
+
+== what a line above takes is what is left
+src/proven.ml
+--   List.fold_left (fun all pattern -> and_ t all (not_ t (fits t pattern result))) fitting promise.unless
+++   List.fold_left (fun all pattern -> and_ t all (fits t pattern result)) fitting promise.unless
+
+== a line that is never looked at is no mistake
+src/definitions.ml
+--         if not (is_reached env result above own) then
+++         if not (is_reached env result [] own) then
+
+== of a pattern with alternatives, only the first is looked at
+src/cover.ml
+--           List.exists (fun first -> List.exists (reaches first) kinds) (flatten first)
+++           List.exists (reaches (List.hd (flatten first))) kinds
+
+== a name in a line that nobody uses
+src/definitions.ml
+--         Unused.check [ own ] [ holds.test ];
+++         Unused.check [] [ holds.test ];
+
+== a name of the result that is never there in this case
+src/definitions.ml
+--         List.iter (fun p -> if not (together p own) then
+++         List.iter (fun p -> if false && not (together p own) then
+
+== the lines above are forgotten if they can fit the same result
+src/definitions.ml
+-- unless = List.filter (together own) (List.rev above);
+++ unless = List.filter (fun p -> not (together own p)) (List.rev above);
+
+== tessera test says nothing about results without a line
+src/tried.ml
+--                   is_silent := false;
+++                   is_silent := true;
+
+== an unspoken case counts for a condition about every result
+src/tried.ml
+--       | Some (input, answer) when !silent < !ended && List.exists (fun one -> one.line <> None) f.ensures ->
+++       | Some (input, answer) when !silent < !ended ->
+
+== another case in ensures is the same function
+src/compare.ml
+--     ( bare (code_of f) (List.map fst f.params @ List.concat_map (fun one -> one.fits @ one.unless) f.ensures),
+++     ( bare (code_of f) (List.map fst f.params),
+
+== the lines below ensures may stand in its own column
+src/parser.ml
+--     if next.first && next.at.col > (if word.first then word.at.col else p.indent) &&
+++     if next.first && word.at.col > 0 &&
+
+== a → in brackets makes a line a case
+src/parser.ml
+--       | { token = SIGN ("(" | "[" | "⟨"); _ } -> look (i + 1) (depth + 1)
+++       | { token = SIGN ("(" | "⟨"); _ } -> look (i + 1) depth
+
+== an arrow behind ensures is always a case
+src/parser.ml
+--       let is_one = match (raw p).token with UPPER ("Some" | "None" | "Ok" | "Err") | LOWER "_" -> is_case () | _ -> false in
+++       let is_one = is_case () in
+
+== the parser in Tessera takes lines in the column of ensures
+programs/compiler/src/parser.tes
+--   if next.first ∧ next.at.column > (if word.first then word.at.column else p.indent) ∧ hasArrow(below) then
+++   if next.first ∧ hasArrow(below) ∧ word.at.column > 0 then
+
+== the parser in Tessera leaves out the pattern in the words of a case
+programs/compiler/src/parser.tes
+--       else Ok(((wanted, ⟨test, words: written(slice(p.tokens, start, p.i))⟩), p))
+++       else Ok(((wanted, ⟨test, words: written(slice(p.tokens, start + 1, p.i))⟩), p))

@@ -693,9 +693,11 @@ average(scores: Array F64) → F64
   requires ¬isEmpty(scores)
   ← sum(scores) ÷ F64.from(length(scores))
 
-position(items: Array a, wanted: a) → Option (index: I64)
+position(items: Array a, wanted: a) → Option I64
   where Eq a
-  ensures items[index] = wanted
+  ensures
+    Some(i) → items[i] = wanted
+    None → wanted ∉ items
   ← findIndex(items, item ↦ item = wanted)
 
 type OrderError ← BadCount(I64) | TooFew(I64)
@@ -734,7 +736,11 @@ order(5, 0) ⇒ Err(BadCount(0))
   bottom, and `requires` is checked before them. A wrong count from a file: `validates`. A count that only a mistake in the program
   can make wrong: `requires`. For a check in the middle of a function there is `okIf(condition, error)?`.
 - A result gets a name in the signature, like a parameter: `→ (answer: I64)`, `→ (before: Array a, after: Array a)`. The name is
-  only a label. An `ensures` holds whenever all that it names is there: the one of `position` says nothing about `None`.
+  only a label. An `ensures` counts whenever all that it names is there: the one of `order` says nothing about an `Err`.
+- If each case of the result promises something else, write a line for each below `ensures`, as in `position`: a pattern as in `match`, `→` and one condition.
+  The first line that fits decides. No `if` stands in front of the `→`, and several conditions for one case are put together with `∧`. Not every case
+  needs a line; `tessera test` says which results had none, and `None → true` says that you mean it. Promise something about `None` and `Err` too: only
+  then does a test find a `position` that always gives `None`.
 - `where`, `uses`, `shrinks`, `requires`, `validates` and `ensures` stand between the signature and `←`, in any order; `tessera fmt` sorts them.
 - `assert CONDITION` is a line in the middle of a function, for what has to be true there. In a pipeline, `→ assert(isSorted)`
   hands the value on. Write an assertion where you would write a comment such as "there is exactly one line here".

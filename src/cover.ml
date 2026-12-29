@@ -150,6 +150,28 @@ let rec missing ~grows ~name table types rows =
             Option.map split (missing table (parts @ others) rows))
           (kinds ~grows table ty column)
 
+(* Is there a value that `pattern` fits, and none of `above`? *)
+let is_reached ~grows table ty above pattern =
+  let is_any pattern = match pattern.p with PAny | PName _ -> true | _ -> false in
+  let rec go types rows wanted =
+    match (types, wanted) with
+    | ty :: others, first :: more ->
+        let rows = List.concat_map (fun row -> List.map (fun first -> first :: List.tl row) (flatten (List.hd row))) rows in
+        steps := !steps + 1 + List.length rows;
+        if !steps > !most_steps then raise Too_long;
+        if is_any first && List.for_all (fun row -> is_any (List.hd row)) rows then go others (List.map List.tl rows) more
+        else
+          let inside kind parts row = Option.map (fun inner -> inner @ List.tl row) (specialize kind parts (List.hd row)) in
+          let kinds = kinds ~grows table ty (first :: List.map List.hd rows) in
+          let reaches first (kind, parts) =
+            match inside kind parts (first :: more) with Some wanted -> go (parts @ others) (List.filter_map (inside kind parts) rows) wanted | None -> false
+          in
+          List.exists (fun first -> List.exists (reaches first) kinds) (flatten first)
+    | _ -> rows = []
+  in
+  steps := 0;
+  try go [ ty ] (List.map (fun pattern -> [ pattern ]) above) [ pattern ] with Too_long -> true
+
 (* `grows`: may this type get new cases later? `name`: how this file writes a type, or a case of one. *)
 let check ~grows ~name table pos ty patterns =
   steps := 0;

@@ -432,14 +432,17 @@ and call program { f; code; early } id types arguments =
       if f.ensures = [] then run ()
       else
         let value = run () in
-        let one (patterns, (c : condition)) =
-          let locals = List.fold_left (fun locals p -> Option.bind locals (fun locals -> fits locals p value)) (Some env.locals) patterns in
-          Option.iter (fun locals -> need { env with locals } c (place program c.test.pos)) locals
-        in
+        let one (promise : promise) = Option.iter (fun env -> need env promise.holds (place program promise.holds.test.pos)) (is_about env promise value) in
         List.iter one f.ensures;
         value
 
 and own program ty name arguments = Option.map (fun (id, types) -> func program id types arguments) (own_function program ty name)
+
+(* With the names of the result, if the promise says something about this one. *)
+and is_about env promise value =
+  let both locals p = Option.bind locals (fun locals -> fits locals p value) in
+  if List.exists (fun p -> fits env.locals p value <> None) promise.unless then None
+  else Option.map (fun locals -> { env with locals }) (List.fold_left both (Some env.locals) promise.fits)
 
 (* What the body and the conditions of a function see. *)
 and inside program f types arguments =

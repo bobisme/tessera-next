@@ -12,6 +12,16 @@ no function differs that was there before
 -- i.price × i.count >> i.count × i.price
 total: the same for 212 inputs
 
+== a promise about another case
+digit(n: I64) → I64
+  ensures
+    0 → n < 5
+    _ → n > -5
+  ← max(n, 0)
+-- 0 → n < 5 >> 1 → n < 5
+digit gives something else for 11 of 65 inputs:
+  digit(-5) was 0, is stops: line 4: digit ensures _ → n > -5, but n = -5
+
 == boundaries
 port(text: String) → Option I64 ← match words(text)
   ["port", "=", n] → match I64.parse(n)

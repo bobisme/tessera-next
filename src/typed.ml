@@ -53,6 +53,10 @@ and pattern_desc =
    behind them, "" if there is none for these values. *)
 type condition = { test : expr; words : string; shown : (string * expr) list; advice : expr option }
 
+(* What a function ensures of its result: `holds`, but only if all patterns of `fits` fit it, which give the names, and none of `unless`: those
+   are the lines above it, if it is a line for one case. *)
+type promise = { fits : pattern list; unless : pattern list; holds : condition; line : int option (* 0 for the first one of its ensures *) }
+
 type func = {
   id : string; (* parseLine, Array.map, .descending for a library function without a type *)
   types : string list; (* its type parameters *)
@@ -61,7 +65,7 @@ type func = {
   uses : string list; (* its effects: fs.read *)
   requires : condition list; (* the caller checks them *)
   validates : (expr * expr) list; (* a condition, and the Err if it is false *)
-  ensures : (pattern list * condition) list; (* only for results that all these patterns fit; they give the names *)
+  ensures : promise list;
   body : expr option; (* None: the runtime has it *)
   at : Syntax.pos;
 }
@@ -107,7 +111,21 @@ let rec combinations pattern =
 
 (* All expressions in the signature of a function. They have no effects. *)
 let conditions f =
-  List.concat_map (fun c -> c.test :: Option.to_list c.advice) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures
+  List.concat_map (fun c -> c.test :: Option.to_list c.advice) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun one -> one.holds.test) f.ensures
+
+(* The lines below each ensures, as a match on the result that says nothing about what a line promises. *)
+let cases_of (f : func) =
+  let at e ty pos = { e; ty; pos } in
+  let add one groups =
+    match (one.line, groups) with
+    | None, _ -> groups
+    | Some line, _ ->
+        let pos = one.holds.test.pos in
+        let arm = { pattern = List.hd one.fits; guard = None; body = at Unit unit pos; at = pos } in
+        let below, others = match groups with (0, _) :: _ | [] -> ([], groups) | (_, arms) :: others -> (arms, others) in
+        (line, arm :: below) :: others
+  in
+  List.map (fun (_, arms) -> let pos = (List.hd arms : arm).at in at (Match (at (Local "the result") f.result pos, arms)) unit pos) (List.fold_right add f.ensures [])
 
 type statement =
   | Assert of expr * Syntax.pos

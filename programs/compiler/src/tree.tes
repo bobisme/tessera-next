@@ -1,7 +1,7 @@
 # A syntax tree as text, see ../task.md.
 
 use self.lexer (Place, quoted)
-use self.syntax (Base, Binding, Condition, Definition, DefinitionShape, Expr, ExprShape, Function, Item, NamedPart, Operation, Order, Param, Pattern, PatternShape, Piece,
+use self.syntax (Base, Binding, Condition, Definition, DefinitionShape, Ensured, Expr, ExprShape, Function, Item, NamedPart, Operation, Order, Param, Pattern, PatternShape, Piece,
   Statement, Type, TypeShape)
 
 type Node ← ⟨head: String, children: Array Node⟩
@@ -132,7 +132,9 @@ ofFunction(f: Function) → Array Node ←
     ..map(f.effects, ((name, at)) ↦ placed(at, f"uses {name}", [])),
     ..map(f.promises.requires, c ↦ owed("requires", c, [])),
     ..map(f.promises.validates, ((c, bad)) ↦ owed("validates", c, [bad])),
-    ..map(f.promises.ensures, c ↦ owed("ensures", c, [])),
+    ..map(f.promises.ensures, one ↦ match one
+      Always(c) → owed("ensures", c, [])
+      Cases(all) → node("cases", map(all, ((wanted, c)) ↦ node(f"ensures {text(c.words)}", [ofPattern(wanted), ofExpr(c.test)])))),
     ofExpr(f.body)
   ]
 

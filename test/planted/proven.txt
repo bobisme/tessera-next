@@ -62,8 +62,8 @@ src/proven.ml
 
 == what a function ensures counts for every result
 src/proven.ml
---       or_ t (not_ t is_there) (term t env c.test)
-++       (if is_there.id < 0 then is_there else term t env c.test)
+--       or_ t (not_ t (is_about t promise result)) (term t env promise.holds.test)
+++       term t env promise.holds.test
 
 == a hint although it was said in an okIf
 src/proven.ml

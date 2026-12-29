@@ -12,7 +12,11 @@ let helpers =
    checked(n: I64, m: I64) → Result (r: I64) String\n  validates n > 0 else \"n\"\n  ensures 0 ≤ r ≤ n\n  ← if m > n then Err(\"m\") else Ok(max(m, 0))\n\
    place(xs: Array I64, n: I64) → Option (i: I64)\n  ensures 0 ≤ i < length(xs)\n  ← findIndex(xs, x ↦ x = n)\n\
    odd(n: I64) → Bool ← modulo(n, 2) = 1\n\
-   half(n: I64) → (h: I64)\n  requires n ≥ 1\n  ensures 0 ≤ h < n\n  ← n // 2\n"
+   half(n: I64) → (h: I64)\n  requires n ≥ 1\n  ensures 0 ≤ h < n\n  ← n // 2\n\
+   kind(n: I64) → Option I64\n  ensures\n    Some(0) → n < 0\n    Some(k) → 1 ≤ k ≤ n\n    None → n = 0\n\
+   \  ← if n < 0 then Some(0) else if n = 0 then None else Some(n // 2 + 1)\n\
+   asked(n: I64, m: I64) → Result I64 I64\n  validates m > 0 else 0\n  ensures\n    Err(0) → m < 1\n    Err(_) → n > 3\n    _ → n ≤ 3\n\
+   \  ensures\n    Ok(k) → n ≤ k ∧ 0 ≤ k\n  ← if n > 3 then Err(n) else Ok(max(n, 0))\n"
 
 type scope = { numbers : string list; arrays : string list }
 
@@ -115,7 +119,24 @@ let program () =
     let last () = line (sp "Ok(%s)" (String.concat " + " (List.sort_uniq compare scope.numbers @ List.map (sp "length(%s)") (List.sort_uniq compare scope.arrays)))) in
     if depth = 0 then last ()
     else
-      match Random.int 14 with
+      match Random.int 16 with
+      (* What the promises above say about one case, and what about those that are left. *)
+      | 14 ->
+          let k = name "k" in
+          line (sp "match kind(%s)" (number scope 1));
+          let zero = Random.bool () in
+          if zero then (line "  Some(0) →"; block scope (indent + 4) (depth - 1));
+          line (sp "  Some(%s) →" k); block (with_number k) (indent + 4) (depth - 1);
+          line "  _ →"; block scope (indent + 4) (depth - 1)
+      | 15 ->
+          let k = name "k" and bad = name "bad" in
+          line (sp "match asked(%s, %s)" (number scope 0) (number scope 0));
+          let good () = line (sp "  Ok(%s) →" k); block (with_number k) (indent + 4) (depth - 1) in
+          let first = Random.bool () in
+          if first then good ();
+          if Random.bool () then (line "  Err(0) →"; block scope (indent + 4) (depth - 1));
+          line (sp "  Err(%s) →" bad); block (with_number bad) (indent + 4) (depth - 1);
+          if not first then good ()
       | 0 | 1 -> let n = name "n" in line (sp "%s ← %s" n (number scope 2)); go (with_number n)
       | 2 -> let xs = name "xs" in line (sp "%s ← %s" xs (array scope 2)); go { scope with arrays = xs :: scope.arrays }
       | 3 | 4 | 5 -> let n = name "n" in line (sp "%s ← %s" n (call scope)); go (with_number n)
@@ -155,12 +176,18 @@ let program () =
     if Random.bool () then Printf.bprintf out "  requires %s\n" (condition scope 1);
     if Random.int 3 = 0 then Printf.bprintf out "  validates %s else \"v\"\n" (condition scope 0);
     (* These calls are made behind the body, also for an Err that a ? has handed on. *)
-    let ensures result =
+    let promise result =
       let one = sp "g%d(%s, %s, zs)" (Random.int callees) (pick [ result; "x"; "y" ]) (number { scope with numbers = result :: scope.numbers } 1) in
-      Printf.bprintf out "  ensures %s - %s ≥ -1000\n" one result
+      sp "%s - %s ≥ -1000" one result
     in
+    let ensures result = Printf.bprintf out "  ensures %s\n" (promise result) in
     if Random.int 3 = 0 then ensures "good";
     if Random.int 3 = 0 then ensures "length(bad)";
+    if Random.int 2 = 0 then (
+      let some = List.filter (fun _ -> Random.int 3 > 0) [ ("Ok(0)", "x"); ("Ok(k)", "k"); ("Err(\"no\" | \"v\")", "y"); ("Err(w)", "length(w)") ] in
+      let all = if List.mem_assoc "Ok(k)" some && List.mem_assoc "Err(w)" some then some else some @ [ ("_", "x") ] in
+      Buffer.add_string out "  ensures\n";
+      List.iter (fun (case, value) -> Printf.bprintf out "    %s → %s ∧ %s - %s < 1000\n" case (promise value) value value) all);
     Buffer.add_string out "  ←\n";
     block scope 2 (2 + Random.int 3)
   done;

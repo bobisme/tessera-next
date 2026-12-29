@@ -225,6 +225,8 @@ let grows env name =
 
 let cover env = Cover.check ~grows:(grows env) ~name:(written env.world) env.world.table
 
+let is_reached env = Cover.is_reached ~grows:(grows env) env.world.table
+
 let cover_impossible env = Impossible.check ~grows:(grows env) ~is_foreign:(is_foreign env.world) ~name:(written env.world) env.world.table
 
 (* The types that a record without a hint can have: those that this file can name. *)

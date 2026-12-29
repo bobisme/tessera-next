@@ -25,8 +25,8 @@ src/promises.ml
 
 == effects in a condition are allowed
 src/typed.ml
---   List.concat_map (fun c -> c.test :: Option.to_list c.advice) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures
-++   List.concat_map (fun c -> c.test :: Option.to_list c.advice) f.requires @ List.concat_map (fun (test, _) -> [ test ]) f.validates @ List.map (fun (_, c) -> c.test) f.ensures
+--   List.concat_map (fun c -> c.test :: Option.to_list c.advice) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun one -> one.holds.test) f.ensures
+++   List.concat_map (fun c -> c.test :: Option.to_list c.advice) f.requires @ List.concat_map (fun (test, _) -> [ test ]) f.validates @ List.map (fun one -> one.holds.test) f.ensures
 
 == chunks of width 0 are allowed
 lib/prelude.tes

@@ -493,16 +493,19 @@ and if_it_ran t term =
   | Op (name, values) when String.starts_with ~prefix:"call " name -> ensured t term (t.find (String.sub name 5 (String.length name - 5))) values
   | _ -> []
 
+and is_about t promise result =
+  let fitting = List.fold_left (fun all pattern -> and_ t all (fits t pattern result)) (yes t) promise.fits in
+  List.fold_left (fun all pattern -> and_ t all (not_ t (fits t pattern result))) fitting promise.unless
+
 (* What the function ensures of this result. It is checked in each call, so behind the call it is true. *)
 and ensured t result f values =
   if f.ensures = [] || List.compare_lengths f.params values <> 0 then []
   else (
     t.looked f.at.file;
     let env = List.fold_left2 (fun env (pattern, _) value -> bind t env pattern value) Names.empty f.params values in
-    let one (patterns, (c : condition)) =
-      let env = List.fold_left (fun env pattern -> bind t env pattern result) env patterns in
-      let is_there = List.fold_left (fun all pattern -> and_ t all (fits t pattern result)) (yes t) patterns in
-      or_ t (not_ t is_there) (term t env c.test)
+    let one (promise : promise) =
+      let env = List.fold_left (fun env pattern -> bind t env pattern result) env promise.fits in
+      or_ t (not_ t (is_about t promise result)) (term t env promise.holds.test)
     in
     List.map one f.ensures)
 
@@ -747,14 +750,14 @@ let calls ~find ~looked ~table constants (functions : func list) =
     let result = match f.body with Some body -> term Names.empty body | None -> fresh_term t in
     let rec hands_on (e : expr) = (match e.e with Try _ -> true | _ -> false) || List.exists hands_on (children e) in
     let may_hand_on = Option.fold ~none:false ~some:hands_on f.body in
-    let promise (patterns, (c : condition)) =
+    let promise ({ fits = patterns; holds = c; _ } as promise) =
       let is_good = List.exists (fun pattern -> match pattern.p with PCase (0, _) -> true | _ -> false) patterns in
       (* An Err that a ? has handed on is not what stands at the end of the body. *)
       let result = if may_hand_on && not is_good then fresh_term t else result in
       let has_run = f.validates = [] || is_good in
       let result = if has_run then result else fresh_term t in
-      let fitting facts pattern = assume facts (fits t pattern result) in
-      ignore (go (List.fold_left (fun env pattern -> bind t env pattern result) Names.empty patterns) (List.fold_left fitting (if has_run then valid else facts) patterns) c.test)
+      let here = assume (if has_run then valid else facts) (is_about t promise result) in
+      ignore (go (List.fold_left (fun env pattern -> bind t env pattern result) Names.empty patterns) here c.test)
     in
     List.iter promise f.ensures
   in

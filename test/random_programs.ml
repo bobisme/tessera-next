@@ -425,6 +425,29 @@ let head =
    failing(store: Store, n: I64) → Result Store String ← mapErr(putIn(store, n), old ↦ f\"{seen(old)}\")\n\
    freshIn(store: Store, n: I64) → (I64, Store) ← match putIn(store, n)\n  Ok(new) → (1, new)\n  Err(old) → (0, ⟨..old, slots: [..old.slots, n]⟩)\n"
 
+(* A line for each case of a result, some of them only for what the lines above have left. *)
+let cases_of scope functions result =
+  let line (pattern, ty) =
+    let x = fresh () in
+    let test = Printf.sprintf "[%s][0]" (flat (make (Option.fold ~none:scope ~some:(fun ty -> (x, ty) :: scope) ty) functions 1) Boo) in
+    Printf.sprintf "\n    %s → %s" (Str.global_replace (Str.regexp "\\bx\\b") (if_used x [ test ]) pattern) test
+  in
+  let some lines last = List.filter (fun _ -> Random.int 4 > 0) lines @ if Random.bool () then [ last ] else [] in
+  let lines =
+    match result with
+    | Opt Num -> some [ ("Some(0 | 1)", None); ("Some(x)", Some Num); ("None", None) ] ("_", None)
+    | Opt t -> some (if Random.bool () then [ ("Some(x)", Some t); ("None", None) ] else [ ("None", None); ("Some(x)", Some t) ]) ("_", None)
+    | Num -> some [ ("1..=9", None); ("0 | 1 | 10", None) ] ("x", Some Num)
+    | Siz -> some [ ("Exact(1, _)", None); ("Exact(x, _)", Some Num); ("Deep(x, _)", Some Lev) ] ("_", None)
+    | Arr t -> some [ ("[]", None); ("[x]", Some t); ("[x, ..]", Some t) ] ("_", None)
+    | Pair (a, _) -> some [] ("(x, _)", Some a)
+    | _ -> []
+  in
+  (* Behind lines for all cases, one for the rest would never be looked at. *)
+  let is_full = List.length (List.filter (fun (_, ty) -> ty <> None) lines) > 0 && List.exists (fun (p, _) -> List.mem p [ "None"; "[]" ]) lines in
+  let lines = if is_full then List.filter (fun (p, _) -> p <> "_") lines else lines in
+  if lines = [] || Random.int 8 > 0 then "" else "\n  ensures" ^ String.concat "" (List.map line lines)
+
 let program size =
   with_json := Random.int 4 = 0;
   let rec go i functions lines =
@@ -440,7 +463,7 @@ let program size =
       (* In a list, so that the compiler does not work it out and refuse the calls. *)
       let promise word scope = if Random.int 16 > 0 then "" else Printf.sprintf "\n  %s [%s][0]" word (flat (make scope functions 1) Boo) in
       let requires = promise "requires" scope in
-      let ensures = promise "ensures" (("result", result) :: scope) in
+      let ensures = promise "ensures" (("result", result) :: scope) ^ cases_of (("result", result) :: scope) functions result in
       let line =
         Printf.sprintf "%s(%s) → (result: %s)%s%s\n  ←\n  %s" f
           (String.concat ", " (List.map (fun (x, t) -> x ^ ": " ^ name t) scope))

@@ -23,6 +23,56 @@ test position
   "found": ["a", "b"], "b" ⇒ Some(1)
   "nothing is promised about None": [1], 2 ⇒ None
 
+# A line for each case of the result. They are looked at from top to bottom, as in a match.
+grade(points: I64) → Result (Option I64) String
+  ensures
+    Ok(Some(6)) → points ≥ 100
+    Ok(Some(g)) →
+      0 < g < 6 ∧ points // 20 = g
+    Ok(None) → 0 ≤ points < 20
+    Err(_) → points < 0
+  ← if points < 0 then Err("less than nothing")
+    else if points < 20 then Ok(None)
+    else Ok(Some(min(points // 20, 6)))
+
+test grade
+  "the best": 200 ⇒ Ok(Some(6))
+  "some": 45 ⇒ Ok(Some(2))
+  "none": 3 ⇒ Ok(None)
+  "wrong": -1 ⇒ Err("less than nothing")
+
+# The names in the signature are known in the lines too, and a condition for every result can stand beside them.
+split(n: I64) → (low: I64, high: I64)
+  ensures low ≤ high
+  ensures
+    (0, h) → h = n
+    (l, _) → l + high = n
+  ← (n // 2, n - n // 2)
+
+test split
+  "nothing": 1 ⇒ (0, 1)
+  "something": 5 ⇒ (2, 3)
+
+# Of the last line but one only 7 is left.
+near(n: I64) → I64
+  ensures
+    1..=5 → 0 < n < 6
+    1 | 7 → n = 7
+    _ → n < 1 ∨ n > 5
+  ← n
+
+test near
+  "seven": 7 ⇒ 7
+
+# An arrow behind ensures hands a value on, as everywhere.
+isShort(text: String) → Bool ← length(text) < 9
+nick(name: String) → (short: String)
+  ensures short → isShort
+  ← slice(name, 0, min(length(name), 8))
+
+test nick
+  "a long one": "Maximiliane" ⇒ "Maximili"
+
 average(scores: Array F64) → F64
   requires ¬isEmpty(scores)
   ← sum(scores) ÷ F64.from(length(scores))

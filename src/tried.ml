@@ -89,6 +89,7 @@ type found = {
   broken : string list; (* lines about a small input that breaks a promise *)
   only : string; (* None or Err, if it gave nothing else *)
   unchecked : bool; (* it has an `ensures`, but no result had what they name *)
+  silent : (int * string) option; (* it has an `ensures` with cases: how many results had none, and one of them *)
   stops : (int * string) option; (* how many inputs made it stop, and one of them; without numbers that get too large *)
   ended : int; (* how many inputs gave a result *)
   endless : int; (* inputs that take too much *)
@@ -227,7 +228,7 @@ let solved (side : Compare.side) (f : func) types (c : condition) input =
 type answer =
   | Refused of int (* by the condition with this number *)
   | Endless
-  | Gave of Eval.value * int (* for how many `ensures` there was something to check *)
+  | Gave of Eval.value * int * bool (* how many promises were checked, and whether none is about this result *)
   | Stopped of string
   | Broken of Eval.value option * string
 
@@ -323,7 +324,7 @@ let try_one program ~texts id =
   let bare = { ready with f = { f with ensures = [] } } in
   let requires = Array.of_list f.requires in
   let refusals = Array.make (max 1 (Array.length requires)) 0 in
-  let own_words = List.map (fun (_, (c : condition)) -> Eval.place program c.test.pos ^ c.words) f.ensures in
+  let own_words = List.map (fun { holds = c; _ } -> Eval.place program c.test.pos ^ c.words) f.ensures in
   (* The function calls itself with what it does not allow: then it is the caller at fault. The message has the place of the call, so a call that
      another function makes looks different. *)
   let own_calls =
@@ -347,21 +348,21 @@ let try_one program ~texts id =
         | exception Eval.Stop why -> if starts_with_one own_words why || starts_with_one own_calls why then Broken (None, why) else Stopped why
         | exception (Compare.Enough | Stack_overflow | Out_of_memory) -> Endless
         | value -> (
-            let checked = ref 0 in
-            let one env (patterns, (c : condition)) =
-              let locals = List.fold_left (fun locals p -> Option.bind locals (fun locals -> Eval.fits locals p value)) (Some env.Eval.locals) patterns in
+            let checked = ref 0 and is_silent = ref true in
+            let one env ({ holds = c; _ } as promise) =
               Option.iter
-                (fun locals ->
+                (fun env ->
                   incr checked;
-                  try Eval.need { env with locals } c (Eval.place program c.test.pos)
+                  is_silent := false;
+                  try Eval.need env c (Eval.place program c.test.pos)
                   with Eval.Stop why when not (starts_with_one own_words why) ->
                     (* A number that gets too large only in the condition says nothing about the function. *)
                     if is_large why then decr checked
                     else Eval.stop "%s%s cannot be worked out: %s" (Eval.place program c.test.pos) c.words why)
-                locals
+                (Eval.is_about env promise value)
             in
             match within (fun () -> let env = Eval.inside program f types input in List.iter (one env) f.ensures) with
-            | () -> Gave (value, !checked)
+            | () -> Gave (value, !checked, !is_silent)
             | exception Eval.Stop why -> Broken (Some value, why)
             | exception (Compare.Enough | Stack_overflow | Out_of_memory) -> Endless))
   in
@@ -383,7 +384,7 @@ let try_one program ~texts id =
   in
   (* ---- all inputs ---- *)
   let tried = ref 0 and refused = ref 0 and endless = ref 0 and checked = ref 0 and stopped = ref 0 in
-  let ended = ref 0 in
+  let ended = ref 0 and silent = ref 0 and first_silent = ref None in
   let tags = Hashtbl.create 4 and first_stop = ref None and broken = ref None in
   let known_inputs = Hashtbl.create 256 in
   (* Inputs that reached something new, and the ones that came closest to being allowed. *)
@@ -409,7 +410,8 @@ let try_one program ~texts id =
           if i > !nearest_of then (nearest := [||]; nearest_of := i);
           if i = !nearest_of && Array.length !nearest < 20 then nearest := Array.append !nearest [| input |]
       | Endless -> incr endless
-      | Gave (value, n) ->
+      | Gave (value, n, is_silent) ->
+          if is_silent then (incr silent; if !first_silent = None then first_silent := Some (input, answer));
           checked := !checked + n;
           incr ended;
           Hashtbl.replace tags (match value with C (tag, _) -> tag | _ -> -1) ()
@@ -474,7 +476,7 @@ let try_one program ~texts id =
       | _ -> []
     in
     let origins = List.concat (List.map2 (fun param (ty, value) -> origin param ty value) f.params (List.combine params input)) in
-    match answer with Broken (value, why) -> ((call input ^ gives value) :: origins) @ [ why ] | Stopped why -> (call input :: origins) @ [ why ] | _ -> []
+    match answer with Gave (value, _, _) -> [ call input ^ gives (Some value) ] | Broken (value, why) -> ((call input ^ gives value) :: origins) @ [ why ] | Stopped why -> (call input :: origins) @ [ why ] | _ -> []
   in
   let is_broken = function Broken _ -> true | _ -> false and is_stop = function Stopped why -> not (is_large why) | _ -> false in
   let most = ref 0 in
@@ -494,6 +496,12 @@ let try_one program ~texts id =
       if String.starts_with ~prefix:before words then String.sub words (String.length before) (String.length words - String.length before) else words);
     broken = (match !broken with Some (input, answer) -> lines (shrink is_broken input answer) | None -> []);
     unchecked = f.ensures <> [] && !checked = 0 && !ended > 0 && !broken = None;
+    silent =
+      (match !first_silent with
+      | Some (input, answer) when !silent < !ended && List.exists (fun one -> one.line <> None) f.ensures ->
+          let is_silent = function Gave (_, _, is_silent) -> is_silent | _ -> false in
+          Some (!silent, String.concat "" (lines (shrink is_silent input answer)))
+      | _ -> None);
     stops = Option.map (fun (input, answer) -> (!stopped, String.concat ": " (lines (shrink is_stop input answer)))) !first_stop;
   }
 
@@ -550,7 +558,7 @@ let as_test program ~texts (f : func) =
   let all = List.mapi one (f :: functions) in
   Property { name = f.id; draws = List.concat_map fst all; body = List.map snd all @ constants }
 
-let version = "1"
+let version = "2"
 
 (* The key of what was found out, from that of the test above and those of the tests that hand something over to this function. *)
 let key program (f : func) own tests =
@@ -600,7 +608,12 @@ let show ~unchanged outcomes =
     in
     let only = if found.only <> "" && found.tried >= 20 && found.broken = [] then Printf.sprintf "%s gave %s for all %d inputs" (owner found.id) found.only found.tried else "" in
     let unchecked = if found.unchecked then "no result had what its ensures is about" else "" in
-    stops ^ match (only, unchecked) with "", "" -> "" | "", why -> Printf.sprintf "%s: %s\n" (owner found.id) why | only, "" -> only ^ "\n" | only, _ -> only ^ ", so its ensures was never checked\n"
+    let silent =
+      match found.silent with
+      | Some (n, example) when found.broken = [] -> Printf.sprintf "%s: its ensures has no line for %d of %d results, as in %s\n" (owner found.id) n found.ended example
+      | _ -> ""
+    in
+    stops ^ silent ^ match (only, unchecked) with "", "" -> "" | "", why -> Printf.sprintf "%s: %s\n" (owner found.id) why | only, "" -> only ^ "\n" | only, _ -> only ^ ", so its ensures was never checked\n"
   in
   let seldom ((f : func), (found : found)) =
     let not_tested = owner found.id ^ " is not tested by this: " in

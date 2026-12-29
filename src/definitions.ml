@@ -153,8 +153,9 @@ let rec together (a : T.pattern) (b : T.pattern) =
   | T.PProduct xs, T.PProduct ys -> List.for_all2 together xs ys
   | _ -> true
 
+let with_names env names = bind env (List.map (fun (_, (_, name)) -> name) names)
+
 let ensured env said names (c : condition) =
-  let env = bind env (List.map (fun (_, (_, name)) -> name) names) in
   let found = condition env said c in
   let used = List.filter (fun (name, _) -> List.mem_assoc name (mentioned env found.test)) names in
   List.iter
@@ -162,6 +163,26 @@ let ensured env said names (c : condition) =
       List.iter (fun (b, (other, _)) -> if not (together first other) then error c.test.pos "%s and %s are never there together, so this would never be checked" a b) used)
     used;
   (List.map (fun (_, (pattern, _)) -> pattern) used, found)
+
+(* A condition about every result, or a line for each case. The lines are looked at from top to bottom, as in a match. *)
+let promised env said names result (one : ensured) =
+  let env = with_names env names in
+  match one with
+  | Always c ->
+      let fits, holds = ensured env said names c in
+      [ { T.fits; unless = []; holds; line = None } ]
+  | Cases lines ->
+      let line (n, above) ((wanted : pattern), (c : condition)) =
+        let own, bound = pattern env ~sure:true result wanted in
+        few_combinations wanted.ppos own;
+        if not (is_reached env result above own) then
+          error wanted.ppos "the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧";
+        let named, holds = ensured (bind env bound) said names c in
+        List.iter (fun p -> if not (together p own) then error c.test.pos "a name of the result in this condition is never there in this case, so this would never be checked") named;
+        Unused.check [ own ] [ holds.test ];
+        ((n + 1, own :: above), { T.fits = own :: named; unless = List.filter (together own) (List.rev above); holds; line = Some n })
+      in
+      snd (List.fold_left_map line (0, []) lines)
 
 (* The condition, and the Err that the function returns if it is false. *)
 let validated env name result ((c : condition), (bad : expr)) =
@@ -289,7 +310,7 @@ let define world names functions ~library definition =
       let requires = if library then List.map (fun c -> { c with T.advice = advice env name pos }) requires else requires in
       let validates = List.map (validated env own s.result) promises.validates in
       let names = names_of_result env result s.result promises.results in
-      let ensures = List.map (ensured env (own ^ " ensures") names) promises.ensures in
+      let ensures = List.concat_map (promised env (own ^ " ensures") names s.result) promises.ensures in
       if body.e = Primitive && (validates <> [] || ensures <> []) then error pos "what the runtime has can only have requires";
       let body = if body.e = Primitive then None else Some (in_function env.returns (fun () -> expr env s.result body)) in
       finish env;

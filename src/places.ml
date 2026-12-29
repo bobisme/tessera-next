@@ -467,7 +467,7 @@ let find ?passed program ~old ~now =
       let own id = snd (split_file (without_mark id)) in
       let of_library (pos : S.pos) = pos.file = "library" in
       let functions =
-        Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ Option.to_list f.body }) (Hashtbl.to_seq_values program.functions)
+        Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ cases_of f @ Option.to_list f.body }) (Hashtbl.to_seq_values program.functions)
       in
       let constants =
         Seq.filter_map (fun (id, (value : expr)) -> if of_library value.pos || is_default (own id) then None else Some { id; own = own id; at = value.pos; code = [ value ] }) (Hashtbl.to_seq program.constants)
