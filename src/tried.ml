@@ -280,7 +280,7 @@ let try_one program ~texts id =
             let i = below (List.length constants + List.length all) in
             if i < List.length constants || (constants <> [] && depth <= 0) then
               let id = pick_from constants in
-              let value = within (fun () -> Eval.eval { program; vars = []; locals = Eval.Names.empty } { e = Constant id; ty; pos = f.at }) in
+              let value = within (fun () -> Eval.eval { program; vars = []; locals = Eval.Names.empty; stops_as = None } { e = Constant id; ty; pos = f.at }) in
               Hashtbl.replace origins (key, value) (Scope.title id);
               value
             else
@@ -344,7 +344,7 @@ let try_one program ~texts id =
     match refusal with
     | Some i -> Refused i
     | None -> (
-        match within ?visit (fun () -> Eval.call program bare id types input) with
+        match within ?visit (fun () -> Eval.call program None bare id types input) with
         | exception Eval.Stop why -> if starts_with_one own_words why || starts_with_one own_calls why then Broken (None, why) else Stopped why
         | exception (Compare.Enough | Stack_overflow | Out_of_memory) -> Endless
         | value -> (

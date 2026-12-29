@@ -131,7 +131,7 @@ let apply_opened env want pos f (global, params, result) early arguments =
   let arguments = fill env pos (short ~file:env.world.file f.id) params arguments in
   if not early then expect pos want result;
   if f.id = Impossible.id then List.iter Impossible.check_reason arguments;
-  match if f.id = "Array.sum" then Items.sum (List.hd arguments) else None with
+  match if f.id = "Array.sum" then Items.sum pos (List.hd arguments) else None with
   | Some value -> { value with T.pos }
   | None -> { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
 

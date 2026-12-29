@@ -58,13 +58,13 @@ let loop ?(check = true) pos lets sources (body : T.expr) =
   in
   first (lets @ equal) (call pos each [ main.from; body.ty ] [ whole main; act ] (Con ("Array", [ body.ty ])))
 
-(* sum(xs × ys) without an array for xs × ys. *)
-let sum (value : T.expr) =
+(* sum(xs × ys) without an array for xs × ys. `pos`: where the sum stands, which is what a stop names. *)
+let sum pos (value : T.expr) =
   let rec go (e : T.expr) =
     match e.e with
     | Let (p, a, b) -> Option.map (fun (b : T.expr) -> { b with T.e = T.Let (p, a, b) }) (go b)
     | Call ({ e = Global (id, [ from; into ]); _ }, arguments) when id = each -> (
-        match look into with Con (("I64" | "F64") as kind, _) -> Some (call e.pos (kind ^ ".sumItems") [ from ] arguments into) | _ -> None)
+        match look into with Con (("I64" | "F64") as kind, _) -> Some (call pos (kind ^ ".sumItems") [ from ] arguments into) | _ -> None)
     | _ -> None
   in
   go value

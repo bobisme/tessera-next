@@ -54,11 +54,16 @@ module Known = Hashtbl.Make (struct
   let hash = hash_of_name
 end)
 
-type env = { program : program; vars : (string * ty) list; locals : value Names.t }
+(* `Within`: a function of the library that stops itself, and `Asked_by`: one that has called a function that stops in the name of its caller. *)
+type named = At of Syntax.pos | Within of string | Asked_by of string
+
+type env = { program : program; vars : (string * ty) list; locals : value Names.t; stops_as : named option (* the place that a stop names, if not its own, as in Lower *) }
 
 let stop format = Printf.ksprintf (fun message -> raise (Stop message)) format
 
 let place (program : program) pos = Syntax.place ~main:program.file pos
+let at env (e : expr) = match env.stops_as with Some place -> place | None -> At e.pos
+let say program = function At pos -> place program pos | Within id | Asked_by id -> Typed.within id
 
 let truth b = I (if b then 1L else 0L)
 let int = function I n -> n | _ -> failwith "expected an I64"
@@ -69,32 +74,32 @@ let apply f arguments = match f with Func f -> f arguments | _ -> failwith "expe
 
 (* ---- numbers ---- *)
 
-let does_not_fit program pos a sign b = stop "%s%Ld %s %Ld does not fit into 64 bits" (place program pos) a sign b
+let does_not_fit program at a sign b = stop "%s%Ld %s %Ld does not fit into 64 bits" (say program at) a sign b
 
-let arithmetic program pos op a b =
+let arithmetic program at op a b =
   let open Int64 in
   match (op : Syntax.arithmetic) with
   | Add ->
       let r = add a b in
-      if compare a 0L >= 0 = (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then does_not_fit program pos a "+" b else r
+      if compare a 0L >= 0 = (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then does_not_fit program at a "+" b else r
   | Sub ->
       let r = sub a b in
-      if compare a 0L >= 0 <> (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then does_not_fit program pos a "-" b else r
+      if compare a 0L >= 0 <> (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then does_not_fit program at a "-" b else r
   | Mul ->
       let r = mul a b in
-      if a <> 0L && ((a = -1L && b = min_int) || (b = -1L && a = min_int) || div r a <> b) then does_not_fit program pos a "×" b else r
+      if a <> 0L && ((a = -1L && b = min_int) || (b = -1L && a = min_int) || div r a <> b) then does_not_fit program at a "×" b else r
   | Div | FloorDiv -> failwith "handled elsewhere"
 
-let float_arithmetic program pos op a b =
+let float_arithmetic program at op a b =
   let r =
     match (op : Syntax.arithmetic) with
     | Add -> a +. b
     | Sub -> a -. b
     | Mul -> a *. b
-    | Div -> if b = 0.0 then stop "%sdivision by zero" (place program pos) else a /. b
+    | Div -> if b = 0.0 then stop "%sdivision by zero" (say program at) else a /. b
     | FloorDiv -> failwith "handled elsewhere"
   in
-  if Float.is_finite r then r else stop "%sthe result is too large for an F64" (place program pos)
+  if Float.is_finite r then r else stop "%sthe result is too large for an F64" (say program at)
 
 (* ---- what a type brings along ---- *)
 
@@ -241,7 +246,9 @@ and has_try = function
       tries a || List.exists (fun (arm : arm) -> tries arm.body || Option.fold ~none:false ~some:tries arm.guard) arms
 
 (* A function as a call needs it, looked up only once for each: calls are frequent. `code`: its body behind what it validates. *)
-type ready = { f : func; code : expr option; early : bool (* a ? or a guard in it can end it *) }
+type ready = { f : func; code : expr option; early : bool; (* a ? or a guard in it can end it *) named : bool; (* in_name_of_caller *) within : named option (* if not *) }
+
+let within (f : func) = if f.at.file = "library" then Some (Within f.id) else None
 
 let known : ready Known.t ref = ref (Known.create 64)
 
@@ -260,7 +267,7 @@ let ready program id types =
       match Known.find !known f.id with
       | found -> found
       | exception Not_found ->
-          let found = { f; code = Option.map (whole f) f.body; early = Option.fold ~none:false ~some:tries f.body } in
+          let found = { f; code = Option.map (whole f) f.body; early = Option.fold ~none:false ~some:tries f.body; named = in_name_of_caller id; within = within f } in
           Known.replace !known f.id found;
           found)
 
@@ -353,18 +360,17 @@ let rec eval env e =
       (* A call has the same place as the name in it. *)
       let types = List.map (substitute env.vars) types in
       let ({ f; _ } as found) = ready env.program id types in
-      if stops_at_caller id then Func (primitive env.program e.pos id types)
-      else if f.requires = [] then Func (call env.program found id types)
+      if f.requires = [] then Func (call env.program (caller env e found) found id types)
       else
         Func (fun arguments ->
             let own = inside env.program f types arguments in
-            List.iter (fun c -> need own c (place env.program e.pos)) f.requires;
-            if f.body = None then primitive env.program e.pos id types arguments else call env.program found id types arguments)
+            List.iter (fun c -> need own c (say env.program (at env e))) f.requires;
+            call env.program (caller env e found) found id types arguments)
   | Constant name -> (
       match Known.find_opt !constants name with
       | Some value -> value
       | None ->
-          let value = eval { env with vars = []; locals = Names.empty } (Hashtbl.find env.program.constants name) in
+          let value = eval { env with vars = []; locals = Names.empty; stops_as = None } (Hashtbl.find env.program.constants name) in
           Known.replace !constants name value;
           value)
   | Case (tag, parts) -> C (tag, eval_all env parts)
@@ -378,9 +384,6 @@ let rec eval env e =
       let length = match xs with R (_, count) -> count | xs -> Int64.of_int (Array.length (items xs)) in
       if i < 0L || i >= length then stop "%sindex %Ld is out of bounds, the length is %Ld" (place env.program e.pos) i length
       else (match xs with R (low, _) -> I (Int64.add low i) | xs -> (items xs).(Int64.to_int i))
-  | Call ({ e = Global (id, _); _ }, arguments) when e.pos.file <> "library" && (stops_at_caller id || id = ".impossible") ->
-      (* So that a stop names the line of the caller. *)
-      primitive env.program e.pos id [] (eval_all env arguments)
   | Call (({ e = Global (id, types); _ } as f), arguments) -> (
       let types = if types = [] then [] else List.map (substitute env.vars) types in
       match ready env.program id types with
@@ -392,13 +395,15 @@ let rec eval env e =
             | first :: rest when Ranges.ends first <> None && (Ranges.is_known id || goes_through env.program id) ->
                 let which, low, high = Option.get (Ranges.ends first) in
                 let low = eval env low in
-                let count = func env.program (Ranges.count which) [] [ low; eval env high ] in
+                let id = Ranges.count which in
+                let found = ready env.program id [] in
+                let count = call env.program (caller env first found) found id [] [ low; eval env high ] in
                 R (int low, int count) :: eval_all env rest
             | _ -> eval_all env arguments
           in
           (match (id, given) with
           | "Array.contains", [ R (low, count); x ] -> func env.program "I64.isWithin" [] [ I low; I count; x ]
-          | _ -> call env.program found id types given)
+          | _ -> call env.program (caller env e found) found id types given)
       | _ -> call_value env f arguments)
   | Call (f, arguments) -> call_value env f arguments
   | Lambda (params, body) ->
@@ -432,14 +437,15 @@ let rec eval env e =
   | Arithmetic (FloorDiv, a, b) ->
       let a = eval env a in
       let b = eval env b in
-      func env.program "I64.floorDiv" [] [ a; b ]
+      let found = ready env.program "I64.floorDiv" [] in
+      call env.program (caller env e found) found "I64.floorDiv" [] [ a; b ]
   | Arithmetic (op, a, b) -> (
       let a = eval env a in
       let b = eval env b in
       match (a, b) with
-      | I a, I b -> I (arithmetic env.program e.pos op a b)
+      | I a, I b -> I (arithmetic env.program (at env e) op a b)
       | (C _ | P _), _ -> Option.get (own env.program (substitute env.vars e.ty) (Syntax.operator op) [ a; b ])
-      | a, b -> F (float_arithmetic env.program e.pos op (float a) (float b)))
+      | a, b -> F (float_arithmetic env.program (at env e) op (float a) (float b)))
   | Compare (op, one, other) -> (
       let a = eval env one in
       let b = eval env other in
@@ -468,7 +474,7 @@ let rec eval env e =
           | Ge -> truth (order b a <= 0)))
   | Negative a -> (
       match eval env a with
-      | I n -> I (arithmetic env.program e.pos Sub 0L n)
+      | I n -> I (arithmetic env.program (at env e) Sub 0L n)
       | F x -> F (-.x)
       | value -> (
           let own = own env.program (substitute env.vars a.ty) in
@@ -496,14 +502,18 @@ and holds env test =
   | If (a, b, { e = Bool false; _ }) -> Option.bind (holds env a) (fun env -> holds env b)
   | _ -> if int (eval env test) <> 0L then Some env else None
 
-and func program id types arguments = call program (ready program id types) id types arguments
+(* In whose name this function stops when `e` calls it. *)
+and caller env (e : expr) found =
+  if not found.named then found.within else match env.stops_as with None -> Some (At e.pos) | Some (Within id) when found.f.id <> ".stop" -> Some (Asked_by id) | place -> place
 
-and call program { f; code; early } id types arguments =
+and func program id types arguments = let found = ready program id types in call program found.within found id types arguments
+
+and call program stops_as { f; code; early; _ } id types arguments =
   !called id arguments;
   match code with
-  | None -> primitive program f.at id types arguments
+  | None -> primitive program (Option.value stops_as ~default:(At f.at)) id types arguments
   | Some code ->
-      let env = inside program f types arguments in
+      let env = { program; vars = List.combine f.types types; locals = bind_all Names.empty f.params arguments; stops_as } in
       let run () = if early then try eval env code with Return value -> value else eval env code in
       if f.ensures = [] then run ()
       else
@@ -523,7 +533,7 @@ and is_about env promise value =
 (* What the body and the conditions of a function see. *)
 and inside program f types arguments =
   let locals = bind_all Names.empty f.params arguments in
-  { program; vars = List.combine f.types types; locals }
+  { program; vars = List.combine f.types types; locals; stops_as = within f }
 
 and need env (c : condition) at =
   if int (eval env c.test) = 0L then
@@ -541,7 +551,8 @@ and need env (c : condition) at =
     stop "%s%s%s%s" at c.words (if c.shown = [] then "" else ", but " ^ String.concat ", " (List.map one c.shown)) advice
 
 (* What the runtime or the compiler has. *)
-and primitive program pos id types arguments =
+and primitive program at id types arguments =
+  let also id types arguments = call program (Some at) (ready program id types) id types arguments in
   match (id, arguments) with
   | ".compare", [ a; b ] -> I (Int64.of_int (compare (order program (List.hd types) a b) 0))
   (* Not Hashtbl.hash: it lays the upper half over the lower one, so all multiples of 2^32 + 1 have the same, and n always that of -n - 1. *)
@@ -549,8 +560,8 @@ and primitive program pos id types arguments =
   | ".hash", [ S text ] -> I (Int64.of_int (Hashtbl.hash text))
   | ".hash", [ value ] -> I (Int64.of_int (Hashtbl.hash (show ~sorted:true program (List.hd types) value)))
   | ".randomBelow", [ I limit ] -> I (random_below limit)
-  | ".stop", [ S why ] -> stop "%s" why
-  | ".impossible", [ S why ] -> stop "%sthis cannot happen: %s" (place program pos) why
+  | ".stop", [ S why ] -> (match at with Within _ -> stop "%s" why | _ -> stop "%s%s" (say program at) why)
+  | ".impossible", [ S why ] -> stop "%sthis cannot happen: %s" (say program at) why
   | "F64.from", [ I n ] -> F (Int64.to_float n)
   | "F64.whole", [ F x ] -> I (Int64.of_float x)
   | "F64.root", [ F x ] -> F (sqrt x)
@@ -558,9 +569,9 @@ and primitive program pos id types arguments =
   | "F64.ofBits", [ I n ] -> F (Int64.float_of_bits n)
   | ("F64.exp" | "F64.pow"), _ ->
       let r = float (func program (if id = "F64.exp" then "F64.exponential" else "F64.power") [] arguments) in
-      if Float.is_finite r then F r else stop "%sthe result is too large for an F64" (place program pos)
+      if Float.is_finite r then F r else stop "%sthe result is too large for an F64" (say program at)
   | "I64.pow", [ I a; I n ] ->
-      if int (func program "I64.powerFits" [] arguments) = 0L then does_not_fit program pos a "to the power of" n else func program "I64.power" [] arguments
+      if int (func program "I64.powerFits" [] arguments) = 0L then does_not_fit program at a "to the power of" n else func program "I64.power" [] arguments
   | "F64.read", [ S s ] -> F (float_of_string s)
   | "Rune.isLetter", [ I r ] -> truth (Letters.is_letter (Int64.to_int r))
   | "Rune.isUpper", [ I r ] -> truth (Letters.is_upper (Int64.to_int r))
@@ -572,13 +583,13 @@ and primitive program pos id types arguments =
       else S (Printf.sprintf "%.*f" (Int64.to_int places) x)
   | ("I64.quotient" | "I64.remainder"), [ I a; I b ] ->
       let name = String.sub id 4 (String.length id - 4) in
-      if b = 0L then stop "%sdivision by zero" (place program pos)
+      if b = 0L then stop "%sdivision by zero" (say program at)
       else if name = "quotient" then
-        if b = -1L then I (arithmetic program pos Sub 0L a) else I (Int64.div a b)
+        if b = -1L then I (arithmetic program at Sub 0L a) else I (Int64.div a b)
       else I (if b = -1L then 0L else Int64.rem a b)
   | "Array.length", [ R (_, count) ] -> I count
-  | "Array.sum", [ R (low, count) ] -> func program "I64.sumOfRange" [] [ I low; I count ]
-  | "Array.product", [ a ] -> if look (List.hd types) = i64 then func program "I64.productOf" [] [ a ] else func program "Array.productOf" types [ a ]
+  | "Array.sum", [ R (low, count) ] -> also "I64.sumOfRange" [] [ I low; I count ]
+  | "Array.product", [ a ] -> if look (List.hd types) = i64 then also "I64.productOf" [] [ a ] else also "Array.productOf" types [ a ]
   | "Array.length", [ A a ] -> I (Int64.of_int (Array.length a))
   | "Array.withRoom", _ -> A [||]
   | "Array.push", [ A a; item ] -> A (Array.append a [| item |])
@@ -591,7 +602,7 @@ and primitive program pos id types arguments =
   | "Array.repeat", [ I n; item ] -> A (Array.make (Int64.to_int (max 0L n)) item)
   | "I64.bitAnd", [ I a; I b ] -> I (Int64.logand a b)
   | "I64.shiftRight", [ I a; I b ] -> I (Int64.shift_right_logical a (Int64.to_int b))
-  | "Array.exchange", [ A a; I i; _ ] -> P [ a.(Int64.to_int i); primitive program pos "Array.put" types arguments ]
+  | "Array.exchange", [ A a; I i; _ ] -> P [ a.(Int64.to_int i); primitive program at "Array.put" types arguments ]
   | "Array.put", [ A a; I i; item ] ->
       let new_ = Array.copy a in
       new_.(Int64.to_int i) <- item;
@@ -605,9 +616,9 @@ and primitive program pos id types arguments =
       in
       let carry, low = split low in
       let high = Int64.add high carry in
-      if high < -0x80000000L || high > 0x7FFFFFFFL then stop "the sum does not fit into 64 bits"
+      if high < -0x80000000L || high > 0x7FFFFFFFL then stop "%sthe sum does not fit into 64 bits" (say program at)
       else I (Int64.logor (Int64.shift_left high 32) low)
-  | "Array.sum", [ a ] when look (List.hd types) = f64 -> func program "F64.sumOf" [] [ a ]
+  | "Array.sum", [ a ] when look (List.hd types) = f64 -> also "F64.sumOf" [] [ a ]
   | "Array.sum", [ A a ] ->
       let own name values = Option.get (own program (List.hd types) name values) in
       Array.fold_left (fun total item -> own "+" [ total; item ]) (own "0" []) a
@@ -712,7 +723,7 @@ let test_results program =
         | _ -> if int (eval env test) = 0L then failed "");
         env
   in
-  let empty = { program; vars = []; locals = Names.empty } in
+  let empty = { program; vars = []; locals = Names.empty; stops_as = None } in
   let run = function
     | Row { actual; expected; _ } ->
         let got = eval empty actual in

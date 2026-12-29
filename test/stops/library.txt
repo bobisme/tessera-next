@@ -68,19 +68,19 @@ main(input: String) → String ← f"{both(zip, length(input))}"
 
 == a range that nobody could store
 main(input: String) → String ← f"{[..0..<100000000000 + length(input)]}"
--- stopped: an array of 100000000000 numbers is too large; to go through a range, hand it to map, fold or for directly
+-- stopped: line 1: an array of 100000000000 numbers is too large; to go through a range, hand it to map, fold or for directly
 
 == more numbers than an I64 can count
 main(input: String) → String ← f"{find(-1..<9223372036854775807 - length(input), x ↦ x > 0)}"
--- stopped: the range -1..<9223372036854775807 has more numbers than an I64 can count
+-- stopped: line 1: the range -1..<9223372036854775807 has more numbers than an I64 can count
 
 == the sum of a range that does not fit
 main(input: String) → String ← f"{sum(0..<9223372036854775807 - length(input))}"
--- stopped: the sum does not fit into 64 bits
+-- stopped: line 1: the sum does not fit into 64 bits
 
 == a product that does not fit
 main(input: String) → String ← f"{product(1..=21 + length(input))}"
--- stopped: the product does not fit into 64 bits
+-- stopped: line 1: the product does not fit into 64 bits
 
 == two arrays that are not equally long
 numbers(input: String) → Array I64 ← map(words(input), length)
@@ -89,7 +89,7 @@ main(input: String) → String ← f"{[1, 2, 3] + numbers(input)}"
 
 == // of an array by 0, as for single numbers
 main(input: String) → String ← f"{[7, 8] // length(input)}"
--- stopped: in the library, line 188: division by zero
+-- stopped: line 1: division by zero
 
 == the first item whose result is too large
 numbers(n: I64) → Array I64 ← [n, 5000000000000000000 + n, 6000000000000000000 + n]
@@ -106,7 +106,7 @@ main(input: String) → String ←
 == a sum without an array is as exact as one with it
 numbers(n: I64) → Array I64 ← [9000000000000000000 + n, 9000000000000000000 + n]
 main(input: String) → String ← f"{sum(numbers(length(input)) × 1)}"
--- stopped: the sum does not fit into 64 bits
+-- stopped: line 2: the sum does not fit into 64 bits
 
 == each item by 0
 main(input: String) → String ← f"{[1, 2] ÷ length(input)}"
@@ -129,4 +129,4 @@ main(input: String) → String ← f"{transpose(grid(length(input)))}"
 
 == the sum of a range up to the largest number
 main(input: String) → String ← f"{sum(5 + length(input)..=9223372036854775807)}"
--- stopped: the sum does not fit into 64 bits
+-- stopped: line 1: the sum does not fit into 64 bits

@@ -587,13 +587,13 @@ pub unsafe extern "C" fn tes_Array_join(pieces: *const Word, separator: *const W
     }
 }
 
-/// Exact: only the result has to fit into 64 bits, not each step.
+/// Exact: only the result has to fit into 64 bits, not each step. `place`: as in `tes_stopNumbers`, or empty.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_I64_sumOf(numbers: *const Word) -> Word {
+pub unsafe extern "C" fn tes_I64_sumOf(numbers: *const Word, place: *const Word) -> Word {
     let total: i128 = unsafe { items(numbers) }.iter().map(|n| *n as i128).sum();
     match Word::try_from(total) {
         Ok(total) => total,
-        Err(_) => fail("the sum does not fit into 64 bits"),
+        Err(_) => unsafe { stop(&[bytes(place), b"the sum does not fit into 64 bits"]) },
     }
 }
 
@@ -822,8 +822,8 @@ fn fail(message: &str) -> ! {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_stop(message: *const Word) -> Word {
-    unsafe { stop(&[bytes(message)]) }
+pub unsafe extern "C" fn tes_stop(place: *const Word, why: *const Word) -> Word {
+    unsafe { stop(&[bytes(place), bytes(why)]) }
 }
 
 /// `place` is a text such as `line 12: `, `sign` one such as ` + `.

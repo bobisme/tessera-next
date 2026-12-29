@@ -96,7 +96,7 @@ let is_small t name =
       found
 
 type env = {
-  put : exp M.t; (* variables and numbers in the place of variables *)
+  put : exp M.t; (* variables, numbers and places in the place of variables *)
   known : (exp list * mark) M.t; (* the words of a case, for each variable that is one *)
   labels : int M.t;
 }
@@ -117,7 +117,7 @@ let copy t ~left ~decided env e =
     | Let (v, Var w, b) -> go { env with put = M.add v (atom (Var w)) env.put } b
     | Let (v, a, b) -> (
         match go env a with
-        | (Var _ | Int _) as a -> go { env with put = M.add v a env.put } b
+        | (Var _ | Int _ | Message _) as a -> go { env with put = M.add v a env.put } b
         | a ->
             let own = t.fresh () in
             Let (own, a, go { env with put = M.add v (Var own) env.put } b))

@@ -103,3 +103,18 @@ test "many steps"
   half ← Turn(0.5)
   large ← [1048576.0]
   assert half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (half × (large)))))))))))))))))))) = [1.0]
+
+type Around a ← Around(a)
+  (Around(a): Around a) + (b: a) → Around a
+    where Num a
+    ← Around(a + b)
+
+test "numbers in a calculation take the type that the left side has"
+  assert Around(1.5) + (1 - 2) = Around(0.5) ∧ Around(1.5) + -1 = Around(0.5) ∧ Around(1) + (1 - 2) = Around(0)
+
+lowest(n: I64) → I64 ← -9223372036854775807 - n
+
+test "a divisor that is written down"
+  assert map([-7, 7, 0, -8], x ↦ x // 4) = [-2, 1, 0, -2] ∧ map([-7, 7, 0, -8], x ↦ modulo(x, 4)) = [1, 3, 0, 0]
+  assert map([-7, 7], x ↦ x // -4) = [1, -2] ∧ map([-7, 7], x ↦ modulo(x, -4)) = [-3, -1]
+  assert lowest(1) // 1 = lowest(1) ∧ lowest(1) // 2 = -4611686018427387904 ∧ lowest(0) // -1 = 9223372036854775807

@@ -23,6 +23,7 @@ type env = {
   locals : C.exp Names.t;
   range : (string * C.exp * C.exp) option; (* the parameter that is no array but a range: its first number, and how many *)
   name : string;
+  stops_as : C.exp option; (* the place that a stop names, if not its own: what the caller gave (Typed.in_name_of_caller), or the name of this function of the library *)
   itself : (string * string) option; (* the local function around this place that can call itself: its name in there, and in Core *)
 }
 
@@ -60,6 +61,9 @@ let rec bind_all s values body =
   match values with [] -> body [] | value :: rest -> bind s value (fun v -> bind_all s rest (fun vs -> body (v :: vs)))
 
 let place s pos = Syntax.place ~main:s.program.file pos
+let place_in env pos = Option.value env.stops_as ~default:(C.Message (place env.s pos))
+
+let stop_at at why = match at with C.Message place -> C.Stop (place ^ why) | _ -> runtime ("stop", [ at; C.Message why ])
 
 let truth b = C.Int (if b then 1L else 0L)
 let negate c = C.If (c, truth false, truth true)
@@ -425,7 +429,7 @@ and own_call s id types values =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> lower env body
       in
-      bind_all s values (fun values -> go { s; vars; locals = Names.empty; range = None; name = id; itself = None } (f.params, values))
+      bind_all s values (fun values -> go { s; vars; locals = Names.empty; range = None; name = id; stops_as = own_place f; itself = None } (f.params, values))
   | _ -> C.Call (func s id types, values)
 
 (* total + item for each item, from the 0 of the type on. *)
@@ -654,10 +658,10 @@ and lower_here env e : C.exp =
   | Global (id, types) ->
       let kinds, result = match type_of e with Fun (params, result) -> (List.map (kind_of s) params, kind_of s result) | _ -> assert false in
       let types = List.map (concrete env.vars) types in
-      if (Hashtbl.find s.program.functions id).requires = [] && not (stops_at_caller id) then as_value s (func s id types) kinds result
+      if (Hashtbl.find s.program.functions id).requires = [] && not (in_name_of_caller id) then as_value s (func s id types) kinds result
       else
         (* Who calls it later cannot be blamed: it is the place where it is handed on that the message names. *)
-        let name = Printf.sprintf "%s, handed on, %s" (named id types) (place s e.pos) in
+        let name = Printf.sprintf "%s, handed on, %s" (named id types) (match place_in env e.pos with C.Message text -> text | _ -> failwith "a place that is only an argument") in
         let make () =
           let params = List.map (fun kind -> (fresh s, kind)) kinds in
           { C.name; params; result; body = call env e.pos id types (List.map (fun (v, _) -> C.Var v) params) }
@@ -670,7 +674,7 @@ and lower_here env e : C.exp =
           let own = "constant " ^ name in
           let result = kind_of s (concrete [] value.ty) in
           let make () =
-            let value = lower { env with vars = []; locals = Names.empty; name = own } value in
+            let value = lower { env with vars = []; locals = Names.empty; name = own; stops_as = None } value in
             { C.name = own; params = []; result; body = C.Once (name, value, result) }
           in
           C.Call (ask s own make, []))
@@ -682,28 +686,29 @@ and lower_here env e : C.exp =
       let _, low, count = Option.get env.range in
       bind s (lower env i) (fun i ->
           let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; count ])) in
-          C.If (inside, C.Op (C.IAdd, [ low; i ]), C.StopNumbers (place s e.pos ^ "index ", i, " is out of bounds, the length is ", count, "")))
+          C.If (inside, C.Op (C.IAdd, [ low; i ]), C.StopNumbers (C.Message (place s e.pos ^ "index "), i, " is out of bounds, the length is ", count, "")))
   | Index (xs, i) ->
       bind_all s [ lower env xs; lower env i ] (function
         | [ xs; i ] ->
             bind s (C.Length xs) (fun length ->
                 let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; length ])) in
-                C.If (inside, C.Item (xs, i, kind_of s (type_of e)), C.StopNumbers (place s e.pos ^ "index ", i, " is out of bounds, the length is ", length, "")))
+                C.If (inside, C.Item (xs, i, kind_of s (type_of e)), C.StopNumbers (C.Message (place s e.pos ^ "index "), i, " is out of bounds, the length is ", length, "")))
         | _ -> assert false)
   | Call ({ e = Global (id, types); _ }, { e = Local own; _ } :: rest) when is_range env own -> (
       let _, low, count = Option.get env.range in
       match (id, rest) with
       | "Array.length", _ -> count
-      | _ -> C.Call (over_range s id (List.map (concrete env.vars) types), low :: count :: List.map (lower env) rest))
+      | _ -> with_place env e.pos id (over_range s id (List.map (concrete env.vars) types)) (low :: count :: List.map (lower env) rest))
   | Call ({ e = Global (id, types); _ }, first :: rest) when Ranges.ends first <> None && (Ranges.is_known id || s.goes_through id) ->
       let which, low, high = Option.get (Ranges.ends first) in
       bind_all s [ lower env low; lower env high ] (function
         | [ low; high ] ->
-            bind s (library s (Ranges.count which) [] [ low; high ]) (fun count ->
+            let library pos id values = with_place env pos id (func s id []) values in
+            bind s (library first.pos (Ranges.count which) [ low; high ]) (fun count ->
                 if id = "Array.length" then count
-                else if id = "Array.sum" then library s "I64.sumOfRange" [] [ low; count ]
-                else if id = "Array.contains" then library s "I64.isWithin" [] (low :: count :: List.map (lower env) rest)
-                else C.Call (over_range s id (List.map (concrete env.vars) types), low :: count :: List.map (lower env) rest))
+                else if id = "Array.sum" then library e.pos "I64.sumOfRange" [ low; count ]
+                else if id = "Array.contains" then library e.pos "I64.isWithin" (low :: count :: List.map (lower env) rest)
+                else with_place env e.pos id (over_range s id (List.map (concrete env.vars) types)) (low :: count :: List.map (lower env) rest))
         | _ -> assert false)
   | Call ({ e = Global (id, types); _ }, arguments) -> call env e.pos id (List.map (concrete env.vars) types) (List.map (lower env) arguments)
   (* Not by address, so that in the last place it is a loop. *)
@@ -740,13 +745,13 @@ and lower_here env e : C.exp =
                   C.Block (next, first, go rest)
           in
           go arms)
-  | Arithmetic (FloorDiv, a, b) -> library s "I64.floorDiv" [] [ lower env a; lower env b ]
+  | Arithmetic (FloorDiv, a, b) -> call env e.pos "I64.floorDiv" [] [ lower env a; lower env b ]
   | Arithmetic (op, a, b) when (match type_of a with Con (("I64" | "F64"), _) -> false | _ -> true) ->
       Option.get (own s (type_of a) (Syntax.operator op) [ lower env a; lower env b ])
   | Arithmetic (op, a, b) -> (
       let float = type_of a = f64 in
       let a = lower env a and b = lower env b in
-      let at = place s e.pos in
+      let at = place_in env e.pos in
       let checked op = if float then None else Some (C.Checked (op, a, b, at)) in
       let finite op = C.Finite (C.Op (op, [ a; b ]), at) in
       match op with
@@ -756,7 +761,7 @@ and lower_here env e : C.exp =
       | Div | FloorDiv ->
           bind_all s [ a; b ] (function
             | [ a; b ] ->
-                C.If (C.Op (C.FEqual, [ b; C.Int 0L ]), C.Stop (at ^ "division by zero"), C.Finite (C.Op (C.FDiv, [ a; b ]), at))
+                C.If (C.Op (C.FEqual, [ b; C.Int 0L ]), stop_at at "division by zero", C.Finite (C.Op (C.FDiv, [ a; b ]), at))
             | _ -> assert false))
   | Compare (op, a, b) -> (
       let ty = type_of a in
@@ -787,7 +792,7 @@ and lower_here env e : C.exp =
       Option.get (match own s ty Syntax.own_negative [ value ] with Some found -> Some found | None -> own s ty "-" [ Option.get (own s ty "0" []); value ])
   | Negative value ->
       if type_of value = f64 then C.Op (C.FNegative, [ lower env value ])
-      else C.Checked (C.CSub, C.Int 0L, lower env value, place s e.pos)
+      else C.Checked (C.CSub, C.Int 0L, lower env value, place_in env e.pos)
   | ToFloat value -> C.Op (C.FromInt, [ lower env value ])
   | Try value ->
       (* Err is case 1, and it looks the same whatever the good value would be. *)
@@ -817,11 +822,14 @@ and lambda ?own:itself env params (body : expr) pos =
   let taken = List.rev (free (Option.to_list itself @ bound) [] body) in
   let name = Printf.sprintf "%s, function in line %d #%d" env.name pos.line (fresh s) in
   let kind ty = kind_of s (concrete env.vars ty) in
-  let inside = layout (C.Raw :: List.map (fun (_, ty) -> kind ty) taken) in
+  (* Within a function that got a place as an argument, it goes along as the last value. *)
+  let place = match env.stops_as with Some (C.Var _ as at) -> [ at ] | _ -> [] in
+  let inside = layout ((C.Raw :: List.map (fun (_, ty) -> kind ty) taken) @ List.map (fun _ -> C.Raw) place) in
   let make () =
     let self = fresh s in
     let own = List.map (fun _ -> fresh s) params in
     let rec load i = function
+      | [] when place <> [] -> fun env body -> bind s (C.Part (C.Var self, i, inside)) (fun at -> body { env with stops_as = Some at })
       | [] -> fun env body -> body env
       | (name, _) :: rest -> fun env body -> bind s (C.Part (C.Var self, i, inside)) (fun v -> load (i + 1) rest { env with locals = Names.add name v env.locals } body)
     in
@@ -838,15 +846,26 @@ and lambda ?own:itself env params (body : expr) pos =
     let body = load 1 taken inner (fun env -> open_params env params own (fun env -> lower env body)) in
     { C.name; params = (self, C.Ref) :: List.map2 (fun v (_, ty) -> (v, kind ty)) own params; result = kind body_type; body }
   in
-  C.Closure (ask s name make, List.map (fun (name, _) -> Names.find name env.locals) taken, mark "")
+  C.Closure (ask s name make, List.map (fun (name, _) -> Names.find name env.locals) taken @ place, mark "")
 
 (* ---- functions ---- *)
+
+(* A call of `name`, which was made for the function `id`. *)
+and with_place env pos id name arguments = C.Call (name, if in_name_of_caller id then arguments @ [ place_in env pos ] else arguments)
 
 and call env pos id types arguments =
   match (id, arguments) with
   | ("Array.length" | "String.byteLength"), [ x ] -> C.Length x
   | ("Rune.codePoint" | "Rune.of"), [ rune ] -> rune
   | "F64.from", [ n ] -> C.Op (C.FromInt, [ n ])
+  (* x // 7 cannot divide by zero and needs no place for that. In place of the call the processor's division goes too, since the 7 is known. *)
+  | ("I64.floorDiv" | "I64.modulo"), [ a; C.Int n ] when n <> 0L && n <> -1L ->
+      let f = Derived.find env.s.program id [] in
+      let rec go inner = function
+        | (pattern, _) :: rest, value :: left -> take inner pattern value (fun inner -> go inner (rest, left))
+        | _ -> lower inner (Option.get f.body)
+      in
+      bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; name = id; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
   (* Numbers of the same type: into the array itself, which is copied first if somebody else still has it. *)
   | "Array.eachItem", [ xs; f ] when List.mem types [ [ i64; i64 ]; [ f64; f64 ] ] -> library env.s "Array.renewItems" [ List.hd types ] [ xs; f; C.Int 0L ]
   | _ -> (
@@ -855,24 +874,25 @@ and call env pos id types arguments =
       let go arguments =
         match f.body with
         | Some _ when Syntax.is_unnamed (String.sub id (1 + Option.value ~default:(-1) (String.rindex_opt id '.')) 1) -> own_call s id types arguments
-        | Some _ -> C.Call (func s id types, arguments)
+        | Some _ -> with_place env pos id (func s id types) arguments
+        (* Stands in place, no call. *)
         | None ->
-            (* Stands in place, no call. A stop names the line of the caller, unless that is in the library itself. *)
-            let pos = if pos.Syntax.file = "library" then f.at else pos in
-            bind_all s arguments (primitive s pos id types)
+            (* What the library says itself, as in must, says enough without the name. *)
+            let at = match env.stops_as with Some (C.Message _) when id = ".stop" -> C.Message "" | _ -> place_in env pos in
+            bind_all s arguments (primitive s at id types)
       in
       if f.requires = [] then go arguments
-      else bind_all s arguments (fun values -> ignore_then s (C.Call (owed s f types, C.Message (place s pos) :: values)) (go values)))
+      else bind_all s arguments (fun values -> ignore_then s (C.Call (owed s f types, place_in env pos :: values)) (go values)))
 
-and division s pos id a b =
+and division s at id a b =
   bind_all s [ a; b ] (function
     | [ a; b ] ->
         let quotient = id = "I64.quotient" in
         let usual = C.Op ((if quotient then C.IQuotient else C.IRemainder), [ a; b ]) in
         (* The processor cannot divide the smallest number by -1. *)
-        let minus = if quotient then C.Checked (C.CSub, C.Int 0L, a, place s pos) else C.Int 0L in
+        let minus = if quotient then C.Checked (C.CSub, C.Int 0L, a, at) else C.Int 0L in
         let usual = match b with C.Int n when n <> -1L -> usual | _ -> C.If (equal_int b (C.Int (-1L)), minus, usual) in
-        let zero = C.Stop (place s pos ^ "division by zero") in
+        let zero = stop_at at "division by zero" in
         (match b with C.Int n when n <> 0L -> usual | _ -> C.If (equal_int b (C.Int 0L), zero, usual))
     | _ -> assert false)
 
@@ -885,7 +905,7 @@ and func s id types =
   let name = named id types in
   let result = kind_of s (concrete (List.combine f.types types) f.result) in
   match f.body with
-  | None -> made s f types name result (fun _ values -> primitive s f.at id types values)
+  | None -> made s f types name result (fun _ values -> primitive s (C.Message (place s f.at)) id types values)
   | Some body ->
       let inside name = made s f types name result (fun env _ -> lower env (whole f body)) in
       if f.ensures = [] then inside name
@@ -893,7 +913,7 @@ and func s id types =
         (* Around the whole body, since a ? in it returns too. *)
         made s f types name result (fun env values ->
             bind s
-              (C.Call (inside ("the body of " ^ name), values))
+              (with_place env f.at id (inside ("the body of " ^ name)) values)
               (fun value ->
                 let one { fits = patterns; unless; holds = c; _ } rest =
                   let rec go env = function
@@ -905,9 +925,10 @@ and func s id types =
                 in
                 List.fold_right one f.ensures value))
 
-(* A function with the parameters of `f`. *)
+(* A function with the parameters of `f`, and the place behind them if `f` wants one; with `more`, these in front instead. *)
 and made s f types name ?(more = []) result body =
   ask s name (fun () ->
+      let last, stops_as = if more = [] then stops_as s f else ([], own_place f) in
       let vars = List.combine f.types types in
       let params = List.map (fun (_, ty) -> (fresh s, kind_of s (concrete vars ty))) f.params in
       let values = List.map (fun (v, _) -> C.Var v) params in
@@ -915,7 +936,16 @@ and made s f types name ?(more = []) result body =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> body env values
       in
-      { C.name; params = more @ params; result; body = go { s; vars; locals = Names.empty; range = None; name; itself = None } (f.params, values) })
+      { C.name; params = more @ params @ last; result; body = go { s; vars; locals = Names.empty; range = None; name; stops_as; itself = None } (f.params, values) })
+
+(* The place as a parameter, if this function wants one, and what its stops name. It comes last, so that all others stay in their registers. *)
+and stops_as s f =
+  if in_name_of_caller f.id then
+    let at = fresh s in
+    ([ (at, C.Raw) ], Some (C.Var at))
+  else ([], own_place f)
+
+and own_place f = if f.at.file = "library" then Some (C.Message (Typed.within f.id)) else None
 
 and is_range env own = match env.range with Some (name, _, _) -> name = own | None -> false
 
@@ -927,19 +957,20 @@ and over_range s id types =
   let first, others = match f.params with ({ p = PName own; _ }, _) :: others -> (own, others) | _ -> assert false in
   ask s name (fun () ->
       let low = fresh s and count = fresh s in
+      let last, stops_as = stops_as s f in
       let params = List.map (fun (_, ty) -> (fresh s, kind_of s (concrete vars ty))) others in
       let rec go env = function
         | (pattern, _) :: rest, (v, _) :: left -> take env pattern (C.Var v) (fun env -> go env (rest, left))
         | _ -> lower env (whole f (Option.get f.body))
       in
-      let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); name; itself = None } in
-      { C.name; params = (low, C.Raw) :: (count, C.Raw) :: params; result = kind_of s (concrete vars f.result); body = go env (others, params) })
+      let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); name; stops_as; itself = None } in
+      { C.name; params = ((low, C.Raw) :: (count, C.Raw) :: params) @ last; result = kind_of s (concrete vars f.result); body = go env (others, params) })
 
 (* A function that stops if the arguments break what `f` requires. It gets the place of the caller too. *)
 and owed s f types =
   let at = fresh s in
   let check env _ = List.fold_right (fun (c : condition) rest -> C.If (lower env c.test, rest, broken env c (C.Var at))) f.requires (C.Int 0L) in
-  made s f types ("what is owed to " ^ named f.id types) ~more:[ (at, C.Ref) ] C.Raw check
+  made s f types ("what is owed to " ^ named f.id types) ~more:[ (at, C.Raw) ] C.Raw check
 
 (* The same words as in the evaluator. *)
 and broken env (c : condition) at =
@@ -955,21 +986,22 @@ and broken env (c : condition) at =
         in
         join [ C.Message ((if i = 0 then ", but " else ", ") ^ name ^ " = "); library s "String.shortened" [] [ show ?from:(view s c.test.pos) s ty value; size; C.Str what ] ])
   in
-  runtime ("stop", [ join ((at :: [ C.Message c.words ]) @ List.mapi one c.shown @ List.map (lower env) (Option.to_list c.advice)) ])
+  runtime ("stop", [ at; join (C.Message c.words :: List.mapi one c.shown @ List.map (lower env) (Option.to_list c.advice)) ])
 
-and primitive s pos id types arguments =
+(* `at`: the place that is named if it stops. *)
+and primitive s at id types arguments =
   match (id, arguments, types) with
   | ".compare", [ a; b ], [ ty ] -> compare s ty a b
   | ".hash", [ value ], [ ty ] -> C.Op (C.IShiftRight, [ hash s ty (C.Int 1L) value; C.Int 1L ])
   | ".randomBelow", _, _ -> runtime ("randomBelow", arguments)
-  | ".stop", _, _ -> runtime ("stop", arguments)
-  | ".impossible", _, _ -> runtime ("stop", [ join (C.Message (place s pos ^ "this cannot happen: ") :: arguments) ])
-  | "Array.sum", [ xs ], [ Con ("I64", _) ] -> runtime ("I64_sumOf", [ xs ])
-  | "Array.sum", [ xs ], [ Con ("F64", _) ] -> library s "F64.sumOf" [] [ xs ]
+  | ".stop", _, _ -> runtime ("stop", at :: arguments)
+  | ".impossible", _, _ -> runtime ("stop", [ at; join (C.Message "this cannot happen: " :: arguments) ])
+  | "Array.sum", [ xs ], [ Con ("I64", _) ] -> runtime ("I64_sumOf", [ xs; at ])
+  | "Array.sum", [ xs ], [ Con ("F64", _) ] -> library s "F64.sumOf" [] [ xs; at ]
   | "Array.sum", [ xs ], [ ty ] -> sum_of s ty xs
-  | "Array.product", [ xs ], [ Con ("I64", _) ] -> library s "I64.productOf" [] [ xs ]
-  | "Array.product", [ xs ], [ ty ] -> library s "Array.productOf" [ ty ] [ xs ]
-  | ("I64.quotient" | "I64.remainder"), [ a; b ], _ -> division s pos id a b
+  | "Array.product", [ xs ], [ Con ("I64", _) ] -> library s "I64.productOf" [] [ xs; at ]
+  | "Array.product", [ xs ], [ ty ] -> library s "Array.productOf" [ ty ] [ xs; at ]
+  | ("I64.quotient" | "I64.remainder"), [ a; b ], _ -> division s at id a b
   | ("Array.length" | "String.byteLength"), [ x ], _ -> C.Length x
   | "Array.at", [ xs; i ], [ item ] -> C.Item (xs, i, kind_of s item)
   | "Array.repeat", [ n; item ], [ ty ] -> runtime ("Array_repeat", [ n; item; refs_flag s ty ])
@@ -983,10 +1015,10 @@ and primitive s pos id types arguments =
   (* An F64 is kept as its bits. *)
   | ("F64.bits" | "F64.ofBits"), [ x ], _ -> x
   (* The library gives an infinite one if the result is too large, so that the stop names the line of the caller. *)
-  | "F64.exp", _, _ -> C.Finite (library s "F64.exponential" [] arguments, place s pos)
-  | "F64.pow", _, _ -> C.Finite (library s "F64.power" [] arguments, place s pos)
+  | "F64.exp", _, _ -> C.Finite (library s "F64.exponential" [] arguments, at)
+  | "F64.pow", _, _ -> C.Finite (library s "F64.power" [] arguments, at)
   | "I64.pow", [ a; n ], _ ->
-      C.If (library s "I64.powerFits" [] arguments, library s "I64.power" [] arguments, C.StopNumbers (place s pos, a, " to the power of ", n, " does not fit into 64 bits"))
+      C.If (library s "I64.powerFits" [] arguments, library s "I64.power" [] arguments, C.StopNumbers (at, a, " to the power of ", n, " does not fit into 64 bits"))
   | "String.byteAt", [ text; i ], _ ->
       let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; C.Length text ])) in
       C.If (inside, C.Byte (text, i), C.Stop "a text ends before this place")
@@ -1046,7 +1078,7 @@ type tests = { state : state; functions : C.func list; tests : test list }
 (* The same words as in the evaluator. *)
 let all_tests program =
   let s = start program in
-  let env name = { s; vars = []; locals = Names.empty; range = None; name; itself = None } in
+  let env name = { s; vars = []; locals = Names.empty; range = None; name; stops_as = None; itself = None } in
   let fail pieces = runtime ("testFail", [ join pieces ]) in
   let nothing = C.Int 0L in
   let rec statements env = function

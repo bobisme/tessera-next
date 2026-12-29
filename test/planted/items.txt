@@ -112,3 +112,8 @@ src/operators.ml
 src/operators.ml
 --  (if right then second else first) ty in
 ++  (if right then first else second) ty in
+
+== the right side is looked at without the left one
+src/operators.ml
+--     attempt env ~keep:(fun _ -> false) (fun () -> List.for_all2 (fun wanted ty -> unify (types wanted) ty) f.ptypes [ left; right ]) = Ok true in
+++     attempt env ~keep:(fun _ -> false) (fun () -> ignore left; unify (types (List.nth f.ptypes 1)) right) = Ok true in

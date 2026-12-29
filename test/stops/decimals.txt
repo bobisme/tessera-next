@@ -1,10 +1,10 @@
 == round of the first number that is too large, 2⁶³
 main(input: String) → String ← f"{round(9223372036854775808.0)}"
--- stopped: 9.223372036854776e18 does not fit into 64 bits
+-- stopped: line 1: 9.223372036854776e18 does not fit into 64 bits
 
 == floor of the first number that is too small
 main(input: String) → String ← f"{floor(-9223372036854777856.0)}"
--- stopped: -9.223372036854778e18 does not fit into 64 bits
+-- stopped: line 1: -9.223372036854778e18 does not fit into 64 bits
 
 == the root of a number below zero
 main(input: String) → String ← f"{sqrt(F64.from(length(input)) - 1.0)}"

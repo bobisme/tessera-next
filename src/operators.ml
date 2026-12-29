@@ -52,6 +52,10 @@ let operands ?(known = (None, None)) ?(by_item = false) ?(own = fun ~right:_ _ -
   let look_at known x = match known with Some value -> value | None -> expr env (fresh ()) x in
   let waits known x = known = None && waits x (fresh ()) in
   let fits i (f : signature) ty = attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) (List.nth f.ptypes i)) ty) = Ok true in
+  (* Both sides: in Box(1.5) + (1 - 2) with (Box(a): Box a) + (b: a) the right side alone fits as an I64, but the left one says F64. *)
+  let fit_together (f : signature) left right =
+    let types = substitute (instantiate f.tparams) in
+    attempt env ~keep:(fun _ -> false) (fun () -> List.for_all2 (fun wanted ty -> unify (types wanted) ty) f.ptypes [ left; right ]) = Ok true in
   let is_array ty = by_item && Items.item_type ty <> None in
   (* What stands beside an array and says little about its type. A number can stand in the loop as it is, but a record is worked out once and before
      it, also for the sake of a ? in it. *)
@@ -112,7 +116,7 @@ let operands ?(known = (None, None)) ?(by_item = false) ?(own = fun ~right:_ _ -
           (* What it was is decided before it is forgotten: afterwards its type may be unknown. *)
           let look otherwise =
             let was = ref `Neither in
-            let keep (right : T.expr) = was := if fits 1 f right.ty then `Fits else if is_array right.ty then `Array else `Neither; !was <> `Neither in
+            let keep (right : T.expr) = was := if fit_together f left.ty right.ty then `Fits else if is_array right.ty then `Array else `Neither; !was <> `Neither in
             match (attempt env ~keep (fun () -> look_at known_b b), !was) with
             | Ok right, `Fits -> `Own (f, `Done left, `Done right)
             | Ok right, `Array -> ( match otherwise () with Some right -> `Own (f, `Done left, `Done right) | None -> `Items (`Done left, `Done right))

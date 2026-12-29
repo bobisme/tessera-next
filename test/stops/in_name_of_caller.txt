@@ -1,0 +1,37 @@
+== each place names its own line, also a call in the last place
+rest(a: I64, b: I64) → I64 ← modulo(a, b)
+main(input: String) → String ←
+  x ← modulo(9, 5 + length(input))
+  f"{rest(x, length(input))}"
+-- stopped: line 1: division by zero
+
+== a sum of F64, handed on: the line that hands it on
+rows(n: I64) → Array (Array F64) ← [[1.0e308, 1.0e308 + F64.from(n)]]
+main(input: String) → String ←
+  f"{map(rows(length(input)), sum)}"
+-- stopped: line 3: the result is too large for an F64
+
+== another function of the library that calls it: its name, since nobody told it a line
+main(input: String) → String ← f"{gcd(-9223372036854775808 + length(input), 0)}"
+-- stopped: in gcd: 0 - -9223372036854775808 does not fit into 64 bits
+
+== a sum of products over several lines: the line of the sum
+xs(n: I64) → Array I64 ← [9223372036854775807, 1 + n]
+main(input: String) → String ←
+  all ← sum(
+    xs(length(input))
+      × 1)
+  f"{all}"
+-- stopped: line 3: the sum does not fit into 64 bits
+
+== a divisor that is written down, and is 0
+main(input: String) → String ←
+  n ← length(input)
+  f"{n // 0}"
+-- stopped: line 3: division by zero
+
+== a divisor that is written down, and is -1
+main(input: String) → String ←
+  n ← -9223372036854775808 + length(input)
+  f"{n // -1}"
+-- stopped: line 3: 0 - -9223372036854775808 does not fit into 64 bits

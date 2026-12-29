@@ -1,0 +1,37 @@
+== a function that was given a place names the library
+src/lower.ml
+-- let place_in env pos = Option.value env.stops_as ~default:(C.Message (place env.s pos))
+++ let place_in env pos = match env.stops_as with Some (C.Message _ as at) -> at | _ -> C.Message (place env.s pos)
+
+== another function of the library does not say its name
+src/lower.ml
+-- and own_place f = if f.at.file = "library" then Some (C.Message (Typed.within f.id)) else None
+++ and own_place _ = None
+
+== a place is not handed on to a lambda
+src/lower.ml
+--   let place = match env.stops_as with Some (C.Var _ as at) -> [ at ] | _ -> [] in
+++   let place = [] in
+
+== what must says itself gets a name in front
+src/lower.ml
+--             let at = match env.stops_as with Some (C.Message _) when id = ".stop" -> C.Message "" | _ -> place_in env pos in
+++             let at = place_in env pos in
+
+== the evaluator names a line of the library
+src/eval.ml
+-- let at env (e : expr) = match env.stops_as with Some place -> place | None -> At e.pos
+++ let at _ (e : expr) = At e.pos
+
+== a sum of products names the line of the ×
+src/items.ml
+-- let sum pos (value : T.expr) =
+--   let rec go (e : T.expr) =
+++ let sum _ (value : T.expr) =
+++   let rec go (e : T.expr) =
+++     let pos = e.pos in
+
+== a written divisor takes the two sides the other way round
+src/lower.ml
+--       bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; name = id; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
+++       bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; name = id; itself = None; stops_as = Some (place_in env pos) } (f.params, [ C.Int n; a ]))

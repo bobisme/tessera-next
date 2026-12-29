@@ -182,7 +182,9 @@ String.skipSign(text: String, size: I64, i: I64) → I64 ←
 String.skipDigits(text: String, size: I64, i: I64) → I64 ←
   if i < size ∧ 48 ≤ String.byteAt(text, i) ≤ 57 then String.skipDigits(text, size, i + 1) else i
 
-F64.sumOf(xs: Array F64) → F64 ← fold(xs, 0.0, (total, x) ↦ total + x)
+F64.sumOf(xs: Array F64) → F64 ← F64.sumFrom(xs, 0, 0.0)
+
+F64.sumFrom(xs: Array F64, i: I64, total: F64) → F64 ← if i = length(xs) then total else F64.sumFrom(xs, i + 1, total + Array.at(xs, i))
 
 ## Cuts toward zero.
 pub I64.quotient(a: I64, b: I64) → I64 ← ?

@@ -15,8 +15,8 @@ src/impossible.ml
 
 == the evaluator names the line in the library
 src/eval.ml
---   | Call ({ e = Global (id, _); _ }, arguments) when e.pos.file <> "library" && (stops_at_caller id || id = ".impossible") ->
-++   | Call ({ e = Global (id, _); _ }, arguments) when e.pos.file <> "library" && stops_at_caller id ->
+-- named = in_name_of_caller id;
+++ named = in_name_of_caller id && id <> ".impossible";
 
 == a reason of blanks
 src/impossible.ml

@@ -10,21 +10,21 @@ main(input: String) → String ← f"{must(first(lines("")))}"
 == a day behind year 9999
 use std.date (Date)
 main(input: String) → String ← f"{addDays(must(Date.parse("9999-12-31")), 0)}{addDays(must(Date.parse("9999-12-31")), 1)}"
--- stopped: addDays: 1 days from 9999-12-31 is outside of the years 0 to 9999
+-- stopped: line 2: addDays: 1 days from 9999-12-31 is outside of the years 0 to 9999
 
 == an own toJson that gives no JSON, inside of another value
 type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String ← f"mark {m.n}"
 marks: Array Mark ← [⟨n: 1⟩]
 main(input: String) → String ← toJson(marks)
--- stopped: toJson for Mark gave a text that is no JSON: expected a value, found mark in line 1
+-- stopped: line 2: toJson for Mark gave a text that is no JSON: expected a value, found mark in line 1
 
 == called directly, with too much behind it
 type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String ← f"[{m.n}] {m.n}"
 mark: Mark ← ⟨n: 1⟩
 main(input: String) → String ← toJson(mark)
--- stopped: toJson for Mark gave a text that is no JSON: expected the end, found 1 in line 1
+-- stopped: line 2: toJson for Mark gave a text that is no JSON: expected the end, found 1 in line 1
 
 == null of an own toJson inside of an Option
 type Mark ← ⟨n: I64⟩
@@ -43,4 +43,4 @@ type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String ← if m.n = 0 then "zero" else toJson(m.n)
 mark(n: I64) → Mark ← ⟨n⟩
 main(input: String) → String ← if toJson([mark(1)]) = "[1]" then toJson([mark(0)]) else "wrong"
--- stopped: toJson for Mark gave a text that is no JSON: expected a value, found zero in line 1
+-- stopped: line 2: toJson for Mark gave a text that is no JSON: expected a value, found zero in line 1

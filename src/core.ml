@@ -36,14 +36,15 @@ type exp =
   | Item of exp * exp * kind (* of an array, the index is known to be good *)
   | Byte of exp * exp (* of a text, the same *)
   | Op of op * exp list
-  | Checked of checked * exp * exp * string (* stops if the result does not fit; the text is the place *)
-  | Finite of exp * string (* stops if an F64 got too large *)
+  (* The last one is the place that a stop names: a Message, or the variable with the one that this function was given. *)
+  | Checked of checked * exp * exp * exp (* stops if the result does not fit *)
+  | Finite of exp * exp (* stops if an F64 got too large *)
   | Block of int * exp * exp (* the first; if it jumps to the label, the second *)
   | Jump of int
   | Return of exp
   | Once of string * exp * kind (* worked out the first time, for constants *)
   | Stop of string
-  | StopNumbers of string * exp * string * exp * string (* place, a, sign, b, reason *)
+  | StopNumbers of exp * exp * string * exp * string (* place, a, sign, b, reason *)
   (* Put in by Memory: *)
   | Dup of int * exp (* one more holder *)
   | Drop of int * exp (* one less *)
@@ -66,6 +67,8 @@ type func = { name : string; params : (int * kind) list; result : kind; body : e
 let operands e =
   let one f = function [ a ] -> f a | _ -> assert false in
   let two f = function [ a; b ] -> f a b | _ -> assert false in
+  (* A text is no operand: only the stop itself needs it. *)
+  let placed place = match place with Message _ -> ([], fun _ -> place) | _ -> ([ place ], List.hd) in
   match e with
   | Call (f, es) -> (es, fun es -> Call (f, es))
   | Runtime (f, es, mark) -> (es, fun es -> Runtime (f, es, mark))
@@ -77,12 +80,18 @@ let operands e =
   | Tag a -> ([ a ], one (fun a -> Tag a))
   | Length a -> ([ a ], one (fun a -> Length a))
   | Part (a, i, layout) -> ([ a ], one (fun a -> Part (a, i, layout)))
-  | Finite (a, place) -> ([ a ], one (fun a -> Finite (a, place)))
+  | Finite (a, place) ->
+      let place, back = placed place in
+      (a :: place, function a :: place -> Finite (a, back place) | [] -> assert false)
   | Item (a, b, k) -> ([ a; b ], two (fun a b -> Item (a, b, k)))
   | Byte (a, b) -> ([ a; b ], two (fun a b -> Byte (a, b)))
   | Op (op, es) -> (es, fun es -> Op (op, es))
-  | Checked (op, a, b, place) -> ([ a; b ], two (fun a b -> Checked (op, a, b, place)))
-  | StopNumbers (place, a, sign, b, why) -> ([ a; b ], two (fun a b -> StopNumbers (place, a, sign, b, why)))
+  | Checked (op, a, b, place) ->
+      let place, back = placed place in
+      (a :: b :: place, function a :: b :: place -> Checked (op, a, b, back place) | _ -> assert false)
+  | StopNumbers (place, a, sign, b, why) ->
+      let place, back = placed place in
+      (a :: b :: place, function a :: b :: place -> StopNumbers (back place, a, sign, b, why) | _ -> assert false)
   | _ -> assert false
 
 let is_ref layout i = Int64.logand (Int64.shift_right_logical layout.refs i) 1L = 1L

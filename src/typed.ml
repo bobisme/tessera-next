@@ -158,6 +158,20 @@ type program = {
 (* Below a type of the program can stand a function with any name, which means nothing here. *)
 let of_library functions id = match Hashtbl.find_opt functions id with Some (f : func) -> f.at.file = "library" | None -> false
 
+(* Functions of the library that stop in the name of their caller: `line 3: division by zero`, where 3 is the line of the program that calls them or hands
+   them on. There is one of each, and it gets the place as an argument behind the others; it hands that on to those of these that it calls itself.
+   Any other function of the library hands them its own name, `in gcd: `, since nobody told it a line. *)
+let in_name_of_caller = function
+  | ".stop" | ".impossible" | "I64.quotient" | "I64.remainder" | "I64.floorDiv" | "I64.modulo" | "I64.abs" | "F64.truncate" | "F64.floor" | "F64.ceiling"
+  | "F64.round" | "Array.sum" | "F64.sumOf" | "F64.sumFrom" | "F64.sumItems" | "F64.sumItemsFrom" | "I64.sumItems" | "I64.sumItemsFrom" | "date.Date.addDays"
+  | "I64.sumOfRange" | "Array.product" | "Array.productOf" | "I64.productOf" | "I64.noProduct" | "Array.range" | "Array.through" | "Array.numbers"
+  | "I64.countBelow" | "I64.countThrough" | "F64.exp" | "F64.pow" | "I64.pow" -> true
+  | _ -> false
+
+(* What a stop in a function of the library names if nobody told it a line: `in gcd: `. For a sign below a type, the type. *)
+let within id =
+  match List.rev (String.split_on_char '.' id) with own :: owner :: _ when Syntax.is_unnamed own -> Printf.sprintf "in %s: " owner | own :: _ -> Printf.sprintf "in %s: " own | [] -> ""
+
 (* What stands below a type for a sign, for 0 or for its look, and what its type parameters stand for. *)
 let own_function program ty name =
   match look ty with Con (key, parts) when Hashtbl.mem program.functions (below_id key name) -> Some (below_id key name, parts) | _ -> None
@@ -187,6 +201,3 @@ let own_random program ty =
   match look ty with
   | Con (name, []) when of_library program.functions (name ^ ".random") -> Some (name ^ ".random")
   | _ -> None
-
-(* Functions of the library without a body that stop with the line of whoever calls them or hands them on, though they require nothing. *)
-let stops_at_caller = function "I64.quotient" | "I64.remainder" | "F64.exp" -> true | _ -> false

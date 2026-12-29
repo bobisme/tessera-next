@@ -5,8 +5,8 @@ src/eval.ml
 
 == a ? does not end a function in the evaluator
 src/eval.ml
--- early = Option.fold ~none:false ~some:tries f.body } in
-++ early = Option.fold ~none:false ~some:(fun body -> tries body && false) f.body } in
+-- early = Option.fold ~none:false ~some:tries f.body;
+++ early = Option.fold ~none:false ~some:(fun body -> tries body && false) f.body;
 
 == what a function validates is left out in the evaluator
 src/eval.ml

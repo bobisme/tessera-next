@@ -247,7 +247,7 @@ let rec convert from into ty (value : Eval.value) : Eval.value option =
                   let id = default_name type_name name in
                   if Hashtbl.mem b.constants id then
                     let default = Hashtbl.find b.constants id in
-                    Some (within into (fun () -> Eval.eval { program = b; vars = []; locals = Eval.Names.empty } { default with e = Constant id }))
+                    Some (within into (fun () -> Eval.eval { program = b; vars = []; locals = Eval.Names.empty; stops_as = None } { default with e = Constant id }))
                   else None
             in
             if type_name = "" then Option.map (fun all -> Eval.P all) (all (List.map snd fields) values)
@@ -648,7 +648,7 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
   let is_equal { was; is; _ } = match (was, is) with Gave a, Gave b -> (match convert old now result a with Some a -> Eval.equal now.program result a b | None -> false) | _ -> false in
   let nearly d = (match (d.was, d.is) with Gave a, Gave b -> is_near a b | _ -> false) || is_equal d in
   let fixed =
-    let plain ty e = let value = within now (fun () -> Eval.eval { program = now.program; vars = []; locals = Eval.Names.empty } e) in convert now old ty value in
+    let plain ty e = let value = within now (fun () -> Eval.eval { program = now.program; vars = []; locals = Eval.Names.empty; stops_as = None } e) in convert now old ty value in
     let one ty = Option.map (fun all -> Array.of_list (List.sort_uniq compare (List.filter_map (plain ty) all))) in
     List.map2 one params (written now.program id)
   in

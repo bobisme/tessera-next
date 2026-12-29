@@ -78,10 +78,13 @@ let plain ~name params body =
         let a = go a in
         Byte (a, go b)
     | Op (op, es) -> Op (op, all es)
-    | Checked (op, a, b, _) ->
+    | Checked (op, a, b, place) ->
         let a = go a in
-        Checked (op, a, go b, "")
-    | Finite (a, _) -> Finite (go a, "")
+        let b = go b in
+        Checked (op, a, b, go place)
+    | Finite (a, place) ->
+        let a = go a in
+        Finite (a, go place)
     | Block (label, a, b) ->
         let label = number label in
         let a = go a in
@@ -90,9 +93,10 @@ let plain ~name params body =
     | Return a -> Return (go a)
     (* The name says only which constant it is, and each has a function of its own. *)
     | Once (_, a, kind) -> Once ("", go a, kind)
-    | StopNumbers (_, a, _, b, _) ->
+    | StopNumbers (place, a, _, b, _) ->
         let a = go a in
-        StopNumbers ("", a, "", go b, "")
+        let b = go b in
+        StopNumbers (go place, a, "", b, "")
     | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> failwith "this is put in only behind the keys"
   in
   let body = go body in
@@ -112,9 +116,9 @@ let named body =
         List.iter go es
     | Object (es, _) | Array (es, _, _) | Join (es, _) | Op (_, es) -> List.iter go es
     | Apply (f, es, _) -> List.iter go (f :: es)
-    | Tag a | Length a | Part (a, _, _) | Finite (a, _) | Return a | Once (_, a, _) -> go a
-    | Let (_, a, b) | Item (a, b, _) | Byte (a, b) | Checked (_, a, b, _) | Block (_, a, b) | StopNumbers (_, a, _, b, _) -> go a; go b
-    | If (a, b, c) -> go a; go b; go c
+    | Tag a | Length a | Part (a, _, _) | Return a | Once (_, a, _) -> go a
+    | Let (_, a, b) | Item (a, b, _) | Byte (a, b) | Finite (a, b) | Block (_, a, b) -> go a; go b
+    | If (a, b, c) | Checked (_, a, b, c) | StopNumbers (a, b, _, c, _) -> go a; go b; go c
     | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> known := false
   in
   go body;

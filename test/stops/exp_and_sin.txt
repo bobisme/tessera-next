@@ -27,3 +27,15 @@ main(input: String) → String ← f"{pow(length(input) + 2, 63)}"
 == the smallest I64 fits only once
 main(input: String) → String ← f"{pow(length(input) - 2, 64)}"
 -- stopped: line 1: -2 to the power of 64 does not fit into 64 bits
+
+== pow of whole numbers that is handed on
+main(input: String) → String ←
+  xs ← [63 + length(input)]
+  f"{fold(xs, 2, pow)}"
+-- stopped: line 3: 2 to the power of 63 does not fit into 64 bits
+
+== pow that is handed on
+main(input: String) → String ←
+  xs ← [2000.0 + F64.from(length(input))]
+  f"{fold(xs, 2.0, pow)}"
+-- stopped: line 3: the result is too large for an F64

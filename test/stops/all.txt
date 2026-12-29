@@ -20,8 +20,8 @@ main(input: String) → String ← f"{f(-9223372036854775808)}"
 -- stopped: line 1: 0 - -9223372036854775808 does not fit into 64 bits
 
 == the smallest number divided by -1
-f(n: I64) → I64 ← quotient(-9223372036854775808, n)
-main(input: String) → String ← f"{f(-1)}"
+f(n: I64) → I64 ← n // -1
+main(input: String) → String ← f"{f(-9223372036854775808)}"
 -- stopped: line 1: 0 - -9223372036854775808 does not fit into 64 bits
 
 == division by zero
@@ -51,7 +51,7 @@ main(input: String) → String ← f"{f([5], 0)}"
 
 == a sum whose result does not fit
 main(input: String) → String ← f"{sum([9223372036854775807, 1])}"
--- stopped: the sum does not fit into 64 bits
+-- stopped: line 1: the sum does not fit into 64 bits
 
 == a fold stops at the step
 main(input: String) → String ← f"{fold([9223372036854775807, 1, -1], 0, (a, b) ↦ a + b)}"

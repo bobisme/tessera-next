@@ -271,6 +271,7 @@ let rec emit s env ~last e =
     | [] -> k []
     | e :: rest -> ( match emit s env ~last:false e with None -> None | Some v -> all rest (fun vs -> k (v :: vs)))
   in
+  let place_of = function Message text -> text_data s text | Var v -> List.assoc v env.vars | _ -> assert false in
   match e with
   | Var v -> give (List.assoc v env.vars)
   | Int n -> give (compute s "iconst.i64 %Ld" n)
@@ -316,6 +317,12 @@ let rec emit s env ~last e =
               let v = compute s "call %s(%s)" f arguments in
               counted s (fun counting -> back s (Hashtbl.find counting.results name) v ~through:false);
               give v)
+  | Runtime ("stop", es, _) ->
+      (* It does not come back, so nothing has to be kept for later. *)
+      all es (fun vs ->
+          ignore (runtime s "stop" vs);
+          line s "trap user1";
+          None)
   | Runtime (name, es, mark) ->
       all es (fun vs ->
           if snd (Core.runtime name) = Ref || fst (Core.runtime name) <> [] then (
@@ -383,7 +390,7 @@ let rec emit s env ~last e =
           let result = new_value s in
           let overflow = new_value s in
           line s "%s, %s = %s_overflow %s, %s" result overflow name a b;
-          let stop = stop_block s (fun () -> stop_numbers s place a (" " ^ sign ^ " ") b " does not fit into 64 bits") in
+          let stop = stop_block s (fun () -> stop_numbers s (place_of place) a (" " ^ sign ^ " ") b " does not fit into 64 bits") in
           let next = new_block s in
           line s "brif %s, %s, %s" overflow stop next;
           start_block s next;
@@ -394,18 +401,18 @@ let rec emit s env ~last e =
           (* 0.0, but no number for an infinite one. *)
           let nothing = compute s "fsub %s, %s" value value in
           let good = compute s "fcmp ord %s, %s" nothing nothing in
-          let stop = stop_block s (fun () -> ignore (runtime s "stop" [ text_data s (place ^ "the result is too large for an F64") ])) in
+          let stop = stop_block s (fun () -> ignore (runtime s "stop" [ place_of place; text_data s "the result is too large for an F64" ])) in
           let next = new_block s in
           line s "brif %s, %s, %s" good next stop;
           start_block s next;
           give (List.hd vs))
   | Stop why ->
-      ignore (runtime s "stop" [ text_data s why ]);
+      ignore (runtime s "stop" [ text_data s ""; text_data s why ]);
       line s "trap user1";
       None
   | StopNumbers (place, a, sign, b, why) ->
       two s env a b (fun a b ->
-          stop_numbers s place a sign b why;
+          stop_numbers s (place_of place) a sign b why;
           line s "trap user1";
           None)
   | Dup (v, e) ->
@@ -574,7 +581,7 @@ and operation s op vs =
   | _ -> assert false
 
 and stop_numbers s place a sign b why =
-  ignore (runtime s "stopNumbers" [ text_data s place; a; text_data s sign; b; text_data s why ])
+  ignore (runtime s "stopNumbers" [ place; a; text_data s sign; b; text_data s why ])
 
 let counting is_library =
   { is_library; results = Hashtbl.create 64; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }

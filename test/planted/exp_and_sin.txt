@@ -1,6 +1,6 @@
 == exp gives an infinite number
 src/lower.ml
---   | "F64.exp", _, _ -> C.Finite (library s "F64.exponential" [] arguments, place s pos)
+--   | "F64.exp", _, _ -> C.Finite (library s "F64.exponential" [] arguments, at)
 ++   | "F64.exp", _, _ -> library s "F64.exponential" [] arguments
 
 == a number that is too large for exp fits
@@ -80,8 +80,13 @@ src/clif.ml
 
 == what is handed on is not named by its line
 src/typed.ml
--- let stops_at_caller = function "I64.quotient" | "I64.remainder" | "F64.exp" -> true | _ -> false
-++ let stops_at_caller = function "I64.quotient" | "I64.remainder" -> true | _ -> false
+--   | "I64.countBelow" | "I64.countThrough" | "F64.exp" | "F64.pow" | "I64.pow" -> true
+++   | "I64.countBelow" | "I64.countThrough" | "F64.pow" | "I64.pow" -> true
+
+== pow of whole numbers does not stop in the name of its caller
+src/typed.ml
+--   | "I64.countBelow" | "I64.countThrough" | "F64.exp" | "F64.pow" | "I64.pow" -> true
+++   | "I64.countBelow" | "I64.countThrough" | "F64.exp" | "F64.pow" -> true
 
 == every exponent that is written out counts as whole
 src/proven.ml

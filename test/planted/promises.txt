@@ -1,11 +1,11 @@
 == a function that is handed on checks nothing
 src/lower.ml
---       if (Hashtbl.find s.program.functions id).requires = [] && not (stops_at_caller id) then as_value s (func s id types) kinds result
+--       if (Hashtbl.find s.program.functions id).requires = [] && not (in_name_of_caller id) then as_value s (func s id types) kinds result
 ++       if true then as_value s (func s id types) kinds result
 
 == an Err that a ? returns escapes ensures
 src/lower.ml
---               (C.Call (inside ("the body of " ^ name), values))
+--               (with_place env f.at id (inside ("the body of " ^ name)) values)
 ++               (match f.body with Some body -> let locals = List.fold_left2 (fun all (p, _) v -> match p.p with PName n -> Names.add n v all | _ -> all) env.locals f.params values in lower { env with locals } (whole f body) | None -> C.Int 0L)
 
 == ensures counts for a result without the name
