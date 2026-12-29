@@ -563,7 +563,7 @@ let compiler_with_words () =
   let files = token_files @ tree_files @ library_files @ step_files in
   with_files files @@ fun where -> words where compiler ~words_files:files compiler_cases ""
 
-(* The type checker in Tessera: files/checked.tes, with everything that it knows so far, and all programs of refused/, against OCaml. To build it and compare costs
+(* The type checker in Tessera: files/checked.tes and checked_match.tes, with everything that it knows so far, and all programs of refused/, against OCaml. To build it and compare costs
    9 G, more than the suite has left. So here only its types are checked, and ./check planted does the rest, as does ./check checker with more programs. It reads the whole
    library, so only natively. *)
 let checker = "../programs/compiler/src/checker.tes"
@@ -586,7 +586,8 @@ let checker_with_words () =
   if Sys.getenv_opt "TESSERA_PLANTED" = None then
     check checker ~got:(match mistakes checker (Build.read_file checker) with Ok _ -> "good" | Error found -> found) ~wanted:"good"
   else
-    let programs = ("files/checked.tes", Build.read_file "files/checked.tes") :: Pieces.refused () in
+    let own = List.map (fun name -> (name, Build.read_file name)) [ "files/checked.tes"; "files/checked_match.tes" ] in
+    let programs = own @ Pieces.refused () in
     let paths = List.mapi (fun i (_, text) -> (Printf.sprintf "program %d" i, text)) programs in
     let files = ("broken", "f(a: Text) → I64 ← ?\n") :: ("prelude", Prelude_text.text) :: paths in
     with_files files @@ fun where ->
@@ -600,8 +601,8 @@ let checker_with_words () =
             let missing = List.map2 (fun (name, text) got -> Checked_same.compare_one found name text got; found.missing) programs answers in
             (* So that it cannot say "not built here yet" to more and more of them. *)
             if found.differ > 0 then Printf.sprintf "%d different" found.differ
-            else if List.hd missing > 0 then "files/checked.tes is not handled completely"
-            else if found.whole < 310 then Printf.sprintf "only %d handled completely" found.whole
+            else if List.nth missing (List.length own - 1) > 0 then "files/checked.tes or checked_match.tes is not handled completely"
+            else if found.whole < 380 then Printf.sprintf "only %d handled completely" found.whole
             else ""
       | outcomes -> all show outcomes
     in

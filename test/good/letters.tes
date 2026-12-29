@@ -35,3 +35,7 @@ property "once is enough"
   for text: String
     assert upper(upper(text)) = upper(text) ∧ lower(lower(text)) = lower(text)
     assert ¬any(toRunes(upper(text)), isLower) ∧ ¬any(toRunes(lower(text)), isUpper)
+
+test "a character from its number"
+  assert all(toRunes("aहé🙂\0"), letter ↦ Rune.fromCodePoint(codePoint(letter)) = Some(letter))
+  assert map([-1, 0, 55295, 55296, 57343, 57344, 1114111, 1114112], n ↦ isSome(Rune.fromCodePoint(n))) = [false, true, true, false, false, true, true, false]

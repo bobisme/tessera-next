@@ -2,7 +2,7 @@
 
 use self.fit (couldHaveOrder, expect, hasKinds, intoKinds, isMet, needInside, resultIntoKinds)
 use self.lexer (Mistake, Place, quoted)
-use self.scope (Demand, Locals, Scope, State, noState, noWorld)
+use self.scope (Demand, Locals, Scope, State, noState)
 use self.syntax
 use self.typed
 use self.typed (Expr)
@@ -139,7 +139,7 @@ step(run: Run, line: String) → Run ←
 
 pub done(text: String) → String ←
   check(_: Scope, _: State, _: Type, _: syntax.Expr) → Result (Expr, State) Mistake ← impossible("no step has expressions in it")
-  first: Scope ← ⟨world: noWorld, locals: NoLocals, vars: [], given: [], returns: None, check⟩
+  first: Scope ← ⟨world: ⟨..⟩, locals: NoLocals, vars: [], given: [], returns: None, check⟩
   start: Run ← ⟨now: ⟨state: noState, types: [], returns: None⟩, scope: first, ..⟩
   join(fold(lines(text), start, step).said, "\n")
 

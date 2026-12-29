@@ -862,6 +862,7 @@ F64.parse(text) → Result F64 NumberError
 padStart(text, width, fill: Rune) → String                                 # padStart("7", 3, '0') ⇒ "007"
 padEnd(text, width, fill: Rune) → String
 toRunes(text) → Array Rune              String.from(runes: Array Rune) → String
+Rune.fromCodePoint(n) → Option Rune                                        # None if no character has this number
 isDigit(rune) → Bool  # 0 to 9 only     codePoint(rune) → I64              # also isLetter, isUpper, isLower, isSpace
 ```
 

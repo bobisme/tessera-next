@@ -5,7 +5,7 @@ use self.lexer (Mistake, Place, quoted)
 use self.scope (Signature, World, operator)
 use self.syntax
 use self.tree (order)
-use self.typed (Arm, Definition, Expr, ExprShape, Item, Pattern, PatternShape, Statement)
+use self.typed (Arm, Definition, Expr, ExprShape, Item, Pattern, PatternShape, Statement, inner)
 use self.types (Declared, Shape, Table, Type, empty)
 
 ## local: a name such as line.3, or "". Its number says nothing, so the text counts them anew: line#1 is the first one of its definition.
@@ -38,7 +38,12 @@ ofPattern(pattern: Pattern) → Node ←
     Any → ⟨..node("any", []), tail⟩
     Named(own) → ⟨..node("name ", []), local: own, tail⟩
     CaseOf(tag, parts) → ⟨..node(f"case {tag}", map(parts, ofPattern)), tail⟩
+    IntIs(n) → ⟨..node(f"int {n}", []), tail⟩
+    TextIs(value) → ⟨..node(f"text {text(value)}", []), tail⟩
+    Between(low, high) → ⟨..node(f"between {low} {high}", []), tail⟩
     Parts(parts) → ⟨..node("parts", map(parts, ofPattern)), tail⟩
+    Items(before, others, _) → ⟨..node(f"items {length(before)} {isSome(others)}", map(inner(pattern), ofPattern)), tail⟩
+    Either(parts) → ⟨..node("either", map(parts, ofPattern)), tail⟩
 
 ofExpr(e: Expr) → Node ←
   of(head: String, parts: Array Expr) → (String, Array Node) ← (head, map(parts, ofExpr))
@@ -63,7 +68,8 @@ ofExpr(e: Expr) → Node ←
     Index(value, i) → of("index", [value, i])
     Call(f, arguments) → of("call", [f, ..arguments])
     If(a, b, c) → of("if", [a, b, c])
-    Match(value, arms) → ("match", [ofExpr(value), ..map(arms, arm ↦ node("arm", [ofPattern(arm.pattern), ofExpr(arm.body)]))])
+    Match(value, arms) → ("match", [ofExpr(value), ..map(arms, ofArm)])
+    Is(value, pattern) → ("is", [ofExpr(value), ofPattern(pattern)])
     Let(pattern, value, body) → ("let", [ofPattern(pattern), ofExpr(value), ofExpr(body)])
     Try(value) → of("try", [value])
     Arithmetic(sign, a, b) → of(f"arithmetic {operator(sign)}", [a, b])
@@ -74,6 +80,10 @@ ofExpr(e: Expr) → Node ←
     Local(own) → own
     _ → ""
   ⟨head: f"{placed(e.at)} {head}", local, tail: f" : {exactly(e.ty)}", children⟩
+
+ofArm(arm: Arm) → Node ← node("arm", match arm.guard
+  Some(test) → [ofPattern(arm.pattern), ofExpr(test), ofExpr(arm.body)]
+  None → [ofPattern(arm.pattern), ofExpr(arm.body)])
 
 ofDefinition(definition: Definition) → Array String ← match definition
   Function(id, params, result, body) →

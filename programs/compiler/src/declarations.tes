@@ -5,16 +5,18 @@ use self.below (checkJson, checkUnnamed, misplacedJson)
 use self.lexer (Mistake, Place, quoted)
 use self.names (checkAlias, isBasic, needOpen, needOpenBehind, resolve, variables)
 use self.scope (
-  Alias, Case, Names, Signature, Source, World, isAbout, isJson, isUnnamed, isUpperName, modules, noNames, notBuilt, ownLook, signText, splitName)
+  Alias, Case, Names, Signature, Source, World, isAbout, isJson, isUnnamed, isUpperName, keyOf, modules, notBuilt, ownLook, signText, splitName)
 use self.syntax
 use self.types (Declared, Shape, Table, Type, belowId, caseText, defaultName, empty, plain)
 
 ## What is found so far. First all types, second names and `use`, then signatures and what types hold, so that the order of definitions does not
 ## matter. seen: "type Row", what stands in this file already. The other fields as in World and Names; `own` in them is the name in this file.
 type Found ← ⟨
-  seen: Set String, table: Dict String Declared, types: Dict String String, aliases: Dict String Alias, closed: Set String, hidden: Set String,
-  modules: Set String, imports: Dict String String, functions: Dict String Signature, cases: Dict String Case, constants: Dict String String,
-  sources: Dict String Source, below: Dict String Signature, owners: Dict String (Array String)⟩
+  seen: Set String ← Set.from([]), table: Dict String Declared, types: Dict String String ← Dict.from([]), aliases: Dict String Alias ← Dict.from([]),
+  closed: Set String ← Set.from([]), hidden: Set String ← Set.from([]), modules: Set String ← Set.from([]),
+  imports: Dict String String ← Dict.from([]), functions: Dict String Signature ← Dict.from([]), cases: Dict String Case ← Dict.from([]),
+  constants: Dict String String ← Dict.from([]), sources: Dict String Source, below: Dict String Signature ← Dict.from([]),
+  owners: Dict String (Array String) ← Dict.from([])⟩
 
 at(place: Place, message: String) → Result a Mistake ← Err(⟨at: place, message⟩)
 
@@ -32,16 +34,13 @@ worldOf(around: World, found: Found) → World ←
     functions: found.functions, cases: found.cases, constants: found.constants, types: found.types, aliases: found.aliases, hidden: found.hidden,
     owners: found.owners⟩
   ⟨..around, table: Table(found.table), library: if around.inLibrary then names else around.library,
-    program: if around.inLibrary then noNames else names, sources: found.sources, modules: found.modules, imports: found.imports,
+    program: if around.inLibrary then ⟨..⟩ else names, sources: found.sources, modules: found.modules, imports: found.imports,
     closed: found.closed, below: found.below⟩
 
 ## around: the world of the library, or one that is empty but for the types that the runtime knows, if this is the library itself.
 pub declare(around: World, definitions: Array syntax.Definition) → Result World Mistake ←
   Table(table) ← around.table
-  start: Found ← ⟨
-    seen: Set.from([]), table, types: Dict.from([]), aliases: Dict.from([]), closed: Set.from([]), hidden: Set.from([]), modules: Set.from([]),
-    imports: Dict.from([]), functions: Dict.from([]), cases: Dict.from([]), constants: Dict.from([]), sources: around.sources, below: Dict.from([]),
-    owners: Dict.from([])⟩
+  start: Found ← ⟨table, sources: around.sources, ..⟩
   found ← tryFold(definitions, start, (found, one) ↦ typeNames(around, found, one))?
   world ← worldOf(around, found)
   for one in definitions
@@ -122,7 +121,7 @@ contents(world: World, found: Found, definition: syntax.Definition) → Result F
       if public ∧ ¬opaque then allOpen(world, place, name, map(types, ((_, ty)) ↦ ty))? else ()
       # The layout of an object describes 64 words; one is for the number of a case.
       guard length(fields) ≤ 63 else at(place, "a record can have 63 fields; put some of them into a record of their own")
-      key ← must(world.program.types[name] → orElse(world.library.types[name]))
+      key ← keyOf(world, name)
       sources ← fold(defaults, found.sources, (all, (field, value)) ↦
         written ← map(find(fields, ((own, _)) ↦ own = field), ((_, ty)) ↦ ty)
         insert(all, defaultName(key, field), ⟨annotation: written, value, at: value.at⟩))
@@ -133,7 +132,7 @@ contents(world: World, found: Found, definition: syntax.Definition) → Result F
       if public then needOpenBehind(world, place, name, target)? else ()
       Ok(found)
     syntax.CaseType(name, vars, cases, ordered, opaque) →
-      key ← must(world.program.types[name] → orElse(world.library.types[name]))
+      key ← keyOf(world, name)
       (parts, found) ← tryFold(enumerate(cases), ([], found), ((done, before), (tag, one)) ↦
         after ← hide(once(before, "case", one.name, one.at)?, "case", public ∧ ¬opaque, one.name)
         types ← tryMap(one.parts, part ↦ known(vars, one.at, resolve(world, part)?))?
@@ -231,7 +230,7 @@ checkOrder(world: World, definition: syntax.Definition) → Result Unit Mistake 
   syntax.CaseType(name, vars, cases, true, _) →
     given ← map(vars, var ↦ ("Ord", var))
     Table(all) ← world.table
-    declared ← must(all[must(world.program.types[name] → orElse(world.library.types[name]))])
+    declared ← must(all[keyOf(world, name)])
     held ← match declared.shape
       Cases(held) → held
       Record(_) | Basic → impossible("a type with cases was declared as one")

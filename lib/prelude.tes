@@ -681,6 +681,9 @@ String.runeAtByte(text: String, i: I64) → Rune ← ?
 pub Rune.codePoint(rune: Rune) → I64 ← ?
 # For a number that is known to be one of a character.
 Rune.of(code: I64) → Rune ← ?
+## The other way round of codePoint. Not every number is one of a character.
+pub Rune.fromCodePoint(n: I64) → Option Rune ← if 0 ≤ n < 55296 ∨ 57344 ≤ n ≤ 1114111 then Some(Rune.of(n)) else None
+# Rune.fromCodePoint(233) ⇒ Some('é')
 Rune.text(rune: Rune) → String ← ?
 
 pub String.isEmpty(text: String) → Bool ← String.byteLength(text) = 0

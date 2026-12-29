@@ -1,0 +1,185 @@
+# Does a match cover every case? If not, an example of what is missing.
+#
+# The usual way (Maranget, "Warnings for pattern matching"): look at the first column, split it into the kinds of values that the patterns tell apart,
+# and go on with the parts of each kind. All types are known here, since this is asked behind the definition.
+
+use self.lexer (Mistake, Place, quoted)
+use self.scope (World)
+use self.typed (Pattern, PatternShape)
+use self.types (Shape, Store, Type, isKinds, plain, rune)
+
+## OneCase: its number; also Bool, 0 and 1. LaterCase: one that a type of the library may get one day. Whole: a tuple, a record, or what has no kinds.
+## OneText: None is any other text. Size: so many items; Some(front): or more, with so many of them in front of the others.
+pub type Kind ← OneCase(I64) | LaterCase | Whole | Numbers(I64, I64) | OneText(Option String) | Size(I64, Option I64)
+
+## The patterns of one line, one for each value that is looked at. No array: many rows go on with the same rest.
+pub type Row ← End | Cell(Pattern, Row)
+
+pub anything(ty: Type) → Pattern ← ⟨shape: Any, ty⟩
+pub takesAll(pattern: Pattern) → Bool ← pattern.shape is Any | Named(_)
+
+## These in front of a row.
+pub inFront(patterns: Array Pattern, row: Row) → Row ←
+  fold(reverse(patterns), row, (behind, one) ↦ Cell(one, behind))
+
+## Without alternatives.
+pub flat(pattern: Pattern) → Array Pattern ← match pattern.shape
+  Either(parts) → flatMap(parts, flat)
+  _ → [pattern]
+
+## The first pattern of a row, without alternatives, and the rest of it.
+pub heads(row: Row) → Array (Pattern, Row) ← match row
+  Cell(⟨shape: Either(parts), ty: _⟩, rest) → map(flatMap(parts, flat), one ↦ (one, rest))
+  Cell(first, rest) → [(first, rest)]
+  End → impossible("there is a pattern for each type")
+
+# ---------------------------------------------------------------- kinds of values
+
+## May this type get new cases later?
+pub grows(world: World, name: String) → Bool ← ¬world.inLibrary ∧ name ∈ world.library.types ∧ name ∉ ["Option", "Result"]
+
+lowest ← -9223372036854775808
+highest ← 9223372036854775807
+lastRune ← 1114111
+
+## The kinds of values of this type that these patterns tell apart, each with the types of its parts.
+pub kindsOf(world: World, store: Store, ty: Type, column: Array Pattern) → Array (Kind, Array Type) ← match look(store, ty)
+  Con("Bool", _) → [(OneCase(0), []), (OneCase(1), [])]
+  Con("I64", _) → numbers(lowest, highest, column)
+  Con("Rune", _) → numbers(0, lastRune, column)
+  Con("String", _) →
+    texts ← filterMap(column, pattern ↦ match pattern.shape
+      TextIs(text) → Some(text)
+      _ → None)
+    [..map(sort(distinct(texts)), text ↦ (OneText(Some(text)), [])), (OneText(None), [])]
+  Con("Array", [item]) → sizes(item, column)
+  Con(name, parts) → match shapeOf(world.table, store, name, parts)
+    Cases(cases) →
+      known ← map(enumerate(cases), ((tag, (_, held))) ↦ (OneCase(tag), held))
+      if grows(world, name) then [..known, (LaterCase, [])] else known
+    Record(fields) → [(Whole, map(fields, ((_, field)) ↦ field))]
+    Basic → [(Whole, [])]
+  Tuple(parts) → [(Whole, parts)]
+  Fun(_, _) | Var(_) | Unknown(_) → [(Whole, [])]
+
+## From each number at which a pattern begins, or behind which one ends, up to the next.
+numbers(low: I64, high: I64, column: Array Pattern) → Array (Kind, Array Type) ←
+  ends(a: I64, b: I64) → Array I64 ← if b < high then [a, b + 1] else [a]
+  found ← flatMap(column, pattern ↦ match pattern.shape
+    IntIs(n) → ends(n, n)
+    Between(a, b) → ends(a, b)
+    _ → [])
+  starts ← distinct(sort([low, ..filter(found, n ↦ n > low)]))
+  map(enumerate(starts), ((i, start)) ↦ (Numbers(start, if i + 1 < length(starts) then starts[i + 1] - 1 else high), []))
+
+sizes(item: Type, column: Array Pattern) → Array (Kind, Array Type) ←
+  most(count: (Array Pattern, Bool, Array Pattern) → I64) → I64 ← fold(column, 0, (n, pattern) ↦ match pattern.shape
+    Items(before, others, behind) → max(n, count(before, isSome(others), behind))
+    _ → n)
+  front ← most((before, isOpen, _) ↦ if isOpen then length(before) else 0)
+  back ← most((_, isOpen, behind) ↦ if isOpen then length(behind) else 0)
+  # From here on no place is counted from the front by one line and from the end by another: [_, true, ..] and [.., false, _].
+  longest ← max(most((before, _, behind) ↦ length(before) + length(behind)) + 1, front + back)
+  map(enumerate(Array.repeat(longest + 1, item)), ((n, _)) ↦ (Size(n, if n = longest then Some(n - back) else None), Array.repeat(n, item)))
+
+## The patterns for the parts in front of the rest of the row, if this pattern fits values of this kind.
+pub narrowed(kind: Kind, parts: Array Type, pattern: Pattern, rest: Row) → Option Row ←
+  match pattern.shape
+    Any | Named(_) → Some(if isEmpty(parts) then rest else inFront(map(parts, anything), rest))
+    CaseOf(tag, inner) → if kind is OneCase(wanted) ∧ tag = wanted then Some(inFront(inner, rest)) else None
+    Parts(inner) → if kind is Whole then Some(inFront(inner, rest)) else None
+    IntIs(n) → if kind is Numbers(a, b) ∧ a = n ∧ b = n then Some(rest) else None
+    Between(low, high) → if kind is Numbers(a, b) ∧ low ≤ a ∧ b ≤ high then Some(rest) else None
+    TextIs(text) → if kind is OneText(Some(wanted)) ∧ text = wanted then Some(rest) else None
+    Items(before, others, behind) → match kind
+      Size(n, more) →
+        between ← n - length(before) - length(behind)
+        if between = 0 ∧ (isNone(more) ∨ isSome(others)) then Some(inFront(before, inFront(behind, rest)))
+        else if between > 0 ∧ isSome(others) then Some(inFront(before, inFront(map(take(parts, between), anything), inFront(behind, rest))))
+        else None
+      _ → None
+    Either(_) → impossible("heads takes alternatives apart")
+
+# ---------------------------------------------------------------- in words
+
+## The letter for a range of them: one that can be seen, if there is one. Between 0xD800 and 0xDFFF there are no letters.
+someLetter(low: I64, high: I64) → String ←
+  seen ← max(low, 32)
+  start ← if 55296 ≤ seen ≤ 57343 then 57344 else seen
+  match first(filterMap(filter([start, 10, 9, 13, 0], n ↦ low ≤ n ≤ high), Rune.fromCodePoint))
+    Some('\0') → "'\\0'"
+    Some(letter) → quoted(f"{letter}", '\'')
+    None → "any other character"
+
+listed(before: String, parts: Array String, behind: String) → String ← f"{before}{join(parts, ", ")}{behind}"
+
+pub inWords(world: World, store: Store, ty: Type, kind: Kind, parts: Array String) → String ← match (kind, look(store, ty))
+  (Numbers(low, high), top) → if top = rune then someLetter(low, high) else if low = lowest then f"{high}" else f"{low}"
+  (LaterCase, _) → f"_ for the cases that {show(store, ty)} may get later"
+  (OneText(Some(text)), _) → quoted(text, '"')
+  (OneText(None), _) → "any other text"
+  (Size(_, None), _) → listed("[", parts, "]")
+  (Size(_, Some(front)), _) → listed("[", [..take(parts, front), "..", ..drop(parts, front)], "]")
+  (OneCase(tag), Con("Bool", _)) → if tag = 1 then "true" else "false"
+  (OneCase(tag), Con(name, held)) → match shapeOf(world.table, store, name, held)
+    Cases(cases) →
+      (case, inside) ← cases[tag]
+      if ¬isKinds(name) then if isEmpty(parts) then case else listed(f"{case}(", parts, ")")
+      else if parts ≠ ["_"] then parts[0]
+      else match inside
+        [Con(own, [])] → f"_ for {plain(own)}"
+        _ → f"_ for {plain(case)}"
+    Record(_) | Basic → "_"
+  (Whole, Con(name, held)) → match shapeOf(world.table, store, name, held)
+    Record(fields) → listed("⟨", map(zip(fields, parts), (((field, _), part)) ↦ f"{field}: {part}"), "⟩")
+    Cases(_) | Basic → "_"
+  (Whole, Tuple(_)) → listed("(", parts, ")")
+  _ → "_"
+
+# ---------------------------------------------------------------- what is missing
+
+## Alternatives in many places of one line can take time without end.
+mostSteps ← 3_000_000
+
+## One value for each type that no row fits, and how many steps it took so far. Err: too many.
+type Missing ← Result (Option (Array String), I64) Unit
+
+missing(world: World, store: Store, steps: I64, types: Array Type, rows: Array Row) → Missing ←
+  match types
+    [] → Ok((if isEmpty(rows) then Some([]) else None, steps))
+    _ if any(rows, fitsAll) → Ok((None, steps))
+    [ty, ..others] →
+      all ← flatMap(rows, heads)
+      steps ← steps + 1 + length(all)
+      guard steps ≤ mostSteps else Err(())
+      if all(all, ((first, _)) ↦ takesAll(first)) then
+        (found, steps) ← missing(world, store, steps, others, map(all, ((_, rest)) ↦ rest))?
+        Ok((map(found, rest ↦ ["_", ..rest]), steps))
+      else missingKind(world, store, steps, ⟨ty, others, all, kinds: kindsOf(world, store, ty, map(all, ((first, _)) ↦ first))⟩, 0)
+
+fitsAll(row: Row) → Bool ← match row
+  End → true
+  Cell(first, rest) → takesAll(first) ∧ fitsAll(rest)
+
+## ty: the type of the first value, and others the types behind it. all: the rows, taken apart.
+type Column ← ⟨ty: Type, others: Array Type, all: Array (Pattern, Row), kinds: Array (Kind, Array Type)⟩
+
+## In the first kind from `i` on in which something is missing.
+missingKind(world: World, store: Store, steps: I64, column: Column, i: I64) → Missing ←
+  if i ≥ length(column.kinds) then Ok((None, steps))
+  else
+    (kind, parts) ← column.kinds[i]
+    rows ← filterMap(column.all, ((first, rest)) ↦ narrowed(kind, parts, first, rest))
+    match missing(world, store, steps, [..parts, ..column.others], rows)?
+      (None, after) → missingKind(world, store, after, column, i + 1)
+      (Some(found), after) →
+        n ← length(parts)
+        Ok((Some([inWords(world, store, column.ty, kind, take(found, n)), ..drop(found, n)]), after))
+
+## at: of the match, or of the pattern that has to fit always.
+pub checkCover(world: World, store: Store, at: Place, ty: Type, patterns: Array Pattern) → Result Unit Mistake ←
+  match missing(world, store, 0, [ty], map(patterns, pattern ↦ Cell(pattern, End)))
+    Ok((Some(example), _)) → Err(⟨at, message: f"this does not cover every case, such as {example[0]}"⟩)
+    Ok((None, _)) → Ok(())
+    Err(_) →
+      Err(⟨at, message: "there are too many alternatives here to find out whether they cover every case; end it with _ → …, split it, or take fewer in one line"⟩)

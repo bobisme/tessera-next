@@ -1,10 +1,12 @@
 # Names of values, and calls: which function is meant, its arguments, constants. What a name says without any types stands in scope.tes.
 
 use self.fit (expect, inside, isMet, isUnknown, needInside)
+use self.cover (checkCover)
+use self.impossible (checkImpossible, checkReason, impossibleId)
 use self.lexer (Mistake, Place)
 use self.names (resolve, resolveIn, variables)
 use self.scope (
-  Case, Checked, Demand, Local, Locals, Scope, Signature, State, World, bound, findCase, imported, inLibraryToo, inTurn, isFunctionLocal, isJson, isModule, isUpperName, libraryFunction,
+  Case, Checked, Demand, Later, Local, Locals, Scope, Signature, State, World, bound, findCase, imported, inLibraryToo, inTurn, isFunctionLocal, isJson, isModule, isUpperName, libraryFunction,
   modules, needModule, noState, notBuilt, ofLibrary, ownFunction, ownersOf, short, typesWith)
 use self.syntax
 use self.typed
@@ -39,7 +41,10 @@ pub after(scope: Scope, state: State, earlier: Option typed.Expr, want: Type, e:
   _ → expr(scope, state, want, e)
 
 ## The arguments from left to right, but those that need a hint about their type wait for the others.
-fill(scope: Scope, state: State, at: Place, name: String, params: Array Type, arguments: Array Argument) → Result (Array typed.Expr, State) Mistake ←
+fill(scope: Scope, state: State, at: Place, name: String, params: Array Type, arguments: Array Argument)
+  → Result (found: Array typed.Expr, State) Mistake
+  ensures length(found) = length(params)
+  ←
   guard length(params) = length(arguments) else Err(⟨at, message: f"{name} takes {length(params)} arguments, not {length(arguments)}"⟩)
   wasOpen ← map(params, param ↦ isUnknown(state.store, param))
   # An argument before that said what a type parameter stands for: the 3 of min(d["a"], 3) has the type of d["a"].
@@ -77,7 +82,7 @@ pub apply(scope: Scope, state: State, at: Place, want: Type, f: Signature, argum
     Err(store) → (false, ⟨..state, store⟩)
   (arguments, state) ← fill(scope, state, at, short(f.id), params, arguments)?
   state ← if early then state else expect(scope, state, at, want, result)?
-  guard f.id ≠ ".impossible" else Err(notBuilt(at, "impossible"))
+  if f.id = impossibleId then checkReason(arguments[0])? else ()
   function: typed.Expr ← ⟨shape: typed.Global(f.id, types), ty: Fun(params, result), at⟩
   Ok((⟨shape: typed.Call(function, arguments), ty: result, at⟩, state))
 
@@ -141,9 +146,12 @@ example(ty: Type) → Type ← match ty
 
 ## What could only be checked behind the definition.
 pub allMet(scope: Scope, state: State) → Result Unit Mistake ←
-  for demand in state.later
-    guard ¬isJson(demand.group) else Err(notBuilt(demand.at, "the JSON of a type"))
-    isMet(demand, scope, state.store)?
+  for one in state.later
+    match one
+      Meets(⟨at, group, ty: _, why: _⟩) if isJson(group) → Err(notBuilt(at, "the JSON of a type"))?
+      Meets(demand) → isMet(demand, scope, state.store)?
+      Covers(at, ty, patterns) → checkCover(scope.world, state.store, at, ty, patterns)?
+      MayBeImpossible(ty, arms) → checkImpossible(scope.world, state.store, ty, arms)?
   Ok(())
 
 ## The constant that has this name here.

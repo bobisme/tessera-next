@@ -7,9 +7,9 @@ use self.fit (expect, intoKinds, isUnknown, kindsIn, needInside, resultIntoKinds
 use self.lexer (Mistake, Place)
 use self.names (resolveIn)
 use self.operators (arithmetic, comparison, membership, negative)
-use self.patterns (names, sure)
+use self.patterns (Rules, fewCombinations, fitted, names, sure)
 use self.records (field, record)
-use self.scope (Checked, Local, Locals, Rebound, Scope, State, bound, findCase, inTurn, isModule, isNothing, notBuilt)
+use self.scope (Checked, Later, Local, Locals, Rebound, Scope, State, bound, findCase, inTurn, isModule, isNothing, notBuilt)
 use self.syntax
 use self.typed
 use self.types (Type, array, bool, f64, i64, result, rune, string, unit)
@@ -72,8 +72,8 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
     syntax.Record(base, fields) → record(scope, state, at, want, base, fields)
     syntax.If(test, yes, no) →
       wasOpen ← isUnknown(state.store, want)
-      (test, state) ← condition(scope, state, test)?
-      (yes, state) ← expr(scope, state, want, yes)?
+      ((test, locals), state) ← condition(scope, state, test)?
+      (yes, state) ← expr(bound(scope, locals), state, want, yes)?
       (no, state) ← after(scope, state, if wasOpen then Some(yes) else None, want, no)?
       Ok((make(at, want, typed.If(test, yes, no)), state))
     syntax.Let(binding, body) →
@@ -100,8 +100,8 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
     syntax.Product(_, _) → Err(notBuilt(at, "@"))
     syntax.Compare(first, rest) → comparison(scope, state, at, want, first, rest)
     syntax.In(item, all) → membership(scope, state, at, want, item, all)
-    syntax.And(_, _) →
-      (test, state) ← condition(scope, state, e)?
+    syntax.And(_, _) | syntax.Is(_, _) →
+      ((test, _), state) ← condition(scope, state, e)?
       fits(scope, state, at, want, make(at, bool, test.shape))
     syntax.Or(a, b) →
       (a, state) ← expr(scope, state, bool, a)?
@@ -114,19 +114,52 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
     syntax.Member(_, _) → Err(notBuilt(at, "a function with its type in front, such as Array.repeat"))
     syntax.Lambda(_, _) → Err(notBuilt(at, "a lambda"))
     syntax.Each(_, _) | syntax.Reads(_) | syntax.It → Err(notBuilt(at, "items[].price and .price"))
-    syntax.Match(_, _) → Err(notBuilt(at, "match"))
-    syntax.Is(_, _) → Err(notBuilt(at, "is"))
+    syntax.Match(value, arms) → matched(scope, state, at, want, value, arms)
     syntax.For(_, _, _) → Err(notBuilt(at, "for"))
     syntax.Guard(_, _, _) → Err(notBuilt(at, "guard"))
     syntax.Try(_) → Err(notBuilt(at, "?"))
 
-## A condition. With ∧ a name that the left side binds is known on the right one, as soon as there is an `is`.
-condition(scope: Scope, state: State, e: syntax.Expr) → Checked ← match e.shape
+## A condition, and the names that it binds if it is true.
+condition(scope: Scope, state: State, e: syntax.Expr) → Result ((typed.Expr, Array Local), State) Mistake ← match e.shape
+  syntax.Is(one, wanted) →
+    (open, state) ← unknown(state)
+    (value, state) ← expr(scope, state, open, one)?
+    ((pattern, locals), state) ← fitted(scope, state, ⟨free: nameOf(one), ..⟩, value.ty, wanted)?
+    Ok(((make(e.at, bool, typed.Is(value, pattern)), locals), state))
   syntax.And(a, b) →
-    (a, state) ← condition(scope, state, a)?
-    (b, state) ← condition(scope, state, b)?
-    Ok((make(e.at, bool, typed.If(a, b, ⟨..b, shape: typed.Truth(false)⟩)), state))
-  _ → expr(scope, state, bool, e)
+    ((a, before), state) ← condition(scope, state, a)?
+    ((b, more), state) ← condition(bound(scope, before), state, b)?
+    Ok(((make(e.at, bool, typed.If(a, b, ⟨..b, shape: typed.Truth(false)⟩)), [..more, ..before]), state))
+  _ →
+    (test, state) ← expr(scope, state, bool, e)?
+    Ok(((test, []), state))
+
+## The name that a pattern for this value may bind again: user in `match user` and `user is Some(user)`.
+nameOf(value: syntax.Expr) → Array String ← match value.shape
+  syntax.Value(name) → [name]
+  _ → []
+
+armOf(pattern: typed.Pattern, guard: Option typed.Expr, body: typed.Expr) → typed.Arm ← ⟨pattern, guard, body⟩
+
+matched(scope: Scope, state: State, at: Place, want: Type, one: syntax.Expr, arms: Array syntax.Arm) → Checked ←
+  rules: Rules ← ⟨free: nameOf(one), ..⟩
+  (open, state) ← unknown(state)
+  (value, state) ← expr(scope, state, open, one)?
+  (found, state) ← inTurn(arms, state, (before, arm) ↦
+    ((pattern, locals), before) ← fitted(scope, before, rules, value.ty, arm.pattern)?
+    inside ← bound(scope, locals)
+    match arm.guard
+      None →
+        (body, before) ← expr(inside, before, want, arm.body)?
+        Ok((armOf(pattern, None, body), before))
+      Some(test) →
+        fewCombinations(arm.pattern.at, pattern)?
+        ((test, more), before) ← condition(inside, before, test)?
+        (body, before) ← expr(bound(inside, more), before, want, arm.body)?
+        Ok((armOf(pattern, Some(test), body), before)))?
+  state ← askLater(state, Covers(at, value.ty, filterMap(found, arm ↦ if isNone(arm.guard) then Some(arm.pattern) else None)))
+  state ← askLater(state, MayBeImpossible(value.ty, zip(map(arms, arm ↦ arm.pattern.at), found)))
+  Ok((make(at, want, typed.Match(value, found)), state))
 
 whole(scope: Scope, state: State, at: Place, want: Type, n: I64) → Checked ← match look(state.store, want)
   Con("F64", _) → Ok((make(at, f64, typed.Decimal(F64.from(n))), state))

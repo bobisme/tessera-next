@@ -42,5 +42,30 @@ programs/compiler/src/expressions.tes
 
 == the checker in Tessera asks the last demand first
 programs/compiler/src/calls.tes
---   for demand in state.later
-++   for demand in reverse(state.later)
+--   for one in state.later
+++   for one in reverse(state.later)
+
+== the checker in Tessera forgets what an alternative says about the type of a name
+programs/compiler/src/patterns.tes
+--     Ok(store) → Ok(((⟨shape: typed.Named(first.own), ty⟩, [⟨..first, ty⟩]), ⟨..state, store⟩))
+++     Ok(_) → Ok(((⟨shape: typed.Named(first.own), ty⟩, [⟨..first, ty⟩]), state))
+
+== the checker in Tessera does not tell inner alternatives the names of the outer one
+programs/compiler/src/patterns.tes
+-- again: [..locals, ..rules.again]
+++ again: locals
+
+== the checker in Tessera asks impossible lines before missing cases
+programs/compiler/src/expressions.tes
+--   state ← askLater(state, MayBeImpossible(value.ty, zip(map(arms, arm ↦ arm.pattern.at), found)))
+++   state ← ⟨..state, later: [MayBeImpossible(value.ty, zip(map(arms, arm ↦ arm.pattern.at), found)), ..state.later]⟩
+
+== the checker in Tessera does not see an old value in the condition of a line
+programs/compiler/src/typed.tes
+--     Some(test) → [test, arm.body]
+++     Some(_) → [arm.body]
+
+== the checker in Tessera keeps a name in the advice for a line that is not left
+programs/compiler/src/impossible.tes
+--       typed.Named(own) if ¬isEmpty(more) → [..after.kept, own]
+++       typed.Named(own) → [..after.kept, own]

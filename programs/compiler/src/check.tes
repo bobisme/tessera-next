@@ -6,7 +6,7 @@ use self.definitions (define)
 use self.lexer (Mistake)
 use self.names (basic)
 use self.parser (parse)
-use self.scope (World, noState, noWorld)
+use self.scope (World, noState)
 use self.syntax
 use self.typed
 use self.types (Shape, Table)
@@ -14,7 +14,7 @@ use self.types (Shape, Table)
 ## The names and types of the library. Its bodies are not checked yet.
 pub library(source: String) → Result World Mistake ←
   known ← Table(Dict.from(map(basic, ((name, n)) ↦ (name, ⟨params: Array.repeat(n, "a"), shape: Basic, ..⟩))))
-  declare(⟨..noWorld, inLibrary: true, table: known⟩, parse(source, true)?)
+  declare(⟨inLibrary: true, table: known, ..⟩, parse(source, true)?)
 
 ## What a file declares, and what became of each definition: an example of a mistake does not hide what is behind it.
 pub type Checked ← ⟨world: World, definitions: Array (syntax.Definition, Result typed.Definition Mistake)⟩

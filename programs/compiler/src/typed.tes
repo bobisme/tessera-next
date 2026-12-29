@@ -11,13 +11,17 @@ pub type ExprShape ←
   Whole(I64) | Decimal(F64) | Quote(String) | Letter(Rune) | Truth(Bool) | Unit | Joined(Array Expr) | Shown(Expr)
   | Local(String) | Global(String, Array Type) | Constant(String)
   | Case(I64, Array Expr) | Product(Array Expr) | Part(Expr, I64) | List(Array Item) | Index(Expr, Expr) | Call(Expr, Array Expr)
-  | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Let(Pattern, Expr, Expr) | Try(Expr)
+  | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Is(Expr, Pattern) | Let(Pattern, Expr, Expr) | Try(Expr)
   | Arithmetic(syntax.Operation, Expr, Expr) | Compare(syntax.Order, Expr, Expr) | Negative(Expr) | ToFloat(Expr)
 pub type Item ← One(Expr) | Spread(Expr)
-pub type Arm ← ⟨pattern: Pattern, body: Expr⟩
+pub type Arm ← ⟨pattern: Pattern, guard: Option Expr, body: Expr⟩
 
 pub type Pattern ← ⟨shape: PatternShape, ty: Type⟩
-pub type PatternShape ← Any | Named(String) | CaseOf(I64, Array Pattern) | Parts(Array Pattern)
+## IntIs: also a letter, by its number. CaseOf: the number of the case, and for Bool 0 or 1. Between: both ends count. Items: those at the start, what
+## stands for the others if there may be more, and those at the end. Either: alternatives that bind the same names, with the same names of their own.
+pub type PatternShape ←
+  Any | Named(String) | IntIs(I64) | TextIs(String) | Between(I64, I64) | CaseOf(I64, Array Pattern) | Parts(Array Pattern)
+  | Items(Array Pattern, Option Pattern, Array Pattern) | Either(Array Pattern)
 
 pub type Statement ← Assert(Expr, Place) | Bind(Pattern, Expr)
 
@@ -27,16 +31,31 @@ pub type Definition ←
   Function(String, Array Pattern, Type, Option Expr) | Fixed(Expr) | Defaults(Array (String, Expr))
   | Rows(Array (Expr, Expr)) | Block(Array Statement) | Declared
 
+## The patterns that stand directly in one that is no Either.
+pub inner(pattern: Pattern) → Array Pattern ← match pattern.shape
+  Any | Named(_) | IntIs(_) | TextIs(_) | Between(_, _) → []
+  CaseOf(_, parts) | Parts(parts) | Either(parts) → parts
+  Items(before, None, behind) → [..before, ..behind]
+  Items(before, Some(others), behind) → [..before, others, ..behind]
+
+## The names of the locals that it binds. All alternatives have the same ones.
+pub bound(pattern: Pattern) → Array String ← match pattern.shape
+  Named(own) → [own]
+  Either(parts) → bound(parts[0])
+  _ → flatMap(inner(pattern), bound)
+
 ## What stands directly in an expression.
 pub children(e: Expr) → Array Expr ← match e.shape
   Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Local(_) | Global(_, _) | Constant(_) → []
   Joined(all) | Case(_, all) | Product(all) → all
-  Shown(a) | Part(a, _) | Negative(a) | ToFloat(a) | Try(a) → [a]
+  Shown(a) | Part(a, _) | Negative(a) | ToFloat(a) | Try(a) | Is(a, _) → [a]
   List(items) → map(items, itemValue)
   Index(a, b) | Let(_, a, b) | Arithmetic(_, a, b) | Compare(_, a, b) → [a, b]
   Call(f, all) → [f, ..all]
   If(a, b, c) → [a, b, c]
-  Match(a, arms) → [a, ..arms[].body]
+  Match(a, arms) → [a, ..flatMap(arms, arm ↦ match arm.guard
+    Some(test) → [test, arm.body]
+    None → [arm.body])]
 
 itemValue(item: Item) → Expr ← match item
   One(value) | Spread(value) → value
@@ -70,13 +89,16 @@ pub finished(store: Store, e: Expr) → Expr ←
     Compare(sign, a, b) → Compare(sign, go(a), go(b))
     Call(f, all) → Call(go(f), map(all, go))
     If(a, b, c) → If(go(a), go(b), go(c))
-    Match(a, arms) → Match(go(a), map(arms, arm ↦ ⟨pattern: finishedPattern(store, arm.pattern), body: go(arm.body)⟩))
+    Match(a, arms) → Match(go(a), map(arms, arm ↦ ⟨pattern: finishedPattern(store, arm.pattern), guard: map(arm.guard, go), body: go(arm.body)⟩))
+    Is(a, pattern) → Is(go(a), finishedPattern(store, pattern))
   ⟨shape, ty: final(store, e.ty), at: e.at⟩
 
 pub finishedPattern(store: Store, pattern: Pattern) → Pattern ←
   all(parts: Array Pattern) → Array Pattern ← map(parts, part ↦ finishedPattern(store, part))
   shape ← match pattern.shape
-    Any | Named(_) → pattern.shape
+    Any | Named(_) | IntIs(_) | TextIs(_) | Between(_, _) → pattern.shape
     CaseOf(tag, parts) → CaseOf(tag, all(parts))
     Parts(parts) → Parts(all(parts))
+    Items(before, others, behind) → Items(all(before), map(others, one ↦ finishedPattern(store, one)), all(behind))
+    Either(parts) → Either(all(parts))
   ⟨shape, ty: final(store, pattern.ty)⟩

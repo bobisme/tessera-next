@@ -2,7 +2,7 @@
 # wanted, the value becomes one.
 
 use self.lexer (Mistake, Place)
-use self.scope (Demand, Locals, Scope, State, noNames, noState, noWorld, ownWords)
+use self.scope (Demand, Locals, Names, Scope, State, noState, ownWords)
 use self.syntax
 use self.typed
 use self.typed (Expr)
@@ -150,7 +150,7 @@ pub intoKinds(scope: Scope, state: State, at: Place, want: Type, value: Expr) �
 
 ## The case with this number, and a name for the one value in it.
 arm(whole: Type, tag: I64, name: String, ty: Type, body: Expr) → typed.Arm ←
-  ⟨pattern: ⟨shape: typed.CaseOf(tag, [⟨shape: typed.Named(name), ty⟩]), ty: whole⟩, body⟩
+  ⟨pattern: ⟨shape: typed.CaseOf(tag, [⟨shape: typed.Named(name), ty⟩]), ty: whole⟩, guard: None, body⟩
 
 ## The same for the error of a Result; and whether anything had to be done. handOn: for a ?, which takes the value out and returns the error.
 pub resultIntoKinds(scope: Scope, state: State, at: Place, good: Type, bad: Type, value: Expr, handOn: Bool) → Result ((Expr, Bool), State) Mistake ←
@@ -176,9 +176,9 @@ both ← kinds([Con("Problem", []), Con("IOError", [])])
 
 scope(returns: Option Type) → Scope ←
   problem: Declared ← ⟨params: [], shape: Cases([("Bad", []), ("Good", [])]), ..⟩
-  library ← ⟨..noNames, types: Dict.from([("IOError", "IOError")])⟩
+  library: Names ← ⟨types: Dict.from([("IOError", "IOError")]), ..⟩
   check(_: Scope, _: State, _: Type, _: syntax.Expr) → Result (Expr, State) Mistake ← impossible("no expression in these tests has others in it")
-  ⟨world: ⟨..noWorld, table: Table(Dict.from([("Problem", problem)])), library⟩, locals: NoLocals, vars: [], given: [("Eq", "a")], returns, check⟩
+  ⟨world: ⟨table: Table(Dict.from([("Problem", problem)])), library, ..⟩, locals: NoLocals, vars: [], given: [("Eq", "a")], returns, check⟩
 
 said(returns: Option Type, want: Type, got: Type) → String ← match expect(scope(returns), noState, here, want, got)
   Ok(_) → "fits"

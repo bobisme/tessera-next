@@ -1,0 +1,211 @@
+# Patterns, `match`, `is`, cover and `impossible`, for the type checker in Tessera (programs/compiler). As in checked.tes, the suite compares what it makes of
+# each definition with OCaml, so what is not built there may not be in here. Written from the rules in the guide, not from what either of the two does.
+
+use std.date (Date)
+use std.fs
+
+type Place ← ⟨name: String, at: (F64, F64), near: Option Place ← None⟩
+type Kind ← Small | Large(I64) | Named(String, Place) | Both(Kind, Kind)
+type Level ← Low < Middle < High
+type Tree a ← Leaf | Node(Tree a, a, Tree a)
+type Problem ← Missing(String) | Broken
+type Single ← Single(Level)
+
+limit ← 10
+
+# ---------------------------------------------------------------- one value
+
+numbers(n: I64) → String ← match n
+  0 → "none"
+  -1 | 1 → "one"
+  -9223372036854775808..=-2 → "below"
+  2..=9 | 11..=20 → "some"
+  many if many > limit → f"{many}"
+  _ → "ten"
+
+letters(letter: Rune) → I64 ← match letter
+  'a' | 'e' | '\'' → 1
+  '\0' → 2
+  '\n' → 3
+  _ → 4
+
+texts(text: String) → I64 ← match text
+  "" → 0
+  "a \"b\"" | "c" → 1
+  other if length(other) = 3 ∧ other ≠ "abc" → 2
+  _ → 3
+
+truth(a: Bool, b: Bool) → I64 ← match (a, b)
+  (true, false) | (false, true) → 1
+  (false, false) → 2
+  (true, true) → 3
+
+nothing(x: ()) → I64 ← match x
+  _ → 1
+
+# ---------------------------------------------------------------- parts, and the numbers of locals
+
+kinds(kind: Kind) → String ← match kind
+  Small → "small"
+  Large(1 | 2) → "one or two"
+  Large(n) → f"{n}"
+  Named(name, ⟨name: other, at: (x, _), near: Some(_)⟩) if name = other → f"{name} {x}"
+  Named(_, place) → place.name
+  Both(Large(n), Large(_)) | Both(Small, Large(n)) | Large(n) → f"{n}"
+  Both(a, Both(Small, _)) → kinds(a)
+  Both(_, b) → kinds(b)
+
+records(place: Place) → F64 ← match place
+  ⟨near: Some(⟨name, at: (x, y), near: None⟩), at: (left, _), name: _⟩ if name = "home" → x + y + left
+  ⟨at: (x, _), name: _, near: _⟩ if x = 0 → 0
+  ⟨name: _, at, near: _⟩ → at.0
+
+arrays(items: Array I64) → I64 ← match items
+  [] → 0
+  [one] → one
+  [first, .., 0] → first
+  [_, _, ..rest] if length(rest) > 5 → length(rest)
+  [..front, last] → last + length(front)
+
+fromBothEnds(items: Array (I64, Bool)) → I64 ← match items
+  [(1, _), .., (_, true)] → 1
+  [(n, true), ..] | [_, .., (n, false)] → n
+  [(n, _)] → n
+  [_, _, ..] | [] → 0
+
+tree(t: Tree a, other: a) → a ← match t
+  Leaf → other
+  Node(Leaf, value, _) | Node(_, value, Leaf) → value
+  Node(Node(_, value, _), _, Node(_, _, _)) → value
+
+wide(a: Bool, b: Option I64, c: Level) → I64 ← match (a, b, c)
+  (true, Some(n), _) → n
+  (_, None, High) → 1
+  (false, _, Low | Middle) → 2
+  (true, None, _) → 3
+  (_, Some(_), High) → 4
+
+# ---------------------------------------------------------------- the type of the whole
+
+toNumber(x: F64, n: I64) → F64 ← x × match n
+  0 → 1.5
+  _ → 2.5
+
+firstSaysMore(n: I64) → Array I64 ←
+  found ← match n
+    0 → []
+    1 → [n]
+    _ → []
+  found
+
+inside(found: Option (Option I64)) → Option I64 ← match found
+  Some(Some(n)) → Some(n + 1)
+  Some(None) → None
+  None → None
+
+# ---------------------------------------------------------------- the same name again
+
+unwrap(user: Option Place) → String ← match user
+  Some(user) → user.name
+  None → "nobody"
+
+unwrapBoth(user: Option Place, more: Bool) → String ←
+  if user is Some(user) ∧ more ∧ user.near is Some(near) ∧ near.name ≠ user.name then f"{user.name} {near.name}"
+  else if user is None then "nobody"
+  else "no neighbor"
+
+questions(kind: Kind, items: Array I64) → (Bool, Bool, Bool) ←
+  (kind is Small | Large(_), ¬(items is [_, ..]), items is [1, ..rest] ∧ rest is [2] ∨ kind is Large(limited) ∧ limited > limit)
+
+inArms(kind: Option Kind, n: I64) → I64 ← match kind
+  Some(inner) if inner is Large(m) ∧ m > n → m
+  Some(Named(name, _)) if name is "a" | "b" → 1
+  Some(_) → if n is 1..=5 then n else 0
+  None → n
+
+# ---------------------------------------------------------------- several kinds of errors
+
+why(found: Result I64 (IOError | Problem)) → String ← match found
+  Ok(n) → f"{n}"
+  Err(Missing(name)) → name
+  Err(fs.NotFound) → "no file"
+  Err(Broken) → "broken"
+  Err(_) → "another one"
+
+changed(found: Result I64 Problem) → Result I64 (IOError | Problem) ← match found
+  Ok(0) → Err(Broken)
+  Ok(n) → Ok(n)
+  Err(_) → found
+
+errors(bad: Problem) → Result I64 (IOError | Problem) ← match bad
+  Broken → Err(Broken)
+  Missing(_) → Err(bad)
+
+ofLibrary(bad: IOError) → I64 ← match bad
+  fs.NotFound → 1
+  _ → 2
+
+# ---------------------------------------------------------------- always, and never
+
+sureOnes((a, b): (I64, I64), Single(level): Single, ⟨name, at: (x, _), near: _⟩: Place) → F64 ←
+  (c, (d, _)) ← (a, (b, name))
+  Single(again) ← Single(level)
+  if again = level ∧ c = d then x else -x
+
+cannot(kind: Kind, level: Level) → I64 ← match (kind, level)
+  (Small, Low) → 1
+  (Large(n), _) → n
+  (Small, Middle | High) → impossible("a small one is always low")
+  (Named(_, _) | Both(_, _), _) → impossible(f"level {level} has numbers only")
+
+cannotBeText(text: String) → I64 ← match text
+  "a" → 1
+  _ → impossible("the caller has asked for a")
+
+cannotBeLibrary(bad: IOError) → I64 ← match bad
+  fs.NotFound → 1
+  _ → impossible("the file was read a moment ago")
+
+cannotBeTextOrFalse(text: String, yes: Bool) → I64 ← match (text, yes)
+  ("a", true) → 1
+  (_, _) → impossible("nobody asks for anything else")
+
+inMoreThanOne(kind: Option Kind) → I64 ← match kind
+  Some(_) → impossible("there is none")
+  None → 1
+
+sometimes(level: Level, n: I64) → I64 ← match level
+  Low → 1
+  _ → if n > 3 then 2 else impossible("n is above 3")
+
+deep(n: I64, level: Level) → I64 ← match level
+  Low → match n
+    0 → 1
+    _ → 2
+  Middle | High →
+    m ← match n
+      1 → 2
+      more → more + 1
+    m × 2
+
+test "in a test"
+  Single(level) ← Single(Low)
+  assert numbers(3) = "some" ∧ level is Low
+  assert Some(3) is Some(3)
+
+# What one alternative says about the type of a name, the others know too.
+learned() → I64 ← match (None, None)
+  (Some(a), _) | (_, Some(a)) → a + 1
+  _ → 0
+
+both(first: Kind) → I64 ← match first
+  Both(Large(n), _) | Both(_, Large(n) | Both(Large(n), _)) → n
+  _ → 0
+
+builtInKinds(found: Result Unit (Rune | I64 | Bool | String)) → I64 ← match found
+  Err('a') → 1
+  Err(3) | Err(5..=6) → 2
+  Err(true) → 3
+  Err("a") → 4
+  Ok(_) → 5
+  Err(_) → 6

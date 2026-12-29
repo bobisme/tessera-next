@@ -23,22 +23,19 @@ pub type Source ← ⟨annotation: Option syntax.Type, value: syntax.Expr, at: P
 ## Of the library, or of the program. types: as it is written, and as it stands in the table; constants the same. hidden: "type Row", without pub.
 ## owners: for the name of a function all types that have one below them.
 pub type Names ← ⟨
-  functions: Dict String Signature, cases: Dict String Case, constants: Dict String String, types: Dict String String,
-  aliases: Dict String Alias, hidden: Set String, owners: Dict String (Array String)⟩
+  functions: Dict String Signature ← Dict.from([]), cases: Dict String Case ← Dict.from([]), constants: Dict String String ← Dict.from([]),
+  types: Dict String String ← Dict.from([]), aliases: Dict String Alias ← Dict.from([]), hidden: Set String ← Set.from([]),
+  owners: Dict String (Array String) ← Dict.from([])⟩
 
 ## modules: those of the library that this file uses. imports: "type Exit" is cli.Exit, "function readText" is fs.readText; also "case ...".
 ## closed: types of the program without pub. below: Money.cents, the functions below its types. inLibrary: this is a file of the library.
 pub type World ← ⟨
-  inLibrary: Bool, table: Table, library: Names, program: Names, sources: Dict String Source, modules: Set String, imports: Dict String String,
-  closed: Set String, below: Dict String Signature⟩
+  inLibrary: Bool ← false, table: Table ← Table(Dict.from([])), library: Names ← ⟨..⟩, program: Names ← ⟨..⟩,
+  sources: Dict String Source ← Dict.from([]), modules: Set String ← Set.from([]), imports: Dict String String ← Dict.from([]),
+  closed: Set String ← Set.from([]), below: Dict String Signature ← Dict.from([])⟩
 
-pub noNames: Names ← ⟨
-  functions: Dict.from([]), cases: Dict.from([]), constants: Dict.from([]), types: Dict.from([]), aliases: Dict.from([]), hidden: Set.from([]),
-  owners: Dict.from([])⟩
-
-pub noWorld: World ← ⟨
-  inLibrary: false, table: Table(Dict.from([])), library: noNames, program: noNames, sources: Dict.from([]), modules: Set.from([]),
-  imports: Dict.from([]), closed: Set.from([]), below: Dict.from([])⟩
+## How the table calls the type that this name means in this file.
+pub keyOf(world: World, name: String) → String ← must(orElse(world.program.types[name], world.library.types[name]))
 
 # ---------------------------------------------------------------- one place, and what changes on the way through a definition
 
@@ -67,7 +64,7 @@ pub type Checked ← Result (typed.Expr, State) Mistake
 ## What does change. names: how many locals have got a name. later: what can only be checked when all types of the definition are known. constants:
 ## those that are worked out, with their final types. open: those that are being worked out. again: names that were bound again, the last one last.
 pub type State ← ⟨
-  store: Store, names: I64, later: Array Demand, constants: Dict String typed.Expr, open: Array String, again: Array Rebound⟩
+  store: Store, names: I64, later: Array Later, constants: Dict String typed.Expr, open: Array String, again: Array Rebound⟩
   ## A type that is to be found out.
   pub unknown(state: State) → (Type, State) ←
     (ty, store) ← fresh(state.store)
@@ -83,7 +80,12 @@ pub type State ← ⟨
   ## A name that no program can write.
   pub rename(state: State, name: String) → (String, State) ← (f"{name}.{state.names + 1}", ⟨..state, names: state.names + 1⟩)
 
-  pub demand(state: State, one: Demand) → State ← ⟨..state, later: [..state.later, one]⟩
+  pub askLater(state: State, one: Later) → State ← ⟨..state, later: [..state.later, one]⟩
+  pub demand(state: State, one: Demand) → State ← askLater(state, Meets(one))
+
+## What is asked when all types of a definition are known, one after the other as they came. Covers: do these patterns take every value of the type?
+## MayBeImpossible: the lines of a `match`, each with its place, if one of them says that it cannot happen.
+pub type Later ← Meets(Demand) | Covers(Place, Type, Array typed.Pattern) | MayBeImpossible(Type, Array (Place, typed.Arm))
 
 ## `why` works only for types of this group. The group "÷": whole numbers there become an F64, so it has to be known what they are.
 pub type Demand ← ⟨at: Place, group: String, ty: Type, why: String⟩

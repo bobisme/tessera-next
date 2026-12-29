@@ -1,0 +1,350 @@
+== of two mistakes in one arm the first from the left counts, and the pattern comes before what is behind the arrow
+f(n: Option I64) → I64 ← match n
+  Some("a") → "b"
+  None → "c"
+g(n: Option I64) → I64 ← match n
+  Some(_) → "b"
+  Some(_, _) → 1
+h(n: Option I64) → I64 ← match n
+  Some(_) if 3 → "b"
+  None → 1
+i(n: Option I64) → I64 ← match n + 1
+  Som(_) → 1
+j(p: (I64, String)) → I64 ← match p
+  ("a", 1) → 1
+-- 2:8: expected I64, got String
+-- 5:13: expected I64, got String
+-- 8:14: expected Bool, got I64
+-- 10:32: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 13:4: expected I64, got String
+
+== a mistake of types comes before a missing case, and the inner match before the outer one
+type State ← Open | Closed(I64) | Archived
+f(s: State) → I64 ← match s
+  Open → 1
+  Closed(n) → "n"
+g(s: State) → I64 ← match s
+  Open → match s
+    Open → 1
+    Archived → 2
+  Closed(n) → n
+h(s: State) → I64 ←
+  Closed(n) ← s
+  match s
+    Open → n
+-- 4:15: expected I64, got String
+-- 6:10: this does not cover every case, such as Closed(_)
+-- 11:3: this does not cover every case, such as Open
+
+== what is missing: the first case in the order of the type, and in it the first one of its parts
+type State ← Open | Closed(I64) | Archived
+f(p: (State, State)) → I64 ← match p
+  (Archived, _) → 1
+  (Closed(_), Open | Closed(_)) → 2
+  (Open, Archived) → 3
+g(p: (State, State)) → I64 ← match p
+  (Archived, _) → 1
+  (Closed(3), _) | (Open, _) → 2
+h(p: (State, State)) → I64 ← match p
+  (_, Open) → 1
+  (Open, _) → 2
+  (Closed(_), Closed(4)) → 3
+i(p: Option (Option Bool)) → I64 ← match p
+  Some(Some(true)) → 1
+  None → 1
+j(p: Result Bool Bool) → I64 ← match p
+  Err(true) → 1
+  Ok(_) → 2
+-- 2:30: this does not cover every case, such as (Open, Open)
+-- 6:30: this does not cover every case, such as (Closed(2), _)
+-- 9:30: this does not cover every case, such as (Closed(_), Closed(3))
+-- 13:36: this does not cover every case, such as Some(None)
+-- 16:32: this does not cover every case, such as Err(false)
+
+== what is missing: numbers, letters and texts, from the lowest
+f(n: I64) → I64 ← match n
+  5 → 1
+  6..=9 → 2
+g(n: I64) → I64 ← match n
+  -9223372036854775808..=4 → 1
+  6 | 8..=9223372036854775807 → 2
+h(l: Rune) → I64 ← match l
+  '\0' | '\t' | ' ' → 1
+  _ if 1 > 2 → 2
+i(l: Rune) → I64 ← match l
+  ' ' → 1
+j(p: (String, Bool)) → I64 ← match p
+  ("b", _) → 1
+  ("a", true) → 2
+  (_, true) → 3
+-- 1:19: this does not cover every case, such as 4
+-- 4:19: this does not cover every case, such as 5
+-- 7:20: this does not cover every case, such as any other character
+-- 10:20: this does not cover every case, such as '\n'
+-- 12:30: this does not cover every case, such as ("a", false)
+
+== what is missing: arrays, the short ones first
+f(xs: Array Bool) → I64 ← match xs
+  [true, ..] → 1
+  [.., true] → 2
+g(xs: Array Bool) → I64 ← match xs
+  [] | [_] → 1
+  [true, ..] → 2
+  [_, .., true] → 3
+h(xs: Array (Option I64)) → I64 ← match xs
+  [None, ..] | [] → 1
+  [Some(_), _] → 2
+-- 1:27: this does not cover every case, such as []
+-- 4:27: this does not cover every case, such as [false, false]
+-- 8:35: this does not cover every case, such as [Some(_)]
+
+== names in alternatives: the first one that a side lacks, and at its place
+f(p: (Option I64, Option I64)) → I64 ← match p
+  (Some(a), Some(b)) | (Some(b), _) → a + b
+  _ → 1
+g(p: (Option I64, Option I64)) → I64 ← match p
+  (Some(a), _) | (Some(a), Some(b)) → a + b
+  _ → 1
+h(p: (I64, String)) → I64 ← match p
+  (a, _) | (_, a) → 1
+i(p: (I64, I64)) → I64 ← match p
+  (a, a) | (b, _) → 1
+-- 2:24: a has a value in the other alternatives, but not in this one; each binds the same names
+-- 5:3: b has a value in the other alternatives, but not in this one; each binds the same names
+-- 8:16: a is of the type I64 in the first alternative, and String here
+-- 10:3: the name a stands twice in this pattern
+
+== a name that has a value already, in a pattern that may fail and in one that may not
+limit ← 3
+f(n: Option I64, m: I64) → I64 ← match n
+  Some(m) → m
+  None → 1
+g(n: Option I64, m: I64) → I64 ← match m
+  1 → match n
+    Some(m) → m
+    None → 1
+  m → m
+h(n: Option I64) → I64 ← match n
+  Some(limit) → limit
+  None → 1
+i(n: (I64, I64)) → I64 ←
+  (limit, m) ← n
+  m
+j(n: Option (Option I64)) → Bool ← n is Some(m) ∧ m is Some(n)
+-- 3:8: m already has a value here. A name in a pattern is a new one; to compare, write 'if ... = m' behind it
+-- 7:10: m already has a value here. A name in a pattern is a new one; to compare, write 'if ... = m' behind it
+-- 11:8: limit is a constant. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
+-- 14:4: limit is a constant; take another name
+-- 16:61: n already has a value here. A name in a pattern is a new one; to compare, write 'if ... = n' behind it
+
+== the names of an is: only behind it, and only where it is true
+f(n: Option I64) → I64 ← if n is Some(m) then 1 + m else m
+g(n: Option I64) → Bool ← (n is Some(m) ∨ n is None) ∧ m > 1
+h(n: Option I64) → Bool ← ¬(n is Some(m)) ∧ m > 1
+i(n: Option I64) → Bool ← m > 1 ∧ n is Some(m)
+j(n: Option I64) → Bool ← (n is Some(m) ∧ m > 1) ∧ m < 5 ∧ k < 3
+-- 1:58: there is no value m
+-- 2:56: there is no value m
+-- 3:45: there is no value m
+-- 4:27: there is no value m
+-- 5:60: there is no value k
+
+== a pattern that has to fit, and does not
+type Kind ← Small | Large(I64)
+type Pair ← ⟨kind: Kind, n: I64⟩
+f((Large(n), _): (Kind, I64)) → I64 ← n
+g(p: Pair) → I64 ←
+  ⟨kind: Small, n⟩ ← p
+  n
+h(xs: Array I64) → I64 ←
+  [a, ..rest] ← xs
+  a + length(rest)
+i(xs: (I64, I64)) → I64 ←
+  (3, n) ← xs
+  n
+-- 3:3: this does not cover every case, such as (Small, _)
+-- 5:3: this does not cover every case, such as ⟨kind: Large(_), n: _⟩
+-- 8:3: this does not cover every case, such as []
+-- 11:3: this does not cover every case, such as (2, _)
+
+== records in patterns
+type Pair ← ⟨kind: Bool, n: I64⟩
+f(p: Pair) → I64 ← match p
+  ⟨kind: true, m: _⟩ → 1
+  _ → 2
+g(p: Pair) → I64 ← match p
+  ⟨n⟩ → n
+h(p: Option I64) → I64 ← match p
+  ⟨n⟩ → n
+i(p: (I64, I64)) → I64 ← match p
+  ⟨n⟩ → n
+-- 3:3: Pair has no field m
+-- 6:3: name the field kind too, or write kind: _
+-- 8:3: Option I64 is no record
+-- 10:3: the type of this record is not known here
+
+== what an impossible line would still take
+type State ← Open | Closed(I64) | Archived
+f(a: State, b: State) → I64 ← match (a, b)
+  (Open, _) → 1
+  (_, Open) → 2
+  (Archived, _) → impossible("a is not archived")
+  (Closed(_), Closed(_) | Archived) → 3
+g(a: State) → I64 ← match a
+  Closed(1) → 1
+  Closed(n) if n > 3 → 2
+  Open | Archived → 3
+  _ → impossible("closed has only 1 and more than 3")
+h(a: Option State) → I64 ← match a
+  Some(_) → impossible("there is none")
+  _ → 1
+i(a: Option State) → I64 ← match a
+  Some(Open) if 1 > 2 → 1
+  Some(_) → impossible("there is none")
+  None → 1
+-- 5:3: name the cases that cannot happen, since this would also take those that are added later: write (Archived, Closed(_)) | (Archived, Archived)
+-- 11:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_)
+-- 17:3: name the cases that cannot happen, since this would also take those that are added later: write Some(Open) | Some(Closed(_)) | Some(Archived)
+
+== which lines cannot happen: a condition, a value, both sides of an if, and the first of two
+type State ← Open | Closed(I64) | Archived
+f(s: State) → I64 ← match s
+  Open → 1
+  _ → if impossible("never") then 1 else 2
+g(s: State) → I64 ← match s
+  Open → 1
+  _ → match impossible("never") + 1
+    0 → 1
+    _ → 2
+h(s: State, n: I64) → I64 ← match s
+  Open → 1
+  _ → match n
+    0 → impossible("n is above 0")
+    _ → impossible("n is 0")
+i(s: State) → I64 ← match s
+  Closed(_) if 1 > 2 → 3
+  _ if 1 > 2 → impossible("never")
+  _ → impossible("never at all")
+-- 4:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+-- 7:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+-- 12:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+-- 17:3: name the cases that cannot happen, since this would also take those that are added later: write Open | Closed(_) | Archived
+
+== an impossible beside texts and numbers: only where another line tells the cases apart
+f(s: String, b: Bool) → I64 ← match (s, b)
+  (_, true) → 1
+  (_, _) → impossible("always true")
+g(s: I64, b: Bool) → I64 ← match (s, b)
+  (1..=3, true) → 1
+  (2, _) → impossible("a 2 is true")
+  _ → 3
+-- 3:3: name the cases that cannot happen, since this would also take those that are added later: write (_, false)
+-- 6:3: name the cases that cannot happen, since this would also take those that are added later: write (2, false)
+
+== a parameter has nothing to return yet
+f(Some(n): I64) → Result I64 String ← Ok(n)
+-- 1:3: expected I64, got Option _; take the value out with getOr(…, other) or match
+
+== an alternative in an alternative knows the names of the outer one
+f(p: (I64, (Option I64, String))) → I64 ← match p
+  (a, _) | (_, (None, _) | (_, a)) → 1
+-- 2:32: a is of the type I64 in the first alternative, and String here
+
+== a missing case comes before an impossible line
+type State ← Open | Closed(I64) | Archived
+f(s: Option State) → I64 ← match s
+  Some(Open) → 1
+  Some(_) → impossible("it is open")
+-- 2:28: this does not cover every case, such as None
+
+== an old value in the condition of a line
+f(n: I64) → I64 ←
+  a ←
+    n ← n + 1
+    n × 2
+  match a
+    m if m > n → m
+    _ → 1
+-- 6:14: n has its old value here; the new one from line 3 is only known in that block. Hand it on, or give it another name
+
+== a name that stands for cases in one part, and in the other for nothing that is left
+type State ← Open | Closed(I64) | Archived
+f(p: (Bool, State)) → I64 ← match p
+  (false, _) → 1
+  (true, Open) → 2
+  (_, s) → impossible(f"not {s}")
+-- 5:3: name the cases that cannot happen, since this would also take those that are added later: write (true, Closed(_)) | (true, Archived); s has no value then, so use the matched value itself
+
+== what is missing: the first text by the alphabet, not by the lines, and the very last number
+f(p: (String, Bool)) → I64 ← match p
+  ("b", true) → 1
+  ("a", true) → 2
+g(n: I64) → I64 ← match n
+  -9223372036854775808..=5 | 6..=9223372036854775806 → 1
+-- 1:30: this does not cover every case, such as ("a", false)
+-- 4:19: this does not cover every case, such as 9223372036854775807
+
+== an impossible line beside longer arrays, and alternatives that take the same
+type State ← Open | Closed(I64) | Archived
+f(xs: Array State) → I64 ← match xs
+  [] → 0
+  [_, _, ..] → 1
+  [Open] → 2
+  [_, ..] → impossible("a single one is open")
+g(s: State) → I64 ← match s
+  Closed(3) → 1
+  Open | _ → impossible("closed with 3")
+-- 6:3: name the cases that cannot happen, since this would also take those that are added later: write [Closed(_)] | [Archived]
+-- 9:3: name the cases that cannot happen, since this would also take those that are added later: write Open | Closed(_) | Archived
+
+== what is missing: a letter that can be seen, though lower ones are missing too
+f(l: Rune) → I64 ← match l
+  'a' → 1
+-- 1:20: this does not cover every case, such as ' '
+
+== two names that both stand twice: the first one is told
+f(p: (I64, I64, I64, I64)) → I64 ← match p
+  (a, b, a, b) → a + b
+-- 2:3: the name a stands twice in this pattern
+
+== an impossible line that shares one number with a line above
+f(p: (Bool, I64)) → I64 ← match p
+  (true, 5..=9) → 1
+  (_, 1..=5) → impossible("one to five")
+  _ → 3
+-- 3:3: name the cases that cannot happen, since this would also take those that are added later: write (false, 1..=5) | (true, 1..=5)
+
+== an impossible in only one arm of an inner match says nothing about the line around it
+type State ← Open | Closed(I64) | Archived
+f(s: State, n: Option I64) → I64 ← match s
+  Open → 1
+  _ → match n
+    Some(_) → impossible("no number here")
+    None → 3
+g(s: State, n: Option I64) → I64 ← match s
+  Open → 1
+  _ → match n
+    Some(_) → impossible("no number here")
+    None → impossible("and not nothing")
+-- 9:3: name the cases that cannot happen, since this would also take those that are added later: write Closed(_) | Archived
+
+== many cases in the fields of a record
+type Day ← Mo | Tu | We | Th | Fr | Sa | Su
+type Pair ← ⟨a: Day, b: Day⟩
+f(p: Pair) → I64 ← match p
+  ⟨a: Mo, b: Mo⟩ → 1
+  ⟨a: Tu, b: Mo⟩ → 2
+  _ → impossible("only Mondays")
+-- 6:3: name the cases that cannot happen, since this would also take those that are added later: write ⟨a: Mo, b: Tu⟩ | ⟨a: Mo, b: We⟩ | ⟨a: Mo, b: Th⟩ | ⟨a: Mo, b: Fr⟩ | ⟨a: Mo, b: Sa⟩ | ⟨a: Mo, b: Su⟩ | ⟨a: Tu, b: Tu⟩ | ⟨a: Tu, b: We⟩ | ⟨a: Tu, b: Th⟩ | ⟨a: Tu, b: Fr⟩ | ⟨a: Tu, b: Sa⟩ | ⟨a: Tu, b: Su⟩, and 5 more (shorter: match on one value, and inside its arms on the next)
+
+== names that an is in a guard binds can be used behind the arrow
+f(n: Option I64, m: Option I64) → I64 ← match n
+  Some(a) if m is Some(b) ∧ b > a → b
+  Some(c) if m is Some(d) → "c"
+  _ → 0
+-- 3:29: expected I64, got String
+
+== the fields of a type of the library
+f(d: Dict String I64) → I64 ← match d
+  ⟨entries: _, slots: _, holes: _⟩ → 1
+-- 2:3: Dict String I64 is no record

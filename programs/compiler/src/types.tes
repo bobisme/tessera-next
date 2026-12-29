@@ -189,6 +189,7 @@ pub type Table ← Table(Dict String Declared)
   pub shapeOf(Table(all): Table, store: Store, name: String, arguments: Array Type) → Shape ← match all[name]
     _ if isKinds(name) → Cases(map(arguments, kind ↦ (exact(store, kind), [kind])))
     None → Basic
+    Some(declared) if isEmpty(declared.params) → declared.shape
     Some(declared) →
       vars ← zipped(declared.params, arguments)
       match declared.shape

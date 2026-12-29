@@ -88,3 +88,66 @@ new version of the old one. Each time another name was enough, which is just wha
 behind the pattern of a lambda. A message for a function held by a closure does not exist; `tessera check` could say "this keeps the old state alive".
 
 My advice: nothing for old states as such. A hint is worth trying where a local function holds a value of which a newer one is written to below.
+
+## Stage 2, 2026-12-29 (bn-1ha)
+
+New: `cover.tes` (what is missing) and `impossible.tes` (which cases can be named), `patterns.tes` anew; `match` and `is` in `expressions.tes`. What can only be asked when all types
+are known is a list of `Later` in the state (`Meets`, `Covers`, `MayBeImpossible`), in the order in which OCaml asks.
+
+| | Handled completely | Definitions the same | of them with a mistake | Not built yet | Different |
+|---|---|---|---|---|---|
+| 259 `.tes` files | 73 | 1,316 | 55 | 825 | 0 |
+| 546 refused programs | 394 | 834 | 534 | 216 | 0 |
+| 25,000 damaged programs, seeds 1 and 21, after the merge with main | 16,838 | 59,922 | 20,930 | 27,044 | 0 |
+
+Before the merge also 60,000 damaged ones, seeds 3, 4, 5, without a difference. One was found on the way, in a damaged program of seed 3: for a pattern in a parameter Tessera
+advised `okOr(…, error)?`, where there is nothing to return yet.
+
+**Test programs from the rules, before looking at an answer:** `test/files/checked_match.tes` and `test/refused/match_rules.txt`. Of what I had expected wrongly, nothing was a mistake in
+one of the two checkers: columns that I had counted wrongly, `..=4`, which does not exist, letters below a space, and one rule of `impossible` that I had read too strictly.
+
+**Planted mistakes, 33 of my own.** One changed nothing. Of the other 32 the programs found 22 at first and missed 10; now they find all. The five that say the most stay in `test/planted/`.
+What was missed: what one alternative teaches about a type, alternatives in alternatives, the order of cover and `impossible`, an old value in a guard, the order of texts, the last number,
+longer arrays beside an `impossible`, the same advice twice, letters among kinds of errors, a name that stands for cases in one part only.
+
+**Asked for by the review:** `fill` says `ensures length(found) = length(params)`; defaults in `Names`, `World` and `Found` took out `noNames`, `noWorld` and about 10 lines of empty fields;
+`keyOf(world, name)`. A type `Key` was not built: `Con("Result", ...)` and the like stand 75 times as patterns and values, so it does not stay small (bn-14u).
+
+**For the language:** `Rune.fromCodePoint` was missing, so nobody could make a letter from its number (a commit of its own).
+
+### What it costs
+
+Million instructions, everything but the library, Tessera / OCaml. OCaml's collector adds about 10 at some point, so its small numbers say little.
+
+| | small | middle | large |
+|---|---|---|---|
+| functions with a `match` of five lines (500, 1,000, 2,000) | 327 / 228 | 654 / 476 | 1,307 / 936 |
+| one `match`, a line for each case (125, 250, 500) | 10 / 14 | 26 / 22 | 76 / 51 |
+| the same with numbers | 4 / 11 | 8 / 11 | 17 / 16 |
+| a type with so many cases, 20 times `K → 1`, `_ → 0` (75, 150, 300) | 5 / 12 | 6 / 12 | 9 / 12 |
+| `A or B or C ... → impossible(...)` (75, 150, 300) | 11 / 15 | 33 / 27 | 115 / 74 |
+| a line for each depth, `More(More(End))` (10, 20, 40) | 2 / 1 | 8 / 12 | 28 / 18 |
+| a line for each length of an array (20, 40, 80) | 4 / 11 | 14 / 14 | 52 / 31 |
+| a `match` in a `match` (25, 50, 100) | 4 / 11 | 8 / 13 | 17 / 17 |
+| lines with a `match` in one function (200, 400, 800) | 65 / 58 | 134 / 140 | 285 / 382 |
+
+So 1.4 times OCaml in whole programs, up to 1.7 in forms that grow with the square in both. Where cover explodes, both give up after 3,000,000 steps: 10.7 G instructions and 0.55 s, OCaml
+3.0 G and 0.15 s. It is not the row of types, which is copied at each step: as a list like `Row` it costs the same. About 60% are `narrowed`, asked for each kind and each line, and
+giving its results back. No program comes near: 37 steps is the most for a `match` of the compiler, 7,070 for 1,728 lines of three types, 1.3 million for five places with 8 of 16 cases each.
+
+`shapeOf` built the cases of a type anew at each question, also without parameters. One line in `types.tes`: 115 instead of 205 for the 300 cases of `impossible`.
+
+**Copies:** none that grows with the program. Where a local function reads `state` (`one` in `patterns.tes`) I expected one like in stage 1, measured, and there is none.
+Time in a function of 12,800 lines goes into looking for names in the list of locals, as in stage 1.
+
+### Old states in stage 2
+
+**Used by mistake: none**, not in a result and not in the costs. **But one that was planted passed everything:** in `bindName`, `Ok(_) → Ok((..., state))` in place of
+`Ok(store) → Ok((..., ⟨..state, store⟩))`. What was learned is thrown away with a `_`; it compiles, and no test program and no refused one saw it. It took a program written for it,
+`match (None, None)` with `(Some(a), _) | (_, Some(a))`. That is the form worth a hint: a new value of the type of something that went in, taken as `_` (bn-2d3).
+
+**Right code that was refused:** 4 times "already has a value here". Once for a state (`(None, steps) → ...` in a `match` on what a function gave back, now `after`), three times for other
+names (`row`, `e`, `kind`).
+
+**Messages that led wrong:** none. All mistakes before the first run (about 15) were names: cases without `typed.` in front, two records with the same fields, `impossible` behind a `_`.
+The last one was right to refuse: two functions looked at the same pattern one after the other, and one `match` with all cases was the better form.

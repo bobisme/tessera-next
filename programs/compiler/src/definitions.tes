@@ -8,7 +8,7 @@ use self.names (needOpen)
 use self.patterns (sure)
 use self.records (defaultValue)
 use self.scope (
-  Demand, Local, Locals, Scope, Signature, State, World, bound, imported, inTurn, isAbout, isJson, libraryFunction, noState, notBuilt, ownFunction,
+  Demand, Local, Locals, Scope, Signature, State, World, bound, imported, inTurn, isAbout, isJson, keyOf, libraryFunction, noState, notBuilt, ownFunction,
   ownLook, ownersOf, splitName, typesWith)
 use self.syntax
 use self.typed
@@ -31,7 +31,7 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
       state ← oneMeaning(scope, state, name, at, "take another name for one of them")?
       Ok((typed.Fixed(must(state.constants[name])), rest(state)))
     syntax.RecordType(name, _, _, defaults, _) →
-      key ← must(orElse(world.program.types[name], world.library.types[name]))
+      key ← keyOf(world, name)
       (values, state) ← inTurn(defaults, state, (before, (field, _)) ↦
         (value, before) ← defaultValue(scope, before, key, field)?
         Ok(((field, value), before)))?
@@ -62,9 +62,9 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   (owner, own) ← splitName(f.name)
   state ← if owner = "" ∧ ¬world.inLibrary then oneMeaning(scope, state, f.name, at, "take another name for one of them")? else state
   s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.program.functions[f.name])
-  scope ← ⟨..scope, vars: s.vars, given: s.where, returns: Some(s.result)⟩
+  scope ← ⟨..scope, vars: s.vars, given: s.where⟩
   (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, [], ty, param.name))?
-  scope ← bound(scope, flatMap(params, ((_, locals)) ↦ locals))
+  scope ← bound(⟨..scope, returns: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
   guard isEmpty(f.promises.requires) ∧ isEmpty(f.promises.validates) ∧ isEmpty(f.promises.ensures) ∧ isEmpty(f.promises.results) else
     Err(notBuilt(at, "requires, validates, ensures, and names in a result"))
   (body, state) ← if f.body.shape is syntax.Primitive then (None, state)
