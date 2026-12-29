@@ -1,0 +1,79 @@
+== whoever holds an object twice is not noticed
+backend/runtime/src/count.rs
+--             site_of(object).dups += 1;
+--             mark(object, SHARED)
+++             site_of(object).dups += 1
+
+== the parts of an object do not get its marks
+backend/runtime/src/count.rs
+--                 mark(part, marks & !(BORROWED | CALLED) | INNER);
+++                 mark(part, INNER);
+
+== parts are not known as parts
+backend/runtime/src/count.rs
+--                 mark(part, marks & !(BORROWED | CALLED) | INNER);
+++                 mark(part, marks & !(BORROWED | CALLED));
+
+== memory that others use counts as saved
+backend/runtime/src/count.rs
+--         site.borrowed += saved as u64;
+++         
+
+== an object in memory that is used again could never be saved
+backend/runtime/src/count.rs
+--             if marks & BORROWED != 0 && could_be_saved(marks) {
+++             if false && marks & BORROWED != 0 && could_be_saved(marks) {
+
+== copies of arrays are not counted
+backend/runtime/src/count.rs
+--     unsafe { (*SITES.add(SITE)).copies += 1 }
+++     unsafe { (*SITES.add(SITE)).copies += 0 }
+
+== bytes without the word in front
+backend/runtime/src/memory.rs
+--         crate::count::made(start.add(1), bytes as usize + 8);
+++         crate::count::made(start.add(1), bytes as usize);
+
+== what stands in an array does not count as kept
+src/clif.ml
+--           note_refs s "kept" es vs;
+--           at_site s "array" mark (List.length es);
+++           at_site s "array" mark (List.length es);
+
+== what a function gives back is not marked
+src/clif.ml
+--         note s "returned" [ v ];
+++         
+
+== a call through a function value counts as one of a known function
+src/clif.ml
+--         if through then note s "through" [ v ]))
+++         if false && through then note s "through" [ v ]))
+
+== drops are not counted
+src/clif.ml
+--       in_function s "drop" (List.assoc v env.vars);
+--       drop s (List.assoc v env.vars);
+--       emit s env ~last e
+++       drop s (List.assoc v env.vars);
+++       emit s env ~last e
+
+== a function that is called counts as given away
+src/clif.ml
+--       let is_itself i = i = 0 && Hashtbl.mem counting.closures f.name in
+++       let is_itself i = i < 0 && Hashtbl.mem counting.closures f.name in
+
+== what a function hands on counts as taken apart at once
+backend/runtime/src/count.rs
+--             front[1] |= if front[1] & PASSED != 0 { PASSED_ON } else { PASSED };
+++             front[1] |= PASSED;
+
+== the parts of what a function gets are not known as given to it
+backend/runtime/src/count.rs
+--                     passed(part)
+++                     let _ = part;
+
+== what a function gives back counts as taken apart at once
+backend/runtime/src/count.rs
+--             front[1] |= if front[1] & PASSED != 0 { RETURNED | PASSED_ON } else { RETURNED };
+++             front[1] |= RETURNED;

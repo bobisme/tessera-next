@@ -20,6 +20,8 @@ use core::ptr;
 
 extern crate alloc;
 
+#[cfg(feature = "count")]
+mod count;
 mod memory;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 
@@ -341,6 +343,8 @@ pub unsafe extern "C" fn tes_Array_repeat(count: Word, item: Word, references: W
 unsafe fn copy(array: *mut Word, size: usize) -> *mut Word {
     unsafe {
         COPIES += 1;
+        #[cfg(feature = "count")]
+        count::copied();
         let old = items(array);
         let references = about(*array.add(2) as *const Word);
         let new = room(size, old.len(), references);
@@ -375,6 +379,8 @@ unsafe fn grow(array: *mut Word, more: usize) -> *mut Word {
             let size = *held as usize;
             if needed > size && before == 0 {
                 let new_size = needed.max(size * 2).max(4);
+                #[cfg(feature = "count")]
+                count::grown(memory::is_large(24 + size * 8));
                 if memory::is_large(24 + size * 8) && memory::is_large(24 + new_size * 8) {
                     held = memory::resize(held.sub(1), 24 + new_size * 8).add(1);
                 } else {
@@ -1091,7 +1097,11 @@ extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
         action.sa_sigaction = bad_access as extern "C" fn(i32, *const libc::siginfo_t, *const libc::c_void) as usize;
         action.sa_flags = libc::SA_ONSTACK | libc::SA_SIGINFO;
         libc::sigaction(libc::SIGSEGV, &action, ptr::null_mut());
+        #[cfg(feature = "count")]
+        count::start();
         let code = tessera_entry() as i32;
+        #[cfg(feature = "count")]
+        count::write();
         memory::finish();
         libc::exit(code)
     }
@@ -1104,7 +1114,7 @@ pub unsafe extern "C" fn main(count: i32, words: *const *const libc::c_char) -> 
         // The kernel puts 16 random bytes there for every program.
         let random = libc::getauxval(libc::AT_RANDOM) as *const u64;
         if !random.is_null() {
-            HASH_SEED = random.read_unaligned()
+            HASH_SEED = if cfg!(feature = "count") { 1 } else { random.read_unaligned() }
         }
         // Whoever prints to a pipe that is closed gets io.Closed, and no signal ends the program.
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);

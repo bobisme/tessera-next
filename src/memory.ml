@@ -40,7 +40,7 @@ let tag = 127
 let part i = i + 1
 
 (* Stands in the program itself, so it is always there. *)
-let is_static = function Str _ | Message _ | Plain _ | Closure (_, []) -> true | _ -> false
+let is_static = function Str _ | Message _ | Plain _ | Closure (_, [], _) -> true | _ -> false
 
 (* ---- 1. names for everything ---- *)
 
@@ -49,7 +49,7 @@ let takes t e =
   let es, _ = operands e in
   match e with
   | Call (f, _) -> Array.to_list (Hashtbl.find t.modes f)
-  | Runtime (f, _) ->
+  | Runtime (f, _, _) ->
       let modes, _ = runtime f in
       List.mapi (fun i _ -> match List.nth_opt modes i with Some mode -> mode | None -> false) es
   | Closure _ | Apply _ | Object _ | Array _ -> List.map (fun _ -> true) es
@@ -59,7 +59,7 @@ let takes t e =
 let writes_to t e =
   match e with
   | Call (f, _) -> Array.to_list (Hashtbl.find t.writes f)
-  | Runtime (f, es) -> ( match runtime f with true :: _, _ -> List.mapi (fun i _ -> i = 0) es | _ -> List.map (fun _ -> false) es)
+  | Runtime (f, es, _) -> ( match runtime f with true :: _, _ -> List.mapi (fun i _ -> i = 0) es | _ -> List.map (fun _ -> false) es)
   | Apply (_, es, _) -> false :: List.map (fun _ -> true) es
   | _ -> List.map (fun _ -> false) (fst (operands e))
 
@@ -246,8 +246,8 @@ let rec find_kinds t e =
       let a = find_kinds t a and b = find_kinds t b in
       match a with None -> b | Some _ -> a)
   | Call (f, _) -> Some (Hashtbl.find t.results f)
-  | Runtime ("stop", _) -> None
-  | Runtime (f, _) -> Some (snd (runtime f))
+  | Runtime ("stop", _, _) -> None
+  | Runtime (f, _, _) -> Some (snd (runtime f))
   | Apply (_, _, k) | Item (_, _, k) -> Some k
   | Part (_, i, layout) -> Some (if is_ref layout i then Ref else Raw)
   | Return a | Once (_, a, _) ->
@@ -351,7 +351,7 @@ let rec annotate t labels e =
       let uses, taken = List.fold_left2 add (none, none) es (takes t e) in
       let writes = writes_to t e in
       let written = if List.mem true writes then snd (List.fold_left2 add (none, none) es writes) else none in
-      node (Act e) ~written uses taken (match e with Object es -> S.singleton (List.length es) | _ -> none)
+      node (Act e) ~written uses taken (match e with Object (es, _) -> S.singleton (List.length es) | _ -> none)
 
 (* ---- 3. which parameters does a function take over? ---- *)
 
@@ -364,7 +364,7 @@ let infer t functions =
     | Call (f, es) ->
         if not (List.mem !caller (Hashtbl.find_all callers f)) then Hashtbl.add callers f !caller;
         List.iter find es
-    | Closure (f, es) ->
+    | Closure (f, es, _) ->
         Hashtbl.replace by_address f ();
         List.iter find es
     | Let (_, a, b) | Block (_, a, b) -> find a; find b
@@ -657,7 +657,7 @@ and action t env after e =
   let behind = S.inter left looked_at in
   let e, unused =
     match (e, env.memory) with
-    | Object _, (memory, _) :: rest -> (Reuse (memory, es), rest)
+    | Object (_, mark), (memory, _) :: rest -> (Reuse (memory, es, mark), rest)
     | _, rest -> (rebuild es, rest)
   in
   let e =

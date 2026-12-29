@@ -9,5 +9,9 @@ crate-type = ["staticlib"]
 test = false
 doctest = false
 
+[features]
+# What test/made.ml needs. Never in an ordinary program.
+count = []
+
 [dependencies]
 libc = { version = "0.2", default-features = false }

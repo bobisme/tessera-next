@@ -19,6 +19,8 @@ What makes it quick:
 - "found" is kept for a day together with all that it depends on: every file that is copied, the entry, the tools. If one byte of that is
   different, it runs again. So after a repair of one entry the others do not run, and after `git merge main` all do.
 - The copies are clones of one that was built and tested without a mistake.
+
+The mistakes of made.txt are for ./check made, and only that runs for them: it needs the runtime that counts. That is built only if one of them runs.
 """
 
 import concurrent.futures
@@ -46,7 +48,7 @@ FEW = 12
 COPIES, COPIES_FOR_FEW = 16, 2
 # In GB, for all tests that run at the same time: as much as six complete runs with 8 each. One part of the suite needs far less than 2; if it is
 # ended for that, a complete run decides.
-MEMORY, WHOLE, PART = 48, 8, 2
+MEMORY, WHOLE, PART, FOR_MADE = 48, 8, 2, 4
 # For all tests of a few entries together.
 CORES_FOR_FEW = 8
 SKIPPED = ("_build", ".git", ".maw", ".bones", "target", "__pycache__")
@@ -66,7 +68,7 @@ def entries():
             lines = block.removeprefix("== ").rstrip("\n").split("\n")
             old = [l[3:] for l in lines if l.startswith("--")]
             new = [l[3:] for l in lines if l.startswith("++")]
-            yield lines[0], lines[1], "\n".join(old), "\n".join(new)
+            yield lines[0], lines[1], "\n".join(old), "\n".join(new), "made" if os.path.basename(path) == "made.txt" else "tests"
 
 
 def run(folder, *command, **more):
@@ -160,6 +162,7 @@ SCOPES = os.path.dirname(open("/proc/self/cgroup").read().strip().split("::")[-1
 SUITE = "ulimit -v 2097152 && ulimit -t 5 && exec ./suite.exe"
 RANDOM = "ulimit -v 2097152 && ulimit -t 5 && exec ./random_programs.exe {} {}"
 KEPT = "ulimit -v 2097152 && ulimit -t 5 && exec ./kept_same.exe 1 60"
+MADE = "ulimit -v 2097152 && ulimit -t 5 && exec ./made_same.exe"
 
 
 def programs(part, same_random):
@@ -168,6 +171,8 @@ def programs(part, same_random):
         # As dune does it, the random programs do not run if they and all that they use are what passed without a mistake.
         rest = {} if same_random else {"random": (RANDOM.format(1, 60), "all")}
         return {"suite": (SUITE, "all"), **rest, "kept": (KEPT, "all")}
+    if part == "made":
+        return {"made": (MADE, "all")}
     if part.startswith("random "):
         return {"random": (RANDOM.format(int(part.split()[1]), 1), "all")}
     return {"kept": (KEPT, "all")} if part == "kept" else {"suite": (SUITE, part)}
@@ -191,7 +196,7 @@ def tests(copy, part=None, same_random=False):
     """(what failed first, the part that found it, exit codes, all output, whether something was ended for its memory)
 
     In a group of their own with little memory, so that only they are killed if they need more, and can be ended together."""
-    size = WHOLE if part is None else PART
+    size = {None: WHOLE, "made": FOR_MADE}.get(part, PART)
     number = os.path.basename(os.path.dirname(copy))
     group = f"tessera-planted-{os.getpid()}-{number}.scope"
     control = f"/sys/fs/cgroup{SCOPES}/{group}"
@@ -231,7 +236,7 @@ def tests(copy, part=None, same_random=False):
                     finder = f"random {seed[1]}"
                 elif line.startswith("FAILED"):
                     # The suite says both lines at once.
-                    finder = said[-2][5:] if said[-2].startswith("PART ") else "kept"
+                    finder = "made" if part == "made" else said[-2][5:] if said[-2].startswith("PART ") else "kept"
                 break
         try:
             starved = "oom_kill 0\n" not in read(f"{control}/memory.events").decode()
@@ -262,13 +267,18 @@ def end(group, control, p):
     subprocess.run(["systemctl", "--user", "stop", group], capture_output=True)
 
 
-def build(copy, path=""):
+def build(copy, with_rust=False, made=False):
     """None, or why it cannot be built. The files for the tests are put in their places too."""
-    if path.startswith("backend/"):
+    # For made always both: the mistake before in this copy may have been one in Rust.
+    if with_rust or made:
         code, out = run(f"{copy}/backend", "cargo", "build", "--release", "--quiet", "--target-dir", "target")
         if code:
             return out
-    code, out = run(copy, "dune", "build", "--root", ".", "-j", "8" if len(wanted) > FEW else "4", "@default", "@runtest", TESSERA_PLANTED="files")
+    if made:
+        code, out = run(f"{copy}/backend", "cargo", "build", "-p", "tessera-runtime", "--features", "count", "--release", "--quiet", "--target-dir", "target/count")
+        if code:
+            return out
+    code, out = run(copy, "dune", "build", "--root", ".", "-j", "8" if len(wanted) > FEW else "4", "@default", "@runtest", *(["@made"] if made else []), TESSERA_PLANTED="files")
     if code:
         return out
     # The library is only a text for dune. The compiler reads it.
@@ -289,25 +299,28 @@ def by_the_machine(found):
     return re.search(r"ENOSPC|EAGAIN|EMFILE|ENFILE|EDQUOT", found) or shutil.disk_usage(FOLDER).free < 1 << 29
 
 
-def judge(found, codes, out):
+def judge(found, codes, out, all_of=("suite", "kept")):
     """(result, what the tests said) of a complete run"""
     if found and by_the_machine(found):
         return "ENDED", f"the machine and not a test: {found[:80]}"
     if found:
         return "found", found[:110]
     # Not found: a busy machine ends them too. Each program has a limit of its own, which the tests report.
-    if any(code >= 128 for code in codes.values()) or not {"suite", "kept"} <= set(codes):
+    if any(code >= 128 for code in codes.values()) or not set(all_of) <= set(codes):
         return "ENDED", "the tests were ended: too much memory or time"
-    if "suite:" not in out:
+    if f"{all_of[0]}:" not in out:
         return "NOT RUN", out.strip()[-300:] or "nobody ran the tests"
     return ("UNCLEAR", "no test failed, but: " + out.strip()[-300:]) if any(codes.values()) else ("MISSED", "")
 
 
-def attempt(copy, path, first):
+def attempt(copy, path, first, made):
     """(result, what the tests said, the part that found it)"""
-    broken = build(copy, path)
+    broken = build(copy, path.startswith("backend/"), made)
     if broken is not None:
         return "BROKEN", broken.strip()[-300:], None
+    if made:
+        found, finder, codes, out, _ = tests(copy, "made")
+        return *judge(found, codes, out, ["made"]), finder
     if first:
         found, _, _, _, starved = tests(copy, first)
         if found and not starved and not by_the_machine(found):
@@ -361,15 +374,20 @@ def need_good(result, said):
         stop()
 
 
-def build_base(copy, with_rust):
-    broken = build(copy, "backend/" if with_rust else "")
+def build_base(copy, with_rust, made):
+    broken = build(copy, with_rust, made)
     if broken is not None:
         need_good("BROKEN", broken.strip()[-300:])
 
 
-def test_base(copy):
-    found, _, codes, out, _ = tests(copy)
-    need_good(*judge(found, codes, out))
+def test_base(copy, kinds):
+    # The clones get what the last one of these keeps, so it is the one that most of them run.
+    if "made" in kinds:
+        found, _, codes, out, _ = tests(copy, "made")
+        need_good(*judge(found, codes, out, ["made"]))
+    if "tests" in kinds:
+        found, _, codes, out, _ = tests(copy)
+        need_good(*judge(found, codes, out))
 
 
 def test_alone(copies, parts):
@@ -413,7 +431,7 @@ def clone(number, with_rust):
 
 
 def plant(entry, free):
-    name, path, old, new = entry
+    name, path, old, new, kind = entry
     copy = free.get()
     try:
         with open(f"{copy}/{path}") as f:
@@ -423,7 +441,7 @@ def plant(entry, free):
         with open(f"{copy}/{path}", "w") as f:
             f.write(text.replace(old, new))
         try:
-            return attempt(copy, path, first_of(entry))
+            return attempt(copy, path, first_of(entry), kind == "made")
         finally:
             with open(f"{copy}/{path}", "w") as f:
                 f.write(text)
@@ -432,12 +450,12 @@ def plant(entry, free):
 
 
 def is_of_rust(entry):
-    return entry[1].startswith("backend/")
+    return entry[1].startswith("backend/") or entry[4] == "made"
 
 
 def first_of(entry):
-    """The part that found it the last time, or None."""
-    return before.get(f"{entry[1]}: {entry[0]}", {}).get("first")
+    """The part that found it the last time, or None. For made there is only one."""
+    return None if entry[4] == "made" else before.get(f"{entry[1]}: {entry[0]}", {}).get("first")
 
 
 signal.signal(signal.SIGTERM, stop)
@@ -447,7 +465,7 @@ if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
     signal.signal(signal.SIGHUP, stop)
 again = "--again" in sys.argv
 words = " ".join(w for w in sys.argv[1:] if w not in ("--again", "--count"))
-wanted = [e for e in entries() if words in e[0] or words in e[1]]
+wanted = [e for e in entries() if words in e[0] or words in e[1] or words == e[4] == "made"]
 if "--count" in sys.argv:
     # For ./check, which chooses the lock.
     print("few" if len(wanted) <= FEW else "many")
@@ -467,7 +485,10 @@ with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-", ignor
     rust = [e for e in wanted if is_of_rust(e)]
     base = make_base(bool(rust))
     all_files = everything(base)
-    key = lambda entry: digest(all_files, *entry)
+    counting = f"{ROOT}/backend/target/count/release/libtessera_runtime.a"
+    # It is built from files that count already. If somebody has built another one, that counts too.
+    counting = digest(read(counting)) if any(e[4] == "made" for e in wanted) and os.path.exists(counting) else ""
+    key = lambda entry: digest(all_files, *entry, counting if entry[4] == "made" else "")
     now = time.time()
 
     def is_known(entry):
@@ -476,11 +497,12 @@ with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-", ignor
 
     to_run = [e for e in wanted if not is_known(e)]
     if to_run:
-        build_base(base, bool(rust))
+        kinds = {e[4] for e in to_run}
+        build_base(base, bool(rust), "made" in kinds)
         BASE_RANDOM = of_random(base)
         # For many, what the programs said without a mistake is worth waiting for: most of them do not have to run again. A few run beside it, and
         # say nothing before it has passed.
-        base_test = concurrent.futures.ThreadPoolExecutor(1).submit(test_base, base)
+        base_test = concurrent.futures.ThreadPoolExecutor(1).submit(test_base, base, kinds)
         if len(wanted) > FEW:
             base_test.result()
             BASE_IS_TESTED = True

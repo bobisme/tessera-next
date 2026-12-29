@@ -43,10 +43,10 @@ let unknown (check : check) =
   let open Core in
   let f body = { name = "f"; params = []; result = Raw; body } in
   let has work functions = if Unchanged.keys ~setup:"" functions [ work ] = [ None ] then "runs" else "has a key" in
-  check "a test that reads a file" ~got:(has (Runtime ("fs_load", [ Str "a" ])) []) ~wanted:"runs";
-  check "a test that reaches a function that reads a file" ~got:(has (Call ("f", [])) [ f (Runtime ("fs_load", [ Str "a" ])) ]) ~wanted:"runs";
-  check "a test that hands such a function on" ~got:(has (Closure ("f", [])) [ f (Let (1, Runtime ("fs_load", []), Int 1L)) ]) ~wanted:"runs";
-  check "something new in the runtime" ~got:(has (Runtime ("invented", [])) []) ~wanted:"runs";
+  check "a test that reads a file" ~got:(has (Runtime ("fs_load", [ Str "a" ], nowhere)) []) ~wanted:"runs";
+  check "a test that reaches a function that reads a file" ~got:(has (Call ("f", [])) [ f (Runtime ("fs_load", [ Str "a" ], nowhere)) ]) ~wanted:"runs";
+  check "a test that hands such a function on" ~got:(has (Closure ("f", [], nowhere)) [ f (Let (1, Runtime ("fs_load", [], nowhere), Int 1L)) ]) ~wanted:"runs";
+  check "something new in the runtime" ~got:(has (Runtime ("invented", [], nowhere)) []) ~wanted:"runs";
   check "a test that reads nothing" ~got:(has (Call ("f", [])) [ f (Int 1L) ]) ~wanted:"has a key";
   let key setup = Unchanged.keys ~setup [] [ Int 1L ] in
   check "another compiler" ~got:(string_of_bool (key "a" = key "b")) ~wanted:"false";

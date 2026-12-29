@@ -30,10 +30,20 @@ let fresh s =
   s.next <- s.next + 1;
   s.next
 
+(* The expression that is lowered now, for the marks of what it makes. `lower` puts back what was there. *)
+let here = ref C.nowhere.pos
+let mark what = { C.pos = !here; what }
+let runtime (name, es) = C.Runtime (name, es, mark "")
+let type_word ty = match ty with Con (name, _) -> name | Tuple _ -> "tuple" | _ -> ""
+
 (* Asks for a function by its name. It is made later, so functions may call each other. *)
 let ask s name make =
   if not (Hashtbl.mem s.made name) then (
     Hashtbl.replace s.made name ();
+    let make () =
+      here := C.nowhere.pos;
+      make ()
+    in
     Queue.add make s.waiting);
   name
 
@@ -55,7 +65,7 @@ let truth b = C.Int (if b then 1L else 0L)
 let negate c = C.If (c, truth false, truth true)
 let both a b = C.If (a, b, truth false)
 let equal_int a b = C.Op (C.IEqual, [ a; b ])
-let join pieces = match pieces with [ one ] -> one | _ -> C.Join pieces
+let join pieces = match pieces with [ one ] -> one | _ -> C.Join (pieces, mark "")
 let ignore_then s value body = C.Let (fresh s, value, body)
 
 (* What does not know its type any more can stand for anything. *)
@@ -244,7 +254,7 @@ and as_value s name kinds result =
         let body = C.Call (name, List.map (fun (v, _) -> C.Var v) params) in
         { C.name = name ^ " as a value"; params = (fresh s, C.Ref) :: params; result; body })
   in
-  C.Closure (wrapper, [])
+  C.Closure (wrapper, [], mark "")
 
 (* A function that is made for a type. *)
 and derived s what ty kinds result body =
@@ -258,8 +268,8 @@ and show ?from s ty value =
   match parts_of s ty with
   | _ when hides_text s.program from ty -> ignore_then s value (C.Str (hidden_text ty))
   | _ when own_text s.program ty <> None -> let id, types = Option.get (own_text s.program ty) in C.Call (func s id types, [ value ])
-  | `Basic "I64" -> C.Runtime ("I64_text", [ value ])
-  | `Basic "F64" -> C.Runtime ("F64_text", [ value ])
+  | `Basic "I64" -> runtime ("I64_text", [ value ])
+  | `Basic "F64" -> runtime ("F64_text", [ value ])
   | `Basic "String" -> library s "String.quoted" [] [ value ]
   | `Basic "Bool" -> C.If (value, C.Str "true", C.Str "false")
   | `Basic "Rune" -> C.Call (derived s "show" ty [ C.Raw ] C.Ref show_rune, [ value ])
@@ -273,7 +283,7 @@ and show_rune values =
   List.fold_right
     (fun (code, text) rest -> C.If (equal_int rune (C.Int (Int64.of_int code)), C.Str text, rest))
     special
-    (join [ C.Str "'"; C.Runtime ("Rune_text", [ rune ]); C.Str "'" ])
+    (join [ C.Str "'"; runtime ("Rune_text", [ rune ]); C.Str "'" ])
 
 and show_function ?from s ty =
   let show = show ?from in
@@ -309,7 +319,7 @@ and show_function ?from s ty =
 and top_text ?from s ty value =
   match (ty, parts_of s ty) with
   | Con ("String", _), _ -> value
-  | Con ("Rune", _), _ -> C.Runtime ("Rune_text", [ value ])
+  | Con ("Rune", _), _ -> runtime ("Rune_text", [ value ])
   | _, `Cases (name, cases) when is_kinds name ->
       by_case s value cases (fun _ (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s parts)))
   | _ -> show ?from s ty value
@@ -325,7 +335,7 @@ and shower ?from s ty =
 and equal s ty a b =
   match parts_of s ty with
   | `Basic "F64" -> C.Op (C.FEqual, [ a; b ])
-  | `Basic "String" -> C.Runtime ("String_equal", [ a; b ])
+  | `Basic "String" -> runtime ("String_equal", [ a; b ])
   | `Basic _ -> equal_int a b
   | `Cases _ when wrapped s ty <> None -> equal s (Option.get (wrapped s ty)) a b
   | `Cases (_, cases) when is_enum cases -> equal_int (C.Tag a) (C.Tag b)
@@ -362,7 +372,7 @@ and compare s ty a b =
   match parts_of s ty with
   | _ when own_function s.program ty "<" <> None -> words (fun a b -> Option.get (own s ty "<" [ a; b ]))
   | `Basic "F64" -> words (fun a b -> C.Op (C.FLess, [ a; b ]))
-  | `Basic "String" -> C.Runtime ("String_compare", [ a; b ])
+  | `Basic "String" -> runtime ("String_compare", [ a; b ])
   | `Basic _ -> words (fun a b -> C.Op (C.ILess, [ a; b ]))
   | `Cases ("Descending", [ (_, ([ item ] as parts)) ]) -> compare s item (in_case s ty b 0 parts) (in_case s ty a 0 parts)
   | `Cases _ when wrapped s ty <> None -> compare s (Option.get (wrapped s ty)) a b
@@ -432,8 +442,8 @@ and sum_of s ty xs =
 (* Goes on with a hash that is there already. *)
 and hash s ty start value =
   match parts_of s ty with
-  | `Basic "String" -> C.Runtime ("mix", [ start; C.Runtime ("String_hash", [ value ]) ])
-  | `Basic _ -> C.Runtime ("mix", [ start; value ])
+  | `Basic "String" -> runtime ("mix", [ start; runtime ("String_hash", [ value ]) ])
+  | `Basic _ -> runtime ("mix", [ start; value ])
   | _ -> C.Call (hash_function s ty, [ start; value ])
 
 and hash_function s ty =
@@ -446,7 +456,7 @@ and hash_function s ty =
       | `Array item ->
           let kinds = [ C.Raw; kind_of s item ] in
           let each = derived s "hash each" item kinds C.Raw (function [ a; b ] -> hash s item a b | _ -> assert false) in
-          let length = C.Runtime ("mix", [ start; C.Length value ]) in
+          let length = runtime ("mix", [ start; C.Length value ]) in
           library s "Array.hashWith" [ item ] [ value; length; as_value s each kinds C.Raw ]
       | `Product _ when is_set ty ->
           (* Added up, so that the order does not count. *)
@@ -454,19 +464,19 @@ and hash_function s ty =
           let kinds = [ C.Raw; kind_of s item ] in
           let add = function [ sum; one ] -> C.Op (C.IAdd, [ sum; hash s item (C.Int 1L) one ]) | _ -> assert false in
           let each = as_value s (derived s "hash and add" item kinds C.Raw add) kinds C.Raw in
-          C.Runtime ("mix", [ start; library s "Array.hashWith" [ item ] [ library s "Set.items" [ item ] [ value ]; C.Int 0L; each ] ])
+          runtime ("mix", [ start; library s "Array.hashWith" [ item ] [ library s "Set.items" [ item ] [ value ]; C.Int 0L; each ] ])
       | `Product fields ->
           let types = List.map snd fields in
           all start 0 (product_layout s types) types
       | `Cases (_, cases) ->
           by_case s value cases (fun i (_, parts) ->
-              let start = C.Runtime ("mix", [ start; C.Int (Int64.of_int i) ]) in
+              let start = runtime ("mix", [ start; C.Int (Int64.of_int i) ]) in
               match wrapped s ty with Some part -> hash s part start value | None -> all start 1 (case_layout s parts) parts)
       | `Dict _ -> failwith "a Dict is no key"
       | `Basic _ -> hash s ty start value)
 
 and random s ty =
-  let below n = C.Runtime ("randomBelow", [ C.Int (Int64.of_int n) ]) in
+  let below n = runtime ("randomBelow", [ C.Int (Int64.of_int n) ]) in
   match parts_of s ty with
   | _ when own_random s.program ty <> None -> library s (Option.get (own_random s.program ty)) [] []
   | `Basic "Bool" -> below 2
@@ -482,9 +492,9 @@ and random_function s ty =
   derived s "random" ty [] (kind_of s ty) (fun _ ->
       match parts_of s ty with
       | _ when own_random s.program ty <> None -> random s ty
-      | `Product fields -> bind_all s (List.map (fun (_, ty) -> random s ty) fields) (fun parts -> C.Object parts)
+      | `Product fields -> bind_all s (List.map (fun (_, ty) -> random s ty) fields) (fun parts -> C.Object (parts, mark (type_word ty)))
       | `Cases (_, cases) ->
-          bind s (C.Runtime ("randomBelow", [ C.Int (Int64.of_int (List.length cases)) ])) (fun tag ->
+          bind s (runtime ("randomBelow", [ C.Int (Int64.of_int (List.length cases)) ])) (fun tag ->
               let rec go i = function
                 | [] -> C.Stop "a value has no case"
                 | (_, parts) :: rest ->
@@ -494,7 +504,7 @@ and random_function s ty =
               go 0 cases)
       | _ -> random s ty)
 
-and tagged s ty tag parts = if parts = [] then C.Plain tag else if wrapped s ty <> None then List.hd parts else C.Object (C.Int (Int64.of_int tag) :: parts)
+and tagged s ty tag parts = if parts = [] then C.Plain tag else if wrapped s ty <> None then List.hd parts else C.Object (C.Int (Int64.of_int tag) :: parts, mark (type_word ty))
 
 (* ---- patterns ---- *)
 
@@ -539,7 +549,7 @@ and fits env pattern value other body =
   | PInt n -> test (equal_int value (C.Int n))
   | PRange (low, high) ->
       test (both (C.Op (C.ILessEqual, [ C.Int low; value ])) (C.Op (C.ILessEqual, [ value; C.Int high ])))
-  | PText t -> test (C.Runtime ("String_equal", [ value; C.Str t ]))
+  | PText t -> test (runtime ("String_equal", [ value; C.Str t ]))
   | PCase (tag, _) when look pattern.pty = bool -> test (equal_int value (C.Int (Int64.of_int tag)))
   | PCase (tag, parts) ->
       let ty = concrete env.vars pattern.pty in
@@ -556,7 +566,7 @@ and fits env pattern value other body =
           let items =
             List.mapi (fun i p -> (p, C.Item (value, C.Int (Int64.of_int i), item))) before
             @ List.map
-                (fun p -> (p, C.Runtime ("Array_slice", [ value; C.Int (Int64.of_int b); C.Op (C.ISub, [ length; C.Int (Int64.of_int a) ]) ])))
+                (fun p -> (p, runtime ("Array_slice", [ value; C.Int (Int64.of_int b); C.Op (C.ISub, [ length; C.Int (Int64.of_int a) ]) ])))
                 (Option.to_list rest)
             @ List.mapi (fun i p -> (p, C.Item (value, from_end i, item))) after
           in
@@ -616,6 +626,13 @@ and guarded env choices guard value body other =
 (* ---- expressions ---- *)
 
 and lower env e : C.exp =
+  let around = !here in
+  here := e.pos;
+  let made = lower_here env e in
+  here := around;
+  made
+
+and lower_here env e : C.exp =
   let s = env.s in
   let type_of (e : expr) = concrete env.vars e.ty in
   match e.e with
@@ -658,7 +675,7 @@ and lower env e : C.exp =
           in
           C.Call (ask s own make, []))
   | Case (tag, parts) -> tagged s (type_of e) tag (List.map (lower env) parts)
-  | Product parts -> C.Object (List.map (lower env) parts)
+  | Product parts -> let parts = List.map (lower env) parts in C.Object (parts, mark (type_word (type_of e)))
   | Part (value, i) -> C.Part (lower env value, i, layout_of s (type_of value))
   | Array items -> array env (match type_of e with Con (_, [ item ]) -> items_flag s item | _ -> assert false) items
   | Index ({ e = Local own; _ }, i) when is_range env own ->
@@ -781,15 +798,15 @@ and lower env e : C.exp =
 and array env flag items =
   let rec go start = function
     | [] -> start
-    | One x :: rest -> go (C.Runtime ("Array_push", [ start; lower env x ])) rest
-    | Spread xs :: rest -> go (C.Runtime ("Array_append", [ start; lower env xs ])) rest
+    | One x :: rest -> go (runtime ("Array_push", [ start; lower env x ])) rest
+    | Spread xs :: rest -> go (runtime ("Array_append", [ start; lower env xs ])) rest
   in
   let rec leading found = function One x :: rest -> leading (lower env x :: found) rest | rest -> (List.rev found, rest) in
   match items with
   | Spread xs :: rest -> go (lower env xs) rest
   | _ ->
       let first, rest = leading [] items in
-      go (C.Array (first, flag)) rest
+      go (C.Array (first, flag, mark "")) rest
 
 (* The first word is the code, the others are what it takes along. `own`: the name by which it calls itself. That is no word of the
    object, which would hold itself for ever: whoever calls it hands it over anyway. *)
@@ -821,7 +838,7 @@ and lambda ?own:itself env params (body : expr) pos =
     let body = load 1 taken inner (fun env -> open_params env params own (fun env -> lower env body)) in
     { C.name; params = (self, C.Ref) :: List.map2 (fun v (_, ty) -> (v, kind ty)) own params; result = kind body_type; body }
   in
-  C.Closure (ask s name make, List.map (fun (name, _) -> Names.find name env.locals) taken)
+  C.Closure (ask s name make, List.map (fun (name, _) -> Names.find name env.locals) taken, mark "")
 
 (* ---- functions ---- *)
 
@@ -938,16 +955,16 @@ and broken env (c : condition) at =
         in
         join [ C.Message ((if i = 0 then ", but " else ", ") ^ name ^ " = "); library s "String.shortened" [] [ show ?from:(view s c.test.pos) s ty value; size; C.Str what ] ])
   in
-  C.Runtime ("stop", [ join ((at :: [ C.Message c.words ]) @ List.mapi one c.shown @ List.map (lower env) (Option.to_list c.advice)) ])
+  runtime ("stop", [ join ((at :: [ C.Message c.words ]) @ List.mapi one c.shown @ List.map (lower env) (Option.to_list c.advice)) ])
 
 and primitive s pos id types arguments =
   match (id, arguments, types) with
   | ".compare", [ a; b ], [ ty ] -> compare s ty a b
   | ".hash", [ value ], [ ty ] -> C.Op (C.IShiftRight, [ hash s ty (C.Int 1L) value; C.Int 1L ])
-  | ".randomBelow", _, _ -> C.Runtime ("randomBelow", arguments)
-  | ".stop", _, _ -> C.Runtime ("stop", arguments)
-  | ".impossible", _, _ -> C.Runtime ("stop", [ join (C.Message (place s pos ^ "this cannot happen: ") :: arguments) ])
-  | "Array.sum", [ xs ], [ Con ("I64", _) ] -> C.Runtime ("I64_sumOf", [ xs ])
+  | ".randomBelow", _, _ -> runtime ("randomBelow", arguments)
+  | ".stop", _, _ -> runtime ("stop", arguments)
+  | ".impossible", _, _ -> runtime ("stop", [ join (C.Message (place s pos ^ "this cannot happen: ") :: arguments) ])
+  | "Array.sum", [ xs ], [ Con ("I64", _) ] -> runtime ("I64_sumOf", [ xs ])
   | "Array.sum", [ xs ], [ Con ("F64", _) ] -> library s "F64.sumOf" [] [ xs ]
   | "Array.sum", [ xs ], [ ty ] -> sum_of s ty xs
   | "Array.product", [ xs ], [ Con ("I64", _) ] -> library s "I64.productOf" [] [ xs ]
@@ -955,10 +972,10 @@ and primitive s pos id types arguments =
   | ("I64.quotient" | "I64.remainder"), [ a; b ], _ -> division s pos id a b
   | ("Array.length" | "String.byteLength"), [ x ], _ -> C.Length x
   | "Array.at", [ xs; i ], [ item ] -> C.Item (xs, i, kind_of s item)
-  | "Array.repeat", [ n; item ], [ ty ] -> C.Runtime ("Array_repeat", [ n; item; refs_flag s ty ])
+  | "Array.repeat", [ n; item ], [ ty ] -> runtime ("Array_repeat", [ n; item; refs_flag s ty ])
   | "I64.bitAnd", [ a; b ], _ -> C.Op (C.IAnd, [ a; b ])
   | "I64.shiftRight", [ a; b ], _ -> C.Op (C.IShiftRight, [ a; b ])
-  | "Array.withRoom", [ size ], [ item ] -> C.Runtime ("Array_withRoom", [ size; refs_flag s item ])
+  | "Array.withRoom", [ size ], [ item ] -> runtime ("Array_withRoom", [ size; refs_flag s item ])
   | ("Rune.codePoint" | "Rune.of"), [ rune ], _ -> rune
   | "F64.from", [ n ], _ -> C.Op (C.FromInt, [ n ])
   | "F64.whole", [ x ], _ -> C.Op (C.ToInt, [ x ])
@@ -966,7 +983,7 @@ and primitive s pos id types arguments =
   | "String.byteAt", [ text; i ], _ ->
       let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; C.Length text ])) in
       C.If (inside, C.Byte (text, i), C.Stop "a text ends before this place")
-  | _ -> C.Runtime (String.map (fun c -> if c = '.' then '_' else c) id, arguments)
+  | _ -> runtime (String.map (fun c -> if c = '.' then '_' else c) id, arguments)
 
 (* ---- whole programs ---- *)
 
@@ -997,10 +1014,10 @@ let run program =
     match (ty, parts_of s ty) with
     | Con ("cli.Exit", _), `Product fields ->
         let layout = product_layout s (List.map snd fields) in
-        C.Runtime ("exit", [ C.Part (value, 0, layout); C.Part (value, 1, layout) ])
+        runtime ("exit", [ C.Part (value, 0, layout); C.Part (value, 1, layout) ])
     | _, `Cases (name, cases) when is_kinds name ->
         by_case s value cases (fun _ (_, parts) -> bind s (C.Part (value, 1, case_layout s parts)) (failed (List.hd parts)))
-    | _ -> C.Runtime ("failed", [ top_text ?from:(if s.hides then Some "" else None) s ty value ])
+    | _ -> runtime ("failed", [ top_text ?from:(if s.hides then Some "" else None) s ty value ])
   in
   let ended =
     match (f.params, concrete (List.combine f.types types) f.result) with
@@ -1008,9 +1025,9 @@ let run program =
         bind s (C.Call (main, [])) (fun value ->
             C.If (equal_int (C.Tag value) (C.Int 0L), good, bind s (C.Part (value, 1, case_layout s [ bad ])) (failed bad)))
     | [], _ -> ignore_then s (C.Call (main, [])) good
-    | _ -> ignore_then s (C.Runtime ("print", [ C.Call (main, [ C.Runtime ("readInput", []) ]) ])) good
+    | _ -> ignore_then s (runtime ("print", [ C.Call (main, [ runtime ("readInput", []) ]) ])) good
   in
-  finish s (if List.mem "args" f.uses then ended else ignore_then s (C.Runtime ("noWords", [])) ended)
+  finish s (if List.mem "args" f.uses then ended else ignore_then s (runtime ("noWords", [])) ended)
 
 (* ---- tests ---- *)
 
@@ -1023,7 +1040,7 @@ type tests = { state : state; functions : C.func list; tests : test list }
 let all_tests program =
   let s = start program in
   let env name = { s; vars = []; locals = Names.empty; range = None; name; itself = None } in
-  let fail pieces = C.Runtime ("testFail", [ join pieces ]) in
+  let fail pieces = runtime ("testFail", [ join pieces ]) in
   let nothing = C.Int 0L in
   let rec statements env = function
     | [] -> nothing
@@ -1045,7 +1062,7 @@ let all_tests program =
     let own = Printf.sprintf "test %d" i in
     let make name params body = ask s name (fun () -> { C.name; params; result = C.Raw; body = body () }) in
     (* The same random numbers for each test, whatever ran before it. *)
-    let test title call = { title; work = ignore_then s (C.Runtime ("startRandom", [ C.Int 1L ])) call } in
+    let test title call = { title; work = ignore_then s (runtime ("startRandom", [ C.Int 1L ])) call } in
     match given with
     | Row { name; actual; expected } ->
         let ty = concrete [] actual.ty in
@@ -1071,7 +1088,7 @@ let all_tests program =
                 ignore_then s
                   (C.Call (holds, values))
                   (C.If
-                     ( C.Runtime ("testFailed", []),
+                     ( runtime ("testFailed", []),
                        List.fold_right2 with_ draws values nothing,
                        C.Call (own, [ C.Op (C.IAdd, [ C.Var round; C.Int 1L ]) ]) )))
           in
@@ -1088,8 +1105,8 @@ let unchanged_words unchanged = if unchanged = 0 then "\n" else Printf.sprintf "
 (* A program of these tests, which need these functions. If one stops, the runtime goes on behind it in another process: see tes_tests. *)
 let test_program { state = s; tests; functions } ~unchanged =
   let one { title; work } rest =
-    let run = ignore_then s work (ignore_then s (C.Runtime ("testEnd", [])) (C.Int 0L)) in
-    ignore_then s (C.If (C.Runtime ("testStart", [ C.Str title ]), run, C.Int 0L)) rest
+    let run = ignore_then s work (ignore_then s (runtime ("testEnd", [])) (C.Int 0L)) in
+    ignore_then s (C.If (runtime ("testStart", [ C.Str title ]), run, C.Int 0L)) rest
   in
   (* Fifty in each function, since the time for a function grows faster than its size. *)
   let rec groups i tests =
@@ -1100,10 +1117,10 @@ let test_program { state = s; tests; functions } ~unchanged =
   in
   let groups = groups 1 tests in
   let count = List.length tests in
-  let last = join [ C.Str (Printf.sprintf "%d tests run, " count); C.Runtime ("I64_text", [ C.Runtime ("testsFailed", []) ]); C.Str (" failed" ^ unchanged_words unchanged) ] in
-  let ended = ignore_then s (C.Runtime ("print", [ last ])) (C.Runtime ("testsEnd", [])) in
+  let last = join [ C.Str (Printf.sprintf "%d tests run, " count); runtime ("I64_text", [ runtime ("testsFailed", []) ]); C.Str (" failed" ^ unchanged_words unchanged) ] in
+  let ended = ignore_then s (runtime ("print", [ last ])) (runtime ("testsEnd", [])) in
   let body = List.fold_right (fun (f : C.func) rest -> ignore_then s (C.Call (f.name, [])) rest) groups ended in
-  let first = { C.name = entry; params = []; result = C.Raw; body = ignore_then s (C.Runtime ("tests", [ C.Int (Int64.of_int count) ])) body } in
+  let first = { C.name = entry; params = []; result = C.Raw; body = ignore_then s (runtime ("tests", [ C.Int (Int64.of_int count) ])) body } in
   Memory.program ((first :: groups) @ functions) (fun () -> fresh s)
 
 let tests program = test_program (all_tests program) ~unchanged:0

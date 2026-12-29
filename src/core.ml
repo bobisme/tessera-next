@@ -9,6 +9,12 @@ type kind =
    whatever was tested. The words of a case are there only behind the test for it. *)
 type layout = { size : int; refs : int64; always : bool }
 
+(* Where in the program something is made, and what: a type, or "" where the code shows it. Only for whoever counts what a program makes (test/made.ml);
+   no decision may depend on it. *)
+type mark = { pos : Syntax.pos; what : string }
+
+let nowhere = { pos = { Syntax.file = ""; line = 0; col = 0 }; what = "" }
+
 type exp =
   | Var of int
   | Int of int64
@@ -17,13 +23,13 @@ type exp =
   | Let of int * exp * exp
   | If of exp * exp * exp
   | Call of string * exp list (* a function of this program *)
-  | Runtime of string * exp list (* tes_... *)
-  | Closure of string * exp list (* a function, and the values it takes along *)
+  | Runtime of string * exp list * mark (* tes_... *)
+  | Closure of string * exp list * mark (* a function, and the values it takes along *)
   | Apply of exp * exp list * kind
-  | Object of exp list (* its words, one behind the other *)
+  | Object of exp list * mark (* its words, one behind the other *)
   | Plain of int (* a case that holds nothing: an object with only the number of the case *)
-  | Array of exp list * int (* what the runtime has to know of the items: Lower.items_flag *)
-  | Join of exp list (* texts, one behind the other *)
+  | Array of exp list * int * mark (* what the runtime has to know of the items: Lower.items_flag *)
+  | Join of exp list * mark (* texts, one behind the other *)
   | Tag of exp (* the number of the case *)
   | Length of exp (* of an array or a text *)
   | Part of exp * int * layout (* word i of an object *)
@@ -44,7 +50,7 @@ type exp =
   | Open of int * layout * (int * int) list * int option * exp
       (* Takes an object apart: word i becomes variable v, and the object is dropped. If nobody else held it, the last
          variable is its memory, otherwise 0. *)
-  | Reuse of int * exp list (* an object in the memory of another one, or in new memory for 0 *)
+  | Reuse of int * exp list * mark (* an object in the memory of another one, or in new memory for 0 *)
   | Release of int * exp (* memory that nobody used again *)
 
 and op =
@@ -62,12 +68,12 @@ let operands e =
   let two f = function [ a; b ] -> f a b | _ -> assert false in
   match e with
   | Call (f, es) -> (es, fun es -> Call (f, es))
-  | Runtime (f, es) -> (es, fun es -> Runtime (f, es))
-  | Closure (f, es) -> (es, fun es -> Closure (f, es))
+  | Runtime (f, es, mark) -> (es, fun es -> Runtime (f, es, mark))
+  | Closure (f, es, mark) -> (es, fun es -> Closure (f, es, mark))
   | Apply (f, es, k) -> (f :: es, function f :: es -> Apply (f, es, k) | [] -> assert false)
-  | Object es -> (es, fun es -> Object es)
-  | Array (es, k) -> (es, fun es -> Array (es, k))
-  | Join es -> (es, fun es -> Join es)
+  | Object (es, mark) -> (es, fun es -> Object (es, mark))
+  | Array (es, k, mark) -> (es, fun es -> Array (es, k, mark))
+  | Join (es, mark) -> (es, fun es -> Join (es, mark))
   | Tag a -> ([ a ], one (fun a -> Tag a))
   | Length a -> ([ a ], one (fun a -> Length a))
   | Part (a, i, layout) -> ([ a ], one (fun a -> Part (a, i, layout)))
@@ -127,13 +133,13 @@ let print func =
     | Int n -> Int64.to_string n
     | Str s | Message s -> Syntax.quoted s
     | Call (f, es) -> Printf.sprintf "%s(%s)" f (all es)
-    | Runtime (f, es) -> Printf.sprintf "%%%s(%s)" f (all es)
-    | Closure (f, es) -> Printf.sprintf "closure %s[%s]" f (all es)
+    | Runtime (f, es, _) -> Printf.sprintf "%%%s(%s)" f (all es)
+    | Closure (f, es, _) -> Printf.sprintf "closure %s[%s]" f (all es)
     | Apply (f, es, _) -> Printf.sprintf "%s(%s)" (small f) (all es)
-    | Object es -> Printf.sprintf "⟨%s⟩" (all es)
+    | Object (es, _) -> Printf.sprintf "⟨%s⟩" (all es)
     | Plain n -> Printf.sprintf "⟨%d⟩" n
-    | Array (es, _) -> Printf.sprintf "[%s]" (all es)
-    | Join es -> Printf.sprintf "join(%s)" (all es)
+    | Array (es, _, _) -> Printf.sprintf "[%s]" (all es)
+    | Join (es, _) -> Printf.sprintf "join(%s)" (all es)
     | Tag e -> small e ^ ".case"
     | Length e -> small e ^ ".length"
     | Part (e, i, _) -> Printf.sprintf "%s.%d" (small e) i
@@ -153,7 +159,7 @@ let print func =
     | Dup (v, e) -> Printf.sprintf "(dup v%d; %s)" v (small e)
     | Drop (v, e) -> Printf.sprintf "(drop v%d; %s)" v (small e)
     | Open (v, layout, parts, memory, e) -> Printf.sprintf "(%s; %s)" (opened (v, layout, parts, memory)) (small e)
-    | Reuse (m, es) -> Printf.sprintf "⟨%s⟩ in v%d" (all es) m
+    | Reuse (m, es, _) -> Printf.sprintf "⟨%s⟩ in v%d" (all es) m
     | Release (m, e) -> Printf.sprintf "(release v%d; %s)" m (small e)
   in
   let rec go depth e =

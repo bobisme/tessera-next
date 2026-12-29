@@ -1,5 +1,5 @@
 (executables
- (names suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls proven_says)
+ (names suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls proven_says count_made made_same)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
@@ -63,6 +63,22 @@
    TESSERA_BACKEND
    ../backend/target/release
    (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t 5 && exec ./random_programs.exe 1 60; }"))))
+
+; What programs make: ./check made, and in ./check all. Not in runtest, since it needs another runtime (backend/runtime/src/count.rs).
+(rule
+ (alias made)
+ (deps
+  made_same.exe
+  (source_tree made)
+  ../programs/birds/program.tes
+  ../programs/tickets/program.tes
+  ../backend/target/release/tessera-object
+  ../backend/target/count/release/libtessera_runtime.a)
+ (action
+  (setenv
+   TESSERA_BACKEND
+   ../backend/target/release
+   (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t 5 && exec ./made_same.exe; }"))))
 
 ; What is kept of large programs, against a run without: ./check kept with few rounds.
 (rule

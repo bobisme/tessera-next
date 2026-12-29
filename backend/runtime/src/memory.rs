@@ -12,6 +12,9 @@
 //! Small objects come from lists of free memory, one for each size in steps of 16 bytes; large ones from malloc, so that a
 //! growing array can stay in its place and its memory goes back to the system.
 
+// Without the lists of free memory if every object is counted.
+#![cfg_attr(feature = "count", allow(dead_code))]
+
 use crate::{Word, fail, stop, write_all};
 use core::ptr;
 
@@ -47,7 +50,17 @@ unsafe fn system(bytes: usize) -> *mut Word {
     start
 }
 
+/// With room for `count.rs` in front, and always from the system.
+#[cfg(feature = "count")]
+pub unsafe fn take(bytes: usize) -> *mut Word {
+    unsafe {
+        if CHECK { ALIVE += 1 }
+        system(bytes + crate::count::FRONT * 8).add(crate::count::FRONT)
+    }
+}
+
 /// Memory for this many bytes, the word for the count included. Gives the address of that word.
+#[cfg(not(feature = "count"))]
 #[inline(always)]
 pub unsafe fn take(bytes: usize) -> *mut Word {
     unsafe {
@@ -69,6 +82,7 @@ pub unsafe fn take(bytes: usize) -> *mut Word {
 }
 
 /// Large memory, a new piece for small objects, or the checking mode, where nothing is ever found in the lists.
+#[cfg(not(feature = "count"))]
 #[cold]
 #[inline(never)]
 unsafe fn take_more(bytes: usize) -> *mut Word {
@@ -96,6 +110,15 @@ unsafe fn take_more(bytes: usize) -> *mut Word {
     }
 }
 
+#[cfg(feature = "count")]
+pub unsafe fn give_back(start: *mut Word, _: usize) {
+    unsafe {
+        if CHECK { ALIVE -= 1 }
+        libc::free(start.sub(crate::count::FRONT).cast())
+    }
+}
+
+#[cfg(not(feature = "count"))]
 #[inline(always)]
 pub unsafe fn give_back(start: *mut Word, bytes: usize) {
     unsafe {
@@ -112,6 +135,7 @@ pub unsafe fn give_back(start: *mut Word, bytes: usize) {
 }
 
 /// Kept in a list, filled with bytes that nobody may change.
+#[cfg(not(feature = "count"))]
 #[cold]
 #[inline(never)]
 unsafe fn bury(start: *mut Word, bytes: usize) {
@@ -127,6 +151,16 @@ unsafe fn bury(start: *mut Word, bytes: usize) {
 }
 
 /// Only for large memory: another size, in the same place if possible.
+#[cfg(feature = "count")]
+pub unsafe fn resize(start: *mut Word, bytes: usize) -> *mut Word {
+    let front = crate::count::FRONT;
+    let new = unsafe { libc::realloc(start.sub(front).cast(), bytes + front * 8) } as *mut Word;
+    if new.is_null() { fail("out of memory") }
+    unsafe { new.add(front) }
+}
+
+/// Only for large memory: another size, in the same place if possible.
+#[cfg(not(feature = "count"))]
 pub unsafe fn resize(start: *mut Word, bytes: usize) -> *mut Word {
     let new = unsafe { libc::realloc(start.cast(), bytes) } as *mut Word;
     if new.is_null() { fail("out of memory") }
@@ -159,6 +193,8 @@ pub unsafe fn is_alone(object: *const Word) -> bool {
 
 #[inline]
 pub unsafe fn dup(object: *const Word) {
+    #[cfg(feature = "count")]
+    unsafe { crate::count::held_by_runtime(object.cast_mut()) }
     unsafe { *count(object) += 1 }
 }
 
@@ -168,6 +204,8 @@ pub unsafe extern "C" fn tes_new(bytes: Word, header: Word) -> *mut Word {
     unsafe {
         let start = take(bytes as usize + 8);
         *start = header;
+        #[cfg(feature = "count")]
+        crate::count::made(start.add(1), bytes as usize + 8);
         start.add(1)
     }
 }
@@ -179,13 +217,15 @@ pub unsafe extern "C" fn tes_newWide(words: Word, references: Word) -> *mut Word
         let start = take(words as usize * 8 + 16);
         *start = references;
         *start.add(1) = header(OBJECT | (words as u32) << 2);
+        #[cfg(feature = "count")]
+        crate::count::made(start.add(2), words as usize * 8 + 16);
         start.add(2)
     }
 }
 
 /// Where the memory of an object starts, and how large it is.
 #[inline(always)]
-unsafe fn extent(object: *mut Word) -> (*mut Word, usize) {
+pub unsafe fn extent(object: *mut Word) -> (*mut Word, usize) {
     unsafe {
         let layout = layout(object);
         match layout & 3 {
@@ -205,6 +245,8 @@ unsafe fn extent(object: *mut Word) -> (*mut Word, usize) {
 pub unsafe extern "C" fn tes_release(object: *mut Word) {
     unsafe {
         if !object.is_null() {
+            #[cfg(feature = "count")]
+            crate::count::freed(object);
             let (start, bytes) = extent(object);
             give_back(start, bytes)
         }
@@ -214,6 +256,8 @@ pub unsafe extern "C" fn tes_release(object: *mut Word) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_drop(object: *mut Word) {
     unsafe {
+        #[cfg(feature = "count")]
+        crate::count::dropped_by_runtime(object);
         let count = count(object);
         if *count == 1 { tes_free(object) } else { *count -= 1 }
     }
@@ -246,8 +290,12 @@ unsafe fn down(part: Word) {
             *count -= 1
         } else if layout(part) == TEXT {
             // Holds nothing, and is what most objects hold.
+            #[cfg(feature = "count")]
+            crate::count::freed(part);
             give_back(part.sub(1), 16 + *part as usize)
         } else {
+            #[cfg(feature = "count")]
+            crate::count::dies(part);
             wait(part)
         }
     }
@@ -277,6 +325,8 @@ pub unsafe extern "C" fn tes_free(object: *mut Word) {
                 }
                 _ => {}
             }
+            #[cfg(feature = "count")]
+            crate::count::freed(object);
             let (start, bytes) = extent(object);
             give_back(start, bytes);
             if WAITING_USED == 0 {

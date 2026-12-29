@@ -62,7 +62,7 @@ let count v e =
   go e;
   !n
 
-let writes = function Runtime (("Array_put" | "Array_exchange" | "Array_push" | "Array_append"), _) -> true | _ -> false
+let writes = function Runtime (("Array_put" | "Array_exchange" | "Array_push" | "Array_append"), _, _) -> true | _ -> false
 
 (* Does not stop the program, has no effect and does not leave the function: the same at any time. *)
 let calm e =
@@ -70,7 +70,7 @@ let calm e =
     (exists
        (function
          | Call _ | Apply _ | Checked _ | Finite _ | Stop _ | StopNumbers _ | Return _ | Once _ -> true
-         | Runtime ("I64_text", _) -> false
+         | Runtime ("I64_text", _, _) -> false
          | Runtime _ as e -> not (writes e)
          | _ -> false)
        e)
@@ -81,7 +81,7 @@ let calm_anywhere e = calm e && not (exists (function Item _ | Byte _ -> true | 
 (* Does this give a new case on every way that gives something? *)
 let rec makes_cases e =
   match e with
-  | Object (Int _ :: _) | Plain _ | Jump _ | Stop _ | StopNumbers _ | Return _ | Runtime ("stop", _) -> true
+  | Object (Int _ :: _, _) | Plain _ | Jump _ | Stop _ | StopNumbers _ | Return _ | Runtime ("stop", _, _) -> true
   | Let (_, _, b) -> makes_cases b
   | If (_, b, c) | Block (_, b, c) -> makes_cases b && makes_cases c
   | _ -> false
@@ -97,11 +97,11 @@ let is_small t name =
 
 type env = {
   put : exp M.t; (* variables and numbers in the place of variables *)
-  known : exp list M.t; (* the words of a case, for each variable that is one *)
+  known : (exp list * mark) M.t; (* the words of a case, for each variable that is one *)
   labels : int M.t;
 }
 
-let made = function [ Int n ] -> Plain (Int64.to_int n) | words -> Object words
+let made = function [ Int n ], _ -> Plain (Int64.to_int n) | words, mark -> Object (words, mark)
 
 (* A copy with names of its own, in which the tests of what is known are decided. `left`: how large it may get. `decided`: was there one? *)
 let copy t ~left ~decided env e =
@@ -136,8 +136,8 @@ let copy t ~left ~decided env e =
     | Once _ -> raise Give_up
     | Tag a when words a <> None -> (
         decided := true;
-        match words a with Some (tag :: _) -> tag | _ -> raise Give_up)
-    | Part (a, i, _) when words a <> None -> ( match List.nth_opt (Option.get (words a)) i with Some word -> word | None -> raise Give_up)
+        match words a with Some (tag :: _, _) -> tag | _ -> raise Give_up)
+    | Part (a, i, _) when words a <> None -> ( match List.nth_opt (fst (Option.get (words a))) i with Some word -> word | None -> raise Give_up)
     | Call (name, es) when List.exists (fun e -> words e <> None) es && is_small t name ->
         let f = Hashtbl.find t.functions name in
         let put = List.fold_left2 (fun put (v, _) e -> M.add v (atom e) put) M.empty f.params es in
@@ -275,8 +275,8 @@ and join t uses v a b =
           let decided = ref false and left = ref (size 5000 piece + growth) in
           let rec push e =
             match e with
-            | Object (Int _ :: _ as words) -> copy t ~left ~decided { nothing with known = M.singleton v words } piece
-            | Plain n -> copy t ~left ~decided { nothing with known = M.singleton v [ Int (Int64.of_int n) ] } piece
+            | Object ((Int _ :: _ as words), mark) -> copy t ~left ~decided { nothing with known = M.singleton v (words, mark) } piece
+            | Plain n -> copy t ~left ~decided { nothing with known = M.singleton v ([ Int (Int64.of_int n) ], nowhere) } piece
             | Let (w, a, b) -> Let (w, a, push b)
             | If (a, b, c) -> let b = push b in If (a, b, push c)
             | Block (l, a, b) -> let a = push a in Block (l, a, push b)
@@ -306,7 +306,7 @@ let program fresh norm functions =
         Hashtbl.replace needed name ();
         find (Hashtbl.find t.functions name).body)
     and find e =
-      (match e with Call (name, _) | Closure (name, _) -> reach name | _ -> ());
+      (match e with Call (name, _) | Closure (name, _, _) -> reach name | _ -> ());
       List.iter find (parts e)
     in
     (match functions with first :: _ -> reach first.name | [] -> ());

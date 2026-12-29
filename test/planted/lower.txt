@@ -34,5 +34,5 @@ src/lower.ml
 
 == a program without args takes words
 src/lower.ml
---   finish s (if List.mem "args" f.uses then ended else ignore_then s (C.Runtime ("noWords", [])) ended)
+--   finish s (if List.mem "args" f.uses then ended else ignore_then s (runtime ("noWords", [])) ended)
 ++   finish s ended

@@ -10,8 +10,8 @@ src/unchanged.ml
 
 == a function that is handed on does not count for a key
 src/unchanged.ml
---         Closure (f, all es)
-++         ignore f; Closure ("", all es)
+--         Closure (f, all es, nowhere)
+++         ignore f; Closure ("", all es, nowhere)
 
 == a test that reads a file has a key
 src/unchanged.ml

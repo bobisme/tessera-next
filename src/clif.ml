@@ -5,6 +5,20 @@
 
 open Core
 
+(* Only for test/made.ml: a program that counts what it makes, with calls to backend/runtime/src/count.rs between the usual instructions. What an
+   ordinary program gets does not depend on it. A site is a place where something is made. *)
+type site = { func : string; op : string; mark : mark; words : int }
+
+type counting = {
+  is_library : string -> bool;
+  results : (string, kind) Hashtbl.t; (* what each function gives *)
+  closures : (string, unit) Hashtbl.t; (* those whose first value is the function value itself *)
+  mutable sites : site list; (* the last one first *)
+  mutable site_count : int;
+  counted : (string, int) Hashtbl.t; (* numbers of the functions *)
+  mutable counted_list : string list; (* the last one first *)
+}
+
 (* Functions and data have numbers, in the order in which they are met. *)
 type numbers = {
   kinds : (int, kind) Hashtbl.t; (* of the variables *)
@@ -13,9 +27,10 @@ type numbers = {
   mutable function_list : string list; (* lines for the object writer, the last one first *)
   data : (string, int) Hashtbl.t;
   mutable data_list : string list;
+  counting : counting option;
 }
 
-let numbers kinds = { kinds; sizes = Hashtbl.create 64; functions = Hashtbl.create 64; function_list = []; data = Hashtbl.create 64; data_list = [] }
+let numbers ?counting kinds = { counting; kinds; sizes = Hashtbl.create 64; functions = Hashtbl.create 64; function_list = []; data = Hashtbl.create 64; data_list = [] }
 
 let function_number n kind name =
   (* A program may have a function that is called like one of the runtime. *)
@@ -63,6 +78,7 @@ type state = {
   mutable out : Buffer.t;
   cold : Buffer.t; (* the stops, behind everything else *)
   mutable loop : string; (* the block that a call of itself in the last place goes to *)
+  mutable round : string; (* only for test/made.ml: which call of this function it is *)
 }
 
 let line s format =
@@ -147,6 +163,43 @@ let comparison = function
   | FLessEqual -> Some ("fcmp le", true)
   | _ -> None
 
+(* ---- for test/made.ml ---- *)
+
+let function_index counting name =
+  match Hashtbl.find_opt counting.counted name with
+  | Some i -> i
+  | None ->
+      let i = Hashtbl.length counting.counted in
+      Hashtbl.replace counting.counted name i;
+      counting.counted_list <- name :: counting.counted_list;
+      i
+
+let counted s f = match s.n.counting with Some counting -> f counting | None -> ()
+let note s name values = ignore (runtime s ("count_" ^ name) values)
+let literal s n = compute s "iconst.i64 %d" n
+
+(* What is made next is made here. *)
+let at_site s op mark words =
+  counted s (fun counting ->
+      let i = counting.site_count in
+      counting.site_count <- i + 1;
+      counting.sites <- { func = s.self; op; mark; words } :: counting.sites;
+      note s "site" [ literal s i; s.round ])
+
+let is_ref_var s = function Var v -> Hashtbl.find s.n.kinds v = Ref | _ -> false
+
+(* Something happens to those of these values that are references. *)
+let note_refs s name es vs = counted s (fun _ -> List.iter2 (fun e v -> if is_ref_var s e then note s name [ v ]) es vs)
+let in_function s name v = counted s (fun counting -> note s name [ v; literal s (function_index counting s.self) ])
+
+(* Behind a call: this function goes on. *)
+let back s kind v ~through =
+  counted s (fun _ ->
+      note s "back" [ s.round ];
+      if kind = Ref then (
+        note s "returned" [ v ];
+        if through then note s "through" [ v ]))
+
 (* ---- counts ---- *)
 
 let load_count s v = compute s "load.i32 notrap aligned %s-8" v
@@ -216,7 +269,7 @@ let rec emit s env ~last e =
   | Int n -> give (compute s "iconst.i64 %Ld" n)
   | Str text | Message text -> give (text_data s text)
   | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout { size = 1; refs = 0L; always = false }) "")
-  | Closure (name, []) ->
+  | Closure (name, [], _) ->
       let number = function_number s.n "local" name in
       give (static s ("closure " ^ name) "code" "" (object_layout { size = 1; refs = 0L; always = false }) (Printf.sprintf " %d" number))
   | Let (v, value, body) -> (
@@ -252,31 +305,51 @@ let rec emit s env ~last e =
             if last && s.self <> Core.entry then (
               line s "return_call %s(%s)" f arguments;
               None)
-            else give (compute s "call %s(%s)" f arguments))
-  | Runtime (name, es) -> all es (fun vs -> give (runtime s name vs))
-  | Closure (name, es) ->
+            else
+              let v = compute s "call %s(%s)" f arguments in
+              counted s (fun counting -> back s (Hashtbl.find counting.results name) v ~through:false);
+              give v)
+  | Runtime (name, es, mark) ->
       all es (fun vs ->
+          if snd (Core.runtime name) = Ref || fst (Core.runtime name) <> [] then (
+            note_refs s "kept" es vs;
+            at_site s name mark 0);
+          give (runtime s name vs))
+  | Closure (name, es, mark) ->
+      all es (fun vs ->
+          note_refs s "kept" es vs;
+          at_site s "function" mark (1 + List.length es);
           let code = compute s "func_addr.i64 %s" (function_name s name) in
           give (create s (layout_of s ~code:true es) (code :: vs)))
-  | Apply (f, es, _) ->
+  | Apply (f, es, kind) ->
       all (f :: es) (fun vs ->
+          note_refs s "through" es (List.tl vs);
           let code = compute s "load.i64 notrap aligned %s" (List.hd vs) in
           let signature = signature s (List.length vs) "tail" in
           let arguments = String.concat ", " vs in
           if last && s.self <> Core.entry then (
             line s "return_call_indirect %s, %s(%s)" signature code arguments;
             None)
-          else give (compute s "call_indirect %s, %s(%s)" signature code arguments))
-  | Object es -> all es (fun vs -> give (create s (layout_of s es) vs))
-  | Array (es, flag) ->
+          else
+            let v = compute s "call_indirect %s, %s(%s)" signature code arguments in
+            back s kind v ~through:true;
+            give v)
+  | Object (es, mark) ->
       all es (fun vs ->
+          at_site s "object" mark (List.length es);
+          give (create s (layout_of s es) vs))
+  | Array (es, flag, mark) ->
+      all es (fun vs ->
+          note_refs s "kept" es vs;
+          at_site s "array" mark (List.length es);
           let size = compute s "iconst.i64 %d" (List.length vs) in
           let references = compute s "iconst.i64 %d" flag in
           let array = runtime s "array" [ size; references ] in
           if vs <> [] then fill s (compute s "load.i64 notrap aligned %s+8" array) vs;
           give array)
-  | Join es ->
+  | Join (es, mark) ->
       all es (fun vs ->
+          at_site s "text" mark 0;
           (* Their addresses stand on the stack for a moment. *)
           let count = List.length vs in
           let slot = declare s "ss" (string_of_int s.value) (Printf.sprintf "explicit_slot %d, align = 8" (8 * count)) in
@@ -329,9 +402,11 @@ let rec emit s env ~last e =
           line s "trap user1";
           None)
   | Dup (v, e) ->
+      in_function s "dup" (List.assoc v env.vars);
       dup s (List.assoc v env.vars);
       emit s env ~last e
   | Drop (v, e) ->
+      in_function s "drop" (List.assoc v env.vars);
       drop s (List.assoc v env.vars);
       emit s env ~last e
   | Release (v, e) ->
@@ -339,6 +414,7 @@ let rec emit s env ~last e =
       emit s env ~last e
   | Open (v, layout, parts, memory, e) ->
       let v = List.assoc v env.vars in
+      in_function s "open" v;
       let loaded = List.map (fun (i, own) -> (i, own, compute s "load.i64 notrap aligned %s+%d" v (8 * i))) parts in
       let count = load_count s v in
       let alone = new_block s and shared = new_block s and after = new_block s in
@@ -353,15 +429,21 @@ let rec emit s env ~last e =
       line s "jump %s(%s)" after v;
       start_block s shared;
       add_to_count s v count (-1);
-      List.iter (fun (i, _, part) -> if is_ref layout i then dup s part) loaded;
+      List.iter
+        (fun (i, _, part) ->
+          if is_ref layout i then (
+            in_function s "dup" part;
+            dup s part))
+        loaded;
       line s "jump %s(%s)" after (compute s "iconst.i64 0");
       let free = new_value s in
       start_block s (Printf.sprintf "%s(%s: i64)" after free);
       let vars = List.map (fun (_, own, part) -> (own, part)) loaded @ env.vars in
       let vars = match memory with Some m -> (m, free) :: vars | None -> vars in
       emit s { env with vars } ~last e
-  | Reuse (memory, es) ->
+  | Reuse (memory, es, mark) ->
       all es (fun vs ->
+          at_site s "object" mark (List.length es);
           let layout = layout_of s es in
           let memory = List.assoc memory env.vars in
           let old = new_block s and fresh = new_block s and after = new_block s in
@@ -370,6 +452,7 @@ let rec emit s env ~last e =
           if layout.size > 23 then line s "store notrap aligned %s, %s-16" (compute s "iconst.i64 %Ld" layout.refs) memory;
           line s "store notrap aligned %s, %s-8" (compute s "iconst.i64 %Ld" (header 1L (object_layout layout))) memory;
           fill s memory vs;
+          counted s (fun _ -> note s "again" [ memory ]);
           line s "jump %s(%s)" after memory;
           start_block s fresh;
           line s "jump %s(%s)" after (create s layout vs);
@@ -385,7 +468,9 @@ let rec emit s env ~last e =
       line s "brif %s, %s, %s" there old fresh;
       start_block s old;
       let value = compute s "load.i64 notrap aligned %s+8" at in
-      if kind = Ref then dup s value;
+      if kind = Ref then (
+        in_function s "dup" value;
+        dup s value);
       line s "return %s" value;
       start_block s fresh;
       match emit s env ~last:false e with
@@ -394,6 +479,7 @@ let rec emit s env ~last e =
           line s "store notrap aligned %s, %s+8" v at;
           line s "store notrap aligned %s, %s" (compute s "iconst.i64 1") at;
           if kind = Ref then (
+            in_function s "dup" v;
             dup s v;
             ignore (runtime s "keep" [ v ]));
           line s "return %s" v;
@@ -441,9 +527,11 @@ and branch s env test yes no =
       | None -> ()
       | Some name -> branch s { env with vars = (v, name) :: env.vars } body yes no)
   | Dup (v, e) ->
+      in_function s "dup" (List.assoc v env.vars);
       dup s (List.assoc v env.vars);
       branch s env e yes no
   | Drop (v, e) ->
+      in_function s "drop" (List.assoc v env.vars);
       drop s (List.assoc v env.vars);
       branch s env e yes no
   | Op (op, [ a; b ]) when comparison op <> None -> (
@@ -481,11 +569,14 @@ and operation s op vs =
 and stop_numbers s place a sign b why =
   ignore (runtime s "stopNumbers" [ text_data s place; a; text_data s sign; b; text_data s why ])
 
+let counting is_library =
+  { is_library; results = Hashtbl.create 64; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
+
 let func n (f : func) =
   let entry = f.name = Core.entry in
   let number = (if entry then function_number n "export" "tessera_entry" else function_number n "local" f.name) in
   let s =
-    { n; self = f.name; value = -1; block = 0; declared = []; out = Buffer.create 1024; cold = Buffer.create 256; loop = "block1" }
+    { n; self = f.name; value = -1; block = 0; declared = []; out = Buffer.create 1024; cold = Buffer.create 256; loop = "block1"; round = "" }
   in
   let given = List.map (fun _ -> new_value s) f.params in
   let own = List.map (fun (v, _) -> (v, new_value s)) f.params in
@@ -494,6 +585,12 @@ let func n (f : func) =
   start_block s ("block0" ^ list given);
   line s "jump %s%s" s.loop (if given = [] then "" else "(" ^ String.concat ", " given ^ ")");
   start_block s (s.loop ^ list (List.map snd own));
+  counted s (fun counting ->
+      let i = function_index counting f.name in
+      s.round <- runtime s "count_enter" [ literal s ((2 * i) + if counting.is_library f.name then 1 else 0) ];
+      (* A function with values gets itself first. Whoever calls it does not give it away by that: values handed over as arguments would do. *)
+      let is_itself i = i = 0 && Hashtbl.mem counting.closures f.name in
+      List.iteri (fun i ((_, kind), (_, own)) -> if kind = Ref then note s (if is_itself i then "called" else "passed") [ own ]) (List.combine f.params own));
   ignore (emit s { vars = own; labels = [] } ~last:true f.body);
   let types = String.concat ", " (List.map (fun _ -> "i64") f.params) in
   Printf.sprintf "; %s\nfunction u0:%d(%s) -> i64 %s {\n%s%s%s}\n" f.name number types
@@ -502,8 +599,20 @@ let func n (f : func) =
     (Buffer.contents s.out) (Buffer.contents s.cold)
 
 (* The whole file for the object writer. *)
-let program (functions, kinds) =
-  let n = numbers kinds in
+let program ?counting (functions, kinds) =
+  let n = numbers ?counting kinds in
+  let note_function counting (f : Core.func) =
+    let rec closures e =
+      (match e with Closure (name, _, _) -> Hashtbl.replace counting.closures name () | _ -> ());
+      match e with
+      | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> closures e
+      | Reuse (_, es, _) -> List.iter closures es
+      | e -> List.iter closures (Cases.parts e)
+    in
+    Hashtbl.replace counting.results f.name f.result;
+    closures f.body
+  in
+  Option.iter (fun counting -> List.iter (note_function counting) functions) counting;
   List.iter (fun (f : Core.func) -> Hashtbl.replace n.sizes f.name (List.length f.params)) functions;
   let code = String.concat "\n" (List.map (func n) functions) in
   String.concat "\n" (List.rev n.function_list @ List.rev n.data_list @ [ "code"; code ])

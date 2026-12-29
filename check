@@ -15,6 +15,10 @@
 #                                ./check all does not do that, but ./land does. A form that only OCaml has: src/not_in_tessera.ml
 #   ./check json SEED COUNT      JSON and dates against Python. The evaluator gets the same derived code as native programs, so it
 #                                cannot find a mistake there
+#   ./check made                 do some programs make no more objects, texts and arrays than test/made/costs.txt says? Also in ./check all.
+#   ./check made write           writes down what they make now
+#   ./check made FILE [--json] [--rows N] [-- WORDS] < INPUT    what does this program make, where, and what could be saved?
+#                                See test/made.ml and notes/allocations.md
 #   ./check calls [--list] FILES how many conditions at calls can `tessera check` prove? For notes/hints.md
 #   ./check proven SEED COUNT    is it true what check says about calls whose requires it can prove? 10,000 programs take a minute.
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
@@ -29,6 +33,10 @@ if [ -z "$TESSERA_LIMITED" ]; then
   cd "$(dirname "$0")" || exit 1
   # Before the limits start, since Rust can take half a minute the first time.
   (cd backend && cargo build --release --quiet --target-dir target) || { echo "check: FAILED (the Rust part)"; exit 1; }
+  # The runtime that counts, for test/made.ml. Not for the usual ./check, which does not need it.
+  case "$1" in
+    all | made) (cd backend && cargo build -p tessera-runtime --features count --release --quiet --target-dir target/count) || { echo "check: FAILED (the runtime that counts)"; exit 1; } ;;
+  esac
   # As after an edit: the evaluator does everything again, and native programs run only if their machine code has changed.
   if [ "$1" = costs ]; then export TESSERA_COSTS=1; rm -f _build/default/test/costs.new; shift; fi
   if [ "$1" = all ]; then export TESSERA_TEST_ALL=1; shift; fi
@@ -73,13 +81,24 @@ compiler() { opam exec -- dune build --root . --no-print-directory || exit 1; }
 limit() { ulimit -v 2097152 && ulimit -t "$1" || exit 1; }
 case "$1" in
   "")
-    if [ -n "$TESSERA_TEST_ALL$TESSERA_COSTS" ]; then compiler; exec opam exec -- dune test --root . --no-print-directory --force; fi
+    if [ -n "$TESSERA_TEST_ALL$TESSERA_COSTS" ]; then compiler; opam exec -- dune build --root . --no-print-directory @made || exit 1; exec opam exec -- dune test --root . --no-print-directory --force; fi
     # Prints nothing of the tests if nothing has changed since they passed.
     exec opam exec -- dune build --root . --no-print-directory @default @runtest ;;
   planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
   affected) compiler; limit 600; cd test && exec ../_build/default/test/affected.exe "$2" "$3" ;;
   kept) compiler; limit 600; cd test && exec ../_build/default/test/kept_same.exe "$2" "$3" ;;
+  made)
+    compiler
+    case "$2" in
+      "") exec opam exec -- dune build --root . --no-print-directory --force @made ;;
+      write)
+        cd test && TESSERA_BACKEND="$here/backend/target/release" exec ../_build/default/test/made_same.exe write ;;
+      *)
+        shift
+        limit 60
+        cd "$TESSERA_FROM" && TESSERA_BACKEND="$here/backend/target/release" exec "$here/_build/default/test/count_made.exe" "$@" ;;
+    esac ;;
   calls) shift; compiler; limit 60; exec ./_build/default/test/count_calls.exe "$@" ;;
   proven) compiler; limit 600; exec ./_build/default/test/proven_says.exe "$2" "$3" $4 ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
@@ -87,5 +106,5 @@ case "$1" in
   types) compiler; limit 120; cd test && exec ../_build/default/test/compare_steps.exe "$2" "$3" "$here" ;;
   checker) compiler; limit 120; cd test && exec ../_build/default/test/compare_checked.exe "$2" "$3" "$here" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,20s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,25s/^# \{0,1\}//p' check; exit 2 ;;
 esac

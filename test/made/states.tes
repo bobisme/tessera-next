@@ -1,0 +1,34 @@
+# A small checker that hands its state along, as programs/compiler does. It stays as it is: ./check made counts what it makes.
+
+type Expr ← Number(I64) | Name(String) | Sum(Expr, Expr) | Let(String, Expr, Expr)
+type State ← ⟨names: Dict String I64, used: Array String, fresh: I64⟩
+type Mistake ← ⟨what: String, at: I64⟩
+
+fresh(state: State) → (I64, State) ← (state.fresh, ⟨..state, fresh: state.fresh + 1⟩)
+
+check(state: State, e: Expr) → Result (I64, State) Mistake ←
+  unknown(name: String) → Mistake ← ⟨what: f"there is no {name}", at: state.fresh⟩
+  match e
+    Number(n) → Ok((n, state))
+    Name(name) →
+      found ← okOr(state.names[name], unknown(name))?
+      Ok((found, ⟨..state, used: [..state.used, name]⟩))
+    Sum(a, b) →
+      (a, state) ← check(state, a)?
+      (b, state) ← check(state, b)?
+      Ok((a + b, state))
+    Let(name, value, body) →
+      (value, state) ← check(state, value)?
+      (_, state) ← fresh(state)
+      check(⟨..state, names: insert(state.names, name, value)⟩, body)
+
+deep(n: I64) → Expr ←
+  if n = 0 then Number(1)
+  else
+    name ← f"x{remainder(n, 7)}"
+    Let(name, Sum(Number(n), deep(n - 1)), Sum(Name(name), Number(2)))
+
+main(input: String) → String ←
+  match check(⟨names: Dict.from([]), used: [], fresh: 0⟩, deep(300 + length(input)))
+    Ok((value, state)) → f"{value} {length(state.used)} {state.fresh}"
+    Err(⟨what, at⟩) → f"{at}: {what}"

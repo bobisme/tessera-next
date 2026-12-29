@@ -1,0 +1,173 @@
+Programs whose counts were worked out by hand, each loop ten times. For ./check made: see ../made.ml for what the words mean.
+An array that grows by one has room for 4, 8, 16 items: three times new items. The first time counts as a copy, since [] has none.
+To take an object apart is a drop if it holds only numbers. If not, it is opened, which is no drop; nor is it one if its memory is used again.
+
+== a tuple that is taken apart where it is made
+go(n: I64, a: I64, b: I64) → I64 ←
+  if n = 0 then a else
+    (c, d) ← (b, a)
+    go(n - 1, c, d)
+main(input: String) → String ← f"{go(10, 1, 2)}"
+-- line 3 tuple: new 10, of bytes 24, here 10, saved 10, drop 10
+
+== a tuple that comes back from a function
+swap(a: I64, b: I64) → (I64, I64) ← if a > 5 then swap(b, 1) else (b, a)
+go(n: I64, a: I64, b: I64) → I64 ←
+  if n = 0 then a else
+    (c, d) ← swap(a, b)
+    go(n - 1, c, d)
+main(input: String) → String ← f"{go(10, 1, 2)}"
+-- line 1 tuple: new 10, of bytes 24, returned 10, saved 10, drop 10
+
+== a tuple in an Ok, taken apart together
+step(n: I64) → Result (I64, I64) String ← if n < 0 then Err("below") else if n = 100 then step(1) else Ok((n, n + 1))
+go(n: I64, total: I64) → Result I64 String ←
+  if n = 0 then Ok(total) else
+    (a, b) ← step(n)?
+    go(n - 1, total + b - a)
+main(input: String) → String ← match go(10, 0)
+  Ok(n) → f"{n}"
+  Err(why) → why
+-- line 1 Result: new 10, of bytes 24, returned 10, saved 10
+-- line 1 tuple: new 10, of bytes 24, returned 10, parts 10, saved 10, drop 10
+-- line 3 Result: new 1, of bytes 24, returned 1, saved 1, drop 1
+
+== the same, but the tuples are kept: only the Ok could be saved
+step(n: I64) → Result (I64, I64) String ← if n < 0 then Err("below") else if n = 100 then step(1) else Ok((n, n + 1))
+go(n: I64, all: Array (I64, I64)) → Result (Array (I64, I64)) String ←
+  if n = 0 then Ok(all) else
+    one ← step(n)?
+    go(n - 1, [..all, one])
+main(input: String) → String ← match go(10, [])
+  Ok(all) → f"{length(all)}"
+  Err(why) → why
+-- line 1 Result: new 10, of bytes 24, returned 10, saved 10
+-- line 1 tuple: new 10, of bytes 24, kept 10
+-- line 3 Result: new 1, of bytes 24, returned 1, saved 1, drop 1
+-- line 5 items: new 3, copied 1, moved 2
+-- line 6 array: new 1
+
+== a record that is handed on, in the memory of the one before
+type State ← ⟨n: I64, sum: I64⟩
+go(state: State) → I64 ← if state.n = 0 then state.sum else go(⟨n: state.n - 1, sum: state.sum + state.n⟩)
+main(input: String) → String ← f"{go(⟨n: 10, sum: length(input)⟩)}"
+-- line 2 State: in place 10, at once 10, drop 1
+-- line 3 State: new 1, of bytes 24, at once 1
+
+== a tuple whose memory a record takes over: without the tuple, the record needs memory of its own
+type Pair ← ⟨x: I64, y: I64⟩
+go(n: I64, all: Array Pair) → Array Pair ←
+  if n = 0 then all else
+    (a, b) ← swap(n, 1)
+    go(n - 1, [..all, ⟨x: a, y: b⟩])
+swap(a: I64, b: I64) → (I64, I64) ← if a > 50 then swap(b, 1) else (b, a)
+main(input: String) → String ← f"{length(go(10, []))}"
+-- line 5 Pair: in place 10, saved -10, kept 10
+-- line 5 items: new 3, copied 1, moved 2
+-- line 6 tuple: new 10, of bytes 24, returned 10, saved 10
+-- line 7 array: new 1
+
+== a tuple in the memory of another one: both could be saved, but that is one allocation
+swap(a: I64, b: I64) → (I64, I64) ← if a > 50 then swap(b, 1) else (b, a)
+both(a: I64, b: I64) → (I64, I64) ←
+  if a > 70 then both(b, 1) else
+    (c, d) ← swap(a, b)
+    (d, c)
+go(n: I64, a: I64, b: I64) → I64 ←
+  if n = 0 then a else
+    (c, d) ← both(a, b)
+    go(n - 1, c, d)
+main(input: String) → String ← f"{go(10, 1, 2)}"
+-- line 1 tuple: new 10, of bytes 24, returned 10, saved 10
+-- line 5 tuple: in place 10, returned 10, drop 10
+
+== a tuple that two hold
+twice(both: (I64, String)) → Array (I64, String) ← [both, both]
+go(n: I64, total: I64) → I64 ← if n = 0 then total else go(n - 1, total + length(twice((n, "a"))))
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 1 array: new 10
+-- line 1 items: new 10
+-- line 2 tuple: new 10, of bytes 24, kept 10, dup 10
+
+== through a function value, which has two holders while it is called and handed on
+apply(f: I64 → (I64, I64), n: I64, total: I64) → I64 ←
+  if n = 0 then total else
+    (a, b) ← f(n)
+    apply(f, n - 1, total + a + b)
+main(input: String) → String ← f"{apply(n ↦ (n, length(input)), 10, 0)}"
+-- line 5 function: new 1, of bytes 24, shared 1, dup 10, drop 1
+-- line 5 tuple: new 10, of bytes 24, through 10, drop 10
+
+== a function with values that nobody calls
+go(n: I64, total: I64) → I64 ←
+  more(k: I64) → I64 ← if k > 1000 then more(k - n) else k + n + total
+  if n = 0 then total else go(n - 1, if n > 100 then more(n) + more(1) else total + n)
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 2 function: new 11, of bytes 32, here 11, saved 11, drop 11
+
+== a local function that is called, by itself too
+go(n: I64, total: I64) → I64 ←
+  add(k: I64, sum: I64) → I64 ← if k = 0 then sum else add(k - 1, sum + n + total)
+  if n = 0 then total else go(n - 1, remainder(add(3, 0), 1000))
+main(input: String) → String ← f"{go(10, length(input))}"
+-- line 2 function: new 11, of bytes 32, here 11, saved 11, drop 11
+
+== a local function that is given to another one
+apply(f: I64 → I64, n: I64) → I64 ← if n > 1000 then apply(f, 1) else f(n)
+go(n: I64, total: I64) → I64 ←
+  add(k: I64) → I64 ← if k = 0 then n else add(k - 1)
+  if n = 0 then total else go(n - 1, total + apply(add, 3))
+main(input: String) → String ← f"{go(10, length(input))}"
+-- line 3 function: new 11, of bytes 24, here 1, saved 1, at once 10, drop 11
+
+== a tuple that a function gets and takes apart at once, and one that is handed on before
+open(both: (I64, I64)) → I64 ←
+  (a, b) ← both
+  if a > 50 then open((b, 1)) else a + b
+on(both: (I64, I64), n: I64) → I64 ← if n > 60 then on(both, 1) else open(both)
+go(n: I64, total: I64) → I64 ←
+  if n = 0 then total else
+    one ← open((n, 1))
+    go(n - 1, total + one + on((n, 2), n))
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 7 tuple: new 10, of bytes 24, at once 10
+-- line 8 tuple: new 10, of bytes 24, passed 10
+
+== a tuple that is only lent is freed by the caller, and one that is given back goes on
+look(both: (I64, I64), n: I64) → I64 ← if n > 60 then look(both, 1) else both.0 + both.1
+same(both: (I64, I64), n: I64) → (I64, I64) ← if n > 60 then same(both, 1) else both
+go(n: I64, total: I64) → I64 ←
+  if n = 0 then total else
+    one ← look((n, 1), n)
+    (a, b) ← same((n, 2), n)
+    go(n - 1, total + one + a + b)
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 5 tuple: new 10, of bytes 24, at once 10, drop 10
+-- line 6 tuple: new 10, of bytes 24, passed 10, drop 10
+
+== an Ok with a tuple that a function gets: both are taken apart in there
+sum(both: Result (I64, I64) String) → I64 ← match both
+  Ok((a, b)) → if a > 50 then sum(Ok((b, 1))) else a + b
+  Err(_) → 0
+go(n: I64, total: I64) → I64 ← if n = 0 then total else go(n - 1, total + sum(Ok((n, 1))))
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 4 Result: new 10, of bytes 24, at once 10
+-- line 4 tuple: new 10, of bytes 24, at once 10
+
+== a tuple that was given to one function and goes to the next one in an Ok
+sum(both: Result (I64, I64) String) → I64 ← match both
+  Ok((a, b)) → if a > 50 then sum(Ok((b, 1))) else a + b
+  Err(_) → 0
+wrap(pair: (I64, I64), n: I64) → I64 ← if n > 60 then wrap(pair, 1) else sum(Ok(pair))
+go(n: I64, total: I64) → I64 ← if n = 0 then total else go(n - 1, total + wrap((n, 1), n))
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 4 Result: new 10, of bytes 24, at once 10
+-- line 5 tuple: new 10, of bytes 24, passed 10
+
+== an array that is copied since somebody else holds it
+grow(xs: Array I64, n: I64) → I64 ← if n = 0 then length(xs) else length([..xs, n]) + grow(xs, n - 1)
+main(input: String) → String ← f"{grow([1, 2, 3, length(input)], 10)}"
+-- line 1 array: new 10
+-- line 1 items: new 10, copied 10
+-- line 2 array: new 1
+-- line 2 items: new 1

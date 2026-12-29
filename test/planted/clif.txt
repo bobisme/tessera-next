@@ -15,8 +15,9 @@ src/clif.ml
 
 == parts of a shared object are not counted
 src/clif.ml
---       List.iter (fun (i, _, part) -> if is_ref layout i then dup s part) loaded;
-++       ignore loaded;
+--             in_function s "dup" part;
+--             dup s part))
+++             in_function s "dup" part))
 
 == the other parts are never freed
 src/clif.ml
@@ -30,8 +31,9 @@ src/clif.ml
 
 == a constant is given away
 src/clif.ml
---       if kind = Ref then dup s value;
-++ 
+--         in_function s "dup" value;
+--         dup s value);
+++         in_function s "dup" value);
 
 == a function of the program is taken for one of the runtime
 src/clif.ml
@@ -48,8 +50,8 @@ src/clif.ml
 
 == calls of values in the last place are ordinary ones
 src/clif.ml
---   | Apply (f, es, _) ->
+--   | Apply (f, es, kind) ->
 --       all (f :: es) (fun vs ->
-++   | Apply (f, es, _) ->
+++   | Apply (f, es, kind) ->
 ++       let last = false in
 ++       all (f :: es) (fun vs ->
