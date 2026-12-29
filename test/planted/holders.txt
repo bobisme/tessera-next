@@ -15,8 +15,8 @@ src/memory.ml
 
 == a record in a record is read twice and has two names
 src/memory.ml
---         let rec shared e = match in_front t (share t M.empty M.empty e) with e, true -> shared e | e, false -> e in
-++         let shared e = share t M.empty M.empty e in
+--         let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty e) | e, false -> e in
+++         let shared e = ignore (in_front t e); e in
 
 == what a case holds is read in front of the test
 src/lower.ml

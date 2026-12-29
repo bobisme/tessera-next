@@ -4,7 +4,8 @@
    the object on exactly once: to a function that takes it over, into another object, as the result, or to `Drop`. A variable
    that does not own its object is *borrowed*: somebody else keeps it alive for long enough.
 
-   1. `norm`: every operation gets a name, so that its operands are variables or numbers. `share`: a part that is read twice has one name.
+   1. `norm`: every operation gets a name, so that its operands are variables or numbers. Then `Cases` brings the arms of a match to where the
+      case is made. `share`: a part that is read twice has one name.
    2. `annotate`: what each piece uses, what it hands on, and the sizes of the objects that it makes.
    3. `infer`: which parameters does a function take over? Those that it hands on. It borrows the others.
    4. `go`: puts Dup, Drop, Open, Reuse and Release into the code.
@@ -26,6 +27,7 @@ type tables = {
   parents : (int, int option) Hashtbl.t; (* a part of what? None: it stands in the program itself, as a text *)
   origins : (int, int * layout) Hashtbl.t; (* which word of its parent, if that is no array *)
   layouts : (int, layout) Hashtbl.t; (* of the objects behind a variable, one or more *)
+  early : (int, unit) Hashtbl.t; (* numbers that were read in front of a call: see `early` *)
   fresh : unit -> int;
 }
 
@@ -41,29 +43,6 @@ let part i = i + 1
 let is_static = function Str _ | Message _ | Plain _ | Closure (_, []) -> true | _ -> false
 
 (* ---- 1. names for everything ---- *)
-
-(* The operands of an operation, and how to put others in their place. *)
-let operands e =
-  let one f = function [ a ] -> f a | _ -> assert false in
-  let two f = function [ a; b ] -> f a b | _ -> assert false in
-  match e with
-  | Call (f, es) -> (es, fun es -> Call (f, es))
-  | Runtime (f, es) -> (es, fun es -> Runtime (f, es))
-  | Closure (f, es) -> (es, fun es -> Closure (f, es))
-  | Apply (f, es, k) -> (f :: es, function f :: es -> Apply (f, es, k) | [] -> assert false)
-  | Object es -> (es, fun es -> Object es)
-  | Array (es, k) -> (es, fun es -> Array (es, k))
-  | Join es -> (es, fun es -> Join es)
-  | Tag a -> ([ a ], one (fun a -> Tag a))
-  | Length a -> ([ a ], one (fun a -> Length a))
-  | Part (a, i, layout) -> ([ a ], one (fun a -> Part (a, i, layout)))
-  | Finite (a, place) -> ([ a ], one (fun a -> Finite (a, place)))
-  | Item (a, b, k) -> ([ a; b ], two (fun a b -> Item (a, b, k)))
-  | Byte (a, b) -> ([ a; b ], two (fun a b -> Byte (a, b)))
-  | Op (op, es) -> (es, fun es -> Op (op, es))
-  | Checked (op, a, b, place) -> ([ a; b ], two (fun a b -> Checked (op, a, b, place)))
-  | StopNumbers (place, a, sign, b, why) -> ([ a; b ], two (fun a b -> StopNumbers (place, a, sign, b, why)))
-  | _ -> assert false
 
 (* Which operands an operation takes over. *)
 let takes t e =
@@ -131,9 +110,10 @@ let rec share t known names e =
   | Let (v, (Part (x, i, layout) as part), b) -> (
       let x = atom x in
       match x with
-      | Var own when is_ref layout i -> (
+      | Var own -> (
           match M.find_opt own known with
           | Some parts when List.mem_assoc i parts -> share t known (M.add v (List.assoc i parts) names) b
+          | _ when not (is_ref layout i || Hashtbl.mem t.early v) -> Let (v, Part (x, i, layout), share t known names b)
           | parts -> Let (v, Part (x, i, layout), share t (M.add own ((i, v) :: Option.value parts ~default:[]) known) names b))
       | _ -> Let (v, share t known names part, share t known names b))
   | Let (v, a, b) -> Let (v, share t known names a, share t known names b)
@@ -198,6 +178,57 @@ let in_front t e =
   in
   let e, _, _ = go e in
   (e, !moved)
+
+(* A number in a record that a function gets, read behind the call: `vars ← write(s.vars, i)  if vars.used > s.vars.used then …`. Then the record
+   would have two holders during the call, only for this number, and the array in it would be copied. So the number is read in front of the call, if
+   nothing else of the record is needed behind it. To read a word of a record cannot fail and has no effect. *)
+let early t e =
+  let moved = ref false in
+  let both = M.union (fun _ a b -> Some (a @ b)) in
+  let rec only_numbers y e =
+    match e with
+    | Var v -> v <> y
+    | Part (Var _, i, layout) when layout.always && not (is_ref layout i) -> true
+    | _ -> List.for_all (only_numbers y) (Cases.parts e)
+  in
+  (* Gives also which numbers of which records the piece reads. *)
+  let rec go e =
+    match e with
+    | Let (v, (Part (Var y, i, layout) as part), b) when layout.always && not (is_ref layout i) ->
+        let b, reads = go b in
+        (Let (v, part, b), both (M.singleton y [ (i, layout) ]) reads)
+    | Let (v, a, b) ->
+        let a, in_a = go a in
+        let b, in_b = go b in
+        let given = match a with Call (_, es) | Apply (_, es, _) -> List.sort_uniq compare es | _ -> [] in
+        let in_front e = function
+          | Var y when M.mem y in_b && only_numbers y b ->
+              let read e (i, layout) =
+                let own = t.fresh () in
+                Hashtbl.replace t.early own ();
+                moved := true;
+                Let (own, Part (Var y, i, layout), e)
+              in
+              List.fold_left read e (List.sort_uniq compare (M.find y in_b))
+          | _ -> e
+        in
+        (List.fold_left in_front (Let (v, a, b)) given, both in_a in_b)
+    | If (a, b, c) ->
+        let a, in_a = go a in
+        let b, in_b = go b in
+        let c, in_c = go c in
+        (If (a, b, c), both in_a (both in_b in_c))
+    | Block (l, a, b) ->
+        let a, in_a = go a in
+        let b, in_b = go b in
+        (Block (l, a, b), both in_a in_b)
+    | Return a ->
+        let a, reads = go a in
+        (Return a, reads)
+    | _ -> (e, M.empty)
+  in
+  let e, _ = go e in
+  if !moved then share t M.empty M.empty e else e
 
 (* Notes the kind of every variable. None: this piece never gives a value. *)
 let rec find_kinds t e =
@@ -671,17 +702,20 @@ let program functions fresh =
       parents = Hashtbl.create 1024;
       origins = Hashtbl.create 1024;
       layouts = Hashtbl.create 64;
+      early = Hashtbl.create 16;
       fresh;
     }
   in
   List.iter (fun f -> Hashtbl.replace t.results f.name f.result) functions;
+  let functions = Cases.program fresh (norm t M.empty) (List.map (fun f -> { f with body = norm t M.empty f.body }) functions) in
   let functions =
     List.map
       (fun f ->
         List.iter (fun (v, kind) -> Hashtbl.replace t.kinds v kind) f.params;
         (* Once more for each level of records in records. *)
-        let rec shared e = match in_front t (share t M.empty M.empty e) with e, true -> shared e | e, false -> e in
-        let f = { f with body = shared (norm t M.empty f.body) } in
+        let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty e) | e, false -> e in
+        (* `share` first: `early` has to see that it is the same record. *)
+        let f = { f with body = shared (early t (share t M.empty M.empty f.body)) } in
         ignore (find_kinds t f.body);
         f)
       functions

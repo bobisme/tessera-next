@@ -56,6 +56,29 @@ and checked = CAdd | CSub | CMul
 
 type func = { name : string; params : (int * kind) list; result : kind; body : exp }
 
+(* The operands of an operation, and how to put others in their place. *)
+let operands e =
+  let one f = function [ a ] -> f a | _ -> assert false in
+  let two f = function [ a; b ] -> f a b | _ -> assert false in
+  match e with
+  | Call (f, es) -> (es, fun es -> Call (f, es))
+  | Runtime (f, es) -> (es, fun es -> Runtime (f, es))
+  | Closure (f, es) -> (es, fun es -> Closure (f, es))
+  | Apply (f, es, k) -> (f :: es, function f :: es -> Apply (f, es, k) | [] -> assert false)
+  | Object es -> (es, fun es -> Object es)
+  | Array (es, k) -> (es, fun es -> Array (es, k))
+  | Join es -> (es, fun es -> Join es)
+  | Tag a -> ([ a ], one (fun a -> Tag a))
+  | Length a -> ([ a ], one (fun a -> Length a))
+  | Part (a, i, layout) -> ([ a ], one (fun a -> Part (a, i, layout)))
+  | Finite (a, place) -> ([ a ], one (fun a -> Finite (a, place)))
+  | Item (a, b, k) -> ([ a; b ], two (fun a b -> Item (a, b, k)))
+  | Byte (a, b) -> ([ a; b ], two (fun a b -> Byte (a, b)))
+  | Op (op, es) -> (es, fun es -> Op (op, es))
+  | Checked (op, a, b, place) -> ([ a; b ], two (fun a b -> Checked (op, a, b, place)))
+  | StopNumbers (place, a, sign, b, why) -> ([ a; b ], two (fun a b -> StopNumbers (place, a, sign, b, why)))
+  | _ -> assert false
+
 let is_ref layout i = Int64.logand (Int64.shift_right_logical layout.refs i) 1L = 1L
 
 (* Where a program starts. No function of a program can have this name. *)

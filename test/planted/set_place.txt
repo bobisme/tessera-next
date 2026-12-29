@@ -1,0 +1,39 @@
+== the arms stay behind the case that a write makes
+src/cases.ml
+--           if is_small t name && makes_cases f.body && exists writes f.body then Some f else None
+++           if is_small t name && makes_cases f.body && exists writes f.body && 1 > 2 then Some f else None
+
+== only a match right behind set gets its arms brought there
+src/cases.ml
+--     | Let (w, a, b) when count v a = 0 && (made_calm || calm_anywhere a) -> before ((w, a) :: front) b
+++     | Let (w, a, b) when 1 > 2 && count v a = 0 && (made_calm || calm_anywhere a) -> before ((w, a) :: front) b
+
+== the arm of the other case is taken
+src/cases.ml
+--         | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 1L else 0L)
+++         | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 0L else 1L)
+
+== an arm forgets that another way leads behind its label
+src/cases.ml
+--         | _ -> if Hashtbl.mem jumps own then Block (own, a, go env b) else a)
+++         | _ -> if Hashtbl.mem jumps l then Block (own, a, go env b) else a)
+
+== a function that hands on what set gives does not count
+src/cases.ml
+--   | Call (name, es) -> Option.value (in_place t name es) ~default:e
+++   | Call (name, es) when 1 > 2 -> Option.value (in_place t name es) ~default:e
+
+== a number of the old record is read behind the call
+src/memory.ml
+--           | Var y when M.mem y in_b && only_numbers y b ->
+++           | Var y when M.mem y in_b && only_numbers y b && 1 > 2 ->
+
+== a write goes behind something that could stop, though it can stop too
+src/cases.ml
+--          | Call _ | Apply _ | Checked _ | Finite _ | Stop _ | StopNumbers _ | Return _ | Once _ -> true
+++          | Call _ | Apply _ | Stop _ | StopNumbers _ | Return _ | Once _ -> true
+
+== small functions that hand on to each other get too large
+src/cases.ml
+--       match copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put } f.body with e -> Some e | exception Give_up -> None)
+++       Some (copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put } f.body))

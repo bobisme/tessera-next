@@ -69,14 +69,21 @@ to an array in it. If the old record is needed whole on a way behind the call, a
 
 `test/holders.tes` has the forms; the suite counts the copies with `TESSERA_CHECK=copies`, which works for any program.
 
+**A place that does not exist** (bn-23x): `match set(t.cells, i, x)  Some(cells) → …  None → t`, `getOr(set(xs, i, x), xs)` and
+`okOr(set(…), …)?` write in place. The arms go to where the case is made, behind the test for the place (`src/cases.ml`), so nobody needs the old array
+behind the write. This holds for every small function that writes and gives a case, also for one's own, and for a `found ← set(…)` that is looked at
+further below. No case is made then either. Not done if the code would grow by much, as with a long guard on `Some`, or if the function that writes is long or
+calls itself: then it has to give the old one back in `Err`.
+
+**A number of the old record behind the call** (bn-19s): `vars ← write(s.vars, …)`, then `if vars.used > s.vars.used`. It is read in front of the call, if
+only numbers of the old record are needed behind it (`early` in `src/memory.ml`). To read a field cannot stop and has no effect. Not if the call stands in a
+condition or an arm and the number is read behind that.
+
 **Still copied**, all of them natural to write:
 
-- `match set(t.cells, i, x)  Some(cells) → ⟨cells, …⟩  None → t`, the most common one, and `getOr(set(xs, i, x), xs)`: the way without a place needs the
-  old array (bn-23x, bn-3mh). `must(set(…))` writes in place.
-- One number that is read out of the old state behind the call: `vars ← write(s.vars, …)` and then `if vars.used > s.vars.used`. It keeps the whole old
-  table (bn-19s). `used ← s.vars.used` in front of the call helps.
 - `Err(why) → report(s, why)` or `⟨..s, errors: …⟩`, if `Err` does not give the array back: the old state is really needed then. An `Err(store)` that hands
   it back helps. The same for a `match` on two calls at once, and for `map(unify(s.vars, …), vars ↦ ⟨..s, vars⟩)`, where the function holds `s` during the call.
+- `map(set(t.cells, i, x), cells ↦ ⟨..t, cells⟩)`: the function that is given holds `t`. A `match` does not.
 - An array in an array: `set(s.scopes, 0, …set(scope, i, x)…)`. The outer array holds `scope` while it is written.
 - A part that only gets its name from a branch: `xs ← if a then s.left else s.right`.
 

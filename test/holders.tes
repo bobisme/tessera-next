@@ -2,6 +2,8 @@
 # writes, except those whose names end in Copies: there the old state is really read later. suite.ml counts the instructions.
 
 type Store ← ⟨slots: Array I64⟩
+type Table ← ⟨cells: Array I64, used: I64⟩
+type Tables ← ⟨vars: Table, kinds: Table, next: I64⟩
 type State ← ⟨store: Store, names: I64, problems: Array String⟩
 type Run ← ⟨state: State, said: I64⟩
 # In the machine each is the value that it holds.
@@ -138,6 +140,47 @@ below(run: Run, n: I64) → Run ←
 # Nobody knows whether the function that is given writes to the array.
 given(state: State, n: I64, change: (Store, I64) → Store) → Array I64 ← change(state.store, n).slots
 
+# If there is no such place, the old one goes on (bn-23x).
+noPlace(tables: Tables, n: I64) → Tables ← match set(tables.vars.cells, n, n)
+  Some(cells) → ⟨..tables, vars: ⟨..tables.vars, cells⟩⟩
+  None → tables
+
+noPlaceOr(tables: Tables, n: I64) → Tables ←
+  ⟨..tables, vars: ⟨..tables.vars, cells: getOr(set(tables.vars.cells, n, n), tables.vars.cells)⟩⟩
+
+noPlaceError(table: Table, n: I64) → Result Table Table ←
+  cells ← okOr(set(table.cells, n, n), ⟨..table, used: -1⟩)?
+  Ok(⟨..table, cells⟩)
+
+noPlaceNamed(table: Table, n: I64) → Table ←
+  found ← set(table.cells, n, n)
+  used ← table.used + 1
+  match found
+    Some(cells) → ⟨cells, used⟩
+    None → table
+
+placed(table: Table, n: I64) → Option Table ← map(set(table.cells, n, n), cells ↦ ⟨..table, cells⟩)
+direct(cells: Array I64, n: I64) → Option (Array I64) ← if n < 0 then None else set(cells, n, n)
+noPlaceDirect(table: Table, n: I64) → Table ← match direct(table.cells, n)
+  Some(cells) → ⟨..table, cells⟩
+  None → table
+placedOwn(table: Table, n: I64) → Option Table ← match set(table.cells, n, n)
+  Some(cells) → Some(⟨cells, used: table.used + 1⟩)
+  None → None
+noPlaceOwn(tables: Tables, n: I64) → Tables ← match placedOwn(tables.vars, n)
+  Some(vars) → ⟨..tables, vars⟩
+  None → tables
+
+# Only a number of the old one is read behind the call (bn-19s).
+noted(table: Table, n: I64) → Table ←
+  if n < 0 then noted(table, n + 5) else ⟨cells: must(set(table.cells, n, n)), used: table.used + 1⟩
+grew(tables: Tables, n: I64) → Tables ←
+  vars ← noted(tables.vars, n)
+  if vars.used > tables.vars.used then ⟨..tables, vars, next: tables.next + 1⟩ else ⟨..tables, vars⟩
+
+# The function that is given to map holds the old table: that is still a copy.
+heldCopies(table: Table, n: I64) → Table ← getOr(placed(table, n), table)
+
 # The old state is read again: a copy is right.
 backCopies(state: State, n: I64) → State ← match failing(state.store, n, 1)
   Ok(store) → if remainder(length(store.slots), 2) = 9 then state else ⟨..state, store⟩
@@ -146,6 +189,8 @@ backCopies(state: State, n: I64) → State ← match failing(state.store, n, 1)
 steps(state: State, n: I64, step: (State, I64) → State) → State ← if n = 0 then state else steps(step(state, n), n - 1, step)
 runs(run: Run, n: I64, step: (Run, I64) → Run) → Run ← if n = 0 then run else runs(step(run, n), n - 1, step)
 accounts(account: Account, n: I64) → Account ← if n = 0 then account else accounts(money(account, n), n - 1)
+tablesOf(tables: Tables, n: I64, step: (Tables, I64) → Tables) → Tables ← if n = 0 then tables else tablesOf(step(tables, n), n - 1, step)
+tableOf(table: Table, n: I64, step: (Table, I64) → Table) → Table ← if n = 0 then table else tableOf(step(table, n), n - 1, step)
 twos(both_: Two, n: I64) → Two ← if n = 0 then both_ else twos(two(both_, n), n - 1)
 
 done(state: State) → I64 ← length(state.store.slots) + remainder(sum(state.store.slots), 1000) + state.names + length(state.problems)
@@ -154,7 +199,18 @@ result(form: String, n: I64) → I64 ←
   empty ← Array.repeat(n + 1, 0)
   start: State ← ⟨store: ⟨slots: empty⟩, names: 0, problems: []⟩
   run: Run ← ⟨state: start, said: 0⟩
+  table: Table ← ⟨cells: empty, used: 0⟩
+  tables: Tables ← ⟨vars: table, kinds: ⟨cells: [], used: 0⟩, next: 0⟩
+  all(tables_: Tables) → I64 ← sum(tables_.vars.cells) + tables_.vars.used + tables_.next
   match form
+    "noPlace" → all(tablesOf(tables, n, noPlace))
+    "noPlaceOr" → all(tablesOf(tables, n, noPlaceOr))
+    "noPlaceError" → sum(tableOf(table, n, (old, i) ↦ must(noPlaceError(old, i))).cells)
+    "noPlaceNamed" → sum(tableOf(table, n, noPlaceNamed).cells)
+    "noPlaceDirect" → sum(tableOf(table, n, noPlaceDirect).cells)
+    "noPlaceOwn" → all(tablesOf(tables, n, noPlaceOwn))
+    "grew" → all(tablesOf(tables, n, grew))
+    "heldCopies" → sum(tableOf(table, n, heldCopies).cells)
     "natural" → done(steps(start, n, natural))
     "named" → done(steps(start, n, named))
     "guarded" → done(steps(start, n, (state, i) ↦ must(guarded(state, i))))

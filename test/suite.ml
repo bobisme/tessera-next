@@ -509,7 +509,8 @@ let programs_with_words () =
       Build.execute plain [ "a \"b\"\n" ];
       shell "\"$0\" \"$1\" > /dev/full";
       shell "\"$0\" quiet 2>&-; echo $?; \"$0\" 2> /dev/full; echo $?";
-      shell "{ sleep 0.05; \"$0\" \"$1\"; echo \"code $?\" >&2; } | true; sleep 0.1";
+      (* It starts when nobody reads any more, however long that takes. *)
+      shell "{ while (echo) 2> /dev/null; do sleep 0.01; done; \"$0\" \"$1\"; echo \"code $?\" >&2; } | true";
     ]
   in
   words where "words.tes" words_cases ~others

@@ -1,0 +1,313 @@
+(* A case that is looked at where it was just made: the arms go to where it is made. Core to Core, between `Memory.norm` and the counting.
+
+   `match set(xs, i, x)  Some(new) → …  None → xs` is, with `set` in its place,
+
+       found ← if there is a place i then Some(put(xs, i, x)) else None
+       if found.case = Some then … else xs
+
+   Whoever looks at `found` needs xs, so it has two holders when `put` writes, and is copied. With the arms where the cases are made,
+
+       if there is a place i then (new ← put(xs, i, x); …) else xs
+
+   nobody needs xs behind the write any more. The same for getOr(set(…), xs), for okOr(set(…), …)?, and for functions of one's own like them.
+   This is done only where a case is made behind a write to an array, and only if the code does not grow by more than a little.
+
+   Nothing changes its order that could stop or have an effect: what makes the case may move down to where it is looked at first only if it is
+   `calm`, and otherwise only what is calm may move in front of it. *)
+
+open Core
+module M = Map.Make (Int)
+
+exception Give_up
+
+type t = {
+  fresh : unit -> int;
+  norm : exp -> exp; (* names for everything again *)
+  functions : (string, func) Hashtbl.t; (* with names for everything *)
+  finished : (string, func) Hashtbl.t;
+  small : (string, bool) Hashtbl.t;
+  makers : (string, func option) Hashtbl.t;
+  mutable changed : bool;
+}
+
+let small_size = 60 (* of a function that may stand in place of its call *)
+let growth = 80
+
+let parts e =
+  match e with
+  | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> []
+  | Let (_, a, b) | Block (_, a, b) -> [ a; b ]
+  | If (a, b, c) -> [ a; b; c ]
+  | Return a | Once (_, a, _) -> [ a ]
+  | _ -> fst (operands e)
+
+let rec exists test e = test e || List.exists (exists test) (parts e)
+
+(* Not more than `most` + 1. *)
+let size most e =
+  let left = ref (most + 1) in
+  let rec go e = if !left > 0 then (decr left; List.iter go (parts e)) in
+  go e;
+  most + 1 - !left
+
+(* Adds the uses of variables in this piece. *)
+let rec tally uses by e =
+  match e with
+  | Var v -> Hashtbl.replace uses v (by + Option.value (Hashtbl.find_opt uses v) ~default:0)
+  | _ -> List.iter (tally uses by) (parts e)
+
+let count v e =
+  let n = ref 0 in
+  let rec go = function Var w -> if v = w then incr n | e -> List.iter go (parts e) in
+  go e;
+  !n
+
+let writes = function Runtime (("Array_put" | "Array_exchange" | "Array_push" | "Array_append"), _) -> true | _ -> false
+
+(* Does not stop the program, has no effect and does not leave the function: the same at any time. *)
+let calm e =
+  not
+    (exists
+       (function
+         | Call _ | Apply _ | Checked _ | Finite _ | Stop _ | StopNumbers _ | Return _ | Once _ -> true
+         | Runtime ("I64_text", _) -> false
+         | Runtime _ as e -> not (writes e)
+         | _ -> false)
+       e)
+
+(* May also be done before something that it stood behind: it does not count on a test there. *)
+let calm_anywhere e = calm e && not (exists (function Item _ | Byte _ -> true | Part (_, _, layout) -> not layout.always | _ -> false) e)
+
+(* Does this give a new case on every way that gives something? *)
+let rec makes_cases e =
+  match e with
+  | Object (Int _ :: _) | Plain _ | Jump _ | Stop _ | StopNumbers _ | Return _ | Runtime ("stop", _) -> true
+  | Let (_, _, b) -> makes_cases b
+  | If (_, b, c) | Block (_, b, c) -> makes_cases b && makes_cases c
+  | _ -> false
+
+let is_small t name =
+  match Hashtbl.find_opt t.small name with
+  | Some known -> known
+  | None ->
+      let { body; _ } = Hashtbl.find t.functions name in
+      let found = size small_size body <= small_size && not (exists (function Call (g, _) -> g = name | Return _ | Once _ -> true | _ -> false) body) in
+      Hashtbl.replace t.small name found;
+      found
+
+type env = {
+  put : exp M.t; (* variables and numbers in the place of variables *)
+  known : exp list M.t; (* the words of a case, for each variable that is one *)
+  labels : int M.t;
+}
+
+let made = function [ Int n ] -> Plain (Int64.to_int n) | words -> Object words
+
+(* A copy with names of its own, in which the tests of what is known are decided. `left`: how large it may get. `decided`: was there one? *)
+let copy t ~left ~decided env e =
+  let jumps = Hashtbl.create 8 in
+  let rec go env e =
+    decr left;
+    if !left < 0 then raise Give_up;
+    let atom e = match e with Var v -> Option.value (M.find_opt v env.put) ~default:e | _ -> e in
+    let words e = match atom e with Var v -> M.find_opt v env.known | _ -> None in
+    match e with
+    | Var _ -> ( match words e with Some words -> made words | None -> atom e)
+    | Int _ | Str _ | Message _ | Plain _ | Stop _ -> e
+    | Let (v, Var w, b) -> go { env with put = M.add v (atom (Var w)) env.put } b
+    | Let (v, a, b) -> (
+        match go env a with
+        | (Var _ | Int _) as a -> go { env with put = M.add v a env.put } b
+        | a ->
+            let own = t.fresh () in
+            Let (own, a, go { env with put = M.add v (Var own) env.put } b))
+    | If (a, b, c) -> ( match go env a with Int 0L -> go env c | Int _ -> go env b | a -> let b = go env b in If (a, b, go env c))
+    | Block (l, a, b) -> (
+        let own = t.fresh () in
+        let a = go { env with labels = M.add l own env.labels } a in
+        match a with
+        | Jump l when l = own -> go env b
+        | _ -> if Hashtbl.mem jumps own then Block (own, a, go env b) else a)
+    | Jump l ->
+        let l = Option.value (M.find_opt l env.labels) ~default:l in
+        Hashtbl.replace jumps l ();
+        Jump l
+    | Return a -> Return (go env a)
+    | Once _ -> raise Give_up
+    | Tag a when words a <> None -> (
+        decided := true;
+        match words a with Some (tag :: _) -> tag | _ -> raise Give_up)
+    | Part (a, i, _) when words a <> None -> ( match List.nth_opt (Option.get (words a)) i with Some word -> word | None -> raise Give_up)
+    | Call (name, es) when List.exists (fun e -> words e <> None) es && is_small t name ->
+        let f = Hashtbl.find t.functions name in
+        let put = List.fold_left2 (fun put (v, _) e -> M.add v (atom e) put) M.empty f.params es in
+        go { put; known = env.known; labels = M.empty } f.body
+    | _ -> (
+        let es, rebuild = operands e in
+        (* Whoever gets the case itself gets one that is made for that. *)
+        let rec all done_ = function
+          | [] -> rebuild (List.rev done_)
+          | e :: rest -> (
+              match words e with
+              | Some words ->
+                  let own = t.fresh () in
+                  Let (own, made words, all (Var own :: done_) rest)
+              | None -> all (atom e :: done_) rest)
+        in
+        match all [] es with
+        | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 1L else 0L)
+        | Op (INotEqual, [ Int a; Int b ]) -> Int (if a = b then 0L else 1L)
+        | Op (ILess, [ Int a; Int b ]) -> Int (if Int64.compare a b < 0 then 1L else 0L)
+        | Op (ILessEqual, [ Int a; Int b ]) -> Int (if Int64.compare a b <= 0 then 1L else 0L)
+        | e -> e)
+  in
+  go env e
+
+let nothing = { put = M.empty; known = M.empty; labels = M.empty }
+
+(* What looks at `v`, out of what stands behind it: (what may stand in front of `v`, what looks at it, and the name of that and the rest). *)
+let split uses v made rest =
+  let all = Option.value (Hashtbl.find_opt uses v) ~default:0 in
+  let made_calm = calm made in
+  let rec before front e =
+    match e with
+    | Let (w, a, b) when count v a = 0 && (made_calm || calm_anywhere a) -> before ((w, a) :: front) b
+    | _ -> (List.rev front, e)
+  in
+  let front, rest = before [] rest in
+  (* `inner`: names within what looks at it. Nobody behind it may need them. *)
+  let rec look inner found e =
+    match e with
+    | Let (w, a, b) ->
+        let found = found + count v a in
+        let inner = (w, a) :: inner in
+        if found < all then look inner found b
+        else
+          let piece = List.fold_left (fun e (w, a) -> Let (w, a, e)) a (List.tl inner) in
+          let hidden (w, _) = count w piece = Option.value (Hashtbl.find_opt uses w) ~default:0 in
+          if List.for_all hidden (List.tl inner) then Some (piece, Some (w, b)) else None
+    | _ -> Some (List.fold_left (fun e (w, a) -> Let (w, a, e)) e inner, None)
+  in
+  if all = 0 then None else Option.map (fun (piece, more) -> (front, piece, more)) (look [] 0 rest)
+
+let rec finish t name =
+  match Hashtbl.find_opt t.finished name with
+  | Some f -> f
+  | None ->
+      let f = Hashtbl.find t.functions name in
+      (* If it is needed for itself, it is taken as it is. *)
+      Hashtbl.replace t.finished name f;
+      (* Most functions have nothing to do with it. *)
+      let concerned = function Call (g, _) -> g <> name && makes_after_write t g <> None | e -> writes e in
+      if not (exists concerned f.body) then f
+      else
+        let uses = lazy (let uses = Hashtbl.create 64 in tally uses 1 f.body; uses) in
+        let f = { f with body = t.norm (go t uses f.body) } in
+        Hashtbl.replace t.finished name f;
+        Hashtbl.replace t.functions name f;
+        Hashtbl.remove t.small name;
+        Hashtbl.remove t.makers name;
+        f
+
+(* The function, if it can stand in place of its call and makes a case after a write. *)
+and makes_after_write t name =
+  match Hashtbl.find_opt t.makers name with
+  | Some known -> known
+  | None ->
+      (* Two functions that call each other are not brought into each other. *)
+      Hashtbl.replace t.makers name None;
+      let found =
+        if not (is_small t name) then None
+        else
+          let f = finish t name in
+          let f = if is_small t name then { f with body = with_its_last_calls t f.body } else f in
+          if is_small t name && makes_cases f.body && exists writes f.body then Some f else None
+      in
+      Hashtbl.replace t.makers name found;
+      found
+
+(* What a function hands on from another one, `placed(xs, i) ← set(xs, i, 0)`, it makes itself. *)
+and with_its_last_calls t e =
+  match e with
+  | Let (v, a, b) -> Let (v, a, with_its_last_calls t b)
+  | If (a, b, c) -> let b = with_its_last_calls t b in If (a, b, with_its_last_calls t c)
+  | Block (l, a, b) -> let a = with_its_last_calls t a in Block (l, a, with_its_last_calls t b)
+  | Call (name, es) -> Option.value (in_place t name es) ~default:e
+  | _ -> e
+
+(* None also if it got too large by what it hands on itself: small functions that call each other in several places. *)
+and in_place t name es =
+  Option.bind (makes_after_write t name) (fun f ->
+      let put = List.fold_left2 (fun put (v, _) e -> M.add v e put) M.empty f.params es in
+      match copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put } f.body with e -> Some e | exception Give_up -> None)
+
+and go t uses e =
+  match e with
+  | Let (v, a, b) ->
+      let a = go t uses a in
+      join t uses v a (go t uses b)
+  | If (a, b, c) ->
+      let a = go t uses a in
+      let b = go t uses b in
+      If (a, b, go t uses c)
+  | Block (l, a, b) ->
+      let a = go t uses a in
+      Block (l, a, go t uses b)
+  | Return a -> Return (go t uses a)
+  | _ -> e
+
+(* `v` is `a`, and `b` stands behind it. *)
+and join t uses v a b =
+  let as_it_was = Let (v, a, b) in
+  let maker =
+    match a with
+    | Call (name, es) -> in_place t name es
+    | (If _ | Block _ | Let _) when makes_cases a && exists writes a -> Some a
+    | _ -> None
+  in
+  match maker with
+  | None -> as_it_was
+  | Some maker -> (
+      let uses = Lazy.force uses in
+      match split uses v maker b with
+      | None -> as_it_was
+      | Some (front, piece, more) -> (
+          let decided = ref false and left = ref (size 5000 piece + growth) in
+          let rec push e =
+            match e with
+            | Object (Int _ :: _ as words) -> copy t ~left ~decided { nothing with known = M.singleton v words } piece
+            | Plain n -> copy t ~left ~decided { nothing with known = M.singleton v [ Int (Int64.of_int n) ] } piece
+            | Let (w, a, b) -> Let (w, a, push b)
+            | If (a, b, c) -> let b = push b in If (a, b, push c)
+            | Block (l, a, b) -> let a = push a in Block (l, a, push b)
+            | e -> e
+          in
+          match push maker with
+          | exception Give_up -> as_it_was
+          | _ when not !decided -> as_it_was
+          | whole ->
+              t.changed <- true;
+              tally uses (-1) a;
+              tally uses (-1) piece;
+              tally uses 1 whole;
+              let rest = match more with None -> whole | Some (w, more) -> join t (Lazy.from_val uses) w whole more in
+              List.fold_right (fun (w, a) e -> Let (w, a, e)) front rest))
+
+(* The first function is where the program starts. Those that nobody calls any more are left out. *)
+let program fresh norm functions =
+  let t = { fresh; norm; functions = Hashtbl.create 256; finished = Hashtbl.create 256; small = Hashtbl.create 256; makers = Hashtbl.create 256; changed = false } in
+  List.iter (fun f -> Hashtbl.replace t.functions f.name f) functions;
+  let functions = List.map (fun (f : func) -> finish t f.name) functions in
+  if not t.changed then functions
+  else
+    let needed = Hashtbl.create 256 in
+    let rec reach name =
+      if not (Hashtbl.mem needed name) then (
+        Hashtbl.replace needed name ();
+        find (Hashtbl.find t.functions name).body)
+    and find e =
+      (match e with Call (name, _) | Closure (name, _) -> reach name | _ -> ());
+      List.iter find (parts e)
+    in
+    (match functions with first :: _ -> reach first.name | [] -> ());
+    List.filter (fun (f : func) -> Hashtbl.mem needed f.name) functions

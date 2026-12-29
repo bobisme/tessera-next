@@ -335,7 +335,20 @@ and steps scope functions depth =
   let seen () = let all = !waiting in waiting := []; if all = [] then "0" else String.concat " + " all in
   let statement () =
     let a = fresh () and b = fresh () in
-    match Random.int 10 with
+    let places new_ old = Printf.sprintf "(match %s\n    Some(%s) → ⟨..%s, store: ⟨..%s.store, slots: %s⟩⟩\n    None → %s)" new_ b x x b old in
+    match Random.int 16 with
+    | 10 -> Printf.sprintf "%s ← %s" x (places (Printf.sprintf "set(%s.store.slots, %s, %s)" x (number ()) (number ())) (pick [ x; Printf.sprintf "⟨..%s, names: 5⟩" x ]))
+    | 11 ->
+        Printf.sprintf "%s ← okOr(set(%s.store.slots, %s, 5), f\"none {seen(%s.store)}\")?\n      %s ← ⟨..%s, store: ⟨..%s.store, slots: %s⟩⟩" a x (number ()) x x x x a
+    | 12 ->
+        (* What stands between them may stop. *)
+        Printf.sprintf "%s ← set(%s.store.slots, %s, 4)\n      %s ← seen(%s.store) + %s\n      %s ← ⟨..%s, names: remainder(%s, 100), store: ⟨..%s.store, slots: getOr(%s, %s.store.slots)⟩⟩" a x
+          (number ()) b x (number ()) x x b x a x
+    | 13 ->
+        Printf.sprintf "%s ← (match placed(%s.store, %s)\n    Some(%s) if seen(%s) > %s → ⟨..%s, store: %s⟩\n    Some(_) → %s\n    None → ⟨..%s, names: 3⟩)" x x (number ()) b b (number ()) x b x x
+    | 14 ->
+        Printf.sprintf "%s ← bumped(%s.store, %s)\n      %s ← (if %s.used > %s.store.used then ⟨..%s, store: %s⟩ else ⟨..%s, names: %s.store.used⟩)" a x (number ()) x a x x a x x
+    | 15 -> hold (Printf.sprintf "length(getOr(%s, []))" a); Printf.sprintf "%s ← set(%s.store.slots, %s, 4)\n      %s ← %s" a x (number ()) x (places a x)
     | 9 -> hold (Printf.sprintf "length(f\"{%s}\")" a); Printf.sprintf "%s ← %s.bag\n      %s ← ⟨..%s, bag: %s.bag + Bag([%s]), paid: %s.paid + Cents(%s)⟩" a x x x x (number ()) x (number ())
     | 0 -> hold (Printf.sprintf "seen(%s)" a); Printf.sprintf "%s ← %s.store" a x
     | 1 -> hold (Printf.sprintf "seen(%s.store)" a); Printf.sprintf "%s ← %s" a x
@@ -400,13 +413,15 @@ let head =
    mon(x: Money) → Money ← x\nbag(x: Bag) → Bag ← x\ngeneric(a: a, b: a) → a\n  where Ord a\n  ← if a ≤ b then b else a\n\
    num(x: I64) → I64 ← x\ndec(x: F64) → F64 ← x\nstr(x: String) → String ← x\n\
    boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n\
-   type Store ← ⟨slots: Array I64, words: Array String⟩\ntype State ← ⟨store: Store, names: I64, said: Array String, paid: Money, bag: Bag⟩\n\
+   type Store ← ⟨slots: Array I64, words: Array String, used: I64⟩\ntype State ← ⟨store: Store, names: I64, said: Array String, paid: Money, bag: Bag⟩\n\
    type Run ← ⟨state: State, said: I64⟩\nsta(x: State) → State ← x\nrun(x: Run) → Run ← x\n\
-   startState(n: I64) → State ← ⟨store: ⟨slots: Array.repeat(n + 1, n), words: [\"a\", f\"{n}\"]⟩, names: n, said: [], paid: Cents(n), bag: Bag([n])⟩\n\
+   startState(n: I64) → State ← ⟨store: ⟨slots: Array.repeat(n + 1, n), words: [\"a\", f\"{n}\"], used: 0⟩, names: n, said: [], paid: Cents(n), bag: Bag([n])⟩\n\
    note(state: State, n: I64) → State ← ⟨..state, names: remainder(state.names, 1000) + remainder(n, 1000)⟩\n\
    seen(store: Store) → I64 ← fold(store.slots, length(join(store.words, \"\")), (all, one) ↦ remainder(all × 3 + one, 1000))\n\
    putIn(store: Store, n: I64) → Result Store Store ←\n  if n > 100 then putIn(store, 2)\n  else match set(store.slots, n, seen(store))\n    \
-   Some(slots) → Ok(⟨slots, words: getOr(set(store.words, n, f\"{n}\"), store.words)⟩)\n    None → Err(store)\n\
+   Some(slots) → Ok(⟨slots, words: getOr(set(store.words, n, f\"{n}\"), store.words), used: remainder(store.used + 1, 5)⟩)\n    None → Err(store)\n\
+    placed(store: Store, n: I64) → Option Store ← match set(store.slots, n, store.used)\n  Some(slots) → Some(⟨..store, slots⟩)\n  None → None\n\
+    bumped(store: Store, n: I64) → Store ← if n > 100 then bumped(store, 1) else match putIn(store, n)\n  Ok(new) → new\n  Err(old) → old\n\
    failing(store: Store, n: I64) → Result Store String ← mapErr(putIn(store, n), old ↦ f\"{seen(old)}\")\n\
    freshIn(store: Store, n: I64) → (I64, Store) ← match putIn(store, n)\n  Ok(new) → (1, new)\n  Err(old) → (0, ⟨..old, slots: [..old.slots, n]⟩)\n"
 

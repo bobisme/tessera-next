@@ -1,0 +1,90 @@
+# A place that does not exist leaves the old value whole, though the arms of a match on `set` stand where the place is looked for (bn-23x).
+
+type Table ← ⟨cells: Array I64, used: I64⟩
+type State ← ⟨vars: Table, names: Array String⟩
+
+soft(state: State, i: I64) → State ← match set(state.vars.cells, i, 7)
+  Some(cells) → ⟨..state, vars: ⟨cells, used: state.vars.used + 1⟩⟩
+  None → state
+
+orOld(xs: Array I64, i: I64) → Array I64 ← getOr(set(xs, i, 7), xs)
+
+question(table: Table, i: I64) → Result Table String ←
+  cells ← okOr(set(table.cells, i, 7), f"no place {i} in {table.cells}")?
+  Ok(⟨..table, cells⟩)
+
+twice(xs: Array I64, i: I64, j: I64) → (Array I64, Array I64) ←
+  one ← set(xs, i, 7)
+  two ← set(xs, j, 8)
+  (getOr(one, xs), getOr(two, xs))
+
+# Both `Some` go through a guard: what comes behind the match stands there twice.
+guarded(xs: Array I64, i: I64) → (Array I64, I64) ←
+  (ys, n) ← match set(xs, i, 7)
+    Some([first, ..]) if first = 7 → ([first], 1)
+    Some(ys) → (ys, 2)
+    None if i < 0 → (xs, 3)
+    None → ([..xs, 0], 4)
+  (ys, n × 10 + length(xs))
+
+isThere(xs: Array I64, i: I64) → Bool ← isSome(set(xs, i, 1))
+handedOn(xs: Array I64, i: I64) → Option (Array I64) ← orElse(set(xs, i, 7), Some(xs))
+lost(xs: Array I64, i: I64) → I64 ←
+  found ← set(xs, i, 7)
+  match found
+    Some(_) → sum(xs)
+    None → 0
+
+write(table: Table, i: I64) → Table ← if i < 0 then write(table, i + 3) else ⟨cells: orOld(table.cells, i), used: table.used + 1⟩
+grew(state: State, i: I64) → (State, I64) ←
+  vars ← write(state.vars, i)
+  if vars.used > state.vars.used then (⟨..state, vars⟩, state.vars.used) else (state, -1)
+
+start: State ← ⟨vars: ⟨cells: [1, 2, 3], used: 0⟩, names: ["a"]⟩
+fresh(n: I64) → Array I64 ← Array.repeat(3, n)
+
+nowhere(i: I64) → Bool ←
+  soft(start, i) = start ∧ orOld(fresh(2), i) = [2, 2, 2] ∧ question(start.vars, i) = Err(f"no place {i} in [1, 2, 3]")
+    ∧ not isThere(fresh(1), i) ∧ handedOn(fresh(1), i) = Some([1, 1, 1]) ∧ lost(fresh(1), i) = 0
+
+test nowhere
+  "below": -1 ⇒ true
+  "above": 3 ⇒ true
+  "largest": 9223372036854775807 ⇒ true
+  "smallest": -9223372036854775808 ⇒ true
+
+test "the old one with another holder does not change"
+  assert soft(start, 1).vars = ⟨cells: [1, 7, 3], used: 1⟩
+  assert orOld(start.vars.cells, 0) = [7, 2, 3]
+  assert question(start.vars, 2) = Ok(⟨cells: [1, 2, 7], used: 0⟩)
+  assert handedOn(start.vars.cells, 0) = Some([7, 2, 3])
+  assert lost(start.vars.cells, 0) = 6
+  assert start.vars.cells = [1, 2, 3]
+
+test "twice from the same one"
+  assert twice(fresh(1), 0, 1) = ([7, 1, 1], [1, 8, 1])
+  assert twice(fresh(1), 5, 1) = ([1, 1, 1], [1, 8, 1])
+  assert twice(fresh(1), 2, 3) = ([1, 1, 7], [1, 1, 1])
+
+test guarded
+  "guard": fresh(1), 0 ⇒ ([7], 13)
+  "second": fresh(1), 1 ⇒ ([1, 7, 1], 23)
+  "below": fresh(1), -1 ⇒ ([1, 1, 1], 33)
+  "above": fresh(1), 3 ⇒ ([1, 1, 1, 0], 43)
+
+test "a number of the old one"
+  assert grew(start, 1) = (⟨..start, vars: ⟨cells: [1, 7, 3], used: 1⟩⟩, 0)
+  (state, _) ← grew(start, -1)
+  assert grew(state, 0) = (⟨..start, vars: ⟨cells: [7, 2, 7], used: 2⟩⟩, 1)
+
+# Each hands on what the one above makes, on three ways: put into each other they get too large, and stay calls.
+level1(xs: Array I64, i: I64, j: I64) → Option (Array I64) ← if i = j then set(xs, i, j) else if i < j then set(xs, j, i) else set(xs, i, i)
+level2(xs: Array I64, i: I64, j: I64) → Option (Array I64) ← if i = j then level1(xs, i, j) else if i < j then level1(xs, j, i) else level1(xs, i, i)
+level3(xs: Array I64, i: I64, j: I64) → Option (Array I64) ← if i = j then level2(xs, i, j) else if i < j then level2(xs, j, i) else level2(xs, i, i)
+level4(xs: Array I64, i: I64, j: I64) → Option (Array I64) ← if i = j then level3(xs, i, j) else if i < j then level3(xs, j, i) else level3(xs, i, i)
+levels(xs: Array I64, i: I64) → Array I64 ← getOr(level4(xs, i, 1), xs)
+
+test levels
+  "first": fresh(0), 0 ⇒ [0, 1, 0]
+  "last": fresh(0), 2 ⇒ [0, 0, 2]
+  "none": fresh(0), 3 ⇒ [0, 0, 0]

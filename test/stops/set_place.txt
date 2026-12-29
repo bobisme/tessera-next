@@ -1,0 +1,10 @@
+== a sum in front of a write stops before one that stands behind it
+placed(xs: Array I64, i: I64, x: I64) → Option (Array I64) ← set(xs, i, x + 1)
+both(xs: Array I64, x: I64, y: I64) → Array I64 ←
+  found ← placed(xs, 0, x)
+  more ← y × 2
+  match found
+    Some(ys) → [..ys, more]
+    None → xs
+main(input: String) → String ← f"{both([1, 2], 9223372036854775807 - length(input), 9223372036854775807)}"
+-- stopped: line 1: 9223372036854775807 + 1 does not fit into 64 bits
