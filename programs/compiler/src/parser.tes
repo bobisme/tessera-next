@@ -1186,8 +1186,9 @@ type Above ← OfType(String, Array String, I64) | SecondName(String) | Nothing
 ## can be called fs.
 usedModules(tokens: Array Lexeme) → Array String ←
   token(i: I64) → Token ← map(get(tokens, i), .token) → getOr(End)
-  flatten(map(enumerate(tokens), ((i, lexeme)) ↦ match (lexeme.token, token(i + 1), token(i + 2), token(i + 3))
-    (Lower("use"), Lower("std" | "self"), Sign("."), Lower(name)) if lexeme.first ∧ lexeme.at.column = 1 ∧ token(i + 4) ≠ Sign("(") → [name]
+  uses ← filter(enumerate(tokens), ((_, lexeme)) ↦ lexeme.first ∧ lexeme.at.column = 1 ∧ lexeme.token = Lower("use"))
+  flatten(map(uses, ((i, _)) ↦ match (token(i + 1), token(i + 2), token(i + 3))
+    (Lower("std" | "self"), Sign("."), Lower(name)) if token(i + 4) ≠ Sign("(") → [name]
     _ → []))
 
 definitions(p: Parser, above: Above, found: Array Definition) → Result (Array Definition) Mistake ←
