@@ -44,9 +44,14 @@ if ! git diff --quiet main "$tested" -- . ':!.bones'; then
 fi
 git diff --quiet main "$tested" -- . ':!.bones' || { echo "land: main is still not what was tested. NOT pushed"; exit 1; }
 ./check >/dev/null 2>&1 || { echo "land: ./check fails in main. NOT pushed"; exit 1; }
-# If maw refused, the tasks that were written down in the workspace are not in main.
-grep -h item.create "$space"/.bones/events/*.events 2>/dev/null | cut -f6 | sort -u > /tmp/land-there.$$ || true
-grep -h item.create .bones/events/*.events | cut -f6 | sort -u | comm -23 /tmp/land-there.$$ - | sed 's/^/land: main does not have the bone /'
-rm -f /tmp/land-there.$$
+# If maw refused, what was written down about tasks in the workspace is not in main. The log of bones only grows, so the missing lines go behind it.
+for there in "$space"/.bones/events/*.events; do
+  here=.bones/events/$(basename "$there")
+  [ -L "$there" ] || [ ! -f "$here" ] || flock -w 60 .bones/lock sh -c 'more=$(grep -vxFf "$1" "$2") && printf "%s\n" "$more" >> "$1"' - "$here" "$there" || true
+done
+if [ -n "$(git status --porcelain -- .bones)" ]; then
+  echo "land: lines about tasks added that maw had left out"
+  git add .bones && git commit -qm Bones
+fi
 git push 2>&1 | tail -1
 echo "land: $name is in main, as it was tested"
