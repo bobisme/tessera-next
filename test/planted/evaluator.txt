@@ -5,13 +5,13 @@ src/eval.ml
 
 == a ? does not end a function in the evaluator
 src/eval.ml
--- early = Option.fold ~none:false ~some:tries f.body;
-++ early = Option.fold ~none:false ~some:(fun body -> tries body && false) f.body;
+-- early = Option.fold ~none:false ~some:tries body;
+++ early = Option.fold ~none:false ~some:(fun body -> tries body && false) body;
 
 == what a function validates is left out in the evaluator
 src/eval.ml
--- code = Option.map (whole f) f.body;
-++ code = f.body;
+-- code = Option.map (whole f) body;
+++ code = body;
 
 == ≥ of two numbers is > in the evaluator
 src/eval.ml

@@ -104,7 +104,7 @@ let names_in (f : func) =
     List.iter go (children e)
   in
   List.iter (fun (pattern, _) -> binds pattern) f.params;
-  Option.iter go f.body;
+  Option.iter go (the_body f);
   all
 
 let free_name taken name =
@@ -210,5 +210,5 @@ let find ~is_own ~table (functions : func list) =
     | _ -> ());
     List.iter (go taken) (children e)
   in
-  List.iter (fun (f : func) -> Option.iter (go (lazy (names_in f))) f.body) functions;
+  List.iter (fun (f : func) -> Option.iter (go (lazy (names_in f))) (the_body f)) functions;
   List.sort_uniq compare !found

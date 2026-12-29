@@ -27,7 +27,7 @@ let () =
           List.fold_right one statements { Typed.e = Unit; ty = Types.unit; pos = { file = path; line = 0; col = 0 } }
         in
         let bodies = function Typed.Row { actual; expected; _ } -> [ actual; expected ] | Block { body = all; _ } | Property { body = all; _ } -> [ body all ] in
-        let func body = { Typed.id = "a test"; types = []; params = []; result = Types.unit; uses = []; requires = []; validates = []; ensures = []; body = Some body; at = body.pos } in
+        let func body = { Typed.id = "a test"; types = []; params = []; result = Types.unit; uses = []; requires = []; validates = []; ensures = []; body = Some (Here body); at = body.pos } in
         List.iter
           (fun (c : Proven.call) -> if not (Hashtbl.mem seen c) then (Hashtbl.replace seen c (); add "in tests" c.is_proven))
           (Proven.calls ~find:(Hashtbl.find program.functions) ~looked:ignore ~table:program.types program.constants (List.map func (List.concat_map bodies program.tests)))

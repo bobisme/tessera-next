@@ -423,7 +423,7 @@ and own_call s id types values =
        | _ -> false)
     && List.for_all is_small (children e)
   in
-  match f.body with
+  match the_body f with
   | Some body when is_small body ->
       let rec go env = function
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
@@ -863,7 +863,7 @@ and call env pos id types arguments =
       let f = Derived.find env.s.program id [] in
       let rec go inner = function
         | (pattern, _) :: rest, value :: left -> take inner pattern value (fun inner -> go inner (rest, left))
-        | _ -> lower inner (Option.get f.body)
+        | _ -> lower inner (Option.get (the_body f))
       in
       bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; name = id; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
   (* Numbers of the same type: into the array itself, which is copied first if somebody else still has it. *)
@@ -872,7 +872,7 @@ and call env pos id types arguments =
       let s = env.s in
       let f = Derived.find s.program id types in
       let go arguments =
-        match f.body with
+        match the_body f with
         | Some _ when Syntax.is_unnamed (String.sub id (1 + Option.value ~default:(-1) (String.rindex_opt id '.')) 1) -> own_call s id types arguments
         | Some _ -> with_place env pos id (func s id types) arguments
         (* Stands in place, no call. *)
@@ -904,7 +904,7 @@ and func s id types =
     Syntax.error f.at "%s calls itself, or what leads back to it, with a larger type each time, and no code can be made for types without end" (Scope.title id);
   let name = named id types in
   let result = kind_of s (concrete (List.combine f.types types) f.result) in
-  match f.body with
+  match the_body f with
   | None -> made s f types name result (fun _ values -> primitive s (C.Message (place s f.at)) id types values)
   | Some body ->
       let inside name = made s f types name result (fun env _ -> lower env (whole f body)) in
@@ -961,7 +961,7 @@ and over_range s id types =
       let params = List.map (fun (_, ty) -> (fresh s, kind_of s (concrete vars ty))) others in
       let rec go env = function
         | (pattern, _) :: rest, (v, _) :: left -> take env pattern (C.Var v) (fun env -> go env (rest, left))
-        | _ -> lower env (whole f (Option.get f.body))
+        | _ -> lower env (whole f (Option.get (the_body f)))
       in
       let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); name; stops_as; itself = None } in
       { C.name; params = ((low, C.Raw) :: (count, C.Raw) :: params) @ last; result = kind_of s (concrete vars f.result); body = go env (others, params) })

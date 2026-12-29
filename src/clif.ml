@@ -1,7 +1,10 @@
 (* Core to the text form of Cranelift's own language, one function at a time.
 
    Functions of the program use the calling convention `tail`: a call in the last place takes no room on the stack. A function
-   that calls itself there is a loop. *)
+   that calls itself there is a loop.
+
+   A new instruction, or a new way to write one, has to go into backend/object/src/reader.rs too. Without that everything works, only slower, and the
+   tests fail (TESSERA_OWN_READER). *)
 
 open Core
 

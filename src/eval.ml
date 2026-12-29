@@ -267,7 +267,8 @@ let ready program id types =
       match Known.find !known f.id with
       | found -> found
       | exception Not_found ->
-          let found = { f; code = Option.map (whole f) f.body; early = Option.fold ~none:false ~some:tries f.body; named = in_name_of_caller id; within = within f } in
+          let body = the_body f in
+          let found = { f; code = Option.map (whole f) body; early = Option.fold ~none:false ~some:tries body; named = in_name_of_caller id; within = within f } in
           Known.replace !known f.id found;
           found)
 

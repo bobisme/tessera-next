@@ -1,0 +1,24 @@
+== a place in front of an object is taken for one behind it
+backend/object/src/reader.rs
+--         let below = self.has("-");
+++         let below = !self.has("-") && false;
+
+== subtracting adds
+backend/object/src/reader.rs
+--                     "ssub_overflow" => Opcode::SsubOverflow,
+++                     "ssub_overflow" => Opcode::SaddOverflow,
+
+== an own reader that gives up leaves the function out
+backend/object/src/main.rs
+--         None => Ok(cranelift_reader::parse_functions(text)?),
+++         None => Ok(Vec::new()),
+
+== the own reader does not know a new instruction, so everything takes longer
+backend/object/src/reader.rs
+--             "fneg" | "fabs" | "sqrt" => {
+++             "fneg" | "fabs" => {
+
+== clif.ml writes something that only Cranelift can read, in few programs
+src/clif.ml
+--   | FRoot, [ a ] -> bits s (compute s "sqrt %s" (float s a))
+++   | FRoot, [ a ] -> bits s (compute s "sqrt.f64 %s ; root" (float s a))

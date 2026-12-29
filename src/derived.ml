@@ -35,7 +35,7 @@ let bind own value body = make body.ty (Let (name own value.ty, value, body))
 let define program id ?(types = []) params result body =
   let params = List.map (fun (own, ty) -> (name own ty, ty)) params in
   Hashtbl.replace program.functions id
-    { id; types; params; result; uses = []; requires = []; validates = []; ensures = []; body = Some body; at = nowhere }
+    { id; types; params; result; uses = []; requires = []; validates = []; ensures = []; body = Some (Here body); at = nowhere }
 
 (* A value that is made only once. *)
 let constant program id value =

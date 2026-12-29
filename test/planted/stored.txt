@@ -1,0 +1,14 @@
+== every function of the library has the body of the first one
+src/typed.ml
+--           let body : expr = Marshal.from_string !stored at in
+++           let body : expr = Marshal.from_string !stored (at * 0) in
+
+== a body that was read counts for all
+src/typed.ml
+--           Hashtbl.replace read at body;
+++           Hashtbl.replace read at body; Hashtbl.replace read 0 body;
+
+== the bodies of the library do not count for what the evaluator said before
+test/results.ml
+-- (functions, digest [ Marshal.to_string functions []; !Typed.stored ])
+++ (functions, digest [ Marshal.to_string functions [] ])

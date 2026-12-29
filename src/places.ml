@@ -420,7 +420,7 @@ let reached ?(through = fun _ _ -> true) program code =
         | Some { body = None; _ }, [ ty ] when id = "Array.sum" -> List.iter (fun name -> Option.iter (fun (id, types) -> visit id types) (own_function program ty name)) [ "+"; "0" ]
         | Some { body = None; _ }, [ _ ] when id = "Array.product" -> visit "Array.productOf" types
         | Some { body = None; _ }, [ ty ] when id = ".compare" -> List.iter (fun (id, types) -> visit id types) (orders program ty)
-        | Some f, _ -> go (if types = [] then [] else List.combine f.types types) (conditions f @ Option.to_list f.body)
+        | Some f, _ -> go (if types = [] then [] else List.combine f.types types) (conditions f @ Option.to_list (the_body f))
         | None, _ -> go [] (Option.to_list (Hashtbl.find_opt program.constants id)))
   in
   go [] code;
@@ -468,7 +468,7 @@ let find ?passed program ~old ~now =
       let own id = snd (split_file (without_mark id)) in
       let of_library (pos : S.pos) = pos.file = "library" in
       let functions =
-        Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ cases_of f @ Option.to_list f.body }) (Hashtbl.to_seq_values program.functions)
+        Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ cases_of f @ Option.to_list (the_body f) }) (Hashtbl.to_seq_values program.functions)
       in
       let constants =
         Seq.filter_map (fun (id, (value : expr)) -> if of_library value.pos || is_default (own id) then None else Some { id; own = own id; at = value.pos; code = [ value ] }) (Hashtbl.to_seq program.constants)

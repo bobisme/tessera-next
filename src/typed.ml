@@ -58,6 +58,10 @@ type condition = { test : expr; words : string; shown : (string * expr) list; ad
    are the lines above it, if it is a line for one case. *)
 type promise = { fits : pattern list; unless : pattern list; holds : condition; line : int option (* 0 for the first one of its ensures *) }
 
+(* Of a function in the library, the compiler reads the body only if somebody asks for it: they are three quarters of what Check.snapshot writes, and a
+   program needs few of them. `Stored`: where it stands there. A number never changes, so the checked library stays as it is, whoever has read what. *)
+type body = Here of expr | Stored of int
+
 type func = {
   id : string; (* parseLine, Array.map, .descending for a library function without a type *)
   types : string list; (* its type parameters *)
@@ -67,9 +71,25 @@ type func = {
   requires : condition list; (* the caller checks them *)
   validates : (expr * expr) list; (* a condition, and the Err if it is false *)
   ensures : promise list;
-  body : expr option; (* None: the runtime has it *)
+  body : body option; (* None: the runtime has it. To read it: `the_body` *)
   at : Syntax.pos;
 }
+
+(* What Check.snapshot has written, and what was read of it so far. *)
+let stored = ref ""
+let read : (int, expr) Hashtbl.t = Hashtbl.create 64
+
+let the_body f =
+  match f.body with
+  | None -> None
+  | Some (Here body) -> Some body
+  | Some (Stored at) -> (
+      match Hashtbl.find_opt read at with
+      | Some _ as body -> body
+      | None ->
+          let body : expr = Marshal.from_string !stored at in
+          Hashtbl.replace read at body;
+          Some body)
 
 (* The body, behind what the function validates. *)
 let whole f body =

@@ -914,11 +914,16 @@ let results () =
   Hashtbl.remove other "Array.map";
   (* Only the digest: a function that is not in the table counts as one of the program, which would change the key as well. *)
   let other = (functions, snd (Results.library_for_keys other)) in
+  (* The bodies of the library, which stand in a text of their own. *)
+  let stored = !Typed.stored in
+  Typed.stored := stored ^ " ";
+  let bodies = Results.library_for_keys functions in
+  Typed.stored := stored;
   let keys =
-    [ key base; key ~setup:"r" base; key ~inputs:[] base; key ~inputs:[ "i"; "" ] base; key ~library:other base ]
+    [ key base; key ~library:bodies base; key ~setup:"r" base; key ~inputs:[] base; key ~inputs:[ "i"; "" ] base; key ~library:other base ]
     @ List.map changed [ ("| C", "| D"); ("limit ← 1", "limit ← 2"); ("← n\n", "← n + 0\n"); ("1 ⇒ 1", "1 ⇒ 2"); ("\"a\"", "\"b\""); ("limit", "\nlimit") ]
   in
-  check "another key for whatever the evaluator could say otherwise" ~got:(string_of_int (List.length (List.sort_uniq compare keys))) ~wanted:"11";
+  check "another key for whatever the evaluator could say otherwise" ~got:(string_of_int (List.length (List.sort_uniq compare keys))) ~wanted:"12";
   check "the same key for the same program" ~got:(key base) ~wanted:(List.hd keys);
   let outcomes = [ { Eval.out = "a\n1 2 3\n"; err = ""; code = 0 }; { out = ""; err = "é"; code = 101 } ] in
   let text = Results.to_text outcomes in
@@ -1076,13 +1081,33 @@ let holders () =
 
 (* The object writer looks at a function once, for what it gets. Without that, a mistake in clif.ml would become machine code. *)
 let refused_text () =
-  let text = "function local f#0\ncode\nfunction u0:0(i64) -> i64 tail {\nblock0(v0: i64):\n    v1 = bitcast.f64 v0\n    return v1\n}\n" in
-  let said =
-    match Build.link_text text (Filename.concat folder "refused") with
+  let head = "function local f#0\ncode\nfunction u0:0(i64) -> i64 tail {\nblock0(v0: i64):\n" in
+  let said lines =
+    match Build.link_text (head ^ lines) (Filename.concat folder "refused") with
     | () -> "it made a program"
     | exception Build.Failed why -> if Str.string_match (Str.regexp "the object writer failed:[^\000]*Verifier") why 0 then "refused" else why
   in
-  check "a text with a wrong type is no machine code" ~got:said ~wanted:"refused"
+  check "a text with a wrong type is no machine code" ~got:(said "    v1 = bitcast.f64 v0\n    return v1\n}\n") ~wanted:"refused";
+  (* clif.ml writes no imul, so reader.rs does not know it. Then Cranelift reads the function. *)
+  let only_theirs = "    v2 = imul v0, v0\n    v1 = bitcast.f64 v2\n    return v1\n}\n" in
+  let unknown = said only_theirs in
+  check "the tests hear of what only Cranelift can read" ~got:(string_of_bool (Str.string_match (Str.regexp "the object writer failed:[^\000]*reader.rs does not know") unknown 0)) ~wanted:"true";
+  Unix.putenv "TESSERA_OWN_READER" "0";
+  check "nor one that only Cranelift can read" ~got:(said only_theirs) ~wanted:"refused";
+  Unix.putenv "TESSERA_OWN_READER" "1";
+  (* If this fails for a new instruction, everything still works, but slower: tell reader.rs of it. *)
+  let program =
+    "type Shape ← Dot | Circle(F64) | Box(F64, F64)\narea(s: Shape) → F64 ← match s\n  Dot → 0.0\n  Circle(r) → r × r × 3.0\n  Box(wide, high) → wide × high - 0.5\n\
+     main(input: String) → String ←\n  n ← length(input)\n  shapes ← [Dot, Circle(F64.from(n)), Box(2.0, -sqrt(4.0) ÷ 3.0)]\n\
+    \  f\"{sum(map(shapes, area))} {n × 3 - 7} {quotient(n, 3)} {floor(2.5)} {sort([n, 2])}\"\n"
+  in
+  match mistakes "forms.tes" program with
+  | Error found -> check "a program with many forms" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let file = Filename.concat folder "forms.clif" in
+      Build.write_file file (Clif.program (Lower.run program));
+      let o = Build.execute (Filename.concat (Lazy.force Build.backend) "tessera-object") [ "--compare"; file ] in
+      check "both readers of machine code find the same" ~got:(Str.global_replace (Str.regexp "^[0-9]+ functions") "N functions" (show o)) ~wanted:"N functions, 0 of them only for Cranelift's own reader\n(code 0)"
 
 let costs () =
   let read text = match Cost.read_costs text with Ok all -> string_of_int (List.length all) | Error line -> line in
@@ -1115,9 +1140,13 @@ let busy () =
   check "the time of the cores is known" ~got:(string_of_bool (Build.cores () <> None)) ~wanted:"true"
 
 let () =
+  (* A form that reader.rs does not know is a failure here, not only slower. *)
+  Unix.putenv "TESSERA_OWN_READER" "1";
   (* Before anything runs beside this process, so that the others do not check the library again. *)
   Cost.part "checking the library";
   ignore (Lazy.force checked_library);
+  (* All bodies too, once: each process would read those that it needs again. The command reads them one by one: see `command`. *)
+  Hashtbl.iter (fun _ f -> ignore (Typed.the_body f)) (snd (Lazy.force !Check.library_now));
   ignore (Lazy.force library);
   (* A program or two reach this limit, and take longer than all others together. ./check all takes a third of
      the real one, 3,000,000, which alone was 1.9 of its 60 G. *)

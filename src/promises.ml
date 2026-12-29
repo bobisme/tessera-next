@@ -104,7 +104,7 @@ let rec value t locals (e : expr) =
     | Call ({ e = Global (id, _); _ }, arguments) -> (
         let f = t.find id in
         t.looked f.at.file;
-        match (id, List.map go arguments, f.body) with
+        match (id, List.map go arguments, the_body f) with
         | "Array.length", [ A items ], _ -> N (Int64.of_int (List.length items))
         | "String.byteLength", [ S s ], _ -> N (Int64.of_int (String.length s))
         | _, values, Some body -> value t (opened f values) (whole f body)
@@ -157,7 +157,7 @@ let check ~find ~looked all_constants own constants tests =
   List.iter
     (fun id ->
       let f = find id in
-      List.iter go (conditions f @ Option.to_list f.body))
+      List.iter go (conditions f @ Option.to_list (the_body f)))
     own;
   List.iter go constants;
   let statement = function Assert (e, _) | Bind (_, e) -> go e in

@@ -49,7 +49,7 @@ let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) (function
   let written = Hashtbl.create 64 in
   List.iter (fun (id, uses) -> Hashtbl.replace written id uses) definitions;
   let one id (f : T.func) found =
-    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions f.body; conditions = List.map mentions (T.conditions f) } :: found
+    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f) } :: found
   in
   let statement = function T.Assert (e, _) | T.Bind (_, e) -> mentions e in
   let test = function

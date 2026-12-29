@@ -320,7 +320,7 @@ let define world names functions ~library definition =
       (match look s.result with Con (_, [ ty; _ ]) when json = "fromJson" -> Option.iter (not_itself ty) body | _ -> ());
       let params = List.map (fun ((p, _), ty) -> (p, ty)) params in
       if snd (split_name name) = own_look then Option.iter (not_the_same_text params) body;
-      let f = { T.id = s.id; types = s.tparams; params; result = s.result; uses = Effects.effects_of uses; requires; validates; ensures; body; at = pos } in
+      let f = { T.id = s.id; types = s.tparams; params; result = s.result; uses = Effects.effects_of uses; requires; validates; ensures; body = Option.map (fun body -> T.Here body) body; at = pos } in
       Unused.check [] (T.conditions f @ Option.to_list body);
       Hashtbl.replace functions s.id f;
       []

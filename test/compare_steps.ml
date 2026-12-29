@@ -150,7 +150,7 @@ let of_program path =
         if size e.ty < 40 then Hashtbl.replace seen (show ~exact:true e.ty) e.ty;
         List.iter go (Typed.children e)
       in
-      Hashtbl.iter (fun _ (f : Typed.func) -> if f.at.file <> "library" then Option.iter go f.body) program.functions;
+      Hashtbl.iter (fun _ (f : Typed.func) -> if f.at.file <> "library" then Option.iter go (Typed.the_body f)) program.functions;
       let found = List.map snd (List.sort compare (List.of_seq (Hashtbl.to_seq seen))) in
       if List.length found < 5 then None else Some (program.types, found)
   | Error _, _ -> None

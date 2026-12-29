@@ -6,7 +6,7 @@ src/lower.ml
 == an Err that a ? returns escapes ensures
 src/lower.ml
 --               (with_place env f.at id (inside ("the body of " ^ name)) values)
-++               (match f.body with Some body -> let locals = List.fold_left2 (fun all (p, _) v -> match p.p with PName n -> Names.add n v all | _ -> all) env.locals f.params values in lower { env with locals } (whole f body) | None -> C.Int 0L)
+++               (match the_body f with Some body -> let locals = List.fold_left2 (fun all (p, _) v -> match p.p with PName n -> Names.add n v all | _ -> all) env.locals f.params values in lower { env with locals } (whole f body) | None -> C.Int 0L)
 
 == ensures counts for a result without the name
 src/lower.ml

@@ -135,7 +135,7 @@ let bare expressions patterns =
 
 let digest value = Digest.string (Marshal.to_string value [ Marshal.No_sharing ])
 
-let code_of (f : func) = conditions f @ Option.to_list f.body
+let code_of (f : func) = conditions f @ Option.to_list (the_body f)
 
 let digest_of (f : func) =
   digest
@@ -723,7 +723,7 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
     List.take 2 (List.sort (fun a b -> compare (size a) (size b)) unique)
   in
   let missed is_old side =
-    let body id = match Hashtbl.find_opt side.program.functions id with Some f -> Option.to_list f.body | None -> code_in side.program id in
+    let body id = match Hashtbl.find_opt side.program.functions id with Some f -> Option.to_list (the_body f) | None -> code_in side.program id in
     let start (e : expr) = (e, List.map (fun (e : expr) -> e.pos) (Places.all_of e)) in
     let all = List.concat_map (fun id -> List.map start (body id) @ branches (body id)) changed in
     let is_missed ((e : expr), because) = List.exists (is_new is_old) (e.pos :: because) && not (Marks.mem seen (is_old, key e.pos)) in

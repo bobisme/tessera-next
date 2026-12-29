@@ -29,7 +29,7 @@ let define_defaults env functions type_name =
       let id = default_name type_name field in
       Unused.check [] [ value ];
       if Type_names.variables value.ty <> [] then
-        Hashtbl.replace functions id { T.id; types = d.params; params = []; result = value.ty; uses = []; requires = []; validates = []; ensures = []; body = Some value; at = value.pos })
+        Hashtbl.replace functions id { T.id; types = d.params; params = []; result = value.ty; uses = []; requires = []; validates = []; ensures = []; body = Some (Here value); at = value.pos })
     d.defaults
 
 (* mine: the fields, in order. *)

@@ -59,15 +59,27 @@ let library_now = ref library
 (* The checked library as a text. It is made when the compiler is built, and is part of it (bin/dune), since checking the library took five sixths of
    the time for a small program. *)
 let snapshot () =
-  let found = Lazy.force library in
-  Marshal.to_string (!library_counts, found) []
+  let world, functions = Lazy.force library in
+  (* All bodies, one behind the other, and in front of them the rest, with the place of each. The numbers
+     count from the first body. *)
+  let bodies = Buffer.create 300_000 in
+  let store (f : T.func) =
+    let body = Option.map (fun body -> let at = Buffer.length bodies in Buffer.add_string bodies (Marshal.to_string body []); T.Stored at) (T.the_body f) in
+    { f with body }
+  in
+  let short = Hashtbl.copy functions in
+  List.iter (fun (id, f) -> Hashtbl.replace short id (store f)) (List.sort (fun (a, _) (b, _) -> compare a b) (List.of_seq (Hashtbl.to_seq functions)));
+  Marshal.to_string (!library_counts, (world, short)) [] ^ Buffer.contents bodies
 
 (* An empty one: the library has a mistake, or the checker. Then it is checked here, and that says so. *)
 let use_snapshot text =
   if text <> "" then
     library_now :=
       lazy
-        (let (types, locals), found = (Marshal.from_string text 0 : (int * int) * (world * (string, T.func) Hashtbl.t)) in
+        (let rest = Marshal.total_size (Bytes.unsafe_of_string text) 0 in
+         let (types, locals), found = (Marshal.from_string text 0 : (int * int) * (world * (string, T.func) Hashtbl.t)) in
+         T.stored := String.sub text rest (String.length text - rest);
+         Hashtbl.reset T.read;
          Types.count := types;
          local_count := locals;
          found)

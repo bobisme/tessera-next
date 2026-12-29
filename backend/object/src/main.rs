@@ -11,7 +11,7 @@
 //! function u0:3(i64) -> i64 tail { ... }     Cranelift's own text form, u0:N is function N, u1:N data N
 //! ```
 
-use cranelift_codegen::ir::{Signature, UserFuncName};
+use cranelift_codegen::ir::{Function, Signature, UserFuncName};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::{Context, isa};
@@ -19,13 +19,19 @@ use cranelift_module::{DataDescription, FuncId, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use std::error::Error;
 
+mod reader;
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let [_, input, output] = &args[..] else {
-        eprintln!("usage: tessera-object INPUT OUTPUT");
-        std::process::exit(2);
+    let result = match &args[..] {
+        [_, compare, input] if compare == "--compare" => compare_readers(input),
+        [_, input, output] => translate(input, output),
+        _ => {
+            eprintln!("usage: tessera-object INPUT OUTPUT, or tessera-object --compare INPUT");
+            std::process::exit(2);
+        }
     };
-    if let Err(error) = translate(input, output) {
+    if let Err(error) = result {
         eprintln!("tessera-object: {error}");
         std::process::exit(1);
     }
@@ -33,6 +39,39 @@ fn main() {
 
 fn bytes(hex: &str) -> Result<Vec<u8>, std::num::ParseIntError> {
     (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)).collect()
+}
+
+/// With the reader for what clif.ml writes, or with that of Cranelift if something else stands there.
+fn read(text: &str, found: Option<Function>) -> Result<Vec<Function>, Box<dyn Error>> {
+    match found {
+        Some(function) => Ok(vec![function]),
+        // For the tests: nothing that clif.ml writes may take the slow way without a word.
+        None if std::env::var("TESSERA_OWN_READER").is_ok_and(|on| on == "1") => Err(format!("reader.rs does not know something in here:\n{text}").into()),
+        None => Ok(cranelift_reader::parse_functions(text)?),
+    }
+}
+
+/// Do both readers find the same? Says how many functions there are, and how many of them only Cranelift can read.
+fn compare_readers(input: &str) -> Result<(), Box<dyn Error>> {
+    let text = std::fs::read_to_string(input)?;
+    let (_, code) = text.split_once("\ncode\n").ok_or("the line 'code' is missing")?;
+    let theirs = cranelift_reader::parse_functions(code)?;
+    let (mut others, mut count) = (0, 0);
+    let mut reader = reader::Reader::new(code);
+    while let Some((text, found)) = reader.next() {
+        let theirs = theirs.get(count).ok_or("more functions than Cranelift finds")?;
+        count += 1;
+        match found {
+            Some(ours) if format!("{ours:?}") != format!("{theirs:?}") => return Err(format!("the readers differ:\n{text}\n{}", ours.display()).into()),
+            Some(_) => (),
+            None => others += 1,
+        }
+    }
+    if count != theirs.len() {
+        return Err("fewer functions than Cranelift finds".into());
+    }
+    println!("{count} functions, {others} of them only for Cranelift's own reader");
+    Ok(())
 }
 
 fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
@@ -97,9 +136,10 @@ fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let functions = cranelift_reader::parse_functions(code)?;
     let mut context = Context::new();
-    for function in functions {
+    let mut reader = reader::Reader::new(code);
+    let functions = std::iter::from_fn(|| reader.next().map(|(text, found)| read(text, found)));
+    for function in functions.collect::<Result<Vec<_>, _>>()?.into_iter().flatten() {
         let UserFuncName::User(name) = &function.name else {
             return Err(format!("a function needs a number: {}", function.name).into());
         };

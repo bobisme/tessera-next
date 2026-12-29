@@ -48,5 +48,5 @@ let define (table : Types.table) functions key pos =
       let otherwise = { T.pattern = { T.p = T.PAny; pty = string }; guard = None; body = failed; at = pos } in
       let body = make s.result (T.Match (text, List.mapi arm all @ [ otherwise ])) in
       let params = [ ({ T.p = T.PName own; pty = string }, string) ] in
-      Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; uses = []; requires = []; validates = []; ensures = []; body = Some body; at = pos }
+      Hashtbl.replace functions s.id { T.id = s.id; types = s.tparams; params; result = s.result; uses = []; requires = []; validates = []; ensures = []; body = Some (Here body); at = pos }
   | _ -> ()

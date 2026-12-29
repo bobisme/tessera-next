@@ -784,12 +784,12 @@ let calls ~find ~looked ~table constants (functions : func list) =
     in
     let condition (facts : facts) (c : condition) = assume (go Names.empty facts c.test) (term Names.empty c.test) in
     let facts = List.fold_left condition nothing f.requires in
-    Option.iter (fun body -> ignore (go Names.empty facts (whole f body))) f.body;
+    Option.iter (fun body -> ignore (go Names.empty facts (whole f body))) (the_body f);
     (* What `ensures` says about an Ok is only checked if the body has run, so everything that `validates` names was true. An Err may come from there. *)
     let valid = List.fold_left (fun facts (test, _) -> assume facts (term Names.empty test)) facts f.validates in
-    let result = match f.body with Some body -> term Names.empty body | None -> fresh_term t in
+    let result = match the_body f with Some body -> term Names.empty body | None -> fresh_term t in
     let rec ends_early how (e : expr) = how e.e || List.exists (ends_early how) (children e) in
-    let may how = Option.fold ~none:false ~some:(ends_early how) f.body in
+    let may how = Option.fold ~none:false ~some:(ends_early how) (the_body f) in
     let may_hand_on = may (function Try _ -> true | _ -> false) and may_return = may (function Return _ -> true | _ -> false) in
     let promise ({ fits = patterns; holds = c; _ } as promise) =
       let is_good = List.exists (fun pattern -> match pattern.p with PCase (0, _) -> true | _ -> false) patterns in
@@ -804,5 +804,5 @@ let calls ~find ~looked ~table constants (functions : func list) =
   in
   (* Most functions call nothing that requires something. *)
   let rec asks (e : expr) = (match e.e with Global (id, _) -> (find id).requires <> [] && is_asked id | _ -> false) || List.exists asks (children e) in
-  List.iter (fun f -> if List.exists asks (conditions f @ Option.to_list f.body) then through f) functions;
+  List.iter (fun f -> if List.exists asks (conditions f @ Option.to_list (the_body f)) then through f) functions;
   List.sort_uniq compare !found

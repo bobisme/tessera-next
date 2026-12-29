@@ -129,7 +129,7 @@ let of_definition file (world : Scope.world) functions definition =
       | Function { name; _ }, _ ->
           let id = Definitions.function_id world ~library:false name in
           let f : T.func = Hashtbl.find functions id in
-          ("  function " ^ id ^ " : " ^ exact f.result) :: lines (List.map (fun (p, _) -> of_pattern p) f.params @ List.map of_expr (Option.to_list f.body))
+          ("  function " ^ id ^ " : " ^ exact f.result) :: lines (List.map (fun (p, _) -> of_pattern p) f.params @ List.map of_expr (Option.to_list (T.the_body f)))
       | Constant { name; _ }, _ -> lines [ of_expr (constant (Scope.own_id world name)) ]
       | RecordType { name; defaults; _ }, _ ->
           List.concat_map (fun (field, _) -> ("  default " ^ field) :: lines [ of_expr (constant (default_name (Hashtbl.find world.program.types name) field)) ]) defaults

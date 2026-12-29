@@ -5,6 +5,9 @@ resolver = "3"
 [profile.release]
 panic = "abort"
 debug = false
+# Each crate in one piece: 24 % fewer instructions for the object writer. With lto = "fat" 26 %, but then each changed line in object/ takes 28 s
+# to build instead of 1 s, also for each planted mistake there.
+codegen-units = 1
 
 [profile.release.package.tessera-runtime]
 opt-level = 3

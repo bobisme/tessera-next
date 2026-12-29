@@ -28,7 +28,7 @@ let goes_through functions =
         believed := id :: before;
         let found =
           match Hashtbl.find_opt functions id with
-          | Some ({ params = ({ p = PName xs; _ }, _) :: _; requires = []; validates = []; ensures = []; body = Some body; _ } as f) when f.at.file = "library" -> only_reads xs body
+          | Some ({ params = ({ p = PName xs; _ }, _) :: _; requires = []; validates = []; ensures = []; body = Some _; _ } as f) when f.at.file = "library" -> only_reads xs (Option.get (the_body f))
           | _ -> false
         in
         if not found then (

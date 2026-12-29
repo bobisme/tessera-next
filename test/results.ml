@@ -57,7 +57,8 @@ let evaluator_key ~setup ~library (program : Typed.program) ~inputs =
 let evaluator () =
   evaluator_setup ~read:(fun name -> Build.read_file (Printf.sprintf "../src/%s.ml" name)) (Build.read_file "modules.txt")
 
-let library_for_keys (functions : (string, Typed.func) Hashtbl.t) = (functions, Digest.to_hex (Digest.string (Marshal.to_string functions [])))
+(* Some bodies stand in a text of their own. *)
+let library_for_keys (functions : (string, Typed.func) Hashtbl.t) = (functions, digest [ Marshal.to_string functions []; !Typed.stored ])
 
 let started = Unix.gettimeofday ()
 
