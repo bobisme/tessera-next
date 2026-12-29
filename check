@@ -37,6 +37,12 @@ if [ -z "$TESSERA_LIMITED" ]; then
     exec "$PWD/check" "$@"
   fi
   # exec, so that whoever ends this process ends the work and not only a shell in front of it.
+  # Only one of these at a time on this PC: each uses all cores, and three at once took over ten minutes instead of two (2026-12-29).
+  # The lock is free again when the last process with it has ended, whatever happens.
+  if [ "$1" = planted ] && command -v flock > /dev/null; then
+    exec 9> "/tmp/tessera-planted-$(id -u).lock"
+    flock -n 9 || { echo "check: waits for another ./check planted" >&2; flock 9; }
+  fi
   [ -n "$1" ] && exec $scope -p RuntimeMaxSec=1800 "$PWD/check" "$@"
   trap 'systemctl --user stop $unit.scope; exit 143' INT TERM HUP
   $scope -p RuntimeMaxSec=60 "$PWD/check" &

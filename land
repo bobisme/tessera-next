@@ -31,5 +31,9 @@ if ! git diff --quiet main "$tested" -- . ':!.bones'; then
 fi
 git diff --quiet main "$tested" -- . ':!.bones' || { echo "land: main is still not what was tested. NOT pushed"; exit 1; }
 ./check >/dev/null 2>&1 || { echo "land: ./check fails in main. NOT pushed"; exit 1; }
+# If maw refused, the tasks that were written down in the workspace are not in main.
+grep -h item.create "$space"/.bones/events/*.events 2>/dev/null | cut -f6 | sort -u > /tmp/land-there.$$ || true
+grep -h item.create .bones/events/*.events | cut -f6 | sort -u | comm -23 /tmp/land-there.$$ - | sed 's/^/land: main does not have the bone /'
+rm -f /tmp/land-there.$$
 git push 2>&1 | tail -1
 echo "land: $name is in main, as it was tested"
