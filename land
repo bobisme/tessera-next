@@ -33,6 +33,9 @@ if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
 fi
 
 flock -w 60 .bones/lock maw ws merge "$name" --into default --resolve-all="$name" --message "$message" 2>&1 | grep -E '^(\[OK\]|Error)' || true
+# maw can leave the index as it was before the merge, with new notes in it that nobody has added (2026-12-29). The files are right, and nothing
+# was waiting for a commit, so the index is made anew. Else the next commit would undo the merge and publish the notes.
+git reset -q
 if ! git diff --quiet main "$tested" -- . ':!.bones'; then
   echo "land: maw left something out. These files come from $name now:"
   git diff --stat main "$tested" -- . ':!.bones'
