@@ -187,3 +187,6 @@ let own_random program ty =
   match look ty with
   | Con (name, []) when of_library program.functions (name ^ ".random") -> Some (name ^ ".random")
   | _ -> None
+
+(* Functions of the library without a body that stop with the line of whoever calls them or hands them on, though they require nothing. *)
+let stops_at_caller = function "I64.quotient" | "I64.remainder" | "F64.exp" -> true | _ -> false

@@ -96,6 +96,7 @@ let equal t ~whole a b =
   else
     match (a.node, b.node) with
     | Number a, Number b -> truth t (a = b)
+    | Real a, Real b -> truth t (a = b)
     | _ -> raw t (if whole then "i=" else "=") (if a.id < b.id then [ a; b ] else [ b; a ])
 
 let plus t a b = match (a.node, b.node) with Number a, Number b -> number t (a + b) | Number 0, _ -> b | _, Number 0 -> a | _ -> raw t "+" [ a; b ]
@@ -327,6 +328,7 @@ and called t id ~whole values =
   | "Result.must", [ x ] -> payload t 0 0 x
   | "Array.size", [ grid ] -> raw t "tuple" [ length t grid; raw t "columns" [ grid ] ]
   | (".min" | ".max"), [ a; b ] when whole -> raw t (String.sub id 1 3) [ a; b ]
+  | "F64.isWhole", [ { node = Real x; _ } ] -> truth t (Float.is_integer x)
   | _ -> raw t ("call " ^ id) values
 
 (* ---- what is known at a place ---- *)
@@ -579,7 +581,10 @@ let rec holds ?(splits = 4) ?(ran = true) t facts goal =
   | Op ("f<", [ a; b ]) -> float_follows facts ~strict:true a b || (float_follows facts ~strict:false a b && Ids.find_opt (equal t ~whole:false a b).id facts.known = Some false)
   | Op ("not", [ x ]) -> (
       Ids.find_opt x.id facts.known = Some false
-      || match x.node with Op ("i=", [ a; b ]) -> at_most ~splits t facts (more 1 (less_by (sum a) (sum b))) || at_most ~splits t facts (more 1 (less_by (sum b) (sum a))) | _ -> false)
+      || match x.node with
+         | Op ("i=", [ a; b ]) -> at_most ~splits t facts (more 1 (less_by (sum a) (sum b))) || at_most ~splits t facts (more 1 (less_by (sum b) (sum a)))
+         | Op ("=", [ a; b ]) -> float_follows facts ~strict:true a b || float_follows facts ~strict:true b a
+         | _ -> false)
   | _ -> false
 
 (* `settle` asks too often for this. *)

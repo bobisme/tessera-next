@@ -414,7 +414,7 @@ Toward the top of a program, `context(result, "reading a.csv")` turns any error 
 and a space in front: `reading a.csv: NotFound`. A text goes in as it is, so contexts add up: `a.csv: line 4: bad amount`.
 
 What can fail because of its input gives a `Result` or an `Option` under its plain name. `must(x)` takes the value out, or stops
-the program with the error: `must(fs.readText("schema.sql"))`. Mistakes in the program stop it too: division by zero (also of an `F64`), an `I64` or an `F64` that gets too large, the root of a negative number, `xs[i]` or
+the program with the error: `must(fs.readText("schema.sql"))`. Mistakes in the program stop it too: division by zero (also of an `F64`), an `I64` or an `F64` that gets too large, as in `exp(1000.0)`, the root of a negative number, `xs[i]` or
 `slice` out of range, a broken promise (see below). `get(xs, i)` gives an `Option`. A program that stops closes its files, runs
 its cleanup and ends with code 101, also if it is a server.
 
@@ -897,6 +897,10 @@ modulo(a, b) → a                        abs(n)                             # m
 min(a, b)                               max(a, b)                          # everything with <; also compare(a, b) → I64: -1, 0 or 1
 gcd(a, b) → a                           F64.from(n) → F64
 floor(x: F64) → I64                     sqrt(x) → a                        # requires 0 ≤ x; also ceiling, round, truncate
+exp(x) → F64                            ln(x) → F64                        # requires 0 < x; also log2, log10; there is no log
+sin(x) → F64                            atan2(y, x) → F64                  # in radians; also cos, tan, asin, acos, atan
+pow(x, y) → F64                         pow(a: I64, n) → I64               # pow(2, 10) ⇒ 1024, exact, requires 0 ≤ n; for x², write x²
+F64.pi                                                                     # a constant: cos(F64.pi) ⇒ -1.0
 formatFixed(x: F64, places: I64) → String                                  # formatFixed(2.0, 2) ⇒ "2.00"
                                         # halves go to the even side, as in Python: round(2.5) ⇒ 2, formatFixed(124.25, 1) ⇒ "124.2"
 ```

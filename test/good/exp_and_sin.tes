@@ -1,0 +1,101 @@
+# exp, ln, sin and the like. The numbers are the nearest F64 to 400 digits of mpmath; how far the functions are from them: notes/math.md.
+
+close(got: F64, wanted: F64) → Bool ← abs(got - wanted) ≤ abs(wanted) × 2.3e-16
+
+test "exp"
+  assert (exp(0.0), exp(1.0), exp(-1.0)) = (1.0, 2.718281828459045, 0.36787944117144233)
+  assert (exp(0.01), exp(0.43), exp(-0.67)) = (1.010050167084168, 1.5372575235482815, 0.5117085777865424)
+  assert close(exp(709.782712893384), 1.7976931348622732e308) ∧ close(exp(-700.0), 9.85967654375977e-305)
+  # Fewer digits are left below 2.2e-308, and nothing below 5e-324.
+  assert (exp(-740.0), exp(-745.13), exp(-746.0), exp(-1e300)) = (4.2e-322, 5e-324, 0.0, 0.0)
+  assert exp(1e-300) = 1.0 ∧ exp(-0.0) = 1.0
+
+test "ln, log2, log10"
+  assert (ln(1.0), log2(1.0), log10(1.0)) = (0.0, 0.0, 0.0)
+  assert (ln(10.0), ln(0.5), ln(5e-324)) = (2.302585092994046, -0.6931471805599453, -744.4400719213812)
+  assert (log2(8.0), log2(5e-324), log2(0.125), log2(10.0)) = (3.0, -1074.0, -3.0, 3.321928094887362)
+  assert (log10(1000.0), log10(1e-5), log10(1e22), log10(2.0)) = (3.0, -5.0, 22.0, 0.3010299956639812)
+  # Right beside 1 every digit counts.
+  assert close(ln(1.0000000000000002), 2.2204460492503128e-16) ∧ close(ln(0.9999999999999999), -1.1102230246251565e-16)
+
+test "sin, cos, tan"
+  assert (sin(0.0), cos(0.0), tan(0.0)) = (0.0, 1.0, 0.0)
+  assert (sin(1.0), cos(1.0), tan(1.0)) = (0.8414709848078965, 0.5403023058681398, 1.5574077246549023)
+  # Each quarter of a turn, on both sides of 0.
+  assert all([0.5, 2.0, 3.5, 5.0, 6.5], x ↦ sin(-x) = -sin(x) ∧ cos(-x) = cos(x) ∧ tan(-x) = -tan(x))
+  assert close(sin(2.0), 0.9092974268256817) ∧ close(sin(3.5), -0.35078322768961984) ∧ close(sin(5.0), -0.9589242746631385) ∧ close(sin(6.5), 0.21511998808781552)
+  assert close(cos(2.0), -0.4161468365471424) ∧ close(cos(3.5), -0.9364566872907963) ∧ close(cos(5.0), 0.28366218546322625) ∧ close(cos(6.5), 0.9765876257280235)
+  assert close(tan(2.0), -2.185039863261519) ∧ close(tan(0.7), 0.8422883804630794)
+
+test "where most digits are lost"
+  # F64.pi is not π: the sine of it is what is missing.
+  assert close(sin(F64.pi), 1.2246467991473532e-16) ∧ close(cos(F64.pi ÷ 2.0), 6.123233995736766e-17) ∧ close(tan(F64.pi ÷ 2.0), 16331239353195370.0)
+  # The F64 that is nearest to a multiple of π÷2.
+  assert close(cos(5.319372648326541e255), -4.687165924254628e-19)
+  assert close(sin(2371051.081851172), -7.342071152348959e-10)
+  assert close(sin(3659.955441432116), -6.881043590887923e-12) ∧ close(sin(405.2654523130842), -8.830386170275259e-13)
+
+test "large angles"
+  assert close(sin(1e22), -0.8522008497671888) ∧ close(cos(1e22), 0.523214785395139) ∧ close(tan(1e22), -1.6287782256068988)
+  assert close(sin(1.7976931348623157e308), 0.004961954789184062) ∧ close(cos(-1.7976931348623157e308), -0.9999876894265599)
+  assert close(sin(1647100.0), 0.6216400379214212) ∧ close(sin(-1e6), 0.34999350217129294)
+
+  # The last digit, too: without what the sum of the places loses, each is one unit off.
+  assert (sin(1e286), sin(1e280), sin(1e270)) = (0.3878544615913811, -0.45366020789196243, 0.1403335808117137)
+
+test "asin, acos, atan"
+  assert (asin(1.0), asin(-1.0), asin(0.0), acos(1.0), acos(0.0), acos(-1.0)) = (F64.pi ÷ 2, -F64.pi ÷ 2, 0.0, 0.0, F64.pi ÷ 2, F64.pi)
+  assert close(asin(0.5), 0.5235987755982989) ∧ close(asin(-0.99), -1.4292568534704693) ∧ close(asin(0.7), 0.775397496610753)
+  assert close(acos(0.5), 1.0471975511965979) ∧ close(acos(-0.7), 2.3461938234056494) ∧ close(acos(0.3), 1.2661036727794992)
+  assert (atan(1.0), atan(-1.0), atan(1e300), atan(-1e300)) = (F64.pi ÷ 4, -F64.pi ÷ 4, F64.pi ÷ 2, -F64.pi ÷ 2)
+  assert close(atan(0.3), 0.2914567944778671) ∧ close(atan(0.5), 0.4636476090008061) ∧ close(atan(2.0), 1.1071487177940904) ∧ close(atan(3.0), 1.2490457723982544)
+
+# The angle of a point, all around.
+test atan2
+  "right": 0.0, 2.0 ⇒ 0.0
+  "up to the right": 1.0, 1.0 ⇒ 0.7853981633974483
+  "up": 1.0, 0.0 ⇒ 1.5707963267948966
+  "up to the left": 1.0, -1.0 ⇒ 2.356194490192345
+  "left": 0.0, -1.0 ⇒ 3.141592653589793
+  "left, and -0.0 is no other number than 0.0": -0.0, -1.0 ⇒ 3.141592653589793
+  "down to the left": -1.0, -1.0 ⇒ -2.356194490192345
+  "down": -1.0, 0.0 ⇒ -1.5707963267948966
+  "down to the right": -1.0, 1.0 ⇒ -0.7853981633974483
+  "nowhere": 0.0, 0.0 ⇒ 0.0
+  "nowhere from the left": 0.0, -0.0 ⇒ 0.0
+  "too far apart to divide": 1e300, 1e-300 ⇒ 1.5707963267948966
+  "too far apart, to the left": 1e-300, -1e300 ⇒ 3.141592653589793
+
+test "pow"
+  assert (pow(2.0, 0.5), pow(2.0, 10.0), pow(10.0, -2.0), pow(9.0, 1.5)) = (1.4142135623730951, 1024.0, 0.01, 27.0)
+  assert (pow(-2.0, 3.0), pow(-2.0, 4.0), pow(-2.0, -1.0), pow(-8.0, 9007199254740993.0 ÷ 9007199254740992.0)) = (-8.0, 16.0, -0.5, -8.0)
+  assert (pow(0.0, 0.0), pow(0.0, 3.0), pow(5.0, 0.0), pow(1.0, 1e300), pow(-1.0, 1e300)) = (1.0, 0.0, 1.0, 1.0, 1.0)
+  assert close(pow(1.7, 300.5), 1.777873571806543e69) ∧ close(pow(0.3, 0.7), 0.4305116202499342) ∧ close(pow(1.3, -2.7), 0.49243957607852873)
+  # Too small is 0, as with ×, and just not too small has fewer digits.
+  assert (pow(0.5, 1074.0), pow(0.5, 1076.0), pow(0.5, 1e300), pow(2.0, -1e10)) = (5e-324, 0.0, 0.0, 0.0)
+  assert (pow(2.0, 1023.0), pow(1e-160, 2.0), pow(4.0, 0.5), pow(1e-308, -1.0)) = (8.98846567431158e307, 1e-320, 2.0, 1e308)
+  # Right beside 1, with a large exponent.
+  assert close(pow(1.0000001966617365, 3449675292.3823404), 4.30186712335911e294) ∧ close(pow(0.9999999120663808, 3639387561.276269), 1.0354064474857612e-139)
+
+test "pow of whole numbers"
+  assert (pow(2, 10), pow(3, 0), pow(0, 0), pow(0, 5), pow(7, 1)) = (1024, 1, 1, 0, 7)
+  assert (pow(2, 62), pow(-2, 63), pow(10, 18), pow(-10, 17)) = (4611686018427387904, -9223372036854775808, 1000000000000000000, -100000000000000000)
+  assert (pow(1, 9223372036854775807), pow(-1, 9223372036854775807), pow(-1, 9223372036854775806)) = (1, -1, 1)
+  assert (pow(-9223372036854775808, 1), pow(9223372036854775807, 1), pow(3037000499, 2), pow(-2097152, 3)) = (-9223372036854775808, 9223372036854775807, 9223372030926249001, -9223372036854775808)
+
+test "F64.pi"
+  assert F64.pi = 3.141592653589793 ∧ cos(F64.pi) = -1.0 ∧ map([1.0, 2.0], r ↦ F64.pi × r²) = [3.141592653589793, 12.566370614359172]
+
+# One's own function of the same name counts for what it takes.
+exp(n: I64) → String ← f"10 to the {n}"
+turn ← 2.0 × F64.pi
+
+test "beside names of one's own"
+  assert (exp(3), exp(0.0), turn) = ("10 to the 3", 1.0, 6.283185307179586)
+
+test "handed on"
+  all: Array (F64 → F64) ← [exp, ln, log2, log10, sin, cos, tan, asin, acos, atan]
+  assert map(all, f ↦ round(f(1.0))) = [3, 0, 0, 0, 1, 1, 2, 2, 0, 1] ∧ fold([2.0, 3.0], 2.0, pow) = 64.0
+
+test "there and back"
+  assert all([-700.0, -3.25, 0.001, 42.5, 699.0], x ↦ abs(ln(exp(x)) - x) < 1e-12 ∧ abs(sin(x)² + cos(x)² - 1.0) < 1e-15 ∧ abs(tan(atan(x)) - x) ≤ abs(x) × 1e-12)

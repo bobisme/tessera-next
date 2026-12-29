@@ -77,6 +77,7 @@ type state = {
   mutable declared : declared list; (* what stands at the top of the function *)
   mutable out : Buffer.t;
   cold : Buffer.t; (* the stops, behind everything else *)
+  floats : (string, string) Hashtbl.t; (* the F64 that the bits in a value were made of *)
   mutable loop : string; (* the block that a call of itself in the last place goes to *)
   mutable round : string; (* only for test/made.ml: which call of this function it is *)
 }
@@ -149,8 +150,14 @@ let stop_block s make =
   s.out <- saved;
   block
 
-let float s v = compute s "bitcast.f64 %s" v
-let bits s v = compute s "bitcast.i64 %s" v
+(* An F64 travels as its bits, in an integer register. Cranelift does not see that two bitcasts cancel out, and going there and back takes longer than
+   an addition. So the value that the bits were made of is used again. It was computed right in front of them, so it is there wherever they are. *)
+let float s v = match Hashtbl.find_opt s.floats v with Some x -> x | None -> compute s "bitcast.f64 %s" v
+
+let bits s x =
+  let v = compute s "bitcast.i64 %s" x in
+  Hashtbl.replace s.floats v x;
+  v
 
 let comparison = function
   | IEqual -> Some ("icmp eq", false)
@@ -384,9 +391,9 @@ let rec emit s env ~last e =
   | Finite (e, place) ->
       all [ e ] (fun vs ->
           let value = float s (List.hd vs) in
-          let size = compute s "fabs %s" value in
-          let infinity = compute s "f64const +Inf" in
-          let good = compute s "fcmp lt %s, %s" size infinity in
+          (* 0.0, but no number for an infinite one. *)
+          let nothing = compute s "fsub %s, %s" value value in
+          let good = compute s "fcmp ord %s, %s" nothing nothing in
           let stop = stop_block s (fun () -> ignore (runtime s "stop" [ text_data s (place ^ "the result is too large for an F64") ])) in
           let next = new_block s in
           line s "brif %s, %s, %s" good next stop;
@@ -576,7 +583,7 @@ let func n (f : func) =
   let entry = f.name = Core.entry in
   let number = (if entry then function_number n "export" "tessera_entry" else function_number n "local" f.name) in
   let s =
-    { n; self = f.name; value = -1; block = 0; declared = []; out = Buffer.create 1024; cold = Buffer.create 256; loop = "block1"; round = "" }
+    { n; self = f.name; value = -1; block = 0; declared = []; out = Buffer.create 1024; cold = Buffer.create 256; floats = Hashtbl.create 16; loop = "block1"; round = "" }
   in
   let given = List.map (fun _ -> new_value s) f.params in
   let own = List.map (fun (v, _) -> (v, new_value s)) f.params in

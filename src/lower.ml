@@ -654,7 +654,7 @@ and lower_here env e : C.exp =
   | Global (id, types) ->
       let kinds, result = match type_of e with Fun (params, result) -> (List.map (kind_of s) params, kind_of s result) | _ -> assert false in
       let types = List.map (concrete env.vars) types in
-      if (Hashtbl.find s.program.functions id).requires = [] then as_value s (func s id types) kinds result
+      if (Hashtbl.find s.program.functions id).requires = [] && not (stops_at_caller id) then as_value s (func s id types) kinds result
       else
         (* Who calls it later cannot be blamed: it is the place where it is handed on that the message names. *)
         let name = Printf.sprintf "%s, handed on, %s" (named id types) (place s e.pos) in
@@ -980,6 +980,13 @@ and primitive s pos id types arguments =
   | "F64.from", [ n ], _ -> C.Op (C.FromInt, [ n ])
   | "F64.whole", [ x ], _ -> C.Op (C.ToInt, [ x ])
   | "F64.root", [ x ], _ -> C.Op (C.FRoot, [ x ])
+  (* An F64 is kept as its bits. *)
+  | ("F64.bits" | "F64.ofBits"), [ x ], _ -> x
+  (* The library gives an infinite one if the result is too large, so that the stop names the line of the caller. *)
+  | "F64.exp", _, _ -> C.Finite (library s "F64.exponential" [] arguments, place s pos)
+  | "F64.pow", _, _ -> C.Finite (library s "F64.power" [] arguments, place s pos)
+  | "I64.pow", [ a; n ], _ ->
+      C.If (library s "I64.powerFits" [] arguments, library s "I64.power" [] arguments, C.StopNumbers (place s pos, a, " to the power of ", n, " does not fit into 64 bits"))
   | "String.byteAt", [ text; i ], _ ->
       let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; C.Length text ])) in
       C.If (inside, C.Byte (text, i), C.Stop "a text ends before this place")

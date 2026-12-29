@@ -122,6 +122,9 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       | Use { path = [ "self" ]; pos; _ } -> error pos "say which file, as in 'use self.report'"
       | Use { path = [ "std"; m ]; names; pos; _ } when List.mem m modules -> use m names pos
       | Use { path = [ "std" ]; pos; _ } -> error pos "say which module, as in 'use std.fs'"
+      | Use { path = [ "std"; "math" ]; pos; _ } ->
+          Not_in_tessera.form "what is said about std.math";
+          error pos "there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi"
       | Use { path = "std" :: rest; pos; _ } -> error pos "there is no module std.%s, or it is not built yet" (String.concat "." rest)
       | Use { path; pos; _ } -> error pos "'use %s' is not built yet, only modules of std and files of your own, such as self.report" (String.concat "." path)
       | _ -> ())

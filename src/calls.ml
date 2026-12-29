@@ -195,14 +195,24 @@ let member_value env want pos typ name =
       let ty = Fun (params, result) in
       expect pos want ty;
       { T.e = global; ty; pos }
-  | None -> as_value env want pos (member env pos (named_type pos typ name) name)
+  | None -> (
+      let f = member env pos (named_type pos typ name) name in
+      match f.id with
+      | "F64.pi" ->
+          Not_in_tessera.form "F64.pi";
+          expect pos want f.result;
+          { T.e = T.Call ({ T.e = T.Global (f.id, []); ty = Fun ([], f.result); pos }, []); ty = f.result; pos }
+      | _ -> as_value env want pos f)
 
 let member_call env want pos typ name arguments =
   match from_json env pos typ name with
   | Some ((_, _, result) as opened) ->
       let early = hint want result in
       apply_opened env want pos (Hashtbl.find env.world.library.functions ("Json." ^ name)) opened early arguments
-  | None -> apply env want pos (member env pos (named_type pos typ name) name) arguments
+  | None ->
+      let f = member env pos (named_type pos typ name) name in
+      if f.id = "F64.pi" then error pos "F64.pi is a number, not a function; write it without ()";
+      apply env want pos f arguments
 
 (* ---- which function is meant ---- *)
 
@@ -289,6 +299,10 @@ let own_or_library env want (e : expr) name f first others =
           (* What is wrong inside of the argument says more than that it does not fit as a whole. *)
           | Error other -> raise_again (if at = first.pos then other else mistake)))
 
+let no_log pos =
+  Not_in_tessera.form "what is said about log(x)";
+  error pos "there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)"
+
 let unknown_function env pos name first =
   (match look first with
   | Con (key, _) when Hashtbl.mem env.world.below (below_id key name) && not (List.mem key (types_with_own env name)) -> error pos "%s" (no_pub key name)
@@ -300,6 +314,7 @@ let unknown_function env pos name first =
   | [] when List.mem name modules && not (Hashtbl.mem env.world.used name) ->
       error pos "there is no function %s; for the module write 'use std.%s' at the top" name name
   | [] when name = "return" -> error pos "%s" Parser.no_return
+  | [] when name = "log" -> no_log pos
   | [] when Hashtbl.mem Parser.ok_ifs pos -> error pos "there is no function okIf; on a line of its own write %s" (Hashtbl.find Parser.ok_ifs pos)
   | [] -> error pos "there is no function %s%s" name (instead (elsewhere env.world "value" name))
   | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)
@@ -347,6 +362,10 @@ let value env want e name =
           | Some f -> as_value env want e.pos f
           | None ->
               if name = "return" then error e.pos "%s" Parser.no_return
+              else if name = "log" && types_with_own env name = [] then no_log e.pos
+              else if name = "pi" && types_with_own env name = [] then (
+                Not_in_tessera.form "what is said about pi";
+                error e.pos "there is no value pi; write F64.pi")
               else if types_with env name = [] && types_with_own env name = [] then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
               else unknown_function env e.pos name first))
 

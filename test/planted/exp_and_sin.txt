@@ -1,0 +1,94 @@
+== exp gives an infinite number
+src/lower.ml
+--   | "F64.exp", _, _ -> C.Finite (library s "F64.exponential" [] arguments, place s pos)
+++   | "F64.exp", _, _ -> library s "F64.exponential" [] arguments
+
+== a number that is too large for exp fits
+lib/prelude.tes
+--   if x > 709.782712893384 then F64.infinite()
+++   if x > 709.79 then F64.infinite()
+
+== exp loses the digits of 1.0 + high
+lib/prelude.tes
+--     F64.scaled(one + (((1.0 - one) + high) + (r × c ÷ (2.0 - c) - low)), n)
+++     F64.scaled(one + (r × c ÷ (2.0 - c) - low), n)
+
+== the smallest numbers are rounded twice or lost
+lib/prelude.tes
+--   else if n < -1000 then x × F64.powerOfTwo(n + 200) × F64.powerOfTwo(-200)
+++   else if n < -1000 then x × F64.powerOfTwo(max(n, -1022))
+
+== a turn is counted wrong for cos
+lib/prelude.tes
+--     turn ← I64.bitAnd(n + what, 3)
+++     turn ← I64.bitAnd(n - what, 3)
+
+== near a multiple of π÷2 the digits of π end too early
+lib/prelude.tes
+--     if abs(y) > abs(x) × 1.52587890625e-05 then
+++     if abs(y) > abs(x) × 1.52587890625e-15 then
+
+== a large angle gets the wrong digits of 2÷π
+lib/prelude.tes
+--     places ← Array.columnsOfProduct(digits, F64.twoOverPi(), q + 2, 7, 0, [0, 0, 0, 0, 0, 0, 0, 0])
+++     places ← Array.columnsOfProduct(digits, F64.twoOverPi(), max(q + 1, 0), 7, 0, [0, 0, 0, 0, 0, 0, 0, 0])
+
+== what a large angle loses is forgotten
+lib/prelude.tes
+--     rest ← F64.lostBySum(part, 1, -near)
+++     rest ← 0.0 × F64.lostBySum(part, 1, -near)
+
+== atan2 takes x for y
+lib/prelude.tes
+--   if y < 0.0 then -F64.angle(-y, x) else F64.angle(abs(y), x)
+++   if y < 0.0 then -F64.angle(-y, x) else F64.angle(abs(x), y)
+
+== to the left and -0.0 is -π
+lib/prelude.tes
+--   if y = 0.0 then (if x < 0.0 then 3.141592653589793 else 0.0)
+++   if y = 0.0 then (if x < 0.0 then -3.141592653589793 else 0.0)
+
+== an odd power of a number below zero is above it
+lib/prelude.tes
+--   else if x < 0.0 ∧ F64.isOdd(y) then -F64.positivePower(-x, y)
+++   else if x < 0.0 ∧ F64.isOdd(y) then F64.positivePower(-x, y)
+
+== pow right beside 1 with one product, as in e_pow.c
+lib/prelude.tes
+--       tHigh ← F64.upper(t)
+++       tHigh ← t
+
+== 2⁶³ fits as a power of whole numbers
+lib/prelude.tes
+--   if n = 0 then ¬(isAbove ∧ total = -9223372036854775808)
+++   if n = 0 then true
+
+== log2 has the numbers of log10
+lib/prelude.tes
+--     if base = 2 then
+++     if base = 10 then
+
+== a float is taken from the bits of another value
+src/clif.ml
+--   Hashtbl.replace s.floats v x;
+++   Hashtbl.replace s.floats (Printf.sprintf "v%d" (s.value + 1)) x;
+
+== an infinite result counts as a number
+src/clif.ml
+--           let nothing = compute s "fsub %s, %s" value value in
+++           let nothing = compute s "fadd %s, %s" value value in
+
+== what is handed on is not named by its line
+src/typed.ml
+-- let stops_at_caller = function "I64.quotient" | "I64.remainder" | "F64.exp" -> true | _ -> false
+++ let stops_at_caller = function "I64.quotient" | "I64.remainder" -> true | _ -> false
+
+== every exponent that is written out counts as whole
+src/proven.ml
+--   | "F64.isWhole", [ { node = Real x; _ } ] -> truth t (Float.is_integer x)
+++   | "F64.isWhole", [ { node = Real _; _ } ] -> truth t true
+
+== 0.0 ≤ x says that x is not 0.0
+src/proven.ml
+--          | Op ("=", [ a; b ]) -> float_follows facts ~strict:true a b || float_follows facts ~strict:true b a
+++          | Op ("=", [ a; b ]) -> float_follows facts ~strict:false a b || float_follows facts ~strict:false b a

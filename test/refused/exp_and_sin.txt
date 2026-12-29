@@ -1,0 +1,48 @@
+== log says nothing about its base
+f(x: F64) → F64 ← log(x)
+-- 1:19: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
+
+== nor where it is handed on
+f(xs: Array F64) → Array F64 ← map(xs, log)
+-- 1:40: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
+
+== there is no module for them
+use std.math
+f(x: F64) → F64 ← sin(x)
+-- 1:1: there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
+
+== nor without the use
+f(x: F64) → F64 ← math.sin(x)
+-- 1:19: there is no module math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
+
+== the sine of a whole number
+f(n: I64) → F64 ← sin(n)
+-- 1:19: there is no sin for I64, only for F64
+
+== an exponent of another type
+f(x: F64, n: I64) → F64 ← pow(x, n)
+-- 1:34: expected F64, got I64; write F64.from(...)
+
+== F64.pi is no function
+f() → F64 ← F64.pi()
+-- 1:13: F64.pi is a number, not a function; write it without ()
+
+== the logarithm of 0
+a ← ln(0.0)
+-- 1:5: ln requires 0.0 < x
+
+== a sine above 1
+a ← acos(1.5)
+-- 1:5: acos requires -1.0 ≤ x ≤ 1.0
+
+== 0 has no negative power
+a ← pow(0.0, -1.0)
+-- 1:5: pow requires x ≠ 0.0 ∨ 0.0 ≤ y
+
+== a whole number has no negative power
+a ← pow(2, -1)
+-- 1:5: pow requires 0 ≤ n, but n = -1
+
+== pi alone
+turn(n: F64) → F64 ← 2.0 × pi × n
+-- 1:28: there is no value pi; write F64.pi

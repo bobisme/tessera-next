@@ -209,6 +209,33 @@ pub I64.abs(n: I64) → I64 ← if n < 0 then -n else n
 # Also for -0.0, which is not above 0.0 either and becomes 0.0.
 pub F64.abs(x: F64) → F64 ← if x > 0.0 then x else 0.0 - x
 
+## aⁿ, exact. Stops if the result does not fit into 64 bits. pow(0, 0) is 1.
+pub I64.pow(a: I64, n: I64) → I64
+  requires 0 ≤ n
+  ← ?
+# pow(2, 10) ⇒ 1024
+
+# What the compiler puts there: it stops with the line of the caller if the result does not fit. Both count below zero, since there is one more
+# number there.
+I64.powerFits(a: I64, n: I64) → Bool ←
+  if n < 2 ∨ -1 ≤ a ≤ 1 then true
+  else if n > 63 then false
+  else
+    base ← if a < 0 then a else -a
+    # -2⁶³ fits only as it is.
+    if base = -9223372036854775808 then false
+    else I64.powerFitsFrom(-base, quotient(-9223372036854775808, -base), n, -1, a > 0 ∨ remainder(n, 2) = 0)
+
+I64.powerFitsFrom(base: I64, least: I64, n: I64, total: I64, isAbove: Bool) → Bool ←
+  if n = 0 then ¬(isAbove ∧ total = -9223372036854775808)
+  else total ≥ least ∧ I64.powerFitsFrom(base, least, n - 1, total × base, isAbove)
+
+I64.power(a: I64, n: I64) → I64 ←
+  if -1 ≤ a ≤ 1 then (if n = 0 then 1 else if a = -1 ∧ remainder(n, 2) = 0 then 1 else a)
+  else I64.powerFrom(a, n, 1)
+
+I64.powerFrom(a: I64, n: I64, total: I64) → I64 ← if n = 0 then total else I64.powerFrom(a, n - 1, total × a)
+
 ## Never below 0.
 pub I64.gcd(a: I64, b: I64) → I64 ← abs(I64.lastDivisor(a, b))
 # gcd(12, -18) ⇒ 6
@@ -243,6 +270,406 @@ I64.parseDigits(text: String, end: I64, negative: Bool, i: I64, total: I64) → 
     if digit < 0 ∨ digit > 9 then Err(NotANumber)
     else if total < -922337203685477580 ∨ (total = -922337203685477580 ∧ digit = 9) then Err(TooLarge)
     else I64.parseDigits(text, end, negative, i + 1, total × 10 - digit)
+
+# ---------------------------------------------------------------- exp, ln, sin and the like
+
+# Written with + - × ÷ and sqrt alone, which IEEE 754 fixes to the last bit. So a program gives the same everywhere, which the C library of a system
+# does not promise. The method and its numbers are those of FreeBSD's msun (e_exp.c, e_log.c, k_log.h, e_log2.c, e_log10.c, e_pow.c, k_sin.c, k_cos.c,
+# k_tan.c, e_rem_pio2.c, s_atan.c, e_asin.c, e_acos.c, e_atan2.c), changed here. They are explained there. Their notice, which has to stay:
+#   Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. (e_exp.c, e_pow.c and k_tan.c: Copyright (C) 2004)
+#   Developed at SunSoft, a Sun Microsystems, Inc. business. (s_atan.c: at SunPro; not in those of 2004)
+#   Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.
+# The error is less than one unit in the last place, and at most 1.27 for atan2: notes/math.md.
+
+F64.bits(x: F64) → I64 ← ?
+F64.ofBits(bits: I64) → F64 ← ?
+
+F64.infinite() → F64 ← F64.ofBits(9218868437227405312)
+
+# The upper half of the bits: products of two such numbers are exact.
+F64.upper(x: F64) → F64 ← F64.ofBits(I64.bitAnd(F64.bits(x), -4294967296))
+
+# 0 to 2046 for a number that is not below zero: 1023 for 1.0 to 2.0.
+F64.exponent(x: F64) → I64 ← I64.shiftRight(F64.bits(x), 52)
+
+F64.powerOfTwo(n: I64) → F64 ← F64.ofBits((n + 1023) × 4503599627370496)
+
+# x × 2ⁿ for an x from 0.5 to 2.0 and a result that fits. Rounded once, also where the result has fewer digits.
+F64.scaled(x: F64, n: I64) → F64 ←
+  if n > 1000 then x × F64.powerOfTwo(n - 1000) × F64.powerOfTwo(1000)
+  else if n < -1000 then x × F64.powerOfTwo(n + 200) × F64.powerOfTwo(-200)
+  else x × F64.powerOfTwo(n)
+
+pub F64.pi() → F64 ← 3.141592653589793
+
+## eˣ. Stops if the result is too large.
+pub F64.exp(x: F64) → F64 ← ?
+# exp(1.0) ⇒ 2.718281828459045
+
+# What the compiler puts there: it stops with the line of the caller if this is infinite.
+F64.exponential(x: F64) → F64 ←
+  if x > 709.782712893384 then F64.infinite()
+  else if x < -745.1332191019411 then 0.0
+  else
+    n ← F64.whole(1.4426950408889634 × x + (if x < 0.0 then -0.5 else 0.5))
+    k ← F64.from(n)
+    high ← x - k × 6.93147180369123816490e-01
+    low ← k × 1.90821492927058770002e-10
+    r ← high - low
+    z ← r × r
+    c ← r - z × (1.66666666666666019037e-01 + z × (-2.77777777770155933842e-03 + z × (6.61375632143793436117e-05
+      + z × (-1.65339022054652515390e-06 + z × 4.13813679705723846039e-08))))
+    # With what 1.0 + high loses, which e_exp.c does not have: exp(1.0) is 2.718281828459045 then, and not one unit above it.
+    one ← 1.0 + high
+    F64.scaled(one + (((1.0 - one) + high) + (r × c ÷ (2.0 - c) - low)), n)
+
+## To the base e; also log2 and log10.
+pub F64.ln(x: F64) → F64
+  requires 0.0 < x
+  ← F64.logarithm(x, 0)
+# ln(10.0) ⇒ 2.302585092994046
+
+pub F64.log2(x: F64) → F64
+  requires 0.0 < x
+  ← F64.logarithm(x, 2)
+# log2(8.0) ⇒ 3.0
+
+pub F64.log10(x: F64) → F64
+  requires 0.0 < x
+  ← F64.logarithm(x, 10)
+# log10(1000.0) ⇒ 3.0
+
+# base: 0 for e, 2 or 10.
+F64.logarithm(x: F64, base: I64) → F64 ←
+  isSmall ← x < 2.2250738585072014e-308
+  # x is 2ᵏ × (1 + f), and 1 + f lies around 1, from √½ to √2.
+  bits ← F64.bits(if isSmall then x × 18014398509481984.0 else x) + 2638149301829632
+  k ← F64.from(I64.shiftRight(bits, 52) - (if isSmall then 1077 else 1023))
+  f ← F64.ofBits(I64.bitAnd(bits, 4503599627370495) + 4604544269498187776) - 1.0
+  half ← 0.5 × f × f
+  s ← f ÷ (2.0 + f)
+  z ← s × s
+  w ← z × z
+  r ← z × (6.666666666666735130e-01 + w × (2.857142874366239149e-01 + w × (1.818357216161805012e-01 + w × 1.479819860511658591e-01)))
+    + w × (3.999999999940941908e-01 + w × (2.222219843214978396e-01 + w × 1.531383769920937332e-01))
+  if base = 0 then s × (half + r) + k × 1.90821492927058770002e-10 - half + f + k × 6.93147180369123816490e-01
+  else
+    high ← F64.upper(f - half)
+    low ← f - high - half + s × (half + r)
+    if base = 2 then
+      F64.sumOfThree(k, high × 1.44269504072144627571e+00, (low + high) × 1.67517131648865118353e-10 + low × 1.44269504072144627571e+00)
+    else
+      F64.sumOfThree(k × 3.01029995663611771306e-01, high × 4.34294481878168880939e-01,
+        k × 3.69423907715893078616e-13 + (low + high) × 2.50829467116452752298e-11 + low × 4.34294481878168880939e-01)
+
+# With what a + b loses. Of these c is the smallest.
+F64.sumOfThree(a: F64, b: F64, c: F64) → F64 ←
+  all ← a + b
+  c + ((a - all) + b) + all
+
+# Every F64 from 2⁵³ on is a whole number.
+F64.isWhole(x: F64) → Bool ← ¬(-9007199254740992.0 < x < 9007199254740992.0) ∨ F64.from(F64.whole(x)) = x
+F64.isOdd(x: F64) → Bool ← -9007199254740992.0 < x < 9007199254740992.0 ∧ F64.isWhole(x) ∧ I64.bitAnd(F64.whole(x), 1) = 1
+
+## xʸ. Stops if the result is too large. pow(x, 0.0) is 1.0 for every x.
+pub F64.pow(x: F64, y: F64) → F64
+  requires 0.0 ≤ x ∨ F64.isWhole(y)
+  requires x ≠ 0.0 ∨ 0.0 ≤ y
+  ← ?
+# pow(2.0, 0.5) ⇒ 1.4142135623730951
+
+# What the compiler puts there, as for exp.
+F64.power(x: F64, y: F64) → F64 ←
+  if y = 0.0 ∨ x = 1.0 then 1.0
+  else if y = 1.0 then x
+  else if x = 0.0 then (if F64.isOdd(y) then x else 0.0)
+  else if y = 2.0 then (if abs(x) > 1.3407807929942596e154 then F64.infinite() else x × x)
+  else if y = 0.5 then F64.root(x)
+  else if y = -1.0 then (if abs(x) < 5.56268464626801e-309 then F64.infinite() else 1.0 ÷ x)
+  else if x < 0.0 ∧ F64.isOdd(y) then -F64.positivePower(-x, y)
+  else F64.positivePower(abs(x), y)
+
+F64.positivePower(x: F64, y: F64) → F64 ←
+  if x = 1.0 then 1.0
+  else if abs(y) > 2147483648.0 then
+    # Too large or 0, unless x is right beside 1. There ln(x) is x - x²÷2 + x³÷3 - x⁴÷4.
+    if ¬(0.99999904632568359375 ≤ x < 1.00000095367431640625) ∨ abs(y) > 18446744073709551616.0 then
+      if (x < 1.0) = (y < 0.0) then F64.infinite() else 0.0
+    else
+      t ← x - 1.0
+      w ← t × t × (0.5 - t × (0.3333333333333333 - t × 0.25))
+      # Two products instead of the one in e_pow.c, which is not exact: with it the result was wrong by up to 500 units.
+      tHigh ← F64.upper(t)
+      u ← 1.44269502162933349609e+00 × tHigh
+      v ← 1.44269502162933349609e+00 × (t - tHigh) + t × 1.92596299112661746887e-08 - w × 1.44269504088896338700e+00
+      high ← F64.upper(u + v)
+      F64.twoTo(high, v - (high - u), y)
+  else
+    isSmall ← x < 2.2250738585072014e-308
+    bits ← F64.bits(if isSmall then x × 18014398509481984.0 else x)
+    part ← I64.bitAnd(bits, 4503599627370495)
+    # x is 2ⁿ × a, and a lies around 1 or around 1.5.
+    isAbove ← part ≥ 3296859846082560
+    isMiddle ← ¬isAbove ∧ part ≥ 1012164877877248
+    n ← I64.shiftRight(bits, 52) - (if isSmall then 1077 else 1023) + (if isAbove then 1 else 0)
+    a ← F64.ofBits(part + (if isAbove then 4602678819172646912 else 4607182418800017408))
+    middle ← if isMiddle then 1.5 else 1.0
+    # The logarithm in two parts, high and low.
+    u ← a - middle
+    v ← 1.0 ÷ (a + middle)
+    s ← u × v
+    sHigh ← F64.upper(s)
+    tHigh ← F64.upper(a + middle)
+    tLow ← a - (tHigh - middle)
+    sLow ← v × ((u - sHigh × tHigh) - sHigh × tLow)
+    z ← s × s
+    r ← z × z × (5.99999999999994648725e-01 + z × (4.28571428578550184252e-01 + z × (3.33333329818377432918e-01
+      + z × (2.72728123808534006489e-01 + z × (2.30660745775561754067e-01 + z × 2.06975017800338417784e-01)))))
+      + sLow × (sHigh + s)
+    squared ← sHigh × sHigh
+    three ← F64.upper(3.0 + squared + r)
+    rest ← r - ((three - 3.0) - squared)
+    p ← sHigh × three
+    q ← sLow × three + rest × s
+    pHigh ← F64.upper(p + q)
+    pLow ← q - (pHigh - p)
+    zHigh ← 9.61796700954437255859e-01 × pHigh
+    zLow ← -7.02846165095275826516e-09 × pHigh + pLow × 9.61796693925975554329e-01 + (if isMiddle then 1.35003920212974897128e-08 else 0.0)
+    start ← if isMiddle then 5.84962487220764160156e-01 else 0.0
+    whole ← F64.from(n)
+    high ← F64.upper(((zHigh + zLow) + start) + whole)
+    F64.twoTo(high, zLow - (((high - whole) - start) - zHigh), y)
+
+# 2 to the power of (high + low) × y.
+F64.twoTo(high: F64, low: F64, y: F64) → F64 ←
+  yHigh ← F64.upper(y)
+  l ← (y - yHigh) × high + y × low
+  h ← yHigh × high
+  z ← l + h
+  if z > 1024.0 ∨ (z = 1024.0 ∧ l + 8.0085662595372944372e-17 > z - h) then F64.infinite()
+  else if z < -1075.0 ∨ (z = -1075.0 ∧ l ≤ z - h) then 0.0
+  else
+    n ← F64.whole(z + (if z < 0.0 then -0.5 else 0.5))
+    top ← h - F64.from(n)
+    t ← F64.upper(l + top)
+    u ← t × 6.93147182464599609375e-01
+    v ← (l - (t - top)) × 6.93147180559945286227e-01 + t × -1.90465429995776804525e-09
+    e ← u + v
+    w ← v - (e - u)
+    s ← e × e
+    c ← e - s × (1.66666666666666019037e-01 + s × (-2.77777777770155933842e-03 + s × (6.61375632143793436117e-05
+      + s × (-1.65339022054652515390e-06 + s × 4.13813679705723846039e-08))))
+    one ← 1.0 + e
+    F64.scaled(one + (((1.0 - one) + e) - (e × c ÷ (c - 2.0) - (w + e × w))), n)
+
+## An angle is a number of radians: sin(F64.pi ÷ 2.0) ⇒ 1.0.
+pub F64.sin(x: F64) → F64 ← F64.wave(x, 0)
+pub F64.cos(x: F64) → F64 ← F64.wave(x, 1)
+pub F64.tan(x: F64) → F64 ← F64.wave(x, 4)
+
+# what: 0 for sin, 1 for cos, 4 for tan. x is n quarters of a turn, y and the small rest of y.
+F64.wave(x: F64, what: I64) → F64 ←
+  if -0.7853981633974483 ≤ x ≤ 0.7853981633974483 then F64.quarter(what, 0, x, 0.0)
+  else if ¬(-1647099.0 < x < 1647099.0) then F64.farWave(x, what)
+  else
+    n ← F64.whole(x × 6.36619772367581382433e-01 + (if x < 0.0 then -0.5 else 0.5))
+    k ← F64.from(n)
+    r ← x - k × 1.57079632673412561417e+00
+    w ← k × 6.07710050650619224932e-11
+    y ← r - w
+    if abs(y) > abs(x) × 1.52587890625e-05 then F64.quarter(what, n, y, (r - y) - w)
+    else
+      # Many digits were lost, so more of π is needed.
+      near ← k × 6.07710050630396597660e-11
+      s ← r - near
+      v ← k × 2.02226624879595063154e-21 - ((r - s) - near)
+      z ← s - v
+      if abs(z) > abs(x) × 1.7763568394002505e-15 then F64.quarter(what, n, z, (s - z) - v)
+      else
+        nearer ← k × 2.02226624871116645580e-21
+        t ← s - nearer
+        u ← k × 8.47842766036889956997e-32 - ((s - t) - nearer)
+        last ← t - u
+        F64.quarter(what, n, last, (t - last) - u)
+
+F64.quarter(what: I64, n: I64, x: F64, rest: F64) → F64 ←
+  if what = 4 then F64.nearTan(x, rest, I64.bitAnd(n, 1) = 1)
+  else
+    turn ← I64.bitAnd(n + what, 3)
+    value ← if I64.bitAnd(turn, 1) = 0 then F64.nearSin(x, rest) else F64.nearCos(x, rest)
+    if turn < 2 then value else -value
+
+# These three are for x + rest between -π÷4 and π÷4.
+F64.nearSin(x: F64, rest: F64) → F64 ←
+  z ← x × x
+  r ← 8.33333333332248946124e-03 + z × (-1.98412698298579493134e-04 + z × 2.75573137070700676789e-06)
+    + z × (z × z) × (-2.50507602534068634195e-08 + z × 1.58969099521155010221e-10)
+  v ← z × x
+  x - ((z × (0.5 × rest - v × r) - rest) - v × -1.66666666666666324348e-01)
+
+F64.nearCos(x: F64, rest: F64) → F64 ←
+  z ← x × x
+  w ← z × z
+  r ← z × (4.16666666666666019037e-02 + z × (-1.38888888888741095749e-03 + z × 2.48015872894767294178e-05))
+    + w × w × (-2.75573143513906633035e-07 + z × (2.08757232129817482790e-09 + z × -1.13596475577881948265e-11))
+  half ← 0.5 × z
+  one ← 1.0 - half
+  one + (((1.0 - one) - half) + (z × r - x × rest))
+
+# isOdd: -1÷tan instead.
+F64.nearTan(x: F64, rest: F64, isOdd: Bool) → F64 ←
+  if x < 0.0 then -F64.nearTan(-x, -rest, isOdd)
+  else
+    isBig ← x ≥ 0.6743354797363281
+    a ← if isBig then (7.85398163397448278999e-01 - x) + (3.06161699786838301793e-17 - rest) else x
+    b ← if isBig then 0.0 else rest
+    z ← a × a
+    w ← z × z
+    odd ← 1.33333333333201242699e-01 + w × (2.18694882948595424599e-02 + w × (3.59207910759131235356e-03 + w × (5.88041240820264096874e-04
+      + w × (7.81794442939557092300e-05 + w × -1.85586374855275456654e-05))))
+    even ← z × (5.39682539762260521377e-02 + w × (8.86323982359930005737e-03 + w × (1.45620945432529025516e-03 + w × (2.46463134818469906812e-04
+      + w × (7.14072491382608190305e-05 + w × 2.59073051863633712884e-05)))))
+    s ← z × a
+    r ← b + z × (s × (odd + even) + b) + s × 3.33333333333334091986e-01
+    value ← a + r
+    if isBig then
+      sign ← if isOdd then -1.0 else 1.0
+      sign - 2.0 × (a + (r - value × value ÷ (value + sign)))
+    else if ¬isOdd then value
+    else
+      high ← F64.upper(value)
+      low ← r - (high - a)
+      t ← -1.0 ÷ value
+      top ← F64.upper(t)
+      top + t × (1.0 + top × high + top × low)
+
+# For a large x. As a whole number times 2ᵉ it is multiplied with as many digits of 2÷π as count, 24 bits each: what stands in front
+# of them would add whole turns, and what stands behind them is too small.
+F64.farWave(x: F64, what: I64) → F64 ←
+  if x < 0.0 then (if what = 1 then F64.farWave(-x, what) else -F64.farWave(-x, what))
+  else
+    e ← F64.exponent(x) - 1075
+    q ← floorDiv(e, 24)
+    whole ← I64.bitAnd(F64.bits(x), 4503599627370495) + 4503599627370496
+    # Four digits of 24 bits, for whole × 2 to the power of e modulo 24.
+    shift ← I64.powerOfTwo(modulo(e, 24))
+    a ← I64.bitAnd(whole, 16777215) × shift
+    b ← I64.bitAnd(I64.shiftRight(whole, 24), 16777215) × shift + I64.shiftRight(a, 24)
+    c ← I64.shiftRight(whole, 48) × shift + I64.shiftRight(b, 24)
+    digits ← [I64.bitAnd(a, 16777215), I64.bitAnd(b, 16777215), I64.bitAnd(c, 16777215), I64.shiftRight(c, 24)]
+    places ← Array.columnsOfProduct(digits, F64.twoOverPi(), q + 2, 7, 0, [0, 0, 0, 0, 0, 0, 0, 0])
+    # places[0] are whole quarters, the others a part of one. From a half on, the next quarter is nearer.
+    isAbove ← places[1] ≥ 8388608
+    part ← if isAbove then map(places, d ↦ 16777215 - d) else places
+    near ← F64.sumOfPlaces(part, 7, 0.0)
+    rest ← F64.lostBySum(part, 1, -near)
+    # Times π÷2, with what the product loses.
+    y ← near × 1.5707963267948966
+    top ← F64.upper(near)
+    left ← near - top
+    lost ← ((top × 1.570796012878418 - y) + top × 3.13916478589249e-07 + left × 1.570796012878418) + left × 3.13916478589249e-07
+      + near × 6.123233995736766e-17 + rest × 1.5707963267948966
+    n ← places[0] + (if isAbove then 1 else 0)
+    if isAbove then F64.quarter(what, n, -y, -lost) else F64.quarter(what, n, y, lost)
+
+I64.powerOfTwo(n: I64) → I64 ← F64.whole(F64.powerOfTwo(n))
+
+# The digits i to 0 of the product. table[first] belongs to the whole quarters.
+Array.columnsOfProduct(digits: Array I64, table: Array I64, first: I64, i: I64, carry: I64, out: Array I64) → Array I64 ←
+  if i < 0 then out
+  else
+    at ← first + i
+    all ← carry + digits[0] × table[at] + digits[1] × table[at + 1] + digits[2] × table[at + 2] + digits[3] × table[at + 3]
+    Array.columnsOfProduct(digits, table, first, i - 1, I64.shiftRight(all, 24), Array.put(out, i, I64.bitAnd(all, 16777215)))
+
+# The smallest first.
+F64.sumOfPlaces(places: Array I64, i: I64, total: F64) → F64 ←
+  if i = 0 then total else F64.sumOfPlaces(places, i - 1, total + F64.from(places[i]) × F64.powerOfTwo(-24 × i))
+
+# The largest first, beginning with the sum below zero: what it has lost is left.
+F64.lostBySum(places: Array I64, i: I64, total: F64) → F64 ←
+  if i = length(places) then total else F64.lostBySum(places, i + 1, total + F64.from(places[i]) × F64.powerOfTwo(-24 × i))
+
+# 2÷π, 24 bits in each number. In front stand three zeros, for an x that is not so large.
+F64.twoOverPi() → Array I64 ← [
+    0, 0, 0, 10680707, 7228996, 1387004, 2578385, 16069853, 12639074, 9804092, 4427841, 16666979, 11263675, 12935607, 2387514, 4345298, 14681673,
+    3074569, 13734428, 16653803, 1880361, 10960616, 8533493, 3062596, 8710556, 7349940, 6258241, 3772886, 3769171, 3798172, 8675211, 12450088,
+    3874808, 9961438, 366607, 15675153, 9132554, 7151469, 3571407, 2607881, 12013382, 4155038, 6285869, 7677882, 13102053, 15825725, 473591, 9065106,
+    15363067, 6271263, 9264392, 5636912, 4652155
+  ]
+
+## The angle whose sine is x: from -π÷2 to π÷2.
+pub F64.asin(x: F64) → F64
+  requires -1.0 ≤ x ≤ 1.0
+  ← if x < 0.0 then -F64.asinOf(-x) else F64.asinOf(x)
+
+F64.asinOf(x: F64) → F64 ←
+  if x < 0.5 then x + x × F64.arcRatio(x × x)
+  else
+    z ← (1.0 - x) × 0.5
+    s ← F64.root(z)
+    r ← F64.arcRatio(z)
+    if x > 0.975 then 1.5707963267948966 - (2.0 × (s + s × r) - 6.12323399573676603587e-17)
+    else
+      f ← F64.upper(s)
+      c ← (z - f × f) ÷ (s + f)
+      0.7853981633974483 - (2.0 × s × r - (6.12323399573676603587e-17 - 2.0 × c) - (0.7853981633974483 - 2.0 × f))
+
+F64.arcRatio(z: F64) → F64 ←
+  p ← z × (1.66666666666666657415e-01 + z × (-3.25565818622400915405e-01 + z × (2.01212532134862925881e-01 + z × (-4.00555345006794114027e-02
+    + z × (7.91534994289814532176e-04 + z × 3.47933107596021167570e-05)))))
+  q ← 1.0 + z × (-2.40339491173441421878e+00 + z × (2.02094576023350569471e+00 + z × (-6.88283971605453293030e-01 + z × 7.70381505559019352791e-02)))
+  p ÷ q
+
+## The angle whose cosine is x: from 0 to π.
+pub F64.acos(x: F64) → F64
+  requires -1.0 ≤ x ≤ 1.0
+  ← if abs(x) < 0.5 then 1.5707963267948966 - (x - (6.12323399573676603587e-17 - x × F64.arcRatio(x × x)))
+  else if x < 0.0 then
+    z ← (1.0 + x) × 0.5
+    s ← F64.root(z)
+    2.0 × (1.5707963267948966 - (s + (F64.arcRatio(z) × s - 6.12323399573676603587e-17)))
+  else if x = 1.0 then 0.0
+  else
+    z ← (1.0 - x) × 0.5
+    s ← F64.root(z)
+    f ← F64.upper(s)
+    c ← (z - f × f) ÷ (s + f)
+    2.0 × (f + (F64.arcRatio(z) × s + c))
+
+## The angle whose tangent is x: from -π÷2 to π÷2. For the angle of a point take atan2(y, x).
+pub F64.atan(x: F64) → F64 ← if x < 0.0 then -F64.atanOf(-x) else F64.atanOf(x)
+
+F64.atanOf(x: F64) → F64 ←
+  if x < 0.4375 then F64.nearAtan(x, 0.0, 0.0)
+  else if x < 0.6875 then F64.nearAtan((2.0 × x - 1.0) ÷ (2.0 + x), 4.63647609000806093515e-01, 2.26987774529616870924e-17)
+  else if x < 1.1875 then F64.nearAtan((x - 1.0) ÷ (x + 1.0), 7.85398163397448278999e-01, 3.06161699786838301793e-17)
+  else if x < 2.4375 then F64.nearAtan((x - 1.5) ÷ (1.0 + 1.5 × x), 9.82793723247329054082e-01, 1.39033110312309984516e-17)
+  else F64.nearAtan(-1.0 ÷ x, 1.57079632679489655800e+00, 6.12323399573676603587e-17)
+
+# Added to an angle that is known, in two parts.
+F64.nearAtan(x: F64, high: F64, low: F64) → F64 ←
+  z ← x × x
+  w ← z × z
+  odd ← z × (3.33333333333329318027e-01 + w × (1.42857142725034663711e-01 + w × (9.09088713343650656196e-02 + w × (6.66107313738753120669e-02
+    + w × (4.97687799461593236017e-02 + w × 1.62858201153657823623e-02)))))
+  even ← w × (-1.99999999998764832476e-01 + w × (-1.11111104054623557880e-01 + w × (-7.69187620504482999495e-02 + w × (-5.83357013379057348645e-02
+    + w × -3.65315727442169155270e-02))))
+  high - (x × (odd + even) - low - x)
+
+## The angle of the point (x, y), from above -π to π. 0.0 if both are 0.
+pub F64.atan2(y: F64, x: F64) → F64 ←
+  if y < 0.0 then -F64.angle(-y, x) else F64.angle(abs(y), x)
+# atan2(1.0, -1.0) ⇒ 2.356194490192345
+
+F64.angle(y: F64, x: F64) → F64 ←
+  if y = 0.0 then (if x < 0.0 then 3.141592653589793 else 0.0)
+  else
+    apart ← F64.exponent(y) - F64.exponent(abs(x))
+    if x = 0.0 ∨ apart > 64 then 1.5707963267948966
+    else if x > 0.0 then F64.atanOf(y ÷ x)
+    else if apart < -64 then 3.141592653589793
+    else 3.141592653589793 - (F64.atanOf(y ÷ -x) - 1.2246467991473531772e-16)
 
 # ---------------------------------------------------------------- arrays
 

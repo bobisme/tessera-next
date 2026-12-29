@@ -1,0 +1,29 @@
+== the first number that is too large for exp
+main(input: String) → String ← f"{exp(709.7827128933841)}"
+-- stopped: line 1: the result is too large for an F64
+
+== exp that is handed on names the line where that happens
+main(input: String) → String ←
+  xs ← [F64.from(length(input)) + 1000.0]
+  f"{map(xs, exp)}"
+-- stopped: line 3: the result is too large for an F64
+
+== the logarithm of 0
+main(input: String) → String ← f"{ln(F64.from(length(input)))}"
+-- stopped: line 1: ln requires 0.0 < x, but x = 0.0
+
+== a root of a number below zero with pow
+main(input: String) → String ← f"{pow(F64.from(length(input)) - 8.0, 0.5)}"
+-- stopped: line 1: pow requires 0.0 ≤ x ∨ F64.isWhole(y), but x = -8.0, y = 0.5
+
+== a square gets too large
+main(input: String) → String ← f"{pow(F64.from(length(input)) + 1.3407807929942599e154, 2.0)}"
+-- stopped: line 1: the result is too large for an F64
+
+== the first power of 2 that does not fit
+main(input: String) → String ← f"{pow(length(input) + 2, 63)}"
+-- stopped: line 1: 2 to the power of 63 does not fit into 64 bits
+
+== the smallest I64 fits only once
+main(input: String) → String ← f"{pow(length(input) - 2, 64)}"
+-- stopped: line 1: -2 to the power of 64 does not fit into 64 bits

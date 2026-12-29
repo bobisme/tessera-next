@@ -819,8 +819,9 @@ let own_helpers =
 
 let own_names () =
   let replace name text = String.concat name (Str.split_delim (Str.regexp_string "NAME") text) in
-  (* These two stand only below a type: refused/own_json.txt *)
-  let every = List.filter (fun name -> not (Scope.is_json name)) (library_names ()) in
+  (* These two stand only below a type: refused/own_json.txt. And one of those that take an F64 and give one is enough: sin. *)
+  let like_sin = [ "acos"; "asin"; "atan"; "cos"; "exp"; "ln"; "log10"; "log2"; "tan" ] in
+  let every = List.filter (fun name -> not (Scope.is_json name || List.mem name like_sin)) (library_names ()) in
   (* There for one type, for several, for any type, and for both. `./check all` takes every name and every file. *)
   let some = [ "abs"; "compare"; "contains"; "descending"; "from"; "getOr"; "length"; "map"; "min"; "sum" ] in
   check "names that the library has" ~got:(string_of_bool (List.length every > 80 && List.for_all (fun name -> List.mem name every) some)) ~wanted:"true";
@@ -828,8 +829,8 @@ let own_names () =
   (* All calls for some names, a third of them for each of all names. *)
   let chosen name i = (not everything) || List.mem name some || (Hashtbl.hash name + i) mod 3 = 0 in
   let said (what, definition, calls) () =
-    let each name = replace name definition ^ "\n" ^ String.concat "\n" (List.filteri (fun i _ -> chosen name i) (List.mapi (fun i call -> replace name (Printf.sprintf "NAME%d() → String ← f\"{%s}\"" i call)) calls)) ^ "\n" in
-    let all = List.concat_map (fun name -> List.filteri (fun i _ -> chosen name i) (List.mapi (fun i _ -> Printf.sprintf "{%s%d()}" name i) calls)) names in
+    let each name = replace name definition ^ "\n" ^ String.concat "\n" (List.filteri (fun i _ -> chosen name i) (List.mapi (fun i call -> replace name (Printf.sprintf "NAMEcall%d() → String ← f\"{%s}\"" i call)) calls)) ^ "\n" in
+    let all = List.concat_map (fun name -> List.filteri (fun i _ -> chosen name i) (List.mapi (fun i _ -> Printf.sprintf "{%scall%d()}" name i) calls)) names in
     let main = Printf.sprintf "main(input: String) → String ← f\"%s\"\n" (String.concat "\\n" all) in
     [ (match mistakes "main.tes" (own_helpers ^ String.concat "" (List.map each names) ^ main) with Error found -> { Eval.out = what ^ ": " ^ found; err = ""; code = 1 } | Ok program -> Eval.run_main program "") ]
   in

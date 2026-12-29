@@ -353,12 +353,13 @@ let rec eval env e =
       (* A call has the same place as the name in it. *)
       let types = List.map (substitute env.vars) types in
       let ({ f; _ } as found) = ready env.program id types in
-      if f.requires = [] then Func (call env.program found id types)
+      if stops_at_caller id then Func (primitive env.program e.pos id types)
+      else if f.requires = [] then Func (call env.program found id types)
       else
         Func (fun arguments ->
             let own = inside env.program f types arguments in
             List.iter (fun c -> need own c (place env.program e.pos)) f.requires;
-            call env.program found id types arguments)
+            if f.body = None then primitive env.program e.pos id types arguments else call env.program found id types arguments)
   | Constant name -> (
       match Known.find_opt !constants name with
       | Some value -> value
@@ -377,7 +378,7 @@ let rec eval env e =
       let length = match xs with R (_, count) -> count | xs -> Int64.of_int (Array.length (items xs)) in
       if i < 0L || i >= length then stop "%sindex %Ld is out of bounds, the length is %Ld" (place env.program e.pos) i length
       else (match xs with R (low, _) -> I (Int64.add low i) | xs -> (items xs).(Int64.to_int i))
-  | Call ({ e = Global ((("I64.quotient" | "I64.remainder" | ".impossible") as id), _); _ }, arguments) when e.pos.file <> "library" ->
+  | Call ({ e = Global (id, _); _ }, arguments) when e.pos.file <> "library" && (stops_at_caller id || id = ".impossible") ->
       (* So that a stop names the line of the caller. *)
       primitive env.program e.pos id [] (eval_all env arguments)
   | Call (({ e = Global (id, types); _ } as f), arguments) -> (
@@ -553,6 +554,13 @@ and primitive program pos id types arguments =
   | "F64.from", [ I n ] -> F (Int64.to_float n)
   | "F64.whole", [ F x ] -> I (Int64.of_float x)
   | "F64.root", [ F x ] -> F (sqrt x)
+  | "F64.bits", [ F x ] -> I (Int64.bits_of_float x)
+  | "F64.ofBits", [ I n ] -> F (Int64.float_of_bits n)
+  | ("F64.exp" | "F64.pow"), _ ->
+      let r = float (func program (if id = "F64.exp" then "F64.exponential" else "F64.power") [] arguments) in
+      if Float.is_finite r then F r else stop "%sthe result is too large for an F64" (place program pos)
+  | "I64.pow", [ I a; I n ] ->
+      if int (func program "I64.powerFits" [] arguments) = 0L then does_not_fit program pos a "to the power of" n else func program "I64.power" [] arguments
   | "F64.read", [ S s ] -> F (float_of_string s)
   | "Rune.isLetter", [ I r ] -> truth (Letters.is_letter (Int64.to_int r))
   | "Rune.isUpper", [ I r ] -> truth (Letters.is_upper (Int64.to_int r))

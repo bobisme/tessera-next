@@ -357,6 +357,15 @@ e(xs: Array I64) → Array I64 ← xs + drop(xs, 1)
 f(xs: Array I64) → Array (I64, I64) ← zip(xs, xs × 2)
 -- 1:50: arithmetic item by item requires length(left) = length(right)
 -- 7:35: arithmetic item by item requires length(left) = length(right)
+== an exponent that is written out is known to be whole, and not below zero
+a(x: F64) → F64 ← pow(x, 2.0) + pow(x, 3) + pow(2.0, x)
+b(x: F64) → F64 ← if x > 0.0 then ln(x) + pow(x, 0.3) + pow(x, -1.0) else 0.0
+c(x: F64) → F64 ← pow(x, 0.5)
+d(x: F64) → F64 ← if x ≥ 0.0 then pow(x, -2.0) else 0.0
+e(n: I64) → I64 ← pow(n, 3) + pow(2, n)
+-- 3:19: pow requires 0.0 ≤ x ∨ F64.isWhole(y)
+-- 4:35: pow requires x ≠ 0.0 ∨ 0.0 ≤ y
+-- 5:31: pow requires 0 ≤ n
 
 == a case of what a call ensures counts only where no case above it fits
 size(n: I64) → I64

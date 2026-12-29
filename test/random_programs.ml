@@ -176,6 +176,7 @@ let rec make scope functions depth ty =
           [
             (fun () -> Printf.sprintf "(%s %s %s)" (go Num) (pick [ "+"; "-"; "×"; "//" ]) (go Num));
             (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "quotient"; "remainder" ]) (go Num) (go Num));
+            (fun () -> Printf.sprintf "pow(remainder(%s, 1000), %d)" (typed (go Num) Num) (Random.int 5));
             (fun () -> Printf.sprintf "length(%s)" (go Str));
             (fun () -> Printf.sprintf "%s(%s)" (pick [ "floor"; "ceiling"; "round"; "truncate" ]) (typed (go Dec) Dec));
             (fun () -> Printf.sprintf "sum(%s)" (typed (go (Arr Num)) (Arr Num)));
@@ -193,6 +194,13 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "(%s ÷ %s)" (typed (go Num) Num) (typed (go Num) Num));
             (fun () -> Printf.sprintf "F64.from(%s)" (go Num));
             (fun () -> Printf.sprintf "sqrt(abs(%s))" (typed (go Dec) Dec));
+            (fun () ->
+              let x = typed (go Dec) Dec in
+              match Random.int 4 with
+              | 0 -> Printf.sprintf "%s(%s)" (pick [ "exp"; "sin"; "cos"; "tan"; "atan" ]) x
+              | 1 -> Printf.sprintf "%s(1.0 + abs(%s))" (pick [ "ln"; "log2"; "log10" ]) x
+              | 2 -> Printf.sprintf "%s(sin(%s))" (pick [ "asin"; "acos" ]) x
+              | _ -> Printf.sprintf "pow(abs(%s), %s)" x (pick [ "0.7"; "3.0"; "2.0"; "0.5" ]));
             (fun () -> Printf.sprintf "getOr(F64.parse(%s), %s)" (go Str) (go Dec));
           ]
       | Str ->
