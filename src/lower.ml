@@ -153,12 +153,12 @@ let rec kind_of s ty =
   | _ -> ( match wrapped s ty with Some part -> kind_of s part | None -> C.Ref)
 
 
-let layout ?(always = false) kinds =
+let layout ?(always = false) ?(case = 0) kinds =
   let bit i kind = if kind = C.Ref then Int64.shift_left 1L i else 0L in
-  { C.size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds); always }
+  { C.size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds); always; case }
 
 let product_layout s types = layout ~always:true (List.map (kind_of s) types)
-let case_layout s types = layout (C.Raw :: List.map (kind_of s) types)
+let case_layout s case types = layout ~case (C.Raw :: List.map (kind_of s) types)
 
 (* Can an item of this type hold the array that it stands in? Only through an array of the same type, or through a function,
    whose type does not say what it holds. *)
@@ -273,7 +273,7 @@ let view s pos = if s.hides then Some (file_of s.program pos) else None
 let seen what = function Some file -> Printf.sprintf "%s in %s" what file | None -> what
 
 (* Part i of a value of this type, whose case holds `parts`. *)
-let in_case s ty value i parts = if wrapped s ty <> None then value else C.Part (value, i + 1, case_layout s parts)
+let in_case s ty value case i parts = if wrapped s ty <> None then value else C.Part (value, i + 1, case_layout s case parts)
 
 let rec library s id types arguments = C.Call (func s id types, arguments)
 
@@ -283,7 +283,7 @@ and as_value s name kinds result =
     ask s (name ^ " as a value") (fun () ->
         let params = List.map (fun kind -> (fresh s, kind)) kinds in
         let body = C.Call (name, List.map (fun (v, _) -> C.Var v) params) in
-        { C.name = name ^ " as a value"; params = (fresh s, C.Ref) :: params; result; body })
+        { C.name = name ^ " as a value"; params = (fresh s, C.Ref) :: params; results = [ result ]; body })
   in
   C.Closure (wrapper, [], mark "")
 
@@ -293,7 +293,7 @@ and derived s what ty kinds result body =
   let name = named ("the " ^ what) [ ty ] in
   ask s name (fun () ->
       let params = List.map (fun kind -> (fresh s, kind)) kinds in
-      { C.name; params; result; body = body (List.map (fun (v, _) -> C.Var v) params) })
+      { C.name; params; results = [ result ]; body = body (List.map (fun (v, _) -> C.Var v) params) })
 
 (* `made`: cases as a program makes them, State.Open and not Open or a word. *)
 and show ?(made = false) ?from s ty value =
@@ -339,12 +339,12 @@ and show_function ?(made = false) ?from s ty =
           let layout = product_layout s (List.map snd fields) in
           let one i (name, ty) = (if named then [ C.Str (field_text name ^ ": ") ] else []) @ [ show s ty (C.Part (value, i, layout)) ] in
           list (if named then "⟨" else "(") (if named then "⟩" else ")") (List.mapi one fields)
-      | `Cases (name, cases) when is_kinds name -> by_case s value cases (fun _ (_, parts) -> show s (List.hd parts) (C.Part (value, 1, case_layout s parts)))
+      | `Cases (name, cases) when is_kinds name -> by_case s value cases (fun case (_, parts) -> show s (List.hd parts) (C.Part (value, 1, case_layout s case parts)))
       | `Cases (type_name, cases) ->
           by_case s value cases (fun tag (name, parts) ->
               let name = if made then made_text s.program.types type_name name else word_of s.program.types type_name tag name in
               if parts = [] then C.Str name
-              else list (name ^ "(") ")" (List.mapi (fun i ty -> [ show s ty (in_case s whole value i parts) ]) parts))
+              else list (name ^ "(") ")" (List.mapi (fun i ty -> [ show s ty (in_case s whole value tag i parts) ]) parts))
       | `Basic _ -> C.Str "")
 
 (* As in f"{value}": a text or a character as it is. *)
@@ -353,7 +353,7 @@ and top_text ?from s ty value =
   | Con ("String", _), _ -> value
   | Con ("Rune", _), _ -> runtime ("Rune_text", [ value ])
   | _, `Cases (name, cases) when is_kinds name ->
-      by_case s value cases (fun _ (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s parts)))
+      by_case s value cases (fun case (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s case parts)))
   | _ -> show ?from s ty value
 
 (* The same as a function, for the items of an array. *)
@@ -389,7 +389,7 @@ and equal_function s ty =
           let types = List.map snd fields in
           all 0 (product_layout s types) types
       | `Cases (_, cases) ->
-          C.If (equal_int (C.Tag a) (C.Tag b), by_case s a cases (fun _ (_, parts) -> all 1 (case_layout s parts) parts), truth false)
+          C.If (equal_int (C.Tag a) (C.Tag b), by_case s a cases (fun case (_, parts) -> all 1 (case_layout s case parts) parts), truth false)
       | `Basic _ -> equal s ty a b)
 
 and equaler s ty =
@@ -406,7 +406,7 @@ and compare s ty a b =
   | `Basic "F64" -> words (fun a b -> C.Op (C.FLess, [ a; b ]))
   | `Basic "String" -> runtime ("String_compare", [ a; b ])
   | `Basic _ -> words (fun a b -> C.Op (C.ILess, [ a; b ]))
-  | `Cases ("Descending", [ (_, ([ item ] as parts)) ]) -> compare s item (in_case s ty b 0 parts) (in_case s ty a 0 parts)
+  | `Cases ("Descending", [ (_, ([ item ] as parts)) ]) -> compare s item (in_case s ty b 0 0 parts) (in_case s ty a 0 0 parts)
   | `Cases _ when wrapped s ty <> None -> compare s (Option.get (wrapped s ty)) a b
   | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag a; C.Tag b ]))
   | _ -> C.Call (compare_function s ty, [ a; b ])
@@ -427,7 +427,7 @@ and compare_function s ty =
       | `Cases (_, cases) ->
           bind_all s [ C.Tag a; C.Tag b ] (function
             | [ i; j ] ->
-                let same = by_case s a cases (fun _ (_, parts) -> all 1 (case_layout s parts) parts) in
+                let same = by_case s a cases (fun case (_, parts) -> all 1 (case_layout s case parts) parts) in
                 C.If (equal_int i j, same, C.If (C.Op (C.ILess, [ i; j ]), C.Int (-1L), C.Int 1L))
             | _ -> assert false)
       | _ -> failwith "this type has no order")
@@ -467,7 +467,7 @@ and sum_of s ty xs =
   let make () =
     let xs = fresh s and i = fresh s and total = fresh s in
     let rest = C.Call (loop, [ C.Var xs; C.Op (C.IAdd, [ C.Var i; C.Int 1L ]); the "+" [ C.Var total; C.Item (C.Var xs, C.Var i, kind_of s ty) ] ]) in
-    { C.name = loop; params = [ (xs, C.Ref); (i, C.Raw); (total, kind_of s ty) ]; result = kind_of s ty; body = C.If (C.Op (C.ILess, [ C.Var i; C.Length (C.Var xs) ]), rest, C.Var total) }
+    { C.name = loop; params = [ (xs, C.Ref); (i, C.Raw); (total, kind_of s ty) ]; results = [ kind_of s ty ]; body = C.If (C.Op (C.ILess, [ C.Var i; C.Length (C.Var xs) ]), rest, C.Var total) }
   in
   C.Call (ask s loop make, [ xs; C.Int 0L; the "0" [] ])
 
@@ -503,7 +503,7 @@ and hash_function s ty =
       | `Cases (_, cases) ->
           by_case s value cases (fun i (_, parts) ->
               let start = runtime ("mix", [ start; C.Int (Int64.of_int i) ]) in
-              match wrapped s ty with Some part -> hash s part start value | None -> all start 1 (case_layout s parts) parts)
+              match wrapped s ty with Some part -> hash s part start value | None -> all start 1 (case_layout s i parts) parts)
       | `Dict _ -> failwith "a Dict is no key"
       | `Basic _ -> hash s ty start value)
 
@@ -524,7 +524,7 @@ and random_function s ty =
   derived s "random" ty [] (kind_of s ty) (fun _ ->
       match parts_of s ty with
       | _ when own_random s.program ty <> None -> random s ty
-      | `Product fields -> bind_all s (List.map (fun (_, ty) -> random s ty) fields) (fun parts -> C.Object (parts, mark (type_word ty)))
+      | `Product fields -> bind_all s (List.map (fun (_, ty) -> random s ty) fields) (fun parts -> C.Object (false, parts, mark (type_word ty)))
       | `Cases (_, cases) ->
           bind s (runtime ("randomBelow", [ C.Int (Int64.of_int (List.length cases)) ])) (fun tag ->
               let rec go i = function
@@ -536,7 +536,7 @@ and random_function s ty =
               go 0 cases)
       | _ -> random s ty)
 
-and tagged s ty tag parts = if parts = [] then C.Plain tag else if wrapped s ty <> None then List.hd parts else C.Object (C.Int (Int64.of_int tag) :: parts, mark (type_word ty))
+and tagged s ty tag parts = if parts = [] then C.Plain tag else if wrapped s ty <> None then List.hd parts else C.Object (true, C.Int (Int64.of_int tag) :: parts, mark (type_word ty))
 
 (* ---- patterns ---- *)
 
@@ -586,7 +586,7 @@ and fits env pattern value other body =
   | PCase (tag, parts) ->
       let ty = concrete env.vars pattern.pty in
       let cases = match parts_of s ty with `Cases (_, cases) -> cases | _ -> assert false in
-      let inside = if wrapped s ty <> None then parts_fit env [ (List.hd parts, value) ] other body else words env 1 (case_layout s (snd (List.nth cases tag))) parts value other body in
+      let inside = if wrapped s ty <> None then parts_fit env [ (List.hd parts, value) ] other body else words env 1 (case_layout s tag (snd (List.nth cases tag))) parts value other body in
       if List.length cases = 1 then inside else choose (equal_int (C.Tag value) (C.Int (Int64.of_int tag))) inside
   | PProduct parts -> words env 0 (layout_of s (concrete env.vars pattern.pty)) parts value other body
   | PArray (before, rest, after) ->
@@ -640,7 +640,7 @@ and holds env test other body =
 and guarded env choices guard value body other =
   let s = env.s in
   let all = bound (List.hd choices) @ bound_if guard in
-  let layout = case_layout s (List.map (fun (_, ty) -> concrete env.vars ty) all) in
+  let layout = case_layout s 1 (List.map (fun (_, ty) -> concrete env.vars ty) all) in
   let rec try_each = function
     | [] -> C.Plain 0
     | pattern :: rest ->
@@ -692,7 +692,7 @@ and lower_here env e : C.exp =
         let name = Printf.sprintf "%s, handed on, %s" (named id types) (match place_in env e.pos with C.Message text -> text | _ -> failwith "a place that is only an argument") in
         let make () =
           let params = List.map (fun kind -> (fresh s, kind)) kinds in
-          { C.name; params; result; body = call env e.pos id types (List.map (fun (v, _) -> C.Var v) params) }
+          { C.name; params; results = [ result ]; body = call env e.pos id types (List.map (fun (v, _) -> C.Var v) params) }
         in
         as_value s (ask s name make) kinds result
   | Constant name -> (
@@ -703,11 +703,11 @@ and lower_here env e : C.exp =
           let result = kind_of s (concrete [] value.ty) in
           let make () =
             let value = lower { env with vars = []; locals = Names.empty; known = []; finite = false; name = own; stops_as = None } value in
-            { C.name = own; params = []; result; body = C.Once (name, value, result) }
+            { C.name = own; params = []; results = [ result ]; body = C.Once (name, value, result) }
           in
           C.Call (ask s own make, []))
   | Case (tag, parts) -> tagged s (type_of e) tag (List.map (lower env) parts)
-  | Product parts -> let parts = List.map (lower env) parts in C.Object (parts, mark (type_word (type_of e)))
+  | Product parts -> let parts = List.map (lower env) parts in C.Object (false, parts, mark (type_word (type_of e)))
   | Part (value, i) -> C.Part (lower env value, i, layout_of s (type_of value))
   | Array items -> array env (match type_of e with Con (_, [ item ]) -> items_flag s item | _ -> assert false) items
   | (Index ({ e = Local own; _ }, i) | Call ({ e = Global ("Array.at", _); _ }, [ { e = Local own; _ }; i ])) when items_of env own <> None -> (
@@ -857,8 +857,8 @@ and lower_here env e : C.exp =
   | ToFloat value -> C.Op (C.FromInt, [ lower env value ])
   | Try value ->
       (* Err is case 1, and it looks the same whatever the good value would be. *)
-      let good = case_layout s [ type_of e ] in
-      bind s (lower env value) (fun value -> C.If (equal_int (C.Tag value) (C.Int 0L), C.Part (value, 1, good), C.Return value))
+      let good = case_layout s 0 [ type_of e ] and bad = case_layout s 1 [ (match type_of value with Con (_, [ _; bad ]) -> bad | _ -> assert false) ] in
+      bind s (lower env value) (fun value -> C.If (equal_int (C.Tag value) (C.Int 0L), C.Part (value, 1, good), C.Return (C.Case (value, bad))))
   | Return value -> C.Return (lower env value)
 
 and array env flag items =
@@ -905,7 +905,7 @@ and lambda ?own:itself env params (body : expr) pos =
       | None -> { env with locals = Names.empty; known = []; name }
     in
     let body = load 1 taken inner (fun env -> open_params env params own (fun env -> lower env body)) in
-    { C.name; params = (self, C.Ref) :: List.map2 (fun v (_, ty) -> (v, kind ty)) own params; result = kind body_type; body }
+    { C.name; params = (self, C.Ref) :: List.map2 (fun v (_, ty) -> (v, kind ty)) own params; results = [ kind body_type ]; body }
   in
   C.Closure (ask s name make, List.map (fun (name, _) -> value_of env name) taken @ place, mark "")
 
@@ -1004,7 +1004,7 @@ and made s f types name ?(more = []) result body =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> body env values
       in
-      { C.name; params = more @ params @ last; result; body = go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; finite = stays_finite f.id; name; stops_as; itself = None } (f.params, values) })
+      { C.name; params = more @ params @ last; results = [ result ]; body = go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; finite = stays_finite f.id; name; stops_as; itself = None } (f.params, values) })
 
 (* The place as a parameter, if this function wants one, and what its stops name. It comes last, so that all others stay in their registers. *)
 and stops_as s f =
@@ -1032,7 +1032,7 @@ and over_range s id types =
         | _ -> lower env (whole f (Option.get (the_body f)))
       in
       let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); known = []; read = None; told = false; finite = stays_finite f.id; name; stops_as; itself = None } in
-      { C.name; params = ((low, C.Raw) :: (count, C.Raw) :: params) @ last; result = kind_of s (concrete vars f.result); body = go env (others, params) })
+      { C.name; params = ((low, C.Raw) :: (count, C.Raw) :: params) @ last; results = [ kind_of s (concrete vars f.result) ]; body = go env (others, params) })
 
 (* ---- arrays that are not made: joined.ml ---- *)
 
@@ -1069,15 +1069,15 @@ and item s source i ~skip next =
   | Array_of (xs, kind) -> next (C.Item (xs, i, kind))
   | Mapped (below, f) -> item s below i ~skip (fun x -> applied s f [ x ] next)
   | Mapped_by_index (below, f) -> item s below i ~skip (fun x -> applied s f [ i; x ] next)
-  | Enumerated below -> item s below i ~skip (fun x -> bind s x (fun x -> next (C.Object ([ i; x ], mark "tuple"))))
-  | Zipped (a, b) -> item s a i ~skip (fun x -> bind s x (fun x -> item s b i ~skip (fun y -> bind s y (fun y -> next (C.Object ([ x; y ], mark "tuple"))))))
+  | Enumerated below -> item s below i ~skip (fun x -> bind s x (fun x -> next (C.Object (false, [ i; x ], mark "tuple"))))
+  | Zipped (a, b) -> item s a i ~skip (fun x -> bind s x (fun x -> item s b i ~skip (fun y -> bind s y (fun y -> next (C.Object (false, [ x; y ], mark "tuple"))))))
   | Filtered (below, keep) ->
       item s below i ~skip (fun x -> atoms s ~whole:(wants_whole keep) x (fun x -> applied s keep [ x ] (fun kept -> C.If (kept, next x, skip ()))))
   | Picked (below, f, ty) ->
       item s below i ~skip (fun x ->
           applied s f [ x ] (fun found ->
               bind s found (fun found ->
-                  let layout = case_layout s [ ty ] in
+                  let layout = case_layout s 1 [ ty ] in
                   C.If (equal_int (C.Tag found) (C.Int 1L), next (C.Part (found, 1, layout)), skip ()))))
 
 and wants_whole f = match f with Written (_, { e = Lambda ([ ({ p = PProduct _ | PAny; _ }, _) ], _); _ }) -> false | _ -> true
@@ -1085,17 +1085,17 @@ and wants_whole f = match f with Written (_, { e = Lambda ([ ({ p = PProduct _ |
 (* What may stand in several places: a variable, or a tuple of variables that is not made yet. *)
 and atoms s ~whole value next =
   match value with
-  | C.Object (parts, mark) when not whole -> bind_all s parts (fun parts -> next (C.Object (parts, mark)))
+  | C.Object (case, parts, mark) when not whole -> bind_all s parts (fun parts -> next (C.Object (case, parts, mark)))
   | _ -> bind s value next
 
 (* One argument for a pattern. *)
 and take_argument env (pattern : pattern) value body =
   match (pattern.p, value) with
-  | PProduct parts, C.Object (values, _) when List.length parts = List.length values ->
+  | PProduct parts, C.Object (_, values, _) when List.length parts = List.length values ->
       bind_all env.s values (fun values ->
           let rec go env = function part :: parts, value :: values -> take env part value (fun env -> go env (parts, values)) | _ -> body env in
           go env (parts, values))
-  | PAny, C.Object (values, _) -> bind_all env.s values (fun _ -> body env)
+  | PAny, C.Object (_, values, _) -> bind_all env.s values (fun _ -> body env)
   | _ -> bind env.s value (fun value -> take env pattern value body)
 
 (* Calls a function that is known, in place if it can stand there. *)
@@ -1111,8 +1111,8 @@ and applied s f arguments next =
       go env (params, arguments)
   | Written (env, ({ e = Lambda (params, body); _ } as f)) ->
       (* It ends at a ?, so it needs a function of its own. What it takes apart, it gets in parts. *)
-      let shapes = List.map2 (fun ((p : pattern), _) value -> match (p.p, value) with PProduct _, C.Object (parts, _) -> Some (List.length parts) | _ -> None) params arguments in
-      let flat = List.concat (List.map2 (fun shape value -> match (shape, value) with Some _, C.Object (parts, _) -> parts | _ -> [ value ]) shapes arguments) in
+      let shapes = List.map2 (fun ((p : pattern), _) value -> match (p.p, value) with PProduct _, C.Object (_, parts, _) -> Some (List.length parts) | _ -> None) params arguments in
+      let flat = List.concat (List.map2 (fun shape value -> match (shape, value) with Some _, C.Object (_, parts, _) -> parts | _ -> [ value ]) shapes arguments) in
       let taken = captured_by (Written (env, f)) in
       let kinds =
         List.concat
@@ -1129,11 +1129,11 @@ and applied s f arguments next =
           match (params, shapes) with
           | (pattern, _) :: params, Some n :: shapes ->
               let parts = List.filteri (fun i _ -> i < n) own and rest = List.filteri (fun i _ -> i >= n) own in
-              take_argument env pattern (C.Object (List.map (fun (v, _) -> C.Var v) parts, mark "tuple")) (fun env -> go env params shapes rest)
+              take_argument env pattern (C.Object (false, List.map (fun (v, _) -> C.Var v) parts, mark "tuple")) (fun env -> go env params shapes rest)
           | (pattern, _) :: params, None :: shapes -> take env pattern (C.Var (fst (List.hd own))) (fun env -> go env params shapes (List.tl own))
           | _ -> lower env body
         in
-        { C.name; params = taken @ own; result = kind_of s (concrete env.vars body.ty); body = go { env with name } params shapes own }
+        { C.name; params = taken @ own; results = [ kind_of s (concrete env.vars body.ty) ]; body = go { env with name } params shapes own }
       in
       bind_all s flat (fun flat -> next (C.Call (ask s name make, List.map (fun (v, _) -> C.Var v) taken @ flat)))
   | Written _ -> assert false
@@ -1254,7 +1254,7 @@ and copy env pos id types arguments =
     let taken = List.fold_left (fun all (v, kind) -> if List.mem_assoc v all then all else (v, kind) :: all) [] (List.concat_map (fun (_, known) -> captured known) known @ place) in
     let make () =
       let own = List.map (fun ((_, ty), _) -> (fresh s, kind_of s (concrete vars ty))) plain in
-      { C.name; params = List.rev taken @ own; result = kind_of s (concrete vars f.result); body = inside name (List.map (fun (v, _) -> C.Var v) own) }
+      { C.name; params = List.rev taken @ own; results = [ kind_of s (concrete vars f.result) ]; body = inside name (List.map (fun (v, _) -> C.Var v) own) }
     in
     C.Call (ask s name make, List.rev_map (fun (v, _) -> C.Var v) taken @ List.map snd plain)
 
@@ -1348,7 +1348,7 @@ let made_functions s =
   go []
 
 let finish s body =
-  let first = { C.name = entry; params = []; result = C.Raw; body } in
+  let first = { C.name = entry; params = []; results = [ C.Raw ]; body } in
   Memory.program (first :: made_functions s) (fun () -> fresh s)
 
 let start (program : program) =
@@ -1369,14 +1369,14 @@ let run program =
         let layout = product_layout s (List.map snd fields) in
         runtime ("exit", [ C.Part (value, 0, layout); C.Part (value, 1, layout) ])
     | _, `Cases (name, cases) when is_kinds name ->
-        by_case s value cases (fun _ (_, parts) -> bind s (C.Part (value, 1, case_layout s parts)) (failed (List.hd parts)))
+        by_case s value cases (fun case (_, parts) -> bind s (C.Part (value, 1, case_layout s case parts)) (failed (List.hd parts)))
     | _ -> runtime ("failed", [ top_text ?from:(if s.hides then Some "" else None) s ty value ])
   in
   let ended =
     match (f.params, concrete (List.combine f.types types) f.result) with
     | [], Con ("Result", [ _; bad ]) ->
         bind s (C.Call (main, [])) (fun value ->
-            C.If (equal_int (C.Tag value) (C.Int 0L), good, bind s (C.Part (value, 1, case_layout s [ bad ])) (failed bad)))
+            C.If (equal_int (C.Tag value) (C.Int 0L), good, bind s (C.Part (value, 1, case_layout s 1 [ bad ])) (failed bad)))
     | [], _ -> ignore_then s (C.Call (main, [])) good
     | _ -> ignore_then s (runtime ("print", [ C.Call (main, [ runtime ("readInput", []) ]) ])) good
   in
@@ -1413,7 +1413,7 @@ let all_tests program =
   in
   let one i given =
     let own = Printf.sprintf "test %d" i in
-    let make name params body = ask s name (fun () -> { C.name; params; result = C.Raw; body = body () }) in
+    let make name params body = ask s name (fun () -> { C.name; params; results = [ C.Raw ]; body = body () }) in
     (* The same random numbers for each test, whatever ran before it. *)
     let test title call = { title; work = ignore_then s (runtime ("startRandom", [ C.Int 1L ])) call } in
     match given with
@@ -1466,14 +1466,14 @@ let test_program { state = s; tests; functions } ~unchanged =
     if tests = [] then []
     else
       let mine = List.take 50 tests and others = List.drop 50 tests in
-      { C.name = Printf.sprintf "tests, part %d" i; params = []; result = C.Raw; body = List.fold_right one mine (C.Int 0L) } :: groups (i + 1) others
+      { C.name = Printf.sprintf "tests, part %d" i; params = []; results = [ C.Raw ]; body = List.fold_right one mine (C.Int 0L) } :: groups (i + 1) others
   in
   let groups = groups 1 tests in
   let count = List.length tests in
   let last = join [ C.Str (Printf.sprintf "%d tests run, " count); runtime ("I64_text", [ runtime ("testsFailed", []) ]); C.Str (" failed" ^ unchanged_words unchanged) ] in
   let ended = ignore_then s (runtime ("print", [ last ])) (runtime ("testsEnd", [])) in
   let body = List.fold_right (fun (f : C.func) rest -> ignore_then s (C.Call (f.name, [])) rest) groups ended in
-  let first = { C.name = entry; params = []; result = C.Raw; body = ignore_then s (runtime ("tests", [ C.Int (Int64.of_int count) ])) body } in
+  let first = { C.name = entry; params = []; results = [ C.Raw ]; body = ignore_then s (runtime ("tests", [ C.Int (Int64.of_int count) ])) body } in
   Memory.program ((first :: groups) @ functions) (fun () -> fresh s)
 
 let tests program = test_program (all_tests program) ~unchanged:0

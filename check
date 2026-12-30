@@ -5,7 +5,7 @@
 #   ./check all                  runs them all, and a small ./check json
 #   ./check costs                writes what each part of the suite costs after an edit into test/costs.txt
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. Two minutes for all, seconds for a few.
-#   ./check random SEED COUNT    more random programs
+#   ./check random SEED COUNT    more random programs. With TESSERA_VALGRIND=1 valgrind looks at each of them too.
 #   ./check affected SEED COUNT  does tessera test leave out a test whose result has changed? 20,000 changes take 15 minutes.
 #   ./check kept SEED COUNT      does check say the same with what it has kept as without? 20,000 changes take four minutes.
 #   ./check tokens SEED COUNT    the lexer in Tessera against the one in OCaml: all .tes files, and COUNT damaged pieces of them

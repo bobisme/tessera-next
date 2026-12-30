@@ -65,7 +65,8 @@ let plain ~name params body =
     | Apply (f, es, kind) ->
         let f = go f in
         Apply (f, all es, kind)
-    | Object (es, _) -> Object (all es, nowhere)
+    | Object (case, es, _) -> Object (case, all es, nowhere)
+    | Case (a, layout) -> Case (go a, layout)
     | Array (es, flag, _) -> Array (all es, flag, nowhere)
     | Join (es, _) -> Join (all es, nowhere)
     | Tag a -> Tag (go a)
@@ -97,7 +98,7 @@ let plain ~name params body =
         let a = go a in
         let b = go b in
         StopNumbers (go place, a, "", b, "")
-    | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> failwith "this is put in only behind the keys"
+    | Many _ | Words _ | Sure _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> failwith "this is put in only behind the keys"
   in
   let body = go body in
   (params, body)
@@ -114,12 +115,12 @@ let named body =
     | Runtime (f, es, _) ->
         if not (only_arguments f) then known := false;
         List.iter go es
-    | Object (es, _) | Array (es, _, _) | Join (es, _) | Op (_, es) -> List.iter go es
+    | Object (_, es, _) | Array (es, _, _) | Join (es, _) | Op (_, es) -> List.iter go es
     | Apply (f, es, _) -> List.iter go (f :: es)
-    | Tag a | Length a | Part (a, _, _) | Return a | Once (_, a, _) -> go a
+    | Tag a | Length a | Part (a, _, _) | Case (a, _) | Return a | Once (_, a, _) -> go a
     | Let (_, a, b) | Item (a, b, _) | Byte (a, b) | Finite (a, b) | Block (_, a, b) -> go a; go b
     | If (a, b, c) | Checked (_, a, b, c) | StopNumbers (a, b, _, c, _) -> go a; go b; go c
-    | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> known := false
+    | Many _ | Words _ | Sure _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> known := false
   in
   go body;
   (List.sort_uniq compare !found, !known)
@@ -169,7 +170,7 @@ let function_keys functions =
         | None -> List.rev found
         | Some f ->
             let { func; _ } = node f in
-            go ((plain ~name func.params func.body, func.result) :: found)
+            go ((plain ~name func.params func.body, func.results) :: found)
       in
       digest (go [])
     in

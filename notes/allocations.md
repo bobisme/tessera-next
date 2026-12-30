@@ -86,6 +86,9 @@ In the order of the second reader, and I agree: the first two change only the co
 3. **Results in registers** for known functions: Result, Option, tuples and records, and `Ok((value, state))` flat, as tag, value and state. The largest part. Do it in
    one step with the inner tuple, since 1.07 M of the 1.43 M returned tuples sit in another object.
 
+**Steps 1 and 3 are done** (`bn-39s`, `not_made` in `src/memory.ml` and `src/flat.ml`; the tables above are from before). Step 3 takes 5.1 to 5.8 % of the checker's instructions,
+10.7 % of those of birds and 3.5 % of those of tickets. Not reached: functions that are handed over as values, and a case inside of a case, as in the JSON reader.
+
 Records on their own bring nothing: more than half are made in place already, and most of the rest is kept.
 
 30 places are 82 % of what can be saved in the large file, and 94 % in the programs here, so a first version that knows only the plain cases gets most of it.

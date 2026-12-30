@@ -93,6 +93,10 @@ main() → Result Unit IOError
   io.print(f"{fold(map(xs, x ↦ 6 // x), 0, note)}")
 -- stopped: line 11: division by zero
 
+== an item that nobody uses is worked out all the same
+main(input: String) → String ← f"{sum(map(map([1, length(input)], x ↦ 6 // x), _ ↦ 1))}"
+-- stopped: line 1: division by zero
+
 == cells of rows that stop
 main(input: String) → String ← f"{length(cells(map([1, length(input)], x ↦ [6 // x])))}"
 -- stopped: line 1: division by zero

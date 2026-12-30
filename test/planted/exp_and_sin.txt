@@ -75,8 +75,8 @@ src/clif.ml
 
 == an infinite result counts as a number
 src/clif.ml
---           let nothing = compute s "fsub %s, %s" value value in
-++           let nothing = compute s "fadd %s, %s" value value in
+--           let nothing = compute s [ "fsub "; value; ", "; value ] in
+++           let nothing = compute s [ "fadd "; value; ", "; value ] in
 
 == what is handed on is not named by its line
 src/typed.ml

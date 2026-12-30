@@ -1,0 +1,470 @@
+(* Tuples, records and cases that travel as their words, in registers, and are not made. Core to Core, between `Cases` and the counting.
+
+   Values that flow into each other form a group: the results of a function on all its ways out, what its callers do with them, a parameter
+   and all that is handed over for it. A group is in words if each value in it is made right there and nobody needs one whole. So nothing is
+   ever put together again from its words, except where a function is called by its address: there every value is one word.
+
+   One that is only handed on, from function to function, is cheaper as one word. So a value of more than three words is in words only if a function
+   gives one back, or makes a new one where it got one: a state that changes.
+
+   Needed whole is what goes into an object that is made, into an array or into the runtime, or to a function that is called by its address.
+   A tuple or a record in a case or a tuple may be in words along with it, as in Ok((value, state)); a case in a case is not.
+
+   In words, a case has its number first, then numbers and references, each as many as the case with the most of them: Ok((value, state))
+   and Err(text) are ⟨0, value, state⟩ and ⟨1, text, nothing⟩. *)
+
+open Core
+
+(* Off for tests that compare: TESSERA_FLAT=0. *)
+let on = ref (Sys.getenv_opt "TESSERA_FLAT" <> Some "0")
+
+let most = 8 (* words of one value: as many results as go into registers *)
+let few = 3 (* that cost no more than one, even if they are only handed on *)
+
+type node = {
+  mutable up : node option; (* it was found to be the same group as this one *)
+  mutable whole : bool;
+  mutable asked : bool; (* does somebody take it apart? *)
+  mutable renewed : bool; (* does a function give one back, or make one where it got one? *)
+  mutable parts : (int * word array) list; (* the words of each case behind its number, or of a tuple with the key `product` *)
+  mutable made_as : mark;
+  mutable kinds : kind list; (* of all words, once it is decided; [] before *)
+  mutable listed : bool; (* see `decide` *)
+}
+
+and word = Number | Reference of node
+
+let product = -1
+let node () = { up = None; whole = false; asked = false; renewed = false; parts = []; made_as = nowhere; kinds = []; listed = false }
+
+let rec find n =
+  match n.up with
+  | None -> n
+  | Some up ->
+      let top = find up in
+      if top != up then n.up <- Some top;
+      top
+
+let rec make_whole n =
+  let n = find n in
+  if not n.whole then (
+    n.whole <- true;
+    List.iter (fun (_, words) -> Array.iter (function Reference n -> make_whole n | Number -> ()) words) n.parts)
+
+let rec unify a b =
+  let a = find a and b = find b in
+  if a != b then (
+    b.up <- Some a;
+    if b.asked then a.asked <- true;
+    if b.renewed then a.renewed <- true;
+    if a.made_as == nowhere then a.made_as <- b.made_as;
+    let whole = a.whole || b.whole in
+    a.whole <- false;
+    let theirs = b.parts in
+    List.iter (fun (key, words) -> merge a key words) theirs;
+    if whole then make_whole a)
+
+(* The words of this case of `n`: those that are known, or these. *)
+and merge n key words =
+  let n = find n in
+  match List.assoc_opt key n.parts with
+  | None ->
+      if (key = product) <> List.for_all (fun (key, _) -> key = product) n.parts && n.parts <> [] then make_whole n;
+      let n = find n in
+      n.parts <- (key, words) :: n.parts;
+      if n.whole then Array.iter (function Reference one -> make_whole one | Number -> ()) words
+  | Some known ->
+      if Array.length known <> Array.length words then (make_whole n; Array.iter (function Reference one -> make_whole one | Number -> ()) words)
+      else Array.iter2 (fun a b -> match (a, b) with Reference a, Reference b -> unify a b | Number, Number -> () | _ -> make_whole n) known words
+
+type t = {
+  kinds : kind Table.t;
+  fresh : unit -> int;
+  nodes : node Table.t; (* of the variables that are references *)
+  results : (string, node) Hashtbl.t;
+  functions : (string, func) Hashtbl.t;
+  by_address : (string, unit) Hashtbl.t;
+  mutable all : node list; (* of all variables, and of all results *)
+  mutable here : node list; (* that this function has to do with *)
+  mutable folds : bool; (* is there something in this function that `rewrite` changes even if nothing is in words? *)
+  mutable makers : (node * func) list; (* where an object is made *)
+}
+
+let is_reference t v = is_object (Table.find t.kinds v)
+
+let node_of t v =
+  match Table.find_opt t.nodes v with
+  | Some n -> n
+  | None ->
+      let n = node () in
+      Table.replace t.nodes v n;
+      t.all <- n :: t.all;
+      t.here <- n :: t.here;
+      n
+
+let key_of layout = if layout.always then product else layout.case
+
+(* The words behind the number of the case, as this layout has them. *)
+let words_of_layout layout =
+  let from = if layout.always then 0 else 1 in
+  Array.init (layout.size - from) (fun i -> if is_ref layout (i + from) then Reference (node ()) else Number)
+
+let the_words n key layout =
+  let n = find n in
+  match List.assoc_opt key n.parts with
+  | Some words -> words
+  | None ->
+      merge n key (words_of_layout layout);
+      List.assoc key (find n).parts
+
+(* ---- 1. what flows where ---- *)
+
+let whole_operand t = function Var v when is_reference t v -> make_whole (node_of t v) | _ -> ()
+
+(* `target`: the group that the value of this piece belongs to, None for a number. `result`: that of the function. *)
+let flow t ~func ~by_address ~result e =
+  let rec go ~last target e =
+    let target_whole () = Option.iter make_whole target in
+    match e with
+    | Var v -> ( match target with Some target when is_reference t v -> unify (node_of t v) target | _ -> ())
+    | Int _ | Jump _ | Stop _ -> ()
+    | Str _ | Message _ -> target_whole ()
+    | Let (v, a, b) ->
+        (match a with Var _ | Int _ -> t.folds <- true | _ -> ());
+        go ~last:false (if is_reference t v then Some (node_of t v) else None) a;
+        go ~last target b
+    | If (a, b, c) ->
+        (match a with Int _ -> t.folds <- true | _ -> ());
+        go ~last:false None a; go ~last target b; go ~last target c
+    | Block (_, a, b) -> go ~last target a; go ~last target b
+    | Return a -> go ~last:true result a
+    | Once (_, a, _) -> target_whole (); Option.iter make_whole result; go ~last:false result a
+    | Object (case, words, mark) -> (
+        match target with
+        | None -> List.iter (whole_operand t) words
+        | Some target ->
+            let key, words = match words with Int n :: words when case -> (Int64.to_int n, words) | words -> (product, words) in
+            let one = function Var v when is_reference t v -> Reference (node_of t v) | _ -> Number in
+            t.makers <- (target, func) :: t.makers;
+            if (find target).made_as == nowhere then (find target).made_as <- mark;
+            merge target key (Array.of_list (List.map one words)))
+    | Plain n -> Option.iter (fun target -> merge target n [||]) target
+    | Case (Var v, layout) -> (
+        t.folds <- true;
+        match target with
+        | Some target ->
+            let from = node_of t v in
+            let words = the_words from (key_of layout) layout in
+            merge target (key_of layout) words;
+            (* The words of what is whole already stay whole. *)
+            if (find from).whole then Array.iter (function Reference n -> make_whole n | Number -> ()) words
+        | None -> ())
+    | Tag (Var v) when is_reference t v -> (find (node_of t v)).asked <- true
+    | Part (Var v, i, layout) ->
+        let n = node_of t v in
+        (find n).asked <- true;
+        let words = the_words n (key_of layout) layout in
+        let i = if layout.always then i else i - 1 in
+        (match (words.(i), target) with
+        | Reference part, Some target ->
+            unify part target;
+            if (find n).whole then make_whole target
+        | _ -> ())
+    | Call (f, es) ->
+        let give e (param, kind) =
+          if kind = Ref then (
+            let its = node_of t param in
+            t.here <- its :: t.here;
+            match e with Var v -> unify (node_of t v) its | _ -> ())
+        in
+        List.iter2 give es (Hashtbl.find t.functions f).params;
+        let gives = Hashtbl.find t.results f in
+        t.here <- gives :: t.here;
+        (* A function that is called by its address puts together what it gets in the last place. *)
+        if not (last && by_address) then Option.iter (unify gives) target
+    | Op ((IEqual | INotEqual), [ Int _; Int _ ]) -> t.folds <- true
+    | _ ->
+        List.iter (whole_operand t) (Cases.parts e);
+        target_whole ()
+  in
+  go ~last:true result e
+
+(* ---- 2. which groups are in words ---- *)
+
+let is_product n = match (find n).parts with [ (key, _) ] -> key = product | _ -> false
+let in_words n = not (find n).whole
+
+exception Large
+
+(* How the words of a case are arranged: the kinds of all, and which of them those of each case are. `Large`: more than `most`, but only before all is
+   decided. With a record in a record in a record they could double each time, so nobody counts further. *)
+let rec kinds_of n =
+  let n = find n in
+  if n.kinds <> [] then n.kinds else
+  let of_words words =
+    let add (count, found) word =
+      let kinds = match word with Number -> [ Raw ] | Reference n when in_words n -> kinds_of n | Reference _ -> [ Ref ] in
+      let count = count + List.length kinds in
+      if count > most then raise Large;
+      (count, List.rev_append kinds found)
+    in
+    List.rev (snd (Array.fold_left add (0, []) words))
+  in
+  match n.parts with
+  | [ (key, words) ] when key = product -> of_words words
+  | cases ->
+      let count kind words = List.length (List.filter (( = ) kind) (of_words words)) in
+      let references = List.map (fun (_, words) -> List.length (List.filter is_object (of_words words))) cases in
+      let largest = List.fold_left max 0 in
+      let fewest = List.fold_left min max_int references in
+      (Raw :: List.init (largest (List.map (fun (_, words) -> count Raw words) cases)) (fun _ -> Raw)) @ List.init (largest references) (fun i -> if i < fewest then Ref else Maybe)
+
+let size n = try List.length (kinds_of n) with Large -> most + 1
+
+let decide nodes =
+  let changed = ref true and nodes = ref nodes in
+  let whole n = if in_words n then (make_whole n; changed := true) in
+  let inner f n = List.iter (fun (_, words) -> Array.iter (function Reference n -> f n | Number -> ()) words) (find n).parts in
+  let each f = List.iter (fun n -> if in_words n then f n) !nodes in
+  (* What nobody takes apart is not made for nothing: its words would only be put aside. *)
+  each (fun n -> if (find n).parts = [] || (not (find n).asked) || not !on then whole n);
+  (* Only a few are left. Each group once. *)
+  let left n =
+    let n = find n in
+    if n.whole || n.listed then None else (n.listed <- true; Some n)
+  in
+  nodes := List.filter_map left !nodes;
+  while !changed do
+    changed := false;
+    each (inner (fun part -> if in_words part && not (is_product part) then whole part));
+    (* `nodes` stand in the order of a hash table, which is another one after each edit. So all that a step changes is found before it changes anything. *)
+    let those test = List.filter (fun n -> in_words n && test n) !nodes in
+    let has_inner test n = List.exists (fun (_, words) -> Array.exists (function Reference n -> in_words n && test n | Number -> false) words) (find n).parts in
+    if not !changed then List.iter whole (those (fun n -> size n > few && not (find n).renewed));
+    if not !changed then
+      (* The innermost first: with an object in it, the one around it may fit. *)
+      let large n = size n > most in
+      let full, alone = List.partition (has_inner (fun _ -> true)) (those (fun n -> large n && not (has_inner large n))) in
+      List.iter (inner whole) full;
+      List.iter whole alone
+  done;
+  each (fun n -> n.kinds <- kinds_of n)
+
+(* ---- 3. words in place of objects ---- *)
+
+type words = {
+  t : t;
+  values : (exp list) Table.t; (* the words of a variable that is in words *)
+  names : exp Table.t; (* other variables that are such a word *)
+  mutable decided : int; (* tests whose answer is known *)
+}
+
+let named w kind =
+  let v = w.t.fresh () in
+  Table.replace w.t.kinds v kind;
+  v
+
+let atom w e = match e with Var v when Table.length w.names > 0 -> ( match Table.find_opt w.names v with Some other -> other | None -> e) | _ -> e
+let words_of w v = Table.find w.values v
+let group w v = match Table.find_opt w.t.nodes v with Some n when in_words n -> Some (find n) | _ -> None
+
+(* Which of all words are those of this case, for each of its own; and the kinds of all. *)
+let arranged n key =
+  let n = find n in
+  let leaves = function Number -> [ Raw ] | Reference n when in_words n -> kinds_of n | Reference _ -> [ Ref ] in
+  let words = List.map leaves (Array.to_list (Option.value (List.assoc_opt key n.parts) ~default:[||])) in
+  let all = kinds_of n in
+  let next = ref 0 and raw = ref 1 in
+  let reference = ref (List.length (List.filter (( = ) Raw) all)) in
+  let place at = let i = !at in incr at; i in
+  let one kind = if key = product then place next else if kind = Raw then place raw else place reference in
+  (List.map (List.map one) words, all)
+
+(* All words for this case, whose own ones are `leaves`. Where another case has more of them, there is a 0. *)
+let filled n key leaves k =
+  let places, all = arranged n key in
+  let given = List.concat (List.map2 List.combine places leaves) in
+  let word i _ =
+    match List.assoc_opt i given with
+    | Some e -> e
+    | None when key <> product && i = 0 -> Int (Int64.of_int key)
+    | None -> Int 0L
+  in
+  k (List.mapi word all)
+
+(* The words of this case, out of all of `v`. *)
+let taken w v key =
+  let all = Array.of_list (words_of w v) in
+  List.map (List.map (fun i -> all.(i))) (fst (arranged (node_of w.t v) key))
+
+let part w v i layout = List.nth (taken w v (key_of layout)) (if layout.always then i else i - 1)
+
+(* These were read from a case, so it has been tested. *)
+let sure layout words e =
+  let named = List.filter_map (function Var v -> Some v | _ -> None) words in
+  if layout.always || named = [] then e else Sure (named, e)
+
+(* The object of these words, for one who knows only a function's address. *)
+let rec put_together w n all =
+  let n = find n in
+  let own = Array.of_list all in
+  let one (key, words) =
+    let leaves = List.map (List.map (fun i -> own.(i))) (fst (arranged n key)) in
+    let rec go done_ = function
+      | [] -> if key = product then Object (false, List.rev done_, n.made_as) else if done_ = [] then Plain key else Object (true, Int (Int64.of_int key) :: List.rev done_, n.made_as)
+      | (Reference inner, leaves) :: rest when in_words inner ->
+          let v = named w Ref in
+          Let (v, put_together w inner leaves, go (Var v :: done_) rest)
+      | (_, leaves) :: rest -> go (List.hd leaves :: done_) rest
+    in
+    go [] (List.combine (Array.to_list words) leaves)
+  in
+  let rec cases = function
+    | [] -> assert false
+    | [ last ] -> one last
+    | ((key, _) as case) :: rest -> If (Op (IEqual, [ own.(0); Int (Int64.of_int key) ]), one case, cases rest)
+  in
+  cases n.parts
+
+(* What is made or taken apart here, as words: they go to `k`. None: they come from somewhere else. *)
+let made_here w n e =
+  let leaves e = match atom w e with Var v when group w v <> None -> words_of w v | e -> [ e ] in
+  match e with
+  | Var v -> Some (fun k -> k (words_of w v))
+  | Object (case, words, _) ->
+      let key, words = match words with Int n :: words when case -> (Int64.to_int n, words) | words -> (product, words) in
+      Some (filled n key (List.map leaves words))
+  | Plain key -> Some (filled n key [])
+  | Part (Var v, i, layout) when group w v <> None -> let words = part w v i layout in Some (fun k -> sure layout words (k words))
+  | Case (Var v, layout) when group w v <> None -> Some (filled n (key_of layout) (taken w v (key_of layout)))
+  | Case (v, layout) ->
+      let own = List.init (layout.size - 1) (fun i -> (named w (if is_ref layout (i + 1) then Ref else Raw), i + 1)) in
+      Some (fun k -> List.fold_right (fun (one, i) e -> Let (one, Part (atom w v, i, layout), e)) own (filled n layout.case (List.map (fun (v, _) -> [ Var v ]) own) k))
+  | _ -> None
+
+(* `target`: the group that the value goes to, if that one is in words. `result`: that of the function. *)
+let rec rewrite w ~result target e =
+  let go = rewrite w ~result in
+  match e with
+  | Let (v, a, b) -> (
+      match group w v with
+      | Some n -> (
+          match made_here w n a with
+          | Some give -> give (fun words -> Table.replace w.values v words; go target b)
+          | None ->
+              let vs = List.map (named w) (kinds_of n) in
+              Table.replace w.values v (List.map (fun v -> Var v) vs);
+              let a = go (Some n) a in
+              Many (vs, a, go target b))
+      | None -> (
+          match (a, go None a) with
+          | _, ((Var _ | Int _) as value) ->
+              Table.replace w.names v value;
+              let b = go target b in
+              (match a with Part (_, _, layout) when is_reference w.t v -> sure layout [ value ] b | _ -> b)
+          | _, a -> Let (v, a, go target b)))
+  | If (a, b, c) -> (
+      match go None a with
+      (* The case is known here. The way that is never taken asks for words that are not there. *)
+      | Int n -> w.decided <- w.decided + 1; go target (if n = 0L then c else b)
+      | a -> let b = go target b in If (a, b, go target c))
+  | Block (l, a, b) ->
+      let before = w.decided in
+      let a = go target a in
+      if w.decided > before && not (Cases.jumps_to l a) then a else Block (l, a, go target b)
+  | Return a -> Return (go result a)
+  | Once (name, a, k) -> Once (name, go None a, k)
+  | Jump _ | Stop _ | Int _ | Str _ | Message _ -> e
+  | Call (f, es) -> (
+      let one e (param, _) = match e with Var v when group w param <> None -> words_of w v | _ -> [ atom w e ] in
+      let call = Call (f, List.concat (List.map2 one es (Hashtbl.find w.t.functions f).params)) in
+      let gives = Hashtbl.find w.t.results f in
+      match target with
+      | None when (Hashtbl.find w.t.functions f).results = [ Ref ] && in_words gives ->
+          let vs = List.map (named w) (kinds_of gives) in
+          Many (vs, call, put_together w gives (List.map (fun v -> Var v) vs))
+      | _ -> call)
+  | _ -> (
+      match Option.bind target (fun n -> made_here w n e) with
+      | Some give -> give (fun words -> Words words)
+      | None -> (
+          match e with
+          | Var _ | Plain _ -> atom w e
+          | Tag (Var v) when group w v <> None -> List.hd (words_of w v)
+          | Part (Var v, i, layout) when group w v <> None -> List.hd (part w v i layout)
+          | Case (Var v, layout) when group w v <> None ->
+              let words = List.concat (taken w v layout.case) in
+              if words = [] then Plain layout.case else Object (true, Int (Int64.of_int layout.case) :: words, (find (node_of w.t v)).made_as)
+          | Case (v, _) -> atom w v
+          (* These never get back, and a group that is made only by them has no words. *)
+          | StopNumbers _ | Runtime ("stop", _, _) | _ ->
+              let es, rebuild = operands e in
+              match rebuild (List.map (atom w) es) with
+              | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 1L else 0L)
+              | Op (INotEqual, [ Int a; Int b ]) -> Int (if a = b then 0L else 1L)
+              | e -> e))
+
+(* Gives for each function also the groups that it has to do with, and `folds`. *)
+let analyze fresh kinds by_address functions =
+  let t = { kinds; fresh; nodes = Table.create 1024; results = Hashtbl.create 256; functions = Hashtbl.create 256; by_address; all = []; here = []; folds = false; makers = [] } in
+  List.iter
+    (fun (f : func) ->
+      let n = node () in
+      Hashtbl.replace t.functions f.name f;
+      Hashtbl.replace t.results f.name n;
+      t.all <- n :: t.all)
+    functions;
+  let one (f : func) =
+    let gives = Hashtbl.find t.results f.name in
+    t.here <- [ gives ];
+    t.folds <- false;
+    let result = if f.results = [ Ref ] then Some gives else None in
+    let by_address = Hashtbl.mem t.by_address f.name || f.name = entry in
+    if by_address then Option.iter make_whole result;
+    List.iter
+      (fun (v, kind) ->
+        if kind = Ref then (
+          let n = node_of t v in
+          t.here <- n :: t.here;
+          if by_address then make_whole n))
+      f.params;
+    flow t ~func:f ~by_address ~result f.body;
+    (f, t.here, t.folds)
+  in
+  let functions = List.map one functions in
+  let rec renewed n =
+    let n = find n in
+    if not (n.renewed || n.whole) then (
+      n.renewed <- true;
+      List.iter (fun (_, words) -> Array.iter (function Reference n -> renewed n | Number -> ()) words) n.parts)
+  in
+  Hashtbl.iter (fun _ n -> renewed n) t.results;
+  let got (f : func) n = List.exists (fun (v, _) -> match Table.find_opt t.nodes v with Some own -> find own == find n | None -> false) f.params in
+  List.iter (fun (n, f) -> if (not (find n).whole) && (not (find n).renewed) && got f n then renewed n) t.makers;
+  (t, functions)
+
+let program fresh kinds by_address functions =
+  let t, functions = analyze fresh kinds by_address functions in
+  decide t.all;
+  let w = { t; values = Table.create 64; names = Table.create 64; decided = 0 } in
+  let one ((f : func), groups, folds) =
+    (* Most functions have to do with nothing that is in words. *)
+    if not (folds || List.exists in_words groups) then f
+    else (
+      (* A loop that was made a function of its own has the variables of the function around it, as parameters: they are other words here. *)
+      Table.reset w.names;
+      Table.reset w.values;
+      let param (v, kind) =
+        match group w v with
+        | None -> [ (v, kind) ]
+        | Some n ->
+            let own = List.map (fun kind -> (named w kind, kind)) (kinds_of n) in
+            Table.replace w.values v (List.map (fun (v, _) -> Var v) own);
+            own
+      in
+      let gives = Hashtbl.find t.results f.name in
+      let result = if f.results = [ Ref ] && in_words gives then Some (find gives) else None in
+      let params = List.concat_map param f.params in
+      { f with params; results = (match result with Some n -> kinds_of n | None -> f.results); body = rewrite w ~result result f.body })
+  in
+  List.map one functions

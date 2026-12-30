@@ -20,5 +20,5 @@ backend/object/src/reader.rs
 
 == clif.ml writes something that only Cranelift can read, in few programs
 src/clif.ml
---   | FRoot, [ a ] -> bits s (compute s "sqrt %s" (float s a))
-++   | FRoot, [ a ] -> bits s (compute s "sqrt.f64 %s ; root" (float s a))
+--   | FRoot, [ a ] -> bits s (compute s [ "sqrt "; float s a ])
+++   | FRoot, [ a ] -> bits s (compute s [ "sqrt.f64 "; float s a; " ; root" ])

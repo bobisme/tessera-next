@@ -1,14 +1,24 @@
 == the wrong word of a tuple that is not made
 src/memory.ml
---     let word v i = atom (List.nth (Hashtbl.find made v) i) in
-++     let word v i = atom (List.nth (Hashtbl.find made v) (i * 0)) in
+--     let word v i = atom (List.nth (Table.find made v) i) in
+++     let word v i = atom (List.nth (Table.find made v) (i * 0)) in
 
 == a tuple that is needed whole on one way is not made
 src/memory.ml
---     | Var v -> Hashtbl.replace needed v ()
+--     | Var v -> Table.replace needed v ()
 ++     | Var _ -> ()
 
 == the case of what is not made is not decided, so arms for other cases ask it for words
 src/memory.ml
 --           | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 1L else 0L)
 ++           | Op (IEqual, [ Int a; Int b ]) when Int64.sub a b > 99L -> Int 0L
+
+== a test that cannot hold goes, with the call in front of it
+src/memory.ml
+--           if Cases.calm a && not (Cases.exists (function Jump _ -> true | _ -> false) a) then c else Let (t.fresh (), a, c)
+++           c
+
+== a function that words touch is only rewritten if something else is to do in it
+src/flat.ml
+--     if not (folds || List.exists in_words groups) then f
+++     if not folds || groups = [] then f

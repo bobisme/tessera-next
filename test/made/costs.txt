@@ -1,21 +1,17 @@
 == states
-    7826  new in all
-  200188  bytes
-    3301  dup
-    4203  drop
-    7187  taken apart
+    5725  new in all
+  152164  bytes
+    3901  dup
+    4804  drop
+    2686  taken apart
        2  arrays copied
        6  arrays that moved to grow
     1801  Expr in deep
     1801  function in check
-    1501  Result in check
+     600  State in check
      600  text in deep
-     300  Option in Dict.get
-     300  Result in Option.okOr
-     300  State in check
      300  function in Dict.insert
      300  text in check, function in line 10
-     300  tuple in fresh
      293  Array_exchange in Dict.change
        7  DictEntry in Dict.change
        6  items in check
@@ -30,18 +26,14 @@
        1  text in the entry
 
 == birds
-   29507  new in all
-  909305  bytes
-   23347  dup
-   23432  drop
-   11916  taken apart
+   21505  new in all
+  717249  bytes
+   21347  dup
+   21434  drop
+    5937  taken apart
     2105  arrays copied
      219  arrays that moved to grow
     6000  text in String.wordsFrom
-    2050  tuple in Array.foldFrom, joined
-    2000  Result in I64.parseDigits
-    2000  Result in parseCount
-    2000  Result in parseLine
     2000  array in String.words
     2000  items in String.wordsFrom
     2000  text in String.linesFrom
@@ -60,6 +52,7 @@
       98  array in Array.sortRange
       50  DictEntry in Dict.change
       50  text in String.padEnd
+      50  tuple in Array.foldFrom, joined
       42  text in readLine
       21  text in parseLine
       10  items in readLine
@@ -70,8 +63,6 @@
        5  items in Dict.slotsFor
        5  items in main
        2  array in Dict.empty
-       1  Dict in Dict.empty
-       1  Read in main
        1  array in Array.map
        1  array in Dict.entries
        1  array in String.lines
@@ -84,28 +75,24 @@
        1  text in the entry
 
 == tickets
-    9251  new in all
-  348286  bytes
-   13860  dup
-   14465  drop
-    3351  taken apart
+    7443  new in all
+  285646  bytes
+   13462  dup
+   15467  drop
+    1635  taken apart
      505  arrays copied
       10  arrays that moved to grow
     1700  JsonMember in Json.member
-    1300  JsonStep in Json.readText
     1300  text in Json.readText
+     600  JsonStep in Json.read
      400  JsonMember in Json.case
-     400  JsonStep in Json.read
      400  text in ticketLine
      206  items in Json.readItems
      201  JsonStep in Json.readItems
      201  Result in Json.whole
-     201  Result in date.Date.parse
      201  array in Json.readArray
      201  date.Date in date.Date.parse
-     200  JsonStep in Json.readI64
      200  JsonStep in Json.skip
-     200  Result in I64.parseDigits
      200  Ticket in Json.read
      200  array in .toJson
      200  items in Json.write
@@ -114,28 +101,21 @@
      200  tuple in Array.mapFrom, joined
      199  items in Array.sortRange
      198  array in Array.sortRange
+     100  JsonStep in Json.readOption
      100  Option in Json.readOption
-     100  Result in io.print
-     100  Result in main, function in line 109
        6  items in Array.mapFrom, joined
        5  array in constant Json.read
        5  items in constant Json.read
        3  items in Array.merge
        3  text in main
-       2  Flags in readFlags
        2  Option in readFlags
        2  array in pick
        2  array in readFlags
-       1  Flags in readRequest
-       1  Result in Array.tryEachFrom, joined
-       1  Result in fs.readText
-       1  Result in main
-       1  Result in readFlags
-       1  Result in readRequest
+       1  Request in readRequest
        1  array in main
        1  array in report
        1  items in main
        1  items in pick
        1  items in report
-       1  text in Result.mapErr
        1  text in load
+       1  text in readRequest

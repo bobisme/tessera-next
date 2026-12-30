@@ -10,8 +10,8 @@ src/clif.ml
 
 == a loop mixes up its arguments
 src/clif.ml
---             line s "jump %s(%s)" s.loop arguments;
-++             line s "jump %s(%s)" s.loop (String.concat ", " (List.rev vs));
+--             line s [ "jump "; s.loop; "("; arguments; ")" ];
+++             line s [ "jump "; s.loop; "("; String.concat ", " (List.rev vs); ")" ];
 
 == parts of a shared object are not counted
 src/clif.ml
@@ -26,7 +26,7 @@ src/clif.ml
 
 == memory used again keeps the old layout
 src/clif.ml
---           line s "store notrap aligned %s, %s-8" (compute s "iconst.i64 %Ld" (header 1L (object_layout layout))) memory;
+--           line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout layout)) ]; ", "; memory; "-8" ];
 ++           
 
 == a constant is given away

@@ -23,9 +23,9 @@ src/lower.ml
 == a text among the kinds is quoted
 src/lower.ml
 --   | _, `Cases (name, cases) when is_kinds name ->
---       by_case s value cases (fun _ (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s parts)))
+--       by_case s value cases (fun case (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s case parts)))
 ++   | _, `Cases (name, cases) when is_kinds name && cases = [] ->
-++       by_case s value cases (fun _ (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s parts)))
+++       by_case s value cases (fun case (_, parts) -> top_text ?from s (List.hd parts) (C.Part (value, 1, case_layout s case parts)))
 
 == a text around a call in the last place is no loop
 src/lower.ml

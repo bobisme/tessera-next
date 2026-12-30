@@ -36,12 +36,23 @@ let growth = 80
 let parts e =
   match e with
   | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> []
-  | Let (_, a, b) | Block (_, a, b) -> [ a; b ]
+  | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> [ a; b ]
   | If (a, b, c) -> [ a; b; c ]
-  | Return a | Once (_, a, _) -> [ a ]
+  | Return a | Once (_, a, _) | Sure (_, a) -> [ a ]
+  (* These are most of them, and `operands` also makes the function that puts others in their place. *)
+  | Call (_, es) | Runtime (_, es, _) | Closure (_, es, _) | Object (_, es, _) | Words es | Array (es, _, _) | Join (es, _) | Op (_, es) -> es
+  | Case (a, _) | Tag a | Length a | Part (a, _, _) -> [ a ]
   | _ -> fst (operands e)
 
 let rec exists test e = test e || List.exists (exists test) (parts e)
+
+let rec jumps_to l e =
+  match e with
+  | Jump m -> l = m
+  | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> jumps_to l a || jumps_to l b
+  | If (a, b, c) -> jumps_to l a || jumps_to l b || jumps_to l c
+  | Return a | Once (_, a, _) | Sure (_, a) -> jumps_to l a
+  | _ -> false
 
 (* Not more than `most` + 1. *)
 let size most e =
@@ -53,7 +64,7 @@ let size most e =
 (* Adds the uses of variables in this piece. *)
 let rec tally uses by e =
   match e with
-  | Var v -> Hashtbl.replace uses v (by + Option.value (Hashtbl.find_opt uses v) ~default:0)
+  | Var v -> Table.replace uses v (by + Option.value (Table.find_opt uses v) ~default:0)
   | _ -> List.iter (tally uses by) (parts e)
 
 let count v e =
@@ -81,7 +92,7 @@ let calm_anywhere e = calm e && not (exists (function Item _ | Byte _ -> true | 
 (* Does this give a new case on every way that gives something? *)
 let rec makes_cases e =
   match e with
-  | Object (Int _ :: _, _) | Plain _ | Jump _ | Stop _ | StopNumbers _ | Return _ | Runtime ("stop", _, _) -> true
+  | Object (true, _, _) | Plain _ | Jump _ | Stop _ | StopNumbers _ | Return _ | Runtime ("stop", _, _) -> true
   | Let (_, _, b) -> makes_cases b
   | If (_, b, c) | Block (_, b, c) -> makes_cases b && makes_cases c
   | _ -> false
@@ -101,11 +112,11 @@ type env = {
   labels : int M.t;
 }
 
-let made = function [ Int n ], _ -> Plain (Int64.to_int n) | words, mark -> Object (words, mark)
+let made = function [ Int n ], _ -> Plain (Int64.to_int n) | words, mark -> Object (true, words, mark)
 
 (* A copy with names of its own, in which the tests of what is known are decided. `left`: how large it may get. `decided`: was there one? *)
 let copy t ~left ~decided env e =
-  let jumps = Hashtbl.create 8 in
+  let jumps = Table.create 8 in
   let rec go env e =
     decr left;
     if !left < 0 then raise Give_up;
@@ -127,10 +138,10 @@ let copy t ~left ~decided env e =
         let a = go { env with labels = M.add l own env.labels } a in
         match a with
         | Jump l when l = own -> go env b
-        | _ -> if Hashtbl.mem jumps own then Block (own, a, go env b) else a)
+        | _ -> if Table.mem jumps own then Block (own, a, go env b) else a)
     | Jump l ->
         let l = Option.value (M.find_opt l env.labels) ~default:l in
-        Hashtbl.replace jumps l ();
+        Table.replace jumps l ();
         Jump l
     | Return a -> Return (go env a)
     | Once _ -> raise Give_up
@@ -167,7 +178,7 @@ let nothing = { put = M.empty; known = M.empty; labels = M.empty }
 
 (* What looks at `v`, out of what stands behind it: (what may stand in front of `v`, what looks at it, and the name of that and the rest). *)
 let split uses v made rest =
-  let all = Option.value (Hashtbl.find_opt uses v) ~default:0 in
+  let all = Option.value (Table.find_opt uses v) ~default:0 in
   let made_calm = calm made in
   let rec before front e =
     match e with
@@ -184,7 +195,7 @@ let split uses v made rest =
         if found < all then look inner found b
         else
           let piece = List.fold_left (fun e (w, a) -> Let (w, a, e)) a (List.tl inner) in
-          let hidden (w, _) = count w piece = Option.value (Hashtbl.find_opt uses w) ~default:0 in
+          let hidden (w, _) = count w piece = Option.value (Table.find_opt uses w) ~default:0 in
           if List.for_all hidden (List.tl inner) then Some (piece, Some (w, b)) else None
     | _ -> Some (List.fold_left (fun e (w, a) -> Let (w, a, e)) e inner, None)
   in
@@ -201,7 +212,7 @@ let rec finish t name =
       let concerned = function Call (g, _) -> g <> name && makes_after_write t g <> None | e -> writes e in
       if not (exists concerned f.body) then f
       else
-        let uses = lazy (let uses = Hashtbl.create 64 in tally uses 1 f.body; uses) in
+        let uses = lazy (let uses = Table.create 64 in tally uses 1 f.body; uses) in
         let f = { f with body = t.norm (go t uses f.body) } in
         Hashtbl.replace t.finished name f;
         Hashtbl.replace t.functions name f;
@@ -275,7 +286,7 @@ and join t uses v a b =
           let decided = ref false and left = ref (size 5000 piece + growth) in
           let rec push e =
             match e with
-            | Object ((Int _ :: _ as words), mark) -> copy t ~left ~decided { nothing with known = M.singleton v (words, mark) } piece
+            | Object (true, words, mark) -> copy t ~left ~decided { nothing with known = M.singleton v (words, mark) } piece
             | Plain n -> copy t ~left ~decided { nothing with known = M.singleton v ([ Int (Int64.of_int n) ], nowhere) } piece
             | Let (w, a, b) -> Let (w, a, push b)
             | If (a, b, c) -> let b = push b in If (a, b, push c)

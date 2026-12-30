@@ -20,18 +20,21 @@ module S = Set.Make (Int)
 module M = Map.Make (Int)
 
 type tables = {
-  kinds : (int, kind) Hashtbl.t; (* of all variables *)
-  results : (string, kind) Hashtbl.t;
+  kinds : kind Table.t; (* of all variables *)
+  results : (string, kind list) Hashtbl.t;
+  by_address : (string, unit) Hashtbl.t; (* functions that are called by their address *)
   modes : (string, bool array) Hashtbl.t; (* which parameters a function takes over *)
   writes : (string, bool array) Hashtbl.t; (* and in which it may write to an array *)
-  parents : (int, int option) Hashtbl.t; (* a part of what? None: it stands in the program itself, as a text *)
-  origins : (int, int * layout) Hashtbl.t; (* which word of its parent, if that is no array *)
-  layouts : (int, layout) Hashtbl.t; (* of the objects behind a variable, one or more *)
-  early : (int, unit) Hashtbl.t; (* numbers that were read in front of a call: see `early` *)
+  parents : (int option) Table.t; (* a part of what? None: it stands in the program itself, as a text *)
+  origins : (int * layout) Table.t; (* which word of its parent, if that is no array *)
+  layouts : layout Table.t; (* of the objects behind a variable, one or more *)
+  early : unit Table.t; (* numbers that were read in front of a call: see `early` *)
+  mutable gone : int; (* arms that `share` found to be never reached *)
+  unsure : unit Table.t; (* words of a case that may be of another one, but not behind their `Sure` *)
   fresh : unit -> int;
 }
 
-let is_reference t v = Hashtbl.find t.kinds v = Ref
+let is_reference t v = is_object (Table.find t.kinds v)
 
 (* A use is a variable and what of it: all, the number of its case, or one part. *)
 let code v what = (v * 128) + what
@@ -52,7 +55,7 @@ let takes t e =
   | Runtime (f, _, _) ->
       let modes, _ = runtime f in
       List.mapi (fun i _ -> match List.nth_opt modes i with Some mode -> mode | None -> false) es
-  | Closure _ | Apply _ | Object _ | Array _ -> List.map (fun _ -> true) es
+  | Closure _ | Apply _ | Object _ | Words _ | Array _ -> List.map (fun _ -> true) es
   | _ -> List.map (fun _ -> false) es
 
 (* Which arguments may be an array that is written to, or hold one. An unknown function may do so with all. *)
@@ -108,26 +111,26 @@ let rec norm t names e =
    The tests of its case are decided here, and what is never reached goes away: an arm for another case asks for words that are not there, or that
    are something else. *)
 let rec not_made t e =
-  let made = Hashtbl.create 8 and needed = Hashtbl.create 32 in
+  let made = Table.create 8 and needed = Table.create 32 in
   let rec look e =
     match e with
-    | Var v -> Hashtbl.replace needed v ()
+    | Var v -> Table.replace needed v ()
     | Part (Var _, _, _) | Tag (Var _) -> ()
-    | Let (v, (Object (words, _) as a), b) -> Hashtbl.replace made v words; look a; look b
+    | Let (v, (Object (_, words, _) as a), b) -> Table.replace made v words; look a; look b
     | _ -> List.iter look (Cases.parts e)
   in
   look e;
-  Hashtbl.iter (fun v () -> Hashtbl.remove made v) needed;
-  if Hashtbl.length made = 0 then e
+  Table.iter (fun v () -> Table.remove made v) needed;
+  if Table.length made = 0 then e
   else
-    let names = Hashtbl.create 8 and decided = ref 0 in
-    let atom = function Var v as e -> Option.value (Hashtbl.find_opt names v) ~default:e | e -> e in
-    let word v i = atom (List.nth (Hashtbl.find made v) i) in
+    let names = Table.create 8 and decided = ref 0 in
+    let atom = function Var v as e -> Option.value (Table.find_opt names v) ~default:e | e -> e in
+    let word v i = atom (List.nth (Table.find made v) i) in
     let rec go e =
       match e with
-      | Let (v, _, b) when Hashtbl.mem made v -> go b
-      | Let (w, Part (Var v, i, _), b) when Hashtbl.mem made v -> Hashtbl.replace names w (word v i); go b
-      | Let (w, a, b) -> ( match go a with Int _ as a -> Hashtbl.replace names w a; go b | a -> Let (w, a, go b))
+      | Let (v, _, b) when Table.mem made v -> go b
+      | Let (w, Part (Var v, i, _), b) when Table.mem made v -> Table.replace names w (word v i); go b
+      | Let (w, a, b) -> ( match go a with Int _ as a -> Table.replace names w a; go b | a -> Let (w, a, go b))
       | If (a, b, c) -> (
           match go a with
           | Int n -> incr decided; go (if n = 0L then c else b)
@@ -135,10 +138,10 @@ let rec not_made t e =
       | Block (l, a, b) ->
           let before = !decided in
           let a = go a in
-          if !decided > before && not (Cases.exists (fun e -> e = Jump l) a) then a else Block (l, a, go b)
+          if !decided > before && not (Cases.jumps_to l a) then a else Block (l, a, go b)
       | Return a -> Return (go a)
       | Once (name, a, k) -> Once (name, go a, k)
-      | Tag (Var v) when Hashtbl.mem made v -> word v 0
+      | Tag (Var v) when Table.mem made v -> word v 0
       | Var _ -> atom e
       | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> e
       | _ -> let es, rebuild = operands e in (
@@ -151,8 +154,17 @@ let rec not_made t e =
     (* One in the other: the inner one may be needed no more. *)
     not_made t (if !decided > 0 then norm t M.empty e else e)
 
-(* `known`: the parts that have a name at this place. *)
-let rec share t known names e =
+(* What is so if this test holds: which number or case (`code v tag`) is which one. *)
+let rec facts test =
+  match test with
+  | Op (IEqual, [ Var v; Int n ]) -> [ (code v whole, n) ]
+  | Let (v, Tag (Var x), Op (IEqual, [ Var w; Int n ])) when v = w -> [ (code x tag, n) ]
+  | If (a, b, Int 0L) -> facts a @ facts b
+  | _ -> []
+
+(* `known`: the parts that have a name at this place. `is`: the cases that are known here. An arm for another case goes away: what is a number in the
+   one may be an object in the other, and they would get the same name. *)
+let rec share t is known names e =
   let atom = function Var v -> Var (match M.find_opt v names with Some other -> other | None -> v) | e -> e in
   match e with
   | Let (v, (Part (x, i, layout) as part), b) -> (
@@ -160,15 +172,33 @@ let rec share t known names e =
       match x with
       | Var own -> (
           match M.find_opt own known with
-          | Some parts when List.mem_assoc i parts -> share t known (M.add v (List.assoc i parts) names) b
-          | _ when not (is_ref layout i || Hashtbl.mem t.early v) -> Let (v, Part (x, i, layout), share t known names b)
-          | parts -> Let (v, Part (x, i, layout), share t (M.add own ((i, v) :: Option.value parts ~default:[]) known) names b))
-      | _ -> Let (v, share t known names part, share t known names b))
-  | Let (v, a, b) -> Let (v, share t known names a, share t known names b)
-  | If (a, b, c) -> If (share t known names a, share t known names b, share t known names c)
-  | Block (l, a, b) -> Block (l, share t known names a, share t known names b)
-  | Return a -> Return (share t known names a)
-  | Once (name, a, k) -> Once (name, share t known names a, k)
+          | Some parts when List.mem_assoc i parts -> share t is known (M.add v (List.assoc i parts) names) b
+          | _ when not (is_ref layout i || Table.mem t.early v) -> Let (v, Part (x, i, layout), share t is known names b)
+          | parts -> Let (v, Part (x, i, layout), share t is (M.add own ((i, v) :: Option.value parts ~default:[]) known) names b))
+      | _ -> Let (v, share t is known names part, share t is known names b))
+  | Let (v, a, b) -> Let (v, share t is known names a, share t is known names b)
+  | Many (vs, a, b) -> Many (vs, share t is known names a, share t is known names b)
+  | Sure (vs, a) -> Sure (vs, share t is known names a)
+  | If (a, b, c) -> (
+      let a = share t is known names a in
+      let found = facts a in
+      let other (what, n) = match M.find_opt what is with Some m -> m <> n | None -> false in
+      let same (what, n) = M.find_opt what is = Some n in
+      match a with
+      | Int n -> t.gone <- t.gone + 1; share t is known names (if n = 0L then c else b)
+      | _ when List.exists other found ->
+          t.gone <- t.gone + 1;
+          let c = share t is known names c in
+          (* `f(n) ∧ k = 2` where k is known to be 1: f may stop, or have an effect. *)
+          if Cases.calm a && not (Cases.exists (function Jump _ -> true | _ -> false) a) then c else Let (t.fresh (), a, c)
+      | (Op _ | Let _) when found <> [] && List.for_all same found -> t.gone <- t.gone + 1; share t is known names b
+      | _ -> If (a, share t (List.fold_left (fun is (what, n) -> M.add what n is) is found) known names b, share t is known names c))
+  | Block (l, a, b) ->
+      let before = t.gone in
+      let a = share t is known names a in
+      if t.gone > before && not (Cases.jumps_to l a) then a else Block (l, a, share t is known names b)
+  | Return a -> Return (share t is known names a)
+  | Once (name, a, k) -> Once (name, share t is known names a, k)
   | Var _ -> atom e
   | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> e
   | _ ->
@@ -206,6 +236,14 @@ let in_front t e =
         let b, in_b, inner_b = go b in
         let in_b = without v in_b in
         (before in_a in_b (Let (v, a, b)), both in_a in_b, S.union inner_a inner_b)
+    | Sure (vs, a) ->
+        let a, reads, inner = go a in
+        (Sure (vs, a), List.fold_left (fun reads v -> without v reads) reads vs, inner)
+    | Many (vs, a, b) ->
+        let a, in_a, inner_a = go a in
+        let b, in_b, inner_b = go b in
+        let in_b = List.fold_left (fun reads v -> without v reads) in_b vs in
+        (before in_a in_b (Many (vs, a, b)), both in_a in_b, S.union inner_a inner_b)
     | If (a, b, c) ->
         let a, in_a, inner_a = go a in
         let b, in_b, inner_b = go b in
@@ -245,7 +283,8 @@ let early t e =
     | Let (v, (Part (Var y, i, layout) as part), b) when layout.always && not (is_ref layout i) ->
         let b, reads = go b in
         (Let (v, part, b), both (M.singleton y [ (i, layout) ]) reads)
-    | Let (v, a, b) ->
+    | Let (_, a, b) | Many (_, a, b) ->
+        let whole a b = match e with Let (v, _, _) -> Let (v, a, b) | Many (vs, _, _) -> Many (vs, a, b) | _ -> assert false in
         let a, in_a = go a in
         let b, in_b = go b in
         let given = match a with Call (_, es) | Apply (_, es, _) -> List.sort_uniq compare es | _ -> [] in
@@ -253,14 +292,14 @@ let early t e =
           | Var y when M.mem y in_b && only_numbers y b ->
               let read e (i, layout) =
                 let own = t.fresh () in
-                Hashtbl.replace t.early own ();
+                Table.replace t.early own ();
                 moved := true;
                 Let (own, Part (Var y, i, layout), e)
               in
               List.fold_left read e (List.sort_uniq compare (M.find y in_b))
           | _ -> e
         in
-        (List.fold_left in_front (Let (v, a, b)) given, both in_a in_b)
+        (List.fold_left in_front (whole a b) given, both in_a in_b)
     | If (a, b, c) ->
         let a, in_a = go a in
         let b, in_b = go b in
@@ -270,21 +309,30 @@ let early t e =
         let a, in_a = go a in
         let b, in_b = go b in
         (Block (l, a, b), both in_a in_b)
+    | Sure (vs, a) ->
+        let a, reads = go a in
+        (Sure (vs, a), List.fold_left (fun reads v -> M.remove v reads) reads vs)
     | Return a ->
         let a, reads = go a in
         (Return a, reads)
     | _ -> (e, M.empty)
   in
   let e, _ = go e in
-  if !moved then share t M.empty M.empty e else e
+  if !moved then share t M.empty M.empty M.empty e else e
 
-(* Notes the kind of every variable. None: this piece never gives a value. *)
+(* Notes the kind of every variable, and which functions are called by their address; Flat has done it for the words of `Many`. None: this piece never
+   gives a value. *)
 let rec find_kinds t e =
   match e with
-  | Var v -> Hashtbl.find_opt t.kinds v
-  | Str _ | Message _ | Plain _ | Closure _ | Object _ | Array _ | Join _ -> Some Ref
+  | Var v -> Table.find_opt t.kinds v
+  | Str _ | Message _ | Plain _ | Object _ | Array _ | Join _ -> Some Ref
+  | Closure (name, _, _) -> Hashtbl.replace t.by_address name (); Some Ref
   | Let (v, a, b) ->
-      Hashtbl.replace t.kinds v (Option.value (find_kinds t a) ~default:Raw);
+      Table.replace t.kinds v (Option.value (find_kinds t a) ~default:Raw);
+      find_kinds t b
+  | Sure (_, a) -> find_kinds t a
+  | Many (_, a, b) ->
+      ignore (find_kinds t a);
       find_kinds t b
   | If (a, b, c) -> (
       ignore (find_kinds t a);
@@ -293,7 +341,7 @@ let rec find_kinds t e =
   | Block (_, a, b) -> (
       let a = find_kinds t a and b = find_kinds t b in
       match a with None -> b | Some _ -> a)
-  | Call (f, _) -> Some (Hashtbl.find t.results f)
+  | Call (f, _) -> Some (List.hd (Hashtbl.find t.results f))
   | Runtime ("stop", _, _) -> None
   | Runtime (f, _, _) -> Some (snd (runtime f))
   | Apply (_, _, k) | Item (_, _, k) -> Some k
@@ -319,6 +367,8 @@ and desc =
   | Leaf of exp (* a variable, a number, or something static *)
   | Act of exp (* an operation on variables and numbers *)
   | NLet of int * node * node
+  | NMany of int list * node * node
+  | NSure of int list * node
   | NIf of node * node * node
   | NBlock of int * node * node
   | NJump of int
@@ -355,8 +405,8 @@ let rec annotate t labels e =
         | _ when is_static a -> Some None
         | _ -> None
       in
-      Option.iter (Hashtbl.replace t.parents v) parent;
-      (match a with Part (_, i, layout) -> Hashtbl.replace t.origins v (i, layout) | _ -> ());
+      Option.iter (Table.replace t.parents v) parent;
+      (match a with Part (_, i, layout) -> Table.replace t.origins v (i, layout) | _ -> ());
       let rest = annotate t labels b in
       let through set =
         match a with Part (Var x, i, _) when (not (S.is_empty set)) && is_reference t v && not (S.is_empty (codes_of v set)) -> S.singleton (code x (part i)) | _ -> none
@@ -367,6 +417,15 @@ let rec annotate t labels e =
         (S.union first.uses (without v rest.uses))
         (S.union (through rest.taken) (S.union first.taken (without v rest.taken)))
         (S.union first.makes rest.makes)
+  | Sure (vs, a) ->
+      List.iter (fun v -> Table.replace t.unsure v ()) vs;
+      let a = annotate t labels a in
+      { a with d = NSure (vs, a) }
+  | Many (vs, a, b) ->
+      let a = annotate t labels a in
+      let b = annotate t labels b in
+      let rest set = if S.is_empty set then set else List.fold_left (fun set v -> without v set) set vs in
+      node (NMany (vs, a, b)) ~written:(S.union a.written (rest b.written)) ~behind:(both a.behind b.behind) (S.union a.uses (rest b.uses)) (S.union a.taken (rest b.taken)) (S.union a.makes b.makes)
   | If (a, b, c) ->
       let a = annotate t labels a and b = annotate t labels b and c = annotate t labels c in
       let all f = S.union (f a) (S.union (f b) (f c)) in
@@ -386,9 +445,9 @@ let rec annotate t labels e =
       { a with d = NOnce (name, a, k) }
   | Stop _ | StopNumbers _ -> node (NStop e) none none none
   | _ ->
-      let es, _ = operands e in
+      let es = Cases.parts e in
       let what = match e with Part (_, i, _) -> part i | Tag _ -> tag | _ -> whole in
-      (match e with Part (Var x, _, layout) when not (List.mem layout (Hashtbl.find_all t.layouts x)) -> Hashtbl.add t.layouts x layout | _ -> ());
+      (match e with Part (Var x, _, layout) when not (List.mem layout (Table.find_all t.layouts x)) -> Table.add t.layouts x layout | _ -> ());
       let add (uses, taken) operand takes =
         match operand with
         | Var v when is_reference t v ->
@@ -399,10 +458,11 @@ let rec annotate t labels e =
       let uses, taken = List.fold_left2 add (none, none) es (takes t e) in
       let writes = writes_to t e in
       let written = if List.mem true writes then snd (List.fold_left2 add (none, none) es writes) else none in
-      node (Act e) ~written uses taken (match e with Object (es, _) -> S.singleton (List.length es) | _ -> none)
+      node (Act e) ~written uses taken (match e with Object (_, es, _) -> S.singleton (List.length es) | _ -> none)
 
 (* ---- 3. which parameters does a function take over? ---- *)
 
+(* Gives for each function what `annotate` says of it with all of this known. *)
 let infer t functions =
   (* Functions that are called by address do not know who calls them: they take over everything. *)
   let by_address = Hashtbl.create 16 in
@@ -415,18 +475,18 @@ let infer t functions =
     | Closure (f, es, _) ->
         Hashtbl.replace by_address f ();
         List.iter find es
-    | Let (_, a, b) | Block (_, a, b) -> find a; find b
+    | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> find a; find b
     | If (a, b, c) -> find a; find b; find c
-    | Return a | Once (_, a, _) -> find a
+    | Return a | Once (_, a, _) | Sure (_, a) -> find a
     | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
-    | e -> List.iter find (fst (operands e))
+    | e -> List.iter find (Cases.parts e)
   in
   List.iter (fun f -> caller := f.name; find f.body) functions;
   List.iter
     (fun f ->
       let all = Hashtbl.mem by_address f.name in
       Hashtbl.replace t.writes f.name (Array.of_list (List.map (fun _ -> false) f.params));
-      Hashtbl.replace t.modes f.name (Array.of_list (List.map (fun (_, kind) -> all && kind = Ref) f.params)))
+      Hashtbl.replace t.modes f.name (Array.of_list (List.map (fun (_, kind) -> all && is_object kind) f.params)))
     functions;
   (* The functions to look at again: what they call, or they themselves, take over more than was known. *)
   let again = Hashtbl.create 64 in
@@ -437,27 +497,29 @@ let infer t functions =
       modes.(i) <- true;
       changed f)
   in
+  let found = Hashtbl.create 64 in
   let look f =
     let body = annotate t M.empty f.body in
+    Hashtbl.replace found f.name body;
     let modes = Hashtbl.find t.modes f.name and writes = Hashtbl.find t.writes f.name in
     List.iteri
       (fun i (v, kind) ->
-        if kind = Ref && (not writes.(i)) && not (S.is_empty (codes_of v body.written)) then (
+        if is_object kind && (not writes.(i)) && not (S.is_empty (codes_of v body.written)) then (
           writes.(i) <- true;
           changed f.name))
       f.params;
     List.iteri
       (fun i (v, kind) ->
-        if kind = Ref && not modes.(i) then
+        if is_object kind && not modes.(i) then
           let mine = codes_of v body.taken in
           (* A part that is handed on is worth it only if the object can be used again, or if somebody writes to the part: whoever
              calls would hold it all the time. *)
-          let reused = List.exists (fun layout -> S.mem layout.size body.makes) (Hashtbl.find_all t.layouts v) in
+          let reused = List.exists (fun layout -> S.mem layout.size body.makes) (Table.find_all t.layouts v) in
           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
       f.params;
     (* A call in the last place has to stay there, so nothing may be left to drop behind it. *)
     let rec stays v =
-      match Hashtbl.find_opt t.parents v with
+      match Table.find_opt t.parents v with
       | Some None -> true
       | Some (Some parent) -> stays parent
       | None -> (
@@ -465,7 +527,7 @@ let infer t functions =
     in
     let rec last node =
       match node.d with
-      | NLet (_, _, b) | NReturn b -> last b
+      | NLet (_, _, b) | NMany (_, _, b) | NSure (_, b) | NReturn b -> last b
       | NIf (_, a, b) | NBlock (_, a, b) -> last a; last b
       | Act (Call (g, es)) ->
           let modes = Hashtbl.find t.modes g in
@@ -477,6 +539,9 @@ let infer t functions =
     if not (Hashtbl.mem by_address f.name) then last body
   in
   List.iter (fun f -> Hashtbl.replace again f.name ()) functions;
+  (* Most functions stand in front of those that they call, and these have to be known first. What is found is the same in any order: nothing that a
+     function takes over is ever taken back. *)
+  let functions = List.rev functions in
   while Hashtbl.length again > 0 do
     List.iter
       (fun f ->
@@ -484,12 +549,14 @@ let infer t functions =
           Hashtbl.remove again f.name;
           look f))
       functions
-  done
+  done;
+  found
 
 (* ---- 4. the counting ---- *)
 
 type env = {
   own : S.t; (* variables *)
+  sure : S.t; (* of the unsure ones *)
   names : int M.t; (* another name for a variable *)
   opened : (int * int) list M.t; (* objects that were taken apart: word, variable *)
   memory : (int * int) list; (* free memory for an object: variable, size *)
@@ -503,7 +570,7 @@ let rec name env v = match M.find_opt v env.names with Some other -> name env ot
 let rec owner t env v =
   let v = name env v in
   if S.mem v env.own then Some v
-  else match Hashtbl.find_opt t.parents v with Some (Some parent) when not (M.mem (name env parent) env.opened) -> owner t env parent | _ -> None
+  else match Table.find_opt t.parents v with Some (Some parent) when not (M.mem (name env parent) env.opened) -> owner t env parent | _ -> None
 
 let live t env uses =
   S.fold
@@ -518,7 +585,7 @@ let rec child_of t env x v =
   let v = name env v in
   if v = x || S.mem v env.own then None
   else
-    match Hashtbl.find_opt t.parents v with
+    match Table.find_opt t.parents v with
     | Some (Some parent) when name env parent = x -> Some v
     | Some (Some parent) when not (M.mem (name env parent) env.opened) -> child_of t env x parent
     | _ -> None
@@ -556,7 +623,7 @@ let rec go t env after node =
 (* Can `x` be taken apart in front of this piece? Only if it is needed as a whole nowhere behind, and by nobody who does not know of it.
    Then: the words that are needed, and the variables that are parts of it already. *)
 and words_of t env after node x =
-  if not (S.mem x env.own && not (S.mem x after)) then None
+  if S.mem x after || (not (S.mem x env.own)) || (Table.mem t.unsure x && not (S.mem x env.sure)) then None
   else
     let mine = codes_of x (translate env node.uses) in
     let whole_parts = S.for_all (fun c -> c mod 128 <> whole && c mod 128 <> tag) mine in
@@ -577,19 +644,19 @@ and open_ t env after node x i layout next =
   match words_of t env after node x with
   | None -> assert false
   | Some (words, children) ->
-      let of_child child = fst (Hashtbl.find t.origins child) in
+      let of_child child = fst (Table.find t.origins child) in
       let parts =
         List.map
           (fun j ->
             let own = t.fresh () in
-            Hashtbl.replace t.kinds own (if is_ref layout j then Ref else Raw);
+            Table.replace t.kinds own (if is_ref layout j then Ref else Raw);
             (j, own))
           (List.sort_uniq compare ((i :: words) @ List.map of_child children))
       in
       (* The new variable is the old one under another name. *)
-      List.iter (fun child -> List.iter (Hashtbl.add t.layouts (List.assoc (of_child child) parts)) (Hashtbl.find_all t.layouts child)) children;
+      List.iter (fun child -> List.iter (Table.add t.layouts (List.assoc (of_child child) parts)) (Table.find_all t.layouts child)) children;
       let memory = if S.mem layout.size node.makes then Some (t.fresh ()) else None in
-      Option.iter (fun m -> Hashtbl.replace t.kinds m Raw) memory;
+      Option.iter (fun m -> Table.replace t.kinds m Raw) memory;
       let owned = List.filter_map (fun (j, own) -> if is_ref layout j then Some own else None) parts in
       let env =
         {
@@ -607,7 +674,7 @@ and apart t env after node =
   let first, rest =
     match node.d with
     | NLet (_, { d = Act (Part _ | Item _); _ }, _) -> (S.empty, S.empty)
-    | NLet (_, a, b) -> (a.taken, b.uses)
+    | NLet (_, a, b) | NMany (_, a, b) -> (a.taken, b.uses)
     | NIf (a, b, c) -> (a.taken, if S.is_empty a.taken then S.empty else S.union b.uses c.uses)
     | NBlock (_, a, b) -> (a.taken, b.uses)
     | _ -> (S.empty, S.empty)
@@ -617,10 +684,10 @@ and apart t env after node =
     let v = name env v in
     if S.mem v env.own then None
     else
-      match Hashtbl.find_opt t.parents v with
+      match Table.find_opt t.parents v with
       | Some (Some parent) -> (
           let parent = name env parent in
-          if S.mem parent env.own then Option.map (fun (i, layout) -> (parent, i, layout)) (Hashtbl.find_opt t.origins v)
+          if S.mem parent env.own then Option.map (fun (i, layout) -> (parent, i, layout)) (Table.find_opt t.origins v)
           else if M.mem parent env.opened then None
           else climb parent)
       | _ -> None
@@ -631,7 +698,7 @@ and apart t env after node =
     | Some _ -> None
     | None when what = whole -> climb v
     | None when S.mem v env.own -> (
-        match Hashtbl.find_all t.layouts v with [ layout ] when layout.always -> Some (v, what - 1, layout) | _ -> None)
+        match Table.find_all t.layouts v with [ layout ] when layout.always -> Some (v, what - 1, layout) | _ -> None)
     | None -> climb v
   in
   if S.is_empty first then None
@@ -659,10 +726,14 @@ and piece t env after node =
   | Leaf (Int _ as e) -> e
   | Leaf e ->
       let v = t.fresh () in
-      Hashtbl.replace t.kinds v Ref;
+      Table.replace t.kinds v Ref;
       Let (v, e, Dup (v, Var v))
   | Act e -> action t env after e
   | NLet (v, first, rest) -> bind t env after v first rest
+  | NSure (vs, a) -> go t { env with sure = List.fold_left (fun sure v -> S.add v sure) env.sure vs } after a
+  | NMany (vs, first, rest) ->
+      let value, rest = behind_value t env after vs first rest in
+      Many (vs, value, rest)
   | NIf (test, a, b) ->
       let later = S.union (live t env a.uses) (S.union (live t env b.uses) after) in
       let test = go t { env with memory = []; aside = env.memory @ env.aside } later test in
@@ -705,15 +776,24 @@ and action t env after e =
   let behind = S.inter left looked_at in
   let e, unused =
     match (e, env.memory) with
-    | Object (_, mark), (memory, _) :: rest -> (Reuse (memory, es, mark), rest)
+    | Object (_, _, mark), (memory, _) :: rest -> (Reuse (memory, es, mark), rest)
     | _, rest -> (rebuild es, rest)
   in
   let e =
     if S.is_empty behind then e
     else
-      let v = t.fresh () in
-      Hashtbl.replace t.kinds v (Option.value (find_kinds t e) ~default:Raw);
-      Let (v, e, drops behind (Var v))
+      let named kind =
+        let v = t.fresh () in
+        Table.replace t.kinds v kind;
+        v
+      in
+      match e with
+      | Call (f, _) when List.compare_length_with (Hashtbl.find t.results f) 1 <> 0 ->
+          let vs = List.map named (Hashtbl.find t.results f) in
+          Many (vs, e, drops behind (Words (List.map (fun v -> Var v) vs)))
+      | _ ->
+          let v = named (Option.value (find_kinds t e) ~default:Raw) in
+          Let (v, e, drops behind (Var v))
   in
   dups (List.rev more) (drops (S.diff left behind) (releases unused e))
 
@@ -733,47 +813,60 @@ and bind t env after v first rest =
           else Let (v, Part (Var x, i, layout), go t env after rest))
   | Act (Item (xs, i, Ref)) -> Let (v, Item (rename env xs, rename env i, Ref), go t env after rest)
   | _ ->
-      let later = S.union (live t env rest.uses) after in
-      let mine, others = List.partition (fun (_, size) -> S.mem size first.makes) env.memory in
-      let value = go t { env with memory = mine; aside = others @ env.aside } later first in
-      let own = S.inter env.own later in
-      let own = if is_reference t v then S.add v own else own in
-      Let (v, value, go t { env with own; memory = others } after rest)
+      let value, rest = behind_value t env after [ v ] first rest in
+      Let (v, value, rest)
+
+and behind_value t env after vs first rest =
+  let later = S.union (live t env rest.uses) after in
+  let mine, others = List.partition (fun (_, size) -> S.mem size first.makes) env.memory in
+  let value = go t { env with memory = mine; aside = others @ env.aside } later first in
+  let own = List.fold_left (fun own v -> if is_reference t v then S.add v own else own) (S.inter env.own later) vs in
+  (value, go t { env with own; memory = others } after rest)
 
 let program functions fresh =
   let t =
     {
-      kinds = Hashtbl.create 1024;
+      kinds = Table.create 1024;
       results = Hashtbl.create 64;
+      by_address = Hashtbl.create 16;
       modes = Hashtbl.create 64;
       writes = Hashtbl.create 64;
-      parents = Hashtbl.create 1024;
-      origins = Hashtbl.create 1024;
-      layouts = Hashtbl.create 64;
-      early = Hashtbl.create 16;
+      parents = Table.create 1024;
+      origins = Table.create 1024;
+      layouts = Table.create 64;
+      early = Table.create 16;
+      gone = 0;
+      unsure = Table.create 64;
       fresh;
     }
   in
-  List.iter (fun f -> Hashtbl.replace t.results f.name f.result) functions;
   let functions = Cases.program fresh (norm t M.empty) (List.map (fun f -> { f with body = not_made t (norm t M.empty f.body) }) functions) in
+  let known functions =
+    List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
+    List.iter (fun f -> List.iter (fun (v, kind) -> Table.replace t.kinds v kind) f.params; ignore (find_kinds t f.body)) functions
+  in
+  known functions;
+  let functions = Flat.program fresh t.kinds t.by_address functions in
+  List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
   let functions =
     List.map
       (fun f ->
-        List.iter (fun (v, kind) -> Hashtbl.replace t.kinds v kind) f.params;
+        List.iter (fun (v, kind) -> Table.replace t.kinds v kind) f.params;
         (* Once more for each level of records in records. *)
-        let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty e) | e, false -> e in
+        let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty M.empty e) | e, false -> e in
         (* `share` first: `early` has to see that it is the same record. *)
-        let f = { f with body = shared (early t (share t M.empty M.empty f.body)) } in
+        let f = { f with body = shared (early t (share t M.empty M.empty M.empty f.body)) } in
         ignore (find_kinds t f.body);
         f)
       functions
   in
-  infer t functions;
+  let annotated = infer t functions in
   let one f =
-    let body = annotate t M.empty f.body in
+    let body = Hashtbl.find annotated f.name in
+    Hashtbl.remove annotated f.name;
     let modes = Hashtbl.find t.modes f.name in
     let own = S.of_list (List.filteri (fun i _ -> modes.(i)) (List.map fst f.params)) in
-    let env = { own; names = M.empty; opened = M.empty; memory = []; expects = M.empty; aside = [] } in
+    let env = { own; sure = S.empty; names = M.empty; opened = M.empty; memory = []; expects = M.empty; aside = [] } in
     { f with body = go t env S.empty body }
   in
   let functions = List.map one functions in

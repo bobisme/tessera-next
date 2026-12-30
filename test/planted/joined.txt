@@ -30,7 +30,7 @@ src/joined.ml
 
 == an item is worked out only where it is used
 src/lower.ml
---   | PAny, C.Object (values, _) -> bind_all env.s values (fun _ -> body env)
+--   | PAny, C.Object (_, values, _) -> bind_all env.s values (fun _ -> body env)
 --   | _ -> bind env.s value (fun value -> take env pattern value body)
 ++   | PAny, _ -> body env
 ++   | _ -> bind env.s value (fun value -> take env pattern value body)

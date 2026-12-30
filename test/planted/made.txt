@@ -47,15 +47,15 @@ src/clif.ml
 
 == a call through a function value counts as one of a known function
 src/clif.ml
---         if through then note s "through" [ v ]))
-++         if false && through then note s "through" [ v ]))
+--           if through then note s "through" [ v ])
+++           if false && through then note s "through" [ v ])
 
 == drops are not counted
 src/clif.ml
---       in_function s "drop" (List.assoc v env.vars);
---       drop s (List.assoc v env.vars);
+--       in_function s "drop" (M.find v env.vars);
+--       if_there s v (M.find v env.vars) drop;
 --       emit s env ~last e
-++       drop s (List.assoc v env.vars);
+++       if_there s v (M.find v env.vars) drop;
 ++       emit s env ~last e
 
 == a function that is called counts as given away
@@ -82,3 +82,18 @@ backend/runtime/src/count.rs
 src/memory.ml
 --     not_made t (if !decided > 0 then norm t M.empty e else e)
 ++     if !decided > 0 then not_made t (norm t M.empty e) else e
+
+== a large value that is only handed on goes as many words
+src/flat.ml
+-- let few = 3 (
+++ let few = 30 (
+
+== what a function gives back stays an object if it is large
+src/flat.ml
+--   Hashtbl.iter (fun _ n -> renewed n) t.results;
+++   Hashtbl.iter (fun _ n -> ignore n) t.results;
+
+== a state that is made anew at each round stays an object
+src/flat.ml
+--           t.makers <- (target, func) :: t.makers;
+++           if t.makers = [] && target.whole then t.makers <- (target, func) :: t.makers;

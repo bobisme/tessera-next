@@ -181,3 +181,74 @@ main(input: String) → String ← f"{grow([1, 2, 3, length(input)], 10)}"
 -- line 1 items: new 10, copied 10
 -- line 2 array: new 1
 -- line 2 items: new 1
+
+== in words: a tuple that comes back from a function
+swap(a: I64, b: I64) → (I64, I64) ← if a > 5 then swap(b, 1) else (b, a)
+go(n: I64, a: I64, b: I64) → I64 ←
+  if n = 0 then a else
+    (c, d) ← swap(a, b)
+    go(n - 1, c, d)
+main(input: String) → String ← f"{go(10, 1, 2)}"
+
+== in words: a tuple in an Ok, and a record that is handed on
+type State ← ⟨n: I64, sum: I64⟩
+step(s: State) → Result (I64, State) String ← if s.n < 0 then Err("below") else if s.n = 100 then step(⟨..s, n: 1⟩) else Ok((s.n, ⟨..s, n: s.n - 1⟩))
+go(s: State) → Result I64 String ←
+  if s.n = 0 then Ok(s.sum) else
+    (n, s) ← step(s)?
+    go(⟨..s, sum: s.sum + n⟩)
+main(input: String) → String ← match go(⟨n: 10, sum: length(input)⟩)
+  Ok(n) → f"{n}"
+  Err(why) → why
+
+== in words: the tuples are kept, so they are made, but not the Ok around them
+step(n: I64) → Result (I64, I64) String ← if n < 0 then Err("below") else if n = 100 then step(1) else Ok((n, n + 1))
+go(n: I64, all: Array (I64, I64)) → Result (Array (I64, I64)) String ←
+  if n = 0 then Ok(all) else
+    one ← step(n)?
+    go(n - 1, [..all, one])
+main(input: String) → String ← match go(10, [])
+  Ok(all) → f"{length(all)}"
+  Err(why) → why
+-- line 1 tuple: new 10, of bytes 24, kept 10
+-- line 5 items: new 3, copied 1, moved 2
+-- line 6 array: new 1
+
+== in words: the state of a fold
+main(input: String) → String ←
+  (a, b) ← fold(0..<10 + length(input), (0, 1), ((a, b), x) ↦ (a + x, a + b))
+  f"{a} {b}"
+
+== in words: a function that is known only by its address gives one word
+apply(f: I64 → (I64, I64), n: I64, total: I64) → I64 ←
+  if n = 0 then total else
+    (a, b) ← f(n)
+    apply(f, n - 1, total + a + b)
+main(input: String) → String ← f"{apply(n ↦ (n, length(input)), 10, 0)}"
+-- line 5 function: new 1, of bytes 24, shared 1, dup 10, drop 1
+-- line 5 tuple: new 10, of bytes 24, through 10, drop 10
+
+== in words: a record of four words that is only handed on stays one object
+type Four ← ⟨a: I64, b: I64, c: I64, d: I64⟩
+all(s: Four, n: I64) → I64 ← if n > 100 then all(s, 1) else s.a + s.b + s.c + s.d + n
+go(n: I64, t: I64, s: Four) → I64 ← if n = 0 then t else go(n - 1, remainder(t + all(s, n), 100), s)
+main(input: String) → String ← f"{go(10, 0, ⟨a: length(input), b: 2, c: 3, d: 4⟩)}"
+-- line 4 Four: new 1, of bytes 40, passed 1, drop 1
+
+== in words: a record of four words that changes at each round
+type Four ← ⟨a: I64, b: I64, c: I64, d: I64⟩
+go(n: I64, s: Four) → I64 ← if n = 0 then s.a + s.b + s.c + s.d else go(n - 1, ⟨a: s.b, b: s.c, c: s.d, d: s.a + n⟩)
+main(input: String) → String ← f"{go(10, ⟨a: length(input), b: 2, c: 3, d: 4⟩)}"
+
+== in words: too many, so the innermost becomes an object, whatever else stands in the program
+w(a: I64, b: I64) → I64 ← a × b
+type Y ← ⟨a: I64, b: I64, c: I64, d: I64⟩
+type X ← ⟨y: Y, e: I64, f: I64, g: I64, h: I64, i: I64⟩
+y(n: I64) → Y ← if n > 90 then y(n - 1) else ⟨a: n, b: n + 1, c: n, d: 4⟩
+two(n: I64) → (X, I64) ← if n > 90 then two(n - 1) else (⟨y: y(n), e: n, f: 2, g: n, h: 4, i: 5⟩, n)
+use1(n: I64) → I64 ←
+  (x, k) ← two(n)
+  x.y.a + x.y.b + x.e + k
+go(n: I64, t: I64) → I64 ← if n = 0 then t else go(n - 1, t + use1(n) + y(n).c)
+main(input: String) → String ← f"{go(10, length(input)) + w(1, 2)}"
+-- line 4 Y: new 20, of bytes 40, returned 20, saved 20, drop 20

@@ -9,3 +9,11 @@ main(input: String) → String ← match (5 // length(input),
     6 // length(input))
   (a, b) → f"{a}{b}"
 -- stopped: line 1: division by zero
+
+== a test that cannot hold, behind a call that stops
+fifth(n: I64) → Bool ← if n > 1000 then fifth(n - 1) else 10 // n = 5
+
+two(k: I64, n: I64) → I64 ← if k = 1 then (if fifth(n) ∧ k = 2 then 1 else 2) else 5
+
+main(input: String) → String ← f"{two(length(input) + 1, length(input))}"
+-- stopped: line 1: division by zero

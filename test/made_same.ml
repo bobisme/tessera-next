@@ -37,6 +37,8 @@ let by_hand folder =
   let one block =
     let lines = String.split_on_char '\n' block in
     let name = List.hd lines in
+    (* Most of them are about the counting itself, so their tuples have to be made. *)
+    Flat.on := String.starts_with ~prefix:"in words: " name;
     let wanted, program = List.partition (String.starts_with ~prefix:"-- ") (List.tl lines) in
     let path = Filename.concat folder "hand.tes" in
     match Files.program ~read:Build.try_read path (String.concat "\n" program) with
@@ -53,7 +55,7 @@ let by_hand folder =
         if got <> wanted then fail "%s\n--- by hand\n%s\n--- counted\n%s" name (String.concat "\n" wanted) (String.concat "\n" got)
   in
   let blocks = List.tl (Str.split_delim (Str.regexp "^== ") (Build.read_file (Filename.concat folder "hand.txt"))) in
-  List.iter one blocks;
+  Fun.protect ~finally:(fun () -> Flat.on := true) (fun () -> List.iter one blocks);
   List.length blocks
 
 (* ---- as written down ---- *)

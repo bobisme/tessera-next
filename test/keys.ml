@@ -41,7 +41,7 @@ let changes (check : check) entries =
 (* What nobody knows always runs. *)
 let unknown (check : check) =
   let open Core in
-  let f body = { name = "f"; params = []; result = Raw; body } in
+  let f body = { name = "f"; params = []; results = [ Raw ]; body } in
   let has work functions = if Unchanged.keys ~setup:"" functions [ work ] = [ None ] then "runs" else "has a key" in
   check "a test that reads a file" ~got:(has (Runtime ("fs_load", [ Str "a" ], nowhere)) []) ~wanted:"runs";
   check "a test that reaches a function that reads a file" ~got:(has (Call ("f", [])) [ f (Runtime ("fs_load", [ Str "a" ], nowhere)) ]) ~wanted:"runs";

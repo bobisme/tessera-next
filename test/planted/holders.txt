@@ -1,7 +1,7 @@
 == a record is taken apart although whoever comes behind this piece needs it
 src/memory.ml
---   if not (S.mem x env.own && not (S.mem x after)) then None
-++   if ignore after; not (S.mem x env.own) then None
+--   if S.mem x after || (not (S.mem x env.own)) || (Table.mem
+++   if (ignore after; not (S.mem x env.own)) || (Table.mem
 
 == a record keeps an array while a function writes to it
 src/memory.ml
@@ -15,13 +15,13 @@ src/memory.ml
 
 == a record in a record is read twice and has two names
 src/memory.ml
---         let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty e) | e, false -> e in
+--         let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty M.empty e) | e, false -> e in
 ++         let shared e = ignore (in_front t e); e in
 
 == what a case holds is read in front of the test
 src/lower.ml
--- let layout ?(always = false) kinds =
-++ let layout ?(always = true) kinds =
+-- let layout ?(always = false) ?(case = 0) kinds =
+++ let layout ?(always = true) ?(case = 0) kinds =
 
 == a function that is given is believed not to write to an array
 src/memory.ml

@@ -100,12 +100,15 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// `(i64, i64) -> i64 tail`
+    /// `(i64, i64) -> i64 tail`, or several results: `-> i64, i64 tail`
     fn signature(&mut self) -> Option<Signature> {
         self.need("(")?;
         let params = self.list(Self::typ)?;
         self.need(" -> ")?;
-        let result = self.typ()?;
+        let mut results = vec![self.typ()?];
+        while self.has(", ") {
+            results.push(self.typ()?);
+        }
         self.need(" ")?;
         let convention = match self.word() {
             "tail" => CallConv::Tail,
@@ -114,7 +117,7 @@ impl<'a> Reader<'a> {
         };
         let mut signature = Signature::new(convention);
         signature.params.extend(params.into_iter().map(AbiParam::new));
-        signature.returns.push(AbiParam::new(result));
+        signature.returns.extend(results.into_iter().map(AbiParam::new));
         Some(signature)
     }
 
@@ -250,18 +253,21 @@ impl<'a> Reader<'a> {
     }
 
     fn instruction(&mut self, f: &mut Function, block: Block, flags: MemFlags, last: &mut usize) -> Option<()> {
-        let mut results = [Value::from_u32(0); 2];
+        // As many as a function gives: `most` in src/flat.ml.
+        let mut results = [Value::from_u32(0); 8];
         let mut count = 0;
         // No instruction of clif.ml begins with a v.
         if self.rest().starts_with(b"v") {
-            results[0] = self.value()?;
-            count = 1;
-            if self.has(", ") {
-                results[1] = self.value()?;
-                if results[0] == results[1] {
+            loop {
+                let value = self.value()?;
+                if results[..count].contains(&value) {
                     return None;
                 }
-                count = 2;
+                *results.get_mut(count)? = value;
+                count += 1;
+                if !self.has(", ") {
+                    break;
+                }
             }
             self.need(" = ")?;
         }
@@ -386,7 +392,11 @@ impl<'a> Reader<'a> {
                 (InstructionData::Brif { opcode: Opcode::Brif, arg, blocks: [yes, self.target(f)?] }, Some(arg))
             }
             "return" => {
-                let args = ValueList::from_slice(&[self.value()?], &mut f.dfg.value_lists);
+                let mut values = vec![self.value()?];
+                while self.has(", ") {
+                    values.push(self.value()?);
+                }
+                let args = ValueList::from_slice(&values, &mut f.dfg.value_lists);
                 (InstructionData::MultiAry { opcode: Opcode::Return, args }, None)
             }
             "trap" => {

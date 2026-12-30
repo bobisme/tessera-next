@@ -112,8 +112,9 @@ pub unsafe fn start() {
     }
 }
 
+/// 0 stands for a word that this case of a value has no use for.
 unsafe fn is_counted(object: *const Word) -> bool {
-    unsafe { *count(object) < crate::memory::FOREVER / 2 }
+    unsafe { !object.is_null() && *count(object) < crate::memory::FOREVER / 2 }
 }
 
 unsafe fn front<'a>(object: *mut Word) -> &'a mut [Word; FRONT] {

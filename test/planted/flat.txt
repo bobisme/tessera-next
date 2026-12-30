@@ -1,0 +1,58 @@
+== a word of a case is looked into before the case is known
+src/flat.ml
+--   if layout.always || named = [] then e else Sure (named, e)
+++   if true || layout.always || named = [] then e else Sure (named, e)
+
+== the counting does not care whether a word is sure
+src/memory.ml
+--   if S.mem x after || (not (S.mem x env.own)) || (Table.mem t.unsure x && not (S.mem x env.sure)) then None
+++   if S.mem x after || not (S.mem x env.own) then None
+
+== a word that may be 0 is dropped as if it were always there
+src/clif.ml
+--   if Table.find s.n.kinds v <> Maybe then act s name
+++   if Table.find s.n.kinds v <> Raw then act s name
+
+== a case in a case is in words too
+src/flat.ml
+--     each (inner (fun part -> if in_words part && not (is_product part) then whole part));
+++     each (inner (fun part -> if in_words part && (find part).parts = [] then whole part));
+
+== more words than there are registers
+src/flat.ml
+-- let most = 8
+++ let most = 80
+
+== what goes to a function that is called by its address is in words
+src/flat.ml
+--           if by_address then make_whole n))
+++           ()))
+
+== what goes into an array is in words
+src/flat.ml
+--         List.iter (whole_operand t) (Cases.parts e);
+++         (match e with Array _ -> () | _ -> List.iter (whole_operand t) (Cases.parts e));
+
+== an Err that goes on as another Result takes the words of the old one
+src/flat.ml
+--   | Case (Var v, layout) when group w v <> None -> Some (filled n (key_of layout) (taken w v (key_of layout)))
+++   | Case (Var v, _) when group w v <> None && List.length (words_of w v) = List.length (kinds_of n) -> Some (fun k -> k (words_of w v))
+++   | Case (Var v, layout) when group w v <> None -> Some (filled n (key_of layout) (taken w v (key_of layout)))
+
+== references stand among the numbers
+src/flat.ml
+--   let one kind = if key = product then place next else if kind = Raw then place raw else place reference in
+++   let one kind = if key = product then place next else if kind = Raw then place raw else (ignore reference; place raw) in
+
+== the reader knows only one result
+backend/object/src/reader.rs
+--         while self.has(", ") {
+--             results.push(self.typ()?);
+--         }
+++
+
+== the names of one function hold in the next one too
+src/flat.ml
+--       Table.reset w.names;
+--       Table.reset w.values;
+++       Table.reset w.values;

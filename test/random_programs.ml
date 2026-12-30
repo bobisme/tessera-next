@@ -13,6 +13,7 @@ type ty = Num | Dec | Str | Boo | Arr of ty | Opt of ty | Pair of ty * ty | Rec
   | Lev (* cases with an order and words *) | Siz (* cases with an order that hold something *)
   | Def (* a record with defaults *)
   | Sta (* a state that is handed along, with arrays in a record inside of it *) | Run (* a record with such a state *)
+  | Mix (* cases with nothing, with numbers, with references and with both, and one with a tuple *) | Res of ty * ty
   | Mon | Bag (* one case with a number and with an array; operators, an order and a look of their own *)
 
 let rec name = function
@@ -31,6 +32,8 @@ let rec name = function
   | Run -> "Run"
   | Mon -> "Money"
   | Bag -> "Bag"
+  | Mix -> "Mix"
+  | Res (a, b) -> "Result (" ^ name a ^ ") (" ^ name b ^ ")"
 
 let has_order t = List.mem t [ Lev; Siz; Mon; Bag ]
 
@@ -55,7 +58,7 @@ let rest_if_used y bodies = match if_used y bodies with "_" -> pick [ ".."; ".._
 
 let rec some_type depth =
   if depth = 0 then pick [ Num; Num; Dec; Str; Boo; Rec; Lev; Siz; Def; Mon; Bag ]
-  else pick [ Num; Num; Str; Boo; Dec; Rec; Lev; Siz; Def; Mon; Mon; Bag; Sta; Run; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
+  else pick [ Num; Num; Str; Boo; Dec; Rec; Lev; Siz; Def; Mon; Mon; Bag; Mix; Mix; Res (some_type (depth - 1), some_type (depth - 1)); Sta; Run; Arr (some_type (depth - 1)); Opt (some_type (depth - 1)); Pair (some_type (depth - 1), some_type (depth - 1)) ]
 
 let number () =
   pick [ string_of_int (Random.int 10); string_of_int (Random.int 200 - 100); "9223372036854775807"; "-9223372036854775808"; "4294967296"; "-1"; "0" ]
@@ -66,7 +69,7 @@ let with_json = ref false
 (* Has a type JSON? None in Some would be null, as None is. *)
 let rec has_json = function
   | _ when not !with_json -> false
-  | Opt (Opt _) | Sta | Run -> false
+  | Opt (Opt _) | Sta | Run | Mix | Res _ -> false
   | Arr t | Opt t -> has_json t
   | Pair (a, b) -> has_json a && has_json b
   | _ -> true
@@ -96,6 +99,8 @@ let rec make scope functions depth ty =
       | Run -> "⟨state: startState(3), said: 1⟩"
       | Mon -> Printf.sprintf "Money.Cents(%s)" (number ())
       | Bag -> pick [ "Bag([])"; "Bag([1, 2])" ]
+      | Mix -> make_mix (make [] [] 0)
+      | Res (a, b) -> if Random.bool () then Printf.sprintf "Ok(%s)" (make scope functions 0 a) else Printf.sprintf "Err(%s)" (make scope functions 0 b)
   in
   if depth <= 0 then match ty with Pair (a, b) -> Printf.sprintf "(%s, %s)" (make scope functions 0 a) (make scope functions 0 b) | _ -> leaf ()
   else
@@ -170,6 +175,10 @@ let rec make scope functions depth ty =
           Printf.sprintf "swapped((%s, %s)).0" (typed (go t) t) (typed (go ty) ty));
         (fun () -> through scope functions depth ty);
         (fun () -> through scope functions depth ty);
+        (fun () -> mixed scope functions depth ty);
+        (fun () -> mixed scope functions depth ty);
+        (fun () -> answers scope functions depth ty);
+        (fun () -> answers scope functions depth ty);
       ]
     in
     let own =
@@ -354,11 +363,70 @@ let rec make scope functions depth ty =
             (fun () -> let body = sub ((x, Arr Num) :: scope) Bag in Printf.sprintf "(match %s\n    Bag(%s) → %s)" (typed (go Bag) Bag) (if_used x [ body ]) body);
           ]
       | Pair (a, b) -> [ (fun () -> Printf.sprintf "(%s, %s)" (go a) (go b)) ]
+      | Mix -> [ (fun () -> make_mix go) ]
+      | Res (a, b) -> [ (fun () -> Printf.sprintf "Ok(%s)" (go a)); (fun () -> Printf.sprintf "Err(%s)" (go b)) ]
       | Sta -> [ (fun () -> steps scope functions depth); (fun () -> steps scope functions depth); (fun () -> Printf.sprintf "%s.state" (typed (go Run) Run)); (fun () -> Printf.sprintf "note(%s, %s)" (go Sta) (go Num)) ]
       | Run -> [ (fun () -> runs scope functions depth); (fun () -> runs scope functions depth); (fun () -> Printf.sprintf "⟨state: %s, said: %s⟩" (go Sta) (go Num)) ]
       | Rec -> [ (fun () -> Printf.sprintf "⟨n: %s, t: %s⟩" (go Num) (go Str)); (fun () -> Printf.sprintf "⟨..%s, t: %s⟩" (typed (go Rec) Rec) (go Str)) ]
     in
     (pick (own @ own @ general)) ()
+
+(* A match on a value whose case is often written out, with arms for the others too: they ask for words that are not there, or are something else. *)
+and mixed scope functions depth ty =
+  let small more ty = typed (make (more @ scope) functions (depth - 2) ty) ty in
+  let written () = make_mix (fun t -> small [] t) in
+  let value = match Random.int 5 with
+    | 0 | 1 | 2 -> written ()
+    | 3 -> Printf.sprintf "(if %s then %s else %s)" (small [] Boo) (written ()) (written ())
+    | _ -> small [] Mix in
+  let arm (form, types) =
+    let names = List.map (fun t -> (fresh (), t)) types in
+    let guard = if Random.int 4 = 0 then " if " ^ small names Boo else "" in
+    let body = small names ty in
+    let used = List.map (fun (x, _) -> if_used x [ guard; body ]) names in
+    let again = if guard = "" then "" else Printf.sprintf "\n    %s → %s" (form (List.map (fun _ -> "_") names)) (small [] ty) in
+    Printf.sprintf "\n    %s%s → %s%s" (form used) guard body again
+  in
+  let three f = function [ a; b; c ] -> Printf.sprintf f a b c | _ -> assert false in
+  let arms =
+    List.map arm
+      (List.sort (fun _ _ -> Random.int 3 - 1)
+         [ ((fun _ -> "Bare"), []); (three "Nums(%s, %s, %s)", [ Num; Dec; Num ]); ((function [ a; b ] -> Printf.sprintf "Texts(%s, %s)" a b | _ -> assert false), [ Str; Arr Num ]);
+           (three "Both(%s, %s, %s)", [ Num; Str; Arr Str ]); (three "Within((%s, %s), %s)", [ Arr Num; Num; Str ]) ])
+  in
+  let cut = Random.int 7 in
+  let arms = if cut = 0 then List.filteri (fun i _ -> i < 2) arms @ [ "\n    _ → " ^ small [] ty ] else arms in
+  Printf.sprintf "(match %s%s)" value (String.concat "" arms)
+
+and make_mix go =
+  match Random.int 5 with
+  | 0 -> "Mix.Bare"
+  | 1 -> Printf.sprintf "Mix.Nums(%s, %s, %s)" (go Num) (go Dec) (go Num)
+  | 2 -> Printf.sprintf "Mix.Texts(%s, %s)" (go Str) (go (Arr Num))
+  | 3 -> Printf.sprintf "Mix.Both(%s, %s, %s)" (go Num) (go Str) (go (Arr Str))
+  | _ -> Printf.sprintf "Mix.Within((%s, %s), %s)" (go (Arr Num)) (go Num) (go Str)
+
+(* Ok and Err with words of different sizes and kinds, that go through functions and end one at a ?. *)
+and answers scope functions depth ty =
+  let small more ty = typed (make (more @ scope) functions (depth - 2) ty) ty in
+  let good = some_type 1 and bad = some_type 1 and x = fresh () and y = fresh () in
+  let written good = match Random.int 3 with 0 -> small [] (Res (good, bad)) | 1 -> Printf.sprintf "((v: %s) ↦ v)(Ok(%s))" (name (Res (good, bad))) (small [] good) | _ -> Printf.sprintf "((v: %s) ↦ v)(Err(%s))" (name (Res (good, bad))) (small [] bad) in
+  let ends good value =
+    let yes = small [ (x, good) ] ty and no = small [ (y, bad) ] ty in
+    let yes = Printf.sprintf "\n    Ok(%s) → %s" (if_used x [ yes ]) yes and no = Printf.sprintf "\n    Err(%s) → %s" (if_used y [ no ]) no in
+    Printf.sprintf "(match %s%s)" value (if Random.bool () then yes ^ no else no ^ yes)
+  in
+  if Random.int 3 = 0 then ends good (written good)
+  else
+    let g = fresh () and r = fresh () and n = fresh () and z = fresh () and next = some_type 1 in
+    let scope_ = [ (z, good); (n, Num) ] in
+    let last = small scope_ next in
+    let early = if Random.bool () then "" else let test = small scope_ Boo and why = small scope_ bad in Printf.sprintf "\n      guard %s else Err(%s)" test why in
+    let again = small scope_ good in
+    let used = if_used z [ last; early; again ] in
+    Printf.sprintf "(match 0\n    _ →\n     %s(%s: %s, %s: I64) → %s ←\n      %s ← %s?%s\n      if 0 < %s < 5 then %s(Ok(%s), %s - 1) else Ok(%s)\n     %s)" g r (name (Res (good, bad))) n
+      (name (Res (next, bad))) used r early n g again n last
+      (ends next (Printf.sprintf "%s(%s, %d)" g (written good) (Random.int 4)))
 
 (* An array of `ty` that map, filter and the like make, several of them one in the other: nothing stands around it, so that a loop can join them. *)
 and chain scope functions depth ty =
@@ -534,7 +602,7 @@ and is_range text = Str.string_match (Str.regexp "(-?[0-9]+\\.\\.[<=]") text 0
 
 and typed value ty =
   if is_range value then value else
-  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | Lev -> "lev" | Siz -> "siz" | Def -> "def" | Mon -> "mon" | Bag -> "bag" | Sta -> "sta" | Run -> "run" | _ -> "" in
+  let what = match ty with Num -> "num" | Dec -> "dec" | Str -> "str" | Boo -> "boo" | Rec -> "rec" | Lev -> "lev" | Siz -> "siz" | Def -> "def" | Mon -> "mon" | Bag -> "bag" | Mix -> "mix" | Sta -> "sta" | Run -> "run" | _ -> "" in
   if what <> "" then Printf.sprintf "%s(%s)" what value
   else Printf.sprintf "((v: %s) ↦ v)(%s)" (name ty) value
 
@@ -556,6 +624,7 @@ let head =
    mon(x: Money) → Money ← x\nbag(x: Bag) → Bag ← x\ngeneric(a: a, b: a) → a\n  where Ord a\n  ← if a ≤ b then b else a\n\
    num(x: I64) → I64 ← x\ndec(x: F64) → F64 ← x\nstr(x: String) → String ← x\n\
    boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n\
+   type Mix ← Bare | Nums(I64, F64, I64) | Texts(String, Array I64) | Both(I64, String, Array String) | Within((Array I64, I64), String)\nmix(x: Mix) → Mix ← x\n\
    type Store ← ⟨slots: Array I64, words: Array String, used: I64⟩\ntype State ← ⟨store: Store, names: I64, said: Array String, paid: Money, bag: Bag⟩\n\
    type Run ← ⟨state: State, said: I64⟩\nsta(x: State) → State ← x\nrun(x: Run) → Run ← x\n\
    startState(n: I64) → State ← ⟨store: ⟨slots: Array.repeat(n + 1, n), words: [\"a\", f\"{n}\"], used: 0⟩, names: n, said: [], paid: Money.Cents(n), bag: Bag([n])⟩\n\
@@ -629,6 +698,9 @@ let program size =
 let folder = Filename.temp_dir "tessera-random" ""
 
 let setup = Results.setup ()
+
+(* TESSERA_VALGRIND=1: all functions that end well once more, in the usual build, where nothing else looks after the memory. *)
+let with_valgrind = Sys.getenv_opt "TESSERA_VALGRIND" <> None
 let unchanged = 3
 
 (* The exit code: 0 if both agree on all functions; `unchanged` if so, and the native program did not have to run again. *)
@@ -697,6 +769,16 @@ let one ~quick seed size =
                     | Some why -> Some why
                     | None -> Some ("each function by itself is right, but not one after the other in one start\n" ^ why))
                 | found -> found
+              in
+              let found =
+                if found <> None || not with_valgrind then found
+                else
+                  let input = fst together in
+                  let command = Printf.sprintf "printf '%%s' '%s' | valgrind -q --leak-check=full --show-leak-kinds=definite --errors-for-leak-kinds=definite --error-exitcode=9 %s > /dev/null 2> %s.said" input base base in
+                  let code = Sys.command command in
+                  let said = Build.read_file (base ^ ".said") in
+                  Sys.remove (base ^ ".said");
+                  if code = 0 then None else Some (Printf.sprintf "valgrind, input %s, code %d\n%s" input code (String.sub said 0 (min 1500 (String.length said))))
               in
               Sys.remove base;
               if Lazy.is_val without_joining then Sys.remove apart;

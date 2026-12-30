@@ -5,8 +5,8 @@ src/lower.ml
 
 == only the first part of a case is compared
 src/lower.ml
---                 let same = by_case s a cases (fun _ (_, parts) -> all 1 (case_layout s parts) parts) in
-++                 let same = by_case s a cases (fun _ (_, parts) -> all 1 (case_layout s parts) (List.filteri (fun i _ -> i = 0) parts)) in
+--                 let same = by_case s a cases (fun case (_, parts) -> all 1 (case_layout s case parts) parts) in
+++                 let same = by_case s a cases (fun case (_, parts) -> all 1 (case_layout s case parts) (List.filteri (fun i _ -> i = 0) parts)) in
 
 == a word is forgotten inside of other values
 src/lower.ml

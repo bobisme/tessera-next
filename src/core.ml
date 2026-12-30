@@ -4,10 +4,21 @@
 type kind =
   | Raw (* a number of some sort *)
   | Ref (* the address of an object with a count *)
+  | Maybe (* the same, or 0: a word of a case that another case of this value has no use for. See Flat *)
+
+let is_object kind = kind <> Raw
+
+(* Tables of variables. The usual ones work out a hash in C and compare in C, and most of what the compiler does here is to look something up. *)
+module Table = Hashtbl.Make (struct
+  type t = int
+
+  let equal (a : int) b = a = b
+  let hash v = v
+end)
 
 (* An object with this many words; bit i of `refs` says that word i is a reference. `always`: a record or a tuple, so its words are there
-   whatever was tested. The words of a case are there only behind the test for it. *)
-type layout = { size : int; refs : int64; always : bool }
+   whatever was tested. The words of a case are there only behind the test for it; `case` is its number. *)
+type layout = { size : int; refs : int64; always : bool; case : int }
 
 (* Where in the program something is made, and what: a type, or "" where the code shows it. Only for whoever counts what a program makes (test/made.ml);
    no decision may depend on it. *)
@@ -21,12 +32,16 @@ type exp =
   | Str of string
   | Message of string (* the same, but only for whoever reads why something failed: Unchanged leaves it out *)
   | Let of int * exp * exp
+  | Many of int list * exp * exp (* the same with a value that comes as several words. From Flat, as the next one *)
+  | Words of exp list (* such a value: only as the result of a piece *)
   | If of exp * exp * exp
   | Call of string * exp list (* a function of this program *)
   | Runtime of string * exp list * mark (* tes_... *)
   | Closure of string * exp list * mark (* a function, and the values it takes along *)
   | Apply of exp * exp list * kind
-  | Object of exp list * mark (* its words, one behind the other *)
+  | Object of bool * exp list * mark (* its words, one behind the other. true: a case, whose first word is its number *)
+  | Sure of int list * exp (* from here on these words are those of the case that was tested. In front of it they may be of another one, so nobody may look into them there *)
+  | Case of exp * layout (* the same value, which is known to be this case here. Flat takes it out again *)
   | Plain of int (* a case that holds nothing: an object with only the number of the case *)
   | Array of exp list * int * mark (* what the runtime has to know of the items: Lower.items_flag *)
   | Join of exp list * mark (* texts, one behind the other *)
@@ -61,7 +76,8 @@ and op =
 
 and checked = CAdd | CSub | CMul
 
-type func = { name : string; params : (int * kind) list; result : kind; body : exp }
+(* `results`: one, but for a function that gives its value in words. *)
+type func = { name : string; params : (int * kind) list; results : kind list; body : exp }
 
 (* The operands of an operation, and how to put others in their place. *)
 let operands e =
@@ -74,7 +90,9 @@ let operands e =
   | Runtime (f, es, mark) -> (es, fun es -> Runtime (f, es, mark))
   | Closure (f, es, mark) -> (es, fun es -> Closure (f, es, mark))
   | Apply (f, es, k) -> (f :: es, function f :: es -> Apply (f, es, k) | [] -> assert false)
-  | Object (es, mark) -> (es, fun es -> Object (es, mark))
+  | Object (case, es, mark) -> (es, fun es -> Object (case, es, mark))
+  | Words es -> (es, fun es -> Words es)
+  | Case (a, layout) -> ([ a ], one (fun a -> Case (a, layout)))
   | Array (es, k, mark) -> (es, fun es -> Array (es, k, mark))
   | Join (es, mark) -> (es, fun es -> Join (es, mark))
   | Tag a -> ([ a ], one (fun a -> Tag a))
@@ -135,6 +153,7 @@ let print func =
       v
       (match memory with Some m -> Printf.sprintf ", memory v%d" m | None -> "")
   in
+  let names vs = String.concat ", " (List.map (Printf.sprintf "v%d") vs) in
   let rec small e =
     let all es = String.concat ", " (List.map small es) in
     match e with
@@ -145,7 +164,11 @@ let print func =
     | Runtime (f, es, _) -> Printf.sprintf "%%%s(%s)" f (all es)
     | Closure (f, es, _) -> Printf.sprintf "closure %s[%s]" f (all es)
     | Apply (f, es, _) -> Printf.sprintf "%s(%s)" (small f) (all es)
-    | Object (es, _) -> Printf.sprintf "⟨%s⟩" (all es)
+    | Sure (vs, e) -> Printf.sprintf "(sure of %s; %s)" (names vs) (small e)
+    | Words es -> Printf.sprintf "words %s" (all es)
+    | Many (vs, a, b) -> Printf.sprintf "(%s ← %s; %s)" (names vs) (small a) (small b)
+    | Case (e, layout) -> Printf.sprintf "%s as case %d" (small e) layout.case
+    | Object (_, es, _) -> Printf.sprintf "⟨%s⟩" (all es)
     | Plain n -> Printf.sprintf "⟨%d⟩" n
     | Array (es, _, _) -> Printf.sprintf "[%s]" (all es)
     | Join (es, _) -> Printf.sprintf "join(%s)" (all es)
@@ -173,12 +196,22 @@ let print func =
   in
   let rec go depth e =
     match e with
-    | Let (v, ((If _ | Block _ | Let _ | Open _ | Drop _ | Dup _) as a), b) ->
+    | Let (v, ((If _ | Block _ | Let _ | Many _ | Open _ | Drop _ | Dup _) as a), b) ->
         line depth (Printf.sprintf "v%d ←" v);
         go (depth + 1) a;
         go depth b
     | Let (v, a, b) ->
         line depth (Printf.sprintf "v%d ← %s" v (small a));
+        go depth b
+    | Many (vs, ((If _ | Block _ | Let _ | Many _ | Open _ | Drop _ | Dup _) as a), b) ->
+        line depth (names vs ^ " ←");
+        go (depth + 1) a;
+        go depth b
+    | Sure (vs, e) ->
+        line depth ("sure of " ^ names vs);
+        go depth e
+    | Many (vs, a, b) ->
+        line depth (Printf.sprintf "%s ← %s" (names vs) (small a));
         go depth b
     | If (a, b, c) ->
         line depth ("if " ^ small a);

@@ -22,8 +22,8 @@ lib/prelude.tes
 
 == a number of the runtime is cut to 32 bits
 src/clif.ml
---   | ToInt, [ a ] -> compute s "fcvt_to_sint_sat.i64 %s" (float s a)
-++   | ToInt, [ a ] -> compute s "sextend.i64 %s" (compute s "fcvt_to_sint_sat.i32 %s" (float s a))
+--   | ToInt, [ a ] -> compute s [ "fcvt_to_sint_sat.i64 "; float s a ]
+++   | ToInt, [ a ] -> compute s [ "sextend.i64 "; compute s [ "fcvt_to_sint_sat.i32 "; float s a ] ]
 
 == a point without digits behind it
 lib/prelude.tes

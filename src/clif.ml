@@ -7,6 +7,7 @@
    tests fail (TESSERA_OWN_READER). *)
 
 open Core
+module M = Map.Make (Int)
 
 (* Only for test/made.ml: a program that counts what it makes, with calls to backend/runtime/src/count.rs between the usual instructions. What an
    ordinary program gets does not depend on it. A site is a place where something is made. *)
@@ -14,7 +15,6 @@ type site = { func : string; op : string; mark : mark; words : int }
 
 type counting = {
   is_library : string -> bool;
-  results : (string, kind) Hashtbl.t; (* what each function gives *)
   closures : (string, unit) Hashtbl.t; (* those whose first value is the function value itself *)
   mutable sites : site list; (* the last one first *)
   mutable site_count : int;
@@ -24,8 +24,8 @@ type counting = {
 
 (* Functions and data have numbers, in the order in which they are met. *)
 type numbers = {
-  kinds : (int, kind) Hashtbl.t; (* of the variables *)
-  sizes : (string, int) Hashtbl.t; (* how many parameters a function of the program has *)
+  kinds : kind Table.t; (* of the variables *)
+  sizes : (string, int * kind list) Hashtbl.t; (* how many parameters a function of the program has, and what it gives *)
   functions : (string, int) Hashtbl.t;
   mutable function_list : string list; (* lines for the object writer, the last one first *)
   data : (string, int) Hashtbl.t;
@@ -57,7 +57,7 @@ let data_number n key line =
       n.data_list <- line i :: n.data_list;
       i
 
-let hex bytes = String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq bytes)))
+let hex bytes = String.init (2 * String.length bytes) (fun i -> let c = Char.code bytes.[i / 2] in "0123456789abcdef".[if i land 1 = 0 then c lsr 4 else c land 15])
 
 let word n =
   let bytes = Bytes.create 8 in
@@ -85,9 +85,11 @@ type state = {
   mutable round : string; (* only for test/made.ml: which call of this function it is *)
 }
 
-let line s format =
+(* A line, given as its texts: a format would cost more than all that comes before it, from the checked program to here. *)
+let line s texts =
   Buffer.add_string s.out "    ";
-  Printf.kbprintf (fun out -> Buffer.add_char out '\n') s.out format
+  List.iter (Buffer.add_string s.out) texts;
+  Buffer.add_char s.out '\n'
 
 let new_value s =
   s.value <- s.value + 1;
@@ -95,52 +97,57 @@ let new_value s =
 
 let new_block s =
   s.block <- s.block + 1;
-  Printf.sprintf "block%d" s.block
+  "block" ^ string_of_int s.block
 
-let start_block s name = Buffer.add_string s.out (name ^ ":\n")
+let start_block s name =
+  Buffer.add_string s.out name;
+  Buffer.add_string s.out ":\n"
 
-let compute s format =
+let compute s texts =
   let v = new_value s in
-  List.iter (Buffer.add_string s.out) [ "    "; v; " = " ];
-  Printf.kbprintf (fun out -> Buffer.add_char out '\n'; v) s.out format
+  line s (v :: " = " :: texts);
+  v
 
-(* Entries such as fn0, sig3 or gv2, one for each key. *)
+(* Entries such as fn0, sig3 or gv2, one for each key. `text` is only asked for a new one. *)
 let declare s prefix key text =
   match List.find_opt (fun one -> String.equal one.key key && String.equal one.prefix prefix) s.declared with
   | Some one -> one.name
   | None ->
+      let text = text () in
       let name = prefix ^ string_of_int (List.length (List.filter (fun one -> String.equal one.prefix prefix) s.declared)) in
       s.declared <- { prefix; key; name; line = Printf.sprintf "    %s = %s\n" name text } :: s.declared;
       name
 
-let signature s count convention =
-  let text = Printf.sprintf "(%s) -> i64 %s" (String.concat ", " (List.init count (fun _ -> "i64"))) convention in
-  declare s "sig" text text
+let words count = String.concat ", " (List.init count (fun _ -> "i64"))
+
+let signature s ?(results = 1) count convention =
+  let text = String.concat "" [ "("; words count; ") -> "; words results; " "; convention ] in
+  declare s "sig" text (fun () -> text)
 
 let function_name s name =
   let i = function_number s.n "local" name in
-  let signature = signature s (Hashtbl.find s.n.sizes name) "tail" in
-  declare s "fn" ("local " ^ name) (Printf.sprintf "colocated u0:%d %s" i signature)
+  declare s "fn" ("local " ^ name) (fun () ->
+      let params, results = Hashtbl.find s.n.sizes name in
+      Printf.sprintf "colocated u0:%d %s" i (signature s ~results:(List.length results) params "tail"))
 
 let runtime_name s name count =
   let i = function_number s.n "import" name in
-  let signature = signature s count "system_v" in
-  declare s "fn" ("import " ^ name) (Printf.sprintf "colocated u0:%d %s" i signature)
+  declare s "fn" ("import " ^ name) (fun () -> Printf.sprintf "colocated u0:%d %s" i (signature s count "system_v"))
 
-let address s i = compute s "symbol_value.i64 %s" (declare s "gv" (string_of_int i) (Printf.sprintf "symbol colocated u1:%d" i))
+let address s i = compute s [ "symbol_value.i64 "; declare s "gv" (string_of_int i) (fun () -> Printf.sprintf "symbol colocated u1:%d" i) ]
 
 (* An object that stands in the program: a word for its count, then the others. *)
 let static s key kind words layout tail =
   let number = data_number s.n key in
   let line i = Printf.sprintf "%s d%d %s%s" kind i (hex (word (header forever layout) ^ words)) tail in
   let at = address s (number line) in
-  let eight = compute s "iconst.i64 8" in
-  compute s "iadd %s, %s" at eight
+  let eight = compute s [ "iconst.i64 8" ] in
+  compute s [ "iadd "; at; ", "; eight ]
 
 let text_data s text = static s ("text " ^ text) "data" (word (Int64.of_int (String.length text)) ^ text) text_layout ""
 
 let runtime s name values =
-  compute s "call %s(%s)" (runtime_name s ("tes_" ^ name) (List.length values)) (String.concat ", " values)
+  compute s [ "call "; runtime_name s ("tes_" ^ name) (List.length values); "("; String.concat ", " values; ")" ]
 
 (* Code that ends the program stands in a cold block of its own. *)
 let stop_block s make =
@@ -148,17 +155,18 @@ let stop_block s make =
   let saved = s.out in
   s.out <- Buffer.create 256;
   make ();
-  line s "trap user1";
-  Buffer.add_string s.cold (Printf.sprintf "%s cold:\n%s" block (Buffer.contents s.out));
+  line s [ "trap user1" ];
+  List.iter (Buffer.add_string s.cold) [ block; " cold:\n" ];
+  Buffer.add_buffer s.cold s.out;
   s.out <- saved;
   block
 
 (* An F64 travels as its bits, in an integer register. Cranelift does not see that two bitcasts cancel out, and going there and back takes longer than
    an addition. So the value that the bits were made of is used again. It was computed right in front of them, so it is there wherever they are. *)
-let float s v = match Hashtbl.find_opt s.floats v with Some x -> x | None -> compute s "bitcast.f64 %s" v
+let float s v = match Hashtbl.find_opt s.floats v with Some x -> x | None -> compute s [ "bitcast.f64 "; v ]
 
 let bits s x =
-  let v = compute s "bitcast.i64 %s" x in
+  let v = compute s [ "bitcast.i64 "; x ] in
   Hashtbl.replace s.floats v x;
   v
 
@@ -186,7 +194,7 @@ let function_index counting name =
 
 let counted s f = match s.n.counting with Some counting -> f counting | None -> ()
 let note s name values = ignore (runtime s ("count_" ^ name) values)
-let literal s n = compute s "iconst.i64 %d" n
+let literal s n = compute s [ "iconst.i64 "; string_of_int n ]
 
 (* What is made next is made here. *)
 let at_site s op mark words =
@@ -196,97 +204,117 @@ let at_site s op mark words =
       counting.sites <- { func = s.self; op; mark; words } :: counting.sites;
       note s "site" [ literal s i; s.round ])
 
-let is_ref_var s = function Var v -> Hashtbl.find s.n.kinds v = Ref | _ -> false
+let is_ref_var s = function Var v -> is_object (Table.find s.n.kinds v) | _ -> false
 
 (* Something happens to those of these values that are references. *)
 let note_refs s name es vs = counted s (fun _ -> List.iter2 (fun e v -> if is_ref_var s e then note s name [ v ]) es vs)
 let in_function s name v = counted s (fun counting -> note s name [ v; literal s (function_index counting s.self) ])
 
 (* Behind a call: this function goes on. *)
-let back s kind v ~through =
+let back s kinds vs ~through =
   counted s (fun _ ->
       note s "back" [ s.round ];
-      if kind = Ref then (
-        note s "returned" [ v ];
-        if through then note s "through" [ v ]))
+      let one kind v =
+        if is_object kind then (
+          note s "returned" [ v ];
+          if through then note s "through" [ v ])
+      in
+      List.iter2 one kinds vs)
 
 (* ---- counts ---- *)
 
-let load_count s v = compute s "load.i32 notrap aligned %s-8" v
+let load_count s v = compute s [ "load.i32 notrap aligned "; v; "-8" ]
 
 let add_to_count s v count by =
-  let by = compute s "iconst.i32 %d" by in
-  line s "store notrap aligned %s, %s-8" (compute s "iadd %s, %s" count by) v
+  let by = compute s [ "iconst.i32 "; string_of_int by ] in
+  line s [ "store notrap aligned "; compute s [ "iadd "; count; ", "; by ]; ", "; v; "-8" ]
 
 let dup s v = add_to_count s v (load_count s v) 1
 
 let is_one s count =
-  let one = compute s "iconst.i32 1" in
-  compute s "icmp eq %s, %s" count one
+  let one = compute s [ "iconst.i32 1" ] in
+  compute s [ "icmp eq "; count; ", "; one ]
 
 let drop s v =
   let count = load_count s v in
   let free = new_block s and keep = new_block s and after = new_block s in
-  line s "brif %s, %s, %s" (is_one s count) free keep;
+  line s [ "brif "; is_one s count; ", "; free; ", "; keep ];
   start_block s free;
   ignore (runtime s "free" [ v ]);
-  line s "jump %s" after;
+  line s [ "jump "; after ];
   start_block s keep;
   add_to_count s v count (-1);
-  line s "jump %s" after;
+  line s [ "jump "; after ];
   start_block s after
 
-type env = { vars : (int * string) list; labels : (int * string) list }
+(* A word that may be 0 has no count then. *)
+let if_there s v name act =
+  if Table.find s.n.kinds v <> Maybe then act s name
+  else
+    let there = new_block s and after = new_block s in
+    line s [ "brif "; name; ", "; there; ", "; after ];
+    start_block s there;
+    act s name;
+    line s [ "jump "; after ];
+    start_block s after
 
-let kind_of s = function Var v -> Hashtbl.find s.n.kinds v | _ -> Raw
+type env = { vars : string M.t; labels : (int * string) list }
+
+let kind_of s = function Var v -> Table.find s.n.kinds v | _ -> Raw
 
 let layout_of s ?(code = false) es =
   let kinds = (if code then [ Raw ] else []) @ List.map (kind_of s) es in
   if List.length kinds > 64 then failwith "an object with more than 64 words is not possible yet";
-  let bit i kind = if kind = Ref then Int64.shift_left 1L i else 0L in
-  { size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds); always = true }
+  let bit i kind = if is_object kind then Int64.shift_left 1L i else 0L in
+  { size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds); always = true; case = 0 }
 
-let fill s at values = List.iteri (fun i v -> line s "store notrap aligned %s, %s+%d" v at (8 * i)) values
+let fill s at values = List.iteri (fun i v -> line s [ "store notrap aligned "; v; ", "; at; "+"; string_of_int (8 * i) ]) values
 
 let create s layout values =
   let at =
     if layout.size > 23 then
-      runtime s "newWide" [ compute s "iconst.i64 %d" layout.size; compute s "iconst.i64 %Ld" layout.refs ]
+      runtime s "newWide" [ compute s [ "iconst.i64 "; string_of_int layout.size ]; compute s [ "iconst.i64 "; Int64.to_string layout.refs ] ]
     else
-      let size = compute s "iconst.i64 %d" (8 * layout.size) in
-      runtime s "new" [ size; compute s "iconst.i64 %Ld" (header 1L (object_layout layout)) ]
+      let size = compute s [ "iconst.i64 "; string_of_int (8 * layout.size) ] in
+      runtime s "new" [ size; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout layout)) ] ]
   in
   fill s at values;
   at
 
-(* The name of the result, or None if the code behind is never reached. In the last place (`last`) it always is None: the
-   function has returned. *)
+(* The names of the result, one for each of its words, or None if the code behind is never reached. In the last place (`last`) it always is
+   None: the function has returned. *)
 let rec emit s env ~last e =
-  let give v =
+  let give_all vs =
     if last then (
-      line s "return %s" v;
+      line s [ "return "; String.concat ", " vs ];
       None)
-    else Some v
+    else Some vs
   in
+  let give v = give_all [ v ] in
   (* All of them, from left to right. *)
   let rec all es k =
     match es with
     | [] -> k []
-    | e :: rest -> ( match emit s env ~last:false e with None -> None | Some v -> all rest (fun vs -> k (v :: vs)))
+    | e :: rest -> ( match one s env e with None -> None | Some v -> all rest (fun vs -> k (v :: vs)))
   in
-  let place_of = function Message text -> text_data s text | Var v -> List.assoc v env.vars | _ -> assert false in
+  let place_of = function Message text -> text_data s text | Var v -> M.find v env.vars | _ -> assert false in
   match e with
-  | Var v -> give (List.assoc v env.vars)
-  | Int n -> give (compute s "iconst.i64 %Ld" n)
+  | Var v -> give (M.find v env.vars)
+  | Int n -> give (compute s [ "iconst.i64 "; Int64.to_string n ])
   | Str text | Message text -> give (text_data s text)
-  | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout { size = 1; refs = 0L; always = false }) "")
+  | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout { size = 1; refs = 0L; always = false; case = 0 }) "")
   | Closure (name, [], _) ->
       let number = function_number s.n "local" name in
-      give (static s ("closure " ^ name) "code" "" (object_layout { size = 1; refs = 0L; always = false }) (Printf.sprintf " %d" number))
+      give (static s ("closure " ^ name) "code" "" (object_layout { size = 1; refs = 0L; always = false; case = 0 }) (Printf.sprintf " %d" number))
   | Let (v, value, body) -> (
+      match one s env value with
+      | None -> None
+      | Some name -> emit s { env with vars = M.add v name env.vars } ~last body)
+  | Many (vs, value, body) -> (
       match emit s env ~last:false value with
       | None -> None
-      | Some name -> emit s { env with vars = (v, name) :: env.vars } ~last body)
+      | Some names -> emit s { env with vars = List.fold_left2 (fun vars v name -> M.add v name vars) env.vars vs names } ~last body)
+  | Words es -> all es give_all
   | If (test, yes, no) ->
       let a = new_block s and b = new_block s in
       branch s env test a b;
@@ -302,29 +330,31 @@ let rec emit s env ~last e =
           start_block s other;
           side second env)
   | Jump label ->
-      line s "jump %s" (List.assoc label env.labels);
+      line s [ "jump "; List.assoc label env.labels ];
       None
   | Return e -> emit s env ~last:true e
   | Call (name, es) ->
       all es (fun vs ->
           let arguments = String.concat ", " vs in
           if last && name = s.self then (
-            line s "jump %s(%s)" s.loop arguments;
+            line s [ "jump "; s.loop; "("; arguments; ")" ];
             None)
           else
             let f = function_name s name in
             if last && s.self <> Core.entry then (
-              line s "return_call %s(%s)" f arguments;
+              line s [ "return_call "; f; "("; arguments; ")" ];
               None)
             else
-              let v = compute s "call %s(%s)" f arguments in
-              counted s (fun counting -> back s (Hashtbl.find counting.results name) v ~through:false);
-              give v)
+              let kinds = snd (Hashtbl.find s.n.sizes name) in
+              let vs = List.map (fun _ -> new_value s) kinds in
+              line s [ String.concat ", " vs; " = call "; f; "("; arguments; ")" ];
+              back s kinds vs ~through:false;
+              give_all vs)
   | Runtime ("stop", es, _) ->
       (* It does not come back, so nothing has to be kept for later. *)
       all es (fun vs ->
           ignore (runtime s "stop" vs);
-          line s "trap user1";
+          line s [ "trap user1" ];
           None)
   | Runtime (name, es, mark) ->
       all es (fun vs ->
@@ -336,22 +366,23 @@ let rec emit s env ~last e =
       all es (fun vs ->
           note_refs s "kept" es vs;
           at_site s "function" mark (1 + List.length es);
-          let code = compute s "func_addr.i64 %s" (function_name s name) in
+          let code = compute s [ "func_addr.i64 "; function_name s name ] in
           give (create s (layout_of s ~code:true es) (code :: vs)))
   | Apply (f, es, kind) ->
       all (f :: es) (fun vs ->
           note_refs s "through" es (List.tl vs);
-          let code = compute s "load.i64 notrap aligned %s" (List.hd vs) in
+          let code = compute s [ "load.i64 notrap aligned "; List.hd vs ] in
           let signature = signature s (List.length vs) "tail" in
           let arguments = String.concat ", " vs in
           if last && s.self <> Core.entry then (
-            line s "return_call_indirect %s, %s(%s)" signature code arguments;
+            line s [ "return_call_indirect "; signature; ", "; code; "("; arguments; ")" ];
             None)
           else
-            let v = compute s "call_indirect %s, %s(%s)" signature code arguments in
-            back s kind v ~through:true;
+            let v = compute s [ "call_indirect "; signature; ", "; code; "("; arguments; ")" ] in
+            back s [ kind ] [ v ] ~through:true;
             give v)
-  | Object (es, mark) ->
+  | Case _ | Sure _ -> assert false (* Memory has none any more *)
+  | Object (_, es, mark) ->
       all es (fun vs ->
           at_site s "object" mark (List.length es);
           give (create s (layout_of s es) vs))
@@ -359,91 +390,91 @@ let rec emit s env ~last e =
       all es (fun vs ->
           note_refs s "kept" es vs;
           at_site s "array" mark (List.length es);
-          let size = compute s "iconst.i64 %d" (List.length vs) in
-          let references = compute s "iconst.i64 %d" flag in
+          let size = compute s [ "iconst.i64 "; string_of_int (List.length vs) ] in
+          let references = compute s [ "iconst.i64 "; string_of_int flag ] in
           let array = runtime s "array" [ size; references ] in
-          if vs <> [] then fill s (compute s "load.i64 notrap aligned %s+8" array) vs;
+          if vs <> [] then fill s (compute s [ "load.i64 notrap aligned "; array; "+8" ]) vs;
           give array)
   | Join (es, mark) ->
       all es (fun vs ->
           at_site s "text" mark 0;
           (* Their addresses stand on the stack for a moment. *)
           let count = List.length vs in
-          let slot = declare s "ss" (string_of_int s.value) (Printf.sprintf "explicit_slot %d, align = 8" (8 * count)) in
-          let at = compute s "stack_addr.i64 %s" slot in
+          let slot = declare s "ss" (string_of_int s.value) (fun () -> Printf.sprintf "explicit_slot %d, align = 8" (8 * count)) in
+          let at = compute s [ "stack_addr.i64 "; slot ] in
           fill s at vs;
-          give (runtime s "join" [ at; compute s "iconst.i64 %d" count ]))
-  | Tag e | Length e -> all [ e ] (fun vs -> give (compute s "load.i64 notrap aligned %s" (List.hd vs)))
-  | Part (e, i, _) -> all [ e ] (fun vs -> give (compute s "load.i64 notrap aligned %s+%d" (List.hd vs) (8 * i)))
+          give (runtime s "join" [ at; compute s [ "iconst.i64 "; string_of_int count ] ]))
+  | Tag e | Length e -> all [ e ] (fun vs -> give (compute s [ "load.i64 notrap aligned "; List.hd vs ]))
+  | Part (e, i, _) -> all [ e ] (fun vs -> give (compute s [ "load.i64 notrap aligned "; List.hd vs; "+"; string_of_int (8 * i) ]))
   | Item (e, i, _) ->
       two s env e i (fun a i ->
-          let items = compute s "load.i64 notrap aligned %s+8" a in
-          let three = compute s "iconst.i64 3" in
-          let offset = compute s "ishl %s, %s" i three in
-          let at = compute s "iadd %s, %s" items offset in
-          give (compute s "load.i64 notrap aligned %s" at))
+          let items = compute s [ "load.i64 notrap aligned "; a; "+8" ] in
+          let three = compute s [ "iconst.i64 3" ] in
+          let offset = compute s [ "ishl "; i; ", "; three ] in
+          let at = compute s [ "iadd "; items; ", "; offset ] in
+          give (compute s [ "load.i64 notrap aligned "; at ]))
   | Byte (e, i) ->
       two s env e i (fun text i ->
-          let at = compute s "iadd %s, %s" text i in
-          give (compute s "uload8.i64 notrap aligned %s+8" at))
+          let at = compute s [ "iadd "; text; ", "; i ] in
+          give (compute s [ "uload8.i64 notrap aligned "; at; "+8" ]))
   | Op (op, es) -> all es (fun vs -> give (operation s op vs))
   | Checked (op, a, b, place) ->
       two s env a b (fun a b ->
           let name, sign = match op with CAdd -> ("sadd", "+") | CSub -> ("ssub", "-") | CMul -> ("smul", "×") in
           let result = new_value s in
           let overflow = new_value s in
-          line s "%s, %s = %s_overflow %s, %s" result overflow name a b;
+          line s [ result; ", "; overflow; " = "; name; "_overflow "; a; ", "; b ];
           let stop = stop_block s (fun () -> stop_numbers s (place_of place) a (" " ^ sign ^ " ") b " does not fit into 64 bits") in
           let next = new_block s in
-          line s "brif %s, %s, %s" overflow stop next;
+          line s [ "brif "; overflow; ", "; stop; ", "; next ];
           start_block s next;
           give result)
   | Finite (e, place) ->
       all [ e ] (fun vs ->
           let value = float s (List.hd vs) in
           (* 0.0, but no number for an infinite one. *)
-          let nothing = compute s "fsub %s, %s" value value in
-          let good = compute s "fcmp ord %s, %s" nothing nothing in
+          let nothing = compute s [ "fsub "; value; ", "; value ] in
+          let good = compute s [ "fcmp ord "; nothing; ", "; nothing ] in
           let stop = stop_block s (fun () -> ignore (runtime s "stop" [ place_of place; text_data s "the result is too large for an F64" ])) in
           let next = new_block s in
-          line s "brif %s, %s, %s" good next stop;
+          line s [ "brif "; good; ", "; next; ", "; stop ];
           start_block s next;
           give (List.hd vs))
   | Stop why ->
       ignore (runtime s "stop" [ text_data s ""; text_data s why ]);
-      line s "trap user1";
+      line s [ "trap user1" ];
       None
   | StopNumbers (place, a, sign, b, why) ->
       two s env a b (fun a b ->
           stop_numbers s (place_of place) a sign b why;
-          line s "trap user1";
+          line s [ "trap user1" ];
           None)
   | Dup (v, e) ->
-      in_function s "dup" (List.assoc v env.vars);
-      dup s (List.assoc v env.vars);
+      in_function s "dup" (M.find v env.vars);
+      if_there s v (M.find v env.vars) dup;
       emit s env ~last e
   | Drop (v, e) ->
-      in_function s "drop" (List.assoc v env.vars);
-      drop s (List.assoc v env.vars);
+      in_function s "drop" (M.find v env.vars);
+      if_there s v (M.find v env.vars) drop;
       emit s env ~last e
   | Release (v, e) ->
-      ignore (runtime s "release" [ List.assoc v env.vars ]);
+      ignore (runtime s "release" [ M.find v env.vars ]);
       emit s env ~last e
   | Open (v, layout, parts, memory, e) ->
-      let v = List.assoc v env.vars in
+      let v = M.find v env.vars in
       in_function s "open" v;
-      let loaded = List.map (fun (i, own) -> (i, own, compute s "load.i64 notrap aligned %s+%d" v (8 * i))) parts in
+      let loaded = List.map (fun (i, own) -> (i, own, compute s [ "load.i64 notrap aligned "; v; "+"; string_of_int (8 * i) ])) parts in
       let count = load_count s v in
       let alone = new_block s and shared = new_block s and after = new_block s in
-      line s "brif %s, %s, %s" (is_one s count) alone shared;
+      line s [ "brif "; is_one s count; ", "; alone; ", "; shared ];
       start_block s alone;
       (* Nobody else has it: its parts move out, and the others go. *)
       for i = 0 to layout.size - 1 do
         if is_ref layout i && not (List.mem_assoc i parts) then
-          ignore (runtime s "drop" [ compute s "load.i64 notrap aligned %s+%d" v (8 * i) ])
+          ignore (runtime s "drop" [ compute s [ "load.i64 notrap aligned "; v; "+"; string_of_int (8 * i) ] ])
       done;
       if memory = None then ignore (runtime s "release" [ v ]);
-      line s "jump %s(%s)" after v;
+      line s [ "jump "; after; "("; v; ")" ];
       start_block s shared;
       add_to_count s v count (-1);
       List.iter
@@ -452,27 +483,27 @@ let rec emit s env ~last e =
             in_function s "dup" part;
             dup s part))
         loaded;
-      line s "jump %s(%s)" after (compute s "iconst.i64 0");
+      line s [ "jump "; after; "("; compute s [ "iconst.i64 0" ]; ")" ];
       let free = new_value s in
       start_block s (Printf.sprintf "%s(%s: i64)" after free);
-      let vars = List.map (fun (_, own, part) -> (own, part)) loaded @ env.vars in
-      let vars = match memory with Some m -> (m, free) :: vars | None -> vars in
+      let vars = List.fold_left (fun vars (_, own, part) -> M.add own part vars) env.vars loaded in
+      let vars = match memory with Some m -> M.add m free vars | None -> vars in
       emit s { env with vars } ~last e
   | Reuse (memory, es, mark) ->
       all es (fun vs ->
           at_site s "object" mark (List.length es);
           let layout = layout_of s es in
-          let memory = List.assoc memory env.vars in
+          let memory = M.find memory env.vars in
           let old = new_block s and fresh = new_block s and after = new_block s in
-          line s "brif %s, %s, %s" memory old fresh;
+          line s [ "brif "; memory; ", "; old; ", "; fresh ];
           start_block s old;
-          if layout.size > 23 then line s "store notrap aligned %s, %s-16" (compute s "iconst.i64 %Ld" layout.refs) memory;
-          line s "store notrap aligned %s, %s-8" (compute s "iconst.i64 %Ld" (header 1L (object_layout layout))) memory;
+          if layout.size > 23 then line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string layout.refs ]; ", "; memory; "-16" ];
+          line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout layout)) ]; ", "; memory; "-8" ];
           fill s memory vs;
           counted s (fun _ -> note s "again" [ memory ]);
-          line s "jump %s(%s)" after memory;
+          line s [ "jump "; after; "("; memory; ")" ];
           start_block s fresh;
-          line s "jump %s(%s)" after (create s layout vs);
+          line s [ "jump "; after; "("; create s layout vs; ")" ];
           let v = new_value s in
           start_block s (Printf.sprintf "%s(%s: i64)" after v);
           give v)
@@ -480,32 +511,35 @@ let rec emit s env ~last e =
       (* Two words: is it there, and the value. *)
       let number = data_number s.n ("constant " ^ name) in
       let at = address s (number (fun i -> Printf.sprintf "zero d%d 16" i)) in
-      let there = compute s "load.i64 notrap aligned %s" at in
+      let there = compute s [ "load.i64 notrap aligned "; at ] in
       let old = new_block s and fresh = new_block s in
-      line s "brif %s, %s, %s" there old fresh;
+      line s [ "brif "; there; ", "; old; ", "; fresh ];
       start_block s old;
-      let value = compute s "load.i64 notrap aligned %s+8" at in
+      let value = compute s [ "load.i64 notrap aligned "; at; "+8" ] in
       if kind = Ref then (
         in_function s "dup" value;
         dup s value);
-      line s "return %s" value;
+      line s [ "return "; value ];
       start_block s fresh;
-      match emit s env ~last:false e with
+      match one s env e with
       | None -> None
       | Some v ->
-          line s "store notrap aligned %s, %s+8" v at;
-          line s "store notrap aligned %s, %s" (compute s "iconst.i64 1") at;
+          line s [ "store notrap aligned "; v; ", "; at; "+8" ];
+          line s [ "store notrap aligned "; compute s [ "iconst.i64 1" ]; ", "; at ];
           if kind = Ref then (
             in_function s "dup" v;
             dup s v;
             ignore (runtime s "keep" [ v ]));
-          line s "return %s" v;
+          line s [ "return "; v ];
           None)
 
+(* A value of one word. *)
+and one s env e = Option.map List.hd (emit s env ~last:false e)
+
 and two s env a b k =
-  match emit s env ~last:false a with
+  match one s env a with
   | None -> None
-  | Some a -> ( match emit s env ~last:false b with None -> None | Some b -> k a b)
+  | Some a -> ( match one s env b with None -> None | Some b -> k a b)
 
 (* Several ways that end with one value. *)
 and join s ~last sides =
@@ -514,24 +548,24 @@ and join s ~last sides =
     None)
   else
     let after = new_block s in
-    let reached = ref false in
+    let reached = ref 0 in
     sides (fun e env ->
         match emit s env ~last:false e with
         | None -> ()
-        | Some v ->
-            reached := true;
-            line s "jump %s(%s)" after v);
-    let v = new_value s in
-    start_block s (Printf.sprintf "%s(%s: i64)" after v);
-    if !reached then Some v
+        | Some vs ->
+            reached := List.length vs;
+            line s [ "jump "; after; "("; String.concat ", " vs; ")" ]);
+    let vs = List.init (max 1 !reached) (fun _ -> new_value s) in
+    start_block s (Printf.sprintf "%s(%s)" after (String.concat ", " (List.map (fun v -> v ^ ": i64") vs)));
+    if !reached > 0 then Some vs
     else (
-      line s "trap user1";
+      line s [ "trap user1" ];
       None)
 
 (* Goes to one of two blocks. *)
 and branch s env test yes no =
   match test with
-  | Int n -> line s "jump %s" (if n <> 0L then yes else no)
+  | Int n -> line s [ "jump "; (if n <> 0L then yes else no) ]
   | If (test, a, b) ->
       let first = new_block s and second = new_block s in
       branch s env test first second;
@@ -540,31 +574,35 @@ and branch s env test yes no =
       start_block s second;
       branch s env b yes no
   | Let (v, value, body) -> (
+      match one s env value with
+      | None -> ()
+      | Some name -> branch s { env with vars = M.add v name env.vars } body yes no)
+  | Many (vs, value, body) -> (
       match emit s env ~last:false value with
       | None -> ()
-      | Some name -> branch s { env with vars = (v, name) :: env.vars } body yes no)
+      | Some names -> branch s { env with vars = List.fold_left2 (fun vars v name -> M.add v name vars) env.vars vs names } body yes no)
   | Dup (v, e) ->
-      in_function s "dup" (List.assoc v env.vars);
-      dup s (List.assoc v env.vars);
+      in_function s "dup" (M.find v env.vars);
+      if_there s v (M.find v env.vars) dup;
       branch s env e yes no
   | Drop (v, e) ->
-      in_function s "drop" (List.assoc v env.vars);
-      drop s (List.assoc v env.vars);
+      in_function s "drop" (M.find v env.vars);
+      if_there s v (M.find v env.vars) drop;
       branch s env e yes no
   | Op (op, [ a; b ]) when comparison op <> None -> (
-      match two s env a b (fun a b -> Some (compare s op a b)) with
+      match two s env a b (fun a b -> Some [ compare s op a b ]) with
       | None -> ()
-      | Some c -> line s "brif %s, %s, %s" c yes no)
-  | _ -> ( match emit s env ~last:false test with None -> () | Some v -> line s "brif %s, %s, %s" v yes no)
+      | Some cs -> line s [ "brif "; List.hd cs; ", "; yes; ", "; no ])
+  | _ -> ( match one s env test with None -> () | Some v -> line s [ "brif "; v; ", "; yes; ", "; no ])
 
 and compare s op a b =
   let name, floating = Option.get (comparison op) in
   let a, b = if floating then (float s a, float s b) else (a, b) in
-  compute s "%s %s, %s" name a b
+  compute s [ name; " "; a; ", "; b ]
 
 and operation s op vs =
-  let floating name = match vs with [ a; b ] -> bits s (compute s "%s %s, %s" name (float s a) (float s b)) | _ -> assert false in
-  let integer name = match vs with [ a; b ] -> compute s "%s %s, %s" name a b | _ -> assert false in
+  let floating name = match vs with [ a; b ] -> bits s (compute s [ name; " "; float s a; ", "; float s b ]) | _ -> assert false in
+  let integer name = match vs with [ a; b ] -> compute s [ name; " "; a; ", "; b ] | _ -> assert false in
   match (op, vs) with
   | IAdd, _ -> integer "iadd"
   | ISub, _ -> integer "isub"
@@ -576,18 +614,18 @@ and operation s op vs =
   | FSub, _ -> floating "fsub"
   | FMul, _ -> floating "fmul"
   | FDiv, _ -> floating "fdiv"
-  | FNegative, [ a ] -> bits s (compute s "fneg %s" (float s a))
-  | FRoot, [ a ] -> bits s (compute s "sqrt %s" (float s a))
-  | ToInt, [ a ] -> compute s "fcvt_to_sint_sat.i64 %s" (float s a)
-  | FromInt, [ a ] -> bits s (compute s "fcvt_from_sint.f64 %s" a)
-  | _, [ a; b ] -> compute s "uextend.i64 %s" (compare s op a b)
+  | FNegative, [ a ] -> bits s (compute s [ "fneg "; float s a ])
+  | FRoot, [ a ] -> bits s (compute s [ "sqrt "; float s a ])
+  | ToInt, [ a ] -> compute s [ "fcvt_to_sint_sat.i64 "; float s a ]
+  | FromInt, [ a ] -> bits s (compute s [ "fcvt_from_sint.f64 "; a ])
+  | _, [ a; b ] -> compute s [ "uextend.i64 "; compare s op a b ]
   | _ -> assert false
 
 and stop_numbers s place a sign b why =
   ignore (runtime s "stopNumbers" [ place; a; text_data s sign; b; text_data s why ])
 
 let counting is_library =
-  { is_library; results = Hashtbl.create 64; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
+  { is_library; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
 
 let func n (f : func) =
   let entry = f.name = Core.entry in
@@ -600,17 +638,16 @@ let func n (f : func) =
   s.loop <- new_block s;
   let list names = if names = [] then "" else "(" ^ String.concat ", " (List.map (fun v -> v ^ ": i64") names) ^ ")" in
   start_block s ("block0" ^ list given);
-  line s "jump %s%s" s.loop (if given = [] then "" else "(" ^ String.concat ", " given ^ ")");
+  line s [ "jump "; s.loop; (if given = [] then "" else "(" ^ String.concat ", " given ^ ")") ];
   start_block s (s.loop ^ list (List.map snd own));
   counted s (fun counting ->
       let i = function_index counting f.name in
       s.round <- runtime s "count_enter" [ literal s ((2 * i) + if counting.is_library f.name then 1 else 0) ];
       (* A function with values gets itself first. Whoever calls it does not give it away by that: values handed over as arguments would do. *)
       let is_itself i = i = 0 && Hashtbl.mem counting.closures f.name in
-      List.iteri (fun i ((_, kind), (_, own)) -> if kind = Ref then note s (if is_itself i then "called" else "passed") [ own ]) (List.combine f.params own));
-  ignore (emit s { vars = own; labels = [] } ~last:true f.body);
-  let types = String.concat ", " (List.map (fun _ -> "i64") f.params) in
-  Printf.sprintf "; %s\nfunction u0:%d(%s) -> i64 %s {\n%s%s%s}\n" f.name number types
+      List.iteri (fun i ((_, kind), (_, own)) -> if is_object kind then note s (if is_itself i then "called" else "passed") [ own ]) (List.combine f.params own));
+  ignore (emit s { vars = M.of_list own; labels = [] } ~last:true f.body);
+  Printf.sprintf "; %s\nfunction u0:%d(%s) -> %s %s {\n%s%s%s}\n" f.name number (words (List.length f.params)) (words (List.length f.results))
     (if entry then "system_v" else "tail")
     (String.concat "" (List.rev_map (fun one -> one.line) s.declared))
     (Buffer.contents s.out) (Buffer.contents s.cold)
@@ -626,10 +663,9 @@ let program ?counting (functions, kinds) =
       | Reuse (_, es, _) -> List.iter closures es
       | e -> List.iter closures (Cases.parts e)
     in
-    Hashtbl.replace counting.results f.name f.result;
     closures f.body
   in
   Option.iter (fun counting -> List.iter (note_function counting) functions) counting;
-  List.iter (fun (f : Core.func) -> Hashtbl.replace n.sizes f.name (List.length f.params)) functions;
+  List.iter (fun (f : Core.func) -> Hashtbl.replace n.sizes f.name (List.length f.params, f.results)) functions;
   let code = String.concat "\n" (List.map (func n) functions) in
   String.concat "\n" (List.rev n.function_list @ List.rev n.data_list @ [ "code"; code ])

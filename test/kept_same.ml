@@ -35,7 +35,7 @@ let endless = ref 0
 let code program =
   let tests = Lower.all_tests program in
   let main = if Hashtbl.mem program.functions "main" then fst (Lower.run program) else [] in
-  let work (test : Lower.test) = Core.print { name = "test"; params = []; result = Core.Raw; body = test.work } in
+  let work (test : Lower.test) = Core.print { name = "test"; params = []; results = [ Core.Raw ]; body = test.work } in
   String.concat "\n" (List.map Core.print (tests.functions @ main) @ List.map work tests.tests)
 
 let said ?keep ?whole source =

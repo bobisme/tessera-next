@@ -15,8 +15,8 @@ src/cases.ml
 
 == an arm forgets that another way leads behind its label
 src/cases.ml
---         | _ -> if Hashtbl.mem jumps own then Block (own, a, go env b) else a)
-++         | _ -> if Hashtbl.mem jumps l then Block (own, a, go env b) else a)
+--         | _ -> if Table.mem jumps own then Block (own, a, go env b) else a)
+++         | _ -> if Table.mem jumps l then Block (own, a, go env b) else a)
 
 == a function that hands on what set gives does not count
 src/cases.ml

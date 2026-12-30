@@ -1,0 +1,126 @@
+# Results, parameters and the state of a fold that are not made but travel as their words (src/flat.ml). Nobody can see that, except in the time it takes.
+
+type State ← ⟨slots: Array I64, name: String, at: F64⟩
+type Sort ← Nothing | Number(I64) | Two(F64, String) | Pairs((I64, Array String), String)
+
+sort(n: I64) → Sort ←
+  if n ≥ 10 then sort(remainder(n, 10))
+  else if n = 0 then Sort.Nothing
+  else if n = 1 then Sort.Number(n)
+  else if n = 2 then Sort.Two(F64.from(n) ÷ 4.0, f"t{n}")
+  else Sort.Pairs((n, ["a", f"{n}"]), "p")
+
+look(s: Sort) → String ← match s
+  Pairs((n, texts), last) → f"{n}{texts}{last}"
+  Two(x, text) if x > 1.0 → text
+  Two(x, text) → f"{x}{text}"
+  Number(n) → f"{n}"
+  Nothing → "-"
+
+test "a case with references where another one has numbers, or nothing"
+  assert map(0..<4, n ↦ look(sort(n + 10))) = ["-", "1", "0.5t2", "3[\"a\", \"3\"]p"]
+  assert match sort(2)
+    Nothing | Number(_) → false
+    Two(x, text) → x = 0.5 ∧ text = "t2"
+    Pairs(_, _) → false
+
+step(s: State, n: I64) → Result (I64, State) String ←
+  if n > 100 then step(s, remainder(n, 100))
+  else match set(s.slots, n, n)
+    Some(slots) → Ok((length(slots) + n, ⟨..s, slots, at: s.at + 0.5⟩))
+    None → Err(f"{s.name} has no {n}")
+
+# Err goes on as the Result of another type.
+steps(s: State, n: I64) → Result (State, Array I64, F64) String ←
+  (a, s) ← step(s, n)?
+  (b, s) ← step(s, n + 1)?
+  Ok((s, [a, b], F64.from(b)))
+
+start: State ← ⟨slots: [7, 8, 9], name: "s", at: 0.25⟩
+
+test "a value and a state in an Ok"
+  assert steps(start, 1) = Ok((⟨slots: [7, 1, 2], name: "s", at: 1.25⟩, [4, 5], 5.0))
+  assert steps(start, 2) = Err("s has no 3") ∧ start.slots = [7, 8, 9]
+  both ← map([0, 5], n ↦ step(start, n))
+  assert both = [Ok((3, ⟨..start, slots: [0, 8, 9], at: 0.75⟩)), Err("s has no 5")]
+
+type Eight ← ⟨a: I64, b: String, c: I64, d: String, e: F64, f: String, g: I64, h: String⟩
+type Nine ← ⟨a: I64, b: String, c: I64, d: String, e: F64, f: String, g: I64, h: String, i: I64⟩
+
+eight(n: I64) → Eight ← if n > 5 then eight(remainder(n, 5)) else ⟨a: n, b: "b", c: n + 1, d: f"{n}", e: 0.5, f: "f", g: n + 2, h: "h"⟩
+nine(n: I64) → Nine ← if n > 5 then nine(remainder(n, 5)) else ⟨a: n, b: "b", c: n + 1, d: f"{n}", e: 0.5, f: "f", g: n + 2, h: "h", i: 9⟩
+okNine(n: I64) → Result Nine I64 ← if n > 5 then okNine(remainder(n, 5)) else if n = 5 then Err(n) else Ok(nine(n))
+
+test "eight words, and one too many"
+  ⟨a, b, c, d, e, f, g, h⟩ ← eight(8)
+  assert (a, b, c, d) = (3, "b", 4, "3") ∧ (e, f, g, h) = (0.5, "f", 5, "h")
+  large ← nine(8)
+  assert (large.a, large.d, large.i) = (3, "3", 9)
+  assert match okNine(7)
+    Ok(x) → x.a = 2 ∧ x.h = "h"
+    Err(_) → false
+  assert okNine(5) is Err(5)
+
+halves(n: I64) → (I64, String) ← (n // 2, f"{n}")
+
+test "the same function called, and handed on as a value"
+  (a, text) ← halves(9)
+  assert (a, text) = (4, "9") ∧ map([1, 4], halves) = [(0, "1"), (2, "4")]
+  use ← if a = 4 then halves else n ↦ (n, "no")
+  (b, _) ← use(20)
+  assert b = 10
+
+even(n: I64, pair: (I64, String)) → (String, I64) ← if n = 0 then (pair.1, pair.0) else odd(n - 1, (pair.0 + 1, pair.1))
+odd(n: I64, pair: (I64, String)) → (String, I64) ← if n = 0 then ("odd", pair.0) else even(n - 1, (pair.0, pair.1))
+
+test "two functions that end in each other take no room for it"
+  assert even(4, (0, "a")) = ("a", 2) ∧ odd(4, (0, "")) = ("odd", 2)
+  (_, n) ← even(100000, (0, ""))
+  assert n = 50000
+
+least(xs: Array a, by: a → I64) → Option (I64, a) ← fold(xs, None, (best, x) ↦ match best
+  Some((n, _)) if n ≤ by(x) → best
+  _ → Some((by(x), x)))
+
+promised(n: I64) → (result: (I64, String))
+  ensures result.0 ≤ 110
+  ← if n > 50 then promised(50) else (n + 60, f"{n}")
+
+test "copies for types, promises and the state of a fold"
+  assert least([3, 1, 2], x ↦ x) = Some((1, 1)) ∧ least(["ccc", "b"], length) = Some((1, "b")) ∧ least([], (x: F64) ↦ F64.floor(x)) = None
+  (n, text) ← promised(60)
+  assert (n, text) = (110, "50")
+  (all, last, sum) ← fold(["a", "b", "c"], ([], "", 0), ((all, _, sum), x) ↦ ([..all, f"{x}{sum}"], x, sum + 1))
+  assert (all, last, sum) = (["a0", "b1", "c2"], "c", 3)
+
+more(n: I64) → I64 ← if n > 1000 then more(n - 1000) else n + 1
+
+known(xs: Array I64, texts: Array String) → I64 ←
+  first ← xs[0]
+  a ← if false then more(7) else first
+  fold(map(texts, t ↦ f"{t}!"), more(a), (_, _) ↦ more(a))
+
+test "another name for a value, in a loop that takes it along"
+  assert known([3], ["a", "b"]) = 4 ∧ known([5], []) = 6
+
+pair(xs: Array I64, texts: Array String) → I64 ←
+  first ← xs[0]
+  a ← if false then more(7) else first
+  (sum, letters) ← fold(map(texts, t ↦ f"{t}!"), (more(a), 0), ((s, n), t) ↦ (s + more(a), n + length(t)))
+  sum * 100 + letters
+
+test "the same in a loop with two values"
+  assert pair([3], ["a", "bc"]) = 1205 ∧ pair([5], []) = 600
+
+type Kind ← Digit(I64) | Letters(String) | Pair((Array I64, I64), I64) | Empty
+
+dead(n: I64, ts: Array Kind, k: I64) → String ← if n ≤ 0 then f"end{k}" else
+  t ← ts[0]
+  match t
+    Pair((_, _), _) → match t
+      Digit(j) → dead(n - 1, [Kind.Letters("a")], j)
+      _ → dead(n - 1, [Kind.Empty], k)
+    _ → dead(n - 1, [Kind.Pair(([n], n), n)], k)
+
+test "an arm that is never reached, with a number where the other case has an object"
+  assert dead(3, [Kind.Digit(4)], 5) = "end5"
