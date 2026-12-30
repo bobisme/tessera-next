@@ -74,6 +74,8 @@ and one = {
   given : (string option * pos) list; (* where it calls a function that it has got, None, or hands one to this function *)
 }
 
+type whose = Foreign | Ours | Through (* in this order: see `given` *)
+
 (* `library`: its functions, if this is not the library itself. Those without effects do not matter. *)
 let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(table : Types.table) (functions : (string, T.func) Hashtbl.t) definitions constants tests =
   let matters id = match Hashtbl.find_opt library id with Some f -> f.uses <> [] | None -> true in
@@ -134,37 +136,50 @@ and given ~library ~holds (f : T.func) =
     | Con (name, parts) -> List.exists holds_taker parts || holds (Con (name, []))
     | Var _ | Unknown _ -> false
   in
-  (* Every function in this value was written here, and if one of them calls what it gets, that was seen. *)
-  let rec is_ours ours (e : T.expr) =
-    (not (holds e.ty))
-    ||
-    match e.e with
-    | Local name -> List.mem name ours
-    | Constant _ -> not (holds_taker e.ty)
-    | Call (_, _) when holds_taker e.ty -> false
-    | Lambda _ | Itself _ | Global _ -> true
-    | Let (p, value, rest) -> is_ours (with_value ours p value) rest
-    | Match (value, arms) -> List.for_all (fun (arm : T.arm) -> is_ours (with_value ours arm.pattern value) arm.body) arms
-    | _ -> List.for_all (is_ours ours) (T.children e)
-  and with_value ours pattern value = if is_ours ours value then List.map fst (T.bound pattern) @ ours else ours in
+  (* What a function gives back in the middle, by a guard or a ?. *)
+  let rec left (e : T.expr) = match e.e with Lambda _ -> [] | Return value | Try value -> value :: left value | _ -> List.concat_map left (T.children e) in
+  (* Who wrote the functions in this value? Foreign: one may be from outside. Ours: each was written here, and if it calls what it gets, that was seen. Through: so were those that
+     they give back; _ ↦ r.read is only Ours. ours: the locals that are not Foreign. *)
+  let least = List.fold_left min Through in
+  let rec whose ours (e : T.expr) =
+    if not (holds e.ty) then Through
+    else
+      match e.e with
+      | Local name -> Option.value (List.assoc_opt name ours) ~default:Foreign
+      | Constant _ -> if holds_taker e.ty then Foreign else Through
+      | Call (_, _) when holds_taker e.ty -> Foreign
+      | Call (called, arguments) -> if least (List.map (whose ours) (called :: arguments)) = Through then Through else Foreign
+      | Global _ -> Through
+      (* It can give back what it gets, but that stands as an argument where it is called. *)
+      | Lambda (params, body) ->
+          let inside = List.concat_map (fun (p, _) -> List.map (fun (name, _) -> (name, Through)) (T.bound p)) params @ ours in
+          if least (List.map (whose inside) (body :: left body)) = Through then Through else Ours
+      | Itself (name, inner) -> whose ((name, Through) :: ours) inner
+      | Let (p, value, rest) -> whose (with_value ours p value) rest
+      | Match (value, arms) -> least (List.map (fun (arm : T.arm) -> whose (with_value ours arm.pattern value) arm.body) arms)
+      | _ -> least (List.map (whose ours) (T.children e))
+  and with_value ours pattern value = match whose ours value with Foreign -> ours | found -> List.map (fun (name, _) -> (name, found)) (T.bound pattern) @ ours in
   let rec go ours (e : T.expr) =
     match e.e with
     | Call ({ e = Global (id, _); _ }, arguments) ->
-        List.iteri (fun i one -> if not (is_ours ours one) then to_function id (Some i) one) arguments;
+        (* The library calls no function that another one has given it: for it that is only a `b`. *)
+        let enough = if Hashtbl.mem library id then Ours else Through in
+        List.iteri (fun i one -> if whose ours one < enough then to_function id (Some i) one) arguments;
         List.iter (go ours) arguments
     | Call (called, arguments) ->
-        if not (is_ours ours called) then add None called;
+        if whose ours called = Foreign then add None called;
         List.iter (go ours) (called :: arguments)
     (* Handed on by its name, as in map(r.all, ask). *)
     | Global (id, _) -> if takes_some e then to_function id None e
     | Let (p, value, rest) -> go ours value; go (with_value ours p value) rest
-    | Itself (name, inner) -> go (name :: ours) inner
+    | Itself (name, _) -> List.iter (go (with_value ours { p = PName name; pty = e.ty } e)) (T.children e)
     | Match (value, arms) ->
         go ours value;
         List.iter (fun (arm : T.arm) -> let ours = with_value ours arm.pattern value in Option.iter (go ours) arm.guard; go ours arm.body) arms
     | _ -> List.iter (go ours) (T.children e)
   in
-  (match T.the_body f with Some body -> go [] body | None -> found := [ (None, f.at) ]);
+  (* `validates` decides what it gives, and a built program looks at `requires` and `ensures`, too. *)
+  (match T.the_body f with Some body -> List.iter (go []) (T.conditions f @ [ body ]) | None -> found := [ (None, f.at) ]);
   List.rev !found
 
 (* Who mentions a function has its effects: whether it is called here, handed on, or kept in a record or a list for later. So no

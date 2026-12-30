@@ -99,3 +99,20 @@ test "looks of values with functions in them"
   one: App ← ⟨commands: [⟨name: "add", run: x ↦ x + 1⟩], at: 1⟩
   two: App ← ⟨commands: [⟨name: "twice", run: x ↦ 2 × x⟩], at: 2⟩
   assert f"{one + two}" = "add twice 2 3" ∧ one < two ∧ toJson(one) = "[\"add\"]"
+
+# a lambda gives back what the value holds, and nobody calls that
+type C19 ← ⟨name: String, run: I64 → I64⟩
+type App19 ← ⟨commands: Array C19, first: C19⟩
+  f"{app}" ← fold(app.commands, app.first, (best, c) ↦ if c.name < best.name then c else best).name
+
+# the same, only counted
+type R20 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    pick ← (i: I64) ↦ r.all[i]
+    f"{length(map([0], pick))}"
+
+# a function that is written there gives back another one
+type R21 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    plus ← (n: I64) ↦ ((x: I64) ↦ x + n + r.k)
+    f"{plus(1)(2)}"

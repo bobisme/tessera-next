@@ -51,7 +51,7 @@ pub effectsOf(library: Effects, files: Array GoodFile) → Array (Array Mistake)
 function(says: Effects, world: World, written: syntax.Definition, found: typed.Definition) → Option One ← match (written.shape, found)
   (Defined(f), Function(id, params, _, promises, body)) →
     (_, conditions) ← partsOf(promises)
-    Some(⟨world, id, uses: f.effects, body: getOr(map(body, e ↦ mentions(says, e)), []), conditions: map(conditions, e ↦ mentions(says, e)), whole: ⟨world, at: written.at, params, body⟩⟩)
+    Some(⟨world, id, uses: f.effects, body: getOr(map(body, e ↦ mentions(says, e)), []), conditions: map(conditions, e ↦ mentions(says, e)), whole: ⟨world, at: written.at, params, body, conditions⟩⟩)
   _ → None
 
 ## Only of functions that can have effects: those of the program, and few of the library.

@@ -33,18 +33,18 @@ src/effects.ml
 
 == a constant calls nothing
 src/effects.ml
---     | Constant _ -> not (holds_taker e.ty)
-++     | Constant _ -> true || not (holds_taker e.ty)
+-- | Constant _ -> if holds_taker e.ty then Foreign else Through
+++ | Constant _ -> if holds_taker e.ty then Through else Through
 
 == a function that was made here calls nothing
 src/effects.ml
---     | Call (_, _) when holds_taker e.ty -> false
-++     | Call (_, _) when holds_taker e.ty && not (holds e.ty) -> false
+-- | Call (_, _) when holds_taker e.ty -> Foreign
+++ | Call (_, _) when holds_taker e.ty && not (holds e.ty) -> Foreign
 
 == a name that a pattern takes from the value is ours
 src/effects.ml
--- if is_ours ours value then List.map fst (T.bound pattern) @ ours else ours in
-++ if is_ours ours value || true then List.map fst (T.bound pattern) @ ours else ours in
+-- match whose ours value with Foreign -> ours | found
+++ match max Ours (whose ours value) with Foreign -> ours | found
 
 == all that length gets is called
 src/effects.ml
@@ -58,10 +58,40 @@ src/effects.ml
 
 == a constant calls nothing, in Tessera
 programs/compiler/src/held.tes
---   Constant(_) → ¬holdsTaker(world, e.ty)
-++   Constant(_) → holds(world, e.ty) ∨ ¬holdsTaker(world, e.ty)
+--   Constant(_) → if holdsTaker(world, e.ty) then Whose.Foreign
+++   Constant(_) → if holdsTaker(world, e.ty) ∧ ¬holds(world, e.ty) then Whose.Foreign
 
 == only a call in the look itself counts, in Tessera
 programs/compiler/src/held.tes
 --   [Some(id), ..more] if id ∈ seen → isCalled(functions, seen, more)
 ++   [Some(id), ..more] if id ∈ seen ∨ isEmpty(seen) → isCalled(functions, seen, more)
+
+== what a lambda gives back is ours
+src/effects.ml
+-- (body :: left body)) = Through then Through else Ours
+++ (body :: left body)) = Through then Through else Through
+
+== a guard in a lambda gives nothing back
+src/effects.ml
+-- (List.map (whose inside) (body :: left body))
+++ (List.map (whose inside) (body :: List.filter (fun _ -> false) (left body)))
+
+== conditions call nothing that the value holds
+src/effects.ml
+-- List.iter (go []) (T.conditions f @ [ body ])
+++ List.iter (go []) (List.filter (fun _ -> false) (T.conditions f) @ [ body ])
+
+== a lambda that gives back what the value holds is a call
+src/effects.ml
+-- if Hashtbl.mem library id then Ours else Through in
+++ if Hashtbl.mem library id then Through else Through in
+
+== what a lambda gives back is ours, in Tessera
+programs/compiler/src/held.tes
+-- = Whose.Through then Whose.Through else Whose.Ours
+++ = Whose.Through then Whose.Through else Whose.Through
+
+== conditions call nothing that the value holds, in Tessera
+programs/compiler/src/held.tes
+--   Some(body) → fold([..f.conditions, body], [],
+++   Some(body) → fold([..take(f.conditions, 0), body], [],
