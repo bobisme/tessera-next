@@ -1,6 +1,6 @@
 (* A checked program as text, in the form of programs/compiler/task.md. src/shown.tes prints the same with the checker in Tessera.
 
-   Only what the types say: unused names, effects and promises that are certain to be broken are not asked, since that is not built there yet. *)
+   Only what the types say, and names that nobody uses: effects and promises that are certain to be broken are not asked, since that is not built there yet. *)
 
 open Tessera
 open Types
@@ -140,6 +140,7 @@ let of_definition file (world : Scope.world) functions definition =
   let constant name = Hashtbl.find world.done_constants name in
   match Definitions.define world world.program functions ~library:false definition with
   | tests -> (
+      List.map (fun found -> "  " ^ mistake file found) (Unused.take ()) @
       match (definition, tests) with
       | Function { name; _ }, _ ->
           let id = Definitions.function_id world ~library:false name in
@@ -209,7 +210,6 @@ let each_of ~read path text ~names one =
       Not_in_tessera.seen := None;
       let constants = Hashtbl.length world.done_constants in
       Scope.hints := 0;
-      Hashtbl.reset Unused.notes;
       let found = one source.path world own definition in
       ignore (Unused.take ());
       let form = !Not_in_tessera.seen in
@@ -219,6 +219,8 @@ let each_of ~read path text ~names one =
       (found, form)
     in
     let file ((source : Check.source), found) =
+      (* As in Check: a constant is worked out for the first definition that uses it, and its names count where it stands. *)
+      Hashtbl.reset Unused.notes;
       (source, match found with Error why -> Error why | Ok world -> let names = names world in Ok (names, List.map (checked world source) (Lazy.force source.definitions)))
     in
     let found = List.map file (List.map declared sources) in

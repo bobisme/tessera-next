@@ -85,10 +85,11 @@ pub type Checked ← Result (typed.Expr, State) Mistake
 
 ## What does change. names: how many locals have got a name. later: what can only be checked when all types of the definition are known. constants:
 ## those that are worked out, with their final types. open: those that are being worked out. again: names that were bound again, the last one last. tried: was there a ? or a guard in this `for` so far?
+## notes: the names that patterns have bound in this definition, or in this constant.
 ## hints: how often a first argument was looked at with a hint, in this definition (own_first.tes).
 pub type State ← ⟨
-  store: Store, names: I64, later: Array Later, constants: Dict String typed.Expr, open: Array String, again: Array Rebound,
-  tried: Bool ← false, hints: I64 ← 0⟩
+  store: Store, names: I64, later: Array Later, constants: Dict String Worked, open: Array String, again: Array Rebound,
+  notes: Array Note ← [], tried: Bool ← false, hints: I64 ← 0⟩
   ## A type that is to be found out.
   pub unknown(state: State) → (Type, State) ←
     (ty, store) ← fresh(state.store)
@@ -113,6 +114,15 @@ pub type Later ← Meets(Demand) | Covers(Place, Type, Array typed.Pattern) | Ma
 
 ## `why` works only for types of this group. The group "÷": whole numbers there become an F64, so it has to be known what they are.
 pub type Demand ← ⟨at: Place, group: String, ty: Type, why: String⟩
+
+## A constant that is worked out, or a default: its value with the final types, and the names in it that nobody uses, for the place where it is defined.
+pub type Worked ← ⟨value: typed.Expr, unused: Array Mistake⟩
+
+## A name that a pattern binds, line.3, and what to write if nobody uses it.
+pub type Note ← ⟨own: String, at: Place, instead: Instead⟩
+## InPlace: _. InField: the pattern stands in the field of a record. AsRest: it takes the rest of an array. Everywhere: in alternatives, all of which bind it.
+## AsLine: the line is there only for this name.
+pub type Instead ← InPlace | InField(String) | AsRest | Everywhere | AsLine
 
 ## Bound again: the name, what its old value is called, and where that was.
 pub type Rebound ← ⟨name: String, old: String, at: Place⟩

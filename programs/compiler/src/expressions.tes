@@ -11,7 +11,7 @@ use self.names (resolveIn)
 use self.operators (arithmetic, comparison, inWords, membership, negative)
 use self.patterns (Rules, fewCombinations, fitted, names, sure)
 use self.records (field, ofItem, record)
-use self.scope (Checked, Later, Local, Locals, Rebound, Scope, State, bound, inTurn, isModule, isNothing, notBuilt)
+use self.scope (Checked, Instead, Later, Local, Locals, Rebound, Scope, State, bound, inTurn, isModule, isNothing, notBuilt)
 use self.short_functions (accessor, callOfEach, each, needWhole, reading, theItem, withGap)
 use self.syntax
 use self.typed
@@ -150,7 +150,7 @@ lambda(scope: Scope, state: State, at: Place, want: Type, params: Array syntax.P
   (given, state) ← unknown(state)
   ty ← Type.Fun(types, given)
   state ← expect(scope, state, at, want, ty)?
-  (found, state) ← inTurn(zip(types, params), state, (before, (one, param)) ↦ sure(scope, before, [], one, param.name))?
+  (found, state) ← inTurn(zip(types, params), state, (before, (one, param)) ↦ sure(scope, before, ⟨..⟩, one, param.name))?
   own ← ⟨..scope, returns: Some(given), ends: Some(given), rounds: false, outside: scope.locals, around: "function"⟩
   # A ? in it ends only this function, not the `for` around it.
   before ← state.tried
@@ -295,7 +295,8 @@ pub bind(scope: Scope, state: State, binding: syntax.Binding) → Result (Bindin
     guard isSome(typed.placeOf(old, value)) else
       Err(⟨at, message: f"{name} already has a value here. It can get a new one that is made from the old one, but this one is not; take another name"⟩)
     ()
-  ((pattern, locals), state) ← sure(scope, state, map(again, one ↦ one.name), ty, target)?
+  instead ← if target.shape is Named(_) then Instead.AsLine else Instead.InPlace
+  ((pattern, locals), state) ← sure(scope, state, ⟨free: map(again, one ↦ one.name), instead, ..⟩, ty, target)?
   Ok((⟨pattern, value, locals, again⟩, state))
 
 rebound(name: String, old: String, at: Place) → Rebound ← ⟨name, old, at⟩

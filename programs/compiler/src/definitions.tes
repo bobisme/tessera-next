@@ -6,7 +6,7 @@ use self.expressions (bind, check, checkBehind)
 use self.lexer (Mistake, Place)
 use self.names (needOpen)
 use self.patterns (sure)
-use self.promises (finishedPromises, promises)
+use self.promises (finishedPromises, partsOf, promises)
 use self.properties (drawn)
 use self.records (defaultValue)
 use self.scope (
@@ -14,10 +14,11 @@ use self.scope (
   libraryFunction, noState, notBuilt, ownFunction, ownLook, ownersOf, splitName, typeName, typesWith)
 use self.syntax
 use self.typed
-use self.types (Type, bool)
+use self.types (Type, bool, defaultName)
+use self.unused (unused)
 
-## A definition, and the constants that are worked out by now.
-pub type Defined ← Result (typed.Definition, State) Mistake
+## A definition with the names in it that nobody uses, and the constants that are worked out by now.
+pub type Defined ← Result ((typed.Definition, Array Mistake), State) Mistake
 
 ## Behind a definition: its constants stay, and nothing else.
 rest(state: State) → State ← ⟨..noState, names: state.names, constants: state.constants⟩
@@ -32,15 +33,17 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
       (value, state) ← constant(scope, state, name)?
       if definition.public ∧ ¬world.inLibrary then needOpen(world, at, name, must(value).ty)? else ()
       state ← oneMeaning(scope, state, name, at, "take another name for one of them")?
-      Ok((typed.Definition.Fixed(must(state.constants[must(world.file.names.constants[name])])), rest(state)))
+      ⟨value: fixed, unused: left⟩ ← must(state.constants[must(world.file.names.constants[name])])
+      Ok(((typed.Definition.Fixed(fixed), left), rest(state)))
     RecordType(name, _, _, defaults, _) →
       key ← keyOf(world, name)
       (values, state) ← inTurn(defaults, state, (before, (field, _)) ↦
         (value, before) ← defaultValue(scope, before, key, field)?
         Ok(((field, value), before)))?
-      Ok((typed.Definition.Defaults(values), rest(state)))
+      left ← flatMap(defaults, ((field, _)) ↦ must(state.constants[defaultName(key, field)]).unused)
+      Ok(((typed.Definition.Defaults(values), left), rest(state)))
     CaseType(_, _, cases, _, _) if any(cases, one ↦ isSome(one.word)) → Err(notBuilt(at, "parse for the words of cases"))
-    CaseType(_, _, _, _, _) | Alias(_, _, _) → Ok((typed.Definition.Declared, state))
+    CaseType(_, _, _, _, _) | Alias(_, _, _) → Ok(((typed.Definition.Declared, []), state))
     Use(path, Some(names)) →
       state ← tryFold(names, state, (before, (name, place)) ↦
         match oneMeaning(scope, before, name, place, f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}")
@@ -48,21 +51,21 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
           # A constant with a mistake: that is said for its own file.
           Err(mistake) if mistake.at ≠ place → Ok(before)
           found → found)?
-      Ok((typed.Definition.Declared, rest(state)))
-    Use(_, None) → Ok((typed.Definition.Declared, state))
+      Ok(((typed.Definition.Declared, []), rest(state)))
+    Use(_, None) → Ok(((typed.Definition.Declared, []), state))
     RowTest(name, rows) →
       (owner, _) ← splitName(name)
       isThere ← name ∈ world.file.names.functions ∨ isSome(imported(world, "function", name)) ∨ ¬isEmpty(typesWith(world, name))
       guard owner ≠ "" ∨ isThere else Err(⟨at, message: f"there is no function {name} to test"⟩)
       (found, state) ← inTurn(rows, state, (before, one) ↦ row(scope, before, name, one))?
-      Ok((typed.Definition.Rows(found), state))
+      Ok(((typed.Definition.Rows(found[].0), flatMap(found, ((_, left)) ↦ left)), state))
     BlockTest(_, body) →
       (found, state) ← block(scope, state, body)?
-      Ok((typed.Definition.Block(found), rest(state)))
+      Ok(((typed.Definition.Block(found), unusedIn(state, found)), rest(state)))
     Property(_, draws, body) →
       (values, state) ← drawn(scope, state, draws)?
       (found, state) ← block(bound(scope, values), state, body)?
-      Ok((typed.Definition.Property(map(values, one ↦ (one.own, one.ty)), found), rest(state)))
+      Ok(((typed.Definition.Property(map(values, one ↦ (one.own, one.ty)), found), unusedIn(state, found)), rest(state)))
 
 function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined ←
   world ← scope.world
@@ -70,7 +73,7 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   state ← if owner = "" ∧ ¬world.inLibrary then oneMeaning(scope, state, f.name, at, "take another name for one of them")? else state
   s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.file.names.functions[f.name])
   scope ← ⟨..scope, vars: s.vars, given: s.where⟩
-  (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, [], ty, param.name))?
+  (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, ⟨..⟩, ty, param.name))?
   scope ← bound(⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
   (promised, state) ← promises(scope, state, f, s)?
   isPrimitive ← f.body.shape is Primitive
@@ -87,7 +90,11 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   match (own = ownLook, params, body)
     (true, [⟨shape: Named(name), ty: _⟩], Some(whole)) → notTheSameText(name, whole)?
     _ → ()
-  Ok((typed.Definition.Function(s.id, params, s.result, finishedPromises(state.store, promised), body), rest(state)))
+  (lines, conditions) ← partsOf(promised)
+  left ← unused(state.notes, lines, match body
+    Some(whole) → [..conditions, whole]
+    None → conditions)
+  Ok(((typed.Definition.Function(s.id, params, s.result, finishedPromises(state.store, promised), body), left), rest(state)))
 
 ## What a function can do besides returning a value, in the order in which messages name them, and those that are built so far.
 effects ← ["args", "env", "stdin", "stdout", "stderr", "fs.read", "fs.write", "fs.remove", "process", "net", "time", "random", "task"]
@@ -137,7 +144,7 @@ oneMeaning(scope: Scope, state: State, name: String, at: Place, instead: String)
 
 # ---------------------------------------------------------------- tests
 
-row(scope: Scope, state: State, name: String, one: syntax.Row) → Result ((typed.Expr, typed.Expr), State) Mistake ←
+row(scope: Scope, state: State, name: String, one: syntax.Row) → Result (((typed.Expr, typed.Expr), Array Mistake), State) Mistake ←
   (result, state) ← unknown(state)
   (owner, own) ← splitName(name)
   function: syntax.ExprShape ←
@@ -147,7 +154,14 @@ row(scope: Scope, state: State, name: String, one: syntax.Row) → Result ((type
   (expected, state) ← expr(scope, state, result, one.expected)?
   state ← demand(state, ⟨at: one.at, group: "Eq", ty: result, why: "a test"⟩)
   allMet(scope, state)?
-  Ok(((typed.finished(state.store, actual), typed.finished(state.store, expected)), rest(state)))
+  Ok((((typed.finished(state.store, actual), typed.finished(state.store, expected)), unused(state.notes, [], [actual, expected])), rest(state)))
+
+unusedIn(state: State, lines: Array typed.Statement) → Array Mistake ←
+  patterns ← filterMap(lines, line ↦ match line
+    Bind(pattern, _) → Some(pattern)
+    Assert(_, _) → None)
+  unused(state.notes, patterns, map(lines, line ↦ match line
+    Assert(e, _) | Bind(_, e) → e))
 
 ## The lines of a test, with their final types.
 block(scope: Scope, state: State, body: Array syntax.Statement) → Result (Array typed.Statement, State) Mistake ←

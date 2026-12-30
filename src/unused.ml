@@ -45,8 +45,8 @@ let check patterns expressions =
   in
   List.iter one (List.sort compare (List.filter_map forgotten !names))
 
-(* What was found since the last time. *)
+(* What was found since the last time, each once: a condition in a line below ensures is looked at with its line and with its function. *)
 let take () =
-  let all = List.rev !found in
+  let all = List.sort_uniq compare !found in
   found := [];
   all

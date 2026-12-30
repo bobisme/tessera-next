@@ -1,0 +1,177 @@
+== a definition with another mistake says nothing about its names, whatever stands behind it
+f(n: I64) → I64 ← n
+test f
+  "a": length(map([1], x ↦ 2)) ⇒ 1
+  "b": nothing ⇒ 1
+g(n: I64) → Option I64
+  ensures
+    Some(i) → n > 0
+  ← nothing
+h(n: I64) → I64 ← n
+-- 4:8: there is no value nothing
+-- 8:5: there is no value nothing
+
+== the same as the last definition
+f(n: I64) → I64 ← n
+test f
+  "a": length(map([1], x ↦ 2)) ⇒ 1
+  "b": nothing ⇒ 1
+-- 4:8: there is no value nothing
+
+== all of them in the order in which they stand, each once
+f(n: I64) → Option (at: I64)
+  requires all([n], a ↦ true)
+  ensures
+    Some(c) → all([n], d ↦ true)
+    None → n > 0 ∧ any([1], e ↦ true)
+  ensures all([at], k ↦ true)
+  ←
+  (l, m) ← (1, 2)
+  Some(length(map([n], o ↦ 1)))
+-- 2:21: nobody uses this a; write _ instead
+-- 4:10: nobody uses this c; write _ instead
+-- 4:24: nobody uses this d; write _ instead
+-- 5:29: nobody uses this e; write _ instead
+-- 6:21: nobody uses this k; write _ instead
+-- 8:4: nobody uses this l; write _ instead
+-- 8:7: nobody uses this m; write _ instead
+-- 9:24: nobody uses this o; write _ instead
+
+== an error behind validates
+f(n: I64) → Result I64 (Array I64)
+  validates n > 0 else map([n], x ↦ 1)
+  validates any([n], y ↦ true) else []
+  ← Ok(n)
+-- 2:33: nobody uses this x; write _ instead
+-- 3:22: nobody uses this y; write _ instead
+
+== what is bound again, and the old value that only the new one uses
+f(n: I64) → I64 ←
+  a ← n + 1
+  a ← a + 1
+  b ← n
+  b ← b × 2
+  b
+g(o: Option I64) → I64 ← match o
+  Some(o) → 1
+  None → 0
+h(o: Option I64) → Bool ← o is Some(o) ∧ true
+-- 3:3: nobody uses this a; leave it out, or write _ ← …
+-- 8:8: nobody uses this o; write _ instead
+-- 10:37: nobody uses this o; write _ instead
+
+== patterns inside of patterns, and in alternatives inside of them
+type Size ← ⟨w: I64, h: Option I64⟩
+type Shape ← Circle(I64) | Box(Size, (I64, Array I64)) | Both(Size, Size)
+f(shape: Shape) → I64 ← match shape
+  Box(⟨w, h⟩, (a, [b, ..c, d])) → 1
+  _ → 0
+g(shape: Shape) → I64 ← match shape
+  Box(⟨w, h: Some(k)⟩, (n, _)) → 1
+  Both(⟨w: x, h: Some(y)⟩, _) → 1
+  _ → 0
+-- 4:8: nobody uses this w; write w: _
+-- 4:11: nobody uses this h; write h: _
+-- 4:16: nobody uses this a; write _ instead
+-- 4:20: nobody uses this b; write _ instead
+-- 4:25: nobody uses this c; write .. without a name
+-- 4:28: nobody uses this d; write _ instead
+-- 7:8: nobody uses this w; write w: _
+-- 7:19: nobody uses this k; write _ instead
+-- 7:25: nobody uses this n; write _ instead
+-- 8:12: nobody uses this x; write w: _
+-- 8:23: nobody uses this y; write _ instead
+
+== one alternative inside of a pattern
+type Pair ← ⟨left: Option I64, right: (I64, I64)⟩
+type Two ← One(Pair) | Other(I64, I64, Pair)
+f(two: Two) → I64 ← match two
+  Other(a, b, ⟨left: Some(c), right: (c2, 1) | (1, c2)⟩) → a
+  Other(_, _, ⟨left, right: (5, r)⟩) → 1
+  One(⟨left: _, right: (p, q)⟩) → q
+  _ → 0
+-- 4:12: nobody uses this b; write _ instead
+-- 4:27: nobody uses this c; write _ instead
+-- 4:39: nobody uses this c2; take it out of every alternative: write _, in a record field: _, for the rest of an array ..
+-- 5:16: nobody uses this left; write left: _
+-- 5:33: nobody uses this r; write _ instead
+-- 6:25: nobody uses this p; write _ instead
+
+== local functions in each other
+f(n: I64) → I64 ←
+  outer(i: I64) → I64 ←
+    inner(k: I64) → I64 ← if k = 0 then 0 else inner(k - 1) + outer(0)
+    i
+  one(i: I64) → I64 ← i
+  two(i: I64) → I64 ← one(i)
+  g: I64 → I64 ← x ↦ x
+  n
+-- 2:3: only outer itself calls outer; leave it out
+-- 3:5: only inner itself calls inner; leave it out
+-- 6:3: nobody uses this two; leave it out
+-- 7:3: nobody uses this g; leave it out, or write _ ← …
+
+== a constant and a default that others use first, each once
+use self.other
+f() → Array I64 ← [..here, ..other.there]
+g() → Rule ← ⟨n: 1, ..⟩
+here ← map(before, x ↦ 1)
+before ← map([1], y ↦ 1)
+type Rule ← ⟨n: I64, holds: I64 → Bool ← x ↦ true, again: Array I64 ← map([1], y ↦ 2)⟩
+=== other.tes
+all_() → Array I64 ← there
+pub there ← map([1], x ↦ 2)
+-- other.tes:2:22: nobody uses this x; write _ instead
+-- 4:20: nobody uses this x; write _ instead
+-- 5:19: nobody uses this y; write _ instead
+-- 6:42: nobody uses this x; write _ instead
+-- 6:80: nobody uses this y; write _ instead
+
+== only what a program writes itself
+use std.io
+type A ← A1 | A2
+type B ← B1 | B2
+a(n: I64) → Result I64 A ← if n > 0 then Ok(n) else Err(A.A1)
+b(n: I64) → Result Unit (A | B) ←
+  for m in [n]
+    guard m > 0 else Err(B.B1)
+    j ← a(m)?
+    ()
+  k ← a(n)?
+  Ok(())
+c(xs: Array (I64, I64)) → Array I64 ← map(xs[].0, max(_, 1))
+d(rows: Array (I64, I64)) → Unit ←
+  for (i, x) in rows
+    j ← i + 1
+    ()
+  ()
+-- 8:5: nobody uses this j; leave it out, or write _ ← …
+-- 10:3: nobody uses this k; leave it out, or write _ ← …
+-- 14:11: nobody uses this x; write _ instead
+-- 15:5: nobody uses this j; leave it out, or write _ ← …
+
+== in rows and their results
+f(xs: Array I64) → Array I64 ← xs
+test f
+  "one": [1] ⇒ map([1], x ↦ 1)
+  "two": map([1], x ↦ 1) ⇒ map([1], y ↦ 1)
+-- 3:25: nobody uses this x; write _ instead
+-- 4:19: nobody uses this x; write _ instead
+-- 4:37: nobody uses this y; write _ instead
+
+== in a test and a property
+test "lines"
+  (a, b) ← (1, 2)
+  c ← b
+  d ← x ↦ 1
+  assert b = 2
+property "values may stand there for nothing"
+  for n: I64, m: I64
+    (k, l) ← (n, n)
+    assert k = n ∧ all([k], x ↦ true)
+-- 2:4: nobody uses this a; write _ instead
+-- 3:3: nobody uses this c; leave it out, or write _ ← …
+-- 4:3: nobody uses this d; leave it out, or write _ ← …
+-- 4:7: nobody uses this x; write _ instead
+-- 8:9: nobody uses this l; write _ instead
+-- 9:29: nobody uses this x; write _ instead

@@ -208,3 +208,18 @@ programs/compiler/src/properties.tes
 programs/compiler/src/properties.tes
 -- isOpen ∧ isMade
 ++ isMade
+
+== the checker in Tessera says that nobody uses a parameter of a named function
+programs/compiler/src/unused.tes
+-- filter(left, note ↦ note.own ∈ names)
+++ left
+
+== the checker in Tessera loses the names that nobody uses in a constant
+programs/compiler/src/definitions.tes
+-- Ok(((typed.Definition.Fixed(fixed), left)
+++ Ok(((typed.Definition.Fixed(fixed), take(left, 0))
+
+== the checker in Tessera says to write _ for a name that stands in several alternatives
+programs/compiler/src/patterns.tes
+-- inside ← if rules.instead = Instead.Everywhere then rules else
+++ inside ← if false then rules else

@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done. Then unused names, effects, the words of cases, JSON, the library as a file. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
+Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names. Then effects, the words of cases, JSON, the library as a file. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -394,5 +394,23 @@ fields of the next type, 24 of them inside of each other, took 12 seconds. Both 
 **Planted mistakes, 15 of my own:** all are found, 2 of them only after a program was changed for them. Two are kept.
 
 **What it costs:** `./check growth` has a shape for it, and looks at the large program for mistakes too: more than 100 types inside of each other are refused, so my first shape measured refusals.
+
+**Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.
+
+## Names that nobody uses, 2026-12-29 (stage 6, first part)
+
+`unused.tes`. Patterns note each name with its place and what to write instead; behind a definition one walk through its tree finds the names that are used. For a constant the names stand beside its
+value, since another definition may have worked it out. The message is made only if there is one. The checker checks all of its own 965 definitions, all the same as in OCaml.
+
+**Compared:** 12 refused programs in `test/refused/unused_rules.txt`, beside those in `unused.txt`; in front of the tree of a definition stand its unused names now.
+65,000 damaged programs, seeds 1, 7 and 93: no difference.
+
+**OCaml was wrong once:** an unused name in a definition that has another mistake too was said only if a definition stood behind it. Now nothing is said about the names of such a definition: most of it is
+not looked at. The comparison itself was wrong as well: `checked.ml` forgot the names of a constant that another definition uses first, which the compiler does not.
+
+**Planted mistakes, 19 of my own:** all are found, one of them only after a program was added for it. Three are kept, and one for OCaml.
+
+**What it costs:** 3 to 4 parts in 100 for whole programs. Tessera / OCaml for 300 files: 4.54 / 4.19 where each uses three others, 7.09 / 5.68 with lambdas, 5.67 / 4.53 with promises. Four times the
+lines cost 4.0 to 4.1 times as much.
 
 **Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.

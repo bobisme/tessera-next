@@ -93,8 +93,9 @@ A mistake in one of them is its result, and the command still ends with code 0.
 - Between the parameters of a function and its body: `requires "WORDS"` with the condition, and `shows "NAME"` for each value that a message shows; `validates` with the condition
   and the `Err`; `ensures [LINE] "WORDS"` with the patterns that have to fit (`fits`), those of the lines above it (`unless`), the condition and `shows`.
 - In front of the lines of a property: `draw NAME : TYPE` for each value.
+- In front of the tree of a definition: `LINE:COLUMN: nobody uses this ...` for each such name. If the definition has a mistake, only that is said.
 - `not built here yet: ...` as the message: this checker does not know that form yet. It says nothing about the program.
-- Not asked yet, and nothing says so there: names that nobody uses, effects, and calls that are certain to break a `requires`, as in `half(-1)`. A program without a message here
+- Not asked yet, and nothing says so there: effects, and calls that are certain to break a `requires`, as in `half(-1)`. A program without a message here
   can still be refused by `tessera check`.
 - A mistake in the names of a file is all that is printed of it. Of the files that use it: `nothing is said about it, since a file that it uses has a mistake in its names`.
 - If a file cannot be read, has a mistake in its form or uses itself through others, only that is printed, for all files under the name of the one that was given.

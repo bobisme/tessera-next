@@ -15,6 +15,7 @@ use self.scope (
 use self.syntax
 use self.typed
 use self.types (Type, isDefault, plain, splitFile)
+use self.unused (unused)
 
 # ---------------------------------------------------------------- constants
 
@@ -27,7 +28,7 @@ isOpen(ty: Type) → Bool ← ty = Type.Var("_") ∨ match ty
 ## Its type is worked out when somebody asks for the first time. With a store of its own: nothing in it can depend on who asks, and its types are final
 ## before anybody sees them. In the file where it stands, with the names of that one. locals: the fields beside a default.
 pub constantValue(scope: Scope, state: State, key: String, locals: Array Local) → Checked ← match state.constants[key]
-  Some(value) → Ok((value, state))
+  Some(worked) → Ok((worked.value, state))
   None →
     source ← must(scope.world.sources[key])
     # A mistake says in which file it is, if that is another one.
@@ -56,7 +57,7 @@ workedOut(scope: Scope, state: State, key: String, source: Source, locals: Array
   guard isSome(source.annotation) ∨ ¬isOpen(value.ty) else
     name ← plain(key)
     Err(⟨at: source.at, message: f"the value of {name} does not say its whole type; write it, as in {name}: {plain(show(done.store, example(value.ty)))} ← …"⟩)
-  Ok((value, ⟨..state, names: done.names, constants: insert(done.constants, key, value)⟩))
+  Ok((value, ⟨..state, names: done.names, constants: insert(done.constants, key, ⟨value, unused: unused(done.notes, [], [value])⟩)⟩))
 
 example(ty: Type) → Type ← match ty
   Var("_") → Type.Con("I64", [])

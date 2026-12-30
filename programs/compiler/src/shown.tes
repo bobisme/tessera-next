@@ -164,7 +164,7 @@ pub shownFile(source: SourceFile, checked: Outcome) → String ←
     NotAsked → ["nothing is said about it, since a file that it uses has a mistake in its names"]
     Bodies(world, definitions) → [..ofNames(world.table, world.file.names), ..flatMap(definitions, ((definition, one)) ↦
       [f"== {placed(definition.at)} {title(definition)}", ..match one
-        Ok(found) → ofDefinition(found)
+        Ok((found, unused)) → [..map(unused, why ↦ f"  {shownMistake(why)}"), ..ofDefinition(found)]
         Err(mistake) → [f"  {shownMistake(mistake)}"]])]
   join([f"-- {source.file}", ..lines], "\n")
 
@@ -173,7 +173,7 @@ pub mistakesOf(source: SourceFile, checked: Outcome) → Array String ←
   found ← match checked
     Broken(mistake) → [mistake]
     NotAsked → []
-    Bodies(_, definitions) → filterMap(definitions, ((_, one)) ↦ match one
-      Ok(_) → None
-      Err(mistake) → Some(mistake))
+    Bodies(_, definitions) → flatMap(definitions, ((_, one)) ↦ match one
+      Ok((_, unused)) → unused
+      Err(mistake) → [mistake])
   map(found, one ↦ f"{source.file}: {shownMistake(one)}")

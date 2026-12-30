@@ -1,0 +1,55 @@
+# Local names that nobody uses. Most of the time such a name is a leftover, or a new state that was forgotten while the old one is used on:
+# (value, rest) ← expr(p)? and then stages(p, value).
+#
+# Patterns note each name that they bind. Behind a definition `unused` looks which of them stand in what came out of it. Parameters of named functions, names of
+# results and the values of a property may stand there for nothing.
+
+use self.lexer (Mistake)
+use self.scope (Instead, Note)
+use self.typed (Expr, Pattern, bound, children, written)
+
+## patterns: of bindings that are no Let, in a test, and of the lines below an ensures.
+pub unused(notes: Array Note, patterns: Array Pattern, expressions: Array Expr) → Array Mistake ←
+  nothing: Set String ← Set.from([])
+  used ← if isEmpty(notes) then nothing else fold(expressions, nothing, usedIn)
+  match filter(notes, note ↦ note.own ∉ used)
+    [] → []
+    # Nearly always there is none, so only now somebody asks what they are.
+    left →
+      start: Names ← ⟨names: Set.from(flatMap(patterns, bound)), functions: Dict.from([])⟩
+      ⟨names, functions⟩ ← fold(expressions, start, boundIn)
+      found ← map(filter(left, note ↦ note.own ∈ names), note ↦ ⟨at: note.at, message: message(note, map(functions[note.own], inside ↦ inside ∈ used))⟩)
+      sortBy(found, one ↦ (one.at.line, one.at.column))
+
+usedIn(used: Set String, e: Expr) → Set String ← match e.shape
+  Local(own) → insert(used, own)
+  _ → fold(children(e), used, usedIn)
+
+## The names that patterns bind in there. functions: for a local function that can call itself its name in there.
+type Names ← ⟨names: Set String, functions: Dict String String⟩
+
+boundIn(found: Names, e: Expr) → Names ←
+  patterns ← match e.shape
+    Lambda(params, _) → params
+    Is(_, pattern) | Let(pattern, _, _) → [pattern]
+    Match(_, arms) → arms[].pattern
+    _ → []
+  functions ← match e.shape
+    Let(⟨shape: Named(own), ty: _⟩, ⟨shape: Itself(inside, _), ty: _, at: _⟩, _) → insert(found.functions, own, inside)
+    _ → found.functions
+  fold(children(e), ⟨names: fold(flatMap(patterns, bound), found.names, insert), functions⟩, boundIn)
+
+## callsItself: None if it is no local function that could.
+message(note: Note, callsItself: Option Bool) → String ←
+  name ← written(note.own)
+  match callsItself
+    Some(true) → f"only {name} itself calls {name}; leave it out"
+    Some(false) → f"nobody uses this {name}; leave it out"
+    None →
+      instead ← match note.instead
+        InPlace → "write _ instead"
+        InField(field) → f"write {field}: _"
+        AsRest → "write .. without a name"
+        Everywhere → "take it out of every alternative: write _, in a record field: _, for the rest of an array .."
+        AsLine → "leave it out, or write _ ← …"
+      f"nobody uses this {name}; {instead}"

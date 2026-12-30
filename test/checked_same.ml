@@ -19,8 +19,8 @@ and blocks = function
 let marker = Str.regexp "^ *\\([^ :]+:\\)?[0-9]+:[0-9]+: not built here yet: \\(.*\\)$"
 let not_built = function [ line ] when Str.string_match marker line 0 -> Some (Str.matched_group 2 line) | _ -> None
 
-(* A message alone, without its place. *)
-let message = function [ line ] when Str.string_match (Str.regexp "^ *\\([^ :]+:\\)?[0-9]+:[0-9]+: \\(.*\\)$") line 0 -> Some (Str.matched_group 2 line) | _ -> None
+(* A message without its place: alone, or in front of what was found. *)
+let message = function line :: _ when Str.string_match (Str.regexp "^ *\\([^ :]+:\\)?[0-9]+:[0-9]+: \\(.*\\)$") line 0 -> Some (Str.matched_group 2 line) | _ -> None
 
 type found = {
   mutable same : int; (* definitions *)

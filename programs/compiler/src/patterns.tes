@@ -3,7 +3,7 @@
 use self.cases (caseIn, caseInPattern)
 use self.fit (expect, kindsIn)
 use self.lexer (Mistake, Place)
-use self.scope (Later, Local, Scope, State, inTurn, noRecord, seenShape, typeName)
+use self.scope (Instead, Later, Local, Scope, State, inTurn, noRecord, seenShape, typeName)
 use self.syntax
 use self.typed
 use self.types (Shape, Store, Type, array, bool, f64, i64, plain, rune, string)
@@ -22,14 +22,14 @@ optional(x: Option a) → Array a ← match x
   None → []
 
 ## sure: it has to fit always, which only changes a message. free: names that may come again, such as that of the matched value. again: what the first of
-## several alternatives has bound; the others bind the same.
-pub type Rules ← ⟨sure: Bool ← false, free: Array String ← [], again: Array Local ← []⟩
+## several alternatives has bound; the others bind the same. instead: what to write if nobody uses the name that stands here.
+pub type Rules ← ⟨sure: Bool ← false, free: Array String ← [], again: Array Local ← [], instead: Instead ← Instead.InPlace⟩
 
 pub type Fitted ← Result ((typed.Pattern, Array Local), State) Mistake
 
 ## A pattern that has to fit always: of a parameter or a binding.
-pub sure(scope: Scope, state: State, free: Array String, ty: Type, pattern: syntax.Pattern) → Fitted ←
-  ((found, locals), state) ← fitted(scope, state, ⟨sure: true, free, ..⟩, ty, pattern)?
+pub sure(scope: Scope, state: State, rules: Rules, ty: Type, pattern: syntax.Pattern) → Fitted ←
+  ((found, locals), state) ← fitted(scope, state, ⟨..rules, sure: true⟩, ty, pattern)?
   isPlain ← found.shape is Any | Named(_)
   Ok(((found, locals), if isPlain then state else askLater(state, Later.Covers(pattern.at, ty, [found]))))
 
@@ -63,7 +63,7 @@ plainly(scope: Scope, state: State, rules: Rules, ty: Type, ⟨shape, at⟩: syn
     Parts(parts) →
       (types, state) ← unknowns(state, length(parts))
       state ← expect(scope, state, at, ty, Type.Tuple(types))?
-      product(ty, each(scope, state, rules, at, types, parts)?)
+      product(ty, each(scope, state, rules, at, inPlace, types, parts)?)
     Fields(fields) → record(scope, state, rules, ty, at, fields)
     Items(before, rest, behind) → items(scope, state, rules, ty, at, before, optional(rest), behind)
     Either(parts) → alternatives(scope, state, rules, ty, at, parts)
@@ -108,7 +108,7 @@ bindName(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, name: St
       Some(why) → Err(⟨at, message: f"{name} {why}. A name in a pattern is a new one; to compare, write 'if ... = {name}' behind it"⟩)
       None →
         (own, state) ← rename(state, name)
-        Ok(((⟨shape: typed.PatternShape.Named(own), ty⟩, [⟨name, own, ty⟩]), state))
+        Ok(((⟨shape: typed.PatternShape.Named(own), ty⟩, [⟨name, own, ty⟩]), ⟨..state, notes: [..state.notes, ⟨own, at, instead: rules.instead⟩]⟩))
 
 # ---------------------------------------------------------------- several parts
 
@@ -118,7 +118,7 @@ caseOf(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, name: Stri
   state ← expect(scope, state, at, ty, Type.Con(case.owner, types))?
   guard length(parts) = length(case.parts) else Err(⟨at, message: f"{name} holds {length(case.parts)} values, not {length(parts)}"⟩)
   vars ← zip(case.vars, types)
-  ((found, locals), state) ← each(scope, state, rules, at, map(case.parts, part ↦ substitute(state.store, vars, part)), parts)?
+  ((found, locals), state) ← each(scope, state, rules, at, inPlace, map(case.parts, part ↦ substitute(state.store, vars, part)), parts)?
   Ok(((⟨shape: typed.PatternShape.CaseOf(case.tag, found), ty⟩, locals), state))
 
 record(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, fields: Array (String, syntax.Pattern)) → Fitted ←
@@ -132,7 +132,7 @@ record(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, fields: Ar
         parts ← tryMap(wanted, ((field, _)) ↦ match find(fields, ((own, _)) ↦ own = field)
           Some((_, part)) → Ok(part)
           None → Err(wrong(f"name the field {field} too, or write {field}: _")))?
-        product(ty, each(scope, state, rules, at, map(wanted, ((_, one)) ↦ one), parts)?)
+        product(ty, each(scope, state, rules, at, i ↦ Instead.InField(wanted[i].0), map(wanted, ((_, one)) ↦ one), parts)?)
       Cases(_) | Basic → Err(wrong(noRecord(scope.world, state.store, ty)))
     _ → Err(wrong("the type of this record is not known here"))
 
@@ -144,18 +144,23 @@ items(
   (item, state) ← unknown(state)
   state ← expect(scope, state, at, ty, array(item))?
   types ← [..map(before, _ ↦ item), ..map(others, _ ↦ ty), ..map(behind, _ ↦ item)]
-  ((found, locals), state) ← each(scope, state, rules, at, types, [..before, ..others, ..behind])?
   n ← length(before)
+  ((found, locals), state) ← each(scope, state, rules, at, i ↦ if i = n ∧ ¬isEmpty(others) then Instead.AsRest else Instead.InPlace, types, [..before, ..others, ..behind])?
   shape ← typed.PatternShape.Items(take(found, n), if isEmpty(others) then None else Some(found[n]), drop(found, n + length(others)))
   Ok(((⟨shape, ty⟩, locals), state))
 
 product(ty: Type, ((parts, locals), state): ((Array typed.Pattern, Array Local), State)) → Fitted ←
   Ok(((⟨shape: typed.PatternShape.Parts(parts), ty⟩, locals), state))
 
-each(scope: Scope, state: State, rules: Rules, at: Place, types: Array Type, parts: Array syntax.Pattern)
+inPlace(_: I64) → Instead ← Instead.InPlace
+
+## instead: what to write in place of a name that is one of the parts. In alternatives that is the same everywhere.
+each(scope: Scope, state: State, rules: Rules, at: Place, instead: I64 → Instead, types: Array Type, parts: Array syntax.Pattern)
   → Result ((Array typed.Pattern, Array Local), State) Mistake
   ←
-  (found, state) ← inTurn(zip(types, parts), state, (before, (ty, part)) ↦ fitted(scope, before, rules, ty, part))?
+  (found, state) ← inTurn(enumerate(zip(types, parts)), state, (before, (i, (ty, part))) ↦
+    inside ← if rules.instead = Instead.Everywhere then rules else ⟨..rules, instead: instead(i)⟩
+    fitted(scope, before, inside, ty, part))?
   locals ← flatMap(found, ((_, some)) ↦ some)
   match twice(locals)
     Some(name) → Err(⟨at, message: f"the name {name} stands twice in this pattern"⟩)
@@ -167,6 +172,7 @@ twice(locals: Array Local) → Option String ←
   map(find(locals, local ↦ known[local.name] ≠ Some(1)), local ↦ local.name)
 
 alternatives(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, parts: Array syntax.Pattern) → Fitted ←
+  rules ← ⟨..rules, instead: Instead.Everywhere⟩
   ((first, locals), state) ← fitted(scope, state, rules, ty, parts[0])?
   lacks(some: Array Local, others: Array Local, place: Place) → Result Unit Mistake ← match find(some, one ↦ all(others, other ↦ other.name ≠ one.name))
     Some(one) →

@@ -1,4 +1,4 @@
-# A whole program: the names of all its files first, each behind those that it uses, then one definition after the other. Unused names, effects and calls that
+# A whole program: the names of all its files first, each behind those that it uses, then one definition after the other. Effects and calls that
 # are certain to break a promise are not looked at yet, see notes/checker-in-tessera.md.
 
 use self.declarations (declare, include)
@@ -22,7 +22,7 @@ pub library(source: String) → Result World Mistake ←
 
 ## What became of each definition of a file: an example of a mistake does not hide what is behind it. NotAsked: a file that it uses has a mistake in its
 ## names, so nobody knows what that one offers, and nothing is said about this one.
-pub type Outcome ← Bodies(World, Array (syntax.Definition, Result typed.Definition Mistake)) | Broken(Mistake) | NotAsked
+pub type Outcome ← Bodies(World, Array (syntax.Definition, Result (typed.Definition, Array Mistake) Mistake)) | Broken(Mistake) | NotAsked
 
 pub program(library: World, sources: Array SourceFile) → Array (SourceFile, Outcome) ←
   start: World ← ⟨..library, inLibrary: false, files: Dict.from([])⟩

@@ -199,8 +199,11 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
           tests
       | exception Mistake (pos, message) ->
           world.open_constants := [];
+          (* Most of a definition with a mistake is not looked at. So nothing is said about its names, and nobody else may get what was found in it. *)
+          ignore (Unused.take ());
           failed (pos, message)
       | exception Too_many_hints pos ->
+          ignore (Unused.take ());
           world.open_constants := [];
           trying := false;
           undo := [];

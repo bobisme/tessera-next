@@ -111,7 +111,7 @@ namesOf(scope: Scope, state: State, written: syntax.Type, ty: Type, names: Array
     None →
       wrong(one.at, "a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here")
     Some(part) →
-      ((found, locals), after) ← sure(scope, before, [], part.ty, ⟨shape: syntax.PatternShape.Named(one.name), at: one.at⟩)?
+      ((found, locals), after) ← sure(scope, before, ⟨..⟩, part.ty, ⟨shape: syntax.PatternShape.Named(one.name), at: one.at⟩)?
       Ok((⟨local: must(first(locals)), pattern: part.around(found)⟩, after)))
 
 ## A part of a result, and the pattern for all of it around one for this part.
@@ -165,6 +165,11 @@ holding(scope: Scope, state: State, said: String, names: Array Named, one: synta
       Some(b) → wrong(one.test.at, f"{a.local.name} and {b.local.name} are never there together, so this would never be checked")?
       None → ()
   Ok(((used[].pattern, found), state))
+
+## The expressions in it, and the patterns of the lines below an ensures: for names that nobody uses.
+pub partsOf(⟨requires, validates, ensures⟩: typed.Promises) → (Array Pattern, Array Expr) ← (
+  filterMap(ensures, one ↦ if isSome(one.line) then first(one.fits) else None),
+  [..requires[].test, ..flatMap(validates, ((test, bad)) ↦ [test, bad]), ..ensures[].holds.test])
 
 # ---------------------------------------------------------------- the final types
 

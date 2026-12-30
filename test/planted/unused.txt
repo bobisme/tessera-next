@@ -22,3 +22,9 @@ src/unused.ml
 src/parser.ml
 --         if not (accept p "..") then `One (pattern p) else if is p "," || is p "]" then `Rest { p = PAny; ppos = at } else `Rest (rest_pattern p)
 ++         if not (accept p "..") then `One (pattern p) else if is p "," then `Rest { p = PAny; ppos = at } else `Rest (rest_pattern p)
+
+== names that nobody uses in a definition with a mistake are said behind the next one
+src/check.ml
+--           ignore (Unused.take ());
+--           failed (pos, message)
+++           failed (pos, message)
