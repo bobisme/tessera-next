@@ -534,3 +534,4 @@
 1798625897580740	tessera-6rf/sub-jwd	itc:AQ		item.create	bn-3nqw	{"description":"Refused so far with a message of its own. Types.shape has only the limits of the field itself (sizes); it needs those inside too, in rules.ml, drawn.ml, json.ml, fitting.ml, compare.ml and eval.ml.","kind":"task","title":"Limits inside of the type of a field or a case: type Week ← ⟨days: Array Day⟩"}	blake3:Tqkn2sXtCnLb1A6NRYuK0UHJyi4HR9RQUYfO7qVo2TA
 1798625897654642	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-bg0w	{"state":"doing"}	blake3:IqD2QZ41XAg_kcw-LwxQ5H2ZoHKFMmoR2PtJD_RceTk
 1798625897664967	tessera-6rf/sub-jwd	itc:AQ		item.assign	bn-bg0w	{"action":"assign","agent":"tessera-6rf/sub-jwd"}	blake3:KpxeJ1RAPg6cOw3AbrdFar0Vvxc82flwwFnzhpnd3jc
+1798626102872424	tessera-6rf	itc:AQ		item.move	bn-1yoj	{"state":"done"}	blake3:OjzrwBJdXUNYNsPqsBp4DFIRYvvwFm5WNv5Oyvb_mRM
