@@ -194,7 +194,8 @@ impl<'a> Reader<'a> {
                 self.need("symbol colocated ")?;
                 let name = self.name()?;
                 let name = ExternalName::user(f.declare_imported_user_function(name));
-                f.create_global_value(GlobalValueData::Symbol { name, offset: Imm64::new(0), colocated: true, tls: false });
+                let offset = Imm64::new(if self.has("+") { self.index()?.into() } else { 0 });
+                f.create_global_value(GlobalValueData::Symbol { name, offset, colocated: true, tls: false });
             } else if self.has("ss") {
                 number(self, f.sized_stack_slots.len())?;
                 self.need("explicit_slot ")?;

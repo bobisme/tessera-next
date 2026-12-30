@@ -138,6 +138,16 @@ test "chunks and windows"
   assert windows([1, 2], 3) = [] ∧ windows(none(), 1) = []
   assert windows([1, 2], 9223372036854775807) = []
 
+# The evaluator lets an array with many items grow where it stands (src/eval.ml, extended).
+test "two arrays that begin with the same long one"
+  long ← fold([..0..<40], none(), (all, n) ↦ [..all, n])
+  one ← [..long, 1]
+  other ← [..long, 2]
+  both ← [..one, ..other, 3]
+  assert length(long) = 40 ∧ get(long, 40) = None ∧ drop(long, 39) = [39] ∧ last(long) = Some(39)
+  assert last(one) = Some(1) ∧ last(other) = Some(2) ∧ one ≠ other
+  assert length(both) = 83 ∧ both[40] = 1 ∧ both[81] = 2 ∧ last(both) = Some(3)
+
 property "what is taken and what is dropped make the whole"
   for xs: Array I64, k: I64
     n ← within(k, 20)

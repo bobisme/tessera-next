@@ -25,8 +25,8 @@ src/definitions.ml
 
 == the hash of a value follows its look
 src/eval.ml
--- own_text program ty <> None && not sorted -> (
-++ own_text program ty <> None -> (
+-- own <> None && not sorted -> (
+++ own <> None -> (
 
 == a look for only some values of a type
 src/declarations.ml

@@ -52,7 +52,7 @@ where it matters (`bn-38j`).
   If two branches changed the file, run it again after the merge.
   The parts of the suite run at the same time (`side` in `test/suite.ml`), so the longest one decides how long an edit takes; the same output
   shows the seconds of each.
-  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-29: 23 G in all after an edit, 49 G for `./check all`).
+  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-30: after an edit 26 G in all, or 21 G if the evaluator is not made of the changed file; 48 G for `./check all`).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.

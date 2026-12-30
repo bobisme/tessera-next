@@ -77,17 +77,19 @@ let must what program arguments =
   if result.code <> 0 then raise (Failed (Printf.sprintf "%s failed:\n%s%s" what result.out result.err))
 
 (* What turns TARGET.clif into TARGET: a name for messages, the program, its words. *)
+let for_the_linker = [ "tessera-runtime.o"; "tessera-libc.so" ]
+
 let commands ~backend target =
   let object_file = target ^ ".o" in
   let symbols = if Sys.getenv_opt "TESSERA_SYMBOLS" = None then [ "-s" ] else [] in
   [
     ("the object writer", Filename.concat backend "tessera-object", [ target ^ ".clif"; object_file ]);
+    (* Not cc, which would look for all that a C program could need. Here that stands in the last two files: see backend/build. *)
     ( "the linker",
-      "cc",
+      "ld",
       symbols
-      @ [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-o"; target; object_file; Filename.concat backend "tessera-runtime.o" ]
-      (* Without these words cc also looks through libgcc_s and libm, which no program needs: a fifth of the work. *)
-      @ [ "-nodefaultlibs"; "-lc"; "-lgcc" ] );
+      @ [ "--gc-sections"; "-pie"; "-z"; "noexecstack"; "-dynamic-linker"; "/lib64/ld-linux-x86-64.so.2"; "-o"; target; object_file ]
+      @ List.map (Filename.concat backend) for_the_linker );
   ]
 
 (* The length stands in front of each part, so that nothing can move from one part into the next. *)
@@ -146,7 +148,7 @@ let setup () =
   in
   setup_of
     ~commands:(List.map (fun (_, program, words) -> (program, words)) (commands ~backend:"BACKEND" "TARGET"))
-    ~files:[ ours "tessera-object"; ours "tessera-runtime.o"; tool "cc"; tool "ld"; tool "mold"; tool "ld.mold" ]
+    ~files:(tool "ld" :: List.map ours ("tessera-object" :: for_the_linker))
 
 (* Has somebody built other Rust parts between two calls of this? Quicker than their digests. *)
 let versions () =
@@ -156,7 +158,7 @@ let versions () =
     | s -> (s.st_ino, s.st_size, s.st_mtime, s.st_ctime)
     | exception Unix.Unix_error _ -> raise (Failed (Filename.concat backend name ^ " is missing; run: backend/build"))
   in
-  List.map one [ "tessera-object"; "tessera-runtime.o" ]
+  List.map one ("tessera-object" :: for_the_linker)
 
 (* `code`: the text for Cranelift. *)
 let link_text code target =

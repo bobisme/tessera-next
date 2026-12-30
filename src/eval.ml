@@ -11,10 +11,14 @@ type value =
   | F of float
   | S of string
   | A of value array
+  | G of grown (* an array too, that is getting longer; only behind Array.push and the like, and never outside of this file: see `extended` *)
   | R of int64 * int64 (* the first number of a range and how many there are; only as the first argument of a function that goes through it: Ranges *)
   | P of value list (* a tuple or a record *)
   | C of int * value list
   | Func of (value list -> value)
+
+(* The first `count` of `store`. `taken`: how many of its places have a value, for whoever shares it. *)
+and grown = { store : value array; taken : int ref; count : int }
 
 exception Stop of string
 exception Return of value
@@ -58,7 +62,33 @@ let truth b = if b then yes else no
 let int = function I n -> n | _ -> failwith "expected an I64"
 let float = function F x -> x | _ -> failwith "expected an F64"
 let text = function S s -> s | _ -> failwith "expected a text"
-let items = function A a -> a | R _ -> failwith "a range is no array here" | _ -> failwith "expected an array"
+let items = function A a -> a | G g -> Array.sub g.store 0 g.count | R _ -> failwith "a range is no array here" | _ -> failwith "expected an array"
+
+(* Its items without a copy, perhaps with others behind them, and how many there are. *)
+let view = function G g -> (g.store, g.count) | value -> let a = items value in (a, Array.length a)
+
+(* With more items at its end. A loop that adds one at a time would copy all of them each time. So a longer array gets room, and the first that adds to
+   it takes that room; another one with the same beginning gets a copy. A program sees no difference. compare.ml and tried.ml look at values without
+   asking a function here, and also keep them: they get plain arrays. *)
+let extended ~plain value more =
+  let store, count = view value and m = Array.length more in
+  match value with
+  | G g when !(g.taken) = count && count + m <= Array.length store ->
+      Array.blit more 0 store count m;
+      g.taken := count + m;
+      G { g with count = count + m }
+  | _ when plain || count < 16 -> A (Array.append (items value) more)
+  | _ ->
+      let larger = Array.make (2 * (count + m)) (I 0L) in
+      Array.blit store 0 larger 0 count;
+      Array.blit more 0 larger count m;
+      G { store = larger; taken = ref (count + m); count = count + m }
+
+let rec settled = function
+  | (A _ | G _) as value -> A (Array.map settled (items value))
+  | P all -> P (List.map settled all)
+  | C (tag, all) -> C (tag, List.map settled all)
+  | value -> value
 let apply f arguments = match f with Func f -> f arguments | _ -> failwith "expected a function"
 
 (* ---- numbers ---- *)
@@ -92,7 +122,7 @@ let float_arithmetic program at op a b =
 
 (* ---- what a type brings along ---- *)
 
-let parts_of program ty =
+let find_parts program ty =
   match look ty with
   | Tuple parts -> `Product (List.map (fun ty -> ("", ty)) parts)
   | Con ("Dict", [ key; value ]) -> `Dict (key, value)
@@ -104,9 +134,45 @@ let parts_of program ty =
   | Fun _ -> `Basic "function"
   | _ -> `Basic "Unit"
 
+let hidden_outside program ty = match look ty with Con (name, _) when is_opaque program.types name && own_text program ty = None -> Some (fst (split_file name)) | _ -> None
+
+(* What is asked for each value that is shown or compared, of the types without parameters: looked up only once. *)
+type facts = {
+  parts : [ `Product of (string * ty) list | `Dict of ty * ty | `Cases of string * (string * ty list) list | `Array of ty | `Basic of string ];
+  text : (string * ty list) option; (* own_text *)
+  order : (string * ty list) option; (* its own < *)
+  hidden : string option; (* hides_text: from all files but this one *)
+}
+
+(* Of the last two programs, since compare.ml goes back and forth between two. *)
+type of_program = { about : program; table : facts Known.t }
+
+let of_programs = ref []
+let forget_facts () = of_programs := []
+
+let rec facts_of (program : program) name ty =
+  let same one = one.about.types == program.types && one.about.functions == program.functions in
+  match !of_programs with
+  | one :: _ when same one -> (
+      match Known.find_opt one.table name with
+      | Some facts -> facts
+      | None ->
+          let facts = { parts = find_parts program ty; text = own_text program ty; order = own_function program ty "<"; hidden = hidden_outside program ty } in
+          Known.replace one.table name facts;
+          facts)
+  | all ->
+      let new_one () = { about = program; table = Known.create 64 } in
+      of_programs := (match all with first :: other :: _ when same other -> [ other; first ] | first :: _ -> [ new_one (); first ] | [] -> [ new_one () ]);
+      facts_of program name ty
+
+let parts_of program ty = match look ty with Con (name, []) -> (facts_of program name ty).parts | _ -> find_parts program ty
+let text_of program ty = match look ty with Con (name, []) -> (facts_of program name ty).text | _ -> own_text program ty
+let order_of program ty = match look ty with Con (name, []) -> (facts_of program name ty).order | _ -> own_function program ty "<"
+let hidden_of program ty = match look ty with Con (name, []) -> (facts_of program name ty).hidden | _ -> hidden_outside program ty
+
 (* The entries of a Dict: key and value. *)
 let pairs = function
-  | P (A entries :: _) -> List.filter_map (function C (_, [ _; key; value ]) -> Some (key, value) | _ -> None) (Array.to_list entries)
+  | P (((A _ | G _) as entries) :: _) -> List.filter_map (function C (_, [ _; key; value ]) -> Some (key, value) | _ -> None) (Array.to_list (items entries))
   | _ -> failwith "expected a Dict"
 
 (* `func`, which stands further down. *)
@@ -116,10 +182,11 @@ let run_function : (program -> string -> ty list -> value list -> value) ref = r
    program's own, since two that are = could have different ones. `made`: cases as a program makes them, State.Open and not Open or a word. *)
 let rec show ?(sorted = false) ?(made = false) ?from program ty value =
   let show = show ~sorted ~made ?from in
+  let own = text_of program ty in
   match (parts_of program ty, value) with
-  | _ when hides_text program from ty -> hidden_text ty
-  | _ when own_text program ty <> None && not sorted -> (
-      let id, types = Option.get (own_text program ty) in
+  | _ when from <> None && (match hidden_of program ty with None -> false | file -> file <> from) -> hidden_text ty
+  | _ when own <> None && not sorted -> (
+      let id, types = Option.get own in
       match !run_function program id types [ value ] with
       | S text -> ( match around_text program ty with Some (front, behind) when made -> front ^ text ^ behind | _ -> text)
       | _ -> failwith "shown")
@@ -137,7 +204,7 @@ let rec show ?(sorted = false) ?(made = false) ?from program ty value =
       let item = match look ty with Con (_, [ item ]) -> item | _ -> assert false in
       let all = List.map (fun (key, _) -> show program item key) (pairs dict) in
       "Set.from([" ^ String.concat ", " (if sorted then List.sort compare all else all) ^ "])"
-  | `Array item, A a -> "[" ^ String.concat ", " (List.map (show program item) (Array.to_list a)) ^ "]"
+  | `Array item, a -> "[" ^ String.concat ", " (List.map (show program item) (Array.to_list (items a))) ^ "]"
   | `Product fields, P parts ->
       let named = List.exists (fun (name, _) -> name <> "") fields in
       let one (name, ty) part = (if named then field_text name ^ ": " else "") ^ show program ty part in
@@ -172,13 +239,13 @@ and equal_parts program ty a b =
       let a = pairs a and b = pairs b in
       let there (key, value) = List.exists (fun (other, found) -> equal program k key other && equal program v value found) b in
       List.length a = List.length b && List.for_all there a
-  | `Array item, A a, A b -> Array.length a = Array.length b && Array.for_all2 (equal program item) a b
+  | `Array item, a, b -> let a = items a and b = items b in Array.length a = Array.length b && Array.for_all2 (equal program item) a b
   | `Product fields, P a, P b -> all (List.map snd fields) a b
   | `Cases (_, cases), C (i, a), C (j, b) -> i = j && all (snd (List.nth cases i)) a b
   | _ -> failwith "equal"
 
 (* The < below a type. Numbers go first, since loops compare them most of all. *)
-let own_order program ty value = match value with C _ | P _ -> own_function program ty "<" | _ -> None
+let own_order program ty value = match value with C _ | P _ -> order_of program ty | _ -> None
 
 let rec order program ty a b =
   match (a, b) with
@@ -244,12 +311,14 @@ type scope = { program : program; vars : (string * ty) list; names : string list
 type code = named option -> value list -> value
 
 (* Works something out when it is asked for, and only once. Unlike a Lazy, it tries again behind an exception: compare.ml goes on after a stack that was full. *)
-let once make =
-  let made = ref None in
-  fun () -> match !made with Some value -> value | None -> let value = make () in made := Some value; value
+type 'a once = { mutable made : 'a option; make : unit -> 'a }
+
+let once make = { made = None; make }
+let get once = match once.made with Some value -> value | None -> let value = once.make () in once.made <- Some value; value
+[@@inline]
 
 (* `named`: in_name_of_caller, and `within`: what it is named if not. `requires` gets the place of the call. *)
-type ready = { f : func; code : (unit -> code) option; named : bool; within : named option; requires : unit -> named -> value list -> unit; ensures : unit -> named option -> value list -> value -> unit }
+type ready = { f : func; code : code once option; named : bool; within : named option; requires : (named -> value list -> unit) once; ensures : (named option -> value list -> value -> unit) once }
 
 let within (f : func) = if f.at.file = "library" then Some (Within f.id) else None
 
@@ -407,11 +476,11 @@ and plain (scope : scope) e : code =
       let types = List.map (substitute scope.vars) types in
       let found = once (fun () -> ready program id types) in
       fun stops_as _ ->
-        let found = found () in
+        let found = get found in
         if found.f.requires = [] then Func (call program (caller stops_as e found) found id types)
         else
           Func (fun arguments ->
-              (found.requires ()) (at stops_as e) arguments;
+              (get found.requires) (at stops_as e) arguments;
               call program (caller stops_as e found) found id types arguments)
   | Constant name -> (
       fun _ _ ->
@@ -430,21 +499,28 @@ and plain (scope : scope) e : code =
   | Part (one, i) ->
       let one = code scope one in
       fun stops_as locals -> ( match one stops_as locals with P parts -> List.nth parts i | _ -> failwith "part")
-  | Array all ->
+  | Array items_of_it -> (
       let one = function
         | One x -> let x = code scope x in fun stops_as locals -> [| x stops_as locals |]
         | Spread xs -> let xs = code scope xs in fun stops_as locals -> items (xs stops_as locals)
       in
-      let all = List.map one all in
-      fun stops_as locals -> A (Array.concat (List.map (fun one -> one stops_as locals) all))
+      let all = List.map one items_of_it in
+      let together stops_as locals all = Array.concat (List.map (fun one -> one stops_as locals) all) in
+      match items_of_it with
+      | Spread first :: _ :: _ ->
+          let first = code scope first and rest = List.tl all in
+          fun stops_as locals ->
+            let first = first stops_as locals in
+            extended ~plain:!known.counted first (together stops_as locals rest)
+      | _ -> fun stops_as locals -> A (together stops_as locals all))
   | Index (xs, i) ->
       let xs = code scope xs and i = code scope i in
       fun stops_as locals ->
         let xs = xs stops_as locals in
         let i = int (i stops_as locals) in
-        let length = match xs with R (_, count) -> count | xs -> Int64.of_int (Array.length (items xs)) in
+        let length = match xs with R (_, count) -> count | xs -> Int64.of_int (snd (view xs)) in
         if i < 0L || i >= length then stop "%sindex %Ld is out of bounds, the length is %Ld" (place program e.pos) i length
-        else (match xs with R (low, _) -> I (Int64.add low i) | xs -> (items xs).(Int64.to_int i))
+        else (match xs with R (low, _) -> I (Int64.add low i) | xs -> (fst (view xs)).(Int64.to_int i))
   | Call (({ e = Global (id, types); _ } as f), arguments) when (Hashtbl.find program.functions id).requires = [] -> (
       (* The same as below, without a value for the function. *)
       let types = List.map (substitute scope.vars) types in
@@ -458,13 +534,13 @@ and plain (scope : scope) e : code =
             let found = once (fun () -> ready program id []) in
             fun stops_as locals ->
               let low = low stops_as locals in
-              let found = found () in
+              let found = get found in
               let count = call program (caller stops_as first found) found id [] [ low; high stops_as locals ] in
               R (int low, int count) :: rest stops_as locals
         | _ -> values scope arguments
       in
       let given = if !known.counted then fun stops_as locals -> !step f; given stops_as locals else given in
-      let go stops_as given = let found = found () in call program (caller stops_as e found) found id types given in
+      let go stops_as given = let found = get found in call program (caller stops_as e found) found id types given in
       match id with
       | "Array.contains" -> (
           fun stops_as locals ->
@@ -528,7 +604,7 @@ and plain (scope : scope) e : code =
       let both = values scope [ a; b ] and found = once (fun () -> ready program "I64.floorDiv" []) in
       fun stops_as locals ->
         let given = both stops_as locals in
-        let found = found () in
+        let found = get found in
         call program (caller stops_as e found) found "I64.floorDiv" [] given
   | Arithmetic (op, a, b) ->
       let ty = type_of e.ty and a = code scope a and b = code scope b in
@@ -643,11 +719,11 @@ and func program id types arguments = let found = ready program id types in call
 and call program stops_as { f; code; ensures; _ } id types arguments =
   !called id arguments;
   match code with
-  | None -> primitive program (Option.value stops_as ~default:(At f.at)) id types arguments
-  | Some code when f.ensures = [] -> (code ()) stops_as arguments
+  | None -> primitive program (match stops_as with Some place -> place | None -> At f.at) id types arguments
+  | Some code when f.ensures = [] -> (get code) stops_as arguments
   | Some code ->
-      let value = (code ()) stops_as arguments in
-      (ensures ()) stops_as arguments value;
+      let value = (get code) stops_as arguments in
+      (get ensures) stops_as arguments value;
       value
 
 and ready program id types =
@@ -664,14 +740,14 @@ and ready program id types =
       let start = once (fun () -> let names, bind = parameters [] f.params in ({ program; vars = List.combine f.types types; names }, bind)) in
       let prepare body =
         once (fun () ->
-           let scope, bind = start () in
+           let scope, bind = get start in
            let run = code scope body in
            if early then fun stops_as arguments -> try run stops_as (bind arguments []) with Return value -> value
            else fun stops_as arguments -> run stops_as (bind arguments []))
       in
       let requires =
         once (fun () ->
-           let scope, bind = start () in
+           let scope, bind = get start in
            let all = List.map (fun (c : condition) -> (c, code scope c.test)) f.requires in
            fun at arguments ->
              let locals = bind arguments [] and own = within f in
@@ -679,7 +755,7 @@ and ready program id types =
       in
       let ensures =
         once (fun () ->
-           let scope, bind = start () in
+           let scope, bind = get start in
            let one (promise : promise) =
              let names, fits = about scope.names promise in
              let inner = { scope with names } in
@@ -724,7 +800,7 @@ and breaks (env : env) (c : condition) at =
     let ty = look (substitute env.vars e.ty) and value = eval env e in
     let size, what =
       match (ty, value) with
-      | Con ("Array", _), A items -> (I (Int64.of_int (Array.length items)), "items")
+      | Con ("Array", _), (A _ | G _) -> (I (Int64.of_int (snd (view value))), "items")
       | Con ("String", _), text -> (func env.program "String.length" [] [ text ], "characters")
       | _ -> (I 0L, "")
     in
@@ -774,14 +850,17 @@ and primitive program at id types arguments =
   | "Array.sum", [ R (low, count) ] -> also "I64.sumOfRange" [] [ I low; I count ]
   | "Array.product", [ a ] -> if look (List.hd types) = i64 then also "I64.productOf" [] [ a ] else also "Array.productOf" types [ a ]
   | "Array.length", [ A a ] -> I (Int64.of_int (Array.length a))
+  | "Array.length", [ G g ] -> I (Int64.of_int g.count)
   | "Array.withRoom", _ -> A [||]
-  | "Array.push", [ A a; item ] -> A (Array.append a [| item |])
-  | "Array.append", [ A a; A b ] -> A (Array.append a b)
-  | "Array.slice", [ A a; I from; I until ] ->
-      if from < 0L || until < from || until > Int64.of_int (Array.length a) then
-        stop "slice: %Ld to %Ld is not in an array of length %d" from until (Array.length a);
-      A (Array.sub a (Int64.to_int from) (Int64.to_int (Int64.sub until from)))
+  | "Array.slice", [ a; I from; I until ] ->
+      let store, count = view a in
+      if from < 0L || until < from || until > Int64.of_int count then
+        stop "slice: %Ld to %Ld is not in an array of length %d" from until count;
+      A (Array.sub store (Int64.to_int from) (Int64.to_int (Int64.sub until from)))
+  | "Array.push", [ a; item ] -> extended ~plain:!known.counted a [| item |]
+  | "Array.append", [ a; more ] -> extended ~plain:!known.counted a (items more)
   | "Array.at", [ A a; I i ] -> a.(Int64.to_int i)
+  | "Array.at", [ G g; I i ] when Int64.to_int i < g.count -> g.store.(Int64.to_int i)
   | "Array.repeat", [ I n; item ] -> A (Array.make (Int64.to_int (max 0L n)) item)
   | "I64.bitAnd", [ I a; I b ] -> I (Int64.logand a b)
   | "I64.shiftRight", [ I a; I b ] -> I (Int64.shift_right_logical a (Int64.to_int b))
@@ -831,6 +910,8 @@ and primitive program at id types arguments =
       | Some value when String.is_valid_utf_8 value -> A [| S value |]
       | Some _ -> stop "the value of the variable %s is not valid UTF-8" name)
   | "Rune.text", [ I r ] -> S (Syntax.utf8 (Int64.to_int r))
+  | _ when List.exists (function G _ -> true | _ -> false) arguments ->
+      primitive program at id types (List.map (function G _ as value -> A (items value) | value -> value) arguments)
   | _ -> failwith ("the evaluator has no " ^ id)
 
 let () = run_function := func
@@ -859,13 +940,14 @@ let is_about (env : env) promise value =
 let random program ty =
   let value = Drawn.draw program (Derived.local "size" i64) ty in
   let run = code { program; vars = []; names = [ "size" ] } value in
-  fun round -> run None [ I (Int64.of_int (Drawn.size_in round)) ]
+  fun round -> settled (run None [ I (Int64.of_int (Drawn.size_in round)) ])
 
 (* ---- the same surface as a native program: what it prints, and how it ends ---- *)
 
 type outcome = { out : string; err : string; code : int }
 
 let run_main ?(arguments = []) program input =
+  forget_facts ();
   Known.reset !constants;
   Known.reset !known.ready;
   Buffer.clear printed;
@@ -939,6 +1021,7 @@ let with_values program ~draws ~body values =
 
 (* For each test its name, and why it failed: nothing if it passed. `better`: what to say of a property that failed or stopped in this round. *)
 let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
+  forget_facts ();
   Known.reset !constants;
   Known.reset !known.ready;
   let show = show_from program and empty = no_names program in

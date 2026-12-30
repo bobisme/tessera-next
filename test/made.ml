@@ -44,15 +44,16 @@ type work = { name : string; dups : int; static_dups : int; drops : int; static_
 type counts = { sites : site list; users : (string * int * int) list; (* function, site, how many *) works : work list; runtime : int * int; program : Typed.program }
 
 (* Beside the usual one: ./check builds it. *)
-let runtime_file = "count/release/tessera-runtime.o"
+let runtime_folder = "count/release"
 
 let link code target =
   let backend = Lazy.force Build.backend in
-  let runtime = Filename.concat (Filename.dirname backend) runtime_file in
-  if not (Sys.file_exists runtime) then raise (Build.Failed (runtime ^ " is missing; ./check made builds it"));
+  let own name = Filename.concat (Filename.concat (Filename.dirname backend) runtime_folder) name in
+  let here word = let name = Filename.basename word in if List.mem name Build.for_the_linker then own name else word in
+  List.iter (fun name -> if not (Sys.file_exists (own name)) then raise (Build.Failed (own name ^ " is missing; ./check made builds it"))) Build.for_the_linker;
   Build.write_file (target ^ ".clif") code;
   List.iter
-    (fun (what, program, words) -> Build.must what program (List.map (fun word -> if Filename.basename word = "tessera-runtime.o" then runtime else word) words))
+    (fun (what, program, words) -> Build.must what program (List.map here words))
     (Build.commands ~backend target);
   Sys.remove (target ^ ".clif");
   Sys.remove (target ^ ".o")

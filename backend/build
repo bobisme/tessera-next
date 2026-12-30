@@ -1,11 +1,16 @@
 #!/bin/sh
-# Builds the two Rust parts of the compiler into target/release: the object writer, and the runtime that each program is linked with.
+# Builds the parts of the compiler that are not OCaml into target/release: the object writer, the runtime that each program is linked with, and
+# a small stand-in for the C library, only for the linker.
 #
 #   backend/build          both
 #   backend/build count    the runtime that counts, for test/made.ml, into target/count/release
 #
 # The runtime is one object file and not the library that cargo makes. That has 9 MB, nearly all of it parts of Rust that no program needs, and
-# the linker went through them for each program: 34 M instructions instead of 21.
+# the linker went through them for each program: 34 M instructions instead of 21. In the same file stand the start of a C program and the
+# functions of the C compiler that the runtime needs.
+#
+# tessera-libc.so has the names and versions of the functions of libc that the runtime calls, and nothing behind them. The linker reads it instead of
+# the 3000 names of the real one: 7 M instructions instead of 28. A program asks for libc.so.6 when it starts, so it gets the real one.
 cd "$(dirname "$0")" || exit 1
 target=target features=
 if [ "$1" = count ]; then
@@ -13,10 +18,30 @@ if [ "$1" = count ]; then
 else
   cargo build --release --quiet --target-dir target -p tessera-object || exit 1
 fi
-made=$target/runtime/tessera-runtime.o wanted=$target/release/tessera-runtime.o
+made=$target/runtime/tessera-runtime.o
 mkdir -p "$target/runtime" "$target/release" || exit 1
 # cargo knows nothing of this file, so it would not make it again.
 [ -s "$made" ] || touch runtime/src/lib.rs
 cargo rustc --profile runtime --quiet --target-dir "$target" -p tessera-runtime $features -- --emit="link,obj=$made" || exit 1
-# In one step, since others can be linking with it.
-cmp -s "$made" "$wanted" || { cp "$made" "$wanted.$$" && mv "$wanted.$$" "$wanted"; }
+
+new=$target/runtime/new.$$
+mkdir -p "$new" || exit 1
+trap 'rm -r "$new"' EXIT
+cc=$(command -v cc) && libc=$($cc -print-file-name=libc.so.6) || exit 1
+ld -r --strip-debug -o "$new/tessera-runtime.o" "$($cc -print-file-name=Scrt1.o)" "$made" "$($cc -print-libgcc-file-name)" || exit 1
+# For unwinding, which nothing here does: a sixth of what the linker has to do.
+objcopy --remove-section .eh_frame --remove-section .rela.eh_frame "$new/tessera-runtime.o" || exit 1
+{ nm -u "$new/tessera-runtime.o"; echo from libc; nm -D --defined-only "$libc"; } | awk -v map="$new/map" '
+  /^from libc$/ { libc = 1; next }
+  !libc { wanted[$NF] = 1; next }
+  split($3, name, "@@") == 2 && name[1] in wanted {
+    if ($2 !~ /[TWi]/) { print name[1] " is no function of libc: see backend/build" > "/dev/stderr"; exit 1 }
+    printf ".globl %s\n.type %s, @function\n%s: ret\n", name[1], name[1], name[1]
+    names[name[2]] = names[name[2]] " " name[1] ";"
+  }
+  END { print ".section .note.GNU-stack"; for (version in names) print version " { global:" names[version] " };" > map }' > "$new/libc.s" || exit 1
+$cc -shared -nostdlib -Wl,--build-id=none,-soname,libc.so.6,--version-script="$new/map" -o "$new/tessera-libc.so" "$new/libc.s" || exit 1
+for one in tessera-runtime.o tessera-libc.so; do
+  # In one step, since others can be linking with it.
+  cmp -s "$new/$one" "$target/release/$one" || { cp "$new/$one" "$target/release/$one.$$" && mv "$target/release/$one.$$" "$target/release/$one"; } || exit 1
+done

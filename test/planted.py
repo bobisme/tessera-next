@@ -103,11 +103,11 @@ def everything(copy):
             if not (own.startswith("test/planted/") and own.endswith(".txt")):
                 parts += [own, str(os.stat(path).st_mode), read(path)]
     parts += [f"{name} {os.environ.get(name)}" for name in SETTINGS]
-    for tool in ("dune", "ocamlopt.opt", "ocamldep.opt", "cargo", "rustc", "cc", "as", "ld", "mold", "ld.lld", "git"):
+    for tool in ("dune", "ocamlopt.opt", "ocamldep.opt", "cargo", "rustc", "cc", "as", "ld", "git"):
         path = shutil.which(tool)
         found = os.stat(os.path.realpath(path)) if path else None
         parts.append(f"{tool} {path} {found and (found.st_size, found.st_mtime_ns)}")
-    for name in ("release/tessera-object", "release/tessera-runtime.o"):
+    for name in ("release/tessera-object", "release/tessera-runtime.o", "release/tessera-libc.so"):
         parts.append(read(f"{copy}/backend/target/{name}"))
     return digest(*parts)
 
@@ -290,7 +290,7 @@ def build(copy, with_rust=False, made=False):
 
 def of_random(copy):
     """All that the random programs depend on."""
-    names = ("test/random_programs.exe", "backend/target/release/tessera-object", "backend/target/release/tessera-runtime.o")
+    names = ("test/random_programs.exe", *(f"backend/target/release/{name}" for name in OF_RUST))
     return digest(*(read(f"{copy}/_build/default/{name}") for name in names))
 
 
@@ -349,7 +349,7 @@ def make_base(with_rust):
         shutil.copytree(f"{ROOT}/backend/target", f"{copy}/backend/target", dirs_exist_ok=True)
     else:
         # ./check has built them a moment ago.
-        for name in ("tessera-object", "tessera-runtime.o"):
+        for name in OF_RUST:
             shutil.copy2(f"{ROOT}/backend/target/release/{name}", f"{copy}/backend/target/release/{name}")
     return copy
 
@@ -382,7 +382,7 @@ def build_base(copy, with_rust, made):
         need_good("BROKEN", broken.strip()[-300:])
 
 
-OF_RUST = ("tessera-object", "tessera-runtime.o")
+OF_RUST = ("tessera-object", "tessera-runtime.o", "tessera-libc.so")
 
 
 def stands(copy):
@@ -445,7 +445,7 @@ def clone(number, with_rust):
         shutil.copytree(f"{base}/backend/target", f"{copy}/backend/target")
     else:
         os.makedirs(f"{copy}/backend/target/release")
-        for name in ("tessera-object", "tessera-runtime.o"):
+        for name in OF_RUST:
             shutil.copy2(f"{base}/backend/target/release/{name}", f"{copy}/backend/target/release/{name}")
     return copy
 

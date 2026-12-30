@@ -1,0 +1,75 @@
+== the last holder of an object keeps it, and the others free it
+src/clif.ml
+--   line s [ "brif "; left; ", "; after; ", "; free ];
+++   line s [ "brif "; left; ", "; free; ", "; after ];
+
+== an object with several holders is taken apart as if it had one
+src/clif.ml
+--       line s [ "brif "; left; ", "; shared; ", "; alone ];
+++       line s [ "brif "; left; ", "; alone; ", "; shared ];
+
+== what stands in the program begins with its count
+src/clif.ml
+--   address s ~behind:"+8" (number line)
+++   address s ~behind:"+0" (number line)
+
+== the object writer does not see where a fixed value begins
+backend/object/src/reader.rs
+--                 let offset = Imm64::new(if self.has("+") { self.index()?.into() } else { 0 });
+++                 let offset = Imm64::new(if self.has("+") { self.index()? as i64 - 8 } else { 0 });
+
+== a side of a condition that is only true counts as false
+src/clif.ml
+--       let block_of = function Int n -> ((if n <> 0L then yes else no), false) | _ -> (new_block s, true) in
+++       let block_of = function Int _ -> (no, false) | _ -> (new_block s, true) in
+
+== a loop inside of a condition gets no block to go back to
+src/clif.ml
+--   | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> calls name e
+++   | Dup (_, e) | Drop (_, e) | Release (_, e) -> calls name e
+++   | Open _ -> false
+
+== the evaluator: two arrays with the same beginning get the items of each other
+src/eval.ml
+--   | G g when !(g.taken) = count && count + m <= Array.length store ->
+++   | G g when !(g.taken) >= count && count + m <= Array.length store ->
+
+== the evaluator: an array that has grown is as long as its room
+src/eval.ml
+-- let view = function G g -> (g.store, g.count)
+++ let view = function G g -> (g.store, Array.length g.store)
+
+== the evaluator: a message does not count the items of an array that has grown
+src/eval.ml
+--       | Con ("Array", _), (A _ | G _) ->
+++       | Con ("Array", _), A _ ->
+
+== compare gets arrays that still grow
+src/eval.ml
+--   | _ when plain || count < 16 -> A (Array.append (items value) more)
+++   | _ when (plain && false) || count < 16 -> A (Array.append (items value) more)
+
+== the evaluator takes the types of one program for those of another
+src/eval.ml
+--   let same one = one.about.types == program.types && one.about.functions == program.functions in
+++   let same one = ignore program; ignore one; true in
+
+== in the evaluator a value of an opaque type shows what is in it everywhere
+src/eval.ml
+--   | _ when from <> None && (match hidden_of program ty with None -> false | file -> file <> from) -> hidden_text ty
+++   | _ when from = None && (match hidden_of program ty with None -> false | file -> file <> from) -> hidden_text ty
+
+== compare does not see what is reached
+src/compare.ml
+--       if Bytes.get some_there (near pos) <> '\000' then
+++       if Bytes.get some_there (near pos) = '\000' then
+
+== the checking mode gives the same memory twice
+backend/runtime/src/memory.rs
+--         BLOCK = (start + size, end);
+++         BLOCK = (start + size - STEP, end);
+
+== the object writer hands out the same memory twice
+backend/object/src/memory.rs
+--             lists.free[list] = unsafe { *(first as *mut *mut u8) };
+++             let _ = unsafe { *(first as *mut *mut u8) };

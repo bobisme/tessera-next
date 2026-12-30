@@ -100,6 +100,7 @@ main(input: String) → String ←
     "spelled" → f"{spelled(zero + 11, 0.5)}"
     "several lines" → f"{lines3(zero, 2)}"
     "long" → f"{long(Array.repeat(1000, 1), padStart("", 200, 'é'))}"
+    "long and pushed" → f"{pushed(fold(1..=200, [], (all, i) ↦ [..all, i]))}"
     "any type" → f"{holding(Some(if zero = 0 then "a" else "b"), o ↦ o = None)}"
     "stops by itself" → f"{first(filter([1], x ↦ x > 1))}"
     "case none" → f"{place([5, 6], 6, 0)} {place([5, 6], 7, 0)} {place([5, 6], 6, zero + 9)}"
@@ -127,3 +128,7 @@ sorted(n: I64) → Result (Option I64) (I64, String)
     Err((1 | 2, _)) → n < 30
     _ → n < 40
   ← if n < 15 then Ok(Some(n)) else if n < 25 then Ok(None) else if n < 35 then Err((n - 28, "")) else Err((n, ""))
+
+pushed(xs: Array I64) → I64
+  requires sum(xs) < 9
+  ← length(xs)

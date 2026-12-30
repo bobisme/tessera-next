@@ -703,11 +703,18 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
   let pool = literals (code old @ code now) in
   (* ---- what is reached ---- *)
   let watched = Marks.create 64 and seen = Marks.create 64 in
-  let watch is_old program = List.iter (fun id -> List.iter (fun e -> Marks.replace watched (is_old, key e.pos) ()) (List.concat_map Places.all_of (code_in program id))) changed in
+  (* Nearly all steps are in code that nobody watches, and most of those end here: one byte for all places whose line and column give the same number. *)
+  let some_there = Bytes.make 4096 '\000' and near (pos : Syntax.pos) = ((pos.line * 131) + pos.col) land 4095 in
+  let watch_one is_old pos = Bytes.set some_there (near pos) '\001'; Marks.replace watched (is_old, key pos) () in
+  let watch is_old program = List.iter (fun id -> List.iter (fun e -> watch_one is_old e.pos) (List.concat_map Places.all_of (code_in program id))) changed in
   watch true old.program;
   watch false now.program;
   let visit is_old mine e =
-    let mark pos = let k = (is_old, key pos) in if Marks.mem watched k && not (Marks.mem mine k) then Marks.replace mine k () in
+    let mark pos =
+      if Bytes.get some_there (near pos) <> '\000' then
+        let k = (is_old, key pos) in
+        if Marks.mem watched k && not (Marks.mem mine k) then Marks.replace mine k ()
+    in
     mark e.pos;
     (* A constant is worked out only once, maybe by another input. *)
     match e.e with Constant name when List.mem name changed -> List.iter (fun (e : expr) -> mark e.pos) (code_in (if is_old then old else now).program name) | _ -> ()

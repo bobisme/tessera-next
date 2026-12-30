@@ -183,6 +183,10 @@ let limit ~setup ~by ~programs ~unchanged =
           write note ~time:(Unix.gettimeofday ()) (Printf.sprintf "%.6f" started);
           (4.0 +. more, Printf.sprintf "the first run with this compiler, and %d of %d programs had to run again" again programs)
 
+(* At most once an hour, since after a day of work there are 60,000 files, and each run would look at all of them. *)
 let forget_old () =
-  let names = try Sys.readdir !folder with Sys_error _ -> [||] in
-  Array.iter (fun name -> if time name = None then try Sys.remove (file name) with Sys_error _ -> ()) names
+  let last = "forgotten" in
+  if Option.fold ~none:true ~some:(fun at -> Unix.gettimeofday () -. at > 3600.0) (time last) then (
+    let names = try Sys.readdir !folder with Sys_error _ -> [||] in
+    Array.iter (fun name -> if time name = None then try Sys.remove (file name) with Sys_error _ -> ()) names;
+    write last ~time:(Unix.gettimeofday ()) "")

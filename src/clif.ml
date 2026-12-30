@@ -165,15 +165,16 @@ let runtime_name s name count =
   let i = function_number s.n "import" name in
   declare s "fn" ("import " ^ name) (fun () -> String.concat "" [ "colocated u0:"; string_of_int i; " "; signature s count "system_v" ])
 
-let address s i = compute s [ "symbol_value.i64 "; declare s "gv" (string_of_int i) (fun () -> "symbol colocated u1:" ^ string_of_int i) ]
+(* `behind`: this many bytes behind its beginning. *)
+let address ?(behind = "") s i =
+  let name = string_of_int i ^ behind in
+  compute s [ "symbol_value.i64 "; declare s "gv" name (fun () -> "symbol colocated u1:" ^ name) ]
 
 (* An object that stands in the program: a word for its count, then the others. *)
 let static s key kind words layout tail =
   let number = data_number s.n key in
   let line i = Printf.sprintf "%s d%d %s%s" kind i (hex (word (header forever layout) ^ words)) tail in
-  let at = address s (number line) in
-  let eight = compute s [ "iconst.i64 8" ] in
-  compute s [ "iadd "; at; ", "; eight ]
+  address s ~behind:"+8" (number line)
 
 let text_data s text = static s ("text " ^ text) "data" (word (Int64.of_int (String.length text)) ^ text) text_layout ""
 
@@ -256,25 +257,25 @@ let back s kinds vs ~through =
 
 let load_count s v = compute s [ "load.i32 notrap aligned "; v; "-8" ]
 
-let add_to_count s v count by =
-  let by = compute s [ "iconst.i32 "; string_of_int by ] in
-  line s [ "store notrap aligned "; compute s [ "iadd "; count; ", "; by ]; ", "; v; "-8" ]
+let store_count s v count = line s [ "store notrap aligned "; count; ", "; v; "-8" ]
 
-let dup s v = add_to_count s v (load_count s v) 1
-
-let is_one s count =
-  let one = compute s [ "iconst.i32 1" ] in
-  compute s [ "icmp eq "; count; ", "; one ]
-
-let drop s v =
+let changed s v by =
   let count = load_count s v in
-  let free = new_block s and keep = new_block s and after = new_block s in
-  line s [ "brif "; is_one s count; ", "; free; ", "; keep ];
+  let by = compute s [ "iconst.i32 "; by ] in
+  compute s [ "iadd "; count; ", "; by ]
+
+let dup s v = store_count s v (changed s v "1")
+let one_less s v = changed s v "-1"
+
+(* A quarter of all code is this. The smaller count is written in any case, also into an object that then goes: so it takes two blocks, not four.
+   Nothing that frees an object looks at its count. *)
+let drop s v =
+  let left = one_less s v in
+  store_count s v left;
+  let free = new_block s and after = new_block s in
+  line s [ "brif "; left; ", "; after; ", "; free ];
   start_block s free;
   ignore (runtime s "free" [ v ]);
-  line s [ "jump "; after ];
-  start_block s keep;
-  add_to_count s v count (-1);
   line s [ "jump "; after ];
   start_block s after
 
@@ -363,13 +364,19 @@ let rec emit s env ~last e =
       | Some names -> emit s { env with vars = List.fold_left2 (fun vars v name -> M.add v name vars) env.vars vs names } ~last body)
   | Words es -> all es give_all
   | If (test, yes, no) ->
-      let a = new_block s and b = new_block s in
+      (* No block for a side that only goes on to a label. *)
+      let block_of = function Jump label -> (List.assoc label env.labels, false) | _ -> (new_block s, true) in
+      let a, a_is_new = block_of yes in
+      let b, b_is_new = block_of no in
       branch s env test a b;
       join s ~last (fun side ->
-          start_block s a;
-          side yes env;
-          start_block s b;
-          side no env)
+          let go block is_new e =
+            if is_new then (
+              start_block s block;
+              side e env)
+          in
+          go a a_is_new yes;
+          go b b_is_new no)
   | Block (label, first, second) ->
       let other = new_block s in
       join s ~last (fun side ->
@@ -524,9 +531,9 @@ let rec emit s env ~last e =
       let v = M.find v env.vars in
       in_function s "open" v;
       let loaded = List.map (fun (i, own) -> (i, own, compute s [ "load.i64 notrap aligned "; v; "+"; string_of_int (8 * i) ])) parts in
-      let count = load_count s v in
+      let left = one_less s v in
       let alone = new_block s and shared = new_block s and after = new_block s in
-      line s [ "brif "; is_one s count; ", "; alone; ", "; shared ];
+      line s [ "brif "; left; ", "; shared; ", "; alone ];
       start_block s alone;
       (* Nobody else has it: its parts move out, and the others go. *)
       let moves = Array.make layout.size false in
@@ -538,7 +545,7 @@ let rec emit s env ~last e =
       if memory = None then ignore (runtime s "release" [ v ]);
       line s [ "jump "; after; "("; v; ")" ];
       start_block s shared;
-      add_to_count s v count (-1);
+      store_count s v left;
       List.iter
         (fun (i, _, part) ->
           if is_ref layout i then (
@@ -630,12 +637,18 @@ and branch s env test yes no =
   match test with
   | Int n -> line s [ "jump "; (if n <> 0L then yes else no) ]
   | If (test, a, b) ->
-      let first = new_block s and second = new_block s in
+      (* Here too: a side that is only true or false, as in a ∧ b, is one of the two blocks. *)
+      let block_of = function Int n -> ((if n <> 0L then yes else no), false) | _ -> (new_block s, true) in
+      let first, first_is_new = block_of a in
+      let second, second_is_new = block_of b in
       branch s env test first second;
-      start_block s first;
-      branch s env a yes no;
-      start_block s second;
-      branch s env b yes no
+      let go block is_new e =
+        if is_new then (
+          start_block s block;
+          branch s env e yes no)
+      in
+      go first first_is_new a;
+      go second second_is_new b
   | Let (v, value, body) -> (
       match one s env value with
       | None -> ()
@@ -690,6 +703,13 @@ and stop_numbers s place a sign b why =
 let counting is_library =
   { is_library; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
 
+(* Not always in the last place, but then it only gets a block too many. *)
+let rec calls name = function
+  | Call (other, es) -> other = name || List.exists (calls name) es
+  | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> calls name e
+  | Reuse (_, es, _) -> List.exists (calls name) es
+  | e -> List.exists (calls name) (Cases.parts e)
+
 let func n (f : func) =
   let entry = f.name = Core.entry in
   let number = (if entry then function_number n "export" "tessera_entry" else function_number n "local" f.name) in
@@ -697,12 +717,14 @@ let func n (f : func) =
     { n; self = f.name; value = -1; block = 0; declared = Hashtbl.create 16; counts = Hashtbl.create 8; top = Buffer.create 256; out = Buffer.create 1024; cold = Buffer.create 256; floats = Hashtbl.create 16; loop = "block1"; round = "" }
   in
   let given = List.map (fun _ -> new_value s) f.params in
-  let own = List.map (fun (v, _) -> (v, new_value s)) f.params in
-  s.loop <- new_block s;
+  let is_loop = calls f.name f.body in
+  let own = List.map2 (fun (v, _) given -> (v, if is_loop then new_value s else given)) f.params given in
   let list names = if names = [] then "" else "(" ^ String.concat ", " (List.map (fun v -> v ^ ": i64") names) ^ ")" in
   start_block s ("block0" ^ list given);
-  line s [ "jump "; s.loop; (if given = [] then "" else "(" ^ String.concat ", " given ^ ")") ];
-  start_block s (s.loop ^ list (List.map snd own));
+  if is_loop then (
+    s.loop <- new_block s;
+    line s [ "jump "; s.loop; (if given = [] then "" else "(" ^ String.concat ", " given ^ ")") ];
+    start_block s (s.loop ^ list (List.map snd own)));
   counted s (fun counting ->
       let i = function_index counting f.name in
       s.round <- runtime s "count_enter" [ literal s ((2 * i) + if counting.is_library f.name then 1 else 0) ];

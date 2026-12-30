@@ -20,9 +20,14 @@ let rec repeat n x = if n <= 0 then [] else x :: repeat (n - 1) x
 
 let rec flatten pattern = match pattern.p with POr parts -> List.concat_map flatten parts | _ -> [ pattern ]
 
-(* The kinds of values of this type, each with the types of its parts. *)
-let kinds ~grows table ty column =
-  let patterns = List.concat_map flatten column in
+(* A row for each alternative in its first place. Nearly always there are none, and then nothing is made. *)
+let one_by_one rows =
+  let has_some = function { p = POr _; _ } :: _ -> true | _ -> false in
+  if List.exists has_some rows then List.concat_map (fun row -> if has_some row then List.map (fun first -> first :: List.tl row) (flatten (List.hd row)) else [ row ]) rows
+  else rows
+
+(* The kinds of values of this type, each with the types of its parts. The patterns are no alternatives. *)
+let kinds ~grows table ty patterns =
   let numbers low high =
     let starts =
       List.concat_map
@@ -128,7 +133,7 @@ let rec missing ~grows ~name table types rows =
   | [] -> if rows = [] then Some [] else None
   | _ when List.exists fits_all rows -> None
   | ty :: others ->
-      let rows = List.concat_map (fun row -> List.map (fun first -> first :: List.tl row) (flatten (List.hd row))) rows in
+      let rows = one_by_one rows in
       let column = List.map List.hd rows in
       steps := !steps + 1 + List.length rows;
       if !steps > !most_steps then raise Too_long;
@@ -156,13 +161,13 @@ let is_reached ~grows table ty above pattern =
   let rec go types rows wanted =
     match (types, wanted) with
     | ty :: others, first :: more ->
-        let rows = List.concat_map (fun row -> List.map (fun first -> first :: List.tl row) (flatten (List.hd row))) rows in
+        let rows = one_by_one rows in
         steps := !steps + 1 + List.length rows;
         if !steps > !most_steps then raise Too_long;
         if is_any first && List.for_all (fun row -> is_any (List.hd row)) rows then go others (List.map List.tl rows) more
         else
           let inside kind parts row = Option.map (fun inner -> inner @ List.tl row) (specialize kind parts (List.hd row)) in
-          let kinds = kinds ~grows table ty (first :: List.map List.hd rows) in
+          let kinds = kinds ~grows table ty (flatten first @ List.map List.hd rows) in
           let reaches first (kind, parts) =
             match inside kind parts (first :: more) with Some wanted -> go (parts @ others) (List.filter_map (inside kind parts) rows) wanted | None -> false
           in

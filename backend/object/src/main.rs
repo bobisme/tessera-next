@@ -19,7 +19,11 @@ use cranelift_module::{DataDescription, FuncId, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use std::error::Error;
 
+mod memory;
 mod reader;
+
+#[global_allocator]
+static MEMORY: memory::Memory = memory::Memory::new();
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

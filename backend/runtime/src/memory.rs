@@ -93,7 +93,7 @@ unsafe fn take_more(bytes: usize) -> *mut Word {
     unsafe {
         if CHECK {
             ALIVE += 1;
-            return system(bytes);
+            return if bytes > SMALL { system(bytes) } else { unused(bytes) };
         }
         if bytes > SMALL {
             return system(bytes);
@@ -111,6 +111,23 @@ unsafe fn take_more(bytes: usize) -> *mut Word {
             libc::madvise(NEXT as *mut libc::c_void, PIECE, libc::MADV_HUGEPAGE);
         }
         take(bytes)
+    }
+}
+
+/// For the checking mode: a piece that nobody has had before, since none is used again there. `NEXT` and `END` stay 0, so that `take` comes to
+/// `take_more` each time. A call of malloc for each object was more work than all else in a program that makes many.
+#[cfg(not(feature = "count"))]
+unsafe fn unused(bytes: usize) -> *mut Word {
+    static mut BLOCK: (usize, usize) = (0, 0);
+    unsafe {
+        let size = bytes.next_multiple_of(STEP);
+        let (mut start, mut end) = BLOCK;
+        if end - start < size {
+            start = system(FIRST) as usize;
+            end = start + FIRST;
+        }
+        BLOCK = (start + size, end);
+        start as *mut Word
     }
 }
 
@@ -146,7 +163,7 @@ unsafe fn bury(start: *mut Word, bytes: usize) {
     unsafe {
         ALIVE -= 1;
         ptr::write_bytes(start as *mut u8, DEAD, bytes);
-        let entry = system(24);
+        let entry = unused(24);
         *entry = start as Word;
         *entry.add(1) = bytes as Word;
         *entry.add(2) = GRAVE as Word;
@@ -172,7 +189,7 @@ pub unsafe fn resize(start: *mut Word, bytes: usize) -> *mut Word {
 }
 
 pub unsafe fn is_large(bytes: usize) -> bool {
-    unsafe { CHECK || bytes > SMALL }
+    bytes > SMALL || cfg!(feature = "count") && unsafe { CHECK }
 }
 
 #[inline]
@@ -426,7 +443,8 @@ pub unsafe fn finish() {
         let mut entry = GRAVE;
         while !entry.is_null() {
             let bytes = core::slice::from_raw_parts(*entry as *const u8, *entry.add(1) as usize);
-            if bytes.iter().any(|byte| *byte != DEAD) {
+            let (words, rest) = bytes.as_chunks::<8>();
+            if words.iter().any(|word| *word != [DEAD; 8]) || rest.iter().any(|byte| *byte != DEAD) {
                 write_all(2, b"memory: something was changed after it was freed\n");
                 stop(&[b"checking mode"])
             }

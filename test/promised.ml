@@ -60,9 +60,12 @@ let others (check : Keys.check) =
   let longer = grown "[x]" in
   let got = got longer in
   check "a type that is longer at each call is written out only at first" ~got:(Printf.sprintf "%s %b" got (Eval.Known.length longer.known.ready < 40)) ~wanted:"50 true";
+  let many = Compare.side (program "f(n: I64) → Array I64 ← fold([..0..<n], [], (all, i) ↦ [..all, i])\nmain(input: String) → String ← f\"{f(length(input))}\"\n") in
+  let got = match Compare.outcome many "f" [] [ I 20L ] with Gave (A items) -> Array.length items | _ -> -1 in
+  check "compare gets an array as it is, and not one that can still grow" ~got:(string_of_int got) ~wanted:"20";
   let times = ref 0 in
   let made = Eval.once (fun () -> incr times; if !times = 1 then raise Stack_overflow else !times) in
-  let ask () = try string_of_int (made ()) with Stack_overflow -> "full" in
+  let ask () = try string_of_int (Eval.get made) with Stack_overflow -> "full" in
   let first = ask () in
   let second = ask () in
   check "what could not be prepared is tried again, and then kept" ~got:(String.concat " " [ first; second; ask () ]) ~wanted:"full 2 2";

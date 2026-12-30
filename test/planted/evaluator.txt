@@ -20,8 +20,8 @@ src/eval.ml
 
 == what is reached in the new code counts for the old code
 src/compare.ml
---     let mark pos = let k = (is_old, key pos) in
-++     let mark pos = let k = (is_old || true, key pos) in
+--         let k = (is_old, key pos) in
+++         let k = (is_old || true, key pos) in
 
 == a type that grows at each call is written out in the evaluator
 src/eval.ml
@@ -35,10 +35,10 @@ src/eval.ml
 
 == what the evaluator could not prepare once stays broken
 src/eval.ml
---   let made = ref None in
---   fun () -> match !made with Some value -> value | None -> let value = make () in made := Some value; value
-++   let all = lazy (make ()) in
-++   fun () -> Lazy.force all
+-- let once make = { made = None; make }
+-- let get once = match once.made with Some value -> value | None -> let value = once.make () in once.made <- Some value; value
+++ let once make = let all = lazy (make ()) in { made = None; make = (fun () -> Lazy.force all) }
+++ let get once = once.make ()
 
 == what a function promises is tried without counting steps
 src/tried.ml

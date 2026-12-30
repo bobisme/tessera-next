@@ -1,0 +1,15 @@
+# In the code of a constant, its own place and the room for the parts of its text have numbers of different kinds (src/clif.ml, declare). With these
+# constants the two numbers are the same for one of them.
+part(n: I64) → String ← f"{n}"
+
+textA ← f"{part(0)}{part(1)}{part(2)}{part(3)}{part(4)}{part(5)}"
+textB ← f"{part(1)}{part(2)}{part(3)}{part(4)}{part(5)}{part(6)}"
+textC ← f"{part(2)}{part(3)}{part(4)}{part(5)}{part(6)}{part(7)}"
+textD ← f"{part(3)}{part(4)}{part(5)}{part(6)}{part(7)}{part(8)}"
+textE ← f"{part(4)}{part(5)}{part(6)}{part(7)}{part(8)}{part(9)}"
+textF ← f"{part(5)}{part(6)}{part(7)}{part(8)}{part(9)}{part(10)}"
+textG ← f"{part(6)}{part(7)}{part(8)}{part(9)}{part(10)}{part(11)}"
+textH ← f"{part(7)}{part(8)}{part(9)}{part(10)}{part(11)}{part(12)}"
+
+test "constants that are texts of many parts"
+  assert [textA, textB, textC, textD, textE, textF, textG, textH] = ["012345", "123456", "234567", "345678", "456789", "5678910", "67891011", "789101112"]

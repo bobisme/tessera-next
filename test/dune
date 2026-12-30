@@ -48,7 +48,8 @@
   (glob_files_rec ../programs/**.tes)
   (glob_files ../guide/*.md)
   ../backend/target/release/tessera-object
-  ../backend/target/release/tessera-runtime.o)
+  ../backend/target/release/tessera-runtime.o
+  ../backend/target/release/tessera-libc.so)
  (action
   (setenv
    TESSERA_BACKEND
@@ -60,7 +61,8 @@
  (deps
   random_programs.exe
   ../backend/target/release/tessera-object
-  ../backend/target/release/tessera-runtime.o)
+  ../backend/target/release/tessera-runtime.o
+  ../backend/target/release/tessera-libc.so)
  (action
   (setenv
    TESSERA_BACKEND
@@ -76,7 +78,8 @@
   ../programs/birds/program.tes
   ../programs/tickets/program.tes
   ../backend/target/release/tessera-object
-  ../backend/target/count/release/tessera-runtime.o)
+  ../backend/target/count/release/tessera-runtime.o
+  ../backend/target/count/release/tessera-libc.so)
  (action
   (setenv
    TESSERA_BACKEND
