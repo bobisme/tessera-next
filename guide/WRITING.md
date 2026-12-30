@@ -107,7 +107,8 @@ shorten: the same for 684 inputs; no input reaches p.tes:14
 The same for all inputs that were tried is no proof, least of all for a line that none reaches; `not compared` says nothing at all. Functions with effects are not compared, so
 keep calculations in functions of their own. If a difference is wanted, write a test for it.
 
-A property may draw several values: `for n: I64, d: I64[1..=9]`. In a test nothing can return an `Err`, so write `must(...)`, not `?`.
+A property may draw several values: `for n: I64, d: I64[1..=9]`. A type that contains itself works too, `for e: Expr`.
+Values that fail or stop are made smaller before they are shown, as in `with e = Expr.Mul(Expr.Num(1), Expr.Num(0))`: what still stands there is needed for the failure. In a test nothing can return an `Err`, so write `must(...)`, not `?`.
 
 For the lines `owl forest 2`, `heron marsh 4`, `heron lake 11` and `owl desert 1` it returns
 

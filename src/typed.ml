@@ -213,6 +213,15 @@ let own_text program ty =
   | Con (name, []) when of_library program.functions (name ^ ".shown") -> Some (name ^ ".shown", [])
   | _ -> None
 
+(* A library type that is a text to the world outside has both of these functions: date.Date.parse and date.Date.shown. *)
+let is_text functions name = of_library functions (name ^ ".parse") && of_library functions (name ^ ".shown")
+
+(* What stands around such a text where a value is shown as a program makes it: must(Date.parse("2024-02-29")). With the name that `use std.date (Date)` gives. *)
+let around_text program ty =
+  match look ty with
+  | Con (name, []) when is_text program.functions name -> Some (Printf.sprintf "must(%s.parse(\"" (List.hd (List.rev (String.split_on_char '.' name))), "\"))")
+  | _ -> None
+
 (* The file of this place as it stands in the names of types: "" for the one that the compiler was given. *)
 let file_of (program : program) (pos : Syntax.pos) =
   if pos.file = program.file then "" else if pos.file = "library" then "the library" else Filename.remove_extension (Filename.basename pos.file)

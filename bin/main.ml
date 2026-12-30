@@ -59,11 +59,23 @@ let need_main (program : Typed.program) path =
           prerr_endline (path ^ ": so far main is one of main(input: String) → String, main() → Unit and main() → Result Unit e");
           exit 1)
 
-(* Builds into a folder of its own, and starts it with this input and output. Gives its exit code. *)
-let start folder words functions =
+(* Builds into a folder of its own, and starts it with this input and output. Gives its exit code. `read` gets what it prints. *)
+let start ?read folder words functions =
   let target = Filename.concat folder "program" in
   Build.link functions target;
-  let pid = Unix.create_process target (Array.of_list (target :: words)) Unix.stdin Unix.stdout Unix.stderr in
+  let pid = 
+    let start out = Unix.create_process target (Array.of_list (target :: words)) Unix.stdin out Unix.stderr in
+    match read with
+    | None -> start Unix.stdout
+    | Some read ->
+        let from, into = Unix.pipe ~cloexec:true () in
+        flush stdout;
+        let pid = start into in
+        Unix.close into;
+        read from;
+        Unix.close from;
+        pid
+  in
   let _, status = Unix.waitpid [] pid in
   Sys.remove target;
   match status with Unix.WEXITED code -> code | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 134
@@ -112,6 +124,7 @@ let run_tests ~all ((program : Typed.program), texts) =
   in
   let passed = if all then List.map (fun _ -> false) keys else Unchanged.passed keys in
   let chosen = List.filter_map (fun (one, passed) -> if passed then None else Some one) (List.combine (List.combine tests keys) passed) in
+  let given = List.concat (List.map2 (fun test passed -> if passed then [] else [ test ]) program.tests passed) in
   let unchanged = List.length tests - List.length chosen in
   (* `good`: which of the chosen tests passed. More than ten lines nobody reads. *)
   let places good =
@@ -132,7 +145,7 @@ let run_tests ~all ((program : Typed.program), texts) =
     let functions = Unchanged.needed functions (List.map (fun (test : Lower.test) -> test.work) tests) in
     let folder = Filename.temp_dir "tessera" "" in
     let results = Filename.concat folder "results" in
-    let code = start folder [ results ] (Lower.test_program { made with tests; functions } ~unchanged) in
+    let code = start ~read:(Smaller.pass_on program given) folder [ results ] (Lower.test_program { made with tests; functions } ~unchanged) in
     let kept = try_promises () in
     (match Build.try_read results with
     | Ok found ->

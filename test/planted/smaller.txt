@@ -1,0 +1,54 @@
+== a smaller value that stops elsewhere is taken
+src/smaller.ml
+--   match (a, b) with Fails a, Fails b -> place a = place b | Stops a, Stops b -> kind a = kind b | _ -> false
+++   match (a, b) with Fails a, Fails b -> place a = place b | Stops _, Stops _ -> true | _ -> false
+
+== equal arrays only get shorter one by one
+src/smaller.ml
+--   List.concat_map (fun n -> List.init n (without n)) pairs @ equal
+++   List.concat_map (fun n -> List.init n (without (n + 1))) pairs @ equal
+
+== a date is not made simpler
+src/compare.ml
+--   | Some { below; _ } -> ( match (look ty, value) with Con ("date.Date", _), P [ I year; I month; I day ] -> simpler_date year month day | _ -> below value)
+++   | Some { below; _ } -> ( match (look ty, value) with Con ("date.Date", _), P [ I _; I _; I _ ] when false -> simpler_date 0L 0L 0L | _ -> below value)
+
+== a tree is not replaced by its parts
+src/compare.ml
+--   if depth > 0 && ty = wanted then [ value ]
+++   if depth > 0 && ty = wanted then []
+
+== the program does not say which round failed
+backend/runtime/src/lib.rs
+--         (*TESTS).round = round;
+++         (*TESTS).round = -1 - round;
+
+== the values of a stop are not shown
+src/smaller.ml
+--         match outcome with Fails reasons -> reasons @ shown | Stops why -> ("stopped: " ^ why) :: shown | Holds | Unknown -> shown
+++         match outcome with Fails reasons -> reasons @ shown | Stops why -> [ "stopped: " ^ why ] | Holds | Unknown -> shown
+
+== a smaller value is not taken
+src/smaller.ml
+--                       if same answer found then go all.(i) found i else next (k + 1))
+++                       if false && same answer found then go all.(i) found i else next (k + 1))
+
+== a date is shown as no program can write it
+src/eval.ml
+--       | S text -> ( match around_text program ty with Some (front, behind) when made -> front ^ text ^ behind | _ -> text)
+++       | S text -> ( match around_text program ty with Some (front, behind) when made && front = "" -> front ^ text ^ behind | _ -> text)
+
+== a date in an array is shown by the program as no program can write it
+src/lower.ml
+--       derived s (seen (if made then "show each as made" else "show each") from) ty [ kind_of s ty ] C.Ref (fun values -> show ~made ?from s ty (List.hd values))
+++       derived s (seen (if made then "show each as made" else "show each") from) ty [ kind_of s ty ] C.Ref (fun values -> show ?from s ty (List.hd values))
+
+== a type with more parts than its size gets none of them
+lib/prelude.tes
+--   else if randomBelow(parts) < size - 1 then 1
+++   else if randomBelow(parts) < 0 then 1
+
+== nothing says that a value was not made smaller
+src/smaller.ml
+--           | Unknown -> Some (`Drawn (say answer first @ [ (if budget = 0 then used_up else too_slow) ]), !used)
+++           | Unknown -> Some (`Drawn (say answer first), !used)

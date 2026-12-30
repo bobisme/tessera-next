@@ -1,7 +1,7 @@
 == native programs do not know the look of a type inside of others
 src/lower.ml
---   | _ when own_text s.program ty <> None -> let id, types
-++   | _ when own_text s.program ty <> None && from <> None -> let id, types
+--   | _ when own_text s.program ty <> None -> (
+++   | _ when own_text s.program ty <> None && from <> None -> (
 
 == an opaque type shows what is in it
 src/typed.ml

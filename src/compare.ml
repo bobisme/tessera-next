@@ -9,9 +9,10 @@ open Typed
 
 (* ---- two programs ---- *)
 
-type side = { program : program; constants : Eval.value Eval.Known.t; known : Eval.ready Eval.Known.t }
+type side = {
+  about : (ty, bool * Eval.value option) Hashtbl.t; (* does a type contain itself, and its simplest value *) program : program; constants : Eval.value Eval.Known.t; known : Eval.ready Eval.Known.t }
 
-let side program = { program; constants = Eval.Known.create 16; known = Eval.Known.create 64 }
+let side program = { about = Hashtbl.create 16; program; constants = Eval.Known.create 16; known = Eval.Known.create 64 }
 
 (* An input that takes too much. *)
 exception Enough
@@ -464,6 +465,52 @@ let rec mutate side pool ty (value : Eval.value) : Eval.value =
     | `Cases (_, cases), C (tag, (_ :: _ as values)) when chance 80 -> C (tag, nth_changed (snd (List.nth cases tag)) values)
     | _ -> again ()
 
+(* `change` gets each part of a value with its type, from outside to inside; None: look into it. *)
+let rec rework program change ty (value : Eval.value) : Eval.value =
+  let all types values = List.map2 (rework program change) types values in
+  if drawn_by program ty <> None then value
+  else
+    match change (look ty) value with
+    | Some value -> value
+    | None -> (
+        match (Eval.parts_of program ty, value) with
+        | `Array item, A items -> A (Array.map (rework program change item) items)
+        | `Product fields, P values -> P (all (List.map snd fields) values)
+        | `Cases (_, cases), C (tag, values) -> C (tag, all (snd (List.nth cases tag)) values)
+        | _ -> value)
+
+(* The values of this type in a value, but not those inside of others: each can stand in its place. *)
+let rec inside_of side wanted depth ty (value : Eval.value) =
+  let ty = closed ty in
+  let all types values = List.concat (List.map2 (inside_of side wanted (depth + 1)) types values) in
+  if depth > 0 && ty = wanted then [ value ]
+  else if depth > 5 || drawn_by side.program ty <> None then []
+  else
+    match (Eval.parts_of side.program ty, value) with
+    | `Array item, A items when Array.length items < 40 -> List.concat_map (inside_of side wanted (depth + 1) item) (Array.to_list items)
+    | `Dict (k, v), dict -> List.concat_map (fun (key, value) -> all [ k; v ] [ key; value ]) (Eval.pairs dict)
+    | `Product fields, P values -> all (List.map snd fields) values
+    | `Cases (_, cases), C (tag, values) -> all (snd (List.nth cases tag)) values
+    | _ -> []
+
+(* Only a type that contains itself has any, and most do not. *)
+let contains_itself side ty =
+  match Hashtbl.find_opt side.about ty with
+  | Some known -> known
+  | None ->
+      let simplest = Option.map (fun e -> Eval.eval { program = side.program; vars = []; locals = Eval.Names.empty; stops_as = None } e) (Drawn.simplest side.program ty) in
+      let found = (List.exists (Drawn.reaches side.program ty) (Drawn.inside side.program ty), simplest) in
+      Hashtbl.replace side.about ty found;
+      found
+
+(* Toward 2000-01-01. A 29th to 31st day is there only in some months, so nothing else changes as long as it is one. *)
+let simpler_date year month day =
+  let one year month day = Eval.P [ I year; I month; I day ] in
+  let nearer to_ n = if n = to_ then [] else List.sort_uniq compare [ to_; Int64.add to_ (Int64.div (Int64.sub n to_) 2L); (if n > to_ then Int64.pred n else Int64.succ n) ] |> List.filter (( <> ) n) in
+  (if year <> 2000L || month <> 1L || day <> 1L then [ one 2000L 1L 1L ] else [])
+  @ List.map (fun day -> one year month day) (nearer 1L day)
+  @ if day > 28L then [] else List.map (fun month -> one year month day) (nearer 1L month) @ List.map (fun year -> one year month day) (nearer 2000L year)
+
 (* Values that are a little simpler. Each step goes down, so that it ends. *)
 let rec simpler side ty (value : Eval.value) : Eval.value list =
   let one_of types values (make : Eval.value list -> Eval.value) =
@@ -474,16 +521,21 @@ let rec simpler side ty (value : Eval.value) : Eval.value list =
     (if n > 0 then [ [] ] else []) @ (if n > 3 then [ List.take (n / 2) all; List.drop (n / 2) all ] else []) @ if n > 1 && n < 40 then List.init n (fun i -> List.filteri (fun k _ -> k <> i) all) else []
   in
   match drawn_by side.program ty with
-  | Some { below; _ } -> below value
+  | Some { below; _ } -> ( match (look ty, value) with Con ("date.Date", _), P [ I year; I month; I day ] -> simpler_date year month day | _ -> below value)
   | None -> (
     match (Eval.parts_of side.program ty, value) with
     | `Basic "Rune", I n -> List.filter_map (fun c -> let c = Int64.of_int (Char.code c) in if n > 127L || (n <> c && (n < 97L || n > c)) && n <> 97L then Some (Eval.I c) else None) [ 'a' ]
     | `Basic "Bool", I n -> if n = 1L then [ I 0L ] else []
     | `Basic "I64", I n ->
         let closer = Int64.(if n > 0L then pred n else succ n) in
-        if n = 0L then [] else (if n < 0L && n <> Int64.min_int then [ Eval.I (Int64.neg n) ] else []) @ [ Eval.I 0L ] @ (if n > 1L then [ Eval.I 1L ] else if n < -1L then [ Eval.I (-1L) ] else []) @ [ Eval.I (Int64.div n 10L); I (Int64.div n 2L); I closer ]
-    | `Basic "F64", F x -> if x = 0.0 then [] else (if x < 0.0 then [ Eval.F (-.x) ] else []) @ List.filter_map (fun y -> if y <> x && Float.abs y < Float.abs x then Some (Eval.F y) else None) [ 0.0; Float.trunc x; Float.trunc (x /. 2.0); Float.trunc (x *. 10.0) /. 10.0; x -. Float.copy_sign 1.0 x ]
-    | `Basic "String", S text -> List.map (fun all -> Eval.S (String.concat "" all)) (parts (characters text))
+        if n = 0L then [] else (if n < 0L && n <> Int64.min_int then [ Eval.I (Int64.neg n) ] else []) @ [ Eval.I 0L ] @ (if n > 1L then [ Eval.I 1L ] else if n < -1L then [ Eval.I (-1L) ] else []) @ [ Eval.I (Int64.div n 10L); I (Int64.div n 2L) ] @ (if Int64.abs n > 16L then [ Eval.I (Int64.sub n (Int64.div n 4L)); I (Int64.sub n (Int64.div n 16L)) ] else []) @ [ I closer ]
+    | `Basic "F64", F x -> if x = 0.0 then [] else (if x < 0.0 then [ Eval.F (-.x) ] else []) @ List.filter_map (fun y -> if y <> x && Float.abs y < Float.abs x then Some (Eval.F y) else None) [ 0.0; Float.trunc x; Float.trunc (x /. 2.0); Float.trunc (x *. 10.0) /. 10.0; float_of_string (Printf.sprintf "%.12g" (x -. Float.copy_sign 1.0 x)) ]
+    | `Basic "String", S text -> 
+        let all = characters text in
+        (* Only what is hard to read: main/lib.tes says more than aaaaaaaaaaaa. *)
+        let is_plain c = String.length c = 1 && c.[0] > ' ' in
+        let plain = if List.length all < 40 then List.concat (List.mapi (fun i c -> if is_plain c then [] else [ List.mapi (fun k x -> if k = i then "a" else x) all ]) all) else [] in
+        List.map (fun all -> Eval.S (String.concat "" all)) (parts all @ plain)
     | `Dict (k, v), dict ->
         let pairs = List.map (fun (key, value) -> Eval.P [ key; value ]) (Eval.pairs dict) in
         let make all = within side (fun () -> Eval.func side.program "Dict.from" [ k; v ] [ A (Array.of_list all) ]) in
@@ -491,11 +543,16 @@ let rec simpler side ty (value : Eval.value) : Eval.value list =
     | `Array item, A items ->
         let all = Array.to_list items in
         List.map (fun all -> Eval.A (Array.of_list all)) (parts all) @ if List.length all < 40 then one_of (List.map (fun _ -> item) all) all (fun all -> A (Array.of_list all)) else []
-    | `Product fields, P values -> one_of (List.map snd fields) values (fun all -> P all)
+    | `Product fields, P values ->
+        let ty = closed ty in
+        (if (match ty with Con _ -> fst (contains_itself side ty) | _ -> false) then inside_of side ty 0 ty value else []) @ one_of (List.map snd fields) values (fun all -> P all)
     | `Cases (_, cases), C (tag, values) ->
         let types = snd (List.nth cases tag) in
-        (* The part of a tree that is a tree itself, a case that comes before this one and holds nothing. *)
-        List.concat (List.map2 (fun part value -> if closed part = closed ty then [ value ] else []) types values)
+        (* The simplest value, the part of a tree that is a tree itself, a case that comes before this one and holds nothing. *)
+        let ty = closed ty in
+        let is_deep, simplest = contains_itself side ty in
+        (match simplest with Some (C (other, _ :: _) as simplest) when other <> tag && values <> [] -> [ simplest ] | _ -> [])
+        @ (if is_deep then inside_of side ty 0 ty value else [])
         @ List.concat (List.mapi (fun i (_, parts) -> if parts = [] && (i < tag || values <> []) then [ Eval.C (i, []) ] else []) cases)
         @ one_of types values (fun all -> C (tag, all))
     | _ -> [])

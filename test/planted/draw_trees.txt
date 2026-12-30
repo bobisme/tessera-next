@@ -1,0 +1,14 @@
+== a value that has to end may take any case
+src/drawn.ml
+--           make i64 (If (make bool (Compare (Le, size, int 0)), tags ends, if List.length ends = List.length possible then tag else again))
+++           make i64 (If (make bool (Compare (Le, size, int 0)), tag, if List.length ends = List.length possible then tag else again))
+
+== no case is found that leads to an end soonest
+src/drawn.ml
+--       (all, List.filter (fun one -> depth one = first) all)
+++       (all, List.filter (fun one -> depth one >= first) all)
+
+== trees are mostly those cases that end
+src/drawn.ml
+--           make i64 (If (make bool (Compare (Le, size, int 0)), tags ends, if List.length ends = List.length possible then tag else again))
+++           make i64 (If (make bool (Compare (Le, size, int 0)), tags ends, if List.length ends = List.length possible || ends <> [] then tag else again))

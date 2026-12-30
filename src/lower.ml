@@ -252,7 +252,7 @@ let rec only name pattern =
   in
   { pattern with p }
 
-(* ---- what a type brings along: its text, =, <, a hash, random values ---- *)
+(* ---- what a type brings along: its text, =, <, a hash ---- *)
 
 let is_enum cases = List.for_all (fun (_, parts) -> parts = []) cases
 
@@ -299,7 +299,10 @@ and derived s what ty kinds result body =
 and show ?(made = false) ?from s ty value =
   match parts_of s ty with
   | _ when hides_text s.program from ty -> ignore_then s value (C.Str (hidden_text ty))
-  | _ when own_text s.program ty <> None -> let id, types = Option.get (own_text s.program ty) in C.Call (func s id types, [ value ])
+  | _ when own_text s.program ty <> None -> (
+      let id, types = Option.get (own_text s.program ty) in
+      let text = C.Call (func s id types, [ value ]) in
+      match around_text s.program ty with Some (front, behind) when made -> join [ C.Str front; text; C.Str behind ] | _ -> text)
   | `Basic "I64" -> runtime ("I64_text", [ value ])
   | `Basic "F64" -> runtime ("F64_text", [ value ])
   | `Basic "String" -> library s "String.quoted" [] [ value ]
@@ -360,7 +363,7 @@ and top_text ?from s ty value =
 and shower ?(made = false) ?from s ty =
   match parts_of s ty with
   | _ when own_text s.program ty <> None || hides_text s.program from ty ->
-      derived s (seen "show each" from) ty [ kind_of s ty ] C.Ref (fun values -> show ?from s ty (List.hd values))
+      derived s (seen (if made then "show each as made" else "show each") from) ty [ kind_of s ty ] C.Ref (fun values -> show ~made ?from s ty (List.hd values))
   | `Basic _ -> derived s "show each" ty [ kind_of s ty ] C.Ref (fun values -> show s ty (List.hd values))
   | _ -> show_function ~made ?from s ty
 
@@ -506,35 +509,6 @@ and hash_function s ty =
               match wrapped s ty with Some part -> hash s part start value | None -> all start 1 (case_layout s i parts) parts)
       | `Dict _ -> failwith "a Dict is no key"
       | `Basic _ -> hash s ty start value)
-
-and random s ty =
-  let below n = runtime ("randomBelow", [ C.Int (Int64.of_int n) ]) in
-  match parts_of s ty with
-  | _ when own_random s.program ty <> None -> library s (Option.get (own_random s.program ty)) [] []
-  | `Basic "Bool" -> below 2
-  | `Basic "Rune" -> C.Op (C.IAdd, [ C.Int 32L; below 95 ])
-  | `Basic "F64" ->
-      C.Op (C.FDiv, [ C.Op (C.FromInt, [ library s "I64.random" [] [] ]); C.Int (Int64.bits_of_float 8.0) ])
-  | `Basic _ -> C.Int 0L
-  | `Dict (k, v) -> library s "Dict.from" [ k; v ] [ random s (Types.array (Tuple [ k; v ])) ]
-  | `Array item -> library s "Array.randomWith" [ item ] [ as_value s (random_function s item) [] (kind_of s item) ]
-  | _ -> C.Call (random_function s ty, [])
-
-and random_function s ty =
-  derived s "random" ty [] (kind_of s ty) (fun _ ->
-      match parts_of s ty with
-      | _ when own_random s.program ty <> None -> random s ty
-      | `Product fields -> bind_all s (List.map (fun (_, ty) -> random s ty) fields) (fun parts -> C.Object (false, parts, mark (type_word ty)))
-      | `Cases (_, cases) ->
-          bind s (runtime ("randomBelow", [ C.Int (Int64.of_int (List.length cases)) ])) (fun tag ->
-              let rec go i = function
-                | [] -> C.Stop "a value has no case"
-                | (_, parts) :: rest ->
-                    let own = bind_all s (List.map (random s) parts) (fun parts -> tagged s ty i parts) in
-                    if rest = [] then own else C.If (equal_int tag (C.Int (Int64.of_int i)), own, go (i + 1) rest)
-              in
-              go 0 cases)
-      | _ -> random s ty)
 
 and tagged s ty tag parts = if parts = [] then C.Plain tag else if wrapped s ty <> None then List.hd parts else C.Object (true, C.Int (Int64.of_int tag) :: parts, mark (type_word ty))
 
@@ -1433,19 +1407,20 @@ let all_tests program =
         let locals = List.fold_left2 (fun locals (_, local, _) (v, _) -> Names.add local (C.Var v) locals) Names.empty draws params in
         let holds = make (own ^ " for") params (fun () -> statements { (env own) with locals } body) in
         let round = fresh s in
+        let types = List.map (fun (_, _, ty) -> concrete [] ty) draws in
+        let size = Drawn.size_in_round (Derived.local "the round" i64) in
+        let env_of_round = { (env own) with locals = Names.add "the round" (C.Var round) Names.empty } in
         let show = show ~made:true ?from:(Option.bind (List.nth_opt body 0) (function Assert (_, pos) | Bind (_, { pos; _ }) -> view s pos)) in
         let loop () =
           let draw =
-            bind_all s (List.map (fun (_, _, ty) -> random s (concrete [] ty)) draws) (fun values ->
+            bind_all s (List.map (fun ty -> lower env_of_round (Drawn.draw s.program size ty)) types) (fun values ->
                 let with_ (name, _, ty) value rest = ignore_then s (fail [ C.Message ("with " ^ name ^ " = "); show s (concrete [] ty) value ]) rest in
-                ignore_then s
-                  (C.Call (holds, values))
-                  (C.If
-                     ( runtime ("testFailed", []),
-                       List.fold_right2 with_ draws values nothing,
-                       C.Call (own, [ C.Op (C.IAdd, [ C.Var round; C.Int 1L ]) ]) )))
+                (* smaller.ml says it better, if the compiler listens. *)
+                let report = List.fold_right2 with_ draws values nothing in
+                let next = C.Call (own, [ C.Op (C.IAdd, [ C.Var round; C.Int 1L ]) ]) in
+                ignore_then s (C.Call (holds, values)) (C.If (runtime ("testFailed", []), report, next)))
           in
-          C.If (equal_int (C.Var round) (C.Int 100L), nothing, draw)
+          C.If (equal_int (C.Var round) (C.Int (Int64.of_int Drawn.rounds)), nothing, ignore_then s (runtime ("testRound", [ C.Var round ])) draw)
         in
         test name (C.Call (make own [ (round, C.Raw) ] loop, [ C.Int 0L ]))
   in

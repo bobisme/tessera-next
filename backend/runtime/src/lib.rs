@@ -648,6 +648,9 @@ struct Tests {
     failed: usize,
     /// The test that runs, or null. It stands in the program itself, so at the same place in both processes.
     name: *const Word,
+    /// Of a property the round that runs, with its random numbers. -1: another test.
+    round: Word,
+    seed: u64,
     /// Is it printed already that this one failed?
     said: bool,
     ended: bool,
@@ -738,6 +741,7 @@ pub unsafe extern "C" fn tes_testStart(name: *const Word) -> Word {
             return 0;
         }
         (*TESTS).said = false;
+        (*TESTS).round = -1;
         (*TESTS).name = name;
         (*TESTS).started = MET;
         1
@@ -750,6 +754,9 @@ pub unsafe extern "C" fn tes_testEnd() -> Word {
         let tests = &mut *TESTS;
         tests.name = ptr::null();
         if tests.said {
+            if is_marked() {
+                write_all(1, b"\x02\n")
+            }
             tests.failed += 1
         } else {
             *PASSED.add(tests.started - 1) = 1
@@ -764,12 +771,34 @@ unsafe fn start_reason() {
         let tests = &mut *TESTS;
         if !tests.said {
             tests.said = true;
+            if is_marked() {
+                write_all(1, b"\x01");
+                for (number, behind) in [(tests.started as Word - 1, b" "), (tests.round, b" "), (tests.seed as Word, b"\n")] {
+                    write_all(1, bytes(tes_I64_text(number)));
+                    write_all(1, behind);
+                }
+            }
             write_all(1, b"FAILED ");
             write_all(1, bytes(tests.name));
             write_all(1, b"\n");
         }
         write_all(1, b"  ");
     }
+}
+
+/// A property is about to draw its values. If this round fails, the compiler wants to know the random numbers: src/smaller.ml.
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_testRound(round: Word) -> Word {
+    unsafe {
+        (*TESTS).round = round;
+        (*TESTS).seed = SEED;
+        0
+    }
+}
+
+/// Only `tessera test` gives the program a word, and only that takes these marks out again.
+unsafe fn is_marked() -> bool {
+    unsafe { (*TESTS).round >= 0 && WORDS.0 > 1 }
 }
 
 #[unsafe(no_mangle)]

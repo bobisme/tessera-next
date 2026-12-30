@@ -1,5 +1,5 @@
 # Tests that fail, to see what is said about it.
-
+use std.date (Date)
 double(n: I64) → I64 ← n × 2
 
 test double
@@ -51,7 +51,7 @@ type State ← Open as "open" | Held(Array Size)
 type Price ← Price(I64)
 
 test "cases"
-  assert (State.Held([Size.Small]), f"{State.Open}") = (State.Open, "open")
+  assert (State.Held([Size.Small]), f"{State.Open}", [must(Date.parse("2024-02-29"))]) = (State.Open, "open", [])
 
 test "one of several errors, and a type with its only case"
   got: Result (Option Price) (Size | IOError) ← Err(IOError.NotFound)

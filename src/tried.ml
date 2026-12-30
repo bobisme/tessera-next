@@ -124,20 +124,7 @@ let below = Compare.below
 let chance = Compare.chance
 let pick_from all = List.nth all (below (List.length all))
 
-(* `change` gets each part of a value with its type, from outside to inside; None: look into it. *)
-let rec rework program change ty (value : Eval.value) : Eval.value =
-  let all types values = List.map2 (rework program change) types values in
-  if Compare.drawn_by program ty <> None then value
-  else
-    match change (look ty) value with
-    | Some value -> value
-    | None -> (
-        match (Eval.parts_of program ty, value) with
-        | `Array item, A items -> A (Array.map (rework program change item) items)
-        | `Product fields, P values -> P (all (List.map snd fields) values)
-        | `Cases (_, cases), C (tag, values) -> C (tag, all (snd (List.nth cases tag)) values)
-        | _ -> value)
-
+let rework = Compare.rework
 let is_number ty = look ty = i64
 
 (* How long the arrays and texts are, those in others left out. *)

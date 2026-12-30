@@ -5,9 +5,6 @@
 open Types
 open Typed
 
-(* A library type that is a text to the world outside has both of these functions: date.Date.parse and date.Date.shown. *)
-let is_text functions name = of_library functions (name ^ ".parse") && of_library functions (name ^ ".shown")
-
 (* The function toJson or fromJson that stands below this type of the program. *)
 let below program name ty = match look ty with Con (key, _) -> Hashtbl.find_opt program.functions (below_id key name) | _ -> None
 

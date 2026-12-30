@@ -2280,6 +2280,13 @@ Array.hashWith(xs: Array a, start: I64, mix: (I64, a) → I64) → I64 ← fold(
 ## Any number for a limit of 0, otherwise from 0 to below the limit.
 randomBelow(limit: I64) → I64 ← ?
 
+# A random value of any type: src/drawn.ml has its body, which follows from the type.
+randomOf(size: I64) → a ← ?
+
+Bool.random() → Bool ← randomBelow(2) = 1
+Rune.random() → Rune ← Rune.of(32 + randomBelow(95))
+F64.random() → F64 ← F64.from(I64.random()) ÷ 8.0
+
 I64.random() → I64 ← match randomBelow(4)
   0 → randomBelow(10)
   1 → randomBelow(2001) - 1000
@@ -2295,11 +2302,24 @@ String.randomPiece() → String ← match randomBelow(8)
   4 → ["é", "日", "🙂", "\t", "\"", "\\", "\r", " "][randomBelow(8)]
   _ → ["a", "b", "word", "x", "-", "+", ",", "0"][randomBelow(8)]
 
-# Mostly short, so that a value of a type that contains itself comes to an end.
 Array.randomWith(item: () → a) → Array a ← Array.randomInto(randomBelow(1 + randomBelow(16)), item, [])
 
 Array.randomInto(n: I64, item: () → a, out: Array a) → Array a ←
   if n = 0 then out else Array.randomInto(n - 1, item, push(out, item()))
+
+# Items that can contain others of their type share the size.
+Array.randomSized(size: I64, item: I64 → a) → Array a ←
+  n ← randomBelow(1 + max(0, min(size, 15)))
+  each ← if n = 0 then 0 else quotient(size, n)
+  Array.randomInto(n, () ↦ item(each), [])
+
+# What is left for one of `parts` parts of a value of this size. If there are more parts than that, some of them get 1 by chance: a record with
+# 20 parts that can grow would else have nothing in any of them, ever.
+sizeOfPart(size: I64, parts: I64) → I64 ←
+  if size ≤ 1 ∨ parts = 0 then 0
+  else if size > parts then quotient(size - 1, parts)
+  else if randomBelow(parts) < size - 1 then 1
+  else 0
 
 # ---------------------------------------------------------------- modules: a program writes use std.fs for fs.readText
 

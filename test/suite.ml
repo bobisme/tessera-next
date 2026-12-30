@@ -257,16 +257,18 @@ let good_file ?helpers ?slow ?others path =
 let stock = "../programs/stock/src/main.tes"
 let stock_others = [ "moves.tes"; "stock.tes"; "report.tes" ]
 
-let failing =
+(* `small`: with the smaller values of smaller.ml, as the command shows them. *)
+let failing ~small =
+  let drawn = if small then fst else snd in
   "FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 11: this does not hold: 3 = 4\n\
    FAILED \"a condition\"\n  line 15: this does not hold\nFAILED \"never above 100\"\n  line 19: this does not hold\n\
-  \  with n = 8392123148533390784\n  with word = \"b \"\nFAILED \"a set\"\n  line 22: this does not hold: Set.from([2, 1]) = Set.from([1])\n\
+  \  " ^ drawn ("with n = 101\n  with word = \"\"", "with n = 8392123148533390784\n  with word = \"b \"") ^ "\nFAILED \"a set\"\n  line 22: this does not hold: Set.from([2, 1]) = Set.from([1])\n\
    FAILED \"it stops\"\n  stopped: line 31: index 2 is out of bounds, the length is 1\n\
    FAILED \"a constant that stops\"\n  stopped: line 27: index 1 is out of bounds, the length is 1\n\
    FAILED \"the same constant\"\n  stopped: line 27: index 1 is out of bounds, the length is 1\n\
-   FAILED \"it stops for some values\"\n  stopped: line 41: division by zero\n\
+   FAILED \"it stops for some values\"\n  stopped: line 41: division by zero\n" ^ drawn ("  with word = \"\"\n  with zero = true\n", "") ^ "\
    FAILED double \"it stops\"\n  stopped: line 3: 4611686018427387904 × 2 does not fit into 64 bits\n\
-   FAILED \"cases\"\n  line 54: this does not hold: (State.Held([Size.Small]), \"open\") = (State.Open, \"open\")\n\
+   FAILED \"cases\"\n  line 54: this does not hold: (State.Held([Size.Small]), \"open\", [must(Date.parse(\"2024-02-29\"))]) = (State.Open, \"open\", [])\n\
    FAILED \"one of several errors, and a type with its only case\"\n  line 58: this does not hold: (Err(IOError.NotFound), Some(Price(3))) = (Ok(None), None)\n\
    14 tests run, 12 failed\n(code 1)"
 
@@ -289,7 +291,75 @@ let run_file path cases =
 let failing_files =
   "FAILED double \"bad\" in wrong.tes\n  got 6, expected 5\nFAILED \"a block\" in wrong.tes\n  in wrong.tes, line 7: this does not hold: 2 = 3\n\
    FAILED \"never above 0\" in wrong.tes\n  in wrong.tes, line 11: this does not hold\n  with b = false\n\
-   FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 7: this does not hold: 2 = 3\n5 tests run, 5 failed\n(code 1)"
+   FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 7: this does not hold: 2 = 3\n\
+   FAILED \"simple keeps the value\"\n  line 27: this does not hold: 175 = 0\n  with e = E.Mul(E.Add(E.Num(9), E.Num(-434)), E.Mul(E.Num(9), E.Num(0)))\n\
+   FAILED \"never deep\"\n  line 41: this does not hold\n\
+  \  with line = Line.If(Step.Not(Step.Not(Step.Not(Step.Both(Tree.Fork(Line.If(Step.Both(Tree.Leaf), None), Tree.Fork(Line.Block([]), Tree.Leaf)))))), Some(Line.Block([Line.If(Step.Not(Step.Both(Tree.Leaf)), Some(Line.Block([]))), Line.Block([Line.If(Step.Both(Tree.Leaf), None), Line.Block([])])])))\n  with x = -6.872325701946093e17\n\
+   7 tests run, 7 failed\n(code 1)"
+
+(* In the evaluator alone, with little to calculate. 0 stops too, but with other words. *)
+let smaller =
+  ( {|use std.date (Date)
+type Line ← ⟨name: String, price: I64, count: Option I64, tags: Array String⟩
+
+property "a stop"
+  for n: I64
+    assert [7, 7][if n = 0 then quotient(1, n) else n] = 7
+
+property "together"
+  for line: Line, other: Line, day: Date
+    assert line.price < 500 ∨ line.tags = [] ∨ line.count = None ∨ length(other.tags) < 2 ∨ day.month < 3
+
+property "the same"
+  for a: Array I64, b: Array I64, x: F64
+    assert length(a) ≠ length(b) ∨ length(a) < 2 ∨ x < 1.0
+
+type E ← Num(I64) | Not(E) | Add(E, E)
+most(e: E) → I64 ← match e
+  Num(n) → n
+  Not(a) → most(a)
+  Add(a, b) → max(most(a), most(b))
+nots(e: E) → I64 ← match e
+  Num(_) → 0
+  Not(a) → 1 + nots(a)
+  Add(a, b) → max(nots(a), nots(b))
+
+property "a part of a tree"
+  for e: E
+    assert most(e) < 500 ∨ nots(e) < 2
+|},
+    {|FAILED "a stop"
+  stopped: line 6: index 2 is out of bounds, the length is 2
+  with n = 2
+FAILED "together"
+  line 10: this does not hold
+  with line = ⟨name: "", price: 500, count: Some(0), tags: [""]⟩
+  with other = ⟨name: "", price: 0, count: None, tags: ["", ""]⟩
+  with day = must(Date.parse("2000-03-01"))
+FAILED "the same"
+  line 14: this does not hold
+  with a = [0, 0]
+  with b = [0, 0]
+  with x = 1.0
+FAILED "a part of a tree"
+  line 28: this does not hold
+  with e = E.Not(E.Add(E.Not(E.Num(0)), E.Num(500)))
+4 tests run, 4 failed
+|} )
+
+let small_ones () =
+  let text, wanted = smaller in
+  match mistakes "p.tes" text with
+  | Error found -> check "smaller values" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let better test ~round ~seed said = match Smaller.lines program ~round ~seed ~budget:Smaller.most_for_one test with Some (`Made_smaller all, _) -> all | _ -> said in
+      check "smaller values" ~got:(Eval.run_tests ~better program).out ~wanted;
+      let slow = match Smaller.lines ~first_run:1 program ~round:9 ~seed:1L ~budget:1 (List.hd program.tests) with Some (`Drawn all, _) -> String.concat ", " all | _ -> "" in
+      check "a value that is not made smaller" ~got:slow ~wanted:"with n = 9, not made smaller: one run takes too long";
+      (* Each value has a size of at most 19, so equal parts of it would leave nothing for any of the 20. *)
+      let wide = "type W ← End | Many(" ^ String.concat ", " (List.init 20 (fun _ -> "W")) ^ ")\nproperty \"wide\"\n  for w: W\n    assert not contains(f\"{w}\", \", Many\")\n" in
+      let found = match mistakes "p.tes" wide with Error found -> found | Ok program -> string_of_int (Eval.run_tests program).code in
+      check "a value with twenty parts of its own type has some of them" ~got:found ~wanted:"1"
 
 let stops_cases =
   [
@@ -933,7 +1003,7 @@ let results () =
   (* What the evaluator said. The key has to change with its files, the library, the program and what the evaluator does with it. *)
   (* not_in_tessera.ml: whoever uses it in types.ml changes nothing in the evaluator. *)
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
-    ~wanted:"derived eval json letter_tables letters lexer ranges syntax typed types";
+    ~wanted:"derived drawn eval json letter_tables letters lexer ranges syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "lexer" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
   let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in
@@ -1030,7 +1100,7 @@ let command () =
       tessera [ "check"; wrong ]
         ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' ')));
   part (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
-  part (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:failing);
+  part (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:(failing ~small:true));
   part (fun _ tessera ->
       let missing = file "missing" in
       tessera [ "check"; stock ] ~wanted:"(code 0)";
@@ -1202,12 +1272,13 @@ let () =
       good_file ~helpers:true "library.tes";
       good_file ~slow:true "long.tes";
       good_file "../programs/birds/program.tes";
-      test_file "failing.tes" ~wanted:failing;
+      test_file "failing.tes" ~wanted:(failing ~small:false);
       good_file "files/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
       good_file "files/own.tes";
       good_file "files/json.tes";
       good_file "files/below.tes" ~others:[ "below_between.tes"; "below_money.tes" ];
       test_file "files/failing.tes" ~wanted:failing_files;
+      small_ones ();
       good_file stock ~others:stock_others;
       good_file tickets;
       good_file "../programs/money/src/amounts.tes");

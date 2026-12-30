@@ -131,7 +131,9 @@ let rec show ?(sorted = false) ?(made = false) ?from program ty value =
   | _ when hides_text program from ty -> hidden_text ty
   | _ when own_text program ty <> None && not sorted -> (
       let id, types = Option.get (own_text program ty) in
-      match !run_function program id types [ value ] with S text -> text | _ -> failwith "shown")
+      match !run_function program id types [ value ] with
+      | S text -> ( match around_text program ty with Some (front, behind) when made -> front ^ text ^ behind | _ -> text)
+      | _ -> failwith "shown")
   | `Basic "Bool", I n -> if n = 0L then "false" else "true"
   | `Basic "Rune", I n -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int n))
   | `Basic "Unit", _ -> "()"
@@ -657,21 +659,10 @@ let () = run_function := func
 
 (* ---- values for properties ---- *)
 
-let rec random program ty =
-  match own_random program ty with
-  | Some own -> func program own [] []
-  | None -> (
-  match parts_of program ty with
-  | `Basic "Bool" -> I (random_below 2L)
-  | `Basic "Rune" -> I (Int64.add 32L (random_below 95L))
-  | `Basic "F64" -> F (Int64.to_float (int (random program i64)) /. 8.0)
-  | `Basic _ -> I 0L
-  | `Dict (k, v) -> func program "Dict.from" [ k; v ] [ random program (Types.array (Tuple [ k; v ])) ]
-  | `Array item -> func program "Array.randomWith" [ item ] [ Func (fun _ -> random program item) ]
-  | `Product fields -> P (List.map (fun (_, ty) -> random program ty) fields)
-  | `Cases (_, cases) ->
-      let tag = Int64.to_int (random_below (Int64.of_int (List.length cases))) in
-      C (tag, List.map (random program) (snd (List.nth cases tag))))
+(* One expression for all rounds, so that the way through the type is gone only once. *)
+let random program ty =
+  let value = Drawn.draw program (Derived.local "size" i64) ty in
+  fun round -> eval { program; vars = []; locals = Names.add "size" (I (Int64.of_int (Drawn.size_in round))) Names.empty; stops_as = None } value
 
 (* ---- the same surface as a native program: what it prints, and how it ends ---- *)
 
@@ -706,12 +697,11 @@ let run_main ?(arguments = []) program input =
 
 exception Failed of string list
 
-(* For each test its name, and why it failed: nothing if it passed. *)
-let test_results program =
-  Known.reset !constants;
-  Known.reset !known;
-  let show pos ty value = show ~made:true ~from:(file_of program pos) program ty value in
-  let statement env = function
+let show_from program pos ty value = show ~made:true ~from:(file_of program pos) program ty value
+
+let statement program env =
+  let show = show_from program in
+  function
     | Bind (pattern, value) ->
         let value = eval env value in
         { env with locals = Option.get (fits env.locals pattern value) }
@@ -724,9 +714,29 @@ let test_results program =
             if not (equal program a.ty left right) then failed (Printf.sprintf ": %s = %s" (show pos a.ty left) (show pos b.ty right))
         | _ -> if int (eval env test) = 0L then failed "");
         env
-  in
-  let empty = { program; vars = []; locals = Names.empty; stops_as = None } in
-  let run = function
+
+let no_names program = { program; vars = []; locals = Names.empty; stops_as = None }
+
+(* ---- one property: smaller.ml ---- *)
+
+let draw_values program ~round draws = List.map (fun (_, _, ty) -> random program ty round) draws
+
+(* What does not hold with these values: nothing if all does. *)
+let try_property program ~draws ~body values =
+  let locals = List.fold_left2 (fun locals (_, own, _) value -> Names.add own value locals) Names.empty draws values in
+  match List.fold_left (statement program) { (no_names program) with locals } body with _ -> [] | exception Failed reasons -> reasons
+
+(* with n = 3 *)
+let with_values program ~draws ~body values =
+  let pos = match body with (Assert (_, pos) | Bind (_, { pos; _ })) :: _ -> pos | [] -> { Syntax.file = ""; line = 0; col = 0 } in
+  List.map2 (fun (name, _, ty) value -> Printf.sprintf "with %s = %s" name (show_from program pos ty value)) draws values
+
+(* For each test its name, and why it failed: nothing if it passed. `better`: what to say of a property that failed or stopped in this round. *)
+let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
+  Known.reset !constants;
+  Known.reset !known;
+  let show = show_from program and statement = statement program and empty = no_names program in
+  let run test = match test with
     | Row { actual; expected; _ } ->
         let got = eval empty actual in
         let wanted = eval empty expected in
@@ -734,13 +744,12 @@ let test_results program =
           raise (Failed [ Printf.sprintf "got %s, expected %s" (show actual.pos actual.ty got) (show actual.pos expected.ty wanted) ])
     | Block { body; _ } -> ignore (List.fold_left statement empty body)
     | Property { draws; body; _ } ->
-        let show = match body with (Assert (_, pos) | Bind (_, { pos; _ })) :: _ -> show pos | [] -> show { Syntax.file = ""; line = 0; col = 0 } in
-        for _ = 1 to 100 do
-          let values = List.map (fun (name, own, ty) -> (name, own, ty, random program ty)) draws in
-          let locals = List.fold_left (fun locals (_, own, _, value) -> Names.add own value locals) Names.empty values in
-          try ignore (List.fold_left statement { empty with locals } body)
-          with Failed reasons ->
-            raise (Failed (reasons @ List.map (fun (name, _, ty, value) -> Printf.sprintf "with %s = %s" name (show ty value)) values))
+        let draw = List.map (fun (_, _, ty) -> random program ty) draws in
+        for round = 0 to Drawn.rounds - 1 do
+          let before = !seed in
+          let values = List.map (fun draw -> draw round) draw in
+          let said = match try_property program ~draws ~body values with [] -> [] | reasons -> reasons @ with_values program ~draws ~body values | exception Stop why -> [ "stopped: " ^ why ] in
+          if said <> [] then raise (Failed (better test ~round ~seed:before said))
         done
   in
   let name = function Row { name; _ } | Block { name; _ } | Property { name; _ } -> name in
@@ -750,8 +759,8 @@ let test_results program =
       (name test, try run test; [] with Failed reasons -> reasons | Stop message -> [ "stopped: " ^ message ]))
     program.tests
 
-let run_tests program =
-  let results = test_results program in
+let run_tests ?better program =
+  let results = test_results ?better program in
   let failed = List.filter (fun (_, reasons) -> reasons <> []) results in
   let one (name, reasons) = String.concat "\n  " (("FAILED " ^ name) :: reasons) ^ "\n" in
   let last = Printf.sprintf "%d tests run, %d failed\n" (List.length results) (List.length failed) in

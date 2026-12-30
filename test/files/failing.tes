@@ -5,3 +5,37 @@ test double
 
 test "a block"
   assert double(1) = 3
+
+# Values of a type that contains itself come to an end, and one that fails is made smaller. x × 0 is not x.
+
+type E ← Num(I64) | Add(E, E) | Mul(E, E)
+
+value(e: E) → I64 ← match e
+  Num(n) → modulo(n, 1000)
+  Add(a, b) → modulo(value(a) + value(b), 1000)
+  Mul(a, b) → modulo(value(a) × value(b), 1000)
+
+simple(e: E) → E ← match e
+  Num(_) → e
+  Add(a, b) → E.Add(simple(a), simple(b))
+  Mul(a, b) → match (simple(a), simple(b))
+    (x, Num(0)) → x
+    (x, y) → E.Mul(x, y)
+
+property "simple keeps the value"
+  for e: E
+    assert value(simple(e)) = value(e)
+
+# No case of Step ends by itself.
+type Line ← Block(Array Line) | If(Step, Option Line)
+type Step ← Not(Step) | Do(Line) | Both(Tree Line)
+type Tree a ← Fork(a, Tree a) | Leaf
+
+deep(line: Line) → I64 ← match line
+  Block(all) → 1 + fold(all, 0, (n, one) ↦ max(n, deep(one)))
+  If(_, None) → 1
+  If(_, Some(a)) → 1 + deep(a)
+
+property "never deep"
+  for line: Line, x: F64
+    assert deep(line) < 4 ∨ x > -1.0
