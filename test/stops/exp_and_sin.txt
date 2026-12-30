@@ -39,3 +39,24 @@ main(input: String) → String ←
   xs ← [2000.0 + F64.from(length(input))]
   f"{fold(xs, 2.0, pow)}"
 -- stopped: line 3: the result is too large for an F64
+
+== what goes into a function that does not look at its own steps is looked at
+main(input: String) → String ←
+  x ← 1.0e300 + F64.from(length(input))
+  f"{sin(x × x)}"
+-- stopped: line 3: the result is too large for an F64
+
+== and what is made of its result
+main(input: String) → String ←
+  x ← 1.0e300 + F64.from(length(input))
+  f"{abs(x) × abs(-x)}"
+-- stopped: line 3: the result is too large for an F64
+
+== a function of one's own with the name of such a function
+abs(x: F64) → F64 ← x × x
+main(input: String) → String ← f"{abs(1.0e300 + F64.from(length(input)))}"
+-- stopped: line 1: the result is too large for an F64
+
+== an x below zero to a power that is too large
+main(input: String) → String ← f"{pow(-10.0 - F64.from(length(input)), 309.0)}"
+-- stopped: line 1: the result is too large for an F64

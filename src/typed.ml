@@ -188,6 +188,13 @@ let in_name_of_caller = function
   | "I64.countBelow" | "I64.countThrough" | "F64.exp" | "F64.pow" | "I64.pow" -> true
   | _ -> false
 
+(* Functions of the library in which no sum, difference or product can get too large, whatever they are given: notes/math.md shows it for each. Compiled, they
+   do not look after each step; the evaluator does, and ÷ always does. exp and pow look at their result. No program can say this of its own functions. *)
+let stays_finite = function
+  | "F64.abs" | "F64.scaled" | "F64.exponential" | "F64.logarithm" | "F64.sumOfThree" | "F64.power" | "F64.positivePower" | "F64.twoTo" | "F64.wave" | "F64.nearSin" | "F64.nearCos"
+  | "F64.nearTan" | "F64.farWave" | "F64.sumOfPlaces" | "F64.lostBySum" | "F64.asinOf" | "F64.arcRatio" | "F64.acos" | "F64.atanOf" | "F64.nearAtan" | "F64.angle" -> true
+  | _ -> false
+
 (* What a stop in a function of the library names if nobody told it a line: `in gcd: `. For a sign below a type, the type. *)
 let within id =
   match List.rev (String.split_on_char '.' id) with own :: owner :: _ when Syntax.is_unnamed own -> Printf.sprintf "in %s: " owner | own :: _ -> Printf.sprintf "in %s: " own | [] -> ""

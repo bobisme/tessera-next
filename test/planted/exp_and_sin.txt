@@ -97,3 +97,20 @@ src/proven.ml
 src/proven.ml
 --          | Op ("=", [ a; b ]) -> float_follows facts ~strict:true a b || float_follows facts ~strict:true b a
 ++          | Op ("=", [ a; b ]) -> float_follows facts ~strict:false a b || float_follows facts ~strict:false b a
+
+== every function leaves out the check for infinite results
+src/typed.ml
+--   | "F64.nearTan" | "F64.farWave" | "F64.sumOfPlaces" | "F64.lostBySum" | "F64.asinOf" | "F64.arcRatio" | "F64.acos" | "F64.atanOf" | "F64.nearAtan" | "F64.angle" -> true
+--   | _ -> false
+++   | "F64.nearTan" | "F64.farWave" | "F64.sumOfPlaces" | "F64.lostBySum" | "F64.asinOf" | "F64.arcRatio" | "F64.acos" | "F64.atanOf" | "F64.nearAtan" | "F64.angle" -> true
+++   | _ -> true
+
+== the check leaves with a function that stands in place
+src/lower.ml
+--       let finite op = if env.finite then C.Op (op, [ a; b ]) else C.Finite (C.Op (op, [ a; b ]), at) in
+++       let finite op = if env.finite || env.locals <> Names.empty then C.Op (op, [ a; b ]) else C.Finite (C.Op (op, [ a; b ]), at) in
+
+== atan gets a step that is too large for the largest numbers
+lib/prelude.tes
+--   else F64.nearAtan(-1.0 ÷ x, 1.57079632679489655800e+00, 6.12323399573676603587e-17)
+++   else F64.nearAtan(-2.0 ÷ (x + x), 1.57079632679489655800e+00, 6.12323399573676603587e-17)

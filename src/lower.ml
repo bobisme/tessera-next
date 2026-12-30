@@ -31,6 +31,7 @@ type env = {
   read : C.exp option; (* the item of that array which this round of the loop is about *)
   name : string;
   stops_as : C.exp option; (* the place that a stop names, if not its own: what the caller gave (Typed.in_name_of_caller), or the name of this function of the library *)
+  finite : bool; (* Typed.stays_finite of the function that this is a part of *)
   told : bool; (* `stops_as` is no name of a function but a line, in a copy for one call *)
   itself : (string * string) option; (* the local function around this place that can call itself: its name in there, and in Core *)
 }
@@ -455,7 +456,7 @@ and own_call s id types values =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> lower env body
       in
-      bind_all s values (fun values -> go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; name = id; stops_as = own_place f; itself = None } (f.params, values))
+      bind_all s values (fun values -> go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; finite = stays_finite f.id; name = id; stops_as = own_place f; itself = None } (f.params, values))
   | _ -> C.Call (func s id types, values)
 
 (* total + item for each item, from the 0 of the type on. *)
@@ -700,7 +701,7 @@ and lower_here env e : C.exp =
           let own = "constant " ^ name in
           let result = kind_of s (concrete [] value.ty) in
           let make () =
-            let value = lower { env with vars = []; locals = Names.empty; known = []; name = own; stops_as = None } value in
+            let value = lower { env with vars = []; locals = Names.empty; known = []; finite = false; name = own; stops_as = None } value in
             { C.name = own; params = []; result; body = C.Once (name, value, result) }
           in
           C.Call (ask s own make, []))
@@ -812,7 +813,7 @@ and lower_here env e : C.exp =
       let a = lower env a and b = lower env b in
       let at = place_in env e.pos in
       let checked op = if float then None else Some (C.Checked (op, a, b, at)) in
-      let finite op = C.Finite (C.Op (op, [ a; b ]), at) in
+      let finite op = if env.finite then C.Op (op, [ a; b ]) else C.Finite (C.Op (op, [ a; b ]), at) in
       match op with
       | Add -> Option.value (checked C.CAdd) ~default:(finite C.FAdd)
       | Sub -> Option.value (checked C.CSub) ~default:(finite C.FSub)
@@ -931,7 +932,7 @@ and call env pos id types arguments =
         | (pattern, _) :: rest, value :: left -> take inner pattern value (fun inner -> go inner (rest, left))
         | _ -> lower inner (Option.get (the_body f))
       in
-      bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; name = id; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
+      bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; finite = false; name = id; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
   (* Numbers of the same type: into the array itself, which is copied first if somebody else still has it. *)
   | "Array.eachItem", [ xs; f ] when List.mem types [ [ i64; i64 ]; [ f64; f64 ] ] -> library env.s "Array.renewItems" [ List.hd types ] [ xs; f; C.Int 0L ]
   | _ -> (
@@ -1002,7 +1003,7 @@ and made s f types name ?(more = []) result body =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> body env values
       in
-      { C.name; params = more @ params @ last; result; body = go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; name; stops_as; itself = None } (f.params, values) })
+      { C.name; params = more @ params @ last; result; body = go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; finite = stays_finite f.id; name; stops_as; itself = None } (f.params, values) })
 
 (* The place as a parameter, if this function wants one, and what its stops name. It comes last, so that all others stay in their registers. *)
 and stops_as s f =
@@ -1029,7 +1030,7 @@ and over_range s id types =
         | (pattern, _) :: rest, (v, _) :: left -> take env pattern (C.Var v) (fun env -> go env (rest, left))
         | _ -> lower env (whole f (Option.get (the_body f)))
       in
-      let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); known = []; read = None; told = false; name; stops_as; itself = None } in
+      let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); known = []; read = None; told = false; finite = stays_finite f.id; name; stops_as; itself = None } in
       { C.name; params = ((low, C.Raw) :: (count, C.Raw) :: params) @ last; result = kind_of s (concrete vars f.result); body = go env (others, params) })
 
 (* ---- arrays that are not made: joined.ml ---- *)
@@ -1196,7 +1197,7 @@ and zipped env pos types a b next =
   | Array_of (xs, _), Array_of (ys, _) -> ignore_then s (C.Call (owed s f types, [ place_in env pos; xs; ys ])) (next ())
   | _ ->
       let known = List.map2 (fun (p, _) source -> match p.p with PName own -> (own, { number = fresh s; what = Items source }) | _ -> assert false) f.params [ a; b ] in
-      let inner = { env with vars = List.combine f.types types; locals = Names.empty; range = None; known; read = None; itself = None; stops_as = own_place f; told = false } in
+      let inner = { env with vars = List.combine f.types types; locals = Names.empty; range = None; known; read = None; itself = None; stops_as = own_place f; told = false; finite = false } in
       let check (c : condition) rest = ignore_then s (C.If (lower inner c.test, C.Int 0L, broken inner c (place_in env pos))) rest in
       List.fold_right check f.requires (next ())
 
@@ -1243,7 +1244,7 @@ and copy env pos id types arguments =
   let plain = List.filter_map (function param, `Value value -> Some (param, value) | _ -> None) given in
   let inside name values =
     let rec go env = function (pattern, _) :: params, value :: values -> take env pattern value (fun env -> go env (params, values)) | _ -> looped env f body in
-    go { s; vars; locals = Names.empty; range = None; known; read = None; name; stops_as; told = in_name_of_caller id; itself = None } (List.map fst plain, values)
+    go { s; vars; locals = Names.empty; range = None; known; read = None; name; stops_as; told = in_name_of_caller id; finite = stays_finite id; itself = None } (List.map fst plain, values)
   in
   if not (calls_itself || Joined.returns body) then inside env.name (List.map snd plain)
   else
@@ -1390,7 +1391,7 @@ type tests = { state : state; functions : C.func list; tests : test list }
 (* The same words as in the evaluator. *)
 let all_tests program =
   let s = start program in
-  let env name = { s; vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; name; stops_as = None; itself = None } in
+  let env name = { s; vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; finite = false; name; stops_as = None; itself = None } in
   let fail pieces = runtime ("testFail", [ join pieces ]) in
   let nothing = C.Int 0L in
   let rec statements env = function

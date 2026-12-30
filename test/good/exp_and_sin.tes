@@ -99,3 +99,16 @@ test "handed on"
 
 test "there and back"
   assert all([-700.0, -3.25, 0.001, 42.5, 699.0], x ↦ abs(ln(exp(x)) - x) < 1e-12 ∧ abs(sin(x)² + cos(x)² - 1.0) < 1e-15 ∧ abs(tan(atan(x)) - x) ≤ abs(x) × 1e-12)
+
+# The compiled functions do not look whether a step is infinite, the evaluator does (Typed.stays_finite). So a step that is too large for the largest
+# numbers stops here.
+test "no step is too large, whatever comes in"
+  most ← 1.7976931348623157e308
+  assert exp(-most) = 0.0 ∧ close(ln(most), 709.782712893384) ∧ log2(most) = 1024.0 ∧ close(log10(most), 308.2547155599167)
+  assert abs(-most) = most ∧ all([most, -most], x ↦ abs(sin(x)) < 1.0 ∧ abs(cos(x)) < 1.0 ∧ abs(tan(x)) < 1.0)
+  assert (atan(most), atan(-most), atan2(most, 1.0), atan2(1.0, most)) = (1.5707963267948966, -1.5707963267948966, 1.5707963267948966, 5.562684646268003e-309)
+  assert (atan2(most, most), atan2(most, -most), atan2(1.0, -most)) = (0.7853981633974483, 2.356194490192345, 3.141592653589793)
+  # The largest quotient that atan2 makes: 2¹¹⁶.
+  assert atan2(4.1e-289, 5e-324) = 1.5707963267948966
+  assert (pow(0.5, most), pow(2.0, -most), pow(most, -most), pow(-1.0, most), pow(most, 1.0), pow(1.0, most)) = (0.0, 0.0, 0.0, 1.0, most, 1.0)
+  assert pow(most, 0.5) = 1.3407807929942596e154 ∧ pow(0.9999999999999999, 1.8446744073709552e19) = 0.0
