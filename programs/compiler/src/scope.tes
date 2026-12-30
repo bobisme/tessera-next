@@ -110,8 +110,9 @@ pub type State ← ⟨
   pub demand(state: State, one: Demand) → State ← askLater(state, Later.Meets(one))
 
 ## What is asked when all types of a definition are known, one after the other as they came. Covers: do these patterns take every value of the type?
+## IsWhole: the type in front of Page.fromJson, and that name.
 ## MayBeImpossible: the lines of a `match`, each with its place, if one of them says that it cannot happen.
-pub type Later ← Meets(Demand) | Covers(Place, Type, Array typed.Pattern) | MayBeImpossible(Type, Array (Place, typed.Arm))
+pub type Later ← Meets(Demand) | IsWhole(Place, Type, String) | Covers(Place, Type, Array typed.Pattern) | MayBeImpossible(Type, Array (Place, typed.Arm))
 
 ## `why` works only for types of this group. The group "÷": whole numbers there become an F64, so it has to be known what they are.
 pub type Demand ← ⟨at: Place, group: String, ty: Type, why: String⟩

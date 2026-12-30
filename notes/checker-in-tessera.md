@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Calls that are certain to break a `requires` are done, and the library as a file. Then the words of cases, JSON. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
+Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Calls that are certain to break a `requires` are done, the library as a file, the words of cases and JSON. What is left: lengths and limits in types, arithmetic with whole arrays, `@` and `²`. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -464,3 +464,42 @@ All of the library would be 165 more. OCaml needs 7 for the same program, since 
 **Planted mistakes, 15 of my own:** all are found, 4 of them only after the comparison looked at the library itself and at what Tessera calls not built. Three are kept.
 
 **Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.
+
+## Words of cases and the JSON of a type, 2026-12-29 (stage 5, the rest)
+
+`words.tes` makes `State.parse`, `json.tes` says which types have JSON and what an own `toJson` or `fromJson` has to keep. How values are written and read is not part of the checker: OCaml makes that when a program
+is compiled. All 459 definitions of the library are the same as in OCaml now, from the first run on, and none waits any more.
+
+**A mistake in OCaml, now gone:** it asked for the JSON of a type again wherever the type stands. With each type twice in the next one, 24 of them took 28 seconds, and a type that has itself inside with larger and larger parameters did not end
+in 20 seconds. Now each type is asked once for each call, in both. Types nested more than 100 deep are still not looked at to the end, in both (bn-fpx9).
+
+**Compared:** 8 refused programs in `test/refused/json_rules.txt` and `json.txt`; 65,000 damaged programs, seeds 1, 7 and 93: no difference. The shape "JSON and words" of `./check growth`: 4.1 times the cost for 4 times the lines, in both.
+
+**The library asked about itself:** calls inside of the library that surely break a promise are looked for too, in the suite with OCaml and by `checker LIBRARY`. There are none.
+
+**Planted mistakes, 18 of my own:** 17 are found, 2 of them only after a program was added. The other one changes nothing that anybody can see: the wanted type goes to `fromJson` early or late, and its only argument is a text either way. Four are kept.
+
+**Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.
+
+## What the start of the checker consists of, 2026-12-29
+
+A start with a program of one line costs 131 million instructions, before anything is said about the program. The library has 2,443 lines and 115 KB.
+
+| Part | Million instructions | Share |
+|---|---|---|
+| read the file, and start | 3 | 2 % |
+| lexer: tokens | 58 | 44 % |
+| parser: the tree | 54 | 41 % |
+| names, types and signatures | 15 | 12 % |
+| the program of one line | under 1 | |
+
+Measured with commands that stop behind each part. Two more measurements with a changed library:
+
+- Without its comments (359 lines): 3 less. Comments cost next to nothing.
+- With `?` in place of every body, so with names and signatures only: 47 in place of 130. So 83 of the 130 are spent on the tokens and trees of bodies, of which most programs need a few or none.
+
+For the decision later:
+
+- **Keeping results** could save nearly all of it, up to 127 of 131, less what it costs to read what was kept. It needs a way to write files, or to have a value in the program from its build on (bn-14u).
+- **Reading bodies only when somebody asks** could save up to 83, less what it costs to find where each body ends. It needs nothing new.
+- **A faster lexer and parser** help every program, not only the start: the lexer spends about 500 instructions on each byte, the parser about as many.

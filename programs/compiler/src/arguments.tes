@@ -78,15 +78,21 @@ open(state: State, at: Place, f: Signature, why: String) → (Opened, State) ←
 pub asValue(scope: Scope, state: State, at: Place, want: Type, f: Signature) → Checked ←
   guard f.id ≠ impossibleId else
     Err(⟨at, message: "impossible is called at the place that cannot be reached, as in _ ↦ impossible(\"there is no such line\")"⟩)
-  (⟨types, params, result⟩, state) ← open(state, at, f, short(scope.world, f.id))
+  (opened, state) ← open(state, at, f, short(scope.world, f.id))
+  openedValue(scope, state, at, want, f, opened)
+
+pub openedValue(scope: Scope, state: State, at: Place, want: Type, f: Signature, ⟨types, params, result⟩: Opened) → Checked ←
   fits(scope, state, at, want, ⟨shape: typed.ExprShape.Global(f.id, types), ty: Type.Fun(params, result), at⟩)
 
 ## A call of it that has begun. early: the wanted type has said something about its result.
 pub type Begun ← ⟨opened: Opened, early: Bool⟩
 
-## The wanted type helps to find those of the arguments, but only if it says something.
 pub begin(scope: Scope, state: State, at: Place, want: Type, f: Signature) → (Begun, State) ←
   (opened, state) ← open(state, at, f, short(scope.world, f.id))
+  hinted(state, want, opened)
+
+## The wanted type helps to find those of the arguments, but only if it says something.
+pub hinted(state: State, want: Type, opened: Opened) → (Begun, State) ←
   if isUnknown(state.store, want) ∨ look(state.store, want) is Fun(_, _) then (⟨opened, early: false⟩, state)
   else match unify(state.store, want, opened.result)
     Ok(store) → (⟨opened, early: true⟩, ⟨..state, store⟩)

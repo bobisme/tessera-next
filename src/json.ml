@@ -22,16 +22,23 @@ let rec can_be_null ?(depth = 0) ~own table ty =
 (* `group`: toJson to write it, fromJson to read it. Why this type has no JSON, or None if it has. `given`: what the signature says about its own a, b, … `texts`: Date. `library`: is
    this a type of the library? `own`: has the program such a function for this type, and what does that ask of its parts? *)
 let refused table ~texts ~library ~own given group ty =
-  let rec go seen ty =
-    let all = List.find_map (go (ty :: seen)) in
+  (* Each type once, as in Types.belongs: if one has no JSON, the answer is known. Only a type of the program with parameters can lead to larger ones for ever,
+     so `depth` counts those alone, and nothing else has a limit. One without an end is refused when it is compiled. *)
+  let seen = ref [] in
+  let rec go depth ty =
+    let all = List.find_map (go depth) in
     match look ty with
-    | ty when List.mem ty seen || List.length seen > 100 -> None
+    | (Con _ | Tuple _) as ty when List.mem ty !seen -> None
+    | Con (name, _ :: _) as ty when not (List.mem name [ "Array"; "Set"; "Option"; "Result"; "Dict" ] || has_end depth ty) -> None
+    | ty -> seen := ty :: !seen; inside depth all ty
+  and inside depth all ty =
+    match ty with
     | Unknown _ -> None
     | Var name -> if List.mem ("toJson", name) given then None else Some (Printf.sprintf "for that, write 'where toJson(%s) → String' in the signature" name)
     | Fun _ -> Some "a function has no JSON"
     | ty when own group ty <> None ->
         let part (needed, part) =
-          if needed = "toJson" then go (ty :: seen) part
+          if needed = "toJson" then go depth part
           else if belongs table given needed part then None
           else Some (Printf.sprintf "the toJson of %s needs %s %s" (show ty) needed (show_part ~exact:false part))
         in
@@ -60,12 +67,13 @@ let refused table ~texts ~library ~own given group ty =
              (if parts <> [] then "" else if group = "toJson" then Printf.sprintf ": toJson(value: %s) → String" (show ty) else Printf.sprintf ": fromJson(text: String) → Result %s String" (show ty)))
     | Con (name, _) when library name -> Some (Printf.sprintf "%s has no JSON" (plain name))
     | Con (name, parts) -> (
+        let all = if parts = [] then all else List.find_map (go (depth + 1)) in
         match shape table name parts with
         | Record fields -> all (List.map snd fields)
         | Cases cases -> all (List.concat_map snd cases)
         | Basic -> all parts)
   in
-  go [] ty
+  go 0 ty
 
 (* ---- names of the library, for the code below ---- *)
 

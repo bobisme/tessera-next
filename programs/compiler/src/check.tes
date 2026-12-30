@@ -38,7 +38,11 @@ pub checkedLibrary(library: Library) → (Outcome, Array Mistake) ←
   given ← filterMap(library.definitions, one ↦ match one.shape
     Defined(f) if f.body.shape is Primitive ∧ ¬isEmpty(f.effects) → Some((f.name, f.effects[].0))
     _ → None)
-  (found, flatten(effectsOf(Dict.from(given), goodFiles([found]))))
+  good ← goodFiles([found])
+  start: Asked ← ⟨mistakes: [], library⟩
+  # Its functions are asked for like those that a program calls: the ones of a program are none here.
+  calls ← fold(flatMap(good, .definitions), start, (so, (_, one)) ↦ broken(Dict.from([]), Dict.from([]), so, one))
+  (found, sortBy([..flatten(effectsOf(Dict.from(given), good)), ..calls.mistakes], one ↦ (one.at.line, one.at.column, one.message)))
 
 ## What became of each definition of a file: an example of a mistake does not hide what is behind it. NotAsked: a file that it uses has a mistake in its
 ## names, so nobody knows what that one offers, and nothing is said about this one.

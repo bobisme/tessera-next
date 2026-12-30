@@ -160,6 +160,11 @@ let of_function id (f : T.func) = ("  function " ^ id ^ " : " ^ exact f.result) 
 let of_defaults (world : Scope.world) (names : Scope.names) name defaults =
   List.concat_map (fun (field, _) -> ("  default " ^ field) :: lines [ of_expr (Hashtbl.find world.done_constants (default_name (Hashtbl.find names.types name) field)) ]) defaults
 
+(* State.parse for a type whose cases have words. A function `parse` that somebody wrote below a type without words is a definition of its own. *)
+let of_words (world : Scope.world) (names : Scope.names) functions name =
+  let key = Hashtbl.find names.types name in
+  match (words world.table key, Hashtbl.find_opt functions (key ^ ".parse")) with _ :: _, Some f -> of_function f.T.id f | _ -> []
+
 let of_definition file (world : Scope.world) functions definition =
   let constant name = Hashtbl.find world.done_constants name in
   match define world functions definition with
@@ -172,6 +177,7 @@ let of_definition file (world : Scope.world) functions definition =
       | Constant { name; _ }, _ -> lines [ of_expr (constant (Scope.own_id world name)) ]
       | RecordType { name; defaults; _ }, _ ->
           of_defaults world world.program name defaults
+      | CaseType { name; _ }, _ -> of_words world world.program functions name
       | _, tests ->
           let one = function
             | T.Row { actual; expected; _ } -> lines [ of_expr actual; of_expr expected ]
@@ -197,7 +203,12 @@ let together (library : (string, T.func) Hashtbl.t) functions (worlds : (Scope.w
     let broken = Promises.check ~find:(Hashtbl.find functions) ~looked:ignore all_constants written (List.map snd constants) !tests_met in
     Some (List.sort compare (effects @ broken))
 
-(* The library as a file. It has no tests and no constants, and no mistakes: else there is no compiler. *)
+(* Calls inside of the library that are certain to break a promise. There must be none, see the suite. *)
+let broken_in_library () =
+  let world, functions = Lazy.force Check.library in
+  Promises.check ~find:(Hashtbl.find functions) ~looked:ignore world.done_constants (List.of_seq (Hashtbl.to_seq_keys functions)) [] []
+
+(* The library as a file. It has no tests and no constants, and no mistakes of one definition alone: else there is no compiler. *)
 let library_text () =
   let world, functions = Lazy.force Check.library in
   let one definition =
@@ -205,11 +216,12 @@ let library_text () =
       match definition with
       | Function { name; _ } -> let id = Definitions.function_id world ~library:true name in of_function id (Hashtbl.find functions id)
       | RecordType { name; defaults; _ } -> of_defaults world world.library name defaults
+      | CaseType { name; _ } -> of_words world world.library functions name
       | _ -> []
     in
     Printf.sprintf "== %s %s" (placed (place definition)) (title definition) :: body
   in
-  String.concat "\n" (of_names world.table world.library @ List.concat_map one (Parser.program ~library:true "library" Prelude_text.text) @ [ "== together" ]) ^ "\n"
+  String.concat "\n" (of_names world.table world.library @ List.concat_map one (Parser.program ~library:true "library" Prelude_text.text) @ [ "== together" ] @ List.map (fun found -> "  " ^ mistake "library" found) (List.sort compare (broken_in_library ()))) ^ "\n"
 
 (* One file of a program, as a program that ended: what it printed. A mistake in the names of the file, or in its form, is all that is said. *)
 type said = { file : string; text : string; whole : string option; each : string option list (* for each definition: a new form in it *) }

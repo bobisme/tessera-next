@@ -1,0 +1,302 @@
+== the words of cases: parse gives a Result, as a value too, and a case without a word goes by its name
+type State ← Open as "open" | OnHold as "on-hold" | Closed
+type Level a ← Low as "low" < High as "high"
+a ← map(["open", "Closed"], State.parse)
+b: Result (Level I64) WordError ← Level.parse("low")
+c(text: String) → State ← match State.parse(text)
+  Ok(state) → state
+d(text: String) → Result State String ← State.parse(text)
+e(text: String) → I64 ← length(State.parse(text)?.words)
+f(text: String) → Bool ← Level.parse(text) = Ok(Level.Low)
+g ← State.parse
+h ← Level.parse("low")
+test State.parse
+  "a word": "on-hold" ⇒ Ok(State.OnHold)
+  "a number": 3 ⇒ Ok(State.OnHold)
+half(state: State) → I64
+  requires State.parse("open") = Ok(state)
+  requires state ≠ State.Closed
+  ← 1
+i() → I64 ← half(State.Closed) + half(State.Open)
+-- 5:27: this does not cover every case, such as Err(_)
+-- 7:41: expected Result State String, got Result State WordError
+-- 8:49: ? hands on an error of type WordError, but this function returns I64
+-- 11:1: the value of h does not say its whole type; write it, as in h: Result (Level I64) WordError ← …
+-- 14:15: expected String, got I64
+
+== words of a type of another file, and a condition with them that is broken
+use self.report (State)
+use self.report
+wanted(state: State) → I64
+  requires State.parse("open") = Ok(state)
+  requires state ≠ State.Closed
+  ← 1
+i() → I64 ← wanted(State.Closed) + wanted(State.Open)
+j(text: String) → Result State WordError ← report.State.parse(text)
+=== report.tes
+pub type State ← Open as "open" | Closed
+-- 7:13: wanted requires state ≠ State.Closed
+
+== fromJson: what stands in front, what it takes and what it gives
+type Row ← ⟨n: I64⟩
+type Page a ← ⟨items: Array a⟩
+type Rows ← Array Row
+type Step ← I64 → I64
+type Both a ← (a, Page a)
+type Only ← Row
+a(text: String) → Result Rows JsonError ← Rows.fromJson(text)
+b(texts: Array String) → Array (Result Only JsonError) ← map(texts, Only.fromJson)
+c(text: String) → Result (Both I64) JsonError ← Both.fromJson(text)
+d(text: String) → Result (Page Row) JsonError ← Page.fromJsonStrict(text)
+e(text: String) → Bool ← isOk(Page.fromJsonStrict(text))
+f(text: String) → Bool ← isOk(Both.fromJson(text))
+g(text: String) → Result Row String ← Row.fromJson(text)
+h() → Bool ← isOk(Row.fromJson(3))
+i(text: String) → Bool ← isOk(Row.fromJson(text, true))
+j(text: String) → Bool ← isOk(I64.fromJson(text))
+p(text: String) → Bool ← isOk(Step.fromJson(text))
+q(text: String) → Bool ← isOk((Page a).fromJson(text))
+l(text: String) → Bool ← isOk(Nobody.fromJson(text))
+m(text: String) → Row ← Row.fromJson(text)
+n(texts: Array String) → Array (Result (Page I64) JsonError) ← map(texts, Page.fromJson)
+o(texts: Array String) → I64 ← length(map(texts, Page.fromJson))
+-- 11:31: the type Page _ is not known here as a whole; write it in brackets, as in (Pair I64).fromJsonStrict(text)
+-- 12:31: the type (_, Page _) is not known here as a whole; write it in brackets, as in (Pair I64).fromJson(text)
+-- 13:39: expected Result Row String, got Result Row JsonError
+-- 14:32: expected String, got I64
+-- 15:31: fromJson takes 1 arguments, not 2
+-- 17:31: fromJson does not work for I64 → I64: a function has no JSON
+-- 18:32: fromJson needs a type without parameters such as a here
+-- 19:31: there is no type Nobody
+-- 20:25: expected Row, got Result Row JsonError; take the value out with getOr(…, other) or match
+-- 22:50: the type Page _ is not known here as a whole; write it in brackets, as in (Pair I64).fromJson(text)
+
+== what has no JSON, and where the message finds it
+use std.date (Date)
+type Same ← Same(Option I64)
+type Twice ← Twice(Same)
+type Name ← String
+type Key ← Key(String)
+type Holds ← ⟨dates: Array (Date, Rune), at: Dict Name Unit⟩
+pub opaque type Token ← ⟨text: String⟩
+pub opaque type Inner a ← ⟨text: a⟩
+type Tree a ← Leaf | Node(Tree a, a, Tree a)
+a(x: Holds) → String ← toJson(x)
+b(x: Option Twice) → String ← toJson(x)
+c(x: Dict Key I64) → String ← toJson(x)
+d(x: Token) → String ← toJson(x)
+e(text: String) → Bool ← isOk(Token.fromJson(text))
+f(x: Inner I64) → String ← toJson((x, 1))
+g(x: Tree I64) → String ← toJson(x)
+h(x: Tree (I64 → I64)) → String ← toJson(x)
+i(xs: Array (Tree I64)) → Array String ← map(xs, toJson)
+j(xs: Array (I64 → I64)) → Array String ← map(xs, toJson)
+k(x: a) → String
+  where Key a
+  ← toJson(x)
+l(x: a, y: b) → String
+  where toJson(a) → String
+  ← f"{toJson([x])}{toJson(y)}"
+m(x: Set I64) → String ← l(x, 1)
+n(x: Result I64 (Array Same)) → String ← toJson(x)
+o(x: Option (Option Date)) → String ← toJson(x)
+p(x: Option ()) → String ← toJson(x)
+-- 11:31: toJson does not work for Option Twice: in the JSON of Option Twice nobody could tell None from what is in Some, since both can be null
+-- 12:31: toJson does not work for Dict Key I64: the names in an object of JSON are texts, so a Dict with keys of type Key has no JSON
+-- 13:24: toJson does not work for Token: Token is opaque, so its JSON needs a function toJson of its own below the type: toJson(value: Token) → String
+-- 14:31: fromJson does not work for Token: Token is opaque, so its JSON needs a function fromJson of its own below the type: fromJson(text: String) → Result Token String
+-- 15:28: toJson does not work for (Inner I64, I64): Inner I64 is opaque, so its JSON needs a function toJson of its own below the type
+-- 17:35: toJson does not work for Tree (I64 → I64): a function has no JSON
+-- 19:51: toJson does not work for I64 → I64: a function has no JSON
+-- 22:5: toJson does not work for a: for that, write 'where toJson(a) → String' in the signature
+-- 25:21: toJson does not work for b: for that, write 'where toJson(b) → String' in the signature
+-- 28:39: toJson does not work for Option (Option date.Date): in the JSON of Option (Option date.Date) nobody could tell None from what is in Some, since both can be null
+-- 29:28: toJson does not work for Option Unit: in the JSON of Option Unit nobody could tell None from what is in Some, since both can be null
+
+== one's own JSON: what is asked of the type that has it, and of its text
+type Cents ← Cents(I64)
+  toJson(Cents(n): Cents) → String ← toJson((n, "ct"))
+  fromJson(text: String) → Result Cents String ←
+    (n, unit) ← okOr(((I64, String)).fromJson(text), "expected an amount and its unit")?
+    if unit = "ct" then Ok(Cents(n)) else Err(f"{unit} is no unit")
+type Mark ← ⟨n: I64⟩
+  toJson(m: Mark) → String ←
+    text ← f"{m.n}"
+    if m.n > 0 then toJson(m.n) else if m.n < 0 then "\"none\"" else match text
+      "0" → toJson(text)
+      _ → text
+type Sure ← ⟨n: I64⟩
+  toJson(m: Sure) → String ←
+    n ← m.n + 1
+    if n > 0 then toJson(n) else match n
+      0 → toJson("0")
+      _ → toJson([n])
+type Half ← ⟨n: I64⟩
+  toJson(m: Half) → String ← match m.n
+    0 → toJson("0")
+    n → f"{n}"
+type Pair a b ← ⟨one: b, two: a⟩
+  toJson(p: Pair a b) → String
+    where Ord b, toJson(a) → String
+    ← toJson(if p.one < p.one then [p.two] else [])
+type Again ← ⟨n: I64⟩
+  fromJson(text: String) → Result Again JsonError ←
+    all ← map([text], x ↦ Again.fromJsonStrict(x))
+    all[0]
+  toJson(a: Again) → String ← toJson(a)
+a(x: Array Cents) → String ← toJson(x)
+b(text: String) → Result (Array Mark) JsonError ← (Array Mark).fromJson(text)
+c(x: Pair I64 (I64 → I64)) → String ← toJson(x)
+d(x: Pair (I64 → I64) I64) → String ← toJson(x)
+e(x: Pair a I64) → String ← toJson(x)
+f(x: Option (Option Cents)) → String ← toJson(x)
+g(x: Pair Mark (Option I64)) → String ← toJson((1, x))
+-- 28:27: this is the function itself, so it would never end; read a type that looks like the JSON, and turn that into Again
+-- 32:51: fromJson does not work for Array Mark: Mark has a toJson of its own, so reading it needs a fromJson below the type too: fromJson(text: String) → Result Mark String
+-- 33:39: toJson does not work for I64 → I64
+-- 34:39: toJson does not work for I64 → I64: a function has no JSON
+-- 35:29: toJson does not work for a: for that, write 'where toJson(a) → String' in the signature
+-- 36:40: toJson does not work for Option (Option Cents): in the JSON of Option (Option Cents) nobody could tell None from what is in Some, since both can be null
+-- 37:41: toJson does not work for (I64, Pair Mark (Option I64)): the toJson of Pair Mark (Option I64) needs Ord (Option I64)
+
+== an own toJson and effects: the message is about it alone, and nobody who uses it needs a word
+use std.fs (readText)
+type Mark ← ⟨n: I64⟩
+  toJson(m: Mark) → String ← getOr(read("a"), "1")
+  fromJson(text: String) → Result Mark IOError ← map(readText(text), _ ↦ ⟨n: 1⟩)
+read(path: String) → Option String ← toOption(readText(path))
+a(m: Mark) → String ← toJson([m])
+b(m: Mark) → String ← Mark.toJson(m)
+c(m: Mark) → String
+  uses fs.read
+  ← toJson(m)
+-- 3:36: read uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
+-- 4:54: fs.readText uses fs.read, but fromJson is called wherever JSON is made or read, so it has no effects
+-- 5:47: fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
+-- 9:8: c does not use fs.read; take it out of the signature
+
+== what has no JSON is found in a wide type, more than 100 types deep, and where a deep one comes first
+type A0 ← I64 → I64
+type A1 ← (A0, A0)
+type A2 ← (A1, A1)
+type A3 ← (A2, A2)
+type A4 ← (A3, A3)
+type A5 ← (A4, A4)
+type A6 ← (A5, A5)
+type A7 ← (A6, A6)
+type A8 ← (A7, A7)
+type A9 ← (A8, A8)
+type A10 ← (A9, A9)
+type T0 ← ⟨a: T1⟩
+type T1 ← ⟨a: T2⟩
+type T2 ← ⟨a: T3⟩
+type T3 ← ⟨a: T4⟩
+type T4 ← ⟨a: T5⟩
+type T5 ← ⟨a: T6⟩
+type T6 ← ⟨a: T7⟩
+type T7 ← ⟨a: T8⟩
+type T8 ← ⟨a: T9⟩
+type T9 ← ⟨a: T10⟩
+type T10 ← ⟨a: T11⟩
+type T11 ← ⟨a: T12⟩
+type T12 ← ⟨a: T13⟩
+type T13 ← ⟨a: T14⟩
+type T14 ← ⟨a: T15⟩
+type T15 ← ⟨a: T16⟩
+type T16 ← ⟨a: T17⟩
+type T17 ← ⟨a: T18⟩
+type T18 ← ⟨a: T19⟩
+type T19 ← ⟨a: T20⟩
+type T20 ← ⟨a: T21⟩
+type T21 ← ⟨a: T22⟩
+type T22 ← ⟨a: T23⟩
+type T23 ← ⟨a: T24⟩
+type T24 ← ⟨a: T25⟩
+type T25 ← ⟨a: T26⟩
+type T26 ← ⟨a: T27⟩
+type T27 ← ⟨a: T28⟩
+type T28 ← ⟨a: T29⟩
+type T29 ← ⟨a: T30⟩
+type T30 ← ⟨a: T31⟩
+type T31 ← ⟨a: T32⟩
+type T32 ← ⟨a: T33⟩
+type T33 ← ⟨a: T34⟩
+type T34 ← ⟨a: T35⟩
+type T35 ← ⟨a: T36⟩
+type T36 ← ⟨a: T37⟩
+type T37 ← ⟨a: T38⟩
+type T38 ← ⟨a: T39⟩
+type T39 ← ⟨a: T40⟩
+type T40 ← ⟨a: T41⟩
+type T41 ← ⟨a: T42⟩
+type T42 ← ⟨a: T43⟩
+type T43 ← ⟨a: T44⟩
+type T44 ← ⟨a: T45⟩
+type T45 ← ⟨a: T46⟩
+type T46 ← ⟨a: T47⟩
+type T47 ← ⟨a: T48⟩
+type T48 ← ⟨a: T49⟩
+type T49 ← ⟨a: T50⟩
+type T50 ← ⟨a: T51⟩
+type T51 ← ⟨a: T52⟩
+type T52 ← ⟨a: T53⟩
+type T53 ← ⟨a: T54⟩
+type T54 ← ⟨a: T55⟩
+type T55 ← ⟨a: T56⟩
+type T56 ← ⟨a: T57⟩
+type T57 ← ⟨a: T58⟩
+type T58 ← ⟨a: T59⟩
+type T59 ← ⟨a: T60⟩
+type T60 ← ⟨a: T61⟩
+type T61 ← ⟨a: T62⟩
+type T62 ← ⟨a: T63⟩
+type T63 ← ⟨a: T64⟩
+type T64 ← ⟨a: T65⟩
+type T65 ← ⟨a: T66⟩
+type T66 ← ⟨a: T67⟩
+type T67 ← ⟨a: T68⟩
+type T68 ← ⟨a: T69⟩
+type T69 ← ⟨a: T70⟩
+type T70 ← ⟨a: T71⟩
+type T71 ← ⟨a: T72⟩
+type T72 ← ⟨a: T73⟩
+type T73 ← ⟨a: T74⟩
+type T74 ← ⟨a: T75⟩
+type T75 ← ⟨a: T76⟩
+type T76 ← ⟨a: T77⟩
+type T77 ← ⟨a: T78⟩
+type T78 ← ⟨a: T79⟩
+type T79 ← ⟨a: T80⟩
+type T80 ← ⟨a: T81⟩
+type T81 ← ⟨a: T82⟩
+type T82 ← ⟨a: T83⟩
+type T83 ← ⟨a: T84⟩
+type T84 ← ⟨a: T85⟩
+type T85 ← ⟨a: T86⟩
+type T86 ← ⟨a: T87⟩
+type T87 ← ⟨a: T88⟩
+type T88 ← ⟨a: T89⟩
+type T89 ← ⟨a: T90⟩
+type T90 ← ⟨a: T91⟩
+type T91 ← ⟨a: T92⟩
+type T92 ← ⟨a: T93⟩
+type T93 ← ⟨a: T94⟩
+type T94 ← ⟨a: T95⟩
+type T95 ← ⟨a: T96⟩
+type T96 ← ⟨a: T97⟩
+type T97 ← ⟨a: T98⟩
+type T98 ← ⟨a: T99⟩
+type T99 ← ⟨a: T100⟩
+type T100 ← ⟨a: T101⟩
+type T101 ← ⟨a: T102⟩
+type T102 ← ⟨a: T103⟩
+type T103 ← ⟨a: T104⟩
+type T104 ← ⟨a: T105⟩
+type T105 ← ⟨a: Dict I64 I64⟩
+type Both ← ⟨far: T8, near: T100⟩
+a(x: A10) → Bool ← isEmpty(toJson(x))
+b(x: T0) → String ← toJson(x)
+c(x: Both) → String ← toJson(x)
+-- 119:28: toJson does not work for ((((((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))), ((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))))), (((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))), ((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))))), ((((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))), ((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))))), (((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))), ((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))))))), (((((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))), ((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))))), (((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))), ((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))))), ((((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))), ((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))))), (((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))), ((((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))))), (((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))), ((((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64))), (((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)), ((I64 → I64, I64 → I64), (I64 → I64, I64 → I64)))))))))): a function has no JSON
+-- 120:21: toJson does not work for T0: the names in an object of JSON are texts, so a Dict with keys of type I64 has no JSON
+-- 121:23: toJson does not work for Both: the names in an object of JSON are texts, so a Dict with keys of type I64 has no JSON

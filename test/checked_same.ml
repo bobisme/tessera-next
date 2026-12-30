@@ -106,10 +106,9 @@ let compare_library ?(whole = None) ~kept got =
   found
 
 (* What Tessera does not know yet, by name: a definition that it says this of is not compared, so a new one must not go by unseen. Take out what is built. *)
-let waiting_in_library =
-  [ "toJson"; "Json.writeArray"; "Json.writeEntries"; "Json.fromJson"; "Json.fromJsonStrict"; "Json.whole"; "Json.readOption"; "Json.readArray"; "Json.readItems"; "Json.readSet"; "Json.readDict"; "Json.readEntries"; "Json.writeSome" ]
+let waiting_in_library : string list = []
 
-let waiting_forms = [ "the JSON of a type"; "lengths and limits in types"; "arithmetic with whole arrays"; "parse for the words of cases"; "²"; "@"; "a function without types"; "what stands in place of okIf" ]
+let waiting_forms = [ "lengths and limits in types"; "arithmetic with whole arrays"; "²"; "@"; "a function without types"; "what stands in place of okIf" ]
 
 let missing_in library =
   let last title = List.hd (List.rev (String.split_on_char ' ' title)) in

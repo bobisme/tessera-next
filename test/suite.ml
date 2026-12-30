@@ -691,13 +691,13 @@ let checker_with_words () =
     let own = List.map own [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes"; "files/checked_files.tes"; "files/checked_lambdas.tes"; "files/checked_functions.tes"; "files/checked_short.tes"; "files/checked_promises.tes"; "files/checked_properties.tes" ] in
     let programs = own @ List.map (fun (name, text) -> { Pieces.name; files = Pieces.split text }) (Pieces.refused ()) in
     let folder i = Printf.sprintf "program %d" i in
-    let files = [ ("broken", "f(a: Text) → I64 ← ?\n"); ("prelude", Prelude_text.text) ] in
+    let files = [ ("broken", "f(a: Text) → I64 ← ?\n"); ("prelude", Prelude_text.text); ("small", "half(n: I64) → I64\n  requires n > 0\n  ← n\nhalves(n: I64) → I64 ← half(n) + half(0)\n") ] in
     with_files files @@ fun where ->
     List.iteri (fun i program -> Pieces.write (Filename.concat where (folder i)) program) programs;
     let paths = List.mapi (fun i _ -> Filename.concat (folder i) Pieces.main) programs in
-    let others base _ = List.map (fun paths -> Build.execute base (List.map (Filename.concat where) ("prelude" :: paths))) [ paths; [] ] in
+    let others base _ = List.map (fun paths -> Build.execute base (List.map (Filename.concat where) paths)) [ "prelude" :: paths; [ "prelude" ]; [ "small" ] ] in
     let judge = function
-      | [ (o : Eval.outcome); library ] when o.code = 0 && library.code = 0 ->
+      | [ (o : Eval.outcome); library; small ] when o.code = 0 && library.code = 0 && small.code = 0 ->
           let found = Checked_same.nothing () in
           let answers = Checked_same.answers o.out in
           if List.length answers <> List.length programs then "not one answer for each program"
@@ -706,6 +706,7 @@ let checker_with_words () =
             let is_whole i = snd (Checked_same.split_blocks [] (Checked_same.lines (List.nth answers i))) <> [] in
             (* So that it cannot say "not built here yet" to more and more of them. *)
             if found.differ > 0 then Printf.sprintf "%d different" found.differ
+            else if not (String.ends_with ~suffix:"== together\n  4:34: half requires n > 0, but n = 0\n" small.out) then "a broken promise inside of a library is not seen"
             else if (Checked_same.compare_library ~kept:(fun _ -> "the library") library.out).differ > 0 then "the library as a file is different"
             else if Checked_same.not_listed library.out <> ([], []) then "what waits in the library is not what waiting_in_library lists"
             else if Checked_same.new_forms found <> [] then "Tessera calls a form not built that waiting_forms does not list"
@@ -713,7 +714,7 @@ let checker_with_words () =
             else if List.nth missing (List.length own - 1) > 0 then "one of files/checked*.tes is not handled completely"
             (* A mistake in the form of a file hides all the rest of it. *)
             else if not (List.for_all is_whole (List.mapi (fun i _ -> i) own)) then "one of files/checked*.tes cannot be read"
-            else if found.whole < 808 then Printf.sprintf "only %d handled completely" found.whole
+            else if found.whole < 870 then Printf.sprintf "only %d handled completely" found.whole
             else ""
       | outcomes -> all show outcomes
     in
@@ -1107,6 +1108,8 @@ let command () =
       let counts = (!Types.count, !Scope.local_count) in
       ignore (Check.snapshot ());
       check "and goes on counting where the library ends" ~got:(string_of_bool (counts = !Check.library_counts && fst counts > 0 && snd counts > 0)) ~wanted:"true";
+      (* As Array.take(xs, -1) in the prelude: nobody else asks this of the library itself. *)
+      check "no call inside of the library surely breaks a promise" ~got:(String.concat "; " (List.map snd (Checked.broken_in_library ()))) ~wanted:"";
       check "the compiler starts with the library as the checker leaves it" ~got:(Digest.to_hex (Digest.string snapshot)) ~wanted:(Digest.to_hex (Digest.string (Check.snapshot ()))));
   part (fun _ tessera ->
       let wrong = file "wrong.tes" in

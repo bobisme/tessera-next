@@ -1,4 +1,9 @@
-== the checker in Tessera knows one function of the library less, and nobody has listed it
+== the checker in Tessera does not know one form more, and nobody has listed it
 test/checked_same.ml
---   [ "toJson"; "Json.writeArray";
-++   [ "Json.writeArray";
+-- "²"; "@";
+++ "²";
+
+== a function of the library that the checker in Tessera knows by now still stands in the list
+test/checked_same.ml
+-- let waiting_in_library : string list = []
+++ let waiting_in_library : string list = [ "toJson" ]

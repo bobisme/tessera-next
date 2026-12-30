@@ -4,6 +4,7 @@
 use self.calls (allMet, constant)
 use self.effects (knownEffects)
 use self.expressions (bind, check, checkBehind)
+use self.json (isSurelyJson, notItself, validJson)
 use self.lexer (Mistake, Place)
 use self.names (needOpen)
 use self.patterns (sure)
@@ -11,12 +12,13 @@ use self.promises (finishedPromises, partsOf, promises)
 use self.properties (drawn)
 use self.records (defaultValue)
 use self.scope (
-  Demand, Local, Locals, Scope, Signature, State, World, below, bound, hasOwner, imported, inTurn, isAbout, isJson, isThere, isUpperName, keyOf,
-  libraryFunction, noState, notBuilt, ownFunction, ownLook, ownersOf, splitName, typeName, typesWith)
+  Demand, Local, Locals, Scope, Signature, State, World, below, bound, hasOwner, imported, inTurn, isAbout, isThere, isUpperName, keyOf,
+  libraryFunction, noState, ownFunction, ownLook, ownersOf, splitName, typeName, typesWith)
 use self.syntax
 use self.typed
 use self.types (Type, bool, defaultName)
 use self.unused (unused)
+use self.words (parseBody)
 
 ## A definition with the names in it that nobody uses, and the constants that are worked out by now.
 pub type Defined ← Result ((typed.Definition, Array Mistake), State) Mistake
@@ -43,8 +45,10 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
         Ok(((field, value), before)))?
       left ← flatMap(defaults, ((field, _)) ↦ must(state.constants[defaultName(key, field)]).unused)
       Ok(((typed.Definition.Defaults(values), left), rest(state)))
-    CaseType(_, _, cases, _, _) if any(cases, one ↦ isSome(one.word)) → Err(notBuilt(at, "parse for the words of cases"))
-    CaseType(_, _, _, _, _) | Alias(_, _, _) → Ok(((typed.Definition.Declared, []), state))
+    CaseType(name, _, _, _, _) →
+      (found, state) ← parseBody(world, state, keyOf(world, name), at)
+      Ok(((found, []), rest(state)))
+    Alias(_, _, _) → Ok(((typed.Definition.Declared, []), state))
     Use(path, Some(names)) →
       state ← tryFold(names, state, (before, (name, place)) ↦
         match oneMeaning(scope, before, name, place, f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}")
@@ -85,8 +89,13 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
       (Some(typed.bodyOf(body)), state)
   allMet(scope, state)?
   if world.inLibrary then () else knownEffects(f.effects)?
-  guard ¬isJson(own) else Err(notBuilt(at, "the JSON of a type"))
   body ← map(body, one ↦ typed.finished(state.store, one))
+  body ← match (if world.inLibrary then "" else own, body, s.result)
+    ("toJson", Some(whole), _) → Some(if isSurelyJson(whole) then whole else validJson(s.params[0], at, whole))
+    ("fromJson", Some(whole), Con(_, [ty, _])) →
+      notItself(ty, whole)?
+      body
+    _ → body
   params ← map(params, ((pattern, _)) ↦ typed.finishedPattern(state.store, pattern))
   match (own = ownLook, params, body)
     (true, [⟨shape: Named(name), ty: _⟩], Some(whole)) → notTheSameText(name, whole)?

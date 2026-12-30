@@ -35,8 +35,8 @@ src/json.ml
 
 == what is in a Box is not looked at
 src/json.ml
---           if needed = "toJson" then go (ty :: seen) part
-++           if needed = "toJson" then None
+--           if needed = "toJson" then go depth part
+++           if needed = "toJson" then (ignore depth; None)
 
 == a toJson can be a constant
 src/declarations.ml

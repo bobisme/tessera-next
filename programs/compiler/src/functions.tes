@@ -3,12 +3,13 @@
 
 use self.fit (isUnknown)
 use self.lexer (Mistake, Place)
-use self.names (named)
+use self.names (named, resolve, variables)
 use self.scope (
-  Scope, Signature, State, World, below, elsewhere, imported, libraryFunction, modules, needModule, needPub, notBuilt, ofLibrary, ownFunction, ownersOf,
+  Later, Scope, Signature, State, World, below, elsewhere, imported, libraryFunction, modules, needModule, needPub, notBuilt, ofLibrary, ownFunction, ownersOf,
   typeName, typesWith, usedFile)
 use self.syntax
-use self.types (Shape, Type, belowId, plain, result, splitFile, string)
+use self.types (Type, belowId, plain, splitFile)
+use self.words (parseOf)
 
 # ---------------------------------------------------------------- by a short name
 
@@ -42,7 +43,6 @@ pub moduleFunction(scope: Scope, at: Place, m: String, name: String) → Result 
 ## Array.repeat, or State.parse of a type of one's own.
 pub member(scope: Scope, at: Place, owner: syntax.Type, name: String) → Result Signature Mistake ←
   world ← scope.world
-  guard world.inLibrary ∨ name ∉ ["fromJson", "fromJsonStrict"] else Err(notBuilt(at, "the JSON of a type"))
   guard owner.shape is Applied(typ, []) else
     Err(⟨at, message: f"only fromJson and fromJsonStrict stand behind a type in brackets, not {name}"⟩)
   full ← belowId(getOr(imported(world, "type", typ), typ), name)
@@ -66,20 +66,28 @@ belowOwn(world: World, at: Place, typ: String, name: String, ty: Type) → Resul
     None → if name = "parse" then parseOf(world, at, typ, key) else Ok(None)
   _ → Ok(None)
 
-## State.parse for a type whose cases have words: Open as "open".
-parseOf(world: World, at: Place, typ: String, key: String) → Result (Option Signature) Mistake ←
-  declared ← must(entry(world.table, key))
-  match declared.shape
-    Cases(cases) if ¬isEmpty(declared.words) → match find(cases, ((_, parts)) ↦ ¬isEmpty(parts))
-      Some((case, _)) → Err(⟨at, message: f"there is no {typ}.parse, because the case {case} holds values; write a function for it"⟩)
-      None →
-        good ← Type.Con(key, map(declared.params, Type.Var))
-        Ok(Some(⟨id: belowId(key, "parse"), vars: declared.params, params: [string], result: result(good, Type.Con("WordError", [])), where: []⟩))
-    Cases(_) if key ∉ world.library.types →
-      Err(⟨at, message: f"there is no {typ}.parse, because its cases have no words; give them some, as in Open as \"open\""⟩)
-    _ → Ok(None)
-
 noPub(key: String, name: String) → String ← f"{plain(key)}.{name} has no pub in {splitFile(key).0}.tes, so other files cannot use it"
+
+## The type in front of Ticket.fromJson or (Array Ticket).fromJson: of the program or of the library. None: this is another function.
+pub jsonType(scope: Scope, state: State, at: Place, owner: syntax.Type, name: String) → Result (Option Type, State) Mistake ←
+  world ← scope.world
+  guard ¬world.inLibrary ∧ name ∈ ["fromJson", "fromJsonStrict"] else Ok((None, state))
+  own ← match owner.shape
+    Applied(short, []) → named(world, at, short)?
+    _ → None
+  (ty, state) ← match own
+    # Page.fromJson: its parameters can still come from the place where the result goes.
+    Some(Con(key, [])) →
+      (parts, after) ← unknowns(state, length(must(entry(world.table, key)).params))
+      (Type.Con(key, parts), after)
+    Some(ty) →
+      vars ← distinct(variables(ty))
+      (parts, after) ← unknowns(state, length(vars))
+      (substitute(after.store, zip(vars, parts), ty), after)
+    None → (resolve(world, owner)?, state)
+  match variables(ty)
+    [var, .._] → Err(⟨at: owner.at, message: f"{name} needs a type without parameters such as {var} here"⟩)
+    [] → Ok((Some(ty), demand(askLater(state, Later.IsWhole(owner.at, ty, name)), ⟨at, group: "fromJson", ty, why: name⟩)))
 
 # ---------------------------------------------------------------- there is none
 

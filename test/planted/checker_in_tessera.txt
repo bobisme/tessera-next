@@ -265,3 +265,23 @@ programs/compiler/src/broken.tes
 programs/compiler/src/known.tes
 --   Try(_) | Return(_) → true
 ++   Try(_) | Return(_) → false
+
+== the checker in Tessera looks at a type again wherever it stands, to see whether it has JSON
+programs/compiler/src/json.tes
+--   one if one ∈ seen → Ok(seen)
+++   one if one ∈ take(seen, 0) → Ok(seen)
+
+== the checker in Tessera takes a toJson for surely right if one of its arms is
+programs/compiler/src/json.tes
+--   Match(_, arms) → all(arms,
+++   Match(_, arms) → any(arms,
+
+== the checker in Tessera reads a case without a word by no name
+programs/compiler/src/words.tes
+-- wordOf(world.table, key, tag, case))
+++ getOr(map(find(declared.words, ((n, _)) ↦ n = tag), ((_, word)) ↦ word), ""))
+
+== the checker in Tessera does not look for broken promises inside of the library
+programs/compiler/src/check.tes
+-- ..calls.mistakes]
+++ ..take(calls.mistakes, 0)]

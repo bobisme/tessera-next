@@ -36,7 +36,7 @@ pub type Promises ← ⟨requires: Array Condition, validates: Array (Expr, Expr
 pub type Statement ← Assert(Expr, Place) | Bind(Pattern, Expr)
 
 ## Function: its name among those of all files, parameters, result, promises and body; None: the runtime has it. Row: of a test, what comes out and what is
-## expected. Property: the locals that it draws, and its lines. Fixed: a constant. Declared: a definition of which nothing is left here, such as `use`.
+## expected. A type whose cases have words is the Function that reads them, State.parse. Property: the locals that it draws, and its lines. Fixed: a constant. Declared: a definition of which nothing is left here, such as `use`.
 pub type Definition ←
   Function(String, Array Pattern, Type, Promises, Option Expr) | Fixed(Expr) | Defaults(Array (String, Expr))
   | Rows(Array (Expr, Expr)) | Block(Array Statement) | Property(Array (String, Type), Array Statement) | Declared

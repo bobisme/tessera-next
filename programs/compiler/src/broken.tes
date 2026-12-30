@@ -17,6 +17,7 @@ use self.types (Store, Type, defaultName, empty)
 ## The functions of these definitions, for the calls in all files. A default of a type with parameters is one too: each use has types of its own.
 pub calleesOf(world: World, definitions: Array (syntax.Definition, typed.Definition)) → Array (String, Callee) ← flatMap(definitions, ((one, found)) ↦ match (one.shape, found)
   (Defined(f), Function(id, _, _, _, _)) → if callee(must(world.file.names.functions[f.name]).vars, found) is Some(it) then [(id, it)] else []
+  (CaseType(name, _, _, _, _), Function(id, _, _, _, _)) → if callee(must(entry(world.table, keyOf(world, name))).params, found) is Some(it) then [(id, it)] else []
   (RecordType(name, _, _, _, _), Defaults(values)) →
     key ← keyOf(world, name)
     map(values, ((field, value)) ↦ (defaultName(key, field), ⟨vars: [], params: [], requires: [], body: Some(value)⟩))

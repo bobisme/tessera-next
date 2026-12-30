@@ -5,7 +5,7 @@
 
 use self.lexer (Mistake, Place)
 use self.promises (partsOf)
-use self.scope (World, isUnnamed, short, splitName)
+use self.scope (World, isJson, isUnnamed, short, splitName)
 use self.syntax
 use self.typed
 use self.typed (Expr, children)
@@ -70,17 +70,21 @@ realEffects(library: Effects, own: Array One) → Effects ←
 
 callersOf(callers: Dict String (Array (String, String)), id: String) → Array String ← map(getOr(callers[id], []), ((_, caller)) ↦ caller)
 
-## An operator, or how a type looks in a text: it is called where nobody writes its name. It can have no effects, and its signature cannot say any.
-hasNone(id: String) → Bool ←
-  (_, own) ← splitFile(id)
-  isUnnamed(splitName(own).1)
+## An operator, how a type looks in a text, or its JSON: it is called where nobody writes its name. It can have no effects, and its signature cannot say any:
+## why not?
+hasNone(id: String) → Option String ←
+  (_, name) ← splitFile(id)
+  (_, own) ← splitName(name)
+  if isUnnamed(own) then Some("what stands below a type without a name, such as its look in a text, has no effects; write a function with a name")
+  else if isJson(own) then Some(f"{own} is called wherever JSON is made or read, so it has no effects")
+  else None
 
 ## From where an effect comes to everybody who mentions it, once for each function. Not on from one that can have none: it gets the message, and then
 ## nobody needs another signature.
 spread(callers: Dict String (Array (String, String)), found: Set String, more: Array String) → Set String ←
   if isEmpty(more) then found
   else
-    new ← distinct(filter(more, id ↦ id ∉ found ∧ ¬hasNone(id)))
+    new ← distinct(filter(more, id ↦ id ∉ found ∧ isNone(hasNone(id))))
     spread(callers, fold(new, found, insert), flatMap(new, id ↦ callersOf(callers, id)))
 
 ofFunction(says: Effects, real: Effects, f: One) → Array Mistake ←
@@ -94,8 +98,9 @@ ofFunction(says: Effects, real: Effects, f: One) → Array Mistake ←
     Some(one) →
       start ← f"{short(world, one.id)} uses {join(missing(one), ", ")}"
       needed ← filter(builtEffects, effect ↦ any(body, other ↦ effect ∈ getOr(real[other.id], [])))
-      why ← if hasNone(id) then "but what stands below a type without a name, such as its look in a text, has no effects; write a function with a name"
-        else f"so {short(world, id)} does too; its signature needs 'uses {join(needed, ", ")}'"
+      why ← match hasNone(id)
+        Some(reason) → f"but {reason}"
+        None → f"so {short(world, id)} does too; its signature needs 'uses {join(needed, ", ")}'"
       [⟨at: one.at, message: f"{start}, {why}"⟩]
   tooMany ← filter(uses, ((name, _)) ↦ name ∉ getOr(real[id], []))
   [

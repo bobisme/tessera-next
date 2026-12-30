@@ -1,8 +1,9 @@
 # Does a value fit the type that is wanted? If not, the message says how to repair it. Where one of several kinds of errors is
 # wanted, the value becomes one.
 
+use self.json (refused)
 use self.lexer (Mistake, Place)
-use self.scope (Demand, Locals, Names, Scope, State, noState, ownWords)
+use self.scope (Demand, Locals, Names, Scope, State, isJson, noState, ownWords)
 use self.syntax
 use self.typed
 use self.typed (Expr)
@@ -100,6 +101,9 @@ pub isMet(⟨at, group, ty, why⟩: Demand, scope: Scope, store: Store) → Resu
   ("÷", Var(_)) → Err(⟨at, message: "÷ for any type of number is not built yet"⟩)
   ("÷", Con("I64", _)) → Err(⟨at, message: "the type of these numbers is not known here; give one of them a type"⟩)
   ("÷", _) → Ok(())
+  _ if isJson(group) → match refused(scope, store, group, ty)
+    Some(reason) → Err(⟨at, message: f"{why} does not work for {show(store, ty)}: {reason}"⟩)
+    None → Ok(())
   _ if belongs(scope.world.table, store, scope.given, group, ty) → Ok(())
   (_, Var(name)) → Err(⟨at, message: f"{why} needs 'where {if group = "Sum" then "Num" else group} {name}' in the signature"⟩)
   (_, top) →

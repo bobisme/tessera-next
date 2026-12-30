@@ -90,3 +90,44 @@ pub type Bill ← ⟨sum: money.Money⟩
 pub type Money ← Cents(I64)
   pub toJson(m: Money) → String ← "\"money\""
 -- good
+
+== each type twice in the next one: every type is looked at once, and not 2^30 times
+type A0 ← ⟨x: I64⟩
+type A1 ← ⟨x: A0, y: A0⟩
+type A2 ← ⟨x: A1, y: A1⟩
+type A3 ← ⟨x: A2, y: A2⟩
+type A4 ← ⟨x: A3, y: A3⟩
+type A5 ← ⟨x: A4, y: A4⟩
+type A6 ← ⟨x: A5, y: A5⟩
+type A7 ← ⟨x: A6, y: A6⟩
+type A8 ← ⟨x: A7, y: A7⟩
+type A9 ← ⟨x: A8, y: A8⟩
+type A10 ← ⟨x: A9, y: A9⟩
+type A11 ← ⟨x: A10, y: A10⟩
+type A12 ← ⟨x: A11, y: A11⟩
+type A13 ← ⟨x: A12, y: A12⟩
+type A14 ← ⟨x: A13, y: A13⟩
+type A15 ← ⟨x: A14, y: A14⟩
+type A16 ← ⟨x: A15, y: A15⟩
+type A17 ← ⟨x: A16, y: A16⟩
+type A18 ← ⟨x: A17, y: A17⟩
+type A19 ← ⟨x: A18, y: A18⟩
+type A20 ← ⟨x: A19, y: A19⟩
+type A21 ← ⟨x: A20, y: A20⟩
+type A22 ← ⟨x: A21, y: A21⟩
+type A23 ← ⟨x: A22, y: A22⟩
+type A24 ← ⟨x: A23, y: A23⟩
+type A25 ← ⟨x: A24, y: A24⟩
+type A26 ← ⟨x: A25, y: A25⟩
+type A27 ← ⟨x: A26, y: A26⟩
+type A28 ← ⟨x: A27, y: A27⟩
+type A29 ← ⟨x: A28, y: A28⟩
+type A30 ← ⟨x: A29, y: A29⟩
+f(x: A30) → String ← toJson(x)
+-- good
+
+== a type that has itself inside with larger and larger parameters ends too
+type T a ← E | N(a, T (a, a))
+f(x: T I64) → String ← toJson(x)
+g(x: T (I64 → I64)) → String ← toJson(x)
+-- 3:32: toJson does not work for T (I64 → I64): a function has no JSON

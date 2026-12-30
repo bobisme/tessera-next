@@ -1,20 +1,20 @@
 # Names of values, and calls: which function is meant, its arguments, constants. What a name says without any types stands in scope.tes.
 
-use self.arguments (Argument, apply, asValue, construct, fill, fits)
+use self.arguments (Argument, Opened, apply, asValue, construct, fill, fits, goOn, hinted, openedValue)
 use self.cases (findCase)
 use self.cover (checkCover)
 use self.fit (inside, isMet, needInside)
-use self.functions (choose, member, moduleFunction, noReturn, noSuchFunction)
+use self.functions (choose, jsonType, member, moduleFunction, noReturn, noSuchFunction)
 use self.impossible (checkImpossible)
 use self.lexer (Mistake, Place)
 use self.names (resolve, resolveIn, variables)
 use self.own_first (ownOrLibrary)
 use self.scope (
-  Checked, Later, Local, Locals, Scope, Source, State, bound, elsewhere, hasOwner, imported, inFile, inLibraryToo, isFunctionLocal,
-  isJson, isModule, isUpperName, libraryFunction, needPub, noState, notBuilt, ofLibrary, ownFunction, typesWith, usedFile)
+  Checked, Later, Local, Locals, Scope, Signature, Source, State, bound, elsewhere, hasOwner, imported, inFile, inLibraryToo, isFunctionLocal,
+  isModule, isUpperName, libraryFunction, needPub, noState, ofLibrary, ownFunction, typesWith, usedFile)
 use self.syntax
 use self.typed
-use self.types (Type, isDefault, plain, splitFile)
+use self.types (Type, isDefault, plain, result, splitFile, string)
 use self.unused (unused)
 
 # ---------------------------------------------------------------- constants
@@ -70,8 +70,11 @@ example(ty: Type) → Type ← match ty
 pub allMet(scope: Scope, state: State) → Result Unit Mistake ←
   for one in state.later
     match one
-      Meets(⟨at, group, ty: _, why: _⟩) if isJson(group) → Err(notBuilt(at, "the JSON of a type"))?
       Meets(demand) → isMet(demand, scope, state.store)?
+      IsWhole(at, ty, name) →
+        guard ¬isOpen(final(state.store, ty)) else
+          Err(⟨at, message: f"the type {show(state.store, ty)} is not known here as a whole; write it in brackets, as in (Pair I64).{name}(text)"⟩)
+        ()
       Covers(at, ty, patterns) → checkCover(scope.world, state.store, at, ty, patterns)?
       MayBeImpossible(ty, arms) → checkImpossible(scope.world, state.store, ty, arms)?
   Ok(())
@@ -144,11 +147,19 @@ caseFunction(at: Place, name: String, count: I64) → syntax.Expr ←
 
 ## Array.length in map(rows, Array.length).
 pub memberValue(scope: Scope, state: State, at: Place, want: Type, owner: syntax.Type, name: String) → Checked ←
-  f ← member(scope, at, owner, name)?
-  guard f.id = piId else asValue(scope, state, at, want, f)
-  # A number that is worked out anew each time.
-  function: typed.Expr ← ⟨shape: typed.ExprShape.Global(f.id, []), ty: Type.Fun([], f.result), at⟩
-  fits(scope, state, at, want, ⟨shape: typed.ExprShape.Call(function, []), ty: f.result, at⟩)
+  (json, state) ← jsonType(scope, state, at, owner, name)?
+  match json
+    Some(ty) → openedValue(scope, state, at, want, ofJson(scope, name), openedJson(ty))
+    None →
+      f ← member(scope, at, owner, name)?
+      guard f.id = piId else asValue(scope, state, at, want, f)
+      # A number that is worked out anew each time.
+      function: typed.Expr ← ⟨shape: typed.ExprShape.Global(f.id, []), ty: Type.Fun([], f.result), at⟩
+      fits(scope, state, at, want, ⟨shape: typed.ExprShape.Call(function, []), ty: f.result, at⟩)
+
+## Ticket.fromJson is Json.fromJson of the library with this type in it.
+ofJson(scope: Scope, name: String) → Signature ← must(scope.world.library.functions[f"Json.{name}"])
+openedJson(ty: Type) → Opened ← ⟨types: [ty], params: [string], result: result(ty, Type.Con("JsonError", []))⟩
 
 # ---------------------------------------------------------------- calls
 
@@ -175,9 +186,15 @@ pub call(scope: Scope, state: State, at: Place, want: Type, f: syntax.Expr, argu
       if isSome(constant) then callValue(scope, state, at, want, f, given)
       else apply(scope, state, at, want, moduleFunction(scope, f.at, m, name)?, given)
     Member(owner, own) →
-      meant ← member(scope, at, owner, own)?
-      guard meant.id ≠ piId else Err(⟨at, message: "F64.pi is a number, not a function; write it without ()"⟩)
-      apply(scope, state, at, want, meant, given)
+      (json, state) ← jsonType(scope, state, f.at, owner, own)?
+      match json
+        Some(ty) →
+          (begun, state) ← hinted(state, want, openedJson(ty))
+          goOn(scope, state, at, want, ofJson(scope, own), begun, given)
+        None →
+          meant ← member(scope, at, owner, own)?
+          guard meant.id ≠ piId else Err(⟨at, message: "F64.pi is a number, not a function; write it without ()"⟩)
+          apply(scope, state, at, want, meant, given)
     Value(name) if ¬isFunctionLocal(scope, state.store, name) → match imported(world, "function", name)
       Some(full) → apply(scope, state, at, want, must(libraryFunction(world, full)), given)
       None →

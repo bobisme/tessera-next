@@ -1,0 +1,4 @@
+== a call inside of the library that surely breaks a promise
+lib/prelude.tes
+--     named ← Json.writeText(name, push(out, if i = 0 then "{" else ","))
+++     named ← Json.writeText(name, push(Array.take(out, -1), if i = 0 then "{" else ","))

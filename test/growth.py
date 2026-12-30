@@ -165,6 +165,27 @@ pub g{u}(s: String) → Result Unit IOError
     return text
 
 
+def json(f, last):
+    """Records with the one before them in two fields, written and read, one with a toJson of its own, and cases with words."""
+    text = f"use self.file{f - 1}\n" if f else ""
+    for u in range(UNITS):
+        inside = f"a: R{f}x{u - 1}, b: Array R{f}x{u - 1}" if u else "a: I64, b: Array String"
+        text += f"""
+pub type R{f}x{u} ← ⟨{inside}, s: Option S{f}x{u}⟩
+pub type S{f}x{u} ← Open as "open" | OnHold as "on-hold" | Closed
+pub w{u}(x: R{f}x{u}) → String ← toJson([(x, {u})])
+pub r{u}(text: String) → Result (Array R{f}x{u}) JsonError ← (Array R{f}x{u}).fromJson(text)
+pub p{u}(text: String) → Bool ← S{f}x{u}.parse(text) = Ok(S{f}x{u}.Closed)
+"""
+    text += f"""
+pub type Own{f} ← Own{f}(I64)
+  toJson(Own{f}(n): Own{f}) → String ← if n > 0 then f"{{n}}" else toJson(n)
+  fromJson(text: String) → Result Own{f} JsonError ← map(I64.fromJson(text), Own{f})
+pub both(x: Own{f}) → String ← toJson([x])
+"""
+    return text + (f"other(text: String) → Bool ← isOk(file{f - 1}.r1(text)) ∧ isOk(file{f - 1}.Own{f - 1}.fromJson(text))\n" if f else "")
+
+
 def constants(f, last):
     """Each reads one of the file before it."""
     text = f"use self.file{f - 1}\npub c ← file{f - 1}.c + 1\n" if f else "pub c ← 1\n"
@@ -185,6 +206,7 @@ SHAPES = {
     "promises": (promises, 5),
     "properties": (properties, 5),
     "effects": (effects, 5),
+    "JSON and words": (json, 5),
 }
 
 
