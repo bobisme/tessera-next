@@ -503,3 +503,4 @@
 1798619398195644	tessera-6rf/sub-jwd	itc:AQ		item.create	bn-ri4l	{"kind":"task","title":"A small form of its own for the prover: numbers for values with a list of pure operations, branches and exits, no wildcard in the translation"}	blake3:OyV9tsu6Pe4FQxKjmVawIr5pVJgrLhQuinrOzoMiITg
 1798619946371239	tessera-6rf	itc:AQ		item.move	bn-3g1x	{"state":"done"}	blake3:8oAjNwdrJ-cLzz--TV3wO69XxMb6r7po0qtE27vlThU
 1798619957140293	tessera-6rf	itc:AQ		item.create	bn-3m5r	{"description":"From attack96, point 7. Also: the path of the loader, /lib64/ld-linux-x86-64.so.2, is fixed now, so NixOS and ARM need a change; several builds to the same target at once fail, on main before too.","kind":"task","title":"Nothing notices if tessera-libc.so drops out of the key of a build or of the version check"}	blake3:wNhKe-oEDYQFO-C-AWP5nAYj05K7PX5NpgLhWLPGE9A
+1798620313247312	tessera-6rf	itc:AQ		item.move	bn-3fig	{"state":"done"}	blake3:smxJQcKnR3pa8OLBuBhsOnoZakVsCaLw7CVUJgJ107g
