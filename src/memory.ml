@@ -52,7 +52,7 @@ let is_static = function Str _ | Message _ | Plain _ | Closure (_, [], _) -> tru
 let takes t e =
   let es, _ = operands e in
   match e with
-  | Call (f, _) -> Array.to_list (Hashtbl.find t.modes f)
+  | Call (f, _, _) -> Array.to_list (Hashtbl.find t.modes f)
   | Runtime (f, _, _) ->
       let modes, _ = runtime f in
       List.mapi (fun i _ -> match List.nth_opt modes i with Some mode -> mode | None -> false) es
@@ -62,9 +62,9 @@ let takes t e =
 (* Which arguments may be an array that is written to, or hold one. An unknown function may do so with all. *)
 let writes_to t e =
   match e with
-  | Call (f, _) -> Array.to_list (Hashtbl.find t.writes f)
+  | Call (f, _, _) -> Array.to_list (Hashtbl.find t.writes f)
   | Runtime (f, es, _) -> ( match runtime f with true :: _, _ -> List.mapi (fun i _ -> i = 0) es | _ -> List.map (fun _ -> false) es)
-  | Apply (_, es, _) -> false :: List.map (fun _ -> true) es
+  | Apply (_, es, _, _) -> false :: List.map (fun _ -> true) es
   | _ -> List.map (fun _ -> false) (fst (operands e))
 
 let rec norm t names e =
@@ -292,7 +292,7 @@ let early t e =
         let whole a b = match e with Let (v, _, _) -> Let (v, a, b) | Many (vs, _, _) -> Many (vs, a, b) | _ -> assert false in
         let a, in_a = go a in
         let b, in_b = go b in
-        let given = match a with Call (_, es) | Apply (_, es, _) -> List.sort_uniq compare es | _ -> [] in
+        let given = match a with Call (_, es, _) | Apply (_, es, _, _) -> List.sort_uniq compare es | _ -> [] in
         let in_front e = function
           | Var y when M.mem y in_b && only_numbers y b ->
               let read e (i, layout) =
@@ -346,10 +346,10 @@ let rec find_kinds t e =
   | Block (_, a, b) -> (
       let a = find_kinds t a and b = find_kinds t b in
       match a with None -> b | Some _ -> a)
-  | Call (f, _) -> Some (List.hd (Hashtbl.find t.results f))
+  | Call (f, _, _) -> Some (List.hd (Hashtbl.find t.results f))
   | Runtime ("stop", _, _) -> None
   | Runtime (f, _, _) -> Some (snd (runtime f))
-  | Apply (_, _, k) | Item (_, _, k) -> Some k
+  | Apply (_, _, k, _) | Item (_, _, k) -> Some k
   | Part (_, i, layout) -> Some (if is_ref layout i then Ref else Raw)
   | Return a | Once (_, a, _) ->
       ignore (find_kinds t a);
@@ -492,7 +492,7 @@ let infer t functions =
   let callers = Hashtbl.create 64 and calls = Hashtbl.create 64 in
   let caller = ref "" in
   let rec find = function
-    | Call (f, es) ->
+    | Call (f, es, _) ->
         if not (List.mem !caller (Hashtbl.find_all callers f)) then (
           Hashtbl.add callers f !caller;
           Hashtbl.add calls !caller f);
@@ -558,7 +558,7 @@ let infer t functions =
       match node.d with
       | NLet (_, _, b) | NMany (_, _, b) | NSure (_, b) | NReturn b -> last b
       | NIf (_, a, b) | NBlock (_, a, b) -> last a; last b
-      | Act (Call (g, es)) ->
+      | Act (Call (g, es, _)) ->
           let modes = Hashtbl.find t.modes g in
           List.iteri
             (fun i e -> match e with Var v when is_reference t v && (not modes.(i)) && not (stays v) -> Hashtbl.replace again g (); take g i | _ -> ())
@@ -866,7 +866,7 @@ and action t env after uses e =
         v
       in
       match e with
-      | Call (f, _) when List.compare_length_with (Hashtbl.find t.results f) 1 <> 0 ->
+      | Call (f, _, _) when List.compare_length_with (Hashtbl.find t.results f) 1 <> 0 ->
           let vs = List.map named (Hashtbl.find t.results f) in
           Many (vs, e, drops behind (Words (List.map (fun v -> Var v) vs)))
       | _ ->
@@ -910,7 +910,8 @@ and behind_value t env after vs first rest =
   let vs = S.of_list (List.filter (is_reference t) vs) in
   (value, go t (owns { env with own; memory = others } vs) after ~ask:vs rest)
 
-let program functions fresh =
+(* Gives also which parameters each function takes over. `keep`: functions that stay even if nobody calls them. *)
+let placed ?keep functions fresh =
   let t =
     {
       kinds = Table.create 1024;
@@ -927,7 +928,7 @@ let program functions fresh =
       fresh;
     }
   in
-  let functions = Cases.program fresh (norm t M.empty) (List.map (fun f -> { f with body = not_made t (norm t M.empty f.body) }) functions) in
+  let functions = Cases.program ?keep fresh (norm t M.empty) (List.map (fun f -> { f with body = not_made t (norm t M.empty f.body) }) functions) in
   let known functions =
     List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
     List.iter (fun f -> List.iter (fun (v, kind) -> Table.replace t.kinds v kind) f.params; ignore (find_kinds t f.body)) functions
@@ -957,4 +958,8 @@ let program functions fresh =
     { f with body = go t (owns env own) [] ~ask:own body }
   in
   let functions = List.map one functions in
-  (functions, t.kinds)
+  (functions, t.kinds, t.modes)
+
+let program functions fresh =
+  let functions, kinds, _ = placed functions fresh in
+  (functions, kinds)

@@ -343,10 +343,13 @@ pub unsafe extern "C" fn tes_Array_repeat(count: Word, item: Word, references: W
 /// The items behind an array that somebody takes over, in memory of their own with this room, all of them counted.
 unsafe fn copy(array: *mut Word, size: usize) -> *mut Word {
     unsafe {
-        COPIES += 1;
-        #[cfg(feature = "count")]
-        count::copied();
         let old = items(array);
+        // The first item of an array without items copies nothing.
+        if !old.is_empty() {
+            COPIES += 1;
+            #[cfg(feature = "count")]
+            count::copied();
+        }
         let references = about(*array.add(2) as *const Word);
         let new = room(size, old.len(), references);
         ptr::copy_nonoverlapping(old.as_ptr(), new.add(2), old.len());
@@ -456,6 +459,8 @@ unsafe fn push_slowly(array: *mut Word, item: Word) -> *mut Word {
 pub unsafe extern "C" fn tes_Array_append(array: *mut Word, more: *const Word) -> *mut Word {
     unsafe {
         let count = *more as usize;
+        #[cfg(feature = "count")]
+        count::appended();
         if count == 0 {
             return array;
         }

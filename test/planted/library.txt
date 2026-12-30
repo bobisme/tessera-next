@@ -196,3 +196,11 @@ src/proven.ml
 src/proven.ml
 -- if (not is_place) || (verdict <> Proven && is_wrong ()) then
 ++ if (not is_place) || (verdict <> Proven && is_wrong () && false) then
+
+== a function of the library is added without an answer
+lib/prelude.tes
+-- pub Array.reverse(xs: Array a) → Array a ←
+++ pub Array.backwards(xs: Array a) → Array a ← Array.reverseFrom(xs, length(xs), Array.withRoom(length(xs)))
+++ # backwards([1, 2]) ⇒ [2, 1]
+++
+++ pub Array.reverse(xs: Array a) → Array a ←

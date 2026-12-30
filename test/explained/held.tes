@@ -1,0 +1,7 @@
+# What a function gives that was handed in may be what it got: then `x` has two holders when it is written.
+both(f: Array I64 → Array I64, n: I64) → (Array I64, Array I64) ←
+  x ← [n, 2]
+  y ← f(x)
+  (must(set(x, 0, 1)), y)
+
+main(input: String) → String ← f"{both(x ↦ x, length(input))} {both(x ↦ [..x, 1], 2)}"

@@ -54,7 +54,7 @@ main(input: String) → String ← match go(10, [])
 -- line 1 Result: new 10, of bytes 24, returned 10, saved 10
 -- line 1 tuple: new 10, of bytes 24, kept 10
 -- line 3 Result: new 1, of bytes 24, returned 1, saved 1, drop 1
--- line 5 items: new 3, copied 1, moved 2
+-- line 5 items: new 3, moved 2
 -- line 6 array: new 1
 
 == a record that is handed on, in the memory of the one before
@@ -73,7 +73,7 @@ go(n: I64, all: Array Pair) → Array Pair ←
 swap(a: I64, b: I64) → (I64, I64) ← if a > 50 then swap(b, 1) else (b, a)
 main(input: String) → String ← f"{length(go(10, []))}"
 -- line 5 Pair: in place 10, saved -10, kept 10
--- line 5 items: new 3, copied 1, moved 2
+-- line 5 items: new 3, moved 2
 -- line 6 tuple: new 10, of bytes 24, returned 10, saved 10
 -- line 7 array: new 1
 
@@ -211,7 +211,7 @@ main(input: String) → String ← match go(10, [])
   Ok(all) → f"{length(all)}"
   Err(why) → why
 -- line 1 tuple: new 10, of bytes 24, kept 10
--- line 5 items: new 3, copied 1, moved 2
+-- line 5 items: new 3, moved 2
 -- line 6 array: new 1
 
 == in words: the state of a fold

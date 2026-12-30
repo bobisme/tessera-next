@@ -1,0 +1,134 @@
+== who else holds something is not told that somebody new does
+src/explain.ml
+-- let give st t shape = tie { st with vars = M.add t (variable (limited shape) Owned) st.vars } t
+++ let give st t shape = { st with vars = M.add t (variable (limited shape) Owned) st.vars }
+
+== one more hold of a value is none
+src/explain.ml
+--   let st = { st with vars = M.add t (variable { own with i = also own.i [ (At (root, path), true) ] } Owned) st.vars } in
+++   let st = { st with vars = M.add t (variable own Owned) st.vars } in
+
+== a record that others hold holds nothing
+src/explain.ml
+--     let st = { st with vars = M.add own (variable { part with i = also part.i (lift others [ i ]) } Owned) st.vars } in
+++     let st = { st with vars = M.add own (variable part Owned) st.vars } in
+
+== what is written behind an array surely shares its room
+src/explain.ml
+--     | Some target -> change_all st [ target ] (fun _ -> map_holders (fun _ -> List.map (fun (one, sure) -> (one, sure && one <> At (target, [])))))
+++     | Some _ -> st
+
+== constants belong to whoever asks for them
+src/explain.ml
+--       let held shape = { (everywhere [ (Program, true) ] shape) with
+++       let held shape = { shape with
+
+== nobody holds the result of a function that is handed in
+src/explain.ml
+--   let every shape =
+++   let every _ = [] and _ = fun shape ->
+
+== what a function gives is not told of the arguments in it
+src/explain.ml
+--               (function At (v, _), _ when index v <> None -> None | (_, surely) as one when is_holder one -> Some (fst one, surely && sure) | _ -> None)
+++               (fun _ -> if sure then None else None)
+
+== whoever waits for a result is not told of a new one
+src/explain.ml
+--         Hashtbl.iter (fun _ node -> wait t node) env.node.users))
+++         ()))
+
+== a slice never copies
+src/explain.ml
+--       copies (Held_or few) [];
+++       copies Held [];
+
+== the room in front of a slice does not count
+src/explain.ml
+--         else if List.exists is_cut h then
+++         else if false && List.exists is_cut h then
+
+== only a caller could hold it, so nobody does
+src/explain.ml
+--       else if callers <> [] then only Caller
+++       else if false && callers <> [] then only Caller
+
+== all copies of an item are the same array, but nobody hears of it
+src/explain.ml
+-- { one with i = also one.i [ (At (target, [ items ]), false) ] }
+++ one
+
+== one of two ways decides who holds it
+src/explain.ml
+--       join_ways (way b) (way c)))
+++       match way b with None -> way c | st -> ignore (way c); st))
+
+== somebody who perhaps holds it surely does
+src/explain.ml
+--     | Held -> if surely <> [] then Some (Always, surely) else by_holders ""
+++     | Held -> if others <> [] then Some (Always, surely) else by_holders ""
+
+== nobody counts how often a place runs
+backend/runtime/src/count.rs
+--         (*SITES.add(SITE)).runs += 1;
+++         (*SITES.add(SITE)).runs += 0;
+
+== what stands behind .. is written without a row
+src/explain.ml
+--             note t env st Again name Whatever ~why mark [];
+++             if false then note t env st Again name Whatever ~why mark [];
+
+== the runtime does not count what stands behind ..
+backend/runtime/src/count.rs
+--     unsafe { (*SITES.add(SITE)).appended += 1 }
+++     unsafe { (*SITES.add(SITE)).appended += 0 }
+
+== the first item of an array counts as a copy
+backend/runtime/src/lib.rs
+--         if !old.is_empty() {
+++         if old.len() < usize::MAX {
+
+== a real copy passes for a first item
+src/explain.ml
+--         if surely <> [] then Some (Length_of,
+++         if surely <> [] then Some (No_items,
+
+== reverse and sort write nothing again
+src/explain.ml
+--             if is_library mark.pos && is_item t (List.nth es 1) then
+++             if false && is_item t (List.nth es 1) then
+
+== the name of the library comes first
+src/lower.ml
+-- | Some old -> old.from_library && not env.library in
+++ | Some _ -> false in
+
+== names of the library count as those of the program
+src/lower.ml
+--   if better then C.Table.replace told.names v { name; ty = Type ty; from_library = env.library }
+++   if better then C.Table.replace told.names v { name; ty = Type ty; from_library = false }
+
+== the parts of a state have no names
+src/lower.ml
+--       List.iteri name parts);
+++       if false then List.iteri name parts);
+
+== what it cannot tell is shown row by row
+src/explain.ml
+-- if all || List.length unknown <= most_unknown then
+++ if all || List.length unknown <= most_unknown + 1000 then
+
+== map is not found in the library
+src/explain.ml
+--       if in_library <> [] then
+++       if false && in_library <> [] then
+
+== what keys and Set.union hand out is not written again
+src/explain.ml
+--       if Table.mem t.from_array v then List.iter
+++       if false && Table.mem t.from_array v then List.iter
+
+== map and others have an answer that explain does not give
+test/library_answers.ml
+--     ( "new",
+++     ( "all",

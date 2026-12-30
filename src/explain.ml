@@ -1,0 +1,1249 @@
+(* tessera explain memory FILE FUNCTION: which arrays are copied and what new memory is taken, in which line and why. See notes/explain.md.
+
+   It reads the finished code (Core, behind Memory), in which each holder of an object is counted, and follows who holds what. Nothing here changes what is
+   built. The rule: it never says that nothing is copied or made where a run would count one (test/explained.ml looks after that). What it cannot tell
+   it calls unknown.
+
+   A *description* says of a value, and of everything in it, who else holds it: other variables here, the caller, a constant, … A variable that is
+   nowhere else has an empty one, and then it is written in place. If an object is in two places, each describes the other one, directly or over a third; so when
+   one of them goes, its description takes its place in the others.
+
+   Each function is looked at once for each way in which it gets its arguments: which of them, and of their parts, somebody else holds. *)
+
+open Core
+module M = Map.Make (Int)
+module S = Set.Make (Int)
+
+(* ---- descriptions ---- *)
+
+(* The way from a value to something in it: which word, or `items`. At most `deep` long, and then it means there or below. *)
+type path = int list
+
+let items = -1
+let somewhere = -2
+let deep = 4
+let short path = List.filteri (fun i _ -> i < deep) path
+let is_exact path = List.length path < deep && not (List.mem somewhere path)
+let one_of_many path = List.mem items path || not (is_exact path)
+
+type holder =
+  | At of int * path (* it is also in this variable, there *)
+  | Outer of int * path (* whoever else holds argument i at this place, seen from inside of the function *)
+  | Under of int * path (* the same, of anything below that *)
+  | Program (* it is a constant or stands in the program *)
+  | Empty (* no holder: an array without items has no memory of its own *)
+  | Cut (* no holder: something in front of these items was left out, so an array cannot simply grow *)
+  | Outer_cut of int * path
+  | Under_cut of int * path
+  | Handed of int * path (* a function that was handed in gave it *)
+  | Unclear of string
+  (* Only in what is written down for the answer: *)
+  | Keeps of int (* argument i holds it: who that is, the caller knows *)
+  | Said of string
+
+(* Sorted. true: surely, false: perhaps. *)
+type holders = (holder * bool) list
+
+type code = Function of string | Handed_in of int * path | Any
+
+(* `text`: surely a text. It is never written to and has no parts, so nobody asks who holds it, and `h` is empty. *)
+type info = { h : holders; code : code list (* if it is a function: which *); text : bool }
+
+(* `below`: what is so of everything that is not among the parts. If that is nothing, there is nothing else in it. *)
+type shape = { i : info; parts : (int * shape) list; below : info }
+
+let nothing = { h = []; code = []; text = false }
+let leaf = { i = nothing; parts = []; below = nothing }
+let a_text = { leaf with i = { nothing with text = true } }
+let of_holders h = { leaf with i = { nothing with h } }
+
+let rec merge both one a b =
+  match (a, b) with
+  | [], rest | rest, [] -> List.filter_map (fun (k, v) -> Option.map (fun v -> (k, v)) (one v)) rest
+  | (k, v) :: a', (l, w) :: b' ->
+      let c = compare k l in
+      if c = 0 then (k, both v w) :: merge both one a' b'
+      else
+        let k, v, a, b = if c < 0 then (k, v, a', b) else (l, w, a, b') in
+        (match one v with Some v -> (k, v) :: merge both one a b | None -> merge both one a b)
+
+(* All of these hold it; and: on one way these do, on the other way those. *)
+let add_h : holders -> holders -> holders = fun a b -> if a = [] then b else if b = [] then a else merge ( || ) Option.some a b
+let join_h : holders -> holders -> holders = fun a b -> if a = b then a else merge ( && ) (fun _ -> Some false) a b
+let holders_of list =
+  let rec once = function (a, s) :: (b, t) :: rest when a = b -> once ((a, s || t) :: rest) | one :: rest -> one :: once rest | [] -> [] in
+  match list with [] | [ _ ] -> list | _ -> once (List.sort compare list)
+let perhaps h = List.map (fun (holder, _) -> (holder, false)) h
+let change f h = holders_of (List.concat_map f h)
+let join_code a b = if a = b then a else List.sort_uniq compare (a @ b)
+let join_info a b = if a == b then a else if a.text && not b.text then { b with h = perhaps b.h } else if b.text && not a.text then { a with h = perhaps a.h } else { h = join_h a.h b.h; code = join_code a.code b.code; text = a.text }
+
+let refined k info =
+  let one = function
+    | Under (i, path), sure -> let path = path @ [ k ] in ((if is_exact path then Outer (i, path) else Under (i, short path)), sure)
+    | Under_cut (i, path), sure -> let path = path @ [ k ] in ((if is_exact path then Outer_cut (i, path) else Under_cut (i, short path)), sure)
+    | other -> other
+  and below = function
+    | Under (i, path), sure -> (Under (i, short (path @ [ k ])), sure)
+    | Under_cut (i, path), sure -> (Under_cut (i, short (path @ [ k ])), sure)
+    | other -> other
+  in
+  { i = { info with h = holders_of (List.map one info.h) }; parts = []; below = { info with h = holders_of (List.map below info.h) } }
+
+(* Two trees that share many parts would list all paths into the other one at each place. More than a few become: somewhere in it. *)
+let most_paths = 3
+
+let most_holders = 10
+let too_many = Unclear "too many values share it to tell"
+
+let few h =
+  if List.compare_length_with h 1 <= 0 then h
+  (* Whoever they are, from here on it counts as held. *)
+  else if List.compare_length_with h most_holders > 0 || List.mem_assoc too_many h then [ (too_many, false) ]
+  else
+    let below = function
+      | At (v, _ :: _) -> Some (At (v, [ somewhere ]))
+      | Outer (i, _ :: _) | Under (i, _) -> Some (Under (i, []))
+      | Outer_cut (i, _ :: _) | Under_cut (i, _) -> Some (Under_cut (i, []))
+      | _ -> None
+    in
+    (* Those of one group stand side by side, or in two rows. What stands for all of them takes in the others, so that it stays that way. *)
+    let count one = List.fold_left (fun n (other, _) -> if other = one then most_paths + 1 else if below other = Some one then n + 1 else n) 0 h in
+    let groups = List.sort_uniq compare (List.filter_map (fun (holder, _) -> below holder) h) in
+    let crowded = if List.compare_lengths groups h = 0 then [] else List.filter (fun one -> count one > most_paths) groups in
+    if crowded = [] then h else holders_of (List.map (fun (holder, sure) -> match below holder with Some one when List.mem one crowded -> (one, false) | _ -> (holder, sure)) h)
+
+(* These hold it too. *)
+let also info more = if info.text || more = [] then info else { info with h = few (add_h info.h more) }
+
+let part_of shape k = match List.assoc_opt k shape.parts with Some part -> part | None -> if shape.below = nothing then leaf else refined k shape.below
+let has_part shape k = List.mem_assoc k shape.parts || shape.below <> nothing
+
+let rec join a b =
+  if a == b || a = b then a
+  else
+    let keys = List.sort_uniq compare (List.map fst a.parts @ List.map fst b.parts) in
+    let one k =
+      (* A case without this word says nothing about it. *)
+      (k, if not (has_part a k) then part_of b k else if not (has_part b k) then part_of a k else join (part_of a k) (part_of b k))
+    in
+    { i = join_info a.i b.i; parts = List.map one keys; below = join_info a.below b.below }
+
+let rec all_below shape =
+  let weak info = { info with h = perhaps info.h } in
+  List.fold_left (fun found (_, part) -> join_info found (join_info (weak part.i) (all_below part))) (weak shape.below) shape.parts
+
+let rec at_most depth shape =
+  let i = { shape.i with h = few shape.i.h } and below = { shape.below with h = few shape.below.h } in
+  if shape.parts = [] then { shape with i; below }
+  else
+    match List.filter (function Unclear _, _ -> true | _ -> false) i.h with
+    (* Whatever is in it stays held too, so nobody has to tell its parts apart. *)
+    | _ :: _ as unclear -> { i; parts = []; below = { h = unclear; code = (all_below shape).code; text = false } }
+    | [] when depth = 0 -> { i; parts = []; below = (let all = all_below shape in { all with h = few all.h }) }
+    | [] ->
+        let part (k, part) =
+          let part = at_most (depth - 1) part in
+          (* Said by `below` already. *)
+          if below <> nothing && part = refined k below then None else Some (k, part)
+        in
+        { i; parts = List.filter_map part shape.parts; below }
+
+let limited = at_most deep
+
+let rec inside shape = function
+  | [] -> shape
+  | k :: _ when k = somewhere -> let all = all_below shape in { i = all; parts = []; below = all }
+  | k :: rest -> inside (part_of shape k) rest
+
+(* Whoever holds an object holds what is in it. *)
+let lift h path =
+  if path = [] then h
+  else
+    change
+      (function
+        | At (v, p), sure -> [ (At (v, short (p @ path)), sure) ]
+        | Outer (i, p), sure -> [ (Outer (i, short (p @ path)), sure) ]
+        | Under (i, p), sure -> [ (Under (i, short (p @ path)), sure) ]
+        | (Empty | Cut | Outer_cut _ | Under_cut _), _ -> []
+        | other -> [ other ])
+      h
+
+(* Who else holds what is there, also over something around it. *)
+let holders_at shape path =
+  let rec go shape rest =
+    match rest with
+    | [] -> if is_exact path then shape.i.h else perhaps (add_h shape.i.h (all_below shape).h)
+    | k :: _ when k = somewhere -> add_h (perhaps (lift shape.i.h rest)) (all_below shape).h
+    | k :: below -> add_h (lift shape.i.h rest) (go (part_of shape k) below)
+  in
+  go shape path
+
+(* [f] gets where something is, and who holds it. *)
+let map_holders f shape =
+  (* What stays the same stays the very same value, so that nobody has to look at it again. *)
+  let rec go at shape =
+    let info at info =
+      if info.h = [] then info else let h = f at info.h in if h == info.h || h = info.h then info else { info with h = few h }
+    in
+    let one ((k, part) as old) = let now = go (at @ [ k ]) part in if now == part then old else (k, now) in
+    let i = info at shape.i and parts = List.map one shape.parts and below = info (at @ [ somewhere ]) shape.below in
+    if i == shape.i && below == shape.below && List.for_all2 ( == ) parts shape.parts then shape else { i; parts; below }
+  in
+  go [] shape
+
+let fold_holders f shape start =
+  let rec go at shape found =
+    let found = if shape.i.h = [] then found else f at shape.i.h found in
+    let found = List.fold_left (fun found (k, part) -> go (at @ [ k ]) part found) found shape.parts in
+    if shape.below.h = [] then found else f (at @ [ somewhere ]) shape.below.h found
+  in
+  go [] shape start
+
+let rec everywhere more shape =
+  { i = also shape.i more; parts = List.map (fun (k, part) -> (k, everywhere more part)) shape.parts; below = (if shape.below = nothing then nothing else also shape.below more) }
+
+let add_at shape path more =
+  let rec go shape = function
+    | [] when is_exact path -> { shape with i = also shape.i more }
+    | [] -> everywhere (perhaps more) shape
+    | k :: _ when k = somewhere -> { (everywhere (perhaps more) shape) with i = shape.i }
+    | k :: rest ->
+        let part = go (part_of shape k) rest in
+        { shape with parts = List.merge (fun (a, _) (b, _) -> compare a b) [ (k, part) ] (List.remove_assoc k shape.parts) }
+  in
+  go shape path
+
+let is_holder = function (Empty | Cut | Outer_cut _ | Under_cut _), _ -> false | _ -> true
+let is_cut = function (Cut | Outer_cut _ | Under_cut _), _ -> true | _ -> false
+
+(* ---- the variables at one place of a function ---- *)
+
+type kind = Owned | Lent | Static
+
+(* `more`: so many Dup were there that nobody has taken yet. *)
+type variable = { shape : shape; about : S.t (* the variables that it names *); kind : kind; more : int }
+
+let about shape = fold_holders (fun _ h found -> List.fold_left (fun found -> function At (v, _), _ -> S.add v found | _ -> found) found h) shape S.empty
+let variable ?(more = 0) shape kind = { shape; about = about shape; kind; more }
+let with_ own shape = if shape == own.shape then own else { own with shape; about = about shape }
+type part = { root : int; path : path; again : int (* as `more` *) }
+
+(* `memory`: for the memory of an object that was taken apart, who else held it: then there is none. *)
+type state = { vars : variable M.t; read : part M.t; memory : holders M.t }
+
+let shape_of st v = match M.find_opt v st.vars with Some own -> own.shape | None -> failwith (Printf.sprintf "explain: v%d is not known here" v)
+let with_shape st v shape = { st with vars = M.add v (with_ (M.find v st.vars) shape) st.vars }
+let place_of st v = match M.find_opt v st.read with Some part -> (part.root, part.path) | None -> (v, [])
+
+(* Those that name one of these variables. *)
+let change_all st those f =
+  let is_one = match those with [ v ] -> S.mem v | _ -> S.exists (fun v -> List.mem v those) in
+  { st with vars = M.mapi (fun v own -> if is_one own.about then with_ own (f v own.shape) else own) st.vars }
+
+(* These variables are now something in others: v is what stands at `path` in t. *)
+let rename st moves =
+  let one = function
+    | (At (v, path), sure) as holder -> (
+        match List.assoc_opt v moves with
+        | Some (t, front) -> let path = short (front @ path) in (At (t, path), sure && not (one_of_many path))
+        | None -> holder)
+    | other -> other
+  in
+  let st = change_all st (List.map fst moves) (fun _ shape -> map_holders (fun _ h -> holders_of (List.map one h)) shape) in
+  { st with read = M.map (fun part -> match List.assoc_opt part.root moves with Some (t, front) -> { part with root = t; path = short (front @ part.path) } | None -> part) st.read }
+
+(* This variable holds nothing any more. What was in it is held by those that its description names. *)
+let forget st v =
+  let gone = shape_of st v in
+  let st = { st with vars = M.remove v st.vars } in
+  let instead own at = function
+    | At (w, path), sure when w = v ->
+        List.filter_map
+          (function
+            | At (w, _), _ when w = v -> None
+            | At (w, path), _ when w = own && path = at && is_exact at -> None
+            | holder, surely when is_holder (holder, surely) -> Some (holder, surely && sure)
+            | _ -> None)
+          (holders_at gone path)
+    | other -> [ other ]
+  in
+  change_all st [ v ] (fun own shape -> map_holders (fun at -> change (instead own at)) shape)
+
+(* What `t` shares with others, these share with `t`. *)
+let tie st t =
+  fold_holders
+    (fun at h st ->
+      List.fold_left
+        (fun st holder ->
+          match holder with
+          | At (v, path), sure when v <> t && M.mem v st.vars -> with_shape st v (add_at (shape_of st v) path [ (At (t, short at), sure && not (one_of_many at || one_of_many path)) ])
+          | _ -> st)
+        st h)
+    (shape_of st t) st
+
+let give st t shape = tie { st with vars = M.add t (variable (limited shape) Owned) st.vars } t
+
+(* One more holder of what stands at this place. *)
+let shared st root path t =
+  let own = inside (shape_of st root) path in
+  let st = { st with vars = M.add t (variable { own with i = also own.i [ (At (root, path), true) ] } Owned) st.vars } in
+  tie st t
+
+(* `t` gets what the variable holds, or one more hold of it. *)
+let hand_on st v t =
+  match M.find_opt v st.vars with
+  | Some ({ kind = Static; shape; more; _ } as own) -> give { st with vars = M.add v { own with more = max 0 (more - 1) } st.vars } t shape
+  | Some ({ kind; more; _ } as own) when kind = Lent || more > 0 -> shared { st with vars = M.add v { own with more = max 0 (more - 1) } st.vars } v [] t
+  | Some own -> rename { st with vars = M.add t own (M.remove v st.vars) } [ (v, (t, [])) ]
+  | None -> (
+      match M.find_opt v st.read with
+      | Some part -> shared { st with read = M.add v { part with again = max 0 (part.again - 1) } st.read } part.root part.path t
+      | None -> failwith (Printf.sprintf "explain: v%d is not known here" v))
+
+(* A part of something that goes. If somebody holds it on its own, it is a value of its own from here on. *)
+let part_alone st v part =
+  let st = { st with read = M.remove v st.read } in
+  if part.again = 0 then st
+  else
+    let st = shared st part.root part.path v in
+    { st with vars = M.add v { (M.find v st.vars) with more = part.again - 1 } st.vars }
+
+let parts_alone st root = M.fold (fun v part st -> if part.root = root then part_alone st v part else st) st.read st
+
+let dropped st v =
+  match M.find_opt v st.vars with
+  | Some own when own.more > 0 -> { st with vars = M.add v { own with more = own.more - 1 } st.vars }
+  | Some _ -> forget (parts_alone st v) v
+  | None -> (
+      match M.find_opt v st.read with
+      | Some part when part.again > 0 -> { st with read = M.add v { part with again = part.again - 1 } st.read }
+      | _ -> st)
+
+let opened st v parts memory =
+  (* What was read of a part that is still there is now a part of that one. *)
+  let inner part =
+    match part.path with i :: rest when part.root = v && List.mem_assoc i parts -> { part with root = List.assoc i parts; path = rest } | _ -> part
+  in
+  let moved, rest = M.partition (fun _ part -> inner part != part) st.read in
+  let st = parts_alone { st with read = rest } v in
+  let st = { st with read = M.union (fun _ part _ -> Some part) (M.map inner moved) st.read } in
+  let whole = shape_of st v in
+  let others = List.filter is_holder whole.i.h in
+  let st = match memory with Some m -> { st with memory = M.add m others st.memory } | None -> st in
+  let one st (i, own) =
+    let part = inside whole [ i ] in
+    let st = { st with vars = M.add own (variable { part with i = also part.i (lift others [ i ]) } Owned) st.vars } in
+    tie st own
+  in
+  let st = List.fold_left one st parts in
+  (* What each of them was in there, it is itself. *)
+  let moved = function
+    | At (w, i :: path), sure when w = v && List.mem_assoc i parts -> [ (At (List.assoc i parts, path), sure) ]
+    | At (w, i :: _), _ as one when w = v && i = somewhere -> one :: List.concat_map (fun (_, own) -> [ (At (own, []), false); (At (own, [ somewhere ]), false) ]) parts
+    | other -> [ other ]
+  in
+  let st = change_all st [ v ] (fun _ -> map_holders (fun _ -> change moved)) in
+  let itself own at h = List.filter (function At (w, path), _ -> not (w = own && path = at && List.exists (fun (_, part) -> part = own) parts && is_exact at) | _ -> true) h in
+  forget (List.fold_left (fun st (_, own) -> with_shape st own (map_holders (itself own) (shape_of st own))) st parts) v
+
+let join_state a b =
+  (* What is a part here and a value of its own there. *)
+  let alone a b = M.fold (fun v part a -> if M.mem v b.vars && not (M.mem v a.vars) then part_alone a v { part with again = max 1 part.again } else a) a.read a in
+  let a = alone a b and b = alone b a in
+  {
+    vars = M.union (fun _ x y -> if x == y then Some x else Some { (with_ x (join x.shape y.shape)) with more = max x.more y.more }) a.vars b.vars;
+    read = M.merge (fun _ x y -> match (x, y) with Some x, Some y when x.root = y.root && x.path = y.path -> Some { x with again = max x.again y.again } | _ -> None) a.read b.read;
+    memory = M.union (fun _ x y -> Some (join_h x y)) a.memory b.memory;
+  }
+
+let join_ways a b = match (a, b) with None, other | other, None -> other | Some a, Some b -> Some (join_state a b)
+
+(* ---- what is written down ---- *)
+
+(* `Again`: all items of an array are written into another one, whoever holds what. TESSERA_CHECK=copies does not count that. *)
+type about = Copies | Again | New
+
+(* When it happens: always; if somebody else holds it; the same, or if this is so of its length. `Grows`: items go behind the others. Whoever shares the room
+   there may use it, but `Cut` and `Empty` count here. *)
+type condition = Whatever | Held | Held_or of string | Grows
+
+type site = { about : about; op : string (* as Clif calls it *); pos : Syntax.pos; by : Syntax.pos (* as in a mark *); condition : condition; holders : holders; why : string }
+
+type node = {
+  number : int;
+  func : func;
+  mutable given : shape list; (* one for each parameter *)
+  mutable result : shape list option; (* None: as far as is known it never comes back *)
+  mutable sites : site list;
+  mutable calls : call list;
+  mutable looks : int;
+  users : (int, node) Hashtbl.t;
+}
+
+(* `who`: of each argument, who that is for somebody who hears that it holds something. *)
+and call = { at : Syntax.pos; callee : node; arguments : shape list; who : holders list }
+
+type t = {
+  program : Typed.program;
+  told : told;
+  functions : (string, func) Hashtbl.t;
+  modes : (string, bool array) Hashtbl.t;
+  kinds : Core.kind Table.t;
+  nodes : (string, node list) Hashtbl.t;
+  mutable count : int;
+  mutable noting : bool; (* only now is written down what happens: once all is known *)
+  mutable next : int; (* variables that Core does not have *)
+  mutable waiting : node M.t; (* by number: the newest is looked at first, since those that wait for it called it *)
+  made_by : (int * string) Table.t; (* a variable, and what made its value, for words: the line *)
+  from_array : unit Table.t; (* a variable that was read as an item of an array *)
+  is : (int * path) Table.t; (* a variable that Core does not have: which one it was *)
+}
+
+(* So many ways of getting its arguments are told apart for each function, fewer in a large program. *)
+let most_ways count = if count < 1000 then 12 else 3
+
+type env = {
+  node : node;
+  top : bool;
+  labels : (int * state option ref) list;
+  behind : exp list; (* what is done after this *)
+  first : bool; (* a constant: only the first time *)
+}
+
+(* The words of a result, inside of the function that gives it. *)
+let result_word i = -(i + 1)
+let fresh t = t.next <- t.next - 1; t.next
+let is_library = in_library
+
+(* Where it is for whoever looks at the program. *)
+let place_in_program (mark : mark) = if is_library mark.pos then mark.by else mark.pos
+
+(* ---- words ---- *)
+
+let own_name name = match String.index_opt name '.' with Some i when i > 0 -> String.sub name 0 i | _ -> name
+
+let line_of t (pos : Syntax.pos) = if pos.file = t.program.file then Printf.sprintf "line %d" pos.line else Printf.sprintf "%s:%d" pos.file pos.line
+
+(* What stands at `path` in a value of this name. *)
+let type_of (own : Core.named) = match own.ty with Lower.Type ty -> ty | _ -> assert false
+
+let part_named t name ty path =
+  let rec go text ty path =
+    match (path, Types.look ty) with
+    | [], _ -> text
+    | k :: _, _ when k = somewhere -> "something in " ^ text
+    | k :: _, Types.Con ("Array", _) when k = items -> "an item of " ^ text
+    | k :: rest, Types.Tuple parts when k >= 0 && k < List.length parts -> go (Printf.sprintf "%s.%d" text k) (List.nth parts k) rest
+    | k :: rest, Types.Con (name, arguments) when k >= 0 && Hashtbl.mem t.program.types name -> (
+        match Types.shape t.program.types name arguments with
+        | Types.Record fields when k < List.length fields -> let field, ty = List.nth fields k in go (text ^ "." ^ field) ty rest
+        | _ -> "something in " ^ text)
+    | _ -> "something in " ^ text
+  in
+  go (own_name name) ty path
+
+(* What a variable, or something in it, is called in the program. *)
+let rec name_of t v path =
+  match (Table.find_opt t.told.names v, Table.find_opt t.told.words v, Table.find_opt t.is v) with
+  | _, _, Some (w, front) -> name_of t w (front @ path)
+  | Some { name; _ }, _, _ when String.contains name ' ' -> None
+  | Some { from_library = true; _ }, _, _ -> (
+      (* A name in the library says nothing to whoever wrote the program. But in fold(…, ((a, b), x) ↦ …) the lambda has names for the parts of the state. *)
+      match path with
+      | part :: rest -> Option.map (fun (own : Core.named) -> part_named t own.name (type_of own) rest) (List.assoc_opt part (Table.find_all t.told.parts v))
+      | [] -> None)
+  | Some own, _, _ -> Some (part_named t own.name (type_of own) path)
+  | None, Some (record, field), _ -> name_of t record (field :: path)
+  | None, None, None -> None
+
+(* Where what stands at `path` in this variable is used next. None: nowhere behind this. *)
+let next_use st v path behind =
+  let is_front a b = List.length a <= List.length b && List.for_all2 ( = ) a (List.filteri (fun i _ -> i < List.length a) b) in
+  let rest a b = List.filteri (fun i _ -> i >= List.length a) b in
+  let same = Table.create 8 in
+  Table.replace same v path;
+  M.iter (fun w part -> if part.root = v then if is_front path part.path then Table.replace same w [] else if is_front part.path path then Table.replace same w (rest part.path path)) st.read;
+  let read own a i = match Table.find_opt same a with Some [] -> Table.replace same own [] | Some (k :: rest) when k = i || k = somewhere -> Table.replace same own rest | _ -> () in
+  let exception Found of Syntax.pos in
+  let nowhere = nowhere.pos in
+  let rec go e =
+    let among pos es = List.iter (function Var v when Table.mem same v -> raise (Found pos) | Var _ -> () | e -> go e) es in
+    match e with
+    | Var _ -> among nowhere [ e ]
+    | Let (own, Part (Var a, i, _), b) -> read own a i; go b
+    | Let (own, Item (Var a, _, Ref), b) -> read own a items; go b
+    | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> go a; go b
+    | If (a, b, c) -> go a; go b; go c
+    | Dup (_, e) | Drop (_, e) | Release (_, e) | Sure (_, e) | Return e | Once (_, e, _) -> go e
+    | Open (a, _, parts, _, e) -> List.iter (fun (i, own) -> read own a i) parts; go e
+    | Tag (Var a) | Length (Var a) | Part (Var a, _, _) | Item (Var a, _, _) -> if Table.find_opt same a = Some [] then raise (Found nowhere)
+    | Call (_, es, pos) -> among pos es
+    | Apply (f, es, _, pos) -> among pos (f :: es)
+    | Runtime (_, es, mark) | Closure (_, es, mark) | Object (_, es, mark) | Array (es, _, mark) | Join (es, mark) | Reuse (_, es, mark) -> among (place_in_program mark) es
+    | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
+    | e -> among nowhere (Cases.parts e)
+  in
+  match List.iter go behind with () -> None | exception Found pos -> Some pos
+
+let rec told_var t v = match Table.find_opt t.is v with Some (w, _) -> told_var t w | None -> ( match Table.find_opt t.told.words v with Some (w, _) -> told_var t w | None -> v)
+
+(* That it is in this variable too, in words. *)
+let in_words t (env : env) st (pos : Syntax.pos) v path =
+  match Table.find_opt t.made_by v with
+  | Some (line, what) when line > 0 -> Printf.sprintf "the %s in line %d still holds it" what line
+  | _ -> (
+      let name = Option.value (name_of t v path) ~default:"something else" in
+      match next_use st v path env.behind with
+      | Some next ->
+          let later =
+            if not (is_library next) then Some next
+            else
+              let reads = List.sort compare (Table.find_all t.told.read_at (told_var t v)) in
+              List.find_opt (fun (read : Syntax.pos) -> (not (is_library read)) && read.file = pos.file && (read.line, read.col) > (pos.line, pos.col)) reads
+          in
+          (match later with Some at -> Printf.sprintf "%s is used again in %s" name (line_of t at) | None -> name ^ " is still needed behind it")
+      | None -> name ^ " still holds it")
+
+(* The holders at a place, as whoever reads the answer has to hear of them. *)
+let written t env st pos h =
+  let params = env.node.func.params in
+  let only_lent v path = match M.find_opt v st.vars with Some { kind = Lent; _ } -> next_use st v path env.behind = None | _ -> false in
+  change
+    (function
+      | At (v, path), sure -> (
+          match List.find_index (fun (p, _) -> p = v) params with
+          (* If this function needs it once more, that is what has to change, and not something in the one that calls it. *)
+          | Some i when (not env.top) && (only_lent v path || name_of t v [] = None) -> [ (Keeps i, sure) ]
+          | Some _ when only_lent v path ->
+              [ (Said (Printf.sprintf "whoever calls it keeps %s" (Option.value (name_of t v []) ~default:"it")), sure) ]
+          | _ -> [ (Said (in_words t env st pos v path), sure) ])
+      | other -> [ other ])
+    h
+
+let note t env st about op condition ?(why = "") (mark : mark) h =
+  if t.noting then
+  let h = match condition with Grows -> h | _ -> List.filter is_holder h in
+  (* Also where nobody holds anything: on another way to the same place somebody may. *)
+  let site = { about; op; pos = mark.pos; by = mark.by; condition; holders = (if env.first then [] else written t env st (if is_library mark.by then mark.pos else mark.by) h); why = (if env.first then "first" else why) } in
+  env.node.sites <- site :: env.node.sites
+
+(* ---- calls ---- *)
+
+(* Whoever was looked at so often is described with less detail, so that it comes to an end. *)
+let settled t node shape =
+  let slow = if t.count < 1000 then 3 else 1 in
+  at_most (if node.looks < 3 * slow then deep else if node.looks < 6 * slow then 2 else 1) shape
+
+let wait t node = t.waiting <- M.add node.number node t.waiting
+
+(* The function, for arguments like these. *)
+let node_for t name given =
+  let nodes = Option.value (Hashtbl.find_opt t.nodes name) ~default:[] in
+  match List.find_opt (fun node -> node.given = given) nodes with
+  | Some node -> node
+  | None when List.length nodes >= most_ways t.count ->
+      (* The last one stands for all others. *)
+      let node = List.hd nodes in
+      let all = List.map2 (fun a b -> settled t node (join a b)) node.given given in
+      if all <> node.given then (node.given <- all; wait t node);
+      node
+  | None ->
+      let node = { number = t.count; func = Hashtbl.find t.functions name; given; result = None; sites = []; calls = []; looks = 0; users = Hashtbl.create 4 } in
+      t.count <- t.count + 1;
+      Hashtbl.replace t.nodes name (node :: nodes);
+      wait t node;
+      node
+
+type argument = Number | Taken of int | Borrowed of int * path
+
+let is_ref t = function Var v -> ( match Table.find_opt t.kinds v with Some kind -> is_object kind | None -> false) | _ -> false
+
+(* What each operand becomes for whoever takes it over, or only looks at it. *)
+let arguments t st es modes =
+  let one (st, found) e takes =
+    match e with
+    | Var v when is_ref t e ->
+        if takes then (
+          let own = fresh t in
+          let root, path = place_of st v in
+          Table.replace t.is own (root, path);
+          (match Table.find_opt t.made_by v with Some made when path = [] -> Table.replace t.made_by own made | _ -> ());
+          (hand_on st v own, Taken own :: found))
+        else let root, path = place_of st v in (st, Borrowed (root, path) :: found)
+    | _ -> (st, Number :: found)
+  in
+  let st, found = List.fold_left2 one (st, []) es modes in
+  (st, List.rev found)
+
+let argument_shape st = function Number -> leaf | Taken own -> shape_of st own | Borrowed (root, path) -> inside (shape_of st root) path
+
+let without_taken st arguments = List.fold_left (fun st argument -> match argument with Taken own -> forget st own | _ -> st) st arguments
+
+(* A call of a function that is known, in one of the ways in which it can be called here. *)
+let call t env st targets name arguments pos =
+  let func : func = Hashtbl.find t.functions name in
+  let params = List.map fst func.params in
+  let shapes = List.map (argument_shape st) arguments in
+  let index own = List.find_index (function Taken other -> other = own | _ -> false) arguments in
+  let seen_from_inside i shape =
+    let one at = function
+      | At (v, path), sure when index v <> None -> (At (List.nth params (Option.get (index v)), path), sure)
+      | (Cut | Outer_cut _ | Under_cut _), sure -> ((if is_exact at then Outer_cut (i, at) else Under_cut (i, List.filter (( <> ) somewhere) at)), sure)
+      | Empty, sure -> (Empty, sure)
+      | _, sure -> ((if is_exact at then Outer (i, at) else Under (i, List.filter (( <> ) somewhere) at)), sure && is_exact at)
+    in
+    map_holders (fun at h -> holders_of (List.map (one at) h)) (limited shape)
+  in
+  let node = node_for t name (List.mapi seen_from_inside shapes) in
+  Hashtbl.replace node.users env.node.number env.node;
+  if t.noting then (
+  (* The other arguments are no news in there: it is told of them by their names. *)
+  let outside = List.filter (function At (v, _), _ -> index v = None | _ -> true) in
+  let who =
+    List.map
+      (function
+        | Number -> []
+        | Taken own -> written t env st pos [ (At (own, []), true) ]
+        | Borrowed (root, path) -> written t env st pos [ (At (root, path), true) ])
+      arguments
+  in
+  env.node.calls <- { at = pos; callee = node; arguments = List.map (map_holders (fun _ h -> written t env st pos (outside h))) shapes; who } :: env.node.calls);
+  match node.result with
+  | None -> None
+  | Some results ->
+      let from_inside = function
+        | (Outer (i, path) | Under (i, path)) as holder, sure ->
+            let shape = List.nth shapes i in
+            let path = match holder with Under _ -> path @ [ somewhere ] | _ -> path in
+            List.filter_map
+              (function At (v, _), _ when index v <> None -> None | (_, surely) as one when is_holder one -> Some (fst one, surely && sure) | _ -> None)
+              (holders_at shape path)
+        | (Outer_cut (i, path) | Under_cut (i, path)) as holder, _ ->
+            let path = match holder with Under_cut _ -> path @ [ somewhere ] | _ -> path in
+            perhaps (List.filter is_cut (inside (List.nth shapes i) path).i.h)
+        | At (v, path), sure when v < 0 -> [ (At (fst (List.nth targets (-v - 1)), path), sure) ]
+        | At (v, path), sure -> (
+            match Option.map (List.nth arguments) (List.find_index (( = ) v) params) with
+            | Some (Borrowed (root, front)) -> [ (At (root, short (front @ path)), sure) ]
+            | _ -> [ (Unclear "who holds it is not known here", false) ])
+        | other -> [ other ]
+      in
+      let place st (target, is_ref) result = if is_ref then { st with vars = M.add target (variable (map_holders (fun _ -> change from_inside) result) Owned) st.vars } else st in
+      let st = if List.length targets = List.length results then List.fold_left2 place st targets results else st in
+      let st = List.fold_left (fun st (target, is_ref) -> if is_ref && M.mem target st.vars then tie st target else st) st targets in
+      Some (without_taken st arguments)
+
+(* What a function gives that nobody can look into: anything that it got, or something else. *)
+let unknown_call st targets arguments holder code =
+  let every shape =
+    fold_holders (fun at h found -> add_h found (perhaps (List.filter is_holder (if List.mem somewhere at then h else add_h h (lift h [ somewhere ]))))) shape [] in
+  let taken = List.filter_map (function Taken own -> Some own | _ -> None) arguments in
+  let outside = List.filter (function At (v, _), _ -> not (List.mem v taken) | _ -> true) in
+  let h = List.fold_left (fun h argument -> add_h h (outside (every (argument_shape st argument)))) [ (holder, false); (Cut, false); (Empty, false) ] arguments in
+  (* Where exactly it stands in one of these nobody can tell. *)
+  let roughly = function
+    | At (v, _ :: _) -> At (v, [ somewhere ])
+    | Outer (i, _ :: _) | Under (i, _) -> Under (i, [])
+    | Outer_cut (i, _ :: _) | Under_cut (i, _) -> Under_cut (i, [])
+    | other -> other
+  in
+  let info = { h = holders_of (List.map (fun (holder, sure) -> (roughly holder, sure)) h); code = [ code ]; text = false } in
+  let st = List.fold_left (fun st (target, is_ref) -> if is_ref then give st target { i = info; parts = []; below = info } else st) st targets in
+  without_taken st arguments
+
+(* ---- one function ---- *)
+
+let into_another = "its items are written into another array"
+let when_full = "there is no room behind its last item"
+
+(* This way always ends the program. What the message needs does not count. *)
+let rec stops = function
+  | Stop _ | StopNumbers _ | Runtime ("stop", _, _) -> true
+  | Let (_, a, b) | Many (_, a, b) -> stops a || stops b
+  | If (_, a, b) -> stops a && stops b
+  | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) | Sure (_, e) | Return e -> stops e
+  | _ -> false
+
+(* Is this value an item of an array, as it stands there, a part of one, or a new object with one in it? As in keys, entries, enumerate. *)
+let rec is_item t = function
+  | Item _ -> true
+  | Var v -> Table.mem t.from_array v
+  | Part (x, _, _) -> is_item t x
+  | Object (_, es, _) -> List.exists (is_item t) es
+  | Let (_, _, e) | Many (_, _, e) | Dup (_, e) | Drop (_, e) | Release (_, e) | Sure (_, e) | Open (_, _, _, _, e) -> is_item t e
+  | If (_, a, b) -> if stops a then is_item t b else is_item t a && (stops b || is_item t b)
+  | _ -> false
+
+let rec eval t env st targets e =
+  let target = match targets with [ (own, true) ] -> Some own | _ -> None in
+  let gives st shape = Some (match target with Some own -> give st own shape | None -> st) in
+  let made what (mark : mark) = Option.iter (fun own -> let pos = place_in_program mark in Table.replace t.made_by own ((if is_library pos then 0 else pos.line), what)) target in
+  (* An object of these values: `key` says which word of it each of them is. *)
+  let put_together st info taken key =
+    match target with
+    | None -> Some (without_taken st taken)
+    | Some own ->
+        let parts = List.concat (List.mapi (fun i -> function Taken v -> [ (key i, v) ] | _ -> []) taken) in
+        let add found (k, v) =
+          let shape = shape_of st v in
+          match List.assoc_opt k found with Some old -> (k, join old shape) :: List.remove_assoc k found | None -> (k, shape) :: found
+        in
+        let shape = { i = info; parts = List.sort compare (List.fold_left add [] parts); below = nothing } in
+        let vars = List.fold_left (fun vars (_, v) -> M.remove v vars) st.vars parts in
+        let st = { st with vars = M.add own (variable (limited shape) Owned) vars } in
+        Some (rename st (List.map (fun (k, v) -> (v, (own, [ k ]))) parts))
+  in
+  let object_of es (mark : mark) =
+    made (if mark.what = "tuple" then "tuple" else if mark.what = "" then "value" else mark.what) mark;
+    let st, taken = arguments t st es (List.map (fun _ -> true) es) in
+    put_together st nothing taken Fun.id
+  in
+  let after v a = if is_item t a then Table.replace t.from_array v () in
+  match e with
+  | Var _ when is_ref t e -> ( match (e, target) with Var v, Some own -> Some (hand_on st v own) | _ -> Some st)
+  | Str _ | Message _ -> Option.map (as_static target) (gives st a_text)
+  | Plain _ -> Option.map (as_static target) (gives st (of_holders [ (Program, true) ]))
+  | Closure (f, [], _) -> Option.map (as_static target) (gives st { leaf with i = { h = [ (Program, true) ]; code = [ Function f ]; text = false } })
+  | Var _ | Int _ -> gives st leaf
+  | Let (v, (Part (Var x, i, _) as part), b) when is_ref t (Var v) -> after v part; eval t env (reads st v x i) targets b
+  | Let (v, Item (Var x, _, _), b) when is_ref t (Var v) -> Table.replace t.from_array v (); eval t env (reads st v x items) targets b
+  | Let (v, Var x, b) when is_ref t (Var x) ->
+      let root, path = place_of st x in
+      after v (Var x);
+      eval t env { st with read = M.add v { root; path; again = 0 } st.read } targets b
+  | Let (v, a, b) -> Option.bind (eval t { env with behind = b :: env.behind } st [ (v, is_ref t (Var v)) ] a) (fun st -> after v a; eval t env st targets b)
+  | Many (vs, a, b) -> Option.bind (eval t { env with behind = b :: env.behind } st (List.map (fun v -> (v, is_ref t (Var v))) vs) a) (fun st -> eval t env st targets b)
+  | Words es ->
+      let one st (own, is_target) e = if is_target then if is_ref t e then match e with Var v -> hand_on st v own | _ -> st else give st own leaf else st in
+      Some (List.fold_left2 one st targets es)
+  | If (a, b, c) -> Option.bind (eval t { env with behind = b :: c :: env.behind } st [] a) (fun st -> (let way e = if stops e then None else eval t env st targets e in
+      join_ways (way b) (way c)))
+  | Block (l, a, b) ->
+      let jumped = ref None in
+      let first = if stops a then None else eval t { env with labels = (l, jumped) :: env.labels; behind = b :: env.behind } st targets a in
+      join_ways first (Option.bind !jumped (fun st -> if stops b then None else eval t env st targets b))
+  | Jump l ->
+      let jumped = List.assoc l env.labels in
+      jumped := join_ways !jumped (Some st);
+      None
+  | Return a -> returns t env st a
+  | Once (_, a, _) -> returns t { env with first = true } st a
+  | Dup (v, e) ->
+      let st =
+        match M.find_opt v st.vars with
+        | Some own -> { st with vars = M.add v { own with more = own.more + 1 } st.vars }
+        | None -> ( match M.find_opt v st.read with Some part -> { st with read = M.add v { part with again = part.again + 1 } st.read } | None -> st)
+      in
+      eval t env st targets e
+  | Drop (v, e) -> eval t env (dropped st v) targets e
+  | Open (v, layout, parts, memory, e) ->
+      if Table.mem t.from_array v then List.iter (fun (_, own) -> Table.replace t.from_array own ()) parts;
+      let parts = List.filter (fun (i, _) -> Core.is_ref layout i) parts in
+      List.iter (fun (i, own) -> if not (Table.mem t.told.names own || Table.mem t.told.words own) then Table.replace t.is own (v, [ i ])) parts;
+      eval t env (opened st v parts memory) targets e
+  | Release (_, e) | Sure (_, e) -> eval t env st targets e
+  | Call (f, es, pos) ->
+      let st, given = arguments t st es (Array.to_list (Hashtbl.find t.modes f)) in
+      call t env st targets f given pos
+  | Apply (f, es, _, pos) ->
+      let es = f :: es in
+      let st, given = arguments t st es (List.map (fun _ -> true) es) in
+      let codes = (argument_shape st (List.hd given)).i.code in
+      let one = function
+        (* The codes of several values can be mixed up; one with other arguments is not meant. *)
+        | Function name when List.compare_lengths (Hashtbl.find t.functions name).params given <> 0 -> None
+        | Function name -> call t env st targets name given pos
+        | (Handed_in _ | Any) as code ->
+            let holder = match code with Handed_in (i, path) -> Handed (i, path) | _ -> Unclear "a function that is found only when it runs" in
+            List.iter (fun about -> env.node.sites <- { about; op = "call"; pos; by = pos; condition = Held; holders = [ (holder, false) ]; why = "called" } :: env.node.sites) [ Copies; Again; New ];
+            Some (unknown_call st targets given holder code)
+      in
+      (* None: it is not known yet which one. *)
+      List.fold_left (fun found code -> join_ways found (one code)) None codes
+  | Closure (f, es, mark) ->
+      made "function" mark;
+      let named = List.sort_uniq compare (List.filter_map (function Var v -> name_of t v [] | _ -> None) es) in
+      note t env st New "function" Whatever ~why:(if named = [] then "a function that holds a value" else "a function that holds " ^ String.concat ", " named) mark [];
+      let st, taken = arguments t st es (List.map (fun _ -> true) es) in
+      put_together st { nothing with code = [ Function f ] } taken (fun i -> i + 1)
+  | Object (_, es, mark) -> note t env st New "object" Whatever mark []; object_of es mark
+  | Reuse (m, es, mark) -> note t env st New "object" Held mark (Option.value (M.find_opt m st.memory) ~default:[]); object_of es mark
+  | Array ([], _, mark) -> note t env st New "array" Whatever mark []; gives st (of_holders [ (Empty, true) ])
+  | Array (es, _, mark) ->
+      made "array" mark;
+      note t env st New "array" Whatever mark [];
+      let st, taken = arguments t st es (List.map (fun _ -> true) es) in
+      put_together st nothing taken (fun _ -> items)
+  | Join (_, mark) -> note t env st New "text" Whatever ~why:"a text" mark []; gives st a_text
+  | Runtime (name, es, mark) -> runtime t env st targets name es mark
+  | Stop _ | StopNumbers _ -> None
+  | Op _ | Checked _ | Finite _ | Tag _ | Length _ | Part _ | Item _ | Byte _ | Case _ -> gives st leaf
+
+and as_static target st = match target with Some own -> { st with vars = M.add own { (M.find own st.vars) with kind = Static } st.vars } | None -> st
+
+and reads st v x i =
+  let root, path = place_of st x in
+  { st with read = M.add v { root; path = short (path @ [ i ]); again = 0 } st.read }
+
+and returns t env st e =
+  let targets = List.mapi (fun i kind -> (result_word i, is_object kind)) env.node.func.results in
+  let st = eval t env st targets e in
+  Option.iter
+    (fun st ->
+      let result = List.map (fun (own, is_ref) -> if is_ref then match M.find_opt own st.vars with Some own -> own.shape | None -> leaf else leaf) targets in
+      let held shape = { (everywhere [ (Program, true) ] shape) with below = { shape.below with h = add_h shape.below.h [ (Program, false) ] } } in
+      let result = if env.first then List.map2 (fun (_, is_ref) shape -> if is_ref then held shape else shape) targets result else result in
+      let result = match env.node.result with Some old -> List.map2 (fun a b -> settled t env.node (join a b)) old result | None -> result in
+      if env.node.result <> Some result then (
+        env.node.result <- Some result;
+        Hashtbl.iter (fun _ node -> wait t node) env.node.users))
+    st;
+  None
+
+(* The arrays of the runtime: backend/runtime/src/lib.rs says when they copy. *)
+and runtime t env st targets name es mark =
+  let target = match targets with [ (own, true) ] -> Some own | _ -> None in
+  let modes, kind = Core.runtime name in
+  let modes = List.mapi (fun i _ -> match List.nth_opt modes i with Some takes -> takes | None -> false) es in
+  let st, given = arguments t st es modes in
+  let makes ?why condition h = note t env st New name condition ?why mark h and copies condition h = note t env st Copies name condition mark h in
+  let finish st shape = Some (without_taken (match target with Some own -> give st own shape | None -> st) given) in
+  let has_none = match es with Int n :: _ when n > 0L -> [] | _ -> [ (Empty, false) ] in
+  let item_of i = match List.nth_opt given i with Some (Taken own) -> Some (shape_of st own) | _ -> None in
+  (* The array in argument 0 goes into the target, there. *)
+  let into st front = match (given, target) with Taken own :: _, Some target -> rename { st with vars = M.remove own st.vars } [ (own, (target, front)) ] | _ -> st in
+  (* The same, but the target may as well have items of its own by now, or share no more than the room. *)
+  let perhaps_into st =
+    let st = into st [] in
+    match target with
+    | Some target -> change_all st [ target ] (fun _ -> map_holders (fun _ -> List.map (fun (one, sure) -> (one, sure && one <> At (target, [])))))
+    | None -> st
+  in
+  let array () = match given with Taken own :: _ -> shape_of st own | _ -> leaf in
+  (* An item that is taken over, into the items. *)
+  let item_into st i front =
+    match (List.nth_opt given i, target) with Some (Taken own), Some target -> rename { st with vars = M.remove own st.vars } [ (own, (target, front @ [ items ])) ] | _ -> st
+  in
+  let renamed st own shape front =
+    (* The description itself moves too. *)
+    let inner = { vars = M.singleton own (variable shape Owned); read = M.empty; memory = M.empty } in
+    match target with Some target -> shape_of (rename inner (List.concat (List.mapi (fun i -> function Taken v -> [ (v, (target, if i = 0 then front else front @ [ items ])) ] | _ -> []) given))) own | None -> st
+  in
+  let with_items shape item copied = 
+    let old = if copied <> [] && has_part shape items then let own = part_of shape items in [ { own with i = also own.i (perhaps (lift copied [ items ])) } ] else if has_part shape items then [ part_of shape items ] else [] in
+    match old @ Option.to_list item with [] -> [] | first :: rest -> [ (items, List.fold_left join first rest) ]
+  in
+  match (name, given) with
+  | ("Array_put" | "Array_exchange"), Taken own :: _ ->
+      let shape = array () in
+      let others = List.filter is_holder shape.i.h in
+      copies Held others;
+      (* A copy needs new memory too: that is not said again. *)
+      let is_pair = name = "Array_exchange" in
+      if is_pair then makes ~why:"the item with the array" Whatever [];
+      let front = if is_pair then [ 1 ] else [] in
+      let new_ = { i = { shape.i with h = List.filter is_cut shape.i.h }; parts = with_items shape (item_of 2) others; below = nothing } in
+      let new_ = renamed leaf own new_ front in
+      let out = renamed leaf own (match with_items shape None others with [ (_, item) ] -> item | _ -> leaf) front in
+      let st = into (item_into st 2 front) front in
+      let st = { st with vars = List.fold_left (fun vars -> function Taken v -> M.remove v vars | _ -> vars) st.vars given } in
+      (* If somebody else held the array, that is another one now. *)
+      let gone = match target with
+        | Some target when others <> [] -> change_all st [ target ] (fun _ -> map_holders (fun _ h -> List.filter (fun (one, _) -> one <> At (target, front)) h))
+        | _ -> st
+      in
+      Some
+        (match target with
+        | None -> gone
+        | Some own -> give gone own (if is_pair then { leaf with parts = (if has_part shape items then [ (0, out) ] else []) @ [ (1, new_) ] } else new_))
+  | ("Array_push" | "Array_append"), Taken own :: _ ->
+      let shape = array () in
+      let others = List.filter is_holder shape.i.h in
+      let is_append = name = "Array_append" in
+      copies Grows shape.i.h;
+      makes (Held_or when_full) others;
+      let item, st =
+        match (is_append, given) with
+        | false, _ ->
+            (* As in reverse, sort and filter. In the program itself the push says so. *)
+            if is_library mark.pos && is_item t (List.nth es 1) then note t env st Again name Whatever ~why:into_another mark [];
+            (item_of 1, st)
+        | true, [ _; Borrowed (root, path) ] ->
+            (* `[x, ..all]`: all of `all`, each time. *)
+            let why =
+              if is_library mark.pos then into_another
+              else match name_of t root path with Some name -> Printf.sprintf "all items of %s are written behind the others" name | None -> "all items of what stands behind the .. are written behind the others"
+            in
+            note t env st Again name Whatever ~why mark [];
+            let more = inside (shape_of st root) path in
+            if has_part more items then
+              let one = part_of more items in
+              (Some { one with i = also one.i [ (At (root, short (path @ [ items ])), true) ] }, st)
+            else (None, st)
+        | _ -> (None, st)
+      in
+      let new_ = { i = { shape.i with h = perhaps (List.filter (fun (one, _) -> one <> Empty) shape.i.h) }; parts = with_items shape item others; below = nothing } in
+      let new_ = renamed leaf own new_ [] in
+      let st = perhaps_into (item_into st (if is_append then 9 else 1) []) in
+      let st = { st with vars = List.fold_left (fun vars -> function Taken v -> M.remove v vars | _ -> vars) st.vars given } in
+      Some (match target with None -> st | Some own -> give st own new_)
+  | "Array_slice", Taken own :: _ ->
+      let shape = array () in
+      let others = List.filter is_holder shape.i.h in
+      let few = "it is less than a quarter of an array with room for more than 16" in
+      copies (Held_or few) [];
+      makes (Held_or few) others;
+      let cut = match es with _ :: Int 0L :: _ -> [] | _ -> [ (Cut, false) ] in
+      let new_ = { i = { shape.i with h = add_h (perhaps shape.i.h) cut }; parts = with_items shape None others; below = nothing } in
+      let new_ = renamed leaf own new_ [] in
+      let st = perhaps_into st in
+      Some (match target with None -> st | Some own -> give st own new_)
+  | "Array_repeat", _ ->
+      makes Whatever [];
+      let st, item =
+        match (given, target) with
+        | [ _; Taken own; _ ], Some target ->
+            let st = rename { st with vars = M.add target (M.find own st.vars) (M.remove own st.vars) } [ (own, (target, [ items ])) ] in
+            let item = [ (items, shape_of st target) ] in
+            ({ st with vars = M.remove target st.vars }, List.map (fun (k, one) -> (k, { one with i = also one.i [ (At (target, [ items ]), false) ] })) item)
+        | [ _; Taken own; _ ], None -> (forget st own, [])
+        | _ -> (st, [])
+      in
+      Some (match target with Some own -> give st own { i = { nothing with h = has_none }; parts = item; below = nothing } | None -> st)
+  | "Array_withRoom", _ -> makes Whatever []; finish st (of_holders has_none)
+  | ("fs_entries" | "cli_args" | "env_values"), _ -> makes Whatever []; finish st { (of_holders [ (Empty, false) ]) with parts = [ (items, a_text) ] }
+  | ( ("Array_join" | "String_byteSlice" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput" | "String_upper" | "String_lower" | "fs_loaded" | "io_reason"), _ ) ->
+      makes ~why:"a text" Whatever []; finish st a_text
+  (* A new one that gives an array must not pass for a text, which nobody can copy. *)
+  | _ when kind = Ref -> failwith (Printf.sprintf "explain: what does %s give?" name)
+  | _ -> finish st leaf
+
+let look t node ~top =
+  node.sites <- [];
+  if not t.noting then node.looks <- node.looks + 1;
+  node.calls <- [];
+  let modes = Hashtbl.find t.modes node.func.name in
+  let add (st, i) ((v, kind), shape) =
+    ((if is_object kind then { st with vars = M.add v (variable shape (if modes.(i) then Owned else Lent)) st.vars } else st), i + 1)
+  in
+  let st, _ = List.fold_left add ({ vars = M.empty; read = M.empty; memory = M.empty }, 0) (List.combine node.func.params node.given) in
+  ignore (returns t { node; top; labels = []; behind = []; first = false } st node.func.body)
+
+(* ---- the answer ---- *)
+
+type known = Always | Caller | Handed_function | Length_of | Unknown | No_items (* only as long as the array has no items: new memory, but nothing is copied *)
+
+(* `place`: where it happens, if that is in another function: its name and the place. *)
+type row = { what : about; line : Syntax.pos; place : (string * Syntax.pos) option; handed : string (* the function handed in that is called there *); known : known; reasons : string list }
+
+(* The function or the constant of the program that a place is in. *)
+let around (program : Typed.program) =
+  let all = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at then all else (f.at, id) :: all) program.functions [] in
+  let all = Hashtbl.fold (fun id (value : Typed.expr) all -> if is_library value.pos then all else (value.pos, id) :: all) program.constants all in
+  let all = Array.of_list (List.sort compare all) in
+  fun (pos : Syntax.pos) ->
+    (* The last one that does not begin behind it. *)
+    let rec find low high =
+      if low = high then low else let half = (low + high) / 2 in if compare (fst all.(half)) pos <= 0 then find (half + 1) high else find low half
+    in
+    match find 0 (Array.length all) with 0 -> None | n -> let (at : Syntax.pos), id = all.(n - 1) in if at.file = pos.file then Some id else None
+
+(* What a place in a function that was called says to the one who asked. `arguments` and `who`: those of the call, in its words. *)
+let resolved arguments who h =
+  change
+    (function
+      | (Outer (i, path) | Under (i, path)) as holder, sure ->
+          let path = match holder with Under _ -> path @ [ somewhere ] | _ -> path in
+          List.map (fun (holder, surely) -> (holder, sure && surely)) (List.filter is_holder (holders_at (List.nth arguments i) path))
+      | (Outer_cut (i, path) | Under_cut (i, path)) as holder, _ ->
+          let path = match holder with Under_cut _ -> path @ [ somewhere ] | _ -> path in
+          perhaps (List.filter is_cut (inside (List.nth arguments i) path).i.h)
+      | Keeps i, sure -> List.map (fun (holder, surely) -> (holder, sure && surely)) (List.nth who i)
+      | other -> [ other ])
+    h
+
+let verdict t (top : func) site h =
+  let name i path = Option.value (name_of t (fst (List.nth top.params i)) path) ~default:(Printf.sprintf "argument %d" (i + 1)) in
+  let others = List.filter is_holder h in
+  let callers =
+    let rec fronts done_ = function [] -> [ List.rev done_ ] | k :: rest -> List.rev done_ :: fronts (k :: done_) rest in
+    let paths = List.concat_map (function Outer (i, path), _ -> List.map (fun path -> (i, path)) (fronts [] path) | Under (i, path), _ -> [ (i, path); (i, path @ [ somewhere ]) ] | _ -> []) others in
+    List.fold_left (fun found (i, path) -> let name = name i path in if List.mem name found then found else found @ [ name ]) [] paths
+  in
+  let said = List.filter_map (function Said text, sure -> Some (text, sure) | Program, sure -> Some ("it stands in the program", sure) | Unclear text, _ -> Some (text, false) | Keeps _, _ | At _, _ -> Some ("something else holds it", false) | _ -> None) others in
+  let handed = List.sort_uniq compare (List.filter_map (function Handed (i, path), _ -> Some (name i path) | _ -> None) others) in
+  let surely = List.filter_map (fun (text, sure) -> if sure then Some text else None) said in
+  let either names = match List.rev names with last :: (_ :: _ as rest) -> String.concat ", " (List.rev rest) ^ " or " ^ last | _ -> String.concat "" names in
+  let only known reason = Some (known, [ reason ]) in
+  if site.why = "first" then only Caller "only the first time that somebody needs this constant"
+  else if site.why = "called" then if handed <> [] then only Handed_function "each time it is called" else Some (Unknown, List.map fst said)
+  else
+    (* Not surely one of these holders. `also`: what else has to be so, or would do. *)
+    let by_holders also =
+      if said <> [] then Some (Unknown, List.map (fun (text, _) -> "perhaps " ^ text ^ also) said)
+      else if handed <> [] then only Handed_function (Printf.sprintf "only if somebody else holds what %s gives%s" (either handed) also)
+      else if callers <> [] then only Caller (Printf.sprintf "only if somebody else holds %s%s" (either callers) also)
+      else None
+    in
+    match site.condition with
+    | Whatever -> Some (Always, if site.why = "" then [] else [ site.why ])
+    | Held -> if surely <> [] then Some (Always, surely) else by_holders ""
+    | Held_or length -> if surely <> [] then Some (Always, surely) else if others = [] then only Length_of ("only if " ^ length) else by_holders (", or if " ^ length)
+    | Grows ->
+        if surely <> [] then Some (Length_of, List.map (fun text -> text ^ ", and only if " ^ when_full) surely)
+        else if others <> [] then by_holders (", and only if " ^ when_full)
+        else if List.exists is_cut h then only Length_of ("only if something in front of it was left out and " ^ when_full)
+        else if List.mem_assoc Empty h then Some (No_items, [])
+        else None
+
+(* One place in the machine code, reached in one way. For the judge (test/explained.ml), which compares it with what is counted there. *)
+type found = { inside : string; site : site; said : known option }
+
+type answer = { t : t; id : string; types : Types.ty list; func : func; rows : row list; all : found list }
+
+let strength = function Always -> 0 | Unknown -> 1 | Handed_function -> 2 | Length_of -> 3 | Caller -> 4 | No_items -> 5
+
+(* All that happens in this function and in those that it calls, each place once. *)
+let rows t (top : node) id =
+  let around = t.told.around in
+  let found = Hashtbl.create 64 in
+  let default = (Hashtbl.find t.program.functions id).at in
+  let move (line, place) pos by =
+    let within pos = (not (is_library pos)) && around pos = Some id in
+    let pos = if is_library pos then by else pos in
+    if within pos then (pos, None)
+    else
+      let line = if within by then by else line in
+      if is_library pos then (line, place) else (line, Option.map (fun other -> (other, pos)) (around pos))
+  in
+  let all = ref [] in
+  let add where (node : node) (site : site) h =
+    let said = verdict t top.func site h in
+    all := { inside = node.func.name; site; said = Option.map fst said } :: !all;
+    match said with
+    | None -> ()
+    | Some (known, reasons) ->
+        let line, place = move where site.pos site.by in
+        let handed = match (site.why, h) with "called", (Handed (i, path), _) :: _ -> Option.value (name_of t (fst (List.nth top.func.params i)) path) ~default:"" | _ -> "" in
+        let key = (site.about, line, place, handed) in
+        let row =
+          match Hashtbl.find_opt found key with
+          | Some old when old.known = known -> { old with reasons = old.reasons @ List.filter (fun one -> not (List.mem one old.reasons)) reasons }
+          | Some old when strength old.known <= strength known -> old
+          | _ -> { what = site.about; line; place; handed; known; reasons }
+        in
+        Hashtbl.replace found key row
+  in
+  let reached = Hashtbl.create 256 and waiting = Queue.create () in
+  let reach where (call : call) arguments who =
+    let key = (call.callee.number, where) in
+    let more = match Hashtbl.find_opt reached key with Some (_, a, w) -> (List.map2 (fun a b -> limited (join a b)) a arguments, List.map2 join_h w who) | None -> (arguments, who) in
+    match Hashtbl.find_opt reached key with
+    | Some (_, a, w) when (a, w) = more -> ()
+    | _ -> Hashtbl.replace reached key (call.callee, fst more, snd more); Queue.add key waiting
+  in
+  let start = (default, None) in
+  List.iter (fun (call : call) -> reach (move start call.at call.at) call call.arguments call.who) top.calls;
+  while not (Queue.is_empty waiting) do
+    let ((_, where) as key) = Queue.pop waiting in
+    let node, arguments, who = Hashtbl.find reached key in
+    let one (call : call) =
+      let inner = resolved arguments who in
+      reach (move where call.at call.at) call (List.map (map_holders (fun _ h -> inner h)) call.arguments) (List.map inner call.who)
+    in
+    List.iter one node.calls
+  done;
+  List.iter (fun site -> add start top site site.holders) top.sites;
+  Hashtbl.iter (fun (_, where) (node, arguments, who) -> List.iter (fun site -> add where node site (resolved arguments who site.holders)) node.sites) reached;
+  let order row = (row.what, row.line.line, row.line.col, row.handed, row.place) in
+  (List.sort (fun a b -> compare (order a) (order b)) (Hashtbl.fold (fun _ row all -> row :: all) found []), !all)
+
+(* `functions` and so on: from Lower. `outside i path`: what is known of the arguments of the first call; Explain itself knows nothing of them. *)
+let analyzed (program : Typed.program) told (functions, kinds, modes, name) =
+  let t =
+    {
+      program; told; functions = Hashtbl.create 256; modes; kinds; nodes = Hashtbl.create 256; count = 0; noting = false; next = -100; waiting = M.empty;
+      made_by = Table.create 64; from_array = Table.create 256; is = Table.create 256;
+    }
+  in
+  List.iter (fun (f : func) -> Hashtbl.replace t.functions f.name f) functions;
+  let func = Hashtbl.find t.functions name in
+  let anything i =
+    {
+      i = { h = holders_of [ (Outer (i, []), false); (Outer_cut (i, []), false); (Empty, false) ]; code = [ Handed_in (i, []) ]; text = false };
+      parts = [];
+      below = { h = holders_of [ (Under (i, []), false); (Under_cut (i, []), false); (Empty, false) ]; code = [ Handed_in (i, []) ]; text = false };
+    }
+  in
+  let top = node_for t name (List.mapi (fun i (_, kind) -> if is_object kind then anything i else leaf) func.params) in
+  let rec settle () =
+    match M.max_binding_opt t.waiting with
+    | None -> ()
+    | Some (number, node) ->
+        t.waiting <- M.remove number t.waiting;
+        look t node ~top:(node == top);
+        settle ()
+  in
+  let rec write_down done_ node =
+    if not (Hashtbl.mem done_ node.number) then (
+      Hashtbl.replace done_ node.number ();
+      look t node ~top:(node == top);
+      List.iter (fun call -> write_down done_ call.callee) node.calls)
+  in
+  (* Where arguments are put together, that can still say something new. *)
+  let rec all () =
+    settle ();
+    t.noting <- true;
+    write_down (Hashtbl.create 256) top;
+    t.noting <- false;
+    if not (M.is_empty t.waiting) then all ()
+  in
+  all ();
+  (t, top)
+
+(* What stands for a, b, … in a function that has them: a text, or a number if it has to be one. *)
+let memory (program : Typed.program) id =
+  let f = Hashtbl.find program.functions id in
+  let told = { names = Table.create 256; parts = Table.create 64; words = Table.create 64; read_at = Table.create 256; around = around program } in
+  let with_types ty =
+    let types = List.map (fun _ -> ty) f.types in
+    Core.told := Some told;
+    Fun.protect ~finally:(fun () -> Core.told := None) (fun () -> (types, Lower.explained program id types))
+  in
+  let types, made =
+    if f.types = [] then with_types Types.string else try with_types Types.string with Failure _ | Not_found | Syntax.Mistake _ | Invalid_argument _ -> with_types Types.i64
+  in
+  let t, top = analyzed program told made in
+  let rows, all = rows t top id in
+  { t; id; types; func = top.func; rows; all }
+
+(* ---- which function ---- *)
+
+exception Not_there of string
+
+(* How many letters have to change to get from one to the other. *)
+let distance a b =
+  let a = Letters.runes a and b = Letters.runes b in
+  let row = ref (Array.init (Array.length b + 1) Fun.id) in
+  Array.iteri
+    (fun i x ->
+      let next = Array.make (Array.length b + 1) (i + 1) in
+      Array.iteri (fun j y -> next.(j + 1) <- min (min next.(j) !row.(j + 1) + 1) (!row.(j) + if x = y then 0 else 1)) b;
+      row := next)
+    a;
+  !row.(Array.length b)
+
+let wanted (program : Typed.program) name =
+  let own = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || f.body = None then all else (Scope.title id, id) :: all) program.functions [] in
+  let own = List.sort compare own in
+  match List.assoc_opt name own with
+  | Some id -> id
+  | None when Hashtbl.mem program.functions name && Typed.the_body (Hashtbl.find program.functions name) <> None -> name
+  | None -> (
+      let last text = match String.rindex_opt text '.' with Some i -> String.sub text (i + 1) (String.length text - i - 1) | None -> text in
+      let away (title, _) = min (distance name title) (1 + distance (last name) (last title)) in
+      let near = List.filter (fun one -> away one <= max 1 ((String.length name + 2) / 3)) own in
+      let missing = Printf.sprintf "%s: there is no function %s" program.file name in
+      (* map, without the type that it stands below. *)
+      let in_library = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at && last id = name && id <> name && String.index_opt id '.' <> Some 0 then (if Typed.the_body f = None then id ^ " (built in)" else id) :: all else all) program.functions [] in
+      if in_library <> [] then raise (Not_there (Printf.sprintf "%s in the program; the library has %s" missing (String.concat ", " (List.sort compare in_library))));
+      match List.stable_sort (fun a b -> compare (away a) (away b)) near with
+      | (title, _) :: _ -> raise (Not_there (Printf.sprintf "%s; the nearest is %s" missing title))
+      | [] -> raise (Not_there missing))
+
+(* ---- how it is shown: only here ---- *)
+
+let words_of = function
+  | Always -> "always"
+  | Caller -> "depends on the caller"
+  | Handed_function -> "depends on the function handed in"
+  | Length_of -> "depends on the length"
+  | Unknown -> "unknown"
+  | No_items -> "only without items"
+
+(* The code at this place, as far as it fits: to the end of the line or of the brackets around it. *)
+let code_at texts (pos : Syntax.pos) =
+  match Option.map (String.split_on_char '\n') (List.assoc_opt pos.file texts) with
+  | Some lines when pos.line >= 1 && pos.line <= List.length lines ->
+      let runes = Array.map Syntax.utf8 (Letters.runes (List.nth lines (pos.line - 1))) in
+      let rec go i depth found =
+        if i >= Array.length runes then found
+        else if List.length found >= 26 then "…" :: found
+        else
+          match runes.(i) with
+          | "(" | "[" | "⟨" | "{" -> go (i + 1) (depth + 1) (runes.(i) :: found)
+          | ")" | "]" | "⟩" | "}" -> if depth = 0 then found else go (i + 1) (depth - 1) (runes.(i) :: found)
+          | "," when depth = 0 -> found
+          | one -> go (i + 1) depth (one :: found)
+      in
+      String.trim (String.concat "" (List.rev (go (max 0 (pos.col - 1)) 0 [])))
+  | _ -> ""
+
+let what_at texts row = if row.handed <> "" then row.handed ^ "(…)" else code_at texts row.line
+
+let heading answer =
+  let f = Hashtbl.find answer.t.program.functions answer.id in
+  let name (p : Typed.pattern) = match p.p with Typed.PName name -> own_name name | _ -> "_" in
+  let types = if f.types = [] then "" else Printf.sprintf "  with %s" (String.concat ", " (List.map2 (fun name ty -> name ^ " = " ^ Types.show ty) f.types answer.types)) in
+  (Printf.sprintf "%s(%s)" (Scope.title answer.id) (String.concat ", " (List.map (fun (p, _) -> name p) f.params)), types, f.at)
+
+let most_rows = 20
+
+(* More that it cannot tell than this say nothing any more: then only how many, and which functions to ask for. *)
+let most_unknown = 10
+
+let show ?(all = false) ?(most_unknown = most_unknown) ~texts answer =
+  let title, types, at = heading answer in
+  let out = Buffer.create 1024 in
+  Printf.bprintf out "%s  %s:%d%s\n" title at.file at.line types;
+  let section about name =
+    let rows, no_items = List.partition (fun row -> row.known <> No_items) (List.filter (fun row -> row.what = about) answer.rows) in
+    let unknown, others = List.partition (fun row -> row.known = Unknown) rows in
+    let rows, left_out = if all || List.length unknown <= most_unknown then (rows, []) else (others, unknown) in
+    if rows = [] then Printf.bprintf out "  %s: none%s\n" name (if left_out = [] then "" else " that is certain")
+    else (
+      Printf.bprintf out "  %s\n" name;
+      (* If they do not all fit, those that say most, still in the order of their lines. *)
+      let says row = match row.known with Always -> 0 | Unknown -> 2 | _ -> 1 in
+      let shown = if all then rows else
+        let best = List.filteri (fun i _ -> i < most_rows) (List.stable_sort (fun a b -> compare (says a) (says b)) rows) in
+        List.filter (fun row -> List.memq row best) rows
+      in
+      let cells = List.map (fun row -> (line_of answer.t row.line, what_at texts row, row)) shown in
+      let widest f = List.fold_left (fun n cell -> max n (Array.length (Letters.runes (f cell)))) 0 cells in
+      let pad width text = text ^ String.make (width - Array.length (Letters.runes text)) ' ' in
+      let first = widest (fun (a, _, _) -> a) and second = widest (fun (_, b, _) -> b) in
+      List.iter
+        (fun (line, code, row) ->
+          let place = match row.place with Some (id, pos) -> Printf.sprintf " in %s, %s" (Scope.title id) (line_of answer.t pos) | None -> "" in
+          let reasons = if row.reasons = [] then "" else ": " ^ String.concat "; " row.reasons in
+          Printf.bprintf out "    %s  %s  %s%s%s\n" (pad first line) (pad second code) (words_of row.known) place reasons)
+        cells;
+      if List.length rows > List.length shown then Printf.bprintf out "    and %d more: --all\n" (List.length rows - List.length shown));
+    if left_out <> [] then (
+      let count = Hashtbl.create 16 in
+      List.iter (fun row -> Option.iter (fun (id, _) -> if id <> answer.id then Hashtbl.replace count id (1 + Option.value (Hashtbl.find_opt count id) ~default:0)) row.place) left_out;
+      let most = List.sort (fun (a, n) (b, m) -> compare (m, a) (n, b)) (List.of_seq (Hashtbl.to_seq count)) in
+      let names = List.filteri (fun i _ -> i < 5) (List.map (fun (id, _) -> Scope.title id) most) in
+      Printf.bprintf out "    and %d that it cannot tell from here%s\n" (List.length left_out) (if names = [] then ": --all" else "; ask for one of these by itself: " ^ String.concat ", " names));
+    if no_items <> [] then
+      Printf.bprintf out "    left out: the first item of an array without items, which copies nothing: %s\n" (String.concat ", " (List.fold_left (fun found row -> let line = line_of answer.t row.line in if List.mem line found then found else found @ [ line ]) [] no_items))
+  in
+  section Copies "copies";
+  if List.exists (fun row -> row.what = Again) answer.rows then section Again "all items written again, whoever holds them";
+  section New "new memory";
+  Buffer.contents out
+
+let json ~texts answer =
+  let _, _, at = heading answer in
+  let text s = Syntax.quoted s in
+  let record fields = "{" ^ String.concat ", " (List.map (fun (name, value) -> text name ^ ": " ^ value) fields) ^ "}" in
+  let place (pos : Syntax.pos) = [ ("file", text pos.file); ("line", string_of_int pos.line) ] in
+  let one row =
+    let inner = match row.place with Some (id, pos) -> [ ("in", record (("function", text (Scope.title id)) :: place pos)) ] | None -> [] in
+    record (place row.line @ [ ("code", text (what_at texts row)); ("known", text (words_of row.known)); ("why", "[" ^ String.concat ", " (List.map text row.reasons) ^ "]") ] @ inner)
+  in
+  let list about = match List.filter (fun row -> row.what = about) answer.rows with [] -> "[]" | rows -> "[\n  " ^ String.concat ",\n  " (List.map one rows) ^ "\n]" in
+  let types = "[" ^ String.concat ", " (List.map (fun ty -> text (Types.show ty)) answer.types) ^ "]" in
+  record ([ ("function", text (Scope.title answer.id)) ] @ place at @ [ ("types", types); ("copies", list Copies); ("writtenAgain", list Again); ("newMemory", list New) ]) ^ "\n"

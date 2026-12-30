@@ -25,8 +25,8 @@ src/eval.ml
 
 == the sum of a type begins with its first item
 src/lower.ml
--- C.Call (ask s loop make, [ xs; C.Int 0L; the "0" [] ])
-++ C.Call (ask s loop make, [ xs; C.Int 1L; the "0" [] ])
+-- called (ask s loop make, [ xs; C.Int 0L; the "0" [] ])
+++ called (ask s loop make, [ xs; C.Int 1L; the "0" [] ])
 
 == 1 in generic code is a number for every type
 src/lower.ml

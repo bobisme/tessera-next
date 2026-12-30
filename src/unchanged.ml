@@ -55,16 +55,16 @@ let plain ~name params body =
         Let (v, a, go b)
     | If (a, b, c) -> (
         match all [ a; b; c ] with [ a; b; c ] -> If (a, b, c) | _ -> assert false)
-    | Call (f, es) ->
+    | Call (f, es, _) ->
         let f = name f in
-        Call (f, all es)
+        Call (f, all es, nowhere.pos)
     | Closure (f, es, _) ->
         let f = name f in
         Closure (f, all es, nowhere)
     | Runtime (f, es, _) -> Runtime (f, all es, nowhere)
-    | Apply (f, es, kind) ->
+    | Apply (f, es, kind, _) ->
         let f = go f in
-        Apply (f, all es, kind)
+        Apply (f, all es, kind, nowhere.pos)
     | Object (case, es, _) -> Object (case, all es, nowhere)
     | Case (a, layout) -> Case (go a, layout)
     | Array (es, flag, _) -> Array (all es, flag, nowhere)
@@ -109,14 +109,14 @@ let named body =
   let rec go e =
     match e with
     | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
-    | Call (f, es) | Closure (f, es, _) ->
+    | Call (f, es, _) | Closure (f, es, _) ->
         found := f :: !found;
         List.iter go es
     | Runtime (f, es, _) ->
         if not (only_arguments f) then known := false;
         List.iter go es
     | Object (_, es, _) | Array (es, _, _) | Join (es, _) | Op (_, es) -> List.iter go es
-    | Apply (f, es, _) -> List.iter go (f :: es)
+    | Apply (f, es, _, _) -> List.iter go (f :: es)
     | Tag a | Length a | Part (a, _, _) | Case (a, _) | Return a | Once (_, a, _) -> go a
     | Let (_, a, b) | Item (a, b, _) | Byte (a, b) | Finite (a, b) | Block (_, a, b) -> go a; go b
     | If (a, b, c) | Checked (_, a, b, c) | StopNumbers (a, b, _, c, _) -> go a; go b; go c

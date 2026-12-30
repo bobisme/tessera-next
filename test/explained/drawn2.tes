@@ -1,0 +1,55 @@
+type R ← ⟨a: Array I64, b: Array I64, w: Array (Array I64), n: I64⟩
+type Q ← ⟨r: R, f: I64 → Array I64, o: Option R⟩
+fixed ← [1, 2, 3]
+fixedRows ← [[1, 2], [3]]
+f0(p0: Option (Array I64)) → Array I64 ←
+  (_, v2) ← ([1], [2])
+  v4 ← [9, 7]
+  match (if 9 > 2 then p0 else p0)
+    Some(_) →
+      (_, _) ← (v4, getOr(set(v2, 0, 4), fixed))
+      ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v14 ↦ [v14], o: None⟩.r.a
+    None →
+      _ ← fold(0..<1, fold(0..<4, ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, (v17, _) ↦ v17), (v16, _) ↦ fold(0..<1, v16, (_, _) ↦ v16))
+      getOr(p0, (if 8 > 7 then v4 else v2))
+f1(p0: I64) → R ←
+  v22 ← (getOr(set([2, 6], 0, p0), fixed), fold(0..<1, Array.repeat(3, 4), (v26, _) ↦ v26))
+  v28 ← fold(0..<3, ⟨a: fixed, b: fixed, w: [[3]], n: p0⟩, (v29, _) ↦ v29)
+  if p0 > 4 then
+    _ ← v22
+    fold(0..<4, ⟨..v28, a: [6, 1]⟩, (_, _) ↦ ⟨..v28, a: [6, 4]⟩)
+  else
+    _ ← (if modulo(p0 + p0, 7) > 1 then (if p0 > 2 then Array.repeat(15, 6) else fixed) else take(Array.repeat(40, 1), 2))
+    ⟨..v28, a: f0(None)⟩
+f2(p0: (Array I64, Array I64), p1: Q, down: I64) → Array I64 ←
+  if down > 0 then
+    _ ← 0
+    f2(p0, (if 2 > 7 then p1 else p1), down - 1)
+  else
+    _ ← sort(update(fixed, 0, v51 ↦ modulo(v51 + v51, 99)))
+    p1.r.b
+f2Down(p0: (Array I64, Array I64), p1: Q) → Array I64 ← f2(p0, p1, 3)
+f3(p0: Q, p1: R) → R ←
+  _ ← (f0(Some([4])), (v59 ↦ v59)(Array.repeat(14, 2)))
+  _ ← p1
+  _ ← [..(v65 ↦ v65)(fixed), 6]
+  p1
+f4(p0: R, p1: Option (Array I64), p2: Array I64) → (Array I64, Array I64) ←
+  _ ← ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v70 ↦ [v70], o: None⟩.r.a
+  _ ← update(p0.w, 0, _ ↦ p2)
+  _ ← p0
+  _ ← [1, 7]
+  ([1], [2])
+f5(p0: Array (Array I64), p1: I64) → Array (Array I64) ←
+  _ ← (v80 ↦ (v82 ↦ v82)(v80))
+  _ ← (_ ↦ ([1], [2]).0)
+  map((if p1 > 7 then p0 else p0), v87 ↦ update(v87, 0, v88 ↦ modulo(v88 + v88, 99)))
+main(input: String) → String ←
+  n ← length(input)
+  v89 ← f0(Some(Array.repeat(19, 6)))
+  v92 ← f1(0)
+  v94 ← f2Down(f4(v92, None, v89), (if n > 2 then ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v96 ↦ [v96], o: None⟩ else ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v97 ↦ [v97], o: None⟩))
+  v98 ← f3(⟨..⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v100 ↦ [v100], o: None⟩, o: Some(v92)⟩, v92)
+  v101 ← f4(f3(⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v102 ↦ [v102], o: None⟩, v98), set(v89, 0, n), v94)
+  v104 ← f5([[9]], (if n > 5 then n else n))
+  f"{v89} {v92} {v94} {v98} {v101} {v104}"

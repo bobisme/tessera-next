@@ -20,8 +20,8 @@ src/cases.ml
 
 == a function that hands on what set gives does not count
 src/cases.ml
---   | Call (name, es) -> Option.value (in_place t name es) ~default:e
-++   | Call (name, es) when 1 > 2 -> Option.value (in_place t name es) ~default:e
+--   | Call (name, es, pos) -> Option.value (in_place t name es pos) ~default:e
+++   | Call (name, es, pos) when 1 > 2 -> Option.value (in_place t name es pos) ~default:e
 
 == a number of the old record is read behind the call
 src/memory.ml
@@ -35,5 +35,5 @@ src/cases.ml
 
 == small functions that hand on to each other get too large
 src/cases.ml
---       match copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put } f.body with e -> Some e | exception Give_up -> None)
-++       Some (copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put } f.body))
+--       match copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put; by } f.body with e -> Some e | exception Give_up -> None)
+++       Some (copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put; by } f.body))

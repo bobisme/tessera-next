@@ -33,5 +33,5 @@ src/items.ml
 
 == a written divisor takes the two sides the other way round
 src/lower.ml
---       bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; finite = false; name = id; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
-++       bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; finite = false; name = id; itself = None; stops_as = Some (place_in env pos) } (f.params, [ C.Int n; a ]))
+--       bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; finite = false; name = id; library = C.in_library f.at; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
+++       bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; finite = false; name = id; library = C.in_library f.at; itself = None; stops_as = Some (place_in env pos) } (f.params, [ C.Int n; a ]))

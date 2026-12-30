@@ -38,6 +38,8 @@ type site = {
   drops : int;
   last_drops : int;
   unexplained : int;
+  runs : int; (* how often the program came by here *)
+  appended : int; (* all items of an array behind those of another one, so often *)
 }
 
 type work = { name : string; dups : int; static_dups : int; drops : int; static_drops : int; last_drops : int; opens : int; alone : int }
@@ -74,49 +76,56 @@ let is_library (program : Typed.program) name =
 
 exception Stopped of string
 
-let count ?(input = "") ?(words = []) (program : Typed.program) =
+(* Built once, and then for any number of inputs. The second function takes it away. *)
+let counter (program : Typed.program) =
   let counting = Clif.counting (is_library program) in
   let code = Clif.program ~counting (Lower.run program) in
   let folder = Leftovers.folder "made" in
   let target = Filename.concat folder "program" and numbers = Filename.concat folder "counts" in
   link code target;
   let functions = Array.of_list (List.rev counting.counted_list) in
-  Unix.putenv "TESSERA_COUNTS" (Printf.sprintf "%d %d %s" counting.site_count (Array.length functions) numbers);
-  let result = Build.execute ~input target words in
-  let text = Build.try_read numbers in
-  List.iter (fun file -> if Sys.file_exists file then Sys.remove file) [ target; numbers ];
-  Sys.rmdir folder;
-  let unknown = { Clif.func = "the runtime"; op = ""; mark = Core.nowhere; words = 0 } in
-  let places = Array.of_list (unknown :: List.rev counting.sites) in
-  let found = { sites = []; users = []; works = []; runtime = (0, 0); program } in
-  let line found text =
-    match String.split_on_char ' ' text with
-    | "site" :: i :: numbers ->
-        let n = Array.of_list (List.map int_of_string numbers) in
-        let part from count = Array.sub n from count in
-        let site =
-          {
-            site = places.(int_of_string i);
-            made = part 0 4; bytes = part 4 4; freed = part 8 4;
-            again = n.(12); borrowed = n.(13); borrowed_saved = n.(14);
-            fresh = part 15 7; reused = part 22 7; inner = part 29 7;
-            copies = n.(36); moves = n.(37); resized = n.(38);
-            dups = n.(39); drops = n.(40); last_drops = n.(41); unexplained = n.(42);
-          }
-        in
-        { found with sites = site :: found.sites }
-    | [ "for"; i; j; n ] -> { found with users = (functions.(int_of_string j), int_of_string i, int_of_string n) :: found.users }
-    | "function" :: i :: numbers -> (
-        match List.map int_of_string numbers with
-        | [ dups; static_dups; drops; static_drops; last_drops; opens; alone ] ->
-            { found with works = { name = functions.(int_of_string i); dups; static_dups; drops; static_drops; last_drops; opens; alone } :: found.works }
-        | _ -> assert false)
-    | [ "runtime"; _; dups; drops ] -> { found with runtime = (int_of_string dups, int_of_string drops) }
-    | _ -> found
+  let run input words =
+    Unix.putenv "TESSERA_COUNTS" (Printf.sprintf "%d %d %s" counting.site_count (Array.length functions) numbers);
+    let result = Build.execute ~input target words in
+    let text = Build.try_read numbers in
+    if Sys.file_exists numbers then Sys.remove numbers;
+    let unknown = { Clif.func = "the runtime"; op = ""; mark = Core.nowhere; words = 0 } in
+    let places = Array.of_list (unknown :: List.rev counting.sites) in
+    let found = { sites = []; users = []; works = []; runtime = (0, 0); program } in
+    let line found text =
+      match String.split_on_char ' ' text with
+      | "site" :: i :: numbers ->
+          let n = Array.of_list (List.map int_of_string numbers) in
+          let part from count = Array.sub n from count in
+          let site =
+            {
+              site = places.(int_of_string i);
+              made = part 0 4; bytes = part 4 4; freed = part 8 4;
+              again = n.(12); borrowed = n.(13); borrowed_saved = n.(14);
+              fresh = part 15 7; reused = part 22 7; inner = part 29 7;
+              copies = n.(36); moves = n.(37); resized = n.(38);
+              dups = n.(39); drops = n.(40); last_drops = n.(41); unexplained = n.(42); runs = n.(43); appended = n.(44);
+            }
+          in
+          { found with sites = site :: found.sites }
+      | [ "for"; i; j; n ] -> { found with users = (functions.(int_of_string j), int_of_string i, int_of_string n) :: found.users }
+      | "function" :: i :: numbers -> (
+          match List.map int_of_string numbers with
+          | [ dups; static_dups; drops; static_drops; last_drops; opens; alone ] ->
+              { found with works = { name = functions.(int_of_string i); dups; static_dups; drops; static_drops; last_drops; opens; alone } :: found.works }
+          | _ -> assert false)
+      | [ "runtime"; _; dups; drops ] -> { found with runtime = (int_of_string dups, int_of_string drops) }
+      | _ -> found
+    in
+    match text with
+    | Ok text when String.ends_with ~suffix:"end 0\n" text -> (List.fold_left line found (String.split_on_char '\n' text), places, result)
+    | _ -> raise (Stopped (Printf.sprintf "the program did not reach its end, so there are no counts (code %d):\n%s" result.code result.err))
   in
-  match text with
-  | Ok text when String.ends_with ~suffix:"end 0\n" text -> (List.fold_left line found (String.split_on_char '\n' text), places, result)
-  | _ -> raise (Stopped (Printf.sprintf "the program did not reach its end, so there are no counts (code %d):\n%s" result.code result.err))
+  (run, fun () -> Sys.remove target; Sys.rmdir folder)
+
+let count ?(input = "") ?(words = []) program =
+  let run, away = counter program in
+  Fun.protect ~finally:away (fun () -> run input words)
 
 (* ---- added up ---- *)
 

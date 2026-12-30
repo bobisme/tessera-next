@@ -1417,6 +1417,11 @@ let large () =
 
 (* A state that is handed along keeps no second holder of its arrays, so a step does not copy them (bn-2ya). The runtime counts the copies: exact on
    any machine, unlike instructions, which are an estimate for a program as short as this if several are counted at the same time. *)
+let library_answers () =
+  match mistakes "p.tes" "main(input: String) → String ← input\n" with
+  | Error found -> check "library_answers" ~got:found ~wanted:"a good program"
+  | Ok program -> check "each public function of the library for arrays, Dicts and Sets says what it writes again" ~got:(String.concat "\n" (Library_answers.missing program)) ~wanted:""
+
 let holders () =
   let path = "holders.tes" in
   let text = Build.read_file path in
@@ -1596,6 +1601,7 @@ let suite () =
       refused_text ();
       large_frames ();
       names_apart ();
+      library_answers ();
       good_file ~slow:true "files/last_place.tes";
       large ();
       holders ();

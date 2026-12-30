@@ -417,7 +417,7 @@ let rec emit s env ~last e =
       line s [ "jump "; List.assoc label env.labels ];
       None
   | Return e -> emit s env ~last:true e
-  | Call (name, es) ->
+  | Call (name, es, _) ->
       all es (fun vs ->
           let arguments = String.concat ", " vs in
           if last && name = s.self then (
@@ -452,7 +452,7 @@ let rec emit s env ~last e =
           at_site s "function" mark (1 + List.length es);
           let code = compute s [ "func_addr.i64 "; function_name s name ] in
           give (create s (refs_of s ~code:true es) (code :: vs)))
-  | Apply (f, es, kind) ->
+  | Apply (f, es, kind, _) ->
       all (f :: es) (fun vs ->
           note_refs s "through" es (List.tl vs);
           let code = compute s [ "load.i64 notrap aligned "; List.hd vs ] in
@@ -735,7 +735,7 @@ let counting is_library =
 
 (* Not always in the last place, but then it only gets a block too many. *)
 let rec calls name = function
-  | Call (other, es) -> other = name || List.exists (calls name) es
+  | Call (other, es, _) -> other = name || List.exists (calls name) es
   | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> calls name e
   | Reuse (_, es, _) -> List.exists (calls name) es
   | e -> List.exists (calls name) (Cases.parts e)

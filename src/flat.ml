@@ -170,7 +170,7 @@ let flow t ~func ~by_address ~result e =
             unify part target;
             if (find n).whole then make_whole target
         | _ -> ())
-    | Call (f, es) ->
+    | Call (f, es, _) ->
         let give e (param, kind) =
           if kind = Ref then (
             let its = node_of t param in
@@ -288,6 +288,16 @@ let arranged n key =
   let one kind = if key = product then place next else if kind = Raw then place raw else place reference in
   (List.map (List.map one) words, all)
 
+(* For Explain: which field of the record `v` each of its words is, or is a part of. *)
+let tell_words w v =
+  tell (fun told ->
+      match group w v with
+      | Some n when is_product n ->
+          let all = Array.of_list (words_of w v) in
+          let one field i = match all.(i) with Var own when not (Table.mem told.names own || Table.mem told.words own) -> Table.replace told.words own (v, field) | _ -> () in
+          List.iteri (fun field -> List.iter (one field)) (fst (arranged n product))
+      | _ -> ())
+
 (* All words for this case, whose own ones are `leaves`. Where another case has more of them, there is a 0. *)
 let filled n key leaves k =
   let places, all = arranged n key in
@@ -358,10 +368,11 @@ let rec rewrite w ~result target e =
       match group w v with
       | Some n -> (
           match made_here w n a with
-          | Some give -> give (fun words -> Table.replace w.values v words; go target b)
+          | Some give -> give (fun words -> Table.replace w.values v words; tell_words w v; go target b)
           | None ->
               let vs = List.map (named w) (kinds_of n) in
               Table.replace w.values v (List.map (fun v -> Var v) vs);
+              tell_words w v;
               let a = go (Some n) a in
               Many (vs, a, go target b))
       | None -> (
@@ -383,9 +394,9 @@ let rec rewrite w ~result target e =
   | Return a -> Return (go result a)
   | Once (name, a, k) -> Once (name, go None a, k)
   | Jump _ | Stop _ | Int _ | Str _ | Message _ -> e
-  | Call (f, es) -> (
+  | Call (f, es, pos) -> (
       let one e (param, _) = match e with Var v when group w param <> None -> words_of w v | _ -> [ atom w e ] in
-      let call = Call (f, List.concat (List.map2 one es (Hashtbl.find w.t.functions f).params)) in
+      let call = Call (f, List.concat (List.map2 one es (Hashtbl.find w.t.functions f).params), pos) in
       let gives = Hashtbl.find w.t.results f in
       match target with
       | None when (Hashtbl.find w.t.functions f).results = [ Ref ] && in_words gives ->
@@ -468,6 +479,7 @@ let program fresh kinds by_address functions =
         | Some n ->
             let own = List.map (fun kind -> (named w kind, kind)) (kinds_of n) in
             Table.replace w.values v (List.map (fun (v, _) -> Var v) own);
+            tell_words w v;
             own
       in
       let gives = Hashtbl.find t.results f.name in

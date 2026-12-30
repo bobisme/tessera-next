@@ -58,6 +58,10 @@ struct Site {
     last_drops: u64,
     /// Taken apart or dropped in another call than the one that made them, though they have been nowhere. Must be 0.
     unexplained: u64,
+    /// How often the program came by here.
+    runs: u64,
+    /// How often all items of an array went behind those of another one here.
+    appended: u64,
 }
 
 const FUNCTION: usize = 7;
@@ -219,6 +223,11 @@ pub unsafe fn copied() {
     unsafe { (*SITES.add(SITE)).copies += 1 }
 }
 
+/// All items of an array go behind those of another one. Only `tessera explain memory` is compared with this.
+pub unsafe fn appended() {
+    unsafe { (*SITES.add(SITE)).appended += 1 }
+}
+
 pub unsafe fn grown(by_system: bool) {
     unsafe {
         let site = &mut *SITES.add(SITE);
@@ -249,6 +258,7 @@ pub unsafe extern "C" fn tes_count_back(round: Word) {
 pub unsafe extern "C" fn tes_count_site(site: Word, round: Word) {
     unsafe {
         SITE = site as usize;
+        (*SITES.add(SITE)).runs += 1;
         ROUND = round;
     }
 }

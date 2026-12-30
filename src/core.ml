@@ -22,9 +22,29 @@ type layout = { size : int; refs : bool array; always : bool; case : int }
 
 (* Where in the program something is made, and what: a type, or "" where the code shows it. Only for whoever counts what a program makes (test/made.ml);
    no decision may depend on it. *)
-type mark = { pos : Syntax.pos; what : string }
+(* `by`: if code of another function was written in the place of a call, where that call is. Only while Explain asks (`told`), else nowhere. *)
+type mark = { pos : Syntax.pos; what : string; by : Syntax.pos }
 
-let nowhere = { pos = { Syntax.file = ""; line = 0; col = 0 }; what = "" }
+let nowhere =
+  let pos = { Syntax.file = ""; line = 0; col = 0 } in
+  { pos; what = ""; by = pos }
+
+let in_library (pos : Syntax.pos) = pos.file = "library" || pos.line = 0
+
+(* What the variables are called in the program, and where they are read. Only for Explain, which needs words for them; else nobody asks, and it is None. *)
+type ty = .. (* its type, from lower.ml. Not from types.ml by name: the way from here to the machine code would then count as changed with each edit of the types *)
+type named = { name : string; ty : ty; from_library : bool }
+
+type told = {
+  names : named Table.t;
+  parts : (int * named) Table.t; (* names of the program for parts of a variable: which word, and its name. One or more *)
+  words : (int * int) Table.t; (* a word that Flat made of a record: the record, and which field it belongs to *)
+  read_at : Syntax.pos Table.t; (* one or more *)
+  around : Syntax.pos -> string option; (* the function of the program that this place is in *)
+}
+
+let told : told option ref = ref None
+let tell f = match !told with Some told -> f told | None -> ()
 
 type exp =
   | Var of int
@@ -35,10 +55,10 @@ type exp =
   | Many of int list * exp * exp (* the same with a value that comes as several words. From Flat, as the next one *)
   | Words of exp list (* such a value: only as the result of a piece *)
   | If of exp * exp * exp
-  | Call of string * exp list (* a function of this program *)
+  | Call of string * exp list * Syntax.pos (* a function of this program, and where it is called: only for Explain, no decision may depend on it *)
   | Runtime of string * exp list * mark (* tes_... *)
   | Closure of string * exp list * mark (* a function, and the values it takes along *)
-  | Apply of exp * exp list * kind
+  | Apply of exp * exp list * kind * Syntax.pos (* the same *)
   | Object of bool * exp list * mark (* its words, one behind the other. true: a case, whose first word is its number *)
   | Sure of int list * exp (* from here on these words are those of the case that was tested. In front of it they may be of another one, so nobody may look into them there *)
   | Case of exp * layout (* the same value, which is known to be this case here. Flat takes it out again *)
@@ -86,10 +106,10 @@ let operands e =
   (* A text is no operand: only the stop itself needs it. *)
   let placed place = match place with Message _ -> ([], fun _ -> place) | _ -> ([ place ], List.hd) in
   match e with
-  | Call (f, es) -> (es, fun es -> Call (f, es))
+  | Call (f, es, pos) -> (es, fun es -> Call (f, es, pos))
   | Runtime (f, es, mark) -> (es, fun es -> Runtime (f, es, mark))
   | Closure (f, es, mark) -> (es, fun es -> Closure (f, es, mark))
-  | Apply (f, es, k) -> (f :: es, function f :: es -> Apply (f, es, k) | [] -> assert false)
+  | Apply (f, es, k, pos) -> (f :: es, function f :: es -> Apply (f, es, k, pos) | [] -> assert false)
   | Object (case, es, mark) -> (es, fun es -> Object (case, es, mark))
   | Words es -> (es, fun es -> Words es)
   | Case (a, layout) -> ([ a ], one (fun a -> Case (a, layout)))
@@ -160,10 +180,10 @@ let print func =
     | Var v -> Printf.sprintf "v%d" v
     | Int n -> Int64.to_string n
     | Str s | Message s -> Syntax.quoted s
-    | Call (f, es) -> Printf.sprintf "%s(%s)" f (all es)
+    | Call (f, es, _) -> Printf.sprintf "%s(%s)" f (all es)
     | Runtime (f, es, _) -> Printf.sprintf "%%%s(%s)" f (all es)
     | Closure (f, es, _) -> Printf.sprintf "closure %s[%s]" f (all es)
-    | Apply (f, es, _) -> Printf.sprintf "%s(%s)" (small f) (all es)
+    | Apply (f, es, _, _) -> Printf.sprintf "%s(%s)" (small f) (all es)
     | Sure (vs, e) -> Printf.sprintf "(sure of %s; %s)" (names vs) (small e)
     | Words es -> Printf.sprintf "words %s" (all es)
     | Many (vs, a, b) -> Printf.sprintf "(%s ← %s; %s)" (names vs) (small a) (small b)

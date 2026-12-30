@@ -46,16 +46,16 @@ src/clif.ml
 
 == calls in the last place are ordinary ones
 src/clif.ml
---   | Call (name, es) ->
+--   | Call (name, es, _) ->
 --       all es (fun vs ->
-++   | Call (name, es) ->
+++   | Call (name, es, _) ->
 ++       let last = false in
 ++       all es (fun vs ->
 
 == calls of values in the last place are ordinary ones
 src/clif.ml
---   | Apply (f, es, kind) ->
+--   | Apply (f, es, kind, _) ->
 --       all (f :: es) (fun vs ->
-++   | Apply (f, es, kind) ->
+++   | Apply (f, es, kind, _) ->
 ++       let last = false in
 ++       all (f :: es) (fun vs ->

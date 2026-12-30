@@ -1,11 +1,11 @@
-"""state_loops.py SEED COUNT [--keep FOLDER]: loops over commands with a state record. Which of them copy an array in each round?
+"""state_loops.py SEED COUNT [--keep FOLDER [--every]]: loops over commands with a state record. Which of them copy an array in each round?
 
 Each program has a record with 2 to 6 arrays, some of them in records below, and one step: a match with guards, arms that bind the state anew, `?`, helpers.
 On each way through the step an array is used up at most once, and is not read again behind that: it is written, handed on or replaced. So one holder
 is enough, and any copy that comes again with each round is one that the compiler could save. (An array that a guard uses up, while an arm below still
 reads the old one, has to be copied. No program here does that.)
 
-Prints how many copy, and the shortest ones."""
+Prints how many copy, and the shortest ones. --keep writes these into the folder, with --every all that run: for test/explained.ml."""
 
 import collections
 import concurrent.futures
@@ -338,16 +338,18 @@ def run(folder, command, **more):
 COMPILER = os.environ.get("TESSERA_LOOPS_COMPILER", f"{ROOT}/_build/default/bin/main.exe")
 
 
-def copies(folder, text, base="a"):
-    """How many copies 200 rounds more need. And what it gives, or why there is no program."""
+def compiled(folder, text, base="a"):
+    """Why there is no program, or None, and the text without helpers and names that nobody uses."""
     path = f"{folder}/{base}.tes"
     said = ""
-    for _ in range(12):  # helpers and names that nobody uses
+    for _ in range(12):
         with open(path, "w") as f:
             f.write(text)
-        out, said, code = run(folder, [COMPILER, "build", path, "-o", f"{folder}/{base}.x"])
+        _, said, code = run(folder, [COMPILER, "build", path, "-o", f"{folder}/{base}.x"])
+        if code == 0:
+            return None, text
         unused = sorted({(int(a) - 1, int(b) - 1) for a, b in re.findall(r"\.tes:(\d+):(\d+): nobody", said)}, reverse=True)
-        if code == 0 or not unused:
+        if not unused:
             break
         rows = text.split("\n")
         for line, column in unused:
@@ -360,7 +362,13 @@ def copies(folder, text, base="a"):
                 name = re.match(r"\w*", rows[line][column:])[0]
                 rows[line] = rows[line][:column] + "_" + rows[line][column + len(name) :]
         text = "\n".join(rows)
-    if code:
+    return said, text
+
+
+def copies(folder, text, base="a"):
+    """How many copies 200 rounds more need. And what it gives, or why there is no program."""
+    said, text = compiled(folder, text, base)
+    if said:
         return None, said, text
     found, outs = [], ""
     for n in ("200", "400"):
@@ -378,7 +386,7 @@ def one(seed, keep):
     text = step.program()
     with tempfile.TemporaryDirectory(prefix="loops") as folder:
         more, said, text = copies(folder, text)
-    if keep and (more is None or more > 3):
+    if keep and (more is not None if "--every" in sys.argv else more is None or more > 3):
         with open(f"{keep}/{seed}.tes", "w") as f:
             f.write(text)
     return seed, more, said, text, sorted(step.features)

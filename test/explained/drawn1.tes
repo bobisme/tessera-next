@@ -1,0 +1,63 @@
+type R ← ⟨a: Array I64, b: Array I64, w: Array (Array I64), n: I64⟩
+type Q ← ⟨r: R, f: I64 → Array I64, o: Option R⟩
+fixed ← [1, 2, 3]
+fixedRows ← [[1, 2], [3]]
+f0(p0: Array I64 → Array I64, p1: Array I64, p2: I64 → Array I64, down: I64) → Array (Array I64) ←
+  if down > 0 then
+    _ ← 0
+    f0(p0, p0(p1), ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v3 ↦ [v3], o: None⟩.f, down - 1)
+  else
+    (v5, _) ← (p1, p1)
+    [..[[1], ..drop([..[[7]], v5], 1)], [..v5, 0]]
+f0Down(p0: Array I64 → Array I64, p1: Array I64, p2: I64 → Array I64) → Array (Array I64) ← f0(p0, p1, p2, 1)
+f1(p0: R) → Array I64 ←
+  v13 ← map(Some(Array.repeat(3, 3)), v14 ↦ [..v14, ..v14])
+  v18 ← (v19 ↦ [v19])
+  _ ← (if length(fixedRows) > 7 then ⟨..⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v24 ↦ [v24], o: None⟩, f: v18⟩ else ⟨r: p0, f: v18, o: None⟩)
+  (v26, _) ← (if sum(take([6, 9], 2)) > 9 then (Array.repeat(1, 3), Array.repeat(9, 8)) else (if 9 > 6 then ([1], [2]) else ([1], [2])))
+  match v13
+    Some(v36) →
+      v37 ← [..fold(0..<3, v36, (v39, _) ↦ v39), 0]
+      v37
+    None →
+      _ ← [6, 0]
+      v26
+f2(p0: R, p1: R, p2: Array I64, down: I64) → Array (Array I64) ←
+  if down > 0 then
+    _ ← 0
+    f2(fold(0..<2, p1, (v43, _) ↦ v43), p0, p2, down - 1)
+  else
+    v45 ← modulo(p0.n + sum(take(p2, 2)), 7)
+    match set(p2, 0, v45)
+      Some(_) →
+        v51 ← (if v45 > 0 then p0 else p0).n
+        f0Down((if v51 > 2 then (v53 ↦ update(v53, 0, y ↦ y + 1)) else (v54 ↦ update(v54, 0, y ↦ y + 1))), update(p2, 0, v55 ↦ modulo(v55 + v55, 99)), ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v57 ↦ [v57], o: None⟩.f)
+      None →
+        _ ← ⟨..⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v61 ↦ [v61], o: None⟩, r: p0⟩.f
+        update([[1], ..drop([..[[5]], p2], 1)], 0, _ ↦ f1(p0))
+f2Down(p0: R, p1: R, p2: Array I64) → Array (Array I64) ← f2(p0, p1, p2, 3)
+f3(p0: Array I64, p1: Array I64, p2: Option (Array I64)) → R ←
+  v65 ← (if length(fixedRows) > 6 then ⟨..⟨a: [1], b: fixed, w: [[2]], n: 1⟩, n: 9⟩ else ⟨a: [1], b: fixed, w: [[2]], n: 1⟩)
+  _ ← (_ ↦ p1)
+  v65
+f4(p0: R, down: I64) → Array I64 ←
+  if down > 0 then
+    _ ← 0
+    f4(p0, down - 1)
+  else
+    v75 ← f3(map(Array.repeat(20, 3), v76 ↦ modulo(v76 × v76, 50)), fold(0..<3, [9, 8], (v78, _) ↦ v78), None)
+    if fixed[0] > 1 then
+      _ ← (if length(fixed) > 8 then f2Down(v75, v75, Array.repeat(6, 9)) else [..fixedRows, [1, 9]])
+      f1(⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v91 ↦ [v91], o: None⟩.r)
+    else
+      _ ← (if modulo(1 + 6, 7) > 0 then ⟨..⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v97 ↦ [v97], o: None⟩, r: v75⟩ else ⟨..⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v99 ↦ [v99], o: None⟩, o: Some(p0)⟩)
+      Array.repeat(3, (if 8 > 1 then [0, 4] else Array.repeat(5, 7)))[0]
+f4Down(p0: R) → Array I64 ← f4(p0, 3)
+main(input: String) → String ←
+  n ← length(input)
+  v104 ← f0Down((if n > 9 then (v105 ↦ update(v105, 0, y ↦ y + 1)) else (v106 ↦ v106)), [n, ..Array.repeat(4, 1)], (_ ↦ [8, 0]))
+  v111 ← f1(f3(Array.repeat(5, 3), Array.repeat(16, 7), None))
+  v115 ← f2Down(⟨a: [1], b: fixed, w: [[2]], n: 1⟩, ⟨a: v111, b: v111, w: v104, n: n⟩, f1(⟨a: [1], b: fixed, w: [[2]], n: 1⟩))
+  v119 ← f3(take(v111, 1), getOr(Some([4]), v111), set(v111, 0, n))
+  v124 ← f4Down(v119)
+  f"{v104} {v111} {v115} {v119} {v124}"

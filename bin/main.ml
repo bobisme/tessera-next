@@ -12,6 +12,9 @@ let usage =
   \                              only those whose code has changed since they passed\n\
    tessera places FILE [COMMIT]  what is new since the last or this commit, and all places that take no notice of it\n\
    tessera compare FILE [COMMIT] do the functions that are not as in the last or this commit still give the same?\n\
+   tessera explain memory FILE FUNCTION [--all] [--json]    which arrays it copies, which new memory it takes, in which line and why\n\
+  \                              always: each time that line runs. How often it runs is not counted\n\
+  \                              written again: the same items go into another array, as in sort; other values, as from map(xs, x ↦ x + 1), are new memory\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n\n\
    TESSERA_CACHE_LIMIT=10GB      how much check may keep in ~/.cache/tessera/checked, for all projects; 4GB without it\n"
@@ -182,6 +185,10 @@ let main () =
     | [ "compare"; _ ] | [ "compare"; _; _ ] when Sys.getenv_opt "TESSERA_LIMITED" = None && Sys.file_exists "/bin/sh" -> with_a_limit ()
     | [ "compare"; path ] -> show_compared (load_with_texts path)
     | [ "compare"; path; since ] when not (String.starts_with ~prefix:"-" since) -> show_compared ~since (load_with_texts path)
+    | "explain" :: "memory" :: path :: name :: options when List.for_all (fun one -> one = "--all" || one = "--json") options ->
+        let program, texts = load_with_texts ~all:true path in
+        let answer = Explain.memory program (Explain.wanted program name) in
+        print_string (if List.mem "--json" options then Explain.json ~texts answer else Explain.show ~all:(List.mem "--all" options) ~texts answer)
     | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))
     | [ "clif"; path ] -> print_string (Clif.program (Lower.run (load path)))
     | _ ->
@@ -189,6 +196,9 @@ let main () =
         exit 2
   with
   | Build.Failed why ->
+      prerr_endline why;
+      exit 1
+  | Explain.Not_there why ->
       prerr_endline why;
       exit 1
   (* What only shows when machine code is made: see Lower.func. *)

@@ -1,7 +1,55 @@
 # What a program does with memory: explain it first, promise it later
 
-Design from 2026-12-29 (bn-2vc), out of a discussion between Bob, another agent and the builder. Nothing of it is built. What stands under
-"Proposed" has not been decided by Bob.
+Design from 2026-12-29 (bn-2vc), out of a discussion between Bob, another agent and the builder. Copies and new memory are built, see the next part; the
+rest is not. What stands under "Proposed" has not been decided by Bob.
+
+## Built: `tessera explain memory FILE FUNCTION [--all] [--json]`
+
+    $ tessera explain memory program.tes main
+    main(input)  program.tes:44
+      copies
+        line 47  round(steps(failing(row(gu…  always in round, line 42: s.items still holds it
+        line 47  failing(row(guard(s, n), 5…  always in write, line 21: s.items is used again in line 24
+        line 48  fromStart(1)                 always in fromStart, line 28: it stands in the program
+
+Copies of arrays first, then new memory. Each row has the line in the function that was asked about, and if it happens in one that is called, its name and line. For a
+copy the reason names who else holds the array, since that is what has to change. `test/explained/forms.tes` has the usual forms, `forms.txt` what it says about them.
+
+| | |
+|---|---|
+| always | each time that line runs. A line in a branch or a loop runs as often as it runs; explain does not count |
+| depends on the caller | only if somebody outside of the function holds it too. Also: a constant is made when it is needed for the first time |
+| depends on the length | there is no room behind the last item, or a slice is small and its array large |
+| depends on the function handed in | what a parameter does that is called there |
+| unknown | explain cannot tell. How often it says that is a number to watch |
+
+- A constant of the program counts as held by somebody else.
+- The first item of an array without items takes new memory, but copies nothing: neither explain nor `TESSERA_CHECK=copies` counts it. Explain names these lines below the copies, as left out.
+- A function says what holds for itself, without a list of its callers. With type parameters it is looked at for `String`, or for `I64` if it needs a number; the
+  first line says so.
+- **All items written again, whoever holds them** is a list of its own, shown if it is not empty (`writtenAgain` with `--json`): `[x, ..all]`, `[..empty, ..big]`, `reverse`, `sort`, `filter`,
+  `flatten`, `keys`, `Set.union`, `enumerate` and other functions of the library that write the items of an array, or parts of them, into another one. Not: what a function handed in makes of them
+  (`map` with `x + 1`, `filterMap`, `tryMap`): that stands under new memory. In a loop over a growing array that is the square of its length. `TESSERA_CHECK=copies` counts none of it,
+  so its number belongs to the first list alone. The runtime of `./check explained` counts the `..`, so the judge knows them. What the library does item by item it cannot
+  count: for that `test/library_answers.ml` says what each public function of the library writes, a new one has to be entered there, and `./check all` compares it with what explain says. A `push(out, xs[i])` in the program itself has no row, since it says so. Texts are not looked at.
+- If explain cannot tell for more than ten rows of a list, it does not show them, but says how many there are and which functions have most of them, to ask for by themselves. `--all` and `--json` have them all.
+- A copy needs new memory; for a write to an item that is not said twice.
+- Exit code 0 if it could explain, also with copies; 1 if there is no such function, with the nearest name, or where the library has one: `map` is `Array.map`.
+
+**How** (`src/explain.ml`): it follows who holds what through the finished code, behind `src/memory.ml`, in which every hold and every release already stands. Each function is
+looked at once for each way in which its arguments are held. Names, places of reading and the lines of calls are written down only while explain runs, so `build`
+pays nothing: the same machine code, at most 0.14 % more instructions.
+
+**Is it true?** `./check explained [COUNT]` compares each place in the machine code with what the runtime counts there (`test/explained.ml`), once for `main` and once for each function on its own.
+It is wrong if something was copied or made at a place without a row, and also if a row says always and it was not each time. `test/shared_programs.py` draws programs for this in which
+many hold the same arrays. Seven small programs in `test/explained/` run in `./check all`; `test/planted/explained.txt` has the mistakes that they have to find.
+
+**What it cannot do yet**
+
+- In large programs that hand a state through many functions it loses track: for `main` of the checker in Tessera about six copies in ten are "unknown", nearly always
+  "too many values share it to tell" (more than ten that perhaps hold it). Longer lists do not help, they only cost time. Asked for a single function it says more.
+- That `main` takes 10 seconds, that of the compiler one and a half, most functions less than half a second.
+- The callers of a function are not listed.
 
 **The rule behind it:** the compiler has to be able to explain a decision about speed before the language gets syntax to overrule it. Agents get control over
 what memory is used, and do not manage it by hand. And a promise about memory limits the built program; it does not say how the compiler gets there.
@@ -11,7 +59,7 @@ what memory is used, and do not manage it by hand. And a promise about memory li
 1. Counting inside the compiler and the runtime (bn-3nx): what is allocated, by kind and line, and how often references are counted. The numbers stay as benchmarks.
 2. Tuples, records, `Option` and `Result` off the heap where that pays (bn-39s), `Ok((value, state))` as one case. No new syntax: programs are to put small values together
    freely, and the compiler makes that cheap.
-3. `tessera explain memory FUNCTION`, with `--json` from the first day.
+3. `tessera explain memory FILE FUNCTION`, with `--json` from the first day. Built for copies and new memory.
 4. `tessera compare --memory`: did a change make it worse, and which line did it?
 5. `allocates none` and `allocates output` in signatures.
 6. Research, no syntax: regions that the compiler finds by itself.

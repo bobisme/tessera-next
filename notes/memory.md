@@ -90,7 +90,7 @@ one that was taken apart early was not taken apart itself; a field that was only
 a small state back in words only borrowed the old one, so its caller held both.
 `./check loops SEED COUNT` draws such loops, in which no way through a step needs an array twice: 9 in 100 copied before, of 30,000 none does now.
 
-**Still copied**, all of them natural to write:
+**Still copied**, all of them natural to write (`tessera explain memory FILE FUNCTION` names the line and who holds the array):
 
 - A guard that changes an array which an arm below still reads: `_ if sum(update(s.items, …)) < 0 → …` in front of `_ → ⟨..s, items: [..s.items, x]⟩`. There have to be
   two arrays, the changed one for the guard and the old one. The same for `⟨..s, items: put(s.items), more: s.items⟩`, for `if new = s.items` and for a `fold` over the

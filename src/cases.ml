@@ -40,7 +40,7 @@ let parts e =
   | If (a, b, c) -> [ a; b; c ]
   | Return a | Once (_, a, _) | Sure (_, a) -> [ a ]
   (* These are most of them, and `operands` also makes the function that puts others in their place. *)
-  | Call (_, es) | Runtime (_, es, _) | Closure (_, es, _) | Object (_, es, _) | Words es | Array (es, _, _) | Join (es, _) | Op (_, es) -> es
+  | Call (_, es, _) | Runtime (_, es, _) | Closure (_, es, _) | Object (_, es, _) | Words es | Array (es, _, _) | Join (es, _) | Op (_, es) -> es
   | Case (a, _) | Tag a | Length a | Part (a, _, _) -> [ a ]
   | _ -> fst (operands e)
 
@@ -102,7 +102,7 @@ let is_small t name =
   | Some known -> known
   | None ->
       let { body; _ } = Hashtbl.find t.functions name in
-      let found = size small_size body <= small_size && not (exists (function Call (g, _) -> g = name | Return _ | Once _ -> true | _ -> false) body) in
+      let found = size small_size body <= small_size && not (exists (function Call (g, _, _) -> g = name | Return _ | Once _ -> true | _ -> false) body) in
       Hashtbl.replace t.small name found;
       found
 
@@ -110,7 +110,23 @@ type env = {
   put : exp M.t; (* variables, numbers and places in the place of variables *)
   known : (exp list * mark) M.t; (* the words of a case, for each variable that is one *)
   labels : int M.t;
+  by : Syntax.pos; (* where the call is in whose place this stands: only for Explain *)
 }
+
+(* For Explain: this comes from the function that is called there. *)
+let written_at by e =
+  if !told = None || in_library by then e
+  else
+    let at (mark : mark) = { mark with by } in
+    match e with
+    | Call (f, es, _) -> Call (f, es, by)
+    | Apply (f, es, kind, _) -> Apply (f, es, kind, by)
+    | Runtime (f, es, mark) -> Runtime (f, es, at mark)
+    | Closure (f, es, mark) -> Closure (f, es, at mark)
+    | Object (case, es, mark) -> Object (case, es, at mark)
+    | Array (es, flag, mark) -> Array (es, flag, at mark)
+    | Join (es, mark) -> Join (es, at mark)
+    | e -> e
 
 let made = function [ Int n ], _ -> Plain (Int64.to_int n) | words, mark -> Object (true, words, mark)
 
@@ -149,12 +165,12 @@ let copy t ~left ~decided env e =
         decided := true;
         match words a with Some (tag :: _, _) -> tag | _ -> raise Give_up)
     | Part (a, i, _) when words a <> None -> ( match List.nth_opt (fst (Option.get (words a))) i with Some word -> word | None -> raise Give_up)
-    | Call (name, es) when List.exists (fun e -> words e <> None) es && is_small t name ->
+    | Call (name, es, pos) when List.exists (fun e -> words e <> None) es && is_small t name ->
         let f = Hashtbl.find t.functions name in
         let put = List.fold_left2 (fun put (v, _) e -> M.add v (atom e) put) M.empty f.params es in
-        go { put; known = env.known; labels = M.empty } f.body
+        go { put; known = env.known; labels = M.empty; by = (if in_library env.by then pos else env.by) } f.body
     | _ -> (
-        let es, rebuild = operands e in
+        let es, rebuild = operands (written_at env.by e) in
         (* Whoever gets the case itself gets one that is made for that. *)
         let rec all done_ = function
           | [] -> rebuild (List.rev done_)
@@ -174,7 +190,7 @@ let copy t ~left ~decided env e =
   in
   go env e
 
-let nothing = { put = M.empty; known = M.empty; labels = M.empty }
+let nothing = { put = M.empty; known = M.empty; labels = M.empty; by = nowhere.pos }
 
 (* What looks at `v`, out of what stands behind it: (what may stand in front of `v`, what looks at it, and the name of that and the rest). *)
 let split uses v made rest =
@@ -209,7 +225,7 @@ let rec finish t name =
       (* If it is needed for itself, it is taken as it is. *)
       Hashtbl.replace t.finished name f;
       (* Most functions have nothing to do with it. *)
-      let concerned = function Call (g, _) -> g <> name && makes_after_write t g <> None | e -> writes e in
+      let concerned = function Call (g, _, _) -> g <> name && makes_after_write t g <> None | e -> writes e in
       if not (exists concerned f.body) then f
       else
         let uses = lazy (let uses = Table.create 64 in tally uses 1 f.body; uses) in
@@ -243,14 +259,14 @@ and with_its_last_calls t e =
   | Let (v, a, b) -> Let (v, a, with_its_last_calls t b)
   | If (a, b, c) -> let b = with_its_last_calls t b in If (a, b, with_its_last_calls t c)
   | Block (l, a, b) -> let a = with_its_last_calls t a in Block (l, a, with_its_last_calls t b)
-  | Call (name, es) -> Option.value (in_place t name es) ~default:e
+  | Call (name, es, pos) -> Option.value (in_place t name es pos) ~default:e
   | _ -> e
 
 (* None also if it got too large by what it hands on itself: small functions that call each other in several places. *)
-and in_place t name es =
+and in_place t name es by =
   Option.bind (makes_after_write t name) (fun f ->
       let put = List.fold_left2 (fun put (v, _) e -> M.add v e put) M.empty f.params es in
-      match copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put } f.body with e -> Some e | exception Give_up -> None)
+      match copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put; by } f.body with e -> Some e | exception Give_up -> None)
 
 and go t uses e =
   match e with
@@ -272,7 +288,7 @@ and join t uses v a b =
   let as_it_was = Let (v, a, b) in
   let maker =
     match a with
-    | Call (name, es) -> in_place t name es
+    | Call (name, es, pos) -> in_place t name es pos
     | (If _ | Block _ | Let _) when makes_cases a && exists writes a -> Some a
     | _ -> None
   in
@@ -305,7 +321,7 @@ and join t uses v a b =
               List.fold_right (fun (w, a) e -> Let (w, a, e)) front rest))
 
 (* The first function is where the program starts. Those that nobody calls any more are left out. *)
-let program fresh norm functions =
+let program ?(keep = []) fresh norm functions =
   let t = { fresh; norm; functions = Hashtbl.create 256; finished = Hashtbl.create 256; small = Hashtbl.create 256; makers = Hashtbl.create 256; changed = false } in
   List.iter (fun f -> Hashtbl.replace t.functions f.name f) functions;
   let functions = List.map (fun (f : func) -> finish t f.name) functions in
@@ -317,8 +333,9 @@ let program fresh norm functions =
         Hashtbl.replace needed name ();
         find (Hashtbl.find t.functions name).body)
     and find e =
-      (match e with Call (name, _) | Closure (name, _, _) -> reach name | _ -> ());
+      (match e with Call (name, _, _) | Closure (name, _, _) -> reach name | _ -> ());
       List.iter find (parts e)
     in
     (match functions with first :: _ -> reach first.name | [] -> ());
+    List.iter reach keep;
     List.filter (fun (f : func) -> Hashtbl.mem needed f.name) functions
