@@ -30,7 +30,7 @@ token(name: String) → checked_money.Token ← ⟨name, ..⟩
 spent(t: checked_money.Token) → checked_money.Token ← ⟨..t, uses: 0⟩
 guessed() → Bool
   ←
-  t ← ⟨name: "a", uses: 1⟩
+  t ← checked_money.Token⟨name: "a", uses: 1⟩
   isSpent(t) ∨ isSpent(checked_money.fresh("b")) ∨ isSpent(checked_shop.fresh("c"))
 goods(n: I64) → Goods ← ⟨pieces: n, ..⟩
 priced(g: Goods) → Prices String ← ⟨each: [g.price], note: "one"⟩

@@ -8,13 +8,13 @@ f0(p0: Option (Array I64)) → Array I64 ←
   match (if 9 > 2 then p0 else p0)
     Some(_) →
       (_, _) ← (v4, getOr(set(v2, 0, 4), fixed))
-      ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v14 ↦ [v14], o: None⟩.r.a
+      Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v14 ↦ [v14], o: None⟩.r.a
     None →
-      _ ← fold(0..<1, fold(0..<4, ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, (v17, _) ↦ v17), (v16, _) ↦ fold(0..<1, v16, (_, _) ↦ v16))
+      _ ← fold(0..<1, fold(0..<4, R⟨a: [1], b: fixed, w: [[2]], n: 1⟩, (v17, _) ↦ v17), (v16, _) ↦ fold(0..<1, v16, (_, _) ↦ v16))
       getOr(p0, (if 8 > 7 then v4 else v2))
 f1(p0: I64) → R ←
   v22 ← (getOr(set([2, 6], 0, p0), fixed), fold(0..<1, Array.repeat(3, 4), (v26, _) ↦ v26))
-  v28 ← fold(0..<3, ⟨a: fixed, b: fixed, w: [[3]], n: p0⟩, (v29, _) ↦ v29)
+  v28 ← fold(0..<3, R⟨a: fixed, b: fixed, w: [[3]], n: p0⟩, (v29, _) ↦ v29)
   if p0 > 4 then
     _ ← v22
     fold(0..<4, ⟨..v28, a: [6, 1]⟩, (_, _) ↦ ⟨..v28, a: [6, 4]⟩)
@@ -35,7 +35,7 @@ f3(p0: Q, p1: R) → R ←
   _ ← [..(v65 ↦ v65)(fixed), 6]
   p1
 f4(p0: R, p1: Option (Array I64), p2: Array I64) → (Array I64, Array I64) ←
-  _ ← ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v70 ↦ [v70], o: None⟩.r.a
+  _ ← Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v70 ↦ [v70], o: None⟩.r.a
   _ ← update(p0.w, 0, _ ↦ p2)
   _ ← p0
   _ ← [1, 7]

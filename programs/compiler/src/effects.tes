@@ -20,7 +20,7 @@ builtEffects ← ["args", "env", "stdout", "fs.read", "fs.write", "fs.remove"]
 pub knownEffects(written: Array (String, Place)) → Result Unit Mistake ←
   for (i, (name, _)) in enumerate(written)
     match find(drop(written, i + 1), ((other, _)) ↦ other = name)
-      Some((_, at)) → Err(⟨at, message: f"{name} stands twice"⟩)?
+      Some((_, at)) → Err(Mistake⟨at, message: f"{name} stands twice"⟩)?
       None → ()
   for (name, at) in written
     guard name ≠ "fs" else Err(⟨at, message: "fs for all three is not built yet; write those that the function uses: fs.read, fs.write, fs.remove"⟩)
@@ -106,7 +106,7 @@ ofFunction(says: Effects, truth: Effects, real: Effects, f: One) → Array Mista
       why ← match hasNone(id)
         Some(reason) → f"but {reason}"
         None → f"so {short(world, id)} does too; its signature needs 'uses {join(needed, ", ")}'"
-      [⟨at: one.at, message: f"{start}, {why}"⟩]
+      [Mistake⟨at: one.at, message: f"{start}, {why}"⟩]
   [..lacks, ..filterMap(conditions, nowhere(truth, real, world, "a condition in a signature has no effects", _))]
 
 ## A function that the value holds may have effects too, and no type says whether. Then it is not called in f"{value}", a < b or toJson(value), not even far below.

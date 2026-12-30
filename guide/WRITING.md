@@ -67,7 +67,7 @@ birdRow((bird, rows): (String, Array Sighting)) → String ←
   f"{padEnd(bird, 8, ' ')}{padStart(f"{total}", 5, ' ')}{padStart(mean, 7, ' ')}"
 
 main(input: String) → String ←
-  read ← fold(enumerate(lines(input)), ⟨good: [], problems: []⟩, readLine)
+  read ← fold(enumerate(lines(input)), Read⟨good: [], problems: []⟩, readLine)
   # Most sightings first, then by name.
   sorted ← read.good
     → groupBy(.bird)
@@ -81,7 +81,7 @@ test parseLine
 
 property "each line that is not blank is counted or reported"
   for input: String
-    read ← fold(enumerate(lines(input)), ⟨good: [], problems: []⟩, readLine)
+    read ← fold(enumerate(lines(input)), Read⟨good: [], problems: []⟩, readLine)
     assert length(read.good) + length(read.problems) = count(lines(input), l ↦ ¬isBlank(l))
 ```
 
@@ -334,8 +334,11 @@ slowest(runs, ⟨..⟩)              # all defaults
   Without the dots every field has to be given, and with them those that have no default. Use defaults for settings, not for data: a
   missing price is a mistake and not `0.0`. Use the dots where you choose settings, not where you copy a record field by field: there
   the compiler should tell you about a new field.
-- A record type is a type of its own: two types with the same fields cannot be mixed up. A record written out,
-  such as `⟨w: 1, h: 2⟩`, fits any record type with these fields.
+- A record type is a type of its own: two types with the same fields cannot be mixed up. `⟨w: 1, h: 2⟩` alone stands only where its place says the
+  type: a parameter, a declared result, a field, a binding such as `size: Size ← ⟨w: 1, h: 2⟩`, the record behind `..`, or if
+  what stands before it says the type, as in `[..sizes, ⟨w: 1, h: 2⟩]`. Everywhere else the name of the type stands in front, without a space, also if only
+  one type has these fields: `Size⟨w: 1, h: 2⟩`, `report.Row⟨name⟩`, `Settings⟨..⟩`. A new type never changes what other code means; at most a call of a
+  generic function is refused then. A list is shorter with its type: `sizes: Array Size ← [⟨w: 1, h: 2⟩, ⟨w: 3, h: 4⟩]`. A pattern has no name in front.
 - Types can take types and lengths: `type Pair a b ← ⟨left: a, right: b⟩`, `type Image a [h, w] ← ⟨name: String, pixels: Array a [h, w]⟩`,
   used as `Pair String I64`, `Image F64 [480, 640]`.
 - `type Names ← Array String` is only a second name for that type. For a number that must not be mixed up with others:

@@ -224,7 +224,7 @@ let is_maker env (f : signature) = match look f.result with Con ("Result", [ ty;
 let make_record env want pos typ (f : signature) arguments =
   Not_in_tessera.form "requires below a type";
   match arguments with
-  | [ `Open ({ e = Record _; _ } as record : expr) ] ->
+  | [ `Open ({ e = Record _ | Named _; _ } as record : expr) ] ->
       let vars = instantiate f.tparams in
       let result = substitute vars f.result in
       let ty = match look result with Con (_, ty :: _) -> ty | _ -> assert false in

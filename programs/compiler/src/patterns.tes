@@ -86,7 +86,7 @@ oneKind(scope: Scope, state: State, ty: Type, pattern: syntax.Pattern) → Resul
           [one] → one
           _ →
             types ← join(map(having, key ↦ f"{typeName(scope.world, key)}.{name}"), " or ")
-            Err(⟨at: pattern.at, message: f"several of these errors have a case {name}; write {types}"⟩)?
+            Err(Mistake⟨at: pattern.at, message: f"several of these errors have a case {name}; write {types}"⟩)?
         Ok(findIndex(all, kind ↦ look(store, kind) is Con(own, _) ∧ own = owner))
       TextIs(_) → is1(string)
       IntIs(_) | Between(_, _) → is1(i64)

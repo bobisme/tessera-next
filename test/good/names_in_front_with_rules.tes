@@ -1,0 +1,9 @@
+# A name in front of a record with a rule. In a file of its own, since the checker in Tessera has no rules yet and would leave out all of it.
+
+type Score ← ⟨points: I64, most: I64⟩
+  requires 0 ≤ points ≤ most
+
+test "a rule"
+  n ← length("a")
+  assert Score⟨points: 1, most: 2⟩.most = 2
+  assert Score.make(Score⟨points: n, most: 0⟩) is Err(_) ∧ Score.make(⟨points: n, most: 1⟩) = Ok(Score⟨points: 1, most: 1⟩)

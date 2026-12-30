@@ -34,7 +34,7 @@ some(x: a) → String
   where toJson(a) → String
   ← toJson([Some(x), None])
 main(input: String) → String ←
-  first ← f"{some(⟨n: 1⟩)} {toJson([⟨n: 0⟩])} {some(Around(⟨n: 2⟩))}"
+  first ← f"{some(Mark⟨n: 1⟩)} {toJson([Mark⟨n: 0⟩])} {some(Around(⟨n: 2⟩))}"
   if first = "[1,null] [ null] [2,null]" then some(Around(⟨n: 0⟩)) else first
 -- stopped: toJson for Mark gave null inside of an Option, where null means None
 

@@ -111,6 +111,7 @@ and expr_desc =
   | Array of item list
   | Tuple of expr list
   | Record of base * (string * expr) list
+  | Named of string * base * (string * expr) list (* Point⟨x: 1, y: 2⟩ *)
   | Lambda of param list * expr
   | If of expr * expr * expr
   | Match of expr * arm list
@@ -156,7 +157,7 @@ let inner e =
   | Index (a, b) | Each (a, b) | Line (a, b) | Arithmetic (_, a, b) | Range (a, b, _) | In (a, b) | And (a, b) | Or (a, b) | Product (a, b) | For (_, a, b, _) -> [ a; b ]
   | Array items -> List.map (function One e | Spread e -> e) items
   | Tuple parts -> parts
-  | Record (base, fields) -> (match base with Old e -> [ e ] | New | Defaults -> []) @ List.map snd fields
+  | Record (base, fields) | Named (_, base, fields) -> (match base with Old e -> [ e ] | New | Defaults -> []) @ List.map snd fields
   | If (a, b, c) | Guard (a, b, c) | Near (a, b, c) -> [ a; b; c ]
   | Match (value, arms) -> value :: List.concat_map (fun (arm : arm) -> Option.to_list arm.guard @ [ arm.body ]) arms
   | Let (binding, body) -> [ binding.value; body ]

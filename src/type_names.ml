@@ -131,6 +131,19 @@ and with_parts ~library at name { aparams; target; home; _ } parts =
   let ty, limits = direct home ~library target in
   (substitute (List.combine aparams parts) ty, limits)
 
+(* Pair in front of a record: Pair … …, and the record says what its parameters are. *)
+and in_front world ~library at name =
+  let own, short = place_of_type world ~library at name in
+  let params =
+    match (alias_in world own short, Hashtbl.find_opt own.types short) with
+    | Some alias, _ -> alias.aparams
+    | None, Some key -> (Hashtbl.find world.table key).params
+    | None, None -> ( match Hashtbl.find_opt world.table short with Some declared -> declared.params | None -> [])
+  in
+  let names = List.mapi (fun i _ -> string_of_int i) params in
+  let part name = { t = TName (name, []); tpos = at } in
+  substitute (List.map (fun name -> (name, fresh ())) names) (resolve world ~library { t = TName (name, List.map part names); tpos = at })
+
 and behind_second_name world ~library at name alias parts = with_parts ~library at name alias (List.map (resolve world ~library) parts)
 
 (* The type for several kinds of errors. The order in which they are written does not matter. *)

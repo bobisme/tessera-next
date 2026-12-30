@@ -20,6 +20,6 @@ test "written"
   assert toJson(Set.from([mark])) = "[{\"m\": 1}]" ∧ json_mark.shown(mark) = "{\"m\": 1}"
 
 test "read"
-  assert Mark.fromJson(" {\"m\": 4} ") = Ok(⟨n: 4⟩) ∧ (Array Mark).fromJson("[{\"m\":4}, {\"m\":5}]") = Ok([⟨n: 4⟩, ⟨n: 5⟩])
+  assert Mark.fromJson(" {\"m\": 4} ") = Ok(Mark⟨n: 4⟩) ∧ (Array Mark).fromJson("[{\"m\":4}, {\"m\":5}]") = Ok([Mark⟨n: 4⟩, ⟨n: 5⟩])
   assert f"{(Array Mark).fromJson("[{\"m\":4}, {\"m\":\"x\"}]")}" = "Err([1].m: expected a whole number, found \"x\")"
   assert f"{(Array Mark).fromJson("[{\"m\":4}, {\"m\":}]")}" = "Err([1].m: expected a value, found '}' in line 1)"

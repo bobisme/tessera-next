@@ -1,6 +1,6 @@
 """How long does it take to change a line and run all tests? python3 bench/edits.py [ROUNDS]
 
-Works on a copy, without dune's cache. An edit in a test file, in files.ml, hints.ml, proven.ml, tried.ml, unchanged.ml, places.ml or compare.ml does not run the random programs, since they do not use it.
+Works on a copy, without dune's cache. An edit in a test file or in one of WITHOUT_RANDOM does not run the random programs, since they do not use it.
 """
 
 import os
@@ -15,6 +15,8 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 3
 env = dict(os.environ, DUNE_CACHE="disabled", PATH=os.path.expanduser("~/.opam/default/bin") + ":" + os.environ["PATH"])
+
+WITHOUT_RANDOM = ("test/", *(f"src/{name}.ml" for name in ("compare", "counted", "explain", "files", "hints", "ramp", "smaller", "tried", "unchanged")))
 
 
 def tests(folder, all_of_them=True):
@@ -39,7 +41,7 @@ with tempfile.TemporaryDirectory() as folder:
             line = f'\nlet edit_{n} = "{path} {n}"\n' if path.endswith(".ml") else f"\nedit{n}(x: I64) → I64 ← x + {n}\n"
             with open(f"{copy}/{path}", "w") as f:
                 f.write(text + line)
-            found[path].append(tests(copy, all_of_them=not path.startswith(("test/", "src/files.ml", "src/hints.ml", "src/proven.ml", "src/tried.ml", "src/unchanged.ml", "src/places.ml", "src/compare.ml"))))
+            found[path].append(tests(copy, all_of_them=not path.startswith(WITHOUT_RANDOM)))
     for path, runs in found.items():
         print(f"{path:20} {statistics.median(w for w, _ in runs):.2f} s, {statistics.median(c for _, c in runs):.1f} s of CPU")
     walls = [w for runs in found.values() for w, _ in runs]

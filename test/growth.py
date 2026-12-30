@@ -67,12 +67,12 @@ def one_name(f, last):
     return text + "pub weight(n: I64) → I64 ← n + 1\n"
 
 
-def records(f, last, field="a"):
-    """The last file has records without a type in front of them, and can name those of all others."""
+def records(f, last, field="a", named=True):
+    """The last file has records with or without the name of a type in front, and can name those of all others."""
     if f < last:
         return "".join(f"pub type T{f}x{u} ← ⟨a{f}x{u}: I64⟩\n" for u in range(UNITS))
     uses = "".join(f"use self.file{g}\n" for g in range(last))
-    return uses + "".join(f"r{i}() → I64\n  ←\n  r ← ⟨{field}{i}x1: {i}⟩\n  r.{field}{i}x1\n" for i in range(last))
+    return uses + "".join(f"r{i}() → I64\n  ←\n  r ← {f'file{i}.T{i}x1' if named else ''}⟨{field}{i}x1: {i}⟩\n  r.{field}{i}x1\n" for i in range(last))
 
 
 def misspelled(f, last):
@@ -228,7 +228,8 @@ SHAPES = {
     "all use the first": (one_for_all, 5),
     "a chain": (lambda f, last: usual(f, [f - 1] if f else []), 5),
     "one name below each type": (one_name, 6),
-    "records without a type": (records, 6),
+    "records with a name": (records, 6),
+    "records without a name": (lambda f, last: records(f, last, named=False), 6),
     "records that fit no type": (lambda f, last: records(f, last, "b"), 6),
     "records with a misspelled field": (misspelled, 6),
     "100 names from the first": (by_name, 5),
@@ -264,7 +265,7 @@ def need_good(folder, shape):
     """Most of a program with a mistake is not looked at, so it costs little and says nothing. A large one can have a mistake that a small one has not."""
     said = subprocess.run([CHECKED, f"{folder}/main.tes"], capture_output=True, text=True, check=True, preexec_fn=bound()).stdout
     mistakes = re.findall(r"^ *\d+:\d+: .*", said, flags=re.M)
-    if mistakes and shape not in ("records that fit no type", "records with a misspelled field"):
+    if mistakes and shape not in ("records without a name", "records that fit no type", "records with a misspelled field"):
         sys.exit(f"{shape}: the program has a mistake, {mistakes[0].strip()}")
 
 
@@ -294,7 +295,7 @@ def commands(n):
     ways = ("⟨..s, a: s.a + {}⟩", "⟨..s, c: [..s.c, {}]⟩", '⟨..s, b: f"{{s.b}}{{s.a + {}}}", d: [..s.d, name]⟩', "⟨..s, a: s.a × {}, f: name⟩")
     lines = "".join(f'  "w{i}" → {ways[i % 4].format(i)}\n' for i in range(n))
     return ("type S ← ⟨a: I64, b: String, c: Array I64, d: Array String, f: String⟩\nstep(s: S, name: String) → S ← match name\n" + lines
-        + '  _ → s\nmain(input: String) → String ←\n  s ← fold(split(input, " "), ⟨a: 0, b: "", c: [], d: [], f: ""⟩, step)\n  f"{s}"\n')
+        + '  _ → s\nmain(input: String) → String ←\n  s ← fold(split(input, " "), S⟨a: 0, b: "", c: [], d: [], f: ""⟩, step)\n  f"{s}"\n')
 
 
 def kinds(n):

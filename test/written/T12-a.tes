@@ -40,7 +40,7 @@ test total
 
 property "a transfer changes no total"
   for a: I64[0..=1000], b: I64[0..=1000], amount: I64[1..=1000]
-    before ← [⟨owner: "Ann", balance: a⟩, ⟨owner: "Bob", balance: b⟩]
+    before ← [Account⟨owner: "Ann", balance: a⟩, ⟨owner: "Bob", balance: b⟩]
     result ← transfer(before, 0, 1, amount)
     assert isOk(result) = (amount ≤ a)
     assert total(getOr(result, before)) = a + b

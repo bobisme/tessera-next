@@ -265,14 +265,11 @@ pub blank(fields: Array String) → String ←
   all ← map(fields, field ↦ f"{fieldText(field)}: …")
   f"⟨{join(if length(all) > 6 then [..take(all, 6), "…"] else all, ", ")}⟩"
 
-## For Input(…), … → Input and Input.from(…), where Input is a record type whose fields are seen here.
+## For Input(…), … → Input and Input.from(…), where Input is a record type whose fields are seen here: the way to write one.
 pub recordWords(world: World, key: String, name: String) → Option String ←
   guard entry(world.table, key) is Some(declared) ∧ declared.shape is Record(fields) else None
   guard ¬isForeign(world, key) ∧ (world.inLibrary ∨ key ∉ world.library.types) else None
-  names ← map(fields, ((field, _)) ↦ field)
-  # Page … for a Page a; a short name for a type has its parameters already.
-  params ← if splitName(name).1 = plain(key) then join(map(declared.params, _ ↦ " …"), "") else ""
-  Some(f"{name} is a record type, and a record has no name in front: write {blank(names)}, or first value: {name}{params} ← ⟨…⟩")
+  Some(f"{name} is a record type: write {name}{blank(fields[].0)}")
 
 pub noRecord(world: World, store: Store, ty: Type) → String ← match look(store, ty)
   Con(key, _) if isForeign(world, key) → opaqueWords(key)

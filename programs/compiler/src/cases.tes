@@ -24,12 +24,12 @@ caseNames(world: World, key: String) → Array String ← match must(entry(world
 alwaysShort ← Dict.from([("Some", "Option"), ("None", "Option"), ("Ok", "Result"), ("Err", "Result")])
 
 ## Edge.Skip: the type and the case. shapes.Dot has no type in front, only a file.
-splitCase(name: String) → Option (String, String) ← match split(name, ".")
+pub splitCase(name: String) → Option (String, String) ← match split(name, ".")
   [..owner, case] if isUpperName(join(owner, ".")) → Some((join(owner, "."), case))
   _ → None
 
 ## The type that this name means here, as it stands in the table. None: there is none.
-typeKey(world: World, at: Place, typ: String) → Result (Option String) Mistake ←
+pub typeKey(world: World, at: Place, typ: String) → Result (Option String) Mistake ←
   (names, own, isHere) ← match ofFile(world, typ)
     Some((other, own)) →
       if has(other.names, "type", own) then needPub(world, other, at, "type", own)? else ()
@@ -43,7 +43,7 @@ typeKey(world: World, at: Place, typ: String) → Result (Option String) Mistake
 isOfLibrary(world: World, typ: String) → Bool ← typ ∈ world.library.types ∧ ¬isHidden(world, "type", typ)
 
 ## by: how the file calls the type, where it tries to make such a value.
-needSeen(world: World, at: Place, key: String, by: Option String) → Result Unit Mistake ←
+pub needSeen(world: World, at: Place, key: String, by: Option String) → Result Unit Mistake ←
   if isForeign(world, key) then Err(⟨at, message: f"{opaqueWords(key)}{getOr(map(by, giver(world, key, _)), "")}"⟩) else Ok(())
 
 isAnywhere(ty: Type, key: String) → Bool ← match ty
@@ -136,7 +136,7 @@ ofType(world: World, at: Place, typ: String, name: String, want: Option (Store, 
       None → Err(⟨at, message: f"{typ} has no case {name}; {theCases(world, key)}"⟩)
 
 ## Some, or the only case of a type with the same name: Cents, or money.Cents for that of another file.
-shortCase(world: World, at: Place, name: String, isMade: Bool) → Result (Option Case) Mistake ← match alwaysShort[name]
+pub shortCase(world: World, at: Place, name: String, isMade: Bool) → Result (Option Case) Mistake ← match alwaysShort[name]
   Some(key) → Ok(caseIn(world, key, name))
   None → match typeKey(world, at, name)?
     Some(key) if caseNames(world, key) = [splitName(name).1] →

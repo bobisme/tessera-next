@@ -47,7 +47,7 @@ add(state: State, name: String) → State ←
   else ⟨..state, count: state.count + 1, names: [..state.names, name], last: Some(name)⟩
 
 test "a record that changes step by step"
-  start ← ⟨count: 0, names: [], last: None⟩
+  start ← State⟨count: 0, names: [], last: None⟩
   one ← add(start, "a")
   two ← add(add(one, "b"), "")
   other ← add(one, "c")
@@ -56,7 +56,7 @@ test "a record that changes step by step"
   assert fold(["x", "", "y"], two, add).names = ["a", "b", "x", "y"] ∧ two.names = ["a", "b"]
 
 test "more fields than one word of the layout can describe"
-  wide ← ⟨a: 1, b: "b", c: 3, d: "d", e: 5, f: "f", g: 7, h: "h", i: 9, j: "j", k: 11, l: "l", m: 13, n: "n", o: 15, p: "p",
+  wide ← Wide⟨a: 1, b: "b", c: 3, d: "d", e: 5, f: "f", g: 7, h: "h", i: 9, j: "j", k: 11, l: "l", m: 13, n: "n", o: 15, p: "p",
     q: 17, r: "r", s: 19, t: "t", u: 21, v: "v", w: 23, x: "x", y: 25, z: f"{1}z"⟩
   other ← ⟨..wide, a: 100, z: f"{wide.z}{wide.x}"⟩
   same: Wide ← ⟨..other, a: 1, z: "1z"⟩
@@ -164,7 +164,7 @@ test "a value that is put twice into one object"
   assert twice(5) = ("5", "5")
 
 late(n: I64) → (Array (Option String), String, String) ←
-  state ← ⟨count: n, names: [f"{n}"], last: Some(f"{n + 1}")⟩
+  state ← State⟨count: n, names: [f"{n}"], last: Some(f"{n + 1}")⟩
   names ← state.names
   shown ← f"{state}"
   last ← state.last
@@ -185,7 +185,7 @@ card(p: Person) → Card ← ⟨title: p.name.first, person: p.name⟩
 turned(p: Person) → Person ← ⟨..p, at: ⟨x: p.at.y, y: p.at.x⟩⟩
 
 test "a part next to a part of it"
-  ada ← ⟨name: ⟨first: f"A{1}", family: f"L{2}"⟩, at: ⟨x: 1, y: 2⟩⟩
+  ada ← Person⟨name: ⟨first: f"A{1}", family: f"L{2}"⟩, at: ⟨x: 1, y: 2⟩⟩
   assert card(ada) = ⟨title: "A1", person: ⟨first: "A1", family: "L2"⟩⟩
   assert turned(ada).at = ⟨x: 2, y: 1⟩ ∧ ada.at.x = 1 ∧ turned(turned(ada)) = ada
 

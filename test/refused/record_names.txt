@@ -1,25 +1,25 @@
 == a record without a type of its own
 text(n: I64) → String ← toJson(⟨numbers: [n], low: n⟩)
--- 1:32: no record type has just these fields. For a new one write type Name ← ⟨numbers: …, low: …⟩ above; the record here can stay as it is
+-- 1:32: no record type has just these fields. For a new one write type Name ← ⟨numbers: …, low: …⟩ above, and Name in front of the record here
 
 == of many fields only six are said
 text(n: I64) → String ← toJson(⟨a: n, b: n, c: n, d: n, e: n, f: n, g: n⟩)
--- 1:32: no record type has just these fields. For a new one write type Name ← ⟨a: …, b: …, c: …, d: …, e: …, f: …, …⟩ above; the record here can stay as it is
+-- 1:32: no record type has just these fields. For a new one write type Name ← ⟨a: …, b: …, c: …, d: …, e: …, f: …, …⟩ above, and Name in front of the record here
 
 == a record type like a case
 type Input ← ⟨numbers: Array I64, low: I64⟩
 text(n: I64) → String ← toJson(Input([n], n))
--- 2:32: Input is a record type, and a record has no name in front: write ⟨numbers: …, low: …⟩, or first value: Input ← ⟨…⟩
+-- 2:32: Input is a record type: write Input⟨numbers: …, low: …⟩
 
 == a record type behind an arrow
 type Input ← ⟨numbers: Array I64, low: I64⟩
 text(n: I64) → String ← toJson(⟨numbers: [n], low: n⟩ → Input)
--- 2:57: Input is a record type, and a record has no name in front: write ⟨numbers: …, low: …⟩, or first value: Input ← ⟨…⟩
+-- 2:57: Input is a record type: write Input⟨numbers: …, low: …⟩
 
 == from of a record type
 type Input ← ⟨numbers: Array I64, low: I64⟩
 text(n: I64) → String ← toJson(Input.from([n], n))
--- 2:32: there is no Input.from. Input is a record type, and a record has no name in front: write ⟨numbers: …, low: …⟩, or first value: Input ← ⟨…⟩
+-- 2:32: there is no Input.from. Input is a record type: write Input⟨numbers: …, low: …⟩
 
 == another function of a record type
 type Input ← ⟨numbers: Array I64, low: I64⟩
@@ -37,14 +37,14 @@ e() → String ← toJson(⟨left: 1, right: 2⟩)
 f() → String ← toJson(⟨prices: 3, names: "a"⟩)
 g() → String ← toJson(⟨x: 3, z: 1⟩)
 h() → String ← toJson(⟨nam: "a", price: 3, "big count": 2⟩)
--- 3:23: no record type has just these fields. Item comes closest: write price in place of pirce
--- 4:23: no record type has just these fields. Item comes closest: price is missing. For a new one write type Name ← ⟨name: …⟩ above; the record here can stay as it is
--- 5:23: no record type has just these fields. Item comes closest: it has no count. For a new one write type Name ← ⟨name: …, price: …, count: …⟩ above; the record here can stay as it is
--- 6:23: no record type has just these fields. For a new one write type Name ← ⟨name: …, count: …⟩ above; the record here can stay as it is
--- 7:23: no record type has just these fields. For a new one write type Name ← ⟨left: …, right: …⟩ above; the record here can stay as it is
--- 8:23: no record type has just these fields. Item comes closest: write price in place of prices, write name in place of names
--- 9:23: no record type has just these fields. For a new one write type Name ← ⟨x: …, z: …⟩ above; the record here can stay as it is
--- 10:23: no record type has just these fields. For a new one write type Name ← ⟨nam: …, price: …, "big count": …⟩ above; the record here can stay as it is
+-- 3:23: no record type has just these fields. Item comes closest: write price in place of pirce. Write Item in front of the record, too
+-- 4:23: no record type has just these fields. Item comes closest: price is missing. For a new one write type Name ← ⟨name: …⟩ above, and Name in front of the record here
+-- 5:23: no record type has just these fields. Item comes closest: it has no count. For a new one write type Name ← ⟨name: …, price: …, count: …⟩ above, and Name in front of the record here
+-- 6:23: no record type has just these fields. For a new one write type Name ← ⟨name: …, count: …⟩ above, and Name in front of the record here
+-- 7:23: no record type has just these fields. For a new one write type Name ← ⟨left: …, right: …⟩ above, and Name in front of the record here
+-- 8:23: no record type has just these fields. Item comes closest: write price in place of prices, write name in place of names. Write Item in front of the record, too
+-- 9:23: no record type has just these fields. For a new one write type Name ← ⟨x: …, z: …⟩ above, and Name in front of the record here
+-- 10:23: no record type has just these fields. For a new one write type Name ← ⟨nam: …, price: …, "big count": …⟩ above, and Name in front of the record here
 
 == several types that come equally close, and more than three
 type A ← ⟨name: String, price: I64⟩
@@ -57,18 +57,18 @@ type G ← ⟨left: I64⟩
 a() → String ← toJson(⟨name: "a", pric: 3⟩)
 b() → String ← toJson(⟨name: "a", size: 3⟩)
 c() → String ← toJson(⟨left: 1, right: 2⟩)
--- 8:23: no record type has just these fields. A comes closest: write price in place of pric; B comes closest: write price in place of pric
--- 9:23: no record type has just these fields. C comes closest: type is missing. For a new one write type Name ← ⟨name: …, size: …⟩ above; the record here can stay as it is
--- 10:23: no record type has just these fields. For a new one write type Name ← ⟨left: …, right: …⟩ above; the record here can stay as it is
+-- 8:23: no record type has just these fields. A comes closest: write price in place of pric; B comes closest: write price in place of pric. Write A or B in front of the record, too
+-- 9:23: no record type has just these fields. C comes closest: type is missing. For a new one write type Name ← ⟨name: …, size: …⟩ above, and Name in front of the record here
+-- 10:23: no record type has just these fields. For a new one write type Name ← ⟨left: …, right: …⟩ above, and Name in front of the record here
 
 == fields that need quotes, and a record type with parameters
 type Page a ← ⟨items: Array a, "next-page": I64⟩
 b(n: I64) → String ← toJson(⟨"content-type": n, "match": n, "Big": n⟩)
 c(n: I64) → String ← toJson(⟨items: [n], "next-pag": n⟩)
 d(n: I64) → Page I64 ← Page([n], n)
--- 2:29: no record type has just these fields. For a new one write type Name ← ⟨"content-type": …, "match": …, "Big": …⟩ above; the record here can stay as it is
--- 3:29: no record type has just these fields. Page comes closest: write "next-page" in place of "next-pag"
--- 4:24: Page is a record type, and a record has no name in front: write ⟨items: …, "next-page": …⟩, or first value: Page … ← ⟨…⟩
+-- 2:29: no record type has just these fields. For a new one write type Name ← ⟨"content-type": …, "match": …, "Big": …⟩ above, and Name in front of the record here
+-- 3:29: no record type has just these fields. Page comes closest: write "next-page" in place of "next-pag". Write Page in front of the record, too
+-- 4:24: Page is a record type: write Page⟨items: …, "next-page": …⟩
 
 == records without a type in others
 type Item ← ⟨name: String, price: I64⟩
@@ -79,19 +79,19 @@ c(n: I64) → String ← toJson(⟨size: n, item: ⟨name: "a", pirce: n⟩⟩)
 d(n: I64) → String ← toJson(⟨titel: "a"⟩)
 e(n: I64) → String ← toJson(⟨size: n, more: (if n > 0 then Some(⟨size: n, more: None⟩) else None)⟩)
 f(n: I64) → String ← toJson(⟨size: n, shop: (if n > 0 then ⟨titel: "a"⟩ else ⟨titel: "b"⟩), low: ⟨low: n⟩⟩)
--- 3:29: no record type has just these fields. For new ones write type Name ← ⟨head: …, rows: …, item: …⟩, type Name2 ← ⟨low: …⟩ and type Name3 ← ⟨x: …, y: …⟩ above; the records here can stay as they are
--- 4:36: no record type has just these fields. For new ones write type Name ← ⟨rows: …⟩, type Name2 ← ⟨count: …, more: …⟩ and type Name3 ← ⟨deep: …⟩ above; the records here can stay as they are
--- 5:29: no record type has just these fields. For a new one write type Name ← ⟨size: …, item: …⟩ above; the record here can stay as it is. For ⟨name: …, pirce: …⟩ in it, Item comes closest: write price in place of pirce
--- 6:29: no record type has just these fields. Shop comes closest: write title in place of titel
--- 7:29: no record type has just these fields. For a new one write type Name ← ⟨size: …, more: …⟩ above; the record here can stay as it is
--- 8:29: no record type has just these fields. For new ones write type Name ← ⟨size: …, shop: …, low: …⟩ and type Name2 ← ⟨low: …⟩ above; the records here can stay as they are. For ⟨titel: …⟩ in it, Shop comes closest: write title in place of titel
+-- 3:29: no record type has just these fields. For new ones write type Name ← ⟨head: …, rows: …, item: …⟩, type Name2 ← ⟨low: …⟩ and type Name3 ← ⟨x: …, y: …⟩ above, and Name in front of the record here
+-- 4:36: no record type has just these fields. For new ones write type Name ← ⟨rows: …⟩, type Name2 ← ⟨count: …, more: …⟩ and type Name3 ← ⟨deep: …⟩ above, and Name in front of the record here
+-- 5:29: no record type has just these fields. For a new one write type Name ← ⟨size: …, item: …⟩ above, and Name in front of the record here. For ⟨name: …, pirce: …⟩ in it, Item comes closest: write price in place of pirce
+-- 6:29: no record type has just these fields. Shop comes closest: write title in place of titel. Write Shop in front of the record, too
+-- 7:29: no record type has just these fields. For a new one write type Name ← ⟨size: …, more: …⟩ above, and Name in front of the record here
+-- 8:29: no record type has just these fields. For new ones write type Name ← ⟨size: …, shop: …, low: …⟩ and type Name2 ← ⟨low: …⟩ above, and Name in front of the record here. For ⟨titel: …⟩ in it, Shop comes closest: write title in place of titel
 
 == a record without a type in one that comes close to a type
 type Item ← ⟨name: String, price: I64, size: I64⟩
 a(n: I64) → String ← toJson(⟨name: ⟨first: "a"⟩, price: n⟩)
 b(n: I64) → String ← toJson(⟨name: ⟨first: "a"⟩, price: n, siz: 3⟩)
--- 2:29: no record type has just these fields. Item comes closest: size is missing. For new ones write type Name ← ⟨name: …, price: …⟩ and type Name2 ← ⟨first: …⟩ above; the records here can stay as they are
--- 3:29: no record type has just these fields. Item comes closest: write size in place of siz
+-- 2:29: no record type has just these fields. Item comes closest: size is missing. For new ones write type Name ← ⟨name: …, price: …⟩ and type Name2 ← ⟨first: …⟩ above, and Name in front of the record here
+-- 3:29: no record type has just these fields. Item comes closest: write size in place of siz. Write Item in front of the record, too
 
 == a record in another whose type stands in a file that this one does not name
 use self.middle
@@ -102,7 +102,7 @@ type Own ← ⟨secret: I64, word: I64⟩
 === middle.tes
 use self.low (Row)
 pub one(r: Row) → I64 ← r.left
--- 2:29: no record type has just these fields. For new ones write type Name ← ⟨size: …, row: …, own: …⟩ and type Name2 ← ⟨secret: …, word: …⟩ above; the records here can stay as they are. For ⟨left: …, right: …⟩ in it write 'use self.low (Row)'
+-- 2:29: no record type has just these fields. For new ones write type Name ← ⟨size: …, row: …, own: …⟩ and type Name2 ← ⟨secret: …, word: …⟩ above, and Name in front of the record here. For ⟨left: …, right: …⟩ in it write 'use self.low (Row)'
 
 == misspelled in every field, letters of several bytes, and words that are too short
 type Pair ← ⟨"éab": I64, prix: I64⟩
@@ -113,11 +113,11 @@ b() → String ← toJson(⟨ac: 1⟩)
 c() → String ← toJson(⟨alpah: 1, beta: 2, gama: 3, delta: 4⟩)
 d() → String ← toJson(⟨alpah: 1, betta: 2, gama: 3, dleta: 4⟩)
 e() → String ← toJson(⟨aplah: 1, beta: 2⟩)
--- 4:23: no record type has just these fields. Pair comes closest: write "éab" in place of "éba", write prix in place of "prixé"
--- 5:23: no record type has just these fields. For a new one write type Name ← ⟨ac: …⟩ above; the record here can stay as it is
--- 6:23: no record type has just these fields. Long comes closest: write alpha in place of alpah, write gamma in place of gama
--- 7:23: no record type has just these fields. For a new one write type Name ← ⟨alpah: …, betta: …, gama: …, dleta: …⟩ above; the record here can stay as it is
--- 8:23: no record type has just these fields. For a new one write type Name ← ⟨aplah: …, beta: …⟩ above; the record here can stay as it is
+-- 4:23: no record type has just these fields. Pair comes closest: write "éab" in place of "éba", write prix in place of "prixé". Write Pair in front of the record, too
+-- 5:23: no record type has just these fields. For a new one write type Name ← ⟨ac: …⟩ above, and Name in front of the record here
+-- 6:23: no record type has just these fields. Long comes closest: write alpha in place of alpah, write gamma in place of gama. Write Long in front of the record, too
+-- 7:23: no record type has just these fields. For a new one write type Name ← ⟨alpah: …, betta: …, gama: …, dleta: …⟩ above, and Name in front of the record here
+-- 8:23: no record type has just these fields. For a new one write type Name ← ⟨aplah: …, beta: …⟩ above, and Name in front of the record here
 
 == a value of an opaque type of another file
 use self.other
@@ -160,4 +160,4 @@ pub makeSeal(n: I64) → Seal ← ⟨n⟩
 type Far ← ⟨aare: I64, at: I64, by: I64⟩
 type Near ← ⟨aares: I64, zoom: I64, at: I64, by: I64⟩
 a() → String ← toJson(⟨aare: 1, zoom: 2, at: 3, by: 4⟩)
--- 3:23: no record type has just these fields. Near comes closest: write aares in place of aare
+-- 3:23: no record type has just these fields. Near comes closest: write aares in place of aare. Write Near in front of the record, too

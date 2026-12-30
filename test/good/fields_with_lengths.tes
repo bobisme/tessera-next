@@ -70,7 +70,7 @@ leads(l: Lead) → String ←
   names[0]
 
 first: Person ← ⟨name: "a", age: 40, ..⟩
-least ← ⟨low: 2, high: 9⟩
+least ← Span⟨low: 2, high: 9⟩
 
 test "values that keep it"
   assert (birthday(first).age, birthday(⟨..first, age: 150⟩).age, later(first).day, renamed(first).age) = (41, 150, 4, 40)
@@ -87,7 +87,7 @@ test "lengths"
   assert weighted(t, [1, 2]) = 85 ∧ pairs(t) = [("a", 3), ("b", 40)] ∧ three(grown(t, "c")) = "c" ∧ crowd(t, [1, 1]) = 45
   assert ofRead("a,bcd") = Ok(12)
   assert best(report(t, 1)) = "bb" ∧ cell(⟨k: 1, cells: [7, 8]⟩, 0) = 8 ∧ total(counted([1, 2]), [3, 4]) = 12
-  p ← ⟨items: ["x", "y"], at: 0⟩
+  p ← Pick⟨items: ["x", "y"], at: 0⟩
   assert chosen(next(p)) = "y" ∧ next(next(p)).at = 1 ∧ chosen(moved(p, ["q", "r"])) = "q" ∧ young(⟨items: [first], at: 0⟩) = 40
 
 # Random values keep it as well, and each case is there.

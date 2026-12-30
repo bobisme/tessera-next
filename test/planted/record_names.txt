@@ -25,8 +25,8 @@ src/records.ml
 
 == a slip of the pen gets the advice for a new type too
 src/records.ml
---   if List.exists snd near then words
-++   if false && List.exists snd near then words
+--   if slips <> [] then Printf.sprintf "%s. Write %s in front of the record, too" words (String.concat " or " slips)
+++   if false && slips <> [] then Printf.sprintf "%s. Write %s in front of the record, too" words (String.concat " or " slips)
 
 == only the outer record without a type is named
 src/records.ml

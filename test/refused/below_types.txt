@@ -145,7 +145,7 @@ i(n: I64) → I64 ←
   n
 === money.tes
 pub opaque type Token ← ⟨n: I64⟩
--- 3:7: no record type has just these fields. For a new one write type Name ← ⟨n: …⟩ above; the record here can stay as it is
+-- 3:7: no record type has just these fields. For a new one write type Name ← ⟨n: …⟩ above, and Name in front of the record here
 
 == no function to test
 type Money ← Cents(I64)

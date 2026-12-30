@@ -20,9 +20,9 @@ c: I64 ← ⟨..⟩
 type Flags ← ⟨json: Bool ← false⟩
 a ← ⟨..⟩
 b ← ⟨json: true, ..⟩
-c ← ⟨json: true⟩
--- 2:5: the type of this record is not known here; give it one, as in settings: Settings ← ⟨..⟩
--- 3:5: the type of this record is not known here; give it one, as in settings: Settings ← ⟨..⟩
+c ← Flags⟨json: true⟩
+-- 2:5: nothing here says the type of this record; write its name in front, as in Settings⟨..⟩
+-- 3:5: nothing here says the type of this record; write Flags⟨json: …, ..⟩
 
 == the dots stand at the end
 type Flags ← ⟨json: Bool ← false, top: I64 ← 1⟩

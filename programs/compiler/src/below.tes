@@ -17,9 +17,9 @@ pub checkJson(key: String, name: String, s: Signature, f: syntax.Function, at: P
     ("toJson", [Con(other, parts)], Con("String", _)) if other = key → parts
     ("fromJson", [Con("String", _)], Con("Result", [Con(other, parts), _])) if other = key → parts
     ("toJson", _, _) →
-      Err(⟨at, message: f"toJson below {own} gives the JSON of one, as in toJson(value: {own}) → String; for anything else, take another name"⟩)?
+      Err(Mistake⟨at, message: f"toJson below {own} gives the JSON of one, as in toJson(value: {own}) → String; for anything else, take another name"⟩)?
     _ →
-      Err(⟨at, message: f"fromJson below {own} takes a text and gives one or an error, as in fromJson(text: String) → Result {own} String; for anything else, take another name"⟩)?
+      Err(Mistake⟨at, message: f"fromJson below {own} takes a text and gives one or an error, as in fromJson(text: String) → Result {own} String; for anything else, take another name"⟩)?
   guard isEmpty(parts) ∨ name ≠ "fromJson" else
     Err(⟨at, message: f"fromJson for a type with parameters, such as {own}, is not built yet; take another name"⟩)
   letters ← map(0..<length(parts), i ↦ slice("abcdefghijklmnopqrstuvwxyz", i, i + 1))

@@ -164,7 +164,7 @@ type J ← J(I64)
 type R ← ⟨all: Array J⟩
 h(n: I64) → I64
   shrinks n
-  ← if n = 0 then 0 else h(n - 1) + length(toJson(⟨all: [J(n)]⟩))
+  ← if n = 0 then 0 else h(n - 1) + length(toJson(R⟨all: [J(n)]⟩))
 k(n: I64) → I64
   shrinks n
   ← if n = 0 then 0 else k(n - 1) + (if R.fromJson("") is Ok(_) then 1 else 0)

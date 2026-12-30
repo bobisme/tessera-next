@@ -48,12 +48,12 @@ class Program:
             "N": [lambda: str(R.randint(0, 9))],
             "A": [lambda: f"[{R.randint(0, 9)}, {R.randint(0, 9)}]", lambda: "fixed", lambda: f"Array.repeat({R.randint(1, 20)}, {R.randint(0, 9)})"],
             "W": [lambda: f"[[{R.randint(0, 9)}]]", lambda: "fixedRows"],
-            "R": [lambda: "⟨a: [1], b: fixed, w: [[2]], n: 1⟩"],
+            "R": [lambda: "R⟨a: [1], b: fixed, w: [[2]], n: 1⟩"],
             "P": [lambda: "([1], [2])"],
             "O": [lambda: "None", lambda: "Some([4])"],
             "F": [lambda: f"({x} ↦ [{x}])"],
             "G": [lambda: f"({x} ↦ {x})", lambda: f"({x} ↦ update({x}, 0, y ↦ y + 1))"],
-            "Q": [lambda: f"⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: {x} ↦ [{x}], o: None⟩"],
+            "Q": [lambda: f"Q⟨r: R⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: {x} ↦ [{x}], o: None⟩"],
         }
         if depth <= 0:
             return R.choice(simple[ty])()
@@ -76,14 +76,14 @@ class Program:
                 lambda: f"fold(0..<{R.randint(1, 3)}, {v('W')}, ({x}, _) ↦ {inner('W', x, 'W')})", lambda: f"[[1], ..drop([..{v('W')}, {v('A')}], 1)]",
             ],
             "R": [
-                lambda: f"⟨a: {v('A')}, b: {v('A')}, w: {v('W')}, n: {v('N')}⟩", lambda: f"⟨..{v('R')}, a: {v('A')}⟩", lambda: f"⟨..{v('R')}, w: {v('W')}⟩", lambda: f"⟨..{v('R')}, n: {v('N')}⟩",
+                lambda: f"R⟨a: {v('A')}, b: {v('A')}, w: {v('W')}, n: {v('N')}⟩", lambda: f"⟨..{v('R')}, a: {v('A')}⟩", lambda: f"⟨..{v('R')}, w: {v('W')}⟩", lambda: f"⟨..{v('R')}, n: {v('N')}⟩",
                 lambda: f"{v('Q')}.r", lambda: f"fold(0..<{R.randint(1, 4)}, {v('R')}, ({x}, _) ↦ {inner('R', x, 'R')})",
             ],
             "P": [lambda: f"({v('A')}, {v('A')})", lambda: f"({v('A')}, {v('A')})"],
             "O": [lambda: f"Some({v('A')})", lambda: f"map({v('O')}, {x} ↦ {inner('A', x, 'A')})", lambda: f"set({v('A')}, 0, {v('N')})"],
             "F": [lambda: f"({x} ↦ {inner('A', x, 'N')})", lambda: f"({x} ↦ {inner('A', x, 'N')})", lambda: f"{v('Q')}.f"],
             "G": [lambda: f"({x} ↦ {inner('A', x, 'A')})", lambda: f"({x} ↦ {inner('A', x, 'A')})"],
-            "Q": [lambda: f"⟨r: {v('R')}, f: {v('F')}, o: None⟩", lambda: f"⟨..{v('Q')}, r: {v('R')}⟩", lambda: f"⟨..{v('Q')}, o: Some({v('R')})⟩", lambda: f"⟨..{v('Q')}, f: {v('F')}⟩"],
+            "Q": [lambda: f"Q⟨r: {v('R')}, f: {v('F')}, o: None⟩", lambda: f"⟨..{v('Q')}, r: {v('R')}⟩", lambda: f"⟨..{v('Q')}, o: Some({v('R')})⟩", lambda: f"⟨..{v('Q')}, f: {v('F')}⟩"],
         }
         return R.choice(choices[ty] + simple[ty][:1])()
 
@@ -167,3 +167,5 @@ if __name__ == "__main__":
     print(f"{count} programs, {len(refused)} were refused")
     for why in refused[: int(os.environ.get("SHOW", 0))]:
         print("  " + why[:300])
+    # Else explained.ml has nothing to compare, and says that nothing is wrong.
+    sys.exit(1 if 3 * len(refused) > 2 * count else 0)

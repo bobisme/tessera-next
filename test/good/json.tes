@@ -113,7 +113,7 @@ test "ways to call them"
   assert pairs = Ok([(1, 2)]) ∧ isOk((Pair Date).fromJson("{\"left\":\"2024-02-29\"}"))
   assert I64.fromJson("-9223372036854775808") = Ok(-9223372036854775808) ∧ I64.fromJson("9007199254740993") = Ok(9007199254740993)
   assert shown(Shape.fromJsonStrict("{\"Named\":{\"content-type\":\"\",\"Size\":1}}")) = "Named.Size: unknown field"
-  assert Nothing.fromJson("{}") = Ok(⟨⟩) ∧ toJson(must(Nothing.fromJson("{ }"))) = "{}"
+  assert Nothing.fromJson("{}") = Ok(Nothing⟨⟩) ∧ toJson(must(Nothing.fromJson("{ }"))) = "{}"
 
 test "deep inside each other"
   assert isOk(Link.fromJson(deep(1000))) ∧ ¬isOk(Link.fromJson(deep(1001)))

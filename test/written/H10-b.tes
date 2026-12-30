@@ -28,7 +28,7 @@ earliest(machines: Array Machine [1..]) → Machine ← must(minBy(machines, .fr
 assign(machines: Array Machine [1..], job: Job) → (after: Array Machine [1..], slot: Slot) ←
   chosen ← earliest(machines)
   end ← chosen.free + job.minutes
-  slot ← ⟨job: job.name, machine: chosen.number, start: chosen.free, end⟩
+  slot ← Slot⟨job: job.name, machine: chosen.number, start: chosen.free, end⟩
   (update(machines, chosen.number - 1, m ↦ ⟨..m, free: end⟩), slot)
 
 ## A slot for each job, and the machines as they are at the end.

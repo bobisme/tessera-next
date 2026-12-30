@@ -1,0 +1,57 @@
+== the name in front of a record is not looked at
+src/records.ml
+--   expect e.pos want ty;
+--   record env ty e start fields
+++   ignore want;
+++   record env ty e start fields
+
+== a record alone takes the one type that fits
+src/records.ml
+--     | None, _ -> nameless env e.pos start fields
+++     | None, _ -> ( match candidates env start (List.sort compare (List.map fst fields)) with [ name ] -> Type_names.in_front env.world ~library:env.in_library e.pos name | _ -> nameless env e.pos start fields)
+
+== two parameters of a type in front of a record are one
+src/type_names.ml
+--   let names = List.mapi (fun i _ -> string_of_int i) params in
+++   let names = List.map (fun _ -> "0") params in
+
+== an opaque type in front of a record says nothing about how to get one
+src/records.ml
+--   (match look ty with Con (key, _) -> need_seen ~by:name env e.pos key | _ -> ());
+++ 
+
+== only types with all fields given are named for ⟨n: 1, ..⟩
+src/records.ml
+--       | Record theirs -> List.for_all (fun (field, _) -> List.mem field mine || List.mem field d.defaults) theirs && List.for_all (fun field -> List.mem_assoc field theirs) mine
+++       | Record theirs -> List.for_all (fun (field, _) -> List.mem field mine) theirs && List.for_all (fun field -> List.mem_assoc field theirs) mine
+
+== a name in front with a space is one
+src/parser.ml
+--   | Name name when is p "⟨" && (raw p).glued -> let base, fields = record_parts p in make value.pos (Named (name, base, fields))
+++   | Name name when is p "⟨" -> let base, fields = record_parts p in make value.pos (Named (name, base, fields))
+
+== Score.make refuses a record with its name in front
+src/calls.ml
+--   | [ `Open ({ e = Record _ | Named _; _ } as record : expr) ] ->
+++   | [ `Open ({ e = Record _; _ } as record : expr) ] ->
+
+== the name in front of a record is not looked at, in Tessera
+programs/compiler/src/records.tes
+--   state ← expect(scope, state, at, want, ty)?
+--   record(scope, state, at, ty, base, fields)
+++   record(scope, state, at, ty, base, fields)
+
+== a name in front with a space is one, in Tessera
+programs/compiler/src/parser.tes
+--   if value.shape is Value(name) ∧ atSign(p, "⟨") ∧ raw(p).glued then
+++   if value.shape is Value(name) ∧ atSign(p, "⟨") then
+
+== a case in front of a record, in Tessera
+programs/compiler/src/records.tes
+--   isCase ← isSome(splitCase(name)) ∨ isNone(typeKey(world, at, name)?) ∧ isSome(shortCase(world, at, name, false)?)
+++   isCase ← isSome(splitCase(name))
+
+== defaults are forgotten in the types that are named, in Tessera
+programs/compiler/src/records.tes
+--     all(theirs, field ↦ field ∈ mine ∨ field ∈ defaults) ∧ all(mine, field ↦ field ∈ theirs)
+++     all(theirs, field ↦ field ∈ mine) ∧ all(mine, field ↦ field ∈ theirs)

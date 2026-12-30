@@ -12,7 +12,7 @@ pub once(names: Array (String, Place)) → Result Unit Mistake ←
   for (i, (name, at)) in enumerate(names)
     match find(take(names, i), ((other, _)) ↦ other = name)
       Some((_, first)) →
-        Err(⟨at, message: f"the name {name} stands twice, first at {first.line}:{first.column}; take another name for one of them"⟩)?
+        Err(Mistake⟨at, message: f"the name {name} stands twice, first at {first.line}:{first.column}; take another name for one of them"⟩)?
       None → ()
   Ok(())
 
@@ -169,7 +169,7 @@ sign(line: Line, start: I64) → Result (String, I64) Mistake ←
 type State ← ⟨line: Line, i: I64, first: Bool, glued: Bool, depth: I64, found: Array Lexeme⟩
 
 add(s: State, token: Token, end: I64) → State ←
-  lexeme ← ⟨token, at: place(s.line, s.i), first: s.first, glued: s.glued⟩
+  lexeme ← Lexeme⟨token, at: place(s.line, s.i), first: s.first, glued: s.glued⟩
   ⟨..s, i: end, first: false, glued: true, found: [..s.found, lexeme]⟩
 
 nextLine(s: State) → State ←
@@ -212,7 +212,7 @@ tokens(s: State, inside: Bool) → Result State Mistake ←
       tokens(⟨..s, depth⟩, inside)
 
 pub read(text: String) → Result (Array Lexeme) Mistake ←
-  line ← ⟨source: toRunes(text), number: 1, start: 0⟩
+  line ← Line⟨source: toRunes(text), number: 1, start: 0⟩
   end ← tokens(⟨line, i: 0, first: true, glued: false, depth: 0, found: []⟩, false)?
   Ok(end.found)
 
@@ -246,10 +246,10 @@ test describe
 
 test "places"
   assert read("a\n 2") = Ok([
-    ⟨token: Token.Lower("a"), at: ⟨line: 1, column: 1, ..⟩, first: true, glued: false⟩,
+    Lexeme⟨token: Token.Lower("a"), at: ⟨line: 1, column: 1, ..⟩, first: true, glued: false⟩,
     ⟨token: Token.Int(2), at: ⟨line: 2, column: 2, ..⟩, first: true, glued: false⟩,
     ⟨token: Token.End, at: ⟨line: 2, column: 3, ..⟩, first: false, glued: true⟩])
-  assert read("é &") = Err(⟨at: ⟨line: 1, column: 1, ..⟩, message: "unexpected é"⟩)
+  assert read("é &") = Err(Mistake⟨at: ⟨line: 1, column: 1, ..⟩, message: "unexpected é"⟩)
 
 property "whatever stands in quotes is read again"
   for text: String

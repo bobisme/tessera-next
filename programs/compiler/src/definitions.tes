@@ -151,7 +151,7 @@ row(scope: Scope, state: State, name: String, one: syntax.Row) → Result (((typ
       Some((length(parts), f"test {name} calls it already, so write only the arguments, as in 7, 2 ⇒ 3"))
     _ → None
   (actual, state) ← match (hint, expr(scope, state, result, call))
-    (Some((count, words)), Err(⟨at, message⟩)) if message = f"{own} takes {count} arguments, not 1" → Err(⟨at, message: f"{message}; {words}"⟩)?
+    (Some((count, words)), Err(⟨at, message⟩)) if message = f"{own} takes {count} arguments, not 1" → Err(Mistake⟨at, message: f"{message}; {words}"⟩)?
     (_, found) → found?
   (expected, state) ← expr(scope, state, result, one.expected)?
   state ← demand(state, ⟨at: one.at, group: "Eq", ty: result, why: "a test"⟩)

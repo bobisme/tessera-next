@@ -56,7 +56,7 @@ test nowhere
 test "the old one with another holder does not change"
   assert soft(start, 1).vars = ⟨cells: [1, 7, 3], used: 1⟩
   assert orOld(start.vars.cells, 0) = [7, 2, 3]
-  assert question(start.vars, 2) = Ok(⟨cells: [1, 2, 7], used: 0⟩)
+  assert question(start.vars, 2) = Ok(Table⟨cells: [1, 2, 7], used: 0⟩)
   assert handedOn(start.vars.cells, 0) = Some([7, 2, 3])
   assert lost(start.vars.cells, 0) = 6
   assert start.vars.cells = [1, 2, 3]

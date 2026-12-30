@@ -93,7 +93,7 @@ let differs ~most mine theirs =
         let rest = List.length lacking + List.length extra in
         if rest > 0 && List.length pairs + rest > common then None else Some ((List.length pairs + (2 * rest), -common), (pairs, lacking, extra))
 
-(* The type that comes closest, or the two or three: is only a word misspelled, and what to say about it. A type that has none of the n fields of the
+(* The type that comes closest, or the two or three: what to say about it, and its name if only words are misspelled. A type that has none of the n fields of the
    record that the fewest types have is at least n away, so few types are looked at. *)
 let closest env mine =
   let table = seen_fields env in
@@ -134,7 +134,10 @@ let closest env mine =
       @ List.map (fun field -> Printf.sprintf "%s is missing" (field_text field)) lacking
       @ List.map (fun field -> Printf.sprintf "it has no %s" (field_text field)) extra
     in
-    let one (key, ((_, lacking, extra) as what)) = (written env.world "type" key (plain key) ^ " comes closest: " ^ String.concat ", " (words what), lacking = [] && extra = []) in
+    let one (key, ((_, lacking, extra) as what)) =
+      let name = type_name env key in
+      (name ^ " comes closest: " ^ String.concat ", " (words what), if lacking = [] && extra = [] then Some name else None)
+    in
     List.sort compare (List.map one !found)
 
 let and_last = function [] -> "" | [ one ] -> one | all -> let last = List.nth all (List.length all - 1) in String.concat ", " (List.filteri (fun i _ -> i < List.length all - 1) all) ^ " and " ^ last
@@ -151,7 +154,7 @@ let missing env mine values =
         if List.mem sorted !known then List.iter go (List.map snd fields)
         else if just_these env (seen_fields env) sorted = [] then
           match (elsewhere env sorted, closest env own) with
-          | "", near when List.exists snd near -> also (", " ^ String.concat "; " (List.map fst near))
+          | "", near when List.exists (fun (_, slip) -> slip <> None) near -> also (", " ^ String.concat "; " (List.map fst near))
           | "", _ ->
               known := sorted :: !known;
               types := !types @ [ own ];
@@ -168,15 +171,50 @@ let missing env mine values =
 let near env mine values =
   let near = closest env mine in
   let words = if near = [] then "" else " " ^ String.concat "; " (List.map fst near) in
-  if List.exists snd near then words
+  let slips = List.filter_map snd near in
+  if slips <> [] then Printf.sprintf "%s. Write %s in front of the record, too" words (String.concat " or " slips)
   else
     let more, others = missing env mine values in
     let one i fields = Printf.sprintf "type Name%s ← %s" (if i = 0 then "" else string_of_int (i + 1)) (blank fields) in
     let types = and_last (List.mapi one (mine :: more)) in
     words ^ (if near = [] then "" else ".")
-    ^ (if more = [] then Printf.sprintf " For a new one write %s above; the record here can stay as it is" types
-       else Printf.sprintf " For new ones write %s above; the records here can stay as they are" types)
+    ^ (if more = [] then Printf.sprintf " For a new one write %s above, and Name in front of the record here" types
+       else Printf.sprintf " For new ones write %s above, and Name in front of the record here" types)
     ^ others
+
+(* The types that a record with these fields can have: only for a message, since a type that has nothing to do with this record must not change what it means. *)
+let candidates env start mine =
+  let keys = just_these env (seen_fields env) mine in
+  let with_defaults () =
+    let fits key =
+      let d : declared = Hashtbl.find env.world.table key in
+      match d.shape with
+      | Record theirs -> List.for_all (fun (field, _) -> List.mem field mine || List.mem field d.defaults) theirs && List.for_all (fun field -> List.mem_assoc field theirs) mine
+      | _ -> false
+    in
+    match rarest_first (seen_fields env) mine with types :: _ -> List.filter fits types | [] -> []
+  in
+  let seen key = seen_shape env key (List.map (fun _ -> fresh ()) (Hashtbl.find env.world.table key).params) <> Basic in
+  List.sort_uniq compare (List.map (type_name env) (List.filter seen (if start = Defaults then with_defaults () else keys)))
+
+(* ⟨x: …, y⟩ for ⟨x: 1, y⟩ *)
+let outline start fields =
+  let one (field, (value : Syntax.expr)) = if value.e = Name field then field_text field else field_text field ^ ": …" in
+  let all = List.map one fields in
+  let all = if List.length all > 6 then List.filteri (fun i _ -> i < 6) all @ [ "…" ] else all in
+  "⟨" ^ String.concat ", " (all @ if start = Defaults then [ ".." ] else []) ^ "⟩"
+
+(* Nothing here says the type of this record. *)
+let nameless env pos start fields =
+  let names = List.map fst fields and unknown = "nothing here says the type of this record" in
+  match candidates env start (List.sort compare names) with
+  | [] when start = Defaults -> error pos "%s; write its name in front, as in Settings⟨..⟩" unknown
+  | [] -> (
+      match unseen_types env (List.sort compare names) with
+      | [] -> error pos "no record type has just these fields.%s" (near env names (List.map snd fields))
+      | [ key ] -> error pos "no record type that this file can name has just these fields%s, and %s in front of the record" (elsewhere env (List.sort compare names)) (plain key)
+      | _ -> error pos "no record type that this file can name has just these fields%s, and its name in front of the record" (elsewhere env (List.sort compare names)))
+  | all -> error pos "%s; write %s" unknown (String.concat " or " (List.map (fun name -> name ^ outline start fields) all))
 
 let record env want e start fields =
   let rec twice = function
@@ -189,21 +227,7 @@ let record env want e start fields =
     match (base, look want) with
     | Some (_, base), _ -> base.ty
     | None, Con _ -> want
-    | None, _ when start = Defaults -> error e.pos "the type of this record is not known here; give it one, as in settings: Settings ← ⟨..⟩"
-    | None, _ -> (
-        (* No hint at all: the one record type with these fields. *)
-        let mine = List.sort compare (List.map fst fields) in
-        let fits name =
-          let d : declared = Hashtbl.find env.world.table name in
-          if seen_shape env name (List.map (fun _ -> fresh ()) d.params) = Basic then None else Some (name, d)
-        in
-        match List.filter_map fits (just_these env (seen_fields env) mine) with
-        | [ (name, d) ] -> Con (name, List.map (fun _ -> fresh ()) d.params)
-        | [] when elsewhere env mine = "" ->
-            error e.pos "no record type has just these fields.%s" (near env (List.map fst fields) (List.map snd fields))
-        | [] -> error e.pos "no record type that this file can name has just these fields%s" (elsewhere env mine)
-        | several ->
-            error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map (fun (name, _) -> written env.world "type" name (plain name)) several))))
+    | None, _ -> nameless env e.pos start fields
   in
   expect e.pos want ty;
   (match base with Some (_, base) -> need_inside base | None -> ());
@@ -241,6 +265,15 @@ let record env want e start fields =
           (match base with Some (_, base) -> bind copied base inner | None -> inner)
       | _ -> error e.pos "%s" (no_record env ty))
   | _ -> error e.pos "expected %s, got a record" (show ty)
+
+(* Point⟨x: 1, y: 2⟩ *)
+let named env want (e : Syntax.expr) name start fields =
+  let is_case = split_case name <> None || (type_key env e.pos name = None && short_case env e.pos name <> None) in
+  if is_case then error e.pos "%s is a case and no record type; write %s(%s)" name name (outline start fields);
+  let ty = Type_names.in_front env.world ~library:env.in_library e.pos name in
+  (match look ty with Con (key, _) -> need_seen ~by:name env e.pos key | _ -> ());
+  expect e.pos want ty;
+  record env ty e start fields
 
 (* Of an array of arrays the items of the innermost one, and how deep they are. *)
 let rec innermost ?(depth = 0) ty = match look ty with Con ("Array", [ item ]) -> innermost ~depth:(depth + 1) item | ty -> (ty, depth)

@@ -38,6 +38,6 @@ pub parseBody(world: World, state: State, key: String, at: Place) → (Definitio
       list ← make(ExprShape.List(map(words, word ↦ Item.One(make(ExprShape.Quote(word), string)))), array(string))
       otherwise ← arm(PatternShape.Any, ExprShape.Case(1, [make(ExprShape.Product([text, list]), wordError)]))
       body ← make(ExprShape.Match(text, [..arms, otherwise]), s.result)
-      params ← [⟨shape: PatternShape.Named(own), ty: string⟩]
+      params ← [Pattern⟨shape: PatternShape.Named(own), ty: string⟩]
       (Definition.Function(s.id, params, s.result, ⟨requires: [], validates: [], ensures: []⟩, Some(body)), state)
     _ → (Definition.Declared, state)

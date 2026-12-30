@@ -33,7 +33,7 @@ birdRow((bird, rows): (String, Array Sighting)) → String ←
   f"{padEnd(bird, 8, ' ')}{padStart(f"{total}", 5, ' ')}{padStart(mean, 7, ' ')}"
 
 main(input: String) → String ←
-  read ← fold(enumerate(lines(input)), ⟨good: [], problems: []⟩, readLine)
+  read ← fold(enumerate(lines(input)), Read⟨good: [], problems: []⟩, readLine)
   # Most sightings first, then by name.
   sorted ← read.good
     → groupBy(.bird)
@@ -47,5 +47,5 @@ test parseLine
 
 property "each line that is not blank is counted or reported"
   for input: String
-    read ← fold(enumerate(lines(input)), ⟨good: [], problems: []⟩, readLine)
+    read ← fold(enumerate(lines(input)), Read⟨good: [], problems: []⟩, readLine)
     assert length(read.good) + length(read.problems) = count(lines(input), l ↦ ¬isBlank(l))

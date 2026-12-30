@@ -17,7 +17,7 @@ f(s: Size) → Size ← ⟨..s, d: 1⟩
 type Size ← ⟨w: I64, h: I64⟩
 type Move ← ⟨w: I64, h: I64⟩
 a ← ⟨w: 1, h: 2⟩
--- 3:5: Move and Size have these fields; say which one is meant
+-- 3:5: nothing here says the type of this record; write Move⟨w: …, h: …⟩ or Size⟨w: …, h: …⟩
 
 == record types are not mixed up
 type Size ← ⟨w: I64, h: I64⟩

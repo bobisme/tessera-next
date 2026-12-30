@@ -64,6 +64,6 @@ test parseMonth
 
 property "the month after begins on the day after the last one"
   for year: I64[1..=3000], number: MonthNumber
-    month ← ⟨year, number⟩
+    month ← Month⟨year, number⟩
     last ← weekday(must(Day.make(⟨month, day: daysIn(month)⟩)))
     assert weekday(⟨month: monthAfter(month), day: 1⟩) = modulo(last, 7) + 1

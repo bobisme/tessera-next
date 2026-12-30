@@ -40,7 +40,7 @@ compared(n: I64, name: String, places: Array Place) → Bool ←
 records(place: Place, far: Kind) → (Place, F64, Box I64) ←
   ⟨name, at: (x, _), notes, near: _⟩ ← place
   moved ← ⟨..place, at: (x + 1, place.at.1), notes: ["moved", ..notes, name]⟩
-  box ← ⟨item: 3, others: [4]⟩
+  box ← Box⟨item: 3, others: [4]⟩
   (moved, moved.at.0, ⟨..box, item: length(box.others)⟩)
 
 generic(first: a, second: a, size: b) → Array (a, b) where Num b ← [(first, size + 1), (second, 0)]
@@ -113,6 +113,6 @@ test chosen
   "few": 3, home ⇒ Kind.Named("home", home)
 
 test "places"
-  box ← ⟨item: home, others: []⟩
+  box ← Box⟨item: home, others: []⟩
   assert box.item.name = "home"
   assert length(home.notes) = 0

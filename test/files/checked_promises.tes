@@ -135,4 +135,4 @@ test "they hold"
     (Err(Problem.Low(0)), Err(Other.Odd), Err(Some(1)), Err([]), Err(NumberError.NotANumber), Ok(7))
   assert (whole(1), both(1), deep(6), paired(2)) = (2, (1, None, (2, 1)), Ok((Some(6), [6, 1])), ((2, 2), []))
   assert (kind(3), kinds(7), listed(3), words(9), record(0), beside(1)) = (Ok(Some(3)), Err(Other.Odd), [3, 0, 3], "d", ⟨low: 0, high: 0⟩, Ok(Some(1)))
-  assert (span(⟨low: 1, high: 3⟩), same(1, 1, x ↦ x)) = (2, 1)
+  assert (span(Sorted⟨low: 1, high: 3⟩), same(1, 1, x ↦ x)) = (2, 1)

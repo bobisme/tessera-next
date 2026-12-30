@@ -41,7 +41,7 @@ test "the condition of an assert"
   assert why is Err(text) ∧ contains(text, "bad") ∧ length(text) = 11
 
 test "parts of tuples, records, lists and cases"
-  size ← ⟨w: 2, h: 3⟩
+  size ← Size⟨w: 2, h: 3⟩
   assert size is ⟨w, h: 3⟩ ∧ w = 2
   assert (1, [2, 3, 4]) is (a, [b, ..rest]) ∧ a < b ∧ rest = [3, 4]
   assert Token.Pair(Token.Name("a"), Token.Pair(Token.Number(1), Token.End)) is Pair(Name(a), Pair(Number(n), _)) ∧ f"{a}{n}" = "a1"

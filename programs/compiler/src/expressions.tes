@@ -11,7 +11,7 @@ use self.lexer (Mistake, Place, once)
 use self.names (resolveIn)
 use self.operators (comparison, membership)
 use self.patterns (Rules, fewCombinations, fitted, names, sure)
-use self.records (field, ofItem, record)
+use self.records (field, named, ofItem, record)
 use self.scope (Checked, Instead, Later, Local, Locals, Rebound, Scope, State, bound, inTurn, isModule, isNothing)
 use self.sides (inWords)
 use self.short_functions (accessor, callOfEach, each, needWhole, reading, theItem, withGap)
@@ -95,6 +95,7 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
       (values, state) ← inTurn(zip(types, parts), state, (before, (ty, one)) ↦ expr(scope, before, ty, one))?
       Ok((make(at, Type.Tuple(types), typed.ExprShape.Product(values)), state))
     Record(base, fields) → record(scope, state, at, want, base, fields)
+    Named(name, base, fields) → named(scope, state, at, want, name, base, fields)
     If(test, yes, no) →
       wasOpen ← isUnknown(state.store, want)
       ((test, locals), state) ← condition(scope, state, test)?
@@ -312,6 +313,6 @@ pub checkBehind(inner: Array Rebound, behind: Array typed.Expr) → Result Unit 
   for ⟨name, old, at⟩ in reverse(inner)
     match first(filterMap(behind, e ↦ typed.placeOf(old, e)))
       Some(place) →
-        Err(⟨at: place, message: f"{name} has its old value here; the new one from line {at.line} is only known in that block. Hand it on, or give it another name"⟩)?
+        Err(Mistake⟨at: place, message: f"{name} has its old value here; the new one from line {at.line} is only known in that block. Hand it on, or give it another name"⟩)?
       None → ()
   Ok(())

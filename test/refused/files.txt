@@ -401,7 +401,7 @@ pub f(n: I64) → I64 ← n
 type Row ← ⟨n: I64⟩
 === b.tes
 pub type Row ← ⟨n: I64⟩
--- 2:5: no record type that this file can name has just these fields; write 'use self.b (Row)'
+-- 2:5: no record type that this file can name has just these fields; write 'use self.b (Row)', and Row in front of the record
 -- 3:10: I64 is no record
 
 == a record whose type was not imported
@@ -423,10 +423,10 @@ k(o: Own) → I64 ← o.secret
 use self.lexer (Place)
 pub one ← 1
 pub type Same ← ⟨message: String, at: Place⟩
--- 4:14: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)'
--- 6:22: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)'
--- 7:22: no record type has just these fields. For a new one write type Name ← ⟨at: …, secret: …⟩ above; the record here can stay as it is
--- 8:22: no record type has just these fields. For a new one write type Name ← ⟨at: …, hidden: …⟩ above; the record here can stay as it is
+-- 4:14: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)', and its name in front of the record
+-- 6:22: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)', and its name in front of the record
+-- 7:22: no record type has just these fields. For a new one write type Name ← ⟨at: …, secret: …⟩ above, and Name in front of the record here
+-- 8:22: no record type has just these fields. For a new one write type Name ← ⟨at: …, hidden: …⟩ above, and Name in front of the record here
 
 == two record types of two files
 use self.a
@@ -434,7 +434,7 @@ type Row ← ⟨n: I64⟩
 b ← ⟨n: 1⟩
 === a.tes
 pub type Row ← ⟨n: I64⟩
--- 3:5: Row and a.Row have these fields; say which one is meant
+-- 3:5: nothing here says the type of this record; write Row⟨n: …⟩ or a.Row⟨n: …⟩
 
 == pub use offers a name
 use self.a (total, Row, limit)

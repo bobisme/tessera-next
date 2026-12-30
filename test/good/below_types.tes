@@ -68,7 +68,7 @@ test "both names"
   assert sum(map([price, price], m ↦ cents(m))) = 500 ∧ cents(half(price)) = 125
 
 test "two types, and a function of the file"
-  assert size(price) = 250 ∧ size(⟨name: "abc", stars: 1⟩) = 3 ∧ size(5) = 1005
+  assert size(price) = 250 ∧ size(Mark⟨name: "abc", stars: 1⟩) = 3 ∧ size(5) = 1005
   assert map([price], size) = [250] ∧ map(["a"], length) = [1] ∧ length(price) = 77 ∧ length([price]) = 1
 
 five: Mark ← ⟨name: "5", ..⟩

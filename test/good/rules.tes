@@ -15,7 +15,7 @@ type Score ← ⟨points: I64, most: I64 ← 10⟩
     mapErr(Score.make(⟨points, ..⟩), why ↦ f"broken: {why}")
 
 half(s: Score) → Score ← ⟨..s, points: quotient(s.points, 2)⟩
-first ← ⟨points: 3, most: 9⟩
+first ← Score⟨points: 3, most: 9⟩
 
 # Behind an else: dates and cases have an order, too. A rule that calls a function is asked outside of the type as well when it runs.
 type Stay ← ⟨from: Date, until: Date, side: Side, other: Side⟩
@@ -43,8 +43,8 @@ test "Score.make"
   assert must(Score.make(⟨points: 3, ..⟩)).most = 10
   s ← Score.best(7)
   assert mapErr(Score.make(⟨..s, points: 8⟩), why ↦ f"{why}") = Err("0 ≤ points ≤ most")
-  assert Score.make(⟨..s, points: 6⟩) = Ok(⟨points: 6, most: 7⟩)
-  assert Score.read("7") = Ok(⟨points: 7, most: 10⟩) ∧ Score.read("17") = Err("broken: 0 ≤ points ≤ most") ∧ Score.read("x") = Err("no number")
+  assert Score.make(⟨..s, points: 6⟩) = Ok(Score⟨points: 6, most: 7⟩)
+  assert Score.read("7") = Ok(Score⟨points: 7, most: 10⟩) ∧ Score.read("17") = Err("broken: 0 ≤ points ≤ most") ∧ Score.read("x") = Err("no number")
 
 test "what is made"
   s ← Score.best(7)

@@ -80,7 +80,7 @@ type Said ← Nothing | Wrong(String) | Lacks(String)
 add(look: Look, asked: Asked, at: Place, (said, library): (Said, Library)) → Asked ←
   found ← match (said, look.unsure)
     (Nothing, _) → None
-    (Wrong(message), None) → Some(⟨at, message⟩)
+    (Wrong(message), None) → Some(Mistake⟨at, message⟩)
     (Lacks(name), _) | (Wrong(_), Some(name)) → Some(notBuilt(at, f"what {name} does"))
   match found
     None → ⟨..asked, library⟩

@@ -10,8 +10,8 @@ f1(p0: R, p1: R) → R ←
   v4 ← [7, 8]
   ⟨a: (if 2 > 0 then v4 else v4), b: [..v4, 5], w: [[1], ..drop([..fixedRows, v4], 1)], n: 5⟩
 f2(p0: Array I64 → Array I64, p1: (Array I64, Array I64)) → Option (Array I64) ←
-  v13 ← (if ⟨a: [1], b: fixed, w: [[2]], n: 1⟩.n > 7 then (if 6 > 7 then Array.repeat(9, 6) else fixed) else ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v20 ↦ [v20], o: None⟩.r.a)
-  v21 ← (if ⟨a: [1], b: fixed, w: [[2]], n: 1⟩.n > 2 then v13 else p1.1)
+  v13 ← (if R⟨a: [1], b: fixed, w: [[2]], n: 1⟩.n > 7 then (if 6 > 7 then Array.repeat(9, 6) else fixed) else Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v20 ↦ [v20], o: None⟩.r.a)
+  v21 ← (if R⟨a: [1], b: fixed, w: [[2]], n: 1⟩.n > 2 then v13 else p1.1)
   match set(v21, 0, 6)
     Some(_) →
       v28 ← getOr(set(take(Array.repeat(3, 1), 2), 0, 9), fixed)
@@ -25,16 +25,16 @@ f3(p0: Option (Array I64)) → Array (Array I64) ←
 f4(p0: R) → R ←
   _ ← (sort([8, 2]), p0.b)
   if sum(take(fixed, 2)) > 5 then
-    v63 ← ⟨..⟨a: Array.repeat(13, 9), b: Array.repeat(8, 1), w: [[5]], n: 6⟩, n: length(fixed)⟩
+    v63 ← ⟨..R⟨a: Array.repeat(13, 9), b: Array.repeat(8, 1), w: [[5]], n: 6⟩, n: length(fixed)⟩
     v63
   else
     v72 ← p0
     match map(Some([4]), v74 ↦ v74)
       Some(_) →
-        _ ← ⟨..(if 6 > 4 then ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v79 ↦ [v79], o: None⟩ else ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v80 ↦ [v80], o: None⟩), o: Some(f0(v72, p0, ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v81 ↦ [v81], o: None⟩))⟩
+        _ ← ⟨..(if 6 > 4 then Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v79 ↦ [v79], o: None⟩ else ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v80 ↦ [v80], o: None⟩), o: Some(f0(v72, p0, ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v81 ↦ [v81], o: None⟩))⟩
         (if 3 > 3 then (if 1 > 3 then v72 else p0) else ⟨..v72, w: fixedRows⟩)
       None →
-        _ ← ⟨a: flatten(fixedRows), b: [..fixed, 7], w: [[1], ..drop([..[[1]], [3, 0]], 1)], n: sum(take(Array.repeat(11, 3), 2))⟩
+        _ ← R⟨a: flatten(fixedRows), b: [..fixed, 7], w: [[1], ..drop([..[[1]], [3, 0]], 1)], n: sum(take(Array.repeat(11, 3), 2))⟩
         p0
 f5(p0: Array I64 → Array I64, p1: R) → Array (Array I64) ←
   _ ← p1
@@ -42,7 +42,7 @@ f5(p0: Array I64 → Array I64, p1: R) → Array (Array I64) ←
   v103 ← f2(p0, (Array.repeat(2, 3), fixed))
   match v103
     Some(v107) →
-      _ ← ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v109 ↦ [v109], o: None⟩
+      _ ← Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v109 ↦ [v109], o: None⟩
       map(f3(v103), _ ↦ v107)
     None →
       _ ← (v111 ↦ v111)

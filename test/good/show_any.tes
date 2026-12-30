@@ -18,7 +18,7 @@ test "a function"
   more ← x ↦ x + n
   assert more(1) = 4 ∧ f"{more}" = "function" ∧ show(show) = "function"
   assert f"{[more, x ↦ x]}" = "[function, function]"
-  rule ← ⟨name: "small", holds: x ↦ x < 9⟩
+  rule ← Rule⟨name: "small", holds: x ↦ x < 9⟩
   assert rule.holds(1) ∧ show(rule) = "⟨name: \"small\", holds: function⟩"
   assert f"{(Step.Wait, Step.Run(more, "b"))}" = "(Wait, Run(function, \"b\"))"
   assert fail(more) = Err("row 1: function")

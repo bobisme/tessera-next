@@ -32,7 +32,7 @@ plan(jobs: Array Job, machines: Machines) → (slots: Array Slot, busy: Array El
   (busy, slots) ← mapFold(sorted, Array.repeat(machines, 0), (free, job) ↦
     machine ← must(minBy(0..<machines, m ↦ free[m]))
     start ← free[machine]
-    (update(free, machine, end ↦ end + job.minutes), ⟨job, machine, start⟩))
+    (update(free, machine, end ↦ end + job.minutes), Slot⟨job, machine, start⟩))
   (slots, busy)
 
 clock(minute: I64[0..]) → String ←

@@ -18,7 +18,7 @@ pub unused(notes: Array Note, patterns: Array Pattern, expressions: Array Expr) 
     left →
       start: Names ← ⟨names: Set.from(flatMap(patterns, bound)), functions: Dict.from([])⟩
       ⟨names, functions⟩ ← fold(expressions, start, boundIn)
-      found ← map(filter(left, note ↦ note.own ∈ names), note ↦ ⟨at: note.at, message: message(note, map(functions[note.own], inside ↦ inside ∈ used))⟩)
+      found ← map(filter(left, note ↦ note.own ∈ names), note ↦ Mistake⟨at: note.at, message: message(note, map(functions[note.own], inside ↦ inside ∈ used))⟩)
       sortBy(found, one ↦ (one.at.line, one.at.column))
 
 usedIn(used: Set String, e: Expr) → Set String ← match e.shape

@@ -69,9 +69,8 @@ let rec of_expr (e : expr) =
     | It -> all "it" []
     | Array items -> ("list", List.map (function One value -> of_expr value | Spread value -> node "spread" [ of_expr value ]) items)
     | Tuple parts -> all "tuple" parts
-    | Record (base, fields) ->
-        let first = match base with New -> [] | Old value -> [ node "old" [ of_expr value ] ] | Defaults -> [ node "defaults" [] ] in
-        ("record", first @ List.map (named "field") fields)
+    | Record (base, fields) -> ("record", of_record base fields)
+    | Named (name, base, fields) -> ("record " ^ name, of_record base fields)
     | Lambda (params, body) -> ("lambda", List.map of_param params @ [ of_expr body ])
     | If (test, yes, no) -> all "if" [ test; yes; no ]
     | Match (value, arms) ->
@@ -100,6 +99,9 @@ let rec of_expr (e : expr) =
     | Primitive -> all "primitive" []
   in
   placed e.pos head children
+
+and of_record base fields =
+  (match base with New -> [] | Old value -> [ node "old" [ of_expr value ] ] | Defaults -> [ node "defaults" [] ]) @ List.map (named "field") fields
 
 and named what (name, value) = node (what ^ " " ^ name) [ of_expr value ]
 and of_param (param : param) = node "param" (of_pattern param.name :: some param.ptype of_type)

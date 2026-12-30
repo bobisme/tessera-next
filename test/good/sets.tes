@@ -14,7 +14,7 @@ test "a Set in other values as text"
   assert f"{[Some(Set.from([1]))]}" = "[Some(Set.from([1]))]"
   assert f"{Dict.from([(Set.from([2, 1]), Set.from(['a']))])}" = "Dict.from([(Set.from([2, 1]), Set.from(['a']))])"
   assert f"{Set.from([Set.from([2, 1]), Set.from([])])}" = "Set.from([Set.from([2, 1]), Set.from([])])"
-  room ← ⟨name: "hall", doors: Set.from([3])⟩
+  room ← Room⟨name: "hall", doors: Set.from([3])⟩
   assert f"{Plan.Rooms(Set.from([room]))}" = "Rooms(Set.from([⟨name: \"hall\", doors: Set.from([3])⟩]))"
 
 test "the order does not count"
@@ -29,7 +29,7 @@ test "a Set as a key"
   assert Set.from([Set.from([1, 2])]) = Set.from([Set.from([2, 1])])
 
 test "a Set inside of a key"
-  one ← Set.from([⟨name: "a", doors: Set.from([1, 2])⟩])
+  one ← Set.from([Room⟨name: "a", doors: Set.from([1, 2])⟩])
   assert contains(one, ⟨name: "a", doors: Set.from([2, 1])⟩) ∧ ¬contains(one, ⟨name: "b", doors: Set.from([2, 1])⟩)
   assert length(distinct([Plan.Rooms(one), Plan.Empty, Plan.Rooms(one)])) = 2
 

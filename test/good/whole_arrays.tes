@@ -33,10 +33,10 @@ test "numbers"
   assert zs = [2.0, 4.0] ∧ half × [1, 2] = [0.5, 1.0] ∧ [[1, 2]] - half = [[0.5, 1.5]]
 
 test "money"
-  prices ← [⟨cents: 5⟩, ⟨cents: 7⟩]
+  prices ← [Money⟨cents: 5⟩, ⟨cents: 7⟩]
   one: Money ← ⟨cents: 3⟩
-  assert prices × 2 = [⟨cents: 10⟩, ⟨cents: 14⟩] ∧ prices × [1, 2] = [⟨cents: 5⟩, ⟨cents: 14⟩] ∧ prices - prices = prices × 0
-  assert one × [1, 2] = [⟨cents: 3⟩, ⟨cents: 6⟩] ∧ sum(prices × [2, 3]) = ⟨cents: 31⟩ ∧ prices + one = [⟨cents: 8⟩, ⟨cents: 10⟩]
+  assert prices × 2 = [Money⟨cents: 10⟩, ⟨cents: 14⟩] ∧ prices × [1, 2] = [Money⟨cents: 5⟩, ⟨cents: 14⟩] ∧ prices - prices = prices × 0
+  assert one × [1, 2] = [Money⟨cents: 3⟩, ⟨cents: 6⟩] ∧ sum(prices × [2, 3]) = ⟨cents: 31⟩ ∧ prices + one = [Money⟨cents: 8⟩, ⟨cents: 10⟩]
 
 type Vec ← ⟨all: Array F64⟩
   (a: Vec) × (b: Array F64) ← ⟨all: a.all × b⟩
@@ -77,7 +77,7 @@ twoMore(n: I64) → Result I64 String ← if n = 0 then Err("nothing") else Ok(n
 plusTwoMore(prices: Array Money, n: I64) → Result (Array Money) String ← Ok(prices + ⟨cents: twoMore(n)?⟩)
 
 test "a record beside an array is worked out once, before the first item"
-  assert plusTwoMore([⟨cents: 1⟩, ⟨cents: 2⟩], 3) = Ok([⟨cents: 6⟩, ⟨cents: 7⟩])
+  assert plusTwoMore([⟨cents: 1⟩, ⟨cents: 2⟩], 3) = Ok([Money⟨cents: 6⟩, ⟨cents: 7⟩])
   assert plusTwoMore([⟨cents: 1⟩], 0) = Err("nothing") ∧ plusTwoMore([], 0) = Err("nothing")
 
 test "quotients of whole numbers, where F64 is wanted"

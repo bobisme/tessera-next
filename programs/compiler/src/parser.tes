@@ -233,6 +233,7 @@ singlePattern(p: Parser) → Read Pattern ←
     _ if isUpper(p) →
       (name, p) ← upperOfModule(p, "a case")?
       (name, p) ← caseBelow(p, name)?
+      guard ¬(atSign(p, "⟨") ∧ raw(p).glued) else wrong(at, f"in a pattern a record has no name in front; leave out {name}")
       if atSign(p, "(") ∧ raw(p).glued then
         (parts, p) ← brackets(p, ")", pattern)?
         Ok((⟨shape: PatternShape.CaseOf(name, parts), at⟩, p))
@@ -601,13 +602,13 @@ atom(p: Parser) → Read Expr ←
     Word("match") → cases(p)
     Lower(_) if inModule(p) ≠ None →
       (name, p) ← upperOfModule(p, "a case")?
-      ofType(p, at, name)
+      inFront(ofType(p, at, name)?)
     Lower(name) →
       p ← advance(p)
       if atSign(p, "↦") then
         lambda(p, at, [⟨name: ⟨shape: if name = "_" then PatternShape.Any else PatternShape.Named(name), at⟩, kind: None⟩])
       else Ok((⟨shape: ExprShape.Value(name), at⟩, p))
-    Upper(name) → ofType(advance(p), at, name)
+    Upper(name) → inFront(ofType(advance(p), at, name)?)
     Sign("?") if p.library → simple(ExprShape.Primitive)
     Sign("(") if atMember(p) → member(p)
     Sign("(") if behindBrackets(p) = Token.Sign("↦") →
@@ -654,9 +655,21 @@ lambda(p: Parser, at: Place, params: Array Param) → Read Expr ←
   (body, p) ← block(expect(p, "↦")?)?
   Ok((⟨shape: ExprShape.Lambda(params, body), at⟩, p))
 
+## Point⟨x: 1, y: 2⟩
+inFront((value, p): (Expr, Parser)) → Read Expr ←
+  if value.shape is Value(name) ∧ atSign(p, "⟨") ∧ raw(p).glued then
+    ((base, fields), p) ← recordParts(p)?
+    Ok((⟨shape: ExprShape.Named(name, base, fields), at: value.at⟩, p))
+  else Ok((value, p))
+
 type FieldPart ← Named2(String, Expr) | Copied(Expr) | TheDefaults
 
 record(p: Parser) → Read Expr ←
+  at ← place(p)
+  ((base, fields), p) ← recordParts(p)?
+  Ok((⟨shape: ExprShape.Record(base, fields), at⟩, p))
+
+recordParts(p: Parser) → Read (Base, Array (String, Expr)) ←
   at ← place(p)
   (parts, p) ← bracketsWith(p, "⟩", fieldPart)?
   fields ← filterMap(parts, part ↦ match part
@@ -667,9 +680,9 @@ record(p: Parser) → Read Expr ←
     _ → None)
   match (copied, parts)
     ([_, .._], [Named2(_, _), .._]) → wrong(at, "the record that is copied stands first, as in ⟨..old, name: 1⟩")
-    ([old, .._], _) → Ok((⟨shape: ExprShape.Record(Base.Old(old), fields), at⟩, p))
-    ([], [.._, TheDefaults]) → Ok((⟨shape: ExprShape.Record(Base.Defaults, fields), at⟩, p))
-    _ → Ok((⟨shape: ExprShape.Record(Base.New, fields), at⟩, p))
+    ([old, .._], _) → Ok(((Base.Old(old), fields), p))
+    ([], [.._, TheDefaults]) → Ok(((Base.Defaults, fields), p))
+    _ → Ok(((Base.New, fields), p))
 
 ## name: value, name, ..old, or .. at the end. `before`: what stands in front of it.
 fieldPart(p: Parser, before: Array FieldPart) → Read FieldPart ←
@@ -1280,7 +1293,7 @@ belowType(p: Parser, owner: String, params: Array String, public: Bool) → Read
       inner ← ⟨..p, tokens, i: 0, indent: 0, from: -1, inside: false⟩
       (value, end) ← if peek(inner) is Lower(_) ∧ ahead(inner, 1).token is End then
         (name, end) ← pattern(inner)?
-        (⟨name, kind: Some(itself)⟩, end)
+        (Param⟨name, kind: Some(itself)⟩, end)
       else operand(inner, itself)?
       if ¬(peek(end) is End) then fail(end, "}")
       else if public then wrong(at, "without pub: other files find this by the type")

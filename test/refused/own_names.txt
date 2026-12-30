@@ -27,7 +27,7 @@ j() → P ← trim(⟨y: 1⟩)
 
 == a function of another file that `use` did not bring here
 use self.other
-f() → I64 ← find(⟨x: 1⟩)
+f() → I64 ← find(other.P⟨x: 1⟩)
 === other.tes
 pub type P ← ⟨x: I64⟩
 pub find(p: P) → I64 ← p.x

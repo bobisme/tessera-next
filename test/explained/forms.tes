@@ -84,6 +84,6 @@ rounds(xs: Array I64) → I64 ←
 
 main(input: String) → String ←
   n ← length(input) + 1
-  s ← ⟨items: [1, 2, 3], more: [n], rows: [[n], [2]], errors: []⟩
+  s ← S⟨items: [1, 2, 3], more: [n], rows: [[n], [2]], errors: []⟩
   s ← round(steps(failing(row(guard(s, n), 5), n - 1), 7))
   f"{s.items} {s.more} {s.rows} {s.errors} {fromStart(1)} {swapped([1, 2], 1, n)} {over([[1]], x ↦ [..x, n])} {ahead([1], n)} {fromEmpty([n])} {middle([1, 2], 1)} {relatives([3, 1, 2])} {flat([[n], [1]])} {pairs([n]).0} {states([n])} {turning(n)} {length(counted(Dict.from([(input, n)])))} {length(Set.items(both(Set.from([input]), Set.from(["b"]))))} {length(numbered([input]))} {lastOne([n]).1} {summed(s).items} {rounds([n, 1, 2])}"

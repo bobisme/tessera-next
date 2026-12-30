@@ -308,6 +308,7 @@ and single_pattern p =
   match peek p with
   | _ when in_module p <> None || (match peek p with UPPER _ -> true | _ -> false) ->
       let name = case_below p (upper_of_module p "a case") in
+      if is p "⟨" && (raw p).glued then error at "in a pattern a record has no name in front; leave out %s" name;
       let parts = if is p "(" && (raw p).glued then brackets p ")" (fun () -> pattern p) else [] in
       make (PCase (name, parts))
   | LOWER "_" -> advance p; make PAny
@@ -652,12 +653,12 @@ and atom p =
   | WORD "false" -> advance p; make at (Bool false)
   | WORD "if" -> choice p
   | WORD "match" -> cases p
-  | LOWER _ when in_module p <> None -> of_type p at (upper_of_module p "a case")
+  | LOWER _ when in_module p <> None -> in_front p (of_type p at (upper_of_module p "a case"))
   | LOWER name ->
       advance p;
       if is p "↦" then lambda p at [ { name = { p = (if name = "_" then PAny else PName name); ppos = at }; ptype = None } ]
       else make at (Name name)
-  | UPPER name -> advance p; of_type p at name
+  | UPPER name -> advance p; in_front p (of_type p at name)
   | SIGN "?" when p.library -> advance p; make at Primitive
   | SIGN "(" when at_member p -> member p
   | SIGN "(" when p.tokens.(behind_brackets p).token = SIGN "↦" ->
@@ -688,7 +689,18 @@ and lambda p at params =
   expect p "↦";
   make at (Lambda (params, block p))
 
+(* Point⟨x: 1, y: 2⟩ *)
+and in_front p value =
+  match value.e with
+  | Name name when is p "⟨" && (raw p).glued -> let base, fields = record_parts p in make value.pos (Named (name, base, fields))
+  | _ -> value
+
 and record p =
+  let at = pos p in
+  let base, fields = record_parts p in
+  make at (Record (base, fields))
+
+and record_parts p =
   let at = pos p in
   let base = ref New in
   let field () =
@@ -713,7 +725,7 @@ and record p =
       (match (!base, fields) with
       | Old _, Some _ :: _ -> error at "the record that is copied stands first, as in ⟨..old, name: 1⟩"
       | _ -> ());
-      make at (Record (!base, List.filter_map Fun.id fields))
+      (!base, List.filter_map Fun.id fields)
 
 and choice p =
   let at = pos p in

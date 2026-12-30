@@ -273,6 +273,6 @@ test "what comes out of a for"
   assert (grid([[1], [2, 3]], 3), grid([[], [3]], 3), grid([[-1, 3]], 3)) = (Ok(Some((1, 3))), Err(Low(-1)), Err(Low(-1)))
   assert (again([1, 2]), again([1, 50]), afterIt(3)) = (0, 153, Ok(3))
   assert (onlyInside([[1], [2, -2]]), sameNameInside([None, Some(4)], Some(3)), sameNameInside([Some(4)], None)) = (Err(Low(-2)), 4, 0)
-  assert both([⟨left: 1, right: 2⟩, ⟨left: 4, right: 3⟩]) = [⟨left: 3, right: 4⟩]
+  assert both([⟨left: 1, right: 2⟩, ⟨left: 4, right: 3⟩]) = [Pair⟨left: 3, right: 4⟩]
   assert (oneOfSeveral(["1", "-1", "x"]), quietInside([[1], []])) = (Err(Low(-1)), Err(Low(-1)))
   assert (guardInside([[1], [2, -2], [-3]]), guardInside([[1], []]), quietBehind([[1], []])) = (-2, 1, Err(Low(-1)))

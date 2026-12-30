@@ -167,6 +167,7 @@ and plain_expr env want (e : expr) : T.expr =
       expect e.pos want (Tuple types);
       make (Tuple types) (T.Product (List.map2 (expr env) types parts))
   | Record (base, fields) -> record env want e base fields
+  | Named (name, base, fields) -> named env want e name base fields
   | Lambda (params, body) ->
       let types = List.map (fun (p : param) -> match p.ptype with Some t -> resolve_in env t | None -> fresh ()) params in
       let result = fresh () in

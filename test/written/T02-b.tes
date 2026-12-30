@@ -37,7 +37,7 @@ test "one more, and two tables"
 
 property "sorting keeps everybody"
   for ages: Array I64[0..=150]
-    people ← ⟨names: map(ages, age ↦ f"{age}"), ages: map(ages, age ↦ age + 0)⟩
+    people ← People⟨names: map(ages, age ↦ f"{age}"), ages: map(ages, age ↦ age + 0)⟩
     sorted ← sortedByAge(people)
     assert sorted.ages = sort(ages)
     assert sorted.names = map(sorted.ages, age ↦ f"{age}")

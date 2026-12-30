@@ -87,7 +87,7 @@ pub forEach(scope: Scope, state: State, at: Place, target: syntax.Pattern, sourc
     Con("Array", [item]) → item
     other →
       needInside(scope, state.store, list)?
-      Err(⟨at: list.at, message: f"for goes through an Array, not through {show(state.store, other)}"⟩)?
+      Err(Mistake⟨at: list.at, message: f"for goes through an Array, not through {show(state.store, other)}"⟩)?
   ((pattern, locals), state) ← sure(scope, state, ⟨..⟩, item, target)?
   # bad: the type of what its function gives in an Err.
   (hasOwn, bad, state) ← match map(scope.ends, returns ↦ look(state.store, returns))

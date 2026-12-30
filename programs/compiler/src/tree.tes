@@ -71,6 +71,13 @@ pub order(sign: Order) → String ← match sign
   Greater → "greater"
   GreaterEqual → "greaterEqual"
 
+ofRecord(base: Base, fields: Array (String, Expr)) → Array Node ←
+  first ← match base
+    New → []
+    Old(value) → [node("old", [ofExpr(value)])]
+    Defaults → [node("defaults", [])]
+  [..first, ..map(fields, ((name, value)) ↦ named("field", name, value))]
+
 ofExpr(e: Expr) → Node ←
   of(head: String, parts: Array Expr) → (String, Array Node) ← (head, map(parts, ofExpr))
   (head, children) ← match e.shape
@@ -94,12 +101,8 @@ ofExpr(e: Expr) → Node ←
       One(value) → ofExpr(value)
       Spread(value) → node("spread", [ofExpr(value)])))
     Tuple(parts) → of("tuple", parts)
-    Record(base, fields) →
-      first ← match base
-        New → []
-        Old(value) → [node("old", [ofExpr(value)])]
-        Defaults → [node("defaults", [])]
-      ("record", [..first, ..map(fields, ((name, value)) ↦ named("field", name, value))])
+    Record(base, fields) → ("record", ofRecord(base, fields))
+    Named(name, base, fields) → (f"record {name}", ofRecord(base, fields))
     Lambda(params, body) → ("lambda", [..map(params, ofParam), ofExpr(body)])
     If(test, yes, no) → of("if", [test, yes, no])
     Match(value, arms) →

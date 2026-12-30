@@ -117,7 +117,7 @@ type Name ← ⟨text: String⟩
 
 == a rule that makes a value of its type
 type Name ← ⟨text: String⟩
-  requires isGood(⟨text⟩)
+  requires isGood(Name⟨text⟩)
   isGood(n: Name) → Bool ← length(n.text) > 2
 -- 2:19: the rule of Name cannot make a Name, since that asks the rule again; give the function the fields
 
@@ -159,7 +159,7 @@ type Score ← ⟨points: I64, most: I64⟩
 == make below the type
 type Score ← ⟨points: I64, most: I64⟩
   requires points ≤ most
-  read(n: I64) → Result Score BrokenRule ← make(⟨points: n, most: 9⟩)
+  read(n: I64) → Result Score BrokenRule ← make(Score⟨points: n, most: 9⟩)
 -- 3:44: there is no function make; its full name is Score.make
 
 == a rule calls a function in a field

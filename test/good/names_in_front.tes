@@ -1,0 +1,60 @@
+# A record with the name of its type in front: Point⟨x: 1, y: 2⟩ (bn-2bxs). It is needed where nothing else says the type.
+
+type Point ← ⟨x: I64, y: I64⟩
+# The same fields: this must change nothing for the others.
+type Move ← ⟨x: I64, y: I64⟩
+type Settings ← ⟨top: I64 ← 10, above: F64 ← 0.5⟩
+type Pair a b ← ⟨left: a, right: b⟩
+type Named a ← Pair String a
+type Spot ← Point
+type Nothing ← ⟨⟩
+type Mistake ← ⟨at: Point, message: String⟩
+type Lost ← Lost | Gone
+type Quoted ← ⟨"content-type": String, "Big": I64⟩
+
+swap(p: Pair a b) → Pair b a ← Pair⟨left: p.right, right: p.left⟩
+
+add(a: Point, b: Point) → Point ← ⟨x: a.x + b.x, y: a.y + b.y⟩
+
+check(n: I64) → Result I64 (Mistake | Lost) ←
+  if n < 0 then Err(Mistake⟨at: ⟨x: n, y: 0⟩, message: "below"⟩)
+  else if n = 0 then Err(Lost.Lost)
+  else Ok(n)
+
+test "alone, in a call, in a list and read right away"
+  p ← Point⟨x: 1, y: 2⟩
+  x ← 5
+  assert add(p, Point⟨x, y: 1⟩) = ⟨x: 6, y: 3⟩ ∧ Point⟨x, y: 1⟩.x = 5
+  assert sum([Point⟨x: 1, y: 2⟩, ⟨x: 3, y: 4⟩][].x) = 4
+  moves: Array Move ← [⟨x: 1, y: 2⟩, ⟨x: 2, y: 3⟩]
+  assert f"{moves[0]} {Move⟨x: 1, y: 1⟩}" = "⟨x: 1, y: 2⟩ ⟨x: 1, y: 1⟩"
+
+test "defaults, a copy and nothing at all"
+  s ← Settings⟨..⟩
+  t ← Settings⟨top: 3, ..⟩
+  assert (s.top, t.top, t.above) = (10, 3, 0.5) ∧ Settings⟨..t, top: 4⟩ = ⟨top: 4, above: 0.5⟩
+  assert toJson(Nothing⟨⟩) = "{}"
+
+test "type parameters and second names"
+  p ← Pair⟨left: 1, right: "a"⟩
+  assert swap(p).left = "a" ∧ swap(p) = Named⟨left: "a", right: 1⟩
+  assert Pair⟨left: None, right: Some([1])⟩ ≠ Pair⟨left: Some(2.5), right: None⟩ ∧ Spot⟨x: 1, y: 2⟩ = Point⟨x: 1, y: 2⟩
+
+test "in several kinds of errors"
+  assert check(-1) = Err(Mistake⟨at: Point⟨x: -1, y: 0⟩, message: "below"⟩) ∧ check(0) = Err(Lost.Lost)
+
+test "over several lines, and with quotes"
+  q ← Quoted⟨
+    "content-type": "a",
+    "Big": 2
+  ⟩
+  assert q."Big" = 2 ∧ length(q."content-type") = 1
+
+test "a comparison in front"
+  a ← 1
+  assert a < Point⟨x: 2, y: 3⟩.x ∧ ¬(a = Point⟨x: 2, y: 3⟩.y)
+
+property "a name says no more than the place"
+  for x: I64, y: I64
+    p: Point ← ⟨x, y⟩
+    assert Point⟨x, y⟩ = p

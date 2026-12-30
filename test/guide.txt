@@ -77,7 +77,7 @@ test "inside of others"
   assert week([1, 2]) = "day 1 of day 1 day 2"
   assert at((3, 5)) = "day 3 5"
   assert place(["a", "b"], "b") = Some(1)
-  assert best(groupBy([⟨day: 2, cents: 5⟩], .day)) = Dict.from([(2, 5)])
+  assert best(groupBy([Sale⟨day: 2, cents: 5⟩], .day)) = Dict.from([(2, 5)])
   assert [some([0, 1]), turned([7]), same([9]), again([4])] = [[1], [1], [], [4]]
   assert known(one(9)) = "none"
 -- good
@@ -113,7 +113,7 @@ adults(t: Table) → Array String ←
   map(keep, i ↦ t.names[i])
 
 test "tables"
-  t ← ⟨names: ["Ada", "Ben"], ages: [36, 9]⟩
+  t ← Table⟨names: ["Ada", "Ben"], ages: [36, 9]⟩
   assert first(t) = "Ada"
   assert oldest(same(t)) = 37
   assert adults(t) = ["Ada"]
@@ -354,7 +354,7 @@ asked(points: I64, most: I64) → Result Score BrokenRule ← Score.make(⟨poin
 half(points: I64) → Score ← if 0 ≤ points ≤ 500 then ⟨points, most: 1000⟩ else ⟨points: 6, most: 9⟩
 
 test "rules"
-  assert asked(6, 9) = Ok(⟨points: 6, most: 9⟩) ∧ Score.read("6") = Ok(⟨points: 6, most: 9⟩)
+  assert asked(6, 9) = Ok(Score⟨points: 6, most: 9⟩) ∧ Score.read("6") = Ok(Score⟨points: 6, most: 9⟩)
   assert Score.read("10") = Err("0 ≤ points ≤ most") ∧ mapErr(asked(1, 1001), why ↦ f"{why}") = Err("most ≤ 1000")
   assert missing(half(501)) = 3 ∧ missing(Score.best(7)) = 0
 -- good
@@ -601,7 +601,7 @@ timesVector(grid: Array (Array F64), vector: Array F64 [n]) → Array F64
 test "limits"
   assert bars(["a", "b"], [1, 2]) = ["#", "##"]
   assert apply(n ↦ if 1 ≤ n ≤ 7 then name(n) else "none", 3) = "day 3"
-  assert number(Cents(5)) + sum(⟨days: [1, 2]⟩.days) = 8
+  assert number(Cents(5)) + sum(Week⟨days: [1, 2]⟩.days) = 8
   assert firstRows([[1.0, 2.0]], [[3.0, 4.0]]) = 11.0
   assert timesVector([[1.0, 2.0]], [3.0, 4.0]) = [11.0]
 -- good

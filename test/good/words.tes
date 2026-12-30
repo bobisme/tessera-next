@@ -39,7 +39,7 @@ steps(s: State, n: I64) → Result (State, Array I64, F64) String ←
 start: State ← ⟨slots: [7, 8, 9], name: "s", at: 0.25⟩
 
 test "a value and a state in an Ok"
-  assert steps(start, 1) = Ok((⟨slots: [7, 1, 2], name: "s", at: 1.25⟩, [4, 5], 5.0))
+  assert steps(start, 1) = Ok((State⟨slots: [7, 1, 2], name: "s", at: 1.25⟩, [4, 5], 5.0))
   assert steps(start, 2) = Err("s has no 3") ∧ start.slots = [7, 8, 9]
   both ← map([0, 5], n ↦ step(start, n))
   assert both = [Ok((3, ⟨..start, slots: [0, 8, 9], at: 0.75⟩)), Err("s has no 5")]

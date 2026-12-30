@@ -351,15 +351,13 @@ let blank fields =
   let all = List.map (fun field -> field_text field ^ ": …") fields in
   "⟨" ^ String.concat ", " (if List.length all > 6 then List.filteri (fun i _ -> i < 6) all @ [ "…" ] else all) ^ "⟩"
 
-(* For Input(…), … → Input and Input.from(…), where Input is a record type whose fields are seen here. *)
+(* For Input(…), … → Input and Input.from(…), where Input is a record type whose fields are seen here: the way to write one. *)
 let record_words env key name =
   let hidden = is_foreign env.world key || ((not env.in_library) && Hashtbl.mem env.world.library.types key) in
   let declared : declared = Hashtbl.find env.world.table key in
   match declared.shape with
   | Record fields when not hidden ->
-      (* Page … for a Page a; a short name for a type has its parameters already. *)
-      let params = if snd (split_name name) = plain key then String.concat "" (List.map (fun _ -> " …") declared.params) else "" in
-      Some (Printf.sprintf "%s is a record type, and a record has no name in front: write %s, or first value: %s%s ← ⟨…⟩" name (blank (List.map fst fields)) name params)
+      Some (Printf.sprintf "%s is a record type: write %s%s" name name (blank (List.map fst fields)))
   | _ -> None
 
 let no_case ?(making = false) env pos name =

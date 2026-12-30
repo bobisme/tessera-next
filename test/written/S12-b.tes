@@ -19,7 +19,7 @@ test totals
 
 property "each sale is in one total"
   for amounts: Array I64[-100..=100]
-    sales ← map(amounts, n ↦ ⟨category: f"{modulo(n, 3)}", amount: n⟩)
+    sales ← map(amounts, n ↦ Sale⟨category: f"{modulo(n, 3)}", amount: n⟩)
     found ← totals(sales)
     assert sum(found[].sales) = length(sales)
     assert sum(found[].sum) = sum(amounts)
