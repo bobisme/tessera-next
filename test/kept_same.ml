@@ -398,45 +398,59 @@ let () =
   let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once programs.(0) change) one_change in
   let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); cleaned () in
   let fixed = List.mapi (fun i work -> beside (i + 1) work) [ changed_once 0; changed_once 1; others ] in
-  Random.init seed;
-  with_folder @@ fun () ->
   let all = List.concat_map (fun ((_, n, _) as change) -> List.init n (fun _ -> change)) changes in
-  let rounds = Hashtbl.create 32 and good = ref 0 in
-  let number = ref 0 in
   (* The large programs have less that others can see, and a version of the compiler costs 30 times as much as one of a small program. So chance decides neither
-     whether they come nor how often: in each 260 versions both get 4, behind the first hundred, and in a long run 20 of each 1300, since some mistakes need many
-     changes on top of each other. A quick run has none. Else a run with an unlucky seed costs three times as much as another one (bn-1u9f). *)
+     whether they come nor how often: in each 260 versions both get 4, and in a long run 20 of each 1300, since some mistakes need many changes on top of each
+     other. A quick run has none. Else a run with an unlucky seed costs three times as much as another one (bn-1u9f). They have a process of their own:
+     each process may use 5 s of CPU, and on a busy PC one took more than that for all versions together (bn-3er9). *)
   let is_long = count >= 1300 in
   let large_versions, among = if is_long then (20, 1300) else (4, 260) in
-  let larges = ref 0 in
-  while !number < count do
-    let large = if !larges < 2 * ((!number + among - 100) / among) then (incr larges; Some (5 + (!larges mod 2))) else None in
-    let first = programs.(Option.value large ~default:(Random.int 5)) in
-    let last_good = ref first and now = ref first in
-    let steps = 1 + Random.int 25 and began = !number in
-    let step = ref 0 in
-    (* A change that does not fit is no version. Some always fit, so this ends. *)
-    while (if large = None then !step < steps else !number - began < large_versions) && !number < count do
-      incr step;
-      let name, _, change = pick all in
-      match change !now with
-      | None | (exception (Not_found | Invalid_argument _)) -> ()
-      | Some source ->
-          incr number;
-          if chance 10 then damage ();
-          let answer = compare_one name source in
-          let row = Option.value ~default:(0, 0) (Hashtbl.find_opt rounds name) in
-          Hashtbl.replace rounds name (fst row + 1, snd row + Bool.to_int (is_good answer));
-          if is_good answer then (incr good; last_good := source);
-          (* That is three rounds more. *)
-          if chance 30 && (large = None || is_long) then at_once "two at once" [ !now; source; !last_good ];
-          (* With a mistake: often the change is taken back, as somebody would do it; else the next one comes on top. *)
-          now := if is_good answer || not (chance 2) then source else !last_good;
-          if (not (is_good answer)) && chance 2 then now := !last_good
-    done
-  done;
-  if count >= 1000 then List.iter (fun (name, _, _) -> let all, good = Option.value ~default:(0, 0) (Hashtbl.find_opt rounds name) in Printf.printf "%-48s %6d, %6d good\n" name all good) changes;
+  let large_chains = 2 * ((count + among - 101) / among) in
+  let count_large = min count (large_chains * large_versions) in
+  (* `count` versions, of the large programs or of the others: how many of each change and how many good ones, how many in all, and how many without an end. *)
+  let versions ~is_large count =
+    let rounds = Hashtbl.create 32 and good = ref 0 in
+    let number = ref 0 in
+    let larges = ref 0 in
+    while !number < count do
+      let large = if is_large then (incr larges; Some (5 + (!larges mod 2))) else None in
+      let first = programs.(Option.value large ~default:(Random.int 5)) in
+      let last_good = ref first and now = ref first in
+      let steps = 1 + Random.int 25 and began = !number in
+      let step = ref 0 in
+      (* A change that does not fit is no version. Some always fit, so this ends. *)
+      while (if large = None then !step < steps else !number - began < large_versions) && !number < count do
+        incr step;
+        let name, _, change = pick all in
+        match change !now with
+        | None | (exception (Not_found | Invalid_argument _)) -> ()
+        | Some source ->
+            incr number;
+            if chance 10 then damage ();
+            let answer = compare_one name source in
+            let row = Option.value ~default:(0, 0) (Hashtbl.find_opt rounds name) in
+            Hashtbl.replace rounds name (fst row + 1, snd row + Bool.to_int (is_good answer));
+            if is_good answer then (incr good; last_good := source);
+            (* That is three rounds more. *)
+            if chance 30 && (large = None || is_long) then at_once "two at once" [ !now; source; !last_good ];
+            (* With a mistake: often the change is taken back, as somebody would do it; else the next one comes on top. *)
+            now := if is_good answer || not (chance 2) then source else !last_good;
+            if (not (is_good answer)) && chance 2 then now := !last_good
+      done
+    done;
+    (List.of_seq (Hashtbl.to_seq rounds), !good, !number, !endless)
+  in
+  let answer, tell = Unix.pipe () in
+  let large = beside 4 (fun () -> let said = versions ~is_large:true count_large in let out = Unix.out_channel_of_descr tell in Marshal.to_channel out said []; close_out out) in
+  Unix.close tell;
+  Random.init seed;
+  with_folder @@ fun () ->
+  let rounds, good, number, endless = versions ~is_large:false (count - count_large) in
+  let more, good_large, number_large, endless_large = try Marshal.from_channel (Unix.in_channel_of_descr answer) with End_of_file -> ([], 0, 0, 0) in
+  let fixed = large :: fixed and good = good + good_large and number = number + number_large and endless = endless + endless_large in
+  let of_change name = List.fold_left (fun (all, fine) (other, (a, b)) -> if other = name then (all + a, fine + b) else (all, fine)) (0, 0) (rounds @ more) in
+  if count >= 1000 then List.iter (fun (name, _, _) -> let all, good = of_change name in Printf.printf "%-48s %6d, %6d good\n" name all good) changes;
   List.iter (fun pid -> match Unix.waitpid [] pid with _, Unix.WEXITED n -> wrong := !wrong + n | _ -> incr wrong; print_endline "FAILED a part ended: too much memory or time") fixed;
-  Printf.printf "kept: %d versions of programs, %d good ones, %d without an end; %d wrong\n" !number !good !endless !wrong;
+  Printf.printf "kept: %d versions of programs, %d good ones, %d without an end; %d wrong\n" number good endless !wrong;
   if not (Cost.within_limit "kept" 4.0) && count < 1000 then exit 1;
   if !wrong > 0 then exit 1
