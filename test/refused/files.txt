@@ -146,8 +146,8 @@ use self.a
 use self.repotr
 === a.tes
 use self.lost (x)
--- a.tes:1:1: cannot read the file of self.lost: lost.tes: no such file
--- 2:1: cannot read the file of self.repotr: repotr.tes: no such file
+-- a.tes:1:1: cannot read the file of self.lost: lost.tes: No such file or directory
+-- 2:1: cannot read the file of self.repotr: repotr.tes: No such file or directory
 
 == a circle
 use self.a

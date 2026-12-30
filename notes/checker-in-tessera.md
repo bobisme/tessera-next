@@ -537,7 +537,7 @@ Nothing of this is built. The sizes are lines of the files that do it in OCaml.
 | What | Size | Why, and what it hangs on |
 |---|---|---|
 | Lengths and limits in types | 1,400 lines: `proven.ml` 1,263, `sizes.ml` 136, and parts of the parser | Without them wrong programs pass. The prover is a part of its own here, later |
-| Messages as `tessera check` prints them | about 50 lines | The path, the line of the program with a mark below it, the exit code. The messages themselves are the same already |
+| Messages as `tessera check` prints them | **built** 2026-12-29, 60 lines | `checker check LIBRARY FILE`, `src/messages.tes` |
 | Hints | 334 lines and the prover: `hints.ml` 120, `dropped.ml` 214 | Calls that are not proven come from the prover. What is new since the last commit needs git, and Tessera cannot start other programs yet |
 | The checked program for the other parts of the compiler | about 200 lines in OCaml that read a text | Only for `run`, `build` and `test`; `check` needs none. The text for the checker itself has 3.6 MB for 7,800 lines and costs 0.45 G to write; it lacks the table of types |
 | A start without reading the library | small if a program can have a value from its build on, else as kept results | 0.13 G at each start, see above; OCaml has 0.007 G with its snapshot |
@@ -556,3 +556,11 @@ would change little.
 
 **The order I would take:** lengths and limits; messages; a start without reading the library; then a check of small programs could use it. Kept results and hints after that, and the checked program for the rest of the
 compiler last.
+
+## Messages from outside, 2026-12-29
+
+The first run found no difference in the order, the lines or the codes. What else came out:
+
+- The compiler looked through the whole file for each mistake, and through all mistakes before each new one: 8,000 of them in one file cost 56 G instructions, now 0.8 G. `./check growth` has that shape now.
+- For a folder the compiler said only `Is a directory`, without the path. Now it says which.
+- My own test for `./check planted` found nothing at first: 10 of 12 planted mistakes went by, since its answer stood in a variable of another process. Without the planted ones nobody would have noticed.

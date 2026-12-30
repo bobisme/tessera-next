@@ -129,6 +129,17 @@ let wrongly_lacking library found =
   let name why = Str.global_replace (Str.regexp "^what \\.?\\| does$") "" why in
   List.filter (fun name -> not (List.mem name missing)) (List.map name (List.of_seq (Hashtbl.to_seq_keys found.lacking)))
 
+(* What `tessera check` and `checker check` print of the mistakes in this program, and their exit codes. `compiler`: the first command. *)
+type outside = Same | Not_built | Different of string
+
+let from_outside ~compiler ~command ~library path =
+  let wanted = Build.execute compiler [ "check"; path ] and got = Build.execute command [ "check"; library; path ] in
+  if got.code = 3 then Not_built
+  else if (wanted.err, wanted.code) = (got.err, got.code) then Same
+  else
+    let show (o : Eval.outcome) = Printf.sprintf "%s(code %d)" o.err o.code in
+    Different (Printf.sprintf "%s\n--- OCaml\n%s\n--- Tessera\n%s" path (show wanted) (show got))
+
 (* The answers of `checker LIBRARY FILE ...`, one for each program, and of that one for each of its files: its name and what is said. *)
 let answers out =
   let start = Str.regexp "^---- .*\n" in
@@ -147,7 +158,7 @@ let files_of answer =
 (* `last_only`: its other files are programs of their own, so they only have to be the same, and do not count again. *)
 let compare_program ?(last_only = false) found (program : Pieces.program) answer =
   let read path = Option.to_result ~none:(Checked.no_such_file path) (List.assoc_opt path program.files) in
-  let wanted = if program.files = [] then Checked.of_program ~read:Checked.from_disk program.name (Build.read_file program.name) else Checked.of_program ~read Pieces.main (List.assoc Pieces.main program.files) in
+  let wanted = if program.files = [] then Checked.of_program ~read:Build.try_read program.name (Build.read_file program.name) else Checked.of_program ~read Pieces.main (List.assoc Pieces.main program.files) in
   let kept n =
     if program.files = [] then program.name
     else
@@ -155,7 +166,9 @@ let compare_program ?(last_only = false) found (program : Pieces.program) answer
       Pieces.write folder program;
       Filename.concat folder Pieces.main
   in
-  let got = files_of answer in
+  (* It was written into a folder for Tessera, and OCaml has it in memory. *)
+  let without_folder text = if program.files = [] then text else Str.global_replace (Str.regexp "\\(cannot read the file of self\\.[^:\n]*: \\)[^:\n]*/") "\\1" text in
+  let got = List.map (fun (name, text) -> (name, without_folder text)) (files_of answer) in
   let names = List.map (fun (one : Checked.said) -> one.file) wanted in
   (* Files with a new form that Tessera cannot read, each with its message: then it says nothing of the others. *)
   let is_new = List.exists (fun (one : Checked.said) -> one.whole <> None) wanted in

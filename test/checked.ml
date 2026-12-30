@@ -224,9 +224,8 @@ let library_text () =
 (* One file of a program, as a program that ended: what it printed. A mistake in the names of the file, or in its form, is all that is said. *)
 type said = { file : string; text : string; whole : string option; each : string option list (* for each definition: a new form in it *) }
 
-(* The compiler says it in the words of the system, with the whole path. *)
-let no_such_file path = Filename.basename path ^ ": no such file"
-let from_disk path = Result.map_error (fun _ -> no_such_file path) (Build.try_read path)
+(* Of a program that is only in memory. *)
+let no_such_file path = path ^ ": No such file or directory"
 
 (* All files of a program, each behind those that it uses: first the names of all of them, then each definition with what `one` makes of it and the new form that was met
    there. Error: the mistakes that end it before that. *)
@@ -319,4 +318,4 @@ let library_form () =
 (* The same work without the text, to count instructions. *)
 let work path text =
   let one _ world own definition = ignore (define world own definition) in
-  ignore (each_of ~read:from_disk path text ~names:ignore one)
+  ignore (each_of ~read:Build.try_read path text ~names:ignore one)

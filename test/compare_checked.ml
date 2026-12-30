@@ -110,6 +110,42 @@ let compare_all seed damaged_count folder =
         (sum (fun one -> one.same)) (sum (fun one -> one.refused)) (sum (fun one -> one.missing))
         (if differ = 0 then "no difference" else Printf.sprintf "%d DIFFERENT" differ))
     groups;
+  (* The same from outside, with the lines of the program and in the order of `tessera check`. Each program is a start of both commands, so not all damaged ones. *)
+  let compiler = Filename.concat folder "_build/default/bin/main.exe" in
+  let outside = List.map at on_disk @ small @ List.filteri (fun i _ -> i mod 10 = 0) (damaged @ odd) in
+  let worker n =
+    let path = Filename.concat own (Printf.sprintf "%d.said" n) in
+    flush_all ();
+    match Unix.fork () with
+    | 0 ->
+        let look (program : Pieces.program) =
+          let folder = Printf.sprintf "%s/outside-%d" own n in
+          let place = if program.files = [] then program.name else (Pieces.write folder program; Filename.concat folder Pieces.main) in
+          let found = from_outside ~compiler ~command ~library place in
+          let read path = Build.try_read path in
+          (* Only OCaml has this form. *)
+          let is_new () = List.exists (fun (one : Checked.said) -> one.whole <> None || List.exists Option.is_some one.each) (Checked.of_program ~read place (Build.read_file place)) in
+          let found = match found with Different _ when is_new () -> Not_built | _ -> found in
+          if program.files <> [] then Pieces.remove folder program;
+          match found with Different text -> Different (program.name ^ ": " ^ text) | _ -> found
+        in
+        Build.write_file path (Marshal.to_string (List.map look (List.filteri (fun i _ -> i mod workers = n) outside)) []);
+        Unix._exit 0
+    | pid -> (pid, path)
+  in
+  let said (pid, path) =
+    (match snd (Unix.waitpid [] pid) with Unix.WEXITED 0 -> () | _ -> failwith "a worker ended early");
+    let found : outside list = Marshal.from_string (Build.read_file path) 0 in
+    Sys.remove path;
+    found
+  in
+  let all = List.concat_map said (List.init workers worker) in
+  let different = List.filter_map (function Different text -> Some text | _ -> None) all in
+  let number kind = List.length (List.filter (( = ) kind) all) in
+  Printf.printf "%d programs from outside, as tessera check prints their mistakes: %d the same, %d not built here yet, %s\n%!" (List.length outside) (number Same) (number Not_built)
+    (if different = [] then "no difference" else Printf.sprintf "%d DIFFERENT" (List.length different));
+  if different <> [] then good := false;
+  List.iter print_endline (List.take 3 different);
   Sys.remove command;
   Sys.remove library;
   Unix.rmdir own;
@@ -139,5 +175,5 @@ let () =
   | [ _; seed; count; folder ] -> compare_all (int_of_string seed) (int_of_string count) folder
   | [ _; "library" ] -> print_string (Checked.library_text ())
   | [ _; "cost"; file ] -> Checked.work file (Build.read_file file)
-  | [ _; file ] -> List.iter (fun (one : Checked.said) -> Printf.printf "-- %s\n%s" one.file one.text) (Checked.of_program ~read:Checked.from_disk file (Build.read_file file))
+  | [ _; file ] -> List.iter (fun (one : Checked.said) -> Printf.printf "-- %s\n%s" one.file one.text) (Checked.of_program ~read:Build.try_read file (Build.read_file file))
   | _ -> prerr_endline "compare_checked SEED COUNT FOLDER, compare_checked FILE or compare_checked library"; exit 2

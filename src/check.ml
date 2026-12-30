@@ -137,7 +137,12 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
   let mistakes = ref [] in
   (* Any mistake but a name that nobody uses: such a program is not looked at any further. A file with an unused name is, but it is not kept. *)
   let serious = ref false and has_unused = Hashtbl.create 4 in
-  let note (pos, message) = if not (List.mem (pos, message) !mistakes) then mistakes := (pos, message) :: !mistakes in
+  let noted = Hashtbl.create 16 in
+  let note (found : pos * string) =
+    if not (Hashtbl.mem noted found) then (
+      Hashtbl.replace noted found ();
+      mistakes := found :: !mistakes)
+  in
   (* ---- what is kept ---- *)
   let known = Hashtbl.create 64 in
   let reused source =

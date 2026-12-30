@@ -242,9 +242,9 @@ def write(folder, shape, files):
     return lines
 
 
-def giga(command):
+def giga(command, code=0):
     done = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", *command], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    if done.returncode:
+    if done.returncode != code:
         sys.exit(f"{command[0]}: {done.stderr}")
     return sum(float(line.split(",")[0]) for line in done.stderr.splitlines() if "instructions" in line and line[0].isdigit()) / 1e9
 
@@ -279,6 +279,19 @@ def main():
             good = good and not slow
             said.append(f"{name} {small:.2f} → {large:.2f}, {large / small:.1f} times{f', MORE THAN {most}' if slow else ''}")
         print(f"{shape}, {lines[0]} → {lines[1]} lines: {'; '.join(said)}")
+    # One file with a mistake in each line, as the two commands print them: until 2026-12-29 the compiler looked through the whole file for each.
+    said = []
+    compiler = [f"{HERE}/_build/default/bin/main.exe", "check"]
+    for name, command in {"Tessera": [checker, "check", f"{HERE}/lib/prelude.tes"], "OCaml": compiler}.items():
+        costs = []
+        for count in (2000, 8000):
+            with open(f"{own}/many.tes", "w") as file:
+                file.writelines(f'f{i}(n: I64) → I64 ← n + "a"\n' for i in range(count))
+            costs.append(giga([*command, f"{own}/many.tes"], code=1) - giga([*command, f"{own}/none.tes"]))
+        slow = costs[1] > 6 * costs[0]
+        good = good and not slow
+        said.append(f"{name} {costs[0]:.2f} → {costs[1]:.2f}, {costs[1] / costs[0]:.1f} times{', MORE THAN 6' if slow else ''}")
+    print(f"messages, 2000 → 8000 mistakes: {'; '.join(said)}")
     shutil.rmtree(own)
     sys.exit(0 if good else 1)
 

@@ -1,0 +1,106 @@
+== a mistake in the names of a later file comes before one in a definition of an earlier one
+use self.first
+use self.second
+a ← first.f(1)
+b ← second.g(1)
+=== first.tes
+pub f(n: I64) → I64 ← n + "a"
+=== second.tes
+pub g(n: I64) → I64 ← n
+pub g(n: I64) → I64 ← n
+-- second.tes:2:5: g is defined twice
+-- first.tes:1:27: expected I64, got String
+
+== names that nobody uses, in the order of the files: each behind those that it uses
+use self.zebra
+a(n: I64) → I64 ←
+  unused ← 1
+  zebra.f(n)
+=== zebra.tes
+pub f(n: I64) → I64 ←
+  never ← 2
+  n
+-- zebra.tes:2:3: nobody uses this never; leave it out, or write _ ← …
+-- 3:3: nobody uses this unused; leave it out, or write _ ← …
+
+== with a mistake that only all files show, everything is in the order of the places
+use self.zebra
+use std.io
+a(n: I64) → I64 ←
+  unused ← 1
+  zebra.f(n)
+b() → Unit ← must(io.print("b"))
+=== zebra.tes
+pub f(n: I64) → I64 ←
+  never ← 2
+  n
+pub half(n: I64) → I64
+  requires n > 0
+  ← n
+pub c() → I64 ← half(0)
+-- 4:3: nobody uses this unused; leave it out, or write _ ← …
+-- 6:19: io.print uses stdout, so b does too; its signature needs 'uses stdout'
+-- zebra.tes:2:3: nobody uses this never; leave it out, or write _ ← …
+-- zebra.tes:7:17: half requires n > 0, but n = 0
+
+== two mistakes on one line, and two files of which the first by name is used last
+use self.b
+use self.a
+x ← b.half(-1) + a.half(-2) + b.half(-3)
+=== a.tes
+pub half(n: I64) → I64
+  requires n > 0
+  ← n
+pub c() → I64 ← half(0)
+=== b.tes
+pub half(n: I64) → I64
+  requires n > 0
+  ← n
+pub c() → I64 ← half(0)
+-- a.tes:4:17: half requires n > 0, but n = 0
+-- b.tes:4:17: half requires n > 0, but n = 0
+-- 3:5: half requires n > 0, but n = -1
+-- 3:18: half requires n > 0, but n = -2
+-- 3:31: half requires n > 0, but n = -3
+
+== a constant with a mistake says it once, and not for each that uses it
+use self.shared
+a() → I64 ← shared.limit
+b() → I64 ← shared.limit + 1
+c() → String ← 5
+=== shared.tes
+pub limit ← 1 + "a"
+-- shared.tes:1:13: expected String, got I64
+-- 4:16: expected String, got I64
+
+== the mark stands below the character, whatever is in front of it
+a() → I64 ← length("é日🙂") + "x"
+b(n: I64) → String ← f"größe {n + "ü"}"
+-- 1:29: expected I64, got String
+-- 2:35: expected I64, got String
+
+== nothing is below the last line, and the mistake is at its end
+a(n: I64) → I64 ← (n +
+-- 2:1: expected a value, found the end
+
+== each file that is missing, from the file that wants it
+use self.lost
+use self.other
+use self.lost
+a ← other.b
+=== other.tes
+use self.lost
+use self.gone
+pub b ← 1
+-- 1:1: cannot read the file of self.lost: lost.tes: No such file or directory
+-- other.tes:1:1: cannot read the file of self.lost: lost.tes: No such file or directory
+-- other.tes:2:1: cannot read the file of self.gone: gone.tes: No such file or directory
+-- 3:1: cannot read the file of self.lost: lost.tes: No such file or directory
+
+== a mistake in the form of one file hides those in the definitions of the others
+use self.other
+a() → I64 ← "a"
+=== other.tes
+pub b ← (1
+pub c ← 2
+-- other.tes:2:1: expected , or ), found pub

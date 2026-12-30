@@ -1,0 +1,59 @@
+== messages: the checker in Tessera prints the definitions of a file before the names of the others
+programs/compiler/src/messages.tes
+--   first ← distinct([..names, ..bodies])
+++   first ← distinct([..bodies, ..names])
+
+== messages: the checker in Tessera says a mistake in a constant once for each that uses it
+programs/compiler/src/messages.tes
+--   first ← distinct([..names, ..bodies])
+++   first ← [..names, ..bodies]
+
+== messages: the checker in Tessera prints what all files show behind the names that nobody uses
+programs/compiler/src/messages.tes
+--   else sortBy([..others, ..first], one ↦ (if one.at.file = mainKey then own else one.at.file, one.at.line, one.at.column, one.message))
+++   else [..first, ..sortBy(others, one ↦ (if one.at.file = mainKey then own else one.at.file, one.at.line, one.at.column, one.message))]
+
+== messages: the checker in Tessera sorts messages by their file as the program calls it
+programs/compiler/src/messages.tes
+--   else sortBy([..others, ..first], one ↦ (if one.at.file = mainKey then own else one.at.file, one.at.line, one.at.column, one.message))
+++   else sortBy([..others, ..first], one ↦ (if one.at.file = mainKey then slice(own, 0, 0) else one.at.file, one.at.line, one.at.column, one.message))
+
+== messages: the checker in Tessera sorts names that nobody uses, although no other mistake is there
+programs/compiler/src/messages.tes
+--   if isEmpty(others) then first
+++   if isEmpty(first) then first
+
+== messages: the checker in Tessera shows the line below the one with the mistake
+programs/compiler/src/messages.tes
+--     match get(must(lines[at.file]), at.line - 1)
+++     match get(must(lines[at.file]), at.line)
+
+== messages: the checker in Tessera sets the mark one character too far
+programs/compiler/src/messages.tes
+--       Some(line) → f"{head}\n  {line}\n  {join(Array.repeat(at.column - 1, " "), "")}^"
+++       Some(line) → f"{head}\n  {line}\n  {join(Array.repeat(at.column, " "), "")}^"
+
+== messages: the checker in Tessera prints a path without its folder
+programs/compiler/src/messages.tes
+--     head ← f"{if at.file = mainKey then path else f"{loaded.folder}{at.file}"}:{at.line}:{at.column}: {message}"
+++     head ← f"{if at.file = mainKey then path else at.file}:{at.line}:{at.column}: {message}"
+
+== messages: the checker in Tessera ends with code 0 although there are mistakes
+programs/compiler/src/messages.tes
+--   code ← if any(mistakes, isNotBuilt) then 3 else if isEmpty(mistakes) then 0 else 1
+++   code ← if any(mistakes, isNotBuilt) then 3 else if isEmpty(loaded.mistakes) then 0 else 1
+
+== messages: the checker in Tessera ends as if it had looked at a form that it does not know
+programs/compiler/src/messages.tes
+--   code ← if any(mistakes, isNotBuilt) then 3 else if isEmpty(mistakes) then 0 else 1
+++   code ← if isEmpty(mistakes) then 0 else 1
+
+== messages: the checker in Tessera ends with code 1 for a file that is not there
+programs/compiler/src/messages.tes
+--   _ → ⟨code: 2, text: f"{path}: {inWords(why)}"⟩
+++   _ → ⟨code: 1, text: f"{path}: {inWords(why)}"⟩
+
+== messages: the checker in Tessera reads a file that is missing only once
+programs/compiler/src/files.tes
+--           _ → wrong(loaded, name, at, f"cannot read the file of self.{other}: {loaded.folder}{file}: {inWords(why)}")
+++           _ → wrong(⟨..loaded, texts: insert(loaded.texts, file, "")⟩, name, at, f"cannot read the file of self.{other}: {loaded.folder}{file}: {inWords(why)}")

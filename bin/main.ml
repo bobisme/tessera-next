@@ -16,27 +16,37 @@ let usage =
    tessera clif FILE             show what Cranelift gets\n\n\
    TESSERA_CACHE_LIMIT=10GB      how much check may keep in ~/.cache/tessera/checked, for all projects; 4GB without it\n"
 
-(* The line, and a mark below the place. *)
-let report texts (pos : Syntax.pos) message =
-  Printf.eprintf "%s:%d:%d: %s\n" pos.file pos.line pos.col message;
-  let line text = List.nth_opt (String.split_on_char '\n' text) (pos.line - 1) in
-  match Option.bind (List.assoc_opt pos.file texts) line with
-  | Some line -> Printf.eprintf "  %s\n  %s^\n" line (String.make (pos.col - 1) ' ')
-  | None -> ()
+(* Of each mistake the line, and a mark below the place. The lines of a file are looked for once, however many mistakes it has. *)
+let report texts mistakes =
+  let known = Hashtbl.create 8 in
+  let lines_of file =
+    match Hashtbl.find_opt known file with
+    | Some lines -> lines
+    | None ->
+        let lines = match List.assoc_opt file texts with Some text -> Array.of_list (String.split_on_char '\n' text) | None -> [||] in
+        Hashtbl.replace known file lines;
+        lines
+  in
+  let one ((pos : Syntax.pos), message) =
+    Printf.eprintf "%s:%d:%d: %s\n" pos.file pos.line pos.col message;
+    let lines = lines_of pos.file in
+    if pos.line >= 1 && pos.line <= Array.length lines then Printf.eprintf "  %s\n  %s^\n" lines.(pos.line - 1) (String.make (pos.col - 1) ' ')
+  in
+  List.iter one mistakes
 
 (* Below this size, nothing is kept: checking the library takes longer than the program. *)
 let large = 100_000
 
 let load_with_texts ?(all = false) ?whole ?on_call ?on_dropped path =
   (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
-  let text = try Build.read_file path with Sys_error why -> prerr_endline why; exit 2 in
+  let text = match Build.try_read path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
   match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ~read:Build.try_read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
-      List.iter (fun (pos, message) -> report texts pos message) mistakes;
+      report texts mistakes;
       exit 1
   | exception Syntax.Mistake (pos, message) ->
-      report [] pos message;
+      report [] [ (pos, message) ];
       exit 1
 
 let load ?all ?whole path = fst (load_with_texts ?all ?whole path)
@@ -194,5 +204,5 @@ let () =
       exit 1
   (* What only shows when machine code is made: see Lower.func. *)
   | Syntax.Mistake (pos, message) ->
-      report [ (pos.file, Result.value ~default:"" (Build.try_read pos.file)) ] pos message;
+      report [ (pos.file, Result.value ~default:"" (Build.try_read pos.file)) ] [ (pos, message) ];
       exit 1

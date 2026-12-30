@@ -1,5 +1,6 @@
 # checker LIBRARY FILE ...: the checked programs, each with all files that it uses, see ../task.md. Without a FILE: the library itself, checked.
 # checker mistakes LIBRARY FILE ...: only the mistakes, for ./check growth.
+# checker check LIBRARY FILE: what `tessera check FILE` prints to stderr, with its exit code, see messages.tes.
 #
 # A command of its own beside main.tes until the checker is whole: it is as large as all the rest, and the suite builds main.tes after each edit. ./check checker builds this one.
 
@@ -9,18 +10,45 @@ use std.io
 use self.check
 use self.files
 use self.library (Library)
+use self.messages
 use self.shown (mistakesOf, shownFile, shownLibrary, shownMistake)
 
-## All of them with one library. A mistake in a file is no failure of this command: it is what was asked for.
 main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout
+  ← match cli.args()
+    ["check", given, path] → checkOne(given, path)
+    words → showAll(words)
+
+read(path: String) → Result String cli.Exit
+  uses fs.read
+  ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))
+
+libraryOf(path: String) → Result Library cli.Exit
+  uses fs.read
+  ← mapErr(check.library(read(path)?), why ↦ cli.exit(1, f"the library: {shownMistake(why)}"))
+
+## The answer goes to stderr. stdout says what nobody has looked for, where the compiler prints its hints.
+checkOne(given: String, path: String) → Result Unit (cli.Exit | IOError)
+  uses fs.read, stdout
   ←
-  read(path: String) → Result String cli.Exit ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))
-  (all, given, paths) ← match cli.args()
+  ⟨code, text⟩ ← match fs.readText(path)
+    Err(why) → messages.unread(path, why)
+    Ok(source) →
+      loaded ← files.load(path, source)
+      (checked, together, _) ← check.program(libraryOf(given)?, if isEmpty(loaded.mistakes) then loaded.found else [])
+      io.print("not asked: lengths and limits in types, hints")?
+      messages.report(path, loaded, checked, together)
+  if code = 0 then Ok(()) else Err(cli.exit(code, text))
+
+## All of them with one library. A mistake in a file is no failure of this command: it is what was asked for.
+showAll(words: Array String) → Result Unit (cli.Exit | IOError)
+  uses fs.read, stdout
+  ←
+  (all, given, paths) ← match words
     ["mistakes", given, ..paths] → (false, given, paths)
     [given, ..paths] → (true, given, paths)
-    [] → Err(cli.exit(2, "usage: checker [mistakes] LIBRARY FILE ..."))?
-  library ← mapErr(check.library(read(given)?), why ↦ cli.exit(1, f"the library: {shownMistake(why)}"))?
+    [] → Err(cli.exit(2, "usage: checker [mistakes] LIBRARY FILE ..., checker check LIBRARY FILE"))?
+  library ← libraryOf(given)?
   if isEmpty(paths) then
     (checked, mistakes) ← check.checkedLibrary(library)
     io.print(shownLibrary(library.world, checked, mistakes))?

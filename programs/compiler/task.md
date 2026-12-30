@@ -9,7 +9,7 @@ and `fit.ml`), and the first stage of the rest of the type checker (`notes/check
 - `compiler library FILE`: the same with the rules for files of the library, such as `Array.map(...)` as the name of a function
 
 `src/checker.tes` is a second command, until the checker is whole. `checker LIBRARY FILE ...` shows checked programs, each with all files that it uses, see below. LIBRARY is `lib/prelude.tes`; without a
-FILE it shows the library itself, checked: what it declares, and each of its definitions. `checker mistakes LIBRARY FILE ...` prints only the mistakes, for `./check growth`.
+FILE it shows the library itself, checked: what it declares, and each of its definitions. `checker mistakes LIBRARY FILE ...` prints only the mistakes, for `./check growth`. `checker check LIBRARY FILE` prints them as `tessera check FILE` does, see below.
 
 ## What goes in
 
@@ -104,9 +104,20 @@ A mistake in one of them is its result, and the command still ends with code 0.
 - A mistake in the names of a file is all that is printed of it. Of the files that use it: `nothing is said about it, since a file that it uses has a mistake in its names`.
 - If a file cannot be read, has a mistake in its form or uses itself through others, only that is printed, for all files under the name of the one that was given.
 - `report.tes:LINE:COLUMN: MESSAGE` if a mistake stands in another file than the one that is shown: in a constant of that file.
-- The compiler says `/the/whole/path/lost.tes: No such file or directory` in the words of the system, `checker` `lost.tes: no such file`.
 
 `test/checked.ml` prints the same from OCaml, `./check checker SEED COUNT` compares all files, the refused programs and COUNT damaged ones.
+
+## Mistakes as `tessera check` prints them
+
+`checker check LIBRARY FILE` prints the mistakes of one program to stderr, byte for byte what `tessera check FILE` prints there, with the same exit code: the path, the line, a mark below the place.
+
+- 0: a good program. 1: it has mistakes. 2: FILE cannot be read.
+- 3, only here: the checker met a form that it does not know, `not built here yet: ...`, so nobody knows whether the other messages are all.
+- stdout, where the compiler prints its hints: `not asked: lengths and limits in types, hints`. Nothing if FILE cannot be read.
+- First the mistakes in the names of all files, then those in the definitions, file after file, each behind those that it uses. If there is a mistake that only all files together show, all are sorted by path and place.
+- Different from the compiler: a file that is no UTF-8 or has more than 8 MiB ends with 3 here, since `fs.readText` refuses it.
+
+`./check checker` compares both from outside for all files, all refused programs and each tenth of the damaged ones and of those with odd types. `test/refused/messages.txt` has programs for the order.
 
 ## Mistakes
 
