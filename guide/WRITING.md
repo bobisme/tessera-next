@@ -212,11 +212,13 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - An array may state its length: `Array I64 [3]`, or a name for it: `dot(a: Array I64 [n], b: Array I64 [n]) → I64` takes two
   arrays of equal length. If the compiler cannot know that they are equal, compare them first:
   `if length(a) = length(b) then dot(a, b) else ...`, or write `requires length(a) = length(b)` in your own signature.
+  `[n + 1]` can stand alone too: in `last(xs: Array a [n + 1]) → a ← xs[n]`, `n` is one less than the length, and `xs` has an item.
   A length or limit in a type has to be proven, or the call is refused. A `requires` that cannot be proven is a hint, and `xs[i]` is checked when the
   program runs. What the call itself shows to be wrong is refused in all three cases: `[1, 2][5]`.
   Equal lengths do not say that the items belong together: two columns that were sorted one by one are equally long.
+- `Day.from(n)` makes an `Option Day` of a number, for each `type Day ← I64[1..=7]`: `if Day.from(n) is Some(day) then`, `filterMap(numbers, Day.from)`, `okOr(Day.from(n), "no day")?`.
 - Lengths and limits may also stand inside of `Array`, `Option`, `Result`, `Dict`, `Set` and a tuple, at a parameter or a result: `week(days: Array Day)`,
-  `→ Option (Index [n])`, `Dict Day (Array Sale [1..])`. What is in there has them: `days[0]`, the `d` in `map(days, d ↦ …)` and in `Some(d)`. Whoever makes one needs
+  `at((day, minute): (Day, I64))`, `→ Option (Index [n])`, `Dict Day (Array Sale [1..])`. What is in there has them: `days[0]`, the `d` in `map(days, d ↦ …)` and in `Some(d)`. Whoever makes one needs
   them for each item: `filter(xs, x ↦ 1 ≤ x ≤ 7)`, `map(xs, x ↦ modulo(x, 7) + 1)`, `if 1 ≤ x ≤ 7 then Some(x) else None`, or `xs` itself behind `if all(xs, x ↦ 1 ≤ x ≤ 7) then`.
   A loop keeps them if its start has them and each step does: `fold(xs, [], (ds, d) ↦ [..ds, d])`. But inside of the step nothing is known of `ds` yet, so a function that wants an
   `Array Day` does not take it.
@@ -881,7 +883,7 @@ swap(xs, i, j) → Array a                # stops if there is no such place, lik
 flatten(parts: Array (Array a)) → Array a                                  # transpose, reshape, size and toGrid: see Arrays of numbers
 enumerate(xs) → Array (I64, a)          zip(xs, ys) → Array (a, b)         # requires equal lengths
 flatMap(xs, f: a → Array b) → Array b
-groupBy(xs, key: a → k) → Dict k (Array a)                                 # each group in the order of xs
+groupBy(xs, key: a → k) → Dict k (Array a)                                 # each group in the order of xs, none empty: it fits Array a [1..]
 frequencies(xs) → Dict a I64            # how often each item occurs
 chunkBy(xs, key: a → k) → Array (k, Array a)                               # runs of equal keys
 chunks(xs, width) → Array (Array a)     windows(xs, width) → Array (Array a)    # requires 1 ≤ width

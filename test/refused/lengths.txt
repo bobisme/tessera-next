@@ -343,8 +343,8 @@ f((a, b): (I64, I64), xs: Array I64 [a]) → I64 ← length(xs) + b
 -- 1:38: a stands inside of a pattern here; a length names a parameter of its own, as in a: I64
 
 == a name that nobody explains
-f(xs: Array I64 [n + 1]) → I64 ← length(xs)
--- 1:18: nothing says what n is: some parameter has to be an Array with the length [n] alone, or n: I64
+f(xs: Array I64 [2 × n]) → I64 ← length(xs)
+-- 1:18: nothing says what n is: some parameter has to be an Array with the length [n] alone or [n + 1], or n: I64
 
 == a name only in the result
 f(xs: Array I64) → Array I64 [m] ← xs
@@ -425,7 +425,7 @@ f(xs: Array I64, i: I64[0..<length(xs)]) → I64 ← xs[i]
 
 == a pattern has no name
 f(_: I64[1..=7]) → I64 ← 1
--- 1:6: give this parameter a name, since its type says something about its value
+-- 1:6: give this a name instead of _, since its type says something about its value
 
 == main
 main(words: Array String [1..]) → I64 ← length(words)

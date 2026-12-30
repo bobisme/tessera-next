@@ -289,3 +289,29 @@ main() → Result Unit (IOError | cli.Exit)
   _ ← twice(⟨read: _ ↦ next(t), k: 1⟩)
   io.print("done")
 -- refused: calls a function that the value holds
+
+== n of a length in the lambda of a condition and outside of it
+f(xs: Array I64 [n + 1], ys: Array (Array I64 [n + 1])) → I64 ← sum(map(ys, y ↦ y[n]))
+g(xs: Array I64 [n], ys: Array (Array I64 [n])) → I64 ← sum(map(ys, y ↦ length(y) + n))
+test "both"
+  assert f([1, 2], [[1, 2], [3, 4]]) = 6 ∧ g([1, 2], [[1, 2], [3, 4]]) = 8
+
+== the argument of Day.from is worked out once
+use std.cli
+use std.fs
+use std.io
+type Day ← I64[1..=7]
+next(path: String) → I64
+  uses fs.read, fs.write
+  ←
+  text ← getOr(fs.readText(path), "")
+  if fs.append(path, "x") is Ok(_) then length(text) else -1
+day(path: String) → Option Day
+  uses fs.read, fs.write
+  ← Day.from(next(path))
+main() → Result Unit (IOError | cli.Exit)
+  uses args, fs.read, fs.write, stdout
+  ←
+  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  days ← map(0..<9, _ ↦ day(t))
+  io.print(if days = [None, Some(1), Some(2), Some(3), Some(4), Some(5), Some(6), Some(7), None] then "done" else f"{days}")

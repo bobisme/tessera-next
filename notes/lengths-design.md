@@ -324,3 +324,15 @@ be in its key, also what is known there.
 - **Too much work:** 500 ways are kept of one array (`most_ways`); behind that nothing is known of its items, and the message says so. A term whose parts are shared must never be gone through like a
   tree: with 25 lines that each use the one before twice, that took all of 8 GB in three places.
 - `check` costs 1 % more for the 16,000 lines of point 11, the same for the compiler, and 10 % more for 16,000 lines that all read items of a `map`.
+
+## 16. A number that may be a day, and one more than n (bn-oa4a)
+
+- **`Day.from(n)`** for each second name of numbers with limits, `type Day ← I64[1..=7]`: an `Option Day`. The checker writes `if 1 ≤ n ≤ 7 then Some(n) else None` in its place (`Calls.from_number`),
+  so evaluator, builds and prover have nothing new to learn. Not for `Index [n]`, since nothing there says what `n` is, and not for a type with fields: what would `from` take?
+- **`[n + 1]` alone at a parameter** says what `n` is, as `[n]` does: one less than the length, and `1 ≤ length(xs)` is asked of the caller. An `[n]` anywhere in the signature goes before it. `[2 × n]` and
+  `[m + n]` say nothing: the length may be odd, and there are many ways to cut it in two.
+- **No group of `groupBy` is empty.** Most of it came with point 15, as in `Dict.mapValues(groupBy(sales, .shop), group ↦ mean(group[].price))`. Now also `must(get(groups, shop))`
+  for a `groupBy`, also with `remove` behind it. Nothing is known behind `insert`, `merge`, an `if`, or `mapValues(groups, rows ↦ map(rows, …))`.
+- **`at((day, minute): (Day, I64))`**: each name of the pattern has the limits of its part, and the caller is asked for them. `[n]` in a pattern still names nothing.
+- **Review by somebody else:** 315 programs by hand and 14,000 random ones, no wrong proof. Repaired: `./check values` took a valid program with `[n]` inside of an `Array` for a wrong one, since `n` was the
+  same expression in a lambda and outside of it; two messages; four mistakes that no test found.

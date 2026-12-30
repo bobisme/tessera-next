@@ -30,43 +30,56 @@ let of_signature env ~own params ((_, in_result) as result : ty * limits) =
       if look (List.assoc n others) = i64 then error at "%s stands inside of a pattern here; %s names a parameter of its own, as in %s: I64" n what n
       else error at "%s is no I64, so it cannot %s" n (if what = "a length" then "be a length" else "stand in a length or a limit")
     in
-    (* The first [n] alone says what n is, wherever it stands. *)
+    (* The first [n] alone says what n is, wherever it stands. If there is none, the first [n + 1] does: then n is one less, and the array has an item. *)
     let lengths =
-      let one found (own, ty, sized) =
+      let one ~alone found (own, ty, sized) =
         match sized with
-        | Some { size = Exactly { names = [ (n, 1L, at) ]; plus = 0L }; _ } when is_counted ty && not (List.mem_assoc n numbers || List.mem_assoc n found) ->
+        | Some { size = Exactly { names = [ (n, 1L, at) ]; plus }; _ } when (plus = 0L) = alone && is_counted ty && not (List.mem_assoc n numbers || List.mem_assoc n found) ->
             if List.mem_assoc n others then no_number at n "a length";
             if Hashtbl.mem env.world.program.constants n || Hashtbl.mem env.world.imports ("value " ^ n) then
-              error at "%s is a name of this file already, and here it would mean the length of %s; take another name, or write requires" n (written own);
-            (n, (rename n, Rules.measure table (value own ty at))) :: found
+              error at "%s is a name of this file already, and here it would mean %s; take another name, or write requires" n
+                (if alone then "the length of " ^ written own else Printf.sprintf "length(%s) %s %Ld" (written own) (if plus < 0L then "+" else "-") (Int64.abs plus));
+            (* Made anew for each place where n stands: one_value.ml tells expressions apart by themselves, and the same one can stand in the lambda of a condition and outside of it. *)
+            let number () =
+              let length = Rules.measure table (value own ty at) in
+              if alone then length else { length with e = T.Arithmetic (Sub, length, { length with e = T.Int plus }) }
+            in
+            (n, (rename n, number)) :: found
         | _ -> found
       in
-      List.rev (List.fold_left one [] named)
+      List.rev (List.fold_left (one ~alone:false) (List.fold_left (one ~alone:true) [] named) named)
     in
     let one_of ~in_result (n, at) =
       match (List.assoc_opt n numbers, List.assoc_opt n lengths) with
       | Some own, _ -> value own i64 at
-      | None, Some (_, length) -> { length with pos = at }
+      | None, Some (_, number) -> { (number ()) with pos = at }
       | None, None ->
           if List.mem_assoc n others then no_number at n "a length or a limit"
           else if in_result then error at "%s stands only in the result, so nothing says what it is; a length that nobody knows is written [_]" n
-          else error at "nothing says what %s is: some parameter has to be an Array with the length [%s] alone, or %s: I64" n n n
+          else error at "nothing says what %s is: some parameter has to be an Array with the length [%s] alone or [%s + 1], or %s: I64" n n n n
     in
     let conditions ~in_result name (value : T.expr) limits =
       let words wants = if in_result then Printf.sprintf "%s gives back %s" own wants else Printf.sprintf "%s wants %s: %s" own name wants in
       Rules.conditions table ~value:(one_of ~in_result) ~words ~name ~fresh:rename value limits
     in
-    let parameter ((pattern : T.pattern), ty, limits) =
-      (* That is where n comes from. *)
-      let says_what_n_is own = function
-        | Some { size = Exactly { names = [ (n, 1L, at) ]; plus = 0L }; _ } -> List.exists (fun (m, (_, (length : T.expr))) -> m = n && length.pos = at && is_counted ty && own <> "") lengths
-        | _ -> false
+    let rec parameter ((pattern : T.pattern), ty, limits) =
+      (* Where n comes from there is nothing to compare; but n is no less than 0. *)
+      let without_n own = function
+        | Some ({ size = Exactly { names = [ (n, 1L, at) ]; plus }; _ } as sized) when List.exists (fun (m, (_, number)) -> m = n && (number () : T.expr).pos = at && is_counted ty && own <> "") lengths ->
+            if plus <= 0L then None else Some { sized with size = Between ({ names = []; plus }, None) }
+        | sized -> sized
       in
       match pattern.p with
       | _ when says_nothing limits -> []
       | T.PName own ->
           let at = (List.hd (all_sized limits)).sat in
-          conditions ~in_result:false (written own) (value own ty at) (if says_what_n_is own limits.own then { limits with own = None } else limits)
+          conditions ~in_result:false (written own) (value own ty at) { limits with own = without_n own limits.own }
+      (* (day, minute): (Day, I64) is about day. *)
+      | T.PProduct parts when limits.own = None ->
+          let types = match look ty with Tuple types -> types | _ -> invalid_arg "Sizes: a tuple in front of a type that is none" in
+          let part i (pattern, ty) = parameter (pattern, ty, Option.value ~default:unlimited (List.assoc_opt i limits.inside)) in
+          List.concat (List.mapi part (List.combine parts types))
+      | T.PAny -> error (List.hd (all_sized limits)).sat "give this a name instead of _, since its type says something about its value"
       | _ -> error (List.hd (all_sized limits)).sat "give this parameter a name, since its type says something about its value"
     in
     (* zeros(n: I64) → Array F64 [n]: a length is never below zero, and only the caller can see to that. In [n - 1] it is n - 1 that must not be below zero:
@@ -97,7 +110,7 @@ let of_signature env ~own params ((_, in_result) as result : ty * limits) =
         let promise holds = { T.fits = [ name own ty ]; unless = []; holds; line = None } in
         List.map promise (conditions ~in_result:true "the result" (value own ty (List.hd (all_sized in_result)).sat) in_result)
     in
-    { requires; ensures; lengths }
+    { requires; ensures; lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
 
 (* The names of lengths, as values for the body and for the other conditions. *)
 let bind_lengths env sizes = if sizes.lengths = [] then env else Scope.bind env (List.map (fun (n, (own, _)) -> (n, (own, i64))) sizes.lengths)

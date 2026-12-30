@@ -193,8 +193,38 @@ let from_json env pos (typ : typ) name =
 let named_type pos (typ : typ) name =
   match typ.t with TName (typ, []) -> typ | _ -> error pos "only fromJson and fromJsonStrict stand behind a type in brackets, not %s" name
 
+(* type Day ← I64[1..=7] gives Day.from: I64 → Option Day, for a number that was worked out: if 1 ≤ n ≤ 7 then Some(n) else None. That is all it is, so the prover sees what is in it. *)
+let from_number env pos (typ : typ) name =
+  let has names second = Hashtbl.find_opt names.aliases second in
+  match typ.t with
+  | TName (second, []) when not (env.in_library || List.mem name [ "fromJson"; "fromJsonStrict" ]) -> (
+      let found = match of_file env.world second with Some (other, own) -> has other.program own | None -> ( match has env.world.program second with None when not (hides env second) -> has env.world.library second | found -> found) in
+      if found <> None then Not_in_tessera.form "Day.from";
+      match found with
+      | Some { counted = Some n; target = { t = TSized ({ t = TName ("I64", []); _ }, _, _); _ }; _ } when name = "from" -> error pos "%s.from cannot know what %s is. Write the comparison: if 0 ≤ i < length(xs) then Some(i) else None" second n
+      | Some { counted = Some _; _ } -> error pos "there is no %s.%s" second name
+      | None -> None
+      | Some _ -> (
+          match Type_names.direct env.world ~library:false { typ with tpos = pos } with
+          | ty, { own = Some sized; inside = [] } when look ty = i64 ->
+              if name <> "from" then error pos "there is no %s.%s; %s.from(n) makes an Option %s of a number" second name second second;
+              let own = made "number" in
+              let number = { T.e = T.Local own; ty = i64; pos } and option = Con ("Option", [ i64 ]) in
+              let some = { T.e = T.Case (1, [ number ]); ty = option; pos } and none = { T.e = T.Case (0, []); ty = option; pos } in
+              let no_names (n, _) = error pos "nothing says what %s is" n in
+              let body = match Rules.test env.world.table ~value:no_names number sized with Some test -> { T.e = T.If (test, some, none); ty = option; pos } | None -> some in
+              Some ({ T.p = T.PName own; pty = i64 }, body)
+          | _ -> None))
+  | _ -> None
+
 (* As a value: map(texts, Ticket.fromJson) *)
 let member_value env want pos typ name =
+  match from_number env pos typ name with
+  | Some (own, body) ->
+      let ty = Fun ([ i64 ], body.ty) in
+      expect pos want ty;
+      { T.e = T.Lambda ([ (own, i64) ], body); ty; pos }
+  | None ->
   match from_json env pos typ name with
   | Some (global, params, result) ->
       let ty = Fun (params, result) in
@@ -209,6 +239,13 @@ let member_value env want pos typ name =
       | _ -> as_value env want pos f)
 
 let member_call env want pos typ name arguments =
+  match from_number env pos typ name with
+  | Some (own, body) ->
+      let title = match typ.t with TName (second, _) -> second ^ ".from" | _ -> "from" in
+      let argument = List.hd (fill env pos title [ i64 ] arguments) in
+      expect pos want body.ty;
+      { T.e = T.Let (own, argument, body); ty = body.ty; pos }
+  | None ->
   match from_json env pos typ name with
   | Some ((_, _, result) as opened) ->
       let early = hint want result in

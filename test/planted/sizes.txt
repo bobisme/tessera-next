@@ -21,7 +21,7 @@ src/type_names.ml
 
 == a second array of length n is not compared
 src/sizes.ml
--- (m, (_, (length : T.expr))) -> m = n && length.pos = at && is_counted ty
+-- (m, (_, number)) -> m = n && (number () : T.expr).pos = at && is_counted ty
 ++ (m, _) -> m = n && at.line > 0 && is_counted ty
 
 == only the lower limit counts
@@ -36,8 +36,8 @@ src/sizes.ml
 
 == a result may have any length
 src/sizes.ml
---     { requires; ensures; lengths }
-++     { requires; ensures = (ignore ensures; []); lengths }
+--     { requires; ensures; lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
+++     { requires; ensures = (ignore ensures; []); lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
 
 == a function at the start of a fold gets the items
 src/proven.ml

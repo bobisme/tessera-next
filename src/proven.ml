@@ -860,8 +860,13 @@ let ways t ~every ?one xs =
     | Op ("call Array.splitWhen", source :: _) -> [ some_of ?one source (fun some -> [ filled some ]) ]
     | Op ("call Array.chunkBy", [ source; key ]) -> grouped ?one ~known at xs source key
     | Op ("call Dict.entries", [ dict ]) -> pairs ?one ~known at ~types:xs.types dict
-    | Op ("call Dict.keys", [ dict ]) when is_made dict -> List.map (fun way -> is ?one ~whole:false (part t way.item 0) way.known) (pairs ?one:None ~known at ~types:xs.types dict)
-    | Op ("call Dict.values", [ dict ]) when is_made dict -> List.map (fun way -> is ?one ~whole:false (part t way.item 1) way.known) (pairs ?one:None ~known at ~types:xs.types dict)
+    (* For `one` the pair that it is a part of: what is known is then known of it, and not only of an item like it. *)
+    | Op ("call Dict.keys", [ dict ]) when is_made dict ->
+        let one = Option.map (fun key -> raw t "tuple" [ key; fresh_term t ]) one in
+        List.map (fun way -> { way with item = part t way.item 0 }) (pairs ?one ~known at ~types:xs.types dict)
+    | Op ("call Dict.values", [ dict ]) when is_made dict ->
+        let one = Option.map (fun value -> raw t "tuple" [ fresh_term t; value ]) one in
+        List.map (fun way -> { way with item = part t way.item 1 }) (pairs ?one ~known at ~types:xs.types dict)
     | Op ("call Set.items", [ set ]) -> of_set ?one ~known at ~types:xs.types set
     | _ -> List.map (fun way -> { way with known = about_item t xs way.item }) (whatever ?one at xs)
   (* The key of an item, and the items that have it: one at least. *)

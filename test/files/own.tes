@@ -15,3 +15,6 @@ test "only with the module in front"
 
 test "a type of the library that one of this file hides has another name in borders.tes"
   assert stencil([1, 5], [1], Border.Skip, (_, near) ↦ near) = [[5], []] ∧ Edge.Near ≠ Edge.Far
+
+test "a day of another file"
+  assert own_other.Day.from(7) = Some(7) ∧ filterMap([0, 1, 8], own_other.Day.from) = [1]

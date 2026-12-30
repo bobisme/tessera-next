@@ -1,16 +1,16 @@
-  3353  good files
-  2992  good files, evaluator
-  2901  command
-  2833  hints
+  3297  good files
+  2995  good files, evaluator
+  2961  hints
+  2897  command
   1951  compared
-  1746  good files, native
-  1663  refused
-  1347  compiler in Tessera, with words
+  1764  good files, native
+  1625  refused
+  1346  compiler in Tessera, with words
   1214  promises
   1192  compiler in Tessera, with words, evaluator
   1040  stops
    800  checker in Tessera
-   699  small ones
+   700  small ones
    629  compiler in Tessera
    533  other files with tests
    351  one's own names

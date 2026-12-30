@@ -1,0 +1,74 @@
+== every number is a day
+src/calls.ml
+-- Some test -> { T.e = T.If (test, some, none); ty = option; pos }
+++ Some test -> ignore (test, none); some
+
+== Day.from gives None for a day
+src/calls.ml
+-- { T.e = T.If (test, some, none); ty = option; pos }
+++ { T.e = T.If (test, none, some); ty = option; pos }
+
+== an array of length [n + 1] may be empty
+src/sizes.ml
+-- if plus <= 0L then None else Some
+++ if plus <= 1L then None else Some
+
+== n of [n + 1] is the length itself
+src/sizes.ml
+-- if alone then length else { length
+++ if alone || plus = 1L then length else { length
+
+== [2 × n] says what n is
+src/sizes.ml
+-- names = [ (n, 1L, at) ]; plus }; _ } when (plus = 0L) = alone
+++ names = [ (n, _, at) ]; plus }; _ } when (plus = 0L) = alone
+
+== get gives something that nobody knows of the values of a Dict
+src/proven.ml
+-- { way with item = part t way.item 1 }) (pairs ?one
+++ { way with item = part t way.item 1 }) (ignore one; pairs ?one:None
+
+== a place of an array can be made without the array
+src/calls.ml
+-- when name = "from" -> error pos "%s.from cannot
+++ when name = "from " -> error pos "%s.from cannot
+
+== nobody asks for the parts of a pattern
+src/sizes.ml
+-- List.concat (List.mapi part (List.combine parts types))
+++ List.iteri (fun i one -> ignore (part i one)) (List.combine parts types); []
+
+== the first part of a pattern has the limits of the second
+src/sizes.ml
+-- (List.assoc_opt i limits.inside)) in
+++ (List.assoc_opt (1 - i) limits.inside)) in
+
+== a type of another file has no from
+src/calls.ml
+-- let found = match of_file env.world second with Some (other, own) -> has other.program own | None ->
+++ let found = match of_file env.world second with Some _ -> None | None ->
+
+== the argument of Day.from is worked out twice
+src/calls.ml
+-- { T.e = T.Let (own, argument, body); ty = body.ty; pos }
+++ { T.e = T.Let (own, argument, (match body.e with T.If (test, some, none) -> { body with e = T.If (test, { some with e = T.Case (1, [ argument ]) }, none) } | _ -> body)); ty = body.ty; pos }
+
+== a pattern in a pattern has no limits
+src/sizes.ml
+-- let part i (pattern, ty) = parameter (pattern, ty, Option.value ~default:unlimited (List.assoc_opt i limits.inside)) in
+++ let part i ((pattern : T.pattern), ty) = match pattern.p with T.PProduct _ -> [] | _ -> parameter (pattern, ty, Option.value ~default:unlimited (List.assoc_opt i limits.inside)) in
+
+== a type Index of the program is taken for that of the library
+src/calls.ml
+-- with None when not (hides env second) -> has env.world.library second
+++ with None -> has env.world.library second
+
+== nothing is known of one key of a Dict
+src/proven.ml
+-- List.map (fun way -> { way with item = part t way.item 0 }) (pairs ?one
+++ List.map (fun way -> { way with item = part t way.item 0 }) (ignore one; pairs ?one:None
+
+== n of a length is the same expression in a lambda and outside of it
+src/sizes.ml
+-- let number () =
+++ let number = Fun.const @@

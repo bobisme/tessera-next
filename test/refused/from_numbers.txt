@@ -1,0 +1,108 @@
+== two numbers for a day
+type Day ← I64[1..=7]
+f(n: I64) → Option Day ← Day.from(n, 1)
+-- 2:26: Day.from takes 1 arguments, not 2
+
+== a day of a text
+type Day ← I64[1..=7]
+f(n: String) → Option Day ← Day.from(n)
+-- 2:38: expected I64, got String
+
+== a place in no array
+f(n: I64) → Option I64 ← Index.from(n)
+-- 1:26: Index.from cannot know what n is. Write the comparison: if 0 ≤ i < length(xs) then Some(i) else None
+
+== a day that may be none
+type Day ← I64[1..=7]
+f(n: I64) → Day ← Day.from(n)
+-- 2:19: expected I64, got Option I64; take the value out with getOr(…, other) or match
+
+== another function of a day
+type Day ← I64[1..=7]
+f(n: I64) → Option Day ← Day.of(n)
+-- 2:26: there is no Day.of; Day.from(n) makes an Option Day of a number
+
+== a second name without limits has no from
+type Pair ← (I64, I64)
+f(n: I64) → Option I64 ← Pair.from(n)
+-- 2:26: there is no Pair.from
+
+== a day of one type is none of another
+type Day ← I64[1..=7]
+type Hour ← I64[0..=23]
+day(d: Day) → I64 ← d
+f(n: I64) → I64 ← if Hour.from(n) is Some(d) then day(d) else 0
+-- 4:55: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ d ≤ 7, and d is 0 to 23. Say it in front of this, as in: guard 1 ≤ d ≤ 7 else …
+
+== n of [n + 1] needs an item
+last(xs: Array a [n + 1]) → a ← xs[n]
+two(xs: Array I64 [n + 2]) → I64 ← xs[n] + xs[n + 1]
+a(xs: Array I64) → I64 ← last(xs)
+b(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else two(xs)
+c(xs: Array I64) → I64 ← last([])
+both(xs: Array I64 [n + 1], ys: Array I64 [n + 2]) → I64 ← xs[n] + ys[n + 1]
+d(xs: Array I64) → I64 ← if length(xs) > 5 then both(xs, xs) else 0
+e(xs: Array a [n + 1]) → Array a [n] ← xs
+-- 3:31: last wants xs: Array a [n + 1]; nothing says that 1 ≤ length(xs). Say it in front of this, as in: guard 1 ≤ length(xs) else …
+-- 4:57: two wants xs: Array I64 [n + 2]; nothing says that 2 ≤ length(xs). Say it in front of this, as in: guard 2 ≤ length(xs) else …
+-- 5:26: last wants xs: Array a [n + 1], but length(xs) = 0
+-- 7:58: both wants ys: Array I64 [n + 2], but length(xs) is at least 6
+-- 8:40: e gives back Array a [n], but length(xs) is at least 1
+
+== neither [2 × n] nor [n + m] says what n is
+f(xs: Array I64 [2 × n]) → I64 ← n
+g(xs: Array I64 [n + m]) → I64 ← n
+-- 1:18: nothing says what n is: some parameter has to be an Array with the length [n] alone or [n + 1], or n: I64
+-- 2:18: nothing says what n is: some parameter has to be an Array with the length [n] alone or [n + 1], or n: I64
+
+== some group of another Dict may be empty
+mean(xs: Array F64 [1..]) → F64 ← sum(xs) ÷ F64.from(length(xs))
+f(groups: Dict String (Array F64)) → Dict String F64 ← Dict.mapValues(groups, mean)
+g(xs: Array F64) → F64 ←
+  groups ← insert(groupBy(xs, x ↦ x > 1.0), true, [])
+  mean(must(get(groups, true)))
+-- 2:79: mean wants xs: Array F64 [1..]; handed on by its name, and nothing says that 1 ≤ length(xs) for all that it gets. Write a lambda that compares first
+-- 5:8: mean wants xs: Array F64 [1..]; nothing says that 1 ≤ length(value). Give it a name and compare first: value ← …, then guard 1 ≤ length(value) else …
+
+== the parts of a pattern have to keep their limits
+type Day ← I64[1..=7]
+at((day, minute): (Day, I64)) → I64 ← day + minute
+a(n: I64) → I64 ← at((n, 5))
+b(times: Array (I64, Day)) → Array I64 ← map(times, at)
+-- 3:19: at wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
+-- 4:53: at wants day: Day, which is [1..=7]; handed on by its name, and nothing says that 1 ≤ day ≤ 7 for all that it gets. Write a lambda that compares first
+
+== a part without a name, and n in a pattern
+type Day ← I64[1..=7]
+c((_, minute): (Day, I64)) → I64 ← minute
+d((xs, n): (Array I64 [n], I64)) → I64 ← xs[0]
+e((xs, ys): (Array I64 [n], Array I64 [n])) → I64 ← length(xs) - length(ys)
+-- 2:17: give this a name instead of _, since its type says something about its value
+-- 3:24: n stands inside of a pattern here; a length or a limit names a parameter of its own, as in n: I64
+-- 4:25: nothing says what n is: some parameter has to be an Array with the length [n] alone or [n + 1], or n: I64
+
+== a second name with a length is made of no number
+type Row [n] ← Array I64 [n]
+type Even [n] ← I64[0..<2 × n]
+f(n: I64) → Option I64 ← Row.from(n)
+g(n: I64) → Option I64 ← Even.from(n)
+-- 3:26: there is no Row.from
+-- 4:26: Even.from cannot know what n is. Write the comparison: if 0 ≤ i < length(xs) then Some(i) else None
+
+== an Index of one's own is not that of the library
+type Index ← Index(I64)
+f(n: I64) → Option Index ← Index.from(n)
+-- 2:28: there is no Index.from
+
+== a constant in [limit + 1]
+limit ← 3
+f(xs: Array I64 [limit + 1]) → I64 ← length(xs)
+g(xs: Array I64 [limit - 1]) → I64 ← length(xs)
+-- 2:18: limit is a name of this file already, and here it would mean length(xs) - 1; take another name, or write requires
+-- 3:18: limit is a name of this file already, and here it would mean length(xs) + 1; take another name, or write requires
+
+== a pattern in a pattern has limits too
+type Day ← I64[1..=7]
+deep((minute, (day, _)): (I64, (Day, I64))) → I64 ← day + minute
+a(n: I64) → I64 ← deep((n, (n, n)))
+-- 3:19: deep wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
