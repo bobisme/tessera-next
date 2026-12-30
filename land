@@ -61,6 +61,8 @@ if [ -n "$(git status --porcelain -- .bones)" ]; then
   git add .bones && git commit -qm Bones
 fi
 git push 2>&1 | tail -1
+# maw remembers the commit that it made itself. If another one took its place, it would refuse the next merge (2026-12-29).
+maw epoch sync >/dev/null 2>&1 || echo "land: maw epoch sync fails"
 # 57 of them lay around with 28 GB (2026-12-29). Its commits stay in this repository. For more work on the same thing make a new workspace.
 git update-ref "refs/landed/$name" "$tested"
 if [ -n "$(git -C "$space" status --porcelain)" ]; then echo "land: $name has new changes, so the workspace stays"
