@@ -55,6 +55,10 @@ the OCaml compiler; four tests in `test/good/memory.tes` and pairs in the random
 
 - **`Dict` is a flat table** and no tree any more. The tree took 0.76 s on the second input. The price: whoever keeps an old `Dict` and goes on with
   a new one pays for a copy of the whole at each insert, not only for a few branches. Roc and Lean chose the same.
+- An array with more than 1,024 items that are references is freed by a function of its own (`free_large`), which asks for the memory of what it frees
+  64 objects later, if that lies far apart. birds needs 8 % fewer cycles, 12 % with shuffled lines, rows at random places 23 %. Each other line in
+  `tes_free` itself cost programs with small objects 1 to 3 %, so that has only the question for the number of items. Freeing from the end in blocks
+  was worse: up to 73 % for texts, since the memory is then used again in another order (`bn-1yoj`).
 - Large memory pages and a shorter way to free small objects together took a sixth off. The pages cost up to 8 MB more than needed once a program uses more than 256 KB.
 
 ## A record does not keep an array that somebody writes to (bn-2ya, 2026-12-29)

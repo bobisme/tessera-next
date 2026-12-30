@@ -302,6 +302,7 @@ static mut WAITING: *mut *mut Word = ptr::null_mut();
 static mut WAITING_ROOM: usize = 0;
 static mut WAITING_USED: usize = 0;
 
+#[inline(always)]
 unsafe fn wait(object: *mut Word) {
     unsafe {
         if WAITING_USED == WAITING_ROOM {
@@ -371,6 +372,43 @@ unsafe fn each_of_many(object: *mut Word, one: &mut impl FnMut(Word)) {
     }
 }
 
+/// With more waiting objects than this, `free_large` fetches what it frees this many objects later, if that lies this many bytes away: `bn-1yoj`.
+const MANY: usize = 1024;
+const AHEAD: usize = 64;
+/// So many at once, since looking at each one costs more than it brings where nothing has to be fetched.
+const AT_ONCE: usize = 8;
+const FAR: usize = AHEAD * 4096;
+
+/// Asks for the memory in front of an object, where its count is, without waiting for it.
+#[inline(always)]
+unsafe fn fetch(object: Word) {
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+        _mm_prefetch::<_MM_HINT_T0>((object as *const i8).wrapping_sub(8))
+    }
+}
+
+/// Asks for some of the waiting objects, and for the first part of others that are freed in half the time and should be here by now. Their other parts
+/// were mostly made along with the first and lie beside it.
+#[inline(never)]
+unsafe fn fetch_later() {
+    unsafe {
+        for i in 0..AT_ONCE {
+            fetch(*WAITING.add(WAITING_USED - AHEAD - i) as Word);
+            let soon = *WAITING.add(WAITING_USED - AHEAD / 2 - i);
+            let layout = layout(soon);
+            if layout & 3 == OBJECT {
+                // None here for more than 23 words.
+                let references = layout >> 9;
+                if references != 0 { fetch(*soon.add(references.trailing_zeros() as usize)) }
+            } else if layout & 3 == ARRAY {
+                fetch(*soon.add(2))
+            }
+        }
+    }
+}
+
 /// Nobody holds this object any more. Frees it, and what only it held.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_free(object: *mut Word) {
@@ -382,6 +420,7 @@ pub unsafe extern "C" fn tes_free(object: *mut Word) {
                 OBJECT => each_reference(object, layout, |part| down(part)),
                 ARRAY => down(*object.add(2)),
                 ITEMS if layout & 4 != 0 => {
+                    if *object.add(1) as usize > MANY { return free_large(object) }
                     for i in 0..*object.add(1) as usize {
                         down(*object.add(2 + i))
                     }
@@ -397,6 +436,48 @@ pub unsafe extern "C" fn tes_free(object: *mut Word) {
             }
             WAITING_USED -= 1;
             object = *WAITING.add(WAITING_USED);
+        }
+    }
+}
+
+/// The same for many items and for all that waits behind them. The memory of so many need not be in the cache any more. If they lie one behind the other,
+/// the processor notices and fetches them by itself. Between far ones there are more than 4 KB each, and it looks no further than that. Apart from
+/// `tes_free`, where any other line costs programs with small objects 1 to 3 % of their time, also if it does nothing for them.
+#[cold]
+#[inline(never)]
+unsafe fn free_large(items: *mut Word) {
+    unsafe {
+        let mut object = items;
+        // Looks ahead when fewer wait than this. Falls with them, but does not rise with the parts of one item, or the same ones would be fetched
+        // again and again: 2 % of the time for an array of trees.
+        let mut fewer = 0;
+        loop {
+            let layout = layout(object);
+            match layout & 3 {
+                OBJECT => each_reference(object, layout, |part| down(part)),
+                ARRAY => down(*object.add(2)),
+                ITEMS if layout & 4 != 0 => {
+                    for i in 0..*object.add(1) as usize {
+                        down(*object.add(2 + i))
+                    }
+                    if *object.add(1) as usize > MANY { fewer = WAITING_USED }
+                }
+                _ => {}
+            }
+            #[cfg(feature = "count")]
+            crate::count::freed(object);
+            let (start, bytes) = extent(object);
+            give_back(start, bytes);
+            if WAITING_USED == 0 {
+                return;
+            }
+            WAITING_USED -= 1;
+            object = *WAITING.add(WAITING_USED);
+            if WAITING_USED < fewer && WAITING_USED > MANY {
+                fewer = WAITING_USED + 1 - AT_ONCE;
+                let later = *WAITING.add(WAITING_USED - AHEAD);
+                if (later as usize).abs_diff(object as usize) > FAR { fetch_later() }
+            }
         }
     }
 }

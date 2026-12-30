@@ -1,0 +1,2 @@
+go(xs: Array F64, n: I64) → Array F64 ← if n = 0 then xs else go(map(filter(xs, x ↦ x > 0.5), x ↦ x × 0.5 + 1.0), n - 1)
+main(input: String) → String ← f"{sum(go(Array.repeat(1000, 1.0), 100000 + length(input)))}"

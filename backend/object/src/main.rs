@@ -90,6 +90,9 @@ fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
         ("enable_probestack", "false"),
         // It would look at each function again after every step of Cranelift: a third of the time. Below, once for what it gets.
         ("enable_verifier", "false"),
+        // Functions start at multiples of 64, a line of the cache for code. Otherwise every edit moves the loops behind it to other places within
+        // their lines, and one and the same loop takes up to 15 % more or less time: notes/measuring.md.
+        ("log2_min_function_alignment", "6"),
     ] {
         flags.set(name, value)?;
     }

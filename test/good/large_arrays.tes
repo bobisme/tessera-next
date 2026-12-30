@@ -1,0 +1,24 @@
+# More than 1,024 items that are references: the runtime frees them and what they hold in another function (free_large in memory.rs).
+# No more items than needed, since the evaluator runs this too.
+type Row ← ⟨name: String, marks: Array I64, more: Option Row⟩
+type Chain ← End | Link(I64, Chain)
+
+row(n: I64) → Row ← ⟨name: f"r{n}", marks: [n, n + 1], more: if remainder(n, 8) = 0 then Some(⟨name: "m", marks: [n], more: None⟩) else None⟩
+
+# Row n × 700 of the old array: far apart in memory, so what waits is fetched ahead.
+apart(rows: Array Row) → Array Row ← map(0..<length(rows), n ↦ rows[remainder(n × 700, length(rows))])
+
+test "rows far apart, and the old array goes first"
+  rows ← apart(map(0..<1501, row))
+  assert rows[1].name = "r700"
+  few ← [rows[3], rows[5]]
+  assert length(rows) = 1501
+  # These are still held when the others are freed.
+  assert map(few, r ↦ sum(r.marks)) = [1199, 997]
+
+test "large arrays and lists in a large array"
+  all ← map(0..<1030, n ↦ (if n = 2 then map(0..<1030, i ↦ f"{i}") else [f"{n}"], Chain.Link(n, Chain.Link(1, Chain.End))))
+  assert length(all[2].0) = 1030
+  assert all[2].0[1029] = "1029"
+
+main(input: String) → String ← f"{length(apart(map(0..<(9001 + length(input)), row)))}"

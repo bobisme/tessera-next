@@ -21,6 +21,8 @@
 #   ./check made write           writes down what they make now
 #   ./check made FILE [--json] [--rows N] [-- WORDS] < INPUT    what does this program make, where, and what could be saved?
 #                                See test/made.ml and notes/allocations.md
+#   ./check cycles A B [PROGRAM...]    do programs need fewer cycles from compiler B than from A, and how sure is that? A, B: commits or folders.
+#                                Ten layouts of each program; some minutes. Also size and build work. See notes/measuring.md
 #   ./check calls [--list] FILES how many conditions at calls can `tessera check` prove? For notes/hints.md
 #   ./check dropped FILES        where do these programs drop a new state and use the old one? For notes/hints.md
 #   ./check proven SEED COUNT    is it true what check says about calls whose requires it can prove? 10,000 programs take a minute.
@@ -67,7 +69,9 @@ if [ -z "$TESSERA_LIMITED" ]; then
     for one in $locks; do exec 9> "$one.lock"; flock -n 9 && { got=1; break; }; done
     [ -n "$got" ] || { echo "check: waits for another ./check planted" >&2; flock 9; }
   fi
-  [ -n "$1" ] && exec $scope -p RuntimeMaxSec=1800 "$PWD/check" "$@"
+  most=1800
+  [ "$1" = cycles ] && most=7200 # it waits for quiet moments
+  [ -n "$1" ] && exec $scope -p RuntimeMaxSec=$most "$PWD/check" "$@"
   trap 'systemctl --user stop $unit.scope; exit 143' INT TERM HUP
   $scope -p RuntimeMaxSec=60 "$PWD/check" &
   wait $!
@@ -121,6 +125,7 @@ case "$1" in
   checker) compiler; limit 120; cd test && exec ../_build/default/test/compare_checked.exe "$2" "$3" "$here" ;;
   loops) compiler; exec python3 test/state_loops.py "$2" "$3" ;;
   growth) compiler; limit 60; exec python3 test/growth.py ;;
+  cycles) shift; exec opam exec -- python3 test/cycles.py "$@" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,32s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,35s/^# \{0,1\}//p' check; exit 2 ;;
 esac

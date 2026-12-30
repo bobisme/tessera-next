@@ -1,0 +1,47 @@
+# For ./check cycles: makes values that lie in memory in different ways, and drops them. The input says which.
+type Row ← ⟨name: String, place: String, count: I64⟩
+type Chain ← End | Link(I64, Chain)
+type Tree ← Leaf | Fork(Tree, I64, Tree)
+type Wide ← ⟨a: String, b: String, c: String, d: String, e: String, f: String, g: String, h: String, i: String, j: String⟩
+
+size ← 400000
+
+row(n: I64) → Row ← ⟨name: f"r{n}", place: f"p{n}", count: n⟩
+rows(n: I64) → Array Row ← map(0..<n, row)
+wide(n: I64) → Wide ← ⟨a: f"{n}", b: "b", c: f"c{n}", d: "d", e: "e", f: f"f{n}", g: "g", h: "h", i: "i", j: "j"⟩
+
+chain(n: I64, end: Chain) → Chain ← if n = 0 then end else chain(n - 1, Chain.Link(n, end))
+firstOf(c: Chain) → I64 ← match c
+  End → 0
+  Link(n, _) → n
+
+tree(depth: I64, n: I64) → Tree ← if depth = 0 then Tree.Leaf else Tree.Fork(tree(depth - 1, 2 × n), n, tree(depth - 1, 2 × n + 1))
+rootOf(t: Tree) → I64 ← match t
+  Leaf → 0
+  Fork(_, n, _) → n
+
+# The items far apart in memory: item n of the new array is item n × 7919 of the old one.
+scattered(xs: Array Row) → Array Row ← map(0..<length(xs), n ↦ xs[remainder(n × 7919, length(xs))])
+
+# The groups are what holds the rows last.
+grouped(n: I64) → Array (Array Row) ←
+  all ← rows(n)
+  map(0..<200, g ↦ map(0..<(n // 200), i ↦ all[i × 200 + g]))
+
+again(n: I64, all: I64, one: (I64) → I64) → I64 ← if n = 0 then all else again(n - 1, all + one(n), one)
+
+main(input: String) → String ←
+  f"{work(input)}"
+
+work(input: String) → I64 ← match input
+  "rows in order" → again(4, 0, n ↦ length(rows(size + n)))
+  "rows scattered" → again(2, 0, n ↦ length(scattered(rows(size + n))))
+  "rows in groups" → again(2, 0, n ↦ length(grouped(size + n)))
+  "texts" → again(4, 0, n ↦ length(map(0..<(size × 2 + n), i ↦ f"t{i}")))
+  "wide rows" → again(4, 0, n ↦ length(map(0..<(size // 2 + n), wide)))
+  "short arrays" → again(4, 0, n ↦ length(map(0..<(size + n), i ↦ [f"a{i}", f"b{i}"])))
+  "large arrays" → again(200, 0, n ↦ length(map(0..<100, i ↦ Array.repeat(10000 + n, i))))
+  "small values" → again(3000000, 0, n ↦ length([row(n), row(n + 1)]))
+  "long list" → again(8, 0, n ↦ firstOf(chain(size × 3 + n, Chain.End)))
+  "deep tree" → again(4, 0, n ↦ rootOf(tree(20, n)))
+  _ → 0

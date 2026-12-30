@@ -56,7 +56,27 @@ src/memory.ml
 == the items of an array are never freed
 backend/runtime/src/memory.rs
 --                 ARRAY => down(*object.add(2)),
+--                 ITEMS if layout & 4 != 0 => {
+--                     if *object.add(1) as usize > MANY { return free_large(object) }
 ++                 ARRAY => {}
+++                 ITEMS if layout & 4 != 0 => {
+++                     if *object.add(1) as usize > MANY { return free_large(object) }
+
+== the items of an array in a large array are never freed
+backend/runtime/src/memory.rs
+--                 ARRAY => down(*object.add(2)),
+--                 ITEMS if layout & 4 != 0 => {
+--                     for i in 0..*object.add(1) as usize {
+--                         down(*object.add(2 + i))
+++                 ARRAY => {}
+++                 ITEMS if layout & 4 != 0 => {
+++                     for i in 0..*object.add(1) as usize {
+++                         down(*object.add(2 + i))
+
+== of a large array the items stay
+backend/runtime/src/memory.rs
+--                     if *object.add(1) as usize > MANY { return free_large(object) }
+++                     if *object.add(1) as usize > MANY { return tes_release(object) }
 
 == freed memory goes into the wrong list
 backend/runtime/src/memory.rs

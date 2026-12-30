@@ -22,7 +22,8 @@ made=$target/runtime/tessera-runtime.o
 mkdir -p "$target/runtime" "$target/release" || exit 1
 # cargo knows nothing of this file, so it would not make it again.
 [ -s "$made" ] || touch runtime/src/lib.rs
-cargo rustc --profile runtime --quiet --target-dir "$target" -p tessera-runtime $features -- --emit="link,obj=$made" || exit 1
+# Its functions start at multiples of 64 too, as in object/src/main.rs.
+cargo rustc --profile runtime --quiet --target-dir "$target" -p tessera-runtime $features -- --emit="link,obj=$made" -C llvm-args=-align-all-functions=6 || exit 1
 
 new=$target/runtime/new.$$
 mkdir -p "$new" || exit 1

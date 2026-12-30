@@ -1,0 +1,16 @@
+# From bench/arrays.tes: mixed, countLoop and smoothLoop, ten times.
+range(low: I64, high: I64) → Array I64 ← [..low..<high]
+mixed(n: I64, m: I64) → Array I64 ← map(range(0, n), i ↦ remainder(i × 7919 + i // 7, m))
+
+countLoop(xs: Array I64, i: I64, counts: Array I64) → Array I64 ←
+  if i = length(xs) then counts else countLoop(xs, i + 1, must(set(counts, xs[i], counts[xs[i]] + 1)))
+
+smoothLoop(xs: Array I64, i: I64, out: Array I64) → Array I64 ←
+  if i = length(xs) then out
+  else smoothLoop(xs, i + 1, [..out, (if i > 0 then xs[i - 1] else 0) + (if i + 1 < length(xs) then xs[i + 1] else 0) - 2 × xs[i]])
+
+again(n: I64, all: I64) → I64 ← if n = 0 then all else
+  xs ← mixed(2000000 + n, 1000)
+  again(n - 1, all + sum(take(countLoop(xs, 0, Array.repeat(1000, 0)), 10)) + sum(smoothLoop(xs, 0, [])))
+
+main(input: String) → String ← f"{again(10 + length(input), 0)}"
