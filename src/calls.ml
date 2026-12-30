@@ -218,6 +218,30 @@ let from_number env pos (typ : typ) name =
           | _ -> None))
   | _ -> None
 
+(* Score.make(⟨points, most⟩): the record, which goes to Score.make field by field. Only a record written out can stand here, since every other Score keeps its rule already. *)
+let is_maker env (f : signature) = match look f.result with Con ("Result", [ ty; _ ]) -> (match look ty with Con (key, _) -> f.id = maker_id key && (Hashtbl.find env.world.table key).makes | _ -> false) | _ -> false
+
+let make_record env want pos typ (f : signature) arguments =
+  Not_in_tessera.form "requires below a type";
+  match arguments with
+  | [ `Open ({ e = Record _; _ } as record : expr) ] ->
+      let vars = instantiate f.tparams in
+      let result = substitute vars f.result in
+      let ty = match look result with Con (_, ty :: _) -> ty | _ -> assert false in
+      expect pos want result;
+      let rec inside (e : T.expr) =
+        match e.e with
+        | T.Let (pattern, bound, body) -> let body = inside body in { e with e = T.Let (pattern, bound, body); ty = body.ty }
+        | T.Product parts | T.Call (_, parts) ->
+            let make = { T.e = T.Global (f.id, List.map snd vars); ty = Fun (List.map (fun (part : T.expr) -> part.ty) parts, result); pos } in
+            { T.e = T.Call (make, parts); ty = result; pos }
+        | _ -> assert false
+      in
+      inside (expr env ty record)
+  | _ ->
+      let fields = match look f.result with Con (_, ty :: _) -> (match look ty with Con (key, _) -> (match (Hashtbl.find env.world.table key).shape with Types.Record all -> String.concat ", " (List.map (fun (name, _) -> field_text name) all) | _ -> "") | _ -> "") | _ -> "" in
+      error pos "%s.make takes the record written out: %s.make(⟨%s⟩)" typ typ fields
+
 (* As a value: map(texts, Ticket.fromJson) *)
 let member_value env want pos typ name =
   match from_number env pos typ name with
@@ -234,6 +258,9 @@ let member_value env want pos typ name =
   | None -> (
       let f = member env pos (named_type pos typ name) name in
       match f.id with
+      | _ when is_maker env f ->
+          let own = named_type pos typ name in
+          error pos "%s.make takes a record written out, so it stands in a lambda, as in x ↦ %s.make(⟨…⟩)" own own
       | "F64.pi" ->
           expect pos want f.result;
           { T.e = T.Call ({ T.e = T.Global (f.id, []); ty = Fun ([], f.result); pos }, []); ty = f.result; pos }
@@ -254,6 +281,7 @@ let member_call env want pos typ name arguments =
   | None ->
       let f = member env pos (named_type pos typ name) name in
       if f.id = "F64.pi" then error pos "F64.pi is a number, not a function; write it without ()";
+      if is_maker env f then make_record env want pos (named_type pos typ name) f arguments else
       apply env want pos f arguments
 
 (* ---- which function is meant ---- *)
@@ -420,6 +448,7 @@ let unknown_function env pos name first =
       error pos "there is no function %s; for the module write 'use std.%s' at the top" name name
   | [] when name = "return" -> error pos "%s" Parser.no_return
   | [] when name = "log" -> no_log pos
+  | [] when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
   | [] when Hashtbl.mem Parser.ok_ifs pos -> error pos "there is no function okIf; on a line of its own write %s" (Hashtbl.find Parser.ok_ifs pos)
   | [] -> error pos "there is no function %s%s" name (instead (elsewhere env.world "value" name))
   | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)

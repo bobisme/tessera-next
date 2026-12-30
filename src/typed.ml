@@ -138,15 +138,29 @@ let of_case = "part "
 (* The places where this local stands. *)
 let rec places_of own e = (match e.e with Local name when name = own -> [ e.pos ] | _ -> []) @ List.concat_map (places_of own) (children e)
 
-(* What a built program has of it: the values alone, without the `Keeps` around them. So it is the same program with and without lengths and limits. *)
-let rec built e =
+(* It only compares what is there: it cannot stop, and calls no function of the program. F64 stops too: 1.0 ÷ 0.0, 1e200 × 1e200. *)
+let rec is_quiet e =
+  let all = List.for_all is_quiet in
+  match e.e with
+  | Call ({ e = Global (("Array.length" | "Array.isEmpty" | "String.length" | "String.isEmpty" | "Option.isSome" | "Option.isNone"), _); _ }, parts) -> all parts
+  | Compare ((Lt | Le | Gt | Ge), a, _) when not (List.mem (look a.ty) [ i64; f64; rune; string ]) -> false
+  | Negative _ -> look e.ty = f64 && all (children e)
+  | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Part _ | If _ | Let _ | Is _ | Compare _ | ToFloat _ | Case _ -> all (children e)
+  | _ -> false
+
+(* What a built program has of it: the values alone, without the `Keeps` around them. So it is the same program with and without lengths and limits.
+   `rule`: what has to be called in place of a plain record of this type, see `built_program`. *)
+let rec built ?(rule = fun _ -> None) e =
+  let built = built ~rule in
   let all = List.map built in
   let desc = match e.e with
     | (Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _) as same -> same
     | Join parts -> Join (all parts)
     | Show a -> Show (built a)
     | Case (tag, parts) -> Case (tag, all parts)
-    | Product parts -> Product (all parts)
+    | Product parts -> ( match rule e.ty with
+        | Some (id, types) -> Call ({ e with e = Global (id, types); ty = Fun (List.map (fun part -> part.ty) parts, e.ty) }, all parts)
+        | None -> Product (all parts))
     | Part (a, i) -> Part (built a, i)
     | Array items -> Array (List.map (function One a -> One (built a) | Spread a -> Spread (built a)) items)
     | Index (a, b) -> Index (built a, built b)
@@ -244,9 +258,41 @@ type program = {
   file : string; (* the one that the compiler was given, as in the positions *)
 }
 
-(* The same as a built program has it: see `built`. *)
+(* The same as a built program has it: see `built`. A plain record outside of its type was proven to keep the rule. But where the rule calls a function, or can stop, the proof
+   takes for true what is only true behind a call that has come back: place(names, now) < length(names) says that there is a name. So the rule is asked there all the same.
+   And what stops in the evaluator stops here. *)
 let built_program program =
-  let functions = Hashtbl.fold (fun _ f all -> match f.body with Some (Here body) when has_kept body -> { f with body = Some (Here (built body)) } :: all | _ -> all) program.functions [] in
+  let asked = Hashtbl.create 8 in
+  let rule ty = match look ty with
+    | Con (key, types) when is_ruled program.types key ->
+        if not (Hashtbl.mem asked key) then Hashtbl.replace asked key (not (List.for_all (fun c -> is_quiet c.test) (requires_when_built (Hashtbl.find program.functions (rule_id key)))));
+        if Hashtbl.find asked key then Some (rule_id key, types) else None
+    | _ -> None
+  in
+  let any = Hashtbl.fold (fun _ d found -> found || d.ruled) program.types false in
+  let rec has_kept rule e = (match e.e with Keeps _ -> true | Product _ -> any && rule e.ty <> None | _ -> false) || List.exists (has_kept rule) (children e) in
+  let of_function _ f all =
+    (* The rule of a type and its `make` ask before they make the record. One of another type they make like anybody else. *)
+    let own = if any then Option.map fst (made_for program.types f.id) else None in
+    let rule = if own = None then rule else fun ty -> match look ty with Con (key, _) when own = Some key -> None | _ -> rule ty in
+    let has_kept = has_kept rule in
+    let in_body = match f.body with Some (Here body) -> has_kept body | _ -> false in
+    let promises_nothing = f.requires = [] && f.validates = [] && f.ensures = [] in
+    if not (in_body || ((not promises_nothing) && List.exists has_kept (conditions f))) then all
+    else
+      let built = built ~rule in
+      let one (c : condition) = { c with test = built c.test } in
+      {
+        f with
+        body = (match f.body with Some (Here body) -> Some (Here (built body)) | other -> other);
+        requires = List.map one f.requires;
+        validates = List.map (fun (test, bad) -> (built test, built bad)) f.validates;
+        ensures = List.map (fun promise -> { promise with holds = one promise.holds }) f.ensures;
+      }
+      :: all
+  in
+  let functions = Hashtbl.fold of_function program.functions [] in
+  let has_kept = has_kept rule and built = built ~rule in
   let constants = Hashtbl.fold (fun name value all -> if has_kept value then (name, built value) :: all else all) program.constants [] in
   let statement = function Assert (test, pos) -> Assert (built test, pos) | Bind (pattern, value) -> Bind (pattern, built value) in
   let test = function

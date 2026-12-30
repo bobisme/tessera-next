@@ -1,4 +1,4 @@
-use self.base (Pair, step)
+use self.base (Pair, isCode, step)
 
 pub type Kind ← Small | Large(Pair I64)
 
@@ -8,6 +8,8 @@ pub lowest: I64 ← abs(0 - 1)
 pub above(n: I64) → I64
   requires lowest ≤ n
   ← n
+pub type Code ← ⟨n: I64⟩
+  requires isCode(n)
 pub type Mark ← ⟨n: I64⟩
   f"{m}" ← f"mark {m.n}"
   (a: Mark) < (b: Mark) ← a.n < b.n

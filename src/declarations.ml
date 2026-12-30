@@ -196,12 +196,12 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
   in
   List.iter
     (function
-      | RecordType { name; params; fields = written; defaults; opaque; pub; pos; _ } ->
+      | RecordType { name; params; fields = written; rules; defaults; opaque; pub; pos; _ } ->
           let one (field, typ) = once ("field of " ^ name) field pos; let ty, sized = resolve typ in ((field, known params pos ty), sized) in
           let fields, limits = List.split (List.map one written) in
           List.iter (fun (_, ty) -> is_open (pub && not opaque) pos name ty) fields;
           let { length; _ } = Hashtbl.find world.table (key name) in
-          Hashtbl.replace world.table (key name) { (declared params (Types.Record fields)) with defaults = List.map fst defaults; opaque; length; sizes = sizes [ limits ] };
+          Hashtbl.replace world.table (key name) { (declared params (Types.Record fields)) with defaults = List.map fst defaults; opaque; length; sizes = sizes [ limits ]; ruled = rules <> [] };
           let default (field, (value : expr)) =
             Hashtbl.replace world.sources (default_name (key name) field) (Some (List.assoc field written), value, value.pos, world)
           in
@@ -278,6 +278,24 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       | CaseType { name; _ } -> Rules.settle world.table (key name) None
       | _ -> ())
     definitions;
+  (* Score.make, if there is something that a value can break. *)
+  let add_maker = function
+    | RecordType { name; pub; _ } ->
+        let key = key name in
+        let d = Hashtbl.find world.table key and id = maker_id (key) in
+        let is_there = Hashtbl.mem world.below id in
+        if d.ruled && is_there then (
+          let is_it = function Function f -> f.name = name ^ ".make" | _ -> false in
+          let at = match List.find_opt is_it definitions with Some (Function { pos; _ }) -> pos | _ -> assert false in
+          error at "make is there already, since %s has a rule: %s.make(⟨…⟩) gives one or an Err; take another name" name name);
+        if (d.ruled || d.sizes <> []) && not is_there then (
+          let fields = match d.shape with Types.Record fields -> List.map snd fields | _ -> [] in
+          Hashtbl.replace world.table key { d with makes = true };
+          let result = result (Con (key, List.map (fun name -> Var name) d.params)) Rules.broken in
+          Hashtbl.replace world.below id ({ id; tparams = d.params; ptypes = fields; result; where = []; sizes = None }, pub))
+    | _ -> ()
+  in
+  List.iter add_maker definitions;
   List.iter (function RecordType { name; length = Some _; pos; _ } -> Rules.has_end world.table (key name) pos | _ -> ()) definitions;
   (* What a case holds is compared too, so it needs an order. *)
   List.iter

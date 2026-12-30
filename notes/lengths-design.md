@@ -352,3 +352,25 @@ be in its key, also what is known there.
   A second look found the same crash for `[n + 1]`, and circles that found no values; since then the order is worked out once for all (`Drawn.in_order`), and 1,300 random properties of the reviewer's
   generator run without a crash, natively as in the evaluator.
 - Of the 68 programs of `test/written/`, 43 are refused instead of 65, as was estimated. 31 of these wait for a form that is not built, 12 only for a proof.
+
+## 18. The rule of a record type: `requires` below it (bn-1zy)
+
+- **It is a function.** For `type Score ← ⟨points: I64, most: I64⟩` with `requires 0 ≤ points ≤ most` below it, `Definitions.define_rule` makes `Score.(rule)`, which no program can write: it takes the fields, requires
+  the lengths, the limits and the rule, and gives the record. So whatever looks at the `requires` of a function (the checker, hints, a stop with its values, `compare`) looks at this without knowing of rules.
+- **Below the type** a plain record is a call of that function: proven, or checked when it runs. **Elsewhere** `Proven.made_here` refuses it if the rule is not proven. If all fields are written
+  out there, the evaluator works the rule out, with at most 200,000 steps (`Fitting.works_out`), so `⟨month: 2, day: 28⟩` works with a rule that calls `daysIn`.
+- **`Score.make`** is the second function that is made. It asks for the limits first, then the lines of the rule in their order, and gives the first one that is broken. It takes only a record that is written out, since every
+  other `Score` keeps its rule already. A type with a length or a limit and no rule has it too, unless there is a `make` of one's own; with a rule that is refused. JSON calls it, so a broken rule is an `Err` there.
+- **What is proven is asked all the same**, if the rule calls a function or can stop (`Typed.is_quiet`, `Typed.built_program`). Behind `place(names, now) < length(names)` stands the promise of `place`, `0 ≤ i < length(names)`,
+  and that is true only if the call has come back: for an empty array it stops, and without the call `⟨names, now⟩` would be a value whose names are not empty, though they are. That counts for a record in a condition and in the rule of another type as well. A rule that only compares costs nothing.
+  So a rule with `sum(parts)` goes through the list for each new value also where it is proven, even if the change is about another field. No program here does that often enough to matter.
+- **The rule cannot make a value of its own type.** Everything proven of a `Score` says that the rule is true, so a rule that hands on a `Score` would prove itself. Through a function or a constant it can: then it
+  asks itself without end, and the program stops ("calls are nested too deeply"). A value of another type in a rule is proven as anywhere else.
+- **The order** of dates, texts, tuples, cases and records is one: behind the `else` of `from ≤ until` stands `until < from`. Not if somebody has written a `<` below one of these types, which could say anything (`Proven.is_ordered`).
+  In a function for any `a`, `x ≤ y` in a `requires` is about the type that the call hands over (`Proven.real_type`), so behind an `if` it is proven for whole numbers, F64 and dates alike.
+- **Random values** are drawn from small numbers, and one that breaks a line of the rule becomes what that line compares it with: `points ≤ most`, `total = sum(parts)`. 40 tries, then the test says that no value was
+  found and that the fields can be drawn instead. For `isName(text)` nobody finds one. The evaluator does the same to change a value or to make one smaller (`Fitting.keeping_own_rule`).
+- **Not built:** `Date.make`, since a type of the library has no rule yet; and that `check` names the rules that go through a whole list. It does not do that for a `requires` either.
+  A rule that stops itself (`items[0] > 0`, a sum that does not fit) stops `make` and JSON as well, and there is no `Err`; the guide says so. Random numbers are not mended for a type with
+  parameters, so for `type Sum a` with `count = length(items)` none is found. Five types inside each other, each with a rule about the next one, are "too much to work out".
+- Of the 68 programs of `test/written/`, 36 are refused instead of 39.

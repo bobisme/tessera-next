@@ -95,7 +95,7 @@ let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(tab
     let given = if List.exists (fun (_, ty) -> holds ty) f.params then given ~library ~holds f else [] in
     { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f); given } :: found
   in
-  let has_rules = Hashtbl.fold (fun _ (d : declared) found -> found || d.sizes <> []) table false in
+  let has_rules = Rules.any_rules table in
   let rec makes (e : T.expr) = (match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | Keeps _ -> true | _ -> false) || List.exists makes (T.children e) in
   let ruled () =
     let of_function id (f : T.func) found = if List.exists makes (T.conditions f @ Option.to_list (T.the_body f)) then id :: found else found in
@@ -263,7 +263,7 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
       | None -> ()
       | Some (who, pos) ->
           let what = match who with None -> "this" | Some other -> short pos other in
-          let who_has_none = if is_json (snd (split_name (snd (split_file id)))) then "toJson, which is called wherever JSON is made," else "what stands below a type without a name, such as its look in a text," in
+          let who_has_none = if is_rule id then "the rule of a type" else if is_json (snd (split_name (snd (split_file id)))) then "toJson, which is called wherever JSON is made," else "what stands below a type without a name, such as its look in a text," in
           mistake pos "%s calls a function that the value holds. It may have effects, but %s has none; call it earlier and keep in a field what it gives, or write a function with a name" what who_has_none)
     own;
   (* Here, too, what it really does: a `uses` that is missing or too much there is no reason for another message, or for none, here. *)
@@ -272,7 +272,7 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
     | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short pos id) (list (real_of id)) why
     | None -> ()
   in
-  List.iter (fun (_, (f, _, _)) -> List.iter (nowhere "a condition in a signature has no effects") f.conditions) own;
+  List.iter (fun (id, (f, _, _)) -> List.iter (nowhere (if is_rule id then "the rule of a type has no effects" else "a condition in a signature has no effects")) f.conditions) own;
   let constant (name, value) =
     nowhere (if is_default name then "a default is a fixed value; give this field its value where the record is made" else "a constant is only a value; write a function") value
   in

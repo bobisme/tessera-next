@@ -35,11 +35,11 @@
     2000  items in String.wordsFrom
     2000  text in String.linesFrom
     1979  Sighting in parseLine
-    1979  array in main, function in line 900
+    1979  array in main, function in line 905
     1979  function in Array.foldFrom, joined
     1929  Array_exchange in Dict.change
      300  text in String.filled
-     250  items in main, function in line 900
+     250  items in main, function in line 905
      150  array in String.filled
      150  text in birdRow
      126  items in String.filled

@@ -12,8 +12,8 @@ src/records.ml
 
 == nobody looks at a default that is not used
 src/definitions.ml
---       Records.define_defaults env functions (Hashtbl.find names.types name);
-++       if false then Records.define_defaults env functions (Hashtbl.find names.types name);
+--       Records.define_defaults env functions key;
+++       if false then Records.define_defaults env functions key;
 
 == a default takes a constant for the field with its name
 src/calls.ml

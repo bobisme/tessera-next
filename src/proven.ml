@@ -44,6 +44,7 @@ type looking = {
   looked : string -> unit; (* gets the path of each file whose signatures or constants count for the answer; bodies in other files never do *)
   has_function : ty -> bool; (* is there a function in such a value? *)
   table : table;
+  stands_for : (int, ty) Hashtbl.t; (* the type that the term of a type is, for a type parameter in a call: see `real_type` *)
   has_rules : bool; (* is there a type with lengths or limits at all? Most programs have none *)
   rules : (int, term list Lazy.t) Hashtbl.t; (* for a term of such a type: what its rule says about this value *)
   quiet : (int, unit) Hashtbl.t; (* the terms of functions, and of what has some in it, that surely do nothing outside of the program: see `same` *)
@@ -293,14 +294,46 @@ let has_two ty = match look ty with Con (("Option" | "Result"), _) -> true | _ -
 let is_whole ty = match look ty with Con (("I64" | "Rune"), _) -> true | _ -> false
 let is_float ty = look ty = f64
 
+(* The order of this type is that of its parts, and nobody has written a < for one of them, which could be anything. *)
+let is_ordered (table : Types.table) ty =
+  let seen = Hashtbl.create 8 in
+  let rec go ty =
+    match look ty with
+    | Tuple parts -> List.for_all go parts
+    | Con (("I64" | "F64" | "Rune" | "Bool" | "String"), []) -> true
+    | Con (("Array" | "Option"), [ item ]) -> go item
+    | Con (key, []) when Hashtbl.mem seen key -> true
+    | Con (key, []) -> (
+        Hashtbl.replace seen key ();
+        match Hashtbl.find_opt table key with
+        | Some { own; shape = Record _; _ } -> not (List.mem_assoc "<" own) (* only a Date: a record of a program has no order but its own *)
+        | Some { own; shape = Cases cases; _ } -> (not (List.mem_assoc "<" own)) && List.for_all (fun (_, parts) -> List.for_all go parts) cases
+        | _ -> false)
+    | _ -> false
+  in
+  go ty
+
 (* The parameters of the function itself stand for themselves. *)
 let local t env name = match Names.find_opt name env with Some found -> found | None -> own t name
 
 (* What a type parameter of a function that is called stands for, among the names of its signature. No name of a program has a space. *)
 let type_named name = "type " ^ name
 
+(* This type with what its parameters are here: x ≤ y in a function for any `a` is a comparison of whole numbers, if the call hands it some. *)
+let rec real_type t env ty =
+  match look ty with
+  | Con (_, []) as same -> same
+  | Con (name, parts) -> Con (name, List.map (real_type t env) parts)
+  | Tuple parts -> Tuple (List.map (real_type t env) parts)
+  | Var name as same -> ( match Names.find_opt (type_named name) env with Some found -> Option.value ~default:same (Hashtbl.find_opt t.stands_for found.id) | None -> same)
+  | other -> other
+
 let rec type_term t env ty =
-  let one name parts = intern t ~types:(List.map (type_term t env) parts) (type_named name) [] Type in
+  let one name parts =
+    let found = intern t ~types:(List.map (type_term t env) parts) (type_named name) [] Type in
+    if not (Hashtbl.mem t.stands_for found.id) then Hashtbl.replace t.stands_for found.id (real_type t env ty);
+    found
+  in
   match look ty with
   | Con (name, parts) -> one name parts
   | Tuple parts -> one "," parts
@@ -414,6 +447,17 @@ and has_type t value ty =
     | Op (name, _) when name = "tuple" || String.starts_with ~prefix:"case " name -> ()
     | _ -> Hashtbl.replace t.rules value.id (lazy (rule_of t value ty))
 
+(* What stands behind `requires` below this type, about a value with these parts. *)
+and own_rule t ty (part : int -> term) =
+  match look ty with
+  | Con (key, types) when is_ruled t.table key ->
+      let f = t.find (rule_id key) in
+      t.looked f.at.file;
+      let env = of_types f (List.map (type_term t Names.empty) types) in
+      let env, _ = List.fold_left (fun (env, i) (pattern, _) -> (bind t env pattern (part i), i + 1)) (env, 0) f.params in
+      List.filter_map (fun (c : condition) -> if c.limit = None then Some (c, term t env c.test) else None) f.requires
+  | _ -> []
+
 (* A case says something only if the value is this one. *)
 and rule_of t value ty =
   let left = t.steps in
@@ -433,7 +477,7 @@ and rule_of t value ty =
     match look ty with
     | Con (key, _) -> (
         match Hashtbl.find t.table key with
-        | { shape = Record _; _ } -> one 0 (no t) (part t value)
+        | { shape = Record _; _ } -> one 0 (no t) (part t value) @ List.map snd (own_rule t ty (part t value))
         | { shape = Cases cases; _ } -> List.concat (List.mapi (fun tag _ -> one tag (not_ t (tagged t ~two:false tag value)) (fun i -> payload t tag i value)) cases)
         | _ -> [])
     | _ -> []
@@ -503,7 +547,9 @@ and settled t env (c : code) found =
 
 (* What an operation gives for these parts. *)
 and does t env op takes ty parts =
+  (* `env` knows the names of `takes`, and not those of the caller that stand in the real types. *)
   let same = same t env op takes ty parts in
+  let takes, ty = match op with Compare _ | Arithmetic _ | Negative | Whole _ -> (List.map (real_type t env) takes, real_type t env ty) | _ -> (takes, ty) in
   let one () = match parts with [ a ] -> a | _ -> invalid_arg "Proven.does: one part" in
   let two () = match parts with [ a; b ] -> (a, b) | _ -> invalid_arg "Proven.does: two parts" in
   match op with
@@ -557,6 +603,8 @@ and does t env op takes ty parts =
   | ToFloat -> ( match one () with { node = Number n; _ } -> real t (float_of_int n) | a -> raw t "float" [ a ])
   | Join -> same "join" parts
   | Show -> same "show" parts
+  (* It gives the record itself. *)
+  | Call (id, _) when is_rule id -> raw t ~types:[ type_term t env ty ] "tuple" parts
   | Call (id, _) -> called t ~same id ~whole:(is_whole ty) parts
 
 (* The value behind a branch. *)
@@ -588,10 +636,10 @@ and tested t env (c : code) =
       (and_ t a b, names)
   | _ -> (value_of t env c, env)
 
-(* `same`: for what only says something if it stands somewhere else as well. *)
+(* `same`: for what only says something if it stands somewhere else as well. An order that the program does not say itself is one like that of F64: dates, texts, tuples. *)
 and compared t ~same op ty a b =
   let whole = is_whole ty in
-  let order whole_numbers floats others = if whole then raw t whole_numbers else if is_float ty then raw t floats else same others in
+  let order whole_numbers floats others = if whole then raw t whole_numbers else if is_float ty || is_ordered t.table ty then raw t floats else same others in
   let less = order "<" "f<" "any <" and at_most = order "≤" "f≤" "any ≤" in
   match (op : Syntax.compare) with
   | Eq -> (
@@ -1223,7 +1271,7 @@ and always t term =
   | Op ("float", [ a ]) -> [ unless [ lt a zero ] (raw t "f≤" [ real t 0.0; term ]); unless [ lt a (number t 1) ] (raw t "f<" [ real t 0.0; term ]) ]
   | Op ("call F64.abs", [ a ]) -> all [ raw t "f≤" [ real t 0.0; term ]; raw t "f≤" [ a; term ] ]
   | Op ("any ×", [ a; b ]) when a.id = b.id -> all [ raw t "f≤" [ real t 0.0; term ] ]
-  (* Of two F64 that are not below zero; of a type with a × of its own nobody asks this with f≤. What gets too large stops, and a division by zero too. *)
+  (* Of two F64 that are not below zero; of a type with a × of its own it says that 0.0 is below a record, and no record is ever compared with that. What gets too large stops, and a division by zero too. *)
   | Op (("any +" | "any ×" | "any ÷"), [ a; b ]) -> let below x = raw t "f<" [ x; real t 0.0 ] in [ unless [ below a; below b ] (raw t "f≤" [ real t 0.0; term ]) ]
   | Op ("call Array.count", [ xs; _ ]) -> all [ le zero term; le term (length t xs) ]
   | _ -> []
@@ -1880,14 +1928,38 @@ let taken_for t ~newest ~sums facts around (term : term) =
   in
   { term = number; around = List.length around; within = List.length (List.filter (fun before -> before <= id) around); exactly; shows }
 
+(* This value as a program writes it, if it is written out there. *)
+let rec literal table ~at ty (term : term) : expr option =
+  let make e = Some { e; ty; pos = at } in
+  let all types parts = if List.compare_lengths types parts <> 0 then None else let found = List.map2 (literal table ~at) types parts in if List.mem None found then None else Some (List.map Option.get found) in
+  match (look ty, term.node) with
+  | Con ("I64", _), Number n -> make (Int (Int64.of_int n))
+  | Con ("I64", _), Op (name, []) when String.starts_with ~prefix:"large " name -> make (Int (Int64.of_string (String.sub name 6 (String.length name - 6))))
+  | Con ("Rune", _), Number n -> make (Rune n)
+  | Con ("F64", _), Real x -> make (Float x)
+  | Con ("Bool", _), Op ((("true" | "false") as word), []) -> make (Bool (word = "true"))
+  | Con ("String", _), Op (name, []) when String.starts_with ~prefix:"text " name -> make (Text (String.sub name 5 (String.length name - 5)))
+  | Con ("Array", [ item ]), Op ("array", items) ->
+      let one (x : term) = match x.node with Op ("one", [ x ]) -> literal table ~at item x | _ -> None in
+      let found = List.map one items in
+      if List.mem None found then None else make (Array (List.map (fun x -> One (Option.get x)) found))
+  | Tuple types, Op ("tuple", parts) -> Option.bind (all types parts) (fun parts -> make (Product parts))
+  | Con (key, types), Op (name, parts) -> (
+      match shape table key types with
+      | Types.Record fields when name = "tuple" -> Option.bind (all (List.map snd fields) parts) (fun parts -> make (Product parts))
+      | Cases cases -> List.find_mapi (fun tag (_, types) -> if is_case name tag then Option.bind (all types parts) (fun parts -> make (Case (tag, parts))) else None) cases
+      | _ -> None)
+  | _ -> None
+
 (* So many lengths and limits were asked for. Only the tests look at it. *)
 let limits_asked = ref 0
 
 (* All conditions at the calls of these functions. `on_limit`: instead, lengths and limits in types, also at the results of these functions, and it gets
-   those that are not proven. `watch`: nothing is asked, but it gets each expression of these functions. *)
-let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked ~table constants (functions : func list) =
+   those that are not proven; the rule of a type as well, where a value is made outside of the functions below it. `works_out`: does this rule hold for these values, which
+   are written out? `watch`: nothing is asked, but it gets each expression of these functions. *)
+let calls ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : (expr -> taken_for -> unit) option) ~find ~looked ~table constants (functions : func list) =
   let is_wanted (condition : condition) = (condition.limit <> None) = (on_limit <> None) in
-  let has_function = Effects.holds_function table and has_rules = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> []) table false in
+  let has_function = Effects.holds_function table and has_rules = Rules.any_rules table in
   let field ty i =
     if on_limit = None then None
     else match look ty with
@@ -1897,7 +1969,7 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
   in
   let found = ref [] in
   let through (f : func) =
-    let t = { find; constants; looked; has_function; table; has_rules; rules = Hashtbl.create 16; quiet = Hashtbl.create 8; gives = Hashtbl.create 8; lambdas = []; about_loop = (fun _ -> []); field; fields = Hashtbl.create 8; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; held = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
+    let t = { find; constants; looked; has_function; table; stands_for = Hashtbl.create 16; has_rules; rules = Hashtbl.create 16; quiet = Hashtbl.create 8; gives = Hashtbl.create 8; lambdas = []; about_loop = (fun _ -> []); field; fields = Hashtbl.create 8; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; held = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
     let steps work = t.steps <- 10 * enough; work () in
     let term env e = steps (fun () -> term t env e) and value env c = steps (fun () -> value_of t env c) in
     (* All of it or nothing: with half of it, what is known of a term would depend on which line was the first to need it. *)
@@ -1949,6 +2021,26 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
         in
         List.fold_left one facts g.requires)
     in
+    (* What stands behind `requires` below the type of a value made here. Not in the rule itself and in Score.make, which ask it before they make one. They can make one of
+       another type, though. *)
+    let is_made_for ty = match (made_for table f.id, look ty) with Some (key, _), Con (other, _) -> key = other | _ -> false in
+    let keeps_own_rule refuse facts at ty parts own =
+      incr limits_asked;
+      let key, types = match look ty with Con (key, types) -> (key, types) | _ -> assert false in
+      let written = lazy (match shape table key types with Types.Record fields -> List.map2 (fun (_, ty) part -> literal table ~at ty part) fields parts | _ -> [ None ]) in
+      let rec first facts = function
+        | [] -> ()
+        | (_, goal) :: rest when proven t facts goal = Proven -> first (assume facts goal) rest
+        | ((c : condition), goal) :: _ -> (
+            match if List.mem None (Lazy.force written) then `Unknown else works_out (rule_id key) types (List.map Option.get (Lazy.force written)) with
+            | `Holds -> ()
+            | `Breaks why -> refuse (at, why)
+            | `Unknown ->
+                let how = if proven t facts (not_ t goal) = Proven then "here that is never so" else "nothing says that this is so here" in
+                refuse (at, Printf.sprintf "%s; %s. Write %s.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard" c.words how (plain key)))
+      in
+      first facts own
+    in
     (* A value of a type with a rule, made here out of these parts. *)
     let made_here env facts (e : expr) tag (parts : code list) known_parts =
       if not (has_rules && Rules.has_rule table e.ty tag) then facts
@@ -1963,7 +2055,11 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
           if is_wanted condition then ask env facts condition goal ~at:(List.nth parts rule.part).from.pos ~callee:f.id ~value:(limited values condition) ~by_name ~is_place:false;
           assume facts goal
         in
-        List.fold_left one facts (Rules.of_type table e.ty tag)
+        let facts = List.fold_left one facts (Rules.of_type table e.ty tag) in
+        let parts = Lazy.force known_parts in
+        let own = own_rule t e.ty (List.nth parts) in
+        if own <> [] && watch = None && not (is_made_for e.ty) then Option.iter (fun refuse -> keeps_own_rule refuse facts e.pos e.ty parts own) on_limit;
+        List.fold_left (fun facts (_, goal) -> assume facts goal) facts own
     in
     let own_limits = if on_limit = None then [] else List.filter (fun (promise : promise) -> promise.holds.limit <> None) f.ensures in
     (* In a lambda or a local function: it ends with a value of its own. *)

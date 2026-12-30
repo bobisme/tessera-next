@@ -227,7 +227,14 @@ let record env want e start fields =
                     let hint = if start = Defaults then "; it has no default" else if List.mem field defaults then "; to take its default, write .. at the end" else "" in
                     error e.pos "the field %s of %s is missing%s" field (plain name) hint)
           in
-          let product = { T.e = T.Product (List.mapi part wanted); ty; pos = e.pos } in
+          let all = List.mapi part wanted in
+          (* Below its own type the rule is checked where a value is made. Everywhere else it has to be proven: Proven.made_here. *)
+          let product =
+            if env.owner = name && is_ruled env.world.table name then
+              let types = List.map (fun (value : T.expr) -> value.ty) all in
+              { T.e = T.Call ({ T.e = T.Global (rule_id name, parts); ty = Fun (types, ty); pos = e.pos }, all); ty; pos = e.pos }
+            else { T.e = T.Product all; ty; pos = e.pos }
+          in
           if start = Defaults && defaults = [] then error e.pos "no field of %s has a default; leave out the two dots at the end" (plain name);
           let bind own (value : T.expr) body = { body with T.e = T.Let ({ T.p = T.PName own; pty = value.ty }, value, body) } in
           let inner = List.fold_right (fun (_, own, value) body -> bind own value body) values product in

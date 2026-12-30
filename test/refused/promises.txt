@@ -258,11 +258,6 @@ f(n: I64) → I64 ←
   g(n)
 -- 2:16: a name for the result of a local function is not built yet
 
-== not built yet: rules of a type
-type Score ← ⟨points: I64⟩
-  requires 0 ≤ points
--- 2:3: 'requires' below a type is not built yet
-
 == requires with an error
 f(n: I64) → Result I64 String
   requires n > 0 else "low"

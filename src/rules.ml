@@ -11,6 +11,9 @@ open Syntax
 open Derived
 module T = Typed
 
+(* The error of Score.make: f"{why}" is the rule that is broken, such as 0 ≤ points ≤ most. *)
+let broken = Con ("BrokenRule", [])
+
 let length pos (xs : T.expr) = { (call "Array.length" (match look xs.ty with Con (_, parts) -> parts | _ -> []) [ xs ] i64) with pos }
 
 (* ---- how long a value is ---- *)
@@ -173,20 +176,21 @@ let parts_of table key arguments tag =
 
 let has_rule (table : Types.table) ty tag =
   match look ty with
-  | Con (key, _) -> ( match Hashtbl.find_opt table key with Some { sizes = _ :: _ as sizes; _ } -> List.exists Option.is_some (List.nth sizes tag) | _ -> false)
+  | Con (key, _) -> ( match Hashtbl.find_opt table key with Some { ruled = true; _ } -> true | Some { sizes = _ :: _ as sizes; _ } -> List.exists Option.is_some (List.nth sizes tag) | _ -> false)
   | _ -> false
 
 (* Is there one for any of its cases? *)
-let has_rules (table : Types.table) ty = match look ty with Con (key, _) -> ( match Hashtbl.find_opt table key with Some { sizes; _ } -> sizes <> [] | None -> false) | _ -> false
+let has_rules (table : Types.table) ty = match look ty with Con (key, _) -> ( match Hashtbl.find_opt table key with Some { sizes; ruled; _ } -> sizes <> [] || ruled | None -> false) | _ -> false
+let any_rules (table : Types.table) = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> [] || d.ruled) table false
 
 (* The length n of the fields themselves: the first that has just this one. A field n: I64 is n as well. *)
 let is_named n (fields : (string * ty) list) = List.find_index (fun (name, ty) -> name = n && look ty = i64) fields
 
 let just_named table (_, ty) sized = match sized with Some { size = Exactly { names = [ (n, 1L, _) ]; plus = 0L }; _ } when is_counted table ty -> Some n | _ -> None
 
-(* `tag`: 0 for a record. *)
+(* Its lengths and limits. `tag`: 0 for a record. What stands behind `requires` below the type is a function of its parts: `Types.rule_id`. *)
 let of_type ?(own = numbered) (table : Types.table) ty tag =
-  if not (has_rule table ty tag) then []
+  if (not (has_rule table ty tag)) || (match look ty with Con (key, _) -> (Hashtbl.find table key).sizes = [] | _ -> true) then []
   else
     let key, arguments = match look ty with Con (key, arguments) -> (key, arguments) | _ -> assert false in
     let fields = parts_of table key arguments tag and d = Hashtbl.find table key in
@@ -217,6 +221,15 @@ let of_type ?(own = numbered) (table : Types.table) ty tag =
       | None -> None
     in
     List.filter_map Fun.id (List.mapi (fun i (field, sized) -> one i field sized) (List.combine fields sizes))
+
+(* For a value from outside, of which nobody has proven anything. 2 × n has to fit into 64 bits, or this would stop. *)
+let asked ~own (rule : rule) =
+  let make ty e = { T.e; ty; pos = rule.holds.test.pos } in
+  let yes a b = make bool (T.If (a, b, make bool (T.Bool false))) and at_most a b = make bool (T.Compare (Syntax.Le, a, b)) in
+  let number n = make i64 (T.Int n) in
+  let most = Int64.div 0x4000_0000_0000_0000L (Int64.max 1L rule.weight) in
+  let is_small i = let n () = make i64 (T.Local (own i)) in yes (at_most (number (Int64.neg most)) (n ())) (at_most (n ()) (number most)) in
+  List.fold_right (fun i test -> yes (is_small i) test) rule.needs rule.holds.test
 
 (* ---- where a type is defined ---- *)
 

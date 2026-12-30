@@ -1,0 +1,277 @@
+== Score.make does not ask the limits
+src/definitions.ml
+--         let asked = List.map limit limits @ List.map (fun (words, (c : T.condition)) -> (words, c.test)) requires in
+++         let asked = List.map limit (List.filter (fun _ -> false) limits) @ List.map (fun (words, (c : T.condition)) -> (words, c.test)) requires in
+
+== Score.make does not ask the rule
+src/definitions.ml
+--         let asked = List.map limit limits @ List.map (fun (words, (c : T.condition)) -> (words, c.test)) requires in
+++         let asked = List.map limit limits in ignore requires;
+
+== a rule may make a value of its type
+src/definitions.ml
+--         let is_own (e : T.expr) = match (e.e, look e.ty) with T.Product _, Con (other, _) -> other = key | _ -> false in
+++         let is_own (e : T.expr) = match (e.e, look e.ty) with T.Product _, Con (other, _) -> other = key && false | _ -> false in
+
+== below the type nothing asks for the lengths and limits
+src/definitions.ml
+--          add (rule_id key) params ty (List.map (fun (rule : Rules.rule) -> rule.holds) limits @ List.map snd requires) made);
+++          add (rule_id key) params ty (ignore limits; List.map snd requires) made);
+
+== below its own type a plain record is made without a check
+src/records.ml
+--             if env.owner = name && is_ruled env.world.table name then
+++             if env.owner = name && is_ruled env.world.table name && false then
+
+== every function may write the plain record
+src/records.ml
+--             if env.owner = name && is_ruled env.world.table name then
+++             if is_ruled env.world.table name then
+
+== nothing is known of a value with a rule
+src/proven.ml
+--         | { shape = Record _; _ } -> one 0 (no t) (part t value) @ List.map snd (own_rule t ty (part t value))
+++         | { shape = Record _; _ } -> one 0 (no t) (part t value)
+
+== only the first line of a rule is asked
+src/proven.ml
+--         | (_, goal) :: rest when proven t facts goal = Proven -> first (assume facts goal) rest
+++         | (_, goal) :: rest when proven t facts goal = Proven -> if rest = [] then first facts rest
+
+== a value written out that breaks the rule is only not proven
+src/proven.ml
+--             | `Breaks why -> refuse (at, why)
+++             | `Breaks _ -> refuse (at, c.words)
+
+== a rule that stops is taken for one that holds
+src/fitting.ml
+--   | exception Stop why -> `Breaks ("the rule of this type stops for these values: " ^ why)
+++   | exception Stop _ -> `Holds
+
+== a rule without an end is taken for one that holds
+src/fitting.ml
+--   | exception (Enough | Stack_overflow | Out_of_memory) -> `Unknown
+++   | exception (Enough | Stack_overflow | Out_of_memory) -> `Holds
+
+== JSON does not ask the rule
+src/json.ml
+--     | Con (key, arguments) when is_ruled program.types key ->
+++     | Con (key, arguments) when is_ruled program.types key && false ->
+
+== random values do not keep the rule
+src/drawn.ml
+--   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest again) rules (keeping_own_rule program ty values made ~again) in
+++   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest again) rules made in
+
+== random numbers are not mended for the rule
+src/drawn.ml
+--           | Some (own, op, value, other) when List.mem_assoc own names && List.mem (look value.ty) [ i64; f64 ] -> bind own (if_ test value (near op other)) kept
+++           | Some (own, op, value, other) when false && List.mem_assoc own names && List.mem (look value.ty) [ i64; f64 ] -> bind own (if_ test value (near op other)) kept
+
+== random numbers for a rule are of any size
+src/drawn.ml
+--     | None -> if is_needed i then number (int 0) (below (int 10)) else if is_own then small_number program size part else draw program size part
+++     | None -> if is_needed i then number (int 0) (below (int 10)) else if is_own && false then small_number program size part else draw program size part
+
+== values in the evaluator do not keep the rule
+src/fitting.ml
+--         (keeping_own_rule program ty @@ match (parts_of program ty, value) with
+++         (Fun.id @@ match (parts_of program ty, value) with
+
+== a chain is one condition
+src/drawn.ml
+--       let all = conjuncts body in
+++       let all = [ body ] in
+
+== a smaller value may be the same one
+src/tried.ml
+--       let candidates = List.filter (( <> ) input) candidates in
+++       let candidates = Fun.id candidates in
+
+== compare: what the rule calls may be another function
+src/compare.ml
+-- let is_same_type a b ty = List.for_all (fun name -> declared a name = declared b name && not (is_ruled a.types name)) (types_in a ty)
+++ let is_same_type a b ty = List.for_all (fun name -> declared a name = declared b name) (types_in a ty)
+
+== compare: Score.make of nobody
+src/compare.ml
+--   let changed = List.filter (fun id -> not (is_silent id)) changed in
+++   let changed = List.filter (fun id -> true || is_silent id) changed in
+
+== compare: the rule stands among the callers
+src/compare.ml
+--   let rec above id = List.concat_map (fun one -> if one = id then [] else if is_rule one then above one else [ one ]) (Hashtbl.find_all callers id) in
+++   let rec above id = List.concat_map (fun one -> if one = id then [] else if is_rule one && false then above one else [ one ]) (Hashtbl.find_all callers id) in
+
+== a rule of its own in the list of promises
+src/tried.ml
+--   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && (not (is_rule f.id)) && (all || has_promises f) then f :: found else found) program.functions [] in
+++   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && (all || has_promises f) then f :: found else found) program.functions [] in
+
+== make of a type can be there twice
+src/declarations.ml
+--         if d.ruled && is_there then (
+++         if d.ruled && is_there && false then (
+
+== a type with limits has no make
+src/declarations.ml
+--         if (d.ruled || d.sizes <> []) && not is_there then (
+++         if d.ruled && not is_there then (
+
+== Score.make as a value
+src/calls.ml
+--       | _ when is_maker env f ->
+++       | _ when is_maker env f && false ->
+
+== the rule says that a condition has no effects
+src/effects.ml
+--   List.iter (fun (id, (f, _, _)) -> List.iter (nowhere (if is_rule id then "the rule of a type has no effects" else "a condition in a signature has no effects")) f.conditions) own;
+++   List.iter (fun (id, (f, _, _)) -> List.iter (nowhere (if false && is_rule id then "the rule of a type has no effects" else "a condition in a signature has no effects")) f.conditions) own;
+
+== a type with a rule and no limits has none
+src/rules.ml
+-- let any_rules (table : Types.table) = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> [] || d.ruled) table false
+++ let any_rules (table : Types.table) = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> []) table false
+
+== outside of the type a proven rule is never asked
+src/typed.ml
+--         if Hashtbl.find asked key then Some (rule_id key, types) else None
+++         if Hashtbl.find asked key && false then Some (rule_id key, types) else None
+
+== a rule makes a value of another type without a question
+src/proven.ml
+--     let is_made_for ty = match (made_for table f.id, look ty) with Some (key, _), Con (other, _) -> key = other | _ -> false in
+++     let is_made_for ty = match (made_for table f.id, look ty) with Some (key, _), Con (other, _) -> key = other || true | _ -> false in
+
+== large numbers written out are not known
+src/proven.ml
+--   | Con ("I64", _), Op (name, []) when String.starts_with ~prefix:"large " name -> make (Int (Int64.of_string (String.sub name 6 (String.length name - 6))))
+++   | Con ("I64", _), Op (name, []) when String.starts_with ~prefix:"larger " name -> make (Int (Int64.of_string (String.sub name 6 (String.length name - 6))))
+
+== a letter written out is the next one
+src/proven.ml
+--   | Con ("Rune", _), Number n -> make (Rune n)
+++   | Con ("Rune", _), Number n -> make (Rune (n + 1))
+
+== an order of its own is one like any other
+src/proven.ml
+--         | Some { own; shape = Cases cases; _ } -> (not (List.mem_assoc "<" own)) && List.for_all (fun (_, parts) -> List.for_all go parts) cases
+++         | Some { own; shape = Cases cases; _ } -> (not (List.mem_assoc "<" own && false)) && List.for_all (fun (_, parts) -> List.for_all go parts) cases
+
+== dates have no order
+src/proven.ml
+--         | Some { own; shape = Record _; _ } -> not (List.mem_assoc "<" own) (* only a Date: a record of a program has no order but its own *)
+++         | Some { own; shape = Record _; _ } -> false && not (List.mem_assoc "<" own) (* only a Date: a record of a program has no order but its own *)
+
+== tessera test does not know the rule
+src/places.ml
+--       | Product _ -> ( match look (ty_of e) with Con (key, types) when is_ruled program.types key -> visit (rule_id key) types | _ -> ())
+++       | Product _ -> ( match look (ty_of e) with Con (key, types) when is_ruled program.types key && false -> visit (rule_id key) types | _ -> ())
+
+== places names Score.make, too
+src/places.ml
+--               if is_made_too || part.id = id || List.mem part.id changed || Hashtbl.mem (Lazy.force tested) part.id then None
+++               if (is_made_too && false) || part.id = id || List.mem part.id changed || Hashtbl.mem (Lazy.force tested) part.id then None
+
+== what the evaluator has looked into is not noted
+src/check.ml
+--           List.iter (fun source -> into_bodies source.path) sources;
+++           List.iter (fun source -> if false then into_bodies source.path) sources;
+
+== the evaluator does not ask the rule of a plain record
+src/eval.ml
+--     let rule = match look ty with Con (key, types) when is_ruled program.types key -> Some (rule_id key, types) | _ -> None in
+++     let rule = match look ty with Con (key, types) when is_ruled program.types key && false -> Some (rule_id key, types) | _ -> None in
+
+== a function called requires is a rule
+src/parser.ml
+-- let is_rule p = peek p = LOWER "requires" && not ((next p).token = SIGN "(" && (next p).glued)
+++ let is_rule p = peek p = LOWER "requires"
+
+== an else below a type
+src/parser.ml
+--     if is_rule && is_word p "else" then error (pos p) "the rule of a type has no else; leave it out. make gives an Err with the line that is broken";
+++     if false && is_rule && is_word p "else" then error (pos p) "the rule of a type has no else; leave it out. make gives an Err with the line that is broken";
+
+== s.points in a rule
+src/definitions.ml
+--             let is_said (field, _) = String.starts_with ~prefix:"there is no value " why && List.mem ("." ^ field) (List.concat_map dotted (String.split_on_char ' ' c.words)) in
+++             let is_said (field, _) = String.starts_with ~prefix:"there is no values " why && List.mem ("." ^ field) (List.concat_map dotted (String.split_on_char ' ' c.words)) in
+
+== make below the type
+src/calls.ml
+--   | [] when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
+++   | [] when name = "makes" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
+
+== make of a public type is hidden
+src/declarations.ml
+--           Hashtbl.replace world.below id ({ id; tparams = d.params; ptypes = fields; result; where = []; sizes = None }, pub))
+++           Hashtbl.replace world.below id ({ id; tparams = d.params; ptypes = fields; result; where = []; sizes = None }, pub && false))
+
+== a rule with a quotient of F64 cannot stop
+src/typed.ml
+--   | Negative _ -> look e.ty = f64 && all (children e)
+++   | Negative _ | Arithmetic _ -> look e.ty = f64 && all (children e)
+
+== a rule with a constant cannot stop
+src/typed.ml
+--   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Part _ | If _ | Let _ | Is _ | Compare _ | ToFloat _ | Case _ -> all (children e)
+++   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Constant _ | Part _ | If _ | Let _ | Is _ | Compare _ | ToFloat _ | Case _ -> all (children e)
+
+== no rule is asked in a constant
+src/typed.ml
+--   let constants = Hashtbl.fold (fun name value all -> if has_kept value then (name, built value) :: all else all) program.constants [] in
+++   let constants = Hashtbl.fold (fun name value all -> if has_kept value && false then (name, built value) :: all else all) program.constants [] in
+
+== no rule is asked in a test
+src/typed.ml
+--   { program with functions = changed program.functions (fun f -> (f.id, f)) functions; constants = changed program.constants Fun.id constants; tests = List.map test program.tests }
+++   { program with functions = changed program.functions (fun f -> (f.id, f)) functions; constants = changed program.constants Fun.id constants; tests = (ignore test; program.tests) }
+
+== no rule is asked in requires
+src/typed.ml
+--         requires = List.map one f.requires;
+++         requires = f.requires;
+
+== no rule is asked in validates
+src/typed.ml
+--         validates = List.map (fun (test, bad) -> (built test, built bad)) f.validates;
+++         validates = List.map (fun (test, bad) -> (built test, bad)) f.validates;
+
+== no rule is asked in ensures
+src/typed.ml
+--         ensures = List.map (fun promise -> { promise with holds = one promise.holds }) f.ensures;
+++         ensures = f.ensures;
+
+== the rule of one type is not asked in that of another
+src/typed.ml
+--     let rule = if own = None then rule else fun ty -> match look ty with Con (key, _) when own = Some key -> None | _ -> rule ty in
+++     let rule = if own = None then rule else fun ty -> match look ty with Con _ -> None | _ -> rule ty in
+
+== cases hold an order of its own
+src/proven.ml
+--         | Some { own; shape = Cases cases; _ } -> (not (List.mem_assoc "<" own)) && List.for_all (fun (_, parts) -> List.for_all go parts) cases
+++         | Some { own; shape = Cases cases; _ } -> (not (List.mem_assoc "<" own)) && (ignore go; cases <> [])
+
+== the order of a type parameter is one
+src/proven.ml
+--     | Con (("I64" | "F64" | "Rune" | "Bool" | "String"), []) -> true
+++     | Var _ | Con (("I64" | "F64" | "Rune" | "Bool" | "String"), []) -> true
+
+== the order of a type with parameters is one
+src/proven.ml
+--     | Con (("Array" | "Option"), [ item ]) -> go item
+++     | Con (("Array" | "Option"), [ item ]) -> go item
+++     | Con (_, [ _ ]) -> true
+
+== what stands for a type parameter is not known
+src/proven.ml
+--   let takes, ty = match op with Compare _ | Arithmetic _ | Negative | Whole _ -> (List.map (real_type t env) takes, real_type t env ty) | _ -> (takes, ty) in
+++   let takes, ty = match op with Compare _ | Arithmetic _ | Negative | Whole _ -> (takes, ty) | _ -> (takes, ty) in
+
+== the names of the caller are looked up among those of the function that is called
+src/proven.ml
+--   let same = same t env op takes ty parts in
+--   let takes, ty = match op with Compare _ | Arithmetic _ | Negative | Whole _ -> (List.map (real_type t env) takes, real_type t env ty) | _ -> (takes, ty) in
+++   let takes, ty = match op with Compare _ | Arithmetic _ | Negative | Whole _ -> (List.map (real_type t env) takes, real_type t env ty) | _ -> (takes, ty) in
+++   let same = same t env op takes ty parts in

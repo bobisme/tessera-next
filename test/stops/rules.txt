@@ -1,0 +1,12 @@
+== the rule takes the promise of a call that has not come back for true
+place(names: Array String, name: String) → (i: I64)
+  ensures 0 ≤ i < length(names)
+  ← match indexOf(names, name)
+    Some(i) → i
+    None → impossible("no such name")
+type Menu ← ⟨names: Array String, now: String⟩
+  requires place(names, now) < length(names)
+open(names: Array String, now: String) → Menu ← ⟨names, now⟩
+many(m: Menu) → I64[1..] ← length(m.names)
+main(input: String) → String ← f"{many(open(words(input), "a"))}"
+-- stopped: line 5: this cannot happen: no such name

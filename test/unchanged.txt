@@ -140,3 +140,16 @@ test twice
 -- amount: I64, note: Option String⟩\ntwice(n: I64) → I64 ← n × 2\nsale: Sale ← ⟨amount: 3 >> total: I64, note: Option String⟩\ntwice(n: I64) → I64 ← n × 2\nsale: Sale ← ⟨total: 3: run run run run -
 -- for one: Sale, n: Bool >> for one: Sale, n: Bool, more: I64: - - - run -
 -- note: Option String⟩ >> note: Option String ← Some("x")⟩: - run - - -
+
+== the rule of a type counts for whoever makes a value of it
+most(month: I64) → (n: I64)
+  ensures n > 0
+  ← abs(month) + 1
+type Day ← ⟨month: I64, day: I64⟩
+  requires day ≤ most(month)
+first(month: I64) → Day ← ⟨month, day: 1⟩
+test "made"
+  assert first(3).day = 1
+test "not made"
+  assert abs(-3) = 3
+-- abs(month) + 1 >> abs(month) + 2: run -

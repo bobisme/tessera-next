@@ -899,3 +899,67 @@ a(x: F64) → F64 ← strict(x²)
 b(x: F64) → F64 ← strict(abs(x) + abs(x))
 -- 4:19: strict requires 0.0 < x
 -- 5:19: strict requires 0.0 < x
+
+== the rule of a type is known of every value, and proven where one is made
+type Score ← ⟨points: I64, most: I64 ← 10⟩
+  requires 0 ≤ points ≤ most
+  requires most ≤ 1000
+  add(s: Score, n: I64) → Score ← ⟨..s, points: s.points + n⟩
+  more(s: Score) → Score ← ⟨..s, points: min(s.points + 1, s.most)⟩
+# ---- what is known of every value ----
+apart(s: Score) → I64[0..] ← match s
+  ⟨points, most⟩ → most - points
+inside(all: Array Score, i: I64) → I64[0..]
+  requires 0 ≤ i < length(all)
+  ← all[i].most - all[i].points
+maybe(s: Option Score) → I64[0..] ← if s is Some(⟨points, most⟩) then most - points else 0
+each(all: Array Score) → Array I64[0..] ← map(all, s ↦ s.most - s.points)
+
+# ---- a plain record elsewhere: proven ----
+behind(n: I64) → Score ← if 0 ≤ n ≤ 9 then ⟨points: n, most: 9⟩ else ⟨points: 0, ..⟩
+guarded(points: I64, most: I64) → Result Score String ←
+  guard 0 ≤ points ≤ most ∧ most ≤ 1000 else Err("no")
+  Ok(⟨points, most⟩)
+owed(points: I64, most: I64) → Score
+  requires 0 ≤ points ≤ most
+  requires most ≤ 1000
+  ← ⟨points, most⟩
+full(s: Score) → Score ← ⟨..s, points: s.most⟩
+half(s: Score) → Score ← ⟨..s, points: quotient(s.points, 2)⟩
+none(all: Array Score) → Array Score ← map(all, s ↦ ⟨..s, points: 0⟩)
+type Game ← ⟨score: Score, name: String⟩
+again(g: Game) → Game ← ⟨..g, score: ⟨..g.score, points: 0⟩⟩
+type Link ← ⟨n: I64, next: Option Link⟩
+  requires n > 0
+type Both ← ⟨a: Link, b: Link⟩
+  requires a.n < b.n
+between(b: Both) → I64[1..] ← b.b.n - b.a.n
+-- 4:35: Score requires 0 ≤ points ≤ most
+
+== an order of its own, inside of others
+type Odd ← Odd(I64)
+  Odd(a) < Odd(b) ← a ≤ b
+type Case ← One(Odd) < Two
+type Box a ← Full(a) < Empty
+one(x: a, y: a) → a
+  where Ord a
+  requires x ≤ y
+  ← x
+f(x: Case, y: Case) → Case ← if x ≤ y then one(x, y) else one(y, x)
+g(x: Box Odd, y: Box Odd) → Box Odd ← if x ≤ y then one(x, y) else one(y, x)
+h(x: a, y: a) → a
+  where Ord a
+  ← if x ≤ y then one(x, y) else one(y, x)
+k(x: (String, F64), y: (String, F64)) → (String, F64) ← if x ≤ y then one(x, y) else one(y, x)
+l(x: I64, y: I64) → I64 ← if x ≤ y then one(x, y) else one(y, x)
+m(x: F64, y: F64) → F64 ← if x ≤ y then one(x, y) else one(y, x)
+up(x: a, y: a, z: b) → a
+  where Ord a, Ord b
+  requires x ≤ y
+  ← if z ≤ z then x else y
+n(x: b, y: b, z: a) → b
+  where Ord a, Ord b
+  ← if x ≤ y then up(x, y, z) else y
+-- 9:59: one requires x ≤ y
+-- 10:68: one requires x ≤ y
+-- 13:34: one requires x ≤ y

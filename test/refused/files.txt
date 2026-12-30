@@ -617,3 +617,15 @@ pub type Row ← ⟨n: I64⟩
 pub type Other ← ⟨m: I64⟩
   pub size(r: Other) → I64 ← r.m
 -- 2:19: size stands below a type in b.tes; with its full name it is b.Other.size or b.Row.size
+
+== make of a type is as public as the type
+use self.score (Score)
+use self.score
+a ← Score.make(⟨points: 1, most: 2⟩)
+b ← score.Hidden.make(⟨points: 1⟩)
+=== score.tes
+pub type Score ← ⟨points: I64, most: I64⟩
+  requires points ≤ most
+type Hidden ← ⟨points: I64⟩
+  requires points ≤ 9
+-- 4:5: Hidden has no pub in score.tes, so other files cannot use it

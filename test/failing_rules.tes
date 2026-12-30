@@ -1,0 +1,52 @@
+# Outside of its type a plain record is proven to keep the rule. One that calls a function or can stop is asked all the same.
+
+type Total ← ⟨a: I64, b: I64⟩
+  requires a + b ≥ 0
+moreTotal(t: Total, by: I64[0..]) → Total ← ⟨..t, a: t.a + by⟩
+isLow(n: I64) → (r: Bool)
+  ensures r
+  ← if n < 4 then true else impossible(f"{n} is large")
+type Low ← ⟨n: I64⟩
+  requires isLow(n)
+value(one: Low) → I64 ← one.n
+inRequires(n: I64) → I64
+  requires value(⟨n⟩) < 9
+  ← n
+inEnsures(n: I64) → (r: I64)
+  ensures value(⟨n: r⟩) < 9
+  ← n
+inValidates(n: I64) → Result I64 Low
+  validates n < 3 else ⟨n⟩
+  ← Ok(n)
+type Outer ← ⟨n: I64⟩
+  requires value(⟨n⟩) < 100
+limit(n: I64) → I64[10..] ← if n < 4 then 10 else impossible("no limit")
+largest: I64[10..] ← limit(20)
+type Small ← ⟨n: I64[0..=9]⟩
+  requires n < largest
+type Ratio ← ⟨a: F64, b: F64⟩
+  requires a ÷ b ≥ 0.0
+zero(n: I64) → (x: F64)
+  ensures x ≥ 0.0
+  ← 0.0
+ratio: Ratio ← ⟨a: 1.0, b: zero(1)⟩
+
+test "a rule in a test"
+  n ← abs(9223372036854775806)
+  total: Total ← ⟨a: n, b: n⟩
+  assert total.a = 0
+test "in a copy and a lambda"
+  assert map([9223372036854775806], n ↦ moreTotal(⟨a: 1, b: 2⟩, abs(n)))[0].b = 2
+test "in requires"
+  assert inRequires(5) = 5
+test "in ensures"
+  assert inEnsures(6) = 6
+test "in validates"
+  assert inValidates(7) is Err(_)
+test "in the rule of another type"
+  assert Outer.make(⟨n: 8⟩) is Ok(_)
+test "with a constant"
+  small: Small ← ⟨n: 3⟩
+  assert small.n = 3
+test "in a constant, with a quotient of F64"
+  assert ratio.a = 1.0

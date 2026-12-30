@@ -35,7 +35,7 @@ let signature world ~library name params result where =
   in
   { id = function_id world ~library name; tparams; ptypes; result; where; sizes }
 
-let start world ~library = { world; in_library = library; locals = Names.empty; written = Names.empty; outside = Names.empty; around = ""; tparams = []; given = []; returns = None; rounds = false; later = ref []; expr }
+let start world ~library = { world; in_library = library; locals = Names.empty; written = Names.empty; outside = Names.empty; around = ""; owner = ""; tparams = []; given = []; returns = None; rounds = false; later = ref []; expr }
 
 let statements env body =
   let rec go env = function
@@ -227,7 +227,76 @@ let rec not_itself own (e : T.expr) =
   | _ -> List.iter (not_itself own) (T.children e)
 
 let uses_of world ~library definitions =
-  List.filter_map (function Function { name; uses; _ } -> Some (function_id world ~library name, uses) | _ -> None) definitions
+  let one = function
+    | Function { name; uses; _ } -> Some (function_id world ~library name, uses)
+    | RecordType { name; rules = _ :: _; _ } when not library -> Some (rule_id (Hashtbl.find world.program.types name), [])
+    | _ -> None
+  in
+  List.filter_map one definitions
+
+(* The rule of a type, type Score ← ⟨points: I64, most: I64⟩ with `requires` below it, as a function that takes the fields and gives the record: all that looks at what functions
+   require looks at this, too. A function below the type calls it in place of the plain record (Records.record). Score.make asks the same, also lengths and limits, and
+   gives an Err where the other one stops. *)
+let define_rule env functions key (rules : condition list) pos =
+  let table = env.world.table in
+  let d = Hashtbl.find table key in
+  match d.shape with
+  | Types.Record fields when d.ruled || d.makes ->
+      let own = plain key and ty = Con (key, List.map (fun name -> Var name) d.params) in
+      let make ty e = { T.e; ty; pos } in
+      (* Anew for each of the two: no two functions have the same locals. *)
+      let parts () =
+        let locals = List.map (fun (field, ty) -> (field, (rename field, ty))) fields in
+        let local i = fst (snd (List.nth locals i)) in
+        let value i = make (snd (List.nth fields i)) (T.Local (local i)) in
+        let lengths = match d.length with Some (n, i) when fst (List.nth fields i) <> n -> [ (n, (rename n, Rules.measure table (value i))) ] | _ -> [] in
+        let sizes = { Sizes.nothing with lengths } in
+        let env = Sizes.bind_lengths (bind { env with tparams = d.params } locals) sizes in
+        (* requires s.points ≤ s.most *)
+        let dotted word = match String.index_opt word '.' with Some i when i > 0 -> [ String.sub word i (String.length word - i) ] | _ -> [] in
+        let checked (c : condition) =
+          try condition env (own ^ " requires") c
+          with Mistake (at, why) as mistake -> (
+            let is_said (field, _) = String.starts_with ~prefix:"there is no value " why && List.mem ("." ^ field) (List.concat_map dotted (String.split_on_char ' ' c.words)) in
+            match List.find_opt is_said fields with
+            | Some (field, _) -> error at "a rule calls the fields by their names: %s, without a value and a dot in front" field
+            | None -> raise mistake)
+        in
+        let requires = List.map (fun (c : condition) -> (c.words, Sizes.in_condition sizes (checked c))) rules in
+        finish env;
+        (* Such a value would not keep the rule yet, and all that is proven of a Score says that it does. *)
+        let is_own (e : T.expr) = match (e.e, look e.ty) with T.Product _, Con (other, _) -> other = key | _ -> false in
+        let look_for (_, (c : T.condition)) =
+          match List.find_opt is_own (Places.all_of c.test) with
+          | Some e -> error e.pos "the rule of %s cannot make a %s, since that asks the rule again; give the function the fields" own own
+          | None -> ()
+        in
+        List.iter look_for requires;
+        let params = List.map (fun (_, (own, ty)) -> ({ T.p = T.PName own; pty = ty }, ty)) locals in
+        (params, local, Rules.of_type ~own:local table ty 0, requires, make ty (T.Product (List.mapi (fun i _ -> value i) fields)))
+      in
+      let add id params result requires body =
+        let f = { T.id; types = d.params; params; result; uses = []; requires; validates = []; ensures = []; body = Some (T.Here body); at = pos } in
+        Unused.check [] (T.conditions f);
+        Hashtbl.replace functions id f
+      in
+      (if d.ruled then
+         let params, _, limits, requires, made = parts () in
+         add (rule_id key) params ty (List.map (fun (rule : Rules.rule) -> rule.holds) limits @ List.map snd requires) made);
+      if d.makes then (
+        let params, local, limits, requires, made = parts () in
+        let result = result ty Rules.broken in
+        let ask (words, test) rest =
+          let why = make Rules.broken (T.Product [ make string (T.Text words) ]) in
+          make result (T.If (test, rest, make result (T.Case (1, [ why ]))))
+        in
+        let limit (rule : Rules.rule) =
+          let said = String.length own + String.length " wants " in
+          (String.sub rule.holds.words said (String.length rule.holds.words - said) ^ Rules.range_in_words (Option.get rule.holds.limit), Rules.asked ~own:local rule)
+        in
+        let asked = List.map limit limits @ List.map (fun (words, (c : T.condition)) -> (words, c.test)) requires in
+        add (maker_id key) params result [] (List.fold_right ask asked (make result (T.Case (0, [ made ])))))
+  | _ -> ()
 
 (* f"{m}" ← f"{m} €": that is this text again, without end. *)
 let rec not_the_same_text params (e : T.expr) =
@@ -294,7 +363,8 @@ let define world names functions ~library definition =
   match definition with
   | Function { name; params; result; uses; promises; body; pos; _ } ->
       let s = Hashtbl.find names.functions (if library then function_id world ~library name else name) in
-      let env = { env with tparams = s.tparams; given = s.where; returns = Some s.result } in
+      let owner = match split_name name with owner, _ when owner <> "" && not library -> Hashtbl.find names.types owner | _ -> "" in
+      let env = { env with tparams = s.tparams; given = s.where; returns = Some s.result; owner } in
       let written = params in
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
       once (List.concat_map (fun (p : param) -> names_in p.name) written);
@@ -392,8 +462,10 @@ let define world names functions ~library definition =
   | CaseType { name; pos; _ } ->
       Words.define world.table functions (Hashtbl.find names.types name) pos;
       []
-  | RecordType { name; _ } ->
-      Records.define_defaults env functions (Hashtbl.find names.types name);
+  | RecordType { name; rules; pos; _ } ->
+      let key = Hashtbl.find names.types name in
+      Records.define_defaults env functions key;
+      define_rule env functions key rules pos;
       []
   | Use { path; names = Some all; _ } when not library ->
       let m = List.nth path (List.length path - 1) in

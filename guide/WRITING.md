@@ -16,7 +16,8 @@
 | limits of the items of the second array of `zipWith(labels, counts, (label, count) ↦ bar(count))`, in a lambda or a function handed on by its name | `map(zip(labels, counts), ((_, count)) ↦ bar(count))` |
 | two lengths: `Array F64 [m, n]`, `Array F64 [rows, columns]`, `[_, _]`, `type Image a [h, w]`; and that rows are equally long, behind `transpose`, `@`, `toGrid`, `reshape` and `size(a) = size(b)` | `Array (Array F64)`, and compare: `length(a[0]) = length(b[0])`, `all(grid, row ↦ length(row) = n)` |
 | `assert m > n` in the middle of a function, `assert(isSorted)` in a pipeline; as a line of a test the first one works | `guard m > n else impossible("why this cannot be")` |
-| `requires` below a type, `Score.make`, `Date.make` | a function `score(points: I64, most: I64) → Result Score String`, and `requires 0 ≤ s.points ≤ s.most` where one is taken; `Date.parse` |
+| `Date.make` | `Date.parse` |
+| a word about rules that go through a whole list | such a rule is checked for each new value, so keep the list short or count along |
 | `shrinks`, `loopDecreasing` | leave it out; a function that calls itself, or `loopFuel` |
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
 | `?` where the result is an Option | `match` |
@@ -348,11 +349,14 @@ type Score ← ⟨points: I64, most: I64⟩
 
   Every `Score` keeps the rules, so a function that takes one need not check them. `⟨points: 6, most: 9⟩` is checked by the
   compiler. For values it cannot know, `Score.make(⟨points, most⟩)` gives a `Result Score BrokenRule`; `f"{why}"` of the error
-  is the rule that is broken, such as `0 ≤ points ≤ most`. A plain record with such values is refused, and so is `⟨..score, points⟩`.
+  is the rule that is broken, such as `0 ≤ points ≤ most`. A plain record with such values is refused, and so is `⟨..score, points⟩`,
+  unless an `if` or a `guard` in front of it says that they keep the rules.
   Functions that stand below the type itself may write the plain record: the compiler proves the rule, or checks it when it runs
   and stops the program. For input use `make` there too, `Ok(Score.make(⟨points, most⟩)?)`; `check` names the places that it cannot prove.
-  A rule may call your own functions. It is checked for each new value, also in a built program, unless the compiler can prove it.
-  A broken rule stops the program and shows the rule with its values. `check` names the rules that go through a whole list.
+  A rule may call your own functions. One that does, or that can stop itself, such as a sum, is checked for each new value, also in a built
+  program. One that only compares is not where the compiler has proven it. A broken rule stops the program and shows the rule with its values.
+  A rule that stops itself, as `items[0] > 0` does for an empty array, stops `make` and `fromJson` too: put `¬isEmpty(items)` on a line in front of it.
+  A record type with a length or a limit has `make` too, unless you write your own `make` below it.
 - With `<` between them the cases have an order, the smallest first: `type Level ← Debug < Info < Warning`, `Low < High`. Then `level ≥ Info`,
   `sort` and `max` work. With `|` they have none, and the two do not mix. If some cases rank equally, write a function that gives a
   number, and `sortBy(things, place)`.
@@ -773,7 +777,7 @@ pub opaque type Cents ← Cents(I64)
 - Amounts, units and identifiers that must not be mixed up deserve such a type.
 - `pub type` offers a type with its fields and cases. `opaque` hides the inside from other files: the case `Cents` here, or the fields of `pub opaque type Token ← ⟨...⟩`. `=` and `f"{price}"` work there all the same, JSON only with a `toJson` below the type. A property there cannot draw one; it draws what `from` takes. An opaque type says what its
   parameters need: `pub opaque type Index k ← Parts(Dict k I64)` with `where Key k` below it.
-- Rules come first below a type, then operators, then functions. `make` of a type with rules is as public as the type.
+- Rules come first below a type, then operators, then functions. `make` of a type with rules is as public as the type; that of an opaque type can only be called in its own file.
 
 ## What a function promises
 

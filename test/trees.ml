@@ -129,8 +129,8 @@ let of_definition definition =
             promises.ensures
         @ [ of_expr body ])
   | Constant { name; annotation; value; pub; pos } -> make ~pub pos ("constant " ^ name) (some annotation of_type @ [ of_expr value ])
-  | RecordType { name; params; length; fields; defaults; opaque; pub; pos } ->
-      make ~pub pos (words (((if opaque then "opaque record" else "record") :: name :: params) @ counted length)) (List.map (typed "field") fields @ List.map (named "default") defaults)
+  | RecordType { name; params; length; fields; rules; defaults; opaque; pub; pos } ->
+      make ~pub pos (words (((if opaque then "opaque record" else "record") :: name :: params) @ counted length)) (List.map (typed "field") fields @ List.map (named "default") defaults @ List.map (fun (c : condition) -> node ("requires " ^ quoted c.words) [ of_expr c.test ]) rules)
   | CaseType { name; params; cases; ordered; opaque; pub; pos } ->
       let one v = placed v.cpos (Printf.sprintf "case %s%s" v.case (match v.word with Some word -> " as " ^ quoted word | None -> "")) (List.map of_type v.parts) in
       make ~pub pos (words (((if opaque then "opaque " else "") ^ if ordered then "ordered" else "cases") :: name :: params)) (List.map one cases)

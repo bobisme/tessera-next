@@ -409,6 +409,8 @@ let reached ?(through = fun _ _ -> true) program code =
       (match e.e with
       | Global (id, types) -> visit id (if unnamed then List.map (substitute vars) types else [])
       | Constant id -> visit id []
+      (* Its rule is asked there, or was proven with what it calls. *)
+      | Product _ -> ( match look (ty_of e) with Con (key, types) when is_ruled program.types key -> visit (rule_id key) types | _ -> ())
       | _ -> ());
       if unnamed then List.iter (fun (id, types) -> visit id types) (by_type program ty_of e)
     in
@@ -511,7 +513,9 @@ let find ?passed program ~old ~now =
             (* After the tests only what callers owe now: in thirty changes, 3 of 43 callers of other code had to change too. *)
             let said = passed = None || requires <> [] in
             let place (part : part) =
-              if part.id = id || List.mem part.id changed || Hashtbl.mem (Lazy.force tested) part.id then None
+              (* Score.make: the rule of Score stands there already. *)
+              let is_made_too = match made_for program.types part.id with Some (_, d) -> d.ruled && not (is_rule part.id) | None -> false in
+              if is_made_too || part.id = id || List.mem part.id changed || Hashtbl.mem (Lazy.force tested) part.id then None
               else Option.map (fun (e : expr) -> { part; pos = e.pos; says = ""; like = 0 }) (List.find_opt (fun e -> List.mem id (uses e)) (List.concat_map all_of part.code))
             in
             let what = if requires = [] then "has other code" else Printf.sprintf "requires %s now" (String.concat " and " requires) in

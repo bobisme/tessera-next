@@ -1261,7 +1261,9 @@ belowType(p: Parser, owner: String, params: Array String, public: Bool) → Read
   next ← ahead(p, 1).token
   match (peek(p), next)
     (Lower("pub"), _) if ¬public → belowType(advance(p), owner, params, true)
-    (Lower(word), _) if word ∈ ["requires", "where"] ∧ next ≠ Token.Sign("(") → wrong(at, f"'{word}' below a type is not built yet")
+    (Lower("requires"), _) if ¬(next = Token.Sign("(") ∧ ahead(p, 1).glued) → wrong(at, "not built here yet: requires below a type")
+    (Lower("where"), _) if next ≠ Token.Sign("(") → wrong(at, "'where' below a type is not built yet")
+    (Lower(word), _) if word ∈ ["validates", "ensures"] ∧ next ≠ Token.Sign("(") → wrong(at, f"the rule of a type stands behind 'requires', not behind '{word}'")
     (Lower(name), Sign("(")) if name ≠ "_" →
       (shape, p) ← function(advance(p), f"{owner}.{name}")?
       Ok((⟨shape, public, at⟩, p))

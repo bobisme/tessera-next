@@ -859,7 +859,7 @@ let type_definition ?(opaque = false) p ~pub at =
       (field, ty)
     in
     let fields = brackets p "⟩" field in
-    RecordType { name; params; length; fields; defaults = List.rev !defaults; opaque; pub; pos = at }
+    RecordType { name; params; length; fields; rules = []; defaults = List.rev !defaults; opaque; pub; pos = at }
   else
     (* Open as "open" *)
     let at_word () = (next p).token = LOWER "as" && not (List.mem "as" params) in
@@ -909,7 +909,7 @@ let rec commas p read =
   if accept p "," then one :: commas p read else [ one ]
 
 (* What stands between the signature and the ←, in any order. `results`: the names in the type of the result. *)
-let clauses p results =
+let clauses ?(is_rule = false) p results =
   let group () =
     match peek p with
     | LOWER "toJson" ->
@@ -934,6 +934,7 @@ let clauses p results =
     advance p;
     let from = p.i in
     let test = expr p in
+    if is_rule && is_word p "else" then error (pos p) "the rule of a type has no else; leave it out. make gives an Err with the line that is broken";
     if word <> "validates" && is_word p "else" then error (pos p) "'%s' has no else: it stops the program. To return an error write 'validates'" word;
     if is p "," then error (pos p) "one condition on each line; write '%s' again for the next one" word;
     { test; words = written (Array.to_list (Array.sub p.tokens from (p.i - from))) }
@@ -1275,7 +1276,8 @@ let rec below_type ?(pub = false) p ((owner, params) as own) =
   in
   match (peek p, (next p).token) with
   | LOWER "pub", _ when not pub -> advance p; below_type ~pub:true p own
-  | LOWER ("requires" | "where" as word), _ when (next p).token <> SIGN "(" -> error at "'%s' below a type is not built yet" word
+  | LOWER "where", _ when (next p).token <> SIGN "(" -> error at "'where' below a type is not built yet"
+  | LOWER ("validates" | "ensures" as word), _ when (next p).token <> SIGN "(" -> error at "the rule of a type stands behind 'requires', not behind '%s'" word
   | LOWER name, SIGN "(" when name <> "_" -> advance p; func p ~pub at (owner ^ "." ^ name)
   | LOWER _, _ -> error at "only functions stand below a type; every other definition starts in the first column"
   | FORMAT [ PCode tokens ], _ ->
@@ -1294,6 +1296,16 @@ let rec below_type ?(pub = false) p ((owner, params) as own) =
       if is_own value then unnamed own_negative [ value ] itself else error at "behind this - stands a %s" owner
   | (UPPER _ | SIGN ("(" | "⟨")), _ -> binary ()
   | _ -> fail p "a function of this type"
+
+(* requires 0 ≤ points ≤ most, below a record type. A function called requires has its bracket right behind the name. *)
+let is_rule p = peek p = LOWER "requires" && not ((next p).token = SIGN "(" && (next p).glued)
+
+let rule p =
+  Not_in_tessera.form "requires below a type";
+  let at = pos p in
+  match clauses ~is_rule:true p [] with
+  | [], [], ({ validates = []; ensures = []; _ } as found) -> found.requires
+  | _ -> error at "behind the rule of a type stands nothing else"
 
 (* The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
 let used_modules tokens =
@@ -1320,17 +1332,31 @@ let parts ?(library = false) file text =
         | _ when at.col = 1 -> (
             let one = within p 1 from (fun () -> definition p) in
             match one with
-            | (RecordType { name; params; _ } | CaseType { name; params; _ }) when not library -> (one, `Type ((name, params), 0))
-            | Alias { name; _ } -> (one, `Second name)
-            | _ -> (one, `None))
+            | (RecordType { name; params; _ } | CaseType { name; params; _ }) when not library -> (`One one, `Type ((name, params), 0))
+            | Alias { name; _ } -> (`One one, `Second name)
+            | _ -> (`One one, `None))
         | `Type (_, column) when column > 0 && column <> at.col -> error at "all that stands below a type starts in the same column"
-        | `Type (name, _) -> (within p at.col from (fun () -> below_type p name), `Type (name, at.col))
+        | `Type ((name, _) as own, _) when is_rule p ->
+            let rules = within p at.col from (fun () -> rule p) in
+            (`Rules (name, rules), `Type (own, at.col))
+        | `Type (name, _) -> (`One (within p at.col from (fun () -> below_type p name)), `Type (name, at.col))
         | `Second name -> error at "%s is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type %s ← %s(…)" name name name
         | `None -> error at "a definition starts in the first column"
       in
       if not ((raw p).token = END || (raw p).first) then fail_end p;
-      let until = match one with Function _ -> p.arrow | _ -> p.i in
-      go owner ((one, Array.sub tokens from (until - from)) :: found)
+      match one with
+      | `One one ->
+          let until = match one with Function _ -> p.arrow | _ -> p.i in
+          go owner ((one, Array.sub tokens from (until - from)) :: found)
+      | `Rules (name, rules) ->
+          let there = ref false in
+          let add = function
+            | RecordType type_, line when type_.name = name -> there := true; (RecordType { type_ with rules = type_.rules @ rules }, Array.append line (Array.sub tokens from (p.i - from)))
+            | other -> other
+          in
+          let found = List.map add found in
+          if not !there then error at "a rule stands below a record type, since it calls the fields by their names, as in type %s ← ⟨…⟩" name;
+          go owner found
   in
   go `None []
 

@@ -165,10 +165,12 @@ type declared = {
   opaque : bool; (* other files do not see what is in it *)
   length : (string * int) option; (* type Table [n]: n, and which field has this length or is it; -1 as long as nobody has looked *)
   sizes : Syntax.sized option list list; (* the lengths and limits of its fields, or of the parts of each case; [] if it has none: rules.ml *)
+  ruled : bool; (* a rule stands below it, behind `requires`: rules.ml *)
+  makes : bool; (* it has a rule, a length or a limit, and no `make` of its own: then there is Score.make(⟨points, most⟩) *)
   own : (string * (string * int) list) list; (* + - × < 0 1 below it, for two of it; and the groups that they ask of its parameters: Ord for the first *)
 }
 
-let declared params shape = { params; shape; ordered = false; words = []; defaults = []; opaque = false; length = None; sizes = []; own = [] }
+let declared params shape = { params; shape; ordered = false; words = []; defaults = []; opaque = false; length = None; sizes = []; ruled = false; makes = false; own = [] }
 type table = (string, declared) Hashtbl.t
 
 let shape (table : table) name arguments =
@@ -193,6 +195,20 @@ let is_default name = String.ends_with ~suffix:"=" name
 
 (* The function `name` below a type, among those of all files. *)
 let below_id type_name name = type_name ^ "." ^ name
+
+(* The function of the fields that has the rule of the type, and Score.make. No program can write the first name. *)
+let rule_id type_name = below_id type_name "(rule)"
+let maker_id type_name = below_id type_name "make"
+let is_ruled (table : table) name = match Hashtbl.find_opt table name with Some d -> d.ruled | None -> false
+let is_rule id = String.ends_with ~suffix:".(rule)" id
+
+(* The type that this rule or this Score.make belongs to, if nobody has written the function. *)
+let made_for (table : table) id =
+  match String.rindex_opt id '.' with
+  | None -> None
+  | Some i ->
+      let key = String.sub id 0 i in
+      Option.bind (Hashtbl.find_opt table key) (fun d -> if (d.ruled && id = rule_id key) || (d.makes && id = maker_id key) then Some (key, d) else None)
 let is_opaque (table : table) name = match Hashtbl.find_opt table name with Some d -> d.opaque | None -> false
 
 (* What stands in a text for a case of this type: its word, or its name. *)

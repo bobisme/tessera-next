@@ -64,6 +64,7 @@ type env = {
   given : (string * string) list;
   outside : (string * ty) Names.t; (* the names that were there when the present lambda or `for` began *)
   around : string; (* which of them it is, for messages *)
+  owner : string; (* the type that this function stands below, or "" *)
   returns : ty option; (* of the function or lambda around it, for ? and guard *)
   rounds : bool; (* in a `for` with a guard: see Expressions.leave *)
   later : (unit -> unit) list ref; (* what can only be checked when all types of the definition are known *)
@@ -141,6 +142,7 @@ let sign_text name =
 (* Money.cents, or for what has no name of its own the way it is written. *)
 let title id =
   let id = with_file id in
+  if is_rule id then "the rule of " ^ String.sub id 0 (String.length id - String.length (rule_id "")) else
   let i = Option.value ~default:(-1) (String.rindex_opt id '.') in
   let own = String.sub id (i + 1) (String.length id - i - 1) in
   if i > 0 && own = own_look then Printf.sprintf "f\"{%s}\"" (String.sub id 0 i) else if i > 0 && is_unnamed own then String.sub id 0 (i + 1) ^ sign_text own else id

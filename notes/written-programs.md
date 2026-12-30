@@ -27,7 +27,7 @@ with `I64` also stand, unnoticed, in all six programs with lengths.
 What this does not say: these are small new programs with one author. What a length is worth when somebody else calls the function, or changes it a month later, was not measured. And two agents without lengths are few.
 
 **The set.** `test/written/` has the 68 programs as they were first written, with every limit, and only slips about other things repaired, and what was really wrong in five of them. `./check written` says how many are still refused though they are right, and
-for what: 65 on this day, 43 since limits of a property, a constant and a binding are built (bn-10z9), 39 with `±` (bn-15iu). If the kinds are built one after the other: limits of a property, a constant and a binding 43, `±` 39, what gets lost in loops, `zipWith` and library functions 32, arithmetic and `max` 29, rules below a type, `shrinks`,
+for what: 65 on this day, 43 since limits of a property, a constant and a binding are built (bn-10z9), 39 with `±` (bn-15iu), 36 with rules below a record type (bn-1zy). If the kinds are built one after the other: limits of a property, a constant and a binding 43, `±` 39, what gets lost in loops, `zipWith` and library functions 32, arithmetic and `max` 29, rules below a type, `shrinks`,
 fields and patterns 22, grids 4. These four (`beyond` in `kinds.txt`) need a guard for good: nothing in their types says it. All of that is an estimate, since one message can hide another.
 
 Whoever builds for these programs knows them. So at the end new tasks for new agents count, again with and without lengths.

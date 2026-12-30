@@ -288,11 +288,12 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
     let is_kept one = Lazy.force one.source.key <> None in
     let limited = Hashtbl.create 16 in
     List.iter (fun one -> List.iter (fun id -> Hashtbl.replace limited id ()) one.facts.limited) all;
+    let to_run = lazy (List.iter add all; { T.types = shared.table; functions; constants = shared.done_constants; tests = []; file }) in
     (* Lengths and limits in types. Only what is about a function with some, or makes a value of a type with some, is looked at, and most programs have none. *)
     let unproven one =
       if (Hashtbl.length limited = 0 && one.facts.effects.ruled = []) || Option.fold ~none:false ~some:are_same one.facts.proven then []
       else
-        let _, at_signatures, looked = looking one in
+        let into_bodies, at_signatures, looked = looking one in
         let { Kept.effects; constants; _ } = one.facts in
         let ruled = Hashtbl.create 16 in
         List.iter (fun id -> Hashtbl.replace ruled id ()) effects.ruled;
@@ -303,7 +304,15 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
         let nowhere = { file = one.source.path; line = 1; col = 1 } in
         let tests = if List.exists is_about effects.tests || is_ruled "" then List.concat_map (Proven.of_test nowhere) (Lazy.force one.rest).tests else [] in
         let found = ref [] in
-        ignore (Proven.calls ~on_limit:(fun one -> found := one :: !found) ~find ~looked:at_signatures ~table:shared.table shared.done_constants (functions @ constants @ tests));
+        (* ⟨month: 2, day: 28⟩ with a rule that calls daysIn: the evaluator does. Any file can count for that. *)
+        let works_out id types (parts : T.expr list) =
+          let program = Lazy.force to_run in
+          List.iter (fun source -> into_bodies source.path) sources;
+          let result = (Hashtbl.find program.functions id).result in
+          let rule = { (List.hd parts) with e = T.Global (id, types); ty = Fun (List.map (fun (part : T.expr) -> part.ty) parts, result) } in
+          Fitting.works_out program { rule with e = T.Call (rule, parts); ty = result }
+        in
+        ignore (Proven.calls ~on_limit:(fun one -> found := one :: !found) ~works_out ~find ~looked:at_signatures ~table:shared.table shared.done_constants (functions @ constants @ tests));
         if !found = [] && is_kept one then (
           one.facts <- { one.facts with proven = Some (looked ()) };
           one.changed <- true);

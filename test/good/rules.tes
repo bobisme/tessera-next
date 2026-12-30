@@ -1,0 +1,120 @@
+# The rule of a record type, behind requires below it. Every value keeps it, and Score.make gives an Err instead of one that does not.
+use std.date (Date)
+
+type Score ← ⟨points: I64, most: I64 ← 10⟩
+  requires 0 ≤ points ≤ most
+  requires most ≤ 1000
+
+  f"{s}" ← f"{s.points}/{s.most}"
+  best(most: I64) → Score ← ⟨points: most, most⟩
+  add(s: Score, n: I64) → Score ← ⟨..s, points: s.points + n⟩
+  more(s: Score) → Score ← ⟨..s, points: min(s.points + 1, s.most)⟩
+  left(s: Score) → I64[0..=1000] ← s.most - s.points
+  read(text: String) → Result Score String ←
+    points ← mapErr(I64.parse(text), _ ↦ "no number")?
+    mapErr(Score.make(⟨points, ..⟩), why ↦ f"broken: {why}")
+
+half(s: Score) → Score ← ⟨..s, points: quotient(s.points, 2)⟩
+first ← ⟨points: 3, most: 9⟩
+
+# Behind an else: dates and cases have an order, too. A rule that calls a function is asked outside of the type as well when it runs.
+type Stay ← ⟨from: Date, until: Date, side: Side, other: Side⟩
+  requires from ≤ until
+  requires side ≤ other
+  requires isShort(from, until)
+  requires(s: Stay) → Date ← s.from
+type Side ← Left < Right
+isShort(from: Date, until: Date) → (short: Bool)
+  ensures short
+  ← from ≤ until ∨ until ≤ from
+stay(from: Date, until: Date, side: Side, other: Side) → Stay ←
+  if until < from then ⟨from: until, until: from, side, other: side⟩
+  else if side ≤ other then ⟨from, until, side, other⟩ else ⟨from, until, side: other, other: side⟩
+test "in order"
+  day(text: String) → Date ← must(Date.parse(text))
+  assert requires(stay(day("2026-03-01"), day("2026-02-01"), Side.Left, Side.Left)) = day("2026-02-01")
+  assert stay(day("2026-03-01"), day("2026-03-01"), Side.Right, Side.Left).other = Side.Right
+
+test "Score.make"
+  text(points: I64, most: I64) → String ← match Score.make(⟨points, most⟩)
+    Ok(s) → f"{s}"
+    Err(why) → f"broken: {why}"
+  assert text(3, 9) = "3/9" ∧ text(10, 9) = "broken: 0 ≤ points ≤ most" ∧ text(-1, 9) = "broken: 0 ≤ points ≤ most" ∧ text(1, 2000) = "broken: most ≤ 1000"
+  assert must(Score.make(⟨points: 3, ..⟩)).most = 10
+  s ← Score.best(7)
+  assert mapErr(Score.make(⟨..s, points: 8⟩), why ↦ f"{why}") = Err("0 ≤ points ≤ most")
+  assert Score.make(⟨..s, points: 6⟩) = Ok(⟨points: 6, most: 7⟩)
+  assert Score.read("7") = Ok(⟨points: 7, most: 10⟩) ∧ Score.read("17") = Err("broken: 0 ≤ points ≤ most") ∧ Score.read("x") = Err("no number")
+
+test "what is made"
+  s ← Score.best(7)
+  assert add(half(s), 4) = s ∧ more(s) = s ∧ left(half(s)) = 4 ∧ f"{first}" = "3/9"
+
+# ---- a rule that calls a function, and limits beside it ----
+daysIn(month: I64[1..=12]) → I64[28..=31] ← match month
+  2 → 28
+  4 | 6 | 9 | 11 → 30
+  _ → 31
+type Day ← ⟨month: I64[1..=12], day: I64[1..=31]⟩
+  requires day ≤ daysIn(month)
+number(d: Day) → I64[101..=1231] ← d.month × 100 + d.day
+last(month: I64[1..=12]) → Day ← ⟨month, day: daysIn(month)⟩
+
+type Name ← ⟨text: String⟩
+  requires isName(text)
+isName(text: String) → Bool ← ¬isEmpty(text) ∧ all(toRunes(text), c ↦ 'a' ≤ c ≤ 'z')
+
+test "a rule that calls a function"
+  assert number(⟨month: 2, day: 28⟩) = 228 ∧ number(⟨month: 4, day: 30⟩) = 430 ∧ number(last(2)) = 228
+  ada: Name ← ⟨text: "ada"⟩
+  assert Name.make(⟨text: "ada"⟩) = Ok(ada) ∧ Name.make(⟨text: "Ada"⟩) is Err(_) ∧ Name.make(⟨text: ""⟩) is Err(_)
+  said(month: I64, day: I64) → String ← if Day.make(⟨month, day⟩) is Err(why) then f"{why}" else ""
+  assert said(2, 28) = "" ∧ said(2, 29) = "day ≤ daysIn(month)" ∧ said(0, 1) = "month: I64[1..=12]" ∧ said(1, 32) = "day: I64[1..=31]"
+
+# ---- lengths, limits of each other, types with parameters ----
+type Span a ← ⟨items: Array a, from: I64[0..], until: I64[from..]⟩
+  requires until ≤ length(items)
+  part(s: Span a) → Array a ← slice(s.items, s.from, s.until)
+type Table a [n] ← ⟨names: Array String [n], values: Array a [n], at: I64⟩
+  requires 0 ≤ at < n
+  now(t: Table a) → a ← t.values[t.at]
+# No rule, but limits: make asks for them.
+type Rgb ← ⟨r: I64[0..=255], g: I64[0..=255]⟩
+type Own ← ⟨n: I64[0..=9]⟩
+  make(n: I64) → Option Own ← if 0 ≤ n ≤ 9 then Some(⟨n⟩) else None
+
+test "lengths and limits"
+  said(from: I64, until: I64) → String ← if Span.make(⟨items: ["a", "b"], from, until⟩) is Err(why) then f"{why}" else ""
+  assert said(1, 2) = "" ∧ said(1, 3) = "until ≤ length(items)" ∧ said(1, 0) = "until: I64[from..]" ∧ said(-1, 0) = "from: I64[0..]" ∧ said(9223372036854775807, 0) = "until: I64[from..]"
+  assert part(must(Span.make(⟨items: [1, 2, 3], from: 1, until: 3⟩))) = [2, 3]
+  assert mapErr(Rgb.make(⟨r: 3, g: 256⟩), why ↦ f"{why}") = Err("g: I64[0..=255]") ∧ Rgb.make(⟨r: 3, g: 255⟩) is Ok(_)
+  assert Own.make(3) is Some(_) ∧ Own.make(10) = None
+  table(names: Array String, values: Array I64, at: I64) → String ← match Table.make(⟨names, values, at⟩)
+    Ok(t) → f"{now(t)}"
+    Err(why) → f"{why}"
+  assert table(["a", "b"], [1, 2], 1) = "2" ∧ table(["a", "b"], [1, 2], 2) = "0 ≤ at < n" ∧ table(["a", "b"], [1], 0) = "values: Array a [n]"
+
+# ---- JSON ----
+type Team ← ⟨name: String, scores: Array Score, best: Option Score⟩
+test "JSON"
+  read(text: String) → String ← match Team.fromJson(text)
+    Ok(t) → toJson(t)
+    Err(why) → f"{why}"
+  good ← "{\"name\":\"a\",\"scores\":[{\"points\":1,\"most\":2}],\"best\":null}"
+  assert read(good) = good
+  assert read("{\"name\":\"a\",\"scores\":[{\"points\":1,\"most\":2},{\"points\":3,\"most\":2}],\"best\":null}") = "scores[1]: the rule of Score is broken: 0 ≤ points ≤ most"
+  assert read("{\"name\":\"a\",\"scores\":[],\"best\":{\"points\":-1,\"most\":2}}") = "best: the rule of Score is broken: 0 ≤ points ≤ most"
+  assert mapErr(Day.fromJson("{\"month\":13,\"day\":1}"), why ↦ f"{why}") ≠ mapErr(Day.fromJson("{\"month\":2,\"day\":30}"), why ↦ f"{why}")
+
+# ---- random values keep the rule ----
+type Sale ← ⟨price: F64, amount: F64⟩
+  requires price ≥ 0.0
+  requires 0.0 < amount
+root(s: Sale) → F64 ← sqrt(s.price × s.amount)
+type Sum ← ⟨parts: Array I64, total: I64⟩
+  requires total = sum(parts)
+
+property "random values"
+  for x: Score, sum: Sum, sale: Sale, day: Day, table: Table I64
+    assert 0 ≤ x.points ≤ x.most ∧ x.most ≤ 1000 ∧ sum.total = sum(sum.parts)
+    assert root(sale) ≥ 0.0 ∧ day.day ≤ daysIn(day.month) ∧ now(table) = table.values[table.at]

@@ -318,7 +318,19 @@ let failing ~small =
    FAILED nothing, line 68\n  got 4, expected 5\n\
    FAILED \"a tolerance\"\n  line 72: this does not hold: [1.0, 2.5] = [1.0, 2.0] ± 0.25\n\
    FAILED \"a tolerance below zero\"\n  stopped: line 76: tolerance requires 0.0 ≤ tolerance, but tolerance = -1.5\n\
-   FAILED \"a tolerance for one number\"\n  line 79: this does not hold: 1.0 = 2.5 ± 0.25\n20 tests run, 18 failed\n(code 1)"
+   FAILED \"a tolerance for one number\"\n  line 79: this does not hold: 1.0 = 2.5 ± 0.25\n\
+   20 tests run, 18 failed\n(code 1)"
+
+let failing_rules =
+  "FAILED \"a rule in a test\"\n  stopped: line 4: 9223372036854775806 + 9223372036854775806 does not fit into 64 bits\n\
+   FAILED \"in a copy and a lambda\"\n  stopped: line 4: 9223372036854775807 + 2 does not fit into 64 bits\n\
+   FAILED \"in requires\"\n  stopped: line 8: this cannot happen: 5 is large\n\
+   FAILED \"in ensures\"\n  stopped: line 8: this cannot happen: 6 is large\n\
+   FAILED \"in validates\"\n  stopped: line 8: this cannot happen: 7 is large\n\
+   FAILED \"in the rule of another type\"\n  stopped: line 8: this cannot happen: 8 is large\n\
+   FAILED \"with a constant\"\n  stopped: line 23: this cannot happen: no limit\n\
+   FAILED \"in a constant, with a quotient of F64\"\n  stopped: line 28: division by zero\n\
+   8 tests run, 8 failed\n(code 1)"
 
 (* ---- a program with input ---- *)
 
@@ -1738,6 +1750,7 @@ let suite () =
       good_file ~slow:true "long.tes";
       good_file "../programs/birds/program.tes";
       test_file "failing.tes" ~wanted:(failing ~small:false);
+      test_file "failing_rules.tes" ~wanted:failing_rules;
       good_file "files/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
       good_file "files/own.tes";
       good_file "files/json.tes";

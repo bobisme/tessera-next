@@ -1,8 +1,3 @@
-== what is not built yet
-type Money ← Cents(I64)
-  requires 0 ≤ 1
--- 2:3: 'requires' below a type is not built yet
-
 == where
 type Index k ← Parts(Dict k I64)
   where Key k

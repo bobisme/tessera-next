@@ -37,10 +37,7 @@ let within ?(visit = ignore) ?(call = fun _ _ -> ()) { constants; known; _ } wor
        visit e);
   (Eval.called :=
      fun id arguments ->
-       (* What grows without many steps has to pass here: a text that is doubled again and again, or repeat(1000000000, x). *)
-       let too_long = match (id, arguments) with (("Array.range" | "Array.through"), [ I low; I high ]) -> low < high && (let n = Int64.sub high low in n < 0L || n > Int64.of_int most_items) | _ -> false in
-       let large = function Eval.S s -> String.length s > 10 * most_items | A a -> Array.length a > most_items | I n -> id = "Array.repeat" && n > Int64.of_int most_items | _ -> false in
-       if too_long || List.exists large arguments then raise Enough;
+       if Fitting.is_too_large id arguments then raise Enough;
        call id arguments);
   Fun.protect work ~finally:(fun () ->
       Eval.step := ignore;
@@ -218,7 +215,8 @@ let types_in program ty =
   go ty;
   List.of_seq (Hashtbl.to_seq_keys seen)
 
-let is_same_type a b ty = List.for_all (fun name -> declared a name = declared b name) (types_in a ty)
+(* The rule below a type can call any function: whether its values are those of the other program, only asking them says. *)
+let is_same_type a b ty = List.for_all (fun name -> declared a name = declared b name && not (is_ruled a.types name)) (types_in a ty)
 
 (* This value of one program in the other. None: the other one has no such value, or one that breaks a length or a limit in its type. A field that it has more
    gets its default. *)
@@ -284,6 +282,7 @@ let of_result (f : func) = closed (substitute (List.map (fun name -> (name, i64)
 let obstacle old now id =
   match (Hashtbl.find_opt old.program.functions id, Hashtbl.find_opt now.program.functions id) with
   | None, _ | _, None -> Some "a constant, and what uses it cannot be compared"
+  | _ when is_rule id -> Some "the rule of a type"
   | Some f, Some g ->
       let functions program (f : func) = List.exists (fun ty -> List.mem "→" (types_in program ty)) (of_result f :: of_params f) in
       if f.uses <> [] || g.uses <> [] then Some ("uses " ^ String.concat ", " (if g.uses = [] then f.uses else g.uses))
@@ -886,6 +885,12 @@ let targets old now =
   let by_types = List.filter (fun id -> not (List.mem id changed)) by_types in
   let callers = Hashtbl.create 256 in
   Hashtbl.iter (fun id (_, code) -> List.iter (fun other -> Hashtbl.add callers other id) (List.sort_uniq compare (Places.mentions code))) after;
+  (* Score.make says what another rule means. But one of a type with nothing but limits, which nobody calls, says nothing that the program does. *)
+  let is_silent id =
+    let is_made (program : program) = match made_for program.types id with Some (_, d) -> not d.ruled | None -> false in
+    is_made old.program && is_made now.program && Hashtbl.find_all callers id = []
+  in
+  let changed = List.filter (fun id -> not (is_silent id)) changed in
   let chosen = Hashtbl.create 16 and lost = ref [] in
   let one id =
     let seen = Hashtbl.create 16 in
@@ -899,13 +904,15 @@ let targets old now =
     in
     match near [ id ] with
     | [] when Hashtbl.mem now.program.constants id && Hashtbl.find_all callers id = [] -> () (* only tests use it *)
+    | [] when is_rule id -> ()
     | [] -> lost := (id, Option.value ~default:"" (obstacle old now id)) :: !lost
     | found -> List.iter (fun target -> Hashtbl.replace chosen target (id :: Option.value ~default:[] (Hashtbl.find_opt chosen target))) found
   in
   List.iter one changed;
   let quiet = List.filter (fun id -> not (Hashtbl.mem chosen id)) by_types in
   List.iter one quiet;
-  let above id = List.filter (( <> ) id) (Hashtbl.find_all callers id) in
+  (* What calls the rule of a type is a caller of what the rule calls. *)
+  let rec above id = List.concat_map (fun one -> if one = id then [] else if is_rule one then above one else [ one ]) (Hashtbl.find_all callers id) in
   let rec around seen id = (* the nearest callers of this one that can be compared *)
     let next = List.filter (fun id -> not (List.mem id seen)) (List.sort_uniq compare (above id)) in
     let good, others = List.partition (fun id -> obstacle old now id = None) next in
@@ -1013,6 +1020,10 @@ let call_text ?plain side id input =
   | [ value ] when own = Syntax.own_look -> Printf.sprintf "f\"{%s}\"" value
   | [ value ] when Syntax.is_unnamed own -> "-" ^ value
   | [ a; b ] when Syntax.is_unnamed own -> Printf.sprintf "%s %s %s" a (Scope.sign_text own) b
+  | _ when made_for side.program.types id <> None ->
+      let fields = match made_for side.program.types id with Some (_, { shape = Record fields; _ }) -> List.map fst fields | _ -> [] in
+      let record = "⟨" ^ String.concat ", " (List.map2 (fun name value -> name ^ ": " ^ value) fields values) ^ "⟩" in
+      if is_rule id then record else Printf.sprintf "%s(%s)" (Scope.title id) record
   | _ -> Printf.sprintf "%s(%s)" (Scope.title id) (String.concat ", " values)
 
 let show old now answers =

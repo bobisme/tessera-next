@@ -1,0 +1,218 @@
+== a plain record outside of the type has to be proven
+type Score ← ⟨points: I64, most: I64 ← 10⟩
+  requires 0 ≤ points ≤ most
+  requires most ≤ 1000
+a(n: I64) → Score ← ⟨points: n, most: 9⟩
+b(s: Score, n: I64) → Score ← ⟨..s, points: n⟩
+c(s: Score) → Score ← ⟨..s, points: s.points + 1⟩
+d(s: Score) → Score ← ⟨..s, most: -1⟩
+e(points: I64, most: I64) → Score ← if 0 ≤ points ≤ most then ⟨points, most⟩ else ⟨points: 0, ..⟩
+-- 4:21: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 5:31: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 6:23: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 7:23: Score requires 0 ≤ points ≤ most; here that is never so. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 8:63: Score requires most ≤ 1000; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+
+== values that are written out
+type Score ← ⟨points: I64, most: I64 ← 10⟩
+  requires 0 ≤ points ≤ most
+  best() → Score ← ⟨points: 10, most: 9⟩
+a() → Score ← ⟨points: 10, most: 9⟩
+b() → Score ← ⟨points: 11, ..⟩
+c(s: Score) → Bool ← s = ⟨points: -1, most: 1⟩
+-- 3:20: Score requires 0 ≤ points ≤ most, but points = 10, most = 9
+-- 4:15: Score requires 0 ≤ points ≤ most, but points = 10, most = 9
+-- 5:15: Score requires 0 ≤ points ≤ most, but points = 11, most = 10
+-- 6:26: Score requires 0 ≤ points ≤ most, but points = -1, most = 1
+
+== written out, and the rule calls functions
+daysIn(month: I64[1..=12]) → I64[28..=31] ← match month
+  2 → 28
+  4 | 6 | 9 | 11 → 30
+  _ → 31
+type Day ← ⟨month: I64[1..=12], day: I64[1..=31]⟩
+  requires day ≤ daysIn(month)
+type Name ← ⟨text: String, more: Array (Option Rune)⟩
+  requires all(toRunes(text), c ↦ 'a' ≤ c ≤ 'z')
+  requires length(more) = 1 ∧ more[0] ≠ None
+number(d: Day) → I64 ← d.month × 100 + d.day
+a() → I64 ← number(⟨month: 2, day: 30⟩)
+b() → I64 ← number(⟨month: 13, day: 30⟩)
+c() → Array Name ← [⟨text: "a", more: [Some('a')]⟩, ⟨text: "A", more: [Some('a')]⟩, ⟨text: "a", more: [None]⟩]
+-- 11:20: Day requires day ≤ daysIn(month), but day = 30, month = 2
+-- 12:28: Day wants month: I64[1..=12], but it is 13
+-- 13:53: Name requires all(toRunes(text), c ↦ 'a' ≤ c ≤ 'z'), but text = "A"
+-- 13:85: Name requires length(more) = 1 ∧ more[0] ≠ None, but more = [None]
+
+== a rule that stops or does not end for these values
+down(n: I64) → Bool ← n = 0 ∨ down(n - 1)
+type First ← ⟨items: Array I64⟩
+  requires items[0] > 0
+type Long ← ⟨n: I64⟩
+  requires down(n)
+a() → First ← ⟨items: []⟩
+b() → First ← ⟨items: [1]⟩
+c() → Long ← ⟨n: -1⟩
+d() → Long ← ⟨n: 5⟩
+-- 6:15: the rule of this type stops for these values: line 3: index 0 is out of bounds, the length is 0
+-- 8:14: Long requires down(n); nothing says that this is so here. Write Long.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+
+== Score.make takes a record written out
+type Score ← ⟨points: I64, most: I64⟩
+  requires 0 ≤ points ≤ most
+a ← Score.make(3, 4)
+b(s: Score) → Result Score BrokenRule ← Score.make(s)
+c(xs: Array I64) → Array (Result Score BrokenRule) ← map(xs, Score.make)
+d ← Score.make(⟨points: 3⟩)
+e ← Score.make(⟨points: "a", most: 3⟩)
+f(s: Score) → Score ← Score.make(s)?
+-- 3:5: Score.make takes the record written out: Score.make(⟨points, most⟩)
+-- 4:41: Score.make takes the record written out: Score.make(⟨points, most⟩)
+-- 5:62: Score.make takes a record written out, so it stands in a lambda, as in x ↦ Score.make(⟨…⟩)
+-- 6:16: the field most of Score is missing
+-- 7:25: expected I64, got String
+-- 8:23: Score.make takes the record written out: Score.make(⟨points, most⟩)
+
+== make is taken
+type Score ← ⟨points: I64⟩
+  requires 0 ≤ points
+  make(points: I64) → Score ← ⟨points⟩
+-- 3:3: make is there already, since Score has a rule: Score.make(⟨…⟩) gives one or an Err; take another name
+
+== where a rule can stand
+type Shape ← Circle(I64) | Box(I64)
+  requires 1 > 0
+-- 2:3: a rule stands below a record type, since it calls the fields by their names, as in type Shape ← ⟨…⟩
+
+== not below a second name
+type Names ← Array String
+  requires length(it) > 0
+-- 2:3: Names is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type Names ← Names(…)
+
+== what a rule can say: a Bool
+type Name ← ⟨text: String⟩
+  requires length(text)
+-- 2:12: expected Bool, got I64
+
+== what a rule can say: of its fields
+type Name ← ⟨text: String⟩
+  requires length(name.text) > 0
+-- 2:19: there is no value name; if it is a file of your own, write 'use self.name' at the top
+
+== what a rule can say: no else
+type Name ← ⟨text: String⟩
+  requires length(text) > 1 else "short"
+-- 2:29: the rule of a type has no else; leave it out. make gives an Err with the line that is broken
+
+== what a rule can say: nothing but requires
+type Name ← ⟨text: String⟩
+  validates length(text) > 1
+-- 2:3: the rule of a type stands behind 'requires', not behind 'validates'
+
+== nothing behind it
+type Name ← ⟨text: String⟩
+  requires length(text) > 1
+    ensures length(text) > 1
+-- 2:3: behind the rule of a type stands nothing else
+
+== a rule that makes a value of its type
+type Name ← ⟨text: String⟩
+  requires isGood(⟨text⟩)
+  isGood(n: Name) → Bool ← length(n.text) > 2
+-- 2:19: the rule of Name cannot make a Name, since that asks the rule again; give the function the fields
+
+== a rule has no effects
+use std.io
+type Name ← ⟨text: String⟩
+  requires io.print(text) = Ok(())
+-- 3:12: io.print uses stdout, and the rule of a type has no effects
+
+== a rule has no effects, also not through a function
+use std.io
+quiet(text: String) → Bool
+  uses stdout
+  ← io.print(text) = Ok(())
+type Name ← ⟨text: String⟩
+  requires quiet(text)
+-- 6:12: quiet uses stdout, and the rule of a type has no effects
+
+== the rule itself calls what requires something
+type Pair ← ⟨items: Array I64, at: I64⟩
+  requires items[at] > day(at)
+day(d: I64[1..=7]) → I64 ← d
+-- 2:28: day wants d: I64[1..=7]; nothing says that 1 ≤ at ≤ 7. Compare first, as in: if 1 ≤ at ≤ 7 then … else …
+
+== a rule makes a value of another type
+type Low ← ⟨n: I64⟩
+  requires n ≥ 0
+type Main ← ⟨m: I64⟩
+  requires isGood(⟨n: m⟩)
+up(low: Low) → I64[0..] ← low.n
+isGood(low: Low) → Bool ← up(low) ≠ 7
+-- 4:19: Low requires n ≥ 0; nothing says that this is so here. Write Low.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+
+== a value in front of the fields
+type Score ← ⟨points: I64, most: I64⟩
+  requires s.points ≤ s.most
+-- 2:12: a rule calls the fields by their names: points, without a value and a dot in front
+
+== make below the type
+type Score ← ⟨points: I64, most: I64⟩
+  requires points ≤ most
+  read(n: I64) → Result Score BrokenRule ← make(⟨points: n, most: 9⟩)
+-- 3:44: there is no function make; its full name is Score.make
+
+== a rule calls a function in a field
+type Score ← ⟨points: I64, better: I64 → I64⟩
+  requires better(points) > 0
+-- 2:12: this calls a function that the value holds. It may have effects, but the rule of a type has none; call it earlier and keep in a field what it gives, or write a function with a name
+
+== an order of its own says nothing about the other way round
+type Odd ← Odd(I64)
+  Odd(a) < Odd(b) ← a ≤ b
+type Odds ← ⟨from: Odd, until: Odd⟩
+  requires from ≤ until
+odds(from: Odd, until: Odd) → Odds ← if from ≤ until then ⟨from, until⟩ else ⟨from: until, until: from⟩
+-- 5:78: Odds requires from ≤ until; nothing says that this is so here. Write Odds.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+
+== large numbers written out, and a letter
+isGood(x: I64, letter: Rune) → Bool ← x > 100000000000 ∧ letter ∈ ['a', 'e']
+type Main ← ⟨x: I64, letter: Rune⟩
+  requires isGood(x, letter)
+good: Main ← ⟨x: 1000000000000, letter: 'e'⟩
+small: Main ← ⟨x: -9223372036854775808, letter: 'e'⟩
+other: Main ← ⟨x: 1000000000000, letter: 'd'⟩
+-- 5:15: Main requires isGood(x, letter), but x = -9223372036854775808, letter = 'e'
+-- 6:15: Main requires isGood(x, letter), but x = 1000000000000, letter = 'd'
+
+== too large to be worked out here
+type Main ← ⟨n: I64⟩
+  requires length(Array.repeat(n, 0)) > 3 + sum(Array.repeat(n, 0))
+large: Main ← ⟨n: 1000000000⟩
+-- 3:15: Main requires length(Array.repeat(n, 0)) > 3 + sum(Array.repeat(n, 0)); nothing says that this is so here. Write Main.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+
+== the type parameters of a function that is called have the names of the caller, the other way round
+type W ← W(I64)
+  W(a) < W(b) ← b < a
+  W(a) + W(b) ← W.W(a + b)
+  W(a) - W(b) ← W.W(a - b)
+  W(a) × W(b) ← W.W(a × b)
+  0 ← W.W(0)
+  1 ← W.W(1)
+type V ← V(I64)
+  V(a) < V(b) ← a < b
+  V(a) + V(b) ← V.V(a + b)
+  V(a) - V(b) ← V.V(a - b)
+  V(a) × V(b) ← V.V(a × b)
+  0 ← V.V(0)
+  1 ← V.V(1)
+type Some2 ← ⟨n: I64⟩
+  requires n > 0
+one(x: a, z: b) → (n: I64)
+  where Num a, Ord a, Num b, Ord b
+  ensures n > 0 ∨ [x, 0][1] < [x, 1][1]
+  ← if [x, 0][1] < [x, 1][1] then 0 else if z < z then 1 else 1
+h(x: b, y: a) → Some2
+  where Num a, Num b, Ord b, Ord a
+  ← if [y, 0][1] < [y, 1][1] then ⟨n: 1⟩ else ⟨n: one(x, y)⟩
+-- 23:47: Some2 requires n > 0; nothing says that this is so here. Write Some2.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard

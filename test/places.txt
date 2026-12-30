@@ -287,3 +287,25 @@ test "a"
 -- k > 0 >> k > 1
 plus requires k > 1 now. These use it, and no test that passed reaches them:
   2 f"{M}"
+
+== what the rule of a type calls
+most(month: I64) → I64
+  requires month > 0
+  ← 30
+type Day ← ⟨month: I64, day: I64⟩
+  requires day ≤ most(month)
+-- month > 0 >> month > 1
+most requires month > 1 now. These use it, and no test that passed reaches them:
+  5 the rule of Day
+
+== a test that makes the value has asked the rule of its type
+most(month: I64) → (n: I64)
+  requires month > 0
+  ensures n > 0
+  ← 30
+type Day ← ⟨month: I64, day: I64⟩
+  requires day ≤ most(month)
+first(month: I64) → Day ← ⟨month, day: 1⟩
+test "made"
+  assert first(3).day = 1
+-- month > 0 >> month > 1

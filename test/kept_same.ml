@@ -266,6 +266,8 @@ let one_change =
     (* high in main then breaks `requires lowest ≤ n`. *)
     ("a promise by a constant in another file", "side", "type Own", "abs(n: I64) → I64 ← n + 10\ntype Own", "side", false);
     ("a limit in a type", "base", "I64\\[1..=9\\]", "I64[1..=3]", "base side middle far main", false);
+    (* code in main then breaks the rule of side.Code, although nothing has changed in main and side. *)
+    ("a value that breaks a rule by a body in another file", "base", "n ≥ 100", "n ≥ 300", "base", false);
     ("a call that breaks a limit of a file that is kept", "middle", "ranked(xs, 4)", "ranked(xs, length(xs))", "middle", false);
     ("the limits of a constant", "base", "ranks: Array Rank", "ranks: Array I64", "base side middle far main", false);
     ("a constant that breaks its limits", "base", "filter(\\[limit, 7, 12\\].*", "[limit, 12]", "base side middle far main", false);

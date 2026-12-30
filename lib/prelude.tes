@@ -14,6 +14,11 @@ pub type NumberError ← NotANumber | TooLarge
 pub type WordError ← ⟨text: String, words: Array String⟩
 
 # What f"{why}" shows. The compiler takes such a function for the text of a type.
+## A value would break the rule of its type: Score.make(⟨points, most⟩). The rule as it stands below the type.
+pub type BrokenRule ← ⟨rule: String⟩
+
+BrokenRule.shown(why: BrokenRule) → String ← why.rule
+
 WordError.shown(why: WordError) → String ← f"{String.quoted(why.text)} is none of {join(why.words, ", ")}"
 
 pub descending(x: a) → Descending a

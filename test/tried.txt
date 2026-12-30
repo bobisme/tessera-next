@@ -183,12 +183,12 @@ small(n: I64) → I64
 FAILED what evens promises
   evens(1)
   line 4: evens requires 0 ≤ n < 500, but n = -1
-odds stops for 24 of 40 inputs that its requires allows, as in odds(1): line 4: evens requires 0 ≤ n < 500, but n = -1
-handed stops for 2 of 34 inputs that its requires allows, as in handed(491): line 12: small requires n < 500, but n = 500
-promises of evens, odds, handed, small tried with 16 to 51 inputs, 1 broken
+odds stops for 23 of 41 inputs that its requires allows, as in odds(1): line 4: evens requires 0 ≤ n < 500, but n = -1
+handed stops for 3 of 32 inputs that its requires allows, as in handed(491): line 12: small requires n < 500, but n = 500
+promises of evens, odds, handed, small tried with 18 to 51 inputs, 1 broken
 -- n = 0 then >> n < 2 then
-odds stops for 9 of 40 inputs that its requires allows, as in odds(-1): line 8: evens requires 0 ≤ n < 500, but n = -1
-handed stops for 2 of 34 inputs that its requires allows, as in handed(491): line 12: small requires n < 500, but n = 500
+odds stops for 9 of 41 inputs that its requires allows, as in odds(-1): line 8: evens requires 0 ≤ n < 500, but n = -1
+handed stops for 3 of 32 inputs that its requires allows, as in handed(491): line 12: small requires n < 500, but n = 500
 promises of evens, odds, handed, small tried with 28 to 51 inputs, 0 broken
 
 == the words of an error are no number that gets too large
@@ -278,3 +278,26 @@ sum(d: (Year, Option Year)) → (n: I64)
   ← if d.1 is Some(year) then year + d.0 else 0
 -- year + >> year +
 promises of sum tried with 28 inputs, 0 broken
+
+== a rule below a type: values keep it, also when they get smaller, and nobody tries the rule itself
+type Score ← ⟨points: I64, most: I64⟩
+  requires 0 ≤ points ≤ most
+  half(s: Score) → Score ← ⟨..s, points: s.points // 2⟩
+type Sum ← ⟨parts: Array I64, total: I64⟩
+  requires total = sum(parts)
+left(s: Score) → (n: I64)
+  ensures 0 ≤ n
+  ← s.most - s.points
+first(s: Sum) → (n: I64)
+  ensures n ≤ s.total + 1000000000000 ∨ length(s.parts) > 1
+  ← if isEmpty(s.parts) then 0 else s.parts[0]
+-- ensures 0 ≤ n >> ensures 0 ≤ n < 5
+FAILED what left promises
+  left(⟨points: 0, most: 5⟩) gives 5
+  line 7: left ensures 0 ≤ n < 5, but n = 5
+promises of left, first tried with 60 inputs, 1 broken
+-- 1000000000000 ∨ length(s.parts) > 1 >> 0
+FAILED what first promises
+  first(⟨parts: [0, -1], total: -1⟩) gives 0
+  line 10: first ensures n ≤ s.total + 0, but n = 0, s = ⟨parts: [0, -1], total: -1⟩
+promises of left, first tried with 60 inputs, 1 broken

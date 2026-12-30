@@ -37,8 +37,8 @@ src/proven.ml
 
 == a type inside of another one does not count
 src/proven.ml
---   let one name parts = intern t ~types:(List.map (type_term t env) parts) (type_named name) [] Type in
-++   let one name parts = ignore (List.map (type_term t env) parts); intern t (type_named name) [] Type in
+--     let found = intern t ~types:(List.map (type_term t env) parts) (type_named name) [] Type in
+++     let found = ignore (List.map (type_term t env) parts); intern t (type_named name) [] Type in
 
 == what one case says is true of all
 src/proven.ml
@@ -71,9 +71,9 @@ src/eval.ml
 ++   if not (Rules.has_rule program.types ty tag) || tag >= 0 then all
 
 == JSON: 2 × n may be too large for an I64
-src/json.ml
---     let most = Int64.div 0x4000_0000_0000_0000L (Int64.max 1L rule.weight) in
-++     let most = Int64.div Int64.max_int (Int64.max 1L (Int64.div rule.weight 9L)) in
+src/rules.ml
+--   let most = Int64.div 0x4000_0000_0000_0000L (Int64.max 1L rule.weight) in
+++   let most = Int64.div Int64.max_int (Int64.max 1L (Int64.div rule.weight 9L)) in
 
 == JSON: the only case of a type keeps no rule
 src/json.ml
@@ -102,8 +102,8 @@ src/drawn.ml
 
 == a random value is not looked at again
 src/drawn.ml
---   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest again) rules made in
-++   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest (if measured = None then again else rest)) rules made in
+--   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest again) rules (keeping_own_rule program ty values made ~again) in
+++   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest (if measured = None then again else rest)) rules (keeping_own_rule program ty values made ~again) in
 
 == a changed input breaks the rule of its type
 src/compare.ml

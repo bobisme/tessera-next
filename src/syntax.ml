@@ -190,8 +190,8 @@ type definition =
       pos : pos;
     }
   | Constant of { name : string; annotation : typ option; value : expr; pub : bool; pos : pos }
-  (* `length`: the n of type Table [n] *)
-  | RecordType of { name : string; params : string list; length : (string * pos) option; fields : (string * typ) list; defaults : (string * expr) list; opaque : bool; pub : bool; pos : pos }
+  (* `length`: the n of type Table [n]; `rules`: what stands behind `requires` below it *)
+  | RecordType of { name : string; params : string list; length : (string * pos) option; fields : (string * typ) list; rules : condition list; defaults : (string * expr) list; opaque : bool; pub : bool; pos : pos }
   | CaseType of { name : string; params : string list; cases : variants list; ordered : bool (* < between them *); opaque : bool; pub : bool; pos : pos }
   | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pub : bool; pos : pos }
   | Alias of { name : string; params : string list; length : (string * pos) option; target : typ; pub : bool; pos : pos }

@@ -201,11 +201,69 @@ let of_length ?draw_item program size ty count =
 (* At size 0 a tree is as short as it may be, or drawing would not end. *)
 let at_an_end program ty shortest drawn = if grows program ty then if_ (is_less (int 0) (local "size" i64)) drawn shortest else drawn
 
+(* For a type with a rule of its own: numbers with which nobody gets too far, since a rule that stops would end the whole test. *)
+let rec small_number program size ty =
+  match look ty with
+  | Con ("I64", _) -> choose (below (int 4)) [ (number 0, minus (below (int 2001)) (int 1000)); (any i64, below (int 12)) ] i64
+  | Con ("F64", _) -> make f64 (Arithmetic (Div, make f64 (ToFloat (small_number program size i64)), choose (below (int 2)) [ (number 0, make f64 (Float 1.0)); (any i64, make f64 (Float 8.0)) ] f64))
+  | Con ("Array", [ item ]) when not (grows program item) -> call "Array.randomWith" [ item ] [ from_nothing item (small_number program size item) ] ty
+  | _ -> draw program size ty
+
+(* The conditions of a chain or a ∧, each for itself. *)
+let rec conjuncts (e : expr) =
+  match e.e with
+  | If (a, b, { e = Bool false; _ }) -> conjuncts a @ conjuncts b
+  (* 0 ≤ points ≤ most: the one in the middle has a name of its own. *)
+  | Let ({ p = PName own; _ }, ({ e = Local _; _ } as middle), body) ->
+      let here (e : expr) = if e.e = Local own then middle else e in
+      let one (e : expr) = match e.e with Compare (op, a, b) -> { e with e = Compare (op, here a, here b) } | _ -> e in
+      let all = conjuncts body in
+      if List.exists (fun e -> places_of own (one e) <> []) all then [ e ] else List.map one all
+  | _ -> [ e ]
+
+(* What a condition asks of a value that stands alone on one side of it: the value, and what else it could be. *)
+let asks_of (e : expr) =
+  match e.e with
+  | Compare (op, ({ e = Local own; _ } as a), b) when places_of own b = [] -> Some (own, op, a, b)
+  | Compare (op, a, ({ e = Local own; _ } as b)) when places_of own a = [] ->
+      Some (own, (match op with Lt -> Gt | Le -> Ge | Gt -> Lt | Ge -> Le | same -> same), b, a)
+  | _ -> None
+
+(* The rule behind `requires` below the type of `made`, for its parts `values`. A number that breaks a line of it becomes what that line compares it with, or one close to that. *)
+let keeping_own_rule program ty values made ~again =
+  match look ty with
+  | Con (key, arguments) when is_ruled program.types key ->
+      let result = result ty Rules.broken in
+      let ask values = choose (call (maker_id key) arguments values result) [ (case 0 [ name "good" ty ] result, local "good" ty); (any result, again) ] ty in
+      if arguments <> [] then ask values
+      else
+        let f = Hashtbl.find program.functions (rule_id key) in
+        let names = List.map (fun ((pattern : pattern), ty) -> match pattern.p with PName own -> (own, ty) | _ -> failwith "a rule takes fields") f.params in
+        let by = below (int 3) in
+        let near op (b : expr) =
+          let is_whole = look b.ty = i64 in
+          let far n = if is_whole then n else make f64 (ToFloat n) in
+          let add op n = make b.ty (Arithmetic (op, b, far n)) in
+          match (op : Syntax.compare) with Eq -> b | Le -> add Sub by | Lt -> add Sub (plus by (int 1)) | Ge -> add Add by | Gt | Ne -> add Add (plus by (int 1))
+        in
+        let one (test : expr) rest =
+          let kept = if_ test rest again in
+          match asks_of test with
+          | Some (own, op, value, other) when List.mem_assoc own names && List.mem (look value.ty) [ i64; f64 ] -> bind own (if_ test value (near op other)) kept
+          | _ -> kept
+        in
+        (* Copies: these are tried with one value after the other, and one_value.ml takes an expression of the program to have one value in each call. *)
+        let tests = List.concat_map (fun (c : condition) -> if c.limit = None then conjuncts (built c.test) else []) f.requires in
+        let mended = List.fold_right one tests (ask (List.map (fun (own, ty) -> local own ty) names)) in
+        List.fold_right2 (fun (own, _) value body -> bind own value body) names values mended
+  | _ -> made
+
 (* `n`: the length of the type itself. `again`: what else to give if these do not fit together. *)
 let keeping_rule program ty tag types ~n ~again =
   let rules = Rules.of_type program.types ty tag in
   let size = size_of_parts program ty types and own i = Rules.numbered i in
   let measured = match look ty with Con (key, _) -> Option.map fst (Rules.measured program.types key) | _ -> None in
+  let is_own = match look ty with Con (key, _) -> is_ruled program.types key | _ -> false in
   let is_needed i = List.exists (fun (rule : Rules.rule) -> List.mem i rule.needs) rules in
   let is_number i = look (List.nth types i) = i64 and is_in i e = places_of (own i) e <> [] in
   (* Is something as long as this number says, or as another one that is no less? *)
@@ -225,21 +283,26 @@ let keeping_rule program ty tag types ~n ~again =
     | _ when measured = Some i -> if is_number i then n else of_length program size part n
     | Some { low; high; _ } when is_number i -> number low (number_from ?most ~is_known:(is_known i) low high)
     | Some { low; high; _ } -> of_length program size part (at_an_end program part low (length_between low high))
-    | None -> if is_needed i then number (int 0) (below (int 10)) else draw program size part
+    | None -> if is_needed i then number (int 0) (below (int 10)) else if is_own then small_number program size part else draw program size part
   in
   let values = List.mapi (fun i ty -> local (own i) ty) types in
   let made = make ty (match look ty with Con (key, _) when (match (Hashtbl.find program.types key).shape with Record _ -> true | _ -> false) -> Product values | _ -> Case (tag, values)) in
-  let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest again) rules made in
+  let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest again) rules (keeping_own_rule program ty values made ~again) in
   List.fold_right (fun i body -> bind (own i) (one i (List.nth types i)) body) order checked
 
-let no_value ty = call ".stop" [ ty ] [ text (Printf.sprintf "no random value of %s keeps the lengths and limits in this type" (Types.show ty)) ] ty
+let no_value program ty =
+  let why = match look ty with
+    | Con (key, _) when is_ruled program.types key -> Printf.sprintf "no random value of %s keeps the rule of this type; draw its fields, and make it of them with %s.make" (Types.show ty) (plain key)
+    | _ -> Printf.sprintf "no random value of %s keeps the lengths and limits in this type" (Types.show ty)
+  in
+  call ".stop" [ ty ] [ text why ] ty
 
 (* A record. *)
 let draw_length program ty =
   let left = local "left" i64 and n = local "n" i64 in
   (* Of a length that somebody wants, `of_length` gives 20 tries more. *)
   let another = if_ (is_less (int 40) left) n (call "I64.modulo" [] [ plus n (int 1); int 40 ] i64) in
-  let again = if_ (is_less (int 0) left) (call ".randomOfLength" [ ty ] [ local "size" i64; another; make i64 (Arithmetic (Sub, left, int 1)) ] ty) (no_value ty) in
+  let again = if_ (is_less (int 0) left) (call ".randomOfLength" [ ty ] [ local "size" i64; another; make i64 (Arithmetic (Sub, left, int 1)) ] ty) (no_value program ty) in
   match look ty with
   | Con (name, arguments) -> (
       match Types.shape program.types name arguments with
@@ -257,7 +320,7 @@ let draw_body program ty =
     let possible, ends = possible program ty all in
     let made (tag, _) =
       let held = snd (List.nth held tag) in
-      if Rules.has_rule program.types ty tag then keeping_rule program ty tag held ~n:(int 0) ~again:(no_value ty) else make ty (Case (tag, parts program ty held))
+      if Rules.has_rule program.types ty tag then keeping_rule program ty tag held ~n:(int 0) ~again:(no_value program ty) else make ty (Case (tag, parts program ty held))
     in
     let tags which = one_of (List.map (fun (tag, _) -> int tag) which) i64 in
     let tag = if List.length possible = List.length all then below (int (List.length all)) else tags possible in

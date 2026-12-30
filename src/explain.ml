@@ -1269,7 +1269,7 @@ let distance a b =
   !row.(Array.length b)
 
 let wanted (program : Typed.program) name =
-  let own = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || f.body = None then all else (Scope.title id, id) :: all) program.functions [] in
+  let own = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || f.body = None || Types.made_for program.types id <> None then all else (Scope.title id, id) :: all) program.functions [] in
   let own = List.sort compare own in
   match List.assoc_opt name own with
   | Some id -> id

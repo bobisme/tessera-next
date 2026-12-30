@@ -24,6 +24,7 @@ pub none ← empty(1)
 
 pub twice(n: I64) → I64 ← n × 2
 pub isBig(n: I64) → Bool ← n > limit
+pub isCode(n: I64) → Bool ← n ≥ 100
 pub isNever(n: I64) → Bool ← n < 0 ∧ false
 
 pub type Rank ← I64[1..=9]

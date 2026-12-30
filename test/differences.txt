@@ -323,3 +323,24 @@ type Person ← ⟨name: String, age: I64[0..=150]⟩
 ages(ps: Array Person, last: Option Person) → I64 ← sum(map(ps, p ↦ p.age)) + (if last is Some(p) then p.age else 0)
 -- 0..=150 @@ sum(map(ps, p ↦ p.age)) >> 0..=9 @@ sum(map(ps, p ↦ if p.age > 9 then 7 else p.age))
 ages: the same for 79 inputs; the types of today cannot hold 55 more; no input reaches p.tes:2
+
+== another rule below a type
+type Score ← ⟨points: I64, most: I64⟩
+  requires 0 ≤ points ≤ most
+  add(s: Score, n: I64[0..=9]) → Score ← ⟨..s, points: s.points + n⟩
+-- points ≤ most >> points < most
+Score.add gives something else for 1 of 45 inputs:
+  Score.add(⟨points: 0, most: 9⟩, 9) was ⟨points: 9, most: 9⟩, is stops: line 3: Score requires 0 ≤ points < most, but points = 9, most = 9
+Score.make gives something else for 83 of 109 inputs:
+  Score.make(⟨points: 0, most: 0⟩) was Ok(⟨points: 0, most: 0⟩), is Err(0 ≤ points < most)
+
+== a rule that calls a function
+isName(text: String) → Bool ← length(text) > 2
+type Name ← ⟨text: String⟩
+  requires isName(text)
+texts(all: Array Name) → Array String ← map(all, n ↦ n.text)
+-- > 2 @@ n ↦ n.text >> > 3 @@ n ↦ f"{n.text}"
+isName gives something else for 14 of 141 inputs:
+  isName("xa3") was true, is false
+  so do its callers: Name.make
+texts: the same for 78 inputs; the types of today cannot hold 26 more

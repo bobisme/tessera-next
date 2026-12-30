@@ -341,9 +341,35 @@ test "defaults"
   assert slowest(runs, ⟨top: 2, above: 1.0⟩) = [2]
 -- good
 
-== not built, `requires`: block `type Score ← ⟨points: I64, most: I64⟩`
+== block `type Score ← ⟨points: I64, most: I64⟩`
 …
--- 2:3: 'requires' below a type is not built yet
+
+  read(text: String) → Result Score String ←
+    points ← mapErr(I64.parse(text), _ ↦ "no number")?
+    Ok(mapErr(Score.make(⟨points, most: 9⟩), why ↦ f"{why}")?)
+  best(most: I64) → Score ← ⟨points: most, most⟩
+
+missing(score: Score) → I64[0..=1000] ← score.most - score.points
+asked(points: I64, most: I64) → Result Score BrokenRule ← Score.make(⟨points, most⟩)
+half(points: I64) → Score ← if 0 ≤ points ≤ 500 then ⟨points, most: 1000⟩ else ⟨points: 6, most: 9⟩
+
+test "rules"
+  assert asked(6, 9) = Ok(⟨points: 6, most: 9⟩) ∧ Score.read("6") = Ok(⟨points: 6, most: 9⟩)
+  assert Score.read("10") = Err("0 ≤ points ≤ most") ∧ mapErr(asked(1, 1001), why ↦ f"{why}") = Err("most ≤ 1000")
+  assert missing(half(501)) = 3 ∧ missing(Score.best(7)) = 0
+-- good
+
+== a plain record is refused if nothing says that it keeps the rule
+type Score ← ⟨points: I64, most: I64⟩
+  requires 0 ≤ points ≤ most
+  requires most ≤ 1000
+
+other(points: I64, most: I64) → Score ← ⟨points, most⟩
+more(score: Score, points: I64) → Score ← ⟨..score, points⟩
+wrong() → Score ← ⟨points: 10, most: 9⟩
+-- 5:41: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 6:43: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 7:19: Score requires 0 ≤ points ≤ most, but points = 10, most = 9
 
 == block `if token is Name(text) ∧ length(text) > 3 then text else "?"`
 type Token ← Name(String) | End
@@ -493,11 +519,6 @@ first(a: Array (Array I64), b: Array (Array I64)) → I64 ← if size(a) = size(
 isSorted(xs: Array I64) → Bool ← xs = sort(xs)
 f(xs: Array I64) → Array I64 ← xs → sort → assert(isSorted)
 -- 2:44: expected a function, found assert
-
-== not built, `Score.make`: rules of a record
-type Score ← ⟨points: I64, most: I64⟩
-f(points: I64, most: I64) → Bool ← Score.make(⟨points, most⟩) is Ok(_)
--- 2:36: there is no Score.make. Score is a record type, and a record has no name in front: write ⟨points: …, most: …⟩, or first value: Score ← ⟨…⟩
 
 == not built, `Date.make`: rules of a date
 use std.date (Date)

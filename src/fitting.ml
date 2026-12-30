@@ -100,13 +100,75 @@ and parts program way ty tag types values make =
     List.iter one rules;
     if List.for_all (is_kept found) rules then make (Array.to_list found) else raise No_number
 
+(* What grows without many steps has to pass here: a text that is doubled again and again, or repeat(1000000000, x). *)
+let most_items = 100_000
+let is_too_large id arguments =
+  let too_long = match (id, arguments) with (("Array.range" | "Array.through"), [ I low; I high ]) -> low < high && (let n = Int64.sub high low in n < 0L || n > Int64.of_int most_items) | _ -> false in
+  let large = function Eval.S s -> String.length s > 10 * most_items | A a -> Array.length a > most_items | I n -> id = "Array.repeat" && n > Int64.of_int most_items | _ -> false in
+  too_long || List.exists large arguments
+
+(* What stands behind `requires` below the type. The rule can call any function, so its steps are counted, apart from those of whoever asks. *)
+exception Enough
+let asked : (program * value Known.t * Eval.known) option ref = ref None
+
+let apart ~steps program work =
+  let constants', known' = match !asked with Some (other, constants, known) when other == program -> (constants, known) | _ ->
+    let found = (Known.create 16, nothing_known ~counted:true) in
+    asked := Some (program, fst found, snd found);
+    found
+  in
+  let before = (!constants, !Eval.known, !step, !called) and left = ref steps in
+  constants := constants';
+  Eval.known := known';
+  step := (fun _ -> decr left; if !left < 0 then raise Enough);
+  called := (fun id arguments -> if is_too_large id arguments then raise Enough);
+  Fun.protect work ~finally:(fun () -> let a, b, c, d = before in constants := a; Eval.known := b; step := c; called := d)
+
+(* For Check: does a value written out keep the rule of its type? *)
+let works_out program (e : expr) =
+  let place = Eval.place program e.pos in
+  match apart ~steps:200_000 program (fun () -> eval { program; vars = []; locals = []; stops_as = None } e) with
+  | _ -> `Holds
+  | exception Stop why when String.starts_with ~prefix:place why -> `Breaks (String.sub why (String.length place) (String.length why - String.length place))
+  | exception Stop why -> `Breaks ("the rule of this type stops for these values: " ^ why)
+  | exception (Enough | Stack_overflow | Out_of_memory) -> `Unknown
+
+let keeping_own_rule program ty (value : value) =
+  match (look ty, value) with
+  | Con (key, types), P parts when is_ruled program.types key ->
+      let f = Hashtbl.find program.functions (rule_id key) in
+      let found = Array.of_list parts in
+      let env () = inside program f types (Array.to_list found) in
+      let place own = List.find_index (fun ((pattern : pattern), _) -> pattern.p = PName own) f.params in
+      let is_broken test = int (eval (env ()) test) = 0L in
+      let one test =
+        if is_broken test then (
+          (match Drawn.asks_of test with
+          | Some (own, op, _, other) -> (
+              match (place own, eval (env ()) other) with
+              | Some i, I n when look other.ty = i64 -> found.(i) <- I (match op with Lt -> checked Sub n 1L | Gt | Ne -> checked Add n 1L | Eq | Le | Ge -> n)
+              | Some i, F x -> found.(i) <- F (match op with Lt -> x -. 1.0 | Gt | Ne -> x +. 1.0 | Eq | Le | Ge -> x)
+              | _ -> raise No_number)
+          | None -> raise No_number);
+          if is_broken test then raise No_number)
+      in
+      let own = List.filter (fun (c : condition) -> c.limit = None) f.requires in
+      let work () =
+        List.iter (fun (c : condition) -> List.iter one (Drawn.conjuncts c.test)) own;
+        (* What was changed last can break what was asked first, and a limit too. *)
+        if List.exists (fun (c : condition) -> is_broken c.test) f.requires then raise No_number
+      in
+      (try apart ~steps:20_000 program work with Stop _ | Enough | Stack_overflow | Out_of_memory -> raise No_number);
+      P (Array.to_list found)
+  | _ -> value
+
 (* The same value, or one that is close to it and keeps the rule of its type. None: nobody finds one. What is inside of it keeps its own already. *)
 let fitted program way ty (value : value) =
   if not (Rules.has_rules program.types ty) then Some value
   else
     try
       Some
-        (match (parts_of program ty, value) with
+        (keeping_own_rule program ty @@ match (parts_of program ty, value) with
         | `Product fields, P values -> parts program way ty 0 (List.map snd fields) values (fun all -> P all)
         | `Cases (_, cases), C (tag, values) -> parts program way ty tag (snd (List.nth cases tag)) values (fun all -> C (tag, all))
         | _ -> value)

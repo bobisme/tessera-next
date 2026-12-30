@@ -21,7 +21,7 @@ let obstacle program (f : func) =
 
 (* Those with promises, in the order in which they stand in the files. `all`: also those without, to measure what this would say. *)
 let functions ?(all = false) program =
-  let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && (all || has_promises f) then f :: found else found) program.functions [] in
+  let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && (not (is_rule f.id)) && (all || has_promises f) then f :: found else found) program.functions [] in
   List.sort (fun (a : func) (b : func) -> compare (a.at.file, a.at.line, a.id) (b.at.file, b.at.line, b.id)) ours
 
 (* ---- values of opaque types ---- *)
@@ -191,9 +191,6 @@ let fitted (side : Compare.side) params input =
   let sometimes percent change input = if chance percent then change input else input in
   input |> sometimes 25 (small program params) |> sometimes 25 equal_lengths |> sometimes 30 places |> sometimes 15 in_order |> sometimes 40 items_of
 
-(* The conditions of a chain or a ∧, each for itself. *)
-let rec conjuncts (e : expr) = match e.e with If (a, b, { e = Bool false; _ }) -> conjuncts a @ conjuncts b | _ -> [ e ]
-
 (* What is compared with this value, or something just beside it. *)
 let near op : Eval.value -> Eval.value = function
   | I n -> let by = Int64.of_int (below 3) in I (match (op : Syntax.compare) with Eq | Ne -> n | Lt | Le -> Int64.sub n by | Gt | Ge -> Int64.add n by)
@@ -280,7 +277,7 @@ let solved (side : Compare.side) (f : func) types (c : condition) input =
         let value = near op (Eval.eval env other) in
         Some (List.mapi (fun k old -> if k = i then value else old) input)
   in
-  Compare.within side (fun () -> List.find_map one (conjuncts c.test))
+  Compare.within side (fun () -> List.find_map one (Drawn.conjuncts c.test))
 
 (* ---- one function ---- *)
 
@@ -435,6 +432,7 @@ let try_one program ~texts id =
       let instead n m = List.map2 (rework program (fun ty value -> if is_number ty && value = Eval.I n then Some (Eval.I m) else None)) params input in
       let together = List.concat_map (fun n -> List.map (instead n) [ 0L; 1L; 2L ]) (List.take 10 !numbers) in
       let candidates = together @ Fitting.without program params input @ List.concat (List.mapi one_of (List.combine params input)) in
+      let candidates = List.filter (( <> ) input) candidates in
       let good input = if !left <= 0 then None else (decr left; match ask input with answer when is_wanted answer -> Some (input, answer) | _ -> None | exception _ -> None) in
       match List.find_map good candidates with Some (input, answer) -> go input answer | None -> (input, answer)
     in

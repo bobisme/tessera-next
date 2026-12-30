@@ -718,9 +718,11 @@ and keeping_rule scope (e : expr) tag parts =
   else
     let inner = { program; vars = []; names = List.mapi (fun i _ -> Rules.numbered i) parts } in
     let tests = List.map (fun (rule : Rules.rule) -> (rule.holds, code inner rule.holds.test)) (Rules.of_type program.types ty tag) in
+    let rule = match look ty with Con (key, types) when is_ruled program.types key -> Some (rule_id key, types) | _ -> None in
     fun stops_as locals ->
       let found = all stops_as locals in
       List.iter (fun (c, test) -> if not (holds_now c (fun () -> test None found)) then breaks (env_of inner None found) c (place program e.pos)) tests;
+      Option.iter (fun (id, types) -> (get (ready program id types).requires) (At e.pos) found) rule;
       found
 
 (* From left to right. *)
