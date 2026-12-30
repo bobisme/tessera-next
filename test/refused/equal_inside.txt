@@ -2,22 +2,32 @@
 type Grow a ← Leaf | Node(a, Grow (Array a))
 start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{start = start}"
--- 3:41: = does not work for Grow I64
+-- 3:41: = does not work for Grow I64: it leads to more and more types, Grow I64, Grow (Array I64), Grow (Array (Array I64)), …, and each would need code of its own; let Grow a contain itself only as Grow a, with the same parameters
 
 == nor with a type that has cases
 type Grow a ← Leaf | Node(a, Grow (Option a))
 start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{start = start}"
--- 3:41: = does not work for Grow I64
+-- 3:41: = does not work for Grow I64: it leads to more and more types, Grow I64, Grow (Option I64), Grow (Option (Option I64)), …, and each would need code of its own; let Grow a contain itself only as Grow a, with the same parameters
 
 == nor if it doubles each time
 type Grow a ← Leaf | Node(a, Grow (a, a))
 start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{start = start}"
--- 3:41: = does not work for Grow I64
+-- 3:41: = does not work for Grow I64: it leads to more and more types, Grow I64, Grow (I64, I64), Grow ((I64, I64), (I64, I64)), …, and each would need code of its own; let Grow a contain itself only as Grow a, with the same parameters
 
 == and it has no order
 type Grow a ← Leaf < Node(a, Grow (a, a))
 start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{max(start, start)}"
 -- 1:22: Grow (a, a) has no order, so Node cannot hold it in a type with < between its cases
+
+== more types than anybody can look at, none of them deep
+type G a b ← E | N(G (G (Option ()) b) (G String b), G (G Bool b) (G b b))
+same(x: G I64 I64) → Bool ← x = x
+-- 2:31: = does not work for G I64 I64: it leads to more and more types, G I64 I64, G (G (Option Unit) I64) (G String I64), G (G Bool I64) (G I64 I64), …, and each would need code of its own; let G a b contain itself only as G a b, with the same parameters
+
+== a type that comes to an end, but only after tens of thousands of others
+type P a b c d e f g h ← E | N(P b a c d e f g h, P b c d e f g h a)
+same(x: P I64 () Bool String Rune (Option I64) (Option Bool) (Option Rune)) → Bool ← x = x
+-- 2:88: = does not work for P I64 Unit Bool String Rune (Option I64) (Option Bool) (Option Rune): it leads to more and more types, P I64 Unit Bool String Rune (Option I64) (Option Bool) (Option Rune), P Unit I64 Bool String Rune (Option I64) (Option Bool) (Option Rune), P Unit Bool String Rune (Option I64) (Option Bool) (Option Rune) I64, …, and each would need code of its own; let P a b c d e f g h contain itself only as P a b c d e f g h, with the same parameters

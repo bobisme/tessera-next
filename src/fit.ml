@@ -61,22 +61,22 @@ let expect pos want got = if not (unify want got) then mismatch pos want got
 let could_have_order env ty =
   let table = env.world.table in
   (* Each type once, as in Types.belongs. *)
-  let seen = ref [] in
-  let rec go depth ty =
+  let seen = ref [] and within = limit table in
+  let rec go ty =
     match look ty with
-    | Con ("Descending", parts) | Tuple parts -> List.find_map (go depth) parts
-    | Con (name, parts) as ty when has_end depth ty && not (Hashtbl.mem env.world.library.types name || is_kinds name || List.mem ty !seen) -> (
+    | Con ("Descending", parts) | Tuple parts -> List.find_map go parts
+    | Con (name, parts) as ty when not (Hashtbl.mem env.world.library.types name || is_kinds name || List.mem ty !seen) && within ty -> (
         seen := ty :: !seen;
         match shape table name parts with
         (* With a < below it, only what this asks of the parameters can be missing. *)
         | _ when own_operation table name "<" <> None ->
-            List.find_map (fun (group, i) -> if group = "Ord" then go (depth + 1) (List.nth parts i) else None) (Option.get (own_operation table name "<"))
-        | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map (go (depth + 1)) (List.concat_map snd cases)
+            List.find_map (fun (group, i) -> if group = "Ord" then go (List.nth parts i) else None) (Option.get (own_operation table name "<"))
+        | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map go (List.concat_map snd cases)
         | Cases (_ :: _ :: _) -> Some (plain name)
         | _ -> None)
     | _ -> None
   in
-  go 0 ty
+  go ty
 
 (* What has to stand below this type, so that it belongs to a group. *)
 let lines_missing env group ty =
@@ -104,10 +104,12 @@ let demand env pos group ty why =
         match Json.refused env.world.table ~texts ~library:(Hashtbl.mem library.types) ~own env.given group ty with
         | Some reason -> error pos "%s does not work for %s: %s" why (show ty) reason
         | None -> ()
-      else if not (belongs env.world.table env.given group ty) then
-        match look ty with
-        | Var name -> error pos "%s needs 'where %s %s' in the signature" why (if group = "Sum" then "Num" else group) name
-        | _ ->
+      else
+        match (belonging env.world.table env.given group ty, look ty) with
+        | `Yes, _ -> ()
+        | `Too_many, _ -> error pos "%s does not work for %s: %s" why (show ty) (more_and_more env.world.table group ty)
+        | `No, Var name -> error pos "%s needs 'where %s %s' in the signature" why (if group = "Sum" then "Num" else group) name
+        | `No, _ ->
             let hint =
               match if group = "Ord" then could_have_order env ty else None with
               | Some name -> Printf.sprintf "; for an order, write < in place of | between the cases of %s, the smallest first" name
@@ -117,6 +119,28 @@ let demand env pos group ty why =
               | None -> ""
             in
             error pos "%s does not work for %s%s" why (show ty) hint)
+
+(* f"{x}": every type has a text, but one that leads to more and more types would need more and more functions for it. *)
+let demand_text env pos ty =
+  later env (fun () ->
+      let table = env.world.table in
+      let seen = Hashtbl.create 8 and within = limit table in
+      let rec has_end ty =
+        match look ty with
+        | Con (name, _) when Hashtbl.mem env.world.below (below_id name Syntax.own_look) || is_foreign env.world name -> true
+        | Con (name, parts) as ty ->
+            Hashtbl.mem seen ty
+            || (Hashtbl.replace seen ty ();
+                within ty
+                &&
+                match shape table name parts with
+                | Basic -> List.for_all has_end parts
+                | Record fields -> List.for_all (fun (_, ty) -> has_end ty) fields
+                | Cases cases -> List.for_all (fun (_, parts) -> List.for_all has_end parts) cases)
+        | Tuple parts -> List.for_all has_end parts
+        | Fun _ | Var _ | Unknown _ -> true
+      in
+      if not (has_end ty) then error pos "f\"{…}\" does not work for %s: %s" (show ty) (more_and_more table "text" ty))
 
 let make (e : expr) ty d = { T.e = d; ty; pos = e.pos }
 

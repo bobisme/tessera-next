@@ -1,0 +1,54 @@
+== nobody counts the types with parameters
+src/types.ml
+--     | ty -> decr left; !left >= 0 && is_small ty
+++     | ty -> decr left; is_small ty
+
+== the way through types with a single case goes round and round
+src/json.ml
+-- else if List.mem ty seen then None else
+++ else
+
+== a record that holds itself is written out as words
+src/flat.ml
+--   each (fun n -> let n = find n in if holds_itself n then whole n);
+++   each (fun n -> let n = find n in if holds_itself n && n.whole then whole n);
+
+== a record without a value is drawn for ever
+src/drawn.ml
+-- if least program ty all = None then no_value else
+++ if false then no_value else
+
+== a text for more and more types is not refused
+src/fit.ml
+--       if not (has_end ty) then error pos
+++       if (not (has_end ty)) && false then error pos
+
+== the look of a type counts for nothing, so what is in it needs an end
+src/fit.ml
+-- when Hashtbl.mem env.world.below (below_id name Syntax.own_look) || is_foreign env.world name -> true
+++ when is_foreign env.world name -> true
+
+== the build has no limit for the functions that a type brings along
+src/lower.ml
+-- && grows s.program.types s.deep ("the " ^ what) [ ty ] then without_end
+++ && false then without_end
+
+== the checker in Tessera counts no types
+programs/compiler/src/types.tes
+--     _ → if left > 0 then Some(left - 1) else None
+++     _ → if left > 0 then Some(left - 0) else None
+
+== the checker in Tessera refuses no text
+programs/compiler/src/fit.tes
+--   isOk(go(([], mostTypes(scope.world.table)), ty))
+++   true ∨ isOk(go(([], mostTypes(scope.world.table)), ty))
+
+== the call that led to types without end is forgotten
+src/lower.ml
+--       s.from <- from;
+++       s.from <- None; ignore from;
+
+== the checker in Tessera has the same way out for everything
+programs/compiler/src/types.tes
+--           "f" → f"
+++           "text" → f"

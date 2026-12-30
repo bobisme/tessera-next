@@ -25,13 +25,13 @@ src/compare.ml
 
 == a type that grows at each call is written out in the evaluator
 src/eval.ml
---   let is_small = List.for_all (Types.has_end ~most:30 0) types in
+--   let is_small = List.for_all (Types.is_small ~most:30) types in
 ++   let is_small = List.for_all (fun _ -> true) types in
 
 == a type of a thousand parts is written out at each call in the evaluator
 src/eval.ml
--- Types.has_end ~most:30 0
-++ Types.has_end 0
+-- (Types.is_small ~most:30)
+++ (fun ty -> Types.is_small ty)
 
 == what the evaluator could not prepare once stays broken
 src/eval.ml

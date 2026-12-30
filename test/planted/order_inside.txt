@@ -1,22 +1,22 @@
 == the hint for an order does not look into a type that has one
 src/fit.ml
---         | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map (go (depth + 1)) (List.concat_map snd cases)
+--         | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map go (List.concat_map snd cases)
 ++         | Cases (_ :: _ :: _) when has_order table name -> None
 
 == types that get larger inside of themselves have no end for =
 src/types.ml
---   depth < 100 && left most ty > 0
-++   depth < 100 && left most ty > min_int
+--   left 40 most ty > 0
+++   left 40 most ty > min_int
 
 == a type that is in itself twice is looked at twice each time
 src/types.ml
---   let once group depth ty inside = List.mem (group, ty) !seen || (has_end depth ty && (seen := (group, ty) :: !seen; inside (depth + 1))) in
-++   let once group depth ty inside = let old = !seen in List.mem (group, ty) old || (has_end depth ty && (seen := (group, ty) :: old; let good = inside (depth + 1) in seen := old; good)) in
+--         if within ty then inside () else (too_many := true; false))
+++         if within ty then (let good = inside () in Hashtbl.remove seen (group, ty); good) else (too_many := true; false))
 
 == what an own < asks of its parameters forgets which types were looked at
 src/types.ml
---         List.length own = List.length signs && once group depth ty (fun depth -> List.for_all (fun (group, i) -> belongs depth group (List.nth parts i)) (List.concat own))
-++         List.length own = List.length signs && once group depth ty (fun depth -> seen := []; List.for_all (fun (group, i) -> belongs depth group (List.nth parts i)) (List.concat own))
+--         List.length own = List.length signs && once group ty (fun () -> List.for_all (fun (group, i) -> belongs group (List.nth parts i)) (List.concat own))
+++         List.length own = List.length signs && once group ty (fun () -> Hashtbl.reset seen; List.for_all (fun (group, i) -> belongs group (List.nth parts i)) (List.concat own))
 
 == the hint for an order wants < between the cases of a type that has its own
 src/fit.ml
@@ -25,5 +25,5 @@ src/fit.ml
 
 == machine code for larger and larger types is made for ever
 src/lower.ml
---   if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.deep id types then
+--   if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.program.types s.deep id types then
 ++   if types <> [] && Array.length Sys.argv > 100 then

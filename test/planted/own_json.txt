@@ -35,8 +35,8 @@ src/json.ml
 
 == what is in a Box is not looked at
 src/json.ml
---           if needed = "toJson" then go depth part
-++           if needed = "toJson" then (ignore depth; None)
+--           if needed = "toJson" then go part
+++           if needed = "toJson" then None
 
 == a toJson can be a constant
 src/declarations.ml
@@ -70,8 +70,8 @@ src/declarations.ml
 
 == null in a Some is written, and read as None
 src/json.ml
---         match own inner with
-++         match if true then None else own inner with
+--         match own [] inner with
+++         match if true then None else own [] inner with
 
 == a text is not looked at although only one arm comes from the library
 src/definitions.ml

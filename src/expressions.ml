@@ -515,4 +515,5 @@ and binding env (b : binding) =
 (* The text of a value, as in f"{value}". Every type has one; only a Secret will be refused here. *)
 and text env value =
   let value = expr env (fresh ()) value in
+  demand_text env value.pos value.ty;
   { T.e = T.Show value; ty = string; pos = value.pos }

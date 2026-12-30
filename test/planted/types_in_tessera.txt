@@ -20,5 +20,5 @@ programs/compiler/src/fit.tes
 
 == the types in Tessera: a Dict can be a key
 programs/compiler/src/types.tes
---       Con("Dict", parts) → if key then Err(()) else each(depth, seen, parts)
-++       Con("Dict", parts) → each(depth, seen, parts)
+--       Con("Dict", parts) → if key then Err(Lacks.It) else each(seen, parts)
+++       Con("Dict", parts) → each(seen, parts)

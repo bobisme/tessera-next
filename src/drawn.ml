@@ -22,35 +22,35 @@ let inside program ty =
 
 (* Can its values grow without end, since it contains itself, or something that does? *)
 let grows program ty =
-  let ended = Hashtbl.create 16 in
-  let rec go depth above ty =
+  let ended = Hashtbl.create 16 and within = limit program.types in
+  let rec go above ty =
     let ty = closed ty in
-    List.mem ty above || (not (has_end depth ty))
+    List.mem ty above
     || (not (Hashtbl.mem ended ty))
-       && (List.exists (go (depth + 1) (ty :: above)) (inside program ty)
+       && ((not (within ty)) || List.exists (go (ty :: above)) (inside program ty)
           || (Hashtbl.replace ended ty (); false))
   in
-  go 0 [] ty
+  go [] ty
 
 (* Is this type there inside of another one? *)
 let reaches program wanted ty =
-  let seen = Hashtbl.create 16 in
-  let rec go depth ty =
+  let seen = Hashtbl.create 16 and within = limit program.types in
+  let rec go ty =
     let ty = closed ty in
-    ty = wanted || (has_end depth ty && not (Hashtbl.mem seen ty) && (Hashtbl.replace seen ty (); List.exists (go (depth + 1)) (inside program ty)))
+    ty = wanted || ((not (Hashtbl.mem seen ty)) && within ty && (Hashtbl.replace seen ty (); List.exists go (inside program ty)))
   in
-  go 0 ty
+  go ty
 
 (* How deep the least value of a type is, for the types that this one can hold. A type without any value is not in the answer. *)
 let least program ty =
-  let all = Hashtbl.create 16 and least = Hashtbl.create 16 in
-  let rec collect depth ty =
+  let all = Hashtbl.create 16 and least = Hashtbl.create 16 and within = limit program.types in
+  let rec collect ty =
     let ty = closed ty in
-    if has_end depth ty && not (Hashtbl.mem all ty) then (
+    if (not (Hashtbl.mem all ty)) && within ty then (
       Hashtbl.replace all ty ();
-      List.iter (collect (depth + 1)) (inside program ty))
+      List.iter collect (inside program ty))
   in
-  collect 0 ty;
+  collect ty;
   let depth_of ty = Hashtbl.find_opt least (closed ty) in
   let deepest parts = List.fold_left (fun depth ty -> match (depth, depth_of ty) with Some a, Some b -> Some (max a b) | _ -> None) (Some 0) parts in
   let of_type ty =
@@ -112,12 +112,14 @@ let one_of all ty = match all with [ only ] -> only | _ -> choose (below (int (L
 
 let draw_body program ty =
   let size = local "size" i64 in
+  let no_value = call ".stop" [ ty ] [ text (Printf.sprintf "%s has no value: each one would have to contain another" (Types.show ty)) ] ty in
+  let product all = if least program ty all = None then no_value else make ty (Product (parts program ty all)) in
   let cases all =
     let possible, ends = possible program ty all in
     let made (tag, (_, held)) = make ty (Case (tag, parts program ty held)) in
     let tags which = one_of (List.map (fun (tag, _) -> int tag) which) i64 in
     let tag = if List.length possible = List.length all then below (int (List.length all)) else tags possible in
-    if possible = [] then call ".stop" [ ty ] [ text (Printf.sprintf "%s has no value: each one would have to contain another" (Types.show ty)) ] ty
+    if possible = [] then no_value
     else
       let tag =
         if not (grows program ty) then tag
@@ -130,10 +132,10 @@ let draw_body program ty =
       if List.length possible = 1 then made (List.hd possible) else choose tag (List.map (fun one -> ((if fst one = last then any i64 else number (fst one)), made one)) possible) ty
   in
   match ty with
-  | Tuple all -> make ty (Product (parts program ty all))
+  | Tuple all -> product all
   | Con (name, arguments) -> (
       match shape program.types name arguments with
-      | Record fields -> make ty (Product (parts program ty (List.map snd fields)))
+      | Record fields -> product (List.map snd fields)
       | Cases all -> cases all
       | Basic -> failwith ("no random values for " ^ name))
   | Fun _ | Var _ | Unknown _ -> failwith "no random values for this type"

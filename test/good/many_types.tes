@@ -1,0 +1,134 @@
+# Many types with parameters in one, as in a large program: no reason to say that there is no end to them.
+
+type Page a ← ⟨items: Array a, next: Option String⟩
+type Loaded a ← Waiting | Failed(String) | Ready(a)
+
+type R0 ← ⟨id: I64⟩
+type R1 ← ⟨id: I64⟩
+type R2 ← ⟨id: I64⟩
+type R3 ← ⟨id: I64⟩
+type R4 ← ⟨id: I64⟩
+type R5 ← ⟨id: I64⟩
+type R6 ← ⟨id: I64⟩
+type R7 ← ⟨id: I64⟩
+type R8 ← ⟨id: I64⟩
+type R9 ← ⟨id: I64⟩
+type R10 ← ⟨id: I64⟩
+type R11 ← ⟨id: I64⟩
+type R12 ← ⟨id: I64⟩
+type R13 ← ⟨id: I64⟩
+type R14 ← ⟨id: I64⟩
+type R15 ← ⟨id: I64⟩
+type R16 ← ⟨id: I64⟩
+type R17 ← ⟨id: I64⟩
+type R18 ← ⟨id: I64⟩
+type R19 ← ⟨id: I64⟩
+type R20 ← ⟨id: I64⟩
+type R21 ← ⟨id: I64⟩
+type R22 ← ⟨id: I64⟩
+type R23 ← ⟨id: I64⟩
+type R24 ← ⟨id: I64⟩
+type R25 ← ⟨id: I64⟩
+type R26 ← ⟨id: I64⟩
+type R27 ← ⟨id: I64⟩
+type R28 ← ⟨id: I64⟩
+type R29 ← ⟨id: I64⟩
+type R30 ← ⟨id: I64⟩
+type R31 ← ⟨id: I64⟩
+type R32 ← ⟨id: I64⟩
+type R33 ← ⟨id: I64⟩
+type R34 ← ⟨id: I64⟩
+type R35 ← ⟨id: I64⟩
+type R36 ← ⟨id: I64⟩
+type R37 ← ⟨id: I64⟩
+type R38 ← ⟨id: I64⟩
+type R39 ← ⟨id: I64⟩
+type R40 ← ⟨id: I64⟩
+type R41 ← ⟨id: I64⟩
+type R42 ← ⟨id: I64⟩
+type R43 ← ⟨id: I64⟩
+type R44 ← ⟨id: I64⟩
+type R45 ← ⟨id: I64⟩
+type R46 ← ⟨id: I64⟩
+type R47 ← ⟨id: I64⟩
+type R48 ← ⟨id: I64⟩
+type R49 ← ⟨id: I64⟩
+type R50 ← ⟨id: I64⟩
+type R51 ← ⟨id: I64⟩
+type R52 ← ⟨id: I64⟩
+type R53 ← ⟨id: I64⟩
+type R54 ← ⟨id: I64⟩
+type R55 ← ⟨id: I64⟩
+type R56 ← ⟨id: I64⟩
+type R57 ← ⟨id: I64⟩
+type R58 ← ⟨id: I64⟩
+type R59 ← ⟨id: I64⟩
+
+type G0 ← ⟨a: Page R0, b: Loaded R0, c: Loaded (Page R0), d: Page (Loaded R0), e: Loaded (Loaded R0), f: Page (Page R0), g: Loaded (Option R0), h: Page (Option R0), i: Loaded (Array R0), j: Page (Array R0)⟩
+type G1 ← ⟨a: Page R1, b: Loaded R1, c: Loaded (Page R1), d: Page (Loaded R1), e: Loaded (Loaded R1), f: Page (Page R1), g: Loaded (Option R1), h: Page (Option R1), i: Loaded (Array R1), j: Page (Array R1)⟩
+type G2 ← ⟨a: Page R2, b: Loaded R2, c: Loaded (Page R2), d: Page (Loaded R2), e: Loaded (Loaded R2), f: Page (Page R2), g: Loaded (Option R2), h: Page (Option R2), i: Loaded (Array R2), j: Page (Array R2)⟩
+type G3 ← ⟨a: Page R3, b: Loaded R3, c: Loaded (Page R3), d: Page (Loaded R3), e: Loaded (Loaded R3), f: Page (Page R3), g: Loaded (Option R3), h: Page (Option R3), i: Loaded (Array R3), j: Page (Array R3)⟩
+type G4 ← ⟨a: Page R4, b: Loaded R4, c: Loaded (Page R4), d: Page (Loaded R4), e: Loaded (Loaded R4), f: Page (Page R4), g: Loaded (Option R4), h: Page (Option R4), i: Loaded (Array R4), j: Page (Array R4)⟩
+type G5 ← ⟨a: Page R5, b: Loaded R5, c: Loaded (Page R5), d: Page (Loaded R5), e: Loaded (Loaded R5), f: Page (Page R5), g: Loaded (Option R5), h: Page (Option R5), i: Loaded (Array R5), j: Page (Array R5)⟩
+type G6 ← ⟨a: Page R6, b: Loaded R6, c: Loaded (Page R6), d: Page (Loaded R6), e: Loaded (Loaded R6), f: Page (Page R6), g: Loaded (Option R6), h: Page (Option R6), i: Loaded (Array R6), j: Page (Array R6)⟩
+type G7 ← ⟨a: Page R7, b: Loaded R7, c: Loaded (Page R7), d: Page (Loaded R7), e: Loaded (Loaded R7), f: Page (Page R7), g: Loaded (Option R7), h: Page (Option R7), i: Loaded (Array R7), j: Page (Array R7)⟩
+type G8 ← ⟨a: Page R8, b: Loaded R8, c: Loaded (Page R8), d: Page (Loaded R8), e: Loaded (Loaded R8), f: Page (Page R8), g: Loaded (Option R8), h: Page (Option R8), i: Loaded (Array R8), j: Page (Array R8)⟩
+type G9 ← ⟨a: Page R9, b: Loaded R9, c: Loaded (Page R9), d: Page (Loaded R9), e: Loaded (Loaded R9), f: Page (Page R9), g: Loaded (Option R9), h: Page (Option R9), i: Loaded (Array R9), j: Page (Array R9)⟩
+type G10 ← ⟨a: Page R10, b: Loaded R10, c: Loaded (Page R10), d: Page (Loaded R10), e: Loaded (Loaded R10), f: Page (Page R10), g: Loaded (Option R10), h: Page (Option R10), i: Loaded (Array R10), j: Page (Array R10)⟩
+type G11 ← ⟨a: Page R11, b: Loaded R11, c: Loaded (Page R11), d: Page (Loaded R11), e: Loaded (Loaded R11), f: Page (Page R11), g: Loaded (Option R11), h: Page (Option R11), i: Loaded (Array R11), j: Page (Array R11)⟩
+type G12 ← ⟨a: Page R12, b: Loaded R12, c: Loaded (Page R12), d: Page (Loaded R12), e: Loaded (Loaded R12), f: Page (Page R12), g: Loaded (Option R12), h: Page (Option R12), i: Loaded (Array R12), j: Page (Array R12)⟩
+type G13 ← ⟨a: Page R13, b: Loaded R13, c: Loaded (Page R13), d: Page (Loaded R13), e: Loaded (Loaded R13), f: Page (Page R13), g: Loaded (Option R13), h: Page (Option R13), i: Loaded (Array R13), j: Page (Array R13)⟩
+type G14 ← ⟨a: Page R14, b: Loaded R14, c: Loaded (Page R14), d: Page (Loaded R14), e: Loaded (Loaded R14), f: Page (Page R14), g: Loaded (Option R14), h: Page (Option R14), i: Loaded (Array R14), j: Page (Array R14)⟩
+type G15 ← ⟨a: Page R15, b: Loaded R15, c: Loaded (Page R15), d: Page (Loaded R15), e: Loaded (Loaded R15), f: Page (Page R15), g: Loaded (Option R15), h: Page (Option R15), i: Loaded (Array R15), j: Page (Array R15)⟩
+type G16 ← ⟨a: Page R16, b: Loaded R16, c: Loaded (Page R16), d: Page (Loaded R16), e: Loaded (Loaded R16), f: Page (Page R16), g: Loaded (Option R16), h: Page (Option R16), i: Loaded (Array R16), j: Page (Array R16)⟩
+type G17 ← ⟨a: Page R17, b: Loaded R17, c: Loaded (Page R17), d: Page (Loaded R17), e: Loaded (Loaded R17), f: Page (Page R17), g: Loaded (Option R17), h: Page (Option R17), i: Loaded (Array R17), j: Page (Array R17)⟩
+type G18 ← ⟨a: Page R18, b: Loaded R18, c: Loaded (Page R18), d: Page (Loaded R18), e: Loaded (Loaded R18), f: Page (Page R18), g: Loaded (Option R18), h: Page (Option R18), i: Loaded (Array R18), j: Page (Array R18)⟩
+type G19 ← ⟨a: Page R19, b: Loaded R19, c: Loaded (Page R19), d: Page (Loaded R19), e: Loaded (Loaded R19), f: Page (Page R19), g: Loaded (Option R19), h: Page (Option R19), i: Loaded (Array R19), j: Page (Array R19)⟩
+type G20 ← ⟨a: Page R20, b: Loaded R20, c: Loaded (Page R20), d: Page (Loaded R20), e: Loaded (Loaded R20), f: Page (Page R20), g: Loaded (Option R20), h: Page (Option R20), i: Loaded (Array R20), j: Page (Array R20)⟩
+type G21 ← ⟨a: Page R21, b: Loaded R21, c: Loaded (Page R21), d: Page (Loaded R21), e: Loaded (Loaded R21), f: Page (Page R21), g: Loaded (Option R21), h: Page (Option R21), i: Loaded (Array R21), j: Page (Array R21)⟩
+type G22 ← ⟨a: Page R22, b: Loaded R22, c: Loaded (Page R22), d: Page (Loaded R22), e: Loaded (Loaded R22), f: Page (Page R22), g: Loaded (Option R22), h: Page (Option R22), i: Loaded (Array R22), j: Page (Array R22)⟩
+type G23 ← ⟨a: Page R23, b: Loaded R23, c: Loaded (Page R23), d: Page (Loaded R23), e: Loaded (Loaded R23), f: Page (Page R23), g: Loaded (Option R23), h: Page (Option R23), i: Loaded (Array R23), j: Page (Array R23)⟩
+type G24 ← ⟨a: Page R24, b: Loaded R24, c: Loaded (Page R24), d: Page (Loaded R24), e: Loaded (Loaded R24), f: Page (Page R24), g: Loaded (Option R24), h: Page (Option R24), i: Loaded (Array R24), j: Page (Array R24)⟩
+type G25 ← ⟨a: Page R25, b: Loaded R25, c: Loaded (Page R25), d: Page (Loaded R25), e: Loaded (Loaded R25), f: Page (Page R25), g: Loaded (Option R25), h: Page (Option R25), i: Loaded (Array R25), j: Page (Array R25)⟩
+type G26 ← ⟨a: Page R26, b: Loaded R26, c: Loaded (Page R26), d: Page (Loaded R26), e: Loaded (Loaded R26), f: Page (Page R26), g: Loaded (Option R26), h: Page (Option R26), i: Loaded (Array R26), j: Page (Array R26)⟩
+type G27 ← ⟨a: Page R27, b: Loaded R27, c: Loaded (Page R27), d: Page (Loaded R27), e: Loaded (Loaded R27), f: Page (Page R27), g: Loaded (Option R27), h: Page (Option R27), i: Loaded (Array R27), j: Page (Array R27)⟩
+type G28 ← ⟨a: Page R28, b: Loaded R28, c: Loaded (Page R28), d: Page (Loaded R28), e: Loaded (Loaded R28), f: Page (Page R28), g: Loaded (Option R28), h: Page (Option R28), i: Loaded (Array R28), j: Page (Array R28)⟩
+type G29 ← ⟨a: Page R29, b: Loaded R29, c: Loaded (Page R29), d: Page (Loaded R29), e: Loaded (Loaded R29), f: Page (Page R29), g: Loaded (Option R29), h: Page (Option R29), i: Loaded (Array R29), j: Page (Array R29)⟩
+type G30 ← ⟨a: Page R30, b: Loaded R30, c: Loaded (Page R30), d: Page (Loaded R30), e: Loaded (Loaded R30), f: Page (Page R30), g: Loaded (Option R30), h: Page (Option R30), i: Loaded (Array R30), j: Page (Array R30)⟩
+type G31 ← ⟨a: Page R31, b: Loaded R31, c: Loaded (Page R31), d: Page (Loaded R31), e: Loaded (Loaded R31), f: Page (Page R31), g: Loaded (Option R31), h: Page (Option R31), i: Loaded (Array R31), j: Page (Array R31)⟩
+type G32 ← ⟨a: Page R32, b: Loaded R32, c: Loaded (Page R32), d: Page (Loaded R32), e: Loaded (Loaded R32), f: Page (Page R32), g: Loaded (Option R32), h: Page (Option R32), i: Loaded (Array R32), j: Page (Array R32)⟩
+type G33 ← ⟨a: Page R33, b: Loaded R33, c: Loaded (Page R33), d: Page (Loaded R33), e: Loaded (Loaded R33), f: Page (Page R33), g: Loaded (Option R33), h: Page (Option R33), i: Loaded (Array R33), j: Page (Array R33)⟩
+type G34 ← ⟨a: Page R34, b: Loaded R34, c: Loaded (Page R34), d: Page (Loaded R34), e: Loaded (Loaded R34), f: Page (Page R34), g: Loaded (Option R34), h: Page (Option R34), i: Loaded (Array R34), j: Page (Array R34)⟩
+type G35 ← ⟨a: Page R35, b: Loaded R35, c: Loaded (Page R35), d: Page (Loaded R35), e: Loaded (Loaded R35), f: Page (Page R35), g: Loaded (Option R35), h: Page (Option R35), i: Loaded (Array R35), j: Page (Array R35)⟩
+type G36 ← ⟨a: Page R36, b: Loaded R36, c: Loaded (Page R36), d: Page (Loaded R36), e: Loaded (Loaded R36), f: Page (Page R36), g: Loaded (Option R36), h: Page (Option R36), i: Loaded (Array R36), j: Page (Array R36)⟩
+type G37 ← ⟨a: Page R37, b: Loaded R37, c: Loaded (Page R37), d: Page (Loaded R37), e: Loaded (Loaded R37), f: Page (Page R37), g: Loaded (Option R37), h: Page (Option R37), i: Loaded (Array R37), j: Page (Array R37)⟩
+type G38 ← ⟨a: Page R38, b: Loaded R38, c: Loaded (Page R38), d: Page (Loaded R38), e: Loaded (Loaded R38), f: Page (Page R38), g: Loaded (Option R38), h: Page (Option R38), i: Loaded (Array R38), j: Page (Array R38)⟩
+type G39 ← ⟨a: Page R39, b: Loaded R39, c: Loaded (Page R39), d: Page (Loaded R39), e: Loaded (Loaded R39), f: Page (Page R39), g: Loaded (Option R39), h: Page (Option R39), i: Loaded (Array R39), j: Page (Array R39)⟩
+type G40 ← ⟨a: Page R40, b: Loaded R40, c: Loaded (Page R40), d: Page (Loaded R40), e: Loaded (Loaded R40), f: Page (Page R40), g: Loaded (Option R40), h: Page (Option R40), i: Loaded (Array R40), j: Page (Array R40)⟩
+type G41 ← ⟨a: Page R41, b: Loaded R41, c: Loaded (Page R41), d: Page (Loaded R41), e: Loaded (Loaded R41), f: Page (Page R41), g: Loaded (Option R41), h: Page (Option R41), i: Loaded (Array R41), j: Page (Array R41)⟩
+type G42 ← ⟨a: Page R42, b: Loaded R42, c: Loaded (Page R42), d: Page (Loaded R42), e: Loaded (Loaded R42), f: Page (Page R42), g: Loaded (Option R42), h: Page (Option R42), i: Loaded (Array R42), j: Page (Array R42)⟩
+type G43 ← ⟨a: Page R43, b: Loaded R43, c: Loaded (Page R43), d: Page (Loaded R43), e: Loaded (Loaded R43), f: Page (Page R43), g: Loaded (Option R43), h: Page (Option R43), i: Loaded (Array R43), j: Page (Array R43)⟩
+type G44 ← ⟨a: Page R44, b: Loaded R44, c: Loaded (Page R44), d: Page (Loaded R44), e: Loaded (Loaded R44), f: Page (Page R44), g: Loaded (Option R44), h: Page (Option R44), i: Loaded (Array R44), j: Page (Array R44)⟩
+type G45 ← ⟨a: Page R45, b: Loaded R45, c: Loaded (Page R45), d: Page (Loaded R45), e: Loaded (Loaded R45), f: Page (Page R45), g: Loaded (Option R45), h: Page (Option R45), i: Loaded (Array R45), j: Page (Array R45)⟩
+type G46 ← ⟨a: Page R46, b: Loaded R46, c: Loaded (Page R46), d: Page (Loaded R46), e: Loaded (Loaded R46), f: Page (Page R46), g: Loaded (Option R46), h: Page (Option R46), i: Loaded (Array R46), j: Page (Array R46)⟩
+type G47 ← ⟨a: Page R47, b: Loaded R47, c: Loaded (Page R47), d: Page (Loaded R47), e: Loaded (Loaded R47), f: Page (Page R47), g: Loaded (Option R47), h: Page (Option R47), i: Loaded (Array R47), j: Page (Array R47)⟩
+type G48 ← ⟨a: Page R48, b: Loaded R48, c: Loaded (Page R48), d: Page (Loaded R48), e: Loaded (Loaded R48), f: Page (Page R48), g: Loaded (Option R48), h: Page (Option R48), i: Loaded (Array R48), j: Page (Array R48)⟩
+type G49 ← ⟨a: Page R49, b: Loaded R49, c: Loaded (Page R49), d: Page (Loaded R49), e: Loaded (Loaded R49), f: Page (Page R49), g: Loaded (Option R49), h: Page (Option R49), i: Loaded (Array R49), j: Page (Array R49)⟩
+type G50 ← ⟨a: Page R50, b: Loaded R50, c: Loaded (Page R50), d: Page (Loaded R50), e: Loaded (Loaded R50), f: Page (Page R50), g: Loaded (Option R50), h: Page (Option R50), i: Loaded (Array R50), j: Page (Array R50)⟩
+type G51 ← ⟨a: Page R51, b: Loaded R51, c: Loaded (Page R51), d: Page (Loaded R51), e: Loaded (Loaded R51), f: Page (Page R51), g: Loaded (Option R51), h: Page (Option R51), i: Loaded (Array R51), j: Page (Array R51)⟩
+type G52 ← ⟨a: Page R52, b: Loaded R52, c: Loaded (Page R52), d: Page (Loaded R52), e: Loaded (Loaded R52), f: Page (Page R52), g: Loaded (Option R52), h: Page (Option R52), i: Loaded (Array R52), j: Page (Array R52)⟩
+type G53 ← ⟨a: Page R53, b: Loaded R53, c: Loaded (Page R53), d: Page (Loaded R53), e: Loaded (Loaded R53), f: Page (Page R53), g: Loaded (Option R53), h: Page (Option R53), i: Loaded (Array R53), j: Page (Array R53)⟩
+type G54 ← ⟨a: Page R54, b: Loaded R54, c: Loaded (Page R54), d: Page (Loaded R54), e: Loaded (Loaded R54), f: Page (Page R54), g: Loaded (Option R54), h: Page (Option R54), i: Loaded (Array R54), j: Page (Array R54)⟩
+type G55 ← ⟨a: Page R55, b: Loaded R55, c: Loaded (Page R55), d: Page (Loaded R55), e: Loaded (Loaded R55), f: Page (Page R55), g: Loaded (Option R55), h: Page (Option R55), i: Loaded (Array R55), j: Page (Array R55)⟩
+type G56 ← ⟨a: Page R56, b: Loaded R56, c: Loaded (Page R56), d: Page (Loaded R56), e: Loaded (Loaded R56), f: Page (Page R56), g: Loaded (Option R56), h: Page (Option R56), i: Loaded (Array R56), j: Page (Array R56)⟩
+type G57 ← ⟨a: Page R57, b: Loaded R57, c: Loaded (Page R57), d: Page (Loaded R57), e: Loaded (Loaded R57), f: Page (Page R57), g: Loaded (Option R57), h: Page (Option R57), i: Loaded (Array R57), j: Page (Array R57)⟩
+type G58 ← ⟨a: Page R58, b: Loaded R58, c: Loaded (Page R58), d: Page (Loaded R58), e: Loaded (Loaded R58), f: Page (Page R58), g: Loaded (Option R58), h: Page (Option R58), i: Loaded (Array R58), j: Page (Array R58)⟩
+type G59 ← ⟨a: Page R59, b: Loaded R59, c: Loaded (Page R59), d: Page (Loaded R59), e: Loaded (Loaded R59), f: Page (Page R59), g: Loaded (Option R59), h: Page (Option R59), i: Loaded (Array R59), j: Page (Array R59)⟩
+
+type All ← ⟨g0: G0, g1: G1, g2: G2, g3: G3, g4: G4, g5: G5, g6: G6, g7: G7, g8: G8, g9: G9, g10: G10, g11: G11, g12: G12, g13: G13, g14: G14, g15: G15, g16: G16, g17: G17, g18: G18, g19: G19, g20: G20, g21: G21, g22: G22, g23: G23, g24: G24, g25: G25, g26: G26, g27: G27, g28: G28, g29: G29, g30: G30, g31: G31, g32: G32, g33: G33, g34: G34, g35: G35, g36: G36, g37: G37, g38: G38, g39: G39, g40: G40, g41: G41, g42: G42, g43: G43, g44: G44, g45: G45, g46: G46, g47: G47, g48: G48, g49: G49, g50: G50, g51: G51, g52: G52, g53: G53, g54: G54, g55: G55, g56: G56, g57: G57, g58: G58, g59: G59⟩
+
+shown(all: Option All) → String ← f"{all} {toJson(all)} {all = all}"
+
+# Only checked: code for all of them takes the suite too long.
+test "many types"
+  assert length([Loaded.Ready(1), Loaded.Waiting]) = 2

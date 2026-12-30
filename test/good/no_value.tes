@@ -1,0 +1,158 @@
+# Types that no value can have, since each one would hold another. The compiler comes to an end with them, and None and [] are there.
+
+type Same ← Same(Same)
+type Node ← ⟨value: I64, next: Node⟩
+type There ← There(Back)
+type Back ← ⟨there: There, n: I64⟩
+
+all(a: Option Same, b: Option Node, c: Option There) → String ← f"{a} {b} {c} {toJson(a)} {toJson([b])} {toJson(c)}"
+
+isSame(a: Option Node, b: Option Node) → Bool ← a = b
+
+test "nothing of them"
+  assert all(None, None, None) = "None None None null [null] null"
+  assert isSame(None, None) ∧ (Option Node).fromJson("null") = Ok(None)
+
+property "only None"
+  for a: Option Same, b: Option Node, c: Array There
+    assert a = None ∧ b = None ∧ c = []
+
+# A chain of types, each in the next one, is no such type, however long it is.
+type K0 ← ⟨x: K1⟩
+type K1 ← ⟨x: K2⟩
+type K2 ← ⟨x: K3⟩
+type K3 ← ⟨x: K4⟩
+type K4 ← ⟨x: K5⟩
+type K5 ← ⟨x: K6⟩
+type K6 ← ⟨x: K7⟩
+type K7 ← ⟨x: K8⟩
+type K8 ← ⟨x: K9⟩
+type K9 ← ⟨x: K10⟩
+type K10 ← ⟨x: K11⟩
+type K11 ← ⟨x: K12⟩
+type K12 ← ⟨x: K13⟩
+type K13 ← ⟨x: K14⟩
+type K14 ← ⟨x: K15⟩
+type K15 ← ⟨x: K16⟩
+type K16 ← ⟨x: K17⟩
+type K17 ← ⟨x: K18⟩
+type K18 ← ⟨x: K19⟩
+type K19 ← ⟨x: K20⟩
+type K20 ← ⟨x: K21⟩
+type K21 ← ⟨x: K22⟩
+type K22 ← ⟨x: K23⟩
+type K23 ← ⟨x: K24⟩
+type K24 ← ⟨x: K25⟩
+type K25 ← ⟨x: K26⟩
+type K26 ← ⟨x: K27⟩
+type K27 ← ⟨x: K28⟩
+type K28 ← ⟨x: K29⟩
+type K29 ← ⟨x: K30⟩
+type K30 ← ⟨x: K31⟩
+type K31 ← ⟨x: K32⟩
+type K32 ← ⟨x: K33⟩
+type K33 ← ⟨x: K34⟩
+type K34 ← ⟨x: K35⟩
+type K35 ← ⟨x: K36⟩
+type K36 ← ⟨x: K37⟩
+type K37 ← ⟨x: K38⟩
+type K38 ← ⟨x: K39⟩
+type K39 ← ⟨x: K40⟩
+type K40 ← ⟨x: K41⟩
+type K41 ← ⟨x: K42⟩
+type K42 ← ⟨x: K43⟩
+type K43 ← ⟨x: K44⟩
+type K44 ← ⟨x: K45⟩
+type K45 ← ⟨x: K46⟩
+type K46 ← ⟨x: K47⟩
+type K47 ← ⟨x: K48⟩
+type K48 ← ⟨x: K49⟩
+type K49 ← ⟨x: K50⟩
+type K50 ← ⟨x: K51⟩
+type K51 ← ⟨x: K52⟩
+type K52 ← ⟨x: K53⟩
+type K53 ← ⟨x: K54⟩
+type K54 ← ⟨x: K55⟩
+type K55 ← ⟨x: K56⟩
+type K56 ← ⟨x: K57⟩
+type K57 ← ⟨x: K58⟩
+type K58 ← ⟨x: K59⟩
+type K59 ← ⟨x: K60⟩
+type K60 ← ⟨x: K61⟩
+type K61 ← ⟨x: K62⟩
+type K62 ← ⟨x: K63⟩
+type K63 ← ⟨x: K64⟩
+type K64 ← ⟨x: K65⟩
+type K65 ← ⟨x: K66⟩
+type K66 ← ⟨x: K67⟩
+type K67 ← ⟨x: K68⟩
+type K68 ← ⟨x: K69⟩
+type K69 ← ⟨x: K70⟩
+type K70 ← ⟨x: K71⟩
+type K71 ← ⟨x: K72⟩
+type K72 ← ⟨x: K73⟩
+type K73 ← ⟨x: K74⟩
+type K74 ← ⟨x: K75⟩
+type K75 ← ⟨x: K76⟩
+type K76 ← ⟨x: K77⟩
+type K77 ← ⟨x: K78⟩
+type K78 ← ⟨x: K79⟩
+type K79 ← ⟨x: K80⟩
+type K80 ← ⟨x: K81⟩
+type K81 ← ⟨x: K82⟩
+type K82 ← ⟨x: K83⟩
+type K83 ← ⟨x: K84⟩
+type K84 ← ⟨x: K85⟩
+type K85 ← ⟨x: K86⟩
+type K86 ← ⟨x: K87⟩
+type K87 ← ⟨x: K88⟩
+type K88 ← ⟨x: K89⟩
+type K89 ← ⟨x: K90⟩
+type K90 ← ⟨x: K91⟩
+type K91 ← ⟨x: K92⟩
+type K92 ← ⟨x: K93⟩
+type K93 ← ⟨x: K94⟩
+type K94 ← ⟨x: K95⟩
+type K95 ← ⟨x: K96⟩
+type K96 ← ⟨x: K97⟩
+type K97 ← ⟨x: K98⟩
+type K98 ← ⟨x: K99⟩
+type K99 ← ⟨x: K100⟩
+type K100 ← ⟨x: K101⟩
+type K101 ← ⟨x: K102⟩
+type K102 ← ⟨x: K103⟩
+type K103 ← ⟨x: K104⟩
+type K104 ← ⟨x: K105⟩
+type K105 ← ⟨x: K106⟩
+type K106 ← ⟨x: K107⟩
+type K107 ← ⟨x: K108⟩
+type K108 ← ⟨x: K109⟩
+type K109 ← ⟨x: K110⟩
+type K110 ← ⟨x: I64⟩
+
+isSameChain(a: Option K0) → Bool ← a = a
+
+test isSameChain
+  None ⇒ true
+
+# These grow without end, but whoever only takes them apart needs no code for more than he sees.
+type Nest a ← Nil | More(a, Nest (a, a))
+
+first(x: Nest I64) → I64 ← match x
+  Nil → 0
+  More(a, Nil) → a
+  More(_, More((a, b), _)) → a + b
+
+test first
+  Nest.Nil ⇒ 0
+  Nest.More(1, Nest.More((2, 3), Nest.Nil)) ⇒ 5
+
+# With a look of its own, nobody has to look at more.
+type Tree a ← Leaf | Fork(a, Tree (Option a))
+  f"{t}" ← match t
+    Leaf → "leaf"
+    Fork(_, _) → "fork"
+
+test "its own look"
+  t: Tree I64 ← Tree.Fork(1, Tree.Leaf)
+  assert f"{t}" = "fork"

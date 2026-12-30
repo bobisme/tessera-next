@@ -369,21 +369,21 @@ let has_unnamed program = Seq.exists (fun (id, (f : func)) -> f.at.file <> "libr
 (* What is taken for a value of this type, or for the parts of it: its < or its look. `find` gives that of one type; the parts of such a type
    do not count. Some None: neither do these, but there is nothing to find. *)
 let below_parts program find ty =
-  let seen = ref [] in
-  let rec go depth ty =
+  let seen = Hashtbl.create 8 and within = limit program.types in
+  let rec go ty =
     let ty = look ty in
     match find ty with
     | Some found -> Option.to_list found
     | None -> (
         match ty with
-        | Tuple parts -> List.concat_map (go depth) parts
-        | Con (name, parts) when has_end depth ty && List.length !seen < 500 && not (List.mem ty !seen) -> (
-            seen := ty :: !seen;
-            let all = List.concat_map (go (depth + 1)) in
+        | Tuple parts -> List.concat_map go parts
+        | Con (name, parts) when (not (Hashtbl.mem seen ty)) && within ty -> (
+            Hashtbl.replace seen ty ();
+            let all = List.concat_map go in
             match shape program.types name parts with Basic -> all parts | Record fields -> all (List.map snd fields) | Cases cases -> all (List.concat_map snd cases))
         | _ -> [])
   in
-  go 0 ty
+  go ty
 
 let orders program = below_parts program (fun ty -> Option.map Option.some (own_function program ty "<"))
 
@@ -415,7 +415,7 @@ let reached ?(through = fun _ _ -> true) program code =
     List.iter one (List.concat_map all_of code)
   and visit id types =
     let key = (id, List.map (show ~exact:true) types) in
-    if not (Hashtbl.mem seen key || grows deep id types) then (
+    if not (Hashtbl.mem seen key || grows program.types deep id types) then (
       Hashtbl.replace seen key ();
       Hashtbl.replace found id ();
       if through id types then

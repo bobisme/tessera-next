@@ -220,84 +220,148 @@ pub type Table ← ⟨known: Dict String Declared ← Dict.from([]), new: Dict S
 
   ## Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0.
   pub belongs(table: Table, store: Store, given: Array (String, String), group: String, ty: Type) → Bool ←
-    isOk(isIn(table, store, given, group, 0, [], ty))
+    isOk(belonging(table, store, given, group, ty))
+
+  ## Err: it does not, or there are too many types in it to say so.
+  pub belonging(table: Table, store: Store, given: Array (String, String), group: String, ty: Type) → Result Unit Lacks ←
+    map(isIn(table, store, given, group, ⟨types: [], left: mostTypes(table)⟩, ty), _ ↦ ())
+
+  ## The first few types that such a type leads to.
+  leadsTo(table: Table, store: Store, ty: Type) → Array Type ←
+    go(waiting: Array Type, seen: Array Type, found: Array Type) → Array Type ← match waiting
+      [] → found
+      _ if length(found) = 3 → found
+      [first, ..rest] →
+        one ← final(store, first)
+        match one
+          Tuple(parts) → go([..rest, ..parts], seen, found)
+          Fun(params, result) → go([..rest, ..params, result], seen, found)
+          Con(name, parts) if one ∉ seen → match shapeOf(table, store, name, parts)
+            Basic → go([..rest, ..parts], [..seen, one], found)
+            shape →
+              isShown ← ¬isEmpty(parts) ∧ name ∉ ["Option", "Result"] ∧ ¬isKinds(name)
+              go([..rest, ..parts, ..heldBy(shape, parts)], [..seen, one], if isShown then [..found, one] else found)
+          Con(_, _) | Var(_) | Unknown(_) → go(rest, seen, found)
+    go([ty], [], [])
+
+  ## For messages: what to do about it. A text and a toJson can be written by hand for the type that contains itself; an = cannot.
+  wayOut(table: Table, store: Store, what: String, found: Array Type) → String ←
+    names ← filterMap(found, one ↦ match one
+      Con(name, _) → Some(name)
+      _ → None)
+    match find(names, name ↦ count(names, other ↦ other = name) > 1)
+      None → ""
+      Some(name) →
+        own ← show(store, Type.Con(name, map(must(entry(table, name)).params, Type.Var)))
+        match what
+          "f" → f"; write the text yourself, below type {own}: f\"{{value}}\" ← …"
+          "toJson" → f"; write it yourself, below type {own}: toJson(value: {own}) → String ← …"
+          _ → f"; let {own} contain itself only as {own}, with the same parameters"
+
+  ## `what`: the group that asks for it; "f" is a text.
+  pub moreAndMore(table: Table, store: Store, what: String, ty: Type) → String ←
+    found ← leadsTo(table, store, ty)
+    f"it leads to more and more types, {join(map(found, show(store, _)), ", ")}, …, and each would need code of its own{wayOut(table, store, what, found)}"
 
   ## Err: it does not belong. Else the types that were looked at so far, each once for each group, since after one that does not belong the
   ## answer is known. So a type that contains itself is no problem, nor one that is in many others. All ways hand this on, also those through
   ## what an operator below a type asks of its parameters: they can lead back.
-  isIn(table: Table, store: Store, given: Array (String, String), group: String, depth: I64, seen: Seen, ty: Type) → Result Seen Unit ←
+  isIn(table: Table, store: Store, given: Array (String, String), group: String, seen: Seen, ty: Type) → Result Seen Lacks ←
     match (group, look(store, ty))
-      ("Eq" | "Key", _) → comparable(table, store, given, group = "Key", depth, seen, ty)
+      ("Eq" | "Key", _) → comparable(table, store, given, group = "Key", seen, ty)
       ("Sum", Var(name)) if ("Num", name) ∈ given → Ok(seen)
       (_, Var(name)) → seenIf((group, name) ∈ given, seen)
       (_, Unknown(_)) → Ok(seen)
       ("Num" | "Sum", Con("I64" | "F64", _)) → Ok(seen)
-      ("Num", _) → hasAll(table, store, given, group, ["+", "-", "×", "0", "1"], depth, seen, ty)
-      ("Sum", _) → hasAll(table, store, given, group, ["+", "0"], depth, seen, ty)
-      ("Ord", _) → isOrdered(table, store, given, depth, seen, ty)
-      _ → Err(())
+      ("Num", _) → hasAll(table, store, given, group, ["+", "-", "×", "0", "1"], seen, ty)
+      ("Sum", _) → hasAll(table, store, given, group, ["+", "0"], seen, ty)
+      ("Ord", _) → isOrdered(table, store, given, seen, ty)
+      _ → Err(Lacks.It)
 
   ## All these stand below the type, and its parameters are what they ask for.
-  hasAll(table: Table, store: Store, given: Array (String, String), group: String, signs: Array String, depth: I64, seen: Seen, ty: Type) → Result Seen Unit ←
+  hasAll(table: Table, store: Store, given: Array (String, String), group: String, signs: Array String, seen: Seen, ty: Type) → Result Seen Lacks ←
     match look(store, ty)
       Con(name, parts) →
         own ← filterMap(signs, sign ↦ ownOperation(table, name, sign))
-        if length(own) < length(signs) then Err(()) else if (group, ty) ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
-        else tryFold(flatMap(own, asked ↦ asked), [..seen, (group, ty)], (all, (wanted, i)) ↦ isIn(table, store, given, wanted, depth + 1, all, parts[i]))
-      _ → Err(())
+        if length(own) < length(signs) then Err(Lacks.It) else if (group, ty) ∈ seen.types then Ok(seen)
+        else tryFold(flatMap(own, asked ↦ asked), adding(store, seen, group, ty)?, (all, (wanted, i)) ↦ isIn(table, store, given, wanted, all, parts[i]))
+      _ → Err(Lacks.It)
 
-  comparable(table: Table, store: Store, given: Array (String, String), key: Bool, depth: I64, seen: Seen, ty: Type) → Result Seen Unit ←
-    itself ← (if key then "Key" else "Eq", ty)
-    each(next: I64, before: Seen, parts: Array Type) → Result Seen Unit ←
-      tryFold(parts, before, (all, part) ↦ comparable(table, store, given, key, next, all, part))
+  comparable(table: Table, store: Store, given: Array (String, String), key: Bool, seen: Seen, ty: Type) → Result Seen Lacks ←
+    group ← if key then "Key" else "Eq"
+    each(before: Seen, parts: Array Type) → Result Seen Lacks ←
+      tryFold(parts, before, (all, part) ↦ comparable(table, store, given, key, all, part))
     match look(store, ty)
-      Fun(_, _) → Err(())
-      Var(name) → seenIf(any(given, ((group, own)) ↦ own = name ∧ (group = "Key" ∨ ¬key)), seen)
+      Fun(_, _) → Err(Lacks.It)
+      Var(name) → seenIf(any(given, ((one, own)) ↦ own = name ∧ (one = "Key" ∨ ¬key)), seen)
       Unknown(_) → Ok(seen)
-      Tuple(parts) → each(depth, seen, parts)
+      Tuple(parts) → each(seen, parts)
       Con("F64", _) → seenIf(¬key, seen)
       # A Dict is inside of it, but its order does not count for the hash.
-      Con("Set", parts) → each(depth, seen, parts)
-      Con("Dict", parts) → if key then Err(()) else each(depth, seen, parts)
+      Con("Set", parts) → each(seen, parts)
+      Con("Dict", parts) → if key then Err(Lacks.It) else each(seen, parts)
       Con(name, parts) →
-        if itself ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
+        if (group, ty) ∈ seen.types then Ok(seen)
         else
-          inside ← each(depth + 1, [..seen, itself], parts)?
+          inside ← each(adding(store, seen, group, ty)?, parts)?
           match shapeOf(table, store, name, parts)
             Basic → Ok(inside)
-            Record(fields) → each(depth + 1, inside, map(fields, field ↦ field.1))
-            Cases(cases) → each(depth + 1, inside, flatMap(cases, case ↦ case.1))
+            Record(fields) → each(inside, map(fields, field ↦ field.1))
+            Cases(cases) → each(inside, flatMap(cases, case ↦ case.1))
 
   ## Of a type whose cases have an order, all that they hold has one. A type with a < below it has no such cases.
-  isOrdered(table: Table, store: Store, given: Array (String, String), depth: I64, seen: Seen, ty: Type) → Result Seen Unit ←
-    each(next: I64, before: Seen, parts: Array Type) → Result Seen Unit ←
-      tryFold(parts, before, (all, part) ↦ isOrdered(table, store, given, next, all, part))
+  isOrdered(table: Table, store: Store, given: Array (String, String), seen: Seen, ty: Type) → Result Seen Lacks ←
+    each(before: Seen, parts: Array Type) → Result Seen Lacks ←
+      tryFold(parts, before, (all, part) ↦ isOrdered(table, store, given, all, part))
     match look(store, ty)
       Con("I64" | "F64" | "String" | "Rune" | "date.Date", _) | Unknown(_) → Ok(seen)
       Var(name) → seenIf(("Ord", name) ∈ given, seen)
-      Con("Descending", parts) | Tuple(parts) → each(depth, seen, parts)
-      Con(name, _) if isSome(ownOperation(table, name, "<")) → hasAll(table, store, given, "Ord", ["<"], depth, seen, ty)
+      Con("Descending", parts) | Tuple(parts) → each(seen, parts)
+      Con(name, _) if isSome(ownOperation(table, name, "<")) → hasAll(table, store, given, "Ord", ["<"], seen, ty)
       Con(name, parts) if hasOrder(table, name) →
-        if ("Ord", ty) ∈ seen then Ok(seen) else if ¬hasEnd(store, depth, ty) then Err(())
+        if ("Ord", ty) ∈ seen.types then Ok(seen)
         else match shapeOf(table, store, name, parts)
-          Cases(cases) → each(depth + 1, [..seen, ("Ord", ty)], flatMap(cases, case ↦ case.1))
-          Record(_) | Basic → Err(())
-      Con(_, _) | Fun(_, _) → Err(())
+          Cases(cases) → each(adding(store, seen, "Ord", ty)?, flatMap(cases, case ↦ case.1))
+          Record(_) | Basic → Err(Lacks.It)
+      Con(_, _) | Fun(_, _) → Err(Lacks.It)
 
-## A group, and a type that was asked about it.
-type Seen ← Array (String, Type)
+## Why a type does not belong to a group: it lacks something, or there are too many types in it.
+pub type Lacks ← It | AnEnd
 
-seenIf(good: Bool, seen: Seen) → Result Seen Unit ← if good then Ok(seen) else Err(())
+## The groups, and the types that were asked about them; and how many more with parameters there may be.
+type Seen ← ⟨types: Array (String, Type), left: I64⟩
 
-## A type can contain itself with larger and larger parameters. This ends the way through it: too far in, or too large.
-pub hasEnd(store: Store, depth: I64, ty: Type) → Bool ←
-  left(n: I64, one: Type) → I64 ←
-    if n ≤ 0 then n
+adding(store: Store, seen: Seen, group: String, ty: Type) → Result Seen Lacks ← match within(store, seen.left, ty)
+  Some(left) → Ok(⟨types: [..seen.types, (group, ty)], left⟩)
+  None → Err(Lacks.AnEnd)
+
+seenIf(good: Bool, seen: Seen) → Result Seen Lacks ← if good then Ok(seen) else Err(Lacks.It)
+
+## A type can contain itself with larger and larger parameters, or in so many ways that nobody can look at all of them: T a b ← E | N(T (T a b) b, T b b).
+## So whoever looks through a type counts the types that have parameters. Those without any have no limit, since a program has only so many;
+## and an Option or an Array is only as many as what is in it. A program with many types uses its generic ones for many.
+pub mostTypes(table: Table) → I64 ← 500 + 10 × (length(table.known) + length(table.new))
+
+## How many more there may be behind this type. None: it is one too many, or too large.
+pub within(store: Store, left: I64, ty: Type) → Option I64 ←
+  # So many parts may still come; and no type is nested deeper than 40 by hand.
+  size(n: I64, deep: I64, one: Type) → I64 ←
+    if n ≤ 0 ∨ deep = 0 then 0
     else match look(store, one)
-      Con(_, parts) | Tuple(parts) → fold(parts, n - 1, left)
-      Fun(params, result) → left(fold(params, n - 1, left), result)
+      Con(_, parts) | Tuple(parts) → fold(parts, n - 1, (more, part) ↦ size(more, deep - 1, part))
+      Fun(params, result) → fold([..params, result], n - 1, (more, part) ↦ size(more, deep - 1, part))
       Var(_) | Unknown(_) → n - 1
-  depth < 100 ∧ left(1000, ty) > 0
+  match look(store, ty)
+    Con(_, []) → Some(left)
+    _ if size(1000, 40, ty) = 0 → None
+    Con("Array" | "Set" | "Option" | "Result" | "Dict", _) → Some(left)
+    _ → if left > 0 then Some(left - 1) else None
+
+## What a value of this shape holds. parts: what its type stands with, for one that only the runtime knows.
+pub heldBy(shape: Shape, parts: Array Type) → Array Type ← match shape
+  Record(fields) → map(fields, field ↦ field.1)
+  Cases(cases) → flatMap(cases, case ↦ case.1)
+  Basic → parts
 
 # ---------------------------------------------------------------- tests
 

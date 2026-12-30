@@ -18,7 +18,7 @@ type Own a ← Own(a)
 type Grow a ← Leaf | Node(a, Own (Grow (Array a)))
 start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{start = start}"
--- 5:41: = does not work for Grow I64
+-- 5:41: = does not work for Grow I64: it leads to more and more types, Grow I64, Own (Grow (Array I64)), Grow (Array I64), …, and each would need code of its own; let Grow a contain itself only as Grow a, with the same parameters
 
 == a type with its own < lacks only what this asks of its parameter
 type Row a ← A(a) | B

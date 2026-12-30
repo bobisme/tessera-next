@@ -130,4 +130,10 @@ f(x: A30) → String ← toJson(x)
 type T a ← E | N(a, T (a, a))
 f(x: T I64) → String ← toJson(x)
 g(x: T (I64 → I64)) → String ← toJson(x)
+-- 2:24: toJson does not work for T I64: it leads to more and more types, T I64, T (I64, I64), T ((I64, I64), (I64, I64)), …, and each would need code of its own; write it yourself, below type T a: toJson(value: T a) → String ← …
 -- 3:32: toJson does not work for T (I64 → I64): a function has no JSON
+
+== more types than anybody can look at
+type G a b ← E | N(G (G (Option ()) b) (G String b), G (G Bool b) (G b b))
+f(x: G I64 I64) → String ← toJson(x)
+-- 2:28: toJson does not work for G I64 I64: it leads to more and more types, G I64 I64, G (G (Option Unit) I64) (G String I64), G (G Bool I64) (G I64 I64), …, and each would need code of its own; write it yourself, below type G a b: toJson(value: G a b) → String ← …

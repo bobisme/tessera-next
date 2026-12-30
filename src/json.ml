@@ -22,23 +22,22 @@ let rec can_be_null ?(depth = 0) ~own table ty =
 (* `group`: toJson to write it, fromJson to read it. Why this type has no JSON, or None if it has. `given`: what the signature says about its own a, b, … `texts`: Date. `library`: is
    this a type of the library? `own`: has the program such a function for this type, and what does that ask of its parts? *)
 let refused table ~texts ~library ~own given group ty =
-  (* Each type once, as in Types.belongs: if one has no JSON, the answer is known. Only a type of the program with parameters can lead to larger ones for ever,
-     so `depth` counts those alone, and nothing else has a limit. One without an end is refused when it is compiled. *)
-  let seen = ref [] in
-  let rec go depth ty =
-    let all = List.find_map (go depth) in
-    match look ty with
-    | (Con _ | Tuple _) as ty when List.mem ty !seen -> None
-    | Con (name, _ :: _) as ty when not (List.mem name [ "Array"; "Set"; "Option"; "Result"; "Dict" ] || has_end depth ty) -> None
-    | ty -> seen := ty :: !seen; inside depth all ty
-  and inside depth all ty =
+  (* Each type once, as in Types.belonging: if one has no JSON, the answer is known. *)
+  let seen = Hashtbl.create 16 and within = limit table in
+  let rec go top =
+    match look top with
+    | (Con _ | Tuple _) as ty when Hashtbl.mem seen ty -> None
+    | Con _ as top when not (within top) -> Some (more_and_more table group ty)
+    | ty -> Hashtbl.replace seen ty (); inside ty
+  and inside ty =
+    let all = List.find_map go in
     match ty with
     | Unknown _ -> None
     | Var name -> if List.mem ("toJson", name) given then None else Some (Printf.sprintf "for that, write 'where toJson(%s) → String' in the signature" name)
     | Fun _ -> Some "a function has no JSON"
     | ty when own group ty <> None ->
         let part (needed, part) =
-          if needed = "toJson" then go depth part
+          if needed = "toJson" then go part
           else if belongs table given needed part then None
           else Some (Printf.sprintf "the toJson of %s needs %s %s" (show ty) needed (show_part ~exact:false part))
         in
@@ -67,13 +66,12 @@ let refused table ~texts ~library ~own given group ty =
              (if parts <> [] then "" else if group = "toJson" then Printf.sprintf ": toJson(value: %s) → String" (show ty) else Printf.sprintf ": fromJson(text: String) → Result %s String" (show ty)))
     | Con (name, _) when library name -> Some (Printf.sprintf "%s has no JSON" (plain name))
     | Con (name, parts) -> (
-        let all = if parts = [] then all else List.find_map (go (depth + 1)) in
         match shape table name parts with
         | Record fields -> all (List.map snd fields)
         | Cases cases -> all (List.concat_map snd cases)
         | Basic -> all parts)
   in
-  go 0 ty
+  go ty
 
 (* ---- names of the library, for the code below ---- *)
 
@@ -144,9 +142,11 @@ let write_body program ty value out =
       call "Json.writeEntries" [ item ] [ call "Dict.entries" [ key; item ] [ value ] (array (Tuple [ key; item ])); int 0; out ] texts
   | Con ("Option", [ inner ]) ->
       (* The type whose own toJson writes it, also through types with a single case. *)
-      let rec own ty = if below program "toJson" ty <> None then Some ty else Option.bind (wrapped program.types ty) own in
+      let rec own seen ty =
+        if below program "toJson" ty <> None then Some ty else if List.mem ty seen then None else Option.bind (wrapped program.types ty) (own (ty :: seen))
+      in
       let some =
-        match own inner with
+        match own [] inner with
         | Some ty -> call "Json.writeSome" [ inner ] [ local "inner" inner; text (show ty); out ] texts
         | None -> write inner (local "inner" inner) out
       in

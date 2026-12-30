@@ -14,7 +14,7 @@ property "a type that is not there"
   for n: I64, x: None
     assert n = n
 -- 4:25: there is no type b here; only a signature names a type parameter, as in first(xs: Array b) → b
--- 7:18: a property does not work for T I64
+-- 7:18: a property does not work for T I64: it leads to more and more types, T I64, T (I64, I64), T ((I64, I64), (I64, I64)), …, and each would need code of its own; let T a contain itself only as T a, with the same parameters
 -- 10:18: a property does not work for F
 -- 13:18: there is no type None
 

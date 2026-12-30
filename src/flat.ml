@@ -234,6 +234,14 @@ let decide nodes =
     if n.whole || n.listed then None else (n.listed <- true; Some n)
   in
   nodes := List.filter_map left !nodes;
+  (* A record that holds another one of its type, and so on: such a value does not exist, but there can be code for it. *)
+  let holds_itself n =
+    let seen = ref [] in
+    let rec go one = List.exists (fun (_, words) -> Array.exists (function Reference part when in_words part -> reached (find part) | _ -> false) words) one.parts
+    and reached part = part == n || ((not (List.memq part !seen)) && (seen := part :: !seen; go part)) in
+    go n
+  in
+  each (fun n -> let n = find n in if holds_itself n then whole n);
   while !changed do
     changed := false;
     each (inner (fun part -> if in_words part && not (is_product part) then whole part));

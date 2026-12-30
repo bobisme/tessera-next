@@ -3,11 +3,11 @@
 
 use self.json (refused)
 use self.lexer (Mistake, Place)
-use self.scope (Demand, Locals, Names, Scope, State, isJson, noState, ownWords)
+use self.scope (Demand, Locals, Names, Scope, State, below, isForeign, isJson, noState, ownLook, ownWords)
 use self.syntax
 use self.typed
 use self.typed (Expr)
-use self.types (Declared, Shape, Store, Table, Type, array, bool, empty, f64, hasEnd, i64, isKinds, kinds, option, plain, result, string, unit, withFile)
+use self.types (Declared, Lacks, Shape, Store, Table, Type, array, bool, empty, f64, heldBy, i64, isKinds, kinds, mostTypes, option, plain, result, string, unit, withFile, within)
 
 ## I64 for an Option I64 or a Result I64 e.
 pub inside(store: Store, ty: Type) → Option Type ← match look(store, ty)
@@ -63,20 +63,21 @@ pub expect(scope: Scope, state: State, at: Place, want: Type, got: Type) → Res
 ## A type of the program in this one that gets an order if somebody writes < in place of |.
 pub couldHaveOrder(scope: Scope, store: Store, ty: Type) → Option String ←
   # Err: such a type is found. Else the types that were looked at, each once, as in Table.belongs.
-  go(depth: I64, seen: Array Type, one: Type) → Result (Array Type) String ←
-    each(next: I64, before: Array Type, parts: Array Type) → Result (Array Type) String ← tryFold(parts, before, (all, part) ↦ go(next, all, part))
+  go(seen: (Array Type, I64), one: Type) → Result (Array Type, I64) String ←
+    each(before: (Array Type, I64), parts: Array Type) → Result (Array Type, I64) String ← tryFold(parts, before, go)
     match look(store, one)
-      Con("Descending", parts) | Tuple(parts) → each(depth, seen, parts)
-      Con(name, parts) if ¬(name ∈ scope.world.library.types ∨ isKinds(name) ∨ one ∈ seen) ∧ hasEnd(store, depth, one) →
+      Con("Descending", parts) | Tuple(parts) → each(seen, parts)
+      Con(name, parts) if ¬(name ∈ scope.world.library.types ∨ isKinds(name) ∨ one ∈ seen.0) ∧ within(store, seen.1, one) is Some(left) →
+        added ← ([..seen.0, one], left)
         match shapeOf(scope.world.table, store, name, parts)
           # With a < below it, only what this asks of the parameters can be missing.
           _ if ownOperation(scope.world.table, name, "<") is Some(asked) →
-            each(depth + 1, [..seen, one], filterMap(asked, ((group, i)) ↦ if group = "Ord" then Some(parts[i]) else None))
+            each(added, filterMap(asked, ((group, i)) ↦ if group = "Ord" then Some(parts[i]) else None))
           Cases(cases) if length(cases) > 1 →
-            if hasOrder(scope.world.table, name) then each(depth + 1, [..seen, one], flatMap(cases, case ↦ case.1)) else Err(plain(name))
+            if hasOrder(scope.world.table, name) then each(added, flatMap(cases, case ↦ case.1)) else Err(plain(name))
           Cases(_) | Record(_) | Basic → Ok(seen)
       _ → Ok(seen)
-  match go(0, [], ty)
+  match go(([], mostTypes(scope.world.table)), ty)
     Ok(_) → None
     Err(name) → Some(name)
 
@@ -104,9 +105,32 @@ pub isMet(⟨at, group, ty, why⟩: Demand, scope: Scope, store: Store) → Resu
   _ if isJson(group) → match refused(scope, store, group, ty)
     Some(reason) → Err(⟨at, message: f"{why} does not work for {show(store, ty)}: {reason}"⟩)
     None → Ok(())
-  _ if belongs(scope.world.table, store, scope.given, group, ty) → Ok(())
+  _ if group = textOf → if hasText(scope, store, ty) then Ok(()) else tooMany(scope, store, at, why, group, ty)
+  _ → match (belonging(scope.world.table, store, scope.given, group, ty), look(store, ty))
+    (Ok(_), _) → Ok(())
+    (Err(AnEnd), _) → tooMany(scope, store, at, why, group, ty)
+    (Err(It), top) → lacks(⟨at, group, ty, why⟩, scope, store, top)
+
+## The group of the types that f"{x}" works for: all, but one that leads to more and more types would need more and more functions for it.
+pub textOf ← "f"
+
+hasText(scope: Scope, store: Store, ty: Type) → Bool ←
+  world ← scope.world
+  go(seen: (Array Type, I64), one: Type) → Result (Array Type, I64) Unit ← match look(store, one)
+    Con(name, _) if isSome(below(world, name, ownLook)) ∨ isForeign(world, name) → Ok(seen)
+    Con(name, parts) if one ∉ seen.0 → match within(store, seen.1, one)
+      Some(left) → tryFold(heldBy(shapeOf(world.table, store, name, parts), parts), ([..seen.0, one], left), go)
+      None → Err(())
+    Tuple(parts) → tryFold(parts, seen, go)
+    _ → Ok(seen)
+  isOk(go(([], mostTypes(scope.world.table)), ty))
+
+tooMany(scope: Scope, store: Store, at: Place, why: String, group: String, ty: Type) → Result Unit Mistake ←
+  Err(⟨at, message: f"{why} does not work for {show(store, ty)}: {moreAndMore(scope.world.table, store, group, ty)}"⟩)
+
+lacks(⟨at, group, ty, why⟩: Demand, scope: Scope, store: Store, top: Type) → Result Unit Mistake ← match (group, top)
   (_, Var(name)) → Err(⟨at, message: f"{why} needs 'where {if group = "Sum" then "Num" else group} {name}' in the signature"⟩)
-  (_, top) →
+  _ →
     hint ← match if group = "Ord" then couldHaveOrder(scope, store, ty) else None
       Some(name) → f"; for an order, write < in place of | between the cases of {name}, the smallest first"
       None → match top

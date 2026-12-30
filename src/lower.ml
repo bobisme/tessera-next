@@ -10,6 +10,8 @@ module Names = Map.Make (String)
 type state = {
   program : program;
   deep : (string, int) Hashtbl.t; (* for Types.grows *)
+  mutable asked_by : Syntax.pos; (* the place in the program that needs what is made now *)
+  mutable from : (Syntax.pos * string * ty list) option; (* the call in a function without a, b, … that led to what is made now, if that is a copy for types *)
   made : (string, unit) Hashtbl.t; (* functions that exist or are waiting *)
   waiting : (unit -> C.func) Queue.t;
   mutable next : int;
@@ -64,12 +66,25 @@ let mark what = { C.pos = !here; what }
 let runtime (name, es) = C.Runtime (name, es, mark "")
 let type_word ty = match ty with Con (name, _) -> name | Tuple _ -> "tuple" | _ -> ""
 
+let place_of_program s = if !here.file = "library" || !here = C.nowhere.pos then s.asked_by else !here
+
+let without_end s what ty =
+  let table = s.program.types and words = "more and more types, and no code can be made for types without end" in
+  match s.from with
+  | Some (pos, id, types) ->
+      let way_out = Option.value ~default:"" (List.find_opt (( <> ) "") (List.map (way_out table what) types)) in
+      Syntax.error pos "%s with %s leads to %s%s" (Scope.title id) (String.concat ", " (List.map (fun ty -> show ty) types)) words way_out
+  | None -> Syntax.error (place_of_program s) "this leads to %s%s" words (way_out table what ty)
+
 (* Asks for a function by its name. It is made later, so functions may call each other. *)
 let ask s name make =
   if not (Hashtbl.mem s.made name) then (
     Hashtbl.replace s.made name ();
+    let asked_by = place_of_program s and from = s.from in
     let make () =
       here := C.nowhere.pos;
+      s.asked_by <- asked_by;
+      s.from <- from;
       make ()
     in
     Queue.add make s.waiting);
@@ -141,7 +156,7 @@ let rec wrapped ?(left = 50) s ty =
   | _ -> None
 
 and ends left s ty =
-  left > 0
+  left > 0 && is_small ty
   &&
   match ty with
   | Con (name, arguments) when not (is_kinds name) -> ( match shape s.program.types name arguments with Cases [ (_, [ part ]) ] -> ends (left - 1) s part | _ -> true)
@@ -163,23 +178,23 @@ let case_layout s case types = layout ~case (C.Raw :: List.map (kind_of s) types
 (* Can an item of this type hold the array that it stands in? Only through an array of the same type, or through a function,
    whose type does not say what it holds. *)
 let can_hold_its_array s item =
-  let rec reaches seen ty =
-    if List.mem ty seen then (seen, false)
-    else if List.length seen > 1000 then (seen, true)
-    else
-      let seen = ty :: seen in
-      match ty with
-      | Fun _ -> (seen, true)
-      | Con ("Array", [ inner ]) when inner = item -> (seen, true)
-      | Tuple parts -> any seen parts
-      | Con (name, arguments) -> (
-          match shape s.program.types name arguments with
-          | Basic -> any seen arguments
-          | Record fields -> any seen (List.map snd fields)
-          | Cases cases -> any seen (List.concat_map snd cases))
-      | Var _ | Unknown _ -> (seen, true)
-  and any seen types = List.fold_left (fun (seen, found) ty -> if found then (seen, true) else reaches seen ty) (seen, false) types in
-  snd (reaches [] item)
+  let seen = Hashtbl.create 16 and within = limit s.program.types in
+  let rec reaches ty =
+    (not (Hashtbl.mem seen ty))
+    && (Hashtbl.replace seen ty ();
+        (not (within ty))
+        ||
+        match ty with
+        | Fun _ | Var _ | Unknown _ -> true
+        | Con ("Array", [ inner ]) when inner = item -> true
+        | Tuple parts -> List.exists reaches parts
+        | Con (name, arguments) -> (
+            match shape s.program.types name arguments with
+            | Basic -> List.exists reaches arguments
+            | Record fields -> List.exists (fun (_, ty) -> reaches ty) fields
+            | Cases cases -> List.exists (fun (_, parts) -> List.exists reaches parts) cases))
+  in
+  reaches item
 
 (* For the runtime: 1 if the items are references, 2 more if an append must not go in place while others hold them. *)
 let items_flag s ty = if kind_of s ty = C.Raw then 0 else if can_hold_its_array s ty then 3 else 1
@@ -291,6 +306,7 @@ and as_value s name kinds result =
 and derived s what ty kinds result body =
   (* "the", so that a function of the program with this name is another one. *)
   let name = named ("the " ^ what) [ ty ] in
+  if (not (Hashtbl.mem s.made name)) && grows s.program.types s.deep ("the " ^ what) [ ty ] then without_end s (if String.starts_with ~prefix:"show" what then "text" else what) ty;
   ask s name (fun () ->
       let params = List.map (fun kind -> (fresh s, kind)) kinds in
       { C.name; params; results = [ result ]; body = body (List.map (fun (v, _) -> C.Var v) params) })
@@ -940,10 +956,16 @@ and division s at id a b =
 
 (* The name of a function for these types. *)
 and func s id types =
+  let before = s.from in
+  s.from <- (if types = [] then None else if before = None then Some (place_of_program s, id, types) else before);
+  Fun.protect ~finally:(fun () -> s.from <- before) (fun () -> copy_of s id types)
+
+and copy_of s id types =
   let f = Derived.find s.program id types in
   (* Each set of types gets a copy, so without this a function that calls itself with a larger type each time would be made for ever. *)
-  if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.deep id types then
-    Syntax.error f.at "%s calls itself, or what leads back to it, with a larger type each time, and no code can be made for types without end" (Scope.title id);
+  if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.program.types s.deep id types then
+    if f.at.file = "library" then without_end s id (List.hd types)
+    else Syntax.error f.at "%s calls itself, or what leads back to it, with a larger type each time, and no code can be made for types without end" (Scope.title id);
   let name = named id types in
   let result = kind_of s (concrete (List.combine f.types types) f.result) in
   match the_body f with
@@ -1328,7 +1350,7 @@ let finish s body =
 
 let start (program : program) =
   let is_silent name (d : declared) found = found || (d.opaque && not (Hashtbl.mem program.functions (below_id name Syntax.own_look))) in
-  { program; deep = Hashtbl.create 8; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; goes_through = Ranges.goes_through program.functions; goes = Joined.goes program.functions; in_place = Joined.calls_in_one_place program.functions; hides = Hashtbl.fold is_silent program.types false }
+  { program; deep = Hashtbl.create 8; asked_by = C.nowhere.pos; from = None; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; goes_through = Ranges.goes_through program.functions; goes = Joined.goes program.functions; in_place = Joined.calls_in_one_place program.functions; hides = Hashtbl.fold is_silent program.types false }
 
 let run program =
   let s = start program in

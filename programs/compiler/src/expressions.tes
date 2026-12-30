@@ -5,7 +5,7 @@
 use self.arithmetic (arithmetic, negative, product, square)
 use self.arguments (Argument, after, apply, asValue, fits, libraryCall)
 use self.calls (call, memberValue, moduleConstant, value)
-use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds)
+use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds, textOf)
 use self.functions (moduleFunction)
 use self.lexer (Mistake, Place)
 use self.names (resolveIn)
@@ -65,6 +65,7 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
         Shown(one) →
           (open, before) ← unknown(before)
           (shown, before) ← expr(scope, before, open, one)?
+          before ← demand(before, ⟨at: shown.at, group: textOf, ty: shown.ty, why: "f\"{…}\""⟩)
           Ok((make(shown.at, string, typed.ExprShape.Shown(shown)), before)))?
       fits(scope, state, at, want, make(at, string, typed.ExprShape.Joined(parts)))
     Value(name) → value(scope, state, at, want, name)

@@ -268,8 +268,8 @@ programs/compiler/src/known.tes
 
 == the checker in Tessera looks at a type again wherever it stands, to see whether it has JSON
 programs/compiler/src/json.tes
---   one if one ∈ seen → Ok(seen)
-++   one if one ∈ take(seen, 0) → Ok(seen)
+--   one if one ∈ seen.types → Ok(seen)
+++   one if one ∈ take(seen.types, 0) → Ok(seen)
 
 == the checker in Tessera takes a toJson for surely right if one of its arms is
 programs/compiler/src/json.tes

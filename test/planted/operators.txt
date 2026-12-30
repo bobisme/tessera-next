@@ -35,8 +35,8 @@ src/lower.ml
 
 == what an order asks of the parameters is forgotten
 src/types.ml
---         List.length own = List.length signs && once group depth ty (fun depth -> List.for_all (fun (group, i) -> belongs
-++         List.length own = List.length signs && once group depth ty (fun depth -> List.for_all (fun (group, i) -> group = "Ord" || belongs
+--         List.length own = List.length signs && once group ty (fun () -> List.for_all (fun (group, i) -> belongs
+++         List.length own = List.length signs && once group ty (fun () -> List.for_all (fun (group, i) -> group = "Ord" || belongs
 
 == two orders for one type
 src/declarations.ml
@@ -50,8 +50,8 @@ src/declarations.ml
 
 == a generic function takes a type that lacks something
 src/types.ml
---     | "Num", ty -> has group depth ty [ "+"; "-"; "×"; "0"; "1" ]
-++     | "Num", ty -> has group depth ty [ "+"; "0" ]
+--     | "Num", ty -> has group ty [ "+"; "-"; "×"; "0"; "1" ]
+++     | "Num", ty -> has group ty [ "+"; "0" ]
 
 == the evaluator does not turn a ≥ b around
 src/eval.ml

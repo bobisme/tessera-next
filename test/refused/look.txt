@@ -61,3 +61,9 @@ type Mark ← Mark(I64)
 type Money ← Cents(I64)
   f"{Mark(m)}" ← "mark"
 -- 3:6: Money has no case Mark; its only case is Cents
+
+== a text for more and more types
+type G a b ← E | N(G (G (Option ()) b) (G String b), G (G Bool b) (G b b))
+type Nest a ← Nil | More(a, Nest (a, a))
+f(x: G I64 I64, y: Nest I64) → String ← f"{x} {[y]}"
+-- 3:44: f"{…}" does not work for G I64 I64: it leads to more and more types, G I64 I64, G (G (Option Unit) I64) (G String I64), G (G Bool I64) (G I64 I64), …, and each would need code of its own; write the text yourself, below type G a b: f"{value}" ← …

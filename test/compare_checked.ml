@@ -45,9 +45,10 @@ let compare_all seed damaged_count folder =
   let bases = Array.of_list (List.filter (List.for_all (fun (_, text) -> text <> "")) (List.map one on_disk @ List.map (fun (program : Pieces.program) -> program.files) small)) in
   let pieces = Pieces.phrases @ Pieces.phrases @ Pieces.signs in
   let damaged = List.init damaged_count (fun i -> { Pieces.name = Printf.sprintf "damaged %d" i; files = Pieces.damaged_program pieces bases }) in
+  let odd = List.init (damaged_count / 5) (fun i -> { Pieces.name = Printf.sprintf "odd types %d" i; files = [ (Pieces.main, Odd_types.program ()) ] }) in
   let itself = Filename.concat folder "programs/compiler/src/checker.tes" in
   let at path = { Pieces.name = path; files = [] } in
-  let groups = [ ("files", true, List.map at on_disk); ("refused programs", false, small); ("damaged programs", false, damaged); ("program, the checker itself with all its files", false, [ at itself ]) ] in
+  let groups = [ ("files", true, List.map at on_disk); ("refused programs", false, small); ("damaged programs", false, damaged); ("programs with odd types", false, odd); ("program, the checker itself with all its files", false, [ at itself ]) ] in
   let own = Filename.temp_dir "tessera-checked" "" in
   let command = Filename.concat own "check" and library = Filename.concat own "library" in
   build folder command;

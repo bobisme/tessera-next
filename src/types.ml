@@ -208,75 +208,135 @@ let field_text name =
 
 let own_operation (table : table) name sign = match Hashtbl.find_opt table name with Some d -> List.assoc_opt sign d.own | None -> None
 
-(* A type can contain itself with larger and larger parameters. This ends the way through it: too far in, or too large. *)
-let has_end ?(most = 1000) depth ty =
-  let rec left n ty =
-    if n <= 0 then n
-    else match look ty with Con (_, parts) | Tuple parts -> List.fold_left left (n - 1) parts | Fun (params, result) -> List.fold_left left (n - 1) (result :: params) | Var _ | Unknown _ -> n - 1
+(* Is this type written with fewer parts than that, and not nested deeper than anybody writes it? *)
+let is_small ?(most = 1000) ty =
+  let rec left deep n ty =
+    if n <= 0 || deep = 0 then 0
+    else match look ty with Con (_, parts) | Tuple parts -> List.fold_left (left (deep - 1)) (n - 1) parts | Fun (params, result) -> List.fold_left (left (deep - 1)) (n - 1) (result :: params) | Var _ | Unknown _ -> n - 1
   in
-  depth < 100 && left most ty > 0
+  left 40 most ty > 0
+
+(* A type can contain itself with larger and larger parameters, or in so many ways that nobody can look at all of them: T a b ← E | N(T (T a b) b, T b b).
+   So whoever looks through a type asks this once for each other type that he meets: false if it is too large, or if there were too many with parameters.
+   Those without any have no limit, since a program has only so many; and an Option or an Array is only as many as what is in it. A program with many
+   types uses its generic ones for many: 600 records with a Page of each in one type. *)
+let most_types (table : table) = 500 + (10 * Hashtbl.length table)
+
+let limit table =
+  let left = ref (most_types table) in
+  fun ty ->
+    match look ty with
+    | Con (_, []) -> true
+    | Con (("Array" | "Set" | "Option" | "Result" | "Dict"), _) as ty -> is_small ty
+    | ty -> decr left; !left >= 0 && is_small ty
+
+(* The first few types that such a type leads to. *)
+let leads_to table ty =
+  let seen = Hashtbl.create 16 and waiting = Queue.create () in
+  let rec go found =
+    if List.length found = 3 || Queue.is_empty waiting then List.rev found
+    else
+      match look (Queue.pop waiting) with
+      | Tuple parts -> all parts found
+      | Fun (params, result) -> all (params @ [ result ]) found
+      | Con (name, parts) as ty when not (Hashtbl.mem seen ty) -> (
+          Hashtbl.replace seen ty ();
+          match shape table name parts with
+          | Basic -> all parts found
+          | shape ->
+              let inside = match shape with Record fields -> List.map snd fields | Cases cases -> List.concat_map snd cases | Basic -> [] in
+              all (parts @ inside) (if parts = [] || List.mem name [ "Option"; "Result" ] || is_kinds name then found else ty :: found))
+      | _ -> go found
+  and all parts found =
+    List.iter (fun part -> Queue.add part waiting) parts;
+    go found
+  in
+  Queue.add ty waiting;
+  go []
+
+(* For messages: what to do about it. A text and a toJson can be written by hand for the type that contains itself; an = cannot. *)
+let way_out table what ty =
+  let rec again = function
+    | Con (name, _) :: rest -> if List.exists (function Con (other, _) -> other = name | _ -> false) rest then Some name else again rest
+    | _ -> None
+  in
+  match again (leads_to table ty) with
+  | None -> ""
+  | Some name -> (
+      let own = show (Con (name, List.map (fun param -> Var param) (Hashtbl.find table name : declared).params)) in
+      match what with
+      | "text" -> Printf.sprintf "; write the text yourself, below type %s: f\"{value}\" ← …" own
+      | "toJson" -> Printf.sprintf "; write it yourself, below type %s: toJson(value: %s) → String ← …" own own
+      | _ -> Printf.sprintf "; let %s contain itself only as %s, with the same parameters" own own)
+
+let more_and_more table what ty =
+  Printf.sprintf "it leads to more and more types, %s, …, and each would need code of its own%s" (String.concat ", " (List.map (fun ty -> show ty) (leads_to table ty))) (way_out table what ty)
 
 (* Whether a function that is looked at for each set of types gets larger ones for ever: they are nested very deep, or already deep for very many
-   sets, as with f([x]) and f(Some(x)) in f. `deep` counts these for each function. Wide types say nothing. Ask once for each set. *)
-let grows deep id types =
+   sets, as with f([x]) and f(Some(x)) in f; or there are thousands of sets, more than the types of the program explain. `deep` counts these for each function. Wide types say nothing. Ask once for each set. *)
+let grows (table : table) deep id types =
   let parts_of ty = match look ty with Con (_, parts) | Tuple parts -> parts | Fun (params, result) -> result :: params | Var _ | Unknown _ -> [] in
   let rec over n ty = n <= 0 || List.exists (over (n - 1)) (parts_of ty) in
   let rec left n ty = if n <= 0 then n else List.fold_left left (n - 1) (parts_of ty) in
-  List.exists (over 10) types
-  &&
-  let count = 1 + Option.value ~default:0 (Hashtbl.find_opt deep id) in
-  Hashtbl.replace deep id count;
-  count > 200 || List.exists (fun ty -> over 40 ty || left 20_000 ty <= 0) types
+  let count id = let n = 1 + Option.value ~default:0 (Hashtbl.find_opt deep id) in Hashtbl.replace deep id n; n in
+  (List.exists (fun ty -> parts_of ty <> []) types && count (id ^ " in all") > 1500 + most_types table)
+  || (List.exists (over 10) types && (count id > 200 || List.exists (fun ty -> over 40 ty || left 20_000 ty <= 0) types))
 
-(* Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0. *)
-let belongs table given group ty =
+(* Does a type belong to a group such as Ord, or are there too many types in it to say so? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0. *)
+let belonging table given group ty =
   (* Each type once for each group: if one does not belong, the answer is known. So a type that contains itself is no problem, nor one that is in
      many others. All ways share this, also those through what an operator below a type asks of its parameters: they can lead back. *)
-  let seen = ref [] in
-  let once group depth ty inside = List.mem (group, ty) !seen || (has_end depth ty && (seen := (group, ty) :: !seen; inside (depth + 1))) in
-  let rec belongs depth group ty =
+  let seen = Hashtbl.create 16 and within = limit table and too_many = ref false in
+  let once group ty inside =
+    Hashtbl.mem seen (group, ty)
+    || (Hashtbl.replace seen (group, ty) ();
+        if within ty then inside () else (too_many := true; false))
+  in
+  let rec belongs group ty =
     match (group, look ty) with
-    | "Eq", ty -> comparable depth ty ~key:false
-    | "Key", ty -> comparable depth ty ~key:true
+    | "Eq", ty -> comparable ty ~key:false
+    | "Key", ty -> comparable ty ~key:true
     | "Sum", Var name when List.mem ("Num", name) given -> true
     | _, Var name -> List.mem (group, name) given
     | _, Unknown _ -> true
     | ("Num" | "Sum"), Con (("I64" | "F64"), _) -> true
-    | "Num", ty -> has group depth ty [ "+"; "-"; "×"; "0"; "1" ]
-    | "Sum", ty -> has group depth ty [ "+"; "0" ]
-    | "Ord", ty -> ordered depth ty
+    | "Num", ty -> has group ty [ "+"; "-"; "×"; "0"; "1" ]
+    | "Sum", ty -> has group ty [ "+"; "0" ]
+    | "Ord", ty -> ordered ty
     | _ -> false
   (* All these stand below the type, and its parameters are what they ask for. *)
-  and has group depth ty signs =
+  and has group ty signs =
     match ty with
     | Con (name, parts) ->
         let own = List.filter_map (own_operation table name) signs in
-        List.length own = List.length signs && once group depth ty (fun depth -> List.for_all (fun (group, i) -> belongs depth group (List.nth parts i)) (List.concat own))
+        List.length own = List.length signs && once group ty (fun () -> List.for_all (fun (group, i) -> belongs group (List.nth parts i)) (List.concat own))
     | _ -> false
-  and comparable depth ty ~key =
-    let each depth = List.for_all (comparable depth ~key) in
+  and comparable ty ~key =
+    let each = List.for_all (comparable ~key) in
     match look ty with
     | Fun _ -> false
     | Var name -> List.exists (fun (g, v) -> v = name && (g = "Key" || not key)) given
     | Unknown _ -> true
-    | Tuple parts -> each depth parts
+    | Tuple parts -> each parts
     | Con ("F64", _) -> not key
     (* A Dict is inside of it, but its order does not count for the hash. *)
-    | Con ("Set", parts) -> each depth parts
-    | Con ("Dict", parts) -> (not key) && each depth parts
+    | Con ("Set", parts) -> each parts
+    | Con ("Dict", parts) -> (not key) && each parts
     | Con (name, parts) as ty ->
-        once (if key then "Key" else "Eq") depth ty (fun depth ->
-            each depth parts
-            && match shape table name parts with Basic -> true | Record fields -> each depth (List.map snd fields) | Cases cases -> each depth (List.concat_map snd cases))
+        once (if key then "Key" else "Eq") ty (fun () ->
+            each parts
+            && match shape table name parts with Basic -> true | Record fields -> each (List.map snd fields) | Cases cases -> each (List.concat_map snd cases))
   (* Of a type whose cases have an order, all that they hold has one. A type with a < below it has no such cases. *)
-  and ordered depth ty =
+  and ordered ty =
     match look ty with
     | Con (("I64" | "F64" | "String" | "Rune" | "date.Date"), _) | Unknown _ -> true
     | Var name -> List.mem ("Ord", name) given
-    | Con ("Descending", parts) | Tuple parts -> List.for_all (ordered depth) parts
-    | Con (name, _) as ty when own_operation table name "<" <> None -> has "Ord" depth ty [ "<" ]
+    | Con ("Descending", parts) | Tuple parts -> List.for_all ordered parts
+    | Con (name, _) as ty when own_operation table name "<" <> None -> has "Ord" ty [ "<" ]
     | Con (name, parts) as ty when has_order table name ->
-        once "Ord" depth ty (fun depth -> match shape table name parts with Cases cases -> List.for_all (ordered depth) (List.concat_map snd cases) | _ -> false)
+        once "Ord" ty (fun () -> match shape table name parts with Cases cases -> List.for_all ordered (List.concat_map snd cases) | _ -> false)
     | _ -> false
   in
-  belongs 0 group ty
+  if belongs group ty then `Yes else if !too_many then `Too_many else `No
+
+let belongs table given group ty = belonging table given group ty = `Yes

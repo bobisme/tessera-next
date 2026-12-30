@@ -279,8 +279,9 @@ plus(k: I64) → I64
   requires k > 0
   ← k
 type G a ← E | G(G (Array a), G (Option a))
+show(x: a) → String ← f"{x}"
 f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)
-s(x: G I64) → String ← f"{x}"
+s(x: G I64) → String ← show(x)
 test "a"
   assert f(1, 2) = 0 ∧ s(G.E) = "E"
 -- k > 0 >> k > 1

@@ -655,7 +655,7 @@ and call program stops_as { f; code; ensures; _ } id types arguments =
 
 and ready program id types =
   (* f((x, x)) in f: written out, the type is twice as long at each call, and that of f([x]) is longer each time. Such a function is prepared at each call. *)
-  let is_small = List.for_all (Types.has_end ~most:30 0) types in
+  let is_small = List.for_all (Types.is_small ~most:30) types in
   let name = if types = [] || not is_small then id else String.concat " " (id :: List.map (Types.show ~exact:true) types) in
   match if is_small then Known.find_opt !known.ready name else None with
   | Some found -> found

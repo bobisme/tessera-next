@@ -802,6 +802,8 @@ let hinted () =
       let said, proven, wrong = Steady.random 1 2 in
       check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > 30) :: wrong)) ~wanted:"true";
       let got = match Steady.changes ~many:Steady.some (Build.read_file Steady.examples) with Error why -> why | Ok (n, proven, wrong) -> String.concat "\n" (Printf.sprintf "%d of %d" proven n :: wrong) in
+      (let said, wrong = Odd_types.random 1 25 in
+       check said ~got:(String.concat "\n" wrong) ~wanted:"");
       check "steady: the examples of the note" ~got ~wanted:"21 of 26")
 
 (* What it says about dropped states can be done, and the program is a good one then. *)
@@ -848,6 +850,10 @@ let without_end () =
   refused "an order"
     (grow ^ "  (x: Grow a) < (y: Grow a) where Ord a ← match (x, y)\n    (On(_, v), On(_, w)) → v < w\n    _ → false\ntest \"a\"\n  assert ¬(Grow.On(1, Grow.Stop) < Grow.Stop)\n")
     ("2: Grow.< " ^ words);
+  (* A generic function can be called with everything, so only the build sees these. The place is the call that led there. *)
+  refused "a text" (grow ^ "shown(x: a) → String ← f\"{x}\"\ntest \"a\"\n  assert shown(Grow.On(1, Grow.Stop)) = \"\"\n") "4: shown with Grow I64 leads to more and more types, and no code can be made for types without end; write the text yourself, below type Grow a: f\"{value}\" ← …";
+  let drawn = match mistakes "p.tes" "type Node ← ⟨value: I64, next: Node⟩\nproperty \"p\"\n  for x: Node\n    assert x = x\n" with Error found -> found | Ok program -> (Eval.run_tests program).out in
+  check "a record without a value is not drawn" ~got:drawn ~wanted:"FAILED \"p\"\n  stopped: Node has no value: each one would have to contain another\n1 tests run, 1 failed\n";
   refused "one step at a time" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   refused "in two ways" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   let ten x = "(" ^ String.concat ", " (List.init 10 (fun _ -> x)) ^ ")" in
