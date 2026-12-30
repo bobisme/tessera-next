@@ -1,0 +1,49 @@
+== a text always is the name of a row
+src/parser.ml
+--   let label = match (peek p, (next p).token) with TEXT label, SIGN ":" -> advance p; advance p; Some label | _ -> None in
+++   let label = match peek p with TEXT label -> advance p; expect p ":"; Some label | _ -> None in
+
+== the parser in Tessera takes every text for the name of a row
+programs/compiler/src/parser.tes
+--     (Text(label), Sign(":")) → (Some(label), advance(advance(p)))
+++     (Text(label), _) → (Some(label), advance(advance(p)))
+
+== a long input of a row is cut in the middle of a letter
+src/parser.ml
+-- if i >= String.length text then text else if n = most then String.sub text 0 i ^ "…" else go (i + Uchar.utf_decode_length (String.get_utf_8_uchar text i)) (n + 1) in
+++ if i >= String.length text then text else if n = most then String.sub text 0 i ^ "…" else go (i + 1) (n + 1) in
+
+== a row without a name is shown without its line
+src/definitions.ml
+-- row.rpos.line (if row.input = ""
+++ 0 (if row.input = ""
+
+== a row that calls its function on something more is refused
+src/parser.ml
+-- if i = until - 1 then Some (start + 1, i)
+++ if i < until then Some (start + 1, i)
+
+== the parser in Tessera refuses a row that calls its function on something more
+programs/compiler/src/parser.tes
+-- if i = until - 1 then Some((start + 1, i))
+++ if i < until then Some((start + 1, i))
+
+== a row with a name may not call its function once more
+src/parser.ml
+--       | Some _ when label = None ->
+++       | Some _ ->
+
+== the parser in Tessera takes the sign of a row inside of brackets
+programs/compiler/src/parser.tes
+--     Sign(other) if other = sign ∧ depth = 0 →
+++     Sign(other) if other = sign →
+
+== the advice about brackets comes for any number of arguments
+src/definitions.ml
+-- when why = Printf.sprintf "%s takes %d arguments, not 1" own count ->
+++ when count > 0 ->
+
+== a row without ⇒ is refused where the next line begins
+src/parser.ml
+--   if peek p = END then error rpos
+++   if peek p = END then error (pos p)

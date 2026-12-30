@@ -348,12 +348,29 @@ let define world names functions ~library definition =
         (fun (row : row) ->
           let result = fresh () in
           let at e = { e; pos = row.rpos } in
-          let actual = expr env result (at (Call (at (if owner = "" then Name name else Member ({ t = TName (owner, []); tpos = row.rpos }, own)), row.arguments))) in
+          let hint =
+            match row.arguments with
+            | [ { e = Tuple parts; _ } ] -> Some (List.length parts, "in a row they stand without brackets around them, as in 7, 2 ⇒ 3")
+            | [ { e = Call ({ e = Name f | Member (_, f); _ }, parts); _ } ] when f = own -> Some (List.length parts, Printf.sprintf "test %s calls it already, so write only the arguments, as in 7, 2 ⇒ 3" name)
+            | _ -> None
+          in
+          let actual =
+            try expr env result (at (Call (at (if owner = "" then Name name else Member ({ t = TName (owner, []); tpos = row.rpos }, own)), row.arguments)))
+            with Mistake (pos, why) as mistake -> (
+              match hint with
+              | Some (count, words) when why = Printf.sprintf "%s takes %d arguments, not 1" own count -> error pos "%s; %s" why words
+              | _ -> raise mistake)
+          in
           let expected = expr env result row.expected in
           demand env row.rpos "Eq" result "a test";
           finish env;
           Unused.check [] [ actual; expected ];
-          T.Row { name = Printf.sprintf "%s %s%s" name (quoted row.label) (in_file world); actual; expected })
+          let shown =
+            match row.label with
+            | Some label -> Printf.sprintf "%s %s%s" name (quoted label) (in_file world)
+            | None -> Printf.sprintf "%s%s, line %d%s" name (in_file world) row.rpos.line (if row.input = "" then "" else ": " ^ Parser.shortened 80 row.input)
+          in
+          T.Row { name = shown; actual; expected })
         rows
   | BlockTest { name; body; _ } -> [ T.Block { name = quoted name ^ in_file world; body = statements env body } ]
   | Property { name; draws; body; _ } ->

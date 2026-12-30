@@ -970,6 +970,26 @@ let clauses p results =
   in
   go None None { requires = []; validates = []; ensures = []; results }
 
+let words_of p from until = written (Array.to_list (Array.sub p.tokens from (max 0 (until - from))))
+
+let shortened most text =
+  let rec go i n = if i >= String.length text then text else if n = most then String.sub text 0 i ^ "…" else go (i + Uchar.utf_decode_length (String.get_utf_8_uchar text i)) (n + 1) in
+  go 0 0
+
+(* Where this sign stands last in the row, outside of brackets, and where the row ends. *)
+let last_in_row p sign =
+  let rec go i depth found =
+    let lexeme = p.tokens.(i) in
+    if lexeme.token = END || (depth <= 0 && i <> p.from && lexeme.first && lexeme.at.col <= p.indent) then (found, i)
+    else
+      match lexeme.token with
+      | SIGN ("(" | "[" | "⟨") -> go (i + 1) (depth + 1) found
+      | SIGN (")" | "]" | "⟩") -> go (i + 1) (depth - 1) found
+      | SIGN other when other = sign && depth = 0 -> go (i + 1) depth (Some i)
+      | _ -> go (i + 1) depth found
+  in
+  go p.i 0 None
+
 let statement p =
   let at = pos p in
   if is_word p "assert" then (
@@ -977,9 +997,69 @@ let statement p =
     Assert (expr p, at))
   else if is_guard p then error at "a guard ends the function around it, and a test is none; write assert"
   else if is_binding p then Bind (binding p)
-  else fail p "assert or a binding"
+  else
+    match last_in_row p "⇒" with
+    | Some sign, _ when (match last_in_row p "," with Some i, _ -> i < sign | None, _ -> false) ->
+        error (pos p) "rows with ⇒ stand below the name of a function without quotes, as in test quotient"
+    | Some sign, stop ->
+        error (pos p) "rows with ⇒ stand below the name of a function, as in test quotient; here write assert %s = %s" (shortened 80 (words_of p p.i sign))
+          (shortened 80 (words_of p (sign + 1) stop))
+    | None, _ -> fail p "assert or a binding"
 
 let below p what read = if starts_below p then lines_of p read else error (pos p) "expected %s on the next lines, further in" what
+
+(* ---- rows: "whole part": 7, 2 ⇒ 3, or without the name ---- *)
+
+(* The arguments if quotient(7, 2) and nothing else stands from here to there: from where to where. *)
+let own_call p name until =
+  let start = p.i + if String.contains name '.' then 3 else 1 in
+  if start >= until || words_of p p.i start <> name || p.tokens.(start).token <> SIGN "(" then None
+  else
+    let rec go i depth =
+      match p.tokens.(i).token with
+      | SIGN ("(" | "[" | "⟨") -> go (i + 1) (depth + 1)
+      | SIGN (")" | "]" | "⟩") when depth = 1 -> if i = until - 1 then Some (start + 1, i) else None
+      | SIGN (")" | "]" | "⟩") -> go (i + 1) (depth - 1)
+      | END -> None
+      | _ -> go (i + 1) depth
+    in
+    go start 0
+
+let row p name =
+  let rpos = pos p in
+  let label = match (peek p, (next p).token) with TEXT label, SIGN ":" -> advance p; advance p; Some label | _ -> None in
+  let from = p.i in
+  let better sign stop =
+    let first, last = Option.value (own_call p name sign) ~default:(from, sign) in
+    shortened 80 (words_of p first last) ^ " ⇒ " ^ shortened 80 (words_of p (sign + 1) stop)
+  in
+  (match (peek p, (next p).token) with
+  | LOWER word, SIGN ":" when label = None -> error (pos p) "the name of a row is a text, or left out: \"%s\": …" word
+  | _ -> ());
+  (match last_in_row p "⇒" with
+  | Some sign, stop -> (
+      match own_call p name sign with
+      (* Behind a name it may be the function of another type with the same name: the checker knows. *)
+      | Some _ when label = None ->
+          error (pos p) "test %s calls %s already, so write only the arguments: %s; if %s(%s(…)) is meant, give the row a name or put brackets around the call" name name
+            (better sign stop) name name
+      | _ -> ())
+  | None, _ -> (
+      if label = None && (is_word p "assert" || peek p = LOWER "let" || is_binding p) then
+        error (pos p) "below test %s stand only rows such as 7, 2 ⇒ 3; for bindings and assert give the test a text as its name: test %s" name (quoted name);
+      match (last_in_row p "=", last_in_row p "→") with
+      | (Some sign, stop), _ | _, (Some sign, stop) -> error p.tokens.(sign).at "between the arguments and the result stands ⇒: %s" (better sign stop)
+      | _ -> ()));
+  let rec go found =
+    let found = expr p :: found in
+    if accept p "," then go found else List.rev found
+  in
+  let arguments = if is p "⇒" then [] else go [] in
+  let input = words_of p from p.i in
+  (* Not on the next line, where the row has ended. *)
+  if peek p = END then error rpos "this row has no ⇒ and no result, as in 7, 2 ⇒ 3";
+  expect p "⇒";
+  { label; input; arguments; expected = expr p; rpos }
 
 let test p at =
   match peek p with
@@ -990,19 +1070,7 @@ let test p at =
       (* cents, or Money.cents *)
       let owner = match peek p with UPPER owner -> advance p; expect p "."; owner ^ "." | _ -> "" in
       let name = owner ^ lower p "the name of a function" in
-      let row () =
-        let rpos = pos p in
-        let label = match peek p with TEXT label -> advance p; label | _ -> fail p "the name of a row, such as \"empty\"" in
-        expect p ":";
-        let rec go found =
-          let found = expr p :: found in
-          if accept p "," then go found else List.rev found
-        in
-        let arguments = if is p "⇒" then [] else go [] in
-        expect p "⇒";
-        { label; arguments; expected = expr p; rpos }
-      in
-      RowTest { name; rows = below p "rows such as \"zero\": 0 ⇒ 1" row; pos = at }
+      RowTest { name; rows = below p "rows such as 7, 2 ⇒ 3" (fun () -> row p name); pos = at }
   | _ -> fail p "the name of a function or a text"
 
 let property p at =

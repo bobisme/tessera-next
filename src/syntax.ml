@@ -155,7 +155,8 @@ type definition =
   | BlockTest of { name : string; body : statement list; pos : pos }
   | Property of { name : string; draws : (string * typ) list; body : statement list; pos : pos }
 
-and row = { label : string; arguments : expr list; expected : expr; rpos : pos }
+(* `input`: the arguments as they stand there, for a row without a name. *)
+and row = { label : string option; input : string; arguments : expr list; expected : expr; rpos : pos }
 and statement = Assert of expr * pos | Bind of binding
 
 (* ---- modules of the library ---- *)

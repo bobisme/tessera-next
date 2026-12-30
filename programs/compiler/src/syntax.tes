@@ -82,7 +82,7 @@ pub type Function ← ⟨
 
 ## word: Open as "open"
 pub type Variant ← ⟨name: String, parts: Array Type, word: Option String, at: Place⟩
-pub type Row ← ⟨label: String, arguments: Array Expr, expected: Expr, at: Place⟩
+pub type Row ← ⟨label: Option String, arguments: Array Expr, expected: Expr, at: Place⟩
 pub type Statement ← Assert(Expr, Place) | Bind(Binding)
 
 pub type Definition ← ⟨shape: DefinitionShape, public: Bool, at: Place⟩

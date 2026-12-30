@@ -56,3 +56,13 @@ test "cases"
 test "one of several errors, and a type with its only case"
   got: Result (Option Price) (Size | IOError) ← Err(IOError.NotFound)
   assert (got, Some(Price(3))) = (Ok(None), None)
+
+# Without a name a row is shown by its line and its arguments.
+nothing() → I64 ← 4
+
+test double
+  3 ⇒ 7
+  length("éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé") ⇒ 0
+
+test nothing
+  ⇒ 5

@@ -241,7 +241,7 @@ let tests_in text =
   let count (n, rows) line =
     if starts "test \"" line || starts "property \"" line then (n + 1, false)
     else if starts "test " line then (n, true)
-    else if starts "  \"" line && rows then (n + 1, rows)
+    else if rows && starts "  " line && not (starts "   " line || starts "  #" line || starts "  )" line || starts "  ]" line) then (n + 1, rows)
     else (n, rows && (line = "" || starts " " line || starts "#" line))
   in
   fst (List.fold_left count (0, false) (String.split_on_char '\n' text))
@@ -271,7 +271,8 @@ let failing ~small =
    FAILED double \"it stops\"\n  stopped: line 3: 4611686018427387904 × 2 does not fit into 64 bits\n\
    FAILED \"cases\"\n  line 54: this does not hold: (State.Held([Size.Small]), \"open\", [must(Date.parse(\"2024-02-29\"))]) = (State.Open, \"open\", [])\n\
    FAILED \"one of several errors, and a type with its only case\"\n  line 58: this does not hold: (Err(IOError.NotFound), Some(Price(3))) = (Ok(None), None)\n\
-   14 tests run, 12 failed\n(code 1)"
+   FAILED double, line 64: 3\n  got 6, expected 7\nFAILED double, line 65: length(\"" ^ String.concat "" (List.init 72 (fun _ -> "é")) ^ "…\n  got 180, expected 0\n\
+   FAILED nothing, line 68\n  got 4, expected 5\n17 tests run, 15 failed\n(code 1)"
 
 (* ---- a program with input ---- *)
 

@@ -135,7 +135,14 @@ row(scope: Scope, state: State, name: String, one: syntax.Row) → Result (((typ
   function: syntax.ExprShape ←
     if owner = "" then syntax.ExprShape.Value(name) else syntax.ExprShape.Member(⟨shape: syntax.TypeShape.Applied(owner, []), at: one.at⟩, own)
   call: syntax.Expr ← ⟨shape: syntax.ExprShape.Call(⟨shape: function, at: one.at⟩, one.arguments), at: one.at⟩
-  (actual, state) ← expr(scope, state, result, call)?
+  hint ← match map(one.arguments, .shape)
+    [Tuple(parts)] → Some((length(parts), "in a row they stand without brackets around them, as in 7, 2 ⇒ 3"))
+    [Call(⟨shape: Value(f) | Member(_, f), at: _⟩, parts)] if f = own →
+      Some((length(parts), f"test {name} calls it already, so write only the arguments, as in 7, 2 ⇒ 3"))
+    _ → None
+  (actual, state) ← match (hint, expr(scope, state, result, call))
+    (Some((count, words)), Err(⟨at, message⟩)) if message = f"{own} takes {count} arguments, not 1" → Err(⟨at, message: f"{message}; {words}"⟩)?
+    (_, found) → found?
   (expected, state) ← expr(scope, state, result, one.expected)?
   state ← demand(state, ⟨at: one.at, group: "Eq", ty: result, why: "a test"⟩)
   allMet(scope, state)?

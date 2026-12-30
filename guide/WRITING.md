@@ -64,12 +64,14 @@ property "each line that is not blank is counted or reported"
     assert length(read.good) + length(read.problems) = count(lines(input), l ↦ ¬isBlank(l))
 ```
 
-Three forms of test: rows for one function (a name, its arguments separated by commas, `⇒`, the result; the arguments and the
-result can be any expressions; no brackets around the arguments, and a row ends with its line except inside brackets), a block with `assert`, and a property for random values of any type:
+Three forms of test: rows for one function (its arguments separated by commas, `⇒`, the result; the arguments and the
+result can be any expressions; no brackets around the arguments, and a row ends with its line except inside brackets; a name in front
+is worth it if the row does not show what it is there for), a block with `assert`, and a property for random values of any type:
 
 ```tessera
 test quotient
-  "whole part": 7, 2 ⇒ 3
+  7, 2 ⇒ 3
+  "cut toward zero": -7, 2 ⇒ -3
 
 test "sorting and joining"
   words ← ["b", "a"]

@@ -164,7 +164,7 @@ ofDefinition(definition: Definition) → Node ←
         placed(one.at, f"case {one.name}{word}", map(one.parts, ofType))))
     Use(path, names) → (f"use {join(path, ".")}", map(getOr(names, []), ((name, at)) ↦ placed(at, f"name {name}", [])))
     RowTest(name, rows) → (f"rows {name}", map(rows, row ↦
-      placed(row.at, f"row {text(row.label)}", [..map(row.arguments, ofExpr), node("expected", [ofExpr(row.expected)])])))
+      placed(row.at, f"row{getOr(map(row.label, label ↦ f" {text(label)}"), "")}", [..map(row.arguments, ofExpr), node("expected", [ofExpr(row.expected)])])))
     BlockTest(name, body) → (f"test {text(name)}", map(body, ofStatement))
     Property(name, draws, body) →
       (f"property {text(name)}", [..map(draws, ((value, kind)) ↦ typed("draw", value, kind)), ..map(body, ofStatement)])

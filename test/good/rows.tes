@@ -1,0 +1,63 @@
+# Rows of a test with a name and without one.
+
+size(text: String) → I64 ← length(text)
+nothing() → I64 ← 4
+pick(t: String, n: I64) → String ← f"{t}{n}"
+swap((a, b): (I64, I64)) → (I64, I64) ← (b, a)
+apply(f: I64 → I64, n: I64) → I64 ← f(n)
+double(n: I64) → I64 ← n × 2
+same(a: Bool) → Bool ← a
+
+type Cents ← Cents(I64)
+  plus(Cents(a): Cents, Cents(b): Cents) → Cents ← Cents(a + b)
+
+test size
+  "abc" ⇒ 3
+  ("abcd") ⇒ 4
+  "named": "ab" ⇒ 2
+  # equal rows are allowed, as equal names are
+  "ab" ⇒ 2
+  "ab" ⇒ 2
+  "named": "ab" ⇒ 2
+  f"{1}" ⇒ 1
+  "a" → pick(2) ⇒ 2
+
+test nothing
+  ⇒ 4
+  "x": ⇒ 4
+
+test pick
+  "a", 2 ⇒ "a2"
+  "a: b", size("⇒") ⇒ "a: b1"
+  pick("a", 1), 2 ⇒ "a12"
+
+test swap
+  (1, 2) ⇒ (2, 1)
+  (swap((1, 2)).0, 3) ⇒ (3, 2)
+
+test apply
+  x ↦ x + 1, 3 ⇒ 4
+  n ↦ (match n
+    1 → 2
+    _ → 3), 1 ⇒ 2
+
+test double
+  double(2) + 0 ⇒ 8
+  "twice": double(2) ⇒ 8
+  (double(2)) ⇒ 8
+
+test same
+  1 = 2 ⇒ false
+
+test Cents.plus
+  Cents(1), Cents(2) ⇒ Cents(3)
+
+# Two types with a function of the same name: what stands behind the name of the row is the other one.
+type Coin ← Coin(I64)
+  half(Coin(a): Coin) → I64 ← quotient(a, 2)
+
+type Pair ← Pair(I64, I64)
+  half(Pair(a, b): Pair, n: I64) → Coin ← Coin(a + b + n)
+
+test half
+  "of a coin from a pair": half(Pair(1, 2), 3) ⇒ 3

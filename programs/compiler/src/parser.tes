@@ -1002,7 +1002,13 @@ statement(p: Parser) → Read Statement ←
   else if isBinding(p) then
     (one, p) ← binding(p)?
     Ok((Statement.Bind(one), p))
-  else fail(p, "assert or a binding")
+  else match lastInRow(p, "⇒", p.i, 0, None)
+    (Some(sign), _) if lastInRow(p, ",", p.i, 0, None).0 is Some(i) ∧ i < sign →
+      wrong(at, "rows with ⇒ stand below the name of a function without quotes, as in test quotient")
+    (Some(sign), stop) →
+      (left, right) ← (shortened(written(slice(p.tokens, p.i, sign))), shortened(written(slice(p.tokens, sign + 1, stop))))
+      wrong(at, f"rows with ⇒ stand below the name of a function, as in test quotient; here write assert {left} = {right}")
+    (None, _) → fail(p, "assert or a binding")
 
 below(p: Parser, what: String, read: Parser → Read a) → Read (Array a) ←
   if startsBelow(p) then linesOf(p, read) else wrong(place(p), f"expected {what} on the next lines, further in")
@@ -1017,19 +1023,68 @@ test_(p: Parser) → Read DefinitionShape ← match peek(p)
       Upper(owner) → (f"{owner}.", expect(advance(p), ".")?)
       _ → ("", p)
     (name, p) ← lower(p, "the name of a function")?
-    (rows, p) ← below(p, "rows such as \"zero\": 0 ⇒ 1", row)?
+    (rows, p) ← below(p, "rows such as 7, 2 ⇒ 3", q ↦ row(q, f"{owner}{name}"))?
     Ok((DefinitionShape.RowTest(f"{owner}{name}", rows), p))
   _ → fail(p, "the name of a function or a text")
 
-row(p: Parser) → Read Row ←
+## "whole part": 7, 2 ⇒ 3, or without the name.
+row(p: Parser, name: String) → Read Row ←
   at ← place(p)
-  match peek(p)
-    Text(label) →
-      p ← expect(advance(p), ":")?
-      (arguments, p) ← if atSign(p, "⇒") then ([], p) else between(p, ",", expr)?
-      (expected, p) ← expr(expect(p, "⇒")?)?
-      Ok((⟨label, arguments, expected, at⟩, p))
-    _ → fail(p, "the name of a row, such as \"empty\"")
+  (label, p) ← match (peek(p), ahead(p, 1).token)
+    (Text(label), Sign(":")) → (Some(label), advance(advance(p)))
+    _ → (None, p)
+  nearMiss(p, name, label)?
+  (arguments, p) ← if atSign(p, "⇒") then ([], p) else between(p, ",", expr)?
+  # Not on the next line, where the row has ended.
+  guard peek(p) ≠ Token.End else wrong(at, "this row has no ⇒ and no result, as in 7, 2 ⇒ 3")
+  (expected, p) ← expr(expect(p, "⇒")?)?
+  Ok((⟨label, arguments, expected, at⟩, p))
+
+## What is written in place of a row, and how the row looks.
+nearMiss(p: Parser, name: String, label: Option String) → Result () Mistake ←
+  better(sign: I64, stop: I64) → String ←
+    (first, last) ← getOr(ownCall(p, name, sign), (p.i, sign))
+    f"{shortened(written(slice(p.tokens, first, last)))} ⇒ {shortened(written(slice(p.tokens, sign + 1, stop)))}"
+  (arrow, stop) ← lastInRow(p, "⇒", p.i, 0, None)
+  match arrow
+    _ if label = None ∧ peek(p) is Lower(_) ∧ ahead(p, 1).token = Token.Sign(":") →
+      wrong(place(p), f"the name of a row is a text, or left out: \"{written([p.tokens[p.i]])}\": …")
+    Some(sign) → match ownCall(p, name, sign)
+      # Behind a name it may be the function of another type with the same name: the checker knows.
+      Some(_) if label = None →
+        meant ← f"if {name}({name}(…)) is meant, give the row a name or put brackets around the call"
+        wrong(place(p), f"test {name} calls {name} already, so write only the arguments: {better(sign, stop)}; {meant}")
+      _ → Ok(())
+    None if label = None ∧ (atWord(p, "assert") ∨ peek(p) = Token.Lower("let") ∨ isBinding(p)) →
+      wrong(place(p), f"below test {name} stand only rows such as 7, 2 ⇒ 3; for bindings and assert give the test a text as its name: test {quoted(name, '"')}")
+    None → match (lastInRow(p, "=", p.i, 0, None).0, lastInRow(p, "→", p.i, 0, None).0)
+      (Some(sign), _) | (None, Some(sign)) →
+        wrong(p.tokens[sign].at, f"between the arguments and the result stands ⇒: {better(sign, stop)}")
+      _ → Ok(())
+
+shortened(text: String) → String ← if length(text) > 80 then f"{slice(text, 0, 80)}…" else text
+
+## Where this sign stands last in the row, outside of brackets, and where the row ends.
+lastInRow(p: Parser, sign: String, i: I64, depth: I64, found: Option I64) → (Option I64, I64) ←
+  lexeme ← p.tokens[i]
+  if lexeme.token is End ∨ (depth ≤ 0 ∧ i ≠ p.from ∧ lexeme.first ∧ lexeme.at.column ≤ p.indent) then (found, i)
+  else match lexeme.token
+    Sign("(" | "[" | "⟨") → lastInRow(p, sign, i + 1, depth + 1, found)
+    Sign(")" | "]" | "⟩") → lastInRow(p, sign, i + 1, depth - 1, found)
+    Sign(other) if other = sign ∧ depth = 0 → lastInRow(p, sign, i + 1, depth, Some(i))
+    _ → lastInRow(p, sign, i + 1, depth, found)
+
+## The arguments if quotient(7, 2) and nothing else stands from here to there: from where to where.
+ownCall(p: Parser, name: String, until: I64) → Option (I64, I64) ←
+  start ← p.i + (if contains(name, ".") then 3 else 1)
+  go(i: I64, depth: I64) → Option (I64, I64) ← match p.tokens[i].token
+    Sign("(" | "[" | "⟨") → go(i + 1, depth + 1)
+    Sign(")" | "]" | "⟩") if depth = 1 → if i = until - 1 then Some((start + 1, i)) else None
+    Sign(")" | "]" | "⟩") → go(i + 1, depth - 1)
+    End → None
+    _ → go(i + 1, depth)
+  if start ≥ until ∨ written(slice(p.tokens, p.i, start)) ≠ name ∨ p.tokens[start].token ≠ Token.Sign("(") then None
+  else go(start, 0)
 
 property_(p: Parser, at: Place) → Read DefinitionShape ← match peek(p)
   Text(name) →

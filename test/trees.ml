@@ -137,7 +137,7 @@ let of_definition definition =
       make ~pub pos ("use " ^ String.concat "." path) (List.map (fun (name, at) -> placed at ("name " ^ name) []) (Option.value names ~default:[]))
   | Alias { name; params; target; pub; pos } -> make ~pub pos (words ("alias" :: name :: params)) [ of_type target ]
   | RowTest { name; rows; pos } ->
-      let row r = placed r.rpos ("row " ^ quoted r.label) (List.map of_expr r.arguments @ [ node "expected" [ of_expr r.expected ] ]) in
+      let row r = placed r.rpos ("row" ^ match r.label with Some label -> " " ^ quoted label | None -> "") (List.map of_expr r.arguments @ [ node "expected" [ of_expr r.expected ] ]) in
       make pos ("rows " ^ name) (List.map row rows)
   | BlockTest { name; body; pos } -> make pos ("test " ^ quoted name) (List.map of_statement body)
   | Property { name; draws; body; pos } -> make pos ("property " ^ quoted name) (List.map (typed "draw") draws @ List.map of_statement body)
