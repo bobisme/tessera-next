@@ -1,0 +1,314 @@
+== a number that nobody compared
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+f(n: I64) → Person ← ⟨name: "a", age: n⟩
+g(n: I64) → Person ← if n is 0..=150 then ⟨name: "a", age: n⟩ else ⟨name: "a", age: 0⟩
+-- 2:39: Person wants age: I64[0..=150]; nothing says that 0 ≤ n ≤ 150. Say it in front of this, as in: guard 0 ≤ n ≤ 150 else …
+
+== one that is too large, in a function, a constant and a test
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+f() → Person ← ⟨name: "a", age: 151⟩
+old: Person ← ⟨name: "a", age: 200⟩
+test "a"
+  p: Person ← ⟨name: "a", age: -1⟩
+  assert p.age < 0
+-- 2:33: Person wants age: I64[0..=150], but it is 151
+-- 3:32: Person wants age: I64[0..=150], but it is 200
+-- 5:32: Person wants age: I64[0..=150], but it is -1
+
+== a copy that changes it
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+older(p: Person) → Person ← ⟨..p, age: p.age + 1⟩
+same(p: Person) → Person ← ⟨..p, name: "b"⟩
+-- 2:46: Person wants age: I64[0..=150]; nothing says that 0 ≤ p.age + 1 ≤ 150, and p.age + 1 is 1 to 151. Say it in front of this, as in: guard 0 ≤ p.age + 1 ≤ 150 else …
+
+== two columns that nobody compared
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+f(names: Array String, ages: Array I64) → Table ← ⟨names, ages⟩
+g(names: Array String, ages: Array I64) → Option Table ←
+  guard length(names) = length(ages) else None
+  Some(⟨names, ages⟩)
+-- 2:59: Table wants ages: Array I64 [n]; nothing says that length(names) = length(ages). Say it in front of this, as in: guard length(names) = length(ages) else …
+
+== one column that is filtered
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+f(t: Table) → Table ← ⟨..t, ages: filter(t.ages, a ↦ a > 3)⟩
+-- 2:35: Table wants ages: Array I64 [n]; how many items a filter keeps nobody knows. To keep arrays equally long, filter their places, once for all: keep ← filter(0..<length(xs), i ↦ …), then map(keep, i ↦ xs[i]) for each
+
+== each filter keeps a length of its own
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+f(t: Table) → Table ← ⟨names: filter(t.names, a ↦ a ≠ ""), ages: filter(t.ages, a ↦ a > 3)⟩
+-- 2:66: Table wants ages: Array I64 [n]; how many items a filter keeps nobody knows. To keep arrays equally long, filter their places, once for all: keep ← filter(0..<length(xs), i ↦ …), then map(keep, i ↦ xs[i]) for each
+
+== the length of the result
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+f(t: Table [n]) → Table [n + 1] ← t
+g(t: Table [n]) → Table [n] ← ⟨names: [..t.names, ""], ages: [..t.ages, 1]⟩
+-- 2:35: f gives back Table [n + 1]; here that is never so
+-- 3:31: g gives back Table [n], but 1 + length(t.names) is at least 1
+
+== two tables that are not equally long
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+both(a: Table [n], b: Table [n]) → I64 ← sum(a.ages + b.ages) + n
+f(a: Table, b: Table) → I64 ← both(a, b) + both(a, a)
+g(a: Table [_], b: Table [_]) → I64 ← both(a, b)
+-- 3:39: both wants b: Table [n]; nothing says that length(a.names) = length(b.names). Say it in front of this, as in: guard length(a.names) = length(b.names) else …
+-- 4:47: both wants b: Table [n]; nothing says that length(a.names) = length(b.names). Say it in front of this, as in: guard length(a.names) = length(b.names) else …
+
+== an array beside a table
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+both(t: Table [n], more: Array I64 [n]) → I64 ← sum(t.ages + more) + n
+f(t: Table) → I64 ← both(t, map(t.names, length)) + both(t, drop(t.ages, 1))
+-- 3:61: both wants more: Array I64 [n]; nothing says that max(0, length(t.ages) - 1) = length(t.names). Compare first, with an if or a guard, or make it so that it is true for every input
+
+== what a case holds
+type Sale ← Sold(I64[1..]) | Both(I64[1..], Array I64 [2..=3]) | Returned
+f(n: I64) → Sale ← Sale.Sold(n)
+g(xs: Array I64) → Sale ← Sale.Both(1, xs)
+h() → Sale ← Sale.Both(0, [1])
+-- 2:30: Sale.Sold wants I64[1..]; nothing says that 1 ≤ n. Say it in front of this, as in: guard 1 ≤ n else …
+-- 3:40: Sale.Both wants part 2: Array I64 [2..=3]; nothing says that 2 ≤ length(xs) ≤ 3. Say it in front of this, as in: guard 2 ≤ length(xs) ≤ 3 else …
+-- 4:24: Sale.Both wants part 1: I64[1..], but it is 0
+
+== a case that is handed on by its name
+type Sale ← Sold(I64[1..]) | Both(I64[1..], Array I64 [2..=3]) | Returned
+f(ns: Array I64) → Array Sale ← map(ns, Sale.Sold)
+-- 2:41: Sale.Sold wants I64[1..]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+
+== what one case says is not true of another
+type Many ← One(I64[1..]) | Any(I64)
+f(m: Many) → I64[1..] ← match m
+  One(n) → n
+  Any(n) → n
+g(m: Many) → I64[1..] ← match m
+  One(n) | Any(n) → n
+-- 4:12: f gives back I64[1..]; nothing says that 1 ≤ n. Say it in front of this, as in: guard 1 ≤ n else …
+-- 6:21: g gives back I64[1..]; nothing says that 1 ≤ n. Say it in front of this, as in: guard 1 ≤ n else …
+
+== the same numbers in another type
+type Small ← ⟨n: I64[0..=9]⟩
+type Free ← ⟨n: I64⟩
+need(n: I64[0..=9]) → I64 ← n
+made(n: I64) → Free ← ⟨n: n⟩
+f(n: I64) → I64 ←
+  free: Free ← ⟨n: n⟩
+  need(free.n) + need(made(n).n)
+g(s: Small) → I64 ← need(s.n)
+-- 7:12: need wants n: I64[0..=9]; nothing says that 0 ≤ n ≤ 9. Say it in front of this, as in: guard 0 ≤ n ≤ 9 else …
+-- 7:30: need wants n: I64[0..=9]; nothing says that 0 ≤ made(n).n ≤ 9. Say it in front of this, as in: guard 0 ≤ made(n).n ≤ 9 else …
+
+== a place in an array that got shorter
+type Pick [n] ← ⟨items: Array I64 [n], at: Index [n]⟩
+f(p: Pick) → Pick ← ⟨items: drop(p.items, 1), at: p.at⟩
+g(items: Array I64) → Pick ← ⟨items, at: 0⟩
+h(items: Array I64 [1..]) → Pick ← ⟨items, at: 0⟩
+-- 2:52: Pick wants at: Index [n], which is [0..<n]; nothing says that 0 ≤ p.at < max(0, length(p.items) - 1). Compare first, with an if or a guard, or make it so that it is true for every input
+-- 3:42: Pick wants at: Index [n], which is [0..<n]; nothing says that 0 < length(items). Say it in front of this, as in: guard 0 < length(items) else …
+
+== a field that is measured with another
+type Span ← ⟨low: I64, high: I64[low..]⟩
+f(a: Span, b: Span) → Span ← ⟨low: a.low, high: b.high⟩
+g(a: Span) → Span ← ⟨..a, low: a.low + 1⟩
+h(a: Span) → Span ← ⟨..a, low: a.low - 1⟩
+-- 2:50: Span wants high: I64[low..]; nothing says that a.low ≤ b.high. Say it in front of this, as in: guard a.low ≤ b.high else …
+-- 3:24: Span wants high: I64[low..]; nothing says that a.low + 1 ≤ a.high. Say it in front of this, as in: guard a.low + 1 ≤ a.high else …
+
+== a number that says how long an array is
+type Counted [n] ← ⟨n: I64, items: Array I64 [n]⟩
+f(n: I64) → Counted ← ⟨n, items: Array.repeat(n, 0)⟩
+g(c: Counted) → Counted ← ⟨..c, n: 0⟩
+h(n: I64[0..]) → Counted ← ⟨n, items: Array.repeat(n, 0)⟩
+-- 2:34: Counted wants items: Array I64 [n]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+-- 3:30: Counted wants items: Array I64 [n]; nothing says that length(c.items) = 0. Say it in front of this, as in: guard length(c.items) = 0 else …
+
+== a table inside of another type
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Report [n] ← ⟨table: Table [n], notes: Array String [n]⟩
+f(t: Table, notes: Array String) → Report ← ⟨table: t, notes⟩
+g(r: Report) → Report ← ⟨..r, table: ⟨names: [], ages: []⟩⟩
+-- 3:56: Report wants notes: Array String [n]; nothing says that length(t.names) = length(notes). Say it in front of this, as in: guard length(t.names) = length(notes) else …
+-- 4:28: Report wants notes: Array String [n]; nothing says that length(r.notes) = 0. Say it in front of this, as in: guard length(r.notes) = 0 else …
+
+== a second name
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type People [n] ← Table [n]
+type Names [n] ← Array String [n]
+f(p: People [n], names: Names [n]) → I64 ← length(names) + n + length(p.ages)
+g(t: Table, u: Table) → I64 ← f(t, u.names)
+-- 5:37: f wants names: Array String [n]; nothing says that length(t.names) = length(u.names). Say it in front of this, as in: guard length(t.names) = length(u.names) else …
+
+== Index
+at(xs: Array a [n], i: Index [n]) → a ← xs[i]
+f(xs: Array I64) → I64 ← at(xs, length(xs)) + at(xs, 0)
+g(xs: Array I64, i: Index [3]) → I64 ← at(xs, i)
+-- 2:33: at wants i: Index [n], which is [0..<n]; here that is never so
+-- 3:47: at wants i: Index [n], which is [0..<n]; nothing says that 0 ≤ i < length(xs), and i is 0 to 2. Say it in front of this, as in: guard 0 ≤ i < length(xs) else …
+
+== a default beyond the limit
+type Entry ← ⟨day: I64[1..=7] ← 9, name: String ← ""⟩
+f() → Entry ← ⟨..⟩
+g() → Entry ← ⟨day: 2, ..⟩
+-- 2:15: Entry wants day: I64[1..=7], but it is 9
+
+== a type of another file
+use self.people
+f(n: I64) → people.Person ← ⟨name: "a", age: n⟩
+g(p: people.Person) → I64[0..=100] ← p.age
+=== people.tes
+pub type Person ← ⟨name: String, age: I64[0..=150]⟩
+-- 2:46: Person wants age: I64[0..=150]; nothing says that 0 ≤ n ≤ 150. Say it in front of this, as in: guard 0 ≤ n ≤ 150 else …
+-- 3:39: g gives back I64[0..=100]; nothing says that 0 ≤ p.age ≤ 100, and p.age is 0 to 150. Say it in front of this, as in: guard 0 ≤ p.age ≤ 100 else …
+
+== a value behind a question mark, and in a loop
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+read(text: String) → Result Table String ← if text = "" then Err("") else Ok(⟨names: [text], ages: [1]⟩)
+f(text: String) → Result Table String ←
+  t ← read(text)?
+  Ok(⟨..t, names: [..t.names, "b"]⟩)
+g(ts: Array Table) → Array Table ← map(ts, t ↦ ⟨..t, ages: [1]⟩)
+-- 5:9: Table wants ages: Array I64 [n]; here that is never so
+-- 6:60: Table wants ages: Array I64 [n]; nothing says that length(t.names) = 1, and it has the length 1. Say it in front of this, as in: guard length(t.names) = 1 else …
+
+== a type that has no value says nothing about the others
+type Never ← ⟨x: I64[5..=2]⟩
+type Either ← One(Never) | Any(I64)
+f(e: Either, k: I64) → I64[0..=1] ← match e
+  One(⟨x⟩) if x = 3 → 0
+  One(_) → 0
+  Any(n) → n × 0 + k
+g(e: Option Never, k: I64) → I64[0..=1] ← if e is Some(n) ∧ n.x = 3 then 0 else k
+h(all: Array Never, k: I64) → I64[0..=1] ← if any(all, n ↦ n.x = 3) ∨ length(all) > 0 ∧ all[0].x = 3 then 0 else k
+-- 6:18: f gives back I64[0..=1]; nothing says that 0 ≤ 0 × n + k ≤ 1. Say it in front of this, as in: guard 0 ≤ 0 × n + k ≤ 1 else …
+-- 7:81: g gives back I64[0..=1]; nothing says that 0 ≤ k ≤ 1. Say it in front of this, as in: guard 0 ≤ k ≤ 1 else …
+-- 8:114: h gives back I64[0..=1]; nothing says that 0 ≤ k ≤ 1. Say it in front of this, as in: guard 0 ≤ k ≤ 1 else …
+
+== nor does a case that has none
+type Odd ← One(I64[5..=2]) | Any(I64)
+f(odd: Odd) → I64[0..=1] ← match odd
+  One(_) → 0
+  Any(n) → n
+-- 4:12: f gives back I64[0..=1]; nothing says that 0 ≤ n ≤ 1. Say it in front of this, as in: guard 0 ≤ n ≤ 1 else …
+
+== the same call gives two types
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+need(n: I64[0..=1]) → I64 ← n
+id(x: a) → a ← x
+f(n: I64) → I64 ←
+  if n is 0..=1 then
+    small: Small ← id(⟨x: n⟩)
+    need(small.x)
+  else
+    free: Free ← id(⟨x: n⟩)
+    need(free.x)
+-- 11:14: need wants n: I64[0..=1]; nothing says that 0 ≤ free.x ≤ 1. Say it in front of this, as in: guard 0 ≤ free.x ≤ 1 else …
+
+== one text read as two types
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+need(n: I64[0..=1]) → I64 ← n
+f(text: String) → Result I64 JsonError ←
+  small ← Small.fromJson(text)?
+  free ← Free.fromJson(text)?
+  Ok(need(small.x) + need(free.x))
+-- 7:31: need wants n: I64[0..=1]; nothing says that 0 ≤ free.x ≤ 1. Say it in front of this, as in: guard 0 ≤ free.x ≤ 1 else …
+
+== two lambdas that look the same
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+need(n: I64[0..=1]) → I64 ← n
+id(x: a) → a ← x
+f(small: Array Small, free: Array Free) → I64 ← sum(map(small, s ↦ need(s.x))) + sum(map(free, s ↦ need(s.x)))
+g(n: I64) → I64 ←
+  free: Free ← id(⟨x: n⟩)
+  need(id(free).x)
+-- 5:106: need wants n: I64[0..=1]; nothing says that 0 ≤ s.x ≤ 1. Say it in front of this, as in: guard 0 ≤ s.x ≤ 1 else …
+-- 8:16: need wants n: I64[0..=1]; nothing says that 0 ≤ id(free).x ≤ 1. Say it in front of this, as in: guard 0 ≤ id(free).x ≤ 1 else …
+
+== an or that begins with the case without a limit
+type Many ← One(I64[1..]) | Any(I64)
+f(m: Many) → I64[1..] ← match m
+  Any(n) | One(n) → n
+-- 3:21: f gives back I64[1..]; nothing says that 1 ≤ n. Say it in front of this, as in: guard 1 ≤ n else …
+
+== a function that calls itself
+type Small ← ⟨x: I64[0..=1], more: I64⟩
+f(n: I64) → Small ← ⟨x: n, more: f(n).x⟩
+g(n: I64) → Small ←
+  small ← g(n)
+  if small.x = 0 then ⟨..small, x: n⟩ else small
+-- 2:25: Small wants x: I64[0..=1]; nothing says that 0 ≤ n ≤ 1. Say it in front of this, as in: guard 0 ≤ n ≤ 1 else …
+-- 5:36: Small wants x: I64[0..=1]; nothing says that 0 ≤ n ≤ 1. Say it in front of this, as in: guard 0 ≤ n ≤ 1 else …
+
+== a loop that makes one
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+f(names: Array String) → Table ← fold(names, ⟨names: [], ages: []⟩, (all, name) ↦ ⟨names: [..all.names, name], ages: [..all.ages, 1]⟩)
+g(names: Array String) → Table ← fold(names, ⟨names: [], ages: []⟩, (all, name) ↦ ⟨..all, names: [..all.names, name]⟩)
+-- 3:86: Table wants ages: Array I64 [n]; here that is never so
+
+== a second name with a sum
+type Double [n] ← Array I64 [2 × n]
+f(xs: Double [n + 1], ys: Array I64 [n]) → I64 ← length(xs) - 2 × n - 2 + length(ys)
+g(xs: Array I64 [2 × n], ys: Array I64 [n]) → I64 ← f([1, 2, ..xs], ys) + f(xs, ys)
+-- 3:77: f wants xs: Double [n + 1], which is [2 × n + 2]; here that is never so
+
+== a length that stands not behind the name
+type Table ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+-- 1:36: n is the length of a field, so it stands behind the name of the type as well: type Table [n] ← …
+
+== a length that no field has
+type Table [n] ← ⟨names: Array String [n + 1], ages: Array I64⟩
+-- 1:13: nothing says what n is: some field has to be an Array with the length [n] alone, or n: I64
+
+== two lengths
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [m]⟩
+-- 1:61: m is another length than n; a type with two is not built yet
+
+== a type with two
+type Grid [m, n] ← ⟨cells: Array I64 [m]⟩
+-- 1:11: a type with two lengths, as in type Grid [m, n], is not built yet
+
+== a field that is no number
+type Table ← ⟨name: String, ages: Array I64 [name]⟩
+-- 1:46: name is no I64, so it cannot stand in a length or a limit
+
+== a name that nobody explains
+type Span ← ⟨low: I64, high: I64[least..]⟩
+-- 1:34: nothing says what least is; it can be a field least: I64, or the length of the type, as in type Span [least] ← …
+
+== a name in a case
+type Either ← Some(Array I64 [n]) | Nothing
+-- 1:31: n has no meaning in a case, where only numbers stand, as in Sold(I64[1..]); a record can say how its fields belong together, as in type Range ← ⟨low: I64, high: I64[low..]⟩
+
+== cases with a length of their own
+type Either [n] ← Some(Array I64 [n]) | Nothing
+-- 1:14: a type with cases that has a length of its own is not built yet; a record and a second name can have one, as in type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+
+== a length for nothing
+type Row [n] ← Array I64
+-- 1:11: n stands nowhere behind the ←, so Row has no use for a length
+
+== another name in a second name
+type Row [n] ← Array I64 [m]
+-- 1:27: there is no m here, only n, which stands behind the name of the type
+
+== a length without an end
+type A [n] ← ⟨b: B [n]⟩
+type B [n] ← ⟨a: A [n]⟩
+-- 1:1: A would be as long as another A inside of it, and that as another, without an end
+
+== a type without a length
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+f(p: Person [3]) → I64 ← p.age
+-- 2:6: only an Array and a type such as type Table [n] have a length, and Person has none
+
+== a table with a length inside of another type
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+f(ts: Array (Table [_])) → I64 ← length(ts)
+g(ts: Array (Table [3])) → I64 ← length(ts)
+-- 3:14: [3] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
+
+== limits further inside
+type Day ← I64[1..=7]
+type Week ← ⟨days: Array Day⟩
+type Maybe ← ⟨day: Option Day⟩
+-- 2:26: Day has limits: [1..=7] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet

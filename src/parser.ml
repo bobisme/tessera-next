@@ -807,12 +807,21 @@ let type_definition ?(opaque = false) p ~pub at =
   let name = own_upper p "the name of a type" in
   let rec go params = match peek p with LOWER a -> advance p; go (a :: params) | _ -> List.rev params in
   let params = go [] in
-  if is p "[" then is_new_in_types ();
-  if is p "[" then error (pos p) "a type with a length of its own, as in type Table [n], is not built yet";
+  let length =
+    if not (is p "[") then None
+    else (
+      is_new_in_types ();
+      let at = pos p in
+      let one () = let at = pos p in match peek p with LOWER name when name <> "_" -> advance p; (name, at) | _ -> error at "here stands a name for the length, as in type Table [n]" in
+      match brackets p "]" one with
+      | [ one ] -> Some one
+      | [] -> error at "here stands a name for the length, as in type Table [n]"
+      | _ -> error at "a type with two lengths, as in type Grid [m, n], is not built yet")
+  in
   expect p "←";
   let alias () =
     if opaque then error at "a second name hides nothing; give the type a case of its own, as in pub opaque type %s ← %s(…)" name name;
-    Alias { name; params; target = typ p; pub; pos = at }
+    Alias { name; params; length; target = typ p; pub; pos = at }
   in
   if is p "⟨" then
     let defaults = ref [] in
@@ -824,7 +833,7 @@ let type_definition ?(opaque = false) p ~pub at =
       (field, ty)
     in
     let fields = brackets p "⟩" field in
-    RecordType { name; params; fields; defaults = List.rev !defaults; opaque; pub; pos = at }
+    RecordType { name; params; length; fields; defaults = List.rev !defaults; opaque; pub; pos = at }
   else
     (* Open as "open" *)
     let at_word () = (next p).token = LOWER "as" && not (List.mem "as" params) in
@@ -834,6 +843,7 @@ let type_definition ?(opaque = false) p ~pub at =
     | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> alias ()
     | UPPER _, (UPPER _ | LOWER _ | SIGN ("→" | "[") | END) | SIGN "(", _ when not (at_word ()) -> alias ()
     | _ ->
+        Option.iter (fun (_, at) -> error at "a type with cases that has a length of its own is not built yet; a record and a second name can have one, as in type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩") length;
         (* The sign between the cases, as soon as there was one. *)
         let sign = ref (if accept p "|" then Some "|" else None) in
         let another () =

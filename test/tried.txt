@@ -233,3 +233,40 @@ least(low: I64, high: I64[low + 1..]) → (m: I64)
   ← min(low, high)
 -- (low, high) >> (low, high)
 promises of least tried with 60 inputs, 0 broken
+
+== types with lengths and limits
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Sale ← Sold(I64[1..]) | Both(I64[1..], Array I64 [2..=3]) | Returned
+more(t: Table [n], more: Array I64 [n]) → (all: I64)
+  ensures all = sum(t.ages) + sum(more)
+  ← sum(t.ages + more)
+twice(t: Table [n], more: Array I64 [2 × n]) → (count: I64)
+  ensures count = 3 × length(t.names)
+  ← length(t.ages) + length(more)
+worth(s: Sale) → (all: I64)
+  ensures 0 ≤ all < 300
+  ← match s
+    Sold(n) → min(n, 299)
+    Both(n, counts) → if n + length(counts) > 500 then 300 else length(counts)
+    Returned → 0
+-- ← sum(t.ages + more) >> ← sum(t.ages) + sum(drop(more, 1))
+FAILED what more promises
+  more(⟨names: [""], ages: [0]⟩, [1]) gives 0
+  line 4: more ensures all = sum(t.ages) + sum(more), but all = 0, t = ⟨names: [""], ages: [0]⟩, more = [1]
+FAILED what worth promises
+  worth(Sale.Both(498, [0, 0, 0])) gives 300
+  line 10: worth ensures 0 ≤ all < 300, but all = 300
+promises of more, twice, worth tried with 60 inputs, 2 broken
+-- ← length(t.ages) + length(more) >> ← 2 × length(t.ages) + length(more)
+FAILED what twice promises
+  twice(⟨names: [""], ages: [0]⟩, [0, 0]) gives 4
+  line 7: twice ensures count = 3 × length(t.names), but count = 4, t = ⟨names: [""], ages: [0]⟩
+FAILED what worth promises
+  worth(Sale.Both(498, [0, 0, 0])) gives 300
+  line 10: worth ensures 0 ≤ all < 300, but all = 300
+promises of more, twice, worth tried with 59 inputs, 2 broken
+-- 0 ≤ all >> 0 ≤ all
+FAILED what worth promises
+  worth(Sale.Both(498, [0, 0, 0])) gives 300
+  line 10: worth ensures 0 ≤ all < 300, but all = 300
+promises of more, twice, worth tried with 59 to 60 inputs, 1 broken

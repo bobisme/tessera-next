@@ -40,6 +40,5 @@ src/parser.ml
 
 == nobody looks at a second name that is not used
 src/declarations.ml
---             match Type_names.direct world ~library target with
-++             match if pub then Type_names.direct world ~library target else (Types.unit, None) with
-
+--             let names = match Type_names.direct world ~library target with
+++             let names = match if pub then Type_names.direct world ~library target else (Types.unit, None) with

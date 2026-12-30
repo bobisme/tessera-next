@@ -12,6 +12,14 @@ grown(xs: Array I64 [n], x: I64[0..=9]) → (all: Array I64 [n + 1])
   ensures x ∈ all
   ← [..xs, x]
 
+type Person ← ⟨age: I64[0..=150], day: Day⟩
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Sale ← Sold(I64[1..]) | Returned
+
+birthday(p: Person) → Person ← ⟨..p, age: min(p.age + 1, 150)⟩
+older(t: Table [n], i: I64[0..<n]) → Table [n] ← ⟨names: t.names, ages: update(t.ages, i, a ↦ a + 1)⟩
+sold(n: I64) → Sale ← if n > 0 then Sale.Sold(n) else Sale.Returned
+
 main(input: String) → String ←
   days ← map([1, 7, 3], nextDay)
-  f"{sum(go([..0..<50], 1000))} {days} {dot(zeros(3), zeros(3))} {at(grown(days, 4), length(days))}"
+  f"{sum(go([..0..<50], 1000))} {days} {dot(zeros(3), zeros(3))} {at(grown(days, 4), length(days))} {birthday(⟨age: 150, day: 1⟩).age} {older(⟨names: ["a"], ages: [length(input)]⟩, 0).ages} {map([0, 2], sold)}"

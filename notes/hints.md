@@ -28,11 +28,13 @@ proofs first, and each question has its own 20,000 steps for each of four tries.
 What it does not see: something about every item (`all(parts, …)`, `value ≤ max(values)`), products of two unknown numbers beyond their sign, squares of an `F64`,
 what a `fold` keeps, and what the body of another function does without saying it in `ensures`.
 
-Not there, since the language is not there yet: `assert` in the middle of a function, rules on record types, lengths in types of fields and inside of other types. For
-each of them `proven.ml` needs a few lines when it is built.
+Not there, since the language is not there yet: `assert` in the middle of a function, `requires` below a record type, lengths and limits inside of other types, as in
+`Array Day`. For each of them `proven.ml` needs a few lines when it is built.
 
 **Lengths and limits in types** (bn-221) go the same way: `src/sizes.ml` makes a `requires` or an `ensures` of each, marked with `limit`. They give no hint: what is not
 proven is refused, for every command and not only for `check` (`Proven.calls ~on_limit`). So the same condition is a hint behind `requires` and a mistake in a type.
+Those of fields and cases (`src/rules.ml`, bn-98bo) are asked where a value is made, and known of every value that is there: with
+`type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩`, `zip(t.names, t.ages)` gives no hint any more.
 
 ## Is it true?
 `./check proven SEED COUNT` makes random programs and runs them in the evaluator: a call that is said to be proven must not stop there. 8 programs run
@@ -83,7 +85,7 @@ None is a mistake: 600 random inputs for each program never stopped at one. How 
 |---|---|---|
 | 14 | one line of `ensures` or `requires` at another function | yes |
 | 5 | ranges as values: `map(1..=12, …)` | yes; done in `hints/repaired/` since they are built (bn-2wn) |
-| 11 | a rule on a type: marks that are not empty, minutes above 0 | yes, once they are built |
+| 11 | a rule on a type: marks that are not empty, minutes above 0 | yes; it can be written now: `Array Mark [1..]`, `I64[1..]` (bn-98bo) |
 | 3 | lengths in the type of a grid | yes, once they are built |
 | 21 | only a check that never fails, or a type of its own | mostly no: `sqrt` of a sum of squares, a value and its maximum, a sorted list in a `fold` |
 

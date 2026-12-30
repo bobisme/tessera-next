@@ -724,3 +724,11 @@ c(g: Array (Array I64)) → I64
   ← length(g)
 d(g: Array (Array I64)) → I64 ← c(g)
 -- 6:33: c requires all(g, row ↦ length(row) = length(g[0]))
+
+== what a type says of its fields
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Many ← ⟨items: Array I64 [1..], at: I64[0..]⟩
+f(t: Table) → Array (String, I64) ← zip(t.names, t.ages)
+g(m: Many) → I64 ← sum(take(m.items, m.at)) + (if isEmpty(m.items) then 1 else 0)
+h(a: Table, b: Table) → Array (String, I64) ← zip(a.names, b.ages)
+-- 5:47: zip requires length(xs) = length(ys)

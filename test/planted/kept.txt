@@ -102,5 +102,5 @@ src/kept.ml
 
 == lengths are asked again after each change of a body in another file
 src/check.ml
---       if Hashtbl.length limited = 0 || Option.fold ~none:false ~some:are_same one.facts.proven then []
-++       if Hashtbl.length limited = 0 || (one.facts.promises <> None && Option.fold ~none:false ~some:are_same one.facts.proven && one.fresh) then []
+-- || Option.fold ~none:false ~some:are_same one.facts.proven then []
+++ || (one.facts.promises <> None && Option.fold ~none:false ~some:are_same one.facts.proven && one.fresh) then []

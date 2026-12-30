@@ -74,8 +74,8 @@ let record env want e start fields =
       | Types.Record wanted ->
           List.iter (fun (field, (value : expr)) -> if not (List.mem_assoc field wanted) then error value.pos "%s has no field %s" (plain name) field) fields;
           (* Worked out in the order in which they are written, then put into the order of the type. *)
-          let values = List.map (fun (field, value) -> (field, rename field, expr env (List.assoc field wanted) value)) fields in
-          let copied = rename "old" in
+          let values = List.map (fun (field, value) -> (field, made field, expr env (List.assoc field wanted) value)) fields in
+          let copied = made "old" in
           let defaults = defaults env.world.table name in
           let part i (field, ty) =
             match List.find_opt (fun (other, _, _) -> other = field) values with

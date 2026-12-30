@@ -4,9 +4,9 @@ src/smaller.ml
 ++   match (a, b) with Fails a, Fails b -> place a = place b | Stops _, Stops _ -> true | _ -> false
 
 == equal arrays only get shorter one by one
-src/smaller.ml
---   List.concat_map (fun n -> List.init n (without n)) pairs @ equal
-++   List.concat_map (fun n -> List.init n (without (n + 1))) pairs @ equal
+src/fitting.ml
+--   let is_shared n = 0 < n && n < 40 && List.length (List.filter (( = ) n) all) > 1 in
+++   let is_shared n = 40 < n && n < 80 && List.length (List.filter (( = ) n) all) > 1 in
 
 == a date is not made simpler
 src/compare.ml

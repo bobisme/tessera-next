@@ -1,0 +1,188 @@
+(* Lengths and limits in types, as conditions. dot(a: Array F64 [n], b: Array F64 [n]) is what sizes.ml makes of a signature with this; here is the rest:
+   ⟨names: Array String [n], age: I64[0..=150]⟩ and Sold(I64[1..]), the rule of a type.
+
+   Every value of a type keeps its rule: Proven asks wherever one is made or copied with changes, and a program in which it cannot be told is refused. Hence
+   wherever there is such a value the rule is known. A built program never looks at it, like at lengths and limits in a signature (Typed.requires_when_built).
+   What comes from outside has to: JSON gives an Err (json.ml), and random values are drawn so that they fit (drawn.ml, compare.ml). The evaluator looks
+   whenever it makes a value, so that random programs find a wrong proof. The type checker sees only the types without lengths and limits. *)
+
+open Types
+open Syntax
+open Derived
+module T = Typed
+
+let length pos (xs : T.expr) = { (call "Array.length" (match look xs.ty with Con (_, parts) -> parts | _ -> []) [ xs ] i64) with pos }
+
+(* ---- how long a value is ---- *)
+
+(* The field of a type Table [n] that has the length n, or is the number n. *)
+let measured (table : Types.table) key = match Hashtbl.find_opt table key with Some { length = Some (_, i); shape = Record fields; _ } when i >= 0 -> Some (i, List.nth fields i) | _ -> None
+
+let is_counted (table : Types.table) ty =
+  match look ty with Con ("Array", _) -> true | Con (key, _) -> ( match Hashtbl.find_opt table key with Some { length = Some _; _ } -> true | _ -> false) | _ -> false
+
+(* The number that a length or limit in its type is about: length(xs), length(table.names), or an I64 itself. *)
+let rec measure table (value : T.expr) =
+  match look value.ty with
+  | Con ("Array", _) -> length value.pos value
+  | Con (key, arguments) -> (
+      match (measured table key, shape table key arguments) with
+      | Some (i, _), Record fields -> measure table { value with e = T.Part (value, i); ty = snd (List.nth fields i) }
+      | _ -> value)
+  | _ -> value
+
+(* length(t.names), for a message about t. *)
+let rec in_words table ty name =
+  match look ty with
+  | Con ("Array", _) -> "length(" ^ name ^ ")"
+  | Con (key, _) -> ( match measured table key with Some (_, (field, ty)) -> in_words table ty (name ^ "." ^ field_text field) | None -> name)
+  | _ -> name
+
+(* ---- what stands in the brackets ---- *)
+
+(* `value`: what a name in there stands for. 2 × n + 1 *)
+let sum ~value pos (amount : amount) =
+  let make e = { T.e; ty = i64; pos } in
+  let number n = make (T.Int n) in
+  let add sum (name, times, at) =
+    let value : T.expr = value (name, at) in
+    let part = if Int64.abs times = 1L then value else make (T.Arithmetic (Mul, number (Int64.abs times), value)) in
+    match sum with
+    | None -> Some (if times < 0L then make (T.Arithmetic (Sub, number 0L, part)) else part)
+    | Some sum -> Some (make (T.Arithmetic ((if times < 0L then Sub else Add), sum, part)))
+  in
+  match List.fold_left add None amount.names with
+  | None -> number amount.plus
+  | Some sum when amount.plus = 0L -> sum
+  | Some sum -> make (T.Arithmetic ((if amount.plus < 0L then Sub else Add), sum, number (Int64.abs amount.plus)))
+
+(* What has to be true of this value; None: nothing, as for [_]. *)
+let test table ~value:of_name (value : T.expr) { size; sat = pos; _ } =
+  let measured = measure table value and sum = sum ~value:of_name pos in
+  let make e = { T.e; ty = bool; pos } in
+  let compare op a b = make (T.Compare (op, a, b)) in
+  match size with
+  | Any -> None
+  | Exactly amount -> Some (compare Eq measured (sum amount))
+  | Between (low, high) ->
+      let low = compare Le (sum low) measured in
+      let below high = if high.plus = -1L && high.names <> [] then compare Lt measured (sum { high with plus = 0L }) else compare Le measured (sum high) in
+      Some (match high with None -> low | Some high -> make (T.If (low, below high, make (T.Bool false))))
+
+let wants table ty { swords; title; _ } = if title = "" then Printf.sprintf "%s%s[%s]" (show ty) (if is_counted table ty then " " else "") swords else title
+
+(* `words`: who says it of which value, from what the type is called there. *)
+let condition table ~value:of_name ~words ~name (value : T.expr) sized =
+  let one test =
+    let limit = { T.name; wants = wants table value.ty sized; range = (if sized.title = "" then "" else sized.swords); is_length = is_counted table value.ty } in
+    let shown = (in_words table value.ty name, match look value.ty with Con ("Array", _) -> length sized.sat value | _ -> measure table value) in
+    { T.test; words = words limit.wants; shown = [ shown ]; advice = None; limit = Some limit }
+  in
+  Option.map one (test table ~value:of_name value sized)
+
+(* ---- the rule of a type ---- *)
+
+(* What it says about the part with this number. The parts are locals here, called as `own` says. `low` and `high` belong to it. `names`: what its names stand for;
+   `needs`: those of them that are parts themselves, fields n: I64; and `weight`: how often such numbers are taken, all together. *)
+type rule = { part : int; value : T.expr; low : T.expr; high : T.expr option; names : (string * T.expr) list; needs : int list; weight : int64; holds : T.condition }
+
+let numbered i = "part." ^ string_of_int i
+let number_of own = int_of_string (String.sub own 5 (String.length own - 5))
+
+let parts_of table key arguments tag =
+  match shape table key arguments with Record fields -> fields | Cases cases -> List.map (fun ty -> ("", ty)) (snd (List.nth cases tag)) | Basic -> []
+
+let has_rule (table : Types.table) ty tag =
+  match look ty with
+  | Con (key, _) -> ( match Hashtbl.find_opt table key with Some { sizes = _ :: _ as sizes; _ } -> List.exists Option.is_some (List.nth sizes tag) | _ -> false)
+  | _ -> false
+
+(* Is there one for any of its cases? *)
+let has_rules (table : Types.table) ty = match look ty with Con (key, _) -> ( match Hashtbl.find_opt table key with Some { sizes; _ } -> sizes <> [] | None -> false) | _ -> false
+
+(* The length n of the fields themselves: the first that has just this one. A field n: I64 is n as well. *)
+let is_named n (fields : (string * ty) list) = List.find_index (fun (name, ty) -> name = n && look ty = i64) fields
+
+let just_named table (_, ty) sized = match sized with Some { size = Exactly { names = [ (n, 1L, _) ]; plus = 0L }; _ } when is_counted table ty -> Some n | _ -> None
+
+(* `tag`: 0 for a record. *)
+let of_type ?(own = numbered) (table : Types.table) ty tag =
+  if not (has_rule table ty tag) then []
+  else
+    let key, arguments = match look ty with Con (key, arguments) -> (key, arguments) | _ -> assert false in
+    let fields = parts_of table key arguments tag and d = Hashtbl.find table key in
+    let sizes = List.nth d.sizes tag in
+    let local i pos = { T.e = T.Local (own i); ty = snd (List.nth fields i); pos } in
+    let value (name, at) = match (is_named name fields, d.length) with Some i, _ -> local i at | None, Some (_, i) -> measure table (local i at) | None, None -> assert false in
+    let who = match d.shape with Cases cases -> made_text table key (fst (List.nth cases tag)) | _ -> plain key in
+    let one i ((name, _) as field) sized =
+      match sized with
+      | Some { size = Exactly _; _ } when just_named table field sized <> None && d.length = Some (Option.get (just_named table field sized), i) -> None
+      | Some sized ->
+          let named = if name <> "" then field_text name else if List.length fields = 1 then "" else Printf.sprintf "part %d" (i + 1) in
+          let words wants = Printf.sprintf "%s wants %s%s" who (if named = "" then "" else named ^ ": ") wants in
+          let name = if named = "" then "the value" else named in
+          let sum = sum ~value sized.sat in
+          let low, high, names =
+            match sized.size with
+            | Any -> (None, None, [])
+            | Exactly a -> (Some (sum a), Some (sum a), a.names)
+            | Between (low, high) -> (Some (sum low), Option.map sum high, low.names @ Option.fold ~none:[] ~some:(fun (a : amount) -> a.names) high)
+          in
+          let numbers = List.filter_map (fun (n, times, _) -> Option.map (fun i -> (i, times)) (is_named n fields)) names in
+          let weight = List.fold_left (fun all (_, times) -> Int64.add all (Int64.abs times)) 0L numbers in
+          let names = List.fold_left (fun found (n, _, at) -> if List.mem_assoc n found then found else found @ [ (n, value (n, at)) ]) [] names in
+          Option.map
+            (fun holds -> { part = i; value = local i sized.sat; low = Option.get low; high; names; needs = List.sort_uniq compare (List.map fst numbers); weight; holds })
+            (condition table ~value ~words ~name (local i sized.sat) sized)
+      | None -> None
+    in
+    List.filter_map Fun.id (List.mapi (fun i (field, sized) -> one i field sized) (List.combine fields sizes))
+
+(* ---- where a type is defined ---- *)
+
+(* When all types are known: does everything in the brackets have a meaning? Gives the field that is as long as the type itself. *)
+let settle (table : Types.table) key (length : (string * pos) option) =
+  let d = Hashtbl.find table key in
+  let used sized =
+    let of_amount (a : amount) = List.map (fun (n, _, at) -> (n, at)) a.names in
+    match sized with
+    | Some { size = Exactly a; _ } -> of_amount a
+    | Some { size = Between (low, high); _ } -> of_amount low @ Option.fold ~none:[] ~some:of_amount high
+    | Some { size = Any; _ } | None -> []
+  in
+  match d.shape with
+  | Record fields ->
+      let sizes = match d.sizes with [ sizes ] -> sizes | _ -> List.map (fun _ -> None) fields in
+      let first n = List.find_index (fun (field, sized) -> just_named table field sized = Some n) (List.combine fields sizes) in
+      let found =
+        Option.map
+          (fun (n, at) ->
+            match (is_named n fields, first n) with
+            | Some i, _ | None, Some i -> (n, i)
+            | None, None -> error at "nothing says what %s is: some field has to be an Array with the length [%s] alone, or %s: I64" n n n)
+          length
+      in
+      let known (n, at) =
+        if is_named n fields = None && Option.map fst found <> Some n then
+          if List.mem_assoc n fields then error at "%s is no I64, so it cannot stand in a length or a limit" n
+          else if found <> None && first n <> None then error at "%s is another length than %s; a type with two is not built yet" n (fst (Option.get found))
+          else if first n <> None then error at "%s is the length of a field, so it stands behind the name of the type as well: type %s [%s] ← …" n (String.concat " " (plain key :: d.params)) n
+          else error at "nothing says what %s is; it can be a field %s: I64, or the length of the type, as in type %s [%s] ← …" n n (String.concat " " (plain key :: d.params)) n
+      in
+      List.iter (fun sized -> List.iter known (used sized)) sizes;
+      Hashtbl.replace table key { d with length = found }
+  | Cases _ ->
+      let only_numbers (n, at) =
+        error at "%s has no meaning in a case, where only numbers stand, as in Sold(I64[1..]); a record can say how its fields belong together, as in type Range ← ⟨low: I64, high: I64[low..]⟩" n
+      in
+      List.iter (fun sizes -> List.iter (fun sized -> List.iter only_numbers (used sized)) sizes) d.sizes
+  | Basic -> ()
+
+(* The length of a type can be that of a field with such a type, but not without an end. When all are settled. *)
+let has_end table key pos =
+  let rec go seen key =
+    if List.mem key seen then error pos "%s would be as long as another %s inside of it, and that as another, without an end" (plain key) (plain key);
+    match measured table key with Some (_, (_, ty)) -> ( match look ty with Con (inner, _) when inner <> "Array" -> go (key :: seen) inner | _ -> ()) | None -> ()
+  in
+  go [] key

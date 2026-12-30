@@ -57,10 +57,10 @@ let link code target =
   Sys.remove (target ^ ".clif");
   Sys.remove (target ^ ".o")
 
-(* The same program without the lengths and limits in its types. *)
+(* The same program without the lengths and limits in its types. Index [n] is none then. *)
 let without_lengths text =
   let cut pattern text = Str.global_replace (Str.regexp pattern) "\\1" text in
-  cut "\\(I64\\)\\[[^]]*\\]" text |> cut "\\(Array [A-Za-z0-9]+\\) \\[[^]]*\\]"
+  cut "\\(I64\\)\\[[^]]*\\]" text |> cut "\\([A-Z][A-Za-z0-9]*\\) \\[[^]]*\\]"
 
 (* `show`, a lambda, or `what is owed to f` belong to the function in whose name they stand. What is derived from a type belongs to nobody. *)
 let is_library (program : Typed.program) name =

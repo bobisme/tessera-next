@@ -12,21 +12,34 @@ let made_kinds : (string * declared) list ref = ref []
 
 let rec resolve world ~library (typ : typ) =
   match direct world ~library typ with
-  | ty, None -> ty
+  (* Table [_] says no more than Table. *)
+  | ty, (None | Some { size = Any; _ }) -> ty
   | _, Some { swords; title; _ } ->
-      error typ.tpos "%s[%s] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet" (if title = "" then "" else title ^ " has limits: ") swords
+      error typ.tpos "%s[%s] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet" (if title = "" then "" else title ^ " has limits: ") swords
 
 (* The type, and its length or limits: whoever calls this has to look after them. *)
 and direct world ~library (typ : typ) : ty * sized option =
-  let direct_at = direct and resolve = resolve world ~library in
+  let resolve = resolve world ~library in
   let alone (ty : ty) : ty * sized option = (ty, None) in
   match typ.t with
+  | TSized ({ t = TName (name, parts); _ }, size, swords) when (match second_name world ~library typ.tpos name with Some { counted = Some _; _ } -> true | _ -> false) -> (
+      let alias = Option.get (second_name world ~library typ.tpos name) in
+      let n = Option.get alias.counted in
+      let ty, inside = behind_second_name world ~library typ.tpos name alias parts in
+      let sized size title = (ty, Some { size; swords = words_of_size size; title; sat = typ.tpos }) in
+      match (inside, size) with
+      | None, _ -> error typ.tpos "%s says nothing about its length" name
+      (* type Names [n] ← Array String [n]: a length like any other *)
+      | Some { size = Exactly { names = [ (_, 1L, _) ]; plus = 0L }; _ }, _ -> sized size ""
+      | Some one, Exactly amount -> sized (with_amount n amount one.size) (Printf.sprintf "%s [%s]" name swords)
+      | Some one, _ -> error typ.tpos "%s wants one length, as in %s [n]: it stands for %s[%s]" name name (show ty) one.swords)
   | TSized (one, size, swords) -> (
       let ty, before = direct world ~library one in
       if before <> None then error typ.tpos "this type has a length or limits already";
       match look ty with
       | Con (("Array" | "I64"), _) -> (ty, Some { size; swords; title = ""; sat = typ.tpos })
-      | _ -> error typ.tpos "only an Array has a length in its type, and %s is none" (show ty))
+      | Con (key, _) when (match Hashtbl.find_opt world.table key with Some { length = Some _; _ } -> true | _ -> false) -> (ty, Some { size; swords; title = ""; sat = typ.tpos })
+      | _ -> error typ.tpos "only an Array and a type such as type Table [n] have a length, and %s has none" (show ty))
   | TTuple [] -> alone unit
   | TTuple parts -> alone (Types.Tuple (List.map resolve parts))
   | TKinds _ -> error typ.tpos "several kinds stand only in the errors of a Result, as in Result I64 (A | B)"
@@ -35,28 +48,18 @@ and direct world ~library (typ : typ) : ty * sized option =
       alone (Fun (params, resolve result))
   | TName (name, []) when not (is_upper_name name) -> alone (Var name)
   | TName (name, parts) -> (
-      let place, name =
-        match of_file world name with
-        | Some (other, name) ->
-            need_pub other typ.tpos "type" name;
-            (other, name)
-        | None ->
-            need_use world ~library typ.tpos name;
-            (world, Option.value (imported world ~library "type" name) ~default:name)
-      in
-      let own = if library then world.library else place.program in
+      let own, name = place_of_type world ~library typ.tpos name in
       let errors = name = "Result" && not (Hashtbl.mem own.types name && not library) && not (Hashtbl.mem own.aliases name) in
       let part i (p : typ) = match p.t with TKinds all when errors && i = 1 -> kinds world (List.map (fun p -> (p.tpos, resolve p)) all) | _ -> resolve p in
       let parts = List.mapi part parts in
-      let check params =
-        if List.length params <> List.length parts then
-          error typ.tpos "%s takes %d types, not %d" name (List.length params) (List.length parts)
-      in
-      match Hashtbl.find_opt own.aliases name with
-      | Some (params, target, place) ->
-          check params;
-          let ty, sized = direct_at place ~library target in
-          (substitute (List.combine params parts) ty, Option.map (fun sized -> { sized with title = name; sat = typ.tpos }) sized)
+      let check params = need_parts typ.tpos name params parts in
+      match alias_in world own name with
+      | Some alias -> (
+          let ty, sized = with_parts ~library typ.tpos name alias parts in
+          match (alias.counted, sized) with
+          | None, Some sized -> (ty, Some { sized with title = name; sat = typ.tpos })
+          | Some _, Some { size = Exactly { names = [ (_, 1L, _) ]; plus = 0L }; _ } | _, None -> alone ty
+          | Some _, Some { swords; _ } -> error typ.tpos "%s wants a length, as in %s [n]: it stands for %s[%s]" name name (show ty) swords)
       | None -> (
           let key =
             match Hashtbl.find_opt own.types name with
@@ -69,6 +72,39 @@ and direct world ~library (typ : typ) : ty * sized option =
               check (Hashtbl.find world.table key).params;
               alone (Con (key, parts))
           | None -> error typ.tpos "there is no type %s%s" name (instead (elsewhere world "type" name))))
+
+(* Where this name of a type is looked up, and as what. *)
+and place_of_type world ~library at name =
+  let place, name =
+    match of_file world name with
+    | Some (other, name) ->
+        need_pub other at "type" name;
+        (other, name)
+    | None ->
+        need_use world ~library at name;
+        (world, Option.value (imported world ~library "type" name) ~default:name)
+  in
+  ((if library then world.library else place.program), name)
+
+(* The library has Index. *)
+and alias_in world (own : names) name =
+  match Hashtbl.find_opt own.aliases name with
+  | None when not (Hashtbl.mem own.types name) -> Hashtbl.find_opt world.library.aliases name
+  | found -> found
+
+and second_name world ~library at name =
+  let own, name = place_of_type world ~library at name in
+  alias_in world own name
+
+and need_parts at name params parts = if List.length params <> List.length parts then error at "%s takes %d types, not %d" name (List.length params) (List.length parts)
+
+(* What a second name stands for, with these types for its parameters. *)
+and with_parts ~library at name { aparams; target; home; _ } parts =
+  need_parts at name aparams parts;
+  let ty, sized = direct home ~library target in
+  (substitute (List.combine aparams parts) ty, sized)
+
+and behind_second_name world ~library at name alias parts = with_parts ~library at name alias (List.map (resolve world ~library) parts)
 
 (* The type for several kinds of errors. The order in which they are written does not matter. *)
 and kinds world all =
@@ -133,7 +169,7 @@ let rec closed_behind world seen (typ : typ) =
   | TName (name, parts) -> (
       let place, own = Option.value (of_file world name) ~default:(world, name) in
       match (Hashtbl.find_opt place.program.aliases own, Hashtbl.find_opt place.program.types own) with
-      | Some (_, target, home), _ when not (List.mem (home.file, own) seen) -> (
+      | Some { target; home; _ }, _ when not (List.mem (home.file, own) seen) -> (
           match closed_behind home ((home.file, own) :: seen) target with Some hidden -> Some hidden | None -> all parts)
       | None, Some key when Hashtbl.mem world.closed key -> Some (plain key)
       | _ -> all parts)
@@ -159,8 +195,8 @@ let circle (world : world) name target =
     | TName (other, parts) -> (
         let place, own = Option.value (of_file world other) ~default:(world, other) in
         match Hashtbl.find_opt place.program.aliases own with
-        | Some (_, _, home) when home.file = world_file && own = name -> Some (List.rev way)
-        | Some (_, target, home) when not (Hashtbl.mem seen (home.file, own)) -> (
+        | Some { home; _ } when home.file = world_file && own = name -> Some (List.rev way)
+        | Some { target; home; _ } when not (Hashtbl.mem seen (home.file, own)) -> (
             Hashtbl.replace seen (home.file, own) ();
             match go home (own :: way) target with Some way -> Some way | None -> all parts)
         | _ -> all parts)
@@ -186,7 +222,7 @@ let type_named world pos name =
     | None -> (world, name)
   in
   match (Hashtbl.find_opt place.program.aliases own, Hashtbl.find_opt place.program.types own) with
-  | Some (params, target, home), _ -> Some (substitute (instantiate params) (resolve home ~library:false target))
+  | Some { aparams; target; home; _ }, _ -> Some (substitute (instantiate aparams) (resolve home ~library:false target))
   | None, Some key -> Some (Con (key, List.map (fun _ -> fresh ()) (Hashtbl.find world.table key).params))
   | None, None -> None
 

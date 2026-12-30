@@ -54,7 +54,7 @@ and pattern_desc =
    behind them, "" if there is none for these values. `limit`: it stands in the type of this parameter or of the result, so it has to be proven. *)
 type condition = { test : expr; words : string; shown : (string * expr) list; advice : expr option; limit : limit option }
 
-and limit = { name : string; wants : string (* Array F64 [n], or Day *); range : string (* 1..=7 if it is a Day *) }
+and limit = { name : string; wants : string (* Array F64 [n], or Day *); range : string (* 1..=7 if it is a Day *); is_length : bool (* and not a number *) }
 
 (* What a function ensures of its result: `holds`, but only if all patterns of `fits` fit it, which give the names, and none of `unless`: those
    are the lines above it, if it is a line for one case. *)
@@ -118,6 +118,9 @@ let children e =
   | Call (f, all) -> f :: all
   | If (a, b, c) -> [ a; b; c ]
   | Match (a, arms) -> a :: List.concat_map (fun (arm : arm) -> Option.to_list arm.guard @ [ arm.body ]) arms
+
+(* The parameters of the lambda that a case is where it stands as a function: map(counts, Sale.Sold). *)
+let of_case = "part "
 
 (* The places where this local stands. *)
 let rec places_of own e = (match e.e with Local name when name = own -> [ e.pos ] | _ -> []) @ List.concat_map (places_of own) (children e)

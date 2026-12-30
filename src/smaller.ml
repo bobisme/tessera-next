@@ -72,10 +72,7 @@ let together side types input =
   let several = List.filter (fun key -> Hashtbl.find counts key > 1) (List.rev !order) in
   let instead (ty, value) other = List.map2 (Compare.rework side.program (fun at found -> if found = value && look at = ty then Some other else None)) types input in
   let equal = List.concat_map (fun ((ty, value) as key) -> List.map (instead key) (Compare.simpler side ty value)) (List.take 10 several) in
-  let lengths = List.filter_map (function Eval.A items when Array.length items > 0 -> Some (Array.length items) | _ -> None) input in
-  let without n i = List.map (function Eval.A items when Array.length items = n -> Eval.A (Array.of_list (List.filteri (fun k _ -> k <> i) (Array.to_list items))) | value -> value) input in
-  let pairs = List.filter (fun n -> n < 40 && List.length (List.filter (( = ) n) lengths) > 1) (List.sort_uniq compare lengths) in
-  List.concat_map (fun n -> List.init n (without n)) pairs @ equal
+  Fitting.without side.program types input @ equal
 
 (* ---- one property ---- *)
 

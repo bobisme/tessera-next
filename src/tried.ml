@@ -376,7 +376,7 @@ let try_one program ~texts id =
       List.iter2 (fun ty value -> ignore (rework program note ty value)) params input;
       let instead n m = List.map2 (rework program (fun ty value -> if is_number ty && value = Eval.I n then Some (Eval.I m) else None)) params input in
       let together = List.concat_map (fun n -> List.map (instead n) [ 0L; 1L; 2L ]) (List.take 10 !numbers) in
-      let candidates = together @ List.concat (List.mapi one_of (List.combine params input)) in
+      let candidates = together @ Fitting.without program params input @ List.concat (List.mapi one_of (List.combine params input)) in
       let good input = if !left <= 0 then None else (decr left; match ask input with answer when is_wanted answer -> Some (input, answer) | _ -> None | exception _ -> None) in
       match List.find_map good candidates with Some (input, answer) -> go input answer | None -> (input, answer)
     in

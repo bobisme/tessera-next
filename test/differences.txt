@@ -282,3 +282,44 @@ Money.+ gives something else for 92 of 97 inputs:
   Money.Cents(0) + Money.Cents(0) was Money.Cents(0), is Money.Cents(1)
 total gives something else for 68 of 86 inputs:
   total([Money.Cents(0)]) was Money.Cents(0), is Money.Cents(1)
+
+== types with lengths and limits: all inputs keep them
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+type Sale ← Sold(I64[1..]) | Both(I64[1..], Array I64 [2..=3]) | Returned
+total(t: Table [_]) → I64 ← sum(t.ages) - length(t.ages)
+oldest(ps: Array Person) → I64 ← fold(ps, 0, (m, p) ↦ max(m, p.age))
+line(t: Table [n], i: Index [n]) → String ← t.names[i]
+worth(s: Sale) → I64 ← match s
+  Sold(n) → n
+  Both(n, counts) → n - n + counts[1] - counts[1]
+  Returned → 0
+-- length(t.ages) >> length(t.names)
+total: the same for 116 inputs
+-- max(m, p.age) >> max(m, if 0 ≤ p.age ≤ 150 then p.age else 151)
+oldest: the same for 110 inputs; no input reaches p.tes:5
+-- max(m, p.age) >> max(m, if p.age > 149 then 0 else p.age)
+oldest gives something else for 45 of 125 inputs:
+  oldest([⟨name: "", age: 150⟩]) was 150, is 0
+-- t.names[i] >> if i < length(t.ages) then t.names[i] else ""
+line: the same for 47 inputs; no input reaches p.tes:6
+-- t.names[i] >> if i < 2 then t.names[i] else ""
+line gives something else for 15 of 45 inputs:
+  line(⟨names: ["", "", "a"], ages: [0, 0, 0]⟩, 2) was "a", is ""
+-- - n + counts[1] >> - n + (if length(counts) > 2 then 1 else 0) + counts[1]
+worth gives something else for 14 of 88 inputs:
+  worth(Sale.Both(1, [0, 0, 0])) was 0, is 1
+
+== another limit in a type: an old value that breaks it is none of the new ones
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+half(p: Person) → I64 ← p.age // 2
+-- 0..=150 @@ p.age // 2 >> 0..=9 @@ (if p.age > 9 then 7 else p.age // 2)
+half: the same for 113 inputs; the types of today cannot hold 40 more; no input reaches p.tes:2
+-- 0..=150 @@ p.age // 2 >> 200.. @@ p.age // 3
+half: not compared, the types of today cannot hold the inputs of before
+
+== another limit in a type, further inside
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+ages(ps: Array Person, last: Option Person) → I64 ← sum(map(ps, p ↦ p.age)) + (if last is Some(p) then p.age else 0)
+-- 0..=150 @@ sum(map(ps, p ↦ p.age)) >> 0..=9 @@ sum(map(ps, p ↦ if p.age > 9 then 7 else p.age))
+ages: the same for 79 inputs; the types of today cannot hold 55 more; no input reaches p.tes:2

@@ -161,10 +161,14 @@ let declared program name =
   Option.map
     (fun (d : declared) ->
       ( d.params,
-        match d.shape with
+        (match d.shape with
         | Record fields -> Record (List.map (fun (name, ty) -> (name, closed ty)) fields)
         | Cases cases -> Cases (List.map (fun (name, parts) -> (name, List.map closed parts)) cases)
-        | Basic -> Basic ))
+        | Basic -> Basic ),
+        (* Without the places. *)
+        let amount (a : Syntax.amount) = (List.map (fun (n, times, _) -> (n, times)) a.names, a.plus) in
+        let size (sized : Syntax.sized) = match sized.size with Any -> [] | Exactly a -> [ Some (amount a) ] | Between (low, high) -> [ Some (amount low); Option.map amount high ] in
+        List.map (List.map (Option.map size)) d.sizes ))
     (Hashtbl.find_opt program.types name)
 
 (* The types in both programs whose cases or fields have another order, other words or other defaults, or another look in a text. Code that is the same may give something
@@ -202,8 +206,8 @@ let types_in program ty =
         if not (Hashtbl.mem seen name) then (
           Hashtbl.replace seen name ();
           match declared program name with
-          | Some (_, Record fields) -> List.iter (fun (_, ty) -> go ty) fields
-          | Some (_, Cases cases) -> List.iter (fun (_, parts) -> List.iter go parts) cases
+          | Some (_, Record fields, _) -> List.iter (fun (_, ty) -> go ty) fields
+          | Some (_, Cases cases, _) -> List.iter (fun (_, parts) -> List.iter go parts) cases
           | _ -> ())
     | Tuple parts -> List.iter go parts
     | Fun _ -> Hashtbl.replace seen "→" ()
@@ -214,8 +218,13 @@ let types_in program ty =
 
 let is_same_type a b ty = List.for_all (fun name -> declared a name = declared b name) (types_in a ty)
 
-(* This value of one program in the other. None: the other one has no such value. A field that it has more gets its default. *)
-let rec convert from into ty (value : Eval.value) : Eval.value option =
+(* This value of one program in the other. None: the other one has no such value, or one that breaks a length or a limit in its type. A field that it has more
+   gets its default. *)
+let rec convert from into ty value =
+  let found = converted from into ty value in
+  Option.bind found (fun value -> if Fitting.fitted into.program Fitting.nearest ty value = found then found else None)
+
+and converted from into ty (value : Eval.value) : Eval.value option =
   let a = from.program and b = into.program in
   let all types values : Eval.value list option =
     let found = List.map2 (convert from into) types values in
@@ -369,9 +378,18 @@ let rec draw side pool recent depth ty : Eval.value =
   let known = Option.value ~default:[] (Hashtbl.find_opt recent ty) in
   if known <> [] && chance 30 then List.nth known (below (List.length known))
   else
-    let value = fresh side pool recent depth ty in
+    (* Not every value can be made to keep the lengths and limits in its type: there is no index into an empty array. *)
+    let rec next n = match fitting side pool recent depth ty (fresh side pool recent depth ty) with Some value -> value | None -> if n = 0 then raise Too_deep else next (n - 1) in
+    let value = next 20 in
     Hashtbl.replace recent ty (value :: known);
     value
+
+and fitting side pool recent depth ty value =
+  let within low high n =
+    let width = match high with Some high when Int64.sub high low < 1000L -> Int64.to_int (Int64.sub high low) + 1 | _ -> 1000 in
+    if chance 50 then Fitting.nearest.within low high n else Int64.add low (Int64.of_int (below width))
+  in
+  Fitting.fitted side.program { item = draw side pool recent (depth - 1); within } ty value
 
 and fresh side pool recent depth ty : Eval.value =
   let draw = draw side pool recent in
@@ -436,6 +454,7 @@ let rec mutate side pool ty (value : Eval.value) : Eval.value =
   in
   if chance 15 || Option.is_some (drawn_by side.program ty) then again ()
   else
+    let changed : Eval.value =
     match (Eval.parts_of side.program ty, value) with
     | `Basic "I64", I n when chance 60 -> I (Int64.add n (if chance 50 then 1L else -1L))
     | `Basic "F64", F x when chance 50 -> F (x +. pick [| 1.0; -1.0; 0.5; -0.5 |])
@@ -468,8 +487,10 @@ let rec mutate side pool ty (value : Eval.value) : Eval.value =
     | `Product fields, P (_ :: _ as values) -> P (nth_changed (List.map snd fields) values)
     | `Cases (_, cases), C (tag, (_ :: _ as values)) when chance 80 -> C (tag, nth_changed (snd (List.nth cases tag)) values)
     | _ -> again ()
+    in
+    match fitting side pool (Hashtbl.create 8) 2 ty changed with Some value -> value | None -> again ()
 
-(* `change` gets each part of a value with its type, from outside to inside; None: look into it. *)
+(* `change` gets each part of a value with its type, from outside to inside; None: look into it. Where a type has lengths or limits the value keeps them. *)
 let rec rework program change ty (value : Eval.value) : Eval.value =
   let all types values = List.map2 (rework program change) types values in
   if drawn_by program ty <> None then value
@@ -477,11 +498,12 @@ let rec rework program change ty (value : Eval.value) : Eval.value =
     match change (look ty) value with
     | Some value -> value
     | None -> (
-        match (Eval.parts_of program ty, value) with
+        let found : Eval.value = match (Eval.parts_of program ty, value) with
         | `Array item, A items -> A (Array.map (rework program change item) items)
         | `Product fields, P values -> P (all (List.map snd fields) values)
         | `Cases (_, cases), C (tag, values) -> C (tag, all (snd (List.nth cases tag)) values)
-        | _ -> value)
+        | _ -> value in
+        Option.value ~default:value (Fitting.fitted program Fitting.nearest ty found))
 
 (* The values of this type in a value, but not those inside of others: each can stand in its place. *)
 let rec inside_of side wanted depth ty (value : Eval.value) =
@@ -515,8 +537,20 @@ let simpler_date year month day =
   @ List.map (fun day -> one year month day) (nearer 1L day)
   @ if day > 28L then [] else List.map (fun month -> one year month day) (nearer 1L month) @ List.map (fun year -> one year month day) (nearer 2000L year)
 
-(* Values that are a little simpler. Each step goes down, so that it ends. *)
+(* Values that are a little simpler. Each step goes down, so that it ends; where a type has lengths or limits that holds for nearly all, and whoever asks counts. *)
 let rec simpler side ty (value : Eval.value) : Eval.value list =
+  let all = simpler_parts side ty value in
+  if not (Rules.has_rules side.program.types ty) then all
+  else
+    let without : Eval.value list =
+      match (Eval.parts_of side.program ty, value) with
+      | `Product fields, P values -> List.map (fun all -> Eval.P all) (Fitting.without side.program (List.map snd fields) values)
+      | _ -> []
+    in
+    let fitting = List.filter_map (Fitting.fitted side.program Fitting.nearest ty) (without @ all) in
+    List.rev (List.fold_left (fun found one -> if one = value || List.mem one found then found else one :: found) [] fitting)
+
+and simpler_parts side ty (value : Eval.value) : Eval.value list =
   let one_of types values (make : Eval.value list -> Eval.value) =
     List.concat (List.mapi (fun i (ty, value) -> List.map (fun other -> make (List.mapi (fun k x -> if k = i then other else x) values)) (simpler side ty value)) (List.combine types values))
   in

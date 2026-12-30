@@ -109,7 +109,7 @@ let of_statement = function Assert (test, at) -> placed at "assert" [ of_expr te
 let of_definition definition =
   let typed what (name, kind) = node (what ^ " " ^ name) [ of_type kind ] in
   let owed what (c : condition) bad = node (what ^ " " ^ quoted c.words) (List.map of_expr (c.test :: bad)) in
-  let words = String.concat " " in
+  let words = String.concat " " and counted length = Option.to_list (Option.map (fun (name, _) -> "[" ^ name ^ "]") length) in
   let make ?(pub = false) at head children = placed at ((if pub then "pub " else "") ^ head) children in
   match definition with
   | Function { name; params; result; where; uses; promises; body; pub; pos } ->
@@ -128,14 +128,14 @@ let of_definition definition =
             promises.ensures
         @ [ of_expr body ])
   | Constant { name; annotation; value; pub; pos } -> make ~pub pos ("constant " ^ name) (some annotation of_type @ [ of_expr value ])
-  | RecordType { name; params; fields; defaults; opaque; pub; pos } ->
-      make ~pub pos (words ((if opaque then "opaque record" else "record") :: name :: params)) (List.map (typed "field") fields @ List.map (named "default") defaults)
+  | RecordType { name; params; length; fields; defaults; opaque; pub; pos } ->
+      make ~pub pos (words (((if opaque then "opaque record" else "record") :: name :: params) @ counted length)) (List.map (typed "field") fields @ List.map (named "default") defaults)
   | CaseType { name; params; cases; ordered; opaque; pub; pos } ->
       let one v = placed v.cpos (Printf.sprintf "case %s%s" v.case (match v.word with Some word -> " as " ^ quoted word | None -> "")) (List.map of_type v.parts) in
       make ~pub pos (words (((if opaque then "opaque " else "") ^ if ordered then "ordered" else "cases") :: name :: params)) (List.map one cases)
   | Use { path; names; pub; pos } ->
       make ~pub pos ("use " ^ String.concat "." path) (List.map (fun (name, at) -> placed at ("name " ^ name) []) (Option.value names ~default:[]))
-  | Alias { name; params; target; pub; pos } -> make ~pub pos (words ("alias" :: name :: params)) [ of_type target ]
+  | Alias { name; params; length; target; pub; pos } -> make ~pub pos (words (("alias" :: name :: params) @ counted length)) [ of_type target ]
   | RowTest { name; rows; pos } ->
       let row r = placed r.rpos ("row" ^ match r.label with Some label -> " " ^ quoted label | None -> "") (List.map of_expr r.arguments @ [ node "expected" [ of_expr r.expected ] ]) in
       make pos ("rows " ^ name) (List.map row rows)

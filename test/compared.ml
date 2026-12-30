@@ -21,7 +21,7 @@ let entries text = List.map (( ^ ) "== ") (Str.split (Str.regexp "^== ") text)
 let changes check entry =
   if Sys.getenv_opt "TESSERA_TEST_ALL" = None then Take_notice.changes ~list:(answer ?rounds:None ?steps:None) check entry
   else
-    let plain = Str.global_replace (Str.regexp "\\([0-9]+ of \\)?[0-9]+ \\(inputs\\|of them\\)") "\\2" in
+    let plain = Str.global_replace (Str.regexp "\\([0-9]+ of \\)?[0-9]+ \\(inputs\\|of them\\|more\\)") "\\2" in
     Take_notice.changes ~list:(answer ~rounds:400 ?steps:None) (fun name ~got ~wanted -> check name ~got:(plain got) ~wanted:(plain wanted)) entry
 
 let others check =
