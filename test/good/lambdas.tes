@@ -1,0 +1,40 @@
+# A function that is written there is equal only to itself: refused/lambdas.txt has the rest. With a name it is one, and so is a column.
+need(n: I64[2..]) → I64 ← n
+type Box ← ⟨stock: I64⟩
+type Item ← ⟨stock: I64, price: I64, box: Box⟩
+type Order ← ⟨items: Array Item⟩
+
+over(xs: Array I64, k: I64) → (n: I64)
+  ensures n = length(filter(xs, x ↦ x > k))
+  ← length(filter(xs, x ↦ x > k))
+
+# the array has a name
+a1(xs: Array I64) → I64
+  ←
+  large ← filter(xs, x ↦ x > 1)
+  if length(large) ≥ 2 then need(length(large)) else 0
+# the function has one
+a2(xs: Array I64) → I64
+  ←
+  isLarge(x: I64) → Bool ← x > 1
+  if length(filter(xs, isLarge)) ≥ 2 then need(length(filter(xs, isLarge))) else 0
+# one place, with the same from outside
+a3(xs: Array I64, k: I64) → I64 ← if over(xs, k + 1) ≥ 2 then need(over(xs, k + 1)) else 0
+# a column
+a4(items: Array Item) → I64 ← if sum(items[].stock) ≥ 2 then need(sum(items[].stock)) else 0
+a5(items: Array Item) → I64 ← if sum(items[].box.stock) ≥ 2 then need(sum(map(items, .box.stock))) else 0
+a7(rows: Array (Array I64)) → I64 ← if sum(rows[][0]) ≥ 2 then need(sum(rows[][0])) else 0
+a8(orders: Array Order) → I64 ← if length(flatten(orders[].items[].stock)) ≥ 2 then need(length(flatten(orders[].items[].stock))) else 0
+# a guard in the middle of a function with a name
+a6(xs: Array I64) → I64
+  ←
+  f ← (x: I64) ↦
+    guard x > 7 else 1
+    5 × x
+  if sum(map(xs, f)) ≥ 2 then need(sum(map(xs, f))) else 0
+
+test "lambdas"
+  items: Array Item ← [⟨stock: 1, price: 0, box: ⟨stock: 3⟩⟩, ⟨stock: 1, price: 0, box: ⟨stock: 4⟩⟩]
+  assert (a1([1, 2, 3]), a2([1, 2, 3]), a3([1, 2, 3], 0)) = (2, 2, 2)
+  assert (a4(items), a5(items), a6([1, 8])) = (2, 7, 41)
+  assert (a7([[1, 2], [3]]), a8([⟨items: items⟩])) = (4, 2)

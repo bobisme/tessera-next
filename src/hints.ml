@@ -85,6 +85,10 @@ let dropped ~all ~command (drops : Dropped.t list) =
   ^ String.concat "" (List.map line shown)
   ^ if left = 0 then "" else Printf.sprintf "  and %d more: %s\n" left command
 
+let twice = "An if with the same x ↦ … does not count: written twice, they are two functions. Give it a name, and use that in both places.\n"
+
+let has_lambda words = List.exists (fun word -> word = "↦") (String.split_on_char ' ' words)
+
 let unproven ~all ~command (calls : Proven.call list) =
   let words = List.rev (List.fold_left (fun found (call : Proven.call) -> if List.mem (said call) found then found else said call :: found) [] calls) in
   let line words =
@@ -101,6 +105,7 @@ let unproven ~all ~command (calls : Proven.call list) =
   ^ String.concat "" (List.map line shown)
   ^ (if left = 0 then "" else Printf.sprintf "  and %d more condition%s: %s\n" left (several left) command)
   ^ "Add an if, or an ensures to the function that the value comes from.\n"
+  ^ if List.exists (fun words -> has_lambda words) shown then twice else ""
 
 let show ~all ~file hints =
   let news, older = List.partition (fun hint -> hint.is_new) hints in

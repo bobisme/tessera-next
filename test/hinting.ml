@@ -29,6 +29,10 @@ let command (tessera : tessera) (check : Keys.check) cache =
   Build.write_file main several;
   hints (head ^ String.concat "" (List.init 10 line) ^ Printf.sprintf "  and 2 more conditions: tessera check %s --all\n" main ^ repair);
   hints ~all:true (head ^ String.concat "" (List.init 12 line) ^ repair);
+  Build.write_file main "g(xs: Array I64) → I64\n  requires any(xs, x ↦ x > 0)\n  ← length(xs)\nf(xs: Array I64) → I64 ← if any(xs, x ↦ x > 0) then g(xs) else 0\n";
+  hints
+    (Printf.sprintf "%s  g requires any(xs, x ↦ x > 0): %s:4:53\n%sAn if with the same x ↦ … does not count: written twice, they are two functions. Give it a name, and use that in both places.\n" head main
+       repair);
   (* Forty lines that each use the one before twice: 2^40 ways through them. Nobody can say what comes out, but modulo(x40, 7) + 1 is above 0. *)
   let forty line = String.concat "" (List.init 40 line) in
   let flags = String.concat ", " (List.init 40 (Printf.sprintf "b%d: Bool")) in

@@ -1,0 +1,47 @@
+== a function that is written there is equal only to itself, with the same from outside
+need(n: I64[2..]) → I64 ← n
+type Box ← ⟨stock: I64⟩
+type Item ← ⟨stock: I64, price: I64, box: Box⟩
+
+over(xs: Array I64, k: I64) → (n: I64)
+  ensures n = length(filter(xs, x ↦ x > k))
+  ← length(filter(xs, x ↦ x > k))
+wider(ks: Array I64, _: Array a) → (n: I64)
+  where Num a
+  ensures
+    n = length(filter(ks, k ↦
+      one: a ← 1
+      k < length(f"{one}")))
+  ← length(ks)
+
+# written twice
+a1(xs: Array I64) → I64 ← if length(filter(xs, x ↦ x > 1)) ≥ 2 then need(length(filter(xs, x ↦ x > 1))) else 0
+# one place, and another k from outside
+a2(xs: Array I64) → I64 ← if over(xs, 1) ≥ 2 then need(over(xs, 2)) else 0
+a3(xs: Array I64) → I64 ← if length(filter(xs, x ↦ x > 1)) ≥ 2 then need(over(xs, 1)) else 0
+# one place, and another type from outside
+a4(ks: Array I64) → I64
+  ←
+  whole: Array I64 ← []
+  parts: Array F64 ← []
+  if wider(ks, parts) ≥ 2 then need(wider(ks, whole)) else 0
+# two columns
+a5(items: Array Item) → I64 ← if sum(items[].stock) ≥ 2 then need(sum(items[].price)) else 0
+a6(items: Array Item) → I64 ← if sum(items[].stock) ≥ 2 then need(sum(items[].box.stock)) else 0
+a7(items: Array Item) → I64 ← if sum(items[].stock) ≥ 2 then need(sum(map(items, .box.stock))) else 0
+# a guard in the middle
+a8(xs: Array I64) → I64
+  ←
+  f ← (x: I64) ↦
+    guard x > 7 else 1
+    5
+  need(f(xs[0]))
+-- 17:74: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 19:56: need wants n: I64[2..]; nothing says that 2 ≤ over(xs, 2). Say it in front of this, as in: guard 2 ≤ over(xs, 2) else …
+-- 20:74: need wants n: I64[2..]; nothing says that 2 ≤ over(xs, 1). Say it in front of this, as in: guard 2 ≤ over(xs, 1) else …
+-- 26:37: need wants n: I64[2..]; nothing says that 2 ≤ wider(ks, whole). Say it in front of this, as in: guard 2 ≤ wider(ks, whole) else …
+-- 28:67: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 29:67: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 30:67: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 37:8: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+

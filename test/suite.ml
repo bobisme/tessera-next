@@ -892,7 +892,7 @@ let hinted () =
        check said ~got:(String.concat "\n" wrong) ~wanted:"");
       (let said, wrong = Odd_types.random ~sized:true 1 12 in
        check ("with lengths and limits: " ^ said) ~got:(String.concat "\n" wrong) ~wanted:"");
-      check "steady: the examples of the note" ~got ~wanted:"21 of 26")
+      check "steady: the examples of the note" ~got ~wanted:"20 of 26")
 
 (* What it says about dropped states can be done, and the program is a good one then. *)
 let advised () =

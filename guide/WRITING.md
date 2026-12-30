@@ -220,6 +220,7 @@ not get in the way of the function `count(...)` or `lines(...)`.
   Every value of the type keeps them. So where one is made, or copied as in `⟨..p, age⟩`, it has to be proven; where one is read, it is known.
 - Of items is known what anybody sees: one of `filter(xs, x ↦ x > 0)`, or of `xs` behind `if all(xs, x ↦ x > 0) then`, is above 0, and one of
   `people[].age` is the age of a person. A `sum` of what is not below 0 is not either, nor a `fold` that starts there and never goes below.
+  But `filter(xs, x ↦ x > 0)` written twice counts as two arrays, since these are two functions. Give the array a name: `positive ← filter(xs, x ↦ x > 0)`.
 - A record may have a length itself: `type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩`. In a signature, `Table [n]` and `Table [n + 1]`
   say how long it is, `Table` or `Table [_]` that it may be any length. To leave out rows, filter the places, once for all columns:
   `keep ← filter(0..<length(t.names), i ↦ t.ages[i] ≥ 18)`, then `map(keep, i ↦ t.names[i])` for each.

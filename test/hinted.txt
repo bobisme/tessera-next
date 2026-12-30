@@ -150,8 +150,39 @@ half(n: I64) → I64
   requires n > 0
   ← n // 2
 f(go: I64 → I64) → I64 ← if sum(map([1], go)) > 0 then half(sum(map([1], go))) else 0
+# Two functions that are written at two places are two, also if they do the same. With a name it is one.
 g(xs: Array I64) → I64 ← if sum(map(xs, x ↦ x × 2)) > 0 then half(sum(map(xs, y ↦ y × 2))) else 0
+h(xs: Array I64) → I64
+  ←
+  twice ← x ↦ x × 2
+  if sum(map(xs, twice)) > 0 then half(sum(map(xs, twice))) else 0
 -- 4:56: half requires n > 0
+-- 6:62: half requires n > 0
+
+== a condition for all items, asked with a function of one's own
+least(xs: Array I64) → I64
+  requires all(xs, x ↦ x > 0)
+  ← length(xs)
+f1(xs: Array I64) → I64 ← if all(xs, p ↦ p > 0) then least(xs) else 0
+f2(xs: Array I64) → I64 ← if all(xs, p ↦ p > 5) then least(xs) else least(filter(xs, p ↦ 2 ≤ p < 9))
+f3(xs: Array I64) → I64
+  requires all(xs, one ↦ one > 0)
+  ← least(xs) + least(map(xs, x ↦ x + 1)) + least(map(xs, x ↦ max(x, 1)))
+f4(xs: Array I64) → I64 ← if all(xs, p ↦ p > -1) then least(xs) else 0
+f5(xs: Array I64, ys: Array I64) → I64 ← if all(xs, p ↦ p > 0) then least(ys) + least([..xs, 0]) else 0
+f6(xs: Array I64) → I64
+  requires all(xs, one ↦ one > 0)
+  ← least(map(xs, x ↦ x - 1)) + least(if any(xs, x ↦ x > 0) then xs else [0])
+f7(xs: Array I64) → I64 ← if any(xs, p ↦ p > 0) then least(xs) else 0
+f8(rows: Array (Array I64)) → I64 ← if all(rows, row ↦ all(row, x ↦ x ≥ 1)) then sum(map(rows, least)) + least(rows[0]) else least(rows[0])
+-- 9:55: least requires all(xs, x ↦ x > 0)
+-- 10:69: least requires all(xs, x ↦ x > 0)
+-- 10:81: least requires all(xs, x ↦ x > 0)
+-- 13:5: least requires all(xs, x ↦ x > 0)
+-- 13:33: least requires all(xs, x ↦ x > 0)
+-- 14:54: least requires all(xs, x ↦ x > 0)
+-- 15:106: least requires all(xs, x ↦ x > 0)
+-- 15:126: least requires all(xs, x ↦ x > 0)
 
 == one of two patterns, and a divisor that may be negative
 half(n: I64) → I64
@@ -724,6 +755,24 @@ c(g: Array (Array I64)) → I64
   ← length(g)
 d(g: Array (Array I64)) → I64 ← c(g)
 -- 6:33: c requires all(g, row ↦ length(row) = length(g[0]))
+
+== a function that calls itself with what it requires
+g(xs: Array I64, k: I64, d: I64) → I64
+  requires count(xs, x ↦ x > k) ≥ 1
+  ← if d > 0 then g(xs, k, d - 1) else k
+-- proven
+
+== a lambda that is written twice is two functions, one with a name is one
+g(xs: Array I64) → I64
+  requires any(xs, x ↦ x > 0)
+  ← length(xs)
+f(xs: Array I64) → I64 ← if any(xs, x ↦ x > 0) then g(xs) else 0
+isLarge(x: I64) → Bool ← x > 0
+h(xs: Array I64) → I64
+  requires any(xs, isLarge)
+  ← length(xs)
+k(xs: Array I64) → I64 ← if any(xs, isLarge) then h(xs) else 0
+-- 4:53: g requires any(xs, x ↦ x > 0)
 
 == what a type says of its fields
 type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩

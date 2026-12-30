@@ -223,10 +223,21 @@ mistakes of another kind). Of 12 programs of the kind that people write it was f
 - **`about_loop`: what does it keep?** Worked out as by hand: if the state has the length of the start before a round, has it that behind it? If it is at least 0, is it still?
   Then it is true of the result too, also for one part of a tuple or a record. A `sum` of what is at least 0 is at least 0.
   Only what the function itself requires is known there, and not the `if` around the loop: the same loop can stand somewhere else.
-- **Two lambdas are the same function only if they stand equally deep, and if no guard and no `?` leaves them in the middle.** A review found wrong proofs here, four of seven were in main
-  before: `x ↦ …` with `guard x > 7 else 1` in the middle and a `5` at its end counted as `_ ↦ 5`, and in `y ↦ map(ys, _ ↦ y)` the inner lambda counted as a `z ↦ z` from outside,
-  since both parameters had the name "the one at depth 0". `same` decides that now too. The random programs had no lambdas like that; now they do (`nested`), and with one of the two mistakes 20 of 400
-  find it.
+- **A lambda equals only itself** (Bob, 2026-12-30): the same place in the program, with the same values and types from outside. What it does is not compared, so nothing can be forgotten
+  there. Before, its value was the last line of its body, and four of the seven wrong proofs that a review found came from that: `x ↦ …` with `guard x > 7 else 1` in the middle and
+  a `5` at its end counted as `_ ↦ 5`, and in `y ↦ map(ys, _ ↦ y)` the inner one counted as a `z ↦ z` from outside. A column has no place: `items[].stock`,
+  `rows[][0]` and `orders[].items[].price` twice are one array each, since what is read is all that there is to say about them. What is lost, by all that two reviews found:
+  - `same(filter(xs, x ↦ x > 0), filter(xs, x ↦ x > 0))`, `e12` in `test/files/examples.tes`: refused or a hint now. With a name for the array or for the function it is proven.
+  - `if sum(map(xs, x ↦ x × 2)) > 0 then half(sum(map(xs, y ↦ y × 2)))` in `test/hinted.txt`, the same thing.
+  - **A `requires` with a lambda in `any`, `count`, `find` or `sum(map(…))`, of which the caller writes the same condition in front of the call.** That is the usual way to write it, and stays a
+    hint. `check` says now what helps: one function with a name in both places. A caller who writes the lambda of an `ensures` again has the same.
+  - A gap twice, `count(xs, over(_, 2))`, and a case that is handed on twice, `map(xs, Some)`: the compiler makes a lambda of each.
+  - An `all` with some 30 alternatives in its lambda, written twice: too much to work out.
+
+  Of the 354 programs here only `examples.tes` is hit.
+
+  `if all(xs, p ↦ p > 0) then least(xs)`, where `least` requires `all(xs, x ↦ x > 0)`, would have been lost as well. Now `all(xs, f)` is shown for any item, whatever has asked before:
+  `p > 5`, a `filter` or a `map` with `max(x, 1)` is enough too.
 - Each has its own steps, so other questions in the function still have theirs.
 
 Not proven: products, and `a × 100 // b` behind `a ≤ b`; that a loop stays below something; that `x` in `find(xs, f) is Some(x)` or `filter(xs, f) is [x, ..]` is one of those; what a function of one's own keeps if its signature does not say so. The signature

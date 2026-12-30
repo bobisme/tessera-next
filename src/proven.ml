@@ -34,6 +34,9 @@ type sum = { rest : int; parts : int Ids.t }
 (* A function: what it takes and gives back, and its value for these arguments. *)
 type given = { takes : ty list; result : ty; of_these : term list -> term }
 
+(* One that is written in the program. `body` is that very place, compared with ==, and `itself` stands for it. `locals`: all in it, also its own; no two have one name. *)
+type lambda = { itself : term; body : expr; locals : string list }
+
 type looking = {
   find : string -> func;
   constants : (string, expr) Hashtbl.t;
@@ -44,6 +47,7 @@ type looking = {
   rules : (int, term list Lazy.t) Hashtbl.t; (* for a term of such a type: what its rule says about this value *)
   quiet : (int, unit) Hashtbl.t; (* the terms of functions, and of what has some in it, that surely do nothing outside of the program: see `same` *)
   gives : (int, given) Hashtbl.t; (* for the term of a function that is written there or has a name *)
+  mutable lambdas : lambda list; (* those that were seen, the last one first *)
   mutable about_loop : term -> (term list * term) list; (* see `about_loop` *)
   field : ty -> int -> string option; (* the name of this part of a record or a tuple, but only if messages need it *)
   fields : (int, string) Hashtbl.t; (* and that of the terms that are such a part *)
@@ -229,6 +233,9 @@ let has_two ty = match look ty with Con (("Option" | "Result"), _) -> true | _ -
 let is_whole ty = match look ty with Con (("I64" | "Rune"), _) -> true | _ -> false
 let is_float ty = look ty = f64
 
+(* The parameters of the function itself stand for themselves. *)
+let local t env name = match Names.find_opt name env with Some found -> found | None -> own t name
+
 (* What a type parameter of a function that is called stands for, among the names of its signature. No name of a program has a space. *)
 let type_named name = "type " ^ name
 
@@ -262,24 +269,53 @@ let rec is_quiet t env (e : expr) =
   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
   | _ -> List.for_all (is_quiet t env) (children e)
 
-(* Does it leave the function in the middle of a value, by a guard or a ?. Then what stands at its end is not always what it gives. *)
+(* Does it leave the function in the middle of a value, by a guard or a ?. Then what stands at its end is not always what it gives, and nobody follows it. *)
 let rec leaves (e : expr) = match e.e with Return _ | Try _ -> true | _ -> List.exists leaves (children e)
 
 (* Here, and only here, it is decided what comes from something with an effect: a file that is read twice can have two texts. That is a call of a function with `uses`,
    and one that gets a function which is not quiet, by itself or in a record: map(paths, read), ask(r). f"{r}", r < s and r + s are none, whatever the type of r has written
    for them: Effects refuses it there if it calls a function that r holds.
    Each time that such an expression stands somewhere it is another value, `once`. The functions themselves are values like any others: r is r, and so is r.size.
-   A lambda that a guard leaves in the middle is `once` as well: its term has only what stands at its end, and that can be the whole of another one.
+   A lambda is equal only to itself: see `lambda`.
    A call of a function without a name of its own, r.read(path), is never followed: see the end of `without_rule`. *)
 let same t env (e : expr) name parts =
   let may_act (part : expr) value = t.has_function part.ty && not (Hashtbl.mem t.quiet value.id) in
   let once =
     match e.e with
     | Call ({ e = Global (id, _); _ }, arguments) -> (t.find id).uses <> [] || List.exists2 may_act arguments parts
-    | Lambda (_, body) -> leaves body
     | _ -> false
   in
   raw t ~once ~types:(List.map (type_term t env) (types_of e)) name parts
+
+(* A function that is written there is the same as another one if both are this place in the program, and all that it takes along from outside is the same: the locals in it, and what
+   the types in it stand for. What it does is not compared, so nothing can be forgotten there. x ↦ x > 0 written twice are two functions; one with a name is one.
+   Only a column has no place: items[].stock, .stock, rows[][0] and orders[].items[].price read something, and what they read is all that there is to say about them. *)
+let lambda t env (e : expr) params (body : expr) =
+  let types = type_term t env e.ty in
+  let rec path own (e : expr) =
+    match e.e with
+    | Local name when name = own -> Some ""
+    | Part (whole, i) -> Option.map (fun before -> Printf.sprintf "%s.%d" before i) (path own whole)
+    | Index (whole, { e = Int i; _ }) -> Option.map (fun before -> Printf.sprintf "%s[%Ld]" before i) (path own whole)
+    | Call ({ e = Global ("Array.map", _); _ }, [ whole; { e = Lambda ([ ({ p = PName inner; _ }, _) ], read); _ } ]) -> (
+        match (path own whole, path inner read) with Some before, Some behind -> Some (before ^ "[]" ^ behind) | _ -> None)
+    | _ -> None
+  in
+  match match params with [ ({ p = PName own; _ }, _) ] -> path own body | _ -> None with
+  | Some path -> raw t ~types:[ types ] ("↦ " ^ path) []
+  | None ->
+      let found =
+        match List.find_opt (fun one -> one.body == body) t.lambdas with
+        | Some one -> one
+        | None ->
+            let rec all found (e : expr) = match e.e with Local name when not (List.mem name found) -> name :: found | _ -> List.fold_left all found (children e) in
+            let one = { itself = fresh_term t; body; locals = List.rev (all [] body) } in
+            t.lambdas <- one :: t.lambdas;
+            one
+      in
+      (* They stand one behind the other. A walk through all names, for each lambda, was half of the work for a function with 3,000 of them. *)
+      let their_types = List.of_seq (Seq.map snd (Seq.take_while (fun (name, _) -> String.starts_with ~prefix:"type " name) (Names.to_seq_from (type_named "") env))) in
+      raw t ~types:(types :: their_types) "↦" (found.itself :: List.map (local t env) found.locals)
 
 (* The names in the signature of f where it is called with these arguments. *)
 let of_types (f : func) types = if List.compare_lengths f.types types = 0 then List.fold_left2 (fun env name ty -> Names.add (type_named name) ty env) Names.empty f.types types else Names.empty
@@ -355,15 +391,14 @@ and fits t pattern value =
       and_ t (if rest = None then equal t ~whole:true size n else raw t "≤" [ n; size ]) (all items)
   | POr parts -> List.fold_left (fun found p -> or_ t found (fits t p value)) (no t) parts
 
-(* `depth`: how many lambdas are around it, so that two that say the same get the same names. *)
-and term ?(depth = 0) t env (e : expr) =
-  let found = without_rule ~depth t env e in
+and term t env (e : expr) =
+  let found = without_rule t env e in
   if t.has_function e.ty && (not (Hashtbl.mem t.quiet found.id)) && is_quiet t env e then Hashtbl.add t.quiet found.id ();
   has_type t found e.ty;
   found
 
-and without_rule ~depth t env (e : expr) =
-  let go = term ~depth t env and same_as = same t env in
+and without_rule t env (e : expr) =
+  let go = term t env and same_as = same t env in
   let same = same_as e in
   t.steps <- t.steps - 1;
   if t.steps < 0 then fresh_term t
@@ -375,7 +410,7 @@ and without_rule ~depth t env (e : expr) =
     | Rune r -> number t r
     | Bool b -> truth t b
     | Unit -> raw t "tuple" []
-    | Local name -> ( match Names.find_opt name env with Some found -> found | None -> own t name)
+    | Local name -> local t env name
     | Constant name -> (
         match Hashtbl.find_opt t.constants name with
         | Some ({ e = Int _ | Float _ | Text _ | Bool _ | Negative { e = Int _ | Float _; _ } | Array _ | Arithmetic _; _ } as found) ->
@@ -405,12 +440,12 @@ and without_rule ~depth t env (e : expr) =
         (* [rows, 3][1] *)
         | Op ("array", items), Number n when 0 <= n && n < List.length items && List.for_all is_one items -> (match (List.nth items n).node with Op (_, [ item ]) -> item | _ -> assert false)
         | _ -> raw t "at" [ xs; i ])
-    | Let (pattern, value, body) -> term ~depth t (bind t env pattern (go value)) body
+    | Let (pattern, value, body) -> term t (bind t env pattern (go value)) body
     (* A guard that is not in the last place: whoever has the value is behind it. *)
-    | If (test, a, { e = Return _; _ }) -> term ~depth t (snd (tested ~depth t env test)) a
+    | If (test, a, { e = Return _; _ }) -> term t (snd (tested t env test)) a
     | If (test, a, b) -> (
-        let test', names = tested ~depth t env test in
-        let a = term ~depth t names a and b = go b in
+        let test', names = tested t env test in
+        let a = term t names a and b = go b in
         if look e.ty <> bool then choice t test' a b
         else
           match (a.node, b.node) with
@@ -437,13 +472,9 @@ and without_rule ~depth t env (e : expr) =
     | Show value -> same "show" [ go value ]
     | Try value -> payload t 0 0 (go value)
     | Lambda (params, body) ->
-        let count = List.length params in
-        let inner, _ = List.fold_left (fun (env, i) (p, _) -> (bind t env p (own t (Printf.sprintf "%d of %d" i depth)), i + 1)) (env, 0) params in
-        (* Its parameters are called by the depth, so that has to be there too. In y ↦ map(xs, _ ↦ y) the y of the first one stands in the second one, and is not
-           the z of a z ↦ z that was made outside of both. *)
-        let found = same (Printf.sprintf "↦ %d at %d" count depth) [ term ~depth:(depth + 1) t inner body ] in
-        if not (found.once || Hashtbl.mem t.gives found.id) then (
-          let of_these values = term ~depth t (List.fold_left2 (fun env (p, _) value -> bind t env p value) env params values) body in
+        let found = lambda t env e params body in
+        if not (Hashtbl.mem t.gives found.id || leaves body) then (
+          let of_these values = term t (List.fold_left2 (fun env (p, _) value -> bind t env p value) env params values) body in
           Hashtbl.add t.gives found.id { takes = List.map (fun ((p : pattern), _) -> p.pty) params; result = body.ty; of_these });
         found
     | Call ({ e = Global (id, _); _ }, arguments) ->
@@ -462,14 +493,14 @@ and between t range x =
   | _ -> []
 
 (* A test, and the names that patterns behind `is` bind where it is true. Both at once: if fs.readText(p) is Ok(x), then x stands in the text that was read here. *)
-and tested ?(depth = 0) t env (e : expr) =
+and tested t env (e : expr) =
   match e.e with
-  | Is (value, pattern) -> let value = term ~depth t env value in (fits t pattern value, bind t env pattern value)
+  | Is (value, pattern) -> let value = term t env value in (fits t pattern value, bind t env pattern value)
   | If (a, b, { e = Bool false; _ }) ->
-      let a, names = tested ~depth t env a in
-      let b, names = tested ~depth t names b in
+      let a, names = tested t env a in
+      let b, names = tested t names b in
       (and_ t a b, names)
-  | _ -> (term ~depth t env e, env)
+  | _ -> (term t env e, env)
 
 (* `same`: for what only says something if it stands somewhere else as well. *)
 and compared t ~same op ty a b =
@@ -633,6 +664,7 @@ let inside t facts ~depth ~ran term =
       let only_if test = match ran with Some unless when List.compare_length_with unless 3 < 0 -> Some (not_ t test :: unless) | _ -> None in
       let all parts = let facts, found = List.fold_left (fun state (ran, part) -> go ran state part) (facts, found) parts in (facts, (term, is_new, ran) :: found) in
       match term.node with
+      (* What it takes along was worked out in front of it, but its parts are no values that somebody asked for. *)
       | Op (name, _) when String.starts_with ~prefix:"↦" name -> (facts, found)
       | Op ("and", [ a; b ]) -> all [ (ran, a); (only_if a, b) ]
       | Op ("or", [ a; b ]) -> all [ (ran, a); (only_if (not_ t a), b) ]
@@ -932,6 +964,15 @@ let rec holds ~splits ~depth ~ran t place goal =
          | Op ("i=", [ a; b ]) -> at_most (more 1 (less_by (sum a) (sum b))) || at_most (more 1 (less_by (sum b) (sum a)))
          | Op ("=", [ a; b ]) -> float_follows ~depth t place ~strict:true a b || float_follows ~depth t place ~strict:true b a
          | _ -> false)
+  (* Is it true for an item, whichever that is? What is known of the items comes from another function, x ↦ x > 0 or .isGood, and that this one looks like it says nothing. *)
+  | Op ("call Array.all", [ xs; f ]) -> (
+      match Hashtbl.find_opt t.gives f.id with
+      | Some f ->
+          let item, known = any_item t ~every:(every_of facts) xs in
+          let goal = f.of_these [ item ] in
+          let facts = List.fold_left (assume ~ran t) facts known in
+          holds (at (learn ~ran:(if ran then Some [] else None) ~depth:0 t facts goal)) goal
+      | None -> false)
   | _ -> false
 
 and is_known ~depth t place term truth =
@@ -1371,7 +1412,7 @@ let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
   in
   let found = ref [] in
   let through (f : func) =
-    let t = { find; constants; looked; has_function; table; has_rules; rules = Hashtbl.create 16; quiet = Hashtbl.create 8; gives = Hashtbl.create 8; about_loop = (fun _ -> []); field; fields = Hashtbl.create 8; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
+    let t = { find; constants; looked; has_function; table; has_rules; rules = Hashtbl.create 16; quiet = Hashtbl.create 8; gives = Hashtbl.create 8; lambdas = []; about_loop = (fun _ -> []); field; fields = Hashtbl.create 8; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
     let term env e = t.steps <- 10 * enough; term t env e and tested env e = t.steps <- 10 * enough; tested t env e in
     (* All of it or nothing: with half of it, what is known of a term would depend on which line was the first to need it. *)
     let assume facts x =

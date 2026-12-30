@@ -271,12 +271,49 @@ src/proven.ml
 -- not (taken name || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
 ++ not (taken name || Hashtbl.mem (snd names) name) in
 
-== a lambda that a guard leaves is the one without
+== a lambda that a guard leaves is followed as if it did not
 src/proven.ml
--- | Lambda (_, body) -> leaves body
-++ | Lambda (_, body) -> leaves body && t.steps < 0
+-- if not (Hashtbl.mem t.gives found.id || leaves body) then (
+++ if not (Hashtbl.mem t.gives found.id) then (
 
-== a lambda does not say how deep it stands
+== what is true of an item without any filter is true of all
 src/proven.ml
--- let found = same (Printf.sprintf "↦ %d at %d" count depth) [
-++ let found = same (Printf.sprintf "↦ %d" count) [
+--           let goal = f.of_these [ item ] in
+--           let facts = List.fold_left (assume ~ran t) facts known in
+++           let goal = f.of_these [ item ] in
+++           let facts = List.fold_left (assume ~ran t) facts (goal :: known) in
+
+== all lambdas are one function
+src/proven.ml
+-- match List.find_opt (fun one -> one.body == body) t.lambdas with
+++ match List.find_opt (fun one -> one.body == body || one.body.ty = body.ty) t.lambdas with
+
+== a lambda does not say what it takes along
+src/proven.ml
+-- (found.itself :: List.map (local t env) found.locals)
+++ (found.itself :: List.map (local t env) (List.filter (fun _ -> false) found.locals))
+
+== a lambda does not say what the types in it stand for
+src/proven.ml
+-- raw t ~types:(types :: their_types) "↦"
+++ raw t ~types:(types :: List.filter (fun _ -> false) their_types) "↦"
+
+== a column does not say which field it reads
+src/proven.ml
+-- | Some path -> raw t ~types:[ types ] ("↦ " ^ path) []
+++ | Some _ -> raw t ~types:[ types ] "↦ " []
+
+== what a function gets has no value for a lambda in it
+src/proven.ml
+-- (found.itself :: List.map (local t env) found.locals)
+++ (found.itself :: List.filter_map (fun name -> Names.find_opt name env) found.locals)
+
+== a column with an index is no column
+src/proven.ml
+--     | Index (whole, { e = Int i; _ }) -> Option.map (fun before -> Printf.sprintf "%s[%Ld]" before i) (path own whole)
+++     | Index (_, { e = Int _; _ }) -> None
+
+== a column of a column is no column
+src/proven.ml
+-- match (path own whole, path inner read) with Some before, Some behind -> Some (before ^ "[]" ^ behind) | _ -> None)
+++ match (path own whole, path inner read) with Some before, Some behind when before ^ behind = "[]" -> Some (before ^ "[]" ^ behind) | _ -> None)
