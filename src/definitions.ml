@@ -373,14 +373,22 @@ let define world names functions ~library definition =
   | BlockTest { name; body; _ } -> [ T.Block { name = quoted name ^ in_file world; body = statements env body } ]
   | Property { name; draws; body; _ } ->
       let draw (name, (typ : typ)) =
-        let ty = resolve_in env typ in
+        let ty, limits = direct_in env typ in
         demand env typ.tpos "Eq" ty "a property";
         if not library then Option.iter (refuse_opaque env typ.tpos) (opaque_in env ty);
-        (name, rename name, ty)
+        ((name, rename name, ty), limits)
       in
-      let draws = List.map draw draws in
+      let draws, limits = List.split (List.map draw draws) in
       let env = bind env (List.map (fun (name, own, ty) -> (name, (own, ty))) draws) in
-      [ T.Property { name = quoted name ^ in_file world; draws; body = statements env body } ]
+      let shown = quoted name ^ in_file world in
+      if List.for_all says_nothing limits then [ T.Property { name = shown; draws; fitting = None; body = statements env body } ]
+      else
+        (* As a function with these parameters. *)
+        let sizes = Sizes.of_signature env ~own:shown (List.map2 (fun (_, own, ty) limits -> ({ T.p = T.PName own; pty = ty }, ty, limits)) draws limits) (unit, unlimited) in
+        let body = statements (Sizes.bind_lengths env sizes) body in
+        let is_used (_, (own, _)) = List.exists (function T.Assert (e, _) | T.Bind (_, e) -> Sizes.mentions own e) body in
+        let lengths = List.map (fun (_, (own, length)) -> T.Bind ({ T.p = T.PName own; pty = i64 }, length)) (List.filter is_used sizes.lengths) in
+        [ T.Property { name = shown; draws; fitting = Some { bounds = Lazy.force sizes.bounds; conditions = sizes.requires }; body = lengths @ body } ]
   | CaseType { name; pos; _ } ->
       Words.define world.table functions (Hashtbl.find names.types name) pos;
       []

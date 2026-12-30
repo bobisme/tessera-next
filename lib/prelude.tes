@@ -2287,6 +2287,13 @@ randomOf(size: I64) → a ← ?
 # no such value, as with n = 0 for an index below n.
 randomOfLength(size: I64, n: I64, left: I64) → a ← ?
 
+# Values that a property asks for with lengths or limits, drawn until they fit together: there is no index below n if n is 0. `why`: what does not fit.
+randomThat(draw: I64 → a, fits: a → Bool, why: a → String, tried: I64, most: I64) → a ←
+  found ← draw(quotient(20 × tried, most))
+  if fits(found) then found
+  else if tried + 1 = most then stop(why(found))
+  else randomThat(draw, fits, why, tried + 1, most)
+
 Bool.random() → Bool ← randomBelow(2) = 1
 Rune.random() → Rune ← Rune.of(32 + randomBelow(95))
 F64.random() → F64 ← F64.from(I64.random()) ÷ 8.0

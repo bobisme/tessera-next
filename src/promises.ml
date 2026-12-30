@@ -100,6 +100,7 @@ let rec value t locals (e : expr) =
         let found = List.map one items in
         if List.mem None found then Open else A (List.concat_map Option.get found)
     | Let (pattern, bound, body) -> value t (names locals pattern (go bound)) body
+    | Keeps { value = inner; _ } -> go inner
     | If (test, yes, no) -> ( match go test with B true -> go yes | B false -> go no | _ -> Open)
     | Compare (op, a, b) -> compared t op (go a) (go b)
     | Arithmetic (op, a, b) -> arithmetic op (go a) (go b)

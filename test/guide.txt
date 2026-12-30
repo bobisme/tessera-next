@@ -247,16 +247,44 @@ test "all of them"
 f(xs: Array I64 [n]) → Array I64 [m] ← xs
 -- 1:35: m stands only in the result, so nothing says what it is; a length that nobody knows is written [_]
 
-== not built, `for n: I64, d: I64[1..=9]`: a property
+== `for n: I64, d: I64[1..=9]`, `for a: Array F64 [n], b: Array F64 [n]`, `Array F64 [n]`
+digit(n: I64[1..=9]) → I64 ← n
+both(a: Array F64 [n], b: Array F64 [n]) → I64 ← length(a) + length(b) - n
+
 property "limits"
   for n: I64, d: I64[1..=9]
-    assert modulo(n, d) < 9
--- 2:18: [1..=9] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+    assert digit(d) = d ∧ modulo(n, d) < 9
+property "lengths"
+  for a: Array F64 [n], b: Array F64 [n]
+    assert both(a, b) = n
+-- good
+
+== `weekend: Array Day ← [6, 7]`, `row: Array F64 [n] ← column(i)`
+type Day ← I64[1..=7]
+weekend: Array Day ← [6, 7]
+
+name(d: Day) → String ← f"day {d}"
+column(i: I64) → Array F64 ← [F64.from(i), 2.0]
+f(i: I64, n: I64) → F64 ←
+  guard length(column(i)) = n else 0.0
+  row: Array F64 [n] ← column(i)
+  sum(row)
+
+test "bound"
+  assert map(weekend, d ↦ name(d)) = ["day 6", "day 7"]
+  assert f(1, 2) = 3.0
+-- good
+
+== not built, `zipWith(labels, counts, (label, count) ↦ bar(count))`: items of the second array
+bar(count: I64[0..]) → String ← padStart("", count, '#')
+bars(labels: Array String [n], counts: Array (I64[0..]) [n]) → Array String ← zipWith(labels, counts, (label, count) ↦ bar(count))
+-- 2:104: nobody uses this label; write _ instead
+-- 2:124: bar wants count: I64[0..]; nothing says that 0 ≤ count. Say it in front of this, as in: guard 0 ≤ count else …
 
 == not built, `days: Array Day`: a field
 type Day ← I64[1..=7]
 type Week ← ⟨days: Array Day⟩
--- 2:26: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case; inside of the type of a field or a part of a case it is not built yet
+-- 2:26: Day has limits: [1..=7] is not built yet inside of the type of a field or a part of a case. It can stand at a parameter, a result, a binding, a constant and behind for, and at a field or a part of a case itself
 
 == not built, `Array F64 [m, n]`: numbers as lengths
 h(grid: Array F64 [m, n]) → I64 ← m
@@ -401,15 +429,6 @@ test "a tolerance"
   assert mean = 2.5 ± 0.01
 -- 3:21: ± is not built yet
 
-== not built, `weekend: Array Day ← [6, 7]`: a constant and a binding
-type Day ← I64[1..=7]
-weekend: Array Day ← [6, 7]
-f(n: I64) → I64 ←
-  day: Day ← 1
-  n + day + length(weekend)
--- 2:16: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
--- 4:8: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
-
 == `[a, b]`, `[0].age: expected I64[0..=150], found 200`
 type Person ← ⟨name: String, age: I64[0..=150]⟩
 
@@ -437,12 +456,12 @@ type Day ← I64[1..=7]
 f(n: I64) → I64 ←
   small(k: I64) → Day ← modulo(k, 7) + 1
   small(n)
--- 3:19: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+-- 3:19: Day has limits: [1..=7] is not built yet at this place. It can stand at a parameter, a result, a binding, a constant and behind for, there also inside of Array, Option, Result, Dict, Set and a tuple, and at a field or a part of a case itself
 
 == not built, `f: Day → String`: the type of a function
 type Day ← I64[1..=7]
 apply(f: Day → String, day: Day) → String ← f(day)
--- 2:10: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+-- 2:10: Day has limits: [1..=7] is not built yet at this place. It can stand at a parameter, a result, a binding, a constant and behind for, there also inside of Array, Option, Result, Dict, Set and a tuple, and at a field or a part of a case itself
 
 == not built, `number(Cents(n): Cents) → I64[0..]`: a pattern of a parameter
 type Cents ← Cents(I64[0..])
@@ -462,17 +481,6 @@ age(⟨name: _, age⟩: Person) → I64[0..=150] ← age
 -- 6:3: bound gives back I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
 -- 7:43: all gives back Array I64[0..]; nothing says that 0 ≤ item for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item) then … else …, or keep only those with filter
 -- 8:46: age gives back I64[0..=150]; nothing says that 0 ≤ age ≤ 150. Say it in front of this, as in: guard 0 ≤ age ≤ 150 else …
-
-== not built, `map(weekend(), d ↦ name(d))`, `zipWith(labels, counts, (label, count) ↦ bar(count))`: items in a lambda
-type Day ← I64[1..=7]
-weekend() → Array Day ← [6, 7]
-name(day: Day) → String ← f"day {day}"
-bar(count: I64[0..]) → String ← padStart("", count, '#')
-names() → Array String ← map(weekend(), d ↦ name(d))
-bars(labels: Array String [n], counts: Array (I64[0..]) [n]) → Array String ← zipWith(labels, counts, (label, count) ↦ bar(count))
--- 5:50: name wants day: Day, which is [1..=7]; nothing says that 1 ≤ d ≤ 7. Say it in front of this, as in: guard 1 ≤ d ≤ 7 else …
--- 6:104: nobody uses this label; write _ instead
--- 6:124: bar wants count: I64[0..]; nothing says that 0 ≤ count. Say it in front of this, as in: guard 0 ≤ count else …
 
 == not built, `@`, `toGrid`, `reshape`, `size(a) = size(b)`: rows that are equally long
 both(a: Array I64 [n], b: Array I64 [n]) → I64 ← sum(a × b)
@@ -556,8 +564,6 @@ type Day ← I64[1..=7]
 type Cents ← Cents(I64[0..])
 type Week ← ⟨days: Array I64⟩
 
-digit(n: I64[1..=9]) → I64 ← n
-weekend() → Array Day ← [6, 7]
 name(day: Day) → String ← f"day {day}"
 bar(count: I64[0..]) → String ← padStart("", count, '#')
 bars(labels: Array String [n], counts: Array (I64[0..]) [n]) → Array String ← map(zip(labels, counts), ((_, count)) ↦ bar(count))
@@ -571,13 +577,7 @@ timesVector(grid: Array (Array F64), vector: Array F64 [n]) → Array F64
   requires all(grid, row ↦ length(row) = n)
   ← map(grid, row ↦ sum(row × vector))
 
-property "a digit"
-  for n: I64, k: I64
-    d ← modulo(k, 9) + 1
-    assert digit(d) = d ∧ modulo(n, d) < 9
-
 test "limits"
-  assert map(weekend(), d ↦ if Day.from(d) is Some(day) then name(day) else "none") = ["day 6", "day 7"]
   assert bars(["a", "b"], [1, 2]) = ["#", "##"]
   assert apply(n ↦ if 1 ≤ n ≤ 7 then name(n) else "none", 3) = "day 3"
   assert number(Cents(5)) + sum(⟨days: [1, 2]⟩.days) = 8

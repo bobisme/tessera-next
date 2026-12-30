@@ -221,7 +221,11 @@ and size p =
     let number () = match peek p with INT n when n >= 0L && n < 0x1_0000_0000L -> advance p; Some n | _ -> None in
     let times n name = { found with names = found.names @ [ (name, Int64.mul sign n, at) ] } in
     let plus n = { found with plus = Int64.add found.plus (Int64.mul sign n) } in
-    let unknown () = fail p "a number, a name, or a sum of these, as in [n + 1]; for anything else write requires" in
+    let unknown () =
+      match peek p with
+      | INT _ -> error at "no number in brackets can be larger than %d; for more than that write requires" 0xffff_ffff
+      | _ -> fail p "a number, a name, or a sum of these, as in [n + 1]; for anything else write requires"
+    in
     match (number (), name ()) with
     | Some n, None -> if accept p "×" then match name () with Some name -> times n name | None -> unknown () else plus n
     | None, Some name -> if accept p "×" then match number () with Some n -> times n name | None -> unknown () else times 1L name

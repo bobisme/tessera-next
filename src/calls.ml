@@ -32,7 +32,7 @@ let constant_value ?(locals = fun () -> Names.empty) env name =
       (* A default can have the type parameters of its field, which were looked at with the type. *)
       let env = match annotation with Some typ when is_default name -> { env with tparams = Type_names.variables (fst (Type_names.direct world ~library:env.in_library typ)) } | _ -> env in
       (* Whoever takes the default is asked whether it keeps a limit in the type of its field. *)
-      let ty = match annotation with Some typ when is_default name -> fst (Type_names.direct world ~library:env.in_library typ) | Some typ -> resolve_in env typ | None -> fresh () in
+      let ty, limits = match annotation with Some typ when is_default name -> (fst (Type_names.direct world ~library:env.in_library typ), unlimited) | Some typ -> Type_names.direct_in env typ | None -> (fresh (), unlimited) in
       let around = !without_types in
       without_types := [];
       let value = Fun.protect ~finally:(fun () -> without_types := around) (fun () -> in_function None (fun () -> expr env ty source)) in
@@ -49,6 +49,7 @@ let constant_value ?(locals = fun () -> Names.empty) env name =
          in
          error pos "the value of %s does not say its whole type; write it, as in %s: %s ← …" (plain name) (plain name) (show (example value.ty)));
       world.open_constants := List.tl !(world.open_constants);
+      let value = Sizes.at_binding env ~name:(plain name) ty limits value in
       Hashtbl.replace world.done_constants name value;
       let set = function Some value -> Hashtbl.replace world.done_constants name value | None -> Hashtbl.remove world.done_constants name in
       on_undo (swap_with (fun () -> Hashtbl.find_opt world.done_constants name) set None);

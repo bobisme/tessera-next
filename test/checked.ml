@@ -64,6 +64,7 @@ let rec of_expr (e : T.expr) =
     | ToFloat value -> all "toFloat" [ value ]
     | Try value -> all "try" [ value ]
     | Return value -> all "return" [ value ]
+    | Keeps { value; _ } -> all "keeps" [ value ]
   in
   node (placed e.pos ^ " " ^ head) ~local:(match e.e with Local own -> own | _ -> "") ~tail:(" : " ^ exact e.ty) children
 

@@ -1,0 +1,162 @@
+== constants
+type Day ← I64[1..=7]
+weekend: Array Day ← [6, 8]
+rate: I64[0..=100] ← 105
+some: Array I64 [3] ← [1, 2]
+f(i: I64) → I64 ← weekend[i] + rate + some[i]
+-- 2:22: weekend has to be Array Day, where Day is [1..=7], but one item is 8
+-- 3:22: rate has to be I64[0..=100], but it is 105
+-- 4:23: some has to be Array I64 [3], but it has the length 2
+
+== bindings
+type Day ← I64[1..=7]
+f(n: I64, m: I64, xs: Array I64) → I64 ←
+  d: Day ← n
+  ys: Array I64 [m] ← xs
+  zs: Array Day ← xs
+  d + length(ys) + sum(zs)
+-- 3:12: d has to be Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
+-- 4:23: ys has to be Array I64 [m]; nothing says that m = length(xs). Say it in front of this, as in: guard m = length(xs) else …
+-- 5:19: zs has to be Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+
+== a tuple
+type Day ← I64[1..=7]
+f(n: I64) → I64 ←
+  (d, m): (Day, I64) ← (n, n)
+  d + m
+-- 3:24: (d, m) has to be (Day, I64), where Day is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
+
+== in a lambda and in a test
+type Day ← I64[1..=7]
+f(xs: Array I64) → Array I64 ← map(xs, x ↦
+  d: Day ← x
+  d + 1)
+test "a"
+  days: Array Day ← [0]
+  assert f([1]) = days
+-- 3:12: d has to be Day, which is [1..=7]; nothing says that 1 ≤ x ≤ 7. Say it in front of this, as in: guard 1 ≤ x ≤ 7 else …
+-- 6:21: days has to be Array Day, where Day is [1..=7], but one item is 0
+
+== the value of a function that says too little
+column(i: I64) → Array I64 ← [i, 2]
+f(i: I64) → I64 ←
+  row: Array I64 [2] ← column(i)
+  sum(row)
+-- 3:24: row has to be Array I64 [2]; nothing says that length(column(i)) = 2. Say it in front of this, as in: guard length(column(i)) = 2 else …
+
+== behind a wrong one it is not said again
+type Day ← I64[1..=7]
+name(d: Day) → I64 ← d
+f(n: I64) → I64 ←
+  d: Day ← n
+  name(d) + name(n)
+-- 4:12: d has to be Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
+
+== names in the brackets
+size ← 3
+f(xs: Array I64, m: String) → I64 ←
+  a: Array I64 [k] ← xs
+  length(a)
+g(xs: Array I64) → I64 ←
+  b: Array I64 [size] ← xs
+  length(b)
+h(xs: Array I64, m: String) → I64 ←
+  c: Array I64 [m] ← xs
+  length(c)
+-- 3:17: nothing says what k is here; it has to be an I64 that has a value above this line. A length that nobody knows is written [_]
+-- 6:17: size is a constant. In the brackets of a type stand numbers, and names of the function around it
+-- 9:17: m is no I64, so it cannot stand in a length or a limit
+
+== a name in the brackets of a constant
+size: I64 ← 3
+xs: Array I64 [n] ← [1, 2, 3]
+f(i: I64) → I64 ← xs[i] + size
+-- 2:16: nothing says what n is here; it has to be an I64 that has a value above this line. A length that nobody knows is written [_]
+
+== a name that comes later
+f(xs: Array I64) → I64 ←
+  ys: Array I64 [n] ← xs
+  n ← length(xs)
+  n + length(ys)
+-- 2:18: nothing says what n is here; it has to be an I64 that has a value above this line. A length that nobody knows is written [_]
+
+== a lambda that takes a day
+type Day ← I64[1..=7]
+f(xs: Array I64) → Array I64 ← map(xs, (d: Day) ↦ d + 1)
+-- 2:44: Day has limits: [1..=7] is not built yet at this place. It can stand at a parameter, a result, a binding, a constant and behind for, there also inside of Array, Option, Result, Dict, Set and a tuple, and at a field or a part of a case itself
+
+== in a property more is wanted than its values keep
+type Day ← I64[1..=7]
+name(d: Day) → I64 ← d
+dot(a: Array I64 [n], b: Array I64 [n]) → I64 ← sum(a × b)
+property "a day"
+  for n: I64[0..=7], a: Array I64 [n], b: Array I64
+    assert name(n) > 0 ∧ dot(a, b) = 0
+-- 6:17: name wants d: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7, and n is 0 to 7. Compare first, as in: if 1 ≤ n ≤ 7 then … else …
+-- 6:33: dot wants b: Array I64 [n]; nothing says that length(a) = length(b). Compare first, as in: if length(a) = length(b) then … else …
+
+== names behind for
+property "a name that nobody explains"
+  for xs: Array I64 [2 × n]
+    assert length(xs) > 0
+property "a text"
+  for m: String, xs: Array I64 [m]
+    assert length(xs) = length(m)
+-- 2:22: nothing says what n is: some parameter has to be an Array with the length [n] alone or [n + 1], or n: I64
+-- 5:33: m is no I64, so it cannot be a length
+
+== a constant is what its type says, and no more
+type Day ← I64[1..=7]
+days: Array Day ← filter(0..<20, d ↦ 1 ≤ d ≤ 7)
+early(d: I64[1..=6]) → I64 ← d
+f(i: I64) → I64 ← early(days[i])
+-- 4:29: early wants d: I64[1..=6]; nothing says that 1 ≤ d ≤ 6. Give it a name and compare first: d ← …, then guard 1 ≤ d ≤ 6 else …
+
+== the second one of several limits
+type Day ← I64[1..=7]
+f() → I64 ←
+  (a, b): (Day, Day) ← (3, 9)
+  a + b
+g() → I64 ←
+  c: Array Day [2] ← [3, 9]
+  sum(c)
+both: (Day, Array I64 [2]) ← (3, [1])
+-- 3:24: (a, b) has to be (Day, Day), where Day is [1..=7]; here that is never so
+-- 6:22: c has to be Array Day [2], where Day is [1..=7], but one item is 9
+-- 8:30: both has to be (Day, Array I64 [2]), but the value in it does not fit
+
+== a constant that is worked out
+early ← map(0..<9, x ↦ x + 3)
+late: Array I64 [9] ← map(early, x ↦ x)
+f(i: I64) → I64 ← late[i]
+-- 2:23: late has to be Array I64 [9]; nothing says that length(late) = 9. Give it a name and compare first: late ← …, then if length(late) = 9 then … else …
+
+== a number measured with itself
+f(n: I64[n..]) → I64 ← n
+g(m: I64) → I64 ←
+  n: I64[n..] ← m
+  n
+property "a number"
+  for m: I64, n: I64[0..=m + n]
+    assert m ≤ n
+-- 1:10: n is the number itself; its limits can only be numbers and other names
+-- 3:10: nothing says what n is here; it has to be an I64 that has a value above this line. A length that nobody knows is written [_]
+-- 6:30: n is the number itself; its limits can only be numbers and other names
+
+== a field measured with itself
+type T ← ⟨n: I64[0..=n], m: I64⟩
+-- 1:22: n is the number itself; its limits can only be numbers and other names
+
+== a number that is too large for brackets
+f(n: I64[0..=99999999999]) → I64 ← n
+-- 1:14: no number in brackets can be larger than 4294967295; for more than that write requires
+
+== a binding with limits that is another one each time
+use std.fs
+dot(a: Array String [n], b: Array String [n]) → I64 ← length(a) + length(b)
+f(xs: Array String) → I64 uses fs.read ←
+  isLong ← x ↦
+    n: I64[0..] ← length(getOr(fs.readText(x), ""))
+    n > 3
+  dot(filter(xs, isLong), filter(xs, isLong))
+-- 7:27: dot wants b: Array String [n]; how many items a filter keeps nobody knows. To keep arrays equally long, filter their places, once for all: keep ← filter(0..<length(xs), i ↦ …), then map(keep, i ↦ xs[i]) for each

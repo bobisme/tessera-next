@@ -359,27 +359,15 @@ width ← 8
 f(xs: Array I64 [width]) → I64 ← length(xs) + width
 -- 2:18: width is a name of this file already, and here it would mean the length of xs; take another name, or write requires
 
-== at a binding
-f() → I64 ←
-  n: I64[1..=7] ← 3
-  n
--- 2:6: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
-
 == at a local function
 f() → I64 ←
   g(n: I64[1..=7]) → I64 ← n
   g(3)
--- 2:8: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+-- 2:8: [1..=7] is not built yet at this place. It can stand at a parameter, a result, a binding, a constant and behind for, there also inside of Array, Option, Result, Dict, Set and a tuple, and at a field or a part of a case itself
 
 == in the type of a function
 f(g: I64[1..=7] → I64) → I64 ← g(3)
--- 1:6: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
-
-== in a property
-property "a"
-  for n: I64[1..=7]
-    assert n < 8
--- 2:10: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+-- 1:6: [1..=7] is not built yet at this place. It can stand at a parameter, a result, a binding, a constant and behind for, there also inside of Array, Option, Result, Dict, Set and a tuple, and at a field or a part of a case itself
 
 == a grid
 f(grid: Array I64 [m, n]) → I64 ← length(grid)

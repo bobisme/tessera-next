@@ -36,8 +36,8 @@ src/sizes.ml
 
 == a result may have any length
 src/sizes.ml
---     { requires; ensures; lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
-++     { requires; ensures = (ignore ensures; []); lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
+--     { requires; ensures; bounds; lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
+++     { requires; ensures = (ignore ensures; []); bounds; lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
 
 == a function at the start of a fold gets the items
 src/proven.ml

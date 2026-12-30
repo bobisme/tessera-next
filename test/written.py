@@ -37,7 +37,7 @@ UNPROVEN = {'loop', 'second array', 'library', 'arithmetic', 'max', 'pattern', '
 
 def kinds_of(message, line):
     """The kinds that this message can mean."""
-    if 'anywhere else it is not built yet' in message:
+    if 'is not built yet at this place' in message:
         return {'property'} if line.startswith('for ') else {'binding'}
     if 'two lengths' in message or 'nothing says what' in message:
         return {'grid'}

@@ -145,27 +145,58 @@ let one_of all ty = match all with [ only ] -> only | _ -> choose (below (int (L
 
 let is_less a b = make bool (Compare (Syntax.Lt, a, b))
 let plus a b = make i64 (Arithmetic (Add, a, b))
+let minus a b = make i64 (Arithmetic (Sub, a, b))
 let if_ test yes no = make yes.ty (If (test, yes, no))
 
-(* From low to high, or low if there is nothing between. Mostly small if there is no end, and often at one of the ends. An array has at most four items more
-   than it has to. *)
-let number_between ~is_length low high =
+(* From low to high, or low if there is nothing between. Mostly small if there is no end (`wide`: what is large there), and often at one of the ends. `most`: no further
+   than so many from low, since it is a length: an array has at most four items more than it has to, and a number that others are as long as is at most nine more. *)
+let number_between ?most ?(wide = int 1000) low high =
   let low' = local "low" i64 in
-  let width = match high with None -> if is_length then int 4 else if_ (is_less (int 0) (below (int 4))) (int 10) (int 1000) | Some high -> plus (make i64 (Arithmetic (Sub, high, low'))) (int 1) in
+  let width = match (high, most) with
+    | None, Some most -> most
+    | None, None -> if_ (is_less (int 0) (below (int 4))) (int 10) wide
+    | Some high, _ -> plus (minus high low') (int 1)
+  in
   let width' = local "width" i64 in
-  let width = if is_length && high <> None then bind "width" width (if_ (is_less (int 5) width') (int 5) width') else width in
+  let width = match (most, high) with Some most, Some _ -> bind "width" width (if_ (is_less most width') most width') | _ -> width in
   let any_of_them = plus low' (below width') in
-  let some = choose (below (int 8)) [ (number 0, low'); (number 1, plus low' (make i64 (Arithmetic (Sub, width', int 1)))); (any i64, any_of_them) ] i64 in
+  let some = choose (below (int 8)) [ (number 0, low'); (number 1, plus low' (minus width' (int 1))); (any i64, any_of_them) ] i64 in
   bind "low" low (bind "width" width (if_ (is_less width' (int 1)) low' some))
 
-(* An array, or a value of a type Table [n], of this length. *)
-let of_length program size ty count =
+let length_between = number_between ~most:(int 5)
+
+(* The first number of a circle, a: I64[b..] and b: I64[a..=20]: only one of its ends may be known by now, or none. *)
+let number_from ?most ?(wide = int 1000) ~is_known low high =
+  let up low high = number_between ?most ~wide low high in
+  match (high, most) with
+  | _ when is_known low -> up low (match high with Some end_ when is_known end_ -> high | _ -> None)
+  | Some high, _ when is_known high -> minus high (up (int 0) None)
+  | _, Some most -> below most
+  | _, None -> number_between (minus (int 0) wide) (Some wide)
+
+(* What others are measured with comes first. If there is no such one left: one that needs others only for its items (`half`: without them), and otherwise one that is
+   part of a circle, since what is measured with a circle can wait. *)
+let rec in_order ~needs ~half made = function
+  | [] -> List.rev made
+  | left ->
+      let is_ready needs x = List.for_all (fun y -> List.mem y made) (needs x) in
+      let is_in_circle x =
+        let rec leads_to seen y = List.exists (fun z -> z = x || ((not (List.mem z seen)) && leads_to (z :: seen) z)) (needs y) in
+        leads_to [ x ] x
+      in
+      let next = Option.value (List.find_map (fun is_good -> List.find_opt is_good left) [ is_ready needs; is_ready half; is_in_circle ]) ~default:(List.hd left) in
+      in_order ~needs ~half (next :: made) (List.filter (( <> ) next) left)
+
+(* An array, or a value of a type Table [n], of this length; of another one if there is no such value, so whoever wants this one has to look. `draw_item`: each of its
+   items, of this size. *)
+let of_length ?draw_item program size ty count =
   match look ty with
   | Con ("Array", [ item ]) ->
       let count' = local "count" i64 and each = local "each" i64 in
-      let items = call "Array.randomInto" [ item ] [ count'; from_nothing item (draw program each item); list item [] ] ty in
+      let draw_item = Option.value draw_item ~default:(fun size -> draw program size item) in
+      let items = call "Array.randomInto" [ item ] [ count'; from_nothing item (draw_item each); list item [] ] ty in
       bind "count" (bind "count" count (if_ (is_less count' (int 0)) (int 0) count')) (bind "each" (if grows program item then call ".sizeOfPart" [] [ size; count' ] i64 else int 0) items)
-  | _ -> call ".randomOfLength" [ ty ] [ size; count; int 0 ] ty
+  | _ -> call ".randomOfLength" [ ty ] [ size; count; int 60 ] ty
 
 (* At size 0 a tree is as short as it may be, or drawing would not end. *)
 let at_an_end program ty shortest drawn = if grows program ty then if_ (is_less (int 0) (local "size" i64)) drawn shortest else drawn
@@ -176,44 +207,38 @@ let keeping_rule program ty tag types ~n ~again =
   let size = size_of_parts program ty types and own i = Rules.numbered i in
   let measured = match look ty with Con (key, _) -> Option.map fst (Rules.measured program.types key) | _ -> None in
   let is_needed i = List.exists (fun (rule : Rules.rule) -> List.mem i rule.needs) rules in
+  let is_number i = look (List.nth types i) = i64 and is_in i e = places_of (own i) e <> [] in
+  (* Is something as long as this number says, or as another one that is no less? *)
+  let rec is_length seen i =
+    let by (rule : Rules.rule) = if is_number rule.part then (not (List.mem rule.part seen)) && is_in i rule.low && is_length (i :: seen) rule.part else List.mem i rule.needs in
+    List.exists by rules
+  in
+  let needs i = match List.find_opt (fun (rule : Rules.rule) -> rule.part = i) rules with Some rule when measured <> Some i -> List.filter (( <> ) i) rule.needs | _ -> [] in
+  let order = in_order ~needs ~half:needs [] (List.mapi (fun i _ -> i) types) in
+  let is_known i e = not (List.exists (fun later -> is_in later e) (List.drop (Option.get (List.find_index (( = ) i) order)) order)) in
   let one i part =
-    let is_number = look part = i64 in
     (* ⟨n: I64, kids: Array Tree [n]⟩ *)
     let counts_trees = List.exists (fun (rule : Rules.rule) -> List.mem i rule.needs && grows program (List.nth types rule.part)) rules in
     let number shortest drawn = if counts_trees then at_an_end program ty shortest drawn else drawn in
+    let most = if is_length [] i then Some (int 10) else None in
     match List.find_opt (fun (rule : Rules.rule) -> rule.part = i) rules with
-    | _ when measured = Some i -> if is_number then n else of_length program size part n
-    | Some { low; high; _ } when is_number -> number low (number_between ~is_length:false low high)
-    | Some { low; high; _ } -> of_length program size part (at_an_end program part low (number_between ~is_length:true low high))
+    | _ when measured = Some i -> if is_number i then n else of_length program size part n
+    | Some { low; high; _ } when is_number i -> number low (number_from ?most ~is_known:(is_known i) low high)
+    | Some { low; high; _ } -> of_length program size part (at_an_end program part low (length_between low high))
     | None -> if is_needed i then number (int 0) (below (int 10)) else draw program size part
   in
-  (* What others are measured with comes first. In a circle, a: I64[b..] and b: I64[a..], somebody has to begin. *)
-  let rec in_order made = function
-    | [] -> List.rev made
-    | left ->
-        let is_ready i = match List.find_opt (fun (rule : Rules.rule) -> rule.part = i) rules with Some rule -> List.for_all (fun j -> List.mem j made) rule.needs | None -> true in
-        let next = match measured with Some i when made = [] -> i | _ -> ( match List.find_opt is_ready left with Some i -> i | None -> List.hd left) in
-        in_order (next :: made) (List.filter (( <> ) next) left)
-  in
-  let order = in_order [] (List.mapi (fun i _ -> i) types) in
-  let is_late i needed = Option.get (List.find_index (( = ) needed) order) > Option.get (List.find_index (( = ) i) order) in
   let values = List.mapi (fun i ty -> local (own i) ty) types in
   let made = make ty (match look ty with Con (key, _) when (match (Hashtbl.find program.types key).shape with Record _ -> true | _ -> false) -> Product values | _ -> Case (tag, values)) in
   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest again) rules made in
-  let value i =
-    let part = List.nth types i in
-    match List.find_opt (fun (rule : Rules.rule) -> rule.part = i) rules with
-    | Some rule when measured <> Some i && List.exists (is_late i) rule.needs -> if look part = i64 then below (int 10) else draw program size part
-    | _ -> one i part
-  in
-  List.fold_right (fun i body -> bind (own i) (value i) body) order checked
+  List.fold_right (fun i body -> bind (own i) (one i (List.nth types i)) body) order checked
 
 let no_value ty = call ".stop" [ ty ] [ text (Printf.sprintf "no random value of %s keeps the lengths and limits in this type" (Types.show ty)) ] ty
 
 (* A record. *)
 let draw_length program ty =
   let left = local "left" i64 and n = local "n" i64 in
-  let another = call "I64.modulo" [] [ plus n (int 1); int 40 ] i64 in
+  (* Of a length that somebody wants, `of_length` gives 20 tries more. *)
+  let another = if_ (is_less (int 40) left) n (call "I64.modulo" [] [ plus n (int 1); int 40 ] i64) in
   let again = if_ (is_less (int 0) left) (call ".randomOfLength" [ ty ] [ local "size" i64; another; make i64 (Arithmetic (Sub, left, int 1)) ] ty) (no_value ty) in
   match look ty with
   | Con (name, arguments) -> (
@@ -257,6 +282,103 @@ let draw_body program ty =
       | Cases held, Cases all -> cases all held
       | _ -> failwith ("no random values for " ^ name))
   | Fun _ | Var _ | Unknown _ -> failwith "no random values for this type"
+
+(* ---- behind the for of a property ---- *)
+
+let free = { between = None; parts = [] }
+
+(* How long an array is of which nobody says it. *)
+let any_length () = below (plus (below (int 16)) (int 1))
+
+(* A value of this type with lengths and limits in it: days: Array Day. *)
+let rec keeping program size (bounds : bounds) ty =
+  let ty = closed ty in
+  let part i = Option.value ~default:free (List.assoc_opt i bounds.parts) in
+  let one i ty = keeping program size (part i) ty in
+  let array_of draw_item item = of_length program size (array item) (any_length ()) ~draw_item in
+  match (ty, bounds.between) with
+  | _, None when bounds.parts = [] -> draw program size ty
+  | Con ("I64", _), Some (low, high) -> number_between low high
+  | Con ("Array", [ item ]), between -> (
+      let draw_item size = keeping program size (part 0) item in
+      match between with Some (low, high) -> of_length program size ty (length_between low high) ~draw_item | None -> array_of draw_item item)
+  | Tuple parts, _ -> make ty (Product (List.mapi one parts))
+  | Con ("Option", [ item ]), _ -> choose (below (int 2)) [ (number 0, make ty (Case (0, []))); (any i64, make ty (Case (1, [ one 0 item ]))) ] ty
+  | Con ("Result", [ good; bad ]), _ -> choose (below (int 2)) [ (number 0, make ty (Case (0, [ one 0 good ]))); (any i64, make ty (Case (1, [ one 1 bad ]))) ] ty
+  | Con ("Set", [ item ]), _ -> call "Set.from" [ item ] [ array_of (fun size -> keeping program size (part 0) item) item ] ty
+  | Con ("Dict", [ key; value ]), _ -> call "Dict.from" [ key; value ] [ array_of (fun size -> keeping program size { free with parts = bounds.parts } (Tuple [ key; value ])) (Tuple [ key; value ]) ] ty
+  | _, Some (low, high) -> of_length program size ty (length_between low high)
+  | _, None -> draw program size ty
+
+(* How many draws may not fit. *)
+let most_draws = 1000
+
+(* All values of a property, as a tuple or as the only one. The longer nothing fits, the further from 0 they may be: `more`, from 0 to 19. *)
+let together program size draws { bounds; conditions } =
+  let size' = local "size" i64 and more = local "more" i64 in
+  let wide = make i64 (Arithmetic (Mul, plus more (int 1), int 1000)) and ten = plus (int 10) more in
+  let all = List.combine draws bounds and names = List.map fst draws in
+  let type_of own = List.assoc own draws and bounds_of own = snd (List.find (fun ((other, _), _) -> other = own) all) in
+  let rec ends (b : bounds) = Option.fold ~none:[] ~some:(fun (low, high) -> low :: Option.to_list high) b.between @ List.concat_map (fun (_, b) -> ends b) b.parts in
+  let rec lengths (b : bounds) ty =
+    let parts = match look ty with Con (_, parts) | Tuple parts -> parts | _ -> [] in
+    (if look ty = i64 then [] else ends { b with parts = [] }) @ List.concat_map (fun (i, b) -> lengths b (List.nth parts i)) b.parts
+  in
+  let is_in own e = places_of own e <> [] in
+  let is_number own = look (type_of own) = i64 and is_array own = Rules.is_counted program.types (type_of own) in
+  let is_needed own = List.exists (fun b -> List.exists (is_in own) (ends b)) bounds in
+  (* Is something as long as this number says, or as another one that is no less? *)
+  let rec is_length seen own =
+    let is_above other = (not (List.mem other seen)) && is_number other && match (bounds_of other).between with Some (low, _) -> is_in own low | None -> false in
+    List.exists (fun ((_, ty), b) -> List.exists (is_in own) (lengths b ty)) all || List.exists (fun other -> is_above other && is_length (own :: seen) other) names
+  in
+  let needs_of own b = List.filter (fun other -> other <> own && List.exists (is_in other) (ends b)) names in
+  let needs own = needs_of own (bounds_of own) in
+  let half own = if is_array own then needs_of own { (bounds_of own) with parts = [] } else needs own in
+  let order = in_order ~needs ~half [] names in
+  let is_known own e = not (List.exists (fun later -> is_in later e) (List.drop (Option.get (List.find_index (( = ) own) order)) order)) in
+  (* next: Array (Index [n]) [n], or an array whose items need one that stands behind it. At first it is only as long as it will be; the items come when all lengths are there. *)
+  let is_twice own = is_array own && not (List.for_all (is_known own) (ends { (bounds_of own) with between = None })) in
+  let first own =
+    let ty = type_of own and b = bounds_of own in
+    match b.between with
+    | between when is_number own && (between <> None || is_needed own) -> (
+        let most = if is_length [] own then Some ten else None in
+        match between with
+        | Some (low, high) -> number_from ?most ~wide ~is_known:(is_known own) low high
+        | None -> ( match most with Some most -> below most | None -> number_between (minus (int 0) wide) (Some wide)))
+    | between when is_array own && (is_needed own || is_twice own) ->
+        (* Three levels of [n] have n × n × n items. *)
+        let count = match between with None when is_twice own -> below ten | None -> plus (any_length ()) (below (plus more (int 1))) | Some (low, high) -> number_between ~most:ten low high in
+        let draw_item = match look ty with
+          | Con ("Array", [ item ]) ->
+              let short = match look item with Con ("Array", [ inner ]) -> list inner [] | _ -> draw program (int 0) item in
+              Some (fun size -> if is_twice own then short else keeping program size (Option.value ~default:free (List.assoc_opt 0 b.parts)) item)
+          | _ -> None
+        in
+        of_length ?draw_item program size' ty count
+    | _ -> keeping program size' b ty
+  in
+  let second own =
+    let length = Rules.measure program.types (local own (type_of own)) in
+    keeping program size' { (bounds_of own) with between = Some (length, Some length) } (type_of own)
+  in
+  let values = List.map (fun (own, ty) -> local own ty) draws and pattern = List.map (fun (own, ty) -> name own ty) draws in
+  let whole, pattern =
+    match (values, pattern) with
+    | [ value ], [ pattern ] -> (value, pattern)
+    | _ -> let ty = Tuple (List.map snd draws) in (make ty (Product values), { p = PProduct pattern; pty = ty })
+  in
+  let drawn = List.fold_right (fun (own, value) body -> bind own value body) (List.map (fun own -> (own, first own)) order @ List.filter_map (fun own -> if is_twice own then Some (own, second own) else None) order) whole in
+  let fits = List.fold_right (fun (c : condition) rest -> if_ c.test rest (truth false)) conditions (truth true) in
+  let of_all body = make (Fun ([ whole.ty ], body.ty)) (Lambda ([ (pattern, whole.ty) ], body)) in
+  let why (c : condition) =
+    let what = match c.limit with Some limit -> Printf.sprintf "%s is not %s" limit.name limit.wants | None -> c.words ^ " is not so" in
+    text (Printf.sprintf "%s%d random draws, and none keeps all lengths and limits behind this for. In the last one %s" (Syntax.place ~main:program.file c.test.pos) most_draws what)
+  in
+  let why = List.fold_right (fun (c : condition) rest -> if_ c.test rest (why c)) conditions (text "") in
+  let draw = make (Fun ([ i64 ], whole.ty)) (Lambda ([ (name "more" i64, i64) ], drawn)) in
+  bind "size" size (call ".randomThat" [ whole.ty ] [ draw; of_all fits; of_all why; int 0; int most_draws ] whole.ty)
 
 (* The simplest value of a type, and for a type with cases the number of that case. None: only a function of its file makes one. *)
 let rec simplest program ty =

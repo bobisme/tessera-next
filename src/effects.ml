@@ -61,7 +61,7 @@ type summary = {
   functions : one list;
   constants : (string * mentions) list;
   tests : mentions list;
-  ruled : string list; (* functions and constants in which a value of a type with lengths or limits is made: for Proven. "" is a test *)
+  ruled : string list; (* functions and constants in which a value of a type with lengths or limits is made, or bound with some: for Proven. "" is a test *)
 }
 
 and one = {
@@ -96,7 +96,7 @@ let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(tab
     { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f); given } :: found
   in
   let has_rules = Hashtbl.fold (fun _ (d : declared) found -> found || d.sizes <> []) table false in
-  let rec makes (e : T.expr) = (match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | _ -> false) || List.exists makes (T.children e) in
+  let rec makes (e : T.expr) = (match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | Keeps _ -> true | _ -> false) || List.exists makes (T.children e) in
   let ruled () =
     let of_function id (f : T.func) found = if List.exists makes (T.conditions f @ Option.to_list (T.the_body f)) then id :: found else found in
     let of_constant (name, value) = if makes value then Some name else None in
@@ -113,7 +113,7 @@ let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(tab
     functions = Hashtbl.fold one functions [];
     constants = List.map (fun (name, value) -> (name, mentions value)) constants;
     tests = List.filter (fun one -> one <> []) (List.concat_map test tests);
-    ruled = (if has_rules then ruled () else []);
+    ruled = (if has_rules || !T.some_kept then ruled () else []);
   }
 
 (* What a function does with the functions that it gets, by themselves or in a record: does it call one, or hand it to others? Nobody knows what such a function does, since its type
@@ -156,6 +156,7 @@ and given ~library ~holds (f : T.func) =
           if least (List.map (whose inside) (body :: left body)) = Through then Through else Ours
       | Itself (name, inner) -> whose ((name, Through) :: ours) inner
       | Let (p, value, rest) -> whose (with_value ours p value) rest
+      | Keeps { value; _ } -> whose ours value
       | Match (value, arms) -> least (List.map (fun (arm : T.arm) -> whose (with_value ours arm.pattern value) arm.body) arms)
       | _ -> least (List.map (whose ours) (T.children e))
   and with_value ours pattern value = match whose ours value with Foreign -> ours | found -> List.map (fun (name, _) -> (name, found)) (T.bound pattern) @ ours in

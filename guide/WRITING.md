@@ -9,12 +9,11 @@
 
 | on this page | until then |
 |---|---|
-| limits in a property: `for n: I64, d: I64[1..=9]` | `for n: I64, k: I64`, then `d ← modulo(k, 9) + 1` |
-| lengths and limits at a constant or a binding, `weekend: Array Day ← [6, 7]`, or at a local function, `small(k: I64) → Day` | a function of the file: `weekend() → Array Day ← [6, 7]`; or leave them out, if nothing asks for them |
+| lengths and limits at a local function, `small(k: I64) → Day` | a function of the file; or leave them out, if nothing asks for them |
 | in the type of a function: `f: Day → String` | `f: I64 → String`, and hand over a lambda that compares: `apply(n ↦ if 1 ≤ n ≤ 7 then name(n) else "none", 3)` |
 | inside of the type of a field or a part of a case: `days: Array Day` | `days: Array I64` |
 | what a field or a case says of its value, where a parameter, a binding or a lambda takes it apart: `number(Cents(n): Cents) → I64[0..]` | a function of the file with a `match`, and call it: `number(c: Cents) → I64[0..] ← match c` |
-| limits of the items in a lambda, or in a function handed on by its name, if the array is the result of a function, `map(weekend(), d ↦ name(d))`, or the second one of `zipWith(labels, counts, (label, count) ↦ bar(count))` | `map(weekend(), d ↦ if Day.from(d) is Some(day) then name(day) else "none")`; `map(zip(labels, counts), ((_, count)) ↦ bar(count))` |
+| limits of the items of the second array of `zipWith(labels, counts, (label, count) ↦ bar(count))`, in a lambda or a function handed on by its name | `map(zip(labels, counts), ((_, count)) ↦ bar(count))` |
 | two lengths: `Array F64 [m, n]`, `Array F64 [rows, columns]`, `[_, _]`, `type Image a [h, w]`; and that rows are equally long, behind `transpose`, `@`, `toGrid`, `reshape` and `size(a) = size(b)` | `Array (Array F64)`, and compare: `length(a[0]) = length(b[0])`, `all(grid, row ↦ length(row) = n)` |
 | `±` | `abs(mean - 2.5) < 0.01` |
 | `assert m > n` in the middle of a function, `assert(isSorted)` in a pipeline; as a line of a test the first one works | `guard m > n else impossible("why this cannot be")` |
@@ -131,7 +130,8 @@ shorten: the same for 684 inputs; no input reaches p.tes:14
 The same for all inputs that were tried is no proof, least of all for a line that none reaches; `not compared` says nothing at all. Functions with effects are not compared, so
 keep calculations in functions of their own. If a difference is wanted, write a test for it.
 
-A property may draw several values: `for n: I64, d: I64[1..=9]`. A type that contains itself works too, `for e: Expr`.
+A property may draw several values: `for n: I64, d: I64[1..=9]`. They keep what their types say, also of each other: `for a: Array F64 [n], b: Array F64 [n]` are always
+equally long. A type that contains itself works too, `for e: Expr`.
 Values that fail or stop are made smaller before they are shown, as in `with e = Expr.Mul(Expr.Num(1), Expr.Num(0))`: what still stands there is needed for the failure. In a test nothing can return an `Err`, so write `must(...)`, not `?`.
 
 For the lines `owl forest 2`, `heron marsh 4`, `heron lake 11` and `owl desert 1` it returns
@@ -239,11 +239,13 @@ not get in the way of the function `count(...)` or `lines(...)`.
   program runs. What the call itself shows to be wrong is refused in all three cases: `[1, 2][5]`.
   Equal lengths do not say that the items belong together: two columns that were sorted one by one are equally long.
 - `Day.from(n)` makes an `Option Day` of a number, for each `type Day ← I64[1..=7]`: `if Day.from(n) is Some(day) then`, `filterMap(numbers, Day.from)`, `okOr(Day.from(n), "no day")?`.
-- Lengths and limits may also stand inside of `Array`, `Option`, `Result`, `Dict`, `Set` and a tuple, at a parameter or a result: `week(days: Array Day)`,
+- Lengths and limits may also stand inside of `Array`, `Option`, `Result`, `Dict`, `Set` and a tuple: `week(days: Array Day)`,
   `at((day, minute): (Day, I64))`, `→ Option (Index [n])`, `Dict Day (Array Sale [1..])`. What is in there has them: `days[0]`, the `d` in `map(days, d ↦ name(d))` and in `Some(d)`. Whoever makes one needs
   them for each item: `filter(xs, x ↦ 1 ≤ x ≤ 7)`, `map(xs, x ↦ modulo(x, 7) + 1)`, `if 1 ≤ x ≤ 7 then Some(x) else None`, or `xs` itself behind `if all(xs, x ↦ 1 ≤ x ≤ 7) then`.
   A loop keeps them if its start has them and each step does: `fold(xs, [], (ds, d) ↦ [..ds, d])`. But inside of the step nothing is known of `ds` yet, so a function that wants an
   `Array Day` does not take it.
+- A constant or a binding may have them: `weekend: Array Day ← [6, 7]`, `row: Array F64 [n] ← column(i)`. The value has to be proven there, and below that line
+  it is known. In the brackets stand numbers, and names that have a value above.
 - Fields and the parts of a case may have lengths and limits too: `type Person ← ⟨name: String, age: I64[0..=150]⟩`,
   `type Sale ← Sold(I64[1..]) | Returned`. A field that is an `I64` may stand in the others: `type Span ← ⟨low: I64, high: I64[low..]⟩`.
   Every value of the type keeps them. So where one is made, or copied as in `⟨..p, age⟩`, it has to be proven; where one is read, it is known.

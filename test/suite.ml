@@ -390,9 +390,45 @@ property "an array beside a table"
     assert length(more) ≠ length(t.ages) ∨ length(more) < 2
 
 type Counted ← ⟨n: I64[0..], kids: Array Counted [n]⟩
+type Large ← ⟨n: I64[0..=1000000], m: I64[n..], xs: Array Bool [m]⟩
 property "a tree that counts"
   for c: Counted
-    assert c.n < 13
+    assert c.n < 8
+
+property "a limit behind for"
+  for days: Array I64[3..=7], k: I64[100..=200], o: Option (I64[3..=7])
+    assert length(days) < 3 ∨ k < 120 ∨ isNone(o)
+property "lengths that belong together"
+  for a: Array I64 [n], b: Array I64 [n], c: Array I64 [2 × n], i: Index [n]
+    assert length(a) < 3 ∨ i = 0 ∨ length(b) + length(c) < 7
+property "rows that are equally long"
+  for m: I64[1..=9], n: I64[m..], rows: Array (Array Bool [m]) [2 × m]
+    assert m < 2 ∨ n < 9 ∨ isEmpty(rows)
+property "no such value"
+  for xs: Array I64 [0], i: I64[5..=4]
+    assert length(xs) = i
+property "all kinds"
+  for a: I64[0..], o: Option (I64[3..=7]), r: Result (I64[1..=3]) (I64[4..=6]), s: Set (I64[a + 5..=a + 6]), d: Dict (I64[a..=a + 1]) (I64[100..=101]), t: (I64[a + 7..=a + 8], Bool)
+    assert a < 3 ∨ o ≠ None ∨ r is Err(_) ∨ isEmpty(s) ∨ isEmpty(d) ∨ t.0 < 2
+property "values that seldom fit"
+  for n: I64, xs: Array Bool [n - 10], ys: Array Bool [m], k: I64[15..=m], budget: I64, price: I64[1001..=budget]
+    assert isEmpty(xs) ∨ isEmpty(ys)
+property "a length that could be large"
+  for n: I64[0..=1000000], m: I64[n..=1000000], xs: Array Bool [m], r: Large
+    assert m < 2 ∨ r.m < 2 ∨ r.m > 99
+property "a length with limits of its own"
+  for n: I64[1..=365], days: Array Bool [n], k: I64[12..=n], budget: I64[0..], price: I64[1001..=budget]
+    assert n < 12
+property "two items stay two"
+  for a: I64[0..], b: Set (I64[a..=a + 5])
+    assert a < 3 ∨ length(b) < 2
+property "three levels"
+  for c: Array (Array (Array Bool [n]) [n]) [n]
+    assert length(c) < 2
+type Long ← ⟨n: I64[20..], xs: Array Bool [n]⟩
+property "a long one"
+  for w: Long
+    assert w.n < 22
 |},
     {|FAILED "a stop"
   stopped: line 6: index 2 is out of bounds, the length is 2
@@ -421,9 +457,66 @@ FAILED "an array beside a table"
   with t = ⟨names: ["", ""], ages: [0, 0]⟩
   with more = [0, 0]
 FAILED "a tree that counts"
-  line 49: this does not hold
-  with c = ⟨n: 13, kids: [⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩]⟩
-8 tests run, 8 failed
+  line 50: this does not hold
+  with c = ⟨n: 8, kids: [⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩]⟩
+FAILED "a limit behind for"
+  line 54: this does not hold
+  with days = [3, 3, 3]
+  with k = 120
+  with o = Some(3)
+FAILED "lengths that belong together"
+  line 57: this does not hold
+  with a = [0, 0, 0]
+  with b = [0, 0, 0]
+  with c = [0, 0, 0, 0, 0, 0]
+  with i = 1
+FAILED "rows that are equally long"
+  line 60: this does not hold
+  with m = 2
+  with n = 9
+  with rows = [[false, false], [false, false], [false, false], [false, false]]
+FAILED "no such value"
+  stopped: line 62: 1000 random draws, and none keeps all lengths and limits behind this for. In the last one i is not I64[5..=4]
+FAILED "all kinds"
+  line 66: this does not hold
+  with a = 3
+  with o = None
+  with r = Ok(1)
+  with s = Set.from([8])
+  with d = Dict.from([(3, 100)])
+  with t = (10, false)
+FAILED "values that seldom fit"
+  line 69: this does not hold
+  with n = 11
+  with xs = [false]
+  with ys = [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
+  with k = 15
+  with budget = 1001
+  with price = 1001
+FAILED "a length that could be large"
+  line 72: this does not hold
+  with n = 0
+  with m = 2
+  with xs = [false, false]
+  with r = ⟨n: 0, m: 2, xs: [false, false]⟩
+FAILED "a length with limits of its own"
+  line 75: this does not hold
+  with n = 12
+  with days = [false, false, false, false, false, false, false, false, false, false, false, false]
+  with k = 12
+  with budget = 1001
+  with price = 1001
+FAILED "two items stay two"
+  line 78: this does not hold
+  with a = 3
+  with b = Set.from([3, 4])
+FAILED "three levels"
+  line 81: this does not hold
+  with c = [[[false, false], [false, false]], [[false, false], [false, false]]]
+FAILED "a long one"
+  line 85: this does not hold
+  with w = ⟨n: 22, xs: [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]⟩
+19 tests run, 19 failed
 |} )
 
 let small_ones () =
@@ -916,9 +1009,9 @@ let hinted () =
   apart (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
       (* From 95 on: together with refused/ these 5 find each planted mistake that 8 of them found, and the values of the first are few: from 90 on it is 0.4 G more. *)
-      let said, proven, stops, of_types, wrong = Proven_random.run ~watched:1 95 5 in
+      let said, proven, stops, (of_types, bound), wrong = Proven_random.run ~watched:1 95 5 in
       (* If the evaluator did not look at lengths and limits any more, no wrong proof of one would be found. *)
-      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %d" (proven > 100) (stops > 20) (of_types > 20) wrong) ~wanted:"true true true 0";
+      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %b %d" (proven > 100) (stops > 20) (of_types > 20) (bound > 5) wrong) ~wanted:"true true true true 0";
       (* `./check proven` compares the values of these too, but that costs 0.3 G for one. *)
       let said, proven, stops, _, wrong = Proven_random.run ~watched:0 ~items:Random_items.program 1 3 in
       check ("random programs with limits inside of types: " ^ said) ~got:(Printf.sprintf "%b %b %d" (proven > 0) (stops > 20) wrong) ~wanted:"true true 0";

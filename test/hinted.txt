@@ -618,6 +618,10 @@ h(state: State) → I64 ←
 i(state: State) → I64 ←
   (token, _) ← if state.at = 0 then ("", state) else ("a", next(state).1)
   length(token) + parse(state)
+j(state: State) → I64 ←
+  (token, _): (String, State) ← next(state)
+  (n, _): (I64[0..], State) ← (length(token), next(state).1)
+  parse(state) + n
 -- 8:3: next drops State, but 9:9 is state
 -- 11:3: next drops State, but 12:9 is state
 -- 14:3: moved drops State, but 14:17 is state
@@ -627,6 +631,7 @@ i(state: State) → I64 ←
 -- 27:3: next drops State, but 28:12 is run.state
 -- 30:22: maybe drops State, but 31:25 is state
 -- 33:3: next drops State, but 34:25 is state
+-- 36:3: next drops State, but 37:52 is state
 
 == the old state is meant, or it is no state
 type State ← ⟨text: String, at: I64⟩

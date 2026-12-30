@@ -616,7 +616,7 @@ let as_test program ~texts (f : func) =
     (List.map (fun (own, ty) -> (own, own, ty)) draws, Bind ({ p = PAny; pty = call.ty }, call))
   in
   let all = List.mapi one (f :: functions) in
-  Property { name = f.id; draws = List.concat_map fst all; body = List.map snd all @ constants }
+  Property { name = f.id; draws = List.concat_map fst all; fitting = None; body = List.map snd all @ constants }
 
 let version = "2"
 

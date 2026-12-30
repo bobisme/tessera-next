@@ -11,9 +11,14 @@ open Derived
 module T = Typed
 
 (* What a signature says about sizes. `lengths`: the names such as n that an array brings, each with the length of that array. *)
-type t = { requires : T.condition list; ensures : T.promise list; lengths : (string * (string * T.expr)) list }
+type t = {
+  requires : T.condition list;
+  ensures : T.promise list;
+  lengths : (string * (string * T.expr)) list;
+  bounds : T.bounds list Lazy.t; (* of each parameter: for the values that a property draws *)
+}
 
-let nothing = { requires = []; ensures = []; lengths = [] }
+let nothing = { requires = []; ensures = []; lengths = []; bounds = lazy [] }
 
 (* `params`: each pattern with its type, and the lengths and limits in the type. *)
 let of_signature env ~own params ((_, in_result) as result : ty * limits) =
@@ -49,6 +54,7 @@ let of_signature env ~own params ((_, in_result) as result : ty * limits) =
       in
       List.rev (List.fold_left (one ~alone:false) (List.fold_left (one ~alone:true) [] named) named)
     in
+    let is_itself own name (n, _, at) = if List.assoc_opt n numbers = Some own then error at "%s is the number itself; its limits can only be numbers and other names" name in
     let one_of ~in_result (n, at) =
       match (List.assoc_opt n numbers, List.assoc_opt n lengths) with
       | Some own, _ -> value own i64 at
@@ -59,21 +65,25 @@ let of_signature env ~own params ((_, in_result) as result : ty * limits) =
           else error at "nothing says what %s is: some parameter has to be an Array with the length [%s] alone or [%s + 1], or %s: I64" n n n n
     in
     let conditions ~in_result name (value : T.expr) limits =
+      (match (value.e, limits.own) with
+      | T.Local own, Some { size = Exactly a | Between (a, None); _ } when look value.ty = i64 -> List.iter (is_itself own name) a.names
+      | T.Local own, Some { size = Between (a, Some b); _ } when look value.ty = i64 -> List.iter (is_itself own name) (a.names @ b.names)
+      | _ -> ());
       let words wants = if in_result then Printf.sprintf "%s gives back %s" own wants else Printf.sprintf "%s wants %s: %s" own name wants in
       Rules.conditions table ~value:(one_of ~in_result) ~words ~name ~fresh:rename value limits
     in
+    (* Where n comes from there is nothing to compare; but n is no less than 0. *)
+    let without_n ty = function
+      | Some ({ size = Exactly { names = [ (n, 1L, at) ]; plus }; _ } as sized) when List.exists (fun (m, (_, number)) -> m = n && (number () : T.expr).pos = at && is_counted ty) lengths ->
+          if plus <= 0L then None else Some { sized with size = Between ({ names = []; plus }, None) }
+      | sized -> sized
+    in
     let rec parameter ((pattern : T.pattern), ty, limits) =
-      (* Where n comes from there is nothing to compare; but n is no less than 0. *)
-      let without_n own = function
-        | Some ({ size = Exactly { names = [ (n, 1L, at) ]; plus }; _ } as sized) when List.exists (fun (m, (_, number)) -> m = n && (number () : T.expr).pos = at && is_counted ty && own <> "") lengths ->
-            if plus <= 0L then None else Some { sized with size = Between ({ names = []; plus }, None) }
-        | sized -> sized
-      in
       match pattern.p with
       | _ when says_nothing limits -> []
       | T.PName own ->
           let at = (List.hd (all_sized limits)).sat in
-          conditions ~in_result:false (written own) (value own ty at) { limits with own = without_n own limits.own }
+          conditions ~in_result:false (written own) (value own ty at) { limits with own = without_n ty limits.own }
       (* (day, minute): (Day, I64) is about day. *)
       | T.PProduct parts when limits.own = None ->
           let types = match look ty with Tuple types -> types | _ -> invalid_arg "Sizes: a tuple in front of a type that is none" in
@@ -110,7 +120,26 @@ let of_signature env ~own params ((_, in_result) as result : ty * limits) =
         let promise holds = { T.fits = [ name own ty ]; unless = []; holds; line = None } in
         List.map promise (conditions ~in_result:true "the result" (value own ty (List.hd (all_sized in_result)).sat) in_result)
     in
-    { requires; ensures; lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
+    let bounds = lazy (List.map (fun (_, ty, limits) -> Rules.bounds ~value:(one_of ~in_result:false) { limits with own = without_n ty limits.own }) params) in
+    { requires; ensures; bounds; lengths = List.map (fun (n, (own, number)) -> (n, (own, number ()))) lengths }
+
+(* days: Array Day ← value, in a body or as a constant: what the type says of the value has to be proven here, and is known from here on. The names in the brackets are
+   numbers that have a value here. *)
+let at_binding env ~name ty limits (value : T.expr) =
+  if says_nothing limits then value
+  else
+    let number (n, at) =
+      match Names.find_opt n env.locals with
+      | Some (own, ty) when unify ty i64 -> { T.e = T.Local own; ty = i64; pos = at }
+      | Some _ -> error at "%s is no I64, so it cannot stand in a length or a limit" n
+      | None when Hashtbl.mem env.world.program.constants n || Hashtbl.mem env.world.imports ("value " ^ n) -> error at "%s is a constant. In the brackets of a type stand numbers, and names of the function around it" n
+      | None -> error at "nothing says what %s is here; it has to be an I64 that has a value above this line. A length that nobody knows is written [_]" n
+    in
+    let own = made "value" in
+    let words wants = Printf.sprintf "%s has to be %s" name wants in
+    let limits = Rules.conditions env.world.table ~value:number ~words ~name ~fresh:rename { T.e = T.Local own; ty; pos = (List.hd (all_sized limits)).sat } limits in
+    T.some_kept := true;
+    { value with e = T.Keeps { value; own; limits } }
 
 (* The names of lengths, as values for the body and for the other conditions. *)
 let bind_lengths env sizes = if sizes.lengths = [] then env else Scope.bind env (List.map (fun (n, (own, _)) -> (n, (own, i64))) sizes.lengths)

@@ -305,4 +305,4 @@ f(p: Person [3]) → I64 ← p.age
 type Day ← I64[1..=7]
 type Week ← ⟨days: Array Day⟩
 type Maybe ← ⟨day: Option Day⟩
--- 2:26: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case; inside of the type of a field or a part of a case it is not built yet
+-- 2:26: Day has limits: [1..=7] is not built yet inside of the type of a field or a part of a case. It can stand at a parameter, a result, a binding, a constant and behind for, and at a field or a part of a case itself

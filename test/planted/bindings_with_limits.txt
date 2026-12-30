@@ -1,0 +1,170 @@
+== nobody asks at a binding
+src/proven.ml
+-- if is_wanted condition then ask env facts condition goal ~at:value.from.pos ~callee:f.id ~value:(limited inner condition) ~by_name:false ~is_place:false;
+++ if is_wanted condition && f.id = "" then ask env facts condition goal ~at:value.from.pos ~callee:f.id ~value:(limited inner condition) ~by_name:false ~is_place:false;
+
+== below a binding nobody knows what its type says
+src/proven.ml
+--             assume facts goal
+--           in
+--           (settled (fun () -> Lazy.force found), List.fold_left one behind limits)
+++             ignore (assume facts goal); facts
+++           in
+++           (settled (fun () -> Lazy.force found), List.fold_left one behind limits)
+
+== a constant is only known by its value
+src/proven.ml
+--           List.map (fun (c : condition) -> value_of t (Names.singleton own term) (expression ~asks:(fun _ -> false) c.test)) limits
+--       | _ -> [])
+++           ignore (List.map (fun (c : condition) -> value_of t (Names.singleton own term) (expression ~asks:(fun _ -> false) c.test)) limits); []
+++       | _ -> [])
+
+== the items of a result have no limits in a lambda
+src/proven.ml
+-- let facts = try learn ~depth:0 t facts xs with Too_much_work -> facts in any_item
+++ any_item
+
+== what stands behind for is not known in the property
+src/proven.ml
+-- ~some:(fun fitting -> fitting.conditions) fitting in
+++ ~some:(fun fitting -> List.drop 1 fitting.conditions) fitting in
+
+== no file is looked at for its bindings
+src/effects.ml
+-- | Keeps _ -> true | _ -> false) || List.exists makes
+++ | Keeps _ -> false | _ -> false) || List.exists makes
+
+== a constant is taken without its limits
+src/calls.ml
+-- let value = Sizes.at_binding env ~name:(plain name) ty limits value in
+++ let value = Sizes.at_binding env ~name:(plain name) ty (ignore limits; unlimited) value in
+
+== only a name can have a type with limits
+src/expressions.ml
+-- | all -> "(" ^ String.concat ", " (List.map fst all) ^ ")") ty limits value in
+++ | all -> "(" ^ String.concat ", " (List.map fst all) ^ ")") ty (match b.target.p with PName _ -> limits | _ -> unlimited) value in
+
+== random values need not fit together
+src/drawn.ml
+-- call ".randomThat" [ whole.ty ] [ draw; of_all fits;
+++ call ".randomThat" [ whole.ty ] [ draw; of_all (ignore fits; truth true);
+
+== a value that is made smaller need not fit
+src/smaller.ml
+-- if fits input then Some input else None in
+++ Some input in
+
+== lengths that belong together stay as they are
+src/smaller.ml
+-- List.fold_left (change ~was) input (each @ each) in
+++ (ignore (change ~was, each); input) in
+
+== the rows of a grid keep their length
+src/smaller.ml
+--               | Con ("Array", [ item ]), A items -> A (Array.map (part 0 item) items)
+++               | Con ("Array", [ item ]), A items when false -> A (Array.map (part 0 item) items)
+
+== a built program does more for what a binding says
+src/lower.ml
+--   let program = built_program program in
+++   let program = if Hashtbl.mem program.functions "said" then program else built_program program in
+
+== the evaluator does not look at a binding
+src/eval.ml
+-- if not (holds_now c (fun () -> test stops_as seen)) then breaks (env_of inner stops_as seen) c (place program e.pos)) tests;
+++ if false && not (holds_now c (fun () -> test stops_as seen)) then breaks (env_of inner stops_as seen) c (place program e.pos)) tests;
+
+== only the first limit of a binding is asked
+src/proven.ml
+-- List.fold_left one behind limits)
+++ List.fold_left one behind (List.take 1 limits))
+
+== limits of the keys are drawn for the values
+src/drawn.ml
+-- { free with parts = bounds.parts } (Tuple [ key; value ])
+++ { free with parts = List.map (fun (i, b) -> (1 - i, b)) bounds.parts } (Tuple [ key; value ])
+
+== what is needed is drawn last
+src/drawn.ml
+-- [ is_ready needs; is_ready half; is_in_circle ]
+++ (List.filter (fun _ -> false) [ is_ready needs; is_ready half; is_in_circle ])
+
+== ten draws have to be enough
+src/drawn.ml
+-- let most_draws = 1000
+++ let most_draws = 10
+
+== nothing gets any further from 0
+lib/prelude.tes
+-- found ← draw(quotient(20 × tried, most))
+++ found ← draw(quotient(0 × tried, most))
+
+== a number that others are as long as is drawn like any
+src/drawn.ml
+-- let most = if is_length [] own then Some ten else None in
+++ let most = if is_length [] own && false then Some ten else None in
+
+== an array that is as long as its items has them before it has a length
+src/drawn.ml
+-- if is_twice own then Some (own, second own) else None
+++ if is_twice own && false then Some (own, second own) else None
+
+== an Option behind for is never None
+src/drawn.ml
+-- | Con ("Option", [ item ]), _ -> choose (below (int 2))
+++ | Con ("Option", [ item ]), _ -> choose (plus (below (int 1)) (int 1))
+
+== a Result behind for is never an Ok
+src/drawn.ml
+-- | Con ("Result", [ good; bad ]), _ -> choose (below (int 2))
+++ | Con ("Result", [ good; bad ]), _ -> choose (plus (below (int 1)) (int 1))
+
+== what is in a tuple is not moved into its limits
+src/smaller.ml
+-- | Tuple types, P values -> P (List.mapi
+++ | Tuple types, P values when false -> P (List.mapi
+
+== what is in a Set is not moved into its limits
+src/smaller.ml
+-- | Con ("Set", [ item ]), P [ dict ] ->
+++ | Con ("Set", [ item ]), P [ dict ] when false ->
+
+== a binding with limits has no effects
+src/proven.ml
+-- | Fits (body, _) | Kept (body, _, _) -> is_quiet t env body
+++ | Fits (body, _) -> is_quiet t env body | Kept _ -> true
+
+== a tuple with limits is one result
+src/dropped.ml
+-- let value = unkept value in
+++ let value = if has_kept value then value else unkept value in
+
+== what is only measured with a circle begins it
+src/drawn.ml
+-- [ is_ready needs; is_ready half; is_in_circle ]
+++ [ is_ready needs; is_ready half; (fun x -> is_in_circle x || true) ]
+
+== a field that others are as long as is drawn like any
+src/drawn.ml
+-- let most = if is_length [] i then Some (int 10) else None in
+++ let most = if is_length [] i && false then Some (int 10) else None in
+
+== a length with limits stays near them
+src/drawn.ml
+-- and ten = plus (int 10) more in
+++ and ten = int 10 in
+
+== a circle begins anywhere
+src/drawn.ml
+-- | Some high, _ when is_known high -> minus high (up (int 0) None)
+++ | Some high, _ when is_known high && false -> minus high (up (int 0) None)
+
+== an item of an array has no tries of its own
+src/drawn.ml
+-- if_ (is_less (int 40) left) n (call
+++ if_ (is_less (int 99) left) n (call
+
+== items that move into their limits do not stay apart
+src/smaller.ml
+-- let count = if within has = has then has else within
+++ let count = if true then within has else within

@@ -477,7 +477,7 @@ and for_each env (e : expr) target list body guarded =
     if guarded then either e.pos all (unit, Fun.id) (bad, leave env unit) else hand_on env e.pos unit bad all)
 
 and binding env (b : binding) =
-  let ty = match b.annotation with Some typ -> resolve_in env typ | None -> fresh () in
+  let ty, limits = match b.annotation with Some typ -> direct_in env typ | None -> (fresh (), unlimited) in
   let value =
     match (b.target.p, b.annotation, b.value.e) with
     | PName name, Some _, Lambda (params, _) when List.for_all (fun (q : param) -> q.ptype <> None) params ->
@@ -503,6 +503,7 @@ and binding env (b : binding) =
   List.iter allowed again;
   let instead = match b.target.p with PName _ -> Some "leave it out, or write _ ← …" | _ -> None in
   let target, names = sure env ~free:(List.map fst again) ?instead ty b.target in
+  let value = Sizes.at_binding env ~name:(match names_in b.target with [] -> "this" | [ (name, _) ] -> name | all -> "(" ^ String.concat ", " (List.map fst all) ^ ")") ty limits value in
   (target, value, names, List.map (fun (name, pos) -> (name, old name, fst (List.assoc name names), pos)) again)
 
 (* The text of a value, as in f"{value}". Every type has one; only a Secret will be refused here. *)

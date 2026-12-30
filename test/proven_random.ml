@@ -206,6 +206,12 @@ let taking i =
 let taking_made () =
   sp "h2(t: T [n], a: I64%s, xs: Array I64%s) → I64 ← t.at - a + n + length(xs) + length(t.us)\n" (pick [ ""; sp "[%s]" (range [ "n" ]); "[0..<n]" ]) (pick [ ""; " [n]"; sp " [%s]" (length [ "n" ]) ])
 
+(* The numbers with a name of their own: only they can stand in the brackets of a type. *)
+let some_of scope = match List.filter (fun n -> not (Str.string_match (Str.regexp ".*[^a-z0-9]") n 0)) scope.numbers with [] -> [ "1" ] | names -> names
+
+(* Mostly one with a chance to lie in a range. *)
+let small_number scope = let n = number scope 1 in pick [ n; "1"; "2"; sp "min(max(%s, 1), 5)" n; sp "modulo(%s, 5)" n; sp "max(0, %s)" n ]
+
 (* One that gives back an array or a number with a length or limit, `r0` to `r3`, or a value of a type with some, `m0` to `m2`. It ends in several places, and each
    has to fit. *)
 let giving out ?kind i =
@@ -261,7 +267,13 @@ let giving out ?kind i =
         go { scope with numbers = v :: v :: scope.numbers }
     | 0 | 1 | 2 -> line (sp "if %s then" (test ())); inner scope; line "else"; inner scope
     | 3 | 4 | 5 -> line (sp "guard %s else %s" (test ()) (value scope)); go scope
-    | 6 -> let v = name () in line (sp "%s ← %s" v (number scope 1)); go { scope with numbers = v :: v :: scope.numbers }
+    | 6 ->
+        let v = name () in
+        (* Or with a type that says something of it: refused if it is not proven, and known behind it. *)
+        (match Random.int 5 with
+        | 0 -> line (sp "%s: I64[%s] ← %s" v (range (some_of scope)) (small_number scope)); go { scope with numbers = v :: v :: scope.numbers }
+        | 1 -> line (sp "%s: Array I64 [%s] ← %s" v (length (some_of scope)) (changed scope (pick scope.arrays))); go { scope with arrays = v :: v :: scope.arrays; numbers = sp "length(%s)" v :: scope.numbers }
+        | _ -> line (sp "%s ← %s" v (number scope 1)); go { scope with numbers = v :: v :: scope.numbers })
     | 7 ->
         let v = name () in
         line (sp "match %s" (pick scope.arrays));
@@ -456,6 +468,11 @@ let program () =
   Buffer.add_string out helpers;
   if !sized then (
     for i = 0 to 1 do Buffer.add_string out (taking i) done;
+    let low = Random.int 5 - 1 in
+    let some = List.init (Random.int 4) (fun _ -> string_of_int (low + Random.int 4)) in
+    Printf.bprintf out "low0: I64[%s] ← %d\nhigh0: I64[%d..=9] ← length(some0) + %d\n" (pick [ sp "%d.." low; sp "%d..=%d" low (low + 2); "0.." ]) low (low + Random.int 2) low;
+    Printf.bprintf out "some0: Array I64[%d..=%d] [%s] ← %s\n" low (low + 3) (pick [ "_"; string_of_int (List.length some); "1.."; "0..=3" ])
+      (pick [ sp "[%s]" (String.concat ", " some); sp "filter(0..=9, n ↦ %d ≤ n ≤ %d)" low (low + 3); sp "map([%s1], n ↦ n + %d)" (String.concat "" (List.map (fun n -> n ^ ", ") some)) (Random.int 2) ]);
     if !typed then (Buffer.add_string out (types ()); Buffer.add_string out (taking_made ()));
     (* They call each other, so all of them stop some time. *)
     let calm = !sized in
@@ -552,6 +569,15 @@ let program () =
           if Random.bool () then (line "  Err(0) →"; block scope (indent + 4) (depth - 1));
           line (sp "  Err(%s) →" bad); block (with_number bad) (indent + 4) (depth - 1);
           if not first then good ()
+      | 0 | 1 when !sized && Random.bool () ->
+          let n = name "n" in
+          if Random.bool () then (line (sp "%s: I64[%s] ← %s" n (range (some_of scope)) (small_number scope)); go (with_number n))
+          else (line (sp "%s: Array I64 [%s] ← %s" n (length (some_of scope)) (changed scope (pick scope.arrays))); go { scope with arrays = n :: n :: scope.arrays })
+      | 2 when !sized && Random.bool () ->
+          (* A constant, and the item of an array whose type says what each item is. *)
+          let n = name "n" in
+          line (sp "%s ← %s" n (pick [ "low0"; "high0"; "sum(map(some0, d ↦ h0(d, d, some0, some0)))"; sp "h1(low0, high0, some0, %s)" (changed scope "some0") ]));
+          go (with_number n)
       | 0 | 1 -> let n = name "n" in line (sp "%s ← %s" n (number scope 2)); go (with_number n)
       | 2 -> let xs = name "xs" in line (sp "%s ← %s" xs (array scope 2)); go { scope with arrays = xs :: scope.arrays }
       | 3 | 4 | 5 -> let n = name "n" in line (sp "%s ← %s" n (call scope)); go (with_number n)
@@ -663,7 +689,7 @@ let places_of sub text =
 (* Prints what is wrong, and gives how much was looked at, how much was proven, how often a length or limit was wrong in the evaluator, how often one of a field or a case, and what was wrong. `show`: also why a program is refused. *)
 let run ?(show = false) ?(watched = max_int) ?items seed rounds =
   let proven = ref 0 and all = ref 0 and refused = ref 0 and stopped = ref 0 and wrong = ref 0 in
-  let compared = ref 0 and limits = ref 0 and unproven = ref 0 and too_far = ref 0 and of_types = ref 0 in
+  let compared = ref 0 and limits = ref 0 and unproven = ref 0 and too_far = ref 0 and of_types = ref 0 and bound = ref 0 in
   if items <> None then typed := false;
   for round = seed to seed + rounds - 1 do
     Random.init round;
@@ -715,8 +741,9 @@ let run ?(show = false) ?(watched = max_int) ?items seed rounds =
                    Printf.printf "WRONG in program %d: a limit is said to be proven, but: %s\n" round line;
                    if !wrong < 3 then print_endline text))
         in
+        bound := !bound + List.length (places_of " has to be " said);
         if !typed then List.iter (fun words -> of_types := !of_types + List.length (places_of words said)) [ ": T wants "; ": P wants "; ": S.One wants "; ": S.Both wants " ];
-        if !sized || items <> None then (broken " wants " ~same_line:true; broken " gives back " ~same_line:false);
+        if !sized || items <> None then (broken " wants " ~same_line:true; broken " has to be " ~same_line:true; broken " gives back " ~same_line:false);
         List.iter
           (fun (call : Proven.call) ->
             incr all;
@@ -730,6 +757,6 @@ let run ?(show = false) ?(watched = max_int) ?items seed rounds =
                 if !wrong < 3 then print_endline text)))
           !calls
   done;
-  ( sp "%d programs (%d refused), %d conditions, %d proven, %d stops by requires; %d lengths and limits in types, %d proven, %d stops, %d of them in fields and cases; %d values compared; %d wrong" rounds !refused !all !proven !stopped !limits
-      (!limits - !unproven) !too_far !of_types !compared !wrong,
-    !proven, !too_far, !of_types, !wrong )
+  ( sp "%d programs (%d refused), %d conditions, %d proven, %d stops by requires; %d lengths and limits in types, %d proven, %d stops, %d of them in fields and cases, %d at names; %d values compared; %d wrong" rounds !refused !all !proven !stopped !limits
+      (!limits - !unproven) !too_far !of_types !bound !compared !wrong,
+    !proven, !too_far, (!of_types, !bound), !wrong )

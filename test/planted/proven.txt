@@ -258,18 +258,18 @@ src/proven.ml
 
 == the message takes the name of a parameter
 src/proven.ml
--- not (taken name || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
-++ not ((taken name && t.steps < 0) || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
+-- not (taken name || Hashtbl.mem (snd names) name || (Hashtbl.mem t.constants name && not (is_constant && name = limit.name))) in
+++ not ((taken name && t.steps < 0) || Hashtbl.mem (snd names) name || (Hashtbl.mem t.constants name && not (is_constant && name = limit.name))) in
 
 == the message takes the name of something in the function
 src/proven.ml
--- not (taken name || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
-++ not (taken name || Hashtbl.mem t.constants name) in
+-- not (taken name || Hashtbl.mem (snd names) name || (Hashtbl.mem t.constants name && not (is_constant && name = limit.name))) in
+++ not (taken name || (Hashtbl.mem t.constants name && not (is_constant && name = limit.name))) in
 
 == the message takes the name of a constant
 src/proven.ml
--- not (taken name || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
-++ not (taken name || Hashtbl.mem (snd names) name) in
+-- not (taken name || Hashtbl.mem (snd names) name || (Hashtbl.mem t.constants name && not (is_constant && name = limit.name))) in
+++ not (taken name || Hashtbl.mem (snd names) name || (is_constant && t.steps < 0)) in
 
 == a lambda that a guard leaves is followed as if it did not
 src/proven.ml

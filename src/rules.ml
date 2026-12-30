@@ -56,6 +56,14 @@ let sum ~value pos (amount : amount) =
   | Some sum when amount.plus = 0L -> sum
   | Some sum -> make (T.Arithmetic ((if amount.plus < 0L then Sub else Add), sum, number (Int64.abs amount.plus)))
 
+(* From where to where they go, for values that are drawn. *)
+let rec bounds ~value limits =
+  let between { size; sat; _ } =
+    let sum = sum ~value sat in
+    match size with Any -> None | Exactly amount -> Some (sum amount, Some (sum amount)) | Between (low, high) -> Some (sum low, Option.map sum high)
+  in
+  { T.between = Option.bind limits.own between; parts = List.map (fun (i, limits) -> (i, bounds ~value limits)) limits.inside }
+
 (* What has to be true of this value; None: nothing, as for [_]. *)
 let test table ~value:of_name (value : T.expr) { size; sat = pos; _ } =
   let measured = measure table value and sum = sum ~value:of_name pos in
@@ -241,7 +249,8 @@ let settle (table : Types.table) key (length : (string * pos) option) =
           else if first n <> None then error at "%s is the length of a field, so it stands behind the name of the type as well: type %s [%s] ← …" n (String.concat " " (plain key :: d.params)) n
           else error at "nothing says what %s is; it can be a field %s: I64, or the length of the type, as in type %s [%s] ← …" n n (String.concat " " (plain key :: d.params)) n
       in
-      List.iter (fun sized -> List.iter known (used sized)) sizes;
+      let not_itself (name, ty) (n, at) = if n = name && look ty = i64 then error at "%s is the number itself; its limits can only be numbers and other names" n in
+      List.iter2 (fun field sized -> List.iter (not_itself field) (used sized); List.iter known (used sized)) fields sizes;
       Hashtbl.replace table key { d with length = found }
   | Cases _ ->
       let only_numbers (n, at) =

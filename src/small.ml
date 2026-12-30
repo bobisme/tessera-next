@@ -43,6 +43,7 @@ and it =
   | Bind of pattern * code * code
   | Fits of code * pattern (* its names have a value where it is true *)
   | Branch of code * code * code
+  | Kept of code * string * condition list (* the value, which has this name in what is asked of it here *)
   | Each of code * (pattern * Types.ty) list * code (* a `for` with a guard in it: an `Ends` in there ends the function around it *)
   | Ends of { value : code; early : bool (* not in a last place *) }
   | Never (* no case fits *)
@@ -114,6 +115,10 @@ let rec code ~asks place (e : expr) =
   | Is (value, pattern) ->
       let value = middle value in
       last (at (Fits (value, pattern)) [ value ])
+  (* Busy also where nobody asks: what the type says is known behind it. *)
+  | Keeps { value; own; limits } ->
+      let value = middle value in
+      last (at ~busy:true (Kept (value, own, limits)) [ value ])
   (* a and b: one value also in the last place. *)
   | If (_, _, { e = Bool false; _ }) when place.is <> `Middle -> last (middle e)
   | If (test, yes, no) ->
@@ -186,5 +191,5 @@ let rec is_gone c =
   | Bind (_, value, rest) -> is_gone value || is_gone rest
   | Branch (test, yes, no) -> is_gone test || (is_gone yes && is_gone no)
   | Does (_, parts) | Unknown parts -> List.exists is_gone parts
-  | Fits (value, _) | Each (value, _, _) -> is_gone value
+  | Fits (value, _) | Each (value, _, _) | Kept (value, _, _) -> is_gone value
   | Name _ | Function _ | Itself _ -> false

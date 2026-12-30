@@ -20,6 +20,16 @@ birthday(p: Person) → Person ← ⟨..p, age: min(p.age + 1, 150)⟩
 older(t: Table [n], i: I64[0..<n]) → Table [n] ← ⟨names: t.names, ages: update(t.ages, i, a ↦ a + 1)⟩
 sold(n: I64) → Sale ← if n > 0 then Sale.Sold(n) else Sale.Returned
 
+# What a constant and a binding say.
+week: Array Day ← [1, 4, 7]
+offsets: Array (I64[0..]) ← map(filter(0..<9, n ↦ modulo(n, 2) = 1), n ↦ n + 1)
+said(xs: Array I64 [n]) → I64 ←
+  counts: Array I64 [7] ← Array.repeat(7, 0)
+  days: Array Day [n] ← map(xs, x ↦ modulo(x, 7) + 1)
+  counted: Array I64 [7] ← fold(days, counts, (all, d) ↦ update(all, d - 1, k ↦ k + 1))
+  most: I64[0..] ← fold(counted, 0, (a, b) ↦ max(a, b))
+  sum(map(days, d ↦ week[modulo(d, 3)])) + most + sum(offsets)
+
 main(input: String) → String ←
   days ← map([1, 7, 3], nextDay)
-  f"{sum(go([..0..<50], 1000))} {days} {dot(zeros(3), zeros(3))} {at(grown(days, 4), length(days))} {birthday(⟨age: 150, day: 1⟩).age} {older(⟨names: ["a"], ages: [length(input)]⟩, 0).ages} {map([0, 2], sold)}"
+  f"{sum(go([..0..<50], 1000))} {days} {dot(zeros(3), zeros(3))} {at(grown(days, 4), length(days))} {birthday(⟨age: 150, day: 1⟩).age} {older(⟨names: ["a"], ages: [length(input)]⟩, 0).ages} {map([0, 2], sold)} {said([length(input), 7, 14])}"

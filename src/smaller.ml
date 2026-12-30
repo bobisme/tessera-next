@@ -78,14 +78,14 @@ let together side types input =
 
 (* Why a value may be larger than it has to be. *)
 let too_slow = "not made smaller: one run takes too long"
-let cut_short = "not made smaller any further: the runs take too long"
+let cut_short = "not made smaller any further: the search for smaller values has an end"
 let used_up = "not made smaller: the properties above took too long"
 
 (* The lines below FAILED "…", and the steps that it took. None: the evaluator does not find what the program found. *)
 let lines ?(first_run = most_for_one) program ~round ~seed ~budget test =
   match test with
   | Row _ | Block _ -> None
-  | Property { draws; body; _ } -> (
+  | Property { draws; fitting; body; _ } -> (
       let side = Compare.side program in
       let types = List.map (fun (_, _, ty) -> Compare.closed ty) draws in
       let used = ref 0 in
@@ -94,6 +94,43 @@ let lines ?(first_run = most_for_one) program ~round ~seed ~budget test =
         Fun.protect (fun () -> Compare.within side work) ~finally:(fun () -> used := !used + most - max 0 !Compare.steps)
       in
       let property = within most_for_one (fun () -> Eval.try_property program ~draws ~body) in
+      (* These values or some close to them that keep the lengths and limits behind the `for`: with one item less in the xs of [n], those of [2 × n] have two less. *)
+      let fitted =
+        match fitting with
+        | None -> fun ~was:_ input -> Some input
+        | Some fitting ->
+            let fits, number = Eval.is_fitting program draws fitting in
+            (* `was`: the values before, which kept all of it. *)
+            let rec near ~was input (bounds : bounds) ty (value : Eval.value) : Eval.value =
+              let part i = Option.fold ~none:(fun _ value -> value) ~some:(near ~was input) (List.assoc_opt i bounds.parts) in
+              let value =
+                match bounds.between with
+                | None -> value
+                | Some (low, high) -> (
+                    let has = Fitting.number [| value |] (Rules.measure program.types (Derived.local (Rules.numbered 0) ty)) in
+                    let from = number low input in
+                    let within = Fitting.nearest.within from (Option.map (fun high -> number high input) high) in
+                    (* A set of 276 and 279 behind a = 275 has two items behind a = 3 as well: 4 and 7. *)
+                    let count = if within has = has then has else within (try Fitting.checked Add from (Fitting.checked Sub has (number low was)) with Fitting.No_number -> has) in
+                    match value with _ when count = has -> value | I _ -> I count | _ -> Fitting.resized program Fitting.nearest ty value count)
+              in
+              match (look ty, value) with
+              | Con ("Array", [ item ]), A items -> A (Array.map (part 0 item) items)
+              | Tuple types, P values -> P (List.mapi (fun i (ty, value) -> part i ty value) (List.combine types values))
+              | _ when bounds.parts = [] -> value
+              | Con ("Option", [ item ]), C (1, [ value ]) -> C (1, [ part 0 item value ])
+              | Con ("Result", ([ _; _ ] as types)), C (tag, [ value ]) -> C (tag, [ part tag (List.nth types tag) value ])
+              | Con ("Set", [ item ]), P [ dict ] -> Eval.func program "Set.from" [ item ] [ A (Array.of_list (List.map (fun (key, _) -> part 0 item key) (Eval.pairs dict))) ]
+              | Con ("Dict", [ key; value ]), dict ->
+                  Eval.func program "Dict.from" [ key; value ] [ A (Array.of_list (List.map (fun (k, v) -> Eval.P [ part 0 key k; part 1 value v ]) (Eval.pairs dict))) ]
+              | _ -> value
+            in
+            let change ~was input k = List.mapi (fun i (ty, value) -> if i = k then near ~was input (List.nth fitting.bounds i) ty value else value) (List.combine types input) in
+            let each = List.mapi (fun i _ -> i) types in
+            fun ~was input ->
+              let work () = let input = if fits input then input else List.fold_left (change ~was) input (each @ each) in if fits input then Some input else None in
+              try within least_for_one work with Fitting.No_number | Compare.Enough | Eval.Stop _ | Stack_overflow | Out_of_memory -> None
+      in
       let ask most input =
         match within most (fun () -> property input) with
         | [] -> Holds
@@ -106,7 +143,7 @@ let lines ?(first_run = most_for_one) program ~round ~seed ~budget test =
         match outcome with Fails reasons -> reasons @ shown | Stops why -> ("stopped: " ^ why) :: shown | Holds | Unknown -> shown
       in
       Eval.seed := seed;
-      match within most_for_one (fun () -> Eval.draw_values program ~round draws) with
+      match within most_for_one (fun () -> Eval.draw_values program draws fitting round) with
       | exception (Compare.Enough | Eval.Stop _ | Stack_overflow | Out_of_memory) -> None
       | first -> (
           let answer = if budget = 0 then Unknown else ask first_run first in
@@ -128,12 +165,12 @@ let lines ?(first_run = most_for_one) program ~round ~seed ~budget test =
                   else if !used >= most || Hashtbl.length tried > most_tries then (input, answer, [ cut_short ])
                   else
                     let i = (from + k) mod n in
-                    let key = Marshal.to_string all.(i) [] in
-                    if Hashtbl.mem tried key then next (k + 1)
-                    else (
-                      Hashtbl.replace tried key ();
-                      let found = ask each all.(i) in
-                      if same answer found then go all.(i) found i else next (k + 1))
+                    match fitted ~was:input all.(i) with
+                    | Some smaller when not (Hashtbl.mem tried (Marshal.to_string smaller [])) ->
+                        Hashtbl.replace tried (Marshal.to_string smaller []) ();
+                        let found = ask each smaller in
+                        if same answer found then go smaller found i else next (k + 1)
+                    | _ -> next (k + 1)
                 in
                 next 0
               and candidates input =

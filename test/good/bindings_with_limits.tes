@@ -1,0 +1,143 @@
+# Lengths and limits at a binding, at a constant and behind the `for` of a property.
+
+type Day ← I64[1..=7]
+type People [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Slot ← ⟨start: I64[0..], end: I64[start..]⟩
+
+type Tree ← Leaf | Node(Tree, Tree)
+type Low ← ⟨low: I64[20..=high], high: I64[low..]⟩
+type Narrow [n] ← ⟨xs: Array I64 [n], k: I64[2..], j: I64[k..=n]⟩
+
+weekend: Array Day ← [6, 7]
+rate: I64[0..=100] ← 5
+family: People [3] ← ⟨names: ["a", "b", "c"], ages: [1, 2, 3]⟩
+# What is worked out is known by its type.
+early: Array Day ← filter(0..<20, d ↦ 1 ≤ d < 5)
+both: (Day, Array I64 [2]) ← (3, [1, 2])
+
+depth(tree: Tree) → I64 ← match tree
+  Leaf → 1
+  Node(a, b) → 1 + max(depth(a), depth(b))
+name(d: Day) → String ← f"day {d}"
+half(n: I64[0..=100]) → I64 ← n // 2
+dot(a: Array I64 [n], b: Array I64 [n]) → I64 ← sum(a × b)
+at(xs: Array I64 [n], i: Index [n]) → I64 ← xs[i]
+rowsAt(people: People [n], places: Array (Index [n])) → Array String ← map(places, i ↦ people.names[i])
+column(i: I64, count: I64) → Array I64 ← [..Array.repeat(max(count, 0), i), 2]
+spread(xs: Array I64 [m]) → I64 ← length(xs) - m
+
+# A number, an array, the items of one, and a name for the length.
+firstDay(xs: Array I64) → I64[1..=8] ←
+  n: I64[0..] ← length(xs)
+  days: Array Day ← filter(xs, x ↦ 1 ≤ x ≤ 7)
+  same: Array Day [n] ← map(xs, x ↦ modulo(x, 7) + 1)
+  first: Day ← if days is [d, ..] then d else 1
+  first + (if n > 0 ∧ length(same) = n then 1 else 0)
+# What a comparison says of a value is known under the new name, as its type says it.
+total(i: I64, n: I64) → I64 ←
+  guard n ≥ 0 ∧ length(column(i, n)) = n + 1 else -1
+  row: Array I64 [n + 1] ← column(i, n)
+  dot(row, map(row, x ↦ x + 1)) + at(row, 0) + spread(row)
+labels(ns: Array I64) → Array String ← map(ns, n ↦
+  d: Day ← modulo(n, 7) + 1
+  name(d))
+# Two at once, and a value with an error.
+split(n: I64) → (Day, I64) ← (modulo(n, 7) + 1, n)
+sameTwice(xs: Array I64) → I64 ←
+  isLarge ← x ↦
+    n: I64[0..] ← max(x, 0)
+    n > 3
+  dot(filter(xs, isLarge), filter(xs, isLarge))
+sumOf(n: I64) → Result I64 String ←
+  (d, m): (Day, I64) ← split(n)
+  more: Day ← okOr(Day.from(n), f"no {name(d)}")?
+  Ok(d + m + more)
+counts(xs: Array I64) → Array I64 [10] ←
+  start: Array I64 [10] ← Array.repeat(10, 0)
+  fold(xs, start, (all, x) ↦ update(all, modulo(x, 10), k ↦ k + 1))
+# A binding in a loop, and one that has the name of an older one.
+grown(n: I64[0..]) → I64[0..] ←
+  n: I64[0..] ← n + 1
+  sum(map(0..<n, i ↦
+    k: Index [n] ← i
+    k))
+
+test "constants"
+  assert map(weekend, name) = ["day 6", "day 7"]
+  assert map(early, d ↦ name(d)) = ["day 1", "day 2", "day 3", "day 4"]
+  assert name(early[0]) = "day 1"
+  assert half(rate) = 2
+  assert rowsAt(family, [2, 0]) = ["c", "a"]
+  assert name(both.0) = "day 3" ∧ dot(both.1, [3, 4]) = 11
+test "bindings"
+  assert firstDay([9, 3]) = 4
+  assert firstDay([]) = 1
+  assert total(1, 1) = 9 ∧ total(1, -1) = -1
+  assert labels([7, 8]) = ["day 1", "day 2"]
+  assert sumOf(6) = Ok(19) ∧ sameTwice([4, 1, 5]) = 41
+  assert sumOf(8) = Err("no day 2")
+  assert counts([1, 1]) = [0, 2, 0, 0, 0, 0, 0, 0, 0, 0]
+  assert grown(3) = 6
+  days: Array Day ← [1, 2]
+  some: Array I64 [2] ← map(days, d ↦ d + 1)
+  assert map(days, name) = ["day 1", "day 2"]
+  assert dot(days, some) = 8
+
+property "one value"
+  for d: Day
+    assert length(name(d)) = 5
+property "two arrays, and their length"
+  for a: Array I64[-9..=9] [n], b: Array I64[0..=9] [n]
+    assert dot(a, b) = dot(b, a) ∧ n = length(a)
+property "a place"
+  for xs: Array I64 [n], i: Index [n]
+    assert at(xs, i) = xs[i] ∧ n > 0
+property "a number that is a length, below what has it"
+  for xs: Array Bool [n], n: I64
+    assert length(xs) = n
+property "one length measures the other"
+  for a: Array I64 [n + 1], b: Array I64 [2 × n], c: Array I64 [_]
+    assert length(b) = 2 × length(a) - 2 ∧ length(c) ≥ 0
+property "a span"
+  for low: I64, high: I64[low..], between: I64[low..=high]
+    assert low ≤ between ≤ high
+property "each other"
+  for low: I64[0..=high], high: I64[low..]
+    assert 0 ≤ low ≤ high
+property "as long as each of its items, or as many as they count"
+  for next: Array (Index [n]) [n], rows: Array (Array Bool [m]) [m], families: Array (People [k]) [k]
+    assert length(next) = n ∧ all(rows, row ↦ length(row) = m) ∧ all(families, one ↦ length(one.ages) = k)
+property "one longer than its items say, and items that need an array further down"
+  for longer: Array (Index [n]) [n + 1], first: Array (Index [k]) [m], last: Array (Index [m]) [k]
+    assert length(longer) = n + 1 ∧ all(longer, i ↦ i < n) ∧ all(first, i ↦ i < k) ∧ all(last, i ↦ i < m)
+property "each other, but only from here on"
+  for row: Array Bool [low], low: I64[20..=high], high: I64[low..], a: I64[b..=-50000], b: I64[a..], span: Low
+    assert length(row) = low ∧ 20 ≤ low ≤ high ∧ a = b < -49999 ∧ 20 ≤ span.low ≤ span.high
+property "each item has tries of its own"
+  for all: Array (Narrow [2]) [4]
+    assert length(all) = 4
+property "a place among trees"
+  for trees: Array Tree [n], i: Index [n]
+    assert depth(trees[i]) > 0
+property "large only where it says so"
+  for low: I64[mean + 5000..=mean + 5001], mean: I64[0..=9]
+    assert low ≥ 5000
+property "inside"
+  for days: Array Day, o: Option Day, s: Set Day, m: Dict Day (Array I64 [2]), p: (Day, I64[0..]), r: Result Day Day
+    assert all(days, d ↦ name(d) ≠ "") ∧ (if o is Some(d) then length(name(d)) = 5 else true)
+    assert all(items(s), d ↦ 1 ≤ d ≤ 7) ∧ all(values(m), v ↦ length(v) = 2) ∧ p.0 < 8 ∧ p.1 ≥ 0
+    assert match r
+      Ok(d) → d > 0
+      Err(d) → d > 0
+property "a type with a length"
+  for people: People [n], places: Array (Index [n]) [1..=3], s: Slot
+    assert length(rowsAt(people, places)) = length(places) ∧ 0 ≤ s.start ≤ s.end
+property "a binding in it"
+  for xs: Array I64 [n]
+    more: Array I64 [n] ← map(xs, x ↦ modulo(x, 9))
+    assert dot(more, more) ≥ 0
+
+main(input: String) → String ←
+  n: I64[1..=9] ← min(max(length(input), 1), 9)
+  places: Array (Index [n]) ← [0, n - 1]
+  f"{places} {map(weekend, name)} {labels([n])} {total(n, 2)} {counts([n])} {firstDay([n])}"

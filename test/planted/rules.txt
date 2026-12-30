@@ -132,8 +132,8 @@ src/drawn.ml
 
 == a tree with a limit on its branches is drawn without an end
 src/drawn.ml
--- (at_an_end program part low (number_between ~is_length:true low high))
-++ (number_between ~is_length:true low high)
+-- (at_an_end program part low (length_between low high))
+++ (length_between low high)
 
 == a tree with a number of branches is drawn without an end
 src/drawn.ml

@@ -134,6 +134,8 @@ let bare expressions patterns =
     | ToFloat a -> ToFloat (go a)
     | Try a -> Try (go a)
     | Return a -> Return (go a)
+    (* What a type says at a binding changes nothing that the program does. *)
+    | Keeps { value; _ } -> (go value).e
   in
   let patterns = List.map pattern patterns in
   (patterns, all expressions)

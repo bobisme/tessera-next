@@ -295,7 +295,7 @@ and has_try = function
   | Try _ | Return _ -> true
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _ | Lambda _ | Itself _ -> false
   | Join all | Case (_, all) | Product all -> List.exists tries all
-  | Show a | Part (a, _) | Negative a | ToFloat a | Is (a, _) -> tries a
+  | Show a | Part (a, _) | Negative a | ToFloat a | Is (a, _) | Keeps { value = a; _ } -> tries a
   | Array items -> List.exists (function One a | Spread a -> tries a) items
   | Index (a, b) | Let (_, a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> tries a || tries b
   | Call (f, all) -> List.exists tries (f :: all)
@@ -641,6 +641,15 @@ and plain (scope : scope) e : code =
       fun stops_as locals ->
         let value = value stops_as locals in
         body stops_as (always (fits value locals Fun.id))
+  (* As in `keeping_rule`: only a wrong proof stops here. *)
+  | Keeps { value; own; limits } ->
+      let value = code scope value and inner = { scope with names = own :: scope.names } in
+      let tests = List.map (fun (c : condition) -> (c, code inner c.test)) limits in
+      fun stops_as locals ->
+        let found = value stops_as locals in
+        let seen = found :: locals in
+        List.iter (fun (c, test) -> if not (holds_now c (fun () -> test stops_as seen)) then breaks (env_of inner stops_as seen) c (place program e.pos)) tests;
+        found
   | Arithmetic (FloorDiv, a, b) ->
       let both = values scope [ a; b ] and found = once (fun () -> ready program "I64.floorDiv" []) in
       fun stops_as locals ->
@@ -1051,7 +1060,21 @@ let rec statements scope : statement list -> value list -> unit =
 
 (* ---- one property: smaller.ml ---- *)
 
-let draw_values program ~round draws = List.map (fun (_, _, ty) -> random program ty round) draws
+let draw_values program draws fitting =
+  match fitting with
+  | None -> let all = List.map (fun (_, _, ty) -> random program ty) draws in fun round -> List.map (fun draw -> draw round) all
+  | Some fitting ->
+      let run = code { program; vars = []; names = [ "the size" ] } (Drawn.together program (Derived.local "the size" i64) (List.map (fun (_, own, ty) -> (own, ty)) draws) fitting) in
+      fun round ->
+        let found = settled (run None [ I (Int64.of_int (Drawn.size_in round)) ]) in
+        match (draws, found) with [ _ ], _ -> [ found ] | _, P values -> values | _ -> failwith "a property draws a tuple"
+
+(* Do these values keep the lengths and limits behind the `for`? And what is a number with them that stands in the brackets? *)
+let is_fitting program draws (fitting : fitting) =
+  let scope = { program; vars = []; names = List.rev_map (fun (_, own, _) -> own) draws } in
+  let tests = List.map (fun (c : condition) -> (c, code scope c.test)) fitting.conditions in
+  ( (fun values -> let locals = List.rev values in List.for_all (fun (c, test) -> holds_now c (fun () -> test None locals)) tests),
+    fun e values -> int (settled (code scope e None (List.rev values))) )
 
 (* What does not hold with these values: nothing if all does. The property is prepared once for all that it is tried with. *)
 let try_property program ~draws ~body =
@@ -1076,11 +1099,11 @@ let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
         if not (equal program actual.ty got wanted) then
           raise (Failed [ Printf.sprintf "got %s, expected %s" (show actual.pos actual.ty got) (show actual.pos expected.ty wanted) ])
     | Block { body; _ } -> statements empty body (with_call [])
-    | Property { draws; body; _ } ->
-        let draw = List.map (fun (_, _, ty) -> random program ty) draws and tried = try_property program ~draws ~body in
+    | Property { draws; fitting; body; _ } ->
+        let draw = draw_values program draws fitting and tried = try_property program ~draws ~body in
         for round = 0 to Drawn.rounds - 1 do
           let before = !seed in
-          let values = List.map (fun draw -> draw round) draw in
+          let values = draw round in
           let said = match tried values with [] -> [] | reasons -> reasons @ with_values program ~draws ~body values | exception Stop why -> [ "stopped: " ^ why ] in
           if said <> [] then raise (Failed (better test ~round ~seed:before said))
         done

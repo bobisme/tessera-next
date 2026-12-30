@@ -142,29 +142,16 @@ bad(r: Result Day I64) → Result Day I64 ← Result.mapErr(r, x ↦ day(x))
 -- 3:66: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ x ≤ 7. Say it in front of this, as in: guard 1 ≤ x ≤ 7 else …
 -- 4:68: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ x ≤ 7. Say it in front of this, as in: guard 1 ≤ x ≤ 7 else …
 
-== an array of days at a binding
-type Day ← I64[1..=7]
-f() → I64 ←
-  days: Array Day ← [1, 8]
-  length(days)
--- 3:15: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
-
 == a day inside of a type of one's own
 type Day ← I64[1..=7]
 type Box a ← ⟨it: a⟩
 g(b: Box Day) → I64 ← b.it
--- 3:10: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case; inside of Box it is not built yet
+-- 3:10: Day has limits: [1..=7] is not built yet inside of Box. It can stand at a parameter, a result, a binding, a constant and behind for, and at a field or a part of a case itself
 
 == a function that gets an array of days
 type Day ← I64[1..=7]
 h(k: Array Day → I64) → I64 ← k([8])
--- 2:12: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
-
-== a constant that is an array of days
-type Day ← I64[1..=7]
-days: Array Day ← [1, 8]
-f(i: I64) → I64 ← days[i]
--- 2:13: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+-- 2:12: Day has limits: [1..=7] is not built yet at this place. It can stand at a parameter, a result, a binding, a constant and behind for, there also inside of Array, Option, Result, Dict, Set and a tuple, and at a field or a part of a case itself
 
 == items of one array at two places are two
 f(a: Array I64[0..=10]) → Array I64[-30..=0] ← map(zip([..a, 0], [10, ..a]), ((x, y)) ↦ x - y)

@@ -58,7 +58,7 @@ let rec given e =
   | Call (f, arguments) ->
       let callee = match f.e with Global (id, _) -> Scope.title id | Local own -> plain_name own | _ -> "" in
       List.concat_map (argument callee) arguments
-  | Try inner | Let (_, _, inner) | Part (inner, _) -> given inner
+  | Try inner | Let (_, _, inner) | Part (inner, _) | Keeps { value = inner; _ } -> given inner
   | If (_, yes, no) -> given yes @ given no
   | Match (_, arms) -> List.concat_map (fun (arm : arm) -> given arm.body) arms
   | Product all | Case (_, all) -> List.concat_map given all
@@ -195,6 +195,7 @@ let find ~is_own ~table (functions : func list) =
       else None
     in
     (* match (look(a), look(b)) with (Leaf, _) → … : these are two results, and no function gives a state back beside another value. *)
+    let value = unkept value in
     let is_several = match value.e with Product _ -> true | _ -> false in
     if types <> [] && not is_several then Option.iter (fun one -> found := one :: !found) (List.find_map one (given value))
   in

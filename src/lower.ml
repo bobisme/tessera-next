@@ -313,7 +313,7 @@ let rec free bound found e =
   | Local _ | Part _ -> use e All
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Global _ | Constant _ -> found
   | Join es | Case (_, es) | Product es -> all found es
-  | Show a | Negative a | ToFloat a | Try a | Return a | Is (a, _) -> free bound found a
+  | Show a | Negative a | ToFloat a | Try a | Return a | Is (a, _) | Keeps { value = a; _ } -> free bound found a
   | Array items -> all found (List.map (function One a | Spread a -> a) items)
   | Index (a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> all found [ a; b ]
   | Call (f, es) -> all found (f :: es)
@@ -1001,6 +1001,8 @@ and lower_here env e : C.exp =
       let good = case_layout s 0 [ type_of e ] and bad = case_layout s 1 [ (match type_of value with Con (_, [ _; bad ]) -> bad | _ -> assert false) ] in
       bind s (lower env value) (fun value -> C.If (equal_int (C.Tag value) (C.Int 0L), C.Part (value, 1, good), C.Return (C.Case (value, bad))))
   | Return value -> C.Return (lower env value)
+  (* `start` has taken them out. *)
+  | Keeps { value; _ } -> lower env value
 
 and array env flag items =
   let rec go start = function
@@ -1570,6 +1572,7 @@ let finish s body =
   { code; last = s.next }
 
 let start (program : program) =
+  let program = built_program program in
   let is_silent name (d : declared) found = found || (d.opaque && not (Hashtbl.mem program.functions (below_id name Syntax.own_look))) in
   { program; deep = Hashtbl.create 8; asked_by = C.nowhere.pos; from = None; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; layouts = Hashtbl.create 64; goes_through = Ranges.goes_through program.functions; goes = Joined.goes program.functions; in_place = Joined.calls_in_one_place program.functions; hides = Hashtbl.fold is_silent program.types false }
 
@@ -1600,14 +1603,14 @@ let main s (f : func) =
 
 let run_lowered program =
   let s = start program in
-  finish s (main s (Hashtbl.find program.functions "main"))
+  finish s (main s (Hashtbl.find s.program.functions "main"))
 
 (* For Explain: the program with these functions in it, whether somebody calls them or not. Gives its functions, which parameters each of them takes over, and the
    names of those that were asked for, each with its types. Who else is in the program counts: it decides which records travel in registers. *)
 let explained (program : program) wanted =
   let s = start program in
   let names = List.map (fun (id, types) -> func s id types) wanted in
-  let body = match Hashtbl.find_opt program.functions "main" with Some f -> main s f | _ -> C.Int 0L in
+  let body = match Hashtbl.find_opt s.program.functions "main" with Some f -> main s f | _ -> C.Int 0L in
   let first = { C.name = entry; params = []; results = [ C.Raw ]; body } in
   let functions, kinds, modes = Memory.placed ~keep:names (first :: made_functions s) (fun () -> fresh s) in
   (functions, kinds, modes, names)
@@ -1660,7 +1663,7 @@ let all_tests program =
         in
         test name (called (make own [] body, []))
     | Block { name; body } -> test name (called (make own [] (fun () -> statements (env own) body), []))
-    | Property { name; draws; body } ->
+    | Property { name; draws; fitting; body } ->
         let params = List.map (fun (_, _, ty) -> (fresh s, kind_of s (concrete [] ty))) draws in
         let locals = List.fold_left2 (fun locals (_, local, _) (v, _) -> Names.add local (C.Var v) locals) Names.empty draws params in
         let holds = make (own ^ " for") params (fun () -> statements { (env own) with locals } body) in
@@ -1670,8 +1673,15 @@ let all_tests program =
         let env_of_round = { (env own) with locals = Names.add "the round" (C.Var round) Names.empty } in
         let show = show ~made:true ?from:(Option.bind (List.nth_opt body 0) (function Assert (_, pos) | Bind (_, { pos; _ }) -> view s pos)) in
         let loop () =
+          let values work =
+            match fitting with
+            | None -> bind_all s (List.map (fun ty -> lower env_of_round (Drawn.draw s.program size ty)) types) work
+            | Some fitting ->
+                let together = Drawn.together s.program size (List.map (fun (_, own, ty) -> (own, ty)) draws) fitting in
+                bind s (lower env_of_round (built together)) (fun value -> work (match types with [ _ ] -> [ value ] | _ -> List.mapi (fun i _ -> part_of s (Tuple types) value i) types))
+          in
           let draw =
-            bind_all s (List.map (fun ty -> lower env_of_round (Drawn.draw s.program size ty)) types) (fun values ->
+            values (fun values ->
                 let with_ (name, _, ty) value rest = ignore_then s (fail [ C.Message ("with " ^ name ^ " = "); show s (concrete [] ty) value ]) rest in
                 (* smaller.ml says it better, if the compiler listens. *)
                 let report = List.fold_right2 with_ draws values nothing in
@@ -1682,7 +1692,7 @@ let all_tests program =
         in
         test name (called (make own [ (round, C.Raw) ] loop, [ C.Int 0L ]))
   in
-  let tests = List.mapi (fun i test -> one (i + 1) test) program.tests in
+  let tests = List.mapi (fun i test -> one (i + 1) test) s.program.tests in
   { state = s; tests; functions = made_functions s }
 
 (* The end of the last line of tessera test. *)

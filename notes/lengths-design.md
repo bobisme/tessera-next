@@ -312,7 +312,7 @@ other way round: whoever moved items had to say so. `filterMap`, `[..a, 0]`, `fl
 **What an `if` has asked counts only on its side.** All ways of an array are kept in a table, since else 20 lines of `a ← update(a, 0, f)` would have a million. All that the answer depends on has to
 be in its key, also what is known there.
 
-- **Not there:** in a field or a part of a case (bn-3nqw), at a binding or a constant and behind the `for` of a property (bn-10z9: `programs/clock` has both), in the type of a function. A loop that hands its state to a function that asks for the limit itself is refused, since nothing is known
+- **Not there:** in a field or a part of a case (bn-3nqw), in the type of a function. At a binding, a constant and behind the `for` of a property since point 17. A loop that hands its state to a function that asks for the limit itself is refused, since nothing is known
   of the state there: `fold(xs, [], (ds, d) ↦ add(ds, d))` with `add(ds: Array Day, d: Day)` (bn-28wn).
 - **The message says which item it is about:** `but one item is 9`, or `nothing says that 1 ≤ item ≤ 7 for each item`, with the `if all(…)` that would do.
 - **Values that promises are tried with** are moved into the limits inside (`Tried.kept_inside`); else 8 of 183 would have had an `Option Day`.
@@ -336,3 +336,19 @@ be in its key, also what is known there.
 - **`at((day, minute): (Day, I64))`**: each name of the pattern has the limits of its part, and the caller is asked for them. `[n]` in a pattern still names nothing.
 - **Review by somebody else:** 315 programs by hand and 14,000 random ones, no wrong proof. Repaired: `./check values` took a valid program with `[n]` inside of an `Array` for a wrong one, since `n` was the
   same expression in a lambda and outside of it; two messages; four mistakes that no test found.
+
+## 17. At a binding, at a constant and behind `for` (bn-10z9)
+
+- **`days: Array Day ← …`** is a value with conditions around it (`Typed.Keeps`, made by `Sizes.at_binding`). They have to be proven there and are known below, as behind a call. In the brackets stand
+  numbers and names that have a value above; a name that nobody knows is refused, since a binding cannot say what `n` is.
+- **A constant** is known by its type wherever its value is not plain to see: `if_it_ran` in `proven.ml` tells its limits, as it tells what a function promises. A file that uses it is checked anew if the type changes.
+- **A property** is read as a function with these parameters. What stands behind `for` is true in its body, and the values are drawn until all of it is true together (`Drawn.together`), at most 1,000 times;
+  the longer nothing fits, the further from 0 they may be, and in the end the test names the limit that did not fit. A number that something is as long as stays near its lower end, else `n: I64[0..]` makes
+  arrays of 1,000 items. An array is drawn before what is measured with it, and twice if that is its own items: `next: Array (Index [n]) [n]`. A failing example gets smaller with all its lengths at once: one item less in the `xs` of `[n]` is two less in those of `[2 × n]`.
+- **A built program knows nothing of it:** `Typed.built_program` takes the conditions out where `Lower` begins. The test that compares the code with and without lengths has bindings and constants now.
+- **Found on the way:** the items of an array that a function gives back, `map(weekend(), d ↦ name(d))`, keep their limits now. The list of what is not built had it as a form of its own.
+- **Is it right?** 12,000 random programs of ours have no wrong proof. The reviewer found none either (80 programs by hand, 723 of a generator of their own), but that the array above stopped all tests of
+  its file, and that 19 of 28 planted mistakes were seen by no test. The most important of those are found now.
+  A second look found the same crash for `[n + 1]`, and circles that found no values; since then the order is worked out once for all (`Drawn.in_order`), and 1,300 random properties of the reviewer's
+  generator run without a crash, natively as in the evaluator.
+- Of the 68 programs of `test/written/`, 43 are refused instead of 65, as was estimated. 31 of these wait for a form that is not built, 12 only for a proof.

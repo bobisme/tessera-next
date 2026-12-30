@@ -119,6 +119,7 @@ let first_local = 100_000
 let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
   let checked, library_functions = Lazy.force !library_now in
   ignore (Unused.take ());
+  T.some_kept := false;
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
   let functions = Hashtbl.copy library_functions in
   let shared =

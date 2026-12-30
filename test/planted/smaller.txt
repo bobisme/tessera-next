@@ -30,8 +30,8 @@ src/smaller.ml
 
 == a smaller value is not taken
 src/smaller.ml
---                       if same answer found then go all.(i) found i else next (k + 1))
-++                       if false && same answer found then go all.(i) found i else next (k + 1))
+-- if same answer found then go smaller found i else next (k + 1)
+++ if false && same answer found then go smaller found i else next (k + 1)
 
 == a date is shown as no program can write it
 src/eval.ml

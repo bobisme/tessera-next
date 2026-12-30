@@ -34,6 +34,9 @@ and desc =
   | ToFloat of expr
   | Try of expr
   | Return of expr (* the function or lambda around it ends with this value; its type is the one that is wanted at this place *)
+  (* days: Array Day ← …: the value of a binding or a constant that has lengths or limits in its type, and what they say of it. `own`: its name in there. A built program
+     knows nothing of it: see `built`. *)
+  | Keeps of { value : expr; own : string; limits : condition list }
 
 and item = One of expr | Spread of expr
 and arm = { pattern : pattern; guard : expr option; body : expr; at : Syntax.pos (* of the pattern *) }
@@ -51,8 +54,8 @@ and pattern_desc =
   | POr of pattern list
 
 (* `words`: take requires 0 ≤ n. `shown`: the names in it, for a message, or length(xs) if it asks only how long xs is. `advice`: a text that stands
-   behind them, "" if there is none for these values. `limit`: it stands in the type of this parameter or of the result, so it has to be proven. *)
-type condition = { test : expr; words : string; shown : (string * expr) list; advice : expr option; limit : limit option }
+   behind them, "" if there is none for these values. `limit`: it stands in the type of this parameter, of the result or of a binding, so it has to be proven. *)
+and condition = { test : expr; words : string; shown : (string * expr) list; advice : expr option; limit : limit option }
 
 (* `inside`: the name, or "", of a type inside of this one, if the limit belongs to that: Day for Option Day. *)
 and limit = { name : string; wants : string (* Array F64 [n], or Day *); range : string (* 1..=7 if it is a Day *); is_length : bool (* and not a number *); inside : string option }
@@ -119,12 +122,55 @@ let children e =
   | Call (f, all) -> f :: all
   | If (a, b, c) -> [ a; b; c ]
   | Match (a, arms) -> a :: List.concat_map (fun (arm : arm) -> Option.to_list arm.guard @ [ arm.body ]) arms
+  | Keeps { value; limits; _ } -> value :: List.map (fun c -> c.test) limits
+
+(* The value itself. *)
+let unkept e = match e.e with Keeps { value; _ } -> value | _ -> e
+
+let rec has_kept e = (match e.e with Keeps _ -> true | _ -> false) || List.exists has_kept (children e)
+
+(* Has a `Keeps` been made since somebody set this back? Most programs have none, and then nobody has to look for one. *)
+let some_kept = ref false
 
 (* The parameters of the lambda that a case is where it stands as a function: map(counts, Sale.Sold). *)
 let of_case = "part "
 
 (* The places where this local stands. *)
 let rec places_of own e = (match e.e with Local name when name = own -> [ e.pos ] | _ -> []) @ List.concat_map (places_of own) (children e)
+
+(* What a built program has of it: the values alone, without the `Keeps` around them. So it is the same program with and without lengths and limits. *)
+let rec built e =
+  let all = List.map built in
+  let desc = match e.e with
+    | (Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _) as same -> same
+    | Join parts -> Join (all parts)
+    | Show a -> Show (built a)
+    | Case (tag, parts) -> Case (tag, all parts)
+    | Product parts -> Product (all parts)
+    | Part (a, i) -> Part (built a, i)
+    | Array items -> Array (List.map (function One a -> One (built a) | Spread a -> Spread (built a)) items)
+    | Index (a, b) -> Index (built a, built b)
+    | Call (f, parts) -> Call (built f, all parts)
+    | Lambda (params, a) -> Lambda (params, built a)
+    | Itself (name, a) -> Itself (name, built a)
+    | If (a, b, c) -> If (built a, built b, built c)
+    | Match (a, arms) -> Match (built a, List.map (fun (arm : arm) -> { arm with guard = Option.map built arm.guard; body = built arm.body }) arms)
+    | Is (a, p) -> Is (built a, p)
+    | Let (p, a, b) -> (
+        let b = built b in
+        match (p.p, a.e) with
+        (* The n of [n], if only the brackets of a binding named it. *)
+        | PName n, Call ({ e = Global ("Array.length", _); _ }, [ { e = Local _; _ } ]) when places_of n b = [] -> b.e
+        | _ -> Let (p, built a, b))
+    | Arithmetic (op, a, b) -> Arithmetic (op, built a, built b)
+    | Compare (op, a, b) -> Compare (op, built a, built b)
+    | Negative a -> Negative (built a)
+    | ToFloat a -> ToFloat (built a)
+    | Try a -> Try (built a)
+    | Return a -> Return (built a)
+    | Keeps { value; _ } -> (built value).e
+  in
+  { e with e = desc }
 
 (* The names that a pattern binds, with their types. *)
 let rec bound pattern =
@@ -178,7 +224,13 @@ type statement =
 type test =
   | Row of { name : string; actual : expr; expected : expr }
   | Block of { name : string; body : statement list }
-  | Property of { name : string; draws : (string * string * ty) list; body : statement list } (* name, local, type *)
+  | Property of { name : string; draws : (string * string * ty) list; fitting : fitting option; body : statement list } (* name, local, type *)
+
+(* Lengths and limits behind the `for` of a property. `bounds`: of each value that is drawn; `conditions`: what is true of all together. *)
+and fitting = { bounds : bounds list; conditions : condition list }
+
+(* `between`: the least and the most that a number or a length can be. `parts`: the same for the types inside of this one, each with its number, as in Syntax.limits. *)
+and bounds = { between : (expr * expr option) option; parts : (int * bounds) list }
 
 type program = {
   types : Types.table;
@@ -187,6 +239,20 @@ type program = {
   tests : test list;
   file : string; (* the one that the compiler was given, as in the positions *)
 }
+
+(* The same as a built program has it: see `built`. *)
+let built_program program =
+  let functions = Hashtbl.fold (fun _ f all -> match f.body with Some (Here body) when has_kept body -> { f with body = Some (Here (built body)) } :: all | _ -> all) program.functions [] in
+  let constants = Hashtbl.fold (fun name value all -> if has_kept value then (name, built value) :: all else all) program.constants [] in
+  let statement = function Assert (test, pos) -> Assert (built test, pos) | Bind (pattern, value) -> Bind (pattern, built value) in
+  let test = function
+    | (Block { body; _ } | Property { body; _ }) as same when not (List.exists (function Assert (e, _) | Bind (_, e) -> has_kept e) body) -> same
+    | Block block -> Block { block with body = List.map statement block.body }
+    | Property property -> Property { property with body = List.map statement property.body }
+    | Row row -> Row { row with actual = built row.actual; expected = built row.expected }
+  in
+  let changed table key all = if all = [] then table else let table = Hashtbl.copy table in List.iter (fun one -> let name, value = key one in Hashtbl.replace table name value) all; table in
+  { program with functions = changed program.functions (fun f -> (f.id, f)) functions; constants = changed program.constants Fun.id constants; tests = List.map test program.tests }
 
 (* Below a type of the program can stand a function with any name, which means nothing here. *)
 let of_library functions id = match Hashtbl.find_opt functions id with Some (f : func) -> f.at.file = "library" | None -> false

@@ -330,7 +330,7 @@ let rec is_quiet t env (c : code) =
   | Name name when t.has_function c.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
   | Name _ | Never -> true
   | Does (_, parts) | Unknown parts -> List.for_all (is_quiet t env) parts
-  | Function { body; _ } | Itself body | Ends { value = body; _ } | Fits (body, _) -> is_quiet t env body
+  | Function { body; _ } | Itself body | Ends { value = body; _ } | Fits (body, _) | Kept (body, _, _) -> is_quiet t env body
   | Bind (_, a, b) | Each (a, _, b) -> is_quiet t env a && is_quiet t env b
   | Branch (a, b, c) -> is_quiet t env a && is_quiet t env b && is_quiet t env c
 
@@ -482,6 +482,7 @@ and value_of t env (c : code) =
            found
        | Bind (pattern, first, rest) -> value_of t (bind t env pattern (value_of t env first)) rest
        | Fits (whole, pattern) -> fits t pattern (value_of t env whole)
+       | Kept (value, _, _) -> value_of t env value
        (* Whoever has the value is behind the other one. *)
        | Branch (test, yes, no) when is_gone no -> value_of t (snd (tested t env test)) yes
        | Branch (_, yes, no) when is_gone yes -> value_of t env no
@@ -513,7 +514,7 @@ and does t env op takes ty parts =
   | Truth b -> truth t b
   | Nothing -> raw t "tuple" []
   | Constant name -> (
-      match Hashtbl.find_opt t.constants name with
+      match Option.map unkept (Hashtbl.find_opt t.constants name) with
       | Some ({ e = Int _ | Float _ | Text _ | Bool _ | Negative { e = Int _ | Float _; _ } | Array _ | Arithmetic _; _ } as found) ->
           t.looked found.pos.file;
           term t Names.empty found
@@ -1232,6 +1233,13 @@ and if_it_ran t term =
   (* Only a Some has this. *)
   | Op ("payload 1 0", [ { node = Op (("call Array.indexOf" | "call Array.findIndex"), xs :: _); _ } ]) -> [ raw t "≤" [ number t 0; term ]; raw t "<" [ term; length t xs ] ]
   | Op (name, values) when String.starts_with ~prefix:"call " name -> ensured t term (t.find (String.sub name 5 (String.length name - 5))) values
+  (* days: Array Day ← …, at the left edge of a file. *)
+  | Op (name, []) when String.starts_with ~prefix:"constant " name -> (
+      match Hashtbl.find_opt t.constants (String.sub name 9 (String.length name - 9)) with
+      | Some { e = Keeps { own; limits; _ }; pos; _ } ->
+          t.looked pos.file;
+          List.map (fun (c : condition) -> value_of t (Names.singleton own term) (expression ~asks:(fun _ -> false) c.test)) limits
+      | _ -> [])
   | _ -> []
 
 and is_about t promise result =
@@ -1683,7 +1691,10 @@ let of_test at test =
   (* Nothing can stand in front of a row, and an assert would be a failure of the property. *)
   | Row { actual; expected; _ } -> List.map (as_function a_constant) [ actual; expected ]
   | Block { body; _ } -> [ as_function a_test (List.fold_right one body (make Unit)) ]
-  | Property { body; _ } -> [ as_function a_constant (List.fold_right one body (make Unit)) ]
+  (* What stands behind its `for` is true in it, as what a function requires is. *)
+  | Property { draws; fitting; body; _ } ->
+      let params = List.map (fun (_, own, ty) -> ({ p = PName own; pty = ty }, ty)) draws and requires = Option.fold ~none:[] ~some:(fun fitting -> fitting.conditions) fitting in
+      [ { (as_function a_constant (List.fold_right one body (make Unit))) with params; requires } ]
 
 (* `env` in this file has no parameters of the function itself: they stand for themselves. *)
 let is_parameter (f : func) name =
@@ -1707,8 +1718,9 @@ let rec lacking t facts lack =
       if is_good then lacking t (fst (under [ not_ t test ] b)) { lack with goal = b } else lacking t facts { lack with goal = a }
   | _ -> lack
 
-(* What it says of a length or limit that is not proven. `goal`: what would have to be true; `value`: of what; `taken`: is there a parameter of this name? *)
-let refused t facts env verdict (condition : condition) (limit : limit) goal value ~here ~taken ~by_name ~inside =
+(* What it says of a length or limit that is not proven. `goal`: what would have to be true; `value`: of what; `taken`: is there a parameter of this name? `is_constant`: it is
+   the value of the constant with the name in the limit, late: Array I64 [9] ← … *)
+let refused t facts env verdict (condition : condition) (limit : limit) goal value ~here ~taken ~is_constant ~by_name ~inside =
   let names = names_in env in
   let text_of_with names = text_of t ~here names in
   let text_of = text_of_with names in
@@ -1749,7 +1761,7 @@ let refused t facts env verdict (condition : condition) (limit : limit) goal val
   in
   (* What stands there has no name yet, or cannot be written once more: the name that it has in the signature will do, if nothing else is called so. *)
   let named_text () =
-    let is_free name = name <> "" && (not (String.contains name ' ')) && not (taken name || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
+    let is_free name = name <> "" && (not (String.contains name ' ')) && not (taken name || Hashtbl.mem (snd names) name || (Hashtbl.mem t.constants name && not (is_constant && name = limit.name))) in
     let whole = if limit.is_length then match value.node with Op ("length", [ x ]) -> Some x | _ -> None else match value.node with Number _ -> None | _ -> Some value in
     match (List.find_opt is_free [ limit.name; "value"; "found"; "checked" ], whole) with
     | Some name, Some whole ->
@@ -1910,7 +1922,7 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
             let verdict = if is_wrong () then `Wrong else if verdict = Too_much then `Too_much else `Unsaid in
             (* p.age is 0 to 150: also what is always known of the parts of the question. *)
             let facts = if verdict = `Wrong then facts else (t.steps <- enough; try learn ~depth:0 t facts goal with Too_much_work -> facts) in
-            refuse (at, refused t facts env verdict condition limit goal (value ()) ~here:f.at.file ~taken:(is_parameter f) ~by_name ~inside:!where)
+            refuse (at, refused t facts env verdict condition limit goal (value ()) ~here:f.at.file ~taken:(is_parameter f) ~is_constant:(f.id = a_constant && callee = f.id) ~by_name ~inside:!where)
       | _ ->
           (* A place that is surely none is a mistake, and no question: update(xs, length(xs), f). *)
           if (not is_place) || (verdict <> Proven && is_wrong ()) then
@@ -2006,6 +2018,15 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
       | Fits (whole, pattern) ->
           let whole, behind = go env facts whole in
           (settled (fun () -> fits t pattern (Lazy.force whole)), behind)
+      | Kept (value, own, limits) ->
+          let found, behind = go env facts value in
+          let inner = Names.add own (Lazy.force found) env in
+          let one facts (condition : condition) =
+            let goal = term inner condition.test in
+            if is_wanted condition then ask env facts condition goal ~at:value.from.pos ~callee:f.id ~value:(limited inner condition) ~by_name:false ~is_place:false;
+            assume facts goal
+          in
+          (settled (fun () -> Lazy.force found), List.fold_left one behind limits)
       | Branch (test, yes, no) ->
           let outside = !around in
           if watch <> None && is_tried_again test then around := Hashtbl.length t.terms :: outside;
@@ -2075,7 +2096,8 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
     and item_of facts item i =
       t.steps <- 10 * enough;
       match item with
-      | Some (at, `Item, xs) when at = i -> any_item t ~every:(every_of t facts) xs
+      (* It has run, so what it promises is true: weekend() → Array Day, or a constant with this type. *)
+      | Some (at, `Item, xs) when at = i -> let facts = try learn ~depth:0 t facts xs with Too_much_work -> facts in any_item t ~every:(every_of t facts) xs
       | Some (at, `Held tag, x) when at = i -> (payload t tag 0 x, [ tagged t ~two:true tag x ])
       | _ -> (fresh_term t, [])
     (* A function that is called by somebody else, with whatever that has. *)
@@ -2115,7 +2137,7 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
   (* Most functions call nothing that requires something. *)
   let is_made (e : expr) tag = on_limit <> None && has_rules && Rules.has_rule table e.ty tag in
   let rec asks (e : expr) =
-    (match e.e with Global (id, _) -> List.exists is_wanted (find id).requires && is_asked id | Product _ -> is_made e 0 | Case (tag, _) -> is_made e tag | _ -> false) || List.exists asks (children e)
+    (match e.e with Global (id, _) -> List.exists is_wanted (find id).requires && is_asked id | Product _ -> is_made e 0 | Case (tag, _) -> is_made e tag | Keeps _ -> on_limit <> None | _ -> false) || List.exists asks (children e)
   in
   let has_limit (f : func) = on_limit <> None && List.exists (fun (promise : promise) -> promise.holds.limit <> None) f.ensures in
   List.iter (fun f -> if watch <> None || has_limit f || List.exists asks (conditions f @ Option.to_list (the_body f)) then through f) functions;

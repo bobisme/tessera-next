@@ -13,10 +13,10 @@ let made_kinds : (string * declared) list ref = ref []
 (* `where`: "" if nobody can say one here at all. *)
 let nowhere ?(where = "") limits =
   let { swords; title; sat; _ } = List.find (fun one -> one.size <> Any) (all_sized limits) in
-  error sat "%s[%s] can stand at a parameter, a result, a field or a part of a case%s; %s it is not built yet"
+  error sat "%s[%s] is not built yet %s. It can stand at a parameter, a result, a binding, a constant and behind for%s, and at a field or a part of a case itself"
     (if title = "" then "" else title ^ " has limits: ") swords
-    (if where = "" then ", and there also inside of Array, Option, Result, Dict, Set and a tuple" else "")
-    (if where = "" then "anywhere else" else where)
+    (if where = "" then "at this place" else where)
+    (if where = "" then ", there also inside of Array, Option, Result, Dict, Set and a tuple" else "")
 
 let rec resolve world ~library (typ : typ) =
   match direct world ~library typ with
@@ -76,7 +76,7 @@ and direct world ~library (typ : typ) : ty * limits =
       | Some alias -> (
           (* Also without a length, as `Index` alone, where the parser sees nothing new. *)
           if alias.counted <> None then Not_in_tessera.form "lengths and limits in types";
-          if limits.inside <> [] then nowhere ~where:(Printf.sprintf "in %s, a second name with types of its own," name) limits;
+          if limits.inside <> [] then nowhere ~where:(Printf.sprintf "in %s, a second name with types of its own" name) limits;
           let ty, limits = with_parts ~library typ.tpos name alias parts in
           match (alias.counted, limits) with
           | None, _ ->
@@ -253,9 +253,11 @@ let type_named world pos name =
   | None, Some key -> Some (Con (key, List.map (fun _ -> fresh ()) (Hashtbl.find world.table key).params))
   | None, None -> None
 
-(* In a body. There a type can only have the type parameters of the signature. *)
-let resolve_in env typ =
+(* In a body. There a type can only have the type parameters of the signature. With the lengths and limits in it, for whoever looks after them. *)
+let direct_in env typ =
   Option.iter
     (fun (name, pos) -> error pos "there is no type %s here; only a signature names a type parameter, as in first(xs: Array %s) → %s" name name name)
     (free env.tparams typ);
-  resolve env.world ~library:env.in_library typ
+  direct env.world ~library:env.in_library typ
+
+let resolve_in env typ = match direct_in env typ with ty, limits when says_nothing limits -> ty | _, limits -> nowhere limits
