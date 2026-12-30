@@ -11,7 +11,7 @@ garbage collector took about a third. Reading and digests: 0.02 s.
 ## Steps
 
 1. **Waste (a).** The lexer tried 45 signs one after the other, and the parser compared tokens with the general `=`. A young heap of 8 MB and
-   `space_overhead` 400; a larger young heap needs fewer instructions but more time, since it does not fit into the cache. Now 25,900 M,
+   `space_overhead` 400 (since 2026-12-29 1000: 3 % fewer instructions, 3 % more memory for `check` and 14 % for `clif`); a larger young heap needs fewer instructions but more time, since it does not fit into the cache. Now 25,900 M,
    2.0 s. A program of 300 lines: 191 M → 99 M.
 2. **Several cores (b): no.** The checker has state for the whole process (`Types.undo`, `Scope.hints`, ...), the total work stays the same, and
    the other agents need the cores. Four of them on the tokens and the parser would have left more than 1.2 s.

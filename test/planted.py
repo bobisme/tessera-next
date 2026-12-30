@@ -107,7 +107,7 @@ def everything(copy):
         path = shutil.which(tool)
         found = os.stat(os.path.realpath(path)) if path else None
         parts.append(f"{tool} {path} {found and (found.st_size, found.st_mtime_ns)}")
-    for name in ("release/tessera-object", "release/libtessera_runtime.a"):
+    for name in ("release/tessera-object", "release/tessera-runtime.o"):
         parts.append(read(f"{copy}/backend/target/{name}"))
     return digest(*parts)
 
@@ -271,11 +271,11 @@ def build(copy, with_rust=False, made=False):
     """None, or why it cannot be built. The files for the tests are put in their places too."""
     # For made always both: the mistake before in this copy may have been one in Rust.
     if with_rust or made:
-        code, out = run(f"{copy}/backend", "cargo", "build", "--release", "--quiet", "--target-dir", "target")
+        code, out = run(f"{copy}/backend", "./build")
         if code:
             return out
     if made:
-        code, out = run(f"{copy}/backend", "cargo", "build", "-p", "tessera-runtime", "--features", "count", "--release", "--quiet", "--target-dir", "target/count")
+        code, out = run(f"{copy}/backend", "./build", "count")
         if code:
             return out
     code, out = run(copy, "dune", "build", "--root", ".", "-j", "8" if len(wanted) > FEW else "4", "@default", "@runtest", *(["@made"] if made else []), TESSERA_PLANTED="files")
@@ -290,7 +290,7 @@ def build(copy, with_rust=False, made=False):
 
 def of_random(copy):
     """All that the random programs depend on."""
-    names = ("test/random_programs.exe", "backend/target/release/tessera-object", "backend/target/release/libtessera_runtime.a")
+    names = ("test/random_programs.exe", "backend/target/release/tessera-object", "backend/target/release/tessera-runtime.o")
     return digest(*(read(f"{copy}/_build/default/{name}") for name in names))
 
 
@@ -349,7 +349,7 @@ def make_base(with_rust):
         shutil.copytree(f"{ROOT}/backend/target", f"{copy}/backend/target", dirs_exist_ok=True)
     else:
         # ./check has built them a moment ago.
-        for name in ("tessera-object", "libtessera_runtime.a"):
+        for name in ("tessera-object", "tessera-runtime.o"):
             shutil.copy2(f"{ROOT}/backend/target/release/{name}", f"{copy}/backend/target/release/{name}")
     return copy
 
@@ -382,7 +382,7 @@ def build_base(copy, with_rust, made):
         need_good("BROKEN", broken.strip()[-300:])
 
 
-OF_RUST = ("tessera-object", "libtessera_runtime.a")
+OF_RUST = ("tessera-object", "tessera-runtime.o")
 
 
 def stands(copy):
@@ -445,7 +445,7 @@ def clone(number, with_rust):
         shutil.copytree(f"{base}/backend/target", f"{copy}/backend/target")
     else:
         os.makedirs(f"{copy}/backend/target/release")
-        for name in ("tessera-object", "libtessera_runtime.a"):
+        for name in ("tessera-object", "tessera-runtime.o"):
             shutil.copy2(f"{base}/backend/target/release/{name}", f"{copy}/backend/target/release/{name}")
     return copy
 
@@ -505,7 +505,7 @@ with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-", ignor
     rust = [e for e in wanted if is_of_rust(e)]
     base = make_base(bool(rust))
     all_files = everything(base)
-    counting = f"{ROOT}/backend/target/count/release/libtessera_runtime.a"
+    counting = f"{ROOT}/backend/target/count/release/tessera-runtime.o"
     # It is built from files that count already. If somebody has built another one, that counts too.
     counting = digest(read(counting)) if any(e[4] == "made" for e in wanted) and os.path.exists(counting) else ""
     key = lambda entry: digest(all_files, *entry, counting if entry[4] == "made" else "")

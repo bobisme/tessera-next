@@ -209,12 +209,12 @@ let field_text name =
 let own_operation (table : table) name sign = match Hashtbl.find_opt table name with Some d -> List.assoc_opt sign d.own | None -> None
 
 (* A type can contain itself with larger and larger parameters. This ends the way through it: too far in, or too large. *)
-let has_end depth ty =
+let has_end ?(most = 1000) depth ty =
   let rec left n ty =
     if n <= 0 then n
     else match look ty with Con (_, parts) | Tuple parts -> List.fold_left left (n - 1) parts | Fun (params, result) -> List.fold_left left (n - 1) (result :: params) | Var _ | Unknown _ -> n - 1
   in
-  depth < 100 && left 1000 ty > 0
+  depth < 100 && left most ty > 0
 
 (* Whether a function that is looked at for each set of types gets larger ones for ever: they are nested very deep, or already deep for very many
    sets, as with f([x]) and f(Some(x)) in f. `deep` counts these for each function. Wide types say nothing. Ask once for each set. *)

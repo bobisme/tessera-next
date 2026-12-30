@@ -96,8 +96,9 @@ let lines ?(first_run = most_for_one) program ~round ~seed ~budget test =
         Compare.most_steps := most;
         Fun.protect (fun () -> Compare.within side work) ~finally:(fun () -> used := !used + most - max 0 !Compare.steps)
       in
+      let property = within most_for_one (fun () -> Eval.try_property program ~draws ~body) in
       let ask most input =
-        match within most (fun () -> Eval.try_property program ~draws ~body input) with
+        match within most (fun () -> property input) with
         | [] -> Holds
         | reasons -> Fails reasons
         | exception Eval.Stop why -> Stops why

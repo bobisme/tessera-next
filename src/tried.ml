@@ -281,7 +281,7 @@ let try_one program ~texts id =
             let i = below (List.length constants + List.length all) in
             if i < List.length constants || (constants <> [] && depth <= 0) then
               let id = pick_from constants in
-              let value = within (fun () -> Eval.eval { program; vars = []; locals = Eval.Names.empty; stops_as = None } { e = Constant id; ty; pos = f.at }) in
+              let value = within (fun () -> Eval.eval { program; vars = []; locals = []; stops_as = None } { e = Constant id; ty; pos = f.at }) in
               Hashtbl.replace origins (key, value) (Scope.title id);
               value
             else
@@ -321,8 +321,7 @@ let try_one program ~texts id =
   in
   Compare.sources := source;
   (* ---- one input ---- *)
-  let ready = Eval.ready program id types in
-  let bare = { ready with f = { f with ensures = [] } } in
+  let bare = { (within (fun () -> Eval.ready program id types)) with f = { f with ensures = [] } } in
   let requires = Array.of_list f.requires in
   let refusals = Array.make (max 1 (Array.length requires)) 0 in
   let own_words = List.map (fun { holds = c; _ } -> Eval.place program c.test.pos ^ c.words) f.ensures in

@@ -1,7 +1,7 @@
 == a case of ensures counts for what a line above takes, in the evaluator
 src/eval.ml
---   if List.exists (fun p -> fits env.locals p value <> None) promise.unless then None
-++   if List.length promise.unless > 99 then None
+-- if List.exists (fun other -> other value locals Fun.id != no_fit) unless then no_fit
+++ if List.length unless > 99 then no_fit
 
 == a case of ensures counts for what a line above takes, natively
 src/lower.ml

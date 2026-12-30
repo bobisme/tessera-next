@@ -12,3 +12,8 @@ codegen-units = 1
 [profile.release.package.tessera-runtime]
 opt-level = 3
 codegen-units = 1
+
+# For the runtime alone, all of it in one piece: see build.
+[profile.runtime]
+inherits = "release"
+lto = "fat"

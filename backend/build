@@ -1,0 +1,22 @@
+#!/bin/sh
+# Builds the two Rust parts of the compiler into target/release: the object writer, and the runtime that each program is linked with.
+#
+#   backend/build          both
+#   backend/build count    the runtime that counts, for test/made.ml, into target/count/release
+#
+# The runtime is one object file and not the library that cargo makes. That has 9 MB, nearly all of it parts of Rust that no program needs, and
+# the linker went through them for each program: 34 M instructions instead of 21.
+cd "$(dirname "$0")" || exit 1
+target=target features=
+if [ "$1" = count ]; then
+  target=target/count features="--features count"
+else
+  cargo build --release --quiet --target-dir target -p tessera-object || exit 1
+fi
+made=$target/runtime/tessera-runtime.o wanted=$target/release/tessera-runtime.o
+mkdir -p "$target/runtime" "$target/release" || exit 1
+# cargo knows nothing of this file, so it would not make it again.
+[ -s "$made" ] || touch runtime/src/lib.rs
+cargo rustc --profile runtime --quiet --target-dir "$target" -p tessera-runtime $features -- --emit="link,obj=$made" || exit 1
+# In one step, since others can be linking with it.
+cmp -s "$made" "$wanted" || { cp "$made" "$wanted.$$" && mv "$wanted.$$" "$wanted"; }

@@ -15,7 +15,7 @@ let backend =
           if (not copied) && Sys.file_exists (Filename.concat here "tessera-object") then here
           else
             let parent = Filename.dirname folder in
-            if parent = folder then raise (Failed "backend/target/release is missing; run: cd backend && cargo build --release")
+            if parent = folder then raise (Failed "backend/target/release is missing; run: backend/build")
             else up parent
         in
         up (Filename.dirname Sys.executable_name))
@@ -81,7 +81,9 @@ let commands ~backend target =
     ( "the linker",
       "cc",
       symbols
-      @ [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-o"; target; object_file; Filename.concat backend "libtessera_runtime.a" ] );
+      @ [ "-fuse-ld=mold"; "-Wl,--gc-sections,--threads=1,--no-fork"; "-o"; target; object_file; Filename.concat backend "tessera-runtime.o" ]
+      (* Without these words cc also looks through libgcc_s and libm, which no program needs: a fifth of the work. *)
+      @ [ "-nodefaultlibs"; "-lc"; "-lgcc" ] );
   ]
 
 (* The length stands in front of each part, so that nothing can move from one part into the next. *)
@@ -140,7 +142,7 @@ let setup () =
   in
   setup_of
     ~commands:(List.map (fun (_, program, words) -> (program, words)) (commands ~backend:"BACKEND" "TARGET"))
-    ~files:[ ours "tessera-object"; ours "libtessera_runtime.a"; tool "cc"; tool "ld"; tool "mold"; tool "ld.mold" ]
+    ~files:[ ours "tessera-object"; ours "tessera-runtime.o"; tool "cc"; tool "ld"; tool "mold"; tool "ld.mold" ]
 
 (* Has somebody built other Rust parts between two calls of this? Quicker than their digests. *)
 let versions () =
@@ -148,9 +150,9 @@ let versions () =
   let one name =
     match Unix.stat (Filename.concat backend name) with
     | s -> (s.st_ino, s.st_size, s.st_mtime, s.st_ctime)
-    | exception Unix.Unix_error _ -> raise (Failed (Filename.concat backend name ^ " is missing; run: cd backend && cargo build --release"))
+    | exception Unix.Unix_error _ -> raise (Failed (Filename.concat backend name ^ " is missing; run: backend/build"))
   in
-  List.map one [ "tessera-object"; "libtessera_runtime.a" ]
+  List.map one [ "tessera-object"; "tessera-runtime.o" ]
 
 (* `code`: the text for Cranelift. *)
 let link_text code target =

@@ -2,8 +2,9 @@
 
 open Tessera
 
-(* As in bin/main.ml. All processes of the suite inherit it. *)
-let () = Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 400 }
+(* As in bin/main.ml, but nearly without collecting what is old: each part of the suite is a short process with a limit for its memory. All of them
+   inherit it. *)
+let () = Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 10_000 }
 
 (* As the compiler starts, so that all tests see the library as users do. *)
 let snapshot = try Scanf.sscanf (Build.read_file "../bin/library_snapshot.ml") "let text = %S" Fun.id with Scanf.Scan_failure _ | End_of_file -> ""
@@ -1082,7 +1083,7 @@ let command () =
   (* Each command asks for the digests of these. After an edit, and in a new workspace, they are so new that the commands would not keep them: 3 G
      instructions for each kind. But dune is done with them. *)
   let of_rust name = Filename.concat (Lazy.force Build.backend) name in
-  List.iter (fun path -> ignore (Build.file_digest ~settled:true path)) [ "../bin/main.exe"; of_rust "tessera-object"; of_rust "libtessera_runtime.a" ];
+  List.iter (fun path -> ignore (Build.file_digest ~settled:true path)) [ "../bin/main.exe"; of_rust "tessera-object"; of_rust "tessera-runtime.o" ];
   ignore (Build.setup ());
   apart (fun check ->
       Types.count := 0;

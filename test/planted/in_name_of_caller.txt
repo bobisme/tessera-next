@@ -20,7 +20,7 @@ src/lower.ml
 
 == the evaluator names a line of the library
 src/eval.ml
--- let at env (e : expr) = match env.stops_as with Some place -> place | None -> At e.pos
+-- let at stops_as (e : expr) = match stops_as with Some place -> place | None -> At e.pos
 ++ let at _ (e : expr) = At e.pos
 
 == a sum of products names the line of the ×

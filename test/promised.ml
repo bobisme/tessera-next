@@ -47,6 +47,25 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
 (* The time ends after the first function: which one is that, and does the next run go on? *)
 let others (check : Keys.check) =
   Tried.wanted := 20;
+  let program text = match Files.program ~read:Build.try_read "p.tes" text with Ok program, _ -> program | Error _, _ -> failwith "a good program" in
+  (* A function that has run in a test before, where nobody counted its steps. *)
+  let down = program "down(n: I64) → (r: I64)\n  ensures r = 0\n  ← if n = 0 then 0 else down(n - 2)\ntest down\n  \"even\": 4 ⇒ 0\n" in
+  let passed = (Eval.run_tests down).code = 0 and steps = !Tried.most_steps in
+  Tried.most_steps := 1000;
+  let found = Fun.protect ~finally:(fun () -> Tried.most_steps := steps) (fun () -> Tried.try_one down ~texts:[] "down") in
+  check "steps are counted, whoever ran the function before" ~got:(Printf.sprintf "%b %b" passed (found.endless > 0)) ~wanted:"true true";
+  let grown x = Compare.side (program (Printf.sprintf "f(x: a, n: I64) → I64 ← if n = 0 then 0 else 1 + f(%s, n - 1)\nmain(input: String) → String ← f\"{f(1, length(input))}\"\n" x)) in
+  let got side = match Compare.outcome side "f" [ Types.i64 ] [ I 1L; I 50L ] with Gave (I n) -> Int64.to_string n | _ -> "nothing" in
+  check "a type that is twice as large at each call" ~got:(got (grown "(x, x)")) ~wanted:"50";
+  let longer = grown "[x]" in
+  let got = got longer in
+  check "a type that is longer at each call is written out only at first" ~got:(Printf.sprintf "%s %b" got (Eval.Known.length longer.known.ready < 40)) ~wanted:"50 true";
+  let times = ref 0 in
+  let made = Eval.once (fun () -> incr times; if !times = 1 then raise Stack_overflow else !times) in
+  let ask () = try string_of_int (made ()) with Stack_overflow -> "full" in
+  let first = ask () in
+  let second = ask () in
+  check "what could not be prepared is tried again, and then kept" ~got:(String.concat " " [ first; second; ask () ]) ~wanted:"full 2 2";
   let code ?(b = "n + 1") () =
     Printf.sprintf "a(n: I64) → (out: I64)\n  ensures out > n\n  ← b(n) + 1\nb(n: I64) → (out: I64)\n  ensures out > n\n  ← %s\nc(n: I64) → (out: I64)\n  ensures out > n\n  ← n + 3\n" b
   in

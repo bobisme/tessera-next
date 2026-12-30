@@ -1,7 +1,7 @@
 (* A second answer for tests: works out a checked program step by step, without the native code or the runtime.
 
-   It shares the front of the compiler and the library with the native programs, and nothing behind that. It is slow and
-   simple on purpose. *)
+   It shares the front of the compiler and the library with the native programs, and nothing behind that. It is simple on
+   purpose: it moves nothing and leaves nothing out. *)
 
 open Types
 open Typed
@@ -26,15 +26,6 @@ let words = ref []
 let loaded = ref ""
 let reason = ref ""
 
-(* The names in a function, the last one first. There are few, so a list is quicker than a table. *)
-module Names = struct
-  type 'a t = (string * 'a) list
-
-  let empty = []
-  let add name value names = (name, value) :: names
-  let rec find name = function (other, value) :: rest -> if String.equal name other then value else find name rest | [] -> raise Not_found
-end
-
 (* Without the compare and the hash that work for all types, which cost more than the rest of a call. The first and the last eight bytes of a
    name and its length are enough. A table looks at the lowest bits, and a product carries nothing down: so its upper half is laid over the lower
    one, twice. Otherwise all names that differ only in their last letters would stand in one place. *)
@@ -57,15 +48,16 @@ end)
 (* `Within`: a function of the library that stops itself, and `Asked_by`: one that has called a function that stops in the name of its caller. *)
 type named = At of Syntax.pos | Within of string | Asked_by of string
 
-type env = { program : program; vars : (string * ty) list; locals : value Names.t; stops_as : named option (* the place that a stop names, if not its own, as in Lower *) }
+type env = { program : program; vars : (string * ty) list; locals : (string * value) list; stops_as : named option (* the place that a stop names, if not its own, as in Lower *) }
 
 let stop format = Printf.ksprintf (fun message -> raise (Stop message)) format
 
 let place (program : program) pos = Syntax.place ~main:program.file pos
-let at env (e : expr) = match env.stops_as with Some place -> place | None -> At e.pos
+let at stops_as (e : expr) = match stops_as with Some place -> place | None -> At e.pos
 let say program = function At pos -> place program pos | Within id | Asked_by id -> Typed.within id
 
-let truth b = I (if b then 1L else 0L)
+let yes = I 1L and no = I 0L
+let truth b = if b then yes else no
 let int = function I n -> n | _ -> failwith "expected an I64"
 let float = function F x -> x | _ -> failwith "expected an F64"
 let text = function S s -> s | _ -> failwith "expected a text"
@@ -247,72 +239,123 @@ and has_try = function
   | Match (a, arms) ->
       tries a || List.exists (fun (arm : arm) -> tries arm.body || Option.fold ~none:false ~some:tries arm.guard) arms
 
-(* A function as a call needs it, looked up only once for each: calls are frequent. `code`: its body behind what it validates. *)
-type ready = { f : func; code : expr option; early : bool; (* a ? or a guard in it can end it *) named : bool; (* in_name_of_caller *) within : named option (* if not *) }
+(* A function is prepared when somebody calls it for the first time, once for each list of types: each expression becomes a function of OCaml, and each
+   name the place where its value stands. So nothing is looked for while the program runs. What happens is still what stands in the program, step by step. *)
+type scope = { program : program; vars : (string * ty) list; names : string list (* the last one first, like their values *) }
+
+(* The first argument is the place that a stop names, if not its own, as in Lower. *)
+type code = named option -> value list -> value
+
+(* Works something out when it is asked for, and only once. Unlike a Lazy, it tries again behind an exception: compare.ml goes on after a stack that was full. *)
+let once make =
+  let made = ref None in
+  fun () -> match !made with Some value -> value | None -> let value = make () in made := Some value; value
+
+(* `named`: in_name_of_caller, and `within`: what it is named if not. `requires` gets the place of the call. *)
+type ready = { f : func; code : (unit -> code) option; named : bool; within : named option; requires : unit -> named -> value list -> unit; ensures : unit -> named option -> value list -> value -> unit }
 
 let within (f : func) = if f.at.file = "library" then Some (Within f.id) else None
 
-let known : ready Known.t ref = ref (Known.create 64)
+(* `counted`: for compare.ml, which wants to know of each expression before it is worked out. *)
+type known = { ready : ready Known.t; counted : bool }
 
+let nothing_known ~counted = { ready = Known.create 64; counted }
+let known = ref (nothing_known ~counted:false)
 let constants : value Known.t ref = ref (Known.create 16)
 
 (* For compare.ml: each expression before it is worked out, and each call of a function with its name. *)
 let step : (expr -> unit) ref = ref ignore
 let called : (string -> value list -> unit) ref = ref (fun _ _ -> ())
 
-let ready program id types =
-  match Known.find !known id with
-  | found -> found
-  | exception Not_found -> (
-      (* A function that is derived for these types has a name of its own, and stands below that. *)
-      let f = Derived.find program id types in
-      match Known.find !known f.id with
-      | found -> found
-      | exception Not_found ->
-          let body = the_body f in
-          let found = { f; code = Option.map (whole f) body; early = Option.fold ~none:false ~some:tries body; named = in_name_of_caller id; within = within f } in
-          Known.replace !known f.id found;
-          found)
+let rec nth values n = match values with value :: rest -> if n = 0 then value else nth rest (n - 1) | [] -> failwith "a name without a value"
+let place_of names name = match List.find_index (String.equal name) names with Some i -> i | None -> failwith ("no name " ^ name)
 
-(* Goes on with `next` and the names of the pattern if it fits. If `next` gives None, the other alternatives are tried. *)
-let rec fits_and : 'a. value Names.t -> pattern -> value -> (value Names.t -> 'a option) -> 'a option =
- fun locals pattern value next ->
-  let rec all locals patterns values next =
-    match (patterns, values) with
-    | p :: patterns, v :: values -> fits_and locals p v (fun locals -> all locals patterns values next)
-    | _ -> next locals
-  in
-  let test b = if b then next locals else None in
-  match (pattern.p, value) with
-  | PAny, _ -> next locals
-  | PName name, _ -> next (Names.add name value locals)
-  | PInt n, I m -> test (n = m)
-  | PRange (a, b), I n -> test (a <= n && n <= b)
-  | PText t, S s -> test (t = s)
-  | PCase (tag, _), I n -> test (Int64.of_int tag = n)
-  | PCase (tag, parts), C (other, values) -> if tag = other then all locals parts values next else None
-  | PProduct parts, P values -> all locals parts values next
-  | POr parts, _ when bound pattern = [] -> test (List.exists (fun p -> fits_and locals p value Option.some <> None) parts)
-  | POr parts, _ -> List.find_map (fun p -> fits_and locals p value next) parts
-  | PArray (before, rest, after), A values ->
-      let n = Array.length values and b = List.length before and a = List.length after in
-      let part from size = Array.to_list (Array.sub values from size) in
-      if n < b + a || (rest = None && n > b + a) then None
-      else
-        let middle = if rest = None then [] else [ A (Array.sub values b (n - a - b)) ] in
-        all locals (before @ Option.to_list rest @ after) (part 0 b @ middle @ part (n - a) a) next
-  | _ -> failwith "pattern"
+(* ---- patterns ---- *)
 
-let fits locals pattern value = fits_and locals pattern value Option.some
+(* A list of its own, known by its address. *)
+let no_fit = List.init 1 (fun _ -> S "no fit")
 
-(* A pattern that fits every value of its type. Nearly always it is a name. *)
-let bind locals pattern value = match pattern.p with PName name -> Names.add name value locals | PAny -> locals | _ -> Option.get (fits locals pattern value)
+(* Goes on with `next` and the values of the names if the pattern fits. If `next` gives no_fit, the other alternatives are tried. *)
+type matcher = value -> value list -> (value list -> value list) -> value list
 
-let rec bind_all locals params values =
-  match (params, values) with
-  | (pattern, _) :: params, value :: values -> bind_all (bind locals pattern value) params values
-  | [], [] -> locals
-  | _ -> failwith "arguments"
+let rec pattern names (one : pattern) : string list * matcher =
+  match one.p with
+  | PAny -> (names, fun _ locals next -> next locals)
+  | PName name -> (name :: names, fun value locals next -> next (value :: locals))
+  | PInt n -> (names, fun value locals next -> if Int64.equal n (int value) then next locals else no_fit)
+  | PRange (a, b) -> (names, fun value locals next -> let n = int value in if a <= n && n <= b then next locals else no_fit)
+  | PText t -> (names, fun value locals next -> if String.equal t (text value) then next locals else no_fit)
+  | PCase (tag, parts) ->
+      let inner, all = patterns names parts in
+      ( inner,
+        fun value locals next ->
+          match value with
+          | C (other, values) -> if tag = other then all values locals next else no_fit
+          | I n -> if Int64.to_int n = tag then next locals else no_fit
+          | _ -> failwith "pattern" )
+  | PProduct parts ->
+      let inner, all = patterns names parts in
+      (inner, fun value locals next -> match value with P values -> all values locals next | _ -> failwith "pattern")
+  | POr parts when bound one = [] ->
+      let all = List.map (fun one -> snd (pattern names one)) parts in
+      (names, fun value locals next -> if List.exists (fun fits -> fits value locals Fun.id != no_fit) all then next locals else no_fit)
+  | POr parts ->
+      let all = List.map (pattern names) parts in
+      (* All bind the same names, but perhaps in another order. Behind the pattern it is that of the first one. *)
+      let wanted = fst (List.hd all) in
+      let own = List.take (List.length wanted - List.length names) wanted in
+      let one (found, fits) =
+        if List.equal String.equal found wanted then fits
+        else
+          let places = List.map (place_of found) own in
+          fun value locals next -> fits value locals (fun found -> next (List.map (nth found) places @ locals))
+      in
+      let rec go all value locals next =
+        match all with
+        | [] -> no_fit
+        | fits :: rest ->
+            let found = fits value locals next in
+            if found == no_fit then go rest value locals next else found
+      in
+      (wanted, go (List.map one all))
+  | PArray (before, rest, after) ->
+      let inner, all = patterns names (before @ Option.to_list rest @ after) in
+      let b = List.length before and a = List.length after in
+      ( inner,
+        fun value locals next ->
+          let values = items value in
+          let n = Array.length values in
+          let part from size = Array.to_list (Array.sub values from size) in
+          if n < b + a || (rest = None && n > b + a) then no_fit
+          else
+            let middle = if rest = None then [] else [ A (Array.sub values b (n - a - b)) ] in
+            all (part 0 b @ middle @ part (n - a) a) locals next )
+
+(* One for each value. *)
+and patterns names parts : string list * (value list -> value list -> (value list -> value list) -> value list) =
+  match parts with
+  | [] -> (names, fun _ locals next -> next locals)
+  | part :: rest ->
+      let names, fits = pattern names part in
+      let names, others = patterns names rest in
+      let one : value list -> value list -> (value list -> value list) -> value list =
+        match part.p with
+        (* As the last one, but without a `next` of their own: nearly all are like that. *)
+        | PName _ -> fun values locals next -> ( match values with value :: values -> others values (value :: locals) next | [] -> failwith "pattern")
+        | PAny -> fun values locals next -> ( match values with _ :: values -> others values locals next | [] -> failwith "pattern")
+        | _ -> fun values locals next -> ( match values with value :: values -> fits value locals (fun locals -> others values locals next) | [] -> failwith "pattern")
+      in
+      (names, one)
+
+(* Behind patterns that fit every value of their type, as those of parameters. *)
+let always found = if found == no_fit then failwith "a pattern does not fit" else found
+
+let parameters names params =
+  let count = List.length params in
+  let names, fits = patterns names (List.map fst params) in
+  (names, fun arguments locals -> if List.compare_length_with arguments count <> 0 then failwith "arguments" else always (fits arguments locals Fun.id))
+
+(* ---- expressions ---- *)
 
 (* How a primitive that asks the system ended. *)
 let went_well work =
@@ -339,219 +382,355 @@ let goes_through (program : program) id =
 
 let compared (op : Syntax.compare) c = truth (match op with Eq -> c = 0 | Ne -> c <> 0 | Lt -> c < 0 | Le -> c <= 0 | Gt -> c > 0 | Ge -> c >= 0)
 
-let rec eval env e =
-  !step e;
+(* The names with their values, for whoever asks for one by its name. *)
+let env_of (scope : scope) stops_as locals = { program = scope.program; vars = scope.vars; locals = List.combine scope.names locals; stops_as }
+
+let rec code scope (e : expr) : code =
+  let run = plain scope e in
+  if !known.counted then fun stops_as locals -> !step e; run stops_as locals else run
+
+and plain (scope : scope) e : code =
+  let program = scope.program in
+  let type_of ty = look (substitute scope.vars ty) in
+  let value found : code = fun _ _ -> found in
   match e.e with
   | Int n -> (
-      match e.ty with
-      | Con ("I64", _) -> I n
-      | _ -> (
-          match look (substitute env.vars e.ty) with
-          | Con ("F64", _) -> F (Int64.to_float n)
-          | ty -> Option.value (own env.program ty (Int64.to_string n) []) ~default:(I n)))
-  | Float x -> F x
-  | Text t -> S t
-  | Rune r -> I (Int64.of_int r)
-  | Bool b -> truth b
-  | Unit -> I 0L
-  | Join [ piece ] -> eval env piece (* f"{f(x)}" is a call in the last place *)
-  | Join pieces -> S (String.concat "" (List.map (fun e -> text (eval env e)) pieces))
-  | Show value when (match look value.ty with Con ("String", _) -> true | _ -> false) -> eval env value
-  | Show value -> S (top_text ~from:(file_of env.program e.pos) env.program (substitute env.vars value.ty) (eval env value))
-  | Local name -> Names.find name env.locals
+      match type_of e.ty with
+      | Con ("F64", _) -> value (F (Int64.to_float n))
+      | ty -> (
+          match own_function program ty (Int64.to_string n) with
+          | Some (id, types) -> fun _ _ -> func program id types []
+          | None -> value (I n)))
+  | Float x -> value (F x)
+  | Text t -> value (S t)
+  | Rune r -> value (I (Int64.of_int r))
+  | Bool b -> value (truth b)
+  | Unit -> value (I 0L)
+  | Join [ piece ] -> code scope piece (* f"{f(x)}" is a call in the last place *)
+  | Join pieces ->
+      let all = values scope pieces in
+      fun stops_as locals -> S (String.concat "" (List.map text (all stops_as locals)))
+  | Show one -> (
+      let ty = type_of one.ty and from = file_of program e.pos and one = code scope one in
+      match ty with Con ("String", _) -> one | _ -> fun stops_as locals -> S (top_text ~from program ty (one stops_as locals)))
+  | Local name -> (
+      match place_of scope.names name with
+      | 0 -> fun _ locals -> ( match locals with value :: _ -> value | [] -> failwith "a name without a value")
+      | n -> fun _ locals -> nth locals n)
   | Global (id, types) ->
       (* A call has the same place as the name in it. *)
-      let types = List.map (substitute env.vars) types in
-      let ({ f; _ } as found) = ready env.program id types in
-      if f.requires = [] then Func (call env.program (caller env e found) found id types)
-      else
-        Func (fun arguments ->
-            let own = inside env.program f types arguments in
-            List.iter (fun c -> need own c (say env.program (at env e))) f.requires;
-            call env.program (caller env e found) found id types arguments)
+      let types = List.map (substitute scope.vars) types in
+      let found = once (fun () -> ready program id types) in
+      fun stops_as _ ->
+        let found = found () in
+        if found.f.requires = [] then Func (call program (caller stops_as e found) found id types)
+        else
+          Func (fun arguments ->
+              (found.requires ()) (at stops_as e) arguments;
+              call program (caller stops_as e found) found id types arguments)
   | Constant name -> (
-      match Known.find_opt !constants name with
-      | Some value -> value
-      | None ->
-          let value = eval { env with vars = []; locals = Names.empty; stops_as = None } (Hashtbl.find env.program.constants name) in
-          Known.replace !constants name value;
-          value)
-  | Case (tag, parts) -> C (tag, eval_all env parts)
-  | Product parts -> P (eval_all env parts)
-  | Part (value, i) -> ( match eval env value with P parts -> List.nth parts i | _ -> failwith "part")
+      fun _ _ ->
+        match Known.find_opt !constants name with
+        | Some value -> value
+        | None ->
+            let value = (code { program; vars = []; names = [] } (Hashtbl.find program.constants name)) None [] in
+            Known.replace !constants name value;
+            value)
+  | Case (tag, parts) ->
+      let all = values scope parts in
+      fun stops_as locals -> C (tag, all stops_as locals)
+  | Product parts ->
+      let all = values scope parts in
+      fun stops_as locals -> P (all stops_as locals)
+  | Part (one, i) ->
+      let one = code scope one in
+      fun stops_as locals -> ( match one stops_as locals with P parts -> List.nth parts i | _ -> failwith "part")
   | Array all ->
-      A (Array.concat (List.map (function One x -> [| eval env x |] | Spread xs -> items (eval env xs)) all))
+      let one = function
+        | One x -> let x = code scope x in fun stops_as locals -> [| x stops_as locals |]
+        | Spread xs -> let xs = code scope xs in fun stops_as locals -> items (xs stops_as locals)
+      in
+      let all = List.map one all in
+      fun stops_as locals -> A (Array.concat (List.map (fun one -> one stops_as locals) all))
   | Index (xs, i) ->
-      let xs = eval env xs in
-      let i = int (eval env i) in
-      let length = match xs with R (_, count) -> count | xs -> Int64.of_int (Array.length (items xs)) in
-      if i < 0L || i >= length then stop "%sindex %Ld is out of bounds, the length is %Ld" (place env.program e.pos) i length
-      else (match xs with R (low, _) -> I (Int64.add low i) | xs -> (items xs).(Int64.to_int i))
-  | Call (({ e = Global (id, types); _ } as f), arguments) -> (
-      let types = if types = [] then [] else List.map (substitute env.vars) types in
-      match ready env.program id types with
+      let xs = code scope xs and i = code scope i in
+      fun stops_as locals ->
+        let xs = xs stops_as locals in
+        let i = int (i stops_as locals) in
+        let length = match xs with R (_, count) -> count | xs -> Int64.of_int (Array.length (items xs)) in
+        if i < 0L || i >= length then stop "%sindex %Ld is out of bounds, the length is %Ld" (place program e.pos) i length
+        else (match xs with R (low, _) -> I (Int64.add low i) | xs -> (items xs).(Int64.to_int i))
+  | Call (({ e = Global (id, types); _ } as f), arguments) when (Hashtbl.find program.functions id).requires = [] -> (
       (* The same as below, without a value for the function. *)
-      | { f = { requires = []; _ }; _ } as found ->
-          !step f;
-          let given =
-            match arguments with
-            | first :: rest when Ranges.ends first <> None && (Ranges.is_known id || goes_through env.program id) ->
-                let which, low, high = Option.get (Ranges.ends first) in
-                let low = eval env low in
-                let id = Ranges.count which in
-                let found = ready env.program id [] in
-                let count = call env.program (caller env first found) found id [] [ low; eval env high ] in
-                R (int low, int count) :: eval_all env rest
-            | _ -> eval_all env arguments
-          in
-          (match (id, given) with
-          | "Array.contains", [ R (low, count); x ] -> func env.program "I64.isWithin" [] [ I low; I count; x ]
-          | _ -> call env.program (caller env e found) found id types given)
-      | _ -> call_value env f arguments)
-  | Call (f, arguments) -> call_value env f arguments
+      let types = List.map (substitute scope.vars) types in
+      let found = once (fun () -> ready program id types) in
+      let given : named option -> value list -> value list =
+        match arguments with
+        | first :: rest when Ranges.ends first <> None && (Ranges.is_known id || goes_through program id) ->
+            let which, low, high = Option.get (Ranges.ends first) in
+            let low = code scope low and high = code scope high and rest = values scope rest in
+            let id = Ranges.count which in
+            let found = once (fun () -> ready program id []) in
+            fun stops_as locals ->
+              let low = low stops_as locals in
+              let found = found () in
+              let count = call program (caller stops_as first found) found id [] [ low; high stops_as locals ] in
+              R (int low, int count) :: rest stops_as locals
+        | _ -> values scope arguments
+      in
+      let given = if !known.counted then fun stops_as locals -> !step f; given stops_as locals else given in
+      let go stops_as given = let found = found () in call program (caller stops_as e found) found id types given in
+      match id with
+      | "Array.contains" -> (
+          fun stops_as locals ->
+            match given stops_as locals with
+            | [ R (low, count); x ] -> func program "I64.isWithin" [] [ I low; I count; x ]
+            | given -> go stops_as given)
+      | _ -> fun stops_as locals -> go stops_as (given stops_as locals))
+  | Call (f, arguments) ->
+      let f = code scope f and all = values scope arguments in
+      fun stops_as locals ->
+        let f = f stops_as locals in
+        apply f (all stops_as locals)
   | Lambda (params, body) ->
-      let run arguments =
-        let locals = bind_all env.locals params arguments in
-        eval { env with locals } body
-      in
-      Func (if tries body then fun arguments -> try run arguments with Return value -> value else run)
+      let names, bind = parameters scope.names params in
+      let run = code { scope with names } body in
+      if tries body then fun stops_as locals -> Func (fun arguments -> try run stops_as (bind arguments locals) with Return value -> value)
+      else fun stops_as locals -> Func (fun arguments -> run stops_as (bind arguments locals))
   | Itself (name, lambda) ->
-      let made = ref (Func (fun _ -> assert false)) in
-      let itself = Func (fun arguments -> apply !made arguments) in
-      made := eval { env with locals = Names.add name itself env.locals } lambda;
-      !made
-  | Is _ -> truth (holds env e <> None)
-  | If (test, yes, no) -> ( match holds env test with Some env -> eval env yes | None -> eval env no)
+      let lambda = code { scope with names = name :: scope.names } lambda in
+      fun stops_as locals ->
+        let made = ref (Func (fun _ -> assert false)) in
+        let itself = Func (fun arguments -> apply !made arguments) in
+        made := lambda stops_as (itself :: locals);
+        !made
+  | Is _ ->
+      let _, test = holds scope e in
+      fun stops_as locals -> truth (test stops_as locals != no_fit)
+  | If (test, yes, no) ->
+      let inner, test = holds scope test in
+      let yes = code inner yes and no = code scope no in
+      fun stops_as locals ->
+        let found = test stops_as locals in
+        if found == no_fit then no stops_as locals else yes stops_as found
   | Match (value, arms) ->
-      let value = eval env value in
-      let rec go = function
-        | [] -> failwith "no case fits"
-        | arm :: rest -> (
-            let guarded locals =
-              let env = { env with locals } in
-              match arm.guard with None -> Some env | Some guard -> holds env guard
-            in
-            match fits_and env.locals arm.pattern value guarded with Some env -> eval env arm.body | None -> go rest)
+      let value = code scope value in
+      let arm (arm : arm) =
+        let names, fits = pattern scope.names arm.pattern in
+        let inner = { scope with names } in
+        match arm.guard with
+        | None -> (fits, None, code inner arm.body)
+        | Some guard ->
+            let inner, guard = holds inner guard in
+            (fits, Some guard, code inner arm.body)
       in
-      go arms
-  | Let (pattern, value, body) ->
-      let value = eval env value in
-      eval { env with locals = bind env.locals pattern value } body
+      let arms = List.map arm arms in
+      let rec go arms value stops_as locals =
+        match arms with
+        | [] -> failwith "no case fits"
+        | (fits, guard, body) :: rest ->
+            let found = fits value locals (match guard with None -> Fun.id | Some guard -> guard stops_as) in
+            if found == no_fit then go rest value stops_as locals else body stops_as found
+      in
+      fun stops_as locals -> go arms (value stops_as locals) stops_as locals
+  | Let (one, value, body) ->
+      let names, fits = pattern scope.names one in
+      let value = code scope value and body = code { scope with names } body in
+      fun stops_as locals ->
+        let value = value stops_as locals in
+        body stops_as (always (fits value locals Fun.id))
   | Arithmetic (FloorDiv, a, b) ->
-      let a = eval env a in
-      let b = eval env b in
-      let found = ready env.program "I64.floorDiv" [] in
-      call env.program (caller env e found) found "I64.floorDiv" [] [ a; b ]
-  | Arithmetic (op, a, b) -> (
-      let a = eval env a in
-      let b = eval env b in
-      match (a, b) with
-      | I a, I b -> I (arithmetic env.program (at env e) op a b)
-      | (C _ | P _), _ -> Option.get (own env.program (substitute env.vars e.ty) (Syntax.operator op) [ a; b ])
-      | a, b -> F (float_arithmetic env.program (at env e) op (float a) (float b)))
-  | Compare (op, one, other) -> (
-      let a = eval env one in
-      let b = eval env other in
-      match (a, b) with
-      | I a, I b -> compared op (Int64.compare a b)
-      (* As in `equal`: a NaN is not even equal to itself. *)
-      | F a, F b when op = Eq || op = Ne -> truth (a = b = (op = Eq))
-      | F a, F b -> compared op (Float.compare a b)
-      | S a, S b -> compared op (String.compare a b)
-      | _ -> (
-          let ty = substitute env.vars one.ty in
-          (* a > b is b < a, as in lower.ml: with a < that is no proper order inside of a tuple it is not the same as: not a ≤ b. *)
-          let order a b = order env.program ty a b in
-          let less a b = Option.get (own env.program ty "<" [ a; b ]) and has_own = own_order env.program ty a <> None in
-          let negate value = truth (value = I 0L) in
-          match op with
-          | Lt when has_own -> less a b
-          | Gt when has_own -> less b a
-          | Le when has_own -> negate (less b a)
-          | Ge when has_own -> negate (less a b)
-          | Eq -> truth (equal env.program ty a b)
-          | Ne -> truth (not (equal env.program ty a b))
-          | Lt -> truth (order a b < 0)
-          | Le -> truth (order a b <= 0)
-          | Gt -> truth (order b a < 0)
-          | Ge -> truth (order b a <= 0)))
-  | Negative a -> (
-      match eval env a with
-      | I n -> I (arithmetic env.program (at env e) Sub 0L n)
-      | F x -> F (-.x)
-      | value -> (
-          let own = own env.program (substitute env.vars a.ty) in
-          match own Syntax.own_negative [ value ] with Some found -> found | None -> Option.get (own "-" [ Option.get (own "0" []); value ])))
-  | ToFloat a -> F (Int64.to_float (int (eval env a)))
-  | Try value -> ( match eval env value with C (0, [ value ]) -> value | bad -> raise (Return bad))
-  | Return value -> raise (Return (eval env value))
+      let both = values scope [ a; b ] and found = once (fun () -> ready program "I64.floorDiv" []) in
+      fun stops_as locals ->
+        let given = both stops_as locals in
+        let found = found () in
+        call program (caller stops_as e found) found "I64.floorDiv" [] given
+  | Arithmetic (op, a, b) ->
+      let ty = type_of e.ty and a = code scope a and b = code scope b in
+      fun stops_as locals -> (
+        let a = a stops_as locals in
+        let b = b stops_as locals in
+        match (a, b) with
+        | I a, I b -> I (arithmetic program (at stops_as e) op a b)
+        | (C _ | P _), _ -> Option.get (own program ty (Syntax.operator op) [ a; b ])
+        | a, b -> F (float_arithmetic program (at stops_as e) op (float a) (float b)))
+  | Compare (op, one, other) ->
+      let ty = type_of one.ty and one = code scope one and other = code scope other in
+      fun stops_as locals -> (
+        let a = one stops_as locals in
+        let b = other stops_as locals in
+        match (a, b) with
+        | I a, I b -> compared op (Int64.compare a b)
+        (* As in `equal`: a NaN is not even equal to itself. *)
+        | F a, F b when op = Eq || op = Ne -> truth (a = b = (op = Eq))
+        | F a, F b -> compared op (Float.compare a b)
+        | S a, S b -> compared op (String.compare a b)
+        | _ -> (
+            (* a > b is b < a, as in lower.ml: with a < that is no proper order inside of a tuple it is not the same as: not a ≤ b. *)
+            let order a b = order program ty a b in
+            let less a b = Option.get (own program ty "<" [ a; b ]) and has_own = own_order program ty a <> None in
+            let negate value = truth (value = I 0L) in
+            match op with
+            | Lt when has_own -> less a b
+            | Gt when has_own -> less b a
+            | Le when has_own -> negate (less b a)
+            | Ge when has_own -> negate (less a b)
+            | Eq -> truth (equal program ty a b)
+            | Ne -> truth (not (equal program ty a b))
+            | Lt -> truth (order a b < 0)
+            | Le -> truth (order a b <= 0)
+            | Gt -> truth (order b a < 0)
+            | Ge -> truth (order b a <= 0)))
+  | Negative one ->
+      let ty = type_of one.ty and one = code scope one in
+      fun stops_as locals -> (
+        match one stops_as locals with
+        | I n -> I (arithmetic program (at stops_as e) Sub 0L n)
+        | F x -> F (-.x)
+        | value -> (
+            let own = own program ty in
+            match own Syntax.own_negative [ value ] with Some found -> found | None -> Option.get (own "-" [ Option.get (own "0" []); value ])))
+  | ToFloat one ->
+      let one = code scope one in
+      fun stops_as locals -> F (Int64.to_float (int (one stops_as locals)))
+  | Try one -> (
+      let one = code scope one in
+      fun stops_as locals -> match one stops_as locals with C (0, [ value ]) -> value | bad -> raise (Return bad))
+  | Return one ->
+      let one = code scope one in
+      fun stops_as locals -> raise (Return (one stops_as locals))
 
-and call_value env f arguments =
-  let f = eval env f in
-  let arguments = eval_all env arguments in
-  apply f arguments
+(* From left to right. *)
+and values scope all : named option -> value list -> value list =
+  match List.map (code scope) all with
+  | [] -> fun _ _ -> []
+  | [ a ] -> fun stops_as locals -> [ a stops_as locals ]
+  | [ a; b ] ->
+      fun stops_as locals ->
+        let a = a stops_as locals in
+        [ a; b stops_as locals ]
+  | all ->
+      let rec go all stops_as locals =
+        match all with
+        | [] -> []
+        | one :: rest ->
+            let value = one stops_as locals in
+            value :: go rest stops_as locals
+      in
+      go all
 
-and eval_all env = function
-  | [] -> []
-  | [ a ] -> [ eval env a ]
-  | a :: rest ->
-      let a = eval env a in
-      a :: eval_all env rest
-
-(* With the names that the condition binds; None if it is false. *)
-and holds env test =
+(* With the names that the condition binds; no_fit if it is false. *)
+and holds scope test : scope * (named option -> value list -> value list) =
   match test.e with
-  | Is (value, pattern) -> Option.map (fun locals -> { env with locals }) (fits env.locals pattern (eval env value))
-  | If (a, b, { e = Bool false; _ }) -> Option.bind (holds env a) (fun env -> holds env b)
-  | _ -> if int (eval env test) <> 0L then Some env else None
+  | Is (value, one) ->
+      let names, fits = pattern scope.names one in
+      let value = code scope value in
+      ({ scope with names }, fun stops_as locals -> fits (value stops_as locals) locals Fun.id)
+  | If (a, b, { e = Bool false; _ }) ->
+      let inner, a = holds scope a in
+      let inner, b = holds inner b in
+      ( inner,
+        fun stops_as locals ->
+          let found = a stops_as locals in
+          if found == no_fit then no_fit else b stops_as found )
+  | _ ->
+      let test = code scope test in
+      (scope, fun stops_as locals -> if int (test stops_as locals) <> 0L then locals else no_fit)
 
 (* In whose name this function stops when `e` calls it. *)
-and caller env (e : expr) found =
-  if not found.named then found.within else match env.stops_as with None -> Some (At e.pos) | Some (Within id) when found.f.id <> ".stop" -> Some (Asked_by id) | place -> place
+and caller stops_as (e : expr) found =
+  if not found.named then found.within else match stops_as with None -> Some (At e.pos) | Some (Within id) when found.f.id <> ".stop" -> Some (Asked_by id) | place -> place
 
 and func program id types arguments = let found = ready program id types in call program found.within found id types arguments
 
-and call program stops_as { f; code; early; _ } id types arguments =
+and call program stops_as { f; code; ensures; _ } id types arguments =
   !called id arguments;
   match code with
   | None -> primitive program (Option.value stops_as ~default:(At f.at)) id types arguments
+  | Some code when f.ensures = [] -> (code ()) stops_as arguments
   | Some code ->
-      let env = { program; vars = List.combine f.types types; locals = bind_all Names.empty f.params arguments; stops_as } in
-      let run () = if early then try eval env code with Return value -> value else eval env code in
-      if f.ensures = [] then run ()
-      else
-        let value = run () in
-        let one (promise : promise) = Option.iter (fun env -> need env promise.holds (place program promise.holds.test.pos)) (is_about env promise value) in
-        List.iter one f.ensures;
-        value
+      let value = (code ()) stops_as arguments in
+      (ensures ()) stops_as arguments value;
+      value
+
+and ready program id types =
+  (* f((x, x)) in f: written out, the type is twice as long at each call, and that of f([x]) is longer each time. Such a function is prepared at each call. *)
+  let is_small = List.for_all (Types.has_end ~most:30 0) types in
+  let name = if types = [] || not is_small then id else String.concat " " (id :: List.map (Types.show ~exact:true) types) in
+  match if is_small then Known.find_opt !known.ready name else None with
+  | Some found -> found
+  | None ->
+      let f = Derived.find program id types in
+      let body = the_body f in
+      (* A ? or a guard in it can end it. *)
+      let early = Option.fold ~none:false ~some:tries body in
+      let start = once (fun () -> let names, bind = parameters [] f.params in ({ program; vars = List.combine f.types types; names }, bind)) in
+      let prepare body =
+        once (fun () ->
+           let scope, bind = start () in
+           let run = code scope body in
+           if early then fun stops_as arguments -> try run stops_as (bind arguments []) with Return value -> value
+           else fun stops_as arguments -> run stops_as (bind arguments []))
+      in
+      let requires =
+        once (fun () ->
+           let scope, bind = start () in
+           let all = List.map (fun (c : condition) -> (c, code scope c.test)) f.requires in
+           fun at arguments ->
+             let locals = bind arguments [] and own = within f in
+             List.iter (fun (c, test) -> if int (test own locals) = 0L then breaks (env_of scope own locals) c (say program at)) all)
+      in
+      let ensures =
+        once (fun () ->
+           let scope, bind = start () in
+           let one (promise : promise) =
+             let names, fits = about scope.names promise in
+             let inner = { scope with names } in
+             let test = code inner promise.holds.test in
+             fun stops_as value locals ->
+               let found = fits value locals in
+               if found != no_fit && int (test stops_as found) = 0L then breaks (env_of inner stops_as found) promise.holds (place program promise.holds.test.pos)
+           in
+           let all = List.map one f.ensures in
+           fun stops_as arguments value ->
+             let locals = bind arguments [] in
+             List.iter (fun one -> one stops_as value locals) all)
+      in
+      let found = { f; code = Option.map (fun body -> prepare (whole f body)) body; named = in_name_of_caller id; within = within f; requires; ensures } in
+      if is_small then Known.replace !known.ready name found;
+      found
 
 and own program ty name arguments = Option.map (fun (id, types) -> func program id types arguments) (own_function program ty name)
 
-(* With the names of the result, if the promise says something about this one. *)
-and is_about env promise value =
-  let both locals p = Option.bind locals (fun locals -> fits locals p value) in
-  if List.exists (fun p -> fits env.locals p value <> None) promise.unless then None
-  else Option.map (fun locals -> { env with locals }) (List.fold_left both (Some env.locals) promise.fits)
+(* With the names of the result; no_fit if the promise says nothing about this one. *)
+and about names (promise : promise) : string list * (value -> value list -> value list) =
+  let unless = List.map (fun one -> snd (pattern names one)) promise.unless in
+  let both (names, before) one =
+    let names, fits = pattern names one in
+    (names, fun value locals -> let found = before value locals in if found == no_fit then no_fit else fits value found Fun.id)
+  in
+  let names, fits = List.fold_left both (names, fun _ locals -> locals) promise.fits in
+  (names, fun value locals -> if List.exists (fun other -> other value locals Fun.id != no_fit) unless then no_fit else fits value locals)
 
-(* What the body and the conditions of a function see. *)
-and inside program f types arguments =
-  let locals = bind_all Names.empty f.params arguments in
-  { program; vars = List.combine f.types types; locals; stops_as = within f }
+(* An expression for itself, for whoever has the names with their values. *)
+and eval (env : env) e =
+  let names, locals = List.split env.locals in
+  (code { program = env.program; vars = env.vars; names } e) env.stops_as locals
 
-and need env (c : condition) at =
-  if int (eval env c.test) = 0L then
-    let one (name, (e : expr)) =
-      let ty = look (substitute env.vars e.ty) and value = eval env e in
-      let size, what =
-        match (ty, value) with
-        | Con ("Array", _), A items -> (I (Int64.of_int (Array.length items)), "items")
-        | Con ("String", _), text -> (func env.program "String.length" [] [ text ], "characters")
-        | _ -> (I 0L, "")
-      in
-      name ^ " = " ^ text (func env.program "String.shortened" [] [ S (show ~made:true ~from:(file_of env.program c.test.pos) env.program ty value); size; S what ])
+(* The message for a condition that does not hold. *)
+and breaks (env : env) (c : condition) at =
+  let one (name, (e : expr)) =
+    let ty = look (substitute env.vars e.ty) and value = eval env e in
+    let size, what =
+      match (ty, value) with
+      | Con ("Array", _), A items -> (I (Int64.of_int (Array.length items)), "items")
+      | Con ("String", _), text -> (func env.program "String.length" [] [ text ], "characters")
+      | _ -> (I 0L, "")
     in
-    let advice = match Option.map (eval env) c.advice with Some (S text) -> text | _ -> "" in
-    stop "%s%s%s%s" at c.words (if c.shown = [] then "" else ", but " ^ String.concat ", " (List.map one c.shown)) advice
+    name ^ " = " ^ text (func env.program "String.shortened" [] [ S (show ~made:true ~from:(file_of env.program c.test.pos) env.program ty value); size; S what ])
+  in
+  let advice = match Option.map (eval env) c.advice with Some (S text) -> text | _ -> "" in
+  stop "%s%s%s%s" at c.words (if c.shown = [] then "" else ", but " ^ String.concat ", " (List.map one c.shown)) advice
 
 (* What the runtime or the compiler has. *)
 and primitive program at id types arguments =
@@ -657,12 +836,29 @@ and primitive program at id types arguments =
 
 let () = run_function := func
 
+(* ---- for tried.ml and compare.ml ---- *)
+
+(* What the body and the conditions of a function see. *)
+let inside program (f : func) types arguments =
+  let names, bind = parameters [] f.params in
+  { program; vars = List.combine f.types types; locals = List.combine names (bind arguments []); stops_as = within f }
+
+let need env (c : condition) at = if int (eval env c.test) = 0L then breaks env c at
+
+(* With the names of the result, if the promise says something about this one. *)
+let is_about (env : env) promise value =
+  let names, locals = List.split env.locals in
+  let names, fits = about names promise in
+  let found = fits value locals in
+  if found == no_fit then None else Some { env with locals = List.combine names found }
+
 (* ---- values for properties ---- *)
 
 (* One expression for all rounds, so that the way through the type is gone only once. *)
 let random program ty =
   let value = Drawn.draw program (Derived.local "size" i64) ty in
-  fun round -> eval { program; vars = []; locals = Names.add "size" (I (Int64.of_int (Drawn.size_in round))) Names.empty; stops_as = None } value
+  let run = code { program; vars = []; names = [ "size" ] } value in
+  fun round -> run None [ I (Int64.of_int (Drawn.size_in round)) ]
 
 (* ---- the same surface as a native program: what it prints, and how it ends ---- *)
 
@@ -670,7 +866,7 @@ type outcome = { out : string; err : string; code : int }
 
 let run_main ?(arguments = []) program input =
   Known.reset !constants;
-  Known.reset !known;
+  Known.reset !known.ready;
   Buffer.clear printed;
   words := arguments;
   let main = Hashtbl.find program.functions "main" in
@@ -698,33 +894,42 @@ let run_main ?(arguments = []) program input =
 exception Failed of string list
 
 let show_from program pos ty value = show ~made:true ~from:(file_of program pos) program ty value
+let no_names program = { program; vars = []; names = [] }
 
-let statement program env =
+let rec statements scope : statement list -> value list -> unit =
+  let program = scope.program in
   let show = show_from program in
   function
-    | Bind (pattern, value) ->
-        let value = eval env value in
-        { env with locals = Option.get (fits env.locals pattern value) }
-    | Assert (test, pos) ->
-        let failed why = raise (Failed [ Printf.sprintf "%sthis does not hold%s" (place program pos) why ]) in
-        (match test.e with
-        | Compare (Eq, a, b) ->
-            let left = eval env a in
-            let right = eval env b in
-            if not (equal program a.ty left right) then failed (Printf.sprintf ": %s = %s" (show pos a.ty left) (show pos b.ty right))
-        | _ -> if int (eval env test) = 0L then failed "");
-        env
-
-let no_names program = { program; vars = []; locals = Names.empty; stops_as = None }
+  | [] -> ignore
+  | Bind (one, value) :: rest ->
+      let value = code scope value and names, fits = pattern scope.names one in
+      let rest = statements { scope with names } rest in
+      fun locals -> rest (always (fits (value None locals) locals Fun.id))
+  | Assert (test, pos) :: rest -> (
+      let failed why = raise (Failed [ Printf.sprintf "%sthis does not hold%s" (place program pos) why ]) in
+      let rest = statements scope rest in
+      match test.e with
+      | Compare (Eq, a, b) ->
+          let left = code scope a and right = code scope b in
+          fun locals ->
+            let left = left None locals in
+            let right = right None locals in
+            if not (equal program a.ty left right) then failed (Printf.sprintf ": %s = %s" (show pos a.ty left) (show pos b.ty right));
+            rest locals
+      | _ ->
+          let test = code scope test in
+          fun locals ->
+            if int (test None locals) = 0L then failed "";
+            rest locals)
 
 (* ---- one property: smaller.ml ---- *)
 
 let draw_values program ~round draws = List.map (fun (_, _, ty) -> random program ty round) draws
 
-(* What does not hold with these values: nothing if all does. *)
-let try_property program ~draws ~body values =
-  let locals = List.fold_left2 (fun locals (_, own, _) value -> Names.add own value locals) Names.empty draws values in
-  match List.fold_left (statement program) { (no_names program) with locals } body with _ -> [] | exception Failed reasons -> reasons
+(* What does not hold with these values: nothing if all does. The property is prepared once for all that it is tried with. *)
+let try_property program ~draws ~body =
+  let run = statements { (no_names program) with names = List.rev_map (fun (_, own, _) -> own) draws } body in
+  fun values -> match run (List.rev values) with () -> [] | exception Failed reasons -> reasons
 
 (* with n = 3 *)
 let with_values program ~draws ~body values =
@@ -734,21 +939,21 @@ let with_values program ~draws ~body values =
 (* For each test its name, and why it failed: nothing if it passed. `better`: what to say of a property that failed or stopped in this round. *)
 let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
   Known.reset !constants;
-  Known.reset !known;
-  let show = show_from program and statement = statement program and empty = no_names program in
+  Known.reset !known.ready;
+  let show = show_from program and empty = no_names program in
   let run test = match test with
     | Row { actual; expected; _ } ->
-        let got = eval empty actual in
-        let wanted = eval empty expected in
+        let got = (code empty actual) None [] in
+        let wanted = (code empty expected) None [] in
         if not (equal program actual.ty got wanted) then
           raise (Failed [ Printf.sprintf "got %s, expected %s" (show actual.pos actual.ty got) (show actual.pos expected.ty wanted) ])
-    | Block { body; _ } -> ignore (List.fold_left statement empty body)
+    | Block { body; _ } -> statements empty body []
     | Property { draws; body; _ } ->
-        let draw = List.map (fun (_, _, ty) -> random program ty) draws in
+        let draw = List.map (fun (_, _, ty) -> random program ty) draws and tried = try_property program ~draws ~body in
         for round = 0 to Drawn.rounds - 1 do
           let before = !seed in
           let values = List.map (fun draw -> draw round) draw in
-          let said = match try_property program ~draws ~body values with [] -> [] | reasons -> reasons @ with_values program ~draws ~body values | exception Stop why -> [ "stopped: " ^ why ] in
+          let said = match tried values with [] -> [] | reasons -> reasons @ with_values program ~draws ~body values | exception Stop why -> [ "stopped: " ^ why ] in
           if said <> [] then raise (Failed (better test ~round ~seed:before said))
         done
   in

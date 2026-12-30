@@ -52,7 +52,7 @@ where it matters (`bn-38j`).
   If two branches changed the file, run it again after the merge.
   The parts of the suite run at the same time (`side` in `test/suite.ml`), so the longest one decides how long an edit takes; the same output
   shows the seconds of each.
-  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-29: 26 G in all after an edit, 57 G for `./check all`).
+  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-29: 23 G in all after an edit, 49 G for `./check all`).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.
@@ -108,7 +108,7 @@ where it matters (`bn-38j`).
 | `memory.ml` | who holds what, when it is freed or used again |
 | `clif.ml`, `build.ml` | to Cranelift's text form, object file, linking |
 | `eval.ml` | the second answer, for tests only |
-| `backend/object`, `backend/runtime` | the two Rust parts: Cranelift, and what a program needs while it runs |
+| `backend/object`, `backend/runtime` | the two Rust parts: Cranelift, and what a program needs while it runs. `backend/build` builds both; `./check` does that itself |
 | `test/` | `suite.ml` runs all files of `good/`, `refused/`, `stops/`, and the programs of several files in `files/`; `random_programs.ml`; `planted/`; `against_python.py` for numbers and letters, by hand. A new part of the language gets files of its own there |
 | `notes/` | how the start and the memory were decided and measured. [notes/tasks.md](notes/tasks.md): where to start when a program needs tasks, cancellation or a server |
 

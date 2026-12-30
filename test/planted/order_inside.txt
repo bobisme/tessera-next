@@ -5,8 +5,8 @@ src/fit.ml
 
 == types that get larger inside of themselves have no end for =
 src/types.ml
---   depth < 100 && left 1000 ty > 0
-++   depth < 100 && left 1000 ty > min_int
+--   depth < 100 && left most ty > 0
+++   depth < 100 && left most ty > min_int
 
 == a type that is in itself twice is looked at twice each time
 src/types.ml

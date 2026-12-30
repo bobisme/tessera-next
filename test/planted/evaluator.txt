@@ -1,17 +1,17 @@
 == a function that is derived for one type counts for all types
 src/eval.ml
---           Known.replace !known f.id found;
-++           Known.replace !known id found;
+--   let name = if types = [] || not is_small then id else String.concat " " (id :: List.map (Types.show ~exact:true) types) in
+++   let name = if types = [] || Hashtbl.mem Derived.makers id then id else String.concat " " (id :: List.map (Types.show ~exact:true) types) in
 
 == a ? does not end a function in the evaluator
 src/eval.ml
--- early = Option.fold ~none:false ~some:tries body;
-++ early = Option.fold ~none:false ~some:(fun body -> tries body && false) body;
+--       let early = Option.fold ~none:false ~some:tries body in
+++       let early = Option.fold ~none:false ~some:(fun body -> tries body && false) body in
 
 == what a function validates is left out in the evaluator
 src/eval.ml
--- code = Option.map (whole f) body;
-++ code = body;
+-- prepare (whole f body)
+++ prepare body
 
 == ≥ of two numbers is > in the evaluator
 src/eval.ml
@@ -22,3 +22,25 @@ src/eval.ml
 src/compare.ml
 --     let mark pos = let k = (is_old, key pos) in
 ++     let mark pos = let k = (is_old || true, key pos) in
+
+== a type that grows at each call is written out in the evaluator
+src/eval.ml
+--   let is_small = List.for_all (Types.has_end ~most:30 0) types in
+++   let is_small = List.for_all (fun _ -> true) types in
+
+== a type of a thousand parts is written out at each call in the evaluator
+src/eval.ml
+-- Types.has_end ~most:30 0
+++ Types.has_end 0
+
+== what the evaluator could not prepare once stays broken
+src/eval.ml
+--   let made = ref None in
+--   fun () -> match !made with Some value -> value | None -> let value = make () in made := Some value; value
+++   let all = lazy (make ()) in
+++   fun () -> Lazy.force all
+
+== what a function promises is tried without counting steps
+src/tried.ml
+-- (within (fun () -> Eval.ready program id types))
+++ (Eval.ready program id types)

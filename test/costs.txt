@@ -1,37 +1,37 @@
-  5661  good files, evaluator
-  2965  command
-  2283  good files
-  2009  compared
-  1988  good files, native
-  1896  compiler in Tessera, with words, evaluator
-  1365  compiler in Tessera, with words
-  1286  hints
-   922  promises
-   760  stops
-   651  small ones
-   650  refused
-   600  checker in Tessera
-   599  compiler in Tessera
-   468  other files with tests, evaluator
-   370  other files with tests
-   325  other files with tests, native
-   323  one's own names
-   313  stops, native
-   293  compiler in Tessera, evaluator
-   252  compiler in Tessera, native
-   198  programs with words
-   182  programs with words, evaluator
-   176  more programs with words
-   149  programs that the command starts
-   101  before the tests
+  3388  good files, evaluator
+  2768  command
+  2263  good files
+  2004  compared
+  1550  good files, native
+  1284  compiler in Tessera, with words, evaluator
+  1265  hints
+  1254  compiler in Tessera, with words
+   780  promises
+   758  stops
+   658  refused
+   650  small ones
+   647  checker in Tessera
+   597  compiler in Tessera
+   416  other files with tests
+   365  one's own names
+   353  other files with tests, evaluator
+   287  other files with tests, native
+   267  stops, native
+   232  compiler in Tessera, evaluator
+   225  compiler in Tessera, native
+   196  programs with words
+   172  programs with words, evaluator
+   164  more programs with words
+   155  programs that the command starts
+   105  before the tests
     74  library again
-    55  more programs with words, evaluator
-    52  one's own names, evaluator
-    48  programs with input
-    45  stops, evaluator
-    42  programs with input, native
+    57  more programs with words, evaluator
+    53  stops, evaluator
+    49  programs with input
     42  advice
-    31  programs with input, evaluator
-    29  checking the library
+    37  programs with input, native
+    36  one's own names, evaluator
+    36  programs with input, evaluator
+    30  checking the library
     13  collect
-     7  small ones, native
+     6  small ones, native

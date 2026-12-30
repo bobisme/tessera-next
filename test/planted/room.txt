@@ -26,24 +26,24 @@ backend/object/src/main.rs
 
 == a call in the evaluator does not look at what the function requires
 src/eval.ml
---       | { f = { requires = []; _ }; _ } as found ->
-++       | found when id <> "" ->
+-- arguments) when (Hashtbl.find program.functions id).requires = [] -> (
+++ arguments) when Hashtbl.mem program.functions id -> (
 
 == a call in the evaluator is a step less
 src/eval.ml
---           !step f;
-++           ignore (step, f);
+-- fun stops_as locals -> !step f; given stops_as locals
+++ fun stops_as locals -> ignore f; given stops_as locals
 
 == the types of a call in the evaluator are those of the function around it
 src/eval.ml
---       let types = if types = [] then [] else List.map (substitute env.vars) types in
---       match ready env.program id types with
-++       match ready env.program id types with
+--       (* The same as below, without a value for the function. *)
+--       let types = List.map (substitute scope.vars) types in
+++       (* The same as below, without a value for the function. *)
 
 == two kinds of declarations with the same words are one
 src/clif.ml
---   match List.find_opt (fun one -> String.equal one.key key && String.equal one.prefix prefix) s.declared with
-++   match List.find_opt (fun one -> String.equal one.key key) s.declared with
+--   let key = prefix ^ key in
+++   let key = "" ^ key in
 
 == a value has the number of the one before it
 src/clif.ml
@@ -72,3 +72,52 @@ src/eval.ml
 src/eval.ml
 --     let mixed = (eight 0 * 0x1E3779B97F4A7C15) lxor eight (n - 8) in
 ++     let mixed = eight (n - 8) in
+
+== a number that ends with 0 is a digit short
+src/clif.ml
+--     if n > -10 then at else go (at - 1) (n / 10)
+++     if n >= -10 then at else go (at - 1) (n / 10)
+
+== a number below zero loses its sign
+src/clif.ml
+-- (Bytes.set bytes (first - 1) '-'; first - 1)
+++ (first + 0)
+
+== a number of 64 bits is written with 63
+src/clif.ml
+-- if of_int (to_int n) = n then string_of_int (to_int n) else to_string n
+++ if n = n then string_of_int (to_int n) else to_string n
+
+== the evaluator works out the second of two values first
+src/eval.ml
+--         let a = a stops_as locals in
+--         [ a; b stops_as locals ]
+++         let b = b stops_as locals in
+++         [ a stops_as locals; b ]
+
+== the evaluator works out the last of many values first
+src/eval.ml
+--             let value = one stops_as locals in
+--             value :: go rest stops_as locals
+++             let others = go rest stops_as locals in
+++             one stops_as locals :: others
+
+== alternatives with their names in another order mix them up in the evaluator
+src/eval.ml
+--         if List.equal String.equal found wanted then fits
+++         if List.compare_lengths found wanted = 0 then fits
+
+== a function with a ? in the evaluator ends the one around it
+src/eval.ml
+--       if tries body then fun stops_as locals -> Func
+++       if tries body && false then fun stops_as locals -> Func
+
+== the evaluator finds an own number of a type without its types
+src/eval.ml
+--           | Some (id, types) -> fun _ _ -> func program id types []
+++           | Some (id, _) -> fun _ _ -> func program id [] []
+
+== compare does not see what the evaluator works out
+src/compare.ml
+-- Eval.nothing_known ~counted:true
+++ Eval.nothing_known ~counted:false

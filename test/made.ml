@@ -44,7 +44,7 @@ type work = { name : string; dups : int; static_dups : int; drops : int; static_
 type counts = { sites : site list; users : (string * int * int) list; (* function, site, how many *) works : work list; runtime : int * int; program : Typed.program }
 
 (* Beside the usual one: ./check builds it. *)
-let runtime_file = "count/release/libtessera_runtime.a"
+let runtime_file = "count/release/tessera-runtime.o"
 
 let link code target =
   let backend = Lazy.force Build.backend in
@@ -52,7 +52,7 @@ let link code target =
   if not (Sys.file_exists runtime) then raise (Build.Failed (runtime ^ " is missing; ./check made builds it"));
   Build.write_file (target ^ ".clif") code;
   List.iter
-    (fun (what, program, words) -> Build.must what program (List.map (fun word -> if Filename.basename word = "libtessera_runtime.a" then runtime else word) words))
+    (fun (what, program, words) -> Build.must what program (List.map (fun word -> if Filename.basename word = "tessera-runtime.o" then runtime else word) words))
     (Build.commands ~backend target);
   Sys.remove (target ^ ".clif");
   Sys.remove (target ^ ".o")

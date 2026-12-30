@@ -20,8 +20,10 @@ src/lower.ml
 
 == the evaluator does not try the next alternative after a guard
 src/eval.ml
---   | POr parts, _ -> List.find_map (fun p -> fits_and locals p value next) parts
-++   | POr parts, _ -> next (List.find_map (fun p -> fits_and locals p value Option.some) parts |> Option.value ~default:locals)
+--             let found = fits value locals next in
+--             if found == no_fit then go rest value locals next else found
+++             let found = fits value locals Fun.id in
+++             if found == no_fit then go rest value locals next else next found
 
 == the text of a number between two others takes the even digit
 src/syntax.ml

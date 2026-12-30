@@ -57,6 +57,24 @@ let data_number n key line =
       n.data_list <- line i :: n.data_list;
       i
 
+(* The text is mostly numbers. The functions of OCaml with these names ask the C library, which takes ten times as long. *)
+let string_of_int n =
+  let bytes = Bytes.create 20 in
+  (* Below zero, since the smallest number has no other one above it. *)
+  let rec go at n =
+    Bytes.set bytes at (Char.chr (48 - (n mod 10)));
+    if n > -10 then at else go (at - 1) (n / 10)
+  in
+  let first = go 19 (if n < 0 then n else -n) in
+  let first = if n < 0 then (Bytes.set bytes (first - 1) '-'; first - 1) else first in
+  Bytes.sub_string bytes first (20 - first)
+
+module Int64 = struct
+  include Int64
+
+  let to_string n = if of_int (to_int n) = n then string_of_int (to_int n) else to_string n
+end
+
 let hex bytes = String.init (2 * String.length bytes) (fun i -> let c = Char.code bytes.[i / 2] in "0123456789abcdef".[if i land 1 = 0 then c lsr 4 else c land 15])
 
 let word n =
@@ -70,14 +88,14 @@ let forever = 0x40000000L
 let object_layout l = Int64.logor (Int64.of_int (l.size lsl 2)) (if l.size > 23 then 0L else Int64.shift_left l.refs 9)
 let text_layout = 1L
 
-type declared = { prefix : string; key : string; name : string; line : string }
-
 type state = {
   n : numbers;
   self : string;
   mutable value : int;
   mutable block : int;
-  mutable declared : declared list; (* what stands at the top of the function *)
+  declared : (string, string) Hashtbl.t; (* names of what stands at the top of the function *)
+  counts : (string, int) Hashtbl.t; (* how many of them begin with fn, and so on *)
+  top : Buffer.t;
   mutable out : Buffer.t;
   cold : Buffer.t; (* the stops, behind everything else *)
   floats : (string, string) Hashtbl.t; (* the F64 that the bits in a value were made of *)
@@ -110,12 +128,16 @@ let compute s texts =
 
 (* Entries such as fn0, sig3 or gv2, one for each key. `text` is only asked for a new one. *)
 let declare s prefix key text =
-  match List.find_opt (fun one -> String.equal one.key key && String.equal one.prefix prefix) s.declared with
-  | Some one -> one.name
+  let key = prefix ^ key in
+  match Hashtbl.find_opt s.declared key with
+  | Some name -> name
   | None ->
       let text = text () in
-      let name = prefix ^ string_of_int (List.length (List.filter (fun one -> String.equal one.prefix prefix) s.declared)) in
-      s.declared <- { prefix; key; name; line = Printf.sprintf "    %s = %s\n" name text } :: s.declared;
+      let count = Option.value ~default:0 (Hashtbl.find_opt s.counts prefix) in
+      let name = prefix ^ string_of_int count in
+      Hashtbl.replace s.counts prefix (count + 1);
+      Hashtbl.add s.declared key name;
+      List.iter (Buffer.add_string s.top) [ "    "; name; " = "; text; "\n" ];
       name
 
 let words count = String.concat ", " (List.init count (fun _ -> "i64"))
@@ -128,13 +150,13 @@ let function_name s name =
   let i = function_number s.n "local" name in
   declare s "fn" ("local " ^ name) (fun () ->
       let params, results = Hashtbl.find s.n.sizes name in
-      Printf.sprintf "colocated u0:%d %s" i (signature s ~results:(List.length results) params "tail"))
+      String.concat "" [ "colocated u0:"; string_of_int i; " "; signature s ~results:(List.length results) params "tail" ])
 
 let runtime_name s name count =
   let i = function_number s.n "import" name in
-  declare s "fn" ("import " ^ name) (fun () -> Printf.sprintf "colocated u0:%d %s" i (signature s count "system_v"))
+  declare s "fn" ("import " ^ name) (fun () -> String.concat "" [ "colocated u0:"; string_of_int i; " "; signature s count "system_v" ])
 
-let address s i = compute s [ "symbol_value.i64 "; declare s "gv" (string_of_int i) (fun () -> Printf.sprintf "symbol colocated u1:%d" i) ]
+let address s i = compute s [ "symbol_value.i64 "; declare s "gv" (string_of_int i) (fun () -> "symbol colocated u1:" ^ string_of_int i) ]
 
 (* An object that stands in the program: a word for its count, then the others. *)
 let static s key kind words layout tail =
@@ -631,7 +653,7 @@ let func n (f : func) =
   let entry = f.name = Core.entry in
   let number = (if entry then function_number n "export" "tessera_entry" else function_number n "local" f.name) in
   let s =
-    { n; self = f.name; value = -1; block = 0; declared = []; out = Buffer.create 1024; cold = Buffer.create 256; floats = Hashtbl.create 16; loop = "block1"; round = "" }
+    { n; self = f.name; value = -1; block = 0; declared = Hashtbl.create 16; counts = Hashtbl.create 8; top = Buffer.create 256; out = Buffer.create 1024; cold = Buffer.create 256; floats = Hashtbl.create 16; loop = "block1"; round = "" }
   in
   let given = List.map (fun _ -> new_value s) f.params in
   let own = List.map (fun (v, _) -> (v, new_value s)) f.params in
@@ -649,7 +671,7 @@ let func n (f : func) =
   ignore (emit s { vars = M.of_list own; labels = [] } ~last:true f.body);
   Printf.sprintf "; %s\nfunction u0:%d(%s) -> %s %s {\n%s%s%s}\n" f.name number (words (List.length f.params)) (words (List.length f.results))
     (if entry then "system_v" else "tail")
-    (String.concat "" (List.rev_map (fun one -> one.line) s.declared))
+    (Buffer.contents s.top)
     (Buffer.contents s.out) (Buffer.contents s.cold)
 
 (* The whole file for the object writer. *)
