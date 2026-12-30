@@ -1,0 +1,291 @@
+== the type of what is read, shown, chosen or made
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+type More ← ⟨x: I64, y: I64 ← 0⟩
+type Long ← ⟨x: I64⟩
+  f"{_}" ← "long text"
+type Empty ← ⟨x: I64⟩
+  f"{_}" ← ""
+type Five ← Five(I64)
+  Five(a) + Five(b) ← Five(a + b)
+  0 ← Five(5)
+type Zero ← Zero(I64)
+  Zero(a) + Zero(b) ← Zero(a + b)
+  0 ← Zero(0)
+type Up ← Up(I64)
+  Up(a) < Up(b) ← a < b
+type Down ← Down(I64)
+  Down(a) < Down(b) ← b < a
+type Plenty ← ⟨x: I64 ← 5⟩
+type Few ← ⟨x: I64 ← 0⟩
+shown(x: a) → String ← f"{x}"
+long(x: a) → (n: I64)
+  ensures n = length(f"{x}")
+  ← length(f"{x}")
+two(x: a, y: b) → (n: I64)
+  ensures n = length(shown(x)) - length(shown(y))
+  ← length(shown(x)) - length(shown(y))
+handedOn(text: String) → (Array (Result Free JsonError), Array (Result More JsonError)) ← (map([text], Free.fromJson), map([text], More.fromJson))
+handedOnInside(text: String) → (Array (Array (Result Small JsonError)), Array (Array (Result Free JsonError))) ←
+  (map([[text]], ts ↦ map(ts, Small.fromJson)), map([[text]], ts ↦ map(ts, Free.fromJson)))
+handedOnTwice(text: String) → (Array I64, Array I64) ←
+  (map(map([text], Small.fromJson), one ↦ if one is Ok(p) then p.x else 0), map(map([text], Free.fromJson), one ↦ if one is Ok(p) then p.x else 0))
+only(x: a) → a ← x
+pairs(s: Small, f: Free) → (Array I64, Array I64) ← (map(map([s], only), one ↦ one.x), map(map([f], only), one ↦ one.x))
+called(text: String) → (Result Small JsonError, Result Free JsonError) ← (Small.fromJson(text), Free.fromJson(text))
+texts(n: I64) → (String, String, String, String, String, String) ← (f"{97}", f"{'a'}", f"{[97]}", f"{['a']}", shown(97), shown('a'))
+json1(n: I64) → (String, String) ← (toJson(97), toJson('a'))
+wide(n: I64) → (String, String) ← (f"{F64.from(2)}", f"{2}")
+looks(n: I64) → (String, String) ←
+  a: Long ← ⟨x: n⟩
+  b: Empty ← ⟨x: n⟩
+  (f"{a}", f"{b}")
+looksInside(n: I64) → (String, String) ←
+  a: Long ← ⟨x: n⟩
+  b: Empty ← ⟨x: n⟩
+  (f"{[a]}", f"{[b]}")
+promised(n: I64) → (I64, I64) ← (long(97), long('a'))
+order(n: I64, m: I64) → (Bool, Bool) ← (Up(n) < Up(m), Down(n) < Down(m))
+sorted(n: I64, m: I64) → (Array Up, Array Down) ← (sort([Up(n), Up(m)]), sort([Down(n), Down(m)]))
+zeros(n: I64) → (Five, Zero) ←
+  a: Array Five ← []
+  b: Array Zero ← []
+  (sum(a), sum(b))
+zerosOf(_: Array a, _: Array b) → (a, b)
+  where Num a, Num b
+  ←
+  p: Array a ← []
+  q: Array b ← []
+  (sum(p), sum(q))
+defaults(n: I64) → (I64, I64) ←
+  a: Plenty ← ⟨..⟩
+  b: Few ← ⟨..⟩
+  (a.x, b.x)
+turned(x: a, y: b) → (I64, I64) ← (two(x, y), two(y, x))
+parsed(t: String) → (String, String) ← (f"{I64.parse(t)}", f"{F64.parse(t)}")
+minus(x: F64) → (String, String, String, String) ← (f"{0.0}", f"{-0.0}", f"{x + 0.0}", f"{x + -0.0}")
+less(x: F64) → (F64, F64) ← (x - x, x × 0.0)
+whole(n: I64, m: I64) → (I64, I64, I64, I64) ← (n - n, n + m - m, m + n, 2 × n - (n - m))
+arms(n: I64) → (I64, I64) ←
+  a ← match n
+    0 → 1
+    _ → 2
+  b ← match n
+    0 → 3
+    _ → 4
+  (a, b)
+either(p: (I64, I64)) → (I64, I64, I64) ← match p
+  (0, x) | (x, 0) → (x, p.1, p.0)
+  _ → (0, 0, 0)
+chosen(n: I64, c: Bool) → (Free, Small) ←
+  a: Free ← if c then ⟨x: n⟩ else ⟨x: 0⟩
+  b: Small ← if c then ⟨x: n⟩ else ⟨x: 0⟩
+  (a, b)
+test "types"
+  _ ← (handedOnTwice("{\"x\": 7}"), pairs(⟨x: 1⟩, ⟨x: 7⟩), less(1.5), whole(5, 7), arms(1), either((0, 7)), either((7, 0)), zerosOf([1], [1.5]))
+  _ ← (handedOn("{\"x\": 7}"), handedOnInside("{\"x\": 7}"), called("{\"x\": 7}"), texts(1), json1(1), wide(1), looks(1), looksInside(1), promised(1))
+  _ ← (order(1, 2), sorted(1, 2), zeros(1), defaults(1), turned(1, "aaa"), parsed("7"), minus(-0.0), chosen(1, true))
+
+== lambdas: what they take along, how deep they stand, and what a guard or a ? leaves
+apply(f: a → b, x: a) → b ← f(x)
+outside(n: I64, m: I64) → (Array I64, Array I64) ← (map([1], _ ↦ n), map([1], _ ↦ m))
+outsideTwice(n: I64) → Array (Array I64) ← map([1, 2], k ↦ map([1], _ ↦ k + n))
+depth(ys: Array I64, zs: Array I64) → Array (Array I64, Array I64) ←
+  same ← (z: I64) ↦ z
+  map(ys, y ↦ (map(zs, _ ↦ y), map(zs, same)))
+depthInFilter(ys: Array I64, zs: Array I64) → Array (Array I64, Array I64) ←
+  large ← (z: I64) ↦ z > 2
+  map(ys, y ↦ (filter(zs, _ ↦ y > 2), filter(zs, large)))
+left(xs: Array I64) → (Array I64, Array I64) ←
+  a ← map(xs, x ↦
+    n ←
+      guard x > 7 else 1
+      5
+    n + 0)
+  (a, map(xs, _ ↦ 5))
+deepInside(ys: Array I64, zs: Array I64) → (Array (Array I64), Array (Array I64)) ← (map(ys, y ↦ map(zs, _ ↦ y)), map(ys, _ ↦ map(zs, z ↦ z)))
+leftInside(xs: Array I64) → Array I64 ←
+  a ← map(xs, x ↦
+    guard x > 7 else 1
+    5)
+  map(a, one ↦ one)
+leftByName(xs: Array I64) → Array I64 ←
+  f ← (x: I64) ↦
+    guard x > 7 else 1
+    5
+  map(map(xs, f), one ↦ one + 0)
+leftWithTry(texts: Array String) → Array (Result I64 NumberError) ←
+  a ← map(texts, text ↦
+    n ← I64.parse(text)?
+    Ok(if n > 0 then 5 else 5))
+  map(a, one ↦ one)
+leftInFold(xs: Array I64) → Array I64 ←
+  a ← map(xs, x ↦ fold([x, 1], 0, (_, y) ↦
+    guard y > 7 else 1
+    5))
+  map(a, one ↦ one)
+kept(xs: Array I64) → (Array I64, Array I64) ← (filter(xs, x ↦ x > 1), filter(xs, x ↦ x > 2))
+columns(xs: Array (I64, I64)) → (I64, I64) ← (sum(xs[].0), sum(xs[].1))
+handed(xs: Array I64) → (I64, I64) ← (apply(x ↦ x + 1, xs[0]), apply(x ↦ x + 2, xs[0]))
+behindFor(xs: Array I64, n: I64) → I64[0..] ←
+  for x in xs
+    guard 0 ≤ n ≤ 5 else 0
+    guard x > 0 else 1
+  max(0, n)
+itself(n: I64) → I64 ←
+  down(k: I64) → I64 ← if k ≤ 0 then n else down(k - 1) + k
+  down(3) + down(2)
+test "lambdas"
+  _ ← (outside(1, 2), outsideTwice(5), depth([1, 2], [3, 4]), depthInFilter([1, 5], [3, 1]), deepInside([1], [2]), left([1, 9]), leftInside([1, 9]), leftByName([1, 9]))
+  _ ← (leftWithTry(["1", "x"]), leftInFold([1, 9]), kept([1, 2, 3]), columns([(1, 2)]), handed([1]), itself(4), behindFor([], 7))
+
+== effects: each call of `next` gives another number
+use std.cli
+use std.fs
+use std.io
+type R ← ⟨read: String → I64, k: I64⟩
+type Way ← Direct | By(String → I64)
+type Two a ← ⟨v: a, k: I64⟩
+next(path: String) → I64
+  uses fs.read, fs.write
+  ←
+  text ← getOr(fs.readText(path), "")
+  if fs.append(path, "x") is Ok(_) then length(text) else -1
+both(k: I64, path: String) → I64
+  uses fs.read, fs.write
+  ← next(path) + k
+pair(x: a) → Two a ← ⟨v: x, k: 1⟩
+ask(r: R, t: String) → I64 ← r.read(t)
+askWay(w: Way, t: String) → I64 ← match w
+  Direct → 5
+  By(g) → g(t)
+apply(g: a → b, x: a) → b ← g(x)
+maker(g: String → I64) → (String → I64) ← p ↦ g(p) + 1
+promise(g: String → I64, t: String) → (n: I64)
+  ensures n ≥ 0
+  ← max(0, g(t))
+direct(t: String) → (I64, I64)
+  uses fs.read, fs.write
+  ← (next(t), next(t))
+library(t: String) → (String, String, I64, I64)
+  uses fs.read, fs.write
+  ←
+  a ← fs.readText(t)
+  n ← if fs.info(t) is Ok(Some(i)) then i.size else 0
+  _ ← next(t)
+  m ← if fs.info(t) is Ok(Some(i)) then i.size else 0
+  (f"{a}", f"{fs.readText(t)}", n, m)
+handedOn(t: String) → (Array I64, Array I64)
+  uses fs.read, fs.write
+  ← (map([t], next), map([t], next))
+lambda(t: String) → (Array I64, Array I64)
+  uses fs.read, fs.write
+  ←
+  h ← (p: String) ↦ next(p)
+  (map([t], h), map([t], h))
+gap(t: String) → (Array I64, Array I64)
+  uses fs.read, fs.write
+  ←
+  h ← both(1, _)
+  (map([t], h), map([t], h))
+parameter(g: String → I64, t: String) → (I64, I64, Array I64, Array I64) ← (g(t), g(t), map([t], g), map([t], g))
+parameterInLambda(g: String → I64, t: String) → (Array I64, Array I64) ←
+  h ← (p: String) ↦ g(p)
+  (map([t], h), map([t], h))
+parameterInGap(g: String → I64, t: String) → (Array I64, Array I64) ←
+  h ← apply(g, _)
+  (map([t], h), map([t], h))
+localOne(g: String → I64, t: String) → (Array I64, Array I64) ←
+  h(p: String) → I64 ← g(p)
+  (map([t], h), map([t], h))
+made(g: String → I64, t: String) → (Array I64, Array I64) ←
+  h ← maker(g)
+  (map([t], h), map([t], h))
+field(r: R, t: String) → (Array I64, Array I64, I64, I64) ←
+  h ← r.read
+  q ← ⟨..r, k: 2⟩
+  (map([t], h), map([t], h), ask(q, t), ask(q, t))
+case(w: Way, t: String) → (I64, I64) ← (askWay(w, t), askWay(w, t))
+inOption(o: Option (String → I64), t: String) → (Array I64, Array I64) ← match o
+  Some(g) → (map([t], g), map([t], g))
+  None → ([], [])
+inArray(gs: Array (String → I64), t: String) → (Array I64, Array I64) ←
+  g ← take(gs, 1)[0]
+  (map([t], g), map([t], g))
+generic(g: String → I64, t: String) → (I64, I64) ←
+  p ← pair(g)
+  h ← p.v
+  (sum(map([t], h)) + apply(q ↦ q(t), g), sum(map([t], h)) + apply(q ↦ q(t), g))
+promised(g: String → I64, t: String) → (I64, I64) ← (promise(g, t), promise(g, t))
+main() → Result Unit (IOError | cli.Exit)
+  uses args, fs.read, fs.write, stdout
+  ←
+  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  _ ← (direct(t), library(t), handedOn(t), lambda(t), gap(t), parameter(next, t), parameterInLambda(next, t), parameterInGap(next, t), localOne(next, t), made(next, t))
+  _ ← (field(⟨read: next, k: 1⟩, t), case(Way.By(next), t), inOption(Some(next), t), inArray([next], t), generic(next, t), promised(next, t))
+  io.print("done")
+
+== a look that calls what the value holds
+use std.cli
+use std.fs
+use std.io
+type R ← ⟨read: String → I64, k: I64⟩
+  f"{r}" ← f"{r.read("one_value.out")}"
+next(path: String) → I64
+  uses fs.read, fs.write
+  ←
+  text ← getOr(fs.readText(path), "")
+  if fs.append(path, "x") is Ok(_) then length(text) else -1
+twice(r: R) → (String, String) ← (f"{r}", f"{r}")
+main() → Result Unit (IOError | cli.Exit)
+  uses args, fs.read, fs.write, stdout
+  ←
+  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  _ ← twice(⟨read: _ ↦ next(t), k: 1⟩)
+  io.print("done")
+-- refused: calls a function that the value holds
+
+== a helper of a look has a condition that calls what the value holds
+use std.cli
+use std.fs
+use std.io
+type R ← ⟨read: String → I64, k: I64⟩
+  f"{r}" ← f"{shown(r)}"
+shown(r: R) → Result String String
+  validates r.read("") > 0 else "no"
+  ← Ok("yes")
+next(path: String) → I64
+  uses fs.read, fs.write
+  ←
+  text ← getOr(fs.readText(path), "")
+  if fs.append(path, "x") is Ok(_) then length(text) else -1
+twice(r: R) → (String, String) ← (f"{r}", f"{r}")
+main() → Result Unit (IOError | cli.Exit)
+  uses args, fs.read, fs.write, stdout
+  ←
+  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  _ ← twice(⟨read: _ ↦ next(t), k: 1⟩)
+  io.print("done")
+-- refused: calls a function that the value holds
+
+== a look calls what the value holds through a lambda that gives it back
+use std.cli
+use std.fs
+use std.io
+type R ← ⟨read: String → I64, k: I64⟩
+  f"{r}" ←
+    pick ← (_: I64) ↦ r.read
+    f"{pick(1)("")}"
+next(path: String) → I64
+  uses fs.read, fs.write
+  ←
+  text ← getOr(fs.readText(path), "")
+  if fs.append(path, "x") is Ok(_) then length(text) else -1
+twice(r: R) → (String, String) ← (f"{r}", f"{r}")
+main() → Result Unit (IOError | cli.Exit)
+  uses args, fs.read, fs.write, stdout
+  ←
+  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  _ ← twice(⟨read: _ ↦ next(t), k: 1⟩)
+  io.print("done")
+-- refused: calls a function that the value holds

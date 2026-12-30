@@ -1395,12 +1395,69 @@ let refused t facts env verdict (condition : condition) (limit : limit) goal val
             Printf.sprintf "%s; nothing says that %s%s. Give it a name and compare first: %s ← …, then %s" words text (if is_what = "" then "" else ", and " ^ is_what) name test
         | None -> Printf.sprintf "%s; nothing says that this is so%s. Give the value a name and compare it first, with an if or a guard" words (if is_what = "" then "" else ", and " ^ is_what))
 
+(* For test/one_value.ml: what the prover takes an expression for. `term`: a number, for this function; expressions with one number have one value: they have the same term, or
+   the same sum, as a + b - b and a. That holds as long as nothing changes that nobody knows: `within` says how many of the lambdas and arms with a guard `around` it have to be the
+   same call of it, 0 if only the function has to. `exactly`: the value itself, if it is written there. `shows`: does it prove this where the expression stands, of the value or of
+   its length? *)
+type taken_for = {
+  term : int;
+  around : int;
+  within : int;
+  exactly : [ `Whole of int | `Real of float | `Text of string | `Truth of bool ] option;
+  shows : [ `At_most of int | `At_least of int | `Shorter of int | `Longer of int | `Is of bool ] -> bool;
+}
+
+(* `around`: for each lambda around it, the last one first, how many terms there were in front of it. *)
+let taken_for t ~newest ~sums facts around (term : term) =
+  let rec last (term : term) =
+    match Hashtbl.find_opt newest term.id with
+    | Some id -> id
+    | None ->
+        let found =
+          match term.node with
+          | Own name when name.[0] = '?' -> term.id
+          (* `itself` stands for a place in the program, which is the same in each call. *)
+          | Op ("↦", _ :: outside) -> List.fold_left (fun id part -> max id (last part)) (-1) outside
+          | Op (_, parts) -> List.fold_left (fun id part -> max id (last part)) (if term.once then term.id else -1) parts
+          | _ -> -1
+        in
+        Hashtbl.replace newest term.id found;
+        found
+  in
+  let shows what =
+    let at_most n value = raw t "≤" [ value; number t n ] and at_least n value = raw t "≤" [ number t n; value ] in
+    let goal = match what with
+      | `At_most n -> at_most n term
+      | `At_least n -> at_least n term
+      | `Shorter n -> at_most (n - 1) (length t term)
+      | `Longer n -> at_least (n + 1) (length t term)
+      | `Is truth -> if truth then term else not_ t term
+    in
+    proven t facts goal = Proven
+  in
+  let sum = sum_of t term in
+  let parts = Ids.bindings sum.parts in
+  let number = match parts with
+    | [ (id, 1) ] when sum.rest = 0 -> id
+    | _ -> let key = (sum.rest, parts) in ( match Hashtbl.find_opt sums key with Some id -> id | None -> let id = -1 - Hashtbl.length sums in Hashtbl.replace sums key id; id)
+  in
+  let id = List.fold_left (fun id (part, _) -> max id (last (Hashtbl.find t.numbered part))) (-1) parts in
+  let exactly =
+    match term.node with
+    | _ when parts = [] -> Some (`Whole sum.rest)
+    | Real x -> Some (`Real x)
+    | Op ((("true" | "false") as name), []) -> Some (`Truth (name = "true"))
+    | Op (name, []) when String.starts_with ~prefix:"text " name -> Some (`Text (String.sub name 5 (String.length name - 5)))
+    | _ -> None
+  in
+  { term = number; around = List.length around; within = List.length (List.filter (fun before -> before <= id) around); exactly; shows }
+
 (* So many lengths and limits were asked for. Only the tests look at it. *)
 let limits_asked = ref 0
 
 (* All conditions at the calls of these functions. `on_limit`: instead, lengths and limits in types, also at the results of these functions, and it gets
-   those that are not proven. *)
-let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
+   those that are not proven. `watch`: nothing is asked, but it gets each expression of these functions. *)
+let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked ~table constants (functions : func list) =
   let is_wanted (condition : condition) = (condition.limit <> None) = (on_limit <> None) in
   let has_function = Effects.holds_function table and has_rules = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> []) table false in
   let field ty i =
@@ -1421,7 +1478,7 @@ let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
     in
     (* What can stand in front of a line there? *)
     let where = ref (if f.id = a_test then `Test else `Expression) in
-    let ask env facts (condition : condition) goal ~at ~callee ~value ~by_name ~is_place =
+    let ask env facts (condition : condition) goal ~at ~callee ~value ~by_name ~is_place = if watch = None then
       let verdict = proven t facts goal in
       let is_wrong () = proven t facts (not_ t goal) = Proven in
       match (on_limit, condition.limit) with
@@ -1488,11 +1545,13 @@ let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
     let is_ruled (e : expr) = has_rules && match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | _ -> false in
     let rec is_quiet (e : expr) = (not (is_ruled e)) && (match e.e with Return _ | Try { e = Case (1, _); _ } -> false | Global (id, _) -> id <> ".stop" && id <> ".impossible" && (find id).requires = [] | _ -> true) && List.for_all is_quiet (children e) in
     (* `last`: its value is that of the function. *)
+    let newest = Hashtbl.create 16 and sums = Hashtbl.create 16 and around = ref [] in
     let rec go ?(last = false) env facts (e : expr) =
       let last = last && own_limits <> [] in
+      Option.iter (fun watch -> watch e (taken_for t ~newest ~sums facts !around (term env e))) watch;
       match e.e with
-      | If (test, yes, no) when (not last) && is_quiet yes && is_quiet no -> go env facts test
-      | Match (value, arms) when (not last) && List.for_all (fun (arm : arm) -> is_quiet arm.body && Option.fold ~none:true ~some:is_quiet arm.guard) arms -> go env facts value
+      | If (test, yes, no) when (not last) && watch = None && is_quiet yes && is_quiet no -> go env facts test
+      | Match (value, arms) when (not last) && watch = None && List.for_all (fun (arm : arm) -> is_quiet arm.body && Option.fold ~none:true ~some:is_quiet arm.guard) arms -> go env facts value
       | If (test, yes, no) ->
           let facts = go env facts test in
           let known, names = tested env test in
@@ -1520,6 +1579,9 @@ let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
           let facts = go env facts value in
           let value = term env value in
           let arm (before, after) (arm : arm) =
+            (* With a guard, (x, _) | (_, x) is tried again with the other x: that is as if somebody called it twice. *)
+            let outside = !around in
+            if arm.guard <> None then around := Hashtbl.length t.terms :: outside;
             let inner = bind t env arm.pattern value in
             let fitting = fits t arm.pattern value in
             let here = assume before fitting in
@@ -1532,6 +1594,7 @@ let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
                   (assume here known, names, and_ t fitting known)
             in
             let behind = go ~last inner here arm.body in
+            around := outside;
             (assume before (not_ t whole), if behind.never then after else behind :: after)
           in
           let _, after = List.fold_left arm (facts, []) arms in
@@ -1576,10 +1639,12 @@ let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
         let value, known = item_of facts item i in
         (bind t env pattern value, List.fold_left assume facts (known @ typed t value pattern.pty), i + 1)
       in
+      around := Hashtbl.length t.terms :: !around;
       let env, facts, _ = List.fold_left one (env, facts, 0) params in
       if not is_round then incr inside;
       let facts = go env facts body in
       if not is_round then decr inside;
+      around := List.tl !around;
       facts
     (* The argument at i of a function that gets the items of an array as its argument `at`. *)
     and item_of facts item i =
@@ -1622,5 +1687,5 @@ let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
     (match e.e with Global (id, _) -> List.exists is_wanted (find id).requires && is_asked id | Product _ -> is_made e 0 | Case (tag, _) -> is_made e tag | _ -> false) || List.exists asks (children e)
   in
   let has_limit (f : func) = on_limit <> None && List.exists (fun (promise : promise) -> promise.holds.limit <> None) f.ensures in
-  List.iter (fun f -> if has_limit f || List.exists asks (conditions f @ Option.to_list (the_body f)) then through f) functions;
+  List.iter (fun f -> if watch <> None || has_limit f || List.exists asks (conditions f @ Option.to_list (the_body f)) then through f) functions;
   List.sort_uniq compare !found

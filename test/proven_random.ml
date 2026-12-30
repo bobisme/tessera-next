@@ -661,9 +661,9 @@ let places_of sub text =
   go 0 []
 
 (* Prints what is wrong, and gives how much was looked at, how much was proven, how often a length or limit was wrong in the evaluator, how often one of a field or a case, and what was wrong. `show`: also why a program is refused. *)
-let run ?(show = false) seed rounds =
+let run ?(show = false) ?(watched = max_int) seed rounds =
   let proven = ref 0 and all = ref 0 and refused = ref 0 and stopped = ref 0 and wrong = ref 0 in
-  let limits = ref 0 and unproven = ref 0 and too_far = ref 0 and of_types = ref 0 in
+  let compared = ref 0 and limits = ref 0 and unproven = ref 0 and too_far = ref 0 and of_types = ref 0 in
   for round = seed to seed + rounds - 1 do
     Random.init round;
     let text = program () in
@@ -675,7 +675,18 @@ let run ?(show = false) seed rounds =
     | Error [], _ -> incr refused
     | Ok program, _ ->
         Random.init round;
-        let said = (Eval.run_tests program).out in
+        (* And is each value what the prover takes it for, whether anybody asks for a limit there or not? `watched`: only in so many programs, since it costs three times as much as all else; what is known of the values in
+           every fourth of these. *)
+        let values = One_value.nothing () in
+        let tested () = (Eval.run_tests program).out in
+        let said = if round - seed < watched then One_value.(watched ~facts:((round - seed) mod 4 = 1) values program (functions ~library:false program)) tested else tested () in
+        compared := !compared + values.compared;
+        List.iter
+          (fun one ->
+            incr wrong;
+            Printf.printf "WRONG in program %d: %s\n" round one;
+            if !wrong < 3 then print_endline text)
+          (One_value.said values);
         stopped := !stopped + List.length (places_of " requires " said);
         let lines = places_of "line " said in
         limits := !limits + !Proven.limits_asked;
@@ -718,6 +729,6 @@ let run ?(show = false) seed rounds =
                 if !wrong < 3 then print_endline text)))
           !calls
   done;
-  ( sp "%d programs (%d refused), %d conditions, %d proven, %d stops by requires; %d lengths and limits in types, %d proven, %d stops, %d of them in fields and cases; %d wrong" rounds !refused !all !proven !stopped !limits
-      (!limits - !unproven) !too_far !of_types !wrong,
+  ( sp "%d programs (%d refused), %d conditions, %d proven, %d stops by requires; %d lengths and limits in types, %d proven, %d stops, %d of them in fields and cases; %d values compared; %d wrong" rounds !refused !all !proven !stopped !limits
+      (!limits - !unproven) !too_far !of_types !compared !wrong,
     !proven, !too_far, !of_types, !wrong )

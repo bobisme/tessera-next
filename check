@@ -24,6 +24,9 @@
 #   ./check calls [--list] FILES how many conditions at calls can `tessera check` prove? For notes/hints.md
 #   ./check dropped FILES        where do these programs drop a new state and use the old one? For notes/hints.md
 #   ./check proven SEED COUNT    is it true what check says about calls whose requires it can prove? 10,000 programs take a minute.
+#   ./check values [FILES]       is each value what the prover takes it for, when the tests of these programs run? Without FILES: all programs here, 12 seconds.
+#                                With --library also the functions of the library.
+#                                ./check proven does it for its random programs. See test/one_value.ml
 #   ./check steady SEED COUNT    does it say the same if lines and definitions about something else stand in between? 2,000 take a minute.
 #   ./check ends SEED COUNT      does the compiler come to an end with types that hold themselves in odd ways? 5,000 programs take about 15 seconds.
 #   ./check loops SEED COUNT     loops over commands with a state record: does one copy an array in each round, though nobody needs the old one?
@@ -109,6 +112,7 @@ case "$1" in
   calls) shift; compiler; limit 60; exec ./_build/default/test/count_calls.exe "$@" ;;
   dropped) shift; compiler; limit 60; exec ./_build/default/test/count_dropped.exe "$@" ;;
   proven) compiler; limit 600; exec ./_build/default/test/proven_says.exe "$2" "$3" $4 ;;
+  values) shift; compiler; limit 600; if [ $# = 0 ] || [ "$*" = --library ]; then cd test && exec ../_build/default/test/one_value_says.exe "$@"; fi; cd "$TESSERA_FROM" && exec "$here/_build/default/test/one_value_says.exe" "$@" ;;
   steady) compiler; limit 600; exec ./_build/default/test/steady_says.exe "$2" "$3" ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
@@ -118,5 +122,5 @@ case "$1" in
   loops) compiler; exec python3 test/state_loops.py "$2" "$3" ;;
   growth) compiler; limit 60; exec python3 test/growth.py ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,28s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,32s/^# \{0,1\}//p' check; exit 2 ;;
 esac

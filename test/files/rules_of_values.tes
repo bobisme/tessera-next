@@ -1,0 +1,76 @@
+# Rules of the prover that no other program here uses: ./check values looks at each value in it (one_value.ml).
+type Sale ← Sold(I64[1..]) | Lost(I64) | Kept
+type Later ← ⟨a: I64, b: I64[5..]⟩
+some(n: I64) → (r: Option I64)
+  ensures
+    Some(k) → k ≥ 5
+  ← if n > 5 then Some(n) else None
+half(n: I64) → (r: I64)
+  requires n ≥ 10
+  ensures r ≥ 5
+  ← n // 2
+
+repeated(n: I64) → (I64, Bool) ←
+  xs ← Array.repeat(n, 'a')
+  (length(xs), n < 0)
+fromEnd(xs: Array I64) → (I64, I64, I64) ← match xs
+  [a, .., b] → (b - a, b, xs[0])
+  _ → (0, 0, 0)
+lastTwo(xs: Array I64) → (I64, I64, I64, I64) ← match xs
+  [.., a, b] → (a, b, xs[length(xs) - 1], xs[length(xs) - 2])
+  _ → (0, 0, 0, 0)
+errors(r: Result I64 I64) → (I64, I64) ← match (r, mapErr(r, e ↦ e + 1))
+  (Err(a), Err(b)) → (a, b)
+  _ → (0, 0)
+sales(s: Sale, t: Sale) → (I64, I64) ← match (s, t)
+  (Sold(a), Lost(b)) → (a, b)
+  (Lost(a), Sold(b)) → (a, b)
+  _ → (0, 0)
+oneSale(s: Sale) → I64 ← match s
+  Sold(a) → a
+  Lost(b) → b
+  Kept → 0
+later(l: Later) → (I64, I64) ← (l.a, l.b)
+notRun(n: I64) → (I64, I64) ←
+  a ← if n ≥ 10 then half(n) else 0
+  (a, n)
+sortedPlaces(xs: Array I64) → Array I64 ← map(zip(xs, sort(xs)), ((a, b)) ↦ b - a)
+dropped(xs: Array I64) → Array I64 ← map(dropWhile(xs, x ↦ x < 3), x ↦ x)
+guarded(p: (I64, I64)) → I64 ← match p
+  (a, 1) if a > 5 → a
+  (a, b) if b = 1 → a
+  (a, _) → a
+arms(o: Option I64) → I64 ← match o
+  Some(5) → 5
+  Some(n) → n
+  None → 0
+exact(xs: Array I64) → (I64, I64) ← match xs
+  [_, _] → (length(xs), 2)
+  [_, .., _] → (length(xs), 3)
+  _ → (length(xs), 0)
+unequal(n: I64, m: I64) → (Bool, Bool, I64) ← if n ≠ 5 then (n < 5, n > 5, n) else (false, false, n)
+sameLength(a: Array I64, b: Array I64) → (Bool, Bool) ← if length(a) = length(b) then (a = b, true) else (false, a = b)
+insertedTwice(k: String) → (Bool, Bool) ←
+  d ← Dict.insert(Dict.insert(Dict.from([("x", 1)]), "y", 2), k, 3)
+  (contains(d, "x"), contains(d, "q"))
+ranges(n: I64) → I64 ← match n
+  1..=5 → n
+  _ → 0
+turnedPair(n: I64, m: I64) → (I64, I64) ←
+  p ← (n, m)
+  (p.0, p.1)
+loops(xs: Array I64) → (I64, I64) ← (fold(xs, -3, (n, x) ↦ n + abs(x)), fold(xs, 5, (n, x) ↦ n - abs(x)))
+sums(xs: Array I64) → I64 ← sum(xs)
+lengths(xs: Array I64) → I64 ← length(fold(xs, [1], (ys, x) ↦ [..ys, x]))
+chunked(xs: Array I64) → Array I64 ← map(chunks(xs, 3), c ↦ length(c))
+floats(x: F64, y: F64) → (Bool, Bool, Bool) ← if x ≤ y then (x < y, x = y, y ≤ x) else (true, false, y < x)
+pairs(xs: Array I64, ys: Array I64) → Array I64 ← if length(xs) = length(ys) then map(zip(xs, ys), ((a, b)) ↦ a - b) else []
+joined(a: String, b: String) → (String, String) ← (f"{a}{b}", f"{b}{a}")
+
+test "holes"
+  _ ← (repeated(-2), repeated(3), fromEnd([1, 2, 9]), lastTwo([4, 6, 9]), errors(Err(3)))
+  _ ← (sales(Sale.Sold(1), Sale.Lost(-7)), sales(Sale.Lost(-7), Sale.Sold(1)), oneSale(Sale.Lost(-3)), oneSale(Sale.Sold(3)))
+  _ ← (later(⟨a: -4, b: 7⟩), notRun(4), notRun(12), sortedPlaces([3, 1, 2]), dropped([1, 2, 5, 1]), guarded((3, 1)), guarded((9, 1)), guarded((9, 2)))
+  _ ← (arms(Some(5)), arms(Some(6)), arms(None), exact([1, 2]), exact([1, 2, 3]), exact([]), unequal(5, 1), unequal(4, 1), unequal(6, 1))
+  _ ← (sameLength([1], [2]), sameLength([1], [1]), sameLength([], [2]), insertedTwice("z"), ranges(5), ranges(1), ranges(9), turnedPair(1, 2), some(3), some(7))
+  _ ← (loops([]), loops([9]), sums([-4, 2]), lengths([1, 2]), chunked([1, 2, 3, 4]), floats(1.0, 1.0), floats(1.0, 2.0), floats(2.0, 1.0), pairs([1], [2]), joined("a", "b"))

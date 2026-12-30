@@ -21,6 +21,8 @@ What makes it quick:
 - The copies are clones of one that was built and tested without a mistake.
 
 The mistakes of made.txt are for ./check made, and only that runs for them: it needs the runtime that counts. That is built only if one of them runs.
+Those of one_value.txt have to be found by the examples of one_value.ml, and only these run for them: other tests that ask for a limit at just the right place
+would find many of them too, but not the next one.
 """
 
 import concurrent.futures
@@ -51,6 +53,8 @@ COPIES, COPIES_FOR_FEW = 16, 2
 MEMORY, WHOLE, PART, FOR_MADE = 48, 8, 2, 4
 # For all tests of a few entries together.
 CORES_FOR_FEW = 8
+# The files whose mistakes only one program of its own has to find.
+ALONE = {"made.txt": "made", "one_value.txt": "values"}
 SKIPPED = ("_build", ".git", ".maw", ".bones", "target", "__pycache__")
 # Such a variable, forgotten in a shell, changes what the tests do, and would do so for results that are kept.
 for name in [name for name in os.environ if name.startswith("TESSERA_")]:
@@ -68,7 +72,7 @@ def entries():
             lines = block.removeprefix("== ").rstrip("\n").split("\n")
             old = [l[3:] for l in lines if l.startswith("--")]
             new = [l[3:] for l in lines if l.startswith("++")]
-            yield lines[0], lines[1], "\n".join(old), "\n".join(new), "made" if os.path.basename(path) == "made.txt" else "tests"
+            yield lines[0], lines[1], "\n".join(old), "\n".join(new), ALONE.get(os.path.basename(path), "tests")
 
 
 def run(folder, *command, **more):
@@ -163,6 +167,7 @@ SUITE = "ulimit -v 2097152 && ulimit -t 5 && exec ./suite.exe"
 RANDOM = "ulimit -v 2097152 && ulimit -t 5 && exec ./random_programs.exe {} {}"
 KEPT = "ulimit -v 2097152 && ulimit -t 5 && exec ./kept_same.exe 1 60"
 MADE = "ulimit -v 2097152 && ulimit -t 5 && exec ./made_same.exe"
+VALUES = "ulimit -v 2097152 && ulimit -t 5 && exec ./one_value_says.exe --examples"
 
 
 def programs(part, same_random):
@@ -171,8 +176,8 @@ def programs(part, same_random):
         # As dune does it, the random programs do not run if they and all that they use are what passed without a mistake.
         rest = {} if same_random else {"random": (RANDOM.format(1, 60), "all")}
         return {"suite": (SUITE, "all"), **rest, "kept": (KEPT, "all")}
-    if part == "made":
-        return {"made": (MADE, "all")}
+    if part in ALONE.values():
+        return {part: ({"made": MADE, "values": VALUES}[part], "all")}
     if part.startswith("random "):
         return {"random": (RANDOM.format(int(part.split()[1]), 1), "all")}
     return {"kept": (KEPT, "all")} if part == "kept" else {"suite": (SUITE, part)}
@@ -236,7 +241,7 @@ def tests(copy, part=None, same_random=False):
                     finder = f"random {seed[1]}"
                 elif line.startswith("FAILED"):
                     # The suite says both lines at once.
-                    finder = "made" if part == "made" else said[-2][5:] if said[-2].startswith("PART ") else "kept"
+                    finder = part if part in ALONE.values() else said[-2][5:] if said[-2].startswith("PART ") else "kept"
                 break
         try:
             starved = "oom_kill 0\n" not in read(f"{control}/memory.events").decode()
@@ -313,14 +318,14 @@ def judge(found, codes, out, all_of=("suite", "kept")):
     return ("UNCLEAR", "no test failed, but: " + out.strip()[-300:]) if any(codes.values()) else ("MISSED", "")
 
 
-def attempt(copy, path, first, made):
+def attempt(copy, path, first, kind):
     """(result, what the tests said, the part that found it)"""
-    broken = build(copy, path.startswith("backend/"), made)
+    broken = build(copy, path.startswith("backend/"), kind == "made")
     if broken is not None:
         return "BROKEN", broken.strip()[-300:], None
-    if made:
-        found, finder, codes, out, _ = tests(copy, "made")
-        return *judge(found, codes, out, ["made"]), finder
+    if kind != "tests":
+        found, finder, codes, out, _ = tests(copy, kind)
+        return *judge(found, codes, out, [kind]), finder
     if first:
         found, _, _, _, starved = tests(copy, first)
         if found and not starved and not by_the_machine(found):
@@ -394,9 +399,9 @@ def stands(copy):
 
 def test_base(copy, kinds):
     # The clones get what the last one of these keeps, so it is the one that most of them run.
-    if "made" in kinds:
-        found, _, codes, out, _ = tests(copy, "made")
-        need_good(*judge(found, codes, out, ["made"]), out)
+    for kind in sorted(kinds - {"tests"}):
+        found, _, codes, out, _ = tests(copy, kind)
+        need_good(*judge(found, codes, out, [kind]), out)
     if "tests" in kinds:
         before = stands(copy)
         found, _, codes, out, _ = tests(copy)
@@ -461,7 +466,7 @@ def plant(entry, free):
         with open(f"{copy}/{path}", "w") as f:
             f.write(text.replace(old, new))
         try:
-            return attempt(copy, path, first_of(entry), kind == "made")
+            return attempt(copy, path, first_of(entry), kind)
         finally:
             with open(f"{copy}/{path}", "w") as f:
                 f.write(text)
@@ -474,8 +479,8 @@ def is_of_rust(entry):
 
 
 def first_of(entry):
-    """The part that found it the last time, or None. For made there is only one."""
-    return None if entry[4] == "made" else before.get(f"{entry[1]}: {entry[0]}", {}).get("first")
+    """The part that found it the last time, or None. In ALONE there is only one."""
+    return None if entry[4] != "tests" else before.get(f"{entry[1]}: {entry[0]}", {}).get("first")
 
 
 signal.signal(signal.SIGTERM, stop)
@@ -485,7 +490,7 @@ if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
     signal.signal(signal.SIGHUP, stop)
 again = "--again" in sys.argv
 words = " ".join(w for w in sys.argv[1:] if w not in ("--again", "--count"))
-wanted = [e for e in entries() if words in e[0] or words in e[1] or words == e[4] == "made"]
+wanted = [e for e in entries() if words in e[0] or words in e[1] or words == e[4] != "tests"]
 if "--count" in sys.argv:
     # For ./check, which chooses the lock.
     print("few" if len(wanted) <= FEW else "many")

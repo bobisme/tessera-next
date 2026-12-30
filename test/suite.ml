@@ -880,9 +880,13 @@ let hinted () =
       evaluated (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ]) (fun outcomes -> check ("hints: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
     (read_list "hinted.txt");
   apart (fun check ->
+      List.iter
+        (fun (name, found) -> check ("each value is what the prover takes it for: " ^ name) ~got:(String.concat "\n" (One_value.said found)) ~wanted:"")
+        (One_value.examples ()));
+  apart (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
       (* From 90 on: among these 8 are some that find each of the wrong proofs for functions that call themselves or each other (planted/sizes.txt). *)
-      let said, proven, stops, of_types, wrong = Proven_random.run 90 8 in
+      let said, proven, stops, of_types, wrong = Proven_random.run ~watched:1 90 8 in
       (* If the evaluator did not look at lengths and limits any more, no wrong proof of one would be found. *)
       check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %d" (proven > 100) (stops > 20) (of_types > 20) wrong) ~wanted:"true true true 0";
       let said, proven, wrong = Steady.random 1 2 in

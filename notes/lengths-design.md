@@ -245,3 +245,19 @@ Not proven: products, and `a × 100 // b` behind `a ≤ b`; that a loop stays be
 `test/good/obvious.tes` has 29 places that were refused before, `test/refused/obvious.txt` 70 that only look like them. The random programs make such arrays and loops too.
 The message names the value and the condition: `nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …`.
 It costs 1 % of `check` for the 16,000 lines of point 11, and nothing where no length and no limit is written.
+
+## 13. A test for the whole class: one number, one value (bn-e5i0)
+
+All wrong proofs so far had one cause: `proven.ml` took two expressions for the same value, and they were two. `./check proven` finds that only if a program asks for a limit at just
+that pair; a reviewer needed 14,000 accepted functions for 72 finds. `test/one_value.ml` asks for the class itself. The prover hands out what it takes each expression for, the evaluator
+writes down its value beside it, for each call of a function or a lambda, and two values for one number are a mistake. Behind the run the prover is asked for the opposite of
+what was seen: if `n` was 7 somewhere, `n < 7` must not follow there. That finds wrong facts about a right value, as the limit of another type.
+
+- `./check values`: all programs here, 4,200,000 values compared, in 12 seconds. `./check proven` does it for its random programs, 3,500 values each. `./land` runs both if
+  `src/`, `lib/` or the compiler in Tessera has changed. If no limit of a program was refused, one that stops it in the run is a mistake too.
+- `./check` runs one_value.txt, which has each kind of wrong proof that there was, and one random program: 0.8 G.
+- `./check planted values`: 24 mistakes in `planted/one_value.txt`, all wrong proofs of 2026-12-28 to 30 among them, each found by this test alone. A reviewer planted 88 of other kinds. 70 were found as it was, 8 only by
+  programs of their own, which are `test/files/rules_of_values.tes` now, and one by nothing at all: the test did not walk behind a `for` with a guard as the compiler does. Now it does.
+
+It found no wrong proof that was not known. It sees only what a test of a program comes to. What stands in `requires` and `ensures` counts as a call of its own, so it is compared
+neither with the body nor with the caller. And the rules of types come from the same code for the prover and the evaluator, so a mistake there is none here.

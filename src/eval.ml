@@ -333,6 +333,14 @@ let constants : value Known.t ref = ref (Known.create 16)
 let step : (expr -> unit) ref = ref ignore
 let called : (string -> value list -> unit) ref = ref (fun _ _ -> ())
 
+(* For test/one_value.ml: what to do with the value of an expression, if anybody wants to know it. It gets the number of the call too, and in front of it that of each call of a lambda around
+   it, the last one first; each try of an arm with a guard counts as one. They stand among the names, so that a lambda takes along those of where it was made. *)
+let watch : (expr -> (int list -> value -> unit) option) option ref = ref None
+let a_call = "?call"
+let calls = ref 0
+let with_call_name names = if !watch = None then names else a_call :: names
+let with_call locals = if !watch = None then locals else (incr calls; I (Int64.of_int !calls) :: locals)
+
 let rec nth values n = match values with value :: rest -> if n = 0 then value else nth rest (n - 1) | [] -> failwith "a name without a value"
 let place_of names name = match List.find_index (String.equal name) names with Some i -> i | None -> failwith ("no name " ^ name)
 
@@ -441,7 +449,16 @@ let env_of (scope : scope) stops_as locals = { program = scope.program; vars = s
 
 let rec code scope (e : expr) : code =
   let run = plain scope e in
-  if !known.counted then fun stops_as locals -> !step e; run stops_as locals else run
+  if !known.counted then fun stops_as locals -> !step e; run stops_as locals
+  else
+    match Option.bind !watch (fun watch -> watch e) with
+    | None -> run
+    | Some see ->
+        let places = List.filter_map Fun.id (List.mapi (fun i name -> if name = a_call then Some i else None) scope.names) in
+        fun stops_as locals ->
+          let value = run stops_as locals in
+          see (List.map (fun i -> Int64.to_int (int (nth locals i))) places) value;
+          value
 
 and plain (scope : scope) e : code =
   let program = scope.program in
@@ -554,7 +571,8 @@ and plain (scope : scope) e : code =
         let f = f stops_as locals in
         apply f (all stops_as locals)
   | Lambda (params, body) ->
-      let names, bind = parameters scope.names params in
+      let names, bind = parameters (with_call_name scope.names) params in
+      let bind = if !watch = None then bind else fun arguments locals -> bind arguments (with_call locals) in
       let run = code { scope with names } body in
       if tries body then fun stops_as locals -> Func (fun arguments -> try run stops_as (bind arguments locals) with Return value -> value)
       else fun stops_as locals -> Func (fun arguments -> run stops_as (bind arguments locals))
@@ -578,12 +596,11 @@ and plain (scope : scope) e : code =
       let value = code scope value in
       let arm (arm : arm) =
         let names, fits = pattern scope.names arm.pattern in
-        let inner = { scope with names } in
         match arm.guard with
-        | None -> (fits, None, code inner arm.body)
+        | None -> (fits, None, code { scope with names } arm.body)
         | Some guard ->
-            let inner, guard = holds inner guard in
-            (fits, Some guard, code inner arm.body)
+            let inner, guard = holds { scope with names = with_call_name names } guard in
+            (fits, Some (if !watch = None then guard else fun stops_as locals -> guard stops_as (with_call locals)), code inner arm.body)
       in
       let arms = List.map arm arms in
       let rec go arms value stops_as locals =
@@ -737,7 +754,11 @@ and ready program id types =
       let body = the_body f in
       (* A ? or a guard in it can end it. *)
       let early = Option.fold ~none:false ~some:tries body in
-      let start = once (fun () -> let names, bind = parameters [] f.params in ({ program; vars = List.combine f.types types; names }, bind)) in
+      let start =
+        once (fun () ->
+           let names, bind = parameters (with_call_name []) f.params in
+           ({ program; vars = List.combine f.types types; names }, if !watch = None then bind else fun arguments _ -> bind arguments (with_call [])))
+      in
       let prepare body =
         once (fun () ->
            let scope, bind = get start in
@@ -796,6 +817,8 @@ and eval (env : env) e =
 
 (* The message for a condition that does not hold. *)
 and breaks (env : env) (c : condition) at =
+  (* Not at the places where they stand: that can be in a lambda of the condition. *)
+  let env = { env with locals = List.filter (fun (name, _) -> name <> a_call) env.locals } in
   let one (name, (e : expr)) =
     let ty = look (substitute env.vars e.ty) and value = eval env e in
     let size, what =
@@ -920,8 +943,8 @@ let () = run_function := func
 
 (* What the body and the conditions of a function see. *)
 let inside program (f : func) types arguments =
-  let names, bind = parameters [] f.params in
-  { program; vars = List.combine f.types types; locals = List.combine names (bind arguments []); stops_as = within f }
+  let names, bind = parameters (with_call_name []) f.params in
+  { program; vars = List.combine f.types types; locals = List.combine names (bind arguments (with_call [])); stops_as = within f }
 
 (* May a value be tried for a parameter? Not if its limit is no I64: in high: I64[low + 1..] it could be on either side then. *)
 let is_true env (c : condition) = int (eval env c.test) <> 0L
@@ -977,7 +1000,7 @@ let run_main ?(arguments = []) program input =
 exception Failed of string list
 
 let show_from program pos ty value = show ~made:true ~from:(file_of program pos) program ty value
-let no_names program = { program; vars = []; names = [] }
+let no_names program = { program; vars = []; names = with_call_name [] }
 
 let rec statements scope : statement list -> value list -> unit =
   let program = scope.program in
@@ -1011,8 +1034,8 @@ let draw_values program ~round draws = List.map (fun (_, _, ty) -> random progra
 
 (* What does not hold with these values: nothing if all does. The property is prepared once for all that it is tried with. *)
 let try_property program ~draws ~body =
-  let run = statements { (no_names program) with names = List.rev_map (fun (_, own, _) -> own) draws } body in
-  fun values -> match run (List.rev values) with () -> [] | exception Failed reasons -> reasons
+  let run = statements { (no_names program) with names = with_call_name (List.rev_map (fun (_, own, _) -> own) draws) } body in
+  fun values -> match run (with_call (List.rev values)) with () -> [] | exception Failed reasons -> reasons
 
 (* with n = 3 *)
 let with_values program ~draws ~body values =
@@ -1027,11 +1050,11 @@ let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
   let show = show_from program and empty = no_names program in
   let run test = match test with
     | Row { actual; expected; _ } ->
-        let got = (code empty actual) None [] in
-        let wanted = (code empty expected) None [] in
+        let got = (code empty actual) None (with_call []) in
+        let wanted = (code empty expected) None (with_call []) in
         if not (equal program actual.ty got wanted) then
           raise (Failed [ Printf.sprintf "got %s, expected %s" (show actual.pos actual.ty got) (show actual.pos expected.ty wanted) ])
-    | Block { body; _ } -> statements empty body []
+    | Block { body; _ } -> statements empty body (with_call [])
     | Property { draws; body; _ } ->
         let draw = List.map (fun (_, _, ty) -> random program ty) draws and tried = try_property program ~draws ~body in
         for round = 0 to Drawn.rounds - 1 do
