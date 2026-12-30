@@ -1,7 +1,7 @@
   3322  good files, evaluator
   3108  good files
   3041  hints
-  2626  command
+  2968  command
   1950  compared
   1696  good files, native
   1331  compiler in Tessera, with words

@@ -499,6 +499,10 @@ pub unsafe extern "C" fn tes_keep(object: *mut Word) {
     }
 }
 
+pub unsafe fn is_checking() -> bool {
+    unsafe { CHECK }
+}
+
 /// Gives the size of the stack: a small one in the checking mode, so that a loop that fills it is noticed soon.
 pub unsafe fn start() -> usize {
     unsafe {

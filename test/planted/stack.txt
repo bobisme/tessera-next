@@ -1,0 +1,14 @@
+== a large frame does not touch each page on its way down
+backend/object/src/main.rs
+--         ("enable_probestack", "true"),
+++         ("enable_probestack", "false"),
+
+== only every 16th page is touched
+backend/object/src/main.rs
+--         ("probestack_strategy", "inline"),
+++         ("probestack_strategy", "inline"), ("probestack_size_log2", "16"),
+
+== what lies below the stack is not known as a part of it
+backend/runtime/src/lib.rs
+--         STACK = (here - size as usize - guard(), here + (1 << 16));
+++         STACK = (here - size as usize + (1 << 16), here + (1 << 16));

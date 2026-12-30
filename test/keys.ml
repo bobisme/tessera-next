@@ -226,4 +226,15 @@ let command_stops (tessera : tessera) (_ : check) cache =
     "names ← map([\"a\", \"b\"], upper)\ndeep(n: I64) → I64 ← 1 + deep(n + 1)\n\ntest \"before\"\n  assert names = [\"A\", \"B\"]\n\ntest \"too deep\"\n  assert deep(1) = 0\n\n\
      test \"behind\"\n  assert names[1] = \"B\"\n";
   tessera ~check:true [ "test"; main ] ~wanted:"FAILED \"too deep\"\n  stopped: calls are nested too deeply\n3 tests run, 1 failed\n(code 1)";
-  tessera ~check:true [ "test"; main ] ~wanted:"FAILED \"too deep\"\n  stopped: calls are nested too deeply\n1 tests run, 1 failed; 2 unchanged since they passed\n(code 1)"
+  tessera ~check:true [ "test"; main ] ~wanted:"FAILED \"too deep\"\n  stopped: calls are nested too deeply\n1 tests run, 1 failed; 2 unchanged since they passed\n(code 1)";
+  (* Each of the short texts needs 240 bytes of the stack in every call, so a call needs three to six pages. It has to touch each of them on its way: only one
+     below the stack is guarded here. Which sizes would miss that one depends on where the calls end. These do; up to four pages are touched one by
+     one, more of them in a loop. *)
+  let sizes = [ 42; 64; 90 ] in
+  let text = Printf.sprintf " + length(f\"%s\")" (String.concat "" (List.init 30 (fun _ -> "{a}"))) in
+  let deep n = Printf.sprintf "deep%d(n: I64, a: String) → I64 ← deep%d(n + 1, a)%s\n" n n (String.concat "" (List.init n (fun _ -> text))) in
+  let test n = Printf.sprintf "\ntest \"%d\"\n  assert deep%d(1, \"\") = 0\n" n n in
+  Build.write_file main (String.concat "" (List.map deep sizes @ List.map test sizes) ^ "\nmain(input: String) → String ← f\"{deep42(1, input)}\"\n");
+  let failed n = Printf.sprintf "FAILED \"%d\"\n  stopped: calls are nested too deeply\n" n in
+  tessera ~check:true [ "test"; main ] ~wanted:(String.concat "" (List.map failed sizes) ^ "3 tests run, 3 failed\n(code 1)");
+  tessera ~check:true [ "run"; main ] ~wanted:"stopped: calls are nested too deeply\n(code 101)"

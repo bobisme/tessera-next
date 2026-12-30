@@ -87,7 +87,10 @@ fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
         ("opt_level", "speed"),
         ("is_pic", "true"),
         ("preserve_frame_pointers", "true"),
-        ("enable_probestack", "false"),
+        // A frame of a page or more touches each page on its way down. Else one larger than the guard below the stack (runtime/src/lib.rs) jumps
+        // over it, and writes into whatever memory lies there. In place, since there is no function to call for it.
+        ("enable_probestack", "true"),
+        ("probestack_strategy", "inline"),
         // It would look at each function again after every step of Cranelift: a third of the time. Below, once for what it gets.
         ("enable_verifier", "false"),
         // Functions start at multiples of 64, a line of the cache for code. Otherwise every edit moves the loops behind it to other places within

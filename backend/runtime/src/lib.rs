@@ -1046,7 +1046,11 @@ unsafe extern "C" {
     fn tessera_entry() -> Word;
 }
 
-const GUARD: usize = 1 << 20;
+/// Nobody may touch this much below the stack. A page is enough for the program and this runtime: their functions touch each page of a large frame. The
+/// rest is for the C library, which promises nothing. Only a page in the checking mode, so that a test of a small program finds a frame that does not.
+unsafe fn guard() -> usize {
+    if unsafe { memory::is_checking() } { 1 << 12 } else { 1 << 20 }
+}
 
 /// Where the stack of the program lies.
 static mut STACK: (usize, usize) = (0, 0);
@@ -1063,9 +1067,9 @@ extern "C" fn bad_access(_: i32, info: *const libc::siginfo_t, _: *const libc::c
 
 extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
     unsafe {
-        // Below its end stands a page that nobody may touch.
         let here = &size as *const _ as usize;
-        STACK = (here - size as usize - GUARD - (1 << 16), here + (1 << 16));
+        // The stack begins a little above, so the guard ends above this too.
+        STACK = (here - size as usize - guard(), here + (1 << 16));
         // The handler needs a stack of its own, since the other one is full.
         let mut own: libc::stack_t = core::mem::zeroed();
         own.ss_sp = libc::malloc(65536);
@@ -1103,8 +1107,7 @@ pub unsafe extern "C" fn main(count: i32, words: *const *const libc::c_char) -> 
         let mut thread: libc::pthread_t = core::mem::zeroed();
         libc::pthread_attr_init(&mut attributes);
         libc::pthread_attr_setstacksize(&mut attributes, stack);
-        // One call can need more than a page of the stack, and must not jump over the guard.
-        libc::pthread_attr_setguardsize(&mut attributes, GUARD);
+        libc::pthread_attr_setguardsize(&mut attributes, guard());
         if libc::pthread_create(&mut thread, &attributes, start, stack as *mut libc::c_void) != 0 {
             fail("no stack")
         }
