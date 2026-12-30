@@ -660,7 +660,7 @@ and lower_here env e : C.exp =
   | Global (id, types) ->
       let kinds, result = match type_of e with Fun (params, result) -> (List.map (kind_of s) params, kind_of s result) | _ -> assert false in
       let types = List.map (concrete env.vars) types in
-      if (Hashtbl.find s.program.functions id).requires = [] && not (in_name_of_caller id) then as_value s (func s id types) kinds result
+      if requires_when_built (Hashtbl.find s.program.functions id) = [] && not (in_name_of_caller id) then as_value s (func s id types) kinds result
       else
         (* Who calls it later cannot be blamed: it is the place where it is handed on that the message names. *)
         let name = Printf.sprintf "%s, handed on, %s" (named id types) (match place_in env e.pos with C.Message text -> text | _ -> failwith "a place that is only an argument") in
@@ -923,7 +923,7 @@ and call env pos id types arguments =
             let at = match env.stops_as with Some (C.Message _) when id = ".stop" && not env.told -> C.Message "" | _ -> place_in env pos in
             bind_all s arguments (primitive s at id types)
       in
-      if f.requires = [] then go arguments
+      if requires_when_built f = [] then go arguments
       else bind_all s arguments (fun values -> ignore_then s (C.Call (owed s f types, place_in env pos :: values)) (go values)))
 
 and division s at id a b =
@@ -950,7 +950,8 @@ and func s id types =
   | None -> made s f types name result (fun _ values -> primitive s (C.Message (place s f.at)) id types values)
   | Some body ->
       let inside name = made s f types name result (fun env _ -> lower env (whole f body)) in
-      if f.ensures = [] then inside name
+      let ensures = ensures_when_built f in
+      if ensures = [] then inside name
       else
         (* Around the whole body, since a ? in it returns too. *)
         made s f types name result (fun env values ->
@@ -965,7 +966,7 @@ and func s id types =
                   let above = List.fold_right (fun p rest -> C.If (fits env p value (truth false) (fun _ -> truth true), truth true, rest)) unless (truth false) in
                   ignore_then s (if unless = [] then go env patterns else C.If (above, C.Int 0L, go env patterns)) rest
                 in
-                List.fold_right one f.ensures value))
+                List.fold_right one ensures value))
 
 (* A function with the parameters of `f`, and the place behind them if `f` wants one; with `more`, these in front instead. *)
 and made s f types name ?(more = []) result body =
@@ -1254,7 +1255,7 @@ and looped env f body =
 (* A function that stops if the arguments break what `f` requires. It gets the place of the caller too. *)
 and owed s f types =
   let at = fresh s in
-  let check env _ = List.fold_right (fun (c : condition) rest -> C.If (lower env c.test, rest, broken env c (C.Var at))) f.requires (C.Int 0L) in
+  let check env _ = List.fold_right (fun (c : condition) rest -> C.If (lower env c.test, rest, broken env c (C.Var at))) (requires_when_built f) (C.Int 0L) in
   made s f types ("what is owed to " ^ named f.id types) ~more:[ (at, C.Raw) ] C.Raw check
 
 (* The same words as in the evaluator. *)

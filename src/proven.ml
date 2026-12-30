@@ -1,6 +1,7 @@
 (* Does a call keep what the function requires? Follows each function from top to bottom with what is known at each place: from its own `requires`
    and `validates`, an `if`, a guard, a pattern, and what the functions that it calls ensure. What it cannot tell becomes a hint of
-   `tessera check`. Nothing is left out of the built program because of it: every condition is still checked when the program runs.
+   `tessera check`. Every `requires` and `ensures` is still checked when the program runs, proven or not. A length or limit in a type
+   is not: what is not proven is refused (Typed.requires_when_built).
 
    It is no solver. Whole numbers are sums of a few unknown ones, and a condition has to follow from a few comparisons that are added up;
    everything else has to stand there in the same words. notes/hints.md says what that finds, and what it does not.
@@ -642,7 +643,7 @@ and is_about t promise result =
   let fitting = List.fold_left (fun all pattern -> and_ t all (fits t pattern result)) (yes t) promise.fits in
   List.fold_left (fun all pattern -> and_ t all (not_ t (fits t pattern result))) fitting promise.unless
 
-(* What the function ensures of this result. It is checked in each call, so behind the call it is true. *)
+(* What the function ensures of this result. An ensures is checked in each call, and a length or limit is proven at each end of the function, so behind the call it is true. *)
 and ensured t result f values =
   if f.ensures = [] || List.compare_lengths f.params values <> 0 then []
   else (

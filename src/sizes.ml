@@ -1,7 +1,7 @@
 (* Lengths and limits in the types of a signature: dot(a: Array F64 [n], b: Array F64 [n]) → I64[0..=9]. The type checker sees only Array F64 and I64.
    Here the rest becomes conditions, which the caller owes or the function promises, like those behind requires and ensures: b is as long as a. So all
-   that looks at those looks at these as well, also when the program runs. But they have a `limit`, and what has one is refused if Proven cannot prove
-   it. notes/lengths-design.md has the reasons. *)
+   that looks at those looks at these as well. But they have a `limit`, and what has one is refused if Proven cannot prove it. So a built program does
+   not check it again (Typed.requires_when_built); only the evaluator does. notes/lengths-design.md has the reasons. *)
 
 open Types
 open Syntax

@@ -57,6 +57,11 @@ let link code target =
   Sys.remove (target ^ ".clif");
   Sys.remove (target ^ ".o")
 
+(* The same program without the lengths and limits in its types. *)
+let without_lengths text =
+  let cut pattern text = Str.global_replace (Str.regexp pattern) "\\1" text in
+  cut "\\(I64\\)\\[[^]]*\\]" text |> cut "\\(Array [A-Za-z0-9]+\\) \\[[^]]*\\]"
+
 (* `show`, a lambda, or `what is owed to f` belong to the function in whose name they stand. What is derived from a type belongs to nobody. *)
 let is_library (program : Typed.program) name =
   let without prefix name = if String.starts_with ~prefix name then String.sub name (String.length prefix) (String.length name - String.length prefix) else name in

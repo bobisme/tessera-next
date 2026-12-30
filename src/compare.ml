@@ -60,7 +60,7 @@ let is_allowed side id types arguments =
   match
     within side (fun () ->
         let env = Eval.inside side.program f types arguments in
-        List.for_all (fun (c : condition) -> Eval.int (Eval.eval env c.test) <> 0L) f.requires)
+        List.for_all (Eval.is_true env) f.requires)
   with
   | allowed -> Some allowed
   | exception (Eval.Stop _ | Enough | Stack_overflow) -> None

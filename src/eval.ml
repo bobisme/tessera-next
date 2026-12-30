@@ -678,7 +678,7 @@ and ready program id types =
            let all = List.map (fun (c : condition) -> (c, code scope c.test)) f.requires in
            fun at arguments ->
              let locals = bind arguments [] and own = within f in
-             List.iter (fun (c, test) -> if int (test own locals) = 0L then breaks (env_of scope own locals) c (say program at)) all)
+             List.iter (fun (c, test) -> if not (holds_now c (fun () -> test own locals)) then breaks (env_of scope own locals) c (say program at)) all)
       in
       let ensures =
         once (fun () ->
@@ -689,7 +689,7 @@ and ready program id types =
              let test = code inner promise.holds.test in
              fun stops_as value locals ->
                let found = fits value locals in
-               if found != no_fit && int (test stops_as found) = 0L then breaks (env_of inner stops_as found) promise.holds (place program promise.holds.test.pos)
+               if found != no_fit && not (holds_now promise.holds (fun () -> test stops_as found)) then breaks (env_of inner stops_as found) promise.holds (place program promise.holds.test.pos)
            in
            let all = List.map one f.ensures in
            fun stops_as arguments value ->
@@ -701,6 +701,10 @@ and ready program id types =
       found
 
 and own program ty name arguments = Option.map (fun (id, types) -> func program id types arguments) (own_function program ty name)
+
+(* Is this condition true? A length or limit in a type counts without bounds, as in its proof: i: I64[0..=2 × n] is good for an n whose double is no I64.
+   Such a one is not compared here. A built program never works it out: Typed.requires_when_built. *)
+and holds_now (c : condition) test = match test () with value -> int value <> 0L | exception Stop _ when c.limit <> None -> true
 
 (* With the names of the result; no_fit if the promise says nothing about this one. *)
 and about names (promise : promise) : string list * (value -> value list -> value list) =
@@ -843,7 +847,9 @@ let inside program (f : func) types arguments =
   let names, bind = parameters [] f.params in
   { program; vars = List.combine f.types types; locals = List.combine names (bind arguments []); stops_as = within f }
 
-let need env (c : condition) at = if int (eval env c.test) = 0L then breaks env c at
+(* May a value be tried for a parameter? Not if its limit is no I64: in high: I64[low + 1..] it could be on either side then. *)
+let is_true env (c : condition) = int (eval env c.test) <> 0L
+let need env c at = if not (holds_now c (fun () -> eval env c.test)) then breaks env c at
 
 (* With the names of the result, if the promise says something about this one. *)
 let is_about (env : env) promise value =

@@ -5,7 +5,7 @@ There are two: a call may break what a function requires (all but the last part 
 # A `requires` that may not hold (bn-3tz)
 
 `tessera check` names each call for which it cannot prove what the called function requires (`src/proven.ml`). One line for each condition with all its
-places, ten lines at most, and at the end one usual repair (`src/hints.ml`). The program compiles all the same, and **every condition is still checked when it runs**: no check is left out because of a proof. Measured on 2026-12-29.
+places, ten lines at most, and at the end one usual repair (`src/hints.ml`). The program compiles all the same, and **every `requires` and `ensures` is still checked when it runs**: no check of these is left out because of a proof. (Lengths and limits in types are refused if they are not proven, and not checked again.) Measured on 2026-12-29.
 
 ## Which ones it shows
 Those that are new since the last commit; of the others the number, and `--all` shows them. A hint is an older one if the program of the last commit has

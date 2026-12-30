@@ -146,6 +146,13 @@ let rec combinations pattern =
 let conditions f =
   List.concat_map (fun c -> c.test :: Option.to_list c.advice) f.requires @ List.concat_map (fun (test, bad) -> [ test; bad ]) f.validates @ List.map (fun one -> one.holds.test) f.ensures
 
+(* What a built program looks at when it calls f, and at its result. A length or limit in a type is not among it: Check refuses it wherever it is not proven,
+   which is at each call, wherever the function is handed on as a value, and at each end of the function itself. That a function which calls itself takes
+   its own promise for true is no gap: a promise counts only behind a call that has come back. The evaluator looks at all of them, so that random
+   programs find a wrong proof (test/proven_random.ml). *)
+let requires_when_built f = List.filter (fun c -> c.limit = None) f.requires
+let ensures_when_built f = List.filter (fun one -> one.holds.limit = None) f.ensures
+
 (* The lines below each ensures, as a match on the result that says nothing about what a line promises. *)
 let cases_of (f : func) =
   let at e ty pos = { e; ty; pos } in

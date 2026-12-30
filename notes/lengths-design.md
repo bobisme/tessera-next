@@ -65,7 +65,7 @@ the old compiler had verdicts that depended on the size of a program (bn-21ifr).
 and lines about something else change no verdict. All examples above should be tested behind 320 such lines.
 
 **Kept true** as today by random programs against the evaluator, which has to check every written length and limit, inside arrays too. They need the forms that went wrong in the old compiler: an `if` whose
-branches differ in length (bn-143g0), a loop that filters its state (bn-1xn3u), a function that calls itself (bn-3jq2a). **Built programs keep all their checks:** a wrong proof costs a wrong message, never memory.
+branches differ in length (bn-143g0), a loop that filters its state (bn-1xn3u), a function that calls itself (bn-3jq2a). **Built programs do not check lengths and limits in types again** (bn-u44u, see point 10); every `xs[i]` is still checked, so a wrong proof never costs memory.
 
 ## 3. Overflow
 
@@ -129,7 +129,7 @@ If it is an `Array String`, **both are an `Array String`, and no length tells th
 | **1. First:** `[n]`, `[n + 1]`, `[3]`, `[_]`, `I64[1..=9]`, `type Day` directly at parameters and results; deeper inside "not built yet". `[1, 2] + [1, 2, 3]` is refused (a hint today) | 4 `xs[i]` in `sales`; 14 hints that want an `ensures` | 350 / 250 |
 | 2. Fields, `type Table [n]`, `type Index [n]`; JSON checks limits when it reads | 11 hints that want a rule on a type | 250 / 200 |
 | 3. Inside arrays, grids, function types, type variables, `fold` | `Array Day`, matrices | 450 / 400 |
-| 4. Leave out checks in built programs | only if a profile asks for it, with its own review | – |
+| 4. Leave out checks in built programs | done for lengths and limits in types (bn-u44u). For `requires` and `xs[i]` only if a profile asks for it, with its own review | – |
 
 The compiler in Tessera has no prover and needs one to refuse the same programs: about 700 lines.
 **In the guide:** `+ - × ÷` want lengths "known to the compiler" → a hint if it cannot tell. "`n + 1` is an `I64` again" → it fits where it is known to be within the limits. New: the three strengths of point 1, `_` in a `Table [_]`, names only in results, `revenue`.
@@ -156,7 +156,11 @@ What the note did not say:
 - **Nothing is asked in code that cannot be reached**, as behind `a > a`: everything is true there.
 - **A proof hangs on the signatures of other files**, also of functions without `pub`, and not on their bodies. Else a body in a file that all use asks for everything again: 2,799 M instead of
   193 M in 20 files with 1,000 lines each.
-- **Limits are calculated when the program runs**, against point 3: in `i: I64[0..=2 × n]` the `2 × n` can stop with "does not fit into 64 bits", like any other sum, although the limit is proven.
+- **A built program does not check what is proven** (bn-u44u, 2026-12-29). At first it did, and `step(xs: Array I64 [n]) → Array I64 [n]` cost more than time: to compare the lengths at the end,
+  the old array had to stay, so a loop with `update` made 1,000 copies instead of none. No check of a length or limit remains anywhere: a call, a function handed on as a value and each end of a
+  function are all proven or refused; `main`, whose callers nobody sees, may have none. A function that calls itself takes its own promise for true, but only behind a call that has come back.
+  With and without lengths in its types a program is the same code. The evaluator goes on checking all of them, for the random programs; there `2 × n` counts as good if it is no I64
+  while a program runs. `tessera test` does not try such inputs.
 - A test and a property are functions as well: what an `assert` says is known behind it. In a property the advice is an `if`, since an `assert` that is wrong there is a failure.
 - What `if xs = ys then` says about lengths is not known. Compare the lengths.
 - Two numbers from 10¹² on say nothing about each other: `if n > 3000000000000 then next(n - 1000000000000)` is refused if `next` wants `I64[0..]`.

@@ -40,8 +40,9 @@ let by_hand folder =
     (* Most of them are about the counting itself, so their tuples have to be made. *)
     Flat.on := String.starts_with ~prefix:"in words: " name;
     let wanted, program = List.partition (String.starts_with ~prefix:"-- ") (List.tl lines) in
-    let path = Filename.concat folder "hand.tes" in
-    match Files.program ~read:Build.try_read path (String.concat "\n" program) with
+    let path = Filename.concat folder "hand.tes" and program = String.concat "\n" program in
+    let without = Made.without_lengths program in
+    let one name program = match Files.program ~read:Build.try_read path program with
     | Error ((pos, why) :: _), _ | (exception Syntax.Mistake (pos, why)) -> fail "%s: line %d: %s" name pos.line why
     | Error [], _ -> assert false
     | Ok program, _ ->
@@ -53,6 +54,9 @@ let by_hand folder =
         let place (row : Made.row) = (int_of_string (List.nth (String.split_on_char ':' row.where) 1), (if Array.mem row.kind Made.kinds then row.kind else row.what)) in
         let got = List.map line (List.sort (fun (a, _) (b, _) -> compare a b) (Made.grouped place (fun _ -> 0) rows)) in
         if got <> wanted then fail "%s\n--- by hand\n%s\n--- counted\n%s" name (String.concat "\n" wanted) (String.concat "\n" got)
+    in
+    one name program;
+    if without <> program then one (name ^ ", without lengths in the types") without
   in
   let blocks = List.tl (Str.split_delim (Str.regexp "^== ") (Build.read_file (Filename.concat folder "hand.txt"))) in
   Fun.protect ~finally:(fun () -> Flat.on := true) (fun () -> List.iter one blocks);

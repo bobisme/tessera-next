@@ -1,0 +1,17 @@
+# Suite.proven_lengths: without the lengths and limits in the types the code is the same.
+type Day ← I64[1..=7]
+
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+step(xs: Array I64 [n], i: I64) → Array I64 [n] ← update(xs, modulo(i, max(1, length(xs))), x ↦ x + i)
+go(xs: Array I64 [n], i: I64[0..]) → Array I64 [n] ← if i = 0 then xs else go(step(xs, i), i - 1)
+zeros(n: I64) → Array F64 [n] ← Array.repeat(n, 0.0)
+dot(a: Array F64 [n], b: Array F64 [n]) → F64 ← sum(a × b)
+at(xs: Array a [n], i: I64[0..<n]) → a ← xs[i]
+grown(xs: Array I64 [n], x: I64[0..=9]) → (all: Array I64 [n + 1])
+  requires x > 0
+  ensures x ∈ all
+  ← [..xs, x]
+
+main(input: String) → String ←
+  days ← map([1, 7, 3], nextDay)
+  f"{sum(go([..0..<50], 1000))} {days} {dot(zeros(3), zeros(3))} {at(grown(days, 4), length(days))}"

@@ -95,7 +95,7 @@ where it matters (`bn-38j`).
 | `expressions.ml` | all other expressions. The files in front of it call it through `expr` in `scope.ml` |
 | `effects.ml` | does `uses` say what a function does |
 | `promises.ml` | calls that are certain to break a `requires`. The promises themselves are checked in `definitions.ml` |
-| `proven.ml` | the hints of `tessera check`: calls whose `requires` it cannot prove, see [notes/hints.md](notes/hints.md). Nothing is left out of a built program because of it |
+| `proven.ml` | the hints of `tessera check`: calls whose `requires` it cannot prove, see [notes/hints.md](notes/hints.md). A built program checks every `requires` and `ensures`, proven or not; only lengths and limits in types have to be proven, and are not checked again |
 | `dropped.ml` | the other hint: a new state is dropped with `_` and the old one used |
 | `hints.ml` | what `tessera check` prints of both: only those that are new since the last commit |
 | `definitions.ml`, `declarations.ml` | signatures, bodies, tests; `use` and types, all names of a file |

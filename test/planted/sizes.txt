@@ -98,3 +98,46 @@ src/check.ml
 src/tried.ml
 -- (found.tried < min 20 found.possible &&
 ++ (found.tried < max 20 found.possible &&
+
+== a function that calls itself does not have to prove what its own type promises
+src/proven.ml
+--     let own_limits = if on_limit = None then [] else
+++     let rec calls_itself (e : expr) = (match e.e with Global (id, _) -> id = f.id | _ -> false) || List.exists calls_itself (children e) in
+++     let own_limits = if on_limit = None || Option.fold ~none:false ~some:calls_itself (the_body f) then [] else
+
+== the evaluator does not look at lengths and limits
+src/eval.ml
+-- match test () with value -> int value <> 0L |
+++ match test () with value -> c.limit <> None || int value <> 0L |
+
+== a limit that is no I64 stops the evaluator
+src/eval.ml
+-- | exception Stop _ when c.limit <> None -> true
+++ | exception Stop _ when c.limit = None && c.words = "" -> true
+
+== a built program looks at the lengths and limits of its parameters
+src/typed.ml
+-- let requires_when_built f = List.filter (fun c -> c.limit = None) f.requires
+++ let requires_when_built f = f.requires
+
+== a built program looks at the length or limit of its result
+src/typed.ml
+-- let ensures_when_built f = List.filter (fun one -> one.holds.limit = None) f.ensures
+++ let ensures_when_built f = f.ensures
+
+== a function with a limit is not asked for its requires when it runs
+src/typed.ml
+-- let requires_when_built f = List.filter (fun c -> c.limit = None) f.requires
+++ let requires_when_built f = if List.exists (fun c -> c.limit <> None) f.requires then [] else f.requires
+
+== inputs with a limit that is no I64 are tried
+src/eval.ml
+-- let is_true env (c : condition) = int (eval env c.test) <> 0L
+++ let is_true env (c : condition) = holds_now c (fun () -> eval env c.test)
+
+== two functions that call each other do not have to prove what their types promise
+src/proven.ml
+--     let own_limits = if on_limit = None then [] else
+++     let rec calls id (e : expr) = (match e.e with Global (one, _) -> one = id | _ -> false) || List.exists (calls id) (children e) in
+++     let rec comes_back (e : expr) = (match e.e with Global (one, _) when one <> f.id -> (match find one with g -> Option.fold ~none:false ~some:(calls f.id) (the_body g) | exception _ -> false) | _ -> false) || List.exists comes_back (children e) in
+++     let own_limits = if on_limit = None || Option.fold ~none:false ~some:comes_back (the_body f) then [] else

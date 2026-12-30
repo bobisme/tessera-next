@@ -481,3 +481,14 @@ pub nextDay(day: Day) → Day ← modulo(day, 7) + 1
 pub twice(n: I64) → I64 ← n × 2
 -- 2:33: nextDay wants day: Day, which is [1..=7]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
 -- 3:33: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
+
+== a function that calls itself and ends wrongly
+down(i: I64) → I64[0..=9] ← if i ≤ 0 then i else down(i - 1)
+main(input: String) → String ← f"{down(length(input))}"
+-- 1:43: down gives back I64[0..=9]; nothing says that 0 ≤ i ≤ 9, and i is at most 0. Say it in front of this, as in: guard 0 ≤ i ≤ 9 else …
+
+== two functions that call each other, and one ends wrongly
+even(i: I64) → I64[0..=1] ← if i ≤ 0 then 1 else odd(i - 1)
+odd(i: I64) → I64[0..=1] ← if i ≤ 0 then i else even(i - 1)
+main(input: String) → String ← f"{even(length(input))}"
+-- 2:42: odd gives back I64[0..=1]; nothing says that 0 ≤ i ≤ 1, and i is at most 0. Say it in front of this, as in: guard 0 ≤ i ≤ 1 else …

@@ -226,3 +226,10 @@ long(xs: Array I64 [1000]) → Array I64 [1000] ← xs
 -- else day >> else day
 long is not tested by this: none of 592 random inputs had xs: Array I64 [1000]
 promises of later, at tried with 14 to 33 inputs, 0 broken
+
+== a limit that is no I64 allows nothing
+least(low: I64, high: I64[low + 1..]) → (m: I64)
+  ensures m < 9223372036854775807
+  ← min(low, high)
+-- (low, high) >> (low, high)
+promises of least tried with 60 inputs, 0 broken

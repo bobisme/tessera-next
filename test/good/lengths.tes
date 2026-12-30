@@ -27,6 +27,10 @@ between(ends: Array I64 [n + 1], xs: Array I64 [n]) → I64 ← length(ends) + 1
 pairsOf(xs: Array I64 [2 × n], ys: Array I64 [n]) → I64 ← length(xs) - 2 × n + length(ys)
 between1(gaps: Array I64 [n - 1], ends: Array I64 [n]) → I64 ← length(ends) - length(gaps)
 
+# 2 × n is never worked out, so it may be larger than any I64.
+half(n: I64[0..], i: I64[0..=2 × n]) → I64 ← n - i // 2
+halfOf(n: I64[0..]) → I64 ← half(n, n)
+
 # What a caller knows: a guard, an if, a pattern, what keeps a length, and what other functions give back.
 compared(xs: Array F64, ys: Array F64) → F64 ←
   guard length(xs) = length(ys) else 0.0
@@ -92,6 +96,7 @@ test "calls"
   assert left(3, -2) = [1, 1, 1, 1, 1] ∧ since(1735430400000) = 1735430400 ∧ fifth = 6
   assert filled([1], 1) = [1, 0] ∧ zeros(2) = [0.0, 0.0] ∧ two([3, 4]) = 34 ∧ few([1, 2]) = 2 ∧ some([1, 3]) = [3]
   assert mean([1.0, 3.0]) = 2.0 ∧ between([1, 2, 3], [0, 0]) = 23 ∧ pairsOf([1, 2], [3]) = 1 ∧ between1([4, 4], [1, 5, 9]) = 1
+  assert halfOf(9) = 5 ∧ halfOf(9000000000000000000) = 4500000000000000000
 
 test "ends"
   assert steps([3, 1], true) = [1, 3] ∧ steps([3, 1], false) = [4, 6] ∧ steps([], false) = [] ∧ steps([4], false) = [4]

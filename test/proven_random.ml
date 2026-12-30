@@ -174,7 +174,22 @@ let giving out i =
     let line text = Printf.bprintf out "%s%s\n" (String.make indent ' ') text in
     let inner scope = block scope (indent + 2) (depth - 1) and go scope = block scope indent (depth - 1) in
     let test () = pick [ condition scope 1; condition scope 0; "length(ws) = n"; "0 ≤ x < n"; "1 ≤ y ≤ 7"; "x = n"; "¬isEmpty(zs)" ] in
-    match if depth = 0 then 11 else Random.int 13 with
+    (* Itself, or the other one with such a result, which may call this one. So a proof takes the promise that it is about for true. y goes down, so it ends. *)
+    let again () = sp "r%d(%s, min(y, 4) - 1, %s)" (pick [ i; i lxor 1 ]) (pick [ "x"; number scope 0 ]) (pick [ "zs"; "zs"; "ws"; array scope 1 ]) in
+    match if depth = 0 then 11 else Random.int 17 with
+    | 13 | 14 ->
+        line "if y > 0 then";
+        line ("  " ^ again ());
+        line "else";
+        inner scope
+    (* Not in the last place: behind it, what it promises is known. *)
+    | 15 | 16 ->
+        let v = name () in
+        line "if y > 0 then";
+        line (sp "  %s ← %s" v (again ()));
+        inner (if i < 2 then { numbers = sp "length(%s)" v :: scope.numbers; arrays = v :: v :: scope.arrays } else { scope with numbers = v :: v :: scope.numbers });
+        line "else";
+        inner scope
     | 12 ->
         let p = name () in
         line (sp "for %s in %s" p (pick scope.arrays));
@@ -204,7 +219,7 @@ let giving out i =
 let program () =
   let out = Buffer.create 4000 in
   large := Random.int 3 = 0;
-  sized := Random.int 3 = 0;
+  sized := Random.bool ();
   Buffer.add_string out helpers;
   if !sized then (
     for i = 0 to 1 do Buffer.add_string out (taking i) done;
@@ -344,6 +359,14 @@ let program () =
       Printf.bprintf out "test \"%d of f%d\"\n  (x, y, zs) ← (%d, %d, %s)\n  assert isOk(f%d(x, y, zs)) = true\n" k i (Random.int 7 - 2) (Random.int 7 - 2) (pick [ "[]"; "[1]"; "[0, 2]"; "[2, -1, 3]"; "[1, 1, 0, 4]" ]) i
     done
   done;
+  (* What promises a length or limit is called directly too, since the calls above seldom get to a wrong one. For r0 and r1, x can be a length. *)
+  if !sized then
+    for i = 0 to 3 do
+      for k = 0 to 24 do
+        let call = sp "r%d(%d, %d, %s)" i (if i < 2 then Random.int 5 else Random.int 7 - 2) (Random.int 6) (pick [ "[]"; "[1]"; "[0, 2]"; "[2, -1, 3]"; "[1, 1, 4, 0]" ]) in
+        Printf.bprintf out "test \"%d of r%d\"\n  assert %s > -1000000\n" k i (if i < 2 then sp "length(%s)" call else call)
+      done
+    done;
   Buffer.contents out
 
 let is_at text i sub =
@@ -360,7 +383,7 @@ let places_of sub text =
   in
   go 0 []
 
-(* Prints what is wrong, and gives how much was looked at, how much was proven, and what was wrong. `show`: also why a program is refused. *)
+(* Prints what is wrong, and gives how much was looked at, how much was proven, how often a length or limit was wrong in the evaluator, and what was wrong. `show`: also why a program is refused. *)
 let run ?(show = false) seed rounds =
   let proven = ref 0 and all = ref 0 and refused = ref 0 and stopped = ref 0 and wrong = ref 0 in
   let limits = ref 0 and unproven = ref 0 and too_far = ref 0 in
@@ -416,4 +439,4 @@ let run ?(show = false) seed rounds =
   done;
   ( sp "%d programs (%d refused), %d conditions, %d proven, %d stops by requires; %d lengths and limits in types, %d proven, %d stops; %d wrong" rounds !refused !all !proven !stopped !limits
       (!limits - !unproven) !too_far !wrong,
-    !proven, !wrong )
+    !proven, !too_far, !wrong )

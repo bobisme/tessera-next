@@ -298,7 +298,7 @@ let try_one program ~texts id =
             let arguments = List.map (fun (_, ty) -> Compare.draw side pool recent (min 2 (depth - 1)) (substitute vars ty)) m.params in
             let run () =
               let env = Eval.inside program m types arguments in
-              if List.for_all (fun (c : condition) -> Eval.int (Eval.eval env c.test) <> 0L) m.requires then parts_like program key (substitute vars m.result) (Eval.func program m.id types arguments) else []
+              if List.for_all (Eval.is_true env) m.requires then parts_like program key (substitute vars m.result) (Eval.func program m.id types arguments) else []
             in
             match within run with
             | [] -> again (n - 1)
@@ -336,7 +336,7 @@ let try_one program ~texts id =
     (* A condition that stops says no, like one that is false: the caller owes that it can be worked out. *)
     let first = ref 0 in
     let refusal =
-      let rec go env i = if i = Array.length requires then None else (first := i; if Eval.int (Eval.eval env requires.(i).test) <> 0L then go env (i + 1) else Some i) in
+      let rec go env i = if i = Array.length requires then None else (first := i; if Eval.is_true env requires.(i) then go env (i + 1) else Some i) in
       match within (fun () -> go (Eval.inside program f types input) 0) with
       | answer -> answer
       | exception (Eval.Stop _ | Compare.Enough | Stack_overflow) -> Some !first

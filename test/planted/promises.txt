@@ -1,6 +1,6 @@
 == a function that is handed on checks nothing
 src/lower.ml
---       if (Hashtbl.find s.program.functions id).requires = [] && not (in_name_of_caller id) then as_value s (func s id types) kinds result
+--       if requires_when_built (Hashtbl.find s.program.functions id) = [] && not (in_name_of_caller id) then as_value s (func s id types) kinds result
 ++       if true then as_value s (func s id types) kinds result
 
 == an Err that a ? returns escapes ensures

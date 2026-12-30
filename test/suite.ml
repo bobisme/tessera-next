@@ -793,8 +793,10 @@ let hinted () =
     (read_list "hinted.txt");
   apart (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
-      let said, proven, wrong = Proven_random.run 1 8 in
-      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %d" (proven > 100) wrong) ~wanted:"true 0";
+      (* From 90 on: among these 8 are some that find each of the wrong proofs for functions that call themselves or each other (planted/sizes.txt). *)
+      let said, proven, stops, wrong = Proven_random.run 90 8 in
+      (* If the evaluator did not look at lengths and limits any more, no wrong proof of one would be found. *)
+      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %d" (proven > 100) (stops > 20) wrong) ~wanted:"true true 0";
       let said, proven, wrong = Steady.random 1 2 in
       check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > 30) :: wrong)) ~wanted:"true";
       let got = match Steady.changes ~many:Steady.some (Build.read_file Steady.examples) with Error why -> why | Ok (n, proven, wrong) -> String.concat "\n" (Printf.sprintf "%d of %d" proven n :: wrong) in
@@ -859,6 +861,13 @@ let calls_in_two_places () =
   in
   let small = size 2 and large = size 8 in
   check "minBy in minBy: the code does not double at each level" ~got:(string_of_bool (large < 5 * small)) ~wanted:"true"
+
+(* What is proven costs nothing when the program runs: no check, and no array that has to stay for one. *)
+let proven_lengths () =
+  let text = Build.read_file "files/proven_lengths.tes" in
+  let code text = match mistakes "p.tes" text with Ok program -> Clif.program (Lower.run program) | Error found -> failwith found in
+  let without = Made.without_lengths text in
+  check "a length or limit in a type does not change the code" ~got:(Printf.sprintf "%b %b" (without <> text) (code text = code without)) ~wanted:"true true"
 
 let stops () =
   List.iter
@@ -1272,7 +1281,7 @@ let () =
   side "compiler in Tessera, with words" compiler_with_words;
   side "checker in Tessera" checker_with_words;
   side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ]);
-  side "stops" (fun () -> stops (); calls_in_two_places (); without_end ());
+  side "stops" (fun () -> stops (); proven_lengths (); calls_in_two_places (); without_end ());
   side "other files with tests" (fun () ->
       good_file ~helpers:true "library.tes";
       good_file ~slow:true "long.tes";

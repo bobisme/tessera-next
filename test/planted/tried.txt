@@ -1,7 +1,7 @@
 == inputs that break requires are tried, too
 src/tried.ml
--- requires.(i).test) <> 0L then go env (i + 1) else Some i
-++ requires.(i).test) <> 2L then go env (i + 1) else Some i
+-- if Eval.is_true env requires.(i) then go env (i + 1) else Some i
+++ if Eval.is_true env requires.(i) || true then go env (i + 1) else Some i
 
 == a broken ensures counts as a stop
 src/tried.ml
