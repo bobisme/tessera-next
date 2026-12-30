@@ -66,6 +66,9 @@ let rec names locals (pattern : pattern) value =
   | PProduct parts, P values | PCase (_, parts), C (_, values) -> all locals parts values
   | _ -> locals
 
+(* What a function gives, if `value` says this of its body. A ? in it may end it with something else, whatever stands behind it. *)
+let given body found = if found <> Open && Joined.returns body then Open else found
+
 let rec value t locals (e : expr) =
   let go = value t locals in
   t.steps <- t.steps - 1;
@@ -108,12 +111,12 @@ let rec value t locals (e : expr) =
         match (id, List.map go arguments, the_body f) with
         | "Array.length", [ A items ], _ -> N (Int64.of_int (List.length items))
         | "String.byteLength", [ S s ], _ -> N (Int64.of_int (String.length s))
-        | _, values, Some body -> value t (opened f values) (whole f body)
+        | _, values, Some body -> given body (value t (opened f values) (whole f body))
         | _ -> Open)
     | Call ({ e = Local own; _ }, arguments) -> (
         match List.assoc_opt own locals with
         | Some (L (around, params, body)) when List.compare_lengths params arguments = 0 ->
-            value t (List.fold_left2 (fun locals (pattern, _) x -> names locals pattern x) around params (List.map go arguments)) body
+            given body (value t (List.fold_left2 (fun locals (pattern, _) x -> names locals pattern x) around params (List.map go arguments)) body)
         | _ -> Open)
     | Lambda (params, body) -> L (locals, params, body)
     | Join _ | Show _ | Global _ | Call _ | Itself _ | Match _ | Try _ | Return _ | Is _ -> Open

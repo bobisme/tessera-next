@@ -135,6 +135,8 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
     }
   in
   let mistakes = ref [] in
+  (* Any mistake but a name that nobody uses: such a program is not looked at any further. A file with an unused name is, but it is not kept. *)
+  let serious = ref false and has_unused = Hashtbl.create 4 in
   let note (pos, message) = if not (List.mem (pos, message) !mistakes) then mistakes := (pos, message) :: !mistakes in
   (* ---- what is kept ---- *)
   let known = Hashtbl.create 64 in
@@ -177,6 +179,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
           None
       | exception Mistake (pos, message) ->
           Hashtbl.replace failed source.name ();
+          serious := true;
           note (pos, message);
           None
   in
@@ -188,6 +191,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
     let own = Hashtbl.create 64 and good = ref true in
     let failed found =
       good := false;
+      serious := true;
       note found;
       []
     in
@@ -195,7 +199,9 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
       hints := 0;
       match define world world.program own ~library:false d with
       | tests ->
-          List.iter (fun found -> ignore (failed found)) (Unused.take ());
+          let unused = Unused.take () in
+          if unused <> [] then Hashtbl.replace has_unused source.name ();
+          List.iter note unused;
           tests
       | exception Mistake (pos, message) ->
           world.open_constants := [];
@@ -240,7 +246,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
   let all = List.filter_map (fun source -> Hashtbl.find_opt known source.name) sources in
   (* ---- what only all files together show ---- *)
   let add one = List.iter (fun (f : T.func) -> Hashtbl.replace functions f.id f) (Lazy.force one.rest).functions in
-  if !mistakes = [] then (
+  if not !serious then (
     List.iter (fun one -> if whole || one.fresh then add one) all;
     let find id =
       match Hashtbl.find_opt functions id with
@@ -306,7 +312,9 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
       match !let_through with Some all -> all := unproven @ !all; broken | None -> broken @ unproven
     in
     let broken = List.concat_map both all in
-    mistakes := List.rev (List.sort compare (Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken));
+    (match Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken with
+    | [] -> ()
+    | found -> mistakes := List.rev (List.sort compare (found @ !mistakes)));
     (* Only `tessera check` asks. *)
     let written one = List.filter_map (fun (f : Effects.one) -> Option.map (fun _ -> find f.id) f.written) one.facts.effects.functions in
     let calls one =
@@ -339,7 +347,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
     if one.fresh then Kept.save_rest key (Lazy.force one.rest);
     if one.changed then Kept.save_facts key one.facts
   in
-  List.iter (fun one -> Option.iter (save one) (Lazy.force one.source.key)) all;
+  List.iter (fun one -> if not (Hashtbl.mem has_unused one.source.name) then Option.iter (save one) (Lazy.force one.source.key)) all;
   if !mistakes <> [] then Error (List.rev !mistakes)
   else
     let tests = List.concat_map (fun one -> if whole || one.fresh then (Lazy.force one.rest).tests else []) all in

@@ -28,3 +28,13 @@ src/check.ml
 --           ignore (Unused.take ());
 --           failed (pos, message)
 ++           failed (pos, message)
+
+== a name that nobody uses hides broken promises and effects
+src/check.ml
+--           if unused <> [] then Hashtbl.replace has_unused source.name ();
+++           if unused <> [] then serious := true;
+
+== a file with a name that nobody uses is kept as a good one
+src/check.ml
+-- if not (Hashtbl.mem has_unused one.source.name) then Option.iter
+++ Option.iter

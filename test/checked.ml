@@ -1,6 +1,6 @@
 (* A checked program as text, in the form of programs/compiler/task.md. src/shown.tes prints the same with the checker in Tessera.
 
-   Only what the types say, names that nobody uses, and effects: promises that are certain to be broken are not asked, since that is not built there yet. *)
+   Only what the types say, names that nobody uses, effects, and calls that are certain to break a promise. The lengths and limits in types are not asked, since they are not built there yet. *)
 
 open Tessera
 open Types
@@ -121,7 +121,7 @@ let of_names table (names : Scope.names) =
 
 (* ---- one definition after the other ---- *)
 
-(* Of the program that is being looked at: the tests that were met, and whether there was a mistake. *)
+(* Of the program that is being looked at: the tests that were met, and whether there was a mistake. A name that nobody uses is none here. *)
 let tests_met = ref [] and has_mistake = ref false
 
 (* As in Check. Gives the tests, and the names that nobody uses; or the mistake. *)
@@ -135,7 +135,6 @@ let define (world : Scope.world) functions definition =
   match Definitions.define world world.program functions ~library:false definition with
   | tests ->
       let unused = Unused.take () in
-      if unused <> [] then has_mistake := true;
       tests_met := List.rev_append tests !tests_met;
       Ok (tests, unused)
   | exception Mistake (at, message) -> failed (at, message)
@@ -188,7 +187,11 @@ let together (library : (string, T.func) Hashtbl.t) functions (worlds : (Scope.w
     let is_own name = not (Hashtbl.mem of_library name || is_kinds name) in
     let constants = match worlds with [] -> [] | (world, _) :: _ -> List.filter (fun (name, _) -> is_own name) (List.of_seq (Hashtbl.to_seq world.done_constants)) in
     let uses = List.concat_map (fun (world, definitions) -> Definitions.uses_of world ~library:false definitions) worlds in
-    Some (List.sort compare (Effects.check_effects library [ Effects.summary ~library own uses constants !tests_met ]))
+    let effects = Effects.check_effects library [ Effects.summary ~library own uses constants !tests_met ] in
+    let all_constants = match worlds with [] -> Hashtbl.create 1 | (world, _) :: _ -> world.done_constants in
+    let written = List.filter_map (fun (id, _) -> if Hashtbl.mem own id then Some id else None) uses in
+    let broken = Promises.check ~find:(Hashtbl.find functions) ~looked:ignore all_constants written (List.map snd constants) !tests_met in
+    Some (List.sort compare (effects @ broken))
 
 let library_text () = let world, _ = Lazy.force Check.library in String.concat "\n" (of_names world.table world.library) ^ "\n"
 

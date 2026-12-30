@@ -70,8 +70,8 @@ type Money ← ⟨cents: I64⟩
 both(m: Money) → Money ← m + m
 seen(m: Money) → String ← f"{m}"
 -- 3:42: io.print uses stdout, so show does too; its signature needs 'uses stdout'
--- 5:9: show uses stdout, but what stands below a type without a name, such as its look in a text, has no effects
--- 7:18: show uses stdout, but what stands below a type without a name, such as its look in a text, has no effects
+-- 5:9: show uses stdout, but what stands below a type without a name, such as its look in a text, has no effects; write a function with a name
+-- 7:18: show uses stdout, but what stands below a type without a name, such as its look in a text, has no effects; write a function with a name
 
 == conditions in a signature, and the body beside them
 use std.io

@@ -94,7 +94,7 @@ ofFunction(says: Effects, real: Effects, f: One) → Array Mistake ←
     Some(one) →
       start ← f"{short(world, one.id)} uses {join(missing(one), ", ")}"
       needed ← filter(builtEffects, effect ↦ any(body, other ↦ effect ∈ getOr(real[other.id], [])))
-      why ← if hasNone(id) then "but what stands below a type without a name, such as its look in a text, has no effects"
+      why ← if hasNone(id) then "but what stands below a type without a name, such as its look in a text, has no effects; write a function with a name"
         else f"so {short(world, id)} does too; its signature needs 'uses {join(needed, ", ")}'"
       [⟨at: one.at, message: f"{start}, {why}"⟩]
   tooMany ← filter(uses, ((name, _)) ↦ name ∉ getOr(real[id], []))

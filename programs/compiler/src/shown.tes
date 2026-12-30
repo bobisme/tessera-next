@@ -168,7 +168,7 @@ pub shownFile(source: SourceFile, checked: Outcome, together: Together, i: I64) 
         Err(mistake) → [f"  {shownMistake(mistake)}"]]), "== together", ..map(match together
           Found(all) → map(all[i], shownMistake)
           HasMistake → ["not asked, since there is a mistake"]
-          Unknown(why) → [shownMistake(why)], line ↦ f"  {line}")]
+          Unknown → ["not asked, since a form in this program is not built here yet"], line ↦ f"  {line}")]
   join([f"-- {source.file}", ..lines], "\n")
 
 ## Only its mistakes, for whoever wants to know what the check costs.

@@ -1,6 +1,7 @@
 # A whole program: the names of all its files first, each behind those that it uses, then one definition after the other, and
-# at last what only all of them together show. Calls that are certain to break a promise are not looked at yet, see notes/checker-in-tessera.md.
+# at last what only all of them together show: effects, and calls that are certain to break a promise.
 
+use self.broken (broken, calleesOf)
 use self.declarations (declare, functionId, include)
 use self.definitions (define)
 use self.effects (GoodFile, effectsOf)
@@ -22,16 +23,20 @@ pub library(source: String) → Result World Mistake ←
   effects ← filterMap(definitions, one ↦ match one.shape
     Defined(f) if ¬isEmpty(f.effects) → Some((functionId(start, f.name), f.effects[].0))
     _ → None)
+  asking ← filterMap(definitions, one ↦ match one.shape
+    Defined(f) if ¬isEmpty(f.promises.requires) → Some(functionId(start, f.name))
+    _ → None)
   # What stands below its types is found by the names of the library, not by those of files.
-  Ok(⟨..include(start, file), library: file.names, owners: Dict.from([]), effects: Dict.from(effects)⟩)
+  Ok(⟨..include(start, file), library: file.names, owners: Dict.from([]), effects: Dict.from(effects), asking: Set.from(asking)⟩)
 
 ## What became of each definition of a file: an example of a mistake does not hide what is behind it. NotAsked: a file that it uses has a mistake in its
 ## names, so nobody knows what that one offers, and nothing is said about this one.
 pub type Outcome ← Bodies(World, Array (syntax.Definition, Result (typed.Definition, Array Mistake) Mistake)) | Broken(Mistake) | NotAsked
 
-## What only all files together show. Found: the mistakes of each file, in their order. HasMistake: nobody looks for it, since there is a mistake already.
+## What only all files together show. Found: the mistakes of each file, in their order. HasMistake: nobody looks for it, since there is a mistake already; a name
+## that nobody uses is none here.
 ## Unknown: nor here, since the checker does not know a form in one of them.
-pub type Together ← Found(Array (Array Mistake)) | HasMistake | Unknown(Mistake)
+pub type Together ← Found(Array (Array Mistake)) | HasMistake | Unknown
 
 pub program(library: World, sources: Array SourceFile) → (Array (SourceFile, Outcome), Together) ←
   start: World ← ⟨..library, inLibrary: false, files: Dict.from([])⟩
@@ -42,22 +47,22 @@ pub program(library: World, sources: Array SourceFile) → (Array (SourceFile, O
       Ok(file) → (include(world, file), [..done, (source, Ok(file))])
       Err(mistake) → (world, [..done, (source, Err(Some(mistake)))]))
   bodies: Array (SourceFile, Outcome) ← []
-  (found, _) ← fold(declared, (bodies, noState), ((done, state), (source, file)) ↦ match file
+  (found, state) ← fold(declared, (bodies, noState), ((done, state), (source, file)) ↦ match file
     Err(why) → ([..done, (source, getOr(map(why, Outcome.Broken), Outcome.NotAsked))], state)
     Ok(file) →
       (checked, after) ← bodiesOf(⟨..world, file⟩, state, source.definitions)
       ([..done, (source, checked)], after))
-  (found, together(library, found[].1))
+  (found, together(library, state, found[].1))
 
-together(library: World, files: Array Outcome) → Together ←
+together(library: World, state: State, files: Array Outcome) → Together ←
   mistakes ← flatMap(files, one ↦ match one
     Bodies(_, definitions) → flatMap(definitions, ((_, checked)) ↦ match checked
-      Ok((_, unused)) → unused
+      Ok(_) → []
       Err(mistake) → [mistake])
     Broken(mistake) → [mistake]
     NotAsked → [])
   match (find(mistakes, isNotBuilt), mistakes)
-    (Some(why), _) → Together.Unknown(why)
+    (Some(_), _) → Together.Unknown
     (None, [_, .._]) → Together.HasMistake
     (None, []) →
       good: Array GoodFile ← filterMap(files, one ↦ match one
@@ -65,7 +70,9 @@ together(library: World, files: Array Outcome) → Together ←
           Ok((definition, _)) → Some((written, definition))
           Err(_) → None)⟩)
         _ → None)
-      Together.Found(map(effectsOf(library.effects, good), all ↦ distinct(sortBy(all, one ↦ (one.at.line, one.at.column, one.message)))))
+      functions ← Dict.from(flatMap(good, file ↦ calleesOf(file.world, file.definitions)))
+      calls ← map(good, file ↦ flatMap(file.definitions, ((_, one)) ↦ broken(functions, state.constants, library.asking, one)))
+      Together.Found(map(zip(effectsOf(library.effects, good), calls), ((effects, wrong)) ↦ distinct(sortBy([..effects, ..wrong], one ↦ (one.at.line, one.at.column, one.message)))))
 
 ## state: the constants of the files before it, with their final types.
 bodiesOf(world: World, state: State, definitions: Array syntax.Definition) → (Outcome, State) ←

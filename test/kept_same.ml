@@ -282,6 +282,13 @@ let changed_once source (name, file, old, new_, wanted, good) =
   if String.concat " " anew <> wanted then complain after name ("these are checked anew: " ^ String.concat " " anew ^ ", but it should be: " ^ wanted);
   if is_good (compare_one name after) <> good then complain after name (if good then "this has no mistake" else "this has a mistake")
 
+(* A name that nobody uses is a mistake that does not end the check, and the file is not kept: the second time says it again. *)
+let said_again source =
+  let edit (path, text) = (path, if base path = "base" then Option.get (replaced "n × 2" "map([n], x ↦ n × 2)[0]" text) else text) in
+  let after = { source with files = List.map edit source.files } in
+  ignore (guarded (fun () -> said ~keep:0 after));
+  if is_good (compare_one "a name that nobody uses, twice" after) then complain after "a name that nobody uses, twice" "this has a mistake"
+
 (* What is said about a file has to name this file, and not the one where the same text stood before. *)
 let swapped one two source =
   let text name = List.find_map (fun (path, text) -> if base path = name then Some text else None) source.files in
@@ -383,7 +390,7 @@ let () =
     | pid -> pid
   in
   let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once programs.(0) change) one_change in
-  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); cleaned () in
+  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); cleaned () in
   let fixed = List.mapi (fun i work -> beside (i + 1) work) [ changed_once 0; changed_once 1; others ] in
   Random.init seed;
   with_folder @@ fun () ->

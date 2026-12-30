@@ -101,7 +101,7 @@ let compare_all seed damaged_count folder =
       in
       let all = List.map said (List.init workers worker) in
       let sum f = List.fold_left (fun n one -> n + f one) 0 all in
-      List.iter (fun one -> Hashtbl.iter (count messages.why) one.why; Hashtbl.iter (count messages.said) one.said; Hashtbl.iter (count messages.marked) one.marked; Hashtbl.iter (count messages.differing) one.differing) all;
+      List.iter (fun one -> Hashtbl.iter (count messages.why) one.why; Hashtbl.iter (count messages.lacking) one.lacking; Hashtbl.iter (count messages.said) one.said; Hashtbl.iter (count messages.marked) one.marked; Hashtbl.iter (count messages.differing) one.differing) all;
       let differ = sum (fun one -> one.differ) in
       if differ > 0 then good := false;
       Printf.printf "%d %s: %d files handled completely; definitions: %d the same, %d of them with a mistake; %d not built here yet; %s\n%!" (List.length cases) what (sum (fun one -> one.whole))
@@ -112,10 +112,13 @@ let compare_all seed damaged_count folder =
   Sys.remove library;
   Unix.rmdir own;
   let list table = List.iter (fun (text, n) -> Printf.printf "%7d %s\n" n text) (List.sort (fun (_, a) (_, b) -> compare b a) (List.of_seq (Hashtbl.to_seq table))) in
-  print_endline "not asked of either, so \"the same\" says nothing about them: calls that are certain to break a requires";
+  print_endline "not asked of either, so \"the same\" says nothing about them: lengths and limits in types";
+  Printf.printf "calls and places that Tessera cannot judge, since it would need the library for that: %d\n" (Hashtbl.fold (fun _ n all -> n + all) messages.lacking 0);
   print_endline "not built here yet:";
   list messages.why;
-  if Sys.getenv_opt "TESSERA_MESSAGES" <> None then (print_endline "messages:"; list messages.said);
+  if Sys.getenv_opt "TESSERA_MESSAGES" <> None then (
+    print_endline "needs the library:"; list messages.lacking;
+    print_endline "messages:"; list messages.said);
   Hashtbl.iter
     (fun form n -> if n >= 5 && not (Hashtbl.mem messages.differing form) then Printf.printf "\"%s\" is new in OCaml, but there is no difference: if Tessera has it, take the mark out of src/\n" form)
     messages.marked;

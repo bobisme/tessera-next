@@ -1,0 +1,124 @@
+# Calls that are certain to break what a function requires, such as half(-1), and places that are none, such as [1, 2][5]. Asked of a whole program that has no
+# other mistake.
+#
+# Only what the arguments say themselves counts, not the value of a name. What this does not see is checked when the program runs. The bodies and the conditions
+# of the library are not known here yet: where one could count, that is said in place of an answer.
+
+use self.lexer (Mistake, Place, quoted)
+use self.known (Around, Callee, Known, Left, each, opened, saysNothing, value)
+use self.promises (partsOf)
+use self.scope (Worked, World, notBuilt)
+use self.syntax
+use self.typed
+use self.typed (Condition, Expr, written)
+use self.types (Store, Type, empty)
+
+## The functions of these definitions, for the calls in all files.
+pub calleesOf(world: World, definitions: Array (syntax.Definition, typed.Definition)) → Array (String, Callee) ← filterMap(definitions, ((one, found)) ↦ match (one.shape, found)
+  (Defined(f), Function(id, params, _, promises, body)) →
+    Some((id, ⟨vars: must(world.file.names.functions[f.name]).vars, params, requires: promises.requires, body: map(body, e ↦ withValidates(promises.validates, e))⟩))
+  _ → None)
+
+withValidates(validates: Array (Expr, Expr), body: Expr) → Expr ←
+  fold(reverse(validates), body, (rest, (test, bad)) ↦ ⟨..rest, shape: typed.ExprShape.If(test, rest, bad)⟩)
+
+## asking: the functions of the library that require something. unsure: whether this place is ever reached depends on this function of the library.
+type Look ← ⟨functions: Dict String Callee, constants: Dict String Worked, asking: Set String, unsure: Option String ← None⟩
+
+pub broken(functions: Dict String Callee, constants: Dict String Worked, asking: Set String, found: typed.Definition) → Array Mistake ←
+  look: Look ← ⟨functions, constants, asking, ..⟩
+  parts ← match found
+    Function(_, _, _, promises, body) →
+      (_, conditions) ← partsOf(promises)
+      match body
+        Some(e) → [..conditions, e]
+        None → conditions
+    Fixed(e) → [e]
+    Defaults(values) → values[].1
+    Rows(rows) → flatMap(rows, ((actual, expected)) ↦ [actual, expected])
+    Block(lines) | Property(_, lines) → map(lines, line ↦ match line
+      Assert(e, _) | Bind(_, e) → e)
+    Declared → []
+  start: Array Mistake ← []
+  fold(parts, start, (before, e) ↦ inside(look, before, e))
+
+nothing: Dict String Known ← Dict.from([])
+
+## found: the mistakes in front of it.
+inside(look: Look, found: Array Mistake, e: Expr) → Array Mistake ← match e.shape
+  If(test, yes, no) →
+    found ← inside(look, found, test)
+    match value(⟨functions: look.functions, constants: None⟩, ⟨..⟩, nothing, test)
+      (Truth(true), _) → inside(look, found, yes)
+      (Truth(false), _) → inside(look, found, no)
+      (_, left) →
+        look ← ⟨..look, unsure: orElse(look.unsure, left.lacks)⟩
+        inside(look, inside(look, found, yes), no)
+  Index(xs, i) → inside(look, inside(look, add(look, found, e.at, place(look, xs, i)), xs), i)
+  Call(⟨shape: Global(id, types), ty: _, at: _⟩, arguments) →
+    said ← match look.functions[id]
+      Some(f) → if isEmpty(f.requires) then Said.Nothing else call(look, f, types, arguments)
+      None → if id ∈ look.asking ∧ ¬saysNothing(each(⟨functions: look.functions, constants: None⟩, ⟨..⟩, nothing, arguments).0) then Said.Lacks(f"{id} requires") else Said.Nothing
+    fold(arguments, add(look, found, e.at, said), (before, one) ↦ inside(look, before, one))
+  _ → fold(typed.children(e), found, (before, one) ↦ inside(look, before, one))
+
+## Lacks: what the library does there, as in take requires.
+type Said ← Nothing | Wrong(String) | Lacks(String)
+
+add(look: Look, found: Array Mistake, at: Place, said: Said) → Array Mistake ← match (said, look.unsure)
+  (Nothing, _) → found
+  (Wrong(message), None) → [..found, ⟨at, message⟩]
+  (Wrong(_), Some(name)) → [..found, notBuilt(at, f"what {name} gives")]
+  (Lacks(what), _) → [..found, notBuilt(at, f"what {what}")]
+
+call(look: Look, f: Callee, types: Array Type, arguments: Array Expr) → Said ←
+  (values, left) ← each(⟨functions: look.functions, constants: None⟩, ⟨..⟩, nothing, arguments)
+  locals ← opened(f.params, values)
+  ask(e: Expr) → (Known, Left) ← value(⟨functions: look.functions, constants: Some(look.constants)⟩, ⟨..⟩, locals, e)
+  # The first that is broken, and what is lacking up to there.
+  first(i: I64, lacks: Option String) → (Option Condition, Option String) ←
+    if i = length(f.requires) then (None, lacks)
+    else
+      (holds, after) ← ask(f.requires[i].test)
+      lacks ← orElse(lacks, after.lacks)
+      if holds = Known.Truth(false) then (Some(f.requires[i]), lacks) else first(i + 1, lacks)
+  match first(0, left.lacks)
+    (_, Some(name)) → Said.Lacks(f"{name} gives")
+    (None, None) → Said.Nothing
+    (Some(condition), None) →
+      vars ← zip(f.vars, types)
+      shown ← filterMap(condition.shown, ((name, e)) ↦ map(text(Store.substitute(empty, vars, e.ty), ask(e).0), one ↦ f"{name} = {one}"))
+      Said.Wrong(f"{condition.words}{if isEmpty(shown) then "" else f", but {join(shown, ", ")}"}")
+
+place(look: Look, xs: Expr, i: Expr) → Said ←
+  around: Around ← ⟨functions: look.functions, constants: None⟩
+  (at, left) ← value(around, ⟨..⟩, nothing, i)
+  (items, left) ← value(around, left, nothing, xs)
+  behind ← match i.shape
+    Arithmetic(Add, a, b) → match (value(around, left, nothing, b).0, lengthOf(xs, a))
+      (Number(n), Some(name)) if n ≥ 0 → Some(name)
+      _ → None
+    _ → None
+  match (left.lacks, items, at)
+    (Some(name), _, _) → Said.Lacks(f"{name} gives")
+    (_, Items(all), Number(n)) if n < 0 ∨ n ≥ length(all) → Said.Wrong(f"index {n} is out of bounds, the length is {length(all)}")
+    (_, _, Number(n)) if n < 0 → Said.Wrong(f"index {n} is out of bounds: the first item has the index 0, and last(…) gives the last one as an Option")
+    _ → match (behind, lengthOf(xs, i))
+      (Some(name), _) → Said.Wrong(f"this index is out of bounds: the last item of {name} has the index length({name}) - 1")
+      (_, Some(name)) → Said.Wrong(f"index length({name}) is out of bounds: the last item has the index length({name}) - 1")
+      _ → Said.Nothing
+
+## The name of xs, if this is length(xs).
+lengthOf(xs: Expr, e: Expr) → Option String ← match (xs.shape, e.shape)
+  (Local(own), Call(⟨shape: Global("Array.length", _), ty: _, at: _⟩, [⟨shape: Local(other), ty: _, at: _⟩])) if own = other → Some(written(own))
+  _ → None
+
+## As a program shows it, if that is easy. An item that is not known is a _.
+text(ty: Type, known: Known) → Option String ← match (ty, known)
+  (Con("I64", _), Number(n)) → Some(f"{n}")
+  (Con("Bool", _), Truth(b)) → Some(f"{b}")
+  (Con("String", _), Quote(s)) → Some(quoted(s, '"'))
+  (Con("Array", [item]), Items(items)) →
+    all ← filterMap(items, one ↦ if one = Known.Open then Some("_") else text(item, one))
+    if length(all) < length(items) then None else Some(f"[{join(all, ", ")}]")
+  _ → None

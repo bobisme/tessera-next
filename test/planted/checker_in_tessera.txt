@@ -233,3 +233,18 @@ programs/compiler/src/effects.tes
 programs/compiler/src/effects.tes
 -- flatMap(new, id ↦ callersOf(callers, id)))
 ++ [])
+
+== the checker in Tessera goes by the value of a constant in an argument
+programs/compiler/src/broken.tes
+--   (values, left) ← each(⟨functions: look.functions, constants: None⟩
+++   (values, left) ← each(⟨functions: look.functions, constants: Some(look.constants)⟩
+
+== the checker in Tessera loses a number that gets too large
+programs/compiler/src/known.tes
+-- if (if y < 0 then x ≥ least - y else x ≤ most - y) then
+++ if y < 0 ∨ x ≤ most - y then
+
+== the checker in Tessera takes what stands behind a ? for the value of a function
+programs/compiler/src/known.tes
+--   Try(_) | Return(_) → true
+++   Try(_) | Return(_) → false

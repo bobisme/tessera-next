@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Then calls that are certain to break a `requires`, the words of cases, JSON, the library as a file. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
+Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Calls that are certain to break a `requires` are done for the functions of a program. Then the library as a file, since `take(xs, -1)` needs its conditions, the words of cases, JSON. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -430,3 +430,19 @@ once the operator was right; and the message for `toJson` asked for a `uses` tha
 **What it costs:** `./check growth` has a shape for it: a chain through all files, a circle in each, and one function that all use. Tessera / OCaml for 300 files: 1.92 / 1.79, four times the lines cost 4.1 times as much.
 
 **Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** the two above.
+
+## Calls that are certain to break a promise, 2026-12-29 (stage 6, third part)
+
+`known.tes` works out the value of an expression as far as it says it itself, in the order and with the 1,000 steps of OCaml, and `broken.tes` asks that for each call of a function with a `requires`, and for each place in an
+array. No prover is needed. **Not asked until the library is checked too:** calls such as `take(xs, -1)`, and conditions that need a function of the library, as in `¬isEmpty(xs)`. Then the place says
+`not built here yet: what Array.take requires`, but only if an argument says something: nobody can judge `take(xs, n)`. In all programs of the comparison that is about 700 times.
+
+**All at once:** a name that nobody uses no longer hides broken promises and effects, in both checkers. A file with one is not kept, so the next check says it again.
+
+**Compared:** 9 refused programs in `test/refused/call_rules.txt`. 65,000 damaged programs, seeds 1, 7 and 93: no difference, from the first run on. The checker's own 1,035 definitions are the same.
+
+**Planted mistakes, 21 of my own:** all are found, 5 of them only after a program was added or changed. A 22nd showed code that could never run, which is gone. Two are kept, and two for OCaml; one of these needed a test of its own: a check that is asked twice.
+
+**What it costs:** 1 to 3 parts in 100 for whole programs. Four times the lines cost 4.0 to 4.1 times as much.
+
+**Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.

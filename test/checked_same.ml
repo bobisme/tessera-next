@@ -29,15 +29,25 @@ type found = {
   mutable whole : int; (* files of which nothing is missing *)
   mutable differ : int;
   why : (string, int) Hashtbl.t; (* what is not built, and how often *)
+  lacking : (string, int) Hashtbl.t; (* what Tessera would need of the library, for a call *)
   said : (string, int) Hashtbl.t;
   marked : (string, int) Hashtbl.t; (* forms that are new in OCaml: definitions with one, and how many of them differ *)
   differing : (string, int) Hashtbl.t;
 }
 
-let nothing () = { same = 0; missing = 0; refused = 0; whole = 0; differ = 0; why = Hashtbl.create 16; said = Hashtbl.create 64; marked = Hashtbl.create 4; differing = Hashtbl.create 4 }
+let nothing () = { same = 0; missing = 0; refused = 0; whole = 0; differ = 0; why = Hashtbl.create 16; lacking = Hashtbl.create 16; said = Hashtbl.create 64; marked = Hashtbl.create 4; differing = Hashtbl.create 4 }
 let count table key n = Hashtbl.replace table key (n + Option.value ~default:0 (Hashtbl.find_opt table key))
 
 let lines text = List.filter (( <> ) "") (String.split_on_char '\n' text)
+
+(* What Tessera says of all files together: whether it was not asked at all; and both without the places where a call would need the library, which
+   Tessera says there. *)
+let together wanted got =
+  let lacking line = Option.is_some (not_built [ line ]) in
+  let place line = Str.global_replace (Str.regexp "^ *\\([0-9]+:[0-9]+\\):.*$") "\\1" line in
+  let missing = List.map place (List.filter lacking got) in
+  let rest = List.filter (fun line -> not (List.mem (place line) missing)) in
+  (got = [ "  not asked, since a form in this program is not built here yet" ], List.filter_map (fun line -> not_built [ line ]) got, rest wanted, rest got)
 
 (* One file. `kept`: writes the program down for whoever wants to look at a difference, and says where. *)
 let compare_one ?(quiet = false) found name ~kept { Checked.file; text = wanted; whole; each } got =
@@ -73,14 +83,17 @@ let compare_one ?(quiet = false) found name ~kept { Checked.file; text = wanted;
       List.iter2
         (fun ((title, body), form) (title', body') ->
           if whole = None then Option.iter (fun form -> count found.marked form 1) form;
+          (* It is no definition, and is counted only if it says something. *)
+          let is_together = title = "== together" in
+          let unknown, lacking, body, body' = if is_together then together body body' else (false, [], body, body') in
+          if unknown || lacking <> [] then not_asked := true;
+          List.iter (fun why -> count found.lacking why 1) lacking;
           let form = if form = None then whole else form in
           (* A mistake in Tessera's words, where OCaml finds none. *)
           let form = if message body = None && message body' <> None then None else form in
-          (* What the files of the program show together is no definition. It is counted if it says something. *)
-          let is_together = title = "== together" in
           if title <> title' then differs form title [ title ] [ title' ]
+          else if unknown then ()
           else match not_built body' with
-            | Some _ when is_together -> not_asked := true
             | Some why -> not_yet why
             | None -> if body = body' then (if not is_together || message body <> None then same body) else differs form title body body')
         (List.combine all forms) all');

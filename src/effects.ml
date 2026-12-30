@@ -70,7 +70,7 @@ let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) (function
 (* Functions that are called where nobody writes their name can have no effects, and their signature cannot say any: why not? *)
 let has_none id =
   let own = snd (split_name (snd (split_file id))) in
-  if is_unnamed own then Some "what stands below a type without a name, such as its look in a text, has no effects"
+  if is_unnamed own then Some "what stands below a type without a name, such as its look in a text, has no effects; write a function with a name"
   else if is_json own then Some (own ^ " is called wherever JSON is made or read, so it has no effects")
   else None
 
