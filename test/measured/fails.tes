@@ -1,0 +1,7 @@
+use std.io
+
+main() → Result Unit String
+  uses stdout
+  ←
+  _ ← io.print(f"{sort([2, 1])}")
+  Err("no such thing")

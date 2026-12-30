@@ -1,0 +1,19 @@
+use std.cli
+
+# Two lines that call the same function of the program, which copies, and others that let the library work.
+grown(xs: Array I64, n: I64) → Array I64 ←
+  ys ← must(set(xs, 0, n))
+  [..ys, sum(xs)]
+
+main(input: String) → String
+  uses args
+  ←
+  args ← cli.args()
+  numbers ← map(lines(input), line ↦ length(words(line)))
+  one ← grown([4, 5, 6], length(args))
+  two ← fold(0..<20, one, (xs, i) ↦ grown(xs, i))
+  few ← [length(two)]
+  more ← [..two, 1]
+  most ← [..two, 2]
+  last ← join(map(two, x ↦ f"{x}"), " ")
+  f"{sort(numbers)} {length(two)} {join(args, "|")} {last} {few} {length(more)} {length(most)}"

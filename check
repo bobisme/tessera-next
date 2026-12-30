@@ -50,10 +50,6 @@ if [ -z "$TESSERA_LIMITED" ]; then
   cd "$(dirname "$0")" || exit 1
   # Before the limits start, since Rust can take half a minute the first time.
   backend/build || { echo "check: FAILED (the Rust part)"; exit 1; }
-  # The runtime that counts, for test/made.ml. Not for the usual ./check, which does not need it.
-  case "$1" in
-    all | made | costs | explained) backend/build count || { echo "check: FAILED (the runtime that counts)"; exit 1; } ;;
-  esac
   # As after an edit: the evaluator does everything again, and native programs run only if their machine code has changed.
   if [ "$1" = costs ]; then export TESSERA_COSTS=1; rm -f _build/default/test/costs.new; shift; fi
   if [ "$1" = all ]; then export TESSERA_TEST_ALL=1; shift; fi

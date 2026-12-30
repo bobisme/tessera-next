@@ -957,6 +957,20 @@ counts(xs, n)  slow.tes:1
 `depends on the caller` means that this function is fine as it is, and that it copies only if whoever calls it still needs the array: the lines below
 `called from` say which calls do. What stands below `all items written again`, as `[x, ..all]` or `reverse(all)`, costs the whole array each time, whoever holds it.
 
+If a program is slow and you do not know where, first run it: `tessera explain memory slow.tes -- WORDS < input` counts which lines copy and allocate how
+much, also if you stop it with Ctrl-C. Then ask for the function that its last line names. With a `main` that calls `counts` for 5,000 lines:
+
+```text
+slow.tes: copied 40 MB, allocated 41 MB; copied is 98.3 % of allocated
+  counts of this run with this input; they say nothing about time
+  copied, with its share of all that is allocated
+    slow.tes:3  5,000 times  40 MB  98.3 %  more ← update(seen, x, k ↦ k + 1)
+  allocated, with its share of all that is allocated
+    slow.tes:3  10,000 times  40 MB  99.0 %  more ← update(seen, x, k ↦ k + 1)
+    2 more lines, together 1.0 %: --all
+  why slow.tes:3 copies: tessera explain memory slow.tes counts
+```
+
 `String` and `Rune`:
 
 ```text

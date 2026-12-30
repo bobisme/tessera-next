@@ -2,14 +2,10 @@
 
      ./check made FILE [--json] [--rows N] [-- WORDS] < INPUT
 
-   Clif puts calls into such a program that count (Clif, "for made.ml"), and the runtime is another one, built with the feature `count`
-   (backend/runtime/src/count.rs). Up to there it is compiled as always, so it makes the same objects as the ordinary program. *)
+   How such a program is built: src/counted.ml. What a user sees of it, by the lines of the program: `tessera explain memory FILE -- WORDS`. *)
 
 open Tessera
-
-(* ---- to a program that counts, and its numbers ---- *)
-
-let kinds = [| "object"; "text"; "array"; "items" |] (* as in memory.rs *)
+include Counted (* how a program is built that counts, and how it says what *)
 
 (* The fates of count.rs. *)
 let kept = 0
@@ -20,122 +16,10 @@ let at_once = 4
 let returned = 5
 let here = 6
 
-type site = {
-  site : Clif.site;
-  made : int array; (* in new memory, by kind *)
-  bytes : int array;
-  freed : int array;
-  again : int; (* in the memory of another one *)
-  borrowed : int; (* of those, where that other one could be saved *)
-  borrowed_saved : int; (* and they themselves too *)
-  fresh : int array; (* by fate: those in new memory *)
-  reused : int array;
-  inner : int array; (* those of both that were part of another object that was taken apart *)
-  copies : int;
-  moves : int;
-  resized : int;
-  dups : int;
-  drops : int;
-  last_drops : int;
-  unexplained : int;
-  runs : int; (* how often the program came by here *)
-  appended : int; (* all items of an array behind those of another one, so often *)
-}
-
-type work = { name : string; dups : int; static_dups : int; drops : int; static_drops : int; last_drops : int; opens : int; alone : int }
-type counts = { sites : site list; users : (string * int * int) list; (* function, site, how many *) works : work list; runtime : int * int; program : Typed.program;
-  lines : (Clif.site * Syntax.pos * (int * int * int * int)) list (* for the function that was asked for, by its lines: as in count.rs *) }
-
-(* Beside the usual one: ./check builds it. *)
-let runtime_folder = "count/release"
-
-let link code target =
-  let backend = Lazy.force Build.backend in
-  let own name = Filename.concat (Filename.concat (Filename.dirname backend) runtime_folder) name in
-  let here word = let name = Filename.basename word in if List.mem name Build.for_the_linker then own name else word in
-  List.iter (fun name -> if not (Sys.file_exists (own name)) then raise (Build.Failed (own name ^ " is missing; ./check made builds it"))) Build.for_the_linker;
-  Build.write_file (target ^ ".clif") code;
-  List.iter
-    (fun (what, program, words) -> Build.must what program (List.map here words))
-    (Build.commands ~backend target);
-  Sys.remove (target ^ ".clif");
-  Sys.remove (target ^ ".o")
-
 (* The same program without the lengths and limits in its types. Index [n] is none then. *)
 let without_lengths text =
   let cut pattern text = Str.global_replace (Str.regexp pattern) "\\1" text in
   cut "\\(I64\\)\\[[^]]*\\]" text |> cut "\\([A-Z][A-Za-z0-9]*\\) \\[[^]]*\\]"
-
-(* `show`, a lambda, or `what is owed to f` belong to the function in whose name they stand. What is derived from a type belongs to nobody. *)
-let is_library (program : Typed.program) name =
-  let without prefix name = if String.starts_with ~prefix name then String.sub name (String.length prefix) (String.length name - String.length prefix) else name in
-  let name = without "the body of " (without "what is owed to " name) in
-  let cut = List.filter_map (String.index_opt name) [ '<'; ',' ] in
-  let id = String.sub name 0 (List.fold_left min (String.length name) cut) in
-  let id = if String.ends_with ~suffix:" as a value" id then String.sub id 0 (String.length id - 11) else id in
-  String.starts_with ~prefix:"the " id || Typed.of_library program.functions id
-
-exception Stopped of string
-
-(* Built once, and then for any number of inputs. The second function takes it away. With `told` each run can be asked from which lines of one function it
-   came to each site. *)
-let counter ?told (program : Typed.program) =
-  let counting = Clif.counting ?around:(Option.map (fun (told : Core.told) -> told.around) told) (is_library program) in
-  Core.told := told;
-  let code = Fun.protect ~finally:(fun () -> Core.told := None) (fun () -> Clif.program ~counting (Lower.run program)) in
-  let folder = Leftovers.folder "made" in
-  let target = Filename.concat folder "program" and numbers = Filename.concat folder "counts" in
-  link code target;
-  let functions = Array.of_list (List.rev counting.counted_list) in
-  let run ?asked input words =
-    Unix.putenv "TESSERA_COUNTS" (Printf.sprintf "%d %d %s" counting.site_count (Array.length functions) numbers);
-    let owner = Option.bind asked (Hashtbl.find_opt counting.owners) in
-    Unix.putenv "TESSERA_ASKED" (Printf.sprintf "%d %d" (if owner = None then 0 else Hashtbl.length counting.places) (Option.value owner ~default:0));
-    let result = Build.execute ~input target words in
-    let text = Build.try_read numbers in
-    if Sys.file_exists numbers then Sys.remove numbers;
-    let unknown = { Clif.func = "the runtime"; op = ""; mark = Core.nowhere; words = 0 } in
-    let places = Array.of_list (unknown :: List.rev counting.sites) in
-    let found = { sites = []; users = []; works = []; runtime = (0, 0); program; lines = [] } in
-    let positions = Array.make (1 + Hashtbl.length counting.places) Core.nowhere.pos in
-    Hashtbl.iter (fun pos i -> positions.(i) <- pos) counting.places;
-    let line found text =
-      match String.split_on_char ' ' text with
-      | "site" :: i :: numbers ->
-          let n = Array.of_list (List.map int_of_string numbers) in
-          let part from count = Array.sub n from count in
-          let site =
-            {
-              site = places.(int_of_string i);
-              made = part 0 4; bytes = part 4 4; freed = part 8 4;
-              again = n.(12); borrowed = n.(13); borrowed_saved = n.(14);
-              fresh = part 15 7; reused = part 22 7; inner = part 29 7;
-              copies = n.(36); moves = n.(37); resized = n.(38);
-              dups = n.(39); drops = n.(40); last_drops = n.(41); unexplained = n.(42); runs = n.(43); appended = n.(44);
-            }
-          in
-          { found with sites = site :: found.sites }
-      | [ "at"; i; j; runs; copies; made; appended ] ->
-          let n = int_of_string in
-          { found with lines = (places.(n i), positions.(n j), (n runs, n copies, n made, n appended)) :: found.lines }
-      | [ "for"; i; j; n ] -> { found with users = (functions.(int_of_string j), int_of_string i, int_of_string n) :: found.users }
-      | "function" :: i :: numbers -> (
-          match List.map int_of_string numbers with
-          | [ dups; static_dups; drops; static_drops; last_drops; opens; alone ] ->
-              { found with works = { name = functions.(int_of_string i); dups; static_dups; drops; static_drops; last_drops; opens; alone } :: found.works }
-          | _ -> assert false)
-      | [ "runtime"; _; dups; drops ] -> { found with runtime = (int_of_string dups, int_of_string drops) }
-      | _ -> found
-    in
-    match text with
-    | Ok text when String.ends_with ~suffix:"end 0\n" text -> (List.fold_left line found (String.split_on_char '\n' text), places, result)
-    | _ -> raise (Stopped (Printf.sprintf "the program did not reach its end, so there are no counts (code %d):\n%s" result.code result.err))
-  in
-  (run, fun () -> Sys.remove target; Sys.rmdir folder)
-
-let count ?(input = "") ?(words = []) program =
-  let run, away = counter program in
-  Fun.protect ~finally:away (fun () -> run input words)
 
 (* ---- added up ---- *)
 

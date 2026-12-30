@@ -348,7 +348,7 @@ unsafe fn copy(array: *mut Word, size: usize) -> *mut Word {
         if !old.is_empty() {
             COPIES += 1;
             #[cfg(feature = "count")]
-            count::copied();
+            count::copied(old.len());
         }
         let references = about(*array.add(2) as *const Word);
         let new = room(size, old.len(), references);
@@ -384,7 +384,7 @@ unsafe fn grow(array: *mut Word, more: usize) -> *mut Word {
             if needed > size && before == 0 {
                 let new_size = needed.max(size * 2).max(4);
                 #[cfg(feature = "count")]
-                count::grown(memory::is_large(24 + size * 8));
+                count::grown(memory::is_large(24 + size * 8) && memory::is_large(24 + new_size * 8), (new_size - size) * 8);
                 if memory::is_large(24 + size * 8) && memory::is_large(24 + new_size * 8) {
                     held = memory::resize(held.sub(1), 24 + new_size * 8).add(1);
                 } else {
@@ -635,6 +635,8 @@ unsafe fn write_all(to: i32, mut part: &[u8]) {
             if to == 2 {
                 return;
             }
+            #[cfg(feature = "count")]
+            unsafe { count::write() }
             unsafe { libc::_exit(1) }
         }
         part = &part[written as usize..];
@@ -848,6 +850,8 @@ unsafe fn stop(parts: &[&[u8]]) -> ! {
             write_all(to, part);
         }
         write_all(to, b"\n");
+        #[cfg(feature = "count")]
+        count::write();
         libc::_exit(101)
     }
 }
@@ -914,6 +918,8 @@ pub unsafe extern "C" fn tes_noWords() -> Word {
                 }
             }
             write_all(2, b"\"\n");
+            #[cfg(feature = "count")]
+            count::write();
             libc::_exit(2)
         }
         0
@@ -1115,6 +1121,14 @@ pub unsafe extern "C" fn main(count: i32, words: *const *const libc::c_char) -> 
         libc::pthread_attr_setguardsize(&mut attributes, guard());
         if libc::pthread_create(&mut thread, &attributes, start, stack as *mut libc::c_void) != 0 {
             fail("no stack")
+        }
+        // Only the other thread hears these: it counts, and does not while it writes.
+        #[cfg(feature = "count")]
+        {
+            let mut signals: libc::sigset_t = core::mem::zeroed();
+            libc::sigaddset(&mut signals, libc::SIGINT);
+            libc::sigaddset(&mut signals, libc::SIGTERM);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &signals, ptr::null_mut());
         }
         libc::pthread_join(thread, ptr::null_mut());
         1

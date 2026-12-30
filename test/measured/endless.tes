@@ -1,0 +1,11 @@
+use std.io
+
+# Never ends, and copies in line 4 in each round.
+turn(xs: Array I64, n: I64) → I64 ← if n < 0 then 0 else turn(must(set(xs, 0, sum(must(set(xs, 1, n))) - n)), modulo(n + 1, 1000))
+
+main() → Result Unit String
+  uses stdout
+  ←
+  _ ← io.print("ready")
+  _ ← io.print(f"{turn([1, 2, 3], 0)}")
+  Ok(())

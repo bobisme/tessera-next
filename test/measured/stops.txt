@@ -1,0 +1,8 @@
+measured/stops.tes: copied 0 B, allocated 132 KB; copied is 0 % of allocated
+  counts of this run with this input; they say nothing about time
+  the program ended with code 101: counts up to there
+  copied: nothing
+  allocated, with its share of all that is allocated
+    measured/stops.tes:2  6 times  132 KB  99.9 %  filled(xs: Array I64, n: I64) → Array I64 ← …
+    3 more lines, together 0.1 %: --all
+  why measured/stops.tes:2 allocates: tessera explain memory measured/stops.tes filled

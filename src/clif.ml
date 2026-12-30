@@ -9,7 +9,7 @@
 open Core
 module M = Map.Make (Int)
 
-(* Only for test/made.ml: a program that counts what it makes, with calls to backend/runtime/src/count.rs between the usual instructions. What an
+(* Only for counted.ml: a program that counts what it makes, with calls to backend/runtime/src/count.rs between the usual instructions. What an
    ordinary program gets does not depend on it. A site is a place where something is made. *)
 type site = { func : string; op : string; mark : mark; words : int }
 
@@ -20,7 +20,8 @@ type counting = {
   mutable site_count : int;
   counted : (string, int) Hashtbl.t; (* numbers of the functions *)
   mutable counted_list : string list; (* the last one first *)
-  around : (Syntax.pos -> string option) option; (* only for test/explained.ml, which wants to know from which line of a function it came here: the one that a place is in *)
+  around : (Syntax.pos -> string option) option; (* only if somebody will ask from which line it came here: the function that a place is in *)
+  by_line : bool; (* all places of a line are one *)
   places : (Syntax.pos, int) Hashtbl.t; (* numbers from 1 *)
   owners : (string, int) Hashtbl.t;
 }
@@ -131,7 +132,7 @@ type state = {
   cold : Out.t; (* the stops, behind everything else *)
   floats : (string, string) Hashtbl.t; (* the F64 that the bits in a value were made of *)
   mutable loop : string; (* the block that a call of itself in the last place goes to *)
-  mutable round : string; (* only for test/made.ml: which call of this function it is *)
+  mutable round : string; (* only for counted.ml: which call of this function it is *)
 }
 
 (* A line, given as its texts: a format would cost more than all that comes before it, from the checked program to here. *)
@@ -246,7 +247,7 @@ let comparison = function
   | FLessEqual -> Some ("fcmp le", true)
   | _ -> None
 
-(* ---- for test/made.ml ---- *)
+(* ---- for counted.ml ---- *)
 
 let function_index counting name =
   match Hashtbl.find_opt counting.counted name with
@@ -269,7 +270,7 @@ let from_line s (mark : mark) =
         | None -> ()
         | Some owner ->
             let number all key = match Hashtbl.find_opt all key with Some i -> i | None -> let i = 1 + Hashtbl.length all in Hashtbl.replace all key i; i in
-            note s "from" [ literal s (number counting.places pos); literal s ((2 * number counting.owners owner) + if owner = s.self then 1 else 0) ]
+            note s "from" [ literal s (number counting.places (if counting.by_line then { pos with col = 0 } else pos)); literal s ((2 * number counting.owners owner) + if owner = s.self then 1 else 0) ]
       in
       let both around =
         note s "back" [ s.round ];
@@ -466,7 +467,8 @@ let rec emit s env ~last e =
       all es (fun vs ->
           if snd (Core.runtime name) = Ref || fst (Core.runtime name) <> [] then (
             note_refs s "kept" es vs;
-            at_site s name mark 0);
+            at_site s name mark 0)
+          else from_line s mark;
           give (runtime s name vs))
   | Closure (name, es, mark) ->
       all es (fun vs ->
@@ -753,8 +755,8 @@ and operation s op vs =
 and stop_numbers s place a sign b why =
   ignore (runtime s "stopNumbers" [ place; a; text_data s sign; b; text_data s why ])
 
-let counting ?around is_library =
-  { around; places = Hashtbl.create 64; owners = Hashtbl.create 64; is_library; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
+let counting ?around ?(by_line = false) is_library =
+  { around; by_line; places = Hashtbl.create 64; owners = Hashtbl.create 64; is_library; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
 
 (* Not always in the last place, but then it only gets a block too many. *)
 let rec calls name = function

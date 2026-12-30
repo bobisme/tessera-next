@@ -1406,3 +1406,130 @@ let json ?(callers = []) ~texts answer =
   in
   let types = "[" ^ String.concat ", " (List.map (fun ty -> text (Types.show ty)) answer.types) ^ "]" in
   record ([ ("function", text (Scope.title answer.id)) ] @ place at @ [ ("types", types); ("copies", list Copies); ("writtenAgain", list Again); ("newMemory", list New); ("calledFrom", "[" ^ String.concat ", " (List.map called callers) ^ "]") ]) ^ "\n"
+
+(* ---- a run that counted (counted.ml): also only here ---- *)
+
+type amount = { copies : int; copied : int; news : int; allocated : int } (* copied and allocated: bytes *)
+
+let no_amount = { copies = 0; copied = 0; news = 0; allocated = 0 }
+let more a b = { copies = a.copies + b.copies; copied = a.copied + b.copied; news = a.news + b.news; allocated = a.allocated + b.allocated }
+
+(* `inside`: the lines of the library that did it for this line, or a function of it that stands in no line. Only for --json: nobody can change those. *)
+type run_line = { at : Syntax.pos; sum : amount; inside : (string * amount) list }
+
+let added_up key list =
+  let all = Hashtbl.create 64 in
+  List.iter (fun one -> let k, amount = key one in Hashtbl.replace all k (more amount (Option.value (Hashtbl.find_opt all k) ~default:no_amount))) list;
+  List.sort compare (List.of_seq (Hashtbl.to_seq all))
+
+let run_lines (found : Counted.counts) =
+  (* What stands around main, as reading the input, is in none of its lines. *)
+  let main = match Hashtbl.find_opt found.program.functions "main" with Some f -> { f.at with col = 0 } | None -> Core.nowhere.pos in
+  let line (one : Counted.line) = if one.line.line = 0 && one.at.func = Core.entry then main else one.line in
+  let amount (one : Counted.line) = { copies = one.copies; copied = one.copied_bytes; news = one.made; allocated = one.bytes } in
+  let inside (one : Counted.line) =
+    let pos = one.at.mark.pos and func = one.at.func in
+    let cut = List.fold_left min (String.length func) (List.filter_map (String.index_opt func) [ '<'; ',' ]) in
+    if func = Core.entry then "the start of the program"
+    else if pos.line = 0 then if Counted.is_library found.program func then String.sub func 0 cut else ""
+    else if is_library pos then Printf.sprintf "%s:%d" pos.file pos.line else ""
+  in
+  let all = added_up (fun (one : Counted.line) -> ((line one, inside one), amount one)) (List.filter (fun one -> amount one <> no_amount) found.lines) in
+  List.map
+    (fun (at, sum) -> { at; sum; inside = List.filter_map (fun ((other, name), amount) -> if other = at && name <> "" then Some (name, amount) else None) all })
+    (added_up (fun ((at, _), amount) -> (at, amount)) all)
+
+let most_lines = 10 (* and none below 1 % *)
+
+let bytes n =
+  let f = float n in
+  if n < 1000 then Printf.sprintf "%d B" n
+  else
+    let value, unit_ = if f < 999.5e3 then (f /. 1e3, "KB") else if f < 999.5e6 then (f /. 1e6, "MB") else (f /. 1e9, "GB") in
+    Printf.sprintf (if value < 9.95 then "%.1f %s" else "%.0f %s") value unit_
+
+let thousands n =
+  let digits = string_of_int n in
+  let length = String.length digits in
+  String.concat "" (List.init length (fun i -> (if i > 0 && (length - i) mod 3 = 0 then "," else "") ^ String.make 1 digits.[i]))
+
+let share part whole =
+  if part = 0 || whole = 0 then "0 %" else let p = 100. *. float part /. float whole in if p < 0.1 then "< 0.1 %" else Printf.sprintf "%.1f %%" p
+
+(* Which function to ask for: of the line that copies most, among those that stand in a function. If copies are less than a tenth of what is allocated, of the line that
+   allocates most: [x, ..all] and sort(all) in a loop are no copies, but as slow. *)
+let to_ask (program : Typed.program) lines =
+  let around = around program in
+  let sum = List.fold_left (fun sum line -> more sum line.sum) no_amount lines in
+  let by_copies = sum.copied > 0 && sum.copied >= sum.allocated / 10 in
+  let size line = if by_copies then line.sum.copied else line.sum.allocated in
+  let first = List.filter (fun line -> size line > 0) (List.stable_sort (fun a b -> compare (size b) (size a)) lines) in
+  let one line =
+    match around { line.at with col = max_int } with
+    | Some id when line.at.line > 0 && Hashtbl.mem program.functions id -> Some (line, Scope.title id)
+    | _ -> None
+  in
+  let quoted text = if String.exists (fun c -> not ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || Char.code c >= 128 || String.contains "/._-" c)) text then Filename.quote text else text in
+  Option.map (fun (line, name) -> (line, Printf.sprintf "tessera explain memory %s %s" (quoted program.file) (quoted name), by_copies)) (List.find_map one first)
+
+let signal_name n = if n = Sys.sigint then "INT" else if n = Sys.sigterm then "TERM" else if n = Sys.sigkill then "KILL" else "a signal"
+
+let show_run ?(all = false) ~texts (found : Counted.counts) (ended : Counted.ended) =
+  let program = found.program and lines = run_lines found in
+  let sum = List.fold_left (fun sum line -> more sum line.sum) no_amount lines in
+  let out = Buffer.create 1024 in
+  Printf.bprintf out "%s: copied %s, allocated %s; copied is %s of allocated\n" program.file (bytes sum.copied) (bytes sum.allocated) (share sum.copied sum.allocated);
+  Printf.bprintf out "  counts of this run with this input; they say nothing about time\n";
+  (match ended with
+  | Code 0 -> ()
+  | Code code -> Printf.bprintf out "  the program ended with code %d: counts up to there\n" code
+  | By_signal n -> Printf.bprintf out "  the program was ended by %s: counts up to there\n" (signal_name n));
+  let place (at : Syntax.pos) = if at.line = 0 then "not told apart" else Printf.sprintf "%s:%d" at.file at.line in
+  let text_of (at : Syntax.pos) =
+    match Option.map (String.split_on_char '\n') (List.assoc_opt at.file texts) with
+    | Some rows when at.line >= 1 && at.line <= List.length rows ->
+        let runes = Letters.runes (String.trim (List.nth rows (at.line - 1))) in
+        let shown = Array.to_list (Array.map Syntax.utf8 (Array.sub runes 0 (min 44 (Array.length runes)))) in
+        String.concat "" shown ^ if Array.length runes > 44 then "…" else ""
+    | _ -> ""
+  in
+  let table title times size =
+    let rows = List.stable_sort (fun a b -> compare (size b.sum, times b.sum) (size a.sum, times a.sum)) (List.filter (fun line -> times line.sum > 0 || size line.sum > 0) lines) in
+    let shown = if all then rows else List.filteri (fun i line -> i < most_lines && size line.sum * 100 >= sum.allocated) rows in
+    let cells line = [ place line.at; thousands (times line.sum) ^ " times"; bytes (size line.sum); share (size line.sum) sum.allocated; text_of line.at ] in
+    let cells = List.map cells shown in
+    let width i = List.fold_left (fun n row -> max n (Array.length (Letters.runes (List.nth row i)))) 0 cells in
+    let widths = List.init 5 width in
+    let row cells =
+      let one i cell = let space = String.make (List.nth widths i - Array.length (Letters.runes cell)) ' ' in if i >= 1 && i <= 3 then space ^ cell else cell ^ space in
+      "    " ^ String.concat "  " (List.mapi one cells)
+    in
+    if rows = [] then Printf.bprintf out "  %s: nothing\n" title
+    else (
+      Printf.bprintf out "  %s, with its share of all that is allocated\n" title;
+      List.iter (fun cells -> let text = row cells in let rec last i = if i > 0 && text.[i - 1] = ' ' then last (i - 1) else i in Printf.bprintf out "%s\n" (String.sub text 0 (last (String.length text)))) cells;
+      let others = List.filteri (fun i _ -> i >= List.length shown) rows in
+      let part = share (List.fold_left (fun n line -> n + size line.sum) 0 others) sum.allocated in
+      match others with
+      | [] -> ()
+      | [ _ ] -> Printf.bprintf out "    1 more line, %s: --all\n" part
+      | _ -> Printf.bprintf out "    %d more lines, together %s: --all\n" (List.length others) part)
+  in
+  table "copied" (fun a -> a.copies) (fun a -> a.copied);
+  table "allocated" (fun a -> a.news) (fun a -> a.allocated);
+  Option.iter (fun (line, words, by_copies) -> Printf.bprintf out "  why %s %s: %s\n" (place line.at) (if by_copies then "copies" else "allocates") words) (to_ask program lines);
+  Buffer.contents out
+
+let json_run (found : Counted.counts) (ended : Counted.ended) =
+  let lines = run_lines found in
+  let sum = List.fold_left (fun sum line -> more sum line.sum) no_amount lines in
+  let text s = Syntax.quoted s in
+  let record fields = "{" ^ String.concat ", " (List.map (fun (name, value) -> text name ^ ": " ^ value) fields) ^ "}" in
+  let amount a = [ ("copies", string_of_int a.copies); ("copiedBytes", string_of_int a.copied); ("allocations", string_of_int a.news); ("allocatedBytes", string_of_int a.allocated) ] in
+  let one line =
+    let place = if line.at.line = 0 then [ ("file", "null"); ("line", "null") ] else [ ("file", text line.at.file); ("line", string_of_int line.at.line) ] in
+    record (place @ amount line.sum @ [ ("inLibrary", "[" ^ String.concat ", " (List.map (fun (name, a) -> record (("place", text name) :: amount a)) line.inside) ^ "]") ])
+  in
+  let end_ = match ended with Code code -> ("code", string_of_int code) | By_signal n -> ("endedBy", text (signal_name n)) in
+  let ask = match to_ask found.program lines with Some (_, words, _) -> text words | None -> "null" in
+  record ([ ("program", text found.program.file); end_ ] @ amount sum @ [ ("lines", "[\n  " ^ String.concat ",\n  " (List.map one lines) ^ "\n]"); ("askNext", ask) ]) ^ "\n"

@@ -185,7 +185,7 @@ src/explain.ml
 
 == behind a call the runtime stays in the line of the function that was called
 backend/runtime/src/count.rs
---         PLACE = (round >> 20 & 0x3FFF) as usize
+--         PLACE = (round >> 20 & 0xF_FFFF) as usize
 ++         PLACE = if round == 0 { 0 } else { PLACE }
 
 == nobody holds it, it says, also where nobody has looked

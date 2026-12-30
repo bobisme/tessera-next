@@ -21,7 +21,7 @@ What makes it quick:
 - The copies are clones of one that was built and tested without a mistake.
 
 The mistakes of made.txt are for ./check made, and only that runs for them: it needs the runtime that counts. That is built only if one of them runs.
-The same for explained.txt: whether tessera explain memory says the truth shows only against that runtime.
+The same for explained.txt and measured.txt: whether tessera explain memory says the truth shows only against that runtime.
 Those of one_value.txt have to be found by the examples of one_value.ml, and only these run for them: other tests that ask for a limit at just the right place
 would find many of them too, but not the next one.
 """
@@ -55,9 +55,9 @@ MEMORY, WHOLE, PART, FOR_MADE = 48, 8, 2, 4
 # For all tests of a few entries together.
 CORES_FOR_FEW = 8
 # The files whose mistakes only one program of its own has to find.
-ALONE = {"made.txt": "made", "one_value.txt": "values", "explained.txt": "explained"}
+ALONE = {"made.txt": "made", "one_value.txt": "values", "explained.txt": "explained", "measured.txt": "measured"}
 # These need the runtime that counts.
-COUNTING = ("made", "explained")
+COUNTING = ("made", "explained", "measured")
 SKIPPED = ("_build", ".git", ".maw", ".bones", "target", "__pycache__")
 # Such a variable, forgotten in a shell, changes what the tests do, and would do so for results that are kept.
 for name in [name for name in os.environ if name.startswith("TESSERA_")]:
@@ -172,6 +172,7 @@ KEPT = "ulimit -v 2097152 && ulimit -t 5 && exec ./kept_same.exe 1 60"
 MADE = "ulimit -v 2097152 && ulimit -t 5 && exec ./made_same.exe"
 VALUES = "ulimit -v 2097152 && ulimit -t 5 && exec ./one_value_says.exe --examples"
 EXPLAINED = "ulimit -v 2097152 && ulimit -t 5 && exec ./explained.exe --loops explained"
+MEASURED = "ulimit -v 2097152 && ulimit -t 5 && exec ./measured.exe"
 
 
 def programs(part, same_random):
@@ -181,7 +182,7 @@ def programs(part, same_random):
         rest = {} if same_random else {"random": (RANDOM.format(1, 60), "all")}
         return {"suite": (SUITE, "all"), **rest, "kept": (KEPT, "all")}
     if part in ALONE.values():
-        return {part: ({"made": MADE, "values": VALUES, "explained": EXPLAINED}[part], "all")}
+        return {part: ({"made": MADE, "values": VALUES, "explained": EXPLAINED, "measured": MEASURED}[part], "all")}
     if part.startswith("random "):
         return {"random": (RANDOM.format(int(part.split()[1]), 1), "all")}
     return {"kept": (KEPT, "all")} if part == "kept" else {"suite": (SUITE, part)}
@@ -280,7 +281,7 @@ def build(copy, with_rust=False, made=False):
     """None, or why it cannot be built. The files for the tests are put in their places too."""
     # For made always both: the mistake before in this copy may have been one in Rust.
     if with_rust or made:
-        code, out = run(f"{copy}/backend", "./build")
+        code, out = run(f"{copy}/backend", "./build", "normal")
         if code:
             return out
     if made:

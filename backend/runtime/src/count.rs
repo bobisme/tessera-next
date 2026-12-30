@@ -1,7 +1,8 @@
-//! Only with the feature `count`, for test/made.ml: what a program makes, where, and what becomes of it. Ordinary programs have none of this.
+//! Only with the feature `count`, for `tessera explain memory FILE -- WORDS` and test/made.ml (src/counted.ml): what a program makes, where, and what
+//! becomes of it. Ordinary programs have none of this.
 //!
 //! Every object has four more words in front of it: its site, what has happened to it, the call in which it was made, and a free one. The
-//! program calls the functions below between its usual instructions (Clif, "for test/made.ml"), and `memory.rs` and `lib.rs` say what is allocated
+//! program calls the functions below between its usual instructions (Clif, "for counted.ml"), and `memory.rs` and `lib.rs` say what is allocated
 //! and freed.
 //!
 //! An object needs no memory if nobody ever holds it but the variables of one function, or of that and its callers. So the marks of an object say
@@ -76,15 +77,39 @@ static mut FOR: *mut u64 = ptr::null_mut();
 static mut RUNTIME: [u64; 2] = [0; 2];
 
 static mut SITE: usize = 0;
-/// The call that is at work: a number, below it in 14 bits the line that it was called from (PLACE), and in the lower 20 bits the last function that is
+/// The call that is at work: a number, below it in 20 bits the line that it was called from (PLACE), and in the lower 20 bits the last function that is
 /// not from the library.
 static mut ROUND: Word = 0;
-/// Only for test/explained.ml, with TESSERA_ASKED="PLACES FUNCTION": in which line of this function the program is, also while others work for it. 0: in none.
+/// Only with TESSERA_ASKED=FUNCTION: in which line of this function the program is, also while others work for it. 0: in none. EVERY: in which line of the
+/// program it is, also while the library works for it.
 static mut PLACE: usize = 0;
-static mut PLACES: usize = 0;
 static mut ASKED: Word = 0;
-/// For each site and place: how often the program came by, copies, new memory, and all items behind others.
-static mut AT: *mut [u64; 4] = ptr::null_mut();
+const EVERY: Word = -1;
+
+/// What happened at a site for a line. Only pairs that occur have one: sites times lines would be gigabytes for a large program.
+#[repr(C)]
+struct Pair {
+    site: u32,
+    place: u32,
+    runs: u64,
+    copies: u64,
+    copied_bytes: u64,
+    made: u64,
+    /// Of new memory, and what an array got more when the system made it larger.
+    bytes: u64,
+    appended: u64,
+}
+
+const MOST_PAIRS: usize = 1 << 20;
+const SLOTS: usize = 1 << 21;
+static mut PAIRS: *mut Pair = ptr::null_mut();
+static mut PAIR_COUNT: usize = 0;
+/// Where a pair stands, and 1 more. 0: nothing here.
+static mut SLOT: *mut u32 = ptr::null_mut();
+/// The pair of the last time, since it is nearly always the same one again.
+static mut LAST_PAIR: usize = 0;
+/// Only from here on there is something to write, and only once: a signal can come while that is done.
+static mut READY: bool = false;
 static mut LAST: Word = 0;
 
 unsafe fn zeros(bytes: usize) -> *mut u8 {
@@ -111,11 +136,46 @@ unsafe fn setting<'a>() -> (usize, usize, &'a [u8]) {
     }
 }
 
-unsafe fn at_place(what: usize) {
+/// None if nobody asked for lines, or for those of a function that is not at work.
+#[inline]
+unsafe fn here<'a>() -> Option<&'a mut Pair> {
     unsafe {
-        if PLACE != 0 {
-            (*AT.add(SITE * PLACES + PLACE))[what] += 1
+        if ASKED == 0 || PLACE == 0 && ASKED != EVERY {
+            return None;
         }
+        let last = &mut *PAIRS.add(LAST_PAIR);
+        if last.site as usize != SITE || last.place as usize != PLACE {
+            LAST_PAIR = find()
+        }
+        Some(&mut *PAIRS.add(LAST_PAIR))
+    }
+}
+
+#[inline(never)]
+unsafe fn find() -> usize {
+    unsafe {
+        let mut slot = (((SITE as u64) << 32 | PLACE as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 43) as usize;
+        loop {
+            let found = *SLOT.add(slot) as usize;
+            if found == 0 {
+                break;
+            }
+            let pair = &*PAIRS.add(found - 1);
+            if pair.site as usize == SITE && pair.place as usize == PLACE {
+                return found - 1;
+            }
+            slot = (slot + 1) % SLOTS;
+        }
+        // The first one is site 0 in no line: also for what finds no room.
+        if PAIR_COUNT == MOST_PAIRS {
+            return 0;
+        }
+        let new = PAIR_COUNT;
+        (*PAIRS.add(new)).site = SITE as u32;
+        (*PAIRS.add(new)).place = PLACE as u32;
+        PAIR_COUNT += 1;
+        *SLOT.add(slot) = new as u32 + 1;
+        new
     }
 }
 
@@ -127,16 +187,40 @@ pub unsafe fn start() {
         FUNCTION_COUNT = functions;
         SITES = zeros(sites * size_of::<Site>()).cast();
         FUNCTIONS = zeros(functions * size_of::<[u64; FUNCTION]>()).cast();
-        FOR = zeros(sites * functions * 8).cast();
         let asked = libc::getenv(c"TESSERA_ASKED".as_ptr());
         if !asked.is_null() {
-            let mut numbers = core::ffi::CStr::from_ptr(asked).to_str().unwrap_or("").split(' ').map(|word| word.parse().unwrap_or(0));
-            PLACES = numbers.next().unwrap_or(0) + 1;
-            ASKED = numbers.next().unwrap_or(0) as Word;
-            if PLACES > 1 << 14 {
-                fail("too many places to count for each line")
+            ASKED = core::ffi::CStr::from_ptr(asked).to_str().unwrap_or("").parse().unwrap_or(0);
+        }
+        if ASKED != 0 {
+            PAIRS = zeros(MOST_PAIRS * size_of::<Pair>()).cast();
+            SLOT = zeros(SLOTS * 4).cast();
+            find();
+        }
+        // Read from end to end when it is written: 170 MB for the checker, and who asks for every line has no use for it.
+        if ASKED != EVERY {
+            FOR = zeros(sites * functions * 8).cast()
+        }
+        READY = true;
+        for signal in [libc::SIGINT, libc::SIGTERM] {
+            let mut action: libc::sigaction = core::mem::zeroed();
+            libc::sigaction(signal, ptr::null(), &mut action);
+            // Whoever started it can have said that it is not to be ended by this.
+            if action.sa_sigaction != libc::SIG_IGN {
+                action.sa_sigaction = ended as extern "C" fn(i32) as usize;
+                action.sa_flags = libc::SA_ONSTACK;
+                libc::sigaction(signal, &action, ptr::null_mut());
             }
-            AT = zeros(sites * PLACES * 32).cast();
+        }
+    }
+}
+
+/// Somebody ends the program: the counts, and then as without us. This thread has the signals to itself (lib.rs), so it is not counting meanwhile.
+extern "C" fn ended(signal: i32) {
+    unsafe {
+        if READY {
+            write();
+            libc::signal(signal, libc::SIG_DFL);
+            libc::raise(signal);
         }
     }
 }
@@ -191,9 +275,14 @@ pub unsafe fn made(object: *mut Word, bytes: usize) {
         *front(object) = [SITE as Word, 0, ROUND, 0];
         let site = &mut *SITES.add(SITE);
         site.made[kind(object)] += 1;
-        at_place(2);
+        if let Some(pair) = here() {
+            pair.made += 1;
+            pair.bytes += bytes as u64
+        }
         site.bytes[kind(object)] += bytes as u64;
-        *FOR.add(SITE * FUNCTION_COUNT + (ROUND & 0xF_FFFF) as usize) += 1;
+        if !FOR.is_null() {
+            *FOR.add(SITE * FUNCTION_COUNT + (ROUND & 0xF_FFFF) as usize) += 1
+        }
     }
 }
 
@@ -245,10 +334,13 @@ pub unsafe fn held_by_runtime(object: *mut Word) {
     }
 }
 
-pub unsafe fn copied() {
+pub unsafe fn copied(items: usize) {
     unsafe {
         (*SITES.add(SITE)).copies += 1;
-        at_place(1)
+        if let Some(pair) = here() {
+            pair.copies += 1;
+            pair.copied_bytes += items as u64 * 8
+        }
     }
 }
 
@@ -256,14 +348,20 @@ pub unsafe fn copied() {
 pub unsafe fn appended() {
     unsafe {
         (*SITES.add(SITE)).appended += 1;
-        at_place(3)
+        if let Some(pair) = here() {
+            pair.appended += 1
+        }
     }
 }
 
-pub unsafe fn grown(by_system: bool) {
+/// `more`: so many bytes. If the system does not do it, that is new memory like any other.
+pub unsafe fn grown(by_system: bool, more: usize) {
     unsafe {
         let site = &mut *SITES.add(SITE);
         if by_system { site.resized += 1 } else { site.moves += 1 }
+        if by_system && let Some(pair) = here() {
+            pair.bytes += more as u64
+        }
     }
 }
 
@@ -275,7 +373,7 @@ pub unsafe extern "C" fn tes_count_enter(function: Word) -> Word {
     unsafe {
         LAST += 1;
         let user = if function & 1 == 1 { ROUND & 0xF_FFFF } else { function >> 1 };
-        ROUND = LAST << 34 | (PLACE as Word) << 20 | user;
+        ROUND = LAST << 40 | (PLACE as Word) << 20 | user;
         ROUND
     }
 }
@@ -284,7 +382,7 @@ pub unsafe extern "C" fn tes_count_enter(function: Word) -> Word {
 pub unsafe extern "C" fn tes_count_back(round: Word) {
     unsafe {
         ROUND = round;
-        PLACE = (round >> 20 & 0x3FFF) as usize
+        PLACE = (round >> 20 & 0xF_FFFF) as usize
     }
 }
 
@@ -293,7 +391,7 @@ pub unsafe extern "C" fn tes_count_back(round: Word) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_count_from(place: Word, owner: Word) {
     unsafe {
-        if owner >> 1 == ASKED && ASKED != 0 && (owner & 1 == 1 || PLACE != 0) {
+        if ASKED == EVERY || owner >> 1 == ASKED && ASKED != 0 && (owner & 1 == 1 || PLACE != 0) {
             PLACE = place as usize
         }
     }
@@ -305,7 +403,9 @@ pub unsafe extern "C" fn tes_count_site(site: Word, round: Word) {
     unsafe {
         SITE = site as usize;
         (*SITES.add(SITE)).runs += 1;
-        at_place(0);
+        if let Some(pair) = here() {
+            pair.runs += 1
+        }
         ROUND = round;
     }
 }
@@ -426,6 +526,10 @@ impl Write for Out {
 /// One line for each site, function, and pair of both with something to say. The order of the numbers is the one of the fields above.
 pub unsafe fn write() {
     unsafe {
+        if !READY {
+            return;
+        }
+        READY = false;
         let (_, _, path) = setting();
         let mut name = [0u8; 1024];
         if path.len() >= name.len() {
@@ -449,19 +553,17 @@ pub unsafe fn write() {
         };
         for i in 0..SITE_COUNT {
             numbers(&mut out, "site", i, SITES.add(i).cast(), size_of::<Site>() / 8);
-            for j in 0..FUNCTION_COUNT {
+            for j in 0..if FOR.is_null() { 0 } else { FUNCTION_COUNT } {
                 let n = *FOR.add(i * FUNCTION_COUNT + j);
                 if n != 0 {
                     let _ = writeln!(out, "for {i} {j} {n}");
                 }
             }
         }
-        for i in 0..SITE_COUNT {
-            for j in 1..PLACES {
-                let [runs, copies, made, appended] = *AT.add(i * PLACES + j);
-                if runs + copies + made + appended > 0 {
-                    let _ = writeln!(out, "at {i} {j} {runs} {copies} {made} {appended}");
-                }
+        for i in 0..PAIR_COUNT {
+            let Pair { site, place, runs, copies, copied_bytes, made, bytes, appended } = &*PAIRS.add(i);
+            if runs + copies + made + bytes + appended > 0 {
+                let _ = writeln!(out, "at {site} {place} {runs} {copies} {copied_bytes} {made} {bytes} {appended}");
             }
         }
         for i in 0..FUNCTION_COUNT {

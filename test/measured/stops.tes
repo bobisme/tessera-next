@@ -1,0 +1,6 @@
+# The array gets larger in place of the system, and then the program stops.
+filled(xs: Array I64, n: I64) → Array I64 ← if n = 0 then xs else filled([..xs, n], n - 1)
+
+main(input: String) → String ←
+  xs ← filled([], 10000)
+  f"{must(set(xs, length(xs) + length(input), 1))}"

@@ -62,6 +62,35 @@ many hold the same arrays. Seven small programs in `test/explained/` run in `./c
 **It does not grow any further** (Bob, 2026-12-30) without a program that needs it. For large programs the analysis is the wrong tool: nobody gets from "it is slow" to the line that
 copies. The counts of a real run lead there in one step, so those come next: "measured", below.
 
+## Built: `tessera explain memory FILE [--all] [--json] [-o REPORT] -- [WORDS]`
+
+Runs the program and says in which lines it copied and allocated how much: from "it is slow" to the line in one step. The other form then says why that line copies.
+
+    $ tessera explain memory slow.tes -- words for the program < input
+    slow.tes: copied 2.2 KB, allocated 11 KB; copied is 20.7 % of allocated
+      counts of this run with this input; they say nothing about time
+      copied, with its share of all that is allocated
+        slow.tes:5  21 times  2.2 KB  20.7 %  ys ← must(set(xs, 0, n))
+      allocated, with its share of all that is allocated
+        ...
+      why slow.tes:5 copies: tessera explain memory slow.tes grown
+
+- stdin, stdout, stderr, the words and the exit code are those of the program. The report comes behind it on stderr, or with `-o` into a file; with `--json` that is the better way,
+  since the program may print to stderr too.
+- The last line names the function to ask for: of the line that copies most, or if copies are less than a tenth of what is allocated, of the line that allocates most. `[x, ..all]` and
+  `sort(all)` in a loop are no copies here, but as slow. If REPORT cannot be written, the counts go to stderr.
+- **Also if it does not come to its end:** counts are written if it stops with an error, and if it or `tessera` gets INT or TERM. Then `tessera` ends in the same way. A program without an
+  end is the main case, so there is no limit of time. After KILL there are none.
+- **What the library does stands at the line of the program that called it**; with `--json` the lines of the library too (`inLibrary`). A line of the program that calls another function of the program has
+  only what it does itself. Reading the input stands at `main`. What belongs to no line would be a row `not told apart`; `./check explained` found none.
+- Ten lines at most, and none below 1 % of all that is allocated: `--all` shows them.
+- **Copied:** the items of arrays that were written again since somebody else held them or there was no room. An array that grows is no copy, but what it gets more is allocated.
+- Beside a program the numbers are exact and the same each time, as far as the program is.
+- **How** (`src/counted.ml`): the program is built with calls that count and linked with another runtime, which `backend/build` makes from the same sources. `of` beside both says from
+  which sources they are, so that an old one is refused. Nothing of this is in what `run` and `build` make.
+- Such a run takes about five times the instructions, and 32 bytes more for each object: the checker in Tessera on `lexer.tes` 0.80 G instead of 0.16 (2026-12-30), and with the build
+  1.1 seconds instead of 0.7.
+
 **The rule behind it:** the compiler has to be able to explain a decision about speed before the language gets syntax to overrule it. Agents get control over
 what memory is used, and do not manage it by hand. And a promise about memory limits the built program; it does not say how the compiler gets there.
 

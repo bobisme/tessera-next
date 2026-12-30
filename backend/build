@@ -2,8 +2,12 @@
 # Builds the parts of the compiler that are not OCaml into target/release: the object writer, the runtime that each program is linked with, and
 # a small stand-in for the C library, only for the linker.
 #
-#   backend/build          both
-#   backend/build count    the runtime that counts, for test/made.ml, into target/count/release
+#   backend/build          all of it
+#   backend/build normal   without the runtime that counts
+#   backend/build count    only that one, for `tessera explain memory FILE -- WORDS` and test/made.ml, into target/count/release
+#
+# Beside each of the two stands in `of` which sources it is from, and which normal runtime was there. If that is not the same for both, src/counted.ml does
+# not take the one that counts.
 #
 # The runtime is one object file and not the library that cargo makes. That has 9 MB, nearly all of it parts of Rust that no program needs, and
 # the linker went through them for each program: 34 M instructions instead of 21. In the same file stand the start of a C program and the
@@ -12,7 +16,10 @@
 # tessera-libc.so has the names and versions of the functions of libc that the runtime calls, and nothing behind them. The linker reads it instead of
 # the 3000 names of the real one: 7 M instructions instead of 28. A program asks for libc.so.6 when it starts, so it gets the real one.
 cd "$(dirname "$0")" || exit 1
+if [ $# = 0 ]; then ./build normal && exec ./build count; exit 1; fi
 target=target features=
+# Before it is built: what changes meanwhile is not in it for sure.
+sources=$(cat build Cargo.toml Cargo.lock runtime/Cargo.toml runtime/src/*.rs | md5sum) && sources=${sources%% *} || exit 1
 if [ "$1" = count ]; then
   target=target/count features="--features count"
 else
@@ -46,3 +53,5 @@ for one in tessera-runtime.o tessera-libc.so; do
   # In one step, since others can be linking with it.
   cmp -s "$new/$one" "$target/release/$one" || { cp "$new/$one" "$target/release/$one.$$" && mv "$target/release/$one.$$" "$target/release/$one"; } || exit 1
 done
+normal=$(md5sum < target/release/tessera-runtime.o) && of="$sources ${normal%% *}" || exit 1
+[ "$(cat "$target/release/of" 2>/dev/null)" = "$of" ] || { echo "$of" > "$target/release/of.$$" && mv "$target/release/of.$$" "$target/release/of"; } || exit 1

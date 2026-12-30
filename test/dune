@@ -1,5 +1,5 @@
 (executables
- (names dump_items suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained)
+ (names dump_items suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
@@ -81,7 +81,10 @@
   ../programs/tickets/program.tes
   ../backend/target/release/tessera-object
   ../backend/target/count/release/tessera-runtime.o
-  ../backend/target/count/release/tessera-libc.so)
+  ../backend/target/count/release/tessera-libc.so
+  ../backend/target/count/release/of
+  ../backend/target/release/of
+  ../backend/target/release/tessera-runtime.o)
  (action
   (setenv
    TESSERA_BACKEND
@@ -96,12 +99,36 @@
   (source_tree explained)
   ../backend/target/release/tessera-object
   ../backend/target/count/release/tessera-runtime.o
-  ../backend/target/count/release/tessera-libc.so)
+  ../backend/target/count/release/tessera-libc.so
+  ../backend/target/count/release/of
+  ../backend/target/release/of
+  ../backend/target/release/tessera-runtime.o)
  (action
   (setenv
    TESSERA_BACKEND
    ../backend/target/release
    (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t 5 && said=$(./explained.exe --loops explained) || { echo \"$said\"; exit 1; }; }"))))
+
+; What tessera explain memory FILE -- WORDS says of a run, and that the program behaves as always.
+(rule
+ (alias made)
+ (deps
+  measured.exe
+  ../bin/main.exe
+  (source_tree measured)
+  ../guide/WRITING.md
+  ../backend/target/release/tessera-object
+  ../backend/target/release/tessera-runtime.o
+  ../backend/target/release/tessera-libc.so
+  ../backend/target/count/release/tessera-runtime.o
+  ../backend/target/count/release/tessera-libc.so
+  ../backend/target/count/release/of
+  ../backend/target/release/of)
+ (action
+  (setenv
+   TESSERA_BACKEND
+   ../backend/target/release
+   (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t 5 && said=$(./measured.exe) || { echo \"$said\"; exit 1; }; }"))))
 
 ; What is kept of large programs, against a run without: ./check kept with few rounds.
 (rule

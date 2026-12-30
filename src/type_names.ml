@@ -74,6 +74,8 @@ and direct world ~library (typ : typ) : ty * limits =
       let check params = need_parts typ.tpos name params parts in
       match alias_in world own name with
       | Some alias -> (
+          (* Also without a length, as `Index` alone, where the parser sees nothing new. *)
+          if alias.counted <> None then Not_in_tessera.form "lengths and limits in types";
           if limits.inside <> [] then nowhere ~where:(Printf.sprintf "in %s, a second name with types of its own," name) limits;
           let ty, limits = with_parts ~library typ.tpos name alias parts in
           match (alias.counted, limits) with

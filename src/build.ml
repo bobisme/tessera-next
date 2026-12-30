@@ -26,7 +26,8 @@ let read_file path = In_channel.with_open_bin path In_channel.input_all
 let try_read path =
   try Ok (read_file path) with Sys_error why -> Error (if String.starts_with ~prefix:path why then why else path ^ ": " ^ why)
 
-let write_file path text = Out_channel.with_open_bin path (fun out -> Out_channel.output_string out text)
+(* `flush`: closing says nothing if the disk is full. *)
+let write_file path text = Out_channel.with_open_bin path (fun out -> Out_channel.output_string out text; Out_channel.flush out)
 
 (* Runs a program with this input. `check`: a program of ours, with the checking mode for memory (memory.rs). `seconds`: more of CPU than this only a
    program without an end takes. It ends with this process (child.ml). *)

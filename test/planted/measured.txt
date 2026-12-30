@@ -1,0 +1,97 @@
+== a program that stops says nothing
+backend/runtime/src/lib.rs
+--         write_all(to, b"\n");
+--         #[cfg(feature = "count")]
+--         count::write();
+++         write_all(to, b"\n");
+
+== whoever ends the program gets no counts
+backend/runtime/src/count.rs
+--             write();
+--             libc::signal(signal, libc::SIG_DFL);
+++             libc::signal(signal, libc::SIG_DFL);
+
+== a signal that was ignored ends the program
+backend/runtime/src/count.rs
+--             if action.sa_sigaction != libc::SIG_IGN {
+++             if action.sa_sigaction != libc::SIG_ERR {
+
+== the program ends, but tessera as if nothing was
+bin/main.ml
+--   | By_signal signal when signal = Sys.sigint || signal = Sys.sigterm -> Sys.set_signal signal Sys.Signal_default; Unix.kill (Unix.getpid ()) signal
+++   | By_signal signal when signal = Sys.sigint || signal = Sys.sigterm -> exit 0
+
+== TERM ends only tessera
+src/counted.ml
+--   let signals = [ Sys.sigint; Sys.sigterm ] in
+++   let signals = [ Sys.sigint ] in
+
+== the code of the program gets lost
+bin/main.ml
+--   | Code code -> exit code
+++   | Code _ -> exit 0
+
+== an old runtime that counts is taken
+src/counted.ml
+--   if of_another then
+++   if of_another && 1 > 2 then
+
+== copied bytes: the new room, not the items
+backend/runtime/src/lib.rs
+--             count::copied(old.len());
+++             count::copied(size);
+
+== what an array gets more is not allocated
+backend/runtime/src/count.rs
+--             pair.bytes += more as u64
+++             pair.bytes += (more * 0) as u64
+
+== the library keeps what it allocates
+backend/runtime/src/count.rs
+--         ROUND = LAST << 40 | (PLACE as Word) << 20 | user;
+++         ROUND = LAST << 40 | user;
+
+== reading the input belongs to nobody
+src/explain.ml
+--   let line (one : Counted.line) = if one.line.line = 0 && one.at.func = Core.entry then
+++   let line (one : Counted.line) = if one.line.line = 0 && one.at.func = "" then
+
+== two lines share one place
+src/clif.ml
+-- (if counting.by_line then { pos with col = 0 } else pos)
+++ (if counting.by_line then { pos with line = pos.line / 2; col = 0 } else pos)
+
+== it asks for the line that copies least
+src/explain.ml
+-- (List.stable_sort (fun a b -> compare (size b) (size a)) lines) in
+++ (List.stable_sort (fun a b -> compare (size a) (size b)) lines) in
+
+== fewer lines are shown
+src/explain.ml
+-- let most_lines = 10 (*
+++ let most_lines = 5 (*
+
+== lines below 1 % are shown
+src/explain.ml
+-- size line.sum * 100 >= sum.allocated)
+++ size line.sum * 1000 >= sum.allocated)
+
+== the share is one of what this line allocates
+src/explain.ml
+-- share (size line.sum) sum.allocated; text_of
+++ share (size line.sum) line.sum.allocated; text_of
+
+== a report that cannot be written is lost
+bin/main.ml
+-- so the counts stand here:"); on_stderr ()
+++ so the counts stand here:"); if false then on_stderr ()
+
+== a full disk is not noticed
+src/build.ml
+-- Out_channel.output_string out text; Out_channel.flush out)
+++ Out_channel.output_string out text)
+
+== without copies it says not whom to ask
+src/explain.ml
+--   let size line = if by_copies then line.sum.copied else
+++   let size line = if by_copies || true then line.sum.copied else

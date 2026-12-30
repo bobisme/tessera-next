@@ -15,6 +15,9 @@ let usage =
    tessera explain memory FILE FUNCTION [--all] [--json]    which arrays it copies, which new memory it takes, in which line and why\n\
   \                              always: each time that line runs. How often it runs is not counted\n\
   \                              written again: the same items go into another array, as in sort; other values, as from map(xs, x ↦ x + 1), are new memory\n\
+   tessera explain memory FILE [--all] [--json] [-o REPORT] -- [WORDS]    runs it, with this input and output and its own code, and says at the end\n\
+  \                              on stderr or in REPORT, in which lines it copied and allocated how much. Also if it is stopped with Ctrl-C.\n\
+  \                              Such a run is several times slower\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n\n\
    TESSERA_CACHE_LIMIT=10GB      how much check may keep in ~/.cache/tessera/checked, for all projects; 4GB without it\n"
@@ -91,6 +94,36 @@ let run_program words functions =
   let target = Filename.concat (Leftovers.folder "run") "program" in
   Build.link functions target;
   Child.become target (Array.of_list (target :: words))
+
+(* What stands in front of -- is for us, the rest for the program. *)
+let explain_run path rest =
+  let rec options all json report = function
+    | "--" :: words -> (all, json, report, words)
+    | "--all" :: rest -> options true json report rest
+    | "--json" :: rest -> options all true report rest
+    | "-o" :: file :: rest when file <> "--" -> options all json (Some file) rest
+    | _ -> prerr_string usage; exit 2
+  in
+  let all, json, report, words = options false false None rest in
+  let program, texts = load_with_texts ~all:true path in
+  need_main program path;
+  let found, ended = Counted.watched ~told:(Explain.told_of program) program words in
+  let text =
+    match found with
+    | Some found -> if json then Explain.json_run found ended else Explain.show_run ~all ~texts found ended
+    | None -> "no counts: the program was not able to write them when it ended\n"
+  in
+  (* The last line of the program may have no end. *)
+  let on_stderr () = prerr_string ("\n" ^ text); flush stderr in
+  (match report with
+  | None -> on_stderr ()
+  (* The run may have taken an hour, so its counts are not thrown away. *)
+  | Some file -> ( try Build.write_file file text with Sys_error why -> prerr_string ("\n" ^ why ^ "; so the counts stand here:"); on_stderr ()));
+  match ended with
+  | Code code -> exit code
+  (* As the program: who waits for us sees the same. *)
+  | By_signal signal when signal = Sys.sigint || signal = Sys.sigterm -> Sys.set_signal signal Sys.Signal_default; Unix.kill (Unix.getpid ()) signal
+  | By_signal signal -> exit (if signal = Sys.sigkill then 137 else if signal = Sys.sigsegv then 139 else 128 + abs signal)
 
 (* `all`: also the tests that have not changed since they passed. *)
 let show_places ?since (program, texts) = print_string (Places.show (Places.after_change ?since program ~texts))
@@ -185,6 +218,7 @@ let main () =
     | [ "compare"; _ ] | [ "compare"; _; _ ] when Sys.getenv_opt "TESSERA_LIMITED" = None && Sys.file_exists "/bin/sh" -> with_a_limit ()
     | [ "compare"; path ] -> show_compared (load_with_texts path)
     | [ "compare"; path; since ] when not (String.starts_with ~prefix:"-" since) -> show_compared ~since (load_with_texts path)
+    | "explain" :: "memory" :: path :: rest when List.mem "--" rest -> explain_run path rest
     | "explain" :: "memory" :: path :: name :: options when List.for_all (fun one -> one = "--all" || one = "--json") options ->
         let program, texts = load_with_texts ~all:true path in
         let answer = Explain.memory program (Explain.wanted program name) in

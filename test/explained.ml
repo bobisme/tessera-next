@@ -17,6 +17,7 @@ let places = ref 0 (* that were compared, of those that ran *)
 let copying = ref 0 (* of these, where something was copied *)
 let all_ways = ref false (* these programs are written so that everything in them runs *)
 let lines = ref 0 (* places, each with the line of the function that was asked for *)
+let every = ref 0 (* pairs of a place and a line, when every line is asked for *)
 let called = ref 0 (* what is said of one who calls a function, and was compared *)
 let said = Hashtbl.create 8 (* how many rows have which word *)
 
@@ -73,7 +74,7 @@ let compare_one name counts (answer : Explain.answer) ~only =
 (* The same for each line of the function that was asked for, from runs that were asked for it. *)
 let compare_lines name (runs : Made.counts list) (answer : Explain.answer) =
   let counts = Hashtbl.create 64 and told = Hashtbl.create 64 in
-  let add ((site : Clif.site), (line : Syntax.pos), (runs, copies, made, appended)) =
+  let add ({ at = site; line; runs; copies; made; appended; _ } : Made.line) =
     let key = (without_numbers site.func, site.op, site.mark.pos, line) in
     let a, b, c, d = Option.value (Hashtbl.find_opt counts key) ~default:(0, 0, 0, 0) in
     Hashtbl.replace counts key (a + runs, b + copies, c + made, d + appended)
@@ -101,6 +102,37 @@ let compare_lines name (runs : Made.counts list) (answer : Explain.answer) =
     if made < runs && always New && op <> "fs_loaded" then fail where "always new memory in this line, it says, but it was made %d times in %d runs" made runs
   in
   Hashtbl.iter one counts
+
+(* Every line of the program at once, as tessera explain memory FILE -- WORDS counts: nothing may be lost on the way to the lines, and what is made in a line of the
+   program itself has to stand in that line. *)
+let compare_every name (found : Made.counts) =
+  let sums = Hashtbl.create 64 in
+  let add (one : Made.line) =
+    let made, copies, bytes = Option.value (Hashtbl.find_opt sums one.at) ~default:(0, 0, 0) in
+    Hashtbl.replace sums one.at (made + one.made, copies + one.copies, bytes + one.bytes);
+    let of_program (pos : Syntax.pos) = not (Explain.is_library pos) && Explain.around found.program pos <> None in
+    let own = if of_program one.at.mark.pos then Some one.at.mark.pos else if of_program one.at.mark.by then Some one.at.mark.by else None in
+    (* Without a run the runtime made it, while this was the last site. *)
+    Option.iter (fun (pos : Syntax.pos) -> if one.runs > 0 && pos <> one.line then fail name "%s in line %d:%d is counted for line %d:%d" one.at.op pos.line pos.col one.line.line one.line.col) own;
+    if one.line.line = 0 && one.at.func <> Core.entry && one.bytes > 0 then fail name "%d bytes of %s in %s belong to no line" one.bytes one.at.op one.at.func
+  in
+  List.iter add found.lines;
+  let all = Array.fold_left ( + ) 0 in
+  (* Several can look the same. *)
+  let whole = Hashtbl.create 64 in
+  let add (site : Made.site) =
+    let made, copies, bytes, resized = Option.value (Hashtbl.find_opt whole site.site) ~default:(0, 0, 0, 0) in
+    Hashtbl.replace whole site.site (made + all site.made, copies + site.copies, bytes + all site.bytes, resized + site.resized)
+  in
+  List.iter add found.sites;
+  let one (site : Clif.site) (made', copies', bytes', resized) =
+    let made, copies, bytes = Option.value (Hashtbl.find_opt sums site) ~default:(0, 0, 0) in
+    if made <> made' || copies <> copies' then fail name "%s in %s: %d made and %d copied, but %d and %d for its lines" site.op site.func made' copies' made copies;
+    (* An array that the system made larger has no memory of its own for that. *)
+    if bytes < bytes' || (resized = 0 && bytes > bytes') then fail name "%s in %s: %d bytes, but %d for its lines" site.op site.func bytes' bytes
+  in
+  Hashtbl.iter one whole;
+  every := !every + List.length found.lines
 
 (* Nobody else holds it: then the one who calls has no row for this place, and if that is so of all who call, nothing was copied there. It copies: then there is a
    row that says always. Only for places in the function itself: others may be reached in more ways. *)
@@ -140,8 +172,13 @@ let judge ?(words = []) name text inputs =
       incr programs;
       let run, away = Made.counter ~told:(Explain.told_of program) program in
       Fun.protect ~finally:away @@ fun () ->
-      let ran_for asked = List.filter_map (fun input -> match run ?asked input words with found, _, _ -> Some found | exception Made.Stopped _ -> None) inputs in
-      let runs = ran_for (Some "main") in
+      let ran_to_the_end only asked =
+        List.filter_map (fun input -> match run ~asked input words with found, _, (result : Eval.outcome) -> if only && result.code = 101 then None else Some found | exception Made.Stopped _ -> None) inputs
+      in
+      (* What the message of a stop needs, explain leaves out. *)
+      let ran_for = ran_to_the_end true in
+      let runs = ran_for (Made.Of "main") in
+      List.iter (compare_every name) (ran_to_the_end false Made.Every);
       let counts = counted runs in
       let ran = Hashtbl.create 64 in
       Hashtbl.iter (fun (func, _, _) (runs, _, _, _) -> if runs > 0 then Hashtbl.replace ran func ()) counts;
@@ -158,7 +195,7 @@ let judge ?(words = []) name text inputs =
                 known answer.rows;
                 let inside = answer.func.name in
                 compare_one name counts answer ~only:(fun func -> func = inside);
-                compare_lines name (ran_for (Some id)) answer;
+                compare_lines name (ran_for (Made.Of id)) answer;
                 compare_callers name counts program answer
           in
           Hashtbl.iter own (Hashtbl.copy program.functions))
@@ -208,7 +245,7 @@ let large () =
   | Error _, _ -> fail name "is refused"
   | Ok program, _ ->
       let run, away = Made.counter ~told:(Explain.told_of program) program in
-      let counts, _, _ = Fun.protect ~finally:away (fun () -> run ~asked:"main" "abc" []) in
+      let counts, _, _ = Fun.protect ~finally:away (fun () -> run ~asked:(Made.Of "main") "abc" []) in
       let answer = Explain.memory program "main" in
       compare_lines name [ counts ] answer;
       let in_put = List.filter (fun (row : Explain.row) -> row.what = Copies && row.known <> No_items && match row.place with Some ("put", _) -> true | _ -> false) answer.rows in
@@ -225,7 +262,7 @@ let result () =
          (List.filter_map one
             [ (Explain.Always, "always"); (Caller, "caller"); (Handed_function, "function handed in"); (Length_of, "length"); (Unknown, "unknown"); (No_items, "without items") ]))
   in
-  Printf.printf "explained: %d programs, %d places compared, %d of them copy, %d with their lines, %d callers, %d faults\n" !programs !places !copying !lines !called !failed;
+  Printf.printf "explained: %d programs, %d places compared, %d of them copy, %d with their lines, %d for every line, %d callers, %d faults\n" !programs !places !copying !lines !every !called !failed;
   if !places = 0 then fail "nothing" "was compared";
   line Copies "copies";
   line Again "all items again";
