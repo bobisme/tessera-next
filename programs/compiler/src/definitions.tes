@@ -5,9 +5,9 @@ use self.calls (allMet, constant)
 use self.effects (knownEffects)
 use self.expressions (bind, check, checkBehind)
 use self.json (isSurelyJson, notItself, validJson)
-use self.lexer (Mistake, Place)
+use self.lexer (Mistake, Place, once)
 use self.names (needOpen)
-use self.patterns (sure)
+use self.patterns (names, sure)
 use self.promises (finishedPromises, partsOf, promises)
 use self.properties (drawn)
 use self.records (defaultValue)
@@ -79,6 +79,7 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.file.names.functions[f.name])
   scope ← ⟨..scope, vars: s.vars, given: s.where⟩
   (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, ⟨..⟩, ty, param.name))?
+  once(flatMap(f.params, param ↦ names(param.name)))?
   scope ← bound(⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
   (promised, state) ← promises(scope, state, f, s, at)?
   isPrimitive ← f.body.shape is Primitive

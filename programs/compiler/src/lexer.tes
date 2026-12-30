@@ -6,6 +6,16 @@ pub type Place ← ⟨line: I64, column: I64, file: String ← ""⟩
 
 pub type Mistake ← ⟨at: Place, message: String⟩
 
+## Names that get their values together, such as those of all parameters: each of them once.
+pub once(names: Array (String, Place)) → Result Unit Mistake ←
+  guard length(names) > 1 ∧ length(frequencies(map(names, .0))) < length(names) else Ok(())
+  for (i, (name, at)) in enumerate(names)
+    match find(take(names, i), ((other, _)) ↦ other = name)
+      Some((_, first)) →
+        Err(⟨at, message: f"the name {name} stands twice, first at {first.line}:{first.column}; take another name for one of them"⟩)?
+      None → ()
+  Ok(())
+
 ## Lower: names of values. Upper: names of types and cases. Word: reserved words. Sign: everything else, in its main spelling, × for *.
 ## Int holds 9223372036854775808 as the smallest I64, so that a minus can stand in front of it.
 pub type Token ←

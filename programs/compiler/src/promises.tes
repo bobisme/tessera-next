@@ -5,7 +5,7 @@ use self.cases (caseIn)
 use self.cover (anything, isReached)
 use self.fit (isUnknown, kindsIn)
 use self.impossible (together)
-use self.lexer (Mistake, Place)
+use self.lexer (Mistake, Place, once)
 use self.own_first (stops)
 use self.patterns (Rules, fewCombinations, fitted, sure)
 use self.scope (Checked, Local, Scope, Signature, State, World, bound, inTurn, short)
@@ -125,10 +125,7 @@ typeOfError(scope: Scope, state: State, bad: syntax.Expr) → Result (Option (Ty
 type Named ← ⟨local: Local, pattern: Pattern⟩
 
 namesOf(scope: Scope, state: State, written: syntax.Type, ty: Type, names: Array syntax.NamedPart) → Result (Array Named, State) Mistake ←
-  for (i, one) in enumerate(names)
-    match find(drop(names, i + 1), other ↦ other.name = one.name)
-      Some(other) → wrong(other.at, f"the name {one.name} stands twice")?
-      None → ()
+  once(map(names, one ↦ (one.name, one.at)))?
   inTurn(names, state, (before, one) ↦ match partOf(scope.world, before.store, one.kind, written, ty)
     None →
       wrong(one.at, "a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here")

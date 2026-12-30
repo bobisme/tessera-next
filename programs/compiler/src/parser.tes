@@ -2,7 +2,7 @@
 #
 # Every function that reads takes the parser and returns what it found together with the parser behind it: (value, p) ← expr(p)?
 
-use self.lexer (Lexeme, Mistake, Part, Place, Token, describe, quoted, read)
+use self.lexer (Lexeme, Mistake, Part, Place, Token, describe, once, quoted, read)
 use self.syntax (Arm, Base, Binding, Condition, Definition, DefinitionShape, Ensured, Expr, ExprShape, Item, NamedPart, Operation, Order, Param, Pattern,
   PatternShape, Piece, Promises, Row, Statement, Type, TypeShape, Variant, isGap)
 
@@ -819,7 +819,9 @@ ownUpper(p: Parser, what: String) → Read String ← if p.library then upperOfM
 
 typeDefinition(p: Parser, at: Place, opaque: Bool) → Read DefinitionShape ←
   (name, p) ← ownUpper(p, "the name of a type")?
-  (params, p) ← typeParams(p, [])
+  (named, p) ← typeParams(p, [])
+  once(named)?
+  params ← map(named, .0)
   guard ¬atSign(p, "[") else lengths(p)
   p ← expect(p, "←")?
   # Open as "open"
@@ -844,8 +846,8 @@ typeDefinition(p: Parser, at: Place, opaque: Bool) → Read DefinitionShape ←
     (cases, sign, p) ← variants(p, if started then Some("|") else None, [])?
     Ok((DefinitionShape.CaseType(name, params, cases, sign = Some("<"), opaque), p))
 
-typeParams(p: Parser, found: Array String) → (Array String, Parser) ← match peek(p)
-  Lower(name) → typeParams(advance(p), [..found, name])
+typeParams(p: Parser, found: Array (String, Place)) → (Array (String, Place), Parser) ← match peek(p)
+  Lower(name) → typeParams(advance(p), [..found, (name, place(p))])
   _ → (found, p)
 
 typedField(p: Parser) → Read (String, Type, Option Expr) ←
@@ -1109,13 +1111,15 @@ property_(p: Parser, at: Place) → Read DefinitionShape ← match peek(p)
 
 drawn(p: Parser) → Read (Array (String, Type), Array Statement) ←
   (draws, p) ← between(expectWord(p, "for")?, ",", draw)?
+  once(filter(map(draws, .0), ((name, _)) ↦ name ≠ "_"))?
   (body, p) ← below(p, "assert", statement)?
-  Ok(((draws, body), p))
+  Ok(((map(draws, (((name, _), kind)) ↦ (name, kind)), body), p))
 
-draw(p: Parser) → Read (String, Type) ←
+draw(p: Parser) → Read ((String, Place), Type) ←
+  at ← place(p)
   (name, p) ← lower(p, "the name of a value")?
   (kind, p) ← typ(expect(p, ":")?)?
-  Ok(((name, kind), p))
+  Ok((((name, at), kind), p))
 
 ## use std.fs, or use std.fs (readText, Info)
 use_(p: Parser, at: Place) → Read DefinitionShape ←

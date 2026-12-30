@@ -292,3 +292,23 @@ let float_text x =
       else String.sub digits 0 (exponent + 1) ^ "." ^ String.sub digits (exponent + 1) (n - exponent - 1)
     in
     (if negative then "-" else "") ^ body
+
+(* The names that a pattern binds, with their places. *)
+let rec names_in (p : pattern) =
+  match p.p with
+  | PName name -> [ (name, p.ppos) ]
+  | PCase (_, parts) | PTuple parts -> List.concat_map names_in parts
+  | PRecord fields -> List.concat_map (fun (_, p) -> names_in p) fields
+  | PArray (before, rest, after) -> List.concat_map names_in (before @ Option.to_list rest @ after)
+  | POr parts -> names_in (List.hd parts)
+  | PAny | PInt _ | PRune _ | PText _ | PBool _ | PRange _ -> []
+
+(* Names that get their values together, such as those of all parameters: each of them once. *)
+let once names =
+  let seen = Hashtbl.create 8 in
+  List.iter
+    (fun (name, pos) ->
+      match Hashtbl.find_opt seen name with
+      | Some (first : pos) -> error pos "the name %s stands twice, first at %d:%d; take another name for one of them" name first.line first.col
+      | None -> Hashtbl.replace seen name pos)
+    names

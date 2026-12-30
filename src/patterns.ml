@@ -31,11 +31,7 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ?(instead = "writ
   let all ?(instead = fun _ -> write "write _ instead") types patterns =
     let found = List.mapi (fun i (ty, p) -> pattern env ~sure ~free ~again ~instead:(instead i) ty p) (List.combine types patterns) in
     let names = List.concat_map snd found in
-    let rec twice = function
-      | (name, _) :: rest -> if List.mem_assoc name rest then error p.ppos "the name %s stands twice in this pattern" name else twice rest
-      | [] -> ()
-    in
-    twice names;
+    once (List.concat_map names_in patterns);
     (List.map fst found, names)
   in
   let one_kind =

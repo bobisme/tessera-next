@@ -130,11 +130,7 @@ let rec around env (typ : typ) named ty leaf =
 
 (* The names in the type of a result: for each its pattern, and what `bind` needs. *)
 let names_of_result env typ ty names =
-  let rec twice = function
-    | (name, _, _) :: rest -> (match List.find_opt (fun (other, _, _) -> other = name) rest with Some (_, pos, _) -> error pos "the name %s stands twice" name | None -> twice rest)
-    | [] -> ()
-  in
-  twice names;
+  once (List.map (fun (name, pos, _) -> (name, pos)) names);
   let one (name, pos, named) =
     let bound = ref [] in
     let leaf ty =
@@ -299,7 +295,9 @@ let define world names functions ~library definition =
   | Function { name; params; result; uses; promises; body; pos; _ } ->
       let s = Hashtbl.find names.functions (if library then function_id world ~library name else name) in
       let env = { env with tparams = s.tparams; given = s.where; returns = Some s.result } in
+      let written = params in
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
+      once (List.concat_map (fun (p : param) -> names_in p.name) written);
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
       let own = short ~file:world.file s.id in
       let sizes =

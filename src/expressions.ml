@@ -24,15 +24,6 @@ let tried = ref false
 (* Names that were bound again, the last one first: the name, what the old and the new value are called, and the place. *)
 let bound_again : (string * string * string * pos) list ref = ref []
 
-let rec names_in (p : pattern) =
-  match p.p with
-  | PName name -> [ (name, p.ppos) ]
-  | PCase (_, parts) | PTuple parts -> List.concat_map names_in parts
-  | PRecord fields -> List.concat_map (fun (_, p) -> names_in p) fields
-  | PArray (before, rest, after) -> List.concat_map names_in (before @ Option.to_list rest @ after)
-  | POr parts -> names_in (List.hd parts)
-  | PAny | PInt _ | PRune _ | PText _ | PBool _ | PRange _ -> []
-
 (* Those since `before`. *)
 let bound_since before =
   let rec go = function all when all == before -> [] | one :: rest -> one :: go rest | [] -> [] in
@@ -178,7 +169,9 @@ and plain_expr env want (e : expr) : T.expr =
       let types = List.map (fun (p : param) -> match p.ptype with Some t -> resolve_in env t | None -> fresh ()) params in
       let result = fresh () in
       expect e.pos want (Fun (types, result));
+      let written = params in
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) types params in
+      once (List.concat_map (fun (p : param) -> names_in p.name) written);
       let names = List.concat_map (fun ((_, names), _) -> names) params in
       let before = !tried in
       let body = in_function (Some result) (fun () -> expr { (bind env names) with returns = Some result; rounds = false; outside = env.locals; around = "function" } result body) in

@@ -7,7 +7,7 @@ use self.arguments (Argument, after, apply, asValue, fits, libraryCall)
 use self.calls (call, memberValue, moduleConstant, value)
 use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds, textOf)
 use self.functions (moduleFunction)
-use self.lexer (Mistake, Place)
+use self.lexer (Mistake, Place, once)
 use self.names (resolveIn)
 use self.operators (comparison, membership)
 use self.patterns (Rules, fewCombinations, fitted, names, sure)
@@ -156,6 +156,7 @@ lambda(scope: Scope, state: State, at: Place, want: Type, params: Array syntax.P
   ty ← Type.Fun(types, given)
   state ← expect(scope, state, at, want, ty)?
   (found, state) ← inTurn(zip(types, params), state, (before, (one, param)) ↦ sure(scope, before, ⟨..⟩, one, param.name))?
+  once(flatMap(params, param ↦ names(param.name)))?
   own ← ⟨..scope, returns: Some(given), ends: Some(given), rounds: false, outside: scope.locals, around: "function"⟩
   # A ? in it ends only this function, not the `for` around it.
   before ← state.tried

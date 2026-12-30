@@ -103,7 +103,7 @@ f(n: I64) → (n: I64)
 
 == two results with one name
 f(n: I64) → (a: I64, a: I64) ← (n, n)
--- 1:22: the name a stands twice
+-- 1:22: the name a stands twice, first at 1:14; take another name for one of them
 
 == a name at a place that may be there many times
 f(n: I64) → Array (item: I64) ← [n]

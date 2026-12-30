@@ -805,8 +805,10 @@ let own_upper p what = if p.library then upper_of_module p what else upper p wha
 
 let type_definition ?(opaque = false) p ~pub at =
   let name = own_upper p "the name of a type" in
-  let rec go params = match peek p with LOWER a -> advance p; go (a :: params) | _ -> List.rev params in
-  let params = go [] in
+  let rec go params = let at = pos p in match peek p with LOWER a -> advance p; go ((a, at) :: params) | _ -> List.rev params in
+  let named = go [] in
+  once named;
+  let params = List.map fst named in
   let length =
     if not (is p "[") then None
     else (
@@ -814,7 +816,7 @@ let type_definition ?(opaque = false) p ~pub at =
       let at = pos p in
       let one () = let at = pos p in match peek p with LOWER name when name <> "_" -> advance p; (name, at) | _ -> error at "here stands a name for the length, as in type Table [n]" in
       match brackets p "]" one with
-      | [ one ] -> Some one
+      | [ one ] -> once (named @ [ one ]); Some one
       | [] -> error at "here stands a name for the length, as in type Table [n]"
       | _ -> error at "a type with two lengths, as in type Grid [m, n], is not built yet")
   in
@@ -1088,12 +1090,15 @@ let property p at =
   let read () =
     expect_word p "for";
     let rec draws found =
+      let at = pos p in
       let name = lower p "the name of a value" in
       expect p ":";
-      let found = (name, typ p) :: found in
+      let found = ((name, at), typ p) :: found in
       if accept p "," then draws found else List.rev found
     in
     let draws = draws [] in
+    once (List.filter (fun (name, _) -> name <> "_") (List.map fst draws));
+    let draws = List.map (fun ((name, _), ty) -> (name, ty)) draws in
     (draws, below p "assert" (fun () -> statement p))
   in
   match below p "for and the values to draw" read with

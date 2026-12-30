@@ -1,0 +1,34 @@
+== parameters of a function may have the same name
+src/definitions.ml
+--       once (List.concat_map (fun (p : param) -> names_in p.name) written);
+++       once (List.concat_map (fun (p : param) -> names_in p.name) (List.filter (fun _ -> false) written));
+
+== parameters of a lambda may have the same name
+src/expressions.ml
+--       once (List.concat_map (fun (p : param) -> names_in p.name) written);
+++       once (List.concat_map (fun (p : param) -> names_in p.name) (List.filter (fun _ -> false) written));
+
+== a type may have two parameters of the same name
+src/parser.ml
+--   once named;
+++   once (List.filter (fun _ -> false) named);
+
+== a length may have the name of a parameter
+src/parser.ml
+--       | [ one ] -> once (named @ [ one ]); Some one
+++       | [ one ] -> Some one
+
+== a property may draw two values of the same name
+src/parser.ml
+--     once (List.filter (fun (name, _) -> name <> "_") (List.map fst draws));
+++     once (List.filter (fun _ -> false) (List.map fst draws));
+
+== the checker in Tessera takes two parameters of the same name
+programs/compiler/src/definitions.tes
+--   once(flatMap(f.params, param ↦ names(param.name)))?
+++   once(flatMap(take(f.params, 1), param ↦ names(param.name)))?
+
+== the message names the place of the last one twice
+src/syntax.ml
+-- name first.line first.col
+++ name pos.line (ignore first; pos.col)

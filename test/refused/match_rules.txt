@@ -112,7 +112,7 @@ i(p: (I64, I64)) → I64 ← match p
 -- 2:24: a has a value in the other alternatives, but not in this one; each binds the same names
 -- 5:3: b has a value in the other alternatives, but not in this one; each binds the same names
 -- 8:16: a is of the type I64 in the first alternative, and String here
--- 10:3: the name a stands twice in this pattern
+-- 10:7: the name a stands twice, first at 10:4; take another name for one of them
 
 == a name that has a value already, in a pattern that may fail and in one that may not
 limit ← 3
@@ -305,7 +305,7 @@ f(l: Rune) → I64 ← match l
 == two names that both stand twice: the first one is told
 f(p: (I64, I64, I64, I64)) → I64 ← match p
   (a, b, a, b) → a + b
--- 2:3: the name a stands twice in this pattern
+-- 2:10: the name a stands twice, first at 2:4; take another name for one of them
 
 == an impossible line that shares one number with a line above
 f(p: (Bool, I64)) → I64 ← match p

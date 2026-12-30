@@ -1,6 +1,6 @@
 == two names that stand twice, and the first of three
 f(n: I64) → (a: I64, b: I64, a: I64, b: I64) ← (n, n, n, n)
--- 1:30: the name a stands twice
+-- 1:30: the name a stands twice, first at 1:14; take another name for one of them
 
 == a name in an array, a function, a record or below an alias
 type Pair ← (I64, I64)

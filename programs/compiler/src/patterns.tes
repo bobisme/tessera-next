@@ -2,7 +2,7 @@
 
 use self.cases (caseIn, caseInPattern)
 use self.fit (expect, kindsIn)
-use self.lexer (Mistake, Place)
+use self.lexer (Mistake, Place, once)
 use self.scope (Instead, Later, Local, Scope, State, inTurn, noRecord, seenShape, typeName)
 use self.syntax
 use self.typed
@@ -63,7 +63,7 @@ plainly(scope: Scope, state: State, rules: Rules, ty: Type, ⟨shape, at⟩: syn
     Parts(parts) →
       (types, state) ← unknowns(state, length(parts))
       state ← expect(scope, state, at, ty, Type.Tuple(types))?
-      product(ty, each(scope, state, rules, at, inPlace, types, parts)?)
+      product(ty, each(scope, state, rules, inPlace, types, parts)?)
     Fields(fields) → record(scope, state, rules, ty, at, fields)
     Items(before, rest, behind) → items(scope, state, rules, ty, at, before, optional(rest), behind)
     Either(parts) → alternatives(scope, state, rules, ty, at, parts)
@@ -118,7 +118,7 @@ caseOf(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, name: Stri
   state ← expect(scope, state, at, ty, Type.Con(case.owner, types))?
   guard length(parts) = length(case.parts) else Err(⟨at, message: f"{name} holds {length(case.parts)} values, not {length(parts)}"⟩)
   vars ← zip(case.vars, types)
-  ((found, locals), state) ← each(scope, state, rules, at, inPlace, map(case.parts, part ↦ substitute(state.store, vars, part)), parts)?
+  ((found, locals), state) ← each(scope, state, rules, inPlace, map(case.parts, part ↦ substitute(state.store, vars, part)), parts)?
   Ok(((⟨shape: typed.PatternShape.CaseOf(case.tag, found), ty⟩, locals), state))
 
 record(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, fields: Array (String, syntax.Pattern)) → Fitted ←
@@ -132,7 +132,7 @@ record(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, fields: Ar
         parts ← tryMap(wanted, ((field, _)) ↦ match find(fields, ((own, _)) ↦ own = field)
           Some((_, part)) → Ok(part)
           None → Err(wrong(f"name the field {field} too, or write {field}: _")))?
-        product(ty, each(scope, state, rules, at, i ↦ Instead.InField(wanted[i].0), map(wanted, ((_, one)) ↦ one), parts)?)
+        product(ty, each(scope, state, rules, i ↦ Instead.InField(wanted[i].0), map(wanted, ((_, one)) ↦ one), parts)?)
       Cases(_) | Basic → Err(wrong(noRecord(scope.world, state.store, ty)))
     _ → Err(wrong("the type of this record is not known here"))
 
@@ -145,7 +145,7 @@ items(
   state ← expect(scope, state, at, ty, array(item))?
   types ← [..map(before, _ ↦ item), ..map(others, _ ↦ ty), ..map(behind, _ ↦ item)]
   n ← length(before)
-  ((found, locals), state) ← each(scope, state, rules, at, i ↦ if i = n ∧ ¬isEmpty(others) then Instead.AsRest else Instead.InPlace, types, [..before, ..others, ..behind])?
+  ((found, locals), state) ← each(scope, state, rules, i ↦ if i = n ∧ ¬isEmpty(others) then Instead.AsRest else Instead.InPlace, types, [..before, ..others, ..behind])?
   shape ← typed.PatternShape.Items(take(found, n), if isEmpty(others) then None else Some(found[n]), drop(found, n + length(others)))
   Ok(((⟨shape, ty⟩, locals), state))
 
@@ -155,21 +155,15 @@ product(ty: Type, ((parts, locals), state): ((Array typed.Pattern, Array Local),
 inPlace(_: I64) → Instead ← Instead.InPlace
 
 ## instead: what to write in place of a name that is one of the parts. In alternatives that is the same everywhere.
-each(scope: Scope, state: State, rules: Rules, at: Place, instead: I64 → Instead, types: Array Type, parts: Array syntax.Pattern)
+each(scope: Scope, state: State, rules: Rules, instead: I64 → Instead, types: Array Type, parts: Array syntax.Pattern)
   → Result ((Array typed.Pattern, Array Local), State) Mistake
   ←
   (found, state) ← inTurn(enumerate(zip(types, parts)), state, (before, (i, (ty, part))) ↦
     inside ← if rules.instead = Instead.Everywhere then rules else ⟨..rules, instead: instead(i)⟩
     fitted(scope, before, inside, ty, part))?
   locals ← flatMap(found, ((_, some)) ↦ some)
-  match twice(locals)
-    Some(name) → Err(⟨at, message: f"the name {name} stands twice in this pattern"⟩)
-    None → Ok(((map(found, ((one, _)) ↦ one), locals), state))
-
-## The first name that comes again further behind.
-twice(locals: Array Local) → Option String ←
-  known ← frequencies(locals[].name)
-  map(find(locals, local ↦ known[local.name] ≠ Some(1)), local ↦ local.name)
+  if length(locals) > 1 then once(flatMap(parts, names))? else ()
+  Ok(((map(found, ((one, _)) ↦ one), locals), state))
 
 alternatives(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, parts: Array syntax.Pattern) → Fitted ←
   rules ← ⟨..rules, instead: Instead.Everywhere⟩
