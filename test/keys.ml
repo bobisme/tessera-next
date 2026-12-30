@@ -301,14 +301,15 @@ let run_ends (check : check) =
     let ended = match status with Unix.WSIGNALED n when n = signal -> "by this signal" | Unix.WSIGNALED n -> Printf.sprintf "by signal %d" n | Unix.WEXITED n | Unix.WSTOPPED n -> Printf.sprintf "code %d" n in
     check ("tessera run ends with its program: " ^ name) ~got:(String.concat ", " [ first ^ rest; others; ended; (if gone then "gone" else "goes on") ]) ~wanted:"started, alone, by this signal, gone"
   in
-  List.iter finish
-    (List.map start
-       [
-         ("TERM", [], Sys.sigterm, false);
-         ("INT, waiting for input", [ "--"; "input" ], Sys.sigint, false);
-         ("KILL, waiting for input", [ "--"; "input" ], Sys.sigkill, false);
-         ("Ctrl-C", [], Sys.sigint, true);
-       ]);
+  (* One after the other: those without an end count in what the tests cost, for as long as they run. *)
+  List.iter
+    (fun one -> finish (start one))
+    [
+      ("TERM", [], Sys.sigterm, false);
+      ("INT, waiting for input", [ "--"; "input" ], Sys.sigint, false);
+      ("KILL, waiting for input", [ "--"; "input" ], Sys.sigkill, false);
+      ("Ctrl-C", [], Sys.sigint, true);
+    ];
   check "tessera run leaves no files behind" ~got:(String.concat " " (List.concat_map (fun folder -> Array.to_list (Sys.readdir folder)) [ temporary; own ])) ~wanted:(Filename.basename own)
 
 (* Two processes have a folder, and one of them is killed. *)

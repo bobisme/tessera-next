@@ -1,39 +1,42 @@
-  3297  good files
-  2995  good files, evaluator
-  2961  hints
-  2897  command
-  1951  compared
-  1764  good files, native
-  1625  refused
-  1346  compiler in Tessera, with words
-  1214  promises
-  1192  compiler in Tessera, with words, evaluator
-  1040  stops
-   800  checker in Tessera
-   700  small ones
-   629  compiler in Tessera
-   533  other files with tests
-   351  one's own names
-   337  other files with tests, evaluator
-   267  other files with tests, native
-   249  stops, native
-   240  compiler in Tessera, native
-   194  programs with words
-   175  programs with words, evaluator
-   159  more programs with words
-   115  compiler in Tessera, evaluator
-   103  before the tests
-    81  library again
-    67  more programs with words, evaluator
+  3689  good files, native
+  2774  hints
+  2647  command
+  2643  good files, evaluator
+  2086  compared
+  1814  stops
+  1434  refused
+   980  promises
+   859  good files
+   814  compiler in Tessera, with words, evaluator
+   802  compiler in Tessera, with words, native
+   781  checker in Tessera
+   627  small ones
+   510  other files with tests, native
+   443  stops, native
+   424  compiler in Tessera, native
+   340  one's own names
+   315  other files with tests, evaluator
+   311  compiler in Tessera
+   311  compiler in Tessera, with words
+   213  other files with tests
+   156  programs with words, evaluator
+   114  more programs with words, native
+   106  before the tests
+    82  compiler in Tessera, evaluator
+    77  small ones, native
+    71  programs with input, native
+    70  library again
     56  programs that the command starts
-    55  stops, evaluator
-    51  programs with input
     44  advice
-    36  programs with input, evaluator
-    35  one's own names, evaluator
-    31  programs with input, native
-    30  files, folders and variables
-    30  checking the library
+    40  programs with input, evaluator
+    39  programs with words
+    36  programs with words, native
+    29  more programs with words, evaluator
+    28  more programs with words
+    27  checking the library
+    27  one's own names, evaluator
+    25  files, folders and variables, native
+    17  stops, evaluator
     15  collect
-     9  files, folders and variables, evaluator
-     5  small ones, native
+    11  programs with input
+     8  files, folders and variables, evaluator

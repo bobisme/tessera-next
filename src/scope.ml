@@ -340,7 +340,7 @@ let short_case ?(making = false) env pos name = match List.assoc_opt name always
 let field_text name =
   let is_first c = ('a' <= c && c <= 'z') || c = '_' in
   let is_name c = is_first c || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') in
-  if name <> "" && name <> "_" && is_first name.[0] && String.for_all is_name name && not (List.mem name Lexer.reserved) then name else quoted name
+  if name <> "" && name <> "_" && is_first name.[0] && String.for_all is_name name && not (List.mem name Spelling.reserved) then name else quoted name
 
 (* How a record with these fields is written, without its values. *)
 let blank fields =
@@ -512,7 +512,7 @@ let library_function env id =
 (* sort for Array.sort, but fs.readText for that of a module, and report.total for that of another file *)
 let short ~file id =
   match split_file id with
-  | "", _ when Lexer.is_lower id.[0] && not (is_upper_name id) -> id
+  | "", _ when Spelling.is_lower id.[0] && not (is_upper_name id) -> id
   | "", _ -> ( match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id)
   | own, name -> if own = file then name else own ^ "." ^ name
 

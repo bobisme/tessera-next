@@ -15,7 +15,7 @@ test/results.ml
 
 == a program that failed is not watched
 test/results.ml
---   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None || time (key ^ ".answer") <> None then None
+--   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None || has_failed key then None
 ++   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then None
 
 == the first run gets 8 s, however few programs have to run

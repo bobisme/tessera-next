@@ -1,17 +1,17 @@
 == another file of the evaluator does not count
 test/results.ml
---   go [] [ "eval"; "json" ]
-++   go [] [ "eval" ]
+-- let evaluator_files = files_of [ "eval"; "json" ]
+++ let evaluator_files = files_of [ "eval" ]
 
 == the library does not count for what the evaluator said
 test/results.ml
---   digest (setup :: library_digest :: text :: inputs)
-++   ignore library_digest; digest (setup :: text :: inputs)
+--   digest [ library_digest; text ]
+++   ignore library_digest; digest [ text ]
 
 == the inputs do not count for what the evaluator said
 test/results.ml
---   digest (setup :: library_digest :: text :: inputs)
-++   ignore inputs; digest (setup :: library_digest :: [ text ])
+-- let key_of_program ~setup ~program ~inputs = digest (setup :: program :: inputs)
+++ let key_of_program ~setup ~program ~inputs = ignore inputs; digest (setup :: [ program ])
 
 == the constants do not count for what the evaluator said
 test/results.ml

@@ -382,17 +382,18 @@ and desc =
   | NOnce of string * node * kind
   | NStop of exp
 
-let codes_of v set =
-  let _, _, above = S.split (code v 0 - 1) set in
-  let mine, _, _ = S.split (code (v + 1) 0) above in
-  mine
+(* One by one: nearly always there is none or one. *)
+let first_of v set =
+  let from = code v 0 in
+  match S.find_first_opt (fun c -> c >= from) set with Some c when c <= from + tag -> c | _ -> -1
 
-let without v set =
-  match S.find_first_opt (fun c -> c >= code v 0) set with
-  | Some c when c <= code v tag ->
-      let below, _, _ = S.split (code v 0) set and _, _, above = S.split (code v tag) set in
-      S.union below above
-  | _ -> set
+let rec without v set =
+  let c = first_of v set in
+  if c < 0 then set else without v (S.remove c set)
+
+let rec codes_of v set =
+  let c = first_of v set in
+  if c < 0 then S.empty else S.add c (codes_of v (S.remove c set))
 
 let rec annotate t labels e =
   let node ?(written = S.empty) ?(behind = M.empty) ?(on_the_way = S.empty) d uses taken makes = { d; uses; taken; on_the_way; written; behind; makes } in
@@ -488,11 +489,13 @@ let rec annotate t labels e =
 let infer t functions =
   (* Functions that are called by address do not know who calls them: they take over everything. *)
   let by_address = Hashtbl.create 16 in
-  let callers = Hashtbl.create 64 in
+  let callers = Hashtbl.create 64 and calls = Hashtbl.create 64 in
   let caller = ref "" in
   let rec find = function
     | Call (f, es) ->
-        if not (List.mem !caller (Hashtbl.find_all callers f)) then Hashtbl.add callers f !caller;
+        if not (List.mem !caller (Hashtbl.find_all callers f)) then (
+          Hashtbl.add callers f !caller;
+          Hashtbl.add calls !caller f);
         List.iter find es
     | Closure (f, es, _) ->
         Hashtbl.replace by_address f ();
@@ -512,7 +515,7 @@ let infer t functions =
     functions;
   (* The functions to look at again: what they call, or they themselves, take over more than was known. *)
   let again = Hashtbl.create 64 in
-  let changed f = List.iter (fun f -> Hashtbl.replace again f ()) (f :: Hashtbl.find_all callers f) in
+  let changed f = List.iter (fun f -> Hashtbl.replace again f ()) (Hashtbl.find_all callers f) in
   let take f i =
     let modes = Hashtbl.find t.modes f in
     if not modes.(i) then (
@@ -542,6 +545,7 @@ let infer t functions =
           let reused = List.exists (fun layout -> S.mem layout.size body.makes || (layout.always && words > 1 && words >= layout.size)) (Table.find_all t.layouts v) in
           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
       f.params;
+    (* What was found of the parameters of this function counts below. It says nothing new about its own body, unless it calls itself. *)
     (* A call in the last place has to stay there, so nothing may be left to drop behind it. *)
     let rec stays v =
       match Table.find_opt t.parents v with
@@ -557,16 +561,27 @@ let infer t functions =
       | Act (Call (g, es)) ->
           let modes = Hashtbl.find t.modes g in
           List.iteri
-            (fun i e -> match e with Var v when is_reference t v && (not modes.(i)) && not (stays v) -> take g i | _ -> ())
+            (fun i e -> match e with Var v when is_reference t v && (not modes.(i)) && not (stays v) -> Hashtbl.replace again g (); take g i | _ -> ())
             es
       | _ -> ()
     in
     if not (Hashtbl.mem by_address f.name) then last body
   in
   List.iter (fun f -> Hashtbl.replace again f.name ()) functions;
-  (* Most functions stand in front of those that they call, and these have to be known first. What is found is the same in any order: nothing that a
-     function takes over is ever taken back. *)
-  let functions = List.rev functions in
+  (* Behind those that they call, since these have to be known first: so most are looked at once. What is found is the same in any order: nothing that a function
+     takes over is ever taken back. *)
+  let by_name = Hashtbl.create 64 and ordered = ref [] in
+  List.iter (fun (f : func) -> Hashtbl.replace by_name f.name f) functions;
+  let rec visit name =
+    match Hashtbl.find_opt by_name name with
+    | None -> ()
+    | Some f ->
+        Hashtbl.remove by_name name;
+        List.iter visit (Hashtbl.find_all calls name);
+        ordered := f :: !ordered
+  in
+  List.iter (fun (f : func) -> visit f.name) functions;
+  let functions = List.rev !ordered in
   while Hashtbl.length again > 0 do
     List.iter
       (fun f ->

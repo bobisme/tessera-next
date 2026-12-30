@@ -48,7 +48,7 @@ let mistakes ?helpers ?(read = Build.try_read) file text =
   let show ((pos : Syntax.pos), message) =
     Printf.sprintf "%s%d:%d: %s" (if pos.file = file then "" else Filename.basename pos.file ^ ":") pos.line pos.col message
   in
-  (* These numbers stay in the checked program, and so in Results.evaluator_key. They must not depend on the tests before this one. *)
+  (* These numbers stay in the checked program, and so in Results.program_digest. They must not depend on the tests before this one. *)
   Types.count := Lazy.force unknown_types;
   match Files.program ?helpers ~read file text with
   | Ok program, _ -> Ok program
@@ -59,7 +59,7 @@ let show (o : Eval.outcome) = Printf.sprintf "%s%s(code %d)" o.out o.err o.code
 
 (* Everything runs in processes of its own, all at the same time, so one that does not end has a name and takes nobody along.
    The answer comes back in a file. *)
-type answer = { outcomes : Eval.outcome list; key : string option (* of a program that ran *); ran : bool }
+type answer = { outcomes : Eval.outcome list; keys : string list (* of a program that ran; that of a native one by its text comes first *); ran : bool }
 
 (* For test/costs.txt: what a native program costs from here on it costs only if its machine code has changed. *)
 let before_running = ref None
@@ -70,7 +70,7 @@ let jobs = ref []
 let count = ref 0
 let programs = ref 0
 let unchanged = ref 0
-let failure why = { outcomes = [ { Eval.out = ""; err = why; code = -1 } ]; key = None; ran = true }
+let failure why = { outcomes = [ { Eval.out = ""; err = why; code = -1 } ]; keys = []; ran = true }
 
 let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare =
   incr count;
@@ -87,40 +87,85 @@ let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare
       Unix._exit 0
   | pid -> jobs := { pid; part = !Cost.now ^ part ^ (if Sys.getenv_opt "TESSERA_TEST_PARTS" = Some "files" then " " ^ about else ""); name; file; compare } :: !jobs
 
-let evaluated work = job (fun _ -> { outcomes = work (); key = None; ran = true })
+let evaluated work = job (fun _ -> { outcomes = work (); keys = []; ran = true })
 
 (* Read once, before the processes start. *)
 let setup = Results.setup ()
 let evaluator = Results.evaluator ()
+let maker = Results.maker ~setup
+let counted = Results.counted ~setup
 let library = lazy (Results.library_for_keys (snd (Lazy.force !Check.library_now)))
+
+(* The last one is remembered: most programs run both in the evaluator and as native ones. *)
+let digest_of =
+  let last = ref None in
+  fun program ->
+    match !last with
+    | Some (known, digest) when known == program -> digest
+    | _ ->
+        let digest = Results.program_digest ~library:(Lazy.force library) program in
+        last := Some (program, digest);
+        digest
+
+(* ./check costs writes down what an edit costs that changes the evaluator and the way to the machine code, up to the text for Cranelift. *)
+let find_by_program ~setup key = if Sys.getenv_opt "TESSERA_COSTS" = None then Results.find ~setup key else None
 
 (* What the evaluator says to a program, or said before. `inputs`: all that `work` depends on beside the program. *)
 let in_evaluator program ~inputs work =
-  let library = Lazy.force library in
+  let digest = digest_of program in
   job ~part:", evaluator" ~about:program.Typed.file (fun _ ->
-      let key = Results.evaluator_key ~setup:evaluator ~library program ~inputs in
-      match if Sys.getenv_opt "TESSERA_COSTS" = None then Results.find ~setup:evaluator key else None with
-      | Some outcomes -> { outcomes; key = None; ran = false }
-      | None -> { outcomes = work program; key = Some key; ran = true })
+      let key = Results.key_of_program ~setup:evaluator ~program:digest ~inputs in
+      match find_by_program ~setup:evaluator key with
+      | Some outcomes -> { outcomes; keys = []; ran = false }
+      | None -> { outcomes = work program; keys = [ key ]; ran = true })
 
 let tests_in_evaluator program = in_evaluator program ~inputs:[ "tests" ] (fun program -> [ Eval.run_tests program ])
 let main_in_evaluator program inputs = in_evaluator program ~inputs:("main" :: inputs) (fun program -> List.map (Eval.run_main program) inputs)
 
-let native name functions inputs =
+let key_of_native digest ~made inputs = Results.key_of_program ~setup:maker ~program:digest ~inputs:(made :: inputs)
+
+(* What a native program said before, if nothing has changed that it is made from; or if only its text for Cranelift is the same. Else `work` runs it. `made`: how
+   `functions` makes them from the program. `inputs`: all that `work` depends on beside the program. *)
+let native_job name program ~made functions ~inputs work compare =
   incr programs;
-  job ~name ~part:", native" (fun base ->
-      let text = Clif.program functions in
-      let key = Results.key ~setup ~text ~inputs in
+  let digest = digest_of program in
+  let work base =
+    let by_program = key_of_native digest ~made inputs in
+    match find_by_program ~setup by_program with
+    | Some outcomes -> { outcomes; keys = []; ran = false }
+    | None -> (
+        let lowered = functions program in
+        let by_lowered = Results.key_of_lowered ~setup:counted ~lowered ~inputs in
+        match find_by_program ~setup by_lowered with
+        | Some outcomes ->
+            Option.iter (fun time -> Results.passed ~time by_program outcomes) (Results.time by_lowered);
+            { outcomes; keys = []; ran = false }
+        | None -> (
+            let text = Clif.program (Lower.counted lowered) in
+            let key = Results.key ~setup ~text ~inputs in
+            match Results.find ~setup key with
+            | Some outcomes ->
+                Option.iter (fun time -> List.iter (fun key -> Results.passed ~time key outcomes) [ by_program; by_lowered ]) (Results.time key);
+                { outcomes; keys = []; ran = false }
+            | None ->
+                !running ();
+                { outcomes = work text base; keys = Results.keys_to_keep key [ by_program; by_lowered ]; ran = true }))
+  in
+  job ~name ~part:", native" work compare
+
+let tests = ("tests", Lower.tests_lowered)
+let main = ("main", Lower.run_lowered)
+
+let native name program (made, functions) inputs compare =
+  native_job name program ~made functions ~inputs
+    (fun text base ->
       let run input =
         let usual = Build.execute ~input base [] and checked = Build.execute ~check:true ~input base [] in
         if usual = checked || usual.code >= 1000 then usual else { checked with err = "memory: " ^ checked.err }
       in
-      match Results.find ~setup key with
-      | Some outcomes -> { outcomes; key = None; ran = false }
-      | None ->
-          !running ();
-          Build.link_text text base;
-          { outcomes = List.map run inputs; key = Some key; ran = true })
+      Build.link_text text base;
+      List.map run inputs)
+    compare
 
 let collect () =
   List.iter
@@ -128,18 +173,16 @@ let collect () =
       let before = !failures in
       (match Unix.waitpid [] job.pid with
       | _, Unix.WEXITED 0 ->
-          let ({ outcomes; key; ran }, cost, making) : answer * float option * float option = In_channel.with_open_bin job.file Marshal.from_channel in
+          let ({ outcomes; keys; ran }, cost, making) : answer * float option * float option = In_channel.with_open_bin job.file Marshal.from_channel in
           (match (cost, making) with
           | Some all, Some making -> Cost.add_to job.part making; Cost.add_to (job.part ^ Cost.run) (all -. making)
           | _ -> Option.iter (Cost.add_to job.part) cost);
           job.compare outcomes;
           if job.name <> None && not ran then incr unchanged;
-          Option.iter
-            (fun key ->
-              Option.iter (fun name -> ignore (Results.note_change name key outcomes)) job.name;
-              if !failures = before then Results.passed key outcomes
-              else if job.name <> None then Results.failed ~setup (Some (key, outcomes)))
-            key
+          if keys <> [] then (
+            Option.iter (fun name -> ignore (Results.note_change name (List.hd keys) outcomes)) job.name;
+            if !failures = before then List.iter (fun key -> Results.passed key outcomes) keys
+            else if job.name <> None then Results.failed ~setup (Some (List.hd keys, outcomes)))
       | _ -> job.compare (failure "ended: too much memory or time").outcomes);
       if job.name <> None && !failures > before then Results.failed ~setup None)
     (List.rev !jobs);
@@ -232,7 +275,7 @@ let test_file ?helpers ?(slow = false) path ~wanted =
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
       if not slow then tests_in_evaluator program (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
-      native path (Lower.tests program) [ "" ] (fun outcomes ->
+      native path program tests [ "" ] (fun outcomes ->
           check (path ^ ", native") ~got:(String.concat "\n" (List.map show outcomes)) ~wanted)
 
 (* How many tests a file has, counted without the parser, so that none gets lost unnoticed. *)
@@ -287,7 +330,7 @@ let run_file path cases =
       in
       let inputs = List.map fst cases in
       main_in_evaluator program inputs (compare ", evaluator");
-      native path (Lower.run program) inputs (compare ", native")
+      native path program main inputs (compare ", native")
 
 (* Two files with tests of the same names. *)
 let failing_files =
@@ -523,9 +566,11 @@ let contents =
         known := (files, found) :: !known;
         found
 
+let plain_program = "main(input: String) → String ← input\n"
+
 let plain_text =
   lazy
-    (match mistakes "p.tes" "main(input: String) → String ← input\n" with
+    (match mistakes "p.tes" plain_program with
     | Ok program -> Clif.program (Lower.run program)
     | Error why -> failwith why)
 
@@ -545,26 +590,18 @@ let words where path ?(words_files = words_files) words_cases ?(others = fun _ _
       (* This file too: it makes the files, says who may read them, and takes the folder out of the answers. *)
       let contents = (Lazy.force this_file :: contents words_files) @ List.concat_map (fun (words, _) -> "" :: words) words_cases in
       in_evaluator program ~inputs:("words" :: contents) (fun program -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) words_cases) (compare ", evaluator");
-      let text = Clif.program (Lower.run program) in
-      let plain_text = Lazy.force plain_text in
       (* The files are made here, so their contents belong to the inputs. *)
-      let key = Results.key ~setup ~text ~inputs:(plain_text :: contents) in
-      let work base =
+      let work text base =
         Build.link_text text base;
         let run (words, _) =
           let usual = Build.execute base (real words) and checked = Build.execute ~check:true base (real words) in
           tidy (if usual = checked then usual else { checked with err = "memory: " ^ checked.err })
         in
         let plain = base ^ ".plain" in
-        Build.link_text plain_text plain;
+        Build.link_text (Lazy.force plain_text) plain;
         List.map run words_cases @ others base plain
       in
-      incr programs;
-      job ~name:path ~part:", native"
-        (fun base ->
-          match Results.find ~setup key with
-          | Some outcomes -> { outcomes; key = None; ran = false }
-          | None -> !running (); { outcomes = work base; key = Some key; ran = true })
+      native_job path program ~made:"main" Lower.run_lowered ~inputs:(Digest.string (Lazy.force plain_text) :: contents) work
         (fun outcomes ->
           let mine = List.filteri (fun i _ -> i < List.length words_cases) outcomes in
           compare ", native" mine;
@@ -700,19 +737,12 @@ let outside_files () =
       in_evaluator program ~inputs:("outside" :: contents)
         (fun program -> World.within (folder ^ "/evaluated") (fun () -> List.map (fun words -> Eval.run_main ~arguments:words program "") World.runs))
         (compare ", evaluator");
-      let text = Clif.program (Lower.run program) in
-      let key = Results.key ~setup ~text ~inputs:contents in
-      incr programs;
-      job ~name:path ~part:", native"
-        (fun base ->
-          match Results.find ~setup key with
-          | Some outcomes -> { outcomes; key = None; ran = false }
-          | None ->
-              !running ();
-              Build.link_text text base;
-              let run check = World.within (base ^ ".world") (fun () -> List.map (Build.execute ~check base) World.runs) in
-              let usual = run false and checked = run true in
-              { outcomes = (if usual = checked then usual else checked); key = Some key; ran = true })
+      native_job path program ~made:"main" Lower.run_lowered ~inputs:contents
+        (fun text base ->
+          Build.link_text text base;
+          let run check = World.within (base ^ ".world") (fun () -> List.map (Build.execute ~check base) World.runs) in
+          let usual = run false and checked = run true in
+          if usual = checked then usual else checked)
         (compare ", native")
 
 let more_programs_with_words () =
@@ -963,7 +993,76 @@ let without_end () =
   refused "one step at a time" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   refused "in two ways" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   let ten x = "(" ^ String.concat ", " (List.init 10 (fun _ -> x)) ^ ")" in
-  refused "a wide type does not grow" (Printf.sprintf "wide(x: a) → %s ← %s\none(_: a) → I64 ← 1\ntest \"a\"\n  assert one(wide(wide(wide(1)))) = 1\n" (ten "a") (ten "x")) "good"
+  refused "a wide type does not grow" (Printf.sprintf "wide(x: a) → %s ← %s\none(_: a) → I64 ← 1\ntest \"a\"\n  assert one(wide(wide(wide(1)))) = 1\n" (ten "a") (ten "x")) "good";
+  (* Right, but too large. *)
+  let rec twice n = if n = 0 then "1" else "twice(" ^ twice (n - 1) ^ ")" in
+  let pairs n = Printf.sprintf "twice(x: a) → (a, a) ← (x, x)\none(_: a) → I64 ← 1\ntest \"a\"\n  assert one(%s) = 1\n" (twice n) in
+  let large parts deep = Printf.sprintf " is needed for a type of %s parts, nested %d deep, and no code is made for types that large; give an inner part a name of its own, as in type Part ← ⟨…⟩, which counts as one" parts deep in
+  refused "pairs of pairs" (pairs 11) "good";
+  refused "too many pairs of pairs" (pairs 12) ("4: one" ^ large "8,191" 12);
+  (* That took all memory before it was deep enough. *)
+  let usual = !Types.most_parts in
+  Types.most_parts := 500;
+  refused "a hundred times as large each time"
+    (Printf.sprintf "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f(1, 0) + f(true, 0) + f(\"\", 0) + f(%s, n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" (ten (ten "x")))
+    ("1: f " ^ words);
+  Types.most_parts := usual
+
+(* Types that grow for ever, and types that are only large: both are refused, and each is told what is true. *)
+let growing () =
+  let tuple n x = "(" ^ String.concat ", " (List.init n (fun _ -> x)) ^ ")" in
+  let f call = "f(x: a, n: I64) → I64 ← if n = 0 then 0 else " ^ call ^ "\n" in
+  (* 8,191 parts, 12 deep. *)
+  let twice = "twice(x: a) → (a, a) ← (x, x)\n" in
+  let rec v n = if n = 0 then "1" else "twice(" ^ v (n - 1) ^ ")" in
+  let v = v 12 in
+  let last = "last(xs: Array a, i: I64) → a ← if i = length(xs) - 1 then xs[i] else last(xs, i + 1)\n" in
+  let cases =
+    [
+      ("every second round", f "g(x, n - 1)" ^ "g(x: a, n: I64) → I64 ← if n = 0 then 1 else f([x], n - 1)\n", "f(1, 3)", "f: without end");
+      ("every third round", f "g(x, n - 1)" ^ "g(x: a, n: I64) → I64 ← h(x, n)\nh(x: a, n: I64) → I64 ← if n = 0 then 1 else f((x, x), n - 1)\n", "f(1, 3)", "f: without end");
+      ("in a lambda", f "sum(map([1], _ ↦ f([x], n - 1)))", "f(1, 3)", "f: without end");
+      ("by a function", "f(g: I64 → a, n: I64) → I64 ← if n = 0 then 0 else f(y ↦ (g(y), g(y)), n - 1)\n", "f(y ↦ y, 3)", "f: without end");
+      ("through a record", "type Box a ← ⟨it: a⟩\nf(x: Box a, n: I64) → I64 ← if n = 0 then 0 else f(⟨it: x⟩, n - 1)\n", "f(⟨it: 1⟩, 3)", "f: without end");
+      ("through a function type", "f(g: a → I64, x: a, n: I64) → I64 ← if n = 0 then g(x) else f(p ↦ g(p.0), (x, x), n - 1)\n", "f(k ↦ k, 1, 3)", "f: without end");
+      ("through a local function", "f(x: a, n: I64) → I64 ←\n  g(k: I64) → I64 ← f([x], k)\n  if n = 0 then 0 else g(n - 1)\n", "f(1, 3)", "f: without end");
+      (* 4 GB, when a type could have a million parts. *)
+      ("two by 30", f ("g(" ^ tuple 30 "x" ^ ", n - 1)") ^ "g(x: a, n: I64) → I64 ← if n = 0 then 1 else f(" ^ tuple 30 "x" ^ ", n - 1)\n", "f(1, 3)", "f: without end");
+      ("large, calls itself, six types", last ^ twice, "length([last([1], 0)]) + length(last([[1.5]], 0)) + length([last([true], 0)]) + length(last([\"a\"], 0)) + length(last([[1]], 0)) + length([last([" ^ v ^ "], 0)])", "last: too large");
+      ("large, a tree of it", "type Tree a ← Leaf | Node(Tree a, a, Tree a)\n" ^ twice, "(if Tree.Node(Tree.Leaf, " ^ v ^ ", Tree.Leaf) = Tree.Leaf then 1 else 2)", "equal: too large");
+    ]
+  in
+  let has what text = match Str.search_forward (Str.regexp_string what) text 0 with _ -> true | exception Not_found -> false in
+  List.iter
+    (fun (name, code, call, wanted) ->
+      let text = code ^ "test \"a\"\n  assert " ^ call ^ " = 0\n" in
+      let got =
+        match mistakes "p.tes" text with
+        | Error found -> found
+        | Ok program -> (
+            match Lower.tests program with
+            | _ -> "good"
+            | exception Syntax.Mistake (_, why) ->
+                let kind = if has "calls itself" why then "without end" else if has "no code is made for types that large" why then "too large" else why in
+                List.hd (String.split_on_char ' ' why) ^ ": " ^ kind)
+      in
+      check ("types that grow: " ^ name) ~got ~wanted)
+    cases
+
+(* first gives its array away in the last place, so second has to take it over, and then third as well: else second would have to drop it behind the call, and each round
+   would leave something on the stack. *)
+let handed_on () =
+  let text =
+    "first(n: I64) → I64 ← if n = 0 then 0 else second([n, 1], n)\n\
+     second(xs: Array I64, n: I64) → I64 ← if n = 77 then third(xs, n) else third(xs, n + 0 × length(xs))\n\
+     third(xs: Array I64, n: I64) → I64 ← if xs[0] < 0 then 0 else first(n - xs[1])\n\
+     main(input: String) → String ← f\"{first(length(input))}\"\n"
+  in
+  match mistakes "p.tes" text with
+  | Error found -> check "handed on" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let second = List.find (fun (f : Core.func) -> f.name = "second") (fst (Lower.run program)) in
+      check "what is handed on in the last place is taken over by all" ~got:(string_of_bool (List.length (Str.split_delim (Str.regexp_string "drop") (Core.print second)) > 1)) ~wanted:"false"
 
 (* minBy calls its function in two places. If that stood in both, each level would double the code. *)
 let calls_in_two_places () =
@@ -1011,11 +1110,10 @@ let stops () =
           let evaluated, joined = match Str.bounded_split_delim (Str.regexp_string "\njoined: ") wanted 2 with [ a; b ] -> (a, Some b) | _ -> (wanted, None) in
           let compare how wanted o = check ("stops: " ^ name ^ how) ~got:(all said o) ~wanted in
           main_in_evaluator program [ "" ] (compare ", evaluator" evaluated);
-          native name (Lower.run program) [ "" ] (compare ", native" (Option.value joined ~default:evaluated));
+          native name program main [ "" ] (compare ", native" (Option.value joined ~default:evaluated));
           if joined <> None then (
-            Lower.joins := false;
-            let apart = Fun.protect ~finally:(fun () -> Lower.joins := true) (fun () -> Lower.run program) in
-            native (name ^ ", not joined") apart [ "" ] (compare ", not joined" evaluated)))
+            let apart program = Lower.joins := false; Fun.protect ~finally:(fun () -> Lower.joins := true) (fun () -> Lower.run_lowered program) in
+            native (name ^ ", not joined") program ("not joined", apart) [ "" ] (compare ", not joined" evaluated)))
     (read_lists "stops")
 
 
@@ -1129,6 +1227,23 @@ let guide () =
   in
   List.iter one [ "birds"; "scores" ]
 
+(* 400 MB in large pieces, which nobody touches. *)
+let ramp () =
+  apart (fun check ->
+      let collections limit =
+        let count () = (Gc.quick_stat ()).major_collections in
+        let before = count () in
+        Ramp.up ~limit (fun () ->
+            for _ = 1 to 10 do
+              ignore (Sys.opaque_identity (Bytes.create 40_000_000));
+              Gc.minor ()
+            done;
+            count () - before)
+      in
+      Gc.set { (Gc.get ()) with space_overhead = 20 };
+      check "a small heap is not collected" ~got:(string_of_int (collections max_int)) ~wanted:"0";
+      check "a large heap is collected" ~got:(string_of_bool (collections 1 > 0)) ~wanted:"true")
+
 (* ---- when a program does not have to run again ---- *)
 
 let results () =
@@ -1141,18 +1256,29 @@ let results () =
       key ~setup:"st" ~text:"" (); setup (); setup ~words:[ "ab" ] (); setup ~words:[ "a"; "c" ] (); setup ~files:[ "g" ] ();
     ]
   in
+  let texts = List.concat_map (fun n -> [ String.make n '\000'; String.make n 'a' ]) (List.init 100 succ) @ List.init 800 (fun i -> String.init 100 (fun k -> Char.chr (if k = i / 8 then 1 lsl (i mod 8) else 0))) in
+  check "another digest for another text" ~got:(string_of_int (List.length (List.sort_uniq compare (List.map Digest.string texts)))) ~wanted:"1000";
   check "another key for whatever is different" ~got:(string_of_int (List.length (List.sort_uniq compare all))) ~wanted:"11";
   check "the same key for the same" ~got:(key ()) ~wanted:(List.hd all);
   (* What the evaluator said. The key has to change with its files, the library, the program and what the evaluator does with it. *)
   (* not_in_tessera.ml: whoever uses it in types.ml changes nothing in the evaluator. *)
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
-    ~wanted:"derived drawn eval json letter_tables letters lexer outside ranges rules syntax typed types";
-  let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "lexer" ] in
+    ~wanted:"derived drawn eval hashtbl json letter_tables letters outside ranges rules spelling syntax typed types";
+  check "the files that make the machine code" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.maker_files (Build.read_file "modules.txt"))))
+    ~wanted:"cases clif core cover derived drawn flat hashtbl impossible joined json lower memory out ranges rules scope spelling syntax typed types";
+  let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "spelling" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
+  let maker ?(setup = "s") changed = Results.maker_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
+  check "another file behind the checked program" ~got:(string_of_int (List.length (List.sort_uniq compare (maker ~setup:"r" "" :: List.map maker [ ""; "clif"; "json"; "memory"; "types"; "eval" ])))) ~wanted:"6";
+  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl memory out syntax";
+  let counted ?(setup = "s") changed = Results.counted_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
+  check "another file behind the lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare (counted ~setup:"r" "" :: List.map counted [ ""; "clif"; "memory"; "flat"; "types" ])))) ~wanted:"5";
+  let lowered ?(setup = "s") ?(inputs = [ "i" ]) ?(last = 1) name = Results.key_of_lowered ~setup ~lowered:{ code = [ { name; params = []; results = []; body = Core.Int 0L } ]; last } ~inputs in
+  check "another key for another lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare [ lowered "f"; lowered "g"; lowered "f"; lowered ~last:2 "f"; lowered ~setup:"r" "f"; lowered ~inputs:[ "j" ] "f" ]))) ~wanted:"5";
   let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in
   let functions = snd (Lazy.force !Check.library_now) in
   let library = Results.library_for_keys functions in
-  let key ?(setup = "s") ?(library = library) ?(inputs = [ "i" ]) text = Results.evaluator_key ~setup ~library (program text) ~inputs in
+  let key ?(setup = "s") ?(library = library) ?(inputs = [ "i" ]) text = Results.key_of_program ~setup ~program:(Results.program_digest ~library (program text)) ~inputs in
   let base = "type A ← B | C\nlimit ← 1\nlist ← map([1], n ↦ n)\nf(n: I64) → I64 ← n\ntest f\n  \"a\": 1 ⇒ 1\n" in
   let changed (old, new_) = key (Str.replace_first (Str.regexp_string old) new_ base) in
   let other = Hashtbl.copy functions in
@@ -1170,6 +1296,8 @@ let results () =
   in
   check "another key for whatever the evaluator could say otherwise" ~got:(string_of_int (List.length (List.sort_uniq compare keys))) ~wanted:"12";
   check "the same key for the same program" ~got:(key base) ~wanted:(List.hd keys);
+  let native = [ key_of_native "p" ~made:"main" [ "i" ]; key_of_native "p" ~made:"not joined" [ "i" ]; key_of_native "p" ~made:"main" [ "j" ]; key_of_native "q" ~made:"main" [ "i" ] ] in
+  check "another key for a program that is made in another way" ~got:(string_of_int (List.length (List.sort_uniq compare native))) ~wanted:"4";
   let outcomes = [ { Eval.out = "a\n1 2 3\n"; err = ""; code = 0 }; { out = ""; err = "é"; code = 101 } ] in
   let text = Results.to_text outcomes in
   let read text = match Results.of_text text with Some found when found = outcomes -> "the same" | Some _ -> "wrong" | None -> "damaged" in
@@ -1184,6 +1312,7 @@ let results () =
   check "what passed is used again" ~got:(found one) ~wanted:(if everything then "no" else "yes");
   Results.passed two outcomes;
   Results.failed ~setup (Some (one, other));
+  check "the program that failed is kept only under its text" ~got:(String.concat " " (Results.keys_to_keep one [ "a"; "b" ] @ Results.keys_to_keep two [ "a"; "b" ])) ~wanted:"one two a b";
   check "after a failure nothing is" ~got:(found one ^ found two) ~wanted:"nono";
   Results.passed two outcomes;
   check "nor what started before the failure" ~got:(found two) ~wanted:"no";
@@ -1283,7 +1412,7 @@ let large () =
   match mistakes "large.tes" text with
   | Error found -> check "an append to a list that a Dict still holds" ~got:found ~wanted:"a good program"
   | Ok program ->
-      native "large.tes" (Lower.run program) [ "" ] (fun o ->
+      native "large.tes" program main [ "" ] (fun o ->
           check "an append to a list that a Dict still holds does not copy it" ~got:(all show o) ~wanted:"100000(code 0)")
 
 (* A state that is handed along keeps no second holder of its arrays, so a step does not copy them (bn-2ya). The runtime counts the copies: exact on
@@ -1299,9 +1428,7 @@ let holders () =
       let wanted form = if String.ends_with ~suffix:"Copies" form then "copies" else "in place" in
       let few form = form ^ " 20" in
       let answers = List.map (fun form -> Eval.run_main program (few form)) forms in
-      let text = Clif.program (Lower.run program) in
-      let key = Results.key ~setup ~text ~inputs:(List.map few forms) in
-      let work base =
+      let work text base =
         Build.link_text text base;
         let count form =
           let o = Build.execute ~input:(form ^ " 200") "/usr/bin/env" [ "TESSERA_CHECK=copies"; base ] in
@@ -1315,12 +1442,7 @@ let holders () =
             [ Build.execute ~input base []; Build.execute ~check:true ~input base []; { Eval.out = count form; err = ""; code = 0 } ])
           forms
       in
-      incr programs;
-      job ~name:path ~part:", native"
-        (fun base ->
-          match Results.find ~setup key with
-          | Some outcomes -> { outcomes; key = None; ran = false }
-          | None -> !running (); { outcomes = work base; key = Some key; ran = true })
+      native_job path program ~made:"main" Lower.run_lowered ~inputs:(List.map few forms) work
         (fun outcomes ->
           let all_wanted = List.concat (List.map2 (fun form answer -> [ show answer; show answer; wanted form ^ "(code 0)" ]) forms answers) in
           let names = List.concat_map (fun form -> [ form; form ^ ", checked"; form ^ ", counted" ]) forms in
@@ -1405,7 +1527,7 @@ let busy () =
     ~got:(String.concat " " (List.map busy [ Some (110.0, 990.0); Some (140.0, 960.0); Some (150.0, 950.0); None ]));
   check "the time of the cores is known" ~got:(string_of_bool (Build.cores () <> None)) ~wanted:"true"
 
-let () =
+let suite () =
   (* A form that reader.rs does not know is a failure here, not only slower. *)
   Unix.putenv "TESSERA_OWN_READER" "1";
   (* Before anything runs beside this process, so that the others do not check the library again. *)
@@ -1432,7 +1554,7 @@ let () =
   side "compiler in Tessera, with words" compiler_with_words;
   side "checker in Tessera" checker_with_words;
   side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ]);
-  side "stops" (fun () -> stops (); proven_lengths (); calls_in_two_places (); one_field_for_each_arm (); without_end ());
+  side "stops" (fun () -> stops (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); without_end (); growing ());
   side "other files with tests" (fun () ->
       good_file ~helpers:true "library.tes";
       good_file ~slow:true "long.tes";
@@ -1460,6 +1582,7 @@ let () =
   side "one's own names" own_names;
   side "small ones" (fun () ->
       results ();
+      ramp ();
       List.iter (fun entry -> apart (fun check -> Keys.changes check [ entry ])) (read_list "unchanged.txt");
       Keys.unknown check;
       apart (fun check -> Take_notice.changes check (Build.read_file "places.txt"));
@@ -1491,3 +1614,6 @@ let () =
   (* What the evaluator said is kept, and would cost nothing the next time: then the same tests would pass. *)
   if not as_written then Results.failed ~setup:evaluator None;
   if not (cheap && as_written) || !failures > 0 then exit 1
+
+(* Nothing old is collected, here and in the processes that fork: each is over before that would pay. *)
+let () = ignore (Gc.ramp_up suite)

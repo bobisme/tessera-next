@@ -2,7 +2,8 @@
    for Cranelift; if that is the same, and so is everything behind it, Cranelift, the linker and the program are left out.
 
    The evaluator is left out if nothing that it sees has changed: the checked program, the library, its own source files. That is
-   more than what counts, so sometimes it runs for nothing.
+   more than what counts, so sometimes it runs for nothing. The same goes for the way from the checked program to the text for Cranelift, which took
+   more than checking the programs and running them in the evaluator together.
 
    Kept in ~/.cache/tessera/tests, for all workspaces, for a day at most. TESSERA_TEST_ALL=1 (./check all) runs everything.
 
@@ -17,13 +18,15 @@ let version = "2"
 
 let digest = Build.digest
 let setup_of ~commands ~files = Build.setup_of ~commands ~files:(version :: files)
-let setup () = digest [ version; Build.setup () ]
+
+(* TESSERA_JOINS=0 and TESSERA_FLAT=0 change the machine code, but neither the checked program nor a source file. *)
+let switches () = Printf.sprintf "joins %b, flat %b" !Lower.joins !Flat.on
+let setup () = digest [ version; Build.setup (); switches () ]
 
 (* ---- the evaluator ---- *)
 
-(* The files of src/ that the evaluator consists of, from the output of ocamldep. Nothing in eval.ml names json.ml: it puts its functions
-   into Derived.makers when the program starts. *)
-let evaluator_files modules =
+(* The files of src/ that these consist of, from the output of ocamldep. *)
+let files_of names modules =
   let uses = Hashtbl.create 64 in
   let line text =
     match String.index_opt text ':' with
@@ -38,24 +41,42 @@ let evaluator_files modules =
     | name :: rest when List.mem name found || not (Hashtbl.mem uses name) -> go found rest
     | name :: rest -> go (name :: found) (Hashtbl.find uses name @ rest)
   in
-  go [] [ "eval"; "json" ]
+  go [] names
 
-let evaluator_setup ~read modules =
-  digest (version :: "evaluator" :: Sys.ocaml_version :: List.concat_map (fun name -> [ name; read name ]) (evaluator_files modules))
+(* Nothing in eval.ml or lower.ml names json.ml: it puts its functions into Derived.makers when the program starts. *)
+let evaluator_files = files_of [ "eval"; "json" ]
+let maker_files = files_of [ "lower"; "clif"; "json" ]
+
+(* What makes the machine code from what Lower.run_lowered gives. No types there: so if an edit of the checker or of lower.ml leaves that as it is, the rest does too. *)
+let counted_files = files_of [ "memory"; "clif" ]
+
+let setup_with ~read what files = digest (version :: what :: Sys.ocaml_version :: List.concat_map (fun name -> [ name; read name ]) files)
+let evaluator_setup ~read modules = setup_with ~read "evaluator" (evaluator_files modules)
+
+(* `setup`: of everything behind the text for Cranelift. *)
+let maker_setup ~read ~setup modules = digest [ setup; setup_with ~read "machine code" (maker_files modules) ]
+
+let counted_setup ~read ~setup modules = digest [ setup; setup_with ~read "counted" (counted_files modules) ]
+let key_of_lowered ~setup ~lowered ~inputs = digest (setup :: Marshal.to_string (lowered : Lower.lowered) [] :: inputs)
 
 (* Everything that the checker knows of a program, with all of the library, used or not. That is the same for all programs, so its
-   digest is made once. `inputs`: what the evaluator does with the program. *)
-let evaluator_key ~setup ~library (program : Typed.program) ~inputs =
+   digest is made once. *)
+let program_digest ~library (program : Typed.program) =
   let library_functions, library_digest = library in
   let own = Hashtbl.fold (fun id f found -> if (match Hashtbl.find_opt library_functions id with Some other -> other == f | None -> false) then found else (id, f) :: found) program.functions [] in
   let own = List.sort (fun (a, _) (b, _) -> compare a b) own in
   let table all = List.sort (fun (a, _) (b, _) -> compare a b) (List.of_seq (Hashtbl.to_seq all)) in
   let text = Marshal.to_string (own, table program.types, table program.constants, program.tests, program.file) [] in
-  digest (setup :: library_digest :: text :: inputs)
+  digest [ library_digest; text ]
+
+(* `inputs`: what the evaluator or the native program does with it. *)
+let key_of_program ~setup ~program ~inputs = digest (setup :: program :: inputs)
 
 (* With the files as they stand beside the tests. *)
-let evaluator () =
-  evaluator_setup ~read:(fun name -> Build.read_file (Printf.sprintf "../src/%s.ml" name)) (Build.read_file "modules.txt")
+let source name = Build.read_file (Printf.sprintf "../src/%s.ml" name)
+let evaluator () = evaluator_setup ~read:source (Build.read_file "modules.txt")
+let maker ~setup = maker_setup ~read:source ~setup (Build.read_file "modules.txt")
+let counted ~setup = counted_setup ~read:source ~setup (Build.read_file "modules.txt")
 
 (* Some bodies stand in a text of their own. *)
 let library_for_keys (functions : (string, Typed.func) Hashtbl.t) = (functions, digest [ Marshal.to_string functions []; !Typed.stored ])
@@ -124,16 +145,22 @@ let read name = if time name = None then None else try of_text (Build.read_file 
 
 (* ---- what the tests use ---- *)
 
+let has_failed key = time (key ^ ".answer") <> None
+
 let find ~setup key =
-  if Sys.getenv_opt "TESSERA_TEST_ALL" <> None || time (key ^ ".answer") <> None then None
+  if Sys.getenv_opt "TESSERA_TEST_ALL" <> None || has_failed key then None
   else
     match (time key, time (setup ^ ".failed")) with
     | None, _ -> None
     | Some passed, Some failed when passed <= failed -> None
     | _ -> read key
 
+(* Under which keys an answer is kept that has just been given. A program that failed within the last day runs each time, and only its text says which one that is:
+   under the others it would count again after it passed once. *)
+let keys_to_keep key others = if has_failed key then [ key ] else key :: others
+
 (* It counts from the start of these tests: what fails meanwhile makes it worthless. *)
-let passed key outcomes = write key ~time:started (to_text outcomes)
+let passed ?(time = started) key outcomes = write key ~time (to_text outcomes)
 
 (* `answer`: of the program that failed, if it gave one. *)
 let failed ~setup answer =

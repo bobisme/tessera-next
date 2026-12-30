@@ -97,3 +97,10 @@ src/flat.ml
 src/flat.ml
 --           t.makers <- (target, func) :: t.makers;
 ++           if t.makers = [] && target.whole then t.makers <- (target, func) :: t.makers;
+
+== the memory: a function that calls itself is not looked at again
+src/memory.ml
+--           Hashtbl.remove again f.name;
+--           look f))
+++           look f;
+++           Hashtbl.remove again f.name))

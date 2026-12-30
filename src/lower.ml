@@ -72,7 +72,44 @@ let in_parts = { C.pos = C.nowhere.pos; what = "in parts" }
 
 let place_of_program s = if !here.file = "library" || !here = C.nowhere.pos then s.asked_by else !here
 
+(* A function that leads back to itself, and on the way a type parameter gets into a larger type: f([x]) in f(x: a). One that hands its types on as they are, as most that call
+   themselves, asks for no more. The own operation of a type, as in Tree.=, counts as one that does if it was asked for with several types. *)
+let calls_itself_with_more s id =
+  let rec has_var ty = match Types.look ty with Types.Var _ -> true | ty -> List.exists has_var (Types.parts_of ty) in
+  let is_larger ty = match Types.look ty with Types.Var _ -> false | ty -> has_var ty in
+  let seen = Hashtbl.create 16 in
+  let rec leads_back grown other =
+    (not (Hashtbl.mem seen (other, grown)))
+    && (Hashtbl.replace seen (other, grown) ();
+        match Option.bind (Hashtbl.find_opt s.program.functions other) the_body with
+        | None -> false
+        | Some body ->
+            let rec go (e : expr) =
+              (match e.e with
+              | Global (next, types) -> let grown = grown || List.exists is_larger types in (grown && next = id) || leads_back grown next
+              | _ -> false)
+              || List.exists go (children e)
+            in
+            go body)
+  in
+  let is_sign = match String.rindex_opt id '.' with Some i when i + 1 < String.length id -> not (Spelling.is_name id.[i + 1]) | _ -> false in
+  let start = id ^ "<" in
+  (is_sign && Hashtbl.fold (fun name () n -> if String.starts_with ~prefix:start name then n + 1 else n) s.made 0 >= 4) || leads_back false id
+
+(* It is right, and check says so. But for each set of types there is a copy of the function, with all of them in its name. *)
+let too_large pos id types =
+  let parts, deep = List.fold_left (fun (n, d) ty -> let parts, deep = Types.size ty in (n + parts, max d deep)) (0, 0) types in
+  let shown = String.concat "" (List.mapi (fun i c -> if i > 0 && (String.length (string_of_int parts) - i) mod 3 = 0 then "," ^ String.make 1 c else String.make 1 c) (List.of_seq (String.to_seq (string_of_int parts)))) in
+  Syntax.error pos "%s is needed for a type of %s%s parts, nested %d deep, and no code is made for types that large; give an inner part a name of its own, as in type Part ← ⟨…⟩, which counts as one"
+    (Scope.title id) (if parts >= 1_000_000 then "more than " else "") shown deep
+
 let without_end s what ty =
+  let has_no_end = Types.has_no_end s.program.types in
+  (match s.from with
+  (* What the program asked for first: it is small, and `ty` has thousands of parts by now. *)
+  | Some (pos, id, types) when not (List.exists has_no_end types || calls_itself_with_more s id || has_no_end ty) -> too_large pos id types
+  | None when not (has_no_end ty) -> too_large (place_of_program s) what [ ty ]
+  | _ -> ());
   let table = s.program.types and words = "more and more types, and no code can be made for types without end" in
   match s.from with
   | Some (pos, id, types) ->
@@ -1064,6 +1101,9 @@ and copy_of s id types =
   (* Each set of types gets a copy, so without this a function that calls itself with a larger type each time would be made for ever. *)
   if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.program.types s.deep id types then
     if f.at.file = "library" then without_end s id (List.hd types)
+    else if not (calls_itself_with_more s id || List.exists (Types.has_no_end s.program.types) types) then (
+      let pos, id, types = match s.from with Some (pos, first, _) when first = id -> (pos, id, types) | _ -> (place_of_program s, id, types) in
+      too_large pos id types)
     else Syntax.error f.at "%s calls itself, or what leads back to it, with a larger type each time, and no code can be made for types without end" (Scope.title id);
   let name = named id types in
   let result = kind_of s (concrete (List.combine f.types types) f.result) in
@@ -1455,15 +1495,23 @@ let made_functions s =
   let rec go found = match Queue.take_opt s.waiting with None -> List.rev found | Some make -> go (make () :: found) in
   go []
 
+(* A program before the counting of references. `last`: its largest variable. The rest of the way to the machine code sees nothing else. *)
+type lowered = { code : C.func list; last : int }
+
+let counted { code; last } =
+  let last = ref last in
+  Memory.program code (fun () -> incr last; !last)
+
 let finish s body =
   let first = { C.name = entry; params = []; results = [ C.Raw ]; body } in
-  Memory.program (first :: made_functions s) (fun () -> fresh s)
+  let code = first :: made_functions s in
+  { code; last = s.next }
 
 let start (program : program) =
   let is_silent name (d : declared) found = found || (d.opaque && not (Hashtbl.mem program.functions (below_id name Syntax.own_look))) in
   { program; deep = Hashtbl.create 8; asked_by = C.nowhere.pos; from = None; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; layouts = Hashtbl.create 64; goes_through = Ranges.goes_through program.functions; goes = Joined.goes program.functions; in_place = Joined.calls_in_one_place program.functions; hides = Hashtbl.fold is_silent program.types false }
 
-let run program =
+let run_lowered program =
   let s = start program in
   let f = Hashtbl.find program.functions "main" in
   (* `main() → Result Unit e` never fails: any type will do. *)
@@ -1489,6 +1537,8 @@ let run program =
     | _ -> ignore_then s (runtime ("print", [ C.Call (main, [ runtime ("readInput", []) ]) ])) good
   in
   finish s (if List.mem "args" f.uses then ended else ignore_then s (runtime ("noWords", [])) ended)
+
+let run program = counted (run_lowered program)
 
 (* ---- tests ---- *)
 
@@ -1565,7 +1615,7 @@ let all_tests program =
 let unchanged_words unchanged = if unchanged = 0 then "\n" else Printf.sprintf "; %d unchanged since they passed\n" unchanged
 
 (* A program of these tests, which need these functions. If one stops, the runtime goes on behind it in another process: see tes_tests. *)
-let test_program { state = s; tests; functions } ~unchanged =
+let test_program_lowered { state = s; tests; functions } ~unchanged =
   let one { title; work } rest =
     let run = ignore_then s work (ignore_then s (runtime ("testEnd", [])) (C.Int 0L)) in
     ignore_then s (C.If (runtime ("testStart", [ C.Str title ]), run, C.Int 0L)) rest
@@ -1583,6 +1633,8 @@ let test_program { state = s; tests; functions } ~unchanged =
   let ended = ignore_then s (runtime ("print", [ last ])) (runtime ("testsEnd", [])) in
   let body = List.fold_right (fun (f : C.func) rest -> ignore_then s (C.Call (f.name, [])) rest) groups ended in
   let first = { C.name = entry; params = []; results = [ C.Raw ]; body = ignore_then s (runtime ("tests", [ C.Int (Int64.of_int count) ])) body } in
-  Memory.program ((first :: groups) @ functions) (fun () -> fresh s)
+  { code = (first :: groups) @ functions; last = s.next }
 
-let tests program = test_program (all_tests program) ~unchanged:0
+let test_program made ~unchanged = counted (test_program_lowered made ~unchanged)
+let tests_lowered program = test_program_lowered (all_tests program) ~unchanged:0
+let tests program = counted (tests_lowered program)

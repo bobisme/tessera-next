@@ -69,6 +69,23 @@ let string_of_int n =
   let first = if n < 0 then (Bytes.set bytes (first - 1) '-'; first - 1) else first in
   Bytes.sub_string bytes first (20 - first)
 
+(* v0, v1, … again for each function: so each is made once. *)
+let numbered prefix =
+  let known = Array.make 4096 "" in
+  fun n ->
+    if n < 0 || n >= Array.length known then prefix ^ string_of_int n
+    else
+      let name = Array.unsafe_get known n in
+      if name != "" then name
+      else
+        let name = prefix ^ string_of_int n in
+        known.(n) <- name;
+        name
+
+let string_of_int = numbered ""
+let value_name = numbered "v"
+let block_name = numbered "block"
+
 module Int64 = struct
   include Int64
 
@@ -104,9 +121,11 @@ type state = {
   mutable block : int;
   declared : (string, string) Hashtbl.t; (* names of what stands at the top of the function *)
   counts : (string, int) Hashtbl.t; (* how many of them begin with fn, and so on *)
-  top : Buffer.t;
-  mutable out : Buffer.t;
-  cold : Buffer.t; (* the stops, behind everything else *)
+  called : (string, string) Hashtbl.t; (* of these, the functions by their names alone: half of all that is looked for *)
+  used : (string, string) Hashtbl.t; (* the same for those of the runtime *)
+  top : Out.t;
+  mutable out : Out.t;
+  cold : Out.t; (* the stops, behind everything else *)
   floats : (string, string) Hashtbl.t; (* the F64 that the bits in a value were made of *)
   mutable loop : string; (* the block that a call of itself in the last place goes to *)
   mutable round : string; (* only for test/made.ml: which call of this function it is *)
@@ -114,21 +133,21 @@ type state = {
 
 (* A line, given as its texts: a format would cost more than all that comes before it, from the checked program to here. *)
 let line s texts =
-  Buffer.add_string s.out "    ";
-  List.iter (Buffer.add_string s.out) texts;
-  Buffer.add_char s.out '\n'
+  Out.add s.out "    ";
+  List.iter (Out.add s.out) texts;
+  Out.add s.out "\n"
 
 let new_value s =
   s.value <- s.value + 1;
-  "v" ^ string_of_int s.value
+  value_name s.value
 
 let new_block s =
   s.block <- s.block + 1;
-  "block" ^ string_of_int s.block
+  block_name s.block
 
 let start_block s name =
-  Buffer.add_string s.out name;
-  Buffer.add_string s.out ":\n"
+  Out.add s.out name;
+  Out.add s.out ":\n"
 
 let compute s texts =
   let v = new_value s in
@@ -146,7 +165,7 @@ let declare s prefix key text =
       let name = prefix ^ string_of_int count in
       Hashtbl.replace s.counts prefix (count + 1);
       Hashtbl.add s.declared key name;
-      List.iter (Buffer.add_string s.top) [ "    "; name; " = "; text; "\n" ];
+      List.iter (Out.add s.top) [ "    "; name; " = "; text; "\n" ];
       name
 
 let words count = String.concat ", " (List.init count (fun _ -> "i64"))
@@ -155,13 +174,24 @@ let signature s ?(results = 1) count convention =
   let text = String.concat "" [ "("; words count; ") -> "; words results; " "; convention ] in
   declare s "sig" text (fun () -> text)
 
+let known names name make =
+  match Hashtbl.find_opt names name with
+  | Some found -> found
+  | None ->
+      let made = make () in
+      Hashtbl.replace names name made;
+      made
+
 let function_name s name =
+  known s.called name @@ fun () ->
   let i = function_number s.n "local" name in
   declare s "fn" ("local " ^ name) (fun () ->
       let params, results = Hashtbl.find s.n.sizes name in
       String.concat "" [ "colocated u0:"; string_of_int i; " "; signature s ~results:(List.length results) params "tail" ])
 
 let runtime_name s name count =
+  known s.used name @@ fun () ->
+  let name = "tes_" ^ name in
   let i = function_number s.n "import" name in
   declare s "fn" ("import " ^ name) (fun () -> String.concat "" [ "colocated u0:"; string_of_int i; " "; signature s count "system_v" ])
 
@@ -179,17 +209,17 @@ let static s key kind words layout tail =
 let text_data s text = static s ("text " ^ text) "data" (word (Int64.of_int (String.length text)) ^ text) text_layout ""
 
 let runtime s name values =
-  compute s [ "call "; runtime_name s ("tes_" ^ name) (List.length values); "("; String.concat ", " values; ")" ]
+  compute s [ "call "; runtime_name s name (List.length values); "("; String.concat ", " values; ")" ]
 
 (* Code that ends the program stands in a cold block of its own. *)
 let stop_block s make =
   let block = new_block s in
   let saved = s.out in
-  s.out <- Buffer.create 256;
+  s.out <- Out.create 256;
   make ();
   line s [ "trap user1" ];
-  List.iter (Buffer.add_string s.cold) [ block; " cold:\n" ];
-  Buffer.add_buffer s.cold s.out;
+  List.iter (Out.add s.cold) [ block; " cold:\n" ];
+  Out.add_all s.cold s.out;
   s.out <- saved;
   block
 
@@ -710,11 +740,12 @@ let rec calls name = function
   | Reuse (_, es, _) -> List.exists (calls name) es
   | e -> List.exists (calls name) (Cases.parts e)
 
-let func n (f : func) =
+(* Writes it behind the others. *)
+let func n code (f : func) =
   let entry = f.name = Core.entry in
   let number = (if entry then function_number n "export" "tessera_entry" else function_number n "local" f.name) in
   let s =
-    { n; self = f.name; value = -1; block = 0; declared = Hashtbl.create 16; counts = Hashtbl.create 8; top = Buffer.create 256; out = Buffer.create 1024; cold = Buffer.create 256; floats = Hashtbl.create 16; loop = "block1"; round = "" }
+    { n; self = f.name; value = -1; block = 0; declared = Hashtbl.create 16; counts = Hashtbl.create 8; called = Hashtbl.create 8; used = Hashtbl.create 8; top = Out.create 256; out = Out.create 1024; cold = Out.create 256; floats = Hashtbl.create 16; loop = "block1"; round = "" }
   in
   let given = List.map (fun _ -> new_value s) f.params in
   let is_loop = calls f.name f.body in
@@ -732,10 +763,10 @@ let func n (f : func) =
       let is_itself i = i = 0 && Hashtbl.mem counting.closures f.name in
       List.iteri (fun i ((_, kind), (_, own)) -> if is_object kind then note s (if is_itself i then "called" else "passed") [ own ]) (List.combine f.params own));
   ignore (emit s { vars = M.of_list own; labels = [] } ~last:true f.body);
-  Printf.sprintf "; %s\nfunction u0:%d(%s) -> %s %s {\n%s%s%s}\n" f.name number (words (List.length f.params)) (words (List.length f.results))
-    (if entry then "system_v" else "tail")
-    (Buffer.contents s.top)
-    (Buffer.contents s.out) (Buffer.contents s.cold)
+  List.iter (Out.add code)
+    [ "\n; "; f.name; "\nfunction u0:"; string_of_int number; "("; words (List.length f.params); ") -> "; words (List.length f.results); (if entry then " system_v {\n" else " tail {\n") ];
+  List.iter (Out.add_all code) [ s.top; s.out; s.cold ];
+  Out.add code "}\n"
 
 (* The whole file for the object writer. *)
 let program ?counting (functions, kinds) =
@@ -752,5 +783,6 @@ let program ?counting (functions, kinds) =
   in
   Option.iter (fun counting -> List.iter (note_function counting) functions) counting;
   List.iter (fun (f : Core.func) -> Hashtbl.replace n.sizes f.name (List.length f.params, f.results)) functions;
-  let code = String.concat "\n" (List.map (func n) functions) in
-  String.concat "\n" (List.rev n.function_list @ List.rev n.data_list @ [ "code"; code ])
+  let code = Out.create 65536 in
+  List.iter (func n code) functions;
+  String.concat "\n" (List.rev n.function_list @ List.rev n.data_list @ [ "code" ]) ^ Out.contents code

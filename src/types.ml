@@ -96,7 +96,7 @@ let split_file name =
 
 (* The name as its own file writes it. There can be several in it, as in (moves/Problem | IOError). *)
 let plain name =
-  let rec last_letter part i = if i > 0 && Lexer.is_name part.[i - 1] then last_letter part (i - 1) else i in
+  let rec last_letter part i = if i > 0 && Spelling.is_name part.[i - 1] then last_letter part (i - 1) else i in
   let rec go = function
     | part :: (_ :: _ as rest) -> String.sub part 0 (last_letter part (String.length part)) :: go rest
     | rest -> rest
@@ -207,7 +207,7 @@ let made_text (table : table) type_name case =
 
 (* The name of a field as a program writes it. *)
 let field_text name =
-  if Lexer.is_lower name.[0] && String.for_all Lexer.is_name name && not (List.mem name Lexer.reserved) then name else Syntax.quoted name
+  if Spelling.is_lower name.[0] && String.for_all Spelling.is_name name && not (List.mem name Spelling.reserved) then name else Syntax.quoted name
 
 let own_operation (table : table) name sign = match Hashtbl.find_opt table name with Some d -> List.assoc_opt sign d.own | None -> None
 
@@ -275,15 +275,59 @@ let way_out table what ty =
 let more_and_more table what ty =
   Printf.sprintf "it leads to more and more types, %s, …, and each would need code of its own%s" (String.concat ", " (List.map (fun ty -> show ty) (leads_to table ty))) (way_out table what ty)
 
+let parts_of ty = match look ty with Con (_, parts) | Tuple parts -> parts | Fun (params, result) -> result :: params | Var _ | Unknown _ -> []
+
+(* How many parts a type has, a million at most, and how deep they are nested. *)
+let size ty =
+  let count = ref 0 and deepest = ref 0 in
+  let rec go deep ty =
+    if !count < 1_000_000 then (
+      incr count;
+      deepest := max !deepest deep;
+      List.iter (go (deep + 1)) (parts_of ty))
+  in
+  go 0 ty;
+  (!count, !deepest)
+
+(* Does it lead to larger and larger types below the same name? Only for messages. *)
+let has_no_end (table : table) ty =
+  let seen = Hashtbl.create 16 and met = Hashtbl.create 16 and waiting = Queue.create () in
+  let rec go () =
+    match Queue.take_opt waiting with
+    | None -> false
+    | Some ty when Hashtbl.mem seen ty -> go ()
+    | Some ty -> (
+        Hashtbl.replace seen ty ();
+        let add = List.iter (fun part -> Queue.add part waiting) in
+        add (parts_of ty);
+        match ty with
+        | Con (name, (_ :: _ as parts)) -> (
+            let own = fst (size ty) in
+            let times, first = Option.value (Hashtbl.find_opt met name) ~default:(0, own) in
+            Hashtbl.replace met name (times + 1, first);
+            match shape table name parts with
+            | _ when times >= 10 && own > first -> true
+            | Record fields -> add (List.map snd fields); go ()
+            | Cases cases -> add (List.concat_map snd cases); go ()
+            | Basic -> go ())
+        | _ -> go ())
+  in
+  Queue.add ty waiting;
+  go ()
+
+(* The parts of a type that is too large, however flat it is. A test asks for less. With a million, two functions that made a type 30 times as large in turn took 4 GB before they were refused. *)
+let most_parts = ref 100_000
+
 (* Whether a function that is looked at for each set of types gets larger ones for ever: they are nested very deep, or already deep for very many
    sets, as with f([x]) and f(Some(x)) in f; or there are thousands of sets, more than the types of the program explain. `deep` counts these for each function. Wide types say nothing. Ask once for each set. *)
 let grows (table : table) deep id types =
-  let parts_of ty = match look ty with Con (_, parts) | Tuple parts -> parts | Fun (params, result) -> result :: params | Var _ | Unknown _ -> [] in
   let rec over n ty = n <= 0 || List.exists (over (n - 1)) (parts_of ty) in
   let rec left n ty = if n <= 0 then n else List.fold_left left (n - 1) (parts_of ty) in
   let count id = let n = 1 + Option.value ~default:0 (Hashtbl.find_opt deep id) in Hashtbl.replace deep id n; n in
   (List.exists (fun ty -> parts_of ty <> []) types && count (id ^ " in all") > 1500 + most_types table)
-  || (List.exists (over 10) types && (count id > 200 || List.exists (fun ty -> over 40 ty || left 20_000 ty <= 0) types))
+  (* Ten times as large each time: that is too much long before it is deep. *)
+  || List.exists (fun ty -> left !most_parts ty <= 0) types
+  || (List.exists (over 10) types && (count id > 200 || List.exists (fun ty -> over 40 ty || left 5_000 ty <= 0) types))
 
 (* Does a type belong to a group such as Ord, or are there too many types in it to say so? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0. *)
 let belonging table given group ty =

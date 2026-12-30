@@ -90,7 +90,7 @@ let hand_on ~place inner outer from found = call "Json.handOn" [ inner; outer ] 
 
 (* .id, as Json.place writes it *)
 let place name =
-  let plain = name <> "" && String.for_all Lexer.is_name name in
+  let plain = name <> "" && String.for_all Spelling.is_name name in
   "." ^ if plain then name else Syntax.quoted name
 
 (* A text as it stands in JSON. *)

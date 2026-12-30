@@ -318,7 +318,7 @@ let get once = match once.made with Some value -> value | None -> let value = on
 [@@inline]
 
 (* `named`: in_name_of_caller, and `within`: what it is named if not. `requires` gets the place of the call. *)
-type ready = { f : func; code : code once option; named : bool; within : named option; requires : (named -> value list -> unit) once; ensures : (named option -> value list -> value -> unit) once }
+type ready = { f : func; direct : (value list -> value option) option; code : code once option; named : bool; within : named option; requires : (named -> value list -> unit) once; ensures : (named option -> value list -> value -> unit) once }
 
 let within (f : func) = if f.at.file = "library" then Some (Within f.id) else None
 
@@ -427,13 +427,31 @@ let always found = if found == no_fit then failwith "a pattern does not fit" els
 let parameters names params =
   let count = List.length params in
   let names, fits = patterns names (List.map fst params) in
-  (names, fun arguments locals -> if List.compare_length_with arguments count <> 0 then failwith "arguments" else always (fits arguments locals Fun.id))
+  let wrong () = failwith "arguments" in
+  let are_names = List.for_all (fun ((one : pattern), _) -> match one.p with PName _ -> true | _ -> false) params in
+  ( names,
+    match count with
+    | 1 when are_names -> fun arguments locals -> ( match arguments with [ a ] -> a :: locals | _ -> wrong ())
+    | 2 when are_names -> fun arguments locals -> ( match arguments with [ a; b ] -> b :: a :: locals | _ -> wrong ())
+    | 3 when are_names -> fun arguments locals -> ( match arguments with [ a; b; c ] -> c :: b :: a :: locals | _ -> wrong ())
+    | _ -> fun arguments locals -> if List.compare_length_with arguments count <> 0 then wrong () else always (fits arguments locals Fun.id) )
 
 (* ---- expressions ---- *)
 
 let part s from until =
   if from < 0L || until < from || until > Int64.of_int (String.length s) then stop "a text ends before this place"
   else String.sub s (Int64.to_int from) (Int64.to_int (Int64.sub until from))
+
+let byte s i = if i < 0L || i >= Int64.of_int (String.length s) then stop "a text ends before this place" else I (Int64.of_int (Char.code s.[Int64.to_int i]))
+
+(* The part of `primitive` for what programs call most, without a search for the name at each call. None: ask `primitive`. *)
+let direct id : (value list -> value option) option =
+  match id with
+  | "String.byteAt" -> Some (function [ S s; I i ] -> Some (byte s i) | _ -> None)
+  | "String.byteLength" -> Some (function [ S s ] -> Some (I (Int64.of_int (String.length s))) | _ -> None)
+  | "Array.length" -> Some (function [ A a ] -> Some (I (Int64.of_int (Array.length a))) | [ G g ] -> Some (I (Int64.of_int g.count)) | _ -> None)
+  | "Array.at" -> Some (function [ A a; I i ] -> Some a.(Int64.to_int i) | [ G g; I i ] when Int64.to_int i < g.count -> Some g.store.(Int64.to_int i) | _ -> None)
+  | _ -> None
 
 (* Asked for each call, so the last program is remembered. *)
 let through = ref (Hashtbl.create 1, fun _ -> false)
@@ -486,7 +504,10 @@ and plain (scope : scope) e : code =
       match ty with Con ("String", _) -> one | _ -> fun stops_as locals -> S (top_text ~from program ty (one stops_as locals)))
   | Local name -> (
       match place_of scope.names name with
+      (* Three names in four are one of the last three. *)
       | 0 -> fun _ locals -> ( match locals with value :: _ -> value | [] -> failwith "a name without a value")
+      | 1 -> fun _ locals -> ( match locals with _ :: value :: _ -> value | _ -> failwith "a name without a value")
+      | 2 -> fun _ locals -> ( match locals with _ :: _ :: value :: _ -> value | _ -> failwith "a name without a value")
       | n -> fun _ locals -> nth locals n)
   | Global (id, types) ->
       (* A call has the same place as the name in it. *)
@@ -736,10 +757,13 @@ and caller stops_as (e : expr) found =
 
 and func program id types arguments = let found = ready program id types in call program found.within found id types arguments
 
-and call program stops_as { f; code; ensures; _ } id types arguments =
+and call program stops_as { f; direct; code; ensures; _ } id types arguments =
   !called id arguments;
   match code with
-  | None -> primitive program (match stops_as with Some place -> place | None -> At f.at) id types arguments
+  | None -> (
+      match match direct with None -> None | Some direct -> direct arguments with
+      | Some value -> value
+      | None -> primitive program (match stops_as with Some place -> place | None -> At f.at) id types arguments)
   | Some code when f.ensures = [] -> (get code) stops_as arguments
   | Some code ->
       let value = (get code) stops_as arguments in
@@ -793,7 +817,7 @@ and ready program id types =
              let locals = bind arguments [] in
              List.iter (fun one -> one stops_as value locals) all)
       in
-      let found = { f; code = Option.map (fun body -> prepare (whole f body)) body; named = in_name_of_caller id; within = within f; requires; ensures } in
+      let found = { f; direct = direct id; code = Option.map (fun body -> prepare (whole f body)) body; named = in_name_of_caller id; within = within f; requires; ensures } in
       if is_small then Known.replace !known.ready name found;
       found
 
@@ -875,8 +899,6 @@ and primitive program at id types arguments =
   | "Array.length", [ R (_, count) ] -> I count
   | "Array.sum", [ R (low, count) ] -> also "I64.sumOfRange" [] [ I low; I count ]
   | "Array.product", [ a ] -> if look (List.hd types) = i64 then also "I64.productOf" [] [ a ] else also "Array.productOf" types [ a ]
-  | "Array.length", [ A a ] -> I (Int64.of_int (Array.length a))
-  | "Array.length", [ G g ] -> I (Int64.of_int g.count)
   | "Array.withRoom", _ -> A [||]
   | "Array.slice", [ a; I from; I until ] ->
       let store, count = view a in
@@ -885,8 +907,6 @@ and primitive program at id types arguments =
       A (Array.sub store (Int64.to_int from) (Int64.to_int (Int64.sub until from)))
   | "Array.push", [ a; item ] -> extended ~plain:!known.counted a [| item |]
   | "Array.append", [ a; more ] -> extended ~plain:!known.counted a (items more)
-  | "Array.at", [ A a; I i ] -> a.(Int64.to_int i)
-  | "Array.at", [ G g; I i ] when Int64.to_int i < g.count -> g.store.(Int64.to_int i)
   | "Array.repeat", [ I n; item ] -> A (Array.make (Int64.to_int (max 0L n)) item)
   | "I64.bitAnd", [ I a; I b ] -> I (Int64.logand a b)
   | "I64.shiftRight", [ I a; I b ] -> I (Int64.shift_right_logical a (Int64.to_int b))
@@ -911,8 +931,6 @@ and primitive program at id types arguments =
   | "Array.sum", [ A a ] ->
       let own name values = Option.get (own program (List.hd types) name values) in
       Array.fold_left (fun total item -> own "+" [ total; item ]) (own "0" []) a
-  | "String.byteLength", [ S s ] -> I (Int64.of_int (String.length s))
-  | "String.byteAt", [ S s; I i ] -> I (Int64.of_int (Char.code (part s i (Int64.succ i)).[0]))
   | "String.byteSlice", [ S s; I from; I until ] -> S (part s from until)
   | "String.runeAtByte", [ S s; I i ] ->
       I (Int64.of_int (Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s (Int64.to_int i)))))

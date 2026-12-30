@@ -48,9 +48,9 @@ src/clif.ml
 == a value has the number of the one before it
 src/clif.ml
 --   s.value <- s.value + 1;
---   "v" ^ string_of_int s.value
+--   value_name s.value
 ++   s.value <- s.value + 1;
-++   "v" ^ string_of_int (s.value - 1)
+++   value_name (s.value - 1)
 
 == a part that had less to do is room for the others
 test/cost.ml

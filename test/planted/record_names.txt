@@ -47,8 +47,8 @@ src/records.ml
 
 == a field that is no name stands without quotes
 src/scope.ml
--- not (List.mem name Lexer.reserved) then name else quoted name
-++ not (List.mem name Lexer.reserved) then name else name
+-- not (List.mem name Spelling.reserved) then name else quoted name
+++ not (List.mem name Spelling.reserved) then name else name
 
 == a function that needs such a value itself is named for an opaque type
 src/scope.ml

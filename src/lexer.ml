@@ -1,6 +1,7 @@
 (* Text to tokens. Each token knows whether it is the first of its line, since the layout has a meaning. *)
 
 open Syntax
+include Spelling
 
 type token =
   | INT of int64
@@ -17,9 +18,6 @@ type token =
 and part = PLetters of string | PCode of lexeme array
 and lexeme = { token : token; at : pos; first : bool; glued : bool (* no space in front *) }
 
-let reserved =
-  [ "if"; "then"; "else"; "match"; "for"; "in"; "is"; "with"; "and"; "or"; "not"; "true"; "false"; "assert" ]
-
 (* Longer ones first. The second is what the parser sees. *)
 let signs =
   [
@@ -34,13 +32,17 @@ let signs =
 (* Those that start with this byte. *)
 let signs_from = Array.init 256 (fun byte -> List.filter (fun (written, _) -> Char.code written.[0] = byte) signs)
 
-let is_digit c = c >= '0' && c <= '9'
-let is_lower c = (c >= 'a' && c <= 'z') || c = '_'
-let is_upper c = c >= 'A' && c <= 'Z'
-let is_name c = is_digit c || is_lower c || is_upper c
-
 type state = { file : string; text : string; mutable i : int; mutable line : int; mutable start : int (* of the line *);
   mutable known : int; mutable col : int (* the column of a place on this line, to count on from there *) }
+
+(* The last one stands first in `found`. Not Array.of_list: that fills the array with the first item, and if the array is long and the item new, OCaml first
+   collects all that is new. For a long file that cost more than reading it. *)
+let nothing = { token = END; at = { file = ""; line = 0; col = 0 }; first = false; glued = false }
+
+let backwards found =
+  let all = Array.make (List.length found) nothing in
+  List.iteri (fun i lexeme -> all.(Array.length all - 1 - i) <- lexeme) found;
+  all
 
 (* Characters, not bytes, in front of this place on its line. *)
 let position s i =
@@ -240,7 +242,7 @@ and tokens s ~inside =
             go true)
   in
   go false;
-  Array.of_list (List.rev !found)
+  backwards !found
 
 let read file text = tokens { file; text; i = 0; line = 1; start = 0; known = 0; col = 1 } ~inside:false
 

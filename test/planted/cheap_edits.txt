@@ -1,0 +1,152 @@
+== a table: a key that is there already gets a second place
+src/hashtbl.ml
+--   | Cell c -> c.value <- value
+--   | Empty -> add_with t key hash value
+++   | Cell _ | Empty -> add_with t key hash value
+
+== a table: two keys with one hash are one key
+src/hashtbl.ml
+-- (hash = its_hash && compare key other = 0)
+++ (hash = its_hash)
+
+== a table that grows turns the items of a cell around
+src/hashtbl.ml
+--         cells.(i) <- part 0 all;
+--         cells.(i + n) <- part n all))
+++         cells.(i) <- part n all;
+++         cells.(i + n) <- part 0 all))
+
+== a table: the first in its cell cannot be removed
+src/hashtbl.ml
+--           match before with Empty -> t.cells.(i) <- c.next | Cell
+++           match before with Empty -> () | Cell
+
+== a table: a copy shares its cells
+src/hashtbl.ml
+--   { t with cells = Array.map cells t.cells }
+++   ignore cells; { t with cells = Array.copy t.cells }
+
+== a table forgets the older ones of a key
+src/hashtbl.ml
+-- then c.value :: all c.next else
+++ then [ c.value ] else
+
+== the digest: what is behind the last 32 bytes does not count
+src/digest.ml
+--   if whole < n then (
+++   if whole < n && n < 32 then (
+
+== the digest: zeros at the end do not count
+src/digest.ml
+--   let length = Int64.of_int n in
+++   let length = Int64.of_int (n land lnot 31) in
+
+== the digest: one of the four lanes does not count
+src/digest.ml
+--     c := with_word !c (word text (!i + 16));
+++     c := with_word !c (word text (!i + 8));
+
+== the text for Cranelift: a text of eight letters loses one
+src/out.ml
+--   if n < 8 then set_word
+++   if n < 10 then set_word
+
+== the text for Cranelift does not grow in time
+src/out.ml
+--   while t.length + n + 8 > !size do
+++   while t.length + (0 * n) + 8 > !size do
+
+== a function is asked for by the name of another
+src/clif.ml
+--   known s.used name @@ fun () ->
+++   known s.used (String.sub name 0 1) @@ fun () ->
+
+== names made once are not told apart
+src/clif.ml
+--     if n < 0 || n >= Array.length known then prefix ^ string_of_int n
+++     let n = min n (Array.length known - 1) in if n < 0 then prefix ^ string_of_int n
+
+== the memory: a caller is not looked at again
+src/memory.ml
+-- Hashtbl.replace again g (); take g i
+++ take g i
+
+== the memory: only one of the codes of a variable is found
+src/memory.ml
+--   if c < 0 then S.empty else S.add c (codes_of v (S.remove c set))
+++   if c < 0 then S.empty else if c >= 0 then S.singleton c else codes_of v set
+
+== the evaluator takes the wrong one of three arguments
+src/eval.ml
+-- [ a; b; c ] -> c :: b :: a :: locals
+++ [ a; b; c ] -> c :: a :: b :: locals
+
+== the evaluator does not know how long a growing array is
+src/eval.ml
+-- | [ G g ] -> Some (I (Int64.of_int g.count))
+++ | [ G g ] -> Some (I (Int64.of_int (Array.length g.store)))
+
+== the lexer turns the tokens around by one
+src/lexer.ml
+-- all.(Array.length all - 1 - i) <- lexeme
+++ all.(max 0 (Array.length all - 2 - i)) <- lexeme
+
+== an edit of the counting does not count for a lowered program
+test/results.ml
+-- let counted_files = files_of [ "memory"; "clif" ]
+++ let counted_files = files_of [ "clif" ]
+
+== the lowered program does not count for its key
+test/results.ml
+-- digest (setup :: Marshal.to_string (lowered : Lower.lowered) [] :: inputs)
+++ digest (setup :: Marshal.to_string (lowered : Lower.lowered).last [] :: inputs)
+
+== the inputs do not count for a lowered program
+test/results.ml
+-- digest (setup :: Marshal.to_string (lowered : Lower.lowered) [] :: inputs)
+++ ignore inputs; digest [ setup; Marshal.to_string (lowered : Lower.lowered) [] ]
+
+== what is behind the counting does not count for a lowered program
+test/results.ml
+-- let counted_setup ~read ~setup modules = digest [ setup;
+++ let counted_setup ~read ~setup modules = ignore setup; digest [
+
+== the machine code: json.ml does not count
+test/results.ml
+-- let maker_files = files_of [ "lower"; "clif"; "json" ]
+++ let maker_files = files_of [ "lower"; "clif" ]
+
+== how a program is made does not count for its key
+test/suite.ml
+-- ~program:digest ~inputs:(made :: inputs)
+++ ~program:digest ~inputs:(ignore made; inputs)
+
+== a program that failed counts again after it passed once
+test/results.ml
+-- let keys_to_keep key others = if has_failed key then
+++ let keys_to_keep key others = if has_failed key && others = [] then
+
+== a large heap is not collected either
+src/ramp_stubs.c
+--     own->gc_policy &= ~(uintnat)CAML_GC_RAMP_UP;
+++     own->gc_policy |= (uintnat)CAML_GC_RAMP_UP;
+
+== a right program with a large type is said to call itself for ever
+src/lower.ml
+--     else if not (calls_itself_with_more s id ||
+++     else if not (calls_itself_with_more s id || types <> [] ||
+
+== a type that gets a hundred times as large each time takes all memory
+src/types.ml
+--   || List.exists (fun ty -> left !most_parts ty <= 0) types
+++ 
+
+== what gets back as it was counts as larger
+src/lower.ml
+--   let is_larger ty = match Types.look ty with Types.Var _ -> false | ty -> has_var ty in
+++   let is_larger ty = has_var ty in
+
+== a type may have a million parts before it is too large
+src/types.ml
+-- let most_parts = ref 100_000
+++ let most_parts = ref 1_000_000
