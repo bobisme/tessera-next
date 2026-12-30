@@ -465,3 +465,4 @@
 1798608353195257	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-ldz5	{"state":"done"}	blake3:rP9Bglr5R2KohRkbH-j_7S7ydBievG5eyHa4MSiYL_g
 1798608353197156	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-fpx9	{"state":"done"}	blake3:aw8QsN8XmfpJPS0BSHfAIuawVWEw_cKLI7ySWN5_HKU
 1798608353197808	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-36s1	{"state":"done"}	blake3:lQXNaS8KWMbLUjPBxzCwLVbhevFgpJl34__L3h-G628
+1798609422621964	tessera-6rf	itc:AQ		item.create	bn-3mty	{"description":"From attack88, in both checkers. Also in Tessera only: a path that is no UTF-8 stops with 101; main.tes/a.tes says No such file or directory instead of Not a directory; files that are no UTF-8 or over 8 MiB end with code 3.","kind":"bug","title":"The mark below a mistake counts characters, not width: combining letters, joined emoji, wide letters, tabs"}	blake3:C0Ky8iHtrmRxeT49EYz99x8M-ZMC-HKQkvdrD3JOoIc
