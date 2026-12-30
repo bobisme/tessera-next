@@ -108,7 +108,7 @@ let compare_library ?(whole = None) ~kept got =
 (* What Tessera does not know yet, by name: a definition that it says this of is not compared, so a new one must not go by unseen. Take out what is built. *)
 let waiting_in_library : string list = []
 
-let waiting_forms = [ "lengths and limits in types" ]
+let waiting_forms = [ "lengths and limits in types"; "±" ]
 
 let missing_in library =
   let last title = List.hd (List.rev (String.split_on_char ' ' title)) in

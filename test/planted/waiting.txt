@@ -1,7 +1,7 @@
 == the checker in Tessera does not know one form more, and nobody has listed it
 test/checked_same.ml
--- let waiting_forms = [ "lengths and limits in types" ]
-++ let waiting_forms = [ "limits in types" ]
+-- let waiting_forms = [ "lengths and limits in types"
+++ let waiting_forms = [ "limits in types"
 
 == a function of the library that the checker in Tessera knows by now still stands in the list
 test/checked_same.ml

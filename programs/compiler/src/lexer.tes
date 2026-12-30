@@ -44,12 +44,13 @@ known(first: Rune, second: Rune, third: Rune) → Option (String, I64) ← match
   ('<', '-', _) → Some(("←", 2))
   ('-', '>', _) → Some(("→", 2))
   ('=', '>', _) → Some(("⇒", 2))
+  ('+', '-', _) → Some(("±", 2))
   ('*', _, _) → Some(("×", 1))
   ('/', _, _) → Some(("÷", 1))
   _ if first ∈ alone → Some((f"{first}", 1))
   _ → None
 
-alone ← toRunes("()[]{},:.+-=<>|?←→⇒↦⟨⟩≠≤≥×÷∧∨¬²@∈∉")
+alone ← toRunes("()[]{},:.+-±=<>|?←→⇒↦⟨⟩≠≤≥×÷∧∨¬²@∈∉")
 
 # ---------------------------------------------------------------- places
 
@@ -157,9 +158,8 @@ sign(line: Line, start: I64) → Result (String, I64) Mistake ←
   rune ← peek(line, start)
   next ← peek(line, start + 1)
   match known(rune, next, peek(line, start + 2))
-    Some(("+", _)) if next = '-' → Err(mistake(line, start, "+- is not built yet; for a number below zero write + (-n)"))
     Some((sign, size)) → Ok((sign, start + size))
-    None if rune ∈ ['±', '∑'] → Err(mistake(line, start, f"{rune} is not built yet"))
+    None if rune = '∑' → Err(mistake(line, start, f"{rune} is not built yet"))
     None if rune = '&' → Err(mistake(line, start, "unexpected &, write ∧ or and"))
     None → Err(mistake(line, start, f"unexpected {rune}"))
 

@@ -15,7 +15,6 @@
 | what a field or a case says of its value, where a parameter, a binding or a lambda takes it apart: `number(Cents(n): Cents) → I64[0..]` | a function of the file with a `match`, and call it: `number(c: Cents) → I64[0..] ← match c` |
 | limits of the items of the second array of `zipWith(labels, counts, (label, count) ↦ bar(count))`, in a lambda or a function handed on by its name | `map(zip(labels, counts), ((_, count)) ↦ bar(count))` |
 | two lengths: `Array F64 [m, n]`, `Array F64 [rows, columns]`, `[_, _]`, `type Image a [h, w]`; and that rows are equally long, behind `transpose`, `@`, `toGrid`, `reshape` and `size(a) = size(b)` | `Array (Array F64)`, and compare: `length(a[0]) = length(b[0])`, `all(grid, row ↦ length(row) = n)` |
-| `±` | `abs(mean - 2.5) < 0.01` |
 | `assert m > n` in the middle of a function, `assert(isSorted)` in a pipeline; as a line of a test the first one works | `guard m > n else impossible("why this cannot be")` |
 | `requires` below a type, `Score.make`, `Date.make` | a function `score(points: I64, most: I64) → Result Score String`, and `requires 0 ≤ s.points ≤ s.most` where one is taken; `Date.parse` |
 | `shrinks`, `loopDecreasing` | leave it out; a function that calls itself, or `loopFuel` |
@@ -270,6 +269,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
   `io.print("reading")` without the `?`.
 - An `F64` is seldom exact, `0.1 + 0.2` is not `0.3`. So compare it with a tolerance: `assert mean = 2.5 ± 0.01`, also item by item for
   arrays. Arrays of different lengths are not equal. `±` stands only behind `=` and `≠`; `+-` is the plain spelling.
+  An F64 is rounded, so take a tolerance larger than the difference that you expect: `1.1 = 1.0 ± 0.1` does not hold, as `1.1 - 1.0` is a little more than `0.1`.
+  An `I64` is exact and has none, `48 ≤ n ≤ 52`; and in a row with `⇒` there is none either.
 - `÷` of whole numbers gives an `F64`: `7 ÷ 2 ⇒ 3.5`; of two `F32` an `F32`. Whole division is `7 // 2 ⇒ 3`; it rounds
   down, `-7 // 2 ⇒ -4`, and goes with `modulo`. `quotient` cuts toward zero and goes with `remainder`. An `F64` holds about 16 digits,
   so for exact results with larger numbers use `//`, not `÷`.

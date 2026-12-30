@@ -1,0 +1,61 @@
+# a = b ± tolerance, for F64 and arrays of them.
+
+type Point ← ⟨x: F64, y: F64⟩
+
+mean(xs: Array F64) → F64 ← sum(xs) ÷ F64.from(length(xs))
+isNear(a: F64, b: F64, most: F64) → Bool
+  requires 0.0 ≤ most
+  ← a = b ± most
+isFar(a: F64, b: F64) → Bool ← a ≠ b +- 0.5
+kind(x: F64) → String ← if x = 1 ± 0.1 ∧ x ≠ 1.0 then "nearly one" else "another"
+# The tolerance reaches as far as a sum.
+within(a: Point, b: Point) → Bool ← a.x = b.x ± 0.25 + 0.25 ∧ a.y = b.y ± 0.5 × 2.0
+
+test isFar
+  1.0, 1.25 ⇒ false
+  "the = in here has a tolerance, and the row has none": 1.0, 1.75 ⇒ 1.0 = 1.0 ± 0.1
+  1.0, 1.75 ⇒ 1.0 ≠ 2.0 ± 0.1
+test "numbers"
+  assert 0.1 + 0.2 ≠ 0.3
+  assert 0.1 + 0.2 = 0.3 ± 0.000001
+  assert mean([1.0, 2.0]) = 1.5 ± 0
+  assert mean([1.0, 2.0]) = 0.5 + 0.5 ± 0.5
+  assert mean([1.0, 2.0]) ≠ 0.5 + 0.5 ± 0.4999
+  assert 2.5 ≠ 2.0 ± 0.25
+test "both ends count"
+  assert 2.5 = 2.0 ± 0.5 ∧ 1.5 = 2.0 ± 0.5
+  assert 2.5000001 ≠ 2.0 ± 0.5 ∧ 1.4999999 ≠ 2.0 ± 0.5
+test "conditions"
+  assert isNear(1.0, 2.0, 1.0) ∧ ¬isNear(1.0, 2.0, 0.5) ∧ isFar(1.0, 2.0) ∧ ¬isFar(1.0, 1.25)
+  assert kind(1.05) = "nearly one" ∧ kind(1.0) = "another" ∧ kind(2.0) = "another"
+  assert within(⟨x: 1.0, y: 2.0⟩, ⟨x: 1.5, y: 3.0⟩) ∧ ¬within(⟨x: 1.0, y: 2.0⟩, ⟨x: 1.5, y: 3.1⟩)
+  assert filter([0.9, 1.5, 1.01], x ↦ x = 1.0 ± 0.1) = [0.9, 1.01]
+test "arrays"
+  assert [1.0, 2.0] = [1.1, 1.9] ± 0.11
+  assert [1.0, 2.0] ≠ [1.1, 1.5] ± 0.11
+  assert [[1.0], [], [3.0, 4.0]] = [[1.05], [], [3.0, 4.05]] ± 0.1
+  assert [[[1.0]], []] = [[[1.05]], []] ± 0.1 ∧ [[[1.0]], []] ≠ [[[1.2]], []] ± 0.1
+  assert map([1.0, 2.0], x ↦ x ÷ 3.0) = [0.33333, 0.66667] ± 0.0001
+test "other lengths are not equal"
+  assert [1.0] ≠ [1.0, 2.0] ± 100
+  assert [1.0, 2.0] ≠ [1.0] ± 100
+  assert [[1.0]] ≠ [[1.0, 2.0]] ± 100
+  none: Array F64 ← []
+  assert none = [] ± 0.1 ∧ none ≠ [0.0] ± 1 ∧ [] = [] ± 1
+# The difference of these is no F64.
+test "very large numbers"
+  assert 1.7e308 ≠ -1.7e308 ± 1.7e308 ∧ -1.7e308 ≠ 1.7e308 ± 1.0
+  assert 9.0e307 = -8.0e307 ± 1.7e308 ∧ 9.0e307 ≠ -8.0e307 ± 1.69e308
+  assert 1.7e308 = 1.6e308 ± 1.1e307 ∧ 1.7e308 ≠ 1.6e308 ± 9.0e306
+test "a tolerance that was worked out"
+  most ← mean([0.1, 0.3])
+  assert 1.0 = 1.15 ± most
+  assert 1.0 ≠ 1.25 ± most
+  assert 1000.5 = 1000.0 ± 1000.0 × 0.001 ∧ 1000.5 ≠ 1000.0 ± abs(-1000.0) × 0.0001
+
+property "it is the same both ways"
+  for a: F64, b: F64, most: F64
+    assert most < 0.0 ∨ isNear(a, b, most) = isNear(b, a, most)
+property "with 0 it is ="
+  for a: F64, b: F64
+    assert (a = b ± 0) = (a = b) ∧ a = a ± 0

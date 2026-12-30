@@ -1054,6 +1054,15 @@ let rec statements scope : statement list -> value list -> unit =
             let right = right None locals in
             if not (equal program a.ty left right) then failed (Printf.sprintf ": %s = %s" (show pos a.ty left) (show pos b.ty right));
             rest locals
+      | _ when tolerated test <> None ->
+          let a, b, tolerance = Option.get (tolerated test) in
+          let run = code scope test and all = List.map (fun (e : expr) -> (code scope e, e.ty)) [ a; b; tolerance ] in
+          fun locals ->
+            (if int (run None locals) = 0L then
+               match List.map (fun (value, ty) -> show pos ty (value None locals)) all with
+               | [ a; b; tolerance ] -> failed (Printf.sprintf ": %s = %s ± %s" a b tolerance)
+               | _ -> ());
+            rest locals
       | _ ->
           let test = code scope test in
           fun locals ->

@@ -115,8 +115,8 @@ src/operators.ml
 
 == xs < 2 only says which type it expected
 src/operators.ml
---  (if right then second else first) ty in
-++  (if right then first else second) ty in
+-- first rest (if right then second else first) ty in
+++ first rest (if right then first else second) ty in
 
 == the right side is looked at without the left one
 src/operators.ml

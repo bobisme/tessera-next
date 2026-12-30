@@ -66,3 +66,14 @@ test double
 
 test nothing
   ⇒ 5
+
+test "a tolerance"
+  xs ← [1.0, 2.5]
+  assert xs = [1.0, 2.0] ± 0.25
+test "a tolerance below zero"
+  xs ← [1.0, 2.5]
+  below ← xs[0] - xs[1]
+  assert xs[1] = 2.5 ± below
+test "a tolerance for one number"
+  xs ← [1.0, 2.5]
+  assert xs[0] = xs[1] ± 0.25

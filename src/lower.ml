@@ -1644,6 +1644,11 @@ let all_tests program =
                   let report = fail [ C.Message (failed ^ ": "); show s ty_a x; C.Str " = "; show s ty_b y ] in
                   C.If (equal s ty_a x y, statements env rest, report)
               | _ -> assert false)
+        (* If it fails, the three are worked out once more: a test has no effects. *)
+        | _ when tolerated test <> None ->
+            let a, b, tolerance = Option.get (tolerated test) in
+            let said (e : expr) = show s (concrete [] e.ty) (lower env e) in
+            C.If (lower env test, statements env rest, fail [ C.Message (failed ^ ": "); said a; C.Str " = "; said b; C.Str " ± "; said tolerance ])
         | _ -> C.If (lower env test, statements env rest, fail [ C.Message failed ]))
   in
   let one i given =

@@ -69,10 +69,12 @@ and plain_expr env want (e : expr) : T.expr =
   | Arithmetic (_, a, b) | Range (a, b, _) | In (a, b) | And (a, b) | Or (a, b) -> List.iter need_whole [ a; b ]
   | Not a | Negative a -> need_whole a
   | Compare (a, rest) -> List.iter need_whole (a :: List.map snd rest)
+  | Near (a, b, tolerance) -> List.iter need_whole [ a; b; tolerance ]
   | _ -> ());
   let within =
     match e.e with
     | Compare (a, rest) -> a :: List.map snd rest
+    | Near (a, b, tolerance) -> [ a; b; tolerance ]
     | In (a, b) | And (a, b) | Or (a, b) -> [ a; b ]
     | Tuple parts -> parts
     | Array items -> List.map (function One a | Spread a -> a) items
@@ -241,6 +243,7 @@ and plain_expr env want (e : expr) : T.expr =
   | Square value -> square env want e value
   | Product (a, b) -> product env want e a b
   | Compare (first, rest) -> compare_chain env want e first rest
+  | Near (a, b, tolerance) -> near env want e a b tolerance
   | In (item, all) -> contains env want e item all
   | And _ | Is _ -> is bool (fst (asked env e)).T.e
   | Or (a, b) ->

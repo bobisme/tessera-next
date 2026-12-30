@@ -94,6 +94,7 @@ let rec of_expr (e : expr) =
     | Not a -> all "not" [ a ]
     | Negative a -> all "negative" [ a ]
     | Square a -> all "square" [ a ]
+    | Near (a, b, tolerance) -> all "near" [ a; b; tolerance ]
     | Product (a, b) -> all "product" [ a; b ]
     | Try a -> all "try" [ a ]
     | Primitive -> all "primitive" []

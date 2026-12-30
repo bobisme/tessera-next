@@ -1,0 +1,99 @@
+== the ends do not count
+lib/prelude.tes
+--  then abs(a - b) ≤ tolerance
+++  then abs(a - b) < tolerance
+
+== numbers that are very far apart
+lib/prelude.tes
+--   if -1e300 < a < 1e300 ∧ -1e300 < b < 1e300 then abs(a - b) ≤ tolerance
+++   if -1e300 < a ∧ b < 1.79e308 then abs(a - b) ≤ tolerance
+
+== halves with a whole tolerance
+lib/prelude.tes
+--   else abs(a ÷ 2.0 - b ÷ 2.0) ≤ tolerance ÷ 2.0
+++   else abs(a ÷ 2.0 - b ÷ 2.0) ≤ tolerance
+
+== only as many items as the first one has
+lib/prelude.tes
+--   length(a) = length(b) ∧ Array.areWithin(a, b, tolerance, item, 0)
+++   length(a) ≤ length(b) ∧ Array.areWithin(a, b, tolerance, item, 0)
+
+== only the first item is looked at
+lib/prelude.tes
+--   i = length(a) ∨ (item(a[i], b[i], tolerance) ∧ Array.areWithin(a, b, tolerance, item, i + 1))
+++   i = length(a) ∨ item(a[i], b[i], tolerance)
+
+== a tolerance behind ≠ says =
+src/parser.ml
+--       if op = Eq then near else make at (Not near)
+++       if op = Eq || true then near else make at (Not near)
+
+== a tolerance ends in front of a plus
+src/parser.ml
+--       let near = make at (Near (left, right, sum p)) in
+++       let near = make at (Near (left, right, factor p)) in
+
+== nobody looks whether a tolerance is below zero
+src/operators.ml
+--   let given = if is_checked then given else
+++   let given = if is_checked || given.ty = f64 then given else
+
+== a tolerance written out may be below zero
+src/operators.ml
+--     | Int n -> if n < 0L then below_zero () else true
+++     | Int n -> if n < -9L then below_zero () else true
+
+== a failing assert does not say the tolerance
+src/lower.ml
+--         | _ when tolerated test <> None ->
+++         | _ when tolerated test <> None && rest <> [] ->
+
+== only large numbers above zero are taken by halves
+lib/prelude.tes
+--   if -1e300 < a < 1e300 ∧ -1e300 < b < 1e300 then abs(a - b) ≤ tolerance
+++   if a < 1e300 ∧ -1e300 < b then abs(a - b) ≤ tolerance
+
+== a tolerance with a name is not checked
+src/operators.ml
+--     | Negative { e = Float x; _ } when x > 0.0 -> below_zero ()
+++     | Negative { e = Float x; _ } when x > 0.0 -> below_zero () | Name _ -> true
+
+== a failing assert about one F64 says nothing
+src/typed.ml
+-- (("F64.isWithin" | "Array.isWithin"), _)
+++ (("Array.isWithin"), _)
+
+== the two sides change places
+src/operators.ml
+--   | _ -> make bool (T.Call (tested, [ a; b; given ]))
+++   | _ -> make bool (T.Call (tested, [ b; a; given ]))
+
+== empty arrays of nobody knows what
+src/operators.ml
+--     | Unknown _ -> expect e.pos f64 ty; test ty
+++     | Unknown _ -> error e.pos "± compares an F64"
+
+== a row with a = in its result
+src/parser.ml
+--       if List.for_all (fun compares -> fst (last_in_row p compares) = None) [ "="; "≠" ] then no_tolerance (Some sign, stop);
+++       if fst (last_in_row p "=") = None then no_tolerance (Some sign, stop);
+
+== not below zero is taken for above zero
+src/proven.ml
+-- unless [ below a; below b ] (raw t "f≤" [ real t 0.0; term ]) ]
+++ unless [ below a; below b ] (raw t "f<" [ real t 0.0; term ]) ]
+
+== a square is taken for above zero
+src/proven.ml
+--   | Op ("any ×", [ a; b ]) when a.id = b.id -> all [ raw t "f≤" [ real t 0.0; term ] ]
+++   | Op ("any ×", [ a; b ]) when a.id = b.id -> all [ raw t "f<" [ real t 0.0; term ] ]
+
+== a lone field behind ±
+src/expressions.ml
+--   | Near (a, b, tolerance) -> List.iter need_whole [ a; b; tolerance ]
+++   | Near (a, b, _) -> List.iter need_whole [ a; b ]
+
+== the sign of a sum is not known
+src/proven.ml
+-- unless [ below a; below b ] (raw t "f≤" [ real t 0.0; term ]) ]
+++ unless [ below a; raw t "f<" [ b; b ] ] (raw t "f≤" [ real t 0.0; term ]) ]

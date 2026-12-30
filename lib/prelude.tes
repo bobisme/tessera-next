@@ -2277,6 +2277,22 @@ Array.equalFrom(a: Array a, b: Array a, equal: (a, a) → Bool, i: I64) → Bool
 
 Array.hashWith(xs: Array a, start: I64, mix: (I64, a) → I64) → I64 ← fold(xs, start, mix)
 
+# a = b ± tolerance, and both ends count. The difference of two very large numbers can be too large for an F64, but not that of their halves.
+F64.isWithin(a: F64, b: F64, tolerance: F64) → Bool ←
+  if -1e300 < a < 1e300 ∧ -1e300 < b < 1e300 then abs(a - b) ≤ tolerance
+  else abs(a ÷ 2.0 - b ÷ 2.0) ≤ tolerance ÷ 2.0
+
+Array.isWithin(a: Array a, b: Array a, tolerance: F64, item: (a, a, F64) → Bool) → Bool ←
+  length(a) = length(b) ∧ Array.areWithin(a, b, tolerance, item, 0)
+
+Array.areWithin(a: Array a, b: Array a, tolerance: F64, item: (a, a, F64) → Bool, i: I64) → Bool ←
+  i = length(a) ∨ (item(a[i], b[i], tolerance) ∧ Array.areWithin(a, b, tolerance, item, i + 1))
+
+# One that was worked out.
+F64.tolerance(tolerance: F64) → F64
+  requires 0.0 ≤ tolerance
+  ← tolerance
+
 ## Any number for a limit of 0, otherwise from 0 to below the limit.
 randomBelow(limit: I64) → I64 ← ?
 

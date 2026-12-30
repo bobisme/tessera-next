@@ -221,6 +221,10 @@ type statement =
   | Assert of expr * Syntax.pos
   | Bind of pattern * expr
 
+(* a = b ± tolerance, as Operators.near makes it: these three. *)
+let tolerated e =
+  match e.e with Call ({ e = Global (("F64.isWithin" | "Array.isWithin"), _); _ }, a :: b :: tolerance :: _) -> Some (a, b, tolerance) | _ -> None
+
 type test =
   | Row of { name : string; actual : expr; expected : expr }
   | Block of { name : string; body : statement list }

@@ -1,0 +1,103 @@
+== a tolerance on the left
+f(x: F64) → Bool ← x ± 0.1 = 2.5
+-- 1:22: ± stands only on the right side of = or ≠, as in mean = 2.5 ± 0.01
+
+== a tolerance behind <
+f(x: F64) → Bool ← x < 2.0 ± 0.1
+-- 1:28: ± stands only behind = and ≠; with < and ≤ add the tolerance: a < b + 0.01
+
+== a tolerance in a chain
+f(x: F64) → Bool ← 1.0 ≤ x = 2.0 ± 0.1
+-- 1:34: ± stands in a comparison of two values; put the other one behind ∧
+
+== a chain behind a tolerance
+g(x: F64) → Bool ← x = 2.0 ± 0.1 = true
+-- 1:34: behind a tolerance the comparison ends; put another one behind ∧
+
+== a value with a tolerance
+x ← 2.5 ± 0.1
+-- 1:9: ± stands only on the right side of = or ≠, as in mean = 2.5 ± 0.01
+
+== a number below zero behind a +
+f(n: I64) → I64 ← n +-1
+-- 1:21: ± stands only on the right side of = or ≠, as in mean = 2.5 ± 0.01; for a number below zero write + (-n)
+
+== only an F64 and arrays of them have a tolerance
+type P ← ⟨x: F64⟩
+f(x: P) → Bool ← x = ⟨x: 1.0⟩ ± 0.1
+g(n: I64) → Bool ← n = 3 ± 1
+h(n: Option F64) → Bool ← n = Some(1.0) ± 1
+i(n: Array I64) → Bool ← n = [1] ± 1
+j(n: String) → Bool ← n = "a" ± 1
+k(n: a) → Bool where Num a ← n = n ± 1
+-- 2:20: ± compares an F64 or arrays of them, not P; compare the numbers in it one by one
+-- 3:22: ± compares F64; an I64 is exact, so write = alone, or a range such as 48 ≤ n ≤ 52
+-- 4:29: ± compares an F64 or arrays of them, not Option F64; compare the numbers in it one by one
+-- 5:28: ± compares F64; an I64 is exact, so write = alone, or a range such as 48 ≤ n ≤ 52
+-- 6:25: ± compares an F64 or arrays of them, not String; compare the numbers in it one by one
+-- 7:32: ± compares an F64 or arrays of them, not a; compare the numbers in it one by one
+
+== what a tolerance can be
+f(x: F64) → Bool ← x = 1.0 ± -0.1
+g(x: F64) → Bool ← x = 1.0 ± -1
+h(x: F64, n: I64) → Bool ← x = 1.0 ± n
+i(xs: Array F64) → Bool ← xs = 1.0 ± 0.1
+j(xs: Array F64, x: F64) → Bool ← xs = x ± 0.1
+-- 1:30: a tolerance cannot be below zero
+-- 2:30: a tolerance cannot be below zero
+-- 3:38: expected F64, got I64; write F64.from(...)
+-- 4:30: = does not work item by item; for each item write map(xs, x ↦ x = …)
+-- 5:40: expected Array F64, got F64
+
+== a tolerance in a row
+test half
+  "a name": 3.0 ⇒ 1.5
+  3.0 ⇒ 1.5 ± 0.1
+half(x: F64) → F64 ← x ÷ 2.0
+-- 3:13: a row compares exactly; for a tolerance write a test with a text as its name, and in it: assert half(3.0) = 1.5 ± 0.1
+
+== a tolerance in a pattern
+f(x: Option F64) → Bool ← x is Some(2.5 ± 0.1)
+-- 1:37: an F64 cannot be a pattern; write n if n = 2.5
+
+== a tolerance that is surely below zero
+f(x: F64) → Bool ← x = 1.0 ± (0.0 - 1.0)
+-- 1:35: tolerance requires 0.0 ≤ tolerance
+
+== a tolerance behind >
+f(x: F64) → Bool ← x > 1.0 ± 0.1
+-- 1:28: ± stands only behind = and ≠; with > and ≥ take the tolerance away: a > b - 0.01
+
+== a tolerance below zero in brackets
+f(x: F64) → Bool ← x = 1.0 ± -(1)
+g(x: F64) → Bool ← x = 1.0 ± -(0.1)
+h(xs: Array F64) → Bool ← xs = [1.0] ± -(1)
+-- 1:30: a tolerance cannot be below zero
+-- 2:30: a tolerance cannot be below zero
+-- 3:40: a tolerance cannot be below zero
+
+== a tolerance in a row that calls the function
+test half
+  half(3.0) ⇒ 1.5 ± 0.1
+half(x: F64) → F64 ← x ÷ 2.0
+-- 2:19: a row compares exactly; for a tolerance write a test with a text as its name, and in it: assert half(3.0) = 1.5 ± 0.1
+
+== a tolerance in a row with =
+test half
+  half(3.0) = 1.5 ± 0.1
+half(x: F64) → F64 ← x ÷ 2.0
+-- 2:19: a row compares exactly; for a tolerance write a test with a text as its name, and in it: assert half(3.0) = 1.5 ± 0.1
+
+== a number below zero in a row
+test twice
+  2 ⇒ 5 +-1
+twice(n: I64) → I64 ← n × 2
+-- 2:9: a row compares exactly; for a tolerance write a test with a text as its name, and in it: assert twice(2) = 5 ±1. For a number below zero write + (-n)
+
+== a lone field in a comparison with a tolerance
+f(x: F64) → Bool ← x = .price ± 0.1
+g(x: F64) → Bool ← .price = x ± 0.1
+h(x: F64) → Bool ← x = 1.0 ± .price
+-- 1:24: .price alone is a function; put the whole into one function, as in x ↦ x.price …
+-- 2:20: .price alone is a function; put the whole into one function, as in x ↦ x.price …
+-- 3:30: .price alone is a function; put the whole into one function, as in x ↦ x.price …

@@ -408,6 +408,43 @@ let compare_chain env want e first rest =
       make (T.Let ({ T.p = T.PName own; pty = middle.ty }, middle, test))
   | _ -> error e.pos "compare two or three values, such as 1 ≤ n ≤ 9"
 
+(* a = b ± tolerance, for F64 and for arrays of them. The library compares: F64.isWithin(a, b, tolerance), and for an array item by item. *)
+let near env want e first second tolerance =
+  expect e.pos want bool;
+  let need_line ~right ty = need_no_array e first [ (Eq, second) ] (if right then second else first) ty in
+  let a, b = match operands ~need_line env f64 first second with `Same (a, b) -> (a, b) | `Own _ | `Items _ -> assert false in
+  let below_zero () = error tolerance.pos "a tolerance cannot be below zero" in
+  (* Whatever is not written out here is checked when the program runs, so a form that is forgotten here stops and does not pass. *)
+  let is_checked = match tolerance.e with
+    | Int n -> if n < 0L then below_zero () else true
+    | Float x -> if x < 0.0 then below_zero () else true
+    | Negative { e = Int n; _ } when n > 0L -> below_zero ()
+    | Negative { e = Float x; _ } when x > 0.0 -> below_zero ()
+    | _ -> false
+  in
+  let given = expr env f64 tolerance in
+  let make ty d = { T.e = d; ty; pos = e.pos } in
+  let library id types params = make (Fun (params, bool)) (T.Global (id, types)) in
+  let rec test ty =
+    match look ty with
+    | Con ("F64", _) -> library "F64.isWithin" [] [ f64; f64; f64 ]
+    | Con ("Array", [ item ]) ->
+        let of_item = test item in
+        let params = [ ty; ty; f64; of_item.ty ] in
+        let locals = List.map (fun ty -> (made "near", ty)) [ ty; ty; f64 ] in
+        let arguments = List.map (fun (own, ty) -> make ty (T.Local own)) locals @ [ of_item ] in
+        let body = make bool (T.Call (library "Array.isWithin" [ item ] params, arguments)) in
+        make (Fun ([ ty; ty; f64 ], bool)) (T.Lambda (List.map (fun (own, ty) -> ({ T.p = T.PName own; pty = ty }, ty)) locals, body))
+    | Con ("I64", _) -> error e.pos "± compares F64; an I64 is exact, so write = alone, or a range such as 48 ≤ n ≤ 52"
+    | Unknown _ -> expect e.pos f64 ty; test ty
+    | _ -> error e.pos "± compares an F64 or arrays of them, not %s; compare the numbers in it one by one" (show ty)
+  in
+  let tested = test a.ty in
+  let given = if is_checked then given else { T.e = T.Call ({ (library "F64.tolerance" [] [ f64 ]) with ty = Fun ([ f64 ], f64) }, [ given ]); ty = f64; pos = tolerance.pos } in
+  match tested.e with
+  | T.Lambda (_, ({ e = T.Call (f, arguments); _ } as body)) -> { body with e = T.Call (f, [ a; b; given; List.nth arguments 3 ]) }
+  | _ -> make bool (T.Call (tested, [ a; b; given ]))
+
 (* item ∈ all *)
 let contains env want (e : expr) item all =
   let all = expr env (fresh ()) all in

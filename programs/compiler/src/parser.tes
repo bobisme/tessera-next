@@ -420,6 +420,7 @@ comparison(p: Parser) → Read Expr ←
     Word("is") → asked(advance(p), at, left)
     _ →
       (found, p) ← chain(p, [])?
+      guard ¬atSign(p, "±") else wrong(place(p), "not built here yet: ±")
       if isEmpty(found) then Ok((left, p)) else Ok((⟨shape: ExprShape.Compare(left, found), at⟩, p))
 
 ## 1 ≤ n ≤ 9

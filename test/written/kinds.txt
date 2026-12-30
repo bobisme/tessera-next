@@ -1,5 +1,5 @@
 # What each program waits for, see test/written.py. A kind that is built goes behind `built:`, not out of the lists.
-built: property, binding
+built: property, binding, tolerance
 
 H01-a: binding, property, library
 H01-b: 

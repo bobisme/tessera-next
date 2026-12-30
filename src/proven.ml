@@ -1222,6 +1222,9 @@ and always t term =
   | Op ("max", [ a; b ]) -> all [ le a term; le b term ] @ [ unless [ lt a b ] (le term a); unless [ lt b a ] (le term b) ]
   | Op ("float", [ a ]) -> [ unless [ lt a zero ] (raw t "f≤" [ real t 0.0; term ]); unless [ lt a (number t 1) ] (raw t "f<" [ real t 0.0; term ]) ]
   | Op ("call F64.abs", [ a ]) -> all [ raw t "f≤" [ real t 0.0; term ]; raw t "f≤" [ a; term ] ]
+  | Op ("any ×", [ a; b ]) when a.id = b.id -> all [ raw t "f≤" [ real t 0.0; term ] ]
+  (* Of two F64 that are not below zero; of a type with a × of its own nobody asks this with f≤. What gets too large stops, and a division by zero too. *)
+  | Op (("any +" | "any ×" | "any ÷"), [ a; b ]) -> let below x = raw t "f<" [ x; real t 0.0 ] in [ unless [ below a; below b ] (raw t "f≤" [ real t 0.0; term ]) ]
   | Op ("call Array.count", [ xs; _ ]) -> all [ le zero term; le term (length t xs) ]
   | _ -> []
 

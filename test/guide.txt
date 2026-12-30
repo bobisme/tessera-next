@@ -423,12 +423,6 @@ shown(sales: Stream Sale IOError) → Result (Array String) IOError
 …
 -- 3:69: expected , or ), found "{name: String} = {value: F64}{unit: String}"
 
-== not built, `±`: a tolerance
-test "a tolerance"
-  mean ← 5.0 ÷ 2.0
-  assert mean = 2.5 ± 0.01
--- 3:21: ± is not built yet
-
 == `[a, b]`, `[0].age: expected I64[0..=150], found 200`
 type Person ← ⟨name: String, age: I64[0..=150]⟩
 

@@ -121,6 +121,7 @@ and expr_desc =
   | Arithmetic of arithmetic * expr * expr
   | Range of expr * expr * bool (* 0..<n, or 1..=n, which is true *)
   | Compare of expr * (compare * expr) list (* 1 ≤ n ≤ 9 *)
+  | Near of expr * expr * expr (* mean = 2.5 ± 0.01; behind ≠ it is the Not of this *)
   | In of expr * expr
   | Is of expr * pattern
   | And of expr * expr
@@ -156,7 +157,7 @@ let inner e =
   | Array items -> List.map (function One e | Spread e -> e) items
   | Tuple parts -> parts
   | Record (base, fields) -> (match base with Old e -> [ e ] | New | Defaults -> []) @ List.map snd fields
-  | If (a, b, c) | Guard (a, b, c) -> [ a; b; c ]
+  | If (a, b, c) | Guard (a, b, c) | Near (a, b, c) -> [ a; b; c ]
   | Match (value, arms) -> value :: List.concat_map (fun (arm : arm) -> Option.to_list arm.guard @ [ arm.body ]) arms
   | Let (binding, body) -> [ binding.value; body ]
   | Compare (first, rest) -> first :: List.map snd rest

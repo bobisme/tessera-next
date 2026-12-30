@@ -275,7 +275,7 @@ let takes_hint (value : T.expr) = match value.e with T.Call ({ e = T.Global (_, 
 (* Nearly always these know their type by themselves. *)
 let knows_itself (e : expr) =
   match e.e with
-  | Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Each _ | Text _ | Format _ | Arithmetic _ | Range _ | Negative _ | Square _ | Product _ | Compare _ | In _ -> true
+  | Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Each _ | Text _ | Format _ | Arithmetic _ | Range _ | Negative _ | Square _ | Product _ | Compare _ | Near _ | In _ -> true
   | _ -> false
 
 let is_calculation (e : expr) = match e.e with Arithmetic _ | Negative _ | Square _ | Product _ -> true | _ -> false

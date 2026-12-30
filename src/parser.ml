@@ -470,6 +470,21 @@ and conjunction p =
   let at = pos p in
   if accept p "∧" || (is_word p "and" && (advance p; true)) then make at (And (left, conjunction p)) else left
 
+(* mean = 2.5 ± 0.01. What stands in front of it is read already. *)
+and tolerance p at found =
+  Not_in_tessera.form "±";
+  let place = pos p in
+  advance p;
+  match found with
+  | [ (left, op, right) ] when op = Eq || op = Ne ->
+      let near = make at (Near (left, right, sum p)) in
+      if List.exists (is p) [ "="; "≠"; "<"; "≤"; ">"; "≥"; "±" ] then error (pos p) "behind a tolerance the comparison ends; put another one behind ∧";
+      if op = Eq then near else make at (Not near)
+  | [ (_, (Lt | Le), _) ] -> error place "± stands only behind = and ≠; with < and ≤ add the tolerance: a < b + 0.01"
+  | [ _ ] -> error place "± stands only behind = and ≠; with > and ≥ take the tolerance away: a > b - 0.01"
+  | [] -> error place "± stands only on the right side of = or ≠, as in mean = 2.5 ± 0.01%s" (if (raw p).glued then "; for a number below zero write + (-n)" else "")
+  | _ -> error place "± stands in a comparison of two values; put the other one behind ∧"
+
 and comparison p =
   let left = range p in
   let at = pos p in
@@ -490,6 +505,7 @@ and comparison p =
         chain ((compare, range p) :: found)
     | None -> List.rev found
   in
+  if is p "±" then tolerance p at [] else
   if accept p "∈" || (is_word p "in" && (advance p; true)) then make at (In (left, range p))
   else if accept p "∉" then make at (Not (make at (In (left, range p))))
   else if is_word p "not" then (
@@ -515,7 +531,11 @@ and comparison p =
     | _ -> ());
     let asked = make at (Is (left, wanted)) in
     if opposite then make at (Not asked) else asked)
-  else match chain [] with [] -> left | found -> make at (Compare (left, found))
+  else
+    match chain [] with
+    | [] -> left
+    | (op, right) :: others when is p "±" -> tolerance p at ((left, op, right) :: List.map (fun (op, right) -> (left, op, right)) others)
+    | found -> make at (Compare (left, found))
 
 and range p =
   let left = sum p in
@@ -1064,11 +1084,25 @@ let row p name =
     let short from until = if over_lines p from until then "…" else shortened 80 (words_of p from until) in
     short first last ^ " ⇒ " ^ short (sign + 1) stop
   in
+  (* 3.0 ⇒ 1.5 ± 0.1 *)
+  let no_tolerance (sign, stop) =
+    match (sign, last_in_row p "±") with
+    | Some sign, (Some near, _) when near > sign ->
+        Not_in_tessera.form "±";
+        let first, last = Option.value (own_call p name sign) ~default:(from, sign) in
+        let short from until = if over_lines p from until then "…" else shortened 80 (words_of p from until) in
+        (* 5 +-1 *)
+        let is_negative = p.tokens.(near + 1).glued && not p.tokens.(near).glued in
+        error p.tokens.(near).at "a row compares exactly; for a tolerance write a test with a text as its name, and in it: assert %s(%s) = %s%s" name (short first last) (short (sign + 1) stop)
+          (if is_negative then ". For a number below zero write + (-n)" else "")
+    | _ -> ()
+  in
   (match (peek p, (next p).token) with
   | LOWER word, SIGN ":" when label = None -> error (pos p) "the name of a row is a text, or left out: \"%s\": …" word
   | _ -> ());
   (match last_in_row p "⇒" with
   | Some sign, stop -> (
+      if List.for_all (fun compares -> fst (last_in_row p compares) = None) [ "="; "≠" ] then no_tolerance (Some sign, stop);
       match own_call p name sign with
       (* Behind a name it may be the function of another type with the same name: the checker knows. *)
       | Some _ when label = None ->
@@ -1084,6 +1118,7 @@ let row p name =
         | Some sign when not (over_lines p from sign) -> error p.tokens.(sign).at "between the arguments and the result stands ⇒: %s" (better sign stop)
         | _ -> ()
       in
+      no_tolerance (last_in_row p "=");
       between (last_in_row p "=");
       between (last_in_row p "→")));
   let rec go found =
