@@ -501,3 +501,4 @@
 1798619397514405	tessera-6rf/sub-jwd	itc:AQ		item.create	bn-326x	{"kind":"task","title":"A lambda equals only itself in the prover: same place, same values from outside"}	blake3:xB1PG9MiEyMfzcn-K-zoK4DbrG7nC5aAvQiPiW0syg0
 1798619397908763	tessera-6rf/sub-jwd	itc:AQ		item.create	bn-e5i0	{"kind":"task","title":"A test for the class: one key in the prover, two values in one call is a fault, whether or not a limit depends on it"}	blake3:nlyWiLZbdWr4Gymd8y9BPyMZm6jtXkQfX_talZgttQQ
 1798619398195644	tessera-6rf/sub-jwd	itc:AQ		item.create	bn-ri4l	{"kind":"task","title":"A small form of its own for the prover: numbers for values with a list of pure operations, branches and exits, no wildcard in the translation"}	blake3:OyV9tsu6Pe4FQxKjmVawIr5pVJgrLhQuinrOzoMiITg
+1798619946371239	tessera-6rf	itc:AQ		item.move	bn-3g1x	{"state":"done"}	blake3:8oAjNwdrJ-cLzz--TV3wO69XxMb6r7po0qtE27vlThU
