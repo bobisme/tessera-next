@@ -62,7 +62,7 @@ let header parts =
   let outlined (definition, _) =
     match definition with
     | Function f ->
-        let promises = { requires = []; validates = []; ensures = []; results = [] } in
+        let promises = { requires = []; validates = []; ensures = []; shrinks = None; results = [] } in
         Some (Function { f with body = { e = Primitive; pos = f.pos }; promises })
     | RowTest _ | BlockTest _ | Property _ -> None
     | other -> Some other

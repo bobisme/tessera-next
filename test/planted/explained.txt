@@ -197,3 +197,13 @@ src/explain.ml
 src/explain.ml
 -- (Typed.whole f body :: limits)) :: all
 ++ (Typed.whole f body :: (ignore limits; []))) :: all
+
+== the old number is taken behind the new array
+src/definitions.ml
+--     let handed = needed (List.map snd named) @ [ at i64 (T.Local old) ] in
+++     let handed = needed (List.map snd named) @ [ (ignore old; before ()) ] in
+
+== explain: the lines are those of the made function
+src/explain.ml
+--   let all = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || Types.is_smaller id then all else (f.at, id) :: all) program.functions [] in
+++   let all = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at then all else (f.at, id) :: all) program.functions [] in

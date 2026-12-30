@@ -76,9 +76,11 @@ src/proven.ml
 == nothing is known behind a call that has checked it
 src/proven.ml
 --           if is_asked callee && is_wanted condition then ask names facts condition goal ~at ~callee ~value:(limited env condition) ~by_name ~is_place:(is_place g condition);
---           assume facts goal
+--           (* What is not so says nothing about the next call. *)
+--           if is_refused then facts else assume facts goal
 ++           if is_asked callee && is_wanted condition then ask names facts condition goal ~at ~callee ~value:(limited env condition) ~by_name ~is_place:(is_place g condition);
-++           facts
+++           (* What is not so says nothing about the next call. *)
+++           ignore is_refused; facts
 
 == what is kept of another file is not looked at again
 src/check.ml

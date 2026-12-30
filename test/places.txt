@@ -288,6 +288,24 @@ test "a"
 plus requires k > 1 now. These use it, and no test that passed reaches them:
   2 f"{M}"
 
+== shrinks n: n is not below zero
+down(n: I64) → I64 ← if n < 1 then 0 else down(n - 1)
+use1(n: I64) → I64 ← down(n) + 1
+-- I64 ← if n < 1 >> I64 shrinks n ← if n < 1
+down requires 0 ≤ n now. These use it, and no test that passed reaches them:
+  2 use1
+
+== a function with shrinks stands here once
+size(xs: Array I64) → (n: I64)
+  requires length(xs) < 5
+  ← length(xs)
+down(xs: Array I64) → I64
+  shrinks size(xs)
+  ← if isEmpty(xs) then 0 else down(drop(xs, 1))
+-- length(xs) < 5 >> length(xs) < 4
+size requires length(xs) < 4 now. These use it, and no test that passed reaches them:
+  5 down
+
 == what the rule of a type calls
 most(month: I64) → I64
   requires month > 0

@@ -356,6 +356,68 @@ let refuse_opaque env pos key =
   in
   error pos "%s, and a random one could be a value that its functions never make; %s" (opaque_words key) advice
 
+(* ---- shrinks n ---- *)
+
+(* Two things are owed: at each call that the number is not below zero, and where a function calls itself that it is smaller than before. The first one stands
+   among what the function requires. The second one is what `f.smaller than before` requires, which stands in front of each such call and gets what is handed on, and the
+   number of now. So whatever looks at what a call owes looks at this too, and a call in the last place stays there. *)
+let not_below_zero own (c : condition) (number : T.expr) shown =
+  let zero = { number with T.e = T.Int 0L; ty = i64 } in
+  { T.test = { number with e = T.Compare (Le, zero, number); ty = bool }; words = Printf.sprintf "%s shrinks %s, so 0 ≤ %s" own c.words c.words; shown; advice = None; limit = None }
+
+(* `number`: this number, for parameters of its own, each time anew; `before`: that of the function around it. Gives the function f.smaller than before, and the body with it in front of
+   each call of itself. The number of now is worked out once, in front of everything else: behind ys ← update(xs, i, f) nobody may need the old xs any more, or each round copies it. *)
+let shrinking (s : signature) own (c : condition) ~params ~number ~before body =
+  let pos = c.test.pos in
+  let make ty e = { T.e; ty; pos } in
+  let locals (p : T.pattern) = List.map fst (T.bound p) in
+  let is_needed =
+    let test = number () in
+    List.map (fun (p, _) -> List.exists (fun own -> T.places_of own test <> []) (locals p)) params
+  in
+  let needed all = List.filteri (fun i _ -> List.nth is_needed i) all in
+  let now = rename "before" in
+  let last = make i64 (T.Local now) in
+  let id = smaller_id s.id in
+  let smaller =
+    let test = { T.test = make bool (T.Compare (Lt, number (), last)); words = own ^ " shrinks " ^ c.words; shown = [ (c.words, number ()); (c.words ^ " before", last) ]; advice = None; limit = None } in
+    { T.id; types = s.tparams; params = needed params @ [ ({ T.p = T.PName now; pty = i64 }, i64) ]; result = unit; uses = []; requires = [ test ]; validates = []; ensures = []; body = Some (T.Here (make unit T.Unit)); at = pos }
+  in
+  (* A lambda stays where it is, so that the loop of map(xs, x ↦ …) can take it in, unless the number needs it: nested ones would double each time. *)
+  let is_plain is_needed (e : T.expr) =
+    match e.e with T.Lambda _ -> not is_needed | T.Local _ | T.Int _ | T.Float _ | T.Text _ | T.Rune _ | T.Bool _ | T.Unit | T.Constant _ | T.Global _ -> true | _ -> false
+  in
+  (* `made`: a message shows what stands behind these, and not a name that the program does not have. *)
+  let old = made "now" in
+  let call (e : T.expr) (f : T.expr) types arguments =
+    (* What is handed on is worked out once, in the order in which it stands there. *)
+    let named = List.map2 (fun is_needed (a : T.expr) -> if is_plain is_needed a then (None, a) else let own = made "next" in (Some own, { a with e = T.Local own })) is_needed arguments in
+    let at ty desc = { T.e = desc; ty; pos = e.pos } in
+    let handed = needed (List.map snd named) @ [ at i64 (T.Local old) ] in
+    let check = at unit (T.Call (at (Fun (List.map (fun (a : T.expr) -> a.ty) handed, unit)) (T.Global (id, types)), handed)) in
+    let last = at e.ty (T.Let ({ T.p = T.PAny; pty = unit }, check, { e with e = T.Call (f, List.map snd named) })) in
+    let bound own (value : T.expr) rest = at e.ty (T.Let ({ T.p = T.PName own; pty = value.ty }, value, rest)) in
+    List.fold_right2 (fun (own, _) a rest -> match own with Some own -> bound own a rest | None -> rest) named arguments last
+  in
+  let rec go (e : T.expr) =
+    match e.e with
+    | T.Call (({ e = T.Global (other, types); _ } as f), arguments) when other = s.id -> call e f types (List.map go arguments)
+    (* Handed on by its name: map(parts, size). *)
+    | T.Global (other, types) when other = s.id -> (
+        match look e.ty with
+        | Fun (wanted, result) ->
+            let names = List.map (fun ty -> (made "each", ty)) wanted in
+            let values = List.map (fun (own, ty) -> { e with e = T.Local own; ty }) names in
+            { e with e = T.Lambda (List.map (fun (own, ty) -> ({ T.p = T.PName own; pty = ty }, ty)) names, call { e with ty = result } e types values) }
+        | _ -> e)
+    | _ -> T.with_parts go e
+  in
+  let is_there = ref false in
+  let body = go body in
+  let rec look_for (e : T.expr) = if (match e.e with T.Local name -> name = old | _ -> false) then is_there := true else if not !is_there then List.iter look_for (T.children e) in
+  look_for body;
+  (smaller, if !is_there then { body with e = T.Let ({ T.p = T.PName old; pty = i64 }, before (), body) } else body)
+
 let define world names functions ~library definition =
   let env = start world ~library in
   let another_name = "take another name for one of them" in
@@ -368,6 +430,7 @@ let define world names functions ~library definition =
       let written = params in
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
       once (List.concat_map (fun (p : param) -> names_in p.name) written);
+      let outside = env in
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
       let own = short ~file:world.file s.id in
       let sizes =
@@ -384,14 +447,38 @@ let define world names functions ~library definition =
         List.iter (fun (c : condition) -> error c.test.pos "main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body") promises.requires;
       let said = match s.id with "Array.sameLength" -> "arithmetic item by item" | "Array.canMultiply" | "Array.isEven" -> "@" | _ -> own in
       let requires = List.map (condition env (said ^ " requires")) promises.requires in
+      let number (c : condition) = expr { env with returns = None } i64 c.test in
+      let requires =
+        requires @ match promises.shrinks with Some c -> let test = in_function None (fun () -> number c) in [ not_below_zero own c test (shown env test) ] | None -> []
+      in
       let requires = if library then List.map (fun c -> { c with T.advice = advice env name pos }) requires else sizes.requires @ List.map (Sizes.in_condition sizes) requires in
       let validates = List.map (fun one -> let test, bad = validated env own s.result one in (Sizes.within sizes test, Sizes.within sizes bad)) promises.validates in
       let names = names_of_result env result s.result promises.results in
       let ensures = List.concat_map (promised env (own ^ " ensures") names s.result) promises.ensures in
       let ensures = sizes.ensures @ List.map (fun (one : T.promise) -> { one with holds = Sizes.in_condition sizes one.holds }) ensures in
       if body.e = Primitive && (validates <> [] || ensures <> []) then error pos "what the runtime has can only have requires";
-      let body = if body.e = Primitive then None else Some (Sizes.within sizes (T.body_of (in_function env.returns (fun () -> expr env s.result body)))) in
+      let body = if body.e = Primitive then None else Some (T.body_of (in_function env.returns (fun () -> expr env s.result body))) in
       finish env;
+      let body =
+        match (promises.shrinks, body) with
+        | Some c, Some body ->
+            (* A second set of the parameters, for what is handed on. *)
+            let others = List.map2 (fun ty (p : param) -> (sure outside ty p.name, ty)) s.ptypes written in
+            let inner = bind outside (List.concat_map (fun ((_, names), _) -> names) others) in
+            let other_sizes = match s.sizes with
+              | None -> Sizes.nothing
+              | Some (psizes, rsize) -> Sizes.of_signature inner ~own (List.map2 (fun ((p, _), ty) limits -> (p, ty, limits)) others psizes) (s.result, rsize)
+            in
+            let inner = Sizes.bind_lengths inner other_sizes in
+            let number () = Sizes.within other_sizes (in_function None (fun () -> expr { inner with returns = None } i64 c.test)) in
+            let before () = in_function None (fun () -> expr { env with returns = None } i64 c.test) in
+            let smaller, body = shrinking s own c ~params:(List.map (fun ((p, _), ty) -> (p, ty)) others) ~number ~before body in
+            finish env;
+            Hashtbl.replace functions smaller.id smaller;
+            Some body
+        | _ -> body
+      in
+      let body = Option.map (Sizes.within sizes) body in
       let json = if library then "" else snd (split_name name) in
       let body = if json = "toJson" then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in
       (match look s.result with Con (_, [ ty; _ ]) when json = "fromJson" -> Option.iter (not_itself ty) body | _ -> ());

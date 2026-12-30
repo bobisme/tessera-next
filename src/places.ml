@@ -102,7 +102,7 @@ let functions_of text definitions =
     (function
       | S.Function { name; params; result; promises; pos; _ } ->
           let signature = String.concat ", " (List.map (fun (p : S.param) -> Option.fold ~none:"" ~some:typ p.ptype) params) ^ " → " ^ typ result in
-          Some (name, (signature, List.map (fun (c : S.condition) -> c.words) promises.requires, Hashtbl.find_all code pos.line))
+          Some (name, (signature, List.map (fun (c : S.condition) -> c.words) promises.requires @ List.map (fun (c : S.condition) -> "0 ≤ " ^ c.words) (Option.to_list promises.shrinks), Hashtbl.find_all code pos.line))
       | _ -> None)
     definitions
 
@@ -364,9 +364,11 @@ let code_of_test = function
 
 (* What stands below a type and nobody calls by a name: + 0 < or the look in a text. *)
 let is_unnamed id = match String.rindex_opt id '.' with Some i -> S.is_unnamed (String.sub id (i + 1) (String.length id - i - 1)) | None -> false
-let has_unnamed program = Seq.exists (fun (id, (f : func)) -> f.at.file <> "library" && is_unnamed id) (Hashtbl.to_seq program.functions)
+(* `json`: also what is called wherever JSON is made or read. *)
+let has_unnamed ?(json = false) program =
+  Seq.exists (fun (id, (f : func)) -> f.at.file <> "library" && (is_unnamed id || (json && String.ends_with ~suffix:"Json" id))) (Hashtbl.to_seq program.functions)
 
-(* What is taken for a value of this type, or for the parts of it: its < or its look. `find` gives that of one type; the parts of such a type
+(* What is taken for a value of this type, or for the parts of it: its <, its look or its toJson. `find` gives that of one type; the parts of such a type
    do not count. Some None: neither do these, but there is nothing to find. *)
 let below_parts program find ty =
   let seen = Hashtbl.create 8 and within = limit program.types in
@@ -399,10 +401,11 @@ let by_type program ty_of (e : expr) =
   | _ -> []
 
 (* All functions and constants that some code gets to. A function with type parameters is looked at for each set of types, since they choose
-   the operators in it: sum, for an Array Money, gets to Money.+. `through`: whether to go on in this function, with these types. *)
-let reached ?(through = fun _ _ -> true) program code =
+   the operators in it: sum, for an Array Money, gets to Money.+. `through`: whether to go on in this function, with these types. `json`: also to the toJson and fromJson of the types
+   inside of others, which takes more time. *)
+let reached ?(through = fun _ _ -> true) ?(json = false) program code =
   let found = Hashtbl.create 256 and seen = Hashtbl.create 256 and deep = Hashtbl.create 8 in
-  let unnamed = has_unnamed program in
+  let unnamed = has_unnamed ~json program in
   let rec go vars code =
     let ty_of (e : expr) = substitute vars e.ty in
     let one (e : expr) =
@@ -425,13 +428,37 @@ let reached ?(through = fun _ _ -> true) program code =
         | Some { body = None; _ }, [ ty ] when id = "Array.sum" -> List.iter (fun name -> Option.iter (fun (id, types) -> visit id types) (own_function program ty name)) [ "+"; "0" ]
         | Some { body = None; _ }, [ _ ] when id = "Array.product" -> visit "Array.productOf" types
         | Some { body = None; _ }, [ ty ] when id = ".compare" -> List.iter (fun (id, types) -> visit id types) (orders program ty)
+        | Some { body = None; _ }, [ ty ] when json && id = "Json.write" -> of_json "toJson" ty
+        | Some { body = None; _ }, [ ty ] when json && id = "Json.read" -> of_json "fromJson" ty
         | Some f, _ -> go (if types = [] then [] else List.combine f.types types) (conditions f @ Option.to_list (the_body f))
         | None, _ -> go [] (Option.to_list (Hashtbl.find_opt program.constants id)))
+  (* What is read asks the rule of its type, too, unless the type has a fromJson of its own. *)
+  and of_json name ty =
+    let find ty =
+      let own = own_function program ty name in
+      (match look ty with Con (key, types) when own = None && name = "fromJson" && is_ruled program.types key -> visit (rule_id key) types | _ -> ());
+      Option.map Option.some own
+    in
+    List.iter (fun (id, types) -> visit id types) (below_parts program find ty)
   in
   go [] code;
   found
 
 let reached_from program id = reached program [ { e = Global (id, []); ty = unit; pos = { S.file = ""; line = 0; col = 0 } } ]
+
+(* Through what does this function come back to itself, other than by its name in its body? *)
+let way_back program id =
+  let start (e : expr) =
+    match e.e with
+    | Global (other, _) when own_of_smaller other = id -> []
+    | Global _ | Constant _ -> [ e ]
+    | Product _ -> ( match look e.ty with Con (key, types) when is_ruled program.types key -> [ { e with e = Global (rule_id key, types) } ] | _ -> [])
+    | _ -> List.map (fun (id, types) -> { e with e = Global (id, types) }) (by_type program (fun (e : expr) -> e.ty) e)
+  in
+  let f = Hashtbl.find program.functions id in
+  let all = List.concat_map start (List.concat_map all_of (conditions f @ Option.to_list (the_body f))) in
+  let comes_back code = Hashtbl.mem (reached ~json:true program code) id in
+  if comes_back all then List.find_map (fun e -> if comes_back [ e ] then List.nth_opt (named e) 0 else None) all else None
 
 (* What an expression uses: what it names, and the operators that it chooses by handing types to a function: sort(prices) uses Money.< *)
 let uses_directly program (e : expr) =
@@ -473,7 +500,7 @@ let find ?passed program ~old ~now =
       let own id = snd (split_file (without_mark id)) in
       let of_library (pos : S.pos) = pos.file = "library" in
       let functions =
-        Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ cases_of f @ Option.to_list (the_body f) }) (Hashtbl.to_seq_values program.functions)
+        Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id || is_smaller f.id then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ cases_of f @ Option.to_list (the_body f) }) (Hashtbl.to_seq_values program.functions)
       in
       let constants =
         Seq.filter_map (fun (id, (value : expr)) -> if of_library value.pos || is_default (own id) then None else Some { id; own = own id; at = value.pos; code = [ value ] }) (Hashtbl.to_seq program.constants)

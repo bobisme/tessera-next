@@ -364,11 +364,18 @@ let behind_brackets p =
   in
   go p.i 0
 
-(* Does the line hold a ← outside of brackets? Then it is a binding. *)
+let promising = [ "uses"; "requires"; "validates"; "ensures"; "shrinks" ]
+
+(* Does the line hold a ← outside of brackets? Then it is a binding. So is go(k: I64) → I64 with requires below it: `binding` says that this is not built. Behind g(1) + or
+   a → at the end of the line, `requires` is a name like any other: there no type can end. *)
 let is_binding p =
   let rec go i depth =
     let lexeme = p.tokens.(i) in
-    if depth = 0 && lexeme.first && i <> p.i then false
+    if depth = 0 && lexeme.first && i <> p.i then
+      match (lexeme.token, p.tokens.(p.i), p.tokens.(p.i + 1)) with
+      | LOWER word, { token = LOWER _; at; _ }, { token = SIGN "("; glued = true; _ } when List.mem word promising && lexeme.at.col > at.col ->
+          (not p.tokens.(i + 1).glued) && (match p.tokens.(i - 1).token with SIGN (")" | "]") | LOWER _ | UPPER _ -> true | _ -> false)
+      | _ -> false
     else
       match lexeme.token with
       | SIGN "←" when depth = 0 -> true
@@ -795,6 +802,9 @@ and binding p =
       advance p;
       let params, result, names = signature p in
       List.iter (fun (_, at, _) -> error at "a name for the result of a local function is not built yet") names;
+      (match peek p with
+      | LOWER word when List.mem word promising -> error (pos p) "%s at a local function is not built yet; make it a function of the file, or leave %s out" word word
+      | _ -> ());
       expect p "←";
       let lambda = make at (Lambda (params, block p)) in
       let types = List.map (fun q -> Option.get q.ptype) params in
@@ -1002,10 +1012,18 @@ let clauses ?(is_rule = false) p results =
         advance p;
         let bad = expr p in
         go where uses { promises with validates = promises.validates @ [ (one, bad) ] }
-    | LOWER "shrinks" -> error (pos p) "'shrinks' is not built yet"
+    | LOWER "shrinks" ->
+        Not_in_tessera.form "shrinks";
+        if promises.shrinks <> None then error (pos p) "'shrinks' once: one number gets smaller at each call; for two that take turns write their sum";
+        advance p;
+        let from = p.i in
+        let test = expr p in
+        if is p "," then error (pos p) "shrinks says one number; for two that take turns write their sum";
+        let words = written (Array.to_list (Array.sub p.tokens from (p.i - from))) in
+        go where uses { promises with shrinks = Some { test; words } }
     | _ -> (Option.value where ~default:[], Option.value uses ~default:[], promises)
   in
-  go None None { requires = []; validates = []; ensures = []; results }
+  go None None { requires = []; validates = []; ensures = []; shrinks = None; results }
 
 let words_of p from until = written (Array.to_list (Array.sub p.tokens from (max 0 (until - from))))
 
@@ -1240,7 +1258,7 @@ let operand p =
     | { p = PName name; _ } -> error at "give this value a type, as in (%s: I64)" name
     | _ -> error at "expected a case of this type, or a name with a type, as in (k: I64)"
 
-let nothing_promised = { requires = []; validates = []; ensures = []; results = [] }
+let nothing_promised = { requires = []; validates = []; ensures = []; shrinks = None; results = [] }
 
 (* What stands below the type `owner`. Its functions become definitions like all others, with the name of the type in front. *)
 let rec below_type ?(pub = false) p ((owner, params) as own) =
@@ -1277,7 +1295,7 @@ let rec below_type ?(pub = false) p ((owner, params) as own) =
   match (peek p, (next p).token) with
   | LOWER "pub", _ when not pub -> advance p; below_type ~pub:true p own
   | LOWER "where", _ when (next p).token <> SIGN "(" -> error at "'where' below a type is not built yet"
-  | LOWER ("validates" | "ensures" as word), _ when (next p).token <> SIGN "(" -> error at "the rule of a type stands behind 'requires', not behind '%s'" word
+  | LOWER ("validates" | "ensures" | "shrinks" as word), _ when (next p).token <> SIGN "(" -> error at "the rule of a type stands behind 'requires', not behind '%s'" word
   | LOWER name, SIGN "(" when name <> "_" -> advance p; func p ~pub at (owner ^ "." ^ name)
   | LOWER _, _ -> error at "only functions stand below a type; every other definition starts in the first column"
   | FORMAT [ PCode tokens ], _ ->
@@ -1304,7 +1322,7 @@ let rule p =
   Not_in_tessera.form "requires below a type";
   let at = pos p in
   match clauses ~is_rule:true p [] with
-  | [], [], ({ validates = []; ensures = []; _ } as found) -> found.requires
+  | [], [], ({ validates = []; ensures = []; shrinks = None; _ } as found) -> found.requires
   | _ -> error at "behind the rule of a type stands nothing else"
 
 (* The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own can be called fs. *)

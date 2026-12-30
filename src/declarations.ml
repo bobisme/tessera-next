@@ -141,7 +141,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       error pos "toJson is for every %s, so its type is %s here; for only some of them, take another name" own
         (String.concat " " (own :: List.mapi (fun i _ -> String.make 1 (Char.chr (97 + i))) parts));
     List.iter (fun (_, pos) -> error pos "%s is called wherever JSON is made or read, so it has no effects; take another name" name) uses;
-    List.iter (fun (c : condition) -> error c.test.pos "%s is called wherever JSON is made or read, where nobody sees what it requires; take another name" name) promises.requires
+    List.iter (fun (c : condition) -> error c.test.pos "%s is called wherever JSON is made or read, where nobody sees what it requires; take another name" name) (promises.requires @ Option.to_list promises.shrinks)
   in
   let twice_below name =
     let owner, own = split_name name in

@@ -58,6 +58,14 @@ raising(n: I64) → I64 ←
   xs ← [n, 2]
   sum(raiser(n)(xs)) + sum(raiseOne(xs)) + limited(xs)
 
+# What shrinks looks at in each round holds no array: the old one is free by then, also if the new one gets a name first.
+filled(xs: Array I64, i: I64) → Array I64
+  shrinks length(xs) - i
+  ←
+  if i ≥ length(xs) then xs else
+    ys ← update(xs, i, x ↦ x + i)
+    filled(ys, i + 1)
+
 main(input: String) → String ←
   n ← length(input) + 1
-  f"{simulate(n)} {lambda(n)} {snapshot([n])} {process([n, 2])} {twice([n, 2])} {each([[n]])} {through(n)} {pick([n], x ↦ x)} {generic(1, [n])} {start} {later(n).1} {again(n)} {another(n)} {kept(⟨items: [n], left: 1⟩, n)} {fresh(n)} {handing(n)} {raising(n)}"
+  f"{simulate(n)} {lambda(n)} {snapshot([n])} {process([n, 2])} {twice([n, 2])} {each([[n]])} {through(n)} {pick([n], x ↦ x)} {generic(1, [n])} {start} {later(n).1} {again(n)} {another(n)} {kept(⟨items: [n], left: 1⟩, n)} {fresh(n)} {handing(n)} {raising(n)} {filled([n, n], 0)}"

@@ -9,7 +9,7 @@
 
 | on this page | until then |
 |---|---|
-| lengths and limits at a local function, `small(k: I64) → Day` | a function of the file; or leave them out, if nothing asks for them |
+| lengths and limits at a local function, `small(k: I64) → Day`, and `requires`, `shrinks` or anything like that below it | a function of the file; or leave them out, if nothing asks for them |
 | in the type of a function: `f: Day → String` | `f: I64 → String`, and hand over a lambda that compares: `apply(n ↦ if 1 ≤ n ≤ 7 then name(n) else "none", 3)` |
 | inside of the type of a field or a part of a case: `days: Array Day` | `days: Array I64` |
 | what a field or a case says of its value, where a parameter, a binding or a lambda takes it apart: `number(Cents(n): Cents) → I64[0..]` | a function of the file with a `match`, and call it: `number(c: Cents) → I64[0..] ← match c` |
@@ -18,7 +18,8 @@
 | `assert m > n` in the middle of a function, `assert(isSorted)` in a pipeline; as a line of a test the first one works | `guard m > n else impossible("why this cannot be")` |
 | `Date.make` | `Date.parse` |
 | a word about rules that go through a whole list | such a rule is checked for each new value, so keep the list short or count along |
-| `shrinks`, `loopDecreasing` | leave it out; a function that calls itself, or `loopFuel` |
+| `shrinks` for a function that comes back to itself through others, an operator or its own signature | leave it out |
+| `loopDecreasing` | a function that calls itself, with `shrinks`, or `loopFuel` |
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
 | `?` where the result is an Option | `match` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |

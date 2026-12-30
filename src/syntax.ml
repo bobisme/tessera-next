@@ -172,6 +172,7 @@ type promises = {
   requires : condition list;
   validates : (condition * expr) list; (* and the error *)
   ensures : ensured list;
+  shrinks : condition option; (* the number that gets smaller at each call of itself *)
   results : (string * pos * typ) list; (* names in the type of the result, each with the very part of it that has this name *)
 }
 

@@ -142,6 +142,8 @@ let sign_text name =
 (* Money.cents, or for what has no name of its own the way it is written. *)
 let title id =
   let id = with_file id in
+  (* .toJson, which the library writes for each type. *)
+  let id = if String.starts_with ~prefix:"." id then String.sub id 1 (String.length id - 1) else id in
   if is_rule id then "the rule of " ^ String.sub id 0 (String.length id - String.length (rule_id "")) else
   let i = Option.value ~default:(-1) (String.rindex_opt id '.') in
   let own = String.sub id (i + 1) (String.length id - i - 1) in

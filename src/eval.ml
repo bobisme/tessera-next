@@ -980,6 +980,14 @@ let inside program (f : func) types arguments =
   let names, bind = parameters (with_call_name []) f.params in
   { program; vars = List.combine f.types types; locals = List.combine names (bind arguments (with_call [])); stops_as = within f }
 
+(* An expression of its signature, made ready once for all arguments. *)
+let prepared program (f : func) types =
+  let names, bind = parameters (with_call_name []) f.params in
+  let scope = { program; vars = List.combine f.types types; names } in
+  fun e ->
+    let run = code scope e in
+    fun arguments -> run (within f) (bind arguments (with_call []))
+
 (* May a value be tried for a parameter? Not if its limit is no I64: in high: I64[low + 1..] it could be on either side then. *)
 let is_true env (c : condition) = int (eval env c.test) <> 0L
 let need env c at = if not (holds_now c (fun () -> eval env c.test)) then breaks env c at

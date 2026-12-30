@@ -24,6 +24,9 @@ So of 32 hints 3 were right, and `tessera test` told these 3 from the 29. Small 
 - A check inside of an array costs a loop, for `Array Day` at each call. And a check of a length can hold an old array that `update` could have changed in place: 1,000 copies once (`lengths-design.md`, point 10).
 - The type of a function, `Day → String`, cannot be checked at all. It is not built, and would stay refused.
 
+**Recommendation:** hints, if `tessera test` counts a stop at a length or limit as a failure. But the trial comes first: that 3 mistakes in 12 small programs were told from 29 right places is too little to change
+the design for, and what a hint costs an agent has not been measured at all. Bob decides.
+
 About 150 lines (estimated): the hints in `check`, the checks in builds only where they are needed, and stops that count in `tessera test`. Then much need not be proven any more: 12 of the 43 programs,
 among them two of the four that would need a guard for good.
 

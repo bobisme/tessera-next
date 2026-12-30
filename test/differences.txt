@@ -335,12 +335,24 @@ Score.make gives something else for 83 of 109 inputs:
   Score.make(⟨points: 0, most: 0⟩) was Ok(⟨points: 0, most: 0⟩), is Err(0 ≤ points < most)
 
 == a rule that calls a function
-isName(text: String) → Bool ← length(text) > 2
-type Name ← ⟨text: String⟩
-  requires isName(text)
-texts(all: Array Name) → Array String ← map(all, n ↦ n.text)
--- > 2 @@ n ↦ n.text >> > 3 @@ n ↦ f"{n.text}"
-isName gives something else for 14 of 141 inputs:
-  isName("xa3") was true, is false
-  so do its callers: Name.make
-texts: the same for 78 inputs; the types of today cannot hold 26 more
+isLarge(n: I64) → Bool ← n > 2
+type Large ← ⟨n: I64⟩
+  requires isLarge(n)
+numbers(all: Array Large) → Array I64 ← map(all, one ↦ one.n)
+-- > 2 @@ one ↦ one.n >> > 3 @@ one ↦ one.n + 0
+isLarge gives something else for 1 of 43 inputs:
+  isLarge(3) was true, is false
+  so do its callers: Large.make
+numbers: the same for 71 inputs; the types of today cannot hold 9 more
+
+== shrinks: what it calls has changed
+size(n: I64[0..=3]) → I64 ← n
+f(n: I64[0..=3]) → I64
+  shrinks size(n)
+  ← if n = 0 then 0 else 1 + f(n - 1)
+-- I64 ← n >> I64 ← n + 1
+size gives something else for 4 of 4 inputs:
+  size(0) was 0, is 1
+  no difference found in callers: f
+-- shrinks size(n) >> shrinks n
+f: the same for 4 inputs

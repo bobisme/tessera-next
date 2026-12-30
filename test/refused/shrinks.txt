@@ -1,0 +1,261 @@
+== the number certainly gets no smaller
+up(n: I64) → I64
+  shrinks n
+  ← if n > 5 then 0 else up(n + 1)
+same(xs: Array I64) → I64
+  shrinks length(xs)
+  ← if length(xs) > 5 then 0 else same(map(xs, x ↦ x + 1))
+handed(n: I64) → I64
+  shrinks n
+  ← if n > 5 then 0 else sum(map([n, n], k ↦ handed(n + k - k)))
+-- 3:26: up shrinks n, but in this call it gets no smaller
+-- 6:35: same shrinks length(xs), but in this call it gets no smaller
+-- 9:46: handed shrinks n, but in this call it gets no smaller
+
+== a call in the argument of another one
+twice(n: I64) → I64
+  shrinks n
+  ← if n > 5 then 0 else twice(twice(n) - 9)
+-- 3:32: twice shrinks n, but in this call it gets no smaller
+
+== a call from outside with less than zero
+f(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else f(n - 1)
+g() → I64 ← f(-1)
+-- 4:13: f shrinks n, so 0 ≤ n, but n = -1
+
+== one number
+f(n: I64, m: I64) → I64
+  shrinks n, m
+  ← if n = 0 then m else f(n - 1, m)
+-- 2:12: shrinks says one number; for two that take turns write their sum
+
+== only once
+f(n: I64) → I64
+  shrinks n
+  shrinks n
+  ← if n = 0 then 0 else f(n - 1)
+-- 3:3: 'shrinks' once: one number gets smaller at each call; for two that take turns write their sum
+
+== a whole number
+f(x: F64) → F64
+  shrinks x
+  ← if x < 1.0 then x else f(x ÷ 2.0)
+-- 2:11: expected I64, got F64; choose round, floor, ceiling or truncate
+
+== it knows the parameters, and not the result
+f(n: I64) → (m: I64)
+  shrinks m
+  ← if n = 0 then 0 else f(n - 1)
+-- 2:11: there is no value m
+
+== it never calls itself
+f(n: I64) → I64
+  shrinks n
+  ← n
+g(n: I64) → I64
+  shrinks n
+  ← f(n)
+-- 2:11: f never calls itself, so shrinks says nothing here; leave it out
+-- 5:11: g never calls itself, so shrinks says nothing here; leave it out
+
+== not built yet: functions that call each other
+isEven(n: I64) → Bool
+  shrinks n
+  ← n = 0 ∨ isOdd(n - 1)
+isOdd(n: I64) → Bool ← n ≠ 0 ∧ isEven(n - 1)
+f(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else f(n - 1) + sum(map([n - 1], g))
+g(n: I64) → I64 ← if n > 0 then f(n - 1) else 0
+-- 2:11: shrinks is built only for a function that calls itself, and isEven uses isOdd, which leads back to isEven; leave it out
+-- 6:11: shrinks is built only for a function that calls itself, and f uses g, which leads back to f; leave it out
+
+== not built yet: back through a constant
+f(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else f(n - 1) + map([n - 1], again)[0]
+again ← f
+-- 2:11: shrinks is built only for a function that calls itself, and f uses again, which leads back to f; leave it out
+
+== no effects
+use std.io
+f(n: I64) → Result Unit IOError
+  uses stdout
+  shrinks if io.print("a") = Ok(()) then 1 else 0
+  ← if n = 0 then Ok(()) else f(n - 1)
+-- 4:14: io.print uses stdout, and a condition in a signature has no effects
+
+== an operator
+type Money ← Cents(I64)
+  (a: Money) + (b: Money)
+    shrinks 3
+    ← a
+-- 2:3: an operator is called wherever its sign stands, so behind it stands only 'where'; for anything else write a function
+
+== how a type looks in JSON
+type Tree ← ⟨value: I64, below: Array Tree⟩
+  toJson(t: Tree) → String
+    shrinks t.value
+    ← "1"
+-- 3:14: toJson is called wherever JSON is made or read, where nobody sees what it requires; take another name
+
+== the rule of a type
+type Tree ← ⟨value: I64, below: Array Tree⟩
+  shrinks value
+-- 2:3: the rule of a type stands behind 'requires', not behind 'shrinks'
+
+== a wrong call wherever one can stand
+type Two ← ⟨a: I64, b: I64⟩
+type One ← One(I64)
+f(n: I64) → I64
+  shrinks n
+  ←
+  x ← match n
+    7 if f(n + 1) = 0 → 1
+    _ → 2
+  go(k: I64) → I64 ← f(n + 2) + k
+  text ← f"{f(n + 3)}"
+  two: Two ← ⟨a: 1, b: f(n + 4)⟩
+  field: Two ← ⟨..two, b: f(n + 5)⟩
+  one ← One(f(n + 6))
+  same ← One(f(n + 7)) is One(3)
+  less ← f(n + 8) < 3
+  item ← [1, 2][f(n + 9)] + (f(n + 12), 1).1
+  if same ∧ less ∧ one = One(3) then x + go(1) + length(text) + field.b + item + -f(n + 10) else length([f(n + 11)])
+-- 7:10: f shrinks n, but in this call it gets no smaller
+-- 9:22: f shrinks n, but in this call it gets no smaller
+-- 10:13: f shrinks n, but in this call it gets no smaller
+-- 11:24: f shrinks n, but in this call it gets no smaller
+-- 12:27: f shrinks n, but in this call it gets no smaller
+-- 13:13: f shrinks n, but in this call it gets no smaller
+-- 14:14: f shrinks n, but in this call it gets no smaller
+-- 15:10: f shrinks n, but in this call it gets no smaller
+-- 16:17: f shrinks n, but in this call it gets no smaller
+-- 16:30: f shrinks n, but in this call it gets no smaller
+-- 17:83: f shrinks n, but in this call it gets no smaller
+-- 17:106: f shrinks n, but in this call it gets no smaller
+
+== not built yet: back through an operator, a look or an order
+type T ← T(I64)
+  (a: T) < (b: T) ← f(1) = 0
+type L ← L(I64)
+  f"{t}" ← f"{g(1)}"
+f(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else f(n - 1) + (if T(n) < T(3) then 1 else 0)
+g(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else g(n - 1) + length(f"{[L(n)]}")
+sorted(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else sorted(n - 1) + length(sort([S(n), S(3)]))
+type S ← S(I64)
+  (a: S) < (b: S) ← sorted(1) = 0
+-- 6:11: shrinks is built only for a function that calls itself, and f uses T.<, which leads back to f; leave it out
+-- 9:11: shrinks is built only for a function that calls itself, and g uses f"{L}", which leads back to g; leave it out
+-- 12:11: shrinks is built only for a function that calls itself, and sorted uses Array.sort, which leads back to sorted; leave it out
+
+== not built yet: back through JSON alone
+type J ← J(I64)
+  toJson(t: J) → String ← f"{h(1)}"
+  fromJson(text: String) → Result J String ← Ok(J(k(1)))
+type R ← ⟨all: Array J⟩
+h(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else h(n - 1) + length(toJson(⟨all: [J(n)]⟩))
+k(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else k(n - 1) + (if R.fromJson("") is Ok(_) then 1 else 0)
+-- 6:11: shrinks is built only for a function that calls itself, and h uses toJson, which leads back to h; leave it out
+-- 9:11: shrinks is built only for a function that calls itself, and k uses Json.fromJson, which leads back to k; leave it out
+
+== not built yet: in its own signature, or in that of another
+a(n: I64) → I64
+  requires n < 1 ∨ a(1) = 0
+  shrinks n
+  ← if n = 0 then 0 else a(n - 1)
+b(n: I64) → Result I64 String
+  shrinks n
+  validates b(n + 1) = Ok(1) else "x"
+  ← if n = 0 then Ok(0) else b(n - 1)
+c(n: I64) → I64
+  shrinks c(n)
+  ← if n = 0 then 0 else c(n - 1)
+d(n: I64) → (r: I64)
+  shrinks n
+  ensures r = 0 ∨ d(n) = r
+  ← if n = 0 then 0 else d(n - 1)
+lower(n: I64) → I64 ← if n ≤ 0 then 0 else g(n - 1)
+g(n: I64) → I64
+  requires lower(n) ≥ 0
+  shrinks n
+  ← if n = 0 then 0 else g(n - 1)
+wants(n: I64) → Result I64 String
+  validates e(1) = 0 else "x"
+  ← Ok(n)
+e(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else e(n - 1) + getOr(wants(n), 0)
+-- 3:11: shrinks looks only at calls below ←, and a calls itself above it, too; leave it out
+-- 6:11: shrinks looks only at calls below ←, and b calls itself above it, too; leave it out
+-- 10:11: shrinks looks only at calls below ←, and c calls itself above it, too; leave it out
+-- 13:11: shrinks looks only at calls below ←, and d calls itself above it, too; leave it out
+-- 19:11: shrinks is built only for a function that calls itself, and g uses lower, which leads back to g; leave it out
+-- 25:11: shrinks is built only for a function that calls itself, and e uses wants, which leads back to e; leave it out
+
+== not built yet: at a local function
+f(n: I64) → I64 ←
+  go(k: I64) → I64
+    shrinks k
+    ← if k = 0 then 0 else go(k - 1)
+  go(n)
+-- 3:5: shrinks at a local function is not built yet; make it a function of the file, or leave shrinks out
+
+== not built yet: requires at a local function
+f(n: I64) → I64 ←
+  go(k: I64) → I64 requires k ≥ 0 ← if k = 0 then 0 else go(k - 1)
+  go(n)
+-- 2:20: requires at a local function is not built yet; make it a function of the file, or leave requires out
+
+== not built yet: uses at a local function
+use std.io
+main() → Result Unit IOError
+  uses stdout
+  ←
+  go(k: I64) → Result Unit IOError
+    uses stdout
+    ← if k = 0 then Ok(()) else io.print(f"{k}")
+  go(1)
+-- 6:5: uses at a local function is not built yet; make it a function of the file, or leave uses out
+
+== not built yet: back through the rule of a type
+type S ← ⟨k: I64, j: I64⟩
+  requires f(k) ≥ 0
+f(n: I64) → (r: I64)
+  ensures r ≥ 0
+  shrinks abs(n)
+  ←
+  s: S ← ⟨k: n, j: 1⟩
+  if n = 0 then s.j else f(0)
+type A ← ⟨k: I64⟩
+  requires g(k) ≥ 0
+type Read ← ⟨all: Array A⟩
+g(n: I64) → (r: I64)
+  ensures r ≥ 0
+  shrinks abs(n)
+  ← if n = 0 then 0 else if Read.fromJson("") is Ok(_) then g(0) else 0
+-- 5:11: shrinks is built only for a function that calls itself, and f uses the rule of S, which leads back to f; leave it out
+-- 14:11: shrinks is built only for a function that calls itself, and g uses Json.fromJson, which leads back to g; leave it out
+
+== a message shows what the program says, and no name that the compiler gave
+small(k: I64[0..=5]) → I64 ← k
+f(low: I64, high: I64) → I64
+  shrinks high - low
+  ← if low ≥ high then 0 else f(low + 1, high) + small(high - low)
+g(n: I64, k: I64[0..=5]) → I64
+  shrinks n
+  ← if n ≤ 0 then k else g(n - 1, k + 1)
+-- 4:61: small wants k: I64[0..=5]; nothing says that 0 ≤ high - low ≤ 5. Say it in front of this, as in: guard 0 ≤ high - low ≤ 5 else …
+-- 7:37: g wants k: I64[0..=5]; nothing says that 0 ≤ k + 1 ≤ 5, and k + 1 is 1 to 6. Say it in front of this, as in: guard 0 ≤ k + 1 ≤ 5 else …

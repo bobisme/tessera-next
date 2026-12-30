@@ -202,6 +202,13 @@ let maker_id type_name = below_id type_name "make"
 let is_ruled (table : table) name = match Hashtbl.find_opt table name with Some d -> d.ruled | None -> false
 let is_rule id = String.ends_with ~suffix:".(rule)" id
 
+(* For a function with shrinks: what each call of itself owes, that the number is smaller than before. No program can write this name either. It begins like that of a
+   function, since other names below a type stand for signs, see Syntax.is_unnamed. *)
+let smaller = ".smaller than before"
+let smaller_id id = id ^ smaller
+let is_smaller id = String.ends_with ~suffix:smaller id
+let own_of_smaller id = if is_smaller id then String.sub id 0 (String.length id - String.length smaller) else id
+
 (* The type that this rule or this Score.make belongs to, if nobody has written the function. *)
 let made_for (table : table) id =
   match String.rindex_opt id '.' with

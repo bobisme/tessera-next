@@ -309,10 +309,17 @@ closedAt(p: Parser) → I64 ←
 
 behindBrackets(p: Parser) → Token ← p.tokens[closedAt(p)].token
 
-## Does the line hold a ← outside of brackets? Then it is a binding.
+## What a function promises stands behind one of these.
+promising: Array String ← ["uses", "requires", "validates", "ensures", "shrinks"]
+
+## Does the line hold a ← outside of brackets? Then it is a binding. So is go(k: I64) → I64 with requires below it: `binding` says that this is not built.
+## Behind g(1) + or a → at the end of the line, `requires` is a name like any other: there no type can end.
 isBinding(p: Parser) → Bool ←
+  isCall ← peek(p) is Lower(_) ∧ ahead(p, 1).token = Token.Sign("(") ∧ ahead(p, 1).glued
   go(i: I64, depth: I64) → Bool ←
-    if depth = 0 ∧ p.tokens[i].first ∧ i ≠ p.i then false
+    if depth = 0 ∧ p.tokens[i].first ∧ i ≠ p.i then match p.tokens[i].token
+      Lower(word) → isCall ∧ word ∈ promising ∧ p.tokens[i].at.column > place(p).column ∧ ¬p.tokens[i + 1].glued ∧ p.tokens[i - 1].token is Sign(")" | "]") | Lower(_) | Upper(_)
+      _ → false
     else match p.tokens[i].token
       Sign("←") if depth = 0 → true
       Sign("(" | "[" | "⟨" | "{") → go(i + 1, depth + 1)
@@ -788,6 +795,7 @@ binding(p: Parser) → Read Binding ←
       (⟨params, result, names⟩, p) ← signature(advance(p))?
       match names
         [first, .._] → wrong(first.at, "a name for the result of a local function is not built yet")
+        [] if peek(p) is Lower(word) ∧ word ∈ promising → wrong(place(p), f"{word} at a local function is not built yet; make it a function of the file, or leave {word} out")
         [] →
           (body, p) ← block(expect(p, "←")?)?
           kind: Type ← ⟨shape: TypeShape.FunctionOf(filterMap(params, .kind), result), at⟩
@@ -929,7 +937,7 @@ clauses(p: Parser, all: Clauses) → Read Clauses ←
       guard atWord(p, "else") else fail(p, "else and the error, as in 'validates 0 < n else \"too small\"'")
       (bad, p) ← expr(advance(p))?
       clauses(p, ⟨..all, promises: ⟨..all.promises, validates: [..all.promises.validates, (one, bad)]⟩⟩)
-    Lower("shrinks") → wrong(place(p), "'shrinks' is not built yet")
+    Lower("shrinks") → wrong(place(p), "not built here yet: shrinks")
     _ → Ok((all, p))
 
 ## Ord a, or toJson(a) → String
@@ -1263,7 +1271,7 @@ belowType(p: Parser, owner: String, params: Array String, public: Bool) → Read
     (Lower("pub"), _) if ¬public → belowType(advance(p), owner, params, true)
     (Lower("requires"), _) if ¬(next = Token.Sign("(") ∧ ahead(p, 1).glued) → wrong(at, "not built here yet: requires below a type")
     (Lower("where"), _) if next ≠ Token.Sign("(") → wrong(at, "'where' below a type is not built yet")
-    (Lower(word), _) if word ∈ ["validates", "ensures"] ∧ next ≠ Token.Sign("(") → wrong(at, f"the rule of a type stands behind 'requires', not behind '{word}'")
+    (Lower(word), _) if word ∈ ["validates", "ensures", "shrinks"] ∧ next ≠ Token.Sign("(") → wrong(at, f"the rule of a type stands behind 'requires', not behind '{word}'")
     (Lower(name), Sign("(")) if name ≠ "_" →
       (shape, p) ← function(advance(p), f"{owner}.{name}")?
       Ok((⟨shape, public, at⟩, p))

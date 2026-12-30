@@ -176,6 +176,20 @@ firstAbove(ns: Array I64) → I64 ←
     guard n < 3 else continue
   0
 
+# These stand below the signature of a function, but not behind a sign at the end of a line.
+raised(requires: I64) → I64 ←
+  less(1) +
+    requires + 1
+both(ensures: Bool) → Bool ←
+  less(1) = 0 ∧
+    ensures = true
+handed(shrinks: I64 → I64) → I64 ←
+  less(5) →
+    shrinks
+
+test "values called requires, ensures and shrinks"
+  assert raised(2) = 3 ∧ both(true) ∧ handed(less) = 3
+
 test "values called return and continue"
   assert less(3) = 2 ∧ firstAbove([1, 4]) = 7 ∧ firstAbove([1]) = 0
 

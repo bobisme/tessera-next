@@ -31,3 +31,10 @@ test "a guard in front of a call in the last place"
     guard n < 300000 else n
     go(n + 1)
   assert count(300000, 0) = 150000 ∧ go(0) = 300000
+
+counted(n: I64, found: I64) → I64
+  shrinks n
+  ← if n = 0 then found else counted(n - 1, found + 1)
+
+test "shrinks in front of a call in the last place"
+  assert counted(300000, 0) = 300000

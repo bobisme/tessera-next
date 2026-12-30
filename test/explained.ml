@@ -282,7 +282,7 @@ let () =
           done
       | [ "--loops"; folder ] ->
           all_ways := Filename.basename folder = "explained";
-          List.iter (words folder) [ ("forms", forms); ("callers", [ "bump"; "twice"; "process"; "marked"; "raised" ]); ("ways", [ "main"; "again" ]) ];
+          List.iter (words folder) [ ("forms", forms); ("callers", [ "bump"; "twice"; "process"; "marked"; "raised"; "filled" ]); ("ways", [ "main"; "again" ]) ];
           if !all_ways then large ();
           Array.iter (fun file -> if Filename.check_suffix file ".tes" then let path = Filename.concat folder file in judge path (Build.read_file path) [ "0"; "7"; "40" ]) (Sys.readdir folder)
       | file :: "--" :: words -> judge ~words file (Build.read_file file) [ (if Unix.isatty Unix.stdin then "" else In_channel.input_all stdin) ]

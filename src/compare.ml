@@ -283,6 +283,7 @@ let obstacle old now id =
   match (Hashtbl.find_opt old.program.functions id, Hashtbl.find_opt now.program.functions id) with
   | None, _ | _, None -> Some "a constant, and what uses it cannot be compared"
   | _ when is_rule id -> Some "the rule of a type"
+  | _ when is_smaller id -> Some "what shrinks says"
   | Some f, Some g ->
       let functions program (f : func) = List.exists (fun ty -> List.mem "→" (types_in program ty)) (of_result f :: of_params f) in
       if f.uses <> [] || g.uses <> [] then Some ("uses " ^ String.concat ", " (if g.uses = [] then f.uses else g.uses))
@@ -904,7 +905,7 @@ let targets old now =
     in
     match near [ id ] with
     | [] when Hashtbl.mem now.program.constants id && Hashtbl.find_all callers id = [] -> () (* only tests use it *)
-    | [] when is_rule id -> ()
+    | [] when is_rule id || is_smaller id -> ()
     | [] -> lost := (id, Option.value ~default:"" (obstacle old now id)) :: !lost
     | found -> List.iter (fun target -> Hashtbl.replace chosen target (id :: Option.value ~default:[] (Hashtbl.find_opt chosen target))) found
   in
@@ -912,7 +913,7 @@ let targets old now =
   let quiet = List.filter (fun id -> not (Hashtbl.mem chosen id)) by_types in
   List.iter one quiet;
   (* What calls the rule of a type is a caller of what the rule calls. *)
-  let rec above id = List.concat_map (fun one -> if one = id then [] else if is_rule one then above one else [ one ]) (Hashtbl.find_all callers id) in
+  let rec above id = List.concat_map (fun one -> if one = id then [] else if is_rule one || is_smaller one then List.filter (( <> ) id) (above one) else [ one ]) (Hashtbl.find_all callers id) in
   let rec around seen id = (* the nearest callers of this one that can be compared *)
     let next = List.filter (fun id -> not (List.mem id seen)) (List.sort_uniq compare (above id)) in
     let good, others = List.partition (fun id -> obstacle old now id = None) next in

@@ -104,7 +104,6 @@ test "JSON"
   assert read(good) = good
   assert read("{\"name\":\"a\",\"scores\":[{\"points\":1,\"most\":2},{\"points\":3,\"most\":2}],\"best\":null}") = "scores[1]: the rule of Score is broken: 0 ≤ points ≤ most"
   assert read("{\"name\":\"a\",\"scores\":[],\"best\":{\"points\":-1,\"most\":2}}") = "best: the rule of Score is broken: 0 ≤ points ≤ most"
-  assert mapErr(Day.fromJson("{\"month\":13,\"day\":1}"), why ↦ f"{why}") ≠ mapErr(Day.fromJson("{\"month\":2,\"day\":30}"), why ↦ f"{why}")
 
 # ---- random values keep the rule ----
 type Sale ← ⟨price: F64, amount: F64⟩

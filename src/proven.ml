@@ -2016,8 +2016,15 @@ let calls ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : (expr -> take
           let goal = term env condition.test in
           (* At the argument, if it is about one. *)
           let at = match condition.limit with Some { name; _ } -> Option.value ~default:at (List.assoc_opt name places) | None -> at in
+          let is_refused = match on_limit with
+            | Some refuse when is_smaller callee && proven t facts goal <> Proven && proven t facts (not_ t goal) = Proven ->
+                refuse (at, condition.words ^ ", but in this call it gets no smaller");
+                true
+            | _ -> false
+          in
           if is_asked callee && is_wanted condition then ask names facts condition goal ~at ~callee ~value:(limited env condition) ~by_name ~is_place:(is_place g condition);
-          assume facts goal
+          (* What is not so says nothing about the next call. *)
+          if is_refused then facts else assume facts goal
         in
         List.fold_left one facts g.requires)
     in
@@ -2236,7 +2243,7 @@ let calls ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : (expr -> take
   (* Most functions call nothing that requires something. *)
   let is_made (e : expr) tag = on_limit <> None && has_rules && Rules.has_rule table e.ty tag in
   let rec asks (e : expr) =
-    (match e.e with Global (id, _) -> List.exists is_wanted (find id).requires && is_asked id | Product _ -> is_made e 0 | Case (tag, _) -> is_made e tag | Keeps _ -> on_limit <> None | _ -> false) || List.exists asks (children e)
+    (match e.e with Global (id, _) -> (List.exists is_wanted (find id).requires && is_asked id) || (on_limit <> None && is_smaller id) | Product _ -> is_made e 0 | Case (tag, _) -> is_made e tag | Keeps _ -> on_limit <> None | _ -> false) || List.exists asks (children e)
   in
   let has_limit (f : func) = on_limit <> None && List.exists (fun (promise : promise) -> promise.holds.limit <> None) f.ensures in
   List.iter (fun f -> if watch <> None || has_limit f || List.exists asks (conditions f @ Option.to_list (the_body f)) then through f) functions;

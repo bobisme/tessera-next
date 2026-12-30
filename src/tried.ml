@@ -21,7 +21,7 @@ let obstacle program (f : func) =
 
 (* Those with promises, in the order in which they stand in the files. `all`: also those without, to measure what this would say. *)
 let functions ?(all = false) program =
-  let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && (not (is_rule f.id)) && (all || has_promises f) then f :: found else found) program.functions [] in
+  let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && not (is_rule f.id || is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
   List.sort (fun (a : func) (b : func) -> compare (a.at.file, a.at.line, a.id) (b.at.file, b.at.line, b.id)) ours
 
 (* ---- values of opaque types ---- *)
@@ -383,7 +383,8 @@ let try_one program ~texts id =
   (* The function calls itself with what it does not allow: then it is the caller at fault. The message has the place of the call, so a call that
      another function makes looks different. *)
   let own_calls =
-    let names (e : expr) = match e.e with Global (other, _) when other = id -> List.map (fun (c : condition) -> Eval.place program e.pos ^ c.words) f.requires | _ -> [] in
+    let owed (e : expr) (g : func) = List.map (fun (c : condition) -> Eval.place program e.pos ^ c.words) g.requires in
+    let names (e : expr) = match e.e with Global (other, _) when other = id -> owed e f | Global (other, _) when other = smaller_id id -> owed e (Hashtbl.find program.functions other) | _ -> [] in
     List.sort_uniq compare (List.concat_map names (List.concat_map Places.all_of (Compare.code_of f)))
   in
   let starts_with_one all why = List.exists (fun words -> String.starts_with ~prefix:words why) all in

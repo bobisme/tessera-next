@@ -398,9 +398,15 @@ use std.io
 …
 -- 2:3: there is no function loopDecreasing
 
-== not built, `shrinks`: block `power(base: I64, n: I64) → I64`
-…
--- 2:3: 'shrinks' is not built yet
+== not built, `shrinks`: functions that call each other
+isEven(n: I64) → Bool
+  shrinks n
+  ← n = 0 ∨ isOdd(n - 1)
+isOdd(n: I64) → Bool
+  shrinks n
+  ← n ≠ 0 ∧ isEven(n - 1)
+-- 2:11: shrinks is built only for a function that calls itself, and isEven uses isOdd, which leads back to isEven; leave it out
+-- 5:11: shrinks is built only for a function that calls itself, and isOdd uses isEven, which leads back to isOdd; leave it out
 
 == not built, `Array F64 [rows, columns]`: block `## How far each prediction is off: one number for each row of `inputs`.`
 …
@@ -437,9 +443,9 @@ shown(sales: Stream Sale IOError) → Result (Array String) IOError
 …
 -- 1:1: there is no module std.process, or it is not built yet
 
-== not built, `shrinks`: block `## Uploads every item, and tries the failed ones again up to `tries` times.`
+== block `## Uploads every item, and tries the failed ones again up to `tries` times.`
 …
--- 6:3: 'shrinks' is not built yet
+-- 10:3: expected a value, found assert
 
 == not built, `where area(s) → F64`: block `largest(items: Array a) → Option a`
 …
@@ -470,6 +476,14 @@ f(n: I64) → I64 ←
   assert m > n
   m
 -- 3:3: expected a value, found assert
+
+== not built, `requires`: at a local function
+f(n: I64) → I64 ←
+  go(k: I64) → I64
+    requires k ≥ 0
+    ← if k = 0 then 0 else go(k - 1)
+  go(n)
+-- 3:5: requires at a local function is not built yet; make it a function of the file, or leave requires out
 
 == not built, `small(k: I64) → Day`: a local function
 type Day ← I64[1..=7]
@@ -553,14 +567,6 @@ without residuals(
 …
 -- good
 
-== rest of block `power(base: I64, n: I64) → I64`
-without the line shrinks n
-…
-
-test power
-  2, 10 ⇒ 1024
--- good
-
 == rest of block `largest(items: Array a) → Option a`
 without totalArea
 …
@@ -620,7 +626,9 @@ next(n: I64) → I64 ←
   m ← n + 1
   guard m > n else impossible("why this cannot be")
   m
-power(base: I64, n: I64) → I64 ← if n ≤ 0 then 1 else base × power(base, n - 1)
+power(base: I64, n: I64) → I64
+  shrinks n
+  ← if n = 0 then 1 else base × power(base, n - 1)
 steps(n: I64) → Result I64 I64 ← loopFuel(n, 100, x ↦ if x > 99 then Step.Stop(x) else Step.Continue(x × 3))
 score(points: I64, most: I64) → Result Score String ←
   guard 0 ≤ points ≤ most else Err(f"{points} of {most} points")

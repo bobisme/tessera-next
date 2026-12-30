@@ -109,14 +109,25 @@ let is_too_large id arguments =
 
 (* What stands behind `requires` below the type. The rule can call any function, so its steps are counted, apart from those of whoever asks. *)
 exception Enough
-let asked : (program * value Known.t * Eval.known) option ref = ref None
+
+(* A line of a rule for the fields of a value, and what else a field could be that breaks it: which one, and what it is compared with. *)
+type line = { holds : value list -> value; asks : (int * Syntax.compare * (value list -> value)) option }
+
+(* `rules`: the lines of each type, and all that its rule asks. Without that each value would prepare them anew. *)
+type asked = { program : program; constants : value Known.t; known : Eval.known; rules : (string, line list * (value list -> value) list) Hashtbl.t }
+
+let asked : asked option ref = ref None
+
+let asked_of program =
+  match !asked with
+  | Some found when found.program == program -> found
+  | _ ->
+      let found = { program; constants = Known.create 16; known = nothing_known ~counted:true; rules = Hashtbl.create 8 } in
+      asked := Some found;
+      found
 
 let apart ~steps program work =
-  let constants', known' = match !asked with Some (other, constants, known) when other == program -> (constants, known) | _ ->
-    let found = (Known.create 16, nothing_known ~counted:true) in
-    asked := Some (program, fst found, snd found);
-    found
-  in
+  let { constants = constants'; known = known'; _ } = asked_of program in
   let before = (!constants, !Eval.known, !step, !called) and left = ref steps in
   constants := constants';
   Eval.known := known';
@@ -138,25 +149,40 @@ let keeping_own_rule program ty (value : value) =
   | Con (key, types), P parts when is_ruled program.types key ->
       let f = Hashtbl.find program.functions (rule_id key) in
       let found = Array.of_list parts in
-      let env () = inside program f types (Array.to_list found) in
-      let place own = List.find_index (fun ((pattern : pattern), _) -> pattern.p = PName own) f.params in
-      let is_broken test = int (eval (env ()) test) = 0L in
-      let one test =
-        if is_broken test then (
-          (match Drawn.asks_of test with
-          | Some (own, op, _, other) -> (
-              match (place own, eval (env ()) other) with
-              | Some i, I n when look other.ty = i64 -> found.(i) <- I (match op with Lt -> checked Sub n 1L | Gt | Ne -> checked Add n 1L | Eq | Le | Ge -> n)
-              | Some i, F x -> found.(i) <- F (match op with Lt -> x -. 1.0 | Gt | Ne -> x +. 1.0 | Eq | Le | Ge -> x)
-              | _ -> raise No_number)
-          | None -> raise No_number);
-          if is_broken test then raise No_number)
+      let prepare () =
+        let ready = prepared program f types in
+        let place own = List.find_index (fun ((pattern : pattern), _) -> pattern.p = PName own) f.params in
+        let one test =
+          let asks = match Drawn.asks_of test with
+            | Some (own, op, _, other) when List.mem (look other.ty) [ i64; f64 ] -> Option.map (fun i -> (i, op, ready other)) (place own)
+            | _ -> None
+          in
+          { holds = ready test; asks }
+        in
+        let own = List.filter (fun (c : condition) -> c.limit = None) f.requires in
+        (List.concat_map (fun (c : condition) -> List.map one (Drawn.conjuncts c.test)) own, List.map (fun (c : condition) -> ready c.test) f.requires)
       in
-      let own = List.filter (fun (c : condition) -> c.limit = None) f.requires in
+      let is_broken holds = int (holds (Array.to_list found)) = 0L in
+      let one { holds; asks } =
+        if is_broken holds then (
+          (match Option.map (fun (i, op, other) -> (i, op, other (Array.to_list found))) asks with
+          | Some (i, op, I n) -> found.(i) <- I (match op with Lt -> checked Sub n 1L | Gt | Ne -> checked Add n 1L | Eq | Le | Ge -> n)
+          | Some (i, op, F x) -> found.(i) <- F (match op with Lt -> x -. 1.0 | Gt | Ne -> x +. 1.0 | Eq | Le | Ge -> x)
+          | _ -> raise No_number);
+          if is_broken holds then raise No_number)
+      in
       let work () =
-        List.iter (fun (c : condition) -> List.iter one (Drawn.conjuncts c.test)) own;
+        let rules = (asked_of program).rules and name = Types.show ~exact:true ty in
+        let lines, all = match Hashtbl.find_opt rules name with
+          | Some found -> found
+          | None ->
+              let made = prepare () in
+              Hashtbl.replace rules name made;
+              made
+        in
+        List.iter one lines;
         (* What was changed last can break what was asked first, and a limit too. *)
-        if List.exists (fun (c : condition) -> is_broken c.test) f.requires then raise No_number
+        if List.exists is_broken all then raise No_number
       in
       (try apart ~steps:20_000 program work with Stop _ | Enough | Stack_overflow | Out_of_memory -> raise No_number);
       P (Array.to_list found)

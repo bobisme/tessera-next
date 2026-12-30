@@ -13,9 +13,3 @@ property "p"
   for f: I64 → I64
     assert f(1) = f(1)
 -- 2:10: a property does not work for I64 → I64
-
-== not built yet: shrinks
-f(n: I64) → I64
-  shrinks n
-  ← if n = 0 then 0 else f(n - 1)
--- 2:3: 'shrinks' is not built yet

@@ -148,43 +148,54 @@ let rec is_quiet e =
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Part _ | If _ | Let _ | Is _ | Compare _ | ToFloat _ | Case _ -> all (children e)
   | _ -> false
 
+(* The same with `change` made of each part that stands directly in it. *)
+let with_parts change e =
+  let all = List.map change in
+  let desc = match e.e with
+    | (Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _) as same -> same
+    | Join parts -> Join (all parts)
+    | Show a -> Show (change a)
+    | Case (tag, parts) -> Case (tag, all parts)
+    | Product parts -> Product (all parts)
+    | Part (a, i) -> Part (change a, i)
+    | Array items -> Array (List.map (function One a -> One (change a) | Spread a -> Spread (change a)) items)
+    | Index (a, b) -> let a = change a in Index (a, change b)
+    | Call (f, parts) -> let f = change f in Call (f, all parts)
+    | Lambda (params, a) -> Lambda (params, change a)
+    | Itself (name, a) -> Itself (name, change a)
+    | If (a, b, c) -> let a = change a in let b = change b in If (a, b, change c)
+    | Match (a, arms) ->
+        let a = change a in
+        Match (a, List.map (fun (arm : arm) -> let guard = Option.map change arm.guard in { arm with guard; body = change arm.body }) arms)
+    | Is (a, p) -> Is (change a, p)
+    | Let (p, a, b) -> let a = change a in Let (p, a, change b)
+    | Arithmetic (op, a, b) -> let a = change a in Arithmetic (op, a, change b)
+    | Compare (op, a, b) -> let a = change a in Compare (op, a, change b)
+    | Negative a -> Negative (change a)
+    | ToFloat a -> ToFloat (change a)
+    | Try a -> Try (change a)
+    | Return a -> Return (change a)
+    | Keeps kept -> Keeps { kept with value = change kept.value }
+  in
+  { e with e = desc }
+
 (* What a built program has of it: the values alone, without the `Keeps` around them. So it is the same program with and without lengths and limits.
    `rule`: what has to be called in place of a plain record of this type, see `built_program`. *)
 let rec built ?(rule = fun _ -> None) e =
   let built = built ~rule in
-  let all = List.map built in
-  let desc = match e.e with
-    | (Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Local _ | Global _ | Constant _) as same -> same
-    | Join parts -> Join (all parts)
-    | Show a -> Show (built a)
-    | Case (tag, parts) -> Case (tag, all parts)
-    | Product parts -> ( match rule e.ty with
-        | Some (id, types) -> Call ({ e with e = Global (id, types); ty = Fun (List.map (fun part -> part.ty) parts, e.ty) }, all parts)
-        | None -> Product (all parts))
-    | Part (a, i) -> Part (built a, i)
-    | Array items -> Array (List.map (function One a -> One (built a) | Spread a -> Spread (built a)) items)
-    | Index (a, b) -> Index (built a, built b)
-    | Call (f, parts) -> Call (built f, all parts)
-    | Lambda (params, a) -> Lambda (params, built a)
-    | Itself (name, a) -> Itself (name, built a)
-    | If (a, b, c) -> If (built a, built b, built c)
-    | Match (a, arms) -> Match (built a, List.map (fun (arm : arm) -> { arm with guard = Option.map built arm.guard; body = built arm.body }) arms)
-    | Is (a, p) -> Is (built a, p)
-    | Let (p, a, b) -> (
-        let b = built b in
-        match (p.p, a.e) with
-        (* The n of [n], if only the brackets of a binding named it. *)
-        | PName n, Call ({ e = Global ("Array.length", _); _ }, [ { e = Local _; _ } ]) when places_of n b = [] -> b.e
-        | _ -> Let (p, built a, b))
-    | Arithmetic (op, a, b) -> Arithmetic (op, built a, built b)
-    | Compare (op, a, b) -> Compare (op, built a, built b)
-    | Negative a -> Negative (built a)
-    | ToFloat a -> ToFloat (built a)
-    | Try a -> Try (built a)
-    | Return a -> Return (built a)
-    | Keeps { value; _ } -> (built value).e
-  in
-  { e with e = desc }
+  match e.e with
+  | Let (p, a, b) -> (
+      let b = built b in
+      match (p.p, a.e) with
+      (* The n of [n], if only the brackets of a binding named it. *)
+      | PName n, Call ({ e = Global ("Array.length", _); _ }, [ { e = Local _; _ } ]) when places_of n b = [] -> { e with e = b.e }
+      | _ -> { e with e = Let (p, built a, b) })
+  | Product parts -> (
+      match rule e.ty with
+      | Some (id, types) -> { e with e = Call ({ e with e = Global (id, types); ty = Fun (List.map (fun part -> part.ty) parts, e.ty) }, List.map built parts) }
+      | None -> with_parts built e)
+  | Keeps { value; _ } -> { e with e = (built value).e }
+  | _ -> with_parts built e
 
 (* The names that a pattern binds, with their types. *)
 let rec bound pattern =

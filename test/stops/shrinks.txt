@@ -1,0 +1,30 @@
+== the number stays the same
+type Op ← Down(I64) | Stop
+go(ops: Array Op, n: I64) → I64
+  shrinks n
+  ← match ops
+    [Down(k), ..rest] → go(rest, n - k)
+    _ → n
+main(input: String) → String ← f"{go([Op.Down(1), Op.Down(length(input))], 5)}"
+-- stopped: line 5: go shrinks n, but n = 4, n before = 4
+
+== it goes below zero
+down(n: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else down(n - 2)
+main(input: String) → String ← f"{down(5 + length(input))}"
+-- stopped: line 3: down shrinks n, so 0 ≤ n, but n = -1
+
+== already the first call
+down(n: I64) → I64
+  shrinks n
+  ← if n ≤ 0 then 0 else down(n - 2)
+main(input: String) → String ← f"{down(length(input) - 1)}"
+-- stopped: line 4: down shrinks n, so 0 ≤ n, but n = -1
+
+== handed on by its name, and a length
+parts(xs: Array I64) → I64
+  shrinks length(xs)
+  ← if length(xs) < 2 then 1 else sum(map([filter(xs, x ↦ x < xs[0]), filter(xs, x ↦ x ≥ xs[0])], parts))
+main(input: String) → String ← f"{parts([2, 3, length(input)])} {parts([2, 3])}"
+-- stopped: line 3: parts shrinks length(xs), but length(xs) = 2, length(xs) before = 2

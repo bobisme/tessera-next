@@ -20,11 +20,11 @@ twice(xs)  explained/callers.tes:15
     line 15  bump(xs, 1)  depends on the caller in bump, line 3: only if somebody else holds xs
     called from
       later:28  too large to look at from here: ask for later
-      main:63   too large to look at from here: ask for main
+      main:71   too large to look at from here: ask for main
   new memory: none
 {"function": "process", "file": "explained/callers.tes", "line": 13, "types": [], "copies": [
   {"file": "explained/callers.tes", "line": 13, "code": "bump(xs, 0)", "known": "depends on the caller", "why": ["only if somebody else holds xs"], "in": {"function": "bump", "file": "explained/callers.tes", "line": 3}}
-], "writtenAgain": [], "newMemory": [], "calledFrom": [{"function": "through", "file": "explained/callers.tes", "line": 19, "known": "nobody else holds it", "why": []}, {"function": "main", "file": "explained/callers.tes", "line": 63, "known": "nobody else holds it", "why": []}]}
+], "writtenAgain": [], "newMemory": [], "calledFrom": [{"function": "through", "file": "explained/callers.tes", "line": 19, "known": "nobody else holds it", "why": []}, {"function": "main", "file": "explained/callers.tes", "line": 71, "known": "nobody else holds it", "why": []}]}
 marked(seen, i)  explained/callers.tes:36
   copies
     line 38  [..seen.items, i]  depends on the caller: only if somebody else holds seen.items, and only if there is no room behind its last item
@@ -45,3 +45,10 @@ raised(xs, i)  explained/callers.tes:51
       limited:55   unknown: the call stands in a lambda or a limit that is not run there
   new memory
     line 51  x ↦ x + i  always: a function that holds i
+filled(xs, i)  explained/callers.tes:62
+  copies
+    line 66  update(xs, i, x ↦ x + i)  depends on the caller: only if somebody else holds xs
+    called from
+      main:71  nobody else holds it
+  new memory
+    line 66  x ↦ x + i  always: a function that holds i

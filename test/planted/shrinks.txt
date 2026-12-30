@@ -1,0 +1,264 @@
+== the number may be below zero
+src/definitions.ml
+--   { T.test = { number with e = T.Compare (Le, zero, number); ty = bool }; words = Printf.sprintf "%s shrinks %s, so 0 ≤ %s" own c.words c.words; shown; advice = None; limit = None }
+++   { T.test = { number with e = T.Compare (Eq, zero, zero); ty = bool }; words = Printf.sprintf "%s shrinks %s, so 0 ≤ %s" own c.words c.words; shown; advice = None; limit = None }
+
+== the number may be zero only once
+src/definitions.ml
+--   { T.test = { number with e = T.Compare (Le, zero, number); ty = bool }; words = Printf.sprintf "%s shrinks %s, so 0 ≤ %s" own c.words c.words; shown; advice = None; limit = None }
+++   { T.test = { number with e = T.Compare (Lt, zero, number); ty = bool }; words = Printf.sprintf "%s shrinks %s, so 0 ≤ %s" own c.words c.words; shown; advice = None; limit = None }
+
+== the number may stay the same
+src/definitions.ml
+--     let test = { T.test = make bool (T.Compare (Lt, number (), last)); words = own ^ " shrinks " ^ c.words; shown = [ (c.words, number ()); (c.words ^ " before", last) ]; advice = None; limit = None } in
+++     let test = { T.test = make bool (T.Compare (Le, number (), last)); words = own ^ " shrinks " ^ c.words; shown = [ (c.words, number ()); (c.words ^ " before", last) ]; advice = None; limit = None } in
+
+== a call by its name asks nothing
+src/definitions.ml
+--     | T.Global (other, types) when other = s.id -> (
+++     | T.Global (other, types) when other = s.id && false -> (
+
+== what is handed on is worked out twice
+src/definitions.ml
+--     let named = List.map2 (fun is_needed (a : T.expr) -> if is_plain is_needed a then (None, a) else let own = made "next" in (Some own, { a with e = T.Local own })) is_needed arguments in
+++     let named = List.map2 (fun is_needed (a : T.expr) -> if true || is_plain is_needed a then (None, a) else let own = made "next" in (Some own, { a with e = T.Local own })) is_needed arguments in
+
+== the arguments of the call are not looked into
+src/definitions.ml
+--     | T.Call (({ e = T.Global (other, types); _ } as f), arguments) when other = s.id -> call e f types (List.map go arguments)
+++     | T.Call (({ e = T.Global (other, types); _ } as f), arguments) when other = s.id -> call e f types arguments
+
+== shrinks without the lengths of the types
+src/definitions.ml
+--             let inner = Sizes.bind_lengths inner other_sizes in
+++             let inner = if true then inner else Sizes.bind_lengths inner other_sizes in
+
+== a call that certainly gets no smaller is a good one
+src/proven.ml
+--             | Some refuse when is_smaller callee && proven t facts goal <> Proven && proven t facts (not_ t goal) = Proven ->
+++             | Some refuse when is_smaller callee && false && proven t facts goal <> Proven && proven t facts (not_ t goal) = Proven ->
+
+== a call that may get no smaller is refused
+src/proven.ml
+--             | Some refuse when is_smaller callee && proven t facts goal <> Proven && proven t facts (not_ t goal) = Proven ->
+++             | Some refuse when is_smaller callee && proven t facts goal <> Proven ->
+
+== the made function is not looked at
+src/proven.ml
+--     (match e.e with Global (id, _) -> (List.exists is_wanted (find id).requires && is_asked id) || (on_limit <> None && is_smaller id) | Product _ -> is_made e 0 | Case (tag, _) -> is_made e tag | Keeps _ -> on_limit <> None | _ -> false) || List.exists asks (children e)
+++     (match e.e with Global (id, _) -> (List.exists is_wanted (find id).requires && is_asked id) | Product _ -> is_made e 0 | Case (tag, _) -> is_made e tag | Keeps _ -> on_limit <> None | _ -> false) || List.exists asks (children e)
+
+== check does not know which functions have a number
+src/check.ml
+--         let limited = Hashtbl.fold (fun id f found -> if has_limit f || Types.is_smaller id then id :: found else found) own [] in
+++         let limited = Hashtbl.fold (fun id f found -> if has_limit f then id :: found else found) own [] in
+
+== functions that call each other count as built
+src/check.ml
+--       match Places.way_back (Lazy.force program) id with
+++       match (ignore (Places.way_back (Lazy.force program) id); None) with
+
+== a call of itself in its own signature counts as built
+src/check.ml
+--     if names id (List.concat_map Places.all_of (T.conditions f)) then refused (Printf.sprintf "shrinks looks only at calls below ←, and %s calls itself above it, too" title)
+++     if false && names id (List.concat_map Places.all_of (T.conditions f)) then refused (Printf.sprintf "shrinks looks only at calls below ←, and %s calls itself above it, too" title)
+
+== shrinks where nothing calls itself
+src/check.ml
+--       | None when not (names smaller.id (List.concat_map Places.all_of (Option.to_list (T.the_body f)))) -> refused (Printf.sprintf "%s never calls itself, so shrinks says nothing here" title)
+++       | None when false && not (names smaller.id (List.concat_map Places.all_of (Option.to_list (T.the_body f)))) -> refused (Printf.sprintf "%s never calls itself, so shrinks says nothing here" title)
+
+== a constant leads nowhere
+src/places.ml
+--     | Global _ | Constant _ -> [ e ]
+++     | Global _ -> [ e ]
+
+== an operator leads nowhere
+src/places.ml
+--     | _ -> List.map (fun (id, types) -> { e with e = Global (id, types) }) (by_type program (fun (e : expr) -> e.ty) e)
+++     | _ -> []
+
+== JSON of a type leads nowhere
+src/places.ml
+--         | Some { body = None; _ }, [ ty ] when json && id = "Json.write" -> of_json "toJson" ty
+++         | Some { body = None; _ }, [ ty ] when json && id = "Json.write" -> ignore (of_json, ty)
+
+== reading JSON leads nowhere
+src/places.ml
+--         | Some { body = None; _ }, [ ty ] when json && id = "Json.read" -> of_json "fromJson" ty
+++         | Some { body = None; _ }, [ ty ] when json && id = "Json.read" -> ignore ty
+
+== without an operator nobody looks for JSON
+src/places.ml
+--   let unnamed = has_unnamed ~json program in
+++   let unnamed = has_unnamed program in
+
+== places: the made function stands there, too
+src/places.ml
+--         Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id || is_smaller f.id then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ cases_of f @ Option.to_list (the_body f) }) (Hashtbl.to_seq_values program.functions)
+++         Seq.filter_map (fun (f : func) -> if of_library f.at || is_made program f.id || (is_smaller f.id && false) then None else Some { id = f.id; own = own f.id; at = f.at; code = conditions f @ cases_of f @ Option.to_list (the_body f) }) (Hashtbl.to_seq_values program.functions)
+
+== behind a wrong call no other one is named
+src/proven.ml
+--           if is_refused then facts else assume facts goal
+++           if is_refused && false then facts else assume facts goal
+
+== a lambda that the number needs is worked out twice
+src/definitions.ml
+--     match e.e with T.Lambda _ -> not is_needed | T.Local _ | T.Int _ | T.Float _ | T.Text _ | T.Rune _ | T.Bool _ | T.Unit | T.Constant _ | T.Global _ -> true | _ -> false
+++     match e.e with T.Lambda _ -> true || is_needed | T.Local _ | T.Int _ | T.Float _ | T.Text _ | T.Rune _ | T.Bool _ | T.Unit | T.Constant _ | T.Global _ -> true | _ -> false
+
+== what is handed on is worked out from behind
+src/definitions.ml
+--     List.fold_right2 (fun (own, _) a rest -> match own with Some own -> bound own a rest | None -> rest) named arguments last
+++     List.fold_right2 (fun (own, _) a rest -> match own with Some own -> bound own a rest | None -> rest) (List.rev named) (List.rev arguments) last
+
+== handed on by its name, its parameters are turned round
+src/definitions.ml
+--             { e with e = T.Lambda (List.map (fun (own, ty) -> ({ T.p = T.PName own; pty = ty }, ty)) names, call { e with ty = result } e types values) }
+++             { e with e = T.Lambda (List.map (fun (own, ty) -> ({ T.p = T.PName own; pty = ty }, ty)) names, call { e with ty = result } e types (List.rev values)) }
+
+== shrinks at a local function is a call that is not closed
+src/parser.ml
+--       | LOWER word, { token = LOWER _; at; _ }, { token = SIGN "("; glued = true; _ } when List.mem word promising && lexeme.at.col > at.col ->
+++       | LOWER word, { token = LOWER _; at; _ }, { token = SIGN "("; glued = true; _ } when false && List.mem word promising && lexeme.at.col > at.col ->
+
+== shrinks at a local function: only a missing arrow
+src/parser.ml
+--       | LOWER word when List.mem word promising -> error (pos p) "%s at a local function is not built yet; make it a function of the file, or leave %s out" word word
+++       | LOWER word when false && List.mem word promising -> error (pos p) "%s at a local function is not built yet; make it a function of the file, or leave %s out" word word
+
+== requires is no name behind a sign at the end of the line
+src/parser.ml
+--           (not p.tokens.(i + 1).glued) && (match p.tokens.(i - 1).token with SIGN (")" | "]") | LOWER _ | UPPER _ -> true | _ -> false)
+++           (not p.tokens.(i + 1).glued) && (match p.tokens.(i - 1).token with SIGN (")" | "]") | LOWER _ | UPPER _ -> true | _ -> true)
+
+== a message names what the compiler made: now
+src/definitions.ml
+--   let old = made "now" in
+++   let old = rename "now" in
+
+== a message names what the compiler made: next
+src/definitions.ml
+--     let named = List.map2 (fun is_needed (a : T.expr) -> if is_plain is_needed a then (None, a) else let own = made "next" in (Some own, { a with e = T.Local own })) is_needed arguments in
+++     let named = List.map2 (fun is_needed (a : T.expr) -> if is_plain is_needed a then (None, a) else let own = rename "next" in (Some own, { a with e = T.Local own })) is_needed arguments in
+
+== the made function takes every type for I64
+src/definitions.ml
+--     let check = at unit (T.Call (at (Fun (List.map (fun (a : T.expr) -> a.ty) handed, unit)) (T.Global (id, types)), handed)) in
+++     let check = at unit (T.Call (at (Fun (List.map (fun (a : T.expr) -> a.ty) handed, unit)) (T.Global (id, List.map (fun _ -> i64) types)), handed)) in
+
+== a signature leads nowhere
+src/places.ml
+--   let all = List.concat_map start (List.concat_map all_of (conditions f @ Option.to_list (the_body f))) in
+++   let all = List.concat_map start (List.concat_map all_of (Option.to_list (the_body f))) in
+
+== the rule of a type leads nowhere
+src/places.ml
+--     | Product _ -> ( match look e.ty with Con (key, types) when is_ruled program.types key -> [ { e with e = Global (rule_id key, types) } ] | _ -> [])
+++     | Product _ -> ( match look e.ty with Con (key, types) when false && is_ruled program.types key -> [ { e with e = Global (rule_id key, types) } ] | _ -> [])
+
+== the rule of a type that is read leads nowhere
+src/places.ml
+--       (match look ty with Con (key, types) when own = None && name = "fromJson" && is_ruled program.types key -> visit (rule_id key) types | _ -> ());
+++       (match look ty with Con (key, types) when false && own = None && name = "fromJson" && is_ruled program.types key -> visit (rule_id key) types | _ -> ());
+
+== the rule of one type is kept for another one
+src/fitting.ml
+--         let rules = (asked_of program).rules and name = Types.show ~exact:true ty in
+++         let rules = (asked_of program).rules and name = key in
+
+== the made function is tried, too
+src/tried.ml
+--   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && not (is_rule f.id || is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
+++   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && not (is_rule f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
+
+== its own call is not its own fault
+src/tried.ml
+--     let names (e : expr) = match e.e with Global (other, _) when other = id -> owed e f | Global (other, _) when other = smaller_id id -> owed e (Hashtbl.find program.functions other) | _ -> [] in
+++     let names (e : expr) = match e.e with Global (other, _) when other = id -> owed e f | _ -> [] in
+
+== compare: the made function gives something else
+src/compare.ml
+--   | _ when is_smaller id -> Some "what shrinks says"
+++   | _ when is_smaller id && false -> Some "what shrinks says"
+
+== compare: the made function stands among the callers
+src/compare.ml
+--   let rec above id = List.concat_map (fun one -> if one = id then [] else if is_rule one || is_smaller one then List.filter (( <> ) id) (above one) else [ one ]) (Hashtbl.find_all callers id) in
+++   let rec above id = List.concat_map (fun one -> if one = id then [] else if is_rule one then List.filter (( <> ) id) (above one) else [ one ]) (Hashtbl.find_all callers id) in
+
+== places: a new number says nothing to the callers
+src/places.ml
+--           Some (name, (signature, List.map (fun (c : S.condition) -> c.words) promises.requires @ List.map (fun (c : S.condition) -> "0 ≤ " ^ c.words) (Option.to_list promises.shrinks), Hashtbl.find_all code pos.line))
+++           Some (name, (signature, List.map (fun (c : S.condition) -> c.words) promises.requires @ [], Hashtbl.find_all code pos.line))
+
+== a call in the guard of an arm is not looked at
+src/typed.ml
+--         Match (a, List.map (fun (arm : arm) -> let guard = Option.map change arm.guard in { arm with guard; body = change arm.body }) arms)
+++         Match (a, List.map (fun (arm : arm) -> let guard = arm.guard in { arm with guard; body = change arm.body }) arms)
+
+== a call in a local function is not looked at
+src/typed.ml
+--     | Lambda (params, a) -> Lambda (params, change a)
+++     | Lambda (params, a) -> Lambda (params, a)
+
+== a call in a text is not looked at
+src/typed.ml
+--     | Show a -> Show (change a)
+++     | Show a -> Show a
+
+== a call in a field is not looked at
+src/typed.ml
+--     | Part (a, i) -> Part (change a, i)
+++     | Part (a, i) -> Part (a, i)
+
+== a call in a record is not looked at
+src/typed.ml
+--     | Product parts -> Product (all parts)
+++     | Product parts -> Product parts
+
+== a call in a case is not looked at
+src/typed.ml
+--     | Case (tag, parts) -> Case (tag, all parts)
+++     | Case (tag, parts) -> Case (tag, parts)
+
+== a call in front of is is not looked at
+src/typed.ml
+--     | Is (a, p) -> Is (change a, p)
+++     | Is (a, p) -> Is (a, p)
+
+== a call in a comparison is not looked at
+src/typed.ml
+--     | Compare (op, a, b) -> let a = change a in Compare (op, a, change b)
+++     | Compare (op, a, b) -> Compare (op, a, change b)
+
+== a call in an index is not looked at
+src/typed.ml
+--     | Index (a, b) -> let a = change a in Index (a, change b)
+++     | Index (a, b) -> let a = change a in Index (a, b)
+
+== shrinks at toJson
+src/declarations.ml
+--     List.iter (fun (c : condition) -> error c.test.pos "%s is called wherever JSON is made or read, where nobody sees what it requires; take another name" name) (promises.requires @ Option.to_list promises.shrinks)
+++     List.iter (fun (c : condition) -> error c.test.pos "%s is called wherever JSON is made or read, where nobody sees what it requires; take another name" name) promises.requires
+
+== shrinks twice
+src/parser.ml
+--         if promises.shrinks <> None then error (pos p) "'shrinks' once: one number gets smaller at each call; for two that take turns write their sum";
+++         if promises.shrinks <> None && false then error (pos p) "'shrinks' once: one number gets smaller at each call; for two that take turns write their sum";
+
+== shrinks n, m
+src/parser.ml
+--         if is p "," then error (pos p) "shrinks says one number; for two that take turns write their sum";
+++         if is p "," && false then error (pos p) "shrinks says one number; for two that take turns write their sum";
+
+== shrinks as the rule of a type
+src/parser.ml
+--   | LOWER ("validates" | "ensures" | "shrinks" as word), _ when (next p).token <> SIGN "(" -> error at "the rule of a type stands behind 'requires', not behind '%s'" word
+++   | LOWER ("validates" | "ensures" as word), _ when (next p).token <> SIGN "(" -> error at "the rule of a type stands behind 'requires', not behind '%s'" word
+
+== a call behind ? is not looked at
+src/typed.ml
+--     | Try a -> Try (change a)
+++     | Try a -> Try a

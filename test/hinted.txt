@@ -936,6 +936,36 @@ type Both ← ⟨a: Link, b: Link⟩
 between(b: Both) → I64[1..] ← b.b.n - b.a.n
 -- 4:35: Score requires 0 ≤ points ≤ most
 
+== shrinks: what is proven, and what nobody can tell
+power(base: I64, n: I64) → I64
+  shrinks n
+  ← if n = 0 then 1 else base × power(base, n // 2)
+narrow(xs: Array I64 [n], low: I64[0..=n], high: I64[low..=n]) → I64
+  shrinks high - low
+  ← if low = high then low else
+    middle ← (low + high) // 2
+    if xs[middle] < 5 then narrow(xs, middle + 1, high) else narrow(xs, low, middle)
+total(xs: Array I64) → I64
+  shrinks length(xs)
+  ← match xs
+    [] → 0
+    [x, ..rest] → x + total(filter(rest, y ↦ y > x))
+split(xs: Array I64) → I64
+  shrinks length(xs)
+  ← if length(xs) < 2 then 0 else split(filter(xs, x ↦ x > xs[0]))
+other(n: I64, m: I64) → I64
+  shrinks n
+  ← if n = 0 then 0 else other(m, m)
+main(input: String) → String ← f"{other(length(input) - 1, 3)}"
+# The number needs a lambda that is handed on: worked out once, or this takes twice as long for each one inside of another.
+deeper(n: I64, g: I64 → I64) → I64
+  shrinks n + 0 × g(0)
+  ← if n = 0 then g(0) else deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, _ ↦ deeper(n - 1, a ↦ a))))))))))))))))))))))))
+-- 16:35: split shrinks length(xs)
+-- 19:26: other shrinks n, so 0 ≤ n
+-- 19:26: other shrinks n
+-- 20:35: other shrinks n, so 0 ≤ n
+
 == an order of its own, inside of others
 type Odd ← Odd(I64)
   Odd(a) < Odd(b) ← a ≤ b

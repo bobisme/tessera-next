@@ -961,7 +961,7 @@ type row = { what : about; line : Syntax.pos; place : (string * Syntax.pos) opti
 
 (* The function or the constant of the program that a place is in. *)
 let around (program : Typed.program) =
-  let all = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at then all else (f.at, id) :: all) program.functions [] in
+  let all = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || Types.is_smaller id then all else (f.at, id) :: all) program.functions [] in
   let all = Hashtbl.fold (fun id (value : Typed.expr) all -> if is_library value.pos then all else (value.pos, id) :: all) program.constants all in
   let all = Array.of_list (List.sort compare all) in
   fun (pos : Syntax.pos) ->
@@ -1269,7 +1269,7 @@ let distance a b =
   !row.(Array.length b)
 
 let wanted (program : Typed.program) name =
-  let own = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || f.body = None || Types.made_for program.types id <> None then all else (Scope.title id, id) :: all) program.functions [] in
+  let own = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || f.body = None || Types.made_for program.types id <> None || Types.is_smaller id then all else (Scope.title id, id) :: all) program.functions [] in
   let own = List.sort compare own in
   match List.assoc_opt name own with
   | Some id -> id

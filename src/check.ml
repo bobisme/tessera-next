@@ -91,6 +91,24 @@ let use_snapshot text =
          local_count := locals;
          found)
 
+(* `shrinks` looks only at where a function calls itself by its name in its body. If it comes back to itself in another way, nothing would ask there, so that is refused: through another
+   function, a constant that holds it, an operator, the look or the JSON of a type, or a line of its own signature. *)
+let shrinks_nowhere program (functions : Effects.one list) =
+  let one (smaller : Effects.one) =
+    let id = Types.own_of_smaller smaller.id in
+    let f : T.func = Hashtbl.find (Lazy.force program).T.functions id in
+    let names other = List.exists (fun (e : T.expr) -> match e.e with T.Global (found, _) -> found = other | _ -> false) in
+    let title = Scope.title id in
+    let refused text = [ ((Hashtbl.find (Lazy.force program).functions smaller.id).at, text ^ "; leave it out") ] in
+    if names id (List.concat_map Places.all_of (T.conditions f)) then refused (Printf.sprintf "shrinks looks only at calls below ←, and %s calls itself above it, too" title)
+    else
+      match Places.way_back (Lazy.force program) id with
+      | Some other -> refused (Printf.sprintf "shrinks is built only for a function that calls itself, and %s uses %s, which leads back to %s" title (Scope.title other) title)
+      | None when not (names smaller.id (List.concat_map Places.all_of (Option.to_list (T.the_body f)))) -> refused (Printf.sprintf "%s never calls itself, so shrinks says nothing here" title)
+      | None -> []
+  in
+  List.concat_map one (List.filter (fun (f : Effects.one) -> Types.is_smaller f.id) functions)
+
 (* Only for test/proven_random.ml: lengths and limits that are not proven come here, and the program runs all the same. *)
 let let_through : (pos * string) list ref option ref = ref None
 
@@ -253,7 +271,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
         let constants = constants source.name in
         let effects = Effects.summary ~library:library_functions ~table:shared.table own uses constants tests in
         let has_limit (f : T.func) = List.exists (fun (c : T.condition) -> c.limit <> None) (f.requires @ List.map (fun (one : T.promise) -> one.holds) f.ensures) in
-        let limited = Hashtbl.fold (fun id f found -> if has_limit f then id :: found else found) own [] in
+        let limited = Hashtbl.fold (fun id f found -> if has_limit f || Types.is_smaller id then id :: found else found) own [] in
         let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
         let rest = Lazy.from_val { Kept.functions = List.of_seq (Hashtbl.to_seq_values own); tests } in
         Hashtbl.replace known source.name { source; facts; rest; changed = true; fresh = true })
@@ -337,7 +355,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
       let unproven = List.filter (fun ((at : pos), _) -> not (List.exists (fun ((other : pos), _) -> other.line = at.line) broken)) (unproven one) in
       match !let_through with Some all -> all := unproven @ !all; broken | None -> broken @ unproven
     in
-    let broken = List.concat_map both all in
+    let broken = List.concat_map both all @ List.concat_map (fun one -> shrinks_nowhere to_run one.facts.effects.Effects.functions) all in
     (match Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken with
     | [] -> ()
     | found -> mistakes := List.rev (List.sort compare (found @ !mistakes)));

@@ -301,3 +301,22 @@ FAILED what first promises
   first(⟨parts: [0, -1], total: -1⟩) gives 0
   line 10: first ensures n ≤ s.total + 0, but n = 0, s = ⟨parts: [0, -1], total: -1⟩
 promises of left, first tried with 60 inputs, 1 broken
+
+== shrinks: the function itself breaks it, not its caller
+half(n: I64) → I64
+  shrinks n
+  ← if n < 2 then n else half(n // 2)
+-- n < 2 >> n < 0
+FAILED what half promises
+  half(0)
+  line 3: half shrinks n, but n = 0, n before = 0
+promises of half tried, 1 broken
+
+== the same rule for two types, each looked at with its own
+type Box a ← ⟨x: a, n: I64⟩
+  requires n = length(f"{x}")
+isKept(a: Box I64, b: Box Bool) → (r: Bool)
+  ensures r
+  ← a.n = length(f"{a.x}") ∧ b.n = length(f"{b.x}")
+-- ← a.n >> ← 0 + a.n
+promises of isKept tried with 60 inputs, 0 broken

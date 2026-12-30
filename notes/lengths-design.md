@@ -374,3 +374,21 @@ be in its key, also what is known there.
   A rule that stops itself (`items[0] > 0`, a sum that does not fit) stops `make` and JSON as well, and there is no `Err`; the guide says so. Random numbers are not mended for a type with
   parameters, so for `type Sum a` with `count = length(items)` none is found. Five types inside each other, each with a rule about the next one, are "too much to work out".
 - Of the 68 programs of `test/written/`, 36 are refused instead of 39.
+
+## 19. `shrinks`: the number that gets smaller (bn-2ttt)
+
+- **Two conditions, both like a `requires`.** `shrinks n` asks `0 ≤ n` of whoever calls the function, among its other `requires`. Where it calls itself, a function that no program can write, `f.smaller than before`, stands in front of
+  the call: it takes what is handed on and the number of now, does nothing, and requires that the number is smaller (`Definitions.shrinking`). So the prover, hints, stops with both numbers, `tessera test` and the evaluator needed
+  almost nothing new, and a call in the last place stays a loop.
+- **`check` refuses** only a call where the prover shows that the number is not smaller. What is only not proven is a hint, as for `requires`, and is looked at when the program runs. What is proven is looked at as well (bn-ksb1):
+  200 million calls of a function that does nothing else take 0.9 s instead of 0.08 s, and 0.9 s instead of 0.5 s if each has one `remainder` to work out.
+- **What is handed on is worked out once**, and the number of now once for each call of the function, in front of everything else. If it stood at the call of itself, `ys ← update(xs, i, f)` and `filled(ys, i + 1)` with
+  `shrinks length(xs) - i` would copy the array in each round, and `map(t.below, total)` with `shrinks size(t)` would work out `size(t)` for each child. So a function whose number takes long gets slower by one more of it, and
+  a tree with `shrinks size(t)` by the depth of the tree.
+- **Taken here, since the guide leaves it open:** the number has to fit into 64 bits, also `high - low`; a function that never calls itself cannot have `shrinks`; one that counts up needs none, since it can always be left out.
+- **Not built:** functions that call each other, each with its own number, and any other way back that is no call by its name in the body: a constant that holds the function, an operator, the look or the JSON of a type, the
+  signature of another function or its own. Nothing would ask there, so `check` refuses it (`Check.shrinks_nowhere`, `Places.way_back`). Local functions have no `requires` either. `loopDecreasing`.
+- **Two ways back that nobody sees:** through a type parameter, where `f(x: a, n)` calls `toJson(x)` or compares, and the `toJson` or the `<` of the type calls `f`; and through a function that is handed in, `again(n) ← f(n, again)`. Such a
+  function can go on without an end, or until the calls are nested too deeply, as it could without `shrinks`.
+- **Known:** the number of the next call is worked out before what the function requires of that call. With `requires n > 0` and `shrinks 100 // n` a call with 0 says `division by zero` and not that `n > 0` is required.
+- Of the 68 programs of `test/written/`, 34 are refused instead of 36.

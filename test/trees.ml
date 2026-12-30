@@ -127,6 +127,7 @@ let of_definition definition =
               | Always c -> owed "ensures" c []
               | Cases all -> node "cases" (List.map (fun (wanted, (c : condition)) -> node ("ensures " ^ quoted c.words) [ of_pattern wanted; of_expr c.test ]) all))
             promises.ensures
+          @ List.map (fun (c : condition) -> node ("shrinks " ^ quoted c.words) [ of_expr c.test ]) (Option.to_list promises.shrinks)
         @ [ of_expr body ])
   | Constant { name; annotation; value; pub; pos } -> make ~pub pos ("constant " ^ name) (some annotation of_type @ [ of_expr value ])
   | RecordType { name; params; length; fields; rules; defaults; opaque; pub; pos } ->

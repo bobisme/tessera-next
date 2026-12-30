@@ -328,9 +328,10 @@ let failing_rules =
    FAILED \"in ensures\"\n  stopped: line 8: this cannot happen: 6 is large\n\
    FAILED \"in validates\"\n  stopped: line 8: this cannot happen: 7 is large\n\
    FAILED \"in the rule of another type\"\n  stopped: line 8: this cannot happen: 8 is large\n\
-   FAILED \"with a constant\"\n  stopped: line 23: this cannot happen: no limit\n\
-   FAILED \"in a constant, with a quotient of F64\"\n  stopped: line 28: division by zero\n\
-   8 tests run, 8 failed\n(code 1)"
+   FAILED \"in a record whose rule is asked, too\"\n  stopped: line 8: this cannot happen: 10 is large\n\
+   FAILED \"with a constant\"\n  stopped: line 26: this cannot happen: no limit\n\
+   FAILED \"in a constant, with a quotient of F64\"\n  stopped: line 31: division by zero\n\
+   9 tests run, 9 failed\n(code 1)"
 
 (* ---- a program with input ---- *)
 

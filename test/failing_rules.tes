@@ -20,6 +20,9 @@ inValidates(n: I64) → Result I64 Low
   ← Ok(n)
 type Outer ← ⟨n: I64⟩
   requires value(⟨n⟩) < 100
+type Both ← ⟨low: Low, n: I64⟩
+  requires isLow(n)
+both(n: I64) → Both ← ⟨low: ⟨n⟩, n: 1⟩
 limit(n: I64) → I64[10..] ← if n < 4 then 10 else impossible("no limit")
 largest: I64[10..] ← limit(20)
 type Small ← ⟨n: I64[0..=9]⟩
@@ -45,6 +48,8 @@ test "in validates"
   assert inValidates(7) is Err(_)
 test "in the rule of another type"
   assert Outer.make(⟨n: 8⟩) is Ok(_)
+test "in a record whose rule is asked, too"
+  assert both(10).n = 1
 test "with a constant"
   small: Small ← ⟨n: 3⟩
   assert small.n = 3

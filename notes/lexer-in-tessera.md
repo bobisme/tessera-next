@@ -55,7 +55,7 @@ patterns of arrays (below).
 1. **What a text costs.** `slice(text, i, i + 1)` and `length(text)` count from the start. 20,000 single characters took 0.3 s, and it grows with the
    square. Nothing in the guide says so, and nothing says "take `toRunes` first". An agent without the compiler's sources would write this.
 2. "A function may call itself on a part of its argument, or on a smaller number", otherwise it needs `shrinks`. But its own example `go(i + 1)` counts up without
-   `shrinks`, and so does everything in a lexer. `shrinks` is not built, so nobody noticed. With the rule as it stands, five functions here would need one.
+   `shrinks`, and so does everything in a lexer. `shrinks` was not built, so nobody noticed. Since bn-2ttt it is, and nobody has to write it: also a function that counts up works without.
 3. The array patterns: `[a, .., b]` is refused, it has to be `[a, .._, b]`. The message, "expected a pattern, found ,", does not say it.
 4. `for`, `is` and `loopDecreasing` are not built. None was missed; calls in the last place did it all.
 
