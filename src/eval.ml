@@ -963,6 +963,8 @@ and primitive program at id types arguments =
       | Some value when String.is_valid_utf_8 value -> A [| S value |]
       | Some _ -> stop "the value of the variable %s is not valid UTF-8" name)
   | "Rune.text", [ I r ] -> S (Syntax.utf8 (Int64.to_int r))
+  | "String.from", [ A runes ] ->
+      S (String.concat "" (List.map (function I r -> Syntax.utf8 (Int64.to_int r) | _ -> failwith "String.from: not a character") (Array.to_list runes)))
   | _ when List.exists (function G _ -> true | _ -> false) arguments ->
       primitive program at id types (List.map (function G _ as value -> A (items value) | value -> value) arguments)
   | _ -> failwith ("the evaluator has no " ^ id)

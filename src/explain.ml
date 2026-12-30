@@ -931,7 +931,7 @@ and runtime t env st targets name es mark =
       Some (match target with Some own -> give st own { i = { nothing with h = has_none }; parts = item; below = nothing } | None -> st)
   | "Array_withRoom", _ -> makes Whatever []; finish st (of_holders has_none)
   | ("fs_entries" | "cli_args" | "env_values"), _ -> makes Whatever []; finish st { (of_holders [ (Empty, false) ]) with parts = [ (items, a_text) ] }
-  | ( ("Array_join" | "String_byteSlice" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput" | "String_upper" | "String_lower" | "fs_loaded" | "io_reason"), _ ) ->
+  | ( ("Array_join" | "String_byteSlice" | "String_from" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput" | "String_upper" | "String_lower" | "fs_loaded" | "io_reason"), _ ) ->
       makes ~why:"a text" Whatever []; finish st a_text
   (* A new one that gives an array must not pass for a text, which nobody can copy. *)
   | _ when kind = Ref -> failwith (Printf.sprintf "explain: what does %s give?" name)

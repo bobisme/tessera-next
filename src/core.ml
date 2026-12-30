@@ -148,7 +148,7 @@ let runtime = function
   | "Array_slice" -> ([ true; false; false ], Ref)
   | "Array_exchange" | "Array_put" -> ([ true; false; true ], Ref)
   | "Array_repeat" -> ([ false; true; false ], Ref)
-  | "Array_withRoom" | "Array_join" | "String_byteSlice" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput"
+  | "Array_withRoom" | "Array_join" | "String_byteSlice" | "String_from" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput"
   | "String_upper" | "String_lower"
   | "cli_args" | "env_values" | "fs_entries" | "fs_loaded" | "io_reason" -> ([], Ref)
   | _ -> ([], Raw)

@@ -204,3 +204,10 @@ lib/prelude.tes
 ++ # backwards([1, 2]) ⇒ [2, 1]
 ++
 ++ pub Array.reverse(xs: Array a) → Array a ←
+
+== a text from characters: one that is not ASCII is cut
+backend/runtime/src/lib.rs
+--                 to = to.add(part.len());
+--             }
+++                 to = to.add(1);
+++             }

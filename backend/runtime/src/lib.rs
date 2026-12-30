@@ -146,6 +146,28 @@ pub unsafe extern "C" fn tes_Rune_text(rune: Word) -> *mut Word {
     }
 }
 
+/// The characters one after the other, in one text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_String_from(runes: *const Word) -> *mut Word {
+    unsafe {
+        let runes = items(runes);
+        let (text, mut to) = new_text(runes.iter().map(|one| rune(*one).len_utf8()).sum());
+        for one in runes {
+            let one = rune(*one);
+            if one.is_ascii() {
+                *to = one as u8;
+                to = to.add(1);
+            } else {
+                let mut room = [0; 4];
+                let part = one.encode_utf8(&mut room).as_bytes();
+                ptr::copy_nonoverlapping(part.as_ptr(), to, part.len());
+                to = to.add(part.len());
+            }
+        }
+        text
+    }
+}
+
 fn rune(rune: Word) -> char {
     unsafe { char::from_u32_unchecked(rune as u32) }
 }

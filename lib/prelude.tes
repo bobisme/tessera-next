@@ -1481,7 +1481,7 @@ String.runesFrom(text: String, size: I64, i: I64, out: Array Rune) → Array Run
   if i = size then out
   else String.runesFrom(text, size, String.next(text, size, i), push(out, String.runeAtByte(text, i)))
 
-pub String.from(runes: Array Rune) → String ← join(map(runes, Rune.text), "")
+pub String.from(runes: Array Rune) → String ← ?
 # String.from(['a', 'é']) ⇒ "aé"
 
 ## 0 to 9 only.
