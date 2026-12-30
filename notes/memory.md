@@ -30,7 +30,7 @@ If 1 to 3 cannot be reached, that goes to Bob before anything else is built.
   reaches an array of its own type, or a function. There an append copies unless nobody else holds the array.
 - **One word in front of each object:** 32 bits for the count, 32 for the layout (what kind, which words are references). So one function
   can free everything.
-- One thread only. Tasks will need an answer of their own.
+- One thread only. What tasks need: `memory-between-tasks.md`, a proposal.
 
 # Result, 2026-12-28
 
