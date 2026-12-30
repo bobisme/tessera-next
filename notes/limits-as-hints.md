@@ -71,3 +71,51 @@ Tokens. Where a mistake was seen first: `check`, `tessera test`, or only the jud
 comes out in 6 of 100. A smaller use, 40 % against 20 %, is found in only 45 of 100. (Worked out with agents that differ by 40 %.)
 
 **When.** Before more proofs are built (bn-28wn, bn-322p, bn-25j3): if hints win, nobody needs these.
+
+# The trial: what was fixed before the first of the 24 runs
+
+Bob said yes on 2026-12-30. What a result means stands above and is not touched any more. What came to mind afterwards stands under "Not planned", if there is such a part.
+
+**The same for all.** Compiler and guide of main at 6354c970, which has the rule that `tessera test` counts a stop for an allowed input as FAILED (bn-2u9z), in all three groups. That effects are an upper bound (bn-2nic), records with the type in front and nested
+updates were not in main then, so no group has them. Group C has the same with one commit on top, the switch: 2a3f151d in the workspace `limits-frozen`, never for main. Model claude-opus-5-6, effort high, through the subscription
+login. Each agent sits in a folder of its own and sees nothing else: no sources, no notes, no other agent. The network is open, since the model needs it; the logs are searched for anybody who used it or another language. It has `tessera`, `GUIDE.md`, `RULES.md` (the same text for all), `TASKS.md` and the five finished
+programs. Agent k of each group has the same order of tasks; those with an odd k begin with the changes. The runs go in blocks of three, one of each group, in mixed order.
+
+**What differs.**
+- A: the guide without lengths and limits in types, and the finished programs with these taken out by a script (`tessera core` gives the same for both). What a `requires` can say about lengths stays, and so does the advice to filter places.
+- B: guide and programs as they are.
+- C: the programs of B. The guide says that a length or limit that is not proven is a hint. `check` shows it like the hints for `requires`, with the whole message that B gets; a program looks at every length and limit when it runs. "How many items a filter keeps nobody knows" is a
+  hint, too. Refused stays what is surely wrong, and what `requires` below a type says, as in all groups. `tessera test` tries the same functions as in B: those with a promise, a length or a limit in the signature, so not `f(t: Table) → Table`.
+
+**Wrong.** A program of its own that is right, for each task, and 200 random inputs that the task allows, the same for everybody. The output has to be the same letter by letter, but for a line break at the very end. Wrong is: one other output, a stop, a program that `check` refuses, a task left out.
+Each program runs as its group has it, so a stop at a limit in C is a stop. The judge finds the obvious way of each trap, in all three groups. No person and no agent says who is right. If an answer looks defensible by the text of the task, somebody who sees only the
+stripped program and not the group decides, once for all runs with this answer.
+
+**Tries.** For each piece: how many different versions `tessera` got (`check`, `test`, `run` or `build`) until `check` and the tests passed on the same one; all, if none did. The program as it was given is no try. What is tried out beside a task counts for it. **Tokens**: what a run would cost at list prices, since that weighs kept, new and written tokens; the written ones are given as well.
+
+**Where a mistake was seen first**, for the first version of a changed program that `tessera` got, if it was wrong. Whether it was is judged without its lengths and limits, the same way in all groups. Seen by: refused by `check`, a hint, a failure in `tessera test`, or nothing of these.
+
+**Left out** is a run only if the machine, the login or the limit of the week ended it, and then it is done again in the same place. The runs stop at 50 % of the limit of the week.
+
+**Known, and the same for every run, so it stays:**
+- A wrong program can get past `check` in B, with its tests passing: `water` if somebody takes `[n]` out of two signatures, `tram` with a comparison of the place, `garage` with a filter or `min(minute, 1439)`, much as the message says. It counts as wrong.
+- In B and C `tessera test` tries more functions than in A, since a limit in a signature is a promise. That belongs to lengths and limits.
+- In C a program looks at every length and limit when it runs, also at those that are proven. For 150,000 items that took 15 s instead of 0.1 s. A finished C would leave the proven ones out. The inputs of the judge are small.
+- That was about the small programs. In the large one B accepts, with all tests passing: `begins: modulo(leaves, 1440)` with the old day (`delays`), and `if sailing.route < 8` (`summer`). Both count as wrong.
+- B refuses some right forms: `persons × less // 100` with a chosen percentage (`regulars`), the day after the last night (`sundays`, which so is not free of limits), `sailing.leaves + late` even with the right limit (`delays`), and leaving lines out in both readers (`leavers`).
+  In C the last one stops, and `tessera test` reports the one before for an input that no real program causes.
+- `check` gives 14 hints of `requires` for the large program in A and none in B and C, since equal lengths are proven there. All agents are told that these may stay, and only new ones are counted.
+
+**How the tasks were tried out, 2026-12-30.** The first ones, five new tasks and seven changes to programs of 150 to 200 lines, went to three agents in group A: all 36 pieces right, 0 of 15 changes at a trap wrong. By the plan that is too easy. To see whether the agents or the tasks are the reason, nine more got
+the same in group A: Haiku 5.5 and Sonnet 5.6 (effort high) and Opus 5.6 (effort low), three each. 0 of 45 at a trap were wrong, and 2 of 45 new programs. No first version of a change was wrong either. So it is not the strength of the agents, and one large program takes the place of the five small ones.
+**There is only this one round.** If fewer than 20 % of the changes at a trap are wrong with the large program as well, the tasks do not get harder once more: whoever makes them harder until somebody fails chooses the result. Then Bob gets the numbers and decides whether the 24 still run, only to see what lengths cost.
+
+**The large program, tried out on 2026-12-30** by three agents in group A (Opus 5.6, effort high): 28 files, 2,037 lines, five changes, three of them with a trap. 1 of 9 at a trap counts as wrong (`delays`), below 20 %, so the tasks stay as they are. That one is not the trap: the agent put a shift that begins after midnight
+into the week in which it really begins, and the reference puts it into that of the timetable. All 15 new programs were right. Over all fifteen agents nobody went the obvious way in 69 changes at a trap.
+If 1 of 9 is the true share, group A gets 6 or more wrong in only 4 of 100 trials. So the 24 can say what lengths cost, and hardly whether they pay.
+
+**Bob, 2026-12-30: the 24 run, for what lengths cost.** Written before the first of them:
+- The table above stands. Its first row counts if A has fewer than 6 wrong changes: then the trial says nothing about the use of lengths, only what they cost.
+- In that case the three rows that compare C with B say nothing either. "At most 2 more wrong" holds almost by itself where hardly anybody makes a mistake, and is no sign that hints are safe.
+- What is told then: tries for each piece and list price of a run in A, B and C, new programs and changes apart, with the spread over the eight agents; how many tries went to a refused length or limit, and how many of these were about right code.
+  The marks of the table are used as they are: one try more for each piece than A, 1.3 times the tokens, half a try between B and C.
