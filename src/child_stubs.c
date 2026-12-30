@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/file.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -29,6 +30,21 @@ static char **words_of(value array) {
   for (mlsize_t i = 0; i < count; i++) words[i] = (char *)String_val(Field(array, i));
   words[count] = NULL;
   return words;
+}
+
+/* The type lock of leftovers.ml: 0, we have it; 1, somebody else has it; 2, nothing can be locked here, as folders on NFS. */
+value tessera_try_lock(value file) {
+  if (flock(Int_val(file), LOCK_EX | LOCK_NB) == 0) return Val_int(0);
+  return Val_int(errno == EWOULDBLOCK ? 1 : 2);
+}
+
+/* This process goes on as the program in this file, which may be deleted by now. Gives only what went wrong, below 0. */
+value tessera_child_become(value file, value words) {
+  char **argv = words_of(words);
+  fexecve(Int_val(file), argv, environ);
+  int wrong = errno;
+  free(argv);
+  return Val_int(-wrong);
 }
 
 /* Gives the number of the process, or what went wrong as a number below 0. Nothing here lets OCaml move its strings meanwhile. With vfork, since

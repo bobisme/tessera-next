@@ -1,0 +1,60 @@
+== tessera run starts its program as a process of its own
+bin/main.ml
+--   Child.become target (Array.of_list (target :: words))
+++   ignore Child.become; let pid = Unix.create_process target (Array.of_list (target :: words)) Unix.stdin Unix.stdout Unix.stderr in match Unix.waitpid [] pid with _, Unix.WEXITED code -> exit code | _ -> exit 134
+
+== tessera run leaves the file of its program behind
+src/child.ml
+--   Sys.remove program;
+--   Sys.rmdir (Filename.dirname program);
+++   
+
+== tessera run hands no words to its program
+bin/main.ml
+--   Child.become target (Array.of_list (target :: words))
+++   ignore words; Child.become target [| target |]
+
+== a folder of a process that lives is removed
+src/leftovers.ml
+--           if !try_lock lock = Ours then (
+++           if !try_lock lock = Ours || true then (
+
+== what a killed process left behind stays
+src/leftovers.ml
+--           if !try_lock lock = Ours then (
+++           if !try_lock lock = Ours && false then (
+
+== tessera run does not clean up after a killed one
+bin/main.ml
+--   let target = Filename.concat (Leftovers.folder "run") "program" in
+++   let target = Filename.concat (ignore Leftovers.folder; Filename.temp_dir "tessera" "") "program" in
+
+== where nothing can be locked, folders are tried again and stay
+src/leftovers.ml
+--             | Impossible -> Unix.close lock; (try Unix.rmdir folder with Unix.Unix_error _ -> ()); None
+++             | Impossible -> Unix.close lock; again ()
+
+== folders are made without end
+src/leftovers.ml
+--     let again () = locked ~attempts:(attempts - 1) all start in
+++     let again () = locked ~attempts all start in
+
+== a lock that is impossible counts as one that somebody else has
+src/child_stubs.c
+--   return Val_int(errno == EWOULDBLOCK ? 1 : 2);
+++   return Val_int(1);
+
+== our own folder may be one that others can write to
+src/leftovers.ml
+--   | s when s.st_kind = Unix.S_DIR && s.st_uid = Unix.getuid () && s.st_perm land 0o022 = 0 -> Some path
+++   | s when s.st_kind = Unix.S_DIR && s.st_uid = Unix.getuid () -> Some path
+
+== our own folder may be a link
+src/leftovers.ml
+--   match Unix.lstat path with
+++   match Unix.stat path with
+
+== our own folder is open to others
+src/leftovers.ml
+--   (try Unix.mkdir path 0o700 with Unix.Unix_error _ -> ());
+++   (try Unix.mkdir path 0o755 with Unix.Unix_error _ -> ());

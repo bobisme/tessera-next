@@ -250,6 +250,138 @@ let ended_together (check : check) =
     (* The suite has a lower limit than 60 itself. *)
     check "and it has a limit of CPU time, never a higher one than before" ~got:(limit 2 ^ if limit 1000000 = limit 0 then ", the same" else ", higher") ~wanted:"2, the same"
 
+(* Agents run programs under a limit of time that ends only `tessera run`. A program without an end, and one that waits for input. *)
+let run_ends (check : check) =
+  let folder = Filename.temp_dir "tessera-ends" "" in
+  Fun.protect ~finally:(fun () -> remove folder) @@ fun () ->
+  let main = Filename.concat folder "main.tes" and temporary = Filename.concat folder "temporary" in
+  Sys.mkdir temporary 0o700;
+  (* As if one had been killed while it was building. *)
+  let own = Filename.concat temporary (Printf.sprintf "tessera-%d" (Unix.getuid ())) in
+  Sys.mkdir own 0o700;
+  let left = Filename.concat own "run-123abc" in
+  Sys.mkdir left 0o700;
+  Build.write_file (Filename.concat left "program") "";
+  Build.write_file main
+    "use std.cli\nuse std.fs\nuse std.io\n\nloop(n: I64) → I64 ← if n < 0 then n else loop(if n > 1000 then 0 else n + 1)\n\nmain() → Result Unit IOError\n  uses args, fs.read, stdout\n  ←\n\
+    \  io.print(\"started\")?\n  text ← if length(cli.args()) = 1 then fs.readText(\"/dev/stdin\")? else f\"{loop(1)}\"\n  io.print(text)\n";
+  let start (name, words, signal, whole_group) =
+    let from, input = Unix.pipe ~cloexec:true () and output, into = Unix.pipe ~cloexec:true () in
+    match Child.fork () with
+    | 0 ->
+        (* As a shell does, so that Ctrl-C can be sent to all that belongs to this command. *)
+        ignore (Unix.setsid ());
+        (* A shell lets what it starts with & ignore this, and that is inherited. *)
+        Sys.set_signal Sys.sigint Sys.Signal_default;
+        Unix.putenv "TMPDIR" temporary;
+        Unix.dup2 ~cloexec:false from Unix.stdin;
+        Unix.dup2 ~cloexec:false into Unix.stdout;
+        Unix.execv "../bin/main.exe" (Array.of_list ("tessera" :: "run" :: main :: words))
+    | pid ->
+        Unix.close from;
+        Unix.close into;
+        (name, signal, whole_group, pid, input, Unix.in_channel_of_descr output)
+  in
+  let finish (name, signal, whole_group, pid, input, output) =
+    let first = Option.value ~default:"nothing" (In_channel.input_line output) in
+    (* Who has no processes of its own passes nothing on: the signal reaches the program once. *)
+    let others = match Build.try_read (Printf.sprintf "/proc/%d/task/%d/children" pid pid) with Ok "" -> "alone" | Ok _ -> "with others" | Error why -> why in
+    Unix.kill (if whole_group then -pid else pid) signal;
+    let _, status = Unix.waitpid [] pid in
+    let rec is_gone tries =
+      match Unix.kill (-pid) 0 with
+      | exception Unix.Unix_error (Unix.ESRCH, _, _) -> true
+      | () -> tries > 0 && (Unix.sleepf 0.01; is_gone (tries - 1))
+    in
+    let gone = is_gone 100 in
+    if not gone then Unix.kill (-pid) Sys.sigkill;
+    let rest = In_channel.input_all output in
+    close_in output;
+    Unix.close input;
+    let ended = match status with Unix.WSIGNALED n when n = signal -> "by this signal" | Unix.WSIGNALED n -> Printf.sprintf "by signal %d" n | Unix.WEXITED n | Unix.WSTOPPED n -> Printf.sprintf "code %d" n in
+    check ("tessera run ends with its program: " ^ name) ~got:(String.concat ", " [ first ^ rest; others; ended; (if gone then "gone" else "goes on") ]) ~wanted:"started, alone, by this signal, gone"
+  in
+  List.iter finish
+    (List.map start
+       [
+         ("TERM", [], Sys.sigterm, false);
+         ("INT, waiting for input", [ "--"; "input" ], Sys.sigint, false);
+         ("KILL, waiting for input", [ "--"; "input" ], Sys.sigkill, false);
+         ("Ctrl-C", [], Sys.sigint, true);
+       ]);
+  check "tessera run leaves no files behind" ~got:(String.concat " " (List.concat_map (fun folder -> Array.to_list (Sys.readdir folder)) [ temporary; own ])) ~wanted:(Filename.basename own)
+
+(* Two processes have a folder, and one of them is killed. *)
+let left_behind (check : check) =
+  let all = Filename.temp_dir "tessera-left" "" in
+  Fun.protect ~finally:(fun () -> remove all) @@ fun () ->
+  Filename.set_temp_dir_name all;
+  let own = Filename.concat all (Printf.sprintf "tessera-%d" (Unix.getuid ())) in
+  (* Whose folders are there. Not their names: processes forked from one choose the same. *)
+  let owners () = List.sort compare (List.map (fun name -> Build.read_file (Filename.concat (Filename.concat own name) "owner")) (Array.to_list (Sys.readdir own))) in
+  let start name =
+    let from, into = Unix.pipe ~cloexec:true () in
+    match Child.fork () with
+    | 0 ->
+        Build.write_file (Filename.concat (Leftovers.folder "some") "owner") name;
+        ignore (Unix.write_substring into "." 0 1);
+        Unix.sleep 20;
+        Unix._exit 0
+    | pid ->
+        Unix.close into;
+        ignore (Unix.read from (Bytes.create 1) 0 1);
+        Unix.close from;
+        (pid, String.concat " " (owners ()))
+  in
+  let stop pid = Unix.kill pid Sys.sigkill; ignore (Unix.waitpid [] pid) in
+  let first, one = start "first" in
+  let second, both = start "second" in
+  stop first;
+  let third, after = start "third" in
+  List.iter stop [ second; third ];
+  check "folders of killed processes go away, others stay" ~got:(String.concat "; " [ one; both; after ]) ~wanted:"first; first second; second third";
+  check "our own folder is only ours" ~got:(Printf.sprintf "%o" (Unix.lstat own).st_perm) ~wanted:"700";
+  (* Where the new folder is, and how many others are left in our own. *)
+  let place name =
+    let folder = Leftovers.folder name in
+    let where = if Filename.dirname folder = own then "inside" else if Filename.dirname folder = all then "outside" else folder in
+    Unix.rmdir folder;
+    Printf.sprintf "%s, %d left" where (Array.length (Sys.readdir own))
+  in
+  remove own;
+  let asked = ref 0 in
+  let with_lock lock name =
+    Leftovers.try_lock := (fun _ -> incr asked; if !asked > 100 then failwith "a loop without an end"; lock);
+    Fun.protect ~finally:(fun () -> Leftovers.try_lock := Leftovers.system_lock) (fun () -> try place name with Failure why -> why)
+  in
+  let one = Leftovers.opened all and two = Leftovers.opened all in
+  let first = Leftovers.system_lock one in
+  let second = Leftovers.system_lock two in
+  List.iter Unix.close [ one; two ];
+  check "locks: a free one, one that is taken, and a file that cannot be locked" ~got:(string_of_bool ((first, second, Leftovers.system_lock two) = Leftovers.(Ours, Taken, Impossible))) ~wanted:"true";
+  let usual = place "usual" in
+  let impossible = with_lock Leftovers.Impossible "impossible" in
+  check "folders: a lock, where nothing can be locked, and where somebody else is always faster"
+    ~got:(String.concat "; " [ usual; impossible; with_lock Leftovers.Taken "taken" ]) ~wanted:"inside, 0 left; outside, 0 left; outside, 5 left";
+  remove own;
+  (* What others may have put there. The leftover in it must stay. *)
+  let leftover folder = Sys.mkdir (Filename.concat folder "open-123abc") 0o700 in
+  Sys.mkdir own 0o700;
+  leftover own;
+  let with_mode mode = Unix.chmod own mode; place "open" in
+  let of_group = with_mode 0o720 in
+  let of_all = with_mode 0o702 in
+  let elsewhere = Filename.concat all "elsewhere" in
+  Unix.chmod own 0o700;
+  Sys.rename own elsewhere;
+  Unix.symlink elsewhere own;
+  let link = place "open" in
+  Sys.remove own;
+  Build.write_file own "";
+  let file = let folder = Leftovers.folder "open" in if Filename.dirname folder = all then "outside" else folder in
+  check "our own folder: open to the group, open to all, a link, a file" ~got:(String.concat "; " [ of_group; of_all; link; file ])
+    ~wanted:"outside, 1 left; outside, 1 left; outside, 1 left; outside"
+
 let command_stops (tessera : tessera) (_ : check) cache =
   let folder = Filename.dirname cache in
   Unchanged.make_folder folder;

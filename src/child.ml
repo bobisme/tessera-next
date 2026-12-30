@@ -3,6 +3,10 @@
 
 external bind : int -> unit = "tessera_child_bind"
 external start_bound : string -> string array -> string array -> Unix.file_descr * Unix.file_descr * Unix.file_descr -> int -> int = "tessera_child_start"
+external become_file : Unix.file_descr -> string array -> int = "tessera_child_become"
+
+let failed what program wrong =
+  raise (Unix.Unix_error ((if wrong = -2 then Unix.ENOENT else if wrong = -13 then Unix.EACCES else Unix.EUNKNOWNERR (-wrong)), what, program))
 
 (* As Unix.fork. *)
 let fork () =
@@ -13,4 +17,13 @@ let fork () =
 let start ?(seconds = 0) program words environment from out err =
   match start_bound program words environment (from, out, err) seconds with
   | pid when pid > 0 -> pid
-  | wrong -> raise (Unix.Unix_error ((if wrong = -2 then Unix.ENOENT else if wrong = -13 then Unix.EACCES else Unix.EUNKNOWNERR (-wrong)), "start", program))
+  | wrong -> failed "start" program wrong
+
+(* This process goes on as this program, whose file is deleted first, with the folder around it. So there is nobody in between: whatever ends
+   this process ends the program, once, and whoever waits for it sees how the program ended. *)
+let become program words =
+  let file = Unix.openfile program [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
+  Sys.remove program;
+  Sys.rmdir (Filename.dirname program);
+  flush_all ();
+  failed "become" program (become_file file words)

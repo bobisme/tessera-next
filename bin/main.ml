@@ -69,33 +69,25 @@ let need_main (program : Typed.program) path =
           prerr_endline (path ^ ": so far main is one of main(input: String) → String, main() → Unit and main() → Result Unit e");
           exit 1)
 
-(* Builds into a folder of its own, and starts it with this input and output. Gives its exit code. `read` gets what it prints. *)
-let start ?read folder words functions =
+(* Builds the tests into this folder and runs them. Gives their exit code. `read` gets what they print. *)
+let start ~read folder words functions =
   let target = Filename.concat folder "program" in
   Build.link functions target;
-  let pid = 
-    let words = Array.of_list (target :: words) in
-    match read with
-    | None -> Unix.create_process target words Unix.stdin Unix.stdout Unix.stderr
-    | Some read ->
-        let from, into = Unix.pipe ~cloexec:true () in
-        flush stdout;
-        (* The tests: they end with this process. The runtime asks for that too, but only once it has started. *)
-        let pid = Child.start target words (Unix.environment ()) Unix.stdin into Unix.stderr in
-        Unix.close into;
-        read from;
-        Unix.close from;
-        pid
-  in
+  let from, into = Unix.pipe ~cloexec:true () in
+  flush stdout;
+  (* They end with this process. The runtime asks for that too, but only once it has started. *)
+  let pid = Child.start target (Array.of_list (target :: words)) (Unix.environment ()) Unix.stdin into Unix.stderr in
+  Unix.close into;
+  read from;
+  Unix.close from;
   let _, status = Unix.waitpid [] pid in
   Sys.remove target;
   match status with Unix.WEXITED code -> code | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 134
 
 let run_program words functions =
-  let folder = Filename.temp_dir "tessera" "" in
-  let code = start folder words functions in
-  Sys.rmdir folder;
-  exit code
+  let target = Filename.concat (Leftovers.folder "run") "program" in
+  Build.link functions target;
+  Child.become target (Array.of_list (target :: words))
 
 (* `all`: also the tests that have not changed since they passed. *)
 let show_places ?since (program, texts) = print_string (Places.show (Places.after_change ?since program ~texts))
@@ -154,7 +146,7 @@ let run_tests ~all ((program : Typed.program), texts) =
   else
     let tests = List.map fst chosen in
     let functions = Unchanged.needed functions (List.map (fun (test : Lower.test) -> test.work) tests) in
-    let folder = Filename.temp_dir "tessera" "" in
+    let folder = Leftovers.folder "test" in
     let results = Filename.concat folder "results" in
     let code = start ~read:(Smaller.pass_on program given) folder [ results ] (Lower.test_program { made with tests; functions } ~unchanged) in
     let kept = try_promises () in
