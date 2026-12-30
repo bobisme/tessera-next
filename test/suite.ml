@@ -962,6 +962,21 @@ let calls_in_two_places () =
   let small = size 2 and large = size 8 in
   check "minBy in minBy: the code does not double at each level" ~got:(string_of_bool (large < 5 * small)) ~wanted:"true"
 
+(* An arm that reads one field must not say what becomes of all others: with 1,000 fields that was 60 MB of text for Cranelift (bn-s255). *)
+let one_field_for_each_arm () =
+  let size n =
+    let all sep one = String.concat sep (List.init n one) in
+    let text =
+      Printf.sprintf "type R ← ⟨%s⟩\nget(r: R, name: String) → String ← match name\n%s  _ → name\nmain(input: String) → String ← get(⟨%s⟩, input)\n"
+        (all ", " (Printf.sprintf "f%d: String")) (all "" (fun i -> Printf.sprintf "  \"f%d\" → r.f%d\n" i i)) (all ", " (fun i -> Printf.sprintf "f%d: f\"{input}%d\"" i i))
+    in
+    match mistakes "p.tes" text with
+    | Error found -> check "a field for each arm" ~got:found ~wanted:"a good program"; 0
+    | Ok program -> String.length (Clif.program (Lower.run program))
+  in
+  let small = size 50 and large = size 200 in
+  check "a field for each arm: the code grows with the fields, not with their square" ~got:(string_of_bool (large < 5 * small)) ~wanted:"true"
+
 (* What is proven costs nothing when the program runs: no check, and no array that has to stay for one. *)
 let proven_lengths () =
   let text = Build.read_file "files/proven_lengths.tes" in
@@ -1384,7 +1399,7 @@ let () =
   side "compiler in Tessera, with words" compiler_with_words;
   side "checker in Tessera" checker_with_words;
   side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ]);
-  side "stops" (fun () -> stops (); proven_lengths (); calls_in_two_places (); without_end ());
+  side "stops" (fun () -> stops (); proven_lengths (); calls_in_two_places (); one_field_for_each_arm (); without_end ());
   side "other files with tests" (fun () ->
       good_file ~helpers:true "library.tes";
       good_file ~slow:true "long.tes";

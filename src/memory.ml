@@ -363,6 +363,7 @@ type node = {
   d : desc;
   uses : S.t; (* codes, of references only *)
   taken : S.t; (* codes of what is handed on *)
+  on_the_way : S.t; (* those of them that are handed on before a jump out of this piece: an arm that ends the function is not among them *)
   written : S.t; (* those of them that may be written to *)
   behind : S.t M.t; (* what is used behind the labels that it jumps to, outside of it. Must not be taken apart on the way there *)
   makes : S.t; (* sizes of the objects that are made here *)
@@ -394,7 +395,9 @@ let without v set =
   | _ -> set
 
 let rec annotate t labels e =
-  let node ?(written = S.empty) ?(behind = M.empty) d uses taken makes = { d; uses; taken; written; behind; makes } in
+  let node ?(written = S.empty) ?(behind = M.empty) ?(on_the_way = S.empty) d uses taken makes = { d; uses; taken; on_the_way; written; behind; makes } in
+  let jumps n = not (M.is_empty n.behind) in
+  let before_jump n set = if jumps n then set else S.empty in
   let both a b = if M.is_empty a then b else if M.is_empty b then a else M.union (fun _ uses _ -> Some uses) a b in
   let none = S.empty in
   match e with
@@ -420,6 +423,7 @@ let rec annotate t labels e =
       node (NLet (v, first, rest))
         ~written:(S.union (through rest.written) (S.union first.written (without v rest.written)))
         ~behind:(both first.behind rest.behind)
+        ~on_the_way:(S.union first.on_the_way (before_jump rest (S.union first.taken (S.union (through rest.on_the_way) (without v rest.on_the_way)))))
         (S.union first.uses (without v rest.uses))
         (S.union (through rest.taken) (S.union first.taken (without v rest.taken)))
         (S.union first.makes rest.makes)
@@ -431,15 +435,21 @@ let rec annotate t labels e =
       let a = annotate t labels a in
       let b = annotate t labels b in
       let rest set = if S.is_empty set then set else List.fold_left (fun set v -> without v set) set vs in
-      node (NMany (vs, a, b)) ~written:(S.union a.written (rest b.written)) ~behind:(both a.behind b.behind) (S.union a.uses (rest b.uses)) (S.union a.taken (rest b.taken)) (S.union a.makes b.makes)
+      node (NMany (vs, a, b)) ~written:(S.union a.written (rest b.written)) ~behind:(both a.behind b.behind)
+        ~on_the_way:(S.union a.on_the_way (before_jump b (S.union a.taken (rest b.on_the_way))))
+        (S.union a.uses (rest b.uses)) (S.union a.taken (rest b.taken)) (S.union a.makes b.makes)
   | If (a, b, c) ->
       let a = annotate t labels a and b = annotate t labels b and c = annotate t labels c in
       let all f = S.union (f a) (S.union (f b) (f c)) in
-      node (NIf (a, b, c)) ~written:(all (fun n -> n.written)) ~behind:(both a.behind (both b.behind c.behind)) (all (fun n -> n.uses)) (all (fun n -> n.taken)) (all (fun n -> n.makes))
+      node (NIf (a, b, c)) ~written:(all (fun n -> n.written)) ~behind:(both a.behind (both b.behind c.behind))
+        ~on_the_way:(S.union (if jumps b || jumps c then a.taken else a.on_the_way) (S.union b.on_the_way c.on_the_way))
+        (all (fun n -> n.uses)) (all (fun n -> n.taken)) (all (fun n -> n.makes))
   | Block (l, a, b) ->
       let b = annotate t labels b in
       let a = annotate t (M.add l b.uses labels) a in
-      node (NBlock (l, a, b)) ~written:(S.union a.written b.written) ~behind:(both (M.remove l a.behind) b.behind) (S.union a.uses b.uses) (S.union a.taken b.taken) (S.union a.makes b.makes)
+      node (NBlock (l, a, b)) ~written:(S.union a.written b.written) ~behind:(both (M.remove l a.behind) b.behind)
+        ~on_the_way:(S.union (if jumps b || M.exists (fun other _ -> other <> l) a.behind then a.on_the_way else none) b.on_the_way)
+        (S.union a.uses b.uses) (S.union a.taken b.taken) (S.union a.makes b.makes)
   | Jump l ->
       let uses = M.find l labels in
       node (NJump l) ~behind:(M.singleton l uses) uses none none
@@ -709,7 +719,9 @@ and apart t env after node =
   let first, rest =
     match node.d with
     | NLet (_, { d = Act (Part _ | Item _); _ }, _) -> (S.empty, [])
-    | NLet (_, a, b) | NMany (_, a, b) | NBlock (_, a, b) -> (a.taken, [ b.uses ])
+    | NLet (_, a, b) | NMany (_, a, b) -> (a.taken, [ b.uses ])
+    (* Not what an arm hands on that ends there: nobody comes from it to the arms behind it. *)
+    | NBlock (_, a, b) -> (a.on_the_way, [ b.uses ])
     | NIf (a, b, c) -> (a.taken, [ b.uses; c.uses ])
     | _ -> (S.empty, [])
   in

@@ -271,6 +271,13 @@ def setters(n):
         n, lambda i: "1" if i % 3 else '"a"') + '⟩\nmain(input: String) → String ← f"{set(start, input, 7).f1}"\n'
 
 
+def getters(n):
+    """The same record, and a line that reads each field."""
+    lines = "".join(f'  "f{i}" → f"{{s.f{i}}}"\n' for i in range(n))
+    return f"type R ← ⟨{fields(n, lambda i: TYPES[i % 3])}⟩\nget(s: R, name: String) → String ← match name\n{lines}  _ → name\nstart: R ← ⟨" + fields(
+        n, lambda i: "1" if i % 3 else '"a"') + "⟩\nmain(input: String) → String ← get(start, input)\n"
+
+
 def commands(n):
     """A small state and a line for each command."""
     ways = ("⟨..s, a: s.a + {}⟩", "⟨..s, c: [..s.c, {}]⟩", '⟨..s, b: f"{{s.b}}{{s.a + {}}}", d: [..s.d, name]⟩', "⟨..s, a: s.a × {}, f: name⟩")
@@ -294,6 +301,7 @@ def bindings(n):
 # One long function: how large, and the most that four times as much may cost, to check and to make the code for Cranelift.
 LONG = {
     "a line for each field": (setters, 75, 24, 22),
+    "a line that reads each field": (getters, 250, 24, 12),
     "a line for each command": (commands, 250, 7, 6),
     "a line for each case": (kinds, 250, 11, 9),
     "bindings": (bindings, 500, 9, 7),

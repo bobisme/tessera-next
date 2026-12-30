@@ -182,3 +182,68 @@ test "a record with 70 fields"
   assert says(without(without(toJson(s), "f66"), "f9")) = "f9: missing"
   assert says(replace(toJson(s), "\"f50\":51", "\"f50\":\"x\"")) = "f50: expected a whole number, found \"x\""
   assert says(replace(toJson(s), "\"f50\":51", "\"f50\":51,\"f50\":52")) = "f50: stands twice"
+
+# In each arm all other texts are left behind: too many to drop them one by one there.
+type Texts ← ⟨
+  w0: String, w1: String, w2: String, w3: String, w4: String, w5: String, w6: String, w7: String, w8: String, w9: String,
+  w10: String, w11: String, w12: String, w13: String, w14: String, w15: String, w16: String, w17: String, w18: String, w19: String,
+  w20: String, w21: String, w22: String, w23: String, w24: String, w25: String, w26: String, w27: String, w28: String, w29: String,
+  w30: String, w31: String, w32: String, w33: String, w34: String, w35: String, w36: String, w37: String, w38: String, w39: String⟩
+
+texts(k: I64) → Texts ← ⟨
+  w0: f"0 {k}", w1: f"1 {k}", w2: f"2 {k}", w3: f"3 {k}", w4: f"4 {k}", w5: f"5 {k}", w6: f"6 {k}", w7: f"7 {k}", w8: f"8 {k}", w9: f"9 {k}",
+  w10: f"10 {k}", w11: f"11 {k}", w12: f"12 {k}", w13: f"13 {k}", w14: f"14 {k}", w15: f"15 {k}", w16: f"16 {k}", w17: f"17 {k}", w18: f"18 {k}", w19: f"19 {k}",
+  w20: f"20 {k}", w21: f"21 {k}", w22: f"22 {k}", w23: f"23 {k}", w24: f"24 {k}", w25: f"25 {k}", w26: f"26 {k}", w27: f"27 {k}", w28: f"28 {k}", w29: f"29 {k}",
+  w30: f"30 {k}", w31: f"31 {k}", w32: f"32 {k}", w33: f"33 {k}", w34: f"34 {k}", w35: f"35 {k}", w36: f"36 {k}", w37: f"37 {k}", w38: f"38 {k}", w39: f"39 {k}"⟩
+
+word(all: Texts, name: String) → String ← match name
+  "w0" → all.w0
+  "w1" → all.w1
+  "w2" → all.w2
+  "w3" → all.w3
+  "w4" → all.w4
+  "w5" → all.w5
+  "w6" → all.w6
+  "w7" → all.w7
+  "w8" → all.w8
+  "w9" → all.w9
+  "w10" → all.w10
+  "w11" → all.w11
+  "w12" → all.w12
+  "w13" → all.w13
+  "w14" → all.w14
+  "w15" → all.w15
+  "w16" → all.w16
+  "w17" → all.w17
+  "w18" → all.w18
+  "w19" → all.w19
+  "w20" → all.w20
+  "w21" → all.w21
+  "w22" → all.w22
+  "w23" → all.w23
+  "w24" → all.w24
+  "w25" → all.w25
+  "w26" → all.w26
+  "w27" → all.w27
+  "w28" → all.w28
+  "w29" → all.w29
+  "w30" → all.w30
+  "w31" → all.w31
+  "w32" → all.w32
+  "w33" → all.w33
+  "w34" → all.w34
+  "w35" → all.w35
+  "w36" → all.w36
+  "w37" → all.w37
+  "w38" → all.w38
+  "w39" → all.w39
+  _ → "none"
+
+wordOfNew(k: I64, name: String) → String ← word(texts(k), name)
+wordOf(all: Texts, name: String) → String ← word(all, name)
+
+test "one field for each arm"
+  assert map(["w0", "w17", "w39", "x"], wordOfNew(3, _)) = ["0 3", "17 3", "39 3", "none"]
+  all ← texts(4)
+  assert map(["w0", "w17", "w39", "x"], wordOf(all, _)) = ["0 4", "17 4", "39 4", "none"]
+  assert all = texts(4)

@@ -35,8 +35,7 @@ src/memory.ml
 
 == a guard that uses an array up leaves it in its record
 src/memory.ml
---     | NLet (_, a, b) | NMany (_, a, b) | NBlock (_, a, b) -> (a.taken, [ b.uses ])
-++     | NLet (_, a, b) | NMany (_, a, b) -> (a.taken, [ b.uses ])
+--     | NBlock (_, a, b) -> (a.on_the_way, [ b.uses ])
 ++     | NBlock _ -> (S.empty, [])
 
 == only the record right above an array is taken apart

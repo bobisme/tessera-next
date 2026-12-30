@@ -42,3 +42,39 @@ src/json.ml
 src/json.ml
 -- (fun i _ -> i * groups / count = g)
 ++ (fun i _ -> i < count - 1 && i * groups / count = g)
+
+== an arm that ends counts as if the ones behind it came next
+src/memory.ml
+--     | NBlock (_, a, b) -> (a.on_the_way, [ b.uses ])
+++     | NBlock (_, a, b) -> (a.taken, [ b.uses ])
+
+== of a wide record each part that is left behind is dropped where it is
+src/clif.ml
+-- let most_left_behind = 32
+++ let most_left_behind = 1000
+
+== the part that is read from a wide record gets no holder
+src/clif.ml
+--             in_function s "dup" part;
+--             dup s part))
+--         loaded;
+--       drop s v;
+++             in_function s "dup" part))
+++         loaded;
+++       drop s v;
+
+== a wide record that one part is read from is never freed
+src/clif.ml
+--       drop s v;
+--       emit s { env with vars = List.fold_left
+++       emit s { env with vars = List.fold_left
+
+== what is taken in front of a jump is forgotten behind a binding
+src/memory.ml
+--         ~on_the_way:(S.union first.on_the_way (before_jump rest
+++         ~on_the_way:(S.union first.on_the_way (before_jump { rest with behind = M.empty }
+
+== what a condition takes is not on the way to the jump behind it
+src/memory.ml
+--         ~on_the_way:(S.union (if jumps b || jumps c then a.taken else a.on_the_way)
+++         ~on_the_way:(S.union a.on_the_way

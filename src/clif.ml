@@ -321,6 +321,15 @@ let create s refs values =
 
 (* The names of the result, one for each of its words, or None if the code behind is never reached. In the last place (`last`) it always is
    None: the function has returned. *)
+(* References of an object that are not among these parts of it. *)
+let left_behind layout parts =
+  let all = Array.fold_left (fun n is_ref -> if is_ref then n + 1 else n) 0 layout.refs in
+  List.fold_left (fun n (i, _) -> if is_ref layout i then n - 1 else n) all parts
+
+(* Beyond that, a `match` with a line for each field would drop all others in each line: 60 MB of text for 1,000 fields. Up to there it is quicker to
+   take the record apart in place, by about a fifth. *)
+let most_left_behind = 32
+
 let rec emit s env ~last e =
   let give_all vs =
     if last then (
@@ -498,6 +507,19 @@ let rec emit s env ~last e =
   | Release (v, e) ->
       ignore (runtime s "release" [ M.find v env.vars ]);
       emit s env ~last e
+  | Open (v, layout, parts, None, e) when left_behind layout parts > most_left_behind ->
+      (* The same as below: if nobody else has it, freeing it takes one holder from each part again. *)
+      let v = M.find v env.vars in
+      in_function s "drop" v;
+      let loaded = List.map (fun (i, own) -> (i, own, compute s [ "load.i64 notrap aligned "; v; "+"; string_of_int (8 * i) ])) parts in
+      List.iter
+        (fun (i, _, part) ->
+          if is_ref layout i then (
+            in_function s "dup" part;
+            dup s part))
+        loaded;
+      drop s v;
+      emit s { env with vars = List.fold_left (fun vars (_, own, part) -> M.add own part vars) env.vars loaded } ~last e
   | Open (v, layout, parts, memory, e) ->
       let v = M.find v env.vars in
       in_function s "open" v;

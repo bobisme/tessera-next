@@ -140,6 +140,17 @@ guard(state: State, n: I64) → State ← match n
   m if spent(state.store, m, 1) < 0 → ⟨..state, store: ⟨slots: []⟩⟩
   _ → ⟨..state, store: ⟨slots: Array.repeat(n + 1, 0)⟩⟩
 
+# The same, but what the store became has a name in front of the test.
+spentAll(store: Store, n: I64, down: I64) → Option I64 ←
+  if down > 0 then spentAll(store, n, down - 1)
+  else
+    all ← sum(written(store, n).slots)
+    if all < 0 then None else Some(all)
+
+guardNamed(state: State, n: I64) → State ← match n
+  m if spentAll(state.store, m, 1) is Some(all) ∧ all < 0 → ⟨..state, store: ⟨slots: []⟩, names: all⟩
+  _ → ⟨..state, store: ⟨slots: Array.repeat(n + 1, 0)⟩⟩
+
 # One way needs the whole run, the other writes to an array two records below.
 below(run: Run, n: I64) → Run ←
   store ← run.state.store
@@ -252,6 +263,7 @@ result(form: String, n: I64) → I64 ←
     "condition" → done(steps(start, n, condition))
     "second" → done(fold(0..<n, (table, start), ((other, state), i) ↦ second(other, state, i)).1)
     "guard" → done(steps(start, n, guard))
+    "guardNamed" → done(steps(start, n, guardNamed))
     "cell" → sum(flatten(grids([empty, [1]], n)))
     "cellHeldCopies" → sum(flatten(gridsHeld([empty, [1]], n)))
     "below" → done(runs(run, n, below).state)

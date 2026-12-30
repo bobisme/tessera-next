@@ -17,7 +17,11 @@ src/clif.ml
 src/clif.ml
 --             in_function s "dup" part;
 --             dup s part))
+--         loaded;
+--       line s [ "jump "; after; "("; compute s [ "iconst.i64 0" ]; ")" ];
 ++             in_function s "dup" part))
+++         loaded;
+++       line s [ "jump "; after; "("; compute s [ "iconst.i64 0" ]; ")" ];
 
 == the other parts are never freed
 src/clif.ml
