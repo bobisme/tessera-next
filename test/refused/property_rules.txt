@@ -1,0 +1,113 @@
+== what a property can draw
+type T a ← E | N(a, T (a, a))
+type F ← ⟨f: I64 → I64⟩
+property "a type parameter"
+  for n: I64, xs: Array b
+    assert n = n
+property "a type that grows"
+  for n: I64, t: T I64
+    assert n = n
+property "a function in a record"
+  for n: I64, f: F
+    assert n = n
+property "a type that is not there"
+  for n: I64, x: None
+    assert n = n
+-- 4:25: there is no type b here; only a signature names a type parameter, as in first(xs: Array b) → b
+-- 7:18: a property does not work for T I64
+-- 10:18: a property does not work for F
+-- 13:18: there is no type None
+
+== the lines of a property
+most ← 5
+property "a Bool"
+  for n: I64
+    assert n + 1
+property "a ?"
+  for text: String
+    n ← I64.parse(text)?
+    assert n = n
+property "a constant"
+  for n: I64
+    most ← n
+    assert most = n
+property "a match that leaves something out"
+  for n: Option I64
+    assert match n
+      Some(k) → k = k
+property "what cannot be compared"
+  for n: I64
+    f ← (k: I64) ↦ k + n
+    assert f = f
+property "a value that only another property has"
+  for k: I64
+    assert text = ""
+-- 4:14: expected Bool, got I64
+-- 7:24: ? hands an error to the caller, and there is none here; write match
+-- 11:5: most is a constant; take another name
+-- 15:12: this does not cover every case, such as None
+-- 20:14: = does not work for I64 → I64
+-- 23:12: there is no value text
+
+== the first mistake counts: the values in turn, then the lines, then what cannot be compared
+property "one"
+  for f: I64 → I64, x: Lost
+    assert lost
+property "two"
+  for f: I64 → I64
+    assert lost
+-- 2:24: there is no type Lost
+-- 6:12: there is no value lost
+
+== opaque values in what a type is made of, with parameters, second names and several files
+use self.money (Money, Row, Tree, Names)
+use self.rows
+type Held a ← Nothing | Held(a, Held (Array a))
+type Around ← ⟨held: Held String, last: rows.Box Money⟩
+property "in the last field of a record"
+  for a: Around
+    assert a = a
+property "in what a type gets"
+  for n: I64, h: Held (Option Money)
+    assert n = n
+property "in a type of another file, that has it from a third one"
+  for r: rows.All
+    assert r = r
+property "in a second name"
+  for n: Names
+    assert n = n
+property "in a tree of itself"
+  for t: Tree I64
+    assert t = t
+property "two of them, and the first one counts"
+  for r: (rows.Seal, Money)
+    assert r = r
+property "what a type gets counts before what is in it"
+  for r: rows.Sealed Money
+    assert r = r
+=== money.tes
+pub opaque type Money ← Cents(I64)
+  pub none() → Money ← Money.Cents(0)
+  pub double(m: Money) → Money ← m
+  hidden(n: I64) → Money ← Money.Cents(n)
+  pub toJson(m: Money) → String ← "1"
+  pub fromJson(text: String) → Result Money String ← Err(text)
+  pub two(text: String, rest: Array I64) → (Money, I64) ← (Money.Cents(length(text)), length(rest))
+  pub parse(text: String, rest: Array I64) → Result Money String ← Ok(Money.Cents(length(text) + length(rest)))
+  pub sure(text: String) → Option Money ← Some(Money.Cents(length(text)))
+pub type Row ← ⟨n: I64, price: Money⟩
+pub type Tree a ← Leaf | Node(Tree a, a, Tree a, Option Row)
+pub type Names ← Array (String, Money)
+=== rows.tes
+use self.money
+pub opaque type Seal ← ⟨n: I64⟩
+pub type Sealed a ← ⟨seal: Seal, of: a⟩
+pub type Box a ← ⟨inner: Array a⟩
+pub type All ← ⟨rows: Array money.Row⟩
+-- 6:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 9:18: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 12:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 15:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 18:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 21:10: Seal is opaque: only rows.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
+-- 24:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that

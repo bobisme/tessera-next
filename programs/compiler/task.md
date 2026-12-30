@@ -92,6 +92,7 @@ A mistake in one of them is its result, and the command still ends with code 0.
   `LINE:COLUMN KIND [WORDS] : TYPE`, its parts two spaces further in. Local names are counted anew in each definition: `line#1`.
 - Between the parameters of a function and its body: `requires "WORDS"` with the condition, and `shows "NAME"` for each value that a message shows; `validates` with the condition
   and the `Err`; `ensures [LINE] "WORDS"` with the patterns that have to fit (`fits`), those of the lines above it (`unless`), the condition and `shows`.
+- In front of the lines of a property: `draw NAME : TYPE` for each value.
 - `not built here yet: ...` as the message: this checker does not know that form yet. It says nothing about the program.
 - Not asked yet, and nothing says so there: names that nobody uses, effects, and calls that are certain to break a `requires`, as in `half(-1)`. A program without a message here
   can still be refused by `tessera check`.

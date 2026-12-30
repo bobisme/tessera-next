@@ -254,20 +254,24 @@ let one_meaning env name pos ~instead =
     | key :: _ -> error pos "%s takes a value of type %s, and so does %s.%s below that type, so %s(…) could mean either; %s" name (type_name env key) (type_name env key) name name instead
     | [] -> ()
 
-(* Does somebody who draws values of this type need those of an opaque type of another file? *)
-let rec opaque_in env seen ty =
-  match look ty with
-  | Con (key, _) when is_foreign env.world key -> Some key
-  | Con _ when List.mem (show ~exact:true ty) seen -> None
-  | Con (key, parts) ->
-      let seen = show ~exact:true ty :: seen in
-      let inside =
-        if Hashtbl.mem env.world.library.types key then []
-        else match shape env.world.table key parts with Types.Record fields -> List.map snd fields | Cases cases -> List.concat_map snd cases | Basic -> []
-      in
-      List.find_map (opaque_in env seen) (parts @ inside)
-  | Tuple parts -> List.find_map (opaque_in env seen) parts
-  | _ -> None
+(* Does somebody who draws values of this type need those of an opaque type of another file? What a type is declared with is looked at once, with its
+   parameters as they stand there, since what they stand for is looked at where it is written. So this ends for type T a ← E | N(a, T (a, a)) too. *)
+let opaque_in env ty =
+  let seen = Hashtbl.create 8 in
+  let rec go ty =
+    match look ty with
+    | Con (key, _) when is_foreign env.world key -> Some key
+    | Con (key, parts) ->
+        let inside =
+          if Hashtbl.mem seen key || Hashtbl.mem env.world.library.types key then []
+          else match (Hashtbl.find env.world.table key).shape with Types.Record fields -> List.map snd fields | Cases cases -> List.concat_map snd cases | Basic -> []
+        in
+        Hashtbl.replace seen key ();
+        List.find_map go (parts @ inside)
+    | Tuple parts -> List.find_map go parts
+    | _ -> None
+  in
+  go ty
 
 let refuse_opaque env pos key =
   let makes id ((f : signature), pub) found =
@@ -356,7 +360,7 @@ let define world names functions ~library definition =
       let draw (name, (typ : typ)) =
         let ty = resolve_in env typ in
         demand env typ.tpos "Eq" ty "a property";
-        if not library then Option.iter (refuse_opaque env typ.tpos) (opaque_in env [] ty);
+        if not library then Option.iter (refuse_opaque env typ.tpos) (opaque_in env ty);
         (name, rename name, ty)
       in
       let draws = List.map draw draws in

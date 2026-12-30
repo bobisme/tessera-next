@@ -78,6 +78,8 @@ let of_promises (f : T.func) =
   in
   List.map (condition "requires" []) f.requires @ List.map (fun (test, bad) -> node "validates" [ of_expr test; of_expr bad ]) f.validates @ List.map ensures f.ensures
 
+let of_statement = function T.Assert (e, at) -> node (placed at ^ " assert") [ of_expr e ] | T.Bind (p, e) -> node "bind" [ of_pattern p; of_expr e ]
+
 let lines nodes =
   let numbers = Hashtbl.create 16 in
   let rec go indent one =
@@ -149,8 +151,8 @@ let of_definition file (world : Scope.world) functions definition =
       | _, tests ->
           let one = function
             | T.Row { actual; expected; _ } -> lines [ of_expr actual; of_expr expected ]
-            | T.Block { body; _ } | T.Property { body; _ } ->
-                lines (List.map (function T.Assert (e, at) -> node (placed at ^ " assert") [ of_expr e ] | T.Bind (p, e) -> node "bind" [ of_pattern p; of_expr e ]) body)
+            | T.Block { body; _ } -> lines (List.map of_statement body)
+            | T.Property { draws; body; _ } -> lines (List.map (fun (_, own, ty) -> node "draw " ~local:own ~tail:(" : " ^ exact ty) []) draws @ List.map of_statement body)
           in
           List.concat_map one tests)
   | exception Mistake (at, message) ->

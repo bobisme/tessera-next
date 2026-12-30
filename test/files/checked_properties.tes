@@ -1,0 +1,38 @@
+# Properties: the values that they draw, and lines as in any test.
+
+type Row ← ⟨name: String, more: Option Row, sizes: Array I64⟩
+type Color ← Red | Green | Mixed(Color, F64)
+type Pair a b ← ⟨left: a, right: Array b⟩
+type Both ← (I64, String)
+type Deep a ← End | More(a, Deep a)
+
+small ← 3
+size(row: Row) → I64 ← length(row.sizes) + match row.more
+  Some(more) → size(more)
+  None → 0
+
+property "one value of each kind"
+  for n: I64, x: F64, text: String, r: Rune, b: Bool, u: Unit
+    assert n = n ∧ (b ∨ ¬b)
+    assert length(toRunes(text)) = length(text) ∧ [r] ≠ [] ∧ u = ()
+    assert x = x
+
+property "types of one's own, and types in them"
+  for row: Row, color: Color, pair: Pair I64 (Option Color), both: Both, deep: Deep String
+    ⟨name, more: _, sizes⟩ ← row
+    assert size(row) ≥ length(sizes) ∧ name = row.name
+    (n, _) ← both
+    n ← max(n, small)
+    assert n ≥ small ∧ color = color ∧ pair.left = pair.left
+    isEnd ← deep is End
+    assert isEnd ∨ deep ≠ Deep.End
+
+property "a type that says what it is made of, and what a lambda learns from it"
+  for known: Dict String (Array I64), some: Set I64, either: Result I64 (String | Bool)
+    assert all(values(known), xs ↦ all(xs, x ↦ x = x))
+    all ← map(items(some), n ↦ if n > small then Some(n) else None)
+    assert length(all) = length(some)
+    assert match either
+      Ok(n) → n = n
+      Err(true | false) → true
+      Err(_) → true

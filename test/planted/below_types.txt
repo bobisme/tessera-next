@@ -86,8 +86,8 @@ src/calls.ml
 
 == a property draws opaque values inside of others
 src/definitions.ml
---       List.find_map (opaque_in env seen) (parts @ inside)
-++       List.find_map (opaque_in env seen) (if true then parts else inside)
+--         List.find_map go (parts @ inside)
+++         List.find_map go (if true then parts else inside)
 
 == a missing function of a type is taken for a missing module
 src/calls.ml

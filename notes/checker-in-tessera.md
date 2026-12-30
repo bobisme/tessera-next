@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4, several files, 3, and of 5 promises and names of results are done. Then properties, unused names, effects, the words of cases, JSON, the library as a file. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
+Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done. Then unused names, effects, the words of cases, JSON, the library as a file. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -381,3 +381,18 @@ The numbers in the sections above are with the printing.
 **Not asked yet:** whether a call certainly breaks a promise. For the library as a file there are left the advice of `zip`, and the words `@` and "arithmetic item by item" for what a sign requires.
 
 **Old states used by mistake:** none. **Right code that was refused:** once, "already has a value here" for `first`. **Messages that led wrong:** none.
+
+## Properties, 2026-12-29 (stage 5, second part)
+
+`properties.tes`: the values that a property draws, and whether one of them has an opaque type of another file inside. **The checker checks all of its own 949 definitions now**, all the same as in OCaml.
+
+**Compared:** `test/files/checked_properties.tes` and 4 refused programs with 19 mistakes in `test/refused/property_rules.txt`. 35,000 damaged programs, seeds 1 and 93: no difference.
+
+**OCaml was wrong once, and slow in the same place:** the look for opaque types put the arguments of a type into its fields. For `type T a ← E | N(a, T (a, a))` that never ended, and a record with two
+fields of the next type, 24 of them inside of each other, took 12 seconds. Both checkers look at each declaration once now, as it stands there, and at the arguments where they are written.
+
+**Planted mistakes, 15 of my own:** all are found, 2 of them only after a program was changed for them. Two are kept.
+
+**What it costs:** `./check growth` has a shape for it, and looks at the large program for mistakes too: more than 100 types inside of each other are refused, so my first shape measured refusals.
+
+**Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.

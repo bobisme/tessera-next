@@ -198,3 +198,13 @@ programs/compiler/src/promises.tes
 programs/compiler/src/cover.tes
 -- [..flat(one), ..lines[].0]
 ++ flat(one)
+
+== the checker in Tessera draws a value with an opaque type of another file in a record
+programs/compiler/src/properties.tes
+--           Some(Record(fields)) → fields[].1
+++           Some(Record(_)) → []
+
+== the checker in Tessera names a function without pub for whoever cannot draw an opaque value
+programs/compiler/src/properties.tes
+-- isOpen ∧ isMade
+++ isMade

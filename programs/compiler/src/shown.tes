@@ -101,6 +101,10 @@ ofPromises(⟨requires, validates, ensures⟩: Promises) → Array Node ←
         None → "ensures"
       condition(head, [node("fits", map(fits, ofPattern)), node("unless", map(unless, ofPattern))], holds))]
 
+ofStatement(line: Statement) → Node ← match line
+  Assert(e, at) → node(f"{placed(at)} assert", [ofExpr(e)])
+  Bind(pattern, e) → node("bind", [ofPattern(pattern), ofExpr(e)])
+
 ofDefinition(definition: Definition) → Array String ← match definition
   Function(id, params, result, promised, body) →
     whole ← match body
@@ -110,9 +114,8 @@ ofDefinition(definition: Definition) → Array String ← match definition
   Fixed(value) → linesOf([ofExpr(value)])
   Defaults(all) → flatMap(all, ((field, value)) ↦ [f"  default {field}", ..linesOf([ofExpr(value)])])
   Rows(all) → flatMap(all, ((actual, expected)) ↦ linesOf([ofExpr(actual), ofExpr(expected)]))
-  Block(body) → linesOf(map(body, line ↦ match line
-    Assert(e, at) → node(f"{placed(at)} assert", [ofExpr(e)])
-    Bind(pattern, e) → node("bind", [ofPattern(pattern), ofExpr(e)])))
+  Block(body) → linesOf(map(body, ofStatement))
+  Property(draws, body) → linesOf([..map(draws, ((own, ty)) ↦ ⟨head: "draw ", local: own, tail: f" : {exactly(ty)}", children: []⟩), ..map(body, ofStatement)])
   Declared → []
 
 # ---------------------------------------------------------------- what a file declares

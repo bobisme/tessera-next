@@ -134,6 +134,19 @@ place{u}(xs: Array I64, n: I64) → Result (at: I64, seen: Array I64) Problem
     return text
 
 
+def properties(f, last):
+    """Each draws a value of a type with up to 25 others inside of each other. More than 100 are refused."""
+    text = f"use self.file{f - 1}\n" if f else ""
+    for u in range(UNITS):
+        inner = f", a: file{f - 1}.T{f - 1}x{u}, b: Option file{f - 1}.T{f - 1}x{u}" if f % 25 else ""
+        text += f"""pub type T{f}x{u} ← ⟨n: I64{inner}⟩
+property "p{u}"
+  for x: T{f}x{u}, n: I64
+    assert x = x ∧ n + {u} - n = {u}
+"""
+    return text
+
+
 def constants(f, last):
     """Each reads one of the file before it."""
     text = f"use self.file{f - 1}\npub c ← file{f - 1}.c + 1\n" if f else "pub c ← 1\n"
@@ -152,6 +165,7 @@ SHAPES = {
     "constants of constants": (constants, 5),
     "lambdas and local functions": (lambdas, 5),
     "promises": (promises, 5),
+    "properties": (properties, 5),
 }
 
 
@@ -174,8 +188,7 @@ def giga(command):
 
 
 def need_good(folder, shape):
-    """Most of a program with a mistake is not looked at, so it costs little and says nothing."""
-    write(folder, shape, 4)
+    """Most of a program with a mistake is not looked at, so it costs little and says nothing. A large one can have a mistake that a small one has not."""
     said = subprocess.run([CHECKED, f"{folder}/main.tes"], capture_output=True, text=True, check=True).stdout
     mistakes = re.findall(r"^ *\d+:\d+: .*", said, flags=re.M)
     if mistakes and shape != "records that fit no type":
@@ -193,9 +206,10 @@ def main():
     good = True
     print("Giga-instructions without the library, which costs " + ", ".join(f"{name} {n:.2f}" for name, n in library.items()))
     for number, (shape, (_, most)) in enumerate(SHAPES.items()):
-        need_good(f"{own}/{number}-good", shape)
         folders = [f"{own}/{number}-{files}" for files in (SMALL, LARGE)]
         lines = [write(folder, shape, files) for folder, files in zip(folders, (SMALL, LARGE))]
+        for folder in folders:
+            need_good(folder, shape)
         said = []
         for name, command in commands.items():
             small, large = (giga([*command, f"{folder}/main.tes"]) - library[name] for folder in folders)

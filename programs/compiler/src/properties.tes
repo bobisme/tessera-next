@@ -1,0 +1,53 @@
+# The values that a property draws: what stands behind its `for`.
+
+use self.lexer (Mistake, Place)
+use self.names (resolveIn)
+use self.scope (Below, Demand, Local, Scope, State, World, inTurn, isAbout, isForeign, isJson, opaqueWords, typeName)
+use self.syntax
+use self.types (Store, Type, belowId, empty)
+
+pub drawn(scope: Scope, state: State, draws: Array (String, syntax.Type)) → Result (Array Local, State) Mistake ←
+  inTurn(draws, state, (before, (name, written)) ↦
+    ty ← resolveIn(scope, written)?
+    after ← demand(before, ⟨at: written.at, group: "Eq", ty, why: "a property"⟩)
+    match if scope.world.inLibrary then None else opaqueIn(scope.world, ty)
+      Some(key) → Err(noRandomOne(scope.world, written.at, key))
+      None →
+        (own, after) ← rename(after, name)
+        Ok((⟨name, own, ty⟩, after)))
+
+## An opaque type of another file of which somebody needs values who draws those of this type. What a type is declared with is looked at once, with its
+## parameters as they stand there, since what they stand for is looked at where it is written. So this ends for type T a ← E | N(a, T (a, a)) too.
+opaqueIn(world: World, ty: Type) → Option String ←
+  # Err: it is found. Else the types that were looked at.
+  go(seen: Set String, one: Type) → Result (Set String) String ← match one
+    Con(key, _) if isForeign(world, key) → Err(key)
+    Con(key, parts) →
+      inside ← if key ∈ seen ∨ key ∈ world.library.types then []
+        else match map(entry(world.table, key), .shape)
+          Some(Record(fields)) → fields[].1
+          Some(Cases(cases)) → flatten(cases[].1)
+          Some(Basic) | None → []
+      tryFold([..parts, ..inside], insert(seen, key), go)
+    Tuple(parts) → tryFold(parts, seen, go)
+    Fun(_, _) | Var(_) | Unknown(_) → Ok(seen)
+  match go(Set.from([]), ty)
+    Err(key) → Some(key)
+    Ok(_) → None
+
+noRandomOne(world: World, at: Place, key: String) → Mistake ←
+  start ← belowId(key, "")
+  makes(⟨signature, isOpen⟩: Below) → Bool ←
+    isMade ← match signature.result
+      Con(other, parts) → other = key ∨ any(parts, part ↦ part is Con(inner, _) ∧ inner = key)
+      _ → false
+    isOpen ∧ isMade ∧ ¬isEmpty(signature.params) ∧ ¬isAbout(key, signature)
+  names ← filter(keys(world.below), id ↦ startsWith(id, start) ∧ makes(must(world.below[id])))
+  names ← sort(filter(map(names, removePrefix(_, start)), name ↦ ¬isJson(name)))
+  advice ← match first(names)
+    Some(name) →
+      f ← must(world.below[belowId(key, name)]).signature
+      values ← map(enumerate(f.params), ((i, ty)) ↦ f"{must(Rune.fromCodePoint(97 + remainder(i, 26)))}: {show(empty, ty)}")
+      f"draw what {typeName(world, key)}.{name} takes, as in 'for {join(values, ", ")}', and call that"
+    None → "draw something else, and make the value from that"
+  ⟨at, message: f"{opaqueWords(key)}, and a random one could be a value that its functions never make; {advice}"⟩
