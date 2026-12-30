@@ -38,6 +38,11 @@ begin with the changes.
 | B | with them, as built | refused |
 | C | with them | hint, checked when it runs; `tessera test` fails if its random inputs break one |
 
+**First the switch gets the rule of group C.** Today `TESSERA_HINTS=1` only gives hints and checks when the program runs; a stop at a length or limit is a remark in `tessera test`, "stops for 15 of 200 inputs", as
+for any other stop. Without the rule the trial would test another design than the one recommended here. So before the first run: such a stop fails `tessera test`, with the input, the place and exit code 1, also if it happens in a
+function that the tested one calls; every other stop stays a remark. It is ready when the three known mistakes that become hints fail, and the 12 right programs pass. Then all groups get the same newest compiler; only the
+switch and the guide differ. Somebody who has not written it looks at the rule, as at any other piece.
+
 **Runs.** 24 agents, 240 pieces of work. Before them 6: one writes the five finished programs, one the tasks and the judge, one looks for mistakes in both, and three try the tasks without lengths. If fewer than 20 % of
 their changes at a trap are wrong, the tasks are too easy and get changed before the 24 begin. 30 in all.
 
