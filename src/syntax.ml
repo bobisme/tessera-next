@@ -112,6 +112,7 @@ and expr_desc =
   | Tuple of expr list
   | Record of base * (string * expr) list
   | Named of string * base * (string * expr) list (* Point⟨x: 1, y: 2⟩ *)
+  | Inside of string list * expr (* ⟨..run, now.state.n: 1⟩: the value of the field now is Inside (["state"; "n"], 1). It stands only there, behind an Old *)
   | Lambda of param list * expr
   | If of expr * expr * expr
   | Match of expr * arm list
@@ -153,7 +154,7 @@ let inner e =
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Name _ | Member _ | It | Primitive -> []
   | Format pieces -> List.filter_map (function Letters _ -> None | Value e -> Some e) pieces
   | Call (f, arguments) -> f :: arguments
-  | Field (a, _) | Part (a, _) | Reads a | Lambda (_, a) | Is (a, _) | Not a | Negative a | Square a | Try a -> [ a ]
+  | Field (a, _) | Part (a, _) | Reads a | Inside (_, a) | Lambda (_, a) | Is (a, _) | Not a | Negative a | Square a | Try a -> [ a ]
   | Index (a, b) | Each (a, b) | Line (a, b) | Arithmetic (_, a, b) | Range (a, b, _) | In (a, b) | And (a, b) | Or (a, b) | Product (a, b) | For (_, a, b, _) -> [ a; b ]
   | Array items -> List.map (function One e | Spread e -> e) items
   | Tuple parts -> parts

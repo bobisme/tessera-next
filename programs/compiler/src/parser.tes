@@ -700,11 +700,26 @@ fieldPart(p: Parser, before: Array FieldPart) → Read FieldPart ←
   else
     isQuoted ← peek(p) is Text(_)
     (name, p) ← fieldName(p)?
-    if atSign(p, ":") then
+    (within, p) ← pathBehind(p, [])?
+    whole ← join([name, ..within], ".")
+    named(value: Expr) → FieldPart ←
+      FieldPart.Named2(name, if isEmpty(within) then value else ⟨shape: ExprShape.Inside(within, value), at⟩)
+    if atSign(p, "[") ∧ raw(p).glued then
+      wrong(place(p), f"behind .. a path goes only through the fields of records; for one item write {whole}: update(…, i, x ↦ …), and for each of them {whole}: map(…, x ↦ …)")
+    else if ¬isEmpty(within) ∧ ¬any(before, part ↦ part is Copied(_)) then
+      wrong(at, f"{whole} changes a field of an old record, which stands first, as in ⟨..old, {whole}: 1⟩")
+    else if atSign(p, ":") then
       (value, p) ← expr(advance(p))?
-      Ok((FieldPart.Named2(name, value), p))
-    else if isQuoted then fail(p, "a colon and the value of this field")
-    else Ok((FieldPart.Named2(name, ⟨shape: ExprShape.Value(name), at⟩), p))
+      Ok((named(value), p))
+    else if isQuoted ∨ ¬isEmpty(within) then fail(p, "a colon and the value of this field")
+    else Ok((named(⟨shape: ExprShape.Value(name), at⟩), p))
+
+## .state.n behind the first field of a path
+pathBehind(p: Parser, found: Array String) → Read (Array String) ←
+  if atSign(p, ".") then
+    (name, p) ← fieldName(advance(p))?
+    pathBehind(p, [..found, name])
+  else Ok((found, p))
 
 choice(p: Parser) → Read Expr ←
   at ← place(p)

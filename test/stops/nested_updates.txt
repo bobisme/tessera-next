@@ -1,0 +1,19 @@
+== all values are worked out as they are written, then the records from the inside out with their rules
+type Score ← ⟨points: I64, most: I64⟩
+  requires 0 ≤ points ≤ most
+  short(p: Player, n: I64) → Player ← ⟨..p, score.points: n, share: 100 // (n - 10)⟩
+type Player ← ⟨share: I64, score: Score⟩
+main(input: String) → String ←
+  p: Player ← ⟨share: 0, score: must(Score.make(⟨points: 1, most: 9⟩))⟩
+  f"{Score.short(p, 10 + length(input))}"
+-- stopped: line 3: division by zero
+
+== the long form asks for the rule of the inner record first
+type Score ← ⟨points: I64, most: I64⟩
+  requires 0 ≤ points ≤ most
+  long(p: Player, n: I64) → Player ← ⟨..p, score: ⟨..p.score, points: n⟩, share: 100 // (n - 10)⟩
+type Player ← ⟨share: I64, score: Score⟩
+main(input: String) → String ←
+  p: Player ← ⟨share: 0, score: must(Score.make(⟨points: 1, most: 9⟩))⟩
+  f"{Score.long(p, 10 + length(input))}"
+-- stopped: line 3: Score requires 0 ≤ points ≤ most, but points = 10, most = 9

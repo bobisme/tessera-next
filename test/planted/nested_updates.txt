@@ -1,0 +1,50 @@
+== of two fields of a field only the first is changed
+src/records.ml
+--                       bind own was (product inner parts ty wanted (Some { was with T.e = T.Local own }) (List.map (fun (path, own, value) -> (List.tl path, own, value)) below))
+++                       bind own was (product inner parts ty wanted (Some { was with T.e = T.Local own }) (List.map (fun (path, own, value) -> (List.tl path, own, value)) [ List.hd below ]))
+
+== a field and a part of it may both be written
+src/records.ml
+--             if starts whole part then error e.pos "%s gets a new value here, and %s is a part of it; write only one of them" (path_text whole) (path_text part))
+++             if whole = part && starts whole part then error e.pos "%s gets a new value here, and %s is a part of it; write only one of them" (path_text whole) (path_text part))
+
+== a path looks up its fields in the outer record
+src/records.ml
+--       | Some ty -> type_at env pos old (before @ [ field ]) ty rest
+++       | Some _ when rest <> [] && List.mem_assoc (List.hd rest) wanted -> type_at env pos old (before @ [ field ]) ty rest
+++       | Some ty -> type_at env pos old (before @ [ field ]) ty rest
+
+== a rule on the way is only looked at for the outermost record
+src/records.ml
+--             if env.owner = name && is_ruled env.world.table name then
+++             if env.owner <> "" && is_ruled env.world.table name then
+
+== a path stands without an old record
+src/parser.ml
+--       if within <> [] && (match !base with Old _ -> false | _ -> true) then
+++       if within <> [] && !base = Defaults then
+
+== a field and a part of it may both be written, in Tessera
+programs/compiler/src/filled.tes
+--     else if take(part, length(whole)) = whole then
+++     else if part = whole then
+
+== behind a path no colon is needed, in Tessera
+programs/compiler/src/parser.tes
+--     else if isQuoted ∨ ¬isEmpty(within) then fail(p, "a colon and the value of this field")
+++     else if isQuoted then fail(p, "a colon and the value of this field")
+
+== for an Option on the way nothing says what to write, in Tessera
+programs/compiler/src/filled.tes
+--     (None, Con("Option" | "Result", [first, .._])) if hasIt(first) → through(f"write {change("map")}")
+++     (None, Con("Result", [first, .._])) if hasIt(first) → through(f"write {change("map")}")
+
+== for an old record called x the message takes the name x again
+src/records.ml
+--       let item = if List.hd (String.split_on_char '.' old) = "x" then "y" else "x" in
+++       let item = "x" in
+
+== for an opaque type in an Array nothing says that it is opaque, in Tessera
+programs/compiler/src/filled.tes
+--     (None, Con("Option" | "Result" | "Array", [item, .._]) | Con("Dict", [_, item])) if hidden(item) is Some(key) →
+++     (None, Con("Option" | "Result", [item, .._]) | Con("Dict", [_, item])) if hidden(item) is Some(key) →

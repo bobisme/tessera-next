@@ -5,10 +5,8 @@ src/records.ml
 
 == given fields are lost
 src/records.ml
---           let part i (field, ty) =
---             match List.find_opt (fun (other, _, _) -> other = field) values with
-++           let part i (field, ty) =
-++             match List.find_opt (fun (other, _, _) -> other = field && not (start = Defaults && List.mem field defaults)) values with
+--               match List.filter (fun (path, _, _) -> List.hd path = field) changes with
+++               match List.filter (fun (path, _, _) -> List.hd path = field && not (start = Defaults && List.mem field defaults)) changes with
 
 == nobody looks at a default that is not used
 src/definitions.ml

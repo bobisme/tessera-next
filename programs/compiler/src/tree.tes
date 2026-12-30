@@ -103,6 +103,7 @@ ofExpr(e: Expr) → Node ←
     Tuple(parts) → of("tuple", parts)
     Record(base, fields) → ("record", ofRecord(base, fields))
     Named(name, base, fields) → (f"record {name}", ofRecord(base, fields))
+    Inside(path, value) → of(join(["inside", ..map(path, name ↦ quoted(name, '"'))], " "), [value])
     Lambda(params, body) → ("lambda", [..map(params, ofParam), ofExpr(body)])
     If(test, yes, no) → of("if", [test, yes, no])
     Match(value, arms) →

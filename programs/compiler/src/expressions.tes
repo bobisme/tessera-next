@@ -96,6 +96,7 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
       Ok((make(at, Type.Tuple(types), typed.ExprShape.Product(values)), state))
     Record(base, fields) → record(scope, state, at, want, base, fields)
     Named(name, base, fields) → named(scope, state, at, want, name, base, fields)
+    Inside(_, _) → impossible("a path stands only in a record")
     If(test, yes, no) →
       wasOpen ← isUnknown(state.store, want)
       ((test, locals), state) ← condition(scope, state, test)?

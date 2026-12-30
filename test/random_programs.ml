@@ -533,7 +533,7 @@ and steps scope functions depth =
   let seen () = let all = !waiting in waiting := []; if all = [] then "0" else String.concat " + " all in
   let statement () =
     let a = fresh () and b = fresh () in
-    let places new_ old = Printf.sprintf "(match %s\n    Some(%s) → ⟨..%s, store: ⟨..%s.store, slots: %s⟩⟩\n    None → %s)" new_ b x x b old in
+    let places new_ old = Printf.sprintf "(match %s\n    Some(%s) → ⟨..%s, store.slots: %s⟩\n    None → %s)" new_ b x b old in
     match Random.int 16 with
     | 10 -> Printf.sprintf "%s ← %s" x (places (Printf.sprintf "set(%s.store.slots, %s, %s)" x (number ()) (number ())) (pick [ x; Printf.sprintf "⟨..%s, names: 5⟩" x ]))
     | 11 ->
@@ -588,9 +588,10 @@ and runs scope functions depth =
   let inside = (x, Run) :: scope in
   let put () = Printf.sprintf "putIn(%s.state.store, %s)" x (small inside Num) in
   let new_ more = Printf.sprintf "⟨..%s, state: ⟨..%s.state, store: %s%s⟩⟩" x x a more in
+  let short = Printf.sprintf "⟨..%s, state.store: %s, state.names: %s.state.names + 1⟩" x a x in
   let found = if Random.bool () then put () else Printf.sprintf "(if %s then %s else %s)" (small inside Boo) (put ()) (put ()) in
   Printf.sprintf "(match %s\n    %s → (match %s\n    Ok(%s) → %s\n    Err(%s) → %s))" (typed (small scope Run) Run) x found a (new_ "") a
-    (pick [ new_ (Printf.sprintf ", names: %s.state.names + 1" x); Printf.sprintf "(if seen(%s) > 2 then %s else %s)" a x (new_ ""); Printf.sprintf "⟨..%s, said: seen(%s)⟩" x a ])
+    (pick [ new_ (Printf.sprintf ", names: %s.state.names + 1" x); short; Printf.sprintf "(if seen(%s) > 2 then %s else %s)" a x (new_ ""); Printf.sprintf "⟨..%s, said: seen(%s)⟩" x a ])
 
 (* A value says its type, where the place does not: by a function that only hands it on. *)
 (* At most nine numbers. It stands bare in map, sum and the like, where no array is made of it. *)

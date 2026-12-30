@@ -1,0 +1,132 @@
+# The fields of a record that is being made: which types they have, the new values, the old ones and the defaults. Also a field of a field, as in
+# ⟨..run, now.state.n: 1⟩.
+
+use self.calls (constantValue)
+use self.lexer (Mistake, Place)
+use self.names (variables)
+use self.sides (inWords)
+use self.scope (Checked, Scope, State, fieldText, inTurn, isForeign, opaqueWords, seenShape)
+use self.syntax
+use self.typed
+use self.types (Type, defaultName, plain)
+
+## The default of a field. It sees the names of the other fields, but may not use them: with a constant of the same name, nobody would know which one
+## is meant.
+pub defaultValue(scope: Scope, state: State, typeName: String, field: String) → Checked ←
+  fields ← match must(entry(scope.world.table, typeName)).shape
+    Record(fields) → fields
+    Cases(_) | Basic → []
+  constantValue(scope, state, defaultName(typeName, field), map(fields, ((name, ty)) ↦ ⟨name, own: "", ty⟩))
+
+## It is worked out once, like a constant. If its type has parameters, it is a function of them without arguments.
+defaultOf(scope: Scope, state: State, at: Place, typeName: String, parts: Array Type, field: String, ty: Type) → Checked ←
+  (value, state) ← defaultValue(scope, state, typeName, field)?
+  name ← defaultName(typeName, field)
+  if isEmpty(variables(value.ty)) then Ok((⟨shape: typed.ExprShape.Constant(name), ty, at⟩, state))
+  else Ok((⟨shape: typed.ExprShape.Call(⟨shape: typed.ExprShape.Global(name, parts), ty: Type.Fun([], ty), at⟩, []), ty, at⟩, state))
+
+pathText(path: Array String) → String ← join(map(path, fieldText), ".")
+
+## Two fields with the same path, or one that is a part of the other.
+pub twice(paths: Array (Array String)) → Option String ←
+  clash(a: Array String, b: Array String) → Option String ←
+    (whole, part) ← if length(a) < length(b) then (a, b) else (b, a)
+    if a = b then Some(f"the field {if length(a) = 1 then a[0] else pathText(a)} stands twice")
+    else if take(part, length(whole)) = whole then
+      Some(f"{pathText(whole)} gets a new value here, and {pathText(part)} is a part of it; write only one of them")
+    else None
+  first(filterMap(enumerate(paths), ((i, path)) ↦ first(filterMap(drop(paths, i + 1), other ↦ clash(path, other)))))
+
+## now.state.n behind ..run: the type of what stands there. `old`: the words for the record around the first field, `before`: the fields on the way here.
+typeAt(scope: Scope, state: State, at: Place, old: String, before: Array String, ty: Type, path: Array String) → Result Type Mistake ←
+  guard path is [field, ..rest] else Ok(ty)
+  found ← look(state.store, ty)
+  fieldsIn(one: Type) → Option (Array (String, Type)) ← match look(state.store, one)
+    Con(name, parts) → match seenShape(scope.world, state.store, name, parts)
+      Record(fields) → Some(fields)
+      Cases(_) | Basic → None
+    _ → None
+  here ← pathText(before)
+  hasIt(one: Type) → Bool ← any(getOr(fieldsIn(one), []), ((name, _)) ↦ name = field)
+  # If the old record is x itself, the item needs another name.
+  x ← if split(old, ".")[0] = "x" then "y" else "x"
+  change(f: String) → String ← f"{here}: {f}({old}.{here}, {x} ↦ ⟨..{x}, {pathText(path)}: …⟩)"
+  wrong(words: String) → Result Type Mistake ← Err(⟨at, message: words⟩)
+  hidden(one: Type) → Option String ← match look(state.store, one)
+    Con(key, _) if isForeign(scope.world, key) → Some(key)
+    _ → None
+  through(words: String) → Result Type Mistake ←
+    wrong(f"{here} is of the type {show(state.store, ty)}, and a path goes only through records; {words}")
+  match (fieldsIn(found), found)
+    (Some(fields), _) → match find(fields, ((name, _)) ↦ name = field)
+      Some((_, next)) → typeAt(scope, state, at, old, [..before, field], next, rest)
+      None → wrong(f"{if found is Con(name, _) then plain(name) else ""} has no field {field}")
+    (None, Con("Option" | "Result", [first, .._])) if hasIt(first) → through(f"write {change("map")}")
+    (None, Con("Array", [item])) if hasIt(item) → through(f"for each item write {change("map")}, and for one item update({old}.{here}, i, {x} ↦ …)")
+    (None, Con("Dict", [_, value])) if hasIt(value) → through(f"for each value write {change("mapValues")}")
+    (None, Con(key, _)) if isForeign(scope.world, key) → wrong(opaqueWords(key))
+    (None, Con("Option" | "Result" | "Array", [item, .._]) | Con("Dict", [_, item])) if hidden(item) is Some(key) →
+      wrong(f"{here} is of the type {show(state.store, ty)}, and {opaqueWords(key)}")
+    (None, Con(key, parts)) if key ∉ ["Option", "Result"] ∧ seenShape(scope.world, state.store, key, parts) is Cases(_) →
+      through(f"take {old}.{here} apart with match, and write the new one behind {here}:")
+    _ → wrong(f"{here} is of the type {show(state.store, ty)}, which is no record")
+
+## The type of a record that is being made.
+pub type Wanted ← ⟨name: String, parts: Array Type, ty: Type, fields: Array (String, Type)⟩
+
+## The new value of a field, or of a field of a field, and the name that it has got.
+type Change ← ⟨path: Array String, own: String, value: typed.Expr⟩
+
+pub filled(
+  scope: Scope, state: State, at: Place, base: syntax.Base, old: Option (Place, typed.Expr), fields: Array (Array String, syntax.Expr), wanted: Wanted)
+  → Checked
+  ←
+  words ← match base
+    Old(e) → (match inWords(e)
+      "…" → "old"
+      words → words)
+    New | Defaults → ""
+  (news, state) ← inTurn(fields, state, (same, (path, e)) ↦ Ok(((path, e, typeAt(scope, same, e.at, words, [], wanted.ty, path)?), same)))?
+  # Worked out in the order in which they are written, then put into the order of the type.
+  (changes, state) ← inTurn(news, state, (before, (path, e, ty)) ↦
+    (own, before) ← made(before, path[0])
+    (value, before) ← expr(scope, before, ty, e)?
+    Ok((Change⟨path, own, value⟩, before)))?
+  (copied, state) ← made(state, "old")
+  was ← map(old, ((place, value)) ↦ typed.Expr⟨..value, shape: typed.ExprShape.Local(copied), at: place⟩)
+  (product, state) ← product(scope, state, at, base, was, changes, wanted)?
+  guard base is not Defaults ∨ ¬isEmpty(defaultsOf(scope.world.table, wanted.name)) else
+    Err(⟨at, message: f"no field of {plain(wanted.name)} has a default; leave out the two dots at the end"⟩)
+  inner ← fold(reverse(changes), product, (body, one) ↦ letIn(one.own, one.value, body))
+  Ok((match old
+    Some((_, value)) → letIn(copied, value, inner)
+    None → inner, state))
+
+letIn(name: String, value: typed.Expr, body: typed.Expr) → typed.Expr ←
+  ⟨shape: typed.ExprShape.Let(⟨shape: typed.PatternShape.Named(name), ty: value.ty⟩, value, body), ty: body.ty, at: body.at⟩
+
+## The record of this type with what `changes` has for it. `was`: the one that is copied.
+product(scope: Scope, state: State, at: Place, base: syntax.Base, was: Option typed.Expr, changes: Array Change, wanted: Wanted) → Checked ←
+  defaults ← defaultsOf(scope.world.table, wanted.name)
+  (parts, state) ← inTurn(enumerate(wanted.fields), state, (before, (i, (field, ty))) ↦
+    old ← map(was, whole ↦ typed.Expr⟨..whole, shape: typed.ExprShape.Part(whole, i), ty⟩)
+    match (filter(changes, one ↦ one.path[0] = field), old)
+      ([⟨path: [_], own, value⟩, .._], _) → Ok((⟨..value, shape: typed.ExprShape.Local(own)⟩, before))
+      ([], Some(same)) → Ok((same, before))
+      ([], None) if base is Defaults ∧ field ∈ defaults → defaultOf(scope, before, at, wanted.name, wanted.parts, field, ty)
+      ([], None) →
+        hint ← if base is Defaults then "; it has no default" else if field ∈ defaults then "; to take its default, write .. at the end" else ""
+        Err(⟨at, message: f"the field {field} of {plain(wanted.name)} is missing{hint}"⟩)
+      (below, _) → inner(scope, before, at, base, must(old), map(below, one ↦ ⟨..one, path: drop(one.path, 1)⟩), field))?
+  Ok((⟨shape: typed.ExprShape.Product(parts), ty: wanted.ty, at⟩, state))
+
+## ⟨..old, …⟩ for a record that stands in this field.
+inner(scope: Scope, state: State, at: Place, base: syntax.Base, old: typed.Expr, changes: Array Change, field: String) → Checked ←
+  (own, state) ← made(state, field)
+  wanted: Wanted ← match look(state.store, old.ty)
+    Con(name, parts) → match seenShape(scope.world, state.store, name, parts)
+      Record(fields) → ⟨name, parts, ty: old.ty, fields⟩
+      Cases(_) | Basic → impossible("typeAt has looked at every step")
+    Tuple(_) | Fun(_, _) | Var(_) | Unknown(_) → impossible("typeAt has looked at every step")
+  (body, state) ← product(scope, state, at, base, Some(⟨..old, shape: typed.ExprShape.Local(own)⟩), changes, wanted)?
+  Ok((letIn(own, old, body), state))

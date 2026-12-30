@@ -319,6 +319,8 @@ area(Shape.Group([Shape.Circle(1), Shape.Box(⟨w: 2, h: 5⟩), Shape.Empty])) �
 
 - Fields are separated by commas, or each stands on its own line. `⟨w, h⟩` is short for `⟨w: w, h: h⟩`, also in patterns.
 - `⟨..s, h: 5⟩` is `s` with another `h`. The old record stands first; at the end it is refused.
+- `⟨..run, now.n: 1, now.store.used: 2⟩` changes fields of fields, at any depth; all else stays, and the values on the right see the old record. A path
+  goes only through records. For an `Option` or an `Array` on the way write `now: map(run.now, x ↦ ⟨..x, n: 1⟩)`.
 - A record pattern names every field, `above: _` if you do not need it.
 - A field may have a default, a fixed value. Two dots at the end take the defaults of all fields that are not given:
 

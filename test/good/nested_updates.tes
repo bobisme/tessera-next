@@ -1,0 +1,43 @@
+# ⟨..run, now.state.n: 1⟩ changes a field of a field (bn-31v8).
+
+type Store ← ⟨slots: Array I64, used: I64⟩
+type State ← ⟨store: Store, names: Array String, n: I64⟩
+type Run ← ⟨now: State, said: Array String, n: I64⟩
+type Pair a b ← ⟨left: a, right: b⟩
+type Quoted ← ⟨"content-type": Pair I64 String, "Big": I64⟩
+type Alone ← ⟨one: Pair I64 I64⟩
+type Moves ← ⟨move: Pair (I64 → I64) I64, n: I64⟩
+
+start: Run ← ⟨now: ⟨store: ⟨slots: [1, 2], used: 2⟩, names: ["a"], n: 1⟩, said: [], n: 0⟩
+
+step(run: Run, i: I64) → Run ← ⟨..run, now.store.slots: [..run.now.store.slots, i], now.store.used: run.now.store.used + 1, now.n: i⟩
+
+swap(p: Pair a (Pair b b)) → Pair a (Pair b b) ← ⟨..p, right.left: p.right.right, right.right: p.right.left⟩
+
+test "one field, two and three deep"
+  assert ⟨..start, now.n: 5⟩ = ⟨..start, now: ⟨..start.now, n: 5⟩⟩
+  assert ⟨..start, now.store.used: 7⟩.now.store = ⟨slots: [1, 2], used: 7⟩
+  assert ⟨..start, now.store.used: 7⟩.now.names = ["a"]
+
+test "several at once, in any order, beside others"
+  new: Run ← ⟨..start, now.store.used: 3, n: 9, now.n: 4, now.store.slots: []⟩
+  assert new = ⟨now: ⟨store: ⟨slots: [], used: 3⟩, names: ["a"], n: 4⟩, said: [], n: 9⟩
+
+test "the values see the old record"
+  new ← ⟨..start, now.n: start.now.store.used, now.store.used: start.now.n⟩
+  assert new.now.n = 2 ∧ new.now.store.used = 1
+  assert swap(⟨left: "a", right: ⟨left: 1, right: 2⟩⟩) = ⟨left: "a", right: ⟨left: 2, right: 1⟩⟩
+
+test "a new record of one part, and a path in a path"
+  assert ⟨..start, now.store: ⟨..start.now.store, used: 0⟩, now.n: 0⟩.now.store.used = 0
+  assert ⟨..Alone⟨one: ⟨left: 1, right: 2⟩⟩, one.right: 3⟩.one = ⟨left: 1, right: 3⟩
+
+test "names in quotes, and functions in fields"
+  q ← Quoted⟨"content-type": ⟨left: 1, right: "a"⟩, "Big": 2⟩
+  assert ⟨..q, "content-type".left: 5, "Big": 3⟩ = ⟨"content-type": ⟨left: 5, right: "a"⟩, "Big": 3⟩
+  m ← Moves⟨move: ⟨left: n ↦ n + 1, right: 1⟩, n: 0⟩
+  assert (⟨..m, move.left: n ↦ n × 2⟩.move.left)(4) = 8
+
+test "in a loop"
+  end ← fold(0..<100, start, step)
+  assert end.now.store.used = 102 ∧ end.now.n = 99 ∧ length(end.now.store.slots) = 102

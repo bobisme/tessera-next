@@ -3,6 +3,7 @@
 use self.arguments (fits)
 use self.calls (constantValue)
 use self.cases (needSeen, shortCase, splitCase, typeKey)
+use self.filled (filled, twice)
 use self.fit (expect, inside, mismatch, needInside)
 use self.lexer (Mistake, Place)
 use self.names (inFront, variables)
@@ -12,21 +13,6 @@ use self.scope (
 use self.syntax
 use self.typed
 use self.types (Declared, Shape, Store, Table, Type, defaultName, plain, splitFile)
-
-## The default of a field. It sees the names of the other fields, but may not use them: with a constant of the same name, nobody would know which one
-## is meant.
-pub defaultValue(scope: Scope, state: State, typeName: String, field: String) → Checked ←
-  fields ← match must(entry(scope.world.table, typeName)).shape
-    Record(fields) → fields
-    Cases(_) | Basic → []
-  constantValue(scope, state, defaultName(typeName, field), map(fields, ((name, ty)) ↦ ⟨name, own: "", ty⟩))
-
-## It is worked out once, like a constant. If its type has parameters, it is a function of them without arguments.
-defaultOf(scope: Scope, state: State, at: Place, typeName: String, parts: Array Type, field: String, ty: Type) → Checked ←
-  (value, state) ← defaultValue(scope, state, typeName, field)?
-  name ← defaultName(typeName, field)
-  if isEmpty(variables(value.ty)) then Ok((⟨shape: typed.ExprShape.Constant(name), ty, at⟩, state))
-  else Ok((⟨shape: typed.ExprShape.Call(⟨shape: typed.ExprShape.Global(name, parts), ty: Type.Fun([], ty), at⟩, []), ty, at⟩, state))
 
 ## The types that a record without a hint can have: those that this file can name.
 seenTypes(world: World) → Array String ←
@@ -242,9 +228,11 @@ pub named(scope: Scope, state: State, at: Place, want: Type, name: String, base:
   record(scope, state, at, ty, base, fields)
 
 pub record(scope: Scope, state: State, at: Place, want: Type, base: syntax.Base, fields: Array (String, syntax.Expr)) → Checked ←
-  names ← map(fields, ((name, _)) ↦ name)
-  match find(enumerate(names), ((i, name)) ↦ name ∈ drop(names, i + 1))
-    Some((_, name)) → Err(Mistake⟨at, message: f"the field {name} stands twice"⟩)?
+  changes ← map(fields, ((name, value)) ↦ match value.shape
+    Inside(within, new) → ([name, ..within], new)
+    _ → ([name], value))
+  match twice(changes[].0)
+    Some(message) → Err(Mistake⟨at, message⟩)?
     None → ()
   (old, state) ← match base
     Old(e) →
@@ -261,45 +249,9 @@ pub record(scope: Scope, state: State, at: Place, want: Type, base: syntax.Base,
     None → ()
   match look(state.store, ty)
     Con(name, parts) → match seenShape(scope.world, state.store, name, parts)
-      Record(wanted) → filled(scope, state, at, base, old, fields, ⟨name, parts, ty, fields: wanted⟩)
+      Record(wanted) → filled(scope, state, at, base, old, changes, ⟨name, parts, ty, fields: wanted⟩)
       Cases(_) | Basic → Err(⟨at, message: noRecord(scope.world, state.store, ty)⟩)
     other → Err(⟨at, message: f"expected {show(state.store, other)}, got a record"⟩)
-
-## The type of a record that is being made.
-type Wanted ← ⟨name: String, parts: Array Type, ty: Type, fields: Array (String, Type)⟩
-
-filled(
-  scope: Scope, state: State, at: Place, base: syntax.Base, old: Option (Place, typed.Expr), fields: Array (String, syntax.Expr), wanted: Wanted)
-  → Checked
-  ←
-  own ← plain(wanted.name)
-  typeOf(field: String) → Option Type ← map(find(wanted.fields, ((name, _)) ↦ name = field), ((_, ty)) ↦ ty)
-  for (field, value) in fields
-    if isNone(typeOf(field)) then Err(Mistake⟨at: value.at, message: f"{own} has no field {field}"⟩)? else ()
-  # Worked out in the order in which they are written, then put into the order of the type.
-  (values, state) ← inTurn(fields, state, (before, (field, e)) ↦
-    (name, before) ← made(before, field)
-    (value, before) ← expr(scope, before, must(typeOf(field)), e)?
-    Ok(((field, name, value), before)))?
-  (copied, state) ← made(state, "old")
-  defaults ← defaultsOf(scope.world.table, wanted.name)
-  (parts, state) ← inTurn(enumerate(wanted.fields), state, (before, (i, (field, ty))) ↦
-    match (find(values, ((name, _, _)) ↦ name = field), old)
-      (Some((_, local, value)), _) → Ok((⟨..value, shape: typed.ExprShape.Local(local)⟩, before))
-      (None, Some((place, value))) → Ok((⟨shape: typed.ExprShape.Part(⟨..value, shape: typed.ExprShape.Local(copied)⟩, i), ty, at: place⟩, before))
-      (None, None) if base is Defaults ∧ field ∈ defaults → defaultOf(scope, before, at, wanted.name, wanted.parts, field, ty)
-      (None, None) →
-        hint ← if base is Defaults then "; it has no default" else if field ∈ defaults then "; to take its default, write .. at the end" else ""
-        Err(⟨at, message: f"the field {field} of {own} is missing{hint}"⟩))?
-  guard base is not Defaults ∨ ¬isEmpty(defaults) else
-    Err(⟨at, message: f"no field of {own} has a default; leave out the two dots at the end"⟩)
-  named(name: String, value: typed.Expr, body: typed.Expr) → typed.Expr ←
-    ⟨shape: typed.ExprShape.Let(⟨shape: typed.PatternShape.Named(name), ty: value.ty⟩, value, body), ty: body.ty, at: body.at⟩
-  product: typed.Expr ← ⟨shape: typed.ExprShape.Product(parts), ty: wanted.ty, at⟩
-  inner ← fold(reverse(values), product, (body, (_, name, value)) ↦ named(name, value, body))
-  Ok((match old
-    Some((_, value)) → named(copied, value, inner)
-    None → inner, state))
 
 ## The library types whose fields the guide names. A program reads them, and makes such a value with a function.
 isReadable(name: String) → Bool ← name ∈ ["date.Date", "fs.Info"]

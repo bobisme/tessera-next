@@ -71,6 +71,7 @@ let rec of_expr (e : expr) =
     | Tuple parts -> all "tuple" parts
     | Record (base, fields) -> ("record", of_record base fields)
     | Named (name, base, fields) -> ("record " ^ name, of_record base fields)
+    | Inside (path, value) -> all ("inside " ^ String.concat " " (List.map Syntax.quoted path)) [ value ]
     | Lambda (params, body) -> ("lambda", List.map of_param params @ [ of_expr body ])
     | If (test, yes, no) -> all "if" [ test; yes; no ]
     | Match (value, arms) ->

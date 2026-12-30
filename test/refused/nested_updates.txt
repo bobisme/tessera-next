@@ -1,0 +1,143 @@
+== a field of a field: what is written twice
+type In ← ⟨a: I64, b: I64⟩
+type Mid ← ⟨inner: In, c: I64⟩
+type Out ← ⟨mid: Mid, d: I64⟩
+a(o: Out) → Out ← ⟨..o, mid: o.mid, mid.c: 1⟩
+b(o: Out) → Out ← ⟨..o, mid.inner.a: 1, mid.inner: o.mid.inner⟩
+c(o: Out) → Out ← ⟨..o, mid.c: 1, d: 2, mid.c: 1⟩
+d(o: Out) → Out ← ⟨..o, d: 1, d: 2⟩
+-- 4:19: mid gets a new value here, and mid.c is a part of it; write only one of them
+-- 5:19: mid.inner gets a new value here, and mid.inner.a is a part of it; write only one of them
+-- 6:19: the field mid.c stands twice
+-- 7:19: the field d stands twice
+
+== a field of a field that is not there
+type In ← ⟨a: I64, b: I64⟩
+type Out ← ⟨inner: In, d: I64⟩
+a(o: Out) → Out ← ⟨..o, inner.c: 1⟩
+b(o: Out) → Out ← ⟨..o, out.a: 1⟩
+c(o: Out) → Out ← ⟨..o, d.a: 1⟩
+d(o: Out) → Out ← ⟨..o, inner.a.b: 1⟩
+e(o: Out) → Out ← ⟨..o, inner.a: "a"⟩
+f(o: Out) → Out ← ⟨..o, inner.a: d⟩
+-- 3:34: In has no field c
+-- 4:32: Out has no field out
+-- 5:30: d is of the type I64, which is no record
+-- 6:36: inner.a is of the type I64, which is no record
+-- 7:34: expected I64, got String
+-- 8:34: expected I64, got Out → Out
+
+== a path goes only through records
+use std.date (Date)
+use std.fs
+type In ← ⟨a: I64, b: I64⟩
+type Shape ← Dot(In) | Nothing
+type Pair a ← ⟨one: a, two: a⟩
+type Out ← ⟨maybe: Option In, list: Array In, dict: Dict String In, sum: Result In String, shape: Shape, f: I64 → In, pair: (In, In), day: Date, info: fs.Info, set: Set I64, deep: Pair (Option In)⟩
+a(o: Out) → Out ← ⟨..o, maybe.a: 1⟩
+b(o: Out) → Out ← ⟨..o, list.a: 1⟩
+c(o: Out) → Out ← ⟨..o, dict.a: 1⟩
+d(o: Out) → Out ← ⟨..o, sum.a: 1⟩
+e(o: Out) → Out ← ⟨..o, shape.a: 1⟩
+f(o: Out) → Out ← ⟨..o, f.a: 1⟩
+g(o: Out) → Out ← ⟨..o, pair.a: 1⟩
+h(o: Out) → Out ← ⟨..o, day.year: 1⟩
+i(o: Out) → Out ← ⟨..o, info.size: 1⟩
+j(o: Out) → Out ← ⟨..o, set.a: 1⟩
+k(o: Out) → Out ← ⟨..o, deep.one.a: 1⟩
+l(o: Out) → Out ← ⟨..o, maybe.c: 1⟩
+m(p: Pair a) → Pair a ← ⟨..p, one.a: 1⟩
+n(o: Out, p: Out) → Out ← ⟨..if true then o else p, list.a: 1⟩
+-- 7:34: maybe is of the type Option In, and a path goes only through records; write maybe: map(o.maybe, x ↦ ⟨..x, a: …⟩)
+-- 8:33: list is of the type Array In, and a path goes only through records; for each item write list: map(o.list, x ↦ ⟨..x, a: …⟩), and for one item update(o.list, i, x ↦ …)
+-- 9:33: dict is of the type Dict String In, and a path goes only through records; for each value write dict: mapValues(o.dict, x ↦ ⟨..x, a: …⟩)
+-- 10:32: sum is of the type Result In String, and a path goes only through records; write sum: map(o.sum, x ↦ ⟨..x, a: …⟩)
+-- 11:34: shape is of the type Shape, and a path goes only through records; take o.shape apart with match, and write the new one behind shape:
+-- 12:30: f is of the type I64 → In, which is no record
+-- 13:33: pair is of the type (In, In), which is no record
+-- 14:35: day is of the type date.Date, which is no record
+-- 15:36: info is of the type fs.Info, which is no record
+-- 16:32: set is of the type Set I64, which is no record
+-- 17:37: deep.one is of the type Option In, and a path goes only through records; write deep.one: map(o.deep.one, x ↦ ⟨..x, a: …⟩)
+-- 18:34: maybe is of the type Option In, which is no record
+-- 19:38: one is of the type a, which is no record
+-- 20:61: list is of the type Array In, and a path goes only through records; for each item write list: map(old.list, x ↦ ⟨..x, a: …⟩), and for one item update(old.list, i, x ↦ …)
+
+== a field of a field without an old record
+type In ← ⟨a: I64, b: I64⟩
+type Out ← ⟨inner: In, d: I64⟩
+a() → Out ← ⟨inner.a: 1, d: 2⟩
+-- 3:14: inner.a changes a field of an old record, which stands first, as in ⟨..old, inner.a: 1⟩
+
+== a field of a field with defaults
+type In ← ⟨a: I64, b: I64⟩
+type Out ← ⟨inner: In, d: I64 ← 1⟩
+a() → Out ← Out⟨inner.a: 1, ..⟩
+-- 3:17: inner.a changes a field of an old record, which stands first, as in ⟨..old, inner.a: 1⟩
+
+== an old record that does not stand first
+type In ← ⟨a: I64, b: I64⟩
+type Out ← ⟨inner: In, d: I64⟩
+a(o: Out) → Out ← ⟨inner.a: 1, ..o⟩
+-- 3:20: inner.a changes a field of an old record, which stands first, as in ⟨..old, inner.a: 1⟩
+
+== a field of a field without a value
+type In ← ⟨a: I64, b: I64⟩
+type Out ← ⟨inner: In, d: I64⟩
+a(o: Out, a: I64) → Out ← ⟨..o, inner.a⟩
+-- 3:40: expected a colon and the value of this field, found ⟩
+
+== an item in a path
+type In ← ⟨a: I64, b: I64⟩
+type Out ← ⟨inner: Array In, d: I64⟩
+a(o: Out) → Out ← ⟨..o, inner[0].a: 1⟩
+-- 3:30: behind .. a path goes only through the fields of records; for one item write inner: update(…, i, x ↦ …), and for each of them inner: map(…, x ↦ …)
+
+== an item further down in a path
+type In ← ⟨a: Array I64, b: I64⟩
+type Out ← ⟨inner: In, d: I64⟩
+a(o: Out) → Out ← ⟨..o, inner.a[0]: 1⟩
+-- 3:32: behind .. a path goes only through the fields of records; for one item write inner.a: update(…, i, x ↦ …), and for each of them inner.a: map(…, x ↦ …)
+
+== a path goes only through records, and the old one is called x
+type In ← ⟨a: I64, b: I64⟩
+type Out ← ⟨maybe: Option In, list: Array In⟩
+type All ← ⟨out: Out, n: I64⟩
+a(x: Out) → Out ← ⟨..x, maybe.a: 1⟩
+b(x: All) → Out ← ⟨..x.out, list.a: 1⟩
+-- 4:34: maybe is of the type Option In, and a path goes only through records; write maybe: map(x.maybe, y ↦ ⟨..y, a: …⟩)
+-- 5:37: list is of the type Array In, and a path goes only through records; for each item write list: map(x.out.list, y ↦ ⟨..y, a: …⟩), and for one item update(x.out.list, i, y ↦ …)
+
+== a path in a pattern
+type In ← ⟨a: I64, b: I64⟩
+type Out ← ⟨inner: In, d: I64⟩
+a(o: Out) → I64 ←
+  ⟨inner.a: x, ..⟩ ← o
+  x
+-- 4:9: expected , or ⟩, found .
+
+== a rule of a record on the way
+type Score ← ⟨points: I64, most: I64⟩
+  requires 0 ≤ points ≤ most
+  put(p: Player, n: I64) → Player ← ⟨..p, score.points: n⟩
+type Player ← ⟨name: String, score: Score⟩
+  raised(p: Player, n: I64) → Player ← ⟨..p, score.points: n⟩
+a(p: Player, n: I64) → Player ← ⟨..p, score.points: n⟩
+b(p: Player, n: I64) → Player ← ⟨..p, score: ⟨..p.score, points: n⟩⟩
+-- 5:40: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 6:33: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 7:46: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+
+== a path to an opaque type of another file
+use self.money (Token)
+type Out ← ⟨token: Token, all: Array Token, maybe: Option Token, dict: Dict String Token⟩
+a(o: Out) → Out ← ⟨..o, token.n: 1⟩
+b(o: Out) → Out ← ⟨..o, all.n: 1⟩
+c(o: Out) → Out ← ⟨..o, maybe.n: 1⟩
+d(o: Out) → Out ← ⟨..o, dict.n: 1⟩
+=== money.tes
+pub opaque type Token ← ⟨n: I64⟩
+-- 3:34: Token is opaque: only money.tes knows what is in it
+-- 4:32: all is of the type Array Token, and Token is opaque: only money.tes knows what is in it
+-- 5:34: maybe is of the type Option Token, and Token is opaque: only money.tes knows what is in it
+-- 6:33: dict is of the type Dict String Token, and Token is opaque: only money.tes knows what is in it

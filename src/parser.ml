@@ -717,8 +717,15 @@ and record_parts p =
     else
       let quoted = match peek p with TEXT _ -> true | _ -> false in
       let name = field_name p in
-      if quoted && not (is p ":") then fail p "a colon and the value of this field";
-      Some (name, if accept p ":" then expr p else make at (Name name))
+      let rec path found = if accept p "." then path (field_name p :: found) else List.rev found in
+      let within = path [] in
+      if is p "[" && (raw p).glued then
+        error (pos p) "behind .. a path goes only through the fields of records; for one item write %s: update(…, i, x ↦ …), and for each of them %s: map(…, x ↦ …)" (String.concat "." (name :: within)) (String.concat "." (name :: within));
+      if within <> [] && (match !base with Old _ -> false | _ -> true) then
+        error at "%s changes a field of an old record, which stands first, as in ⟨..old, %s: 1⟩" (String.concat "." (name :: within)) (String.concat "." (name :: within));
+      if (quoted || within <> []) && not (is p ":") then fail p "a colon and the value of this field";
+      let value = if accept p ":" then expr p else make at (Name name) in
+      Some (name, if within = [] then value else make at (Inside (within, value)))
   in
   match brackets p "⟩" field with
   | fields ->

@@ -21,12 +21,13 @@ pub type Expr ← ⟨shape: ExprShape, at: Place⟩
 ## Each: items[].price.cents, the array and what is read from each item, which is an It in there. Reads: .price.cents alone, a function.
 ## Line: io.print("...")? on a line of its own, and what follows. For stands only as such a line, and its own lines end with a Unit;
 ## the Bool: is there a guard in them?
-## Named: Point⟨x: 1, y: 2⟩. Guard: guard n > 0 else None, and what follows. Product: a @ b.
+## Named: Point⟨x: 1, y: 2⟩. Inside: in ⟨..run, now.state.n: 1⟩ the value of the field now is Inside(["state", "n"], 1); it stands only there. Guard: guard n > 0 else None, and what follows. Product: a @ b.
 ## Primitive: a lone ?, in the library only; the runtime has it.
 pub type ExprShape ←
   Whole(I64) | Decimal(F64) | Quote(String) | Letter(Rune) | Truth(Bool) | Unit | Filled(Array Piece)
   | Value(String) | Member(Type, String) | Call(Expr, Array Expr) | Field(Expr, String) | Part(Expr, I64) | Index(Expr, Expr) | Each(Expr, Expr) | Reads(Expr) | It
-  | List(Array Item) | Tuple(Array Expr) | Record(Base, Array (String, Expr)) | Named(String, Base, Array (String, Expr)) | Lambda(Array Param, Expr)
+  | List(Array Item) | Tuple(Array Expr) | Record(Base, Array (String, Expr)) | Named(String, Base, Array (String, Expr))
+  | Inside(Array String, Expr) | Lambda(Array Param, Expr)
   | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Let(Binding, Expr) | Line(Expr, Expr) | For(Pattern, Expr, Expr, Bool) | Guard(Expr, Expr, Expr)
   | Arithmetic(Operation, Expr, Expr) | Below(Expr, Expr) | Through(Expr, Expr) | Compare(Expr, Array (Order, Expr)) | In(Expr, Expr) | Is(Expr, Pattern)
   | And(Expr, Expr) | Or(Expr, Expr) | Not(Expr) | Negative(Expr) | Square(Expr) | Product(Expr, Expr) | Try(Expr) | Primitive
@@ -41,7 +42,7 @@ pub inside(e: Expr) → Array Expr ← match e.shape
     Said(_) → None
     Shown(one) → Some(one))
   Call(f, arguments) → [f, ..arguments]
-  Field(a, _) | Part(a, _) | Reads(a) | Lambda(_, a) | Is(a, _) | Not(a) | Negative(a) | Square(a) | Try(a) → [a]
+  Field(a, _) | Part(a, _) | Reads(a) | Inside(_, a) | Lambda(_, a) | Is(a, _) | Not(a) | Negative(a) | Square(a) | Try(a) → [a]
   Index(a, b) | Each(a, b) | Line(a, b) | Arithmetic(_, a, b) | Below(a, b) | Through(a, b) | In(a, b) | And(a, b) | Or(a, b) | Product(a, b) → [a, b]
   For(_, a, b, _) → [a, b]
   List(items) → map(items, item ↦ match item

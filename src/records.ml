@@ -216,12 +216,50 @@ let nameless env pos start fields =
       | _ -> error pos "no record type that this file can name has just these fields%s, and its name in front of the record" (elsewhere env (List.sort compare names)))
   | all -> error pos "%s; write %s" unknown (String.concat " or " (List.map (fun name -> name ^ outline start fields) all))
 
+let path_text path = String.concat "." (List.map field_text path)
+
+(* now.state.n behind ..run: the type of what stands there. `old`: the words for the record around the first field, `before`: the fields on the way here. *)
+let rec type_at env pos old before ty path =
+  match (path, look ty) with
+  | [], _ -> ty
+  | field :: rest, Con (name, parts) when (match seen_shape env name parts with Types.Record _ -> true | _ -> false) -> (
+      let wanted = match seen_shape env name parts with Types.Record wanted -> wanted | _ -> [] in
+      match List.assoc_opt field wanted with
+      | Some ty -> type_at env pos old (before @ [ field ]) ty rest
+      | None -> error pos "%s has no field %s" (plain name) field)
+  | field :: _, found ->
+      let here = path_text before in
+      let has_it ty = match look ty with Con (name, parts) -> (match seen_shape env name parts with Types.Record all -> List.mem_assoc field all | _ -> false) | _ -> false in
+      (* If the old record is x itself, the item needs another name. *)
+      let item = if List.hd (String.split_on_char '.' old) = "x" then "y" else "x" in
+      let change f = Printf.sprintf "%s: %s(%s.%s, %s ↦ ⟨..%s, %s: …⟩)" here f old here item item (path_text path) in
+      let hidden ty = match look ty with Con (key, _) when is_foreign env.world key -> Some key | _ -> None in
+      let through words = error pos "%s is of the type %s, and a path goes only through records; %s" here (show ty) words in
+      (match found with
+      | Con (("Option" | "Result"), first :: _) when has_it first -> through ("write " ^ change "map")
+      | Con ("Array", [ one ]) when has_it one -> through (Printf.sprintf "for each item write %s, and for one item update(%s.%s, i, %s ↦ …)" (change "map") old here item)
+      | Con ("Dict", [ _; value ]) when has_it value -> through ("for each value write " ^ change "mapValues")
+      | Con (key, _) when is_foreign env.world key -> error pos "%s" (opaque_words key)
+      | Con (("Option" | "Result" | "Array"), item :: _) | Con ("Dict", [ _; item ]) when hidden item <> None ->
+          error pos "%s is of the type %s, and %s" here (show ty) (opaque_words (Option.get (hidden item)))
+      | Con (key, parts) when key <> "Option" && key <> "Result" && (match seen_shape env key parts with Types.Cases _ -> true | _ -> false) -> through (Printf.sprintf "take %s.%s apart with match, and write the new one behind %s:" old here here)
+      | _ -> error pos "%s is of the type %s, which is no record" here (show ty))
+
 let record env want e start fields =
+  let paths = List.map (fun (name, (value : Syntax.expr)) -> match value.e with Inside (within, value) -> (name :: within, value.pos, value) | _ -> ([ name ], value.pos, value)) fields in
   let rec twice = function
-    | (name, _) :: rest -> if List.mem_assoc name rest then error e.pos "the field %s stands twice" name else twice rest
+    | (path, _, _) :: rest ->
+        let rec starts part whole = match (part, whole) with [], _ -> true | a :: part, b :: whole -> a = b && starts part whole | _ -> false in
+        List.iter
+          (fun (other, _, _) ->
+            if other = path then error e.pos "the field %s stands twice" (match path with [ name ] -> name | _ -> path_text path);
+            let whole, part = if List.compare_lengths path other < 0 then (path, other) else (other, path) in
+            if starts whole part then error e.pos "%s gets a new value here, and %s is a part of it; write only one of them" (path_text whole) (path_text part))
+          rest;
+        twice rest
     | [] -> ()
   in
-  twice fields;
+  twice paths;
   let base = match start with Old base -> Some (base.pos, expr env want base) | New | Defaults -> None in
   let ty =
     match (base, look want) with
@@ -235,32 +273,42 @@ let record env want e start fields =
   | Con (name, parts) -> (
       match seen_shape env name parts with
       | Types.Record wanted ->
-          List.iter (fun (field, (value : expr)) -> if not (List.mem_assoc field wanted) then error value.pos "%s has no field %s" (plain name) field) fields;
+          let old = match start with Old base -> ( match Operators.in_words base with "…" -> "old" | words -> words) | New | Defaults -> "" in
+          let types = List.map (fun (path, pos, _) -> type_at env pos old [] ty path) paths in
           (* Worked out in the order in which they are written, then put into the order of the type. *)
-          let values = List.map (fun (field, value) -> (field, made field, expr env (List.assoc field wanted) value)) fields in
+          let values = List.map2 (fun ty (path, _, value) -> (path, made (List.hd path), expr env ty value)) types paths in
           let copied = made "old" in
           let defaults = defaults env.world.table name in
-          let part i (field, ty) =
-            match List.find_opt (fun (other, _, _) -> other = field) values with
-            | Some (_, own, value) -> { value with T.e = T.Local own }
-            | None -> (
-                match base with
-                | Some (pos, base) -> { T.e = T.Part ({ base with T.e = T.Local copied }, i); ty; pos }
-                | None when start = Defaults && List.mem field defaults -> default env e.pos name parts field ty
-                | None ->
-                    let hint = if start = Defaults then "; it has no default" else if List.mem field defaults then "; to take its default, write .. at the end" else "" in
-                    error e.pos "the field %s of %s is missing%s" field (plain name) hint)
-          in
-          let all = List.mapi part wanted in
-          (* Below its own type the rule is checked where a value is made. Everywhere else it has to be proven: Proven.made_here. *)
-          let product =
+          (* The record of this type with what `changes` has for it; `was`: the one that is copied. *)
+          let rec product name parts ty wanted was changes =
+            let part i (field, ty) =
+              match List.filter (fun (path, _, _) -> List.hd path = field) changes with
+              | ([ _ ], own, (value : T.expr)) :: _ -> { value with T.e = T.Local own }
+              | [] -> (
+                  match was with
+                  | Some was -> { was with T.e = T.Part (was, i); ty }
+                  | None when start = Defaults && List.mem field defaults -> default env e.pos name parts field ty
+                  | None ->
+                      let hint = if start = Defaults then "; it has no default" else if List.mem field defaults then "; to take its default, write .. at the end" else "" in
+                      error e.pos "the field %s of %s is missing%s" field (plain name) hint)
+              | below -> (
+                  match look ty with
+                  | Con (inner, parts) ->
+                      let was = { (Option.get was) with T.e = T.Part (Option.get was, i); ty } and own = made field in
+                      let wanted = match seen_shape env inner parts with Types.Record wanted -> wanted | _ -> assert false in
+                      bind own was (product inner parts ty wanted (Some { was with T.e = T.Local own }) (List.map (fun (path, own, value) -> (List.tl path, own, value)) below))
+                  | _ -> assert false)
+            in
+            let all = List.mapi part wanted in
+            (* Below its own type the rule is checked where a value is made. Everywhere else it has to be proven: Proven.made_here. *)
             if env.owner = name && is_ruled env.world.table name then
               let types = List.map (fun (value : T.expr) -> value.ty) all in
               { T.e = T.Call ({ T.e = T.Global (rule_id name, parts); ty = Fun (types, ty); pos = e.pos }, all); ty; pos = e.pos }
             else { T.e = T.Product all; ty; pos = e.pos }
-          in
+          and bind own (value : T.expr) body = { body with T.e = T.Let ({ T.p = T.PName own; pty = value.ty }, value, body) } in
+          let was = Option.map (fun (pos, (base : T.expr)) -> { base with T.e = T.Local copied; pos }) base in
+          let product = product name parts ty wanted was values in
           if start = Defaults && defaults = [] then error e.pos "no field of %s has a default; leave out the two dots at the end" (plain name);
-          let bind own (value : T.expr) body = { body with T.e = T.Let ({ T.p = T.PName own; pty = value.ty }, value, body) } in
           let inner = List.fold_right (fun (_, own, value) body -> bind own value body) values product in
           (match base with Some (_, base) -> bind copied base inner | None -> inner)
       | _ -> error e.pos "%s" (no_record env ty))

@@ -140,7 +140,11 @@ class Step:
 
         if not new:
             return f"⟨..s, n: k + s.n{', name: ' + chr(34) + 'y' + chr(34) if R.random() < 0.3 else ''}⟩"
-        text = record(())
+        if any(len(p) > 1 for p in new) and R.random() < 0.5:
+            self.features.add("a field of a field")
+            text = "⟨..s, " + ", ".join(f"{'.'.join(p)}: {new[p]}" for p in order if p in new) + "⟩"
+        else:
+            text = record(())
         if R.random() < 0.3:
             text = text[:-1] + ", n: k⟩"
         return text
@@ -206,7 +210,10 @@ class Step:
             self.features.add("a function holds the rest")
             a = "s." + ".".join(p)
             new = v
-            for i in range(len(p), 0, -1):
+            if R.random() < 0.5:
+                self.features.add("a field of a field")
+                new = f"⟨..s, {'.'.join(p)}: {v}⟩"
+            for i in range(len(p), 0, -1) if new == v else []:
                 new = f"⟨..{'.'.join(('s',) + p[: i - 1])}, {p[i - 1]}: {new}⟩"
             if len(left) == len(self.paths) and not held:
                 return f"{sp}s ← must(map(set({a}, 0, k), {v} ↦ {new}))" + rest(left, held)

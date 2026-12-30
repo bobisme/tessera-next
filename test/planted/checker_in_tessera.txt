@@ -9,9 +9,9 @@ programs/compiler/src/operators.tes
 ++   group ← if order is Equal | NotEqual | Less then "Eq" else "Ord"
 
 == the checker in Tessera works out the fields of a record from right to left
-programs/compiler/src/records.tes
---   inner ← fold(reverse(values), product, (body, (_, name, value)) ↦ named(name, value, body))
-++   inner ← fold(values, product, (body, (_, name, value)) ↦ named(name, value, body))
+programs/compiler/src/filled.tes
+--   inner ← fold(reverse(changes), product, (body, one) ↦ letIn(one.own, one.value, body))
+++   inner ← fold(changes, product, (body, one) ↦ letIn(one.own, one.value, body))
 
 == the checker in Tessera forgets what a constant still has to keep
 programs/compiler/src/calls.tes
