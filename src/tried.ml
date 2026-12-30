@@ -91,7 +91,8 @@ type found = {
   only : string; (* None or Err, if it gave nothing else *)
   unchecked : bool; (* it has an `ensures`, but no result had what they name *)
   silent : (int * string) option; (* it has an `ensures` with cases: how many results had none, and one of them *)
-  stops : (int * string) option; (* how many inputs made it stop, and one of them; without numbers that get too large *)
+  stops : (int * string list) option; (* how many inputs made it stop, lines about a small one, and what to do; without numbers that get too large *)
+  too_large : bool; (* for some inputs a number gets too large *)
   ended : int; (* how many inputs gave a result *)
   endless : int; (* inputs that take too much *)
   cut_short : bool; (* it takes so long that there was no time for all inputs *)
@@ -103,7 +104,7 @@ let most_steps = ref 20_000 (* for one input *)
 let most_work = ref 2_000_000 (* steps for one function *)
 
 (* Fewer than these, although `requires` refused most: that says nothing. *)
-let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < min 20 found.possible && found.refused > found.tried)
+let too_few found = (found.ended = 0 && found.broken = [] && found.stops = None) || (found.tried < min 20 found.possible && found.refused > found.tried)
 
 (* So many inputs there are at most: 7 for a parameter of type I64[1..=7], or a large number. *)
 let possible (f : func) =
@@ -288,9 +289,14 @@ type answer =
   | Stopped of string
   | Broken of Eval.value option * string
 
-(* 9223372036854775807 + 1: nearly every function has such inputs, and nobody means them. Only at the end, as arithmetic says it: the words of
+(* 9223372036854775807 + 1: nearly every function has such inputs, and nobody means them. Only at the end, as arithmetic and [..0..<n] say it: the words of
    an error of the program can say "too large" as well. *)
-let is_large why = List.exists (fun words -> String.ends_with ~suffix:words why) [ " does not fit into 64 bits"; "the result is too large for an F64" ]
+let is_large why =
+  let is_impossible = List.mem "this cannot happen" (List.map String.trim (String.split_on_char ':' why)) in
+  (not is_impossible)
+  && List.exists
+    (fun words -> String.ends_with ~suffix:words why)
+    [ " does not fit into 64 bits"; "the result is too large for an F64"; " numbers is too large; to go through a range, hand it to map, fold or for directly" ]
 
 (* For each function with promises, which tests reach it. Found out once for a program, since it goes through all that each test reaches. *)
 let reaching : (program * (string, bool list) Hashtbl.t) option ref = ref None
@@ -382,11 +388,12 @@ let try_one program ~texts id =
   let own_words = List.map (fun { holds = c; _ } -> Eval.place program c.test.pos ^ c.words) f.ensures in
   (* The function calls itself with what it does not allow: then it is the caller at fault. The message has the place of the call, so a call that
      another function makes looks different. *)
-  let own_calls =
+  let calls_of_itself (f : func) =
     let owed (e : expr) (g : func) = List.map (fun (c : condition) -> Eval.place program e.pos ^ c.words) g.requires in
-    let names (e : expr) = match e.e with Global (other, _) when other = id -> owed e f | Global (other, _) when other = smaller_id id -> owed e (Hashtbl.find program.functions other) | _ -> [] in
+    let names (e : expr) = match e.e with Global (other, _) when other = f.id -> owed e f | Global (other, _) when other = smaller_id f.id -> owed e (Hashtbl.find program.functions other) | _ -> [] in
     List.sort_uniq compare (List.concat_map names (List.concat_map Places.all_of (Compare.code_of f)))
   in
+  let own_calls = calls_of_itself f in
   let starts_with_one all why = List.exists (fun words -> String.starts_with ~prefix:words why) all in
   let ask ?visit input =
     (* A condition that stops says no, like one that is false: the caller owes that it can be worked out. *)
@@ -444,6 +451,7 @@ let try_one program ~texts id =
   let ended = ref 0 and silent = ref 0 and first_silent = ref None in
   let tags = Hashtbl.create 4 and first_stop = ref None and broken = ref None in
   let known_inputs = Hashtbl.create 256 in
+  let with_result = ref [] and with_stop = ref [] and too_large = ref false and left_possible = ref (possible f) in
   (* Inputs that reached something new, and the ones that came closest to being allowed. *)
   let corpus = ref [||] and nearest = ref [||] and nearest_of = ref 0 in
   let reached_places = Bytes.make 65536 '0' and is_new = ref false in
@@ -464,6 +472,8 @@ let try_one program ~texts id =
       | Refused i ->
           incr refused;
           refusals.(i) <- refusals.(i) + 1;
+          (* Of the ten in I64[0..=9] a requires n ≠ 0 leaves nine. *)
+          if requires.(i).limit = None && !left_possible < 1000 then decr left_possible;
           if i > !nearest_of then (nearest := [||]; nearest_of := i);
           if i = !nearest_of && Array.length !nearest < 20 then nearest := Array.append !nearest [| input |]
       | Endless -> incr endless
@@ -471,8 +481,10 @@ let try_one program ~texts id =
           if is_silent then (incr silent; if !first_silent = None then first_silent := Some (input, answer));
           checked := !checked + n;
           incr ended;
+          with_result := input :: !with_result;
           Hashtbl.replace tags (match value with C (tag, _) -> tag | _ -> -1) ()
-      | Stopped why -> if not (is_large why) then (incr stopped; if !first_stop = None then first_stop := Some (input, answer))
+      | Stopped why when is_large why -> too_large := true
+      | Stopped why -> (with_stop := (input, why) :: !with_stop; incr stopped; if !first_stop = None then first_stop := Some (input, answer))
       | Broken _ -> broken := Some (input, answer));
       match answer with Refused i -> Some i | _ -> None)
   in
@@ -538,6 +550,38 @@ let try_one program ~texts id =
     match answer with Gave (value, _, _) -> [ call input ^ gives (Some value) ] | Broken (value, why) -> ((call input ^ gives value) :: origins) @ [ why ] | Stopped why -> (call input :: origins) @ [ why ] | _ -> []
   in
   let is_broken = function Broken _ -> true | _ -> false and is_stop = function Stopped why -> not (is_large why) | _ -> false in
+  (* A function below this one that got what it allows, and breaks its own `ensures` or calls itself with what it does not allow. Not one that takes a function:
+     that one can be the mistake. *)
+  let to_blame =
+    let promises other =
+      match Hashtbl.find_opt program.functions other with
+      | Some g when other <> id && ours other && not (List.exists (fun (_, ty) -> Effects.holds_function program.types ty) g.params) ->
+          (* An `ensures` that stops itself says only its line. *)
+          let lines e = List.map (fun (e : expr) -> Eval.place program e.pos) (Places.all_of e) in
+          let body = match the_body g with Some body -> lines body | None -> [] in
+          let of_ensures = List.filter (fun line -> line <> "" && not (List.mem line body)) (List.concat_map (fun { holds = c; _ } -> lines c.test) g.ensures) in
+          Some (other, List.map (fun { holds = c; _ } -> Eval.place program c.test.pos ^ c.words) g.ensures @ of_ensures @ calls_of_itself g)
+      | _ -> None
+    in
+    let all = lazy (List.filter_map promises (List.sort compare reached)) in
+    fun why -> Option.map fst (List.find_opt (fun (_, words) -> starts_with_one words why) (Lazy.force all))
+  in
+  let what_to_do small why =
+    let own = snd (Syntax.split_name (snd (split_file id))) in
+    (* Nobody calls these with a promise in hand: a `requires` is refused there. *)
+    let is_called_from_outside = id = "main" || Scope.is_json own || Syntax.is_unnamed own in
+    let ways = if id = "main" then "Write validates … else …, or give a result here." else if is_called_from_outside then "Give a result here, or let the type have a rule." else "For input from outside write validates … else …; or give a result here." in
+    match to_blame why with
+    | Some other -> Printf.sprintf "The mistake is in %s, which breaks its own promise." (Scope.title other)
+    | None when is_called_from_outside -> Printf.sprintf "%d of %d inputs stop. %s" !stopped !tried ways
+    | None -> (
+        let mine = List.filter_map (fun (input, why) -> if to_blame why = None then Some input else None) !with_stop in
+        (* The small one can stop for another reason than those that it was made of. *)
+        let mine = if List.mem small mine then mine else small :: mine in
+        match Lacking.proposal program f params ~stopped:mine ~ended:!with_result with
+        | Some missing -> Printf.sprintf "requires %s would refuse %s, and no other. %s" (String.concat " ∧ " missing) (if List.length mine > 1 then Printf.sprintf "all %d inputs that stop" (List.length mine) else "it") ways
+        | None -> Printf.sprintf "%d of %d inputs stop. Say in a requires what this function needs. %s" !stopped !tried ways)
+  in
   let most = ref 0 in
   Array.iteri (fun i n -> if n > refusals.(!most) then most := i) refusals;
   let only =
@@ -547,7 +591,7 @@ let try_one program ~texts id =
     | _ -> ""
   in
   {
-    id; cut_short = !work >= !most_work && !tried < !wanted; ended = !ended; tried = !tried; possible = possible f; refused = !refused; endless = !endless; only;
+    id; cut_short = !work >= !most_work && !tried < !wanted; ended = !ended; tried = !tried; possible = !left_possible; refused = !refused; endless = !endless; only;
     because = (if requires = [||] then "" else 
       (* Without "take requires " or "nextDay wants " in front. *)
       let words = requires.(!most).words in
@@ -561,7 +605,8 @@ let try_one program ~texts id =
           let is_silent = function Gave (_, _, is_silent) -> is_silent | _ -> false in
           Some (!silent, String.concat "" (lines (shrink is_silent input answer)))
       | _ -> None);
-    stops = Option.map (fun (input, answer) -> (!stopped, String.concat ": " (lines (shrink is_stop input answer)))) !first_stop;
+    stops = Option.map (fun (input, answer) -> (let small = shrink is_stop input answer in (!stopped, lines small @ match snd small with Stopped why -> [ what_to_do (fst small) why ] | _ -> []))) !first_stop;
+    too_large = !too_large;
   }
 
 (* ---- all functions ---- *)
@@ -617,7 +662,7 @@ let as_test program ~texts (f : func) =
   let all = List.mapi one (f :: functions) in
   Property { name = f.id; draws = List.concat_map fst all; fitting = None; body = List.map snd all @ constants }
 
-let version = "2"
+let version = "3"
 
 (* The key of what was found out, from that of the test above and those of the tests that hand something over to this function. *)
 let key program (f : func) own tests =
@@ -625,8 +670,8 @@ let key program (f : func) own tests =
   Option.map (fun own -> Unchanged.digest ("tried", version, own, theirs)) own
 
 (* Only what says nothing has to be tried again. *)
-let is_good = function Found found -> found.broken = [] && found.tried > 0 && not (too_few found) | Not_tried _ -> false
-let is_broken = function Found { broken = _ :: _; _ } -> true | _ -> false
+let is_good = function Found found -> found.broken = [] && found.stops = None && found.tried > 0 && not (too_few found) | Not_tried _ -> false
+let is_broken = function Found { broken = _ :: _; _ } | Found { stops = Some _; _ } -> true | _ -> false
 
 (* Two more keys, only for the order. The code of the function itself: if it is not known, somebody has just changed it, or it broke a promise. And
    whether it was tried as it is now, though not enough: such a function must not take the time of the others again and again. *)
@@ -655,16 +700,19 @@ let show ~unchanged outcomes =
   let owner id = Scope.title id in
   let of_function (f, _) = f in
   let found = List.filter_map (fun (f, outcome) -> match outcome with Found found -> Some (f, found) | Not_tried _ -> None) outcomes in
-  let few, enough = List.partition (fun (_, (found : found)) -> found.broken = [] && (found.tried = 0 || too_few found)) found in
-  let failed = List.filter (fun (_, (found : found)) -> found.broken <> []) found in
-  let failure (_, (found : found)) = String.concat "\n  " (Printf.sprintf "FAILED what %s promises" (owner found.id) :: found.broken) ^ "\n" in
-  let note ((f : func), (found : found)) =
-    let stops =
-      match found.stops with
-      | Some (n, example) when found.broken = [] ->
-          Printf.sprintf "%s stops for %d of %d inputs%s, as in %s\n" (owner found.id) n found.tried (if f.requires = [] then "" else " that its requires allows") example
-      | _ -> ""
+  let few, enough = List.partition (fun (_, (found : found)) -> found.broken = [] && found.stops = None && (found.tried = 0 || too_few found)) found in
+  let is_wrong (_, (found : found)) = found.broken <> [] and only_stops (_, (found : found)) = found.broken = [] && found.stops <> None in
+  let stopping = List.filter only_stops found in
+  let failed = List.filter is_wrong found @ stopping in
+  let failure (_, (found : found)) =
+    let lines =
+      match (found.broken, found.stops) with
+      | [], Some (_, lines) -> Printf.sprintf "FAILED %s stops for an input that its signature allows" (owner found.id) :: lines
+      | broken, _ -> Printf.sprintf "FAILED what %s promises" (owner found.id) :: broken
     in
+    String.concat "\n  " lines ^ "\n"
+  in
+  let note (_, (found : found)) =
     let only = if found.only <> "" && found.tried >= 20 && found.broken = [] then Printf.sprintf "%s gave %s for all %d inputs" (owner found.id) found.only found.tried else "" in
     let unchecked = if found.unchecked then "no result had what its ensures is about" else "" in
     let silent =
@@ -672,13 +720,12 @@ let show ~unchanged outcomes =
       | Some (n, example) when found.broken = [] -> Printf.sprintf "%s: its ensures has no line for %d of %d results, as in %s\n" (owner found.id) n found.ended example
       | _ -> ""
     in
-    stops ^ silent ^ match (only, unchecked) with "", "" -> "" | "", why -> Printf.sprintf "%s: %s\n" (owner found.id) why | only, "" -> only ^ "\n" | only, _ -> only ^ ", so its ensures was never checked\n"
+    silent ^ match (only, unchecked) with "", "" -> "" | "", why -> Printf.sprintf "%s: %s\n" (owner found.id) why | only, "" -> only ^ "\n" | only, _ -> only ^ ", so its ensures was never checked\n"
   in
   let seldom ((f : func), (found : found)) =
     let not_tested = owner found.id ^ " is not tested by this: " in
     if found.tried > 0 && found.ended = 0 then
-      Printf.sprintf "%sit stops for all %d inputs%s\n" not_tested found.tried
-        (match found.stops with Some (_, example) -> ", as in " ^ example | None -> ", since numbers get too large")
+      Printf.sprintf "%sit stops for all %d inputs, since numbers get too large\n" not_tested found.tried
     else if found.endless > found.tried then
       Printf.sprintf "%sit takes too long for %d of %d inputs%s\n" not_tested found.endless (found.tried + found.endless) (if f.requires = [] then "" else " that its requires allows")
     else if found.refused > 0 then
@@ -694,13 +741,15 @@ let show ~unchanged outcomes =
   let counts = if short = 0 then counts else Printf.sprintf "%s (%d of them with fewer than %d, since they take long)" counts short !wanted in
   let words = if unchanged = 0 then "" else Printf.sprintf "; %d unchanged since they were kept" unchanged in
   let last =
-    if enough <> [] then Printf.sprintf "promises of %s tried%s, %d broken%s\n" (names (List.map of_function enough)) counts (List.length failed) words
+    if enough <> [] then Printf.sprintf "promises of %s tried%s, %d broken%s\n" (names (List.map of_function enough)) counts (List.length failed - List.length stopping) (if stopping = [] then words else Printf.sprintf ", %d stopped%s" (List.length stopping) words)
     else if unchanged > 0 then Printf.sprintf "0 promises tried%s\n" words
     else ""
   in
   let left = List.filter_map (fun ((f : func), outcome) -> match outcome with Not_tried why -> Some (Printf.sprintf "%s (%s)" (owner f.id) why) | Found _ -> None) outcomes in
   let left = if left = [] then "" else Printf.sprintf "promises not tried: %s\n" (String.concat ", " (List.take 4 left) ^ if List.length left > 4 then Printf.sprintf " and %d more" (List.length left - 4) else "") in
-  String.concat "" (List.map failure failed @ List.map note enough @ List.map seldom few) ^ last ^ left
+  let large = List.filter_map (fun ((f, (found : found)) as one) -> if found.too_large && not (List.memq one failed) then Some f else None) enough in
+  let large = if large = [] then "" else Printf.sprintf "numbers get too large for some inputs of %s; that is no failure\n" (names large) in
+  String.concat "" (List.map failure failed @ List.map note enough @ List.map seldom few) ^ large ^ last ^ left
 
 (* An edit should get its answer within a second. The suite says another number: on a busy PC a second function is not begun in this time. *)
 let most_seconds = Option.value ~default:0.8 (Option.bind (Sys.getenv_opt "TESSERA_TRY_SECONDS") float_of_string_opt)

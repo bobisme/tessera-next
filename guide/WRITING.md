@@ -836,12 +836,12 @@ order(5, 0) ⇒ Err(OrderError.BadCount(0))
   value comes from outside, add a `validates` or an `if` there. If it comes from another function, let that one say it with `ensures`. It follows
   `if`, `guard`, patterns, comparisons and sums of whole numbers, lengths, and `ensures`. There is no hint for calls in a test, for `must`, for the
   places of `update` and `swap`, which stop like `xs[i]`, nor where `gridStencil`, `transpose`, `size` and `@` need equally long rows.
-- `tessera test` tries every function that has a `requires`, `validates` or `ensures` on random values, without a test of yours. It takes only values that
-  `requires` allows; bad input has to give the error that `validates` names, and `ensures` has to hold. If not, it shows a small
-  example. Functions with effects are left out, and those that take a function; it says which. A lowercase type is `I64` there. Values of an opaque type come from what has `pub` in its file.
+- `tessera test` tries every function that has a `requires`, `validates` or `ensures`, or limits in its types, on random values, without a test of yours. It takes only values that
+  `requires` allows; bad input has to give the error that `validates` names, `ensures` has to hold, and the function may not stop: no index out of bounds,
+  `must(None)`, `impossible`, division by zero or broken `requires` of another function. If not, it is a failure, with a small
+  example, and for a stop often with the `requires` that is missing. Functions with effects are left out, and those that take a function; it says which. A lowercase type is `I64` there. Values of an opaque type come from what has `pub` in its file.
   If hardly any value satisfies `requires`, it says that the function is not tested by this: write a test with such values, and they are used here, too.
-  Two notes are no failures: `position gave None for all 200 inputs`, and `average stops for 1 of 200 inputs that its requires allows, as in average([])`:
-  then a `requires` is missing, or the function has a mistake. Numbers that get too large are not told.
+  Two notes are no failures: `position gave None for all 200 inputs`, and that numbers get too large for some inputs.
   A function that calls itself with what its own `requires` forbids is a failure.
 - `validates CONDITION else ERROR` is for input that may be wrong, such as what a user types: if the condition is false, the function returns
   `Err(ERROR)` and its body does not run. So the result has to be a `Result` whose errors include this one. The first broken line decides, from top to

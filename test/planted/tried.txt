@@ -10,8 +10,8 @@ src/tried.ml
 
 == hardly any input is enough
 src/tried.ml
--- let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < min 20 found.possible
-++ let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < min 0 found.possible
+-- let too_few found = (found.ended = 0 && found.broken = [] && found.stops = None) || (found.tried < min 20 found.possible
+++ let too_few found = (found.ended = 0 && found.broken = [] && found.stops = None) || (found.tried < min 0 found.possible
 
 == what the tests hand over is not used
 src/tried.ml
@@ -35,7 +35,7 @@ src/tried.ml
 
 == what is broken is kept as good
 src/tried.ml
--- let is_good = function Found found -> found.broken = [] && found.tried > 0
+-- let is_good = function Found found -> found.broken = [] && found.stops = None && found.tried > 0
 ++ let is_good = function Found found -> found.tried > 0
 
 == what makes the values does not count for what is kept
@@ -60,7 +60,7 @@ src/tried.ml
 
 == a function that never gave a result counts as tried
 src/tried.ml
--- let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < min 20 found.possible
+-- let too_few found = (found.ended = 0 && found.broken = [] && found.stops = None) || (found.tried < min 20 found.possible
 ++ let too_few found = (found.tried < min 20 found.possible
 
 == a function that breaks its own requires is only a note
@@ -70,8 +70,8 @@ src/tried.ml
 
 == the words of an error count as a number that gets too large
 src/tried.ml
--- String.ends_with ~suffix:words why) [
-++ List.mem words (List.init (max 0 (String.length why - String.length words + 1)) (fun i -> String.sub why i (String.length words)))) [
+--    (fun words -> String.ends_with ~suffix:words why)
+++    (fun words -> List.mem words (List.init (max 0 (String.length why - String.length words + 1)) (fun i -> String.sub why i (String.length words))))
 
 == one input that takes too long is the reason
 src/tried.ml
@@ -112,3 +112,48 @@ src/tried.ml
 src/tried.ml
 --   let counts = if short = 0 then counts else
 ++   let counts = if short >= 0 then counts else
+
+== a function that stops is no failure
+src/tried.ml
+--let is_broken = function Found { broken = _ :: _; _ } | Found { stops = Some _; _ } -> true | _ -> false
+++let is_broken = function Found { broken = _ :: _; _ } -> true | _ -> false
+
+== a number that gets too large is a failure
+src/tried.ml
+--      | Stopped why when is_large why -> too_large := true
+++      | Stopped why when is_large why && !stopped > 5000 -> too_large := true
+
+== the missing requires may refuse inputs that give a result
+src/lacking.ml
+--List.for_all (is_true one) ended)
+++List.exists (is_true one) ended)
+
+== a mistake in a function below is one of its caller
+src/tried.ml
+--      | Some g when other <> id && ours other && not
+++      | Some g when other = id && ours other && not
+
+== only one condition is missing
+src/lacking.ml
+--    else if List.length chosen = 3 then None
+++    else if List.length chosen = 1 then None
+
+== a function is to blame for the function that it gets
+src/tried.ml
+--Effects.holds_function program.types ty) g.params)
+++Effects.holds_function program.types ty && false) g.params)
+
+== main gets advice that is refused there
+src/tried.ml
+--let is_called_from_outside = id = "main" ||
+++let is_called_from_outside =
+
+== all of a small range that is left counts as too few inputs
+src/tried.ml
+--!left_possible < 1000 then
+++!left_possible < 0 then
+
+== the row in the advice has a name that is taken
+src/lacking.ml
+--(fun name -> not (is_taken name)) [
+++(fun name -> name <> "" || is_taken name) [

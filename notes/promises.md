@@ -40,12 +40,26 @@ Counted on all functions without effects, as if each had promises, since so few 
 | gave only `None` or `Err` | 0 of 59 that could | 31 of 108: the parser, whose tests are not in Tessera |
 | stop for an input, without numbers that get too large | 22 | 143, mostly a place in an array |
 
-**A stop is no failure.** The guide does not say what it means. In these programs the examples are inputs that no caller seems to hand over: a place behind the end,
-an empty list. As a failure it would hit one function in seven. As a note it names a `requires` that is missing. Numbers that get too large are left out: with them it
-was 36 of 135.
+**A stop was no failure until 2026-12-30** (then bn-2u9z). In these programs the examples are inputs that no caller seems to hand over: a place behind the end,
+an empty list. As a failure it hits one function in seven of those without promises. Numbers that get too large are left out: with them it was 36 of 135.
+
+**Now it is a failure** (Bob), but only a function with promises is tried at all: whoever writes one says what it needs. Counted that day, with `requires`, `validates`, `ensures` or
+limits in types:
+
+| | functions tried | stop |
+|---|---|---|
+| `programs/` and those of `test/written/` that compile | 101 | 0 |
+| 162 kept programs of agents (many are versions of the same) and the refused ones of `test/written/` | 418 | 39 |
+
+All 39 lack something in the signature: rows of equal length, two arrays of equal length, a place in an array. For 6 of them it is the form of a text (`"2026-03"`) that the reader has
+checked before; there a type of its own is better than a `requires`. The message shows a small input, and `src/lacking.ml` looks for simple conditions that would refuse exactly
+the inputs that stopped: it finds them for 9 of the 39. With conditions that refuse other inputs as well it was 14, and those five were nonsense, so it says nothing there. For 14 of the other 30 the message shows the `requires`
+of the function below that was broken.
+If a function below breaks its own promise, that one is named, unless it takes a function, which can be the mistake. `main` and `toJson` get no proposal, since a `requires` is refused there. An `ensures` that stops inside of a function that it calls is not
+traced to its owner: the caller is told what it needs, and the owner is reported beside it. Numbers that get too large are one line for all functions, and no failure.
 
 ## What it does not do
-- A function that calls itself with what its own `requires` forbids fails; one that breaks the `requires` of another is a note (Bob is deciding).
+- A function that calls itself with what its own `requires` forbids fails; one that breaks the `requires` of another fails as any other stop.
 - An `ensures` that gets too large itself is left out for that input.
 - `validates` gives its error by the way it is compiled, so that is not tried separately; what is seen is a result that breaks an `ensures`.
 - It runs the evaluator, so a mistake only in native code is not seen here.

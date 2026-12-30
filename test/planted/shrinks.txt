@@ -175,8 +175,8 @@ src/tried.ml
 
 == its own call is not its own fault
 src/tried.ml
---     let names (e : expr) = match e.e with Global (other, _) when other = id -> owed e f | Global (other, _) when other = smaller_id id -> owed e (Hashtbl.find program.functions other) | _ -> [] in
-++     let names (e : expr) = match e.e with Global (other, _) when other = id -> owed e f | _ -> [] in
+--     let names (e : expr) = match e.e with Global (other, _) when other = f.id -> owed e f | Global (other, _) when other = smaller_id f.id -> owed e (Hashtbl.find program.functions other) | _ -> [] in
+++     let names (e : expr) = match e.e with Global (other, _) when other = f.id -> owed e f | _ -> [] in
 
 == compare: the made function gives something else
 src/compare.ml

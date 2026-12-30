@@ -58,7 +58,7 @@ promises of position (I64 for a) tried, 1 broken
 position gave None for all 60 inputs, so its ensures was never checked
 promises of position (I64 for a) tried with 60 inputs, 0 broken
 
-== a stop is told, and no failure; numbers that get too large are not
+== a stop is a failure, and the message names the missing requires; numbers that get too large are only told
 average(scores: Array I64) → I64
   requires ¬isEmpty(scores)
   ← sum(scores) // length(scores)
@@ -66,8 +66,45 @@ more(n: I64) → (it: I64)
   ensures it > n
   ← n + 1
 -- requires ¬isEmpty(scores) >> requires length(scores) < 9
-average stops for 1 of 60 inputs that its requires allows, as in average([]): line 3: division by zero
-promises of average, more tried with 58 to 59 inputs, 0 broken
+FAILED average stops for an input that its signature allows
+  average([])
+  line 3: division by zero
+  requires length(scores) > 0 would refuse it, and no other. For input from outside write validates … else …; or give a result here.
+numbers get too large for some inputs of more; that is no failure
+promises of average, more tried with 59 inputs, 0 broken, 1 stopped
+
+== what is missing is found for a field, two parameters and rows, and for all together
+type Shelf ← ⟨books: Array I64, first: I64⟩
+first(shelf: Shelf) → (n: I64)
+  ensures n = n
+  ← shelf.books[shelf.first]
+square(rows: Array (Array I64)) → (n: I64)
+  ensures n = n
+  ← length(fold(rows, rows[0], (all, row) ↦ all + row))
+both(xs: Array I64, n: I64) → (m: I64)
+  ensures m = m
+  ← xs[0] + modulo(5, n)
+odd(n: I64) → (m: I64)
+  ensures m = m
+  ← if modulo(n, 7) = 3 then impossible("no caller has this") else n
+-- 5, n >> 5, n
+FAILED first stops for an input that its signature allows
+  first(⟨books: [], first: 0⟩)
+  line 4: index 0 is out of bounds, the length is 0
+  requires 0 ≤ shelf.first < length(shelf.books) would refuse all 50 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
+FAILED square stops for an input that its signature allows
+  square([])
+  line 7: index 0 is out of bounds, the length is 0
+  requires all(rows, row ↦ length(row) = length(rows[0])) ∧ length(rows) > 0 would refuse all 40 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
+FAILED both stops for an input that its signature allows
+  both([], 0)
+  line 10: index 0 is out of bounds, the length is 0
+  requires length(xs) > 0 ∧ n ≠ 0 would refuse all 17 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
+FAILED odd stops for an input that its signature allows
+  odd(10)
+  line 13: this cannot happen: no caller has this
+  10 of 60 inputs stop. Say in a requires what this function needs. For input from outside write validates … else …; or give a result here.
+promises of first, square, both, odd tried, 0 broken, 4 stopped
 
 == inputs that have to fit together
 at(cells: Array I64, names: Array String, row: I64, total: I64) → (n: I64)
@@ -163,7 +200,7 @@ forever(n: I64) → (g: I64)
 grown is not tested by this: it stops for all 60 inputs, since numbers get too large
 forever is not tested by this: it takes too long for 20 of 20 inputs that its requires allows
 
-== a function that breaks its own requires is the caller at fault, and another one a note
+== a function that breaks its own requires is the caller at fault, and another one fails too, for what it hands over
 evens(n: I64) → (out: I64)
   requires 0 ≤ n < 500
   ensures out ≤ n
@@ -183,13 +220,25 @@ small(n: I64) → I64
 FAILED what evens promises
   evens(1)
   line 4: evens requires 0 ≤ n < 500, but n = -1
-odds stops for 23 of 41 inputs that its requires allows, as in odds(1): line 4: evens requires 0 ≤ n < 500, but n = -1
-handed stops for 3 of 32 inputs that its requires allows, as in handed(491): line 12: small requires n < 500, but n = 500
-promises of evens, odds, handed, small tried with 18 to 51 inputs, 1 broken
+FAILED odds stops for an input that its signature allows
+  odds(1)
+  line 4: evens requires 0 ≤ n < 500, but n = -1
+  The mistake is in evens, which breaks its own promise.
+FAILED handed stops for an input that its signature allows
+  handed(491)
+  line 12: small requires n < 500, but n = 500
+  3 of 32 inputs stop. Say in a requires what this function needs. For input from outside write validates … else …; or give a result here.
+promises of evens, odds, handed, small tried with 51 inputs, 1 broken, 2 stopped
 -- n = 0 then >> n < 2 then
-odds stops for 9 of 41 inputs that its requires allows, as in odds(-1): line 8: evens requires 0 ≤ n < 500, but n = -1
-handed stops for 3 of 32 inputs that its requires allows, as in handed(491): line 12: small requires n < 500, but n = 500
-promises of evens, odds, handed, small tried with 28 to 51 inputs, 0 broken
+FAILED odds stops for an input that its signature allows
+  odds(-1)
+  line 8: evens requires 0 ≤ n < 500, but n = -1
+  requires n ≥ 0 would refuse all 9 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
+FAILED handed stops for an input that its signature allows
+  handed(491)
+  line 12: small requires n < 500, but n = 500
+  3 of 32 inputs stop. Say in a requires what this function needs. For input from outside write validates … else …; or give a result here.
+promises of evens, odds, handed, small tried with 28 to 51 inputs, 0 broken, 2 stopped
 
 == the words of an error are no number that gets too large
 size(n: I64) → Result I64 String ← if n > 5 then Err("the result is too large for an F64") else Ok(n)
@@ -264,11 +313,13 @@ FAILED what twice promises
 FAILED what worth promises
   worth(Sale.Both(498, [0, 0, 0])) gives 300
   line 10: worth ensures 0 ≤ all < 300, but all = 300
+numbers get too large for some inputs of more; that is no failure
 promises of more, twice, worth tried with 59 inputs, 2 broken
 -- 0 ≤ all >> 0 ≤ all
 FAILED what worth promises
   worth(Sale.Both(498, [0, 0, 0])) gives 300
   line 10: worth ensures 0 ≤ all < 300, but all = 300
+numbers get too large for some inputs of more; that is no failure
 promises of more, twice, worth tried with 59 to 60 inputs, 1 broken
 
 == years inside of other types
@@ -301,6 +352,73 @@ FAILED what first promises
   first(⟨parts: [0, -1], total: -1⟩) gives 0
   line 10: first ensures n ≤ s.total + 0, but n = 0, s = ⟨parts: [0, -1], total: -1⟩
 promises of left, first tried with 60 inputs, 1 broken
+
+== advice that compiles: a name that is free, a field in quotes, not for main; and who is to blame
+type T ← ⟨"a-b": I64, n: I64⟩
+quoted(t: T) → (r: I64)
+  ensures r = r
+  ← 5 // t."a-b"
+named(grid: Array (Array I64), row: Array I64) → (r: I64)
+  ensures r = r
+  ← length(map(grid, line ↦ line + row))
+half(x: F64, xs: Array F64) → (r: F64)
+  ensures r = r
+  ← if x = 0.0 then impossible("no caller has this") else xs[1]
+near(n: I64[0..=9]) → I64
+  requires n ≠ 0
+  ← 100 // n
+count(xs: Array I64) → (r: I64)
+  ensures xs[0] ≤ r + 9000
+  ← length(xs)
+below(xs: Array I64, d: I64) → (r: I64)
+  ensures r = r
+  ← count(xs) // d
+applied(xs: Array I64, h: I64 → I64) → (r: Array I64)
+  ensures all(r, x ↦ x ≥ -5)
+  ← map(xs, h)
+handing(xs: Array I64) → (r: I64)
+  ensures r = r
+  ← length(applied(xs, x ↦ if x < 0 then x else 1))
+words(n: I64) → (r: I64)
+  ensures r = r
+  ← if n > 5 then impossible("n does not fit into 64 bits") else n
+main(input: String) → (r: String)
+  ensures r = r
+  ← if input = "" then impossible("nothing") else input
+-- "nothing" >> "nothing"
+FAILED what count promises
+  count([]) gives 0
+  line 15: count ensures xs[0] ≤ r + 9000 cannot be worked out: line 15: index 0 is out of bounds, the length is 0
+FAILED quoted stops for an input that its signature allows
+  quoted(⟨"a-b": 0, n: 0⟩)
+  line 4: division by zero
+  requires t."a-b" ≠ 0 would refuse all 4 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
+FAILED named stops for an input that its signature allows
+  named([[]], [0])
+  line 7: arithmetic item by item requires length(left) = length(right), but length(left) = 0, length(right) = 1; to join two arrays write [..xs, ..ys]
+  requires all(grid, line ↦ length(line) = length(row)) would refuse all 40 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
+FAILED half stops for an input that its signature allows
+  half(0.0, [])
+  line 10: this cannot happen: no caller has this
+  requires length(xs) > 1 ∧ x ≠ 0.0 would refuse all 35 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
+FAILED below stops for an input that its signature allows
+  below([], 0)
+  line 15: index 0 is out of bounds, the length is 0
+  The mistake is in count, which breaks its own promise.
+FAILED handing stops for an input that its signature allows
+  handing([-6])
+  line 21: applied ensures all(r, x ↦ x ≥ -5), but r = [-6]
+  22 of 60 inputs stop. Say in a requires what this function needs. For input from outside write validates … else …; or give a result here.
+FAILED words stops for an input that its signature allows
+  words(6)
+  line 28: this cannot happen: n does not fit into 64 bits
+  36 of 60 inputs stop. Say in a requires what this function needs. For input from outside write validates … else …; or give a result here.
+FAILED main stops for an input that its signature allows
+  main("")
+  line 31: this cannot happen: nothing
+  1 of 60 inputs stop. Write validates … else …, or give a result here.
+promises of quoted, named, half, near, count, below, handing, words and 1 more tried with 9 inputs, 1 broken, 7 stopped
+promises not tried: applied (takes a function)
 
 == shrinks: the function itself breaks it, not its caller
 half(n: I64) → I64

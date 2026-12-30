@@ -42,7 +42,14 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   write ~from:"n ≥ -1" ();
   let broken = "FAILED what twice promises\n  twice(Price(…)) gives -2\n  with p = prices.of(-1)\n  line 3: twice ensures n ≥ 0, but n = -2\npromises of twice tried, 1 broken; 1 unchanged since they were kept\n(code 1)" in
   test broken;
-  test broken
+  test broken;
+  (* A stop is one, too, each time. *)
+  Build.write_file main "middle(xs: Array I64) → (m: I64)\n  ensures m ∈ xs\n  ← sort(xs)[length(xs) // 2]\n";
+  let stopped =
+    "FAILED middle stops for an input that its signature allows\n  middle([])\n  line 3: index 0 is out of bounds, the length is 0\n  requires length(xs) > 0 would refuse it, and no other. For input from outside write validates … else …; or give a result here.\npromises of middle tried, 0 broken, 1 stopped\n(code 1)"
+  in
+  test stopped;
+  test stopped
 
 (* The time ends after the first function: which one is that, and does the next run go on? *)
 let others (check : Keys.check) =
