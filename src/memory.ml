@@ -417,6 +417,10 @@ let rec annotate t labels e =
       Option.iter (Table.replace t.parents v) parent;
       (match a with Part (_, i, layout) -> Table.replace t.origins v (i, layout) | _ -> ());
       let rest = annotate t labels b in
+      let is_read = match a with Part (Var _, _, _) -> true | _ -> false in
+      (* Left over from a record that was not made. It must not count as a use: `⟨..s, n⟩` behind a test that uses up `s.a`, if `a` is replaced later. *)
+      if is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then rest
+      else
       let through set =
         match a with Part (Var x, i, _) when (not (S.is_empty set)) && is_reference t v && not (S.is_empty (codes_of v set)) -> S.singleton (code x (part i)) | _ -> none
       in
@@ -532,7 +536,10 @@ let infer t functions =
           let mine = codes_of v body.taken in
           (* A part that is handed on is worth it only if the object can be used again, or if somebody writes to the part: whoever
              calls would hold it all the time. *)
-          let reused = List.exists (fun layout -> S.mem layout.size body.makes) (Table.find_all t.layouts v) in
+          (* The same if the new record comes back as its words: then none is made here, but the caller would hold the old one beside it, and copy what it
+             writes to next. *)
+          let words = List.length f.results in
+          let reused = List.exists (fun layout -> S.mem layout.size body.makes || (layout.always && words > 1 && words >= layout.size)) (Table.find_all t.layouts v) in
           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
       f.params;
     (* A call in the last place has to stay there, so nothing may be left to drop behind it. *)
@@ -649,6 +656,11 @@ let rec go t env after ~ask node =
       let env = { env with own = S.fold S.remove dead env.own; memory } in
       drops dead (releases unused (match apart t env after node with Some (x, i, layout) -> open_ t env after node x i layout go | None -> piece t env after node))
 
+(* `v` is a name for the word `own` of an object that was taken apart. What is known of the layout of `v` holds for both. *)
+and same_object t v own =
+  let known = Table.find_all t.layouts own in
+  List.iter (fun layout -> if not (List.exists (fun other -> compare other layout = 0) known) then Table.add t.layouts own layout) (Table.find_all t.layouts v)
+
 (* Can `x` be taken apart in front of this piece? Only if it is needed as a whole nowhere behind, and by nobody who does not know of it.
    Then: the words that are needed, and the variables that are parts of it already. *)
 and words_of t env after node x =
@@ -684,7 +696,7 @@ and open_ t env after node x i layout next =
       in
       let own_of = M.of_list parts in
       (* The new variable is the old one under another name. *)
-      List.iter (fun child -> List.iter (Table.add t.layouts (M.find (of_child child) own_of)) (Table.find_all t.layouts child)) children;
+      List.iter (fun child -> same_object t child (M.find (of_child child) own_of)) children;
       let memory = if S.mem layout.size node.makes then Some (t.fresh ()) else None in
       Option.iter (fun m -> Table.replace t.kinds m Raw) memory;
       let owned = List.filter_map (fun (j, own) -> if is_ref layout j then Some own else None) parts in
@@ -712,7 +724,8 @@ and open_ t env after node x i layout next =
               List.fold_left word env parts)
           used_as env
       in
-      Open (x, layout, parts, memory, next t env after ~ask:owned node)
+      (* Each of these words is used in this piece: `annotate` leaves out a read that nobody uses. *)
+      Open (x, layout, parts, memory, next t env after ~ask:S.empty node)
 
 (* A record that would hold a part while somebody else gets it, although only other parts are needed behind that. *)
 and apart t env after node =
@@ -854,14 +867,20 @@ and bind t env after v first rest =
   | Act (Part (Var x, i, layout)) -> (
       let x = name env x in
       match M.find_opt x env.opened with
-      | Some parts -> go t (known_as t { env with names = M.add v (M.find i parts) env.names } v) after ~ask rest
+      | Some parts ->
+          let own = M.find i parts in
+          (* A read behind the place where the object was taken apart. Without this nobody could take the word itself apart. *)
+          same_object t v own;
+          go t (known_as t { env with names = M.add v own env.names } v) after ~ask rest
       | None ->
           let env = known_as t env v in
           let stands_for_x c = c mod room <> whole || name env (c / room) = x in
           let taken () = is_among rest.taken (code v whole) || S.exists (fun c -> stands_for_x c && is_among rest.taken c) (M.find x env.used_as) in
           if S.mem x env.own && (S.mem layout.size rest.makes || taken ()) && words_of t env after rest x <> None then
             open_ t env after rest x i layout (fun t env after ~ask rest ->
-                go t (known_as t { env with names = M.add v (M.find i (M.find x env.opened)) env.names } v) after ~ask rest)
+                let own = M.find i (M.find x env.opened) in
+                same_object t v own;
+                go t (known_as t { env with names = M.add v own env.names } v) after ~ask rest)
           else Let (v, Part (Var x, i, layout), go t env after ~ask rest))
   | Act (Item (xs, i, Ref)) -> Let (v, Item (rename env xs, rename env i, Ref), go t (known_as t env v) after ~ask rest)
   | _ ->

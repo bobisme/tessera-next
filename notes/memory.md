@@ -79,13 +79,25 @@ calls itself: then it has to give the old one back in `Err`.
 only numbers of the old record are needed behind it (`early` in `src/memory.ml`). To read a field cannot stop and has no effect. Not if the call stands in a
 condition or an arm and the number is read behind that.
 
+**A function that reads the state** (bn-1wnv): `⟨..s, items: update(s.items, i, x ↦ x + s.more[0])⟩` copied `items` at each step, since the function took all of
+`s` along. Now a function takes along only the fields that it reads (`taken_along` in `src/lower.ml`), also below, and behind `⟨..s, items⟩`. A record of which it reads
+more than eight goes along whole, unless it holds an array that the function does not read. Three smaller causes had the same effect: a record below another
+one that was taken apart early was not taken apart itself; a field that was only read for a record that is never made counted as used; and a function that gives
+a small state back in words only borrowed the old one, so its caller held both.
+`./check loops SEED COUNT` draws such loops, in which no way through a step needs an array twice: 9 in 100 copied before, of 30,000 none does now.
+
 **Still copied**, all of them natural to write:
 
+- A guard that changes an array which an arm below still reads: `_ if sum(update(s.items, …)) < 0 → …` in front of `_ → ⟨..s, items: [..s.items, x]⟩`. There have to be
+  two arrays, the changed one for the guard and the old one. The same for `⟨..s, items: put(s.items), more: s.items⟩`, for `if new = s.items` and for a `fold` over the
+  array that it changes. A guard that only reads, as `sum(map(s.items, …))`, copies nothing.
+- A row that has a name while it is changed: `row ← s.rows[0]`, then `set(s.rows, 0, put(row, k))`. `update(s.rows, 0, row ↦ put(row, k))` does not copy, unless its function
+  reads another row of `s.rows`: that could stop, so it cannot be read earlier.
+
 - `Err(why) → report(s, why)` or `⟨..s, errors: …⟩`, if `Err` does not give the array back: the old state is really needed then. An `Err(store)` that hands
-  it back helps. The same for a `match` on two calls at once, and for `map(unify(s.vars, …), vars ↦ ⟨..s, vars⟩)`, where the function holds `s` during the call.
-- `map(set(t.cells, i, x), cells ↦ ⟨..t, cells⟩)`: the function that is given holds `t`. A `match` does not.
+  it back helps. The same for a `match` on two calls at once, if an arm needs the old state.
 - An array in an array: `set(s.scopes, 0, …set(scope, i, x)…)`. The outer array holds `scope` while it is written.
-- A part that only gets its name from a branch: `xs ← if a then s.left else s.right`.
+- A part that only gets its name from a branch: `xs ← if a then s.left else s.right`, if `s.right` is needed again.
 
 `TESSERA_CHECK=copies` does not count an array with one holder that moves because it has no room left for one item more. That is a copy too, but each
 time the room doubles, so all of them together cost no more than the items.

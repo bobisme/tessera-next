@@ -1,14 +1,13 @@
 == states
-    5725  new in all
-  152164  bytes
-    3901  dup
-    4804  drop
-    2686  taken apart
+    5123  new in all
+  132900  bytes
+     900  dup
+    4206  drop
+    2086  taken apart
        2  arrays copied
        6  arrays that moved to grow
     1801  Expr in deep
     1801  function in check
-     600  State in check
      600  text in deep
      300  function in Dict.insert
      300  text in check, function in line 10
@@ -21,8 +20,6 @@
        2  array in main
        2  items in Dict.change
        2  items in Dict.slotsFor
-       1  Dict in Dict.empty
-       1  State in main
        1  text in the entry
 
 == birds

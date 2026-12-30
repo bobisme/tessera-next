@@ -67,6 +67,9 @@ let mark what = { C.pos = !here; what }
 let runtime (name, es) = C.Runtime (name, es, mark "")
 let type_word ty = match ty with Con (name, _) -> name | Tuple _ -> "tuple" | _ -> ""
 
+(* The mark of a record of which a function took only the fields along that it reads. Nobody asks for the others, or for all of it. *)
+let in_parts = { C.pos = C.nowhere.pos; what = "in parts" }
+
 let place_of_program s = if !here.file = "library" || !here = C.nowhere.pos then s.asked_by else !here
 
 let without_end s what ty =
@@ -95,6 +98,7 @@ let ask s name make =
 let bind s value body =
   match value with
   | C.Var _ | C.Int _ | C.Str _ | C.Message _ -> body value
+  | C.Object (_, _, mark) when mark == in_parts -> body value
   | _ ->
       let v = fresh s in
       let rest = body (C.Var v) in
@@ -203,19 +207,61 @@ let refs_flag s ty = C.Int (Int64.of_int (items_flag s ty))
 
 (* ---- the locals that a function takes along ---- *)
 
+(* What of a local is read: all of it, or only these fields. Then only they go along (bn-1wnv): in `⟨..s, a: update(s.a, 0, y ↦ y + s.b[0])⟩` a function
+   that took `s` along would hold `s.a` while it is written, and so it would be copied. *)
+type read = All | Fields of (int * read) list
+
+let rec join_reads a b =
+  match (a, b) with
+  | All, _ | _, All -> All
+  | Fields a, Fields b ->
+      let add found (i, read) = match List.assoc_opt i found with Some other -> (i, join_reads other read) :: List.remove_assoc i found | None -> (i, read) :: found in
+      Fields (List.fold_left add a b)
+
+(* The same with the values: of a record in parts each word that goes along. *)
+type along = Whole of C.exp * C.kind | Some_of of along option list
+
+let rec leaves = function Whole (value, kind) -> [ (value, kind) ] | Some_of parts -> List.concat_map (function Some part -> leaves part | None -> []) parts
+
+(* The value again, in there. `next` gives the variable for each leaf in turn. *)
+let rec put_together next = function
+  | Whole (value, kind) -> next (value, kind)
+  | Some_of parts -> C.Object (false, List.map (function Some part -> put_together next part | None -> C.Int 0L) parts, in_parts)
+
+(* If a function reads more fields, it takes the record along, unless the record holds an array that the function does not read. *)
+let most_fields = 8
+
 let rec free bound found e =
   let all = List.fold_left (free bound) in
+  let rec use ?(bound = bound) ?(found = found) e read =
+    match e.e with
+    | Local name when List.mem name bound -> found
+    | Local name -> (
+        match List.assoc_opt name found with
+        | Some (_, All) -> found
+        | Some (ty, other) -> List.map (fun (own, was) -> if own = name then (own, (ty, join_reads other read)) else (own, was)) found
+        | None -> (name, (e.ty, read)) :: found)
+    | Part (a, i) -> use ~bound ~found a (Fields [ (i, read) ])
+    | _ -> free bound found e
+  in
+  let rec is_place e = match e.e with Local _ -> true | Part (a, _) -> is_place a | _ -> false in
   match e.e with
-  | Local name -> if List.mem name bound || List.mem_assoc name found then found else (name, e.ty) :: found
+  | Local _ | Part _ -> use e All
   | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit | Global _ | Constant _ -> found
   | Join es | Case (_, es) | Product es -> all found es
-  | Show a | Part (a, _) | Negative a | ToFloat a | Try a | Return a | Is (a, _) -> free bound found a
+  | Show a | Negative a | ToFloat a | Try a | Return a | Is (a, _) -> free bound found a
   | Array items -> all found (List.map (function One a | Spread a -> a) items)
   | Index (a, b) | Arithmetic (_, a, b) | Compare (_, a, b) -> all found [ a; b ]
   | Call (f, es) -> all found (f :: es)
   | If (a, b, c) -> all (free (bound_by a @ bound) (free bound found a) b) [ c ]
   | Lambda (params, body) -> free (List.concat_map (fun (p, _) -> names p) params @ bound) found body
   | Itself (name, lambda) -> free (name :: bound) found lambda
+  (* `⟨..s, n: 1⟩` gives s another name first, and reads the fields of that one. *)
+  | Let ({ p = PName own; _ }, a, b) when is_place a ->
+      (* Another local around it may have the same name. *)
+      let outer, found = List.partition (fun (name, _) -> name = own) found in
+      let mine, found = List.partition (fun (name, _) -> name = own) (free (List.filter (( <> ) own) bound) found b) in
+      use ~found:(outer @ found) a (match mine with (_, (_, read)) :: _ -> read | [] -> Fields [])
   | Let (p, a, b) -> free (names p @ bound) (free bound found a) b
   | Match (a, arms) ->
       List.fold_left
@@ -600,6 +646,9 @@ and words env from layout parts value other body =
   parts_fit env (List.mapi (fun i p -> (p, C.Part (value, i + from, layout))) parts) other body
 
 (* Of a tuple or a record. *)
+(* Field i of a record or a tuple. *)
+and part_of s ty value i = match value with C.Object (_, words, mark) when mark == in_parts -> List.nth words i | _ -> C.Part (value, i, layout_of s ty)
+
 and layout_of s ty =
   match Hashtbl.find_opt s.layouts ty with
   | Some layout -> layout
@@ -706,7 +755,7 @@ and lower_here env e : C.exp =
           C.Call (ask s own make, []))
   | Case (tag, parts) -> tagged s (type_of e) tag (List.map (lower env) parts)
   | Product parts -> let parts = List.map (lower env) parts in C.Object (false, parts, mark (type_word (type_of e)))
-  | Part (value, i) -> C.Part (lower env value, i, layout_of s (type_of value))
+  | Part (value, i) -> part_of s (type_of value) (lower env value) i
   | Array items -> array env (match type_of e with Con (_, [ item ]) -> items_flag s item | _ -> assert false) items
   | (Index ({ e = Local own; _ }, i) | Call ({ e = Global ("Array.at", _); _ }, [ { e = Local own; _ }; i ])) when items_of env own <> None -> (
       match env.read with
@@ -878,19 +927,25 @@ and lambda ?own:itself env params (body : expr) pos =
   let s = env.s in
   let body_type = body.ty in
   let bound = List.concat_map (fun (p, _) -> names p) params in
-  let taken = List.rev (free (Option.to_list itself @ bound) [] body) in
+  let read = List.rev (free (Option.to_list itself @ bound) [] body) in
   let name = Printf.sprintf "%s, function in line %d #%d" env.name pos.line (fresh s) in
   let kind ty = kind_of s (concrete env.vars ty) in
+  let along = List.map (fun (own, (ty, read)) -> (own, taken_along env own (concrete env.vars ty) read)) read in
+  let taken = List.concat_map (fun (_, tree) -> leaves tree) along in
   (* Within a function that got a place as an argument, it goes along as the last value. *)
   let place = match env.stops_as with Some (C.Var _ as at) -> [ at ] | _ -> [] in
-  let inside = layout ((C.Raw :: List.map (fun (_, ty) -> kind ty) taken) @ List.map (fun _ -> C.Raw) place) in
+  let inside = layout ((C.Raw :: List.map snd taken) @ List.map (fun _ -> C.Raw) place) in
   let make () =
     let self = fresh s in
     let own = List.map (fun _ -> fresh s) params in
-    let rec load i = function
-      | [] when place <> [] -> fun env body -> bind s (C.Part (C.Var self, i, inside)) (fun at -> body { env with stops_as = Some at })
-      | [] -> fun env body -> body env
-      | (name, _) :: rest -> fun env body -> bind s (C.Part (C.Var self, i, inside)) (fun v -> load (i + 1) rest { env with locals = Names.add name v env.locals } body)
+    let word i = C.Part (C.Var self, i, inside) in
+    let load env body =
+      bind_all s (List.mapi (fun i _ -> word (i + 1)) taken) (fun words ->
+          let left = ref words in
+          let next _ = match !left with word :: rest -> left := rest; word | [] -> assert false in
+          let locals = List.fold_left (fun locals (own, tree) -> Names.add own (put_together next tree) locals) env.locals along in
+          let env = { env with locals } in
+          if place = [] then body env else bind s (word (List.length taken + 1)) (fun at -> body { env with stops_as = Some at }))
     in
     let rec open_params env params own body =
       match (params, own) with
@@ -902,10 +957,46 @@ and lambda ?own:itself env params (body : expr) pos =
       | Some own -> { env with locals = Names.singleton own (C.Var self); known = []; name; itself = Some (own, name) }
       | None -> { env with locals = Names.empty; known = []; name }
     in
-    let body = load 1 taken inner (fun env -> open_params env params own (fun env -> lower env body)) in
+    let body = load inner (fun env -> open_params env params own (fun env -> lower env body)) in
     { C.name; params = (self, C.Ref) :: List.map2 (fun v (_, ty) -> (v, kind ty)) own params; results = [ kind body_type ]; body }
   in
-  C.Closure (ask s name make, List.map (fun (name, _) -> value_of env name) taken @ place, mark "")
+  C.Closure (ask s name make, List.map fst taken @ place, mark "")
+
+(* What a function takes along of the local `own`: the value and its kind, or a record of which only some fields go along. *)
+and taken_along env own ty read =
+  let s = env.s in
+  let rec go value whole read =
+    match (read, parts_of s whole) with
+    | Fields fields, `Product types ->
+        let word i (_, ty) = Option.map (fun read -> go (part_of s whole value i) ty read) (List.assoc_opt i fields) in
+        Some_of (List.mapi word types)
+    | _ -> Whole (value, kind_of s whole)
+  in
+  if List.mem_assoc own env.known then Whole (value_of env own, kind_of s ty)
+  else
+  let value = value_of env own in
+  let tree = go value ty read in
+  let is_in_parts = match value with C.Object (_, _, mark) -> mark == in_parts | _ -> false in
+  if is_in_parts || List.compare_length_with (leaves tree) most_fields <= 0 || leaves_an_array s ty read then tree else Whole (value, kind_of s ty)
+
+(* Does it hold an array that is not read here? Whoever took all of it along would hold this array too, and a write to it would copy it. *)
+and leaves_an_array s ty read =
+  let seen = Hashtbl.create 16 in
+  let rec holds ty =
+    (not (Hashtbl.mem seen ty))
+    &&
+    match parts_of s ty with
+    | `Array _ | `Dict _ -> true
+    | `Product types -> Hashtbl.replace seen ty (); List.exists (fun (_, ty) -> holds ty) types
+    | `Cases (_, cases) -> Hashtbl.replace seen ty (); List.exists (fun (_, parts) -> List.exists holds parts) cases
+    | `Basic _ -> false
+  in
+  let rec left ty read =
+    match (read, parts_of s ty) with
+    | Fields fields, `Product types -> List.exists Fun.id (List.mapi (fun i (_, ty) -> match List.assoc_opt i fields with Some read -> left ty read | None -> holds ty) types)
+    | _ -> false
+  in
+  left ty read
 
 and value_of env name =
   match List.assoc_opt name env.known with
@@ -1148,10 +1239,10 @@ and captured_by = function
   | Value (C.Var v, _) -> [ (v, C.Ref) ]
   | Value _ -> []
   | Written (env, f) ->
-      let one (name, ty) =
+      let one (name, (ty, read)) =
         match List.assoc_opt name env.known with
         | Some known -> captured known
-        | None -> ( match Names.find name env.locals with C.Var v -> [ (v, kind_of env.s (concrete env.vars ty)) ] | _ -> [])
+        | None -> List.filter_map (function C.Var v, kind -> Some (v, kind) | _ -> None) (leaves (taken_along env name (concrete env.vars ty) read))
       in
       (match env.stops_as with Some (C.Var v) -> [ (v, C.Raw) ] | _ -> []) @ List.concat_map one (List.rev (free [] [] f))
 
@@ -1209,7 +1300,19 @@ and zipped env pos types a b next =
 
 and func_value env (f : expr) next =
   match f.e with
-  | Lambda _ | Global _ -> next (Written (env, f))
+  | Lambda _ ->
+      let one env (own, (ty, read)) next =
+        if read = All || List.mem_assoc own env.known then next env
+        else
+          let tree = taken_along env own (concrete env.vars ty) read in
+          bind_all env.s (List.map fst (leaves tree)) (fun words ->
+              let left = ref words in
+              let word _ = match !left with word :: rest -> left := rest; word | [] -> assert false in
+              next { env with locals = Names.add own (put_together word tree) env.locals })
+      in
+      let rec go env = function [] -> next (Written (env, f)) | read :: rest -> one env read (fun env -> go env rest) in
+      go env (List.rev (free [] [] f))
+  | Global _ -> next (Written (env, f))
   | Local own when List.mem_assoc own env.known -> ( match (List.assoc own env.known).what with Function f -> next f | _ -> assert false)
   | _ ->
       let result = match concrete env.vars f.ty with Fun (_, result) -> kind_of env.s result | _ -> assert false in

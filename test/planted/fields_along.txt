@@ -1,0 +1,47 @@
+== a function takes the whole record along if it changes a field of it
+src/lower.ml
+--   | Let ({ p = PName own; _ }, a, b) when is_place a ->
+++   | Let ({ p = PName own; _ }, a, b) when is_place a && own = "" ->
+
+== a function takes a record with many fields along, though it holds an array that is written
+src/lower.ml
+-- || leaves_an_array s ty read then tree
+++ then tree
+
+== a function takes the whole record along for one field
+src/lower.ml
+--     | Part (a, i) -> use ~bound ~found a (Fields [ (i, read) ])
+++     | Part (a, _) -> use ~bound ~found a All
+
+== a function forgets a field that it reads behind another one
+src/lower.ml
+--         | Some (ty, other) -> List.map (fun (own, was) -> if own = name then (own, (ty, join_reads other read)) else (own, was)) found
+++         | Some (_, Fields (_ :: _)) -> found
+++         | Some (ty, other) -> List.map (fun (own, was) -> if own = name then (own, (ty, join_reads other read)) else (own, was)) found
+
+== a function that needs all of a record on one way gets only parts of it
+src/lower.ml
+--   | All, _ | _, All -> All
+++   | All, Fields _ -> b
+++   | _, All -> All
+
+== the fields that go along change places
+src/lower.ml
+--     Fields (List.fold_left add a b)
+++     Fields (List.fold_left add a (List.map (fun (i, read) -> (max 0 (i - 1), read)) b))
+
+== a record below one that was taken apart early is not taken apart
+src/memory.ml
+--           same_object t v own;
+--           go t
+++           go t
+
+== a field read for a record that is never made counts as used
+src/memory.ml
+--       if is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then rest
+++       if false && is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then rest
+
+== a function that gives a new state in words only borrows the old one
+src/memory.ml
+-- words > 1 && words >= layout.size
+++ words < 0 && words >= layout.size

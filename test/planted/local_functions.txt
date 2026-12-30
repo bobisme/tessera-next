@@ -5,8 +5,8 @@ src/effects.ml
 
 == a local function takes itself along
 src/lower.ml
---   let taken = List.rev (free (Option.to_list itself @ bound) [] body) in
-++   let taken = List.rev (free bound [] body) in
+--   let read = List.rev (free (Option.to_list itself @ bound) [] body) in
+++   let read = List.rev (free bound [] body) in
 
 == an inner function calls the one around it in place of itself
 src/lower.ml

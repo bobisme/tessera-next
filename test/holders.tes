@@ -200,13 +200,54 @@ grew(tables: Tables, n: I64) → Tables ←
   vars ← noted(tables.vars, n)
   if vars.used > tables.vars.used then ⟨..tables, vars, next: tables.next + 1⟩ else ⟨..tables, vars⟩
 
-# The function that is given to map holds the old table: that is still a copy.
-heldCopies(table: Table, n: I64) → Table ← getOr(placed(table, n), table)
+# The function that is given to map takes only the other fields along, and the old table is needed only if there is no such place.
+noPlaceHeld(table: Table, n: I64) → Table ← getOr(placed(table, n), table)
 
 # The old state is read again: a copy is right.
 backCopies(state: State, n: I64) → State ← match failing(state.store, n, 1)
   Ok(store) → if remainder(length(store.slots), 2) = 9 then state else ⟨..state, store⟩
   Err(_) → state
+
+# A function takes along only the fields that it reads, and not the whole record with the array that is written meanwhile (bn-1wnv).
+type Shelf ← ⟨books: Array I64, maps: Array I64, m: I64⟩
+type Desk ← ⟨items: Array I64, more: Array I64, shelf: Shelf, n: I64, a: String, b: String, c: String, d: String, e: String, f: String⟩
+
+looks(desk: Desk, n: I64) → Desk ← ⟨..desk, items: update(desk.items, n, x ↦ x + desk.more[0] + length(desk.shelf.maps))⟩
+held(desk: Desk, n: I64) → Desk ← must(map(set(desk.items, n, n), items ↦ ⟨..desk, items⟩))
+heldBelow(desk: Desk, n: I64) → Desk ← must(map(set(desk.shelf.books, n, n), books ↦ ⟨..desk, shelf: ⟨..desk.shelf, books⟩⟩))
+heldTwice(desk: Desk, n: I64) → Desk ←
+  put(items: Array I64) → Array I64 ← update(items, n, x ↦ x + sum(map([1, 2], y ↦ y + desk.more[0])))
+  ⟨..desk, items: put(desk.items)⟩
+
+used(items: Array I64, n: I64, down: I64) → I64 ← if down > 0 then used(items, n, down - 1) else sum(must(set(items, n, n)))
+
+# The desk is taken apart for its number, long before the guard uses up an array in the shelf.
+guardBelow(desk: Desk, n: I64) → Desk ← match remainder(n + desk.n, 4)
+  _ if used(desk.shelf.books, n, 1) < 0 → ⟨..desk, shelf: ⟨..desk.shelf, books: []⟩⟩
+  _ → ⟨..desk, shelf: ⟨..desk.shelf, books: Array.repeat(n + 1, 0)⟩⟩
+
+# The desk with a new number is never made, but would hold the old items.
+positive(n: I64) → Result I64 String ← if n < 0 then Err("negative") else Ok(n)
+leftOver(desk: Desk, n: I64) → Result Desk String ← match remainder(n, 2)
+  5 → Ok(desk)
+  _ if used(desk.items, n, 1) ≥ 0 →
+    more ← positive(desk.n)?
+    desk ← ⟨..desk, n: more⟩
+    Ok(⟨..desk, items: Array.repeat(n + 1, 0)⟩)
+  _ → Ok(⟨..desk, items: []⟩)
+
+# What the first one gives comes back in words, without a new record. It takes the state over all the same, or the old state would hold the store.
+countedOn(state: State, n: I64) → State ← ⟨..state, names: state.names + n⟩
+inWords(state: State, n: I64) → Result State String ←
+  state ← countedOn(state, n)
+  Ok(⟨..state, store: written(state.store, n)⟩)
+
+# The guard wants a changed array, and the arm below the old one: there have to be two.
+testedCopies(desk: Desk, n: I64) → Desk ← match n
+  _ if used(desk.items, n, 1) < 0 → ⟨..desk, n: 0⟩
+  _ → ⟨..desk, items: must(set(desk.items, n, n))⟩
+
+desks(desk: Desk, n: I64, step: (Desk, I64) → Desk) → Desk ← if n = 0 then desk else desks(step(desk, n), n - 1, step)
 
 steps(state: State, n: I64, step: (State, I64) → State) → State ← if n = 0 then state else steps(step(state, n), n - 1, step)
 runs(run: Run, n: I64, step: (Run, I64) → Run) → Run ← if n = 0 then run else runs(step(run, n), n - 1, step)
@@ -233,8 +274,18 @@ result(form: String, n: I64) → I64 ←
   run: Run ← ⟨state: start, said: 0⟩
   table: Table ← ⟨cells: empty, used: 0⟩
   tables: Tables ← ⟨vars: table, kinds: ⟨cells: [], used: 0⟩, next: 0⟩
+  desk: Desk ← ⟨items: empty, more: [n], shelf: ⟨books: empty, maps: [], m: 0⟩, n: 0, a: "", b: "", c: "", d: "", e: "", f: form⟩
+  seen(desk_: Desk) → I64 ← sum(desk_.items) + 3 × sum(desk_.shelf.books) + length(desk_.f)
   all(tables_: Tables) → I64 ← sum(tables_.vars.cells) + tables_.vars.used + tables_.next
   match form
+    "looks" → seen(desks(desk, n, looks))
+    "held" → seen(desks(desk, n, held))
+    "heldBelow" → seen(desks(desk, n, heldBelow))
+    "heldTwice" → seen(desks(desk, n, heldTwice))
+    "guardBelow" → seen(desks(desk, n, guardBelow))
+    "leftOver" → seen(desks(desk, n, (old, i) ↦ must(leftOver(old, i))))
+    "inWords" → done(steps(start, n, (state, i) ↦ must(inWords(state, i))))
+    "testedCopies" → seen(desks(desk, n, testedCopies))
     "noPlace" → all(tablesOf(tables, n, noPlace))
     "noPlaceOr" → all(tablesOf(tables, n, noPlaceOr))
     "noPlaceError" → sum(tableOf(table, n, (old, i) ↦ must(noPlaceError(old, i))).cells)
@@ -242,7 +293,7 @@ result(form: String, n: I64) → I64 ←
     "noPlaceDirect" → sum(tableOf(table, n, noPlaceDirect).cells)
     "noPlaceOwn" → all(tablesOf(tables, n, noPlaceOwn))
     "grew" → all(tablesOf(tables, n, grew))
-    "heldCopies" → sum(tableOf(table, n, heldCopies).cells)
+    "noPlaceHeld" → sum(tableOf(table, n, noPlaceHeld).cells)
     "natural" → done(steps(start, n, natural))
     "named" → done(steps(start, n, named))
     "guarded" → done(steps(start, n, (state, i) ↦ must(guarded(state, i))))

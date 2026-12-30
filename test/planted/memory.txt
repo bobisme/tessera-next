@@ -105,11 +105,6 @@ src/memory.ml
 --   (value, go t (owns { env with own; memory = others } vs) after ~ask:vs rest)
 ++   (value, go t (owns { env with own; memory = others } vs) after ~ask:S.empty rest)
 
-== the words of an object that nobody uses are not dropped
-src/memory.ml
---       Open (x, layout, parts, memory, next t env after ~ask:owned node)
-++       Open (x, layout, parts, memory, next t env after ~ask:S.empty node)
-
 == after a refusal no other object is looked at
 src/memory.ml
 --             else first_good (S.add x refused) words

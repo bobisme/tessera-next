@@ -1,0 +1,66 @@
+# A function takes along only the fields that it reads (src/lower.ml, taken_along). Functions in functions, with other names for the record, with more than
+# eight fields, that call themselves, and that outlive the record.
+
+type Deep ← ⟨d: Array I64, k: I64⟩
+type In ← ⟨c: Array I64, deep: Deep, m: I64⟩
+type S ← ⟨a: Array I64, b: Array I64, in_: In, n: I64, name: String, o: Option (Array I64), t: (I64, String), w1: String, w2: String, w3: String, w4: String⟩
+
+start(n: I64) → S ←
+  ⟨a: [n, 1], b: [n, 2], in_: ⟨c: [n, 3], deep: ⟨d: [n, 4], k: n⟩, m: 5⟩, n, name: f"s{n}", o: Some([n, 6]), t: (n, "t"), w1: "1", w2: "2", w3: "3", w4: "4"⟩
+
+apply(f: I64 → I64, x: I64, times: I64) → I64 ← if times = 0 then x else apply(f, f(x), times - 1)
+adders(s: S) → Array (I64 → I64) ← [x ↦ x + s.n, x ↦ x + s.in_.deep.d[1], x ↦ x + sum(s.in_.c) + s.in_.deep.k, x ↦ x + s.t.0 + length(s.t.1)]
+
+test "a function outlives the record of which it holds a part"
+  assert map(adders(start(10)), f ↦ f(1)) = [11, 5, 24, 12]
+  assert map(adders(⟨..start(10), n: 7⟩), f ↦ apply(f, 0, 2)) = [14, 8, 46, 22]
+
+test "functions in functions"
+  s ← start(3)
+  f ← (x: I64) ↦
+    g ← (y: I64) ↦ y + s.n + sum(map(s.a, z ↦ z × s.in_.deep.k + y))
+    g(x) + g(s.b[1])
+  assert f(1) = (1 + 3 + 12 + 2) + (2 + 3 + 12 + 4)
+  assert map([1, 2], x ↦ map(s.a, y ↦ x × y + s.in_.m)) = [[8, 6], [11, 7]]
+
+test "a part and a part of it"
+  s ← start(3)
+  f ← (x: I64) ↦ f"{s.in_.deep} {s.in_.deep.d[1]} {s.in_.c} {x}"
+  assert f(1) = "⟨d: [3, 4], k: 3⟩ 4 [3, 3] 1"
+  g ← (x: I64) ↦ (s.in_.m + x, s.in_)
+  assert g(1).1.deep.d = [3, 4] ∧ g(1).0 = 6
+
+test "another name for the record in a function"
+  s ← start(3)
+  f ← (x: I64) ↦
+    t ← s
+    u ← t.in_
+    v ← u.deep
+    v.d[0] + u.m + t.n + x
+  assert f(1) = 12
+  change ← (x: I64) ↦ ⟨..s, a: [x], in_: ⟨..s.in_, c: [x]⟩⟩
+  assert change(9) = ⟨..start(3), a: [9], in_: ⟨..start(3).in_, c: [9]⟩⟩
+  assert map([1, 2], x ↦ (⟨..s, n: x⟩).name) = ["s3", "s3"]
+  assert map([1, 2], x ↦ (⟨..s, n: x⟩).n) = [1, 2]
+
+test "all but one of many fields"
+  s ← start(3)
+  named ← (name: String) ↦ ⟨..s, name⟩
+  inner ← (name: String) ↦ map([1, 2], n ↦ (⟨..s, name, n⟩).w4)
+  assert named("x") = ⟨..start(3), name: "x"⟩ ∧ inner("x") = ["4", "4"]
+  assert must(map(set(s.a, 0, 8), a ↦ ⟨..s, a⟩)) = ⟨..start(3), a: [8, 1]⟩
+  assert s = start(3)
+
+test "a local function that calls itself"
+  s ← start(3)
+  down(n: I64) → I64 ← if n = 0 then s.in_.deep.k + s.a[1] else down(n - 1) + s.n
+  assert down(4) = 16 ∧ map([1, 2], down) = [7, 10]
+
+test "the whole record on one way, a part on the other"
+  s ← start(3)
+  f ← (x: I64) ↦ if x > 1 then length(f"{s}") else s.n
+  assert f(1) = 3 ∧ f(2) = length(f"{start(3)}")
+  g ← (x: I64) ↦ match s.o
+    Some(o) if o[0] = x → s.t
+    _ → (s.in_.m, s.name)
+  assert g(3) = (3, "t") ∧ g(4) = (5, "s3")
