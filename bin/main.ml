@@ -13,7 +13,8 @@ let usage =
    tessera places FILE [COMMIT]  what is new since the last or this commit, and all places that take no notice of it\n\
    tessera compare FILE [COMMIT] do the functions that are not as in the last or this commit still give the same?\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
-   tessera clif FILE             show what Cranelift gets\n"
+   tessera clif FILE             show what Cranelift gets\n\n\
+   TESSERA_CACHE_LIMIT=10GB      how much check may keep in ~/.cache/tessera/checked, for all projects; 4GB without it\n"
 
 (* The line, and a mark below the place. *)
 let report texts (pos : Syntax.pos) message =
@@ -27,6 +28,7 @@ let report texts (pos : Syntax.pos) message =
 let large = 100_000
 
 let load_with_texts ?(all = false) ?whole ?on_call ?on_dropped path =
+  (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
   let text = try Build.read_file path with Sys_error why -> prerr_endline why; exit 2 in
   match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ~read:Build.try_read path text with
   | Ok program, texts -> (program, texts)

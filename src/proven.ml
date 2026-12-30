@@ -107,7 +107,7 @@ let characters text =
   String.iter (fun c -> if Char.code c land 0xC0 <> 0x80 then incr n) text;
   !n
 
-let same_length = [ "Array.map"; "Array.eachItem"; "Array.sort"; "Array.sortBy"; "Array.sortWith"; "Array.reverse"; "Array.enumerate"; "Array.swap"; "Array.scan" ]
+let same_length = [ "Array.map"; "Array.eachItem"; "Array.sort"; "Array.sortBy"; "Array.sortWith"; "Array.reverse"; "Array.enumerate"; "Array.swap"; "Array.scan"; "Array.update"; "Array.stencil"; "Array.gridStencil"; "Array.zipWith"; "Array.table" ]
 let not_longer = [ "Array.filter"; "Array.filterMap"; "Array.distinct"; "Array.distinctBy"; "Array.takeWhile"; "Array.dropWhile"; "Array.slice" ]
 
 (* Of an Array, a text, a Dict or a Set. *)
@@ -554,6 +554,7 @@ let rec about_item t xs item =
   | Op ("call Dict.values", [ { node = Op ("call Array.groupBy", _); _ } ]) -> [ filled item ]
   | Op ("call Dict.entries", [ { node = Op ("call Array.frequencies", _); _ } ]) -> [ raw t "≤" [ one; part t item 1 ] ]
   | Op ("call Dict.values", [ { node = Op ("call Array.frequencies", _); _ } ]) -> [ raw t "≤" [ one; item ] ]
+  | Op ("call Array.splitWhen", _) -> [ filled item ]
   | Op ("call Array.chunks", [ _; width ]) -> [ filled item; raw t "≤" [ length t item; width ] ]
   | Op ("call Array.windows", [ _; width ]) -> [ equal t ~whole:true (length t item) width ]
   | Op ("array", items) when items <> [] && List.length items <= 20 && List.for_all (fun x -> match x.node with Op ("one", [ { node = Number _; _ } ]) -> true | _ -> false) items ->
@@ -654,13 +655,28 @@ type call = { at : Syntax.pos; callee : string; words : string (* average requir
 (* What must(x) requires is what it is for: it says that somebody knows better. *)
 let is_asked id = not (List.mem id [ "Option.must"; "Result.must" ])
 
+(* Does this condition of a function of the library ask only that there is such a place: 0 ≤ i < length(xs), of two parameters? That is what xs[i] asks,
+   and it gives no hint either: update(xs, i, f). Whoever writes such a line in a program wants to be told.
+   And all(grid, row ↦ …), as gridStencil, transpose, size and @ ask it: nearly no caller can prove that, since a grid comes out of a fold or is a
+   parameter. Lengths in types will (bn-221). *)
+let is_place (f : func) (c : condition) =
+  let is_param e = match e.e with Local name -> List.exists (fun (pattern, _) -> pattern.p = PName name) f.params | _ -> false in
+  f.at.file = "library"
+  &&
+  match c.test.e with
+  | Let ({ p = PName own; _ }, i, { e = If ({ e = Compare (Syntax.Le, { e = Int 0L; _ }, _); _ }, { e = Compare (Syntax.Lt, { e = Local j; _ }, length); _ }, _); _ }) ->
+      is_param i && own = j && (match length.e with Call ({ e = Global ("Array.length", _); _ }, [ xs ]) -> is_param xs | _ -> false)
+  | Call ({ e = Global ("Array.all", _); _ }, _) -> true
+  | _ -> false
+
 (* Which argument of a function of the library is called with an item of its first one, and as which of its own arguments. *)
 let gets_item id =
   match id with
   | "Array.map" | "Array.filter" | "Array.filterMap" | "Array.flatMap" | "Array.tryMap" | "Array.each" | "Array.tryEach" | "Array.any" | "Array.all" | "Array.count" | "Array.find" | "Array.findIndex"
-  | "Array.sortBy" | "Array.groupBy" | "Array.partition" | "Array.minBy" | "Array.maxBy" | "Array.distinctBy" | "Array.takeWhile" | "Array.dropWhile" | "Array.chunkBy" ->
+  | "Array.sortBy" | "Array.groupBy" | "Array.partition" | "Array.minBy" | "Array.maxBy" | "Array.distinctBy" | "Array.takeWhile" | "Array.dropWhile" | "Array.chunkBy"
+  | "Array.partitionPoint" | "Array.stencil" | "Array.zipWith" | "Array.table" ->
       Some 0
-  | "Array.fold" | "Array.tryFold" | "Array.foldWhile" | "Array.scan" | "Array.eachItem" | "I64.sumItems" | "F64.sumItems" -> Some 1
+  | "Array.fold" | "Array.tryFold" | "Array.foldWhile" | "Array.scan" | "Array.mapFold" | "Array.eachItem" | "I64.sumItems" | "F64.sumItems" -> Some 1
   | _ -> None
 
 (* Is there a function in such a value? It may have effects that nobody sees here. *)
@@ -708,7 +724,11 @@ let calls ~find ~looked ~table constants (functions : func list) =
         let one facts (condition : condition) =
           let goal = term env condition.test in
           t.steps <- 20_000;
-          if is_asked callee then found := { at; callee; words = condition.words; is_proven = proven t facts goal } :: !found;
+          let is_proven = is_asked callee && proven t facts goal in
+          (* A place that is surely none is a mistake, and no question: update(xs, length(xs), f). *)
+          let is_wrong () = t.steps <- 20_000; proven t facts (not_ t goal) in
+          if is_asked callee && ((not (is_place g condition)) || ((not is_proven) && is_wrong ())) then found := { at; callee; words = condition.words; is_proven } :: !found;
+          t.steps <- 20_000;
           assume facts goal
         in
         List.fold_left one facts g.requires)

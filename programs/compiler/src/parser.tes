@@ -68,6 +68,11 @@ upperOfModule(p: Parser, what: String) → Read String ← match inModule(p)
   Some(name) → Ok((name, advance(advance(advance(p)))))
   None → upper(p, what)
 
+## Edge.Skip: a case with its type in front, for a program that has a Skip of its own.
+caseBelow(p: Parser, name: String) → (String, Parser) ← match (peek(p), ahead(p, 1).token)
+  (Sign("."), Upper(case)) if raw(p).glued ∧ ahead(p, 1).glued → (f"{name}.{case}", advance(advance(p)))
+  _ → (name, p)
+
 ## With another layout while `read` runs.
 within(p: Parser, indent: I64, from: I64, read: Parser → Read a) → Read a ←
   (oldIndent, oldFrom) ← (p.indent, p.from)
@@ -214,6 +219,7 @@ singlePattern(p: Parser) → Read Pattern ←
   match peek(p)
     _ if isUpper(p) →
       (name, p) ← upperOfModule(p, "a case")?
+      (name, p) ← caseBelow(p, name)
       if atSign(p, "(") ∧ raw(p).glued then
         (parts, p) ← brackets(p, ")", pattern)?
         Ok((⟨shape: CaseOf(name, parts), at⟩, p))
@@ -329,6 +335,7 @@ member(p: Parser) → Read Expr ←
 
 ## Behind the name of a type or a case: State.parse, or the case alone.
 ofType(p: Parser, at: Place, name: String) → Read Expr ←
+  (name, p) ← caseBelow(p, name)
   if atSign(p, ".") ∧ raw(p).glued then
     (function, p) ← lower(advance(p), "the name of a function")?
     Ok((⟨shape: Member(⟨shape: Applied(name, []), at⟩, function), at⟩, p))

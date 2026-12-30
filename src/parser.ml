@@ -59,6 +59,16 @@ let in_module p =
   | LOWER first, { token = SIGN "."; glued = true; _ }, UPPER name -> Some (first ^ "." ^ name)
   | _ -> None
 
+(* Edge.Skip: a case with its type in front, for a program that has a Skip of its own. *)
+let case_below p name =
+  let behind n = p.tokens.(min (p.i + n) (Array.length p.tokens - 1)) in
+  match (peek p, behind 1) with
+  | SIGN ".", { token = UPPER case; glued = true; _ } when (raw p).glued ->
+      advance p;
+      advance p;
+      name ^ "." ^ case
+  | _ -> name
+
 (* The name of a type or a case, where a module may stand in front. *)
 let upper_of_module p what =
   match in_module p with
@@ -206,7 +216,7 @@ and single_pattern p =
   let make p = { p; ppos = at } in
   match peek p with
   | _ when in_module p <> None || (match peek p with UPPER _ -> true | _ -> false) ->
-      let name = upper_of_module p "a case" in
+      let name = case_below p (upper_of_module p "a case") in
       let parts = if is p "(" && (raw p).glued then brackets p ")" (fun () -> pattern p) else [] in
       make (PCase (name, parts))
   | LOWER "_" -> advance p; make PAny
@@ -344,6 +354,7 @@ let member p =
 
 (* Behind the name of a type or a case: State.parse, or the case alone. *)
 let of_type p at name =
+  let name = case_below p name in
   if is p "." && (raw p).glued then (
     advance p;
     make at (Member ({ t = TName (name, []); tpos = at }, lower p "the name of a function")))

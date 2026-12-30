@@ -155,7 +155,9 @@ programs/compiler/src/own_first.tes
 == the checker in Tessera takes one's own function when it is handed on, whatever is wanted
 programs/compiler/src/functions.tes
 --   Some(f) if takesFirst(state, f, first) → Some(f)
+--   None → ofLibrary(scope.world, state.store, name, first)
 ++   Some(f) → Some(f)
+++   None → ofLibrary(scope.world, state.store, name, first)
 
 == the checker in Tessera names the parameters of a case as a program could
 programs/compiler/src/calls.tes
@@ -176,3 +178,8 @@ programs/compiler/src/short_functions.tes
 programs/compiler/src/short_functions.tes
 -- ⟨..state, tried: before⟩))
 ++ ⟨..state, tried: false⟩))
+
+== the checker in Tessera names the library's function though neither takes the call
+programs/compiler/src/own_first.tes
+--     None → Ok(why.at = first.at)
+++     None → Ok(false)

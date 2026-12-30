@@ -150,10 +150,12 @@ let rec only_reads (e : expr) =
 
 let is_still_function (e : expr) = match e.e with Lambda (_, body) -> only_reads body | _ -> false
 
-(* What `map`, `filter` and so on make, if it stands here itself; None for any other expression. *)
-let rec chain (e : expr) =
+(* What `map`, `filter` and so on make, if it stands here itself; None for any other expression. `known`: a parameter of a function of the library that is
+   such an array itself and is not made, as in the enumerate(grid) of `cells`. *)
+let rec chain ?(known = fun _ -> None) (e : expr) =
+  let under ?by_index e = under ~known ?by_index e in
   match e.e with
-  | Let (_, _, rest) -> chain rest
+  | Let (_, _, rest) -> chain ~known rest
   | Call ({ e = Global (id, _); _ }, arguments) -> (
       match (id, arguments) with
       | _ when Ranges.ends e <> None -> Some made
@@ -172,7 +174,11 @@ let rec chain (e : expr) =
   | _ -> None
 
 (* The one that it goes through itself. If the index of an item counts, nothing below may leave one out: then that array is made. *)
-and under ?(by_index = false) e = match chain e with Some found when not (by_index && found.leaves_out) -> found | _ -> made
+and under ~known ?(by_index = false) e =
+  match (chain ~known e, e.e) with
+  | Some found, _ when not (by_index && found.leaves_out) -> found
+  | None, Local own -> Option.value (known own) ~default:made
+  | _ -> made
 
 (* Has nothing of this an effect? A function that has come from somewhere else might have one. *)
 let is_quiet functions all =
@@ -191,8 +197,8 @@ let has_function ~in_place ~goes ~goes_through id rest =
   List.exists Fun.id (List.mapi one rest) && (goes_through id || (goes id).all)
 
 (* The first argument of a call of `id` need not be made. *)
-let is_joined ~goes ~goes_through functions id (first : expr) rest =
-  match chain first with
+let is_joined ?known ~goes ~goes_through functions id (first : expr) rest =
+  match chain ?known first with
   | None -> false
   | Some { is_still; leaves_out; work } ->
       if is_still && not leaves_out then goes_through id || (goes id).all

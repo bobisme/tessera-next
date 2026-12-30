@@ -758,7 +758,8 @@ order(5, 0) ⇒ Err(BadCount(0))
   Where it cannot tell whether a `requires` holds, `check` gives a hint with the line of the call and the condition; the program compiles all the same. Of hints that the last commit
   had already it says only how many there are, and `--all` shows them too. If the
   value comes from outside, add a `validates` or an `if` there. If it comes from another function, let that one say it with `ensures`. It follows
-  `if`, `guard`, patterns, comparisons and sums of whole numbers, lengths, and `ensures`. For calls in a test and for `must` there is no hint.
+  `if`, `guard`, patterns, comparisons and sums of whole numbers, lengths, and `ensures`. There is no hint for calls in a test, for `must`, for the
+  places of `update` and `swap`, which stop like `xs[i]`, nor where `gridStencil`, `transpose`, `size` and `@` need equally long rows.
 - `tessera test` tries every function that has a `requires`, `validates` or `ensures` on random values, without a test of yours. It takes only values that
   `requires` allows; bad input has to give the error that `validates` names, and `ensures` has to hold. If not, it shows a small
   example. Functions with effects are left out, and those that take a function; it says which. A lowercase type is `I64` there. Values of an opaque type come from what has `pub` in its file.
@@ -843,7 +844,29 @@ chunks(xs, width) → Array (Array a)     windows(xs, width) → Array (Array a)
 pairs(xs) → Array (a, a)                # each item with the next one: pairs([1, 4, 9]) ⇒ [(1, 4), (4, 9)]
 join(pieces: Array String, separator: String) → String
 Array.repeat(n: I64, item: a) → Array a
+update(xs, i, f: a → a) → Array a       # f of the item there; stops without such a place. In a grid: update(g, r, row ↦ update(row, c, f))
+mapFold(xs, start: s, step: (s, a) → (s, b)) → (s, Array b)                # a state, and an item from each step
+splitWhen(xs, breaks: (a, a) → Bool) → Array (Array a)                     # splitWhen([5, 20, 60], (a, b) ↦ b - a > 30) ⇒ [[5, 20], [60]]
+allPairs(xs) → Array (a, a)             # each two of them: allPairs([1, 2, 3]) ⇒ [(1, 2), (1, 3), (2, 3)]
+partitionPoint(xs, holds) → I64         # how many fit, by halving: partitionPoint([1, 3, 5, 5], x ↦ x < 5) ⇒ 2
+                                        # All that fit have to stand in front, as in a sorted array; nobody checks that.
+Array.unfold(start: s, step: s → Option (a, s)) → Array a                  # items until None
+zipWith(xs, ys, f: (a, b) → c) → Array c                                   # requires equal lengths; zipWith([3, 1], [2, 5], max) ⇒ [3, 5]
+table(xs, ys, f: (a, b) → c) → Array (Array c)                             # f of each with each, a row for each of xs
+cells(grid) → Array ((I64, I64), a)     # each item with its row and column
+stencil(xs, offsets: Array I64, edge: Edge a, f: (a, Array a) → b) → Array b
+                                        # f gets an item and those at the offsets, -1 for the one before:
+                                        # stencil([1, 5, 3], [-1, 1], Constant(0), (x, near) ↦ x + sum(near)) ⇒ [6, 9, 8]
+gridStencil(grid, offsets: Array (I64, I64), edge, f)                      # the same with (row, column): (-1, 0) is the one above.
+                                        # All rows have to be equally long; if not, it stops.
 ```
+
+`Edge a ← Skip | Constant(a) | Nearest | Wrap` says what stands beyond the edge: nothing (`near` is shorter there), this value, the item at the edge, or
+the array again from its other side. A `match` on it ends with a line `_`, since the library's types may get new cases.
+If your program has a `Skip` of its own, write `Edge.Skip`, also in a pattern; that works for the cases of every type.
+
+`update`, `set` and `swap` change the array in place if nobody needs the old one any more, and copy it otherwise. So read first:
+`old ← xs[i]` on a line above `(update(xs, i, f), old)`, not `(update(xs, i, f), xs[i])`, which copies the array each time.
 
 `String` and `Rune`:
 

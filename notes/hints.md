@@ -84,6 +84,17 @@ Measured with the first version; the counts above are the same for both.
 
 These three stop the program for bad input: `from > length(grid)` instead of `≥`, twice, and a missing `guard 0 ≤ percent ≤ 100 else …`. All three guard against input.
 
+## Places in an array
+
+`xs[i]` gives no hint, so `update(xs, i, f)` and `swap(xs, i, j)` give none either (bn-1b5): `Proven.is_place` sees that a condition of a function **of the
+library** is just `0 ≤ i < length(xs)` of two parameters. The form decides, there is no list of names; the next such function needs only this line. The
+condition is still checked when the program runs, with the line of the caller, a call that is certain to break it is refused, and behind the call it is known.
+The same line in a function of a program gives hints as before, since somebody wrote it there on purpose. A place that is surely none, `update(xs, length(xs), f)`,
+does give one.
+
+**Equally long rows** are treated the same way: a condition of the library that is an `all(…)`. The prover can carry it from an `ensures` or a `requires` in the
+same words. But a grid is a parameter or comes out of a `fold`, where nothing is known of it, so nearly every call of `gridStencil` had a hint. Lengths in types will cover it (bn-221).
+
 # A new state is dropped, and the old one is used (bn-2d3)
 
 ```

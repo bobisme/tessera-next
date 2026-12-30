@@ -43,7 +43,8 @@ functions back (0.3 s of its time), since Core is made of the whole program.
 - Only files without a mistake are kept, also if others have some. A program below 100 KB keeps nothing,
   and `--all` uses nothing that is kept.
 - Each kept file begins with a digest of its name and content. If anything is damaged or gone, the check does the work itself. Files are
-  written under another name first. After 7 days without use they go, and the oldest ones if all together have more than 1 GB.
+  written under another name first. After 7 days without use they go, and the oldest ones if all together have more than 4 GB.
+  `TESSERA_CACHE_LIMIT=10GB` (or `500MB`) sets another limit. It is not in `tessera.toml`, since one folder serves all projects.
 
 ## How it is checked
 

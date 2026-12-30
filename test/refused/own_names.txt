@@ -32,3 +32,55 @@ f() → I64 ← find(⟨x: 1⟩)
 pub type P ← ⟨x: I64⟩
 pub find(p: P) → I64 ← p.x
 -- 2:13: there is no find for P, only for Array
+
+== if neither one's own function nor that of the library takes it, the message is about one's own
+type State ← ⟨n: I64⟩
+cells(row: Array String) → String ← join(row, "|")
+update(state: State, line: String) → State ← ⟨n: state.n + length(line)⟩
+take(xs: Array String, n: I64) → Array String ← xs
+map(xs: Array String, f: String → I64) → I64 ← 0
+a() → String ← cells([1])
+b() → State ← update([1], "a")
+c() → State ← update([1], 2, "a")
+d() → Array String ← take([1], "a")
+e() → I64 ← map([1], (x, y) ↦ x)
+f() → Array String ← map([[1]], cells)
+g(rows: Array String) → Array String ← map(rows, cells)
+-- 6:22: expected Array String, got Array I64
+-- 7:22: expected State, got Array I64
+-- 8:15: update takes 2 arguments, not 3
+-- 9:27: expected Array String, got Array I64
+-- 10:17: expected Array String, got Array I64
+-- 11:26: expected Array String, got Array (Array I64)
+-- 12:50: expected String → I64, got Array String → String
+
+== but what is wrong inside of another argument is said as it is, and the library's is called where it fits
+type State ← ⟨n: I64⟩
+update(state: State, line: String) → State ← ⟨n: state.n + length(line)⟩
+a() → Array I64 ← update([1], 0, x ↦ x + 1)
+b() → Array I64 ← update([1], 0, x ↦ x + missing)
+c() → Array I64 ← update([1], missing, x ↦ x + 1)
+d() → Array I64 ← update([1], 0, x ↦ x + "a")
+-- 4:42: there is no value missing
+-- 5:31: there is no value missing
+-- 6:42: expected I64, got String
+
+== the same for a function that is handed on
+cells(row: Array String) → String ← join(row, "|")
+a() → Array String ← map([[1]], cells)
+b() → Array (Array ((I64, I64), I64)) ← map([[[1]]], cells)
+-- 2:33: expected Array I64 → String, got Array String → String
+
+== what is wrong at the start of a lambda is said as it is too
+type S ← ⟨n: I64⟩
+map(s: S, f: I64 → I64) → S ← ⟨n: f(s.n)⟩
+a() → Array I64 ← map([1], x ↦ length(map([2], x ↦ x + 1)))
+b() → Array I64 ← map([1], (x, y) ↦ x)
+-- 3:48: x already has a value here; take another name
+-- 4:23: expected S, got Array I64
+
+== if the library's takes the arguments, and only its result does not fit, that is said
+type S ← ⟨n: I64⟩
+take(s: S, n: I64) → S ← s
+a() → String ← take([1], 2)
+-- 3:16: expected String, got Array I64

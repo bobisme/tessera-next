@@ -1,0 +1,22 @@
+# Cases with their type in front: Edge.Skip, if the program has a Skip of its own.
+
+type Side ← Skip | Constant(String) | Wrap
+
+side(s: Side) → String ← match s
+  Skip → "own"
+  Side.Constant(text) → text
+  Side.Wrap → "round"
+
+edge(e: Edge I64) → String ← match e
+  Edge.Skip → "nothing"
+  Edge.Constant(n) if n > 0 → f"{n}"
+  Edge.Nearest | Edge.Wrap → "an item"
+  _ → "else"
+
+test "both work side by side"
+  assert map([Skip, Side.Skip, Constant("a"), Side.Wrap], side) = ["own", "own", "a", "round"]
+  assert map([Edge.Skip, Edge.Constant(3), Edge.Constant(0), Nearest, Edge.Wrap], edge) = ["nothing", "3", "else", "an item", "an item"]
+  assert stencil([1, 5], [1], Edge.Skip, (_, near) ↦ near) = [[5], []]
+  assert map(map([1, 2], Edge.Constant), edge) = ["1", "2"]
+  assert (7 → Edge.Constant → edge) = "7"
+  assert Option.Some(1) = Some(1)

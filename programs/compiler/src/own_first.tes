@@ -80,13 +80,29 @@ knowsItself(e: syntax.Expr) → Bool ← e.shape is
   | syntax.Filled(_) | syntax.Arithmetic(_, _, _) | syntax.Below(_, _) | syntax.Through(_, _) | syntax.Negative(_) | syntax.Square(_) | syntax.Product(_, _)
   | syntax.Compare(_, _) | syntax.In(_, _)
 
+## One's own function does not take the first argument, and a call of the library's has failed with `why`. If the library's does not take the call either,
+## the message is about one's own: that is the one that somebody has in mind here. But what is wrong inside of another argument stays what it is, and so
+## does a result of the library's that does not fit here.
+neitherTakes(scope: Scope, state: State, library: Signature, first: typed.Expr, others: Array syntax.Expr, why: Mistake) → Result Bool Mistake ←
+  guard length(library.params) = length(others) + 1 else Ok(true)
+  match find(others, one ↦ one.at = why.at)
+    None → Ok(why.at = first.at)
+    Some(argument) →
+      (open, fresh) ← unknown(state)
+      match expr(scope, fresh, open, argument)
+        Err(other) if stops(other) → Err(other)
+        Err(other) → Ok(other ≠ why)
+        Ok(_) → Ok(true)
+
 pub ownOrLibrary(scope: Scope, state: State, at: Place, want: Type, name: String, f: Signature, first: syntax.Expr, others: Array syntax.Expr) → Checked ←
-  others ← map(others, Given)
-  own(now: State, argument: Argument) → Checked ← apply(scope, now, at, want, f, [argument, ..others])
+  given ← map(others, Given)
+  own(now: State, argument: Argument) → Checked ← apply(scope, now, at, want, f, [argument, ..given])
   # It has this type, and one's own function does not take that.
   otherwise(now: State, value: typed.Expr) → Checked ← match ofLibrary(scope.world, now.store, name, value.ty)
-    Some(other) → apply(scope, now, at, want, other, [Done(value), ..others])
     None → own(now, Done(value))
+    Some(other) → match apply(scope, now, at, want, other, [Done(value), ..given])
+      Err(why) if ¬stops(why) → if neitherTakes(scope, now, other, value, others, why)? then own(now, Done(value)) else Err(why)
+      found → found
   start(now: State, check: (State, Type) → Checked) → Result Started Mistake ←
     (begun, now) ← begin(scope, now, at, want, f)
     (value, now) ← check(now, begun.opened.params[0])?
@@ -94,7 +110,7 @@ pub ownOrLibrary(scope: Scope, state: State, at: Place, want: Type, name: String
   hinted(now: State) → Result Started Mistake ←
     guard now.hints < mostHints else Err(⟨at: first.at, message: tooManyHints⟩)
     start(⟨..now, hints: now.hints + 1⟩, (begun, param) ↦ expr(scope, begun, param, first))
-  end(⟨begun, value, state: now⟩: Started) → Checked ← goOn(scope, now, at, want, f, begun, [Done(value), ..others])
+  end(⟨begun, value, state: now⟩: Started) → Checked ← goOn(scope, now, at, want, f, begun, [Done(value), ..given])
   (open, fresh) ← unknown(state)
   match f.params
     [] →

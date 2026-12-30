@@ -47,8 +47,8 @@ src/proven.ml
 
 == a filter keeps the length
 src/proven.ml
--- "Array.enumerate"; "Array.swap"; "Array.scan" ]
-++ "Array.enumerate"; "Array.swap"; "Array.scan"; "Array.filter" ]
+-- "Array.enumerate"; "Array.swap"; "Array.scan"; "Array.update"
+++ "Array.enumerate"; "Array.swap"; "Array.scan"; "Array.filter"; "Array.update"
 
 == what is known in one branch of an if stays known behind it
 src/proven.ml
@@ -155,3 +155,13 @@ src/tried.ml
 src/proven.ml
 --   | Op ("call Array.pairs", [ xs ]) -> raw t "max" [ number t 0; minus t (length t xs) (number t 1) ]
 ++   | Op ("call Array.pairs", [ xs ]) -> length t xs
+
+== the place of update gives a hint
+src/proven.ml
+--if is_asked callee && ((not (is_place g condition)) ||
+++if is_asked callee && (true ||
+
+== a condition of one's own that asks for a place gives no hint
+src/proven.ml
+--  f.at.file = "library"
+++  f.at.file <> ""

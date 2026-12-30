@@ -63,6 +63,9 @@ Which functions may read a source is found from their bodies, not from a list:
 - **may read it:** asks only for its length and for single items (`Ranges.goes_through`).
 - **goes through all of it once:** a loop `if i = length(xs) then … else …` that reads `xs[i]` and calls itself with `i + 1` on every way; or a function that hands `xs` to such a one.
 
+Of the functions of bn-1b5, `mapFold`, `table` and `cells` fit by themselves, the last one through `enumerate(grid)`: an array that is not made may be handed on inside of the
+library. Not `update` (one item), `splitWhen`, `allPairs`, `partitionPoint`, `stencil` and `gridStencil` (they read an item more than once), `zipWith` (it has a `requires`).
+
 Sources are a short list: the names in the rule. `filter` and `filterMap` leave an item out by going on with `i + 1`, so they need a function that uses `i` for nothing else.
 A `?` in a later argument, or a function that has come as an argument (it might print), keeps the array if its items can stop.
 

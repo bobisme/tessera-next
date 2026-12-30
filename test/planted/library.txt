@@ -109,3 +109,90 @@ lib/prelude.tes
 lib/prelude.tes
 --   ← if b > a then b else a
 ++   ← if b ≥ a then b else a
+
+== update leaves the item where it is, so a row is copied
+src/lower.ml
+--  | "Array.isPlain", [ xs ], [ item ] -> ignore_then s xs (C.Int (if kind_of s item = C.Raw then 1L else 0L))
+++  | "Array.isPlain", [ xs ], [ _ ] -> ignore_then s xs (C.Int 1L)
+
+== a run ends one item too late
+lib/prelude.tes
+--  else if breaks(Array.at(xs, i - 1), Array.at(xs, i)) then Array.splitWhenFrom(xs, breaks, i, i + 1, push(out, slice(xs, start, i)))
+++  else if breaks(Array.at(xs, i - 1), Array.at(xs, i)) then Array.splitWhenFrom(xs, breaks, i, i + 1, push(out, slice(xs, start, i + 1)))
+
+== an item makes a pair with itself
+lib/prelude.tes
+--  else if i + 2 < length(xs) then Array.allPairsFrom(xs, i + 1, i + 2, out)
+++  else if i + 2 < length(xs) then Array.allPairsFrom(xs, i + 1, i + 1, out)
+
+== halving never looks at the last item
+lib/prelude.tes
+--Array.halve(xs, holds, 0, length(xs))
+++Array.halve(xs, holds, 0, max(0, length(xs) - 1))
+
+== the state of mapFold stays the first one
+lib/prelude.tes
+--    Array.mapFoldFrom(xs, next, step, i + 1, push(out, y))
+++    Array.mapFoldFrom(xs, if i = 0 then next else state, step, i + 1, push(out, y))
+
+== an offset is added without a look whether it fits
+lib/prelude.tes
+--  if -i ≤ offset < size - i then i + offset
+++  if 0 ≤ i + offset < size then i + offset
+
+== Wrap adds a large offset as it is
+lib/prelude.tes
+--    Wrap → modulo(i + modulo(offset, size), size)
+++    Wrap → modulo(i + offset, size)
+
+== Nearest takes the other edge
+lib/prelude.tes
+--    Nearest → if offset < 0 then 0 else size - 1
+++    Nearest → if offset < 0 then size - 1 else 0
+
+== Constant is left out like Skip
+lib/prelude.tes
+--  Constant(x) → push(out, x)
+++  Constant(_) → out
+
+== a grid takes its height for its width
+lib/prelude.tes
+--    j ← Edge.place(edge, c, right, width)
+++    j ← Edge.place(edge, c, right, length(grid))
+
+== a run may be empty
+src/proven.ml
+--  | Op ("call Array.splitWhen", _) -> [ filled item ]
+++  | Op ("call Array.splitWhen", _) -> []
+
+== update forgets how long the array is
+src/proven.ml
+--"Array.scan"; "Array.update"; "Array.stencil";
+++"Array.scan"; "Array.stencil";
+
+== the message is about the library's function though neither takes the call
+src/calls.ml
+--                 | _ -> own (`Done value))
+++                 | _ -> raise_again mistake)
+
+== a mistake in an argument is hidden behind one's own function
+src/calls.ml
+--                 | Error other when other = mistake -> raise_again mistake
+++                 | Error other when other = mistake && false -> raise_again mistake
+
+== a function that is handed on: the library's, though it does not fit
+src/calls.ml
+--       | Some f when fits f -> Some f
+--       | _ -> own)
+++       | Some f -> Some f
+++       | _ -> own)
+
+== transpose and gridStencil give hints again
+src/proven.ml
+--   | Call ({ e = Global ("Array.all", _); _ }, _) -> true
+++   | Call ({ e = Global ("Array.all", _); _ }, _) -> false
+
+== a place that is surely none gives no hint
+src/proven.ml
+-- ((not is_proven) && is_wrong ())
+++ ((not is_proven) && is_wrong () && false)

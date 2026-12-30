@@ -72,3 +72,20 @@ src/lexer.ml
 src/calls.ml
 --      if annotation = None && is_open value.ty then
 ++      if annotation = None && is_open value.ty && false then
+
+== a limit without a unit is taken for bytes
+src/kept.ml
+--   | None -> None
+--   | Some (_, size) -> (
+++   | None -> int_of_string_opt text
+++   | Some (_, size) -> (
+
+== a limit that cannot be read is ignored
+src/kept.ml
+--      | None -> Error (Printf.sprintf "TESSERA_CACHE_LIMIT is %S; it has to be a whole number above 0 with KB, MB, GB or TB, such as 500MB or 10GB" text))
+++      | None -> Ok 4_000_000_000)
+
+== cleaning up deletes what somebody else has put there
+src/kept.ml
+-- when is_ours name && s.st_kind
+++ when name <> "cleaned" && s.st_kind

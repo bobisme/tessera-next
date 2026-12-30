@@ -745,16 +745,16 @@ and lower_here env e : C.exp =
       match List.assoc own env.known with
       | { what = Function f; _ } -> applied s f (List.map (lower env) arguments) Fun.id
       | _ -> assert false)
-  | Call ({ e = Global ("Array.sum", [ item ]); _ }, [ first ]) when Ranges.ends first = None && List.mem (concrete env.vars item) [ i64; f64 ] && items_can_go s "I64.sumItems" first [] ->
+  | Call ({ e = Global ("Array.sum", [ item ]); _ }, [ first ]) when Ranges.ends first = None && List.mem (concrete env.vars item) [ i64; f64 ] && items_can_go env "I64.sumItems" first [] ->
       let sum_items = if concrete env.vars item = i64 then "I64.sumItems" else "F64.sumItems" in
       let local name ty = { e = Local name; ty; pos = e.pos } and pattern name ty = ({ p = PName name; pty = ty }, ty) in
       let same = { e = Lambda ([ ({ p = PAny; pty = i64 }, i64); pattern "the item" item ], local "the item" item); ty = Fun ([ i64; item ], item); pos = e.pos } in
       joined env e.pos sum_items [ concrete env.vars item ] [ first; same ]
-  | Call ({ e = Global (id, types); _ }, first :: rest) when Ranges.ends first = None && items_can_go s id first rest ->
+  | Call ({ e = Global (id, types); _ }, first :: rest) when Ranges.ends first = None && items_can_go env id first rest ->
       joined env e.pos id (List.map (concrete env.vars) types) (first :: rest)
   (* As in `call`: into the array itself. *)
   | Call ({ e = Global (("Array.eachItem" as id), types); _ }, [ xs; ({ e = Lambda _; _ } as f) ])
-    when !joins && List.mem (List.map (concrete env.vars) types) [ [ i64; i64 ]; [ f64; f64 ] ] && not (Joined.chain xs <> None && items_can_go s id xs [ f ]) ->
+    when !joins && List.mem (List.map (concrete env.vars) types) [ [ i64; i64 ]; [ f64; f64 ] ] && not (Joined.chain xs <> None && items_can_go env id xs [ f ]) ->
       joined env e.pos "Array.renewItems" [ concrete env.vars (List.hd types) ] [ xs; f; { e = Int 0L; ty = i64; pos = e.pos } ]
   | Call ({ e = Global (id, types); _ }, (_ :: rest as all)) when !joins && Joined.has_function ~in_place:s.in_place ~goes:s.goes ~goes_through:s.goes_through id rest ->
       joined env e.pos id (List.map (concrete env.vars) types) all
@@ -1047,6 +1047,14 @@ and leaves_out = function
   | Mapped (below, _) | Mapped_by_index (below, _) | Enumerated below -> leaves_out below
   | Zipped (a, b) -> leaves_out a || leaves_out b
 
+(* As in Joined.chain. *)
+and is_still = function
+  | Range _ | Array_of _ -> true
+  | Mapped (below, f) | Mapped_by_index (below, f) -> is_still below && (match f with Written (_, f) -> Joined.is_still_function f | Value _ -> false)
+  | Filtered _ | Picked _ -> false
+  | Zipped (a, b) -> is_still a && is_still b
+  | Enumerated below -> is_still below
+
 (* A function of the library that gets a copy for this call: any that has a body and asks nothing of its arguments. *)
 and is_copied s id =
   match Hashtbl.find_opt s.program.functions id with Some { body = Some _; requires = []; validates = []; ensures = []; at; _ } -> at.file = "library" | _ -> false
@@ -1162,6 +1170,7 @@ and source_of env (e : expr) next =
     | _ -> source_of env xs next
   in
   match (e.e, Ranges.ends e) with
+  | Local own, _ when items_of env own <> None -> next (Option.get (items_of env own))
   | _ when Joined.chain e = None -> whole ()
   | _, Some (which, low, high) ->
       bind_all s [ lower env low; lower env high ] (fun ends ->
@@ -1211,12 +1220,15 @@ and joined env pos id types arguments =
         | Local own when items_of env own <> None -> all (`Known (List.assoc own env.known) :: done_) rest
         | Local own when List.mem_assoc own env.known && s.in_place id i -> all (`Known (List.assoc own env.known) :: done_) rest
         | (Lambda _ | Global _) when (match look a.ty with Fun _ -> true | _ -> false) && s.in_place id i -> func_value env a (fun f -> known (Function f))
-        | _ when i = 0 && Joined.chain a <> None && items_can_go s id a (List.tl arguments) -> source_of env a (fun source -> known (Items source))
+        | _ when i = 0 && Joined.chain a <> None && items_can_go env id a (List.tl arguments) -> source_of env a (fun source -> known (Items source))
         | _ -> bind s (lower env a) (fun value -> all (`Value value :: done_) rest))
   in
   all [] arguments
 
-and items_can_go s id first rest = !joins && Joined.is_joined ~goes:s.goes ~goes_through:s.goes_through s.program.functions id first rest
+and items_can_go env id first rest =
+  let s = env.s in
+  let known own = Option.map (fun source -> { Joined.made with is_still = is_still source; leaves_out = leaves_out source }) (items_of env own) in
+  !joins && Joined.is_joined ~known ~goes:s.goes ~goes_through:s.goes_through s.program.functions id first rest
 
 (* The function for these arguments. One that does not call itself stands in the place of its call. *)
 and copy env pos id types arguments =
@@ -1301,6 +1313,9 @@ and primitive s at id types arguments =
   | ("I64.quotient" | "I64.remainder"), [ a; b ], _ -> division s at id a b
   | ("Array.length" | "String.byteLength"), [ x ], _ -> C.Length x
   | "Array.at", [ xs; i ], [ item ] -> C.Item (xs, i, kind_of s item)
+  (* Any object without parts will do: this text belongs to the program and is never freed. A number may just stay. *)
+  | "Array.takeOut", [ xs; i ], _ -> runtime ("Array_exchange", [ xs; i; C.Str "" ])
+  | "Array.isPlain", [ xs ], [ item ] -> ignore_then s xs (C.Int (if kind_of s item = C.Raw then 1L else 0L))
   | "Array.repeat", [ n; item ], [ ty ] -> runtime ("Array_repeat", [ n; item; refs_flag s ty ])
   | "I64.bitAnd", [ a; b ], _ -> C.Op (C.IAnd, [ a; b ])
   | "I64.shiftRight", [ a; b ], _ -> C.Op (C.IShiftRight, [ a; b ])

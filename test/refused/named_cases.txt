@@ -1,0 +1,30 @@
+== a case with its type in front
+type Side ← Skip | Other
+type Edge ← Far | Near
+a() → Side ← Side.Skip
+b() → Side ← Side.Far
+c() → Side ← Nothing.Skip
+d(s: Side) → I64 ← match s
+  Side.Skip → 1
+  Edge.Far → 2
+e() → Array I64 ← stencil([1], [1], Edge.Skip, (x, _) ↦ x)
+-- 4:14: Side has no case Far
+-- 5:14: there is no type Nothing
+-- 8:3: expected Side, got Edge
+-- 9:37: Edge has no case Skip
+
+== the same with a file in front
+use self.shapes
+a() → shapes.Shape ← shapes.Shape.Dot
+b() → shapes.Shape ← shapes.Shape.Square
+c() → shapes.Shape ← shapes.Closed.Flat
+d() → shapes.Shape ← shapes.Egg.Whole
+e() → shapes.Shape ← forms.Shape.Dot
+=== shapes.tes
+pub type Shape ← Dot | Ring
+type Closed ← Flat | Steep
+pub opaque type Egg ← Whole | Broken
+-- 3:22: shapes.Shape has no case Square
+-- 4:22: Closed has no pub in shapes.tes, so other files cannot use it
+-- 5:22: Egg is opaque: only shapes.tes knows what is in it
+-- 6:22: there is no module forms; if it is a file of your own, write 'use self.forms' at the top

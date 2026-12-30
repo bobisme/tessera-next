@@ -193,6 +193,16 @@ tablesOf(tables: Tables, n: I64, step: (Tables, I64) → Tables) → Tables ← 
 tableOf(table: Table, n: I64, step: (Table, I64) → Table) → Table ← if n = 0 then table else tableOf(step(table, n), n - 1, step)
 twos(both_: Two, n: I64) → Two ← if n = 0 then both_ else twos(two(both_, n), n - 1)
 
+# A row of a grid: `update` takes it out as long as the inner one changes it (bn-1b5).
+grids(grid: Array (Array I64), n: I64) → Array (Array I64) ←
+  if n = 0 then grid else grids(update(grid, 0, row ↦ update(row, n, x ↦ x + n)), n - 1)
+
+gridsHeld(grid: Array (Array I64), n: I64) → Array (Array I64) ←
+  if n = 0 then grid
+  else
+    new ← update(grid, 0, row ↦ update(row, n, x ↦ x + n))
+    gridsHeld(if new = grid then grid else new, n - 1)
+
 done(state: State) → I64 ← length(state.store.slots) + remainder(sum(state.store.slots), 1000) + state.names + length(state.problems)
 
 result(form: String, n: I64) → I64 ←
@@ -230,6 +240,8 @@ result(form: String, n: I64) → I64 ←
       ⟨ledger: Ledger(items), paid: Cents(paid), most: Cents(most)⟩ → sum(items) + paid - most
     "condition" → done(steps(start, n, condition))
     "guard" → done(steps(start, n, guard))
+    "cell" → sum(flatten(grids([empty, [1]], n)))
+    "cellHeldCopies" → sum(flatten(gridsHeld([empty, [1]], n)))
     "below" → done(runs(run, n, below).state)
     "backCopies" → done(steps(start, n, backCopies))
     _ → -1

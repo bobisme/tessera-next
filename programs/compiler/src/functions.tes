@@ -23,7 +23,10 @@ pub takesFirst(state: State, f: Signature, ty: Type) → Bool ← match f.params
 ## The function that a name means if its first argument has this type: one's own if it takes such an argument.
 pub choose(scope: Scope, state: State, name: String, first: Type) → Option Signature ← match ownFunction(scope.world, name)
   Some(f) if takesFirst(state, f, first) → Some(f)
-  own → orElse(ofLibrary(scope.world, state.store, name, first), own)
+  None → ofLibrary(scope.world, state.store, name, first)
+  own → match ofLibrary(scope.world, state.store, name, first)
+    Some(f) if takesFirst(state, f, first) → Some(f)
+    _ → own
 
 # ---------------------------------------------------------------- with a module or a type in front
 

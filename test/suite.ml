@@ -848,9 +848,10 @@ let own_helpers =
 
 let own_names () =
   let replace name text = String.concat name (Str.split_delim (Str.regexp_string "NAME") text) in
-  (* These two stand only below a type: refused/own_json.txt. And one of those that take an F64 and give one is enough: sin. *)
+  (* These two stand only below a type: refused/own_json.txt. And one of a kind is enough: sin, and stencil. *)
   let like_sin = [ "acos"; "asin"; "atan"; "cos"; "exp"; "ln"; "log10"; "log2"; "tan" ] in
-  let every = List.filter (fun name -> not (Scope.is_json name || List.mem name like_sin)) (library_names ()) in
+  let like_stencil = [ "allPairs"; "cells"; "gridStencil"; "mapFold"; "partitionPoint"; "splitWhen"; "table"; "update"; "zipWith" ] in
+  let every = List.filter (fun name -> not (Scope.is_json name || List.mem name like_sin || List.mem name like_stencil)) (library_names ()) in
   (* There for one type, for several, for any type, and for both. `./check all` takes every name and every file. *)
   let some = [ "abs"; "compare"; "contains"; "descending"; "from"; "getOr"; "length"; "map"; "min"; "sum" ] in
   check "names that the library has" ~got:(string_of_bool (List.length every > 80 && List.for_all (fun name -> List.mem name every) some)) ~wanted:"true";

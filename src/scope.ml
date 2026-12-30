@@ -193,6 +193,31 @@ let opaque_words key = Printf.sprintf "%s is opaque: only %s.tes knows what is i
 let no_record env ty = match look ty with Con (key, _) when is_foreign env.world key -> opaque_words key | _ -> show ty ^ " is no record"
 
 let rec find_case env pos name =
+  match String.rindex_opt name '.' with
+  (* Edge.Skip, or shapes.Edge.Skip *)
+  | Some i when is_upper_name (String.sub name 0 i) -> case_of_type env pos (String.sub name 0 i) (String.sub name (i + 1) (String.length name - i - 1))
+  | _ -> find_case_alone env pos name
+
+and case_of_type env pos typ name =
+  let world, own =
+    match of_file env.world typ with
+    | Some (other, own) -> need_pub other pos "type" own; (other, own)
+    | None -> need_use env.world ~library:env.in_library pos typ; (env.world, Option.value (imported env.world ~library:env.in_library "type" typ) ~default:typ)
+  in
+  let in_library = Hashtbl.mem env.world.library.types own && not (is_hidden env.world ~library:env.in_library "type" own) in
+  match Hashtbl.find_opt world.program.types own with
+  | None when not in_library -> error pos "there is no type %s" typ
+  | found -> (
+      let key = Option.value found ~default:own in
+      if is_foreign env.world key then error pos "%s" (opaque_words key);
+      let d : declared = Hashtbl.find env.world.table key in
+      match d.shape with
+      | Cases all when List.mem_assoc name all ->
+          let tag = Option.get (List.find_index (fun (case, _) -> case = name) all) in
+          { type_name = key; type_params = d.params; tag; parts = List.assoc name all }
+      | _ -> error pos "%s has no case %s" typ name)
+
+and find_case_alone env pos name =
   match of_file env.world name with
   | Some (other, name) ->
       (match Hashtbl.find_opt other.program.cases name with Some case when is_foreign env.world case.type_name -> error pos "%s" (opaque_words case.type_name) | _ -> ());

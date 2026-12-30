@@ -65,3 +65,8 @@ src/items.ml
 src/joined.ml
 --                   !good && !places <= 1
 ++                   !good && !places <= 9
+
+== an array that is not made is asked for whole inside of a function of the library
+src/lower.ml
+--   | Local own, _ when items_of env own <> None -> next (Option.get (items_of env own))
+++   | Local own, _ when items_of env own <> None && String.length own > 1000 -> next (Option.get (items_of env own))

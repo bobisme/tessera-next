@@ -238,7 +238,11 @@ let choose env name first =
   in
   match own_function env name with
   | Some f when fits f -> Some f
-  | own -> ( match of_library env name first with Some f -> Some f | None -> own)
+  | Some _ as own -> (
+      match of_library env name first with
+      | Some f when fits f -> Some f
+      | _ -> own)
+  | None -> of_library env name first
 
 (* How often a hint was tried in here, if the look failed with a mistake at this place: the calls around the mistake were looked at twice each. What
    stands beside them is not counted, since the way to the mistake is what doubles. If no expression has this place, as if everything in here had failed. So the count hangs only on what stands there. *)
@@ -282,12 +286,28 @@ let own_or_library env want (e : expr) name f first others =
     start (fun param -> expr env param first)
   in
   let go_on (opened, early, value) = apply_opened env want e.pos f opened early (`Done value :: others) in
+  let raise_again (pos, message) = error pos "%s" message in
+  (* One's own does not take the first argument. If the library's does not take the call either, the message is about one's own: that is the one that somebody
+     has in mind here. But what is wrong inside of another argument stays what it is, and so does a result of the library's that does not fit here.
+     In Tessera: neitherTakes in own_first.tes. *)
   let otherwise (value : T.expr) =
     match of_library env name value.ty with
-    | Some f -> apply env want e.pos f (`Done value :: others)
     | None -> own (`Done value)
+    | Some g -> (
+        let looked = !hints in
+        match attempt env (fun () -> apply env want e.pos g (`Done value :: others)) with
+        | Ok found -> found
+        | Error _ when List.compare_lengths g.ptypes (() :: List.map ignore others) <> 0 -> own (`Done value)
+        | Error ((at, _) as mistake) -> (
+            let is_here = function `Open (a : expr) -> a.pos = at | `Done _ -> false in
+            match List.find_opt is_here others with
+            | Some (`Open argument) -> (
+                hints := looked;
+                match attempt env ~keep:(fun _ -> false) (fun () -> expr env (fresh ()) argument) with
+                | Error other when other = mistake -> raise_again mistake
+                | _ -> own (`Done value))
+            | _ -> if at = value.pos then own (`Done value) else raise_again mistake))
   in
-  let raise_again (pos, message) = error pos "%s" message in
   let is_function name = not (is_upper_name name || List.mem_assoc name env.locals || constant env name <> None) in
   let before = !hints in
   match (first.e, param) with

@@ -233,7 +233,28 @@ pub imported(world: World, what: String, name: String) → Option String ← if 
 pub isForeign(world: World, key: String) → Bool ← isOpaque(world.table, key) ∧ splitFile(key).0 ≠ world.file.name
 pub opaqueWords(key: String) → String ← f"{plain(key)} is opaque: only {splitFile(key).0}.tes knows what is in it"
 
-pub findCase(world: World, at: Place, name: String) → Result Case Mistake ← match ofFile(world, name)
+pub findCase(world: World, at: Place, name: String) → Result Case Mistake ← match split(name, ".")
+  [..owner, case] if isUpperName(join(owner, ".")) → caseOfType(world, at, join(owner, "."), case)
+  _ → caseAlone(world, at, name)
+
+## Edge.Skip, or shapes.Edge.Skip.
+caseOfType(world: World, at: Place, typ: String, name: String) → Result Case Mistake ←
+  (names, own) ← match ofFile(world, typ)
+    Some((other, own)) →
+      needPub(world, other, at, "type", own)?
+      (other.names, own)
+    None →
+      needModule(world, at, typ)?
+      (world.file.names, getOr(imported(world, "type", typ), typ))
+  known ← own ∈ world.library.types ∧ ¬isHidden(world, "type", own)
+  key ← okOr(orElse(names.types[own], if known then Some(own) else None), ⟨at, message: f"there is no type {typ}"⟩)?
+  guard ¬isForeign(world, key) else Err(⟨at, message: opaqueWords(key)⟩)
+  declared ← must(entry(world.table, key))
+  cases ← if declared.shape is Cases(all) then all else []
+  tag ← okOr(findIndex(cases, ((case, _)) ↦ case = name), ⟨at, message: f"{typ} has no case {name}"⟩)?
+  Ok(⟨owner: key, vars: declared.params, tag, parts: cases[tag].1⟩)
+
+caseAlone(world: World, at: Place, name: String) → Result Case Mistake ← match ofFile(world, name)
   Some((other, own)) →
     found ← other.names.cases[own]
     guard ¬(found is Some(case) ∧ isForeign(world, case.owner)) else Err(⟨at, message: opaqueWords(must(found).owner)⟩)

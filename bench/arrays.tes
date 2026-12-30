@@ -1,0 +1,72 @@
+# Array functions against loops by hand and Rust (bench/arrays.rs): build it, then arrays PART; each part prints a number that needs the whole result.
+# To be subtracted: the part "-0" with the same first letters, which only makes the data. Used by bn-3as.
+use std.cli
+use std.io
+
+range(low: I64, high: I64) → Array I64 ← [..low..<high]
+mixed(n: I64, m: I64) → Array I64 ← map(range(0, n), i ↦ remainder(i × 7919 + i // 7, m))
+gridOf(n: I64) → Array (Array I64) ← map(range(0, n), r ↦ map(range(0, n), c ↦ remainder(r × 31 + c × 17, 10)))
+
+around ← [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+countLoop(xs: Array I64, i: I64, counts: Array I64) → Array I64 ←
+  if i = length(xs) then counts else countLoop(xs, i + 1, must(set(counts, xs[i], counts[xs[i]] + 1)))
+
+smoothLoop(xs: Array I64, i: I64, out: Array I64) → Array I64 ←
+  if i = length(xs) then out
+  else smoothLoop(xs, i + 1, [..out, (if i > 0 then xs[i - 1] else 0) + (if i + 1 < length(xs) then xs[i + 1] else 0) - 2 × xs[i]])
+
+cellSum(grid: Array (Array I64), r: I64, c: I64) → I64 ←
+  if 0 ≤ r < length(grid) ∧ 0 ≤ c < length(grid[0]) then grid[r][c] else 0
+lifeLoop(grid: Array (Array I64)) → Array (Array I64) ← map(range(0, length(grid)), r ↦ map(range(0, length(grid[r])), c ↦
+  cellSum(grid, r - 1, c - 1) + cellSum(grid, r - 1, c) + cellSum(grid, r - 1, c + 1) + cellSum(grid, r, c - 1) + cellSum(grid, r, c + 1) + cellSum(grid, r + 1, c - 1)
+    + cellSum(grid, r + 1, c) + cellSum(grid, r + 1, c + 1) - 8 × grid[r][c]))
+
+runningLoop(xs: Array I64, i: I64, state: I64, out: Array I64) → Array I64 ←
+  if i = length(xs) then out
+  else
+    next ← remainder(state × 3 + xs[i], 1000)
+    runningLoop(xs, i + 1, next, [..out, next - xs[i]])
+
+near(xs: Array I64, i: I64, j: I64, best: I64) → I64 ←
+  if i = length(xs) then best else if j = length(xs) then near(xs, i + 1, i + 2, best) else near(xs, i, j + 1, max(best, abs(xs[i] - xs[j])))
+
+work(part: String) → I64 ← match part
+  "hist-0" → length(mixed(5000000, 1000))
+  "hist-update" → sum(take(fold(mixed(5000000, 1000), Array.repeat(1000, 0), (counts, place) ↦ update(counts, place, n ↦ n + 1)), 10))
+  "hist-set" → sum(take(fold(mixed(5000000, 1000), Array.repeat(1000, 0), (counts, place) ↦ must(set(counts, place, counts[place] + 1))), 10))
+  "hist-loop" → sum(take(countLoop(mixed(5000000, 1000), 0, Array.repeat(1000, 0)), 10))
+  "cell-0" → length(mixed(200000, 1000))
+  "cell-update" →
+    grid ← fold(mixed(200000, 1000), Array.repeat(1000, Array.repeat(1000, 0)), (all, i) ↦ update(all, i, row ↦ update(row, 999 - i, n ↦ n + 1)))
+    sum(map(grid, sum))
+  "cell-flat" → sum(fold(mixed(200000, 1000), Array.repeat(1000000, 0), (all, i) ↦ update(all, i × 1000 + 999 - i, n ↦ n + 1)))
+  "scan-0" → length(mixed(5000000, 1000))
+  "scan-mapFold" → sum(mapFold(mixed(5000000, 1000), 1, (state, x) ↦ (remainder(state × 3 + x, 1000), remainder(state × 3 + x, 1000) - x)).1)
+  "scan-loop" → sum(runningLoop(mixed(5000000, 1000), 0, 1, []))
+  "line-0" → length(mixed(2000000, 1000))
+  "line-near" → sum(stencil(mixed(2000000, 1000), [-1, 1], Constant(0), (x, near) ↦ near[0] + near[1] - 2 × x))
+  "line-windows" → sum(map(windows([0, ..mixed(2000000, 1000), 0], 3), w ↦ w[0] + w[2] - 2 × w[1]))
+  "line-loop" → sum(smoothLoop(mixed(2000000, 1000), 0, []))
+  "grid-0" → length(gridOf(1000))
+  "grid-near" → sum(map(gridStencil(gridOf(1000), around, Constant(0), (x, near) ↦ sum(near) - 8 × x), sum))
+  "grid-loop" → sum(map(lifeLoop(gridOf(1000)), sum))
+  "pairs-0" → length(mixed(2000, 100000))
+  "pairs-allPairs" → fold(allPairs(mixed(2000, 100000)), 0, (best, (a, b)) ↦ max(best, abs(a - b)))
+  "pairs-loop" → near(mixed(2000, 100000), 0, 1, 0)
+  "runs-0" → length(mixed(2000000, 1000))
+  "runs-splitWhen" → length(splitWhen(mixed(2000000, 1000), (a, b) ↦ b < a))
+  "find-0" → length(sort(mixed(200000, 1000000)))
+  "find-partitionPoint" →
+    sorted ← sort(mixed(200000, 1000000))
+    sum(map(range(0, 1000000), x ↦ partitionPoint(sorted, y ↦ y < x)))
+  "keys-0" → length(mixed(2000000, 1000))
+  "keys-groupBy" → sum(take(values(mapValues(groupBy(mixed(2000000, 1000), x ↦ x), sum)), 10))
+  "keys-fold" →
+    start: Dict I64 I64 ← Dict.from([])
+    sum(take(values(fold(mixed(2000000, 1000), start, (all, x) ↦ insert(all, x, getOr(all[x], 0) + x))), 10))
+  _ → -1
+
+main() → Result Unit IOError
+  uses args, stdout
+  ← io.print(f"{work(getOr(first(cli.args()), ""))}")

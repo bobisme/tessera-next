@@ -74,13 +74,43 @@ let outline header : definition list = Marshal.from_string header.outline 0
 let folder () = Build.cache_folder "checked"
 let day = 86400.0
 let most_days = 7.0
-let most_bytes = 1 lsl 30
+
+(* "500MB" or "10 GB": a whole number above 0 and its unit. *)
+let bytes_of text =
+  let text = String.uppercase_ascii (String.trim text) in
+  let units = [ ("KB", 1_000); ("MB", 1_000_000); ("GB", 1_000_000_000); ("TB", 1_000_000_000_000) ] in
+  match List.find_opt (fun (unit, _) -> String.ends_with ~suffix:unit text) units with
+  | None -> None
+  | Some (_, size) -> (
+      let number = String.trim (String.sub text 0 (String.length text - 2)) in
+      if number = "" || not (String.for_all (fun c -> '0' <= c && c <= '9') number) then None
+      else match int_of_string_opt number with Some n when 0 < n && n <= max_int / size -> Some (n * size) | _ -> None)
+
+(* A million lines need about 600 MB, and cleaning up leaves only half of the limit. The folder serves all projects, so no project sets this. *)
+let limit () =
+  match Sys.getenv_opt "TESSERA_CACHE_LIMIT" with
+  | None -> Ok 4_000_000_000
+  | Some text -> (
+      match bytes_of text with
+      | Some n -> Ok n
+      | None -> Error (Printf.sprintf "TESSERA_CACHE_LIMIT is %S; it has to be a whole number above 0 with KB, MB, GB or TB, such as 500MB or 10GB" text))
 
 (* Bytes that this process has written since it last cleaned up. *)
 let written = ref 0
 
+(* Has `save` made this name? 32 digits, what is in it, and a number behind that as long as it is not finished. Nothing else is deleted here. *)
+let is_ours name =
+  let is_hex c = ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') in
+  match String.split_on_char '.' name with
+  | key :: ("header" | "facts" | "rest") :: behind ->
+      String.length key = 32 && String.for_all is_hex key
+      && (match behind with [] -> true | [ pid ] -> pid <> "" && String.for_all (fun c -> '0' <= c && c <= '9') pid | _ -> false)
+  | _ -> false
+
 (* Deletes what nobody has asked for lately, and the oldest half if all together is too much: once an hour, or after a lot was written. *)
-let clean ?(most_bytes = most_bytes) folder =
+let clean ?most_bytes folder =
+  (* main.ml has said it if the limit cannot be read. *)
+  let most_bytes = match (most_bytes, limit ()) with Some n, _ | None, Ok n -> n | None, Error _ -> max_int in
   let now = Unix.gettimeofday () and mark = Filename.concat folder "cleaned" in
   let is_due = !written > 10_000_000 || match Unix.stat mark with s -> Float.abs (now -. s.st_mtime) > 3600.0 | exception Unix.Unix_error _ -> true in
   if is_due then (
@@ -88,7 +118,7 @@ let clean ?(most_bytes = most_bytes) folder =
     Build.write_file mark "";
     let one name =
       let path = Filename.concat folder name in
-      match Unix.stat path with s when name <> "cleaned" -> Some (now -. s.st_mtime, s.st_size, path) | _ | (exception Unix.Unix_error _) -> None
+      match Unix.lstat path with s when is_ours name && s.st_kind = Unix.S_REG -> Some (now -. s.st_mtime, s.st_size, path) | _ | (exception Unix.Unix_error _) -> None
     in
     let all = List.sort compare (List.filter_map one (Array.to_list (Sys.readdir folder))) in
     let total = List.fold_left (fun sum (_, size, _) -> sum + size) 0 all in

@@ -1,0 +1,92 @@
+# update, mapFold, splitWhen, allPairs, partitionPoint, unfold, stencil, gridStencil, cells, zipWith and table (bn-1b5).
+# Expected results are worked out by hand.
+
+# Has the name of a type of the library, whose functions go on with their own.
+type Edge ← ⟨from: I64, to: I64⟩
+road: Edge ← ⟨from: 1, to: 2⟩
+
+none() → Array I64 ← []
+
+test "update"
+  assert update([1, 2, 3], 1, x ↦ x × 10) = [1, 20, 3] ∧ update([0.5], 0, x ↦ x + 1.0) = [1.5]
+  assert update(["a", "b"], 1, x ↦ f"{x}{x}") = ["a", "bb"]
+  assert fold([1, 3, 1, 1], Array.repeat(4, 0), (counts, i) ↦ update(counts, i, n ↦ n + 1)) = [0, 3, 0, 1]
+  assert update([road.from, 7], 0, n ↦ n + road.to) = [3, 7]
+
+test "update in update, and the old grid stays"
+  grid ← [[0, 0], [0, 0]]
+  new ← update(grid, 1, row ↦ update(row, 0, n ↦ n + 1))
+  assert (new, grid) = ([[0, 0], [1, 0]], [[0, 0], [0, 0]])
+  # The function sees the whole array, also the item that it changes.
+  assert update(grid, 0, row ↦ [..row, length(flatten(grid))]) = [[0, 0, 4], [0, 0]]
+  # The same row twice.
+  row ← [1, 2]
+  assert update([row, row], 0, r ↦ update(r, 1, n ↦ n + 5)) = [[1, 7], [1, 2]] ∧ row = [1, 2]
+
+test "mapFold"
+  assert mapFold([4, 5, 6], 10, (left, wanted) ↦ (left - min(left, wanted), min(left, wanted))) = (0, [4, 5, 1])
+  assert mapFold(none(), 7, (n, x) ↦ (n + x, x)) = (7, [])
+
+test "splitWhen"
+  assert splitWhen([1, 5, 30, 31, 90], (a, b) ↦ b - a > 10) = [[1, 5], [30, 31], [90]]
+  assert splitWhen(none(), (a, b) ↦ a < b) = [] ∧ splitWhen([1], (_, _) ↦ true) = [[1]] ∧ splitWhen([1, 1], (_, _) ↦ true) = [[1], [1]]
+  # No run is empty, so nothing has to be checked here.
+  assert map(splitWhen([3, 4, 1], (a, b) ↦ b < a), run ↦ run[0]) = [3, 1]
+
+test "allPairs"
+  assert allPairs([1, 2, 3]) = [(1, 2), (1, 3), (2, 3)]
+  assert allPairs(none()) = [] ∧ allPairs([1]) = [] ∧ allPairs([1, 1]) = [(1, 1)]
+
+test "partitionPoint"
+  sorted ← [1, 3, 5, 5, 8]
+  assert map([0, 1, 5, 6, 9], n ↦ partitionPoint(sorted, x ↦ x < n)) = [0, 0, 2, 4, 5]
+  assert partitionPoint(sorted, x ↦ x ≤ 5) = 4 ∧ partitionPoint(none(), x ↦ x < 9) = 0
+  assert partitionPoint(0..<1000, x ↦ x × x < 5000) = 71
+
+test "unfold"
+  assert Array.unfold(407, n ↦ if n = 0 then None else Some((remainder(n, 10), n // 10))) = [7, 0, 4]
+  assert Array.unfold(0, n ↦ if n = 0 then None else Some((n, n))) = []
+
+test "stencil"
+  xs ← [1, 2, 4]
+  assert stencil(xs, [-1, 1], Skip, (_, near) ↦ near) = [[2], [1, 4], [2]]
+  assert stencil(xs, [-1, 1], Constant(0), (_, near) ↦ near) = [[0, 2], [1, 4], [2, 0]]
+  assert stencil(xs, [-1, 1], Nearest, (_, near) ↦ near) = [[1, 2], [1, 4], [2, 4]]
+  assert stencil(xs, [-1, 1], Wrap, (_, near) ↦ near) = [[4, 2], [1, 4], [2, 1]]
+  assert stencil(xs, [-7, 0, 7], Wrap, (x, near) ↦ [x, ..near]) = [[1, 4, 1, 2], [2, 1, 2, 4], [4, 2, 4, 1]]
+  assert stencil(none(), [1], Nearest, (x, _) ↦ x) = [] ∧ stencil(xs, [], Wrap, (x, near) ↦ x + length(near)) = xs
+
+test "offsets that nobody can add to a place"
+  far ← [9223372036854775807, -9223372036854775808]
+  assert stencil([1, 2, 4], far, Nearest, (_, near) ↦ near) = [[4, 1], [4, 1], [4, 1]]
+  assert stencil([1, 2, 4], far, Constant(9), (_, near) ↦ near) = [[9, 9], [9, 9], [9, 9]]
+  assert stencil([1, 2, 4], far, Skip, (_, near) ↦ near) = [[], [], []]
+  # Both numbers leave 1 if they are divided by 3.
+  assert stencil([1, 2, 4], far, Wrap, (_, near) ↦ near) = [[2, 2], [4, 4], [1, 1]]
+
+test "gridStencil"
+  cross ← [(-1, 0), (0, -1), (0, 1), (1, 0)]
+  assert gridStencil([[1, 2], [3, 4]], cross, Skip, (_, near) ↦ near) = [[[2, 3], [1, 4]], [[1, 4], [2, 3]]]
+  assert gridStencil([[1, 2], [3, 4]], [(-1, 0), (0, 1)], Constant(9), (_, near) ↦ near) = [[[9, 2], [9, 9]], [[1, 4], [2, 9]]]
+  wide ← [[1, 2, 3], [4, 5, 6]]
+  assert gridStencil(wide, [(-1, -1)], Wrap, (_, near) ↦ near) = [[[6], [4], [5]], [[3], [1], [2]]]
+  assert gridStencil(wide, [(-1, -1)], Nearest, (x, near) ↦ x × 10 + near[0]) = [[11, 21, 32], [41, 51, 62]]
+  empty: Array (Array I64) ← []
+  assert gridStencil(empty, cross, Wrap, (x, _) ↦ x) = [] ∧ gridStencil([none(), []], cross, Nearest, (x, _) ↦ x) = [[], []]
+
+test "cells"
+  assert cells([[5, 6], [], [7]]) = [((0, 0), 5), ((0, 1), 6), ((2, 0), 7)]
+  assert maxBy(cells([[1, 7], [9, 2]]), ((_, x)) ↦ x) = Some(((1, 0), 9))
+
+test "zipWith and table"
+  assert zipWith([3, 1], [2, 5], max) = [3, 5] ∧ zipWith(["a"], [2], (x, n) ↦ f"{x}{n}") = ["a2"] ∧ zipWith(none(), none(), max) = []
+  assert table([1, 2, 3], [1, 10], (x, y) ↦ x × y) = [[1, 10], [2, 20], [3, 30]]
+  assert table(none(), [1], max) = [] ∧ table([1, 2], [], max) = [[], []]
+
+property "what others say in more words"
+  for xs: Array I64, limit: I64
+    runs ← splitWhen(xs, (a, b) ↦ b < a)
+    assert flatten(runs) = xs ∧ ¬any(runs, isEmpty) ∧ all(runs, run ↦ sort(run) = run)
+    assert length(allPairs(xs)) = length(xs) × (length(xs) - 1) // 2
+    assert partitionPoint(sort(xs), x ↦ x < limit) = count(xs, x ↦ x < limit)
+    assert stencil(xs, [0, 1], Nearest, (_, near) ↦ near[0]) = xs

@@ -92,3 +92,7 @@ main() → Result Unit IOError
   xs ← [1, 0]
   io.print(f"{fold(map(xs, x ↦ 6 // x), 0, note)}")
 -- stopped: line 11: division by zero
+
+== cells of rows that stop
+main(input: String) → String ← f"{length(cells(map([1, length(input)], x ↦ [6 // x])))}"
+-- stopped: line 1: division by zero

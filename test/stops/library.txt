@@ -130,3 +130,11 @@ main(input: String) → String ← f"{transpose(grid(length(input)))}"
 == the sum of a range up to the largest number
 main(input: String) → String ← f"{sum(5 + length(input)..=9223372036854775807)}"
 -- stopped: line 1: the sum does not fit into 64 bits
+
+== update and swap name the caller, as xs[i] does
+main(input: String) → String ← f"{swap(update([1, 2], length(input), n ↦ n + 1), 0, 2 + length(input))}"
+-- stopped: line 1: swap requires 0 ≤ j < length(xs), but j = 2, length(xs) = 2
+
+== gridStencil names the caller if the rows are not equally long
+main(input: String) → String ← f"{gridStencil([[1, 2], [length(input)]], [(0, 1)], Nearest, (x, _) ↦ x)}"
+-- stopped: line 1: gridStencil requires all(grid, row ↦ length(row) = length(grid[0])), but grid = [[1, 2], [0]]

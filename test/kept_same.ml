@@ -310,21 +310,35 @@ let cleaned () =
   Sys.mkdir folder 0o755;
   let now = Unix.gettimeofday () in
   let file name days = let path = Filename.concat folder name in Build.write_file path (String.make 100 'x'); Unix.utimes path (now -. (days *. 86400.0)) (now -. (days *. 86400.0)) in
+  (* Names as Kept.save makes them, d of a file that is not finished; and some that somebody else has put there. *)
+  let named digit kind = String.make 32 digit ^ kind in
+  let a = named 'a' ".header" and b = named 'b' ".facts" and c = named 'c' ".rest" and d = named 'd' ".rest.4711" in
+  let foreign = [ "notes.txt"; "a.header"; named 'a' ""; named 'a' ".txt"; named 'g' ".rest"; named 'a' ".rest.old"; named 'a' ".rest.1.2" ] in
   let wanted what names =
+    let names = List.sort compare (names @ foreign) in
     let there = List.filter (( <> ) "cleaned") (List.sort compare (Array.to_list (Sys.readdir folder))) in
     if there <> names then (
       incr wrong;
       Printf.printf "FAILED cleaning, %s: there is %s\n" what (String.concat " " there))
   in
-  List.iter (fun (name, days) -> file name days) [ ("a", 8.0); ("b", 6.0); ("c", 3.0); ("d", 0.0) ];
+  List.iter (fun (name, days) -> file name days) ([ (a, 8.0); (b, 6.0); (c, 3.0); (d, 0.0) ] @ List.map (fun name -> (name, 30.0)) foreign);
   Kept.written := 0;
+  List.iter
+    (fun (text, wanted) ->
+      if Kept.bytes_of text <> wanted then failwith ("Kept.bytes_of " ^ text))
+    [ ("500MB", Some 500_000_000); (" 10 gb ", Some 10_000_000_000); ("1KB", Some 1_000); ("2TB", Some 2_000_000_000_000); ("9223372TB", None); ("0GB", None); ("-1GB", None);
+      ("1.5GB", None); ("1_0GB", None); ("0x1GB", None); ("GB", None); ("500", None); ("", None); ("5GBB", None) ];
+  (* The environment decides, and nothing else is asked. *)
+  let limit value = Unix.putenv "TESSERA_CACHE_LIMIT" value; Kept.limit () in
+  if limit "3MB" <> Ok 3_000_000 || Result.is_ok (limit "much") || Result.is_ok (limit "") then failwith "Kept.limit";
+  Unix.putenv "TESSERA_CACHE_LIMIT" "4GB";
   Kept.clean folder;
-  wanted "a week" [ "b"; "c"; "d" ];
+  wanted "a week" [ b; c; d ];
   Kept.clean ~most_bytes:250 folder;
-  wanted "not twice in an hour" [ "b"; "c"; "d" ];
+  wanted "not twice in an hour" [ b; c; d ];
   Kept.written := 20_000_000;
   Kept.clean ~most_bytes:250 folder;
-  wanted "too much" [ "d" ];
+  wanted "too much" [ d ];
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder
 

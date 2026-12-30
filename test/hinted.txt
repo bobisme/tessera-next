@@ -381,6 +381,23 @@ a(n: I64) → I64 ← if size(n) = 0 then 0 else need(n)
 b(n: I64) → I64 ← size(n) + need(n)
 -- 10:29: need requires n ≥ 1
 
+== the functions for grids keep a length, and no run is empty
+a(xs: Array I64) → Array I64 ← map(splitWhen(xs, (a, b) ↦ b < a), run ↦ run[0] + average(run))
+b(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else average(update(xs, 0, x ↦ x + 1)) + average(stencil(xs, [1], Wrap, (x, _) ↦ x))
+average(xs: Array I64) → I64
+  requires ¬isEmpty(xs)
+  ← sum(xs) // length(xs)
+-- proven
+
+== a place that update or swap asks for gives no hint, as that of xs[i] gives none; behind it the place is known
+need(xs: Array I64, i: I64) → I64
+  requires 0 ≤ i < length(xs)
+  ← xs[i]
+a(xs: Array I64, i: I64, j: I64) → Array I64 ← swap(update(xs, i, x ↦ x + 1), i, j)
+b(xs: Array I64, i: I64, j: I64) → I64 ← length(swap(xs, i, j)) + need(xs, i) + need(xs, j)
+c(xs: Array I64, i: I64) → I64 ← need(xs, i)
+-- 6:34: need requires 0 ≤ i < length(xs)
+
 == forty lines about something else do not hide what the function requires itself
 need(n: I64) → I64
   requires 0 ≤ n
@@ -534,3 +551,19 @@ two(a: Tree, b: Tree) → I64 ← match (look(a), look(b))
   (Leaf, _) → size(b)
   _ → 0
 -- proven
+
+== a place that is surely none is a mistake, and a hint says so
+a(xs: Array I64) → Array I64 ← update(xs, length(xs), x ↦ x + 1)
+b(xs: Array I64, i: I64) → Array I64 ← if i < length(xs) then xs else update(xs, i, x ↦ x)
+c(xs: Array I64, i: I64) → Array I64 ← if i < 0 ∧ i > 3 then update(xs, i, x ↦ x) else xs
+-- 1:32: update requires 0 ≤ i < length(xs)
+-- 2:71: update requires 0 ≤ i < length(xs)
+
+== equal rows, as functions of the library ask for them, give no hint; those of a program do
+a(g: Array (Array I64)) → Array (Array I64) ← gridStencil(g, [(0, 1)], Nearest, (x, near) ↦ x + near[0])
+b(g: Array (Array I64)) → I64 ← length(transpose(g)) + size(g).0 + length(g @ g)
+c(g: Array (Array I64)) → I64
+  requires all(g, row ↦ length(row) = length(g[0]))
+  ← length(g)
+d(g: Array (Array I64)) → I64 ← c(g)
+-- 6:33: c requires all(g, row ↦ length(row) = length(g[0]))

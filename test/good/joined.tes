@@ -63,3 +63,14 @@ property "the same as with names"
     assert sum(b) = sum(filter(map(xs, x ↦ remainder(x, 10)), x ↦ x ≠ 3))
     c ← enumerate(ys)
     assert map(c, ((i, y)) ↦ f"{y}{i}") = map(enumerate(ys), ((i, y)) ↦ f"{y}{i}")
+
+type Shelf ← ⟨row: Array I64⟩
+
+test "functions of the library that hand their array on to enumerate or map"
+  xs ← [3, 4]
+  assert cells(map(xs, x ↦ [x, 12 // x])) = [((0, 0), 3), ((0, 1), 4), ((1, 0), 4), ((1, 1), 3)]
+  assert cells(map(xs, x ↦ x) → map(x ↦ [x])) = [((0, 0), 3), ((1, 0), 4)]
+  rows ← [⟨row: [1]⟩, ⟨row: [2, 3]⟩]
+  assert cells(rows[].row) = [((0, 0), 1), ((1, 0), 2), ((1, 1), 3)] ∧ cells(filter(rows, one ↦ length(one.row) > 1)[].row) = [((0, 0), 2), ((0, 1), 3)]
+  assert table(map(xs, x ↦ 12 // x), 1..=2, (x, y) ↦ x × y) = [[4, 8], [3, 6]] ∧ table(0..<2, xs, (x, y) ↦ x + y) = [[3, 4], [4, 5]]
+  assert mapFold(filter(map(xs, x ↦ x × 2), x ↦ x > 6), 1, (s, x) ↦ (s + x, s)) = (9, [1])

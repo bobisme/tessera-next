@@ -1,0 +1,4 @@
+== Edge.Skip is the Skip of the program
+src/scope.ml
+--   | Some i when is_upper_name (String.sub name 0 i) -> case_of_type env pos (String.sub name 0 i) (String.sub name (i + 1) (String.length name - i - 1))
+++   | Some i when is_upper_name (String.sub name 0 i) -> find_case_alone env pos (String.sub name (i + 1) (String.length name - i - 1))

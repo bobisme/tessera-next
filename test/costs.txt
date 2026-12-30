@@ -1,36 +1,37 @@
-  5370  good files, evaluator
-  2551  command
-  2287  good files, native
-  2007  compared
-  1980  good files
-  1888  compiler in Tessera, with words, evaluator
-  1408  compiler in Tessera, with words
-   862  promises
-   806  hints
-   669  stops
-   631  small ones
-   565  compiler in Tessera
-   505  checker in Tessera
-   469  other files with tests, evaluator
-   455  other files with tests, native
-   400  refused
-   393  stops, native
-   375  one's own names
-   358  other files with tests
-   326  compiler in Tessera, native
-   292  compiler in Tessera, evaluator
-   227  programs that the command starts
-   214  programs with words
-   212  more programs with words
-   180  programs with words, evaluator
-    96  before the tests
-    68  programs with input, native
-    65  library again
-    52  one's own names, evaluator
-    51  more programs with words, evaluator
+  5451  good files, evaluator
+  2731  command
+  2350  good files, native
+  2196  good files
+  2008  compared
+  1898  compiler in Tessera, with words, evaluator
+  1406  compiler in Tessera, with words
+   866  promises
+   772  hints
+   747  stops
+   655  small ones
+   576  compiler in Tessera
+   564  checker in Tessera
+   546  refused
+   466  other files with tests, evaluator
+   443  stops, native
+   426  other files with tests, native
+   368  other files with tests
+   324  compiler in Tessera, native
+   319  one's own names
+   293  compiler in Tessera, evaluator
+   233  programs that the command starts
+   212  programs with words
+   201  more programs with words
+   182  programs with words, evaluator
+   101  before the tests
+    75  library again
+    62  programs with input, native
+    53  one's own names, evaluator
+    53  more programs with words, evaluator
     50  programs with input
-    31  stops, evaluator
+    43  stops, evaluator
+    42  advice
     31  programs with input, evaluator
-    27  checking the library
-    11  small ones, native
-    10  collect
+    29  checking the library
+    12  collect
+    10  small ones, native

@@ -608,6 +608,7 @@ and primitive program at id types arguments =
       let new_ = Array.copy a in
       new_.(Int64.to_int i) <- item;
       A new_
+  | "Array.isPlain", _ -> I 1L
   | "Array.join", [ A pieces; S separator ] -> S (String.concat separator (List.map text (Array.to_list pieces)))
   | "Array.sum", [ A a ] when look (List.hd types) = i64 ->
       (* Two halves, since a total in between may need more than 64 bits. *)

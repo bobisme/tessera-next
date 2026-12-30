@@ -6,7 +6,9 @@ src/scope.ml
 == one's own function is handed on for every type
 src/calls.ml
 --   | Some f when fits f -> Some f
+--   | Some _ as own
 ++   | Some f when fits f || true -> Some f
+++   | Some _ as own
 
 == a hint is not tried when the argument alone is a mistake
 src/calls.ml
