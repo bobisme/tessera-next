@@ -7,3 +7,8 @@ src/effects.ml
 src/effects.ml
 --      List.iter go (T.children e)
 ++      match e.e with Match (a, arms) -> List.iter go (a :: List.map (fun (arm : T.arm) -> arm.body) arms) | _ -> List.iter go (T.children e)
+
+== an effect goes on from an operator, which can have none
+src/effects.ml
+-- Hashtbl.mem real id && has_none id = None && not
+++ Hashtbl.mem real id && not

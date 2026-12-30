@@ -24,9 +24,9 @@ main() → Result Unit (cli.Exit | IOError)
   for path in paths
     if all then io.print(f"---- {path}")? else ()
     loaded ← files.load(path, read(path)?)
-    checked ← if isEmpty(loaded.mistakes) then check.program(world, loaded.found) else []
-    said ← if ¬all then flatMap(checked, ((source, one)) ↦ mistakesOf(source, one))
-      else if isEmpty(loaded.mistakes) then map(checked, ((source, one)) ↦ shownFile(source, one))
+    (checked, together) ← check.program(world, if isEmpty(loaded.mistakes) then loaded.found else [])
+    said ← if ¬all then flatMap(enumerate(checked), ((i, (source, one))) ↦ mistakesOf(source, one, together, i))
+      else if isEmpty(loaded.mistakes) then map(enumerate(checked), ((i, (source, one))) ↦ shownFile(source, one, together, i))
       else [f"-- {must(last(split(path, "/")))}", ..map(loaded.mistakes, shownMistake)]
     if all ∨ ¬isEmpty(said) then io.print(join(said, "\n"))? else ()
   Ok(())

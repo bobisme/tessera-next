@@ -1,0 +1,194 @@
+== through several files, each named as its place writes it, all at once
+use std.io
+use self.deep
+use self.wide (total)
+top(p: String) → Result I64 IOError ← deep.read(p)
+again(p: String) → Result I64 IOError ← total(p)
+main() → Result Unit IOError
+  uses args
+  ←
+  _ ← top("a")?
+  _ ← again("b")?
+  io.print("c")
+=== deep.tes
+use std.fs
+pub read(p: String) → Result I64 IOError ← map(fs.readText(p), length)
+=== wide.tes
+use self.deep
+pub total(p: String) → Result I64 IOError
+  uses stdout
+  ← deep.read(p)
+-- deep.tes:2:48: fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
+-- 4:39: deep.read uses fs.read, so top does too; its signature needs 'uses fs.read'
+-- 5:41: wide.total uses fs.read, so again does too; its signature needs 'uses fs.read'
+-- 7:8: main does not use args; take it out of the signature
+-- 9:7: top uses fs.read, so main does too; its signature needs 'uses stdout, fs.read'
+-- wide.tes:3:8: total does not use stdout; take it out of the signature
+-- wide.tes:4:5: deep.read uses fs.read, so total does too; its signature needs 'uses fs.read'
+
+== another function rather than the one itself, and all effects that it needs
+use std.cli
+use std.fs
+use std.io
+f(n: I64) → Result Unit IOError ←
+  if n > 0 then f(n - 1)? else ()
+  _ ← length(cli.args())
+  _ ← fs.readText("a")?
+  io.print("b")
+g(n: I64) → Result Unit IOError
+  uses fs.read
+  ← if n > 0 then g(n - 1) else f(n)
+-- 6:14: cli.args uses args, so f does too; its signature needs 'uses args, stdout, fs.read'
+-- 11:33: f uses args, stdout, so g does too; its signature needs 'uses args, stdout, fs.read'
+
+== around a circle of three, of which one has it
+use std.io
+a(n: I64) → Result Unit IOError ← if n = 0 then Ok(()) else b(n - 1)
+b(n: I64) → Result Unit IOError
+  uses stdout
+  ← if n = 1 then io.print("b") else c(n - 1)
+c(n: I64) → Result Unit IOError
+  uses args, stdout
+  ← a(n - 1)
+d(n: I64) → I64
+  uses args
+  ← if n = 0 then 0 else d(n - 1)
+-- 2:61: b uses stdout, so a does too; its signature needs 'uses stdout'
+-- 7:8: c does not use args; take it out of the signature
+-- 10:8: d does not use args; take it out of the signature
+
+== below a type: a name, an operator, a look in a text
+use std.io
+type Money ← ⟨cents: I64⟩
+  show(m: Money) → Result Unit IOError ← io.print(f"{m.cents}")
+  (a: Money) + (b: Money) → Money ←
+    _ ← Money.show(a)
+    ⟨cents: a.cents + b.cents⟩
+  f"{m}" ← match Money.show(m)
+    Ok(_) → "a"
+    Err(_) → "b"
+both(m: Money) → Money ← m + m
+seen(m: Money) → String ← f"{m}"
+-- 3:42: io.print uses stdout, so show does too; its signature needs 'uses stdout'
+-- 5:9: show uses stdout, but what stands below a type without a name, such as its look in a text, has no effects
+-- 7:18: show uses stdout, but what stands below a type without a name, such as its look in a text, has no effects
+
+== conditions in a signature, and the body beside them
+use std.io
+say(n: I64) → Bool
+  uses stdout
+  ← io.print(f"{n}") = Ok(())
+quiet(n: I64) → Bool ← io.print(f"{n}") = Ok(())
+f(n: I64) → Result (at: I64) String
+  requires say(n) ∧ say(n + 1)
+  validates n > 0 else if say(n) then "a" else "b"
+  validates quiet(n) else "c"
+  ensures say(at)
+  ensures
+    Ok(k) → k > 0 ∧ say(k)
+    Err(_) → n ≤ 0
+  ← Ok(n)
+h(n: I64) → I64
+  uses stdout
+  requires io.print("a") = Ok(())
+  ← n
+-- 5:24: io.print uses stdout, so quiet does too; its signature needs 'uses stdout'
+-- 7:12: say uses stdout, and a condition in a signature has no effects
+-- 8:27: say uses stdout, and a condition in a signature has no effects
+-- 9:13: quiet uses stdout, and a condition in a signature has no effects
+-- 10:11: say uses stdout, and a condition in a signature has no effects
+-- 12:21: say uses stdout, and a condition in a signature has no effects
+-- 16:8: h does not use stdout; take it out of the signature
+-- 17:12: io.print uses stdout, and a condition in a signature has no effects
+
+== a constant of another file, a default, rows and bindings of a test
+use std.io
+use self.other
+type Rule ← ⟨n: I64, say: String → Result Unit IOError ← io.print, more: Array (String → Result Unit IOError) ← [other.twice]⟩
+f() → Array (String → Result Unit IOError) ← other.all
+rule() → Rule ← ⟨n: 1, ..⟩
+count(s: String) → I64
+  uses stdout
+  ← other.count(s)
+test count
+  "one": "a" ⇒ 1
+  "two": "a" ⇒ other.count("b") + other.count("c")
+test "bindings"
+  n ← other.count("a")
+  print: String → Result Unit IOError ← s ↦ io.print(s)
+  assert n = 1 ∧ print("a") = Ok(())
+=== other.tes
+use std.io
+pub all ← [io.print, twice]
+pub twice(s: String) → Result Unit IOError
+  uses stdout
+  ←
+  io.print(s)?
+  io.print(s)
+pub count(s: String) → I64
+  uses stdout
+  ← if twice(s) = Ok(()) then 1 else 0
+-- 3:58: io.print uses stdout, and a default is a fixed value; give this field its value where the record is made
+-- 3:114: other.twice uses stdout, and a default is a fixed value; give this field its value where the record is made
+-- 10:3: count uses stdout, and in a test this is not built yet
+-- 11:3: count uses stdout, and in a test this is not built yet
+-- 11:16: other.count uses stdout, and in a test this is not built yet
+-- 13:7: other.count uses stdout, and in a test this is not built yet
+-- 14:45: io.print uses stdout, and in a test this is not built yet
+-- other.tes:2:12: io.print uses stdout, and a constant is only a value; write a function
+
+== nothing is said of effects while there is another mistake, in any file
+use std.io
+use self.other
+f() → Result Unit IOError ← io.print("a")
+=== other.tes
+pub g(n: I64) → I64 ← m
+-- other.tes:1:23: there is no value m
+
+== inside of a local function, a for, a text, an index, an arm, an is, a list
+use std.cli
+use std.io
+a(xs: Array I64) → Result Unit IOError ←
+  say(n: I64) → Result Unit IOError ← io.print(f"{n}")
+  for x in xs
+    say(x)?
+  Ok(())
+b(n: I64) → String ← f"a {length(cli.args())} {n}"
+c(xs: Array String) → String ← xs[length(cli.args())]
+d(n: I64) → I64 ← match n
+  1 → length(cli.args())
+  _ → 0
+e(n: I64) → Bool ← io.print("a") is Ok(_) ∧ n > 0
+g(n: I64) → Option (Array String) ← if n > 0 then Some(["a", ..cli.args()]) else None
+-- 4:39: io.print uses stdout, so a does too; its signature needs 'uses stdout'
+-- 8:34: cli.args uses args, so b does too; its signature needs 'uses args'
+-- 9:42: cli.args uses args, so c does too; its signature needs 'uses args'
+-- 11:14: cli.args uses args, so d does too; its signature needs 'uses args'
+-- 13:20: io.print uses stdout, so e does too; its signature needs 'uses stdout'
+-- 14:64: cli.args uses args, so g does too; its signature needs 'uses args'
+
+== what is called where JSON is made has none either, and nobody else hears of it
+use std.io
+type Money ← ⟨cents: I64⟩
+  toJson(m: Money) → String ← match io.print("a")
+    Ok(_) → "1"
+    Err(_) → "2"
+written(m: Money) → String ← toJson([m])
+-- 3:37: io.print uses stdout, but toJson is called wherever JSON is made or read, so it has no effects
+
+== a constant and a test go by what a function does, not by what its signature says
+use std.io
+two(n: I64) → I64
+  uses stdout
+  ← n + 1
+one ← two(1)
+test "too much"
+  assert two(1) = 2
+say(n: I64) → Bool ← io.print(f"{n}") is Ok(_)
+other ← say(1)
+test "too little"
+  assert say(1)
+-- 3:8: two does not use stdout; take it out of the signature
+-- 8:22: io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- 9:9: say uses stdout, and a constant is only a value; write a function
+-- 11:10: say uses stdout, and in a test this is not built yet

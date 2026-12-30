@@ -339,6 +339,7 @@ pub say(text: String) → Result Unit IOError ← io.print(text)
 test "in a test"
   assert say("x") = Ok(())
 -- b.tes:2:47: io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- b.tes:4:10: say uses stdout, and in a test this is not built yet
 -- 3:39: a.total uses stdout, so total does too; its signature needs 'uses stdout'
 -- 4:35: b.say uses stdout, so f does too; its signature needs 'uses stdout'
 

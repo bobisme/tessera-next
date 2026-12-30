@@ -1,6 +1,6 @@
 (* A checked program as text, in the form of programs/compiler/task.md. src/shown.tes prints the same with the checker in Tessera.
 
-   Only what the types say, and names that nobody uses: effects and promises that are certain to be broken are not asked, since that is not built there yet. *)
+   Only what the types say, names that nobody uses, and effects: promises that are certain to be broken are not asked, since that is not built there yet. *)
 
 open Tessera
 open Types
@@ -121,6 +121,26 @@ let of_names table (names : Scope.names) =
 
 (* ---- one definition after the other ---- *)
 
+(* Of the program that is being looked at: the tests that were met, and whether there was a mistake. *)
+let tests_met = ref [] and has_mistake = ref false
+
+(* As in Check. Gives the tests, and the names that nobody uses; or the mistake. *)
+let define (world : Scope.world) functions definition =
+  let failed found =
+    has_mistake := true;
+    world.open_constants := [];
+    ignore (Unused.take ());
+    Error found
+  in
+  match Definitions.define world world.program functions ~library:false definition with
+  | tests ->
+      let unused = Unused.take () in
+      if unused <> [] then has_mistake := true;
+      tests_met := List.rev_append tests !tests_met;
+      Ok (tests, unused)
+  | exception Mistake (at, message) -> failed (at, message)
+  | exception Scope.Too_many_hints at -> trying := false; undo := []; failed (at, Scope.too_many_hints)
+
 let title = function
   | Function { name; _ } -> "function " ^ name
   | Constant { name; _ } -> "constant " ^ name
@@ -138,9 +158,9 @@ let mistake (file : string) ((at : pos), message) = Printf.sprintf "%s%s: %s" (i
 
 let of_definition file (world : Scope.world) functions definition =
   let constant name = Hashtbl.find world.done_constants name in
-  match Definitions.define world world.program functions ~library:false definition with
-  | tests -> (
-      List.map (fun found -> "  " ^ mistake file found) (Unused.take ()) @
+  match define world functions definition with
+  | Ok (tests, unused) -> (
+      List.map (fun found -> "  " ^ mistake file found) unused @
       match (definition, tests) with
       | Function { name; _ }, _ ->
           let id = Definitions.function_id world ~library:false name in
@@ -156,10 +176,19 @@ let of_definition file (world : Scope.world) functions definition =
             | T.Property { draws; body; _ } -> lines (List.map (fun (_, own, ty) -> node "draw " ~local:own ~tail:(" : " ^ exact ty) []) draws @ List.map of_statement body)
           in
           List.concat_map one tests)
-  | exception Mistake (at, message) ->
-      world.open_constants := [];
-      [ "  " ^ mistake file (at, message) ]
-  | exception Scope.Too_many_hints at -> trying := false; undo := []; world.open_constants := []; [ "  " ^ mistake file (at, Scope.too_many_hints) ]
+  | Error found -> [ "  " ^ mistake file found ]
+
+(* What only all files together show, as in Check; None if there is a mistake already. The functions of the library are known to be right. *)
+let together (library : (string, T.func) Hashtbl.t) functions (worlds : (Scope.world * definition list) list) =
+  if !has_mistake then None
+  else
+    let own = Hashtbl.create 64 in
+    Hashtbl.iter (fun id f -> if not (Hashtbl.mem library id) then Hashtbl.replace own id f) functions;
+    let of_library = (fst (Lazy.force Check.library)).done_constants in
+    let is_own name = not (Hashtbl.mem of_library name || is_kinds name) in
+    let constants = match worlds with [] -> [] | (world, _) :: _ -> List.filter (fun (name, _) -> is_own name) (List.of_seq (Hashtbl.to_seq world.done_constants)) in
+    let uses = List.concat_map (fun (world, definitions) -> Definitions.uses_of world ~library:false definitions) worlds in
+    Some (List.sort compare (Effects.check_effects library [ Effects.summary ~library own uses constants !tests_met ]))
 
 let library_text () = let world, _ = Lazy.force Check.library in String.concat "\n" (of_names world.table world.library) ^ "\n"
 
@@ -174,6 +203,8 @@ let from_disk path = Result.map_error (fun _ -> no_such_file path) (Build.try_re
    there. Error: the mistakes that end it before that. *)
 let each_of ~read path text ~names one =
   Not_in_tessera.seen := None;
+  tests_met := [];
+  has_mistake := false;
   let whole = ref None in
   (* What all that comes behind it can depend on. *)
   let all_of_it () = if !whole = None then whole := !Not_in_tessera.seen in
@@ -200,7 +231,7 @@ let each_of ~read path text ~names one =
         else
           match Declarations.declare ~others world world.program ~library:false (Lazy.force source.definitions) with
           | () -> Hashtbl.replace others source.name world; Ok world
-          | exception Mistake (at, message) -> Error (Some (at, message))
+          | exception Mistake (at, message) -> has_mistake := true; Error (Some (at, message))
       in
       all_of_it ();
       (source, found)
@@ -211,7 +242,6 @@ let each_of ~read path text ~names one =
       let constants = Hashtbl.length world.done_constants in
       Scope.hints := 0;
       let found = one source.path world own definition in
-      ignore (Unused.take ());
       let form = !Not_in_tessera.seen in
       (* Others use a constant, and do not check it again. *)
       (match definition with Constant _ | RecordType _ -> all_of_it () | _ -> if Hashtbl.length world.done_constants > constants then all_of_it ());
@@ -223,8 +253,10 @@ let each_of ~read path text ~names one =
       Hashtbl.reset Unused.notes;
       (source, match found with Error why -> Error why | Ok world -> let names = names world in Ok (names, List.map (checked world source) (Lazy.force source.definitions)))
     in
-    let found = List.map file (List.map declared sources) in
-    (!whole, Ok found)
+    let declared = List.map declared sources in
+    let found = List.map file declared in
+    let worlds = List.filter_map (fun ((source : Check.source), world) -> match world with Ok world -> Some (world, Lazy.force source.definitions) | Error _ -> None) declared in
+    (!whole, Ok (found, together functions own worlds))
 
 (* All files of a program, the one that was given as the last one. *)
 let of_program ~read path text =
@@ -232,10 +264,15 @@ let of_program ~read path text =
   let said whole file lines each = { file = Filename.basename file; text = String.concat "\n" lines ^ "\n"; whole; each } in
   match each_of ~read path text ~names:(fun world -> of_names world.table world.program) one with
   | whole, Error mistakes -> [ said whole path (List.map (mistake path) mistakes) [] ]
-  | whole, Ok files ->
+  | whole, Ok (files, together) ->
+      let of_together path =
+        "== together" :: (match together with None -> [ "  not asked, since there is a mistake" ] | Some all -> List.filter_map (fun ((at : pos), found) -> if at.file = path then Some ("  " ^ mistake path (at, found)) else None) all)
+      in
+      (* All definitions count for it, so a new form in any of them does. *)
+      let form = List.find_map (function _, Ok (_, bodies) -> List.find_map snd bodies | _ -> None) files in
       let file ((source : Check.source), found) =
         match found with
-        | Ok (names, bodies) -> said whole source.path (names @ List.concat_map fst bodies) (List.map snd bodies)
+        | Ok (names, bodies) -> said whole source.path (names @ List.concat_map fst bodies @ of_together source.path) (List.map snd bodies @ [ form ])
         | Error None -> said whole source.path [ "nothing is said about it, since a file that it uses has a mistake in its names" ] []
         | Error (Some found) -> said whole source.path [ mistake source.path found ] []
       in
@@ -252,5 +289,5 @@ let library_form () =
 
 (* The same work without the text, to count instructions. *)
 let work path text =
-  let one _ world own definition = try ignore (Definitions.define world world.Scope.program own ~library:false definition) with Mistake _ -> world.open_constants := [] in
+  let one _ world own definition = ignore (define world own definition) in
   ignore (each_of ~read:from_disk path text ~names:ignore one)

@@ -112,7 +112,7 @@ let compare_all seed damaged_count folder =
   Sys.remove library;
   Unix.rmdir own;
   let list table = List.iter (fun (text, n) -> Printf.printf "%7d %s\n" n text) (List.sort (fun (_, a) (_, b) -> compare b a) (List.of_seq (Hashtbl.to_seq table))) in
-  print_endline "not asked of either, so \"the same\" says nothing about them: effects, calls that are certain to break a requires";
+  print_endline "not asked of either, so \"the same\" says nothing about them: calls that are certain to break a requires";
   print_endline "not built here yet:";
   list messages.why;
   if Sys.getenv_opt "TESSERA_MESSAGES" <> None then (print_endline "messages:"; list messages.said);

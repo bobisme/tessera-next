@@ -147,6 +147,24 @@ property "p{u}"
     return text
 
 
+def effects(f, last):
+    """One chain of calls through all files, a circle in each, and one function that all of them use."""
+    text = "use std.io\nuse self.file0\n" + (f"use self.file{f - 1}\n" if f > 1 else "") if f else "use std.io\npub say(s: String) → Result Unit IOError\n  uses stdout\n  ← io.print(s)\n"
+    say = "file0.say" if f else "say"
+    for u in range(UNITS):
+        there = f"g{u - 1}" if u else f"file{f - 1}.g{UNITS - 1}" if f else "say"
+        text += f"""
+pub g{u}(s: String) → Result Unit IOError
+  uses stdout
+  ←
+  {there}(s)?
+  if length(s) > {u} then g{(u + 1) % UNITS}(f"{{s}}a")? else ()
+  all: Array (String → Result Unit IOError) ← [{say}, x ↦ {say}(f"{{x}} {u}")]
+  all[0](s)
+"""
+    return text
+
+
 def constants(f, last):
     """Each reads one of the file before it."""
     text = f"use self.file{f - 1}\npub c ← file{f - 1}.c + 1\n" if f else "pub c ← 1\n"
@@ -166,6 +184,7 @@ SHAPES = {
     "lambdas and local functions": (lambdas, 5),
     "promises": (promises, 5),
     "properties": (properties, 5),
+    "effects": (effects, 5),
 }
 
 

@@ -67,6 +67,13 @@ let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) (function
    effects count where the function comes from.
 
    `library`: its functions, which are right already. Gives the mistakes. *)
+(* Functions that are called where nobody writes their name can have no effects, and their signature cannot say any: why not? *)
+let has_none id =
+  let own = snd (split_name (snd (split_file id))) in
+  if is_unnamed own then Some "what stands below a type without a name, such as its look in a text, has no effects"
+  else if is_json own then Some (own ^ " is called wherever JSON is made or read, so it has no effects")
+  else None
+
 let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let found = ref [] in
   let mistake pos format = Printf.ksprintf (fun message -> found := (pos, message) :: !found) format in
@@ -91,10 +98,11 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   List.iter (fun (id, (f, _, _)) -> if f.body <> None then Hashtbl.replace real id []) own;
   let callers = Hashtbl.create 64 in
   List.iter (fun (id, (_, _, mentioned)) -> List.iter (fun (other, _) -> Hashtbl.add callers other id) mentioned) own;
-  (* From where an effect comes to everybody who mentions it, once for each function. *)
+  (* From where an effect comes to everybody who mentions it, once for each function. Not on from one that can have none: it gets the message, and then nobody
+     needs another signature. *)
   let rec spread one = function
     | [] -> ()
-    | id :: rest when Hashtbl.mem real id && not (List.mem one (real_of id)) ->
+    | id :: rest when Hashtbl.mem real id && has_none id = None && not (List.mem one (real_of id)) ->
         Hashtbl.replace real id (one :: real_of id);
         spread one (List.rev_append (Hashtbl.find_all callers id) rest)
     | _ :: rest -> spread one rest
@@ -108,20 +116,20 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
       let missing (id, _) = List.filter (fun one -> not (List.mem one f.says)) (real_of id) in
       (* Rather another function than this one itself. *)
       let others, itself = List.partition (fun (other, _) -> other <> id) mentioned in
-      (match List.find_opt (fun one -> missing one <> []) (others @ itself) with
-      | Some ((other, pos) as one) when is_unnamed (snd (split_name (snd (split_file id)))) ->
-          mistake pos "%s uses %s, but what stands below a type without a name, such as its look in a text, has no effects" (short pos other) (list (missing one))
-      | Some ((other, pos) as one) ->
+      (match (List.find_opt (fun one -> missing one <> []) (others @ itself), has_none id) with
+      | Some ((other, pos) as one), Some why -> mistake pos "%s uses %s, but %s" (short pos other) (list (missing one)) why
+      | Some ((other, pos) as one), None ->
           let needed = List.concat_map (fun (id, _) -> real_of id) mentioned in
           mistake pos "%s uses %s, so %s does too; its signature needs 'uses %s'" (short pos other) (list (missing one)) (short pos id) (list needed)
-      | None -> ());
+      | None, _ -> ());
       List.iter
         (fun (one, pos) -> if not (List.mem one (real_of id)) then mistake pos "%s does not use %s; take it out of the signature" (short pos id) one)
         uses)
     own;
+  (* Here, too, what it really does: a `uses` that is missing or too much there is no reason for another message, or for none, here. *)
   let nowhere why mentions =
-    match List.find_opt (fun (id, _) -> (find id).says <> []) mentions with
-    | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short pos id) (list (find id).says) why
+    match List.find_opt (fun (id, _) -> real_of id <> []) mentions with
+    | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short pos id) (list (real_of id)) why
     | None -> ()
   in
   List.iter (fun (_, (f, _, _)) -> List.iter (nowhere "a condition in a signature has no effects") f.conditions) own;

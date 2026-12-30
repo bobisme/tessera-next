@@ -1,0 +1,118 @@
+# Effects: does each signature say with `uses` what the function does? Asked of a whole program that has no other mistake.
+#
+# Who mentions a function has its effects: whether it is called here, handed on, or kept in a record for later. So no effect gets lost, and nobody has to follow
+# where functions go.
+
+use self.lexer (Mistake, Place)
+use self.promises (partsOf)
+use self.scope (World, isUnnamed, short, splitName)
+use self.syntax
+use self.typed
+use self.typed (Expr, children)
+use self.types (splitFile)
+
+## What a function can do besides returning a value, in the order in which messages name them, and those that are built so far.
+allEffects ← ["args", "env", "stdin", "stdout", "stderr", "fs.read", "fs.write", "fs.remove", "process", "net", "time", "random", "task"]
+builtEffects ← ["args", "stdout", "fs.read"]
+
+## The names behind `uses`.
+pub knownEffects(written: Array (String, Place)) → Result Unit Mistake ←
+  for (i, (name, _)) in enumerate(written)
+    match find(drop(written, i + 1), ((other, _)) ↦ other = name)
+      Some((_, at)) → Err(⟨at, message: f"{name} stands twice"⟩)?
+      None → ()
+  for (name, at) in written
+    guard name ∈ ["fs", ..allEffects] else Err(⟨at, message: f"there is no effect {name}; they are {join(allEffects, ", ")}"⟩)
+    guard name ∈ builtEffects else Err(⟨at, message: f"the effect {name} is not built yet, only {join(builtEffects, ", ")}"⟩)
+    ()
+  Ok(())
+
+## A file that has no mistake by itself.
+pub type GoodFile ← ⟨world: World, definitions: Array (syntax.Definition, typed.Definition)⟩
+
+## Of functions, by their names among those of all files.
+type Effects ← Dict String (Array String)
+type Mention ← ⟨id: String, at: Place⟩
+## uses: as it stands behind `uses`. conditions: in its signature, each by itself.
+type One ← ⟨world: World, id: String, uses: Array (String, Place), body: Array Mention, conditions: Array (Array Mention)⟩
+
+## The mistakes of each of these files, in their order. library: its functions that have effects.
+pub effectsOf(library: Effects, files: Array GoodFile) → Array (Array Mistake) ←
+  says ← fold(flatMap(files, .definitions), library, (before, (written, found)) ↦ match (written.shape, found)
+    (Defined(f), Function(id, _, _, _, _)) → insert(before, id, f.effects[].0)
+    _ → before)
+  own ← map(files, file ↦ filterMap(file.definitions, ((written, found)) ↦ function(says, file.world, written, found)))
+  real ← realEffects(library, flatMap(own, one ↦ one))
+  map(zip(files, own), ((file, functions)) ↦ [..flatMap(functions, one ↦ ofFunction(says, real, one)), ..flatMap(file.definitions, ((_, found)) ↦ ofValues(says, real, file.world, found))])
+
+function(says: Effects, world: World, written: syntax.Definition, found: typed.Definition) → Option One ← match (written.shape, found)
+  (Defined(f), Function(id, _, _, promises, body)) →
+    (_, conditions) ← partsOf(promises)
+    Some(⟨world, id, uses: f.effects, body: getOr(map(body, e ↦ mentions(says, e)), []), conditions: map(conditions, e ↦ mentions(says, e))⟩)
+  _ → None
+
+## Only of functions that can have effects: those of the program, and few of the library.
+mentions(says: Effects, e: Expr) → Array Mention ← mentionsIn(says, [], e)
+
+mentionsIn(says: Effects, found: Array Mention, e: Expr) → Array Mention ← match e.shape
+  Global(id, _) → if id ∈ says then [..found, ⟨id, at: e.at⟩] else found
+  _ → fold(children(e), found, (before, one) ↦ mentionsIn(says, before, one))
+
+## What each function really does, whatever it says; without those that do nothing.
+realEffects(library: Effects, own: Array One) → Effects ←
+  calls ← flatMap(own, one ↦ map(one.body, called ↦ (called.id, one.id)))
+  callers ← groupBy(calls, ((called, _)) ↦ called)
+  nobody: Set String ← Set.from([])
+  fold(builtEffects, library, (real, effect) ↦
+    first ← filter(keys(library), id ↦ effect ∈ must(library[id]))
+    have ← spread(callers, nobody, flatMap(first, id ↦ callersOf(callers, id)))
+    fold(items(have), real, (before, id) ↦ insert(before, id, [..getOr(before[id], []), effect])))
+
+callersOf(callers: Dict String (Array (String, String)), id: String) → Array String ← map(getOr(callers[id], []), ((_, caller)) ↦ caller)
+
+## An operator, or how a type looks in a text: it is called where nobody writes its name. It can have no effects, and its signature cannot say any.
+hasNone(id: String) → Bool ←
+  (_, own) ← splitFile(id)
+  isUnnamed(splitName(own).1)
+
+## From where an effect comes to everybody who mentions it, once for each function. Not on from one that can have none: it gets the message, and then
+## nobody needs another signature.
+spread(callers: Dict String (Array (String, String)), found: Set String, more: Array String) → Set String ←
+  if isEmpty(more) then found
+  else
+    new ← distinct(filter(more, id ↦ id ∉ found ∧ ¬hasNone(id)))
+    spread(callers, fold(new, found, insert), flatMap(new, id ↦ callersOf(callers, id)))
+
+ofFunction(says: Effects, real: Effects, f: One) → Array Mistake ←
+  ⟨world, id, uses, body, conditions⟩ ← f
+  # What the others really do, not what they say: so all signatures on the way get their message at once.
+  missing(one: Mention) → Array String ← filter(getOr(real[one.id], []), effect ↦ ¬any(uses, ((name, _)) ↦ name = effect))
+  # Rather another function than this one itself.
+  first ← orElse(find(body, one ↦ one.id ≠ id ∧ ¬isEmpty(missing(one))), find(body, one ↦ ¬isEmpty(missing(one))))
+  lacks ← match first
+    None → []
+    Some(one) →
+      start ← f"{short(world, one.id)} uses {join(missing(one), ", ")}"
+      needed ← filter(builtEffects, effect ↦ any(body, other ↦ effect ∈ getOr(real[other.id], [])))
+      why ← if hasNone(id) then "but what stands below a type without a name, such as its look in a text, has no effects"
+        else f"so {short(world, id)} does too; its signature needs 'uses {join(needed, ", ")}'"
+      [⟨at: one.at, message: f"{start}, {why}"⟩]
+  tooMany ← filter(uses, ((name, _)) ↦ name ∉ getOr(real[id], []))
+  [
+    ..lacks, ..map(tooMany, ((name, at)) ↦ ⟨at, message: f"{short(world, id)} does not use {name}; take it out of the signature"⟩),
+    ..filterMap(conditions, nowhere(real, world, "a condition in a signature has no effects", _))]
+
+## Where a value stands, and nothing may happen. real: what the functions do, whatever they say.
+nowhere(real: Effects, world: World, why: String, mentioned: Array Mention) → Option Mistake ←
+  map(find(mentioned, one ↦ one.id ∈ real), one ↦ ⟨at: one.at, message: f"{short(world, one.id)} uses {join(must(real[one.id]), ", ")}, and {why}"⟩)
+
+ofValues(says: Effects, real: Effects, world: World, found: typed.Definition) → Array Mistake ←
+  each(why: String, all: Array Expr) → Array Mistake ← filterMap(all, e ↦ nowhere(real, world, why, mentions(says, e)))
+  test ← "in a test this is not built yet"
+  match found
+    Function(_, _, _, _, _) | Declared → []
+    Fixed(value) → each("a constant is only a value; write a function", [value])
+    Defaults(values) → each("a default is a fixed value; give this field its value where the record is made", values[].1)
+    Rows(rows) → each(test, flatMap(rows, ((actual, expected)) ↦ [actual, expected]))
+    Block(lines) | Property(_, lines) → each(test, map(lines, line ↦ match line
+      Assert(e, _) | Bind(_, e) → e))

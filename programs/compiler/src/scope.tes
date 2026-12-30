@@ -41,10 +41,11 @@ pub type File ← ⟨
   below: Dict String Below ← Dict.from([]), sources: Dict String Source ← Dict.from([])⟩
 
 ## What one file sees. inLibrary: it is a file of the library. files: all that are declared. below: report/Money.cents, the functions below their types;
-## owners: for the name of such a function all types that have one.
+## owners: for the name of such a function all types that have one. effects: the functions of the library that have some.
 pub type World ← ⟨
   inLibrary: Bool ← false, library: Names ← ⟨..⟩, file: File ← ⟨..⟩, files: Dict String File ← Dict.from([]), table: Table ← ⟨..⟩,
-  below: Dict String Below ← Dict.from([]), owners: Dict String (Array String) ← Dict.from([]), sources: Dict String Source ← Dict.from([])⟩
+  below: Dict String Below ← Dict.from([]), owners: Dict String (Array String) ← Dict.from([]), sources: Dict String Source ← Dict.from([]),
+  effects: Dict String (Array String) ← Dict.from([])⟩
 
 ## The same place in another file: with the names of that one.
 pub inFile(world: World, name: String) → World ← if name = world.file.name then world else ⟨..world, file: must(world.files[name])⟩

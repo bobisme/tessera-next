@@ -223,3 +223,13 @@ programs/compiler/src/definitions.tes
 programs/compiler/src/patterns.tes
 -- inside ← if rules.instead = Instead.Everywhere then rules else
 ++ inside ← if false then rules else
+
+== the checker in Tessera believes what a signature says of effects
+programs/compiler/src/effects.tes
+--   real ← realEffects(library, flatMap(own, one ↦ one))
+++   real ← says
+
+== the checker in Tessera loses effects that come through several functions
+programs/compiler/src/effects.tes
+-- flatMap(new, id ↦ callersOf(callers, id)))
+++ [])

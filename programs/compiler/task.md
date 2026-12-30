@@ -95,7 +95,9 @@ A mistake in one of them is its result, and the command still ends with code 0.
 - In front of the lines of a property: `draw NAME : TYPE` for each value.
 - In front of the tree of a definition: `LINE:COLUMN: nobody uses this ...` for each such name. If the definition has a mistake, only that is said.
 - `not built here yet: ...` as the message: this checker does not know that form yet. It says nothing about the program.
-- Not asked yet, and nothing says so there: effects, and calls that are certain to break a `requires`, as in `half(-1)`. A program without a message here
+- At the end of each file `== together`: what only all files of the program show, so far the effects, as `LINE:COLUMN: MESSAGE` for each mistake that stands in this file. If any definition of the
+  program has a mistake: `not asked, since there is a mistake`; if this checker does not know a form in one of them, that message again.
+- Not asked yet, and nothing says so there: calls that are certain to break a `requires`, as in `half(-1)`. A program without a message here
   can still be refused by `tessera check`.
 - A mistake in the names of a file is all that is printed of it. Of the files that use it: `nothing is said about it, since a file that it uses has a mistake in its names`.
 - If a file cannot be read, has a mistake in its form or uses itself through others, only that is printed, for all files under the name of the one that was given.

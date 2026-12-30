@@ -2,6 +2,7 @@
 # into its tree, and the next one begins with an empty store.
 
 use self.calls (allMet, constant)
+use self.effects (knownEffects)
 use self.expressions (bind, check, checkBehind)
 use self.lexer (Mistake, Place)
 use self.names (needOpen)
@@ -95,22 +96,6 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
     Some(whole) → [..conditions, whole]
     None → conditions)
   Ok(((typed.Definition.Function(s.id, params, s.result, finishedPromises(state.store, promised), body), left), rest(state)))
-
-## What a function can do besides returning a value, in the order in which messages name them, and those that are built so far.
-effects ← ["args", "env", "stdin", "stdout", "stderr", "fs.read", "fs.write", "fs.remove", "process", "net", "time", "random", "task"]
-builtEffects ← ["args", "stdout", "fs.read"]
-
-## The names behind `uses`. Whether the body has these effects is not asked here.
-knownEffects(written: Array (String, Place)) → Result Unit Mistake ←
-  for (i, (name, _)) in enumerate(written)
-    match find(drop(written, i + 1), ((other, _)) ↦ other = name)
-      Some((_, at)) → Err(⟨at, message: f"{name} stands twice"⟩)?
-      None → ()
-  for (name, at) in written
-    guard name ∈ ["fs", ..effects] else Err(⟨at, message: f"there is no effect {name}; they are {join(effects, ", ")}"⟩)
-    guard name ∈ builtEffects else Err(⟨at, message: f"the effect {name} is not built yet, only {join(builtEffects, ", ")}"⟩)
-    ()
-  Ok(())
 
 ## f"{m}" ← f"{m} €": that is this text again, without end.
 notTheSameText(own: String, e: typed.Expr) → Result Unit Mistake ←

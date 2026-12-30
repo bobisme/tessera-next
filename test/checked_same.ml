@@ -48,7 +48,7 @@ let compare_one ?(quiet = false) found name ~kept { Checked.file; text = wanted;
       let x, y = first (a, b) in
       Printf.printf "%s, %s, %s\n  in %s\n  OCaml   %s\n  Tessera %s\n%!" name file title (kept found.differ) x y)
   in
-  let before = found.differ and missing = found.missing in
+  let before = found.differ and missing = found.missing and not_asked = ref false in
   let same body =
     found.same <- found.same + 1;
     Option.iter (fun text -> found.refused <- found.refused + 1; count found.said text 1) (message body)
@@ -76,10 +76,15 @@ let compare_one ?(quiet = false) found name ~kept { Checked.file; text = wanted;
           let form = if form = None then whole else form in
           (* A mistake in Tessera's words, where OCaml finds none. *)
           let form = if message body = None && message body' <> None then None else form in
+          (* What the files of the program show together is no definition. It is counted if it says something. *)
+          let is_together = title = "== together" in
           if title <> title' then differs form title [ title ] [ title' ]
-          else match not_built body' with Some why -> not_yet why | None -> if body = body' then same body else differs form title body body')
+          else match not_built body' with
+            | Some _ when is_together -> not_asked := true
+            | Some why -> not_yet why
+            | None -> if body = body' then (if not is_together || message body <> None then same body) else differs form title body body')
         (List.combine all forms) all');
-  if found.differ = before && found.missing = missing then found.whole <- found.whole + 1
+  if found.differ = before && found.missing = missing && not !not_asked then found.whole <- found.whole + 1
 
 (* The answers of `checker LIBRARY FILE ...`, one for each program, and of that one for each of its files: its name and what is said. *)
 let answers out =

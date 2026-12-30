@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names. Then effects, the words of cases, JSON, the library as a file. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
+Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Then calls that are certain to break a `requires`, the words of cases, JSON, the library as a file. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -414,3 +414,19 @@ not looked at. The comparison itself was wrong as well: `checked.ml` forgot the 
 lines cost 4.0 to 4.1 times as much.
 
 **Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.
+
+## Effects, 2026-12-29 (stage 6, second part)
+
+`effects.tes`, asked in `check.tes` once all files are checked and none has a mistake. Who mentions a function has its effects. From each function of the library that has one the effect goes to all that mention it, then to
+those that mention these, each once. What only all files together show stands at the end of each file now, as `== together`. If the checker does not know a form somewhere in a program, it says that there instead.
+
+**Compared:** 9 refused programs in `test/refused/effect_rules.txt`, beside those in `effects.txt`. 65,000 damaged programs, seeds 1, 7 and 93: no difference, from the first run on. The checker's own 991 definitions are the same.
+
+**OCaml led wrong once:** operators, the look in a text and `toJson` can have no effects, and their signature cannot say any. But whoever used an operator that prints was told to add `uses stdout`, which was refused
+once the operator was right; and the message for `toJson` asked for a `uses` that is refused there. Now only the function itself gets a message, with the reason.
+
+**Planted mistakes, 19 of my own:** all are found, one only after a program was changed for it. Two are kept, and one for OCaml.
+
+**What it costs:** `./check growth` has a shape for it: a chain through all files, a circle in each, and one function that all use. Tessera / OCaml for 300 files: 1.92 / 1.79, four times the lines cost 4.1 times as much.
+
+**Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** the two above.
