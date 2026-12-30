@@ -132,3 +132,13 @@ src/explain.ml
 test/library_answers.ml
 --     ( "new",
 ++     ( "all",
+
+== what is handed over counts as used again
+src/explain.ml
+-- let pos = Option.value (Hashtbl.find_opt t.told.ends pos) ~default:pos in
+++ let pos = if true then pos else Option.value (Hashtbl.find_opt t.told.ends pos) ~default:pos in
+
+== the next round of a loop is passed over
+src/explain.ml
+--       | Some (next, called) when is_library next && called = env.node.func.name ->
+++       | Some (next, called) when is_library next && called = "" && env.node.func.name = "" ->

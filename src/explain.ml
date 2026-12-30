@@ -457,7 +457,7 @@ let rec name_of t v path =
   | None, Some (record, field), _ -> name_of t record (field :: path)
   | None, None, None -> None
 
-(* Where what stands at `path` in this variable is used next. None: nowhere behind this. *)
+(* Where what stands at `path` in this variable is used next, and in which function that is called there. None: nowhere behind this. *)
 let next_use st v path behind =
   let is_front a b = List.length a <= List.length b && List.for_all2 ( = ) a (List.filteri (fun i _ -> i < List.length a) b) in
   let rest a b = List.filteri (fun i _ -> i >= List.length a) b in
@@ -465,10 +465,10 @@ let next_use st v path behind =
   Table.replace same v path;
   M.iter (fun w part -> if part.root = v then if is_front path part.path then Table.replace same w [] else if is_front part.path path then Table.replace same w (rest part.path path)) st.read;
   let read own a i = match Table.find_opt same a with Some [] -> Table.replace same own [] | Some (k :: rest) when k = i || k = somewhere -> Table.replace same own rest | _ -> () in
-  let exception Found of Syntax.pos in
+  let exception Found of Syntax.pos * string in
   let nowhere = nowhere.pos in
   let rec go e =
-    let among pos es = List.iter (function Var v when Table.mem same v -> raise (Found pos) | Var _ -> () | e -> go e) es in
+    let among ?(called = "") pos es = List.iter (function Var v when Table.mem same v -> raise (Found (pos, called)) | Var _ -> () | e -> go e) es in
     match e with
     | Var _ -> among nowhere [ e ]
     | Let (own, Part (Var a, i, _), b) -> read own a i; go b
@@ -477,14 +477,14 @@ let next_use st v path behind =
     | If (a, b, c) -> go a; go b; go c
     | Dup (_, e) | Drop (_, e) | Release (_, e) | Sure (_, e) | Return e | Once (_, e, _) -> go e
     | Open (a, _, parts, _, e) -> List.iter (fun (i, own) -> read own a i) parts; go e
-    | Tag (Var a) | Length (Var a) | Part (Var a, _, _) | Item (Var a, _, _) -> if Table.find_opt same a = Some [] then raise (Found nowhere)
-    | Call (_, es, pos) -> among pos es
+    | Tag (Var a) | Length (Var a) | Part (Var a, _, _) | Item (Var a, _, _) -> if Table.find_opt same a = Some [] then raise (Found (nowhere, ""))
+    | Call (called, es, pos) -> among ~called pos es
     | Apply (f, es, _, pos) -> among pos (f :: es)
     | Runtime (_, es, mark) | Closure (_, es, mark) | Object (_, es, mark) | Array (es, _, mark) | Join (es, mark) | Reuse (_, es, mark) -> among (place_in_program mark) es
     | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
     | e -> among nowhere (Cases.parts e)
   in
-  match List.iter go behind with () -> None | exception Found pos -> Some pos
+  match List.iter go behind with () -> None | exception Found (pos, called) -> Some (pos, called)
 
 let rec told_var t v = match Table.find_opt t.is v with Some (w, _) -> told_var t w | None -> ( match Table.find_opt t.told.words v with Some (w, _) -> told_var t w | None -> v)
 
@@ -495,12 +495,16 @@ let in_words t (env : env) st (pos : Syntax.pos) v path =
   | _ -> (
       let name = Option.value (name_of t v path) ~default:"something else" in
       match next_use st v path env.behind with
-      | Some next ->
+      (* A loop of the library, as fold: it calls itself for the next item. *)
+      | Some (next, called) when is_library next && called = env.node.func.name -> name ^ " is used again in the next round of the loop"
+      | Some (next, _) ->
           let later =
             if not (is_library next) then Some next
             else
-              let reads = List.sort compare (Table.find_all t.told.read_at (told_var t v)) in
-              List.find_opt (fun (read : Syntax.pos) -> (not (is_library read)) && read.file = pos.file && (read.line, read.col) > (pos.line, pos.col)) reads
+              let reads = List.sort_uniq compare (Table.find_all t.told.read_at (told_var t v)) in
+              (* `pos` is where update(xs, …) begins. What it is given, as in update(xs, length(xs) - 1, …), was read before the copy. *)
+              let pos = Option.value (Hashtbl.find_opt t.told.ends pos) ~default:pos in
+              List.nth_opt (List.filter (fun (read : Syntax.pos) -> (not (is_library read)) && read.file = pos.file && (read.line, read.col) > (pos.line, pos.col)) reads) 0
           in
           (match later with Some at -> Printf.sprintf "%s is used again in %s" name (line_of t at) | None -> name ^ " is still needed behind it")
       | None -> name ^ " still holds it")
@@ -1105,7 +1109,7 @@ let analyzed (program : Typed.program) told (functions, kinds, modes, name) =
 (* What stands for a, b, … in a function that has them: a text, or a number if it has to be one. *)
 let memory (program : Typed.program) id =
   let f = Hashtbl.find program.functions id in
-  let told = { names = Table.create 256; parts = Table.create 64; words = Table.create 64; read_at = Table.create 256; around = around program } in
+  let told = { names = Table.create 256; parts = Table.create 64; words = Table.create 64; read_at = Table.create 256; ends = Hashtbl.create 256; around = around program } in
   let with_types ty =
     let types = List.map (fun _ -> ty) f.types in
     Core.told := Some told;

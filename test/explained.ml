@@ -107,7 +107,7 @@ let words folder =
           | answer -> if name = "swapped" then Explain.json ~texts answer else if name = "middle" then Explain.show ~most_unknown:0 ~texts answer else Explain.show ~texts answer
           | exception Explain.Not_there why -> why ^ "\n"
         in
-        let got = String.concat "" (List.map said [ "whole"; "guard"; "row"; "failing"; "fromStart"; "steps"; "swapped"; "over"; "round"; "ahead"; "fromEmpty"; "middle"; "relatives"; "flat"; "pairs"; "states"; "turning"; "main"; "hole"; "map"; "nothingLikeIt" ]) in
+        let got = String.concat "" (List.map said [ "whole"; "guard"; "row"; "failing"; "fromStart"; "steps"; "swapped"; "over"; "round"; "ahead"; "fromEmpty"; "middle"; "relatives"; "flat"; "pairs"; "states"; "turning"; "lastOne"; "summed"; "rounds"; "main"; "hole"; "map"; "nothingLikeIt" ]) in
         let rec first n = function a :: x, b :: y when a = b -> first (n + 1) (x, y) | a, b -> (n, List.nth_opt a 0, List.nth_opt b 0) in
         if got <> Build.read_file wanted then (
           let line, now, before = first 1 (String.split_on_char '\n' got, String.split_on_char '\n' (Build.read_file wanted)) in

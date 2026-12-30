@@ -781,10 +781,22 @@ and guarded env choices guard value body other =
 
 (* ---- expressions ---- *)
 
+(* For Explain: the last place in a value. If two begin at the same place, that of the shorter one. What holds whole lines, as let, says nothing. *)
+and told_end told e =
+  match e.e with
+  | Let _ | If _ | Match _ | Return _ | Local _ -> ()
+  | _ ->
+      let rec last (at : Syntax.pos) e = List.fold_left last (if e.pos.file = at.file && Stdlib.compare (e.pos.line, e.pos.col) (at.line, at.col) > 0 then e.pos else at) (children e) in
+      let found = last e.pos e in
+      (match Hashtbl.find_opt told.C.ends e.pos with
+      | Some old when Stdlib.compare (old.line, old.col) (found.line, found.col) <= 0 -> ()
+      | _ -> Hashtbl.replace told.C.ends e.pos found)
+
 and lower env e : C.exp =
   let around = !here and beyond = !outside in
   here := e.pos;
   C.tell (fun told -> if not (C.in_library e.pos) && (C.in_library beyond || told.around beyond = told.around e.pos) then outside := e.pos);
+  C.tell (fun told -> if not (C.in_library e.pos) then told_end told e);
   let made = lower_here env e in
   here := around;
   outside := beyond;

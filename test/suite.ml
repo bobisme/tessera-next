@@ -1232,7 +1232,25 @@ let guide () =
     let got = if List.mem (Build.read_file path) blocks then "in the guide" else "not in the guide" in
     check (path ^ " and guide/WRITING.md") ~got ~wanted:"in the guide"
   in
-  List.iter one [ "birds"; "scores" ]
+  List.iter one [ "birds"; "scores" ];
+  (* What tessera explain memory says about the slow loop there, and that the advice helps. *)
+  let whole = Build.read_file "../guide/WRITING.md" in
+  let explained text =
+    match Files.program ~read:Build.try_read "slow.tes" text with
+    | Ok program, _ -> Explain.show ~texts:[ ("slow.tes", text) ] (Explain.memory program "counts")
+    | Error found, _ -> String.concat "\n" (List.map snd found)
+  in
+  let is_there text = match Str.search_forward (Str.regexp_string text) whole 0 with _ -> true | exception Not_found -> false in
+  match List.find_opt (String.starts_with ~prefix:"counts(xs: Array I64") blocks with
+  | None -> check "the slow loop in guide/WRITING.md" ~got:"not there" ~wanted:"there"
+  | Some slow ->
+      let said = explained slow in
+      check "guide/WRITING.md shows what explain memory says" ~got:(if is_there ("```text\n" ^ said ^ "```\n") then "it does" else said) ~wanted:"it does";
+      let better = "if seen[x] = 9 then seen else update(seen, x, k ↦ k + 1)" in
+      let quick = List.hd (Str.split (Str.regexp_string "    more ←") slow) ^ "    " ^ better ^ ")\n" in
+      let none = "copies: none" in
+      let helps = is_there ("`" ^ better ^ "`") && is_there ("`" ^ none ^ "`") && List.mem ("  " ^ none) (String.split_on_char '\n' (explained quick)) in
+      check "the advice about explain memory in guide/WRITING.md helps" ~got:(if helps then "yes" else explained quick) ~wanted:"yes"
 
 (* 400 MB in large pieces, which nobody touches. *)
 let ramp () =

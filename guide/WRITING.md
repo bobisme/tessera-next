@@ -913,6 +913,28 @@ the array again from its other side. A `match` on it ends with a line `_`, since
 `update`, `set` and `swap` change the array in place if nobody needs the old one any more, and copy it otherwise. So read first:
 `old ← xs[i]` on a line above `(update(xs, i, f), old)`, not `(update(xs, i, f), xs[i])`, which copies the array each time.
 
+If a loop over a state or a large array is slow, ask which lines copy: `tessera explain memory slow.tes counts`, with the file and the function.
+
+```tessera
+counts(xs: Array I64, n: I64) → Array I64 ←
+  fold(xs, Array.repeat(n, 0), (seen, x) ↦
+    more ← update(seen, x, k ↦ k + 1)
+    if seen[x] = 9 then seen else more)
+```
+
+```text
+counts(xs, n)  slow.tes:1
+  copies
+    line 3  update(seen, x, k ↦ k + 1)  always: seen is used again in line 4
+  new memory
+    line 2  Array.repeat(n, 0)  always
+```
+
+`always` is each time that line runs, here once for each item. So let line 4 read `seen` before anything changes it, and take the new array only there:
+`if seen[x] = 9 then seen else update(seen, x, k ↦ k + 1)`. Then it says `copies: none`.
+`depends on the caller` means that this function is fine as it is, and that it copies only if whoever calls it still needs the array: ask for that
+function in the same way. What stands below `all items written again`, as `[x, ..all]` or `reverse(all)`, costs the whole array each time, whoever holds it.
+
 `String` and `Rune`:
 
 ```text

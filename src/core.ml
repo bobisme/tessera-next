@@ -40,6 +40,7 @@ type told = {
   parts : (int * named) Table.t; (* names of the program for parts of a variable: which word, and its name. One or more *)
   words : (int * int) Table.t; (* a word that Flat made of a record: the record, and which field it belongs to *)
   read_at : Syntax.pos Table.t; (* one or more *)
+  ends : (Syntax.pos, Syntax.pos) Hashtbl.t; (* where a value of the program begins, and the last place in it *)
   around : Syntax.pos -> string option; (* the function of the program that this place is in *)
 }
 
