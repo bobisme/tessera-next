@@ -183,8 +183,8 @@ src/proven.ml
 
 == the text of a record with a function is the same twice
 src/proven.ml
---     | Show value -> List.exists (may_act value) parts
-++     | Show value -> List.exists (may_act value) parts && t.steps < 0
+-- | Show _ | Compare _ | Arithmetic _ | Negative _ -> List.exists2
+++ | Compare _ | Arithmetic _ | Negative _ -> List.exists2
 
 == a hint says to read the file once more
 src/proven.ml
@@ -195,3 +195,98 @@ src/proven.ml
 src/proven.ml
 --           let known, names = tested env test in
 ++           let known = term env test and names = snd (tested env test) in
+
+== two places of an array are the same one
+src/proven.ml
+-- let elsewhere source = item (xs.id :: at) source in
+++ let elsewhere source = item at source in
+
+== dropWhile has asked about what it leaves
+src/proven.ml
+-- | Op (("call Array.filter" | "call Array.takeWhile"), [ source; f ]) ->
+++ | Op (("call Array.filter" | "call Array.takeWhile" | "call Array.dropWhile"), [ source; f ]) ->
+
+== any says as much as all
+src/proven.ml
+-- | Op ("call Array.all", [ xs; f ]) when unless = [] ->
+++ | Op (("call Array.all" | "call Array.any"), [ xs; f ]) when unless = [] ->
+
+== all, or something else, says it as well
+src/proven.ml
+-- | Op ("call Array.all", [ xs; f ]) when unless = [] ->
+++ | Op ("call Array.all", [ xs; f ]) ->
+
+== every loop keeps the length
+src/proven.ml
+-- ~behind:(fun old next -> equal t ~whole:true (length t next) (length t old))
+++ ~behind:(fun _ _ -> yes t)
+
+== where a loop starts does not matter
+src/proven.ml
+-- [ ([ raw t "<" [ first; zero ] ], raw t "≤" [ zero; term ]) ]
+++ [ ([], raw t "≤" [ zero; term ]) ]
+
+== a loop keeps what is true in front of a step
+src/proven.ml
+-- ~behind:(fun _ next -> raw t "≤" [ low; next ])
+++ ~behind:(fun old _ -> raw t "≤" [ low; old ])
+
+== no sum is below zero
+src/proven.ml
+-- if follows facts (raw t "≤" [ zero; item ]) then
+++ if follows facts (raw t "≤" [ zero; item ]) || t.steps > 0 then
+
+== there is one window more
+src/proven.ml
+-- | Op ("call Array.windows", [ xs; width ]) -> raw t "max" [ number t 0; plus t (minus t (length t xs) width) (number t 1) ]
+++ | Op ("call Array.windows", [ xs; width ]) -> raw t "max" [ number t 0; plus t (minus t (length t xs) width) (number t 2) ]
+
+== the wrong part of what a loop changes
+src/proven.ml
+-- loop whole (int_of_string (String.sub name 5 (String.length name - 5)) :: parts)
+++ loop whole (abs (1 - int_of_string (String.sub name 5 (String.length name - 5))) :: parts)
+
+== a place of enumerate is below the last one
+src/proven.ml
+-- add [ raw t "≤" [ number t 0; place ]; raw t "<" [ place; length t source ] ];
+++ add [ raw t "≤" [ number t 0; place ]; raw t "<" [ plus t place (number t 1); length t source ] ];
+
+== a loop knows what the last question knew
+src/proven.ml
+-- with_loops t ~start:facts;
+++ if f.requires <> [] then with_loops t ~start:facts;
+
+== keys and values of any two are equally long
+src/proven.ml
+-- [ dict ]) -> length t dict
+++ [ _ ]) -> raw t "keys" []
+
+== the message takes the name of a parameter
+src/proven.ml
+-- not (taken name || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
+++ not ((taken name && t.steps < 0) || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
+
+== the message takes the name of something in the function
+src/proven.ml
+-- not (taken name || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
+++ not (taken name || Hashtbl.mem t.constants name) in
+
+== the message takes the name of a constant
+src/proven.ml
+-- not (taken name || Hashtbl.mem (snd names) name || Hashtbl.mem t.constants name) in
+++ not (taken name || Hashtbl.mem (snd names) name) in
+
+== a lambda that a guard leaves is the one without
+src/proven.ml
+-- | Lambda (_, body) -> leaves body
+++ | Lambda (_, body) -> leaves body && t.steps < 0
+
+== a lambda does not say how deep it stands
+src/proven.ml
+-- let found = same (Printf.sprintf "↦ %d at %d" count depth) [
+++ let found = same (Printf.sprintf "↦ %d" count) [
+
+== an order in a tuple does nothing
+src/proven.ml
+-- | Show _ | Compare _ | Arithmetic _ | Negative _ ->
+++ | Show _ | Arithmetic _ | Negative _ ->

@@ -1,6 +1,6 @@
 # Lengths in types and numbers with limits (bn-2c6)
 
-A proposal of 2026-12-29. Steps 1 and 2 are built (bn-221, bn-98bo); what turned out otherwise stands in points 10 and 11. "Run" means tried with a prototype: `proven.ml`, asking also at every `xs[i]`.
+A proposal of 2026-12-29. Steps 1 and 2 are built (bn-221, bn-98bo); what turned out otherwise stands in points 10 to 12. "Run" means tried with a prototype: `proven.ml`, asking also at every `xs[i]`.
 
 **The core.** A length or limit in a type is a short way to write a promise that `requires` and `ensures` can state already:
 
@@ -211,3 +211,25 @@ that has to be proven: `Result (Table [_]) Mistake`, `Array (Table [_])`.
 | `check` of a program without such types: the smallest / birds / the compiler in Tessera, with nothing kept | 8.42 / 9.81 / 445.8 M | 8.50 / 9.91 / 449.8 M |
 | 16,000 lines, in which every function makes a value of a `Table [n]` with a limit in it: without the brackets / with them | – | 3,430 / 6,963 M |
 | `./check` after an edit | 23.3 G | 25.0 G |
+
+## 12. What an item is, and what a loop keeps (bn-1vxh)
+
+Point 2 left out everything about items and loops. Of 47 small functions that a reviewer wrote with true lengths and limits, 16 were refused for that reason, now 4 (6 more have
+mistakes of another kind). Of 12 programs of the kind that people write it was four, now none. `proven.ml` has two more questions, and neither knows a special case:
+
+- **`any_item`: what is an item of this array?** For `map(ys, f)` it is `f` of an item of `ys`, worked out from the body of `f`; `zip` takes both from the same place;
+  `filter` and `takeWhile` add that `f` is true for it, and `all(xs, f)` behind an `if` says that for `xs`. Two items are only the same if they are from the same place of the same array.
+- **`about_loop`: what does it keep?** Worked out as by hand: if the state has the length of the start before a round, has it that behind it? If it is at least 0, is it still?
+  Then it is true of the result too, also for one part of a tuple or a record. A `sum` of what is at least 0 is at least 0.
+  Only what the function itself requires is known there, and not the `if` around the loop: the same loop can stand somewhere else.
+- **Two lambdas are the same function only if they stand equally deep, and if no guard and no `?` leaves them in the middle.** A review found wrong proofs here, four of seven were in main
+  before: `x ↦ …` with `guard x > 7 else 1` in the middle and a `5` at its end counted as `_ ↦ 5`, and in `y ↦ map(ys, _ ↦ y)` the inner lambda counted as a `z ↦ z` from outside,
+  since both parameters had the name "the one at depth 0". `same` decides that now too. The random programs had no lambdas like that; now they do (`nested`), and with one of the two mistakes 20 of 400
+  find it.
+- Each has its own steps, so other questions in the function still have theirs.
+
+Not proven: products, and `a × 100 // b` behind `a ≤ b`; that a loop stays below something; that `x` in `find(xs, f) is Some(x)` or `filter(xs, f) is [x, ..]` is one of those; what a function of one's own keeps if its signature does not say so. The signature
+`cut(xs: Array a, keep: Array I64 [n]) → Array a [n]` says it.
+`test/good/obvious.tes` has 29 places that were refused before, `test/refused/obvious.txt` 70 that only look like them. The random programs make such arrays and loops too.
+The message names the value and the condition: `nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …`.
+It costs 1 % of `check` for the 16,000 lines of point 11, and nothing where no length and no limit is written.

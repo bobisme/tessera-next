@@ -29,7 +29,7 @@ i(xs: Array I64) → Result F64 String
   validates xs ≠ [] else "empty"
   ← Ok(average([1, ..xs]) + average(xs))
 j(xs: Array I64) → F64 ← if xs = [] then 0.0 else 1.0
--- 22:29: average requires ¬isEmpty(xs)
+-- proven
 
 == almost the same is not enough
 average(xs: Array I64) → F64

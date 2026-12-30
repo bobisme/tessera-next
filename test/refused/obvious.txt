@@ -1,0 +1,365 @@
+== what a loop does not keep
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Pct ← ⟨p: I64[0..=100]⟩
+type Item ← ⟨stock: I64[0..], marks: Array I64 [1..]⟩
+type Five ← ⟨x: I64[5..=5]⟩
+type Free ← ⟨x: I64⟩
+type S ← ⟨a: I64, b: I64⟩
+need(n: I64[2..]) → I64 ← n
+zero(n: I64[0..=0]) → I64 ← n
+mean(xs: Array F64 [1..]) → F64 ← sum(xs) ÷ F64.from(length(xs))
+# a fold that grows
+f1(xs: Array I64 [n], ks: Array I64) → Array I64 [n] ← fold(ks, xs, (ys, k) ↦ [..ys, k])
+# a fold that grows in one branch
+f2(xs: Array I64 [n], ks: Array I64) → Array I64 [n] ← fold(ks, xs, (ys, k) ↦ if k > 3 then filter(ys, y ↦ y > k) else ys)
+# a fold that swaps two
+f3(xs: Array I64 [n], zs: Array I64, ks: Array I64) → Array I64 [n] ←
+  (a, _) ← fold(ks, (xs, zs), ((a, b), _) ↦ (b, a))
+  a
+# a fold with a guard
+f4(xs: Array I64 [n], ks: Array I64) → Array I64 [n] ← fold(ks, xs, (ys, k) ↦
+    guard k > 3 else []
+    ys)
+# a fold that goes down
+f5(xs: Array I64) → I64[0..] ← fold(xs, 0, (n, x) ↦ n + x)
+# a fold from below
+f6(xs: Array I64) → I64[0..] ← fold(xs, -1, (n, _) ↦ n + 1)
+# a fold from a parameter
+f7(xs: Array I64, k: I64) → I64[0..] ← fold(xs, k, (n, _) ↦ n + 1)
+# a sum that may be below
+f8(xs: Array I64) → I64[0..] ← sum(filter(xs, x ↦ x > -3))
+# a sum of differences
+f9(xs: Array Item) → I64[0..] ← sum(map(xs, x ↦ x.stock - 1))
+# a loop that a guard of another place helps
+f10(xs: Array I64, k: I64) → I64 ←
+  a ← if k ≥ 0 then fold(xs, 2, (n, _) ↦ n + k) else 0
+  need(fold(xs, 2, (n, _) ↦ n + k)) + a
+# a fold that ends below
+f11(xs: Array I64) → I64[0..] ← fold(xs, 0, (n, x) ↦ if x > 5 then -1 else n + 1)
+# a fold with a record
+f12(xs: Array I64) → I64[0..] ←
+  s: S ← ⟨a: 0, b: -1⟩
+  fold(xs, s, (o, _) ↦ ⟨a: o.b, b: o.a⟩).a
+# a fold with a record, b
+f13(xs: Array I64) → I64[0..] ←
+  s: S ← ⟨a: 0, b: -1⟩
+  fold(xs, s, (o, _) ↦ ⟨a: o.a + 1, b: o.b + 1⟩).b
+# a fold whose start is the wrong one
+f14(xs: Array I64 [n], ys: Array I64) → Array I64 [n] ← fold(xs, ys, (all, k) ↦ map(all, x ↦ x + k))
+# a length in a tuple
+f15(xs: Array I64 [n], ys: Array I64) → Array I64 [n] ←
+  (_, b) ← fold(xs, (xs, ys), ((a, b), k) ↦ (map(a, x ↦ x + k), map(b, x ↦ x + k)))
+  b
+# grows only when it is short
+f16(xs: Array I64 [n]) → Array I64 [n] ← fold(xs, xs, (a, k) ↦ if length(a) < 5 then [..a, k] else a)
+# a parameter in a fold
+f17(g: I64 → I64, xs: Array I64) → I64[0..] ← fold(xs, 0, (n, x) ↦ if g(x) ≥ 0 then n + g(x) else n)
+# sum over a sum
+f18(xs: Array (Array I64)) → I64[0..] ← sum(map(xs, row ↦ sum(row)))
+# requires of another function
+g19(k: I64) → I64
+  requires k ≥ 0
+  ← sum(map([1, 2], _ ↦ k))
+f19(k: I64, xs: Array I64) → I64[0..] ← sum(map(xs, _ ↦ k))
+# an if around the loop
+f20(xs: Array I64, k: I64) → I64 ← (if k ≥ 0 then sum(map(xs, _ ↦ k)) else 0) + need(2 + sum(map(xs, _ ↦ k)))
+-- 11:56: f1 gives back Array I64 [n]; nothing says that length(value) = length(xs). Give it a name and compare first: value ← …, then guard length(value) = length(xs) else …
+-- 13:56: f2 gives back Array I64 [n]; nothing says that length(value) = length(xs). Give it a name and compare first: value ← …, then guard length(value) = length(xs) else …
+-- 17:3: f3 gives back Array I64 [n]; nothing says that length(a) = length(xs). Say it in front of this, as in: guard length(a) = length(xs) else …
+-- 19:56: f4 gives back Array I64 [n]; nothing says that length(value) = length(xs). Give it a name and compare first: value ← …, then guard length(value) = length(xs) else …
+-- 23:32: f5 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 25:32: f6 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 27:40: f7 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 29:32: f8 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 31:33: f9 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 35:8: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 37:33: f11 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 41:41: f12 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 45:49: f13 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 47:57: f14 gives back Array I64 [n]; nothing says that length(xs) = length(value). Give it a name and compare first: value ← …, then guard length(xs) = length(value) else …
+-- 51:3: f15 gives back Array I64 [n]; nothing says that length(b) = length(xs). Say it in front of this, as in: guard length(b) = length(xs) else …
+-- 53:42: f16 gives back Array I64 [n]; nothing says that length(value) = length(xs). Give it a name and compare first: value ← …, then guard length(value) = length(xs) else …
+-- 55:47: f17 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 57:41: f18 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 62:41: f19 gives back I64[0..]; nothing says that 0 ≤ value. Give it a name and compare first: value ← …, then guard 0 ≤ value else …
+-- 64:88: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+
+== two items are not the same one
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Pct ← ⟨p: I64[0..=100]⟩
+type Item ← ⟨stock: I64[0..], marks: Array I64 [1..]⟩
+type Five ← ⟨x: I64[5..=5]⟩
+type Free ← ⟨x: I64⟩
+type S ← ⟨a: I64, b: I64⟩
+need(n: I64[2..]) → I64 ← n
+zero(n: I64[0..=0]) → I64 ← n
+mean(xs: Array F64 [1..]) → F64 ← sum(xs) ÷ F64.from(length(xs))
+# items of two places
+f1(xs: Array I64) → Array I64 ← flatMap(xs, x ↦ map(xs, y ↦ need(x - y + 2)))
+# zip with the reverse
+f2(xs: Array I64) → Array I64 ← map(zip(xs, reverse(xs)), ((x, y)) ↦ need(x - y + 2))
+# zip with the next
+f3(xs: Array I64) → Array I64 ← map(zip(drop(xs, 1), dropLast(xs, 1)), ((x, y)) ↦ need(x - y + 2))
+# zip with itself sorted
+f4(xs: Array I64) → Array I64 ← map(zip(xs, sort(xs)), ((x, y)) ↦ need(x - y + 2))
+# enumerate two of them
+f5(xs: Array I64, ys: Array I64) → Array I64 ← flatMap(enumerate(xs), ((i, _)) ↦ map(enumerate(ys), ((j, _)) ↦ zero(i - j)))
+# enumerate behind a filter
+f6(xs: Array I64) → Array I64 ← map(zip(enumerate(xs), enumerate(filter(xs, x ↦ x > 0))), (((_, x), (_, y))) ↦ zero(x - y))
+# the place behind a sort
+f7(xs: Array I64) → Array I64 ← map(enumerate(sortBy(enumerate(xs), .1)), ((i, (j, _))) ↦ zero(i - j))
+# rows and columns
+f8(xs: Array (Array I64)) → Array I64 ← flatMap(xs, row ↦ map(xs, other ↦ zero(length(row) - length(other))))
+# a parameter that may read, zipped
+f9(g: String → I64, ts: Array String) → Array I64 ← map(zip(map(ts, g), map(ts, g)), ((a, b)) ↦ zero(a - b))
+# enumerate a shorter one
+f10(xs: Array I64 [n], ks: Array I64) → Array I64 ← map(enumerate(ks), ((i, _)) ↦ if n > 0 then zero(max(0, i - n + 1)) else 0)
+# the last place of enumerate
+f11(xs: Array I64) → Array I64 ← map(enumerate(xs), ((i, _)) ↦ zero(max(0, i - length(xs) + 2)))
+# bound names mixed up
+f12(ys: Array I64, zs: Array I64) → Array I64 ←
+  h ← (n: I64, x: I64) ↦ n + sum(map(ys, y ↦ y - x))
+  map(zs, a ↦ zero(fold(map(ys, z ↦ z + a), 0, h) - fold(map(ys, z ↦ z + a), 0, (n, _) ↦ n + sum(map(ys, y ↦ y - y)))))
+# a rule of another lambda
+f13(a: Array Five, b: Array Free) → Array I64 ← if sum(map(a, p ↦ p.x)) > 3 then map(b, p ↦ need(p.x)) else []
+-- 11:72: need wants n: I64[2..]; nothing says that 2 ≤ x - y + 2. Say it in front of this, as in: guard 2 ≤ x - y + 2 else …
+-- 13:81: need wants n: I64[2..]; nothing says that 2 ≤ x - y + 2. Say it in front of this, as in: guard 2 ≤ x - y + 2 else …
+-- 15:94: need wants n: I64[2..]; nothing says that 2 ≤ x - y + 2. Say it in front of this, as in: guard 2 ≤ x - y + 2 else …
+-- 17:78: need wants n: I64[2..]; nothing says that 2 ≤ x - y + 2. Say it in front of this, as in: guard 2 ≤ x - y + 2 else …
+-- 19:119: zero wants n: I64[0..=0]; nothing says that 0 ≤ i - j ≤ 0. Say it in front of this, as in: guard 0 ≤ i - j ≤ 0 else …
+-- 21:119: zero wants n: I64[0..=0]; nothing says that 0 ≤ x - y ≤ 0. Say it in front of this, as in: guard 0 ≤ x - y ≤ 0 else …
+-- 23:98: zero wants n: I64[0..=0]; nothing says that 0 ≤ i - j ≤ 0. Say it in front of this, as in: guard 0 ≤ i - j ≤ 0 else …
+-- 25:92: zero wants n: I64[0..=0]; nothing says that 0 ≤ length(row) - length(other) ≤ 0. Say it in front of this, as in: guard 0 ≤ length(row) - length(other) ≤ 0 else …
+-- 27:104: zero wants n: I64[0..=0]; nothing says that 0 ≤ a - b ≤ 0. Say it in front of this, as in: guard 0 ≤ a - b ≤ 0 else …
+-- 29:102: zero wants n: I64[0..=0]; nothing says that 0 ≤ max(0, i - n + 1) ≤ 0. Compare first, with an if or a guard, or make it so that it is true for every input
+-- 31:69: zero wants n: I64[0..=0]; nothing says that 0 ≤ max(0, i - length(xs) + 2) ≤ 0. Compare first, with an if or a guard, or make it so that it is true for every input
+-- 35:51: zero wants n: I64[0..=0]; nothing says that 0 ≤ n ≤ 0. Give it a name and compare first: n ← …, then guard 0 ≤ n ≤ 0 else …
+-- 37:99: need wants n: I64[2..]; nothing says that 2 ≤ p.x. Say it in front of this, as in: guard 2 ≤ p.x else …
+
+== what was asked of other items
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Pct ← ⟨p: I64[0..=100]⟩
+type Item ← ⟨stock: I64[0..], marks: Array I64 [1..]⟩
+type Five ← ⟨x: I64[5..=5]⟩
+type Free ← ⟨x: I64⟩
+type S ← ⟨a: I64, b: I64⟩
+need(n: I64[2..]) → I64 ← n
+zero(n: I64[0..=0]) → I64 ← n
+mean(xs: Array F64 [1..]) → F64 ← sum(xs) ÷ F64.from(length(xs))
+# filter by something else
+f1(xs: Array I64) → Array Pct ← map(filter(xs, x ↦ 0 ≤ x), x ↦ ⟨p: x⟩)
+# what the filter took out
+f2(xs: Array I64) → Array Pct ← map(filter(xs, x ↦ ¬(0 ≤ x ≤ 100)), x ↦ ⟨p: x⟩)
+# the array before the filter
+f3(xs: Array I64) → Array Pct ←
+  ys ← filter(xs, x ↦ 0 ≤ x ≤ 100)
+  if length(ys) > 3 then map(xs, x ↦ ⟨p: x⟩) else []
+# any instead of all
+f4(xs: Array I64) → Array Pct ← if any(xs, x ↦ 0 ≤ x ≤ 100) then map(xs, x ↦ ⟨p: x⟩) else []
+# not all
+f5(xs: Array I64) → Array Pct ← if all(xs, x ↦ 0 ≤ x ≤ 100) then [] else map(xs, x ↦ ⟨p: x⟩)
+# all of another
+f6(xs: Array I64, ys: Array I64) → Array Pct ← if all(ys, x ↦ 0 ≤ x ≤ 100) then map(xs, x ↦ ⟨p: x⟩) else []
+# all or something
+f7(xs: Array I64, c: Bool) → Array Pct ← if all(xs, x ↦ 0 ≤ x ≤ 100) ∨ c then map(xs, x ↦ ⟨p: x⟩) else []
+# a filter with a guard
+f8(xs: Array I64, c: Bool) → Array Pct ← map(filter(xs, x ↦
+    guard c else true
+    0 ≤ x ≤ 100), x ↦ ⟨p: x⟩)
+# a map with a guard
+f9(xs: Array I64, c: Bool) → Array Pct ← map(map(xs, x ↦
+    guard c else x
+    5), x ↦ ⟨p: x⟩)
+# a guard in the middle of a map
+f10(xs: Array I64) → Array Pct ← map(map(xs, x ↦
+    n ←
+      guard x > 3 else x
+      5
+    n), n ↦ ⟨p: n⟩)
+# a ? in a map
+look(x: I64) → Result I64 String ← if x > 3 then Ok(x) else Err("no")
+f11(xs: Array I64) → Array I64 ← map(map(xs, x ↦ Ok(look(x)? + 1)), r ↦ match r
+    Ok(_) → 2
+    Err(why) → need(length(why) - 1))
+# what dropWhile leaves
+f12(xs: Array I64) → I64 ← sum(map(dropWhile(xs, x ↦ x ≥ 2), need))
+# all of the first ones
+f13(xs: Array I64) → Array I64 ← if all(take(xs, 2), x ↦ x ≥ 2) then map(xs, need) else []
+# all of a changed one
+f14(xs: Array I64) → Array I64 ← if all(map(xs, x ↦ x + 1), x ↦ x ≥ 2) then map(xs, need) else []
+# all, behind its if
+f15(xs: Array I64) → Array I64 ←
+  n ← if all(xs, x ↦ x ≥ 2) then 1 else 0
+  map(xs, x ↦ need(x + n))
+# every row, all of one
+f16(xs: Array (Array I64)) → Array I64 ← flatMap(filter(xs, row ↦ any(row, x ↦ x ≥ 2)), row ↦ map(row, need))
+# a function that may read
+f17(g: String → I64, ts: Array String) → Array I64 ← if all(ts, t ↦ g(t) ≥ 2) then map(ts, t ↦ need(g(t))) else []
+# windows one longer
+f18(xs: Array F64 [n], width: I64[1..=n]) → Array F64 [n - width + 2] ← map(windows(xs, width), mean)
+# windows of nothing
+f19(xs: Array I64, w: I64[1..]) → Array I64 [1..] ← map(windows(xs, w), sum)
+# empty and not
+f20(xs: Array F64) → F64 ← if xs = [] then mean(xs) else 0.0
+# not another one
+f21(xs: Array F64) → F64 ← if xs ≠ [1.0] then mean(xs) else 0.0
+# keys of another
+f22(d: Dict String I64, e: Dict String I64) → Table ← ⟨names: keys(d), ages: values(e)⟩
+# values of another entry
+f23(d: Dict String I64) → Array I64 ← if all(keys(d), k ↦ length(k) ≥ 2) then map(values(d), need) else []
+-- 11:68: Pct wants p: I64[0..=100]; nothing says that 0 ≤ x ≤ 100. Say it in front of this, as in: guard 0 ≤ x ≤ 100 else …
+-- 13:77: Pct wants p: I64[0..=100]; here that is never so
+-- 17:42: Pct wants p: I64[0..=100]; nothing says that 0 ≤ x ≤ 100. Say it in front of this, as in: guard 0 ≤ x ≤ 100 else …
+-- 19:82: Pct wants p: I64[0..=100]; nothing says that 0 ≤ x ≤ 100. Say it in front of this, as in: guard 0 ≤ x ≤ 100 else …
+-- 21:90: Pct wants p: I64[0..=100]; nothing says that 0 ≤ x ≤ 100. Say it in front of this, as in: guard 0 ≤ x ≤ 100 else …
+-- 23:97: Pct wants p: I64[0..=100]; nothing says that 0 ≤ x ≤ 100. Say it in front of this, as in: guard 0 ≤ x ≤ 100 else …
+-- 25:95: Pct wants p: I64[0..=100]; nothing says that 0 ≤ x ≤ 100. Say it in front of this, as in: guard 0 ≤ x ≤ 100 else …
+-- 29:27: Pct wants p: I64[0..=100]; nothing says that 0 ≤ x ≤ 100. Say it in front of this, as in: guard 0 ≤ x ≤ 100 else …
+-- 33:17: Pct wants p: I64[0..=100]; nothing says that 0 ≤ x ≤ 100. Compare first, with an if or a guard, or make it so that it is true for every input
+-- 39:17: Pct wants p: I64[0..=100]; nothing says that 0 ≤ n ≤ 100. Say it in front of this, as in: guard 0 ≤ n ≤ 100 else …
+-- 44:33: need wants n: I64[2..]; nothing says that 2 ≤ length(why) - 1. Say it in front of this, as in: guard 2 ≤ length(why) - 1 else …
+-- 46:62: need wants n: I64[2..]; handed on by its name, and nothing says that 2 ≤ n for all that it gets. Write a lambda that compares first
+-- 48:78: need wants n: I64[2..]; handed on by its name, and nothing says that 2 ≤ n for all that it gets. Write a lambda that compares first
+-- 50:85: need wants n: I64[2..]; handed on by its name, and nothing says that 2 ≤ n for all that it gets. Write a lambda that compares first
+-- 54:22: need wants n: I64[2..]; nothing says that 2 ≤ x + n. Compare first, with an if or a guard, or make it so that it is true for every input
+-- 56:104: need wants n: I64[2..]; handed on by its name, and nothing says that 2 ≤ n for all that it gets. Write a lambda that compares first
+-- 58:101: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 60:73: f18 gives back Array F64 [n - width + 2]; here that is never so
+-- 62:53: f19 gives back Array I64 [1..]; nothing says that 1 ≤ max(0, length(xs) - w + 1). Compare first, with an if or a guard, or make it so that it is true for every input
+-- 64:49: mean wants xs: Array F64 [1..], but it has the length 0
+-- 66:52: mean wants xs: Array F64 [1..]; nothing says that 1 ≤ length(xs). Say it in front of this, as in: guard 1 ≤ length(xs) else …
+-- 68:78: Table wants ages: Array I64 [n]; nothing says that length(d) = length(e). Say it in front of this, as in: guard length(d) = length(e) else …
+-- 70:94: need wants n: I64[2..]; handed on by its name, and nothing says that 2 ≤ n for all that it gets. Write a lambda that compares first
+
+== an item that was read, read once more
+use std.fs
+need(n: I64[2..]) → I64 ← n
+zero(n: I64[0..=0]) → I64 ← n
+size(p: String) → I64
+  uses fs.read
+  ← if fs.readText(p) is Ok(x) then length(x) else 0
+# one lambda that reads, two items
+f1(ts: Array String) → Array I64
+  uses fs.read
+  ←
+  got ← map(ts, _ ↦ size("a"))
+  flatMap(got, x ↦ map(got, y ↦ zero(x - y)))
+# two maps by name
+f2(ts: Array String) → Array I64
+  uses fs.read
+  ←
+  map(zip(map(ts, size), map(ts, size)), ((a, b)) ↦ zero(a - b))
+# two maps with one named lambda
+f3(ts: Array String) → Array I64
+  uses fs.read
+  ←
+  look ← (t: String) ↦ size(t)
+  map(zip(map(ts, look), map(ts, look)), ((a, b)) ↦ zero(a - b))
+# read, and read again in the pair
+f4(ts: Array String) → Array I64
+  uses fs.read
+  ←
+  map(map(ts, t ↦ (size(t), size(t))), ((a, b)) ↦ zero(a - b))
+# filter by reading, then read
+f5(ts: Array String) → Array I64
+  uses fs.read
+  ←
+  map(filter(ts, t ↦ size(t) ≥ 2), t ↦ need(size(t)))
+# all by reading, then read
+f6(ts: Array String) → Array I64
+  uses fs.read
+  ←
+  if all(ts, t ↦ size(t) ≥ 2) then map(map(ts, size), need) else []
+-- 12:40: zero wants n: I64[0..=0]; nothing says that 0 ≤ x - y ≤ 0. Say it in front of this, as in: guard 0 ≤ x - y ≤ 0 else …
+-- 17:60: zero wants n: I64[0..=0]; nothing says that 0 ≤ a - b ≤ 0. Say it in front of this, as in: guard 0 ≤ a - b ≤ 0 else …
+-- 23:60: zero wants n: I64[0..=0]; nothing says that 0 ≤ a - b ≤ 0. Say it in front of this, as in: guard 0 ≤ a - b ≤ 0 else …
+-- 28:58: zero wants n: I64[0..=0]; nothing says that 0 ≤ a - b ≤ 0. Say it in front of this, as in: guard 0 ≤ a - b ≤ 0 else …
+-- 33:45: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 38:55: need wants n: I64[2..]; handed on by its name, and nothing says that 2 ≤ n for all that it gets. Write a lambda that compares first
+
+== the message names something new
+need(n: I64[2..]) → I64 ← n
+free(xs: Array I64) → I64 ← need(fold(xs, 2, (m, x) ↦ m × x))
+parameter(n: I64, xs: Array I64) → I64 ← n + need(fold(xs, 2, (m, x) ↦ m × x))
+bound(xs: Array I64) → I64 ←
+  n ← length(xs)
+  n + need(fold(xs, 2, (m, x) ↦ m × x))
+none(n: I64, xs: Array I64, value: I64) → I64 ← n + value + need(fold(xs, 2, (m, x) ↦ m × x))
+-- 2:34: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 3:51: need wants n: I64[2..]; nothing says that 2 ≤ value. Give it a name and compare first: value ← …, then guard 2 ≤ value else …
+-- 6:12: need wants n: I64[2..]; nothing says that 2 ≤ value. Give it a name and compare first: value ← …, then guard 2 ≤ value else …
+-- 7:66: need wants n: I64[2..]; nothing says that 2 ≤ found. Give it a name and compare first: found ← …, then guard 2 ≤ found else …
+
+== the message does not take the name of a constant
+value ← 3
+need(n: I64[2..]) → I64 ← n
+constant(n: I64, xs: Array I64) → I64 ← n + value + need(fold(xs, 2, (m, x) ↦ m × x))
+-- 3:58: need wants n: I64[2..]; nothing says that 2 ≤ found. Give it a name and compare first: found ← …, then guard 2 ≤ found else …
+
+== lambdas that are not the same one
+zero(n: I64[0..=0]) → I64 ← n
+low(n: I64[0..]) → I64 ← n
+# a guard leaves it in the middle
+f1(xs: Array I64) → I64 ←
+  a ← map(xs, x ↦
+    y ←
+      guard x > 7 else 1
+      5
+    y)
+  zero(sum(a) - sum(map(xs, _ ↦ 5)))
+# a ? leaves it
+look(x: I64) → Result I64 String ← if x > 3 then Ok(x) else Err("no")
+f2(xs: Array I64) → I64 ←
+  a ← map(xs, x ↦ Ok(look(x)? + 1))
+  b ← map(xs, x ↦ Ok(mapErr(look(x), why ↦ f"{why}, {x}")? + 1))
+  zero(length(f"{a}") - length(f"{b}"))
+# a filter with such a guard
+f3(xs: Array I64) → Array I64 ←
+  a ← filter(xs, x ↦ x ≥ 0)
+  b ← filter(xs, x ↦
+    y ←
+      guard x > -9 else true
+      x
+    y ≥ 0)
+  if length(a) > 5 then [] else map(b, x ↦ low(x))
+# a loop with such a guard
+f4(xs: Array I64 [n], ks: Array I64) → Array I64 [n] ←
+  a ← fold(ks, xs, (ys, _) ↦ ys)
+  b ← fold(ks, xs, (ys, k) ↦
+    zs ←
+      guard k > 3 else []
+      ys
+    zs)
+  if length(a) > 5 then xs else b
+# the parameter of a function from outside, and that of the lambda around it
+f5(xs: Array I64, ys: Array I64) → I64 ←
+  id ← (z: I64) ↦ z
+  a ← map(xs, _ ↦ sum(map(ys, id)))
+  b ← map(xs, y ↦ sum(map(ys, _ ↦ y)))
+  zero(sum(a) - sum(b))
+# the same with a constant
+ids ← [(z: I64) ↦ z]
+f6(xs: Array I64, ys: Array I64) → I64 ←
+  a ← map(xs, _ ↦ sum(map(ys, ids[0])))
+  b ← map(xs, y ↦ sum(map(ys, _ ↦ y)))
+  zero(sum(a) - sum(b))
+# the same in a filter
+f7(xs: Array I64, ys: Array I64) → Array I64 ←
+  fine ← (z: I64) ↦ z ≥ 0
+  a ← map(xs, _ ↦ filter(ys, fine))
+  b ← map(xs, y ↦ filter(ys, _ ↦ y ≥ 0))
+  if length(a) > 5 then [] else flatMap(b, r ↦ map(r, x ↦ low(x)))
+-- 10:15: zero wants n: I64[0..=0]; nothing says that 0 ≤ n ≤ 0. Give it a name and compare first: n ← …, then guard 0 ≤ n ≤ 0 else …
+-- 16:23: zero wants n: I64[0..=0]; nothing says that 0 ≤ n ≤ 0. Give it a name and compare first: n ← …, then guard 0 ≤ n ≤ 0 else …
+-- 25:48: low wants n: I64[0..]; nothing says that 0 ≤ x. Say it in front of this, as in: guard 0 ≤ x else …
+-- 34:33: f4 gives back Array I64 [n]; nothing says that length(b) = length(xs). Say it in front of this, as in: guard length(b) = length(xs) else …
+-- 40:15: zero wants n: I64[0..=0]; nothing says that 0 ≤ sum(a) - sum(b) ≤ 0. Say it in front of this, as in: guard 0 ≤ sum(a) - sum(b) ≤ 0 else …
+-- 46:15: zero wants n: I64[0..=0]; nothing says that 0 ≤ sum(a) - sum(b) ≤ 0. Say it in front of this, as in: guard 0 ≤ sum(a) - sum(b) ≤ 0 else …
+-- 52:63: low wants n: I64[0..]; nothing says that 0 ≤ x. Say it in front of this, as in: guard 0 ≤ x else …
+
+== an order of one's own in a tuple
+type R ← ⟨read: String → I64, k: I64⟩
+  (a: R) < (b: R) ← a.read("ticks.txt") < b.read("ticks.txt")
+need(n: I64[2..]) → I64 ← n
+f(a: R, b: R, k: I64) → I64 ← if (a, 1) < (b, 1) then (if (a, 1) < (b, 1) then 2 else need(k)) else 2
+-- 4:92: need wants n: I64[2..]; nothing says that 2 ≤ k. Say it in front of this, as in: guard 2 ≤ k else …

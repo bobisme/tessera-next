@@ -41,13 +41,13 @@ f(text: String) → I64 ←
 == text of a number
 need(n: I64[2..]) → I64 ← n
 f() → I64 ← if length(f"{97}") ≥ 2 then need(length(f"{'a'}")) else 0
--- 2:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 2:46: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == text in a generic function
 shown(x: a) → String ← f"{x}"
 need(n: I64[2..]) → I64 ← n
 f() → I64 ← if length(shown(97)) ≥ 2 then need(length(shown('a'))) else 0
--- 3:48: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 3:48: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == text in a lambda
 need(n: I64[2..]) → I64 ← n
@@ -63,12 +63,12 @@ long(x: a) → (n: I64)
   ← length(f"{x}")
 need(n: I64[2..]) → I64 ← n
 f() → I64 ← if long(97) ≥ 2 then need(long('a')) else 0
--- 5:39: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 5:39: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == json of a character
 need(n: I64[0..=2]) → I64 ← n
 f() → I64 ← if length(toJson(97)) ≤ 2 then need(length(toJson('a'))) else 0
--- 2:49: need wants n: I64[0..=2]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 2:49: need wants n: I64[0..=2]; nothing says that 0 ≤ n ≤ 2. Give it a name and compare first: n ← …, then guard 0 ≤ n ≤ 2 else …
 
 == own look
 type A ← ⟨x: I64⟩
@@ -80,7 +80,7 @@ f(n: I64) → I64 ←
   a: A ← ⟨x: n⟩
   b: B ← ⟨x: n⟩
   if length(f"{a}") ≥ 2 then need(length(f"{b}")) else 0
--- 9:35: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 9:35: need wants n: I64[2..]; nothing says that 2 ≤ value. Give it a name and compare first: value ← …, then guard 2 ≤ value else …
 
 == own zero
 type A ← A(I64)
@@ -145,7 +145,7 @@ f(n: I64) → I64[0..=1] ←
 == a wide number
 need(n: I64[2..]) → I64 ← n
 f() → I64 ← if length(f"{F64.from(2)}") ≥ 2 then need(length(f"{2}")) else 0
--- 2:55: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 2:55: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == parsed
 need(n: I64[2..]) → I64 ← n
@@ -206,7 +206,7 @@ f(n: I64, c: Bool) → I64[0..=1] ←
 == text of an array
 need(n: I64[2..]) → I64 ← n
 f() → I64 ← if length(f"{[97]}") ≥ 2 then need(length(f"{['a']}")) else 0
--- 2:48: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 2:48: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == the parameter of another function had a limit
 type Five ← ⟨x: I64[5..=5]⟩
@@ -217,7 +217,7 @@ f(a: Five, b: Free) → I64 ←
   if applied(p ↦ p.x, a) > 100 then 0
   else if applied(_ ↦ 5, b) ≥ 2 then need(applied(p ↦ p.x, b))
   else 0
--- 7:43: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 7:43: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == two type parameters in another order
 none(x: a) → String ← f"{x}"
@@ -231,7 +231,7 @@ f(x: a, y: b) → I64 ← if two(x, y) ≥ 2 then need(two(y, x) - 1) else 0
 == zero and minus zero
 need(n: I64[0..=3]) → I64 ← n
 f() → I64 ← if length(f"{0.0}") ≤ 3 then need(length(f"{-0.0}")) else 0
--- 2:47: need wants n: I64[0..=3]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 2:47: need wants n: I64[0..=3]; nothing says that 0 ≤ n ≤ 3. Give it a name and compare first: n ← …, then guard 0 ≤ n ≤ 3 else …
 
 == a file that is read twice by a function with a name
 use std.fs

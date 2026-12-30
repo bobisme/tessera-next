@@ -1,0 +1,73 @@
+# Limits and lengths that anybody sees, without a guard for them: what an item of an array is, and what a loop keeps. refused/obvious.txt has what only looks like it.
+type Pct ← ⟨p: I64[0..=100]⟩
+type Item ← ⟨stock: I64[0..], marks: Array I64 [1..]⟩
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type State ← ⟨n: I64, all: Array I64⟩
+mean(xs: Array F64 [1..]) → F64 ← sum(xs) ÷ F64.from(length(xs))
+need(n: I64[2..]) → I64 ← n
+zero(n: I64[0..=0]) → I64 ← n
+
+# Not the empty one.
+orZero(xs: Array F64) → F64 ←
+  guard xs ≠ [] else 0.0
+  mean(xs)
+firstOf(xs: Array F64) → F64 ← if [] = xs then 0.0 else mean(xs)
+letters(t: String) → I64 ← if t ≠ "" then need(length(t) + 1) else 0
+
+# An item of a map is what its function gives for an item, and what a filter has asked is true.
+sold(items: Array Item) → Array Item ← map(items[].stock, s ↦ ⟨stock: s + 1, marks: [s]⟩)
+percents(xs: Array I64) → Array Pct ← map(filter(xs, x ↦ 0 ≤ x ≤ 100), x ↦ ⟨p: x⟩)
+sorted(xs: Array I64) → Array Pct ←
+  good ← filter(xs, x ↦ x ≥ 0 ∧ x ≤ 100)
+  map(reverse(sort(good)), x ↦ ⟨p: x⟩)
+again(ps: Array Pct) → Array Item ← map(ps[].p, p ↦ ⟨stock: p, marks: [p]⟩)
+cheap(items: Array Item) → Array Pct ← map(filter(items, i ↦ i.stock ≤ 100)[].stock, s ↦ ⟨p: s⟩)
+checked(xs: Array I64) → Array Pct ← if all(xs, x ↦ 0 ≤ x ≤ 100) then map(xs, x ↦ ⟨p: x⟩) else []
+byName(xs: Array I64) → I64 ← sum(map(takeWhile(xs, x ↦ x > 1), need))
+# Both from the same place.
+both(items: Array Item) → Array Item ← map(zip(items[].stock, items[].marks), ((s, m)) ↦ ⟨stock: s, marks: m⟩)
+less(items: Array Item) → Array Item ←
+  many ← filter(items, i ↦ i.stock > length(i.marks))
+  map(zip(many[].stock, many[].marks), ((s, m)) ↦ ⟨stock: s - length(m), marks: m⟩)
+same(xs: Array I64) → I64 ← sum(map(zip(xs, map(xs, x ↦ x + 1)), ((a, b)) ↦ zero(b - a - 1)))
+placed(items: Array Item) → Array Item ← map(enumerate(items[].stock), ((i, s)) ↦ ⟨stock: i + s, marks: [i]⟩)
+
+# Sums and loops: what is true in front of a step is true behind it.
+total(items: Array Item) → I64[0..] ← sum(items[].stock)
+sums(rows: Array (Array Item)) → I64[0..] ← sum(map(rows, row ↦ sum(row[].stock)))
+count(xs: Array I64) → I64[0..] ← fold(xs, 0, (n, _) ↦ n + 1)
+least(items: Array Item) → I64[1..] ← fold(items, 1, (n, i) ↦ n + i.stock)
+inPair(xs: Array I64) → I64[0..] ←
+  (n, m) ← fold(xs, (0, 1), ((n, m), x) ↦ (n + 1, m × x))
+  if m = 0 then 0 else n
+inRecord(xs: Array I64) → I64[0..] ←
+  start: State ← ⟨n: 0, all: []⟩
+  fold(xs, start, (s, x) ↦ ⟨n: s.n + 1, all: [..s.all, x]⟩).n
+histogram(xs: Array I64, n: I64[1..]) → Array I64 [n] ← fold(xs, Array.repeat(n, 0), (counts, x) ↦ update(counts, modulo(x, n), c ↦ c + 1))
+settled(xs: Array I64 [n], ks: Array I64) → Array I64 [n] ← fold(ks, xs, (ys, k) ↦ if k > 3 then sort(ys) else map(ys, y ↦ y + k))
+inside(xs: Array I64 [n], ks: Array I64) → Array I64 [n] ← fold(ks, xs, (ys, k) ↦ fold(ks, ys, (zs, j) ↦ map(zs, z ↦ z + j × k)))
+older(t: Table [n], years: Array I64) → Table [n] ← fold(years, t, (old, y) ↦ ⟨..old, ages: map(old.ages, a ↦ a + y)⟩)
+twice(t: Table [n]) → Table [n] ← iterate(t, 2, old ↦ ⟨..old, ages: old.ages × 2⟩)
+
+# windows, keys and values.
+moving(xs: Array F64 [n], width: I64[1..=n]) → Array F64 [n - width + 1] ← map(windows(xs, width), mean)
+table(d: Dict String I64) → Table [_] ← ⟨names: keys(d), ages: values(d)⟩
+
+test "not the empty one"
+  assert orZero([]) = 0.0 ∧ orZero([1.0, 2.0]) = 1.5 ∧ firstOf([]) = 0.0 ∧ firstOf([3.0]) = 3.0
+  assert letters("") = 0 ∧ letters("ab") = 3
+test "items"
+  a: Item ← ⟨stock: 3, marks: [1]⟩
+  b: Item ← ⟨stock: 200, marks: [4, 5]⟩
+  assert sold([a, b])[].stock = [4, 201] ∧ both([a, b]) = [a, b] ∧ less([a, b])[].stock = [2, 198] ∧ placed([a, b])[].stock = [3, 201]
+  assert percents([5, -1, 100, 101])[].p = [5, 100] ∧ sorted([5, -1, 100, 7])[].p = [100, 7, 5] ∧ cheap([a, b])[].p = [3]
+  assert again(checked([1, 2]))[].stock = [1, 2] ∧ checked([1, 101]) = [] ∧ byName([2, 3, 1, 4]) = 5 ∧ same([4, 9]) = 0
+  assert total([a, b]) = 203 ∧ sums([[a], [], [a, b]]) = 206 ∧ least([a, b]) = 204
+test "loops"
+  assert count([7, 8]) = 2 ∧ inPair([2, 3]) = 2 ∧ inPair([0]) = 0 ∧ inRecord([5, 6, 7]) = 3
+  assert histogram([0, 3, 4, -1], 3) = [2, 1, 1] ∧ settled([3, 1], [1, 5]) = [2, 4] ∧ inside([1], [2, 3]) = [26]
+  t: Table ← ⟨names: ["a", "b"], ages: [1, 2]⟩
+  assert older(t, [10, 20]).ages = [31, 32] ∧ twice(t).ages = [4, 8]
+test "windows, keys and values"
+  assert moving([1.0, 3.0, 5.0], 2) = [2.0, 4.0] ∧ moving([1.0], 1) = [1.0]
+  assert table(Dict.from([("x", 1), ("y", 2)])).ages = [1, 2]

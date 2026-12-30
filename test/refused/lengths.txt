@@ -86,8 +86,8 @@ f(days: Array I64) → Array I64 ← map(days, nextDay)
 g() → Array I64 ← map(1..=7, nextDay)
 with3(change: I64 → I64) → I64 ← change(3)
 h() → I64 ← with3(nextDay)
--- 3:44: nextDay wants day: Day, which is [1..=7]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
--- 6:19: nextDay wants day: Day, which is [1..=7]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+-- 3:44: nextDay wants day: Day, which is [1..=7]; handed on by its name, and nothing says that 1 ≤ day ≤ 7 for all that it gets. Write a lambda that compares first
+-- 6:19: nextDay wants day: Day, which is [1..=7]; handed on by its name, and nothing says that 1 ≤ day ≤ 7 for all that it gets. Write a lambda that compares first
 
 == in a constant, a test and a property
 type Day ← I64[1..=7]
@@ -117,7 +117,7 @@ f(n: I64) → I64
 
 == a list that a loop changes
 f(xs: Array I64 [n]) → Array I64 [n] ← fold(xs, xs, (all, x) ↦ filter(all, y ↦ y ≠ x))
--- 1:40: f gives back Array I64 [n]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 1:40: f gives back Array I64 [n]; nothing says that length(xs) = length(value). Give it a name and compare first: value ← …, then guard length(xs) = length(value) else …
 
 == a square says nothing
 same(a: Array I64 [n], b: Array I64 [n]) → I64 ← n + length(b)
@@ -137,9 +137,9 @@ both(a: I64, day: Day) → I64 ← a + day
 last() → I64 ←
   f ← fold(1..=7, both, (f, _) ↦ f)
   f(0, 99)
--- 4:19: nextDay wants day: Day, which is [1..=7]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+-- 4:19: nextDay wants day: Day, which is [1..=7]; handed on by its name, and nothing says that 1 ≤ day ≤ 7 for all that it gets. Write a lambda that compares first
 -- 6:57: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ e ≤ 7. Say it in front of this, as in: guard 1 ≤ e ≤ 7 else …
--- 9:19: both wants day: Day, which is [1..=7]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+-- 9:19: both wants day: Day, which is [1..=7]; handed on by its name, and nothing says that 1 ≤ day ≤ 7 for all that it gets. Write a lambda that compares first
 
 == what a guard in a for gives back
 f(xs: Array I64 [n], rows: Array (Array I64)) → Array I64 [n] ←
@@ -336,7 +336,7 @@ nextDay(day: Day) → Day ← modulo(day, 7) + 1
 n ← length([1])
 test nextDay
   "a": n ⇒ 1
--- 5:8: nextDay wants day: Day, which is [1..=7]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 5:8: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ day ≤ 7. Give it a name and compare first: day ← …, then if 1 ≤ day ≤ 7 then … else …
 
 == a name inside of a pattern
 f((a, b): (I64, I64), xs: Array I64 [a]) → I64 ← length(xs) + b
@@ -463,7 +463,7 @@ g(n: I64) → I64 ← sizes.nextDay(n)
 pub type Day ← I64[1..=7]
 pub nextDay(day: Day) → Day ← modulo(day, 7) + 1
 pub twice(n: I64) → I64 ← n × 2
--- 2:33: nextDay wants day: Day, which is [1..=7]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 2:33: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ day ≤ 7. Give it a name and compare first: day ← …, then guard 1 ≤ day ≤ 7 else …
 -- 3:33: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
 
 == a function that calls itself and ends wrongly

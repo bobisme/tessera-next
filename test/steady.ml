@@ -52,7 +52,7 @@ let verdicts text =
       in
       let limit ((at : Syntax.pos), why) =
         let has words = match Str.search_forward (Str.regexp_string words) why 0 with _ -> true | exception Not_found -> false in
-        (Hashtbl.find around at.line, ("a length or limit", if has "too much to work out" then "too much" else if has "nothing says" then "unsaid" else if has "nobody knows what it gets" then "handed on" else "never"))
+        (Hashtbl.find around at.line, ("a length or limit", if has "too much to work out" then "too much" else if has "handed on by its name" then "handed on" else if has "nothing says" then "unsaid" else "never"))
       in
       let by_place (a : Proven.call) (b : Proven.call) = compare (a.at.line, a.at.col, a.words) (b.at.line, b.at.col, b.words) in
       Ok (List.stable_sort (fun (a, _) (b, _) -> compare a b) (List.filter_map one (List.sort by_place !calls) @ List.map limit (List.sort compare !through)))

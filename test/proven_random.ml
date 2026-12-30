@@ -317,6 +317,137 @@ let alike out i =
     (fun k (t, x, y) -> Printf.bprintf out "test \"%d of u%d\"\n  assert u%d(%s, %d, %d) ≥ 0\n" k i i t x y)
     [ ("\"{\\\"x\\\": 1}\"", 1, 2); ("\"{\\\"x\\\": 7}\"", 2, 1); ("\"\"", 6, 1); ("\"{\\\"x\\\": 3}\"", 0, 3) ]
 
+(* ---- items of arrays, and what loops keep ---- *)
+
+(* A function that wants a limit, with an item of an array that went through a few others, or one that promises a limit or a length for what a loop gives. *)
+let looked out i =
+  (* A name that nobody uses is refused. *)
+  let named body name = if List.exists (fun word -> word = name) (Str.split (Str.regexp "[^a-z]+") body) then name else "_" in
+  let by body = sp "%s ↦ %s" (named body "q") body in
+  let by_two body = sp "((%s, %s)) ↦ %s" (named body "q") (named body "r") body in
+  let small () = string_of_int (Random.int 6 - 1) in
+  let k () = pick [ small (); small (); "x"; "y" ] in
+  let test q = pick [ sp "%s > %s" q (k ()); sp "%s ≤ %s ≤ %s" (small ()) q (pick [ "4"; "9"; "x" ]); sp "%s ≠ %s" q (small ()); sp "%s ≥ 0 ∧ %s < %s" q q (k ()); sp "(%s < %s ∨ %s > 3)" q (small ()) q; sp "¬(%s > %s)" q (k ()) ] in
+  let changed q = pick [ sp "%s + %s" q (k ()); sp "%s × 2" q; sp "max(%s, %s)" q (k ()); sp "min(%s, %s)" q (small ()); sp "%s - %s" q (small ()); sp "(if %s then %s else %s)" (test q) q (small ()); sp "\n    guard %s else %s\n    %s" (test q) (small ()) (small ()) ] in
+  let rec one depth =
+    if depth = 0 then "zs"
+    else
+      let xs = one (depth - 1) in
+      match Random.int 13 with
+      | 0 | 1 | 2 -> sp "filter(%s, %s)" xs (by (test "q"))
+      | 3 -> sp "takeWhile(%s, %s)" xs (by (test "q"))
+      | 4 -> sp "dropWhile(%s, %s)" xs (by (test "q"))
+      | 5 | 6 | 7 -> sp "map(%s, %s)" xs (by (changed "q"))
+      | 8 -> sp "%s(%s)" (pick [ "reverse"; "sort" ]) xs
+      | 9 -> sp "drop(%s, 1)" xs
+      | 10 -> sp "[..%s, %s]" xs (k ())
+      | _ -> sp "map(%s, %s)" (two (depth - 1)) (by_two (pick [ "q - r"; "max(q, r)"; "r"; "q" ]))
+  (* As long as each other. *)
+  and two depth =
+    let xs = one depth in
+    let other () = pick [ xs; sp "reverse(%s)" xs; sp "sort(%s)" xs; sp "map(%s, %s)" xs (by (changed "q")) ] in
+    match Random.int 4 with 0 -> sp "enumerate(%s)" xs | 1 -> sp "zip(drop(%s, 1), dropLast(%s, 1))" (other ()) xs | _ -> sp "zip(%s, %s)" (other ()) (other ())
+  in
+  let state name first second =
+    let body = sp "(%s, %s)" first second in
+    sp "((%s, %s), %s) ↦ %s" (named body name) (named body "m") (named body "q") body
+  in
+  let low = Random.int 5 - 1 in
+  let limit = if Random.bool () then sp "%d.." low else sp "%d..=%d" low (low + pick [ 0; 3; 5; 9 ]) in
+  let depth = Random.int 4 in
+  let head result = Printf.bprintf out "w%d(x: I64, y: I64, zs: Array I64) → %s ←\n" i result in
+  let wrapped otherwise text = match Random.int 5 with 0 -> sp "if %s(zs, q ↦ %s) then %s else %s" (pick [ "all"; "all"; "any" ]) (test "q") text otherwise | _ -> text in
+  (match Random.int 8 with
+  | 0 | 1 | 2 | 3 ->
+      Printf.bprintf out "item%d(n: I64[%s]) → I64 ← n\n" i limit;
+      head "I64";
+      Printf.bprintf out "  %s\n"
+        (wrapped "0"
+           (if Random.int 3 = 0 then sp "sum(map(%s, %s))" (two depth) (by_two (sp "item%d(%s)" i (pick [ "q"; "r"; "q - r"; "q - r + 1"; "max(q, r)" ])))
+            else pick [ sp "sum(map(%s, q ↦ item%d(q)))" (one depth) i; sp "fold(%s, 0, (n, q) ↦ n + item%d(q))" (one depth) i; sp "sum(flatMap(%s, p ↦ map(%s, r ↦ item%d(p - r))))" (one depth) (one depth) i ]))
+  | 4 -> head (sp "I64[%s]" limit); Printf.bprintf out "  %s\n" (sp "sum(%s)" (one depth))
+  | 5 | 6 ->
+      head (sp "I64[%s]" limit);
+      let step = pick [ "n + 1"; "n + q"; "max(n, q)"; "min(n, q)"; "q"; "n - 1"; "n × 2"; sp "(if %s then n else q)" (test "q"); sp "(if %s then n + q else n)" (test "q") ] in
+      if Random.int 3 = 0 then Printf.bprintf out "  (n, _) ← fold(%s, (%s, %s), %s)\n  n\n" (one depth) (k ()) (small ()) (state "n" (pick [ step; step; "m" ]) (pick [ "m + 1"; "n"; "m" ]))
+      else Printf.bprintf out "  fold(%s, %s, (%s, %s) ↦ %s)\n" (one depth) (k ()) (named step "n") (named step "q") step
+  | _ ->
+      Printf.bprintf out "w%d(x: I64, y: I64, zs: Array I64 [n]) → Array I64 [n] ←\n" i;
+      let step = pick [ "map(all, r ↦ r + q)"; "sort(all)"; "filter(all, r ↦ r ≠ q)"; "[..all, q]"; "all"; "zs"; "drop([..all, q], 1)"; "update(all, 0, r ↦ r + q)"; sp "(if %s then reverse(all) else all)" (test "q"); sp "(if %s then drop(all, 1) else all)" (test "q") ] in
+      if Random.int 3 = 0 then Printf.bprintf out "  (all, _) ← fold(%s, (zs, %s), %s)\n  all\n" (one depth) (pick [ "zs"; "[1]" ]) (state "all" (pick [ step; step; "m" ]) (pick [ "m"; "all" ]))
+      else Printf.bprintf out "  fold(%s, %s, (%s, %s) ↦ %s)\n" (one depth) (pick [ "zs"; "reverse(zs)"; "zs"; one 1 ]) (named step "all") (named step "q") step);
+  for k = 0 to 24 do
+    let zs = pick [ "[]"; "[1]"; "[0, 2]"; "[2, -1, 3]"; "[1, 1, 4, 0]"; "[5, 3, 3]"; "[-2, 9]"; "[4, 2, 6, 1]" ] in
+    Printf.bprintf out "test \"%d of w%d\"\n  assert f\"{w%d(%d, %d, %s)}\" ≠ \"\"\n" k i i (Random.int 7 - 1) (Random.int 7 - 1) zs
+  done
+
+(* ---- lambdas in lambdas ---- *)
+
+(* Two calculations that are the same but for a little, and a question that only has an answer if they are the same: is the difference 0, is one filter's item good for the
+   other? In them functions with a name that were made outside, names of outer lambdas, and guards that leave in the middle of a value. A review found mistakes that way. *)
+let nested out i =
+  let count = ref 0 in
+  let name () = incr count; sp "v%d" !count in
+  let uses body name = List.mem name (Str.split (Str.regexp "[^a-z0-9]+") body) in
+  let rec whole depth names =
+    if depth = 0 || Random.int 5 = 0 then pick (names @ names @ [ "1"; "5"; "-1" ])
+    else
+      let next () = whole (depth - 1) names in
+      match Random.int 9 with
+      | 0 -> sp "(%s + %s)" (next ()) (next ())
+      | 1 -> sp "max(%s, %s)" (next ()) (next ())
+      | 2 | 3 | 4 | 5 -> sp "sum(map(%s, %s))" (array (depth - 1) names) (lambda (depth - 1) names)
+      | 6 -> sp "length(%s)" (array (depth - 1) names)
+      | 7 ->
+          let n = name () and q = name () in
+          let body = whole (depth - 1) (n :: q :: names) in
+          sp "fold(%s, %s, (%s, %s) ↦ %s)" (array (depth - 1) names) (next ()) (if uses body n then n else "_") (if uses body q then q else "_") body
+      | _ -> sp "(if %s > %s then %s else %s)" (next ()) (next ()) (next ()) (next ())
+  and array depth names =
+    if depth <= 0 || Random.int 3 = 0 then pick [ "xs"; "ys" ]
+    else match Random.int 3 with 0 -> sp "map(%s, %s)" (array (depth - 1) names) (lambda (depth - 1) names) | _ -> sp "filter(%s, %s)" (array (depth - 1) names) (test (depth - 1) names)
+  (* I64 → I64 *)
+  and lambda depth names =
+    if Random.int 4 = 0 then pick [ "id"; "one"; "left" ]
+    else
+      let q = name () in
+      let body = whole depth (q :: names) in
+      sp "%s ↦ %s" (if uses body q then q else "_") body
+  and test depth names =
+    if Random.int 4 = 0 then pick [ "good"; "some" ]
+    else
+      let q = name () in
+      let body = whole (min depth 1) (q :: names) in
+      sp "%s ↦ %s ≥ %d" (if uses body q then q else "_") body (Random.int 2)
+  in
+  (* The same once more, with one word changed. *)
+  let near text =
+    let words = Str.full_split (Str.regexp "\\b\\(id\\|one\\|left\\|good\\|some\\|xs\\|ys\\|1\\|5\\)\\b") text in
+    let places = List.length (List.filter (function Str.Delim _ -> true | _ -> false) words) in
+    let at = if places = 0 then -1 else Random.int places in
+    let k = ref (-1) in
+    let other = function "id" | "one" | "left" -> pick [ "id"; "one"; "left"; "_ ↦ 5"; "_ ↦ x" ] | "good" | "some" -> pick [ "good"; "some"; "_ ↦ x ≥ 0" ] | "xs" -> "ys" | "ys" -> "xs" | "1" -> "x" | _ -> "1" in
+    String.concat "" (List.map (function Str.Text text -> text | Str.Delim word -> incr k; if !k = at then other word else word) words)
+  in
+  let depth = 1 + Random.int 3 in
+  let ask, a, b =
+    match Random.int 5 with
+    | 0 | 1 | 2 -> let a = whole depth [ "x" ] in ("zero(sum(a) - sum(b))", sp "map(xs, _ ↦ %s)" a, sp "map(xs, %s)" (pick [ "_ ↦ " ^ near a; "_ ↦ " ^ near a; "_ ↦ " ^ a; lambda depth [ "x" ] ]))
+    | 3 -> let a = array depth [ "x" ] in ("zero(length(a) - length(b))", a, near a)
+    | _ -> let a = test depth [ "x" ] in ("if length(a) > 5 then 0 else sum(map(b, r ↦ sum(map(r, q ↦ low(q)))))", sp "map(xs, _ ↦ filter(ys, %s))" (pick [ "good"; a ]), sp "map(xs, %s)" (pick [ sp "_ ↦ filter(ys, %s)" (near a); "y ↦ filter(ys, _ ↦ y ≥ 0)"; "_ ↦ filter(ys, some)"; "_ ↦ filter(ys, good)" ]))
+  in
+  let text = String.concat " " [ ask; a; b ] in
+  let helpers =
+    [ ("id", "(z: I64) ↦ z"); ("one", "(_: I64) ↦ 5"); ("left", "(z: I64) ↦\n    y ←\n      guard z > 1 else 1\n      5\n    y"); ("good", "(z: I64) ↦ z ≥ 0");
+      ("some", "(z: I64) ↦\n    y ←\n      guard z > -2 else true\n      z\n    y ≥ 0") ]
+  in
+  if i = 0 then Buffer.add_string out "zero(n: I64[0..=0]) → I64 ← n\nlow(n: I64[0..]) → I64 ← n\n";
+  Printf.bprintf out "n%d(%s: I64, xs: Array I64, %s: Array I64) → I64 ←\n" i "x" "ys";
+  List.iter (fun (name, body) -> if uses text name then Printf.bprintf out "  %s ← %s\n" name body) helpers;
+  Printf.bprintf out "  a ← %s\n  b ← %s\n  %s\n" a b ask;
+  List.iteri (fun k values -> Printf.bprintf out "test \"%d of n%d\"\n  assert n%d(%s) > -1000000\n" k i i values)
+    [ "0, [0], [1]"; "1, [1], [2]"; "2, [2, -1], [-7, 3]"; "-1, [5, 0], [-2]"; "5, [-3], [0, 5]"; "0, [], [4]"; "3, [1, 2, 3], [-9, 1]" ]
+
 let program () =
   let out = Buffer.create 4000 in
   large := Random.int 3 = 0;
@@ -510,7 +641,9 @@ let program () =
     done;
   if !sized then (
     Buffer.add_string out alike_types;
-    for i = 0 to 3 do alike out i done);
+    for i = 0 to 3 do alike out i done;
+    for i = 0 to 3 do looked out i done;
+    for i = 0 to 3 do nested out i done);
   Buffer.contents out
 
 let is_at text i sub =

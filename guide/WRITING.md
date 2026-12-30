@@ -218,6 +218,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - Fields and the parts of a case may have lengths and limits too: `type Person ← ⟨name: String, age: I64[0..=150]⟩`,
   `type Sale ← Sold(I64[1..]) | Returned`. A field that is an `I64` may stand in the others: `type Span ← ⟨low: I64, high: I64[low..]⟩`.
   Every value of the type keeps them. So where one is made, or copied as in `⟨..p, age⟩`, it has to be proven; where one is read, it is known.
+- Of items is known what anybody sees: one of `filter(xs, x ↦ x > 0)`, or of `xs` behind `if all(xs, x ↦ x > 0) then`, is above 0, and one of
+  `people[].age` is the age of a person. A `sum` of what is not below 0 is not either, nor a `fold` that starts there and never goes below.
 - A record may have a length itself: `type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩`. In a signature, `Table [n]` and `Table [n + 1]`
   say how long it is, `Table` or `Table [_]` that it may be any length. To leave out rows, filter the places, once for all columns:
   `keep ← filter(0..<length(t.names), i ↦ t.ages[i] ≥ 18)`, then `map(keep, i ↦ t.names[i])` for each.
@@ -569,7 +571,9 @@ grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices
 - `sum(grid)` is refused, because a row has no `0`: that depends on its length. Say which sum you mean, as above.
 - **What the compiler knows about lengths:** arrays written out; names in signatures; `map`, `tryMap`, `sort`, `reverse`, `enumerate`, `scan`, `set`,
   `swap` and the operators keep a length, and so does `zip`; `transpose` turns two around; `0..<n`, `Array.repeat(n, 0.0)` and
-  `take(xs, n)` with the same `n` are equally long if there are so many; `[1.0, ..row]` has one more. `filter` loses it.
+  `take(xs, n)` with the same `n` are equally long if there are so many; `[1.0, ..row]` has one more. `windows(xs, width)` has
+  `length(xs) - width + 1` items, and `keys(d)` as many as `values(d)`. A `fold` keeps a length that each of its rounds keeps:
+  `fold(ks, xs, (ys, k) ↦ update(ys, k, y ↦ y + 1))` is as long as `xs`. `filter` loses it.
 - A comparison tells it, in an `if`, also in a pattern, a `guard` or a `requires`: `length(a) = length(b)`, and for grids `size(a) = size(b)`, where
   `size(grid) ⇒ (2, 3)` gives rows and columns.
 - In a signature a length may be a number that is handed over, or a sum: `zeros(n: I64) → Array F64 [n]`,

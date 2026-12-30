@@ -72,7 +72,7 @@ h() → Sale ← Sale.Both(0, [1])
 == a case that is handed on by its name
 type Sale ← Sold(I64[1..]) | Both(I64[1..], Array I64 [2..=3]) | Returned
 f(ns: Array I64) → Array Sale ← map(ns, Sale.Sold)
--- 2:41: Sale.Sold wants I64[1..]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+-- 2:41: Sale.Sold wants I64[1..]; handed on by its name, and nothing says that 1 ≤ value for all that it gets. Write a lambda that compares first
 
 == what one case says is not true of another
 type Many ← One(I64[1..]) | Any(I64)
