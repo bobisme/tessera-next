@@ -26,12 +26,12 @@ src/type_names.ml
 == a body can have any type parameter
 src/type_names.ml
 --    (free env.tparams typ);
-++    (if env.locals = [] then free env.tparams typ else None);
+++    (if Names.is_empty env.locals then free env.tparams typ else None);
 
 == a default forgets the type parameters of its field
 src/calls.ml
 --Some typ when is_default name -> { env with
-++Some typ when is_default name && locals = [] -> { env with
+++Some typ when is_default name && false -> { env with
 
 == a second name in the last line of a file is a case
 src/parser.ml

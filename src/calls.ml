@@ -22,13 +22,13 @@ let rec is_open ty =
   | Var _ -> false
 
 (* Its type is worked out when somebody asks for the first time, with the names of the file where it stands. *)
-let constant_value ?(locals = []) env name =
+let constant_value ?(locals = fun () -> Names.empty) env name =
   match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find env.world.sources name) with
   | Some value, _ -> value
   | None, (annotation, source, pos, world) ->
       if List.mem name !(world.open_constants) then error pos "the %s %s needs its own value" (if is_default name then "default of" else "constant") (String.concat "" (String.split_on_char '=' (plain name)));
       world.open_constants := name :: !(world.open_constants);
-      let env = { env with world; locals; tparams = []; given = []; returns = None; later = ref [] } in
+      let env = { env with world; locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
       (* A default can have the type parameters of its field, which were looked at with the type. *)
       let env = match annotation with Some typ when is_default name -> { env with tparams = Type_names.variables (fst (Type_names.direct world ~library:env.in_library typ)) } | _ -> env in
       (* Whoever takes the default is asked whether it keeps a limit in the type of its field. *)
@@ -323,7 +323,7 @@ let own_or_library env want (e : expr) name f first others =
                 | _ -> own (`Done value))
             | _ -> if at = value.pos then own (`Done value) else raise_again mistake))
   in
-  let is_function name = not (is_upper_name name || List.mem_assoc name env.locals || constant env name <> None) in
+  let is_function name = not (is_upper_name name || Names.mem name env.locals || constant env name <> None) in
   let before = !hints in
   match (first.e, param) with
   | _ when f.ptypes = [] -> otherwise (expr env (fresh ()) first)
@@ -397,7 +397,7 @@ let construct env want pos case arguments =
 
 let value env want e name =
   if name = "_" then error e.pos "_ leaves a gap only if it is a whole argument of a call, as in join(_, \", \"); here write a function, as in x ↦ x × 2";
-  match List.assoc_opt name env.locals with
+  match Names.find_opt name env.locals with
   | None when imported_function env name <> None -> as_value env want e.pos (Option.get (imported_function env name))
   | Some ("", _) -> error e.pos "%s is a field of this type; a default is a fixed value and cannot use the other fields" name
   | Some (own, ty) ->
@@ -441,7 +441,7 @@ let could_hold_function env key =
 
 (* A constant that holds a function is called by its name, as map(xs, name) hands it on. *)
 let is_function_constant env name =
-  (not (env.in_library || List.mem_assoc name env.locals))
+  (not (env.in_library || Names.mem name env.locals))
   &&
   match Hashtbl.find_opt env.world.program.constants name with
   | Some key when List.mem key !(env.world.open_constants) -> could_hold_function env key
@@ -461,7 +461,7 @@ let call env want e f arguments =
       let full = Option.get (imported env.world ~library:env.in_library "function" name) in
       apply env want e.pos (Option.get (library_function env full)) (List.map (fun a -> `Open a) arguments)
   | Name name when not (is_function_local env name || is_function_constant env name) -> (
-      if not (List.mem_assoc name env.locals) then need_types f.pos name;
+      if not (Names.mem name env.locals) then need_types f.pos name;
       match (arguments, own_function env name) with
       | first :: others, Some f when in_library_too env name -> own_or_library env want e name f first others
       | _, Some f -> apply env want e.pos f (List.map (fun a -> `Open a) arguments)

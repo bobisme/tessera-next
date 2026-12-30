@@ -5,6 +5,7 @@
 
 open Types
 open Typed
+module Names = Map.Make (String)
 
 type known =
   | N of int64 (* also characters *)
@@ -14,7 +15,7 @@ type known =
   | A of known list
   | P of known list
   | C of int * known list
-  | L of (string * known) list * (pattern * ty) list * expr (* a lambda, and what was known around it *)
+  | L of known Names.t * (pattern * ty) list * expr (* a lambda, and what was known around it *)
   | Open (* not known *)
 
 type looking = {
@@ -62,7 +63,7 @@ let compared t op a b =
 let rec names locals (pattern : pattern) value =
   let all locals parts values = if List.length parts = List.length values then List.fold_left2 names locals parts values else locals in
   match (pattern.p, value) with
-  | PName name, _ -> (name, value) :: locals
+  | PName name, _ -> Names.add name value locals
   | PProduct parts, P values | PCase (_, parts), C (_, values) -> all locals parts values
   | _ -> locals
 
@@ -81,11 +82,11 @@ let rec value t locals (e : expr) =
     | Rune r -> N (Int64.of_int r)
     | Bool b -> B b
     | Unit -> N 0L
-    | Local name -> Option.value (List.assoc_opt name locals) ~default:Open
+    | Local name -> Option.value (Names.find_opt name locals) ~default:Open
     | Constant name -> ( match t.constants with Some all when Hashtbl.mem all name ->
         let found : expr = Hashtbl.find all name in
         t.looked found.pos.file;
-        value t [] found
+        value t Names.empty found
       | _ -> Open)
     | Case (tag, parts) -> C (tag, List.map go parts)
     | Product parts -> P (List.map go parts)
@@ -116,14 +117,14 @@ let rec value t locals (e : expr) =
         | _, values, Some body -> given body (value t (opened f values) (whole f body))
         | _ -> Open)
     | Call ({ e = Local own; _ }, arguments) -> (
-        match List.assoc_opt own locals with
+        match Names.find_opt own locals with
         | Some (L (around, params, body)) when List.compare_lengths params arguments = 0 ->
             given body (value t (List.fold_left2 (fun locals (pattern, _) x -> names locals pattern x) around params (List.map go arguments)) body)
         | _ -> Open)
     | Lambda (params, body) -> L (locals, params, body)
     | Join _ | Show _ | Global _ | Call _ | Itself _ | Match _ | Try _ | Return _ | Is _ -> Open
 
-and opened f values = List.fold_left2 (fun locals (pattern, _) value -> names locals pattern value) [] f.params values
+and opened f values = List.fold_left2 (fun locals (pattern, _) value -> names locals pattern value) Names.empty f.params values
 
 (* As a program shows it, if that is easy. An item that is not known is a _. *)
 let rec text ty value =
@@ -173,7 +174,7 @@ let check ~find ~looked all_constants own constants tests =
         go (names around pattern (value (look_at None) around bound)) body
     | If (test, yes, no) -> (
         go around test;
-        match value (look_at None) [] test with
+        match value (look_at None) Names.empty test with
         | B true -> go around yes
         | B false -> go around no
         | _ -> all [ yes; no ])
@@ -186,7 +187,7 @@ let check ~find ~looked all_constants own constants tests =
         all arguments
     | _ -> all (children e)
   in
-  let go = go [] in
+  let go = go Names.empty in
   List.iter
     (fun id ->
       let f = find id in

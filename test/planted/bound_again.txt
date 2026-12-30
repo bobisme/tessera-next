@@ -1,7 +1,7 @@
 == a name from outside may be bound again in a lambda
 src/expressions.ml
---     if List.exists (fun (_, (own, _)) -> own = old name) env.outside then
-++     if List.exists (fun (_, (own, _)) -> own = old name) [] then
+--     if Option.map fst (Names.find_opt name env.outside) = Some (old name) then
+++     if Option.map fst (Names.find_opt name Names.empty) = Some (old name) then
 
 == a new value need not use the old one
 src/expressions.ml

@@ -174,6 +174,7 @@ type table = (string, declared) Hashtbl.t
 let shape (table : table) name arguments =
   match Hashtbl.find_opt table name with
   | None -> Basic
+  | Some { params = []; shape; _ } when arguments = [] -> shape
   | Some { params; shape; _ } -> (
       let vars = List.combine params arguments in
       match shape with

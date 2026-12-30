@@ -119,6 +119,17 @@ money(account: Account, n: I64) → Account ←
   paid ← account.paid + Money.Cents(n)
   if account.most < paid then ⟨..account, ledger, paid, most: paid⟩ else ⟨..account, ledger, paid⟩
 
+# Uses up a part of two records in a condition. The first one is needed as a whole behind it, so only the second one can be taken apart.
+fits(cells: Array I64, store: Store, n: I64, down: I64) → Bool ←
+  if down > 0 then fits(cells, store, n, down - 1)
+  else
+    held ← [cells, written(store, n).slots]
+    length(held[if n < 0 then 0 else 1]) > n
+
+second(table: Table, state: State, n: I64) → (Table, State) ←
+  if fits(table.cells, state.store, n, 1) then (table, ⟨..state, store: ⟨slots: Array.repeat(n + 2, 0)⟩⟩)
+  else (table, ⟨..state, store: ⟨slots: Array.repeat(n + 2, 0)⟩, names: 1⟩)
+
 # The store is used up in a condition, or in a guard with another case behind it.
 spent(store: Store, n: I64, down: I64) → I64 ← if down > 0 then spent(store, n, down - 1) else sum(written(store, n).slots)
 
@@ -239,6 +250,7 @@ result(form: String, n: I64) → I64 ←
     "money" → match accounts(⟨ledger: Ledger(empty), paid: Money.Cents(0), most: Money.Cents(0)⟩, n)
       ⟨ledger: Ledger(items), paid: Cents(paid), most: Cents(most)⟩ → sum(items) + paid - most
     "condition" → done(steps(start, n, condition))
+    "second" → done(fold(0..<n, (table, start), ((other, state), i) ↦ second(other, state, i)).1)
     "guard" → done(steps(start, n, guard))
     "cell" → sum(flatten(grids([empty, [1]], n)))
     "cellHeldCopies" → sum(flatten(gridsHeld([empty, [1]], n)))

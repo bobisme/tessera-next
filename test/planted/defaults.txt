@@ -17,8 +17,8 @@ src/definitions.ml
 
 == a default takes a constant for the field with its name
 src/calls.ml
---       let env = { env with world; locals; tparams = []; given = []; returns = None; later = ref [] } in
-++       let env = { env with world; locals = List.filteri (fun _ _ -> false) locals; tparams = []; given = []; returns = None; later = ref [] } in
+--       let env = { env with world; locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
+++       let env = { env with world; locals = (ignore locals; Names.empty); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
 
 == a default may have effects
 src/check.ml

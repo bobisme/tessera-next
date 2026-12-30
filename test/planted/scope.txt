@@ -10,5 +10,5 @@ src/scope.ml
 
 == a value with the name of a module is not seen
 src/scope.ml
---   && (env.in_library || not (List.mem_assoc m env.locals ||
+--   && (env.in_library || not (Names.mem m env.locals ||
 ++   && (env.in_library || not (

@@ -3,7 +3,7 @@ src/expressions.ml
 --       let free = asked_again value in
 --       let value = expr env (fresh ()) value in
 --       let wanted, names
-++       let free = asked_again value @ List.map fst env.locals in
+++       let free = asked_again value @ List.map fst (Names.bindings env.locals) in
 ++       let value = expr env (fresh ()) value in
 ++       let wanted, names
 
@@ -11,7 +11,7 @@ src/expressions.ml
 src/patterns.ml
 --       let own = rename name in
 --       Unused.note
-++       let own = if List.mem name free && List.mem_assoc name env.locals then fst (List.assoc name env.locals) else rename name in
+++       let own = if List.mem name free && Names.mem name env.locals then fst (Names.find name env.locals) else rename name in
 ++       Unused.note
 
 == behind the else a name that came again is the new one

@@ -242,8 +242,8 @@ def write(folder, shape, files):
     return lines
 
 
-def giga(command, code=0):
-    done = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", *command], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+def giga(command, code=0, env=None):
+    done = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", *command], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
     if done.returncode != code:
         sys.exit(f"{command[0]}: {done.stderr}")
     return sum(float(line.split(",")[0]) for line in done.stderr.splitlines() if "instructions" in line and line[0].isdigit()) / 1e9
@@ -255,6 +255,69 @@ def need_good(folder, shape):
     mistakes = re.findall(r"^ *\d+:\d+: .*", said, flags=re.M)
     if mistakes and shape != "records that fit no type":
         sys.exit(f"{shape}: the program has a mistake, {mistakes[0].strip()}")
+
+
+TYPES = ("String", "I64", "I64")
+
+
+def fields(n, one):
+    return ", ".join(f"f{i}: {one(i)}" for i in range(n))
+
+
+def setters(n):
+    """A record of n fields, and a line that changes each. Each of them hands on all others, so the code grows with the square."""
+    lines = "".join(f'  "f{i}" → ⟨..s, f{i}: ' + ('f"{v}"' if i % 3 == 0 else "v") + "⟩\n" for i in range(n))
+    return f"type R ← ⟨{fields(n, lambda i: TYPES[i % 3])}⟩\nset(s: R, name: String, v: I64) → R ← match name\n{lines}  _ → s\nstart: R ← ⟨" + fields(
+        n, lambda i: "1" if i % 3 else '"a"') + '⟩\nmain(input: String) → String ← f"{set(start, input, 7).f1}"\n'
+
+
+def commands(n):
+    """A small state and a line for each command."""
+    ways = ("⟨..s, a: s.a + {}⟩", "⟨..s, c: [..s.c, {}]⟩", '⟨..s, b: f"{{s.b}}{{s.a + {}}}", d: [..s.d, name]⟩', "⟨..s, a: s.a × {}, f: name⟩")
+    lines = "".join(f'  "w{i}" → {ways[i % 4].format(i)}\n' for i in range(n))
+    return ("type S ← ⟨a: I64, b: String, c: Array I64, d: Array String, f: String⟩\nstep(s: S, name: String) → S ← match name\n" + lines
+        + '  _ → s\nmain(input: String) → String ←\n  s ← fold(split(input, " "), ⟨a: 0, b: "", c: [], d: [], f: ""⟩, step)\n  f"{s}"\n')
+
+
+def kinds(n):
+    """A type with n cases, and a line for each."""
+    lines = "".join(f'  K{i}(k, t) → f"{{k + {i}}}{{t}}"\n' for i in range(n))
+    return f"type C ← {' | '.join(f'K{i}(I64, String)' for i in range(n))}\nat(c: C) → String ← match c\n{lines}main(input: String) → String ← at(C.K3(length(input), input))\n"
+
+
+def bindings(n):
+    """Texts that are all needed again at the end, and numbers that build on each other."""
+    lines = "".join(f'  a{i} ← x × {i} + {f"a{i - 1}" if i else 1}\n  t{i} ← f"{{t}}{{a{i}}}"\n' for i in range(n // 2))
+    return f"run(x: I64, t: String) → String ←\n{lines}  join([{', '.join(f't{i}' for i in range(n // 2))}], \",\")\nmain(input: String) → String ← run(length(input), input)\n"
+
+
+# One long function: how large, and the most that four times as much may cost, to check and to make the code for Cranelift.
+LONG = {
+    "a line for each field": (setters, 75, 24, 22),
+    "a line for each command": (commands, 250, 7, 6),
+    "a line for each case": (kinds, 250, 11, 9),
+    "bindings": (bindings, 500, 9, 7),
+}
+
+
+def long_functions(own, checker, compiler, environment):
+    good = True
+    for shape, (text, size, *most) in LONG.items():
+        files = []
+        for n in (size, 4 * size):
+            files.append(f"{own}/long{n}.tes")
+            with open(files[-1], "w") as file:
+                file.write(text(n))
+        said = []
+        ways = {"check": ([compiler, "check"], most[0]), "Tessera": ([checker, "mistakes", f"{HERE}/lib/prelude.tes"], most[0]), "code": ([compiler, "clif"], most[1])}
+        for name, (command, limit) in ways.items():
+            none = giga([*command, f"{own}/small.tes"], env=environment)
+            small, large = (giga([*command, file], env=environment) - none for file in files)
+            slow = large > limit * small
+            good = good and not slow
+            said.append(f"{name} {small:.3f} → {large:.3f}, {large / small:.1f} times{f', MORE THAN {limit}' if slow else ''}")
+        print(f"{shape}, {size} → {4 * size}: {'; '.join(said)}")
+    return good
 
 
 def main():
@@ -292,6 +355,9 @@ def main():
         good = good and not slow
         said.append(f"{name} {costs[0]:.2f} → {costs[1]:.2f}, {costs[1] / costs[0]:.1f} times{', MORE THAN 6' if slow else ''}")
     print(f"messages, 2000 → 8000 mistakes: {'; '.join(said)}")
+    with open(f"{own}/small.tes", "w") as file:
+        file.write("main(input: String) → String ← input\n")
+    good = long_functions(own, checker, f"{HERE}/_build/default/bin/main.exe", environment) and good
     shutil.rmtree(own)
     sys.exit(0 if good else 1)
 

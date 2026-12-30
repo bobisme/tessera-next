@@ -173,9 +173,9 @@ let rec share t is known names e =
       match x with
       | Var own -> (
           match M.find_opt own known with
-          | Some parts when List.mem_assoc i parts -> share t is known (M.add v (List.assoc i parts) names) b
+          | Some parts when M.mem i parts -> share t is known (M.add v (M.find i parts) names) b
           | _ when not (is_ref layout i || Table.mem t.early v) -> Let (v, Part (x, i, layout), share t is known names b)
-          | parts -> Let (v, Part (x, i, layout), share t is (M.add own ((i, v) :: Option.value parts ~default:[]) known) names b))
+          | parts -> Let (v, Part (x, i, layout), share t is (M.add own (M.add i v (Option.value parts ~default:M.empty)) known) names b))
       | _ -> Let (v, share t is known names part, share t is known names b))
   | Let (v, a, b) -> Let (v, share t is known names a, share t is known names b)
   | Many (vs, a, b) -> Many (vs, share t is known names a, share t is known names b)
@@ -210,7 +210,11 @@ let rec share t is known names e =
    same one. Gives also what the piece reads that way: the variable and the word, and the layout. *)
 let in_front t e =
   let moved = ref false in
-  let without v reads = M.filter (fun c _ -> c / room <> v) reads in
+  let without v reads =
+    match M.find_first_opt (fun c -> c >= code v 0) reads with
+    | Some (c, _) when c <= code v tag -> M.filter (fun c _ -> c / room <> v) reads
+    | _ -> reads
+  in
   let both = M.union (fun _ layout _ -> Some layout) in
   (* What two pieces read that run one after the other. *)
   let before a b e =
@@ -383,10 +387,11 @@ let codes_of v set =
   mine
 
 let without v set =
-  if S.is_empty set then set
-  else
-  let below, _, _ = S.split (code v 0) set and _, _, above = S.split (code v tag) set in
-  S.union below above
+  match S.find_first_opt (fun c -> c >= code v 0) set with
+  | Some c when c <= code v tag ->
+      let below, _, _ = S.split (code v 0) set and _, _, above = S.split (code v tag) set in
+      S.union below above
+  | _ -> set
 
 let rec annotate t labels e =
   let node ?(written = S.empty) ?(behind = M.empty) d uses taken makes = { d; uses; taken; written; behind; makes } in
@@ -448,7 +453,9 @@ let rec annotate t labels e =
   | _ ->
       let es = Cases.parts e in
       let what = match e with Part (_, i, _) -> part i | Tag _ -> tag | _ -> whole in
-      (match e with Part (Var x, _, layout) when not (List.mem layout (Table.find_all t.layouts x)) -> Table.add t.layouts x layout | _ -> ());
+      (* `compare` sees at once that it is the same one, `=` goes through all words. *)
+      let is_known x layout = List.exists (fun other -> compare other layout = 0) (Table.find_all t.layouts x) in
+      (match e with Part (Var x, _, layout) when not (is_known x layout) -> Table.add t.layouts x layout | _ -> ());
       let add (uses, taken) operand takes =
         match operand with
         | Var v when is_reference t v ->
@@ -561,11 +568,16 @@ type env = {
   names : int M.t; (* another name for a variable *)
   opened : int M.t M.t; (* objects that were taken apart: the variable of each word *)
   memory : (int * int) list; (* free memory for an object: variable, size *)
+  used_as : S.t M.t; (* for each owned variable all that may stand for it or a part of it: code v whole for any use of v, or one word of an object that
+                        was taken apart *)
   expects : S.t M.t; (* what the place behind a label owns *)
   aside : (int * int) list; (* memory that waits for something behind this piece; a Return never gets there *)
 }
 
 let rec name env v = match M.find_opt v env.names with Some other -> name env other | None -> v
+
+(* A function can have thousands of bindings, and at each one most of what is used or owned stays as it was. So nothing here goes through all of it:
+   `needed` asks for one variable, and `go` gets those of which it may not know whether they are still needed. *)
 
 (* Whoever has to stay alive as long as this variable is used. *)
 let rec owner t env v =
@@ -591,54 +603,60 @@ let rec child_of t env x v =
     | Some (Some parent) when not (M.mem (name env parent) env.opened) -> child_of t env x parent
     | _ -> None
 
-(* What a use means now, if the object was taken apart or has another name. *)
-let translate env set =
-  S.of_list
-    (List.filter_map
-       (fun c ->
-         let v = name env (c / room) and what = c mod room in
-         match M.find_opt v env.opened with
-         | Some parts -> Option.map (fun own -> code (name env own) whole) (M.find_opt (what - 1) parts)
-         | None -> Some (code v what))
-       (S.elements set))
+let known_as t env v =
+  match if is_reference t v then owner t env v else None with
+  | Some own -> { env with used_as = M.add own (S.add (code v whole) (Option.value (M.find_opt own env.used_as) ~default:S.empty)) env.used_as }
+  | None -> env
+
+let owns env vs = { env with own = S.union env.own vs; used_as = S.fold (fun v all -> M.add v (S.singleton (code v whole)) all) vs env.used_as }
+
+let is_among uses c =
+  if c mod room = whole then match S.find_first_opt (fun other -> other >= c) uses with Some other -> other <= c + tag | None -> false
+  else S.mem c uses
+
+(* Is `v` in `live t env uses`? The last name is the one that is most often still used. *)
+let needed env uses v =
+  match M.find_opt v env.used_as with Some all -> is_among uses (S.max_elt all) || S.exists (is_among uses) all | None -> false
+
+(* `after`: what is used behind a piece, each with what was known there. *)
+let is_after after v = List.exists (fun (env, uses) -> needed env uses v) after
 
 let drops set e = S.fold (fun v e -> Drop (v, e)) set e
 let dups list e = List.fold_right (fun v e -> Dup (v, e)) list e
 let releases memory e = List.fold_right (fun (v, _) e -> Release (v, e)) memory e
 
 (* `after`: what is still needed behind this piece. Everything else that is owned here is handed on or dropped on every way
-   through it. A reference that it gives is owned. *)
-let rec go t env after node =
+   through it. A reference that it gives is owned. `ask`: all that is owned and may be needed neither here nor behind. *)
+let rec go t env after ~ask node =
   match node.d with
   | NStop e ->
       (* The program ends, so nothing needs to be dropped. *)
       let es, rebuild = match e with Stop _ -> ([], fun _ -> e) | _ -> operands e in
       rebuild (List.map (rename env) es)
   | _ ->
-      let needed = S.union (live t env node.uses) after in
-      let dead = S.diff env.own needed in
+      let dead = S.filter (fun v -> S.mem v env.own && not (needed env node.uses v || is_after after v)) ask in
       let memory, unused = List.partition (fun (_, size) -> S.mem size node.makes) env.memory in
-      let env = { env with own = S.diff env.own dead; memory } in
+      let env = { env with own = S.fold S.remove dead env.own; memory } in
       drops dead (releases unused (match apart t env after node with Some (x, i, layout) -> open_ t env after node x i layout go | None -> piece t env after node))
 
 (* Can `x` be taken apart in front of this piece? Only if it is needed as a whole nowhere behind, and by nobody who does not know of it.
    Then: the words that are needed, and the variables that are parts of it already. *)
 and words_of t env after node x =
-  if S.mem x after || (not (S.mem x env.own)) || (Table.mem t.unsure x && not (S.mem x env.sure)) then None
+  let is_jumped_to () = M.exists (fun _ uses -> needed env uses x) node.behind in
+  if (not (S.mem x env.own)) || is_after after x || (Table.mem t.unsure x && not (S.mem x env.sure)) || is_jumped_to () then None
   else
-    let mine = codes_of x (translate env node.uses) in
-    let whole_parts = S.for_all (fun c -> c mod room <> whole && c mod room <> tag) mine in
-    if not (whole_parts && not (M.exists (fun _ uses -> S.mem x (live t env uses)) node.behind)) then None
+    (* Those that stand for `x` itself, and the parts of it that have a name. *)
+    let itself, others = S.partition (fun c -> c mod room <> whole || name env (c / room) = x) (M.find x env.used_as) in
+    let add_uses c all =
+      if c mod room = whole then S.fold (fun c all -> S.add (c mod room) all) (codes_of (c / room) node.uses) all
+      else if S.mem c node.uses then S.add whole all
+      else all
+    in
+    let mine = S.fold add_uses itself S.empty in
+    if S.mem whole mine || S.mem tag mine then None
     else
-      let add c (seen, found) =
-        match child_of t env x (match M.find_opt (name env (c / room)) env.opened with
-            | Some parts -> Option.value (M.find_opt ((c mod room) - 1) parts) ~default:x
-            | None -> c / room)
-        with
-        | Some child when not (S.mem child seen) -> (S.add child seen, child :: found)
-        | _ -> (seen, found)
-      in
-      Some (List.map (fun c -> (c mod room) - 1) (S.elements mine), snd (S.fold add node.uses (S.empty, [])))
+      let children = List.filter_map (fun c -> if is_among node.uses c then child_of t env x (c / room) else None) (S.elements others) in
+      Some (List.map (fun what -> what - 1) (S.elements mine), List.sort_uniq Int.compare children)
 
 (* Takes `x` apart in front of this piece, if one can; word i is one of those that are needed. *)
 and open_ t env after node x i layout next =
@@ -660,26 +678,40 @@ and open_ t env after node x i layout next =
       let memory = if S.mem layout.size node.makes then Some (t.fresh ()) else None in
       Option.iter (fun m -> Table.replace t.kinds m Raw) memory;
       let owned = List.filter_map (fun (j, own) -> if is_ref layout j then Some own else None) parts in
+      let used_as = M.find x env.used_as and owned = S.of_list owned in
+      let env = owns { env with own = S.remove x env.own; used_as = M.remove x env.used_as } owned in
       let env =
         {
           env with
-          own = S.union (S.remove x env.own) (S.of_list owned);
           names = List.fold_left (fun names child -> M.add child (M.find (of_child child) own_of) names) env.names children;
           opened = M.add x own_of env.opened;
           memory = (match memory with Some m -> (m, layout.size) :: env.memory | None -> env.memory);
         }
       in
-      Open (x, layout, parts, memory, next t env after node)
+      (* Whoever stood for `x` stands for its words now, and whoever stood for a part of it for that part. *)
+      let env =
+        S.fold
+          (fun c env ->
+            let v = c / room in
+            if c mod room <> whole then env
+            else if name env v <> x then known_as t env v
+            else
+              let word env (j, own) =
+                if is_ref layout j then { env with used_as = M.add own (S.add (code v (part j)) (M.find own env.used_as)) env.used_as } else env
+              in
+              List.fold_left word env parts)
+          used_as env
+      in
+      Open (x, layout, parts, memory, next t env after ~ask:owned node)
 
 (* A record that would hold a part while somebody else gets it, although only other parts are needed behind that. *)
 and apart t env after node =
   let first, rest =
     match node.d with
-    | NLet (_, { d = Act (Part _ | Item _); _ }, _) -> (S.empty, S.empty)
-    | NLet (_, a, b) | NMany (_, a, b) -> (a.taken, b.uses)
-    | NIf (a, b, c) -> (a.taken, if S.is_empty a.taken then S.empty else S.union b.uses c.uses)
-    | NBlock (_, a, b) -> (a.taken, b.uses)
-    | _ -> (S.empty, S.empty)
+    | NLet (_, { d = Act (Part _ | Item _); _ }, _) -> (S.empty, [])
+    | NLet (_, a, b) | NMany (_, a, b) | NBlock (_, a, b) -> (a.taken, [ b.uses ])
+    | NIf (a, b, c) -> (a.taken, [ b.uses; c.uses ])
+    | _ -> (S.empty, [])
   in
   let rec climb v =
     (* From a variable to the owned object that it is a part of. *)
@@ -703,18 +735,18 @@ and apart t env after node =
         match Table.find_all t.layouts v with [ layout ] when layout.always -> Some (v, what - 1, layout) | _ -> None)
     | None -> climb v
   in
-  if S.is_empty first then None
-  else
-    let later = lazy (live t env rest) in
-    S.fold
-      (fun c found ->
-        match found with
-        | Some _ -> found
-        | None -> (
-            match candidate c with
-            | Some (x, _, _) as good when (not (S.mem x after)) && S.mem x (Lazy.force later) && words_of t env after node x <> None -> good
-            | _ -> None))
-      first None
+  (* Many words of one object can be candidates; the answer is the same for all of them. *)
+  let rec first_good refused words =
+    match words () with
+    | Seq.Nil -> None
+    | Seq.Cons (c, words) -> (
+        match candidate c with
+        | Some (x, _, _) as good when not (S.mem x refused) ->
+            if (not (is_after after x)) && List.exists (fun uses -> needed env uses x) rest && words_of t env after node x <> None then good
+            else first_good (S.add x refused) words
+        | _ -> first_good refused words)
+  in
+  if S.is_empty first then None else first_good S.empty (S.to_seq first)
 
 and rename env = function Var v -> Var (name env v) | e -> e
 
@@ -723,35 +755,39 @@ and piece t env after node =
   | NStop _ -> assert false
   | Leaf (Var v) when is_reference t v ->
       let v = name env v in
-      if S.mem v env.own && not (S.mem v after) then Var v else Dup (v, drops (S.diff env.own after) (Var v))
+      if S.mem v env.own && not (is_after after v) then Var v else Dup (v, drops (left t env after node.uses) (Var v))
   | Leaf (Var v) -> Var (name env v)
   | Leaf (Int _ as e) -> e
   | Leaf e ->
       let v = t.fresh () in
       Table.replace t.kinds v Ref;
       Let (v, e, Dup (v, Var v))
-  | Act e -> action t env after e
+  | Act e -> action t env after node.uses e
   | NLet (v, first, rest) -> bind t env after v first rest
-  | NSure (vs, a) -> go t { env with sure = List.fold_left (fun sure v -> S.add v sure) env.sure vs } after a
+  | NSure (vs, a) -> go t { env with sure = List.fold_left (fun sure v -> S.add v sure) env.sure vs } after ~ask:S.empty a
   | NMany (vs, first, rest) ->
       let value, rest = behind_value t env after vs first rest in
       Many (vs, value, rest)
   | NIf (test, a, b) ->
-      let later = S.union (live t env a.uses) (S.union (live t env b.uses) after) in
-      let test = go t { env with memory = []; aside = env.memory @ env.aside } later test in
-      let env = { env with own = S.inter env.own later } in
-      If (test, go t env after a, go t env after b)
+      let later = (env, a.uses) :: (env, b.uses) :: after in
+      let own = S.fold S.remove (left t env later test.uses) env.own in
+      let test = go t { env with memory = []; aside = env.memory @ env.aside } later ~ask:S.empty test in
+      let env = { env with own } in
+      If (test, go t env after ~ask:own a, go t env after ~ask:own b)
   | NBlock (l, a, b) ->
-      let expected = S.inter env.own (S.union (live t env b.uses) after) in
-      let first = go t { env with expects = M.add l expected env.expects } after a in
-      Block (l, first, go t { env with own = expected; memory = [] } after b)
+      let expected = S.filter (fun v -> needed env b.uses v || is_after after v) env.own in
+      let first = go t { env with expects = M.add l expected env.expects } after ~ask:env.own a in
+      Block (l, first, go t { env with own = expected; memory = [] } after ~ask:S.empty b)
   | NJump l ->
       assert (S.equal env.own (M.find l env.expects));
       Jump l
-  | NReturn a -> Return (releases env.aside (go t { env with aside = [] } S.empty a))
-  | NOnce (name, a, k) -> Once (name, go t env S.empty a, k)
+  | NReturn a -> Return (releases env.aside (go t { env with aside = [] } [] ~ask:env.own a))
+  | NOnce (name, a, k) -> Once (name, go t env [] ~ask:env.own a, k)
 
-and action t env after e =
+(* What was needed for these uses, and is not needed behind them. *)
+and left t env after uses = S.filter (fun v -> S.mem v env.own && not (is_after after v)) (live t env uses)
+
+and action t env after uses e =
   let es, rebuild = operands e in
   let es = List.map (rename env) es in
   let modes = takes t e in
@@ -769,12 +805,12 @@ and action t env after e =
       (fun (moved, more) e takes ->
         match e with
         | Var v when is_reference t v && takes ->
-            if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+            if S.mem v env.own && (not (is_after after v)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
             else (moved, v :: more)
         | _ -> (moved, more))
       (S.empty, []) es modes
   in
-  let left = S.diff (S.diff env.own moved) after in
+  let left = S.diff (left t env after uses) moved in
   let behind = S.inter left looked_at in
   let e, unused =
     match (e, env.memory) with
@@ -800,30 +836,33 @@ and action t env after e =
   dups (List.rev more) (drops (S.diff left behind) (releases unused e))
 
 and bind t env after v first rest =
+  let ask = live t env first.uses in
   match first.d with
-  | Leaf e -> Let (v, rename env e, go t env after rest)
+  | Leaf e -> Let (v, rename env e, go t env after ~ask rest)
   | Act (Part (Var x, i, layout)) -> (
       let x = name env x in
       match M.find_opt x env.opened with
-      | Some parts -> go t { env with names = M.add v (M.find i parts) env.names } after rest
+      | Some parts -> go t (known_as t { env with names = M.add v (M.find i parts) env.names } v) after ~ask rest
       | None ->
-          let rest_taken = translate env rest.taken in
-          let taken = (not (S.is_empty (codes_of v rest_taken))) || not (S.is_empty (codes_of x rest_taken)) in
-          if (taken || S.mem layout.size rest.makes) && words_of t env after rest x <> None then
-            open_ t env after rest x i layout (fun t env after rest ->
-                go t { env with names = M.add v (M.find i (M.find x env.opened)) env.names } after rest)
-          else Let (v, Part (Var x, i, layout), go t env after rest))
-  | Act (Item (xs, i, Ref)) -> Let (v, Item (rename env xs, rename env i, Ref), go t env after rest)
+          let env = known_as t env v in
+          let stands_for_x c = c mod room <> whole || name env (c / room) = x in
+          let taken () = is_among rest.taken (code v whole) || S.exists (fun c -> stands_for_x c && is_among rest.taken c) (M.find x env.used_as) in
+          if S.mem x env.own && (S.mem layout.size rest.makes || taken ()) && words_of t env after rest x <> None then
+            open_ t env after rest x i layout (fun t env after ~ask rest ->
+                go t (known_as t { env with names = M.add v (M.find i (M.find x env.opened)) env.names } v) after ~ask rest)
+          else Let (v, Part (Var x, i, layout), go t env after ~ask rest))
+  | Act (Item (xs, i, Ref)) -> Let (v, Item (rename env xs, rename env i, Ref), go t (known_as t env v) after ~ask rest)
   | _ ->
       let value, rest = behind_value t env after [ v ] first rest in
       Let (v, value, rest)
 
 and behind_value t env after vs first rest =
-  let later = S.union (live t env rest.uses) after in
+  let later = (env, rest.uses) :: after in
   let mine, others = List.partition (fun (_, size) -> S.mem size first.makes) env.memory in
-  let value = go t { env with memory = mine; aside = others @ env.aside } later first in
-  let own = List.fold_left (fun own v -> if is_reference t v then S.add v own else own) (S.inter env.own later) vs in
-  (value, go t { env with own; memory = others } after rest)
+  let own = S.fold S.remove (left t env later first.uses) env.own in
+  let value = go t { env with memory = mine; aside = others @ env.aside } later ~ask:S.empty first in
+  let vs = S.of_list (List.filter (is_reference t) vs) in
+  (value, go t (owns { env with own; memory = others } vs) after ~ask:vs rest)
 
 let program functions fresh =
   let t =
@@ -868,8 +907,8 @@ let program functions fresh =
     Hashtbl.remove annotated f.name;
     let modes = Hashtbl.find t.modes f.name in
     let own = S.of_list (List.filteri (fun i _ -> modes.(i)) (List.map fst f.params)) in
-    let env = { own; sure = S.empty; names = M.empty; opened = M.empty; memory = []; expects = M.empty; aside = [] } in
-    { f with body = go t env S.empty body }
+    let env = { own = S.empty; sure = S.empty; names = M.empty; opened = M.empty; memory = []; used_as = M.empty; expects = M.empty; aside = [] } in
+    { f with body = go t (owns env own) [] ~ask:own body }
   in
   let functions = List.map one functions in
   (functions, t.kinds)

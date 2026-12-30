@@ -507,8 +507,10 @@ let rec emit s env ~last e =
       line s [ "brif "; is_one s count; ", "; alone; ", "; shared ];
       start_block s alone;
       (* Nobody else has it: its parts move out, and the others go. *)
+      let moves = Array.make layout.size false in
+      List.iter (fun (i, _) -> moves.(i) <- true) parts;
       for i = 0 to layout.size - 1 do
-        if is_ref layout i && not (List.mem_assoc i parts) then
+        if is_ref layout i && not moves.(i) then
           ignore (runtime s "drop" [ compute s [ "load.i64 notrap aligned "; v; "+"; string_of_int (8 * i) ] ])
       done;
       if memory = None then ignore (runtime s "release" [ v ]);

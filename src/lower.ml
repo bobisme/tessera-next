@@ -15,6 +15,7 @@ type state = {
   made : (string, unit) Hashtbl.t; (* functions that exist or are waiting *)
   waiting : (unit -> C.func) Queue.t;
   mutable next : int;
+  layouts : (ty, C.layout) Hashtbl.t; (* of tuples and records, once for each type: a function may read each of 1,000 fields *)
   goes_through : string -> bool; (* Ranges *)
   goes : string -> Joined.goes;
   in_place : string -> int -> bool; (* Joined.calls_in_one_place *)
@@ -600,11 +601,18 @@ and words env from layout parts value other body =
 
 (* Of a tuple or a record. *)
 and layout_of s ty =
-  match ty with
-  | Tuple parts -> product_layout s parts
-  | Con (name, arguments) -> (
-      match shape s.program.types name arguments with Record fields -> product_layout s (List.map snd fields) | _ -> assert false)
-  | _ -> assert false
+  match Hashtbl.find_opt s.layouts ty with
+  | Some layout -> layout
+  | None ->
+      let layout =
+        match ty with
+        | Tuple parts -> product_layout s parts
+        | Con (name, arguments) -> (
+            match shape s.program.types name arguments with Record fields -> product_layout s (List.map snd fields) | _ -> assert false)
+        | _ -> assert false
+      in
+      Hashtbl.replace s.layouts ty layout;
+      layout
 
 and parts_fit env parts other body =
   match parts with
@@ -1350,7 +1358,7 @@ let finish s body =
 
 let start (program : program) =
   let is_silent name (d : declared) found = found || (d.opaque && not (Hashtbl.mem program.functions (below_id name Syntax.own_look))) in
-  { program; deep = Hashtbl.create 8; asked_by = C.nowhere.pos; from = None; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; goes_through = Ranges.goes_through program.functions; goes = Joined.goes program.functions; in_place = Joined.calls_in_one_place program.functions; hides = Hashtbl.fold is_silent program.types false }
+  { program; deep = Hashtbl.create 8; asked_by = C.nowhere.pos; from = None; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; layouts = Hashtbl.create 64; goes_through = Ranges.goes_through program.functions; goes = Joined.goes program.functions; in_place = Joined.calls_in_one_place program.functions; hides = Hashtbl.fold is_silent program.types false }
 
 let run program =
   let s = start program in

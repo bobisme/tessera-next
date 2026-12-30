@@ -1,6 +1,6 @@
 == a record is taken apart although whoever comes behind this piece needs it
 src/memory.ml
---   if S.mem x after || (not (S.mem x env.own)) || (Table.mem
+--   if (not (S.mem x env.own)) || is_after after x || (Table.mem
 ++   if (ignore after; not (S.mem x env.own)) || (Table.mem
 
 == a record keeps an array while a function writes to it
@@ -30,13 +30,14 @@ src/memory.ml
 
 == a condition that uses an array up leaves it in its record
 src/memory.ml
---     | NIf (a, b, c) -> (a.taken, if S.is_empty a.taken then S.empty else S.union b.uses c.uses)
-++     | NIf _ -> (S.empty, S.empty)
+--     | NIf (a, b, c) -> (a.taken, [ b.uses; c.uses ])
+++     | NIf _ -> (S.empty, [])
 
 == a guard that uses an array up leaves it in its record
 src/memory.ml
---     | NBlock (_, a, b) -> (a.taken, b.uses)
-++     | NBlock _ -> (S.empty, S.empty)
+--     | NLet (_, a, b) | NMany (_, a, b) | NBlock (_, a, b) -> (a.taken, [ b.uses ])
+++     | NLet (_, a, b) | NMany (_, a, b) -> (a.taken, [ b.uses ])
+++     | NBlock _ -> (S.empty, [])
 
 == only the record right above an array is taken apart
 src/memory.ml

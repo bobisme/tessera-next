@@ -70,7 +70,7 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ?(instead = "writ
         else error p.ppos "%s %s. A name in a pattern is a new one; to compare, write 'if ... = %s' behind it" name what name
       in
       if not (List.mem name free) then (
-        if List.mem_assoc name env.locals then
+        if Names.mem name env.locals then
           taken "already has a value here";
         if (not env.in_library) && Hashtbl.mem env.world.program.constants name then
           taken "is a constant");

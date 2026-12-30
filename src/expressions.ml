@@ -153,7 +153,7 @@ and plain_expr env want (e : expr) : T.expr =
       | Fun (params, _) -> error e.pos "%s is a function of one value, and here one of %d values is wanted" words (List.length params)
       | ty -> alone e (Printf.sprintf ", and here stands a value of type %s" (show ty)))
   | It ->
-      let own, ty = List.assoc item_name env.locals in
+      let own, ty = Names.find item_name env.locals in
       is ty (T.Local own)
   | Array items ->
       let item = fresh () in
@@ -498,10 +498,10 @@ and binding env (b : binding) =
     | _ -> expr env ty b.value
   in
   (match b.target.p with PTuple _ | PRecord _ | PArray _ -> need_inside value | _ -> ());
-  let again = List.filter (fun (name, _) -> List.mem_assoc name env.locals) (names_in b.target) in
-  let old name = fst (List.assoc name env.locals) in
+  let again = List.filter (fun (name, _) -> Names.mem name env.locals) (names_in b.target) in
+  let old name = fst (Names.find name env.locals) in
   let allowed (name, pos) =
-    if List.exists (fun (_, (own, _)) -> own = old name) env.outside then
+    if Option.map fst (Names.find_opt name env.outside) = Some (old name) then
       error pos "%s comes from outside of this %s, and a new value would be forgotten after each %s; to add up use fold or sum, or take another name" name
         env.around (if env.around = "for" then "round" else "call")
     else if T.places_of (old name) value = [] then

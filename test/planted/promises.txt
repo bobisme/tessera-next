@@ -59,7 +59,7 @@ src/promises.ml
 == the index is not looked at
 src/promises.ml
 --         place around e.pos xs i;
-++         if around <> [] then place around e.pos xs i;
+++         if not (Names.is_empty around) then place around e.pos xs i;
 
 == the last index counts as one too many
 src/promises.ml
@@ -79,7 +79,7 @@ src/promises.ml
 == a lambda is not worked out
 src/promises.ml
 --     | Lambda (params, body) -> L (locals, params, body)
-++     | Lambda (params, body) -> if locals = [] && params = [] then L (locals, params, body) else Open
+++     | Lambda (params, body) -> if Names.is_empty locals && params = [] then L (locals, params, body) else Open
 
 == what stands behind a ? is taken for the value of a function
 src/promises.ml

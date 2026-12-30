@@ -5,8 +5,8 @@ src/flat.ml
 
 == the counting does not care whether a word is sure
 src/memory.ml
---   if S.mem x after || (not (S.mem x env.own)) || (Table.mem t.unsure x && not (S.mem x env.sure)) then None
-++   if S.mem x after || not (S.mem x env.own) then None
+--   if (not (S.mem x env.own)) || is_after after x || (Table.mem t.unsure x && not (S.mem x env.sure)) || is_jumped_to () then None
+++   if (not (S.mem x env.own)) || is_after after x || is_jumped_to () then None
 
 == a word that may be 0 is dropped as if it were always there
 src/clif.ml

@@ -7,11 +7,18 @@ open Scope
 open Fit
 module T = Typed
 
+(* The other fields, for the message that a default cannot use them. Made once for all defaults of a type: with 400 of them that was most of the work. *)
+let as_names =
+  let last = ref ([], Names.empty) in
+  fun fields ->
+    if fst !last != fields then last := (fields, List.fold_right (fun (name, ty) all -> Names.add name ("", ty) all) fields Names.empty);
+    snd !last
+
 (* The default of a field, checked in the file of the type. It sees the names of the other fields, but may not use them: with a
    constant of the same name, nobody would know which one is meant. *)
 let default_value env type_name field =
   let fields = match (Hashtbl.find env.world.table type_name).shape with Types.Record fields -> fields | _ -> [] in
-  Calls.constant_value ~locals:(List.map (fun (name, ty) -> (name, ("", ty))) fields) env (default_name type_name field)
+  Calls.constant_value ~locals:(fun () -> as_names fields) env (default_name type_name field)
 
 (* It is worked out once, like a constant. If its type has parameters, it is a function of them without arguments. *)
 let default env pos type_name parts field ty =

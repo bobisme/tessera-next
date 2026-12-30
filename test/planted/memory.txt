@@ -1,17 +1,17 @@
 == handed on although it is still needed
 src/memory.ml
---             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+--             if S.mem v env.own && (not (is_after after v)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
 ++             if S.mem v env.own && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
 
 == handed on twice in one call
 src/memory.ml
---             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
-++             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) then (S.add v moved, more)
+--             if S.mem v env.own && (not (is_after after v)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (is_after after v)) && (not (S.mem v looked_at)) then (S.add v moved, more)
 
 == handed on and looked at in one call
 src/memory.ml
---             if S.mem v env.own && (not (S.mem v after)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
-++             if S.mem v env.own && (not (S.mem v after)) && not (S.mem v moved) then (S.add v moved, more)
+--             if S.mem v env.own && (not (is_after after v)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (is_after after v)) && not (S.mem v moved) then (S.add v moved, more)
 
 == not dropped behind its last use
 src/memory.ml
@@ -25,8 +25,8 @@ src/memory.ml
 
 == taken apart although it is needed whole
 src/memory.ml
---     let whole_parts = S.for_all (fun c -> c mod room <> whole && c mod room <> tag) mine in
-++     let whole_parts = S.for_all (fun c -> c mod room <> tag) mine in
+--     if S.mem whole mine || S.mem tag mine then None
+++     if S.mem tag mine then None
 
 == calls in the last place leave something behind
 src/memory.ml
@@ -35,8 +35,8 @@ src/memory.ml
 
 == a jump finds an object taken apart
 src/memory.ml
---     if not (whole_parts && not (M.exists (fun _ uses -> S.mem x (live t env uses)) node.behind)) then None
-++     if not whole_parts then None
+--   let is_jumped_to () = M.exists (fun _ uses -> needed env uses x) node.behind in
+++   let is_jumped_to () = false in
 
 == memory that nobody used again is lost
 src/memory.ml
@@ -45,8 +45,8 @@ src/memory.ml
 
 == a borrowed value is given away
 src/memory.ml
---       if S.mem v env.own && not (S.mem v after) then Var v else Dup (v, drops (S.diff env.own after) (Var v))
-++       if S.mem v env.own && not (S.mem v after) then Var v else (drops (S.diff env.own after) (Var v))
+--       if S.mem v env.own && not (is_after after v) then Var v else Dup (v, drops (left t env after node.uses) (Var v))
+++       if S.mem v env.own && not (is_after after v) then Var v else drops (left t env after node.uses) (Var v)
 
 == the wrong parameter is taken over
 src/memory.ml
@@ -67,10 +67,50 @@ backend/runtime/src/memory.rs
 
 == memory that waits is lost when a ? returns
 src/memory.ml
---   | NReturn a -> Return (releases env.aside (go t { env with aside = [] } S.empty a))
-++   | NReturn a -> Return (go t { env with aside = [] } S.empty a)
+--   | NReturn a -> Return (releases env.aside (go t { env with aside = [] } [] ~ask:env.own a))
+++   | NReturn a -> Return (go t { env with aside = [] } [] ~ask:env.own a)
 
 == parts are looked up under their old names
 src/memory.ml
---     let mine = codes_of x (translate env node.uses) in
-++     let mine = codes_of x node.uses in
+--     let mine = S.fold add_uses itself S.empty in
+++     let mine = (ignore itself; S.fold add_uses (S.singleton (code x whole)) S.empty) in
+
+== whoever stood for a part does not stand for it any more when the object is taken apart
+src/memory.ml
+--             else if name env v <> x then known_as t env v
+++             else if name env v <> x then env
+
+== the words of an object that was taken apart are not known under its old name
+src/memory.ml
+--                 if is_ref layout j then { env with used_as
+++                 if is_ref layout j && j < 0 then { env with used_as
+
+== only the last name of an object counts
+src/memory.ml
+--   match M.find_opt v env.used_as with Some all -> is_among uses (S.max_elt all) || S.exists (is_among uses) all | None -> false
+++   match M.find_opt v env.used_as with Some all -> is_among uses (S.max_elt all) | None -> false
+
+== an item of an array is not known as a part of it
+src/memory.ml
+--   | Act (Item (xs, i, Ref)) -> Let (v, Item (rename env xs, rename env i, Ref), go t (known_as t env v) after ~ask rest)
+++   | Act (Item (xs, i, Ref)) -> Let (v, Item (rename env xs, rename env i, Ref), go t env after ~ask rest)
+
+== what only one arm needs is not dropped in the other one
+src/memory.ml
+--       If (test, go t env after ~ask:own a, go t env after ~ask:own b)
+++       If (test, go t env after ~ask:own a, go t env after ~ask:S.empty b)
+
+== a value that nobody uses is not dropped
+src/memory.ml
+--   (value, go t (owns { env with own; memory = others } vs) after ~ask:vs rest)
+++   (value, go t (owns { env with own; memory = others } vs) after ~ask:S.empty rest)
+
+== the words of an object that nobody uses are not dropped
+src/memory.ml
+--       Open (x, layout, parts, memory, next t env after ~ask:owned node)
+++       Open (x, layout, parts, memory, next t env after ~ask:S.empty node)
+
+== after a refusal no other object is looked at
+src/memory.ml
+--             else first_good (S.add x refused) words
+++             else (ignore words; None)

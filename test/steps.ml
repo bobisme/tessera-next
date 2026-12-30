@@ -63,7 +63,7 @@ let of_text ?(limit = max_int) text =
   let world = world () in
   let given = ref [] and returns = ref None and last = ref "" in
   let env () =
-    { Scope.world; in_library = false; locals = []; tparams = []; given = !given; outside = []; around = ""; returns = None; rounds = false; later = ref []; expr = (fun _ _ _ -> assert false) }
+    { Scope.world; in_library = false; locals = Scope.Names.empty; written = Scope.Names.empty; tparams = []; given = !given; outside = Scope.Names.empty; around = ""; returns = None; rounds = false; later = ref []; expr = (fun _ _ _ -> assert false) }
   in
   let types = ref [||] and names = Scope.local_count in
   names := 0;

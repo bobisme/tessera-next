@@ -21,8 +21,8 @@ src/clif.ml
 
 == the other parts are never freed
 src/clif.ml
---         if is_ref layout i && not (List.mem_assoc i parts) then
-++         if false && is_ref layout i && not (List.mem_assoc i parts) then
+--         if is_ref layout i && not moves.(i) then
+++         if false && is_ref layout i && not moves.(i) then
 
 == memory used again keeps the old layout
 src/clif.ml

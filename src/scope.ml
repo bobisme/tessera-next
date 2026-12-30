@@ -4,6 +4,7 @@
 open Types
 open Syntax
 module T = Typed
+module Names = Map.Make (String)
 
 type signature = {
   id : string;
@@ -51,10 +52,11 @@ and world = {
 type env = {
   world : world;
   in_library : bool;
-  locals : (string * (string * ty)) list;
+  locals : (string * ty) Names.t; (* maps, since a function may have thousands of them *)
+  written : string Names.t; (* the name in the program for each of the others *)
   tparams : string list; (* of the function around it *)
   given : (string * string) list;
-  outside : (string * (string * ty)) list; (* the names that were there when the present lambda or `for` began *)
+  outside : (string * ty) Names.t; (* the names that were there when the present lambda or `for` began *)
   around : string; (* which of them it is, for messages *)
   returns : ty option; (* of the function or lambda around it, for ? and guard *)
   rounds : bool; (* in a `for` with a guard: see Expressions.leave *)
@@ -104,7 +106,11 @@ let is_unknown ty = match look ty with Unknown _ -> true | _ -> false
 
 let instantiate names = List.map (fun name -> (name, fresh ())) names
 
-let bind env names = { env with locals = names @ env.locals }
+let bind env names =
+  (* If a name stands twice, the first one counts. *)
+  let add (name, (own, ty)) (locals, written) = (Names.add name (own, ty) locals, Names.add own name written) in
+  let locals, written = List.fold_right add names (env.locals, env.written) in
+  { env with locals; written }
 
 let distinct names = List.fold_left (fun seen name -> if List.mem name seen then seen else seen @ [ name ]) [] names
 
@@ -462,21 +468,21 @@ let of_library env name first =
 
 (* The function that `use std.fs (readText)` brought here. *)
 let imported_function env name =
-  if List.mem_assoc name env.locals then None
+  if Names.mem name env.locals then None
   else Option.bind (imported env.world ~library:env.in_library "function" name) (library_function env)
 
 (* fs in fs.readText, if nothing else here has this name. *)
 let is_module env m =
   (List.mem m modules || Hashtbl.mem env.world.files m)
-  && (env.in_library || not (List.mem_assoc m env.locals || Hashtbl.mem env.world.program.functions m || Hashtbl.mem env.world.program.constants m))
+  && (env.in_library || not (Names.mem m env.locals || Hashtbl.mem env.world.program.functions m || Hashtbl.mem env.world.program.constants m))
 
 (* Nothing has this name, as far as one can see without a type. *)
 let is_nothing env name =
   (not env.in_library)
-  && not (List.mem_assoc name env.locals || has env.world.program "value" name || imported_function env name <> None || in_library_too env name)
+  && not (Names.mem name env.locals || has env.world.program "value" name || imported_function env name <> None || in_library_too env name)
 
 (* A value called `count` does not get in the way of the function `count(...)`. *)
 let is_function_local env name =
-  match List.assoc_opt name env.locals with
+  match Names.find_opt name env.locals with
   | Some (_, ty) -> ( match look ty with Fun _ -> true | Unknown _ -> true | _ -> false)
   | None -> false

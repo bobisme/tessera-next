@@ -22,7 +22,7 @@ let of_signature env ~own params (result : (ty * sized) option) =
     let table = env.world.table in
     let is_counted = Rules.is_counted table in
     let named = List.filter_map (fun ((pattern : T.pattern), ty, sized) -> match pattern.p with T.PName own -> Some (own, ty, sized) | _ -> None) params in
-    let written own = List.find_map (fun (name, (other, _)) -> if other = own then Some name else None) env.locals |> Option.value ~default:own in
+    let written own = Option.value (Names.find_opt own env.written) ~default:own in
     let value own ty pos = { T.e = T.Local own; ty; pos } in
     let numbers = List.filter_map (fun (own, ty, _) -> if look ty = i64 then Some (written own, own) else None) named in
     let others = List.concat_map (fun ((pattern : T.pattern), _, _) -> List.map (fun (own, ty) -> (written own, ty)) (T.bound pattern)) params in

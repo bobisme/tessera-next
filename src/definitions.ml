@@ -35,7 +35,7 @@ let signature world ~library name params result where =
   in
   { id = function_id world ~library name; tparams; ptypes; result; where; sizes }
 
-let start world ~library = { world; in_library = library; locals = []; outside = []; around = ""; tparams = []; given = []; returns = None; rounds = false; later = ref []; expr }
+let start world ~library = { world; in_library = library; locals = Names.empty; written = Names.empty; outside = Names.empty; around = ""; tparams = []; given = []; returns = None; rounds = false; later = ref []; expr }
 
 let statements env body =
   let rec go env = function
@@ -68,8 +68,8 @@ let mentioned env test =
     let found =
       match e.e with
       | T.Local own -> (
-          match List.find_opt (fun (_, (other, _)) -> other = own) env.locals with
-          | Some (name, _) when not (List.mem_assoc name found) -> (name, e) :: found
+          match Names.find_opt own env.written with
+          | Some name when not (List.mem_assoc name found) -> (name, e) :: found
           | _ -> found)
       | T.Constant key when not (List.mem_assoc (plain key) found) -> (plain key, e) :: found
       | _ -> found
