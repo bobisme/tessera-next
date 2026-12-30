@@ -40,8 +40,8 @@ lib/prelude.tes
 
 == numbers written out in an array stay whole beside decimals
 src/operators.ml
---     let is_f64 = function `Done (value : T.expr) -> innermost value.ty = f64 | `Open _ -> false in
-++     let is_f64 = function `Done (value : T.expr) -> value.ty = unit | `Open _ -> false in
+--   let is_f64 = function `Done (value : T.expr) -> innermost value.ty = f64 | `Open _ -> false in
+++   let is_f64 = function `Done (value : T.expr) -> value.ty = unit | `Open _ -> false in
 
 == a type's own line for a whole array is not seen
 src/operators.ml
@@ -50,8 +50,13 @@ src/operators.ml
 
 == price × quantities is refused
 src/operators.ml
---             | Ok right, `Array -> (
-++             | Ok right, `Array when is_literal a -> (
+--             | Ok right, `Array -> `Items (`Done left, `Done right)
+++             | Ok _, `Array -> own
+
+== after too many looks the message is not the mistake itself
+src/operators.ml
+-- if is_calculation b || is_over () then error pos "%s" message else own
+++ if is_calculation b then error pos "%s" message else if is_over () then raise (Too_many_hints b.pos) else own
 
 == an array beside a grid goes row by row
 src/operators.ml

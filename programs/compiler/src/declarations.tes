@@ -7,7 +7,7 @@ use self.lexer (Mistake, Place, quoted)
 use self.names (checkAlias, isBasic, needOpen, needOpenBehind, resolve, variables)
 use self.scope (
   Alias, Below, File, Names, Signature, Source, World, below, has, isAbout, isForeign, isJson, isPub, isUnnamed, isUpperName, keyOf, modules, needPub,
-  notBuilt, opaqueWords, ownId, ownLook, signText, splitName)
+  opaqueWords, ownId, ownLook, signText, splitName)
 use self.syntax
 use self.types (Declared, Shape, Table, Type, belowId, caseText, defaultName, empty, plain)
 
@@ -38,7 +38,7 @@ worldOf(around: World, found: Found) → World ←
     owners: found.owners⟩
   file: File ← ⟨
     name: around.file.name, names, modules: found.modules, uses: found.uses, imports: found.imports, reaches: found.reaches, types: found.table,
-    below: found.below, sources: found.sources⟩
+    below: found.below, sources: found.sources, ..⟩
   ⟨..around, file, table: ⟨..around.table, new: found.table⟩, library: if around.inLibrary then names else around.library⟩
 
 ## around: all files that this one uses are declared there. In front of the library itself: only the types that the runtime knows.
@@ -109,6 +109,7 @@ useModule(
       Ok(⟨..found, modules: insert(found.modules, m)⟩)
     (["std", m], Some(all)) if m ∈ modules → tryFold(all, found, (before, (name, behind)) ↦ importName(around, before, m, name, behind))
     (["std"], _) → at(place, "say which module, as in 'use std.fs'")
+    (["std", "math"], _) → at(place, "there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi")
     (["std", ..rest], _) → at(place, f"there is no module std.{join(rest, ".")}, or it is not built yet")
     _ → at(place, f"'use {join(path, ".")}' is not built yet, only modules of std and files of your own, such as self.report")
 
@@ -220,7 +221,8 @@ pub functionId(world: World, name: String) → String ← match splitName(name)
   (owner, own) → if world.inLibrary then name else belowId(must(world.file.names.types[owner]), own)
 
 signature(world: World, f: syntax.Function) → Result Signature Mistake ←
-  params ← tryMap(f.params, param ↦ resolve(world, okOr(param.kind, notBuilt(f.result.at, "a function without types"))?))?
+  # The parser refuses a parameter without a type.
+  params ← tryMap(f.params, param ↦ resolve(world, must(param.kind)))?
   result ← resolve(world, f.result)?
   vars ← distinct(flatMap([..params, result], variables))
   where ← tryMap(f.where, ((group, written)) ↦

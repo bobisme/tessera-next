@@ -47,8 +47,8 @@ handOn(scope: Scope, state: State, at: Place, want: Type, bad: Type, value: type
 
 ## A match on a Result: what is in an Ok, or what becomes of the error.
 either(state: State, at: Place, value: typed.Expr, good: Type, bad: Type, failed: typed.Expr → typed.Expr) → (typed.Expr, State) ←
-  (own, state) ← rename(state, "value")
-  (error, state) ← rename(state, "value")
+  (own, state) ← made(state, "value")
+  (error, state) ← made(state, "value")
   arm(tag: I64, name: String, ty: Type, body: typed.Expr) → typed.Arm ←
     ⟨pattern: ⟨shape: typed.PatternShape.CaseOf(tag, [⟨shape: typed.PatternShape.Named(name), ty⟩]), ty: value.ty⟩, guard: None, body⟩
   arms ← [arm(0, own, good, make(at, good, typed.ExprShape.Local(own))), arm(1, error, bad, failed(make(at, bad, typed.ExprShape.Local(error))))]

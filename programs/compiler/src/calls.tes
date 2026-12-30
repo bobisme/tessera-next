@@ -4,7 +4,7 @@ use self.arguments (Argument, Opened, apply, asValue, construct, fill, fits, goO
 use self.cases (findCase)
 use self.cover (checkCover)
 use self.fit (inside, isMet, needInside)
-use self.functions (choose, jsonType, member, moduleFunction, noReturn, noSuchFunction)
+use self.functions (choose, jsonType, member, moduleFunction, noLog, noReturn, noSuchFunction)
 use self.impossible (checkImpossible)
 use self.lexer (Mistake, Place)
 use self.names (resolve, resolveIn, variables)
@@ -134,6 +134,8 @@ pub value(scope: Scope, state: State, at: Place, want: Type, name: String) → C
         match choose(scope, state, name, first)
           Some(f) → asValue(scope, state, at, want, f)
           None if name = "return" → Err(⟨at, message: noReturn⟩)
+          None if name = "log" ∧ ¬hasOwner(scope.world, name) → Err(⟨at, message: noLog⟩)
+          None if name = "pi" ∧ ¬hasOwner(scope.world, name) → Err(⟨at, message: "there is no value pi; write F64.pi"⟩)
           None if isEmpty(typesWith(scope.world, name)) ∧ ¬hasOwner(scope.world, name) →
             Err(⟨at, message: f"there is no value {name}{elsewhere(scope.world, "value", name)}"⟩)
           None → Err(noSuchFunction(scope, state, at, name, first))

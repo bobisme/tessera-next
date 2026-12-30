@@ -3,7 +3,7 @@
 use self.arguments (Argument, fits, libraryCall)
 use self.fit (expect, inside, isUnknown, needInside)
 use self.lexer (Mistake, Place)
-use self.operators (inWords)
+use self.sides (inWords)
 use self.records (innermost)
 use self.scope (Checked, Local, Scope, State, bound, imported, isFunctionLocal, isUpperName, libraryFunction, ownFunction, typesWith)
 use self.syntax
@@ -50,7 +50,7 @@ pub accessor(scope: Scope, state: State, want: Type, e: syntax.Expr, read: synta
 
 ## .price is x ↦ x.price.
 reads(scope: Scope, state: State, at: Place, item: Type, result: Type, read: syntax.Expr) → Checked ←
-  (own, state) ← rename(state, "item")
+  (own, state) ← made(state, "item")
   before ← state.tried
   (body, state) ← expr(bound(⟨..scope, rounds: false⟩, [⟨name: itemName, own, ty: item⟩]), ⟨..state, tried: false⟩, result, read)?
   guard ¬state.tried else
@@ -148,7 +148,7 @@ pub withGap(scope: Scope, state: State, at: Place, want: Type, f: syntax.Expr, a
     Fun(params, _) → wrong(at, f"a call with a gap is a function of one value, and here one of {length(params)} values is wanted")?
     ty → wrong(at, f"a call with a gap is a function that waits for a value, and here stands a value of type {show(state.store, ty)}")?
   if syntax.isGap(arguments[0]) ∧ isUnknown(state.store, item) then needFullName(scope, state, f, length(arguments))? else ()
-  (own, state) ← rename(state, "gap")
+  (own, state) ← made(state, "gap")
   called ← map(arguments, one ↦ if syntax.isGap(one) then ⟨..one, shape: syntax.ExprShape.Value(gapName)⟩ else one)
   (value, state) ← expr(bound(scope, [⟨name: gapName, own, ty: item⟩]), state, result, ⟨shape: syntax.ExprShape.Call(f, called), at⟩)?
   ⟨value: body, before, state⟩ ← onceIn(state, own, value)

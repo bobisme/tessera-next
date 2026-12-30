@@ -34,11 +34,12 @@ pub type Names ← ⟨
 ## modules: those of the library that it uses. uses: files that it uses as a module. imports: "type Exit" is cli.Exit, "function readText" is fs.readText.
 ## reaches: this file and those that it uses, also through others: a value of their types can come here. For thousands of files in a deep
 ## program these sets together become large (bn-2m9).
+## oldGuards: what to write in place of each okIf(condition, error), by its place as in 3:5; the library had that function before there was a guard.
 ## types, below, sources: what it adds to the tables of all files.
 pub type File ← ⟨
   name: String ← "", names: Names ← ⟨..⟩, modules: Set String ← Set.from([]), uses: Set String ← Set.from([]),
   imports: Dict String String ← Dict.from([]), reaches: Set String ← Set.from([]), types: Dict String Declared ← Dict.from([]),
-  below: Dict String Below ← Dict.from([]), sources: Dict String Source ← Dict.from([])⟩
+  below: Dict String Below ← Dict.from([]), sources: Dict String Source ← Dict.from([]), oldGuards: Dict String String ← Dict.from([])⟩
 
 ## What one file sees. inLibrary: it is a file of the library. files: all that are declared. below: report/Money.cents, the functions below their types;
 ## owners: for the name of such a function all types that have one. effects: the functions of the library that have some.
@@ -105,6 +106,9 @@ pub type State ← ⟨
 
   ## A name that no program can write.
   pub rename(state: State, name: String) → (String, State) ← (f"{name}.{state.names + 1}", ⟨..state, names: state.names + 1⟩)
+
+  ## A name for a value that only the compiler has named, as the two sides of [1, 2] + [1, 2, 3]: broken.tes looks through it, and messages do not show it.
+  pub made(state: State, what: String) → (String, State) ← rename(state, f"?{what}")
 
   pub askLater(state: State, one: Later) → State ← ⟨..state, later: [..state.later, one]⟩
   pub demand(state: State, one: Demand) → State ← askLater(state, Later.Meets(one))

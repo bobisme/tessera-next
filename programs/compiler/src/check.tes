@@ -19,7 +19,7 @@ use self.types (Declared, Shape)
 pub library(source: String) → Result Library Mistake ←
   known: Dict String Declared ← Dict.from(map(basic, ((name, n)) ↦ (name, ⟨params: Array.repeat(n, "a"), shape: Shape.Basic, ..⟩)))
   start: World ← ⟨inLibrary: true, table: ⟨known, ..⟩, ..⟩
-  definitions ← parse(source, true)?
+  ⟨definitions, oldGuards: _⟩ ← parse(source, true)?
   file ← declare(start, "", definitions)?
   effects ← filterMap(definitions, one ↦ match one.shape
     Defined(f) if ¬isEmpty(f.effects) → Some((functionId(start, f.name), f.effects[].0))
@@ -60,7 +60,9 @@ pub program(library: Library, sources: Array SourceFile) → (Array (SourceFile,
   (world, declared) ← fold(sources, (start, names), ((world, done), source) ↦
     if any(source.uses, other ↦ other ∉ world.files) then (world, [..done, (source, Err(None))])
     else match declare(world, source.name, source.definitions)
-      Ok(file) → (include(world, file), [..done, (source, Ok(file))])
+      Ok(declared) →
+        file: File ← ⟨..declared, oldGuards: Dict.from(source.oldGuards)⟩
+        (include(world, file), [..done, (source, Ok(file))])
       Err(mistake) → (world, [..done, (source, Err(Some(mistake)))]))
   bodies: Array (SourceFile, Outcome) ← []
   (found, state) ← fold(declared, (bodies, noState), ((done, state), (source, file)) ↦ match file

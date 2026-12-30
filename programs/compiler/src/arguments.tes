@@ -8,6 +8,7 @@ use self.scope (Checked, Demand, Scope, Signature, State, inTurn, isUpperName, l
 use self.syntax
 use self.typed
 use self.types (Type)
+use self.whole_arrays (sumOf)
 
 ## What is done with a value whose type is the wanted one.
 pub fits(scope: Scope, state: State, at: Place, want: Type, value: typed.Expr) → Checked ← Ok((value, expect(scope, state, at, want, value.ty)?))
@@ -67,7 +68,7 @@ pub fill(scope: Scope, state: State, at: Place, name: String, params: Array Type
 pub type Opened ← ⟨types: Array Type, params: Array Type, result: Type⟩
 
 ## why: its name, for the message.
-open(state: State, at: Place, f: Signature, why: String) → (Opened, State) ←
+pub open(state: State, at: Place, f: Signature, why: String) → (Opened, State) ←
   (types, state) ← unknowns(state, length(f.vars))
   vars ← zip(f.vars, types)
   state ← fold(f.where, state, (before, (group, var)) ↦
@@ -104,7 +105,8 @@ pub goOn(scope: Scope, state: State, at: Place, want: Type, f: Signature, begun:
   state ← if begun.early then state else expect(scope, state, at, want, result)?
   if f.id = impossibleId then checkReason(arguments[0])? else ()
   function: typed.Expr ← ⟨shape: typed.ExprShape.Global(f.id, types), ty: Type.Fun(params, result), at⟩
-  Ok((⟨shape: typed.ExprShape.Call(function, arguments), ty: result, at⟩, state))
+  summed ← if f.id = "Array.sum" then sumOf(state.store, at, arguments[0]) else None
+  Ok((getOr(summed, ⟨shape: typed.ExprShape.Call(function, arguments), ty: result, at⟩), state))
 
 pub apply(scope: Scope, state: State, at: Place, want: Type, f: Signature, arguments: Array Argument) → Checked ←
   (begun, state) ← begin(scope, state, at, want, f)

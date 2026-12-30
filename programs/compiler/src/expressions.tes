@@ -2,16 +2,18 @@
 # one. Going from left to right, the type of the first argument is known when the name of a function is looked up. Names and calls, operators and
 # records have files of their own.
 
+use self.arithmetic (arithmetic, negative, product, square)
 use self.arguments (Argument, after, apply, asValue, fits, libraryCall)
 use self.calls (call, memberValue, moduleConstant, value)
 use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds)
 use self.functions (moduleFunction)
 use self.lexer (Mistake, Place)
 use self.names (resolveIn)
-use self.operators (arithmetic, comparison, inWords, membership, negative)
+use self.operators (comparison, membership)
 use self.patterns (Rules, fewCombinations, fitted, names, sure)
 use self.records (field, ofItem, record)
-use self.scope (Checked, Instead, Later, Local, Locals, Rebound, Scope, State, bound, inTurn, isModule, isNothing, notBuilt)
+use self.scope (Checked, Instead, Later, Local, Locals, Rebound, Scope, State, bound, inTurn, isModule, isNothing)
+use self.sides (inWords)
 use self.short_functions (accessor, callOfEach, each, needWhole, reading, theItem, withGap)
 use self.syntax
 use self.typed
@@ -78,6 +80,8 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
         None →
           f ← moduleFunction(scope, at, m, name)?
           asValue(scope, state, at, want, f)
+    Field(⟨shape: Value("math"), at: place⟩, _) if isNothing(scope, "math") →
+      Err(⟨at: place, message: "there is no module math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi"⟩)
     Field(⟨shape: Value(m), at: place⟩, _) if m ≠ "_" ∧ isNothing(scope, m) →
       Err(⟨at: place, message: f"there is no value {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
     Field(one, name) → field(scope, state, at, want, one, name)
@@ -118,8 +122,8 @@ plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
     Below(low, high) → range(scope, state, at, want, "Array.range", low, high)
     Through(low, high) → range(scope, state, at, want, "Array.through", low, high)
     Negative(one) → negative(scope, state, at, want, one)
-    Square(_) → Err(notBuilt(at, "²"))
-    Product(_, _) → Err(notBuilt(at, "@"))
+    Square(one) → square(scope, state, at, want, one)
+    Product(a, b) → product(scope, state, at, want, a, b)
     Compare(first, rest) → comparison(scope, state, at, want, first, rest)
     In(item, all) → membership(scope, state, at, want, item, all)
     And(_, _) | Is(_, _) →

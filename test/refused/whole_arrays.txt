@@ -1,0 +1,299 @@
+== item by item: a number goes with every item, and what is written out takes the type of the other side
+a(xs: Array F64) → Array F64 ← 2 × xs - 1
+b(xs: Array F64) → Array F64 ← xs + [1, 2] ÷ [2, 4]
+c(grid: Array (Array F64)) → Array (Array F64) ← (1 - grid)² ÷ 2 + -grid
+d(xs: Array I64) → Array F64 ← xs ÷ 2
+e(xs: Array I64) → I64 ← sum(xs × xs + 1) // 2
+f(n: I64) → Array F64 ← [1, 2] × [3, 4]
+g(n: I64) → Array F64 ← [n, 2] × [3, 4]
+h(ps: Array (I64, F64)) → F64 ← sum(ps[].1² × ps[].1)
+-- 7:34: Array I64 and Array F64 do not mix; write map(…, F64.from)
+
+== numbers that do not mix, with the repair for a number, an array and a grid
+a(xs: Array F64, n: I64) → Array F64 ← xs × n
+b(xs: Array F64, ns: Array I64) → Array F64 ← ns × xs
+c(g: Array (Array F64), ns: Array (Array I64)) → Array (Array F64) ← g - ns
+d(xs: Array I64) → Array F64 ← xs × 0.5
+e(xs: Array F64) → Array I64 ← xs // 2
+f(g: Array (Array I64), xs: Array F64) → Array F64 ← g @ xs
+g(xs: Array I64) → Array F64 ← xs + 1
+h(xs: Array I64) → Array F64 ← 1.5 // xs
+-- 1:45: Array F64 and I64 do not mix; write F64.from(n)
+-- 2:52: Array I64 and Array F64 do not mix; write map(ns, F64.from)
+-- 3:74: Array (Array F64) and Array (Array I64) do not mix; write map(ns, row ↦ map(row, F64.from))
+-- 4:37: Array I64 and F64 do not mix; write map(xs, F64.from)
+-- 5:32: expected I64, got F64; choose round, floor, ceiling or truncate
+-- 6:58: Array (Array I64) and Array F64 do not mix; write map(g, row ↦ map(row, F64.from))
+-- 7:35: expected F64, got I64; write F64.from(...)
+-- 8:32: expected I64, got F64; choose round, floor, ceiling or truncate
+
+== nothing is repeated to make sizes fit, and the sign stands there as the program writes it
+a(g: Array (Array I64), xs: Array I64) → Array (Array I64) ← g // xs
+b(g: Array (Array I64), xs: Array I64) → Array (Array I64) ← (xs + 1) - g
+c(g: Array (Array F64)) → Array (Array F64) ← g ÷ [1, 2]
+d(g: Array (Array F64), n: F64) → Array (Array F64) ← g ÷ n
+e(g: Array (Array F64), xs: Array F64) → Array (Array F64) ← (xs + 1) × g
+-- 1:64: Array (Array I64) and Array I64 do not have the same shape, and nothing is repeated to make sizes fit; for each row write map(g, row ↦ row // xs)
+-- 2:71: Array I64 and Array (Array I64) do not have the same shape, and nothing is repeated to make sizes fit; for each row write map(g, row ↦ (xs + 1) - row)
+-- 3:49: Array (Array F64) and Array F64 do not have the same shape, and nothing is repeated to make sizes fit; for each row write map(g, row ↦ row ÷ …)
+-- 5:71: Array F64 and Array (Array F64) do not have the same shape, and nothing is repeated to make sizes fit; for each row write map(g, row ↦ (xs + 1) × row)
+
+== comparisons do not work item by item
+a(xs: Array I64) → Bool ← xs < 2
+b(xs: Array I64) → Bool ← 0 ≤ xs
+c(xs: Array I64) → Bool ← 1 ≤ xs ≤ 9
+d(xs: Array I64) → Bool ← sort(xs) = 2
+e(xs: Array I64, n: I64) → Bool ← xs < n
+f(xs: Array F64, ys: Array F64) → Bool ← xs < ys
+g(xs: Array I64) → Bool ← xs + 1 = [2, 3]
+h(g: Array (Array I64)) → Bool ← g > 2
+i(xs: Array I64) → Array I64 ← filter(xs, 0 < xs < 5)
+-- 1:30: < does not work item by item; for each item write map(xs, x ↦ x < 2)
+-- 2:29: ≤ does not work item by item; for each item write map(xs, x ↦ 0 ≤ x)
+-- 3:29: ≤ does not work item by item; for each item write map(xs, x ↦ 1 ≤ x ≤ 9)
+-- 4:36: = does not work item by item; for each item write map(sort(xs), x ↦ x = 2)
+-- 5:40: expected Array I64, got I64
+-- 6:45: < does not work for Array F64
+-- 8:38: expected Array (Array I64), got I64
+-- 9:45: expected I64 → Bool, got Bool
+
+== the product of matrices: what each side may be, and its repairs
+a(g: Array (Array F64), xs: Array F64) → Array F64 ← g @ xs
+b(g: Array (Array F64), h: Array (Array F64)) → Array (Array F64) ← g @ h @ h
+c(xs: Array F64, ys: Array F64) → F64 ← xs @ (ys + 1)
+d(g: Array (Array F64), xs: Array F64) → Array F64 ← xs @ g
+e(g: Array (Array F64)) → Array (Array F64) ← g @ 2
+f(g: Array (Array F64), h: Array (Array F64)) → F64 ← g @ h
+l(g: Array (Array F64)) → Array (Array F64) ← [[1, 2]] @ g
+m(g: Array (Array I64)) → Array F64 ← g @ [1.5, 2]
+n() → Array F64 ← [[1, 2]] @ [3, 4]
+g(g: Array (Array F64)) → Array F64 ← g @ [1.0, 2.0]
+h(g: Array (Array F64)) → Array F64 ← g @ [1, 2]
+i(g: Array (Array String), xs: Array String) → Array String ← g @ xs
+j(g: Option (Array (Array F64)), xs: Array F64) → Array F64 ← g @ xs
+k(g: Array (Array (Array F64)), xs: Array F64) → Array F64 ← g @ xs
+-- 3:44: @ is the product of a matrix and a matrix or an array; for two arrays write sum(xs × (ys + 1))
+-- 4:57: @ has the matrix on its left side; write transpose(g) @ xs
+-- 5:49: @ is the product of a matrix, such as an Array (Array F64), and a matrix or an array, not of Array (Array F64) and I64
+-- 6:57: expected F64, got Array (Array F64)
+-- 8:43: Array (Array I64) and Array F64 do not mix; write map(g, row ↦ map(row, F64.from))
+-- 12:65: + adds numbers; to join texts write f"{a}{b}". It does not work for String
+-- 13:63: expected Array (Array F64), got Option (Array (Array F64)); take the value out with getOr(…, other) or match
+-- 14:64: @ is the product of a matrix, such as an Array (Array F64), and a matrix or an array, not of Array (Array (Array F64)) and Array F64
+
+== a type with lines for its operators goes through arrays too, on either side
+type Money ← Cents(I64)
+  Cents(a) + Cents(b) ← Money.Cents(a + b)
+  Cents(a) × (k: I64) ← Money.Cents(a × k)
+  -Cents(a) ← Money.Cents(-a)
+  0 ← Money.Cents(0)
+a(ps: Array Money) → Array Money ← ps × 2 + Money.Cents(5)
+b(p: Money, ks: Array I64) → Array Money ← p × ks
+c(ps: Array Money, ks: Array I64) → Money ← sum(ps × ks)
+d(ps: Array Money) → Array Money ← -ps + ps
+e(p: Money) → Array Money ← p × [1, 2]
+f(ps: Array Money) → Array Money ← 2 × ps
+g(ps: Array Money) → Array Money ← ps - ps
+h(ps: Array Money) → Array Money ← ps²
+i(ps: Array Money) → Array Money ← ps × 2.5
+j(gs: Array (Array Money), ks: Array I64) → Array Money ← gs @ ks
+k(gs: Array (Array I64), ks: Array Money) → Array Money ← gs @ ks
+-- 11:38: Money stands on the left side of × only; turn the two around, or write a line for it below the type
+-- 12:39: there is no - for Money; it needs a line below the type, such as (a: Money) - (b: Money) ← …
+-- 13:36: expected I64, got Money
+-- 14:41: expected I64, got F64; choose round, floor, ceiling or truncate
+-- 16:62: Money stands on the left side of × only; turn the two around, or write a line for it below the type
+
+== a line below a type that takes an array itself, or any type
+type Vec ← Vec(Array F64)
+  Vec(a) × (k: Array F64) → F64 ← sum(a × k)
+  (k: Array F64) - Vec(a) ← Vec.Vec(k - a)
+type Box a ← Box(a)
+  Box(a) + (b: a) → Array a ← [a, b]
+type Bag ← Bag(I64)
+  Bag(a) × (k: Array I64) → Array I64 ← map(k, x ↦ x × a)
+a(v: Vec, xs: Array F64) → F64 ← v × xs
+b(v: Vec, xs: Array F64) → Vec ← xs - v
+c(v: Vec, xs: Array I64) → F64 ← v × xs
+d(v: Vec) → F64 ← v × [1, 2]
+e(b: Box (Array I64), xs: Array I64) → Array (Array I64) ← b + xs
+f(b: Box I64, xs: Array I64) → Array (Array I64) ← b + xs
+g(b: Bag, xs: Array I64) → Array I64 ← b × (xs + 1)
+h(b: Bag, xs: Array (Array I64)) → Array (Array I64) ← b × xs
+i(bs: Array Bag, xs: Array I64) → Array (Array I64) ← bs × xs
+-- 10:38: expected Array F64, got I64
+-- 16:60: expected Array I64, got I64
+
+== a record beside an array is worked out once, and a function beside it is none
+type Point ← ⟨x: I64, y: I64⟩
+  (a: Point) + (b: Point) ← ⟨x: a.x + b.x, y: a.y + b.y⟩
+a(ps: Array Point) → Array Point ← ps + ⟨x: 1, y: 2⟩
+b(ps: Array Point) → Array Point ← ⟨x: 1, y: 2⟩ + ps
+c(ps: Array Point) → Array Point ← ps + ⟨x: 1⟩
+d(xs: Array I64) → Array I64 ← xs + (x ↦ x)
+e(xs: Array I64) → Array I64 ← xs + ⟨x: 1, y: 2⟩
+f(ps: Array Point, r: Result Point String) → Result (Array Point) String ← Ok(ps + ⟨..r?, x: 1⟩)
+-- 4:49: Point stands on the left side of + only; turn the two around, or write a line for it below the type
+-- 5:41: the field y of Point is missing
+-- 6:38: expected I64, got _ → _
+-- 7:37: I64 is no record
+
+== an Option, a Result or a text beside an array or in one
+a(xs: Array I64, n: Option I64) → Array I64 ← xs + n
+b(xs: Option (Array I64)) → Array I64 ← xs × 2
+c(xs: Array (Option I64)) → Array I64 ← xs + 1
+d(xs: Array String) → Array String ← xs + "a"
+e(xs: Array String) → Array String ← xs + xs
+f(xs: Array Bool) → Array Bool ← -xs
+g(xs: Result (Array I64) String) → Array I64 ← xs²
+h(xs: Array I64) → Array I64 ← xs + length
+-- 1:52: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 2:41: expected Array I64, got Option (Array I64); take the value out with getOr(…, other) or match
+-- 3:41: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 4:41: + adds numbers; to join texts write f"{a}{b}". It does not work for String
+-- 5:41: + adds numbers; to join texts write f"{a}{b}". It does not work for String
+-- 6:34: - does not work for Bool
+-- 7:48: expected Array I64, got Result (Array I64) String; take the value out with getOr(…, other) or match
+-- 8:37: length is there for Array, Dict, Set, String; the type of its first argument is not known here
+
+== the type of an array that is not known in time
+a(xss: Array (Array I64)) → Array (Array I64) ← map(xss, xs ↦ xs × 2)
+b(n: I64) → I64 ←
+  twice ← xs ↦ xs + xs
+  sum(twice([n]))
+c(n: I64) → I64 ←
+  back ← xs ↦ -xs
+  sum(back([n]))
+d(n: I64) → I64 ←
+  half ← xs ↦ xs ÷ 2
+  length(half([n]))
+e(xs: Array a) → Array a
+  where Num a
+  ← xs × xs + 1
+f(xs: Array a) → Array a ← xs × xs
+g(xs: Array a, x: a) → Array a
+  where Num a
+  ← x² × xs
+-- 3:19: arithmetic does not work for Array I64 here, where the type was not known in time; write it, as in (xs: Array I64) ↦ …
+-- 6:15: - does not work for Array I64 here, where the type was not known in time; write it, as in (xs: Array I64) ↦ …
+-- 10:15: expected I64, got Array _
+-- 14:31: arithmetic needs 'where Num a' in the signature
+
+== what stands in place of okIf, log, pi and math
+a(n: I64) → Result I64 String ←
+  okIf(n > 0 ∧ n < 3, f"{n} is wrong")?
+  Ok(n)
+b(n: I64) → Result Unit String ← okIf( n>0 , "no" )
+c(n: I64) → Result Unit String ← n > 0 → okIf("no")
+d(n: I64) → Result Unit String ← okIf(n > 0)
+e(x: F64) → F64 ← log(x)
+f(x: F64) → F64 ← 2.0 × pi
+g(x: F64) → F64 ← math.sin(x)
+h(xs: Array F64) → Array F64 ← map(xs, log)
+i(xs: Array F64) → F64 ← xs → log
+-- 2:3: there is no function okIf; on a line of its own write guard n > 0 ∧ n < 3 else Err(f"{n} is wrong")
+-- 4:34: there is no function okIf; on a line of its own write guard n>0 else Err("no")
+-- 5:42: there is no function okIf
+-- 6:34: there is no function okIf
+-- 7:19: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
+-- 8:25: there is no value pi; write F64.pi
+-- 9:19: there is no module math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
+-- 10:40: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
+-- 11:31: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
+
+== the module math
+use std.math
+f(x: F64) → F64 ← x
+-- 1:1: there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
+
+== one's own okIf, log, pi and math
+okIf(test: Bool, bad: String) → Result Unit String ← if test then Ok(()) else Err(bad)
+log(x: F64) → F64 ← x
+pi ← 3
+a(n: I64) → Result Unit String ← okIf(n > 0, "no")
+b(x: F64, math: I64) → F64 ← log(math)
+-- 5:34: expected F64, got I64; write F64.from(...)
+
+== one's own names, good
+okIf(test: Bool, bad: String) → Result Unit String ← if test then Ok(()) else Err(bad)
+log(x: F64) → F64 ← x
+pi ← 3
+type Math ← ⟨sin: I64⟩
+a(n: I64) → Result Unit String ← okIf(n > 0, "no")
+b(x: F64, math: Math) → I64 ← math.sin + pi + round(log(x))
+-- good
+
+== calls that surely break a promise, seen through what only the compiler has named
+a(n: I64) → Array I64 ← ([1, 2] + [3, n]) × [1, 2, 3]
+b(n: I64) → I64 ← sum([1, n] × [1])
+c(n: I64) → Array (Array I64) ← [[1, 2], [3, n]] @ [[1, 2], [3]]
+d(n: I64) → Array I64 ← [1, n]² - [n]
+e(n: I64) → I64 ← ([1, 2] + [n, n])[2]
+f(n: I64) → Array I64 ← -[n] + [1, 2]
+-- 1:43: arithmetic item by item requires length(left) = length(right), but length(left) = 2, length(right) = 3; to join two arrays write [..xs, ..ys]
+-- 2:30: arithmetic item by item requires length(left) = length(right), but length(left) = 2, length(right) = 1; to join two arrays write [..xs, ..ys]
+-- 3:50: @ requires all(right, row ↦ length(row) = length(right[0])), but right = [[1, 2], [3]]
+-- 4:33: arithmetic item by item requires length(left) = length(right), but length(left) = 2, length(right) = 1; to join two arrays write [..xs, ..ys]
+-- 6:30: arithmetic item by item requires length(left) = length(right), but length(left) = 1, length(right) = 2; to join two arrays write [..xs, ..ys]
+
+== names inside of a side are used, and an effect in it counts
+use std.io
+a(xs: Array I64) → Array I64 ← xs + map(xs, x ↦
+  y ← x + 1
+  x)
+b(xs: Array I64) → Array I64
+  ← map(xs, x ↦
+  _ ← io.print("x")
+  x) × 2
+-- 3:3: nobody uses this y; leave it out, or write _ ← …
+-- 7:7: io.print uses stdout, so b does too; its signature needs 'uses stdout'
+
+== calls inside of each other beside a type with a line for a whole array: each is looked at once, else 24 of them would never end
+type P ← P(F64)
+  P(a) × (k: Array F64) → Array F64 ← a × k
+id(x: Array (Array F64)) → Array (Array F64) ← x
+f(p: P, grid: Array (Array F64)) → Array (Array F64)
+  ← id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × grid))))))))))))))))))))))))
+-- good
+
+== a line for a whole array beside one for the other side, and what is written out behind it
+type Bag ← Bag(I64)
+  Bag(a) × (k: Array F64) → Array F64 ← map(k, x ↦ x × F64.from(a))
+  (k: I64) × Bag(a) ← Bag.Bag(a × k)
+any(x: a) → a ← x
+type Row ← Row(F64)
+  Row(a) × (k: Array F64) → Array F64 ← a × k
+a(b: Bag, xs: Array F64) → Array F64 ← b × xs
+b(r: Row) → Array F64 ← r × any([1, 2])
+c(r: Row) → Array F64 ← r × any([[1.0], [2.0]])
+-- 8:29: expected Array F64, got I64
+-- 9:27: expected F64, got Array F64
+
+== what is wanted decides about numbers written out, but not of a quotient
+a(xs: Array I64) → Array F64 ← xs ÷ [2, 4]
+b() → Array F64 ← [1, 2]²
+c() → Array (Array F64) ← [[1, 2]] × [[3, 4]]
+d(xs: Array I64, ys: Array F64) → Array I64 ← xs // ys + [1.5]
+e(n: Option I64) → Array I64 ← [1, 2] × n
+f(r: Result (Array I64) String) → Array I64 ← r - [1, 2]
+g(n: I64) → Result Unit String ← okIf(n > 0, "a", "b")
+-- 4:53: expected I64, got F64; choose round, floor, ceiling or truncate
+-- 5:41: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 6:47: expected Array I64, got Result (Array I64) String; take the value out with getOr(…, other) or match
+-- 7:34: there is no function okIf
+
+== the wanted type helps a call beside a line for a whole array
+type Row ← Row(F64)
+  Row(a) × (k: Array F64) → Array F64 ← a × k
+any(x: a) → a ← x
+a(r: Row) → Array F64 ← r × any([1, 2])
+b(r: Row) → Array (Array F64) ← r × any([[1.0], [2.0]])
+-- good
+
+== 40 steps beside a line for a whole array: a mistake in the innermost one, and a right program (each look with a hint doubled or tripled the time)
+type Q ← Q(F64)
+  Q(a) × (k: Array F64) → Array F64 ← a × k
+id(x: a) → a ← x
+f(p: Q) → Array F64 ← id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × missing))))))))))))))))))))))))))))))))))))))))
+i(p: Q, g: Array (Array F64)) → Array (Array F64) ← p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then g else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g)
+-- 4:303: there is no value missing

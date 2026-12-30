@@ -5,7 +5,7 @@ use self.fit (isUnknown)
 use self.lexer (Mistake, Place)
 use self.names (named, resolve, variables)
 use self.scope (
-  Later, Scope, Signature, State, World, below, elsewhere, imported, libraryFunction, modules, needModule, needPub, notBuilt, ofLibrary, ownFunction, ownersOf,
+  Later, Scope, Signature, State, World, below, elsewhere, imported, libraryFunction, modules, needModule, needPub, ofLibrary, ownFunction, ownersOf,
   typeName, typesWith, usedFile)
 use self.syntax
 use self.types (Type, belowId, plain, splitFile)
@@ -91,6 +91,7 @@ pub jsonType(scope: Scope, state: State, at: Place, owner: syntax.Type, name: St
 
 # ---------------------------------------------------------------- there is none
 
+pub noLog ← "there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)"
 pub noReturn ← "there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None"
 
 pub noSuchFunction(scope: Scope, state: State, at: Place, name: String, first: Type) → Mistake ←
@@ -103,7 +104,8 @@ pub noSuchFunction(scope: Scope, state: State, at: Place, name: String, first: T
       f"{name} does not take a value of its type first, so it needs its full name: {join(map(owners, key ↦ f"{typeName(world, key)}.{name}"), " or ")}"
     [] if name ∈ modules ∧ name ∉ world.file.modules → f"there is no function {name}; for the module write 'use std.{name}' at the top"
     [] if name = "return" → noReturn
-    [] if name = "okIf" → notBuilt(at, "what stands in place of okIf").message
+    [] if name = "log" → noLog
+    [] if world.file.oldGuards[f"{at.line}:{at.column}"] is Some(other) → f"there is no function okIf; on a line of its own write {other}"
     [] → f"there is no function {name}{elsewhere(world, "value", name)}"
     types if isUnknown(state.store, first) → f"{name} is there for {join(types, ", ")}; the type of its first argument is not known here"
     types → f"there is no {name} for {show(state.store, first)}, only for {join(types, ", ")}"

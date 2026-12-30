@@ -229,6 +229,14 @@ let rec near want got =
 (* The result of a function without type parameters is the same whatever is wanted. *)
 let takes_hint (value : T.expr) = match value.e with T.Call ({ e = T.Global (_, []); _ }, _) -> false | _ -> true
 
+(* Nearly always these know their type by themselves. *)
+let knows_itself (e : expr) =
+  match e.e with
+  | Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Each _ | Text _ | Format _ | Arithmetic _ | Range _ | Negative _ | Square _ | Product _ | Compare _ | In _ -> true
+  | _ -> false
+
+let is_calculation (e : expr) = match e.e with Arithmetic _ | Negative _ | Square _ | Product _ -> true | _ -> false
+
 (* Which function does a name mean, if its first argument has this type? One's own if it takes such an argument. *)
 let choose env name first =
   let fits (f : signature) =
@@ -245,24 +253,30 @@ let choose env name first =
   | None -> of_library env name first
 
 (* How often a hint was tried in here, if the look failed with a mistake at this place: the calls around the mistake were looked at twice each. What
-   stands beside them is not counted, since the way to the mistake is what doubles. If no expression has this place, as if everything in here had failed. So the count hangs only on what stands there. *)
-let looks_in env (at : pos) (e : expr) =
+   stands beside them is not counted, since the way to the mistake is what doubles. If no expression has this place, as if everything in here had failed. So the count hangs only on what stands there.
+   `whole`: what has this place can have failed as a whole, after all looks in it. *)
+let looks_in ?(whole = false) env (at : pos) (e : expr) =
   let is_own name =
     match own_function env name with
     | Some { ptypes = first :: _; _ } -> (match look first with Con _ | Tuple _ -> in_library_too env name | _ -> false)
     | _ -> false
   in
   let twice n = min most_hints ((2 * n) + 1) in
+  (* price × f(…): the right side, see Operators.line_or_items. What does not know its type by itself is looked at three times. *)
+  let again b n = if knows_itself b then twice n else min most_hints ((3 * n) + 2) in
+  let has_line op b = (not (is_calculation b)) && has_owner env (operator op) && not (has_owner env (from_right (operator op))) in
   let rec all (e : expr) =
     match e.e with
     | Call ({ e = Name name; _ }, first :: _) when is_own name -> twice (all first)
+    | Arithmetic (op, a, b) when has_line op b -> min most_hints (all a + again b (all b))
     | _ -> List.fold_left (fun sum one -> min most_hints (sum + all one)) 0 (inner e)
   in
   (* None: the mistake is not in here. *)
   let rec around (e : expr) =
-    let among es = match List.find_map around es with None when e.pos = at -> Some 0 | found -> found in
+    let among es = match List.find_map around es with None when e.pos = at -> Some (if whole then all e else 0) | found -> found in
     match e.e with
     | Call ({ e = Name name; _ }, first :: others) when is_own name -> ( match around first with Some n -> Some (twice n) | None -> among others)
+    | Arithmetic (op, a, b) when has_line op b -> ( match around b with Some n -> Some (again b n) | None -> among [ a ])
     | _ -> among (inner e)
   in
   match around e with Some n -> n | None -> all e
@@ -315,8 +329,8 @@ let own_or_library env want (e : expr) name f first others =
   | _, (Var _ | Unknown _) | (Lambda _ | Reads _), Fun _ -> own (`Open first)
   | Call _, Fun _ when has_gap first -> own (`Open first)
   | Name name, Fun _ when is_function name -> own (`Open first)
-  | (Call _ | Try _ | Name _ | Field _ | Part _ | Index _ | Each _ | Text _ | Format _ | Arithmetic _ | Range _ | Negative _ | Square _ | Product _ | Compare _ | In _), _ -> (
-      (* Nearly always they know their type by themselves. So they are looked at without a hint first: with one and without one
+  | _ when knows_itself first -> (
+      (* So they are looked at without a hint first: with one and without one
          at each step of a long chain of calls would never end. What this look learned is forgotten before the one with a hint. *)
       let steps = ref [] in
       match attempt env ~keep:(fun _ -> false) ~steps (fun () -> expr env (fresh ()) first) with
@@ -349,7 +363,6 @@ let own_or_library env want (e : expr) name f first others =
           | Error other -> raise_again (if at = first.pos then other else mistake)))
 
 let no_log pos =
-  Not_in_tessera.form "what is said about log(x)";
   error pos "there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)"
 
 let unknown_function env pos name first =
@@ -414,7 +427,6 @@ let value env want e name =
               if name = "return" then error e.pos "%s" Parser.no_return
               else if name = "log" && not (has_owner env name) then no_log e.pos
               else if name = "pi" && not (has_owner env name) then (
-                Not_in_tessera.form "what is said about pi";
                 error e.pos "there is no value pi; write F64.pi")
               else if not (Lazy.force (snd (in_owners env name)) || has_owner env name) then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
               else unknown_function env e.pos name first))

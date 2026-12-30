@@ -109,7 +109,11 @@ pub isMet(⟨at, group, ty, why⟩: Demand, scope: Scope, store: Store) → Resu
   (_, top) →
     hint ← match if group = "Ord" then couldHaveOrder(scope, store, ty) else None
       Some(name) → f"; for an order, write < in place of | between the cases of {name}, the smallest first"
-      None → if top is Con(name, _) ∧ isOfProgram(scope, name) then linesMissing(scope, group, name) else ""
+      None → match top
+        Con(name, _) if isOfProgram(scope, name) → linesMissing(scope, group, name)
+        Con("Array", _) if group = "Num" ∧ why ∈ ["arithmetic", "-"] →
+          f" here, where the type was not known in time; write it, as in (xs: {show(store, ty)}) ↦ …"
+        _ → ""
     Err(⟨at, message: f"{why} does not work for {show(store, ty)}{hint}"⟩)
 
 # ---------------------------------------------------------------- several kinds of errors

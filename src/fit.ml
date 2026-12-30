@@ -113,7 +113,6 @@ let demand env pos group ty why =
               | Some name -> Printf.sprintf "; for an order, write < in place of | between the cases of %s, the smallest first" name
               | None when of_program env ty -> lines_missing env group ty
               | None when group = "Num" && List.mem why [ "arithmetic"; "-" ] && Items.item_type ty <> None ->
-                  Not_in_tessera.form "arithmetic with whole arrays";
                   Printf.sprintf " here, where the type was not known in time; write it, as in (xs: %s) ↦ …" (show ty)
               | None -> ""
             in

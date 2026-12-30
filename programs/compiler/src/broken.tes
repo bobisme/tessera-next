@@ -4,14 +4,14 @@
 # Only what the arguments say themselves counts, not the value of a name. What this does not see is checked when the program runs. Where a function of the
 # library counts that has a form which is not built here yet, that is said in place of an answer.
 
-use self.known (Around, Known, Left, each, opened, saysNothing, value)
+use self.known (Around, Known, Left, each, named, opened, saysNothing, value)
 use self.lexer (Mistake, Place, quoted)
 use self.library (Callee, Library, asks, callee, calleeOf)
 use self.promises (partsOf)
 use self.scope (Worked, World, keyOf, notBuilt)
 use self.syntax
 use self.typed
-use self.typed (Condition, Expr, written)
+use self.typed (Condition, Expr, isMade, written)
 use self.types (Store, Type, defaultName, empty)
 
 ## The functions of these definitions, for the calls in all files. A default of a type with parameters is one too: each use has types of its own.
@@ -23,8 +23,9 @@ pub calleesOf(world: World, definitions: Array (syntax.Definition, typed.Definit
     map(values, ((field, value)) ↦ (defaultName(key, field), ⟨vars: [], params: [], requires: [], body: Some(value)⟩))
   _ → [])
 
-## functions: those of the program. unsure: whether this place is ever reached depends on this function of the library.
-type Look ← ⟨functions: Dict String Callee, constants: Dict String Worked, unsure: Option String ← None⟩
+## functions: those of the program. unsure: whether this place is ever reached depends on this function of the library. made: the values of names
+## that only the compiler has made, as for the two sides of [1, 2] + [1, 2, 3].
+type Look ← ⟨functions: Dict String Callee, constants: Dict String Worked, unsure: Option String ← None, made: Dict String Known ← Dict.from([])⟩
 
 ## The mistakes so far, and the library with all that was checked of it.
 pub type Asked ← ⟨mistakes: Array Mistake, library: Library⟩
@@ -61,6 +62,10 @@ inside(look: Look, asked: Asked, e: Expr) → Asked ← match e.shape
       _ →
         look ← ⟨..look, unsure: orElse(look.unsure, left.lacks)⟩
         inside(look, inside(look, asked, yes), no)
+  Let(pattern, bound, body) if pattern.shape is Named(own) ∧ isMade(own) →
+    asked ← inside(look, asked, bound)
+    (known, left) ← value(plain(look), ⟨library: asked.library, ..⟩, look.made, bound)
+    inside(⟨..look, made: named(look.made, pattern, known)⟩, ⟨..asked, library: left.library⟩, body)
   Index(xs, i) → inside(look, inside(look, add(look, asked, e.at, place(look, asked.library, xs, i)), xs), i)
   Call(⟨shape: Global(id, types), ty: _, at: _⟩, arguments) →
     asked ← match look.functions[id]
@@ -83,7 +88,7 @@ add(look: Look, asked: Asked, at: Place, (said, library): (Said, Library)) → A
 
 ## Nobody can judge take(xs, n), so take is not checked for that.
 ofLibrary(look: Look, given: Library, id: String, types: Array Type, arguments: Array Expr) → (Said, Library) ←
-  (values, left) ← each(plain(look), ⟨library: given, ..⟩, nothing, arguments)
+  (values, left) ← each(plain(look), ⟨library: given, ..⟩, look.made, arguments)
   if saysNothing(values) then (Said.Nothing, left.library)
   else
     (found, library) ← calleeOf(left.library, id)
@@ -92,7 +97,7 @@ ofLibrary(look: Look, given: Library, id: String, types: Array Type, arguments: 
       None → (Said.Lacks(id), library)
 
 call(look: Look, given: Library, f: Callee, types: Array Type, arguments: Array Expr) → (Said, Library) ←
-  (values, left) ← each(plain(look), ⟨library: given, ..⟩, nothing, arguments)
+  (values, left) ← each(plain(look), ⟨library: given, ..⟩, look.made, arguments)
   locals ← opened(f.params, values)
   ask(known: Library, e: Expr) → (Known, Left) ← value(⟨functions: look.functions, constants: Some(look.constants)⟩, ⟨library: known, ..⟩, locals, e)
   # The first that is broken, and what is lacking up to there.
@@ -120,10 +125,10 @@ call(look: Look, given: Library, f: Callee, types: Array Type, arguments: Array 
 
 place(look: Look, library: Library, xs: Expr, i: Expr) → (Said, Library) ←
   around ← plain(look)
-  (at, left) ← value(around, ⟨library, ..⟩, nothing, i)
-  (items, left) ← value(around, left, nothing, xs)
+  (at, left) ← value(around, ⟨library, ..⟩, look.made, i)
+  (items, left) ← value(around, left, look.made, xs)
   (more, left) ← match i.shape
-    Arithmetic(Add, _, b) → value(around, left, nothing, b)
+    Arithmetic(Add, _, b) → value(around, left, look.made, b)
     _ → (Known.Open, left)
   behind ← match (i.shape, more)
     (Arithmetic(Add, a, _), Number(n)) if n ≥ 0 → lengthOf(xs, a)

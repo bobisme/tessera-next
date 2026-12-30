@@ -5,7 +5,7 @@ use self.calls (constantValue)
 use self.fit (expect, inside, mismatch, needInside)
 use self.lexer (Mistake, Place)
 use self.names (variables)
-use self.operators (inWords)
+use self.sides (inWords)
 use self.scope (Checked, Local, Scope, State, World, inTurn, isForeign, isPub, noRecord, ofLibrary, opaqueWords, ownFunction, seenShape, typeName)
 use self.syntax
 use self.typed

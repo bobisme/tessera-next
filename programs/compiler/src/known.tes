@@ -142,7 +142,9 @@ pub opened(params: Array Pattern, values: Array Known) → Dict String Known ←
   fold(zip(params, values), nothing, (all, (pattern, one)) ↦ named(all, pattern, one))
 
 ## The names of a pattern that always fits.
-named(locals: Dict String Known, pattern: Pattern, value: Known) → Dict String Known ← match (pattern.shape, value)
+pub named(locals: Dict String Known, pattern: Pattern, value: Known) → Dict String Known ← match (pattern.shape, value)
+  # A name that does not stand there is open too. Whole arrays have such names inside of each other, and each step would copy all of them.
+  (Named(_), Open) → locals
   (Named(own), _) → insert(locals, own, value)
   (Parts(parts), Parts(values)) | (CaseOf(_, parts), Case(_, values)) if length(parts) = length(values) →
     fold(zip(parts, values), locals, (all, (part, one)) ↦ named(all, part, one))

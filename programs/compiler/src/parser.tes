@@ -11,10 +11,11 @@ use self.syntax (Arm, Base, Binding, Condition, Definition, DefinitionShape, Ens
 ##   from: the token that starts the present line of a block is visible all the same.
 ##   inside: of a bracket, however many blocks further in.
 ##   results: the names in the type of a result, while it is read.
+##   oldGuards: what to write in place of each okIf(condition, error), and where that stands, as in 3:5.
 ##   modules: those that this file uses. Behind an arrow, fs.readText is one of their functions.
 type Parser ← ⟨
   tokens: Array Lexeme, i: I64, indent: I64, from: I64, inside: Bool, results: Option (Array NamedPart), library: Bool, modules: Array String,
-  guards: I64 ← 0⟩
+  guards: I64 ← 0, oldGuards: Array (String, String) ← []⟩
 
 type Read a ← Result (a, Parser) Mistake
 
@@ -515,6 +516,12 @@ prefix(p: Parser) → Read Expr ←
 postfix(p: Parser, value: Expr) → Read Expr ←
   at ← place(p)
   match peek(p)
+    Sign("(") if raw(p).glued ∧ value.shape is Value("okIf") →
+      (found, p) ← brackets(p, ")", withWords)?
+      p ← match found
+        [(_, test), (_, bad)] → ⟨..p, oldGuards: [..p.oldGuards, (f"{value.at.line}:{value.at.column}", f"guard {test} else Err({bad})")]⟩
+        _ → p
+      postfix(p, ⟨shape: ExprShape.Call(value, map(found, ((one, _)) ↦ one)), at: value.at⟩)
     Sign("(") if raw(p).glued →
       (arguments, p) ← brackets(p, ")", expr)?
       postfix(p, ⟨shape: ExprShape.Call(value, arguments), at: value.at⟩)
@@ -524,6 +531,12 @@ postfix(p: Parser, value: Expr) → Read Expr ←
       (value, p) ← step(p, value)?
       postfix(p, value)
     _ → Ok((value, p))
+
+## An expression, and how it is written.
+withWords(p: Parser) → Read (Expr, String) ←
+  start ← p.i
+  (value, p) ← expr(p)?
+  Ok(((value, written(slice(p.tokens, start, p.i))), p))
 
 atStep(p: Parser) → Bool ← atSign(p, ".") ∨ (atSign(p, "[") ∧ raw(p).glued)
 
@@ -1267,9 +1280,9 @@ usedModules(tokens: Array Lexeme) → Array String ←
     (Lower("std" | "self"), Sign("."), Lower(name)) if token(i + 4) ≠ Token.Sign("(") → [name]
     _ → []))
 
-definitions(p: Parser, above: Above, found: Array Definition) → Result (Array Definition) Mistake ←
+definitions(p: Parser, above: Above, found: Array Definition) → Result Parsed Mistake ←
   at ← place(p)
-  if raw(p).token is End then Ok(found)
+  if raw(p).token is End then Ok(⟨definitions: found, oldGuards: p.oldGuards⟩)
   else
     ((one, above), p) ← match above
       _ if at.column = 1 →
@@ -1288,7 +1301,10 @@ definitions(p: Parser, above: Above, found: Array Definition) → Result (Array 
       Nothing → wrong(at, "a definition starts in the first column")?
     if raw(p).token is End ∨ raw(p).first then definitions(p, above, [..found, one]) else failEnd(p)
 
-pub parse(text: String, library: Bool) → Result (Array Definition) Mistake ←
+## oldGuards: see Parser.
+pub type Parsed ← ⟨definitions: Array Definition, oldGuards: Array (String, String)⟩
+
+pub parse(text: String, library: Bool) → Result Parsed Mistake ←
   tokens ← read(text)?
   modules ← if library then built else usedModules(tokens)
   definitions(⟨tokens, i: 0, indent: 0, from: -1, inside: false, results: None, library, modules, ..⟩, Above.Nothing, [])

@@ -49,7 +49,10 @@ pub inner(pattern: Pattern) → Array Pattern ← match pattern.shape
   Items(before, Some(others), behind) → [..before, others, ..behind]
 
 ## n of n.12, as it stands in the program.
-pub written(own: String) → String ← getOr(first(split(own, ".")), own)
+pub written(own: String) → String ← removePrefix(getOr(first(split(own, ".")), own), "?")
+
+## A name that only the compiler has made, see State.made.
+pub isMade(own: String) → Bool ← startsWith(own, "?")
 
 ## The names of the locals that it binds. All alternatives have the same ones.
 pub bound(pattern: Pattern) → Array String ← match pattern.shape

@@ -1,0 +1,101 @@
+# Arithmetic with whole arrays, as checked code: xs × 2 + ys goes through xs once, with a call of Array.eachItem in the library. What stands on the
+# two sides is worked out first, then their lengths are compared, and then comes one item after the other. How the types of the two sides are found
+# stands in sides.tes and arithmetic.tes.
+
+use self.lexer (Place)
+use self.scope (State)
+use self.typed (Expr, ExprShape, Pattern, PatternShape)
+use self.types (Store, Type, array, i64, unit)
+
+eachId ← "Array.eachItem"
+
+make(at: Place, ty: Type, shape: ExprShape) → Expr ← ⟨shape, ty, at⟩
+pub named(own: String, ty: Type) → Pattern ← ⟨shape: PatternShape.Named(own), ty⟩
+pub anyUnit: Pattern ← ⟨shape: PatternShape.Any, ty: unit⟩
+
+## A call of a function of the library, whose types are known.
+pub called(at: Place, id: String, types: Array Type, arguments: Array Expr, given: Type) → Expr ←
+  function ← make(at, Type.Fun(arguments[].ty, given), ExprShape.Global(id, types))
+  make(at, given, ExprShape.Call(function, arguments))
+
+pub itemType(store: Store, ty: Type) → Option Type ← match look(store, ty)
+  Con("Array", [item]) → Some(item)
+  _ → None
+
+pub innermost(store: Store, ty: Type) → Type ← match itemType(store, ty)
+  Some(item) → innermost(store, item)
+  None → look(store, ty)
+
+## 2 for an Array (Array F64).
+pub depth(store: Store, ty: Type) → I64 ← match itemType(store, ty)
+  Some(item) → 1 + depth(store, item)
+  None → 0
+
+## An array and what the loop makes of it: `lets` come first, then the array has the name `own`, and `item` makes the item of the value from its index
+## and the item of `own` there. If the value is itself such a loop, it gets none of its own and no array. from: the type of the items of `own`.
+pub type Source ← ⟨lets: Array (Pattern, Expr), own: String, from: Type, item: (Expr, Expr) → Expr⟩
+
+pub sourceOf(state: State, value: Expr) → (Source, State) ← match (ownLoop(state.store, value.at, [], value), value.shape)
+  (Some(found), _) → (found, state)
+  # items[].price: no array of prices. Nothing can stop there, so no other mistake comes first.
+  (None, Call(⟨shape: Global("Array.map", _), ty: _, at: _⟩, [xs, ⟨shape: Lambda([x], body), ty: _, at: _⟩])) if onlyReads(body) →
+    (below, state) ← sourceOf(state, xs)
+    inner ← below.item
+    (⟨..below, item: (index, one) ↦ make(value.at, body.ty, ExprShape.Let(x, inner(index, one), body))⟩, state)
+  (None, Local(own)) → (⟨lets: [], own, from: must(itemType(state.store, value.ty)), item: (_, one) ↦ one⟩, state)
+  _ →
+    (own, state) ← made(state, "items")
+    (⟨lets: [(named(own, value.ty), value)], own, from: must(itemType(state.store, value.ty)), item: (_, one) ↦ one⟩, state)
+
+ownLoop(store: Store, at: Place, lets: Array (Pattern, Expr), value: Expr) → Option Source ← match value.shape
+  Let(pattern, a, b) → ownLoop(store, at, [..lets, (pattern, a)], b)
+  Call(⟨shape: Global(id, _), ty: _, at: _⟩, [⟨shape: Local(own), ty, at: _⟩, ⟨shape: Lambda([i, x], body), ty: _, at: _⟩]) if id = eachId →
+    item(index: Expr, one: Expr) → Expr ← make(at, body.ty, ExprShape.Let(i, index, make(at, body.ty, ExprShape.Let(x, one, body))))
+    Some(⟨lets, own, from: must(itemType(store, ty)), item⟩)
+  _ → None
+
+onlyReads(e: Expr) → Bool ← match e.shape
+  Local(_) | Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit → true
+  Part(one, _) → onlyReads(one)
+  Product(parts) → all(parts, onlyReads)
+  _ → false
+
+## The lines `lets`, and then `body`.
+pub behind(lets: Array (Pattern, Expr), body: Expr) → Expr ←
+  fold(reverse(lets), body, (rest, (pattern, value)) ↦ ⟨..rest, shape: ExprShape.Let(pattern, value, rest)⟩)
+
+## One loop over all `sources`; `body` is what it gives for each index, and knows an item of a source by the name that stands beside it. `lets` are the
+## lines before it: those of the sources, too. check: is it still open whether they are equally long?
+pub loop(state: State, at: Place, lets: Array (Pattern, Expr), sources: Array (Source, String), body: Expr, check: Bool) → (Expr, State)
+  requires ¬isEmpty(sources)
+  ←
+  whole(source: Source) → Expr ← make(at, array(source.from), ExprShape.Local(source.own))
+  isNew(source: Source) → Bool ← any(lets, ((pattern, _)) ↦ pattern.shape = PatternShape.Named(source.own))
+  # That of an array which only this loop knows, so that it is written in place.
+  (main, _) ← getOr(find(sources, ((source, _)) ↦ isNew(source)), sources[0])
+  (i, state) ← made(state, "i")
+  (x, state) ← made(state, "x")
+  index ← make(at, i64, ExprShape.Local(i))
+  one(source: Source) → Expr ←
+    if source.own = main.own then make(at, source.from, ExprShape.Local(x))
+    else called(at, "Array.at", [source.from], [whole(source), index], source.from)
+  items ← map(sources, ((source, own)) ↦
+    make ← source.item
+    value ← make(index, one(source))
+    (named(own, value.ty), value))
+  function: Expr ← ⟨
+    shape: ExprShape.Lambda([named(i, i64), named(x, main.from)], behind(items, body)), ty: Type.Fun([i64, main.from], body.ty), at⟩
+  equal ← match sources
+    [(a, _), (b, _)] if check ∧ a.own ≠ b.own →
+      [(anyUnit, called(at, "Array.sameLength", [a.from, b.from], [whole(a), whole(b)], unit))]
+    _ → []
+  (behind([..lets, ..equal], called(at, eachId, [main.from, body.ty], [whole(main), function], array(body.ty))), state)
+
+## sum(xs × ys) without an array for xs × ys. at: where the sum stands, which is what a stop names.
+pub sumOf(store: Store, at: Place, value: Expr) → Option Expr ← match value.shape
+  Let(pattern, a, b) → map(sumOf(store, at, b), inner ↦ ⟨..inner, shape: ExprShape.Let(pattern, a, inner)⟩)
+  Call(⟨shape: Global(id, [from, into]), ty: _, at: _⟩, arguments) if id = eachId → match look(store, into)
+    Con("I64", _) → Some(called(at, "I64.sumItems", [from], arguments, into))
+    Con("F64", _) → Some(called(at, "F64.sumItems", [from], arguments, into))
+    _ → None
+  _ → None

@@ -5,8 +5,8 @@ use self.lexer (Mistake, Place)
 use self.parser (parse)
 use self.syntax
 
-## name: report for report.tes, "" for the one that was given. file: how messages call it. uses: files of the program.
-pub type SourceFile ← ⟨name: String, file: String, uses: Array String, definitions: Array syntax.Definition⟩
+## name: report for report.tes, "" for the one that was given. file: how messages call it. uses: files of the program. oldGuards: see Parser in parser.tes.
+pub type SourceFile ← ⟨name: String, file: String, uses: Array String, definitions: Array syntax.Definition, oldGuards: Array (String, String)⟩
 
 ## found: each behind those that it uses. mistakes: if there are any, nothing else is said about the program.
 pub type Loaded ← ⟨found: Array SourceFile, mistakes: Array Mistake, seen: Set String⟩
@@ -23,12 +23,12 @@ visit(loaded: Loaded, folder: String, chain: Array String, name: String, file: S
   uses fs.read
   ← match parse(source, false)
     Err(mistake) → wrong(loaded, name, mistake.at, mistake.message)
-    Ok(definitions) →
+    Ok(⟨definitions, oldGuards⟩) →
       used ← filterMap(definitions, one ↦ match one.shape
         Use(["self", other], _) → Some((other, one.at))
         _ → None)
       ⟨found, mistakes, seen⟩ ← follow(loaded, folder, chain, name, used, 0)
-      ⟨found: [..found, ⟨name, file, uses: map(used, ((other, _)) ↦ other), definitions⟩], mistakes, seen⟩
+      ⟨found: [..found, ⟨name, file, uses: map(used, ((other, _)) ↦ other), definitions, oldGuards⟩], mistakes, seen⟩
 
 ## From number i on, one after the other.
 follow(loaded: Loaded, folder: String, chain: Array String, name: String, used: Array (String, Place), i: I64) → Loaded

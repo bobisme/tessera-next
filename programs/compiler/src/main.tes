@@ -51,7 +51,7 @@ main() → Result Unit (cli.Exit | IOError)
   found ← match what
     "tokens" → shown(source)
     "types" → Ok(steps.done(source))
-    _ → map(parse(source, what = "library"), tree.shown)
+    _ → map(parse(source, what = "library"), found ↦ tree.shown(found.definitions))
   match found
     Ok(found) → io.print(found)
     Err(⟨at, message⟩) → Err(cli.exit(1, f"{at.line}:{at.column}: {message}"))

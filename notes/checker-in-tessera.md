@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Calls that are certain to break a `requires` are done, the library as a file, the words of cases and JSON. What is left: lengths and limits in types, arithmetic with whole arrays, `@` and `²`. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
+Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Calls that are certain to break a `requires` are done, the library as a file, the words of cases and JSON. Arithmetic with whole arrays, `@` and `²` came last. What is left: lengths and limits in types.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -471,7 +471,9 @@ All of the library would be 165 more. OCaml needs 7 for the same program, since 
 is compiled. All 459 definitions of the library are the same as in OCaml now, from the first run on, and none waits any more.
 
 **A mistake in OCaml, now gone:** it asked for the JSON of a type again wherever the type stands. With each type twice in the next one, 24 of them took 28 seconds, and a type that has itself inside with larger and larger parameters did not end
-in 20 seconds. Now each type is asked once for each call, in both. Types nested more than 100 deep are still not looked at to the end, in both (bn-fpx9).
+in 20 seconds. Now each type is asked once for each call, in both. **The first repair was wrong**, and the review found it: types with more than 1,000 parts or more than 100 deep were
+no longer looked at, so a wrong program passed the check and stopped with "memory was used in a wrong way". Now only a type of the program with parameters counts toward the depth. `=` and drawing still have the old limits, which refuse
+right programs (bn-fpx9, bn-36s1).
 
 **Compared:** 8 refused programs in `test/refused/json_rules.txt` and `json.txt`; 65,000 damaged programs, seeds 1, 7 and 93: no difference. The shape "JSON and words" of `./check growth`: 4.1 times the cost for 4 times the lines, in both.
 
@@ -503,3 +505,54 @@ For the decision later:
 - **Keeping results** could save nearly all of it, up to 127 of 131, less what it costs to read what was kept. It needs a way to write files, or to have a value in the program from its build on (bn-14u).
 - **Reading bodies only when somebody asks** could save up to 83, less what it costs to find where each body ends. It needs nothing new.
 - **A faster lexer and parser** help every program, not only the start: the lexer spends about 500 instructions on each byte, the parser about as many.
+
+## Arithmetic with whole arrays, 2026-12-29
+
+`sides.tes` finds out what the two sides of a sign are, `arithmetic.tes` makes numbers, calls of a line below a type or loops of them, `whole_arrays.tes` is `src/items.ml`: one loop for `2 × xs + ys - 1`, and a
+sum without an array. `operators.tes` keeps the comparisons and `∈`. Also built: what stands in place of `okIf`, and what is said about `log`, `pi`, `math.sin` and `xs < 2`. **Only lengths and limits in types are
+not built now.**
+
+**Mistakes in OCaml, now gone:**
+
+- Beside a type with a line for a whole array, as in `P(a) × (k: Array F64)`, calls inside of each other were looked at twice at each step: `id(p × id(p × grid))` with 12 steps cost 11 G instructions if it was wrong, and a
+  right program doubled with each step too. Now the side is looked at without a hint first, and with one only if that could change something, as for one's own functions with a name of the library.
+- `grid @ [1, 2]` with a grid of `F64` was refused, while `grid × [1, 2]` was not. `grid @ 2` advised `F64.from(2)`, which does not help.
+- `do not have the same shape` wrote `row ÷÷ xs` for `row // xs`. `÷÷` is only the name of the sign inside of the compiler; programs have always written `//`.
+- The review found the doubling again: `id(p × id(p × … missing))` with 25 steps did not end, in both, and `p × (if … then p × …)` not even as a right program. Looks with a hint are counted
+  there now as in `own_first.tes`. When there were too many, the look without a hint decides, so the message is still the mistake itself. 40 steps cost 0.1 G in OCaml and 0.3 G here.
+- `[1, 2] + [1, 2] + …` still costs 11 to 13 times as much for 4 times the signs: each step takes the lines in front of the loop out and puts them back (bn-2rpx).
+
+**Sharper comparison:** names that only the compiler has made have a `?` in front, and calls that surely break a promise are looked for behind them. The comparison took that sign away before; now both have to agree on it. Three places were wrong.
+
+**Compared:** 18 programs in `test/refused/whole_arrays.txt`, and the shape "whole arrays" of `./check growth`: 4.0 times the cost for 4 times the lines, in both; Tessera needs 1.36 times what OCaml needs there.
+
+**Planted mistakes, 22 of my own:** 15 were found at once, 21 with more programs. The last one changes nothing that anybody can see: an Option beside an array gets the same message one step later. Four are kept.
+
+**Old states used by mistake:** none. **Right code that was refused:** none by Tessera alone; by both `grid @ [1, 2]`, see above. **Messages that led wrong:** three in both (bn-qpb2).
+
+## What is missing before a program can use this checker in place of OCaml's, 2026-12-29
+
+Nothing of this is built. The sizes are lines of the files that do it in OCaml.
+
+| What | Size | Why, and what it hangs on |
+|---|---|---|
+| Lengths and limits in types | 1,400 lines: `proven.ml` 1,263, `sizes.ml` 136, and parts of the parser | Without them wrong programs pass. The prover is a part of its own here, later |
+| Messages as `tessera check` prints them | about 50 lines | The path, the line of the program with a mark below it, the exit code. The messages themselves are the same already |
+| Hints | 334 lines and the prover: `hints.ml` 120, `dropped.ml` 214 | Calls that are not proven come from the prover. What is new since the last commit needs git, and Tessera cannot start other programs yet |
+| The checked program for the other parts of the compiler | about 200 lines in OCaml that read a text | Only for `run`, `build` and `test`; `check` needs none. The text for the checker itself has 3.6 MB for 7,800 lines and costs 0.45 G to write; it lacks the table of types |
+| A start without reading the library | small if a program can have a value from its build on, else as kept results | 0.13 G at each start, see above; OCaml has 0.007 G with its snapshot |
+| Kept results | about 350 lines: `kept.ml` 177, the rest in `check.ml` | Needs to write and delete files, a digest, and a value as bytes. The library has none of the three yet |
+
+**Speed**, instructions in G and time of one core. OCaml also looks for hints here, and Tessera does not, so they do not do the same work:
+
+| Program | OCaml, all | OCaml, nothing changed | Tessera |
+|---|---|---|---|
+| 1 line | 0.007 G, 2 ms | the same | 0.13 G, 9 ms |
+| 120 lines, whole arrays | 0.05 G, 10 ms | the same | 0.20 G, 33 ms |
+| the checker itself, 7,800 lines | 0.90 G, 231 ms | 0.16 G, 39 ms | 1.17 G, 229 ms |
+
+Without the library and hints, `./check growth` shows how the two compare for each line: Tessera needs 0.4 to 1.4 times what OCaml needs. So the start decides for small programs, and kept results for large ones; a faster checker
+would change little.
+
+**The order I would take:** lengths and limits; messages; a start without reading the library; then a check of small programs could use it. Kept results and hints after that, and the checked program for the rest of the
+compiler last.

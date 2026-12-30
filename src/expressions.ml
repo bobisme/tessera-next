@@ -120,7 +120,6 @@ and plain_expr env want (e : expr) : T.expr =
       | None -> as_value env want e.pos (module_function env e.pos m name))
   | Field ({ e = Name m; pos }, _) when m <> "_" && is_nothing env m ->
       if m = "math" then (
-        Not_in_tessera.form "what is said about math.sin(x)";
         error pos "there is no module math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi");
       error pos "there is no value %s; if it is a file of your own, write 'use self.%s' at the top" m m
   | Field (value, name) -> field env want e value name
