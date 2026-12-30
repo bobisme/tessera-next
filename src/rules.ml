@@ -7,7 +7,8 @@
    whenever it makes a value, so that random programs find a wrong proof. The type checker sees only the types without lengths and limits. *)
 
 open Types
-open Syntax
+open Place
+open Common
 open Derived
 module T = Typed
 
@@ -225,7 +226,7 @@ let of_type ?(own = numbered) (table : Types.table) ty tag =
 (* For a value from outside, of which nobody has proven anything. 2 × n has to fit into 64 bits, or this would stop. *)
 let asked ~own (rule : rule) =
   let make ty e = { T.e; ty; pos = rule.holds.test.pos } in
-  let yes a b = make bool (T.If (a, b, make bool (T.Bool false))) and at_most a b = make bool (T.Compare (Syntax.Le, a, b)) in
+  let yes a b = make bool (T.If (a, b, make bool (T.Bool false))) and at_most a b = make bool (T.Compare (Common.Le, a, b)) in
   let number n = make i64 (T.Int n) in
   let most = Int64.div 0x4000_0000_0000_0000L (Int64.max 1L rule.weight) in
   let is_small i = let n () = make i64 (T.Local (own i)) in yes (at_most (number (Int64.neg most)) (n ())) (at_most (n ()) (number most)) in

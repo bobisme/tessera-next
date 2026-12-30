@@ -23,13 +23,13 @@ type layout = { size : int; refs : bool array; always : bool; case : int }
 (* Where in the program something is made, and what: a type, or "" where the code shows it. Only for whoever counts what a program makes (test/made.ml);
    no decision may depend on it. *)
 (* `by`: if code of another function was written in the place of a call, where that call is. Only while Explain asks (`told`), else nowhere. *)
-type mark = { pos : Syntax.pos; what : string; by : Syntax.pos }
+type mark = { pos : Place.pos; what : string; by : Place.pos }
 
 let nowhere =
-  let pos = { Syntax.file = ""; line = 0; col = 0 } in
+  let pos = { Place.file = ""; line = 0; col = 0 } in
   { pos; what = ""; by = pos }
 
-let in_library (pos : Syntax.pos) = pos.file = "library" || pos.line = 0
+let in_library (pos : Place.pos) = pos.file = "library" || pos.line = 0
 
 (* What the variables are called in the program, and where they are read. Only for Explain, which needs words for them; else nobody asks, and it is None. *)
 type ty = .. (* its type, from lower.ml. Not from types.ml by name: the way from here to the machine code would then count as changed with each edit of the types *)
@@ -39,9 +39,9 @@ type told = {
   names : named Table.t;
   parts : (int * named) Table.t; (* names of the program for parts of a variable: which word, and its name. One or more *)
   words : (int * int) Table.t; (* a word that Flat made of a record: the record, and which field it belongs to *)
-  read_at : Syntax.pos Table.t; (* one or more *)
-  ends : (Syntax.pos, Syntax.pos) Hashtbl.t; (* where a value of the program begins, and the last place in it *)
-  around : Syntax.pos -> string option; (* the function of the program that this place is in *)
+  read_at : Place.pos Table.t; (* one or more *)
+  ends : (Place.pos, Place.pos) Hashtbl.t; (* where a value of the program begins, and the last place in it *)
+  around : Place.pos -> string option; (* the function of the program that this place is in *)
 }
 
 let told : told option ref = ref None
@@ -56,10 +56,10 @@ type exp =
   | Many of int list * exp * exp (* the same with a value that comes as several words. From Flat, as the next one *)
   | Words of exp list (* such a value: only as the result of a piece *)
   | If of exp * exp * exp
-  | Call of string * exp list * Syntax.pos (* a function of this program, and where it is called: only for Explain, no decision may depend on it *)
+  | Call of string * exp list * Place.pos (* a function of this program, and where it is called: only for Explain, no decision may depend on it *)
   | Runtime of string * exp list * mark (* tes_... *)
   | Closure of string * exp list * mark (* a function, and the values it takes along *)
-  | Apply of exp * exp list * kind * Syntax.pos (* the same *)
+  | Apply of exp * exp list * kind * Place.pos (* the same *)
   | Object of bool * exp list * mark (* its words, one behind the other. true: a case, whose first word is its number *)
   | Sure of int list * exp (* from here on these words are those of the case that was tested. In front of it they may be of another one, so nobody may look into them there *)
   | Case of exp * layout (* the same value, which is known to be this case here. Flat takes it out again *)
@@ -180,7 +180,7 @@ let print func =
     match e with
     | Var v -> Printf.sprintf "v%d" v
     | Int n -> Int64.to_string n
-    | Str s | Message s -> Syntax.quoted s
+    | Str s | Message s -> Place.quoted s
     | Call (f, es, _) -> Printf.sprintf "%s(%s)" f (all es)
     | Runtime (f, es, _) -> Printf.sprintf "%%%s(%s)" f (all es)
     | Closure (f, es, _) -> Printf.sprintf "closure %s[%s]" f (all es)
@@ -203,8 +203,8 @@ let print func =
     | Finite (e, _) -> Printf.sprintf "finite(%s)" (small e)
     | Jump l -> Printf.sprintf "jump L%d" l
     | Return e -> "return " ^ small e
-    | Stop why -> "stop " ^ Syntax.quoted why
-    | StopNumbers (_, _, _, _, why) -> "stop " ^ Syntax.quoted why
+    | Stop why -> "stop " ^ Place.quoted why
+    | StopNumbers (_, _, _, _, why) -> "stop " ^ Place.quoted why
     | If (a, b, c) -> Printf.sprintf "if %s then %s else %s" (small a) (small b) (small c)
     | Let (v, a, b) -> Printf.sprintf "(v%d ← %s; %s)" v (small a) (small b)
     | Block (l, a, b) -> Printf.sprintf "(%s; L%d: %s)" (small a) l (small b)

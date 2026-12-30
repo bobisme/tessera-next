@@ -110,7 +110,7 @@ type env = {
   put : exp M.t; (* variables, numbers and places in the place of variables *)
   known : (exp list * mark) M.t; (* the words of a case, for each variable that is one *)
   labels : int M.t;
-  by : Syntax.pos; (* where the call is in whose place this stands: only for Explain *)
+  by : Place.pos; (* where the call is in whose place this stands: only for Explain *)
 }
 
 (* For Explain: this comes from the function that is called there. *)

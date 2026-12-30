@@ -10,7 +10,7 @@ let below program name ty = match look ty with Con (key, _) -> Hashtbl.find_opt 
 
 (* ---- to write checked code ---- *)
 
-let nowhere = { Syntax.file = "library"; line = 1; col = 1 }
+let nowhere = { Place.file = "library"; line = 1; col = 1 }
 let make ty e = { e; ty; pos = nowhere }
 let int n = make i64 (Int (Int64.of_int n))
 let text t = make string (Text t)

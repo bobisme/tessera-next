@@ -35,8 +35,8 @@ src/json.ml
 
 == the last field of a group is looked for in the next one
 src/json.ml
---               make (step ty) (If (make bool (Compare (Syntax.Le, index, int last)), here, known rest))
-++               make (step ty) (If (make bool (Compare (Syntax.Lt, index, int last)), here, known rest))
+--               make (step ty) (If (make bool (Compare (Common.Le, index, int last)), here, known rest))
+++               make (step ty) (If (make bool (Compare (Common.Lt, index, int last)), here, known rest))
 
 == the last field is in no group
 src/json.ml

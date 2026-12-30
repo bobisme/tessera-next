@@ -47,13 +47,13 @@ module Known = Hashtbl.Make (struct
 end)
 
 (* `Within`: a function of the library that stops itself, and `Asked_by`: one that has called a function that stops in the name of its caller. *)
-type named = At of Syntax.pos | Within of string | Asked_by of string
+type named = At of Place.pos | Within of string | Asked_by of string
 
 type env = { program : program; vars : (string * ty) list; locals : (string * value) list; stops_as : named option (* the place that a stop names, if not its own, as in Lower *) }
 
 let stop format = Printf.ksprintf (fun message -> raise (Stop message)) format
 
-let place (program : program) pos = Syntax.place ~main:program.file pos
+let place (program : program) pos = Place.place ~main:program.file pos
 let at stops_as (e : expr) = match stops_as with Some place -> place | None -> At e.pos
 let say program = function At pos -> place program pos | Within id | Asked_by id -> Typed.within id
 
@@ -97,7 +97,7 @@ let does_not_fit program at a sign b = stop "%s%Ld %s %Ld does not fit into 64 b
 
 let arithmetic program at op a b =
   let open Int64 in
-  match (op : Syntax.arithmetic) with
+  match (op : Common.arithmetic) with
   | Add ->
       let r = add a b in
       if compare a 0L >= 0 = (compare b 0L >= 0) && compare r 0L >= 0 <> (compare a 0L >= 0) then does_not_fit program at a "+" b else r
@@ -111,7 +111,7 @@ let arithmetic program at op a b =
 
 let float_arithmetic program at op a b =
   let r =
-    match (op : Syntax.arithmetic) with
+    match (op : Common.arithmetic) with
     | Add -> a +. b
     | Sub -> a -. b
     | Mul -> a *. b
@@ -191,12 +191,12 @@ let rec show ?(sorted = false) ?(made = false) ?from program ty value =
       | S text -> ( match around_text program ty with Some (front, behind) when made -> front ^ text ^ behind | _ -> text)
       | _ -> failwith "shown")
   | `Basic "Bool", I n -> if n = 0L then "false" else "true"
-  | `Basic "Rune", I n -> Syntax.quoted ~mark:'\'' (Syntax.utf8 (Int64.to_int n))
+  | `Basic "Rune", I n -> Place.quoted ~mark:'\'' (Place.utf8 (Int64.to_int n))
   | `Basic "Unit", _ -> "()"
   | `Basic "function", _ -> "function"
   | _, I n -> Int64.to_string n
-  | _, F x -> Syntax.float_text x
-  | _, S s -> Syntax.quoted s
+  | _, F x -> Place.float_text x
+  | _, S s -> Place.quoted s
   | `Dict (k, v), dict ->
       let one (key, value) = "(" ^ show program k key ^ ", " ^ show program v value ^ ")" in
       "Dict.from([" ^ String.concat ", " (List.map one (pairs dict)) ^ "])"
@@ -221,7 +221,7 @@ let rec show ?(sorted = false) ?(made = false) ?from program ty value =
 let rec top_text ?from program ty value =
   match (look ty, parts_of program ty, value) with
   | _, _, S s -> s
-  | Con ("Rune", _), _, I r -> Syntax.utf8 (Int64.to_int r)
+  | Con ("Rune", _), _, I r -> Place.utf8 (Int64.to_int r)
   | _, `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> top_text ?from program (List.hd (snd (List.nth cases tag))) one
   | _ -> show ?from program ty value
 
@@ -460,7 +460,7 @@ let goes_through (program : program) id =
   if fst !through != program.functions then through := (program.functions, Ranges.goes_through program.functions);
   snd !through id
 
-let compared (op : Syntax.compare) c = truth (match op with Eq -> c = 0 | Ne -> c <> 0 | Lt -> c < 0 | Le -> c <= 0 | Gt -> c > 0 | Ge -> c >= 0)
+let compared (op : Common.compare) c = truth (match op with Eq -> c = 0 | Ne -> c <> 0 | Lt -> c < 0 | Le -> c <= 0 | Gt -> c > 0 | Ge -> c >= 0)
 
 (* The names with their values, for whoever asks for one by its name. *)
 let env_of (scope : scope) stops_as locals = { program = scope.program; vars = scope.vars; locals = List.combine scope.names locals; stops_as }
@@ -663,7 +663,7 @@ and plain (scope : scope) e : code =
         let b = b stops_as locals in
         match (a, b) with
         | I a, I b -> I (arithmetic program (at stops_as e) op a b)
-        | (C _ | P _), _ -> Option.get (own program ty (Syntax.operator op) [ a; b ])
+        | (C _ | P _), _ -> Option.get (own program ty (Common.operator op) [ a; b ])
         | a, b -> F (float_arithmetic program (at stops_as e) op (float a) (float b)))
   | Compare (op, one, other) ->
       let ty = type_of one.ty and one = code scope one and other = code scope other in
@@ -700,7 +700,7 @@ and plain (scope : scope) e : code =
         | F x -> F (-.x)
         | value -> (
             let own = own program ty in
-            match own Syntax.own_negative [ value ] with Some found -> found | None -> Option.get (own "-" [ Option.get (own "0" []); value ])))
+            match own Common.own_negative [ value ] with Some found -> found | None -> Option.get (own "-" [ Option.get (own "0" []); value ])))
   | ToFloat one ->
       let one = code scope one in
       fun stops_as locals -> F (Int64.to_float (int (one stops_as locals)))
@@ -964,9 +964,9 @@ and primitive program at id types arguments =
       | None -> A [||]
       | Some value when String.is_valid_utf_8 value -> A [| S value |]
       | Some _ -> stop "the value of the variable %s is not valid UTF-8" name)
-  | "Rune.text", [ I r ] -> S (Syntax.utf8 (Int64.to_int r))
+  | "Rune.text", [ I r ] -> S (Place.utf8 (Int64.to_int r))
   | "String.from", [ A runes ] ->
-      S (String.concat "" (List.map (function I r -> Syntax.utf8 (Int64.to_int r) | _ -> failwith "String.from: not a character") (Array.to_list runes)))
+      S (String.concat "" (List.map (function I r -> Place.utf8 (Int64.to_int r) | _ -> failwith "String.from: not a character") (Array.to_list runes)))
   | _ when List.exists (function G _ -> true | _ -> false) arguments ->
       primitive program at id types (List.map (function G _ as value -> A (items value) | value -> value) arguments)
   | _ -> failwith ("the evaluator has no " ^ id)
@@ -1029,7 +1029,7 @@ let run_main ?(arguments = []) program input =
     | _ -> ended (line (top_text ~from:"" program ty value)) 1
   in
   try
-    if arguments <> [] && not (List.mem "args" main.uses) then ended (Printf.sprintf "this program takes no words, but got %s\n" (Syntax.quoted (List.hd arguments))) 2
+    if arguments <> [] && not (List.mem "args" main.uses) then ended (Printf.sprintf "this program takes no words, but got %s\n" (Place.quoted (List.hd arguments))) 2
     else
       match (main.params, look main.result) with
       | [], result -> (
@@ -1104,7 +1104,7 @@ let try_property program ~draws ~body =
 
 (* with n = 3 *)
 let with_values program ~draws ~body values =
-  let pos = match body with (Assert (_, pos) | Bind (_, { pos; _ })) :: _ -> pos | [] -> { Syntax.file = ""; line = 0; col = 0 } in
+  let pos = match body with (Assert (_, pos) | Bind (_, { pos; _ })) :: _ -> pos | [] -> { Place.file = ""; line = 0; col = 0 } in
   List.map2 (fun (name, _, ty) value -> Printf.sprintf "with %s = %s" name (show_from program pos ty value)) draws values
 
 (* For each test its name, and why it failed: nothing if it passed. `better`: what to say of a property that failed or stopped in this round. *)

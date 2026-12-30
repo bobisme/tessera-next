@@ -1,4 +1,4 @@
 == the module stands in the text of a case
 src/types.ml
--- let case_text name = snd (Syntax.split_name name)
+-- let case_text name = snd (Common.split_name name)
 ++ let case_text name = name

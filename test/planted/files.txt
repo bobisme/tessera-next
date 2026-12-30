@@ -77,7 +77,7 @@ src/types.ml
 ++     | part :: (_ :: _ as rest) -> String.sub part 0 (max (String.length part) (last_letter part 0)) :: "." :: go rest
 
 == a stop does not say in which file
-src/syntax.ml
+src/place.ml
 --   else Printf.sprintf "in %s, line %d: " (Filename.basename pos.file) pos.line
 ++   else Printf.sprintf "line %d: " pos.line
 

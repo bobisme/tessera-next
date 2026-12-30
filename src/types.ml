@@ -58,7 +58,7 @@ let attempt ?(keep = fun _ -> true) ?(steps = ref []) work =
   let back () = List.iter (fun back -> back ()) !undo; undo := before in
   trying := true;
   undo := [];
-  let found = match work () with value -> Ok value | exception Syntax.Mistake (pos, message) -> Error (pos, message) in
+  let found = match work () with value -> Ok value | exception Place.Mistake (pos, message) -> Error (pos, message) in
   trying := outer;
   (match found with
   | Ok value when keep value -> undo := if outer then !undo @ before else []
@@ -111,7 +111,7 @@ let with_file name = String.map (fun c -> if c = '/' then '.' else c) (without_m
 let is_kinds name = name.[0] = '('
 
 (* Several kinds of errors have a case for each type: the text of cli.Exit is Exit. *)
-let case_text name = snd (Syntax.split_name name)
+let case_text name = snd (Common.split_name name)
 
 (* `exact`: for names in the compiler, where two types must never look the same. *)
 let rec show ?(exact = false) ty =
@@ -164,7 +164,7 @@ type declared = {
   defaults : string list; (* the fields that have one *)
   opaque : bool; (* other files do not see what is in it *)
   length : (string * int) option; (* type Table [n]: n, and which field has this length or is it; -1 as long as nobody has looked *)
-  sizes : Syntax.sized option list list; (* the lengths and limits of its fields, or of the parts of each case; [] if it has none: rules.ml *)
+  sizes : Common.sized option list list; (* the lengths and limits of its fields, or of the parts of each case; [] if it has none: rules.ml *)
   ruled : bool; (* a rule stands below it, behind `requires`: rules.ml *)
   makes : bool; (* it has a rule, a length or a limit, and no `make` of its own: then there is Score.make(⟨points, most⟩) *)
   own : (string * (string * int) list) list; (* + - × < 0 1 below it, for two of it; and the groups that they ask of its parameters: Ord for the first *)
@@ -203,7 +203,7 @@ let is_ruled (table : table) name = match Hashtbl.find_opt table name with Some 
 let is_rule id = String.ends_with ~suffix:".(rule)" id
 
 (* For a function with shrinks: what each call of itself owes, that the number is smaller than before. No program can write this name either. It begins like that of a
-   function, since other names below a type stand for signs, see Syntax.is_unnamed. *)
+   function, since other names below a type stand for signs, see Common.is_unnamed. *)
 let smaller = ".smaller than before"
 let smaller_id id = id ^ smaller
 let is_smaller id = String.ends_with ~suffix:smaller id
@@ -230,7 +230,7 @@ let made_text (table : table) type_name case =
 
 (* The name of a field as a program writes it. *)
 let field_text name =
-  if Spelling.is_lower name.[0] && String.for_all Spelling.is_name name && not (List.mem name Spelling.reserved) then name else Syntax.quoted name
+  if Spelling.is_lower name.[0] && String.for_all Spelling.is_name name && not (List.mem name Spelling.reserved) then name else Place.quoted name
 
 let own_operation (table : table) name sign = match Hashtbl.find_opt table name with Some d -> List.assoc_opt sign d.own | None -> None
 

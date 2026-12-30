@@ -270,8 +270,9 @@ let all show outcomes = String.concat "\n" (List.map show outcomes)
 (* ---- programs with tests ---- *)
 
 (* `slow`: not in the evaluator. *)
-let test_file ?helpers ?(slow = false) path ~wanted =
-  match mistakes ?helpers path (Build.read_file path) with
+(* `checked`: what `mistakes` says of it, if somebody has asked already. *)
+let test_file ?helpers ?checked ?(slow = false) path ~wanted =
+  match match checked with Some known -> known | None -> mistakes ?helpers path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
       if not slow then tests_in_evaluator program (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
@@ -294,9 +295,9 @@ let all_good ?(others = []) path =
   let count file = tests_in (Build.read_file (Filename.concat (Filename.dirname path) file)) in
   Printf.sprintf "%d tests run, 0 failed\n(code 0)" (List.fold_left (fun n file -> n + count file) 0 (Filename.basename path :: others))
 
-let good_file ?helpers ?slow ?others path =
+let good_file ?helpers ?checked ?slow ?others path =
   check (path ^ " has tests") ~got:(string_of_bool (tests_in (Build.read_file path) > 0)) ~wanted:"true";
-  test_file ?helpers ?slow path ~wanted:(all_good ?others path)
+  test_file ?helpers ?checked ?slow path ~wanted:(all_good ?others path)
 
 let stock = "../programs/stock/src/main.tes"
 let stock_others = [ "moves.tes"; "stock.tes"; "report.tes" ]
@@ -686,14 +687,14 @@ let plain_text =
 let this_file = lazy (Digest.string (Build.read_file "suite.ml"))
 
 (* `judge`: what is wrong with the answers of `others`, if they are more than a text to compare. *)
-let words where path ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
+let words where path ?checked ?(words_files = words_files) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
   let compare how outcomes =
     if List.length outcomes <> List.length words_cases then check (path ^ how) ~got:(all show outcomes) ~wanted:"an answer for each case"
     else List.iter2 (fun (words, wanted) o -> check (Printf.sprintf "%s %s%s" path (String.concat " " (List.map String.escaped words)) how) ~got:(show o) ~wanted) words_cases outcomes
   in
-  match mistakes path (Build.read_file path) with
+  match match checked with Some known -> known | None -> mistakes path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
       (* This file too: it makes the files, says who may read them, and takes the folder out of the answers. *)
@@ -861,7 +862,10 @@ let more_programs_with_words () =
 
 let compiler_with_words () =
   let files = token_files @ tree_files @ library_files @ step_files in
-  with_files files @@ fun where -> words where compiler ~words_files:files compiler_cases ""
+  (* Its own tests as well, from the same checked program: to check these 3,400 lines costs 0.3 G. *)
+  let checked = mistakes compiler (Build.read_file compiler) in
+  good_file compiler ~checked ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ];
+  with_files files @@ fun where -> words where compiler ~checked ~words_files:files compiler_cases ""
 
 (* The type checker in Tessera: files/checked*.tes, with everything that it knows so far, and all programs of refused/, against OCaml. To build it and compare costs
    9 G, more than the suite has left. So here only its types are checked, and ./check planted does the rest, as does ./check checker with more programs. It reads the whole
@@ -1450,14 +1454,14 @@ let results () =
   (* What the evaluator said. The key has to change with its files, the library, the program and what the evaluator does with it. *)
   (* not_in_tessera.ml: whoever uses it in types.ml changes nothing in the evaluator. *)
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
-    ~wanted:"derived drawn eval hashtbl json letter_tables letters outside ranges rules spelling syntax typed types";
+    ~wanted:"common derived drawn eval hashtbl json letter_tables letters outside place ranges rules spelling typed types";
   check "the files that make the machine code" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.maker_files (Build.read_file "modules.txt"))))
-    ~wanted:"cases clif core cover derived drawn flat hashtbl impossible joined json lower memory out ranges rules scope spelling syntax typed types";
+    ~wanted:"cases clif common core cover derived drawn flat hashtbl impossible joined json lower memory out place ranges rules scope spelling syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "spelling" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
   let maker ?(setup = "s") changed = Results.maker_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
   check "another file behind the checked program" ~got:(string_of_int (List.length (List.sort_uniq compare (maker ~setup:"r" "" :: List.map maker [ ""; "clif"; "json"; "memory"; "types"; "eval" ])))) ~wanted:"6";
-  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl memory out syntax";
+  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl memory out place";
   let counted ?(setup = "s") changed = Results.counted_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
   check "another file behind the lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare (counted ~setup:"r" "" :: List.map counted [ ""; "clif"; "memory"; "flat"; "types" ])))) ~wanted:"5";
   let lowered ?(setup = "s") ?(inputs = [ "i" ]) ?(last = 1) name = Results.key_of_lowered ~setup ~lowered:{ code = [ { name; params = []; results = []; body = Core.Int 0L } ]; last } ~inputs in
@@ -1745,7 +1749,6 @@ let suite () =
   side "more programs with words" more_programs_with_words;
   side "compiler in Tessera, with words" compiler_with_words;
   side "checker in Tessera" checker_with_words;
-  side "compiler in Tessera" (fun () -> good_file compiler ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ]);
   side "stops" (fun () -> stops (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); without_end (); growing ());
   side "other files with tests" (fun () ->
       good_file ~helpers:true "library.tes";

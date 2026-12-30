@@ -20,9 +20,9 @@ type counting = {
   mutable site_count : int;
   counted : (string, int) Hashtbl.t; (* numbers of the functions *)
   mutable counted_list : string list; (* the last one first *)
-  around : (Syntax.pos -> string option) option; (* only if somebody will ask from which line it came here: the function that a place is in *)
+  around : (Place.pos -> string option) option; (* only if somebody will ask from which line it came here: the function that a place is in *)
   by_line : bool; (* all places of a line are one *)
-  places : (Syntax.pos, int) Hashtbl.t; (* numbers from 1 *)
+  places : (Place.pos, int) Hashtbl.t; (* numbers from 1 *)
   owners : (string, int) Hashtbl.t;
 }
 
@@ -265,7 +265,7 @@ let literal s n = compute s [ "iconst.i64 "; string_of_int n ]
 (* For the function that is asked for: from here on it is in this line of it, until the round of the caller goes on. If it is in none of its lines, nothing changes. *)
 let from_line s (mark : mark) =
   counted s (fun counting ->
-      let one around (pos : Syntax.pos) =
+      let one around (pos : Place.pos) =
         match if in_library pos then None else around pos with
         | None -> ()
         | Some owner ->

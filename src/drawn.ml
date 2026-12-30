@@ -143,7 +143,7 @@ let one_of all ty = match all with [ only ] -> only | _ -> choose (below (int (L
 
 (* ---- a value that keeps the lengths and limits in its type ---- *)
 
-let is_less a b = make bool (Compare (Syntax.Lt, a, b))
+let is_less a b = make bool (Compare (Common.Lt, a, b))
 let plus a b = make i64 (Arithmetic (Add, a, b))
 let minus a b = make i64 (Arithmetic (Sub, a, b))
 let if_ test yes no = make yes.ty (If (test, yes, no))
@@ -244,7 +244,7 @@ let keeping_own_rule program ty values made ~again =
           let is_whole = look b.ty = i64 in
           let far n = if is_whole then n else make f64 (ToFloat n) in
           let add op n = make b.ty (Arithmetic (op, b, far n)) in
-          match (op : Syntax.compare) with Eq -> b | Le -> add Sub by | Lt -> add Sub (plus by (int 1)) | Ge -> add Add by | Gt | Ne -> add Add (plus by (int 1))
+          match (op : Common.compare) with Eq -> b | Le -> add Sub by | Lt -> add Sub (plus by (int 1)) | Ge -> add Add by | Gt | Ne -> add Add (plus by (int 1))
         in
         let one (test : expr) rest =
           let kept = if_ test rest again in
@@ -437,7 +437,7 @@ let together program size draws { bounds; conditions } =
   let of_all body = make (Fun ([ whole.ty ], body.ty)) (Lambda ([ (pattern, whole.ty) ], body)) in
   let why (c : condition) =
     let what = match c.limit with Some limit -> Printf.sprintf "%s is not %s" limit.name limit.wants | None -> c.words ^ " is not so" in
-    text (Printf.sprintf "%s%d random draws, and none keeps all lengths and limits behind this for. In the last one %s" (Syntax.place ~main:program.file c.test.pos) most_draws what)
+    text (Printf.sprintf "%s%d random draws, and none keeps all lengths and limits behind this for. In the last one %s" (Place.place ~main:program.file c.test.pos) most_draws what)
   in
   let why = List.fold_right (fun (c : condition) rest -> if_ c.test rest (why c)) conditions (text "") in
   let draw = make (Fun ([ i64 ], whole.ty)) (Lambda ([ (name "more" i64, i64) ], drawn)) in

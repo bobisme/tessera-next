@@ -1,65 +1,7 @@
 (* A program as it was written. Names are not looked up and types are not known yet. *)
 
-(* A place in a file, both counted from 1. Columns count characters. *)
-type pos = { file : string; line : int; col : int }
-
-exception Mistake of pos * string
-
-let error pos format = Printf.ksprintf (fun message -> raise (Mistake (pos, message))) format
-
-(* In front of what a running program says. `main`: the file that the compiler was given; only the others are named. *)
-let place ~main pos =
-  if pos.file = "library" then Printf.sprintf "in the library, line %d: " pos.line
-  else if pos.file = main then Printf.sprintf "line %d: " pos.line
-  else Printf.sprintf "in %s, line %d: " (Filename.basename pos.file) pos.line
-
-(* 2 × n + 1: each name with how often it is taken, and 1. *)
-type amount = { names : (string * int64 * pos) list; plus : int64 }
-
-(* What stands in the brackets of a type. Both ends of a range belong to it, so ..<n goes up to n - 1. *)
-type size = Any (* _ *) | Exactly of amount | Between of amount * amount option
-
-(* A length or limit in a type, as somebody wrote it at `sat`. `title`: the name that the type has there, or "". *)
-type sized = { size : size; swords : string; title : string; sat : pos }
-
-(* n × (m + 1), if n × m stands there. *)
-let times n amount = { names = List.map (fun (name, k, at) -> (name, Int64.mul n k, at)) amount.names; plus = Int64.mul n amount.plus }
-
-(* The same with this amount in place of the name. *)
-let with_amount name (amount : amount) size =
-  let inside (a : amount) =
-    let one found (other, k, at) =
-      let part = if other = name then times k amount else { names = [ (other, k, at) ]; plus = 0L } in
-      let add names (m, k, at) = if List.exists (fun (n, _, _) -> n = m) names then List.map (fun (n, j, at) -> (n, (if n = m then Int64.add j k else j), at)) names else names @ [ (m, k, at) ] in
-      { names = List.filter (fun (_, k, _) -> k <> 0L) (List.fold_left add found.names part.names); plus = Int64.add found.plus part.plus }
-    in
-    List.fold_left one { names = []; plus = a.plus } a.names
-  in
-  match size with Any -> Any | Exactly a -> Exactly (inside a) | Between (low, high) -> Between (inside low, Option.map inside high)
-
-(* All lengths and limits in a type: its own one, and those of the types inside of it, each with the number of that type: 0 for the a of Option a, 1 for the second part of
-   a tuple. Only those that say something stand in `inside`. *)
-type limits = { own : sized option; inside : (int * limits) list }
-
-let unlimited = { own = None; inside = [] }
-let rec all_sized limits = Option.to_list limits.own @ List.concat_map (fun (_, limits) -> all_sized limits) limits.inside
-let says_nothing limits = List.for_all (fun one -> one.size = Any) (all_sized limits)
-let rec change_sizes f limits = { own = Option.map f limits.own; inside = List.map (fun (i, limits) -> (i, change_sizes f limits)) limits.inside }
-
-(* As it stands between the brackets of a type. *)
-let words_of_size size =
-  let amount (a : amount) =
-    let one (name, k, _) = if Int64.abs k = 1L then name else Printf.sprintf "%Ld × %s" (Int64.abs k) name in
-    let add text (((_, k, _) as part)) = if text = "" then (if k < 0L then "-" else "") ^ one part else text ^ (if k < 0L then " - " else " + ") ^ one part in
-    let text = List.fold_left add "" a.names in
-    if text = "" then Int64.to_string a.plus else if a.plus = 0L then text else Printf.sprintf "%s %s %Ld" text (if a.plus < 0L then "-" else "+") (Int64.abs a.plus)
-  in
-  match size with
-  | Any -> "_"
-  | Exactly a -> amount a
-  | Between (low, None) -> amount low ^ ".."
-  | Between (low, Some high) when high.names <> [] -> amount low ^ "..<" ^ amount { high with plus = Int64.succ high.plus }
-  | Between (low, Some high) -> amount low ^ "..=" ^ amount high
+include Place
+include Common
 
 type typ = { t : typ_desc; tpos : pos }
 
@@ -85,9 +27,6 @@ and pattern_desc =
   | PArray of pattern list * pattern option * pattern list (* [a, ..rest, z] *)
   | PRange of int64 option * int64 option (* both ends belong to it *)
   | POr of pattern list
-
-type compare = Eq | Ne | Lt | Le | Gt | Ge
-type arithmetic = Add | Sub | Mul | Div | FloorDiv
 
 type expr = { e : expr_desc; pos : pos }
 
@@ -217,94 +156,6 @@ let effects =
 
 (* Those that are built so far. *)
 let built_effects = [ "args"; "env"; "stdout"; "fs.read"; "fs.write"; "fs.remove" ]
-
-(* fs.readText: the module, or "" if there is none, and the name in it. *)
-let split_name name =
-  match String.index_opt name '.' with
-  | Some i -> (String.sub name 0 i, String.sub name (i + 1) (String.length name - i - 1))
-  | None -> ("", name)
-
-(* Of a type or a case, also with a module in front. *)
-let is_upper_name name =
-  let _, own = split_name name in
-  own <> "" && own.[0] >= 'A' && own.[0] <= 'Z'
-
-(* What stands below a type without a name of its own, such as f"{Cents(n)}" ← …, is a function too, Money."". No program can write such a
-   name, and other files need no pub: it counts wherever a value of the type is. *)
-let own_look = "\"\""
-
-(* Money.+, and Money.…× for (k: I64) × Cents(a), where only the right side is a Money. No / in it, which stands behind the name of a file. *)
-let operator = function Add -> "+" | Sub -> "-" | Mul -> "×" | Div -> "÷" | FloorDiv -> "÷÷"
-let from_right name = "…" ^ name
-let own_negative = "-x"
-let is_unnamed name = name <> "" && not ((name.[0] >= 'a' && name.[0] <= 'z') || name.[0] = '_')
-
-(* ---- texts ---- *)
-
-let utf8 rune =
-  let buffer = Buffer.create 4 in
-  Buffer.add_utf_8_uchar buffer (Uchar.of_int rune);
-  Buffer.contents buffer
-
-(* A text as it stands in a program. *)
-let quoted ?(mark = '"') text =
-  let buffer = Buffer.create (String.length text + 2) in
-  Buffer.add_char buffer mark;
-  String.iter
-    (fun c ->
-      match c with
-      | '\n' -> Buffer.add_string buffer "\\n"
-      | '\t' -> Buffer.add_string buffer "\\t"
-      | '\r' -> Buffer.add_string buffer "\\r"
-      | '\\' -> Buffer.add_string buffer "\\\\"
-      | c when c = mark ->
-          Buffer.add_char buffer '\\';
-          Buffer.add_char buffer c
-      | c -> Buffer.add_char buffer c)
-    text;
-  Buffer.add_char buffer mark;
-  Buffer.contents buffer
-
-(* As Rust writes it with {:?}: the shortest text that reads back as the same number. *)
-let float_text x =
-  let rec shortest n =
-    let s = Printf.sprintf "%.*e" n x in
-    if n >= 17 then s
-    else if float_of_string s = x then upper n s
-    else
-      (* Above a power of two there is twice as much room as below: 2^-1017 is 7.120236347223045e-307, although ...0444e-307 is nearer to ...044. *)
-      let up = next s in
-      if float_of_string up = x then up else shortest (n + 1)
-  (* The last digit is no 9 if this one is asked for: then a shorter text would have done. *)
-  and next s =
-    let e = String.index s 'e' in
-    String.mapi (fun i c -> if i = e - 1 && c < '9' then Char.chr (Char.code c + 1) else c) s
-  (* Exactly between two texts, as 999999999999990.25 is between .2 and .3: printf takes the even digit, Rust the upper one. *)
-  and upper n s =
-    let e = String.index s 'e' in
-    let exact = Printf.sprintf "%.*e" (n + 60) x in
-    let behind = String.sub exact (if n = 0 then e + 1 else e) 60 in
-    if String.starts_with ~prefix:(String.sub s 0 e) exact && behind = "5" ^ String.make 59 '0' then
-      let up = next s in
-      if float_of_string up = x then up else s
-    else s
-  in
-  if x = 0.0 then if 1.0 /. x < 0.0 then "-0.0" else "0.0"
-  else
-    let s = shortest 0 in
-    let e = String.index s 'e' in
-    let exponent = int_of_string (String.sub s (e + 1) (String.length s - e - 1) |> fun t -> if t.[0] = '+' then String.sub t 1 (String.length t - 1) else t) in
-    let negative = s.[0] = '-' in
-    let digits = String.concat "" (String.split_on_char '.' (String.sub s (Bool.to_int negative) (e - Bool.to_int negative))) in
-    let n = String.length digits in
-    let body =
-      if exponent < -4 || exponent >= 16 then
-        String.sub digits 0 1 ^ (if n > 1 then "." ^ String.sub digits 1 (n - 1) else "") ^ "e" ^ string_of_int exponent
-      else if exponent < 0 then "0." ^ String.make (-exponent - 1) '0' ^ digits
-      else if n <= exponent + 1 then digits ^ String.make (exponent + 1 - n) '0' ^ ".0"
-      else String.sub digits 0 (exponent + 1) ^ "." ^ String.sub digits (exponent + 1) (n - exponent - 1)
-    in
-    (if negative then "-" else "") ^ body
 
 (* The names that a pattern binds, with their places. *)
 let rec names_in (p : pattern) =

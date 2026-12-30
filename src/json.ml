@@ -91,7 +91,7 @@ let hand_on ~place inner outer from found = call "Json.handOn" [ inner; outer ] 
 (* .id, as Json.place writes it *)
 let place name =
   let plain = name <> "" && String.for_all Spelling.is_name name in
-  "." ^ if plain then name else Syntax.quoted name
+  "." ^ if plain then name else Place.quoted name
 
 (* A text as it stands in JSON. *)
 let quoted t =
@@ -190,7 +190,7 @@ let parameters = [ ("text", string); ("i", i64); ("depth", i64); ("strict", bool
 let read ty at depth = call "Json.read" [ ty ] [ input; at; depth; strict ] (step ty)
 
 (* The number of a place or of a name is below 0 if there is none. *)
-let if_there number yes no = make yes.ty (If (make bool (Compare (Syntax.Lt, number, int 0)), no, yes))
+let if_there number yes no = make yes.ty (If (make bool (Compare (Common.Lt, number, int 0)), no, yes))
 let behind at sign = call "Json.behind" [] [ input; at; int (Char.code sign) ] i64
 
 (* The text is no JSON here: another sign was expected. *)
@@ -363,7 +363,7 @@ let read_record program own ty type_name arguments fields =
             if rest = [] then here
             else
               let last = List.fold_left (fun _ (i, _, _) -> i) 0 fields in
-              make (step ty) (If (make bool (Compare (Syntax.Le, index, int last)), here, known rest))
+              make (step ty) (If (make bool (Compare (Common.Le, index, int last)), here, known rest))
       in
       let rec finished = function
         | [] -> whole

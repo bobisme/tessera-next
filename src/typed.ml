@@ -2,7 +2,7 @@
 
 open Types
 
-type expr = { e : desc; ty : ty; pos : Syntax.pos }
+type expr = { e : desc; ty : ty; pos : Place.pos }
 
 and desc =
   | Int of int64
@@ -28,8 +28,8 @@ and desc =
   | Match of expr * arm list
   | Is of expr * pattern (* binds the names of the pattern where it is true: see Lower.bound_by *)
   | Let of pattern * expr * expr
-  | Arithmetic of Syntax.arithmetic * expr * expr
-  | Compare of Syntax.compare * expr * expr
+  | Arithmetic of Common.arithmetic * expr * expr
+  | Compare of Common.compare * expr * expr
   | Negative of expr
   | ToFloat of expr
   | Try of expr
@@ -39,7 +39,7 @@ and desc =
   | Keeps of { value : expr; own : string; limits : condition list }
 
 and item = One of expr | Spread of expr
-and arm = { pattern : pattern; guard : expr option; body : expr; at : Syntax.pos (* of the pattern *) }
+and arm = { pattern : pattern; guard : expr option; body : expr; at : Place.pos (* of the pattern *) }
 and pattern = { p : pattern_desc; pty : ty }
 
 and pattern_desc =
@@ -78,7 +78,7 @@ type func = {
   validates : (expr * expr) list; (* a condition, and the Err if it is false *)
   ensures : promise list;
   body : body option; (* None: the runtime has it. To read it: `the_body` *)
-  at : Syntax.pos;
+  at : Place.pos;
 }
 
 (* What Check.snapshot has written, and what was read of it so far. *)
@@ -243,7 +243,7 @@ let cases_of (f : func) =
   List.map (fun (_, arms) -> let pos = (List.hd arms : arm).at in at (Match (at (Local "the result") f.result pos, arms)) unit pos) (List.fold_right add f.ensures [])
 
 type statement =
-  | Assert of expr * Syntax.pos
+  | Assert of expr * Place.pos
   | Bind of pattern * expr
 
 (* a = b ± tolerance, as Operators.near makes it: these three. *)
@@ -258,7 +258,7 @@ type test =
 (* Lengths and limits behind the `for` of a property. `bounds`: of each value that is drawn; `conditions`: what is true of all together. *)
 and fitting = { bounds : bounds list; conditions : condition list }
 
-(* `between`: the least and the most that a number or a length can be. `parts`: the same for the types inside of this one, each with its number, as in Syntax.limits. *)
+(* `between`: the least and the most that a number or a length can be. `parts`: the same for the types inside of this one, each with its number, as in Common.limits. *)
 and bounds = { between : (expr * expr option) option; parts : (int * bounds) list }
 
 type program = {
@@ -337,7 +337,7 @@ let stays_finite = function
 
 (* What a stop in a function of the library names if nobody told it a line: `in gcd: `. For a sign below a type, the type. *)
 let within id =
-  match List.rev (String.split_on_char '.' id) with own :: owner :: _ when Syntax.is_unnamed own -> Printf.sprintf "in %s: " owner | own :: _ -> Printf.sprintf "in %s: " own | [] -> ""
+  match List.rev (String.split_on_char '.' id) with own :: owner :: _ when Common.is_unnamed own -> Printf.sprintf "in %s: " owner | own :: _ -> Printf.sprintf "in %s: " own | [] -> ""
 
 (* What stands below a type for a sign, for 0 or for its look, and what its type parameters stand for. *)
 let own_function program ty name =
@@ -347,7 +347,7 @@ let own_function program ty name =
    library, and what stands below a type of the program as f"{Cents(n)}" ← … *)
 let own_text program ty =
   match look ty with
-  | Con _ when own_function program ty Syntax.own_look <> None -> own_function program ty Syntax.own_look
+  | Con _ when own_function program ty Common.own_look <> None -> own_function program ty Common.own_look
   | Con (name, []) when of_library program.functions (name ^ ".shown") -> Some (name ^ ".shown", [])
   | _ -> None
 
@@ -361,7 +361,7 @@ let around_text program ty =
   | _ -> None
 
 (* The file of this place as it stands in the names of types: "" for the one that the compiler was given. *)
-let file_of (program : program) (pos : Syntax.pos) =
+let file_of (program : program) (pos : Place.pos) =
   if pos.file = program.file then "" else if pos.file = "library" then "the library" else Filename.remove_extension (Filename.basename pos.file)
 
 (* An opaque type without a text of its own shows only its name in other files. `from`: the file with the f-string, None: somebody who may see all. *)

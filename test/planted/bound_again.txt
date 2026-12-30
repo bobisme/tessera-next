@@ -26,13 +26,13 @@ src/eval.ml
 ++             if found == no_fit then go rest value locals next else next found
 
 == the text of a number between two others takes the even digit
-src/syntax.ml
+src/place.ml
 --       if float_of_string up = x then up else s
 --     else s
 ++       if float_of_string up = x then s else s
 ++     else s
 
 == the text of a power of two has a digit too many
-src/syntax.ml
+src/place.ml
 --       if float_of_string up = x then up else shortest (n + 1)
 ++       if up = "" then up else shortest (n + 1)
