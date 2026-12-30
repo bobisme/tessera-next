@@ -5,6 +5,7 @@
 #   ./check all                  runs them all, and a small ./check json
 #   ./check costs                writes what each part of the suite costs after an edit into test/costs.txt
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. Two minutes for all, seconds for a few.
+#   ./check planted --changed main    before a landing: only those in files that differ from main, and new ones
 #   ./check random SEED COUNT    more random programs. With TESSERA_VALGRIND=1 valgrind looks at each of them too;
 #                                with TESSERA_COPIES=1 none may copy an array more or need more memory because small results travel as words
 #   ./check affected SEED COUNT  does tessera test leave out a test whose result has changed? 20,000 changes take 15 minutes.
@@ -13,7 +14,7 @@
 #   ./check tree SEED COUNT      the same for the parser; ./check library SEED COUNT: as files of the library
 #   ./check types SEED COUNT     the types in Tessera against those in OCaml: COUNT files of random steps
 #   ./check checker SEED COUNT   the type checker in Tessera, as far as it is built, the same way: whole programs, and COUNT damaged ones.
-#                                ./check all does not do that, but ./land does. A form that only OCaml has: src/not_in_tessera.ml
+#                                Neither ./check all nor ./land does that. A form that only OCaml has: src/not_in_tessera.ml
 #   ./check growth               what 300 files cost the two type checkers, against 75. Half a minute.
 #   ./check json SEED COUNT      JSON and dates against Python. The evaluator gets the same derived code as native programs, so it
 #                                cannot find a mistake there
@@ -65,7 +66,9 @@ if [ -z "$TESSERA_LIMITED" ]; then
   # The lock is free again when the last process with it has ended, whatever happens.
   if [ "$1" = planted ] && command -v flock > /dev/null; then
     lock=/tmp/tessera-planted-$(id -u)
-    if [ "$(shift; python3 test/planted.py --count "$@")" = few ]; then locks="$lock-few-1 $lock-few-2 $lock-few-3"; else locks=$lock; fi
+    # A wrong word or an error of Git: said once, and without waiting for the lock.
+    size=$(shift; python3 test/planted.py --count "$@") || exit 1
+    if [ "$size" = few ]; then locks="$lock-few-1 $lock-few-2 $lock-few-3"; else locks=$lock; fi
     got=
     for one in $locks; do exec 9> "$one.lock"; flock -n 9 && { got=1; break; }; done
     [ -n "$got" ] || { echo "check: waits for another ./check planted" >&2; flock 9; }

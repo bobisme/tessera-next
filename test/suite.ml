@@ -868,7 +868,7 @@ let compiler_with_words () =
   with_files files @@ fun where -> words where compiler ~checked ~words_files:files compiler_cases ""
 
 (* The type checker in Tessera: files/checked*.tes, with everything that it knows so far, and all programs of refused/, against OCaml. To build it and compare costs
-   9 G, more than the suite has left. So here only its types are checked, and ./check planted does the rest, as does ./check checker with more programs. It reads the whole
+   9 G, more than the suite has left. So here only its types are checked. ./check checker does the rest, with more programs. It reads the whole
    library, so only natively. *)
 let checker = "../programs/compiler/src/checker.tes"
 
@@ -890,7 +890,8 @@ let new_forms () =
 
 let checker_with_words () =
   new_forms ();
-  if Sys.getenv_opt "TESSERA_PLANTED" = None then
+  (* That checker learns nothing new until the language has settled (Bob, 2026-12-30), so nothing sets this at the moment. *)
+  if Sys.getenv_opt "TESSERA_COMPARE_CHECKERS" = None then
     check checker ~got:(match mistakes checker (Build.read_file checker) with Ok _ -> "good" | Error found -> found) ~wanted:"good"
   else
     let own name = { Pieces.name; files = Option.value (Pieces.small_program name) ~default:[ (Pieces.main, Build.read_file name) ] } in

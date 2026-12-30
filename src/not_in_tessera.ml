@@ -1,5 +1,6 @@
-(* A new form needs to be built only here at first. The checker in Tessera (programs/compiler) is compared with this one before each merge, and there a
-   difference is a mistake, unless this one has said that the form is new:
+(* Not needed for new forms at the moment: the checker in Tessera learns nothing new until the language has settled, and no merge compares the two
+   (Bob, 2026-12-30). What stands below is how it was, and will be again: a new form was built only here at first, and a difference between the two was a
+   mistake, unless this one had said that the form is new:
 
      Not_in_tessera.form "lengths and limits in types";
 

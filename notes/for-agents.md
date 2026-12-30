@@ -2,7 +2,7 @@
 
 Whoever hands out a task names the workspace, the bones and the files that are the agent's own for that time. The rest is always the same:
 
-- Change nothing outside of the workspace. No merge into main, no push. Bones only as comments. Commit after each step, with the bone in the
+- Change nothing outside of the workspace, except by landing. Commit after each step, with the bone in the
   message.
 - `guide/WRITING.md` is the language. If it leaves a question open, take the simplest answer that can be changed later, and list it
   under "Questions for Bob" with your reason.
@@ -18,8 +18,19 @@ Whoever hands out a task names the workspace, the bones and the files that are t
 - The OCaml tools are in `~/.opam/default/bin`. Use `./check`; plain `dune test` in a workspace tests the main checkout.
 - A guard blocks `eval`, `rm -rf` and redirects to paths in variables. Write scripts to files; do not get around it.
 
-Before the report: `git merge main`, then `./check all`, `./check planted` (all found, two to five new ones for each part), `./check random SEED 300` with a
-seed of your own, and `python3 bench/edits.py 1` before and after your work.
+- **New forms of the language are built in OCaml only** (Bob, 2026-12-30). The compiler in Tessera (`programs/compiler`) stays as a large test program: it
+  has to compile and pass its own tests, so change it where a new rule refuses it, but do not teach it anything.
+- **Rare cases come last.** Repair at once what gives a wrong result without a word, or what a real program ran into. Anything else gets a bone in one line, and you go on.
+- **Do not wait.** While something long runs or somebody reads your work, start the next task of your list. If you are stuck on a question, ask it and take the next one.
 
-**The report** has at most 25 lines: what works, with a small example; what is left out and why; the numbers of the tests; questions for Bob; where it
-is weak. Another agent reviews it.
+Before the review: `git merge main`, `./check all`, `./check planted --changed main` (two to five new mistakes for each part), `./check random SEED 300` with a
+seed of your own if you changed what programs mean. Not the whole `./check planted`: it runs twice a day on main. Only whoever makes a test
+weaker or quicker, or splits one, runs all of them, since the mistakes that it found may stand in files that did not change.
+
+**The review** you start yourself: a fresh subagent that has not seen your reasons. Give it the workspace, the commit, what the change has to hold to, and
+these rules, nothing that you suspect to be fine. 15 minutes; it changes nothing in the workspace, tries to break the change, and ends with "land" or "do not land". Repair
+what it finds, with a test. A second look only if the repair is larger than a few lines. No review for changes that touch only notes, bones or new tests. Then
+land it yourself, `sh .maw/finish.sh NAME "MESSAGE"` in the main checkout, unless the task says otherwise. A change to the guide that Bob has not decided does not land.
+
+**The report** comes when your list is empty or you need an answer, not after each task. It has at most 10 lines: what works, with a small example; what is left out and why; the numbers of the tests; questions for Bob; where it
+is weak. What the reviewer said stands in it, also what you did not repair.

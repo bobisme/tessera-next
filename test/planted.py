@@ -1,6 +1,8 @@
 """Do the tests find mistakes? Plants those of planted/*.txt into copies, one at a time in each, and runs the tests each time.
 
 ./check planted [WORDS]     only mistakes whose name or file has these words
+./check planted --changed main     before a landing: those in files that differ from main (or another commit), and new entries. Of all the others it
+                            only looks whether their lines are still there. All of them run twice a day on main.
 ./check planted --again     all of them, also those that were found with exactly these files before
 
 An entry has a name, a file, the lines as they are (--) and the lines with the mistake (++):
@@ -70,12 +72,21 @@ BEGAN = time.time()
 def entries():
     for path in sorted(glob.glob(f"{ROOT}/test/planted/*.txt")):
         with open(path) as f:
-            text = f.read()
-        for block in text.split("\n== "):
-            lines = block.removeprefix("== ").rstrip("\n").split("\n")
-            old = [l[3:] for l in lines if l.startswith("--")]
-            new = [l[3:] for l in lines if l.startswith("++")]
-            yield lines[0], lines[1], "\n".join(old), "\n".join(new), ALONE.get(os.path.basename(path), "tests")
+            yield from entries_of(path, f.read())
+
+
+def is_asleep(entry):
+    """The compiler in Tessera learns nothing new until the language has settled (Bob, 2026-12-30), and only the comparison of the two checkers found
+    most of these. They wait for that time with it: TESSERA_COMPARE_CHECKERS in suite.ml."""
+    return entry[1].startswith("programs/compiler/") or entry[1] == "test/checked_same.ml" and "checker in Tessera" in entry[0]
+
+
+def entries_of(path, text):
+    for block in text.split("\n== "):
+        lines = block.removeprefix("== ").rstrip("\n").split("\n")
+        old = [l[3:] for l in lines if l.startswith("--")]
+        new = [l[3:] for l in lines if l.startswith("++")]
+        yield lines[0], lines[1], "\n".join(old), "\n".join(new), ALONE.get(os.path.basename(path), "tests")
 
 
 def run(folder, *command, **more):
@@ -479,6 +490,38 @@ def plant(entry, free):
         free.put(copy)
 
 
+def changed_since(commit):
+    """The entries in files that differ from what this folder has in common with the commit, and those that are new."""
+    def git(*words):
+        r = subprocess.run(["git", "-C", ROOT, *words], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"git {' '.join(words)}: {r.stderr.strip()}")
+        return r.stdout
+
+    # In a copy inside of another repository Git would speak of that one, and nothing here would seem to have changed.
+    if git("rev-parse", "--show-prefix").strip():
+        sys.exit(f"{ROOT} is no repository of its own, so nobody knows what has changed there")
+    base = git("merge-base", "HEAD", commit).strip()
+    names = lambda *words: {name for name in git(*words).split("\0") if name}
+    files = names("diff", "-z", "--name-only", "--no-renames", base) | names("ls-files", "-z", "--others", "--exclude-standard")
+    there = names("ls-tree", "-z", "-r", "--name-only", base, "--", "test/planted/")
+    old = {e for path in files & there for e in entries_of(path, git("show", f"{base}:{path}"))}
+    found, gone = [], []
+    for path in sorted(glob.glob(f"{ROOT}/test/planted/*.txt")):
+        with open(path) as f:
+            here = [e for e in entries_of(path, f.read()) if not is_asleep(e)]
+        short = os.path.relpath(path, ROOT)
+        for e in here:
+            file = f"{ROOT}/{e[1]}"
+            if not os.path.exists(file) or read(file).decode().count(e[2]) != 1:
+                gone.append(f"OUT OF DATE  {e[0]} | its lines do not stand exactly once in {e[1]}")
+            if e[1] in files or short in files and e not in old:
+                found.append(e)
+    if gone:
+        sys.exit("\n".join(gone))
+    return found
+
+
 def is_of_rust(entry):
     return entry[1].startswith("backend/") or entry[4] in COUNTING
 
@@ -494,8 +537,17 @@ signal.signal(signal.SIGINT, stop)
 if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
     signal.signal(signal.SIGHUP, stop)
 again = "--again" in sys.argv
-words = " ".join(w for w in sys.argv[1:] if w not in ("--again", "--count"))
-wanted = [e for e in entries() if words in e[0] or words in e[1] or words == e[4] != "tests"]
+rest = [w for w in sys.argv[1:] if w not in ("--again", "--count")]
+if rest[:1] == ["--changed"]:
+    if len(rest) != 2:
+        sys.exit("write ./check planted --changed main")
+    wanted = changed_since(rest[1])
+    if not wanted:
+        print("few" if "--count" in sys.argv else "0 of 0 found: no planted mistake is new or in a file that changed")
+        sys.exit()
+else:
+    words = " ".join(rest)
+    wanted = [e for e in entries() if not is_asleep(e) and (words in e[0] or words in e[1] or words == e[4] != "tests")]
 if "--count" in sys.argv:
     # For ./check, which chooses the lock.
     print("few" if len(wanted) <= FEW else "many")

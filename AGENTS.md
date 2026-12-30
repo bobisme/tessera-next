@@ -56,8 +56,8 @@ where it matters (`bn-38j`).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.
-- Every new part gets two to five entries in `test/planted/`: mistakes that somebody could make there. `./check planted` has to find
-  them all before a merge. A test that never fails proves nothing.
+- Every new part gets two to five entries in `test/planted/`: mistakes that somebody could make there. `./check planted --changed main` has to find
+  those of the changed files before a merge; all of them run twice a day on main (Bob, 2026-12-30). A test that never fails proves nothing.
 - Expected results come from the guide or from working them out, not from what the compiler printed.
 
 ## How we work
@@ -67,11 +67,12 @@ where it matters (`bn-38j`).
 - Work in a maw workspace (`maw ws create NAME --from main`), never in the main checkout.
 - **Nobody approves their own work.** Another agent reads the change against the guide, tries to break it, and writes on the bone what
   it tried and found. A fresh subagent will do. Then merge, **from the main checkout**, where the lock is:
-  `./land NAME "..."` in the main checkout: it merges, compares main with what was tested in the workspace, and pushes only if both are the same.
+  `sh .maw/finish.sh NAME "..."` in the main checkout runs all tests and then `./land`: it merges, compares main with what was tested in the workspace, and pushes only if both are the same.
   Then it removes the workspace (Bob, 2026-12-29). For more work make a new one from main. A workspace that is given up is removed too:
   `maw ws destroy NAME`. `maw ws list` shows only what somebody is working on.
 - **Nobody waits for a review** (Bob, 2026-12-28). The next step starts at once, on top of the work that is being reviewed. What is not
-  reviewed is not merged.
+  reviewed is not merged, except notes, bones and new tests.
+- **Each agent has a list of three to five tasks,** starts its reviews itself and lands its own work ([notes/for-agents.md](notes/for-agents.md)). Rare cases come last (Bob, 2026-12-30).
 - **One review for each step.** It takes about 15 minutes and starts where a mistake would do the most harm. If the reviewer names the
   repair, add a test and merge. A second round is only for large repairs.
 - When a program of the list runs, a fresh agent attacks the compiler, as in `notes/attack-1`. The next program does not wait for it. The first
@@ -102,7 +103,7 @@ where it matters (`bn-38j`).
 | `dropped.ml` | the other hint: a new state is dropped with `_` and the old one used |
 | `hints.ml` | what `tessera check` prints of both: only those that are new since the last commit |
 | `definitions.ml`, `declarations.ml` | signatures, bodies, tests; `use` and types, all names of a file |
-| `not_in_tessera.ml` | a form that is new here says so with one line, until the checker in Tessera has it too. `./land` compares the two, and any other difference stops it |
+| `not_in_tessera.ml` | a form that the checker in Tessera does not have. Not needed for new ones now: that checker learns nothing new until the language has settled (Bob, 2026-12-30) |
 | `check.ml` | the library and the files of a program, one after the other; all mistakes |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |
 | `unchanged.ml` | which tests `tessera test` leaves out: a key over all code that a test reaches, and the cache of what passed |

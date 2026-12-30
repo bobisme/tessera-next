@@ -26,11 +26,10 @@ git diff --quiet "$(git merge-base main "$tested")" main -- . ':!.bones' || {
 }
 (cd "$space" && ./check >/dev/null 2>&1) || { echo "land: ./check fails in $name"; exit 1; }
 
-# The compiler in Tessera against the one in OCaml. ./check all does not build that checker, so whoever changes one of the two would not notice.
-# A form that is new in OCaml is no difference if src/ says so: src/not_in_tessera.ml.
+# The checker in Tessera is not compared here any more: it learns nothing new until the language has settled (Bob, 2026-12-30). ./check checker still does it.
 if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
   # The suite has only 8 random programs for what check proves about calls, and only a few where each value is compared with what the prover takes it for.
-  for compared in "checker 1 1000" "types 1 1000" "proven 1 200" values; do
+  for compared in "proven 1 200" values; do
     echo "land: src/, programs/compiler/ or lib/ has changed, so: ./check $compared"
     said=$(cd "$space" && ./check $compared 2>&1) || { echo "$said"; echo "land: ./check $compared fails in $name"; exit 1; }
     echo "$said" | grep -a "NOTHING COMPARED\|handled\|same\|new in OCaml\|proven\|values:" | cut -c1-200 || true
