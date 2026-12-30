@@ -22,7 +22,7 @@ number(text: String) → Result I64 NoNumber ← match text
   _ → Err(NoNumber(text))
 float(text: String) → Result F64 NoNumber ← if text = "1.5" then Ok(1.5) else Err(NoNumber(text))
 low(n: I64) → Result I64 Low ← if n < 0 then Err(Low(n)) else Ok(n)
-problem(n: I64) → Result I64 Problem ← if n = 0 then Err(Broken) else Ok(n)
+problem(n: I64) → Result I64 Problem ← if n = 0 then Err(Problem.Broken) else Ok(n)
 nothing(n: I64) → Result Unit Low ← if n < 0 then Err(Low(n)) else Ok(())
 
 sum2(a: String, b: String) → Result I64 NoNumber ←
@@ -64,7 +64,7 @@ byHand(n: I64) → Result I64 (Low | Problem) ←
   guard n ≠ 2 else problem(0)
   guard n ≠ 3 else low(-3)
   match n
-    4 → Err(Missing("four"))
+    4 → Err(Problem.Missing("four"))
     5 → low(5)
     _ → Ok(n)
 
@@ -75,10 +75,10 @@ open(n: I64) → Result I64 (Tagged (Option I64) | Low) ←
 wrapped(text: String, n: I64) → Result I64 Wrapped ←
   a ← match number(text)
     Ok(a) → a
-    Err(why) → Err(Number(why))?
+    Err(why) → Err(Wrapped.Number(why))?
   Ok(a + match problem(n)
     Ok(b) → b
-    Err(why) → Err(Other(why))?)
+    Err(why) → Err(Wrapped.Other(why))?)
 
 # ---------------------------------------------------------------- guard
 
@@ -162,7 +162,7 @@ leavesAsItIs(items: Array I64) → Result I64 Low ←
 leavesWithKinds(items: Array I64) → Result I64 (Low | Problem) ←
   for n in items
     guard n ≠ 0 else problem(0)
-    guard n ≠ 1 else Err(Missing("one"))
+    guard n ≠ 1 else Err(Problem.Missing("one"))
     nothing(n)?
   Ok(1)
 
@@ -250,26 +250,26 @@ readAll(paths: Array String) → Result I64 (IOError | Problem)
   ←
   for path in paths
     text ← fs.readText(path)?
-    guard text ≠ "" else Err(Missing(path))
+    guard text ≠ "" else Err(Problem.Missing(path))
   Ok(length(paths))
 
 test "what comes out"
   assert (sum2("1", "2"), sum2("1", "a"), wide("1.5")) = (Ok(3), Err(NoNumber("a")), Ok(4.0))
   assert (otherValue("0"), otherValue("1"), otherValue("a")) = (Ok([1]), Ok([3]), Err(NoNumber("a")))
-  assert (kinds("1", 2), kinds("1", -2), kinds("0", 0), kinds("0", 3)) = (Ok(4), Err(Low(-2)), Err(Broken), Err(Broken))
-  assert (handedOn("0", 0), fromFewer("1", -2), same("1", 2)) = (Err(Broken), Err(Low(-2)), Ok(4))
-  assert (byHand(1), byHand(2), byHand(3), byHand(4), byHand(5)) = (Err(Low(1)), Err(Broken), Err(Low(-3)), Err(Missing("four")), Ok(5))
+  assert (kinds("1", 2), kinds("1", -2), kinds("0", 0), kinds("0", 3)) = (Ok(4), Err(Low(-2)), Err(Problem.Broken), Err(Problem.Broken))
+  assert (handedOn("0", 0), fromFewer("1", -2), same("1", 2)) = (Err(Problem.Broken), Err(Low(-2)), Ok(4))
+  assert (byHand(1), byHand(2), byHand(3), byHand(4), byHand(5)) = (Err(Low(1)), Err(Problem.Broken), Err(Low(-3)), Err(Problem.Missing("four")), Ok(5))
   assert (open(0), open(1)) = (Err(Tagged(None)), Ok(1))
   assert (otherResults(0), otherResults(1), otherResults(2)) = ((0, [], None), (2, [2], Some(2)), (2, [2], None))
   assert names(None, None) = -1 ∧ names(Some(⟨left: 1, right: 7⟩), Some(1)) = 7 ∧ names(Some(⟨left: 1, right: 7⟩), Some(2)) = 9
   assert (inside(1), inside(6), inside(7), inside(8)) = ("less than that", "six", "seven", "more than that")
-  assert (forgotten(-3), forgotten(3), toFloat(0)) = (-2, 3, 0.0) ∧ (wrapped("a", 1), wrapped("1", 0)) = (Err(Number(NoNumber("a"))), Err(Other(Broken)))
+  assert (forgotten(-3), forgotten(3), toFloat(0)) = (-2, 3, 0.0) ∧ (wrapped("a", 1), wrapped("1", 0)) = (Err(Wrapped.Number(NoNumber("a"))), Err(Wrapped.Other(Problem.Broken)))
   assert (eachFails([1, 2]), eachFails([7, 5]), eachFails([7, -1])) = (Err(Low(-4)), Ok(2), Err(Low(-1)))
 
 test "what comes out of a for"
   assert (leaves([1, 2]), leaves([1, -2, 10]), leaves([1, 10, -2])) = (0, -2, 9)
   assert (leavesAsItIs([1, 0]), leavesAsItIs([1, 6, 0]), leavesAsItIs([])) = (Ok(0), Err(Low(-1)), Ok(1))
-  assert (leavesWithKinds([2, 0]), leavesWithKinds([1]), leavesWithKinds([-1, 0])) = (Err(Broken), Err(Missing("one")), Err(Low(-1)))
+  assert (leavesWithKinds([2, 0]), leavesWithKinds([1]), leavesWithKinds([-1, 0])) = (Err(Problem.Broken), Err(Problem.Missing("one")), Err(Low(-1)))
   assert (grid([[1], [2, 3]], 3), grid([[], [3]], 3), grid([[-1, 3]], 3)) = (Ok(Some((1, 3))), Err(Low(-1)), Err(Low(-1)))
   assert (again([1, 2]), again([1, 50]), afterIt(3)) = (0, 153, Ok(3))
   assert (onlyInside([[1], [2, -2]]), sameNameInside([None, Some(4)], Some(3)), sameNameInside([Some(4)], None)) = (Err(Low(-2)), 4, 0)

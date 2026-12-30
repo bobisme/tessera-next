@@ -17,5 +17,5 @@ test "all"
   assert f((one, one, one, one, one, one)) = 4
   assert f((one, one, one, one, one, (None, None))) = 0
   assert many((one, one, one, one, one, one, one, one, one, one, one, one, one, one, one, (None, Some(7)))) = 7
-  assert deep(Left(Right(Left(Left(Right(Other(5))))))) = 5
-  assert deep(Left(Right(Left(Left(Leaf(5)))))) = 0
+  assert deep(Tree.Left(Tree.Right(Tree.Left(Tree.Left(Tree.Right(Tree.Other(5))))))) = 5
+  assert deep(Tree.Left(Tree.Right(Tree.Left(Tree.Left(Tree.Leaf(5)))))) = 0

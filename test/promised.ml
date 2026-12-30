@@ -25,7 +25,7 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   let main = file "main.tes" in
   let write ?(cent = "n") ?(from = "n ≥ 0") ?(twice = "2 × prices.Price.cents(p)") () =
     Build.write_file (file "prices.tes")
-      (Printf.sprintf "pub opaque type Price ← Cents(I64)\n  pub cents(Cents(n): Price) → I64 ← %s\npub of(n: I64) → Option Price ← if %s ∧ n < 100000 then Some(Cents(n)) else None\n" cent from);
+      (Printf.sprintf "pub opaque type Price ← Cents(I64)\n  pub cents(Cents(n): Price) → I64 ← %s\npub of(n: I64) → Option Price ← if %s ∧ n < 100000 then Some(Price.Cents(n)) else None\n" cent from);
     Build.write_file main
       (Printf.sprintf "use self.prices\ntwice(p: prices.Price) → (n: I64)\n  ensures n ≥ 0\n  ← %s\nother(n: I64) → (it: I64)\n  requires n < 10\n  ensures it < 10\n  ← n\n" twice)
   in

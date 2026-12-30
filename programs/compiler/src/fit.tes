@@ -2,7 +2,7 @@
 # wanted, the value becomes one.
 
 use self.lexer (Mistake, Place)
-use self.scope (Demand, Locals, Names, Scope, State, findCase, noState, ownWords)
+use self.scope (Demand, Locals, Names, Scope, State, noState, ownWords)
 use self.syntax
 use self.typed
 use self.typed (Expr)
@@ -81,7 +81,7 @@ pub couldHaveOrder(scope: Scope, store: Store, ty: Type) → Option String ←
 
 ## A type that this program or one of its files declares.
 pub isOfProgram(scope: Scope, name: String) → Bool ←
-  ¬(isKinds(name) ∨ name ∈ scope.world.library.types) ∧ entry(scope.world.table, name) is Some(d) ∧ d.shape ≠ Basic
+  ¬(isKinds(name) ∨ name ∈ scope.world.library.types) ∧ entry(scope.world.table, name) is Some(d) ∧ d.shape ≠ Shape.Basic
 
 ## What has to stand below this type, so that it belongs to a group.
 linesMissing(scope: Scope, group: String, name: String) → String ←
@@ -124,7 +124,7 @@ pub hasKinds(store: Store, ty: Type) → Bool ← match look(store, ty)
 pub intoKinds(scope: Scope, state: State, at: Place, want: Type, value: Expr) → Result (Expr, State) Mistake ←
   store ← state.store
   all ← kindsIn(store, want)
-  case(tag: I64, one: Expr) → Expr ← ⟨shape: typed.Case(tag, [one]), ty: want, at⟩
+  case(tag: I64, one: Expr) → Expr ← ⟨shape: typed.ExprShape.Case(tag, [one]), ty: want, at⟩
   words ← map(all, kind ↦ exact(store, kind))
   placeOf(ty: Type) → Option I64 ← indexOf(words, exact(store, ty))
   wrong() → Mistake ← mismatch(scope, store, at, want, value.ty)
@@ -145,23 +145,21 @@ pub intoKinds(scope: Scope, state: State, at: Place, want: Type, value: Expr) �
         tag ← match placeOf(kind)
           Some(tag) → tag
           None → Err(wrong())?
-        Ok(([..arms, arm(value.ty, length(arms), name, kind, case(tag, ⟨shape: typed.Local(name), ty: kind, at⟩))], after)))?
-      Ok((⟨shape: typed.Match(value, arms), ty: want, at⟩, state))
+        Ok(([..arms, arm(value.ty, length(arms), name, kind, case(tag, ⟨shape: typed.ExprShape.Local(name), ty: kind, at⟩))], after)))?
+      Ok((⟨shape: typed.ExprShape.Match(value, arms), ty: want, at⟩, state))
 
 ## The case with this number, and a name for the one value in it.
 arm(whole: Type, tag: I64, name: String, ty: Type, body: Expr) → typed.Arm ←
-  ⟨pattern: ⟨shape: typed.CaseOf(tag, [⟨shape: typed.Named(name), ty⟩]), ty: whole⟩, guard: None, body⟩
+  ⟨pattern: ⟨shape: typed.PatternShape.CaseOf(tag, [⟨shape: typed.PatternShape.Named(name), ty⟩]), ty: whole⟩, guard: None, body⟩
 
 ## Ends the function around it with this value, where a `want` is wanted. The lines of a `for` are a function of their own. With a guard in them it gives
 ## an Err with the result of the function around the `for`, whatever that is, and an Ok if it goes on with the next round.
 pub leave(scope: Scope, want: Type, value: Expr) → Expr ←
-  given ← if scope.rounds then ⟨..value, shape: typed.Case(1, [value]), ty: result(unit, value.ty)⟩ else value
-  ⟨shape: typed.Return(given), ty: want, at: value.at⟩
+  given ← if scope.rounds then ⟨..value, shape: typed.ExprShape.Case(1, [value]), ty: result(unit, value.ty)⟩ else value
+  ⟨shape: typed.ExprShape.Return(given), ty: want, at: value.at⟩
 
 ## Ok(...) or Err(...) of the library: what stands in it is looked at by itself.
-pub isOutcome(scope: Scope, e: syntax.Expr) → Result Bool Mistake ← match e.shape
-  syntax.Call(⟨shape: syntax.Value(name), at⟩, _) if name ∈ ["Ok", "Err"] → Ok(findCase(scope.world, at, name)?.owner = "Result")
-  _ → Ok(false)
+pub isOutcome(e: syntax.Expr) → Bool ← e.shape is Call(⟨shape: Value(name), at: _⟩, _) ∧ name ∈ ["Ok", "Err"]
 
 ## The same for the error of a Result; and whether anything had to be done. handOn: for a ?, which takes the value out and returns the error.
 pub resultIntoKinds(scope: Scope, state: State, at: Place, good: Type, bad: Type, value: Expr, handOn: Bool) → Result ((Expr, Bool), State) Mistake ←
@@ -173,25 +171,25 @@ pub resultIntoKinds(scope: Scope, state: State, at: Place, good: Type, bad: Type
   state ← expect(scope, state, at, result(good, from), value.ty)?
   (own, state) ← rename(state, "value")
   (error, state) ← rename(state, "error")
-  (inner, state) ← intoKinds(scope, state, at, bad, ⟨shape: typed.Local(error), ty: from, at⟩)?
-  failed: Expr ← ⟨shape: typed.Case(1, [inner]), ty: all, at⟩
-  found: Expr ← ⟨shape: typed.Local(own), ty: good, at⟩
+  (inner, state) ← intoKinds(scope, state, at, bad, ⟨shape: typed.ExprShape.Local(error), ty: from, at⟩)?
+  failed: Expr ← ⟨shape: typed.ExprShape.Case(1, [inner]), ty: all, at⟩
+  found: Expr ← ⟨shape: typed.ExprShape.Local(own), ty: good, at⟩
   (ok, failed) ← if handOn ∧ scope.rounds then (found, leave(scope, good, ⟨..failed, ty: getOr(scope.ends, all)⟩))
-    else if handOn then (found, ⟨shape: typed.Try(failed), ty: good, at⟩)
-    else (⟨shape: typed.Case(0, [found]), ty: all, at⟩, failed)
+    else if handOn then (found, ⟨shape: typed.ExprShape.Try(failed), ty: good, at⟩)
+    else (⟨shape: typed.ExprShape.Case(0, [found]), ty: all, at⟩, failed)
   arms ← [arm(value.ty, 0, own, good, ok), arm(value.ty, 1, error, from, failed)]
-  Ok(((⟨shape: typed.Match(value, arms), ty: if handOn then good else all, at⟩, true), state))
+  Ok(((⟨shape: typed.ExprShape.Match(value, arms), ty: if handOn then good else all, at⟩, true), state))
 
 # ---------------------------------------------------------------- tests
 
 here: Place ← ⟨line: 1, column: 1, ..⟩
-both ← kinds([Con("Problem", []), Con("IOError", [])])
+both ← kinds([Type.Con("Problem", []), Type.Con("IOError", [])])
 
 scope(returns: Option Type) → Scope ←
-  problem: Declared ← ⟨params: [], shape: Cases([("Bad", []), ("Good", [])]), ..⟩
+  problem: Declared ← ⟨params: [], shape: Shape.Cases([("Bad", []), ("Good", [])]), ..⟩
   library: Names ← ⟨types: Dict.from([("IOError", "IOError")]), ..⟩
   check(_: Scope, _: State, _: Type, _: syntax.Expr) → Result (Expr, State) Mistake ← impossible("no expression in these tests has others in it")
-  ⟨world: ⟨table: ⟨known: Dict.from([("Problem", problem)]), ..⟩, library, ..⟩, locals: NoLocals, vars: [], given: [("Eq", "a")], returns, check, ..⟩
+  ⟨world: ⟨table: ⟨known: Dict.from([("Problem", problem)]), ..⟩, library, ..⟩, locals: Locals.NoLocals, vars: [], given: [("Eq", "a")], returns, check, ..⟩
 
 said(returns: Option Type, want: Type, got: Type) → String ← match expect(scope(returns), noState, here, want, got)
   Ok(_) → "fits"
@@ -204,18 +202,18 @@ test said
   "each is a Result": None, array(i64), array(result(i64, string)) ⇒
     "expected Array I64, got Array (Result I64 String); tryMap in place of map gives one Result for all of them"
   "no ? here": Some(i64), i64, option(i64) ⇒ "expected I64, got Option I64; take the value out with getOr(…, other) or match"
-  "a ? for one of several kinds": Some(result(i64, both)), i64, result(i64, Con("Problem", [])) ⇒
+  "a ? for one of several kinds": Some(result(i64, both)), i64, result(i64, Type.Con("Problem", [])) ⇒
     "expected I64, got Result I64 Problem; take the value out with getOr(…, other) or match, or write ? behind it to return the error"
-  "two files": None, Con("a/Row", []), Con("b/Row", []) ⇒ "expected a.Row, got b.Row; types of two files, with the same name"
+  "two files": None, Type.Con("a/Row", []), Type.Con("b/Row", []) ⇒ "expected a.Row, got b.Row; types of two files, with the same name"
 
 test "an error becomes one of several kinds"
-  value: Expr ← ⟨shape: typed.Local("x"), ty: Con("Problem", []), at: here⟩
+  value: Expr ← ⟨shape: typed.ExprShape.Local("x"), ty: Type.Con("Problem", []), at: here⟩
   (found, _) ← must(intoKinds(scope(None), noState, here, both, value))
-  assert found.shape = typed.Case(1, [value])
+  assert found.shape = typed.ExprShape.Case(1, [value])
   assert intoKinds(scope(None), noState, here, both, ⟨..value, ty: i64⟩) is Err(_)
 
 test "the error of a Result, with names that no other one has"
-  value: Expr ← ⟨shape: typed.Local("x"), ty: result(i64, Con("Problem", [])), at: here⟩
+  value: Expr ← ⟨shape: typed.ExprShape.Local("x"), ty: result(i64, Type.Con("Problem", [])), at: here⟩
   ((_, changed), after) ← must(resultIntoKinds(scope(None), noState, here, i64, both, value, false))
   assert changed ∧ after.names = 2
 
@@ -225,6 +223,6 @@ test "demands"
     Ok(_) → "good"
     Err(why) → why.message
   assert message(of("Ord", i64)) = "good"
-  assert message(of("Ord", Var("a"))) = "sort needs 'where Ord a' in the signature"
-  assert message(of("Ord", Tuple([i64, Con("Problem", [])]))) =
+  assert message(of("Ord", Type.Var("a"))) = "sort needs 'where Ord a' in the signature"
+  assert message(of("Ord", Type.Tuple([i64, Type.Con("Problem", [])]))) =
     "sort does not work for (I64, Problem); for an order, write < in place of | between the cases of Problem, the smallest first"

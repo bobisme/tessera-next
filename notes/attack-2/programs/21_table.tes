@@ -17,7 +17,7 @@ cellsOf(rows: Array (Array String), j: I64) → Array String ←
 
 column(cells: Array String) → Column ←
   body ← slice(cells, 1, length(cells))
-  align ← if any(body, c ↦ ¬isNumber(c)) then Left else Right
+  align ← if any(body, c ↦ ¬isNumber(c)) then Align.Left else Align.Right
   ⟨width: fold(cells, 0, (w, c) ↦ if length(c) > w then length(c) else w), align⟩
 
 format(cell: String, c: Column) → String ← match c.align

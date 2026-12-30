@@ -59,7 +59,7 @@ let rec expr env want (e : expr) : T.expr =
   else if kinds_in env want <> [] then
     let value = plain_expr env (fresh ()) e in
     into_kinds env e.pos want value
-  else if is_result && not (is_outcome env e) then (
+  else if is_result && not (is_outcome e) then (
     match look want with
     | Con (_, [ good; bad ]) ->
         let value = plain_expr env (result good (fresh ())) e in
@@ -415,7 +415,7 @@ and given_back env returns (e : expr) =
   let skips = env.rounds && match e.e with Unit -> fails returns | Name "continue" -> fails (fresh ()) | _ -> false in
   if skips then error e.pos "a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()";
   match look returns with
-  | Con ("Result", [ _; bad ]) when not (is_outcome env e) -> (
+  | Con ("Result", [ _; bad ]) when not (is_outcome e) -> (
       match attempt env (fun () -> expr env returns e) with
       | Ok value -> value
       | Error (pos, message) -> (

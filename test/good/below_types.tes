@@ -4,24 +4,24 @@ type Money ← Cents(I64)
   toJson(Cents(n): Money) → String ← toJson((n, "ct"))
   fromJson(text: String) → Result Money String ←
     (n, unit) ← okOr(((I64, String)).fromJson(text), "expected an amount and its unit")?
-    if unit = "ct" then Ok(Cents(n)) else Err(f"{unit} is no unit")
+    if unit = "ct" then Ok(Money.Cents(n)) else Err(f"{unit} is no unit")
 
   # Between functions there can be comments and empty lines.
   cents(Cents(n): Money) → I64 ← n
-  ofCents(n: I64) → Money ← Cents(n)
+  ofCents(n: I64) → Money ← Money.Cents(n)
   zero() → Money ← ofEuros(0)
-  parse(text: String) → Result Money NumberError ← Ok(Cents(I64.parse(text)?))
+  parse(text: String) → Result Money NumberError ← Ok(Money.Cents(I64.parse(text)?))
   add(a: Money, b: Money) → Money ← Money.ofCents(cents(a) + cents(b))
   size(m: Money) → I64 ← cents(m)
-  countdown(m: Money) → I64 ← if cents(m) ≤ 0 then 0 else countdown(Cents(cents(m) - 1)) + 1
+  countdown(m: Money) → I64 ← if cents(m) ≤ 0 then 0 else countdown(Money.Cents(cents(m) - 1)) + 1
   length(m: Money) → I64 ← 77
   half(m: Money) → Money
     requires cents(m) ≥ 0
-    ← Cents(cents(m) // 2)
+    ← Money.Cents(cents(m) // 2)
   shown(m: Money) → String ← "not the look in a text"
-  random(n: I64) → Money ← Cents(n)
+  random(n: I64) → Money ← Money.Cents(n)
 
-ofEuros(n: I64) → Money ← Cents(n × 100)
+ofEuros(n: I64) → Money ← Money.Cents(n × 100)
 
 # A second type with its own JSON in the same file.
 type Mark ← ⟨name: String, stars: I64 ← 3⟩
@@ -44,8 +44,8 @@ type Side ←
   | Left
   | Right
   other(s: Side) → Side ← match s
-    Left → Right
-    Right → Left
+    Left → Side.Right
+    Right → Side.Left
 
 # Names that the library and the compiler have too.
 type Json ← Json(I64)
@@ -59,12 +59,12 @@ type Option2 ← None2 | Some2(I64)
 # A function of the file comes first, if it takes such a value.
 size(n: I64) → I64 ← n + 1000
 
-price: Money ← Cents(250)
+price: Money ← Money.Cents(250)
 
 test "both names"
   assert cents(price) = 250 ∧ Money.cents(price) = 250 ∧ (price → cents) = 250 ∧ (price → Money.cents) = 250
-  assert Money.ofCents(3) = Cents(3) ∧ cents(Money.zero()) = 0 ∧ countdown(Cents(3)) = 3
-  assert map([price, Cents(1)], cents) = [250, 1] ∧ map([1, 2], Money.ofCents) = [Cents(1), Cents(2)]
+  assert Money.ofCents(3) = Money.Cents(3) ∧ cents(Money.zero()) = 0 ∧ countdown(Money.Cents(3)) = 3
+  assert map([price, Money.Cents(1)], cents) = [250, 1] ∧ map([1, 2], Money.ofCents) = [Money.Cents(1), Money.Cents(2)]
   assert sum(map([price, price], m ↦ cents(m))) = 500 ∧ cents(half(price)) = 125
 
 test "two types, and a function of the file"
@@ -76,7 +76,7 @@ five: Mark ← ⟨name: "5", ..⟩
 test "JSON of both"
   mark: Mark ← ⟨name: "a", ..⟩
   assert toJson((price, mark)) = "[[250,\"ct\"],\"a\"]" ∧ toJson(price) = "[250,\"ct\"]" ∧ Money.toJson(price) = "[250,\"ct\"]"
-  assert ((Money, Mark)).fromJson("[[7, \"ct\"], 5]") = Ok((Cents(7), five))
+  assert ((Money, Mark)).fromJson("[[7, \"ct\"], 5]") = Ok((Money.Cents(7), five))
   assert f"{(Array Money).fromJson("[[7, \"kg\"]]")}" = "Err([0]: kg is no unit)"
   assert toJson([Pair.of(price)]) = "[[\"[250,\\\"ct\\\"]\",\"[250,\\\"ct\\\"]\"]]"
 
@@ -85,15 +85,15 @@ test "names that mean something else too"
   assert stars(mark) = "***" ∧ mark.stars = 3 ∧ f"{price}" = "Cents(250)"
   pair: Pair I64 I64 ← ⟨left: 1, ..⟩
   assert right(pair) = None ∧ swap(Pair.of(2)) = Pair.of(2) ∧ swap(pair).right = Some(1)
-  assert write(Json.read("abc")) = "own" ∧ toJson(Json(4)) = "4" ∧ getOr(Some2(1), 2) + getOr(None2, 2) + getOr(Some(3), 0) = 6
-  assert other(Left) = Right
+  assert write(Json.read("abc")) = "own" ∧ toJson(Json(4)) = "4" ∧ getOr(Option2.Some2(1), 2) + getOr(Option2.None2, 2) + getOr(Some(3), 0) = 6
+  assert other(Side.Left) = Side.Right
 
 test Money.cents
-  "a row": Cents(4) ⇒ 4
+  "a row": Money.Cents(4) ⇒ 4
 test Money.parse
-  "a number": "12" ⇒ Ok(Cents(12))
+  "a number": "12" ⇒ Ok(Money.Cents(12))
 test add
-  "by the type": Cents(4), Cents(5) ⇒ Cents(9)
+  "by the type": Money.Cents(4), Money.Cents(5) ⇒ Money.Cents(9)
 
 property "random values are made as before"
   for m: Money

@@ -1,28 +1,26 @@
-== a module that nobody uses
-type Mine ← ⟨a: Result I64 IOError⟩
+== errors of the library need no use, and have no module in front
 a: IOError ← fs.NotFound
--- 2:14: write 'use std.fs' at the top to use fs.NotFound
+b: IOError ← NotFound
+c(e: IOError) → I64 ← match e
+  io.Closed → 1
+  _ → 2
+d: IOError ← IOError.Lost
+-- 1:14: write IOError.NotFound: a case is made with its type in front
+-- 2:14: write IOError.NotFound: a case is made with its type in front
+-- 4:3: write Closed: the type of this value is known here
+-- 6:14: IOError has no case Lost; its cases are NotFound, Denied, DiskFull, LimitExceeded, InvalidText, Closed and Failed
 
 == also in types, patterns and calls
 f(e: IOError) → I64 ← match e
-  io.Closed → 1
+  Closed → 1
   _ → 2
 g(e: cli.Exit) → I64 ← 1
 h(n: I64) → String ← f"{cli.exit(1, "x")}"
 -- 4:6: write 'use std.cli' at the top to use cli.Exit
 
-== also in patterns
-f(e: IOError) → I64 ← match e
-  io.Closed → 1
-  _ → 2
+== also in calls
 h(n: I64) → String ← f"{cli.exit(1, "x")}"
--- 2:3: write 'use std.io' at the top to use io.Closed
--- 4:25: write 'use std.cli' at the top to use cli.exit
-
-== a case without its module
-use std.fs
-a: IOError ← NotFound
--- 2:14: there is no case NotFound; write fs.NotFound
+-- 1:25: write 'use std.cli' at the top to use cli.exit
 
 == what a module does not have
 use std.fs
@@ -40,7 +38,7 @@ b: IOError ← fs.Lost
 c ← web.NotFound
 -- 3:5: there is no fs.readFile, or it is not built yet
 -- 4:14: there is no case fs.Lost
--- 5:5: there is no module web; if it is a file of your own, write 'use self.web' at the top
+-- 5:5: write IOError.NotFound: a case is made with its type in front
 
 == modules that are not there
 use std.regex
@@ -52,7 +50,7 @@ use std
 
 == a case is no single name
 use std.fs (NotFound)
--- 1:13: NotFound is a case; write 'use std.fs' and then fs.NotFound
+-- 1:13: NotFound is a case; write IOError.NotFound, which needs no use
 
 == a module without use, behind an arrow
 a ← "x" → fs.readText

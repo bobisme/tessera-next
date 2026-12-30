@@ -23,8 +23,8 @@ pub defaultValue(scope: Scope, state: State, typeName: String, field: String) �
 defaultOf(scope: Scope, state: State, at: Place, typeName: String, parts: Array Type, field: String, ty: Type) → Checked ←
   (value, state) ← defaultValue(scope, state, typeName, field)?
   name ← defaultName(typeName, field)
-  if isEmpty(variables(value.ty)) then Ok((⟨shape: typed.Constant(name), ty, at⟩, state))
-  else Ok((⟨shape: typed.Call(⟨shape: typed.Global(name, parts), ty: Fun([], ty), at⟩, []), ty, at⟩, state))
+  if isEmpty(variables(value.ty)) then Ok((⟨shape: typed.ExprShape.Constant(name), ty, at⟩, state))
+  else Ok((⟨shape: typed.ExprShape.Call(⟨shape: typed.ExprShape.Global(name, parts), ty: Type.Fun([], ty), at⟩, []), ty, at⟩, state))
 
 ## The types that a record with just these fields and without a hint can have: those that this file can name. They can be thousands, so the fields come first.
 seenTypes(world: World, fields: Array String) → Array String ←
@@ -47,7 +47,7 @@ guessed(scope: Scope, state: State, at: Place, fields: Array String) → Result 
   match filter(seen, key ↦ ¬isForeign(world, key))
     [key] →
       (types, state) ← unknowns(state, length(must(entry(world.table, key)).params))
-      Ok((Con(key, types), state))
+      Ok((Type.Con(key, types), state))
     [] →
       # Most likely the type stands in another file, and only its name is missing here: one of those that this file uses, also through others.
       fitting ← filter(entries(world.table.known), ((_, one)) ↦ hasFields(one, fields))
@@ -66,14 +66,14 @@ pub record(scope: Scope, state: State, at: Place, want: Type, base: syntax.Base,
     Some((_, name)) → Err(⟨at, message: f"the field {name} stands twice"⟩)?
     None → ()
   (old, state) ← match base
-    syntax.Old(e) →
+    Old(e) →
       (value, state) ← expr(scope, state, want, e)?
       (Some((e.at, value)), state)
-    syntax.New | syntax.Defaults → (None, state)
+    New | Defaults → (None, state)
   (ty, state) ← match (old, look(state.store, want))
     (Some((_, value)), _) → (value.ty, state)
     (None, Con(_, _)) → (want, state)
-    (None, _) if base is syntax.Defaults →
+    (None, _) if base is Defaults →
       Err(⟨at, message: "the type of this record is not known here; give it one, as in settings: Settings ← ⟨..⟩"⟩)?
     (None, _) → guessed(scope, state, at, names)?
   state ← expect(scope, state, at, want, ty)?
@@ -106,17 +106,17 @@ filled(
   defaults ← defaultsOf(scope.world.table, wanted.name)
   (parts, state) ← inTurn(enumerate(wanted.fields), state, (before, (i, (field, ty))) ↦
     match (find(values, ((name, _, _)) ↦ name = field), old)
-      (Some((_, local, value)), _) → Ok((⟨..value, shape: typed.Local(local)⟩, before))
-      (None, Some((place, value))) → Ok((⟨shape: typed.Part(⟨..value, shape: typed.Local(copied)⟩, i), ty, at: place⟩, before))
-      (None, None) if base is syntax.Defaults ∧ field ∈ defaults → defaultOf(scope, before, at, wanted.name, wanted.parts, field, ty)
+      (Some((_, local, value)), _) → Ok((⟨..value, shape: typed.ExprShape.Local(local)⟩, before))
+      (None, Some((place, value))) → Ok((⟨shape: typed.ExprShape.Part(⟨..value, shape: typed.ExprShape.Local(copied)⟩, i), ty, at: place⟩, before))
+      (None, None) if base is Defaults ∧ field ∈ defaults → defaultOf(scope, before, at, wanted.name, wanted.parts, field, ty)
       (None, None) →
-        hint ← if base is syntax.Defaults then "; it has no default" else if field ∈ defaults then "; to take its default, write .. at the end" else ""
+        hint ← if base is Defaults then "; it has no default" else if field ∈ defaults then "; to take its default, write .. at the end" else ""
         Err(⟨at, message: f"the field {field} of {own} is missing{hint}"⟩))?
-  guard base is not syntax.Defaults ∨ ¬isEmpty(defaults) else
+  guard base is not Defaults ∨ ¬isEmpty(defaults) else
     Err(⟨at, message: f"no field of {own} has a default; leave out the two dots at the end"⟩)
   named(name: String, value: typed.Expr, body: typed.Expr) → typed.Expr ←
-    ⟨shape: typed.Let(⟨shape: typed.Named(name), ty: value.ty⟩, value, body), ty: body.ty, at: body.at⟩
-  product: typed.Expr ← ⟨shape: typed.Product(parts), ty: wanted.ty, at⟩
+    ⟨shape: typed.ExprShape.Let(⟨shape: typed.PatternShape.Named(name), ty: value.ty⟩, value, body), ty: body.ty, at: body.at⟩
+  product: typed.Expr ← ⟨shape: typed.ExprShape.Product(parts), ty: wanted.ty, at⟩
   inner ← fold(reverse(values), product, (body, (_, name, value)) ↦ named(name, value, body))
   Ok((match old
     Some((_, value)) → named(copied, value, inner)
@@ -129,7 +129,7 @@ isReadable(name: String) → Bool ← name = "date.Date"
 pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, name: String) → Checked ←
   world ← scope.world
   hides ← match e.shape
-    syntax.Value(m) if m ∈ world.file.modules ∨ m ∈ world.file.uses → f". The value {m} hides the module {m} here; give it another name"
+    Value(m) if m ∈ world.file.modules ∨ m ∈ world.file.uses → f". The value {m} hides the module {m} here; give it another name"
     _ → ""
   (open, state) ← unknown(state)
   (value, state) ← expr(scope, state, open, e)?
@@ -139,7 +139,7 @@ pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, nam
       shape ← if isReadable(typeName) then shapeOf(world.table, state.store, typeName, parts) else seenShape(world, state.store, typeName, parts)
       match shape
         Record(fields) → match findIndex(fields, ((own, _)) ↦ own = name)
-          Some(i) → fits(scope, state, at, want, ⟨shape: typed.Part(value, i), ty: fields[i].1, at⟩)
+          Some(i) → fits(scope, state, at, want, ⟨shape: typed.ExprShape.Part(value, i), ty: fields[i].1, at⟩)
           None →
             noField(scope, state, at, e, value.ty, name)?
             wrong(f"{plain(typeName)} has no field {name}, only {join(map(fields, ((own, _)) ↦ own), ", ")}")
@@ -170,19 +170,19 @@ noField(scope: Scope, state: State, at: Place, e: syntax.Expr, ty: Type, name: S
   # For any other value the usual message names the call.
   isFunction ← isSome(ofLibrary(scope.world, state.store, name, ty)) ∨ isSome(ownFunction(scope.world, name))
   guard ¬(ofItem(e) ∧ isFunction) else
-    call ← if e.shape is syntax.It then name else f"x ↦ {name}(x{inWords(e)})"
+    call ← if e.shape is It then name else f"x ↦ {name}(x{inWords(e)})"
     Err(⟨at, message: f"{name} is a function and no field; for each item write map(…, {call})"⟩)
   Ok(())
 
 bracketsIn(e: syntax.Expr) → I64 ← match e.shape
-  syntax.Each(_, read) → 1 + bracketsIn(read)
-  syntax.Field(one, _) | syntax.Part(one, _) | syntax.Index(one, _) → bracketsIn(one)
+  Each(_, read) → 1 + bracketsIn(read)
+  Field(one, _) | Part(one, _) | Index(one, _) → bracketsIn(one)
   _ → 0
 
 ## Is this read from the item behind []?
 pub ofItem(e: syntax.Expr) → Bool ← match e.shape
-  syntax.It → true
-  syntax.Field(one, _) | syntax.Part(one, _) | syntax.Index(one, _) → ofItem(one)
+  It → true
+  Field(one, _) | Part(one, _) | Index(one, _) → ofItem(one)
   _ → false
 
 hasField(scope: Scope, state: State, ty: Type, name: String) → Bool ← match look(state.store, ty)

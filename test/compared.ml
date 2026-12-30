@@ -59,7 +59,7 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   compare ~since:[ "HEAD~1" ] differs;
   (* An opaque type shows no more in the file of a function than an f-string there would. *)
   let about n = write "main.tes" (Printf.sprintf "use self.prices\nmain(n: I64) → String ← f\"{about(prices.of(n))}\"\nabout(m: prices.Money) → Bool ← m = prices.of(%d)\n" n) in
-  write "prices.tes" "pub opaque type Money ← Cents(I64)\npub of(n: I64) → Money ← Cents(n)\n";
+  write "prices.tes" "pub opaque type Money ← Cents(I64)\npub of(n: I64) → Money ← Money.Cents(n)\n";
   about 5;
   git [ "add"; "." ];
   git [ "commit"; "-qm"; "opaque" ];

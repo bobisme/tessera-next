@@ -50,14 +50,14 @@ let changes ?(list = list ?passed:None) check text =
   List.iter entry (Str.split (Str.regexp "^== ") text)
 
 let others check =
-  let old = "type A ← B | C\nf(a: A) → Bool ← a = B\ntest f\n  \"a\": B ⇒ true\n" in
-  let now = "type A ← B | C | D\nf(a: A) → Bool ← a = B\ntest f\n  \"a\": D ⇒ false\n" in
+  let old = "type A ← B | C\nf(a: A) → Bool ← a = A.B\ntest f\n  \"a\": A.B ⇒ true\n" in
+  let now = "type A ← B | C | D\nf(a: A) → Bool ← a = A.B\ntest f\n  \"a\": A.D ⇒ false\n" in
   check "a test that passed" ~got:(list ~old now) ~wanted:"";
-  check "a test that failed says nothing" ~got:(list ~passed:false ~old now) ~wanted:"D is new in A. These places compile, but do not name it:\n  `= B` is false for it: 2 f\n";
+  check "a test that failed says nothing" ~got:(list ~passed:false ~old now) ~wanted:"D is new in A. These places compile, but do not name it:\n  `= A.B` is false for it: 2 f\n";
   check "old text that is no program" ~got:(list ~old:("type A ← B | \n" ^ now) now) ~wanted:"";
   check "old text that does not compile" ~got:(list ~old:(old ^ "g(n: I64) → String ← nothing(n)\n") now) ~wanted:"";
   (* Limits. *)
-  let many = "type A ← B | C\n" ^ String.concat "" (List.init 9 (fun i -> Printf.sprintf "f%d(a: A) → Bool ← a = B\n" i)) ^ "g(a: A) → Bool ← a ≠ B\nh(a: A) → Bool ← a ≠ C\n" in
+  let many = "type A ← B | C\n" ^ String.concat "" (List.init 9 (fun i -> Printf.sprintf "f%d(a: A) → Bool ← a = A.B\n" i)) ^ "g(a: A) → Bool ← a ≠ A.B\nh(a: A) → Bool ← a ≠ A.C\n" in
   let now = changed many "B | C >> B | C | D" in
   let program = Keys.program now in
   let found = Places.find program ~passed:[] ~old:[ ("", many) ] ~now:[ ("", now) ] in
@@ -73,13 +73,13 @@ let others check =
   check "who uses an operator" ~got:(Places.show users) ~wanted:"M.< has other code. These use it:\n  p.tes:3 top, p.tes:7 m, p.tes:9 level\n";
   check "a short list" ~got:(Places.show ~most:1 found)
     ~wanted:
-      "D is new in A. These places compile, but do not name it:\n  `= B` is false for it: p.tes:2 f0, p.tes:3 f1, p.tes:4 f2, p.tes:5 f3, p.tes:6 f4, p.tes:7 f5 and 3 more\n\
+      "D is new in A. These places compile, but do not name it:\n  `= A.B` is false for it: p.tes:2 f0, p.tes:3 f1, p.tes:4 f2, p.tes:5 f3, p.tes:6 f4, p.tes:7 f5 and 3 more\n\
       \  2 more places of other kinds; tessera places FILE shows all\n"
 
 (* ---- with git, in several files: two stories, which run at the same time ---- *)
 
-let main_text = "use self.kinds (Kind)\nisIn(k: Kind) → Bool ← k = In\n\ntest isIn\n  \"in\": In ⇒ true\n"
-let list of_file = Printf.sprintf "Lost is new in Kind. These places compile, but do not name it:\n  `= In` is false for it: %s isIn\n(code 0)" of_file
+let main_text = "use self.kinds (Kind)\nisIn(k: Kind) → Bool ← k = Kind.In\n\ntest isIn\n  \"in\": Kind.In ⇒ true\n"
+let list of_file = Printf.sprintf "Lost is new in Kind. These places compile, but do not name it:\n  `= Kind.In` is false for it: %s isIn\n(code 0)" of_file
 
 (* A folder with these two files. *)
 let start cache =
@@ -136,6 +136,6 @@ let command_places (tessera : tessera) _ cache =
   tessera [ "places"; main; "HEAD~1" ] ~wanted:(list "main.tes:2");
   tessera [ "places"; main; "nowhere" ] ~wanted:"git cannot compare with nowhere: fatal: bad revision 'nowhere'\n(code 1)";
   (* Another program in this folder has a type with the same name. *)
-  write "alone.tes" "type Kind ← In | Out | Lost | Found\nisIn(k: Kind) → Bool ← k = In\n";
+  write "alone.tes" "type Kind ← In | Out | Lost | Found\nisIn(k: Kind) → Bool ← k = Kind.In\n";
   write "parts.tes" "pub type Kind ← In | Out | Lost | Gone\n";
   tessera [ "places"; file "alone.tes" ] ~wanted:"(code 0)"

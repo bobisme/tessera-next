@@ -1,7 +1,7 @@
 # Defaults of fields: ⟨..⟩ takes all of them, ⟨top: 2, ..⟩ the others.
 
 type Level ← Low < High
-type Settings ← ⟨top: I64 ← 10, above: F64 ← 0, name: String, tags: Array String ← [], level: Level ← High⟩
+type Settings ← ⟨top: I64 ← 10, above: F64 ← 0, name: String, tags: Array String ← [], level: Level ← Level.High⟩
 type Flags ← ⟨path: Option String ← None, json: Bool ← false, count: I64 ← -1⟩
 type Limits ← ⟨most: I64 ← limit + 1, table: Array I64 ← doubled([1, limit]), inner: Flags ← ⟨json: true, ..⟩, step: I64 → I64 ← n ↦ n + limit⟩
 type Page a ← ⟨items: Array a ← [], next: Option a ← None, number: I64 ← 1, more: Array (Array a) ← [[], []]⟩
@@ -17,10 +17,10 @@ test "all defaults, and some"
   some: Flags ← ⟨json: true, ..⟩
   assert some = ⟨path: None, json: true, count: -1⟩
   settings: Settings ← ⟨name: "a", ..⟩
-  assert settings = ⟨top: 10, above: 0.0, name: "a", tags: [], level: High⟩
+  assert settings = ⟨top: 10, above: 0.0, name: "a", tags: [], level: Level.High⟩
   assert f"{settings}" = "⟨top: 10, above: 0.0, name: \"a\", tags: [], level: High⟩"
-  other: Settings ← ⟨level: Low, name: "b", top: 2, tags: ["x"], ..,⟩
-  assert other = ⟨top: 2, above: 0.0, name: "b", tags: ["x"], level: Low⟩
+  other: Settings ← ⟨level: Level.Low, name: "b", top: 2, tags: ["x"], ..,⟩
+  assert other = ⟨top: 2, above: 0.0, name: "b", tags: ["x"], level: Level.Low⟩
 
 test "each field takes its own default"
   three: Three ← ⟨..⟩

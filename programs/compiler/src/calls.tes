@@ -1,6 +1,7 @@
 # Names of values, and calls: which function is meant, its arguments, constants. What a name says without any types stands in scope.tes.
 
 use self.arguments (Argument, apply, asValue, construct, fill, fits)
+use self.cases (findCase)
 use self.cover (checkCover)
 use self.fit (inside, isMet, needInside)
 use self.functions (choose, member, moduleFunction, noReturn, noSuchFunction)
@@ -9,7 +10,7 @@ use self.lexer (Mistake, Place)
 use self.names (resolve, resolveIn, variables)
 use self.own_first (ownOrLibrary)
 use self.scope (
-  Checked, Later, Local, Locals, Scope, Source, State, bound, elsewhere, findCase, hasOwner, imported, inFile, inLibraryToo, isFunctionLocal,
+  Checked, Later, Local, Locals, Scope, Source, State, bound, elsewhere, hasOwner, imported, inFile, inLibraryToo, isFunctionLocal,
   isJson, isModule, isUpperName, libraryFunction, needPub, noState, notBuilt, ofLibrary, ownFunction, typesWith, usedFile)
 use self.syntax
 use self.typed
@@ -18,7 +19,7 @@ use self.types (Type, isDefault, plain, splitFile)
 # ---------------------------------------------------------------- constants
 
 ## Is something of this type not known yet?
-isOpen(ty: Type) → Bool ← ty = Var("_") ∨ match ty
+isOpen(ty: Type) → Bool ← ty = Type.Var("_") ∨ match ty
   Con(_, parts) | Tuple(parts) → any(parts, isOpen)
   Fun(params, result) → isOpen(result) ∨ any(params, isOpen)
   Var(_) | Unknown(_) → false
@@ -43,7 +44,7 @@ workedOut(scope: Scope, state: State, key: String, source: Source, locals: Array
     _ → None
   # A default can have the type parameters of its field, which were looked at with the type.
   vars ← getOr(map(written, variables), [])
-  inner ← bound(⟨..scope, world, locals: NoLocals, vars, given: [], returns: None, ends: None, rounds: false, outside: NoLocals, untyped: []⟩, locals)
+  inner ← bound(⟨..scope, world, locals: Locals.NoLocals, vars, given: [], returns: None, ends: None, rounds: false, outside: Locals.NoLocals, untyped: []⟩, locals)
   start: State ← ⟨..noState, names: state.names, constants: state.constants, open: [..state.open, key]⟩
   (want, start) ← match source.annotation
     Some(ty) → (resolveIn(inner, ty)?, start)
@@ -58,10 +59,10 @@ workedOut(scope: Scope, state: State, key: String, source: Source, locals: Array
   Ok((value, ⟨..state, names: done.names, constants: insert(done.constants, key, value)⟩))
 
 example(ty: Type) → Type ← match ty
-  Var("_") → Con("I64", [])
-  Con(name, parts) → Con(name, map(parts, example))
-  Tuple(parts) → Tuple(map(parts, example))
-  Fun(params, result) → Fun(map(params, example), example(result))
+  Var("_") → Type.Con("I64", [])
+  Con(name, parts) → Type.Con(name, map(parts, example))
+  Tuple(parts) → Type.Tuple(map(parts, example))
+  Fun(params, result) → Type.Fun(map(params, example), example(result))
   Var(_) | Unknown(_) → ty
 
 ## What could only be checked behind the definition.
@@ -80,7 +81,7 @@ pub constant(scope: Scope, state: State, name: String) → Result (Option typed.
     None → Ok((None, state))
     Some(key) →
       (value, state) ← constantValue(scope, state, key, [])?
-      Ok((Some(⟨..value, shape: typed.Constant(key)⟩), state))
+      Ok((Some(⟨..value, shape: typed.ExprShape.Constant(key)⟩), state))
 
 ## A constant that holds a function is called by its name.
 isFunctionConstant(scope: Scope, state: State, name: String) → Result (Bool, State) Mistake ←
@@ -92,7 +93,7 @@ isFunctionConstant(scope: Scope, state: State, name: String) → Result (Bool, S
       source ← must(scope.world.sources[key])
       holds ← match source.annotation
         Some(ty) → resolve(inFile(scope.world, source.file), ty)? is Fun(_, _)
-        None → source.value.shape is (syntax.Lambda(_, _) | syntax.Reads(_)) ∨ syntax.hasGap(source.value) ∨ last(state.open) ≠ Some(key)
+        None → source.value.shape is (Lambda(_, _) | Reads(_)) ∨ syntax.hasGap(source.value) ∨ last(state.open) ≠ Some(key)
       Ok((holds, state))
     Some(_) →
       (value, state) ← constant(scope, state, name)?
@@ -108,13 +109,15 @@ needsTypes(at: Place, name: String) → Mistake ←
 pub value(scope: Scope, state: State, at: Place, want: Type, name: String) → Checked ← match find(scope.locals, name)
   Some(⟨own: "", name: _, ty: _⟩) →
     Err(⟨at, message: f"{name} is a field of this type; a default is a fixed value and cannot use the other fields"⟩)
-  Some(local) → fits(scope, state, at, want, ⟨shape: typed.Local(local.own), ty: local.ty, at⟩)
+  Some(local) → fits(scope, state, at, want, ⟨shape: typed.ExprShape.Local(local.own), ty: local.ty, at⟩)
   None if name = "_" →
     Err(⟨at, message: "_ leaves a gap only if it is a whole argument of a call, as in join(_, \", \"); here write a function, as in x ↦ x × 2"⟩)
   None if imported(scope.world, "function", name) is Some(full) → asValue(scope, state, at, want, must(libraryFunction(scope.world, full)))
   None if isUpperName(name) →
-    case ← findCase(scope.world, at, name)?
+    case ← findCase(scope.world, state.store, at, want, name)?
     if isEmpty(case.parts) then construct(scope, state, at, want, case, [])
+    else if look(state.store, want) is Con(key, _) ∧ key = case.owner then
+      Err(⟨at, message: f"{name} holds something; write it behind that in brackets: {name}(…)"⟩)
     else expr(scope, state, want, caseFunction(at, name, length(case.parts)))
   None →
     (found, state) ← constant(scope, state, name)?
@@ -134,17 +137,17 @@ pub value(scope: Scope, state: State, at: Place, want: Type, name: String) → C
 ## Some in map(found, Some), as the function that it stands for. No name of a program has a space.
 caseFunction(at: Place, name: String, count: I64) → syntax.Expr ←
   names ← map(0..<count, i ↦ f"part {i}")
-  params: Array syntax.Param ← map(names, one ↦ ⟨name: ⟨shape: syntax.Named(one), at⟩, kind: None⟩)
-  value(one: String) → syntax.Expr ← ⟨shape: syntax.Value(one), at⟩
-  ⟨shape: syntax.Lambda(params, ⟨shape: syntax.Call(value(name), map(names, value)), at⟩), at⟩
+  params: Array syntax.Param ← map(names, one ↦ ⟨name: ⟨shape: syntax.PatternShape.Named(one), at⟩, kind: None⟩)
+  value(one: String) → syntax.Expr ← ⟨shape: syntax.ExprShape.Value(one), at⟩
+  ⟨shape: syntax.ExprShape.Lambda(params, ⟨shape: syntax.ExprShape.Call(value(name), map(names, value)), at⟩), at⟩
 
 ## Array.length in map(rows, Array.length).
 pub memberValue(scope: Scope, state: State, at: Place, want: Type, owner: syntax.Type, name: String) → Checked ←
   f ← member(scope, at, owner, name)?
   guard f.id = piId else asValue(scope, state, at, want, f)
   # A number that is worked out anew each time.
-  function: typed.Expr ← ⟨shape: typed.Global(f.id, []), ty: Fun([], f.result), at⟩
-  fits(scope, state, at, want, ⟨shape: typed.Call(function, []), ty: f.result, at⟩)
+  function: typed.Expr ← ⟨shape: typed.ExprShape.Global(f.id, []), ty: Type.Fun([], f.result), at⟩
+  fits(scope, state, at, want, ⟨shape: typed.ExprShape.Call(function, []), ty: f.result, at⟩)
 
 # ---------------------------------------------------------------- calls
 
@@ -154,27 +157,27 @@ pub moduleConstant(scope: Scope, state: State, at: Place, m: String, name: Strin
     Some((other, Some(key))) →
       needPub(scope.world, other, at, "value", name)?
       (value, state) ← constantValue(scope, state, key, [])?
-      Ok((Some(⟨..value, shape: typed.Constant(key), at⟩), state))
+      Ok((Some(⟨..value, shape: typed.ExprShape.Constant(key), at⟩), state))
     _ → Ok((None, state))
 
 pub call(scope: Scope, state: State, at: Place, want: Type, f: syntax.Expr, arguments: Array syntax.Expr) → Checked ←
   world ← scope.world
-  given ← map(arguments, Given)
+  given ← map(arguments, Argument.Given)
   match f.shape
-    syntax.Value(name) if isUpperName(name) →
-      case ← findCase(world, f.at, name)?
+    Value(name) if isUpperName(name) →
+      case ← findCase(world, state.store, f.at, want, name)?
       guard length(case.parts) = length(arguments) else
         Err(⟨at, message: f"{name} holds {length(case.parts)} values, not {length(arguments)}"⟩)
       construct(scope, state, at, want, case, arguments)
-    syntax.Field(⟨shape: syntax.Value(m), at: _⟩, name) if isModule(scope, m) →
+    Field(⟨shape: Value(m), at: _⟩, name) if isModule(scope, m) →
       (constant, state) ← moduleConstant(scope, state, f.at, m, name)?
       if isSome(constant) then callValue(scope, state, at, want, f, given)
       else apply(scope, state, at, want, moduleFunction(scope, f.at, m, name)?, given)
-    syntax.Member(owner, own) →
+    Member(owner, own) →
       meant ← member(scope, at, owner, own)?
       guard meant.id ≠ piId else Err(⟨at, message: "F64.pi is a number, not a function; write it without ()"⟩)
       apply(scope, state, at, want, meant, given)
-    syntax.Value(name) if ¬isFunctionLocal(scope, state.store, name) → match imported(world, "function", name)
+    Value(name) if ¬isFunctionLocal(scope, state.store, name) → match imported(world, "function", name)
       Some(full) → apply(scope, state, at, want, must(libraryFunction(world, full)), given)
       None →
         (isValue, state) ← isFunctionConstant(scope, state, name)?
@@ -189,14 +192,14 @@ callValue(scope: Scope, state: State, at: Place, want: Type, f: syntax.Expr, arg
   match look(state.store, function.ty)
     Fun(params, result) →
       (arguments, state) ← fill(scope, state, at, "this function", params, arguments)?
-      fits(scope, state, at, want, ⟨shape: typed.Call(function, arguments), ty: result, at⟩)
+      fits(scope, state, at, want, ⟨shape: typed.ExprShape.Call(function, arguments), ty: result, at⟩)
     _ →
       needInside(scope, state.store, function)?
       Err(⟨at, message: f"{show(state.store, function.ty)} is no function"⟩)
 
 callName(scope: Scope, state: State, at: Place, want: Type, name: String, place: Place, arguments: Array syntax.Expr) → Checked ←
   world ← scope.world
-  given ← map(arguments, Given)
+  given ← map(arguments, Argument.Given)
   match (arguments, ownFunction(world, name))
     ([first, ..others], Some(f)) if inLibraryToo(world, name) → ownOrLibrary(scope, state, at, want, name, f, first, others)
     (_, Some(f)) → apply(scope, state, at, want, f, given)
@@ -209,7 +212,7 @@ callName(scope: Scope, state: State, at: Place, want: Type, name: String, place:
       (open, state) ← unknown(state)
       (first, state) ← expr(scope, state, open, first)?
       match ofLibrary(world, state.store, name, first.ty)
-        Some(f) → apply(scope, state, at, want, f, [Done(first), ..map(others, Given)])
+        Some(f) → apply(scope, state, at, want, f, [Argument.Done(first), ..map(others, Argument.Given)])
         None →
           match inside(state.store, first.ty)
             Some(good) if isSome(ofLibrary(world, state.store, name, good)) → needInside(scope, state.store, first)?

@@ -1,7 +1,7 @@
 == a type that contains itself first, and then what has no order
 type Other ← A | B
 type Tree a ← Leaf < Node(Tree a, a)
-start: Tree Other ← Leaf
+start: Tree Other ← Tree.Leaf
 main(input: String) → String ← f"{max(start, start)}"
 -- 4:35: max does not work for Tree Other; for an order, write < in place of | between the cases of Other, the smallest first
 
@@ -9,14 +9,14 @@ main(input: String) → String ← f"{max(start, start)}"
 type Own a ← Own(a)
   Own(a) < Own(b) where Ord a ← a < b
 type Grow a ← Leaf < Node(Own (Grow (a, a)))
-main(input: String) → String ← f"{length(sort([Leaf, input]))}"
+main(input: String) → String ← f"{length(sort([Grow.Leaf, input]))}"
 -- 3:22: Own (Grow (a, a)) has no order, so Node cannot hold it in a type with < between its cases
 
 == nor does it have an =
 type Own a ← Own(a)
   Own(a) < Own(b) where Ord a ← a < b
 type Grow a ← Leaf | Node(a, Own (Grow (Array a)))
-start: Grow I64 ← Leaf
+start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{start = start}"
 -- 5:41: = does not work for Grow I64
 
@@ -24,5 +24,5 @@ main(input: String) → String ← f"{start = start}"
 type Row a ← A(a) | B
   (x: Row a) < (y: Row a) where Ord a ← x is B
 type Other ← C | D
-main(input: String) → String ← f"{length(sort([A(C), B]))}"
+main(input: String) → String ← f"{length(sort([Row.A(Other.C), Row.B]))}"
 -- 4:42: sort does not work for Row Other; for an order, write < in place of | between the cases of Other, the smallest first

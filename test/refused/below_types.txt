@@ -50,8 +50,8 @@ type Money ← Cents(I64)
 
 == the full name is needed
 type Money ← Cents(I64)
-  ofCents(n: I64) → Money ← Cents(n)
-  zero() → Money ← Cents(0)
+  ofCents(n: I64) → Money ← Money.Cents(n)
+  zero() → Money ← Money.Cents(0)
 f(n: I64) → Money ← ofCents(n)
 g(n: I64) → Money ← zero()
 h(ns: Array I64) → Array Money ← map(ns, ofCents)
@@ -118,7 +118,7 @@ use self.money (Money, Token)
 f(m: Money) → I64 ← match m
   Cents(n) → n
 g(m: Money) → I64 ← match m
-  money.Cents(n) → n
+  Cents(n) → n
 h(t: Token) → I64 ← t.n
 i(n: I64) → Token ← ⟨n⟩
 j(⟨n⟩: Token) → I64 ← n
@@ -155,7 +155,7 @@ pub opaque type Token ← ⟨n: I64⟩
 == no function to test
 type Money ← Cents(I64)
 test Money.cents
-  "a": Cents(1) ⇒ 1
+  "a": Money.Cents(1) ⇒ 1
 -- 3:3: there is no Money.cents
 
 == an ensures that the wrong constant breaks
@@ -163,9 +163,9 @@ type Money ← Cents(I64)
   half(Cents(n): Money) → I64
     requires n > 0
     ← n // 2
-f(n: I64) → I64 ← half(Cents(0)) + Money.half(Cents(-1))
+f(n: I64) → I64 ← half(Money.Cents(0)) + Money.half(Money.Cents(-1))
 -- 5:19: half requires n > 0, but n = 0
--- 5:36: half requires n > 0, but n = -1
+-- 5:42: half requires n > 0, but n = -1
 
 == the fields of an opaque record are no advice
 use self.money (Token)
@@ -187,26 +187,26 @@ pub rows: Array Row ← [⟨price: money.Money.ofCents(2), count: 3⟩]
 === money.tes
 pub opaque type Money ← Cents(I64)
   pub cents(Cents(n): Money) → I64 ← n
-  pub ofCents(n: I64) → Money ← Cents(n)
+  pub ofCents(n: I64) → Money ← Money.Cents(n)
 -- good
 
 == a function that makes such a value, given one
 type Money ← Cents(I64)
-  ofCents(n: I64) → Money ← Cents(n)
+  ofCents(n: I64) → Money ← Money.Cents(n)
 f(m: Money) → Money ← ofCents(m)
 -- 3:23: ofCents does not take a value of its type first, so it needs its full name: Money.ofCents
 
 == a name of the library that takes every type
 type Size ← Small < Big
-  max(a: Size, b: Size) → Size ← if a = Small then a else b
-  min() → Size ← Small
+  max(a: Size, b: Size) → Size ← if a = Size.Small then a else b
+  min() → Size ← Size.Small
 -- 2:3: max of the library takes every type, so max(…) could mean either; take another name
 
 == in the first column, too
 type Money ← Cents(I64)
   size(Cents(n): Money) → I64 ← n
   cents(Cents(n): Money) → I64 ← n
-  ofCents(n: I64) → Money ← Cents(n)
+  ofCents(n: I64) → Money ← Money.Cents(n)
 size(m: Money) → I64 ← 1000 + cents(m)
 cents(n: I64) → I64 ← n
 ofCents(m: Money) → I64 ← cents(m)
@@ -305,7 +305,7 @@ pub type Money ← Cents(I64)
 
 == a function of the library with the name of an own type
 type Set ← S(I64)
-  one(n: I64) → Set ← S(n)
+  one(n: I64) → Set ← Set.S(n)
 f(n: I64) → Bool ← Set.from([n]) = Set.from([n])
 g(n: I64) → Set ← Set.two(n)
 -- 3:20: there is no Set.from; Set is a type of this program here, not that of the library. To use both, give it another name
@@ -333,13 +333,13 @@ pub type Door ← Open | Closed
 use self.money (Inside)
 === money.tes
 type Row ← Inside | Outside
--- 1:17: Inside has no pub in money.tes, so other files cannot use it
+-- 1:17: Row has no pub in money.tes, so other files cannot use it
 
 == a case behind use that has pub
 use self.money (Open)
 === money.tes
 pub type Door ← Open | Closed
--- 1:17: Open is a case, and comes along with its type: write 'use self.money (Door)'
+-- 1:17: Open is a case: write 'use self.money (Door)' and then Door.Open
 
 == a property draws opaque values of another file
 use self.money (Money, Token, Price, Row, State)
@@ -360,7 +360,7 @@ property "with words"
     assert s = s
 === money.tes
 pub opaque type Money ← Cents(I64)
-  pub ofCents(n: I64) → Money ← Cents(n)
+  pub ofCents(n: I64) → Money ← Money.Cents(n)
   pub twice(m: Money) → Money ← m
 pub opaque type Token ← ⟨n: I64⟩
 pub opaque type Price ← Price(I64)
@@ -380,7 +380,7 @@ property "made"
     assert Money.ofCents(n) = Money.ofCents(n)
 === money.tes
 pub opaque type Money ← Cents(I64)
-  pub ofCents(n: I64) → Money ← Cents(n)
+  pub ofCents(n: I64) → Money ← Money.Cents(n)
 type Row ← ⟨price: Money⟩
 property "all of them"
   for row: Row

@@ -128,21 +128,21 @@ inArms(kind: Option Kind, n: I64) → I64 ← match kind
 why(found: Result I64 (IOError | Problem)) → String ← match found
   Ok(n) → f"{n}"
   Err(Missing(name)) → name
-  Err(fs.NotFound) → "no file"
+  Err(NotFound) → "no file"
   Err(Broken) → "broken"
   Err(_) → "another one"
 
 changed(found: Result I64 Problem) → Result I64 (IOError | Problem) ← match found
-  Ok(0) → Err(Broken)
+  Ok(0) → Err(Problem.Broken)
   Ok(n) → Ok(n)
   Err(_) → found
 
 errors(bad: Problem) → Result I64 (IOError | Problem) ← match bad
-  Broken → Err(Broken)
+  Broken → Err(Problem.Broken)
   Missing(_) → Err(bad)
 
 ofLibrary(bad: IOError) → I64 ← match bad
-  fs.NotFound → 1
+  NotFound → 1
   _ → 2
 
 # ---------------------------------------------------------------- always, and never
@@ -163,7 +163,7 @@ cannotBeText(text: String) → I64 ← match text
   _ → impossible("the caller has asked for a")
 
 cannotBeLibrary(bad: IOError) → I64 ← match bad
-  fs.NotFound → 1
+  NotFound → 1
   _ → impossible("the file was read a moment ago")
 
 cannotBeTextOrFalse(text: String, yes: Bool) → I64 ← match (text, yes)
@@ -189,7 +189,7 @@ deep(n: I64, level: Level) → I64 ← match level
     m × 2
 
 test "in a test"
-  Single(level) ← Single(Low)
+  Single(level) ← Single(Level.Low)
   assert numbers(3) = "some" ∧ level is Low
   assert Some(3) is Some(3)
 

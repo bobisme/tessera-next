@@ -5,8 +5,8 @@ programs/compiler/src/calls.tes
 
 == the checker in Tessera orders values that only have an equality
 programs/compiler/src/operators.tes
---     syntax.Less → ("Ord", "<")
-++     syntax.Less → ("Eq", "<")
+--     Less → ("Ord", "<")
+++     Less → ("Eq", "<")
 
 == the checker in Tessera works out the fields of a record from right to left
 programs/compiler/src/records.tes
@@ -27,8 +27,8 @@ programs/compiler/src/expressions.tes
 
 == the checker in Tessera looks at a record without its type before the arguments that say it
 programs/compiler/src/arguments.tes
---   (syntax.Record(syntax.New | syntax.Defaults, _), _) → isUnknown(state.store, want)
-++   (syntax.Record(syntax.New | syntax.Defaults, _), _) → false
+--   (Record(New | Defaults, _), _) → isUnknown(state.store, want)
+++   (Record(New | Defaults, _), _) → false
 
 == the checker in Tessera takes the × of the right side, though it does not fit
 programs/compiler/src/operators.tes
@@ -47,8 +47,8 @@ programs/compiler/src/calls.tes
 
 == the checker in Tessera forgets what an alternative says about the type of a name
 programs/compiler/src/patterns.tes
---     Ok(store) → Ok(((⟨shape: typed.Named(first.own), ty⟩, [⟨..first, ty⟩]), ⟨..state, store⟩))
-++     Ok(_) → Ok(((⟨shape: typed.Named(first.own), ty⟩, [⟨..first, ty⟩]), state))
+--     Ok(store) → Ok(((⟨shape: typed.PatternShape.Named(first.own), ty⟩, [⟨..first, ty⟩]), ⟨..state, store⟩))
+++     Ok(_) → Ok(((⟨shape: typed.PatternShape.Named(first.own), ty⟩, [⟨..first, ty⟩]), state))
 
 == the checker in Tessera does not tell inner alternatives the names of the outer one
 programs/compiler/src/patterns.tes
@@ -57,8 +57,8 @@ programs/compiler/src/patterns.tes
 
 == the checker in Tessera asks impossible lines before missing cases
 programs/compiler/src/expressions.tes
---   state ← askLater(state, MayBeImpossible(value.ty, zip(arms[].pattern.at, found)))
-++   state ← ⟨..state, later: [MayBeImpossible(value.ty, zip(arms[].pattern.at, found)), ..state.later]⟩
+--   state ← askLater(state, Later.MayBeImpossible(value.ty, zip(arms[].pattern.at, found)))
+++   state ← ⟨..state, later: [Later.MayBeImpossible(value.ty, zip(arms[].pattern.at, found)), ..state.later]⟩
 
 == the checker in Tessera does not see an old value in the condition of a line
 programs/compiler/src/typed.tes
@@ -67,8 +67,8 @@ programs/compiler/src/typed.tes
 
 == the checker in Tessera keeps a name in the advice for a line that is not left
 programs/compiler/src/impossible.tes
---       typed.Named(own) if ¬isEmpty(more) → [..after.kept, own]
-++       typed.Named(own) → [..after.kept, own]
+--       Named(own) if ¬isEmpty(more) → [..after.kept, own]
+++       Named(own) → [..after.kept, own]
 
 == the checker in Tessera forgets that a for in a for has a ?
 programs/compiler/src/ways.tes
@@ -129,8 +129,8 @@ programs/compiler/src/ways.tes
 
 == the checker in Tessera takes else () in a for for a skipped round, though nobody knows what the lambda gives
 programs/compiler/src/ways.tes
---   syntax.Unit → look(state.store, returns) ≠ unit ∧ ¬isUnknown(state.store, returns)
-++   syntax.Unit → look(state.store, returns) ≠ unit
+--   Unit → look(state.store, returns) ≠ unit ∧ ¬isUnknown(state.store, returns)
+++   Unit → look(state.store, returns) ≠ unit
 
 == the checker in Tessera counts a ? in a lambda as one of the for around it
 programs/compiler/src/expressions.tes

@@ -2,7 +2,7 @@ use self.base (Pair, step)
 
 pub type Kind ← Small | Large(Pair I64)
 
-pub kind(n: I64) → Kind ← if n < step then Small else Large(⟨one: n, two: n + step⟩)
+pub kind(n: I64) → Kind ← if n < step then Kind.Small else Kind.Large(⟨one: n, two: n + step⟩)
 pub sum2(pair: Pair I64) → I64 ← pair.one + pair.two
 pub lowest: I64 ← abs(0 - 1)
 pub above(n: I64) → I64
@@ -17,10 +17,10 @@ pub type Mark ← ⟨n: I64⟩
 pub mark: Mark ← ⟨n: 1⟩
 pub opaque type Coin ← Cents(I64) | NoCoin
   pub half(coin: Coin) → Coin ← match coin
-    Cents(n) → Cents(n // 2)
-    NoCoin → NoCoin
+    Cents(n) → Coin.Cents(n // 2)
+    NoCoin → Coin.NoCoin
   size(coin: Coin) → I64 ← 1
-pub coins: Array Coin ← [Cents(8), NoCoin]
+pub coins: Array Coin ← [Coin.Cents(8), Coin.NoCoin]
 type Own ← ⟨a: I64, b: String⟩
 own(n: I64) → Own ← ⟨a: n, b: "x"⟩
 

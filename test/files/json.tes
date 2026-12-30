@@ -16,7 +16,7 @@ row: Row ← ⟨mark, others: [mark, mark], maybe: Some(mark), named: Dict.from(
 test "written"
   assert toJson(mark) = "{\"m\": 1}" ∧ shown(mark) = "[{\"m\": 1}]" ∧ shown(Price(3)) = "[3.00]" ∧ toJson(Price(3)) = "3.00"
   assert toJson(row) = "{\"mark\":{\"m\": 1},\"others\":[{\"m\": 1},{\"m\": 1}],\"maybe\":{\"m\": 1},\"named\":{\"a\":{\"m\": 1}},\"box\":[\"box\",{\"m\": 1}],\"day\":[1,{\"m\": 1}]}"
-  assert toJson([None2, One(mark), Two(mark, 2)]) = "[\"None2\",{\"One\":{\"m\": 1}},{\"Two\":[{\"m\": 1},2]}]" ∧ toJson(Wrap(mark)) = "{\"m\": 1}"
+  assert toJson([Kind.None2, Kind.One(mark), Kind.Two(mark, 2)]) = "[\"None2\",{\"One\":{\"m\": 1}},{\"Two\":[{\"m\": 1},2]}]" ∧ toJson(Wrap(mark)) = "{\"m\": 1}"
   assert toJson(Set.from([mark])) = "[{\"m\": 1}]" ∧ json_mark.shown(mark) = "{\"m\": 1}"
 
 test "read"

@@ -124,9 +124,9 @@ let pairs = function
 let run_function : (program -> string -> ty list -> value list -> value) ref = ref (fun _ _ _ _ -> failwith "run_function")
 
 (* `from`: see hides_text. `sorted`: for a hash. The items of a Set in an order that does not depend on how it was made, and no texts of the
-   program's own, since two that are = could have different ones. *)
-let rec show ?(sorted = false) ?from program ty value =
-  let show = show ~sorted ?from in
+   program's own, since two that are = could have different ones. `made`: cases as a program makes them, State.Open and not Open or a word. *)
+let rec show ?(sorted = false) ?(made = false) ?from program ty value =
+  let show = show ~sorted ~made ?from in
   match (parts_of program ty, value) with
   | _ when hides_text program from ty -> hidden_text ty
   | _ when own_text program ty <> None && not sorted -> (
@@ -155,7 +155,7 @@ let rec show ?(sorted = false) ?from program ty value =
   | `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> show program (List.hd (snd (List.nth cases tag))) one
   | `Cases (type_name, cases), C (tag, parts) ->
       let name, types = List.nth cases tag in
-      let name = word_of program.types type_name tag name in
+      let name = if made then made_text program.types type_name name else word_of program.types type_name tag name in
       if parts = [] then name else name ^ "(" ^ String.concat ", " (List.map2 (show program) types parts) ^ ")"
   | _ -> failwith "show"
 
@@ -546,7 +546,7 @@ and need env (c : condition) at =
         | Con ("String", _), text -> (func env.program "String.length" [] [ text ], "characters")
         | _ -> (I 0L, "")
       in
-      name ^ " = " ^ text (func env.program "String.shortened" [] [ S (show ~from:(file_of env.program c.test.pos) env.program ty value); size; S what ])
+      name ^ " = " ^ text (func env.program "String.shortened" [] [ S (show ~made:true ~from:(file_of env.program c.test.pos) env.program ty value); size; S what ])
     in
     let advice = match Option.map (eval env) c.advice with Some (S text) -> text | _ -> "" in
     stop "%s%s%s%s" at c.words (if c.shown = [] then "" else ", but " ^ String.concat ", " (List.map one c.shown)) advice
@@ -710,7 +710,7 @@ exception Failed of string list
 let test_results program =
   Known.reset !constants;
   Known.reset !known;
-  let show pos ty value = show ~from:(file_of program pos) program ty value in
+  let show pos ty value = show ~made:true ~from:(file_of program pos) program ty value in
   let statement env = function
     | Bind (pattern, value) ->
         let value = eval env value in

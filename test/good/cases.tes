@@ -11,39 +11,39 @@ type Phase a ← Solid as "solid" | Liquid as "liquid"
 
 type Stage ← Phase I64
 
-levels ← [Warning, Debug, Info, Debug, Warning]
+levels ← [Level.Warning, Level.Debug, Level.Info, Level.Debug, Level.Warning]
 
 test "comparison"
-  assert Debug < Info ∧ Info < Warning ∧ Debug < Warning
-  assert ¬(Info < Info) ∧ ¬(Warning < Info) ∧ Info ≤ Info ∧ Debug ≤ Info ∧ ¬(Warning ≤ Info)
-  assert Warning > Info ∧ ¬(Info > Info) ∧ Info ≥ Info ∧ Warning ≥ Debug ∧ ¬(Debug ≥ Info)
-  assert Debug < Info < Warning ∧ ¬(Debug ≤ Warning ≤ Info)
-  assert compare(Debug, Warning) = -1 ∧ compare(Info, Info) = 0 ∧ compare(Warning, Debug) = 1
+  assert Level.Debug < Level.Info ∧ Level.Info < Level.Warning ∧ Level.Debug < Level.Warning
+  assert ¬(Level.Info < Level.Info) ∧ ¬(Level.Warning < Level.Info) ∧ Level.Info ≤ Level.Info ∧ Level.Debug ≤ Level.Info ∧ ¬(Level.Warning ≤ Level.Info)
+  assert Level.Warning > Level.Info ∧ ¬(Level.Info > Level.Info) ∧ Level.Info ≥ Level.Info ∧ Level.Warning ≥ Level.Debug ∧ ¬(Level.Debug ≥ Level.Info)
+  assert Level.Debug < Level.Info < Level.Warning ∧ ¬(Level.Debug ≤ Level.Warning ≤ Level.Info)
+  assert compare(Level.Debug, Level.Warning) = -1 ∧ compare(Level.Info, Level.Info) = 0 ∧ compare(Level.Warning, Level.Debug) = 1
   # The order in the type counts, not that of the words or names.
-  assert Low < Normal ∧ Normal < High ∧ High > Low
+  assert Priority.Low < Priority.Normal ∧ Priority.Normal < Priority.High ∧ Priority.High > Priority.Low
 
 test "library"
-  assert sort(levels) = [Debug, Debug, Info, Warning, Warning]
-  assert min(levels) = Some(Debug) ∧ max(levels) = Some(Warning)
-  assert min(Info, Debug) = Debug ∧ max(Info, Warning) = Warning
-  assert sortBy([(1, Low), (2, High), (3, Low), (4, Normal)], ((_, p)) ↦ descending(p)) = [(2, High), (4, Normal), (1, Low), (3, Low)]
-  assert sortBy([(1, Low), (2, High), (3, Low)], ((n, p)) ↦ (p, descending(n))) = [(3, Low), (1, Low), (2, High)]
-  assert maxBy([(1, Debug), (2, Info), (3, Info)], ((_, level)) ↦ level) = Some((2, Info))
-  assert entries(frequencies(levels)) = [(Warning, 2), (Debug, 2), (Info, 1)]
+  assert sort(levels) = [Level.Debug, Level.Debug, Level.Info, Level.Warning, Level.Warning]
+  assert min(levels) = Some(Level.Debug) ∧ max(levels) = Some(Level.Warning)
+  assert min(Level.Info, Level.Debug) = Level.Debug ∧ max(Level.Info, Level.Warning) = Level.Warning
+  assert sortBy([(1, Priority.Low), (2, Priority.High), (3, Priority.Low), (4, Priority.Normal)], ((_, p)) ↦ descending(p)) = [(2, Priority.High), (4, Priority.Normal), (1, Priority.Low), (3, Priority.Low)]
+  assert sortBy([(1, Priority.Low), (2, Priority.High), (3, Priority.Low)], ((n, p)) ↦ (p, descending(n))) = [(3, Priority.Low), (1, Priority.Low), (2, Priority.High)]
+  assert maxBy([(1, Level.Debug), (2, Level.Info), (3, Level.Info)], ((_, level)) ↦ level) = Some((2, Level.Info))
+  assert entries(frequencies(levels)) = [(Level.Warning, 2), (Level.Debug, 2), (Level.Info, 1)]
 
 test "in tuples"
-  assert (Info, 1) < (Info, 2) ∧ (Info, 9) < (Warning, 1) ∧ (1, Warning) < (2, Debug)
-  assert ¬((Info, 1) < (Info, 1)) ∧ (Info, 1) ≤ (Info, 1)
+  assert (Level.Info, 1) < (Level.Info, 2) ∧ (Level.Info, 9) < (Level.Warning, 1) ∧ (1, Level.Warning) < (2, Level.Debug)
+  assert ¬((Level.Info, 1) < (Level.Info, 1)) ∧ (Level.Info, 1) ≤ (Level.Info, 1)
 
 test "cases that hold something"
-  assert Small < Exact(-5, "") ∧ Exact(9, "z") < Rough(-1.0) ∧ Rough(1e9) < Named(Low, (0, Debug)) ∧ Named(High, (9, Warning)) < Huge
-  assert Exact(1, "z") < Exact(2, "a") ∧ Exact(1, "a") < Exact(1, "b") ∧ ¬(Exact(1, "b") < Exact(1, "b"))
-  assert Rough(-0.5) < Rough(0.25) ∧ Named(Low, (9, Info)) < Named(Normal, (0, Debug)) ∧ Named(Low, (1, Info)) < Named(Low, (1, Warning))
-  assert sort([Huge, Rough(0.5), Exact(2, "a"), Small, Exact(1, "b"), Exact(1, "a")]) = [Small, Exact(1, "a"), Exact(1, "b"), Exact(2, "a"), Rough(0.5), Huge]
+  assert Size.Small < Size.Exact(-5, "") ∧ Size.Exact(9, "z") < Size.Rough(-1.0) ∧ Size.Rough(1e9) < Size.Named(Priority.Low, (0, Level.Debug)) ∧ Size.Named(Priority.High, (9, Level.Warning)) < Size.Huge
+  assert Size.Exact(1, "z") < Size.Exact(2, "a") ∧ Size.Exact(1, "a") < Size.Exact(1, "b") ∧ ¬(Size.Exact(1, "b") < Size.Exact(1, "b"))
+  assert Size.Rough(-0.5) < Size.Rough(0.25) ∧ Size.Named(Priority.Low, (9, Level.Info)) < Size.Named(Priority.Normal, (0, Level.Debug)) ∧ Size.Named(Priority.Low, (1, Level.Info)) < Size.Named(Priority.Low, (1, Level.Warning))
+  assert sort([Size.Huge, Size.Rough(0.5), Size.Exact(2, "a"), Size.Small, Size.Exact(1, "b"), Size.Exact(1, "a")]) = [Size.Small, Size.Exact(1, "a"), Size.Exact(1, "b"), Size.Exact(2, "a"), Size.Rough(0.5), Size.Huge]
 
 test "types with parameters, and types that hold themselves"
-  assert Nothing < Just(-1) ∧ Just(1) < Just(2) ∧ Just(Debug) < Just(Info) ∧ Just(Nothing) < Just(Just(1))
-  assert Leaf < Node(Leaf, 0, Leaf) ∧ Node(Leaf, 9, Leaf) < Node(Node(Leaf, 0, Leaf), 0, Leaf) ∧ Node(Leaf, 1, Leaf) < Node(Leaf, 1, Node(Leaf, 0, Leaf))
+  assert Maybe.Nothing < Maybe.Just(-1) ∧ Maybe.Just(1) < Maybe.Just(2) ∧ Maybe.Just(Level.Debug) < Maybe.Just(Level.Info) ∧ Maybe.Just(Maybe.Nothing) < Maybe.Just(Maybe.Just(1))
+  assert Tree.Leaf < Tree.Node(Tree.Leaf, 0, Tree.Leaf) ∧ Tree.Node(Tree.Leaf, 9, Tree.Leaf) < Tree.Node(Tree.Node(Tree.Leaf, 0, Tree.Leaf), 0, Tree.Leaf) ∧ Tree.Node(Tree.Leaf, 1, Tree.Leaf) < Tree.Node(Tree.Leaf, 1, Tree.Node(Tree.Leaf, 0, Tree.Leaf))
 
 largest(items: Array a) → Option a
   where Ord a
@@ -52,24 +52,24 @@ largest(items: Array a) → Option a
       _ → Some(x))
 
 test "in a function for any type with an order"
-  assert largest(levels) = Some(Warning) ∧ largest([Small, Exact(1, "a"), Exact(0, "b")]) = Some(Exact(1, "a"))
-  assert largest([(Info, 2), (Info, 3), (Debug, 4)]) = Some((Info, 3))
+  assert largest(levels) = Some(Level.Warning) ∧ largest([Size.Small, Size.Exact(1, "a"), Size.Exact(0, "b")]) = Some(Size.Exact(1, "a"))
+  assert largest([(Level.Info, 2), (Level.Info, 3), (Level.Debug, 4)]) = Some((Level.Info, 3))
 
 test "a word stands in every text"
-  assert f"{OnHold}" = "on-hold" ∧ f"{Open} {Closed}" = "open Closed" ∧ f"{High}" = "a first letter"
-  assert f"{[Open, OnHold]}" = "[open, on-hold]" ∧ f"{(Some(OnHold), Named(Low, (1, Info)))}" = "(Some(on-hold), Named(low, (1, Info)))"
-  liquid: Phase I64 ← Liquid
+  assert f"{State.OnHold}" = "on-hold" ∧ f"{State.Open} {State.Closed}" = "open Closed" ∧ f"{Priority.High}" = "a first letter"
+  assert f"{[State.Open, State.OnHold]}" = "[open, on-hold]" ∧ f"{(Some(State.OnHold), Size.Named(Priority.Low, (1, Level.Info)))}" = "(Some(on-hold), Named(low, (1, Info)))"
+  liquid: Phase I64 ← Phase.Liquid
   assert f"{liquid}" = "liquid"
 
 test "a word is read"
-  assert State.parse("open") = Ok(Open) ∧ State.parse("on-hold") = Ok(OnHold)
+  assert State.parse("open") = Ok(State.Open) ∧ State.parse("on-hold") = Ok(State.OnHold)
   # A case without a word goes by its name.
-  assert State.parse("Closed") = Ok(Closed)
-  assert Priority.parse("a first letter") = Ok(High)
-  assert map(["low", "open"], Priority.parse) = [Ok(Low), Priority.parse("open")]
-  assert ("low" → Priority.parse) = Ok(Low)
+  assert State.parse("Closed") = Ok(State.Closed)
+  assert Priority.parse("a first letter") = Ok(Priority.High)
+  assert map(["low", "open"], Priority.parse) = [Ok(Priority.Low), Priority.parse("open")]
+  assert ("low" → Priority.parse) = Ok(Priority.Low)
   solid: Result (Phase I64) WordError ← Phase.parse("solid")
-  assert solid = Ok(Solid) ∧ Stage.parse("solid") = solid
+  assert solid = Ok(Phase.Solid) ∧ Stage.parse("solid") = solid
 
 said(text: String) → String ← match State.parse(text)
   Ok(state) → f"{state}"
@@ -86,7 +86,7 @@ test said
 readBoth(a: String, b: String) → Result (State, Priority) WordError ← Ok((State.parse(a)?, Priority.parse(b)?))
 
 test "the error is handed on"
-  assert readBoth("open", "low") = Ok((Open, Low))
+  assert readBoth("open", "low") = Ok((State.Open, Priority.Low))
   assert context(readBoth("open", "x"), "line 1") = Err("line 1: \"x\" is none of low, normal, a first letter")
   assert f"{State.parse("x")}" = "Err(\"x\" is none of open, on-hold, Closed)"
 

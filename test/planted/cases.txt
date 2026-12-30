@@ -10,7 +10,7 @@ src/lower.ml
 
 == a word is forgotten inside of other values
 src/lower.ml
---               let name = word_of s.program.types type_name tag name in
+--               let name = if made then made_text s.program.types type_name name else word_of s.program.types type_name tag name in
 ++               let name = if parts = [] && is_enum cases then case_text name else word_of s.program.types type_name tag name in
 
 == a case without a word cannot be read

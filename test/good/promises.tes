@@ -4,15 +4,15 @@ type OrderError ← BadCount(I64) | TooFew(I64)
 
 order(stock: I64, count: I64) → Result (left: I64) OrderError
   requires 0 ≤ stock
-  validates 0 < count else BadCount(count)
-  validates count ≤ stock else TooFew(stock)
+  validates 0 < count else OrderError.BadCount(count)
+  validates count ≤ stock else OrderError.TooFew(stock)
   ensures 0 ≤ left < stock
   ← Ok(stock - count)
 
 test order
   "good": 5, 2 ⇒ Ok(3)
-  "the first condition decides": 0, 0 ⇒ Err(BadCount(0))
-  "the second": 5, 6 ⇒ Err(TooFew(5))
+  "the first condition decides": 0, 0 ⇒ Err(OrderError.BadCount(0))
+  "the second": 5, 6 ⇒ Err(OrderError.TooFew(5))
 
 position(items: Array a, wanted: a) → Option (index: I64)
   where Eq a
@@ -121,7 +121,7 @@ several(n: I64, text: String) → Result (n2: I64) (Low | NumberError)
 test several
   "good": 1, "2" ⇒ Ok(3)
   "a wrong error becomes one of several": 7, "x" ⇒ Err(Low(7))
-  "from the body": 1, "x" ⇒ Err(NotANumber)
+  "from the body": 1, "x" ⇒ Err(NumberError.NotANumber)
   "from another function": 1, "0" ⇒ Err(Low(0))
 
 size(n: I64) → Result I64 String
@@ -219,11 +219,11 @@ property "take and drop share the items"
 
 # A few steps make a value that is far too large to look through while compiling. Such a condition waits until the program runs.
 type Twig ← Bud | Fork(Twig, Twig)
-doubled(twig: Twig, times: I64) → Twig ← if times = 0 then twig else doubled(Fork(twig, twig), times - 1)
+doubled(twig: Twig, times: I64) → Twig ← if times = 0 then twig else doubled(Twig.Fork(twig, twig), times - 1)
 repeated(xs: Array I64, times: I64) → Array I64 ← if times = 0 then xs else repeated([..xs, ..xs], times - 1)
 
 unforked(times: I64) → I64
-  requires doubled(Bud, times) = Bud
+  requires doubled(Twig.Bud, times) = Twig.Bud
   ← times
 
 fewCopies(times: I64) → I64

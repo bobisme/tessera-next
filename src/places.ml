@@ -262,10 +262,12 @@ let rec asked key way pattern =
 
 let rec is_prefix short long = match (short, long) with [], _ -> true | a :: short, b :: long -> a = b && is_prefix short long | _ -> false
 
-let silent_places part key tag ~old names =
+let silent_places types part key tag ~old names =
   let place pos says like = [ { part; pos; says; like } ] in
   let without named = List.length (List.filter (fun one -> not (List.mem one named)) old) in
-  let show named = String.concat ", " (List.map (List.nth names) (List.sort_uniq compare named)) in
+  let show ?(write = Fun.id) named = String.concat ", " (List.map (fun one -> write (List.nth names one)) (List.sort_uniq compare named)) in
+  (* As it stands there: State.Open in a comparison, but Open in a pattern. *)
+  let made = show ~write:(made_text types key) in
   let one (e : expr) =
     match e.e with
     | Match (_, arms) ->
@@ -294,7 +296,7 @@ let silent_places part key tag ~old names =
         let against op named =
           let answer one = match op with S.Eq -> false | Ne -> true | Lt -> one < List.hd named | Le -> one <= List.hd named | Gt -> one > List.hd named | Ge -> one >= List.hd named in
           let like = match op with Eq | Ne -> without named | _ -> List.length (List.filter (fun one -> answer one = answer tag) old) in
-          if List.mem tag named then [] else place e.pos (Printf.sprintf "`%s %s` is %b for it" (sign op) (show named) (answer tag)) like
+          if List.mem tag named then [] else place e.pos (Printf.sprintf "`%s %s` is %b for it" (sign op) (made named) (answer tag)) like
         in
         match sides with
         | [], (_ :: _ as named) when literal b -> against op named
@@ -304,7 +306,7 @@ let silent_places part key tag ~old names =
         match cases_in key list with
         | [] -> []
         | named when List.mem tag named -> []
-        | named -> place e.pos (Printf.sprintf "`∈ [%s]` is false for it" (show named)) (without named))
+        | named -> place e.pos (Printf.sprintf "`∈ [%s]` is false for it" (made named)) (without named))
     | _ -> []
   in
   List.concat_map one (List.concat_map all_of part.code)
@@ -500,7 +502,7 @@ let find ?passed program ~old ~now =
       let one = function
         | New_case { key; tag; name; old } ->
             let names = names_of key in
-            let places part = match forgetting_cases program part key tag ~old names with [] -> silent_places part key tag ~old names | some -> some @ List.filter (fun p -> p.like <= few) (silent_places part key tag ~old names) in
+            let places part = match forgetting_cases program part key tag ~old names with [] -> silent_places program.types part key tag ~old names | some -> some @ List.filter (fun p -> p.like <= few) (silent_places program.types part key tag ~old names) in
             list name (Printf.sprintf "new in %s. These places compile, but do not name it:" (plain key)) (names_case key tag) (List.concat_map places parts)
         | New_field { key; index; name; old } ->
             list ("The field " ^ name) (Printf.sprintf "new in %s. These places compile, but do not name it:" (plain key)) (names_field key index) (List.concat_map (fun part -> forgetting_fields part key index ~old) parts)

@@ -7,16 +7,16 @@ type Size ← ⟨w: I64, h: I64⟩
 long(token: Token) → String ← if token is Name(text) ∧ length(text) > 3 then text else "?"
 
 test long
-  "the name is used behind ∧ and then": Name("heron") ⇒ "heron"
-  "the second condition fails": Name("owl") ⇒ "?"
-  "another case": Number(5) ⇒ "?"
+  "the name is used behind ∧ and then": Token.Name("heron") ⇒ "heron"
+  "the second condition fails": Token.Name("owl") ⇒ "?"
+  "another case": Token.Number(5) ⇒ "?"
 
 test "a Bool"
-  assert Name("a") is Name(_) ∧ End is End ∧ ¬(End is Name(_)) ∧ ¬(Number(1) is Number(2))
-  assert Number(7) is Number(1..=9) ∧ Number(7) is Name(_) | Number(5 | 7) ∧ ¬(Number(7) is End | Name(_))
-  assert End is not Name(_) ∧ ¬(End is not End)
+  assert Token.Name("a") is Name(_) ∧ Token.End is End ∧ ¬(Token.End is Name(_)) ∧ ¬(Token.Number(1) is Number(2))
+  assert Token.Number(7) is Number(1..=9) ∧ Token.Number(7) is Name(_) | Number(5 | 7) ∧ ¬(Token.Number(7) is End | Name(_))
+  assert Token.End is not Name(_) ∧ ¬(Token.End is not End)
   assert 5 is 1..<6 ∧ "a" is "a" ∧ 'a' is not 'b' ∧ true is true ∧ (1, "x") is (1, _) ∧ ¬([] is [1, .._])
-  shapes ← [Name("a"), End, Name("b")]
+  shapes ← [Token.Name("a"), Token.End, Token.Name("b")]
   assert length(filter(shapes, s ↦ s is Name(_))) = 2
   found ← shapes[1] is End
   assert found ∧ (if found then 1 else 2) = 1
@@ -35,8 +35,8 @@ test sums
   "neither": (None, Err("x")) ⇒ -1
 
 test "the condition of an assert"
-  loaded: Result I64 (String | IOError) ← Err(fs.NotFound)
-  assert loaded is Err(fs.NotFound) ∧ loaded is not Err(fs.Denied | "x")
+  loaded: Result I64 (String | IOError) ← Err(IOError.NotFound)
+  assert loaded is Err(NotFound) ∧ loaded is not Err(Denied | "x")
   why: Result I64 String ← Err("line 4: bad")
   assert why is Err(text) ∧ contains(text, "bad") ∧ length(text) = 11
 
@@ -44,7 +44,7 @@ test "parts of tuples, records, lists and cases"
   size ← ⟨w: 2, h: 3⟩
   assert size is ⟨w, h: 3⟩ ∧ w = 2
   assert (1, [2, 3, 4]) is (a, [b, ..rest]) ∧ a < b ∧ rest = [3, 4]
-  assert Pair(Name("a"), Pair(Number(1), End)) is Pair(Name(a), Pair(Number(n), _)) ∧ f"{a}{n}" = "a1"
+  assert Token.Pair(Token.Name("a"), Token.Pair(Token.Number(1), Token.End)) is Pair(Name(a), Pair(Number(n), _)) ∧ f"{a}{n}" = "a1"
   # The inner condition stands in brackets.
   assert (Some(1) is Some(a) ∧ a = 1) ∧ Some(2) is Some(b) ∧ a + b = 3
 
@@ -82,8 +82,8 @@ test quarter
 # Many rounds, so that what is not freed is noticed.
 often(n: I64, tokens: Array Token) → I64 ←
   if n = 0 then length(tokens)
-  else if tokens is [Name(text), ..rest] ∧ length(text) > 1 then often(n - 1, [..rest, Name("a")])
-  else often(n - 1, [Name("ab"), Number(n)])
+  else if tokens is [Name(text), ..rest] ∧ length(text) > 1 then often(n - 1, [..rest, Token.Name("a")])
+  else often(n - 1, [Token.Name("ab"), Token.Number(n)])
 
 test "often"
   assert often(300, []) = 2

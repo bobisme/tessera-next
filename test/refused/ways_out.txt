@@ -171,7 +171,7 @@ h(ns: Array I64) → I64 ←
   1
 i(ns: Array I64) → Result I64 (B | String) ←
   for n in ns
-    guard n > 0 else Aa
+    guard n > 0 else A.Aa
     a(n)?
   Ok(1)
 j(ns: Array I64) → Result I64 A ←
@@ -280,7 +280,7 @@ f(path: String) → Result String (IOError | Other)
   uses fs.read
   ←
   Ok(fs.readText(path)?)
-g(n: I64) → Result I64 (IOError | Other) ← if n > 0 then Err(Bad) else Err(Oh)
+g(n: I64) → Result I64 (IOError | Other) ← if n > 0 then Err(IOError.Bad) else Err(Other.Oh)
 -- 7:23: expected (IOError | Other), got IOError
 
 == what is bound again in the condition of a guard has its old value behind the block, though the else binds it too

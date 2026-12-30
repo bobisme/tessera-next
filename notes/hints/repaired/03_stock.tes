@@ -30,9 +30,9 @@ parseCount(word: String) → Result (n: I64) String
 
 parseOrder(line: String) → Result Order String ←
   match words(line)
-    ["in", item, count] → Ok(In(item, parseCount(count)?))
-    ["out", item, count] → Ok(Out(item, parseCount(count)?))
-    ["move", from, to, count] → Ok(Move(from, to, parseCount(count)?))
+    ["in", item, count] → Ok(Order.In(item, parseCount(count)?))
+    ["out", item, count] → Ok(Order.Out(item, parseCount(count)?))
+    ["move", from, to, count] → Ok(Order.Move(from, to, parseCount(count)?))
     _ → Err("unknown order")
 
 step(stock: Stock, number: I64, order: Order) → Stock

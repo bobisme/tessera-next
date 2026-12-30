@@ -43,8 +43,14 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ?(instead = "writ
     else
       match p.p with
       | PCase (name, _) ->
-          let case = find_case env p.ppos name in
-          inside (fun kind -> match look kind with Con (name, _) -> name = case.type_name | _ -> false)
+          let is_of key kind = match look kind with Con (name, _) -> name = key | _ -> false in
+          let has_it kind = match look kind with Con (key, _) -> case_in env.world.table key name <> None | _ -> false in
+          (match List.filter has_it (kinds_in env ty) with
+          | [] -> inside (is_of (find_case_in_pattern env p.ppos (fresh ()) name).type_name)
+          | [ _ ] -> inside has_it
+          | several ->
+              let one kind = (match look kind with Con (key, _) -> written env.world "type" key (plain key) | _ -> "") ^ "." ^ name in
+              error p.ppos "several of these errors have a case %s; write %s" name (String.concat " or " (List.map one several)))
       | PText _ -> inside (fun kind -> look kind = string)
       | PInt _ | PRange _ -> inside (fun kind -> look kind = i64)
       | PRune _ -> inside (fun kind -> look kind = rune)
@@ -91,7 +97,7 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ?(instead = "writ
       expect p.ppos ty bool;
       (make (T.PCase (Bool.to_int b, [])), [])
   | PCase (name, parts) ->
-      let case = find_case env p.ppos name in
+      let case = find_case_in_pattern env p.ppos ty name in
       let vars = instantiate case.type_params in
       expect p.ppos ty (Con (case.type_name, List.map snd vars));
       if List.length parts <> List.length case.parts then

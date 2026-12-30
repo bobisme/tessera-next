@@ -390,8 +390,9 @@ let value env want e name =
       expect e.pos want ty;
       { T.e = T.Local own; ty; pos = e.pos }
   | None when is_upper_name name ->
-      let case = find_case env e.pos name in
+      let case = find_case env ~want e.pos name in
       if case.parts = [] then construct env want e.pos case []
+      else if (match look want with Con (key, _) -> key = case.type_name | _ -> false) then error e.pos "%s holds something; write it behind that in brackets: %s(…)" name name
       else
         (* map(found, Some). No name of a program has a space. *)
         let params = List.mapi (fun i _ -> Printf.sprintf "part %d" i) case.parts in
@@ -437,7 +438,7 @@ let is_function_constant env name =
 let call env want e f arguments =
   match f.e with
   | Name name when is_upper_name name ->
-      let case = find_case env f.pos name in
+      let case = find_case env ~want f.pos name in
       if List.length case.parts <> List.length arguments then
         error e.pos "%s holds %d values, not %d" name (List.length case.parts) (List.length arguments);
       construct env want e.pos case arguments

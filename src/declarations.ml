@@ -10,7 +10,6 @@ open Definitions
 let new_names () =
   {
     functions = Hashtbl.create 64;
-    cases = Hashtbl.create 16;
     constants = Hashtbl.create 16;
     types = Hashtbl.create 16;
     aliases = Hashtbl.create 8;
@@ -50,13 +49,10 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       let full = m ^ "." ^ name in
       let what = if is_upper_name name then "type" else "function" in
       let there = if is_upper_name name then Hashtbl.mem world.library.types full else Hashtbl.mem world.library.functions full in
-      if (not there) && Hashtbl.mem world.library.cases full then
-        error pos "%s is a case; write 'use std.%s' and then %s" name m full;
+      let typ = Hashtbl.fold (fun typ key found -> if case_in world.table key name <> None then Some typ else found) world.library.types None in
+      if (not there) && typ <> None then error pos "%s is a case; write %s.%s, which needs no use" name (Option.get typ) name;
       if (not there) || is_hidden world ~library what full then error pos "there is no %s, or it is not built yet" full;
-      import what (if is_upper_name name then "type" else "value") name full pos;
-      (* A type brings its cases along. *)
-      if is_upper_name name then
-        Hashtbl.iter (fun case (c : case) -> if c.type_name = full then import "case" "case" (snd (split_name case)) case pos) world.library.cases
+      import what (if is_upper_name name then "type" else "value") name full pos
     in
     match wanted with
     | Some all -> List.iter one all
@@ -74,23 +70,17 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
     in
     let one (name, pos) =
       if is_upper_name name then (
-        (match if has other.program "type" name then None else Hashtbl.find_opt other.program.cases name with
-        | Some case when is_foreign world case.type_name -> error pos "%s" (opaque_words case.type_name)
-        | Some case ->
-            need_pub other pos "case" name;
-            error pos "%s is a case, and comes along with its type: write 'use self.%s (%s)'" name m (plain case.type_name)
-        | None -> ());
+        let with_it typ key found = if case_in world.table key name <> None then (typ, key) :: found else found in
+        (match if has other.program "type" name then [] else List.sort compare (Hashtbl.fold with_it other.program.types []) with
+        | [] -> ()
+        | (typ, key) :: _ ->
+            if is_foreign world key then error pos "%s" (opaque_words key);
+            need_pub other pos "type" typ;
+            error pos "%s is a case: write 'use self.%s (%s)' and then %s.%s" name m typ typ name);
         need_pub other pos "type" name;
         import "type" name pos;
         copy other.program.aliases names.aliases name;
-        copy other.program.types names.types name;
-        let key = Hashtbl.find_opt names.types name in
-        let mine case (c : case) found = if Some c.type_name = key && is_pub other.program "case" case then (case, c) :: found else found in
-        List.iter
-          (fun (case, c) ->
-            import "case" case pos;
-            Hashtbl.replace names.cases case c)
-          (List.sort compare (Hashtbl.fold mine other.program.cases [])))
+        copy other.program.types names.types name)
       else (
         need_pub other pos "value" name;
         import "value" name pos;
@@ -216,15 +206,13 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
           if pub then must_be_open pos name (closed_behind world [] target)
       | CaseType { name; params; cases; ordered; opaque; pub; _ } ->
           let pub = pub && not opaque in
-          let one tag (c : variants) =
-            once "case" c.case c.cpos;
-            hide "case" pub c.case;
+          let one (c : variants) =
+            once ("case of " ^ name) c.case c.cpos;
             let parts = List.map (fun typ -> known params c.cpos (resolve typ)) c.parts in
             List.iter (is_open pub c.cpos c.case) parts;
-            Hashtbl.replace names.cases c.case { type_name = key name; type_params = params; tag; parts };
             (c.case, parts)
           in
-          let shape = Types.Cases (List.mapi one cases) in
+          let shape = Types.Cases (List.map one cases) in
           let words = List.concat (List.mapi (fun tag (c : variants) -> match c.word with Some word -> [ (tag, word) ] | None -> []) cases) in
           (* A case without a word goes by its name, also where the others have one. *)
           if words <> [] then

@@ -30,7 +30,7 @@ looksIn(scope: Scope, at: Place, e: syntax.Expr) → I64 ← match looksAround(s
   None → allLooks(scope, e)
 
 allLooks(scope: Scope, e: syntax.Expr) → I64 ← match e.shape
-  syntax.Call(⟨shape: syntax.Value(name), at: _⟩, [first, .._]) if isOwnAndLibrary(scope, name) → twice(allLooks(scope, first))
+  Call(⟨shape: Value(name), at: _⟩, [first, .._]) if isOwnAndLibrary(scope, name) → twice(allLooks(scope, first))
   _ → fold(syntax.inside(e), 0, (sum, one) ↦ min(mostHints, sum + allLooks(scope, one)))
 
 ## None: the mistake is not in here.
@@ -39,7 +39,7 @@ looksAround(scope: Scope, at: Place, e: syntax.Expr) → Option I64 ←
     found ← fold(all, None, (found, one) ↦ if isSome(found) then found else looksAround(scope, at, one))
     if isNone(found) ∧ e.at = at then Some(0) else found
   match e.shape
-    syntax.Call(⟨shape: syntax.Value(name), at: _⟩, [first, ..others]) if isOwnAndLibrary(scope, name) → match looksAround(scope, at, first)
+    Call(⟨shape: Value(name), at: _⟩, [first, ..others]) if isOwnAndLibrary(scope, name) → match looksAround(scope, at, first)
       Some(looks) → Some(twice(looks))
       None → among(others)
     _ → among(syntax.inside(e))
@@ -64,21 +64,21 @@ near(store: Store, want: Type, got: Type) → Bool ←
 
 ## The result of a function without type parameters is the same whatever is wanted.
 takesHint(value: typed.Expr) → Bool ← match value.shape
-  typed.Call(function, _) → function.shape is not typed.Global(_, [])
+  Call(function, _) → function.shape is not Global(_, [])
   _ → true
 
 ## A function, as far as one can see without any types.
 isFunction(scope: Scope, e: syntax.Expr) → Bool ← match e.shape
-  syntax.Lambda(_, _) | syntax.Reads(_) → true
-  syntax.Call(_, _) → syntax.hasGap(e)
-  syntax.Value(name) → ¬(isUpperName(name) ∨ isSome(find(scope.locals, name)) ∨ ¬scope.world.inLibrary ∧ name ∈ scope.world.file.names.constants)
+  Lambda(_, _) | Reads(_) → true
+  Call(_, _) → syntax.hasGap(e)
+  Value(name) → ¬(isUpperName(name) ∨ isSome(find(scope.locals, name)) ∨ ¬scope.world.inLibrary ∧ name ∈ scope.world.file.names.constants)
   _ → false
 
 ## Nearly always these know their type by themselves.
 knowsItself(e: syntax.Expr) → Bool ← e.shape is
-  syntax.Call(_, _) | syntax.Try(_) | syntax.Value(_) | syntax.Field(_, _) | syntax.Part(_, _) | syntax.Index(_, _) | syntax.Each(_, _) | syntax.Quote(_)
-  | syntax.Filled(_) | syntax.Arithmetic(_, _, _) | syntax.Below(_, _) | syntax.Through(_, _) | syntax.Negative(_) | syntax.Square(_) | syntax.Product(_, _)
-  | syntax.Compare(_, _) | syntax.In(_, _)
+  Call(_, _) | Try(_) | Value(_) | Field(_, _) | Part(_, _) | Index(_, _) | Each(_, _) | Quote(_)
+  | Filled(_) | Arithmetic(_, _, _) | Below(_, _) | Through(_, _) | Negative(_) | Square(_) | Product(_, _)
+  | Compare(_, _) | In(_, _)
 
 ## One's own function does not take the first argument, and a call of the library's has failed with `why`. If the library's does not take the call either,
 ## the message is about one's own: that is the one that somebody has in mind here. But what is wrong inside of another argument stays what it is, and so
@@ -95,13 +95,13 @@ neitherTakes(scope: Scope, state: State, library: Signature, first: typed.Expr, 
         Ok(_) → Ok(true)
 
 pub ownOrLibrary(scope: Scope, state: State, at: Place, want: Type, name: String, f: Signature, first: syntax.Expr, others: Array syntax.Expr) → Checked ←
-  given ← map(others, Given)
+  given ← map(others, Argument.Given)
   own(now: State, argument: Argument) → Checked ← apply(scope, now, at, want, f, [argument, ..given])
   # It has this type, and one's own function does not take that.
   otherwise(now: State, value: typed.Expr) → Checked ← match ofLibrary(scope.world, now.store, name, value.ty)
-    None → own(now, Done(value))
-    Some(other) → match apply(scope, now, at, want, other, [Done(value), ..given])
-      Err(why) if ¬stops(why) → if neitherTakes(scope, now, other, value, others, why)? then own(now, Done(value)) else Err(why)
+    None → own(now, Argument.Done(value))
+    Some(other) → match apply(scope, now, at, want, other, [Argument.Done(value), ..given])
+      Err(why) if ¬stops(why) → if neitherTakes(scope, now, other, value, others, why)? then own(now, Argument.Done(value)) else Err(why)
       found → found
   start(now: State, check: (State, Type) → Checked) → Result Started Mistake ←
     (begun, now) ← begin(scope, now, at, want, f)
@@ -110,14 +110,14 @@ pub ownOrLibrary(scope: Scope, state: State, at: Place, want: Type, name: String
   hinted(now: State) → Result Started Mistake ←
     guard now.hints < mostHints else Err(⟨at: first.at, message: tooManyHints⟩)
     start(⟨..now, hints: now.hints + 1⟩, (begun, param) ↦ expr(scope, begun, param, first))
-  end(⟨begun, value, state: now⟩: Started) → Checked ← goOn(scope, now, at, want, f, begun, [Done(value), ..given])
+  end(⟨begun, value, state: now⟩: Started) → Checked ← goOn(scope, now, at, want, f, begun, [Argument.Done(value), ..given])
   (open, fresh) ← unknown(state)
   match f.params
     [] →
       (value, now) ← expr(scope, fresh, open, first)?
       otherwise(now, value)
-    [Var(_), .._] → own(state, Given(first))
-    [Fun(_, _), .._] if isFunction(scope, first) → own(state, Given(first))
+    [Var(_), .._] → own(state, Argument.Given(first))
+    [Fun(_, _), .._] if isFunction(scope, first) → own(state, Argument.Given(first))
     [param, .._] if knowsItself(first) →
       # So they are looked at without a hint first: with one and without one at each step of a long chain of calls would never end.
       match expr(scope, fresh, open, first)

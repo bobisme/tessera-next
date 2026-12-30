@@ -3,33 +3,33 @@ type Expr ← Num(I64) | Var(String) | Add(Expr, Expr) | Mul(Expr, Expr)
 type Problem ← EndsEarly | TooMuch(Array String) | NoValue(String)
 
 parseFrom(tokens: Array String, at: I64) → Result (Expr, I64) Problem ←
-  token ← okOr(get(tokens, at), EndsEarly)?
+  token ← okOr(get(tokens, at), Problem.EndsEarly)?
   match token
     "+" | "*" →
       (left, next) ← parseFrom(tokens, at + 1)?
       (right, end) ← parseFrom(tokens, next)?
-      Ok((if token = "+" then Add(left, right) else Mul(left, right), end))
+      Ok((if token = "+" then Expr.Add(left, right) else Expr.Mul(left, right), end))
     _ → match I64.parse(token)
-      Ok(n) → Ok((Num(n), at + 1))
-      Err(_) → Ok((Var(token), at + 1))
+      Ok(n) → Ok((Expr.Num(n), at + 1))
+      Err(_) → Ok((Expr.Var(token), at + 1))
 
 parseAll(text: String) → Result Expr Problem ←
   tokens ← words(text)
   (tree, end) ← parseFrom(tokens, 0)?
-  if end = length(tokens) then Ok(tree) else Err(TooMuch(slice(tokens, end, length(tokens))))
+  if end = length(tokens) then Ok(tree) else Err(Problem.TooMuch(slice(tokens, end, length(tokens))))
 
 simplify(e: Expr) → Expr ← match e
   Add(a, b) → match (simplify(a), simplify(b))
     (Num(0), x) → x
     (x, Num(0)) → x
-    (Num(m), Num(n)) → Num(m + n)
-    (x, y) → Add(x, y)
+    (Num(m), Num(n)) → Expr.Num(m + n)
+    (x, y) → Expr.Add(x, y)
   Mul(a, b) → match (simplify(a), simplify(b))
-    (Num(0), _) | (_, Num(0)) → Num(0)
+    (Num(0), _) | (_, Num(0)) → Expr.Num(0)
     (Num(1), x) → x
     (x, Num(1)) → x
-    (Num(m), Num(n)) → Num(m × n)
-    (x, y) → Mul(x, y)
+    (Num(m), Num(n)) → Expr.Num(m × n)
+    (x, y) → Expr.Mul(x, y)
   _ → e
 
 show(e: Expr) → String ← match e
@@ -40,7 +40,7 @@ show(e: Expr) → String ← match e
 
 value(e: Expr, vars: Dict String I64) → Result I64 Problem ← match e
   Num(n) → Ok(n)
-  Var(name) → okOr(vars[name], NoValue(name))
+  Var(name) → okOr(vars[name], Problem.NoValue(name))
   Add(a, b) → Ok(value(a, vars)? + value(b, vars)?)
   Mul(a, b) → Ok(value(a, vars)? × value(b, vars)?)
 
@@ -54,5 +54,5 @@ main(input: String) → String ←
     Err(why) → f"{why}"), "\n")
 
 test simplify
-  "one": Mul(Num(1), Var("x")) ⇒ Var("x")
-  "nested": Add(Mul(Num(0), Var("x")), Num(3)) ⇒ Num(3)
+  "one": Expr.Mul(Expr.Num(1), Expr.Var("x")) ⇒ Expr.Var("x")
+  "nested": Expr.Add(Expr.Mul(Expr.Num(0), Expr.Var("x")), Expr.Num(3)) ⇒ Expr.Num(3)

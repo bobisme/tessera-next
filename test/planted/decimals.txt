@@ -32,8 +32,8 @@ lib/prelude.tes
 
 == a number that is too large is infinite
 lib/prelude.tes
---     if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(TooLarge)
-++     if -1.7976931348623157e308 ≤ x then Ok(x) else Err(TooLarge)
+--     if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(NumberError.TooLarge)
+++     if -1.7976931348623157e308 ≤ x then Ok(x) else Err(NumberError.TooLarge)
 
 == beside a decimal number below zero a whole one stays an I64
 src/operators.ml

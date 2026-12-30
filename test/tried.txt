@@ -2,8 +2,8 @@
 type OrderError ← BadCount(I64) | TooFew(I64)
 order(stock: I64, count: I64) → Result (left: I64) OrderError
   requires 0 ≤ stock
-  validates 0 < count else BadCount(count)
-  validates count ≤ stock else TooFew(stock)
+  validates 0 < count else OrderError.BadCount(count)
+  validates count ≤ stock else OrderError.TooFew(stock)
   ensures 0 ≤ left < stock
   ← Ok(stock - count)
 -- 0 ≤ stock >> 0 ≤ stock

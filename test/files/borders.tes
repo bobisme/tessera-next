@@ -1,0 +1,2 @@
+# The library's Edge with another name, for a file that has an Edge of its own.
+pub type Border a ← Edge a

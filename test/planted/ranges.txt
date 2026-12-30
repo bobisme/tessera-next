@@ -30,8 +30,8 @@ src/proven.ml
 
 == the parser in Tessera takes ..= for ..<
 programs/compiler/src/parser.tes
--- if isThrough then Through(low, high) else
-++ if isThrough ∧ false then Through(low, high) else
+-- if isThrough then ExprShape.Through(low, high) else
+++ if isThrough ∧ false then ExprShape.Through(low, high) else
 
 == toGrid finds the wrong row
 lib/prelude.tes

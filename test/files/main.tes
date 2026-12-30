@@ -20,17 +20,17 @@ show(row: Row) → String ← f"main {row}"
 mine ← [⟨name: "a", size: 1⟩, ⟨name: "b", size: 2⟩]
 
 check(n: I64) → Result I64 (Problem | left.Problem | right.Problem) ←
-  if n = 0 then Err(Bad("zero"))
-  else if n = 1 then Err(left.Bad(1))
-  else if n = 2 then Err(right.Bad)
+  if n = 0 then Err(Problem.Bad("zero"))
+  else if n = 1 then Err(left.Problem.Bad(1))
+  else if n = 2 then Err(right.Problem.Bad)
   else Ok(n)
 
 why(n: I64) → String ← match check(n)
   Ok(good) → f"{good}"
-  Err(Bad(text)) → text
-  Err(left.Bad(number)) → f"left {number}"
-  Err(right.Bad) → "right"
-  Err(Good | left.Good | right.Good) → "good"
+  Err(Problem.Bad(text)) → text
+  Err(left.Problem.Bad(number)) → f"left {number}"
+  Err(right.Problem.Bad) → "right"
+  Err(Problem.Good | left.Problem.Good | right.Problem.Good) → "good"
 
 test "functions and constants"
   assert limit = 1100
@@ -44,34 +44,34 @@ test "functions and constants"
 test "texts"
   assert show(mine[0]) = "main ⟨name: \"a\", size: 1⟩"
   assert left.show(left.make("a", 1)) = "left ⟨name: \"a\", weight: 1⟩"
-  assert f"{left.Bad(1)} {right.Bad} {Bad("x")} {Nothing} {left.Nothing}" = "Bad(1) Bad Bad(\"x\") Nothing Nothing"
-  assert f"{[Large, Small]}" = "[Large, Small]"
+  assert f"{left.Problem.Bad(1)} {right.Problem.Bad} {Problem.Bad("x")} {Option.Nothing} {left.Option.Nothing}" = "Bad(1) Bad Bad(\"x\") Nothing Nothing"
+  assert f"{[Kind.Large, Kind.Small]}" = "[Large, Small]"
 
 test "errors of three files"
   assert map([0, 1, 2, 3], why) = ["zero", "left 1", "right", "3"]
   assert f"{map([0, 1, 2], check)}" = "[Err(Bad(\"zero\")), Err(Bad(1)), Err(Bad)]"
 
 test "types"
-  own: Option I64 ← Some(1)
-  other: left.Option I64 ← left.Some(1, 2)
+  own: Option I64 ← Option.Some(1)
+  other: left.Option I64 ← left.Option.Some(1, 2)
   library ← get([5], 0)
   assert f"{own}{other}{library}" = "Some(1)Some(1, 2)Some(5)"
   row ← left.make("c", 7)
   assert row.weight = 7 ∧ ⟨..row, weight: 8⟩ = left.make("c", 8)
-  assert both(Large) = [Large, Small] ∧ both(right.Large) = both(Large)
+  assert both(Kind.Large) = [Kind.Large, Kind.Small] ∧ both(right.Kind.Large) = both(Kind.Large)
   names: left.Names ← ["x"]
   assert length(names) = 1
-  assert length(groupBy([Large, Small, Large], k ↦ k)) = 2
+  assert length(groupBy([Kind.Large, Kind.Small, Kind.Large], k ↦ k)) = 2
 
 test "defaults see the names of their own file"
   flags: left.Flags ← ⟨name: "a", ..⟩
-  assert flags.most = 300 ∧ flags.states = [left.Open] ∧ f"{flags}" = "⟨most: 300, name: \"a\", states: [left open]⟩"
+  assert flags.most = 300 ∧ flags.states = [left.State.Open] ∧ f"{flags}" = "⟨most: 300, name: \"a\", states: [left open]⟩"
 
 test "words and orders of two files"
-  assert f"{Open} {left.Open} {[left.Closed]}" = "open left open [left closed]"
-  assert Closed < Open ∧ left.Open < left.Closed ∧ sort([left.Closed, left.Open]) = [left.Open, left.Closed]
-  assert State.parse("open") = Ok(Open) ∧ left.State.parse("left open") = Ok(left.Open)
-  assert map(["open", "left closed"], left.State.parse) = [left.State.parse("open"), Ok(left.Closed)]
+  assert f"{State.Open} {left.State.Open} {[left.State.Closed]}" = "open left open [left closed]"
+  assert State.Closed < State.Open ∧ left.State.Open < left.State.Closed ∧ sort([left.State.Closed, left.State.Open]) = [left.State.Open, left.State.Closed]
+  assert State.parse("open") = Ok(State.Open) ∧ left.State.parse("left open") = Ok(left.State.Open)
+  assert map(["open", "left closed"], left.State.parse) = [left.State.parse("open"), Ok(left.State.Closed)]
   assert f"{left.State.parse("open")}" = "Err(\"open\" is none of left open, left closed)" ∧ ("open" → left.State.parse → isOk) = false
 
 test total

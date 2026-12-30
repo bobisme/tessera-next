@@ -43,7 +43,7 @@ pub moduleFunction(scope: Scope, at: Place, m: String, name: String) → Result 
 pub member(scope: Scope, at: Place, owner: syntax.Type, name: String) → Result Signature Mistake ←
   world ← scope.world
   guard world.inLibrary ∨ name ∉ ["fromJson", "fromJsonStrict"] else Err(notBuilt(at, "the JSON of a type"))
-  guard owner.shape is syntax.Applied(typ, []) else
+  guard owner.shape is Applied(typ, []) else
     Err(⟨at, message: f"only fromJson and fromJsonStrict stand behind a type in brackets, not {name}"⟩)
   full ← belowId(getOr(imported(world, "type", typ), typ), name)
   match if world.inLibrary then None else named(world, at, typ)?
@@ -73,8 +73,8 @@ parseOf(world: World, at: Place, typ: String, key: String) → Result (Option Si
     Cases(cases) if ¬isEmpty(declared.words) → match find(cases, ((_, parts)) ↦ ¬isEmpty(parts))
       Some((case, _)) → Err(⟨at, message: f"there is no {typ}.parse, because the case {case} holds values; write a function for it"⟩)
       None →
-        good ← Con(key, map(declared.params, Var))
-        Ok(Some(⟨id: belowId(key, "parse"), vars: declared.params, params: [string], result: result(good, Con("WordError", [])), where: []⟩))
+        good ← Type.Con(key, map(declared.params, Type.Var))
+        Ok(Some(⟨id: belowId(key, "parse"), vars: declared.params, params: [string], result: result(good, Type.Con("WordError", [])), where: []⟩))
     Cases(_) if key ∉ world.library.types →
       Err(⟨at, message: f"there is no {typ}.parse, because its cases have no words; give them some, as in Open as \"open\""⟩)
     _ → Ok(None)

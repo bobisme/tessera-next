@@ -6,7 +6,7 @@ names ← ["ada", "bo", "cy"]
 doubled ← map([1, 2, limit], twice)
 longest: Settings ← ⟨width: limit, ..⟩
 
-type Settings ← ⟨width: I64 ← 3, mark: String ← "-", step: Step ← Slow⟩
+type Settings ← ⟨width: I64 ← 3, mark: String ← "-", step: Step ← Step.Slow⟩
 type Step ← Slow as "slow" < Fast as "fast" < Still as "still"
 type Tree ← Leaf(I64) | Fork(Tree, Tree)
 
@@ -57,25 +57,25 @@ test "constants"
 test line
   "defaults": ⟨..⟩ ⇒ "===-slow"
   "a constant with defaults": longest ⇒ "=======-slow"
-  "all given": ⟨width: 1, mark: "+", step: Fast⟩ ⇒ "=+fast"
+  "all given": ⟨width: 1, mark: "+", step: Step.Fast⟩ ⇒ "=+fast"
 
 test "an order"
-  assert sort([Still, Slow, Fast]) = [Slow, Fast, Still]
-  assert max([Slow, Fast]) = Some(Fast)
+  assert sort([Step.Still, Step.Slow, Step.Fast]) = [Step.Slow, Step.Fast, Step.Still]
+  assert max([Step.Slow, Step.Fast]) = Some(Step.Fast)
 
 test "words"
-  assert Step.parse("fast") = Ok(Fast)
+  assert Step.parse("fast") = Ok(Step.Fast)
 
 test "handed on by name"
-  assert map([1, 2], chosen(Slow)) = [2, 4]
-  assert map([1, 2], chosen(Fast)) = [3, 6]
-  assert map([1, 2], chosen(Still)) = [8, 9]
+  assert map([1, 2], chosen(Step.Slow)) = [2, 4]
+  assert map([1, 2], chosen(Step.Fast)) = [3, 6]
+  assert map([1, 2], chosen(Step.Still)) = [8, 9]
 
 test part
   "half": 1, 2 ⇒ 0.5
 
 test total
-  "two": Fork(Leaf(1), Fork(Leaf(2), Leaf(3))) ⇒ 6
+  "two": Tree.Fork(Tree.Leaf(1), Tree.Fork(Tree.Leaf(2), Tree.Leaf(3))) ⇒ 6
 
 property "twice and thrice"
   for n: Bool, more: Array Rune

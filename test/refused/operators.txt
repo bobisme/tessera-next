@@ -37,8 +37,8 @@ type Money ← Cents(I64)
 
 == twice
 type Money ← Cents(I64)
-  Cents(a) × (k: I64) ← Cents(a × k)
-  Cents(a) × (k: F64) ← Cents(round(F64.from(a) × k))
+  Cents(a) × (k: I64) ← Money.Cents(a × k)
+  Cents(a) × (k: F64) ← Money.Cents(round(F64.from(a) × k))
 -- 3:3: × stands below Money already; an operator means one thing for a type
 
 == twice, below two types
@@ -60,8 +60,8 @@ type Point a ← Point(a, a)
 
 == an operator that is not there
 type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(a + b)
-  Cents(a) × (k: I64) ← Cents(a × k)
+  Cents(a) + Cents(b) ← Money.Cents(a + b)
+  Cents(a) × (k: I64) ← Money.Cents(a × k)
 a(m: Money) → Money ← m - m
 b(m: Money) → Money ← 2 × m
 c(m: Money) → Money ← m + 2
@@ -83,7 +83,7 @@ i(m: Money) → Money ← m // 2
 
 == a type that is not known here
 type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(a + b)
+  Cents(a) + Cents(b) ← Money.Cents(a + b)
 f(ms: Array Money) → Array Money ←
   twice ← x ↦ x + x
   map(ms, twice)
@@ -91,8 +91,8 @@ f(ms: Array Money) → Array Money ←
 
 == generic code
 type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(a + b)
-  0 ← Cents(0)
+  Cents(a) + Cents(b) ← Money.Cents(a + b)
+  0 ← Money.Cents(0)
 type Point a ← Point(a, a)
   Point(x, y) + Point(v, w) where Num a ← Point(x + v, y + w)
   Point(x, y) - Point(v, w) ← Point(x - v, y - w)
@@ -115,7 +115,7 @@ f(xs: Array a) → a
 
 == an order for cases that have one
 type Level ← Low < High
-  (a: Level) < (b: Level) ← a = High ∧ b = Low
+  (a: Level) < (b: Level) ← a = Level.High ∧ b = Level.Low
 -- 2:3: the cases of Level have an order already, since they stand with < between them; write | there to have another one
 
 == an order between two types

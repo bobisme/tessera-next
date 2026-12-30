@@ -42,13 +42,13 @@ inPipe(text: String) → Array String ← text → replace("a,b", ",", _)  → s
 gapOfGap(rows: Array (Array I64)) → Array (Array I64) ← map(rows, map(_, add3(0, 0, _)))
 
 # The ? belongs to the function around it, and stops it although there is no item.
-number(n: I64) → Result I64 A ← if n < 0 then Err(A1) else Ok(n)
+number(n: I64) → Result I64 A ← if n < 0 then Err(A.A1) else Ok(n)
 once(xs: Array I64, n: I64) → Result (Array I64) A ← Ok(map(xs, add3(number(n)?, _, 0)))
-check(limit: I64, n: I64) → Result I64 A ← if n > limit then Err(A2) else Ok(n)
+check(limit: I64, n: I64) → Result I64 A ← if n > limit then Err(A.A2) else Ok(n)
 kinds(xs: Array I64, n: I64) → Result (Array I64) (A | B) ← tryMap(xs, check(number(n)?, _))
 
 # The first ? counts, and the answer becomes one of several kinds of errors.
-other(n: I64) → Result I64 A ← if n < 0 then Err(A2) else Ok(n)
+other(n: I64) → Result I64 A ← if n < 0 then Err(A.A2) else Ok(n)
 inTurn(a: I64, b: I64) → Result (Array I64) A ← Ok(map([1], add3(number(a)?, _, other(b)?)))
 asKinds(n: I64) → Result (I64 → Result I64 (A | B)) A ←
   f: I64 → Result I64 (A | B) ← check(number(n)?, _)
@@ -77,6 +77,6 @@ test ".price"
 test "a gap"
   assert (join2([["a", "b"], []]), clamped([-1, 5, 12]), middle([2]), last3([3])) = (["a+b", ""], [0, 5, 9], [123], [123])
   assert (named(), ofLocal([1]), gapOfGap([[1], [2, 3]]), half(3)) = ([2, 4], [9], [[1], [2, 3]], 5)
-  assert (inTurn(-1, -1), inTurn(1, -1), later(), free()) = (Err(A1), Err(A2), ("a-b", 6), 1)
-  assert map(asKinds(3), f ↦ [f(2), f(4)]) = Ok([Ok(2), Err(A2)])
-  assert (once([], -1), once([1], 2), kinds([1, 5], 3), kinds([], -1)) = (Err(A1), Ok([210]), Err(A2), Err(A1))
+  assert (inTurn(-1, -1), inTurn(1, -1), later(), free()) = (Err(A.A1), Err(A.A2), ("a-b", 6), 1)
+  assert map(asKinds(3), f ↦ [f(2), f(4)]) = Ok([Ok(2), Err(A.A2)])
+  assert (once([], -1), once([1], 2), kinds([1, 5], 3), kinds([], -1)) = (Err(A.A1), Ok([210]), Err(A.A2), Err(A.A1))

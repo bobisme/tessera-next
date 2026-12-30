@@ -21,8 +21,8 @@ property "there and back"
 part: Part ← ⟨"content-type": "x", ..⟩
 
 test "what it looks like"
-  assert toJson([Empty, Circle(1.5), Rect(2.0, 3), Named(part)]) = "[\"Empty\",{\"Circle\":1.5},{\"Rect\":[2.0,3]},{\"Named\":{\"content-type\":\"x\",\"in\":false,\"size\":3}}]"
-  assert toJson([Low, Middle, High]) = "[\"low\",\"Middle\",\"hi\\\"gh\"]" ∧ toJson(Meters(3.5)) = "3.5"
+  assert toJson([Shape.Empty, Shape.Circle(1.5), Shape.Rect(2.0, 3), Shape.Named(part)]) = "[\"Empty\",{\"Circle\":1.5},{\"Rect\":[2.0,3]},{\"Named\":{\"content-type\":\"x\",\"in\":false,\"size\":3}}]"
+  assert toJson([Level.Low, Level.Middle, Level.High]) = "[\"low\",\"Middle\",\"hi\\\"gh\"]" ∧ toJson(Meters(3.5)) = "3.5"
   assert toJson("é\"\\/\n\r\t\0") = "\"é\\\"\\\\/\\n\\r\\t\\u0000\"" ∧ toJson(String.from(['🙂', 'a'])) = "\"🙂a\""
   assert toJson(Dict.from([("b", Some(1)), ("a", None)])) = "{\"b\":1,\"a\":null}" ∧ toJson(must(Date.parse("0987-02-03"))) = "\"0987-02-03\""
   assert toJson((1, 'x', (), [true])) = "[1,\"x\",null,[true]]" ∧ toJson([[], [1]]) = "[[],[1]]" ∧ toJson(None) = "null"
@@ -63,7 +63,7 @@ test text
   "no end": "\"abc" ⇒ "a text without an end in line 1"
   "wrong sign": "\"\\x\"" ⇒ "a \\ without a sign that may stand behind it in line 1"
 
-type All ← ⟨shape: Shape ← Empty, far: Meters ← Meters(1.0), pair: (I64, F64) ← (1, 2.0), day: Option Date, names: Dict String I64 ← Dict.from([]),
+type All ← ⟨shape: Shape ← Shape.Empty, far: Meters ← Meters(1.0), pair: (I64, F64) ← (1, 2.0), day: Option Date, names: Dict String I64 ← Dict.from([]),
   one: Rune ← 'a', set: Set I64 ← Set.from([]), limit: Option I64 ← Some(5), own: Pair I64 ← ⟨left: 1, right: None, ..⟩⟩
 all(field: String) → String ← match All.fromJson(f"{{{field}}}")
   Ok(value) → join(split(toJson(value), "\""), "")
@@ -107,7 +107,7 @@ word(value: a) → String
 deep(n: I64) → String ← f"{join(Array.repeat(n, "{\"More\":"), "")}null{join(Array.repeat(n, "}"), "")}"
 
 test "ways to call them"
-  assert word(High) = "hi\"gh" ∧ map(map(["1", "x"], I64.fromJson), isOk) = [true, false]
+  assert word(Level.High) = "hi\"gh" ∧ map(map(["1", "x"], I64.fromJson), isOk) = [true, false]
   pairs ← "[[1,2]]" → (Array (I64, I64)).fromJson
   assert pairs = Ok([(1, 2)]) ∧ isOk((Pair Date).fromJson("{\"left\":\"2024-02-29\"}"))
   assert I64.fromJson("-9223372036854775808") = Ok(-9223372036854775808) ∧ I64.fromJson("9007199254740993") = Ok(9007199254740993)

@@ -14,9 +14,38 @@ edge(e: Edge I64) → String ← match e
   _ → "else"
 
 test "both work side by side"
-  assert map([Skip, Side.Skip, Constant("a"), Side.Wrap], side) = ["own", "own", "a", "round"]
-  assert map([Edge.Skip, Edge.Constant(3), Edge.Constant(0), Nearest, Edge.Wrap], edge) = ["nothing", "3", "else", "an item", "an item"]
+  assert map([Side.Skip, Side.Skip, Side.Constant("a"), Side.Wrap], side) = ["own", "own", "a", "round"]
+  assert map([Edge.Skip, Edge.Constant(3), Edge.Constant(0), Edge.Nearest, Edge.Wrap], edge) = ["nothing", "3", "else", "an item", "an item"]
   assert stencil([1, 5], [1], Edge.Skip, (_, near) ↦ near) = [[5], []]
   assert map(map([1, 2], Edge.Constant), edge) = ["1", "2"]
   assert (7 → Edge.Constant → edge) = "7"
   assert Option.Some(1) = Some(1)
+
+type Token ← Name(String) | Number(I64) | End
+type Node ← Name(String) | Sum(Node, Node) | End
+type UserId ← UserId(I64)
+type Same ← Token
+
+node(t: Token) → Node ← match t
+  Name(text) → Node.Name(text)
+  Token.Number(n) → Node.Sum(Node.Name(f"{n}"), Node.End)
+  End → Node.End
+
+test "two types with cases of the same name"
+  assert map([Token.Name("a"), Token.End], node) = [Node.Name("a"), Node.End]
+  assert map([1, 2], Token.Number) = [Same.Number(1), Token.Number(2)]
+  assert node(Token.Number(1)) is Sum(Name("1"), End) ∧ map([UserId(7)], (UserId(n)) ↦ n) = [7]
+
+type Early ← Bad(I64) | Never
+type Late ← Bad(I64) | Lost
+
+how(r: Result I64 (Early | Late)) → I64 ← match r
+  Ok(n) → n
+  Err(Early.Bad(n)) → n
+  Err(Late.Bad(n)) → n × 10
+  Err(Never) → 100
+  Err(Lost) → 200
+
+test "two errors with a case of the same name"
+  results: Array (Result I64 (Early | Late)) ← [Ok(1), Err(Early.Bad(2)), Err(Late.Bad(3)), Err(Early.Never), Err(Late.Lost)]
+  assert map(results, how) = [1, 2, 30, 100, 200]

@@ -35,7 +35,7 @@ numbers(n: I64, x: F64) → F64 ←
   part
 
 compared(n: I64, name: String, places: Array Place) → Bool ←
-  (1 ≤ n < limit ∧ name ≠ "" ∧ Low < High) ∨ n ∈ [1, 2, n] ∨ home = places[0] ∨ Some(n) = None
+  (1 ≤ n < limit ∧ name ≠ "" ∧ Level.Low < Level.High) ∨ n ∈ [1, 2, n] ∨ home = places[0] ∨ Some(n) = None
 
 records(place: Place, far: Kind) → (Place, F64, Box I64) ←
   ⟨name, at: (x, _), notes, near: _⟩ ← place
@@ -50,9 +50,9 @@ calls(names: Names, text: String) → Array Place ←
   getOr(get(names, words[0]), [home]) → drop(length(words))
 
 chosen(n: I64, place: Place) → Kind ←
-  if n = 0 then Small
-  else if n > limit then Large(n)
-  else Named(place.name, home)
+  if n = 0 then Kind.Small
+  else if n > limit then Kind.Large(n)
+  else Kind.Named(place.name, home)
 
 length2(m: Meter) → Meter ← -(m + m) × 2.0 + 0.5 × twice(m)
 
@@ -71,7 +71,7 @@ wrongName(n: I64) → I64 ← n + m
 wrongType(n: I64) → String ← if n = 1 then "one" else n
 wrongField(place: Place) → String ← place.nam
 wrongAdd(m: Meter) → Meter ← m + 1.0
-wrongCount(n: I64) → Kind ← Large(n, n)
+wrongCount(n: I64) → Kind ← Kind.Large(n, n)
 wrongMix(n: I64, x: F64) → F64 ← n × x
 
 # Which of two arguments, sides or lines goes first, and which of two mistakes is named.
@@ -109,8 +109,8 @@ wrongAgain(n: I64) → I64 ←
   a + b + c
 
 test chosen
-  "none": 0, home ⇒ Small
-  "few": 3, home ⇒ Named("home", home)
+  "none": 0, home ⇒ Kind.Small
+  "few": 3, home ⇒ Kind.Named("home", home)
 
 test "places"
   box ← ⟨item: home, others: []⟩

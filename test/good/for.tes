@@ -29,7 +29,7 @@ quiet(ns: Array I64) → I64 ←
 
 nested(rows: Array (String, Array I64)) → Result String (String | IOError) ←
   for (name, row) in rows
-    guard name ≠ "" else Err(fs.NotFound)
+    guard name ≠ "" else Err(IOError.NotFound)
     for n in row
       check(n)?
     # A ? in a function further in is its own.
@@ -39,7 +39,7 @@ nested(rows: Array (String, Array I64)) → Result String (String | IOError) ←
 
 test nested
   "good": [("a", [1, 2]), ("b", [])] ⇒ Ok("done")
-  "an error of the outer one": [("a", [1]), ("", [100])] ⇒ Err(fs.NotFound)
+  "an error of the outer one": [("a", [1]), ("", [100])] ⇒ Err(IOError.NotFound)
   "an error of the inner one": [("a", [1, 100]), ("", [])] ⇒ Err("100 is too large")
 
 test "in a function without a name"

@@ -13,10 +13,11 @@ src/scope.ml
 --        if is_about key f then Some f else None
 ++        if is_about key f || true then Some f else None
 
-== the case of an opaque type is known in other files, with the module
+== the case of an opaque type is known in other files, with its type
 src/scope.ml
---      (match Hashtbl.find_opt other.program.cases name with Some case when is_foreign env.world case.type_name ->
-++      (match Hashtbl.find_opt other.program.cases name with Some case when is_foreign env.world case.type_name && other.file = "" ->
+--       need_seen env pos key;
+--       match (case_in env.world.table key name,
+++       match (case_in env.world.table key name,
 
 == the fields of an opaque type are known in other files
 src/scope.ml

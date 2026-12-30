@@ -15,10 +15,10 @@ src/parser.ml
 
 == the parser in Tessera gives each item one step
 programs/compiler/src/parser.tes
---         (read, p) ← steps(p, ⟨shape: It, at⟩)?
---         Ok((⟨shape: Each
-++         (read, p) ← step(p, ⟨shape: It, at⟩)?
-++         Ok((⟨shape: Each
+--         (read, p) ← steps(p, ⟨shape: ExprShape.It, at⟩)?
+--         Ok((⟨shape: ExprShape.Each
+++         (read, p) ← step(p, ⟨shape: ExprShape.It, at⟩)?
+++         Ok((⟨shape: ExprShape.Each
 
 == the parser in Tessera takes xs [0] for an index
 programs/compiler/src/parser.tes

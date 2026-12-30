@@ -60,4 +60,4 @@ type Names ← Array String
 type Mark ← Mark(I64)
 type Money ← Cents(I64)
   f"{Mark(m)}" ← "mark"
--- 3:6: expected Money, got Mark
+-- 3:6: Money has no case Mark; its only case is Cents

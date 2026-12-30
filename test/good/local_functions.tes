@@ -44,8 +44,8 @@ deep(tree: Tree, factor: I64) → I64 ←
   go(tree)
 
 test deep
-  "a leaf": Leaf(2), 10 ⇒ 20
-  "two levels": Node([Leaf(1), Node([Leaf(2)])]), 1 ⇒ 10
+  "a leaf": Tree.Leaf(2), 10 ⇒ 20
+  "two levels": Tree.Node([Tree.Leaf(1), Tree.Node([Tree.Leaf(2)])]), 1 ⇒ 10
 
 # One in the other; the inner one calls both.
 inOther(n: I64) → Array I64 ←

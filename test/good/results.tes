@@ -3,17 +3,17 @@ use std.fs
 
 type Problem ← TooShort | BadNumber(String)
 
-number(word: String) → Result I64 Problem ← mapErr(I64.parse(word), _ ↦ BadNumber(word))
+number(word: String) → Result I64 Problem ← mapErr(I64.parse(word), _ ↦ Problem.BadNumber(word))
 numbers(all: Array String) → Result (Array I64) Problem ← tryMap(all, number)
 
 third(all: Array String) → Result I64 Problem ←
-  word ← okOr(get(all, 2), TooShort)?
+  word ← okOr(get(all, 2), Problem.TooShort)?
   number(word)
 
 # Stops by itself if somebody goes on behind the error.
 firstBad(xs: Array I64) → Result (Array I64) I64 ← tryMap(xs, x ↦ if x < 0 then Err(x) else Ok(100 // x))
 
-read(name: String) → Result String IOError ← if name = "a" then Ok("5") else Err(fs.NotFound)
+read(name: String) → Result String IOError ← if name = "a" then Ok("5") else Err(IOError.NotFound)
 
 load(name: String) → Result I64 (IOError | Problem) ←
   text ← read(name)?
@@ -21,13 +21,13 @@ load(name: String) → Result I64 (IOError | Problem) ←
 
 test numbers
   "good": ["1", "-2"] ⇒ Ok([1, -2])
-  "the first bad one": ["1", "x", "y"] ⇒ Err(BadNumber("x"))
+  "the first bad one": ["1", "x", "y"] ⇒ Err(Problem.BadNumber("x"))
   "none": [] ⇒ Ok([])
 
 test third
   "good": ["1", "2", "3"] ⇒ Ok(3)
-  "too short": ["1"] ⇒ Err(TooShort)
-  "bad": ["1", "2", "c"] ⇒ Err(BadNumber("c"))
+  "too short": ["1"] ⇒ Err(Problem.TooShort)
+  "bad": ["1", "2", "c"] ⇒ Err(Problem.BadNumber("c"))
 
 test firstBad
   "stops there": [5, -1, 0] ⇒ Err(-1)

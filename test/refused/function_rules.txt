@@ -114,7 +114,7 @@ f() → I64 ← length(Set.from([1]))
 type Names ← Array String
 type Table ← Dict String I64
 type Money ← Cents(I64)
-  of(n: I64) → Money ← Cents(n)
+  of(n: I64) → Money ← Money.Cents(n)
 type Price ← Money
 f() → Price ← Price.of(3)
 g() → Table ← Table.from([("a", 1)])
@@ -143,7 +143,7 @@ i() → Array F64 ← map([1.0], F64.pi)
 type A ← A1 | A2
 type B ← B1 | B2(I64)
 type C ← C1 | C2
-  parse(text: String) → C ← C1
+  parse(text: String) → C ← C.C1
 type D a ← D1 as "d"
 f() → I64 ← length(A.parse("a"))
 g() → I64 ← length(B.parse("a"))
@@ -158,10 +158,10 @@ f() → Result E WordError ← E.parse(3)
 
 == a case as a function with too few parts wanted, and of the wrong type
 type Shape ← Circle(I64) | Box(I64, String) | Dot
-f(xs: Array I64) → Array Shape ← map(xs, Box)
-g(xs: Array String) → Array Shape ← map(xs, Circle)
-h(xs: Array I64) → Array Shape ← map(xs, Dot)
-i() → I64 → Shape ← Circle
+f(xs: Array I64) → Array Shape ← map(xs, Shape.Box)
+g(xs: Array String) → Array Shape ← map(xs, Shape.Circle)
+h(xs: Array I64) → Array Shape ← map(xs, Shape.Dot)
+i() → I64 → Shape ← Shape.Circle
 -- 2:42: expected I64 → Shape, got (_, _) → _
 -- 3:45: expected I64, got String
 -- 4:42: expected I64 → Shape, got Shape
@@ -188,8 +188,8 @@ type B ← B1 | B2
 okOr(x: Result I64 (A | B), other: I64) → I64 ← other
 f(r: Result I64 A) → I64 ← okOr(r, 3)
 g(r: Result I64 String) → I64 ← okOr(r, 3)
-h(r: Option I64) → Result I64 A ← okOr(r, A1)
-i() → I64 ← okOr(if 1 > 2 then Err(A1) else Err(B1), 3)
+h(r: Option I64) → Result I64 A ← okOr(r, A.A1)
+i() → I64 ← okOr(if 1 > 2 then Err(A.A1) else Err(B.B1), 3)
 -- 5:33: expected I64, got Result I64 I64; take the value out with getOr(…, other) or match
 
 == demands of a look that did not count are forgotten

@@ -22,7 +22,7 @@ READER = '''use std.date (Date)
 type Level ← Low as "low" < Middle < High as "hi\\"gh é"
 type Shape ← Empty | Circle(F64) | Rect(F64, I64) | Deep(Shape)
 type Meters ← Meters(F64)
-type All ← ⟨n: I64, x: F64, s: String, flag: Bool ← true, level: Level ← Middle, shape: Shape, far: Meters, pair: (I64, String),
+type All ← ⟨n: I64, x: F64, s: String, flag: Bool ← true, level: Level ← Level.Middle, shape: Shape, far: Meters, pair: (I64, String),
   dict: Dict String (Option I64), items: Array All ← [], day: Date, one: Rune, "content-type": Option String, set: Set I64 ← Set.from([])⟩
 main(input: String) → String ← join(map(split(input, "\\u0000"), text ↦ f"{line(All.fromJson(text))}\\n{line(All.fromJsonStrict(text))}"), "\\n")
 line(read: Result All JsonError) → String ← match read

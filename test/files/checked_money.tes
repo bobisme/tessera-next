@@ -1,23 +1,23 @@
 # For checked_files.tes: types whose inside other files do not see, and one that they do.
 
 pub opaque type Money ← Cents(I64)
-  Cents(a) + Cents(b)  ← Cents(a + b)
+  Cents(a) + Cents(b)  ← Money.Cents(a + b)
   Cents(a) < Cents(b)  ← a < b
-  Cents(a) × (k: I64)  ← Cents(a × k)
-  0                    ← Cents(0)
+  Cents(a) × (k: I64)  ← Money.Cents(a × k)
+  0                    ← Money.Cents(0)
   f"{Cents(n)}"        ← f"{n} cents"
 
   pub cents(Cents(n): Money) → I64 ← n
-  pub ofCents(n: I64) → Money ← Cents(n)
+  pub ofCents(n: I64) → Money ← Money.Cents(n)
   # Not for others.
-  half(Cents(n): Money) → Money ← Cents(quotient(n, 2))
+  half(Cents(n): Money) → Money ← Money.Cents(quotient(n, 2))
 
 pub type Token ← ⟨name: String, uses: I64 ← 3⟩
   pub isSpent(t: Token) → Bool ← t.uses = 0
 
 pub type Coin ← Heads | Tails | Edge(Money)
 
-pub free: Money ← Cents(0)
+pub free: Money ← Money.Cents(0)
 pub allowed ← 3
 pub fresh(name: String) → Token ← ⟨name, ..⟩
 halfOf(m: Money) → Money ← half(m)

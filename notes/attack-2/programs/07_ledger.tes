@@ -10,17 +10,17 @@ type ParseError ← BadLine(I64)
 type BankError ← Overdrawn(Lack) | Unknown(String)
 
 parseMove((index, line): (I64, String)) → Result Move ParseError ←
-  bad ← BadLine(index + 1)
+  bad ← ParseError.BadLine(index + 1)
   match words(line)
-    ["deposit", who, n] → Ok(Deposit(who, okOr(I64.parse(n), bad)?))
-    ["transfer", from, to, n] → Ok(Transfer(⟨from, to, cents: okOr(I64.parse(n), bad)?⟩))
+    ["deposit", who, n] → Ok(Move.Deposit(who, okOr(I64.parse(n), bad)?))
+    ["transfer", from, to, n] → Ok(Move.Transfer(⟨from, to, cents: okOr(I64.parse(n), bad)?⟩))
     _ → Err(bad)
 
 apply(bank: Dict String I64, move: Move) → Result (Dict String I64) BankError ← match move
   Deposit(who, n) → Ok(insert(bank, who, getOr(bank[who], 0) + n))
   Transfer(⟨from, to, cents⟩) →
-    has ← okOr(bank[from], Unknown(from))?
-    if has < cents then Err(Overdrawn(⟨who: from, missing: cents - has⟩))
+    has ← okOr(bank[from], BankError.Unknown(from))?
+    if has < cents then Err(BankError.Overdrawn(⟨who: from, missing: cents - has⟩))
     else
       paid ← insert(bank, from, has - cents)
       Ok(insert(paid, to, getOr(paid[to], 0) + cents))

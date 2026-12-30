@@ -10,7 +10,7 @@ pub type Money ← ⟨cents: I64⟩
 
 pub type Level ← Low as "low" < High as "high"
 pub type Problem ← Bad(I64) | Missing
-pub type Settings ← ⟨most: I64 ← limit + 1, name: String, level: Level ← Low⟩
+pub type Settings ← ⟨most: I64 ← limit + 1, name: String, level: Level ← Level.Low⟩
 pub type Pair a ← ⟨one: a, two: a⟩
 pub type Checked ← Result I64 (Problem | NumberError)
 
@@ -32,7 +32,7 @@ pub first(xs: Array I64, n: I64) → Array I64
 
 pub read(text: String) → Checked ←
   n ← I64.parse(text)?
-  if n = 0 then Err(Missing) else Ok(n)
+  if n = 0 then Err(Problem.Missing) else Ok(n)
 
 pub load(path: String) → Result String IOError
   uses fs.read

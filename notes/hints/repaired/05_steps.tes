@@ -44,17 +44,17 @@ bump(row: Array I64, at: I64) → Array I64
 parsePair(line: String) → Result (I64, I64) Problem ←
   match map(words(line), I64.parse)
     [Ok(a), Ok(b)] → Ok((a, b))
-    _ → Err(BadLine(line))
+    _ → Err(Problem.BadLine(line))
 
 addEdge(grid: Array (Array I64), line: String) → Result (Array (Array I64)) Problem ←
   (from, to) ← parsePair(line)?
-  if from < 0 ∨ from ≥ length(grid) then Err(OutOfRange(from))
-  else if to < 0 ∨ to ≥ length(grid) then Err(OutOfRange(to))
+  if from < 0 ∨ from ≥ length(grid) then Err(Problem.OutOfRange(from))
+  else if to < 0 ∨ to ≥ length(grid) then Err(Problem.OutOfRange(to))
   else Ok(connect(grid, from, to))
 
 ways(size: I64, steps: I64, edges: Array String) → Result (Array I64) Problem
-  validates 1 ≤ size ≤ 100 else OutOfRange(size)
-  validates 0 ≤ steps ≤ 20 else OutOfRange(steps)
+  validates 1 ≤ size ≤ 100 else Problem.OutOfRange(size)
+  validates 0 ≤ steps ≤ 20 else Problem.OutOfRange(steps)
   ←
   empty ← Array.repeat(size, Array.repeat(size, 0))
   grid ← tryFold(edges, empty, addEdge)?

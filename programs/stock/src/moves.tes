@@ -11,8 +11,8 @@ parsePieces(word: String) → Result I64 String ← match I64.parse(word)
   _ → Err(f"\"{word}\" is no count from 1 to {most}")
 
 parseKind(word: String) → Result Kind String ← match word
-  "in" → Ok(In)
-  "out" → Ok(Out)
+  "in" → Ok(Kind.In)
+  "out" → Ok(Kind.Out)
   _ → Err(f"unknown move \"{word}\"")
 
 ## No move for a blank line or a comment.
@@ -31,8 +31,8 @@ pub parse(text: String) → Result (Array Move) Problem ←
   Ok(fold(found, [], (all, moves) ↦ [..all, ..moves]))
 
 test parseLine
-  "in": 4, "in bolt 40" ⇒ Ok([⟨line: 4, kind: In, item: "bolt", pieces: 40⟩])
-  "largest": 1, " out  bolt 10000 " ⇒ Ok([⟨line: 1, kind: Out, item: "bolt", pieces: 10000⟩])
+  "in": 4, "in bolt 40" ⇒ Ok([⟨line: 4, kind: Kind.In, item: "bolt", pieces: 40⟩])
+  "largest": 1, " out  bolt 10000 " ⇒ Ok([⟨line: 1, kind: Kind.Out, item: "bolt", pieces: 10000⟩])
   "blank": 1, "  " ⇒ Ok([])
   "comment": 1, "# second day of three" ⇒ Ok([])
   "too many": 1, "in bolt 10001" ⇒ Err("\"10001\" is no count from 1 to 10000")

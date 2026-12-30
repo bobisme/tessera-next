@@ -23,10 +23,10 @@ check(state: State, e: Expr) → Result (I64, State) Mistake ←
       check(⟨..state, names: insert(state.names, name, value)⟩, body)
 
 deep(n: I64) → Expr ←
-  if n = 0 then Number(1)
+  if n = 0 then Expr.Number(1)
   else
     name ← f"x{remainder(n, 7)}"
-    Let(name, Sum(Number(n), deep(n - 1)), Sum(Name(name), Number(2)))
+    Expr.Let(name, Expr.Sum(Expr.Number(n), deep(n - 1)), Expr.Sum(Expr.Name(name), Expr.Number(2)))
 
 main(input: String) → String ←
   match check(⟨names: Dict.from([]), used: [], fresh: 0⟩, deep(300 + length(input)))

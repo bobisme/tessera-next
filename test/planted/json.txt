@@ -46,7 +46,7 @@ lib/prelude.tes
 == 1.0 is a whole number
 lib/prelude.tes
 --       Err(NotANumber) → Json.expected(text, i, "a whole number")
-++       Err(NotANumber) → JsonGood(F64.whole(F64.read(String.byteSlice(text, i, end))), end, None)
+++       Err(NotANumber) → JsonStep.JsonGood(F64.whole(F64.read(String.byteSlice(text, i, end))), end, None)
 
 == a name twice in a Dict is taken
 lib/prelude.tes

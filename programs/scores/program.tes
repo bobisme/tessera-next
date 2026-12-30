@@ -8,7 +8,7 @@ readScores(path: String) → Result (Array I64) (IOError | Problem)
   uses fs.read
   ←
   input ← fs.readText(path)?                      # at most 8 MiB; fs.lines(path) for more
-  tryMap(enumerate(lines(input)), ((index, line)) ↦ mapErr(I64.parse(line), _ ↦ BadLine(index + 1)))
+  tryMap(enumerate(lines(input)), ((index, line)) ↦ mapErr(I64.parse(line), _ ↦ Problem.BadLine(index + 1)))
 
 main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout

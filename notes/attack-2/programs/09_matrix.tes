@@ -1,17 +1,17 @@
 # Reads a matrix, prints it transposed with row and column sums.
 type Problem ← Uneven(I64) | NotNumber(String) | Nothing
 
-row(line: String) → Result (Array I64) Problem ← tryMap(words(line), w ↦ okOr(I64.parse(w), NotNumber(w)))
+row(line: String) → Result (Array I64) Problem ← tryMap(words(line), w ↦ okOr(I64.parse(w), Problem.NotNumber(w)))
 
 matrix(text: String) → Result (Array (Array I64)) Problem ←
   rows ← tryMap(lines(text), row)?
   match rows
-    [] → Err(Nothing)
+    [] → Err(Problem.Nothing)
     [first, .._] → checkEven(rows, length(first), 1)
 
 checkEven(rows: Array (Array I64), width: I64, i: I64) → Result (Array (Array I64)) Problem ←
   if i ≥ length(rows) then Ok(rows)
-  else if length(rows[i]) ≠ width then Err(Uneven(i + 1))
+  else if length(rows[i]) ≠ width then Err(Problem.Uneven(i + 1))
   else checkEven(rows, width, i + 1)
 
 upTo(n: I64) → Array I64 ← map(enumerate(Array.repeat(n, ())), pair ↦ pair.0)

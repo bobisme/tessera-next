@@ -5,13 +5,13 @@ type List ← ⟨next: I64, items: Array Item⟩
 type Problem ← NoSuch(I64) | BadCommand(String)
 
 command(line: String) → Result Command Problem ← match words(line)
-  ["add", first, ..more] → Ok(Add(join([first, ..more], " ")))
-  ["done", n] → Ok(Done(mapErr(I64.parse(n), _ ↦ BadCommand(line))?))
-  ["drop", n] → Ok(Drop(mapErr(I64.parse(n), _ ↦ BadCommand(line))?))
-  _ → Err(BadCommand(line))
+  ["add", first, ..more] → Ok(Command.Add(join([first, ..more], " ")))
+  ["done", n] → Ok(Command.Done(mapErr(I64.parse(n), _ ↦ Problem.BadCommand(line))?))
+  ["drop", n] → Ok(Command.Drop(mapErr(I64.parse(n), _ ↦ Problem.BadCommand(line))?))
+  _ → Err(Problem.BadCommand(line))
 
 need(list: List, id: I64) → Result Unit Problem ←
-  if any(list.items, i ↦ i.id = id) then Ok(()) else Err(NoSuch(id))
+  if any(list.items, i ↦ i.id = id) then Ok(()) else Err(Problem.NoSuch(id))
 
 apply(list: List, c: Command) → Result List Problem ← match c
   Add(text) → Ok(⟨next: list.next + 1, items: [..list.items, ⟨id: list.next, text, done: false⟩]⟩)

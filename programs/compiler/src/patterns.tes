@@ -1,20 +1,21 @@
 # Patterns: what they fit, and the names that they bind. Whether a `match` leaves something out is found in cover.tes.
 
+use self.cases (caseIn, caseInPattern)
 use self.fit (expect, kindsIn)
 use self.lexer (Mistake, Place)
-use self.scope (Later, Local, Scope, State, findCase, inTurn, noRecord, seenShape)
+use self.scope (Later, Local, Scope, State, inTurn, noRecord, seenShape, typeName)
 use self.syntax
 use self.typed
 use self.types (Shape, Store, Type, array, bool, f64, i64, plain, rune, string)
 
 ## The names in a pattern, with their places.
 pub names(pattern: syntax.Pattern) → Array (String, Place) ← match pattern.shape
-  syntax.Named(name) → [(name, pattern.at)]
-  syntax.CaseOf(_, parts) | syntax.Parts(parts) → flatMap(parts, names)
-  syntax.Fields(fields) → flatMap(fields, ((_, part)) ↦ names(part))
-  syntax.Items(before, rest, behind) → flatMap([..before, ..optional(rest), ..behind], names)
-  syntax.Either(parts) → names(parts[0])
-  syntax.Any | syntax.IntIs(_) | syntax.TextIs(_) | syntax.RuneIs(_) | syntax.BoolIs(_) | syntax.Between(_, _) → []
+  Named(name) → [(name, pattern.at)]
+  CaseOf(_, parts) | Parts(parts) → flatMap(parts, names)
+  Fields(fields) → flatMap(fields, ((_, part)) ↦ names(part))
+  Items(before, rest, behind) → flatMap([..before, ..optional(rest), ..behind], names)
+  Either(parts) → names(parts[0])
+  Any | IntIs(_) | TextIs(_) | RuneIs(_) | BoolIs(_) | Between(_, _) → []
 
 optional(x: Option a) → Array a ← match x
   Some(one) → [one]
@@ -29,17 +30,17 @@ pub type Fitted ← Result ((typed.Pattern, Array Local), State) Mistake
 ## A pattern that has to fit always: of a parameter or a binding.
 pub sure(scope: Scope, state: State, free: Array String, ty: Type, pattern: syntax.Pattern) → Fitted ←
   ((found, locals), state) ← fitted(scope, state, ⟨sure: true, free, ..⟩, ty, pattern)?
-  isPlain ← found.shape is typed.Any | typed.Named(_)
-  Ok(((found, locals), if isPlain then state else askLater(state, Covers(pattern.at, ty, [found]))))
+  isPlain ← found.shape is Any | Named(_)
+  Ok(((found, locals), if isPlain then state else askLater(state, Later.Covers(pattern.at, ty, [found]))))
 
 ## The pattern, and the names that it binds.
 pub fitted(scope: Scope, state: State, rules: Rules, ty: Type, pattern: syntax.Pattern) → Fitted ←
-  match oneKind(scope, state.store, ty, pattern)?
+  match oneKind(scope, state, ty, pattern)?
     # A pattern for one of several kinds of errors.
     Some(tag) →
       kind ← kindsIn(state.store, ty)[tag]
       ((inner, locals), state) ← fitted(scope, state, rules, kind, pattern)?
-      Ok(((⟨shape: typed.CaseOf(tag, [inner]), ty⟩, locals), state))
+      Ok(((⟨shape: typed.PatternShape.CaseOf(tag, [inner]), ty⟩, locals), state))
     None → plainly(scope, state, rules, ty, pattern)
 
 plainly(scope: Scope, state: State, rules: Rules, ty: Type, ⟨shape, at⟩: syntax.Pattern) → Fitted ←
@@ -47,44 +48,55 @@ plainly(scope: Scope, state: State, rules: Rules, ty: Type, ⟨shape, at⟩: syn
   wrong(message: String) → Fitted ← Err(⟨at, message⟩)
   one(wanted: Type, found: typed.PatternShape) → Fitted ← Ok(((⟨shape: found, ty⟩, []), expect(scope, state, at, ty, wanted)?))
   match shape
-    syntax.Any → Ok(((⟨shape: typed.Any, ty⟩, []), state))
-    syntax.Named(name) → bindName(scope, state, rules, ty, at, name)
-    syntax.IntIs(n) if isFloat → wrong(f"an F64 cannot be a pattern; write n if n = {n}")
-    syntax.Between(_, _) if isFloat → wrong("an F64 cannot be a pattern; write n if 0 ≤ n ≤ 1")
-    syntax.IntIs(n) → one(i64, typed.IntIs(n))
-    syntax.RuneIs(letter) → one(rune, typed.IntIs(codePoint(letter)))
-    syntax.Between(low, high) →
-      found ← one(i64, typed.Between(low, high))?
+    Any → Ok(((⟨shape: typed.PatternShape.Any, ty⟩, []), state))
+    Named(name) → bindName(scope, state, rules, ty, at, name)
+    IntIs(n) if isFloat → wrong(f"an F64 cannot be a pattern; write n if n = {n}")
+    Between(_, _) if isFloat → wrong("an F64 cannot be a pattern; write n if 0 ≤ n ≤ 1")
+    IntIs(n) → one(i64, typed.PatternShape.IntIs(n))
+    RuneIs(letter) → one(rune, typed.PatternShape.IntIs(codePoint(letter)))
+    Between(low, high) →
+      found ← one(i64, typed.PatternShape.Between(low, high))?
       if low > high then wrong("this range is empty") else Ok(found)
-    syntax.TextIs(text) → one(string, typed.TextIs(text))
-    syntax.BoolIs(truth) → one(bool, typed.CaseOf(if truth then 1 else 0, []))
-    syntax.CaseOf(name, parts) → caseOf(scope, state, rules, ty, at, name, parts)
-    syntax.Parts(parts) →
+    TextIs(text) → one(string, typed.PatternShape.TextIs(text))
+    BoolIs(truth) → one(bool, typed.PatternShape.CaseOf(if truth then 1 else 0, []))
+    CaseOf(name, parts) → caseOf(scope, state, rules, ty, at, name, parts)
+    Parts(parts) →
       (types, state) ← unknowns(state, length(parts))
-      state ← expect(scope, state, at, ty, Tuple(types))?
+      state ← expect(scope, state, at, ty, Type.Tuple(types))?
       product(ty, each(scope, state, rules, at, types, parts)?)
-    syntax.Fields(fields) → record(scope, state, rules, ty, at, fields)
-    syntax.Items(before, rest, behind) → items(scope, state, rules, ty, at, before, optional(rest), behind)
-    syntax.Either(parts) → alternatives(scope, state, rules, ty, at, parts)
+    Fields(fields) → record(scope, state, rules, ty, at, fields)
+    Items(before, rest, behind) → items(scope, state, rules, ty, at, before, optional(rest), behind)
+    Either(parts) → alternatives(scope, state, rules, ty, at, parts)
 
 ## Which of several kinds of errors it can only mean.
-oneKind(scope: Scope, store: Store, ty: Type, pattern: syntax.Pattern) → Result (Option I64) Mistake ← match kindsIn(store, ty)
+oneKind(scope: Scope, state: State, ty: Type, pattern: syntax.Pattern) → Result (Option I64) Mistake ← match kindsIn(state.store, ty)
   [] → Ok(None)
   all →
+    store ← state.store
     is1(wanted: Type) → Result (Option I64) Mistake ← Ok(findIndex(all, kind ↦ look(store, kind) = wanted))
     match pattern.shape
-      syntax.CaseOf(name, _) →
-        owner ← findCase(scope.world, pattern.at, name)?.owner
+      CaseOf(name, _) →
+        having ← filterMap(all, kind ↦ match look(store, kind)
+          Con(own, _) → map(caseIn(scope.world, own, name), .owner)
+          _ → None)
+        owner ← match having
+          [] →
+            (open, after) ← unknown(state)
+            caseInPattern(scope.world, after.store, pattern.at, open, name)?.owner
+          [one] → one
+          _ →
+            types ← join(map(having, key ↦ f"{typeName(scope.world, key)}.{name}"), " or ")
+            Err(⟨at: pattern.at, message: f"several of these errors have a case {name}; write {types}"⟩)?
         Ok(findIndex(all, kind ↦ look(store, kind) is Con(own, _) ∧ own = owner))
-      syntax.TextIs(_) → is1(string)
-      syntax.IntIs(_) | syntax.Between(_, _) → is1(i64)
-      syntax.RuneIs(_) → is1(rune)
-      syntax.BoolIs(_) → is1(bool)
+      TextIs(_) → is1(string)
+      IntIs(_) | Between(_, _) → is1(i64)
+      RuneIs(_) → is1(rune)
+      BoolIs(_) → is1(bool)
       _ → Ok(None)
 
 bindName(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, name: String) → Fitted ← match find(rules.again, one ↦ one.name = name)
   Some(first) → match unify(state.store, first.ty, ty)
-    Ok(store) → Ok(((⟨shape: typed.Named(first.own), ty⟩, [⟨..first, ty⟩]), ⟨..state, store⟩))
+    Ok(store) → Ok(((⟨shape: typed.PatternShape.Named(first.own), ty⟩, [⟨..first, ty⟩]), ⟨..state, store⟩))
     Err(learned) → Err(⟨at, message: f"{name} is of the type {show(learned, first.ty)} in the first alternative, and {show(learned, ty)} here"⟩)
   None →
     taken ← if name ∈ rules.free then None
@@ -96,18 +108,18 @@ bindName(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, name: St
       Some(why) → Err(⟨at, message: f"{name} {why}. A name in a pattern is a new one; to compare, write 'if ... = {name}' behind it"⟩)
       None →
         (own, state) ← rename(state, name)
-        Ok(((⟨shape: typed.Named(own), ty⟩, [⟨name, own, ty⟩]), state))
+        Ok(((⟨shape: typed.PatternShape.Named(own), ty⟩, [⟨name, own, ty⟩]), state))
 
 # ---------------------------------------------------------------- several parts
 
 caseOf(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, name: String, parts: Array syntax.Pattern) → Fitted ←
-  case ← findCase(scope.world, at, name)?
+  case ← caseInPattern(scope.world, state.store, at, ty, name)?
   (types, state) ← unknowns(state, length(case.vars))
-  state ← expect(scope, state, at, ty, Con(case.owner, types))?
+  state ← expect(scope, state, at, ty, Type.Con(case.owner, types))?
   guard length(parts) = length(case.parts) else Err(⟨at, message: f"{name} holds {length(case.parts)} values, not {length(parts)}"⟩)
   vars ← zip(case.vars, types)
   ((found, locals), state) ← each(scope, state, rules, at, map(case.parts, part ↦ substitute(state.store, vars, part)), parts)?
-  Ok(((⟨shape: typed.CaseOf(case.tag, found), ty⟩, locals), state))
+  Ok(((⟨shape: typed.PatternShape.CaseOf(case.tag, found), ty⟩, locals), state))
 
 record(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, fields: Array (String, syntax.Pattern)) → Fitted ←
   wrong(message: String) → Mistake ← ⟨at, message⟩
@@ -134,11 +146,11 @@ items(
   types ← [..map(before, _ ↦ item), ..map(others, _ ↦ ty), ..map(behind, _ ↦ item)]
   ((found, locals), state) ← each(scope, state, rules, at, types, [..before, ..others, ..behind])?
   n ← length(before)
-  shape ← typed.Items(take(found, n), if isEmpty(others) then None else Some(found[n]), drop(found, n + length(others)))
+  shape ← typed.PatternShape.Items(take(found, n), if isEmpty(others) then None else Some(found[n]), drop(found, n + length(others)))
   Ok(((⟨shape, ty⟩, locals), state))
 
 product(ty: Type, ((parts, locals), state): ((Array typed.Pattern, Array Local), State)) → Fitted ←
-  Ok(((⟨shape: typed.Parts(parts), ty⟩, locals), state))
+  Ok(((⟨shape: typed.PatternShape.Parts(parts), ty⟩, locals), state))
 
 each(scope: Scope, state: State, rules: Rules, at: Place, types: Array Type, parts: Array syntax.Pattern)
   → Result ((Array typed.Pattern, Array Local), State) Mistake
@@ -165,7 +177,7 @@ alternatives(scope: Scope, state: State, rules: Rules, ty: Type, at: Place, part
     lacks(locals, own, part.at)?
     lacks(own, locals, parts[0].at)?
     Ok((found, after)))?
-  found: typed.Pattern ← ⟨shape: typed.Either([first, ..others]), ty⟩
+  found: typed.Pattern ← ⟨shape: typed.PatternShape.Either([first, ..others]), ty⟩
   fewCombinations(at, found)?
   Ok(((found, locals), state))
 
@@ -190,10 +202,10 @@ counted(pattern: typed.Pattern) → I64 ←
     all ← map(parts, counted)
     if all(all, n ↦ n = 0) then 0 else fold(all, 1, (n, one) ↦ min(many, n × max(1, one)))
   match pattern.shape
-    typed.Named(_) → 1
-    typed.Any | typed.IntIs(_) | typed.TextIs(_) | typed.Between(_, _) → 0
-    typed.CaseOf(_, parts) | typed.Parts(parts) → times(parts)
-    typed.Items(before, rest, behind) → times([..before, ..optional(rest), ..behind])
-    typed.Either(parts) →
+    Named(_) → 1
+    Any | IntIs(_) | TextIs(_) | Between(_, _) → 0
+    CaseOf(_, parts) | Parts(parts) → times(parts)
+    Items(before, rest, behind) → times([..before, ..optional(rest), ..behind])
+    Either(parts) →
       all ← map(parts, counted)
       if all[0] = 0 then 0 else fold(all, 0, (n, one) ↦ min(many, n + max(1, one)))

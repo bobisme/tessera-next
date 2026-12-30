@@ -14,10 +14,10 @@ roman(n: I64) → String ←
   letters
 
 convert(word: String) → Result String Problem ←
-  n ← mapErr(I64.parse(word), _ ↦ Bad(word))?
+  n ← mapErr(I64.parse(word), _ ↦ Problem.Bad(word))?
   match n
     1..=3999 → Ok(roman(n))
-    _ → Err(Range(n))
+    _ → Err(Problem.Range(n))
 
 main() → Result Unit (IOError | Problem)
   uses args, stdout

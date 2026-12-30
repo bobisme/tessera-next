@@ -79,7 +79,7 @@ worth(row: Row) → I64 ← match row.kind
 kinds(rows: Array Row) → Dict String I64 ← Dict.from(map(rows, r ↦ (f"{r.kind}", worth(r))))
 -- n: I64⟩ @@ Out → 0 >> n: I64, more: I64 ← 2⟩ @@ Out → row.more
 worth gives something else for 26 of 47 inputs:
-  worth(⟨kind: Out, n: 0⟩) was 0, is 2
+  worth(⟨kind: Kind.Out, n: 0⟩) was 0, is 2
   so do its callers: kinds
 -- In | Out @@ In → row.n >> Lost | In | Out @@ Lost → 1\n  In → row.n
 worth: the same for 47 inputs; no input reaches p.tes:4
@@ -87,7 +87,7 @@ worth: the same for 47 inputs; no input reaches p.tes:4
 kinds: the same for 92 inputs
 -- worth(row: Row) → I64 ← match row.kind @@ worth(r) >> worth(row: Row, by: I64) → I64 ← by × match row.kind @@ worth(r, 2)
 kinds gives something else for 65 of 92 inputs:
-  kinds([⟨kind: In, n: 1⟩]) was Dict.from([("In", 1)]), is Dict.from([("In", 2)])
+  kinds([⟨kind: Kind.In, n: 1⟩]) was Dict.from([("In", 1)]), is Dict.from([("In", 2)])
 
 == trees
 type Tree ← Leaf(I64) | Node(Tree, Tree)
@@ -188,7 +188,7 @@ endless: not compared, it takes too much for all inputs that were tried
 == the same code, but its types have another order, word or default
 type Size ← Small < Large as "large"
 type Row ← ⟨name: String, n: I64 ← 1⟩
-isLarge(s: Size) → Bool ← s > Small
+isLarge(s: Size) → Bool ← s > Size.Small
 sorted(all: Array Size) → Array Size ← sort(all)
 word(s: Size) → String ← f"{s}"
 other(n: I64) → I64 ← n + 1
@@ -201,14 +201,14 @@ test read
 Size.parse gives something else for 148 of 150 inputs:
   Size.parse("") was Err("" is none of Small, large), is Err("" is none of large, Small)
 isLarge gives something else for 1 of 2 inputs:
-  isLarge(large) was true, is false
+  isLarge(Size.Large) was true, is false
 sorted gives something else for 32 of 40 inputs:
-  sorted([Small, Small, large]) was [Small, Small, large], is [large, Small, Small]
+  sorted([Size.Small, Size.Small, Size.Large]) was [Size.Small, Size.Small, Size.Large], is [Size.Large, Size.Small, Size.Small]
 -- as "large" @@ + 1 >> as "big" @@ + 1
 Size.parse gives something else for 156 of 157 inputs:
   Size.parse("") was Err("" is none of Small, large), is Err("" is none of Small, big)
 word gives something else for 1 of 2 inputs:
-  word(large) was "large", is "big"
+  word(Size.Large) was "large", is "big"
 -- n: I64 ← 1 @@ ⇒ 1 >> n: I64 ← 5 @@ ⇒ 5
 read gives something else for 12 of 139 inputs:
   read("{\"name\":\"\"}") was 1, is 5
@@ -254,10 +254,10 @@ type Money ← Cents(I64)
   f"{Cents(n)}" ← f"{n} ct"
   cents(Cents(n): Money) → I64 ← n
 label(m: Money) → String ← f"<{m}>"
-double(m: Money) → Money ← Cents(cents(m) × 2)
+double(m: Money) → Money ← Money.Cents(cents(m) × 2)
 -- } ct >> } cents
 f"{Money}" gives something else for 46 of 46 inputs:
-  f"{Cents(0)}" was "0 ct", is "0 cents"
+  f"{Money.Cents(0)}" was "0 ct", is "0 cents"
 label gives something else for 46 of 46 inputs:
   label(0 ct) was "<0 ct>", is "<0 cents>"
 -- × 2 >> × 3
@@ -266,19 +266,19 @@ double gives something else for 40 of 42 inputs:
 
 == operators below a type
 type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(a + b)
+  Cents(a) + Cents(b) ← Money.Cents(a + b)
   Cents(a) < Cents(b) ← a < b
-  0 ← Cents(0)
+  0 ← Money.Cents(0)
 total(ms: Array Money) → Money ← sum(ms)
 ordered(ms: Array Money) → Array Money ← sort(ms)
 count(ms: Array Money) → I64 ← length(ms)
 -- a < b >> b < a
 Money.< gives something else for 80 of 103 inputs:
-  Cents(0) < Cents(1) was true, is false
+  Money.Cents(0) < Money.Cents(1) was true, is false
 ordered gives something else for 60 of 94 inputs:
-  ordered([Cents(0), Cents(1)]) was [Cents(0), Cents(1)], is [Cents(1), Cents(0)]
+  ordered([Money.Cents(0), Money.Cents(1)]) was [Money.Cents(0), Money.Cents(1)], is [Money.Cents(1), Money.Cents(0)]
 -- Cents(a + b) >> Cents(a + b + 1)
 Money.+ gives something else for 92 of 97 inputs:
-  Cents(0) + Cents(0) was Cents(0), is Cents(1)
+  Money.Cents(0) + Money.Cents(0) was Money.Cents(0), is Money.Cents(1)
 total gives something else for 68 of 86 inputs:
-  total([Cents(0)]) was Cents(0), is Cents(1)
+  total([Money.Cents(0)]) was Money.Cents(0), is Money.Cents(1)

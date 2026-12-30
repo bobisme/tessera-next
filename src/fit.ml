@@ -29,7 +29,6 @@ let take_out ty =
   in
   "take the value out with getOr(…, other)" ^ last
 
-let is_unknown ty = match look ty with Unknown _ -> true | _ -> false
 
 let mismatch pos want got =
   let exact ty = with_file (show ~exact:true ty) in
@@ -170,9 +169,9 @@ let rec has_kinds env ty =
 let place_of ty all = List.find_index (fun other -> show ~exact:true other = show ~exact:true ty) all
 
 (* Ok(...) or Err(...) of the library: what stands in it is looked at by itself. *)
-let is_outcome env (e : expr) =
+let is_outcome (e : expr) =
   match e.e with
-  | Call ({ e = Name (("Ok" | "Err") as name); pos }, _) -> (find_case env pos name).type_name = "Result"
+  | Call ({ e = Name ("Ok" | "Err"); _ }, _) -> true
   | _ -> false
 
 (* This error as one of several kinds. *)

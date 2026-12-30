@@ -14,8 +14,6 @@ pub isNotBuilt(mistake: Mistake) → Bool ← startsWith(mistake.message, "not b
 
 ## id: its name among those of all files. vars: its type parameters. where: a group and one of them.
 pub type Signature ← ⟨id: String, vars: Array String, params: Array Type, result: Type, where: Array (String, String)⟩
-## owner: the type that it belongs to, and vars the parameters of that.
-pub type Case ← ⟨owner: String, vars: Array String, tag: I64, parts: Array Type⟩
 ## home: the file where it stands. Its target is read with the names of that one.
 pub type Alias ← ⟨vars: Array String, target: syntax.Type, home: String⟩
 ## A constant or the default of a field, and its file. Its type is worked out when somebody asks.
@@ -27,14 +25,14 @@ pub type Below ← ⟨signature: Signature, isOpen: Bool⟩
 ## hidden: "type Row", without pub.
 ## owners: for the name of a function all types that have one below them.
 pub type Names ← ⟨
-  functions: Dict String Signature ← Dict.from([]), cases: Dict String Case ← Dict.from([]), constants: Dict String String ← Dict.from([]),
+  functions: Dict String Signature ← Dict.from([]), constants: Dict String String ← Dict.from([]),
   types: Dict String String ← Dict.from([]), aliases: Dict String Alias ← Dict.from([]), hidden: Set String ← Set.from([]),
   owners: Dict String (Array String) ← Dict.from([])⟩
 
 ## One file, and all that the check of others needs of it: no bodies but those of constants and defaults. Of other files it has only names, so it could be
 ## kept as it is. name: report for report.tes, "" for the file that the compiler was given.
-## modules: those of the library that it uses. uses: files that it uses as a module. imports: "type Exit" is cli.Exit, "function readText" is fs.readText;
-## also "case ...". reaches: this file and those that it uses, also through others: a value of their types can come here. For thousands of files in a deep
+## modules: those of the library that it uses. uses: files that it uses as a module. imports: "type Exit" is cli.Exit, "function readText" is fs.readText.
+## reaches: this file and those that it uses, also through others: a value of their types can come here. For thousands of files in a deep
 ## program these sets together become large (bn-2m9).
 ## types, below, sources: what it adds to the tables of all files.
 pub type File ← ⟨
@@ -68,7 +66,7 @@ pub type Locals ← NoLocals | Bound(Local, Locals)
     Bound(local, more) → if local.name = name then Some(local) else find(more, name)
 
   ## Of two parameters with one name the first one counts, as in OCaml (bn-22d).
-  pub bind(locals: Locals, all: Array Local) → Locals ← fold(reverse(all), locals, (more, local) ↦ Bound(local, more))
+  pub bind(locals: Locals, all: Array Local) → Locals ← fold(reverse(all), locals, (more, local) ↦ Locals.Bound(local, more))
 
 ## What does not change on the way through an expression. vars: the type parameters of the function around it. given: Ord a, from its signature.
 ## returns: what the function or lambda around it returns. ends: what a ? or a guard has to give here; that is the same, but the lines of a `for` are a
@@ -78,7 +76,7 @@ pub type Locals ← NoLocals | Bound(Local, Locals)
 ## them, and no file can use itself through others, so the function comes along here.
 pub type Scope ← ⟨
   world: World, locals: Locals, vars: Array String, given: Array (String, String), returns: Option Type,
-  ends: Option Type ← None, rounds: Bool ← false, outside: Locals ← NoLocals, around: String ← "for", untyped: Array String ← [],
+  ends: Option Type ← None, rounds: Bool ← false, outside: Locals ← Locals.NoLocals, around: String ← "for", untyped: Array String ← [],
   check: (Scope, State, Type, syntax.Expr) → Result (typed.Expr, State) Mistake⟩
   ## The type of an expression, and the expression with it. want: the type that is wanted at this place, or an unknown one.
   pub expr(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ← scope.check(scope, state, want, e)
@@ -107,7 +105,7 @@ pub type State ← ⟨
   pub rename(state: State, name: String) → (String, State) ← (f"{name}.{state.names + 1}", ⟨..state, names: state.names + 1⟩)
 
   pub askLater(state: State, one: Later) → State ← ⟨..state, later: [..state.later, one]⟩
-  pub demand(state: State, one: Demand) → State ← askLater(state, Meets(one))
+  pub demand(state: State, one: Demand) → State ← askLater(state, Later.Meets(one))
 
 ## What is asked when all types of a definition are known, one after the other as they came. Covers: do these patterns take every value of the type?
 ## MayBeImpossible: the lines of a `match`, each with its place, if one of them says that it cannot happen.
@@ -131,7 +129,7 @@ pub bound(scope: Scope, locals: Array Local) → Scope ← ⟨..scope, locals: b
 
 # ---------------------------------------------------------------- texts
 
-## fs.NotFound: the module, or "" if there is none, and the name in it.
+## fs.readText: the module, or "" if there is none, and the name in it.
 pub splitName(name: String) → (String, String) ← getOr(cut(name, "."), ("", name))
 
 ## Of a type or a case, also with a module in front.
@@ -149,11 +147,11 @@ pub isUnnamed(name: String) → Bool ←
 
 ## Money.+, and Money.…× for (k: I64) × Cents(a), where only the right side is a Money.
 pub operator(sign: syntax.Operation) → String ← match sign
-  syntax.Add → "+"
-  syntax.Subtract → "-"
-  syntax.Multiply → "×"
-  syntax.Divide → "÷"
-  syntax.FloorDivide → "÷÷"
+  Add → "+"
+  Subtract → "-"
+  Multiply → "×"
+  Divide → "÷"
+  FloorDivide → "÷÷"
 pub fromRight(name: String) → String ← f"…{name}"
 
 ## The sign as a program writes it.
@@ -170,10 +168,9 @@ pub ownWords(world: World, key: String) → String ←
 
 # ---------------------------------------------------------------- names of other files
 
-## what: type, case or value.
-has(names: Names, what: String, name: String) → Bool ← match what
+## what: type or value.
+pub has(names: Names, what: String, name: String) → Bool ← match what
   "type" → name ∈ names.types ∨ name ∈ names.aliases
-  "case" → name ∈ names.cases
   _ → name ∈ names.functions ∨ name ∈ names.constants
 
 pub isPub(names: Names, what: String, name: String) → Bool ← has(names, what, name) ∧ f"{what} {name}" ∉ names.hidden
@@ -204,15 +201,10 @@ instead(all: Array String) → String ← if isEmpty(all) then "" else f"; write
 
 ## The way this file writes a type of this key.
 pub typeName(world: World, key: String) → String ←
-  name ← plain(key)
-  written(world, key, name, world.file.names.types[name])
-## The same for a case of it.
-pub caseName(world: World, key: String, name: String) → String ← written(world, key, name, map(world.file.names.cases[name], .owner))
-written(world: World, key: String, name: String, here: Option String) → String ←
-  (file, _) ← splitFile(key)
-  if file = "" ∨ here = Some(key) then name else f"{file}.{name}"
+  (name, (file, _)) ← (plain(key), splitFile(key))
+  if file = "" ∨ world.file.names.types[name] = Some(key) then name else f"{file}.{name}"
 
-# ---------------------------------------------------------------- cases and types
+# ---------------------------------------------------------------- types
 
 ## Modules of the library, as far as they are built.
 pub modules ← ["cli", "date", "fs", "io"]
@@ -226,59 +218,17 @@ pub needModule(world: World, at: Place, name: String) → Result Unit Mistake �
   else if m ∈ modules then Err(⟨at, message: f"write 'use std.{m}' at the top to use {name}"⟩)
   else Err(⟨at, message: f"there is no module {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
 
-## The name that `use std.fs (NotFound)` gave another one.
+## The name that `use std.fs (readText)` gave another one.
 pub imported(world: World, what: String, name: String) → Option String ← if world.inLibrary then None else world.file.imports[f"{what} {name}"]
 
 ## An opaque type of another file: this one does not see what is in it.
 pub isForeign(world: World, key: String) → Bool ← isOpaque(world.table, key) ∧ splitFile(key).0 ≠ world.file.name
 pub opaqueWords(key: String) → String ← f"{plain(key)} is opaque: only {splitFile(key).0}.tes knows what is in it"
 
-pub findCase(world: World, at: Place, name: String) → Result Case Mistake ← match split(name, ".")
-  [..owner, case] if isUpperName(join(owner, ".")) → caseOfType(world, at, join(owner, "."), case)
-  _ → caseAlone(world, at, name)
-
-## Edge.Skip, or shapes.Edge.Skip.
-caseOfType(world: World, at: Place, typ: String, name: String) → Result Case Mistake ←
-  (names, own) ← match ofFile(world, typ)
-    Some((other, own)) →
-      needPub(world, other, at, "type", own)?
-      (other.names, own)
-    None →
-      needModule(world, at, typ)?
-      (world.file.names, getOr(imported(world, "type", typ), typ))
-  known ← own ∈ world.library.types ∧ ¬isHidden(world, "type", own)
-  key ← okOr(orElse(names.types[own], if known then Some(own) else None), ⟨at, message: f"there is no type {typ}"⟩)?
-  guard ¬isForeign(world, key) else Err(⟨at, message: opaqueWords(key)⟩)
-  declared ← must(entry(world.table, key))
-  cases ← if declared.shape is Cases(all) then all else []
-  tag ← okOr(findIndex(cases, ((case, _)) ↦ case = name), ⟨at, message: f"{typ} has no case {name}"⟩)?
-  Ok(⟨owner: key, vars: declared.params, tag, parts: cases[tag].1⟩)
-
-caseAlone(world: World, at: Place, name: String) → Result Case Mistake ← match ofFile(world, name)
-  Some((other, own)) →
-    found ← other.names.cases[own]
-    guard ¬(found is Some(case) ∧ isForeign(world, case.owner)) else Err(⟨at, message: opaqueWords(must(found).owner)⟩)
-    needPub(world, other, at, "case", own)?
-    Ok(must(found))
-  None →
-    needModule(world, at, name)?
-    full ← getOr(imported(world, "case", name), name)
-    own ← if world.inLibrary then None else world.file.names.cases[full]
-    okOr(orElse(own, if isHidden(world, "case", full) then None else world.library.cases[full]), noCase(world, at, full))
-
-noCase(world: World, at: Place, name: String) → Mistake ←
-  # Of an opaque type that is imported by name.
-  holds(key: String) → Bool ← isForeign(world, key) ∧ entry(world.table, key) is Some(d) ∧ d.shape is Cases(all) ∧ any(all, ((case, _)) ↦ case = name)
-  match find(sort(values(world.file.names.types)), holds)
-    Some(key) → ⟨at, message: opaqueWords(key)⟩
-    None →
-      library ← filter(keys(world.library.cases), other ↦ cut(other, ".") is Some((_, last)) ∧ last = name ∧ ¬isHidden(world, "case", other))
-      ⟨at, message: f"there is no case {name}{instead([..sort(library), ..othersWith(world, "case", name)])}"⟩
-
 ## What this side may know of a type: programs do not see the fields of a record of the library.
 pub seenShape(world: World, store: Store, name: String, parts: Array Type) → Shape ← match shapeOf(world.table, store, name, parts)
-  Record(_) if ¬world.inLibrary ∧ name ∈ world.library.types → Basic
-  shape → if isForeign(world, name) then Basic else shape
+  Record(_) if ¬world.inLibrary ∧ name ∈ world.library.types → Shape.Basic
+  shape → if isForeign(world, name) then Shape.Basic else shape
 
 pub noRecord(world: World, store: Store, ty: Type) → String ← match look(store, ty)
   Con(key, _) if isForeign(world, key) → opaqueWords(key)

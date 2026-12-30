@@ -1,23 +1,23 @@
 == a type that contains itself with larger and larger parameters has no =
 type Grow a ← Leaf | Node(a, Grow (Array a))
-start: Grow I64 ← Leaf
+start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{start = start}"
 -- 3:41: = does not work for Grow I64
 
 == nor with a type that has cases
 type Grow a ← Leaf | Node(a, Grow (Option a))
-start: Grow I64 ← Leaf
+start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{start = start}"
 -- 3:41: = does not work for Grow I64
 
 == nor if it doubles each time
 type Grow a ← Leaf | Node(a, Grow (a, a))
-start: Grow I64 ← Leaf
+start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{start = start}"
 -- 3:41: = does not work for Grow I64
 
 == and it has no order
 type Grow a ← Leaf < Node(a, Grow (a, a))
-start: Grow I64 ← Leaf
+start: Grow I64 ← Grow.Leaf
 main(input: String) → String ← f"{max(start, start)}"
 -- 1:22: Grow (a, a) has no order, so Node cannot hold it in a type with < between its cases

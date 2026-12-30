@@ -16,19 +16,19 @@ setting(config: Config, (index, line): (I64, String)) → Result Config Problem 
     ["name", "=", name] → Ok(⟨..config, name⟩)
     ["port", "=", text] → match I64.parse(text)
       Ok(port) if 1 ≤ port ≤ 65535 → Ok(⟨..config, port⟩)
-      _ → Err(Value(number, "port"))
+      _ → Err(Problem.Value(number, "port"))
     ["debug", "=", "yes" | "true"] → Ok(⟨..config, debug: true⟩)
     ["debug", "=", "no" | "false"] → Ok(⟨..config, debug: false⟩)
     ["hosts", "=", ..hosts] → Ok(⟨..config, hosts⟩)
-    [key, "=", .._] → Err(if key ∈ ["name", "debug"] then Value(number, key) else Unknown(number, key))
-    _ → Err(Value(number, line))
+    [key, "=", .._] → Err(if key ∈ ["name", "debug"] then Problem.Value(number, key) else Problem.Unknown(number, key))
+    _ → Err(Problem.Value(number, line))
 
 go(rows: Array (I64, String), i: I64, config: Config) → Result Config Problem ←
   if i = length(rows) then Ok(config) else go(rows, i + 1, setting(config, rows[i])?)
 
 parseConfig(text: String) → Result Config Problem ←
   config ← go(enumerate(lines(text)), 0, defaults)?
-  if config.name = "" then Err(Missing("name")) else Ok(config)
+  if config.name = "" then Err(Problem.Missing("name")) else Ok(config)
 
 load(path: String) → Result Config (IOError | Problem)
   uses fs.read
@@ -44,5 +44,5 @@ main() → Result Unit (cli.Exit | IOError)
 
 test parseConfig
   "small": "name = x\nport = 8080" ⇒ Ok(⟨..defaults, name: "x", port: 8080⟩)
-  "no name": "" ⇒ Err(Missing("name"))
-  "bad port": "port = 70000" ⇒ Err(Value(1, "port"))
+  "no name": "" ⇒ Err(Problem.Missing("name"))
+  "bad port": "port = 70000" ⇒ Err(Problem.Value(1, "port"))

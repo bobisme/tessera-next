@@ -21,46 +21,46 @@ pub type Defined ← Result (typed.Definition, State) Mistake
 rest(state: State) → State ← ⟨..noState, names: state.names, constants: state.constants⟩
 
 pub define(world: World, state: State, definition: syntax.Definition) → Defined ←
-  scope: Scope ← ⟨world, locals: NoLocals, vars: [], given: [], returns: None, check, ..⟩
+  scope: Scope ← ⟨world, locals: Locals.NoLocals, vars: [], given: [], returns: None, check, ..⟩
   at ← definition.at
   state ← ⟨..state, hints: 0⟩
   match definition.shape
-    syntax.Defined(f) → function(scope, state, f, at)
-    syntax.Constant(name, _, _) →
+    Defined(f) → function(scope, state, f, at)
+    Constant(name, _, _) →
       (value, state) ← constant(scope, state, name)?
       if definition.public ∧ ¬world.inLibrary then needOpen(world, at, name, must(value).ty)? else ()
       state ← oneMeaning(scope, state, name, at, "take another name for one of them")?
-      Ok((typed.Fixed(must(state.constants[must(world.file.names.constants[name])])), rest(state)))
-    syntax.RecordType(name, _, _, defaults, _) →
+      Ok((typed.Definition.Fixed(must(state.constants[must(world.file.names.constants[name])])), rest(state)))
+    RecordType(name, _, _, defaults, _) →
       key ← keyOf(world, name)
       (values, state) ← inTurn(defaults, state, (before, (field, _)) ↦
         (value, before) ← defaultValue(scope, before, key, field)?
         Ok(((field, value), before)))?
-      Ok((typed.Defaults(values), rest(state)))
-    syntax.CaseType(_, _, cases, _, _) if any(cases, one ↦ isSome(one.word)) → Err(notBuilt(at, "parse for the words of cases"))
-    syntax.CaseType(_, _, _, _, _) | syntax.Alias(_, _, _) → Ok((typed.Declared, state))
-    syntax.Use(path, Some(names)) →
+      Ok((typed.Definition.Defaults(values), rest(state)))
+    CaseType(_, _, cases, _, _) if any(cases, one ↦ isSome(one.word)) → Err(notBuilt(at, "parse for the words of cases"))
+    CaseType(_, _, _, _, _) | Alias(_, _, _) → Ok((typed.Definition.Declared, state))
+    Use(path, Some(names)) →
       state ← tryFold(names, state, (before, (name, place)) ↦
         match oneMeaning(scope, before, name, place, f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}")
           _ if isUpperName(name) → Ok(before)
           # A constant with a mistake: that is said for its own file.
           Err(mistake) if mistake.at ≠ place → Ok(before)
           found → found)?
-      Ok((typed.Declared, rest(state)))
-    syntax.Use(_, None) → Ok((typed.Declared, state))
-    syntax.RowTest(name, rows) →
+      Ok((typed.Definition.Declared, rest(state)))
+    Use(_, None) → Ok((typed.Definition.Declared, state))
+    RowTest(name, rows) →
       (owner, _) ← splitName(name)
       isThere ← name ∈ world.file.names.functions ∨ isSome(imported(world, "function", name)) ∨ ¬isEmpty(typesWith(world, name))
       guard owner ≠ "" ∨ isThere else Err(⟨at, message: f"there is no function {name} to test"⟩)
       (found, state) ← inTurn(rows, state, (before, one) ↦ row(scope, before, name, one))?
-      Ok((typed.Rows(found), state))
-    syntax.BlockTest(_, body) →
+      Ok((typed.Definition.Rows(found), state))
+    BlockTest(_, body) →
       (found, state) ← statements(scope, state, body)?
       allMet(scope, state)?
-      Ok((typed.Block(map(found, one ↦ match one
-        typed.Assert(e, place) → typed.Assert(typed.finished(state.store, e), place)
-        typed.Bind(pattern, e) → typed.Bind(typed.finishedPattern(state.store, pattern), typed.finished(state.store, e)))), rest(state)))
-    syntax.Property(_, _, _) → Err(notBuilt(at, "a property"))
+      Ok((typed.Definition.Block(map(found, one ↦ match one
+        Assert(e, place) → typed.Statement.Assert(typed.finished(state.store, e), place)
+        Bind(pattern, e) → typed.Statement.Bind(typed.finishedPattern(state.store, pattern), typed.finished(state.store, e)))), rest(state)))
+    Property(_, _, _) → Err(notBuilt(at, "a property"))
 
 function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined ←
   world ← scope.world
@@ -72,7 +72,7 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   scope ← bound(⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
   guard isEmpty(f.promises.requires) ∧ isEmpty(f.promises.validates) ∧ isEmpty(f.promises.ensures) ∧ isEmpty(f.promises.results) else
     Err(notBuilt(at, "requires, validates, ensures, and names in a result"))
-  (body, state) ← if f.body.shape is syntax.Primitive then (None, state)
+  (body, state) ← if f.body.shape is Primitive then (None, state)
     else
       (body, state) ← expr(scope, state, s.result, f.body)?
       (Some(typed.bodyOf(body)), state)
@@ -82,9 +82,9 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   body ← map(body, one ↦ typed.finished(state.store, one))
   params ← map(params, ((pattern, _)) ↦ typed.finishedPattern(state.store, pattern))
   match (own = ownLook, params, body)
-    (true, [⟨shape: typed.Named(name), ty: _⟩], Some(whole)) → notTheSameText(name, whole)?
+    (true, [⟨shape: Named(name), ty: _⟩], Some(whole)) → notTheSameText(name, whole)?
     _ → ()
-  Ok((typed.Function(s.id, params, s.result, body), rest(state)))
+  Ok((typed.Definition.Function(s.id, params, s.result, body), rest(state)))
 
 ## What a function can do besides returning a value, in the order in which messages name them, and those that are built so far.
 effects ← ["args", "env", "stdin", "stdout", "stderr", "fs.read", "fs.write", "fs.remove", "process", "net", "time", "random", "task"]
@@ -104,7 +104,7 @@ knownEffects(written: Array (String, Place)) → Result Unit Mistake ←
 
 ## f"{m}" ← f"{m} €": that is this text again, without end.
 notTheSameText(own: String, e: typed.Expr) → Result Unit Mistake ←
-  guard ¬(e.shape is typed.Shown(⟨shape: typed.Local(name), ty: _, at: _⟩) ∧ name = own) else
+  guard ¬(e.shape is Shown(⟨shape: Local(name), ty: _, at: _⟩) ∧ name = own) else
     Err(⟨at: e.at, message: "this is the look in a text that is being made here, so it would never end; take the value apart"⟩)
   map(tryMap(typed.children(e), one ↦ notTheSameText(own, one)), _ ↦ ())
 
@@ -138,8 +138,8 @@ row(scope: Scope, state: State, name: String, one: syntax.Row) → Result ((type
   (result, state) ← unknown(state)
   (owner, own) ← splitName(name)
   function: syntax.ExprShape ←
-    if owner = "" then syntax.Value(name) else syntax.Member(⟨shape: syntax.Applied(owner, []), at: one.at⟩, own)
-  call: syntax.Expr ← ⟨shape: syntax.Call(⟨shape: function, at: one.at⟩, one.arguments), at: one.at⟩
+    if owner = "" then syntax.ExprShape.Value(name) else syntax.ExprShape.Member(⟨shape: syntax.TypeShape.Applied(owner, []), at: one.at⟩, own)
+  call: syntax.Expr ← ⟨shape: syntax.ExprShape.Call(⟨shape: function, at: one.at⟩, one.arguments), at: one.at⟩
   (actual, state) ← expr(scope, state, result, call)?
   (expected, state) ← expr(scope, state, result, one.expected)?
   state ← demand(state, ⟨at: one.at, group: "Eq", ty: result, why: "a test"⟩)
@@ -151,14 +151,14 @@ statements(scope: Scope, state: State, body: Array syntax.Statement) → Result 
   [line, ..more] →
     before ← length(state.again)
     (line, scope, state) ← match line
-      syntax.Assert(test, at) →
+      Assert(test, at) →
         (test, state) ← expr(scope, state, bool, test)?
-        (typed.Assert(test, at), scope, state)
-      syntax.Bind(binding) →
+        (typed.Statement.Assert(test, at), scope, state)
+      Bind(binding) →
         (⟨pattern, value, locals, again: _⟩, state) ← bind(scope, state, binding)?
-        (typed.Bind(pattern, value), bound(scope, locals), state)
+        (typed.Statement.Bind(pattern, value), bound(scope, locals), state)
     inner ← drop(state.again, before)
     (behind, state) ← statements(scope, state, more)?
     checkBehind(inner, map(behind, one ↦ match one
-      typed.Assert(e, _) | typed.Bind(_, e) → e))?
+      Assert(e, _) | Bind(_, e) → e))?
     Ok(([line, ..behind], state))

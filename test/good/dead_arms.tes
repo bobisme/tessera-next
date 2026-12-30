@@ -2,17 +2,17 @@
 
 type T ← N(I64) | S(String) | Two(I64, String)
 
-a(n: I64) → I64 ← match N(n)
+a(n: I64) → I64 ← match T.N(n)
   Two(x, t) → x + length(t)
   N(x) → x
   S(_) → 0
 
-b(input: String) → I64 ← match S(f"{input}!")
+b(input: String) → I64 ← match T.S(f"{input}!")
   N(k) → k
   S(t) → length(t)
   Two(_, _) → 0
 
-c(input: String) → String ← match (N(length(input)), S(f"{input}."))
+c(input: String) → String ← match (T.N(length(input)), T.S(f"{input}."))
   (S(t), _) → t
   (_, N(k)) → f"{k}"
   (N(k), S(t)) → f"{k}{t}"
@@ -23,7 +23,7 @@ d(input: String) → String ←
   n ← match r
     Ok(k) → k
     Err(t) → length(t)
-  if N(n) is S(t) then t else f"{n}"
+  if T.N(n) is S(t) then t else f"{n}"
 
 test "the arms that fit are taken, and the others ask for nothing"
   assert a(3) = 3

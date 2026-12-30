@@ -295,7 +295,8 @@ and derived s what ty kinds result body =
       let params = List.map (fun kind -> (fresh s, kind)) kinds in
       { C.name; params; result; body = body (List.map (fun (v, _) -> C.Var v) params) })
 
-and show ?from s ty value =
+(* `made`: cases as a program makes them, State.Open and not Open or a word. *)
+and show ?(made = false) ?from s ty value =
   match parts_of s ty with
   | _ when hides_text s.program from ty -> ignore_then s value (C.Str (hidden_text ty))
   | _ when own_text s.program ty <> None -> let id, types = Option.get (own_text s.program ty) in C.Call (func s id types, [ value ])
@@ -306,7 +307,7 @@ and show ?from s ty value =
   | `Basic "Rune" -> C.Call (derived s "show" ty [ C.Raw ] C.Ref show_rune, [ value ])
   | `Basic "function" -> ignore_then s value (C.Str "function")
   | `Basic _ -> ignore_then s value (C.Str "()")
-  | _ -> C.Call (show_function ?from s ty, [ value ])
+  | _ -> C.Call (show_function ~made ?from s ty, [ value ])
 
 and show_rune values =
   let rune = List.hd values in
@@ -316,14 +317,14 @@ and show_rune values =
     special
     (join [ C.Str "'"; runtime ("Rune_text", [ rune ]); C.Str "'" ])
 
-and show_function ?from s ty =
-  let show = show ?from in
+and show_function ?(made = false) ?from s ty =
+  let show = show ~made ?from in
   let list first last pieces =
     let rec go = function a :: (_ :: _ as rest) -> a @ (C.Str ", " :: go rest) | [ a ] -> a | [] -> [] in
     join ((C.Str first :: go pieces) @ [ C.Str last ])
   in
   let whole = ty in
-  derived s (seen "show" from) ty [ kind_of s ty ] C.Ref (fun values ->
+  derived s (seen (if made then "show as made" else "show") from) ty [ kind_of s ty ] C.Ref (fun values ->
       let value = List.hd values in
       match parts_of s ty with
       | `Product _ when is_set ty ->
@@ -332,7 +333,7 @@ and show_function ?from s ty =
       | `Dict (k, v) ->
           let pairs = Types.array (Tuple [ k; v ]) in
           join [ C.Str "Dict.from("; show s pairs (library s "Dict.entries" [ k; v ] [ value ]); C.Str ")" ]
-      | `Array item -> library s "Array.showWith" [ item ] [ value; as_value s (shower ?from s item) [ kind_of s item ] C.Ref ]
+      | `Array item -> library s "Array.showWith" [ item ] [ value; as_value s (shower ~made ?from s item) [ kind_of s item ] C.Ref ]
       | `Product fields ->
           let named = List.exists (fun (name, _) -> name <> "") fields in
           let layout = product_layout s (List.map snd fields) in
@@ -341,7 +342,7 @@ and show_function ?from s ty =
       | `Cases (name, cases) when is_kinds name -> by_case s value cases (fun _ (_, parts) -> show s (List.hd parts) (C.Part (value, 1, case_layout s parts)))
       | `Cases (type_name, cases) ->
           by_case s value cases (fun tag (name, parts) ->
-              let name = word_of s.program.types type_name tag name in
+              let name = if made then made_text s.program.types type_name name else word_of s.program.types type_name tag name in
               if parts = [] then C.Str name
               else list (name ^ "(") ")" (List.mapi (fun i ty -> [ show s ty (in_case s whole value i parts) ]) parts))
       | `Basic _ -> C.Str "")
@@ -356,12 +357,12 @@ and top_text ?from s ty value =
   | _ -> show ?from s ty value
 
 (* The same as a function, for the items of an array. *)
-and shower ?from s ty =
+and shower ?(made = false) ?from s ty =
   match parts_of s ty with
   | _ when own_text s.program ty <> None || hides_text s.program from ty ->
       derived s (seen "show each" from) ty [ kind_of s ty ] C.Ref (fun values -> show ?from s ty (List.hd values))
   | `Basic _ -> derived s "show each" ty [ kind_of s ty ] C.Ref (fun values -> show s ty (List.hd values))
-  | _ -> show_function ?from s ty
+  | _ -> show_function ~made ?from s ty
 
 and equal s ty a b =
   match parts_of s ty with
@@ -1294,7 +1295,7 @@ and broken env (c : condition) at =
           | Con ("String", _) -> (library s "String.length" [] [ value ], "characters")
           | _ -> (C.Int 0L, "")
         in
-        join [ C.Message ((if i = 0 then ", but " else ", ") ^ name ^ " = "); library s "String.shortened" [] [ show ?from:(view s c.test.pos) s ty value; size; C.Str what ] ])
+        join [ C.Message ((if i = 0 then ", but " else ", ") ^ name ^ " = "); library s "String.shortened" [] [ show ~made:true ?from:(view s c.test.pos) s ty value; size; C.Str what ] ])
   in
   runtime ("stop", [ at; join (C.Message c.words :: List.mapi one c.shown @ List.map (lower env) (Option.to_list c.advice)) ])
 
@@ -1398,7 +1399,7 @@ let all_tests program =
     | [] -> nothing
     | Bind (pattern, value) :: rest -> bind s (lower env value) (fun v -> take env pattern v (fun env -> statements env rest))
     | Assert (test, pos) :: rest -> (
-        let show = show ?from:(view s pos) in
+        let show = show ~made:true ?from:(view s pos) in
         let failed = place s pos ^ "this does not hold" in
         match test.e with
         | Compare (Eq, a, b) ->
@@ -1418,7 +1419,7 @@ let all_tests program =
     match given with
     | Row { name; actual; expected } ->
         let ty = concrete [] actual.ty in
-        let show = show ?from:(view s actual.pos) in
+        let show = show ~made:true ?from:(view s actual.pos) in
         let body () =
           bind_all s [ lower (env own) actual; lower (env own) expected ] (function
             | [ got; wanted ] ->
@@ -1432,7 +1433,7 @@ let all_tests program =
         let locals = List.fold_left2 (fun locals (_, local, _) (v, _) -> Names.add local (C.Var v) locals) Names.empty draws params in
         let holds = make (own ^ " for") params (fun () -> statements { (env own) with locals } body) in
         let round = fresh s in
-        let show = show ?from:(Option.bind (List.nth_opt body 0) (function Assert (_, pos) | Bind (_, { pos; _ }) -> view s pos)) in
+        let show = show ~made:true ?from:(Option.bind (List.nth_opt body 0) (function Assert (_, pos) | Bind (_, { pos; _ }) -> view s pos)) in
         let loop () =
           let draw =
             bind_all s (List.map (fun (_, _, ty) -> random s (concrete [] ty)) draws) (fun values ->

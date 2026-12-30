@@ -52,11 +52,11 @@ parseHead(line: String) → Result (page: I64, size: I64) Problem
   ←
   match map(words(line), I64.parse)
     [Ok(page), Ok(size)] if 1 ≤ size ≤ largest → Ok((page, size))
-    _ → Err(BadHead)
+    _ → Err(Problem.BadHead)
 
 choose(items: Array String, wanted: I64, size: I64) → Result Page Problem
   requires size > 0
-  validates 1 ≤ wanted ≤ pageCount(length(items), size) else NoSuchPage(wanted, pageCount(length(items), size))
+  validates 1 ≤ wanted ≤ pageCount(length(items), size) else Problem.NoSuchPage(wanted, pageCount(length(items), size))
   ← Ok(pageOf(items, wanted, size))
 
 answer(head: String, items: Array String) → Result String Problem ←

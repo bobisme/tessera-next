@@ -76,7 +76,7 @@ test "sorting and joining"
   assert join(sort(words), "+") = "a+b"
 
 test "it needs two items"
-  expectFailure(Bounds, second, () ↦ second([4]))     # use std.test (expectFailure); also Arithmetic, Precondition, Assertion
+  expectFailure(Failure.Bounds, second, () ↦ second([4]))     # use std.test (Failure, expectFailure); also Arithmetic, Precondition, Assertion
 ```
 
 `tessera test p.tes` runs the tests of this file and of all files that it uses. A test that stops counts as failed, and the others run on.
@@ -87,7 +87,7 @@ Behind that stands what compiles, but takes no notice of a case or a field that 
 
 ```
 Archived is new in State. These places compile, but do not name it:
-  `≠ Closed` is true for it: report.tes:12 openOnes
+  `≠ State.Closed` is true for it: report.tes:12 openOnes
   names all 4 others, but not it: words.tes:7 parseState
 ```
 
@@ -162,7 +162,7 @@ The other arguments are worked out once, right away, also if the function is nev
 once for each item.
 
 A function of your own file, or one that you import, comes first: if it takes a first argument of this type, the built-in
-one is not looked at, and a mistake in the other arguments is an error. Your own types and cases come first too: a
+one is not looked at, and a mistake in the other arguments is an error. Your own types come first too: a
 `type Date` of yours goes on working if there is a built-in one some day. A value called `count` or `lines` does
 not get in the way of the function `count(...)` or `lines(...)`.
 
@@ -257,8 +257,14 @@ area(shape: Shape) → I64 ← match shape
   Empty → 0
 
 grow(⟨w: 1, h: 2⟩) ⇒ ⟨w: 1, h: 3⟩
-area(Group([Circle(1), Box(⟨w: 2, h: 5⟩), Empty])) ⇒ 13
+area(Shape.Group([Shape.Circle(1), Shape.Box(⟨w: 2, h: 5⟩), Shape.Empty])) ⇒ 13
 ```
+
+- Where you make a case, its type stands in front: `Shape.Circle(3)`, `Shape.Empty`, also as a function, `map(sizes, Shape.Circle)`. In a pattern the
+  type is known, so `Circle(r)` is enough. Only `Some`, `None`, `Ok` and `Err` are made without a type, and the only case of a type with the same name:
+  after `type Cents ← Cents(I64)` write `Cents(250)`. Give a type with a single case that form.
+- `f"{shape}"` is `Circle(3)`. A failed test, a stopped program and `tessera compare` say `Shape.Circle(3)`, so that you can copy it into a test.
+- Two types may have cases of the same name. If the type of a value is not known yet where its pattern stands, `check` asks for it: `Shape.Empty → …`.
 
 - Fields are separated by commas, or each stands on its own line. `⟨w, h⟩` is short for `⟨w: w, h: h⟩`, also in patterns.
 - `⟨..s, h: 5⟩` is `s` with another `h`. The old record stands first; at the end it is refused.
@@ -317,7 +323,7 @@ type Score ← ⟨points: I64, most: I64⟩
 ```tessera
 if token is Name(text) ∧ length(text) > 3 then text else "?"
 filter(shapes, s ↦ s is Circle(_))
-assert loaded is Err(fs.NotFound)
+assert loaded is Err(NotFound)
 ```
 
   `is not` is the opposite and binds no names. To compare with a value, write `x = limit`: a lone name behind `is` is refused, and so
@@ -355,14 +361,14 @@ does the same with `Some` and `None`. It may stand anywhere in an expression; af
 ```tessera
 type Problem ← TooShort | BadNumber(String)
 
-number(word: String) → Result I64 Problem ← mapErr(I64.parse(word), _ ↦ BadNumber(word))
+number(word: String) → Result I64 Problem ← mapErr(I64.parse(word), _ ↦ Problem.BadNumber(word))
 numbers(all: Array String) → Result (Array I64) Problem ← tryMap(all, number)
 third(all: Array String) → Result I64 Problem ←
-  word ← okOr(get(all, 2), TooShort)?
+  word ← okOr(get(all, 2), Problem.TooShort)?
   number(word)
 
-numbers(["1", "x", "y"]) ⇒ Err(BadNumber("x"))
-third(["1"]) ⇒ Err(TooShort)
+numbers(["1", "x", "y"]) ⇒ Err(Problem.BadNumber("x"))
+third(["1"]) ⇒ Err(Problem.TooShort)
 getOr(get([1, 2], 9), 0) ⇒ 0
 map(Some(4), n ↦ n + 1) ⇒ Some(5)
 ```
@@ -385,14 +391,15 @@ or `guard user is Some(user) else None`, and below it `user` is the value inside
 as `?` does; to go on with the next item write `if … then … else ()`. In the last line write an `if`.
 
 A function that can fail in several ways lists them: `Result Config (IOError | Problem)`. `?` accepts each of them, and so
-does a `Result` with one of them as the value of the function. A `match` on the error has to cover the cases of all. To wrap errors in a type of your own, use `mapErr(result, Read)?` with
+does a `Result` with one of them as the value of the function. A `match` on the error has to cover the cases of all. To wrap errors in a type of your own, use `mapErr(result, LoadError.Read)?` with
 `type LoadError ← Read(IOError) | Parse(Problem)`.
 
-The cases of a type from another module or package carry its name, also in a pattern: `fs.NotFound`, `http.Status(code, body)`,
-`rates.NoAnswer`. A type and its cases can be imported instead: `use rates (Problem)`. The standard library's types
-may get new cases later, so a `match` on them needs a line `_`; `check` asks for it. The common ones of `IOError`: `fs.NotFound`,
-`fs.Denied`, `fs.Exists`, `fs.NotEmpty`, `fs.DiskFull`, `fs.LimitExceeded`, `fs.InvalidText`, `io.Closed`. Anything rarer is
-`io.Failed(reason)` with the words of the system, such as `io.Failed("Is a directory")`.
+A case of a type from another file or package is made as `rates.Problem.NoAnswer`, or as `Problem.NoAnswer` after `use rates (Problem)`. In a pattern it is
+`NoAnswer`, with nothing in front. If two errors of one `Result` have a case of the same name, write there which one: `Err(Problem.NotFound) → …`.
+
+The standard library's types may get new cases later, so a `match` on them needs a line `_`; `check` asks for it. The common ones of `IOError`: `NotFound`,
+`Denied`, `Exists`, `NotEmpty`, `DiskFull`, `LimitExceeded`, `InvalidText`, `Closed`. Anything rarer is `Failed(reason)` with the words of the system, such
+as "Is a directory". A test makes one with `IOError.NotFound`, without a `use`.
 
 `impossible("why")` stands where something cannot happen, and fits every type. If it is reached after all, the program stops with
 `line 4: this cannot happen: a table has at least one column`. Write the reason there, as a text or an f-string:
@@ -430,7 +437,7 @@ tally(pairs: Array (String, I64)) → Dict String I64 ←
 
 entries(tally([("a", 1), ("b", 2), ("a", 3)])) ⇒ [("a", 4), ("b", 2)]
 scan([1, 2], 0, (sum, x) ↦ sum + x) ⇒ [1, 3]
-foldWhile(1..=100, 0, (sum, x) ↦ if sum > 9 then Stop(sum) else Continue(sum + x)) ⇒ 10
+foldWhile(1..=100, 0, (sum, x) ↦ if sum > 9 then Step.Stop(sum) else Step.Continue(sum + x)) ⇒ 10
 [0, ..[7, 8], ..1..=3] ⇒ [0, 7, 8, 1, 2, 3]
 ```
 
@@ -455,13 +462,13 @@ greet(names: Array String) → Result Unit IOError
 ```tessera
 gcd(a: I64, b: I64) → I64 ←
   loopDecreasing((a, b), ((_, y)) ↦ abs(y), ((x, y)) ↦
-    if y = 0 then Stop(x) else Continue((y, remainder(x, y))))
+    if y = 0 then Step.Stop(x) else Step.Continue((y, remainder(x, y))))
 ```
 
 - To give up after a number of rounds: `loopFuel(start, 100, step)` gives `Ok(answer)`, or `Err(state)` at the limit:
 
 ```tessera
-loopFuel(1, 50, n ↦ if n > 99 then Stop(n) else Continue(n × 3)) ⇒ Ok(243)
+loopFuel(1, 50, n ↦ if n > 99 then Step.Stop(n) else Step.Continue(n × 3)) ⇒ Ok(243)
 ```
 
 - `iterate(start, n, step)` applies a step `n` times: `iterate(1, 3, x ↦ x × 2) ⇒ 8`.
@@ -491,7 +498,7 @@ readScores(path: String) → Result (Array I64) (IOError | Problem)
   uses fs.read
   ←
   input ← fs.readText(path)?                      # at most 8 MiB; fs.lines(path) for more
-  tryMap(enumerate(lines(input)), ((index, line)) ↦ mapErr(I64.parse(line), _ ↦ BadLine(index + 1)))
+  tryMap(enumerate(lines(input)), ((index, line)) ↦ mapErr(I64.parse(line), _ ↦ Problem.BadLine(index + 1)))
 
 main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout
@@ -614,12 +621,12 @@ matches(word: String, file: String) → Result (Array String) process.Error
   uses process
   ← match process.run("grep", ["--", word, file])
     Ok(text) → Ok(lines(text))
-    Err(process.Exited(out)) if out.code = 1 → Ok([])    # grep: nothing found
+    Err(Exited(out)) if out.code = 1 → Ok([])    # grep: nothing found
     Err(why) → Err(why)
 ```
 
-- A program that ends with another code than 0 gives `Err(process.Exited(out))` with `out.code`, `out.stdout` and `out.stderr`. As text:
-  `git log: exit code 128: fatal: not a git repository`. `process.NotFound` means that there is no such program. What
+- A program that ends with another code than 0 gives `Err(Exited(out))` with `out.code`, `out.stdout` and `out.stderr`. As text:
+  `git log: exit code 128: fatal: not a git repository`. The error `NotFound` means that there is no such program. What
   a program that succeeds writes to stderr goes to ours.
 - `process.show(program, args)` lets the program use the terminal itself, and gives a `Result Unit process.Error`.
 - No shell reads the arguments. But a text from a user that starts with `-` is still an option: write `"--"` in front of it.
@@ -667,19 +674,19 @@ error: slugify 1.3.0 wants to use the network. The version before it did not.
 Functions, operators and the look in text stand below the type. `pub` makes a name available to other files.
 
 ```tessera
-pub opaque type Money ← Cents(I64)
+pub opaque type Cents ← Cents(I64)
   Cents(a) + Cents(b)  ← Cents(a + b)
   Cents(a) < Cents(b)  ← a < b
   Cents(a) × (k: I64)  ← Cents(a × k)
   0                    ← Cents(0)
   f"{Cents(n)}"        ← f"{if n < 0 then "-" else ""}{quotient(abs(n), 100)}.{padStart(f"{remainder(abs(n), 100)}", 2, '0')}"
 
-  pub cents(Cents(n): Money) → I64 ← n
+  pub number(Cents(n): Cents) → I64 ← n
 
-  pub ofCents(n: I64) → Money ← Cents(n)
+  pub from(n: I64) → Cents ← Cents(n)
 ```
 
-- `sum(prices) × 3`, `sort(prices)`, `max(prices)` and `f"{price}"` then work for `Money`. `sum` needs `+` and `0`.
+- `sum(prices) × 3`, `sort(prices)`, `max(prices)` and `f"{price}"` then work for `Cents`. `sum` needs `+` and `0`.
 - `a < b` gives `>`, `≤`, `≥`, `sort`, `min`, `max` and `descending` as well. `=` compares all parts and cannot be changed; for a `Dict` and a `Set` the order does not count.
   The other side of an operator may have another type, as in `× (k: I64)`; `3 × price` needs a line of its own.
 - One line for each sign and type, for every value of the type: `Point(x, y) + Point(v, w) where Num a ← Point(x + v, y + w)`. If the result is of another type, that stands in front of the `←`:
@@ -690,17 +697,17 @@ pub opaque type Money ← Cents(I64)
 - For a record, name the two sides: `(a: Goods) + (b: Goods) ← ⟨pieces: a.pieces + b.pieces, cents: a.cents + b.cents⟩`.
 - Arrays work item by item: `prices × 2`.
 - A type with one case around one value, such as `Cents(I64)`, takes no memory of its own, and `sort` and `sum` are about as fast as for plain numbers.
-- `cents(price)` and `Money.cents(price)` are the same call. `Money.ofCents(250)` needs the full name, since its first argument is no `Money`.
+- `number(price)` and `Cents.number(price)` are the same call. `Cents.from(250)` needs the full name, since its first argument is no `Cents`.
   Two types can have a function of the same name: the type of the first argument says which one is meant. If it is not known there, write the full name.
   A call means one function or is refused: what stands in the first column or behind `use` cannot have this name if it takes such a value too, also a constant that holds a function. `min`, `max`, `compare`, `descending` and `debug` take every type, so no function that takes a value of its type first is called so.
-- Another file calls `cents(price)` for any `Money` that it has, without a `use` for it, if `cents` is `pub`. The full name needs the type: `Money.cents` or `report.Money.cents`.
-- `f"{price}"` gives `2.50` wherever a `Money` becomes a text: also inside of others, as in `[2.50, 3.00]` and `Some(2.50)`, in a failed test and in the message of a
+- Another file calls `number(price)` for any `Cents` that it has, without a `use` for it, if `number` is `pub`. The full name needs the type: `Cents.number` or `report.Cents.number`.
+- `f"{price}"` gives `2.50` wherever a `Cents` becomes a text: also inside of others, as in `[2.50, 3.00]` and `Some(2.50)`, in a failed test and in the message of a
   broken `requires`. In the look stands one value, as a pattern or with a name: `f"{goods}" ← f"{goods.pieces} pieces"`. JSON, `State.parse` and `as "word"` have nothing to do with it.
-  An opaque type without a look shows only its name in other files: `Money(…)`. It is the file with the f-string that counts.
+  An opaque type without a look shows only its name in other files: `Cents(…)`. It is the file with the f-string that counts.
 - The look, operators and `0` have no `pub`: they count wherever a value of the type is.
-- What stands below a type is further in, all in the same column. Rows for a test: `test Money.cents`. Below a second name, as in `type Names ← Array String`, nothing can stand.
+- What stands below a type is further in, all in the same column. Rows for a test: `test Cents.number`. Below a second name, as in `type Names ← Array String`, nothing can stand.
 - Amounts, units and identifiers that must not be mixed up deserve such a type.
-- `pub type` offers a type with its fields and cases. `opaque` hides the inside from other files: the case `Cents` here, or the fields of `pub opaque type Token ← ⟨...⟩`. `=` and `f"{price}"` work there all the same, JSON only with a `toJson` below the type. A property there cannot draw one; it draws what `ofCents` takes. An opaque type says what its
+- `pub type` offers a type with its fields and cases. `opaque` hides the inside from other files: the case `Cents` here, or the fields of `pub opaque type Token ← ⟨...⟩`. `=` and `f"{price}"` work there all the same, JSON only with a `toJson` below the type. A property there cannot draw one; it draws what `from` takes. An opaque type says what its
   parameters need: `pub opaque type Index k ← Parts(Dict k I64)` with `where Key k` below it.
 - Rules come first below a type, then operators, then functions. `make` of a type with rules is as public as the type.
 
@@ -739,13 +746,13 @@ type OrderError ← BadCount(I64) | TooFew(I64)
 
 order(stock: I64, count: I64) → Result (left: I64) OrderError
   requires 0 ≤ stock
-  validates 0 < count else BadCount(count)
-  validates count ≤ stock else TooFew(stock)
+  validates 0 < count else OrderError.BadCount(count)
+  validates count ≤ stock else OrderError.TooFew(stock)
   ensures 0 ≤ left < stock
   ← Ok(stock - count)
 
 order(5, 2) ⇒ Ok(3)
-order(5, 0) ⇒ Err(BadCount(0))
+order(5, 0) ⇒ Err(OrderError.BadCount(0))
 ```
 
 - `requires` is what the caller owes, `ensures` what the function promises. One condition on each line. If one is broken, the
@@ -856,14 +863,13 @@ table(xs, ys, f: (a, b) → c) → Array (Array c)                             #
 cells(grid) → Array ((I64, I64), a)     # each item with its row and column
 stencil(xs, offsets: Array I64, edge: Edge a, f: (a, Array a) → b) → Array b
                                         # f gets an item and those at the offsets, -1 for the one before:
-                                        # stencil([1, 5, 3], [-1, 1], Constant(0), (x, near) ↦ x + sum(near)) ⇒ [6, 9, 8]
+                                        # stencil([1, 5, 3], [-1, 1], Edge.Constant(0), (x, near) ↦ x + sum(near)) ⇒ [6, 9, 8]
 gridStencil(grid, offsets: Array (I64, I64), edge, f)                      # the same with (row, column): (-1, 0) is the one above.
                                         # All rows have to be equally long; if not, it stops.
 ```
 
 `Edge a ← Skip | Constant(a) | Nearest | Wrap` says what stands beyond the edge: nothing (`near` is shorter there), this value, the item at the edge, or
 the array again from its other side. A `match` on it ends with a line `_`, since the library's types may get new cases.
-If your program has a `Skip` of its own, write `Edge.Skip`, also in a pattern; that works for the cases of every type.
 
 `update`, `set` and `swap` change the array in place if nobody needs the old one any more, and copy it otherwise. So read first:
 `old ← xs[i]` on a line above `(update(xs, i, f), old)`, not `(update(xs, i, f), xs[i])`, which copies the array each time.
@@ -961,16 +967,16 @@ Functions, streams, a `Secret` and opaque types without a `toJson` of their own 
 A type can say itself how it looks as JSON, with functions below it:
 
 ```tessera
-type Money ← Cents(I64)
-  toJson(Cents(n): Money) → String ← toJson((n, "ct"))
+type Cents ← Cents(I64)
+  toJson(Cents(n): Cents) → String ← toJson((n, "ct"))
 
-  fromJson(text: String) → Result Money String ←
+  fromJson(text: String) → Result Cents String ←
     (n, unit) ← okOr(((I64, String)).fromJson(text), "expected an amount and its unit")?
     if unit = "ct" then Ok(Cents(n)) else Err(f"{unit} is no unit")
 ```
 
-- They are used wherever a `Money` is written or read, also in other files, without `pub`: `toJson([price])` is `[[250,"ct"]]`, and
-  `(Array Money).fromJson(text)` reads that. An error gets its place in front: `[1]: kg is no unit`. For an `Err` of type `JsonError` the places inside count too.
+- They are used wherever a `Cents` is written or read, also in other files, without `pub`: `toJson([price])` is `[[250,"ct"]]`, and
+  `(Array Cents).fromJson(text)` reads that. An error gets its place in front: `[1]: kg is no unit`. For an `Err` of type `JsonError` the places inside count too.
 - The text goes in as it is. If it is no JSON, the program stops; so it does for `null` in a `Some`, since `null` in an `Option` always means `None`.
 - With only one of the two, the other direction is refused. Both stand only below the type that they are for, and have no effects and no `requires`. For `Array I64` or
   a type of another file, write a type of your own around it. `toJson(box: Box a) → String` with `where toJson(a) → String` is for every `Box`; reading such a type is not built yet.
@@ -979,7 +985,7 @@ CSV *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvE
 names of the columns, and a field takes the column of its name, wherever it stands. A column that the type
 does not have is ignored. One that is missing is an `Err`, also for an `Option`, unless the field has a default: `returned: Option Date ← None`. An empty cell is `None` for an `Option`, and an `Err` for a number. A broken rule of the type is an `Err` too.
 The error names the line of the file, where the header is line 1, and the column: `line 3, amount: "8O" is not a number`. A cell in double quotes may hold commas. A cell can be a text, a number, a `Bool`, a `Date`, a case that holds nothing,
-or a type of your own with a `parse` below it: `amount: Money` calls `Money.parse(text)`.
+or a type of your own with a `parse` below it: `amount: Cents` calls `Cents.parse(text)`.
 
 The names in JSON are the names of the fields, so write them as the other side does. A name that Tessera cannot write stands in
 quotes, wherever it stands: `⟨"content-type": String, size: I64⟩`, `part."content-type"`. Nothing renames a field. A case can have a word of its own
@@ -999,7 +1005,7 @@ toPost(p: PostJson) → Result Post DateError ← Ok(⟨id: p.id, created: Date.
 The web *(proposed; today only servers on the same machine can be reached, without https)*: `site ← http.site(address)?`
 leads to one server. `http.get(site, path)` and
 `http.post(site, path, body: String)` give a `Result String http.Error`. A redirect on the same server is followed; every other code
-outside of 200 to 299 is `Err(http.Status(code, body))`. No answer is `http.NoAnswer` or `http.TimedOut`.
+outside of 200 to 299 is `Err(Status(code, body))`. No answer is `Err(NoAnswer)` or `Err(TimedOut)`.
 `http.siteWith(address, headers: Dict String (Secret String))` when each request needs a key. `url.encode(text)` for what goes into a path.
 
 Only what this page shows is promised. Other modules, such as `std.task`, `std.net`, `std.json` and `std.csv`, are experimental, and so is
@@ -1043,7 +1049,7 @@ f"{1 + 1} of {[1, 2]}, {{x}}" ⇒ "2 of [1, 2], {x}"
 ```
 
 `I64.parse` accepts a sign and leading zeros; test with `digits` if your format does not. Keep decimals exact as an `I64` of
-hundredths, as in `meters` (for 0 or more), or in a type like `Money`. An f-string has no format after a colon. `check` warns if an `Option` or a `Result` stands in one: `f"{price}"`
+hundredths, as in `meters` (for 0 or more), or in a type like `Cents`. An f-string has no format after a colon. `check` warns if an `Option` or a `Result` stands in one: `f"{price}"`
 would show `Ok(5)`, and a `?` is missing. To join text write `f"{a}{b}"`; `+` adds.
 
 A pattern reads a line of a fixed form, the other way around from an f-string. Every field has a type, and the whole line has to match:

@@ -2,10 +2,11 @@
 # a constant is not looked at here.
 
 use self.below (checkJson, checkUnnamed, misplacedJson)
+use self.cases (caseIn)
 use self.lexer (Mistake, Place, quoted)
 use self.names (checkAlias, isBasic, needOpen, needOpenBehind, resolve, variables)
 use self.scope (
-  Alias, Below, Case, File, Names, Signature, Source, World, below, isAbout, isForeign, isJson, isPub, isUnnamed, isUpperName, keyOf, modules, needPub,
+  Alias, Below, File, Names, Signature, Source, World, below, has, isAbout, isForeign, isJson, isPub, isUnnamed, isUpperName, keyOf, modules, needPub,
   notBuilt, opaqueWords, ownId, ownLook, signText, splitName)
 use self.syntax
 use self.types (Declared, Shape, Table, Type, belowId, caseText, defaultName, empty, plain)
@@ -17,7 +18,7 @@ type Found ← ⟨
   seen: Set String ← Set.from([]), table: Dict String Declared ← Dict.from([]), types: Dict String String ← Dict.from([]),
   aliases: Dict String Alias ← Dict.from([]), hidden: Set String ← Set.from([]), modules: Set String ← Set.from([]), uses: Set String ← Set.from([]),
   imports: Dict String String ← Dict.from([]), reaches: Set String, functions: Dict String Signature ← Dict.from([]),
-  cases: Dict String Case ← Dict.from([]), constants: Dict String String ← Dict.from([]), sources: Dict String Source ← Dict.from([]),
+  constants: Dict String String ← Dict.from([]), sources: Dict String Source ← Dict.from([]),
   below: Dict String Below ← Dict.from([]), owners: Dict String (Array String) ← Dict.from([])⟩
 
 at(place: Place, message: String) → Result a Mistake ← Err(⟨at: place, message⟩)
@@ -33,7 +34,7 @@ hide(found: Found, what: String, public: Bool, name: String) → Found ←
 ## This file, as far as it is known, with the names of the library and of the other files around it.
 worldOf(around: World, found: Found) → World ←
   names: Names ← ⟨
-    functions: found.functions, cases: found.cases, constants: found.constants, types: found.types, aliases: found.aliases, hidden: found.hidden,
+    functions: found.functions, constants: found.constants, types: found.types, aliases: found.aliases, hidden: found.hidden,
     owners: found.owners⟩
   file: File ← ⟨
     name: around.file.name, names, modules: found.modules, uses: found.uses, imports: found.imports, reaches: found.reaches, types: found.table,
@@ -48,7 +49,7 @@ pub declare(around: World, name: String, definitions: Array syntax.Definition) �
   world ← worldOf(around, found)
   for one in definitions
     match one.shape
-      syntax.Alias(own, vars, target) if ¬world.inLibrary → checkAlias(world, one.at, own, vars, target)?
+      Alias(own, vars, target) if ¬world.inLibrary → checkAlias(world, one.at, own, vars, target)?
       _ → ()
   found ← tryFold(definitions, found, (all, one) ↦ contents(world, all, one))?
   whole ← worldOf(around, found)
@@ -71,15 +72,15 @@ pub include(⟨inLibrary, library, file: _, files, table, below, owners, sources
 typeNames(around: World, found: Found, definition: syntax.Definition) → Result Found Mistake ←
   place ← definition.at
   match definition.shape
-    syntax.RecordType(name, vars, _, _, _) | syntax.CaseType(name, vars, _, _, _) →
+    RecordType(name, vars, _, _, _) | CaseType(name, vars, _, _, _) →
       found ← hide(newType(found, name, place)?, "type", definition.public, name)
       key ← if around.file.name = "" ∧ ¬around.inLibrary ∧ isTaken(around, name) then f"{name}'" else ownId(around.file.name, name)
       closed ← ¬(around.inLibrary ∨ definition.public)
-      Ok(⟨..found, types: insert(found.types, name, key), table: insert(found.table, key, ⟨params: vars, shape: Basic, closed, ..⟩)⟩)
-    syntax.Alias(name, vars, target) →
+      Ok(⟨..found, types: insert(found.types, name, key), table: insert(found.table, key, ⟨params: vars, shape: Shape.Basic, closed, ..⟩)⟩)
+    Alias(name, vars, target) →
       found ← hide(newType(found, name, place)?, "type", definition.public, name)
       Ok(⟨..found, aliases: insert(found.aliases, name, ⟨vars, target, home: around.file.name⟩)⟩)
-    syntax.Use(path, names) → useModule(around, found, path, names, definition.public, place)
+    Use(path, names) → useModule(around, found, path, names, definition.public, place)
     _ → Ok(found)
 
 newType(found: Found, name: String, place: Place) → Result Found Mistake ←
@@ -111,21 +112,19 @@ useModule(
     (["std", ..rest], _) → at(place, f"there is no module std.{join(rest, ".")}, or it is not built yet")
     _ → at(place, f"'use {join(path, ".")}' is not built yet, only modules of std and files of your own, such as self.report")
 
-## A name that comes with `use` is a name of this program too, so nothing else can be called the same. A type brings its cases along.
+## A name that comes with `use` is a name of this program too, so nothing else can be called the same.
 importName(around: World, found: Found, m: String, name: String, place: Place) → Result Found Mistake ←
   full ← f"{m}.{name}"
   library ← around.library
   isType ← isUpperName(name)
   isThere ← if isType then full ∈ library.types else full ∈ library.functions
   what ← if isType then "type" else "function"
-  guard isThere ∨ full ∉ library.cases else at(place, f"{name} is a case; write 'use std.{m}' and then {full}")
+  match if isThere then None else find(sort(keys(library.types)), typ ↦ isSome(caseIn(around, typ, name)))
+    Some(typ) → at(place, f"{name} is a case; write {typ}.{name}, which needs no use")?
+    None → ()
   guard isThere ∧ f"{what} {full}" ∉ library.hidden else at(place, f"there is no {full}, or it is not built yet")
-  import(before: Found, kind: String, key: String, own: String, target: String) → Result Found Mistake ←
-    after ← once(before, kind, own, place)?
-    Ok(⟨..after, imports: insert(after.imports, f"{key} {own}", target)⟩)
-  found ← import(found, if isType then "type" else "value", what, name, full)?
-  cases ← if isType then filter(entries(library.cases), ((_, case)) ↦ case.owner = full) else []
-  tryFold(cases, found, (before, (case, _)) ↦ import(before, "case", "case", splitName(case).1, case))
+  found ← once(found, if isType then "type" else "value", name, place)?
+  Ok(⟨..found, imports: insert(found.imports, f"{what} {name}", full)⟩)
 
 ## Whatever is imported: the types of that file can come along in a result, without a name here.
 reaching(found: Found, other: File) → Found ← ⟨..found, reaches: fold(items(other.reaches), found.reaches, insert)⟩
@@ -141,23 +140,18 @@ importFrom(around: World, found: Found, other: File, public: Bool, name: String,
       (Some(f), _) → Ok(⟨..found, functions: insert(found.functions, name, f)⟩)
       (_, Some(key)) → Ok(⟨..found, constants: insert(found.constants, name, key)⟩)
       (None, None) → impossible("needPub has found it")
-  match if name ∈ names.types ∨ name ∈ names.aliases then None else names.cases[name]
-    Some(case) if isForeign(around, case.owner) → at(place, opaqueWords(case.owner))?
-    Some(case) →
-      needPub(around, other, place, "case", name)?
-      at(place, f"{name} is a case, and comes along with its type: write 'use self.{other.name} ({plain(case.owner)})'")?
+  isCase((_, key): (String, String)) → Bool ← isSome(caseIn(around, key, name))
+  match if has(names, "type", name) then None else find(sort(entries(names.types)), isCase)
+    Some((_, key)) if isForeign(around, key) → at(place, opaqueWords(key))?
+    Some((typ, _)) →
+      needPub(around, other, place, "type", typ)?
+      at(place, f"{name} is a case: write 'use self.{other.name} ({typ})' and then {typ}.{name}")?
     None → ()
   needPub(around, other, place, "type", name)?
   found ← take(found, "type", name)?
   match (names.aliases[name], names.types[name])
     (Some(alias), _) → Ok(⟨..found, aliases: insert(found.aliases, name, alias)⟩)
-    (_, Some(key)) →
-      cases ← match must(entry(around.table, key)).shape
-        Cases(all) → filter(sort(map(all, ((case, _)) ↦ case)), case ↦ isPub(names, "case", case))
-        Record(_) | Basic → []
-      tryFold(cases, ⟨..found, types: insert(found.types, name, key)⟩, (before, case) ↦
-        after ← take(before, "case", case)?
-        Ok(⟨..after, cases: insert(after.cases, case, must(names.cases[case]))⟩))
+    (_, Some(key)) → Ok(⟨..found, types: insert(found.types, name, key)⟩)
     (None, None) → impossible("needPub has found it")
 
 # ---------------------------------------------------------------- what types hold, signatures and constants
@@ -165,7 +159,7 @@ importFrom(around: World, found: Found, other: File, public: Bool, name: String,
 contents(world: World, found: Found, definition: syntax.Definition) → Result Found Mistake ←
   (place, public) ← (definition.at, definition.public)
   match definition.shape
-    syntax.RecordType(name, vars, fields, defaults, opaque) →
+    RecordType(name, vars, fields, defaults, opaque) →
       (types, found) ← tryFold(fields, ([], found), ((done, before), (field, written)) ↦
         after ← once(before, f"field of {name}", field, place)?
         Ok(([..done, (field, known(vars, place, resolve(world, written)?)?)], after)))?
@@ -176,26 +170,25 @@ contents(world: World, found: Found, definition: syntax.Definition) → Result F
       sources ← fold(defaults, found.sources, (all, (field, value)) ↦
         written ← map(find(fields, ((own, _)) ↦ own = field), ((_, ty)) ↦ ty)
         insert(all, defaultName(key, field), ⟨annotation: written, value, at: value.at, file: world.file.name⟩))
-      declared: Declared ← ⟨params: vars, shape: Record(types), defaults: map(defaults, ((field, _)) ↦ field), opaque, closed: isClosed(world.table, key), ..⟩
+      declared: Declared ← ⟨params: vars, shape: Shape.Record(types), defaults: map(defaults, ((field, _)) ↦ field), opaque, closed: isClosed(world.table, key), ..⟩
       Ok(⟨..found, sources, table: insert(found.table, key, declared)⟩)
-    syntax.Alias(name, _, target) →
+    Alias(name, _, target) →
       if world.inLibrary then () else map(resolve(world, target), _ ↦ ())?
       if public then needOpenBehind(world, place, name, target)? else ()
       Ok(found)
-    syntax.CaseType(name, vars, cases, ordered, opaque) →
+    CaseType(name, vars, cases, ordered, opaque) →
       key ← keyOf(world, name)
-      (parts, found) ← tryFold(enumerate(cases), ([], found), ((done, before), (tag, one)) ↦
-        after ← hide(once(before, "case", one.name, one.at)?, "case", public ∧ ¬opaque, one.name)
+      (parts, found) ← tryFold(cases, ([], found), ((done, before), one) ↦
+        after ← once(before, f"case of {name}", one.name, one.at)?
         types ← tryMap(one.parts, part ↦ known(vars, one.at, resolve(world, part)?))?
         if public ∧ ¬opaque then allOpen(world, one.at, one.name, types)? else ()
-        case: Case ← ⟨owner: key, vars, tag, parts: types⟩
-        Ok(([..done, (one.name, types)], ⟨..after, cases: insert(after.cases, one.name, case)⟩)))?
+        Ok(([..done, (one.name, types)], after)))?
       words ← filterMap(enumerate(cases), ((tag, one)) ↦ map(one.word, word ↦ (tag, word)))
       if isEmpty(words) then () else differentWords(cases)?
-      declared: Declared ← ⟨params: vars, shape: Cases(parts), ordered, words, opaque, closed: isClosed(world.table, key), ..⟩
+      declared: Declared ← ⟨params: vars, shape: Shape.Cases(parts), ordered, words, opaque, closed: isClosed(world.table, key), ..⟩
       Ok(⟨..found, table: insert(found.table, key, declared)⟩)
-    syntax.Defined(f) → addFunction(world, found, f, public, place)
-    syntax.Constant(name, annotation, value) →
+    Defined(f) → addFunction(world, found, f, public, place)
+    Constant(name, annotation, value) →
       guard world.inLibrary ∨ ¬isJson(name) else at(place, f"{name} is the function for the JSON of a type; give this value another name")
       found ← hide(once(found, "value", name, place)?, "value", public, name)
       key ← ownId(world.file.name, name)
@@ -248,7 +241,7 @@ addFunction(world: World, found: Found, f: syntax.Function, public: Bool, place:
     else if owner = "" then map(if isJson(own) then misplacedJson(world, own, s, place) else Ok(()), _ ↦ found)
     else addBelow(world, found, f, s, public, place)
   found ← found?
-  if public then allOpen(world, place, f.name, [Fun(s.params, s.result)])? else ()
+  if public then allOpen(world, place, f.name, [Type.Fun(s.params, s.result)])? else ()
   (what, name) ← if world.inLibrary then ("function", s.id) else ("value", f.name)
   found ← hide(found, what, public, name)
   Ok(⟨..found, functions: insert(found.functions, if world.inLibrary then s.id else f.name, s)⟩)
@@ -282,7 +275,7 @@ addBelow(world: World, found: Found, f: syntax.Function, s: Signature, public: B
 
 ## All types are known now. What a case holds is compared too, so it needs an order.
 checkOrder(world: World, definition: syntax.Definition) → Result Unit Mistake ← match definition.shape
-  syntax.CaseType(name, vars, cases, true, _) →
+  CaseType(name, vars, cases, true, _) →
     given ← map(vars, var ↦ ("Ord", var))
     declared ← must(entry(world.table, keyOf(world, name)))
     held ← match declared.shape

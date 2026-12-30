@@ -64,9 +64,9 @@ itemValue(item: Item) → Expr ← match item
 ## The body of a function. In the last place the function ends anyway, so a Return there is its value.
 pub bodyOf(e: Expr) → Expr ← match e.shape
   Return(value) → bodyOf(value)
-  Let(pattern, a, b) → ⟨..e, shape: Let(pattern, a, bodyOf(b))⟩
-  If(a, b, c) → ⟨..e, shape: If(a, bodyOf(b), bodyOf(c))⟩
-  Match(a, arms) → ⟨..e, shape: Match(a, map(arms, arm ↦ ⟨..arm, body: bodyOf(arm.body)⟩))⟩
+  Let(pattern, a, b) → ⟨..e, shape: ExprShape.Let(pattern, a, bodyOf(b))⟩
+  If(a, b, c) → ⟨..e, shape: ExprShape.If(a, bodyOf(b), bodyOf(c))⟩
+  Match(a, arms) → ⟨..e, shape: ExprShape.Match(a, map(arms, arm ↦ ⟨..arm, body: bodyOf(arm.body)⟩))⟩
   _ → e
 
 ## Where this local stands for the first time.
@@ -92,37 +92,37 @@ pub finished(store: Store, e: Expr) → Expr ←
   go(one: Expr) → Expr ← finished(store, one)
   shape ← match e.shape
     Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Local(_) | Constant(_) → e.shape
-    Global(name, types) → Global(name, map(types, final(store, _)))
-    Joined(all) → Joined(map(all, go))
-    Case(tag, all) → Case(tag, map(all, go))
-    Product(all) → Product(map(all, go))
-    Shown(a) → Shown(go(a))
-    Part(a, i) → Part(go(a), i)
-    Negative(a) → Negative(go(a))
-    ToFloat(a) → ToFloat(go(a))
-    Try(a) → Try(go(a))
-    Return(a) → Return(go(a))
-    Lambda(params, body) → Lambda(map(params, one ↦ finishedPattern(store, one)), go(body))
-    Itself(own, a) → Itself(own, go(a))
-    List(items) → List(map(items, item ↦ match item
-      One(value) → One(go(value))
-      Spread(value) → Spread(go(value))))
-    Index(a, b) → Index(go(a), go(b))
-    Let(pattern, a, b) → Let(finishedPattern(store, pattern), go(a), go(b))
-    Arithmetic(sign, a, b) → Arithmetic(sign, go(a), go(b))
-    Compare(sign, a, b) → Compare(sign, go(a), go(b))
-    Call(f, all) → Call(go(f), map(all, go))
-    If(a, b, c) → If(go(a), go(b), go(c))
-    Match(a, arms) → Match(go(a), map(arms, arm ↦ ⟨pattern: finishedPattern(store, arm.pattern), guard: map(arm.guard, go), body: go(arm.body)⟩))
-    Is(a, pattern) → Is(go(a), finishedPattern(store, pattern))
+    Global(name, types) → ExprShape.Global(name, map(types, final(store, _)))
+    Joined(all) → ExprShape.Joined(map(all, go))
+    Case(tag, all) → ExprShape.Case(tag, map(all, go))
+    Product(all) → ExprShape.Product(map(all, go))
+    Shown(a) → ExprShape.Shown(go(a))
+    Part(a, i) → ExprShape.Part(go(a), i)
+    Negative(a) → ExprShape.Negative(go(a))
+    ToFloat(a) → ExprShape.ToFloat(go(a))
+    Try(a) → ExprShape.Try(go(a))
+    Return(a) → ExprShape.Return(go(a))
+    Lambda(params, body) → ExprShape.Lambda(map(params, one ↦ finishedPattern(store, one)), go(body))
+    Itself(own, a) → ExprShape.Itself(own, go(a))
+    List(items) → ExprShape.List(map(items, item ↦ match item
+      One(value) → Item.One(go(value))
+      Spread(value) → Item.Spread(go(value))))
+    Index(a, b) → ExprShape.Index(go(a), go(b))
+    Let(pattern, a, b) → ExprShape.Let(finishedPattern(store, pattern), go(a), go(b))
+    Arithmetic(sign, a, b) → ExprShape.Arithmetic(sign, go(a), go(b))
+    Compare(sign, a, b) → ExprShape.Compare(sign, go(a), go(b))
+    Call(f, all) → ExprShape.Call(go(f), map(all, go))
+    If(a, b, c) → ExprShape.If(go(a), go(b), go(c))
+    Match(a, arms) → ExprShape.Match(go(a), map(arms, arm ↦ ⟨pattern: finishedPattern(store, arm.pattern), guard: map(arm.guard, go), body: go(arm.body)⟩))
+    Is(a, pattern) → ExprShape.Is(go(a), finishedPattern(store, pattern))
   ⟨shape, ty: final(store, e.ty), at: e.at⟩
 
 pub finishedPattern(store: Store, pattern: Pattern) → Pattern ←
   all(parts: Array Pattern) → Array Pattern ← map(parts, finishedPattern(store, _))
   shape ← match pattern.shape
     Any | Named(_) | IntIs(_) | TextIs(_) | Between(_, _) → pattern.shape
-    CaseOf(tag, parts) → CaseOf(tag, all(parts))
-    Parts(parts) → Parts(all(parts))
-    Items(before, others, behind) → Items(all(before), map(others, one ↦ finishedPattern(store, one)), all(behind))
-    Either(parts) → Either(all(parts))
+    CaseOf(tag, parts) → PatternShape.CaseOf(tag, all(parts))
+    Parts(parts) → PatternShape.Parts(all(parts))
+    Items(before, others, behind) → PatternShape.Items(all(before), map(others, one ↦ finishedPattern(store, one)), all(behind))
+    Either(parts) → PatternShape.Either(all(parts))
   ⟨shape, ty: final(store, pattern.ty)⟩

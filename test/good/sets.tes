@@ -15,11 +15,11 @@ test "a Set in other values as text"
   assert f"{Dict.from([(Set.from([2, 1]), Set.from(['a']))])}" = "Dict.from([(Set.from([2, 1]), Set.from(['a']))])"
   assert f"{Set.from([Set.from([2, 1]), Set.from([])])}" = "Set.from([Set.from([2, 1]), Set.from([])])"
   room ← ⟨name: "hall", doors: Set.from([3])⟩
-  assert f"{Rooms(Set.from([room]))}" = "Rooms(Set.from([⟨name: \"hall\", doors: Set.from([3])⟩]))"
+  assert f"{Plan.Rooms(Set.from([room]))}" = "Rooms(Set.from([⟨name: \"hall\", doors: Set.from([3])⟩]))"
 
 test "the order does not count"
   assert Set.from([1, 2]) = Set.from([2, 1]) ∧ Set.from([1, 2]) ≠ Set.from([1, 3]) ∧ Set.from([1]) ≠ Set.from([1, 2])
-  assert (1, Set.from([1, 2])) = (1, Set.from([2, 1])) ∧ Empty ≠ Rooms(Set.from([]))
+  assert (1, Set.from([1, 2])) = (1, Set.from([2, 1])) ∧ Plan.Empty ≠ Plan.Rooms(Set.from([]))
 
 test "a Set as a key"
   groups ← Dict.from([(Set.from([1, 2]), "a"), (Set.from([3]), "b"), (Set.from([2, 1]), "c")])
@@ -31,7 +31,7 @@ test "a Set as a key"
 test "a Set inside of a key"
   one ← Set.from([⟨name: "a", doors: Set.from([1, 2])⟩])
   assert contains(one, ⟨name: "a", doors: Set.from([2, 1])⟩) ∧ ¬contains(one, ⟨name: "b", doors: Set.from([2, 1])⟩)
-  assert length(distinct([Rooms(one), Empty, Rooms(one)])) = 2
+  assert length(distinct([Plan.Rooms(one), Plan.Empty, Plan.Rooms(one)])) = 2
 
 property "a Set is found by its items in any order"
   for items: Array I64, other: Array I64

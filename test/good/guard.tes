@@ -25,12 +25,12 @@ shown(token: Token, more: Option I64) → String ←
   f"{text} {size + 100 // size}"
 
 test shown
-  "end": End, None ⇒ "nothing"
-  "a number": Number(3), None ⇒ "3"
-  "an empty name, and more": Name(""), Some(4) ⇒ "no name, 4"
-  "a name": Name("a"), None ⇒ "a"
-  "a name and 0": Name("a"), Some(0) ⇒ "a"
-  "both": Name("a"), Some(5) ⇒ "a 25"
+  "end": Token.End, None ⇒ "nothing"
+  "a number": Token.Number(3), None ⇒ "3"
+  "an empty name, and more": Token.Name(""), Some(4) ⇒ "no name, 4"
+  "a name": Token.Name("a"), None ⇒ "a"
+  "a name and 0": Token.Name("a"), Some(0) ⇒ "a"
+  "both": Token.Name("a"), Some(5) ⇒ "a 25"
 
 # The value is worked out only if the condition is false, and what stands below only if it is true.
 first(ns: Array I64) → I64 ←
@@ -101,7 +101,7 @@ total(rows: Array (Array String)) → Result I64 (String | IOError) ←
     for text in row
       n ← number(text)?
       guard n < 100 else Ok(n)
-      guard n > 0 else Err(fs.NotFound)
+      guard n > 0 else Err(IOError.NotFound)
     nothing(number(join(row, ""))?)
   Ok(0)
 
@@ -112,7 +112,7 @@ nothing(n: I64) → Unit ←
 test total
   "good": [["1", "2"], ["3"]] ⇒ Ok(0)
   "an Ok from the inner one": [["1", "200"], ["x"]] ⇒ Ok(200)
-  "an Err": [["1"], ["0"]] ⇒ Err(fs.NotFound)
+  "an Err": [["1"], ["0"]] ⇒ Err(IOError.NotFound)
   "a ? in the inner one": [["1", "x"]] ⇒ Err("no number: x")
   "a ? in the outer one": [["1"], []] ⇒ Err("no number: ")
 

@@ -7,7 +7,7 @@ pub type Names ← Array String
 
 pub type State ← Open as "left open" < Closed as "left closed"
 
-pub type Flags ← ⟨most: I64 ← limit × factor, name: String, states: Array State ← [Open]⟩
+pub type Flags ← ⟨most: I64 ← limit × factor, name: String, states: Array State ← [State.Open]⟩
 
 pub limit: I64 ← 100
 pub triple ← ((n: I64) ↦ n × factor)
@@ -16,10 +16,10 @@ factor ← 3
 pub total(rows: Array Row) → I64 ← sum(map(rows, row ↦ row.weight)) + limit
 pub show(row: Row) → String ← f"left {row}"
 pub make(name: String, weight: I64) → Row ← ⟨name, weight⟩
-mine(kind: Kind) → Bool ← kind = Large
+mine(kind: Kind) → Bool ← kind = Kind.Large
 
 test total
   "its own": [⟨name: "a", weight: 5⟩] ⇒ 105
 
 test "one kind"
-  assert mine(Large) ∧ ¬mine(Small)
+  assert mine(Kind.Large) ∧ ¬mine(Kind.Small)

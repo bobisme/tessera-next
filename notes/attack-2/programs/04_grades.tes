@@ -5,10 +5,10 @@ type Student ← ⟨name: String, scores: Array I64⟩
 mean(s: Student) → Option F64 ← if length(s.scores) = 0 then None else Some(sum(s.scores) ÷ length(s.scores))
 
 grade(m: F64) → Grade ←
-  if m ≥ 90 then A
-  else if m ≥ 80 then B
-  else if m ≥ 70 then C
-  else F
+  if m ≥ 90 then Grade.A
+  else if m ≥ 80 then Grade.B
+  else if m ≥ 70 then Grade.C
+  else Grade.F
 
 student(line: String) → Result Student String ← match words(line)
   [] → Err("empty line")
@@ -34,6 +34,6 @@ main(input: String) → String ←
       join([..map(best, show), "--", ..tail], "\n")
 
 test grade
-  "edge": 90.0 ⇒ A
-  "below": 89.99 ⇒ B
-  "low": 0.0 ⇒ F
+  "edge": 90.0 ⇒ Grade.A
+  "below": 89.99 ⇒ Grade.B
+  "low": 0.0 ⇒ Grade.F

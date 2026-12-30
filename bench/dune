@@ -1,0 +1,5 @@
+(executable
+ (name with_types)
+ (libraries tessera unix str))
+
+(copy_files# ../test/pieces.ml)

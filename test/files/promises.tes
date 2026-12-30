@@ -30,7 +30,7 @@ above(n: I64) → Result (it: I64) String
   ← if n < 0 then Err("low") else Ok(n)
 
 parsed(text: String) → Result I64 (why: NumberError)
-  ensures why ≠ NotANumber
+  ensures why ≠ NumberError.NotANumber
   ←
   n ← I64.parse(text)?
   Ok(n)

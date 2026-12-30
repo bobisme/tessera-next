@@ -47,10 +47,10 @@ min(a: Point, b: Point) → Point ← if a.x < b.x then a else b
 okOr(x: Result I64 (A | B), other: I64) → I64 ← getOr(x, other)
 first(xs: Array F64) → F64 ← 0.25
 isEmpty(rule: I64 → Bool) → Bool ← rule(1)
-bad(n: I64) → Result I64 A ← if n = 0 then Err(A1) else Ok(n)
+bad(n: I64) → Result I64 A ← if n = 0 then Err(A.A1) else Ok(n)
 bigger: I64 → Bool ← n ↦ n > 0
 hints(n: I64) → (F64, F64, I64, I64) ← (abs(3), abs(getOr(None, 1)), abs(n), min(⟨x: 1, y: 2⟩, ⟨x: 0, y: 3⟩).y)
-kindsToo(r: Result I64 A) → Array I64 ← [okOr(r, 1), okOr(bad(0), 2), okOr(bad(3), 2), okOr(Err(B1), 3)]
+kindsToo(r: Result I64 A) → Array I64 ← [okOr(r, 1), okOr(bad(0), 2), okOr(bad(3), 2), okOr(Err(B.B1), 3)]
 # The look with a hint fails here, and what it has learned of xs must not stay.
 forgets() → (F64, I64, Bool) ←
   xs ← []
@@ -87,11 +87,11 @@ withType(all: Array Money) → Array I64 ← [..map(all, Money.cents), ..map(all
 
 # Cases.
 some(xs: Array I64) → Array (Option I64) ← map(xs, Some)
-circles(xs: Array I64) → Array Shape ← map(xs, Circle)
-boxes(xs: Array (I64, String)) → Array Shape ← map(xs, ((n, word)) ↦ Box(n, word))
+circles(xs: Array I64) → Array Shape ← map(xs, Shape.Circle)
+boxes(xs: Array (I64, String)) → Array Shape ← map(xs, ((n, word)) ↦ Shape.Box(n, word))
 use2(f: (I64, String) → Shape) → Shape ← f(1, "a")
-box() → Shape ← use2(Box)
-missing(paths: Array String) → Array NotFoundOr ← map(paths, Missing)
+box() → Shape ← use2(Shape.Box)
+missing(paths: Array String) → Array NotFoundOr ← map(paths, NotFoundOr.Missing)
 type NotFoundOr ← Missing(String) | Other
 errors(xs: Array I64) → Array (Result String I64) ← map(xs, Err)
 withPart(part0: I64, xs: Array I64) → Array (Option I64) ← [Some(part0), ..map(xs, Some)]
@@ -118,5 +118,5 @@ test "beside the library"
   assert (hints(-2), kindsToo(Ok(4)), forgets(), functionsToo()) = ((3.5, 1.5, 2, 3), [4, 2, 3, 3], (0.25, 0, true), [false, false, true, true, false])
 
 test "cases and constants"
-  assert (some([1]), circles([2]), boxes([(1, "b")]), box(), errors([3])) = ([Some(1)], [Circle(2)], [Box(1, "b")], Box(1, "a"), [Err(3)])
-  assert (missing(["a"]), withPart(1, [2]), toUpper(" x"), map(steps, f ↦ f(14))) = ([Missing("a")], [Some(1), Some(2)], "x", [28, 2])
+  assert (some([1]), circles([2]), boxes([(1, "b")]), box(), errors([3])) = ([Some(1)], [Shape.Circle(2)], [Shape.Box(1, "b")], Shape.Box(1, "a"), [Err(3)])
+  assert (missing(["a"]), withPart(1, [2]), toUpper(" x"), map(steps, f ↦ f(14))) = ([NotFoundOr.Missing("a")], [Some(1), Some(2)], "x", [28, 2])

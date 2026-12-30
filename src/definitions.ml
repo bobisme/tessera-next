@@ -122,7 +122,7 @@ let rec around env (typ : typ) named ty leaf =
     | TName (name, parts), Con (head, types) when name = head && List.mem name [ "Option"; "Result" ] ->
         let one (i, inside) =
           let case = if name = "Option" then "Some" else if i = 0 then "Ok" else "Err" in
-          make (T.PCase ((Hashtbl.find env.world.library.cases case).tag, [ inside ]))
+          make (T.PCase ((Option.get (case_in env.world.table name case)).tag, [ inside ]))
         in
         Option.bind (List.find_mapi (fun i (part, ty) -> Option.map (fun inside -> (i, inside)) (around env part named ty leaf)) (List.combine parts types)) one
     | _ -> None

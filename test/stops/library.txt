@@ -136,5 +136,5 @@ main(input: String) → String ← f"{swap(update([1, 2], length(input), n ↦ n
 -- stopped: line 1: swap requires 0 ≤ j < length(xs), but j = 2, length(xs) = 2
 
 == gridStencil names the caller if the rows are not equally long
-main(input: String) → String ← f"{gridStencil([[1, 2], [length(input)]], [(0, 1)], Nearest, (x, _) ↦ x)}"
+main(input: String) → String ← f"{gridStencil([[1, 2], [length(input)]], [(0, 1)], Edge.Nearest, (x, _) ↦ x)}"
 -- stopped: line 1: gridStencil requires all(grid, row ↦ length(row) = length(grid[0])), but grid = [[1, 2], [0]]

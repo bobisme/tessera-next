@@ -11,8 +11,8 @@ programs/compiler/src/lexer.tes
 
 == the lexer in Tessera ends a value in a text at the first brace
 programs/compiler/src/lexer.tes
---     '}' if inside ∧ s.depth = 0 → Ok(add(s, End, s.i + 1))
-++     '}' if inside → Ok(add(s, End, s.i + 1))
+--     '}' if inside ∧ s.depth = 0 → Ok(add(s, Token.End, s.i + 1))
+++     '}' if inside → Ok(add(s, Token.End, s.i + 1))
 
 == the lexer in Tessera takes a zero character for the end
 programs/compiler/src/lexer.tes

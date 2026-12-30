@@ -50,7 +50,7 @@ and expr_desc =
   | Bool of bool
   | Unit
   | Format of piece list (* f"..." *)
-  | Name of string (* a value, a function, or a case such as None or fs.NotFound; fs.readText is a Field *)
+  | Name of string (* a value, a function, or a case such as None or Edge.Skip; fs.readText is a Field *)
   | Member of typ * string (* Array.repeat, (Array Sale).fromJson *)
   | Call of expr * expr list
   | Field of expr * string
@@ -163,7 +163,7 @@ let effects =
 (* Those that are built so far. *)
 let built_effects = [ "args"; "stdout"; "fs.read" ]
 
-(* fs.NotFound: the module, or "" if there is none, and the name in it. *)
+(* fs.readText: the module, or "" if there is none, and the name in it. *)
 let split_name name =
   match String.index_opt name '.' with
   | Some i -> (String.sub name 0 i, String.sub name (i + 1) (String.length name - i - 1))

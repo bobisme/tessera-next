@@ -8,10 +8,12 @@ d(s: Side) → I64 ← match s
   Side.Skip → 1
   Edge.Far → 2
 e() → Array I64 ← stencil([1], [1], Edge.Skip, (x, _) ↦ x)
--- 4:14: Side has no case Far
--- 5:14: there is no type Nothing
+f ← f"{Edge.Skip}"
+-- 4:14: Side has no case Far; its cases are Skip and Other
+-- 5:14: there is no type Nothing; write Side.Skip
 -- 8:3: expected Side, got Edge
--- 9:37: Edge has no case Skip
+-- 9:37: Edge has no case Skip; its cases are Far and Near
+-- 10:8: Edge has no case Skip; its cases are Far and Near
 
 == the same with a file in front
 use self.shapes
@@ -24,7 +26,131 @@ e() → shapes.Shape ← forms.Shape.Dot
 pub type Shape ← Dot | Ring
 type Closed ← Flat | Steep
 pub opaque type Egg ← Whole | Broken
--- 3:22: shapes.Shape has no case Square
+-- 3:22: shapes.Shape has no case Square; its cases are Dot and Ring
 -- 4:22: Closed has no pub in shapes.tes, so other files cannot use it
 -- 5:22: Egg is opaque: only shapes.tes knows what is in it
 -- 6:22: there is no module forms; if it is a file of your own, write 'use self.forms' at the top
+
+== a case is made with its type in front
+type Token ← Name(String) | End
+type Node ← Name(String) | End
+type Price ← Price(I64) | Free
+a ← Name("a")
+b: Node ← Name("a")
+c ← Price(5)
+d ← Token
+e ← map([1], Name)
+f ← stencil([1], [1], Skip, (x, _) ↦ x)
+-- 4:5: write Node.Name or Token.Name: a case is made with its type in front
+-- 5:11: write Node.Name: a case is made with its type in front
+-- 6:5: write Price.Price: a case is made with its type in front
+-- 7:5: Token is a type; its cases are Name and End
+-- 8:14: write Node.Name or Token.Name: a case is made with its type in front
+-- 9:23: write Edge.Skip: a case is made with its type in front
+
+== in a pattern the type is known, or the name has to tell it
+use self.shapes
+type Token ← Name(String) | End
+type Node ← Name(String) | End
+a(s: shapes.Shape) → I64 ← match s
+  shapes.Dot → 1
+  Ring → 2
+b(s: shapes.Shape) → I64 ← match s
+  Dot → 1
+  Square → 2
+c ← x ↦ match x
+  End → 1
+  _ → 2
+d(s: shapes.Cents) → I64 ← match s
+  shapes.Cents(n) → n
+e ← shapes.Cents(1, 2)
+f ← Cents(1)
+=== shapes.tes
+pub type Shape ← Dot | Ring
+pub type Cents ← Cents(I64)
+-- 5:3: write Dot: the type of this value is known here
+-- 9:3: Shape has no case Square; its cases are Dot and Ring
+-- 11:3: the type of this value is not known here; write Node.End or Token.End
+-- 15:5: shapes.Cents holds 1 values, not 2
+-- 16:5: write shapes.Cents: a case is made with its type in front
+
+== two errors of one result have this case
+type A ← Bad(I64) | Late
+type B ← Bad(I64) | Lost
+f(r: Result I64 (A | B)) → I64 ← match r
+  Ok(n) → n
+  Err(Bad(n)) → n
+  Err(_) → 0
+-- 5:7: several of these errors have a case Bad; write A.Bad or B.Bad
+
+== the type that is wanted says which case, also if the file does not know it yet
+use self.areas
+type Answer ← Ok(I64) | None
+type Leaf ← Leaf(I64)
+type Tree ← Leaf(I64) | Node(Tree, Tree)
+a: Answer ← Ok(3)
+b() → Answer ← None
+c: Tree ← Leaf(3)
+d ← areas.area(Circle(3))
+e ← areas.area(Shape.Circle(3))
+f ← areas.area(Dot)
+=== areas.tes
+use self.shapes (Shape)
+pub area(s: Shape) → I64 ← match s
+  Circle(n) → n
+  Dot → 0
+=== shapes.tes
+pub type Shape ← Circle(I64) | Dot
+-- 5:13: write Answer.Ok: a case is made with its type in front
+-- 6:16: write Answer.None: a case is made with its type in front
+-- 7:11: write Tree.Leaf: a case is made with its type in front
+-- 8:16: write 'use self.shapes (Shape)' at the top and then Shape.Circle: a case is made with its type in front
+-- 9:16: there is no type Shape; write 'use self.shapes (Shape)' at the top and then Shape.Circle
+-- 10:16: write 'use self.shapes (Shape)' at the top and then Shape.Dot: a case is made with its type in front
+
+== a case as in Rust
+type Shape ← Circle(I64) | Dot
+a ← Shape::Circle(3)
+-- 2:10: write Shape.Circle, with a dot
+
+== a case as in Swift
+type Shape ← Circle(I64) | Dot
+a: Shape ← .Dot
+-- 2:13: write the type in front of a case, as in Type.Dot; a field begins with a small letter
+
+== the only case of a type, and another type with that case, for a value of unknown type
+type Leaf ← Leaf(I64)
+type Tree ← Leaf(I64) | Node(Tree, Tree)
+a ← t ↦ match t
+  Leaf(n) → n
+  _ → 0
+b(t: Tree) → I64 ← match t
+  Leaf(n) → n
+  _ → 0
+c(t: Leaf) → I64 ← match t
+  Leaf(n) → n
+-- 4:3: the type of this value is not known here; write Leaf.Leaf or Tree.Leaf
+
+== a case without what it holds, and a second name without cases
+type Shape ← Circle(I64) | Dot
+type Row ← Array Shape
+a: Shape ← Shape.Circle
+b ← [Shape.Dot, Shape.Circle]
+c ← Row.Circle(3)
+d ← map([1], Shape.Circle)
+-- 3:12: Shape.Circle holds something; write it behind that in brackets: Shape.Circle(…)
+-- 4:17: Shape.Circle holds something; write it behind that in brackets: Shape.Circle(…)
+-- 5:5: Row has no cases
+
+== a case as in Haskell
+type Shape ← Circle(I64) | Dot
+a ← Circle 3
+-- 2:12: expected the end of the line, found 3; what a case holds stands in brackets: Circle(…)
+
+== a case of a type of the library that one's own hides, without its type
+type Edge ← Far | Near
+type Side ← Wrap | Other
+a ← stencil([1], [1], Skip, (x, _) ↦ x)
+b ← stencil([1], [1], Wrap, (x, _) ↦ x)
+-- 3:23: there is no case Skip
+-- 4:23: write Side.Wrap: a case is made with its type in front

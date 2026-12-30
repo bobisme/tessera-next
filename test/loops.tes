@@ -9,7 +9,7 @@ shout(mode: Mode, words: Array String) → Result I64 (IOError | String)
   ←
   for (i, word) in enumerate(words)
     guard word ≠ "stop" else Err(f"stopped at {i}")
-    io.print(if mode ≥ Loud then f"{word}!" else word)?
+    io.print(if mode ≥ Mode.Loud then f"{word}!" else word)?
     for rune in toRunes(word)
       if rune is 'a' | 'e' then io.print(f"  {rune}")? else ()
   Ok(length(words))

@@ -14,7 +14,7 @@ use self.types (Declared, Shape)
 
 ## The names and types of the library. Its bodies are not checked yet.
 pub library(source: String) → Result World Mistake ←
-  known: Dict String Declared ← Dict.from(map(basic, ((name, n)) ↦ (name, ⟨params: Array.repeat(n, "a"), shape: Basic, ..⟩)))
+  known: Dict String Declared ← Dict.from(map(basic, ((name, n)) ↦ (name, ⟨params: Array.repeat(n, "a"), shape: Shape.Basic, ..⟩)))
   start: World ← ⟨inLibrary: true, table: ⟨known, ..⟩, ..⟩
   file ← declare(start, "", parse(source, true)?)?
   # What stands below its types is found by the names of the library, not by those of files.
@@ -34,7 +34,7 @@ pub program(library: World, sources: Array SourceFile) → Array (SourceFile, Ou
       Err(mistake) → (world, [..done, (source, Err(Some(mistake)))]))
   bodies: Array (SourceFile, Outcome) ← []
   (found, _) ← fold(declared, (bodies, noState), ((done, state), (source, file)) ↦ match file
-    Err(why) → ([..done, (source, getOr(map(why, Broken), NotAsked))], state)
+    Err(why) → ([..done, (source, getOr(map(why, Outcome.Broken), Outcome.NotAsked))], state)
     Ok(file) →
       (checked, after) ← bodiesOf(⟨..world, file⟩, state, source.definitions)
       ([..done, (source, checked)], after))
@@ -45,11 +45,11 @@ bodiesOf(world: World, state: State, definitions: Array syntax.Definition) → (
   # A definition with a mistake gives no state back, so what it has worked out is lost. So the constants and defaults go first: else each wrong function
   # would work out the same table again.
   known ← fold(definitions, state, (before, one) ↦ match one.shape
-    syntax.Constant(_, _, _) | syntax.RecordType(_, _, _, _, _) → match define(world, before, one)
+    Constant(_, _, _) | RecordType(_, _, _, _, _) → match define(world, before, one)
       Ok((_, after)) → after
       Err(_) → before
     _ → before)
   (found, last) ← fold(definitions, ([], known), ((done, before), one) ↦ match define(world, before, one)
     Ok((checked, after)) → ([..done, (one, Ok(checked))], after)
     Err(mistake) → ([..done, (one, Err(mistake))], before))
-  (Bodies(world, found), last)
+  (Outcome.Bodies(world, found), last)

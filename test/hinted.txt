@@ -188,7 +188,7 @@ f(order: Order) → I64 ← match order
   Out(n) if n ≤ 0 → 0
   Out(n) → good(n)
 test "a"
-  n ← f(In(1))
+  n ← f(Order.In(1))
   assert good(n) = 1
 -- proven
 
@@ -383,7 +383,7 @@ b(n: I64) → I64 ← size(n) + need(n)
 
 == the functions for grids keep a length, and no run is empty
 a(xs: Array I64) → Array I64 ← map(splitWhen(xs, (a, b) ↦ b < a), run ↦ run[0] + average(run))
-b(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else average(update(xs, 0, x ↦ x + 1)) + average(stencil(xs, [1], Wrap, (x, _) ↦ x))
+b(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else average(update(xs, 0, x ↦ x + 1)) + average(stencil(xs, [1], Edge.Wrap, (x, _) ↦ x))
 average(xs: Array I64) → I64
   requires ¬isEmpty(xs)
   ← sum(xs) // length(xs)
@@ -717,7 +717,7 @@ c(xs: Array I64, i: I64) → Array I64 ← if i < 0 ∧ i > 3 then update(xs, i,
 -- 2:71: update requires 0 ≤ i < length(xs)
 
 == equal rows, as functions of the library ask for them, give no hint; those of a program do
-a(g: Array (Array I64)) → Array (Array I64) ← gridStencil(g, [(0, 1)], Nearest, (x, near) ↦ x + near[0])
+a(g: Array (Array I64)) → Array (Array I64) ← gridStencil(g, [(0, 1)], Edge.Nearest, (x, near) ↦ x + near[0])
 b(g: Array (Array I64)) → I64 ← length(transpose(g)) + size(g).0 + length(g @ g)
 c(g: Array (Array I64)) → I64
   requires all(g, row ↦ length(row) = length(g[0]))

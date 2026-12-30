@@ -29,7 +29,7 @@ serverWord(value: a) → String
 usage ← "usage: tickets FILE --today YYYY-MM-DD [--least PRIORITY] [--label LABEL] [--json]"
 
 ## The words of the command line read so far.
-type Flags ← ⟨path: Option String ← None, today: Option Date ← None, least: Priority ← Normal,
+type Flags ← ⟨path: Option String ← None, today: Option Date ← None, least: Priority ← Priority.Normal,
   label: Option String ← None, json: Bool ← false⟩
 
 ## What the user asked for.
@@ -70,12 +70,12 @@ hasLabel(ticket: Ticket, label: Option String) → Bool ← match label
 ## The tickets to show: the most urgent first, then the oldest, then the lower number.
 pick(tickets: Array Ticket, least: Priority, label: Option String) → Array Ticket ←
   tickets
-    → filter(t ↦ t.state ≠ Closed ∧ t.priority ≥ least ∧ hasLabel(t, label))
+    → filter(t ↦ t.state ≠ State.Closed ∧ t.priority ≥ least ∧ hasLabel(t, label))
     → sortBy(t ↦ (descending(t.priority), t.opened, t.id))
 
 needsAlarm(ticket: Ticket, today: Date) → Bool ←
-  forgotten ← ticket.priority = Urgent ∧ isNone(ticket.assignee)
-  late ← ticket.priority ≥ High ∧ ticket.state ≠ OnHold ∧ daysOpen(ticket, today) > 14
+  forgotten ← ticket.priority = Priority.Urgent ∧ isNone(ticket.assignee)
+  late ← ticket.priority ≥ Priority.High ∧ ticket.state ≠ State.OnHold ∧ daysOpen(ticket, today) > 14
   forgotten ∨ late
 
 ticketLine(ticket: Ticket, today: Date) → String ←
@@ -121,10 +121,10 @@ serverText ← replace(join([
   " {'id': 9, 'title': 'Typo on the start page', 'priority': 'low', 'state': 'open',",
   "  'labels': [], 'opened': '2026-12-20', 'url': 'https://...'}]"], "\n"), "'", "\"")
 
-login: Ticket ← ⟨id: 7, title: "Login fails", priority: High, state: InProgress,
+login: Ticket ← ⟨id: 7, title: "Login fails", priority: Priority.High, state: State.InProgress,
   labels: ["auth", "customer"], opened: day("2026-12-01"), assignee: Some("ida")⟩
 
-typo: Ticket ← ⟨id: 9, title: "Typo on the start page", priority: Low, state: Open,
+typo: Ticket ← ⟨id: 9, title: "Typo on the start page", priority: Priority.Low, state: State.Open,
   labels: [], opened: day("2026-12-20"), assignee: None⟩
 
 test readTickets
@@ -138,8 +138,8 @@ test "a word that the server never used is an error with its place"
   assert state is Err(why) ∧ contains(why, "[0].state")
 
 test readRequest
-  "everything": ["t.json", "--today", "2026-12-27", "--least", "high", "--label", "customer", "--json"] ⇒ Ok(⟨path: "t.json", today: day("2026-12-27"), least: High, label: Some("customer"), json: true⟩)
-  "defaults, file last": ["--today", "2026-12-27", "t.json"] ⇒ Ok(⟨path: "t.json", today: day("2026-12-27"), least: Normal, label: None, json: false⟩)
+  "everything": ["t.json", "--today", "2026-12-27", "--least", "high", "--label", "customer", "--json"] ⇒ Ok(⟨path: "t.json", today: day("2026-12-27"), least: Priority.High, label: Some("customer"), json: true⟩)
+  "defaults, file last": ["--today", "2026-12-27", "t.json"] ⇒ Ok(⟨path: "t.json", today: day("2026-12-27"), least: Priority.Normal, label: None, json: false⟩)
   "no file": ["--today", "2026-12-27"] ⇒ Err("the file is missing")
   "no day": ["t.json"] ⇒ Err("--today is missing")
   "no value": ["t.json", "--today"] ⇒ Err("--today needs a value")
@@ -153,33 +153,33 @@ test "a day that does not exist"
 test needsAlarm
   "high, 14 days": login, day("2026-12-15") ⇒ false
   "high, 15 days": login, day("2026-12-16") ⇒ true
-  "high, 26 days, on hold": ⟨..login, state: OnHold⟩, day("2026-12-27") ⇒ false
-  "normal, 26 days": ⟨..login, priority: Normal⟩, day("2026-12-27") ⇒ false
+  "high, 26 days, on hold": ⟨..login, state: State.OnHold⟩, day("2026-12-27") ⇒ false
+  "normal, 26 days": ⟨..login, priority: Priority.Normal⟩, day("2026-12-27") ⇒ false
   "high, new, nobody": ⟨..login, assignee: None⟩, day("2026-12-01") ⇒ false
-  "urgent, new, somebody": ⟨..login, priority: Urgent⟩, day("2026-12-01") ⇒ false
-  "urgent, new, nobody": ⟨..login, priority: Urgent, assignee: None⟩, day("2026-12-01") ⇒ true
-  "urgent, on hold, nobody": ⟨..login, priority: Urgent, state: OnHold, assignee: None⟩, day("2026-12-01") ⇒ true
+  "urgent, new, somebody": ⟨..login, priority: Priority.Urgent⟩, day("2026-12-01") ⇒ false
+  "urgent, new, nobody": ⟨..login, priority: Priority.Urgent, assignee: None⟩, day("2026-12-01") ⇒ true
+  "urgent, on hold, nobody": ⟨..login, priority: Priority.Urgent, state: State.OnHold, assignee: None⟩, day("2026-12-01") ⇒ true
 
 test ticketLine
   "somebody": login, day("2026-12-10") ⇒ "#7 high, in-progress, 9 days, ida: Login fails"
   "nobody": typo, day("2026-12-27") ⇒ "#9 low, open, 7 days, nobody: Typo on the start page"
   "alarm": login, day("2026-12-27") ⇒ "!#7 high, in-progress, 26 days, ida: Login fails"
-  "on hold": ⟨..login, state: OnHold⟩, day("2026-12-27") ⇒ "#7 high, on-hold, 26 days, ida: Login fails"
+  "on hold": ⟨..login, state: State.OnHold⟩, day("2026-12-27") ⇒ "#7 high, on-hold, 26 days, ida: Login fails"
 
 test "which tickets, and in which order"
   tickets ← [
     ⟨..login, id: 5⟩,
-    ⟨..login, id: 4, priority: Normal, opened: day("2026-01-01")⟩,
+    ⟨..login, id: 4, priority: Priority.Normal, opened: day("2026-01-01")⟩,
     ⟨..login, id: 3⟩,
     ⟨..login, id: 8, opened: day("2026-11-30"), labels: []⟩,
-    ⟨..login, id: 2, priority: Urgent, opened: day("2026-12-26")⟩,
-    ⟨..login, id: 1, priority: Urgent, state: Closed⟩,
+    ⟨..login, id: 2, priority: Priority.Urgent, opened: day("2026-12-26")⟩,
+    ⟨..login, id: 1, priority: Priority.Urgent, state: State.Closed⟩,
     typo]
   ids ← (least, label) ↦ pick(tickets, least, label)[].id
-  assert ids(Low, None) = [2, 8, 3, 5, 4, 9]
-  assert ids(Normal, None) = [2, 8, 3, 5, 4]
-  assert ids(High, Some("customer")) = [2, 3, 5]
-  assert ids(Low, Some("custom")) = []
+  assert ids(Priority.Low, None) = [2, 8, 3, 5, 4, 9]
+  assert ids(Priority.Normal, None) = [2, 8, 3, 5, 4]
+  assert ids(Priority.High, Some("customer")) = [2, 3, 5]
+  assert ids(Priority.Low, Some("custom")) = []
 
 test "from the text of the server to the lines"
   tickets ← must(readTickets(serverText))
@@ -196,15 +196,15 @@ test "from the text of the server to the lines"
 
 property "only closed tickets are missing if every priority is wanted"
   for tickets: Array Ticket
-    assert length(pick(tickets, Low, None)) + count(tickets, t ↦ t.state = Closed) = length(tickets)
+    assert length(pick(tickets, Priority.Low, None)) + count(tickets, t ↦ t.state = State.Closed) = length(tickets)
 
 property "nothing closed, too low or without the label is shown"
   for tickets: Array Ticket, least: Priority, label: String
-    assert all(pick(tickets, least, Some(label)), t ↦ t.state ≠ Closed ∧ t.priority ≥ least ∧ label ∈ t.labels)
+    assert all(pick(tickets, least, Some(label)), t ↦ t.state ≠ State.Closed ∧ t.priority ≥ least ∧ label ∈ t.labels)
 
 property "each ticket comes before the next one"
   for tickets: Array Ticket
-    assert all(pairs(pick(tickets, Low, None)), ((a, b)) ↦
+    assert all(pairs(pick(tickets, Priority.Low, None)), ((a, b)) ↦
       (b.priority, a.opened, a.id) ≤ (a.priority, b.opened, b.id))
 
 property "the word that is shown is the one that is read"

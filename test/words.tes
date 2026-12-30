@@ -10,7 +10,7 @@ show(path: String) → Result I64 (IOError | Problem)
   ←
   text ← fs.readText(path)?
   io.print(f"{length(lines(text))} lines")?
-  if length(lines(text)) < 2 then Err(TooFew) else Ok(length(lines(text)))
+  if length(lines(text)) < 2 then Err(Problem.TooFew) else Ok(length(lines(text)))
 
 main() → Result Unit (cli.Exit | IOError | Problem)
   uses

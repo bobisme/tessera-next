@@ -46,11 +46,11 @@ arms(x: Token, y: Option I64) → String ← match x
   _ → f"{x} {y}"
 
 test arms
-  "both": Pair(Name("a"), End), Some(1) ⇒ "a1"
-  "a new value": Name("a"), Some(1) ⇒ "a2"
-  "the first alternative": Pair(Name("a"), End), None ⇒ "a pair with a"
-  "the second": Pair(End, Name("b")), Some(2) ⇒ "a pair with b"
-  "neither": End, None ⇒ "End None"
+  "both": Token.Pair(Token.Name("a"), Token.End), Some(1) ⇒ "a1"
+  "a new value": Token.Name("a"), Some(1) ⇒ "a2"
+  "the first alternative": Token.Pair(Token.Name("a"), Token.End), None ⇒ "a pair with a"
+  "the second": Token.Pair(Token.End, Token.Name("b")), Some(2) ⇒ "a pair with b"
+  "neither": Token.End, None ⇒ "End None"
 
 # From outside of a lambda, a local function or a `for`: only for this call or round.
 offsets(all: Array (Option I64), x: Option I64) → Array I64 ←

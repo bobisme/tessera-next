@@ -21,7 +21,7 @@ test "as an array"
 test "gone through"
   assert twice([3, 4]) = [6, 8]
   assert (1..=6 → filter(x ↦ modulo(x, 2) = 0)) = [2, 4, 6]
-  assert foldWhile(1..=100, 0, (sum, x) ↦ if sum > 9 then Stop(sum) else Continue(sum + x)) = 10
+  assert foldWhile(1..=100, 0, (sum, x) ↦ if sum > 9 then Step.Stop(sum) else Step.Continue(sum + x)) = 10
   assert firstOver(3, 9) = Ok(()) ∧ firstOver(largest, 1000000) = Err(1001)
   assert sortBy(0..<3, i ↦ [5, 1, 3][i]) = [1, 2, 0]
   assert enumerate(3..<5) = [(0, 3), (1, 4)] ∧ reverse(1..=3) = [3, 2, 1] ∧ zip(0..<2, ["a", "b"]) = [(0, "a"), (1, "b")]
@@ -55,7 +55,7 @@ test "product"
   assert product([largest, largest, 0]) = 0 ∧ product([-3, 5, -7]) = 105 ∧ product([0.5, 4.0]) = 2.0
 
 test "loops with an end"
-  tripled(n: I64) → Step I64 I64 ← if n > 99 then Stop(n) else Continue(n × 3)
+  tripled(n: I64) → Step I64 I64 ← if n > 99 then Step.Stop(n) else Step.Continue(n × 3)
   assert loopFuel(1, 50, tripled) = Ok(243) ∧ loopFuel(1, 6, tripled) = Ok(243)
   assert loopFuel(1, 5, tripled) = Err(243) ∧ loopFuel(1, 0, tripled) = Err(1)
   assert iterate(1, 3, x ↦ x × 2) = 8 ∧ iterate("a", 0, x ↦ f"{x}b") = "a"

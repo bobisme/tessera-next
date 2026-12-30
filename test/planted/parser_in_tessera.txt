@@ -5,8 +5,8 @@ programs/compiler/src/parser.tes
 
 == the parser in Tessera takes a - b - c from the right
 programs/compiler/src/parser.tes
---       Sign("-") → operation(advance(q), Subtract, factor, left, at, go)
-++       Sign("-") → operation(advance(q), Subtract, sum, left, at, go)
+--       Sign("-") → operation(advance(q), Operation.Subtract, factor, left, at, go)
+++       Sign("-") → operation(advance(q), Operation.Subtract, sum, left, at, go)
 
 == the parser in Tessera does not see that a bracket ends a block
 programs/compiler/src/parser.tes
@@ -15,8 +15,8 @@ programs/compiler/src/parser.tes
 
 == the parser in Tessera takes 1..<9 for 1..=9
 programs/compiler/src/parser.tes
---         if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: Between(low, high - 1), at⟩, p))
-++         if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: Between(low, high), at⟩, p))
+--         if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: PatternShape.Between(low, high - 1), at⟩, p))
+++         if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: PatternShape.Between(low, high), at⟩, p))
 
 == a type in front of a bracket is taken for a case
 src/parser.ml
@@ -25,8 +25,8 @@ src/parser.ml
 
 == the parser in Tessera takes an else that stands further left than its if
 programs/compiler/src/parser.tes
---   guard raw(p).token = Word("else") ∧ (¬isHidden(p) ∨ place(p).column = p.indent) else
-++   guard raw(p).token = Word("else") else
+--   guard raw(p).token = Token.Word("else") ∧ (¬isHidden(p) ∨ place(p).column = p.indent) else
+++   guard raw(p).token = Token.Word("else") else
 
 == a case with the name of its type is taken for a type
 src/parser.ml

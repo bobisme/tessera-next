@@ -2,7 +2,7 @@ type Inside ← ⟨cents: I64⟩
 
 pub opaque type Money ← Cents(Inside)
   pub cents(Cents(inside): Money) → I64 ← inside.cents
-  pub ofCents(n: I64) → Money ← Cents(⟨cents: n⟩)
+  pub ofCents(n: I64) → Money ← Money.Cents(⟨cents: n⟩)
   secret(m: Money) → I64 ← cents(m) + 1
   length(m: Money) → I64 ← 99
   toJson(m: Money) → String ← toJson(cents(m))
@@ -18,7 +18,7 @@ pub hidden(m: Money) → I64 ← secret(m)
 
 pub opaque type Weight ← Grams(I64)
   f"{Grams(n)}" ← f"{n} g"
-  pub ofGrams(n: I64) → Weight ← Grams(n)
+  pub ofGrams(n: I64) → Weight ← Weight.Grams(n)
 
 pub inside(m: Money) → String ← f"{m}"
 pub anything(value: a) → String ← f"{value}"

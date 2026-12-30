@@ -11,11 +11,11 @@ addRoad(map: Dict String (Array String), a: String, b: String) → Dict String (
 roads(text: String) → Result (Dict String (Array String)) Problem ←
   pairs ← tryMap(enumerate(lines(text)), ((i, line)) ↦ match words(line)
     [a, b] → Ok((a, b))
-    _ → Err(BadRoad(i + 1, line)))?
+    _ → Err(Problem.BadRoad(i + 1, line)))?
   Ok(fold(pairs, Dict.from([]), (map, (a, b)) ↦ addRoad(addRoad(map, a, b), b, a)))
 
 search(graph: Dict String (Array String), queue: Array String, at: I64, from: Dict String String, goal: String) → Result (Array String) Problem ←
-  if at = length(queue) then Err(NoWay)
+  if at = length(queue) then Err(Problem.NoWay)
   else
     here ← queue[at]
     if here = goal then Ok(back(from, goal, []))

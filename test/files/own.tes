@@ -1,8 +1,10 @@
 # Functions of another file with names of the library: one that `use` brings here counts like one of this file.
+use self.borders (Border)
 use self.own_other
 use self.own_other (find, min)
 
 type Q ← ⟨x: I64⟩
+type Edge ← Near | Far
 
 test "by name"
   assert find(⟨x: 1⟩) = 1 ∧ min(⟨x: 2⟩, ⟨x: 1⟩).x = 1
@@ -10,3 +12,6 @@ test "by name"
 
 test "only with the module in front"
   assert own_other.compare(⟨x: 5⟩, ⟨x: 1⟩) = 4 ∧ compare(5, 1) = 1
+
+test "a type of the library that one of this file hides has another name in borders.tes"
+  assert stencil([1, 5], [1], Border.Skip, (_, near) ↦ near) = [[5], []] ∧ Edge.Near ≠ Edge.Far

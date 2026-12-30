@@ -43,3 +43,16 @@ property "it stops for some values"
 test double
   "it stops": double(4611686018427387904) ⇒ 0
   "behind those that stop": 3 ⇒ 6
+
+# What is said of a value can be copied into a test: cases with their types, and no words. f"{…}" shows the word.
+
+type Size ← Small | Large
+type State ← Open as "open" | Held(Array Size)
+type Price ← Price(I64)
+
+test "cases"
+  assert (State.Held([Size.Small]), f"{State.Open}") = (State.Open, "open")
+
+test "one of several errors, and a type with its only case"
+  got: Result (Option Price) (Size | IOError) ← Err(IOError.NotFound)
+  assert (got, Some(Price(3))) = (Ok(None), None)

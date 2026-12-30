@@ -10,7 +10,7 @@ use self.report
 a ← report.total(1)
 b ← report.limit
 c(x: report.Row) → I64 ← 1
-d ← f"{report.Bad}"
+d ← f"{report.Problem.Bad}"
 e ← map([1], report.total)
 f(n: I64) → Bool ← match n
   1 → true
@@ -26,7 +26,7 @@ type Problem ← Bad | Worse
 use self.report
 a ← report.total(1)
 b ← report.limit
-c ← f"{report.Bad}"
+c ← f"{report.Problem.Bad}"
 d ← map([1], report.total)
 e(n: I64) → Bool ← match n
   1 → true
@@ -37,7 +37,7 @@ limit ← 5
 type Problem ← Bad | Worse
 -- 2:5: total has no pub in report.tes, so other files cannot use it
 -- 3:5: limit has no pub in report.tes, so other files cannot use it
--- 4:8: Bad has no pub in report.tes, so other files cannot use it
+-- 4:8: Problem has no pub in report.tes, so other files cannot use it
 -- 5:14: total has no pub in report.tes, so other files cannot use it
 -- 8:7: limit has no pub in report.tes, so other files cannot use it
 
@@ -64,7 +64,7 @@ pub limit ← 5
 pub type Problem ← Bad | Worse
 -- 2:5: there is no function total; write report.total
 -- 3:5: there is no value limit; write report.limit
--- 4:5: there is no case Bad; write report.Bad
+-- 4:5: write report.Problem.Bad: a case is made with its type in front
 -- 5:14: there is no value total; write report.total
 
 == a type that needs its module
@@ -220,12 +220,12 @@ pub total(n: I64) → I64 ← n
 pub total(n: I64) → I64 ← n
 -- 2:13: total is defined twice
 
-== a type brings its cases, so they can be there already
+== the same case twice in one type; another type can have it too
 use self.a (Problem)
-type Mine ← Bad | Good
+type Mine ← Bad | Good | Bad
 === a.tes
 pub type Problem ← Bad | Worse
--- 2:13: Bad is defined twice
+-- 2:26: Bad is defined twice
 
 == the module has the name of a function here
 use self.a
@@ -238,23 +238,23 @@ pub total(n: I64) → I64 ← n
 use self.a (Bad)
 === a.tes
 pub type Problem ← Bad | Worse
--- 1:13: Bad is a case, and comes along with its type: write 'use self.a (Problem)'
+-- 1:13: Bad is a case: write 'use self.a (Problem)' and then Problem.Bad
 
 == a match names the cases as this file writes them
 use self.a
 use self.b (Q)
 f(p: a.P) → I64 ← match p
-  a.Bad → 1
+  Bad → 1
 g(q: Q) → I64 ← match q
   Odd → 1
 h(r: Result I64 (a.P | Q)) → I64 ← match r
   Ok(n) → n
-  Err(a.Bad | a.Worse(_) | Odd) → 0
+  Err(Bad | Worse(_) | Odd) → 0
 === a.tes
 pub type P ← Bad | Worse(I64)
 === b.tes
 pub type Q ← Odd | Even
--- 3:19: this does not cover every case, such as a.Worse(_)
+-- 3:19: this does not cover every case, such as Worse(_)
 -- 5:17: this does not cover every case, such as Even
 -- 7:36: this does not cover every case, such as Err(Even)
 
@@ -291,7 +291,7 @@ type P ← Bad | Worse
 pub type Q ← One | Two(I64 → P)
 === d.tes
 type P ← Bad | Worse
-pub worst ← [Worse]
+pub worst ← [P.Worse]
 -- a.tes:2:5: f is pub, but the type P in it is not; write pub in front of that, too
 -- b.tes:2:5: Row is pub, but the type P in it is not; write pub in front of that, too
 -- c.tes:2:20: Two is pub, but the type P in it is not; write pub in front of that, too
@@ -363,8 +363,8 @@ use std.fs
 use self.a
 b ← a.x
 === a.tes
-pub x: IOError ← fs.NotFound
--- a.tes:1:18: write 'use std.fs' at the top to use fs.NotFound
+pub x(text: String) → fs.File ← text
+-- a.tes:1:23: write 'use std.fs' at the top to use fs.File
 
 == the wrong arguments, with the name as it is written
 use self.a
@@ -530,7 +530,7 @@ use self.a
 use self.b
 f(r: Result I64 (a.Problem | b.Problem)) → String ← match r
   Ok(v) → f"{v}"
-  Err(a.Bad(n)) → f"{n}"
+  Err(a.Problem.Bad(n)) → f"{n}"
 === a.tes
 pub type Problem ← Bad(I64)
 === b.tes

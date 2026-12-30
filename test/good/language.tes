@@ -19,9 +19,9 @@ test grow
   "higher": ⟨w: 1, h: 2⟩ ⇒ ⟨w: 1, h: 3⟩
 
 test area
-  "group": Group([Circle(1), Box(⟨w: 2, h: 5⟩), Empty]) ⇒ 13
-  "square": Box(⟨w: 4, h: 4⟩) ⇒ 16
-  "nothing": Group([]) ⇒ 0
+  "group": Shape.Group([Shape.Circle(1), Shape.Box(⟨w: 2, h: 5⟩), Shape.Empty]) ⇒ 13
+  "square": Shape.Box(⟨w: 4, h: 4⟩) ⇒ 16
+  "nothing": Shape.Group([]) ⇒ 0
 
 # ---- numbers
 
@@ -107,8 +107,8 @@ test "logic"
   assert (1, "b") < (2, "a") ∧ (1, "a") < (1, "b")
   assert ¬((1, "a") < (1, "a")) ∧ (1, "a") ≤ (1, "a")
   assert 'a' < 'b'
-  assert 1 ≠ 2 ∧ "a" ≠ "b" ∧ [1] ≠ [1, 2] ∧ Circle(1) ≠ Oval(1, 1) ∧ Circle(1) ≠ Circle(2)
-  assert Group([Circle(1), Empty]) = Group([Circle(1), Empty])
+  assert 1 ≠ 2 ∧ "a" ≠ "b" ∧ [1] ≠ [1, 2] ∧ Shape.Circle(1) ≠ Shape.Oval(1, 1) ∧ Shape.Circle(1) ≠ Shape.Circle(2)
+  assert Shape.Group([Shape.Circle(1), Shape.Empty]) = Shape.Group([Shape.Circle(1), Shape.Empty])
   assert 3 ∈ [1, 2, 3] ∧ 4 ∉ [1, 2, 3] ∧ 3 in [3] ∧ 4 not in [3]
   assert Some((1, "a")) ∈ [None, Some((1, "a"))]
 
@@ -147,7 +147,7 @@ test "values in texts"
   assert f"{(1, "a\"b", 'c', true, ())}" = "(1, \"a\\\"b\", 'c', true, ())"
   assert f"{[Some("a\n"), None]}" = "[Some(\"a\\n\"), None]"
   assert f"{'x'}{"y"}" = "xy"
-  assert f"{Group([Box(⟨w: 1, h: 2⟩), Oval(1, 2), Empty])}" = "Group([Box(⟨w: 1, h: 2⟩), Oval(1, 2), Empty])"
+  assert f"{Shape.Group([Shape.Box(⟨w: 1, h: 2⟩), Shape.Oval(1, 2), Shape.Empty])}" = "Group([Box(⟨w: 1, h: 2⟩), Oval(1, 2), Empty])"
   assert f"" = ""
 
 # ---- arrays
@@ -300,7 +300,7 @@ test inside
   "outer": [] ⇒ Err("3 is odd")
 
 limit ← 2 + 3
-shapes ← [Circle(limit), Empty]
+shapes ← [Shape.Circle(limit), Shape.Empty]
 start: Pair F64 (Array I64) ← ⟨left: 1, right: []⟩
 
 test "constants"

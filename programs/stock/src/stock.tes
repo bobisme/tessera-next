@@ -20,8 +20,8 @@ pub count(moves: Array Move) → Result (Array Row) Problem ←
 
 test count
   "nothing": [] ⇒ Ok([])
-  "all of it": [⟨line: 1, kind: In, item: "nut", pieces: 2⟩, ⟨line: 2, kind: Out, item: "nut", pieces: 2⟩]
+  "all of it": [⟨line: 1, kind: Kind.In, item: "nut", pieces: 2⟩, ⟨line: 2, kind: Kind.Out, item: "nut", pieces: 2⟩]
     ⇒ Ok([⟨item: "nut", came: 2, went: 2⟩])
-  "too much": [⟨line: 1, kind: In, item: "nut", pieces: 2⟩, ⟨line: 5, kind: Out, item: "nut", pieces: 3⟩]
+  "too much": [⟨line: 1, kind: Kind.In, item: "nut", pieces: 2⟩, ⟨line: 5, kind: Kind.Out, item: "nut", pieces: 3⟩]
     ⇒ Err(Problem(5, "only 2 of nut left, not 3"))
-  "never came": [⟨line: 1, kind: Out, item: "nut", pieces: 1⟩] ⇒ Err(Problem(1, "only 0 of nut left, not 1"))
+  "never came": [⟨line: 1, kind: Kind.Out, item: "nut", pieces: 1⟩] ⇒ Err(Problem(1, "only 0 of nut left, not 1"))

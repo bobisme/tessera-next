@@ -121,7 +121,7 @@ ofType(name: String, declared: Declared) → Array String ←
 
 ofSignature(name: String, s: Signature) → String ←
   where ← join(map(s.where, ((group, var)) ↦ f" {group} {var}"), "")
-  f"signature {name} {s.id} : {exactly(Fun(s.params, s.result))}{if where = "" then "" else f" where{where}"}"
+  f"signature {name} {s.id} : {exactly(Type.Fun(s.params, s.result))}{if where = "" then "" else f" where{where}"}"
 
 ofNames(table: Table, names: Names) → Array String ←
   [
@@ -130,13 +130,13 @@ ofNames(table: Table, names: Names) → Array String ←
 
 ## The name that stands in front of the ←, for the reader.
 title(definition: syntax.Definition) → String ← match definition.shape
-  syntax.Defined(f) → f"function {f.name}"
-  syntax.Constant(name, _, _) → f"constant {name}"
-  syntax.RecordType(name, _, _, _, _) | syntax.CaseType(name, _, _, _, _) | syntax.Alias(name, _, _) → f"type {name}"
-  syntax.Use(path, _) → f"use {join(path, ".")}"
-  syntax.RowTest(name, _) → f"rows {name}"
-  syntax.BlockTest(name, _) → f"test {text(name)}"
-  syntax.Property(name, _, _) → f"property {text(name)}"
+  Defined(f) → f"function {f.name}"
+  Constant(name, _, _) → f"constant {name}"
+  RecordType(name, _, _, _, _) | CaseType(name, _, _, _, _) | Alias(name, _, _) → f"type {name}"
+  Use(path, _) → f"use {join(path, ".")}"
+  RowTest(name, _) → f"rows {name}"
+  BlockTest(name, _) → f"test {text(name)}"
+  Property(name, _, _) → f"property {text(name)}"
 
 pub shownLibrary(world: World) → String ← join(ofNames(world.table, world.library), "\n")
 

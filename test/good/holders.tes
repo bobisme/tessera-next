@@ -5,8 +5,8 @@ type State ← ⟨slots: Array I64, more: Array String, names: I64⟩
 
 # Only one of the two has to be Full: nothing may be read in it before that is known.
 either(pair: (Slot, Slot)) → (Slot, I64) ← match pair
-  (Full(a, b), _) | (_, Full(a, b)) → (Full(getOr(set(a, 0, 9), a), b), 1)
-  _ → (Empty, 0)
+  (Full(a, b), _) | (_, Full(a, b)) → (Slot.Full(getOr(set(a, 0, 9), a), b), 1)
+  _ → (Slot.Empty, 0)
 
 put(slots: Array I64, i: I64, down: I64) → Result (Array I64) (Array I64) ←
   if down > 0 then put(slots, i, down - 1) else okOr(set(slots, i, 7), slots)
@@ -29,9 +29,9 @@ two(state: State, i: I64) → Result State State ←
 start: State ← ⟨slots: [1, 2, 3], more: ["a"], names: 0⟩
 
 test either
-  "the first": (Full([1, 2], [3]), Empty) ⇒ (Full([9, 2], [3]), 1)
-  "the second": (Empty, Full([1, 2], [3])) ⇒ (Full([9, 2], [3]), 1)
-  "none": (Empty, Empty) ⇒ (Empty, 0)
+  "the first": (Slot.Full([1, 2], [3]), Slot.Empty) ⇒ (Slot.Full([9, 2], [3]), 1)
+  "the second": (Slot.Empty, Slot.Full([1, 2], [3])) ⇒ (Slot.Full([9, 2], [3]), 1)
+  "none": (Slot.Empty, Slot.Empty) ⇒ (Slot.Empty, 0)
 
 test "a value with another holder does not change"
   assert step(start, 1) = ⟨..start, slots: [1, 7, 3]⟩

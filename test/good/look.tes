@@ -14,31 +14,31 @@ type Tree a ← Leaf | Node(Tree a, a, Tree a)
     Leaf → "."
     Node(left, x, right) → f"({left}{x}{right})"
 type Level ← Low < High as "high"
-  f"{level}" ← if level = Low then "l" else "h"
+  f"{level}" ← if level = Level.Low then "l" else "h"
 type Bag ← Bag(Set I64)
   f"{Bag(all)}" ← f"{items(all)}"
 type Problem ← Wrong(Money)
   f"{Wrong(m)}" ← f"{m} is wrong"
 
 shown(value: a) → String ← f"{value}"
-fail(n: I64) → Result I64 (Problem | NumberError) ← if n = 0 then Err(Wrong(Cents(5))) else Ok(I64.parse("x")?)
+fail(n: I64) → Result I64 (Problem | NumberError) ← if n = 0 then Err(Problem.Wrong(Money.Cents(5))) else Ok(I64.parse("x")?)
 
-price: Money ← Cents(-250)
+price: Money ← Money.Cents(-250)
 both: Both ← ⟨a: 1, b: 2⟩
-goods: Goods ← ⟨pieces: 3, price: Cents(5)⟩
+goods: Goods ← ⟨pieces: 3, price: Money.Cents(5)⟩
 
 test "alone, inside of others, and in generic code"
   assert f"{price}" = "-2.50" ∧ look(price) = "<-2.50>" ∧ shown(price) = "-2.50" ∧ toCents(price) = -250
-  assert f"{[price, Cents(1)]}" = "[-2.50, 0.01]" ∧ shown((Some(price), goods)) = "(Some(-2.50), 3 for 0.05)"
+  assert f"{[price, Money.Cents(1)]}" = "[-2.50, 0.01]" ∧ shown((Some(price), goods)) = "(Some(-2.50), 3 for 0.05)"
   assert f"{Dict.from([(price, goods)])}" = "Dict.from([(-2.50, 3 for 0.05)])" ∧ f"{⟨..goods, pieces: 1⟩}" = "1 for 0.05"
   assert f"{both}" = "1/2"
 
 test "with parameters, and with itself in it"
-  one ← Node(Leaf, price, Leaf)
-  assert f"{Node(one, Cents(7), Leaf)}" = "((.-2.50.)0.07.)" ∧ shown([Node(Leaf, "a", Leaf)]) = "[(.a.)]"
+  one ← Tree.Node(Tree.Leaf, price, Tree.Leaf)
+  assert f"{Tree.Node(one, Money.Cents(7), Tree.Leaf)}" = "((.-2.50.)0.07.)" ∧ shown([Tree.Node(Tree.Leaf, "a", Tree.Leaf)]) = "[(.a.)]"
 
 test "words and an order stay"
-  assert f"{[Low, High]}" = "[l, h]" ∧ Low < High ∧ Level.parse("high") = Ok(High) ∧ toJson(High) = "\"high\""
+  assert f"{[Level.Low, Level.High]}" = "[l, h]" ∧ Level.Low < Level.High ∧ Level.parse("high") = Ok(Level.High) ∧ toJson(Level.High) = "\"high\""
 
 test "JSON has nothing to do with it"
   assert toJson(price) = toJson(Dict.from([("Cents", -250)])) ∨ toJson(price) = "-250"

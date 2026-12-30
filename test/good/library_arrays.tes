@@ -4,7 +4,7 @@
 within(k: I64, n: I64) → I64 ← if remainder(k, n) < 0 then remainder(k, n) + n else remainder(k, n)
 isEven(x: I64) → Bool ← within(x, 2) = 0
 parity(x: I64) → I64 ← within(x, 2)
-step(sum: I64, x: I64) → Step I64 I64 ← if sum > 9 then Stop(sum) else Continue(sum + x)
+step(sum: I64, x: I64) → Step I64 I64 ← if sum > 9 then Step.Stop(sum) else Step.Continue(sum + x)
 small(x: I64) → Result I64 String ← if x < 10 then Ok(x) else Err(f"{x}")
 none() → Array I64 ← []
 

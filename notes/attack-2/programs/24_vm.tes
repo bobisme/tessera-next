@@ -11,16 +11,16 @@ labels(rows: Array String) → Dict String I64 ←
 compile(rows: Array String) → Result (Array Op) Stop ←
   places ← labels(rows)
   tryMap(enumerate(rows), ((i, row)) ↦ match words(row)
-    ["push", n] → Ok(Push(mapErr(I64.parse(n), _ ↦ BadOp(i, row))?))
-    ["add"] → Ok(Add)
-    ["sub"] → Ok(Sub)
-    ["mul"] → Ok(Mul)
-    ["dup"] → Ok(Dup)
-    ["swap"] → Ok(Swap)
-    ["print"] → Ok(Print)
-    ["label", _] → Ok(Label)
-    ["jnz", name] → Ok(Jump(okOr(places[name], NoLabel(name))?))
-    _ → Err(BadOp(i, row)))
+    ["push", n] → Ok(Op.Push(mapErr(I64.parse(n), _ ↦ Stop.BadOp(i, row))?))
+    ["add"] → Ok(Op.Add)
+    ["sub"] → Ok(Op.Sub)
+    ["mul"] → Ok(Op.Mul)
+    ["dup"] → Ok(Op.Dup)
+    ["swap"] → Ok(Op.Swap)
+    ["print"] → Ok(Op.Print)
+    ["label", _] → Ok(Op.Label)
+    ["jnz", name] → Ok(Op.Jump(okOr(places[name], Stop.NoLabel(name))?))
+    _ → Err(Stop.BadOp(i, row)))
 
 step(op: Op, m: Machine) → Result Machine Stop ←
   next ← ⟨..m, pc: m.pc + 1⟩
@@ -34,11 +34,11 @@ step(op: Op, m: Machine) → Result Machine Stop ←
     (Dup, [..s, a]) → Ok(⟨..next, stack: [..s, a, a]⟩)
     (Print, [..s, a]) → Ok(⟨..next, stack: s, output: [..m.output, f"{a}"]⟩)
     (Jump(to), [..s, a]) → Ok(⟨..next, stack: s, pc: if a = 0 then m.pc + 1 else to⟩)
-    (_, _) → Err(Empty(m.pc + 1))
+    (_, _) → Err(Stop.Empty(m.pc + 1))
 
 run(ops: Array Op, m: Machine, fuel: I64) → Result (Array String) Stop ←
   if m.pc = length(ops) then Ok(m.output)
-  else if fuel = 0 then Err(OutOfFuel)
+  else if fuel = 0 then Err(Stop.OutOfFuel)
   else run(ops, step(ops[m.pc], m)?, fuel - 1)
 
 main(input: String) → String ←

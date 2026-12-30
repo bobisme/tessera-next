@@ -6,38 +6,38 @@ type State ← ⟨count: I64, names: Array String, last: Option String⟩
 type Wide ← ⟨a: I64, b: String, c: I64, d: String, e: I64, f: String, g: I64, h: String, i: I64, j: String, k: I64, l: String,
   m: I64, n: String, o: I64, p: String, q: I64, r: String, s: I64, t: String, u: I64, v: String, w: I64, x: String, y: I64, z: String⟩
 
-chain(n: I64, rest: Chain) → Chain ← if n = 0 then rest else chain(n - 1, Link(n, rest))
+chain(n: I64, rest: Chain) → Chain ← if n = 0 then rest else chain(n - 1, Chain.Link(n, rest))
 total(c: Chain, sum: I64) → I64 ← match c
   End → sum
   Link(n, rest) → total(rest, sum + n)
 raised(c: Chain) → Chain ← match c
-  End → End
-  Link(n, rest) → Link(n + 1, raised(rest))
+  End → Chain.End
+  Link(n, rest) → Chain.Link(n + 1, raised(rest))
 reversed(c: Chain, out: Chain) → Chain ← match c
   End → out
-  Link(n, rest) → reversed(rest, Link(n, out))
+  Link(n, rest) → reversed(rest, Chain.Link(n, out))
 
 test "a chain that changes while somebody holds the old one"
-  old ← chain(5, End)
+  old ← chain(5, Chain.End)
   new ← raised(old)
   assert total(old, 0) = 15 ∧ total(new, 0) = 20
-  assert total(reversed(raised(new), End), 0) = 25 ∧ total(new, 0) = 20
-  assert f"{reversed(chain(3, End), End)}" = "Link(3, Link(2, Link(1, End)))"
+  assert total(reversed(raised(new), Chain.End), 0) = 25 ∧ total(new, 0) = 20
+  assert f"{reversed(chain(3, Chain.End), Chain.End)}" = "Link(3, Link(2, Link(1, End)))"
 
-grown(depth: I64, n: I64) → Tree ← if depth = 0 then Leaf(n) else Fork(grown(depth - 1, 2 × n), grown(depth - 1, 2 × n + 1))
+grown(depth: I64, n: I64) → Tree ← if depth = 0 then Tree.Leaf(n) else Tree.Fork(grown(depth - 1, 2 × n), grown(depth - 1, 2 × n + 1))
 sums(t: Tree) → I64 ← match t
   Leaf(n) → n
   Fork(a, b) → sums(a) + sums(b)
 mirror(t: Tree) → Tree ← match t
   Leaf(_) → t
-  Fork(a, b) → Fork(mirror(b), mirror(a))
+  Fork(a, b) → Tree.Fork(mirror(b), mirror(a))
 leftmost(t: Tree) → I64 ← match t
   Leaf(n) → n
   Fork(a, _) → leftmost(a)
 
 test "trees with shared branches"
   one ← grown(8, 1)
-  both ← Fork(one, one)
+  both ← Tree.Fork(one, one)
   assert sums(both) = 2 × sums(one)
   assert leftmost(mirror(both)) = 511 ∧ leftmost(both) = 256
   assert mirror(mirror(both)) = both

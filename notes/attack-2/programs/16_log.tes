@@ -9,10 +9,10 @@ rank(level: Level) → I64 ← match level
   Error → 3
 
 level(word: String) → Option Level ← match word
-  "DEBUG" → Some(Debug)
-  "INFO" → Some(Info)
-  "WARN" | "WARNING" → Some(Warning)
-  "ERROR" → Some(Error)
+  "DEBUG" → Some(Level.Debug)
+  "INFO" → Some(Level.Info)
+  "WARN" | "WARNING" → Some(Level.Warning)
+  "ERROR" → Some(Level.Error)
   _ → None
 
 entry(line: String) → Option Entry ← match words(line)
@@ -33,7 +33,7 @@ main(input: String) → String ←
     Some(x) → [..out, x]
     None → out)
   byLevel ← groupBy(good, e ↦ e.level) → entries → sortBy(((l, _)) ↦ descending(rank(l)))
-  errors ← filter(good, e ↦ e.level = Error)
+  errors ← filter(good, e ↦ e.level = Level.Error)
   join([
     f"{length(good)} entries, {count(read, e ↦ e = None)} skipped, longest gap {gap(good, 1, 0)} s",
     ..map(byLevel, ((l, es)) ↦ f"{l}: {length(es)}"),

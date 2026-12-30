@@ -8,7 +8,7 @@ type State ← ⟨store: Store, names: I64, problems: Array String⟩
 type Run ← ⟨state: State, said: I64⟩
 # In the machine each is the value that it holds.
 type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(a + b)
+  Cents(a) + Cents(b) ← Money.Cents(a + b)
   Cents(a) < Cents(b) ← a < b
 type Ledger ← Ledger(Array I64)
   Ledger(items) + (n: I64) ← entered(Ledger(items), n, 1)
@@ -116,7 +116,7 @@ entered(ledger: Ledger, n: I64, down: I64) → Ledger ←
 
 money(account: Account, n: I64) → Account ←
   ledger ← account.ledger + n
-  paid ← account.paid + Cents(n)
+  paid ← account.paid + Money.Cents(n)
   if account.most < paid then ⟨..account, ledger, paid, most: paid⟩ else ⟨..account, ledger, paid⟩
 
 # The store is used up in a condition, or in a guard with another case behind it.
@@ -236,7 +236,7 @@ result(form: String, n: I64) → I64 ←
     "lambda" → done(steps(start, n, lambda))
     "two" → sum(twos(⟨left: empty, right: empty⟩, n).right)
     "given" → done(steps(start, n, (state, i) ↦ ⟨store: ⟨slots: given(state, i, written)⟩, names: 0, problems: []⟩))
-    "money" → match accounts(⟨ledger: Ledger(empty), paid: Cents(0), most: Cents(0)⟩, n)
+    "money" → match accounts(⟨ledger: Ledger(empty), paid: Money.Cents(0), most: Money.Cents(0)⟩, n)
       ⟨ledger: Ledger(items), paid: Cents(paid), most: Cents(most)⟩ → sum(items) + paid - most
     "condition" → done(steps(start, n, condition))
     "guard" → done(steps(start, n, guard))

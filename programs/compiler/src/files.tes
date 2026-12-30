@@ -25,7 +25,7 @@ visit(loaded: Loaded, folder: String, chain: Array String, name: String, file: S
     Err(mistake) → wrong(loaded, name, mistake.at, mistake.message)
     Ok(definitions) →
       used ← filterMap(definitions, one ↦ match one.shape
-        syntax.Use(["self", other], _) → Some((other, one.at))
+        Use(["self", other], _) → Some((other, one.at))
         _ → None)
       ⟨found, mistakes, seen⟩ ← follow(loaded, folder, chain, name, used, 0)
       ⟨found: [..found, ⟨name, file, uses: map(used, ((other, _)) ↦ other), definitions⟩], mistakes, seen⟩
@@ -42,7 +42,7 @@ follow(loaded: Loaded, folder: String, chain: Array String, name: String, used: 
       else if other ∈ loaded.seen then loaded
       else match fs.readText(f"{folder}{file}")
         Err(why) →
-          reason ← if why = fs.NotFound then "no such file" else f"{why}"
+          reason ← if why = IOError.NotFound then "no such file" else f"{why}"
           wrong(loaded, name, at, f"cannot read the file of self.{other}: {file}: {reason}")
         Ok(text) → visit(⟨..loaded, seen: insert(loaded.seen, other)⟩, folder, [..chain, other], other, file, text)
     follow(after, folder, chain, name, used, i + 1)

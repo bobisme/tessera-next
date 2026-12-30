@@ -8,9 +8,9 @@ money(cents: I64) → String ← f"{quotient(cents, 100)}.{padStart(f"{remainder
 
 parseExpense(line: String) → Result Expense Problem ← match words(line)
   [category, amount] →
-    cents ← mapErr(I64.parse(amount), _ ↦ Amount(amount))?
-    if cents < 0 then Err(Negative(cents)) else Ok(⟨category, cents⟩)
-  other → Err(Fields(length(other)))
+    cents ← mapErr(I64.parse(amount), _ ↦ Problem.Amount(amount))?
+    if cents < 0 then Err(Problem.Negative(cents)) else Ok(⟨category, cents⟩)
+  other → Err(Problem.Fields(length(other)))
 
 describe(problem: Problem) → String ← match problem
   Fields(n) → f"wanted 2 fields, found {n}"
@@ -40,9 +40,9 @@ main(input: String) → String ←
 
 test parseExpense
   "good": "food 120" ⇒ Ok(⟨category: "food", cents: 120⟩)
-  "negative": "food -1" ⇒ Err(Negative(-1))
-  "word": "food x" ⇒ Err(Amount("x"))
-  "short": "food" ⇒ Err(Fields(1))
+  "negative": "food -1" ⇒ Err(Problem.Negative(-1))
+  "word": "food x" ⇒ Err(Problem.Amount("x"))
+  "short": "food" ⇒ Err(Problem.Fields(1))
 
 test "money"
   assert money(5) = "0.05"

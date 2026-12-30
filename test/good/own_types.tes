@@ -11,11 +11,11 @@ test "both work side by side"
   groups ← groupBy([1, 2, 3, 4], n ↦ remainder(n, 2))
   assert entries(groups) = [(1, [1, 3]), (0, [2, 4])] ∧ 1 ∈ groups
   assert sortBy([1, 3, 2], n ↦ descending(n)) = [3, 2, 1]
-  own: Option I64 ← Some(5)
-  assert f"{own}{Just(1)}{Down}" = "Some(5)Just(1)Down"
+  own: Option I64 ← Option.Some(5)
+  assert f"{own}{Option.Just(1)}{Descending.Down}" = "Some(5)Just(1)Down"
 
 type Meters ← Meters (F64)
 type Figure ← Round (I64) | Flat
 
 test "a case with a space in front of its bracket"
-  assert f"{Meters(2.0)} {[Round(1), Flat]}" = "Meters(2.0) [Round(1), Flat]"
+  assert f"{Meters(2.0)} {[Figure.Round(1), Figure.Flat]}" = "Meters(2.0) [Round(1), Flat]"

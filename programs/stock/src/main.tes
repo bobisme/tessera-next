@@ -16,7 +16,7 @@ main() → Result Unit (cli.Exit | IOError)
   text ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
   match summary(text)
     Ok(report) → io.print(report)
-    Err(moves.Problem(line, why)) → Err(cli.exit(1, f"{path}: line {line}: {why}"))
+    Err(Problem(line, why)) → Err(cli.exit(1, f"{path}: line {line}: {why}"))
 
 test summary
   "nothing": "" ⇒ Ok("item           in    out   left\ntotal           0      0      0")

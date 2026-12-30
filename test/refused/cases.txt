@@ -5,7 +5,7 @@ f(a: State, b: State) → Bool ← a < b
 g(xs: Array State) → Array State ← sort(xs)
 h(xs: Array (I64, State)) → Array (I64, State) ← sortBy(xs, x ↦ (x.0, descending(x.1)))
 i(a: State, b: State) → Bool ← (1, a) ≤ (1, b)
-j(xs: Array Three) → Bool ← B(1) < C
+j(xs: Array Three) → Bool ← Three.B(1) < Three.C
 k(a: State, b: State) → State ← max(a, b)
 -- 3:34: < does not work for State; for an order, write < in place of | between the cases of State, the smallest first
 -- 4:36: sort does not work for State; for an order, write < in place of | between the cases of State, the smallest first
@@ -47,11 +47,11 @@ type Tree ← Leaf < Node(Array Tree)
 
 == a parameter without an order
 type Maybe a ← Nothing < Just(a)
-f(a: Maybe (Array I64)) → Bool ← a < Nothing
-g(a: Maybe b) → Bool ← a < Nothing
+f(a: Maybe (Array I64)) → Bool ← a < Maybe.Nothing
+g(a: Maybe b) → Bool ← a < Maybe.Nothing
 h(a: Maybe b) → Bool
   where Ord b
-  ← a < Nothing
+  ← a < Maybe.Nothing
 -- 2:36: < does not work for Maybe (Array I64)
 -- 3:26: < does not work for Maybe b
 
@@ -126,7 +126,7 @@ a ← report.State.parse("open")
 b ← report.Hidden.parse("a")
 c ← Move.parse("in")
 d ← Move.parse("in") = report.State.parse("open")
-e ← In < Out
+e ← Move.In < Move.Out
 f ← report.Hidden.parse
 === report.tes
 pub type State ← Open as "open" | Closed

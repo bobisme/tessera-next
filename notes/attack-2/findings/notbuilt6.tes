@@ -1,2 +1,2 @@
 type L ← Low < High
-f(x: L) → Bool ← x < High
+f(x: L) → Bool ← x < L.High

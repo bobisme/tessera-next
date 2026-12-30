@@ -6,26 +6,26 @@ one(s: State) → I64 ← match s
   _ → 2
 two(s: State) → I64 ← match s
   Open | Held → 1
-  other → if other = Closed then 1 else 2
+  other → if other = State.Closed then 1 else 2
 three(r: Row) → I64 ← match (r.n, r)
   (1, ⟨state: Open, n: _⟩) → 1
   (_, ⟨state: Open | Held | Closed, n⟩) if n > 1 → 2
   _ → 3
-four(s: State) → Bool ← s ≠ Closed ∧ s is not Open
-five(s: State) → Bool ← s ∈ [Open, Held]
-six(s: Option State) → Bool ← s = Some(Held) ∨ s is Some(Open | Closed)
+four(s: State) → Bool ← s ≠ State.Closed ∧ s is not Open
+five(s: State) → Bool ← s ∈ [State.Open, State.Held]
+six(s: Option State) → Bool ← s = Some(State.Held) ∨ s is Some(Open | Closed)
 none(s: State, t: State) → Bool ← s = t
-seven(rows: Array Row) → I64 ← length(filter(rows, row ↦ Held = row.state))
+seven(rows: Array Row) → I64 ← length(filter(rows, row ↦ State.Held = row.state))
 -- type State ← Open | Held | Closed >> type State ← Open | Held | Closed | Lost
 Lost is new in State. These places compile, but do not name it:
   `_` takes it: 5 one, 12 three
   `other` takes it: 8 two
-  `∈ [Open, Held]` is false for it: 14 five
+  `∈ [State.Open, State.Held]` is false for it: 14 five
   `is Open, Closed` is false for it: 15 six
-  `= Closed` is false for it: 8 two
-  `≠ Closed` is true for it: 13 four
+  `= State.Closed` is false for it: 8 two
+  `≠ State.Closed` is true for it: 13 four
   `is Open` is false for it: 13 four
-  `= Held` is false for it: 15 six, 17 seven
+  `= State.Held` is false for it: 15 six, 17 seven
 
 == the cases of a result
 type State ← Open | Held | Closed
@@ -37,7 +37,7 @@ one(n: I64) → (State, Option State)
   ensures
     (Open | Held, _) → n > 0
     (Closed, _) → n < 3
-  ← if n > 0 then (Open, None) else (Closed, None)
+  ← if n > 0 then (State.Open, None) else (State.Closed, None)
 -- type State ← Open | Held | Closed >> type State ← Open | Held | Closed | Lost
 Lost is new in State. These places compile, but do not name it:
   names 2 of the 3 others, but not it: 2 one
@@ -45,34 +45,34 @@ Lost is new in State. These places compile, but do not name it:
 
 == an order
 type Step ← Low < Middle < High
-a(s: Step) → Bool ← s ≥ High
-b(s: Step) → Bool ← s < Middle
-c(s: Step) → Bool ← High > s
+a(s: Step) → Bool ← s ≥ Step.High
+b(s: Step) → Bool ← s < Step.Middle
+c(s: Step) → Bool ← Step.High > s
 -- Middle < High >> Middle < High < Urgent
 Urgent is new in Step. These places compile, but do not name it:
-  `≥ High` is true for it: 2 a
-  `< High` is false for it: 4 c
-  `< Middle` is false for it: 3 b
+  `≥ Step.High` is true for it: 2 a
+  `< Step.High` is false for it: 4 c
+  `< Step.Middle` is false for it: 3 b
 -- Low < Middle < High >> Lowest < Low < Middle < High
 Lowest is new in Step. These places compile, but do not name it:
-  `< Middle` is true for it: 3 b
-  `≥ High` is false for it: 2 a
-  `< High` is true for it: 4 c
+  `< Step.Middle` is true for it: 3 b
+  `≥ Step.High` is false for it: 2 a
+  `< Step.High` is true for it: 4 c
 
 == many cases, and what names the others
 type Sign ← A | B | C | D | E | F
-one(s: Sign) → I64 ← if s = A then 1 else 2
+one(s: Sign) → I64 ← if s = Sign.A then 1 else 2
 most(s: Sign) → I64 ← match s
   A | B | C → 1
   D → 2
   _ → 3
 make(n: I64) → Sign ← match n
-  1 → A
-  2 → B
-  3 → C
-  _ → D
-some(n: I64) → Sign ← if n = 1 then A else if n = 2 then B else C
-all ← [A, B, C, D, E, F]
+  1 → Sign.A
+  2 → Sign.B
+  3 → Sign.C
+  _ → Sign.D
+some(n: I64) → Sign ← if n = 1 then Sign.A else if n = 2 then Sign.B else Sign.C
+all ← [Sign.A, Sign.B, Sign.C, Sign.D, Sign.E, Sign.F]
 help ← "one of A, B, C, D, E or F"
 -- D | E | F >> D | E | F | G
 G is new in Sign. These places compile, but do not name it:
@@ -102,25 +102,25 @@ Lost is new in State. These places compile, but do not name it:
 == words, two new cases, other names
 type State ← Open as "open" | OnHold as "on-hold" | Closed as "closed"
 help ← "open, on-hold or closed"
-isDone(s: State) → Bool ← s = Closed
+isDone(s: State) → Bool ← s = State.Closed
 -- Closed as "closed" >> Closed as "closed" | Lost as "lost" | Sold as "sold"
 Lost, Sold are new in State. These places compile, but do not name it:
   the text names all 3 others, but not it: 2 help
-  `= Closed` is false for it: 3 isDone
+  `= State.Closed` is false for it: 3 isDone
 -- OnHold as "on-hold" >> Waiting as "waiting"
 -- type State ← Open >> type State ← Opened
 -- help >> usage
 
 == a test that names it
 type State ← Open | Closed
-isDone(s: State) → Bool ← s = Closed
-isLate(s: State) → Bool ← s ≠ Closed
+isDone(s: State) → Bool ← s = State.Closed
+isLate(s: State) → Bool ← s ≠ State.Closed
 late(s: State) → Bool ← isLate(s)
-lost ← Open
+lost ← State.Open
 test isDone
   "a": lost ⇒ false
 test "late"
-  assert late(Open)
+  assert late(State.Open)
 test "nothing"
   assert 1 = 1
 property "b"
@@ -128,14 +128,14 @@ property "b"
     assert late(s) ∨ s is Closed
 -- type State ← Open | Closed >> type State ← Open | Closed | Lost
 Lost is new in State. These places compile, but do not name it:
-  `= Closed` is false for it: 2 isDone
-  `≠ Closed` is true for it: 3 isLate
--- type State ← Open | Closed @@ lost ← Open >> type State ← Open | Closed | Lost @@ lost ← Lost
+  `= State.Closed` is false for it: 2 isDone
+  `≠ State.Closed` is true for it: 3 isLate
+-- type State ← Open | Closed @@ lost ← State.Open >> type State ← Open | Closed | Lost @@ lost ← State.Lost
 Lost is new in State. These places compile, but do not name it:
-  `≠ Closed` is true for it: 3 isLate
--- type State ← Open | Closed @@ assert late(Open) >> type State ← Open | Closed | Lost @@ assert late(Lost)
+  `≠ State.Closed` is true for it: 3 isLate
+-- type State ← Open | Closed @@ assert late(State.Open) >> type State ← Open | Closed | Lost @@ assert late(State.Lost)
 Lost is new in State. These places compile, but do not name it:
-  `= Closed` is false for it: 2 isDone
+  `= State.Closed` is false for it: 2 isDone
 
 == a new field
 type Options ← ⟨path: String, top: I64 ← 10, all: Bool ← false⟩
@@ -177,22 +177,22 @@ base requires n > 1 now. These use it, and no test that passed reaches them:
 == a type with another name, and code that did not compile
 type State ← Open | Held | Closed
 type Other ← Up | Down
-f(s: State) → Bool ← s = Open
--- type State ← Open | Held | Closed @@ s: State >> type Status ← Open | Held | Closed | Lost @@ s: Status
+f(s: State) → Bool ← s = State.Open
+-- type State ← Open | Held | Closed @@ s: State) → Bool ← s = State.Open >> type Status ← Open | Held | Closed | Lost @@ s: Status) → Bool ← s = Status.Open
 Lost is new in Status. These places compile, but do not name it:
-  `= Open` is false for it: 3 f
+  `= Status.Open` is false for it: 3 f
 -- type Other ← Up | Down >> type New ← Left | Right
 
 == in functions below a type
 type State ← Open | Held
-  isOpen(s: State) → Bool ← s = Open
+  isOpen(s: State) → Bool ← s = State.Open
 type Row ← ⟨state: State⟩
   number(r: Row) → I64 ← match r.state
     Open → 1
     _ → 2
 -- Open | Held >> Open | Held | Lost
 Lost is new in State. These places compile, but do not name it:
-  `= Open` is false for it: 2 State.isOpen
+  `= State.Open` is false for it: 2 State.isOpen
   `_` takes it: 6 Row.number
 
 == a promise below a type
@@ -200,7 +200,7 @@ type Money ← Cents(I64)
   half(Cents(n): Money) → I64
     requires n > 0
     ← n // 2
-use1(n: I64) → I64 ← if n > 5 then half(Cents(n)) else 0
+use1(n: I64) → I64 ← if n > 5 then half(Money.Cents(n)) else 0
 -- requires n > 0 >> requires n > 1
 Money.half requires n > 1 now. These use it, and no test that passed reaches them:
   5 use1
@@ -218,7 +218,7 @@ Mark.stars requires length(m.name) > 1 now. These use it, and no test that passe
 
 == an operator requires more of its callers
 type Money ← Cents(I64)
-  (k: I64) × Cents(a) ← Cents(plus(a, k))
+  (k: I64) × Cents(a) ← Money.Cents(plus(a, k))
 plus(a: I64, k: I64) → I64
   requires a > 0
   ← a + k
@@ -228,37 +228,37 @@ plus requires a > 1 now. These use it, and no test that passed reaches them:
 
 == a test reaches an operator through sum
 type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(plus(a, b))
-  0 ← Cents(0)
+  Cents(a) + Cents(b) ← Money.Cents(plus(a, b))
+  0 ← Money.Cents(0)
 plus(a: I64, b: I64) → I64
   requires a ≥ 0
   ← a + b
 test "a"
-  assert sum([Cents(1), Cents(2)]) = Cents(3)
+  assert sum([Money.Cents(1), Money.Cents(2)]) = Money.Cents(3)
 -- a ≥ 0 >> a ≥ -1
 
 == a test reaches an operator through product
 type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(a + b)
-  Cents(a) - Cents(b) ← Cents(a - b)
-  Cents(a) × Cents(b) ← Cents(times(a, b))
-  0 ← Cents(0)
-  1 ← Cents(1)
+  Cents(a) + Cents(b) ← Money.Cents(a + b)
+  Cents(a) - Cents(b) ← Money.Cents(a - b)
+  Cents(a) × Cents(b) ← Money.Cents(times(a, b))
+  0 ← Money.Cents(0)
+  1 ← Money.Cents(1)
 times(a: I64, b: I64) → I64
   requires a ≥ 0
   ← a × b
 test "a"
-  assert product([Cents(2), Cents(3)]) = Cents(6)
+  assert product([Money.Cents(2), Money.Cents(3)]) = Money.Cents(6)
 -- a ≥ 0 >> a ≥ -1
 
 == a test reaches < in a tuple through sort, and - through a function of the program, but not +
 type Money ← Cents(I64)
   Cents(a) < Cents(b) ← less(a, b)
-  Cents(a) + Cents(b) ← if less(a, b) then Cents(a) else Cents(b)
-  Cents(a) - Cents(b) ← if less(a, b) then Cents(a) else Cents(b)
-  Cents(a) × Cents(b) ← Cents(a × b)
-  0 ← Cents(0)
-  1 ← Cents(1)
+  Cents(a) + Cents(b) ← if less(a, b) then Money.Cents(a) else Money.Cents(b)
+  Cents(a) - Cents(b) ← if less(a, b) then Money.Cents(a) else Money.Cents(b)
+  Cents(a) × Cents(b) ← Money.Cents(a × b)
+  0 ← Money.Cents(0)
+  1 ← Money.Cents(1)
   f"{Cents(a)}" ← if less(a, 0) then "-" else "+"
 less(a: I64, b: I64) → Bool
   requires a > -9
@@ -267,7 +267,7 @@ minus(x: a, y: a) → a
   where Num a
   ← x - y
 test "a"
-  assert length(sort([2, 1])) = 2 ∧ length(sort([(1, Cents(1)), (1, Cents(2))])) = 2 ∧ minus(Cents(1), Cents(2)) = Cents(1)
+  assert length(sort([2, 1])) = 2 ∧ length(sort([(1, Money.Cents(1)), (1, Money.Cents(2))])) = 2 ∧ minus(Money.Cents(1), Money.Cents(2)) = Money.Cents(1)
 -- a > -9 >> a > -8
 less requires a > -8 now. These use it, and no test that passed reaches them:
   3 Money.+, 8 f"{Money}"
@@ -282,7 +282,7 @@ type G a ← E | G(G (Array a), G (Option a))
 f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)
 s(x: G I64) → String ← f"{x}"
 test "a"
-  assert f(1, 2) = 0 ∧ s(E) = "E"
+  assert f(1, 2) = 0 ∧ s(G.E) = "E"
 -- k > 0 >> k > 1
 plus requires k > 1 now. These use it, and no test that passed reaches them:
   2 f"{M}"

@@ -13,7 +13,7 @@ A program that uses your package has to allow what it does outside of the progra
 - The names are those of `uses`, except that `process` names the programs: `process = ["git"]`. Such a program can do anything, so
   `sh` or `env` allow everything.
 - `check`, `run`, `test` and `build` refuse a package that needs more, so your package never finds out while it runs and has no error to
-  handle. A file that the system does not let it read is an `Err(fs.Denied)`, as for every program.
+  handle. A file that the system does not let it read gives the error `IOError.Denied`, as for every program.
 - Only the functions that somebody reaches count, and a function that they pass in counts as theirs. You cannot allow your own packages
   more than you may do yourself. The standard library needs no entry.
 - An effect belongs to the package in whose code the name of the operation stands, such as `io.print`, whoever calls the function and

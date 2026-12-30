@@ -40,9 +40,9 @@ test "the library"
   assert max(all[0], all[1]) = all[0] ∧ min(all[0], all[1]) = all[1] ∧ largest(all) = Some(all[0])
 
 test "inside of others"
-  assert (Small, 2) < (Large, 1) ∧ (Huge(3), 1) > (Huge(2), 5) ∧ sort([Huge(1), Large, Small]) = [Small, Large, Huge(1)]
-  assert Middle(Small) < Middle(Large) ∧ Middle(Huge(9)) < High ∧ Low < Middle(Small)
-  assert Box(2) < Box(1) ∧ Box((1, Small)) > Box((1, Large)) ∧ sort([Box(1), Box(3), Box(2)]) = [Box(3), Box(2), Box(1)]
+  assert (Size.Small, 2) < (Size.Large, 1) ∧ (Size.Huge(3), 1) > (Size.Huge(2), 5) ∧ sort([Size.Huge(1), Size.Large, Size.Small]) = [Size.Small, Size.Large, Size.Huge(1)]
+  assert Level.Middle(Size.Small) < Level.Middle(Size.Large) ∧ Level.Middle(Size.Huge(9)) < Level.High ∧ Level.Low < Level.Middle(Size.Small)
+  assert Box(2) < Box(1) ∧ Box((1, Size.Small)) > Box((1, Size.Large)) ∧ sort([Box(1), Box(3), Box(2)]) = [Box(3), Box(2), Box(1)]
 
 test "a Dict and a Set do not ask it"
   counts ← Dict.from([(all[1], 1), (all[3], 2)])

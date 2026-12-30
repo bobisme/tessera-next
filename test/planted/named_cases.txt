@@ -1,4 +1,81 @@
-== Edge.Skip is the Skip of the program
+== a pattern for a value of unknown type takes one of several types
 src/scope.ml
---   | Some i when is_upper_name (String.sub name 0 i) -> case_of_type env pos (String.sub name 0 i) (String.sub name (i + 1) (String.length name - i - 1))
-++   | Some i when is_upper_name (String.sub name 0 i) -> find_case_alone env pos (String.sub name (i + 1) (String.length name - i - 1))
+--         | None, all when is_unknown ty -> ask all
+++         | None, (_, key) :: _ when is_unknown ty -> Option.get (case_in env.world.table key own)
+
+== the case of a pattern is that of another type
+src/scope.ml
+--           | Some case when front = "" -> case
+++           | Some case when front = "" -> Option.value (List.find_map (fun (_, key) -> case_in env.world.table key own) (fst (types_with_case env own))) ~default:case
+
+== a short case is made if only one type has it
+src/scope.ml
+--           | None, [] -> no_case env pos name
+++           | None, [] -> no_case env pos name
+++           | None, [ (_, key) ] -> Option.get (case_in env.world.table key own)
+
+== the message names all types, also if one is wanted
+src/scope.ml
+--           | Some way, _ -> refuse way
+++           | Some _, (_ :: _ as all) -> refuse (ways env own all)
+++           | Some way, _ -> refuse way
+
+== a failed test shows cases without their types
+src/lower.ml
+--         let show = show ~made:true ?from:(view s pos) in
+++         let show = show ?from:(view s pos) in
+
+== the evaluator shows cases inside of others without their types
+src/eval.ml
+--   let show = show ~sorted ~made ?from in
+++   let show = show ~sorted ?from in
+
+== the only case of a type gets its type too when it is shown
+src/types.ml
+--   | Some { shape = Cases [ (only, _) ]; _ }, _ when only = plain type_name -> case
+++   | Some { shape = Cases [ (only, _) ]; _ }, _ when only = case && false -> case
+
+== a place names a case without its type
+src/places.ml
+--   let made = show ~write:(made_text types key) in
+++   let made = show ~write:(fun case -> ignore (types, key); case) in
+
+== the checker in Tessera takes a case of any type for a value of a known one
+programs/compiler/src/cases.tes
+--         None → wrong(f"{show(store, ty)} has no case {own}; {theCases(world, key)}")
+++         None → byName(world, store, at, ty, name)
+
+== the checker in Tessera names cases of types without pub
+programs/compiler/src/cases.tes
+--     found ← filter(entries(names.types), ((typ, key)) ↦ holds(key) ∧ isPub(names, "type", typ) ∧ ¬isOwn(key))
+++     found ← filter(entries(names.types), ((_, key)) ↦ holds(key) ∧ ¬isOwn(key))
+
+== the checker in Tessera names a case of a type of the library that one's own hides
+programs/compiler/src/cases.tes
+--  ∧ ¬hides(world, typ))
+++  ∧ (hides(world, typ) ∨ ¬hides(world, typ)))
+
+== the only case of a type is taken for a value of unknown type, though another type has it
+src/scope.ml
+--         | Some case, all when front = "" && is_unknown ty
+++         | Some case, all when front = "" && false && is_unknown ty
+
+== the checker in Tessera takes the only case of a type for a value of unknown type, though another type has it
+programs/compiler/src/cases.tes
+--     (Some(case), _) if front = "" ∧ isOpen
+++     (Some(case), _) if front = "" ∧ false ∧ isOpen
+
+== the checker in Tessera takes the first of several errors that have this case
+programs/compiler/src/patterns.tes
+--           [one] → one
+++           [one, .._] → one
+
+== a type that this file does not use is not named
+src/scope.ml
+--       | None, (file, typ) -> Some (Printf.sprintf "'use self.%s (%s)' at the top and then %s" file typ (ways env own [ (typ, key) ])))
+++       | None, (file, typ) -> ignore (file, typ); None)
+
+== the checker in Tessera takes Ok for a type of one's own with an Ok
+programs/compiler/src/cases.tes
+--       Some(case) → look(store, want) is Con(key, _) ∧ key ≠ case.owner
+++       Some(case) → look(store, want) is Con(key, _) ∧ key = case.owner

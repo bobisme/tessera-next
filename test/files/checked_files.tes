@@ -23,7 +23,7 @@ side(c: Coin) → I64 ← match c
   Heads → 1
   Tails → allowed
   Edge(m) → cents(m)
-sameSide(c: checked_money.Coin) → Bool ← c = Heads ∨ c = checked_money.Tails ∨ c is checked_money.Edge(_)
+sameSide(c: checked_money.Coin) → Bool ← c = Coin.Heads ∨ c = checked_money.Coin.Tails ∨ c is Edge(_)
 
 # Records: with a type, without one, and with a default of another file, which is worked out there.
 token(name: String) → checked_money.Token ← ⟨name, ..⟩

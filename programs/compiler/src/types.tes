@@ -6,22 +6,22 @@ use self.lexer (isInName, quoted, reserved)
 ## Unknown: to be found out; what is known of it stands in a Store, and only the one that it comes from, or a later one.
 pub type Type ← Con(String, Array Type) | Tuple(Array Type) | Fun(Array Type, Type) | Var(String) | Unknown(I64)
 
-pub i64 ← Con("I64", [])
-pub f64 ← Con("F64", [])
-pub bool ← Con("Bool", [])
-pub rune ← Con("Rune", [])
-pub string ← Con("String", [])
-pub unit ← Con("Unit", [])
-pub array(item: Type) → Type ← Con("Array", [item])
-pub result(good: Type, bad: Type) → Type ← Con("Result", [good, bad])
-pub option(item: Type) → Type ← Con("Option", [item])
+pub i64 ← Type.Con("I64", [])
+pub f64 ← Type.Con("F64", [])
+pub bool ← Type.Con("Bool", [])
+pub rune ← Type.Con("Rune", [])
+pub string ← Type.Con("String", [])
+pub unit ← Type.Con("Unit", [])
+pub array(item: Type) → Type ← Type.Con("Array", [item])
+pub result(good: Type, bad: Type) → Type ← Type.Con("Result", [good, bad])
+pub option(item: Type) → Type ← Type.Con("Option", [item])
 
 ## (IOError | Problem): one of several kinds of errors. The program never sees that it is a type with a case for each of them, which holds the error:
 ## the type checker puts errors in and looks through. The kinds stand in the type itself, so nobody has to declare it. The order in which a program
 ## writes them does not matter.
 pub kinds(all: Array Type) → Type ←
   sorted ← sortBy(all, one ↦ exact(empty, one))
-  Con(f"({join(map(sorted, one ↦ exact(empty, one)), " | ")})", sorted)
+  Type.Con(f"({join(map(sorted, one ↦ exact(empty, one)), " | ")})", sorted)
 
 ## The value of this name among pairs.
 pub valueOf(name: a, pairs: Array (a, b)) → Option b
@@ -35,7 +35,7 @@ type Slot ← Open(I64) | Known(Type)
 
 ## What is known of each Unknown, by its number. To try something out, keep the old store and go on with the new one, or not.
 pub opaque type Store ← ⟨slots: Array Slot⟩
-  pub fresh(⟨slots⟩: Store) → (Type, Store) ← (Unknown(length(slots)), ⟨slots: [..slots, Open(1)]⟩)
+  pub fresh(⟨slots⟩: Store) → (Type, Store) ← (Type.Unknown(length(slots)), ⟨slots: [..slots, Slot.Open(1)]⟩)
 
   ## What is known so far, at the top. Two unknowns that are the same have the same number here.
   pub look(store: Store, ty: Type) → Type ← match ty
@@ -44,7 +44,7 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
       Open(_) → ty
     _ → ty
 
-  learn(⟨slots⟩: Store, u: I64, ty: Type) → Store ← ⟨slots: must(set(slots, u, Known(ty)))⟩
+  learn(⟨slots⟩: Store, u: I64, ty: Type) → Store ← ⟨slots: must(set(slots, u, Slot.Known(ty)))⟩
 
   ## The one with fewer others behind it leads to the other one, so that no way gets long.
   join(⟨slots⟩: Store, u: I64, v: I64) → Store ←
@@ -52,26 +52,26 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
       (Open(m), Open(n)) → (m, n)
       (Known(_), _) | (_, Known(_)) → impossible("look goes on where something is known")
     (from, to) ← if m ≤ n then (u, v) else (v, u)
-    ⟨slots: must(set(must(set(slots, from, Known(Unknown(to)))), to, Open(m + n)))⟩
+    ⟨slots: must(set(must(set(slots, from, Slot.Known(Type.Unknown(to)))), to, Slot.Open(m + n)))⟩
 
   pub substitute(store: Store, vars: Array (String, Type), ty: Type) → Type ←
     inside(parts: Array Type) → Array Type ← map(parts, part ↦ substitute(store, vars, part))
     match look(store, ty)
-      Con(name, parts) → Con(name, inside(parts))
-      Tuple(parts) → Tuple(inside(parts))
-      Fun(params, result) → Fun(inside(params), substitute(store, vars, result))
-      Var(name) → getOr(valueOf(name, vars), Var(name))
-      Unknown(u) → Unknown(u)
+      Con(name, parts) → Type.Con(name, inside(parts))
+      Tuple(parts) → Type.Tuple(inside(parts))
+      Fun(params, result) → Type.Fun(inside(params), substitute(store, vars, result))
+      Var(name) → getOr(valueOf(name, vars), Type.Var(name))
+      Unknown(u) → Type.Unknown(u)
 
   ## With all that is known in it. What nobody has found out is a _.
   pub final(store: Store, ty: Type) → Type ←
     inside(parts: Array Type) → Array Type ← map(parts, final(store, _))
     match look(store, ty)
       Con(_, []) | Var(_) → look(store, ty)
-      Con(name, parts) → Con(name, inside(parts))
-      Tuple(parts) → Tuple(inside(parts))
-      Fun(params, result) → Fun(inside(params), final(store, result))
-      Unknown(_) → Var("_")
+      Con(name, parts) → Type.Con(name, inside(parts))
+      Tuple(parts) → Type.Tuple(inside(parts))
+      Fun(params, result) → Type.Fun(inside(params), final(store, result))
+      Unknown(_) → Type.Var("_")
 
   pub holds(store: Store, u: I64, ty: Type) → Bool ← match look(store, ty)
     Unknown(other) → other = u
@@ -154,7 +154,7 @@ pub withFile(name: String) → String ← replace(withoutMark(name), "/", ".")
 ## The name of a type for several kinds of errors.
 pub isKinds(name: String) → Bool ← startsWith(name, "(")
 
-## The text of fs.NotFound is NotFound.
+## Several kinds of errors have a case for each type: the text of cli.Exit is Exit.
 pub caseText(name: String) → String ← match cut(name, ".")
   Some((_, own)) → own
   None → name
@@ -193,15 +193,15 @@ pub type Table ← ⟨known: Dict String Declared ← Dict.from([]), new: Dict S
 
   ## With these types in the place of its parameters.
   pub shapeOf(table: Table, store: Store, name: String, arguments: Array Type) → Shape ← match entry(table, name)
-    _ if isKinds(name) → Cases(map(arguments, kind ↦ (exact(store, kind), [kind])))
-    None → Basic
+    _ if isKinds(name) → Shape.Cases(map(arguments, kind ↦ (exact(store, kind), [kind])))
+    None → Shape.Basic
     Some(declared) if isEmpty(declared.params) → declared.shape
     Some(declared) →
       vars ← zipped(declared.params, arguments)
       match declared.shape
-        Basic → Basic
-        Record(fields) → Record(map(fields, ((field, ty)) ↦ (field, substitute(store, vars, ty))))
-        Cases(cases) → Cases(map(cases, ((case, parts)) ↦ (case, map(parts, part ↦ substitute(store, vars, part)))))
+        Basic → Shape.Basic
+        Record(fields) → Shape.Record(map(fields, ((field, ty)) ↦ (field, substitute(store, vars, ty))))
+        Cases(cases) → Shape.Cases(map(cases, ((case, parts)) ↦ (case, map(parts, part ↦ substitute(store, vars, part)))))
 
   pub hasOrder(table: Table, name: String) → Bool ← entry(table, name) is Some(d) ∧ d.ordered
   pub isOpaque(table: Table, name: String) → Bool ← entry(table, name) is Some(d) ∧ d.opaque
@@ -322,20 +322,20 @@ test "what is learned goes through all that are the same"
   (found, store) ← unknowns(3)
   store ← must(unify(store, found[0], found[1]))
   store ← must(unify(store, array(found[1]), array(found[2])))
-  assert show(store, Fun([found[0]], found[2])) = "_ → _"
+  assert show(store, Type.Fun([found[0]], found[2])) = "_ → _"
   store ← must(unify(store, found[2], option(i64)))
-  assert show(store, Fun(found, found[0])) = "(Option I64, Option I64, Option I64) → (Option I64)"
+  assert show(store, Type.Fun(found, found[0])) = "(Option I64, Option I64, Option I64) → (Option I64)"
 
 test "nothing contains itself"
   (found, store) ← unknowns(2)
   store ← must(unify(store, found[0], array(found[1])))
-  assert unify(store, found[1], Fun([i64], found[0])) is Err(_)
+  assert unify(store, found[1], Type.Fun([i64], found[0])) is Err(_)
   assert unify(store, found[1], found[1]) = Ok(store)
 
 test "a failure keeps what was learned before it, and the old store does not"
   (found, store) ← unknowns(1)
-  wanted ← Tuple([found[0], i64])
-  got ← Tuple([bool, string])
+  wanted ← Type.Tuple([found[0], i64])
+  got ← Type.Tuple([bool, string])
   learned ← match unify(store, wanted, got)
     Err(learned) → learned
     Ok(_) → empty
@@ -343,32 +343,32 @@ test "a failure keeps what was learned before it, and the old store does not"
   assert show(store, wanted) = "(_, I64)"
 
 test "the brackets of functions"
-  assert show(empty, Fun([Tuple([i64, bool])], array(i64))) = "((I64, Bool)) → (Array I64)"
-  assert show(empty, Fun([], Fun([i64], unit))) = "() → (I64 → Unit)"
-  assert show(empty, array(Fun([Fun([i64], i64)], i64))) = "Array ((I64 → I64) → I64)"
+  assert show(empty, Type.Fun([Type.Tuple([i64, bool])], array(i64))) = "((I64, Bool)) → (Array I64)"
+  assert show(empty, Type.Fun([], Type.Fun([i64], unit))) = "() → (I64 → Unit)"
+  assert show(empty, array(Type.Fun([Type.Fun([i64], i64)], i64))) = "Array ((I64 → I64) → I64)"
 
 test "groups"
-  tree: Declared ← ⟨params: ["a"], shape: Cases([("Leaf", []), ("Node", [Con("Tree", [Var("a")]), Var("a")])]), ordered: true, ..⟩
+  tree: Declared ← ⟨params: ["a"], shape: Shape.Cases([("Leaf", []), ("Node", [Type.Con("Tree", [Type.Var("a")]), Type.Var("a")])]), ordered: true, ..⟩
   table: Table ← ⟨known: Dict.from([("Tree", tree)]), ..⟩
-  of(ty: Type) → Type ← Con("Tree", [ty])
+  of(ty: Type) → Type ← Type.Con("Tree", [ty])
   assert belongs(table, empty, [], "Ord", of(i64))
   assert ¬belongs(table, empty, [], "Ord", of(bool))
   assert belongs(table, empty, [], "Eq", of(bool)) ∧ belongs(table, empty, [], "Eq", of(f64)) ∧ ¬belongs(table, empty, [], "Key", of(f64))
-  assert belongs(table, empty, [("Key", "k")], "Eq", Var("k")) ∧ ¬belongs(table, empty, [("Eq", "k")], "Key", Var("k"))
+  assert belongs(table, empty, [("Key", "k")], "Eq", Type.Var("k")) ∧ ¬belongs(table, empty, [("Eq", "k")], "Key", Type.Var("k"))
 
 test "what stands below a type, and leads back to it"
   # Tree a ← Leaf < Node(Own (Tree a)), and Grow a with Own (Grow (Array a)): the < of Own asks for the order of its parameter.
-  cases(inside: Type) → Declared ← ⟨params: ["a"], shape: Cases([("Leaf", []), ("Node", [Con("Own", [inside])])]), ordered: true, ..⟩
-  own: Declared ← ⟨params: ["a"], shape: Basic, own: [("<", [("Ord", 0)]), ("+", [("Num", 0)]), ("0", [])], ..⟩
+  cases(inside: Type) → Declared ← ⟨params: ["a"], shape: Shape.Cases([("Leaf", []), ("Node", [Type.Con("Own", [inside])])]), ordered: true, ..⟩
+  own: Declared ← ⟨params: ["a"], shape: Shape.Basic, own: [("<", [("Ord", 0)]), ("+", [("Num", 0)]), ("0", [])], ..⟩
   # Those of the file that is being declared count as the others do.
-  new ← Dict.from([("Tree", cases(Con("Tree", [Var("a")]))), ("Grow", cases(Con("Grow", [array(Var("a"))])))])
+  new ← Dict.from([("Tree", cases(Type.Con("Tree", [Type.Var("a")]))), ("Grow", cases(Type.Con("Grow", [array(Type.Var("a"))])))])
   table: Table ← ⟨known: Dict.from([("Own", own)]), new⟩
-  has(group: String, name: String, inside: Type) → Bool ← belongs(table, empty, [], group, Con(name, [inside]))
+  has(group: String, name: String, inside: Type) → Bool ← belongs(table, empty, [], group, Type.Con(name, [inside]))
   assert has("Ord", "Tree", i64) ∧ ¬has("Ord", "Grow", i64) ∧ has("Ord", "Own", i64) ∧ ¬has("Ord", "Own", bool)
   assert has("Sum", "Own", i64) ∧ ¬has("Sum", "Own", string) ∧ ¬has("Num", "Own", i64)
 
 test "the result of a function is made equal behind its parameters"
   (found, store) ← unknowns(2)
-  want ← Fun([found[0]], found[1])
-  assert show(must(unify(store, want, Fun([i64], array(found[0])))), want) = "I64 → (Array I64)"
-  assert unify(store, Fun([i64], bool), Fun([i64], string)) is Err(_)
+  want ← Type.Fun([found[0]], found[1])
+  assert show(must(unify(store, want, Type.Fun([i64], array(found[0])))), want) = "I64 → (Array I64)"
+  assert unify(store, Type.Fun([i64], bool), Type.Fun([i64], string)) is Err(_)

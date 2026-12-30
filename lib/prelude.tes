@@ -158,10 +158,10 @@ pub F64.sqrt(x: F64) → F64
 
 ## Digits, with a sign, a point between digits and an exponent if you like: "7", "-0.5", "+1e-3".
 pub F64.parse(text: String) → Result F64 NumberError ←
-  if ¬F64.isWritten(text, String.byteLength(text)) then Err(NotANumber)
+  if ¬F64.isWritten(text, String.byteLength(text)) then Err(NumberError.NotANumber)
   else
     x ← F64.read(text)
-    if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(TooLarge)
+    if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(NumberError.TooLarge)
 
 F64.isWritten(text: String, size: I64) → Bool ←
   start ← String.skipSign(text, size, 0)
@@ -259,18 +259,18 @@ pub I64.parse(text: String) → Result I64 NumberError ←
   end ← String.byteLength(text)
   first ← if end = 0 then 0 else String.byteAt(text, 0)
   start ← if first = 43 ∨ first = 45 then 1 else 0
-  if start = end then Err(NotANumber) else I64.parseDigits(text, end, first = 45, start, 0)
+  if start = end then Err(NumberError.NotANumber) else I64.parseDigits(text, end, first = 45, start, 0)
 
 # Counts below zero, since there is one more number there.
 I64.parseDigits(text: String, end: I64, negative: Bool, i: I64, total: I64) → Result I64 NumberError ←
   if i = end then
     if negative then Ok(total)
-    else if total = -9223372036854775808 then Err(TooLarge)
+    else if total = -9223372036854775808 then Err(NumberError.TooLarge)
     else Ok(-total)
   else
     digit ← String.byteAt(text, i) - 48
-    if digit < 0 ∨ digit > 9 then Err(NotANumber)
-    else if total < -922337203685477580 ∨ (total = -922337203685477580 ∧ digit = 9) then Err(TooLarge)
+    if digit < 0 ∨ digit > 9 then Err(NumberError.NotANumber)
+    else if total < -922337203685477580 ∨ (total = -922337203685477580 ∧ digit = 9) then Err(NumberError.TooLarge)
     else I64.parseDigits(text, end, negative, i + 1, total × 10 - digit)
 
 # ---------------------------------------------------------------- exp, ln, sin and the like
@@ -930,7 +930,7 @@ pub type Step s a ← Continue(s) | Stop(a)
 
 ## A fold that may stop early.
 pub Array.foldWhile(xs: Array a, start: b, step: (b, a) → Step b b) → b ← Array.foldWhileFrom(xs, start, step, 0)
-# foldWhile(1..=100, 0, (sum, x) ↦ if sum > 9 then Stop(sum) else Continue(sum + x)) ⇒ 10
+# foldWhile(1..=100, 0, (sum, x) ↦ if sum > 9 then Step.Stop(sum) else Step.Continue(sum + x)) ⇒ 10
 
 Array.foldWhileFrom(xs: Array a, state: b, step: (b, a) → Step b b, i: I64) → b ←
   if i = length(xs) then state else match step(state, xs[i])
@@ -941,7 +941,7 @@ Array.foldWhileFrom(xs: Array a, state: b, step: (b, a) → Step b b, i: I64) �
 pub loopFuel(start: s, steps: I64, step: s → Step s a) → Result a s
   requires 0 ≤ steps
   ← loopFrom(start, steps, step)
-# loopFuel(1, 50, n ↦ if n > 99 then Stop(n) else Continue(n × 3)) ⇒ Ok(243)
+# loopFuel(1, 50, n ↦ if n > 99 then Step.Stop(n) else Step.Continue(n × 3)) ⇒ Ok(243)
 
 loopFrom(state: s, left: I64, step: s → Step s a) → Result a s ←
   if left = 0 then Err(state) else match step(state)
@@ -1280,7 +1280,7 @@ Edge.place(edge: Edge a, i: I64, offset: I64, size: I64) → I64 ←
 ## A value for each item, from it and those at these offsets; -1 is the one before.
 pub Array.stencil(xs: Array a, offsets: Array I64, edge: Edge a, f: (a, Array a) → b) → Array b ←
   Array.stencilFrom(xs, offsets, edge, f, 0, Array.withRoom(length(xs)))
-# stencil([1, 5, 3], [-1, 1], Skip, (x, near) ↦ all(near, n ↦ n < x)) ⇒ [false, true, false]
+# stencil([1, 5, 3], [-1, 1], Edge.Skip, (x, near) ↦ all(near, n ↦ n < x)) ⇒ [false, true, false]
 
 Array.stencilFrom(xs: Array a, offsets: Array I64, edge: Edge a, f: (a, Array a) → b, i: I64, out: Array b) → Array b ←
   if i = length(xs) then out
@@ -1301,7 +1301,7 @@ Edge.beyond(edge: Edge a, out: Array a) → Array a ← match edge
 pub Array.gridStencil(grid: Array (Array a), offsets: Array (I64, I64), edge: Edge a, f: (a, Array a) → b) → Array (Array b)
   requires all(grid, row ↦ length(row) = length(grid[0]))
   ← map(enumerate(grid), ((r, row)) ↦ Array.gridStencilFrom(grid, row, offsets, edge, f, r, 0, Array.withRoom(length(row))))
-# gridStencil([[1, 2], [3, 4]], [(-1, 0), (0, 1)], Constant(0), (x, near) ↦ x + sum(near)) ⇒ [[3, 2], [8, 6]]
+# gridStencil([[1, 2], [3, 4]], [(-1, 0), (0, 1)], Edge.Constant(0), (x, near) ↦ x + sum(near)) ⇒ [[3, 2], [8, 6]]
 
 Array.gridStencilFrom(grid: Array (Array a), row: Array a, offsets: Array (I64, I64), edge: Edge a, f: (a, Array a) → b, r: I64, c: I64, out: Array b) → Array b ←
   if c = length(row) then out
@@ -1634,15 +1634,15 @@ Dict.change(dict: Dict k v, key: k, step: Option v → v) → Dict k v
   position ← Dict.position(dict, bits, key)
   ⟨entries, slots, holes⟩ ← dict
   if position < 0 then
-    more ← push(entries, DictEntry(bits, key, step(None)))
+    more ← push(entries, DictEntry.DictEntry(bits, key, step(None)))
     count ← length(more)
     if count × 2 > length(slots) then ⟨slots: Dict.slotsFor(more, 8), entries: more, holes⟩
     else ⟨slots: Dict.take(slots, bits, count, I64.bitAnd(bits, length(slots) - 1)), entries: more, holes⟩
   else
     # The entry is taken out as long as it changes, so that nobody else holds it.
-    (entry, others) ← Array.exchange(entries, position, DictHole)
+    (entry, others) ← Array.exchange(entries, position, DictEntry.DictHole)
     match entry
-      DictEntry(_, own, value) → ⟨slots, holes, entries: Array.put(others, position, DictEntry(bits, own, step(Some(value))))⟩
+      DictEntry(_, own, value) → ⟨slots, holes, entries: Array.put(others, position, DictEntry.DictEntry(bits, own, step(Some(value))))⟩
       DictHole → ⟨slots, holes, entries: others⟩
 
 ## Where the entry of this key stands, or -1.
@@ -1702,7 +1702,7 @@ Dict.removeAt(dict: Dict k v, bits: I64, position: I64) → Dict k v ←
   last ← length(slots) - 1
   at ← Dict.slotOf(slots, position + 1, last, I64.bitAnd(bits, last))
   freed ← Dict.close(entries, slots, last, at, I64.bitAnd(at + 1, last))
-  left ← Array.put(entries, position, DictHole)
+  left ← Array.put(entries, position, DictEntry.DictHole)
   if (holes + 1) × 2 > length(left) then Dict.compact(left) else ⟨entries: left, slots: freed, holes: holes + 1⟩
 
 # Where the slot stands that holds this entry.
@@ -1753,8 +1753,8 @@ pub Dict.values(dict: Dict k v) → Array v ←
 ## The same keys in the same order, so the table of places stays as it is.
 pub Dict.mapValues(dict: Dict k v, f: v → w) → Dict k w ←
   entries ← map(dict.entries, entry ↦ match entry
-    DictEntry(bits, key, value) → DictEntry(bits, key, f(value))
-    DictHole → DictHole)
+    DictEntry(bits, key, value) → DictEntry.DictEntry(bits, key, f(value))
+    DictHole → DictEntry.DictHole)
   ⟨entries, slots: dict.slots, holes: dict.holes⟩
 # entries(mapValues(Dict.from([(1, 2)]), v ↦ v × 10)) ⇒ [(1, 20)]
 
@@ -1924,11 +1924,11 @@ Json.below(place: String, problems: Array JsonProblem) → Array JsonProblem ←
 
 # A value inside of this one could not be read, so this one cannot either.
 Json.handOn(place: String, step: JsonStep b, found: Option (Array JsonProblem)) → JsonStep a ← match step
-  JsonBad(problems) → JsonBad(Json.together(found, Json.below(place, problems)))
+  JsonBad(problems) → JsonStep.JsonBad(Json.together(found, Json.below(place, problems)))
   _ → stop("Json.handOn got no error")
 
-Json.failed(problems: Array JsonProblem, found: Option (Array JsonProblem)) → JsonStep a ← JsonBad(Json.together(found, problems))
-Json.refuse(place: String, why: String, found: Option (Array JsonProblem)) → JsonStep a ← JsonBad(Json.together(found, [⟨place, why⟩]))
+Json.failed(problems: Array JsonProblem, found: Option (Array JsonProblem)) → JsonStep a ← JsonStep.JsonBad(Json.together(found, problems))
+Json.refuse(place: String, why: String, found: Option (Array JsonProblem)) → JsonStep a ← JsonStep.JsonBad(Json.together(found, [⟨place, why⟩]))
 
 Json.expected(text: String, i: I64, what: String) → JsonStep a ← Json.refuse("", f"expected {what}, found {Json.found(text, i)}", None)
 
@@ -1985,12 +1985,12 @@ Json.readText(text: String, i: I64) → JsonStep String ←
   if Json.byte(text, i) ≠ 34 then Json.expected(text, i, "a text")
   else
     end ← Json.plain(text, String.byteLength(text), i + 1)
-    if Json.byte(text, end) = 34 then JsonGood(String.byteSlice(text, i + 1, end), end + 1, None)
+    if Json.byte(text, end) = 34 then JsonStep.JsonGood(String.byteSlice(text, i + 1, end), end + 1, None)
     else Json.unescaped(text, i + 1, end, [])
 
 # `at`: a quote, a backslash, a control character or the end. The bytes from `start` to there stand for themselves.
 Json.unescaped(text: String, start: I64, at: I64, before: Array String) → JsonStep String ← match Json.byte(text, at)
-  34 → JsonGood(join(push(before, String.byteSlice(text, start, at)), ""), at + 1, None)
+  34 → JsonStep.JsonGood(join(push(before, String.byteSlice(text, start, at)), ""), at + 1, None)
   92 →
     (part, next) ← match Json.byte(text, at + 1)
       34 → ("\"", at + 2)
@@ -2053,7 +2053,7 @@ Json.readI64(text: String, i: I64) → JsonStep I64 ←
   else
     negative ← String.byteAt(text, i) = 45
     match I64.parseDigits(text, end, negative, if negative then i + 1 else i, 0)
-      Ok(n) → JsonGood(n, end, None)
+      Ok(n) → JsonStep.JsonGood(n, end, None)
       Err(NotANumber) → Json.expected(text, i, "a whole number")
       Err(TooLarge) → Json.refuse("", f"{Json.found(text, i)} does not fit into 64 bits", None)
 
@@ -2062,19 +2062,19 @@ Json.readF64(text: String, i: I64) → JsonStep F64 ←
   if end < 0 then Json.expected(text, i, "a number")
   else
     x ← F64.read(String.byteSlice(text, i, end))
-    if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then JsonGood(x, end, None)
+    if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then JsonStep.JsonGood(x, end, None)
     else Json.refuse("", f"{Json.found(text, i)} is too large for an F64", None)
 
 Json.readBool(text: String, i: I64) → JsonStep Bool ←
-  if Json.isWord(text, i, "true") then JsonGood(true, i + 4, None)
-  else if Json.isWord(text, i, "false") then JsonGood(false, i + 5, None)
+  if Json.isWord(text, i, "true") then JsonStep.JsonGood(true, i + 4, None)
+  else if Json.isWord(text, i, "false") then JsonStep.JsonGood(false, i + 5, None)
   else Json.expected(text, i, "true or false")
 
 Json.readUnit(text: String, i: I64) → JsonStep Unit ←
-  if Json.isWord(text, i, "null") then JsonGood((), i + 4, None) else Json.expected(text, i, "null")
+  if Json.isWord(text, i, "null") then JsonStep.JsonGood((), i + 4, None) else Json.expected(text, i, "null")
 
 Json.readRune(text: String, i: I64) → JsonStep Rune ← match Json.readText(text, i)
-  JsonGood(word, next, _) if length(word) = 1 → JsonGood(String.runeAtByte(word, 0), next, None)
+  JsonGood(word, next, _) if length(word) = 1 → JsonStep.JsonGood(String.runeAtByte(word, 0), next, None)
   JsonGood(_, _, _) → Json.expected(text, i, "one character")
   step → Json.handOn("", step, None)
 
@@ -2083,23 +2083,23 @@ Json.readRune(text: String, i: I64) → JsonStep Rune ← match Json.readText(te
 Json.readOption(text: String, i: I64, depth: I64, strict: Bool) → JsonStep (Option a)
   where toJson(a) → String
   ←
-  if Json.isWord(text, i, "null") then JsonGood(None, i + 4, None)
+  if Json.isWord(text, i, "null") then JsonStep.JsonGood(None, i + 4, None)
   else match Json.read(text, i, depth, strict)
-    JsonGood(value, next, unknown) → JsonGood(Some(value), next, unknown)
+    JsonGood(value, next, unknown) → JsonStep.JsonGood(Some(value), next, unknown)
     step → Json.handOn("", step, None)
 
 # JsonNothing if a list, 91, or an object, 123, may start here.
 Json.opened(text: String, i: I64, depth: I64, sign: I64) → JsonStep a ←
   if Json.byte(text, i) ≠ sign then Json.expected(text, i, if sign = 91 then "a list" else "an object")
   else if depth ≥ 1000 then Json.refuse("", "more than 1000 lists and objects inside each other", None)
-  else JsonNothing
+  else JsonStep.JsonNothing
 
 Json.readArray(text: String, i: I64, depth: I64, strict: Bool) → JsonStep (Array a)
   where toJson(a) → String
   ← match Json.opened(text, i, depth, 91)
     JsonNothing →
       first ← Json.blank(text, i + 1)
-      if Json.byte(text, first) = 93 then JsonGood([], first + 1, None)
+      if Json.byte(text, first) = 93 then JsonStep.JsonGood([], first + 1, None)
       else Json.readItems(text, first, depth + 1, strict, [], None)
     step → Json.handOn("", step, None)
 
@@ -2111,7 +2111,7 @@ Json.readItems(text: String, i: I64, depth: I64, strict: Bool, out: Array a, fou
       at ← Json.blank(text, next)
       match Json.byte(text, at)
         44 → Json.readItems(text, Json.blank(text, at + 1), depth, strict, push(out, value), all)
-        93 → JsonGood(push(out, value), at + 1, all)
+        93 → JsonStep.JsonGood(push(out, value), at + 1, all)
         _ → Json.failed(Json.below(f"[{length(out)}]", Json.broken(text, at, ", or ] behind it")), all)
     step → Json.handOn(f"[{length(out)}]", step, found)
 
@@ -2120,7 +2120,7 @@ Json.readSet(text: String, i: I64, depth: I64, strict: Bool) → JsonStep (Set a
   ← match Json.readArray(text, i, depth, strict)
     JsonGood(items, next, unknown) →
       set: Set a ← Set.from(items)
-      if length(set) = length(items) then JsonGood(set, next, unknown) else Json.refuse("", "an item stands twice in this set", unknown)
+      if length(set) = length(items) then JsonStep.JsonGood(set, next, unknown) else Json.refuse("", "an item stands twice in this set", unknown)
     step → Json.handOn("", step, None)
 
 Json.readDict(text: String, i: I64, depth: I64, strict: Bool) → JsonStep (Dict String a)
@@ -2138,7 +2138,7 @@ Json.readEntries(text: String, i: I64, depth: I64, strict: Bool, first: Bool, di
         all ← if isNone(unknown) then found else Json.within(found, Json.place(name), unknown)
         Json.readEntries(text, next, depth, strict, false, insert(dict, name, value), all)
       step → Json.handOn(Json.place(name), step, found)
-    JsonEnd(next) → JsonGood(dict, next, found)
+    JsonEnd(next) → JsonStep.JsonGood(dict, next, found)
     JsonWrong(problems) → Json.failed(problems, found)
     JsonField(_, _) → stop("Json.member found a name among none")
 
@@ -2146,27 +2146,27 @@ Json.readEntries(text: String, i: I64, depth: I64, strict: Bool, first: Bool, di
 Json.member(text: String, i: I64, first: Bool, names: Array String, hint: I64) → JsonMember ←
   here ← Json.blank(text, i)
   byte ← Json.byte(text, here)
-  if byte = 125 then JsonEnd(here + 1)
-  else if ¬first ∧ byte ≠ 44 then JsonWrong(Json.broken(text, here, ", or }"))
+  if byte = 125 then JsonMember.JsonEnd(here + 1)
+  else if ¬first ∧ byte ≠ 44 then JsonMember.JsonWrong(Json.broken(text, here, ", or }"))
   else
     start ← if first then here else Json.blank(text, here + 1)
-    if Json.byte(text, start) ≠ 34 then JsonWrong(Json.broken(text, start, "the name of a field in quotes"))
+    if Json.byte(text, start) ≠ 34 then JsonMember.JsonWrong(Json.broken(text, start, "the name of a field in quotes"))
     else
       end ← Json.plain(text, String.byteLength(text), start + 1)
       if Json.byte(text, end) = 34 then
         index ← Json.which(text, start + 1, end, names, hint, length(names))
         value ← Json.behind(text, end + 1, 58)
-        if value < 0 then JsonWrong(Json.broken(text, Json.blank(text, end + 1), ": behind the name of a field"))
-        else if index < 0 then JsonOther(String.byteSlice(text, start + 1, end), value)
-        else JsonField(index, value)
+        if value < 0 then JsonMember.JsonWrong(Json.broken(text, Json.blank(text, end + 1), ": behind the name of a field"))
+        else if index < 0 then JsonMember.JsonOther(String.byteSlice(text, start + 1, end), value)
+        else JsonMember.JsonField(index, value)
       else match Json.readText(text, start)
         JsonGood(name, next, _) →
           index ← Json.which(name, 0, String.byteLength(name), names, hint, length(names))
           value ← Json.behind(text, next, 58)
-          if value < 0 then JsonWrong(Json.broken(text, Json.blank(text, next), ": behind the name of a field"))
-          else if index < 0 then JsonOther(name, value)
-          else JsonField(index, value)
-        JsonBad(problems) → JsonWrong(problems)
+          if value < 0 then JsonMember.JsonWrong(Json.broken(text, Json.blank(text, next), ": behind the name of a field"))
+          else if index < 0 then JsonMember.JsonOther(name, value)
+          else JsonMember.JsonField(index, value)
+        JsonBad(problems) → JsonMember.JsonWrong(problems)
         JsonNothing → stop("Json.readText gave nothing")
 
 # Which of the names stands from start to end? The one with this number is tried first; -1 if there is none.
@@ -2193,35 +2193,35 @@ Json.case(text: String, i: I64, depth: I64, words: Array String, full: Array Boo
       index ← Json.which(word, 0, String.byteLength(word), words, 0, length(words))
       if index < 0 then Json.noCase(f"{Json.quoted(word)} is none of {join(words, ", ")}")
       else if Array.at(full, index) then Json.noCase(f"{word} holds something, so it is an object and no text")
-      else JsonField(index, next)
-    JsonBad(problems) → JsonWrong(problems)
+      else JsonMember.JsonField(index, next)
+    JsonBad(problems) → JsonMember.JsonWrong(problems)
     JsonNothing → stop("Json.readText gave nothing")
   123 →
     opened: JsonStep Unit ← Json.opened(text, i, depth, 123)
     match opened
-      JsonBad(problems) → JsonWrong(problems)
+      JsonBad(problems) → JsonMember.JsonWrong(problems)
       _ → match Json.member(text, i + 1, true, words, 0)
         JsonField(index, at) →
-          if Array.at(full, index) then JsonField(index, at) else Json.noCase(f"{words[index]} holds nothing, so it is a text and no object")
+          if Array.at(full, index) then JsonMember.JsonField(index, at) else Json.noCase(f"{words[index]} holds nothing, so it is a text and no object")
         JsonOther(word, _) → Json.noCase(f"{Json.quoted(word)} is none of {join(words, ", ")}")
         JsonEnd(_) → Json.noCase(f"expected one of {join(words, ", ")}, found an empty object")
-        JsonWrong(problems) → JsonWrong(problems)
+        JsonWrong(problems) → JsonMember.JsonWrong(problems)
   _ → Json.noCase(f"expected one of {join(words, ", ")}, found {Json.found(text, i)}")
 
-Json.noCase(why: String) → JsonMember ← JsonWrong([⟨place: "", why⟩])
+Json.noCase(why: String) → JsonMember ← JsonMember.JsonWrong([⟨place: "", why⟩])
 
 # Goes over the value of a field that the type does not have. It has to be JSON all the same.
 Json.skip(text: String, i: I64, depth: I64) → JsonStep Unit ← match Json.byte(text, i)
   34 →
     end ← Json.plain(text, String.byteLength(text), i + 1)
-    if Json.byte(text, end) = 34 then JsonGood((), end + 1, None)
+    if Json.byte(text, end) = 34 then JsonStep.JsonGood((), end + 1, None)
     else match Json.readText(text, i)
-      JsonGood(_, next, _) → JsonGood((), next, None)
+      JsonGood(_, next, _) → JsonStep.JsonGood((), next, None)
       step → Json.handOn("", step, None)
   91 → match Json.opened(text, i, depth, 91)
     JsonNothing →
       first ← Json.blank(text, i + 1)
-      if Json.byte(text, first) = 93 then JsonGood((), first + 1, None) else Json.skipItems(text, first, depth + 1)
+      if Json.byte(text, first) = 93 then JsonStep.JsonGood((), first + 1, None) else Json.skipItems(text, first, depth + 1)
     step → Json.handOn("", step, None)
   123 → match Json.opened(text, i, depth, 123)
     JsonNothing → Json.skipFields(text, i + 1, depth + 1, true)
@@ -2231,7 +2231,7 @@ Json.skip(text: String, i: I64, depth: I64) → JsonStep Unit ← match Json.byt
       if Json.isWord(text, i, "true") ∨ Json.isWord(text, i, "null") then i + 4
       else if Json.isWord(text, i, "false") then i + 5
       else Json.numberEnd(text, i)
-    if end < 0 then JsonBad(Json.broken(text, i, "a value")) else JsonGood((), end, None)
+    if end < 0 then JsonStep.JsonBad(Json.broken(text, i, "a value")) else JsonStep.JsonGood((), end, None)
 
 # The value in a Some, if a toJson of the program writes it. null there would be read as None.
 Json.writeSome(value: a, what: String, out: Array String) → Array String
@@ -2253,16 +2253,16 @@ Json.skipItems(text: String, i: I64, depth: I64) → JsonStep Unit ← match Jso
     at ← Json.blank(text, next)
     match Json.byte(text, at)
       44 → Json.skipItems(text, Json.blank(text, at + 1), depth)
-      93 → JsonGood((), at + 1, None)
-      _ → JsonBad(Json.broken(text, at, ", or ]"))
+      93 → JsonStep.JsonGood((), at + 1, None)
+      _ → JsonStep.JsonBad(Json.broken(text, at, ", or ]"))
   step → Json.handOn("", step, None)
 
 Json.skipFields(text: String, i: I64, depth: I64, first: Bool) → JsonStep Unit ← match Json.member(text, i, first, [], 0)
   JsonOther(name, at) → match Json.skip(text, at, depth)
     JsonGood(_, next, _) → Json.skipFields(text, next, depth, false)
     step → Json.handOn(Json.place(name), step, None)
-  JsonEnd(next) → JsonGood((), next, None)
-  JsonWrong(problems) → JsonBad(problems)
+  JsonEnd(next) → JsonStep.JsonGood((), next, None)
+  JsonWrong(problems) → JsonStep.JsonBad(problems)
   JsonField(_, _) → stop("Json.member found a name among none")
 
 # ---------------------------------------------------------------- what the compiler uses for =, <, f"{x}" and properties
@@ -2301,20 +2301,20 @@ Array.randomWith(item: () → a) → Array a ← Array.randomInto(randomBelow(1 
 Array.randomInto(n: I64, item: () → a, out: Array a) → Array a ←
   if n = 0 then out else Array.randomInto(n - 1, item, push(out, item()))
 
-# ---------------------------------------------------------------- modules: a program writes use std.fs for fs.NotFound
+# ---------------------------------------------------------------- modules: a program writes use std.fs for fs.readText
 
-## What can go wrong with files, input and output. io.Failed says in the words of the system what has no case of its own.
-pub type IOError ← fs.NotFound | fs.Denied | fs.DiskFull | fs.LimitExceeded | fs.InvalidText | io.Closed | io.Failed(String)
+## What can go wrong with files, input and output. Failed says in the words of the system what has no case of its own.
+pub type IOError ← NotFound | Denied | DiskFull | LimitExceeded | InvalidText | Closed | Failed(String)
 
 # The runtime says with a number how it went; 0 is good.
 io.error(number: I64) → IOError ← match number
-  1 → fs.NotFound
-  2 → fs.Denied
-  3 → fs.DiskFull
-  4 → fs.LimitExceeded
-  5 → fs.InvalidText
-  6 → io.Closed
-  _ → io.Failed(io.reason())
+  1 → IOError.NotFound
+  2 → IOError.Denied
+  3 → IOError.DiskFull
+  4 → IOError.LimitExceeded
+  5 → IOError.InvalidText
+  6 → IOError.Closed
+  _ → IOError.Failed(io.reason())
 
 # The words of the system for what went wrong last.
 io.reason() → String ← ?

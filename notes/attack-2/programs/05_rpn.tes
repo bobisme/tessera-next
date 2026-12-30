@@ -8,21 +8,21 @@ apply(op: String, a: I64, b: I64) → Result I64 Problem ← match op
   "+" → Ok(a + b)
   "-" → Ok(a - b)
   "x" → Ok(a × b)
-  "/" → if b = 0 then Err(DivideByZero) else Ok(a // b)
-  _ → Err(Unknown(op))
+  "/" → if b = 0 then Err(Problem.DivideByZero) else Ok(a // b)
+  _ → Err(Problem.Unknown(op))
 
 step(stack: Array I64, token: String) → Result (Array I64) Problem ← match I64.parse(token)
   Ok(n) → Ok([..stack, n])
   Err(_) → match stack
     [..below, a, b] → Ok([..below, apply(token, a, b)?])
-    _ → Err(Underflow(token))
+    _ → Err(Problem.Underflow(token))
 
 run(tokens: Array String) → Result I64 Problem ←
   start: Result (Array I64) Problem ← Ok([])
   stack ← fold(tokens, start, (state, token) ↦ step(state?, token))?
   match stack
     [answer] → Ok(answer)
-    _ → Err(Left(length(stack)))
+    _ → Err(Problem.Left(length(stack)))
 
 main() → Result Unit (cli.Exit | IOError)
   uses args, stdout
@@ -35,8 +35,8 @@ main() → Result Unit (cli.Exit | IOError)
 test run
   "sum": ["1", "2", "+"] ⇒ Ok(3)
   "floor": ["-7", "2", "/"] ⇒ Ok(-4)
-  "short": ["1", "+"] ⇒ Err(Underflow("+"))
-  "two left": ["1", "2"] ⇒ Err(Left(2))
+  "short": ["1", "+"] ⇒ Err(Problem.Underflow("+"))
+  "two left": ["1", "2"] ⇒ Err(Problem.Left(2))
 
 property "adding is the same both ways"
   for a: I64, b: I64

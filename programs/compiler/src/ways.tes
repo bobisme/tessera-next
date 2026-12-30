@@ -42,17 +42,17 @@ pub tryValue(scope: Scope, state: State, at: Place, want: Type, one: syntax.Expr
 ## The value in an Ok, or the function ends with the Err. bad: the type of its error.
 handOn(scope: Scope, state: State, at: Place, want: Type, bad: Type, value: typed.Expr) → (typed.Expr, State) ←
   returns ← getOr(scope.ends, unit)
-  if scope.rounds then either(state, at, value, want, bad, own ↦ leave(scope, want, make(at, returns, typed.Case(1, [own]))))
-  else (make(at, want, typed.Try(value)), state)
+  if scope.rounds then either(state, at, value, want, bad, own ↦ leave(scope, want, make(at, returns, typed.ExprShape.Case(1, [own]))))
+  else (make(at, want, typed.ExprShape.Try(value)), state)
 
 ## A match on a Result: what is in an Ok, or what becomes of the error.
 either(state: State, at: Place, value: typed.Expr, good: Type, bad: Type, failed: typed.Expr → typed.Expr) → (typed.Expr, State) ←
   (own, state) ← rename(state, "value")
   (error, state) ← rename(state, "value")
   arm(tag: I64, name: String, ty: Type, body: typed.Expr) → typed.Arm ←
-    ⟨pattern: ⟨shape: typed.CaseOf(tag, [⟨shape: typed.Named(name), ty⟩]), ty: value.ty⟩, guard: None, body⟩
-  arms ← [arm(0, own, good, make(at, good, typed.Local(own))), arm(1, error, bad, failed(make(at, bad, typed.Local(error))))]
-  (make(at, good, typed.Match(value, arms)), state)
+    ⟨pattern: ⟨shape: typed.PatternShape.CaseOf(tag, [⟨shape: typed.PatternShape.Named(name), ty⟩]), ty: value.ty⟩, guard: None, body⟩
+  arms ← [arm(0, own, good, make(at, good, typed.ExprShape.Local(own))), arm(1, error, bad, failed(make(at, bad, typed.ExprShape.Local(error))))]
+  (make(at, good, typed.ExprShape.Match(value, arms)), state)
 
 # ---------------------------------------------------------------- guard
 
@@ -63,7 +63,7 @@ pub givenBack(scope: Scope, state: State, returns: Type, e: syntax.Expr) → Che
       "a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()"⟩)
   match look(state.store, returns)
     # The state is kept for the second question, so the first one copies the store, as `after` in calls.tes does (bn-14u).
-    Con("Result", [_, bad]) if ¬isOutcome(scope, e)? → match expr(scope, state, returns, e)
+    Con("Result", [_, bad]) if ¬isOutcome(e) → match expr(scope, state, returns, e)
       Ok(found) → Ok(found)
       Err(mistake) → match expr(scope, state, bad, e)
         Ok(_) → Err(⟨at: e.at, message: "behind the else of a guard stands the whole result of the function, so write Err(…)"⟩)
@@ -72,8 +72,8 @@ pub givenBack(scope: Scope, state: State, returns: Type, e: syntax.Expr) → Che
 
 ## A () that is no result of the function, or `continue`, which is no word here.
 skipsRound(scope: Scope, state: State, returns: Type, e: syntax.Expr) → Bool ← match e.shape
-  syntax.Unit → look(state.store, returns) ≠ unit ∧ ¬isUnknown(state.store, returns)
-  syntax.Value("continue") →
+  Unit → look(state.store, returns) ≠ unit ∧ ¬isUnknown(state.store, returns)
+  Value("continue") →
     (open, state) ← unknown(state)
     expr(scope, state, open, e) is Err(why) ∧ ¬isNotBuilt(why)
   _ → false
@@ -104,12 +104,12 @@ pub forEach(scope: Scope, state: State, at: Place, target: syntax.Pattern, sourc
   tries ← state.tried
   state ← ⟨..state, tried: before ∨ tries⟩
   called(id: String, types: Array Type, ty: Type, whole: typed.Expr) → typed.Expr ←
-    act ← make(at, Fun([item], ty), typed.Lambda([pattern], whole))
-    make(at, ty, typed.Call(make(at, Fun([list.ty, act.ty], ty), typed.Global(id, types)), [list, act]))
+    act ← make(at, Type.Fun([item], ty), typed.ExprShape.Lambda([pattern], whole))
+    make(at, ty, typed.ExprShape.Call(make(at, Type.Fun([list.ty, act.ty], ty), typed.ExprShape.Global(id, types)), [list, act]))
   if ¬tries then Ok((called("Array.each", [item], unit, lines), state))
   else
-    done ← make(at, outcome, typed.Case(0, [make(at, unit, typed.Unit)]))
-    whole ← make(at, outcome, typed.Let(⟨shape: typed.Any, ty: unit⟩, lines, done))
+    done ← make(at, outcome, typed.ExprShape.Case(0, [make(at, unit, typed.ExprShape.Unit)]))
+    whole ← make(at, outcome, typed.ExprShape.Let(⟨shape: typed.PatternShape.Any, ty: unit⟩, lines, done))
     all ← called("Array.tryEach", [item, bad], outcome, whole)
     if guarded then Ok(either(state, at, all, unit, bad, own ↦ leave(scope, unit, own)))
     else

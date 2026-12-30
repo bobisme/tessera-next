@@ -265,7 +265,10 @@ let failing =
    FAILED \"a constant that stops\"\n  stopped: line 27: index 1 is out of bounds, the length is 1\n\
    FAILED \"the same constant\"\n  stopped: line 27: index 1 is out of bounds, the length is 1\n\
    FAILED \"it stops for some values\"\n  stopped: line 41: division by zero\n\
-   FAILED double \"it stops\"\n  stopped: line 3: 4611686018427387904 × 2 does not fit into 64 bits\n12 tests run, 10 failed\n(code 1)"
+   FAILED double \"it stops\"\n  stopped: line 3: 4611686018427387904 × 2 does not fit into 64 bits\n\
+   FAILED \"cases\"\n  line 54: this does not hold: (State.Held([Size.Small]), \"open\") = (State.Open, \"open\")\n\
+   FAILED \"one of several errors, and a type with its only case\"\n  line 58: this does not hold: (Err(IOError.NotFound), Some(Price(3))) = (Ok(None), None)\n\
+   14 tests run, 12 failed\n(code 1)"
 
 (* ---- a program with input ---- *)
 
@@ -311,7 +314,7 @@ let promises_cases =
     ("arguments first", "stopped: line 93: division by zero" ^ "\n(code 101)");
     ("ensures", "stopped: line 25: rest ensures 0 ≤ left < stock, but left = -1, stock = 2" ^ "\n(code 101)");
     ("in Ok", "stopped: line 29: above ensures it > 5, but it = 0" ^ "\n(code 101)");
-    ("in Err", "stopped: line 33: parsed ensures why ≠ NotANumber, but why = NotANumber" ^ "\n(code 101)");
+    ("in Err", "stopped: line 33: parsed ensures why ≠ NumberError.NotANumber, but why = NumberError.NotANumber" ^ "\n(code 101)");
     ("further in", "stopped: line 39: inside ensures index < end, but index = 4, end = 3" ^ "\n(code 101)");
     ("without a name", "stopped: line 44: unnamed ensures n < 0, but n = 0" ^ "\n(code 101)");
     ("itself", "stopped: line 48: itself ensures it ≥ n, but it = 0, n = 1" ^ "\n(code 101)");
@@ -759,12 +762,12 @@ let without_end () =
     check ("without an end: " ^ name) ~got ~wanted
   in
   let grow = "type Grow a ← Stop | On(a, Grow (a, a))\n" and words = "calls itself, or what leads back to it, with a larger type each time, and no code can be made for types without end" in
-  refused "a function" (grow ^ "depth(x: Grow a) → I64 ← match x\n  Stop → 0\n  On(_, rest) → 1 + depth(rest)\ntest \"a\"\n  assert depth(On(1, Stop)) = 1\n") ("2: depth " ^ words);
+  refused "a function" (grow ^ "depth(x: Grow a) → I64 ← match x\n  Stop → 0\n  On(_, rest) → 1 + depth(rest)\ntest \"a\"\n  assert depth(Grow.On(1, Grow.Stop)) = 1\n") ("2: depth " ^ words);
   refused "an operator"
-    (grow ^ "  (x: Grow a) + (y: Grow a) ← match (x, y)\n    (On(a, v), On(_, w)) → On(a, v + w)\n    _ → Stop\n  0 ← Stop\ntest \"a\"\n  assert On(1, Stop) + Stop is Stop\n")
+    (grow ^ "  (x: Grow a) + (y: Grow a) ← match (x, y)\n    (On(a, v), On(_, w)) → Grow.On(a, v + w)\n    _ → Grow.Stop\n  0 ← Grow.Stop\ntest \"a\"\n  assert Grow.On(1, Grow.Stop) + Grow.Stop is Stop\n")
     ("2: Grow.+ " ^ words);
   refused "an order"
-    (grow ^ "  (x: Grow a) < (y: Grow a) where Ord a ← match (x, y)\n    (On(_, v), On(_, w)) → v < w\n    _ → false\ntest \"a\"\n  assert ¬(On(1, Stop) < Stop)\n")
+    (grow ^ "  (x: Grow a) < (y: Grow a) where Ord a ← match (x, y)\n    (On(_, v), On(_, w)) → v < w\n    _ → false\ntest \"a\"\n  assert ¬(Grow.On(1, Grow.Stop) < Grow.Stop)\n")
     ("2: Grow.< " ^ words);
   refused "one step at a time" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   refused "in two ways" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
@@ -1127,7 +1130,7 @@ let refused_text () =
   (* If this fails for a new instruction, everything still works, but slower: tell reader.rs of it. *)
   let program =
     "type Shape ← Dot | Circle(F64) | Box(F64, F64)\narea(s: Shape) → F64 ← match s\n  Dot → 0.0\n  Circle(r) → r × r × 3.0\n  Box(wide, high) → wide × high - 0.5\n\
-     main(input: String) → String ←\n  n ← length(input)\n  shapes ← [Dot, Circle(F64.from(n)), Box(2.0, -sqrt(4.0) ÷ 3.0)]\n\
+     main(input: String) → String ←\n  n ← length(input)\n  shapes ← [Shape.Dot, Shape.Circle(F64.from(n)), Shape.Box(2.0, -sqrt(4.0) ÷ 3.0)]\n\
     \  f\"{sum(map(shapes, area))} {n × 3 - 7} {quotient(n, 3)} {floor(2.5)} {sort([n, 2])}\"\n"
   in
   match mistakes "forms.tes" program with

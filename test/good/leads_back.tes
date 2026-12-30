@@ -8,11 +8,11 @@ type Ring ← Ring(Array Ring)
   Ring(a) + Ring(b) ← Ring([..a, ..b])
   0 ← Ring([])
 
-start: Tree I64 ← Node(1, Own(Leaf))
+start: Tree I64 ← Tree.Node(1, Own(Tree.Leaf))
 largest(x: a, y: a) → a
   where Ord a
   ← if x < y then y else x
 
 test "a tree in a type with its own <"
-  assert sort([start, Leaf]) = [Leaf, start] ∧ Leaf < start ∧ start = start ∧ largest(start, Leaf) = start ∧ Own(Leaf) < Own(start)
+  assert sort([start, Tree.Leaf]) = [Tree.Leaf, start] ∧ Tree.Leaf < start ∧ start = start ∧ largest(start, Tree.Leaf) = start ∧ Own(Tree.Leaf) < Own(start)
   assert sum([Own(1), Own(2)]) = Own(3) ∧ sum([Ring([]), Ring([Ring([])])]) = Ring([Ring([])])

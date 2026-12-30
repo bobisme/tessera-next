@@ -26,11 +26,11 @@ larger(a: I64, b: I64) → I64 ← if a > b then a else b
 
 walk(a: Array String, b: Array String, table: Array (Array I64), i: I64, j: I64, out: Array Line) → Array Line ←
   if i = length(a) ∧ j = length(b) then out
-  else if i = length(a) then walk(a, b, table, i, j + 1, [..out, Added(b[j])])
-  else if j = length(b) then walk(a, b, table, i + 1, j, [..out, Removed(a[i])])
-  else if a[i] = b[j] then walk(a, b, table, i + 1, j + 1, [..out, Same(a[i])])
-  else if table[i + 1][j] ≥ table[i][j + 1] then walk(a, b, table, i + 1, j, [..out, Removed(a[i])])
-  else walk(a, b, table, i, j + 1, [..out, Added(b[j])])
+  else if i = length(a) then walk(a, b, table, i, j + 1, [..out, Line.Added(b[j])])
+  else if j = length(b) then walk(a, b, table, i + 1, j, [..out, Line.Removed(a[i])])
+  else if a[i] = b[j] then walk(a, b, table, i + 1, j + 1, [..out, Line.Same(a[i])])
+  else if table[i + 1][j] ≥ table[i][j + 1] then walk(a, b, table, i + 1, j, [..out, Line.Removed(a[i])])
+  else walk(a, b, table, i, j + 1, [..out, Line.Added(b[j])])
 
 diff(a: Array String, b: Array String) → Array Line ← walk(a, b, rowsFor(a, b), 0, 0, [])
 

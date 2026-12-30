@@ -3,4 +3,4 @@ f(s: S) → I64 ← match s
   Circle(r) | Ball(r) → r
   No → 0
 test f
-  "a": Ball(3) ⇒ 3
+  "a": S.Ball(3) ⇒ 3

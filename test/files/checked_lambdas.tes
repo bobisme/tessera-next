@@ -48,7 +48,7 @@ sameName(n: I64) → I64 ←
   go(n)
 
 # A ? and a guard end the nearest function, and that one may be a lambda whose result is not known yet.
-number(n: I64) → Result I64 Problem ← if n < 0 then Err(Bad(n)) else Ok(n)
+number(n: I64) → Result I64 Problem ← if n < 0 then Err(Problem.Bad(n)) else Ok(n)
 inLambda(xs: Array I64) → Result (Array I64) Problem ← tryMap(xs, x ↦
   n ← number(x)?
   Ok(n + 1))
@@ -133,9 +133,9 @@ test "local functions"
   assert (factorial(5), annotated(4), plain(3), twoOfThem(5), shadows(1)) = (120, 4, 12, 16, 101)
 
 test "ways out"
-  assert (inLambda([1, 2]), inLambda([1, -2])) = (Ok([2, 3]), Err(Bad(-2)))
+  assert (inLambda([1, 2]), inLambda([1, -2])) = (Ok([2, 3]), Err(Problem.Bad(-2)))
   assert (guarded([1, -1]), guardFirst([-1, 2]), asValue([1, -1])) = ([10, 0], ["none", "2"], 6)
-  assert (learned([[1], [-1]]), learnedAlone([[1], [-1], []]), unitOf([[1], [0, 1]])) = ([Ok(1), Err(Bad(-1))], 1, 2)
-  assert (notOfTheFor([1, -1]), afterwards([1]), afterwards([-1]), again([1]), usesAdder(1)) = (2, Ok(1), Err(Bad(-1)), [4], 3)
+  assert (learned([[1], [-1]]), learnedAlone([[1], [-1], []]), unitOf([[1], [0, 1]])) = ([Ok(1), Err(Problem.Bad(-1))], 1, 2)
+  assert (notOfTheFor([1, -1]), afterwards([1]), afterwards([-1]), again([1]), usesAdder(1)) = (2, Ok(1), Err(Problem.Bad(-1)), [4], 3)
   assert (inGuardedFor([1, -1]), inGuardedFor([1, 10]), inText([[1], [-1]])) = (0, 10, "[Ok(1), Err(Bad(-1))]")
-  assert kinds([-1]) = Err(Bad(-1))
+  assert kinds([-1]) = Err(Problem.Bad(-1))

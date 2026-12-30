@@ -34,17 +34,17 @@ add(run: Run, ty: Type) → Run ← ⟨..run, now: ⟨..run.now, types: [..run.n
 say(run: Run, text: String) → Run ← ⟨..run, said: [..run.said, text]⟩
 learned(run: Run, store: Store) → Run ← ⟨..run, now: ⟨..run.now, state: ⟨..run.now.state, store⟩⟩⟩
 
-given(ty: Type) → Expr ← ⟨shape: typed.Local("x"), ty, at⟩
+given(ty: Type) → Expr ← ⟨shape: typed.ExprShape.Local("x"), ty, at⟩
 
 shownValue(store: Store, value: Expr) → String ←
   shownArm(arm: typed.Arm) → String ← match arm.pattern.shape
-    typed.CaseOf(tag, [⟨shape: typed.Named(name), ty⟩]) → f"{tag} {name}: {show(store, ty)} → [{shownValue(store, arm.body)}]"
+    CaseOf(tag, [⟨shape: Named(name), ty⟩]) → f"{tag} {name}: {show(store, ty)} → [{shownValue(store, arm.body)}]"
     _ → "another pattern"
   what ← match value.shape
-    typed.Local(name) → name
-    typed.Case(tag, [one]) → f"case {tag} [{shownValue(store, one)}]"
-    typed.Match(one, arms) → f"match [{shownValue(store, one)}] {join(map(arms, shownArm), "; ")}"
-    typed.Try(one) → f"try [{shownValue(store, one)}]"
+    Local(name) → name
+    Case(tag, [one]) → f"case {tag} [{shownValue(store, one)}]"
+    Match(one, arms) → f"match [{shownValue(store, one)}] {join(map(arms, shownArm), "; ")}"
+    Try(one) → f"try [{shownValue(store, one)}]"
     _ → "another expression"
   f"{what}: {exact(store, value.ty)}"
 
@@ -78,13 +78,13 @@ step(run: Run, line: String) → Run ←
       has(mark: String) → Bool ← mark ∈ words(marks)
       world ← scope.world
       library ← if has("library") then ⟨..world.library, types: insert(world.library.types, name, name)⟩ else world.library
-      declare(⟨..run, scope: ⟨..scope, world: ⟨..world, library⟩⟩⟩, name, ⟨params: words(params), shape: Basic, ordered: has("ordered"), opaque: has("opaque"), ..⟩)
+      declare(⟨..run, scope: ⟨..scope, world: ⟨..world, library⟩⟩⟩, name, ⟨params: words(params), shape: Shape.Basic, ordered: has("ordered"), opaque: has("opaque"), ..⟩)
     ["field", name, ty, ..marks] → extend(run, old ↦
       fields ← if old.shape is Record(fields) then fields else []
-      ⟨..old, shape: Record([..fields, (name, types[must(I64.parse(ty))])]), defaults: if marks = [] then old.defaults else [..old.defaults, name]⟩)
+      ⟨..old, shape: Shape.Record([..fields, (name, types[must(I64.parse(ty))])]), defaults: if marks = [] then old.defaults else [..old.defaults, name]⟩)
     ["case", name, parts, ..word] → extend(run, old ↦
       cases ← if old.shape is Cases(cases) then cases else []
-      ⟨..old, shape: Cases([..cases, (name, of(parts))]), words: [..old.words, ..map(word, one ↦ (length(cases), one))]⟩)
+      ⟨..old, shape: Shape.Cases([..cases, (name, of(parts))]), words: [..old.words, ..map(word, one ↦ (length(cases), one))]⟩)
     ["own", sign, asked] →
       one(word: String) → (String, I64) ←
         (group, i) ← must(cut(word, ":"))
@@ -94,10 +94,10 @@ step(run: Run, line: String) → Run ←
     ["returns", ty] → ⟨..run, now: ⟨..run.now, returns: first(of(ty))⟩⟩
 
     # Types, each with the next number.
-    ["con", name, parts] → add(run, Con(name, of(parts)))
-    ["tuple", parts] → add(run, Tuple(of(parts)))
-    ["fun", params, result] → add(run, Fun(of(params), types[must(I64.parse(result))]))
-    ["var", name] → add(run, Var(name))
+    ["con", name, parts] → add(run, Type.Con(name, of(parts)))
+    ["tuple", parts] → add(run, Type.Tuple(of(parts)))
+    ["fun", params, result] → add(run, Type.Fun(of(params), types[must(I64.parse(result))]))
+    ["var", name] → add(run, Type.Var(name))
     ["fresh"] →
       (ty, store) ← fresh(store)
       add(learned(run, store), ty)
@@ -137,7 +137,7 @@ step(run: Run, line: String) → Run ←
 
 pub done(text: String) → String ←
   check(_: Scope, _: State, _: Type, _: syntax.Expr) → Result (Expr, State) Mistake ← impossible("no step has expressions in it")
-  first: Scope ← ⟨world: ⟨..⟩, locals: NoLocals, vars: [], given: [], returns: None, check, ..⟩
+  first: Scope ← ⟨world: ⟨..⟩, locals: Locals.NoLocals, vars: [], given: [], returns: None, check, ..⟩
   start: Run ← ⟨now: ⟨state: noState, types: [], returns: None⟩, scope: first, ..⟩
   join(fold(lines(text), start, step).said, "\n")
 

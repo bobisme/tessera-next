@@ -18,8 +18,8 @@ pub impossibleId ← ".impossible"
 
 ## A text, or an f-string with some words of its own.
 says(e: Expr) → Bool ← match e.shape
-  typed.Quote(text) → any(toRunes(text), letter ↦ codePoint(letter) ∉ [32, 9, 10, 12, 13])
-  typed.Joined(parts) → any(parts, says)
+  Quote(text) → any(toRunes(text), letter ↦ codePoint(letter) ∉ [32, 9, 10, 12, 13])
+  Joined(parts) → any(parts, says)
   _ → false
 
 pub checkReason(e: Expr) → Result Unit Mistake ←
@@ -28,24 +28,24 @@ pub checkReason(e: Expr) → Result Unit Mistake ←
 
 ## Whoever works this out certainly gets to an impossible(...).
 certain(e: Expr) → Bool ← match e.shape
-  typed.Call(⟨shape: typed.Global(id, _), ty: _, at: _⟩, _) if id = impossibleId → true
-  typed.If(test, yes, no) → certain(test) ∨ certain(yes) ∧ certain(no)
-  typed.Match(value, arms) → certain(value) ∨ all(arms, arm ↦ certain(arm.body))
+  Call(⟨shape: Global(id, _), ty: _, at: _⟩, _) if id = impossibleId → true
+  If(test, yes, no) → certain(test) ∨ certain(yes) ∧ certain(no)
+  Match(value, arms) → certain(value) ∨ all(arms, arm ↦ certain(arm.body))
   _ → any(children(e), certain)
 
 ## May one value fit both? In doubt, yes.
 together(a: Pattern, b: Pattern) → Bool ←
   each(xs: Array Pattern, ys: Array Pattern) → Bool ← length(xs) = length(ys) ∧ all(zip(xs, ys), ((x, y)) ↦ together(x, y))
   match (a.shape, b.shape)
-    (typed.Either(parts), _) → any(parts, part ↦ together(part, b))
-    (_, typed.Either(parts)) → any(parts, part ↦ together(a, part))
-    (typed.CaseOf(i, xs), typed.CaseOf(j, ys)) → i = j ∧ each(xs, ys)
-    (typed.Parts(xs), typed.Parts(ys)) → each(xs, ys)
-    (typed.IntIs(m), typed.IntIs(n)) → m = n
-    (typed.TextIs(m), typed.TextIs(n)) → m = n
-    (typed.IntIs(n), typed.Between(low, high)) | (typed.Between(low, high), typed.IntIs(n)) → low ≤ n ≤ high
-    (typed.Between(low, high), typed.Between(start, end)) → low ≤ end ∧ start ≤ high
-    (typed.Items(xs, None, _), typed.Items(ys, None, _)) → each(xs, ys)
+    (Either(parts), _) → any(parts, part ↦ together(part, b))
+    (_, Either(parts)) → any(parts, part ↦ together(a, part))
+    (CaseOf(i, xs), CaseOf(j, ys)) → i = j ∧ each(xs, ys)
+    (Parts(xs), Parts(ys)) → each(xs, ys)
+    (IntIs(m), IntIs(n)) → m = n
+    (TextIs(m), TextIs(n)) → m = n
+    (IntIs(n), Between(low, high)) | (Between(low, high), IntIs(n)) → low ≤ n ≤ high
+    (Between(low, high), Between(start, end)) → low ≤ end ∧ start ≤ high
+    (Items(xs, None, _), Items(ys, None, _)) → each(xs, ys)
     _ → true
 
 # ---------------------------------------------------------------- the cases with their names
@@ -76,12 +76,12 @@ hasParts(world: World, store: Store, ty: Type) → Bool ← match look(store, ty
 
 ## A pattern as it is, with the name that stays in it.
 literal(world: World, store: Store, ty: Type, pattern: Pattern) → String ←
-  one(n: I64) → String ← if look(store, ty) = rune then inWords(world, store, ty, Numbers(n, n), []) else f"{n}"
+  one(n: I64) → String ← if look(store, ty) = rune then inWords(world, store, ty, Kind.Numbers(n, n), []) else f"{n}"
   match pattern.shape
-    typed.Named(own) → written(own)
-    typed.IntIs(n) → one(n)
-    typed.Between(low, high) → f"{one(low)}..={one(high)}"
-    typed.TextIs(text) → quoted(text, '"')
+    Named(own) → written(own)
+    IntIs(n) → one(n)
+    Between(low, high) → f"{one(low)}..={one(high)}"
+    TextIs(text) → quoted(text, '"')
     _ → "_"
 
 ## What `row` still takes, in patterns that name the cases, one for each type. top: no pattern stands around it.
@@ -107,18 +107,18 @@ namedFirst(world: World, store: Store, found: Found, top: Bool, place: Place1) �
     (more, after) ← named(world, store, found, false, place.others, rivals, place.rest)?
     text ← literal(world, store, ty, first)
     kept ← match first.shape
-      typed.Named(own) if ¬isEmpty(more) → [..after.kept, own]
+      Named(own) if ¬isEmpty(more) → [..after.kept, own]
       _ → after.kept
     Ok((map(more, one ↦ [text, ..one]), ⟨..after, kept⟩))
   match first.shape
-    typed.Any | typed.Named(_) →
+    Any | Named(_) →
       toldApart ← any(all, ((_, other, _)) ↦ ¬takesAll(other))
       if (top ∨ toldApart) ∧ canBeNamed(world, store, ty) then splitUp(world, store, ⟨..found, hides: true⟩, top, place)
       else if toldApart ∧ hasParts(world, store, ty) then splitUp(world, store, found, top, place)
       else asItIs(takesAll)
-    typed.IntIs(n) → asItIs(other ↦ isSome(narrowed(Numbers(n, n), [], other, End)))
-    typed.Between(low, high) → asItIs(other ↦ isSome(narrowed(Numbers(low, high), [], other, End)))
-    typed.TextIs(text) → asItIs(other ↦ isSome(narrowed(OneText(Some(text)), [], other, End)))
+    IntIs(n) → asItIs(other ↦ isSome(narrowed(Kind.Numbers(n, n), [], other, Row.End)))
+    Between(low, high) → asItIs(other ↦ isSome(narrowed(Kind.Numbers(low, high), [], other, Row.End)))
+    TextIs(text) → asItIs(other ↦ isSome(narrowed(Kind.OneText(Some(text)), [], other, Row.End)))
     _ → splitUp(world, store, found, top, place)
 
 splitUp(world: World, store: Store, found: Found, top: Bool, ⟨ty, others, all, first, rest⟩: Place1) → Named ←
@@ -138,8 +138,8 @@ leftFor(world: World, store: Store, ty: Type, others: Array (Bool, Pattern), pat
   start: Array String ← []
   nothing: Found ← ⟨steps: 0, hides: false, kept: []⟩
   (all, found) ← tryFold(flat(pattern), (start, nothing), ((done, before), one) ↦
-    rivals ← filterMap(others, ((sure, other)) ↦ if together(one, other) then Some((sure, Cell(other, End))) else None)
-    (more, after) ← named(world, store, before, true, [ty], rivals, Cell(one, End))?
+    rivals ← filterMap(others, ((sure, other)) ↦ if together(one, other) then Some((sure, Row.Cell(other, Row.End))) else None)
+    (more, after) ← named(world, store, before, true, [ty], rivals, Row.Cell(one, Row.End))?
     Ok(([..done, ..map(more, texts ↦ texts[0])], after)))?
   Ok((distinct(all), found))
 

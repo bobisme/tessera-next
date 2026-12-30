@@ -29,6 +29,12 @@ let advance p = if p.i < Array.length p.tokens - 1 then p.i <- p.i + 1
 let found p = if hidden p (raw p) then "the end of the line" else describe (raw p).token
 let fail p expected = error (pos p) "expected %s, found %s" expected (found p)
 
+(* Circle 3, as in Haskell. *)
+let fail_end p =
+  match (p.tokens.(max 0 (p.i - 1)).token, peek p) with
+  | UPPER name, (INT _ | FLOAT _ | TEXT _ | RUNE _ | FORMAT _ | LOWER _) -> error (pos p) "expected the end of the line, found %s; what a case holds stands in brackets: %s(…)" (found p) name
+  | _ -> fail p "the end of the line"
+
 let is p sign = match peek p with SIGN other -> String.equal sign other | _ -> false
 let is_word p word = match peek p with WORD other -> String.equal word other | _ -> false
 let accept p sign = is p sign && (advance p; true)
@@ -52,7 +58,7 @@ let upper p what =
   | UPPER name -> advance p; name
   | _ -> fail p what
 
-(* At fs.NotFound or cli.Exit? A field never starts with a capital letter. *)
+(* At money.Cents or cli.Exit? A field never starts with a capital letter. *)
 let in_module p =
   let behind n = p.tokens.(min (p.i + n) (Array.length p.tokens - 1)) in
   match (peek p, behind 1, (behind 2).token) with
@@ -67,6 +73,8 @@ let case_below p name =
       advance p;
       advance p;
       name ^ "." ^ case
+  | SIGN ":", { token = SIGN ":"; glued = true; _ } when (raw p).glued -> (
+      match (behind 2).token with UPPER case -> error (pos p) "write %s.%s, with a dot" name case | _ -> name)
   | _ -> name
 
 (* The name of a type or a case, where a module may stand in front. *)
@@ -119,7 +127,7 @@ let lines_of p read =
       let item = within p column p.i read in
       let after = raw p in
       (* Directly in a bracket, an else or a then may follow too. *)
-      if after.token = END || after.first || p.indent = 0 || ends_blocks p then go (item :: items) else fail p "the end of the line"
+      if after.token = END || after.first || p.indent = 0 || ends_blocks p then go (item :: items) else fail_end p
     else List.rev items
   in
   go []
@@ -525,6 +533,7 @@ and step p value =
     | TEXT _ -> make at (Field (value, field_name p))
     | INT n when n < 0L || n > 1000000L -> error (pos p) "no tuple has so many parts"
     | INT n -> advance p; make at (Part (value, Int64.to_int n))
+    | UPPER case -> error (pos p) "write the type in front of a case, as in Type.%s; a field begins with a small letter" case
     | _ -> fail p "the name of a field")
 
 (* All steps that follow. A ? or a call is none: it is about the whole. *)
@@ -1121,7 +1130,7 @@ let parts ?(library = false) file text =
         | `Second name -> error at "%s is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type %s ← %s(…)" name name name
         | `None -> error at "a definition starts in the first column"
       in
-      if not ((raw p).token = END || (raw p).first) then fail p "the end of the line";
+      if not ((raw p).token = END || (raw p).first) then fail_end p;
       let until = match one with Function _ -> p.arrow | _ -> p.i in
       go owner ((one, Array.sub tokens from (until - from)) :: found)
   in

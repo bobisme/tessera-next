@@ -1,19 +1,19 @@
 # Operators, 0 and 1 below a type (bn-3sd).
 type Money ← Cents(I64)
-  Cents(a) + Cents(b) ← Cents(a + b)
-  Cents(a) - Cents(b) ← Cents(a - b)
-  Cents(a) × (k: I64) ← Cents(a × k)
-  (k: I64) × Cents(a) ← Cents(a × k)
+  Cents(a) + Cents(b) ← Money.Cents(a + b)
+  Cents(a) - Cents(b) ← Money.Cents(a - b)
+  Cents(a) × (k: I64) ← Money.Cents(a × k)
+  (k: I64) × Cents(a) ← Money.Cents(a × k)
   Cents(a) ÷ Cents(b) → F64 ← a ÷ b
-  Cents(a) // (k: I64) ← Cents(a // k)
-  -Cents(a) ← Cents(-a)
-  0 ← Cents(0)
+  Cents(a) // (k: I64) ← Money.Cents(a // k)
+  -Cents(a) ← Money.Cents(-a)
+  0 ← Money.Cents(0)
   f"{Cents(n)}" ← f"{n} ct"
   add(a: Money, b: Money) → Money ← a + b
 
 type Goods ← ⟨pieces: I64, price: Money⟩
   (a: Goods) + (b: Goods) ← ⟨pieces: a.pieces + b.pieces, price: a.price + b.price⟩
-  0 ← ⟨pieces: 0, price: Cents(0)⟩
+  0 ← ⟨pieces: 0, price: Money.Cents(0)⟩
 
 # Two types in one operator, below the one or the other.
 type Seconds ← Seconds(I64)
@@ -51,20 +51,20 @@ total(xs: Array a) → a
   ← sum(xs) - 1 + fold(xs, sum(xs), (all, x) ↦ all + x)
 half(all: Money, k: I64) → Money ← all // k
 
-price: Money ← Cents(250)
+price: Money ← Money.Cents(250)
 i: Complex ← ⟨re: 0.0, im: 1.0⟩
 
 test "two of a type, and one with a number"
-  assert price + Cents(1) = Cents(251) ∧ price - Cents(1) × 3 = Cents(247) ∧ 3 × price = Cents(750) ∧ price × 2 = Cents(500)
-  assert price ÷ Cents(100) = 2.5 ∧ half(price, 3) = Cents(83) ∧ -price = Cents(-250) ∧ -(price + price) = Cents(-500) ∧ add(price, price) = Cents(500)
+  assert price + Money.Cents(1) = Money.Cents(251) ∧ price - Money.Cents(1) × 3 = Money.Cents(247) ∧ 3 × price = Money.Cents(750) ∧ price × 2 = Money.Cents(500)
+  assert price ÷ Money.Cents(100) = 2.5 ∧ half(price, 3) = Money.Cents(83) ∧ -price = Money.Cents(-250) ∧ -(price + price) = Money.Cents(-500) ∧ add(price, price) = Money.Cents(500)
   assert length([1, 2]) × price = price + price ∧ F64.from(length([1, 2])) × 1.5 = 3.0 ∧ length([1, 2]) × 2 = 4 ∧ 3 ÷ length([1, 2]) = 1.5
 
 test "sum and fold"
-  assert sum([price, Cents(1), Cents(2)]) = Cents(253)
+  assert sum([price, Money.Cents(1), Money.Cents(2)]) = Money.Cents(253)
   none: Array Money ← []
-  assert sum(none) = Cents(0) ∧ sum([price, price]) × 3 = Cents(1500) ∧ fold([1, 2], price, (all, n) ↦ all + Cents(n)) = Cents(253)
-  goods: Array Goods ← [⟨pieces: 1, price⟩, ⟨pieces: 2, price: Cents(5)⟩]
-  assert sum(goods) = ⟨pieces: 3, price: Cents(255)⟩ ∧ sum(map(goods, g ↦ g.price × g.pieces)) = Cents(260)
+  assert sum(none) = Money.Cents(0) ∧ sum([price, price]) × 3 = Money.Cents(1500) ∧ fold([1, 2], price, (all, n) ↦ all + Money.Cents(n)) = Money.Cents(253)
+  goods: Array Goods ← [⟨pieces: 1, price⟩, ⟨pieces: 2, price: Money.Cents(5)⟩]
+  assert sum(goods) = ⟨pieces: 3, price: Money.Cents(255)⟩ ∧ sum(map(goods, g ↦ g.price × g.pieces)) = Money.Cents(260)
 
 test "two types"
   assert Speed(3) × Seconds(4) = Length(12) ∧ Speed(3) × 4 = Speed(12) ∧ Length(12) ÷ Seconds(4) = Speed(3)

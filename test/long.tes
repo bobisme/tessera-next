@@ -3,13 +3,13 @@
 
 type Chain ← End | Link(I64, Chain)
 
-chain(n: I64, rest: Chain) → Chain ← if n = 0 then rest else chain(n - 1, Link(n, rest))
+chain(n: I64, rest: Chain) → Chain ← if n = 0 then rest else chain(n - 1, Chain.Link(n, rest))
 total(c: Chain, sum: I64) → I64 ← match c
   End → sum
   Link(n, rest) → total(rest, sum + n)
 
 test "a long chain is freed without a deep stack"
-  long ← chain(300000, End)
+  long ← chain(300000, Chain.End)
   assert total(long, 0) = 45000150000
   assert total(long, 0) = 45000150000
 

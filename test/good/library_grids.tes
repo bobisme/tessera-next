@@ -2,8 +2,8 @@
 # Expected results are worked out by hand.
 
 # Has the name of a type of the library, whose functions go on with their own.
-type Edge ← ⟨from: I64, to: I64⟩
-road: Edge ← ⟨from: 1, to: 2⟩
+type Step ← ⟨from: I64, to: I64⟩
+road: Step ← ⟨from: 1, to: 2⟩
 
 none() → Array I64 ← []
 
@@ -49,30 +49,30 @@ test "unfold"
 
 test "stencil"
   xs ← [1, 2, 4]
-  assert stencil(xs, [-1, 1], Skip, (_, near) ↦ near) = [[2], [1, 4], [2]]
-  assert stencil(xs, [-1, 1], Constant(0), (_, near) ↦ near) = [[0, 2], [1, 4], [2, 0]]
-  assert stencil(xs, [-1, 1], Nearest, (_, near) ↦ near) = [[1, 2], [1, 4], [2, 4]]
-  assert stencil(xs, [-1, 1], Wrap, (_, near) ↦ near) = [[4, 2], [1, 4], [2, 1]]
-  assert stencil(xs, [-7, 0, 7], Wrap, (x, near) ↦ [x, ..near]) = [[1, 4, 1, 2], [2, 1, 2, 4], [4, 2, 4, 1]]
-  assert stencil(none(), [1], Nearest, (x, _) ↦ x) = [] ∧ stencil(xs, [], Wrap, (x, near) ↦ x + length(near)) = xs
+  assert stencil(xs, [-1, 1], Edge.Skip, (_, near) ↦ near) = [[2], [1, 4], [2]]
+  assert stencil(xs, [-1, 1], Edge.Constant(0), (_, near) ↦ near) = [[0, 2], [1, 4], [2, 0]]
+  assert stencil(xs, [-1, 1], Edge.Nearest, (_, near) ↦ near) = [[1, 2], [1, 4], [2, 4]]
+  assert stencil(xs, [-1, 1], Edge.Wrap, (_, near) ↦ near) = [[4, 2], [1, 4], [2, 1]]
+  assert stencil(xs, [-7, 0, 7], Edge.Wrap, (x, near) ↦ [x, ..near]) = [[1, 4, 1, 2], [2, 1, 2, 4], [4, 2, 4, 1]]
+  assert stencil(none(), [1], Edge.Nearest, (x, _) ↦ x) = [] ∧ stencil(xs, [], Edge.Wrap, (x, near) ↦ x + length(near)) = xs
 
 test "offsets that nobody can add to a place"
   far ← [9223372036854775807, -9223372036854775808]
-  assert stencil([1, 2, 4], far, Nearest, (_, near) ↦ near) = [[4, 1], [4, 1], [4, 1]]
-  assert stencil([1, 2, 4], far, Constant(9), (_, near) ↦ near) = [[9, 9], [9, 9], [9, 9]]
-  assert stencil([1, 2, 4], far, Skip, (_, near) ↦ near) = [[], [], []]
+  assert stencil([1, 2, 4], far, Edge.Nearest, (_, near) ↦ near) = [[4, 1], [4, 1], [4, 1]]
+  assert stencil([1, 2, 4], far, Edge.Constant(9), (_, near) ↦ near) = [[9, 9], [9, 9], [9, 9]]
+  assert stencil([1, 2, 4], far, Edge.Skip, (_, near) ↦ near) = [[], [], []]
   # Both numbers leave 1 if they are divided by 3.
-  assert stencil([1, 2, 4], far, Wrap, (_, near) ↦ near) = [[2, 2], [4, 4], [1, 1]]
+  assert stencil([1, 2, 4], far, Edge.Wrap, (_, near) ↦ near) = [[2, 2], [4, 4], [1, 1]]
 
 test "gridStencil"
   cross ← [(-1, 0), (0, -1), (0, 1), (1, 0)]
-  assert gridStencil([[1, 2], [3, 4]], cross, Skip, (_, near) ↦ near) = [[[2, 3], [1, 4]], [[1, 4], [2, 3]]]
-  assert gridStencil([[1, 2], [3, 4]], [(-1, 0), (0, 1)], Constant(9), (_, near) ↦ near) = [[[9, 2], [9, 9]], [[1, 4], [2, 9]]]
+  assert gridStencil([[1, 2], [3, 4]], cross, Edge.Skip, (_, near) ↦ near) = [[[2, 3], [1, 4]], [[1, 4], [2, 3]]]
+  assert gridStencil([[1, 2], [3, 4]], [(-1, 0), (0, 1)], Edge.Constant(9), (_, near) ↦ near) = [[[9, 2], [9, 9]], [[1, 4], [2, 9]]]
   wide ← [[1, 2, 3], [4, 5, 6]]
-  assert gridStencil(wide, [(-1, -1)], Wrap, (_, near) ↦ near) = [[[6], [4], [5]], [[3], [1], [2]]]
-  assert gridStencil(wide, [(-1, -1)], Nearest, (x, near) ↦ x × 10 + near[0]) = [[11, 21, 32], [41, 51, 62]]
+  assert gridStencil(wide, [(-1, -1)], Edge.Wrap, (_, near) ↦ near) = [[[6], [4], [5]], [[3], [1], [2]]]
+  assert gridStencil(wide, [(-1, -1)], Edge.Nearest, (x, near) ↦ x × 10 + near[0]) = [[11, 21, 32], [41, 51, 62]]
   empty: Array (Array I64) ← []
-  assert gridStencil(empty, cross, Wrap, (x, _) ↦ x) = [] ∧ gridStencil([none(), []], cross, Nearest, (x, _) ↦ x) = [[], []]
+  assert gridStencil(empty, cross, Edge.Wrap, (x, _) ↦ x) = [] ∧ gridStencil([none(), []], cross, Edge.Nearest, (x, _) ↦ x) = [[], []]
 
 test "cells"
   assert cells([[5, 6], [], [7]]) = [((0, 0), 5), ((0, 1), 6), ((2, 0), 7)]
@@ -89,4 +89,4 @@ property "what others say in more words"
     assert flatten(runs) = xs ∧ ¬any(runs, isEmpty) ∧ all(runs, run ↦ sort(run) = run)
     assert length(allPairs(xs)) = length(xs) × (length(xs) - 1) // 2
     assert partitionPoint(sort(xs), x ↦ x < limit) = count(xs, x ↦ x < limit)
-    assert stencil(xs, [0, 1], Nearest, (_, near) ↦ near[0]) = xs
+    assert stencil(xs, [0, 1], Edge.Nearest, (_, near) ↦ near[0]) = xs

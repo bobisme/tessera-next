@@ -110,7 +110,7 @@ let with_file name = String.map (fun c -> if c = '/' then '.' else c) (without_m
    cases: the type checker puts errors in and looks through. *)
 let is_kinds name = name.[0] = '('
 
-(* The text of fs.NotFound is NotFound. *)
+(* Several kinds of errors have a case for each type: the text of cli.Exit is Exit. *)
 let case_text name = snd (Syntax.split_name name)
 
 (* `exact`: for names in the compiler, where two types must never look the same. *)
@@ -194,6 +194,13 @@ let is_opaque (table : table) name = match Hashtbl.find_opt table name with Some
 
 (* What stands in a text for a case of this type: its word, or its name. *)
 let word_of table type_name tag case = match List.assoc_opt tag (words table type_name) with Some word -> word | None -> case_text case
+
+(* A case as a program makes it: Edge.Skip, but Some and the only case of a type with the same name alone. For what people copy into a test. *)
+let made_text (table : table) type_name case =
+  match (Hashtbl.find_opt table type_name, type_name) with
+  | _, ("Option" | "Result") -> case
+  | Some { shape = Cases [ (only, _) ]; _ }, _ when only = plain type_name -> case
+  | _ -> plain type_name ^ "." ^ case
 
 (* The name of a field as a program writes it. *)
 let field_text name =

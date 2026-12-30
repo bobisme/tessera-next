@@ -11,8 +11,8 @@ use self.syntax
 use self.typed
 use self.types (Store, Type, belowId, bool, empty, f64, i64)
 
-isDecimal(e: syntax.Expr) → Bool ← e.shape is syntax.Decimal(_) | syntax.Negative(⟨shape: syntax.Decimal(_), at: _⟩)
-isLiteral(e: syntax.Expr) → Bool ← isDecimal(e) ∨ e.shape is syntax.Whole(_) | syntax.Negative(⟨shape: syntax.Whole(_), at: _⟩)
+isDecimal(e: syntax.Expr) → Bool ← e.shape is Decimal(_) | Negative(⟨shape: Decimal(_), at: _⟩)
+isLiteral(e: syntax.Expr) → Bool ← isDecimal(e) ∨ e.shape is Whole(_) | Negative(⟨shape: Whole(_), at: _⟩)
 
 ## A short expression in the words of the program, for a repair in a message: length(xs), order.count, (a + b) × 2.
 pub inWords(e: syntax.Expr) → String ← match words(e)
@@ -25,25 +25,25 @@ words(e: syntax.Expr) → Option String ←
     if length(found) = length(parts) then Some(join(found, ", ")) else None
   both(a: Option String, b: Option String, put: (String, String) → String) → Option String ← andThen(a, x ↦ map(b, y ↦ put(x, y)))
   inBrackets(one: syntax.Expr) → Option String ← map(words(one), text ↦ f"({text})")
-  side(one: syntax.Expr) → Option String ← if one.shape is syntax.Arithmetic(_, _, _) | syntax.Below(_, _) | syntax.Through(_, _) then inBrackets(one) else words(one)
+  side(one: syntax.Expr) → Option String ← if one.shape is Arithmetic(_, _, _) | Below(_, _) | Through(_, _) then inBrackets(one) else words(one)
   # In front of a dot, an index or a ?, which bind closer than any sign.
-  front(one: syntax.Expr) → Option String ← if one.shape is syntax.Each(_, _) then inBrackets(one) else side(one)
+  front(one: syntax.Expr) → Option String ← if one.shape is Each(_, _) then inBrackets(one) else side(one)
   match e.shape
-    syntax.Value(name) → Some(name)
-    syntax.Whole(n) → Some(f"{n}")
-    syntax.Quote(text) → Some(quoted(text, '"'))
-    syntax.Field(whole, name) → map(front(whole), text ↦ f"{text}.{name}")
-    syntax.Part(whole, i) → map(if whole.shape is syntax.Part(_, _) then inBrackets(whole) else front(whole), text ↦ f"{text}.{i}")
-    syntax.Index(whole, i) → both(front(whole), words(i), (x, y) ↦ f"{x}[{y}]")
-    syntax.Call(f, arguments) → both(words(f), all(arguments), (x, y) ↦ f"{x}({y})")
-    syntax.Try(one) → map(front(one), text ↦ f"{text}?")
-    syntax.Each(list, read) → both(front(list), words(read), (x, y) ↦ f"{x}[]{y}")
-    syntax.Reads(read) → words(read)
+    Value(name) → Some(name)
+    Whole(n) → Some(f"{n}")
+    Quote(text) → Some(quoted(text, '"'))
+    Field(whole, name) → map(front(whole), text ↦ f"{text}.{name}")
+    Part(whole, i) → map(if whole.shape is Part(_, _) then inBrackets(whole) else front(whole), text ↦ f"{text}.{i}")
+    Index(whole, i) → both(front(whole), words(i), (x, y) ↦ f"{x}[{y}]")
+    Call(f, arguments) → both(words(f), all(arguments), (x, y) ↦ f"{x}({y})")
+    Try(one) → map(front(one), text ↦ f"{text}?")
+    Each(list, read) → both(front(list), words(read), (x, y) ↦ f"{x}[]{y}")
+    Reads(read) → words(read)
     # Only what is read from it has words.
-    syntax.It → Some("")
-    syntax.Below(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..<{y}")
-    syntax.Through(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..={y}")
-    syntax.Arithmetic(sign, a, b) → both(side(a), side(b), (x, y) ↦ f"{x} {signText(operator(sign))} {y}")
+    It → Some("")
+    Below(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..<{y}")
+    Through(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..={y}")
+    Arithmetic(sign, a, b) → both(side(a), side(b), (x, y) ↦ f"{x} {signText(operator(sign))} {y}")
     _ → None
 
 # ---------------------------------------------------------------- two sides
@@ -78,40 +78,40 @@ operands(scope: Scope, state: State, at: Place, want: Type, sign: Option String,
   (open, state) ← unknown(state)
   if isLiteral(a) ∧ isLiteral(b) then
     ty ← match look(state.store, want)
-      Var(name) → Var(name)
+      Var(name) → Type.Var(name)
       Con("F64", _) → f64
       _ → if isDecimal(a) ∨ isDecimal(b) then f64 else i64
     (left, state) ← expr(scope, state, ty, a)?
     (right, state) ← expr(scope, state, ty, b)?
-    Ok((Same(left, right), state))
+    Ok((Sides.Same(left, right), state))
   else if isLiteral(a) ∨ waits(state, a, open) then
     (right, state) ← expr(scope, state, open, b)?
     match ownSign(scope, state.store, sign, true, right.ty)
-      Some(f) → Ok((Own(f, Given(a), Done(right)), state))
+      Some(f) → Ok((Sides.Own(f, Argument.Given(a), Argument.Done(right)), state))
       None →
         needLine(scope, state.store, at, sign, true, right.ty)?
         guard ¬(isDecimal(a) ∧ look(state.store, right.ty) = i64) else Err(doNotMix(f64, i64, b))
         (left, state) ← after(scope, state, Some(right), right.ty, a)?
-        Ok((Same(left, right), state))
+        Ok((Sides.Same(left, right), state))
   else
     (left, state) ← expr(scope, state, open, a)?
     ofLeft ← ownSign(scope, state.store, sign, false, left.ty)
     (other, state) ← unknown(state)
     if isLiteral(b) ∨ waits(state, b, other) ∨ hasKinds(state.store, left.ty) then match ofLeft
-      Some(f) → Ok((Own(f, Done(left), Given(b)), state))
+      Some(f) → Ok((Sides.Own(f, Argument.Done(left), Argument.Given(b)), state))
       None →
         needLine(scope, state.store, at, sign, false, left.ty)?
         guard ¬(isDecimal(b) ∧ look(state.store, left.ty) = i64) else Err(doNotMix(i64, f64, a))
         (right, state) ← after(scope, state, Some(left), left.ty, b)?
-        Ok((Same(left, right), state))
+        Ok((Sides.Same(left, right), state))
     else match ofLeft
       # Length × Time can stand below Time, although Length has a × for something else.
-      Some(f) if getOr(map(sign, name ↦ ¬hasOwner(scope.world, fromRight(name))), true) → Ok((Own(f, Done(left), Given(b)), state))
+      Some(f) if getOr(map(sign, name ↦ ¬hasOwner(scope.world, fromRight(name))), true) → Ok((Sides.Own(f, Argument.Done(left), Argument.Given(b)), state))
       _ →
         (right, state) ← expr(scope, state, other, b)?
         match (ownSign(scope, state.store, sign, true, right.ty), ofLeft)
-          (Some(f), Some(_)) if takesFirst(state, f, left.ty) → Ok((Own(f, Done(left), Done(right)), state))
-          (_, Some(f)) | (Some(f), None) → Ok((Own(f, Done(left), Done(right)), state))
+          (Some(f), Some(_)) if takesFirst(state, f, left.ty) → Ok((Sides.Own(f, Argument.Done(left), Argument.Done(right)), state))
+          (_, Some(f)) | (Some(f), None) → Ok((Sides.Own(f, Argument.Done(left), Argument.Done(right)), state))
           (None, None) →
             needLine(scope, state.store, at, sign, false, left.ty)?
             needLine(scope, state.store, at, sign, true, right.ty)?
@@ -124,13 +124,13 @@ operands(scope: Scope, state: State, at: Place, want: Type, sign: Option String,
 alike(scope: Scope, state: State, at: Place, left: typed.Expr, right: typed.Expr) → Result (Sides, State) Mistake ← match look(state.store, right.ty)
   Con("Result", [good, bad]) if ¬isEmpty(kindsIn(state.store, bad)) →
     ((changed, _), state) ← resultIntoKinds(scope, state, at, good, bad, left, false)?
-    Ok((Same(changed, right), state))
+    Ok((Sides.Same(changed, right), state))
   _ if ¬isEmpty(kindsIn(state.store, right.ty)) →
     (changed, state) ← intoKinds(scope, state, at, right.ty, left)?
-    Ok((Same(changed, right), state))
+    Ok((Sides.Same(changed, right), state))
   _ →
     if isNone(inside(state.store, right.ty)) ∧ ¬isUnknown(state.store, right.ty) then needInside(scope, state.store, left)? else ()
-    Ok((Same(left, right), expect(scope, state, right.at, left.ty, right.ty)?))
+    Ok((Sides.Same(left, right), expect(scope, state, right.at, left.ty, right.ty)?))
 
 # ---------------------------------------------------------------- the operators
 
@@ -139,7 +139,7 @@ takesArray(why: Mistake, side: syntax.Expr) → Bool ← why.at = side.at ∧ co
 
 pub arithmetic(scope: Scope, state: State, at: Place, want: Type, sign: syntax.Operation, a: syntax.Expr, b: syntax.Expr) → Checked ←
   (open, state) ← unknown(state)
-  (sides, state) ← operands(scope, state, at, if sign = syntax.Divide then open else want, Some(operator(sign)), a, b)?
+  (sides, state) ← operands(scope, state, at, if sign = syntax.Operation.Divide then open else want, Some(operator(sign)), a, b)?
   match sides
     Own(f, left, right) → mapErr(apply(scope, state, at, want, f, [left, right]), why ↦
       if takesArray(why, a) ∨ takesArray(why, b) then notBuilt(at, "arithmetic with whole arrays") else why)
@@ -149,38 +149,38 @@ pub arithmetic(scope: Scope, state: State, at: Place, want: Type, sign: syntax.O
       why ← if top is Con("String", _) then "+ adds numbers; to join texts write f\"{a}{b}\". It" else "arithmetic"
       state ← demand(state, ⟨at, group: "Num", ty: left.ty, why⟩)
       match sign
-        syntax.Divide →
+        Divide →
           # Whole numbers are turned into F64 here, so it has to be known now what they are.
           state ← if top is Con("I64" | "F64", _) then state else demand(state, ⟨at, group: "÷", ty: left.ty, why: "÷"⟩)
-          float(x: typed.Expr) → typed.Expr ← if look(state.store, x.ty) = i64 then ⟨shape: typed.ToFloat(x), ty: f64, at: x.at⟩ else x
-          fits(scope, state, at, want, ⟨shape: typed.Arithmetic(sign, float(left), float(right)), ty: f64, at⟩)
+          float(x: typed.Expr) → typed.Expr ← if look(state.store, x.ty) = i64 then ⟨shape: typed.ExprShape.ToFloat(x), ty: f64, at: x.at⟩ else x
+          fits(scope, state, at, want, ⟨shape: typed.ExprShape.Arithmetic(sign, float(left), float(right)), ty: f64, at⟩)
         _ →
-          state ← if sign = syntax.FloorDivide then expect(scope, state, at, i64, left.ty)? else state
-          fits(scope, state, at, want, ⟨shape: typed.Arithmetic(sign, left, right), ty: left.ty, at⟩)
+          state ← if sign = syntax.Operation.FloorDivide then expect(scope, state, at, i64, left.ty)? else state
+          fits(scope, state, at, want, ⟨shape: typed.ExprShape.Arithmetic(sign, left, right), ty: left.ty, at⟩)
 
 pub negative(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr) → Checked ←
   (value, state) ← expr(scope, state, want, e)?
   match ownOperator(scope.world, state.store, ownNegative, value.ty)
-    Some(f) → apply(scope, state, at, want, f, [Done(value)])
+    Some(f) → apply(scope, state, at, want, f, [Argument.Done(value)])
     None →
       own ← show(state.store, value.ty)
       guard ¬(look(state.store, value.ty) is Con(key, _) ∧ isOfProgram(scope, key)) else
         Err(⟨at, message: f"there is no - in front of {own}; it needs a line below the type, such as -(a: {own}) ← …"⟩)
       guard ¬(look(state.store, value.ty) is Con("Array", _)) else Err(notBuilt(at, "arithmetic with whole arrays"))
       needInside(scope, state.store, value)?
-      Ok((⟨shape: typed.Negative(value), ty: value.ty, at⟩, demand(state, ⟨at, group: "Num", ty: value.ty, why: "-"⟩)))
+      Ok((⟨shape: typed.ExprShape.Negative(value), ty: value.ty, at⟩, demand(state, ⟨at, group: "Num", ty: value.ty, why: "-"⟩)))
 
 ## One comparison of two values whose types are the same.
 compared(scope: Scope, state: State, at: Place, order: syntax.Order, a: typed.Expr, b: typed.Expr) → Checked ←
   (group, why) ← match order
-    syntax.Equal → ("Eq", "=")
-    syntax.NotEqual → ("Eq", "≠")
-    syntax.Less → ("Ord", "<")
-    syntax.LessEqual → ("Ord", "≤")
-    syntax.Greater → ("Ord", ">")
-    syntax.GreaterEqual → ("Ord", "≥")
+    Equal → ("Eq", "=")
+    NotEqual → ("Eq", "≠")
+    Less → ("Ord", "<")
+    LessEqual → ("Ord", "≤")
+    Greater → ("Ord", ">")
+    GreaterEqual → ("Ord", "≥")
   if group = "Ord" then needInside(scope, state.store, a)? else ()
-  Ok((⟨shape: typed.Compare(order, a, b), ty: bool, at⟩, demand(state, ⟨at, group, ty: a.ty, why⟩)))
+  Ok((⟨shape: typed.ExprShape.Compare(order, a, b), ty: bool, at⟩, demand(state, ⟨at, group, ty: a.ty, why⟩)))
 
 pub comparison(scope: Scope, state: State, at: Place, want: Type, first: syntax.Expr, rest: Array (syntax.Order, syntax.Expr)) → Checked ←
   state ← expect(scope, state, at, want, bool)?
@@ -197,12 +197,12 @@ pub comparison(scope: Scope, state: State, at: Place, want: Type, first: syntax.
       (a, state) ← after(scope, state, Some(middle), middle.ty, first)?
       (c, state) ← after(scope, state, Some(middle), middle.ty, third)?
       (own, state) ← rename(state, "middle")
-      local: typed.Expr ← ⟨..middle, shape: typed.Local(own)⟩
+      local: typed.Expr ← ⟨..middle, shape: typed.ExprShape.Local(own)⟩
       (left, state) ← compared(scope, state, at, before, a, local)?
       (right, state) ← compared(scope, state, at, behind, local, c)?
-      no: typed.Expr ← ⟨shape: typed.Truth(false), ty: bool, at⟩
-      test: typed.Expr ← ⟨shape: typed.If(left, right, no), ty: bool, at⟩
-      Ok((⟨shape: typed.Let(⟨shape: typed.Named(own), ty: middle.ty⟩, middle, test), ty: bool, at⟩, state))
+      no: typed.Expr ← ⟨shape: typed.ExprShape.Truth(false), ty: bool, at⟩
+      test: typed.Expr ← ⟨shape: typed.ExprShape.If(left, right, no), ty: bool, at⟩
+      Ok((⟨shape: typed.ExprShape.Let(⟨shape: typed.PatternShape.Named(own), ty: middle.ty⟩, middle, test), ty: bool, at⟩, state))
     _ → Err(⟨at, message: "compare two or three values, such as 1 ≤ n ≤ 9"⟩)
 
 ## item ∈ all
@@ -214,10 +214,10 @@ pub membership(scope: Scope, state: State, at: Place, want: Type, item: syntax.E
       # The item comes first in the program, so it is worked out first.
       (ty, state) ← unknown(state)
       (own, state) ← rename(state, "item")
-      local: typed.Expr ← ⟨shape: typed.Local(own), ty, at: item.at⟩
-      (found, state) ← libraryCall(scope, state, at, want, belowId(name, "contains"), [Done(whole), Done(local)])?
+      local: typed.Expr ← ⟨shape: typed.ExprShape.Local(own), ty, at: item.at⟩
+      (found, state) ← libraryCall(scope, state, at, want, belowId(name, "contains"), [Argument.Done(whole), Argument.Done(local)])?
       (value, state) ← expr(scope, state, ty, item)?
-      Ok((⟨shape: typed.Let(⟨shape: typed.Named(own), ty⟩, value, found), ty: bool, at⟩, state))
+      Ok((⟨shape: typed.ExprShape.Let(⟨shape: typed.PatternShape.Named(own), ty⟩, value, found), ty: bool, at⟩, state))
     _ →
       needInside(scope, state.store, whole)?
       Err(⟨at, message: f"∈ asks an Array, a Dict or a text, not {show(state.store, whole.ty)}"⟩)

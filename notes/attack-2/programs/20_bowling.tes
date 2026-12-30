@@ -5,12 +5,12 @@ score(rolls: Array I64) → Result I64 Problem ← frame(rolls, 0, 1, 0)
 
 roll(rolls: Array I64, i: I64) → Result I64 Problem ← match get(rolls, i)
   Some(n) if 0 ≤ n ≤ 10 → Ok(n)
-  Some(n) → Err(TooManyPins(n))
-  None → Err(Unfinished)
+  Some(n) → Err(Problem.TooManyPins(n))
+  None → Err(Problem.Unfinished)
 
 frame(rolls: Array I64, i: I64, number: I64, total: I64) → Result I64 Problem ←
   if number > 10 then
-    if i < length(rolls) then Err(ExtraRolls(length(rolls) - i)) else Ok(total)
+    if i < length(rolls) then Err(Problem.ExtraRolls(length(rolls) - i)) else Ok(total)
   else
     a ← roll(rolls, i)?
     if a = 10 then
@@ -19,7 +19,7 @@ frame(rolls: Array I64, i: I64, number: I64, total: I64) → Result I64 Problem 
       else frame(rolls, i + 1, number + 1, total + points)
     else
       b ← roll(rolls, i + 1)?
-      if a + b > 10 then Err(TooManyPins(a + b))
+      if a + b > 10 then Err(Problem.TooManyPins(a + b))
       else if a + b = 10 then
         bonus ← roll(rolls, i + 2)?
         frame(rolls, if number = 10 then i + 3 else i + 2, number + 1, total + 10 + bonus)
@@ -38,4 +38,4 @@ test score
   "perfect": Array.repeat(12, 10) ⇒ Ok(300)
   "gutter": Array.repeat(20, 0) ⇒ Ok(0)
   "spares": Array.repeat(21, 5) ⇒ Ok(150)
-  "short": [1] ⇒ Err(Unfinished)
+  "short": [1] ⇒ Err(Problem.Unfinished)

@@ -19,16 +19,16 @@ withdraw(bank: Bank, name: String, cents: I64) → (after: Bank)
   ← ⟨accounts: insert(bank.accounts, name, balance(bank, name) - cents)⟩
 
 open(bank: Bank, name: String, cents: I64) → Result Bank Refusal
-  validates ¬contains(bank.accounts, name) else Exists(name)
-  validates cents ≥ 0 else BadAmount(cents)
+  validates ¬contains(bank.accounts, name) else Refusal.Exists(name)
+  validates cents ≥ 0 else Refusal.BadAmount(cents)
   ← Ok(⟨accounts: insert(bank.accounts, name, cents)⟩)
 
 pay(bank: Bank, from: String, to: String, cents: I64) → Result Bank Refusal
-  validates cents > 0 else BadAmount(cents)
-  validates contains(bank.accounts, from) else NoAccount(from)
-  validates contains(bank.accounts, to) else NoAccount(to)
+  validates cents > 0 else Refusal.BadAmount(cents)
+  validates contains(bank.accounts, from) else Refusal.NoAccount(from)
+  validates contains(bank.accounts, to) else Refusal.NoAccount(to)
   ←
-  guard cents ≤ balance(bank, from) else Err(TooLittle(from, balance(bank, from)))
+  guard cents ≤ balance(bank, from) else Err(Refusal.TooLittle(from, balance(bank, from)))
   Ok(deposit(withdraw(bank, from, cents), to, cents))
 
 ## Half a cent goes to the customer.
@@ -48,11 +48,11 @@ run(bank: Bank, line: String) → Result Bank Refusal ←
     ["pay", from, to, amount] → pay(bank, from, to, parseCents(amount)?)
     ["interest", word] →
       percent ← parseCents(word)?
-      guard 0 ≤ percent ≤ 100 else Err(BadAmount(percent))
+      guard 0 ≤ percent ≤ 100 else Err(Refusal.BadAmount(percent))
       Ok(addInterest(bank, percent))
-    _ → Err(BadLine)
+    _ → Err(Refusal.BadLine)
 
-parseCents(word: String) → Result I64 Refusal ← mapErr(I64.parse(word), _ ↦ BadLine)
+parseCents(word: String) → Result I64 Refusal ← mapErr(I64.parse(word), _ ↦ Refusal.BadLine)
 
 money(cents: I64) → String
   requires cents ≥ 0
@@ -74,7 +74,7 @@ main(input: String) → String ←
 test "paying"
   start: Bank ← ⟨accounts: Dict.from([("ann", 500), ("bob", 0)])⟩
   assert pay(start, "ann", "bob", 200) = Ok(⟨accounts: Dict.from([("ann", 300), ("bob", 200)])⟩)
-  assert pay(start, "bob", "ann", 1) = Err(TooLittle("bob", 0))
+  assert pay(start, "bob", "ann", 1) = Err(Refusal.TooLittle("bob", 0))
   assert balance(deposit(start, "bob", 7), "bob") = 7
   assert interest(150, 1) = 2
   assert money(1205) = "12.05"

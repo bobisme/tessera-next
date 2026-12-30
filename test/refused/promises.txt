@@ -61,7 +61,7 @@ f(n: I64) → I64
 == validates with another error
 type Problem ← Low(I64)
 f(n: I64) → Result I64 String
-  validates n > 0 else Low(n)
+  validates n > 0 else Problem.Low(n)
   ← Ok(n)
 -- 3:24: this error is of type Problem, but f returns errors of type String; add it to the result: Result I64 (String | Problem)
 
@@ -225,7 +225,7 @@ f(a: a, b: a) → a
 
 == a ? in a condition
 f(n: String) → Result I64 NumberError
-  validates I64.parse(n)? > 0 else NotANumber
+  validates I64.parse(n)? > 0 else NumberError.NotANumber
   ← Ok(1)
 -- 2:25: ? hands an error to the caller, and there is none here; write match
 

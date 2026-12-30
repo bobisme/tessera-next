@@ -49,9 +49,9 @@ test read
   "exponent with everything": "-12.5E-1" ⇒ Ok(-1.25)
   "exponent with plus": "1e+2" ⇒ Ok(100.0)
   "the largest": "1.7976931348623158e308" ⇒ Ok(1.7976931348623157e308)
-  "too large": "1.7976931348623159e308" ⇒ Err(TooLarge)
-  "too large below zero": "-1e309" ⇒ Err(TooLarge)
-  "a long exponent": "1e99999999999999999999" ⇒ Err(TooLarge)
+  "too large": "1.7976931348623159e308" ⇒ Err(NumberError.TooLarge)
+  "too large below zero": "-1e309" ⇒ Err(NumberError.TooLarge)
+  "a long exponent": "1e99999999999999999999" ⇒ Err(NumberError.TooLarge)
   "the smallest": "5e-324" ⇒ Ok(5e-324)
   "right between two": "9007199254740993" ⇒ Ok(9007199254740992.0)
   "just above the middle": "9007199254740993.00000000000000000000000001" ⇒ Ok(9007199254740994.0)
@@ -62,7 +62,7 @@ test "too small to be more than zero"
 
 test "what is no number"
   wrong ← ["", "+", "-", ".", ".5", "5.", "5.e1", "e5", "1e", "1e+", "1e5.0", "1.2.3", "--1", "+-1", "1-", " 1", "1 ", "1\n", "1_000", "1,5", "0x10", "inf", "-inf", "infinity", "nan", "NaN", "1f", "٣"]
-  assert filter(wrong, w ↦ F64.parse(w) ≠ Err(NotANumber)) = []
+  assert filter(wrong, w ↦ F64.parse(w) ≠ Err(NumberError.NotANumber)) = []
 
 property "a number comes back from its text"
   for x: F64, n: I64

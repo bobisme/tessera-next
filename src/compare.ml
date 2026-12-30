@@ -859,7 +859,7 @@ let find ~is_new old now =
 
 (* If the look of a type stops, or takes too long, or hides what matters here (`plain`), the parts are shown. *)
 let shown ?(plain = false) ~from side ty value =
-  let text sorted = within side (fun () -> Eval.show ~sorted ~from side.program ty value) in
+  let text sorted = within side (fun () -> Eval.show ~sorted ~made:true ~from side.program ty value) in
   if plain then text true else try text false with Enough | Eval.Stop _ | Stack_overflow | Out_of_memory -> text true
 
 (* A large value without the fields that say nothing: zero and empty ones, or those that `other` has, too. *)
@@ -879,8 +879,10 @@ let rec brief ~from side ty ?other (value : Eval.value) =
       "⟨" ^ String.concat ", " (shown @ if List.length shown < List.length fields then [ ".." ] else []) ^ "⟩"
   | `Product fields, P values -> "(" ^ String.concat ", " (List.mapi (fun i (_, ty) -> brief side ty ?other:(nth i) (List.nth values i)) fields) ^ ")"
   | `Array item, A items -> "[" ^ String.concat ", " (List.map (fun value -> brief side item value) (Array.to_list items)) ^ "]"
-  | `Cases (_, cases), C (tag, (_ :: _ as values)) ->
+  | `Cases (key, cases), C (tag, [ one ]) when is_kinds key -> brief side (List.hd (snd (List.nth cases tag))) one
+  | `Cases (key, cases), C (tag, (_ :: _ as values)) ->
       let name, types = List.nth cases tag in
+      let name = made_text program.types key name in
       let others = match other with Some (C (same, others)) when same = tag -> List.map Option.some others | _ -> List.map (fun _ -> None) values in
       name ^ "(" ^ String.concat ", " (List.map2 (fun ty (value, other) -> brief side ty ?other value) types (List.combine values others)) ^ ")"
   | _ -> shown ~from side ty value

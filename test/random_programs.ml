@@ -89,12 +89,12 @@ let rec make scope functions depth ty =
       | Opt _ -> "None"
       | Pair (a, b) -> Printf.sprintf "(%s, %s)" (sub scope a) (sub scope b)
       | Rec -> Printf.sprintf "⟨n: %s, t: \"r\"⟩" (number ())
-      | Lev -> pick [ "Low"; "Middle"; "High" ]
-      | Def -> pick [ "⟨..⟩"; "⟨level: High, ..⟩"; "⟨size: Huge, ..⟩" ]
-      | Siz -> pick [ "Tiny"; "Huge"; "Exact(1, \"a\")"; "Deep(High, (1, Low))" ]
+      | Lev -> pick [ "Level.Low"; "Level.Middle"; "Level.High" ]
+      | Def -> pick [ "⟨..⟩"; "⟨level: Level.High, ..⟩"; "⟨size: Size.Huge, ..⟩" ]
+      | Siz -> pick [ "Size.Tiny"; "Size.Huge"; "Size.Exact(1, \"a\")"; "Size.Deep(Level.High, (1, Level.Low))" ]
       | Sta -> "startState(2)"
       | Run -> "⟨state: startState(3), said: 1⟩"
-      | Mon -> Printf.sprintf "Cents(%s)" (number ())
+      | Mon -> Printf.sprintf "Money.Cents(%s)" (number ())
       | Bag -> pick [ "Bag([])"; "Bag([1, 2])" ]
   in
   if depth <= 0 then match ty with Pair (a, b) -> Printf.sprintf "(%s, %s)" (make scope functions 0 a) (make scope functions 0 b) | _ -> leaf ()
@@ -326,8 +326,8 @@ let rec make scope functions depth ty =
       | Siz ->
           [
             (fun () -> Printf.sprintf "%s.size" (typed (go Def) Def));
-            (fun () -> Printf.sprintf "Exact(%s, %s)" (go Num) (go Str));
-            (fun () -> Printf.sprintf "Deep(%s, (%s, %s))" (go Lev) (go Num) (go Lev));
+            (fun () -> Printf.sprintf "Size.Exact(%s, %s)" (go Num) (go Str));
+            (fun () -> Printf.sprintf "Size.Deep(%s, (%s, %s))" (go Lev) (go Num) (go Lev));
             (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "min"; "max" ]) (typed (go Siz) Siz) (typed (go Siz) Siz));
             (fun () ->
               let y = fresh () in
@@ -342,7 +342,7 @@ let rec make scope functions depth ty =
             (fun () -> Printf.sprintf "(%s × %s)" (typed (go Num) Num) (typed (go Mon) Mon));
             (fun () -> Printf.sprintf "(-%s)" (typed (go Mon) Mon));
             (fun () -> Printf.sprintf "sum(%s)" (typed (go (Arr Mon)) (Arr Mon)));
-            (fun () -> Printf.sprintf "Cents(%s)" (go Num));
+            (fun () -> Printf.sprintf "Money.Cents(%s)" (go Num));
             (fun () -> let body = sub ((x, Num) :: scope) Mon in Printf.sprintf "(match %s\n    Cents(%s) → %s)" (typed (go Mon) Mon) (if_used x [ body ]) body);
             (fun () -> Printf.sprintf "%s(%s, %s)" (pick [ "min"; "max"; "generic" ]) (typed (go Mon) Mon) (typed (go Mon) Mon));
           ]
@@ -479,7 +479,7 @@ and steps scope functions depth =
     | 14 ->
         Printf.sprintf "%s ← bumped(%s.store, %s)\n      %s ← (if %s.used > %s.store.used then ⟨..%s, store: %s⟩ else ⟨..%s, names: %s.store.used⟩)" a x (number ()) x a x x a x x
     | 15 -> hold (Printf.sprintf "length(getOr(%s, []))" a); Printf.sprintf "%s ← set(%s.store.slots, %s, 4)\n      %s ← %s" a x (number ()) x (places a x)
-    | 9 -> hold (Printf.sprintf "length(f\"{%s}\")" a); Printf.sprintf "%s ← %s.bag\n      %s ← ⟨..%s, bag: %s.bag + Bag([%s]), paid: %s.paid + Cents(%s)⟩" a x x x x (number ()) x (number ())
+    | 9 -> hold (Printf.sprintf "length(f\"{%s}\")" a); Printf.sprintf "%s ← %s.bag\n      %s ← ⟨..%s, bag: %s.bag + Bag([%s]), paid: %s.paid + Money.Cents(%s)⟩" a x x x x (number ()) x (number ())
     | 0 -> hold (Printf.sprintf "seen(%s)" a); Printf.sprintf "%s ← %s.store" a x
     | 1 -> hold (Printf.sprintf "seen(%s.store)" a); Printf.sprintf "%s ← %s" a x
     | 2 -> Printf.sprintf "%s ← ⟨..%s, store: failing(%s.store, %s)?⟩" x x x (number ())
@@ -510,7 +510,7 @@ and steps scope functions depth =
 and natural x n =
   let a = fresh () in
   let good = pick [ Printf.sprintf "⟨..%s, store: %s⟩" x a; Printf.sprintf "⟨..%s, store: %s, names: %s.names + seen(%s.store)⟩" x a x x;
-        Printf.sprintf "⟨..%s, store: %s, paid: %s.paid + Cents(1), bag: max(%s.bag, Bag([1, 2]))⟩" x a x x ] in
+        Printf.sprintf "⟨..%s, store: %s, paid: %s.paid + Money.Cents(1), bag: max(%s.bag, Bag([1, 2]))⟩" x a x x ] in
   let bad = pick [ Printf.sprintf "⟨..%s, store: %s, said: [..%s.said, \"no\"]⟩" x a x; Printf.sprintf "(if seen(%s) > 3 then %s else ⟨..%s, store: %s⟩)" a x x a ] in
   Printf.sprintf "(match putIn(%s.store, %s)\n    Ok(%s) → %s\n    Err(%s) → %s)" x n a good a bad
 
@@ -549,16 +549,16 @@ and flat go ty =
 let head =
   "type Item ← ⟨n: I64, t: String⟩\ntype Level ← Low as \"low\" < Middle < High as \"a, b\"\n\
    type Size ← Tiny as \"tiny\" < Exact(I64, String) < Deep(Level, (I64, Level)) < Huge\nlev(x: Level) → Level ← x\nsiz(x: Size) → Size ← x\n\
-   type Flags ← ⟨names: Array String ← words(\"a b\"), level: Level ← Middle, size: Size ← Exact(limit, \"x\")⟩\ndef(x: Flags) → Flags ← x\nlimit ← 7\n\
-   type Money ← Cents(I64)\n  Cents(a) + Cents(b) ← Cents(a + b)\n  Cents(a) - Cents(b) ← Cents(a - b)\n  Cents(a) × (k: I64) ← Cents(a × k)\n\
-  \  (a: I64) × Cents(b) ← Cents(b - a)\n  -Cents(a) ← Cents(remainder(a, 7))\n  0 ← Cents(3)\n  Cents(a) < Cents(b) ← remainder(a, 10) < remainder(b, 10)\n  f\"{Cents(a)}\" ← f\"{a} ct\"\n\
+   type Flags ← ⟨names: Array String ← words(\"a b\"), level: Level ← Level.Middle, size: Size ← Size.Exact(limit, \"x\")⟩\ndef(x: Flags) → Flags ← x\nlimit ← 7\n\
+   type Money ← Cents(I64)\n  Cents(a) + Cents(b) ← Money.Cents(a + b)\n  Cents(a) - Cents(b) ← Money.Cents(a - b)\n  Cents(a) × (k: I64) ← Money.Cents(a × k)\n\
+  \  (a: I64) × Cents(b) ← Money.Cents(b - a)\n  -Cents(a) ← Money.Cents(remainder(a, 7))\n  0 ← Money.Cents(3)\n  Cents(a) < Cents(b) ← remainder(a, 10) < remainder(b, 10)\n  f\"{Cents(a)}\" ← f\"{a} ct\"\n\
    type Bag ← Bag(Array I64)\n  Bag(a) + Bag(b) ← Bag([..a, ..b])\n  0 ← Bag([0])\n  Bag(a) < Bag(b) ← length(a) < length(b)\n  f\"{Bag(a)}\" ← f\"{length(a)}{a}\"\n\
    mon(x: Money) → Money ← x\nbag(x: Bag) → Bag ← x\ngeneric(a: a, b: a) → a\n  where Ord a\n  ← if a ≤ b then b else a\n\
    num(x: I64) → I64 ← x\ndec(x: F64) → F64 ← x\nstr(x: String) → String ← x\n\
    boo(x: Bool) → Bool ← x\nrec(x: Item) → Item ← x\nswapped((a, b): (a, b)) → (b, a) ← (b, a)\n\
    type Store ← ⟨slots: Array I64, words: Array String, used: I64⟩\ntype State ← ⟨store: Store, names: I64, said: Array String, paid: Money, bag: Bag⟩\n\
    type Run ← ⟨state: State, said: I64⟩\nsta(x: State) → State ← x\nrun(x: Run) → Run ← x\n\
-   startState(n: I64) → State ← ⟨store: ⟨slots: Array.repeat(n + 1, n), words: [\"a\", f\"{n}\"], used: 0⟩, names: n, said: [], paid: Cents(n), bag: Bag([n])⟩\n\
+   startState(n: I64) → State ← ⟨store: ⟨slots: Array.repeat(n + 1, n), words: [\"a\", f\"{n}\"], used: 0⟩, names: n, said: [], paid: Money.Cents(n), bag: Bag([n])⟩\n\
    note(state: State, n: I64) → State ← ⟨..state, names: remainder(state.names, 1000) + remainder(n, 1000)⟩\n\
    seen(store: Store) → I64 ← fold(store.slots, length(join(store.words, \"\")), (all, one) ↦ remainder(all × 3 + one, 1000))\n\
    putIn(store: Store, n: I64) → Result Store Store ←\n  if n > 100 then putIn(store, 2)\n  else match set(store.slots, n, seen(store))\n    \

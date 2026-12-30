@@ -21,7 +21,7 @@ type Read a ← Result (a, Parser) Mistake
 raw(p: Parser) → Lexeme ← p.tokens[p.i]
 place(p: Parser) → Place ← p.tokens[p.i].at
 isHidden(p: Parser) → Bool ← raw(p).first ∧ place(p).column ≤ p.indent ∧ p.i ≠ p.from
-peek(p: Parser) → Token ← if isHidden(p) then End else raw(p).token
+peek(p: Parser) → Token ← if isHidden(p) then Token.End else raw(p).token
 ahead(p: Parser, n: I64) → Lexeme ← p.tokens[min(p.i + n, length(p.tokens) - 1)]
 advance(p: Parser) → Parser ← if p.i < length(p.tokens) - 1 then ⟨..p, i: p.i + 1⟩ else p
 
@@ -30,6 +30,12 @@ wrong(at: Place, message: String) → Result a Mistake ← Err(⟨at, message⟩
 fail(p: Parser, expected: String) → Result a Mistake ←
   found ← if isHidden(p) then "the end of the line" else describe(raw(p).token)
   wrong(place(p), f"expected {expected}, found {found}")
+
+## Circle 3, as in Haskell.
+failEnd(p: Parser) → Result a Mistake ← match (p.tokens[max(0, p.i - 1)].token, peek(p))
+  (Upper(name), Int(_) | Float(_) | Text(_) | Character(_) | Format(_) | Lower(_)) →
+    wrong(place(p), f"expected the end of the line, found {describe(raw(p).token)}; what a case holds stands in brackets: {name}(…)")
+  _ → fail(p, "the end of the line")
 
 atSign(p: Parser, sign: String) → Bool ← peek(p) is Sign(found) ∧ found = sign
 atWord(p: Parser, word: String) → Bool ← peek(p) is Word(found) ∧ found = word
@@ -56,7 +62,7 @@ fieldName(p: Parser) → Read String ← match peek(p)
   Text(name) → Ok((name, advance(p)))
   _ → lower(p, "the name of a field")
 
-## At fs.NotFound or cli.Exit? A field never starts with a capital letter.
+## At money.Cents or cli.Exit? A field never starts with a capital letter.
 inModule(p: Parser) → Option String ← match (peek(p), ahead(p, 1).token, ahead(p, 2).token)
   (Lower(module), Sign("."), Upper(name)) if ahead(p, 1).glued → Some(f"{module}.{name}")
   _ → None
@@ -69,9 +75,10 @@ upperOfModule(p: Parser, what: String) → Read String ← match inModule(p)
   None → upper(p, what)
 
 ## Edge.Skip: a case with its type in front, for a program that has a Skip of its own.
-caseBelow(p: Parser, name: String) → (String, Parser) ← match (peek(p), ahead(p, 1).token)
-  (Sign("."), Upper(case)) if raw(p).glued ∧ ahead(p, 1).glued → (f"{name}.{case}", advance(advance(p)))
-  _ → (name, p)
+caseBelow(p: Parser, name: String) → Read String ← match (peek(p), ahead(p, 1).token)
+  (Sign("."), Upper(case)) if raw(p).glued ∧ ahead(p, 1).glued → Ok((f"{name}.{case}", advance(advance(p))))
+  (Sign(":"), Sign(":")) if raw(p).glued ∧ ahead(p, 1).glued ∧ ahead(p, 2).token is Upper(case) → wrong(place(p), f"write {name}.{case}, with a dot")
+  _ → Ok((name, p))
 
 ## With another layout while `read` runs.
 within(p: Parser, indent: I64, from: I64, read: Parser → Read a) → Read a ←
@@ -107,7 +114,7 @@ linesAt(p: Parser, column: I64, read: Parser → Read a, found: Array a) → Rea
   guard isNext ∧ (isEmpty(found) ∨ ¬endsBlocks(p)) else Ok((found, p))
   (item, p) ← within(p, column, p.i, read)?
   # Directly in a bracket, an else or a then may follow too.
-  guard raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 ∨ endsBlocks(p) else fail(p, "the end of the line")
+  guard raw(p).token is End ∨ raw(p).first ∨ p.indent = 0 ∨ endsBlocks(p) else failEnd(p)
   linesAt(p, column, read, [..found, item])
 
 startsBelow(p: Parser) → Bool ← raw(p).first ∧ raw(p).token is not End ∧ place(p).column > p.indent
@@ -121,16 +128,16 @@ typ(p: Parser) → Read Type ←
     (isFunction, p) ← accept(p, "→")
     if isFunction then
       (result, p) ← applied(p)?
-      Ok((⟨shape: FunctionOf(parts, result), at⟩, p))
+      Ok((⟨shape: TypeShape.FunctionOf(parts, result), at⟩, p))
     else match parts
       [one] → Ok((one, p))
-      _ → Ok((⟨shape: TupleOf(parts), at⟩, p))
+      _ → Ok((⟨shape: TypeShape.TupleOf(parts), at⟩, p))
   else
     (one, p) ← applied(p)?
     (isFunction, p) ← accept(p, "→")
     if isFunction then
       (result, p) ← applied(p)?
-      Ok((⟨shape: FunctionOf([one], result), at⟩, p))
+      Ok((⟨shape: TypeShape.FunctionOf([one], result), at⟩, p))
     else Ok((one, p))
 
 ## In brackets: a type, or several with | between. In the type of a result it may have a name: → Result (left: I64) String
@@ -144,7 +151,7 @@ kinds(p: Parser) → Read Type ←
       (all, p) ← between(p, "|", typ)?
       match all
         [one] → Ok((one, p))
-        _ → Ok((⟨shape: Kinds(all), at⟩, p))
+        _ → Ok((⟨shape: TypeShape.Kinds(all), at⟩, p))
 
 ## At least one, with this sign between.
 between(p: Parser, sign: String, read: Parser → Read a) → Read (Array a) ←
@@ -163,7 +170,7 @@ applied(p: Parser) → Read Type ←
   at ← place(p)
   (name, p) ← upperOfModule(p, "a type")?
   (arguments, p) ← typeArguments(p, [])?
-  Ok((⟨shape: Applied(name, arguments), at⟩, p))
+  Ok((⟨shape: TypeShape.Applied(name, arguments), at⟩, p))
 
 typeArguments(p: Parser, found: Array Type) → Read (Array Type) ←
   match peek(p)
@@ -180,13 +187,13 @@ typeAtom(p: Parser) → Read Type ←
   match peek(p)
     Lower(_) if inModule(p) ≠ None →
       (name, p) ← upperOfModule(p, "a type")?
-      Ok((⟨shape: Applied(name, []), at⟩, p))
-    Upper(name) | Lower(name) → Ok((⟨shape: Applied(name, []), at⟩, advance(p)))
+      Ok((⟨shape: TypeShape.Applied(name, []), at⟩, p))
+    Upper(name) | Lower(name) → Ok((⟨shape: TypeShape.Applied(name, []), at⟩, advance(p)))
     Sign("(") →
       (parts, p) ← brackets(p, ")", kinds)?
       match parts
         [one] → Ok((one, p))
-        _ → Ok((⟨shape: TupleOf(parts), at⟩, p))
+        _ → Ok((⟨shape: TypeShape.TupleOf(parts), at⟩, p))
     _ → fail(p, "a type")
 
 # ---------------------------------------------------------------- patterns
@@ -206,7 +213,7 @@ pattern(p: Parser) → Read Pattern ←
   (all, p) ← between(p, "|", singlePattern)?
   match all
     [one] → Ok((one, p))
-    _ → Ok((⟨shape: Either(all), at⟩, p))
+    _ → Ok((⟨shape: PatternShape.Either(all), at⟩, p))
 
 restPattern(p: Parser) → Read Pattern ←
   at ← place(p)
@@ -219,34 +226,34 @@ singlePattern(p: Parser) → Read Pattern ←
   match peek(p)
     _ if isUpper(p) →
       (name, p) ← upperOfModule(p, "a case")?
-      (name, p) ← caseBelow(p, name)
+      (name, p) ← caseBelow(p, name)?
       if atSign(p, "(") ∧ raw(p).glued then
         (parts, p) ← brackets(p, ")", pattern)?
-        Ok((⟨shape: CaseOf(name, parts), at⟩, p))
-      else Ok((⟨shape: CaseOf(name, []), at⟩, p))
-    Lower("_") → simple(Any)
-    Lower(name) → simple(Named(name))
-    Text(text) → simple(TextIs(text))
-    Character(rune) → simple(RuneIs(rune))
-    Word("true") → simple(BoolIs(true))
-    Word("false") → simple(BoolIs(false))
+        Ok((⟨shape: PatternShape.CaseOf(name, parts), at⟩, p))
+      else Ok((⟨shape: PatternShape.CaseOf(name, []), at⟩, p))
+    Lower("_") → simple(PatternShape.Any)
+    Lower(name) → simple(PatternShape.Named(name))
+    Text(text) → simple(PatternShape.TextIs(text))
+    Character(rune) → simple(PatternShape.RuneIs(rune))
+    Word("true") → simple(PatternShape.BoolIs(true))
+    Word("false") → simple(PatternShape.BoolIs(false))
     Int(_) | Sign("-") →
       (low, p) ← integer(p)?
       if atSign(p, "..=") then
         (high, p) ← integer(advance(p))?
-        Ok((⟨shape: Between(low, high), at⟩, p))
+        Ok((⟨shape: PatternShape.Between(low, high), at⟩, p))
       else if atSign(p, "..<") then
         (high, p) ← integer(advance(p))?
-        if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: Between(low, high - 1), at⟩, p))
-      else Ok((⟨shape: IntIs(low), at⟩, p))
+        if high = smallest then wrong(at, "this range is empty") else Ok((⟨shape: PatternShape.Between(low, high - 1), at⟩, p))
+      else Ok((⟨shape: PatternShape.IntIs(low), at⟩, p))
     Sign("(") →
       (parts, p) ← brackets(p, ")", pattern)?
       match parts
         [one] → Ok((one, p))
-        _ → Ok((⟨shape: Parts(parts), at⟩, p))
+        _ → Ok((⟨shape: PatternShape.Parts(parts), at⟩, p))
     Sign("⟨") →
       (fields, p) ← brackets(p, "⟩", fieldPattern)?
-      Ok((⟨shape: Fields(fields), at⟩, p))
+      Ok((⟨shape: PatternShape.Fields(fields), at⟩, p))
     Sign("[") →
       (items, p) ← brackets(p, "]", itemPattern)?
       Ok((⟨shape: itemsAround(items)?, at⟩, p))
@@ -259,7 +266,7 @@ fieldPattern(p: Parser) → Read (String, Pattern) ←
   if atSign(p, ":") then
     (inner, p) ← pattern(advance(p))?
     Ok(((name, inner), p))
-  else Ok(((name, ⟨shape: Named(name), at⟩), p))
+  else Ok(((name, ⟨shape: PatternShape.Named(name), at⟩), p))
 
 type ItemPattern ← Single(Pattern) | Rest(Pattern)
 
@@ -267,21 +274,21 @@ itemPattern(p: Parser) → Read ItemPattern ←
   at ← place(p)
   if atSign(p, "..") then
     p ← advance(p)
-    if atSign(p, ",") ∨ atSign(p, "]") then Ok((Rest(⟨shape: Any, at⟩), p))
+    if atSign(p, ",") ∨ atSign(p, "]") then Ok((ItemPattern.Rest(⟨shape: PatternShape.Any, at⟩), p))
     else
       (rest, p) ← restPattern(p)?
-      Ok((Rest(rest), p))
+      Ok((ItemPattern.Rest(rest), p))
   else
     (one, p) ← pattern(p)?
-    Ok((Single(one), p))
+    Ok((ItemPattern.Single(one), p))
 
 itemsAround(items: Array ItemPattern) → Result PatternShape Mistake ←
   singles(some: Array ItemPattern) → Array Pattern ← map(some, (Single(one) | Rest(one)) ↦ one)
   rests ← filter(items, item ↦ item is Rest(_))
   match (rests, findIndex(items, item ↦ item is Rest(_)))
     ([_, Rest(second), .._], _) → wrong(second.at, "only one .. in a pattern")
-    ([Rest(rest)], Some(i)) → Ok(Items(singles(take(items, i)), Some(rest), singles(drop(items, i + 1))))
-    _ → Ok(Items(singles(items), None, []))
+    ([Rest(rest)], Some(i)) → Ok(PatternShape.Items(singles(take(items, i)), Some(rest), singles(drop(items, i + 1))))
+    _ → Ok(PatternShape.Items(singles(items), None, []))
 
 # ---------------------------------------------------------------- expressions
 
@@ -320,26 +327,26 @@ beginsValue(next: Lexeme, second: Lexeme) → Bool ← match next.token
   Int(_) | Float(_) | Text(_) | Character(_) | Format(_) | Lower(_) | Upper(_) | Word("true" | "false" | "if" | "match") | Sign("¬" | "⟨") → true
   Sign("(" | "[") → ¬next.glued
   Sign("-") → ¬next.glued ∧ second.glued
-  Word("not") → second.token ≠ Word("in")
+  Word("not") → second.token ≠ Token.Word("in")
   _ → false
 
 ## At (Array Sale).fromJson? Only for these names: in (Cents(3) + tax).cents a value stands in the brackets.
 atMember(p: Parser) → Bool ←
-  atSign(p, "(") ∧ behindBrackets(p) = Sign(".") ∧ p.tokens[closedAt(p) + 1].token is Lower("fromJson" | "fromJsonStrict")
+  atSign(p, "(") ∧ behindBrackets(p) = Token.Sign(".") ∧ p.tokens[closedAt(p) + 1].token is Lower("fromJson" | "fromJsonStrict")
 
 member(p: Parser) → Read Expr ←
   at ← place(p)
   (owner, p) ← typeAtom(p)?
   (name, p) ← lower(advance(p), "the name of a function")?
-  Ok((⟨shape: Member(owner, name), at⟩, p))
+  Ok((⟨shape: ExprShape.Member(owner, name), at⟩, p))
 
 ## Behind the name of a type or a case: State.parse, or the case alone.
 ofType(p: Parser, at: Place, name: String) → Read Expr ←
-  (name, p) ← caseBelow(p, name)
+  (name, p) ← caseBelow(p, name)?
   if atSign(p, ".") ∧ raw(p).glued then
     (function, p) ← lower(advance(p), "the name of a function")?
-    Ok((⟨shape: Member(⟨shape: Applied(name, []), at⟩, function), at⟩, p))
-  else Ok((⟨shape: Value(name), at⟩, p))
+    Ok((⟨shape: ExprShape.Member(⟨shape: TypeShape.Applied(name, []), at⟩, function), at⟩, p))
+  else Ok((⟨shape: ExprShape.Value(name), at⟩, p))
 
 expr(p: Parser) → Read Expr ←
   (value, p) ← disjunction(p)?
@@ -359,7 +366,7 @@ stage(p: Parser, at: Place, value: Expr) → Read Expr ←
     [] → [value, ..arguments]
     [_] → map(arguments, a ↦ if isGap(a) then value else a)
     [_, second, ..] → wrong(second.at, "the value in front of → goes into one gap; to use it twice, give it a name on a line above")?
-  postfix(p, ⟨shape: Call(head, arguments), at⟩)
+  postfix(p, ⟨shape: ExprShape.Call(head, arguments), at⟩)
 
 stageHead(p: Parser) → Read Expr ←
   at ← place(p)
@@ -367,11 +374,11 @@ stageHead(p: Parser) → Read Expr ←
     Lower(_) if inModule(p) ≠ None →
       (name, p) ← upperOfModule(p, "a case")?
       ofType(p, at, name)
-    Lower(name) if name ∈ p.modules ∧ ahead(p, 1).token = Sign(".") →
+    Lower(name) if name ∈ p.modules ∧ ahead(p, 1).token = Token.Sign(".") →
       # path → fs.readText is a function of the module, not a field of fs(path).
       (function, p) ← lower(advance(advance(p)), "the name of a function")?
-      Ok((⟨shape: Field(⟨shape: Value(name), at⟩, function), at⟩, p))
-    Lower(name) → Ok((⟨shape: Value(name), at⟩, advance(p)))
+      Ok((⟨shape: ExprShape.Field(⟨shape: ExprShape.Value(name), at⟩, function), at⟩, p))
+    Lower(name) → Ok((⟨shape: ExprShape.Value(name), at⟩, advance(p)))
     Upper(name) → ofType(advance(p), at, name)
     _ if atMember(p) → member(p)
     Sign(".") → wrong(at, "behind → stands a function; read a field right behind the value, as in value.name, and that of each item with → map(.name)")
@@ -383,7 +390,7 @@ disjunction(p: Parser) → Read Expr ←
   (more, p) ← acceptEither(p, "∨", "or")
   guard more else Ok((left, p))
   (right, p) ← disjunction(p)?
-  Ok((⟨shape: Or(left, right), at⟩, p))
+  Ok((⟨shape: ExprShape.Or(left, right), at⟩, p))
 
 conjunction(p: Parser) → Read Expr ←
   (left, p) ← comparison(p)?
@@ -391,15 +398,15 @@ conjunction(p: Parser) → Read Expr ←
   (more, p) ← acceptEither(p, "∧", "and")
   guard more else Ok((left, p))
   (right, p) ← conjunction(p)?
-  Ok((⟨shape: And(left, right), at⟩, p))
+  Ok((⟨shape: ExprShape.And(left, right), at⟩, p))
 
 comparison(p: Parser) → Read Expr ←
   (left, p) ← range(p)?
   at ← place(p)
   contained(q: Parser, isIn: Bool) → Read Expr ←
     (all, q) ← range(q)?
-    found: Expr ← ⟨shape: In(left, all), at⟩
-    Ok((if isIn then found else ⟨shape: Not(found), at⟩, q))
+    found: Expr ← ⟨shape: ExprShape.In(left, all), at⟩
+    Ok((if isIn then found else ⟨shape: ExprShape.Not(found), at⟩, q))
   match peek(p)
     Sign("∈") | Word("in") → contained(advance(p), true)
     Sign("∉") → contained(advance(p), false)
@@ -407,17 +414,17 @@ comparison(p: Parser) → Read Expr ←
     Word("is") → asked(advance(p), at, left)
     _ →
       (found, p) ← chain(p, [])?
-      if isEmpty(found) then Ok((left, p)) else Ok((⟨shape: Compare(left, found), at⟩, p))
+      if isEmpty(found) then Ok((left, p)) else Ok((⟨shape: ExprShape.Compare(left, found), at⟩, p))
 
 ## 1 ≤ n ≤ 9
 chain(p: Parser, found: Array (Order, Expr)) → Read (Array (Order, Expr)) ←
   order ← match peek(p)
-    Sign("=") → Some(Equal)
-    Sign("≠") → Some(NotEqual)
-    Sign("<") → Some(Less)
-    Sign("≤") → Some(LessEqual)
-    Sign(">") → Some(Greater)
-    Sign("≥") → Some(GreaterEqual)
+    Sign("=") → Some(Order.Equal)
+    Sign("≠") → Some(Order.NotEqual)
+    Sign("<") → Some(Order.Less)
+    Sign("≤") → Some(Order.LessEqual)
+    Sign(">") → Some(Order.Greater)
+    Sign("≥") → Some(Order.GreaterEqual)
     _ → None
   guard order is Some(order) else Ok((found, p))
   (right, p) ← range(advance(p))?
@@ -427,14 +434,14 @@ chain(p: Parser, found: Array (Order, Expr)) → Read (Array (Order, Expr)) ←
 asked(p: Parser, at: Place, left: Expr) → Read Expr ←
   (opposite, p) ← acceptWord(p, "not")
   (wanted, p) ← pattern(p)?
-  test: Expr ← ⟨shape: Is(left, wanted), at⟩
+  test: Expr ← ⟨shape: ExprShape.Is(left, wanted), at⟩
   match wanted.shape
     Named(name) →
       sign ← if opposite then "≠" else "="
       wrong(wanted.at, f"behind 'is' stands a pattern such as Some(_); to compare with a value, write {sign} {name}")
     Any → wrong(wanted.at, "_ fits everything, so this asks nothing")
     _ if opposite ∧ binds(wanted) → wrong(wanted.at, "'is not' binds no names, since the pattern does not fit then; write _")
-    _ → Ok((if opposite then ⟨shape: Not(test), at⟩ else test, p))
+    _ → Ok((if opposite then ⟨shape: ExprShape.Not(test), at⟩ else test, p))
 
 binds(wanted: Pattern) → Bool ← match wanted.shape
   Named(_) → true
@@ -452,14 +459,14 @@ range(p: Parser) → Read Expr ←
   isThrough ← atSign(p, "..=")
   (high, p) ← sum(advance(p))?
   guard ¬isEnd(p) else wrong(place(p), "a range has two ends, as in 0..<n")
-  Ok((⟨shape: if isThrough then Through(low, high) else Below(low, high), at⟩, p))
+  Ok((⟨shape: if isThrough then ExprShape.Through(low, high) else ExprShape.Below(low, high), at⟩, p))
 
 sum(p: Parser) → Read Expr ←
   go(q: Parser, left: Expr) → Read Expr ←
     at ← place(q)
     match peek(q)
-      Sign("+") → operation(advance(q), Add, factor, left, at, go)
-      Sign("-") → operation(advance(q), Subtract, factor, left, at, go)
+      Sign("+") → operation(advance(q), Operation.Add, factor, left, at, go)
+      Sign("-") → operation(advance(q), Operation.Subtract, factor, left, at, go)
       _ → Ok((left, q))
   (first, p) ← factor(p)?
   go(p, first)
@@ -468,12 +475,12 @@ factor(p: Parser) → Read Expr ←
   go(q: Parser, left: Expr) → Read Expr ←
     at ← place(q)
     match peek(q)
-      Sign("×") → operation(advance(q), Multiply, prefix, left, at, go)
-      Sign("÷") → operation(advance(q), Divide, prefix, left, at, go)
-      Sign("//") → operation(advance(q), FloorDivide, prefix, left, at, go)
+      Sign("×") → operation(advance(q), Operation.Multiply, prefix, left, at, go)
+      Sign("÷") → operation(advance(q), Operation.Divide, prefix, left, at, go)
+      Sign("//") → operation(advance(q), Operation.FloorDivide, prefix, left, at, go)
       Sign("@") →
         (right, q) ← prefix(advance(q))?
-        go(q, ⟨shape: Product(left, right), at⟩)
+        go(q, ⟨shape: ExprShape.Product(left, right), at⟩)
       _ → Ok((left, q))
   (first, p) ← prefix(p)?
   go(p, first)
@@ -481,21 +488,21 @@ factor(p: Parser) → Read Expr ←
 ## Reads the right side and goes on behind it.
 operation(p: Parser, sign: Operation, read: Parser → Read Expr, left: Expr, at: Place, next: (Parser, Expr) → Read Expr) → Read Expr ←
   (right, p) ← read(p)?
-  next(p, ⟨shape: Arithmetic(sign, left, right), at⟩)
+  next(p, ⟨shape: ExprShape.Arithmetic(sign, left, right), at⟩)
 
 prefix(p: Parser) → Read Expr ←
   at ← place(p)
   if atSign(p, "-") then
     # -3² is -(3²), as -x² is.
-    if ahead(p, 1).token is Int(_) ∧ ahead(p, 1).glued ∧ ahead(p, 2).token ≠ Sign("²") then
+    if ahead(p, 1).token is Int(_) ∧ ahead(p, 1).glued ∧ ahead(p, 2).token ≠ Token.Sign("²") then
       (n, p) ← integer(p)?
-      postfix(p, ⟨shape: Whole(n), at⟩)
+      postfix(p, ⟨shape: ExprShape.Whole(n), at⟩)
     else
       (value, p) ← prefix(advance(p))?
-      Ok((⟨shape: Negative(value), at⟩, p))
+      Ok((⟨shape: ExprShape.Negative(value), at⟩, p))
   else if atSign(p, "¬") ∨ atWord(p, "not") then
     (value, p) ← prefix(advance(p))?
-    Ok((⟨shape: Not(value), at⟩, p))
+    Ok((⟨shape: ExprShape.Not(value), at⟩, p))
   else
     (value, p) ← atom(p)?
     postfix(p, value)
@@ -505,9 +512,9 @@ postfix(p: Parser, value: Expr) → Read Expr ←
   match peek(p)
     Sign("(") if raw(p).glued →
       (arguments, p) ← brackets(p, ")", expr)?
-      postfix(p, ⟨shape: Call(value, arguments), at: value.at⟩)
-    Sign("?") → postfix(advance(p), ⟨shape: Try(value), at⟩)
-    Sign("²") → postfix(advance(p), ⟨shape: Square(value), at⟩)
+      postfix(p, ⟨shape: ExprShape.Call(value, arguments), at: value.at⟩)
+    Sign("?") → postfix(advance(p), ⟨shape: ExprShape.Try(value), at⟩)
+    Sign("²") → postfix(advance(p), ⟨shape: ExprShape.Square(value), at⟩)
     _ if atStep(p) →
       (value, p) ← step(p, value)?
       postfix(p, value)
@@ -521,22 +528,23 @@ step(p: Parser, value: Expr) → Read Expr ←
   if atSign(p, "[") then
     (all, p) ← brackets(p, "]", expr)?
     match all
-      [index] → Ok((⟨shape: Index(value, index), at⟩, p))
+      [index] → Ok((⟨shape: ExprShape.Index(value, index), at⟩, p))
       [] →
-        (read, p) ← steps(p, ⟨shape: It, at⟩)?
-        Ok((⟨shape: Each(value, read), at⟩, p))
+        (read, p) ← steps(p, ⟨shape: ExprShape.It, at⟩)?
+        Ok((⟨shape: ExprShape.Each(value, read), at⟩, p))
       _ → wrong(at, "expected one index")
   else
     p ← advance(p)
     match peek(p)
       Lower(name) →
         isModule ← value.shape is Value(m) ∧ (m ∈ built ∨ m ∈ p.modules)
-        Ok((⟨shape: Field(value, name), at: if isModule then value.at else at⟩, advance(p)))
+        Ok((⟨shape: ExprShape.Field(value, name), at: if isModule then value.at else at⟩, advance(p)))
       Text(_) →
         (name, p) ← fieldName(p)?
-        Ok((⟨shape: Field(value, name), at⟩, p))
-      Int(n) if 0 ≤ n ≤ 1000000 → Ok((⟨shape: Part(value, n), at⟩, advance(p)))
+        Ok((⟨shape: ExprShape.Field(value, name), at⟩, p))
+      Int(n) if 0 ≤ n ≤ 1000000 → Ok((⟨shape: ExprShape.Part(value, n), at⟩, advance(p)))
       Int(_) → wrong(place(p), "no tuple has so many parts")
+      Upper(case) → wrong(place(p), f"write the type in front of a case, as in Type.{case}; a field begins with a small letter")
       _ → fail(p, "the name of a field")
 
 ## All steps that follow. A ? or a call is none: it is about the whole.
@@ -553,16 +561,16 @@ atom(p: Parser) → Read Expr ←
   simple(shape: ExprShape) → Read Expr ← Ok((⟨shape, at⟩, advance(p)))
   match peek(p)
     # With a minus it may be a value of this name, minus something.
-    Lower("return") if isBeforeValue(p) ∧ ahead(p, 1).token ≠ Sign("-") → wrong(at, "there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None")
+    Lower("return") if isBeforeValue(p) ∧ ahead(p, 1).token ≠ Token.Sign("-") → wrong(at, "there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None")
     Int(_) →
       (n, p) ← integer(p)?
-      Ok((⟨shape: Whole(n), at⟩, p))
-    Float(x) → simple(Decimal(x))
-    Text(text) → simple(Quote(text))
-    Character(rune) → simple(Letter(rune))
-    Format(parts) → simple(Filled(tryMap(parts, piece(p, _))?))
-    Word("true") → simple(Truth(true))
-    Word("false") → simple(Truth(false))
+      Ok((⟨shape: ExprShape.Whole(n), at⟩, p))
+    Float(x) → simple(ExprShape.Decimal(x))
+    Text(text) → simple(ExprShape.Quote(text))
+    Character(rune) → simple(ExprShape.Letter(rune))
+    Format(parts) → simple(ExprShape.Filled(tryMap(parts, piece(p, _))?))
+    Word("true") → simple(ExprShape.Truth(true))
+    Word("false") → simple(ExprShape.Truth(false))
     Word("if") → choice(p)
     Word("match") → cases(p)
     Lower(_) if inModule(p) ≠ None →
@@ -571,33 +579,33 @@ atom(p: Parser) → Read Expr ←
     Lower(name) →
       p ← advance(p)
       if atSign(p, "↦") then
-        lambda(p, at, [⟨name: ⟨shape: if name = "_" then Any else Named(name), at⟩, kind: None⟩])
-      else Ok((⟨shape: Value(name), at⟩, p))
+        lambda(p, at, [⟨name: ⟨shape: if name = "_" then PatternShape.Any else PatternShape.Named(name), at⟩, kind: None⟩])
+      else Ok((⟨shape: ExprShape.Value(name), at⟩, p))
     Upper(name) → ofType(advance(p), at, name)
-    Sign("?") if p.library → simple(Primitive)
+    Sign("?") if p.library → simple(ExprShape.Primitive)
     Sign("(") if atMember(p) → member(p)
-    Sign("(") if behindBrackets(p) = Sign("↦") →
+    Sign("(") if behindBrackets(p) = Token.Sign("↦") →
       (params, p) ← brackets(p, ")", param)?
       lambda(p, at, params)
     Sign("(") →
       (parts, p) ← brackets(p, ")", expr)?
       match parts
-        [] → Ok((⟨shape: Unit, at⟩, p))
+        [] → Ok((⟨shape: ExprShape.Unit, at⟩, p))
         [one] → Ok((one, p))
-        _ → Ok((⟨shape: Tuple(parts), at⟩, p))
+        _ → Ok((⟨shape: ExprShape.Tuple(parts), at⟩, p))
     Sign("[") →
       (items, p) ← brackets(p, "]", item)?
-      Ok((⟨shape: List(items), at⟩, p))
+      Ok((⟨shape: ExprShape.List(items), at⟩, p))
     Sign("⟨") → record(p)
     Sign(".") →
-      (read, p) ← steps(p, ⟨shape: It, at⟩)?
-      Ok((⟨shape: Reads(read), at⟩, p))
+      (read, p) ← steps(p, ⟨shape: ExprShape.It, at⟩)?
+      Ok((⟨shape: ExprShape.Reads(read), at⟩, p))
     _ → fail(p, "a value")
 
 item(p: Parser) → Read Item ←
   (spread, p) ← accept(p, "..")
   (value, p) ← expr(p)?
-  Ok((if spread then Spread(value) else One(value), p))
+  Ok((if spread then Item.Spread(value) else Item.One(value), p))
 
 ## The type may be left out: in a lambda.
 param(p: Parser) → Read Param ←
@@ -611,14 +619,14 @@ annotation(p: Parser) → Read (Option Type) ←
   Ok((Some(kind), p))
 
 piece(p: Parser, part: Part) → Result Piece Mistake ← match part
-  Letters(text) → Ok(Said(text))
+  Letters(text) → Ok(Piece.Said(text))
   Code(tokens) →
     (value, end) ← expr(⟨..p, tokens, i: 0, indent: 0, from: -1, inside: false⟩)?
-    if peek(end) is End then Ok(Shown(value)) else fail(end, "}")
+    if peek(end) is End then Ok(Piece.Shown(value)) else fail(end, "}")
 
 lambda(p: Parser, at: Place, params: Array Param) → Read Expr ←
   (body, p) ← block(expect(p, "↦")?)?
-  Ok((⟨shape: Lambda(params, body), at⟩, p))
+  Ok((⟨shape: ExprShape.Lambda(params, body), at⟩, p))
 
 type FieldPart ← Named2(String, Expr) | Copied(Expr) | TheDefaults
 
@@ -633,31 +641,31 @@ record(p: Parser) → Read Expr ←
     _ → None)
   match (copied, parts)
     ([_, .._], [Named2(_, _), .._]) → wrong(at, "the record that is copied stands first, as in ⟨..old, name: 1⟩")
-    ([old, .._], _) → Ok((⟨shape: Record(Old(old), fields), at⟩, p))
-    ([], [.._, TheDefaults]) → Ok((⟨shape: Record(Defaults, fields), at⟩, p))
-    _ → Ok((⟨shape: Record(New, fields), at⟩, p))
+    ([old, .._], _) → Ok((⟨shape: ExprShape.Record(Base.Old(old), fields), at⟩, p))
+    ([], [.._, TheDefaults]) → Ok((⟨shape: ExprShape.Record(Base.Defaults, fields), at⟩, p))
+    _ → Ok((⟨shape: ExprShape.Record(Base.New, fields), at⟩, p))
 
 ## name: value, name, ..old, or .. at the end. `before`: what stands in front of it.
 fieldPart(p: Parser, before: Array FieldPart) → Read FieldPart ←
   at ← place(p)
-  if last(before) = Some(TheDefaults) then wrong(at, "the two dots that take the defaults stand at the end, as in ⟨name: 1, ..⟩")
+  if last(before) = Some(FieldPart.TheDefaults) then wrong(at, "the two dots that take the defaults stand at the end, as in ⟨name: 1, ..⟩")
   else if atSign(p, "..") then
     p ← advance(p)
     ends ← atSign(p, "⟩") ∨ atSign(p, ",")
     if any(before, part ↦ part is Copied(_)) then
       wrong(at, if ends then "a copy has all fields already; leave out the two dots at the end" else "only one record can be copied")
-    else if ends then Ok((TheDefaults, p))
+    else if ends then Ok((FieldPart.TheDefaults, p))
     else
       (old, p) ← expr(p)?
-      Ok((Copied(old), p))
+      Ok((FieldPart.Copied(old), p))
   else
     isQuoted ← peek(p) is Text(_)
     (name, p) ← fieldName(p)?
     if atSign(p, ":") then
       (value, p) ← expr(advance(p))?
-      Ok((Named2(name, value), p))
+      Ok((FieldPart.Named2(name, value), p))
     else if isQuoted then fail(p, "a colon and the value of this field")
-    else Ok((Named2(name, ⟨shape: Value(name), at⟩), p))
+    else Ok((FieldPart.Named2(name, ⟨shape: ExprShape.Value(name), at⟩), p))
 
 choice(p: Parser) → Read Expr ←
   at ← place(p)
@@ -665,11 +673,11 @@ choice(p: Parser) → Read Expr ←
   (yes, p) ← block(expectWord(p, "then")?)?
   (no, p) ← otherwise(p)?
   guard no is Some(no) else wrong(place(p), "this if has no else")
-  Ok((⟨shape: If(test, yes, no), at⟩, p))
+  Ok((⟨shape: ExprShape.If(test, yes, no), at⟩, p))
 
 ## An else may stand right below its if or guard.
 otherwise(p: Parser) → Read (Option Expr) ←
-  guard raw(p).token = Word("else") ∧ (¬isHidden(p) ∨ place(p).column = p.indent) else Ok((None, p))
+  guard raw(p).token = Token.Word("else") ∧ (¬isHidden(p) ∨ place(p).column = p.indent) else Ok((None, p))
   (value, p) ← block(advance(p))?
   Ok((Some(value), p))
 
@@ -681,7 +689,7 @@ cases(p: Parser) → Read Expr ←
   (value, p) ← onThisLine(expectWord(p, "match")?)?
   guard startsBelow(p) else wrong(place(p), "expected the cases of this match on the next lines, further in")
   (arms, p) ← linesOf(p, arm)?
-  Ok((⟨shape: Match(value, arms), at⟩, p))
+  Ok((⟨shape: ExprShape.Match(value, arms), at⟩, p))
 
 arm(p: Parser) → Read Arm ←
   (wanted, p) ← pattern(p)?
@@ -710,12 +718,12 @@ line(p: Parser) → Read BlockLine ←
   else if atWord(p, "for") then loop(p)
   else if isBinding(p) then
     (one, p) ← binding(p)?
-    Ok((Bound(one), p))
+    Ok((BlockLine.Bound(one), p))
   else
     (value, p) ← expr(p)?
     isCall ← value.shape is Call(⟨shape: Value("guard"), at: _⟩, _) ∧ atWord(p, "else")
     guard ¬isCall else wrong(value.at, "write a space behind guard: guard … else …")
-    Ok((Plain(value), p))
+    Ok((BlockLine.Plain(value), p))
 
 early(p: Parser) → Read BlockLine ←
   at ← place(p)
@@ -724,7 +732,7 @@ early(p: Parser) → Read BlockLine ←
   guard other is Some(other) else
     guard peek(p) is End else fail(p, "else, as in 'guard n > 0 else None', or 'guard x is Some(n) else None' to take a value out")
     wrong(at, "this guard has no else; behind that stands what the function gives if the condition is false, as in guard n > 0 else None")
-  Ok((Early(at, test, other), ⟨..p, guards: p.guards + 1⟩))
+  Ok((BlockLine.Early(at, test, other), ⟨..p, guards: p.guards + 1⟩))
 
 loop(p: Parser) → Read BlockLine ←
   at ← place(p)
@@ -736,7 +744,7 @@ loop(p: Parser) → Read BlockLine ←
   match lines
     [.._, Bound(b)] →
       wrong(b.target.at, "nobody can use this name, since each round of the for ends here; to add up use fold or sum")
-    _ → Ok((Loop(⟨shape: For(target, list, build([..lines, Plain(⟨shape: Unit, at⟩)])?, p.guards > before), at⟩), p))
+    _ → Ok((BlockLine.Loop(⟨shape: ExprShape.For(target, list, build([..lines, BlockLine.Plain(⟨shape: ExprShape.Unit, at⟩)])?, p.guards > before), at⟩), p))
 
 build(lines: Array BlockLine) → Result Expr Mistake ← match lines
   [Plain(value)] → Ok(value)
@@ -748,9 +756,9 @@ build(lines: Array BlockLine) → Result Expr Mistake ← match lines
       _ → ends)
   [Early(at, _, _)] →
     wrong(at, "behind a guard the function goes on, so more lines stand below it; in the last line write if … then … else …")
-  [Early(at, test, other), ..rest] → Ok(⟨shape: Guard(test, other, build(rest)?), at⟩)
-  [Bound(b), ..rest] → Ok(⟨shape: Let(b, build(rest)?), at: b.target.at⟩)
-  [Plain(value) | Loop(value), ..rest] → Ok(⟨shape: Line(value, build(rest)?), at: value.at⟩)
+  [Early(at, test, other), ..rest] → Ok(⟨shape: ExprShape.Guard(test, other, build(rest)?), at⟩)
+  [Bound(b), ..rest] → Ok(⟨shape: ExprShape.Let(b, build(rest)?), at: b.target.at⟩)
+  [Plain(value) | Loop(value), ..rest] → Ok(⟨shape: ExprShape.Line(value, build(rest)?), at: value.at⟩)
   [] → impossible("a block has at least one line")
 
 binding(p: Parser) → Read Binding ←
@@ -763,8 +771,8 @@ binding(p: Parser) → Read Binding ←
         [first, .._] → wrong(first.at, "a name for the result of a local function is not built yet")
         [] →
           (body, p) ← block(expect(p, "←")?)?
-          kind: Type ← ⟨shape: FunctionOf(filterMap(params, .kind), result), at⟩
-          Ok((⟨target: ⟨shape: Named(name), at⟩, annotation: Some(kind), value: ⟨shape: Lambda(params, body), at⟩⟩, p))
+          kind: Type ← ⟨shape: TypeShape.FunctionOf(filterMap(params, .kind), result), at⟩
+          Ok((⟨target: ⟨shape: PatternShape.Named(name), at⟩, annotation: Some(kind), value: ⟨shape: ExprShape.Lambda(params, body), at⟩⟩, p))
     _ →
       (target, p) ← pattern(p)?
       (annotation, p) ← annotation(p)?
@@ -796,7 +804,7 @@ typeDefinition(p: Parser, at: Place, opaque: Bool) → Read DefinitionShape ←
   (params, p) ← typeParams(p, [])
   p ← expect(p, "←")?
   # Open as "open"
-  isWord ← ahead(p, 1).token = Lower("as") ∧ "as" ∉ params
+  isWord ← ahead(p, 1).token = Token.Lower("as") ∧ "as" ∉ params
   isAlias ← match (peek(p), ahead(p, 1).token)
     (Lower(_), _) if ¬p.library → true
     # Result (a, b) String is a type, Circle(I64) a case. So is what has the name of its type, or another case behind it.
@@ -806,16 +814,16 @@ typeDefinition(p: Parser, at: Place, opaque: Bool) → Read DefinitionShape ←
   if atSign(p, "⟨") then
     (fields, p) ← brackets(p, "⟩", typedField)?
     defaults ← filterMap(fields, ((field, _, default)) ↦ map(default, value ↦ (field, value)))
-    Ok((RecordType(name, params, map(fields, ((field, kind, _)) ↦ (field, kind)), defaults, opaque), p))
+    Ok((DefinitionShape.RecordType(name, params, map(fields, ((field, kind, _)) ↦ (field, kind)), defaults, opaque), p))
   else if isAlias ∧ opaque then
     wrong(at, f"a second name hides nothing; give the type a case of its own, as in pub opaque type {name} ← {name}(…)")
   else if isAlias then
     (target, p) ← typ(p)?
-    Ok((Alias(name, params, target), p))
+    Ok((DefinitionShape.Alias(name, params, target), p))
   else
     (started, p) ← accept(p, "|")
     (cases, sign, p) ← variants(p, if started then Some("|") else None, [])?
-    Ok((CaseType(name, params, cases, sign = Some("<"), opaque), p))
+    Ok((DefinitionShape.CaseType(name, params, cases, sign = Some("<"), opaque), p))
 
 typeParams(p: Parser, found: Array String) → (Array String, Parser) ← match peek(p)
   Lower(name) → typeParams(advance(p), [..found, name])
@@ -846,7 +854,7 @@ variants(p: Parser, sign: Option String, found: Array Variant) → Result (Array
     _ → Ok((found, sign, p))
 
 wordOfCase(p: Parser, isBare: Bool) → Read (Option String) ←
-  guard peek(p) = Lower("as") else Ok((None, p))
+  guard peek(p) = Token.Lower("as") else Ok((None, p))
   p ← advance(p)
   match peek(p)
     Text("") → wrong(place(p), "the word of a case cannot be empty")
@@ -945,13 +953,13 @@ ensured(p: Parser) → Read Ensured ←
   next ← raw(below)
   if next.first ∧ next.at.column > (if word.first then word.at.column else p.indent) ∧ hasArrow(below) then
     (all, below) ← linesOf(below, caseOfResult)?
-    Ok((Cases(all), below))
+    Ok((Ensured.Cases(all), below))
   # Any other word can begin a condition with a → in it: names → isSorted.
   else if next.token is Upper("Some" | "None" | "Ok" | "Err") | Lower("_") ∧ hasArrow(below) then
     wrong(place(below), "the cases of a result stand on lines of their own below ensures, further in")
   else
     (one, p) ← condition(p, "ensures")?
-    Ok((Always(one), p))
+    Ok((Ensured.Always(one), p))
 
 ## Is there a → in this line, outside of brackets?
 hasArrow(p: Parser) → Bool ← hasArrowFrom(p, p.i, 0)
@@ -983,11 +991,11 @@ statement(p: Parser) → Read Statement ←
   at ← place(p)
   if atWord(p, "assert") then
     (test, p) ← expr(advance(p))?
-    Ok((Assert(test, at), p))
+    Ok((Statement.Assert(test, at), p))
   else if isGuard(p) then wrong(at, "a guard ends the function around it, and a test is none; write assert")
   else if isBinding(p) then
     (one, p) ← binding(p)?
-    Ok((Bind(one), p))
+    Ok((Statement.Bind(one), p))
   else fail(p, "assert or a binding")
 
 below(p: Parser, what: String, read: Parser → Read a) → Read (Array a) ←
@@ -996,7 +1004,7 @@ below(p: Parser, what: String, read: Parser → Read a) → Read (Array a) ←
 test_(p: Parser) → Read DefinitionShape ← match peek(p)
   Text(name) →
     (body, p) ← below(advance(p), "assert", statement)?
-    Ok((BlockTest(name, body), p))
+    Ok((DefinitionShape.BlockTest(name, body), p))
   Lower(_) | Upper(_) →
     # cents, or Money.cents
     (owner, p) ← match peek(p)
@@ -1004,7 +1012,7 @@ test_(p: Parser) → Read DefinitionShape ← match peek(p)
       _ → ("", p)
     (name, p) ← lower(p, "the name of a function")?
     (rows, p) ← below(p, "rows such as \"zero\": 0 ⇒ 1", row)?
-    Ok((RowTest(f"{owner}{name}", rows), p))
+    Ok((DefinitionShape.RowTest(f"{owner}{name}", rows), p))
   _ → fail(p, "the name of a function or a text")
 
 row(p: Parser) → Read Row ←
@@ -1021,7 +1029,7 @@ property_(p: Parser, at: Place) → Read DefinitionShape ← match peek(p)
   Text(name) →
     (all, p) ← below(advance(p), "for and the values to draw", drawn)?
     match all
-      [(draws, body)] → Ok((Property(name, draws, body), p))
+      [(draws, body)] → Ok((DefinitionShape.Property(name, draws, body), p))
       _ → wrong(at, "a property has one 'for'")
   _ → fail(p, "what holds, as a text")
 
@@ -1038,10 +1046,10 @@ draw(p: Parser) → Read (String, Type) ←
 ## use std.fs, or use std.fs (readText, Info)
 use_(p: Parser, at: Place) → Read DefinitionShape ←
   (path, p) ← between(p, ".", q ↦ lower(q, "the name of a module"))?
-  guard atSign(p, "(") else Ok((Use(path, None), p))
+  guard atSign(p, "(") else Ok((DefinitionShape.Use(path, None), p))
   (names, p) ← brackets(p, ")", nameOfModule)?
   guard ¬isEmpty(names) else wrong(at, "say which names to use, or leave out the ()")
-  Ok((Use(path, Some(names)), p))
+  Ok((DefinitionShape.Use(path, Some(names)), p))
 
 nameOfModule(p: Parser) → Read (String, Place) ←
   at ← place(p)
@@ -1088,7 +1096,7 @@ definitionShape(p: Parser, at: Place) → Read DefinitionShape ← match (peek(p
   (Lower(name), _) →
     (annotation, p) ← annotation(advance(p))?
     (value, p) ← block(expect(p, "←")?)?
-    Ok((Constant(name, annotation, value), p))
+    Ok((DefinitionShape.Constant(name, annotation, value), p))
   _ → fail(p, "a definition")
 
 function(p: Parser, name: String) → Read DefinitionShape ←
@@ -1096,7 +1104,7 @@ function(p: Parser, name: String) → Read DefinitionShape ←
   (all, p) ← clauses(p, ⟨where: None, effects: None, promises: ⟨..nothingPromised, results: names⟩⟩)?
   (body, p) ← block(expect(p, "←")?)?
   where ← getOr(all.where, [])
-  Ok((Defined(⟨name, params, result, where, effects: getOr(all.effects, []), promises: all.promises, body⟩), p))
+  Ok((DefinitionShape.Defined(⟨name, params, result, where, effects: getOr(all.effects, []), promises: all.promises, body⟩), p))
 
 ## One value of the type below which it stands: Cents(n), or (g: Goods).
 operand(p: Parser, own: Type) → Read Param ←
@@ -1124,7 +1132,7 @@ unnamed(p: Parser, at: Place, name: String, params: Array Param, result: Type) �
     wrong(at, "an operator is called wherever its sign stands, so behind it stands only 'where'; for anything else write a function")
   else
     (body, p) ← block(expect(p, "←")?)?
-    Ok((⟨shape: Defined(⟨name, params, result, where: getOr(all.where, []), effects: [], promises: nothingPromised, body⟩), public: false, at⟩, p))
+    Ok((⟨shape: DefinitionShape.Defined(⟨name, params, result, where: getOr(all.where, []), effects: [], promises: nothingPromised, body⟩), public: false, at⟩, p))
 
 ## Cents(a) + Cents(b) ← …, or Cents(a) × (k: I64) ← …. The name of what has only its right side of this type begins with a …
 binary(p: Parser, at: Place, owner: String, itself: Type) → Read Definition ←
@@ -1147,7 +1155,7 @@ binary(p: Parser, at: Place, owner: String, itself: Type) → Read Definition �
     _ → ""
   if ¬(isOwn(a) ∨ isOwn(b)) then wrong(at, f"one of the two sides is a {owner}")
   else if name = "<" ∧ ¬(isOwn(a) ∧ isOwn(b)) then wrong(at, f"< compares two values of type {owner}")
-  else if name = "<" then unnamed(p, at, f"{owner}.<", [a, b], ⟨shape: Applied("Bool", []), at⟩)
+  else if name = "<" then unnamed(p, at, f"{owner}.<", [a, b], ⟨shape: TypeShape.Applied("Bool", []), at⟩)
   else
     (result, p) ← if atSign(p, "→") then typ(advance(p))? else (itself, p)
     unnamed(p, at, f"{owner}.{if isOwn(a) then "" else "…"}{name}", [a, b], result)
@@ -1155,11 +1163,11 @@ binary(p: Parser, at: Place, owner: String, itself: Type) → Read Definition �
 ## What stands below the type `owner`. Its functions become definitions like all others, with the name of the type in front.
 belowType(p: Parser, owner: String, params: Array String, public: Bool) → Read Definition ←
   at ← place(p)
-  itself: Type ← ⟨shape: Applied(owner, map(params, name ↦ ⟨shape: Applied(name, []), at⟩)), at⟩
+  itself: Type ← ⟨shape: TypeShape.Applied(owner, map(params, name ↦ ⟨shape: TypeShape.Applied(name, []), at⟩)), at⟩
   next ← ahead(p, 1).token
   match (peek(p), next)
     (Lower("pub"), _) if ¬public → belowType(advance(p), owner, params, true)
-    (Lower(word), _) if word ∈ ["requires", "where"] ∧ next ≠ Sign("(") → wrong(at, f"'{word}' below a type is not built yet")
+    (Lower(word), _) if word ∈ ["requires", "where"] ∧ next ≠ Token.Sign("(") → wrong(at, f"'{word}' below a type is not built yet")
     (Lower(name), Sign("(")) if name ≠ "_" →
       (shape, p) ← function(advance(p), f"{owner}.{name}")?
       Ok((⟨shape, public, at⟩, p))
@@ -1172,7 +1180,7 @@ belowType(p: Parser, owner: String, params: Array String, public: Bool) → Read
       else operand(inner, itself)?
       if ¬(peek(end) is End) then fail(end, "}")
       else if public then wrong(at, "without pub: other files find this by the type")
-      else unnamed(advance(p), at, f"{owner}.\"\"", [value], ⟨shape: Applied("String", []), at⟩)
+      else unnamed(advance(p), at, f"{owner}.\"\"", [value], ⟨shape: TypeShape.Applied("String", []), at⟩)
     (Format(_), _) →
       wrong(at, "in front of the ← stands one value alone, as in f\"{value}\" ← …, and behind it the whole text")
     (Upper(_) | Int(_) | Sign("(" | "⟨" | "-"), _) if public → wrong(at, "without pub: other files find this by the type")
@@ -1192,10 +1200,10 @@ type Above ← OfType(String, Array String, I64) | SecondName(String) | Nothing
 ## The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own
 ## can be called fs.
 usedModules(tokens: Array Lexeme) → Array String ←
-  token(i: I64) → Token ← map(get(tokens, i), .token) → getOr(End)
-  uses ← filter(enumerate(tokens), ((_, lexeme)) ↦ lexeme.first ∧ lexeme.at.column = 1 ∧ lexeme.token = Lower("use"))
+  token(i: I64) → Token ← map(get(tokens, i), .token) → getOr(Token.End)
+  uses ← filter(enumerate(tokens), ((_, lexeme)) ↦ lexeme.first ∧ lexeme.at.column = 1 ∧ lexeme.token = Token.Lower("use"))
   flatten(map(uses, ((i, _)) ↦ match (token(i + 1), token(i + 2), token(i + 3))
-    (Lower("std" | "self"), Sign("."), Lower(name)) if token(i + 4) ≠ Sign("(") → [name]
+    (Lower("std" | "self"), Sign("."), Lower(name)) if token(i + 4) ≠ Token.Sign("(") → [name]
     _ → []))
 
 definitions(p: Parser, above: Above, found: Array Definition) → Result (Array Definition) Mistake ←
@@ -1206,20 +1214,20 @@ definitions(p: Parser, above: Above, found: Array Definition) → Result (Array 
       _ if at.column = 1 →
         (one, p) ← within(p, 1, p.i, q ↦ definition(q, false))?
         next ← match one.shape
-          (RecordType(name, params, _, _, _) | CaseType(name, params, _, _, _)) if ¬p.library → OfType(name, params, 0)
-          Alias(name, _, _) → SecondName(name)
-          _ → Nothing
+          (RecordType(name, params, _, _, _) | CaseType(name, params, _, _, _)) if ¬p.library → Above.OfType(name, params, 0)
+          Alias(name, _, _) → Above.SecondName(name)
+          _ → Above.Nothing
         ((one, next), p)
       OfType(_, _, column) if column > 0 ∧ column ≠ at.column → wrong(at, "all that stands below a type starts in the same column")?
       OfType(name, params, _) →
         (one, p) ← within(p, at.column, p.i, q ↦ belowType(q, name, params, false))?
-        ((one, OfType(name, params, at.column)), p)
+        ((one, Above.OfType(name, params, at.column)), p)
       SecondName(name) →
         wrong(at, f"{name} is a second name for a type, so nothing stands below it. For a type of its own write a case, as in type {name} ← {name}(…)")?
       Nothing → wrong(at, "a definition starts in the first column")?
-    if raw(p).token is End ∨ raw(p).first then definitions(p, above, [..found, one]) else fail(p, "the end of the line")
+    if raw(p).token is End ∨ raw(p).first then definitions(p, above, [..found, one]) else failEnd(p)
 
 pub parse(text: String, library: Bool) → Result (Array Definition) Mistake ←
   tokens ← read(text)?
   modules ← if library then built else usedModules(tokens)
-  definitions(⟨tokens, i: 0, indent: 0, from: -1, inside: false, results: None, library, modules, ..⟩, Nothing, [])
+  definitions(⟨tokens, i: 0, indent: 0, from: -1, inside: false, results: None, library, modules, ..⟩, Above.Nothing, [])

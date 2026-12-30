@@ -84,11 +84,11 @@ type Step ← Low < High
 type Pair ← ⟨a: I64, b: I64⟩
 type Options ← ⟨top: I64 ← 10, name: String⟩
 test "a word"
-  assert f"{Open}" = "open"
+  assert f"{State.Open}" = "open"
 test "no word"
-  assert Open ≠ Held
+  assert State.Open ≠ State.Held
 test "an order"
-  assert Low < High
+  assert Step.Low < Step.High
 test "fields"
   pair: Pair ← ⟨a: 1, b: 2⟩
   assert f"{pair}" = "⟨a: 1, b: 2⟩"

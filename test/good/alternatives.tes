@@ -10,10 +10,10 @@ size(shape: Shape) → I64 ← match shape
   Titled(_, _) | Empty → 0
 
 test size
-  "the first": Circle(3) ⇒ 3
-  "the second": Ball(4) ⇒ 4
-  "neither": Box(2, 3) ⇒ 6
-  "inside of another case": Named("a", Ball(5)) ⇒ 5
+  "the first": Shape.Circle(3) ⇒ 3
+  "the second": Shape.Ball(4) ⇒ 4
+  "neither": Shape.Box(2, 3) ⇒ 6
+  "inside of another case": Shape.Named("a", Shape.Ball(5)) ⇒ 5
 
 # At other places, and texts, which are counted.
 title(shape: Shape) → String ← match shape
@@ -21,9 +21,9 @@ title(shape: Shape) → String ← match shape
   _ → "?"
 
 test title
-  "first place": Named("a", Empty) ⇒ "a!"
-  "second place": Titled(1, "b") ⇒ "b!"
-  "nothing": Empty ⇒ "?"
+  "first place": Shape.Named("a", Shape.Empty) ⇒ "a!"
+  "second place": Shape.Titled(1, "b") ⇒ "b!"
+  "nothing": Shape.Empty ⇒ "?"
 
 # Several names, in another order.
 pair(p: (Option I64, Option I64, I64)) → (I64, I64) ← match p
@@ -111,19 +111,19 @@ words2(side: Side, other: Side) → String ←
   join(map([side, other], (Left(w) | Right(_, w) | Both((w, _))) ↦ w), f"{a}{b}")
 
 test word
-  "left": Left("a") ⇒ "a"
-  "right": Right(1, "b") ⇒ "b"
-  "both": Both(("c", "d")) ⇒ "c"
+  "left": Side.Left("a") ⇒ "a"
+  "right": Side.Right(1, "b") ⇒ "b"
+  "both": Side.Both(("c", "d")) ⇒ "c"
 
 test words2
-  "two": Right(1, "x"), Both(("c", "d")) ⇒ "xxdc"
+  "two": Side.Right(1, "x"), Side.Both(("c", "d")) ⇒ "xxdc"
 
 # One of several kinds of errors, and a kind for which any type stands.
 type Problem ← Bad(String) | Worse(I64, String)
 
 said(x: Result a (IOError | Problem)) → String ← match x
   Err(Bad(why) | Worse(_, why)) → why
-  Err(io.Failed(why)) → f"io: {why}"
+  Err(Failed(why)) → f"io: {why}"
   _ → "good"
 
 either(p: (Option a, Option a), other: a) → a ← match p
@@ -131,16 +131,16 @@ either(p: (Option a, Option a), other: a) → a ← match p
   _ → other
 
 test "types"
-  worse: Result I64 (IOError | Problem) ← Err(Worse(1, "w"))
+  worse: Result I64 (IOError | Problem) ← Err(Problem.Worse(1, "w"))
   assert said(worse) = "w"
   assert either((None, Some("b")), "c") = "b"
   assert either((Some(1.5), Some(2.5)), 0.0) = 1.5
 
 # The value is used again, whole and in parts.
 twice(shape: Shape) → Array Shape ← match shape
-  Named(text, _) | Titled(_, text) → [shape, Titled(length(text), text), shape]
+  Named(text, _) | Titled(_, text) → [shape, Shape.Titled(length(text), text), shape]
   _ → [shape]
 
 test twice
-  "named": Named("ab", Empty) ⇒ [Named("ab", Empty), Titled(2, "ab"), Named("ab", Empty)]
-  "titled": Titled(1, "abc") ⇒ [Titled(1, "abc"), Titled(3, "abc"), Titled(1, "abc")]
+  "named": Shape.Named("ab", Shape.Empty) ⇒ [Shape.Named("ab", Shape.Empty), Shape.Titled(2, "ab"), Shape.Named("ab", Shape.Empty)]
+  "titled": Shape.Titled(1, "abc") ⇒ [Shape.Titled(1, "abc"), Shape.Titled(3, "abc"), Shape.Titled(1, "abc")]

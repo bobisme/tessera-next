@@ -10,10 +10,10 @@ f(t: String) → Result I64 String ← Ok(I64.parse(t)?)
 type A ← | Aa
 type B ← | Bb
 type C ← | Cc
-f(n: I64) → Result I64 C ← Err(Cc)
+f(n: I64) → Result I64 C ← Err(C.Cc)
 g(n: I64) → Result I64 (A | B) ← f(n)
 h(n: I64) → Result I64 (A | B) ← Ok(f(n)? + 1)
-i(n: I64) → Result I64 (A | B) ← Err(Cc)
+i(n: I64) → Result I64 (A | B) ← Err(C.Cc)
 j(n: I64) → Result I64 (A | B) ← Err("text")
 -- 5:34: expected (A | B), got C
 -- 6:41: expected (A | B), got C
@@ -23,7 +23,7 @@ j(n: I64) → Result I64 (A | B) ← Err("text")
 == more kinds do not go into fewer
 type A ← | Aa
 type B ← | Bb
-f(n: I64) → Result I64 (A | B) ← Err(Aa)
+f(n: I64) → Result I64 (A | B) ← Err(A.Aa)
 g(n: I64) → Result I64 A ← f(n)
 h(n: I64) → Result I64 A ← Ok(f(n)?)
 -- 4:28: expected Result I64 A, got Result I64 (A | B)

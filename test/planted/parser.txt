@@ -15,13 +15,13 @@ src/parser.ml
 
 == a bracket behind a block in a block is refused
 src/parser.ml
---       if after.token = END || after.first || p.indent = 0 || ends_blocks p then go (item :: items) else fail p "the end of the line"
-++       if after.token = END || after.first || p.indent = 0 then go (item :: items) else fail p "the end of the line"
+--       if after.token = END || after.first || p.indent = 0 || ends_blocks p then go (item :: items) else fail_end p
+++       if after.token = END || after.first || p.indent = 0 then go (item :: items) else fail_end p
 
 == an else behind a block in brackets is refused
 src/parser.ml
---       if after.token = END || after.first || p.indent = 0 || ends_blocks p then go (item :: items) else fail p "the end of the line"
-++       if after.token = END || after.first || ends_blocks p then go (item :: items) else fail p "the end of the line"
+--       if after.token = END || after.first || p.indent = 0 || ends_blocks p then go (item :: items) else fail_end p
+++       if after.token = END || after.first || ends_blocks p then go (item :: items) else fail_end p
 
 == a bracket in the column of the lines is a line of the block
 src/parser.ml
