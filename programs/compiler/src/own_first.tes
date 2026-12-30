@@ -140,7 +140,7 @@ pub ownOrLibrary(scope: Scope, state: State, at: Place, want: Type, name: String
         Ok((value, looked)) → match start(looked, (now, wanted) ↦ Ok((value, expect(scope, now, value.at, wanted, value.ty)?)))
           Ok(started) → end(started)
           Err(_) if (takesHint(value) ∨ hasKinds(state.store, param)) ∧ near(looked.store, param, value.ty) →
-            match hinted(⟨..state, hints: looked.hints, names: looked.names, constants: looked.constants⟩)
+            match hinted(⟨..state, hints: looked.hints, names: looked.names, constants: looked.constants, fields: looked.fields⟩)
               Ok(started) → end(started)
               Err(why) if stops(why) → Err(why)
               # It has tried as often as the look without a hint.

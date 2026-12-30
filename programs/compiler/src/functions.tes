@@ -6,7 +6,7 @@ use self.lexer (Mistake, Place)
 use self.names (named, resolve, variables)
 use self.scope (
   Later, Scope, Signature, State, World, below, elsewhere, imported, libraryFunction, modules, needModule, needPub, ofLibrary, ownFunction, ownersOf,
-  typeName, typesWith, usedFile)
+  recordWords, typeName, typesWith, usedFile)
 use self.syntax
 use self.types (Type, belowId, plain, splitFile)
 use self.words (parseOf)
@@ -40,6 +40,9 @@ pub moduleFunction(scope: Scope, at: Place, m: String, name: String) → Result 
     needModule(scope.world, at, full)?
     okOr(libraryFunction(scope.world, full), ⟨at, message: f"there is no {full}, or it is not built yet"⟩)
 
+## What other languages call the function that makes such a value.
+makers ← ["from", "new", "make", "of", "create"]
+
 ## Array.repeat, or State.parse of a type of one's own.
 pub member(scope: Scope, at: Place, owner: syntax.Type, name: String) → Result Signature Mistake ←
   world ← scope.world
@@ -50,7 +53,10 @@ pub member(scope: Scope, at: Place, owner: syntax.Type, name: String) → Result
     Some(ty) →
       found ← belowOwn(world, at, typ, name, ty)?
       # Set.from of the library is not meant if the program has a type Set.
-      other ← if isNone(libraryFunction(world, full)) then ""
+      record ← match ty
+        Con(key, _) if name ∈ makers → recordWords(world, key, typ)
+        _ → None
+      other ← if isNone(libraryFunction(world, full)) then getOr(map(record, words ↦ f". {words}"), "")
         else f"; {typ} is a type of this program here, not that of the library. To use both, give it another name"
       okOr(found, ⟨at, message: f"there is no {typ}.{name}{other}"⟩)
     None →

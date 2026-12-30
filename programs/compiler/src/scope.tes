@@ -1,7 +1,7 @@
 # What a place in a program can see: the names of the library, of its file and of the files that this one uses, and its locals. Looks names up and says when one is missing. Works out no
 # types of expressions.
 
-use self.lexer (Mistake, Place)
+use self.lexer (Mistake, Place, quoted, reserved)
 use self.syntax
 use self.typed
 use self.types (Declared, Shape, Store, Table, Type, belowId, empty, plain, splitFile)
@@ -89,9 +89,10 @@ pub type Checked ← Result (typed.Expr, State) Mistake
 ## those that are worked out, with their final types. open: those that are being worked out. again: names that were bound again, the last one last. tried: was there a ? or a guard in this `for` so far?
 ## notes: the names that patterns have bound in this definition, or in this constant.
 ## hints: how often a first argument was looked at with a hint, in this definition (own_first.tes).
+## fields: for records without a type, made when the first one asks (records.tes).
 pub type State ← ⟨
   store: Store, names: I64, later: Array Later, constants: Dict String Worked, open: Array String, again: Array Rebound,
-  notes: Array Note ← [], tried: Bool ← false, hints: I64 ← 0⟩
+  notes: Array Note ← [], tried: Bool ← false, hints: I64 ← 0, fields: Option ByField ← None⟩
   ## A type that is to be found out.
   pub unknown(state: State) → (Type, State) ←
     (ty, store) ← fresh(state.store)
@@ -112,6 +113,11 @@ pub type State ← ⟨
 
   pub askLater(state: State, one: Later) → State ← ⟨..state, later: [..state.later, one]⟩
   pub demand(state: State, one: Demand) → State ← askLater(state, Later.Meets(one))
+
+## For the name of a field all record types that have one. seen: those that the file of this name can name. all: all types; that is asked only for a mistake.
+## alike: for what `shorter` gives of the names of fields these names; with `all`.
+## among: how many types there were, since the tables are made anew when there are more.
+pub type ByField ← ⟨file: String, among: I64, seen: Dict String (Array String), all: Option (Dict String (Array String)), alike: Dict String (Array String)⟩
 
 ## What is asked when all types of a definition are known, one after the other as they came. Covers: do these patterns take every value of the type?
 ## IsWhole: the type in front of Page.fromJson, and that name.
@@ -245,6 +251,28 @@ pub opaqueWords(key: String) → String ← f"{plain(key)} is opaque: only {spli
 pub seenShape(world: World, store: Store, name: String, parts: Array Type) → Shape ← match shapeOf(world.table, store, name, parts)
   Record(_) if ¬world.inLibrary ∧ name ∈ world.library.types → Shape.Basic
   shape → if isForeign(world, name) then Shape.Basic else shape
+
+## A field as it stands in a record: in quotes if it is no name.
+pub fieldText(name: String) → String ←
+  isFirst(rune: Rune) → Bool ← 'a' ≤ rune ∧ rune ≤ 'z' ∨ rune = '_'
+  isName(rune: Rune) → Bool ← isFirst(rune) ∨ 'A' ≤ rune ∧ rune ≤ 'Z' ∨ '0' ≤ rune ∧ rune ≤ '9'
+  runes ← toRunes(name)
+  isPlain ← ¬isEmpty(runes) ∧ name ≠ "_" ∧ isFirst(runes[0]) ∧ all(runes, isName) ∧ name ∉ reserved
+  if isPlain then name else quoted(name, '"')
+
+## How a record with these fields is written, without its values.
+pub blank(fields: Array String) → String ←
+  all ← map(fields, field ↦ f"{fieldText(field)}: …")
+  f"⟨{join(if length(all) > 6 then [..take(all, 6), "…"] else all, ", ")}⟩"
+
+## For Input(…), … → Input and Input.from(…), where Input is a record type whose fields are seen here.
+pub recordWords(world: World, key: String, name: String) → Option String ←
+  guard entry(world.table, key) is Some(declared) ∧ declared.shape is Record(fields) else None
+  guard ¬isForeign(world, key) ∧ (world.inLibrary ∨ key ∉ world.library.types) else None
+  names ← map(fields, ((field, _)) ↦ field)
+  # Page … for a Page a; a short name for a type has its parameters already.
+  params ← if splitName(name).1 = plain(key) then join(map(declared.params, _ ↦ " …"), "") else ""
+  Some(f"{name} is a record type, and a record has no name in front: write {blank(names)}, or first value: {name}{params} ← ⟨…⟩")
 
 pub noRecord(world: World, store: Store, ty: Type) → String ← match look(store, ty)
   Con(key, _) if isForeign(world, key) → opaqueWords(key)

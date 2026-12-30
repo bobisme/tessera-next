@@ -24,7 +24,7 @@ use self.words (parseBody)
 pub type Defined ← Result ((typed.Definition, Array Mistake), State) Mistake
 
 ## Behind a definition: its constants stay, and nothing else.
-rest(state: State) → State ← ⟨..noState, names: state.names, constants: state.constants⟩
+rest(state: State) → State ← ⟨..noState, names: state.names, constants: state.constants, fields: state.fields⟩
 
 pub define(world: World, state: State, definition: syntax.Definition) → Defined ←
   scope: Scope ← ⟨world, locals: Locals.NoLocals, vars: [], given: [], returns: None, check, ..⟩

@@ -6,7 +6,8 @@ use self.fit (expect, inside, mismatch, needInside)
 use self.lexer (Mistake, Place)
 use self.names (variables)
 use self.sides (inWords)
-use self.scope (Checked, Local, Scope, State, World, inTurn, isForeign, isPub, noRecord, ofLibrary, opaqueWords, ownFunction, seenShape, typeName)
+use self.scope (
+  ByField, Checked, Local, Scope, State, World, blank, fieldText, inTurn, isForeign, isPub, noRecord, ofLibrary, opaqueWords, ownFunction, seenShape, typeName)
 use self.syntax
 use self.typed
 use self.types (Declared, Shape, Store, Table, Type, defaultName, plain, splitFile)
@@ -26,37 +27,178 @@ defaultOf(scope: Scope, state: State, at: Place, typeName: String, parts: Array 
   if isEmpty(variables(value.ty)) then Ok((⟨shape: typed.ExprShape.Constant(name), ty, at⟩, state))
   else Ok((⟨shape: typed.ExprShape.Call(⟨shape: typed.ExprShape.Global(name, parts), ty: Type.Fun([], ty), at⟩, []), ty, at⟩, state))
 
-## The types that a record with just these fields and without a hint can have: those that this file can name. They can be thousands, so the fields come first.
-seenTypes(world: World, fields: Array String) → Array String ←
-  fits(key: String) → Bool ← entry(world.table, key) is Some(one) ∧ hasFields(one, fields)
-  if world.inLibrary then filter(keys(world.table.known), fits)
+## The types that a record without a hint can have: those that this file can name.
+seenTypes(world: World) → Array String ←
+  if world.inLibrary then keys(world.table.known)
   else
     ofFiles ← flatMap(items(world.file.uses), m ↦
       names ← must(world.files[m]).names
-      filterMap(entries(names.types), ((name, key)) ↦ if fits(key) ∧ isPub(names, "type", name) then Some(key) else None))
-    distinct([..filter(values(world.file.names.types), fits), ..ofFiles])
+      filterMap(entries(names.types), ((name, key)) ↦ if isPub(names, "type", name) then Some(key) else None))
+    distinct([..values(world.file.names.types), ..ofFiles])
 
-## Is this a record with just these fields?
-hasFields(declared: Declared, fields: Array String) → Bool ←
-  declared.shape is Record(own) ∧ length(own) = length(fields) ∧ all(own, ((field, _)) ↦ field ∈ fields)
+fieldsOf(world: World, key: String) → Array String ← match entry(world.table, key)
+  Some(one) if one.shape is Record(fields) → fields[].0
+  _ → []
+
+byField(world: World, types: Array String) → Dict String (Array String) ←
+  pairs ← flatMap(types, key ↦ map(fieldsOf(world, key), field ↦ (field, key)))
+  mapValues(groupBy(pairs, .0), some ↦ some[].1)
+
+## There can be thousands of types and hundreds of such records, so nothing goes through all types for one record. withAll: for a mistake.
+pub withFields(world: World, state: State, withAll: Bool) → State ←
+  among ← length(world.table.known) + length(world.table.new)
+  made ← match state.fields
+    Some(made) if made.file = world.file.name ∧ made.among = among → made
+    _ → ⟨file: world.file.name, among, seen: byField(world, seenTypes(world)), all: None, alike: Dict.from([])⟩
+  if ¬withAll ∨ isSome(made.all) then ⟨..state, fields: Some(made)⟩
+  else
+    parts ← flatMap(keys(made.seen), field ↦ map(shorter(field), part ↦ (part, field)))
+    alike ← mapValues(groupBy(parts, .0), some ↦ some[].1)
+    ⟨..state, fields: Some(⟨..made, all: Some(byField(world, keys(world.table.known))), alike⟩)⟩
+
+## A word, and what is left of it without one of its letters. Two words that differ by one letter, or in which two have changed places, have one of these in
+## common.
+shorter(word: String) → Array String ←
+  runes ← toRunes(word)
+  distinct([word, ..map(0..<length(runes), i ↦ String.from([..take(runes, i), ..drop(runes, i + 1)]))])
+
+## These fields, each with the types that have it: the one that the fewest have comes first.
+rarestFirst(table: Dict String (Array String), mine: Array String) → Array (Array String) ←
+  sortBy(map(mine, field ↦ (field, getOr(table[field], []))), ((field, types)) ↦ (length(types), field))[].1
+
+justThese(world: World, table: Dict String (Array String), mine: Array String) → Array String ← match rarestFirst(table, mine)
+  [types, .._] → filter(types, key ↦
+    own ← fieldsOf(world, key)
+    length(own) = length(mine) ∧ all(own, field ↦ field ∈ mine))
+  [] → filter(seenTypes(world), key ↦ entry(world.table, key) is Some(one) ∧ one.shape is Record([]))
+
+## Most likely the type stands in another file, and only its name is missing here: one of those that this file uses, also through others.
+elsewhere(world: World, tables: ByField, mine: Array String) → Array String ←
+  fitting ← filter(justThese(world, getOr(tables.all, Dict.from([])), mine), key ↦
+    (file, _) ← splitFile(key)
+    one ← must(entry(world.table, key))
+    file ≠ "" ∧ file ≠ world.file.name ∧ file ∈ world.file.reaches ∧ ¬one.closed ∧ ¬one.opaque)
+  seen ← if isEmpty(fitting) then [] else justThese(world, tables.seen, mine)
+  map(sort(filter(fitting, key ↦ key ∉ seen)), key ↦ f"'use self.{splitFile(key).0} ({plain(key)})'")
+
+## Most likely the same word: one letter more, less or another, or two that have changed places.
+isClose(one: String, other: String) → Bool ←
+  (a, b) ← (toRunes(one), toRunes(other))
+  (n, m) ← (length(a), length(b))
+  guard abs(n - m) ≤ 1 ∧ min(n, m) ≥ 3 else false
+  front(i: I64) → I64 ← if i < min(n, m) ∧ a[i] = b[i] then front(i + 1) else i
+  start ← front(0)
+  behind(i: I64) → I64 ← if i < min(n, m) - start ∧ a[n - 1 - i] = b[m - 1 - i] then behind(i + 1) else i
+  end ← behind(0)
+  match (n - start - end, m - start - end)
+    (2, 2) → a[start] = b[start + 1] ∧ a[start + 1] = b[start]
+    (some, others) → some ≤ 1 ∧ others ≤ 1
+
+## far: how far a record is from a type, the smaller the closer. pairs: misspelled fields, and what they should be. lacking: fields that it has not;
+## extra: those that are too many.
+type Near ← ⟨far: (I64, I64), pairs: Array (String, String), lacking: Array String, extra: Array String⟩
+
+## None if they have too little in common, or if it is further away than `most`.
+differs(mine: Array String, theirs: Array String, most: I64) → Option Near ←
+  (lacking, extra) ← (filter(theirs, field ↦ field ∉ mine), filter(mine, field ↦ field ∉ theirs))
+  (l, e) ← (length(lacking), length(extra))
+  common ← length(theirs) - l
+  guard abs(l - e) ≤ common ∧ min(l, e) ≤ common + 3 ∧ min(l, e) + 2 × abs(l - e) ≤ most ∧ (l = e ∨ max(l, e) ≤ common) else None
+  start: Near ← ⟨far: (0, -common), pairs: [], lacking, extra: []⟩
+  # With so little in common each of them has to be misspelled.
+  isAll ← max(l, e) > common
+  found ← foldWhile(extra, start, (so, field) ↦ match find(so.lacking, isClose(field, _))
+    Some(other) → Step.Continue(⟨..so, pairs: [..so.pairs, (field, other)], lacking: filter(so.lacking, one ↦ one ≠ other)⟩)
+    None if isAll → Step.Stop(⟨..so, extra: [field]⟩)
+    None → Step.Continue(⟨..so, extra: [..so.extra, field]⟩))
+  rest ← length(found.lacking) + length(found.extra)
+  if rest = 0 ∨ length(found.pairs) + rest ≤ common then Some(⟨..found, far: (length(found.pairs) + 2 × rest, -common)⟩) else None
+
+type Closest ← ⟨looked: Set String, least: (I64, I64), found: Array (String, Near)⟩
+
+## The type that comes closest, or the two or three: what to say about it, and whether only a word is misspelled. A type that has none of the n fields of
+## the record that the fewest types have is at least n away, so few types are looked at.
+closest(world: World, tables: ByField, mine: Array String) → Array (String, Bool) ←
+  count ← length(mine)
+  lookAt(so: Closest, key: String) → Closest ←
+    if key ∈ so.looked then so
+    else
+      so ← ⟨..so, looked: insert(so.looked, key)⟩
+      match if isForeign(world, key) then None else differs(mine, fieldsOf(world, key), so.least.0)
+        Some(near) if near.far < so.least → ⟨..so, least: near.far, found: [(key, near)]⟩
+        Some(near) if near.far = so.least → ⟨..so, found: [..so.found, (key, near)]⟩
+        _ → so
+  start: Closest ← ⟨looked: Set.from([]), least: (1000000, 0), found: []⟩
+  # At least (count - 3) / 2 fields are the same, see `differs`.
+  so ← foldWhile(enumerate(take(rarestFirst(tables.seen, mine), count - max(0, (count - 2) // 2) + 1)), start, (so, (i, types)) ↦
+    so ← fold(types, so, lookAt)
+    if so.least.0 > i then Step.Continue(so) else Step.Stop(so))
+  # Each of its fields is misspelled.
+  so ← if count = 0 ∨ count > 3 ∨ so.least.0 ≤ count then so
+    else
+      alike ← distinct(flatMap(shorter(mine[0]), part ↦ getOr(tables.alike[part], [])))
+      fold(filter(alike, isClose(mine[0], _)), so, (all, field) ↦ fold(tables.seen[field] → must, all, lookAt))
+  if length(so.found) > 3 then [] else sortBy(map(so.found, ((key, near)) ↦
+    words ← [
+      ..map(near.pairs, ((field, other)) ↦ f"write {fieldText(other)} in place of {fieldText(field)}"),
+      ..map(near.lacking, field ↦ f"{fieldText(field)} is missing"),
+      ..map(near.extra, field ↦ f"it has no {fieldText(field)}")]
+    (f"{typeName(world, key)} comes closest: {join(words, ", ")}", isEmpty(near.lacking) ∧ isEmpty(near.extra))), .0)
+
+## types: the fields of each record without a type, once. others: what else to write for some of them.
+type Missing ← ⟨known: Array (Array String), types: Array (Array String), others: Array String⟩
+
+## The records in this expression that have no type either.
+missing(world: World, tables: ByField, so: Missing, e: syntax.Expr) → Missing ← match e.shape
+  Record(New, fields) →
+    own ← fields[].0
+    within(before: Missing) → Missing ← fold(fields[].1, before, (all, one) ↦ missing(world, tables, all, one))
+    also(words: String) → Missing ←
+      text ← f". For {blank(own)} in it{words}"
+      if text ∈ so.others then so else ⟨..so, others: [..so.others, text]⟩
+    if sort(own) ∈ so.known then within(so)
+    else if ¬isEmpty(filter(justThese(world, tables.seen, own), key ↦ ¬isForeign(world, key))) then so
+    else match (elsewhere(world, tables, own), closest(world, tables, own))
+      ([], near) if any(near, .1) → also(f", {join(near[].0, "; ")}")
+      ([], _) → within(⟨..so, known: [..so.known, sort(own)], types: [..so.types, own]⟩)
+      (uses, _) → also(f" write {join(uses, " or ")}")
+  # Its type says what the records in it are.
+  Let(binding, body) if isSome(binding.annotation) → missing(world, tables, so, body)
+  _ → fold(syntax.inside(e), so, (all, one) ↦ missing(world, tables, all, one))
+
+## For a record of no known type: the type that comes closest, and how to write a new one, also for the records in it. A slip of the pen needs no new type.
+near(world: World, tables: ByField, mine: Array String, values: Array syntax.Expr) → String ←
+  all ← closest(world, tables, mine)
+  words ← if isEmpty(all) then "" else f" {join(all[].0, "; ")}"
+  if any(all, .1) then words
+  else
+    start: Missing ← ⟨known: [sort(mine)], types: [], others: []⟩
+    more ← fold(values, start, (so, one) ↦ missing(world, tables, so, one))
+    types ← map(enumerate([mine, ..more.types]), ((i, fields)) ↦ f"type Name{if i = 0 then "" else f"{i + 1}"} ← {blank(fields)}")
+    create ← match types
+      [..first, last] if ¬isEmpty(first) → f"For new ones write {join(first, ", ")} and {last} above; the records here can stay as they are"
+      _ → f"For a new one write {join(types, "")} above; the record here can stay as it is"
+    f"{words}{if isEmpty(all) then "" else "."} {create}{join(more.others, "")}"
+
+noType ← "no record type"
+
+## Is this the mistake of a record without a type? Then the next one asks for the same tables.
+pub isOfNoType(mistake: Mistake) → Bool ← startsWith(mistake.message, noType)
 
 ## The type of a record that nobody has said: the one record type with these fields.
-guessed(scope: Scope, state: State, at: Place, fields: Array String) → Result (Type, State) Mistake ←
+guessed(scope: Scope, state: State, at: Place, fields: Array (String, syntax.Expr)) → Result (Type, State) Mistake ←
   world ← scope.world
-  seen ← seenTypes(world, fields)
-  match filter(seen, key ↦ ¬isForeign(world, key))
+  mine ← fields[].0
+  state ← withFields(world, state, false)
+  match filter(justThese(world, must(state.fields).seen, mine), key ↦ ¬isForeign(world, key))
     [key] →
       (types, state) ← unknowns(state, length(must(entry(world.table, key)).params))
       Ok((Type.Con(key, types), state))
     [] →
-      # Most likely the type stands in another file, and only its name is missing here: one of those that this file uses, also through others.
-      fitting ← filter(entries(world.table.known), ((_, one)) ↦ hasFields(one, fields))
-      others ← sort(filterMap(fitting, ((key, one)) ↦
-        (file, name) ← splitFile(key)
-        couldBe ← file ≠ "" ∧ file ≠ world.file.name ∧ file ∈ world.file.reaches ∧ ¬one.closed ∧ ¬one.opaque ∧ key ∉ seen
-        if couldBe then Some(f"'use self.{file} ({name})'") else None))
-      Err(⟨at, message: if isEmpty(others) then "no record type has just these fields"
-        else f"no record type that this file can name has just these fields; write {join(others, " or ")}"⟩)
+      tables ← must(withFields(world, state, true).fields)
+      Err(⟨at, message: match elsewhere(world, tables, mine)
+        [] → f"{noType} has just these fields.{near(world, tables, mine, fields[].1)}"
+        others → f"{noType} that this file can name has just these fields; write {join(others, " or ")}"⟩)
     several →
       Err(⟨at, message: f"{join(sort(map(several, key ↦ typeName(world, key))), " and ")} have these fields; say which one is meant"⟩)
 
@@ -75,7 +217,7 @@ pub record(scope: Scope, state: State, at: Place, want: Type, base: syntax.Base,
     (None, Con(_, _)) → (want, state)
     (None, _) if base is Defaults →
       Err(⟨at, message: "the type of this record is not known here; give it one, as in settings: Settings ← ⟨..⟩"⟩)?
-    (None, _) → guessed(scope, state, at, names)?
+    (None, _) → guessed(scope, state, at, fields)?
   state ← expect(scope, state, at, want, ty)?
   match old
     Some((_, value)) → needInside(scope, state.store, value)?

@@ -93,8 +93,8 @@ src/check.ml
 
 == a record without a hint can have a type that this file cannot name
 src/scope.ml
---   if env.in_library || env.world.helpers then List.filter
-++   if true then List.filter
+--   if env.in_library || env.world.helpers then List.of_seq
+++   if true then List.of_seq
 
 == a second name lets a type without pub out
 src/declarations.ml

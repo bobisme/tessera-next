@@ -185,3 +185,75 @@ test half
   (half(Pair(1, 2), 3)) ⇒ 3
   half(Pair(1, 2), 3) ⇒ 3
 -- 7:3: test half calls half already, so write only the arguments: Pair(1, 2), 3 ⇒ 3; if half(half(…)) is meant, give the row a name or put brackets around the call
+
+== a call of another language in place of the result
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test ratio
+  ratio(7, 2) |> should.equal(3)
+-- 3:15: expected ⇒ and the result, as in 7, 2 ⇒ 3, found |
+
+== a test without assert
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test "ratio"
+  ratio(7, 2) = 3
+-- 3:3: a test says what holds with assert: assert ratio(7, 2) = 3
+
+== a test with several conditions without assert
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test "ratio"
+  ratio(7, 2) ≠ 4 ∧ true
+-- 3:3: a test says what holds with assert: assert ratio(7, 2) ≠ 4 ∧ true
+
+== no comparison, so nothing is said about assert
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test "ratio"
+  ratio(7, 2)
+-- 3:3: expected assert or a binding, found ratio
+
+== an if in a test
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test "ratio"
+  if 1 = 1 then ratio(7, 2)
+-- 3:3: expected assert or a binding, found if
+
+== let in a test
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test "ratio"
+  let x = 3
+  assert ratio(7, 2) = x
+-- 3:3: a name gets its value without let: x ← …
+
+== a colon behind the function of a test
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test ratio:
+  7, 2 ⇒ 3
+-- 2:11: no colon stands here; what belongs to it follows on the next lines, further in
+
+== a colon behind the name of a test
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test "ratio":
+  assert ratio(7, 2) = 3
+-- 2:13: no colon stands here; what belongs to it follows on the next lines, further in
+
+== a colon behind the name of a property
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+property "ratio":
+  for a: I64
+    assert ratio(a, 1) = a
+-- 2:17: no colon stands here; what belongs to it follows on the next lines, further in
+
+== a match over several lines and no result
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test ratio
+  match 1
+    1 → 2
+    _ → 3
+-- 3:3: this row has no ⇒ and no result, as in 7, 2 ⇒ 3
+
+== a result over several lines is not written back
+ratio(a: I64, b: I64) → I64 ← quotient(a, b)
+test ratio
+  7, 2 = match 1
+    1 → 2
+    _ → 3
+-- 3:8: between the arguments and the result stands ⇒: 7, 2 ⇒ …

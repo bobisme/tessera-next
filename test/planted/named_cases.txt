@@ -10,8 +10,8 @@ src/scope.ml
 
 == a short case is made if only one type has it
 src/scope.ml
---           | None, [] -> no_case env pos name
-++           | None, [] -> no_case env pos name
+--           | None, [] -> no_case ~making:true env pos name
+++           | None, [] -> no_case ~making:true env pos name
 ++           | None, [ (_, key) ] -> Option.get (case_in env.world.table key own)
 
 == the message names all types, also if one is wanted

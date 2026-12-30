@@ -1002,11 +1002,22 @@ let last_in_row p sign =
   in
   go p.i 0 None
 
+(* Does a line of its own begin in there? Then it cannot be said again in one line. *)
+let over_lines p from until = Array.exists (fun lexeme -> lexeme.first) (Array.sub p.tokens (from + 1) (max 0 (until - from - 1)))
+
+(* ratio(7, 2) = 3, where assert is missing. *)
+let compares p =
+  (match (raw p).token with WORD _ | LOWER "for" -> false | _ -> true)
+  && List.exists (fun sign -> fst (last_in_row p sign) <> None) [ "="; "≠"; "<"; "≤"; ">"; "≥" ]
+
 let statement p =
   let at = pos p in
   if is_word p "assert" then (
     advance p;
     Assert (expr p, at))
+  else if peek p = LOWER "let" && (match (next p).token with LOWER _ -> true | _ -> false) then (
+    advance p;
+    error at "a name gets its value without let: %s ← …" (words_of p p.i (p.i + 1)))
   else if is_guard p then error at "a guard ends the function around it, and a test is none; write assert"
   else if is_binding p then Bind (binding p)
   else
@@ -1016,9 +1027,12 @@ let statement p =
     | Some sign, stop ->
         error (pos p) "rows with ⇒ stand below the name of a function, as in test quotient; here write assert %s = %s" (shortened 80 (words_of p p.i sign))
           (shortened 80 (words_of p (sign + 1) stop))
+    | None, stop when compares p && not (over_lines p p.i stop) -> error (pos p) "a test says what holds with assert: assert %s" (shortened 80 (words_of p p.i stop))
     | None, _ -> fail p "assert or a binding"
 
-let below p what read = if starts_below p then lines_of p read else error (pos p) "expected %s on the next lines, further in" what
+let below p what read =
+  if is p ":" then error (pos p) "no colon stands here; what belongs to it follows on the next lines, further in";
+  if starts_below p then lines_of p read else error (pos p) "expected %s on the next lines, further in" what
 
 (* ---- rows: "whole part": 7, 2 ⇒ 3, or without the name ---- *)
 
@@ -1043,7 +1057,8 @@ let row p name =
   let from = p.i in
   let better sign stop =
     let first, last = Option.value (own_call p name sign) ~default:(from, sign) in
-    shortened 80 (words_of p first last) ^ " ⇒ " ^ shortened 80 (words_of p (sign + 1) stop)
+    let short from until = if over_lines p from until then "…" else shortened 80 (words_of p from until) in
+    short first last ^ " ⇒ " ^ short (sign + 1) stop
   in
   (match (peek p, (next p).token) with
   | LOWER word, SIGN ":" when label = None -> error (pos p) "the name of a row is a text, or left out: \"%s\": …" word
@@ -1059,9 +1074,14 @@ let row p name =
   | None, _ -> (
       if label = None && (is_word p "assert" || peek p = LOWER "let" || is_binding p) then
         error (pos p) "below test %s stand only rows such as 7, 2 ⇒ 3; for bindings and assert give the test a text as its name: test %s" name (quoted name);
-      match (last_in_row p "=", last_in_row p "→") with
-      | (Some sign, stop), _ | _, (Some sign, stop) -> error p.tokens.(sign).at "between the arguments and the result stands ⇒: %s" (better sign stop)
-      | _ -> ()));
+      let between (sign, stop) =
+        match sign with
+        (* The → of a match over several lines belongs to that. *)
+        | Some sign when not (over_lines p from sign) -> error p.tokens.(sign).at "between the arguments and the result stands ⇒: %s" (better sign stop)
+        | _ -> ()
+      in
+      between (last_in_row p "=");
+      between (last_in_row p "→")));
   let rec go found =
     let found = expr p :: found in
     if accept p "," then go found else List.rev found
@@ -1070,7 +1090,7 @@ let row p name =
   let input = words_of p from p.i in
   (* Not on the next line, where the row has ended. *)
   if peek p = END then error rpos "this row has no ⇒ and no result, as in 7, 2 ⇒ 3";
-  expect p "⇒";
+  if not (accept p "⇒") then fail p "⇒ and the result, as in 7, 2 ⇒ 3";
   { label; input; arguments; expected = expr p; rpos }
 
 let test p at =

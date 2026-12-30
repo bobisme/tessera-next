@@ -27,6 +27,8 @@ let check_library text =
       below_names = Hashtbl.create 16;
       has_owners = Hashtbl.create 1;
       reaches = Hashtbl.create 4;
+      seen_fields = ref None;
+      all_fields = ref None;
       helpers = false;
     }
   in
@@ -136,6 +138,8 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
       below_names = Hashtbl.create 16;
       has_owners = Hashtbl.create 1;
       reaches = Hashtbl.create 4;
+      seen_fields = ref None;
+      all_fields = ref None;
       helpers;
     }
   in
@@ -174,7 +178,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
     if not (fresh || Hashtbl.mem needed source.name) then None
     else
       let world =
-        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Hashtbl.of_seq (Seq.return (source.name, ())) }
+        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Hashtbl.of_seq (Seq.return (source.name, ())); seen_fields = ref None; all_fields = ref None }
       in
       let definitions = Lazy.force (if fresh then source.definitions else source.outline) in
       made_kinds := [];

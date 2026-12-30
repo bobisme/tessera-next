@@ -46,8 +46,14 @@ and world = {
   below_names : (string, string list) Hashtbl.t; (* the same by their names: for `name` all types that have one *)
   has_owners : (string, bool * bool Lazy.t) Hashtbl.t; (* in_owners below, for the names that somebody has asked for in this file *)
   reaches : (string, unit) Hashtbl.t; (* this file and those that it uses, also through others: a value of their types can come here *)
+  seen_fields : by_field option ref; (* of the types that this file can name: made when somebody first asks, see Records *)
+  all_fields : by_field option ref; (* of all types *)
   helpers : bool; (* for tests of the library itself: nothing is hidden *)
 }
+
+(* For the name of a field all record types that have one. `among`: how many types there were, since a table is made anew when there are more,
+   and for another file (`by`) or another program (`source`). *)
+and by_field = { among : int; by : string; source : Types.table; having : (string, string list) Hashtbl.t; alike : (string, string list) Hashtbl.t Lazy.t (* see `shorter` *) }
 
 type env = {
   world : world;
@@ -233,7 +239,39 @@ let rec type_key env pos typ =
   | None, _ when world == env.world && Hashtbl.mem env.world.library.types own && not (is_hidden env.world ~library:env.in_library "type" own) -> Some own
   | None, _ -> None
 
-let need_seen env pos key = if is_foreign env.world key then error pos "%s" (opaque_words key)
+(* How this file gets a value of an opaque type, which it calls `typ`: a function with pub in the file of that type, one that needs no such value itself. *)
+let giver env key typ =
+  let file = fst (split_file key) in
+  let rec has ty = match look ty with Con (name, parts) -> name = key || List.exists has parts | Tuple parts -> List.exists has parts | Fun (params, result) -> List.exists has (result :: params) | _ -> false in
+  let is_it ty = match look ty with Con (name, _) -> name = key | _ -> false in
+  let one place name (f : signature) found =
+    let add wrapped behind = ((wrapped, place, name), Printf.sprintf "; %s(%s) gives one%s" name (if f.ptypes = [] then "" else "…") behind) :: found in
+    if List.exists has f.ptypes then found
+    else
+      match look f.result with
+      | Con (name, _) when name = key -> add 0 ""
+      | Con ("Option", [ inner ]) when is_it inner -> add 1 ", in an Option"
+      | Con ("Result", inner :: _) when is_it inner -> add 1 ", in a Result"
+      | _ -> found
+  in
+  let start = below_id key "" in
+  let below id (f, is_open) found =
+    if not (is_open && String.starts_with ~prefix:start id) then found
+    else
+      let name = String.sub id (String.length start) (String.length id - String.length start) in
+      if counts_everywhere name then found else one 0 (typ ^ "." ^ name) f found
+  in
+  let own name (f : signature) found = if fst (split_file f.id) = file then one 1 name f found else found in
+  let found = Hashtbl.fold own env.world.program.functions (Hashtbl.fold below env.world.below []) in
+  let found =
+    match Hashtbl.find_opt env.world.files file with
+    | Some other -> Hashtbl.fold (fun name f found -> if is_pub other.program "value" name && fst (split_file f.id) = file then one 1 (file ^ "." ^ name) f found else found) other.program.functions found
+    | None -> found
+  in
+  match List.sort compare found with (_, words) :: _ -> words | [] -> ""
+
+(* `by`: how the file calls the type, where it tries to make such a value. *)
+let need_seen ?by env pos key = if is_foreign env.world key then error pos "%s%s" (opaque_words key) (match by with Some typ -> giver env key typ | None -> "")
 
 (* Has this file a type of its own with the name of one of the library? Then that one has no name here. *)
 let hides env typ = (not env.in_library) && has env.world.program "type" typ
@@ -275,49 +313,73 @@ let wanted_way env want own =
 (* type Row ← Array Shape. *)
 let is_second_name env typ = match of_file env.world typ with Some (other, own) -> Hashtbl.mem other.program.aliases own | None -> Hashtbl.mem env.world.program.aliases typ
 
-let case_of_type env ?want pos typ name =
+let case_of_type env ?want ?(making = false) pos typ name =
   match type_key env pos typ with
   | None when is_second_name env typ -> error pos "%s has no cases" typ
   | None -> (match of_file env.world typ with Some _ -> () | None -> need_use env.world ~library:env.in_library pos typ); error pos "there is no type %s%s" typ (instead (Option.to_list (wanted_way env want name)))
   | Some key -> (
-      need_seen env pos key;
+      need_seen ?by:(if making then Some typ else None) env pos key;
       match (case_in env.world.table key name, (Hashtbl.find env.world.table key).shape) with
       | Some case, _ -> case
       | None, Cases _ -> error pos "%s has no case %s; %s" typ name (the_cases env.world.table key)
       | None, _ -> error pos "%s has no cases" typ)
 
 (* The only case of a type with the same name: Cents, or money.Cents for that of another file. *)
-let only_case env pos name =
+let only_case ~making env pos name =
   match type_key env pos name with
   | None -> None
   | Some key -> (
       let own = snd (split_name name) in
       match (Hashtbl.find env.world.table key).shape with
-      | Cases [ (case, _) ] when case = own -> need_seen env pos key; case_in env.world.table key own
+      | Cases [ (case, _) ] when case = own -> need_seen ?by:(if making then Some name else None) env pos key; case_in env.world.table key own
       | _ -> None)
 
-let short_case env pos name = match List.assoc_opt name always_short with Some key -> case_in env.world.table key name | None -> only_case env pos name
+let short_case ?(making = false) env pos name = match List.assoc_opt name always_short with Some key -> case_in env.world.table key name | None -> only_case ~making env pos name
 
-let no_case env pos name =
+(* A field as it stands in a record: in quotes if it is no name. *)
+let field_text name =
+  let is_first c = ('a' <= c && c <= 'z') || c = '_' in
+  let is_name c = is_first c || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') in
+  if name <> "" && name <> "_" && is_first name.[0] && String.for_all is_name name && not (List.mem name Lexer.reserved) then name else quoted name
+
+(* How a record with these fields is written, without its values. *)
+let blank fields =
+  let all = List.map (fun field -> field_text field ^ ": …") fields in
+  "⟨" ^ String.concat ", " (if List.length all > 6 then List.filteri (fun i _ -> i < 6) all @ [ "…" ] else all) ^ "⟩"
+
+(* For Input(…), … → Input and Input.from(…), where Input is a record type whose fields are seen here. *)
+let record_words env key name =
+  let hidden = is_foreign env.world key || ((not env.in_library) && Hashtbl.mem env.world.library.types key) in
+  let declared : declared = Hashtbl.find env.world.table key in
+  match declared.shape with
+  | Record fields when not hidden ->
+      (* Page … for a Page a; a short name for a type has its parameters already. *)
+      let params = if snd (split_name name) = plain key then String.concat "" (List.map (fun _ -> " …") declared.params) else "" in
+      Some (Printf.sprintf "%s is a record type, and a record has no name in front: write %s, or first value: %s%s ← ⟨…⟩" name (blank (List.map fst fields)) name params)
+  | _ -> None
+
+let no_case ?(making = false) env pos name =
   let own = snd (split_name name) in
   (* Of an opaque type that is imported by name. *)
-  let has_it _ key found = if is_foreign env.world key && case_in env.world.table key own <> None then key :: found else found in
-  List.iter (need_seen env pos) (List.sort compare (Hashtbl.fold has_it env.world.program.types []));
+  let has_it typ key found = if is_foreign env.world key && case_in env.world.table key own <> None then (key, typ) :: found else found in
+  List.iter (fun (key, typ) -> need_seen ?by:(if making then Some typ else None) env pos key) (List.sort compare (Hashtbl.fold has_it env.world.program.types []));
   (match of_file env.world name with
-  | Some (other, _) -> List.iter (fun (typ, key) -> need_seen env pos key; need_pub other pos "type" typ) (List.sort compare (Hashtbl.fold (fun typ key found -> if case_in env.world.table key own <> None then (typ, key) :: found else found) other.program.types []))
+  | Some (other, _) -> List.iter (fun (typ, key) -> need_seen ?by:(if making then Some (other.file ^ "." ^ typ) else None) env pos key; need_pub other pos "type" typ) (List.sort compare (Hashtbl.fold (fun typ key found -> if case_in env.world.table key own <> None then (typ, key) :: found else found) other.program.types []))
   | None -> need_use env.world ~library:env.in_library pos name);
   match type_key env pos name with
+  | Some key when is_foreign env.world key -> error pos "%s%s" (opaque_words key) (if making then giver env key name else "")
   | Some key when (match (Hashtbl.find env.world.table key).shape with Cases _ -> true | _ -> false) -> error pos "%s is a type; %s" name (the_cases env.world.table key)
+  | Some key when record_words env key name <> None -> error pos "%s" (Option.get (record_words env key name))
   | _ -> ( match of_file env.world name with Some (other, own) -> error pos "there is no case %s in %s.tes" own other.file | None -> error pos "there is no case %s" name)
 
 (* A case where it is made: with its type in front, Edge.Skip. `want`: the type that is wanted there. *)
 let find_case env ?want pos name =
   match split_case name with
-  | Some (typ, own) -> case_of_type env ?want pos typ own
+  | Some (typ, own) -> case_of_type env ?want ~making:true pos typ own
   | None -> (
       let refuse way = error pos "write %s: a case is made with its type in front" way in
       let wanted = lazy (wanted_way env want (snd (split_name name))) in
-      match short_case env pos name with
+      match short_case ~making:true env pos name with
       (* Ok where a type of one's own with an Ok is wanted. *)
       | Some case when (match Option.map look want with Some (Con (key, _)) -> key <> case.type_name && Lazy.force wanted <> None | _ -> false) -> refuse (Option.get (Lazy.force wanted))
       | Some case -> case
@@ -326,7 +388,7 @@ let find_case env ?want pos name =
           let mine, library = types_with_case env own in
           match (Lazy.force wanted, mine @ library) with
           | Some way, _ -> refuse way
-          | None, [] -> no_case env pos name
+          | None, [] -> no_case ~making:true env pos name
           | None, all -> refuse (ways env own all)))
 
 (* A case in a pattern for a value of type `ty`: Skip, and Edge.Skip too. If the type is not known yet, the name has to tell it. *)
@@ -379,24 +441,68 @@ let is_reached env = Cover.is_reached ~grows:(grows env) env.world.table
 
 let cover_impossible env = Impossible.check ~grows:(grows env) ~is_foreign:(is_foreign env.world) ~name:(written env.world) env.world.table
 
-(* The types that a record without a hint can have, if `fits` says yes: those that this file can name. *)
-let seen_types env fits =
-  let add key found = if fits (Hashtbl.find env.world.table key) then key :: found else found in
-  let all table = Hashtbl.fold (fun _ key found -> add key found) table [] in
-  let pub other = Hashtbl.fold (fun name key found -> match add key [] with [] -> found | one -> if is_pub other.program "type" name then one @ found else found) other.program.types [] in
-  if env.in_library || env.world.helpers then List.filter (fun key -> add key [] <> []) (List.of_seq (Hashtbl.to_seq_keys env.world.table))
+(* The types that a record without a hint can have: those that this file can name. *)
+let seen_types env =
+  let all table = Hashtbl.fold (fun _ key found -> key :: found) table [] in
+  let pub other = Hashtbl.fold (fun name key found -> if is_pub other.program "type" name then key :: found else found) other.program.types [] in
+  if env.in_library || env.world.helpers then List.of_seq (Hashtbl.to_seq_keys env.world.table)
   else List.sort_uniq compare (all env.world.program.types @ List.concat_map pub (List.of_seq (Hashtbl.to_seq_values env.world.files)))
 
-(* The others of the files that this one uses, also through others: those that it could name with one more `use`. *)
-let unseen_types env fits =
-  let seen = seen_types env fits in
-  let could key declared found =
-    if not (fits declared) then found else
-    let file = fst (split_file key) in
-    if file <> "" && file <> env.world.file && Hashtbl.mem env.world.reaches file && (not (Hashtbl.mem env.world.closed key)) && (not declared.opaque) && not (List.mem key seen) then key :: found
-    else found
+(* A word, and what is left of it without one of its letters. Two words that differ by one letter, or in which two have changed places, have one of these in common. *)
+let shorter word =
+  let rec go i found =
+    if i >= String.length word then found
+    else
+      let next = i + Uchar.utf_decode_length (String.get_utf_8_uchar word i) in
+      go next ((String.sub word 0 i ^ String.sub word next (String.length word - next)) :: found)
   in
-  List.sort compare (Hashtbl.fold could env.world.table [])
+  List.sort_uniq compare (word :: go 0 [])
+
+(* There can be thousands of types and hundreds of such records, so nothing goes through all types for one record. *)
+let by_field kept env keys =
+  let among = Hashtbl.length env.world.table in
+  match !kept with
+  | Some made when made.among = among && made.by = env.world.file && made.source == env.world.table -> made
+  | _ ->
+      let having = Hashtbl.create 64 in
+      let add key =
+        match (Hashtbl.find env.world.table key).shape with
+        | Record fields -> List.iter (fun (field, _) -> Hashtbl.replace having field (key :: Option.value ~default:[] (Hashtbl.find_opt having field))) fields
+        | _ -> ()
+      in
+      List.iter add (keys ());
+      let alike =
+        lazy
+          (let all = Hashtbl.create 64 in
+           Hashtbl.iter (fun field _ -> List.iter (fun part -> Hashtbl.replace all part (field :: Option.value ~default:[] (Hashtbl.find_opt all part))) (shorter field)) having;
+           all)
+      in
+      let made = { among; by = env.world.file; source = env.world.table; having; alike } in
+      kept := Some made;
+      made
+
+let seen_fields env = by_field env.world.seen_fields env (fun () -> seen_types env)
+let all_fields env = by_field env.world.all_fields env (fun () -> List.of_seq (Hashtbl.to_seq_keys env.world.table))
+
+(* These fields, each with the types that have it: the one that the fewest have comes first. *)
+let rarest_first (table : by_field) mine =
+  let one field = let types = Option.value ~default:[] (Hashtbl.find_opt table.having field) in (List.length types, field, types) in
+  List.map (fun (_, _, types) -> types) (List.sort (fun (n, a, _) (m, b, _) -> compare (n, a) (m, b)) (List.map one mine))
+
+(* The types with just these fields, which are in order. *)
+let just_these env table mine =
+  let fits key = match (Hashtbl.find env.world.table key).shape with Record fields -> List.compare_lengths fields mine = 0 && List.sort compare (List.map fst fields) = mine | _ -> false in
+  match rarest_first table mine with types :: _ -> List.filter fits types | [] -> List.filter fits (seen_types env)
+
+(* The others of the files that this one uses, also through others: those that it could name with one more `use`. *)
+let unseen_types env mine =
+  let could key =
+    let file = fst (split_file key) in
+    file <> "" && file <> env.world.file && Hashtbl.mem env.world.reaches file && (not (Hashtbl.mem env.world.closed key)) && not (Hashtbl.find env.world.table key).opaque
+  in
+  match List.filter could (just_these env (all_fields env) mine) with
+  | [] -> []
+  | all -> let seen = just_these env (seen_fields env) mine in List.sort compare (List.filter (fun key -> not (List.mem key seen)) all)
 
 (* ---- functions ---- *)
 

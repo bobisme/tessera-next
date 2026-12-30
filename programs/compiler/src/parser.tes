@@ -1013,6 +1013,7 @@ statement(p: Parser) → Read Statement ←
   if atWord(p, "assert") then
     (test, p) ← expr(advance(p))?
     Ok((Statement.Assert(test, at), p))
+  else if peek(p) = Token.Lower("let") ∧ ahead(p, 1).token is Lower(name) then wrong(at, f"a name gets its value without let: {name} ← …")
   else if isGuard(p) then wrong(at, "a guard ends the function around it, and a test is none; write assert")
   else if isBinding(p) then
     (one, p) ← binding(p)?
@@ -1023,10 +1024,22 @@ statement(p: Parser) → Read Statement ←
     (Some(sign), stop) →
       (left, right) ← (shortened(written(slice(p.tokens, p.i, sign))), shortened(written(slice(p.tokens, sign + 1, stop))))
       wrong(at, f"rows with ⇒ stand below the name of a function, as in test quotient; here write assert {left} = {right}")
-    (None, _) → fail(p, "assert or a binding")
+    (None, stop) if compares(p) ∧ ¬overLines(p, p.i, stop) →
+      wrong(place(p), f"a test says what holds with assert: assert {shortened(written(slice(p.tokens, p.i, stop)))}")
+    _ → fail(p, "assert or a binding")
+
+## Does a line of its own begin in there? Then it cannot be said again in one line.
+overLines(p: Parser, from: I64, until: I64) → Bool ← any(slice(p.tokens, from + 1, max(from + 1, until)), .first)
+
+## ratio(7, 2) = 3, where assert is missing.
+compares(p: Parser) → Bool ← match p.tokens[p.i].token
+  Word(_) | Lower("for") → false
+  _ → any(["=", "≠", "<", "≤", ">", "≥"], sign ↦ isSome(lastInRow(p, sign, p.i, 0, None).0))
 
 below(p: Parser, what: String, read: Parser → Read a) → Read (Array a) ←
-  if startsBelow(p) then linesOf(p, read) else wrong(place(p), f"expected {what} on the next lines, further in")
+  if atSign(p, ":") then wrong(place(p), "no colon stands here; what belongs to it follows on the next lines, further in")
+  else if startsBelow(p) then linesOf(p, read)
+  else wrong(place(p), f"expected {what} on the next lines, further in")
 
 test_(p: Parser) → Read DefinitionShape ← match peek(p)
   Text(name) →
@@ -1052,14 +1065,16 @@ row(p: Parser, name: String) → Read Row ←
   (arguments, p) ← if atSign(p, "⇒") then ([], p) else between(p, ",", expr)?
   # Not on the next line, where the row has ended.
   guard peek(p) ≠ Token.End else wrong(at, "this row has no ⇒ and no result, as in 7, 2 ⇒ 3")
-  (expected, p) ← expr(expect(p, "⇒")?)?
+  guard atSign(p, "⇒") else fail(p, "⇒ and the result, as in 7, 2 ⇒ 3")
+  (expected, p) ← expr(advance(p))?
   Ok((⟨label, arguments, expected, at⟩, p))
 
 ## What is written in place of a row, and how the row looks.
 nearMiss(p: Parser, name: String, label: Option String) → Result () Mistake ←
   better(sign: I64, stop: I64) → String ←
     (first, last) ← getOr(ownCall(p, name, sign), (p.i, sign))
-    f"{shortened(written(slice(p.tokens, first, last)))} ⇒ {shortened(written(slice(p.tokens, sign + 1, stop)))}"
+    short(from: I64, until: I64) → String ← if overLines(p, from, until) then "…" else shortened(written(slice(p.tokens, from, until)))
+    f"{short(first, last)} ⇒ {short(sign + 1, stop)}"
   (arrow, stop) ← lastInRow(p, "⇒", p.i, 0, None)
   match arrow
     _ if label = None ∧ peek(p) is Lower(_) ∧ ahead(p, 1).token = Token.Sign(":") →
@@ -1072,9 +1087,9 @@ nearMiss(p: Parser, name: String, label: Option String) → Result () Mistake �
       _ → Ok(())
     None if label = None ∧ (atWord(p, "assert") ∨ peek(p) = Token.Lower("let") ∨ isBinding(p)) →
       wrong(place(p), f"below test {name} stand only rows such as 7, 2 ⇒ 3; for bindings and assert give the test a text as its name: test {quoted(name, '"')}")
-    None → match (lastInRow(p, "=", p.i, 0, None).0, lastInRow(p, "→", p.i, 0, None).0)
-      (Some(sign), _) | (None, Some(sign)) →
-        wrong(p.tokens[sign].at, f"between the arguments and the result stands ⇒: {better(sign, stop)}")
+    None → match find([lastInRow(p, "=", p.i, 0, None).0, lastInRow(p, "→", p.i, 0, None).0], sign ↦ sign is Some(i) ∧ ¬overLines(p, p.i, i))
+      # The → of a match over several lines belongs to that.
+      Some(Some(sign)) → wrong(p.tokens[sign].at, f"between the arguments and the result stands ⇒: {better(sign, stop)}")
       _ → Ok(())
 
 shortened(text: String) → String ← if length(text) > 80 then f"{slice(text, 0, 80)}…" else text

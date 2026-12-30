@@ -39,14 +39,144 @@ let define_defaults env functions type_name =
         Hashtbl.replace functions id { T.id; types = d.params; params = []; result = value.ty; uses = []; requires = []; validates = []; ensures = []; body = Some (Here value); at = value.pos })
     d.defaults
 
-(* mine: the fields, in order. *)
-let has_fields mine (d : declared) = match d.shape with Types.Record fields -> List.compare_lengths fields mine = 0 && List.sort compare (List.map fst fields) = mine | _ -> false
-
 (* Most likely the type stands in another file, and only its name is missing here. *)
 let elsewhere env mine =
-  match unseen_types env (has_fields mine) with
+  match unseen_types env mine with
   | [] -> ""
   | all -> "; write " ^ String.concat " or " (List.map (fun key -> Printf.sprintf "'use self.%s (%s)'" (fst (split_file key)) (plain key)) all)
+
+(* Most likely the same word: one letter more, less or another, or two that have changed places. This is asked very often, so it makes nothing. *)
+let is_close a b =
+  let la = String.length a and lb = String.length b in
+  let starts text i = i >= String.length text || Char.code text.[i] land 0xC0 <> 0x80 in
+  let letters text from until = let n = ref 0 in for i = from to until - 1 do if starts text i then incr n done; !n in
+  let least = min la lb in
+  let rec same i = if i < least && a.[i] = b.[i] then same (i + 1) else i in
+  let rec whole i = if starts a i && starts b i then i else whole (i - 1) in
+  let front = whole (same 0) in
+  let rec behind n = if n < least - front && a.[la - 1 - n] = b.[lb - 1 - n] then behind (n + 1) else n in
+  let rec whole n = if starts a (la - n) && starts b (lb - n) then n else whole (n - 1) in
+  let back = whole (behind 0) in
+  let ma = la - back - front and mb = lb - back - front in
+  (* A letter has at most four bytes. *)
+  ma <= 8 && mb <= 8
+  && (match (letters a front (la - back), letters b front (lb - back)) with
+     | n, m when n <= 1 && m <= 1 -> true
+     | 2, 2 ->
+         let second text = let rec go i = if starts text i then i else go (i + 1) in go (front + 1) in
+         let i = second a and j = second b in
+         String.sub a front (i - front) = String.sub b j (lb - back - j) && String.sub b front (j - front) = String.sub a i (la - back - i)
+     | _ -> false)
+  && letters a 0 la >= 3 && letters b 0 lb >= 3
+
+(* How far a record with the fields `mine` is from one with `theirs`: the misspelled fields, those that it lacks and those that are too many.
+   None if they have too little in common, or if it is further away than `most`. *)
+let differs ~most mine theirs =
+  let without others = List.filter (fun field -> not (List.exists (String.equal field) others)) in
+  let lacking = without mine theirs and extra = without theirs mine in
+  let l = List.length lacking and e = List.length extra in
+  let common = List.length theirs - l in
+  if abs (l - e) > common || min l e > common + 3 || min l e + (2 * abs (l - e)) > most || (l <> e && max l e > common) then None
+  else
+    (* With so little in common each of them has to be misspelled. *)
+    let all = max l e > common in
+    let rec pair pairs lacking others = function
+      | [] -> Some (List.rev pairs, lacking, List.rev others)
+      | field :: extra -> (
+          match List.find_opt (is_close field) lacking with
+          | Some other -> pair ((field, other) :: pairs) (List.filter (( <> ) other) lacking) others extra
+          | None -> if all then None else pair pairs lacking (field :: others) extra)
+    in
+    match pair [] lacking [] extra with
+    | None -> None
+    | Some (pairs, lacking, extra) ->
+        let rest = List.length lacking + List.length extra in
+        if rest > 0 && List.length pairs + rest > common then None else Some ((List.length pairs + (2 * rest), -common), (pairs, lacking, extra))
+
+(* The type that comes closest, or the two or three: is only a word misspelled, and what to say about it. A type that has none of the n fields of the
+   record that the fewest types have is at least n away, so few types are looked at. *)
+let closest env mine =
+  let table = seen_fields env in
+  let looked = Hashtbl.create 64 and least = ref (max_int, 0) and found = ref [] in
+  let look_at key =
+    if not (Hashtbl.mem looked key) then (
+      Hashtbl.replace looked key ();
+      let declared : declared = Hashtbl.find env.world.table key in
+      match declared.shape with
+      | Record theirs -> (
+          match differs ~most:(fst !least) mine (List.map fst theirs) with
+          | Some (far, what) when far <= !least && seen_shape env key (List.map (fun _ -> fresh ()) declared.params) <> Basic ->
+              if far < !least then found := [];
+              least := far;
+              found := (key, what) :: !found
+          | _ -> ())
+      | _ -> ())
+  in
+  let count = List.length mine in
+  (* At least (count - 3) / 2 fields are the same, see `differs`. *)
+  let rec go n = function
+    | types :: rest when n <= count - max 0 ((count - 2) / 2) + 1 ->
+        List.iter look_at types;
+        if fst !least >= n then go (n + 1) rest
+    | _ -> ()
+  in
+  go 1 (rarest_first table mine);
+  (* Each of its fields is misspelled. *)
+  (match mine with
+  | field :: _ when count <= 3 && fst !least > count ->
+      let alike = List.sort_uniq compare (List.concat_map (fun part -> Option.value ~default:[] (Hashtbl.find_opt (Lazy.force table.alike) part)) (shorter field)) in
+      List.iter (fun other -> if is_close field other then List.iter look_at (Hashtbl.find table.having other)) alike
+  | _ -> ());
+  if List.length !found > 3 then []
+  else
+    let words (pairs, lacking, extra) =
+      List.map (fun (field, other) -> Printf.sprintf "write %s in place of %s" (field_text other) (field_text field)) pairs
+      @ List.map (fun field -> Printf.sprintf "%s is missing" (field_text field)) lacking
+      @ List.map (fun field -> Printf.sprintf "it has no %s" (field_text field)) extra
+    in
+    let one (key, ((_, lacking, extra) as what)) = (written env.world "type" key (plain key) ^ " comes closest: " ^ String.concat ", " (words what), lacking = [] && extra = []) in
+    List.sort compare (List.map one !found)
+
+let and_last = function [] -> "" | [ one ] -> one | all -> let last = List.nth all (List.length all - 1) in String.concat ", " (List.filteri (fun i _ -> i < List.length all - 1) all) ^ " and " ^ last
+
+(* The records in these expressions that have no type either: the fields of each once, and what else to write for some of them. *)
+let missing env mine values =
+  let known = ref [ List.sort compare mine ] and types = ref [] and others = ref [] in
+  let rec go (e : Syntax.expr) =
+    match e.e with
+    | Record (New, fields) -> (
+        let own = List.map fst fields in
+        let sorted = List.sort compare own in
+        let also words = let text = Printf.sprintf ". For %s in it%s" (blank own) words in if not (List.mem text !others) then others := !others @ [ text ] in
+        if List.mem sorted !known then List.iter go (List.map snd fields)
+        else if just_these env (seen_fields env) sorted = [] then
+          match (elsewhere env sorted, closest env own) with
+          | "", near when List.exists snd near -> also (", " ^ String.concat "; " (List.map fst near))
+          | "", _ ->
+              known := sorted :: !known;
+              types := !types @ [ own ];
+              List.iter go (List.map snd fields)
+          | words, _ -> also (String.sub words 1 (String.length words - 1)))
+    (* Its type says what the records in it are. *)
+    | Let ({ annotation = Some _; _ }, body) -> go body
+    | _ -> List.iter go (inner e)
+  in
+  List.iter go values;
+  (!types, String.concat "" !others)
+
+(* For a record of no known type: the type that comes closest, and how to write a new one, also for the records in it. A slip of the pen needs no new type. *)
+let near env mine values =
+  let near = closest env mine in
+  let words = if near = [] then "" else " " ^ String.concat "; " (List.map fst near) in
+  if List.exists snd near then words
+  else
+    let more, others = missing env mine values in
+    let one i fields = Printf.sprintf "type Name%s ← %s" (if i = 0 then "" else string_of_int (i + 1)) (blank fields) in
+    let types = and_last (List.mapi one (mine :: more)) in
+    words ^ (if near = [] then "" else ".")
+    ^ (if more = [] then Printf.sprintf " For a new one write %s above; the record here can stay as it is" types
+       else Printf.sprintf " For new ones write %s above; the records here can stay as they are" types)
+    ^ others
 
 let record env want e start fields =
   let rec twice = function
@@ -67,9 +197,11 @@ let record env want e start fields =
           let d : declared = Hashtbl.find env.world.table name in
           if seen_shape env name (List.map (fun _ -> fresh ()) d.params) = Basic then None else Some (name, d)
         in
-        match List.filter_map fits (seen_types env (has_fields mine)) with
+        match List.filter_map fits (just_these env (seen_fields env) mine) with
         | [ (name, d) ] -> Con (name, List.map (fun _ -> fresh ()) d.params)
-        | [] -> error e.pos "no record type %shas just these fields%s" (let hint = elsewhere env mine in if hint = "" then "" else "that this file can name ") (elsewhere env mine)
+        | [] when elsewhere env mine = "" ->
+            error e.pos "no record type has just these fields.%s" (near env (List.map fst fields) (List.map snd fields))
+        | [] -> error e.pos "no record type that this file can name has just these fields%s" (elsewhere env mine)
         | several ->
             error e.pos "%s have these fields; say which one is meant" (String.concat " and " (List.sort compare (List.map (fun (name, _) -> written env.world "type" name (plain name)) several))))
   in

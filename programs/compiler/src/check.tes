@@ -10,6 +10,7 @@ use self.lexer (Mistake)
 use self.library (Library)
 use self.names (basic)
 use self.parser (parse)
+use self.records (isOfNoType, withFields)
 use self.scope (File, State, World, isNotBuilt, noState)
 use self.syntax
 use self.typed
@@ -111,5 +112,6 @@ bodiesOf(world: World, state: State, definitions: Array syntax.Definition) → (
     _ → before)
   (found, last) ← fold(definitions, ([], known), ((done, before), one) ↦ match define(world, before, one)
     Ok((checked, after)) → ([..done, (one, Ok(checked))], after)
-    Err(mistake) → ([..done, (one, Err(mistake))], before))
+    # The next one should not make the tables of fields again.
+    Err(mistake) → ([..done, (one, Err(mistake))], if isOfNoType(mistake) then withFields(world, before, true) else before))
   (Outcome.Bodies(world, found), last)

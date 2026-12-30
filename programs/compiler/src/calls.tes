@@ -46,7 +46,7 @@ workedOut(scope: Scope, state: State, key: String, source: Source, locals: Array
   # A default can have the type parameters of its field, which were looked at with the type.
   vars ← getOr(map(written, variables), [])
   inner ← bound(⟨..scope, world, locals: Locals.NoLocals, vars, given: [], returns: None, ends: None, rounds: false, outside: Locals.NoLocals, untyped: []⟩, locals)
-  start: State ← ⟨..noState, names: state.names, constants: state.constants, open: [..state.open, key]⟩
+  start: State ← ⟨..noState, names: state.names, constants: state.constants, open: [..state.open, key], fields: state.fields⟩
   (want, start) ← match source.annotation
     Some(ty) → (resolveIn(inner, ty)?, start)
     None → unknown(start)
@@ -57,7 +57,8 @@ workedOut(scope: Scope, state: State, key: String, source: Source, locals: Array
   guard isSome(source.annotation) ∨ ¬isOpen(value.ty) else
     name ← plain(key)
     Err(⟨at: source.at, message: f"the value of {name} does not say its whole type; write it, as in {name}: {plain(show(done.store, example(value.ty)))} ← …"⟩)
-  Ok((value, ⟨..state, names: done.names, constants: insert(done.constants, key, ⟨value, unused: unused(done.notes, [], [value])⟩)⟩))
+  constants ← insert(done.constants, key, ⟨value, unused: unused(done.notes, [], [value])⟩)
+  Ok((value, ⟨..state, names: done.names, constants, fields: orElse(state.fields, done.fields)⟩))
 
 example(ty: Type) → Type ← match ty
   Var("_") → Type.Con("I64", [])

@@ -425,8 +425,8 @@ pub one ← 1
 pub type Same ← ⟨message: String, at: Place⟩
 -- 4:14: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)'
 -- 6:22: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)'
--- 7:22: no record type has just these fields
--- 8:22: no record type has just these fields
+-- 7:22: no record type has just these fields. For a new one write type Name ← ⟨at: …, secret: …⟩ above; the record here can stay as it is
+-- 8:22: no record type has just these fields. For a new one write type Name ← ⟨at: …, hidden: …⟩ above; the record here can stay as it is
 
 == two record types of two files
 use self.a

@@ -15,8 +15,9 @@ src/scope.ml
 
 == the case of an opaque type is known in other files, with its type
 src/scope.ml
---       need_seen env pos key;
+--       need_seen ?by:(if making then Some typ else None) env pos key;
 --       match (case_in env.world.table key name,
+++       ignore making;
 ++       match (case_in env.world.table key name,
 
 == the fields of an opaque type are known in other files

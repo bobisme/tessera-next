@@ -73,6 +73,14 @@ def records(f, last, field="a"):
     return uses + "".join(f"r{i}() → I64\n  ←\n  r ← ⟨{field}{i}x1: {i}⟩\n  r.{field}{i}x1\n" for i in range(last))
 
 
+def misspelled(f, last):
+    """The same with records that come close to one type, and have two fields in common with all others."""
+    if f < last:
+        return "".join(f"pub type T{f}x{u} ← ⟨name{f}x{u}: I64, price: I64, at: I64, by: I64⟩\n" for u in range(UNITS))
+    uses = "".join(f"use self.file{g}\n" for g in range(last))
+    return uses + "".join(f"r{i}() → String ← toJson(⟨name{i}x1: 1, pirce: 2, at: 3, by: 4⟩)\n" for i in range(last))
+
+
 def by_name(f, last):
     """Each file imports 100 names from the first one."""
     if f == 0:
@@ -212,14 +220,15 @@ def constants(f, last):
     return text + "".join(f"pub d{u} ← c + {u}\nh{u}(n: I64) → I64 ← n + d{u} + c\n" for u in range(UNITS))
 
 
-# The most that four times as many files may cost. In `records` the last file has four times as many records too, and looks for each among four times as many types.
+# The most that four times as many files may cost.
 SHAPES = {
     "each uses the three before it": (lambda f, last: usual(f, before(f)), 5),
     "all use the first": (one_for_all, 5),
     "a chain": (lambda f, last: usual(f, [f - 1] if f else []), 5),
     "one name below each type": (one_name, 6),
-    "records without a type": (records, 16),
-    "records that fit no type": (lambda f, last: records(f, last, "b"), 16),
+    "records without a type": (records, 6),
+    "records that fit no type": (lambda f, last: records(f, last, "b"), 6),
+    "records with a misspelled field": (misspelled, 6),
     "100 names from the first": (by_name, 5),
     "constants of constants": (constants, 5),
     "lambdas and local functions": (lambdas, 5),
@@ -253,7 +262,7 @@ def need_good(folder, shape):
     """Most of a program with a mistake is not looked at, so it costs little and says nothing. A large one can have a mistake that a small one has not."""
     said = subprocess.run([CHECKED, f"{folder}/main.tes"], capture_output=True, text=True, check=True).stdout
     mistakes = re.findall(r"^ *\d+:\d+: .*", said, flags=re.M)
-    if mistakes and shape != "records that fit no type":
+    if mistakes and shape not in ("records that fit no type", "records with a misspelled field"):
         sys.exit(f"{shape}: the program has a mistake, {mistakes[0].strip()}")
 
 

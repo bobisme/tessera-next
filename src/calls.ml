@@ -150,6 +150,9 @@ let no_pub key name =
   let file, own = split_file key in
   Printf.sprintf "%s.%s has no pub in %s.tes, so other files cannot use it" own name file
 
+(* What other languages call the function that makes such a value. *)
+let makers = [ "from"; "new"; "make"; "of"; "create" ]
+
 (* Array.repeat, or State.parse of a type of one's own. *)
 let member env pos typ name =
   let full = Option.value (imported env.world ~library:env.in_library "type" typ) ~default:typ ^ "." ^ name in
@@ -165,8 +168,9 @@ let member env pos typ name =
   | Some f -> f
   (* Set.from of the library is not meant if the program has a type Set. *)
   | None when (not env.in_library) && Type_names.type_named env.world pos typ <> None ->
+      let record = match Option.map look (Type_names.type_named env.world pos typ) with Some (Con (key, _)) when List.mem name makers -> record_words env key typ | _ -> None in
       error pos "there is no %s.%s%s" typ name
-        (if library_function env full = None then "" else Printf.sprintf "; %s is a type of this program here, not that of the library. To use both, give it another name" typ)
+        (if library_function env full = None then Option.fold ~none:"" ~some:(fun words -> ". " ^ words) record else Printf.sprintf "; %s is a type of this program here, not that of the library. To use both, give it another name" typ)
   | None -> (
       need_use env.world ~library:env.in_library pos typ;
       match library_function env full with

@@ -559,10 +559,18 @@ map(grid, sum) ⇒ [6, 15]                         # each row
 map(transpose(grid), sum) ⇒ [5, 7, 9]            # each column
 sum(flatten(grid)) ⇒ 21                          # everything
 grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices; also of a matrix and an array
+
+table ← [[1.0, 6.0], [3.0, 2.0]]
+totals ← map(transpose(table), sum)
+map(table, row ↦ row ÷ totals) ⇒ [[0.25, 0.75], [0.75, 0.25]]                  # the share of each number in its column
+
+cells ← [["name", "age"], ["Ada", "36"]]
+map(transpose(cells), column ↦ must(max(map(column, length)))) ⇒ [4, 3]        # how wide each column of texts is
 ```
 
 - **A grid is an array of rows.** `Array I64 [2, 3]` is exactly `Array (Array I64 [3]) [2]`, so every function sees rows: `length(grid)` is
   the number of rows, `grid[0]` the first one, `grid[0][2]` a number, and `map`, `filter` and `reverse` work on rows.
+  Columns come from `transpose`; to add up those of a large grid, `fold(grid, [0, 0, 0], (all, row) ↦ all + row)` is faster.
 - `+ - × ÷ //`, `²` and `-x` work item by item. Two arrays need the same lengths; if the compiler cannot tell, that is a hint, and the program
   stops there if they differ. A single number goes with every item.
   **Nothing is repeated to make sizes fit:** to add a row to every row, write `map(grid, row ↦ row + extra)`.

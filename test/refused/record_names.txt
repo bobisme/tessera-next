@@ -1,0 +1,163 @@
+== a record without a type of its own
+text(n: I64) → String ← toJson(⟨numbers: [n], low: n⟩)
+-- 1:32: no record type has just these fields. For a new one write type Name ← ⟨numbers: …, low: …⟩ above; the record here can stay as it is
+
+== of many fields only six are said
+text(n: I64) → String ← toJson(⟨a: n, b: n, c: n, d: n, e: n, f: n, g: n⟩)
+-- 1:32: no record type has just these fields. For a new one write type Name ← ⟨a: …, b: …, c: …, d: …, e: …, f: …, …⟩ above; the record here can stay as it is
+
+== a record type like a case
+type Input ← ⟨numbers: Array I64, low: I64⟩
+text(n: I64) → String ← toJson(Input([n], n))
+-- 2:32: Input is a record type, and a record has no name in front: write ⟨numbers: …, low: …⟩, or first value: Input ← ⟨…⟩
+
+== a record type behind an arrow
+type Input ← ⟨numbers: Array I64, low: I64⟩
+text(n: I64) → String ← toJson(⟨numbers: [n], low: n⟩ → Input)
+-- 2:57: Input is a record type, and a record has no name in front: write ⟨numbers: …, low: …⟩, or first value: Input ← ⟨…⟩
+
+== from of a record type
+type Input ← ⟨numbers: Array I64, low: I64⟩
+text(n: I64) → String ← toJson(Input.from([n], n))
+-- 2:32: there is no Input.from. Input is a record type, and a record has no name in front: write ⟨numbers: …, low: …⟩, or first value: Input ← ⟨…⟩
+
+== another function of a record type
+type Input ← ⟨numbers: Array I64, low: I64⟩
+text(n: I64) → String ← toJson(Input.near([n], n))
+-- 2:32: there is no Input.near
+
+== a record that is nearly one of a type that is there
+type Item ← ⟨name: String, price: I64⟩
+type Point ← ⟨x: I64, y: I64⟩
+a() → String ← toJson(⟨name: "a", pirce: 3⟩)
+b() → String ← toJson(⟨name: "a"⟩)
+c() → String ← toJson(⟨name: "a", price: 3, count: 2⟩)
+d() → String ← toJson(⟨name: "a", count: 2⟩)
+e() → String ← toJson(⟨left: 1, right: 2⟩)
+f() → String ← toJson(⟨prices: 3, names: "a"⟩)
+g() → String ← toJson(⟨x: 3, z: 1⟩)
+h() → String ← toJson(⟨nam: "a", price: 3, "big count": 2⟩)
+-- 3:23: no record type has just these fields. Item comes closest: write price in place of pirce
+-- 4:23: no record type has just these fields. Item comes closest: price is missing. For a new one write type Name ← ⟨name: …⟩ above; the record here can stay as it is
+-- 5:23: no record type has just these fields. Item comes closest: it has no count. For a new one write type Name ← ⟨name: …, price: …, count: …⟩ above; the record here can stay as it is
+-- 6:23: no record type has just these fields. For a new one write type Name ← ⟨name: …, count: …⟩ above; the record here can stay as it is
+-- 7:23: no record type has just these fields. For a new one write type Name ← ⟨left: …, right: …⟩ above; the record here can stay as it is
+-- 8:23: no record type has just these fields. Item comes closest: write price in place of prices, write name in place of names
+-- 9:23: no record type has just these fields. For a new one write type Name ← ⟨x: …, z: …⟩ above; the record here can stay as it is
+-- 10:23: no record type has just these fields. For a new one write type Name ← ⟨nam: …, price: …, "big count": …⟩ above; the record here can stay as it is
+
+== several types that come equally close, and more than three
+type A ← ⟨name: String, price: I64⟩
+type B ← ⟨name: String, price: I64⟩
+type C ← ⟨name: String, size: I64, "type": I64⟩
+type D ← ⟨left: I64⟩
+type E ← ⟨left: I64⟩
+type F ← ⟨left: I64⟩
+type G ← ⟨left: I64⟩
+a() → String ← toJson(⟨name: "a", pric: 3⟩)
+b() → String ← toJson(⟨name: "a", size: 3⟩)
+c() → String ← toJson(⟨left: 1, right: 2⟩)
+-- 8:23: no record type has just these fields. A comes closest: write price in place of pric; B comes closest: write price in place of pric
+-- 9:23: no record type has just these fields. C comes closest: type is missing. For a new one write type Name ← ⟨name: …, size: …⟩ above; the record here can stay as it is
+-- 10:23: no record type has just these fields. For a new one write type Name ← ⟨left: …, right: …⟩ above; the record here can stay as it is
+
+== fields that need quotes, and a record type with parameters
+type Page a ← ⟨items: Array a, "next-page": I64⟩
+b(n: I64) → String ← toJson(⟨"content-type": n, "match": n, "Big": n⟩)
+c(n: I64) → String ← toJson(⟨items: [n], "next-pag": n⟩)
+d(n: I64) → Page I64 ← Page([n], n)
+-- 2:29: no record type has just these fields. For a new one write type Name ← ⟨"content-type": …, "match": …, "Big": …⟩ above; the record here can stay as it is
+-- 3:29: no record type has just these fields. Page comes closest: write "next-page" in place of "next-pag"
+-- 4:24: Page is a record type, and a record has no name in front: write ⟨items: …, "next-page": …⟩, or first value: Page … ← ⟨…⟩
+
+== records without a type in others
+type Item ← ⟨name: String, price: I64⟩
+type Shop ← ⟨title: String⟩
+a(n: I64) → String ← toJson(⟨head: ⟨low: n⟩, rows: [⟨x: n, y: n⟩, ⟨y: 1, x: 2⟩], item: ⟨name: "a", price: n⟩⟩)
+b(ns: Array I64) → String ← toJson(⟨rows: map(ns, n ↦ ⟨count: n, more: ⟨deep: n⟩⟩)⟩)
+c(n: I64) → String ← toJson(⟨size: n, item: ⟨name: "a", pirce: n⟩⟩)
+d(n: I64) → String ← toJson(⟨titel: "a"⟩)
+e(n: I64) → String ← toJson(⟨size: n, more: (if n > 0 then Some(⟨size: n, more: None⟩) else None)⟩)
+f(n: I64) → String ← toJson(⟨size: n, shop: (if n > 0 then ⟨titel: "a"⟩ else ⟨titel: "b"⟩), low: ⟨low: n⟩⟩)
+-- 3:29: no record type has just these fields. For new ones write type Name ← ⟨head: …, rows: …, item: …⟩, type Name2 ← ⟨low: …⟩ and type Name3 ← ⟨x: …, y: …⟩ above; the records here can stay as they are
+-- 4:36: no record type has just these fields. For new ones write type Name ← ⟨rows: …⟩, type Name2 ← ⟨count: …, more: …⟩ and type Name3 ← ⟨deep: …⟩ above; the records here can stay as they are
+-- 5:29: no record type has just these fields. For a new one write type Name ← ⟨size: …, item: …⟩ above; the record here can stay as it is. For ⟨name: …, pirce: …⟩ in it, Item comes closest: write price in place of pirce
+-- 6:29: no record type has just these fields. Shop comes closest: write title in place of titel
+-- 7:29: no record type has just these fields. For a new one write type Name ← ⟨size: …, more: …⟩ above; the record here can stay as it is
+-- 8:29: no record type has just these fields. For new ones write type Name ← ⟨size: …, shop: …, low: …⟩ and type Name2 ← ⟨low: …⟩ above; the records here can stay as they are. For ⟨titel: …⟩ in it, Shop comes closest: write title in place of titel
+
+== a record without a type in one that comes close to a type
+type Item ← ⟨name: String, price: I64, size: I64⟩
+a(n: I64) → String ← toJson(⟨name: ⟨first: "a"⟩, price: n⟩)
+b(n: I64) → String ← toJson(⟨name: ⟨first: "a"⟩, price: n, siz: 3⟩)
+-- 2:29: no record type has just these fields. Item comes closest: size is missing. For new ones write type Name ← ⟨name: …, price: …⟩ and type Name2 ← ⟨first: …⟩ above; the records here can stay as they are
+-- 3:29: no record type has just these fields. Item comes closest: write size in place of siz
+
+== a record in another whose type stands in a file that this one does not name
+use self.middle
+a(n: I64) → String ← toJson(⟨size: n, row: ⟨left: n, right: n⟩, own: ⟨secret: n, word: n⟩⟩)
+=== low.tes
+pub type Row ← ⟨left: I64, right: I64⟩
+type Own ← ⟨secret: I64, word: I64⟩
+=== middle.tes
+use self.low (Row)
+pub one(r: Row) → I64 ← r.left
+-- 2:29: no record type has just these fields. For new ones write type Name ← ⟨size: …, row: …, own: …⟩ and type Name2 ← ⟨secret: …, word: …⟩ above; the records here can stay as they are. For ⟨left: …, right: …⟩ in it write 'use self.low (Row)'
+
+== misspelled in every field, letters of several bytes, and words that are too short
+type Pair ← ⟨"éab": I64, prix: I64⟩
+type Small ← ⟨ab: I64⟩
+type Long ← ⟨alpha: I64, beta: I64, gamma: I64, delta: I64⟩
+a() → String ← toJson(⟨"éba": 1, "prixé": 2⟩)
+b() → String ← toJson(⟨ac: 1⟩)
+c() → String ← toJson(⟨alpah: 1, beta: 2, gama: 3, delta: 4⟩)
+d() → String ← toJson(⟨alpah: 1, betta: 2, gama: 3, dleta: 4⟩)
+e() → String ← toJson(⟨aplah: 1, beta: 2⟩)
+-- 4:23: no record type has just these fields. Pair comes closest: write "éab" in place of "éba", write prix in place of "prixé"
+-- 5:23: no record type has just these fields. For a new one write type Name ← ⟨ac: …⟩ above; the record here can stay as it is
+-- 6:23: no record type has just these fields. Long comes closest: write alpha in place of alpah, write gamma in place of gama
+-- 7:23: no record type has just these fields. For a new one write type Name ← ⟨alpah: …, betta: …, gama: …, dleta: …⟩ above; the record here can stay as it is
+-- 8:23: no record type has just these fields. For a new one write type Name ← ⟨aplah: …, beta: …⟩ above; the record here can stay as it is
+
+== a value of an opaque type of another file
+use self.other
+use self.plain (Seal, makeSeal)
+a() → other.Token ← other.Token(1)
+b() → other.Money ← other.Money(1)
+c() → other.Money ← other.Money.Cents(1)
+d() → Seal ← Seal(1)
+e() → other.Lone ← other.Lone(1)
+f() → other.Late ← other.Late(1)
+g(t: other.Token) → I64 ← match t
+  other.Token(n) → n
+h() → other.Zero ← other.Zero(1)
+=== other.tes
+pub opaque type Token ← ⟨n: I64⟩
+  pub from(n: I64) → Token ← ⟨n⟩
+  pub next(t: Token) → Token ← ⟨n: t.n + 1⟩
+pub opaque type Money ← Cents(I64) | Free
+pub parseMoney(text: String) → Result Money String ← if text = "" then Err("empty") else Ok(Money.Free)
+pub opaque type Lone ← ⟨n: I64⟩
+hiddenLone(n: I64) → Lone ← ⟨n⟩
+pub same(l: Lone) → Lone ← l
+pub opaque type Late ← ⟨n: I64⟩
+pub findLate(n: I64) → Option Late ← if n > 0 then Some(⟨n⟩) else None
+pub opaque type Zero ← Zero(I64)
+pub noZero() → Zero ← Zero(0)
+=== plain.tes
+pub opaque type Seal ← ⟨n: I64⟩
+pub makeSeal(n: I64) → Seal ← ⟨n⟩
+-- 3:21: Token is opaque: only other.tes knows what is in it; other.Token.from(…) gives one
+-- 4:21: Money is opaque: only other.tes knows what is in it; other.parseMoney(…) gives one, in a Result
+-- 5:21: Money is opaque: only other.tes knows what is in it; other.parseMoney(…) gives one, in a Result
+-- 6:14: Seal is opaque: only plain.tes knows what is in it; makeSeal(…) gives one
+-- 7:20: Lone is opaque: only other.tes knows what is in it
+-- 8:20: Late is opaque: only other.tes knows what is in it; other.findLate(…) gives one, in an Option
+-- 10:3: Token is opaque: only other.tes knows what is in it
+-- 11:20: Zero is opaque: only other.tes knows what is in it; other.noZero() gives one
+
+== a type that comes closer than the one with the rarest field
+type Far ← ⟨aare: I64, at: I64, by: I64⟩
+type Near ← ⟨aares: I64, zoom: I64, at: I64, by: I64⟩
+a() → String ← toJson(⟨aare: 1, zoom: 2, at: 3, by: 4⟩)
+-- 3:23: no record type has just these fields. Near comes closest: write aares in place of aare

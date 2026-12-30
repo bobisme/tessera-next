@@ -1,0 +1,91 @@
+== a word is close only if a letter is another one, not if two have changed places
+src/records.ml
+--          String.sub a front (i - front) = String.sub b j (lb - back - j) && String.sub b front (j - front) = String.sub a i (la - back - i)
+++          false && String.sub a front (i - front) = String.sub b j (lb - back - j) && String.sub b front (j - front) = String.sub a i (la - back - i)
+
+== words of two letters are close
+src/records.ml
+--   && letters a 0 la >= 3 && letters b 0 lb >= 3
+++   && letters a 0 la >= 2 && letters b 0 lb >= 2
+
+== the search for the closest type ends one field too early
+src/records.ml
+--         if fst !least >= n then go (n + 1) rest
+++         if fst !least > n + 1 then go (n + 1) rest
+
+== nobody looks for a type of which each field is misspelled
+src/records.ml
+--   | field :: _ when count <= 3 && fst !least > count ->
+++   | field :: _ when count <= 0 && fst !least > count ->
+
+== more than three types that come equally close are all said
+src/records.ml
+--   if List.length !found > 3 then []
+++   if List.length !found > 9 then []
+
+== a slip of the pen gets the advice for a new type too
+src/records.ml
+--   if List.exists snd near then words
+++   if false && List.exists snd near then words
+
+== only the outer record without a type is named
+src/records.ml
+--               types := !types @ [ own ];
+++               types := !types;
+
+== the same fields in another order are another type
+src/records.ml
+--         let sorted = List.sort compare own in
+++         let sorted = if List.length own = 2 then own else List.sort compare own in
+
+== the records in a record without a type are not looked at further in
+src/records.ml
+--               List.iter go (List.map snd fields)
+--           | words, _
+++               List.iter ignore (List.map snd fields)
+++           | words, _
+
+== a field that is no name stands without quotes
+src/scope.ml
+-- not (List.mem name Lexer.reserved) then name else quoted name
+++ not (List.mem name Lexer.reserved) then name else name
+
+== a function that needs such a value itself is named for an opaque type
+src/scope.ml
+--     if List.exists has f.ptypes then found
+++     if false && List.exists has f.ptypes then found
+
+== a function without pub is named for an opaque type
+src/scope.ml
+--     | Some other -> Hashtbl.fold (fun name f found -> if is_pub other.program "value" name &&
+++     | Some other -> Hashtbl.fold (fun name f found -> if
+
+== a pattern hears which function gives an opaque value
+src/scope.ml
+-- (opaque_words key) (if making then giver env key name else "")
+++ (opaque_words key) (if making || true then giver env key name else "")
+
+== the checker in Tessera takes two letters that have changed places for another word
+programs/compiler/src/records.tes
+--     (2, 2) → a[start] = b[start + 1] ∧ a[start + 1] = b[start]
+++     (2, 2) → a[start] = b[start] ∧ a[start + 1] = b[start]
+
+== the checker in Tessera ends the search for the closest type too early
+programs/compiler/src/records.tes
+--     if so.least.0 > i then Step.Continue(so) else Step.Stop(so))
+++     if so.least.0 > i + 2 then Step.Continue(so) else Step.Stop(so))
+
+== the checker in Tessera names only the outer record without a type
+programs/compiler/src/records.tes
+-- types: [..so.types, own]⟩)
+++ types: so.types⟩)
+
+== the checker in Tessera does not say that a function gives a Result
+programs/compiler/src/cases.tes
+-- Some(((1, place, name), f"{call}, in a Result"))
+++ Some(((1, place, name), call))
+
+== a type without fields is not found for ⟨⟩
+src/scope.ml
+-- | [] -> List.filter fits (seen_types env)
+++ | [] -> []
