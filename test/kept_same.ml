@@ -219,7 +219,7 @@ let at_once name sources =
   flush_all ();
   let seed = Random.bits () in
   let start i source =
-    match Unix.fork () with
+    match Child.fork () with
     | 0 ->
         Random.init (seed + i);
         wrong := 0;
@@ -380,7 +380,7 @@ let () =
   (* What is the same each time runs beside the random changes. Each part gives the number of mistakes that it found. *)
   let beside i work =
     flush_all ();
-    match Unix.fork () with
+    match Child.fork () with
     | 0 ->
         part := i;
         Random.init (seed + i);

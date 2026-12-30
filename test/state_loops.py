@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 
+from ending import bound
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 BEFORE = """seen(xs: Array I64) → I64 ← fold(xs, length(xs), (a, x) ↦ modulo(a × 3 + x, 1003))
@@ -329,7 +331,7 @@ class Step:
 
 def run(folder, command, **more):
     env = dict(os.environ, TESSERA_BACKEND=f"{ROOT}/backend/target/release", XDG_CACHE_HOME=f"{folder}/cache")
-    r = subprocess.run(command, cwd=folder, env=dict(env, **more.pop("env", {})), capture_output=True, text=True, errors="replace", timeout=120, **more)
+    r = subprocess.run(command, cwd=folder, env=dict(env, **more.pop("env", {})), capture_output=True, text=True, errors="replace", timeout=120, preexec_fn=bound(120), **more)
     return r.stdout, r.stderr, r.returncode
 
 

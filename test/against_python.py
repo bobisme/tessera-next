@@ -18,6 +18,8 @@ import sys
 import tempfile
 import unicodedata
 
+from ending import bound
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILT = f"{ROOT}/_build/default"
 SMALL = 1000  # Values in one input: the evaluator copies an array for each item that it adds.
@@ -62,12 +64,12 @@ def answers(program, inputs):
             with open(names[-1], "wb") as f:
                 f.write(text.encode())
         limited = 'ulimit -v 4194304 && ulimit -t 120 && exec "$0" "$@"'
-        subprocess.run(["sh", "-c", limited, f"{BUILT}/bin/main.exe", "build", path, "-o", f"{folder}/p"], check=True)
+        subprocess.run(["sh", "-c", limited, f"{BUILT}/bin/main.exe", "build", path, "-o", f"{folder}/p"], check=True, preexec_fn=bound(120))
         native = []
         for name in names:
             with open(name, "rb") as f:
-                native.append(subprocess.run(["sh", "-c", limited, f"{folder}/p"], stdin=f, capture_output=True, check=True).stdout)
-        evaluated = subprocess.run(["sh", "-c", limited, f"{BUILT}/test/evaluate.exe", path, *names], capture_output=True, check=True)
+                native.append(subprocess.run(["sh", "-c", limited, f"{folder}/p"], stdin=f, capture_output=True, check=True, preexec_fn=bound(120)).stdout)
+        evaluated = subprocess.run(["sh", "-c", limited, f"{BUILT}/test/evaluate.exe", path, *names], capture_output=True, check=True, preexec_fn=bound(120))
         if evaluated.stderr:
             sys.exit(evaluated.stderr.decode())
         return b"".join(native).decode(), evaluated.stdout.decode()

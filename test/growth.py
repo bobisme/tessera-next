@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+from ending import bound
+
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECKED = f"{HERE}/_build/default/test/compare_checked.exe"
 SMALL, LARGE, UNITS = 75, 300, 9
@@ -252,7 +254,7 @@ def write(folder, shape, files):
 
 
 def giga(command, code=0, env=None):
-    done = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", *command], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
+    done = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", *command], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env, preexec_fn=bound())
     if done.returncode != code:
         sys.exit(f"{command[0]}: {done.stderr}")
     return sum(float(line.split(",")[0]) for line in done.stderr.splitlines() if "instructions" in line and line[0].isdigit()) / 1e9
@@ -260,7 +262,7 @@ def giga(command, code=0, env=None):
 
 def need_good(folder, shape):
     """Most of a program with a mistake is not looked at, so it costs little and says nothing. A large one can have a mistake that a small one has not."""
-    said = subprocess.run([CHECKED, f"{folder}/main.tes"], capture_output=True, text=True, check=True).stdout
+    said = subprocess.run([CHECKED, f"{folder}/main.tes"], capture_output=True, text=True, check=True, preexec_fn=bound()).stdout
     mistakes = re.findall(r"^ *\d+:\d+: .*", said, flags=re.M)
     if mistakes and shape not in ("records that fit no type", "records with a misspelled field"):
         sys.exit(f"{shape}: the program has a mistake, {mistakes[0].strip()}")

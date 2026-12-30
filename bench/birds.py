@@ -15,6 +15,9 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{ROOT}/test")
+from ending import bound  # noqa: E402
+
 NEW = f"{ROOT}/_build/default/bin/main.exe"
 OLD = os.environ.get("OLD", "/home/bob/src/tessera/.maw/workspaces/next-form/target/release/tessera")
 rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 11
@@ -24,9 +27,11 @@ def run(command, path):
     with open(path) as given:
         start = time.time()
         # A compiler with a mistake must not take the machine down.
+        ends = bound()
+
         def limit():
             resource.setrlimit(resource.RLIMIT_AS, (8 << 30, 8 << 30))
-            resource.setrlimit(resource.RLIMIT_CPU, (60, 60))
+            ends()
 
         process = subprocess.Popen(command, stdin=given, stdout=subprocess.PIPE, preexec_fn=limit)
         out = process.stdout.read()

@@ -77,7 +77,7 @@ let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare
   let base = Filename.concat folder (Printf.sprintf "%d-%d" (Unix.getpid ()) !count) in
   let file = base ^ ".answer" in
   flush_all ();
-  match Unix.fork () with
+  match Child.fork () with
   | 0 ->
       let cost = Cost.count ~children:true in
       before_running := None;
@@ -169,7 +169,7 @@ let rec side name work =
 and start_side name label work =
   let file = Filename.concat folder (Printf.sprintf "side-%d" (List.length !sides)) in
   flush_all ();
-  match Unix.fork () with
+  match Child.fork () with
   | 0 ->
       List.iter (fun n -> n := 0) [ passed; failures; programs; unchanged ];
       Buffer.clear complaints;
@@ -1456,6 +1456,7 @@ let () =
       apart Take_notice.others;
       apart Keys.kept;
       apart Keys.hints;
+      apart Keys.ended_together;
       busy ();
       costs ();
       refused_text ();

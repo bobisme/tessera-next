@@ -289,7 +289,7 @@ let compare_all seed count folder =
   | Error [], _ -> assert false);
   flush_all ();
   let worker n =
-    match Unix.fork () with
+    match Child.fork () with
     | 0 ->
         let path = Filename.concat own (string_of_int n) in
         let differ = ref 0 and steps = ref 0 and large = ref 0 and newer = ref 0 in

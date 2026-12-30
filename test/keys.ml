@@ -112,7 +112,7 @@ let kept (check : check) =
   Unchanged.write file many;
   check "the newest stay" ~got:(string_of_int (Hashtbl.length (Unchanged.read file)) ^ known [ one ]) ~wanted:"2000+";
   (* Eight at once, each with keys of its own for the same files. *)
-  let start i = match Unix.fork () with 0 -> Unchanged.note (List.init 100 (fun k -> (key ((1000 * i) + k), true))); Unix._exit 0 | pid -> pid in
+  let start i = match Child.fork () with 0 -> Unchanged.note (List.init 100 (fun k -> (key ((1000 * i) + k), true))); Unix._exit 0 | pid -> pid in
   List.iter (fun pid -> ignore (Unix.waitpid [] pid)) (List.init 8 start);
   let all = List.concat (List.init 8 (fun i -> List.init 100 (fun k -> key ((1000 * i) + k)))) in
   check "several at once lose nothing" ~got:(known all) ~wanted:(String.make 800 '+');
@@ -215,6 +215,40 @@ let command (tessera : tessera) (check : check) cache =
   write ~more:"# more\n\n" ();
   tessera [ "test"; main ] ~wanted:"0 tests run, 0 failed; 3 unchanged since they passed\n(code 0)";
   check "one cache" ~got:(string_of_bool (Sys.file_exists (Filename.concat cache "lock"))) ~wanted:"true"
+
+(* A process starts another one, and that a program; the first one is killed. Then all are gone, within a second. *)
+let ended_together (check : check) =
+  with_cache @@ fun cache ->
+  let said = Filename.concat (Filename.dirname (Filename.dirname cache)) "pid" in
+  let first =
+    match Unix.fork () with
+    | 0 ->
+        (match Child.fork () with
+        | 0 -> ignore (Build.execute "/bin/sh" [ "-c"; "echo $PPID $$ > " ^ Filename.quote (said ^ ".new") ^ "; mv " ^ Filename.quote (said ^ ".new") ^ " " ^ Filename.quote said ^ "; exec sleep 20" ])
+        | second -> ignore (Unix.waitpid [] second));
+        Unix._exit 0
+    | pid -> pid
+  in
+  let rec within seconds test = test () || (seconds > 0.0 && (Unix.sleepf 0.002; within (seconds -. 0.002) test)) in
+  if not (within 10.0 (fun () -> Sys.file_exists said)) then check "a program starts" ~got:"no" ~wanted:"yes"
+  else
+    let pids = List.map int_of_string (String.split_on_char ' ' (String.trim (Build.read_file said))) in
+    (* Nobody may have asked yet how a process ended that is only waiting for that. *)
+    let runs pid =
+      match Build.try_read (Printf.sprintf "/proc/%d/stat" pid) with
+      | Ok text -> String.length text > 0 && text.[String.rindex text ')' + 2] <> 'Z'
+      | Error _ -> false
+    in
+    let before = List.filter runs pids in
+    Unix.kill first Sys.sigkill;
+    ignore (Unix.waitpid [] first);
+    let gone = within 1.0 (fun () -> not (List.exists runs pids)) in
+    let left = List.filter runs pids in
+    List.iter (fun pid -> Unix.kill pid Sys.sigkill) left;
+    check "what a killed process has started ends with it" ~got:(Printf.sprintf "%d ran, %d go on" (List.length before) (if gone then 0 else List.length left)) ~wanted:"2 ran, 0 go on";
+    let limit seconds = String.trim (Build.execute ~seconds "/bin/sh" [ "-c"; "ulimit -t" ]).out in
+    (* The suite has a lower limit than 60 itself. *)
+    check "and it has a limit of CPU time, never a higher one than before" ~got:(limit 2 ^ if limit 1000000 = limit 0 then ", the same" else ", higher") ~wanted:"2, the same"
 
 let command_stops (tessera : tessera) (_ : check) cache =
   let folder = Filename.dirname cache in

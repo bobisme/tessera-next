@@ -1001,7 +1001,7 @@ let program size =
   let main = one ^ "\nmain(input: String) → String ← join(map(words(input), one), \"\\n\")" in
   with_parts head ^ String.concat "\n" lines ^ "\n" ^ main ^ "\n"
 
-let folder = Filename.temp_dir "tessera-random" ""
+let folder = Leftovers.folder "random"
 
 let setup = Results.setup ()
 
@@ -1111,7 +1111,7 @@ let one ~quick seed size =
                 else
                   let input = fst together in
                   let command = Printf.sprintf "printf '%%s' '%s' | valgrind -q --leak-check=full --show-leak-kinds=definite --errors-for-leak-kinds=definite --error-exitcode=9 %s > /dev/null 2> %s.said" input base base in
-                  let code = Sys.command command in
+                  let code = (Build.execute "/bin/sh" [ "-c"; command ]).code in
                   let said = Build.read_file (base ^ ".said") in
                   Sys.remove (base ^ ".said");
                   if code = 0 then None else Some (Printf.sprintf "valgrind, input %s, code %d\n%s" input code (String.sub said 0 (min 1500 (String.length said))))
@@ -1142,7 +1142,7 @@ let () =
   for i = 0 to count - 1 do
     if i >= at_once then wait ();
     flush_all ();
-    if Unix.fork () = 0 then Unix._exit (one ~quick:(count <= 60) (first + i) size)
+    if Child.fork () = 0 then Unix._exit (one ~quick:(count <= 60) (first + i) size)
   done;
   for _ = 1 to min count at_once do wait () done;
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);

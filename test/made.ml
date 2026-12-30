@@ -77,7 +77,7 @@ exception Stopped of string
 let count ?(input = "") ?(words = []) (program : Typed.program) =
   let counting = Clif.counting (is_library program) in
   let code = Clif.program ~counting (Lower.run program) in
-  let folder = Filename.temp_dir "tessera-made" "" in
+  let folder = Leftovers.folder "made" in
   let target = Filename.concat folder "program" and numbers = Filename.concat folder "counts" in
   link code target;
   let functions = Array.of_list (List.rev counting.counted_list) in

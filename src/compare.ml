@@ -850,7 +850,7 @@ type answer =
 let launch ?(megabytes = 1024) seconds work =
   let from, into = Unix.pipe ~cloexec:true () in
   flush_all ();
-  match Unix.fork () with
+  match Child.fork () with
   | 0 ->
       ignore (Unix.setitimer ITIMER_PROF { it_interval = 0.0; it_value = float_of_int seconds });
       let heavy = 1024 * 1024 / 8 * megabytes in

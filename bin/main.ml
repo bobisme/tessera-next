@@ -74,13 +74,14 @@ let start ?read folder words functions =
   let target = Filename.concat folder "program" in
   Build.link functions target;
   let pid = 
-    let start out = Unix.create_process target (Array.of_list (target :: words)) Unix.stdin out Unix.stderr in
+    let words = Array.of_list (target :: words) in
     match read with
-    | None -> start Unix.stdout
+    | None -> Unix.create_process target words Unix.stdin Unix.stdout Unix.stderr
     | Some read ->
         let from, into = Unix.pipe ~cloexec:true () in
         flush stdout;
-        let pid = start into in
+        (* The tests: they end with this process. The runtime asks for that too, but only once it has started. *)
+        let pid = Child.start target words (Unix.environment ()) Unix.stdin into Unix.stderr in
         Unix.close into;
         read from;
         Unix.close from;

@@ -91,7 +91,7 @@ let compare_all seed damaged_count folder =
       let worker n =
         let path = Filename.concat own (Printf.sprintf "%d.said" n) in
         flush_all ();
-        match Unix.fork () with
+        match Child.fork () with
         | 0 -> Build.write_file path (Marshal.to_string (work n ~last_only cases) []); Unix._exit 0
         | pid -> (pid, path)
       in
@@ -116,7 +116,7 @@ let compare_all seed damaged_count folder =
   let worker n =
     let path = Filename.concat own (Printf.sprintf "%d.said" n) in
     flush_all ();
-    match Unix.fork () with
+    match Child.fork () with
     | 0 ->
         let look (program : Pieces.program) =
           let folder = Printf.sprintf "%s/outside-%d" own n in

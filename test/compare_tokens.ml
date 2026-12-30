@@ -28,7 +28,7 @@ let compare_all what seed count folder =
   | Error [], _ -> assert false);
   flush_all ();
   let worker n =
-    match Unix.fork () with
+    match Child.fork () with
     | 0 ->
         let file = Filename.concat own (string_of_int n) in
         let differ = ref 0 in

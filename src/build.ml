@@ -28,30 +28,35 @@ let try_read path =
 
 let write_file path text = Out_channel.with_open_bin path (fun out -> Out_channel.output_string out text)
 
-(* Runs a program with this input. `check`: a program of ours, with the checking mode for memory (memory.rs). *)
-let execute ?(input = "") ?(check = false) program arguments =
+(* Runs a program with this input. `check`: a program of ours, with the checking mode for memory (memory.rs). `seconds`: more of CPU than this only a
+   program without an end takes. It ends with this process (child.ml). *)
+let execute ?(input = "") ?(check = false) ?(seconds = 60) program arguments =
   (* With the number of this process: processes that were forked from one would all choose the same names. *)
   let folder = Filename.temp_dir (Printf.sprintf "tessera-%d-" (Unix.getpid ())) "" in
   let file name = Filename.concat folder name in
   write_file (file "in") input;
   let from = Unix.openfile (file "in") [ Unix.O_RDONLY ] 0 in
-  let into name = Unix.openfile (file name) [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600 in
+  let into name = Unix.openfile (file name) [ Unix.O_RDWR; Unix.O_CREAT ] 0o600 in
   let out = into "out" and err = into "err" in
-  let others = List.filter (fun entry -> not (String.starts_with ~prefix:"TESSERA_CHECK=" entry)) (Array.to_list (Unix.environment ())) in
-  let environment = Array.of_list (if check then "TESSERA_CHECK=1" :: others else others) in
-  let pid = Unix.create_process_env program (Array.of_list (program :: arguments)) environment from out err in
-  List.iter Unix.close [ from; out; err ];
-  let _, status = Unix.waitpid [] pid in
-  let result =
-    {
-      Eval.out = read_file (file "out");
-      err = read_file (file "err");
-      code = (match status with Unix.WEXITED code -> code | Unix.WSIGNALED n | Unix.WSTOPPED n -> 1000 + abs n);
-    }
-  in
+  (* What is open stays until it is closed. So nothing is left behind if somebody ends this process. *)
   List.iter (fun name -> Sys.remove (file name)) [ "in"; "out"; "err" ];
   Sys.rmdir folder;
-  result
+  let said from =
+    ignore (Unix.lseek from 0 Unix.SEEK_SET);
+    let channel = Unix.in_channel_of_descr from in
+    set_binary_mode_in channel true;
+    Fun.protect ~finally:(fun () -> close_in channel) (fun () -> In_channel.input_all channel)
+  in
+  let others = List.filter (fun entry -> not (String.starts_with ~prefix:"TESSERA_CHECK=" entry)) (Array.to_list (Unix.environment ())) in
+  let environment = Array.of_list (if check then "TESSERA_CHECK=1" :: others else others) in
+  match Child.start ~seconds program (Array.of_list (program :: arguments)) environment from out err with
+  | exception wrong ->
+      List.iter Unix.close [ from; out; err ];
+      raise wrong
+  | pid ->
+      Unix.close from;
+      let _, status = Unix.waitpid [] pid in
+      { Eval.out = said out; err = said err; code = (match status with Unix.WEXITED code -> code | Unix.WSIGNALED n | Unix.WSTOPPED n -> 1000 + abs n) }
 
 (* Seconds that all cores together worked and rested since the machine started. *)
 let cores () =
@@ -73,7 +78,7 @@ let is_busy ~before ~after ~ours =
   | _ -> false
 
 let must what program arguments =
-  let result = execute program arguments in
+  let result = execute ~seconds:0 program arguments in
   if result.code <> 0 then raise (Failed (Printf.sprintf "%s failed:\n%s%s" what result.out result.err))
 
 (* What turns TARGET.clif into TARGET: a name for messages, the program, its words. *)

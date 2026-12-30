@@ -10,6 +10,9 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{ROOT}/test")
+from ending import bound  # noqa: E402
+
 S = f"{ROOT}/programs/compiler/src"
 folder = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="tessera-allocations-")
 env = dict(os.environ, TESSERA_BACKEND=f"{ROOT}/backend/target/release")
@@ -58,11 +61,11 @@ for name, (program, given, words) in jobs.items():
     made = f"{folder}/program"
     subprocess.run([f"{ROOT}/_build/default/bin/main.exe", "build", program, "-o", made], check=True, env=env)
     with open(given or "/dev/null") as f:
-        r = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", made, *words], stdin=f, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        r = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", made, *words], stdin=f, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, preexec_fn=bound())
     instructions = next(int(line.split(",")[0]) for line in r.stderr.splitlines() if "instructions" in line)
     for more, end in (["--json"], "json"), (["--rows", "40"], "txt"):
         with open(given or "/dev/null") as f:
-            r = subprocess.run([f"{ROOT}/_build/default/test/count_made.exe", program, *more, "--", *words], stdin=f, capture_output=True, text=True, env=env)
+            r = subprocess.run([f"{ROOT}/_build/default/test/count_made.exe", program, *more, "--", *words], stdin=f, capture_output=True, text=True, env=env, preexec_fn=bound())
         if r.returncode:
             sys.exit(f"{name}: {r.stderr[:500]}")
         text = r.stdout

@@ -72,7 +72,7 @@ let start number source work =
   flush_all ();
   let file = Filename.concat folder (string_of_int number) in
   let write answer = Out_channel.with_open_bin file (fun out -> Marshal.to_channel out (answer : answer) []) in
-  match Unix.fork () with
+  match Child.fork () with
   | 0 ->
       (* Ends the process: a change can make a loop that never ends. *)
       ignore (Unix.setitimer Unix.ITIMER_VIRTUAL { it_interval = 0.0; it_value = 5.0 });

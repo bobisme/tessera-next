@@ -21,6 +21,8 @@ import sys
 import tempfile
 import time
 
+from ending import bound
+
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAYOUTS = int(os.environ.get("LAYOUTS", "10"))
 RUNS = int(os.environ.get("RUNS", "3"))
@@ -158,7 +160,7 @@ def inputs(folder):
 
 def counted(events, words, given=None):
     """Runs it once; what perf counts of `events`, in user mode, and what the program has said."""
-    r = subprocess.run(["perf", "stat", "-x,", "-e", "{" + ",".join(e + ":u" for e in events) + "}", *words], stdin=open(given or "/dev/null"), capture_output=True)
+    r = subprocess.run(["perf", "stat", "-x,", "-e", "{" + ",".join(e + ":u" for e in events) + "}", *words], stdin=open(given or "/dev/null"), capture_output=True, preexec_fn=bound())
     rows = [line.split(",") for line in r.stderr.decode(errors="replace").splitlines()]
     found = {p[2].removesuffix(":u"): int(p[0]) for p in rows if len(p) > 2 and p[0].isdigit()}
     if r.returncode or len(found) != len(events):

@@ -1,0 +1,14 @@
+== a program goes on when the process that started it is killed
+src/child_stubs.c
+--     bind_to(parent);
+++     (void)parent;
+
+== a process of the tests goes on when the one that started it is killed
+src/child.ml
+--   match Unix.fork () with 0 -> bind parent; 0 | pid -> pid
+++   match Unix.fork () with 0 -> ignore parent; 0 | pid -> pid
+
+== a program without an end has no limit of CPU time
+src/child_stubs.c
+--       setrlimit(RLIMIT_CPU, &limit);
+++       (void)limit;

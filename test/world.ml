@@ -57,7 +57,7 @@ let readable (o : Eval.outcome) =
 
 (* A process that reads one byte from the pipe and leaves. It ends in any case, also if nobody writes. *)
 let reader () =
-  match Unix.fork () with
+  match Child.fork () with
   | 0 ->
       ignore (Unix.alarm 20);
       let pipe = Unix.openfile "pipe" [ Unix.O_RDONLY ] 0 in

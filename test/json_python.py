@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+from ending import bound
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILT = f"{ROOT}/_build/default"
 os.environ["TESSERA_BACKEND"] = f"{ROOT}/backend/target/release"
@@ -269,10 +271,10 @@ def outputs(source, given, few):
         open(path, "w").write(source)
         open(f"{folder}/in", "w", newline="").write(few)
         limits = "ulimit -v 4194304 -t 60; exec \"$@\""
-        subprocess.run(["sh", "-c", limits, "sh", f"{BUILT}/bin/main.exe", "build", path, "-o", f"{folder}/p"], check=True)
+        subprocess.run(["sh", "-c", limits, "sh", f"{BUILT}/bin/main.exe", "build", path, "-o", f"{folder}/p"], check=True, preexec_fn=bound())
         runs = {"native": [f"{folder}/p"], "checked": ["env", "TESSERA_CHECK=1", f"{folder}/p"], "evaluator": [f"{BUILT}/test/evaluate.exe", path, f"{folder}/in"]}
         for name, words in runs.items():
-            done = subprocess.run(["sh", "-c", limits, "sh", *words], input=given.encode(), capture_output=True)
+            done = subprocess.run(["sh", "-c", limits, "sh", *words], input=given.encode(), capture_output=True, preexec_fn=bound())
             if done.returncode != 0:
                 sys.exit(f"{name}: code {done.returncode}: {done.stderr.decode()[:500]}")
             yield name, done.stdout.decode()
