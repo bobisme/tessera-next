@@ -22,6 +22,7 @@ extern crate alloc;
 
 #[cfg(feature = "count")]
 mod count;
+mod files;
 mod memory;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 
@@ -926,6 +927,7 @@ unsafe fn refused() -> Word {
             libc::EACCES | libc::EPERM | libc::EROFS => 2,
             libc::ENOSPC => 3,
             libc::EPIPE => 6,
+            libc::EEXIST => 8,
             _ => 7,
         }
     }
@@ -978,82 +980,6 @@ pub unsafe extern "C" fn tes_io_write(line: *const Word) -> Word {
         }
         0
     }
-}
-
-const MOST: usize = 8 << 20;
-
-/// What tes_fs_load read, until tes_fs_loaded takes it.
-static mut LOADED: *mut Word = ptr::null_mut();
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_fs_load(path: *const Word) -> Word {
-    unsafe {
-        let path = bytes(path);
-        // No file has a zero in its name, and the system would stop reading there.
-        if path.contains(&0) {
-            return 1;
-        }
-        let name = libc::malloc(path.len() + 1) as *mut u8;
-        if name.is_null() {
-            fail("out of memory")
-        }
-        ptr::copy_nonoverlapping(path.as_ptr(), name, path.len());
-        *name.add(path.len()) = 0;
-        let mut file;
-        loop {
-            file = libc::open(name.cast(), libc::O_RDONLY | libc::O_CLOEXEC);
-            if file >= 0 || !interrupted() { break }
-        }
-        let code = if file < 0 { refused() } else { 0 };
-        libc::free(name.cast());
-        if code != 0 {
-            return code;
-        }
-        let code = read_file(file);
-        libc::close(file);
-        code
-    }
-}
-
-unsafe fn read_file(file: i32) -> Word {
-    unsafe {
-        let mut size = 1 << 16;
-        let mut start = libc::malloc(size) as *mut u8;
-        let mut used = 0;
-        let code = loop {
-            if start.is_null() {
-                fail("out of memory")
-            }
-            let count = libc::read(file, start.add(used).cast(), size - used);
-            if count < 0 {
-                if interrupted() { continue }
-                break refused();
-            }
-            used += count as usize;
-            if used > MOST {
-                break 4;
-            }
-            if count == 0 {
-                let all = core::slice::from_raw_parts(start, used);
-                if core::str::from_utf8(all).is_err() {
-                    break 5;
-                }
-                LOADED = text_of(all);
-                break 0;
-            }
-            if used == size {
-                size *= 2;
-                start = libc::realloc(start.cast(), size).cast();
-            }
-        };
-        libc::free(start.cast());
-        code
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_fs_loaded() -> *mut Word {
-    unsafe { core::mem::replace(&mut LOADED, ptr::null_mut()) }
 }
 
 /// The error of `main`: its text to stderr. Gives the exit code.

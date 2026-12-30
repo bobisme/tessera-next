@@ -37,7 +37,9 @@
   advised.txt
   costs.txt
   tried.txt
+  outside.txt
   suite.ml
+  world.ml
   (glob_files ../src/*.ml)
   (source_tree good)
   (source_tree files)

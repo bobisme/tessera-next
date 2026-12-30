@@ -123,7 +123,7 @@ filled(
     None → inner, state))
 
 ## The library types whose fields the guide names. A program reads them, and makes such a value with a function.
-isReadable(name: String) → Bool ← name = "date.Date"
+isReadable(name: String) → Bool ← name ∈ ["date.Date", "fs.Info"]
 
 ## value.name, where `value` is no module.
 pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, name: String) → Checked ←

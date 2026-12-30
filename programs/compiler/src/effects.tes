@@ -13,7 +13,7 @@ use self.types (splitFile)
 
 ## What a function can do besides returning a value, in the order in which messages name them, and those that are built so far.
 allEffects ← ["args", "env", "stdin", "stdout", "stderr", "fs.read", "fs.write", "fs.remove", "process", "net", "time", "random", "task"]
-builtEffects ← ["args", "stdout", "fs.read"]
+builtEffects ← ["args", "env", "stdout", "fs.read", "fs.write", "fs.remove"]
 
 ## The names behind `uses`.
 pub knownEffects(written: Array (String, Place)) → Result Unit Mistake ←
@@ -22,7 +22,8 @@ pub knownEffects(written: Array (String, Place)) → Result Unit Mistake ←
       Some((_, at)) → Err(⟨at, message: f"{name} stands twice"⟩)?
       None → ()
   for (name, at) in written
-    guard name ∈ ["fs", ..allEffects] else Err(⟨at, message: f"there is no effect {name}; they are {join(allEffects, ", ")}"⟩)
+    guard name ≠ "fs" else Err(⟨at, message: "fs for all three is not built yet; write those that the function uses: fs.read, fs.write, fs.remove"⟩)
+    guard name ∈ allEffects else Err(⟨at, message: f"there is no effect {name}; they are {join(allEffects, ", ")}"⟩)
     guard name ∈ builtEffects else Err(⟨at, message: f"the effect {name} is not built yet, only {join(builtEffects, ", ")}"⟩)
     ()
   Ok(())

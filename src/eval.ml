@@ -18,13 +18,10 @@ type value =
 
 exception Stop of string
 exception Return of value
-exception Went of int64 (* how a primitive ended, as a number of io.error *)
 
-(* What the program prints, the words it was started with, and what waits between two primitives. *)
+(* What the program prints, and the words it was started with. *)
 let printed = Buffer.create 256
 let words = ref []
-let loaded = ref ""
-let reason = ref ""
 
 (* Without the compare and the hash that work for all types, which cost more than the rest of a call. The first and the last eight bytes of a
    name and its length are enough. A table looks at the lowest bits, and a product carries nothing down: so its upper half is laid over the lower
@@ -356,18 +353,6 @@ let parameters names params =
   (names, fun arguments locals -> if List.compare_length_with arguments count <> 0 then failwith "arguments" else always (fits arguments locals Fun.id))
 
 (* ---- expressions ---- *)
-
-(* How a primitive that asks the system ended. *)
-let went_well work =
-  I (try work (); 0L with
-    | Unix.Unix_error (error, _, _) -> (
-        match error with
-        | ENOENT | ENOTDIR -> 1L
-        | EACCES | EPERM | EROFS -> 2L
-        | ENOSPC -> 3L
-        | EPIPE -> 6L
-        | _ -> reason := Unix.error_message error; 7L)
-    | Went number -> number)
 
 let part s from until =
   if from < 0L || until < from || until > Int64.of_int (String.length s) then stop "a text ends before this place"
@@ -819,22 +804,20 @@ and primitive program at id types arguments =
       let valid i word = if String.is_valid_utf_8 word then S word else stop "word %d behind the name of the program is not valid UTF-8" (i + 1) in
       A (Array.of_list (List.mapi valid !words))
   | "io.write", [ S line ] -> Buffer.add_string printed (line ^ "\n"); I 0L
-  | "io.reason", [] -> S !reason
-  | "fs.loaded", [] -> S !loaded
-  | "fs.load", [ S path ] ->
-      went_well (fun () ->
-          if String.contains path '\000' then raise (Went 1L);
-          let file = Unix.openfile path [ Unix.O_RDONLY ] 0 in
-          Fun.protect ~finally:(fun () -> Unix.close file) (fun () ->
-              let most = 8 * 1024 * 1024 in
-              let bytes = Bytes.create (most + 1) in
-              let rec go used =
-                let count = Unix.read file bytes used (most + 1 - used) in
-                if used + count > most then raise (Went 4L) else if count = 0 then used else go (used + count)
-              in
-              let text = Bytes.sub_string bytes 0 (go 0) in
-              if not (String.is_valid_utf_8 text) then raise (Went 5L);
-              loaded := text))
+  | "io.reason", [] -> S !Outside.reason
+  | "fs.load", [ S path ] -> I (Outside.load path)
+  | "fs.loaded", [] -> S !Outside.loaded
+  | "fs.look", [ S path ] -> I (Outside.look path)
+  | "fs.looked", [ I i ] -> I !Outside.looked.(Int64.to_int i)
+  | "fs.enter", [ S path ] -> I (Outside.enter path)
+  | "fs.entries", [] -> A (Array.map (fun name -> S name) !Outside.entries)
+  | "fs.makeFolder", [ S path ] -> I (Outside.make_folder path)
+  | "fs.addText", [ S path; S text ] -> I (Outside.add_text path text)
+  | "env.values", [ S name ] -> (
+      match Outside.variable name with
+      | None -> A [||]
+      | Some value when String.is_valid_utf_8 value -> A [| S value |]
+      | Some _ -> stop "the value of the variable %s is not valid UTF-8" name)
   | "Rune.text", [ I r ] -> S (Syntax.utf8 (Int64.to_int r))
   | _ -> failwith ("the evaluator has no " ^ id)
 

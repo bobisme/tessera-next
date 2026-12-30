@@ -314,7 +314,7 @@ pub type Table ← ⟨known: Dict String Declared ← Dict.from([]), new: Dict S
     each(before: Seen, parts: Array Type) → Result Seen Lacks ←
       tryFold(parts, before, (all, part) ↦ isOrdered(table, store, given, all, part))
     match look(store, ty)
-      Con("I64" | "F64" | "String" | "Rune" | "date.Date", _) | Unknown(_) → Ok(seen)
+      Con("I64" | "F64" | "String" | "Rune" | "date.Date" | "time.Timestamp", _) | Unknown(_) → Ok(seen)
       Var(name) → seenIf(("Ord", name) ∈ given, seen)
       Con("Descending", parts) | Tuple(parts) → each(seen, parts)
       Con(name, _) if isSome(ownOperation(table, name, "<")) → hasAll(table, store, given, "Ord", ["<"], seen, ty)

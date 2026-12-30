@@ -1,0 +1,87 @@
+list
+.: Ok([".hidden", "Z", "a", "bad", "before", "inner", "locked", "many", "nowhere", "pipe", "read_only", "to_a", "to_inner", "é"])
+: Err(NotFound)
+a: Err(Failed("Not a directory"))
+a/b: Err(NotFound)
+bad: Err(InvalidText)
+inner: Ok([])
+locked: Err(Denied)
+missing: Err(NotFound)
+to_inner: Ok([])
+a\0: Err(NotFound)
+many: Ok((30, true))
+info
+a: ⟨size: 5, changed: ⟨seconds: 5, nanoseconds: 500000000⟩, kind: File⟩
+before: ⟨size: 0, changed: ⟨seconds: -2, nanoseconds: 500000000⟩, kind: File⟩
+: Ok(None)
+a/b: Ok(None)
+inner: Folder
+locked/x: Err(Denied)
+missing: Ok(None)
+nowhere: Link
+pipe: Other
+to_a: Link
+a\0: Ok(None)
+Err(Failed("File name too long")) Ok(true) Ok(false) Ok(false)
+createDir
+new/x/y: Ok(())
+new/x/y: Ok(())
+new//x/z//: Ok(())
+to_inner/x: Ok(())
+: Err(NotFound)
+a: Err(Exists)
+a/b: Err(Failed("Not a directory"))
+a/b/c: Err(Failed("Not a directory"))
+locked/x: Err(Denied)
+nowhere: Err(Exists)
+/: Ok(())
+\0: Err(Failed("Invalid argument"))
+append
+a: Ok(())
+to_a: Ok(())
+new/file: Ok(())
+new/file: Ok(())
+: Err(NotFound)
+inner: Err(Failed("Is a directory"))
+a/b: Err(NotFound)
+missing/b: Err(NotFound)
+locked/x: Err(Denied)
+read_only: Err(Denied)
+/dev/full: Err(DiskFull)
+\0: Err(Failed("Invalid argument"))
+Ok(()) Ok(())
+Err(Closed)
+env
+TESSERA_TEST_SET: Some("a=é\n")
+TESSERA_TEST_EMPTY: Some("")
+TESSERA_TEST_NOT_SET: None
+: None
+TESSERA_TEST_SET=a: None
+TESSERA_TEST_SET
+: None
+stopped: the value of the variable TESSERA_TEST_WRONG is not valid UTF-8
+(code 101)
+.hidden ""
+Z ""
+a "text\n\195\169\n\195\169\n"
+bad/
+bad/x\xff ""
+before ""
+empty ""
+inner/
+inner/x/
+locked/
+many/
+new/
+new/file "\195\169\n\195\169\n"
+new/x/
+new/x/y/
+new/x/z/
+nowhere
+pipe
+plain "no newline"
+read_only "as it was"
+to_a
+to_inner
+é ""
+(code 0)

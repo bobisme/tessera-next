@@ -34,7 +34,7 @@ let check name ~got ~wanted =
 let folder = Filename.temp_dir "tessera-suite" ""
 
 let rec remove folder =
-  Array.iter (fun name -> let path = Filename.concat folder name in if Sys.is_directory path then remove path else Sys.remove path) (Sys.readdir folder);
+  Array.iter (fun name -> let path = Filename.concat folder name in if (Unix.lstat path).st_kind = S_DIR then remove path else Sys.remove path) (Sys.readdir folder);
   Sys.rmdir folder
 
 (* The number of the last unknown type in the library. *)
@@ -652,6 +652,34 @@ let programs_with_words () =
   words where "never_fails.tes" [ ([], "a\n(code 0)") ] "";
   words where "../programs/scores/program.tes" scores_cases ""
 
+(* Each run in a folder of its own that has what World says. The answer is what the program printed, and what it left there. *)
+let outside_files () =
+  let path = "outside.tes" in
+  match mistakes path (Build.read_file path) with
+  | Error found -> check path ~got:found ~wanted:"a good program"
+  | Ok program ->
+      World.set_variables ();
+      let contents = [ Lazy.force this_file; Digest.string (Build.read_file "world.ml") ] in
+      let wanted = Build.read_file "outside.txt" in
+      let compare how outcomes = check (path ^ how) ~got:(all show outcomes) ~wanted in
+      in_evaluator program ~inputs:("outside" :: contents)
+        (fun program -> World.within (folder ^ "/evaluated") (fun () -> List.map (fun words -> Eval.run_main ~arguments:words program "") World.runs))
+        (compare ", evaluator");
+      let text = Clif.program (Lower.run program) in
+      let key = Results.key ~setup ~text ~inputs:contents in
+      incr programs;
+      job ~name:path ~part:", native"
+        (fun base ->
+          match Results.find ~setup key with
+          | Some outcomes -> { outcomes; key = None; ran = false }
+          | None ->
+              !running ();
+              Build.link_text text base;
+              let run check = World.within (base ^ ".world") (fun () -> List.map (Build.execute ~check base) World.runs) in
+              let usual = run false and checked = run true in
+              { outcomes = (if usual = checked then usual else checked); key = Some key; ran = true })
+        (compare ", native")
+
 let more_programs_with_words () =
   with_files (stock_files @ tickets_files) @@ fun where ->
   words where stock ~words_files:stock_files stock_cases "";
@@ -1048,7 +1076,7 @@ let results () =
   (* What the evaluator said. The key has to change with its files, the library, the program and what the evaluator does with it. *)
   (* not_in_tessera.ml: whoever uses it in types.ml changes nothing in the evaluator. *)
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
-    ~wanted:"derived drawn eval json letter_tables letters lexer ranges syntax typed types";
+    ~wanted:"derived drawn eval json letter_tables letters lexer outside ranges syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "lexer" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
   let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in
@@ -1310,6 +1338,7 @@ let () =
   side "hints" hinted;
   side "advice" advised;
   side "programs with words" programs_with_words;
+  side "files, folders and variables" outside_files;
   side "more programs with words" more_programs_with_words;
   side "compiler in Tessera, with words" compiler_with_words;
   side "checker in Tessera" checker_with_words;

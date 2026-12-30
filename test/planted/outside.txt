@@ -1,0 +1,127 @@
+== the kind of a link is that of what it leads to
+backend/runtime/src/files.rs
+--         let code = if libc::lstat(name, &mut found) == 0 { 0 } else { refused() };
+++         let code = if libc::stat(name, &mut found) == 0 { 0 } else { refused() };
+
+== the same in the evaluator
+src/outside.ml
+--       let found = Unix.LargeFile.lstat path in
+++       let found = Unix.LargeFile.stat path in
+
+== a folder has itself among its names
+backend/runtime/src/files.rs
+--             if name.to_bytes() == b"." || name.to_bytes() == b".." {
+++             if name.to_bytes() == b".." {
+
+== a name that is no text is left out
+backend/runtime/src/files.rs
+--                 break 5;
+--             }
+--             let name = name.to_bytes_with_nul();
+++                 continue;
+++             }
+++             let name = name.to_bytes_with_nul();
+
+== the value of a variable that is no text
+backend/runtime/src/files.rs
+--         if value.to_str().is_err() {
+--             stop(&[b"the value of the variable ", bytes(variable), b" is not valid UTF-8"])
+++         if false {
+++             stop(&[b"the value of the variable ", bytes(variable), b" is not valid UTF-8"])
+
+== a file that stands where a folder should be, somewhere above
+backend/runtime/src/files.rs
+--                     Some(false) if end < length => refused_to_make(libc::ENOTDIR),
+++                     Some(false) if false => refused_to_make(libc::ENOTDIR),
+
+== a file in place of a folder is nothing
+backend/runtime/src/files.rs
+--             if error == libc::ENOTDIR && is_folder(name).is_some() { refused_to_make(error) } else { refused_as(error) }
+++             if false { refused_to_make(error) } else { refused_as(error) }
+
+== createDir makes only the last folder
+backend/runtime/src/files.rs
+--         for end in 1..=length {
+++         for end in length..=length {
+
+== createDir refuses a folder that is there
+backend/runtime/src/files.rs
+--                     Some(true) => 0,
+++                     Some(true) if end < length => 0,
+
+== append begins at the front
+backend/runtime/src/files.rs
+--             file = libc::open(name, libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT | libc::O_CLOEXEC, 0o666);
+++             file = libc::open(name, libc::O_WRONLY | libc::O_CREAT | libc::O_CLOEXEC, 0o666);
+
+== append does not say that the disk is full
+backend/runtime/src/files.rs
+--                 code = refused();
+--                 break;
+++                 break;
+
+== a variable whose name has a =
+backend/runtime/src/files.rs
+--         let name = if bytes(variable).contains(&b'=') { ptr::null_mut() } else { name_of(variable) };
+++         let name = if false { ptr::null_mut() } else { name_of(variable) };
+
+== a time before 1970 has a fraction that goes the other way
+src/outside.ml
+--       let seconds = Float.floor found.st_mtime in
+++       let seconds = Float.trunc found.st_mtime in
+
+== the names of a folder are not sorted
+lib/prelude.tes
+--     0 → Ok(sort(fs.entries()))
+++     0 → Ok(fs.entries())
+
+== fs.info of nothing is an error
+lib/prelude.tes
+--     1 → Ok(None)
+--     number → Err(io.error(number))
+++     number → Err(io.error(number))
+
+== nobody sees what fs.Info has
+src/scope.ml
+-- let is_readable name = name = "date.Date" || name = "fs.Info"
+++ let is_readable name = name = "date.Date"
+
+== nobody sees what fs.Info has, in Tessera
+programs/compiler/src/records.tes
+-- isReadable(name: String) → Bool ← name ∈ ["date.Date", "fs.Info"]
+++ isReadable(name: String) → Bool ← name = "date.Date"
+
+== no time is before another
+src/types.ml
+--     | Con (("I64" | "F64" | "String" | "Rune" | "date.Date" | "time.Timestamp"), _) | Unknown _ -> true
+++     | Con (("I64" | "F64" | "String" | "Rune" | "date.Date"), _) | Unknown _ -> true
+
+== no time is before another, in Tessera
+programs/compiler/src/types.tes
+--       Con("I64" | "F64" | "String" | "Rune" | "date.Date" | "time.Timestamp", _) | Unknown(_) → Ok(seen)
+++       Con("I64" | "F64" | "String" | "Rune" | "date.Date", _) | Unknown(_) → Ok(seen)
+
+== nobody may write, in Tessera
+programs/compiler/src/effects.tes
+-- builtEffects ← ["args", "env", "stdout", "fs.read", "fs.write", "fs.remove"]
+++ builtEffects ← ["args", "env", "stdout", "fs.read", "fs.remove"]
+
+== nobody may read variables, in Tessera
+programs/compiler/src/effects.tes
+-- builtEffects ← ["args", "env", "stdout", "fs.read", "fs.write", "fs.remove"]
+++ builtEffects ← ["args", "stdout", "fs.read", "fs.write", "fs.remove"]
+
+== a closed pipe ends the evaluator
+src/outside.ml
+--       without_signals @@ fun () ->
+++       (fun work -> work ()) @@ fun () ->
+
+== what exists already has no case of its own
+backend/runtime/src/lib.rs
+--             libc::EEXIST => 8,
+++ 
+
+== fs for all three is only an effect that is not built, in Tessera
+programs/compiler/src/effects.tes
+--     guard name ≠ "fs" else Err(⟨at, message: "fs for all three is not built yet; write those that the function uses: fs.read, fs.write, fs.remove"⟩)
+++     guard name ≠ "fs" else Err(⟨at, message: f"the effect {name} is not built yet, only {join(builtEffects, ", ")}"⟩)

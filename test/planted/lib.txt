@@ -42,7 +42,7 @@ backend/runtime/src/lib.rs
 ++         let circle = false;
 
 == a file of exactly 8 MiB is too large
-backend/runtime/src/lib.rs
+backend/runtime/src/files.rs
 --             if used > MOST {
 ++             if used >= MOST {
 

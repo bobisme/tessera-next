@@ -223,7 +223,7 @@ pub typeName(world: World, key: String) → String ←
 # ---------------------------------------------------------------- types
 
 ## Modules of the library, as far as they are built.
-pub modules ← ["cli", "date", "fs", "io"]
+pub modules ← ["cli", "date", "env", "fs", "io", "time"]
 
 pub isHidden(world: World, what: String, name: String) → Bool ← ¬world.inLibrary ∧ f"{what} {name}" ∈ world.library.hidden
 

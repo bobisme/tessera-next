@@ -13,7 +13,8 @@ let effects_of uses =
   in
   let one (name, pos) =
     if List.mem name built_effects then name
-    else if name = "fs" || List.mem name effects then error pos "the effect %s is not built yet, only %s" name (String.concat ", " built_effects)
+    else if name = "fs" then error pos "fs for all three is not built yet; write those that the function uses: fs.read, fs.write, fs.remove"
+    else if List.mem name effects then error pos "the effect %s is not built yet, only %s" name (String.concat ", " built_effects)
     else error pos "there is no effect %s; they are %s" name (String.concat ", " effects)
   in
   twice uses;

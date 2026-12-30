@@ -329,7 +329,7 @@ let belonging table given group ty =
   (* Of a type whose cases have an order, all that they hold has one. A type with a < below it has no such cases. *)
   and ordered ty =
     match look ty with
-    | Con (("I64" | "F64" | "String" | "Rune" | "date.Date"), _) | Unknown _ -> true
+    | Con (("I64" | "F64" | "String" | "Rune" | "date.Date" | "time.Timestamp"), _) | Unknown _ -> true
     | Var name -> List.mem ("Ord", name) given
     | Con ("Descending", parts) | Tuple parts -> List.for_all ordered parts
     | Con (name, _) as ty when own_operation table name "<" <> None -> has "Ord" ty [ "<" ]

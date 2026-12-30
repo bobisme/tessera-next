@@ -1,0 +1,50 @@
+# Files, folders and variables. The suite makes a folder for each run (outside_files), starts this with its name, and looks at what is left.
+use std.cli
+use std.env
+use std.fs
+use std.io
+
+info(path: String) → String
+  uses fs.read
+  ← match fs.info(path)
+    Ok(Some(i)) if i.kind = fs.Kind.File → f"{i}"
+    Ok(Some(i)) → f"{i.kind}"
+    other → f"{other}"
+
+named(paths: Array String, what: String → String) → Array String ← map(paths, path ↦ f"{path}: {what(path)}")
+
+older(a: String, b: String) → Result Bool IOError
+  uses fs.read
+  ← match (fs.info(a)?, fs.info(b)?)
+    (Some(i), Some(j)) → Ok(i.changed < j.changed)
+    _ → Err(IOError.NotFound)
+
+all(names: Array String) → Result Unit IOError
+  uses env, fs.read, fs.write, stdout
+  ←
+  long ← join(map(0..<300, _ ↦ "x"), "")
+  io.print("list")?
+  for line in named([".", "", "a", "a/b", "bad", "inner", "locked", "missing", "to_inner", "a\0"], path ↦ f"{fs.list(path)}")
+    io.print(line)?
+  io.print(f"many: {map(fs.list("many"), found ↦ (length(found), found = sort(found)))}")?
+  io.print("info")?
+  for line in named(["a", "before", "", "a/b", "inner", "locked/x", "missing", "nowhere", "pipe", "to_a", "a\0"], info)
+    io.print(line)?
+  io.print(f"{fs.info(long)} {older("before", "a")} {older("a", "before")} {older("a", "a")}")?
+  io.print("createDir")?
+  for line in named(["new/x/y", "new/x/y", "new//x/z//", "to_inner/x", "", "a", "a/b", "a/b/c", "locked/x", "nowhere", "/", "\0"], path ↦ f"{fs.createDir(path)}")
+    io.print(line)?
+  io.print("append")?
+  for line in named(["a", "to_a", "new/file", "new/file", "", "inner", "a/b", "missing/b", "locked/x", "read_only", "/dev/full", "\0"], path ↦ f"{fs.append(path, "é\n")}")
+    io.print(line)?
+  io.print(f"{fs.append("empty", "")} {fs.append("plain", "no newline")}")?
+  # More than a pipe holds, and its reader leaves after one byte.
+  io.print(f"{fs.append("pipe", join(map(0..<300, _ ↦ long), ""))}")?
+  io.print("env")?
+  for name in names
+    io.print(f"{name}: {env.get(name)}")?
+  Ok(())
+
+main() → Result Unit IOError
+  uses args, env, fs.read, fs.write, stdout
+  ← all(cli.args())

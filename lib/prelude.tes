@@ -2324,7 +2324,7 @@ sizeOfPart(size: I64, parts: I64) → I64 ←
 # ---------------------------------------------------------------- modules: a program writes use std.fs for fs.readText
 
 ## What can go wrong with files, input and output. Failed says in the words of the system what has no case of its own.
-pub type IOError ← NotFound | Denied | DiskFull | LimitExceeded | InvalidText | Closed | Failed(String)
+pub type IOError ← NotFound | Denied | Exists | DiskFull | LimitExceeded | InvalidText | Closed | Failed(String)
 
 # The runtime says with a number how it went; 0 is good.
 io.error(number: I64) → IOError ← match number
@@ -2334,6 +2334,7 @@ io.error(number: I64) → IOError ← match number
   4 → IOError.LimitExceeded
   5 → IOError.InvalidText
   6 → IOError.Closed
+  8 → IOError.Exists
   _ → IOError.Failed(io.reason())
 
 # The words of the system for what went wrong last.
@@ -2363,6 +2364,88 @@ pub fs.readText(path: String) → Result String IOError
   ← match fs.load(path)
     0 → Ok(fs.loaded())
     number → Err(io.error(number))
+
+# 0 is good, and then fs.looked has the size, the seconds and nanoseconds of the last change, and the kind.
+fs.look(path: String) → I64
+  uses fs.read
+  ← ?
+
+fs.looked(i: I64) → I64 ← ?
+
+pub type fs.Kind ← File | Folder | Link | Other
+
+## size: in bytes. changed: when what is in it was written last.
+pub type fs.Info ← ⟨size: I64, changed: time.Timestamp, kind: fs.Kind⟩
+
+## None if nothing is there. Of a link it says what the link itself is, not where it leads.
+pub fs.info(path: String) → Result (Option fs.Info) IOError
+  uses fs.read
+  ← match fs.look(path)
+    0 →
+      kind ← match fs.looked(3)
+        0 → fs.Kind.File
+        1 → fs.Kind.Folder
+        2 → fs.Kind.Link
+        _ → fs.Kind.Other
+      Ok(Some(⟨size: fs.looked(0), changed: ⟨seconds: fs.looked(1), nanoseconds: fs.looked(2)⟩, kind⟩))
+    1 → Ok(None)
+    number → Err(io.error(number))
+
+# The names wait in the runtime until fs.entries takes them, once. One that is not UTF-8 is an error for the whole folder: bn-230x.
+fs.enter(path: String) → I64
+  uses fs.read
+  ← ?
+
+fs.entries() → Array String ← ?
+
+## The names in a folder, sorted, without . and ..
+pub fs.list(path: String) → Result (Array String) IOError
+  uses fs.read
+  ← match fs.enter(path)
+    0 → Ok(sort(fs.entries()))
+    number → Err(io.error(number))
+
+fs.makeFolder(path: String) → I64
+  uses fs.write
+  ← ?
+
+## Also the folders above it. Good if it is there already.
+pub fs.createDir(path: String) → Result Unit IOError
+  uses fs.write
+  ← match fs.makeFolder(path)
+    0 → Ok(())
+    number → Err(io.error(number))
+
+fs.addText(path: String, text: String) → I64
+  uses fs.write
+  ← ?
+
+## The text behind what the file has, as it is: no newline comes with it. Makes the file if there is none.
+## After an Err a part of the text can stand there. It is not cut off again, since another program may have written behind it meanwhile.
+pub fs.append(path: String, text: String) → Result Unit IOError
+  uses fs.write
+  ← match fs.addText(path, text)
+    0 → Ok(())
+    number → Err(io.error(number))
+
+# ---- std.time
+
+## A moment, counted from the start of 1970 in UTC. Two numbers, so that every time of a file fits.
+pub type time.Timestamp ← ⟨seconds: I64, nanoseconds: I64⟩
+
+# ---- std.env
+
+# One value, or none.
+env.values(name: String) → Array String
+  uses env
+  ← ?
+
+## None if the variable is not set. Stops if its value is not valid text.
+pub env.get(name: String) → Option String
+  uses env
+  ← get(env.values(name), 0)
+
+# ---- std.cli
 
 ## The words behind the name of the program.
 pub cli.args() → Array String

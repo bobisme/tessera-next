@@ -162,14 +162,14 @@ and statement = Assert of expr * pos | Bind of binding
 (* ---- modules of the library ---- *)
 
 (* Those that are built so far. *)
-let modules = [ "cli"; "date"; "fs"; "io" ]
+let modules = [ "cli"; "date"; "env"; "fs"; "io"; "time" ]
 
 (* What a function can do besides returning a value, in the order in which messages name them. *)
 let effects =
   [ "args"; "env"; "stdin"; "stdout"; "stderr"; "fs.read"; "fs.write"; "fs.remove"; "process"; "net"; "time"; "random"; "task" ]
 
 (* Those that are built so far. *)
-let built_effects = [ "args"; "stdout"; "fs.read" ]
+let built_effects = [ "args"; "env"; "stdout"; "fs.read"; "fs.write"; "fs.remove" ]
 
 (* fs.readText: the module, or "" if there is none, and the name in it. *)
 let split_name name =

@@ -8,7 +8,7 @@ d: IOError ← IOError.Lost
 -- 1:14: write IOError.NotFound: a case is made with its type in front
 -- 2:14: write IOError.NotFound: a case is made with its type in front
 -- 4:3: write Closed: the type of this value is known here
--- 6:14: IOError has no case Lost; its cases are NotFound, Denied, DiskFull, LimitExceeded, InvalidText, Closed and Failed
+-- 6:14: IOError has no case Lost; its cases are NotFound, Denied, Exists, DiskFull, LimitExceeded, InvalidText, Closed and Failed
 
 == also in types, patterns and calls
 f(e: IOError) → I64 ← match e
@@ -102,3 +102,26 @@ use std.cli
 type Exit ← ⟨code: I64⟩
 a: Exit ← cli.exit(1, "")
 -- 3:11: expected Exit, got cli.Exit
+
+== what a file is, and when it changed
+use std.fs
+use std.time (Timestamp)
+a(i: fs.Info) → fs.Info ← ⟨size: 1, changed: i.changed, kind: i.kind⟩
+b(i: fs.Info) → String ← toJson(i)
+c(t: Timestamp) → I64 ← t.seconds
+d(t: Timestamp, u: Timestamp) → Timestamp ← t - u
+e(t: Timestamp, i: fs.Info) → Bool ← t < i.changed ∧ i.size > 0
+f(i: fs.Info, j: fs.Info) → Bool ← i < j
+g(k: fs.Kind) → I64 ← match k
+  File → 1
+  Folder → 2
+  Link → 3
+  Other → 4
+h(i: fs.Info) → I64 ← i.length
+-- 3:27: fs.Info is no record
+-- 4:26: toJson does not work for fs.Info: fs.Info has no JSON
+-- 5:26: time.Timestamp has no fields; a function is called as seconds(value)
+-- 6:47: arithmetic does not work for time.Timestamp
+-- 8:38: < does not work for fs.Info
+-- 9:23: this does not cover every case, such as _ for the cases that fs.Kind may get later
+-- 14:24: fs.Info has no field length, only size, changed, kind

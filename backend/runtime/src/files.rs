@@ -1,0 +1,329 @@
+//! Files, folders and variables: what a program asks the system for. Each function gives the number of `io.error`, 0 if all went well;
+//! what it found waits here until the next one takes it.
+
+use crate::{Word, bytes, fail, interrupted, refused, stop, tes_array, text_of, waited, REASON};
+use core::ptr;
+
+/// For the system, with a zero at its end; to be freed. Null if there is one inside: no file has such a name, and the system would stop reading there.
+unsafe fn name_of(path: *const Word) -> *mut libc::c_char {
+    unsafe {
+        let path = bytes(path);
+        if path.contains(&0) {
+            return ptr::null_mut();
+        }
+        let name = libc::malloc(path.len() + 1) as *mut u8;
+        if name.is_null() {
+            fail("out of memory")
+        }
+        ptr::copy_nonoverlapping(path.as_ptr(), name, path.len());
+        *name.add(path.len()) = 0;
+        name.cast()
+    }
+}
+
+/// As if the system had refused with this error.
+unsafe fn refused_as(error: i32) -> Word {
+    unsafe {
+        *libc::__errno_location() = error;
+        refused()
+    }
+}
+
+/// Where something is made, "Not a directory" is not the same as NotFound.
+unsafe fn refused_to_make(error: i32) -> Word {
+    unsafe {
+        if error == libc::ENOTDIR {
+            REASON = error;
+            return 7;
+        }
+        refused_as(error)
+    }
+}
+
+unsafe fn errno() -> i32 {
+    unsafe { *libc::__errno_location() }
+}
+
+/// What stands there, behind any links: None, or whether it is a folder.
+unsafe fn is_folder(name: *const libc::c_char) -> Option<bool> {
+    unsafe {
+        let mut found: libc::stat = core::mem::zeroed();
+        if libc::stat(name, &mut found) == 0 { Some(found.st_mode & libc::S_IFMT == libc::S_IFDIR) } else { None }
+    }
+}
+
+const MOST: usize = 8 << 20;
+
+/// What tes_fs_load read, until tes_fs_loaded takes it.
+static mut LOADED: *mut Word = ptr::null_mut();
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_load(path: *const Word) -> Word {
+    unsafe {
+        let name = name_of(path);
+        if name.is_null() {
+            return 1;
+        }
+        let mut file;
+        loop {
+            file = libc::open(name, libc::O_RDONLY | libc::O_CLOEXEC);
+            if file >= 0 || !interrupted() { break }
+        }
+        let code = if file < 0 { refused() } else { 0 };
+        libc::free(name.cast());
+        if code != 0 {
+            return code;
+        }
+        let code = read_file(file);
+        libc::close(file);
+        code
+    }
+}
+
+unsafe fn read_file(file: i32) -> Word {
+    unsafe {
+        let mut size = 1 << 16;
+        let mut start = libc::malloc(size) as *mut u8;
+        let mut used = 0;
+        let code = loop {
+            if start.is_null() {
+                fail("out of memory")
+            }
+            let count = libc::read(file, start.add(used).cast(), size - used);
+            if count < 0 {
+                if interrupted() { continue }
+                break refused();
+            }
+            used += count as usize;
+            if used > MOST {
+                break 4;
+            }
+            if count == 0 {
+                let all = core::slice::from_raw_parts(start, used);
+                if core::str::from_utf8(all).is_err() {
+                    break 5;
+                }
+                LOADED = text_of(all);
+                break 0;
+            }
+            if used == size {
+                size *= 2;
+                start = libc::realloc(start.cast(), size).cast();
+            }
+        };
+        libc::free(start.cast());
+        code
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_loaded() -> *mut Word {
+    unsafe { core::mem::replace(&mut LOADED, ptr::null_mut()) }
+}
+
+/// What tes_fs_look found: the size, the seconds and nanoseconds of the last change, and the number of the kind.
+static mut LOOKED: [Word; 4] = [0; 4];
+
+/// Of a link itself, not of what it leads to.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_look(path: *const Word) -> Word {
+    unsafe {
+        let name = name_of(path);
+        if name.is_null() {
+            return 1;
+        }
+        let mut found: libc::stat = core::mem::zeroed();
+        let code = if libc::lstat(name, &mut found) == 0 { 0 } else { refused() };
+        libc::free(name.cast());
+        if code == 0 {
+            let kind = match found.st_mode & libc::S_IFMT {
+                libc::S_IFREG => 0,
+                libc::S_IFDIR => 1,
+                libc::S_IFLNK => 2,
+                _ => 3,
+            };
+            LOOKED = [found.st_size as Word, found.st_mtime as Word, found.st_mtime_nsec as Word, kind];
+        }
+        code
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_looked(i: Word) -> Word {
+    unsafe { LOOKED[i as usize & 3] }
+}
+
+/// The names that tes_fs_enter found, until tes_fs_entries takes them.
+static mut ENTRIES: *mut Word = ptr::null_mut();
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_enter(path: *const Word) -> Word {
+    unsafe {
+        let name = name_of(path);
+        if name.is_null() {
+            return 1;
+        }
+        let folder = libc::opendir(name);
+        let code = if !folder.is_null() {
+            0
+        } else {
+            // A file is there, but it is no folder: that is not NotFound.
+            let error = errno();
+            if error == libc::ENOTDIR && is_folder(name).is_some() { refused_to_make(error) } else { refused_as(error) }
+        };
+        libc::free(name.cast());
+        if code != 0 {
+            return code;
+        }
+        let code = read_folder(folder);
+        libc::closedir(folder);
+        code
+    }
+}
+
+unsafe fn read_folder(folder: *mut libc::DIR) -> Word {
+    unsafe {
+        // One name after the other, each with its zero.
+        let mut size = 1 << 12;
+        let mut start = libc::malloc(size) as *mut u8;
+        let (mut used, mut count) = (0, 0);
+        let code = loop {
+            if start.is_null() {
+                fail("out of memory")
+            }
+            *libc::__errno_location() = 0;
+            let entry = libc::readdir(folder);
+            if entry.is_null() {
+                break if errno() == 0 { 0 } else { refused() };
+            }
+            let name = core::ffi::CStr::from_ptr((*entry).d_name.as_ptr());
+            if name.to_bytes() == b"." || name.to_bytes() == b".." {
+                continue;
+            }
+            if name.to_str().is_err() {
+                break 5;
+            }
+            let name = name.to_bytes_with_nul();
+            while used + name.len() > size {
+                size *= 2;
+                start = libc::realloc(start.cast(), size).cast();
+                if start.is_null() {
+                    fail("out of memory")
+                }
+            }
+            ptr::copy_nonoverlapping(name.as_ptr(), start.add(used), name.len());
+            used += name.len();
+            count += 1;
+        };
+        if code == 0 {
+            ENTRIES = tes_array(count, 1);
+            let items = *ENTRIES.add(1) as *mut Word;
+            let mut from = 0;
+            for i in 0..count as usize {
+                let name = core::ffi::CStr::from_ptr(start.add(from).cast()).to_bytes();
+                *items.add(i) = text_of(name) as Word;
+                from += name.len() + 1;
+            }
+        }
+        libc::free(start.cast());
+        code
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_entries() -> *mut Word {
+    unsafe { core::mem::replace(&mut ENTRIES, ptr::null_mut()) }
+}
+
+/// A folder and those above it that are missing. Good if it is there already, also if somebody else makes it at the same time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_makeFolder(path: *const Word) -> Word {
+    unsafe {
+        let name = name_of(path);
+        if name.is_null() {
+            return refused_as(libc::EINVAL);
+        }
+        let length = bytes(path).len();
+        let mut code = if length == 0 { 1 } else { 0 };
+        for end in 1..=length {
+            let at = name.add(end);
+            // a//b and a/ have no other folders than a/b and a.
+            if (end < length && *at != b'/' as libc::c_char) || *name.add(end - 1) == b'/' as libc::c_char && end > 1 {
+                continue;
+            }
+            let sign = *at;
+            *at = 0;
+            if libc::mkdir(name, 0o777) != 0 {
+                let error = errno();
+                code = match is_folder(name) {
+                    Some(true) => 0,
+                    Some(false) if end < length => refused_to_make(libc::ENOTDIR),
+                    _ => refused_to_make(error),
+                };
+            }
+            *at = sign;
+            if code != 0 {
+                break;
+            }
+        }
+        libc::free(name.cast());
+        code
+    }
+}
+
+/// The text behind what the file has; a new file if there is none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_addText(path: *const Word, text: *const Word) -> Word {
+    unsafe {
+        let name = name_of(path);
+        if name.is_null() {
+            return refused_as(libc::EINVAL);
+        }
+        let mut file;
+        loop {
+            file = libc::open(name, libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT | libc::O_CLOEXEC, 0o666);
+            if file >= 0 || !interrupted() { break }
+        }
+        let mut code = if file < 0 { refused() } else { 0 };
+        libc::free(name.cast());
+        if code != 0 {
+            return code;
+        }
+        let mut part = bytes(text);
+        while !part.is_empty() {
+            let written = libc::write(file, part.as_ptr().cast(), part.len());
+            if written < 0 {
+                if interrupted() || waited(file) { continue }
+                code = refused();
+                break;
+            }
+            part = &part[written as usize..];
+        }
+        // Some systems say only here that the disk is full.
+        if libc::close(file) != 0 && code == 0 && !interrupted() {
+            code = refused();
+        }
+        code
+    }
+}
+
+/// The value of a variable, or nothing. An array, since that is an Option without a case that the runtime would have to know.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_env_values(variable: *const Word) -> *mut Word {
+    unsafe {
+        // No variable has such a name, but the system would find A=B in A=B=C.
+        let name = if bytes(variable).contains(&b'=') { ptr::null_mut() } else { name_of(variable) };
+        let value = if name.is_null() { ptr::null_mut() } else { libc::getenv(name) };
+        libc::free(name.cast());
+        if value.is_null() {
+            return tes_array(0, 1);
+        }
+        let value = core::ffi::CStr::from_ptr(value);
+        if value.to_str().is_err() {
+            stop(&[b"the value of the variable ", bytes(variable), b" is not valid UTF-8"])
+        }
+        let array = tes_array(1, 1);
+        *(*array.add(1) as *mut Word) = text_of(value.to_bytes()) as Word;
+        array
+    }
+}

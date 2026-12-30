@@ -949,7 +949,7 @@ Files and input. All of these give a `Result` with an `IOError`; the arrow shows
 ```text
 use std.fs
 fs.readText(path) → String              fs.writeText(path, text)           # the whole file, at most 8 MiB
-fs.append(path, text)                   fs.rename(old, new)
+fs.append(path, text)                   fs.rename(old, new)                # after an Err of append a part of the text can stand there
 fs.list(path) → Array String            # the names in a folder, sorted
 fs.createDir(path)                      # also the folders above; fine if it exists
 fs.info(path) → Option fs.Info          # Info ← ⟨size: I64, changed: Timestamp, kind: fs.Kind⟩; None if nothing is there
