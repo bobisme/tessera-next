@@ -635,7 +635,300 @@ let head =
     placed(store: Store, n: I64) → Option Store ← match set(store.slots, n, store.used)\n  Some(slots) → Some(⟨..store, slots⟩)\n  None → None\n\
     bumped(store: Store, n: I64) → Store ← if n > 100 then bumped(store, 1) else match putIn(store, n)\n  Ok(new) → new\n  Err(old) → old\n\
    failing(store: Store, n: I64) → Result Store String ← mapErr(putIn(store, n), old ↦ f\"{seen(old)}\")\n\
-   freshIn(store: Store, n: I64) → (I64, Store) ← match putIn(store, n)\n  Ok(new) → (1, new)\n  Err(old) → (0, ⟨..old, slots: [..old.slots, n]⟩)\n"
+   freshIn(store: Store, n: I64) → (I64, Store) ← match putIn(store, n)\n  Ok(new) → (1, new)\n  Err(old) → (0, ⟨..old, slots: [..old.slots, n]⟩)\n\
+      startLeaf(n: I64) → Leaf ← if n > 1000 then startLeaf(n - 1000) else ⟨slots: [n, 2], word: f\"w{n}\"@leaf⟩\n\
+   startBranch(n: I64) → Branch ← ⟨leaves: [startLeaf(n), startLeaf(n + 1)], main: startLeaf(n + 2), n@branch⟩\n\
+   startTree(n: I64) → Tree ← ⟨branches: [startBranch(n), startBranch(n + 3)], best: startBranch(n + 6)@tree⟩\nalways ← startBranch(limit)\n\
+   written(xs: Array I64, n: I64) → Array I64 ← if n > 1000 then written(xs, n - 1000) else getOr(set(xs, modulo(n, 2), n), [])\n\
+   writtenLeaf(leaf: Leaf, n: I64) → Array I64 ← if n > 1000 then writtenLeaf(leaf, n - 1000) else getOr(set(leaf.slots, modulo(n, 2), n), [])\n\
+   mainOf(branch: Branch, n: I64) → Result Leaf String ← if n > 1000 then mainOf(branch, n - 1000) else if n > 9 then Err(\"far\") else Ok(branch.main)\n\
+   leafOf(branch: Branch, n: I64) → Option Leaf ← if n > 1000 then leafOf(branch, n - 1000) else if n > 1 then None else Some(branch.leaves[modulo(n, 2)])\n\
+   constantBranch(tree: Tree, n: I64) → Branch ← if n > 1000 then constantBranch(tree, n - 1000) else always\n\
+   constantLeaf(tree: Tree, n: I64) → Leaf ← if n > 1000 then constantLeaf(tree, n - 1000) else always.main\n\
+   constantSlots(tree: Tree, n: I64) → Array I64 ← if n > 1000 then constantSlots(tree, n - 1000) else always.main.slots\n\
+   aBranch(tree: Tree, n: I64) → Branch ← if n > 1000 then aBranch(tree, n - 1000) else tree.branches[modulo(n, 2)]\n\
+   aLeaf(tree: Tree, n: I64) → Leaf ← if n > 1000 then aLeaf(tree, n - 1000) else tree.branches[modulo(n, 2)].main\n\
+   someSlots(tree: Tree, n: I64) → Array I64 ← if n > 1000 then someSlots(tree, n - 1000) else tree.branches[modulo(n, 2)].main.slots\n\
+   slotsSeen(slots: Array I64) → I64 ← fold(slots, 0, (all, one) ↦ remainder(all × 3 + one, 1000))\n\
+   leafSeen(leaf: Leaf) → I64 ← slotsSeen(leaf.slots) + length(leaf.word)\n\
+   branchSeen(branch: Branch) → I64 ← fold(branch.leaves, leafSeen(branch.main) + branch.n, (all, one) ↦ remainder(all × 3 + leafSeen(one), 1000))\n\
+   treeSeen(tree: Tree) → I64 ← fold(tree.branches, branchSeen(tree.best), (all, one) ↦ remainder(all × 3 + branchSeen(one), 1000))\n"
+
+(* Functions that give back parts of what they get, parts of parts, through three to five others: Memory decides who holds what is given back. Now and then one of them makes
+   something new, or has it from a constant. A loop around them writes to one part while another one, or what it is a part of, is still needed. *)
+type level = Tree | Branch | Leaf | Slots | Word
+
+let level = function Tree -> "Tree" | Branch -> "Branch" | Leaf -> "Leaf" | Slots -> "Array I64" | Word -> "String"
+let levels = [ Tree; Branch; Leaf; Slots; Word ]
+let depth_of l = Option.get (List.find_index (( = ) l) levels)
+
+(* Is the one a part of the other, or the same? *)
+let within inner outer = inner = outer || (depth_of inner > depth_of outer && not (outer = Slots))
+
+let lenders = [ ("", ""); ("Option (", ")"); ("Result (", ") String"); ("(", ", I64)") ]
+
+(* `known`: the functions so far: name, what they get, what they give, and in which of `lenders`. *)
+let rec part known x from into n =
+  let calls = List.filter (fun (_, a, b, _) -> within a from && within into b && (a, b) <> (into, into)) known in
+  let through (f, a, b, how) =
+    let given = part (List.filter (fun (g, _, _, _) -> g < f) known) x from a n in
+    let call = Printf.sprintf "%s(%s, %s)" f given (pick [ n; n ^ " + 1"; "1" ]) in
+    let whole =
+      match how with
+      | 0 -> call
+      | 1 when Random.bool () -> Printf.sprintf "getOr(%s, %s)" call (part [] x from b n)
+      | 1 | 2 ->
+          let y = fresh () in
+          let other = part [] x from b n in
+          Printf.sprintf "(match %s\n    %s(%s) → %s\n    _ → %s)" call (if how = 1 then "Some" else "Ok") y y other
+      | _ -> call ^ ".0"
+    in
+    if b = into then whole
+    else
+      let y = fresh () in
+      Printf.sprintf "((%s: %s) ↦ %s)(%s)" y (level b) (part [] y b into n) whole
+  in
+  if calls <> [] && Random.int 5 > 0 then through (pick calls)
+  else if from = into then x
+  else
+    match from with
+    | Tree -> part known (pick [ x ^ ".best"; Printf.sprintf "%s.branches[modulo(%s, 2)]" x n ]) Branch into n
+    | Branch -> part known (pick [ x ^ ".main"; Printf.sprintf "%s.leaves[modulo(%s, 2)]" x n ]) Leaf into n
+    | Leaf -> if into = Slots then x ^ ".slots" else x ^ ".word"
+    | Slots | Word -> x
+
+let new_part x from into n =
+  let old () = part [] x from into n in
+  match into with
+  | Tree -> Printf.sprintf "startTree(%s)" n
+  | Branch -> pick [ Printf.sprintf "startBranch(%s)" n; Printf.sprintf "⟨..%s, n: %s⟩" (old ()) n; "always" ]
+  | Leaf -> pick [ Printf.sprintf "startLeaf(%s)" n; Printf.sprintf "⟨..%s, word: f\"{%s}\"⟩" (old ()) n; "always.main" ]
+  | Slots -> pick [ Printf.sprintf "[%s, 1]" n; Printf.sprintf "getOr(set(%s, 0, %s), [])" (old ()) n; Printf.sprintf "[..%s, %s]" (old ()) n ]
+  | Word -> pick [ Printf.sprintf "f\"{%s}\"" n; "\"w\"" ]
+
+let looked_at x = function
+  | Tree -> Printf.sprintf "treeSeen(%s)" x
+  | Branch -> Printf.sprintf "branchSeen(%s)" x
+  | Leaf -> Printf.sprintf "leafSeen(%s)" x
+  | Slots -> Printf.sprintf "slotsSeen(%s)" x
+  | Word -> Printf.sprintf "length(%s)" x
+
+(* TESSERA_COPIES=1: no function copies an array more, or needs clearly more memory, because small results travel as their words (Flat). *)
+let with_copies = Sys.getenv_opt "TESSERA_COPIES" <> None
+
+(* Gives the lines of functions, and the last one gets a number and gives one. *)
+let lending f =
+  let lender known k =
+    let from = pick [ Tree; Tree; Branch; Leaf ] in
+    let into = pick (List.filter (fun l -> within l from) levels) in
+    let name = Printf.sprintf "%s_%d" f k and x = fresh () and n = fresh () in
+    let how = if Random.int 3 > 0 then 0 else 1 + Random.int 3 in
+    let one () = if Random.int 6 = 0 then new_part x from into n else part known x from into n in
+    let test () = pick [ Printf.sprintf "%s > %d" n (Random.int 4); Printf.sprintf "remainder(%s, 2) = 0" n; Printf.sprintf "%s > 20" (looked_at x from) ] in
+    let wrap value =
+      match how with
+      | 0 -> value
+      | 1 -> Printf.sprintf "Some(%s)" value
+      | 2 -> Printf.sprintf "Ok(%s)" value
+      | _ -> Printf.sprintf "(%s, %s)" value (pick [ n; looked_at x from ])
+    in
+    let body =
+      match Random.int 8 with
+      | 7 when within into Branch -> wrap (part [] "always" Branch into n)
+      | 0 | 1 | 7 -> wrap (one ())
+      | 2 -> Printf.sprintf "if %s then %s else %s" (test ()) (wrap (one ())) (match how with 1 when Random.bool () -> "None" | 2 when Random.bool () -> "Err(\"none\")" | _ -> wrap (one ()))
+      | 3 -> Printf.sprintf "if %s > 2 then %s(%s, %s - 1) else %s" n name (part [] x from from n) n (wrap (one ()))
+      | 4 ->
+          let y = fresh () and z = fresh () in
+          Printf.sprintf "\n  %s ← %s\n  %s ← %s\n  if %s = %s then %s else %s" y (one ()) z (one ()) (looked_at y into) n (wrap y) (wrap z)
+      | 5 ->
+          (* A loop that keeps one of them. *)
+          let i = fresh () and a = fresh () and b = fresh () in
+          let item = part known x from into i in
+          wrap (Printf.sprintf "fold(map(0..<3, %s ↦ %s), %s, (%s, %s) ↦ if %s > %s then %s else %s)" (if_used i [ item ]) item (one ()) a b (looked_at b into) n b a)
+      | _ ->
+          (* Not in the last place, so what comes back is looked at. *)
+          let y = fresh () in
+          let back = if how = 3 then y ^ ".0" else y in
+          if how = 0 || how = 3 then
+            Printf.sprintf "if %s ≤ 0 then %s else\n  %s ← %s(%s, %s - 2)\n  if %s then %s else %s" n (wrap (one ())) y name x n (Printf.sprintf "%s > 9" (looked_at back into)) y (wrap (one ()))
+          else wrap (one ())
+    in
+    let before, after = List.nth lenders how in
+    ((name, from, into, how), Printf.sprintf "%s(%s: %s, %s: I64) → %s%s%s ← %s" name x (level from) n before (level into) after body)
+  in
+  (* Two that call each other. Only one of them makes something new, or neither. *)
+  let turns known k =
+    let from = pick [ Tree; Branch ] in
+    let into = pick (List.filter (fun l -> within l from && l <> from) levels) in
+    let x = fresh () and n = fresh () and y = fresh () and z = fresh () in
+    let name i = Printf.sprintf "%s_%d" f (k + i) in
+    let signature i x = Printf.sprintf "%s(%s: %s, %s: I64) → %s ← " (name i) x (level from) n (level into) in
+    let last = if Random.bool () then new_part z from into n else part known z from into n in
+    ( List.init 2 (fun i -> (name i, from, into, 0)),
+      [ signature 0 x ^ Printf.sprintf "if %s ≤ 0 then %s else %s(%s, %s - 1)" n (part known x from into n) (name 1) x n;
+        signature 1 z ^ Printf.sprintf "if %s ≤ 0 then %s else\n  %s ← %s(%s, %s - 1)\n  if %s > 200 then %s else %s" n (part known z from into n) y (name 0) z n (looked_at y into) last y ] )
+  in
+  let count = 3 + Random.int 3 in
+  let rec all k known lines =
+    if k >= count then (known, List.rev lines)
+    else if k > 0 && Random.int 5 = 0 then
+      let two, its = turns known k in
+      all (k + 2) (two @ known) (List.rev_append its lines)
+    else
+      let one, line = lender known k in
+      all (k + 1) (one :: known) (line :: lines)
+  in
+  let known, lines = all 0 [] [] in
+  let x = fresh () and n = fresh () and sum = fresh () in
+  let waiting = ref [] in
+  let index () = pick [ n; n ^ " + 1"; "0" ] in
+  let get into = part known x Tree into (index ()) in
+  (* Something that is held on to, and looked at further below; `inside`: where in it. *)
+  let keep ?(inside = "") into =
+    let y = fresh () in
+    waiting := (y ^ inside, into) :: !waiting;
+    y
+  in
+  (* One of the functions, called for all of `x` in one line. *)
+  let lent x into index =
+    match List.filter (fun (_, a, b, how) -> a = Tree && b = into && how = 0) known with
+    | [] -> part [] x Tree into index
+    | some -> let name, _, _, _ = pick some in Printf.sprintf "%s(%s, %s)" name x index
+  in
+  let surely_lent x into index =
+    let name = match into with Branch -> "aBranch" | Leaf -> "aLeaf" | Slots -> "someSlots" | _ -> "" in
+    if name = "" || Random.int 3 = 0 then lent x into index else Printf.sprintf "%s(%s, %s)" name x index
+  in
+  (* A leaf that hangs in one word of `x` or in another one, and which one is known only when the value is there. *)
+  let from_two_words () =
+    let y = fresh () in
+    let a, b = pick [ (x ^ ".best", x ^ ".branches[0]"); (Printf.sprintf "%s.branches[modulo(%s, 2)]" x n, x ^ ".best") ] in
+    let f, case = pick [ ("mainOf", "Ok"); ("mainOf", "Ok"); ("leafOf", "Some") ] in
+    Printf.sprintf "(match %s(%s, %s)\n    %s(%s) → %s\n    _ → %s)" f a (index ()) case y y (part [] b Branch Leaf (index ()))
+  in
+  let taken_apart () = Printf.sprintf "%s ← ⟨..%s, %s⟩" x x (pick [ "best: " ^ part [] x Tree Branch (index ()); Printf.sprintf "branches: [%s.best]" x; Printf.sprintf "best: startBranch(%s)" n ]) in
+  let written_leaf leaf =
+    pick [ Printf.sprintf "⟨..%s, slots: getOr(set(%s.slots, modulo(%s, 2), %s), [])⟩" leaf leaf n sum; Printf.sprintf "⟨..%s, slots: [..%s.slots, %s]⟩" leaf leaf n; Printf.sprintf "⟨..%s, word: \"v\"⟩" leaf ]
+  in
+  let statement () =
+    match Random.int 30 with
+    | 17 ->
+        let value = from_two_words () in
+        Printf.sprintf "%s ← [%s]\n    %s ← ⟨..%s, best: %s.branches[modulo(%s, 2)]⟩" (keep ~inside:"[0]" Leaf) value x x x n
+    | 18 | 22 | 23 ->
+        let value = from_two_words () in
+        Printf.sprintf "%s ← writtenLeaf(%s, %s)\n    %s ← ⟨..%s, best: %s.branches[modulo(%s, 2)]⟩" (keep Slots) value n x x x n
+    | 24 | 25 ->
+        (* Another record holds an array of `whole`, and it is written to there, while a part of `whole` is still in use, which nobody else needs any more. *)
+        let whole = fresh () and y = fresh () and z = fresh () in
+        let into = pick [ Branch; Leaf; Slots ] in
+        let value = lent whole into (index ()) and slots = part [] whole Tree Slots (index ()) in
+        let written = keep Slots in
+        waiting := (z, into) :: !waiting;
+        Printf.sprintf "%s ← ⟨..%s, best: startBranch(%s)⟩\n    %s ← ⟨..always.main, slots: %s⟩\n    %s ← %s\n    %s ← writtenLeaf(%s, %s)" whole
+          (pick [ x; Printf.sprintf "startTree(%s)" n ]) n y slots z value written y n
+    | 26 | 27 | 28 | 29 ->
+        (* Two parts are given back from `whole`, one of them goes on under another name, and an array of `whole` is written to, so nobody may count on `whole`. *)
+        let whole = fresh () and slots = fresh () and a = fresh () and b = fresh () and c = fresh () and d = fresh () in
+        let into = pick [ Branch; Leaf; Leaf; Slots ] in
+        let first = surely_lent whole into (index ()) in
+        let second = if Random.int 4 = 0 then part [] whole Tree into (index ()) else surely_lent whole into (index ()) in
+        let test = pick [ Printf.sprintf "remainder(%s, 2) = 0" n; Printf.sprintf "%s = 3" n; Printf.sprintf "%s > %s" (looked_at a into) (looked_at b into) ] in
+        let joined =
+          match Random.int 7 with
+          | 0 | 1 -> Printf.sprintf "%s ← if %s then %s else %s" c test a b
+          | 2 -> Printf.sprintf "%s ← (match leafOf(always, %s)\n    Some(_) → %s\n    _ → %s)" c n a b
+          | 3 ->
+              waiting := (d, into) :: !waiting;
+              Printf.sprintf "(%s, %s) ← if %s then (%s, %s) else (%s, %s)" c d test a b b a
+          | 4 -> Printf.sprintf "%s ← fold(0..<%s, %s, (%s, _) ↦ if %s > 200 then %s else %s)" c n a d (looked_at d into) d b
+          | 5 -> Printf.sprintf "%s ← getOr(if %s then Some(%s) else None, %s)" c test a b
+          | _ -> Printf.sprintf "%s ← if %s then %s else\n      %s ← %s\n      if %s > 100 then %s else %s" c test a d b (looked_at d into) d (part [] "always" Branch into n)
+        in
+        let writes = Printf.sprintf "%s ← written(%s, 7)" (keep Slots) slots in
+        let between = if Random.int 3 > 0 then [ writes; joined ] else [ joined; writes ] in
+        waiting := (c, into) :: !waiting;
+        String.concat "\n    "
+          ([ Printf.sprintf "%s ← written([%s, 2], %s)" slots n n;
+             Printf.sprintf "%s ← ⟨..%s, best: ⟨..startBranch(%s), main: ⟨..startLeaf(%s), slots: %s⟩⟩⟩" whole (pick [ x; Printf.sprintf "startTree(%s)" n ]) n n slots;
+             Printf.sprintf "%s ← %s" a first; Printf.sprintf "%s ← %s" b second ]
+          @ between
+          @ [ Printf.sprintf "%s ← startLeaf(%s + 50)" (keep Leaf) n ])
+    | 10 | 11 | 12 ->
+        (* Given back, stored in the same value, and then the record is taken apart. *)
+        let into = pick [ Branch; Leaf; Leaf; Slots ] in
+        let value = if Random.bool () then get into else lent x into (index ()) in
+        let y, value =
+          match into with
+          | Leaf when Random.int 3 = 0 -> (keep ~inside:".main" Leaf, Printf.sprintf "⟨..always, main: %s⟩" value)
+          | Slots when Random.bool () -> (keep Leaf, Printf.sprintf "⟨..always.main, slots: %s⟩" value)
+          | _ -> (keep ~inside:"[0]" into, Printf.sprintf "[%s]" value)
+        in
+        Printf.sprintf "%s ← %s\n    %s" y value (taken_apart ())
+    | 13 | 20 | 21 ->
+        (* What it is a part of has its name only in there. *)
+        let into = pick [ Branch; Leaf; Slots ] and z = fresh () in
+        let constant = part [] "always" Branch into n in
+        let whole = pick [ Printf.sprintf "startTree(%s)" n; Printf.sprintf "⟨..%s, best: startBranch(%s)⟩" x n ] in
+        let y = keep into in
+        Printf.sprintf "%s ← if remainder(%s, 2) = %d then %s else\n      %s ← %s\n      %s" y n (Random.int 2) constant z whole (lent z into n)
+    | 14 ->
+        (* Called by their addresses. *)
+        let into, constant = pick [ (Branch, "constantBranch"); (Leaf, "constantLeaf"); (Slots, "constantSlots") ] in
+        let known = List.filter_map (fun (name, a, b, how) -> if a = Tree && b = into && how = 0 then Some name else None) known in
+        let a = pick (constant :: known) in
+        Printf.sprintf "%s ← [%s, %s][modulo(%s, 2)](%s, %s)" (keep into) a constant n x n
+    | 15 ->
+        (* Looked at for the last time when a word of the record has its next owner already. *)
+        let into = pick [ Branch; Leaf; Slots ] and y = fresh () and z = fresh () in
+        let into, value = if Random.bool () then (Leaf, from_two_words ()) else (into, lent x into (index ())) in
+        let word, next = pick [ (x ^ ".best", Printf.sprintf "branches: [%s]" z); (x ^ ".branches", Printf.sprintf "best: startBranch(%s), branches: %s" n z) ] in
+        Printf.sprintf "%s ← %s\n    %s ← %s\n    %s ← remainder(%s + %s, 1000)\n    %s ← ⟨..%s, %s⟩" y value z word sum sum (looked_at y into) x x next
+    | 16 ->
+        (* Handed on to one that writes to it. *)
+        let value = lent x Slots (index ()) in
+        Printf.sprintf "%s ← written(%s, %s)\n    %s" (keep Slots) value n (taken_apart ())
+    | 0 | 1 | 2 -> let into = pick [ Branch; Leaf; Slots; Word ] in let value = get into in Printf.sprintf "%s ← %s" (keep into) value
+    | 3 -> let value = get Slots in Printf.sprintf "%s ← getOr(set(%s, modulo(%s, 2), %s), [])" (keep Slots) value n n
+    | 4 -> let value = get Branch in Printf.sprintf "%s ← ⟨..%s, best: %s⟩" x x value
+    | 5 ->
+        let y = fresh () in
+        let value = get Branch in
+        Printf.sprintf "%s ← %s\n    %s ← ⟨..%s, branches: getOr(set(%s.branches, modulo(%s, 2), ⟨..%s, main: %s⟩), [])⟩" y value x x x n y (written_leaf (y ^ ".main"))
+    | 6 -> let y = fresh () in let value = get Leaf in Printf.sprintf "%s ← %s\n    %s ← ⟨..%s, best: ⟨..%s.best, main: %s⟩⟩" y value x x x (written_leaf y)
+    | 7 when !waiting <> [] ->
+        let y, into = pick !waiting in
+        waiting := List.filter (fun (z, _) -> z <> y) !waiting;
+        Printf.sprintf "%s ← remainder(%s + %s, 1000)" sum sum (looked_at y into)
+    | 8 ->
+        let i = fresh () and a = fresh () and b = fresh () and into = pick [ Leaf; Slots; Word ] in
+        let item = part known x Tree into i in
+        Printf.sprintf "%s ← fold(map(0..<3, %s ↦ %s), %s, (%s, %s) ↦ remainder(%s + %s, 1000))" sum (if_used i [ item ]) item sum a b a (looked_at b into)
+    | _ ->
+        let i = fresh () and a = fresh () and b = fresh () in
+        let item = part known x Tree Leaf i in
+        Printf.sprintf "%s ← fold(map(0..<2, %s ↦ %s), %s, (%s, %s) ↦ ⟨..%s, best: ⟨..%s.best, main: %s⟩⟩)" x (if_used i [ item ]) item x a b a a (written_leaf b)
+  in
+  let statements = List.init (2 + Random.int 4) (fun _ -> statement ()) in
+  let seen = List.map (fun (y, into) -> " + " ^ looked_at y into) !waiting in
+  let go = f ^ "_go" in
+  let loop =
+    Printf.sprintf "%s(%s: Tree, %s: I64, %s: I64) → I64 ← if %s ≤ 0 then remainder(%s + treeSeen(%s), 1000) else\n    %s\n    %s(%s, %s - 1, remainder(%s%s, 1000))" go x n sum n sum x
+      (String.concat "\n    " statements) go x n sum (String.concat "" seen)
+  in
+  (* A small part of a large value is needed behind a call that goes deep: the large one must not wait for it. See `more_copies`. *)
+  let deep = f ^ "_deep" in
+  let far =
+    let n = fresh () and whole = fresh () and one = fresh () and rest = fresh () and i = fresh () in
+    let into = pick [ Branch; Leaf; Slots; Word ] in
+    let large = Printf.sprintf "⟨..startTree(%s), branches: [startBranch(%s), startBranch(1), ..map(0..<%d, %s ↦ startBranch(%s))]⟩" n n (if with_copies then 300 else 1) i i in
+    let value = if Random.bool () then surely_lent whole into n else part known whole Tree into n in
+    Printf.sprintf "%s(%s: I64) → I64 ← if %s ≤ 0 then 0 else\n    %s ← %s\n    %s ← %s\n    %s ← %s(%s - 1)\n    remainder(%s + %s, 1000)" deep n n whole large one value rest deep n rest
+      (looked_at one into)
+  in
+  let main = Printf.sprintf "%s(n: I64) → I64 ← %s(startTree(modulo(n, 50)), 3, 0) + %s(%d)" f go deep (if with_copies then 12 else 2) in
+  String.concat "\n" (lines @ [ loop; far; main ])
 
 (* A line for each case of a result, some of them only for what the lines above have left. *)
 let cases_of scope functions result =
@@ -660,10 +953,23 @@ let cases_of scope functions result =
   let lines = if is_full then List.filter (fun (p, _) -> p <> "_") lines else lines in
   if lines = [] || Random.int 8 > 0 then "" else "\n  ensures" ^ String.concat "" (List.map line lines)
 
+(* A record of up to three words mostly travels in registers, and then nobody holds it. So in some programs they have more. *)
+let with_parts head =
+  let more = ", a: I64 ← 1, b: I64 ← 2, c: I64 ← 3" in
+  let branch = pick [ ""; more ] in
+  let tree = pick [ branch; branch; "" ] and leaf = pick [ ""; ""; ", d: I64 ← 4, e: String ← \"e\"" ] in
+  let made head (name, more) = Str.global_replace (Str.regexp_string ("@" ^ name)) (if more = "" then "" else ", ..") head in
+  Printf.sprintf "type Leaf ← ⟨slots: Array I64, word: String%s⟩\ntype Branch ← ⟨leaves: Array Leaf, main: Leaf, n: I64%s⟩\ntype Tree ← ⟨branches: Array Branch, best: Branch%s⟩\n" leaf branch tree
+  ^ List.fold_left made head [ ("leaf", leaf); ("branch", branch); ("tree", tree) ]
+
 let program size =
   with_json := Random.int 4 = 0;
   let rec go i functions lines =
     if i = size then (functions, List.rev lines)
+    else if i mod 10 = 3 then
+      let f = Printf.sprintf "f%d" i in
+      let line = lending f in
+      go (i + 1) ((f, [ Num ], Num) :: functions) (line :: lines)
     else
       (* A few of each program are about states, where it matters most who holds what. *)
       let states = i mod 5 = 4 in
@@ -693,7 +999,7 @@ let program size =
   in
   let one = "one(input: String) → String ← match input\n" ^ String.concat "\n" cases ^ "\n  _ → \"none\"" in
   let main = one ^ "\nmain(input: String) → String ← join(map(words(input), one), \"\\n\")" in
-  head ^ String.concat "\n" lines ^ "\n" ^ main ^ "\n"
+  with_parts head ^ String.concat "\n" lines ^ "\n" ^ main ^ "\n"
 
 let folder = Filename.temp_dir "tessera-random" ""
 
@@ -702,6 +1008,36 @@ let setup = Results.setup ()
 (* TESSERA_VALGRIND=1: all functions that end well once more, in the usual build, where nothing else looks after the memory. *)
 let with_valgrind = Sys.getenv_opt "TESSERA_VALGRIND" <> None
 let unchanged = 3
+
+let more_copies program base inputs =
+  let made = base ^ "-made" in
+  Build.link_text (Flat.on := false; Fun.protect ~finally:(fun () -> Flat.on := true) (fun () -> Clif.program (Lower.run program))) made;
+  let count base input =
+    let said = (Build.execute ~input "/usr/bin/env" [ "TESSERA_CHECK=copies"; base ]).err in
+    List.fold_left (fun n line -> match Scanf.sscanf_opt line "%d arrays copied%!" Fun.id with Some n -> n | None -> n) (-1) (String.split_on_char '\n' said)
+  in
+  let one input =
+    let before = count made input and now = count base input in
+    if before < 0 || now < 0 then Some (Printf.sprintf "input %s: nobody says how many arrays are copied" input)
+    else if now > before then Some (Printf.sprintf "input %s: %d arrays copied if small results travel as words, %d if they are made" input now before)
+    else None
+  in
+  let most base input =
+    let said = (Build.execute ~input "/usr/bin/time" [ "-f"; "%M most"; base ]).err in
+    List.fold_left (fun n line -> match Scanf.sscanf_opt line "%d most%!" Fun.id with Some n -> n | None -> n) (-1) (String.split_on_char '\n' said)
+  in
+  let memory input =
+    (* Now and then the system says far too little for one start. *)
+    let clearly_more before now = now > (before * 5 / 4) + 500 in
+    let before = most made input and now = most base input in
+    let before = if clearly_more before now then max before (max (most made input) (most made input)) else before in
+    if before < 0 || now < 0 then Some (Printf.sprintf "input %s: nobody says how much memory is needed" input)
+    else if clearly_more before now then Some (Printf.sprintf "input %s: %d KB of memory if small results travel as words, %d KB if they are made" input now before)
+    else None
+  in
+  let found = match List.find_map one inputs with None -> List.find_map memory inputs | found -> found in
+  Sys.remove made;
+  found
 
 (* The exit code: 0 if both agree on all functions; `unchanged` if so, and the native program did not have to run again. *)
 let one ~quick seed size =
@@ -780,6 +1116,7 @@ let one ~quick seed size =
                   Sys.remove (base ^ ".said");
                   if code = 0 then None else Some (Printf.sprintf "valgrind, input %s, code %d\n%s" input code (String.sub said 0 (min 1500 (String.length said))))
               in
+              let found = if found <> None || not with_copies then found else more_copies program base (List.map fst well) in
               Sys.remove base;
               if Lazy.is_val without_joining then Sys.remove apart;
               let outcomes = List.filter_map (fun (input, _) -> Hashtbl.find_opt native input) runs in
