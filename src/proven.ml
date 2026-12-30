@@ -51,12 +51,13 @@ type looking = {
   mutable lambdas : lambda list; (* those that were seen, the last one first *)
   mutable about_loop : term -> (term list * term) list; (* see `about_loop` *)
   field : ty -> int -> string option; (* the name of this part of a record or a tuple, but only if messages need it *)
-  fields : (int, string) Hashtbl.t; (* and that of the terms that are such a part *)
+  fields : (int, term * string) Hashtbl.t; (* and that of the terms that are such a part *)
   terms : (string * int list * int list, term) Hashtbl.t;
   numbered : (int, term) Hashtbl.t;
   (* Of each term that was asked for it. Without them, 40 lines that each use the one before twice would be 2^40 terms to look at. *)
   sums : (int, sum) Hashtbl.t;
   lengths : (int, term) Hashtbl.t;
+  held : (string * int, term) Hashtbl.t; (* what `part`, `payload` and `tagged` give *)
   opposites : (int, term) Hashtbl.t;
   mutable places : (int, int) Hashtbl.t Lazy.t; (* at which place in the question each term stands first *)
   mutable longest : int; (* so many facts may be added up *)
@@ -206,19 +207,28 @@ let rec length t x =
   | Op (name, []) when String.starts_with ~prefix:"text " name -> number t (characters (String.sub name 5 (String.length name - 5)))
   | _ -> raw t "length" [ x ]
 
+(* Of `if c then (a, b) else (c, d)` or `if c then Some(x) else None` more is known than of any other `if`. *)
+let rec is_made x = match x.node with Op (name, _) when name = "tuple" || String.starts_with ~prefix:"case " name -> true | Op ("if", [ _; a; b ]) -> is_made a || is_made b | _ -> false
+
+let kept_as t name term work =
+  match Hashtbl.find_opt t.held (name, term.id) with
+  | Some found -> found
+  | None ->
+      let found = work () in
+      Hashtbl.add t.held (name, term.id) found;
+      found
+
 (* A part of a tuple or a record. *)
-let part t whole i = match whole.node with Op ("tuple", parts) -> List.nth parts i | _ -> raw t (Printf.sprintf "part %d" i) [ whole ]
+let rec part t whole i =
+  match whole.node with
+  | Op ("tuple", parts) -> List.nth parts i
+  | Op ("if", [ test; a; b ]) when is_made whole -> kept_as t (Printf.sprintf "part %d" i) whole (fun () -> choice t test (part t a i) (part t b i))
+  | _ -> raw t (Printf.sprintf "part %d" i) [ whole ]
 
 let is_case name tag = name = Printf.sprintf "case %d" tag
 
-(* What a case holds. Ok is 0 and Err 1, None 0 and Some 1. *)
-let rec payload t tag i x =
-  match x.node with
-  | Op (name, parts) when is_case name tag -> List.nth parts i
-  | Op (("call Result.mapErr" | "call Result.context"), x :: _) when tag = 0 -> payload t 0 i x
-  | Op ("call Option.okOr", x :: _) when tag = 0 -> payload t 1 i x
-  | Op ("call Result.toOption", x :: _) when tag = 1 -> payload t 0 i x
-  | _ -> raw t (Printf.sprintf "payload %d %d" tag i) [ x ]
+(* What this function gives for this value, if it is one that is written there or has a name, and nothing can be another way each time. *)
+let given t f value = match Hashtbl.find_opt t.gives f.id with Some f' when Hashtbl.mem t.quiet f.id && List.compare_length_with f'.takes 1 = 0 -> Some (f'.of_these [ value ]) | _ -> None
 
 (* Is this key in the Dict? *)
 let rec has_key t dict key =
@@ -226,20 +236,56 @@ let rec has_key t dict key =
   | Op ("call Dict.insert", [ dict; other; _ ]) -> or_ t (equal t ~whole:false key other) (has_key t dict key)
   | _ -> raw t "call Dict.contains" [ dict; key ]
 
-(* Is it this case? `two`: there is only one other. *)
-let rec tagged t ~two tag x =
+(* What a case holds, and is it this case? Ok is 0 and Err 1, None 0 and Some 1. `two`: there is only one other. *)
+let rec payload t tag i x =
+  let inside = payload t tag i and unknown () = raw t (Printf.sprintf "payload %d %d" tag i) [ x ] in
+  match x.node with
+  | Op (name, parts) when is_case name tag -> List.nth parts i
+  | Op ("if", [ test; a; b ]) when is_made x ->
+      let is_other x = match x.node with Op (name, _) -> String.starts_with ~prefix:"case " name && not (is_case name tag) | _ -> false in
+      kept_as t (Printf.sprintf "payload %d %d" tag i) x (fun () -> if is_other a then inside b else if is_other b then inside a else choice t test (inside a) (inside b))
+  | Op (("call Result.mapErr" | "call Result.context"), x :: _) when tag = 0 -> payload t 0 i x
+  | Op ("call Option.okOr", x :: _) when tag = 0 -> payload t 1 i x
+  | Op ("call Result.toOption", x :: _) when tag = 1 -> payload t 0 i x
+  | Op ("call Option.filter", x :: _) when tag = 1 -> payload t 1 i x
+  | Op ("call Result.map", [ x; _ ]) when tag = 1 -> payload t 1 i x
+  | Op ("call Option.map", [ x; f ]) when tag = 1 -> of_given t f (payload t 1 0 x) ~unknown Fun.id
+  | Op ("call Result.map", [ x; f ]) when tag = 0 -> of_given t f (payload t 0 0 x) ~unknown Fun.id
+  | Op ("call Result.mapErr", [ x; f ]) when tag = 1 -> of_given t f (payload t 1 0 x) ~unknown Fun.id
+  | Op ("call Option.andThen", [ x; f ]) when tag = 1 -> of_given t f (payload t 1 0 x) ~unknown inside
+  | Op ("call Result.andThen", [ x; f ]) when tag = 0 -> of_given t f (payload t 0 0 x) ~unknown inside
+  | Op ("call Option.orElse", [ a; b ]) when tag = 1 -> choice t (tagged t ~two:true 1 a) (inside a) (inside b)
+  | _ -> unknown ()
+
+and of_given t f value ~unknown work = match given t f value with Some found -> work found | None -> unknown ()
+
+and tagged t ~two tag x =
   if two && tag = 1 then not_ t (tagged t ~two 0 x)
   else
     let filled xs = equal t ~whole:true (length t xs) (number t 0) in
+    let unknown () = raw t (Printf.sprintf "is %d" tag) [ x ] in
     match x.node with
     | Op (name, _) when String.starts_with ~prefix:"case " name -> truth t (is_case name tag)
-    | Op (("call Result.mapErr" | "call Result.context"), x :: _) -> tagged t ~two:true 0 x
+    | Op ("if", [ test; a; b ]) when is_made x ->
+        kept_as t (Printf.sprintf "is %d" tag) x (fun () ->
+            let a = tagged t ~two tag a and b = tagged t ~two tag b in
+            match (a.node, b.node) with
+            | Op ("false", _), _ -> and_ t (not_ t test) b
+            | _, Op ("false", _) -> and_ t test a
+            | Op ("true", _), _ -> or_ t test b
+            | _, Op ("true", _) -> or_ t (not_ t test) a
+            | _ -> and_ t (or_ t (not_ t test) a) (or_ t test b))
+    | Op (("call Result.mapErr" | "call Result.context" | "call Option.map" | "call Result.map"), x :: _) -> tagged t ~two:true 0 x
     | Op (("call Option.okOr"), x :: _) -> tagged t ~two:true 1 x
     | Op ("call Result.toOption", x :: _) -> tagged t ~two:true 1 x
+    | Op ("call Option.filter", [ x; f ]) -> of_given t f (payload t 1 0 x) ~unknown (fun kept -> or_ t (tagged t ~two:true 0 x) (not_ t kept))
+    | Op ("call Option.andThen", [ x; f ]) -> of_given t f (payload t 1 0 x) ~unknown (fun next -> or_ t (tagged t ~two:true 0 x) (tagged t ~two:true 0 next))
+    | Op ("call Result.andThen", [ x; f ]) -> of_given t f (payload t 0 0 x) ~unknown (fun next -> and_ t (tagged t ~two:true 0 x) (tagged t ~two:true 0 next))
+    | Op ("call Option.orElse", [ a; b ]) -> and_ t (tagged t ~two:true 0 a) (tagged t ~two:true 0 b)
     | Op (("call Array.first" | "call Array.last" | "call Array.min" | "call Array.max" | "call Array.minBy" | "call Array.maxBy"), xs :: _) -> filled xs
     | Op (("call Array.get" | "call Array.set"), xs :: i :: _) -> or_ t (raw t "<" [ i; number t 0 ]) (raw t "≤" [ length t xs; i ])
     | Op ("call Dict.get", [ dict; key ]) -> not_ t (has_key t dict key)
-    | _ -> raw t (Printf.sprintf "is %d" tag) [ x ]
+    | _ -> unknown ()
 
 (* ---- from the checked program to terms ---- *)
 
@@ -485,7 +531,7 @@ and does t env op takes ty parts =
   | Product -> same "tuple" parts
   | Part i ->
       let found = part t (one ()) i in
-      (match (found.node, t.field (List.hd takes) i) with Op (_, [ _ ]), Some name -> Hashtbl.replace t.fields found.id name | _ -> ());
+      (match (found.node, t.field (List.hd takes) i) with (Op (_, [ _ ]) | Op ("if", _)), Some name -> Hashtbl.replace t.fields found.id (one (), name) | _ -> ());
       found
   | Payload (tag, i) -> payload t tag i (one ())
   | Array spread -> same "array" (List.map2 (fun is_spread x -> raw t (if is_spread then "spread" else "one") [ x ]) spread parts)
@@ -581,6 +627,316 @@ and called t ~same id ~whole values =
       List.fold_left (fun any item -> or_ t any (match item.node with Op (_, [ item ]) -> equal t ~whole:true x item | _ -> no t)) (no t) items
   | _ -> same ("call " ^ id) values
 
+(* ---- the items of an array ---- *)
+
+(* What is known of a value because it has this type. `has_type` keeps that for what has a name or comes from a call; for what is put together it is said here. *)
+let typed t value ty =
+  has_type t value ty;
+  match value.node with
+  | Op (name, _) when t.has_rules && (name = "tuple" || String.starts_with ~prefix:"case " name) && Rules.has_rules t.table ty -> rule_of t value ty
+  | _ -> []
+
+(* What an item of this array is like, if it is made of numbers. *)
+let about_item t xs item =
+  match xs.node with
+  | Op (("call Array.range" | "call Array.through"), _) -> between t xs item
+  | Op ("array", items) when items <> [] && List.for_all is_number items ->
+      let value x = match x.node with Op (_, [ { node = Number n; _ } ]) -> n | _ -> 0 in
+      let all = List.map value items in
+      [ raw t "≤" [ number t (List.fold_left min max_int all); item ]; raw t "≤" [ item; number t (List.fold_left max min_int all) ] ]
+  | _ -> []
+
+(* One of the things that an item can be, and what is true then. *)
+type way = { item : term; known : term list }
+
+(* Which item of an array is meant. Two items of one array with the same place are the same value, so a place that is taken for the same without being it is a wrong proof, and one that
+   is taken for another only a proof less. That is why nothing here can be the same by accident: whoever goes on with the place that they got says that the item stands there too. *)
+module Place : sig
+  type t
+
+  val any : t
+
+  (* Where the item that stands at this place of xs comes from, in something else that xs was made of: that depends on xs and on the place, and on nothing else.
+     `nth`: the same thing can stand several times in it, as in [..a, 0, ..a]. *)
+  val inside : ?nth:int -> term -> t -> t
+end = struct
+  type t = (int * int) list
+
+  let any = []
+  let inside ?(nth = 0) xs at = (xs.id, nth) :: at
+end
+
+(* So many items that are written there are looked at one by one, and so many arrays on the way to them. And so many ways are kept of one array: update(xs, 0, f) has twice as many as xs,
+   so 20 lines with one each, one behind the other, would have a million. *)
+let most_items = 50 and most_arrays = 100 and most_ways = 500
+
+(* xs[0], and what first(xs) or get(dict, key) holds, are items: what is known of all of them is known of this one. *)
+let is_item term =
+  match term.node with
+  | Op ("at", _)
+  | Op ("payload 1 0", [ { node = Op (("call Array.first" | "call Array.last" | "call Array.min" | "call Array.max" | "call Array.minBy" | "call Array.maxBy" | "call Array.get" | "call Array.find" | "call Dict.get"), _); _ } ]) -> true
+  | _ -> false
+
+(* The array that it is an item of, and what has to be true for that. *)
+let array_of t term =
+  match term.node with
+  | Op ("at", [ xs; _ ]) -> Some (xs, yes t)
+  | Op ("payload 1 0", [ ({ node = Op (name, xs :: others); types; _ } as held) ]) when is_item term ->
+      let source = match (name, others) with
+        | "call Array.find", [ f ] -> raw t "call Array.filter" [ xs; f ]
+        | "call Dict.get", _ -> raw t ~types "call Dict.values" [ xs ]
+        | _ -> xs
+      in
+      Some (source, tagged t ~two:true 1 held)
+  | _ -> None
+
+(* All that an item of this array can be: each one that is written there, and one that stands for any other. No way: it has no items. One of map(items, i ↦ i.stock) is the stock of an
+   item, what a filter has asked is true, and of `if c then a else b` it is one of a, where c is true, or of b. Where nothing is known of an array there is one way, a new term.
+   `at` is its place: zip(a, b) takes both from the same one, so in zip(xs[].stock, xs[].price) they come from the same item; but where an array is sorted or
+   shorter, the item had another place before. `every`: the functions that are true for each item of an array.
+   `one`: a term that surely is an item, such as xs[0]. Then the ways say what is known of it, and nothing new stands for it. *)
+let ways t ~every ?one xs =
+  let left = ref most_arrays and found = Hashtbl.create 8 and places = Hashtbl.create 4 and items = Hashtbl.create 8 in
+  let given f values =
+    match Hashtbl.find_opt t.gives f.id with
+    | Some f when List.compare_lengths f.takes values = 0 ->
+        let types = List.concat (List.map2 (typed t) values f.takes) in
+        let result = f.of_these values in
+        Some (result, f.result, types @ typed t result f.result)
+    | _ -> None
+  in
+  let also known way = { way with known = known @ way.known } in
+  let unknown ?one known = [ { item = (match one with Some one -> one | None -> fresh_term t); known } ] in
+  (* The item that stands there, whatever it is. It is the same one on both sides of an `if`, only what is known of it differs. *)
+  let whatever ?one at xs =
+    let item () = match Hashtbl.find_opt items (at, xs.id) with Some item -> item | None -> let item = fresh_term t in Hashtbl.replace items (at, xs.id) item; item in
+    [ { item = (match one with Some one -> one | None -> item ()); known = [] } ]
+  in
+  let too_many ?one at xs = t.is_cut <- true; whatever ?one at xs in
+  (* It is this value. Of a number that says something also if the item has a term already. *)
+  let is ?one ~whole value known = match one with None -> { item = value; known } | Some one -> { item = one; known = (if whole then equal t ~whole:true one value :: known else known) } in
+  let is_written ?one value = is ?one ~whole:(match value.node with Number _ -> true | _ -> false) value [] in
+  let part_of one i = Option.map (fun one -> part t one i) one in
+  (* Each once: in b ∧ b, with the b of the line before, there are 2^n. *)
+  let conjuncts facts =
+    let seen = Hashtbl.create 8 in
+    let rec go all fact =
+      if Hashtbl.mem seen fact.id then all
+      else (
+        Hashtbl.add seen fact.id ();
+        match fact.node with Op ("and", [ a; b ]) -> go (go all a) b | _ -> fact :: all)
+    in
+    List.rev (List.fold_left go [] facts)
+  in
+  (* Is it true for each item of xs? Somebody has said so, or it came out on the way here: a row of rows, where all(row, …) is true for each. *)
+  let true_for known xs =
+    let known = conjuncts known in
+    every ~known xs @ List.filter_map (fun fact -> match fact.node with Op ("call Array.all", [ ys; f ]) when ys.id = xs.id -> Some f | _ -> None) known
+  in
+  let rec go ?one ~known at xs =
+    let work () =
+      decr left;
+      let all = if !left < 0 then too_many ?one at xs else made ?one ~known at xs in
+      let all = if List.compare_length_with all most_ways > 0 then too_many ?one at xs else all in
+      let keeps way f = match given f [ way.item ] with Some (fact, _, types) -> { way with known = way.known @ (fact :: types) } | None -> way in
+      List.map (fun way -> List.fold_left keeps way (true_for known xs)) all
+    in
+    if one <> None then work ()
+    else
+      (* All that the answer depends on. What is known on one side of an `if` is not known on the other. *)
+      let key = (at, xs.id, List.sort_uniq Int.compare (List.map (fun fact -> fact.id) known)) in
+      match Hashtbl.find_opt found key with
+      | Some all -> all
+      | None ->
+          let all = work () in
+          Hashtbl.replace found key all;
+          all
+  (* All ways as one: if there are several, it is one of them, and nobody knows which. *)
+  and single ?one ~known at xs =
+    let rec either a b =
+      match (a.node, b.node) with
+      | Op ("tuple", xs), Op ("tuple", ys) when a.types = b.types && List.compare_lengths xs ys = 0 -> fun test -> raw t ~types:a.types "tuple" (List.map2 (fun x y -> either x y test) xs ys)
+      | _ -> fun test -> choice t test a b
+    in
+    let both way other =
+      let test = fresh_term t in
+      { item = either way.item other.item test; known = List.map (or_ t (not_ t test)) way.known @ List.map (or_ t test) other.known }
+    in
+    match go ?one ~known at xs with
+    | [] -> { item = Option.value one ~default:(fresh_term t); known = [ no t ] }
+    | [ way ] -> way
+    | way :: others when one = None && List.compare_length_with others 4 <= 0 -> List.fold_left both way others
+    | _ -> List.hd (whatever ?one at xs)
+  and made ?one ~known at xs =
+    (* Only these three go on to other arrays. The item of `source` that stands at the same place: only for what leaves each item where it is, and none out. *)
+    let same ?one ?(known = known) source = go ?one ~known at source in
+    (* The item of `source` that this one comes from, wherever it stands there: right for everything. *)
+    let inside ?one ?nth source = go ?one ~known (Place.inside ?nth xs at) source in
+    (* One of a row, which is an item itself. *)
+    let in_row ~known row = go ?one ~known (Place.inside row (Place.inside xs at)) row in
+    let elsewhere ?(more = fun _ -> []) source = List.map (fun way -> { way with known = way.known @ more way.item }) (inside ?one source) in
+    let each source work =
+      let rec all so_far count = function
+        | way :: others when count <= most_ways -> let found = work way.item (known @ way.known) in all (List.rev_append (List.map (also way.known) found) so_far) (count + List.length found) others
+        | _ -> List.rev so_far
+      in
+      all [] 0 source
+    in
+    let filled x = raw t "≤" [ number t 1; length t x ] in
+    (* An array of items of this one: `f` is true for each of them if it is for all here. *)
+    let some_of ?one source more =
+      let some = match one with Some one -> one | None -> raw t "some of" [ source; fresh_term t ] in
+      let all = List.map (fun f -> raw t "call Array.all" [ some; f ]) (true_for known source) in
+      { item = some; known = (if one = None then [] else all) @ more some }
+    in
+    let side test xs = List.map (also [ test ]) (same ?one ~known:(test :: known) xs) in
+    let held_or tag m other = let test = tagged t ~two:true tag m in side test (payload t tag 0 m) @ side (not_ t test) other in
+    match xs.node with
+    | Op ("array", items) when items <> [] && List.for_all is_number items && List.compare_length_with items 3 > 0 -> List.map (fun way -> { way with known = about_item t xs way.item }) (whatever ?one at xs)
+    | Op ("array", items) when List.compare_length_with items most_items <= 0 ->
+        List.concat (List.mapi (fun i item -> match item.node with Op ("spread", [ ys ]) -> inside ?one ~nth:i ys | Op (_, [ x ]) -> [ is_written ?one x ] | _ -> assert false) items)
+    | Op ("if", [ test; a; b ]) ->
+        side test a @ side (not_ t test) b
+    | Op ("call Option.getOr", [ m; other ]) -> held_or 1 m other
+    | Op ("call Result.getOr", [ m; other ]) -> held_or 0 m other
+    | _ when is_item xs ->
+        let rows = match array_of t xs with Some (rows, _) -> rows | None -> assert false in
+        each (inside rows) (fun row known -> in_row ~known row)
+    | Op ("call Array.map", [ source; f ]) ->
+        each (same source) (fun item _ -> match given f [ item ] with Some (value, ty, types) -> [ is ?one ~whole:(is_whole ty) value types ] | None -> unknown ?one [])
+    | Op ("call Array.filterMap", [ source; f ]) ->
+        (* 25 lines that each have the one before on two sides of an `if` are 2^25 ways to a Some, or to none. *)
+        let steps = ref (2 * most_ways) in
+        let rec held value known =
+          decr steps;
+          match value.node with
+          | _ when !steps < 0 -> []
+          | Op ("if", [ test; a; b ]) -> held a (test :: known) @ held b (not_ t test :: known)
+          | Op ("case 0", _) -> []
+          | _ -> [ (payload t 1 0 value, tagged t ~two:true 1 value :: known) ]
+        in
+        let all = each (inside source) (fun item _ ->
+            match given f [ item ] with
+            | Some (value, ty, types) ->
+                let whole = match look ty with Con (_, [ ty ]) -> is_whole ty | _ -> false in
+                List.map (fun (value, known) -> is ?one ~whole value (known @ types)) (held value [])
+            | None -> unknown ?one [])
+        in
+        if !steps < 0 then too_many ?one at xs else all
+    | Op ("call Array.flatten", [ rows ]) -> each (inside rows) (fun row known -> in_row ~known row)
+    | Op ("call Array.flatMap", [ source; f ]) ->
+        each (inside source) (fun item known ->
+            match given f [ item ] with Some (row, _, types) -> List.map (also types) (in_row ~known:(known @ types) row) | None -> unknown ?one [])
+    | Op ("call Array.zip", [ a; b ]) ->
+        let a = single ?one:(part_of one 0) ~known at a and b = single ?one:(part_of one 1) ~known at b in
+        [ is ?one ~whole:false (raw t "tuple" [ a.item; b.item ]) (a.known @ b.known) ]
+    | Op ("call Array.enumerate", [ source ]) ->
+        let place = match part_of one 0 with Some place -> place | None -> (
+          match Hashtbl.find_opt places at with Some place -> place | None -> let place = fresh_term t in Hashtbl.replace places at place; place)
+        in
+        let known_of_place = [ raw t "≤" [ number t 0; place ]; raw t "<" [ place; length t source ] ] in
+        List.map (fun way -> is ?one ~whole:false (raw t "tuple" [ place; way.item ]) (known_of_place @ way.known)) (same ?one:(part_of one 1) source)
+    | Op ("call Array.pairs", [ source ]) ->
+        let a = single ?one:(part_of one 0) ~known (Place.inside ~nth:0 xs at) source and b = single ?one:(part_of one 1) ~known (Place.inside ~nth:1 xs at) source in
+        [ is ?one ~whole:false (raw t "tuple" [ a.item; b.item ]) (a.known @ b.known) ]
+    | Op (("call Array.filter" | "call Array.takeWhile"), [ source; f ]) -> elsewhere source ~more:(fun item -> match given f [ item ] with Some (fact, _, types) -> fact :: types | None -> [])
+    | Op ("part 0", [ { node = Op ("call Array.partition", [ source; f ]); _ } ]) -> elsewhere source ~more:(fun item -> match given f [ item ] with Some (fact, _, types) -> fact :: types | None -> [])
+    | Op ("part 1", [ { node = Op ("call Array.partition", [ source; f ]); _ } ]) -> elsewhere source ~more:(fun item -> match given f [ item ] with Some (fact, _, types) -> not_ t fact :: types | None -> [])
+    | Op (("call Array.reverse" | "call Array.sort" | "call Array.sortBy" | "call Array.sortWith" | "call Array.take" | "call Array.drop" | "call Array.takeLast" | "call Array.dropLast"
+          | "call Array.distinct" | "call Array.distinctBy" | "call Array.dropWhile" | "call Array.slice" | "call Array.swap" | "rest" | "some of"), source :: _) ->
+        elsewhere source
+    | Op ("call Array.repeat", [ _; item ]) -> [ is_written ?one item ]
+    | Op ("call Array.update", [ source; _; f ]) ->
+        let changed item = match given f [ item ] with Some (value, ty, types) -> [ is ?one ~whole:(is_whole ty) value types ] | None -> unknown ?one [] in
+        same ?one source @ each (same source) (fun item _ -> changed item)
+    | Op ("payload 1 0", [ { node = Op ("call Array.set", [ source; _; item ]); _ } ]) -> same ?one source @ [ is_written ?one item ]
+    | Op ("payload 0 0", [ { node = Op ("call Array.tryMap", [ source; f ]); _ } ]) ->
+        each (same source) (fun item _ ->
+            match given f [ item ] with
+            | Some (value, ty, types) -> [ is ?one ~whole:(match look ty with Con (_, ty :: _) -> is_whole ty | _ -> false) (payload t 0 0 value) (tagged t ~two:true 0 value :: types) ]
+            | None -> unknown ?one [])
+    | Op ("call Array.chunks", [ source; width ]) -> [ some_of ?one source (fun some -> [ filled some; raw t "≤" [ length t some; width ] ]) ]
+    | Op ("call Array.windows", [ source; width ]) -> [ some_of ?one source (fun some -> [ equal t ~whole:true (length t some) width ]) ]
+    | Op ("call Array.splitWhen", source :: _) -> [ some_of ?one source (fun some -> [ filled some ]) ]
+    | Op ("call Array.chunkBy", [ source; key ]) -> grouped ?one ~known at xs source key
+    | Op ("call Dict.entries", [ dict ]) -> pairs ?one ~known at ~types:xs.types dict
+    | Op ("call Dict.keys", [ dict ]) when is_made dict -> List.map (fun way -> is ?one ~whole:false (part t way.item 0) way.known) (pairs ?one:None ~known at ~types:xs.types dict)
+    | Op ("call Dict.values", [ dict ]) when is_made dict -> List.map (fun way -> is ?one ~whole:false (part t way.item 1) way.known) (pairs ?one:None ~known at ~types:xs.types dict)
+    | Op ("call Set.items", [ set ]) -> of_set ?one ~known at ~types:xs.types set
+    | _ -> List.map (fun way -> { way with known = about_item t xs way.item }) (whatever ?one at xs)
+  (* The key of an item, and the items that have it: one at least. *)
+  and grouped ?one ~known at xs source key =
+    let some = some_of_group ?one:(part_of one 1) ~known source in
+    let of_key way = match given key [ way.item ] with Some (value, ty, types) -> is ?one:(part_of one 0) ~whole:(is_whole ty) value (way.known @ types) | None -> List.hd (unknown ?one:(part_of one 0) way.known) in
+    List.map (fun way -> let key = of_key way in is ?one ~whole:false (raw t "tuple" [ key.item; some.item ]) (key.known @ some.known)) (go ~known (Place.inside xs at) source)
+  and some_of_group ?one ~known source =
+    let some = match one with Some one -> one | None -> raw t "some of" [ source; fresh_term t ] in
+    let all = List.map (fun f -> raw t "call Array.all" [ some; f ]) (true_for known source) in
+    { item = some; known = raw t "≤" [ number t 1; length t some ] :: (if one = None then [] else all) }
+  (* Was it put together here, so that its keys and values are those of something else? *)
+  and is_made dict = match dict.node with
+    | Op (("if" | "call Dict.from" | "call Dict.insert" | "call Dict.remove" | "call Dict.mapValues" | "call Dict.merge" | "call Dict.zip" | "call Array.groupBy" | "call Array.frequencies"), _) -> true
+    | _ -> false
+  (* The entries of a Dict. Two keys that are equal are the same value, since neither F64 nor a type with its own = can be one. Else insert, which keeps the old key with the new value, would
+     need a way of its own, and so would from, merge and zip. *)
+  and pairs ?one ~known at ~types dict =
+    let own_types = List.filteri (fun i _ -> i < 2) (if dict.types = [] || not (is_made dict) then types else dict.types) in
+    let tuple a b known = is ?one ~whole:false (raw t "tuple" [ a; b ]) known in
+    (* As in `made`. Of what changes a Dict nobody asks at which place an entry stood before. *)
+    let below = Place.inside dict at in
+    (* These two have two Dicts in them, each of which can have two again. *)
+    let has_two = match dict.node with Op (("if" | "call Dict.merge"), _) -> decr left; true | _ -> false in
+    match dict.node with
+    | _ when has_two && !left < 0 -> List.map (fun way -> tuple (part t way.item 0) (part t way.item 1) []) (too_many ?one at dict)
+    | Op ("if", [ test; a; b ]) ->
+        let side test dict = List.map (also [ test ]) (pairs ?one ~known:(test :: known) at ~types dict) in
+        side test a @ side (not_ t test) b
+    | Op ("call Dict.from", [ source ]) -> go ?one ~known below source
+    | Op ("call Dict.insert", [ dict; key; value ]) -> pairs ?one ~known below ~types:own_types dict @ [ tuple key value [] ]
+    | Op ("call Dict.remove", [ dict; _ ]) -> pairs ?one ~known below ~types:own_types dict
+    | Op ("call Dict.merge", [ a; b ]) -> pairs ?one ~known below ~types:own_types a @ pairs ?one ~known (Place.inside ~nth:1 dict at) ~types:own_types b
+    | Op ("call Dict.mapValues", [ dict; f ]) ->
+        let one_of way =
+          let value = match given f [ part t way.item 1 ] with
+            | Some (value, ty, types) -> is ?one:(part_of one 1) ~whole:(is_whole ty) value types
+            | None -> List.hd (unknown ?one:(part_of one 1) []) in
+          tuple (part t way.item 0) value.item (way.known @ value.known)
+        in
+        List.map one_of (pairs ?one:None ~known at ~types:own_types dict)
+    | Op ("call Dict.zip", [ keys; values ]) ->
+        let a = single ?one:(part_of one 0) ~known below keys and b = single ?one:(part_of one 1) ~known below values in
+        [ tuple a.item b.item (a.known @ b.known) ]
+    | Op ("call Array.groupBy", [ source; key ]) -> grouped ?one ~known at dict source key
+    | Op ("call Array.frequencies", [ source ]) ->
+        let count = match part_of one 1 with Some count -> count | None -> fresh_term t in
+        List.map (fun way -> tuple way.item count (raw t "≤" [ number t 1; count ] :: way.known)) (go ?one:(part_of one 0) ~known below source)
+    | _ ->
+        (* Whatever is known of its keys, and of its values. *)
+        let column name i =
+          let one = match part_of one i with Some one -> one | None -> fresh_term t in
+          let facts f = match given f [ one ] with Some (fact, _, types) -> fact :: types | None -> [] in
+          (one, List.concat_map facts (true_for known (raw t ~types:own_types ("call Dict." ^ name) [ dict ])))
+        in
+        let key, of_key = column "keys" 0 and value, of_value = column "values" 1 in
+        [ tuple key value (of_key @ of_value) ]
+  and of_set ?one ~known at ~types set =
+    let below nth = Place.inside ~nth set at in
+    let part_of_it nth set = of_set ?one ~known (below nth) ~types set in
+    match set.node with
+    | Op ("call Set.from", [ source ]) -> go ?one ~known (below 0) source
+    | Op ("call Set.insert", [ set; item ]) -> part_of_it 0 set @ [ is_written ?one item ]
+    | Op (("call Set.remove" | "call Set.intersection" | "call Set.difference"), set :: _) -> part_of_it 0 set
+    | Op ("call Set.union", _) when decr left; !left < 0 -> too_many ?one at set
+    | Op ("call Set.union", [ a; b ]) -> part_of_it 0 a @ part_of_it 1 b
+    | _ ->
+        let all = whatever ?one at set and facts = true_for known (raw t ~types "call Set.items" [ set ]) in
+        List.map (fun way -> { way with known = List.concat_map (fun f -> match given f [ way.item ] with Some (fact, _, types) -> fact :: types | None -> []) facts }) all
+  in
+  (go ?one ~known:[] Place.any xs, fun () -> single ?one ~known:[] Place.any xs)
+
+(* An item of this array, whichever it is, and what is known of it. *)
+let any_item t ~every xs = let way = snd (ways t ~every xs) () in (way.item, way.known)
+
 (* ---- what is known at a place ---- *)
 
 (* The sum is at most 0, if all of `unless` is false. *)
@@ -605,12 +961,29 @@ type facts = {
   ran : int Ids.t; (* and what is true because the program has worked them out *)
   perhaps : int Runs.t; (* and only if others are false: the term, then those *)
   noted : int Runs.t; (* what is true only if others are false: the term, then those *)
-  every : term list Ids.t; (* for an array: the functions that are true for each item *)
+  every : (term * term list) list Ids.t; (* for an array: the functions that are true for each item, unless one of these is true *)
   skipped : term list; (* these are true as well, but were too much to take in *)
   never : bool; (* this place is not reached *)
 }
 
 let nothing = { low = Ids.empty; high = Ids.empty; over = Ids.empty; under = Ids.empty; closest = Runs.empty; known = Ids.empty; above = Ids.empty; below = Ids.empty; learned = Ids.empty; ran = Ids.empty; perhaps = Runs.empty; noted = Runs.empty; every = Ids.empty; skipped = []; never = false }
+
+(* `known`: what is true there as well. *)
+let every_of t facts ~known xs =
+  let has truth term = match Ids.find_opt term.id facts.known with Some found -> List.mem (truth, []) found | None -> false in
+  let seen = Hashtbl.create 8 in
+  let rec is_false term =
+    kept seen term @@ fun () ->
+    has false term
+    || (match term.node with Op ("not", [ x ]) -> has true x | Op ("or", [ a; b ]) -> is_false a && is_false b | Op ("false", _) -> true | _ -> false)
+    || (known <> [] && let other = not_ t term in List.exists (fun fact -> fact.id = other.id) known)
+  in
+  List.filter_map (fun (f, unless) -> if List.for_all is_false unless then Some f else None) (Option.value ~default:[] (Ids.find_opt xs.id facts.every))
+
+let of_item t ~every term =
+  match array_of t term with
+  | Some (xs, only_if) when is_item term -> ( match fst (ways t ~every ~one:term xs) with [ way ] -> List.map (or_ t (not_ t only_if)) way.known | _ -> [])
+  | _ -> []
 
 let scaled k sum = { rest = k * sum.rest; parts = Ids.map (fun n -> k * n) sum.parts }
 let added a b = { rest = a.rest + b.rest; parts = Ids.union (fun _ a b -> if a + b = 0 then None else Some (a + b)) a.parts b.parts }
@@ -785,7 +1158,14 @@ and note ~depth ~ran t unless facts term =
         let has_length x = match x.node with Op ("length", _) -> false | _ -> true in
         if has_length la || has_length lb then assume ~depth ~ran ~unless t facts (equal t ~whole:true la lb) else facts
     | Op ("not", [ term ]) -> known facts false term
-    | Op ("call Array.all", [ xs; f ]) when unless = [] -> known { facts with every = Ids.update xs.id (fun others -> Some (f :: Option.value ~default:[] others)) facts.every } true term
+    | Op ("call Array.all", [ xs; f ]) when not (List.exists (fun (g, others) -> g == f && (others = [] || List.equal ( == ) others unless)) (Option.value ~default:[] (Ids.find_opt xs.id facts.every))) ->
+        let facts = known { facts with every = Ids.update xs.id (fun others -> Some ((f, unless) :: Option.value ~default:[] others)) facts.every } true term in
+        (* An item may have been taken in front of this. *)
+        let again id _ facts =
+          let item = Hashtbl.find t.numbered id in
+          if is_item item then List.fold_left (assume ~depth:(depth + 1) t) facts (of_item t ~every:(every_of t facts) item) else facts
+        in
+        if depth > 3 || unless <> [] then facts else Ids.fold again facts.ran facts
     | _ -> known facts true term
 
 (* What is true of the terms in it, whatever else is known. `depth`: what is said about a term has other terms in it, and so on, but not without an end.
@@ -796,7 +1176,7 @@ and learn ?(ran = Some []) ~depth t facts term =
     let facts, found = inside t facts ~depth ~ran term in
     let one facts (term, is_new, ran) =
       let facts = if is_new then List.fold_left (fun facts (unless, fact) -> assume ~depth:(depth + 1) ~ran:false ~unless t facts fact) facts (always t term @ t.about_loop term) else facts in
-      match ran with Some unless -> List.fold_left (assume ~depth:(depth + 1) ~unless t) facts (if_it_ran t term) | None -> facts
+      match ran with Some unless -> List.fold_left (assume ~depth:(depth + 1) ~unless t) facts (if_it_ran t term @ of_item t ~every:(every_of t facts) term) | None -> facts
     in
     List.fold_left one facts found
 
@@ -865,95 +1245,29 @@ and ensured t result f values =
     in
     List.map one f.ensures)
 
-(* What an item of this array is like. *)
-let about_item t xs item =
-  let one = number t 1 in
-  let filled x = raw t "≤" [ one; length t x ] in
-  match xs.node with
-  | Op (("call Array.range" | "call Array.through"), _) -> between t xs item
-  | Op ("call Dict.entries", [ { node = Op ("call Array.groupBy", _); _ } ]) | Op ("call Array.chunkBy", _) -> [ filled (part t item 1) ]
-  | Op ("call Dict.values", [ { node = Op ("call Array.groupBy", _); _ } ]) -> [ filled item ]
-  | Op ("call Dict.entries", [ { node = Op ("call Array.frequencies", _); _ } ]) -> [ raw t "≤" [ one; part t item 1 ] ]
-  | Op ("call Dict.values", [ { node = Op ("call Array.frequencies", _); _ } ]) -> [ raw t "≤" [ one; item ] ]
-  | Op ("call Array.splitWhen", _) -> [ filled item ]
-  | Op ("call Array.chunks", [ _; width ]) -> [ filled item; raw t "≤" [ length t item; width ] ]
-  | Op ("call Array.windows", [ _; width ]) -> [ equal t ~whole:true (length t item) width ]
-  | Op ("array", items) when items <> [] && List.compare_length_with items 20 <= 0 && List.for_all is_number items ->
-      let value x = match x.node with Op (_, [ { node = Number n; _ } ]) -> n | _ -> 0 in
-      let all = List.map value items in
-      [ raw t "≤" [ number t (List.fold_left min max_int all); item ]; raw t "≤" [ item; number t (List.fold_left max min_int all) ] ]
-  | _ -> []
-
-(* What is known of a value because it has this type. `has_type` keeps that for what has a name or comes from a call; for what is put together it is said here. *)
-let typed t value ty =
-  has_type t value ty;
-  match value.node with
-  | Op (name, _) when t.has_rules && (name = "tuple" || String.starts_with ~prefix:"case " name) && Rules.has_rules t.table ty -> rule_of t value ty
-  | _ -> []
-
-(* An item of this array, whichever it is, and what is known of it: one of map(items, i ↦ i.stock) is the stock of an item, and what a filter has asked is true.
-   `at` stands for its place. zip(a, b) takes both from the same one, so in zip(xs[].stock, xs[].price) they come from the same item; but where an array is sorted or
-   shorter, the item had another place before. `every`: the functions that are true for each item of an array. *)
-let any_item t ~every xs =
-  (* 40 lines with zip(xs, reverse(xs)) of the line before are 2^40 places. *)
-  let left = ref 50 and items = Hashtbl.create 8 and places = Hashtbl.create 4 and facts = ref [] in
-  let add more = facts := List.rev_append more !facts in
-  let given f values =
-    match Hashtbl.find_opt t.gives f.id with
-    | Some f when List.compare_lengths f.takes values = 0 ->
-        List.iter2 (fun value ty -> add (typed t value ty)) values f.takes;
-        let result = f.of_these values in
-        add (typed t result f.result);
-        Some result
-    | _ -> None
-  in
-  let is_true f item = Option.iter (fun fact -> add [ fact ]) (given f [ item ]) in
-  let once table key make =
-    match Hashtbl.find_opt table key with
-    | Some found -> found
-    | None ->
-        let found = make () in
-        Hashtbl.replace table key found;
-        found
-  in
-  let rec item at xs =
-    once items (at, xs.id) @@ fun () ->
-    decr left;
-    let found = if !left < 0 then fresh_term t else made at xs in
-    List.iter (fun f -> is_true f found) (every xs);
-    found
-  and made at xs =
-    let elsewhere source = item (xs.id :: at) source in
-    match xs.node with
-    | Op ("call Array.map", [ source; f ]) -> ( match given f [ item at source ] with Some found -> found | None -> fresh_term t)
-    | Op ("call Array.zip", [ a; b ]) ->
-        let a = item at a in
-        raw t "tuple" [ a; item at b ]
-    | Op ("call Array.enumerate", [ source ]) ->
-        let place = once places at (fun () -> fresh_term t) in
-        add [ raw t "≤" [ number t 0; place ]; raw t "<" [ place; length t source ] ];
-        raw t "tuple" [ place; item at source ]
-    | Op (("call Array.filter" | "call Array.takeWhile"), [ source; f ]) ->
-        let found = elsewhere source in
-        is_true f found;
-        found
-    | Op (("call Array.reverse" | "call Array.sort" | "call Array.sortBy" | "call Array.sortWith" | "call Array.take" | "call Array.drop" | "call Array.takeLast" | "call Array.dropLast"
-          | "call Array.distinct" | "call Array.dropWhile" | "call Array.slice" | "rest"), source :: _) ->
-        elsewhere source
-    | _ ->
-        let found = fresh_term t in
-        add (about_item t xs found);
-        found
-  in
-  let found = item [] xs in
-  (found, List.rev !facts)
-
-let every_of facts xs = Option.value ~default:[] (Ids.find_opt xs.id facts.every)
-
 (* ---- does it follow? ---- *)
 
 (* What is known, and what was asked there already: is this false, with so many others behind it, and with so many facts added up? *)
 type place = { facts : facts; asked : (int * int * int, bool) Hashtbl.t }
+
+(* fold(xs, start, f) and iterate(start, n, f), or a part of what they give: what the state is at first, what makes the next one of it, and of what it gets an item each time. *)
+let rec loop_in ?(parts = []) whole =
+  match whole.node with
+  | Op ("call Array.fold", [ xs; start; f ]) -> Some (start, f, [ xs ], parts)
+  | Op ("call .iterate", [ start; _; f ]) -> Some (start, f, [], parts)
+  | Op (name, [ whole ]) when String.starts_with ~prefix:"part " name -> loop_in whole ~parts:(int_of_string (String.sub name 5 (String.length name - 5)) :: parts)
+  | _ -> None
+
+(* One step of it, from this state on: the next one, and what is known then. *)
+let step_of t ~every f xs state =
+  match Hashtbl.find_opt t.gives f.id with
+  | Some f when List.compare_length_with f.takes (1 + List.length xs) = 0 ->
+      let items, known = List.split (List.map (any_item t ~every) xs) in
+      let values = state :: items in
+      let types = List.concat (List.map2 (typed t) values f.takes) in
+      let next = f.of_these values in
+      Some (next, List.concat known @ types @ typed t next f.result)
+  | _ -> None
 
 let at facts = { facts; asked = Hashtbl.create 8 }
 
@@ -1004,13 +1318,30 @@ let rec holds ~splits ~depth ~ran t place goal =
          | Op ("=", [ a; b ]) -> float_follows ~depth t place ~strict:true a b || float_follows ~depth t place ~strict:true b a
          | _ -> false)
   (* Is it true for an item, whichever that is? What is known of the items comes from another function, x ↦ x > 0 or .isGood, and that this one looks like it says nothing. *)
-  | Op ("call Array.all", [ xs; f ]) -> (
-      match Hashtbl.find_opt t.gives f.id with
+  | Op ("call Array.all", [ xs; f' ]) -> (
+      match Hashtbl.find_opt t.gives f'.id with
       | Some f ->
-          let item, known = any_item t ~every:(every_of facts) xs in
-          let goal = f.of_these [ item ] in
-          let facts = List.fold_left (assume ~ran t) facts known in
-          holds (at (learn ~ran:(if ran then Some [] else None) ~depth:0 t facts goal)) goal
+          let good way =
+            let goal = f.of_these [ way.item ] in
+            let facts = List.fold_left (assume ~ran t) facts way.known in
+            holds (at (learn ~ran:(if ran then Some [] else None) ~depth:0 t facts goal)) goal
+          in
+          let every = every_of t facts in
+          let all value = raw t ~types:goal.types "call Array.all" [ value; f' ] in
+          (* fold(xs, [], (kept, x) ↦ …): it is true of the first state, and if it is true of a state then of the next one too. *)
+          let by_loop () =
+            match loop_in xs with
+            | Some (start, step, sources, parts) -> (
+                let along value = List.fold_left (part t) value parts and state = fresh_term t in
+                holds place (all (along start))
+                && match step_of t ~every step sources state with
+                   | Some (next, known) ->
+                       let goal = all (along next) in
+                       holds (at (learn ~ran:(if ran then Some [] else None) ~depth:0 t (List.fold_left (assume ~ran t) facts (known @ [ all (along state) ])) goal)) goal
+                   | None -> false)
+            | None -> false
+          in
+          by_loop () || List.for_all good (fst (ways t ~every xs))
       | None -> false)
   | _ -> false
 
@@ -1094,6 +1425,8 @@ and at_most ~splits ~depth t place sum =
     | Op ("if", [ test; a; b ]) -> Some (term, n, test, a, b)
     | Op ("min", [ a; b ]) when n < 0 -> Some (term, n, raw t "≤" [ a; b ], a, b)
     | Op ("max", [ a; b ]) when n > 0 -> Some (term, n, raw t "≤" [ b; a ], a, b)
+    | Op ("call Option.getOr", [ x; other ]) -> Some (term, n, tagged t ~two:true 1 x, payload t 1 0 x, other)
+    | Op ("call Result.getOr", [ x; other ]) -> Some (term, n, tagged t ~two:true 0 x, payload t 0 0 x, other)
     | _ -> None
   in
   match if splits = 0 || not (is_small sum) then [] else as_asked t (List.filter_map two (Ids.bindings sum.parts)) with
@@ -1160,30 +1493,18 @@ let proven t facts goal =
    true of the state before a step is true behind it. It can be a part of the state as well, a field or one of a tuple. And a sum of what is not below 0 is not either.
    `start`: what is known in the whole function. What an `if` around the loop says is not among it, since the same loop can stand somewhere else as well. *)
 let about_loop t ~start:known term =
-  let zero = number t 0 and every = every_of known in
+  let zero = number t 0 and every = every_of t known in
   let follows facts goal =
     t.steps <- enough;
     match List.fold_left (assume t) known facts with facts -> proven t facts goal = Proven | exception Too_much_work -> false
   in
-  let rec loop whole parts =
-    match whole.node with
-    | Op ("call Array.fold", [ xs; start; f ]) -> Some (start, f, [ xs ], parts)
-    | Op ("call .iterate", [ start; _; f ]) -> Some (start, f, [], parts)
-    | Op (name, [ whole ]) when String.starts_with ~prefix:"part " name -> loop whole (int_of_string (String.sub name 5 (String.length name - 5)) :: parts)
-    | _ -> None
-  in
   let along parts value = List.fold_left (part t) value parts in
   (* `before` and `behind`: of the state in front of a step and behind it. *)
   let keeps f xs parts ~before ~behind =
-    match Hashtbl.find_opt t.gives f.id with
-    | Some f when List.compare_length_with f.takes (1 + List.length xs) = 0 ->
-        let state = fresh_term t in
-        let items, facts = List.split (List.map (any_item t ~every) xs) in
-        let values = state :: items in
-        let types = List.concat (List.map2 (typed t) values f.takes) in
-        let next = f.of_these values in
-        follows (List.concat facts @ types @ typed t next f.result @ before (along parts state)) (behind (along parts state) (along parts next))
-    | _ -> false
+    let state = fresh_term t in
+    match step_of t ~every f xs state with
+    | Some (next, facts) -> follows (facts @ before (along parts state)) (behind (along parts state) (along parts next))
+    | None -> false
   in
   let rec is_number ty parts =
     match (look ty, parts) with
@@ -1194,7 +1515,7 @@ let about_loop t ~start:known term =
   in
   match term.node with
   | Op ("length", [ x ]) -> (
-      match loop x [] with
+      match loop_in x with
       | Some (start, f, xs, parts) when keeps f xs parts ~before:(fun _ -> []) ~behind:(fun old next -> equal t ~whole:true (length t next) (length t old)) ->
           [ ([], equal t ~whole:true term (length t (along parts start))) ]
       | _ -> [])
@@ -1202,7 +1523,7 @@ let about_loop t ~start:known term =
       let item, facts = any_item t ~every xs in
       if follows facts (raw t "≤" [ zero; item ]) then [ ([], raw t "≤" [ zero; term ]) ] else []
   | _ -> (
-      match loop term [] with
+      match loop_in term with
       | Some (start, f, xs, parts) when match Hashtbl.find_opt t.gives f.id with Some { takes = ty :: _; _ } -> is_number ty parts | _ -> false ->
           let first = along parts start in
           let at_least low = keeps f xs parts ~before:(fun old -> [ raw t "≤" [ low; old ] ]) ~behind:(fun _ next -> raw t "≤" [ low; next ]) in
@@ -1307,7 +1628,7 @@ let text_of t ~here (names, newest) term =
     | Op ("and", [ a; b ]) when around = 0 -> go 0 a ^ " ∧ " ^ go 0 b
     | Op ((("min" | "max") as name), all) -> name ^ "(" ^ String.concat ", " (List.map (go 0) all) ^ ")"
     | Op ("at", [ xs; i ]) -> go 9 xs ^ "[" ^ go 0 i ^ "]"
-    | Op (_, [ whole ]) when Hashtbl.mem t.fields term.id -> go 9 whole ^ "." ^ Hashtbl.find t.fields term.id
+    | _ when Hashtbl.mem t.fields term.id -> let whole, name = Hashtbl.find t.fields term.id in go 9 whole ^ "." ^ name
     | Op (name, all) when String.starts_with ~prefix:"call " name && not (is_open (String.sub name 5 (String.length name - 5)) || has_character term) ->
         function_name (String.sub name 5 (String.length name - 5)) ^ "(" ^ String.concat ", " (List.map (go 0) all) ^ ")"
     | _ -> raise No_words
@@ -1331,14 +1652,17 @@ let is_place (f : func) (c : condition) =
   | Call ({ e = Global ("Array.all", _); _ }, _) -> true
   | _ -> false
 
-(* Which argument of a function of the library is called with an item of its first one, and as which of its own arguments. *)
+(* Which argument of a function of the library is called with an item of its first one, and as which of its own arguments. Or with what an Option or a Result holds, if it is this case. *)
 let gets_item id =
   match id with
+  | "Option.map" | "Option.andThen" | "Option.filter" | "Result.mapErr" -> Some (0, `Held 1)
+  | "Result.map" | "Result.andThen" -> Some (0, `Held 0)
+  | "Dict.mapValues" -> Some (0, `Values)
   | "Array.map" | "Array.filter" | "Array.filterMap" | "Array.flatMap" | "Array.tryMap" | "Array.each" | "Array.tryEach" | "Array.any" | "Array.all" | "Array.count" | "Array.find" | "Array.findIndex"
   | "Array.sortBy" | "Array.groupBy" | "Array.partition" | "Array.minBy" | "Array.maxBy" | "Array.distinctBy" | "Array.takeWhile" | "Array.dropWhile" | "Array.chunkBy"
-  | "Array.partitionPoint" | "Array.stencil" | "Array.zipWith" | "Array.table" ->
-      Some 0
-  | "Array.fold" | "Array.tryFold" | "Array.foldWhile" | "Array.scan" | "Array.mapFold" | "Array.eachItem" | "I64.sumItems" | "F64.sumItems" -> Some 1
+  | "Array.partitionPoint" | "Array.stencil" | "Array.zipWith" | "Array.table" | "Array.update" ->
+      Some (0, `Item)
+  | "Array.fold" | "Array.tryFold" | "Array.foldWhile" | "Array.scan" | "Array.mapFold" | "Array.eachItem" | "I64.sumItems" | "F64.sumItems" -> Some (1, `Item)
   | _ -> None
 
 (* A constant or a test, as a function that nobody calls. Behind an assert it is true. *)
@@ -1361,13 +1685,29 @@ let is_parameter (f : func) name =
   let is_it (own, _) = match written own with Some (own, _) -> own = name | None -> own = name in
   List.exists (fun (pattern, _) -> List.exists is_it (bound pattern)) f.params
 
+(* What of this is not proven: of all(xs, f) for one item that xs can have, of `if m is Some(d) then … else true` for what it holds. `value` is that item. *)
+type lack = { goal : term; value : term option; of_items : bool }
+
+let rec lacking t facts lack =
+  let under known goal = List.fold_left (fun facts x -> t.steps <- enough; try assume t facts x with Too_much_work -> facts) facts known |> fun facts -> (facts, proven t facts goal = Proven) in
+  match lack.goal.node with
+  | Op ("call Array.all", [ xs; f ]) when Hashtbl.mem t.gives f.id -> (
+      let f = Hashtbl.find t.gives f.id in
+      t.steps <- enough;
+      let bad way = let goal = f.of_these [ way.item ] in let facts, is_good = under way.known goal in if is_good then None else Some (facts, { goal; value = Some way.item; of_items = true }) in
+      match List.find_map bad (try fst (ways t ~every:(every_of t facts) xs) with Too_much_work -> []) with Some (facts, next) -> lacking t facts next | None -> lack)
+  | Op ("or", [ test; goal ]) -> lacking t (fst (under [ not_ t test ] goal)) { lack with goal }
+  | Op ("if", [ test; a; b ]) ->
+      let facts, is_good = under [ test ] a in
+      if is_good then lacking t (fst (under [ not_ t test ] b)) { lack with goal = b } else lacking t facts { lack with goal = a }
+  | _ -> lack
+
 (* What it says of a length or limit that is not proven. `goal`: what would have to be true; `value`: of what; `taken`: is there a parameter of this name? *)
 let refused t facts env verdict (condition : condition) (limit : limit) goal value ~here ~taken ~by_name ~inside =
   let names = names_in env in
   let text_of_with names = text_of t ~here names in
   let text_of = text_of_with names in
-  let title = if limit.range = "" then "" else Printf.sprintf " is [%s]" limit.range in
-  let words = condition.words ^ if title = "" then "" else ", which" ^ title in
+  let words = condition.words ^ Rules.range_in_words limit in
   let sum = sum_of t value in
   (* From 2 to 8, if every number in it has such limits. *)
   let edge up =
@@ -1395,7 +1735,7 @@ let refused t facts env verdict (condition : condition) (limit : limit) goal val
   in
   let seen = Hashtbl.create 16 in
   (* What has a name is written with it. *)
-  let rec is_easy term = Hashtbl.mem seen term.id || Hashtbl.mem (fst names) term.id || (Hashtbl.replace seen term.id (); match term.node with Op (("min" | "max" | "if"), _) -> false | Op (_, parts) -> List.for_all is_easy parts | _ -> true) in
+  let rec is_easy term = Hashtbl.mem seen term.id || Hashtbl.mem (fst names) term.id || Hashtbl.mem t.fields term.id || (Hashtbl.replace seen term.id (); match term.node with Op (("min" | "max" | "if"), _) -> false | Op (_, parts) -> List.for_all is_easy parts | _ -> true) in
   let seen = Hashtbl.create 16 in
   let rec is_filtered term =
     (not (Hashtbl.mem seen term.id))
@@ -1422,6 +1762,33 @@ let refused t facts env verdict (condition : condition) (limit : limit) goal val
     Printf.sprintf "%s; handed on by its name, and nothing says that %s for all that it gets. Write a lambda that compares first" words what
   else
     match (verdict, text_of goal) with
+    | (`Wrong | `Unsaid), None when limit.inside <> None -> (
+        let lack = lacking t facts { goal; value = None; of_items = false } in
+        (* The number that is in the range or not: that of 1 ≤ v ≤ 7, or the length of something. *)
+        let rec measured goal =
+          match goal.node with
+          | Op ("and", [ a; _ ]) -> measured a
+          | Op (("≤" | "<" | "i="), [ { node = Number _; _ }; x ]) | Op (("≤" | "<" | "i="), [ x; _ ]) -> Some x
+          | _ -> Option.map (fun value -> if limit.is_length then length t value else value) lack.value
+        in
+        let measured = measured lack.goal in
+        let constant = Option.bind measured (fun x -> let sum = sum_of t x in if Ids.is_empty sum.parts then Some sum.rest else None) in
+        let one = if lack.of_items then "one item" else "the value in it" in
+        match (constant, lack.goal.node, text_of lack.goal) with
+        | Some n, _, _ -> Printf.sprintf "%s, but %s %s %d" words one (if limit.is_length then "has the length" else "is") n
+        | None, Op ("false", _), _ -> Printf.sprintf "%s, but %s does not fit" words one
+        (* It is about something that has a name here. *)
+        | None, _, Some text -> Printf.sprintf "%s; nothing says that %s. Compare in front of this, with an if or a guard" words text
+        | None, _, None -> (
+            let is_free name = not (taken name || Hashtbl.mem (snd names) name) in
+            let own = if lack.of_items && is_free "item" then "item" else if is_free "value" then "value" else "one" in
+            let named = match (lack.value, measured) with Some value, _ -> Some value | None, Some { node = Op ("length", [ x ]); _ } -> Some x | None, found -> found in
+            let added = Hashtbl.copy (fst names) in
+            Option.iter (fun value -> Hashtbl.replace added value.id own) named;
+            match text_of_with (added, snd names) lack.goal with
+            | Some text when lack.of_items -> Printf.sprintf "%s; nothing says that %s for each item. Ask first, as in: if all(…, %s ↦ %s) then … else …, or keep only those with filter" words text own text
+            | Some text -> Printf.sprintf "%s; nothing says that %s. Compare in front of this, with an if or a guard" words text
+            | None -> Printf.sprintf "%s; nothing says that this is so%s. Compare in front of this, with an if or a guard" words (if lack.of_items then " for each item" else "")))
     | `Wrong, _ -> words ^ if is_what <> "" then ", but " ^ is_what else "; here that is never so"
     | `Too_much, Some text -> Printf.sprintf "%s; whether %s is too much to work out. %s" words text (say text)
     | `Too_much, None -> words ^ "; whether that is so is too much to work out, so compare in front of this, with an if or a guard"
@@ -1510,7 +1877,7 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
   in
   let found = ref [] in
   let through (f : func) =
-    let t = { find; constants; looked; has_function; table; has_rules; rules = Hashtbl.create 16; quiet = Hashtbl.create 8; gives = Hashtbl.create 8; lambdas = []; about_loop = (fun _ -> []); field; fields = Hashtbl.create 8; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
+    let t = { find; constants; looked; has_function; table; has_rules; rules = Hashtbl.create 16; quiet = Hashtbl.create 8; gives = Hashtbl.create 8; lambdas = []; about_loop = (fun _ -> []); field; fields = Hashtbl.create 8; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; held = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
     let steps work = t.steps <- 10 * enough; work () in
     let term env e = steps (fun () -> term t env e) and value env c = steps (fun () -> value_of t env c) in
     (* All of it or nothing: with half of it, what is known of a term would depend on which line was the first to need it. *)
@@ -1609,7 +1976,7 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
       let types parts = List.map (fun (part : code) -> part.ty) parts in
       match c.it with
       | Does (op, parts) -> (
-          let found, behind = match op with Call (id, _) -> arguments env facts id parts | _ -> all facts parts in
+          let found, behind = match op with Call (id, types) -> arguments env facts id types parts | _ -> all facts parts in
           let values = lazy (of_parts op Lazy.force found) in
           let whole = settled (fun () -> does t env op (types parts) c.ty (Lazy.force values)) in
           match op with
@@ -1646,7 +2013,7 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
           (settled (fun () -> Lazy.force found), if after_no.never then after_yes else if after_yes.never then after_no else facts)
       | Each (list, params, body) ->
           let list, facts = go env facts list in
-          lambda ~is_round:true env facts params body (Some (0, Lazy.force list));
+          lambda ~is_round:true env facts params body (Some (0, `Item, Lazy.force list));
           (settled (fun () -> fresh_term t), facts)
       | Ends { value = last; early } ->
           let found, behind = go env facts last in
@@ -1668,16 +2035,21 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
           let found, facts = go env facts c in
           (Lazy.force found, env, facts, facts)
     (* The last one gets the items. In fold(xs, start, f) the value at the start can be a function as well. *)
-    and arguments env facts id parts =
+    and arguments env facts id types parts =
       let position = gets_item id and the_last = List.length parts - 1 in
       let argument (facts, found) (x : code) =
-        let item = match (position, List.rev found) with Some i, first :: _ when List.length found = the_last -> Some (i, first) | _ -> None in
+        let item = match (position, List.rev found) with Some (i, what), first :: _ when List.length found = the_last -> Some (i, what, first) | _ -> None in
+        let force (i, what, first) =
+          match what with
+          | `Values -> (i, `Item, raw t ~types:(List.map (type_term t env) (List.filteri (fun i _ -> i < 2) types)) "call Dict.values" [ Lazy.force first ])
+          | (`Item | `Held _) as what -> (i, what, Lazy.force first)
+        in
         match (x.it, item) with
-        | Function { params; body; _ }, Some (i, xs) when i < List.length params ->
-            if x.busy || watch <> None then lambda env facts params body (Some (i, Lazy.force xs));
+        | Function { params; body; _ }, Some ((i, _, _) as item) when i < List.length params ->
+            if x.busy || watch <> None then lambda env facts params body (Some (force item));
             (facts, lazy (value env x) :: found)
-        | Does (Named (g, types), _), Some (i, xs) ->
-            if x.busy then handed_on env facts x.from.pos g types (Some (i, Lazy.force xs));
+        | Does (Named (g, types), _), Some item ->
+            if x.busy then handed_on env facts x.from.pos g types (Some (force item));
             (facts, lazy (value env x) :: found)
         | _ -> let one, facts = go env facts x in (facts, one :: found)
       in
@@ -1697,7 +2069,10 @@ let calls ?on_limit ?(watch : (expr -> taken_for -> unit) option) ~find ~looked 
     (* The argument at i of a function that gets the items of an array as its argument `at`. *)
     and item_of facts item i =
       t.steps <- 10 * enough;
-      match item with Some (at, xs) when at = i -> any_item t ~every:(every_of facts) xs | _ -> (fresh_term t, [])
+      match item with
+      | Some (at, `Item, xs) when at = i -> any_item t ~every:(every_of t facts) xs
+      | Some (at, `Held tag, x) when at = i -> (payload t tag 0 x, [ tagged t ~two:true tag x ])
+      | _ -> (fresh_term t, [])
     (* A function that is called by somebody else, with whatever that has. *)
     and handed_on env facts at id types item =
       let g = find id in

@@ -12,7 +12,7 @@ type signature = {
   ptypes : ty list;
   result : ty;
   where : (string * string) list; (* group, parameter *)
-  sizes : (sized option list * sized option) option; (* those of the parameters and of the result; None: there are none *)
+  sizes : (limits list * limits) option; (* those of the parameters and of the result; None: there are none *)
 }
 
 type case = { type_name : string; type_params : string list; tag : int; parts : ty list }

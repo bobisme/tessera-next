@@ -28,8 +28,7 @@ proofs first, and each question has its own 20,000 steps for each of four tries.
 What it does not see: something about every item (`all(parts, …)`, `value ≤ max(values)`), products of two unknown numbers beyond their sign, squares of an `F64`,
 what a `fold` keeps, and what the body of another function does without saying it in `ensures`.
 
-Not there, since the language is not there yet: `assert` in the middle of a function, `requires` below a record type, lengths and limits inside of other types, as in
-`Array Day`. For each of them `proven.ml` needs a few lines when it is built.
+Not there, since the language is not there yet: `assert` in the middle of a function and `requires` below a record type. For each of them `proven.ml` needs a few lines when it is built.
 
 **Lengths and limits in types** (bn-221) go the same way: `src/sizes.ml` makes a `requires` or an `ensures` of each, marked with `limit`. They give no hint: what is not
 proven is refused, for every command and not only for `check` (`Proven.calls ~on_limit`). So the same condition is a hint behind `requires` and a mistake in a type.

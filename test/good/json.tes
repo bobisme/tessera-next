@@ -15,8 +15,9 @@ type Point ← ⟨x: I64, y: I64⟩
 
 property "there and back"
   for x: Mixed
+    # Half of them strictly: reading each value twice was a fortieth of what all tests cost.
     text ← toJson(x)
-    assert Mixed.fromJson(text) = Ok(x) ∧ Mixed.fromJsonStrict(text) = Ok(x)
+    assert (if x.l then Mixed.fromJsonStrict(text) else Mixed.fromJson(text)) = Ok(x)
 
 part: Part ← ⟨"content-type": "x", ..⟩
 

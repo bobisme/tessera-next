@@ -214,7 +214,7 @@ let if_it_fits program ty tag ~own ~place found body =
     let is_small i = let n = local (own i) i64 in yes (at_most (number (Int64.neg most)) n) (at_most n (number most)) in
     let test = List.fold_right (fun i test -> yes (is_small i) test) rule.needs rule.holds.test in
     let shown e = make string (Show e) in
-    let which = if limit.range = "" then "" else Printf.sprintf ", which is [%s]" limit.range in
+    let which = Rules.range_in_words limit in
     let expected = Printf.sprintf "expected %s%s, found %s" limit.wants which (if limit.is_length then "the length " else "") in
     let it = Rules.measure program.types rule.value in
     let names = List.concat_map (fun (name, value) -> [ text (Printf.sprintf ", and %s is " name); shown value ]) rule.names in

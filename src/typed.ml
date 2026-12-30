@@ -54,7 +54,8 @@ and pattern_desc =
    behind them, "" if there is none for these values. `limit`: it stands in the type of this parameter or of the result, so it has to be proven. *)
 type condition = { test : expr; words : string; shown : (string * expr) list; advice : expr option; limit : limit option }
 
-and limit = { name : string; wants : string (* Array F64 [n], or Day *); range : string (* 1..=7 if it is a Day *); is_length : bool (* and not a number *) }
+(* `inside`: the name, or "", of a type inside of this one, if the limit belongs to that: Day for Option Day. *)
+and limit = { name : string; wants : string (* Array F64 [n], or Day *); range : string (* 1..=7 if it is a Day *); is_length : bool (* and not a number *); inside : string option }
 
 (* What a function ensures of its result: `holds`, but only if all patterns of `fits` fit it, which give the names, and none of `unless`: those
    are the lines above it, if it is a line for one case. *)

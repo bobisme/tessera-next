@@ -128,7 +128,7 @@ If it is an `Array String`, **both are an `Array String`, and no length tells th
 | 0. Repair of `proven.ml` | hints today | done: 10 / 50 |
 | **1. First:** `[n]`, `[n + 1]`, `[3]`, `[_]`, `I64[1..=9]`, `type Day` directly at parameters and results; deeper inside "not built yet". `[1, 2] + [1, 2, 3]` is refused (a hint today) | 4 `xs[i]` in `sales`; 14 hints that want an `ensures` | 350 / 250 |
 | 2. Fields, `type Table [n]`, `type Index [n]`; JSON checks limits when it reads | 11 hints that want a rule on a type | done (bn-98bo): 1,000 / 900 |
-| 3. Inside arrays, grids, function types, type variables, `fold` | `Array Day`, matrices | 450 / 400 |
+| 3. Inside `Array`, `Option`, `Result`, `Dict`, `Set` and tuples | `Array Day`, `Option (Index [n])` | done at parameters and results: point 15. Grids only when a real program asks; function types and type variables never |
 | 4. Leave out checks in built programs | done for lengths and limits in types (bn-u44u). For `requires` and `xs[i]` only if a profile asks for it, with its own review | – |
 
 The compiler in Tessera has no prover and needs one to refuse the same programs: about 700 lines.
@@ -294,3 +294,33 @@ that it is true for every input".
 
 It is not less code: 1900 lines instead of 1630. What is gained is that forgetting something is refused: by the compiler if it is a kind of expression, by a new value if it is one that nobody knows.
 What can still be wrong are the rules themselves: what is known behind a branch, when an operation is pure, and what `length`, `payload` and the functions of the library mean. Point 13 looks at those.
+
+## 15. Lengths and limits inside of other types (bn-bg0w)
+
+`week(days: Array Day)`, `→ Option (Index [n])`, `Dict Day (Array Sale [1..])`, `(Array a [k], Array a [n - k])`: a type keeps its limits (`own`) and those of its parts (`inside`,
+`src/syntax.ml`). `Rules.tests_inside` makes ordinary conditions of them, `all(days, item ↦ 1 ≤ item ≤ 7)` or `if m is Some(value) then 1 ≤ value ≤ 7 else true`. So neither the evaluator nor
+the prover got a new kind of question, and `requires all(days, d ↦ …)` written by hand is proven just as well.
+
+What the prover had to learn is `Proven.ways`: everything that an item of an array can be, with what is known of it then. One that is written there, one of `ys` in `[..ys, 9]`, an item of
+either side of an `if`, what `map` makes of an item. It is asked from two sides. *What is known of an item?* `days[0]`, `Some(d)` of `first`, `find`, `get`, `max`, the `d` that `map` or `fold`
+hands over. And *is each item good?* Then it goes through all ways. A loop, `fold(xs, [], (all, x) ↦ …)`, is good if its start is and one step keeps it. Where nothing is known of an
+array, an item is a new value, so forgetting a function of the library leads to a refusal.
+
+**When are two items the same one?** In `zip(xs[].stock, xs[].price)` they are, and that is needed. `Proven.Place` says which item is meant. An array that is made of another one asks for the item
+that it comes from (`inside`), which is a new place that depends on both arrays. Only what leaves each item where it is, such as `map` or `update`, says so (`same`). The first version had it the
+other way round: whoever moved items had to say so. `filterMap`, `[..a, 0]`, `flatten` and `Set.remove` forgot it, so `map(zip([..a, 0], [10, ..a]), ((x, y)) ↦ x - y)` counted as all 0.
+**What an `if` has asked counts only on its side.** All ways of an array are kept in a table, since else 20 lines of `a ← update(a, 0, f)` would have a million. All that the answer depends on has to
+be in its key, also what is known there.
+
+- **Not there:** in a field or a part of a case (bn-3nqw), at a binding or a constant and behind the `for` of a property (bn-10z9: `programs/clock` has both), in the type of a function. A loop that hands its state to a function that asks for the limit itself is refused, since nothing is known
+  of the state there: `fold(xs, [], (ds, d) ↦ add(ds, d))` with `add(ds: Array Day, d: Day)` (bn-28wn).
+- **The message says which item it is about:** `but one item is 9`, or `nothing says that 1 ≤ item ≤ 7 for each item`, with the `if all(…)` that would do.
+- **Values that promises are tried with** are moved into the limits inside (`Tried.kept_inside`); else 8 of 183 would have had an `Option Day`.
+- **Is it right?** `test/random_items.ml` makes programs with such types all over the library, for `./check proven`. In 3,000 of them it saw nothing wrong with the first version, but the reviewer found
+  four kinds of wrong proofs by hand, and one more was in the repair: the programs hardly compared two items. Now `compared` there takes two arrays made of one and claims that `x - y` is 0, or asks
+  something on one side of an `if` and claims it on the other. In 1,000 such programs the first version has 240 wrong proofs, this one none in 12,000.
+  A second reviewer, for what had been written anew, found no wrong proof with 45,000 accepted functions of two generators of their own, but that 7 of 20 planted mistakes were seen by no test. `apart`
+  in `test/random_items.ml` and 17 more refused functions see them now.
+- **Too much work:** 500 ways are kept of one array (`most_ways`); behind that nothing is known of its items, and the message says so. A term whose parts are shared must never be gone through like a
+  tree: with 25 lines that each use the one before twice, that took all of 8 GB in three places.
+- `check` costs 1 % more for the 16,000 lines of point 11, the same for the compiler, and 10 % more for 16,000 lines that all read items of a `map`.

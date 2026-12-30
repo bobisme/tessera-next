@@ -140,7 +140,7 @@ f(n: I64) → I64[0..=1] ←
   a: Option Small ← None
   b: Option Free ← if n = 1 then None else Some(⟨x: n⟩)
   if b is Some(q) then q.x else (if a is Some(p) then p.x else 0)
--- 6:25: f gives back I64[0..=1]; nothing says that 0 ≤ q.x ≤ 1. Say it in front of this, as in: guard 0 ≤ q.x ≤ 1 else …
+-- 6:25: f gives back I64[0..=1]; nothing says that 0 ≤ n ≤ 1. Say it in front of this, as in: guard 0 ≤ n ≤ 1 else …
 
 == a wide number
 need(n: I64[2..]) → I64 ← n

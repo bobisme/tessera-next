@@ -301,14 +301,8 @@ type Person ← ⟨name: String, age: I64[0..=150]⟩
 f(p: Person [3]) → I64 ← p.age
 -- 2:6: only an Array and a type such as type Table [n] have a length, and Person has none
 
-== a table with a length inside of another type
-type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
-f(ts: Array (Table [_])) → I64 ← length(ts)
-g(ts: Array (Table [3])) → I64 ← length(ts)
--- 3:14: [3] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
-
 == limits further inside
 type Day ← I64[1..=7]
 type Week ← ⟨days: Array Day⟩
 type Maybe ← ⟨day: Option Day⟩
--- 2:26: Day has limits: [1..=7] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
+-- 2:26: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case; inside of the type of a field or a part of a case it is not built yet

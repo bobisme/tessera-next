@@ -162,8 +162,8 @@ lib/prelude.tes
 
 == a run may be empty
 src/proven.ml
---  | Op ("call Array.splitWhen", _) -> [ filled item ]
-++  | Op ("call Array.splitWhen", _) -> []
+-- | Op ("call Array.splitWhen", source :: _) -> [ some_of ?one source (fun some -> [ filled some ]) ]
+++ | Op ("call Array.splitWhen", source :: _) -> [ some_of ?one source (fun _ -> []) ]
 
 == update forgets how long the array is
 src/proven.ml

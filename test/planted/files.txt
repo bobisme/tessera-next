@@ -63,8 +63,8 @@ src/calls.ml
 
 == a second name for a type is read with the names of the wrong file
 src/type_names.ml
---           let ty, sized = with_parts ~library typ.tpos name alias parts in
-++           let ty, sized = with_parts ~library typ.tpos name { alias with home = world } parts in
+-- let ty, limits = with_parts ~library typ.tpos name alias parts in
+++ let ty, limits = with_parts ~library typ.tpos name { alias with home = world } parts in
 
 == nobody says that a case behind use comes with its type
 src/declarations.ml

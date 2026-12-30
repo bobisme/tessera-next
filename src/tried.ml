@@ -194,18 +194,76 @@ let fitted (side : Compare.side) params input =
 (* The conditions of a chain or a ∧, each for itself. *)
 let rec conjuncts (e : expr) = match e.e with If (a, b, { e = Bool false; _ }) -> conjuncts a @ conjuncts b | _ -> [ e ]
 
+(* What is compared with this value, or something just beside it. *)
+let near op : Eval.value -> Eval.value = function
+  | I n -> let by = Int64.of_int (below 3) in I (match (op : Syntax.compare) with Eq | Ne -> n | Lt | Le -> Int64.sub n by | Gt | Ge -> Int64.add n by)
+  | F x -> let by = float_of_int (below 3) in F (match op with Eq | Ne -> x | Lt | Le -> x -. by | Gt | Ge -> x +. by)
+  | value -> value
+
+let turned : Syntax.compare -> Syntax.compare = function Lt -> Gt | Le -> Ge | Gt -> Lt | Ge -> Le | same -> same
+
+(* The parameter p: Option (Array Day) with each day in it from 1 to 7. The condition is one that Rules.tests_inside has made: it goes through p as the type does. Seven of a hundred random
+   numbers are a day, and of five random arrays not one has only days in it. *)
+let kept_inside (side : Compare.side) (f : func) types input (c : condition) =
+  let env = Eval.inside side.program f types input in
+  let with_own (env : Eval.env) own value = { env with locals = (own, value) :: env.locals } in
+  (* `value` is what `own` stands for; what `change` makes of the part of it that `e` reads. *)
+  let rec at env own e change value =
+    let made id ty items =
+      let parts = match look ty with Con (_, parts) -> parts | _ -> [] in
+      let item = match parts with [ item ] -> item | _ -> Tuple parts in
+      let from = { e = Local "made"; ty = array item; pos = e.pos } in
+      Eval.eval (with_own env "made" (Eval.A items)) { e = Call ({ e = Global (id, parts); ty = Fun ([ from.ty ], ty); pos = e.pos }, [ from ]); ty; pos = e.pos }
+    in
+    match (e.e, value) with
+    | Local name, _ when name = own -> change value
+    (* The names of a Table [3] get another length, so its ages have to follow. *)
+    | Part (whole, i), _ ->
+        let one = function
+          | Eval.P parts as before -> Option.value ~default:before (Fitting.fitted side.program Fitting.nearest whole.ty (Eval.P (List.mapi (fun k part -> if k = i then change part else part) parts)))
+          | other -> other
+        in
+        at env own whole one value
+    | Call ({ e = Global ((("Dict.keys" | "Dict.values") as id), _); _ }, [ dict ]), _ ->
+        let keys, values = List.split (Eval.pairs value) in
+        let changed all = match change (Eval.A (Array.of_list all)) with Eval.A items -> Array.to_list items | _ -> all in
+        let keys, values = if id = "Dict.keys" then (changed keys, values) else (keys, changed values) in
+        made "Dict.from" dict.ty (Array.of_list (List.map2 (fun key value -> Eval.P [ key; value ]) keys values))
+    | Call ({ e = Global ("Set.items", _); _ }, [ set ]), _ -> (
+        match change (Eval.eval (with_own env own value) e) with Eval.A items -> made "Set.from" set.ty items | _ -> value)
+    | _ -> value
+  in
+  let rec mended env own test (value : Eval.value) =
+    let env = with_own env own value in
+    let is_own e = match e.e with Local name -> name = own | _ -> false in
+    match test.e with
+    | Call ({ e = Global ("Array.all", _); _ }, [ xs; { e = Lambda ([ ({ p = PName item; _ }, _) ], inner); _ } ]) ->
+        at env own xs (function Eval.A items -> Eval.A (Array.map (mended env item inner) items) | other -> other) value
+    | If ({ e = Is (whole, { p = PCase (tag, [ { p = PName held; _ } ]); _ }); _ }, inner, { e = Bool true; _ }) ->
+        at env own whole (function Eval.C (tag', [ one ]) when tag' = tag -> Eval.C (tag, [ mended env held inner one ]) | other -> other) value
+    | If (a, b, { e = Bool false; _ }) -> mended env own b (mended env own a value)
+    | Compare (op, a, b) when Eval.int (Eval.eval env test) = 0L -> (
+        let of_length op other xs =
+          match (near op (Eval.eval env other), value) with
+          | Eval.I n, _ -> at env own xs (function Eval.A items when Array.length items > 0 && n >= 0L && n < 100L -> Eval.A (Array.init (Int64.to_int n) (fun i -> items.(i mod Array.length items))) | other -> other) value
+          | _ -> value
+        in
+        match (a.e, b.e) with
+        | Call ({ e = Global ("Array.length", _); _ }, [ xs ]), _ -> of_length op b xs
+        | _, Call ({ e = Global ("Array.length", _); _ }, [ xs ]) -> of_length (turned op) a xs
+        | _ -> if is_own b then near (turned op) (Eval.eval env a) else at env own a (fun _ -> near op (Eval.eval env b)) value)
+    | _ -> value
+  in
+  (* Which parameter it is about stands in front of the limit. *)
+  let one ((pattern : pattern), _) value = match pattern.p with PName own when List.exists (fun (_, (e : expr)) -> e.e = Local own) c.shown -> mended env own c.test value | _ -> value in
+  Compare.within side (fun () -> List.map2 one f.params input)
+
 (* A parameter that a broken condition compares with something becomes what it is compared with, or lies just beside it:
    for total = sum(parts) the sum. *)
 let solved (side : Compare.side) (f : func) types (c : condition) input =
   let env = Eval.inside side.program f types input in
   let is_broken e = Eval.int (Eval.eval env e) = 0L in
   let place name = List.find_index (fun ((p : pattern), _) -> p.p = PName name) f.params in
-  let near op : Eval.value -> Eval.value = function
-    | I n -> let by = Int64.of_int (below 3) in I (match (op : Syntax.compare) with Eq | Ne -> n | Lt | Le -> Int64.sub n by | Gt | Ge -> Int64.add n by)
-    | F x -> let by = float_of_int (below 3) in F (match op with Eq | Ne -> x | Lt | Le -> x -. by | Gt | Ge -> x +. by)
-    | value -> value
-  in
-  let turned : Syntax.compare -> Syntax.compare = function Lt -> Gt | Le -> Ge | Gt -> Lt | Ge -> Le | same -> same in
   let one e =
     let ways =
       match e.e with
@@ -445,6 +503,8 @@ let try_one program ~texts id =
     else if !endless > 3 && chance 80 then small program params (fresh ()) (* a function that counts down *)
     else fresh ()
   in
+  let inside = List.filter (fun (c : condition) -> match c.limit with Some { inside = Some _; _ } -> true | _ -> false) f.requires in
+  let next () = List.fold_left (kept_inside side f types) (next ()) inside in
   (* A change to a good input often breaks only one condition, so it is worth another try. *)
   let rec attempt more input = match one input with Some i when more > 0 -> attempt (more - 1) (repaired i input) | _ -> () in
   (* What the author's own tests hand over: a good line for a parser is hard to make up. Up to a quarter, so that there is room for others. *)

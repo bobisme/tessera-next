@@ -37,6 +37,15 @@ let with_amount name (amount : amount) size =
   in
   match size with Any -> Any | Exactly a -> Exactly (inside a) | Between (low, high) -> Between (inside low, Option.map inside high)
 
+(* All lengths and limits in a type: its own one, and those of the types inside of it, each with the number of that type: 0 for the a of Option a, 1 for the second part of
+   a tuple. Only those that say something stand in `inside`. *)
+type limits = { own : sized option; inside : (int * limits) list }
+
+let unlimited = { own = None; inside = [] }
+let rec all_sized limits = Option.to_list limits.own @ List.concat_map (fun (_, limits) -> all_sized limits) limits.inside
+let says_nothing limits = List.for_all (fun one -> one.size = Any) (all_sized limits)
+let rec change_sizes f limits = { own = Option.map f limits.own; inside = List.map (fun (i, limits) -> (i, change_sizes f limits)) limits.inside }
+
 (* As it stands between the brackets of a type. *)
 let words_of_size size =
   let amount (a : amount) =

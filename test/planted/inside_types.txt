@@ -1,0 +1,256 @@
+== of [..xs, 1] only what is written there is an item
+src/proven.ml
+-- Op ("spread", [ ys ]) -> inside ?one ~nth:i ys
+++ Op ("spread", [ ys ]) -> ignore (inside ?one ~nth:i ys); []
+
+== an array that an if chooses is always the first one
+src/proven.ml
+--         side test a @ side (not_ t test) b
+--     | Op ("call Option.getOr", [ m; other ]) ->
+++         ignore (side (not_ t test) b); side test a
+++     | Op ("call Option.getOr", [ m; other ]) ->
+
+== update leaves all items as they were
+src/proven.ml
+--         same ?one source @ each (same source) (fun item _ -> changed item)
+++         ignore changed; same ?one source
+
+== what set puts in is no item
+src/proven.ml
+-- same ?one source @ [ is_written ?one item ]
+++ (ignore item; same ?one source)
+
+== filterMap gives only what stands behind the first then
+src/proven.ml
+-- held a (test :: known) @ held b (not_ t test :: known)
+++ (ignore (held b known); held a (test :: known))
+
+== what partition leaves out was good as well
+src/proven.ml
+-- with Some (fact, _, types) -> not_ t fact :: types | None -> [])
+++ with Some (fact, _, types) -> fact :: types | None -> [])
+
+== mapValues changes nothing
+src/proven.ml
+--           let value = match given f [ part t way.item 1 ] with
+++           let value = match Option.map (fun (_, ty, types) -> (part t way.item 1, ty, types)) (given f [ part t way.item 1 ]) with
+
+== merge takes only the first Dict
+src/proven.ml
+-- pairs ?one ~known below ~types:own_types a @ pairs ?one ~known (Place.inside ~nth:1 dict at) ~types:own_types b
+++ (ignore b; pairs ?one ~known below ~types:own_types a)
+
+== insert puts nothing in
+src/proven.ml
+-- pairs ?one ~known below ~types:own_types dict @ [ tuple key value [] ]
+++ (ignore (tuple key value []); pairs ?one ~known below ~types:own_types dict)
+
+== the union of two sets is the first one
+src/proven.ml
+--     | Op ("call Set.union", [ a; b ]) -> part_of_it 0 a @ part_of_it 1 b
+++     | Op ("call Set.union", [ a; _ ]) -> part_of_it 0 a
+
+== each run of chunks is full
+src/proven.ml
+-- raw t "≤" [ length t some; width ] ]) ]
+++ equal t ~whole:true (length t some) width ]) ]
+
+== windows are not empty
+src/proven.ml
+-- (fun some -> [ equal t ~whole:true (length t some) width ]) ]
+++ (fun some -> [ equal t ~whole:true (length t some) width; filled some; raw t "≤" [ number t 2; length t some ] ]) ]
+
+== a sorted array has its items where they were
+src/proven.ml
+--     let elsewhere ?(more = fun _ -> []) source = List.map (fun way -> { way with known = way.known @ more way.item }) (inside ?one source) in
+++     let elsewhere ?(more = fun _ -> []) source = List.map (fun way -> { way with known = way.known @ more way.item }) (same ?one source) in
+
+== nobody asks what a loop has at first
+src/proven.ml
+--                 holds place (all (along start))
+--                 &&
+++                 ignore start;
+
+== nobody asks for what a loop adds
+src/proven.ml
+-- holds (at (learn ~ran:(if ran then Some [] else None) ~depth:0 t (List.fold_left (assume ~ran t) facts (known @ [ all (along state) ])) goal)) goal
+++ (ignore known; ignore goal; ignore state; true)
+
+== getOr always gives what is in it
+src/proven.ml
+--     | Op ("call Option.getOr", [ x; other ]) -> Some (term, n, tagged t ~two:true 1 x, payload t 1 0 x, other)
+++     | Op ("call Option.getOr", [ x; _ ]) -> Some (term, n, tagged t ~two:true 1 x, payload t 1 0 x, payload t 1 0 x)
+
+== map of a Result gets the error
+src/proven.ml
+--   | "Result.map" | "Result.andThen" -> Some (0, `Held 0)
+++   | "Result.map" | "Result.andThen" -> Some (0, `Held 1)
+
+== a limit of an Ok is one of the Err
+src/rules.ml
+--     | Con ("Result", _) -> in_case i
+++     | Con ("Result", _) -> in_case (1 - i)
+
+== a limit of the keys is one of the values
+src/rules.ml
+-- (call (if i = 0 then "Dict.keys" else "Dict.values")
+++ (call (if i = 1 then "Dict.keys" else "Dict.values")
+
+== only the first part of a tuple keeps its limits
+src/rules.ml
+--         own_test @ tests_inside table ~value:of_name ~fresh (one ()) limits
+--     | Con ("Option", _)
+++         if i = 0 then own_test @ tests_inside table ~value:of_name ~fresh (one ()) limits else []
+++     | Con ("Option", _)
+
+== limits two types further inside count for nothing
+src/rules.ml
+-- (own_test @ tests_inside table ~value:of_name ~fresh (one ()) limits)
+++ (ignore (tests_inside table ~value:of_name ~fresh (one ()) limits); own_test)
+
+== the values that promises are tried with keep nothing inside of a type
+src/tried.ml
+--   let next () = List.fold_left (kept_inside side f types) (next ()) inside in
+++   let next () = ignore (List.fold_left (kept_inside side f types) [] []); ignore inside; next () in
+
+== what is known on one side of an if counts on the other
+src/proven.ml
+-- let key = (at, xs.id, List.sort_uniq Int.compare (List.map (fun fact -> fact.id) known)) in
+++ let key = (at, xs.id, []) in
+
+== of what is known on one side of an if only what it says of all items counts
+src/proven.ml
+-- let key = (at, xs.id, List.sort_uniq Int.compare (List.map (fun fact -> fact.id) known)) in
+++ let key = (at, xs.id, List.sort_uniq Int.compare (List.filter_map (fun fact -> match fact.node with Op ("call Array.all", _) -> Some fact.id | _ -> None) known)) in
+
+== an item stands at the same place, whatever its array was made by
+src/proven.ml
+--   let inside ?(nth = 0) xs at = (xs.id, nth) :: at
+++   let inside ?(nth = 0) (_ : term) at = (0, nth) :: at
+
+== the items that filterMap keeps stay where they were
+src/proven.ml
+--         let all = each (inside source) (fun item _ ->
+--             match given f [ item ] with
+--             | Some (value, ty, types) ->
+--                 let whole
+++         let all = each (same source) (fun item _ ->
+++             match given f [ item ] with
+++             | Some (value, ty, types) ->
+++                 let whole
+
+== an array that is spread out is the same one wherever it stands
+src/proven.ml
+--   let inside ?(nth = 0) xs at = (xs.id, nth) :: at
+++   let inside ?(nth = 0) xs at = ignore nth; (xs.id, 0) :: at
+
+== what remove leaves of a Set stays where it was
+src/proven.ml
+-- set :: _) -> part_of_it 0 set
+++ set :: _) -> of_set ?one ~known at ~types set
+
+== an array in an Option keeps its limits in the other case too
+src/proven.ml
+-- if List.for_all is_false unless then Some f else None
+++ (ignore is_false; ignore unless; Some f)
+
+== a loop whose step nobody can follow is good if its start is
+src/proven.ml
+--                    | None -> false)
+--             | None -> false
+++                    | None -> true)
+++             | None -> false
+
+== the length of a second name for several arrays is always n
+src/type_names.ml
+-- let size = with_amount n amount sized.size in { sized with size; swords
+++ let size = with_amount n { amount with plus = 0L } sized.size in { sized with size; swords
+
+== filterMap walks all ways to a value
+src/proven.ml
+--           | _ when !steps < 0 -> []
+++           | _ when !steps < min_int / 2 -> []
+
+== a filterMap with too many ways has only the first ones
+src/proven.ml
+--         if !steps < 0 then too_many ?one at xs else all
+++         (ignore !steps; all)
+
+== b ∧ b is looked at twice
+src/proven.ml
+--       if Hashtbl.mem seen fact.id then all
+++       if Hashtbl.mem seen (-1 - fact.id) then all
+
+== b ∨ b is looked at twice
+src/proven.ml
+--     kept seen term @@ fun () ->
+--     has false term
+++     ignore (kept seen term (fun () -> false));
+++     has false term
+
+== an item of a row stands where the row stands
+src/proven.ml
+-- go ?one ~known (Place.inside row (Place.inside xs at)) row in
+++ go ?one ~known (Place.inside xs at) row in
+
+== a row is the same one in each array of rows
+src/proven.ml
+-- go ?one ~known (Place.inside row (Place.inside xs at)) row in
+++ go ?one ~known (Place.inside row at) row in
+
+== what remove leaves of a Dict stays where it was
+src/proven.ml
+-- | Op ("call Dict.remove", [ dict; _ ]) -> pairs ?one ~known below
+++ | Op ("call Dict.remove", [ dict; _ ]) -> pairs ?one ~known at
+
+== of c ∨ d it is enough that one is false
+src/proven.ml
+-- is_false a && is_false b
+++ (is_false a || is_false b)
+
+== what is true at a place counts as false
+src/proven.ml
+-- let other = not_ t term in List.exists
+++ let other = (ignore (not_ t term); term) in List.exists
+
+== a condition is false if it is only false sometimes
+src/proven.ml
+-- Some found -> List.mem (truth, []) found | None -> false in
+++ Some found -> List.exists (fun (one, _) -> one = truth) found | None -> false in
+
+== of the conditions of what is known of all items only the first one counts
+src/proven.ml
+-- Some ((f, unless) :: Option.value ~default:[] others)
+++ Some ((f, List.filteri (fun i _ -> i < 1) unless) :: Option.value ~default:[] others)
+
+== behind 500 ways the others are left out
+src/proven.ml
+-- let all = if List.compare_length_with all most_ways > 0 then too_many ?one at xs else all in
+++ let all = List.filteri (fun i _ -> i < most_ways) all in
+
+== a Dict behind 100 others has no entries
+src/proven.ml
+-- (part t way.item 1) []) (too_many ?one at dict)
+++ (part t way.item 1) []) (ignore (too_many ?one at dict); [])
+
+== a union behind 100 others is empty
+src/proven.ml
+-- !left < 0 -> too_many ?one at set
+++ !left < 0 -> ignore (too_many ?one at set); []
+
+== what is known of two ways is swapped
+src/proven.ml
+-- known = List.map (or_ t (not_ t test)) way.known @ List.map (or_ t test) other.known }
+++ known = List.map (or_ t test) way.known @ List.map (or_ t (not_ t test)) other.known }
+
+== of more than five ways the first one is it
+src/proven.ml
+--     | _ -> List.hd (whatever ?one at xs)
+--   and made
+++     | way :: _ -> way
+++   and made
+
+== what getOr takes from a Result is the Err
+src/proven.ml
+-- -> held_or 0 m other
+++ -> held_or 1 m other

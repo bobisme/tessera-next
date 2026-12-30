@@ -193,8 +193,8 @@ src/proven.ml
 
 == two places of an array are the same one
 src/proven.ml
--- let elsewhere source = item (xs.id :: at) source in
-++ let elsewhere source = item at source in
+-- let a = single ?one:(part_of one 0) ~known (Place.inside ~nth:0 xs at) source and b = single ?one:(part_of one 1) ~known (Place.inside ~nth:1 xs at) source in
+++ let a = single ?one:(part_of one 0) ~known at source and b = single ?one:(part_of one 1) ~known at source in
 
 == dropWhile has asked about what it leaves
 src/proven.ml
@@ -203,13 +203,13 @@ src/proven.ml
 
 == any says as much as all
 src/proven.ml
--- | Op ("call Array.all", [ xs; f ]) when unless = [] ->
-++ | Op (("call Array.all" | "call Array.any"), [ xs; f ]) when unless = [] ->
+-- | Op ("call Array.all", [ xs; f ]) when not
+++ | Op (("call Array.all" | "call Array.any"), [ xs; f ]) when not
 
 == all, or something else, says it as well
 src/proven.ml
--- | Op ("call Array.all", [ xs; f ]) when unless = [] ->
-++ | Op ("call Array.all", [ xs; f ]) ->
+-- Some ((f, unless) :: Option.value ~default:[] others)
+++ Some ((f, []) :: Option.value ~default:[] others)
 
 == every loop keeps the length
 src/proven.ml
@@ -238,13 +238,13 @@ src/proven.ml
 
 == the wrong part of what a loop changes
 src/proven.ml
--- loop whole (int_of_string (String.sub name 5 (String.length name - 5)) :: parts)
-++ loop whole (abs (1 - int_of_string (String.sub name 5 (String.length name - 5))) :: parts)
+-- loop_in whole ~parts:(int_of_string (String.sub name 5 (String.length name - 5)) :: parts)
+++ loop_in whole ~parts:(abs (1 - int_of_string (String.sub name 5 (String.length name - 5))) :: parts)
 
 == a place of enumerate is below the last one
 src/proven.ml
--- add [ raw t "≤" [ number t 0; place ]; raw t "<" [ place; length t source ] ];
-++ add [ raw t "≤" [ number t 0; place ]; raw t "<" [ plus t place (number t 1); length t source ] ];
+-- raw t "<" [ place; length t source ] ] in
+++ raw t "<" [ plus t place (number t 1); length t source ] ] in
 
 == a loop knows what the last question knew
 src/proven.ml
@@ -279,10 +279,8 @@ src/proven.ml
 
 == what is true of an item without any filter is true of all
 src/proven.ml
---           let goal = f.of_these [ item ] in
---           let facts = List.fold_left (assume ~ran t) facts known in
-++           let goal = f.of_these [ item ] in
-++           let facts = List.fold_left (assume ~ran t) facts (goal :: known) in
+--             let facts = List.fold_left (assume ~ran t) facts way.known in
+++             let facts = List.fold_left (assume ~ran t) facts (goal :: way.known) in
 
 == all lambdas are one function
 src/proven.ml
@@ -361,8 +359,8 @@ src/proven.ml
 
 == what has a name is not easy to write
 src/proven.ml
--- Hashtbl.mem seen term.id || Hashtbl.mem (fst names) term.id || (
-++ Hashtbl.mem seen term.id || (
+-- Hashtbl.mem seen term.id || Hashtbl.mem (fst names) term.id || Hashtbl.mem t.fields term.id || (
+++ Hashtbl.mem seen term.id || Hashtbl.mem t.fields term.id || (
 
 == take has a length below zero where it is never reached
 src/proven.ml
@@ -373,3 +371,8 @@ src/proven.ml
 src/proven.ml
 --  _ } ]) -> at_least_zero t rows
 ++  _ } ]) -> rows
+
+== a ? does not end the function
+src/small.ml
+--   | Ends { early; _ } -> early
+++   | Ends { early; value } -> early && value.busy

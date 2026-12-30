@@ -10,19 +10,19 @@ src/parser.ml
 
 == a limit inside of another type is dropped without a word
 src/type_names.ml
---   | _, Some { swords; title; _ } ->
-++   | ty, Some { title = "Day"; _ } -> ty
-++   | _, Some { swords; title; _ } ->
+--   | _, limits -> nowhere limits
+++   | ty, limits when List.exists (fun one -> one.title = "Day") (all_sized limits) -> ty
+++   | _, limits -> nowhere limits
 
 == the name of a type loses its limits
 src/type_names.ml
---           | None, Some sized -> (ty, Some { sized with title = name; sat = typ.tpos })
-++           | None, Some _ -> (ty, None)
+-- { limits with own = Option.map (fun sized -> { sized with title = name }) limits.own })
+++ { limits with own = Option.bind limits.own (fun _ -> None) })
 
 == a second array of length n is not compared
 src/sizes.ml
--- when List.exists (fun (m, (_, (length : T.expr))) -> m = n && length.pos = at && is_counted ty && own <> "") lengths -> None
-++ when List.exists (fun (m, _) -> m = n && at.line > 0 && is_counted ty && own <> "") lengths -> None
+-- (m, (_, (length : T.expr))) -> m = n && length.pos = at && is_counted ty
+++ (m, _) -> m = n && at.line > 0 && is_counted ty
 
 == only the lower limit counts
 src/rules.ml
@@ -31,18 +31,18 @@ src/rules.ml
 
 == a number that is a length may be below zero, or nobody can use it for one
 src/sizes.ml
---     let requires = List.filter_map parameter params @ counts in
-++     let requires = List.filter_map parameter params @ List.filter (fun _ -> false) counts in
+-- @ List.map snd (List.fold_left once [] (counts result)) in
+++ @ List.filter (fun _ -> false) (List.map snd (List.fold_left once [] (counts result))) in
 
 == a result may have any length
 src/sizes.ml
---     { requires; ensures = Option.to_list (Option.bind result promise); lengths }
-++     { requires; ensures = (ignore (Option.bind result promise); []); lengths }
+--     { requires; ensures; lengths }
+++     { requires; ensures = (ignore ensures; []); lengths }
 
 == a function at the start of a fold gets the items
 src/proven.ml
--- Some i, first :: _ when List.length found = the_last -> Some (i, first)
-++ Some i, first :: _ when List.length found <= the_last -> Some (i, first)
+-- first :: _ when List.length found = the_last ->
+++ first :: _ when List.length found <= the_last ->
 
 == what a guard in a for gives back is not looked at
 src/small.ml

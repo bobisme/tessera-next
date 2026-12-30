@@ -153,5 +153,6 @@ test "JSON of a wide record"
   assert wideText(1, [3], 34) = "last: expected I64[f35..], found 34, and f35 is 35"
 
 property "there and back"
-  for p: Person, t: Table, s: Sale, o: Report
-    assert Person.fromJson(toJson(p)) = Ok(p) ∧ Table.fromJson(toJson(t)) = Ok(t) ∧ Sale.fromJson(toJson(s)) = Ok(s) ∧ Report.fromJson(toJson(o)) = Ok(o)
+  # A Report holds a Table.
+  for p: Person, s: Sale, o: Report
+    assert Person.fromJson(toJson(p)) = Ok(p) ∧ Sale.fromJson(toJson(s)) = Ok(s) ∧ Report.fromJson(toJson(o)) = Ok(o)

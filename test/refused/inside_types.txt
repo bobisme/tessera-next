@@ -1,0 +1,496 @@
+== a number that does not fit among others
+type Day ← I64[1..=7]
+f(ds: Array Day) → Array Day ← [..ds, 9]
+g(ds: Array Day) → Option Day ← Some(0)
+h(ds: Array Day) → Array (Array Day) ← [ds, [1, 8]]
+i(ds: Array Day) → I64 ← length(f([1, 2, 0]))
+-- 2:32: f gives back Array Day, where Day is [1..=7], but one item is 9
+-- 3:33: g gives back Option Day, where Day is [1..=7]; here that is never so
+-- 4:40: h gives back Array (Array Day), where Day is [1..=7], but one item is 8
+-- 5:33: f wants ds: Array Day, but ds = [1, 2, 0]
+
+== what a map, a filter or a loop makes of items
+type Day ← I64[1..=7]
+f(ds: Array Day) → Array Day ← map(ds, d ↦ d + 1)
+g(xs: Array I64) → Array Day ← filter(xs, x ↦ x > 0)
+h(xs: Array I64) → Array Day ← fold(xs, [], (all, x) ↦ if x > 0 then [..all, x] else all)
+i(ds: Array Day, xs: Array I64) → Array Day ← fold(xs, ds, (all, _) ↦ map(all, d ↦ d + 1))
+j(xs: Array I64) → Array Day ← filterMap(xs, x ↦ if 1 ≤ x ≤ 8 then Some(x) else None)
+k(ds: Array Day) → Array Day ← map(enumerate(ds), ((i, _)) ↦ i)
+l(ds: Array Day) → Array Day ← map(pairs(ds), ((a, b)) ↦ b - a)
+m(ds: Array (Array Day)) → Array Day ← map(ds, length)
+n(ds: Array Day) → Array Day ← update(ds, 0, d ↦ d + 7)
+-- 2:32: f gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 3:32: g gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 4:32: h gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 5:47: i gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 6:32: j gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 7:32: k gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 8:32: l gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 9:40: m gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 10:32: n gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+
+== of another array, or only of some items
+type Day ← I64[1..=7]
+day(d: Day) → I64 ← d
+f(ds: Array Day, xs: Array I64) → Array I64 ← map(xs, x ↦ day(x))
+g(ds: Array Day, xs: Array I64) → Array I64 ← map([..ds, ..xs], x ↦ day(x))
+h(xs: Array I64) → I64 ← if any(xs, x ↦ 1 ≤ x ≤ 7) then day(xs[0]) else 0
+i(xs: Array I64) → I64 ← if length(xs) > 1 ∧ 1 ≤ xs[0] ≤ 7 then day(xs[1]) else 0
+j(xs: Array I64) → I64 ← if all(xs, x ↦ 1 ≤ x ≤ 7) then 0 else day(xs[0])
+k(xs: Array I64) → I64 ← if first(xs) is Some(d) then day(d) else 0
+l(xs: Array I64) → I64 ← if find(xs, x ↦ x > 0) is Some(d) then day(d) else 0
+m(ds: Array Day, xs: Array I64) → I64 ← if all(ds, d ↦ d > 1) then sum(map(zip(ds, sort(xs)), ((_, x)) ↦ day(x))) else 0
+-- 3:63: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ x ≤ 7. Say it in front of this, as in: guard 1 ≤ x ≤ 7 else …
+-- 4:73: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ x ≤ 7. Say it in front of this, as in: guard 1 ≤ x ≤ 7 else …
+-- 5:63: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ xs[0] ≤ 7. Say it in front of this, as in: guard 1 ≤ xs[0] ≤ 7 else …
+-- 6:71: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ xs[1] ≤ 7. Say it in front of this, as in: guard 1 ≤ xs[1] ≤ 7 else …
+-- 7:70: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ xs[0] ≤ 7. Say it in front of this, as in: guard 1 ≤ xs[0] ≤ 7 else …
+-- 8:59: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ d ≤ 7. Say it in front of this, as in: guard 1 ≤ d ≤ 7 else …
+-- 9:69: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ d ≤ 7. Say it in front of this, as in: guard 1 ≤ d ≤ 7 else …
+-- 10:110: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ x ≤ 7. Say it in front of this, as in: guard 1 ≤ x ≤ 7 else …
+
+== the other case, the other part, keys and values
+type Day ← I64[1..=7]
+day(d: Day) → I64 ← d
+f(r: Result Day I64) → I64 ← if r is Err(e) then day(e) else 0
+g(p: (Day, I64)) → I64 ←
+  (_, b) ← p
+  day(b)
+h(d: Dict Day I64) → Array I64 ← map(values(d), v ↦ day(v))
+i(d: Dict Day I64) → Array I64 ← map(entries(d), ((_, v)) ↦ day(v))
+j(d: Dict I64 Day) → Array I64 ← map(keys(d), k ↦ day(k))
+k(d: Dict Day I64, n: I64) → Dict Day I64 ← insert(d, n, 1)
+l(d: Dict I64 Day) → Dict Day I64 ← Dict.from(map(entries(d), ((k, v)) ↦ (k, v)))
+m(o: Option Day) → I64 ← day(getOr(o, 0))
+n(o: Option Day) → I64 ← day(getOr(map(o, d ↦ d + 1), 1))
+-- 3:54: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ e ≤ 7. Say it in front of this, as in: guard 1 ≤ e ≤ 7 else …
+-- 6:7: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ b ≤ 7. Say it in front of this, as in: guard 1 ≤ b ≤ 7 else …
+-- 7:57: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ v ≤ 7. Say it in front of this, as in: guard 1 ≤ v ≤ 7 else …
+-- 8:65: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ v ≤ 7. Say it in front of this, as in: guard 1 ≤ v ≤ 7 else …
+-- 9:55: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ k ≤ 7. Say it in front of this, as in: guard 1 ≤ k ≤ 7 else …
+-- 10:45: k gives back Dict Day I64, where Day is [1..=7]; nothing says that 1 ≤ n ≤ 7. Compare in front of this, with an if or a guard
+-- 11:37: l gives back Dict Day I64, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 12:30: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ getOr(o, 0) ≤ 7. Say it in front of this, as in: guard 1 ≤ getOr(o, 0) ≤ 7 else …
+-- 13:30: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ d ≤ 7. Give it a name and compare first: d ← …, then guard 1 ≤ d ≤ 7 else …
+
+== lengths further inside
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+f(xs: Array I64) → Array (Array I64 [2]) ← chunks(xs, 2)
+g(xs: Array I64) → Array (Array I64 [2..]) ← windows(xs, 1)
+h(rows: Array (Array I64 [n]), n: I64) → Array (Array I64 [n]) ← map(rows, r ↦ drop(r, 1))
+i(ts: Array (Table [n]), n: I64) → I64 ← sum(map(ts, t ↦ t.ages[0]))
+j(t: Table [n]) → Array (Table [3]) ← [t]
+k(xs: Array I64 [n]) → Option (Array I64 [1..]) ← Some(xs)
+l(xs: Array I64 [n]) → (Array I64 [n], I64) ← (drop(xs, 1), n)
+-- 2:44: f gives back Array (Array I64 [2]); nothing says that length(item) = 2 for each item. Ask first, as in: if all(…, item ↦ length(item) = 2) then … else …, or keep only those with filter
+-- 3:46: g gives back Array (Array I64 [2..]); nothing says that 2 ≤ length(item) for each item. Ask first, as in: if all(…, item ↦ 2 ≤ length(item)) then … else …, or keep only those with filter
+-- 4:66: h gives back Array (Array I64 [n]); nothing says that this is so for each item. Compare in front of this, with an if or a guard
+-- 6:39: j gives back Array (Table [3]); nothing says that length(t.names) = 3. Compare in front of this, with an if or a guard
+-- 7:51: k gives back Option (Array I64 [1..]); nothing says that 1 ≤ length(xs). Say it in front of this, as in: guard 1 ≤ length(xs) else …
+-- 8:47: l gives back (Array I64 [n], I64); nothing says that max(0, n - 1) = n. Compare first, with an if or a guard, or make it so that it is true for every input
+
+== the item of a place that nobody has looked at
+type Index [n] ← I64[0..<n]
+f(xs: Array I64 [n], ys: Array I64, places: Array (Index [n])) → Array I64 ← map(places, i ↦ ys[i])
+g(xs: Array I64 [n], places: Array (Index [n])) → Array I64 ← map(places, i ↦ xs[i + 1])
+at(xs: Array I64 [n], i: Index [n]) → I64 ← xs[i]
+h(xs: Array I64 [n], ys: Array I64, places: Array (Index [n])) → Array I64 ← map(places, i ↦ at(ys, i))
+i(xs: Array I64 [n], places: Array (Index [n])) → Array I64 ← map(places, i ↦ at(xs, i) + at(drop(xs, 1), i))
+j(xs: Array I64 [n]) → Array (Index [n]) ← [0]
+-- 5:101: at wants i: Index [n], which is [0..<n]; nothing says that 0 ≤ i < length(ys). Say it in front of this, as in: guard 0 ≤ i < length(ys) else …
+-- 6:107: at wants i: Index [n], which is [0..<n]; nothing says that 0 ≤ i < max(0, length(xs) - 1). Compare first, with an if or a guard, or make it so that it is true for every input
+-- 7:44: j gives back Array (Index [n]), where Index [n] is [0..<n], but one item is 0
+
+== handed on by its name
+type Day ← I64[1..=7]
+day(d: Day) → I64 ← d
+week(ds: Array Day) → I64 ← length(ds)
+f(xs: Array I64) → Array I64 ← map(xs, day)
+g(ds: Array Day) → Array I64 ← map(ds, day)
+h(rows: Array (Array I64)) → Array I64 ← map(rows, week)
+i(rows: Array (Array Day)) → Array I64 ← map(rows, week)
+j(m: Option I64) → Option I64 ← map(m, day)
+-- 4:40: day wants d: Day, which is [1..=7]; handed on by its name, and nothing says that 1 ≤ d ≤ 7 for all that it gets. Write a lambda that compares first
+-- 6:52: week wants ds: Array Day, where Day is [1..=7]; handed on by its name, and nothing says that this is so for all that it gets. Write a lambda that compares first
+-- 8:40: day wants d: Day, which is [1..=7]; handed on by its name, and nothing says that 1 ≤ d ≤ 7 for all that it gets. Write a lambda that compares first
+
+== set, filterMap, partition, merge, union and the start of a loop bring items of their own
+type Day ← I64[1..=7]
+put(days: Array Day [1..], n: I64) → Option (Array Day) ← set(days, 0, n)
+some(xs: Array I64) → Array Day ← filterMap(xs, x ↦ if x > 7 then None else Some(x))
+out(xs: Array I64) → Array Day ←
+  (_, others) ← partition(xs, x ↦ 1 ≤ x ≤ 7)
+  others
+both(a: Dict String Day, b: Dict String I64) → Dict String Day ← merge(a, b)
+all(a: Set Day, b: Set I64) → Set Day ← Set.union(a, b)
+grown(days: Array Day) → Array Day ← fold(days, [9], (found, day) ↦ [..found, day])
+ok(r: Result I64 Day) → Result Day Day ← Result.map(r, x ↦ x)
+-- 2:59: put gives back Option (Array Day), where Day is [1..=7]; nothing says that 1 ≤ n ≤ 7. Compare in front of this, with an if or a guard
+-- 3:35: some gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 6:3: out gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 7:66: both gives back Dict String Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 8:41: all gives back Set Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 9:38: grown gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
+-- 10:42: ok gives back Result Day Day, where Day is [1..=7]; nothing says that 1 ≤ value ≤ 7. Compare in front of this, with an if or a guard
+
+== map gets what the Ok holds, and mapErr the error
+type Day ← I64[1..=7]
+day(d: Day) → I64 ← d
+good(r: Result I64 Day) → Result I64 Day ← Result.map(r, x ↦ day(x))
+bad(r: Result Day I64) → Result Day I64 ← Result.mapErr(r, x ↦ day(x))
+-- 3:66: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ x ≤ 7. Say it in front of this, as in: guard 1 ≤ x ≤ 7 else …
+-- 4:68: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ x ≤ 7. Say it in front of this, as in: guard 1 ≤ x ≤ 7 else …
+
+== an array of days at a binding
+type Day ← I64[1..=7]
+f() → I64 ←
+  days: Array Day ← [1, 8]
+  length(days)
+-- 3:15: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+
+== a day inside of a type of one's own
+type Day ← I64[1..=7]
+type Box a ← ⟨it: a⟩
+g(b: Box Day) → I64 ← b.it
+-- 3:10: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case; inside of Box it is not built yet
+
+== a function that gets an array of days
+type Day ← I64[1..=7]
+h(k: Array Day → I64) → I64 ← k([8])
+-- 2:12: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+
+== a constant that is an array of days
+type Day ← I64[1..=7]
+days: Array Day ← [1, 8]
+f(i: I64) → I64 ← days[i]
+-- 2:13: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+
+== items of one array at two places are two
+f(a: Array I64[0..=10]) → Array I64[-30..=0] ← map(zip([..a, 0], [10, ..a]), ((x, y)) ↦ x - y)
+g(a: Array I64[0..=10]) → Array I64[-30..=0] ← map(zip(flatten([a, [0]]), flatten([[10], a])), ((x, y)) ↦ x - y)
+h(a: Array I64[0..=10]) → Array I64[-30..=0] ←
+  b ← flatMap([0, 1], i ↦ if i = 0 then a else [0])
+  c ← flatMap([0, 1], i ↦ if i = 0 then [10] else a)
+  map(zip(b, c), ((x, y)) ↦ x - y)
+i(xs: Array I64) → Array I64[0..=0] ←
+  ys ← filterMap(xs, x ↦ if x > 0 then Some(x) else None)
+  zs ← filterMap(xs, x ↦ if x > 0 then None else Some(x))
+  if length(ys) = length(zs) then map(zip(ys, zs), ((y, z)) ↦ y - z) else []
+j(xs: Array I64) → Array I64[0..=0] ← map(enumerate(filterMap(enumerate(xs), ((i, x)) ↦ if x > 0 then Some(i) else None)), ((k, i)) ↦ k - i)
+k(xs: Array I64) → Array I64[0..=0] ←
+  all ← Set.from(xs)
+  a ← Set.items(Set.remove(all, 7))
+  b ← Set.items(Set.remove(all, 8))
+  if length(a) = length(b) then map(zip(a, b), ((x, y)) ↦ x - y) else []
+l(xs: Array I64, some: Set I64) → Array I64[0..=0] ←
+  all ← Set.from(xs)
+  a ← Set.items(Set.intersection(all, some))
+  b ← Set.items(Set.difference(all, some))
+  if length(a) = length(b) then map(zip(a, b), ((x, y)) ↦ x - y) else []
+m(xs: Array I64[1..=9]) → Array I64[-30..=0] ←
+  s ← Set.from(xs)
+  a ← Set.items(Set.insert(s, 0))
+  b ← Set.items(Set.union(Set.from([10]), s))
+  if length(a) = length(b) then map(zip(a, b), ((x, y)) ↦ x - y) else []
+-- 1:48: f gives back Array I64[-30..=0]; nothing says that (-30) ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ (-30) ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 2:48: g gives back Array I64[-30..=0]; nothing says that (-30) ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ (-30) ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 6:3: h gives back Array I64[-30..=0]; nothing says that (-30) ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ (-30) ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 10:35: i gives back Array I64[0..=0]; nothing says that 0 ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 11:39: j gives back Array I64[0..=0]; nothing says that 0 ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 16:33: k gives back Array I64[0..=0]; nothing says that 0 ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 21:33: l gives back Array I64[0..=0]; nothing says that 0 ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 26:33: m gives back Array I64[-30..=0]; nothing says that (-30) ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ (-30) ≤ item ≤ 0) then … else …, or keep only those with filter
+
+== what an if has asked of an array is not known on its other side
+f(xs: Array I64) → Array I64[1..] ←
+  ys ← if ¬all(xs, x ↦ x > 0) then map(xs, x ↦ x) else xs
+  ys
+g(xs: Array I64) → Array I64[1..] ← flatten([..(if all(xs, x ↦ x > 0) then [xs] else []), xs])
+h(rows: Array (Array I64)) → Array I64[1..] ← flatMap(rows, r ↦ if ¬all(r, x ↦ x > 0) then map(r, x ↦ x) else r)
+-- 3:3: f gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 4:37: g gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 5:47: h gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+
+== the array in an Option, a Result or a Dict, if it is that case
+f(m: Result (Array I64) (Array I64[1..])) → Array I64[1..] ← if m is Ok(xs) then xs else []
+g(m: Option (Array I64[1..])) → Array I64[1..] ← getOr(m, [0])
+h(rows: Array (Array I64)) → Array I64[1..] ← getOr(first(rows), [])
+i(d: Dict I64 (Array I64)) → Array I64[1..] ← if get(d, 1) is Some(xs) then xs else []
+j(m: Option (Array I64), n: I64) → Array I64[1..] ← if n > 0 ∨ m is Some(_) then getOr(m, []) else []
+-- 1:82: f gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 2:50: g gives back Array I64[1..], but one item is 0
+-- 3:47: h gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 4:77: i gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 5:82: j gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+
+== runs, their keys, how often, and a loop that ends a step early
+f(xs: Array I64) → Array (Array I64 [2..]) ← splitWhen(xs, (a, b) ↦ a > b)
+g(xs: Array I64) → Dict I64 I64[2..] ← frequencies(xs)
+h(xs: Array I64) → Array (I64[1..], Array I64) ← chunkBy(filter(xs, x ↦ x > 0), x ↦ x - 1)
+i(xs: Array I64) → Array I64[1..] ← fold(xs, [], (all, x) ↦
+    guard x > 0 else [0]
+    [..all, x])
+j(xs: Array I64) → Array I64[1..] ← map(enumerate(xs), ((i, _)) ↦ i)
+type Both [n] ← (Array I64 [n], Array String [n + 1])
+k(b: Both [n + 1], n: I64) → I64[1..=1] ←
+  (_, names) ← b
+  length(names) - n
+-- 1:46: f gives back Array (Array I64 [2..]); nothing says that 2 ≤ length(item) for each item. Ask first, as in: if all(…, item ↦ 2 ≤ length(item)) then … else …, or keep only those with filter
+-- 2:40: g gives back Dict I64 I64[2..]; nothing says that 2 ≤ item for each item. Ask first, as in: if all(…, item ↦ 2 ≤ item) then … else …, or keep only those with filter
+-- 3:50: h gives back Array (I64[1..], Array I64); nothing says that this is so for each item. Compare in front of this, with an if or a guard
+-- 4:37: i gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 7:37: j gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 11:17: k gives back I64[1..=1]; here that is never so
+
+== 25 lines that each use an array twice
+f(a: Array I64[1..]) → Array I64[1..] ←
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a ← [..a, ..a]
+  a
+-- 27:3: f gives back Array I64[1..]; whether that is so is too much to work out, so compare in front of this, with an if or a guard
+
+== 20 lines that each change an item
+f(a: Array I64[1..] [1..]) → Array I64[1..] ←
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a ← update(a, 0, x ↦ x + 1)
+  a
+-- 22:3: f gives back Array I64[1..]; whether that is so is too much to work out, so compare in front of this, with an if or a guard
+
+== a loop whose step comes from outside
+f(xs: Array I64, step: (Array I64, I64) → Array I64) → Array I64[1..] ← fold(xs, [], step)
+-- 1:73: f gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+
+== all items are good only if something else is so
+a(xs: Array I64, c: Bool) → Array I64[1..] ←
+  guard ¬c ∨ all(xs, x ↦ x > 0) else []
+  ys ← if c then map(xs, x ↦ x) else xs
+  ys
+b(xs: Array I64, c: Bool) → Array I64[1..] ←
+  guard ¬c ∨ all(xs, x ↦ x > 0) else []
+  ys ← if ¬c then map(xs, x ↦ x) else xs
+  ys
+c(xs: Array I64, c: Bool) → Array I64[1..] ←
+  guard ¬c ∨ all(xs, x ↦ x > 0) else []
+  flatten([..(if c then [xs] else []), xs])
+d(xs: Array I64, m: Option I64) → Array I64[1..] ←
+  guard m is None ∨ all(xs, x ↦ x > 0) else []
+  if m is None then xs else []
+-- 4:3: a gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 8:3: b gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 11:3: c gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 14:21: d gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+
+== rows, Dicts and conditions that are not the same ones
+rows(xs: Array I64) → Array I64[0..=0] ← flatMap(xs, x ↦ map(xs, y ↦ x - y))
+shifted(a: Array I64[0..=9]) → Array I64[0..] ← map(zip(flatten([[0], a]), flatten([a, [9]])), ((x, y)) ↦ y - x)
+removed(xs: Array I64) → Array I64[0..=0] ←
+  d ← Dict.from(map(xs, x ↦ (x, x)))
+  a ← remove(d, 1)
+  b ← remove(d, 2)
+  if length(a) = length(b) then map(zip(keys(a), keys(b)), ((x, y)) ↦ x - y) else []
+oneOfTwo(xs: Array I64, c: Bool, d: Bool) → Array I64[1..] ←
+  e ← c ∨ d
+  guard e ∨ all(xs, x ↦ x > 0) else []
+  guard ¬c else []
+  xs
+otherSide(xs: Array I64, c: Bool) → Array I64[1..] ←
+  guard c ∨ all(xs, x ↦ x > 0) else []
+  a ← if c then xs else []
+  a
+sometimes(xs: Array I64, c: Bool, d: Bool) → Array I64[1..] ←
+  guard c ∨ all(xs, x ↦ x > 0) else []
+  guard d ∨ ¬c else []
+  xs
+firstOfTwo(xs: Array I64, c: Bool, d: Bool) → Array I64[1..] ←
+  guard c ∨ d ∨ all(xs, x ↦ x > 0) else []
+  if d then [] else xs
+ofResult(r: Result (Array I64) (Array I64[1..])) → Array I64[1..] ← getOr(r, [1])
+ofKey(d: Dict I64[1..] I64) → Array I64[1..] ← if get(d, 1) is Some(v) then [v] else []
+swapped(xs: Array I64) → Array I64[1..] ←
+  a ← if all(xs, x ↦ x > 0) then map(xs, x ↦ 0 - x) else if all(xs, x ↦ x < 0) then xs else []
+  if length(a) = length(xs) then map(zip(a, xs), ((x, _)) ↦ x) else []
+many(xs: Array I64) → Array I64[1..] ← map(zip([1, ..xs, 0, 2, 3, 4], [1, ..xs, 0, 2, 3, 4]), ((x, _)) ↦ x)
+-- 1:42: rows gives back Array I64[0..=0]; nothing says that 0 ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 2:49: shifted gives back Array I64[0..]; nothing says that 0 ≤ item for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item) then … else …, or keep only those with filter
+-- 7:33: removed gives back Array I64[0..=0]; nothing says that 0 ≤ item ≤ 0 for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item ≤ 0) then … else …, or keep only those with filter
+-- 12:3: oneOfTwo gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 16:3: otherSide gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 20:3: sometimes gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 23:21: firstOfTwo gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 24:69: ofResult gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 25:77: ofKey gives back Array I64[1..]; nothing says that 1 ≤ v. Compare in front of this, with an if or a guard
+-- 28:34: swapped gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+-- 29:40: many gives back Array I64[1..]; nothing says that 1 ≤ item for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item) then … else …, or keep only those with filter
+
+== an item behind so many others that nobody looks at them all
+array(k: I64) → Array I64[1..] ←
+  b ← [max(k, 1), max(k, 2), max(k, 3), max(k, 4), max(k, 5), max(k, 6), max(k, 7), max(k, 8), max(k, 9), max(k, 10), max(k, 11), max(k, 12), max(k, 13), max(k, 14), max(k, 15), max(k, 16), max(k, 17), max(k, 18), max(k, 19), max(k, 20), max(k, 21), max(k, 22), max(k, 23), max(k, 24), max(k, 25), max(k, 26), max(k, 27), max(k, 28), max(k, 29), max(k, 30), max(k, 31), max(k, 32), max(k, 33), max(k, 34), max(k, 35), max(k, 36), max(k, 37), max(k, 38), max(k, 39), max(k, 40), max(k, 41), max(k, 42), max(k, 43), max(k, 44), max(k, 45), max(k, 46), max(k, 47)]
+  [..b, ..b, ..b, ..b, ..b, ..b, ..b, ..b, ..b, ..b, ..b, ..b, k]
+dict(d0: Dict I64 I64[1..], k: I64) → Array I64[1..] ←
+  d1 ← if k > 1 then insert(d0, 1, 1) else insert(d0, 1, 2)
+  d2 ← if k > 2 then insert(d1, 2, 1) else insert(d1, 2, 2)
+  d3 ← if k > 3 then insert(d2, 3, 1) else insert(d2, 3, 2)
+  d4 ← if k > 4 then insert(d3, 4, 1) else insert(d3, 4, 2)
+  d5 ← if k > 5 then insert(d4, 5, 1) else insert(d4, 5, 2)
+  d6 ← if k > 6 then insert(d5, 6, 1) else insert(d5, 6, 2)
+  d7 ← if k > 7 then insert(d6, 7, 1) else insert(d6, 7, 2)
+  d8 ← if k > 8 then insert(d7, 8, 1) else insert(d7, 8, 2)
+  d9 ← if k > 9 then insert(d8, 9, 1) else insert(d8, 9, 2)
+  values(Dict.merge(if k > 0 then insert(d0, 0, 0) else insert(d0, 0, k), d9))
+set(k: I64) → Array I64[1..] ←
+  d0 ← Set.from([1])
+  d1 ← Set.union(d0, Set.insert(d0, 1))
+  d2 ← Set.union(d1, Set.insert(d1, 2))
+  d3 ← Set.union(d2, Set.insert(d2, 3))
+  d4 ← Set.union(d3, Set.insert(d3, 4))
+  d5 ← Set.union(d4, Set.insert(d4, 5))
+  d6 ← Set.union(d5, Set.insert(d5, 6))
+  d7 ← Set.union(d6, Set.insert(d6, 7))
+  d8 ← Set.union(d7, Set.insert(d7, 8))
+  Set.items(Set.union(Set.union(Set.from([k]), Set.from([k])), d8))
+held(xs: Array I64, k: I64) → Array I64[1..] ← filterMap(xs, x ↦
+  d0 ← if x > 0 then Some(x) else None
+  d1 ← if x > 1 then d0 else if k > 1 then d0 else None
+  d2 ← if x > 2 then d1 else if k > 2 then d1 else None
+  d3 ← if x > 3 then d2 else if k > 3 then d2 else None
+  d4 ← if x > 4 then d3 else if k > 4 then d3 else None
+  d5 ← if x > 5 then d4 else if k > 5 then d4 else None
+  d6 ← if x > 6 then d5 else if k > 6 then d5 else None
+  d7 ← if x > 7 then d6 else if k > 7 then d6 else None
+  d8 ← if x > 8 then d7 else if k > 8 then d7 else None
+  d9 ← if x > 9 then d8 else if k > 9 then d8 else None
+  d10 ← if x > 10 then d9 else if k > 10 then d9 else None
+  d11 ← if x > 11 then d10 else if k > 11 then d10 else None
+  d12 ← if x > 12 then d11 else if k > 12 then d11 else None
+  d13 ← if x > 13 then d12 else if k > 13 then d12 else None
+  d14 ← if x > 14 then d13 else if k > 14 then d13 else None
+  d15 ← if x > 15 then d14 else if k > 15 then d14 else None
+  d16 ← if x > 16 then d15 else if k > 16 then d15 else None
+  d17 ← if x > 17 then d16 else if k > 17 then d16 else None
+  d18 ← if x > 18 then d17 else if k > 18 then d17 else None
+  d19 ← if x > 19 then d18 else if k > 19 then d18 else None
+  d20 ← if x > 20 then d19 else if k > 20 then d19 else None
+  d21 ← if x > 21 then d20 else if k > 21 then d20 else None
+  d22 ← if x > 22 then d21 else if k > 22 then d21 else None
+  d23 ← if x > 23 then d22 else if k > 23 then d22 else None
+  d24 ← if x > 24 then d23 else if k > 24 then d23 else None
+  d25 ← if x > 25 then d24 else if k > 25 then d24 else None
+  d26 ← if x > 26 then d25 else if k > 26 then d25 else None
+  d27 ← if x > 27 then d26 else if k > 27 then d26 else None
+  d28 ← if x > 28 then d27 else if k > 28 then d27 else None
+  d29 ← if x > 29 then d28 else if k > 29 then d28 else None
+  d30 ← if x > 30 then d29 else if k > 30 then d29 else None
+  d31 ← if x > 31 then d30 else if k > 31 then d30 else None
+  d32 ← if x > 32 then d31 else if k > 32 then d31 else None
+  d33 ← if x > 33 then d32 else if k > 33 then d32 else None
+  d34 ← if x > 34 then d33 else if k > 34 then d33 else None
+  d35 ← if x > 35 then d34 else if k > 35 then d34 else None
+  d36 ← if x > 36 then d35 else if k > 36 then d35 else None
+  d37 ← if x > 37 then d36 else if k > 37 then d36 else None
+  d38 ← if x > 38 then d37 else if k > 38 then d37 else None
+  d39 ← if x > 39 then d38 else if k > 39 then d38 else None
+  d40 ← if x > 40 then d39 else if k > 40 then d39 else None
+  if k > 0 then Some(k - 1) else d40)
+heldLast(xs: Array I64, k: I64) → Array I64[1..] ← filterMap(xs, x ↦
+  d0 ← if x > 0 then Some(x) else None
+  d1 ← if x > 1 then d0 else if k > 1 then d0 else None
+  d2 ← if x > 2 then d1 else if k > 2 then d1 else None
+  d3 ← if x > 3 then d2 else if k > 3 then d2 else None
+  d4 ← if x > 4 then d3 else if k > 4 then d3 else None
+  d5 ← if x > 5 then d4 else if k > 5 then d4 else None
+  d6 ← if x > 6 then d5 else if k > 6 then d5 else None
+  d7 ← if x > 7 then d6 else if k > 7 then d6 else None
+  d8 ← if x > 8 then d7 else if k > 8 then d7 else None
+  d9 ← if x > 9 then d8 else if k > 9 then d8 else None
+  if k > 0 then Some(k - 1) else d9)
+both(xs: Array I64, c: Bool) → Array I64[1..] ←
+  d0 ← c
+  d1 ← d0 ∧ d0
+  d2 ← d1 ∧ d1
+  d3 ← d2 ∧ d2
+  d4 ← d3 ∧ d3
+  d5 ← d4 ∧ d4
+  d6 ← d5 ∧ d5
+  d7 ← d6 ∧ d6
+  d8 ← d7 ∧ d7
+  d9 ← d8 ∧ d8
+  d10 ← d9 ∧ d9
+  d11 ← d10 ∧ d10
+  d12 ← d11 ∧ d11
+  d13 ← d12 ∧ d12
+  d14 ← d13 ∧ d13
+  d15 ← d14 ∧ d14
+  d16 ← d15 ∧ d15
+  d17 ← d16 ∧ d16
+  d18 ← d17 ∧ d17
+  d19 ← d18 ∧ d18
+  d20 ← d19 ∧ d19
+  d21 ← d20 ∧ d20
+  d22 ← d21 ∧ d21
+  d23 ← d22 ∧ d22
+  d24 ← d23 ∧ d23
+  d25 ← d24 ∧ d24
+  d26 ← d25 ∧ d25
+  d27 ← d26 ∧ d26
+  d28 ← d27 ∧ d27
+  d29 ← d28 ∧ d28
+  d30 ← d29 ∧ d29
+  d31 ← d30 ∧ d30
+  d32 ← d31 ∧ d31
+  d33 ← d32 ∧ d32
+  d34 ← d33 ∧ d33
+  d35 ← d34 ∧ d34
+  d36 ← d35 ∧ d35
+  d37 ← d36 ∧ d36
+  d38 ← d37 ∧ d37
+  d39 ← d38 ∧ d38
+  d40 ← d39 ∧ d39
+  map(if d40 then xs else [], x ↦ max(x, 1))
+-- 3:3: array gives back Array I64[1..]; whether that is so is too much to work out, so compare in front of this, with an if or a guard
+-- 14:3: dict gives back Array I64[1..]; whether that is so is too much to work out, so compare in front of this, with an if or a guard
+-- 25:3: set gives back Array I64[1..]; whether that is so is too much to work out, so compare in front of this, with an if or a guard
+-- 26:48: held gives back Array I64[1..]; whether that is so is too much to work out, so compare in front of this, with an if or a guard
+-- 69:52: heldLast gives back Array I64[1..]; whether that is so is too much to work out, so compare in front of this, with an if or a guard
+-- 123:3: both gives back Array I64[1..]; whether that is so is too much to work out, so compare in front of this, with an if or a guard

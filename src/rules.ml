@@ -69,16 +69,87 @@ let test table ~value:of_name (value : T.expr) { size; sat = pos; _ } =
       let below high = if high.plus = -1L && high.names <> [] then compare Lt measured (sum { high with plus = 0L }) else compare Le measured (sum high) in
       Some (match high with None -> low | Some high -> make (T.If (low, below high, make (T.Bool false))))
 
-let wants table ty { swords; title; _ } = if title = "" then Printf.sprintf "%s%s[%s]" (show ty) (if is_counted table ty then " " else "") swords else title
+(* The type as it was written. *)
+let rec wants table ty limits =
+  let part i one =
+    let text = wants table one (Option.value ~default:unlimited (List.assoc_opt i limits.inside)) in
+    (* I64[0..<n] needs none, and a tuple has its own. *)
+    let is_two_words = match String.index_opt text ' ' with Some space -> Option.fold ~none:true ~some:(fun bracket -> space < bracket) (String.index_opt text '[') | None -> false in
+    match look one with Tuple _ -> text | Con _ when is_two_words -> "(" ^ text ^ ")" | Fun _ -> "(" ^ text ^ ")" | _ -> text
+  in
+  let bare () =
+    match look ty with
+    | Con (name, all) when limits.inside <> [] -> String.concat " " (plain name :: List.mapi part all)
+    | Tuple all when limits.inside <> [] -> "(" ^ String.concat ", " (List.mapi (fun i one -> wants table one (Option.value ~default:unlimited (List.assoc_opt i limits.inside))) all) ^ ")"
+    | _ -> show ty
+  in
+  match limits.own with
+  | Some { title; _ } when title <> "" -> title
+  | Some { swords; _ } -> Printf.sprintf "%s%s[%s]" (bare ()) (if is_counted table ty then " " else "") swords
+  | None -> bare ()
+
+let range_of sized = if sized.title = "" then "" else sized.swords
+
+(* , which is [1..=7] *)
+let range_in_words (limit : T.limit) =
+  match limit.inside with
+  | _ when limit.range = "" -> ""
+  | None -> Printf.sprintf ", which is [%s]" limit.range
+  | Some title -> Printf.sprintf ", where %s is [%s]" title limit.range
 
 (* `words`: who says it of which value, from what the type is called there. *)
-let condition table ~value:of_name ~words ~name (value : T.expr) sized =
+let condition table ~value:of_name ~words ~name ?(limits = unlimited) (value : T.expr) sized =
   let one test =
-    let limit = { T.name; wants = wants table value.ty sized; range = (if sized.title = "" then "" else sized.swords); is_length = is_counted table value.ty } in
+    let limit = { T.name; wants = wants table value.ty { limits with own = Some sized }; range = range_of sized; is_length = is_counted table value.ty; inside = None } in
     let shown = (in_words table value.ty name, match look value.ty with Con ("Array", _) -> length sized.sat value | _ -> measure table value) in
     { T.test; words = words limit.wants; shown = [ shown ]; advice = None; limit = Some limit }
   in
   Option.map one (test table ~value:of_name value sized)
+
+(* ---- inside of a type ---- *)
+
+(* What has to be true of a value with such limits inside of its type: a condition of this language like any other, so whoever proves or checks it needs to know nothing about
+   them. days: Array Day is all(days, item ↦ 1 ≤ item ≤ 7), and for m: Option Day it is: if m is Some(value), then 1 ≤ value ≤ 7. Each with the limit that it comes from. *)
+let rec tests_inside table ~value:of_name ~fresh (whole : T.expr) limits =
+  (* Each place gets an expression of its own: one_value.ml tells them apart by that, and what is known in one test is not known in the test in front of it. *)
+  let copy () = { whole with pos = whole.pos } in
+  let make e = { T.e; ty = bool; pos = whole.pos } in
+  let parts = match look whole.ty with Con (_, parts) | Tuple parts -> parts | _ -> [] in
+  let inside (i, limits) =
+    let ty = List.nth parts i in
+    let held own around =
+      let one () : T.expr = { (local own ty) with pos = whole.pos } in
+      let own_test = match limits.own with Some sized -> List.map (fun test -> (sized, is_counted table ty, test)) (Option.to_list (test table ~value:of_name (one ()) sized)) | None -> [] in
+      List.map (fun (sized, is_length, test) -> (sized, is_length, around test)) (own_test @ tests_inside table ~value:of_name ~fresh (one ()) limits)
+    in
+    let in_case tag = let own = fresh "value" in held own (fun test -> make (T.If (make (T.Is (copy (), case tag [ name own ty ] whole.ty)), test, make (T.Bool true)))) in
+    let in_items (xs : unit -> T.expr) =
+      let own = fresh "item" in
+      let is_good test = { T.e = T.Lambda ([ (name own ty, ty) ], test); ty = Fun ([ ty ], bool); pos = whole.pos } in
+      held own (fun test -> { (call "Array.all" [ ty ] [ xs (); is_good test ] bool) with pos = whole.pos })
+    in
+    match look whole.ty with
+    | Tuple _ ->
+        let one () = { whole with e = T.Part (copy (), i); ty } in
+        let own_test = match limits.own with Some sized -> List.map (fun test -> (sized, is_counted table ty, test)) (Option.to_list (test table ~value:of_name (one ()) sized)) | None -> [] in
+        own_test @ tests_inside table ~value:of_name ~fresh (one ()) limits
+    | Con ("Option", _) -> in_case 1
+    | Con ("Result", _) -> in_case i
+    | Con ("Array", _) -> in_items copy
+    | Con ("Set", _) -> in_items (fun () -> { (call "Set.items" parts [ copy () ] (array ty)) with pos = whole.pos })
+    | Con ("Dict", _) -> in_items (fun () -> { (call (if i = 0 then "Dict.keys" else "Dict.values") parts [ copy () ] (array ty)) with pos = whole.pos })
+    | _ -> failwith "Rules.tests_inside"
+  in
+  List.concat_map inside limits.inside
+
+(* All conditions for a value with these limits in its type. *)
+let conditions table ~value:of_name ~words ~name ~fresh (value : T.expr) limits =
+  let own = match limits.own with Some sized -> Option.to_list (condition table ~value:of_name ~words ~name ~limits value sized) | None -> [] in
+  let one (sized, is_length, test) =
+    let limit = { T.name; wants = wants table value.ty limits; range = range_of sized; is_length; inside = Some sized.title } in
+    { T.test; words = words limit.wants; shown = [ (name, value) ]; advice = None; limit = Some limit }
+  in
+  own @ List.map one (tests_inside table ~value:of_name ~fresh value limits)
 
 (* ---- the rule of a type ---- *)
 

@@ -100,8 +100,10 @@ src/proven.ml
 
 == the parameter of a lambda has the same name each time
 src/proven.ml
---       match item with Some (at, xs) when at = i -> any_item t ~every:(every_of facts) xs | _ -> (fresh_term t, [])
-++       match item with Some (at, xs) when at = i -> any_item t ~every:(every_of facts) xs | _ -> (own t (Printf.sprintf "parameter %d" i), [])
+--       | _ -> (fresh_term t, [])
+--     (* A function that is called by somebody else, with whatever that has. *)
+++       | _ -> (own t (Printf.sprintf "parameter %d" i), [])
+++     (* A function that is called by somebody else, with whatever that has. *)
 
 == the names of an or in a pattern have the value of its first part
 src/proven.ml
@@ -128,8 +130,8 @@ src/effects.ml
 
 == what a round of a for with a guard has learned is known behind the loop
 src/proven.ml
---           lambda ~is_round:true env facts params body (Some (0, Lazy.force list));
+--           lambda ~is_round:true env facts params body (Some (0, `Item, Lazy.force list));
 --           (settled (fun () -> fresh_term t), facts)
-++           let item, known = any_item t ~every:(every_of facts) (Lazy.force list) in
+++           let item, known = any_item t ~every:(every_of t facts) (Lazy.force list) in
 ++           let inner = List.fold_left (fun env (pattern, _) -> bind t env pattern item) env params in
 ++           (settled (fun () -> fresh_term t), snd (go inner (List.fold_left assume facts known) body))

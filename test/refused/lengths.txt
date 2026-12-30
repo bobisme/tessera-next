@@ -359,45 +359,27 @@ width ← 8
 f(xs: Array I64 [width]) → I64 ← length(xs) + width
 -- 2:18: width is a name of this file already, and here it would mean the length of xs; take another name, or write requires
 
-== inside of another type
-type Day ← I64[1..=7]
-f(days: Array Day) → I64 ← length(days)
--- 2:15: Day has limits: [1..=7] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
-
-== in an Option
-type Day ← I64[1..=7]
-f(n: I64) → Option Day ← if 1 ≤ n ≤ 7 then Some(n) else None
--- 2:20: Day has limits: [1..=7] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
-
-== in a Result
-f(xs: Array I64 [n]) → Result (Array I64 [n]) String ← Ok(xs)
--- 1:32: [n] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
-
-== in a tuple
-f(xs: Array I64 [n]) → (Array I64 [n], I64) ← (xs, n)
--- 1:25: [n] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
-
 == at a binding
 f() → I64 ←
   n: I64[1..=7] ← 3
   n
--- 2:6: [1..=7] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
+-- 2:6: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
 
 == at a local function
 f() → I64 ←
   g(n: I64[1..=7]) → I64 ← n
   g(3)
--- 2:8: [1..=7] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
+-- 2:8: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
 
 == in the type of a function
 f(g: I64[1..=7] → I64) → I64 ← g(3)
--- 1:6: [1..=7] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
+-- 1:6: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
 
 == in a property
 property "a"
   for n: I64[1..=7]
     assert n < 8
--- 2:10: [1..=7] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet
+-- 2:10: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
 
 == a grid
 f(grid: Array I64 [m, n]) → I64 ← length(grid)
@@ -490,7 +472,7 @@ g(n: I64) → Result I64 I64
     1..=9 → Ok(n)
     _ → Err(n)?
 main(input: String) → String ← f"{f(length(input))} {g(length(input))}"
--- 4:19: need wants n: I64[0..]; nothing says that 0 ≤ n. Compare first, as in: if 0 ≤ n then … else …
+-- 4:19: need wants n: I64[0..]; nothing says that 0 ≤ n, and n is at most 0. Compare first, as in: if 0 ≤ n then … else …
 -- 8:21: need wants n: I64[0..]; nothing says that 0 ≤ low. Compare first, as in: if 0 ≤ low then … else …
 
 == all but the first and all but the last

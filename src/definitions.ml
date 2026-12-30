@@ -22,7 +22,7 @@ let signature world ~library name params result where =
   let resolve = resolve world ~library in
   let ptypes, psizes = List.split (List.map (fun (p : param) -> direct world ~library (Option.get p.ptype)) params) in
   let result, rsize = direct world ~library result in
-  let sizes = if rsize = None && List.for_all Option.is_none psizes then None else Some (psizes, rsize) in
+  let sizes = if List.for_all (( = ) unlimited) (rsize :: psizes) then None else Some (psizes, rsize) in
   let tparams = distinct (List.concat_map variables (ptypes @ [ result ])) in
   let where =
     List.map
@@ -304,10 +304,10 @@ let define world names functions ~library definition =
         match s.sizes with
         | None -> Sizes.nothing
         | Some (psizes, rsize) ->
-            let sat = (Option.get (List.find_map Fun.id (psizes @ [ rsize ]))).sat in
+            let sat = (List.hd (List.concat_map all_sized (psizes @ [ rsize ]))).sat in
             if s.id = "main" then error sat "main is called from outside, not by the program, so nobody can prove a length or limit for it; compare in the body";
             if Scope.counts_everywhere (snd (split_name name)) then error sat "this function is called where nobody sees its name, so its types have no lengths or limits";
-            Sizes.of_signature env ~own (List.map2 (fun ((p, _), ty) sized -> (p, ty, sized)) params psizes) (Option.map (fun sized -> (s.result, sized)) rsize)
+            Sizes.of_signature env ~own (List.map2 (fun ((p, _), ty) limits -> (p, ty, limits)) params psizes) (s.result, rsize)
       in
       let env = Sizes.bind_lengths env sizes in
       if s.id = "main" then

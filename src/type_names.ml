@@ -10,38 +10,56 @@ let basic = [ ("I64", 0); ("F64", 0); ("Bool", 0); ("Rune", 0); ("String", 0); (
 (* The types for several kinds of errors that a file mentions, also those that stood in the table already. Check takes them. *)
 let made_kinds : (string * declared) list ref = ref []
 
+(* `where`: "" if nobody can say one here at all. *)
+let nowhere ?(where = "") limits =
+  let { swords; title; sat; _ } = List.find (fun one -> one.size <> Any) (all_sized limits) in
+  error sat "%s[%s] can stand at a parameter, a result, a field or a part of a case%s; %s it is not built yet"
+    (if title = "" then "" else title ^ " has limits: ") swords
+    (if where = "" then ", and there also inside of Array, Option, Result, Dict, Set and a tuple" else "")
+    (if where = "" then "anywhere else" else where)
+
 let rec resolve world ~library (typ : typ) =
   match direct world ~library typ with
   (* Table [_] says no more than Table. *)
-  | ty, (None | Some { size = Any; _ }) -> ty
-  | _, Some { swords; title; _ } ->
-      error typ.tpos "%s[%s] stands directly at a parameter, a result, a field or a part of a case; inside of another type and anywhere else it is not built yet" (if title = "" then "" else title ^ " has limits: ") swords
+  | ty, limits when says_nothing limits -> ty
+  | _, limits -> nowhere limits
 
-(* The type, and its length or limits: whoever calls this has to look after them. *)
-and direct world ~library (typ : typ) : ty * sized option =
+(* The type, and its lengths and limits: whoever calls this has to look after them. *)
+and direct world ~library (typ : typ) : ty * limits =
   let resolve = resolve world ~library in
-  let alone (ty : ty) : ty * sized option = (ty, None) in
+  let alone (ty : ty) : ty * limits = (ty, unlimited) in
+  (* Of the types inside of this one. *)
+  let inside all = { own = None; inside = List.filter (fun (_, limits) -> not (says_nothing limits)) (List.mapi (fun i (_, limits) -> (i, limits)) all) } in
   match typ.t with
   | TSized ({ t = TName (name, parts); _ }, size, swords) when (match second_name world ~library typ.tpos name with Some { counted = Some _; _ } -> true | _ -> false) -> (
       let alias = Option.get (second_name world ~library typ.tpos name) in
       let n = Option.get alias.counted in
-      let ty, inside = behind_second_name world ~library typ.tpos name alias parts in
-      let sized size title = (ty, Some { size; swords = words_of_size size; title; sat = typ.tpos }) in
-      match (inside, size) with
-      | None, _ -> error typ.tpos "%s says nothing about its length" name
+      let ty, limits = behind_second_name world ~library typ.tpos name alias parts in
+      let sized size title = (ty, { limits with own = Some { size; swords = words_of_size size; title; sat = typ.tpos } }) in
+      match (limits, size) with
+      | { own = None; inside = [] }, _ -> error typ.tpos "%s says nothing about its length" name
       (* type Names [n] ← Array String [n]: a length like any other *)
-      | Some { size = Exactly { names = [ (_, 1L, _) ]; plus = 0L }; _ }, _ -> sized size ""
-      | Some one, Exactly amount -> sized (with_amount n amount one.size) (Printf.sprintf "%s [%s]" name swords)
-      | Some one, _ -> error typ.tpos "%s wants one length, as in %s [n]: it stands for %s[%s]" name name (show ty) one.swords)
+      | { own = Some { size = Exactly { names = [ (_, 1L, _) ]; plus = 0L }; _ }; inside = [] }, _ -> sized size ""
+      | { own = Some one; inside = [] }, Exactly amount -> sized (with_amount n amount one.size) (Printf.sprintf "%s [%s]" name swords)
+      (* type Both [n] ← (Array I64 [n], Array String [n]) *)
+      | _, Exactly amount ->
+          let one sized = let size = with_amount n amount sized.size in { sized with size; swords = words_of_size size; sat = typ.tpos } in
+          (ty, change_sizes one limits)
+      | _, _ ->
+          error typ.tpos "%s wants one length, as in %s [n]: it stands for %s" name name
+            (match limits with { own = Some one; inside = [] } -> Printf.sprintf "%s[%s]" (show ty) one.swords | _ -> "a type with several"))
   | TSized (one, size, swords) -> (
-      let ty, before = direct world ~library one in
-      if before <> None then error typ.tpos "this type has a length or limits already";
+      let ty, limits = direct world ~library one in
+      if limits.own <> None then error typ.tpos "this type has a length or limits already";
+      let own = Some { size; swords; title = ""; sat = typ.tpos } in
       match look ty with
-      | Con (("Array" | "I64"), _) -> (ty, Some { size; swords; title = ""; sat = typ.tpos })
-      | Con (key, _) when (match Hashtbl.find_opt world.table key with Some { length = Some _; _ } -> true | _ -> false) -> (ty, Some { size; swords; title = ""; sat = typ.tpos })
+      | Con (("Array" | "I64"), _) -> (ty, { limits with own })
+      | Con (key, _) when (match Hashtbl.find_opt world.table key with Some { length = Some _; _ } -> true | _ -> false) -> (ty, { limits with own })
       | _ -> error typ.tpos "only an Array and a type such as type Table [n] have a length, and %s has none" (show ty))
   | TTuple [] -> alone unit
-  | TTuple parts -> alone (Types.Tuple (List.map resolve parts))
+  | TTuple parts ->
+      let all = List.map (direct world ~library) parts in
+      (Types.Tuple (List.map fst all), inside all)
   | TKinds _ -> error typ.tpos "several kinds stand only in the errors of a Result, as in Result I64 (A | B)"
   | TFun (params, result) ->
       let params = List.map resolve params in
@@ -50,16 +68,22 @@ and direct world ~library (typ : typ) : ty * sized option =
   | TName (name, parts) -> (
       let own, name = place_of_type world ~library typ.tpos name in
       let errors = name = "Result" && not (Hashtbl.mem own.types name && not library) && not (Hashtbl.mem own.aliases name) in
-      let part i (p : typ) = match p.t with TKinds all when errors && i = 1 -> kinds world (List.map (fun p -> (p.tpos, resolve p)) all) | _ -> resolve p in
-      let parts = List.mapi part parts in
+      let part i (p : typ) = match p.t with TKinds all when errors && i = 1 -> alone (kinds world (List.map (fun p -> (p.tpos, resolve p)) all)) | _ -> direct world ~library p in
+      let all = List.mapi part parts in
+      let parts = List.map fst all and limits = inside all in
       let check params = need_parts typ.tpos name params parts in
       match alias_in world own name with
       | Some alias -> (
-          let ty, sized = with_parts ~library typ.tpos name alias parts in
-          match (alias.counted, sized) with
-          | None, Some sized -> (ty, Some { sized with title = name; sat = typ.tpos })
-          | Some _, Some { size = Exactly { names = [ (_, 1L, _) ]; plus = 0L }; _ } | _, None -> alone ty
-          | Some _, Some { swords; _ } -> error typ.tpos "%s wants a length, as in %s [n]: it stands for %s[%s]" name name (show ty) swords)
+          if limits.inside <> [] then nowhere ~where:(Printf.sprintf "in %s, a second name with types of its own," name) limits;
+          let ty, limits = with_parts ~library typ.tpos name alias parts in
+          match (alias.counted, limits) with
+          | None, _ ->
+              let here sized = { sized with sat = typ.tpos } in
+              let limits = change_sizes here limits in
+              (ty, { limits with own = Option.map (fun sized -> { sized with title = name }) limits.own })
+          | Some _, { own = Some { size = Exactly { names = [ (_, 1L, _) ]; plus = 0L }; _ }; inside = [] } | _, { own = None; inside = [] } -> alone ty
+          | Some _, { own = Some { swords; _ }; _ } -> error typ.tpos "%s wants a length, as in %s [n]: it stands for %s[%s]" name name (show ty) swords
+          | Some _, _ -> error typ.tpos "%s wants a length, as in %s [n]" name name)
       | None -> (
           let key =
             match Hashtbl.find_opt own.types name with
@@ -70,7 +94,8 @@ and direct world ~library (typ : typ) : ty * sized option =
           match key with
           | Some key ->
               check (Hashtbl.find world.table key).params;
-              alone (Con (key, parts))
+              if limits.inside <> [] && not (List.mem key [ "Array"; "Option"; "Result"; "Dict"; "Set" ]) then nowhere ~where:("inside of " ^ name) limits;
+              (Con (key, parts), limits)
           | None -> error typ.tpos "there is no type %s%s" name (instead (elsewhere world "type" name))))
 
 (* Where this name of a type is looked up, and as what. *)
@@ -101,8 +126,8 @@ and need_parts at name params parts = if List.length params <> List.length parts
 (* What a second name stands for, with these types for its parameters. *)
 and with_parts ~library at name { aparams; target; home; _ } parts =
   need_parts at name aparams parts;
-  let ty, sized = direct home ~library target in
-  (substitute (List.combine aparams parts) ty, sized)
+  let ty, limits = direct home ~library target in
+  (substitute (List.combine aparams parts) ty, limits)
 
 and behind_second_name world ~library at name alias parts = with_parts ~library at name alias (List.map (resolve world ~library) parts)
 

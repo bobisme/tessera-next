@@ -215,9 +215,15 @@ not get in the way of the function `count(...)` or `lines(...)`.
   A length or limit in a type has to be proven, or the call is refused. A `requires` that cannot be proven is a hint, and `xs[i]` is checked when the
   program runs. What the call itself shows to be wrong is refused in all three cases: `[1, 2][5]`.
   Equal lengths do not say that the items belong together: two columns that were sorted one by one are equally long.
+- Lengths and limits may also stand inside of `Array`, `Option`, `Result`, `Dict`, `Set` and a tuple, at a parameter or a result: `week(days: Array Day)`,
+  `→ Option (Index [n])`, `Dict Day (Array Sale [1..])`. What is in there has them: `days[0]`, the `d` in `map(days, d ↦ …)` and in `Some(d)`. Whoever makes one needs
+  them for each item: `filter(xs, x ↦ 1 ≤ x ≤ 7)`, `map(xs, x ↦ modulo(x, 7) + 1)`, `if 1 ≤ x ≤ 7 then Some(x) else None`, or `xs` itself behind `if all(xs, x ↦ 1 ≤ x ≤ 7) then`.
+  A loop keeps them if its start has them and each step does: `fold(xs, [], (ds, d) ↦ [..ds, d])`. But inside of the step nothing is known of `ds` yet, so a function that wants an
+  `Array Day` does not take it.
 - Fields and the parts of a case may have lengths and limits too: `type Person ← ⟨name: String, age: I64[0..=150]⟩`,
   `type Sale ← Sold(I64[1..]) | Returned`. A field that is an `I64` may stand in the others: `type Span ← ⟨low: I64, high: I64[low..]⟩`.
   Every value of the type keeps them. So where one is made, or copied as in `⟨..p, age⟩`, it has to be proven; where one is read, it is known.
+  Inside of another type, `days: Array Day`, a field cannot have them yet.
 - Of items is known what anybody sees: one of `filter(xs, x ↦ x > 0)`, or of `xs` behind `if all(xs, x ↦ x > 0) then`, is above 0, and one of
   `people[].age` is the age of a person. A `sum` of what is not below 0 is not either, nor a `fold` that starts there and never goes below.
   But `filter(xs, x ↦ x > 0)` written twice counts as two arrays, since these are two functions. Give the array a name: `positive ← filter(xs, x ↦ x > 0)`.

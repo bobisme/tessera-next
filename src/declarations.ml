@@ -120,7 +120,11 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       | _ -> ())
     definitions;
   if not library then List.iter (function Alias { name; params; target; pos; _ } -> check_alias world name params target pos | _ -> ()) definitions;
-  let resolve typ = Type_names.direct world ~library typ in
+  let resolve typ =
+    let ty, limits = Type_names.direct world ~library typ in
+    if limits.inside <> [] then Type_names.nowhere ~where:"inside of the type of a field or a part of a case" { limits with own = None };
+    (ty, limits.own)
+  in
   let sizes all = if List.for_all (List.for_all Option.is_none) all then [] else all in
   (* The JSON of a type is the same everywhere, so its toJson and fromJson fit every value of it, and count in all files, also without pub. *)
   let own_json key name (s : signature) uses (promises : promises) pos =
@@ -204,11 +208,8 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
           List.iter default defaults
       | Alias { name; length; target; pub; pos; _ } ->
           if not library then (
-            let names = match Type_names.direct world ~library target with
-              | _, Some { size = Exactly a; _ } -> a.names
-              | _, Some { size = Between (low, high); _ } -> low.names @ Option.fold ~none:[] ~some:(fun a -> a.names) high
-              | _ -> []
-            in
+            let names_in sized = match sized.size with Exactly a -> a.names | Between (low, high) -> low.names @ Option.fold ~none:[] ~some:(fun a -> a.names) high | Any -> [] in
+            let names = List.concat_map names_in (all_sized (snd (Type_names.direct world ~library target))) in
             let is_own (n, _, _) = Option.map fst length = Some n in
             match (List.find_opt (fun one -> not (is_own one)) names, length) with
             | Some (n, _, at), None -> error at "there is no %s here; in the name of a type stand only numbers, as in type Day ← I64[1..=7], or a length that it is given, as in type Index [n] ← I64[0..<n]" n

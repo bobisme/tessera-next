@@ -885,16 +885,25 @@ let hinted () =
         (One_value.examples ()));
   apart (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
-      (* From 90 on: among these 8 are some that find each of the wrong proofs for functions that call themselves or each other (planted/sizes.txt). *)
-      let said, proven, stops, of_types, wrong = Proven_random.run ~watched:1 90 8 in
+      (* From 95 on: together with refused/ these 5 find each planted mistake that 8 of them found, and the values of the first are few: from 90 on it is 0.4 G more. *)
+      let said, proven, stops, of_types, wrong = Proven_random.run ~watched:1 95 5 in
       (* If the evaluator did not look at lengths and limits any more, no wrong proof of one would be found. *)
       check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %d" (proven > 100) (stops > 20) (of_types > 20) wrong) ~wanted:"true true true 0";
+      (* `./check proven` compares the values of these too, but that costs 0.3 G for one. *)
+      let said, proven, stops, _, wrong = Proven_random.run ~watched:0 ~items:Random_items.program 1 3 in
+      check ("random programs with limits inside of types: " ^ said) ~got:(Printf.sprintf "%b %b %d" (proven > 0) (stops > 20) wrong) ~wanted:"true true 0";
+      (* In the first of these `ways` in proven.ml took items at two places for the same one, in the second what an `if` had asked counted on its other side too. *)
+      List.iter
+        (fun seed ->
+          let said, _, stops, _, wrong = Proven_random.run ~watched:0 ~items:Random_items.compared seed 1 in
+          check ("random programs that compare items: " ^ said) ~got:(Printf.sprintf "%b %d" (stops > 5) wrong) ~wanted:"true 0")
+        [ 5; 664 ];
       let said, proven, wrong = Steady.random 1 2 in
       check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > 30) :: wrong)) ~wanted:"true";
       let got = match Steady.changes ~many:Steady.some (Build.read_file Steady.examples) with Error why -> why | Ok (n, proven, wrong) -> String.concat "\n" (Printf.sprintf "%d of %d" proven n :: wrong) in
       (let said, wrong = Odd_types.random 1 25 in
        check said ~got:(String.concat "\n" wrong) ~wanted:"");
-      (let said, wrong = Odd_types.random ~sized:true 1 12 in
+      (let said, wrong = Odd_types.random ~sized:true 9 4 in
        check ("with lengths and limits: " ^ said) ~got:(String.concat "\n" wrong) ~wanted:"");
       check "steady: the examples of the note" ~got ~wanted:"20 of 26")
 

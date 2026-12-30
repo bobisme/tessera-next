@@ -270,3 +270,11 @@ FAILED what worth promises
   worth(Sale.Both(498, [0, 0, 0])) gives 300
   line 10: worth ensures 0 ≤ all < 300, but all = 300
 promises of more, twice, worth tried with 59 to 60 inputs, 1 broken
+
+== years inside of other types
+type Year ← I64[1950..=2050]
+sum(d: (Year, Option Year)) → (n: I64)
+  ensures n ≥ 0
+  ← if d.1 is Some(year) then year + d.0 else 0
+-- year + >> year +
+promises of sum tried with 28 inputs, 0 broken

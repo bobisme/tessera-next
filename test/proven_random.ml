@@ -661,12 +661,13 @@ let places_of sub text =
   go 0 []
 
 (* Prints what is wrong, and gives how much was looked at, how much was proven, how often a length or limit was wrong in the evaluator, how often one of a field or a case, and what was wrong. `show`: also why a program is refused. *)
-let run ?(show = false) ?(watched = max_int) seed rounds =
+let run ?(show = false) ?(watched = max_int) ?items seed rounds =
   let proven = ref 0 and all = ref 0 and refused = ref 0 and stopped = ref 0 and wrong = ref 0 in
   let compared = ref 0 and limits = ref 0 and unproven = ref 0 and too_far = ref 0 and of_types = ref 0 in
+  if items <> None then typed := false;
   for round = seed to seed + rounds - 1 do
     Random.init round;
-    let text = program () in
+    let text = Option.value items ~default:program () in
     let calls = ref [] and through = ref [] in
     Check.let_through := Some through;
     Proven.limits_asked := 0;
@@ -715,7 +716,7 @@ let run ?(show = false) ?(watched = max_int) seed rounds =
                    if !wrong < 3 then print_endline text))
         in
         if !typed then List.iter (fun words -> of_types := !of_types + List.length (places_of words said)) [ ": T wants "; ": P wants "; ": S.One wants "; ": S.Both wants " ];
-        if !sized then (broken " wants " ~same_line:true; broken " gives back " ~same_line:false);
+        if !sized || items <> None then (broken " wants " ~same_line:true; broken " gives back " ~same_line:false);
         List.iter
           (fun (call : Proven.call) ->
             incr all;
