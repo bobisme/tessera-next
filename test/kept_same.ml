@@ -44,7 +44,8 @@ let said ?keep ?whole source =
   let calls = ref [] in
   let on_call = if whole = Some false then Some (fun (c : Proven.call) -> calls := Printf.sprintf " %s:%d:%d %s %b %b" c.at.file c.at.line c.at.col c.words c.is_proven c.is_too_much :: !calls) else None in
   let on_dropped = Option.map (fun _ (one : Dropped.t) -> calls := Printf.sprintf " %s:%d:%d %s %s %d" one.at.file one.at.line one.at.col one.callee one.old one.used.line :: !calls) on_call in
-  match Files.program ?keep ?whole ?on_call ?on_dropped ~read source.main (List.assoc source.main source.files) with
+  let on_unused = Option.map (fun _ (one : Effects.unused) -> calls := Printf.sprintf " %s:%d:%d %s %s" one.at.file one.at.line one.at.col one.who one.what :: !calls) on_call in
+  match Files.program ?keep ?whole ?on_call ?on_dropped ?on_unused ~read source.main (List.assoc source.main source.files) with
   | Ok program, _ -> if whole = Some false then "good" ^ String.concat "\n" (List.sort compare !calls) else "good " ^ code program
   | Error found, _ -> String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message) found)
 

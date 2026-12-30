@@ -196,7 +196,7 @@ let together (library : (string, T.func) Hashtbl.t) functions (worlds : (Scope.w
     let is_own name = not (Hashtbl.mem of_library name || is_kinds name) in
     let constants = match worlds with [] -> [] | (world, _) :: _ -> List.filter (fun (name, _) -> is_own name) (List.of_seq (Hashtbl.to_seq world.done_constants)) in
     let uses = List.concat_map (fun (world, definitions) -> Definitions.uses_of world ~library:false definitions) worlds in
-    let effects = Effects.check_effects library [ Effects.summary ~library ~table:(match worlds with (world, _) :: _ -> world.table | [] -> Hashtbl.create 1) own uses constants !tests_met ] in
+    let effects, _ = Effects.check_effects library [ Effects.summary ~library ~table:(match worlds with (world, _) :: _ -> world.table | [] -> Hashtbl.create 1) own uses constants !tests_met ] in
     let all_constants = match worlds with [] -> Hashtbl.create 1 | (world, _) :: _ -> world.done_constants in
     let written = List.filter_map (fun (id, _) -> if Hashtbl.mem own id then Some id else None) uses in
     let broken = Promises.check ~find:(Hashtbl.find functions) ~looked:ignore all_constants written (List.map snd constants) !tests_met in

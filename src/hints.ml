@@ -1,7 +1,7 @@
-(* What `tessera check` prints of the calls that Proven cannot prove, and of the new states that are dropped (Dropped): those in code that is not as in
-   the last commit, and the others as a number. Of the calls one line for each condition with all its places. *)
+(* What `tessera check` prints of the calls that Proven cannot prove, of the new states that are dropped (Dropped), and of the effects that a signature has
+   for nothing (Effects): those in code that is not as in the last commit, and the others as a number. Of the calls one line for each condition with all its places. *)
 
-type found = Unproven of Proven.call | Drops of Dropped.t
+type found = Unproven of Proven.call | Drops of Dropped.t | Unused of Effects.unused
 
 type hint = {
   found : found;
@@ -24,7 +24,7 @@ let placed texts all =
         lines
   in
   let one found =
-    let at = match found with Unproven call -> call.at | Drops one -> one.at in
+    let at = match found with Unproven call -> call.at | Drops one -> one.at | Unused one -> one.at in
     let lines = lines_of at.file in
     let block, line = if at.line <= Array.length lines then lines.(at.line - 1) else ("", at.line) in
     { found; at; block; line; is_new = true }
@@ -35,14 +35,14 @@ let placed texts all =
 let found run =
   let all = ref [] in
   let add one = all := one :: !all in
-  let program = run ~on_call:(fun (call : Proven.call) -> if not call.is_proven then add (Unproven call)) ~on_dropped:(fun one -> add (Drops one)) in
+  let program = run ~on_call:(fun (call : Proven.call) -> if not call.is_proven then add (Unproven call)) ~on_dropped:(fun one -> add (Drops one)) ~on_unused:(fun one -> add (Unused one)) in
   (program, List.rev !all)
 
 (* That nothing says it is something else than that nobody knows. *)
 let said (call : Proven.call) = if call.is_too_much then call.words ^ ", which is too much to work out" else call.words
 
 (* The same words at the same place of the same definition. *)
-let key hint = (hint.block, hint.line, hint.at.col, match hint.found with Unproven call -> call.words | Drops one -> "drops " ^ one.old)
+let key hint = (hint.block, hint.line, hint.at.col, match hint.found with Unproven call -> call.words | Drops one -> "drops " ^ one.old | Unused one -> "uses " ^ one.what)
 
 (* Says of each whether the last commit had it as well. The program from there is checked for it, unless nothing has changed: a call can also lose its
    proof by a change in another function. Without git, without a commit, or if that program has mistakes, nobody knows, and all count as new. *)
@@ -59,7 +59,7 @@ let compare_with_commit ~keep ~file ~texts hints =
         let found = if List.mem_assoc (name path) old then old else from_commit [ name path ] in
         Option.to_result ~none:"not in the last commit" (List.assoc_opt (name path) found)
       in
-      match found (fun ~on_call ~on_dropped -> Files.program ~keep ~whole:false ~on_call ~on_dropped ~read file main) with
+      match found (fun ~on_call ~on_dropped ~on_unused -> Files.program ~keep ~whole:false ~on_call ~on_dropped ~on_unused ~read file main) with
       | (Ok _, old_texts), all ->
           let known = Hashtbl.create 16 in
           List.iter (fun hint -> Hashtbl.replace known (key hint) ()) (placed old_texts all);
@@ -107,13 +107,22 @@ let unproven ~all ~command (calls : Proven.call list) =
   ^ "Add an if, or an ensures to the function that the value comes from.\n"
   ^ if List.exists (fun words -> has_lambda words) shown then twice else ""
 
+let unused ~all ~command (found : Effects.unused list) =
+  let shown = if all then found else List.take most_conditions found in
+  let left = List.length found - List.length shown in
+  "these signatures allow more than the function does:\n"
+  ^ String.concat "" (List.map (fun (one : Effects.unused) -> Printf.sprintf "  %s:%d:%d: %s does not use %s\n" one.at.file one.at.line one.at.col one.who one.what) shown)
+  ^ (if left = 0 then "" else Printf.sprintf "  and %d more: %s\n" left command)
+  ^ "Take it out, unless callers should be ready for it: they have to say it too.\n"
+
 let show ~all ~file hints =
   let news, older = List.partition (fun hint -> hint.is_new) hints in
   let command = Printf.sprintf "tessera check %s --all" file in
   let count = Printf.sprintf "%d older hint%s: %s\n" (List.length older) (several (List.length older)) command in
-  let drops = List.filter_map (fun hint -> match hint.found with Drops one -> Some one | Unproven _ -> None) news in
-  let calls = List.filter_map (fun hint -> match hint.found with Unproven call -> Some call | Drops _ -> None) news in
-  let parts = (if drops = [] then [] else [ dropped ~all ~command drops ]) @ if calls = [] then [] else [ unproven ~all ~command calls ] in
+  let drops = List.filter_map (fun hint -> match hint.found with Drops one -> Some one | Unproven _ | Unused _ -> None) news in
+  let calls = List.filter_map (fun hint -> match hint.found with Unproven call -> Some call | Drops _ | Unused _ -> None) news in
+  let effects = List.filter_map (fun hint -> match hint.found with Unused one -> Some one | Drops _ | Unproven _ -> None) news in
+  let parts = (if drops = [] then [] else [ dropped ~all ~command drops ]) @ (if calls = [] then [] else [ unproven ~all ~command calls ]) @ if effects = [] then [] else [ unused ~all ~command effects ] in
   if hints = [] then ""
   else if news = [] then "a good program; " ^ count
   else "a good program. But " ^ String.concat "And " parts ^ if older = [] then "" else count

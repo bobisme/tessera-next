@@ -226,7 +226,7 @@ programs/compiler/src/patterns.tes
 
 == the checker in Tessera believes what a signature says of effects
 programs/compiler/src/effects.tes
---   real ← realEffects(library, flatMap(own, one ↦ one))
+--   real ← realEffects(library, flatMap(own, one ↦ one), true)
 ++   real ← says
 
 == the checker in Tessera loses effects that come through several functions

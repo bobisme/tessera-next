@@ -43,10 +43,10 @@ let report texts mistakes =
 (* Below this size, nothing is kept: checking the library takes longer than the program. *)
 let large = 100_000
 
-let load_with_texts ?(all = false) ?whole ?on_call ?on_dropped path =
+let load_with_texts ?(all = false) ?whole ?on_call ?on_dropped ?on_unused path =
   (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
   let text = match Build.try_read path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
-  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ~read:Build.try_read path text with
+  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ?on_unused ~read:Build.try_read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       report texts mistakes;
@@ -59,7 +59,7 @@ let load ?all ?whole path = fst (load_with_texts ?all ?whole path)
 
 (* With hints. The program compiles all the same. *)
 let check ~all path =
-  let (_, texts), found = Hints.found (fun ~on_call ~on_dropped -> load_with_texts ~all ~whole:all ~on_call ~on_dropped path) in
+  let (_, texts), found = Hints.found (fun ~on_call ~on_dropped ~on_unused -> load_with_texts ~all ~whole:all ~on_call ~on_dropped ~on_unused path) in
   print_string (Hints.answer ~all ~keep:large ~file:path ~texts found)
 
 let need_main (program : Typed.program) path =

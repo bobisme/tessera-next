@@ -44,9 +44,10 @@ pub effectsOf(library: Effects, files: Array GoodFile) → Array (Array Mistake)
     (Defined(f), Function(id, _, _, _, _)) → insert(before, id, f.effects[].0)
     _ → before)
   own ← map(files, file ↦ filterMap(file.definitions, ((written, found)) ↦ function(says, file.world, written, found)))
-  real ← realEffects(library, flatMap(own, one ↦ one))
+  truth ← realEffects(library, flatMap(own, one ↦ one), false)
+  real ← realEffects(library, flatMap(own, one ↦ one), true)
   holders ← Dict.from(flatMap(own, functions ↦ map(functions, one ↦ (one.id, one.whole))))
-  map(zip(files, own), ((file, functions)) ↦ [..flatMap(functions, one ↦ ofFunction(says, real, one)), ..filterMap(functions, one ↦ callsWhatItHolds(holders, one)), ..flatMap(file.definitions, ((_, found)) ↦ ofValues(says, real, file.world, found))])
+  map(zip(files, own), ((file, functions)) ↦ [..flatMap(functions, one ↦ ofFunction(says, truth, real, one)), ..filterMap(functions, one ↦ callsWhatItHolds(holders, one)), ..flatMap(file.definitions, ((_, found)) ↦ ofValues(says, truth, real, file.world, found))])
 
 function(says: Effects, world: World, written: syntax.Definition, found: typed.Definition) → Option One ← match (written.shape, found)
   (Defined(f), Function(id, params, _, promises, body)) →
@@ -61,14 +62,15 @@ mentionsIn(says: Effects, found: Array Mention, e: Expr) → Array Mention ← m
   Global(id, _) → if id ∈ says then [..found, ⟨id, at: e.at⟩] else found
   _ → fold(children(e), found, (before, one) ↦ mentionsIn(says, before, one))
 
-## What each function really does, whatever it says; without those that do nothing.
-realEffects(library: Effects, own: Array One) → Effects ←
+## What each function does, without those that do nothing. withSays: also what it says beyond that, since `uses` is an upper bound, and callers go by it.
+realEffects(library: Effects, own: Array One, withSays: Bool) → Effects ←
   calls ← flatMap(own, one ↦ map(one.body, called ↦ (called.id, one.id)))
   callers ← groupBy(calls, ((called, _)) ↦ called)
   nobody: Set String ← Set.from([])
   fold(builtEffects, library, (real, effect) ↦
     first ← filter(keys(library), id ↦ effect ∈ must(library[id]))
-    have ← spread(callers, nobody, flatMap(first, id ↦ callersOf(callers, id)))
+    says ← filterMap(own, one ↦ if withSays ∧ any(one.uses, ((name, _)) ↦ name = effect) then Some(one.id) else None)
+    have ← spread(callers, nobody, [..flatMap(first, id ↦ callersOf(callers, id)), ..says])
     fold(items(have), real, (before, id) ↦ insert(before, id, [..getOr(before[id], []), effect])))
 
 callersOf(callers: Dict String (Array (String, String)), id: String) → Array String ← map(getOr(callers[id], []), ((_, caller)) ↦ caller)
@@ -90,9 +92,9 @@ spread(callers: Dict String (Array (String, String)), found: Set String, more: A
     new ← distinct(filter(more, id ↦ id ∉ found ∧ isNone(hasNone(id))))
     spread(callers, fold(new, found, insert), flatMap(new, id ↦ callersOf(callers, id)))
 
-ofFunction(says: Effects, real: Effects, f: One) → Array Mistake ←
+ofFunction(says: Effects, truth: Effects, real: Effects, f: One) → Array Mistake ←
   ⟨world, id, uses, body, conditions, whole: _⟩ ← f
-  # What the others really do, not what they say: so all signatures on the way get their message at once.
+  # Also what the others do without saying it: so all signatures on the way get their message at once.
   missing(one: Mention) → Array String ← filter(getOr(real[one.id], []), effect ↦ ¬any(uses, ((name, _)) ↦ name = effect))
   # Rather another function than this one itself.
   first ← orElse(find(body, one ↦ one.id ≠ id ∧ ¬isEmpty(missing(one))), find(body, one ↦ ¬isEmpty(missing(one))))
@@ -105,10 +107,7 @@ ofFunction(says: Effects, real: Effects, f: One) → Array Mistake ←
         Some(reason) → f"but {reason}"
         None → f"so {short(world, id)} does too; its signature needs 'uses {join(needed, ", ")}'"
       [⟨at: one.at, message: f"{start}, {why}"⟩]
-  tooMany ← filter(uses, ((name, _)) ↦ name ∉ getOr(real[id], []))
-  [
-    ..lacks, ..map(tooMany, ((name, at)) ↦ ⟨at, message: f"{short(world, id)} does not use {name}; take it out of the signature"⟩),
-    ..filterMap(conditions, nowhere(real, world, "a condition in a signature has no effects", _))]
+  [..lacks, ..filterMap(conditions, nowhere(truth, real, world, "a condition in a signature has no effects", _))]
 
 ## A function that the value holds may have effects too, and no type says whether. Then it is not called in f"{value}", a < b or toJson(value), not even far below.
 callsWhatItHolds(holders: Dict String Holder, f: One) → Option Mistake ← match hasNone(f.id)
@@ -123,12 +122,15 @@ callsWhatItHolds(holders: Dict String Holder, f: One) → Option Mistake ← mat
       if isJson(own) then "toJson, which is called wherever JSON is made," else "what stands below a type without a name, such as its look in a text,"
     ⟨at, message: f"{what} calls a function that the value holds. It may have effects, but {hasNoEffects} has none; call it earlier and keep in a field what it gives, or write a function with a name"⟩)
 
-## Where a value stands, and nothing may happen. real: what the functions do, whatever they say.
-nowhere(real: Effects, world: World, why: String, mentioned: Array Mention) → Option Mistake ←
-  map(find(mentioned, one ↦ one.id ∈ real), one ↦ ⟨at: one.at, message: f"{short(world, one.id)} uses {join(must(real[one.id]), ", ")}, and {why}"⟩)
+## Where a value stands, and nothing may happen. truth: what the functions do; real: what they do or say.
+nowhere(truth: Effects, real: Effects, world: World, why: String, mentioned: Array Mention) → Option Mistake ←
+  map(find(mentioned, one ↦ one.id ∈ real), one ↦
+    name ← short(world, one.id)
+    idle ← if one.id ∈ truth then "" else f". But neither {name} nor what it calls needs any of it: then take it out of their signatures"
+    ⟨at: one.at, message: f"{name} uses {join(must(real[one.id]), ", ")}, and {why}{idle}"⟩)
 
-ofValues(says: Effects, real: Effects, world: World, found: typed.Definition) → Array Mistake ←
-  each(why: String, all: Array Expr) → Array Mistake ← filterMap(all, e ↦ nowhere(real, world, why, mentions(says, e)))
+ofValues(says: Effects, truth: Effects, real: Effects, world: World, found: typed.Definition) → Array Mistake ←
+  each(why: String, all: Array Expr) → Array Mistake ← filterMap(all, e ↦ nowhere(truth, real, world, why, mentions(says, e)))
   test ← "in a test this is not built yet"
   match found
     Function(_, _, _, _, _) | Declared → []

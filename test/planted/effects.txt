@@ -95,3 +95,38 @@ programs/compiler/src/held.tes
 programs/compiler/src/held.tes
 --   Some(body) → fold([..f.conditions, body], [],
 ++   Some(body) → fold([..take(f.conditions, 0), body], [],
+
+== callers go by what a function does, not by its signature
+src/effects.ml
+--   List.iter (fun (id, one, _) -> spread one [ id ]) unused;
+++   List.iter (fun (id, one, _) -> if id = "" then spread one [ id ]) unused;
+
+== callers go by what a function does, not by its signature, in Tessera
+programs/compiler/src/effects.tes
+-- flatMap(first, id ↦ callersOf(callers, id)), ..says])
+++ flatMap(first, id ↦ callersOf(callers, id)), ..take(says, 0)])
+
+== a caller gets a hint because the called function says more than it does
+src/effects.ml
+--not (Hashtbl.mem needed (Hashtbl.find group id, one))) unused
+++not (Hashtbl.mem needed (Hashtbl.find group id, "")) || one = "") unused
+
+== functions that call each other hide an effect that none of them uses
+src/effects.ml
+--if low = n then (take !waiting; max_int) else low
+++if low <= n then (take !waiting; max_int) else low
+
+== a function that needs its effect is told to take it out
+src/effects.ml
+--let is_idle = Hashtbl.find_opt truth id = Some [] in
+++let is_idle = Hashtbl.find_opt truth id <> None in
+
+== a function that needs its effect is told to take it out, in Tessera
+programs/compiler/src/effects.tes
+--  truth ← realEffects(library, flatMap(own, one ↦ one), false)
+++  truth ← realEffects(library, take(flatMap(own, one ↦ one), 0), false)
+
+== an effect that is not used gives no hint
+src/hints.ml
+--~on_unused:(fun one -> add (Unused one)) in
+++~on_unused:(fun one -> if all = ref [] then () else add (Unused one)) in

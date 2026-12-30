@@ -993,3 +993,28 @@ n(x: b, y: b, z: a) → b
 -- 9:59: one requires x ≤ y
 -- 10:68: one requires x ≤ y
 -- 13:34: one requires x ≤ y
+
+== effects that nobody uses, also around a circle, and not where another signature allows them
+use std.io
+f(n: I64) → I64
+  uses stdout, args
+  ← if n = 0 then 0 else g(n - 1)
+g(n: I64) → I64
+  uses stdout, args
+  ← f(n) + more(n)
+more(n: I64) → I64
+  uses args
+  ← n
+h(n: I64) → Result Unit IOError
+  uses stdout
+  ← if n = 0 then io.print("a") else h(n - 1)
+k(n: I64) → I64
+  uses args, stdout
+  ← length(map([n], f))
+itself(n: I64) → I64
+  uses stdout
+  ← if n = 0 then 0 else itself(n - 1)
+-- 3:8: f does not use stdout
+-- 6:8: g does not use stdout
+-- 9:8: more does not use args
+-- 18:8: itself does not use stdout

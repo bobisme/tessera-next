@@ -44,7 +44,10 @@ let check_library text =
   let library = Parser.program ~library:true "library" text in
   declare world world.library ~library:true library;
   List.iter (fun d -> hints := 0; ignore (define world world.library functions ~library:true d)) library;
-  (match Effects.check_effects functions [ Effects.summary ~table:world.table functions (uses_of world ~library:true library) [] [] ] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
+  (match Effects.check_effects functions [ Effects.summary ~table:world.table functions (uses_of world ~library:true library) [] [] ] with
+  | (pos, message) :: _, _ -> raise (Mistake (pos, message))
+  | [], (lazy ({ at; who; what } :: _)) -> error at "%s does not use %s" who what
+  | [], (lazy []) -> ());
   (match Unused.take () with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (world, functions)
 
@@ -134,7 +137,7 @@ type known = { source : source; mutable facts : Kept.facts; rest : Kept.rest Laz
 let first_local = 100_000
 
 (* `reuse`: also what is kept. `whole`: with the functions and tests of files that are the same as before. *)
-let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
+let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
   let checked, library_functions = Lazy.force !library_now in
   ignore (Unused.take ());
   T.some_kept := false;
@@ -356,7 +359,8 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
       match !let_through with Some all -> all := unproven @ !all; broken | None -> broken @ unproven
     in
     let broken = List.concat_map both all @ List.concat_map (fun one -> shrinks_nowhere to_run one.facts.effects.Effects.functions) all in
-    (match Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken with
+    let effects, unused = Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) in
+    (match effects @ broken with
     | [] -> ()
     | found -> mistakes := List.rev (List.sort compare (found @ !mistakes)));
     (* Only `tessera check` asks. *)
@@ -385,7 +389,8 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
     in
     if !mistakes = [] then (
       Option.iter (fun on_call -> List.iter (fun one -> List.iter on_call (calls one)) all) on_call;
-      Option.iter (fun on_dropped -> List.iter (fun one -> List.iter on_dropped (dropped one)) all) on_dropped));
+      Option.iter (fun on_dropped -> List.iter (fun one -> List.iter on_dropped (dropped one)) all) on_dropped;
+      Option.iter (fun on_unused -> List.iter on_unused (Lazy.force unused)) on_unused));
   (* Each file without mistakes is kept, also if there are some in others. *)
   let save one key =
     if one.fresh then Kept.save_rest key (Lazy.force one.rest);
@@ -399,17 +404,19 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
 
 (* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
    mistakes, one for each definition. Not `whole`: only whether there are mistakes; the program lacks what is the same as before. *)
-let program ?(helpers = false) ?(whole = true) ?on_call ?on_dropped ~file sources =
+let program ?(helpers = false) ?(whole = true) ?on_call ?on_dropped ?on_unused ~file sources =
   (* Handed on at the end, since what is kept can get lost halfway. *)
-  let calls = ref [] and dropped = ref [] in
+  let calls = ref [] and dropped = ref [] and unused = ref [] in
   let noted all = Option.map (fun _ one -> all := one :: !all) in
   let check reuse =
     calls := [];
     dropped := [];
-    check ~reuse ~whole ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~file sources
+    unused := [];
+    check ~reuse ~whole ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~on_unused:(noted unused on_unused) ~file sources
   in
   let found = try check true with Kept.Lost -> check false in
   Kept.finish ();
   Option.iter (fun on_call -> List.iter on_call (List.rev !calls)) on_call;
   Option.iter (fun on_dropped -> List.iter on_dropped (List.rev !dropped)) on_dropped;
+  Option.iter (fun on_unused -> List.iter on_unused (List.rev !unused)) on_unused;
   found

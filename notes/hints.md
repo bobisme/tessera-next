@@ -1,6 +1,10 @@
 # Hints of `tessera check`
 
-There are two: a call may break what a function requires (all but the last part of this note), and a new state is dropped (the last part).
+There are three: a call may break what a function requires (most of this note), a new state is dropped (the last part), and a signature allows an effect that the
+function does not use.
+
+The third (bn-2nic, Bob, 2026-12-30) was a mistake until then. `uses` is an upper bound: a function that needs less must not force all its callers to change, so callers
+go by the signature. A caller that has the effect only because the called function says it gets no hint; functions that call each other do, if none of them needs it (`is_unused` in `src/effects.ml`).
 
 # A `requires` that may not hold (bn-3tz)
 

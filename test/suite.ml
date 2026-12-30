@@ -1011,7 +1011,8 @@ let hinted () =
         let on_dropped (one : Dropped.t) =
           hints := Printf.sprintf "%s%d:%d: %s drops %s, but %d:%d is %s" (if one.at.file = "main.tes" then "" else one.at.file ^ ":") one.at.line one.at.col one.callee one.ty one.used.line one.used.col one.old :: !hints
         in
-        match Files.program ~on_call ~on_dropped ~read "main.tes" (snd (List.hd files)) with
+        let on_unused (one : Effects.unused) = hints := Printf.sprintf "%s%d:%d: %s does not use %s" (if one.at.file = "main.tes" then "" else one.at.file ^ ":") one.at.line one.at.col one.who one.what :: !hints in
+        match Files.program ~on_call ~on_dropped ~on_unused ~read "main.tes" (snd (List.hd files)) with
         | Ok _, _ -> if !hints = [] then "proven" else String.concat "\n" (List.rev !hints)
         | Error ((pos, why) :: _), _ -> Printf.sprintf "%d:%d: %s" pos.line pos.col why
         | Error [], _ -> "refused"

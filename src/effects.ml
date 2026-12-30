@@ -183,17 +183,42 @@ and given ~library ~holds (f : T.func) =
   (match T.the_body f with Some body -> List.iter (go []) (T.conditions f @ [ body ]) | None -> found := [ (None, f.at) ]);
   List.rev !found
 
+(* An effect in a signature that the function has no use for. That is no mistake (bn-2nic), only a hint of `tessera check`. *)
+type unused = { at : pos; who : string; what : string }
+
 (* Who mentions a function has its effects: whether it is called here, handed on, or kept in a record or a list for later. So no
    effect gets lost, and nobody has to follow where functions go. Whoever takes a function needs no word about it, since the
    effects count where the function comes from.
 
-   `library`: its functions, which are right already. Gives the mistakes. *)
+   `uses` is an upper bound: callers go by it, also where the function needs less. So one that needs less some day changes no caller.
+
+   `library`: its functions, which are right already. Gives the mistakes, and what is unused if there are none. *)
 (* Functions that are called where nobody writes their name can have no effects, and their signature cannot say any: why not? *)
 let has_none id =
   let own = snd (split_name (snd (split_file id))) in
   if is_unnamed own then Some "what stands below a type without a name, such as its look in a text, has no effects; write a function with a name"
   else if is_json own then Some (own ^ " is called wherever JSON is made or read, so it has no effects")
   else None
+
+(* A number for each function; those that call each other, also through others, have the same (Tarjan's algorithm). *)
+let groups functions =
+  let calls = Hashtbl.create 64 and index = Hashtbl.create 64 and group = Hashtbl.create 64 in
+  List.iter (fun (id, called) -> Hashtbl.replace calls id called) functions;
+  let waiting = ref [] in
+  (* The first function of all that it reaches and that are still waiting. *)
+  let rec visit id =
+    match Hashtbl.find_opt index id with
+    | Some n -> if Hashtbl.mem group id then max_int else n
+    | None ->
+        let n = Hashtbl.length index in
+        Hashtbl.replace index id n;
+        waiting := id :: !waiting;
+        let low = List.fold_left (fun low other -> if Hashtbl.mem calls other then min low (visit other) else low) n (Hashtbl.find calls id) in
+        let rec take = function other :: rest -> Hashtbl.replace group other n; if other = id then waiting := rest else take rest | [] -> () in
+        if low = n then (take !waiting; max_int) else low
+  in
+  List.iter (fun (id, _) -> ignore (visit id)) functions;
+  group
 
 let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let found = ref [] in
@@ -213,7 +238,8 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
       (fun summary -> List.filter_map (fun f -> Option.map (fun uses -> (f.id, (f, uses, Option.value f.body ~default:[]))) f.written) summary.functions)
       summaries
   in
-  (* What each of these functions really does. The signature counts for what is not among them, and for what the runtime has. *)
+  (* What each of these functions does: first what really happens, then with all that signatures say beyond that. Only the signature counts for what is not
+     among them, and for what the runtime has. *)
   let real = Hashtbl.create 16 in
   let real_of id = match Hashtbl.find_opt real id with Some some -> some | None -> (find id).says in
   List.iter (fun (id, (f, _, _)) -> if f.body <> None then Hashtbl.replace real id []) own;
@@ -231,21 +257,21 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let outside = Hashtbl.create 16 in
   Hashtbl.iter (fun other _ -> if not (Hashtbl.mem real other) then Hashtbl.replace outside other ()) callers;
   Hashtbl.iter (fun other () -> List.iter (fun one -> spread one (Hashtbl.find_all callers other)) (find other).says) outside;
+  let truth = Hashtbl.copy real in
+  let unused = List.concat_map (fun (id, (_, uses, _)) -> List.filter_map (fun (one, pos) -> if List.mem one (real_of id) then None else Some (id, one, pos)) uses) own in
+  List.iter (fun (id, one, _) -> spread one [ id ]) unused;
   List.iter
-    (fun (id, (f, uses, mentioned)) ->
-      (* What the others really do, not what they say: so all signatures on the way get their message at once. *)
+    (fun (id, (f, _, mentioned)) ->
+      (* Also what the others do without saying it: so all signatures on the way get their message at once. *)
       let missing (id, _) = List.filter (fun one -> not (List.mem one f.says)) (real_of id) in
       (* Rather another function than this one itself. *)
       let others, itself = List.partition (fun (other, _) -> other <> id) mentioned in
-      (match (List.find_opt (fun one -> missing one <> []) (others @ itself), has_none id) with
+      match (List.find_opt (fun one -> missing one <> []) (others @ itself), has_none id) with
       | Some ((other, pos) as one), Some why -> mistake pos "%s uses %s, but %s" (short pos other) (list (missing one)) why
       | Some ((other, pos) as one), None ->
           let needed = List.concat_map (fun (id, _) -> real_of id) mentioned in
           mistake pos "%s uses %s, so %s does too; its signature needs 'uses %s'" (short pos other) (list (missing one)) (short pos id) (list needed)
-      | None, _ -> ());
-      List.iter
-        (fun (one, pos) -> if not (List.mem one (real_of id)) then mistake pos "%s does not use %s; take it out of the signature" (short pos id) one)
-        uses)
+      | None, _ -> ())
     own;
   (* A function that the value holds may have effects too, and no type says whether. Then it is not called in f"{value}", a < b or toJson(value), not even far below. *)
   let calls_it who =
@@ -266,10 +292,13 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
           let who_has_none = if is_rule id then "the rule of a type" else if is_json (snd (split_name (snd (split_file id)))) then "toJson, which is called wherever JSON is made," else "what stands below a type without a name, such as its look in a text," in
           mistake pos "%s calls a function that the value holds. It may have effects, but %s has none; call it earlier and keep in a field what it gives, or write a function with a name" what who_has_none)
     own;
-  (* Here, too, what it really does: a `uses` that is missing or too much there is no reason for another message, or for none, here. *)
+  (* Here, too, with what it does without saying it: a `uses` that is missing there is no reason for no message here. *)
   let nowhere why mentions =
     match List.find_opt (fun (id, _) -> real_of id <> []) mentions with
-    | Some (id, pos) -> mistake pos "%s uses %s, and %s" (short pos id) (list (real_of id)) why
+    | Some (id, pos) ->
+        let is_idle = Hashtbl.find_opt truth id = Some [] in
+        mistake pos "%s uses %s, and %s%s" (short pos id) (list (real_of id)) why
+          (if is_idle then Printf.sprintf ". But neither %s nor what it calls needs any of it: then take it out of their signatures" (short pos id) else "")
     | None -> ()
   in
   List.iter (fun (id, (f, _, _)) -> List.iter (nowhere (if is_rule id then "the rule of a type has no effects" else "a condition in a signature has no effects")) f.conditions) own;
@@ -277,4 +306,15 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
     nowhere (if is_default name then "a default is a fixed value; give this field its value where the record is made" else "a constant is only a value; write a function") value
   in
   List.iter (fun summary -> List.iter constant summary.constants; List.iter (nowhere "in a test this is not built yet") summary.tests) summaries;
-  List.sort_uniq compare !found
+  (* Not if it calls another one that says it: then its own signature has to. But of functions that call each other, none has it only because of the others. *)
+  let hints =
+    lazy
+      (let group = if unused = [] then Hashtbl.create 1 else groups (List.map (fun (id, (_, _, mentioned)) -> (id, List.map fst mentioned)) own) in
+       let needed = Hashtbl.create 16 in
+       let is_with_it id other = match Hashtbl.find_opt group other with Some n -> n = Hashtbl.find group id | None -> false in
+       let note (id, (_, _, mentioned)) = List.iter (fun (other, _) -> if not (is_with_it id other) then List.iter (fun one -> Hashtbl.replace needed (Hashtbl.find group id, one) ()) (real_of other)) mentioned in
+       if unused <> [] then List.iter note own;
+       let left = List.filter (fun (id, one, _) -> not (Hashtbl.mem needed (Hashtbl.find group id, one))) unused in
+       List.sort compare (List.map (fun (id, what, at) -> { at; who = short at id; what }) left))
+  in
+  (List.sort_uniq compare !found, hints)

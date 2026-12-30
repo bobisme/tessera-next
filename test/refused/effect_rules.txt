@@ -20,10 +20,8 @@ pub total(p: String) → Result I64 IOError
   ← deep.read(p)
 -- deep.tes:2:48: fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
 -- 4:39: deep.read uses fs.read, so top does too; its signature needs 'uses fs.read'
--- 5:41: wide.total uses fs.read, so again does too; its signature needs 'uses fs.read'
--- 7:8: main does not use args; take it out of the signature
+-- 5:41: wide.total uses stdout, fs.read, so again does too; its signature needs 'uses stdout, fs.read'
 -- 9:7: top uses fs.read, so main does too; its signature needs 'uses stdout, fs.read'
--- wide.tes:3:8: total does not use stdout; take it out of the signature
 -- wide.tes:4:5: deep.read uses fs.read, so total does too; its signature needs 'uses fs.read'
 
 == another function rather than the one itself, and all effects that it needs
@@ -53,9 +51,8 @@ c(n: I64) → Result Unit IOError
 d(n: I64) → I64
   uses args
   ← if n = 0 then 0 else d(n - 1)
--- 2:61: b uses stdout, so a does too; its signature needs 'uses stdout'
--- 7:8: c does not use args; take it out of the signature
--- 10:8: d does not use args; take it out of the signature
+-- 2:61: b uses args, stdout, so a does too; its signature needs 'uses args, stdout'
+-- 5:38: c uses args, so b does too; its signature needs 'uses args, stdout'
 
 == below a type: a name, an operator, a look in a text
 use std.io
@@ -98,7 +95,6 @@ h(n: I64) → I64
 -- 9:13: quiet uses stdout, and a condition in a signature has no effects
 -- 10:11: say uses stdout, and a condition in a signature has no effects
 -- 12:21: say uses stdout, and a condition in a signature has no effects
--- 16:8: h does not use stdout; take it out of the signature
 -- 17:12: io.print uses stdout, and a condition in a signature has no effects
 
 == a constant of another file, a default, rows and bindings of a test
@@ -176,7 +172,7 @@ type Money ← ⟨cents: I64⟩
 written(m: Money) → String ← toJson([m])
 -- 3:37: io.print uses stdout, but toJson is called wherever JSON is made or read, so it has no effects
 
-== a constant and a test go by what a function does, not by what its signature says
+== a constant and a test go by what a signature allows, and by what a function does without saying it
 use std.io
 two(n: I64) → I64
   uses stdout
@@ -188,7 +184,8 @@ say(n: I64) → Bool ← io.print(f"{n}") is Ok(_)
 other ← say(1)
 test "too little"
   assert say(1)
--- 3:8: two does not use stdout; take it out of the signature
+-- 5:7: two uses stdout, and a constant is only a value; write a function. But neither two nor what it calls needs any of it: then take it out of their signatures
+-- 7:10: two uses stdout, and in a test this is not built yet. But neither two nor what it calls needs any of it: then take it out of their signatures
 -- 8:22: io.print uses stdout, so say does too; its signature needs 'uses stdout'
 -- 9:9: say uses stdout, and a constant is only a value; write a function
 -- 11:10: say uses stdout, and in a test this is not built yet

@@ -173,7 +173,6 @@ c(m: Mark) → String
 -- 3:36: read uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
 -- 4:54: fs.readText uses fs.read, but fromJson is called wherever JSON is made or read, so it has no effects
 -- 5:47: fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
--- 9:8: c does not use fs.read; take it out of the signature
 
 == what has no JSON is found in a wide type, more than 100 types deep, and where a deep one comes first
 type A0 ← I64 → I64

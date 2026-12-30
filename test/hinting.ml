@@ -56,6 +56,13 @@ let command (tessera : tessera) (check : Keys.check) cache =
   Build.write_file main (state ^ use "f" ^ need ^ "g(n: I64) → I64 ← need(n)\n");
   let tail = String.sub head 20 (String.length head - 20) in
   hints (Printf.sprintf "%s%sAnd %s  need requires n > 0: %s:9:19\n%s" drops (dropped 4) tail main repair);
+  (* An effect that is not used: ten of them, and all. *)
+  let allow = "a good program. But these signatures allow more than the function does:\n" in
+  let take_out = "Take it out, unless callers should be ready for it: they have to say it too.\n" in
+  let unused i = Printf.sprintf "  %s:%d:8: f%d does not use stdout\n" main ((3 * i) + 2) i in
+  Build.write_file main (String.concat "" (List.init 11 (fun i -> Printf.sprintf "f%d(n: I64) → I64\n  uses stdout\n  ← n\n" i)));
+  hints (Printf.sprintf "%s%s  and 1 more: tessera check %s --all\n%s" allow (String.concat "" (List.init 10 unused)) main take_out);
+  hints ~all:true (allow ^ String.concat "" (List.init 11 unused) ^ take_out);
   (* ---- with git ---- *)
   git [ "init"; "-q" ];
   Build.write_file main (need ^ "f(n: I64) → I64 ← need(n)\n");
@@ -86,6 +93,12 @@ let command (tessera : tessera) (check : Keys.check) cache =
   hints (drops ^ dropped 4 ^ count 1);
   Build.write_file main (start ^ "g(n: I64) → I64 ← need(safe(n))\n");
   git [ "commit"; "-qam"; "back" ];
+  (* An effect that the last commit had as well. *)
+  Build.write_file main "f(n: I64) → I64\n  uses stdout\n  ← n\n";
+  git [ "commit"; "-qam"; "effects" ];
+  hints (count ~only:true 1);
+  Build.write_file main (start ^ "g(n: I64) → I64 ← need(safe(n))\n");
+  git [ "commit"; "-qam"; "back again" ];
   (* The definition itself has changed. *)
   Build.write_file main (Str.global_replace (Str.regexp_string "← need(n)") "← need(n) + 1" start ^ "g(n: I64) → I64 ← need(safe(n))\n");
   hints (Printf.sprintf "%s  need requires n > 0: %s:5:19\n%s" head main repair);
