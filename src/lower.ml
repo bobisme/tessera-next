@@ -82,29 +82,45 @@ let in_parts = { C.nowhere with what = "in parts" }
 
 let place_of_program s = if !here.file = "library" || !here = C.nowhere.pos then s.asked_by else !here
 
-(* A function that leads back to itself, and on the way a type parameter gets into a larger type: f([x]) in f(x: a). One that hands its types on as they are, as most that call
-   themselves, asks for no more. The own operation of a type, as in Tree.=, counts as one that does if it was asked for with several types. *)
-let calls_itself_with_more s id =
-  let rec has_var ty = match Types.look ty with Types.Var _ -> true | ty -> List.exists has_var (Types.parts_of ty) in
-  let is_larger ty = match Types.look ty with Types.Var _ -> false | ty -> has_var ty in
-  let seen = Hashtbl.create 16 in
-  let rec leads_back grown other =
-    (not (Hashtbl.mem seen (other, grown)))
-    && (Hashtbl.replace seen (other, grown) ();
-        match Option.bind (Hashtbl.find_opt s.program.functions other) the_body with
-        | None -> false
-        | Some body ->
-            let rec go (e : expr) =
-              (match e.e with
-              | Global (next, types) -> let grown = grown || List.exists is_larger types in (grown && next = id) || leads_back grown next
-              | _ -> false)
-              || List.exists go (children e)
-            in
-            go body)
+(* A function whose types get larger each time it leads back to itself, among those that these lead to: f([x]) in f(x: a). Followed for each type parameter, from what is
+   handed on: it has no end only if one gets back to itself and was put into a larger type on the way. f(x, [x]) in f(x: a, y: b) has one, since y goes nowhere. *)
+let calls_itself_with_more s ids =
+  let ways = Hashtbl.create 64 and seen = Hashtbl.create 16 in
+  let rec vars ty = match Types.look ty with Types.Var v -> [ v ] | ty -> List.concat_map vars (Types.parts_of ty) in
+  let is_larger ty = match Types.look ty with Types.Var _ -> false | _ -> true in
+  let own ty name = Option.to_list (own_function s.program ty name) in
+  let by_type (e : expr) =
+    match e.e with
+    (* And what the library may take from these types: sum a +, sort a <. *)
+    | Global (next, types) -> (next, types) :: List.concat_map (fun ty -> List.concat_map (own ty) [ "+"; "×"; "<" ]) types
+    | Arithmetic (op, a, _) -> own a.ty (Syntax.operator op)
+    | Compare ((Lt | Le | Gt | Ge), a, _) -> own a.ty "<"
+    | Show a -> Option.to_list (own_text s.program a.ty)
+    | _ -> []
   in
-  let is_sign = match String.rindex_opt id '.' with Some i when i + 1 < String.length id -> not (Spelling.is_name id.[i + 1]) | _ -> false in
-  let start = id ^ "<" in
-  (is_sign && Hashtbl.fold (fun name () n -> if String.starts_with ~prefix:start name then n + 1 else n) s.made 0 >= 4) || leads_back false id
+  let rec visit id =
+    if not (Hashtbl.mem seen id) then (
+      Hashtbl.replace seen id ();
+      Option.iter (go id) (Option.bind (Hashtbl.find_opt s.program.functions id) the_body))
+  and go id e =
+    List.iter
+      (fun (next, types) ->
+        (match Hashtbl.find_opt s.program.functions next with
+        | Some (f : func) when List.length f.types = List.length types ->
+            List.iter2 (fun param ty -> List.iter (fun v -> Hashtbl.add ways (id, v) ((next, param), is_larger ty)) (List.sort_uniq compare (vars ty))) f.types types
+        | _ -> ());
+        visit next)
+      (by_type e);
+    List.iter (go id) (children e)
+  in
+  List.iter visit ids;
+  let leads from goal =
+    let met = Hashtbl.create 16 in
+    let rec go at = at = goal || ((not (Hashtbl.mem met at)) && (Hashtbl.replace met at (); List.exists (fun (next, _) -> go next) (Hashtbl.find_all ways at))) in
+    go from
+  in
+  let grows = Hashtbl.fold (fun from (next, larger) found -> if larger && leads next from then fst from :: fst next :: found else found) ways [] in
+  match List.find_opt (fun id -> List.mem id grows) ids with Some id -> Some id | None -> List.nth_opt (List.sort compare grows) 0
 
 (* It is right, and check says so. But for each set of types there is a copy of the function, with all of them in its name. *)
 let too_large pos id types =
@@ -117,7 +133,7 @@ let without_end s what ty =
   let has_no_end = Types.has_no_end s.program.types in
   (match s.from with
   (* What the program asked for first: it is small, and `ty` has thousands of parts by now. *)
-  | Some (pos, id, types) when not (List.exists has_no_end types || calls_itself_with_more s id || has_no_end ty) -> too_large pos id types
+  | Some (pos, id, types) when not (List.exists has_no_end types || calls_itself_with_more s [ id ] <> None || has_no_end ty) -> too_large pos id types
   | None when not (has_no_end ty) -> too_large (place_of_program s) what [ ty ]
   | _ -> ());
   let table = s.program.types and words = "more and more types, and no code can be made for types without end" in
@@ -1130,10 +1146,15 @@ and copy_of s id types =
   (* Each set of types gets a copy, so without this a function that calls itself with a larger type each time would be made for ever. *)
   if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.program.types s.deep id types then
     if f.at.file = "library" then without_end s id (List.hd types)
-    else if not (calls_itself_with_more s id || List.exists (Types.has_no_end s.program.types) types) then (
-      let pos, id, types = match s.from with Some (pos, first, _) when first = id -> (pos, id, types) | _ -> (place_of_program s, id, types) in
-      too_large pos id types)
-    else Syntax.error f.at "%s calls itself, or what leads back to it, with a larger type each time, and no code can be made for types without end" (Scope.title id);
+    else (
+      let first, asked = match s.from with Some (pos, first, types) -> ([ first ], if first = id then (pos, id, types) else (place_of_program s, id, types)) | None -> ([], (place_of_program s, id, types)) in
+      let without_end id =
+        Syntax.error (Hashtbl.find s.program.functions id).at "%s calls itself, or what leads back to it, with a larger type each time, and no code can be made for types without end" (Scope.title id)
+      in
+      match calls_itself_with_more s (id :: first) with
+      | Some id -> without_end id
+      | None when List.exists (Types.has_no_end s.program.types) types -> without_end id
+      | None -> let pos, id, types = asked in too_large pos id types);
   let name = named id types in
   let result = kind_of s (concrete (List.combine f.types types) f.result) in
   match the_body f with

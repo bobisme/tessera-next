@@ -1011,6 +1011,7 @@ let without_end () =
 (* Types that grow for ever, and types that are only large: both are refused, and each is told what is true. *)
 let growing () =
   let tuple n x = "(" ^ String.concat ", " (List.init n (fun _ -> x)) ^ ")" in
+  let ten x = tuple 10 x in
   let f call = "f(x: a, n: I64) → I64 ← if n = 0 then 0 else " ^ call ^ "\n" in
   (* 8,191 parts, 12 deep. *)
   let twice = "twice(x: a) → (a, a) ← (x, x)\n" in
@@ -1029,6 +1030,12 @@ let growing () =
       (* 4 GB, when a type could have a million parts. *)
       ("two by 30", f ("g(" ^ tuple 30 "x" ^ ", n - 1)") ^ "g(x: a, n: I64) → I64 ← if n = 0 then 1 else f(" ^ tuple 30 "x" ^ ", n - 1)\n", "f(1, 3)", "f: without end");
       ("large, calls itself, six types", last ^ twice, "length([last([1], 0)]) + length(last([[1.5]], 0)) + length([last([true], 0)]) + length(last([\"a\"], 0)) + length(last([[1]], 0)) + length([last([" ^ v ^ "], 0)])", "last: too large");
+      (* What gets larger is not what comes back. *)
+      ("large, wrapped and dropped", twice ^ "f(x: a, n: I64) → I64 ← if n = 0 then 0 else g([x], n - 1)\ng(y: b, n: I64) → I64 ← if n = 0 then 0 else f(n, n - 1)\n", "f(" ^ v ^ ", 3)", "f: too large");
+      ("large, wrapped for the other parameter", twice ^ "f(x: a, y: b, n: I64) → I64 ← if n = 0 then 0 else f(x, [x], n - 1)\n", "f(" ^ v ^ ", 1, 3)", "f: too large");
+      (* The function that is too large only gets what another one makes larger. *)
+      ("met in another function", Printf.sprintf "h(x: a) → I64 ← 1\nf(x: a, n: I64) → I64 ← if n = 0 then 0 else h(%s) + f(%s, n - 1)\n" (ten "x") (ten "x"), "f(1, 3)", "f: without end");
+      ("by an own + and sum", "type Own a ← ⟨it: a, n: I64⟩\n  (x: Own a) + (y: Own a) ← ⟨it: x.it, n: f(⟨it: [x.it], n: 1⟩)⟩\n  0 ← ⟨it: must(None), n: 0⟩\nf(x: Own a) → I64 ← sum([x, x]).n\n", "f(⟨it: 1, n: 1⟩)", "f: f with I64 leads to more and more types, and no code can be made for types without end");
       ("large, a tree of it", "type Tree a ← Leaf | Node(Tree a, a, Tree a)\n" ^ twice, "(if Tree.Node(Tree.Leaf, " ^ v ^ ", Tree.Leaf) = Tree.Leaf then 1 else 2)", "equal: too large");
     ]
   in

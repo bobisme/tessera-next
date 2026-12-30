@@ -133,8 +133,8 @@ src/ramp_stubs.c
 
 == a right program with a large type is said to call itself for ever
 src/lower.ml
---     else if not (calls_itself_with_more s id ||
-++     else if not (calls_itself_with_more s id || types <> [] ||
+--       | None when List.exists (Types.has_no_end s.program.types) types -> without_end id
+++       | None when types <> [] -> without_end id
 
 == a type that gets a hundred times as large each time takes all memory
 src/types.ml
@@ -143,8 +143,23 @@ src/types.ml
 
 == what gets back as it was counts as larger
 src/lower.ml
---   let is_larger ty = match Types.look ty with Types.Var _ -> false | ty -> has_var ty in
-++   let is_larger ty = has_var ty in
+--   let is_larger ty = match Types.look ty with Types.Var _ -> false | _ -> true in
+++   let is_larger _ = true in
+
+== a type parameter that goes nowhere counts as one that comes back
+src/lower.ml
+--     let rec go at = at = goal ||
+++     let rec go at = fst at = fst goal ||
+
+== only the function that is too large is looked at, not those that lead to it
+src/lower.ml
+--       match calls_itself_with_more s (id :: first) with
+++       match calls_itself_with_more s (id :: List.filter (( = ) id) first) with
+
+== the + that sum takes from a type is not looked at
+src/lower.ml
+-- (own ty) [ "+"; "×"; "<" ]) types
+++ (own ty) [ "<" ]) types
 
 == a type may have a million parts before it is too large
 src/types.ml
