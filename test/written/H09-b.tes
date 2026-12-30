@@ -1,0 +1,71 @@
+# Sets a text in lines of a given width. Blank lines separate the paragraphs, and "# " starts a headline.
+
+type Width ← I64[10..]
+
+type Block ← Headline(Array String) | Paragraph(Array String)
+
+parseWidth(line: String) → Result Width String ←
+  match I64.parse(trim(line))
+    Ok(n) if n ≥ 10 → Ok(n)
+    _ → Err(f"\"{line}\" is not a width of 10 or more")
+
+readBlock(rows: Array String) → Block ←
+  match flatMap(rows, words)
+    ["#", ..title] → Block.Headline(title)
+    text → Block.Paragraph(text)
+
+## How long a line of these words is, with one blank between two.
+lineLength(line: Array String) → I64 ← sum(map(line, length)) + length(line) - 1
+
+## Puts as many words into each line as fit. Longer words are cut into pieces.
+fill(text: Array String, width: Width) → Array (Array String [1..]) ←
+  pieces ← flatMap(text, word ↦ map(chunks(toRunes(word), width), String.from))
+  fold(pieces, [], (done, piece) ↦ match done
+    [..before, line] if lineLength(line) + 1 + length(piece) ≤ width → [..before, [..line, piece]]
+    _ → [..done, [piece]])
+
+blanks(n: I64[0..]) → String ← padEnd("", n, ' ')
+
+## Widens the gaps until the line has the width, the first ones by one more if it does not come out even.
+stretch(line: Array String [1..], width: Width) → String
+  requires lineLength(line) ≤ width
+  ←
+  gaps ← length(line) - 1
+  if gaps = 0 then padEnd(line[0], width, ' ')
+  else
+    missing ← width - lineLength(line)
+    each ← 1 + missing // gaps
+    wider ← modulo(missing, gaps)
+    parts ← map(enumerate(line), ((i, word)) ↦
+      if i = 0 then word else f"{blanks(if i ≤ wider then each + 1 else each)}{word}")
+    join(parts, "")
+
+center(text: String, width: Width) → String
+  requires length(text) ≤ width
+  ← f"{blanks((width - length(text)) // 2)}{text}"
+
+setBlock(block: Block, width: Width) → Array String ←
+  match block
+    Headline(title) → map(fill(title, width), line ↦ center(join(line, " "), width))
+    Paragraph(text) → match fill(text, width)
+      [..before, last] → [..map(before, stretch(_, width)), join(last, " ")]
+      [] → []
+
+layout(input: String) → Result String String ←
+  match lines(input)
+    [] → Err("the first line has to be the width")
+    [first, ..rest] →
+      width ← parseWidth(first)?
+      blocks ← chunkBy(rest, isBlank) → filter(((blank, _)) ↦ ¬blank) → map(((_, rows)) ↦ readBlock(rows))
+      Ok(join(map(blocks, block ↦ join(setBlock(block, width), "\n")), "\n\n"))
+
+test layout
+  "stretched": "10\naa bb cc dd ee" ⇒ Ok("aa  bb  cc\ndd ee")
+  "headline": "10\n# Hello\n\nyou" ⇒ Ok("  Hello\n\nyou")
+  "cut": "10\nabcdefghijklm" ⇒ Ok("abcdefghij\nklm")
+  "too narrow": "9\na" ⇒ Err("\"9\" is not a width of 10 or more")
+
+property "all lines but the last are exactly as wide as wanted"
+  for lengths: Array I64[1..=30], width: I64[10..=20]
+    text ← map(lengths, n ↦ padEnd("", n, 'x'))
+    assert all(dropLast(setBlock(Block.Paragraph(text), width), 1), line ↦ length(line) = width)

@@ -1,0 +1,29 @@
+mean(xs: Array F64 [1..]) → F64 ← sum(xs) ÷ F64.from(length(xs))
+
+## The mean of each stretch of `width` neighbors: the first one starts at the first item, the last one ends at the last.
+movingAverages(series: Array F64 [n], width: I64[1..=n]) → Array F64 [n - width + 1] ←
+  map(windows(series, width), mean)
+
+## The averages over 3 neighbors with one decimal, or "too short".
+report(series: Array F64) → String ←
+  if length(series) ≥ 3 then
+    averages ← movingAverages(series, 3)
+    join(map(averages, x ↦ formatFixed(x, 1)), " ")
+  else "too short"
+
+test movingAverages
+  "width 2": [1.0, 3.0, 5.0], 2 ⇒ [2.0, 4.0]
+  "width 1 changes nothing": [1.0, 3.0, 5.0], 1 ⇒ [1.0, 3.0, 5.0]
+  "all of them": [1.0, 3.0, 5.0], 3 ⇒ [3.0]
+
+test report
+  [1.0, 2.0, 3.0, 7.0] ⇒ "2.0 4.0"
+  [1.0, 2.0, 3.0] ⇒ "2.0"
+  [1.0, 2.0] ⇒ "too short"
+  [] ⇒ "too short"
+
+property "an even series stays even"
+  for one: I64[1..=20], width: I64[1..=20]
+    count ← max(one, width)
+    series ← Array.repeat(count, 2.0)
+    assert movingAverages(series, width) = Array.repeat(count - width + 1, 2.0) ± 0.000001

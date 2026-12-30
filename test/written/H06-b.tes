@@ -1,0 +1,59 @@
+# Shows one page of a list, and under it the numbers of the pages around it.
+
+type Size ← I64[1..=50]
+
+type Problem ← BadHeader(String) | NoSuchPage(I64, I64)
+
+## The first line: which page, and how many items stand on one.
+parseHeader(line: String) → Result (page: I64[1..], size: Size) Problem ←
+  match map(words(line), I64.parse)
+    [Ok(page), Ok(size)] if 1 ≤ page ∧ 1 ≤ size ≤ 50 → Ok((page, size))
+    _ → Err(Problem.BadHeader(line))
+
+## An empty list has one page, too.
+pageCount(items: I64[0..], size: Size) → I64[1..] ← max(1, (items + size - 1) // size)
+
+pageOf(items: Array a, page: I64[1..], size: Size) → Array a ← items → drop((page - 1) × size) → take(size)
+
+## At most `width` characters, with "…" at the end if something is missing.
+shorten(text: String, width: I64[1..]) → String ←
+  if length(text) ≤ width then text else f"{slice(text, 0, width - 1)}…"
+
+## Two pages to each side, as far as they exist: "1 2 [3] 4 5".
+pageLine(pages: I64[1..], current: I64[1..=pages]) → String ←
+  near ← max(1, current - 2)..=min(pages, current + 2)
+  join(map(near, p ↦ if p = current then f"[{p}]" else f"{p}"), " ")
+
+show(input: String, width: I64[1..]) → Result String Problem ←
+  match lines(input)
+    [] → Err(Problem.BadHeader(""))
+    [header, ..items] →
+      (page, size) ← parseHeader(header)?
+      pages ← pageCount(length(items), size)
+      guard page ≤ pages else Err(Problem.NoSuchPage(page, pages))
+      shown ← map(pageOf(items, page, size), shorten(_, width))
+      Ok(join([..shown, pageLine(pages, page)], "\n"))
+
+test pageCount
+  0, 10 ⇒ 1
+  10, 10 ⇒ 1
+  11, 10 ⇒ 2
+
+test shorten
+  "fits": "abc", 3 ⇒ "abc"
+  "too long": "abcd", 3 ⇒ "ab…"
+
+test pageLine
+  9, 3 ⇒ "1 2 [3] 4 5"
+  2, 1 ⇒ "[1] 2"
+  5, 5 ⇒ "3 4 [5]"
+
+test show
+  "second page": "2 2\none\ntwo\nthree\nfour\nfive", 4 ⇒ Ok("thr…\nfour\n1 [2] 3")
+  "behind the end": "4 2\none", 4 ⇒ Err(Problem.NoSuchPage(4, 1))
+  "size too large": "1 51\none", 4 ⇒ Err(Problem.BadHeader("1 51"))
+
+property "all pages together are the list"
+  for items: Array I64, size: Size
+    pages ← 1..=pageCount(length(items), size)
+    assert flatMap(pages, p ↦ pageOf(items, p, size)) = items

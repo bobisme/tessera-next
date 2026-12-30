@@ -1,0 +1,25 @@
+# Sums of products: what each of many orders costs.
+
+## A count or a price. Below 0 for what is given back.
+type Amount ← I64[-10000..=10000]
+
+## The first count times the first price, and so on, all added up.
+cost(counts: Array Amount [n], prices: Array Amount [n]) → I64 ← sum(counts × prices)
+
+## One sum for each row: the counts of an order with the prices in the same row.
+costs(counts: Array Amount [m, n], prices: Array Amount [m, n]) → Array I64 [m] ←
+  zipWith(counts, prices, cost)
+
+test cost
+  [2, 0, 1], [10, 99, 5] ⇒ 25
+  "given back": [-1, 2], [10, 3] ⇒ -4
+
+test costs
+  "the example of the task": [[2, 0, 1], [1, 1, 1]], [[10, 99, 5], [1, 2, 3]] ⇒ [25, 6]
+  "one order": [[3]], [[-7]] ⇒ [-21]
+
+property "counts and prices can change places"
+  for items: Array ((Amount, Amount), (Amount, Amount))
+    counts ← map(items, (((a, b), _)) ↦ [a, b])
+    prices ← map(items, ((_, (c, d))) ↦ [c, d])
+    assert costs(counts, prices) = costs(prices, counts)

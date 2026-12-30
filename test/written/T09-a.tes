@@ -1,0 +1,43 @@
+## The first `count` rows for training, the others for testing.
+splitAt(rows: Array a [n], count: I64[0..=n]) → (training: Array a [count], testing: Array a [n - count]) ←
+  (take(rows, count), drop(rows, count))
+
+## 80 % for training, rounded down, and the others for testing.
+split80(rows: Array a [n]) → (training: Array a, testing: Array a) ← splitAt(rows, n × 80 // 100)
+
+## Two halves; of an odd number of rows the second one has one more.
+halves(rows: Array a [n]) → (training: Array a, testing: Array a) ← splitAt(rows, n // 2)
+
+## `k` parts in the order of the rows. The sizes differ by 1 at most; with fewer than `k` rows some are empty.
+parts(rows: Array a [n], k: I64[1..]) → Array (Array a) [k] ←
+  map(0..<k, i ↦ slice(rows, i × n // k, (i + 1) × n // k))
+
+test splitAt
+  [1, 2, 3], 2 ⇒ ([1, 2], [3])
+  "all for training": [1, 2], 2 ⇒ ([1, 2], [])
+  "nothing for training": [1, 2], 0 ⇒ ([], [1, 2])
+
+test split80
+  [1, 2, 3, 4, 5] ⇒ ([1, 2, 3, 4], [5])
+  "rounded down": [1, 2, 3] ⇒ ([1, 2], [3])
+
+test halves
+  [1, 2, 3, 4] ⇒ ([1, 2], [3, 4])
+  [1, 2, 3] ⇒ ([1], [2, 3])
+
+test parts
+  [1, 2, 3, 4, 5, 6, 7], 3 ⇒ [[1, 2], [3, 4], [5, 6, 7]]
+  "more parts than rows": [1, 2], 3 ⇒ [[], [1], [2]]
+
+property "no row is lost, and the sizes are nearly the same"
+  for rows: Array I64, k: I64[1..=10]
+    all ← parts(rows, k)
+    sizes ← map(all, length)
+    assert flatten(all) = rows
+    assert must(max(sizes)) - must(min(sizes)) ≤ 1
+
+property "both parts together are the rows"
+  for rows: Array I64
+    (training, testing) ← split80(rows)
+    assert [..training, ..testing] = rows
+    assert length(training) ≥ length(testing) ∨ length(rows) < 2

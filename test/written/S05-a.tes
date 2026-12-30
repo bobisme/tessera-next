@@ -1,0 +1,30 @@
+# Shares by row and by column: a table so that each row adds up to 1, and so that each column does.
+
+type Shares [m, n] ← ⟨by_row: Array F64 [m, n], by_column: Array F64 [m, n]⟩
+
+## Each number divided by the sum of all; only zeros if that is 0.
+rowShares(row: Array F64 [n]) → Array F64 [n] ←
+  total ← sum(row)
+  if total = 0.0 then map(row, _ ↦ 0.0) else row ÷ total
+
+shares(table: Array F64 [m, n]) → Shares [m, n] ←
+  totals ← map(transpose(table), sum)
+  ⟨
+    by_row: map(table, rowShares),
+    by_column: map(table, row ↦ zipWith(row, totals, (x, total) ↦ if total = 0.0 then 0.0 else x ÷ total))
+  ⟩
+
+test rowShares
+  [1.0, 3.0] ⇒ [0.25, 0.75]
+  "nothing to share": [0.0, 0.0] ⇒ [0.0, 0.0]
+
+test "the example of the task"
+  found ← shares([[1.0, 3.0], [0.0, 0.0], [1.0, 1.0]])
+  assert found.by_row = [[0.25, 0.75], [0.0, 0.0], [0.5, 0.5]] ± 0.000001
+  assert found.by_column = [[0.5, 0.75], [0.0, 0.0], [0.5, 0.25]] ± 0.000001
+
+property "each row adds up to 1, or to 0 if it has only zeros"
+  for a: I64[0..=1000], b: I64[0..=1000], c: I64[0..=1000]
+    row ← map([a, b, c], F64.from)
+    wanted ← if a + b + c = 0 then 0.0 else 1.0
+    assert sum(rowShares(row)) = wanted ± 0.000001

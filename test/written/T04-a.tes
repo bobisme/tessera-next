@@ -1,0 +1,51 @@
+## A day of the week: 1 is Monday, 7 is Sunday.
+type Day ← I64[1..=7]
+type Workday ← I64[1..=5]
+
+dayNames: Array String [7] ←
+  ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+nameOf(day: Day) → String ← dayNames[day - 1]
+
+## The three letters that stand for a day in a text, such as "wed".
+shortName(day: Day) → String ← lower(slice(nameOf(day), 0, 3))
+
+dayAfter(day: Day) → Day ← if day = 7 then 1 else day + 1
+
+## The day `n` days later, or earlier if `n` is negative.
+later(day: Day, n: I64) → Day ← modulo(day - 1 + modulo(n, 7), 7) + 1
+
+parseDay(word: String) → Result Day String ←
+  okOr(find(1..=7, day ↦ shortName(day) = lower(word)), f"\"{word}\" is no day")
+
+parseDays(text: String) → Result (Array Day) String ← tryMap(words(text), parseDay)
+
+workdays(days: Array Day) → Array Workday ← filter(days, day ↦ day ≤ 5)
+
+test nameOf
+  1 ⇒ "Monday"
+  7 ⇒ "Sunday"
+
+test dayAfter
+  3 ⇒ 4
+  "a new week": 7 ⇒ 1
+
+test later
+  1, 9 ⇒ 3
+  "back over the start of the week": 1, -1 ⇒ 7
+  4, 0 ⇒ 4
+
+test parseDays
+  "mon wed sun" ⇒ Ok([1, 3, 7])
+  "Capitals": "Mon" ⇒ Ok([1])
+  "mon wen sun" ⇒ Err("\"wen\" is no day")
+  "" ⇒ Ok([])
+
+test workdays
+  [6, 1, 5, 7, 1] ⇒ [1, 5, 1]
+
+property "there and back is the same day"
+  for day: Day, n: I64[-1000..=1000]
+    assert later(later(day, n), -n) = day
+    assert later(day, 1) = dayAfter(day)
+    assert parseDay(shortName(day)) = Ok(day)

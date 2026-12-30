@@ -1,0 +1,43 @@
+## All versions of the text, the oldest first, and the place of the one that is shown.
+type Editor ← ⟨versions: Array String [1..], now: I64[0..]⟩
+  requires now < length(versions)
+
+  text(e: Editor) → String ← e.versions[e.now]
+
+  ## Appends to the text. What was undone before is gone.
+  typed(e: Editor, more: String) → Editor ←
+    kept ← take(e.versions, e.now + 1)
+    ⟨versions: [..kept, f"{text(e)}{more}"], now: e.now + 1⟩
+
+  undo(e: Editor) → Editor ← if e.now = 0 then e else ⟨..e, now: e.now - 1⟩
+
+  redo(e: Editor) → Editor ←
+    if e.now + 1 < length(e.versions) then ⟨..e, now: e.now + 1⟩ else e
+
+type Action ← Type(String) | Undo | Redo
+
+empty: Editor ← ⟨versions: [""], now: 0⟩
+
+act(e: Editor, action: Action) → Editor ← match action
+  Type(more) → typed(e, more)
+  Undo → undo(e)
+  Redo → redo(e)
+
+## The text after all these actions, from an empty one.
+textAfter(actions: Array Action) → String ← text(fold(actions, empty, act))
+
+test textAfter
+  "nothing": [] ⇒ ""
+  "typing": [Action.Type("ab"), Action.Type("c")] ⇒ "abc"
+  "undo": [Action.Type("ab"), Action.Type("c"), Action.Undo] ⇒ "ab"
+  "undo and redo": [Action.Type("ab"), Action.Type("c"), Action.Undo, Action.Undo, Action.Redo] ⇒ "ab"
+  "nothing to undo": [Action.Undo, Action.Type("a"), Action.Undo, Action.Undo] ⇒ ""
+  "nothing to redo": [Action.Type("a"), Action.Redo] ⇒ "a"
+  "typing forgets what was undone": [Action.Type("a"), Action.Undo, Action.Type("b"), Action.Redo] ⇒ "b"
+
+property "undo takes back what was typed, and redo brings it again"
+  for actions: Array Action, more: String
+    before ← fold(actions, empty, act)
+    after ← typed(before, more)
+    assert text(undo(after)) = text(before)
+    assert redo(undo(after)) = after

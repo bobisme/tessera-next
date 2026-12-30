@@ -1,0 +1,29 @@
+# Labels as columns: one column for each label, with 1 where the label stands and 0 elsewhere.
+
+type Flag ← I64[0..=1]
+
+## `rows` has a row for each label of the input, in it a number for each name.
+type Columns [m, n] ← ⟨names: Array String [n], rows: Array I64 [m, n]⟩
+
+## One row: 1 below the name that is the label.
+flags(label: String, names: Array String [n]) → Array Flag [n] ←
+  map(names, name ↦ if name = label then 1 else 0)
+
+columns(labels: Array String [m]) → Columns [m, _] ←
+  names ← sort(distinct(labels))
+  ⟨names, rows: map(labels, label ↦ flags(label, names))⟩
+
+test flags
+  "red", ["blue", "red"] ⇒ [0, 1]
+  "unknown": "pink", ["blue", "red"] ⇒ [0, 0]
+
+test columns
+  "the example": ["red", "blue", "red", "green"]
+    ⇒ ⟨names: ["blue", "green", "red"], rows: [[0, 0, 1], [1, 0, 0], [0, 0, 1], [0, 1, 0]]⟩
+  "one label": ["a"] ⇒ ⟨names: ["a"], rows: [[1]]⟩
+
+property "each row has a single 1, below its label"
+  for labels: Array String
+    found ← columns(labels)
+    assert all(found.rows, row ↦ sum(row) = 1)
+    assert map(found.rows, row ↦ found.names[must(indexOf(row, 1))]) = labels

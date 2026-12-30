@@ -1,0 +1,54 @@
+## One sale: the price of a piece and how much was sold at it.
+type Sale ← ⟨price: F64, amount: F64⟩
+  requires 0.0 ≤ price
+  requires 0.0 < amount
+
+number(word: String) → Result F64 String ← okOr(F64.parse(word), f"\"{word}\" is not a number")
+
+parseSale(line: String) → Result Sale String ←
+  match words(line)
+    [price, amount] →
+      sale ← Sale.make(⟨price: number(price)?, amount: number(amount)?⟩)
+      mapErr(sale, why ↦ f"broken rule: {why}")
+    found → Err(f"expected a price and an amount, got {length(found)} words")
+
+## All sales of the text; blank lines do not count.
+readSales(text: String) → Result (Array Sale) String ←
+  rows ← filter(enumerate(lines(text)), ((_, line)) ↦ ¬isBlank(line))
+  tryMap(rows, ((index, line)) ↦ context(parseSale(line), f"line {index + 1}"))
+
+mean(values: Array F64 [1..]) → F64 ← sum(values) ÷ F64.from(length(values))
+
+weightedMean(values: Array F64 [n], weights: Array F64 [n]) → F64
+  requires 0.0 < sum(weights)
+  ← sum(values × weights) ÷ sum(weights)
+
+report(text: String) → Result String String ←
+  sales ← readSales(text)?
+  guard ¬isEmpty(sales) else Err("there are no sales")
+  prices ← sales[].price
+  plain ← formatFixed(mean(prices), 2)
+  weighted ← formatFixed(weightedMean(prices, sales[].amount), 2)
+  Ok(f"mean {plain}, weighted {weighted}")
+
+test mean
+  [1.0, 3.0] ⇒ 2.0
+  [2.5] ⇒ 2.5
+
+test weightedMean
+  [1.0, 3.0], [1.0, 3.0] ⇒ 2.5
+
+test report
+  "two sales": "1 1\n3 3\n" ⇒ Ok("mean 2.00, weighted 2.50")
+  "a blank line between": "1.5 2\n\n2.5 2" ⇒ Ok("mean 2.00, weighted 2.00")
+  "nothing": "\n" ⇒ Err("there are no sales")
+  "a word": "1 1\n\n3 x" ⇒ Err("line 3: \"x\" is not a number")
+  "too short": "1" ⇒ Err("line 1: expected a price and an amount, got 1 words")
+
+test "an amount of 0 is refused"
+  assert report("1 0") is Err(_)
+
+property "the mean lies between the smallest and the largest"
+  for values: Array (I64[0..=1000]) [1..]
+    all ← map(values, F64.from)
+    assert must(min(all)) - 0.001 ≤ mean(all) ≤ must(max(all)) + 0.001

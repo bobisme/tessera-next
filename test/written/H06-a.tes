@@ -1,0 +1,62 @@
+# Shows one page of a list, and under it the numbers of the pages around it.
+# The input has "page size" in the first line, then the items.
+
+type Page ← I64[1..]
+type Size ← I64[1..=50]
+type Request ← ⟨page: Page, size: Size, items: Array String⟩
+type Problem ← BadFirstLine | BadPage(String) | BadSize(String) | NoSuchPage(I64, I64)
+
+parsePage(word: String) → Result Page Problem ←
+  okOr(andThen(toOption(I64.parse(word)), Page.from), Problem.BadPage(word))
+
+parseSize(word: String) → Result Size Problem ←
+  okOr(andThen(toOption(I64.parse(word)), Size.from), Problem.BadSize(word))
+
+parseRequest(input: String) → Result Request Problem ←
+  match lines(input)
+    [first, ..items] →
+      match words(first)
+        [page, size] → Ok(⟨page: parsePage(page)?, size: parseSize(size)?, items⟩)
+        _ → Err(Problem.BadFirstLine)
+    [] → Err(Problem.BadFirstLine)
+
+## An empty list has one page, too.
+pageCount(items: I64[0..], size: Size) → Page ← max(1, (items + size - 1) // size)
+
+## At most `width` characters; what is longer ends with "…".
+shorten(text: String, width: I64[1..]) → (short: String)
+  ensures length(short) ≤ width
+  ← if length(text) ≤ width then text else f"{slice(text, 0, width - 1)}…"
+
+## The current page in brackets, with up to two on each side.
+numberLine(page: I64[1..=pages], pages: Page) → String ←
+  around ← max(1, page - 2)..=min(pages, page + 2)
+  join(map(around, n ↦ if n = page then f"[{n}]" else f"{n}"), " ")
+
+showPage(input: String, width: I64[1..]) → Result String Problem ←
+  request ← parseRequest(input)?
+  pages ← pageCount(length(request.items), request.size)
+  guard request.page ≤ pages else Err(Problem.NoSuchPage(request.page, pages))
+  shown ← request.items → drop((request.page - 1) × request.size) → take(request.size)
+  Ok(join([..map(shown, shorten(_, width)), numberLine(request.page, pages)], "\n"))
+
+test shorten
+  "abc", 3 ⇒ "abc"
+  "abcd", 3 ⇒ "ab…"
+
+test numberLine
+  3, 9 ⇒ "1 2 [3] 4 5"
+  "at the start": 1, 2 ⇒ "[1] 2"
+  "at the end": 9, 9 ⇒ "7 8 [9]"
+
+test pageCount
+  0, 10 ⇒ 1
+  10, 10 ⇒ 1
+  11, 10 ⇒ 2
+
+test showPage
+  "2 2\napple\npear\nbanana\nfig\nplum", 5 ⇒ Ok("bana…\nfig\n1 [2] 3")
+  "4 2\napple", 5 ⇒ Err(Problem.NoSuchPage(4, 1))
+  "0 2\napple", 5 ⇒ Err(Problem.BadPage("0"))
+  "1 51\napple", 5 ⇒ Err(Problem.BadSize("51"))
+  "", 5 ⇒ Err(Problem.BadFirstLine)

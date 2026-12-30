@@ -1,0 +1,26 @@
+# Finds the places in a list that are higher than both neighbors.
+
+## Whether the number at this place is greater than each neighbor that it has.
+isPeak(numbers: Array I64 [n], i: Index [n]) → Bool ←
+  aboveLeft ← i = 0 ∨ numbers[i - 1] < numbers[i]
+  aboveRight ← i = n - 1 ∨ numbers[i + 1] < numbers[i]
+  aboveLeft ∧ aboveRight
+
+## The places of all peaks, counted from 0, in rising order.
+peaks(numbers: Array I64 [n]) → Array (Index [n]) ← filter(0..<n, i ↦ isPeak(numbers, i))
+
+test peaks
+  "the example": [1, 5, 2, 2, 7] ⇒ [1, 4]
+  "no neighbor": [3] ⇒ [0]
+  "two equal ones are no peak": [1, 4, 4, 1] ⇒ []
+  "the first": [2, 1] ⇒ [0]
+  "nothing": [] ⇒ []
+
+property "two peaks never stand side by side"
+  for numbers: Array I64
+    assert all(pairs(peaks(numbers)), ((a, b)) ↦ b - a ≥ 2)
+
+property "a greatest number that is there once is a peak"
+  for numbers: Array I64[0..=20]
+    most ← getOr(max(numbers), 0)
+    assert count(numbers, x ↦ x = most) ≠ 1 ∨ must(indexOf(numbers, most)) ∈ peaks(numbers)

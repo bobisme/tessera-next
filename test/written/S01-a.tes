@@ -1,0 +1,27 @@
+# Distances: from each point of one list straight to each point of another.
+
+## x and y.
+type Point ← (F64, F64)
+
+## A whole number near zero, for random points that cannot get too large.
+type Near ← I64[-1000..=1000]
+
+distance((ax, ay): Point, (bx, by): Point) → F64 ← sqrt((ax - bx)² + (ay - by)²)
+
+## A row for each point of `from`, in it a distance for each point of `to`.
+distances(from: Array Point [m], to: Array Point [n]) → Array F64 [m, n] ←
+  map(from, a ↦ map(to, b ↦ distance(a, b)))
+
+test distance
+  (0.0, 0.0), (3.0, 4.0) ⇒ 5.0
+  "the same point": (2.5, -1.0), (2.5, -1.0) ⇒ 0.0
+
+test "the example of the task"
+  found ← distances([(0.0, 0.0), (3.0, 0.0)], [(0.0, 4.0), (3.0, 4.0), (0.0, 0.0)])
+  assert found = [[4.0, 5.0, 0.0], [5.0, 4.0, 3.0]] ± 0.000001
+
+property "there and back is equally far"
+  for ax: Near, ay: Near, bx: Near, by: Near
+    a ← (F64.from(ax), F64.from(ay))
+    b ← (F64.from(bx), F64.from(by))
+    assert distance(a, b) = distance(b, a) ± 0.000001

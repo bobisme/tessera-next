@@ -1,0 +1,30 @@
+# Rows only once: takes out the rows of a table that were there before.
+
+## For each row whether an equal one stands above it.
+repeated(rows: Array I64 [m, n]) → Array Bool [m] ←
+  none: Set (Array I64) ← Set.from([])
+  (_, marks) ← mapFold(rows, none, (seen, row) ↦
+    old ← row ∈ seen
+    (insert(seen, row), old))
+  marks
+
+## Each different row at the place of its first appearance, and the places of the rows that were taken out.
+withoutRepeated(rows: Array I64 [m, n]) → (kept: Array I64 [_, n], removed: Array (Index [m])) ←
+  marks ← repeated(rows)
+  (removed, first) ← partition(0..<m, i ↦ marks[i])
+  (map(first, i ↦ rows[i]), removed)
+
+test repeated
+  [[1, 2], [3, 4], [1, 2]] ⇒ [false, false, true]
+
+test withoutRepeated
+  "the example of the task": [[1, 2], [3, 4], [1, 2], [2, 1]] ⇒ ([[1, 2], [3, 4], [2, 1]], [2])
+  "all equal": [[5], [5], [5]] ⇒ ([[5]], [1, 2])
+  "no rows": [] ⇒ ([], [])
+
+property "each row is kept or removed, and each different one is kept"
+  for items: Array (I64[0..=2], I64[0..=2])
+    rows ← map(items, ((a, b)) ↦ [a, b])
+    (kept, removed) ← withoutRepeated(rows)
+    assert length(kept) + length(removed) = length(rows)
+    assert kept = distinct(rows)

@@ -1,0 +1,45 @@
+type Millis ← I64[0..]
+type Run ← ⟨name: String, ms: Millis⟩
+
+## The one in the middle, or the mean of the two in the middle.
+median(times: Array Millis [1..]) → F64 ←
+  sorted ← sort(times)
+  half ← length(sorted) // 2
+  if modulo(length(sorted), 2) = 1 then F64.from(sorted[half])
+  else (sorted[half - 1] + sorted[half]) ÷ 2
+
+## The smallest time that at least `percent` % of all times do not exceed. 0 gives the smallest time, 100 the largest.
+percentile(times: Array Millis [1..], percent: I64[0..=100]) → Millis ←
+  sorted ← sort(times)
+  rank ← (percent × length(sorted) + 99) // 100
+  sorted[max(rank, 1) - 1]
+
+## The median for each name, in the order in which the names come first.
+medians(runs: Array Run) → Dict String F64 ←
+  mapValues(groupBy(runs, .name), group ↦ median(group[].ms))
+
+report(runs: Array Run) → String ←
+  rows ← map(entries(medians(runs)), ((name, ms)) ↦ f"{name} {formatFixed(ms, 1)}")
+  join(rows, "\n")
+
+test median
+  [5] ⇒ 5.0
+  [9, 1, 5] ⇒ 5.0
+  [9, 1, 5, 6] ⇒ 5.5
+
+test percentile
+  "the smallest": [30, 10, 20], 0 ⇒ 10
+  "the largest": [30, 10, 20], 100 ⇒ 30
+  "the middle": [30, 10, 20], 50 ⇒ 20
+  "one time": [7], 90 ⇒ 7
+  "ten times": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90 ⇒ 9
+
+test report
+  [⟨name: "sort", ms: 4⟩, ⟨name: "scan", ms: 9⟩, ⟨name: "sort", ms: 7⟩] ⇒ "sort 5.5\nscan 9.0"
+  [] ⇒ ""
+
+property "a percentile is one of the times, and a higher one is not smaller"
+  for first: Millis, others: Array Millis, low: I64[0..=100], high: I64[0..=100]
+    times ← [first, ..others]
+    assert percentile(times, low) ∈ times
+    assert percentile(times, min(low, high)) ≤ percentile(times, max(low, high))

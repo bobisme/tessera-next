@@ -1,0 +1,66 @@
+type Year ← I64[1..]
+type Month ← I64[1..=12]
+## 1 is Monday, 7 is Sunday.
+type Weekday ← I64[1..=7]
+
+type Date ← ⟨year: Year, month: Month, day: I64[1..=31]⟩
+  requires day ≤ daysIn(year, month)
+
+isLeap(year: Year) → Bool ←
+  modulo(year, 4) = 0 ∧ modulo(year, 100) ≠ 0 ∨ modulo(year, 400) = 0
+
+daysIn(year: Year, month: Month) → I64[28..=31] ← match month
+  2 → if isLeap(year) then 29 else 28
+  4 | 6 | 9 | 11 → 30
+  _ → 31
+
+## 1 for the first of January.
+dayOfYear(date: Date) → I64[1..=366] ←
+  sum(map(1..<date.month, m ↦ daysIn(date.year, m))) + date.day
+
+## Counts the days since the first of January of the year 1, which was a Monday.
+weekday(date: Date) → Weekday ←
+  past ← date.year - 1
+  days ← past × 365 + past // 4 - past // 100 + past // 400 + dayOfYear(date) - 1
+  modulo(days, 7) + 1
+
+monthAfter(year: Year, month: Month) → (Year, Month) ←
+  if month = 12 then (year + 1, 1) else (year, month + 1)
+
+## A line for each week, with two places for each day.
+calendar(year: Year, month: Month) → String ←
+  start ← weekday(⟨year, month, day: 1⟩)
+  days ← map(1..=daysIn(year, month), day ↦ padStart(f"{day}", 2, ' '))
+  cells ← [..Array.repeat(start - 1, "  "), ..days]
+  join(["Mo Tu We Th Fr Sa Su", ..map(chunks(cells, 7), join(_, " "))], "\n")
+
+parseMonth(text: String) → Result (Year, Month) String ←
+  match words(text)
+    [first, second] →
+      year ← okOr(I64.parse(first), f"\"{first}\" is no year")?
+      month ← okOr(I64.parse(second), f"\"{second}\" is no month")?
+      Ok((okOr(Year.from(year), f"{year} is no year")?, okOr(Month.from(month), f"{month} is no month")?))
+    _ → Err("expected a year and a month")
+
+report(text: String) → Result String String ←
+  (year, month) ← parseMonth(text)?
+  Ok(calendar(year, month))
+
+test report
+  "2024 2" ⇒ Ok("Mo Tu We Th Fr Sa Su\n          1  2  3  4\n 5  6  7  8  9 10 11\n12 13 14 15 16 17 18\n19 20 21 22 23 24 25\n26 27 28 29")
+  "2024 13" ⇒ Err("13 is no month")
+  "x 1" ⇒ Err("\"x\" is no year")
+
+test "dates"
+  assert dayOfYear(⟨year: 2024, month: 3, day: 1⟩) = 61
+  assert dayOfYear(⟨year: 2023, month: 12, day: 31⟩) = 365
+  assert weekday(⟨year: 2024, month: 2, day: 28⟩) = 3
+  assert weekday(⟨year: 2000, month: 1, day: 1⟩) = 6
+  assert monthAfter(2023, 12) = (2024, 1)
+  assert Date.make(⟨year: 2023, month: 2, day: 29⟩) is Err(_)
+
+property "the first of the next month is one weekday after the last of this one"
+  for year: I64[1..=3000], month: Month
+    (nextYear, nextMonth) ← monthAfter(year, month)
+    last ← weekday(must(Date.make(⟨year, month, day: daysIn(year, month)⟩)))
+    assert weekday(⟨year: nextYear, month: nextMonth, day: 1⟩) = modulo(last, 7) + 1

@@ -1,0 +1,48 @@
+type Count ← I64[0..]
+
+## Which of `n` equal parts between `low` and `high` the value lies in. What is outside belongs to the first or last one.
+partOf(value: F64, low: F64, high: F64, n: I64[1..]) → Index [n]
+  requires low < high
+  ←
+  if value ≤ low then 0
+  else if value ≥ high then n - 1
+  else
+    share ← (value - low) ÷ (high - low)
+    max(0, min(n - 1, floor(share × F64.from(n))))
+
+## How many values lie in each part.
+histogram(values: Array F64, low: F64, high: F64, n: I64[1..]) → Array Count [n]
+  requires low < high
+  ← fold(values, Array.repeat(n, 0), (counts, value) ↦ update(counts, partOf(value, low, high, n), c ↦ c + 1))
+
+bar(count: Count) → String ← join(Array.repeat(count, "#"), "")
+
+## A line for each part: its label and a # for each value in it.
+draw(labels: Array String [n], counts: Array Count [n]) → String ←
+  width ← getOr(max(map(labels, length)), 0)
+  rows ← zipWith(labels, counts, (label, count) ↦ f"{padEnd(label, width, ' ')} {bar(count)}")
+  join(rows, "\n")
+
+## The histogram of the values, with as many parts as there are labels.
+drawValues(values: Array F64, low: F64, high: F64, labels: Array String [1..]) → String
+  requires low < high
+  ← draw(labels, histogram(values, low, high, length(labels)))
+
+test partOf
+  2.5, 0.0, 10.0, 4 ⇒ 1
+  "the upper end": 10.0, 0.0, 10.0, 4 ⇒ 3
+  "far outside": -1000.0, 0.0, 10.0, 4 ⇒ 0
+
+test histogram
+  [0.0, 1.0, 2.5, 9.9, -4.0, 40.0], 0.0, 10.0, 4 ⇒ [3, 1, 0, 2]
+  [], 0.0, 1.0, 2 ⇒ [0, 0]
+
+test draw
+  ["low", "high"], [3, 1] ⇒ "low  ###\nhigh #"
+
+test drawValues
+  [1.0, 2.0, 3.0, 9.0], 0.0, 10.0, ["low", "top"] ⇒ "low ###\ntop #"
+
+property "every value is counted once"
+  for values: Array F64, n: I64[1..=20]
+    assert sum(histogram(values, -1.0, 1.0, n)) = length(values)

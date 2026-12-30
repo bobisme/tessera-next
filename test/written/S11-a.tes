@@ -1,0 +1,40 @@
+# Balances: follows some accounts from day to day and finds when each is overdrawn for the first time.
+
+## Whole cents, as they stand in the input.
+type Cents ← I64[-1000000..=1000000]
+
+## The balance at the end of each day.
+follow(start: Cents, changes: Array Cents [days]) → Array I64 [days] ←
+  scan(changes, start, (balance, change) ↦ balance + change)
+
+## The first day, counted from 1, at whose end the balance is below 0.
+firstOverdrawn(balances: Array I64 [days]) → Option (I64[1..=days]) ←
+  map(findIndex(balances, balance ↦ balance < 0), i ↦ i + 1)
+
+## For each account its balances, and the first day on which it is overdrawn.
+accounts(start: Array Cents [m], changes: Array Cents [m, days])
+  → (balances: Array I64 [m, days], overdrawn: Array (Option (I64[1..=days])) [m])
+  ←
+  balances ← zipWith(start, changes, follow)
+  (balances, map(balances, firstOverdrawn))
+
+test follow
+  10, [-4, -7, 5] ⇒ [6, -1, 4]
+
+test firstOverdrawn
+  [6, -1, 4] ⇒ Some(2)
+  "zero is not overdrawn": [0, 0] ⇒ None
+
+test accounts
+  "the example of the task":
+    [10, 0], [[-4, -7, 5], [3, -3, -1]] ⇒ ([[6, -1, 4], [3, 0, -1]], [Some(2), Some(3)])
+
+property "the last balance is the start and all changes"
+  for start: Cents, changes: Array Cents
+    assert getOr(last(follow(start, changes)), start) = start + sum(changes)
+
+property "before the first overdrawn day there is none"
+  for balances: Array Cents
+    assert match firstOverdrawn(balances)
+      Some(day) → all(take(balances, day - 1), balance ↦ balance ≥ 0) ∧ balances[day - 1] < 0
+      None → all(balances, balance ↦ balance ≥ 0)

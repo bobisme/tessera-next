@@ -1,0 +1,23 @@
+# Peaks: the places in a list that are higher than both neighbors.
+
+## The places, counted from 0, in rising order. The first and the last number have only one neighbor;
+## a number without any neighbor is a peak.
+peaks(numbers: Array I64 [n]) → Array (Index [n]) ←
+  filter(0..<n, i ↦
+    (i = 0 ∨ numbers[i - 1] < numbers[i]) ∧ (i = n - 1 ∨ numbers[i + 1] < numbers[i]))
+
+test peaks
+  "the example of the task": [1, 5, 2, 2, 7] ⇒ [1, 4]
+  "alone": [3] ⇒ [0]
+  "equal neighbors": [4, 4] ⇒ []
+  "both ends": [2, 1, 2] ⇒ [0, 2]
+  "nothing": [] ⇒ []
+
+property "no two peaks are neighbors"
+  for numbers: Array I64
+    assert all(pairs(peaks(numbers)), ((a, b)) ↦ a + 1 < b)
+
+property "the largest number is a peak if it stands there once"
+  for numbers: Array I64[0..=20]
+    top ← getOr(max(numbers), 0)
+    assert count(numbers, x ↦ x = top) ≠ 1 ∨ any(peaks(numbers), i ↦ numbers[i] = top)

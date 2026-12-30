@@ -1,0 +1,59 @@
+# A histogram of fractions, drawn standing up, and the numbers smoothed.
+
+type Count ← I64[0..]
+type Height ← I64[0..=5]
+
+readNumbers(input: String) → Result (Array F64) String ←
+  tryMap(flatMap(lines(input), words), word ↦ okOr(F64.parse(word), f"\"{word}\" is not a number"))
+
+## Which of 10 equal parts between `low` and `high` a number is in. The largest one belongs to the last part.
+partOf(x: F64, low: F64, high: F64) → Index [10]
+  requires low < high
+  requires low ≤ x ≤ high
+  ← min(9, floor((x - low) ÷ (high - low) × 10.0))
+
+## How many numbers are in each part. If all are equal, they are in the first one.
+countParts(numbers: Array F64) → Array Count [10] ←
+  empty ← Array.repeat(10, 0)
+  match (min(numbers), max(numbers))
+    (Some(low), Some(high)) if low < high →
+      fold(numbers, empty, (counts, x) ↦ update(counts, partOf(x, low, high), n ↦ n + 1))
+    _ → update(empty, 0, _ ↦ length(numbers))
+
+## The highest column gets 5 lines, and one that is not empty at least one.
+heightOf(count: Count, most: I64[count..]) → Height ←
+  if count = 0 then 0 else (count × 5 + most - 1) // most
+
+## 5 lines, the top one first, with a column for each count.
+draw(counts: Array Count [n]) → Array String [5] ←
+  most ← getOr(max(counts), 0)
+  heights ← map(counts, count ↦ heightOf(count, most))
+  map(reverse(1..=5), level ↦ join(map(heights, h ↦ if h ≥ level then "#" else " "), ""))
+
+histogram(input: String) → Result String String ←
+  numbers ← readNumbers(input)?
+  Ok(join(draw(countParts(numbers)), "\n"))
+
+## The mean of each number and its neighbors; the first and the last have only one.
+smooth(numbers: Array F64 [n]) → Array F64 [n] ←
+  stencil(numbers, [-1, 0, 1], Edge.Skip, (_, near) ↦ sum(near) ÷ F64.from(length(near)))
+
+test countParts
+  "one in each part": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0] ⇒ [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+  "all equal": [2.5, 2.5] ⇒ [2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  "nothing": [] ⇒ [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+test draw
+  [5, 1, 0] ⇒ ["#  ", "#  ", "#  ", "#  ", "## "]
+  "a small one is seen": [100, 1] ⇒ ["# ", "# ", "# ", "# ", "##"]
+
+test histogram
+  "not a number": "0.5 x" ⇒ Err("\"x\" is not a number")
+
+test "smoothing"
+  assert smooth([1.0, 3.0, 8.0]) = [2.0, 4.0, 5.5] ± 0.000001
+  assert smooth([4.0]) = [4.0] ± 0.000001
+
+property "each number is counted once"
+  for whole: Array I64[-100..=100]
+    assert sum(countParts(map(whole, x ↦ x ÷ 8))) = length(whole)

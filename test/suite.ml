@@ -1218,15 +1218,68 @@ let own_names () =
 
 (* ---- the guide ---- *)
 
-(* The programs that the guide shows as a whole stand there word by word. *)
+(* The guide shows the whole language, and what is not built of it stands in its table. This holds both to the truth. A good program is: each block, or the rest of it without
+   what is not built; each form of the text about lengths and limits; each result in the text and in the lists of the library. Each form on the left of the table is
+   refused, and each one on the right stands in a program that works. shown.ml reads the guide, guide.txt has the programs that it cannot make by itself. *)
 let guide () =
-  let step (blocks, now) line =
-    match now with
-    | None -> (blocks, if line = "```tessera" then Some [] else None)
-    | Some lines when line = "```" -> (String.concat "\n" (List.rev ("" :: lines)) :: blocks, None)
-    | Some lines -> (blocks, Some (line :: lines))
+  let text = Build.read_file "../guide/WRITING.md" in
+  let shown = Shown.read text in
+  let entries = List.map Shown.entry (read_list "guide.txt") in
+  let missing name got = check ("guide/WRITING.md and guide.txt: " ^ name) ~got:(String.concat "\n" got) ~wanted:"" in
+  let left = List.concat_map fst shown.table and right = List.concat_map snd shown.table in
+  let first lines = List.hd lines in
+  let has_block (entry : Shown.entry) = List.exists (fun lines -> Some (first lines) = entry.block) shown.blocks in
+  let of_block lines = List.filter (fun (e : Shown.entry) -> e.block = Some (first lines)) entries in
+  let run name program ~wanted =
+    let said () =
+      match mistakes "p.tes" program with
+      | Error found -> found
+      | Ok program -> let o = Eval.run_tests program in if o.code = 0 then "good" else o.out ^ o.err
+    in
+    evaluated (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ]) (fun outcomes -> check ("guide: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted)
   in
-  let blocks, _ = List.fold_left step ([], None) (String.split_on_char '\n' (Build.read_file "../guide/WRITING.md")) in
+  let not_there, there = List.partition (fun name -> List.mem ("std." ^ name) left) (Shown.modules text) in
+  (* The program of an entry, with what the guide shows. *)
+  let whole (entry : Shown.entry) =
+    match List.find_opt (fun lines -> Some (first lines) = entry.block) shown.blocks with
+    | Some lines when entry.rest ->
+        let texts, single, entry = Shown.left_out entry in
+        Shown.filled entry (Shown.program (Shown.without texts ~single lines))
+    | Some lines -> Shown.filled entry (Shown.program lines)
+    | None when entry.name = "the results in the text and in the lists" -> Shown.filled entry (String.concat "\n" (Shown.results shown ~modules:not_there))
+    | None when entry.name = "the modules" -> Shown.filled entry (String.concat "\n" (List.map (fun name -> "use std." ^ name) there))
+    | None -> entry.program
+  in
+  missing "a block of guide.txt that the guide no longer shows" (List.filter_map (fun (e : Shown.entry) -> if e.block <> None && not (has_block e) then Some e.name else None) entries);
+  let entries = List.map (fun entry -> (entry, whole entry)) (List.filter (fun (e : Shown.entry) -> e.block = None || has_block e) entries) in
+  List.iter (fun ((e : Shown.entry), program) -> run e.name program ~wanted:e.wanted) entries;
+  List.iter
+    (fun lines ->
+      match of_block lines with
+      | [] -> run (first lines) (Shown.program lines) ~wanted:"good"
+      | of_it ->
+          (* A program that is written out has all lines of its block. *)
+          let written (e : Shown.entry) = if e.rest || List.mem "…" (String.split_on_char '\n' e.program) then None else Some e.program in
+          let gone = List.concat_map (fun program -> List.filter (fun line -> not (Shown.contains program (String.trim line))) lines) (List.filter_map written of_it) in
+          missing ("lines of block " ^ first lines) gone)
+    shown.blocks;
+  let stands ~where form = List.exists (fun (e, program) -> where e && Shown.stands_in program form) entries in
+  let gone ~where forms = List.filter (fun form -> not (stands ~where form)) forms in
+  missing "a form with a length or a limit that stands in no program of guide.txt" (gone ~where:(fun _ -> true) (Shown.forms shown));
+  let items (e : Shown.entry) = e.not_built in
+  let all_items = List.concat_map (fun (e, _) -> items e) entries in
+  let is_module form = List.exists (fun name -> form = "std." ^ name) not_there in
+  List.iter (fun name -> run ("the module " ^ name) (Printf.sprintf "use std.%s\n" name) ~wanted:(Printf.sprintf "1:1: there is no module std.%s, or it is not built yet" name)) not_there;
+  missing "on the left of the table, but guide.txt has no program that is refused for it" (List.filter (fun form -> not (List.mem form all_items || is_module form)) left);
+  missing "not built, but not on the left of the table" (List.filter (fun item -> not (List.mem item left)) all_items);
+  missing "not built, but its program has not got it" (List.concat_map (fun (e, program) -> List.filter (fun item -> not (Shown.stands_in program item)) (items e)) entries);
+  missing "said to be not built, but the program is refused for something else"
+    (List.concat_map (fun ((e : Shown.entry), program) -> List.filter (fun item -> not (Shown.is_about item ~program e.wanted)) (items e)) entries);
+  missing "said to be not built, and accepted" (List.filter_map (fun ((e : Shown.entry), _) -> if items e <> [] && e.wanted = "good" then Some e.name else None) entries);
+  missing "refused as not built, but the table does not say so"
+    (List.filter_map (fun ((e : Shown.entry), _) -> if items e = [] && Shown.contains e.wanted "not built yet" && not (Shown.contains e.wanted "there is no module") then Some e.name else None) entries);
+  missing "on the right of the table, but in no program `until then`" (gone ~where:(fun (e : Shown.entry) -> e.until_then && e.wanted = "good") right);
+  let blocks = List.map (fun lines -> String.concat "\n" lines ^ "\n") shown.blocks in
   let one name =
     let path = Printf.sprintf "../programs/%s/program.tes" name in
     let got = if List.mem (Build.read_file path) blocks then "in the guide" else "not in the guide" in
@@ -1234,13 +1287,12 @@ let guide () =
   in
   List.iter one [ "birds"; "scores" ];
   (* What tessera explain memory says about the slow loop there, and that the advice helps. *)
-  let whole = Build.read_file "../guide/WRITING.md" in
   let explained text =
     match Files.program ~read:Build.try_read "slow.tes" text with
     | Ok program, _ -> Explain.show ~texts:[ ("slow.tes", text) ] (Explain.memory program "counts")
     | Error found, _ -> String.concat "\n" (List.map snd found)
   in
-  let is_there text = match Str.search_forward (Str.regexp_string text) whole 0 with _ -> true | exception Not_found -> false in
+  let is_there = Shown.contains text in
   match List.find_opt (String.starts_with ~prefix:"counts(xs: Array I64") blocks with
   | None -> check "the slow loop in guide/WRITING.md" ~got:"not there" ~wanted:"there"
   | Some slow ->

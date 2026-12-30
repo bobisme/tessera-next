@@ -1,0 +1,58 @@
+# Accounts by name: "open ann 500", "pay ann bob 200" and "interest 2", one command on each line.
+
+## An amount that is never below zero, so no account can be either.
+type Cents ← Cents(I64[0..])
+  f"{Cents(n)}" ← f"{n // 100}.{padStart(f"{modulo(n, 100)}", 2, '0')}"
+
+type Command ← Open(String, Cents) | Pay(String, String, Cents) | Interest(I64[0..])
+
+## A whole number of 0 or more.
+parseNumber(word: String) → Result (I64[0..]) String ←
+  match I64.parse(word)
+    Ok(n) if n ≥ 0 → Ok(n)
+    _ → Err(f"\"{word}\" is no number of 0 or more")
+
+parseCommand(line: String) → Result Command String ←
+  match words(line)
+    ["open", name, amount] → Ok(Command.Open(name, Cents(parseNumber(amount)?)))
+    ["pay", from, to, amount] → Ok(Command.Pay(from, to, Cents(parseNumber(amount)?)))
+    ["interest", percent] → Ok(Command.Interest(parseNumber(percent)?))
+    _ → Err(f"unknown command \"{line}\"")
+
+apply(accounts: Dict String Cents, command: Command) → Result (Dict String Cents) String ←
+  match command
+    Open(name, amount) →
+      if name ∈ accounts then Err(f"{name} has an account already") else Ok(insert(accounts, name, amount))
+    Pay(from, to, Cents(amount)) →
+      Cents(has) ← okOr(accounts[from], f"no account {from}")?
+      guard amount ≤ has else Err(f"{from} has only {Cents(has)}")
+      paid ← insert(accounts, from, Cents(has - amount))
+      # Read only now: somebody may pay to the same account.
+      Cents(old) ← okOr(paid[to], f"no account {to}")?
+      Ok(insert(paid, to, Cents(old + amount)))
+    Interest(percent) → Ok(mapValues(accounts, (Cents(n)) ↦ Cents(n + n × percent // 100)))
+
+## All accounts sorted by name, or the first line that cannot be done and why.
+report(input: String) → Result String String ←
+  start: Dict String Cents ← Dict.from([])
+  accounts ← tryFold(enumerate(lines(input)), start, (accounts, (index, line)) ↦
+    if isBlank(line) then Ok(accounts)
+    else context(andThen(parseCommand(line), command ↦ apply(accounts, command)), f"line {index + 1}"))?
+  sorted ← sortBy(entries(accounts), ((name, _)) ↦ name)
+  Ok(join(map(sorted, ((name, amount)) ↦ f"{name} {amount}"), "\n"))
+
+test report
+  "open bob 5\nopen ann 1210\npay ann bob 5\n" ⇒ Ok("ann 12.05\nbob 0.10")
+  "rounded down": "open ann 199\ninterest 1" ⇒ Ok("ann 2.00")
+  "to oneself": "open ann 7\npay ann ann 7" ⇒ Ok("ann 0.07")
+  "too little": "open ann 5\nopen bob 0\npay ann bob 6" ⇒ Err("line 3: ann has only 0.05")
+  "nobody": "open ann 5\n\npay ann bob 1" ⇒ Err("line 3: no account bob")
+  "twice": "open ann 5\nopen ann 6" ⇒ Err("line 2: ann has an account already")
+  "below zero": "open ann -5" ⇒ Err("line 1: \"-5\" is no number of 0 or more")
+
+property "paying moves money and makes none"
+  for a: I64[0..=1000], b: I64[0..=1000], amount: I64[0..=1000]
+    before ← Dict.from([("ann", Cents(a)), ("bob", Cents(b))])
+    after ← apply(before, Command.Pay("ann", "bob", Cents(amount)))
+    assert isOk(after) = (amount ≤ a)
+    assert sum(map(values(getOr(after, before)), (Cents(n)) ↦ n)) = a + b

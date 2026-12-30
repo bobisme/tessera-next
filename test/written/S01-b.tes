@@ -1,0 +1,27 @@
+# For each point of one list, the straight distance to each point of another.
+
+type Coordinate ← I64[-1000..=1000]
+type Point ← (Coordinate, Coordinate)
+
+distance((ax, ay): Point, (bx, by): Point) → F64 ← sqrt(F64.from((ax - bx)² + (ay - by)²))
+
+## One row for each point of `from`, in it one distance for each point of `to`.
+distances(from: Array Point [m], to: Array Point [n]) → Array F64 [m, n] ← table(from, to, distance)
+
+test distance
+  "along one axis": (0, 0), (0, 4) ⇒ 4.0
+  "slantwise": (3, 0), (0, 4) ⇒ 5.0
+  "from corner to corner": (-1000, 0), (1000, 0) ⇒ 2000.0
+
+test "the example"
+  found ← distances([(0, 0), (3, 0)], [(0, 4), (3, 4), (0, 0)])
+  assert found = [[4.0, 5.0, 0.0], [5.0, 4.0, 3.0]] ± 0.000001
+
+property "a distance is the same in both directions"
+  for a: Point, b: Point
+    assert distance(a, b) = distance(b, a)
+
+property "a point is at no distance from itself"
+  for points: Array Point
+    all ← distances(points, points)
+    assert all(0..<length(points), i ↦ all[i][i] = 0.0)

@@ -1,0 +1,65 @@
+## What may lie in the warehouse of one item.
+type Pieces ← I64[0..=1000]
+## What one line moves.
+type Count ← I64[1..=1000]
+
+type Order ← In(String, Count) | Out(String, Count) | Move(String, String, Count)
+
+parseCount(word: String) → Result Count String ←
+  match I64.parse(word)
+    Ok(n) if 1 ≤ n ≤ 1000 → Ok(n)
+    _ → Err(f"\"{word}\" is not a number from 1 to 1000")
+
+parseOrder(line: String) → Result Order String ←
+  match words(line)
+    ["in", item, count] → Ok(Order.In(item, parseCount(count)?))
+    ["out", item, count] → Ok(Order.Out(item, parseCount(count)?))
+    ["move", from, to, count] → Ok(Order.Move(from, to, parseCount(count)?))
+    _ → Err("expected in, out or move")
+
+putIn(stock: Dict String Pieces, item: String, count: Count) → Result (Dict String Pieces) String ←
+  there ← getOr(stock[item], 0)
+  guard there + count ≤ 1000 else Err(f"no room for {count} {item}, {there} are there")
+  Ok(insert(stock, item, there + count))
+
+takeOut(stock: Dict String Pieces, item: String, count: Count) → Result (Dict String Pieces) String ←
+  there ← getOr(stock[item], 0)
+  guard count ≤ there else Err(f"only {there} {item}, not {count}")
+  Ok(insert(stock, item, there - count))
+
+apply(stock: Dict String Pieces, order: Order) → Result (Dict String Pieces) String ←
+  match order
+    In(item, count) → putIn(stock, item, count)
+    Out(item, count) → takeOut(stock, item, count)
+    Move(from, to, count) → putIn(takeOut(stock, from, count)?, to, count)
+
+## Does what the lines say. A line that cannot be done changes nothing and is named in `problems`.
+runLines(text: String) → (stock: Dict String Pieces, problems: Array String) ←
+  empty: Dict String Pieces ← Dict.from([])
+  fold(enumerate(lines(text)), (empty, []), ((stock, problems), (index, line)) ↦
+    match andThen(parseOrder(line), order ↦ apply(stock, order))
+      Ok(next) → (next, problems)
+      Err(why) → (stock, [..problems, f"line {index + 1}: {why}"]))
+
+## Its share of all pieces for each item, in percent.
+shares(stock: Dict String Pieces) → Dict String F64 ←
+  total ← sum(values(stock))
+  mapValues(stock, count ↦ if total = 0 then 0.0 else 100 × count ÷ total)
+
+report(text: String) → String ←
+  (stock, problems) ← runLines(text)
+  percent ← shares(stock)
+  rows ← map(entries(stock), ((item, count)) ↦ f"{item} {count} {formatFixed(getOr(percent[item], 0.0), 1)}%")
+  join([..rows, ..problems], "\n")
+
+test report
+  "in apple 5\nout apple 3\nmove apple pear 1" ⇒ "apple 1 50.0%\npear 1 50.0%"
+  "too much": "in apple 5\nout apple 6" ⇒ "apple 5 100.0%\nline 2: only 5 apple, not 6"
+  "no room": "in fig 999\nin fig 2" ⇒ "fig 999 100.0%\nline 2: no room for 2 fig, 999 are there"
+  "nothing left": "in fig 1\nout fig 1" ⇒ "fig 0 0.0%"
+  "no order": "eat fig 1" ⇒ "line 1: expected in, out or move"
+
+test "a move that does not fit changes nothing"
+  (stock, problems) ← runLines("in apple 10\nin pear 995\nmove apple pear 6")
+  assert entries(stock) = [("apple", 10), ("pear", 995)]
+  assert length(problems) = 1

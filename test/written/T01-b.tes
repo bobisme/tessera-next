@@ -1,0 +1,44 @@
+## One sale: what one piece cost, and how much was sold.
+type Sale ← ⟨price: F64, amount: F64⟩
+  requires 0.0 < amount
+
+parseNumber(word: String) → Result F64 String ←
+  okOr(F64.parse(word), f"\"{word}\" is not a number")
+
+parseSale(line: String) → Result Sale String ←
+  match words(line)
+    [first, second] →
+      price ← parseNumber(first)?
+      amount ← parseNumber(second)?
+      okOr(Sale.make(⟨price, amount⟩), "the amount has to be above 0")
+    found → Err(f"expected a price and an amount, got {length(found)} words")
+
+## Blank lines are skipped. The error names the first broken line.
+readSales(text: String) → Result (Array Sale) String ←
+  rows ← filter(enumerate(lines(text)), ((_, line)) ↦ ¬isBlank(line))
+  tryMap(rows, ((index, line)) ↦ context(parseSale(line), f"line {index + 1}"))
+
+mean(xs: Array F64 [1..]) → F64 ← sum(xs) ÷ F64.from(length(xs))
+
+## The mean of the values, where each counts as much as its weight.
+weightedMean(values: Array F64 [n], weights: Array F64 [n]) → F64
+  requires 0.0 < sum(weights)
+  ← sum(values × weights) ÷ sum(weights)
+
+report(text: String) → Result String String ←
+  sales ← readSales(text)?
+  guard ¬isEmpty(sales) else Err("there are no sales")
+  plain ← mean(sales[].price)
+  weighted ← weightedMean(sales[].price, sales[].amount)
+  Ok(f"mean price {formatFixed(plain, 2)}, weighted by amount {formatFixed(weighted, 2)}")
+
+test report
+  "two sales": "1.0 1\n4.0 3" ⇒ Ok("mean price 2.50, weighted by amount 3.25")
+  "blank lines": "\n2.5 0.5\n\n" ⇒ Ok("mean price 2.50, weighted by amount 2.50")
+  "no sales": "\n" ⇒ Err("there are no sales")
+  "a word": "1.0 1\n4.0 x" ⇒ Err("line 2: \"x\" is not a number")
+  "too short": "1.0" ⇒ Err("line 1: expected a price and an amount, got 1 words")
+  "no amount": "1.0 0" ⇒ Err("line 1: the amount has to be above 0")
+
+test "weights that are all equal change nothing"
+  assert weightedMean([1.0, 2.0, 6.0], [2.0, 2.0, 2.0]) = mean([1.0, 2.0, 6.0]) ± 0.000001

@@ -1,0 +1,34 @@
+# Sums by category.
+
+## A category and an amount.
+type Sale ← (String, I64)
+
+## A category that occurs has at least one sale.
+type Category ← ⟨name: String, sum: I64, sales: I64[1..]⟩
+
+summary(name: String, sales: Array Sale [1..]) → Category ←
+  ⟨name, sum: sum(sales[].1), sales: length(sales)⟩
+
+## Each category that occurs, in alphabetical order.
+categories(sales: Array Sale) → Array Category ←
+  sales
+    → groupBy(((name, _)) ↦ name)
+    → entries
+    → map(((name, group)) ↦ summary(name, group))
+    → sortBy(.name)
+
+test categories
+  "the example of the task":
+    [("tea", 5), ("jam", 2), ("tea", -1)] ⇒ [⟨name: "jam", sum: 2, sales: 1⟩, ⟨name: "tea", sum: 4, sales: 2⟩]
+  "no sales": [] ⇒ []
+
+property "nothing is lost"
+  for items: Array (Bool, I64[-1000..=1000])
+    sales ← map(items, ((tea, amount)) ↦ (if tea then "tea" else "jam", amount))
+    found ← categories(sales)
+    assert sum(found[].sum) = sum(sales[].1)
+    assert sum(found[].sales) = length(sales)
+
+property "the names are in order, each once"
+  for sales: Array (String, I64[-1000..=1000])
+    assert all(pairs(categories(sales)[].name), ((a, b)) ↦ a < b)

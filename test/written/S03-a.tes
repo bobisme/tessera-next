@@ -1,0 +1,26 @@
+# Runs: each stretch of equal numbers as the number and how often it stands there.
+
+type Byte ← I64[0..=255]
+## No stretch is empty.
+type Times ← I64[1..]
+
+## The number and the length of each stretch, in order.
+runs(numbers: Array Byte) → Array (Byte, Times) ←
+  map(chunkBy(numbers, x ↦ x), ((number, stretch)) ↦ (number, length(stretch)))
+
+## The list that `runs` has shortened.
+expand(stretches: Array (Byte, Times)) → Array Byte ←
+  flatMap(stretches, ((number, times)) ↦ Array.repeat(times, number))
+
+test runs
+  "the example of the task": [7, 7, 7, 2, 7] ⇒ [(7, 3), (2, 1), (7, 1)]
+  "nothing": [] ⇒ []
+  "one stretch": [0, 0] ⇒ [(0, 2)]
+
+property "expand gives the list back"
+  for numbers: Array Byte
+    assert expand(runs(numbers)) = numbers
+
+property "stretches next to each other have different numbers"
+  for numbers: Array Byte
+    assert all(pairs(runs(numbers)), ((a, b)) ↦ a.0 ≠ b.0)

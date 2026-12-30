@@ -1,0 +1,59 @@
+# A histogram of fractions, drawn standing up, and the same numbers smoothed.
+
+type Problem ← BadNumber(String) | NoNumbers
+
+type Count ← I64[0..]
+
+height ← 5
+
+## One or several numbers on each line.
+parseNumbers(input: String) → Result (Array F64 [1..]) Problem ←
+  numbers ← tryMap(words(input), word ↦ okOr(F64.parse(word), Problem.BadNumber(word)))?
+  if isEmpty(numbers) then Err(Problem.NoNumbers) else Ok(numbers)
+
+## In which of 10 equal parts between `low` and `high` a number lies. The largest one belongs to the last part.
+partOf(x: F64, low: F64, high: F64) → Index [10]
+  requires low ≤ x ≤ high
+  ← if low = high then 0 else min(9, floor((x - low) ÷ (high - low) × 10.0))
+
+counts(numbers: Array F64 [1..]) → Array Count [10] ←
+  low ← must(min(numbers))
+  high ← must(max(numbers))
+  fold(numbers, Array.repeat(10, 0), (found, x) ↦ update(found, partOf(x, low, high), n ↦ n + 1))
+
+## The largest count fills all lines, and a part that is not empty at least one.
+draw(counts: Array Count [10]) → Array String [5] ←
+  most ← max(1, must(max(counts)))
+  heights ← map(counts, n ↦ (n × height + most - 1) // most)
+  map([5, 4, 3, 2, 1], level ↦ String.from(map(heights, h ↦ if h ≥ level then '#' else ' ')))
+
+## The mean of each number and its neighbors.
+smooth(numbers: Array F64 [n]) → Array F64 [n] ←
+  stencil(numbers, [-1, 1], Edge.Skip, (x, near) ↦ (x + sum(near)) ÷ F64.from(length(near) + 1))
+
+report(input: String) → Result String Problem ←
+  numbers ← parseNumbers(input)?
+  smoothed ← join(map(smooth(numbers), x ↦ formatFixed(x, 2)), " ")
+  Ok(join([..draw(counts(numbers)), smoothed], "\n"))
+
+test partOf
+  0.0, 0.0, 1.0 ⇒ 0
+  0.55, 0.0, 1.0 ⇒ 5
+  "the largest": 1.0, 0.0, 1.0 ⇒ 9
+  "all equal": 2.0, 2.0, 2.0 ⇒ 0
+
+test draw
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 5] ⇒ ["         #", "         #", "         #", "         #", "#        #"]
+
+test "smoothed"
+  assert smooth([1.0, 2.0, 6.0]) = [1.5, 3.0, 4.0] ± 0.000001
+  assert smooth([4.0]) = [4.0] ± 0.000001
+
+test report
+  "0.5 x" ⇒ Err(Problem.BadNumber("x"))
+  " \n" ⇒ Err(Problem.NoNumbers)
+
+property "each number is counted once"
+  for items: Array I64[-1000..=1000]
+    numbers ← map(items, n ↦ F64.from(n) ÷ 8.0)
+    assert isEmpty(numbers) ∨ sum(counts([1.5, ..numbers])) = length(numbers) + 1

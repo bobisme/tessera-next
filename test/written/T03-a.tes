@@ -1,0 +1,24 @@
+## The mean of each `width` neighbors: the first one is that of series[0] to series[width - 1].
+averages(series: Array F64 [n], width: I64[1..=n]) → Array F64 [n - width + 1] ←
+  map(windows(series, width), part ↦ sum(part) ÷ F64.from(width))
+
+## The averages of three neighbors as text, with one digit behind the point.
+showAverages(series: Array F64) → String ←
+  if length(series) < 3 then "too short"
+  else averages(series, 3) → map(x ↦ formatFixed(x, 1)) → join(" ")
+
+test averages
+  [1.0, 2.0, 3.0, 6.0], 2 ⇒ [1.5, 2.5, 4.5]
+  "width 1 changes nothing": [1.0, 5.0], 1 ⇒ [1.0, 5.0]
+  "all of them": [1.0, 5.0], 2 ⇒ [3.0]
+
+test showAverages
+  [1.0, 2.0, 3.0, 7.0] ⇒ "2.0 4.0"
+  "just enough": [1.0, 2.0, 3.0] ⇒ "2.0"
+  [1.0, 2.0] ⇒ "too short"
+  [] ⇒ "too short"
+
+property "the averages of equal numbers are this number"
+  for n: I64[1..=50], width: I64[1..=50]
+    all ← max(n, width)
+    assert averages(Array.repeat(all, 2.0), width) = Array.repeat(all - width + 1, 2.0) ± 0.000001

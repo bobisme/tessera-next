@@ -1,0 +1,48 @@
+type Count ← I64[0..]
+
+## In which of `n` equal parts from `low` to `high` the value lies. Values outside belong to the first or the last part.
+partOf(x: F64, low: F64, high: F64, n: I64[1..]) → Index [n]
+  requires low < high
+  ←
+  if x < low then 0
+  else if x ≥ high then n - 1
+  else
+    part ← floor((x - low) ÷ (high - low) × F64.from(n))
+    max(0, min(part, n - 1))
+
+## How many values lie in each part.
+histogram(values: Array F64, low: F64, high: F64, n: I64[1..]) → Array Count [n]
+  requires low < high
+  ←
+  fold(values, Array.repeat(n, 0), (counts, x) ↦ update(counts, partOf(x, low, high, n), c ↦ c + 1))
+
+bar(count: Count) → String ← String.from(Array.repeat(count, '#'))
+
+## One line for each part: "low ###".
+draw(labels: Array String [n], counts: Array Count [n]) → Array String [n] ←
+  zipWith(labels, counts, (label, count) ↦ f"{label} {bar(count)}")
+
+## Counts the values in as many parts as there are labels, and draws them.
+chart(values: Array F64, low: F64, high: F64, labels: Array String [1..]) → String
+  requires low < high
+  ←
+  join(draw(labels, histogram(values, low, high, length(labels))), "\n")
+
+test partOf
+  "the low end": 0.0, 0.0, 10.0, 5 ⇒ 0
+  "a border belongs to the part above": 2.0, 0.0, 10.0, 5 ⇒ 1
+  "the high end": 10.0, 0.0, 10.0, 5 ⇒ 4
+  "far below": -1000.0, 0.0, 10.0, 5 ⇒ 0
+  "far above": 1000.0, 0.0, 10.0, 5 ⇒ 4
+
+test histogram
+  [1.0, 2.0, 5.0, -3.0, 99.0], 0.0, 10.0, 2 ⇒ [3, 2]
+  [], 0.0, 1.0, 3 ⇒ [0, 0, 0]
+
+test chart
+  [1.0, 2.0, 5.0, 0.5], 0.0, 9.0, ["low", "mid"] ⇒ "low ###\nmid #"
+
+property "each value is counted once"
+  for values: Array I64[-20..=20], n: I64[1..=9]
+    counts ← histogram(map(values, F64.from), -10.0, 10.0, n)
+    assert sum(counts) = length(values)

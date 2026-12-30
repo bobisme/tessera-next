@@ -1,0 +1,72 @@
+# Jobs on machines: the highest priority first, each job on the machine that is free first.
+
+type Job ← ⟨name: String, minutes: I64[1..=480], priority: I64[1..=5]⟩
+## `free` is when it can take the next job, in minutes after the opening.
+type Machine ← ⟨number: I64[1..], free: I64[0..]⟩
+type Slot ← ⟨job: String, machine: I64[1..], start: I64[0..], end: I64[start..]⟩
+
+opening ← 9 × 60 + 15
+
+number(word: String, most: I64[1..]) → Result (I64[1..=most]) String ←
+  match I64.parse(word)
+    Ok(n) if 1 ≤ n ≤ most → Ok(n)
+    _ → Err(f"\"{word}\" is not a number from 1 to {most}")
+
+parseJob(line: String) → Result Job String ←
+  match words(line)
+    [name, minutes, priority] → Ok(⟨name, minutes: number(minutes, 480)?, priority: number(priority, 5)?⟩)
+    _ → Err(f"expected a name, minutes and a priority, got \"{line}\"")
+
+parseMachines(line: String) → Result (I64[1..=1000]) String ←
+  match words(line)
+    ["machines", count] → number(count, 1000)
+    _ → Err("the first line has to be \"machines n\"")
+
+## The first one of those that are free first.
+earliest(machines: Array Machine [1..]) → Machine ← must(minBy(machines, .free))
+
+assign(machines: Array Machine [1..], job: Job) → (after: Array Machine [1..], slot: Slot) ←
+  chosen ← earliest(machines)
+  end ← chosen.free + job.minutes
+  slot ← ⟨job: job.name, machine: chosen.number, start: chosen.free, end⟩
+  (update(machines, chosen.number - 1, m ↦ ⟨..m, free: end⟩), slot)
+
+## A slot for each job, and the machines as they are at the end.
+plan(jobs: Array Job [n], count: I64[1..]) → (slots: Array Slot [n], machines: Array Machine [count]) ←
+  idle: Array Machine [count] ← map(1..=count, number ↦ ⟨number, free: 0⟩)
+  (machines, slots) ← mapFold(sortBy(jobs, job ↦ descending(job.priority)), idle, assign)
+  (slots, machines)
+
+two(n: I64[0..=99]) → String ← padStart(f"{n}", 2, '0')
+
+clock(minute: I64[0..]) → String ←
+  time ← opening + minute
+  f"{two(modulo(time // 60, 24))}:{two(modulo(time, 60))}"
+
+percent(part: I64[0..], whole: I64[part..]) → I64[0..=100] ← if whole = 0 then 0 else part × 100 // whole
+
+report(input: String) → Result String String ←
+  match lines(input)
+    [] → Err("the first line has to be \"machines n\"")
+    [first, ..rest] →
+      jobs ← tryMap(filter(rest, line ↦ ¬isBlank(line)), parseJob)?
+      (slots, machines) ← plan(jobs, parseMachines(first)?)
+      last ← getOr(max(machines[].free), 0)
+      Ok(join([
+        ..map(slots, s ↦ f"{clock(s.start)}-{clock(s.end)} machine {s.machine} {s.job}"),
+        ..map(machines, m ↦ f"machine {m.number}: {percent(m.free, last)} %")], "\n"))
+
+test clock
+  0 ⇒ "09:15"
+  "after midnight": 900 ⇒ "00:15"
+
+test report
+  "two machines": "machines 2\nwash 30 1\ndry 60 5\niron 45 3"
+    ⇒ Ok("09:15-10:15 machine 1 dry\n09:15-10:00 machine 2 iron\n10:00-10:30 machine 2 wash\nmachine 1: 80 %\nmachine 2: 100 %")
+  "too long": "machines 1\nwash 481 1" ⇒ Err("\"481\" is not a number from 1 to 480")
+  "no jobs": "machines 1" ⇒ Ok("machine 1: 0 %")
+
+property "the machines are busy as long as the jobs take"
+  for minutes: Array I64[1..=480], count: I64[1..=4]
+    (_, machines) ← plan(map(minutes, m ↦ ⟨name: "x", minutes: m, priority: 1⟩), count)
+    assert sum(machines[].free) = sum(minutes)

@@ -1,0 +1,35 @@
+# Takes out the rows of a table that were there before.
+
+## For each row, whether it stands there for the first time.
+areNew(rows: Array I64 [m, n]) → Array Bool [m] ←
+  start: Set (Array I64) ← Set.from([])
+  (_, answers) ← mapFold(rows, start, (seen, row) ↦
+    isNew ← row ∉ seen
+    (insert(seen, row), isNew))
+  answers
+
+## Each different row once, in the old order, and the places of the rows that were taken out.
+withoutRepeats(rows: Array I64 [m, n]) → (kept: Array I64 [_, n], removed: Array (Index [m])) ←
+  new ← areNew(rows)
+  kept ← filter(0..<m, i ↦ new[i])
+  removed ← filter(0..<m, i ↦ ¬new[i])
+  (map(kept, i ↦ rows[i]), removed)
+
+test areNew
+  [[1], [2], [1]] ⇒ [true, true, false]
+
+test withoutRepeats
+  "the example": [[1, 2], [3, 4], [1, 2], [2, 1]] ⇒ ([[1, 2], [3, 4], [2, 1]], [2])
+  "nothing twice": [[1], [2]] ⇒ ([[1], [2]], [])
+  "three times the same": [[5], [5], [5]] ⇒ ([[5]], [1, 2])
+
+test "no rows"
+  none: Array I64 [0, 3] ← []
+  assert withoutRepeats(none) = ([], [])
+
+property "each row is kept or removed"
+  for numbers: Array I64[0..=5]
+    rows ← map(numbers, x ↦ [x, x + 1])
+    (kept, removed) ← withoutRepeats(rows)
+    assert length(kept) + length(removed) = length(rows)
+    assert kept = distinct(rows)

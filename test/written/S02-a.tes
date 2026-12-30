@@ -1,0 +1,25 @@
+# Moving average: the mean of each `count` numbers that follow each other.
+
+## Small enough that no sum of a list gets too large.
+type Small ← I64[-1000..=1000]
+
+## The first mean is that of the first `count` numbers, the last one ends with the last number.
+## Empty if there are fewer than `count` numbers.
+movingMeans(numbers: Array Small, count: I64[1..]) → (means: Array F64)
+  ensures length(means) = max(0, length(numbers) - count + 1)
+  ←
+  guard count ≤ length(numbers) else []
+  # sums[i] is the sum of the first i numbers, so each mean needs only two of them.
+  sums ← [0, ..scan(numbers, 0, (total, x) ↦ total + x)]
+  map(count..=length(numbers), end ↦ (sums[end] - sums[end - count]) ÷ count)
+
+test movingMeans
+  "the example of the task": [1, 2, 6, 4], 2 ⇒ [1.5, 4.0, 5.0]
+  "each number alone": [3, -1], 1 ⇒ [3.0, -1.0]
+  "all at once": [1, 2, 6], 3 ⇒ [3.0]
+  "too few": [1, 2], 3 ⇒ []
+
+property "the same as adding up each window"
+  for numbers: Array Small, count: I64[1..=6]
+    slow ← map(windows(numbers, count), window ↦ sum(window) ÷ count)
+    assert movingMeans(numbers, count) = slow ± 0.000001

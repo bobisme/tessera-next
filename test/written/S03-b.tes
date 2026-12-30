@@ -1,0 +1,27 @@
+# Shortens a list: each stretch of equal numbers becomes the number and how often it stands there.
+
+type Byte ← I64[0..=255]
+
+type Run ← ⟨number: Byte, times: I64[1..]⟩
+
+runs(numbers: Array Byte) → Array Run ←
+  map(chunkBy(numbers, x ↦ x), ((number, stretch)) ↦ ⟨number, times: length(stretch)⟩)
+
+## The way back.
+expand(all: Array Run) → Array Byte ← flatMap(all, run ↦ Array.repeat(run.times, run.number))
+
+test runs
+  "the example": [7, 7, 7, 2, 7] ⇒ [⟨number: 7, times: 3⟩, ⟨number: 2, times: 1⟩, ⟨number: 7, times: 1⟩]
+  "nothing": [] ⇒ []
+  "one stretch": [0, 0] ⇒ [⟨number: 0, times: 2⟩]
+
+test expand
+  [⟨number: 255, times: 2⟩, ⟨number: 0, times: 1⟩] ⇒ [255, 255, 0]
+
+property "nothing is lost"
+  for numbers: Array Byte
+    assert expand(runs(numbers)) = numbers
+
+property "two runs side by side have different numbers"
+  for numbers: Array I64[0..=2]
+    assert all(pairs(runs(numbers)), ((a, b)) ↦ a.number ≠ b.number)

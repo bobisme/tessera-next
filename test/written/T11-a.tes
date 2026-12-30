@@ -1,0 +1,46 @@
+# A matrix is an array of rows, all of the same length.
+
+dot(a: Array F64 [n], b: Array F64 [n]) → F64 ← sum(a × b)
+
+timesVector(matrix: Array F64 [rows, columns], vector: Array F64 [columns]) → Array F64 [rows] ←
+  map(matrix, row ↦ dot(row, vector))
+
+## Each row of `a` with each column of `b`.
+times(a: Array F64 [rows, inner + 1], b: Array F64 [inner + 1, columns]) → Array F64 [rows, columns] ←
+  turned ← transpose(b)
+  map(a, row ↦ map(turned, column ↦ dot(row, column)))
+
+identity(n: I64[0..]) → Array F64 [n, n] ←
+  map(0..<n, i ↦ map(0..<n, j ↦ if i = j then 1.0 else 0.0))
+
+transposed(matrix: Array F64 [rows + 1, columns]) → Array F64 [columns, rows + 1] ← transpose(matrix)
+
+## The product of two matrices from outside, or None if their sizes do not fit.
+product(a: Array F64 [_, _], b: Array F64 [_, _]) → Option (Array F64 [_, _]) ←
+  (_, width) ← size(a)
+  (height, _) ← size(b)
+  if width = height ∧ height > 0 then Some(times(a, b)) else None
+
+test timesVector
+  [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], [1.0, 10.0] ⇒ [21.0, 43.0, 65.0]
+
+test times
+  [[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [7.0, 8.0]] ⇒ [[19.0, 22.0], [43.0, 50.0]]
+  "a row and a column": [[1.0, 2.0]], [[3.0], [4.0]] ⇒ [[11.0]]
+
+test identity
+  2 ⇒ [[1.0, 0.0], [0.0, 1.0]]
+  0 ⇒ []
+
+test transposed
+  [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]] ⇒ [[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]]
+
+test product
+  "they fit": [[1.0, 2.0]], [[3.0], [4.0]] ⇒ Some([[11.0]])
+  "they do not": [[1.0, 2.0]], [[3.0, 4.0]] ⇒ None
+
+test "the identity changes nothing"
+  matrix ← [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+  assert times(identity(2), matrix) = matrix
+  assert times(matrix, identity(3)) = matrix
+  assert times(matrix, transposed(matrix)) = matrix @ transpose(matrix)

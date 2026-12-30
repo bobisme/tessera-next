@@ -1,0 +1,44 @@
+type Millis ← I64[0..]
+type Percent ← I64[0..=100]
+
+## One run of a program.
+type Run ← ⟨name: String, millis: Millis⟩
+
+## The middle one of the times, or the mean of the two in the middle.
+median(times: Array Millis [1..]) → F64 ←
+  sorted ← sort(times)
+  middle ← length(sorted) // 2
+  if modulo(length(sorted), 2) = 1 then F64.from(sorted[middle])
+  else (sorted[middle - 1] + sorted[middle]) ÷ 2
+
+## The smallest of the times that at least `percent` of 100 do not exceed.
+percentile(times: Array Millis [1..], percent: Percent) → Millis ←
+  sorted ← sort(times)
+  rank ← (percent × length(sorted) + 99) // 100
+  sorted[max(rank, 1) - 1]
+
+## The median for each name, in the order in which the names come first.
+medians(runs: Array Run) → Dict String F64 ←
+  runs → groupBy(.name) → mapValues(group ↦ median(group[].millis))
+
+test median
+  [5, 1, 3] ⇒ 3.0
+  "between two": [4, 1, 3, 8] ⇒ 3.5
+  [7] ⇒ 7.0
+
+test percentile
+  [30, 10, 20, 40], 50 ⇒ 20
+  "the smallest": [30, 10, 20, 40], 0 ⇒ 10
+  "the largest": [30, 10, 20, 40], 100 ⇒ 40
+  [30, 10, 20, 40], 51 ⇒ 30
+
+test "a median for each name"
+  runs ← [⟨name: "sort", millis: 10⟩, ⟨name: "copy", millis: 3⟩, ⟨name: "sort", millis: 20⟩]
+  assert entries(medians(runs)) = [("sort", 15.0), ("copy", 3.0)]
+  assert isEmpty(medians([]))
+
+property "percentiles lie between the ends and grow"
+  for times: Array Millis [1..], percent: I64[0..=99]
+    assert percentile(times, 0) = must(min(times))
+    assert percentile(times, 100) = must(max(times))
+    assert percentile(times, percent) ≤ percentile(times, percent + 1)

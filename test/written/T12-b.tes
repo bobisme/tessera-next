@@ -1,0 +1,48 @@
+## Whole cents, so that nothing is lost by rounding.
+type Balance ← I64[0..]
+type Amount ← I64[1..]
+
+type Account ← ⟨owner: String, balance: Balance⟩
+
+## What was wanted, and what is there.
+type Problem ← NotEnough(Amount, Balance)
+
+payIn(account: Account, amount: Amount) → Account ← ⟨..account, balance: account.balance + amount⟩
+
+payOut(account: Account, amount: Amount) → Result Account Problem ←
+  guard amount ≤ account.balance else Err(Problem.NotEnough(amount, account.balance))
+  Ok(⟨..account, balance: account.balance - amount⟩)
+
+total(accounts: Array Account) → Balance ← sum(accounts[].balance)
+
+## Moves an amount from one place of the list to another. If there is not enough, nothing changes.
+transfer(accounts: Array Account [n], from: Index [n], to: Index [n], amount: Amount) → Result (Array Account [n]) Problem ←
+  payer ← payOut(accounts[from], amount)?
+  paid ← update(accounts, from, _ ↦ payer)
+  Ok(update(paid, to, account ↦ payIn(account, amount)))
+
+ada: Account ← ⟨owner: "Ada", balance: 100⟩
+ben: Account ← ⟨owner: "Ben", balance: 20⟩
+
+test payIn
+  ada, 5 ⇒ ⟨owner: "Ada", balance: 105⟩
+
+test payOut
+  "a part": ada, 30 ⇒ Ok(⟨owner: "Ada", balance: 70⟩)
+  "all": ada, 100 ⇒ Ok(⟨owner: "Ada", balance: 0⟩)
+  "too much": ada, 101 ⇒ Err(Problem.NotEnough(101, 100))
+
+test transfer
+  [ada, ben], 0, 1, 40 ⇒ Ok([⟨owner: "Ada", balance: 60⟩, ⟨owner: "Ben", balance: 60⟩])
+  "to itself": [ada, ben], 1, 1, 20 ⇒ Ok([ada, ben])
+  "too much": [ada, ben], 1, 0, 21 ⇒ Err(Problem.NotEnough(21, 20))
+
+test total
+  [ada, ben] ⇒ 120
+  [] ⇒ 0
+
+property "a transfer keeps the total"
+  for first: I64[0..=1000], second: I64[0..=1000], amount: I64[1..=1000]
+    accounts: Array Account ← [⟨owner: "a", balance: first⟩, ⟨owner: "b", balance: second⟩]
+    after ← getOr(transfer(accounts, 0, 1, amount), accounts)
+    assert total(after) = first + second

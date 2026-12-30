@@ -1,0 +1,37 @@
+# Game of Life: `#` is a living cell and `.` a dead one; everything beyond the edge is dead.
+
+type Board ← ⟨cells: Array String, alive: I64[0..]⟩
+
+## The eight neighbors of a cell, as steps in rows and columns.
+around ← [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+## All cells change at the same time.
+step(grid: Array Bool [m, n]) → Array Bool [m, n] ←
+  gridStencil(grid, around, Edge.Constant(false), (alive, near) ↦
+    living ← count(near, x ↦ x)
+    living = 3 ∨ alive ∧ living = 2)
+
+readCells(rows: Array String) → Result (Array Bool [_, _]) Uneven ←
+  toGrid(map(rows, row ↦ map(toRunes(row), cell ↦ cell = '#')))
+
+showRow(row: Array Bool) → String ← String.from(map(row, alive ↦ if alive then '#' else '.'))
+
+## The cells after so many steps, and how many are alive.
+play(cells: Array String, steps: I64[0..]) → Result Board Uneven ←
+  grid ← iterate(readCells(cells)?, steps, step)
+  Ok(⟨cells: map(grid, showRow), alive: count(flatten(grid), x ↦ x)⟩)
+
+test play
+  "the example of the task":
+    [".....", "..#..", "..#..", "..#..", "....."], 1 ⇒
+    Ok(⟨cells: [".....", ".....", ".###.", ".....", "....."], alive: 3⟩)
+  "no step": ["#."], 0 ⇒ Ok(⟨cells: ["#."], alive: 1⟩)
+  "a block stays": ["##", "##"], 7 ⇒ Ok(⟨cells: ["##", "##"], alive: 4⟩)
+  "alone it dies": ["#"], 1 ⇒ Ok(⟨cells: ["."], alive: 0⟩)
+
+test "rows of different lengths"
+  assert play(["..", "."], 1) is Err(Uneven(1))
+
+test "a blinker is back after two steps"
+  cells ← [".....", "..#..", "..#..", "..#..", "....."]
+  assert must(play(cells, 2)).cells = cells

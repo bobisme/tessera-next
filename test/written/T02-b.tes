@@ -1,0 +1,43 @@
+## People in columns: the person in row i is `names[i]`, who is `ages[i]` years old.
+type People [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+
+## The rows at these places, in the order of the places.
+rowsAt(people: People [n], places: Array (Index [n]) [k]) → People [k] ←
+  ⟨names: map(places, i ↦ people.names[i]), ages: map(places, i ↦ people.ages[i])⟩
+
+adults(people: People [n]) → People [_] ←
+  rowsAt(people, filter(0..<n, i ↦ people.ages[i] ≥ 18))
+
+## The youngest first; people of the same age stay in their order.
+sortedByAge(people: People [n]) → People [n] ←
+  rowsAt(people, sortBy(0..<n, i ↦ people.ages[i]))
+
+withPerson(people: People [n], name: String, age: I64[0..=150]) → People [n + 1] ←
+  ⟨names: [..people.names, name], ages: [..people.ages, age]⟩
+
+joined(above: People [m], below: People [n]) → People [m + n] ←
+  ⟨names: [..above.names, ..below.names], ages: [..above.ages, ..below.ages]⟩
+
+family: People [3] ← ⟨names: ["Ada", "Ben", "Cleo"], ages: [40, 12, 18]⟩
+
+test "rows at places"
+  assert rowsAt(family, [2, 0]) = ⟨names: ["Cleo", "Ada"], ages: [18, 40]⟩
+  assert rowsAt(family, []) = ⟨names: [], ages: []⟩
+
+test "adults"
+  assert adults(family) = ⟨names: ["Ada", "Cleo"], ages: [40, 18]⟩
+
+test "sorted by age"
+  assert sortedByAge(family).names = ["Ben", "Cleo", "Ada"]
+
+test "one more, and two tables"
+  more ← withPerson(family, "Dan", 7)
+  assert more.names = ["Ada", "Ben", "Cleo", "Dan"]
+  assert joined(family, more).ages = [40, 12, 18, 40, 12, 18, 7]
+
+property "sorting keeps everybody"
+  for ages: Array I64[0..=150]
+    people ← ⟨names: map(ages, age ↦ f"{age}"), ages: map(ages, age ↦ age + 0)⟩
+    sorted ← sortedByAge(people)
+    assert sorted.ages = sort(ages)
+    assert sorted.names = map(sorted.ages, age ↦ f"{age}")

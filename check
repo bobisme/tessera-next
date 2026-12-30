@@ -33,6 +33,8 @@
 #   ./check ends SEED COUNT      does the compiler come to an end with types that hold themselves in odd ways? 5,000 programs take about 15 seconds.
 #   ./check loops SEED COUNT     loops over commands with a state record: does one copy an array in each round, though nobody needs the old one?
 #                                2,000 take about 15 seconds. SHOW=20 shows more of those that do. See test/state_loops.py
+#   ./check written [-v]         how many of 68 programs that agents wrote from the guide are refused, though they are right, and for what? A second. No test:
+#                                the number says what to build next. See test/written.py
 #   ./check explained [COUNT]    is it true what tessera explain memory says? COUNT programs that share arrays, half as many loops over commands, a tenth as many
 #                                random ones, and programs/ here, against what the runtime counts. 300 (without COUNT) take half a minute. See test/explained.ml
 #   ./check explained FILE [INPUT… | -- WORDS]    the same for this program
@@ -130,6 +132,7 @@ case "$1" in
   explained) shift; compiler; limit 1200; cd "$TESSERA_FROM" && TESSERA_BACKEND="$here/backend/target/release" exec python3 "$here/test/explained.py" "$here" "$@" ;;
   growth) compiler; limit 60; exec python3 test/growth.py ;;
   cycles) shift; exec opam exec -- python3 test/cycles.py "$@" ;;
+  written) shift; compiler; limit 60; exec python3 test/written.py "$@" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,35s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,38s/^# \{0,1\}//p' check; exit 2 ;;
 esac

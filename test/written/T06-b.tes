@@ -1,0 +1,42 @@
+## Search by halving. All arrays here have to be sorted, the smallest number first; nobody checks that,
+## since it would take longer than the search.
+
+## The place where `wanted` belongs, if it is known to be from `low` to `high`.
+search(xs: Array I64 [n], wanted: I64, low: I64[0..=n], high: I64[low..=n]) → I64[low..=high]
+  shrinks high - low
+  ←
+  if low = high then low
+  else
+    middle ← low + (high - low) // 2
+    if xs[middle] < wanted then search(xs, wanted, middle + 1, high)
+    else search(xs, wanted, low, middle)
+
+## The first place whose number is not below `wanted`; the length of `xs` if all are below.
+placeFor(xs: Array I64 [n], wanted: I64) → I64[0..=n] ← search(xs, wanted, 0, n)
+
+## Where `wanted` stands, the first place if it is there several times.
+placeOf(xs: Array I64 [n], wanted: I64) → Option (Index [n]) ←
+  place ← placeFor(xs, wanted)
+  if place < n ∧ xs[place] = wanted then Some(place) else None
+
+test placeFor
+  "in front": [2, 4, 6], 1 ⇒ 0
+  "between": [2, 4, 6], 5 ⇒ 2
+  "it is there": [2, 4, 6], 4 ⇒ 1
+  "behind all": [2, 4, 6], 7 ⇒ 3
+  "nothing there": [], 7 ⇒ 0
+
+test placeOf
+  [2, 4, 6], 6 ⇒ Some(2)
+  [2, 4, 4, 4], 4 ⇒ Some(1)
+  [2, 4, 6], 5 ⇒ None
+  [2, 4, 6], 9 ⇒ None
+
+property "as many numbers stand in front as are smaller"
+  for numbers: Array I64, wanted: I64
+    assert placeFor(sort(numbers), wanted) = count(numbers, x ↦ x < wanted)
+
+property "it finds the same as a search from the front"
+  for numbers: Array I64[0..=20], wanted: I64[0..=20]
+    sorted ← sort(numbers)
+    assert placeOf(sorted, wanted) = indexOf(sorted, wanted)

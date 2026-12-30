@@ -1,0 +1,46 @@
+## An amount that changes hands, in cents.
+type Amount ← I64[1..]
+
+## The balance is in cents and never below zero.
+type Account ← ⟨owner: String, balance: I64[0..]⟩
+
+## The owner has less than the amount.
+type Problem ← NotEnough(String)
+
+payIn(account: Account, amount: Amount) → Account ← ⟨..account, balance: account.balance + amount⟩
+
+payOut(account: Account, amount: Amount) → Result Account Problem ←
+  guard amount ≤ account.balance else Err(Problem.NotEnough(account.owner))
+  Ok(⟨..account, balance: account.balance - amount⟩)
+
+## From the account at one place to that at another.
+transfer(accounts: Array Account [n], from: Index [n], to: Index [n], amount: Amount) → Result (Array Account [n]) Problem ←
+  payer ← payOut(accounts[from], amount)?
+  accounts → update(from, _ ↦ payer) → update(to, account ↦ payIn(account, amount)) → Ok
+
+total(accounts: Array Account) → I64[0..] ← sum(accounts[].balance)
+
+two: Array Account [2] ← [⟨owner: "Ann", balance: 100⟩, ⟨owner: "Bob", balance: 0⟩]
+
+test payIn
+  ⟨owner: "Ann", balance: 5⟩, 10 ⇒ ⟨owner: "Ann", balance: 15⟩
+
+test payOut
+  "all of it": ⟨owner: "Ann", balance: 5⟩, 5 ⇒ Ok(⟨owner: "Ann", balance: 0⟩)
+  "one too much": ⟨owner: "Ann", balance: 5⟩, 6 ⇒ Err(Problem.NotEnough("Ann"))
+
+test transfer
+  two, 0, 1, 30 ⇒ Ok([⟨owner: "Ann", balance: 70⟩, ⟨owner: "Bob", balance: 30⟩])
+  "not enough": two, 1, 0, 30 ⇒ Err(Problem.NotEnough("Bob"))
+  "to itself": two, 0, 0, 30 ⇒ Ok(two)
+
+test total
+  two ⇒ 100
+  [] ⇒ 0
+
+property "a transfer changes no total"
+  for a: I64[0..=1000], b: I64[0..=1000], amount: I64[1..=1000]
+    before ← [⟨owner: "Ann", balance: a⟩, ⟨owner: "Bob", balance: b⟩]
+    result ← transfer(before, 0, 1, amount)
+    assert isOk(result) = (amount ≤ a)
+    assert total(getOr(result, before)) = a + b

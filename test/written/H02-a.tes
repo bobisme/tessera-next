@@ -1,0 +1,69 @@
+type MonthNumber ← I64[1..=12]
+## 1 is Monday, 7 is Sunday.
+type Weekday ← I64[1..=7]
+
+type Month ← ⟨year: I64[1..], number: MonthNumber⟩
+
+type Day ← ⟨month: Month, day: I64[1..=31]⟩
+  requires day ≤ daysIn(month)
+
+isLeap(year: I64) → Bool ← modulo(year, 4) = 0 ∧ (modulo(year, 100) ≠ 0 ∨ modulo(year, 400) = 0)
+
+daysIn(month: Month) → I64[28..=31] ←
+  match month.number
+    2 → if isLeap(month.year) then 29 else 28
+    4 | 6 | 9 | 11 → 30
+    _ → 31
+
+monthAfter(month: Month) → Month ←
+  if month.number = 12 then ⟨year: month.year + 1, number: 1⟩
+  else ⟨..month, number: month.number + 1⟩
+
+dayOfYear(date: Day) → I64[1..=366] ←
+  before ← map(1..<date.month.number, number ↦ daysIn(⟨..date.month, number⟩))
+  sum(before) + date.day
+
+## The first day of the year 1 was a Monday.
+weekday(date: Day) → Weekday ←
+  years ← date.month.year - 1
+  days ← 365 × years + years // 4 - years // 100 + years // 400 + dayOfYear(date)
+  modulo(days - 1, 7) + 1
+
+parseMonth(text: String) → Result Month String ←
+  match map(words(text), I64.parse)
+    [Ok(year), Ok(number)] if 1 ≤ year ≤ 9999 ∧ 1 ≤ number ≤ 12 → Ok(⟨year, number⟩)
+    _ → Err(f"\"{text}\" is no month such as 2024 2")
+
+## A line for each week, from Monday to Sunday.
+calendar(month: Month) → String ←
+  empty ← Array.repeat(weekday(⟨month, day: 1⟩) - 1, "  ")
+  days ← map(1..=daysIn(month), day ↦ padStart(f"{day}", 2, ' '))
+  weeks ← map(chunks([..empty, ..days], 7), week ↦ join(week, " "))
+  join(["Mo Tu We Th Fr Sa Su", ..weeks], "\n")
+
+test calendar
+  ⟨year: 2024, number: 2⟩ ⇒ join([
+    "Mo Tu We Th Fr Sa Su", "          1  2  3  4", " 5  6  7  8  9 10 11",
+    "12 13 14 15 16 17 18", "19 20 21 22 23 24 25", "26 27 28 29"], "\n")
+
+test monthAfter
+  ⟨year: 2024, number: 2⟩ ⇒ ⟨year: 2024, number: 3⟩
+  ⟨year: 2024, number: 12⟩ ⇒ ⟨year: 2025, number: 1⟩
+
+test dayOfYear
+  ⟨month: ⟨year: 2024, number: 12⟩, day: 31⟩ ⇒ 366
+  ⟨month: ⟨year: 1900, number: 3⟩, day: 1⟩ ⇒ 60
+
+test weekday
+  ⟨month: ⟨year: 2024, number: 2⟩, day: 29⟩ ⇒ 4
+  ⟨month: ⟨year: 2000, number: 1⟩, day: 1⟩ ⇒ 6
+
+test parseMonth
+  "2024 2" ⇒ Ok(⟨year: 2024, number: 2⟩)
+  "2024 13" ⇒ Err("\"2024 13\" is no month such as 2024 2")
+
+property "the month after begins on the day after the last one"
+  for year: I64[1..=3000], number: MonthNumber
+    month ← ⟨year, number⟩
+    last ← weekday(must(Day.make(⟨month, day: daysIn(month)⟩)))
+    assert weekday(⟨month: monthAfter(month), day: 1⟩) = modulo(last, 7) + 1

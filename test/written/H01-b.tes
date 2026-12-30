@@ -1,0 +1,66 @@
+type Mark ← I64[0..=100]
+type Pupil ← ⟨name: String, marks: Array I64 [1..]⟩
+
+parseMark(word: String) → Result Mark String ←
+  match I64.parse(word)
+    Ok(n) if 0 ≤ n ≤ 100 → Ok(n)
+    Ok(n) → Err(f"{n} is not from 0 to 100")
+    Err(_) → Err(f"\"{word}\" is no mark")
+
+parsePupil(line: String) → Result Pupil String ←
+  match words(line)
+    [name, first, ..rest] →
+      marks ← tryMap([first, ..rest], parseMark)?
+      Ok(⟨name, marks⟩)
+    _ → Err("expected a name and at least one mark")
+
+mean(marks: Array I64 [1..]) → F64 ← sum(marks) ÷ length(marks)
+
+## None for a single mark, since nothing is left then.
+meanWithoutWorst(marks: Array I64 [1..]) → Option F64 ←
+  others ← drop(sort(marks), 1)
+  if isEmpty(others) then None else Some(mean(others))
+
+## One "#" for each 5 points.
+barLength(mean: F64) → I64[0..=20] ← max(0, min(20, round(mean ÷ 5.0)))
+
+median(marks: Array I64 [1..]) → F64 ←
+  sorted ← sort(marks)
+  half ← length(sorted) // 2
+  if modulo(length(sorted), 2) = 1 then F64.from(sorted[half])
+  else (sorted[half - 1] + sorted[half]) ÷ 2
+
+## The smallest mark that at least `percent` % of all marks do not exceed.
+percentile(marks: Array I64 [1..], percent: I64[0..=100]) → I64 ←
+  rank ← (percent × length(marks) + 99) // 100
+  sort(marks)[max(rank, 1) - 1]
+
+pupilRow(pupil: Pupil) → String ←
+  all ← mean(pupil.marks)
+  best ← match meanWithoutWorst(pupil.marks)
+    Some(x) → formatFixed(x, 1)
+    None → "-"
+  bar ← String.from(Array.repeat(barLength(all), '#'))
+  f"{padEnd(pupil.name, 8, ' ')}{padStart(formatFixed(all, 1), 6, ' ')}{padStart(best, 6, ' ')} {bar}"
+
+report(text: String) → Result String String ←
+  rows ← filter(enumerate(lines(text)), ((_, line)) ↦ ¬isBlank(line))
+  pupils ← tryMap(rows, ((index, line)) ↦ context(parsePupil(line), f"line {index + 1}"))?
+  marks ← flatMap(pupils, .marks)
+  guard ¬isEmpty(marks) else Err("there are no pupils")
+  last ← f"median {formatFixed(median(marks), 1)}, 90th percentile {percentile(marks, 90)}"
+  Ok(join([..map(pupils, pupilRow), last], "\n"))
+
+test report
+  "two pupils": "Ada 100 90 50\nBen 40" ⇒ Ok("Ada       80.0  95.0 ################\nBen       40.0     - ########\nmedian 70.0, 90th percentile 100")
+  "nobody": "" ⇒ Err("there are no pupils")
+  "too high": "Ada 100\n\nBen 101" ⇒ Err("line 3: 101 is not from 0 to 100")
+  "no marks": "Ada" ⇒ Err("line 1: expected a name and at least one mark")
+
+test barLength
+  0.0 ⇒ 0
+  100.0 ⇒ 20
+
+test percentile
+  [30, 10, 20], 0 ⇒ 10
+  [30, 10, 20], 90 ⇒ 30

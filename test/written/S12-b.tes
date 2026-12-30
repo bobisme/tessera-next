@@ -1,0 +1,26 @@
+# Adds up sales by category.
+
+type Sale ← ⟨category: String, amount: I64⟩
+
+## `sales` is how many there are; a category without any does not occur.
+type Total ← ⟨category: String, sum: I64, sales: I64[1..]⟩
+
+totalOf((category, sales): (String, Array Sale [1..])) → Total ←
+  ⟨category, sum: sum(sales[].amount), sales: length(sales)⟩
+
+## One total for each category that occurs, in alphabetical order.
+totals(sales: Array Sale) → Array Total ←
+  sales → groupBy(.category) → entries → map(totalOf) → sortBy(.category)
+
+test totals
+  "the example": [⟨category: "tea", amount: 5⟩, ⟨category: "jam", amount: 2⟩, ⟨category: "tea", amount: -1⟩]
+    ⇒ [⟨category: "jam", sum: 2, sales: 1⟩, ⟨category: "tea", sum: 4, sales: 2⟩]
+  "nothing": [] ⇒ []
+
+property "each sale is in one total"
+  for amounts: Array I64[-100..=100]
+    sales ← map(amounts, n ↦ ⟨category: f"{modulo(n, 3)}", amount: n⟩)
+    found ← totals(sales)
+    assert sum(found[].sales) = length(sales)
+    assert sum(found[].sum) = sum(amounts)
+    assert found[].category = sort(distinct(sales[].category))

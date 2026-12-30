@@ -1,0 +1,71 @@
+# Every list here is sorted, the smallest number first.
+
+type Command ← Find(I64) | Put(I64) | Take(I64)
+
+number(word: String) → Result I64 String ← okOr(I64.parse(word), f"\"{word}\" is not a number")
+
+## "7" looks a number up, "+7" puts it in, "-7" takes it out.
+parseCommand(line: String) → Result Command String ←
+  word ← trim(line)
+  if stripPrefix(word, "+") is Some(rest) then map(number(rest), Command.Put)
+  else if stripPrefix(word, "-") is Some(rest) then map(number(rest), Command.Take)
+  else map(number(word), Command.Find)
+
+## How many numbers are smaller, which is where `wanted` belongs.
+place(xs: Array I64 [n], wanted: I64) → I64[0..=n] ← partitionPoint(xs, x ↦ x < wanted)
+
+search(xs: Array I64 [n], wanted: I64) → Option (Index [n]) ←
+  i ← place(xs, wanted)
+  if i < n ∧ xs[i] = wanted then Some(i) else None
+
+putIn(xs: Array I64 [n], x: I64) → Array I64 [n + 1] ←
+  i ← place(xs, x)
+  [..take(xs, i), x, ..drop(xs, i)]
+
+takeOut(xs: Array I64 [n + 1], i: Index [n + 1]) → Array I64 [n] ← [..take(xs, i), ..drop(xs, i + 1)]
+
+## The number of the list that is nearest, the smaller one of two that are equally near.
+nearest(xs: Array I64 [1..], wanted: I64) → I64 ←
+  i ← place(xs, wanted)
+  if i = 0 then xs[0]
+  else if i = length(xs) then xs[i - 1]
+  else if wanted - xs[i - 1] ≤ xs[i] - wanted then xs[i - 1]
+  else xs[i]
+
+missing(xs: Array I64, wanted: I64) → String ←
+  if isEmpty(xs) then f"{wanted} is not there, the list is empty"
+  else f"{wanted} is not there, nearest is {nearest(xs, wanted)}"
+
+## The list after the command, and what there is to say.
+apply(xs: Array I64, command: Command) → (Array I64, String) ←
+  match command
+    Put(x) → (putIn(xs, x), f"{x} is in")
+    Find(x) → match search(xs, x)
+      Some(i) → (xs, f"{x} is at {i}")
+      None → (xs, missing(xs, x))
+    Take(x) → match search(xs, x)
+      Some(i) → (takeOut(xs, i), f"{x} is out")
+      None → (xs, missing(xs, x))
+
+## An answer for each line behind the first one.
+answers(text: String) → Result (Array String) String ←
+  match lines(text)
+    [] → Err("there is no list")
+    [head, ..rest] →
+      xs ← sort(tryMap(words(head), number)?)
+      commands ← tryMap(rest, parseCommand)?
+      (_, said) ← mapFold(commands, xs, apply)
+      Ok(said)
+
+test answers
+  "10 20 30\n20\n24\n+24\n24\n-10\n10" ⇒ Ok(["20 is at 1", "24 is not there, nearest is 20", "24 is in", "24 is at 2",
+    "10 is out", "10 is not there, nearest is 20"])
+  "an empty list": "\n5\n+5\n5" ⇒ Ok(["5 is not there, the list is empty", "5 is in", "5 is at 0"])
+  "1\nx" ⇒ Err("\"x\" is not a number")
+
+property "in and out again changes nothing"
+  for items: Array I64, x: I64
+    xs ← sort(items)
+    more ← putIn(xs, x)
+    assert more = sort([..items, x])
+    assert takeOut(more, must(search(more, x))) = xs

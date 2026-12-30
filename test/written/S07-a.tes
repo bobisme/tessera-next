@@ -1,0 +1,27 @@
+# Labels as columns: one column for each label, with 1 where it stands and 0 elsewhere.
+
+## A row for each label of the input, a column for each name.
+type Columns [m, n] ← ⟨names: Array String [n], rows: Array I64 [m, n]⟩
+
+## 1 in the column of the label, 0 in all others.
+labelRow(label: String, names: Array String [n]) → Array I64 [n] ←
+  map(names, name ↦ if name = label then 1 else 0)
+
+columns(labels: Array String [m]) → Columns [m, _] ←
+  names ← sort(distinct(labels))
+  ⟨names, rows: map(labels, label ↦ labelRow(label, names))⟩
+
+test columns
+  "the example of the task":
+    ["red", "blue", "red", "green"] ⇒
+    ⟨names: ["blue", "green", "red"], rows: [[0, 0, 1], [1, 0, 0], [0, 0, 1], [0, 1, 0]]⟩
+  "one label": ["a", "a"] ⇒ ⟨names: ["a"], rows: [[1], [1]]⟩
+
+test labelRow
+  "b", ["a", "b", "c"] ⇒ [0, 1, 0]
+
+property "each row has a single 1, in the column of its label"
+  for labels: Array String
+    found ← columns(labels)
+    assert all(found.rows, row ↦ sum(row) = 1)
+    assert map(found.rows, row ↦ found.names[must(indexOf(row, 1))]) = labels

@@ -1,0 +1,42 @@
+## The text now, the texts before it (the latest at the end), and those that were undone (the next one at the end).
+type Editor ← ⟨past: Array String, text: String, future: Array String⟩
+
+blank: Editor ← ⟨past: [], text: "", future: []⟩
+
+## Appends to the text. What was undone before cannot be redone from here on.
+typeIn(editor: Editor, more: String) → Editor ←
+  ⟨past: [..editor.past, editor.text], text: f"{editor.text}{more}", future: []⟩
+
+undo(editor: Editor) → Editor ←
+  match editor.past
+    [] → editor
+    [..earlier, last] → ⟨past: earlier, text: last, future: [..editor.future, editor.text]⟩
+
+redo(editor: Editor) → Editor ←
+  match editor.future
+    [] → editor
+    [..others, next] → ⟨past: [..editor.past, editor.text], text: next, future: others⟩
+
+test "back and forward"
+  two ← blank → typeIn("ab") → typeIn("c")
+  assert two.text = "abc"
+  assert undo(two).text = "ab"
+  assert undo(undo(two)).text = ""
+  assert redo(undo(two)) = two
+
+test "nothing to undo or redo"
+  assert undo(blank) = blank
+  assert redo(blank) = blank
+
+test "typing after undo forgets what was undone"
+  editor ← blank → typeIn("a") → typeIn("b") → undo → typeIn("c")
+  assert editor.text = "ac"
+  assert redo(editor) = editor
+
+property "as many steps back as forward"
+  for pieces: Array String
+    full ← fold(pieces, blank, typeIn)
+    steps ← length(pieces)
+    assert full.text = join(pieces, "")
+    assert iterate(full, steps, undo).text = ""
+    assert iterate(iterate(full, steps, undo), steps, redo) = full

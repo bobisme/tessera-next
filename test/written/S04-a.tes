@@ -1,0 +1,28 @@
+# How many numbers fall into each of some ranges of equal width.
+
+type Number ← I64[-1000000..=1000000]
+
+## One count for each range, and how many numbers are in none of them.
+type Tally [n] ← ⟨counts: Array I64 [n], outside: I64[0..]⟩
+
+## The first range goes from `low` up to, but not including, `low + width`; the next one begins there, and so on.
+tally(numbers: Array Number, low: I64, width: I64[1..], ranges: I64[1..]) → Tally [ranges] ←
+  places ← map(numbers, x ↦ (x - low) // width)
+  inside ← filter(places, place ↦ 0 ≤ place < ranges)
+  counts ← fold(inside, Array.repeat(ranges, 0), (found, place) ↦ update(found, place, n ↦ n + 1))
+  ⟨counts, outside: length(numbers) - length(inside)⟩
+
+test tally
+  "the example of the task": [0, 4, 5, 12, 15, -1], 0, 5, 3 ⇒ ⟨counts: [2, 1, 1], outside: 2⟩
+  "nothing to count": [], 0, 1, 2 ⇒ ⟨counts: [0, 0], outside: 0⟩
+  "low below zero": [-3, -1, 0], -3, 2, 2 ⇒ ⟨counts: [1, 2], outside: 0⟩
+
+property "each number is counted once"
+  for numbers: Array Number, low: Number, width: I64[1..=1000], ranges: I64[1..=50]
+    found ← tally(numbers, low, width, ranges)
+    assert sum(found.counts) + found.outside = length(numbers)
+
+property "the first count is that of the first range"
+  for numbers: Array Number, low: Number, width: I64[1..=100000]
+    found ← tally(numbers, low, width, 3)
+    assert found.counts[0] = count(numbers, x ↦ low ≤ x < low + width)

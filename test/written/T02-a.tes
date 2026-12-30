@@ -1,0 +1,50 @@
+## People in columns: the person at place i is names[i] with ages[i].
+type People [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+
+type Age ← I64[0..=150]
+
+## The rows at these places, in the order of the places.
+rowsAt(people: People [n], places: Array (Index [n]) [m]) → People [m] ←
+  ⟨names: map(places, i ↦ people.names[i]), ages: map(places, i ↦ people.ages[i])⟩
+
+## The rows at places that come from outside, or None if there is no such row.
+pick(people: People [n], places: Array I64) → Option (People [_]) ←
+  if all(places, i ↦ 0 ≤ i < n) then Some(rowsAt(people, places)) else None
+
+adults(people: People [n]) → People [_] ←
+  rowsAt(people, filter(0..<n, i ↦ people.ages[i] ≥ 18))
+
+byAge(people: People [n]) → People [n] ←
+  rowsAt(people, sortBy(0..<n, i ↦ people.ages[i]))
+
+add(people: People [n], name: String, age: Age) → People [n + 1] ←
+  ⟨names: [..people.names, name], ages: [..people.ages, age]⟩
+
+joined(a: People [m], b: People [n]) → People [m + n] ←
+  ⟨names: [..a.names, ..b.names], ages: [..a.ages, ..b.ages]⟩
+
+three: People [3] ← ⟨names: ["Ann", "Bob", "Cyd"], ages: [30, 12, 18]⟩
+
+test adults
+  three ⇒ ⟨names: ["Ann", "Cyd"], ages: [30, 18]⟩
+
+test byAge
+  three ⇒ ⟨names: ["Bob", "Cyd", "Ann"], ages: [12, 18, 30]⟩
+
+test add
+  three, "Dan", 40 ⇒ ⟨names: ["Ann", "Bob", "Cyd", "Dan"], ages: [30, 12, 18, 40]⟩
+
+test pick
+  "twice the same": three, [2, 0, 2] ⇒ Some(⟨names: ["Cyd", "Ann", "Cyd"], ages: [18, 30, 18]⟩)
+  "no such row": three, [0, 3] ⇒ None
+
+test "joined tables stand one below the other"
+  both ← joined(three, ⟨names: ["Eve"], ages: [7]⟩)
+  assert both.names = ["Ann", "Bob", "Cyd", "Eve"]
+  assert both.ages = [30, 12, 18, 7]
+
+property "sorting keeps every person"
+  for people: People
+    sorted ← byAge(people)
+    assert sort(zip(sorted.names, sorted.ages)) = sort(zip(people.names, people.ages))
+    assert sorted.ages = sort(people.ages)

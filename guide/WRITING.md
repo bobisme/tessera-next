@@ -5,6 +5,27 @@
 > of them has a mistake. A change to the language starts with a change here, and Bob decides it.
 > *(proposed)* marks what is not decided.
 
+**Not built yet.** `check` refuses these, though this page shows them. A test tries both columns.
+
+| on this page | until then |
+|---|---|
+| limits in a property: `for n: I64, d: I64[1..=9]` | `for n: I64, k: I64`, then `d ← modulo(k, 9) + 1` |
+| lengths and limits at a constant or a binding, `weekend: Array Day ← [6, 7]`, or at a local function, `small(k: I64) → Day` | a function of the file: `weekend() → Array Day ← [6, 7]`; or leave them out, if nothing asks for them |
+| in the type of a function: `f: Day → String` | `f: I64 → String`, and hand over a lambda that compares: `apply(n ↦ if 1 ≤ n ≤ 7 then name(n) else "none", 3)` |
+| inside of the type of a field or a part of a case: `days: Array Day` | `days: Array I64` |
+| what a field or a case says of its value, where a parameter, a binding or a lambda takes it apart: `number(Cents(n): Cents) → I64[0..]` | a function of the file with a `match`, and call it: `number(c: Cents) → I64[0..] ← match c` |
+| limits of the items in a lambda, or in a function handed on by its name, if the array is the result of a function, `map(weekend(), d ↦ name(d))`, or the second one of `zipWith(labels, counts, (label, count) ↦ bar(count))` | `map(weekend(), d ↦ if Day.from(d) is Some(day) then name(day) else "none")`; `map(zip(labels, counts), ((_, count)) ↦ bar(count))` |
+| two lengths: `Array F64 [m, n]`, `Array F64 [rows, columns]`, `[_, _]`, `type Image a [h, w]`; and that rows are equally long, behind `transpose`, `@`, `toGrid`, `reshape` and `size(a) = size(b)` | `Array (Array F64)`, and compare: `length(a[0]) = length(b[0])`, `all(grid, row ↦ length(row) = n)` |
+| `±` | `abs(mean - 2.5) < 0.01` |
+| `assert m > n` in the middle of a function, `assert(isSorted)` in a pipeline; as a line of a test the first one works | `guard m > n else impossible("why this cannot be")` |
+| `requires` below a type, `Score.make`, `Date.make` | a function `score(points: I64, most: I64) → Result Score String`, and `requires 0 ≤ s.points ≤ s.most` where one is taken; `Date.parse` |
+| `shrinks`, `loopDecreasing` | leave it out; a function that calls itself, or `loopFuel` |
+| a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
+| `?` where the result is an Option | `match` |
+| patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
+| `Stream`, `fs.lines`, `io.lines` | `fs.readText` |
+| `Secret`, `expectFailure`, `std.csv`, `std.http`, `std.json`, `std.net`, `std.process`, `std.random`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
+
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
 `#` starts a comment, also as a heading between parts of a file. `##` lines document the definition right below them.
 
@@ -66,7 +87,8 @@ property "each line that is not blank is counted or reported"
 
 Three forms of test: rows for one function (its arguments separated by commas, `⇒`, the result; the arguments and the
 result can be any expressions; no brackets around the arguments, and a row ends with its line except inside brackets; a name in front
-is worth it if the row does not show what it is there for), a block with `assert`, and a property for random values of any type:
+is worth it if the row does not show what it is there for), a block with `assert`, and a property for random values of any type.
+In a block and a property each line is a binding or an `assert`, never an `if` or a `match`: `assert isOk(after) = (amount ≤ a)`, or `assert match ...` with a `Bool` in each case.
 
 ```tessera
 test quotient
@@ -87,7 +109,7 @@ What passed before is left out as long as nothing that the test reaches has chan
 
 Behind that stands what compiles, but takes no notice of a case or a field that is new since the last commit in git:
 
-```
+```text
 Archived is new in State. These places compile, but do not name it:
   `≠ State.Closed` is true for it: report.tes:12 openOnes
   names all 4 others, but not it: words.tes:7 parseState
@@ -99,7 +121,7 @@ the whole list without running tests, and who uses functions with other code; `t
 After a change that should not change what a function returns, `tessera compare p.tes` gives the same inputs to the old function of the last
 commit and to the new one; `tessera compare p.tes main` takes the old one from that commit:
 
-```
+```text
 total gives something else for 207 of 728 inputs:
   total([⟨price: 0, count: 1⟩]) was 0, is 1
   so do its callers: report
@@ -211,14 +233,14 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - A binding may take its value from a `match` or an `if` that stands below it. Comments may stand between any two lines.
 - An array may state its length: `Array I64 [3]`, or a name for it: `dot(a: Array I64 [n], b: Array I64 [n]) → I64` takes two
   arrays of equal length. If the compiler cannot know that they are equal, compare them first:
-  `if length(a) = length(b) then dot(a, b) else ...`, or write `requires length(a) = length(b)` in your own signature.
+  `if length(a) = length(b) then dot(a, b) else 0`, or write `requires length(a) = length(b)` in your own signature.
   `[n + 1]` can stand alone too: in `last(xs: Array a [n + 1]) → a ← xs[n]`, `n` is one less than the length, and `xs` has an item.
   A length or limit in a type has to be proven, or the call is refused. A `requires` that cannot be proven is a hint, and `xs[i]` is checked when the
   program runs. What the call itself shows to be wrong is refused in all three cases: `[1, 2][5]`.
   Equal lengths do not say that the items belong together: two columns that were sorted one by one are equally long.
 - `Day.from(n)` makes an `Option Day` of a number, for each `type Day ← I64[1..=7]`: `if Day.from(n) is Some(day) then`, `filterMap(numbers, Day.from)`, `okOr(Day.from(n), "no day")?`.
 - Lengths and limits may also stand inside of `Array`, `Option`, `Result`, `Dict`, `Set` and a tuple, at a parameter or a result: `week(days: Array Day)`,
-  `at((day, minute): (Day, I64))`, `→ Option (Index [n])`, `Dict Day (Array Sale [1..])`. What is in there has them: `days[0]`, the `d` in `map(days, d ↦ …)` and in `Some(d)`. Whoever makes one needs
+  `at((day, minute): (Day, I64))`, `→ Option (Index [n])`, `Dict Day (Array Sale [1..])`. What is in there has them: `days[0]`, the `d` in `map(days, d ↦ name(d))` and in `Some(d)`. Whoever makes one needs
   them for each item: `filter(xs, x ↦ 1 ≤ x ≤ 7)`, `map(xs, x ↦ modulo(x, 7) + 1)`, `if 1 ≤ x ≤ 7 then Some(x) else None`, or `xs` itself behind `if all(xs, x ↦ 1 ≤ x ≤ 7) then`.
   A loop keeps them if its start has them and each step does: `fold(xs, [], (ds, d) ↦ [..ds, d])`. But inside of the step nothing is known of `ds` yet, so a function that wants an
   `Array Day` does not take it.

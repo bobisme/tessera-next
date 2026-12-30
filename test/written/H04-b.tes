@@ -1,0 +1,71 @@
+## All lists here are sorted, the smallest number first.
+
+type Command ← Find(I64) | Put(I64) | Take(I64)
+
+parseNumber(word: String) → Result I64 String ← okOr(I64.parse(word), f"\"{word}\" is no number")
+
+## "5" looks a number up, "+5" puts it in, "-5" takes it out.
+parseCommand(line: String) → Result Command String ←
+  word ← trim(line)
+  n ← parseNumber(removePrefix(removePrefix(word, "+"), "-"))?
+  if startsWith(word, "+") then Ok(Command.Put(n))
+  else if startsWith(word, "-") then Ok(Command.Take(n))
+  else Ok(Command.Find(n))
+
+## How many numbers are smaller: there the number belongs.
+placeFor(xs: Array I64 [n], wanted: I64) → I64[0..=n] ← partitionPoint(xs, x ↦ x < wanted)
+
+placeOf(xs: Array I64 [n], wanted: I64) → Option (Index [n]) ←
+  place ← placeFor(xs, wanted)
+  if place < n ∧ xs[place] = wanted then Some(place) else None
+
+putIn(xs: Array I64 [n], new: I64) → Array I64 [n + 1] ←
+  place ← placeFor(xs, new)
+  [..take(xs, place), new, ..drop(xs, place)]
+
+takeAt(xs: Array I64 [n + 1], place: Index [n + 1]) → Array I64 [n] ←
+  [..take(xs, place), ..drop(xs, place + 1)]
+
+## The number of the list with the smallest distance; the smaller one of two.
+nearest(xs: Array I64 [1..], wanted: I64) → I64 ←
+  place ← placeFor(xs, wanted)
+  if place = 0 then xs[0]
+  else if place = length(xs) then xs[place - 1]
+  else if wanted - xs[place - 1] ≤ xs[place] - wanted then xs[place - 1]
+  else xs[place]
+
+missing(xs: Array I64, wanted: I64) → String ←
+  if isEmpty(xs) then f"{wanted} is not there, the list is empty"
+  else f"{wanted} is not there, the nearest is {nearest(xs, wanted)}"
+
+## The list after a command, and the answer.
+step(xs: Array I64, command: Command) → (Array I64, String) ← match command
+  Find(n) → match placeOf(xs, n)
+    Some(place) → (xs, f"{n} is at place {place + 1}")
+    None → (xs, missing(xs, n))
+  Put(n) → (putIn(xs, n), f"{n} is in")
+  Take(n) → match placeOf(xs, n)
+    Some(place) → (takeAt(xs, place), f"{n} is out")
+    None → (xs, missing(xs, n))
+
+report(text: String) → Result String String ←
+  match lines(text)
+    [] → Err("the first line has to hold the numbers")
+    [first, ..rest] →
+      numbers ← sort(tryMap(words(first), parseNumber)?)
+      commands ← tryMap(filter(rest, line ↦ ¬isBlank(line)), parseCommand)?
+      (_, answers) ← mapFold(commands, numbers, step)
+      Ok(join(answers, "\n"))
+
+test report
+  "find": "2 4 9\n4\n5\n7\n1\n20" ⇒ Ok("4 is at place 2\n5 is not there, the nearest is 4\n7 is not there, the nearest is 9\n1 is not there, the nearest is 2\n20 is not there, the nearest is 9")
+  "put and take": "2 4\n+3\n3\n-2\n3\n-8" ⇒ Ok("3 is in\n3 is at place 2\n2 is out\n3 is at place 1\n8 is not there, the nearest is 4")
+  "empty": "\n5" ⇒ Ok("5 is not there, the list is empty")
+  "a word": "2 4\nx" ⇒ Err("\"x\" is no number")
+
+property "a number that was put in and taken out leaves the list as it was"
+  for numbers: Array I64, n: I64
+    xs ← sort(numbers)
+    more ← putIn(xs, n)
+    assert more = sort([..xs, n])
+    assert takeAt(more, must(placeOf(more, n))) = xs

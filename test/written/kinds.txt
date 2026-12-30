@@ -1,0 +1,71 @@
+# What each program waits for, see test/written.py. A kind that is built goes behind `built:`, not out of the lists.
+built:
+
+H01-a: binding, property, library
+H01-b: 
+H02-a: rule, property, beyond
+H02-b: rule, property, beyond
+H03-a: binding, library, loop
+H03-b: binding, library, loop
+H04-a: library
+H04-b: library
+H05-a: grid, shrinks, property
+H05-b: grid, shrinks, property
+H06-a: 
+H06-b: property
+H07-a: property, pattern
+H07-b: property, pattern
+H08-a: tolerance, property, arithmetic
+H08-b: tolerance, property, arithmetic, max
+H09-a: property, arithmetic, beyond
+H09-b: property
+H10-a: property, loop, arithmetic, max
+H10-b: binding, property, loop, library, arithmetic, max, beyond
+S01-a: tolerance, grid, property
+S01-b: tolerance, grid, property, second array
+S02-a: tolerance, property
+S02-b: tolerance, property
+S03-a: property
+S03-b: property
+S04-a: property
+S04-b: binding, property
+S05-a: tolerance, grid, property
+S05-b: tolerance, grid, property
+S06-a: property
+S06-b: property
+S07-a: grid
+S07-b: grid, field
+S08-a: grid, property, library
+S08-b: grid, property, binding, library
+S09-a: grid, property, second array
+S09-b: grid, property, library
+S10-a: grid
+S10-b: grid
+S11-a: grid, property, second array
+S11-b: grid, property, second array
+S12-a: property
+S12-b: property
+T01-a: rule, property
+T01-b: tolerance, rule
+T02-a: binding
+T02-b: binding, property
+T03-a: tolerance, property
+T03-b: tolerance, property
+T04-a: binding, property
+T04-b: property
+T05-a: 
+T05-b: rule
+T06-a: shrinks
+T06-b: shrinks, property
+T07-a: property, second array
+T07-b: property, second array
+T08-a: property
+T08-b: property
+T09-a: property
+T09-b: property
+T10-a: property
+T10-b: property
+T11-a: grid
+T11-b: tolerance, grid, property
+T12-a: binding, property
+T12-b: property

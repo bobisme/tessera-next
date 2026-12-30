@@ -1,0 +1,642 @@
+== `I64[1..=9]`
+digit(n: I64[1..=9]) → I64 ← n
+kind(n: I64) → String ← match n
+  1..=9 → f"digit {digit(n)}"
+  _ → "no digit"
+next(n: I64) → I64 ← if 1 ≤ n < 9 then digit(n + 1) else 0
+asked(n: I64) → I64 ← if 1 ≤ n ≤ 9 then digit(n) else 0
+f(n: I64[1..=9]) → I64 ← n
+both(n: (I64[1..=9], I64)) → I64 ← n.0 + n.1
+
+test "numbers with limits"
+  assert kind(4) = "digit 4"
+  assert next(4) = 5
+  assert asked(4) = f(4)
+  assert both((4, 100)) = 104
+-- good
+
+== `type Day ← I64[1..=7]`, `Day.from(n)`, `Option Day`, `if Day.from(n) is Some(day) then`, `filterMap(numbers, Day.from)`, `okOr(Day.from(n), "no day")?`
+type Day ← I64[1..=7]
+
+name(day: Day) → String ← f"day {day}"
+found(n: I64) → Option Day ← Day.from(n)
+shown(n: I64) → String ← if Day.from(n) is Some(day) then name(day) else "none"
+all(numbers: Array I64) → Array Day ← filterMap(numbers, Day.from)
+read(n: I64) → Result Day String ←
+  day ← okOr(Day.from(n), "no day")?
+  Ok(day)
+
+test "from"
+  assert found(8) = None
+  assert shown(3) = "day 3"
+  assert all([0, 1, 7, 8]) = [1, 7]
+  assert read(0) = Err("no day")
+-- good
+
+== `Array I64 [3]`, `dot(a: Array I64 [n], b: Array I64 [n]) → I64`, `[n]`
+first(xs: Array I64 [3]) → I64 ← xs[0]
+dot(a: Array I64 [n], b: Array I64 [n]) → I64 ← sum(a × b)
+asked(a: Array I64, b: Array I64) → I64 ← if length(a) = length(b) then dot(a, b) else 0
+owed(a: Array I64, b: Array I64) → I64
+  requires length(a) = length(b)
+  ← dot(a, b)
+
+test "lengths"
+  assert first([1, 2, 3]) + dot([1, 2], [3, 4]) + asked([1], [2]) + owed([1], [2]) = 16
+-- good
+
+== `last(xs: Array a [n + 1]) → a ← xs[n]`, `[n + 1]`
+last(xs: Array a [n + 1]) → a ← xs[n]
+
+test last
+  [1, 2, 3] ⇒ 3
+-- good
+
+== `week(days: Array Day)`, `at((day, minute): (Day, I64))`, `→ Option (Index [n])`, `Dict Day (Array Sale [1..])`, `Array Day`
+type Day ← I64[1..=7]
+type Sale ← ⟨day: Day, cents: I64⟩
+
+name(day: Day) → String ← f"day {day}"
+week(days: Array Day) → String ← if length(days) = 0 then "none" else f"{name(days[0])} of {join(map(days, d ↦ name(d)), " ")}"
+at((day, minute): (Day, I64)) → String ← f"{name(day)} {minute}"
+place(xs: Array a [n], wanted: a) → Option (Index [n])
+  where Eq a
+  ← findIndex(xs, x ↦ x = wanted)
+best(sales: Dict Day (Array Sale [1..])) → Dict Day I64 ← mapValues(sales, some ↦ some[0].cents)
+
+some(xs: Array I64) → Array Day ← filter(xs, x ↦ 1 ≤ x ≤ 7)
+turned(xs: Array I64) → Array Day ← map(xs, x ↦ modulo(x, 7) + 1)
+one(x: I64) → Option Day ← if 1 ≤ x ≤ 7 then Some(x) else None
+same(xs: Array I64) → Array Day ← if all(xs, x ↦ 1 ≤ x ≤ 7) then xs else []
+again(xs: Array Day) → Array Day ← fold(xs, [], (ds, d) ↦ [..ds, d])
+known(day: Option Day) → String ← match day
+  Some(d) → name(d)
+  None → "none"
+
+test "inside of others"
+  assert week([1, 2]) = "day 1 of day 1 day 2"
+  assert at((3, 5)) = "day 3 5"
+  assert place(["a", "b"], "b") = Some(1)
+  assert best(groupBy([⟨day: 2, cents: 5⟩], .day)) = Dict.from([(2, 5)])
+  assert [some([0, 1]), turned([7]), same([9]), again([4])] = [[1], [1], [], [4]]
+  assert known(one(9)) = "none"
+-- good
+
+== `type Person ← ⟨name: String, age: I64[0..=150]⟩`, `type Sale ← Sold(I64[1..]) | Returned`, `type Span ← ⟨low: I64, high: I64[low..]⟩`
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+type Sale ← Sold(I64[1..]) | Returned
+type Span ← ⟨low: I64, high: I64[low..]⟩
+
+age(a: I64[0..=150]) → I64 ← a
+count(n: I64[1..]) → I64 ← n
+older(p: Person) → Person ←
+  age ← p.age + 1
+  if age ≤ 150 then ⟨..p, age⟩ else p
+sold(s: Sale) → I64 ← match s
+  Sold(n) → count(n)
+  Returned → 0
+wide(s: Span) → I64[0..] ← s.high - s.low
+
+test "fields"
+  assert age(older(⟨name: "Ada", age: 36⟩).age) = 37
+  assert sold(Sale.Sold(2)) + wide(⟨low: 1, high: 5⟩) = 6
+-- good
+
+== `type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩`, `Table [n]`, `Table [n + 1]`, `Table [_]`
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+
+first(t: Table [n + 1]) → String ← t.names[0]
+same(t: Table [n]) → Table [n] ← ⟨..t, ages: map(t.ages, a ↦ a + 1)⟩
+oldest(t: Table [_]) → I64 ← fold(zip(t.names, t.ages), 0, (best, (_, age)) ↦ max(best, age))
+adults(t: Table) → Array String ←
+  keep ← filter(0..<length(t.names), i ↦ t.ages[i] ≥ 18)
+  map(keep, i ↦ t.names[i])
+
+test "tables"
+  t ← ⟨names: ["Ada", "Ben"], ages: [36, 9]⟩
+  assert first(t) = "Ada"
+  assert oldest(same(t)) = 37
+  assert adults(t) = ["Ada"]
+-- good
+
+== `Index [n]`, `I64[0..<n]`, `at(xs: Array a [n], i: Index [n]) → a ← xs[i]`
+at(xs: Array a [n], i: Index [n]) → a ← xs[i]
+like(xs: Array a [n], i: I64[0..<n]) → a ← at(xs, i)
+
+test like
+  [4, 5], 1 ⇒ 5
+-- good
+
+== `zeros(n: I64) → Array F64 [n]`
+zeros(n: I64) → Array F64 [n] ← Array.repeat(n, 0.0)
+
+test "a length that is handed over"
+  assert zeros(2) = [0.0, 0.0]
+-- good
+
+== `type Pair a b ← ⟨left: a, right: b⟩`, `Pair String I64`
+type Pair a b ← ⟨left: a, right: b⟩
+f(p: Pair String I64) → I64 ← length(p.left) + p.right
+
+test f
+  ⟨left: "ab", right: 3⟩ ⇒ 5
+-- good
+
+== types
+a(x: (I64, String), f: (I64, I64) → Bool) → Bool ← f(x.0, length(x.1))
+b(x: Dict k v, y: Set k) → I64
+  where Key k
+  ← length(x) + length(y)
+c(x: Result a e, y: Result (Option I64) String, z: Array (Array I64)) → Bool ← isOk(x) ∧ isOk(y) ∧ isEmpty(z)
+d(r: Rune) → Result Unit String ← if r = 'a' then Ok(()) else Err("no a")
+e(pair: (I64, String)) → I64 ← pair.0
+
+test "types"
+  assert a((2, "ab"), (x, y) ↦ x = y)
+  assert b(Dict.from([(1, 2)]), Set.from([1])) + e((1, "")) = 3
+  ok: Result I64 String ← Ok(1)
+  assert c(ok, Ok(None), []) ∧ isOk(d('a'))
+-- good
+
+== patterns
+type Shape ← Circle(I64) | Ball(I64) | Point
+
+kind(n: I64) → String ← match n
+  0 | 2 | 4 → "even"
+  1..<9 → "small"
+  _ → "other"
+round(s: Shape) → I64 ← match s
+  Circle(r) | Ball(r) → r
+  Point → 0
+said(xs: Array String) → String ← match xs
+  ["max", a, ..rest] → f"{a} {length(rest)}"
+  [..before, last] if length(before) = 1 → last
+  [first, ..] → first
+  [] → "nothing"
+half(x: F64) → Bool ← match x
+  n if n = 1.5 → true
+  _ → false
+# (a | b, c | d) stands for four patterns.
+two(p: (I64, I64)) → Bool ← match p
+  (1 | 2, 3 | 4) → true
+  _ → false
+
+test "patterns"
+  assert map([4, 3, 9], kind) = ["even", "small", "other"]
+  assert round(Shape.Ball(2)) = 2
+  assert map([["max", "a", "b"], ["a", "b"], ["a"], []], said) = ["a 1", "b", "a", "nothing"]
+  assert half(1.5) ∧ two((2, 4)) ∧ ¬two((3, 4))
+-- good
+
+== grids
+grid ← [[1, 2, 3], [4, 5, 6]]
+rows(cells: Array (Array I64)) → Result (Array (Array I64)) I64 ← match toGrid(cells)
+  Ok(all) → Ok(all)
+  Err(Uneven(index)) → Err(index)
+  Err(_) → Err(-1)
+
+test "grids"
+  assert length(grid) = 2
+  assert grid[0][2] = 3
+  assert fold(grid, [0, 0, 0], (all, row) ↦ all + row) = [5, 7, 9]
+  assert rows([[1], [2, 3]]) = Err(1)
+-- good
+
+== the results in the text and in the lists
+grid ← [[1, 2, 3], [4, 5, 6]]
+
+test "as shown"
+…
+-- good
+
+== the modules
+…
+-- good
+
+== what the compiler knows about lengths
+both(a: Array I64 [n], b: Array I64 [n]) → I64 ← sum(a × b)
+
+kept(xs: Array I64) → I64 ← both(xs, map(xs, x ↦ x + 1)) + both(xs, sort(xs)) + both(xs, reverse(xs)) + both(xs, xs × 2)
+more(xs: Array I64) → I64 ← both(xs, map(enumerate(xs), ((i, x)) ↦ i + x)) + both(xs, scan(xs, 0, (a, x) ↦ a + x)) + both(xs, map(zip(xs, xs), ((a, b)) ↦ a × b))
+changed(xs: Array I64) → I64 ← if length(xs) > 1 then both(xs, must(set(xs, 0, 5))) + both(xs, swap(xs, 0, 1)) else 0
+tried(texts: Array String) → Result I64 String ←
+  numbers ← tryMap(texts, t ↦ okOr(I64.parse(t), t))?
+  Ok(both(numbers, map(texts, length)))
+counted(n: I64[0..]) → I64 ← both(0..<n, Array.repeat(n, 2))
+taken(xs: Array I64, n: I64) → I64 ← if 0 ≤ n ≤ length(xs) then both(take(xs, n), 0..<n) else 0
+longer(row: Array F64 [n]) → Array F64 [n + 1] ← [1.0, ..row]
+windowed(xs: Array I64 [n], width: I64[1..=n]) → Array I64 [n - width + 1] ← map(windows(xs, width), sum)
+columns(d: Dict I64 I64) → I64 ← both(keys(d), values(d))
+rounds(ks: Array I64, xs: Array I64 [n]) → Array I64 [n] ← fold(ks, xs, (ys, k) ↦ update(ys, k, y ↦ y + 1))
+zeros(n: I64[0..]) → Array F64 [n] ← Array.repeat(n, 0.0)
+
+test "all of them"
+  assert kept([1, 2]) = 8 + 5 + 4 + 10
+  assert more([1, 2]) = 7 + 7 + 9
+  assert changed([1, 2]) = 9 + 4
+  assert tried(["7", "25"]) = Ok(57)
+  assert counted(3) + taken([5, 6], 2) + columns(Dict.from([(2, 3)])) = 6 + 6 + 6
+  assert longer([2.0]) = [1.0, 2.0]
+  (xs, width) ← ([1, 2, 3], 2)
+  assert windowed(xs, width) = [3, 5]
+  assert length(windows(xs, width)) = length(xs) - width + 1
+  assert rounds([0, 0], [1, 2]) = [3, 2]
+-- good
+
+== `[m]`: a name that stands only in the result
+f(xs: Array I64 [n]) → Array I64 [m] ← xs
+-- 1:35: m stands only in the result, so nothing says what it is; a length that nobody knows is written [_]
+
+== not built, `for n: I64, d: I64[1..=9]`: a property
+property "limits"
+  for n: I64, d: I64[1..=9]
+    assert modulo(n, d) < 9
+-- 2:18: [1..=9] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+
+== not built, `days: Array Day`: a field
+type Day ← I64[1..=7]
+type Week ← ⟨days: Array Day⟩
+-- 2:26: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case; inside of the type of a field or a part of a case it is not built yet
+
+== not built, `Array F64 [m, n]`: numbers as lengths
+h(grid: Array F64 [m, n]) → I64 ← m
+f(grid: Array (Array I64 [3]) [2]) → I64 ← grid[0][2]
+g(grid: Array I64 [2, 3]) → I64 ← f(grid)
+-- 1:9: a grid with its two lengths, as in Array F64 [m, n], is not built yet; write requires, or Array (Array F64) without lengths
+
+== not built, `type Image a [h, w]`: a type with two
+type Image a [h, w] ← ⟨name: String, pixels: Array a [h, w]⟩
+f(image: Image F64 [480, 640]) → F64 ← image.pixels[0][0]
+-- 1:14: a type with two lengths, as in type Grid [m, n], is not built yet
+
+== not built, `Array F64 [m, n]`: one more column
+withOnes(table: Array F64 [m, n]) → Array F64 [m, n + 1] ← map(table, row ↦ [1.0, ..row])
+-- 1:17: a grid with its two lengths, as in Array F64 [m, n], is not built yet; write requires, or Array (Array F64) without lengths
+
+== not built, `[_, _]`: rows that were read
+read(rows: Array (Array a)) → Result (Array a [_, _]) Uneven ← toGrid(rows)
+-- 1:39: a grid with its two lengths, as in Array F64 [m, n], is not built yet; write requires, or Array (Array F64) without lengths
+
+== not built, `transpose`: it turns two around
+f(grid: Array (Array I64 [3]) [2]) → Array (Array I64 [2]) [3] ← transpose(grid)
+-- 1:66: f gives back Array (Array I64 [2]) [3]; nothing says that length(item) = 2 for each item. Ask first, as in: if all(…, item ↦ length(item) = 2) then … else …, or keep only those with filter
+-- 1:66: f gives back Array (Array I64 [2]) [3]; nothing says that length(transpose(grid)) = 3. Say it in front of this, as in: guard length(transpose(grid)) = 3 else …
+
+== not built, `expectFailure`: block `test quotient`
+use std.test (Failure, expectFailure)
+
+second(xs: Array I64) → I64 ← xs[1]
+
+…
+-- 14:3: expected assert or a binding, found expectFailure
+
+== block `map([3, 1, 2], x ↦ x × 2) ⇒ [6, 2, 4]`
+…
+-- good
+
+== block `priced(rows: Array Row) → Array Row ←`
+type Row ← ⟨price: I64⟩
+
+…
+-- good
+
+== block `type Settings ← ⟨top: I64 ← 10, above: F64 ← 0.0⟩`
+type Settings ← ⟨top: I64 ← 10, above: F64 ← 0.0⟩
+
+runs ← [1, 2, 3]
+slowest(xs: Array I64, s: Settings) → Array I64 ← filter(take(xs, s.top), x ↦ F64.from(x) > s.above)
+
+test "defaults"
+  two ← slowest(runs, ⟨top: 2, ..⟩)      # above is 0.0
+  every ← slowest(runs, ⟨..⟩)              # all defaults
+  assert two = [1, 2] ∧ every = runs
+  assert slowest(runs, ⟨top: 2, above: 1.0⟩) = [2]
+-- good
+
+== not built, `requires`: block `type Score ← ⟨points: I64, most: I64⟩`
+…
+-- 2:3: 'requires' below a type is not built yet
+
+== block `if token is Name(text) ∧ length(text) > 3 then text else "?"`
+type Token ← Name(String) | End
+type Shape ← Circle(I64) | Box(I64)
+type Problem ← NotFound | Empty
+
+named(token: Token) → String ←
+  if token is Name(text) ∧ length(text) > 3 then text else "?"
+round(shapes: Array Shape) → Array Shape ←
+  filter(shapes, s ↦ s is Circle(_))
+
+test "is"
+  assert named(Token.Name("name")) = "name"
+  assert round([Shape.Box(1), Shape.Circle(2)]) = [Shape.Circle(2)]
+  loaded: Result I64 Problem ← Err(Problem.NotFound)
+  assert loaded is Err(NotFound)
+-- good
+
+== block `greet(names: Array String) → Result Unit IOError`
+use std.io
+
+…
+-- good
+
+== not built, `loopDecreasing`: block `gcd(a: I64, b: I64) → I64 ←`
+…
+-- 2:3: there is no function loopDecreasing
+
+== not built, `shrinks`: block `power(base: I64, n: I64) → I64`
+…
+-- 2:3: 'shrinks' is not built yet
+
+== not built, `Array F64 [rows, columns]`: block `## How far each prediction is off: one number for each row of `inputs`.`
+…
+-- 2:19: a grid with its two lengths, as in Array F64 [m, n], is not built yet; write requires, or Array (Array F64) without lengths
+
+== not built, `fs.lines`, `io.lines`: block `errors ← count(fs.lines("big.log"), line ↦ contains(line, "error"))?`
+use std.fs
+use std.io
+
+…
+-- 4:16: there is no fs.lines, or it is not built yet
+-- 6:9: there is no io.lines, or it is not built yet
+
+== not built, `Stream`: block `report(sales: Stream Sale e) → Stream String e`
+use std.fs
+use std.io
+
+type Sale ← ⟨day: I64, amount: I64⟩
+sample: Sale ← ⟨day: 1, amount: 2⟩
+
+report(sales: Stream Sale e) → Stream String e
+  ← sales → filter(sale ↦ sale.amount > 0) → map(sale ↦ f"{sale.day} {sale.amount}")
+
+shown(sales: Stream Sale IOError) → Result (Array String) IOError
+  uses fs.write, io.print
+  ←
+  report(sales) → fs.writeLines("report.txt", _)?   # a file
+  report(sales) → io.printAll?                      # the screen
+  lines ← must(report(Stream.from([sample])) → toArray)     # a test
+  Ok(lines)
+-- 7:15: there is no type Stream
+
+== block `use std.process`
+…
+-- 1:1: there is no module std.process, or it is not built yet
+
+== not built, `shrinks`: block `## Uploads every item, and tries the failed ones again up to `tries` times.`
+…
+-- 6:3: 'shrinks' is not built yet
+
+== not built, `where area(s) → F64`: block `largest(items: Array a) → Option a`
+…
+-- 8:9: a function such as area behind where is not built yet, only toJson(a) → String
+
+== block `type Reading ← ⟨name: String, value: F64, unit: String⟩`
+…
+-- 3:69: expected , or ), found "{name: String} = {value: F64}{unit: String}"
+
+== not built, `±`: a tolerance
+test "a tolerance"
+  mean ← 5.0 ÷ 2.0
+  assert mean = 2.5 ± 0.01
+-- 3:21: ± is not built yet
+
+== not built, `weekend: Array Day ← [6, 7]`: a constant and a binding
+type Day ← I64[1..=7]
+weekend: Array Day ← [6, 7]
+f(n: I64) → I64 ←
+  day: Day ← 1
+  n + day + length(weekend)
+-- 2:16: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+-- 4:8: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+
+== `[a, b]`, `[0].age: expected I64[0..=150], found 200`
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+
+both(xs: Array I64) → I64 ← match xs
+  [a, b] → a + b
+  _ → 0
+read(text: String) → String ← match (Array Person).fromJson(text)
+  Ok(people) → join(people[].name, " ")
+  Err(why) → f"{why}"
+
+test "patterns and reading"
+  assert both([1, 2]) = 3
+  assert read("[{\"name\": \"Ada\", \"age\": 200}]") = "[0].age: expected I64[0..=150], found 200"
+-- good
+
+== not built, `assert m > n`: in the middle of a function
+f(n: I64) → I64 ←
+  m ← n + 1
+  assert m > n
+  m
+-- 3:3: expected a value, found assert
+
+== not built, `small(k: I64) → Day`: a local function
+type Day ← I64[1..=7]
+f(n: I64) → I64 ←
+  small(k: I64) → Day ← modulo(k, 7) + 1
+  small(n)
+-- 3:19: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+
+== not built, `f: Day → String`: the type of a function
+type Day ← I64[1..=7]
+apply(f: Day → String, day: Day) → String ← f(day)
+-- 2:10: Day has limits: [1..=7] can stand at a parameter, a result, a field or a part of a case, and there also inside of Array, Option, Result, Dict, Set and a tuple; anywhere else it is not built yet
+
+== not built, `number(Cents(n): Cents) → I64[0..]`: a pattern of a parameter
+type Cents ← Cents(I64[0..])
+number(Cents(n): Cents) → I64[0..] ← n
+-- 2:38: number gives back I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+
+== not built, `number(Cents(n): Cents) → I64[0..]`: a pattern of a binding, a lambda and a record
+type Cents ← Cents(I64[0..])
+type Person ← ⟨name: String, age: I64[0..=150]⟩
+number(Cents(n): Cents) → I64[0..] ← n
+bound(c: Cents) → I64[0..] ←
+  Cents(n) ← c
+  n
+all(cs: Array Cents) → Array (I64[0..]) ← map(cs, (Cents(n)) ↦ n)
+age(⟨name: _, age⟩: Person) → I64[0..=150] ← age
+-- 3:38: number gives back I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+-- 6:3: bound gives back I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+-- 7:43: all gives back Array I64[0..]; nothing says that 0 ≤ item for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item) then … else …, or keep only those with filter
+-- 8:46: age gives back I64[0..=150]; nothing says that 0 ≤ age ≤ 150. Say it in front of this, as in: guard 0 ≤ age ≤ 150 else …
+
+== not built, `map(weekend(), d ↦ name(d))`, `zipWith(labels, counts, (label, count) ↦ bar(count))`: items in a lambda
+type Day ← I64[1..=7]
+weekend() → Array Day ← [6, 7]
+name(day: Day) → String ← f"day {day}"
+bar(count: I64[0..]) → String ← padStart("", count, '#')
+names() → Array String ← map(weekend(), d ↦ name(d))
+bars(labels: Array String [n], counts: Array (I64[0..]) [n]) → Array String ← zipWith(labels, counts, (label, count) ↦ bar(count))
+-- 5:50: name wants day: Day, which is [1..=7]; nothing says that 1 ≤ d ≤ 7. Say it in front of this, as in: guard 1 ≤ d ≤ 7 else …
+-- 6:104: nobody uses this label; write _ instead
+-- 6:124: bar wants count: I64[0..]; nothing says that 0 ≤ count. Say it in front of this, as in: guard 0 ≤ count else …
+
+== not built, `@`, `toGrid`, `reshape`, `size(a) = size(b)`: rows that are equally long
+both(a: Array I64 [n], b: Array I64 [n]) → I64 ← sum(a × b)
+times(a: Array (Array I64 [n]) [n], b: Array (Array I64 [n]) [n]) → Array (Array I64 [n]) [n] ← a @ b
+read(rows: Array (Array I64)) → Result I64 Uneven ←
+  grid ← toGrid(rows)?
+  Ok(if length(grid) ≥ 2 then both(grid[0], grid[1]) else 0)
+three(xs: Array I64, rows: I64[0..]) → Array (Array I64 [3]) [rows] ← reshape(xs, [rows, 3])
+first(a: Array (Array I64), b: Array (Array I64)) → I64 ← if size(a) = size(b) ∧ length(a) > 0 then both(a[0], b[0]) else 0
+-- 2:99: times gives back Array (Array I64 [n]) [n]; nothing says that length(a) = length(item) for each item. Ask first, as in: if all(…, item ↦ length(a) = length(item)) then … else …, or keep only those with filter
+-- 5:49: both wants b: Array I64 [n]; nothing says that length(grid[0]) = length(grid[1]). Say it in front of this, as in: guard length(grid[0]) = length(grid[1]) else …
+-- 6:71: three gives back Array (Array I64 [3]) [rows]; nothing says that length(item) = 3 for each item. Ask first, as in: if all(…, item ↦ length(item) = 3) then … else …, or keep only those with filter
+-- 7:113: both wants b: Array I64 [n]; nothing says that length(a[0]) = length(b[0]). Say it in front of this, as in: guard length(a[0]) = length(b[0]) else …
+
+== not built, `assert(isSorted)`: in a pipeline
+isSorted(xs: Array I64) → Bool ← xs = sort(xs)
+f(xs: Array I64) → Array I64 ← xs → sort → assert(isSorted)
+-- 2:44: expected a function, found assert
+
+== not built, `Score.make`: rules of a record
+type Score ← ⟨points: I64, most: I64⟩
+f(points: I64, most: I64) → Bool ← Score.make(⟨points, most⟩) is Ok(_)
+-- 2:36: there is no Score.make. Score is a record type, and a record has no name in front: write ⟨points: …, most: …⟩, or first value: Score ← ⟨…⟩
+
+== not built, `Date.make`: rules of a date
+use std.date (Date)
+f(year: I64) → Bool ← Date.make(⟨year, month: 1, day: 2⟩) is Ok(_)
+-- 2:23: there is no date.Date.make
+
+== not built, `?`: where the result is an Option
+f(xs: Array I64) → Option I64 ←
+  x ← max(xs)?
+  Some(x + 1)
+-- 2:14: ? in a function that returns an Option is not built yet; write match
+
+== not built, `p"{name: String}"`: a pattern for a line
+f(line: String) → Bool ← parse(line, p"{name: String}") is Ok(_)
+-- 1:39: expected , or ), found "{name: String}"
+
+== not built, `Secret`: a type
+f(token: Secret) → I64 ← 1
+-- 1:10: there is no type Secret
+
+== a call that is wrong as it stands: `[1, 2][5]`
+f() → I64 ← [1, 2][5]
+-- 1:19: index 5 is out of bounds, the length is 2
+
+== rest of block `test quotient`
+without it needs two items
+…
+-- good
+
+== rest of block `## How far each prediction is off: one number for each row of `inputs`.`
+without residuals(
+…
+-- good
+
+== rest of block `power(base: I64, n: I64) → I64`
+without the line shrinks n
+…
+
+test power
+  2, 10 ⇒ 1024
+-- good
+
+== rest of block `largest(items: Array a) → Option a`
+without totalArea
+…
+
+test largest
+  [3, 5, 4] ⇒ Some(5)
+-- good
+
+== rest of block `## Uploads every item, and tries the failed ones again up to `tries` times.`
+without pub upload(
+…
+-- good
+
+== until then: limits
+type Day ← I64[1..=7]
+type Cents ← Cents(I64[0..])
+type Week ← ⟨days: Array I64⟩
+
+digit(n: I64[1..=9]) → I64 ← n
+weekend() → Array Day ← [6, 7]
+name(day: Day) → String ← f"day {day}"
+bar(count: I64[0..]) → String ← padStart("", count, '#')
+bars(labels: Array String [n], counts: Array (I64[0..]) [n]) → Array String ← map(zip(labels, counts), ((_, count)) ↦ bar(count))
+apply(f: I64 → String, n: I64) → String ← f(n)
+number(c: Cents) → I64[0..] ← match c
+  Cents(n) → n
+both(a: Array F64 [n], b: Array F64 [n]) → F64 ← sum(a × b)
+firstRows(a: Array (Array F64), b: Array (Array F64)) → F64 ←
+  if ¬isEmpty(a) ∧ ¬isEmpty(b) ∧ length(a[0]) = length(b[0]) then both(a[0], b[0]) else 0.0
+timesVector(grid: Array (Array F64), vector: Array F64 [n]) → Array F64
+  requires all(grid, row ↦ length(row) = n)
+  ← map(grid, row ↦ sum(row × vector))
+
+property "a digit"
+  for n: I64, k: I64
+    d ← modulo(k, 9) + 1
+    assert digit(d) = d ∧ modulo(n, d) < 9
+
+test "limits"
+  assert map(weekend(), d ↦ if Day.from(d) is Some(day) then name(day) else "none") = ["day 6", "day 7"]
+  assert bars(["a", "b"], [1, 2]) = ["#", "##"]
+  assert apply(n ↦ if 1 ≤ n ≤ 7 then name(n) else "none", 3) = "day 3"
+  assert number(Cents(5)) + sum(⟨days: [1, 2]⟩.days) = 8
+  assert firstRows([[1.0, 2.0]], [[3.0, 4.0]]) = 11.0
+  assert timesVector([[1.0, 2.0]], [3.0, 4.0]) = [11.0]
+-- good
+
+== until then: a file
+use std.fs
+
+read(path: String) → Result String IOError
+  uses fs.read
+  ← fs.readText(path)
+-- good
+
+== until then: the others
+use std.date (Date, DateError)
+
+type Settings ← ⟨top: I64, above: F64⟩
+settings: Settings ← ⟨top: 10, above: 0.0⟩
+type Score ← ⟨points: I64, most: I64⟩
+type Shape ← Circle(I64) | Box(I64)
+
+next(n: I64) → I64 ←
+  m ← n + 1
+  guard m > n else impossible("why this cannot be")
+  m
+power(base: I64, n: I64) → I64 ← if n ≤ 0 then 1 else base × power(base, n - 1)
+steps(n: I64) → Result I64 I64 ← loopFuel(n, 100, x ↦ if x > 99 then Step.Stop(x) else Step.Continue(x × 3))
+score(points: I64, most: I64) → Result Score String ←
+  guard 0 ≤ points ≤ most else Err(f"{points} of {most} points")
+  Ok(⟨points, most⟩)
+share(s: Score) → F64
+  requires 0 ≤ s.points ≤ s.most
+  ← if s.most = 0 then 0.0 else s.points ÷ s.most
+area(shape: Shape) → F64 ← match shape
+  Circle(r) → 3.14 × F64.from(r × r)
+  Box(a) → F64.from(a × a)
+totalArea(shapes: Array s, area: s → F64) → F64 ← sum(map(shapes, area))
+second(xs: Array I64) → Option I64 ← match max(xs)
+  Some(x) → Some(x + 1)
+  None → None
+command(line: String) → String ←
+  match words(line)
+    ["open", name] → name
+    _ → getOr(stripPrefix(line, "close "), join(split(line, " "), "_"))
+day(text: String) → Result Date DateError ← Date.parse(text)
+
+test "until then"
+  shapes ← [Shape.Box(2)]
+  mean ← 5.0 ÷ 2.0
+  assert abs(mean - 2.5) < 0.01
+  assert ⟨..settings, top: 2⟩.top = 2
+  assert next(1) + power(2, 10) = 1026
+  assert steps(50) = Ok(150)
+  assert share(must(score(1, 2))) = 0.5
+  assert score(3, 2) = Err("3 of 2 points")
+  assert totalArea(shapes, area) = 4.0
+  assert second([3, 4]) = Some(5)
+  assert map(["open ann", "close bob", "a b"], command) = ["ann", "bob", "a_b"]
+  assert day("2024-02-30") is Err(_)
+-- good

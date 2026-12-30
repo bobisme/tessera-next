@@ -1,0 +1,66 @@
+# Sets a text in lines of a given width, which stands in the first line of the input.
+# Blank lines separate the paragraphs. One that starts with "# " is a headline.
+
+type Width ← I64[10..]
+type Problem ← NoWidth(String) | TooNarrow(I64)
+
+blanks(n: I64[0..]) → String ← String.from(Array.repeat(n, ' '))
+
+## How long a line is with one blank between its words.
+lineLength(line: Array String) → I64[0..] ← length(join(line, " "))
+
+pieces(word: String, width: Width) → Array String ← map(chunks(toRunes(word), width), String.from)
+
+## As many words on each line as fit. Words longer than a line are cut.
+fill(text: Array String, width: Width) → Array (Array String [1..]) ←
+  fold(flatMap(text, pieces(_, width)), [], (done, word) ↦
+    match done
+      [..before, last] if lineLength([..last, word]) ≤ width → [..before, [..last, word]]
+      _ → [..done, [word]])
+
+## Exactly `width` long. The first gaps get one blank more if they cannot all be equal.
+stretch(line: Array String [1..], width: Width) → String
+  requires lineLength(line) ≤ width
+  ←
+  gaps ← length(line) - 1
+  if gaps = 0 then padEnd(line[0], width, ' ')
+  else
+    free ← width - sum(map(line, length))
+    gap(i: I64) → String ← blanks(free // gaps + (if i < modulo(free, gaps) then 1 else 0))
+    join(map(enumerate(line), ((i, word)) ↦ if i = gaps then word else f"{word}{gap(i)}"), "")
+
+center(text: String, width: Width) → String
+  requires length(text) ≤ width
+  ← f"{blanks((width - length(text)) // 2)}{text}"
+
+setParagraph(text: String, width: Width) → Array String ←
+  match stripPrefix(text, "# ")
+    Some(headline) → map(fill(words(headline), width), line ↦ center(join(line, " "), width))
+    None →
+      match fill(words(text), width)
+        [..full, last] → [..map(full, stretch(_, width)), join(last, " ")]
+        [] → []
+
+setText(input: String) → Result String Problem ←
+  match lines(input)
+    [first, ..rest] →
+      width ← okOr(I64.parse(trim(first)), Problem.NoWidth(first))?
+      guard width ≥ 10 else Err(Problem.TooNarrow(width))
+      paragraphs ← chunkBy(rest, isBlank) → filter(((blank, _)) ↦ ¬blank) → map(((_, part)) ↦ join(part, " "))
+      Ok(join(map(paragraphs, text ↦ join(setParagraph(text, width), "\n")), "\n\n"))
+    [] → Err(Problem.NoWidth(""))
+
+test stretch
+  ["a", "b", "c"], 10 ⇒ "a    b   c"
+  "one word": ["word"], 10 ⇒ "word      "
+
+test setText
+  "10\n# Hello\n\nthe quick brown\nfox" ⇒ Ok("  Hello\n\nthe  quick\nbrown fox")
+  "a long word": "10\nabcdefghijkl m" ⇒ Ok("abcdefghij\nkl m")
+  "9\na" ⇒ Err(Problem.TooNarrow(9))
+  "x" ⇒ Err(Problem.NoWidth("x"))
+
+property "all lines but the last are exactly as long as the width"
+  for text: Array String, width: I64[10..=30]
+    set ← setParagraph(join(["a", ..text], " "), width)
+    assert all(dropLast(set, 1), line ↦ length(line) = width)

@@ -1,0 +1,39 @@
+# The Game of Life on a grid, beyond whose edge everything is dead.
+
+type Steps ← I64[0..=200]
+
+## The cells as text, and how many of them are alive.
+type Picture ← ⟨cells: Array String, alive: I64[0..]⟩
+
+around ← [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+## All cells change at the same time.
+step(cells: Array Bool [m, n]) → Array Bool [m, n] ←
+  gridStencil(cells, around, Edge.Constant(false), (alive, near) ↦
+    neighbors ← count(near, x ↦ x)
+    neighbors = 3 ∨ (alive ∧ neighbors = 2))
+
+after(cells: Array Bool [m, n], steps: Steps) → Array Bool [m, n] ← iterate(cells, steps, step)
+
+readRow(row: String) → Array Bool ← map(toRunes(row), r ↦ r = '#')
+
+showRow(row: Array Bool) → String ← String.from(map(row, alive ↦ if alive then '#' else '.'))
+
+play(cells: Array String, steps: Steps) → Result Picture Uneven ←
+  start ← toGrid(map(cells, readRow))?
+  last ← after(start, steps)
+  Ok(⟨cells: map(last, showRow), alive: count(flatten(last), x ↦ x)⟩)
+
+test play
+  "the example": [".....", "..#..", "..#..", "..#..", "....."], 1
+    ⇒ Ok(⟨cells: [".....", ".....", ".###.", ".....", "....."], alive: 3⟩)
+  "no step": ["#."], 0 ⇒ Ok(⟨cells: ["#."], alive: 1⟩)
+  "alone it dies": ["#"], 1 ⇒ Ok(⟨cells: ["."], alive: 0⟩)
+  "a block stays": ["##", "##"], 200 ⇒ Ok(⟨cells: ["##", "##"], alive: 4⟩)
+
+test "rows of different lengths"
+  assert play(["..", "."], 1) is Err(Uneven(1))
+
+property "a row on its own never grows"
+  for row: Array Bool
+    assert count(step([row])[0], x ↦ x) ≤ count(row, x ↦ x)

@@ -1,0 +1,67 @@
+# Accounts by name: opens them, pays from one to another and adds interest. No account goes below zero.
+
+type Cents ← Cents(I64[0..])
+  Cents(a) + Cents(b) ← Cents(a + b)
+  0 ← Cents(0)
+  f"{Cents(n)}" ← f"{n // 100}.{padStart(f"{modulo(n, 100)}", 2, '0')}"
+
+  ## None if there is not enough.
+  minus(Cents(a): Cents, Cents(b): Cents) → Option Cents ← if b ≤ a then Some(Cents(a - b)) else None
+
+  ## Rounded down.
+  withInterest(Cents(n): Cents, percent: I64[0..]) → Cents ← Cents(n + n × percent // 100)
+
+type Command ← Open(String, Cents) | Pay(String, String, Cents) | Interest(I64[0..])
+
+type Accounts ← Dict String Cents
+
+number(word: String) → Result (I64[0..]) String ←
+  match I64.parse(word)
+    Ok(n) if n ≥ 0 → Ok(n)
+    _ → Err(f"\"{word}\" is not a number of 0 or more")
+
+parseCommand(line: String) → Result Command String ←
+  match words(line)
+    ["open", name, amount] → Ok(Command.Open(name, Cents(number(amount)?)))
+    ["pay", from, to, amount] → Ok(Command.Pay(from, to, Cents(number(amount)?)))
+    ["interest", percent] → Ok(Command.Interest(number(percent)?))
+    _ → Err(f"cannot read \"{line}\"")
+
+balance(accounts: Accounts, name: String) → Result Cents String ← okOr(accounts[name], f"there is no account {name}")
+
+carryOut(accounts: Accounts, command: Command) → Result Accounts String ←
+  match command
+    Open(name, amount) →
+      if name ∈ accounts then Err(f"{name} has an account already") else Ok(insert(accounts, name, amount))
+    Pay(from, to, amount) →
+      guard from ≠ to else Err(f"{from} cannot pay to the same account")
+      held ← balance(accounts, from)?
+      other ← balance(accounts, to)?
+      rest ← okOr(minus(held, amount), f"{from} has only {held}")?
+      Ok(accounts → insert(from, rest) → insert(to, other + amount))
+    Interest(percent) → Ok(mapValues(accounts, withInterest(_, percent)))
+
+runLine(accounts: Accounts, (index, line): (I64, String)) → Result Accounts String ←
+  done ← if isBlank(line) then Ok(accounts) else andThen(parseCommand(line), carryOut(accounts, _))
+  context(done, f"line {index + 1}")
+
+## All accounts sorted by name, or the first line that cannot be done and why.
+run(input: String) → Result String String ←
+  none: Accounts ← Dict.from([])
+  accounts ← tryFold(enumerate(lines(input)), none, runLine)?
+  sorted ← sortBy(entries(accounts), ((name, _)) ↦ name)
+  Ok(join(map(sorted, ((name, amount)) ↦ f"{name} {amount}"), "\n"))
+
+test run
+  "all commands": "open bob 0\nopen ann 500\npay ann bob 205\ninterest 2" ⇒ Ok("ann 3.00\nbob 2.09")
+  "not enough": "open ann 5\nopen bob 0\npay ann bob 6" ⇒ Err("line 3: ann has only 0.05")
+  "unknown": "open ann 5\npay ann bob 5" ⇒ Err("line 2: there is no account bob")
+  "below zero": "open ann -5" ⇒ Err("line 1: \"-5\" is not a number of 0 or more")
+  "nothing": "" ⇒ Ok("")
+
+property "a payment loses no money"
+  for a: I64[0..=1000], b: I64[0..=1000], amount: I64[0..=1000]
+    before: Accounts ← Dict.from([("ann", Cents(a)), ("bob", Cents(b))])
+    assert match carryOut(before, Command.Pay("ann", "bob", Cents(amount)))
+      Ok(after) → sum(values(after)) = Cents(a + b)
+      Err(_) → amount > a

@@ -1,0 +1,36 @@
+## The sum of all numbers up to each place.
+runningTotals(numbers: Array I64 [n]) → Array I64 [n] ← scan(numbers, 0, (total, x) ↦ total + x)
+
+## How much each number is above the one before it. The first one has none before it, so there is one less.
+differences(numbers: Array I64 [n + 1]) → Array I64 [n] ← map(pairs(numbers), ((a, b)) ↦ b - a)
+
+## The numbers of which these are the running totals.
+fromTotals(totals: Array I64 [n]) → Array I64 [n] ← differences([0, ..totals])
+
+## The numbers that begin with `first` and have these differences.
+fromDifferences(first: I64, steps: Array I64 [n]) → Array I64 [n + 1] ← runningTotals([first, ..steps])
+
+test runningTotals
+  [1, 2, 3] ⇒ [1, 3, 6]
+  [5, -5] ⇒ [5, 0]
+  [] ⇒ []
+
+test differences
+  [1, 3, 6] ⇒ [2, 3]
+  "one number": [4] ⇒ []
+
+test fromTotals
+  [1, 3, 6] ⇒ [1, 2, 3]
+  [] ⇒ []
+
+test fromDifferences
+  1, [2, 3] ⇒ [1, 3, 6]
+
+property "there and back changes nothing"
+  for numbers: Array (I64[-1000000..=1000000])
+    assert fromTotals(runningTotals(numbers)) = numbers
+    assert runningTotals(fromTotals(numbers)) = numbers
+
+property "the differences and the first number are enough"
+  for first: I64[-1000000..=1000000], steps: Array (I64[-1000000..=1000000])
+    assert differences(fromDifferences(first, steps)) = steps

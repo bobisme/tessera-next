@@ -1,0 +1,67 @@
+type Mark ← I64[0..=100]
+
+parseMark(word: String) → Result Mark String ←
+  match I64.parse(word)
+    Ok(n) if 0 ≤ n ≤ 100 → Ok(n)
+    Ok(n) → Err(f"{n} is not in 0 to 100")
+    Err(_) → Err(f"\"{word}\" is no mark")
+
+## The name of a pupil and the marks, at least one.
+parsePupil(line: String) → Result (String, Array Mark [1..]) String ←
+  match words(line)
+    [name, first, ..others] → Ok((name, tryMap([first, ..others], parseMark)?))
+    _ → Err("expected a name and marks")
+
+mean(marks: Array Mark [1..]) → F64 ← sum(marks) ÷ length(marks)
+
+## The mean without the worst mark; a single mark stays.
+meanWithoutWorst(marks: Array Mark [1..]) → F64 ←
+  if length(marks) = 1 then mean(marks) else mean(drop(sort(marks), 1))
+
+## One # for each 5 points of the mean.
+bar(average: F64) → String ←
+  signs: I64[0..=20] ← max(0, min(20, round(average ÷ 5.0)))
+  join(Array.repeat(signs, "#"), "")
+
+median(marks: Array Mark [1..]) → F64 ←
+  sorted ← sort(marks)
+  middle ← length(sorted) // 2
+  if modulo(length(sorted), 2) = 1 then F64.from(sorted[middle])
+  else (sorted[middle - 1] + sorted[middle]) ÷ 2
+
+## The smallest mark that at least `percent` of 100 marks do not exceed.
+percentile(marks: Array Mark [1..], percent: I64[0..=100]) → Mark ←
+  rank ← (percent × length(marks) + 99) // 100
+  sort(marks)[max(rank, 1) - 1]
+
+pupilRow((name, marks): (String, Array Mark [1..])) → String ←
+  average ← mean(marks)
+  best ← meanWithoutWorst(marks)
+  column(x: F64) → String ← padStart(formatFixed(x, 1), 7, ' ')
+  f"{padEnd(name, 8, ' ')}{column(average)}{column(best)} {bar(average)}"
+
+report(text: String) → Result String String ←
+  rows ← filter(enumerate(lines(text)), ((_, line)) ↦ ¬isBlank(line))
+  pupils ← tryMap(rows, ((index, line)) ↦ context(parsePupil(line), f"line {index + 1}"))?
+  marks ← flatMap(pupils, ((_, own)) ↦ own)
+  guard ¬isEmpty(marks) else Err("there are no marks")
+  last ← [f"median {formatFixed(median(marks), 1)}", f"90th percentile {percentile(marks, 90)}"]
+  Ok(join([..map(pupils, pupilRow), ..last], "\n"))
+
+test meanWithoutWorst
+  [80, 100, 60] ⇒ 90.0
+  "a single one": [50] ⇒ 50.0
+
+test bar
+  100.0 ⇒ "####################"
+  0.0 ⇒ ""
+
+test report
+  "ann 80 100 60\n\nbob 50" ⇒ Ok("ann        80.0   90.0 ################\nbob        50.0   50.0 ##########\nmedian 70.0\n90th percentile 100")
+  "" ⇒ Err("there are no marks")
+  "ann 80\nbob" ⇒ Err("line 2: expected a name and marks")
+  "ann 101" ⇒ Err("line 1: 101 is not in 0 to 100")
+
+property "without the worst mark the mean is no smaller"
+  for marks: Array Mark [1..]
+    assert meanWithoutWorst(marks) ≥ mean(marks) - 0.000001

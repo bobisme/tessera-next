@@ -1,0 +1,31 @@
+# Counts how many numbers fall into each of some ranges of equal width.
+
+## `counts` has one number for each range; `outside` is how many numbers are in none of them.
+type Tally [n] ← ⟨counts: Array I64 [n], outside: I64[0..]⟩
+
+## The range that a number falls into, if there is one.
+rangeOf(x: I64, low: I64, width: I64[1..], ranges: I64[1..]) → Option (I64[0..<ranges]) ←
+  place ← (x - low) // width
+  if 0 ≤ place < ranges then Some(place) else None
+
+tally(numbers: Array I64, low: I64, width: I64[1..], ranges: I64[1..]) → Tally [ranges] ←
+  start: Tally [ranges] ← ⟨counts: Array.repeat(ranges, 0), outside: 0⟩
+  fold(numbers, start, (so, x) ↦ match rangeOf(x, low, width, ranges)
+    Some(place) → ⟨..so, counts: update(so.counts, place, n ↦ n + 1)⟩
+    None → ⟨..so, outside: so.outside + 1⟩)
+
+test rangeOf
+  "the first of a range": 5, 0, 5, 3 ⇒ Some(1)
+  "the last of a range": 4, 0, 5, 3 ⇒ Some(0)
+  "just below": -1, 0, 5, 3 ⇒ None
+  "just above": 15, 0, 5, 3 ⇒ None
+
+test tally
+  "the example": [0, 4, 5, 12, 15, -1], 0, 5, 3 ⇒ ⟨counts: [2, 1, 1], outside: 2⟩
+  "nothing": [], 7, 1, 2 ⇒ ⟨counts: [0, 0], outside: 0⟩
+  "low below zero": [-10, -6, -5], -10, 5, 2 ⇒ ⟨counts: [2, 1], outside: 0⟩
+
+property "each number is counted once"
+  for numbers: Array I64[-50..=50], low: I64[-20..=20], width: I64[1..=9], ranges: I64[1..=9]
+    found ← tally(numbers, low, width, ranges)
+    assert sum(found.counts) + found.outside = length(numbers)

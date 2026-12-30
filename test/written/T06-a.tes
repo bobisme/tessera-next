@@ -1,0 +1,49 @@
+# All arrays here have to be sorted, the smallest first. Nobody checks that, since it would take longer than the search.
+
+## The place where `wanted` belongs: all items before it are smaller, and no other one is.
+place(xs: Array a [n], wanted: a) → I64[0..=n]
+  where Ord a
+  ← narrow(xs, wanted, 0, n)
+
+## The same, if it is known that the place lies between `low` and `high`.
+narrow(xs: Array a [n], wanted: a, low: I64[0..=n], high: I64[low..=n]) → I64[low..=high]
+  where Ord a
+  shrinks high - low
+  ←
+  if low = high then low
+  else
+    middle ← (low + high) // 2
+    if xs[middle] < wanted then narrow(xs, wanted, middle + 1, high)
+    else narrow(xs, wanted, low, middle)
+
+## The first place where `wanted` stands, if it does.
+search(xs: Array a [n], wanted: a) → Option (Index [n])
+  where Ord a
+  ←
+  i ← place(xs, wanted)
+  if i < n ∧ xs[i] = wanted then Some(i) else None
+
+test place
+  [1, 3, 5], 3 ⇒ 1
+  "between two": [1, 3, 5], 4 ⇒ 2
+  "before all": [1, 3, 5], 0 ⇒ 0
+  "behind all": [1, 3, 5], 9 ⇒ 3
+  "the first of equal ones": [1, 3, 3, 3, 5], 3 ⇒ 1
+
+test search
+  [1, 3, 5], 5 ⇒ Some(2)
+  [1, 3, 5], 4 ⇒ None
+  "behind all": [1, 3, 5], 6 ⇒ None
+
+test "nothing in it"
+  none: Array I64 ← []
+  assert place(none, 7) = 0
+  assert search(none, 7) = None
+
+property "smaller ones before, the others behind"
+  for items: Array I64, wanted: I64
+    xs ← sort(items)
+    i ← place(xs, wanted)
+    assert all(take(xs, i), x ↦ x < wanted)
+    assert all(drop(xs, i), x ↦ x ≥ wanted)
+    assert search(xs, wanted) = indexOf(xs, wanted)
