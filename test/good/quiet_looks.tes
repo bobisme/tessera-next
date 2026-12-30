@@ -1,0 +1,101 @@
+# What stands below a type without a name may hold functions, show what is beside them, and hand them to others that call none: refused/quiet_looks.txt has the rest.
+
+# only the fields
+type R1 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{r.k} {length(r.names)}"
+
+# how many functions
+type R2 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{length(r.all)} {isEmpty(r.all)}"
+
+# handed to one that calls nothing
+words3(r: R3) → String ← f"{r.k} {join(r.names, ", ")}"
+type R3 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← words3(r)
+
+# one that calls nothing, through two
+words4(r: R4) → String ← f"{r.k}"
+more4(r: R4) → String ← words4(⟨..r, k: 1⟩)
+type R4 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← more4(r)
+
+# one that calls nothing, by its name
+words5(r: R5) → String ← f"{r.k}"
+type R5 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+type S5 ← ⟨all: Array R5⟩
+  f"{s}" ← join(map(s.all, words5), ", ")
+
+# a map over records with functions
+type C6 ← ⟨name: String, run: I64 → I64⟩
+type App6 ← ⟨commands: Array C6⟩
+  f"{app}" ← join(app.commands[].name, ", ")
+
+# the same with a lambda
+type C7 ← ⟨name: String, run: I64 → I64⟩
+type App7 ← ⟨commands: Array C7⟩
+  f"{app}" ← join(map(app.commands, c ↦ f"<{c.name}>"), ", ")
+
+# filter and sort of them
+type C8 ← ⟨name: String, run: I64 → I64⟩
+type App8 ← ⟨commands: Array C8⟩
+  f"{app}" ← join(map(sortBy(filter(app.commands, c ↦ c.name ≠ ""), .name), .name), ", ")
+
+# one of its own
+type R9 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    twice ← (s: String) ↦ f"{s}{s}"
+    twice(f"{r.k}")
+
+# a local function
+type R10 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    twice(s: String) → String ← f"{s}{s}"
+    twice(f"{r.k}")
+
+# an order
+type R11 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  (a: R11) < (b: R11) ← a.k < b.k
+
+# a sum
+type R12 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  (a: R12) + (b: R12) → R12 ← ⟨..a, k: a.k + b.k⟩
+
+# the look of a field
+type R13 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{r.k}"
+type S13 ← ⟨r: R13, n: I64⟩
+  f"{s}" ← f"{s.r}/{s.n}"
+
+# without any function
+type M14 ← ⟨c: I64⟩
+  f"{m}" ← f"{map([m.c], c ↦ c + 1)}"
+
+# generic
+type Box15 a ← ⟨v: a, n: I64⟩
+  f"{b}" ← f"[{b.v}] {b.n}"
+f15(b: Box15 (I64 → I64)) → String ← f"{b}"
+
+# a function with a name may
+type R16 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  shown(r: R16) → String ← r.read("a")
+
+# a constant function
+plus17 ← [(k: I64) ↦ k + 1]
+type R17 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{(plus17[0])(r.k)}"
+
+# given one that is written there
+ap18(g: I64 → I64, n: I64) → I64 ← g(n)
+type R18 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{ap18(x ↦ x + 1, r.k)}"
+
+type Cmd ← ⟨name: String, run: I64 → I64⟩
+type App ← ⟨commands: Array Cmd, at: I64⟩
+  f"{app}" ← f"{join(app.commands[].name, " ")} {length(app.commands)} {app.at}"
+  (a: App) < (b: App) ← a.at < b.at
+  (a: App) + (b: App) → App ← ⟨commands: [..a.commands, ..b.commands], at: a.at + b.at⟩
+  toJson(app: App) → String ← toJson(map(app.commands, c ↦ c.name))
+test "looks of values with functions in them"
+  one: App ← ⟨commands: [⟨name: "add", run: x ↦ x + 1⟩], at: 1⟩
+  two: App ← ⟨commands: [⟨name: "twice", run: x ↦ 2 × x⟩], at: 2⟩
+  assert f"{one + two}" = "add twice 2 3" ∧ one < two ∧ toJson(one) = "[\"add\"]"

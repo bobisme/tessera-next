@@ -20,6 +20,39 @@ let effects_of uses =
   twice uses;
   List.map one uses
 
+(* Is there a function in such a value? It may have effects that nobody sees here. *)
+let holds_function table =
+  let known = Hashtbl.create 16 in
+  let rec holds ~named ty =
+    match look ty with
+    | Fun _ -> true
+    | Tuple parts -> List.exists (holds ~named) parts
+    | Con (name, parts) -> List.exists (holds ~named) parts || named name
+    | Var _ | Unknown _ -> false
+  in
+  (* Of a type by its name, with all that is in it. *)
+  let of_type name =
+    let seen = Hashtbl.create 8 in
+    let rec named name =
+      (not (Hashtbl.mem seen name))
+      && (Hashtbl.replace seen name ();
+          match Hashtbl.find_opt table name with
+          | Some { shape = Record fields; _ } -> List.exists (fun (_, ty) -> holds ~named ty) fields
+          | Some { shape = Cases cases; _ } -> List.exists (fun (_, parts) -> List.exists (holds ~named) parts) cases
+          | _ -> false)
+    in
+    named name
+  in
+  let named name =
+    match Hashtbl.find_opt known name with
+    | Some found -> found
+    | None ->
+        let found = of_type name in
+        Hashtbl.replace known name found;
+        found
+  in
+  holds ~named
+
 (* Functions that an expression mentions, called or not, with the places. *)
 type mentions = (string * pos) list
 
@@ -38,10 +71,11 @@ and one = {
   written : (string * pos) list option; (* the same as it stands behind `uses`; None: the compiler has made this function *)
   body : mentions option; (* None: the runtime has it *)
   conditions : mentions list;
+  given : (string option * pos) list; (* where it calls a function that it has got, None, or hands one to this function *)
 }
 
 (* `library`: its functions, if this is not the library itself. Those without effects do not matter. *)
-let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(table : Types.table) (functions : (string, T.func) Hashtbl.t) definitions constants tests =
+let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(table : Types.table) (functions : (string, T.func) Hashtbl.t) definitions constants tests =
   let matters id = match Hashtbl.find_opt library id with Some f -> f.uses <> [] | None -> true in
   let mentions e =
     let found = ref [] in
@@ -54,8 +88,10 @@ let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(table :
   in
   let written = Hashtbl.create 64 in
   List.iter (fun (id, uses) -> Hashtbl.replace written id uses) definitions;
+  let holds = holds_function table in
   let one id (f : T.func) found =
-    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f) } :: found
+    let given = if List.exists (fun (_, ty) -> holds ty) f.params then given ~library ~holds f else [] in
+    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f); given } :: found
   in
   let has_rules = Hashtbl.fold (fun _ (d : declared) found -> found || d.sizes <> []) table false in
   let rec makes (e : T.expr) = (match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | _ -> false) || List.exists makes (T.children e) in
@@ -78,6 +114,59 @@ let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(table :
     ruled = (if has_rules then ruled () else []);
   }
 
+(* What a function does with the functions that it gets, by themselves or in a record: does it call one, or hand it to others? Nobody knows what such a function does, since its type
+   does not say. One that is written here is no matter: its body is looked at where it stands, and `mentions` has those with a name. *)
+and given ~library ~holds (f : T.func) =
+  let found = ref [] in
+  let add who (e : T.expr) = found := (who, e.pos) :: !found in
+  let to_function id at (e : T.expr) =
+    match Hashtbl.find_opt library id with
+    | None -> add (Some id) e
+    (* length(r.all) and map(r.all, one ↦ one.name) call nothing of it: there it is only an `a`. *)
+    | Some (g : T.func) -> if List.exists (fun (i, (_, ty)) -> (at = None || at = Some i) && holds ty) (List.mapi (fun i param -> (i, param)) g.params) then add None e
+  in
+  let takes_some (e : T.expr) = match look e.ty with Fun (params, _) -> List.exists holds params | _ -> false in
+  (* May a function in it call one that it gets? A type of one's own with functions counts, whatever they take. *)
+  let rec holds_taker ty =
+    match look ty with
+    | Fun (params, result) -> List.exists holds params || holds_taker result
+    | Tuple parts -> List.exists holds_taker parts
+    | Con (name, parts) -> List.exists holds_taker parts || holds (Con (name, []))
+    | Var _ | Unknown _ -> false
+  in
+  (* Every function in this value was written here, and if one of them calls what it gets, that was seen. *)
+  let rec is_ours ours (e : T.expr) =
+    (not (holds e.ty))
+    ||
+    match e.e with
+    | Local name -> List.mem name ours
+    | Constant _ -> not (holds_taker e.ty)
+    | Call (_, _) when holds_taker e.ty -> false
+    | Lambda _ | Itself _ | Global _ -> true
+    | Let (p, value, rest) -> is_ours (with_value ours p value) rest
+    | Match (value, arms) -> List.for_all (fun (arm : T.arm) -> is_ours (with_value ours arm.pattern value) arm.body) arms
+    | _ -> List.for_all (is_ours ours) (T.children e)
+  and with_value ours pattern value = if is_ours ours value then List.map fst (T.bound pattern) @ ours else ours in
+  let rec go ours (e : T.expr) =
+    match e.e with
+    | Call ({ e = Global (id, _); _ }, arguments) ->
+        List.iteri (fun i one -> if not (is_ours ours one) then to_function id (Some i) one) arguments;
+        List.iter (go ours) arguments
+    | Call (called, arguments) ->
+        if not (is_ours ours called) then add None called;
+        List.iter (go ours) (called :: arguments)
+    (* Handed on by its name, as in map(r.all, ask). *)
+    | Global (id, _) -> if takes_some e then to_function id None e
+    | Let (p, value, rest) -> go ours value; go (with_value ours p value) rest
+    | Itself (name, inner) -> go (name :: ours) inner
+    | Match (value, arms) ->
+        go ours value;
+        List.iter (fun (arm : T.arm) -> let ours = with_value ours arm.pattern value in Option.iter (go ours) arm.guard; go ours arm.body) arms
+    | _ -> List.iter (go ours) (T.children e)
+  in
+  (match T.the_body f with Some body -> go [] body | None -> found := [ (None, f.at) ]);
+  List.rev !found
+
 (* Who mentions a function has its effects: whether it is called here, handed on, or kept in a record or a list for later. So no
    effect gets lost, and nobody has to follow where functions go. Whoever takes a function needs no word about it, since the
    effects count where the function comes from.
@@ -98,7 +187,7 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let find id =
     match Hashtbl.find_opt known id with
     | Some one -> one
-    | None -> let f = Hashtbl.find library id in { id; at = f.at; says = f.uses; written = None; body = None; conditions = [] }
+    | None -> let f = Hashtbl.find library id in { id; at = f.at; says = f.uses; written = None; body = None; conditions = []; given = [] }
   in
   (* The name of a function, for a message about this place. *)
   let short (pos : pos) id = short ~file:(if (find id).at.file = pos.file then fst (split_file id) else "") id in
@@ -141,6 +230,25 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
       List.iter
         (fun (one, pos) -> if not (List.mem one (real_of id)) then mistake pos "%s does not use %s; take it out of the signature" (short pos id) one)
         uses)
+    own;
+  (* A function that the value holds may have effects too, and no type says whether. Then it is not called in f"{value}", a < b or toJson(value), not even far below. *)
+  let calls_it who =
+    let seen = Hashtbl.create 8 in
+    let rec go = function
+      | [] -> false
+      | None :: _ -> true
+      | Some id :: rest -> if Hashtbl.mem seen id then go rest else (Hashtbl.replace seen id (); go (List.rev_append (List.map fst (find id).given) rest))
+    in
+    go [ who ]
+  in
+  List.iter
+    (fun (id, (f, _, _)) ->
+      match if has_none id = None then None else List.find_opt (fun (who, _) -> calls_it who) f.given with
+      | None -> ()
+      | Some (who, pos) ->
+          let what = match who with None -> "this" | Some other -> short pos other in
+          let who_has_none = if is_json (snd (split_name (snd (split_file id)))) then "toJson, which is called wherever JSON is made," else "what stands below a type without a name, such as its look in a text," in
+          mistake pos "%s calls a function that the value holds. It may have effects, but %s has none; call it earlier and keep in a field what it gives, or write a function with a name" what who_has_none)
     own;
   (* Here, too, what it really does: a `uses` that is missing or too much there is no reason for another message, or for none, here. *)
   let nowhere why mentions =

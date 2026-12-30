@@ -276,7 +276,7 @@ type R ← ⟨read: String → String, k: I64⟩
   f"{value}" ← value.read("a")
 need(n: I64[2..]) → I64 ← n
 f(r: R) → I64 ← if length(f"{r}") ≥ 2 then need(length(f"{r}")) else 0
--- 4:49: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 2:21: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
 
 == own look, by a function
 type R ← ⟨read: String → String, k: I64⟩
@@ -284,6 +284,7 @@ type R ← ⟨read: String → String, k: I64⟩
 need(n: I64[2..]) → I64 ← n
 shown(x: a) → String ← f"{x}"
 f(r: R) → I64 ← if length(shown(r)) ≥ 2 then need(length(shown(r))) else 0
+-- 2:21: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
 -- 5:51: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == own sum
@@ -291,6 +292,7 @@ type R ← ⟨read: String → String, k: I64⟩
   (a: R) + (b: R) ← ⟨read: a.read, k: length(b.read("a"))⟩
 need(n: I64[2..]) → I64 ← n
 f(r: R, q: R) → I64 ← if (r + q).k ≥ 2 then need((r + q).k) else 0
+-- 2:47: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
 -- 4:57: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == own toJson
@@ -298,6 +300,7 @@ type R ← ⟨read: String → String, k: I64⟩
   toJson(r: R) → String ← r.read("a")
 need(n: I64[2..]) → I64 ← n
 f(r: R) → I64 ← if length(toJson(r)) ≥ 2 then need(length(toJson(r))) else 0
+-- 2:28: this calls a function that the value holds. It may have effects, but toJson, which is called wherever JSON is made, has none; call it earlier and keep in a field what it gives, or write a function with a name
 -- 4:52: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == own order
@@ -305,4 +308,5 @@ type R ← ⟨read: String → String, k: I64⟩
   (a: R) < (b: R) ← length(a.read("a")) < b.k
 need(n: I64[2..]) → I64 ← n
 f(r: R, q: R) → I64 ← if r < q then (if r < q then 0 else need(0)) else 0
+-- 2:29: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
 -- 4:59: need wants n: I64[2..], but n = 0

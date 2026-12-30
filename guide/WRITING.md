@@ -725,6 +725,8 @@ pub opaque type Cents ← Cents(I64)
   broken `requires`. In the look stands one value, as a pattern or with a name: `f"{goods}" ← f"{goods.pieces} pieces"`. JSON, `State.parse` and `as "word"` have nothing to do with it.
   An opaque type without a look shows only its name in other files: `Cents(…)`. It is the file with the f-string that counts.
 - The look, operators and `0` have no `pub`: they count wherever a value of the type is.
+  They have no effects, and neither has `toJson`. So they call no function that the value holds, as `r.read(path)` would: its type does not say what it does.
+  `f"{app}" ← join(app.commands[].name, " ")` is fine, whatever else a command holds.
 - What stands below a type is further in, all in the same column. Rows for a test: `test Cents.number`. Below a second name, as in `type Names ← Array String`, nothing can stand.
 - Amounts, units and identifiers that must not be mixed up deserve such a type.
 - `pub type` offers a type with its fields and cases. `opaque` hides the inside from other files: the case `Cents` here, or the fields of `pub opaque type Token ← ⟨...⟩`. `=` and `f"{price}"` work there all the same, JSON only with a `toJson` below the type. A property there cannot draw one; it draws what `from` takes. An opaque type says what its

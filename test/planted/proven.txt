@@ -181,11 +181,6 @@ src/proven.ml
 --   | Global (id, _) -> (t.find id).uses = []
 ++   | Global _ -> ignore t.find; true
 
-== the text of a record with a function is the same twice
-src/proven.ml
--- | Show _ | Compare _ | Arithmetic _ | Negative _ -> List.exists2
-++ | Compare _ | Arithmetic _ | Negative _ -> List.exists2
-
 == a hint says to read the file once more
 src/proven.ml
 -- if term.once then raise No_words else made around term
@@ -285,8 +280,3 @@ src/proven.ml
 src/proven.ml
 -- let found = same (Printf.sprintf "↦ %d at %d" count depth) [
 ++ let found = same (Printf.sprintf "↦ %d" count) [
-
-== an order in a tuple does nothing
-src/proven.ml
--- | Show _ | Compare _ | Arithmetic _ | Negative _ ->
-++ | Show _ | Arithmetic _ | Negative _ ->

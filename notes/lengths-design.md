@@ -201,7 +201,8 @@ that has to be proven: `Result (Table [_]) Mistake`, `Array (Table [_])`.
   which is not surely quiet, is another value each time that it stands somewhere. A function that comes from outside, as a parameter or in a field, a case or an array of one, is
   never quiet. The function itself is a value like any other, so `r.size` beside `r.read` is one number. A second review found two such pairs, trying it with parameters, fields and
   cases nine more: `test/refused/effects_twice.txt`. `0.0` and `-0.0` are equal, but two values, since their texts differ.
-  Still open: the look of a type that calls a function which the value holds, inside of a generic function (bn-2yvy).
+  The look of a type, its operators and its `toJson` may call no function that the value holds (bn-2yvy, `given` in `src/effects.ml`), so `f"{r}"` twice is one text, also in a
+  generic function that knows nothing of the type of `r`. If `where size(a) → I64` is built one day, it has to say as well that `size` has no effects.
 - Values that fail together get smaller together: the same item goes from all columns.
 - Trees that say how many branches they have, `type Tree [n] ← ⟨kids: Array Tree [n], …⟩`, are drawn as short as their type allows once their size is used up. Before, drawing did not
   end. A type whose every value surely holds another one, also by `[n + 1]`, has no value, and the property says so.

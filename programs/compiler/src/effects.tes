@@ -3,6 +3,7 @@
 # Who mentions a function has its effects: whether it is called here, handed on, or kept in a record for later. So no effect gets lost, and nobody has to follow
 # where functions go.
 
+use self.held (Holder, calledIn)
 use self.lexer (Mistake, Place)
 use self.promises (partsOf)
 use self.scope (World, isJson, isUnnamed, short, splitName)
@@ -34,8 +35,8 @@ pub type GoodFile ← ⟨world: World, definitions: Array (syntax.Definition, ty
 ## Of functions, by their names among those of all files.
 type Effects ← Dict String (Array String)
 type Mention ← ⟨id: String, at: Place⟩
-## uses: as it stands behind `uses`. conditions: in its signature, each by itself.
-type One ← ⟨world: World, id: String, uses: Array (String, Place), body: Array Mention, conditions: Array (Array Mention)⟩
+## uses: as it stands behind `uses`. conditions: in its signature, each by itself. whole: with its parameters and its body.
+type One ← ⟨world: World, id: String, uses: Array (String, Place), body: Array Mention, conditions: Array (Array Mention), whole: Holder⟩
 
 ## The mistakes of each of these files, in their order. library: its functions that have effects.
 pub effectsOf(library: Effects, files: Array GoodFile) → Array (Array Mistake) ←
@@ -44,12 +45,13 @@ pub effectsOf(library: Effects, files: Array GoodFile) → Array (Array Mistake)
     _ → before)
   own ← map(files, file ↦ filterMap(file.definitions, ((written, found)) ↦ function(says, file.world, written, found)))
   real ← realEffects(library, flatMap(own, one ↦ one))
-  map(zip(files, own), ((file, functions)) ↦ [..flatMap(functions, one ↦ ofFunction(says, real, one)), ..flatMap(file.definitions, ((_, found)) ↦ ofValues(says, real, file.world, found))])
+  holders ← Dict.from(flatMap(own, functions ↦ map(functions, one ↦ (one.id, one.whole))))
+  map(zip(files, own), ((file, functions)) ↦ [..flatMap(functions, one ↦ ofFunction(says, real, one)), ..filterMap(functions, one ↦ callsWhatItHolds(holders, one)), ..flatMap(file.definitions, ((_, found)) ↦ ofValues(says, real, file.world, found))])
 
 function(says: Effects, world: World, written: syntax.Definition, found: typed.Definition) → Option One ← match (written.shape, found)
-  (Defined(f), Function(id, _, _, promises, body)) →
+  (Defined(f), Function(id, params, _, promises, body)) →
     (_, conditions) ← partsOf(promises)
-    Some(⟨world, id, uses: f.effects, body: getOr(map(body, e ↦ mentions(says, e)), []), conditions: map(conditions, e ↦ mentions(says, e))⟩)
+    Some(⟨world, id, uses: f.effects, body: getOr(map(body, e ↦ mentions(says, e)), []), conditions: map(conditions, e ↦ mentions(says, e)), whole: ⟨world, at: written.at, params, body⟩⟩)
   _ → None
 
 ## Only of functions that can have effects: those of the program, and few of the library.
@@ -89,7 +91,7 @@ spread(callers: Dict String (Array (String, String)), found: Set String, more: A
     spread(callers, fold(new, found, insert), flatMap(new, id ↦ callersOf(callers, id)))
 
 ofFunction(says: Effects, real: Effects, f: One) → Array Mistake ←
-  ⟨world, id, uses, body, conditions⟩ ← f
+  ⟨world, id, uses, body, conditions, whole: _⟩ ← f
   # What the others really do, not what they say: so all signatures on the way get their message at once.
   missing(one: Mention) → Array String ← filter(getOr(real[one.id], []), effect ↦ ¬any(uses, ((name, _)) ↦ name = effect))
   # Rather another function than this one itself.
@@ -107,6 +109,19 @@ ofFunction(says: Effects, real: Effects, f: One) → Array Mistake ←
   [
     ..lacks, ..map(tooMany, ((name, at)) ↦ ⟨at, message: f"{short(world, id)} does not use {name}; take it out of the signature"⟩),
     ..filterMap(conditions, nowhere(real, world, "a condition in a signature has no effects", _))]
+
+## A function that the value holds may have effects too, and no type says whether. Then it is not called in f"{value}", a < b or toJson(value), not even far below.
+callsWhatItHolds(holders: Dict String Holder, f: One) → Option Mistake ← match hasNone(f.id)
+  None → None
+  Some(_) → map(calledIn(holders, f.whole), ((⟨who, at⟩)) ↦
+    what ← match who
+      Some(other) → short(f.world, other)
+      None → "this"
+    (_, name) ← splitFile(f.id)
+    (_, own) ← splitName(name)
+    hasNoEffects ←
+      if isJson(own) then "toJson, which is called wherever JSON is made," else "what stands below a type without a name, such as its look in a text,"
+    ⟨at, message: f"{what} calls a function that the value holds. It may have effects, but {hasNoEffects} has none; call it earlier and keep in a field what it gives, or write a function with a name"⟩)
 
 ## Where a value stands, and nothing may happen. real: what the functions do, whatever they say.
 nowhere(real: Effects, world: World, why: String, mentioned: Array Mention) → Option Mistake ←

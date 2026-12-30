@@ -266,7 +266,8 @@ let rec is_quiet t env (e : expr) =
 let rec leaves (e : expr) = match e.e with Return _ | Try _ -> true | _ -> List.exists leaves (children e)
 
 (* Here, and only here, it is decided what comes from something with an effect: a file that is read twice can have two texts. That is a call of a function with `uses`,
-   and one that gets a function which is not quiet, by itself or in a record: map(paths, read), ask(r), and f"{r}", where the type of r may have written what that does.
+   and one that gets a function which is not quiet, by itself or in a record: map(paths, read), ask(r). f"{r}", r < s and r + s are none, whatever the type of r has written
+   for them: Effects refuses it there if it calls a function that r holds.
    Each time that such an expression stands somewhere it is another value, `once`. The functions themselves are values like any others: r is r, and so is r.size.
    A lambda that a guard leaves in the middle is `once` as well: its term has only what stands at its end, and that can be the whole of another one.
    A call of a function without a name of its own, r.read(path), is never followed: see the end of `without_rule`. *)
@@ -275,8 +276,6 @@ let same t env (e : expr) name parts =
   let once =
     match e.e with
     | Call ({ e = Global (id, _); _ }, arguments) -> (t.find id).uses <> [] || List.exists2 may_act arguments parts
-    (* An order or a + of one's own is a call, but not where a tuple has such a value in it: (r, 1) < (s, 1). *)
-    | Show _ | Compare _ | Arithmetic _ | Negative _ -> List.exists2 may_act (children e) parts
     | Lambda (_, body) -> leaves body
     | _ -> false
   in
@@ -1261,33 +1260,6 @@ let gets_item id =
   | "Array.fold" | "Array.tryFold" | "Array.foldWhile" | "Array.scan" | "Array.mapFold" | "Array.eachItem" | "I64.sumItems" | "F64.sumItems" -> Some 1
   | _ -> None
 
-(* Is there a function in such a value? It may have effects that nobody sees here. *)
-let holds_function table =
-  let known = Hashtbl.create 16 in
-  fun ty ->
-    let seen = Hashtbl.create 8 in
-    let rec go ty =
-      match look ty with
-      | Fun _ -> true
-      | Tuple parts -> List.exists go parts
-      | Con (name, parts) -> List.exists go parts || ((not (Hashtbl.mem seen name)) && (Hashtbl.replace seen name (); inside name))
-      | Var _ | Unknown _ -> false
-    and inside name =
-      match Hashtbl.find_opt table name with
-      | Some { shape = Record fields; _ } -> List.exists (fun (_, ty) -> go ty) fields
-      | Some { shape = Cases cases; _ } -> List.exists (fun (_, parts) -> List.exists go parts) cases
-      | _ -> false
-    in
-    match look ty with
-    | Con (name, []) -> (
-        match Hashtbl.find_opt known name with
-        | Some found -> found
-        | None ->
-            let found = go ty in
-            Hashtbl.replace known name found;
-            found)
-    | ty -> go ty
-
 (* A constant or a test, as a function that nobody calls. Behind an assert it is true. *)
 let a_test = "a test" and a_constant = "a constant"
 
@@ -1389,7 +1361,7 @@ let limits_asked = ref 0
    those that are not proven. *)
 let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
   let is_wanted (condition : condition) = (condition.limit <> None) = (on_limit <> None) in
-  let has_function = holds_function table and has_rules = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> []) table false in
+  let has_function = Effects.holds_function table and has_rules = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> []) table false in
   let field ty i =
     if on_limit = None then None
     else match look ty with

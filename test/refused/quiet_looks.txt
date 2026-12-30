@@ -1,0 +1,202 @@
+== what stands below a type without a name calls no function that the value holds
+# called
+type R1 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← r.read("a")
+# taken apart
+type Q2 ← ⟨read: String → String, k: I64⟩
+  f"{⟨read, k: _⟩}" ← read("a")
+# a function made from nothing that calls
+maker3(k: I64) → ((I64 → I64) → I64) ← g ↦ g(k)
+type R3 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{(maker3(1))(r.all[0])}"
+# the same by map
+maker4(k: I64) → ((I64 → I64) → I64) ← g ↦ g(k)
+type R4 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{(map([1], maker4)[0])(r.all[0])}"
+# a name for one that calls
+call5(g: I64 → I64) → I64 ← g(1)
+type R5 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    h ← call5
+    f"{h(r.all[0])}"
+# a constant record that calls
+type Way6 ← ⟨go: (I64 → I64) → I64⟩
+way6: Way6 ← ⟨go: g ↦ g(1)⟩
+type R6 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{(way6.go)(r.all[0])}"
+# a constant of a type with a parameter
+type Op7 a ← ⟨run: a → I64⟩
+ops7: Array (Op7 (I64 → I64)) ← [⟨run: g ↦ g(1)⟩]
+type R7 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{(ops7[0].run)(r.all[0])}"
+# let
+type R8 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    g ← r.read
+    g("a")
+# handed to map
+type R9 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{map(["a"], r.read)}"
+# in a lambda
+type R10 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{map(["a"], s ↦ r.read(s))}"
+# the functions in an array
+type R11 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{map(r.all, g ↦ g(1))}"
+# by index
+type R12 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{(r.all[0])(1)}"
+# handed to a function
+ask13(r: R13) → String ← r.read("a")
+type R13 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← ask13(r)
+# handed through two
+ask14(r: R14) → String ← r.read("a")
+more14(r: R14) → String ← ask14(⟨..r, k: 1⟩)
+type R14 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← more14(r)
+# handed to one that calls itself
+ask15(r: R15, n: I64) → String ← if n = 0 then r.read("a") else ask15(r, n - 1)
+type R15 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← ask15(r, 3)
+# by its name in a map
+ask16(r: R16) → String ← r.read("a")
+type R16 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{map([r], ask16)}"
+# by a generic one
+ap17(g: a → b, x: a) → b ← g(x)
+type R17 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← ap17(r.read, "a")
+# by a generic one, turned around
+ap18(g: a → b, x: a) → b ← g(x)
+type R18 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← ap18(g ↦ g("a"), r.read)
+# by a generic one, both by name
+ap19(g: a → b, x: a) → b ← g(x)
+call19(g: String → String) → String ← g("a")
+type R19 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← ap19(call19, r.read)
+# a call by name in a map
+call20(g: I64 → I64) → I64 ← g(1)
+type R20 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{map(r.all, call20)}"
+# a local function
+type R21 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    ask(s: String) → String ← r.read(s)
+    ask("a")
+# a match
+type R22 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← match r.all
+    [g, ..] → f"{g(1)}"
+    _ → ""
+# an is
+type R23 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← if r.all is [g, ..] then f"{g(1)}" else ""
+# a case
+type W24 ← No | By(String → String)
+  f"{w}" ← match w
+    No → ""
+    By(g) → g("a")
+# chosen by an if
+type R25 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    g ← if r.k > 1 then r.read else s ↦ s
+    g("a")
+# an order
+type R26 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  (a: R26) < (b: R26) ← a.read("a") < b.read("a")
+# a sum
+type R27 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  (a: R27) + (b: R27) → R27 ← ⟨..a, k: length(b.read("a"))⟩
+# toJson
+type R28 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  toJson(r: R28) → String ← toJson(r.read("a"))
+# inside of another record
+type R29 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+type S29 ← ⟨r: R29⟩
+  f"{s}" ← s.r.read("a")
+# a function made of it
+twice30(g: String → String) → (String → String) ← s ↦ g(g(s))
+type R30 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← (twice30(r.read))("a")
+# a function made of it, two steps
+twice31(g: String → String) → (String → String) ← s ↦ g(g(s))
+type R31 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    h ← twice31(r.read)
+    h("a")
+# sortBy
+type R32 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{sortBy(["a"], r.read)}"
+# a constant that calls
+callers33 ← [(g: I64 → I64) ↦ g(1)]
+type R33 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{(callers33[0])(r.all[0])}"
+# a gap
+ask34(r: R34, s: String) → String ← r.read(s)
+type R34 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{map(["a"], ask34(r, _))}"
+# a pipeline
+type R35 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    read ← r.read
+    "a" → read
+# a fold with it
+type R36 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ← f"{fold(r.all, 1, (n, g) ↦ g(n))}"
+# a for
+type R37 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names: Array String⟩
+  f"{r}" ←
+    for g in r.all
+      guard g(1) > 1 else "a"
+    "b"
+-- 3:13: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 6:23: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 10:16: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 14:32: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 19:9: call5 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 25:20: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 30:23: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 35:5: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 38:27: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 41:31: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 44:30: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 47:21: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 51:18: ask13 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 56:19: more14 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 60:18: ask15 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 64:24: ask16 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 68:18: ap17 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 72:30: ap18 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 77:26: ap19 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 81:26: call20 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 85:32: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 90:18: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 94:40: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 99:13: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 104:5: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 107:26: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 110:48: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 113:37: this calls a function that the value holds. It may have effects, but toJson, which is called wherever JSON is made, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 117:15: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 121:13: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 126:18: twice31 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 130:30: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 134:25: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 138:32: ask34 calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 143:11: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 146:39: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 151:13: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+
+== the same through another file
+use self.other
+type R ← ⟨read: String → String, k: I64⟩
+  f"{r}" ← other.show(r.read)
+type S ← ⟨read: String → String, k: I64⟩
+  f"{s}" ← other.name(s.read, s.k)
+=== other.tes
+pub show(g: String → String) → String ← again(g)
+again(g: String → String) → String ← g("a")
+pub name(_: String → String, k: I64) → String ← f"{k}"
+-- 3:24: other.show calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name

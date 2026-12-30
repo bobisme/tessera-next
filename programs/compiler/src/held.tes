@@ -1,0 +1,98 @@
+# Does a function call one that it has got, by itself or in a value? Nobody knows what such a one does, since its type does not say. One that is written here
+# is no matter: its body is looked at where it stands.
+
+use self.lexer (Place)
+use self.scope (World)
+use self.typed (Expr, Pattern, bound, children)
+use self.types (Table, Type)
+
+## A function of the program. body: None if the runtime has it.
+pub type Holder ← ⟨world: World, at: Place, params: Array Pattern, body: Option Expr⟩
+
+## Where it calls such a function, None, or hands it to this other one.
+pub type Given ← ⟨who: Option String, at: Place⟩
+
+## The first place in f where such a function is called, there or further below.
+pub calledIn(functions: Dict String Holder, f: Holder) → Option Given ← find(given(f), one ↦ isCalled(functions, Set.from([]), [one.who]))
+
+isCalled(functions: Dict String Holder, seen: Set String, all: Array (Option String)) → Bool ← match all
+  [] → false
+  [None, ..] → true
+  [Some(id), ..more] if id ∈ seen → isCalled(functions, seen, more)
+  [Some(id), ..more] → isCalled(functions, insert(seen, id), [..getOr(map(functions[id], f ↦ given(f)[].who), []), ..more])
+
+given(f: Holder) → Array Given ← match f.body
+  _ if ¬any(f.params, one ↦ holds(f.world, one.ty)) → []
+  Some(body) → calls(f.world, [], [], body)
+  None → [⟨who: None, at: f.at⟩]
+
+## Is there a function in such a value?
+holds(world: World, ty: Type) → Bool ← holdsAny(world.table, Set.from([]), [ty])
+
+holdsAny(table: Table, seen: Set String, all: Array Type) → Bool ← match all
+  [] → false
+  [ty, ..more] → match ty
+    Fun(_, _) → true
+    Tuple(parts) → holdsAny(table, seen, [..parts, ..more])
+    Con(name, parts) if name ∈ seen → holdsAny(table, seen, [..parts, ..more])
+    Con(name, parts) →
+      inside ← match map(entry(table, name), .shape)
+        Some(Record(fields)) → fields[].1
+        Some(Cases(cases)) → flatMap(cases, ((_, of)) ↦ of)
+        Some(Basic) | None → []
+      holdsAny(table, insert(seen, name), [..parts, ..inside, ..more])
+    Var(_) | Unknown(_) → holdsAny(table, seen, more)
+
+## May a function in it call one that it gets? A type of one's own with functions counts, whatever they take.
+holdsTaker(world: World, ty: Type) → Bool ← match ty
+  Fun(params, result) → any(params, one ↦ holds(world, one)) ∨ holdsTaker(world, result)
+  Tuple(parts) → any(parts, one ↦ holdsTaker(world, one))
+  Con(name, parts) → any(parts, one ↦ holdsTaker(world, one)) ∨ holds(world, Type.Con(name, []))
+  Var(_) | Unknown(_) → false
+
+takesSome(world: World, ty: Type) → Bool ← ty is Fun(params, _) ∧ any(params, one ↦ holds(world, one))
+
+## This function gets it, as this one of its arguments, or as each of them. length(r.all) and map(r.all, one ↦ one.name) call nothing of it: in the library
+## it is only an `a` there.
+toFunction(world: World, id: String, i: Option I64, at: Place) → Option Given ← match world.library.functions[id]
+  Some(f) if ¬world.inLibrary →
+    asked ← match i
+      Some(i) → [f.params[i]]
+      None → f.params
+    if any(asked, one ↦ holds(world, one)) then Some(⟨who: None, at⟩) else None
+  _ → Some(⟨who: Some(id), at⟩)
+
+## Every function in this value was written here, and if one of them calls what it gets, that was seen. ours: the locals of which that is true.
+isOurs(world: World, ours: Array String, e: Expr) → Bool ← match e.shape
+  _ if ¬holds(world, e.ty) → true
+  Local(own) → own ∈ ours
+  Constant(_) → ¬holdsTaker(world, e.ty)
+  Call(_, _) if holdsTaker(world, e.ty) → false
+  Lambda(_, _) | Itself(_, _) | Global(_, _) → true
+  Let(pattern, value, rest) → isOurs(world, withValue(world, ours, pattern, value), rest)
+  Match(value, arms) → all(arms, arm ↦ isOurs(world, withValue(world, ours, arm.pattern, value), arm.body))
+  _ → all(children(e), one ↦ isOurs(world, ours, one))
+
+withValue(world: World, ours: Array String, pattern: Pattern, value: Expr) → Array String ←
+  if isOurs(world, ours, value) then [..bound(pattern), ..ours] else ours
+
+calls(world: World, ours: Array String, found: Array Given, e: Expr) → Array Given ← match e.shape
+  Call(⟨shape: Global(id, _), ty: _, at: _⟩, arguments) →
+    handed ← filterMap(enumerate(arguments), ((i, one)) ↦ if isOurs(world, ours, one) then None else toFunction(world, id, Some(i), one.at))
+    fold(arguments, [..found, ..handed], (before, one) ↦ calls(world, ours, before, one))
+  Call(called, arguments) →
+    start ← if isOurs(world, ours, called) then found else [..found, ⟨who: None, at: called.at⟩]
+    fold([called, ..arguments], start, (before, one) ↦ calls(world, ours, before, one))
+  # Handed on by its name, as in map(r.all, ask).
+  Global(id, _) if takesSome(world, e.ty) → match toFunction(world, id, None, e.at)
+    Some(one) → [..found, one]
+    None → found
+  Let(pattern, value, rest) → calls(world, withValue(world, ours, pattern, value), calls(world, ours, found, value), rest)
+  Itself(own, inner) → calls(world, [own, ..ours], found, inner)
+  Match(value, arms) → fold(arms, calls(world, ours, found, value), (before, arm) ↦
+    all ← withValue(world, ours, arm.pattern, value)
+    tested ← match arm.guard
+      Some(test) → calls(world, all, before, test)
+      None → before
+    calls(world, all, tested, arm.body))
+  _ → fold(children(e), found, (before, one) ↦ calls(world, ours, before, one))

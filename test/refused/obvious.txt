@@ -362,4 +362,4 @@ type R ← ⟨read: String → I64, k: I64⟩
   (a: R) < (b: R) ← a.read("ticks.txt") < b.read("ticks.txt")
 need(n: I64[2..]) → I64 ← n
 f(a: R, b: R, k: I64) → I64 ← if (a, 1) < (b, 1) then (if (a, 1) < (b, 1) then 2 else need(k)) else 2
--- 4:92: need wants n: I64[2..]; nothing says that 2 ≤ k. Say it in front of this, as in: guard 2 ≤ k else …
+-- 2:22: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
