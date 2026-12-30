@@ -26,8 +26,8 @@ backend/runtime/src/count.rs
 
 == copies of arrays are not counted
 backend/runtime/src/count.rs
---     unsafe { (*SITES.add(SITE)).copies += 1 }
-++     unsafe { (*SITES.add(SITE)).copies += 0 }
+--         (*SITES.add(SITE)).copies += 1;
+++         (*SITES.add(SITE)).copies += 0;
 
 == bytes without the word in front
 backend/runtime/src/memory.rs

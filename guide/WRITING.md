@@ -954,8 +954,8 @@ counts(xs, n)  slow.tes:1
 
 `always` is each time that line runs, here once for each item. So let line 4 read `seen` before anything changes it, and take the new array only there:
 `if seen[x] = 9 then seen else update(seen, x, k ↦ k + 1)`. Then it says `copies: none`.
-`depends on the caller` means that this function is fine as it is, and that it copies only if whoever calls it still needs the array: ask for that
-function in the same way. What stands below `all items written again`, as `[x, ..all]` or `reverse(all)`, costs the whole array each time, whoever holds it.
+`depends on the caller` means that this function is fine as it is, and that it copies only if whoever calls it still needs the array: the lines below
+`called from` say which calls do. What stands below `all items written again`, as `[x, ..all]` or `reverse(all)`, costs the whole array each time, whoever holds it.
 
 `String` and `Rune`:
 

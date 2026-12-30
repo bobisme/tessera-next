@@ -188,7 +188,8 @@ let main () =
     | "explain" :: "memory" :: path :: name :: options when List.for_all (fun one -> one = "--all" || one = "--json") options ->
         let program, texts = load_with_texts ~all:true path in
         let answer = Explain.memory program (Explain.wanted program name) in
-        print_string (if List.mem "--json" options then Explain.json ~texts answer else Explain.show ~all:(List.mem "--all" options) ~texts answer)
+        let callers = Explain.callers program answer in
+        print_string (if List.mem "--json" options then Explain.json ~callers ~texts answer else Explain.show ~all:(List.mem "--all" options) ~callers ~texts answer)
     | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))
     | [ "clif"; path ] -> print_string (Clif.program (Lower.run (load path)))
     | _ ->

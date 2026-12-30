@@ -25,7 +25,12 @@ copy the reason names who else holds the array, since that is what has to change
 
 - A constant of the program counts as held by somebody else.
 - The first item of an array without items takes new memory, but copies nothing: neither explain nor `TESSERA_CHECK=copies` counts it. Explain names these lines below the copies, as left out.
-- A function says what holds for itself, without a list of its callers. With type parameters it is looked at for `String`, or for `I64` if it needs a number; the
+- **Who calls it** is said if a copy depends on the caller: `called from`, one line for each line that calls, ten at most, those that copy first. `simulate:42  nobody else holds it`;
+  `snapshot:18  copies: old is used again in line 21`; or it depends on *its* caller. For this the function is looked at once more with what it gets from there. All callers
+  together may take about a second; for the rest it says "too large to look at from here", and to ask for them by themselves. With `--json`: `calledFrom`.
+  Where the call stands in a lambda that is handed out, or in a `requires`, it says "unknown", since that runs elsewhere. Not in the list: tests and properties, and the
+  library, which calls an operator or a look of the program: `sum(all)` calls its `+`.
+- With type parameters it is looked at for `String`, or for `I64` if it needs a number; the
   first line says so.
 - **All items written again, whoever holds them** is a list of its own, shown if it is not empty (`writtenAgain` with `--json`): `[x, ..all]`, `[..empty, ..big]`, `reverse`, `sort`, `filter`,
   `flatten`, `keys`, `Set.union`, `enumerate` and other functions of the library that write the items of an array, or parts of them, into another one. Not: what a function handed in makes of them
@@ -46,10 +51,16 @@ many hold the same arrays. Seven small programs in `test/explained/` run in `./c
 
 **What it cannot do yet**
 
-- In large programs that hand a state through many functions it loses track: for `main` of the checker in Tessera about six copies in ten are "unknown", nearly always
+- In large programs that hand a state through many functions it loses track: for `main` of the checker in Tessera about nine copies in ten are "unknown", nearly always
   "too many values share it to tell" (more than ten that perhaps hold it). Longer lists do not help, they only cost time. Asked for a single function it says more.
 - That `main` takes 10 seconds, that of the compiler one and a half, most functions less than half a second.
-- The callers of a function are not listed.
+- A function that gets its arguments in more than twelve ways (three in a large program) is looked at with some of them put together. If it is handed several lambdas, nobody
+  can tell which line calls which. All that happens in them and below is then `unknown: called in too many ways to tell apart: ask for NAME`: the function that
+  copies, which says who calls it. For `main` of the checker in Tessera (2026-12-30) 158 of 564 copies became "unknown" by
+  this (513 instead of 355), and of 8,673 places with new memory 3,426 (4,436 instead of 1,010).
+
+**It does not grow any further** (Bob, 2026-12-30) without a program that needs it. For large programs the analysis is the wrong tool: nobody gets from "it is slow" to the line that
+copies. The counts of a real run lead there in one step, so those come next: "measured", below.
 
 **The rule behind it:** the compiler has to be able to explain a decision about speed before the language gets syntax to overrule it. Agents get control over
 what memory is used, and do not manage it by hand. And a promise about memory limits the built program; it does not say how the compiler gets there.

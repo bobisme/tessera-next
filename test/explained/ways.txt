@@ -1,0 +1,31 @@
+main(input)  explained/ways.tes:24
+  copies
+    line 38  loop(⟨items: [n, 12], n: 0…  unknown in put, line 6: called in too many ways to tell apart: ask for put
+    line 39  loop(⟨items: [n, 13], n: 0…  unknown in put, line 6: called in too many ways to tell apart: ask for put
+  new memory
+    line 26  [                       always
+    line 27  ⟨items: [n, 1], n: 0⟩   always
+    line 27  [n, 1]                  always
+    line 28  ⟨items: [n, 2], n: 0⟩   always
+    line 28  [n, 2]                  always
+    line 29  ⟨items: [n, 3], n: 0⟩   always
+    line 29  [n, 3]                  always
+    line 30  ⟨items: [n, 4], n: 0⟩   always
+    line 30  [n, 4]                  always
+    line 31  ⟨items: [n, 5], n: 0⟩   always
+    line 31  [n, 5]                  always
+    line 32  ⟨items: [n, 6], n: 0⟩   always
+    line 32  [n, 6]                  always
+    line 33  ⟨items: [n, 7], n: 0⟩   always
+    line 33  [n, 7]                  always
+    line 34  ⟨items: [n, 8], n: 0⟩   always
+    line 34  [n, 8]                  always
+    line 35  ⟨items: [n, 9], n: 0⟩   always
+    line 35  [n, 9]                  always
+    line 36  ⟨items: [n, 10], n: 0⟩  always
+    and 8 more: --all
+again(state, i)  explained/ways.tes:8
+  copies
+    line 9  put(state.items, i, 1)  always in put, line 6: state.items is used again in line 10
+  new memory
+    line 10  ⟨items, n: state.n + sum(s…  depends on the caller: only if somebody else holds state

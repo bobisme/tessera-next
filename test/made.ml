@@ -43,7 +43,8 @@ type site = {
 }
 
 type work = { name : string; dups : int; static_dups : int; drops : int; static_drops : int; last_drops : int; opens : int; alone : int }
-type counts = { sites : site list; users : (string * int * int) list; (* function, site, how many *) works : work list; runtime : int * int; program : Typed.program }
+type counts = { sites : site list; users : (string * int * int) list; (* function, site, how many *) works : work list; runtime : int * int; program : Typed.program;
+  lines : (Clif.site * Syntax.pos * (int * int * int * int)) list (* for the function that was asked for, by its lines: as in count.rs *) }
 
 (* Beside the usual one: ./check builds it. *)
 let runtime_folder = "count/release"
@@ -76,22 +77,28 @@ let is_library (program : Typed.program) name =
 
 exception Stopped of string
 
-(* Built once, and then for any number of inputs. The second function takes it away. *)
-let counter (program : Typed.program) =
-  let counting = Clif.counting (is_library program) in
-  let code = Clif.program ~counting (Lower.run program) in
+(* Built once, and then for any number of inputs. The second function takes it away. With `told` each run can be asked from which lines of one function it
+   came to each site. *)
+let counter ?told (program : Typed.program) =
+  let counting = Clif.counting ?around:(Option.map (fun (told : Core.told) -> told.around) told) (is_library program) in
+  Core.told := told;
+  let code = Fun.protect ~finally:(fun () -> Core.told := None) (fun () -> Clif.program ~counting (Lower.run program)) in
   let folder = Leftovers.folder "made" in
   let target = Filename.concat folder "program" and numbers = Filename.concat folder "counts" in
   link code target;
   let functions = Array.of_list (List.rev counting.counted_list) in
-  let run input words =
+  let run ?asked input words =
     Unix.putenv "TESSERA_COUNTS" (Printf.sprintf "%d %d %s" counting.site_count (Array.length functions) numbers);
+    let owner = Option.bind asked (Hashtbl.find_opt counting.owners) in
+    Unix.putenv "TESSERA_ASKED" (Printf.sprintf "%d %d" (if owner = None then 0 else Hashtbl.length counting.places) (Option.value owner ~default:0));
     let result = Build.execute ~input target words in
     let text = Build.try_read numbers in
     if Sys.file_exists numbers then Sys.remove numbers;
     let unknown = { Clif.func = "the runtime"; op = ""; mark = Core.nowhere; words = 0 } in
     let places = Array.of_list (unknown :: List.rev counting.sites) in
-    let found = { sites = []; users = []; works = []; runtime = (0, 0); program } in
+    let found = { sites = []; users = []; works = []; runtime = (0, 0); program; lines = [] } in
+    let positions = Array.make (1 + Hashtbl.length counting.places) Core.nowhere.pos in
+    Hashtbl.iter (fun pos i -> positions.(i) <- pos) counting.places;
     let line found text =
       match String.split_on_char ' ' text with
       | "site" :: i :: numbers ->
@@ -108,6 +115,9 @@ let counter (program : Typed.program) =
             }
           in
           { found with sites = site :: found.sites }
+      | [ "at"; i; j; runs; copies; made; appended ] ->
+          let n = int_of_string in
+          { found with lines = (places.(n i), positions.(n j), (n runs, n copies, n made, n appended)) :: found.lines }
       | [ "for"; i; j; n ] -> { found with users = (functions.(int_of_string j), int_of_string i, int_of_string n) :: found.users }
       | "function" :: i :: numbers -> (
           match List.map int_of_string numbers with

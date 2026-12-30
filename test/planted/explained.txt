@@ -80,8 +80,8 @@ src/explain.ml
 
 == the runtime does not count what stands behind ..
 backend/runtime/src/count.rs
---     unsafe { (*SITES.add(SITE)).appended += 1 }
-++     unsafe { (*SITES.add(SITE)).appended += 0 }
+--         (*SITES.add(SITE)).appended += 1;
+++         (*SITES.add(SITE)).appended += 0;
 
 == the first item of an array counts as a copy
 backend/runtime/src/lib.rs
@@ -142,3 +142,58 @@ src/explain.ml
 src/explain.ml
 --       | Some (next, called) when is_library next && called = env.node.func.name ->
 ++       | Some (next, called) when is_library next && called = "" && env.node.func.name = "" ->
+
+== what a caller holds is forgotten
+src/explain.ml
+--   let heard = match asker with Some (_, (arguments, who)) -> resolved arguments who | None -> Fun.id in
+++   let heard = match asker with Some (_, (arguments, who)) -> resolved (List.map (map_holders (fun _ _ -> [])) arguments) who | None -> Fun.id in
+
+== who calls: the copies of another place count too
+src/explain.ml
+--   let same (a : row) (b : row) = a.what = b.what && a.line = b.line && a.place = b.place in
+++   let same (a : row) (b : row) = a.what = b.what && a.place = b.place in
+
+== those who copy do not come first
+src/explain.ml
+-- Too_large_to_say -> 7 | Once -> 8 | Nobody -> 9)
+++ Too_large_to_say -> 7 | Once -> 8 | Nobody -> -1)
+
+== what stands in the place of a call copies nothing
+src/explain.ml
+-- sites) others) -> first_of id at here
+++ sites) others) -> ignore here; first_of id at []
+
+== a constant does not count as one who calls
+src/explain.ml
+--     let constants = Hashtbl.fold (fun by value all -> if is_library value.Typed.pos then
+++     let constants = Hashtbl.fold (fun by value all -> if is_library value.Typed.pos || true then
+
+== ways that are put together are not marked
+src/explain.ml
+--       let all = List.map2 (fun a b -> settled t node (together a b)) node.given given in
+++       let all = List.map2 (fun a b -> settled t node (ignore together; join a b)) node.given given in
+
+== what is called in too many ways is said all the same
+src/explain.ml
+--   let is_mixed before pos by ~here = here || (before
+++   let is_mixed before pos by ~here = (here && pos = by && pos <> by) || (before
+
+== below a function that was called in too many ways it is certain again
+src/explain.ml
+-- ~here = here || (before && not
+++ ~here = here || (before && pos <> pos && not
+
+== behind a call the runtime stays in the line of the function that was called
+backend/runtime/src/count.rs
+--         PLACE = (round >> 20 & 0x3FFF) as usize
+++         PLACE = if round == 0 { 0 } else { PLACE }
+
+== nobody holds it, it says, also where nobody has looked
+src/explain.ml
+--             | [] when not (was_looked_at at) ->
+++             | [] when false && not (was_looked_at at) ->
+
+== what a limit calls does not count
+src/explain.ml
+-- (Typed.whole f body :: limits)) :: all
+++ (Typed.whole f body :: (ignore limits; []))) :: all

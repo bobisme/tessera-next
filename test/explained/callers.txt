@@ -1,0 +1,47 @@
+bump(xs, i)  explained/callers.tes:3
+  copies
+    line 3  update(xs, i, x ↦ x + 1)  depends on the caller: only if somebody else holds xs
+    called from
+      snapshot:10  copies: xs is used again in line 11
+      twice:15     copies: xs is used again in line 15
+      each:17      copies: whoever calls it keeps xs
+      handing:48   unknown: there it is handed to another function
+      pick:21      depends on the function handed in: only if somebody else holds what f gives
+      process:13   depends on its own caller: only if somebody else holds xs
+      generic:23   depends on its own caller: only if somebody else holds xs
+      start:25     only once, for this constant
+      simulate:5   nobody else holds it
+      lambda:7     nobody else holds it
+      and 2 more: --all
+  new memory: none
+twice(xs)  explained/callers.tes:15
+  copies
+    line 15  bump(xs, 0)  always in bump, line 3: xs is used again in line 15
+    line 15  bump(xs, 1)  depends on the caller in bump, line 3: only if somebody else holds xs
+    called from
+      later:28  too large to look at from here: ask for later
+      main:63   too large to look at from here: ask for main
+  new memory: none
+{"function": "process", "file": "explained/callers.tes", "line": 13, "types": [], "copies": [
+  {"file": "explained/callers.tes", "line": 13, "code": "bump(xs, 0)", "known": "depends on the caller", "why": ["only if somebody else holds xs"], "in": {"function": "bump", "file": "explained/callers.tes", "line": 3}}
+], "writtenAgain": [], "newMemory": [], "calledFrom": [{"function": "through", "file": "explained/callers.tes", "line": 19, "known": "nobody else holds it", "why": []}, {"function": "main", "file": "explained/callers.tes", "line": 63, "known": "nobody else holds it", "why": []}]}
+marked(seen, i)  explained/callers.tes:36
+  copies
+    line 38  [..seen.items, i]  depends on the caller: only if somebody else holds seen.items, and only if there is no room behind its last item
+    called from
+      kept:40   depends on the length: seen.items is used again in line 41, and only if there is no room behind its last item
+      fresh:43  nobody else holds it
+  new memory
+    line 37  Err("none")                  always
+    line 38  Ok(⟨items: [..seen.items, …  always
+    line 38  ⟨items: [..seen.items, i],…  always
+    line 38  [..seen.items, i]            depends on the caller: only if somebody else holds seen.items, or if there is no room behind its last item
+raised(xs, i)  explained/callers.tes:51
+  copies
+    line 51  update(xs, 0, x ↦ x + i)  depends on the caller: only if somebody else holds xs
+    called from
+      raiser:52    unknown: the call stands in a lambda or a limit that is not run there
+      raiseOne:53  unknown: the call stands in a lambda or a limit that is not run there
+      limited:55   unknown: the call stands in a lambda or a limit that is not run there
+  new memory
+    line 51  x ↦ x + i  always: a function that holds i

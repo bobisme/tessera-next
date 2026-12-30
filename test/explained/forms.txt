@@ -37,10 +37,10 @@ steps(s, n)  explained/forms.tes:31
     line 31  whole(t, modulo(i, 3))  always in whole, line 7: a function that holds s
 {"function": "swapped", "file": "explained/forms.tes", "line": 34, "types": ["String"], "copies": [
   {"file": "explained/forms.tes", "line": 36, "code": "set(xs, i, old)", "known": "depends on the caller", "why": ["only if somebody else holds xs"]}
-], "writtenAgain": [], "newMemory": []}
+], "writtenAgain": [], "newMemory": [], "calledFrom": []}
 over(xs, f)  explained/forms.tes:39
   copies
-    line 39  set(f(x), 0, 1)  unknown: perhaps f is used again in the next round of the loop; perhaps something else still holds it; perhaps something in f is used again in the next round of the loop; perhaps whoever calls it keeps xs
+    line 39  set(f(x), 0, 1)  unknown: perhaps f is used again in the next round of the loop; perhaps something in f is used again in the next round of the loop; perhaps whoever calls it keeps xs; perhaps something else still holds it
     line 39  f(…)             depends on the function handed in: each time it is called
     left out: the first item of an array without items, which copies nothing: line 39
   all items written again, whoever holds them

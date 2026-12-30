@@ -1,0 +1,63 @@
+# Who calls a function whose copies depend on the caller: what tessera explain memory says of each is in callers.txt.
+
+bump(xs: Array I64, i: I64) → Array I64 ← update(xs, i, x ↦ x + 1)
+
+simulate(n: I64) → Array I64 ← fold(0..<n, Array.repeat(n, 0), bump)
+
+lambda(n: I64) → Array I64 ← fold(0..<n, Array.repeat(n, 0), (all, i) ↦ bump(all, i))
+
+snapshot(xs: Array I64) → (Array I64, I64) ←
+  more ← bump(xs, 0)
+  (more, xs[0])
+
+process(xs: Array I64) → Array I64 ← bump(bump(xs, 0), 1)
+
+twice(xs: Array I64) → (Array I64, Array I64) ← (bump(xs, 0), bump(xs, 1))
+
+each(xs: Array (Array I64)) → Array (Array I64) ← map(xs, x ↦ bump(x, 0))
+
+through(n: I64) → Array I64 ← process([n])
+
+pick(xs: Array I64, f: Array I64 → Array I64) → Array I64 ← bump(f(xs), 0)
+
+generic(x: a, xs: Array I64) → (a, Array I64) ← (x, bump(xs, 0))
+
+start ← bump([1, 2, 3], 1)
+
+# Below the same line in bump, but only the first of the two copies.
+later(n: I64) → (Array I64, Array I64) ← twice([n, 2])
+again(n: I64) → Array I64 ← bump([n], 0)
+
+# The eleventh.
+another(n: I64) → Array I64 ← bump(bump([n, n], 1), 0)
+
+# A small function behind a ?, which stands in the place of the call.
+type Seen ← ⟨items: Array I64, left: I64⟩
+marked(seen: Seen, i: I64) → Result Seen String ← match i
+  0 → Err("none")
+  _ → Ok(⟨items: [..seen.items, i], left: seen.left - 1⟩)
+kept(seen: Seen, i: I64) → Result I64 String ←
+  more ← marked(seen, i)?
+  Ok(sum(more.items) + sum(seen.items))
+fresh(n: I64) → Result I64 String ←
+  more ← marked(⟨items: [n, n], left: n⟩, n)?
+  Ok(sum(more.items) + more.left)
+
+# Handed to a function of the program: who holds the array is said there.
+given(xs: Array I64, f: (Array I64, I64) → Array I64) → Array I64 ← f(xs, 0)
+handing(n: I64) → Array I64 ← given([n], bump)
+
+# Lambdas that somebody else calls: here nobody can tell who holds the array. And in a limit, which is checked elsewhere.
+raised(xs: Array I64, i: I64) → Array I64 ← if i < 0 then raised(xs, i + 1) else update(xs, 0, x ↦ x + i)
+raiser(k: I64) → (Array I64 → Array I64) ← xs ↦ raised(xs, k)
+raiseOne ← (xs: Array I64) ↦ raised(xs, 1)
+limited(xs: Array I64) → I64
+  requires sum(raised(xs, 1)) > 0
+  ← sum(xs)
+raising(n: I64) → I64 ←
+  xs ← [n, 2]
+  sum(raiser(n)(xs)) + sum(raiseOne(xs)) + limited(xs)
+
+main(input: String) → String ←
+  n ← length(input) + 1
+  f"{simulate(n)} {lambda(n)} {snapshot([n])} {process([n, 2])} {twice([n, 2])} {each([[n]])} {through(n)} {pick([n], x ↦ x)} {generic(1, [n])} {start} {later(n).1} {again(n)} {another(n)} {kept(⟨items: [n], left: 1⟩, n)} {fresh(n)} {handing(n)} {raising(n)}"

@@ -76,8 +76,15 @@ static mut FOR: *mut u64 = ptr::null_mut();
 static mut RUNTIME: [u64; 2] = [0; 2];
 
 static mut SITE: usize = 0;
-/// The call that is at work: a number, and in the lower 20 bits the last function that is not from the library.
+/// The call that is at work: a number, below it in 14 bits the line that it was called from (PLACE), and in the lower 20 bits the last function that is
+/// not from the library.
 static mut ROUND: Word = 0;
+/// Only for test/explained.ml, with TESSERA_ASKED="PLACES FUNCTION": in which line of this function the program is, also while others work for it. 0: in none.
+static mut PLACE: usize = 0;
+static mut PLACES: usize = 0;
+static mut ASKED: Word = 0;
+/// For each site and place: how often the program came by, copies, new memory, and all items behind others.
+static mut AT: *mut [u64; 4] = ptr::null_mut();
 static mut LAST: Word = 0;
 
 unsafe fn zeros(bytes: usize) -> *mut u8 {
@@ -104,6 +111,14 @@ unsafe fn setting<'a>() -> (usize, usize, &'a [u8]) {
     }
 }
 
+unsafe fn at_place(what: usize) {
+    unsafe {
+        if PLACE != 0 {
+            (*AT.add(SITE * PLACES + PLACE))[what] += 1
+        }
+    }
+}
+
 /// In front of everything. Site 0 is what the runtime makes on its own.
 pub unsafe fn start() {
     unsafe {
@@ -113,6 +128,16 @@ pub unsafe fn start() {
         SITES = zeros(sites * size_of::<Site>()).cast();
         FUNCTIONS = zeros(functions * size_of::<[u64; FUNCTION]>()).cast();
         FOR = zeros(sites * functions * 8).cast();
+        let asked = libc::getenv(c"TESSERA_ASKED".as_ptr());
+        if !asked.is_null() {
+            let mut numbers = core::ffi::CStr::from_ptr(asked).to_str().unwrap_or("").split(' ').map(|word| word.parse().unwrap_or(0));
+            PLACES = numbers.next().unwrap_or(0) + 1;
+            ASKED = numbers.next().unwrap_or(0) as Word;
+            if PLACES > 1 << 14 {
+                fail("too many places to count for each line")
+            }
+            AT = zeros(sites * PLACES * 32).cast();
+        }
     }
 }
 
@@ -166,6 +191,7 @@ pub unsafe fn made(object: *mut Word, bytes: usize) {
         *front(object) = [SITE as Word, 0, ROUND, 0];
         let site = &mut *SITES.add(SITE);
         site.made[kind(object)] += 1;
+        at_place(2);
         site.bytes[kind(object)] += bytes as u64;
         *FOR.add(SITE * FUNCTION_COUNT + (ROUND & 0xF_FFFF) as usize) += 1;
     }
@@ -220,12 +246,18 @@ pub unsafe fn held_by_runtime(object: *mut Word) {
 }
 
 pub unsafe fn copied() {
-    unsafe { (*SITES.add(SITE)).copies += 1 }
+    unsafe {
+        (*SITES.add(SITE)).copies += 1;
+        at_place(1)
+    }
 }
 
 /// All items of an array go behind those of another one. Only `tessera explain memory` is compared with this.
 pub unsafe fn appended() {
-    unsafe { (*SITES.add(SITE)).appended += 1 }
+    unsafe {
+        (*SITES.add(SITE)).appended += 1;
+        at_place(3)
+    }
 }
 
 pub unsafe fn grown(by_system: bool) {
@@ -243,14 +275,28 @@ pub unsafe extern "C" fn tes_count_enter(function: Word) -> Word {
     unsafe {
         LAST += 1;
         let user = if function & 1 == 1 { ROUND & 0xF_FFFF } else { function >> 1 };
-        ROUND = LAST << 20 | user;
+        ROUND = LAST << 34 | (PLACE as Word) << 20 | user;
         ROUND
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_count_back(round: Word) {
-    unsafe { ROUND = round }
+    unsafe {
+        ROUND = round;
+        PLACE = (round >> 20 & 0x3FFF) as usize
+    }
+}
+
+/// `owner`: the function that this place is in, twice, and 1 more if it is that one itself that is at work, and not a function value written in it: such
+/// a one may be called when the function is long over.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_count_from(place: Word, owner: Word) {
+    unsafe {
+        if owner >> 1 == ASKED && ASKED != 0 && (owner & 1 == 1 || PLACE != 0) {
+            PLACE = place as usize
+        }
+    }
 }
 
 /// What is made next is made here.
@@ -259,6 +305,7 @@ pub unsafe extern "C" fn tes_count_site(site: Word, round: Word) {
     unsafe {
         SITE = site as usize;
         (*SITES.add(SITE)).runs += 1;
+        at_place(0);
         ROUND = round;
     }
 }
@@ -406,6 +453,14 @@ pub unsafe fn write() {
                 let n = *FOR.add(i * FUNCTION_COUNT + j);
                 if n != 0 {
                     let _ = writeln!(out, "for {i} {j} {n}");
+                }
+            }
+        }
+        for i in 0..SITE_COUNT {
+            for j in 1..PLACES {
+                let [runs, copies, made, appended] = *AT.add(i * PLACES + j);
+                if runs + copies + made + appended > 0 {
+                    let _ = writeln!(out, "at {i} {j} {runs} {copies} {made} {appended}");
                 }
             }
         }

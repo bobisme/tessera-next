@@ -3,16 +3,21 @@
      explained FILE [INPUT…]       this program, with these inputs, one after the other
      explained FILE -- WORDS       once, with these words, and what this program gets as input
      explained --random FIRST COUNT   programs of random_programs, given as texts by its `text SEED`
-     explained --loops FOLDER      all .tes files there; and does it say what stands in forms.txt, if that is there?
+     explained --loops FOLDER      all .tes files there; and does it say what stands in forms.txt and callers.txt, if they are there?
 
    A fault is: at a place that explain does not name, something was copied or made; or where it says always, not each time. Once for `main`, with all that
-   it calls, and once for each function that ran, on its own: there `depends on the caller` is enough. *)
+   it calls, and once for each function that ran, on its own: there `depends on the caller` is enough. Each time the runtime also says from which line of that
+   function it came to the place, and what explain says of this line has to be so. And what it says of those who call a function has to be what it says if one
+   asks for them, which is compared with the runtime as well. *)
 open Tessera
 
 let failed = ref 0
 let programs = ref 0
 let places = ref 0 (* that were compared, of those that ran *)
 let copying = ref 0 (* of these, where something was copied *)
+let all_ways = ref false (* these programs are written so that everything in them runs *)
+let lines = ref 0 (* places, each with the line of the function that was asked for *)
+let called = ref 0 (* what is said of one who calls a function, and was compared *)
 let said = Hashtbl.create 8 (* how many rows have which word *)
 
 let fail name format = Printf.ksprintf (fun text -> incr failed; if !failed <= 12 || Sys.getenv_opt "ALL" <> None then Printf.printf "FAILED %s: %s\n%!" name text) format
@@ -65,15 +70,78 @@ let compare_one name counts (answer : Explain.answer) ~only =
   in
   Hashtbl.iter one counts
 
+(* The same for each line of the function that was asked for, from runs that were asked for it. *)
+let compare_lines name (runs : Made.counts list) (answer : Explain.answer) =
+  let counts = Hashtbl.create 64 and told = Hashtbl.create 64 in
+  let add ((site : Clif.site), (line : Syntax.pos), (runs, copies, made, appended)) =
+    let key = (without_numbers site.func, site.op, site.mark.pos, line) in
+    let a, b, c, d = Option.value (Hashtbl.find_opt counts key) ~default:(0, 0, 0, 0) in
+    Hashtbl.replace counts key (a + runs, b + copies, c + made, d + appended)
+  in
+  List.iter (fun (found : Made.counts) -> List.iter add found.lines) runs;
+  List.iter (fun (found : Explain.found) -> Hashtbl.add told (without_numbers found.inside, found.site.op, found.site.pos, found.row_line) found) answer.all;
+  (* There a function is called that was handed in: what it does is its own affair. *)
+  let is_called line = List.exists (fun (found : Explain.found) -> found.row_line = line && found.site.why = "called" && found.said <> None) answer.all in
+  let one ((func, op, (pos : Syntax.pos), (line : Syntax.pos)) as key) (runs, copies, made, appended) =
+    incr lines;
+    let of_ about = List.filter (fun (found : Explain.found) -> found.site.about = about) (Hashtbl.find_all told key) in
+    let is_said about = is_called line || List.exists (fun (found : Explain.found) -> found.said <> None && not (about = Explain.Copies && found.said = Some No_items)) (of_ about) in
+    let always about = of_ about <> [] && List.for_all (fun (found : Explain.found) -> found.said = Some Explain.Always && found.site.why <> "first") (of_ about) in
+    let where = Printf.sprintf "%s, asked for %s, line %d:%d: %s in %s, line %d:%d" name answer.id line.line line.col op func pos.line pos.col in
+    if copies > 0 && not (is_said Copies) then fail where "%d copies in %d runs, and explain names none in this line" copies runs;
+    (* What stands in the answer: "always", if that is so on one of the ways from this line to the place. Then it has to copy there at least once, if all ways are
+       taken. In drawn programs many are not, which nobody can tell from the counts. *)
+    let one_says_always = List.exists (fun (found : Explain.found) -> found.said = Some Explain.Always && found.site.why <> "first") (of_ Copies) in
+    if !all_ways && runs > 0 && copies = 0 && one_says_always then fail where "always a copy, it says of this line, but there was none in %d runs" runs;
+    if copies < runs && always Copies then fail where "always a copy in this line, it says, but there were %d in %d runs" copies runs;
+    if appended > 0 && not (is_said Again) then fail where "all items written again %d times in %d runs, and explain does not say so of this line" appended runs;
+    if appended < runs && op = "Array_append" && always Again then fail where "always all items again in this line, it says, but it was so %d times in %d runs" appended runs;
+    (* Without a run it was made by the runtime, which has no place of its own (reads a file, …). *)
+    if made > 0 && runs > 0 && not (is_said New || is_said Copies) then fail where "made %d in %d runs, and explain names nothing new in this line" made runs;
+    if made < runs && always New && op <> "fs_loaded" then fail where "always new memory in this line, it says, but it was made %d times in %d runs" made runs
+  in
+  Hashtbl.iter one counts
+
+(* Nobody else holds it: then the one who calls has no row for this place, and if that is so of all who call, nothing was copied there. It copies: then there is a
+   row that says always. Only for places in the function itself: others may be reached in more ways. *)
+let compare_callers name counts (program : Typed.program) (asked : Explain.answer) =
+  let copies = List.filter (fun (row : Explain.row) -> row.what = Copies && row.known <> No_items) asked.rows in
+  let place (row : Explain.row) = Option.value row.place ~default:(asked.id, row.line) in
+  let depends = List.filter (fun (row : Explain.row) -> row.known = Caller) copies in
+  let clear = List.filter (fun (row : Explain.row) -> row.place = None) depends in
+  let one (caller : Explain.caller) =
+    let there () =
+      let is_it (row : Explain.row) = row.what = Copies && row.known <> No_items && row.line = caller.at && List.exists (fun other -> Some (place other) = row.place) clear in
+      List.filter is_it (Explain.memory program caller.by).rows
+    in
+    match caller.says with
+    | Nobody when there () <> [] -> fail name "%s, called from %s in line %d: nobody else holds it, but asked for by itself that one copies there" asked.id caller.by caller.at.line
+    | Copied (Always, _) when List.length clear = List.length depends && not (List.exists (fun (row : Explain.row) -> row.known = Always) (there ())) ->
+        fail name "%s, called from %s in line %d: copies, but asked for by itself that one does not say so" asked.id caller.by caller.at.line
+    | Nobody | Copied _ -> incr called
+    | Once | Too_large_to_say -> ()
+  in
+  match Explain.callers program asked with
+  | all ->
+      List.iter one all;
+      if all <> [] && List.for_all (fun (caller : Explain.caller) -> caller.says = Nobody) all then
+        let look (func, _, pos) (_, copied, _, _) =
+          if func = asked.func.name && copied > 0 && List.exists (fun (row : Explain.row) -> row.line = pos) clear then
+            fail name "%s: nobody who calls it holds the array, but in line %d it was copied %d times" asked.id pos.Syntax.line copied
+        in
+        Hashtbl.iter look counts
+  | exception problem -> fail name "who calls %s: %s" asked.id (Printexc.to_string problem)
+
 let judge ?(words = []) name text inputs =
   match Files.program ~read:Build.try_read name text with
   | Error ((pos, why) :: _), _ | (exception Syntax.Mistake (pos, why)) -> fail name "line %d: %s" pos.line why
   | Error [], _ -> assert false
   | Ok program, _ -> (
       incr programs;
-      let run, away = Made.counter program in
-      let runs = List.filter_map (fun input -> match run input words with found, _, _ -> Some found | exception Made.Stopped _ -> None) inputs in
-      away ();
+      let run, away = Made.counter ~told:(Explain.told_of program) program in
+      Fun.protect ~finally:away @@ fun () ->
+      let ran_for asked = List.filter_map (fun input -> match run ?asked input words with found, _, _ -> Some found | exception Made.Stopped _ -> None) inputs in
+      let runs = ran_for (Some "main") in
       let counts = counted runs in
       let ran = Hashtbl.create 64 in
       Hashtbl.iter (fun (func, _, _) (runs, _, _, _) -> if runs > 0 then Hashtbl.replace ran func ()) counts;
@@ -82,19 +150,24 @@ let judge ?(words = []) name text inputs =
       | answer ->
           known answer.rows;
           compare_one name counts answer ~only:(fun _ -> true);
+          compare_lines name runs answer;
           let own id (f : Typed.func) = if not (Explain.is_library f.at || f.body = None || id = "main" || f.types <> []) && Hashtbl.mem ran id then
             match Explain.memory program id with
             | exception problem -> fail name "%s: %s" id (Printexc.to_string problem)
             | answer ->
                 known answer.rows;
                 let inside = answer.func.name in
-                compare_one name counts answer ~only:(fun func -> func = inside)
+                compare_one name counts answer ~only:(fun func -> func = inside);
+                compare_lines name (ran_for (Some id)) answer;
+                compare_callers name counts program answer
           in
           Hashtbl.iter own (Hashtbl.copy program.functions))
 
+let forms = [ "whole"; "guard"; "row"; "failing"; "fromStart"; "steps"; "swapped"; "over"; "round"; "ahead"; "fromEmpty"; "middle"; "relatives"; "flat"; "pairs"; "states"; "turning"; "lastOne"; "summed"; "rounds"; "main"; "hole"; "map"; "nothingLikeIt" ]
+
 (* Its very words, for the forms in which programs copy. Not in the usual suite, which has no room for it: 200 M instructions. And what it says of the library. *)
-let words folder =
-  let path = Filename.concat folder "forms.tes" and wanted = Filename.concat folder "forms.txt" in
+let words folder (file, names) =
+  let path = Filename.concat folder (file ^ ".tes") and wanted = Filename.concat folder (file ^ ".txt") in
   if Sys.file_exists wanted then
     let text = Build.read_file path in
     match Files.program ~read:Build.try_read path text with
@@ -104,16 +177,43 @@ let words folder =
         let texts = [ (path, text) ] in
         let said name =
           match Explain.memory program (Explain.wanted program name) with
+          | answer when file = "callers" ->
+              let callers = Explain.callers ?most:(if name = "twice" then Some 3 else None) program answer in
+              if name = "process" then Explain.json ~callers ~texts answer else Explain.show ~callers ~texts answer
           | answer -> if name = "swapped" then Explain.json ~texts answer else if name = "middle" then Explain.show ~most_unknown:0 ~texts answer else Explain.show ~texts answer
           | exception Explain.Not_there why -> why ^ "\n"
         in
-        let got = String.concat "" (List.map said [ "whole"; "guard"; "row"; "failing"; "fromStart"; "steps"; "swapped"; "over"; "round"; "ahead"; "fromEmpty"; "middle"; "relatives"; "flat"; "pairs"; "states"; "turning"; "lastOne"; "summed"; "rounds"; "main"; "hole"; "map"; "nothingLikeIt" ]) in
+        let got = String.concat "" (List.map said names) in
         let rec first n = function a :: x, b :: y when a = b -> first (n + 1) (x, y) | a, b -> (n, List.nth_opt a 0, List.nth_opt b 0) in
         if got <> Build.read_file wanted then (
           let line, now, before = first 1 (String.split_on_char '\n' got, String.split_on_char '\n' (Build.read_file wanted)) in
           let shown = Option.value ~default:"nothing" in
           fail wanted "line %d is now %s\n  and was %s\n  EXPLAINED_WORDS=write writes them down anew" line (shown now) (shown before);
           if Sys.getenv_opt "EXPLAINED_WORDS" = Some "write" then Build.write_file wanted got)
+
+(* In a program with more than a thousand functions only three ways are told apart. *)
+let large () =
+  let functions = List.init 1100 (fun i -> Printf.sprintf "f%d(n: I64) → I64 ← if n < 1 then %d else f%d(n - 1)\n" i i i) in
+  let sums = List.init 11 (fun i -> Printf.sprintf "  s%d ← %s\n" i (String.concat " + " (List.init 100 (fun j -> Printf.sprintf "f%d(n)" ((100 * i) + j))))) in
+  let text =
+    "loop(xs: Array I64, n: I64, step: (Array I64, I64) → Array I64) → Array I64 ← if n = 0 then xs else loop(step(xs, n), n - 1, step)\n\
+     put(xs: Array I64, i: I64, down: I64) → Array I64 ← if down > 0 then put(xs, i, down - 1) else must(set(xs, 0, i))\n\
+     again(xs: Array I64, i: I64) → Array I64 ←\n  ys ← put(xs, i, 1)\n  must(set(ys, 1, sum(xs)))\n\
+     two(xs: Array I64, i: I64) → Array I64 ← put(xs, 2 × i, 1)\nthree(xs: Array I64, i: I64) → Array I64 ← put(xs, 3 × i, 1)\nfour(xs: Array I64, i: I64) → Array I64 ← put(xs, 4 × i, 1)\n"
+    ^ String.concat "" functions ^ "sums(n: I64) → I64 ←\n" ^ String.concat "" sums ^ "  " ^ String.concat " + " (List.init 11 (Printf.sprintf "s%d"))
+    ^ "\nmain(input: String) → String ←\n  n ← sums(length(input))\n  a ← loop([n, 1], 3, two)\n  b ← loop([n, 2], 3, three)\n  c ← loop([n, 3], 3, four)\n  d ← loop([n, 4], 3, again)\n  f\"{a} {b} {c} {d}\"\n"
+  in
+  let name = "a program with 1,100 functions" in
+  match Files.program ~read:Build.try_read "large.tes" text with
+  | Error _, _ -> fail name "is refused"
+  | Ok program, _ ->
+      let run, away = Made.counter ~told:(Explain.told_of program) program in
+      let counts, _, _ = Fun.protect ~finally:away (fun () -> run ~asked:"main" "abc" []) in
+      let answer = Explain.memory program "main" in
+      compare_lines name [ counts ] answer;
+      let in_put = List.filter (fun (row : Explain.row) -> row.what = Copies && row.known <> No_items && match row.place with Some ("put", _) -> true | _ -> false) answer.rows in
+      let mixed = List.filter (fun (row : Explain.row) -> row.known = Unknown && List.exists (String.starts_with ~prefix:"called in too many ways to tell apart: ask for ") row.reasons) in_put in
+      if mixed = [] then fail name "no line says that it is called in too many ways, of %d" (List.length in_put)
 
 let result () =
   let total about = Hashtbl.fold (fun (other, _) n all -> if other = about then all + n else all) said 0 in
@@ -125,7 +225,7 @@ let result () =
          (List.filter_map one
             [ (Explain.Always, "always"); (Caller, "caller"); (Handed_function, "function handed in"); (Length_of, "length"); (Unknown, "unknown"); (No_items, "without items") ]))
   in
-  Printf.printf "explained: %d programs, %d places compared, %d of them copy, %d faults\n" !programs !places !copying !failed;
+  Printf.printf "explained: %d programs, %d places compared, %d of them copy, %d with their lines, %d callers, %d faults\n" !programs !places !copying !lines !called !failed;
   if !places = 0 then fail "nothing" "was compared";
   line Copies "copies";
   line Again "all items again";
@@ -144,9 +244,11 @@ let () =
             judge (Printf.sprintf "random %d" seed) text (List.init 32 string_of_int)
           done
       | [ "--loops"; folder ] ->
-          words folder;
+          all_ways := Filename.basename folder = "explained";
+          List.iter (words folder) [ ("forms", forms); ("callers", [ "bump"; "twice"; "process"; "marked"; "raised" ]); ("ways", [ "main"; "again" ]) ];
+          if !all_ways then large ();
           Array.iter (fun file -> if Filename.check_suffix file ".tes" then let path = Filename.concat folder file in judge path (Build.read_file path) [ "0"; "7"; "40" ]) (Sys.readdir folder)
       | file :: "--" :: words -> judge ~words file (Build.read_file file) [ (if Unix.isatty Unix.stdin then "" else In_channel.input_all stdin) ]
-      | file :: inputs -> judge file (Build.read_file file) (if inputs = [] then [ "" ] else inputs)
+      | file :: inputs -> all_ways := Filename.basename file = "holders.tes"; judge file (Build.read_file file) (if inputs = [] then [ "" ] else inputs)
       | [] -> prerr_endline "explained FILE [INPUT…]"; exit 2);
   result ()

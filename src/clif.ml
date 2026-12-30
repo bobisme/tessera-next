@@ -20,6 +20,9 @@ type counting = {
   mutable site_count : int;
   counted : (string, int) Hashtbl.t; (* numbers of the functions *)
   mutable counted_list : string list; (* the last one first *)
+  around : (Syntax.pos -> string option) option; (* only for test/explained.ml, which wants to know from which line of a function it came here: the one that a place is in *)
+  places : (Syntax.pos, int) Hashtbl.t; (* numbers from 1 *)
+  owners : (string, int) Hashtbl.t;
 }
 
 (* Functions and data have numbers, in the order in which they are met. *)
@@ -258,8 +261,26 @@ let counted s f = match s.n.counting with Some counting -> f counting | None -> 
 let note s name values = ignore (runtime s ("count_" ^ name) values)
 let literal s n = compute s [ "iconst.i64 "; string_of_int n ]
 
+(* For the function that is asked for: from here on it is in this line of it, until the round of the caller goes on. If it is in none of its lines, nothing changes. *)
+let from_line s (mark : mark) =
+  counted s (fun counting ->
+      let one around (pos : Syntax.pos) =
+        match if in_library pos then None else around pos with
+        | None -> ()
+        | Some owner ->
+            let number all key = match Hashtbl.find_opt all key with Some i -> i | None -> let i = 1 + Hashtbl.length all in Hashtbl.replace all key i; i in
+            note s "from" [ literal s (number counting.places pos); literal s ((2 * number counting.owners owner) + if owner = s.self then 1 else 0) ]
+      in
+      let both around =
+        note s "back" [ s.round ];
+        if mark.by <> mark.pos then one around mark.by;
+        one around mark.pos
+      in
+      Option.iter both counting.around)
+
 (* What is made next is made here. *)
 let at_site s op mark words =
+  from_line s mark;
   counted s (fun counting ->
       let i = counting.site_count in
       counting.site_count <- i + 1;
@@ -417,8 +438,9 @@ let rec emit s env ~last e =
       line s [ "jump "; List.assoc label env.labels ];
       None
   | Return e -> emit s env ~last:true e
-  | Call (name, es, _) ->
+  | Call (name, es, pos) ->
       all es (fun vs ->
+          from_line s { nowhere with pos; by = pos };
           let arguments = String.concat ", " vs in
           if last && name = s.self then (
             line s [ "jump "; s.loop; "("; arguments; ")" ];
@@ -452,8 +474,9 @@ let rec emit s env ~last e =
           at_site s "function" mark (1 + List.length es);
           let code = compute s [ "func_addr.i64 "; function_name s name ] in
           give (create s (refs_of s ~code:true es) (code :: vs)))
-  | Apply (f, es, kind, _) ->
+  | Apply (f, es, kind, pos) ->
       all (f :: es) (fun vs ->
+          from_line s { nowhere with pos; by = pos };
           note_refs s "through" es (List.tl vs);
           let code = compute s [ "load.i64 notrap aligned "; List.hd vs ] in
           let signature = signature s (List.length vs) "tail" in
@@ -730,8 +753,8 @@ and operation s op vs =
 and stop_numbers s place a sign b why =
   ignore (runtime s "stopNumbers" [ place; a; text_data s sign; b; text_data s why ])
 
-let counting is_library =
-  { is_library; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
+let counting ?around is_library =
+  { around; places = Hashtbl.create 64; owners = Hashtbl.create 64; is_library; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
 
 (* Not always in the last place, but then it only gets a block too many. *)
 let rec calls name = function

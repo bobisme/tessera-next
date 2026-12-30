@@ -1602,15 +1602,15 @@ let run_lowered program =
   let s = start program in
   finish s (main s (Hashtbl.find program.functions "main"))
 
-(* For Explain: the program with this function in it, whether somebody calls it or not. Gives its functions, which parameters each of them takes over, and the
-   name of the one that was asked for with these types. Who else is in the program counts: it decides which records travel in registers. *)
-let explained (program : program) id types =
+(* For Explain: the program with these functions in it, whether somebody calls them or not. Gives its functions, which parameters each of them takes over, and the
+   names of those that were asked for, each with its types. Who else is in the program counts: it decides which records travel in registers. *)
+let explained (program : program) wanted =
   let s = start program in
-  let name = func s id types in
+  let names = List.map (fun (id, types) -> func s id types) wanted in
   let body = match Hashtbl.find_opt program.functions "main" with Some f -> main s f | _ -> C.Int 0L in
   let first = { C.name = entry; params = []; results = [ C.Raw ]; body } in
-  let functions, kinds, modes = Memory.placed ~keep:[ name ] (first :: made_functions s) (fun () -> fresh s) in
-  (functions, kinds, modes, name)
+  let functions, kinds, modes = Memory.placed ~keep:names (first :: made_functions s) (fun () -> fresh s) in
+  (functions, kinds, modes, names)
 
 let run program = counted (run_lowered program)
 

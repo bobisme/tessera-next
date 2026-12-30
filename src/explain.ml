@@ -44,7 +44,8 @@ type holder =
 (* Sorted. true: surely, false: perhaps. *)
 type holders = (holder * bool) list
 
-type code = Function of string | Handed_in of int * path | Any
+(* `Mixed` is no function: it says that the others come from calls that were put together (node_for), so whoever calls one of them may in truth never call it. *)
+type code = Function of string | Handed_in of int * path | Any | Mixed
 
 (* `text`: surely a text. It is never written to and has no parts, so nobody asks who holds it, and `h` is empty. *)
 type info = { h : holders; code : code list (* if it is a function: which *); text : bool }
@@ -132,6 +133,17 @@ let rec join a b =
 let rec all_below shape =
   let weak info = { info with h = perhaps info.h } in
   List.fold_left (fun found (_, part) -> join_info found (join_info (weak part.i) (all_below part))) (weak shape.below) shape.parts
+
+(* The same for calls that are not told apart from here on. *)
+let rec together a b =
+  if a == b || a = b then a
+  else
+    let mark info = if info.code = [] then info else { info with code = join_code info.code [ Mixed ] } in
+    let rec marked shape = { i = mark shape.i; parts = List.map (fun (k, part) -> (k, marked part)) shape.parts; below = mark shape.below } in
+    let info a b = let all = join_info a b in if a.code = b.code then all else mark all in
+    let keys = List.sort_uniq compare (List.map fst a.parts @ List.map fst b.parts) in
+    let one k = (k, if not (has_part a k) then marked (part_of b k) else if not (has_part b k) then marked (part_of a k) else together (part_of a k) (part_of b k)) in
+    { i = info a.i b.i; parts = List.map one keys; below = info a.below b.below }
 
 let rec at_most depth shape =
   let i = { shape.i with h = few shape.i.h } and below = { shape.below with h = few shape.below.h } in
@@ -368,7 +380,7 @@ type about = Copies | Again | New
    there may use it, but `Cut` and `Empty` count here. *)
 type condition = Whatever | Held | Held_or of string | Grows
 
-type site = { about : about; op : string (* as Clif calls it *); pos : Syntax.pos; by : Syntax.pos (* as in a mark *); condition : condition; holders : holders; why : string }
+type site = { about : about; op : string (* as Clif calls it *); pos : Syntax.pos; by : Syntax.pos (* as in a mark *); condition : condition; holders : holders; why : string; mixed : bool (* as in a call *) }
 
 type node = {
   number : int;
@@ -381,8 +393,8 @@ type node = {
   users : (int, node) Hashtbl.t;
 }
 
-(* `who`: of each argument, who that is for somebody who hears that it holds something. *)
-and call = { at : Syntax.pos; callee : node; arguments : shape list; who : holders list }
+(* `who`: of each argument, who that is for somebody who hears that it holds something. `mixed`: perhaps another call calls it, and not this one. *)
+and call = { at : Syntax.pos; callee : node; arguments : shape list; who : holders list; mixed : bool }
 
 type t = {
   program : Typed.program;
@@ -392,6 +404,7 @@ type t = {
   kinds : Core.kind Table.t;
   nodes : (string, node list) Hashtbl.t;
   mutable count : int;
+  left : int ref; (* so often may functions be looked at *)
   mutable noting : bool; (* only now is written down what happens: once all is known *)
   mutable next : int; (* variables that Core does not have *)
   mutable waiting : node M.t; (* by number: the newest is looked at first, since those that wait for it called it *)
@@ -529,7 +542,7 @@ let note t env st about op condition ?(why = "") (mark : mark) h =
   if t.noting then
   let h = match condition with Grows -> h | _ -> List.filter is_holder h in
   (* Also where nobody holds anything: on another way to the same place somebody may. *)
-  let site = { about; op; pos = mark.pos; by = mark.by; condition; holders = (if env.first then [] else written t env st (if is_library mark.by then mark.pos else mark.by) h); why = (if env.first then "first" else why) } in
+  let site = { about; op; pos = mark.pos; by = mark.by; condition; holders = (if env.first then [] else written t env st (if is_library mark.by then mark.pos else mark.by) h); why = (if env.first then "first" else why); mixed = false } in
   env.node.sites <- site :: env.node.sites
 
 (* ---- calls ---- *)
@@ -549,7 +562,7 @@ let node_for t name given =
   | None when List.length nodes >= most_ways t.count ->
       (* The last one stands for all others. *)
       let node = List.hd nodes in
-      let all = List.map2 (fun a b -> settled t node (join a b)) node.given given in
+      let all = List.map2 (fun a b -> settled t node (together a b)) node.given given in
       if all <> node.given then (node.given <- all; wait t node);
       node
   | None ->
@@ -585,7 +598,7 @@ let argument_shape st = function Number -> leaf | Taken own -> shape_of st own |
 let without_taken st arguments = List.fold_left (fun st argument -> match argument with Taken own -> forget st own | _ -> st) st arguments
 
 (* A call of a function that is known, in one of the ways in which it can be called here. *)
-let call t env st targets name arguments pos =
+let call ?(mixed = false) t env st targets name arguments pos =
   let func : func = Hashtbl.find t.functions name in
   let params = List.map fst func.params in
   let shapes = List.map (argument_shape st) arguments in
@@ -612,7 +625,7 @@ let call t env st targets name arguments pos =
         | Borrowed (root, path) -> written t env st pos [ (At (root, path), true) ])
       arguments
   in
-  env.node.calls <- { at = pos; callee = node; arguments = List.map (map_holders (fun _ h -> written t env st pos (outside h))) shapes; who } :: env.node.calls);
+  env.node.calls <- { at = pos; callee = node; arguments = List.map (map_holders (fun _ h -> written t env st pos (outside h))) shapes; who; mixed } :: env.node.calls);
   match node.result with
   | None -> None
   | Some results ->
@@ -753,14 +766,15 @@ let rec eval t env st targets e =
   | Apply (f, es, _, pos) ->
       let es = f :: es in
       let st, given = arguments t st es (List.map (fun _ -> true) es) in
-      let codes = (argument_shape st (List.hd given)).i.code in
+      let mixed, codes = List.partition (( = ) Mixed) (argument_shape st (List.hd given)).i.code in
+      let mixed = mixed <> [] in
       let one = function
         (* The codes of several values can be mixed up; one with other arguments is not meant. *)
         | Function name when List.compare_lengths (Hashtbl.find t.functions name).params given <> 0 -> None
-        | Function name -> call t env st targets name given pos
-        | (Handed_in _ | Any) as code ->
+        | Function name -> call ~mixed t env st targets name given pos
+        | (Handed_in _ | Any | Mixed) as code ->
             let holder = match code with Handed_in (i, path) -> Handed (i, path) | _ -> Unclear "a function that is found only when it runs" in
-            List.iter (fun about -> env.node.sites <- { about; op = "call"; pos; by = pos; condition = Held; holders = [ (holder, false) ]; why = "called" } :: env.node.sites) [ Copies; Again; New ];
+            List.iter (fun about -> env.node.sites <- { about; op = "call"; pos; by = pos; condition = Held; holders = [ (holder, false) ]; why = "called"; mixed } :: env.node.sites) [ Copies; Again; New ];
             Some (unknown_call st targets given holder code)
       in
       (* None: it is not known yet which one. *)
@@ -923,7 +937,11 @@ and runtime t env st targets name es mark =
   | _ when kind = Ref -> failwith (Printf.sprintf "explain: what does %s give?" name)
   | _ -> finish st leaf
 
+exception Too_large
+
 let look t node ~top =
+  decr t.left;
+  if !(t.left) < 0 then raise Too_large;
   node.sites <- [];
   if not t.noting then node.looks <- node.looks + 1;
   node.calls <- [];
@@ -1002,19 +1020,29 @@ let verdict t (top : func) site h =
         else None
 
 (* One place in the machine code, reached in one way. For the judge (test/explained.ml), which compares it with what is counted there. *)
-type found = { inside : string; site : site; said : known option }
+type found = { inside : string; site : site; row_line : Syntax.pos; said : known option }
 
-type answer = { t : t; id : string; types : Types.ty list; func : func; rows : row list; all : found list }
+(* `calls`: the functions that it calls by itself, also through the library: where, what they get, as for `resolved`, and whether it is
+   perhaps not this one that calls them there. *)
+type answer = { t : t; id : string; types : Types.ty list; func : func; rows : row list; all : found list; calls : (Syntax.pos * node * (shape list * holders list) * bool) list }
 
 let strength = function Always -> 0 | Unknown -> 1 | Handed_function -> 2 | Length_of -> 3 | Caller -> 4 | No_items -> 5
 
-(* All that happens in this function and in those that it calls, each place once. *)
-let rows t (top : node) id =
+(* Functions that are called through a value which several calls have in common (Mixed). They may belong to the line of another call, so nothing is certain there.
+   To ask for the function in which it happens helps: that one says who calls it. *)
+let too_many_ways place = "called in too many ways to tell apart" ^ match place with Some (id, _) -> ": ask for " ^ Scope.title id | None -> ""
+
+(* All that happens in this function and in those that it calls, each place once. `asker`: who asks, with what `top` gets from there, if it is not `top` itself. *)
+let rows ?asker t (top : node) id =
+  let heard = match asker with Some (_, (arguments, who)) -> resolved arguments who | None -> Fun.id in
+  let asker = match asker with Some (func, _) -> func | None -> top.func in
   let around = t.told.around in
   let found = Hashtbl.create 64 in
   let default = (Hashtbl.find t.program.functions id).at in
+  let within pos = (not (is_library pos)) && around pos = Some id in
+  (* Whose line it is: what stands in this function itself is in its own line, whoever calls it. *)
+  let is_mixed before pos by ~here = here || (before && not (within pos || within by)) in
   let move (line, place) pos by =
-    let within pos = (not (is_library pos)) && around pos = Some id in
     let pos = if is_library pos then by else pos in
     if within pos then (pos, None)
     else
@@ -1022,14 +1050,19 @@ let rows t (top : node) id =
       if is_library pos then (line, place) else (line, Option.map (fun other -> (other, pos)) (around pos))
   in
   let all = ref [] in
-  let add where (node : node) (site : site) h =
-    let said = verdict t top.func site h in
-    all := { inside = node.func.name; site; said = Option.map fst said } :: !all;
+  let add where mixed (node : node) (site : site) h =
+    let line, place = move where site.pos site.by in
+    let said =
+      match verdict t asker site h with
+      | Some (known, _) when known <> No_items && is_mixed mixed site.pos site.by ~here:site.mixed ->
+          Some (Unknown, [ too_many_ways place ])
+      | said -> said
+    in
+    all := { inside = node.func.name; site; row_line = line; said = Option.map fst said } :: !all;
     match said with
     | None -> ()
     | Some (known, reasons) ->
-        let line, place = move where site.pos site.by in
-        let handed = match (site.why, h) with "called", (Handed (i, path), _) :: _ -> Option.value (name_of t (fst (List.nth top.func.params i)) path) ~default:"" | _ -> "" in
+        let handed = match (site.why, h) with "called", (Handed (i, path), _) :: _ -> Option.value (name_of t (fst (List.nth asker.params i)) path) ~default:"" | _ -> "" in
         let key = (site.about, line, place, handed) in
         let row =
           match Hashtbl.find_opt found key with
@@ -1040,34 +1073,36 @@ let rows t (top : node) id =
         Hashtbl.replace found key row
   in
   let reached = Hashtbl.create 256 and waiting = Queue.create () in
-  let reach where (call : call) arguments who =
-    let key = (call.callee.number, where) in
+  let reach where mixed (call : call) arguments who =
+    let where = move where call.at call.at and mixed = is_mixed mixed call.at call.at ~here:call.mixed in
+    let key = (call.callee.number, where, mixed) in
     let more = match Hashtbl.find_opt reached key with Some (_, a, w) -> (List.map2 (fun a b -> limited (join a b)) a arguments, List.map2 join_h w who) | None -> (arguments, who) in
     match Hashtbl.find_opt reached key with
     | Some (_, a, w) when (a, w) = more -> ()
     | _ -> Hashtbl.replace reached key (call.callee, fst more, snd more); Queue.add key waiting
   in
   let start = (default, None) in
-  List.iter (fun (call : call) -> reach (move start call.at call.at) call call.arguments call.who) top.calls;
+  List.iter (fun (call : call) -> reach start false call (List.map (map_holders (fun _ h -> heard h)) call.arguments) (List.map heard call.who)) top.calls;
   while not (Queue.is_empty waiting) do
-    let ((_, where) as key) = Queue.pop waiting in
+    let ((_, where, mixed) as key) = Queue.pop waiting in
     let node, arguments, who = Hashtbl.find reached key in
     let one (call : call) =
       let inner = resolved arguments who in
-      reach (move where call.at call.at) call (List.map (map_holders (fun _ h -> inner h)) call.arguments) (List.map inner call.who)
+      reach where mixed call (List.map (map_holders (fun _ h -> inner h)) call.arguments) (List.map inner call.who)
     in
     List.iter one node.calls
   done;
-  List.iter (fun site -> add start top site site.holders) top.sites;
-  Hashtbl.iter (fun (_, where) (node, arguments, who) -> List.iter (fun site -> add where node site (resolved arguments who site.holders)) node.sites) reached;
+  List.iter (fun site -> add start false top site (heard site.holders)) top.sites;
+  Hashtbl.iter (fun (_, where, mixed) (node, arguments, who) -> List.iter (fun site -> add where mixed node site (resolved arguments who site.holders)) node.sites) reached;
   let order row = (row.what, row.line.line, row.line.col, row.handed, row.place) in
-  (List.sort (fun a b -> compare (order a) (order b)) (Hashtbl.fold (fun _ row all -> row :: all) found []), !all)
+  let calls = Hashtbl.fold (fun (_, (line, place), mixed) (node, arguments, who) calls -> if place = None then (line, node, (arguments, who), mixed) :: calls else calls) reached [] in
+  (List.sort (fun a b -> compare (order a) (order b)) (Hashtbl.fold (fun _ row all -> row :: all) found []), !all, calls)
 
 (* `functions` and so on: from Lower. `outside i path`: what is known of the arguments of the first call; Explain itself knows nothing of them. *)
-let analyzed (program : Typed.program) told (functions, kinds, modes, name) =
+let analyzed ?(left = ref max_int) (program : Typed.program) told (functions, kinds, modes) name =
   let t =
     {
-      program; told; functions = Hashtbl.create 256; modes; kinds; nodes = Hashtbl.create 256; count = 0; noting = false; next = -100; waiting = M.empty;
+      program; told; functions = Hashtbl.create 256; modes; kinds; nodes = Hashtbl.create 256; count = 0; left; noting = false; next = -100; waiting = M.empty;
       made_by = Table.create 64; from_array = Table.create 256; is = Table.create 256;
     }
   in
@@ -1107,20 +1142,115 @@ let analyzed (program : Typed.program) told (functions, kinds, modes, name) =
   (t, top)
 
 (* What stands for a, b, … in a function that has them: a text, or a number if it has to be one. *)
-let memory (program : Typed.program) id =
-  let f = Hashtbl.find program.functions id in
-  let told = { names = Table.create 256; parts = Table.create 64; words = Table.create 64; read_at = Table.create 256; ends = Hashtbl.create 256; around = around program } in
+let lowered (program : Typed.program) told ids =
   let with_types ty =
-    let types = List.map (fun _ -> ty) f.types in
+    let wanted = List.map (fun id -> (id, List.map (fun _ -> ty) (Hashtbl.find program.functions id).types)) ids in
     Core.told := Some told;
-    Fun.protect ~finally:(fun () -> Core.told := None) (fun () -> (types, Lower.explained program id types))
+    let functions, kinds, modes, names = Fun.protect ~finally:(fun () -> Core.told := None) (fun () -> Lower.explained program wanted) in
+    ((functions, kinds, modes), List.map2 (fun (id, types) name -> (id, types, name)) wanted names)
   in
-  let types, made =
-    if f.types = [] then with_types Types.string else try with_types Types.string with Failure _ | Not_found | Syntax.Mistake _ | Invalid_argument _ -> with_types Types.i64
+  if List.for_all (fun id -> (Hashtbl.find program.functions id).types = []) ids then with_types Types.string
+  else try with_types Types.string with Failure _ | Not_found | Syntax.Mistake _ | Invalid_argument _ -> with_types Types.i64
+
+let told_of program = { names = Table.create 256; parts = Table.create 64; words = Table.create 64; read_at = Table.create 256; ends = Hashtbl.create 256; around = around program }
+
+let answer ?left program told made (id, types, name) =
+  let t, top = analyzed ?left program told made name in
+  let rows, all, calls = rows t top id in
+  { t; id; types; func = top.func; rows; all; calls }
+
+let memory program id =
+  let told = told_of program in
+  let made, asked = lowered program told [ id ] in
+  answer program told made (List.hd asked)
+
+(* ---- who calls it ---- *)
+
+(* `Once`: a constant. `Too_large`: that function was not looked at to the end. *)
+type says = Copied of known * string list | Nobody | Once | Too_large_to_say
+type caller = { by : string; at : Syntax.pos; says : says }
+
+(* So often functions may be looked at for this, for all who call it: about a second. *)
+let most_looks = 6_000
+
+(* Where it is named: the call, and true; if it is handed to somebody else, the call of that one, and false. *)
+let named_in id (body : Typed.expr) =
+  let rec go found (at : Syntax.pos) (e : Typed.expr) =
+    match e.e with
+    | Global (other, _) -> if other = id then (at, false) :: found else found
+    | Call ({ e = Global (other, _); _ }, given) when other = id -> List.fold_left (fun found inner -> go found e.pos inner) ((e.pos, true) :: found) given
+    | Call _ -> List.fold_left (fun found inner -> go found e.pos inner) found (Typed.children e)
+    | _ -> List.fold_left (fun found (inner : Typed.expr) -> go found inner.pos inner) found (Typed.children e)
   in
-  let t, top = analyzed program told made in
-  let rows, all = rows t top id in
-  { t; id; types; func = top.func; rows; all }
+  go [] body.pos body
+
+let rec has_lambda (e : Typed.expr) = match e.e with Lambda _ | Itself _ -> true | _ -> List.exists has_lambda (Typed.children e)
+
+let called_elsewhere = "the call stands in a lambda or a limit that is not run there"
+
+(* For copies that depend on the caller: what they do for each one who calls it. *)
+let callers ?(most = most_looks) (program : Typed.program) asked =
+  let same (a : row) (b : row) = a.what = b.what && a.line = b.line && a.place = b.place in
+  let all_copies = List.filter (fun (row : row) -> row.what = Copies && row.known <> No_items) asked.rows in
+  let copies, others = List.partition (fun (row : row) -> row.known = Caller) all_copies in
+  let seen_from_outside (row : row) = Option.value row.place ~default:(asked.id, row.line) in
+  let left = ref most in
+  let first_of by at rows =
+    match List.sort (fun (a : row) (b : row) -> compare (strength a.known) (strength b.known)) rows with
+    | [] -> { by; at; says = Nobody }
+    | first :: _ -> { by; at; says = Copied (first.known, List.sort_uniq compare (List.concat_map (fun (row : row) -> if row.known = first.known then row.reasons else []) rows)) }
+  in
+  if copies = [] || is_library (Hashtbl.find program.functions asked.id).at then []
+  else
+    let own = Hashtbl.fold (fun id (f : Typed.func) all -> if id = asked.id || is_library f.at then all else match Typed.the_body f with
+      | Some body ->
+          let limits = List.map (fun (c : Typed.condition) -> c.test) (f.requires @ List.map (fun (p : Typed.promise) -> p.holds) f.ensures) in
+          (id, f.types, List.concat_map (named_in asked.id) (Typed.whole f body :: limits)) :: all
+      | None -> all) program.functions [] in
+    let own = List.sort compare (List.filter (fun (_, _, places) -> places <> []) own) in
+    let look told made ((id, _, _) as one) places =
+      match answer ~left program told made one with
+      | exception Too_large -> List.map (fun (at, _) -> { by = id; at; says = Too_large_to_say }) places
+      | { t; func; calls; rows = in_caller; all; _ } ->
+          let is_it (_, (node : node), _, _) = node.func.name = asked.id || String.starts_with ~prefix:(asked.id ^ "<") node.func.name in
+          let calls = List.filter is_it calls in
+          let one (at, node, given, mixed) =
+            if mixed then { by = id; at; says = Copied (Unknown, [ too_many_ways None ]) } else
+            let rows, _, _ = rows ~asker:(func, given) t node asked.id in
+            let rows = List.filter (fun (row : row) -> row.known <> No_items && List.exists (same row) copies) rows in
+            first_of id at rows
+          in
+          (* A small one stands in the place of the call, so there is none. Then its places are among those of the caller, with the line of the call. *)
+          let elsewhere = List.filter (fun ((at : Syntax.pos), _) -> not (List.exists (fun ((found : Syntax.pos), _, _, _) -> found.line = at.line) calls)) places in
+          let sites = List.map seen_from_outside copies in
+          let found = List.filter (fun (row : row) -> row.what = Copies && row.known <> No_items && match row.place with Some place -> List.mem place sites | None -> false) in_caller in
+          (* Also where nobody holds anything it was looked at. If not, a lambda has the call that somebody else calls, or a limit, which is checked elsewhere. *)
+          let was_looked_at (at : Syntax.pos) =
+            List.exists (fun (one : found) -> one.site.about = Copies && one.row_line.line = at.line && List.exists (fun (_, pos) -> pos = if is_library one.site.pos then one.site.by else one.site.pos) sites) all
+          in
+          let in_its_place ((at : Syntax.pos), is_call) =
+            match List.filter (fun (row : row) -> row.line = at) found with
+            | _ when not is_call -> { by = id; at; says = Copied (Unknown, [ "there it is handed to another function" ]) }
+            | [] when not (was_looked_at at) -> { by = id; at; says = Copied (Unknown, [ called_elsewhere ]) }
+            | here when (here <> [] || found = []) && not (List.exists (fun row -> List.mem (seen_from_outside row) sites) others) -> first_of id at here
+            | _ -> { by = id; at; says = Copied (Unknown, [ "its code stands in the place of the call" ]) }
+          in
+          List.map one calls @ List.map in_its_place elsewhere
+    in
+    (* All at once, since each time the whole program is made. Those with type parameters by themselves: not every type fits all of them. *)
+    let some all =
+      if all = [] then []
+      else
+        let told = told_of program in
+        let made, names = lowered program told (List.map (fun (id, _, _) -> id) all) in
+        List.concat (List.map2 (fun name (_, _, places) -> look told made name places) names all)
+    in
+    let plain, others = List.partition (fun (_, types, _) -> types = []) own in
+    let constants = Hashtbl.fold (fun by value all -> if is_library value.Typed.pos then all else List.map (fun (at, _) -> { by; at; says = (if has_lambda value then Copied (Unknown, [ called_elsewhere ]) else Once) }) (named_in asked.id value) @ all) program.constants [] in
+    let first (a : caller) = ((match a.says with Copied (known, _) -> strength known | Too_large_to_say -> 7 | Once -> 8 | Nobody -> 9), a.at.file, a.at.line, a.at.col) in
+    let found = List.sort (fun a b -> compare (first a) (first b)) (some plain @ List.concat_map (fun one -> some [ one ]) others @ constants) in
+    (* One for each line: the one that copies first. *)
+    List.rev (List.fold_left (fun all (a : caller) -> if List.exists (fun (b : caller) -> b.by = a.by && b.at.line = a.at.line) all then all else a :: all) [] found)
 
 (* ---- which function ---- *)
 
@@ -1197,7 +1327,18 @@ let most_rows = 20
 (* More that it cannot tell than this say nothing any more: then only how many, and which functions to ask for. *)
 let most_unknown = 10
 
-let show ?(all = false) ?(most_unknown = most_unknown) ~texts answer =
+let most_callers = 10
+
+let words_of_caller (one : caller) =
+  match one.says with
+  | Nobody -> ("nobody else holds it", [])
+  | Once -> ("only once, for this constant", [])
+  | Too_large_to_say -> (Printf.sprintf "too large to look at from here: ask for %s" (Scope.title one.by), [])
+  | Copied (Always, why) -> ("copies", why)
+  | Copied (Caller, why) -> ("depends on its own caller", why)
+  | Copied (known, why) -> (words_of known, why)
+
+let show ?(all = false) ?(most_unknown = most_unknown) ?callers ~texts answer =
   let title, types, at = heading answer in
   let out = Buffer.create 1024 in
   Printf.bprintf out "%s  %s:%d%s\n" title at.file at.line types;
@@ -1235,11 +1376,21 @@ let show ?(all = false) ?(most_unknown = most_unknown) ~texts answer =
       Printf.bprintf out "    left out: the first item of an array without items, which copies nothing: %s\n" (String.concat ", " (List.fold_left (fun found row -> let line = line_of answer.t row.line in if List.mem line found then found else found @ [ line ]) [] no_items))
   in
   section Copies "copies";
+  let nobody = callers = Some [] and callers = Option.value callers ~default:[] in
+  if callers <> [] then (
+    let shown = if all then callers else List.filteri (fun i _ -> i < most_callers) callers in
+    let place (one : caller) = Printf.sprintf "%s:%d" (Scope.title one.by) one.at.line in
+    let width = List.fold_left (fun n one -> max n (Array.length (Letters.runes (place one)))) 0 shown in
+    Printf.bprintf out "    called from\n";
+    List.iter (fun one -> Printf.bprintf out "      %s%s  %s\n" (place one) (String.make (width - Array.length (Letters.runes (place one))) ' ') (match words_of_caller one with words, [] -> words | words, why -> words ^ ": " ^ String.concat "; " why)) shown;
+    if List.length callers > List.length shown then Printf.bprintf out "      and %d more: --all\n" (List.length callers - List.length shown));
+  if nobody && (not (is_library at)) && List.exists (fun (row : row) -> row.what = Copies && row.known = Caller) answer.rows then
+    Printf.bprintf out "    called from: no function of the program calls it by name\n";
   if List.exists (fun row -> row.what = Again) answer.rows then section Again "all items written again, whoever holds them";
   section New "new memory";
   Buffer.contents out
 
-let json ~texts answer =
+let json ?(callers = []) ~texts answer =
   let _, _, at = heading answer in
   let text s = Syntax.quoted s in
   let record fields = "{" ^ String.concat ", " (List.map (fun (name, value) -> text name ^ ": " ^ value) fields) ^ "}" in
@@ -1249,5 +1400,9 @@ let json ~texts answer =
     record (place row.line @ [ ("code", text (what_at texts row)); ("known", text (words_of row.known)); ("why", "[" ^ String.concat ", " (List.map text row.reasons) ^ "]") ] @ inner)
   in
   let list about = match List.filter (fun row -> row.what = about) answer.rows with [] -> "[]" | rows -> "[\n  " ^ String.concat ",\n  " (List.map one rows) ^ "\n]" in
+  let called (one : caller) =
+    let words, why = words_of_caller one in
+    record ((("function", text (Scope.title one.by)) :: place one.at) @ [ ("known", text words); ("why", "[" ^ String.concat ", " (List.map text why) ^ "]") ])
+  in
   let types = "[" ^ String.concat ", " (List.map (fun ty -> text (Types.show ty)) answer.types) ^ "]" in
-  record ([ ("function", text (Scope.title answer.id)) ] @ place at @ [ ("types", types); ("copies", list Copies); ("writtenAgain", list Again); ("newMemory", list New) ]) ^ "\n"
+  record ([ ("function", text (Scope.title answer.id)) ] @ place at @ [ ("types", types); ("copies", list Copies); ("writtenAgain", list Again); ("newMemory", list New); ("calledFrom", "[" ^ String.concat ", " (List.map called callers) ^ "]") ]) ^ "\n"
