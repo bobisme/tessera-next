@@ -1,7 +1,7 @@
 == a field that stands twice is taken
 src/json.ml
---     (number i, choose (List.nth slots i) [ (case 0 [] (step part), read_it); (any (step part), twice) ] (step ty))
-++     (number i, choose (List.nth slots i) [ (case 0 [] (step part), read_it); (any (step part), if i = 0 then twice else read_it) ] (step ty))
+--     (number i, choose old [ (case 0 [] (step part), read_it); (any (step part), twice) ] (step ty))
+++     (number i, choose old [ (case 0 [] (step part), read_it); (any (step part), if i = 0 then twice else read_it) ] (step ty))
 
 == the default of a missing field is forgotten
 src/json.ml

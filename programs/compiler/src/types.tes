@@ -353,7 +353,7 @@ pub within(store: Store, left: I64, ty: Type) → Option I64 ←
       Var(_) | Unknown(_) → n - 1
   match look(store, ty)
     Con(_, []) → Some(left)
-    _ if size(1000, 40, ty) = 0 → None
+    _ if size(10_000, 40, ty) = 0 → None
     Con("Array" | "Set" | "Option" | "Result" | "Dict", _) → Some(left)
     _ → if left > 0 then Some(left - 1) else None
 

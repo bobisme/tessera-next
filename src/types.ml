@@ -209,7 +209,7 @@ let field_text name =
 let own_operation (table : table) name sign = match Hashtbl.find_opt table name with Some d -> List.assoc_opt sign d.own | None -> None
 
 (* Is this type written with fewer parts than that, and not nested deeper than anybody writes it? *)
-let is_small ?(most = 1000) ty =
+let is_small ?(most = 10_000) ty =
   let rec left deep n ty =
     if n <= 0 || deep = 0 then 0
     else match look ty with Con (_, parts) | Tuple parts -> List.fold_left (left (deep - 1)) (n - 1) parts | Fun (params, result) -> List.fold_left (left (deep - 1)) (n - 1) (result :: params) | Var _ | Unknown _ -> n - 1

@@ -5,7 +5,8 @@
 //! ```text
 //! bits 0-1   kind: 0 object, 1 text, 2 array, 3 the items of an array
 //! object     bits 2-8 how many words, bits 9-31 which of them are references. For more than 23 words the references stand
-//!            in a word of their own in front of the count.
+//!            in a word of their own in front of the count. For more than 64 the number is WIDE, and that word is the address of
+//!            a table in the program: how many words, then 64 of them in each word which are references.
 //! items      bit 2: they are references
 //! ```
 //!
@@ -25,6 +26,9 @@ pub const ITEMS: u32 = 3;
 
 /// What stands in the program itself starts with this count, so it never gets down to 0.
 pub const FOREVER: u32 = 1 << 30;
+
+/// Stands for the number of words if there are more than 64.
+const WIDE: usize = 127;
 
 const STEP: usize = 16;
 const SMALL: usize = 1024;
@@ -210,17 +214,24 @@ pub unsafe extern "C" fn tes_new(bytes: Word, header: Word) -> *mut Word {
     }
 }
 
-/// An object with more than 23 words.
+/// An object with more than 23 words. `references`: these, or the address of the table for more than 64.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_newWide(words: Word, references: Word) -> *mut Word {
     unsafe {
         let start = take(words as usize * 8 + 16);
         *start = references;
-        *start.add(1) = header(OBJECT | (words as u32) << 2);
+        *start.add(1) = header(OBJECT | (if words > 64 { WIDE as u32 } else { words as u32 }) << 2);
         #[cfg(feature = "count")]
         crate::count::made(start.add(2), words as usize * 8 + 16);
         start.add(2)
     }
+}
+
+/// How many words an object has, if its head says WIDE.
+#[cold]
+#[inline(never)]
+unsafe fn many(object: *mut Word) -> usize {
+    unsafe { **object.sub(2).cast::<*const Word>() as usize }
 }
 
 /// Where the memory of an object starts, and how large it is.
@@ -231,7 +242,12 @@ pub unsafe fn extent(object: *mut Word) -> (*mut Word, usize) {
         match layout & 3 {
             OBJECT => {
                 let words = (layout >> 2 & 127) as usize;
-                if words > 23 { (object.sub(2), words * 8 + 16) } else { (object.sub(1), words * 8 + 8) }
+                if words > 23 {
+                    let words = if words == WIDE { many(object) } else { words };
+                    (object.sub(2), words * 8 + 16)
+                } else {
+                    (object.sub(1), words * 8 + 8)
+                }
             }
             TEXT => (object.sub(1), 16 + *object as usize),
             ARRAY => (object.sub(1), 32),
@@ -301,6 +317,43 @@ unsafe fn down(part: Word) {
     }
 }
 
+/// Calls `one` for each reference in an object with this layout.
+#[inline(always)]
+pub unsafe fn each_reference(object: *mut Word, layout: u32, mut one: impl FnMut(Word)) {
+    unsafe {
+        // The number of words where it stands, since moving it costs an instruction for each object that is freed.
+        let words = layout & 127 << 2;
+        let mut references = if words <= 23 << 2 {
+            (layout >> 9) as u64
+        } else if words != (WIDE as u32) << 2 {
+            *object.sub(2) as u64
+        } else {
+            each_of_many(object, &mut one);
+            0
+        };
+        while references != 0 {
+            one(*object.add(references.trailing_zeros() as usize));
+            references &= references - 1;
+        }
+    }
+}
+
+/// The same for more than 64 words, apart from the way of all others.
+#[cold]
+#[inline(never)]
+unsafe fn each_of_many(object: *mut Word, one: &mut impl FnMut(Word)) {
+    unsafe {
+        let table = *object.sub(2) as *const Word;
+        for i in 0..(*table as usize).div_ceil(64) {
+            let mut references = *table.add(1 + i) as u64;
+            while references != 0 {
+                one(*object.add(64 * i + references.trailing_zeros() as usize));
+                references &= references - 1;
+            }
+        }
+    }
+}
+
 /// Nobody holds this object any more. Frees it, and what only it held.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_free(object: *mut Word) {
@@ -309,14 +362,7 @@ pub unsafe extern "C" fn tes_free(object: *mut Word) {
         loop {
             let layout = layout(object);
             match layout & 3 {
-                OBJECT => {
-                    let words = (layout >> 2 & 127) as usize;
-                    let mut references = if words > 23 { *object.sub(2) as u64 } else { (layout >> 9) as u64 };
-                    while references != 0 {
-                        down(*object.add(references.trailing_zeros() as usize));
-                        references &= references - 1;
-                    }
-                }
+                OBJECT => each_reference(object, layout, |part| down(part)),
                 ARRAY => down(*object.add(2)),
                 ITEMS if layout & 4 != 0 => {
                     for i in 0..*object.add(1) as usize {

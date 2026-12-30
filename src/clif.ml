@@ -85,7 +85,16 @@ let word n =
 (* The word in front of an object, as in memory.rs: how many hold it, and its layout. *)
 let header count layout = Int64.logor (Int64.shift_left layout 32) count
 let forever = 0x40000000L
-let object_layout l = Int64.logor (Int64.of_int (l.size lsl 2)) (if l.size > 23 then 0L else Int64.shift_left l.refs 9)
+let object_layout size marks = Int64.logor (Int64.of_int ((if size > 64 then 127 else size) lsl 2)) (if size > 23 then 0L else Int64.shift_left marks 9)
+
+(* Which of the 64 words from `from` on are references: a bit for each. *)
+let marks refs from =
+  let found = ref 0L in
+  for i = from to min (from + 64) (Array.length refs) - 1 do
+    if refs.(i) then found := Int64.logor !found (Int64.shift_left 1L (i - from))
+  done;
+  !found
+
 let text_layout = 1L
 
 type state = {
@@ -284,21 +293,28 @@ type env = { vars : string M.t; labels : (int * string) list }
 
 let kind_of s = function Var v -> Table.find s.n.kinds v | _ -> Raw
 
-let layout_of s ?(code = false) es =
-  let kinds = (if code then [ Raw ] else []) @ List.map (kind_of s) es in
-  if List.length kinds > 64 then failwith "an object with more than 64 words is not possible yet";
-  let bit i kind = if is_object kind then Int64.shift_left 1L i else 0L in
-  { size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds); always = true; case = 0 }
+(* Which words of an object are references. `code`: it is a function, whose first word is its code. *)
+let refs_of s ?(code = false) es = Array.of_list ((if code then [ false ] else []) @ List.map (fun e -> is_object (kind_of s e)) es)
+
+(* What stands in front of the count of an object with more than 23 words: its marks, or for more than 64 words the address of a table with the
+   number of the words and the marks. All objects with the same marks share it. *)
+let marks_word s refs =
+  let size = Array.length refs in
+  if size <= 64 then compute s [ "iconst.i64 "; Int64.to_string (marks refs 0) ]
+  else
+    let table = String.concat "" (word (Int64.of_int size) :: List.init ((size + 63) / 64) (fun i -> word (marks refs (64 * i)))) in
+    static s ("marks " ^ table) "data" table text_layout ""
 
 let fill s at values = List.iteri (fun i v -> line s [ "store notrap aligned "; v; ", "; at; "+"; string_of_int (8 * i) ]) values
 
-let create s layout values =
+let create s refs values =
+  let size = Array.length refs in
   let at =
-    if layout.size > 23 then
-      runtime s "newWide" [ compute s [ "iconst.i64 "; string_of_int layout.size ]; compute s [ "iconst.i64 "; Int64.to_string layout.refs ] ]
+    if size > 23 then
+      runtime s "newWide" [ compute s [ "iconst.i64 "; string_of_int size ]; marks_word s refs ]
     else
-      let size = compute s [ "iconst.i64 "; string_of_int (8 * layout.size) ] in
-      runtime s "new" [ size; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout layout)) ] ]
+      let bytes = compute s [ "iconst.i64 "; string_of_int (8 * size) ] in
+      runtime s "new" [ bytes; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout size (marks refs 0))) ] ]
   in
   fill s at values;
   at
@@ -324,10 +340,10 @@ let rec emit s env ~last e =
   | Var v -> give (M.find v env.vars)
   | Int n -> give (compute s [ "iconst.i64 "; Int64.to_string n ])
   | Str text | Message text -> give (text_data s text)
-  | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout { size = 1; refs = 0L; always = false; case = 0 }) "")
+  | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout 1 0L) "")
   | Closure (name, [], _) ->
       let number = function_number s.n "local" name in
-      give (static s ("closure " ^ name) "code" "" (object_layout { size = 1; refs = 0L; always = false; case = 0 }) (Printf.sprintf " %d" number))
+      give (static s ("closure " ^ name) "code" "" (object_layout 1 0L) (Printf.sprintf " %d" number))
   | Let (v, value, body) -> (
       match one s env value with
       | None -> None
@@ -389,7 +405,7 @@ let rec emit s env ~last e =
           note_refs s "kept" es vs;
           at_site s "function" mark (1 + List.length es);
           let code = compute s [ "func_addr.i64 "; function_name s name ] in
-          give (create s (layout_of s ~code:true es) (code :: vs)))
+          give (create s (refs_of s ~code:true es) (code :: vs)))
   | Apply (f, es, kind) ->
       all (f :: es) (fun vs ->
           note_refs s "through" es (List.tl vs);
@@ -407,7 +423,7 @@ let rec emit s env ~last e =
   | Object (_, es, mark) ->
       all es (fun vs ->
           at_site s "object" mark (List.length es);
-          give (create s (layout_of s es) vs))
+          give (create s (refs_of s es) vs))
   | Array (es, flag, mark) ->
       all es (fun vs ->
           note_refs s "kept" es vs;
@@ -514,18 +530,19 @@ let rec emit s env ~last e =
   | Reuse (memory, es, mark) ->
       all es (fun vs ->
           at_site s "object" mark (List.length es);
-          let layout = layout_of s es in
+          let refs = refs_of s es in
+          let size = Array.length refs in
           let memory = M.find memory env.vars in
           let old = new_block s and fresh = new_block s and after = new_block s in
           line s [ "brif "; memory; ", "; old; ", "; fresh ];
           start_block s old;
-          if layout.size > 23 then line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string layout.refs ]; ", "; memory; "-16" ];
-          line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout layout)) ]; ", "; memory; "-8" ];
+          if size > 23 then line s [ "store notrap aligned "; marks_word s refs; ", "; memory; "-16" ];
+          line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout size (marks refs 0))) ]; ", "; memory; "-8" ];
           fill s memory vs;
           counted s (fun _ -> note s "again" [ memory ]);
           line s [ "jump "; after; "("; memory; ")" ];
           start_block s fresh;
-          line s [ "jump "; after; "("; create s layout vs; ")" ];
+          line s [ "jump "; after; "("; create s refs vs; ")" ];
           let v = new_value s in
           start_block s (Printf.sprintf "%s(%s: i64)" after v);
           give v)

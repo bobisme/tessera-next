@@ -165,8 +165,6 @@ contents(world: World, found: Found, definition: syntax.Definition) → Result F
         after ← once(before, f"field of {name}", field, place)?
         Ok(([..done, (field, known(vars, place, resolve(world, written)?)?)], after)))?
       if public ∧ ¬opaque then allOpen(world, place, name, map(types, ((_, ty)) ↦ ty))? else ()
-      # The layout of an object describes 64 words; one is for the number of a case.
-      guard length(fields) ≤ 63 else at(place, "a record can have 63 fields; put some of them into a record of their own")
       key ← keyOf(world, name)
       sources ← fold(defaults, found.sources, (all, (field, value)) ↦
         written ← map(find(fields, ((own, _)) ↦ own = field), ((_, ty)) ↦ ty)

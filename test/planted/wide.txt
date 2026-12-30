@@ -1,0 +1,44 @@
+== the table of a wide object says one word fewer
+src/clif.ml
+-- String.concat "" (word (Int64.of_int size) ::
+++ String.concat "" (word (Int64.of_int (size - 1)) ::
+
+== the table of a wide object has the first marks everywhere
+src/clif.ml
+-- (fun i -> word (marks refs (64 * i)))
+++ (fun i -> word (marks refs (0 * i)))
+
+== an object of 64 words has a table, but says 64
+src/clif.ml
+--   if size <= 64 then compute s
+++   if size <= 63 then compute s
+
+== the memory of a wide object has as many words as its head says
+backend/runtime/src/memory.rs
+-- let words = if words == WIDE { many(object) } else { words };
+++ let words = if words > WIDE { many(object) } else { words };
+
+== the last words of a wide object are not counted down
+backend/runtime/src/memory.rs
+-- (*table as usize).div_ceil(64)
+++ (*table as usize) / 64
+
+== of a wide object only the first 64 words are counted down
+backend/runtime/src/memory.rs
+-- one(*object.add(64 * i + references
+++ one(*object.add(0 * i + references
+
+== a field in a group is put in all places of the group
+src/json.ml
+-- (List.map (fun other -> if other == old then wrong else other) slots)
+++ (List.map (fun other -> if other.ty = old.ty then wrong else other) slots)
+
+== the last field of a group is looked for in the next one
+src/json.ml
+--               make (step ty) (If (make bool (Compare (Syntax.Le, index, int last)), here, known rest))
+++               make (step ty) (If (make bool (Compare (Syntax.Lt, index, int last)), here, known rest))
+
+== the last field is in no group
+src/json.ml
+-- (fun i _ -> i * groups / count = g)
+++ (fun i _ -> i < count - 1 && i * groups / count = g)

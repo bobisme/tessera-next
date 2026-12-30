@@ -7,7 +7,7 @@
 //! An object needs no memory if nobody ever holds it but the variables of one function, or of that and its callers. So the marks of an object say
 //! where it has been, and the parts of one that is taken apart get its marks: they have been there too.
 
-use crate::memory::{ITEMS, OBJECT, count, extent, layout};
+use crate::memory::{ITEMS, OBJECT, count, each_reference, extent, layout};
 use crate::{Word, fail};
 use core::fmt::Write;
 use core::ptr;
@@ -184,17 +184,13 @@ pub unsafe fn dies(object: *mut Word) {
             if marks & BORROWED != 0 && could_be_saved(marks) {
                 site.borrowed_saved += 1
             }
-            let layout = layout(object);
-            let words = (layout >> 2 & 127) as usize;
-            let mut references = if words > 23 { *object.sub(2) as u64 } else { (layout >> 9) as u64 };
-            while references != 0 {
-                let part = *object.add(references.trailing_zeros() as usize) as *mut Word;
+            each_reference(object, layout(object), |part| {
+                let part = part as *mut Word;
                 if marks & PASSED != 0 {
                     passed(part)
                 }
                 mark(part, marks & !(BORROWED | CALLED) | INNER);
-                references &= references - 1;
-            }
+            })
         }
     }
 }

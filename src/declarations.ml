@@ -193,8 +193,6 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       | RecordType { name; params; fields = written; defaults; opaque; pub; pos } ->
           let fields = List.map (fun (field, typ) -> once ("field of " ^ name) field pos; (field, known params pos (resolve typ))) written in
           List.iter (fun (_, ty) -> is_open (pub && not opaque) pos name ty) fields;
-          (* The layout of an object describes 64 words; one is for the number of a case. *)
-          if List.length fields > 63 then error pos "a record can have 63 fields; put some of them into a record of their own";
           Hashtbl.replace world.table (key name) { (declared params (Types.Record fields)) with defaults = List.map fst defaults; opaque };
           let default (field, (value : expr)) =
             Hashtbl.replace world.sources (default_name (key name) field) (Some (List.assoc field written), value, value.pos, world)

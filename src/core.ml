@@ -16,9 +16,9 @@ module Table = Hashtbl.Make (struct
   let hash v = v
 end)
 
-(* An object with this many words; bit i of `refs` says that word i is a reference. `always`: a record or a tuple, so its words are there
+(* An object with this many words; `refs` says which of them are references. `always`: a record or a tuple, so its words are there
    whatever was tested. The words of a case are there only behind the test for it; `case` is its number. *)
-type layout = { size : int; refs : int64; always : bool; case : int }
+type layout = { size : int; refs : bool array; always : bool; case : int }
 
 (* Where in the program something is made, and what: a type, or "" where the code shows it. Only for whoever counts what a program makes (test/made.ml);
    no decision may depend on it. *)
@@ -112,7 +112,7 @@ let operands e =
       (a :: b :: place, function a :: b :: place -> StopNumbers (back place, a, sign, b, why) | _ -> assert false)
   | _ -> assert false
 
-let is_ref layout i = Int64.logand (Int64.shift_right_logical layout.refs i) 1L = 1L
+let is_ref layout i = layout.refs.(i)
 
 (* Where a program starts. No function of a program can have this name. *)
 let entry = "the entry"

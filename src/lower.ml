@@ -169,8 +169,8 @@ let rec kind_of s ty =
 
 
 let layout ?(always = false) ?(case = 0) kinds =
-  let bit i kind = if kind = C.Ref then Int64.shift_left 1L i else 0L in
-  { C.size = List.length kinds; refs = List.fold_left Int64.logor 0L (List.mapi bit kinds); always; case }
+  let refs = Array.of_list (List.map (fun kind -> kind = C.Ref) kinds) in
+  { C.size = Array.length refs; refs; always; case }
 
 let product_layout s types = layout ~always:true (List.map (kind_of s) types)
 let case_layout s case types = layout ~case (C.Raw :: List.map (kind_of s) types)

@@ -20,13 +20,13 @@ src/memory.ml
 
 == taken apart while a part is still looked at
 src/memory.ml
---           names = List.fold_left (fun names child -> M.add child (List.assoc (of_child child) parts) names) env.names children;
+--           names = List.fold_left (fun names child -> M.add child (M.find (of_child child) own_of) names) env.names children;
 ++           names = (ignore children; env.names);
 
 == taken apart although it is needed whole
 src/memory.ml
---     let whole_parts = S.for_all (fun c -> c mod 128 <> whole && c mod 128 <> tag) mine in
-++     let whole_parts = S.for_all (fun c -> c mod 128 <> tag) mine in
+--     let whole_parts = S.for_all (fun c -> c mod room <> whole && c mod room <> tag) mine in
+++     let whole_parts = S.for_all (fun c -> c mod room <> tag) mine in
 
 == calls in the last place leave something behind
 src/memory.ml

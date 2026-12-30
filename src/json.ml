@@ -246,71 +246,133 @@ let fallback program own arguments field ty =
     Some (if Hashtbl.mem program.functions id then call id arguments [] ty else make ty (Constant id))
   else match ty with Con ("Option", _) -> Some (make ty (Case (0, []))) | _ -> None
 
-(* A loop, a function of its own: it has one more parameter for each field, with what was read for it. *)
+(* With more fields than this, what was read for them is handed on in groups. *)
+let most_alone = 32
+
+(* As many groups as each has fields. *)
+let in_groups fields =
+  let count = List.length fields in
+  let each = int_of_float (ceil (sqrt (float count))) in
+  let groups = (count + each - 1) / each in
+  List.init groups (fun g -> List.filteri (fun i _ -> i * groups / count = g) fields)
+
+(* A loop, a function of its own: it has one more parameter for each field, with what was read for it. Each field has a call of the loop with all of
+   them, and drops all if it is wrong. So with many fields the code would grow with the square of their number: 5 s for 200. There the loop has a
+   parameter for each group of fields, and each group two functions: one reads a field of it, the other takes the values out at the end. *)
 let read_record program own ty type_name arguments fields =
   let loop = own ^ " fields" in
   let names = constant program (own ^ " names") (list string (List.map (fun (field, _) -> text field) fields)) in
-  let slot i = Printf.sprintf "field.%d" i in
+  let slot i = Printf.sprintf "field.%d" i and value i = Printf.sprintf "value.%d" i in
   let found_so_far = local "found" found in
-  let go_on at ~hint found slots =
-    call loop [] ([ input; at; depth; strict; truth false; hint; found ] @ slots) (step ty)
-  in
-  let slots = List.mapi (fun i (_, ty) -> local (slot i) (step ty)) fields in
-  let arm i (field, part) =
-    let place = place field and wrong = local "step" (step part) in
-    let next = go_on (local "next" i64) ~hint:(int (i + 1)) (call "Json.within" [] [ found_so_far; text place; local "more" found ] found) in
-    let read_it =
-      bind "step"
-        (read part (local "start" i64) depth)
-        (choose wrong
-           [
-             (is_good part (any part) "next" "more", next (List.mapi (fun j other -> if i = j then wrong else other) slots));
-             (any (step part), hand_on ~place part ty wrong found_so_far);
-           ]
-           (step ty))
+  let numbered = List.mapi (fun i (field, part) -> (i, field, part)) fields in
+  let slots = List.map (fun (i, _, part) -> local (slot i) (step part)) numbered in
+  let index = local "index" i64 in
+  let go_on at ~hint found state = call loop [] ([ input; at; depth; strict; truth false; hint; found ] @ state) (step ty) in
+  (* Reads the field with this index of `fields`, whose slots are `slots`. `next` gets the number of the field, the slots with the new one, and the notes. *)
+  let read_field ty fields slots next =
+    let arm (i, field, part) old =
+      let place = place field and wrong = local "step" (step part) in
+      let read_it =
+        bind "step"
+          (read part (local "start" i64) depth)
+          (choose wrong
+             [
+               ( is_good part (any part) "next" "more",
+                 next i (List.map (fun other -> if other == old then wrong else other) slots) (call "Json.within" [] [ found_so_far; text place; local "more" found ] found) );
+               (any (step part), hand_on ~place part ty wrong found_so_far);
+             ]
+             (step ty))
+      in
+      let twice = call "Json.twice" [ ty ] [ text place; found_so_far ] (step ty) in
+      (number i, choose old [ (case 0 [] (step part), read_it); (any (step part), twice) ] (step ty))
     in
-    let twice = call "Json.twice" [ ty ] [ text place; found_so_far ] (step ty) in
-    (number i, choose (List.nth slots i) [ (case 0 [] (step part), read_it); (any (step part), twice) ] (step ty))
+    choose index (List.map2 arm fields slots @ [ (any i64, call ".stop" [ step ty ] [ text "Json.member gave a number too large" ] (step ty)) ]) (step ty)
   in
-  let known = List.mapi arm fields @ [ (any i64, call ".stop" [ step ty ] [ text "Json.member gave a number too large" ] (step ty)) ] in
+  let product ty fields = make ty (Product (List.map (fun (i, _, part) -> local (value i) part) fields)) in
+  (* Each of these fields from its slot, or what stands for it, then the whole. *)
+  let rec all ty whole = function
+    | [] -> good ty (product ty whole) (local "next" i64) found_so_far
+    | (i, field, part) :: rest -> (
+        let there = case 1 [ name (value i) part; any i64; any found ] (step part) in
+        let slot = local (slot i) (step part) in
+        match fallback program type_name arguments field part with
+        | None ->
+            let missing = call "Json.missing" [ ty ] [ text (place field); found_so_far ] (step ty) in
+            choose slot [ (there, all ty whole rest); (any (step part), missing) ] (step ty)
+        | Some other -> bind (value i) (choose slot [ (there, local (value i) part); (any (step part), other) ] part) (all ty whole rest))
+  in
+  let empty fields = List.map (fun (_, _, part) -> make (step part) (Case (0, []))) fields in
+  (* The parameters of the loop, what they are at the start, what reads the field with this index, and what stands at the end. *)
+  let state, empty, known, finished =
+    if List.length fields <= most_alone then
+      let next i slots found = go_on (local "next" i64) ~hint:(int (i + 1)) found slots in
+      (List.map (fun (i, _, part) -> (slot i, step part)) numbered, empty numbered, read_field ty numbered slots next, all ty numbered numbered)
+    else
+      let group g fields =
+        let read = Tuple (List.map (fun (_, _, part) -> step part) fields) and values = Tuple (List.map (fun (_, _, part) -> part) fields) in
+        let own = Printf.sprintf "group.%d" g in
+        let apart body = choose (local own read) [ ({ p = PProduct (List.map (fun (i, _, part) -> name (slot i) (step part)) fields); pty = read }, body) ] body.ty in
+        let slots = List.map (fun (i, _, part) -> local (slot i) (step part)) fields in
+        let reads = Printf.sprintf "%s %d" loop g and takes = Printf.sprintf "%s %d at the end" loop g in
+        let next _ slots found = good read (make read (Product slots)) (local "next" i64) found in
+        define program reads (parameters @ [ ("index", i64); ("start", i64); ("found", found); (own, read) ]) (step read) (apart (read_field read fields slots next));
+        define program takes [ ("next", i64); ("found", found); (own, read) ] (step values) (apart (all values fields fields));
+        (fields, own, read, values, reads, takes)
+      in
+      let groups = List.mapi group (in_groups numbered) in
+      let handed_on = List.map (fun (_, own, read, _, _, _) -> local own read) groups in
+      (* The parts of the answer, or its mistakes, which have their places and all notes already. *)
+      let or_wrong inside answer good_one body =
+        let wrong = local "wrong" (step inside) in
+        choose answer [ (good_one, body); (name "wrong" (step inside), hand_on ~place:"" inside ty wrong nothing_found) ] (step ty)
+      in
+      let rec known = function
+        | [] -> assert false
+        | ((fields, _, read, _, reads, _), old) :: rest ->
+            let answer = call reads [] [ input; at; depth; strict; index; local "start" i64; found_so_far; old ] (step read) in
+            let changed = List.map (fun other -> if other == old then local "changed" read else other) handed_on in
+            let hint = make i64 (Arithmetic (Add, index, int 1)) in
+            let here = or_wrong read answer (is_good read (name "changed" read) "next" "more") (go_on (local "next" i64) ~hint (local "more" found) changed) in
+            if rest = [] then here
+            else
+              let last = List.fold_left (fun _ (i, _, _) -> i) 0 fields in
+              make (step ty) (If (make bool (Compare (Syntax.Le, index, int last)), here, known rest))
+      in
+      let rec finished = function
+        | [] -> good ty (product ty numbered) (local "next" i64) found_so_far
+        | ((fields, _, _, values, _, takes), group) :: rest ->
+            let parts = { p = PProduct (List.map (fun (i, _, part) -> name (value i) part) fields); pty = values } in
+            or_wrong values (call takes [] [ local "next" i64; found_so_far; group ] (step values)) (case 1 [ parts; any i64; any found ] (step values)) (finished rest)
+      in
+      let with_values = List.combine groups handed_on in
+      ( List.map (fun (_, own, read, _, _, _) -> (own, read)) groups,
+        List.map (fun (fields, _, read, _, _, _) -> make read (Product (empty fields))) groups,
+        known with_values, finished with_values )
+  in
+  let state_now = List.map (fun (own, ty) -> local own ty) state in
   let skipped =
     choose
       (call "Json.skip" [] [ input; local "start" i64; depth ] (step unit))
       [
         ( is_good unit (any unit) "next" "more",
-          go_on (local "next" i64) ~hint:(local "hint" i64) (call "Json.unknown" [] [ strict; local "name" string; found_so_far ] found) slots );
+          go_on (local "next" i64) ~hint:(local "hint" i64) (call "Json.unknown" [] [ strict; local "name" string; found_so_far ] found) state_now );
         ( name "wrong" (step unit),
           call "Json.handOn" [ unit; ty ] [ call "Json.place" [] [ local "name" string ] string; local "wrong" (step unit); found_so_far ] (step ty) );
       ]
       (step ty)
   in
-  (* Each field from its place, or what stands for it, then the whole. *)
-  let rec all i = function
-    | [] -> good ty (make ty (Product (List.mapi (fun i (_, ty) -> local (Printf.sprintf "value.%d" i) ty) fields))) (local "next" i64) found_so_far
-    | (field, part) :: rest -> (
-        let own = Printf.sprintf "value.%d" i in
-        let there = case 1 [ name own part; any i64; any found ] (step part) in
-        let slot = local (slot i) (step part) in
-        match fallback program type_name arguments field part with
-        | None ->
-            let missing = call "Json.missing" [ ty ] [ text (place field); found_so_far ] (step ty) in
-            choose slot [ (there, all (i + 1) rest); (any (step part), missing) ] (step ty)
-        | Some other -> bind own (choose slot [ (there, local own part); (any (step part), other) ] part) (all (i + 1) rest))
-  in
   let body =
     choose
       (call "Json.member" [] [ input; at; local "first" bool; names; local "hint" i64 ] member)
       [
-        (case 0 [ name "index" i64; name "start" i64 ] member, choose (local "index" i64) known (step ty));
+        (case 0 [ name "index" i64; name "start" i64 ] member, known);
         (case 1 [ name "name" string; name "start" i64 ] member, skipped);
-        (case 2 [ name "next" i64 ] member, all 0 fields);
+        (case 2 [ name "next" i64 ] member, finished);
         (case 3 [ name "problems" (array problem) ] member, call "Json.failed" [ ty ] [ local "problems" (array problem); found_so_far ] (step ty));
       ]
       (step ty)
   in
-  let more = [ ("first", bool); ("hint", i64); ("found", found) ] @ List.mapi (fun i (_, ty) -> (slot i, step ty)) fields in
-  define program loop (parameters @ more) (step ty) body;
-  let empty = List.map (fun (_, ty) -> make (step ty) (Case (0, []))) fields in
+  define program loop (parameters @ [ ("first", bool); ("hint", i64); ("found", found) ] @ state) (step ty) body;
   let start = make i64 (Arithmetic (Add, at, int 1)) in
   opened ty '{' (call loop [] ([ input; start; deeper; strict; truth true; int 0; nothing_found ] @ empty) (step ty))
 

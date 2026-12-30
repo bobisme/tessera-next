@@ -291,7 +291,6 @@ slowest(runs, ⟨..⟩)              # all defaults
   the compiler should tell you about a new field.
 - A record type is a type of its own: two types with the same fields cannot be mixed up. A record written out,
   such as `⟨w: 1, h: 2⟩`, fits any record type with these fields.
-- A record has at most 63 fields. Put some of them into a record of their own.
 - Types can take types and lengths: `type Pair a b ← ⟨left: a, right: b⟩`, `type Image a [h, w] ← ⟨name: String, pixels: Array a [h, w]⟩`,
   used as `Pair String I64`, `Image F64 [480, 640]`.
 - `type Names ← Array String` is only a second name for that type. For a number that must not be mixed up with others:

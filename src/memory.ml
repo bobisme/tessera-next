@@ -37,9 +37,10 @@ type tables = {
 let is_reference t v = is_object (Table.find t.kinds v)
 
 (* A use is a variable and what of it: all, the number of its case, or one part. *)
-let code v what = (v * 128) + what
+let room = 1 lsl 30
+let code v what = (v * room) + what
 let whole = 0
-let tag = 127
+let tag = room - 1
 let part i = i + 1
 
 (* Stands in the program itself, so it is always there. *)
@@ -209,7 +210,7 @@ let rec share t is known names e =
    same one. Gives also what the piece reads that way: the variable and the word, and the layout. *)
 let in_front t e =
   let moved = ref false in
-  let without v reads = M.filter (fun c _ -> c / 128 <> v) reads in
+  let without v reads = M.filter (fun c _ -> c / room <> v) reads in
   let both = M.union (fun _ layout _ -> Some layout) in
   (* What two pieces read that run one after the other. *)
   let before a b e =
@@ -219,7 +220,7 @@ let in_front t e =
         (fun c layout e ->
           if M.mem c b then (
             moved := true;
-            Let (t.fresh (), Part (Var (c / 128), (c mod 128) - 1, layout), e))
+            Let (t.fresh (), Part (Var (c / room), (c mod room) - 1, layout), e))
           else e)
         a e
   in
@@ -384,7 +385,7 @@ let codes_of v set =
 let without v set =
   if S.is_empty set then set
   else
-  let below, _, _ = S.split (code v 0) set and _, _, above = S.split (code v 127) set in
+  let below, _, _ = S.split (code v 0) set and _, _, above = S.split (code v tag) set in
   S.union below above
 
 let rec annotate t labels e =
@@ -558,7 +559,7 @@ type env = {
   own : S.t; (* variables *)
   sure : S.t; (* of the unsure ones *)
   names : int M.t; (* another name for a variable *)
-  opened : (int * int) list M.t; (* objects that were taken apart: word, variable *)
+  opened : int M.t M.t; (* objects that were taken apart: the variable of each word *)
   memory : (int * int) list; (* free memory for an object: variable, size *)
   expects : S.t M.t; (* what the place behind a label owns *)
   aside : (int * int) list; (* memory that waits for something behind this piece; a Return never gets there *)
@@ -575,8 +576,8 @@ let rec owner t env v =
 let live t env uses =
   S.fold
     (fun c found ->
-      let v = name env (c / 128) and what = c mod 128 in
-      let v = match M.find_opt v env.opened with Some parts -> List.assoc_opt (what - 1) parts | None -> Some v in
+      let v = name env (c / room) and what = c mod room in
+      let v = match M.find_opt v env.opened with Some parts -> M.find_opt (what - 1) parts | None -> Some v in
       match Option.bind v (owner t env) with Some v -> S.add v found | None -> found)
     uses S.empty
 
@@ -595,9 +596,9 @@ let translate env set =
   S.of_list
     (List.filter_map
        (fun c ->
-         let v = name env (c / 128) and what = c mod 128 in
+         let v = name env (c / room) and what = c mod room in
          match M.find_opt v env.opened with
-         | Some parts -> Option.map (fun own -> code (name env own) whole) (List.assoc_opt (what - 1) parts)
+         | Some parts -> Option.map (fun own -> code (name env own) whole) (M.find_opt (what - 1) parts)
          | None -> Some (code v what))
        (S.elements set))
 
@@ -626,18 +627,18 @@ and words_of t env after node x =
   if S.mem x after || (not (S.mem x env.own)) || (Table.mem t.unsure x && not (S.mem x env.sure)) then None
   else
     let mine = codes_of x (translate env node.uses) in
-    let whole_parts = S.for_all (fun c -> c mod 128 <> whole && c mod 128 <> tag) mine in
+    let whole_parts = S.for_all (fun c -> c mod room <> whole && c mod room <> tag) mine in
     if not (whole_parts && not (M.exists (fun _ uses -> S.mem x (live t env uses)) node.behind)) then None
     else
-      let add c found =
-        match child_of t env x (match M.find_opt (name env (c / 128)) env.opened with
-            | Some parts -> Option.value (List.assoc_opt ((c mod 128) - 1) parts) ~default:x
-            | None -> c / 128)
+      let add c (seen, found) =
+        match child_of t env x (match M.find_opt (name env (c / room)) env.opened with
+            | Some parts -> Option.value (M.find_opt ((c mod room) - 1) parts) ~default:x
+            | None -> c / room)
         with
-        | Some child when not (List.mem child found) -> child :: found
-        | _ -> found
+        | Some child when not (S.mem child seen) -> (S.add child seen, child :: found)
+        | _ -> (seen, found)
       in
-      Some (List.map (fun c -> (c mod 128) - 1) (S.elements mine), S.fold add node.uses [])
+      Some (List.map (fun c -> (c mod room) - 1) (S.elements mine), snd (S.fold add node.uses (S.empty, [])))
 
 (* Takes `x` apart in front of this piece, if one can; word i is one of those that are needed. *)
 and open_ t env after node x i layout next =
@@ -651,10 +652,11 @@ and open_ t env after node x i layout next =
             let own = t.fresh () in
             Table.replace t.kinds own (if is_ref layout j then Ref else Raw);
             (j, own))
-          (List.sort_uniq compare ((i :: words) @ List.map of_child children))
+          (List.sort_uniq Int.compare ((i :: words) @ List.map of_child children))
       in
+      let own_of = M.of_list parts in
       (* The new variable is the old one under another name. *)
-      List.iter (fun child -> List.iter (Table.add t.layouts (List.assoc (of_child child) parts)) (Table.find_all t.layouts child)) children;
+      List.iter (fun child -> List.iter (Table.add t.layouts (M.find (of_child child) own_of)) (Table.find_all t.layouts child)) children;
       let memory = if S.mem layout.size node.makes then Some (t.fresh ()) else None in
       Option.iter (fun m -> Table.replace t.kinds m Raw) memory;
       let owned = List.filter_map (fun (j, own) -> if is_ref layout j then Some own else None) parts in
@@ -662,8 +664,8 @@ and open_ t env after node x i layout next =
         {
           env with
           own = S.union (S.remove x env.own) (S.of_list owned);
-          names = List.fold_left (fun names child -> M.add child (List.assoc (of_child child) parts) names) env.names children;
-          opened = M.add x parts env.opened;
+          names = List.fold_left (fun names child -> M.add child (M.find (of_child child) own_of) names) env.names children;
+          opened = M.add x own_of env.opened;
           memory = (match memory with Some m -> (m, layout.size) :: env.memory | None -> env.memory);
         }
       in
@@ -693,7 +695,7 @@ and apart t env after node =
       | _ -> None
   in
   let candidate c =
-    let v = name env (c / 128) and what = c mod 128 in
+    let v = name env (c / room) and what = c mod room in
     match M.find_opt v env.opened with
     | Some _ -> None
     | None when what = whole -> climb v
@@ -803,13 +805,13 @@ and bind t env after v first rest =
   | Act (Part (Var x, i, layout)) -> (
       let x = name env x in
       match M.find_opt x env.opened with
-      | Some parts -> go t { env with names = M.add v (List.assoc i parts) env.names } after rest
+      | Some parts -> go t { env with names = M.add v (M.find i parts) env.names } after rest
       | None ->
           let rest_taken = translate env rest.taken in
           let taken = (not (S.is_empty (codes_of v rest_taken))) || not (S.is_empty (codes_of x rest_taken)) in
           if (taken || S.mem layout.size rest.makes) && words_of t env after rest x <> None then
             open_ t env after rest x i layout (fun t env after rest ->
-                go t { env with names = M.add v (List.assoc i (M.find x env.opened)) env.names } after rest)
+                go t { env with names = M.add v (M.find i (M.find x env.opened)) env.names } after rest)
           else Let (v, Part (Var x, i, layout), go t env after rest))
   | Act (Item (xs, i, Ref)) -> Let (v, Item (rename env xs, rename env i, Ref), go t env after rest)
   | _ ->

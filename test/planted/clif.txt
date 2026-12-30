@@ -26,7 +26,7 @@ src/clif.ml
 
 == memory used again keeps the old layout
 src/clif.ml
---           line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout layout)) ]; ", "; memory; "-8" ];
+--           line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout size (marks refs 0))) ]; ", "; memory; "-8" ];
 ++           
 
 == a constant is given away
