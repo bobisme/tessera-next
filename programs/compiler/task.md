@@ -9,7 +9,7 @@ and `fit.ml`), and the first stage of the rest of the type checker (`notes/check
 - `compiler library FILE`: the same with the rules for files of the library, such as `Array.map(...)` as the name of a function
 
 `src/checker.tes` is a second command, until the checker is whole. `checker LIBRARY FILE ...` shows checked programs, each with all files that it uses, see below. LIBRARY is `lib/prelude.tes`; without a
-FILE it shows what the library declares.
+FILE it shows what the library declares. `checker mistakes LIBRARY FILE ...` prints only the mistakes, for `./check growth`.
 
 ## What goes in
 
@@ -90,7 +90,11 @@ A mistake in one of them is its result, and the command still ends with code 0.
 - First what the file declares: `type NAME PARAMS [ordered] [opaque]` with its `field`, `case` and `own` lines, and `signature NAME ID : TYPE [where GROUPS]`.
 - Then for each definition a line `== LINE:COLUMN KIND NAME` and its typed tree, or its first mistake as `LINE:COLUMN: MESSAGE`. A line of the tree is
   `LINE:COLUMN KIND [WORDS] : TYPE`, its parts two spaces further in. Local names are counted anew in each definition: `line#1`.
+- Between the parameters of a function and its body: `requires "WORDS"` with the condition, and `shows "NAME"` for each value that a message shows; `validates` with the condition
+  and the `Err`; `ensures [LINE] "WORDS"` with the patterns that have to fit (`fits`), those of the lines above it (`unless`), the condition and `shows`.
 - `not built here yet: ...` as the message: this checker does not know that form yet. It says nothing about the program.
+- Not asked yet, and nothing says so there: names that nobody uses, effects, and calls that are certain to break a `requires`, as in `half(-1)`. A program without a message here
+  can still be refused by `tessera check`.
 - A mistake in the names of a file is all that is printed of it. Of the files that use it: `nothing is said about it, since a file that it uses has a mistake in its names`.
 - If a file cannot be read, has a mistake in its form or uses itself through others, only that is printed, for all files under the name of the one that was given.
 - `report.tes:LINE:COLUMN: MESSAGE` if a mistake stands in another file than the one that is shown: in a constant of that file.

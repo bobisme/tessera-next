@@ -147,13 +147,6 @@ let names_of_result env typ ty names =
   in
   List.map one names
 
-(* Can both patterns fit one result? *)
-let rec together (a : T.pattern) (b : T.pattern) =
-  match (a.p, b.p) with
-  | T.PCase (i, xs), T.PCase (j, ys) -> i = j && List.for_all2 together xs ys
-  | T.PProduct xs, T.PProduct ys -> List.for_all2 together xs ys
-  | _ -> true
-
 let with_names env names = bind env (List.map (fun (_, (_, name)) -> name) names)
 
 let ensured env said names (c : condition) =
@@ -161,7 +154,7 @@ let ensured env said names (c : condition) =
   let used = List.filter (fun (name, _) -> List.mem_assoc name (mentioned env found.test)) names in
   List.iter
     (fun (a, (first, _)) ->
-      List.iter (fun (b, (other, _)) -> if not (together first other) then error c.test.pos "%s and %s are never there together, so this would never be checked" a b) used)
+      List.iter (fun (b, (other, _)) -> if not (Impossible.together first other) then error c.test.pos "%s and %s are never there together, so this would never be checked" a b) used)
     used;
   (List.map (fun (_, (pattern, _)) -> pattern) used, found)
 
@@ -179,9 +172,9 @@ let promised env said names result (one : ensured) =
         if not (is_reached env result above own) then
           error wanted.ppos "the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧";
         let named, holds = ensured (bind env bound) said names c in
-        List.iter (fun p -> if not (together p own) then error c.test.pos "a name of the result in this condition is never there in this case, so this would never be checked") named;
+        List.iter (fun p -> if not (Impossible.together p own) then error c.test.pos "a name of the result in this condition is never there in this case, so this would never be checked") named;
         Unused.check [ own ] [ holds.test ];
-        ((n + 1, own :: above), { T.fits = own :: named; unless = List.filter (together own) (List.rev above); holds; line = Some n })
+        ((n + 1, own :: above), { T.fits = own :: named; unless = List.filter (Impossible.together own) (List.rev above); holds; line = Some n })
       in
       snd (List.fold_left_map line (0, []) lines)
 

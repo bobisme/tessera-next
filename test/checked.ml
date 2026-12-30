@@ -67,6 +67,17 @@ let rec of_expr (e : T.expr) =
   in
   node (placed e.pos ^ " " ^ head) ~local:(match e.e with Local own -> own | _ -> "") ~tail:(" : " ^ exact e.ty) children
 
+(* The advice of a condition stands only in the library. *)
+let of_promises (f : T.func) =
+  let condition head before (c : T.condition) =
+    node (head ^ " " ^ quoted c.words) (before @ (of_expr c.test :: List.map (fun (name, value) -> node ("shows " ^ quoted name) [ of_expr value ]) c.shown))
+  in
+  let ensures (one : T.promise) =
+    let head = match one.line with Some n -> Printf.sprintf "ensures %d" n | None -> "ensures" in
+    condition head [ node "fits" (List.map of_pattern one.fits); node "unless" (List.map of_pattern one.unless) ] one.holds
+  in
+  List.map (condition "requires" []) f.requires @ List.map (fun (test, bad) -> node "validates" [ of_expr test; of_expr bad ]) f.validates @ List.map ensures f.ensures
+
 let lines nodes =
   let numbers = Hashtbl.create 16 in
   let rec go indent one =
@@ -129,7 +140,7 @@ let of_definition file (world : Scope.world) functions definition =
       | Function { name; _ }, _ ->
           let id = Definitions.function_id world ~library:false name in
           let f : T.func = Hashtbl.find functions id in
-          ("  function " ^ id ^ " : " ^ exact f.result) :: lines (List.map (fun (p, _) -> of_pattern p) f.params @ List.map of_expr (Option.to_list (T.the_body f)))
+          ("  function " ^ id ^ " : " ^ exact f.result) :: lines (List.map (fun (p, _) -> of_pattern p) f.params @ of_promises f @ List.map of_expr (Option.to_list (T.the_body f)))
       | Constant { name; _ }, _ -> lines [ of_expr (constant (Scope.own_id world name)) ]
       | RecordType { name; defaults; _ }, _ ->
           List.concat_map (fun (field, _) -> ("  default " ^ field) :: lines [ of_expr (constant (default_name (Hashtbl.find world.program.types name) field)) ]) defaults

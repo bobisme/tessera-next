@@ -6,6 +6,7 @@ use self.expressions (bind, check, checkBehind)
 use self.lexer (Mistake, Place)
 use self.names (needOpen)
 use self.patterns (sure)
+use self.promises (finishedPromises, promises)
 use self.records (defaultValue)
 use self.scope (
   Demand, Local, Locals, Scope, Signature, State, World, below, bound, hasOwner, imported, inTurn, isAbout, isJson, isThere, isUpperName, keyOf,
@@ -70,9 +71,10 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   scope ← ⟨..scope, vars: s.vars, given: s.where⟩
   (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, [], ty, param.name))?
   scope ← bound(⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
-  guard isEmpty(f.promises.requires) ∧ isEmpty(f.promises.validates) ∧ isEmpty(f.promises.ensures) ∧ isEmpty(f.promises.results) else
-    Err(notBuilt(at, "requires, validates, ensures, and names in a result"))
-  (body, state) ← if f.body.shape is Primitive then (None, state)
+  (promised, state) ← promises(scope, state, f, s)?
+  isPrimitive ← f.body.shape is Primitive
+  guard ¬isPrimitive ∨ isEmpty(promised.validates) ∧ isEmpty(promised.ensures) else Err(⟨at, message: "what the runtime has can only have requires"⟩)
+  (body, state) ← if isPrimitive then (None, state)
     else
       (body, state) ← expr(scope, state, s.result, f.body)?
       (Some(typed.bodyOf(body)), state)
@@ -84,7 +86,7 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   match (own = ownLook, params, body)
     (true, [⟨shape: Named(name), ty: _⟩], Some(whole)) → notTheSameText(name, whole)?
     _ → ()
-  Ok((typed.Definition.Function(s.id, params, s.result, body), rest(state)))
+  Ok((typed.Definition.Function(s.id, params, s.result, finishedPromises(state.store, promised), body), rest(state)))
 
 ## What a function can do besides returning a value, in the order in which messages name them, and those that are built so far.
 effects ← ["args", "env", "stdin", "stdout", "stderr", "fs.read", "fs.write", "fs.remove", "process", "net", "time", "random", "task"]

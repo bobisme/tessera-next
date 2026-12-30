@@ -1,0 +1,138 @@
+# What a function promises, and the names in the type of its result.
+
+type Problem ← Low(I64) | High
+type Other ← Odd | Even
+type Row ← ⟨name: String, sizes: Array I64⟩
+type Sorted ← ⟨low: I64, high: I64⟩
+  span(s: Sorted) → (width: I64)
+    requires s.low ≤ s.high ≤ most
+    requires most × -1 ≤ s.low
+    ensures 0 ≤ width
+    ← s.high - s.low
+
+most ← 1000
+isSmall(n: I64) → Bool ← n < most
+
+# A message shows length(xs) in place of xs if the condition asks only for that, xs itself if it asks for more, and no function.
+sameSize(xs: Array I64, ys: Array I64, text: String) → I64
+  requires length(xs) = length(ys)
+  requires length(xs) ≥ 0 ∧ xs ≠ [-1] ∧ length(xs) < most
+  requires length(text) + length(text) < most ∧ (text = "" ∨ length(text) > 0)
+  ← length(xs)
+holds(xs: Array I64, ok: I64 → Bool, limit: I64) → I64
+  requires all(xs, x ↦ ok(x) ∧ x < limit ∧ isSmall(x))
+  requires ¬any(xs, one ↦ one > most)
+  ← length(xs)
+# The xs further in is another one.
+inBlock(xs: Array I64, n: I64) → I64
+  requires if length(xs) = n then false else
+    xs ← Array.repeat(length(xs), 0)
+    xs ≠ [-1]
+  ← n
+named(rows: Array Row, known: Dict String I64) → I64
+  requires length(known) ≤ length(rows) ∧ all(rows[].name, n ↦ n ∈ known)
+  requires if isEmpty(rows) then true else length(rows[0].sizes) ≥ 0
+  ← length(rows)
+
+# The type of the error is one of several, or needs the one that is wanted.
+checked(n: I64) → Result I64 (Problem | Other)
+  validates n > 0 else Problem.Low(n)
+  validates n < most else Problem.High
+  validates remainder(n, 2) = 0 else Other.Odd
+  ← Ok(n)
+nothing(n: I64) → Result I64 (Option I64)
+  validates n > 0 else None
+  validates n > 1 else Some(n)
+  ← Ok(n)
+float(n: I64) → Result Unit (Array F64)
+  validates n > 0 else []
+  ← Ok(())
+handed(text: String) → Result (n: I64) (why: NumberError | Problem)
+  validates text ≠ "" else NumberError.NotANumber
+  ensures n < most
+  ensures why ≠ Problem.Low(1)
+  ←
+  n ← I64.parse(text)?
+  guard n < most else Err(Problem.High)
+  Ok(n)
+
+# Where a name can stand, and which patterns take it out.
+whole(n: I64) → (it: I64)
+  requires -most < n < most
+  ensures it > n
+  ← n + 1
+both(n: I64) → (a: I64, (b: Option I64), c: (d: I64, I64))
+  requires -most < n < most
+  ensures a < d
+  ensures b ≠ Some(a) ∧ c.1 = a
+  ensures c.0 = d
+  ← (n, None, (n + 1, n))
+deep(n: I64) → Result (Option (at: I64), rest: Array I64) (Option (code: I64))
+  ensures at ∈ rest
+  ensures length(rest) > 0 ∧ isSmall(length(rest))
+  ensures code ≤ 0
+  ← if n > 5 then Ok((Some(n), [n, 1])) else if n > 0 then Ok((None, [n])) else Err(Some(n))
+paired(n: I64) → ((first: I64, I64), Array (I64, String))
+  ensures first = n
+  ← ((n, n), [])
+
+# A line for each case, from top to bottom: a later one does not count for what those above it take.
+kind(n: I64) → Result (Option I64) (I64, String)
+  ensures
+    Ok(None) → n = 0
+    Ok(Some(1..=5 | 9)) → n < 10
+    Ok(Some(k)) → k = n
+    Err((1 | 2, _)) → n = -1
+    Err((_, text)) → length(text) > 0
+  ← if n = 0 then Ok(None) else if n > 0 then Ok(Some(n)) else Err((if n = -1 then 1 else 3, "low"))
+kinds(n: I64) → Result I64 (Problem | Other)
+  ensures
+    Err(Low(k)) → k = n
+    Err(High | Odd | Even) → n > 0
+    Ok(m) → m = n
+  ← if n < 0 then Err(Problem.Low(n)) else if n = 7 then Err(Other.Odd) else Ok(n)
+listed(n: I64) → Array I64
+  ensures
+    [] → n ≤ 0
+    [one] → one = n
+    [one, 0, .., last] → one = last
+    _ → false
+  ← if n ≤ 0 then [] else if n = 1 then [1] else [n, 0, n]
+truth(n: I64) → Bool
+  ensures
+    true → n > 0
+    false → n ≤ 0
+  ← n > 0
+words(n: I64) → String
+  ensures
+    "a" | "b" → n < 2
+    "b" | "c" → n = 2
+    other → length(other) = 1
+  ← if n < 1 then "a" else if n < 2 then "b" else if n = 2 then "c" else "d"
+record(n: I64) → Sorted
+  ensures
+    ⟨low: 0, high: _⟩ → n = 0
+    ⟨low, high⟩ → low < high
+  requires n ≥ 0
+  ← if n < 1 then ⟨low: 0, high: 0⟩ else ⟨low: 1, high: 2⟩
+# A name of the result beside a line for a case. That line counts only where the name is, too.
+beside(n: I64) → Result (Option (at: I64)) String
+  ensures
+    Ok(Some(_)) → at = n
+    Ok(_) → n ≤ 0
+    Err(_) → true
+  ← if n > 0 then Ok(Some(n)) else Ok(None)
+
+same(a: a, b: a, size: a → I64) → (it: a)
+  where Eq a
+  requires a = b
+  ensures it = a ∧ size(it) = size(b)
+  ← b
+
+test "they hold"
+  assert (sameSize([1], [2], "a"), holds([1], x ↦ x > 0, 5), named([⟨name: "a", sizes: []⟩], Dict.from([("a", 1)]))) = (1, 1, 1)
+  assert (checked(0), checked(3), nothing(1), float(0), handed(""), handed("7")) =
+    (Err(Problem.Low(0)), Err(Other.Odd), Err(Some(1)), Err([]), Err(NumberError.NotANumber), Ok(7))
+  assert (whole(1), both(1), deep(6), paired(2)) = (2, (1, None, (2, 1)), Ok((Some(6), [6, 1])), ((2, 2), []))
+  assert (kind(3), kinds(7), listed(3), words(9), record(0), beside(1)) = (Ok(Some(3)), Err(Other.Odd), [3, 0, 3], "d", ⟨low: 0, high: 0⟩, Ok(Some(1)))
+  assert (span(⟨low: 1, high: 3⟩), same(1, 1, x ↦ x)) = (2, 1)

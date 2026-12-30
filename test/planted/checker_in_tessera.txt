@@ -183,3 +183,18 @@ programs/compiler/src/short_functions.tes
 programs/compiler/src/own_first.tes
 --     None → Ok(why.at = first.at)
 ++     None → Ok(false)
+
+== the checker in Tessera shows length(xs) for a condition that asks for xs too
+programs/compiler/src/promises.tes
+--     Some(length) if one.lengths = one.uses →
+++     Some(length) if one.lengths > 0 →
+
+== the checker in Tessera takes the wrong part of a tuple for a name of the result
+programs/compiler/src/promises.tes
+-- if j = i then inner
+++ if j ≥ i then inner
+
+== the checker in Tessera finds a line below ensures in use, though ranges above it take all of it together
+programs/compiler/src/cover.tes
+-- [..flat(one), ..lines[].0]
+++ flat(one)

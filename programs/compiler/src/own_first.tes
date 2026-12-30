@@ -48,7 +48,7 @@ isOwnAndLibrary(scope: Scope, name: String) → Bool ←
   ownFunction(scope.world, name) is Some(f) ∧ f.params is [Con(_, _) | Tuple(_), .._] ∧ inLibraryToo(scope.world, name)
 
 ## No attempt may hide this: the library's function would be taken in place of one's own.
-stops(why: Mistake) → Bool ← isNotBuilt(why) ∨ why.message = tooManyHints
+pub stops(why: Mistake) → Bool ← isNotBuilt(why) ∨ why.message = tooManyHints
 
 ## Could a value of this type have been one of the wanted type, if that had been known? 3 can be an F64, a record another one with the same fields, and an
 ## error one of several kinds.

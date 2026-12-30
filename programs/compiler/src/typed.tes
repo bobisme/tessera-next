@@ -24,12 +24,20 @@ pub type PatternShape ←
   Any | Named(String) | IntIs(I64) | TextIs(String) | Between(I64, I64) | CaseOf(I64, Array Pattern) | Parts(Array Pattern)
   | Items(Array Pattern, Option Pattern, Array Pattern) | Either(Array Pattern)
 
+## requires n > 0. words: take requires 0 ≤ n. shown: the names in it with their values, for a message, or length(xs) if it asks only how long xs is.
+pub type Condition ← ⟨test: Expr, words: String, shown: Array (String, Expr)⟩
+## What a function ensures of its result: `holds`, but only if all patterns of `fits` fit it, which give the names, and none of `unless`: those are the lines
+## above it, if it is a line for one case. line: 0 for the first one of its ensures.
+pub type Promise ← ⟨fits: Array Pattern, unless: Array Pattern, holds: Condition, line: Option I64⟩
+## validates: a condition, and the Err if it is false.
+pub type Promises ← ⟨requires: Array Condition, validates: Array (Expr, Expr), ensures: Array Promise⟩
+
 pub type Statement ← Assert(Expr, Place) | Bind(Pattern, Expr)
 
-## Function: its name among those of all files, parameters, result and body; None: the runtime has it. Row: of a test, what comes out and what is
+## Function: its name among those of all files, parameters, result, promises and body; None: the runtime has it. Row: of a test, what comes out and what is
 ## expected. Fixed: a constant. Declared: a definition of which nothing is left here, such as `use`.
 pub type Definition ←
-  Function(String, Array Pattern, Type, Option Expr) | Fixed(Expr) | Defaults(Array (String, Expr))
+  Function(String, Array Pattern, Type, Promises, Option Expr) | Fixed(Expr) | Defaults(Array (String, Expr))
   | Rows(Array (Expr, Expr)) | Block(Array Statement) | Declared
 
 ## The patterns that stand directly in one that is no Either.
@@ -38,6 +46,9 @@ pub inner(pattern: Pattern) → Array Pattern ← match pattern.shape
   CaseOf(_, parts) | Parts(parts) | Either(parts) → parts
   Items(before, None, behind) → [..before, ..behind]
   Items(before, Some(others), behind) → [..before, others, ..behind]
+
+## n of n.12, as it stands in the program.
+pub written(own: String) → String ← getOr(first(split(own, ".")), own)
 
 ## The names of the locals that it binds. All alternatives have the same ones.
 pub bound(pattern: Pattern) → Array String ← match pattern.shape

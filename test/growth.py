@@ -107,6 +107,33 @@ short{u}(rows: Array Row) → I64 ←
     return text
 
 
+def promises(f, last):
+    """Conditions, names in results, and a line for each case."""
+    text = "".join(f"use self.file{g}\n" for g in before(f)) + "type Problem ← Low(I64) | High(I64)\nmost ← 100\n"
+    for u in range(UNITS):
+        there = f"file{f - 1}.left{u}(n, 0)" if f else "Ok(n)"
+        text += f"""
+pub left{u}(stock: I64, count: I64) → Result (left: I64) String
+  requires 0 ≤ stock ∧ stock < most + {u}
+  validates count ≤ stock else f"only {{stock}}"
+  ensures 0 ≤ left ≤ stock
+  ← Ok(stock - count)
+
+place{u}(xs: Array I64, n: I64) → Result (at: I64, seen: Array I64) Problem
+  requires length(xs) < most
+  validates n > {u} else Problem.Low(n)
+  ensures
+    Ok((0, _)) → at < length(seen)
+    Ok((i, all)) → i < length(all) ∧ all(all, x ↦ x ∈ xs)
+    Err(Low(k) | High(k)) → k = n
+  ←
+  match {there}
+    Ok(k) if k < length(xs) → Ok((k, xs))
+    _ → Err(Problem.High(n))
+"""
+    return text
+
+
 def constants(f, last):
     """Each reads one of the file before it."""
     text = f"use self.file{f - 1}\npub c ← file{f - 1}.c + 1\n" if f else "pub c ← 1\n"
@@ -124,6 +151,7 @@ SHAPES = {
     "100 names from the first": (by_name, 5),
     "constants of constants": (constants, 5),
     "lambdas and local functions": (lambdas, 5),
+    "promises": (promises, 5),
 }
 
 
@@ -159,7 +187,7 @@ def main():
     checker = f"{own}/checker"
     environment = {**os.environ, "TESSERA_BACKEND": f"{HERE}/backend/target/release"}
     subprocess.run([f"{HERE}/_build/default/bin/main.exe", "build", f"{HERE}/programs/compiler/src/checker.tes", "-o", checker], check=True, env=environment, stdout=subprocess.DEVNULL)
-    commands = {"Tessera": [checker, f"{HERE}/lib/prelude.tes"], "OCaml": [CHECKED, "cost"]}
+    commands = {"Tessera": [checker, "mistakes", f"{HERE}/lib/prelude.tes"], "OCaml": [CHECKED, "cost"]}
     open(f"{own}/none.tes", "w").close()
     library = {name: giga([*command, f"{own}/none.tes"]) for name, command in commands.items()}
     good = True

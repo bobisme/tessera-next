@@ -40,13 +40,13 @@ src/definitions.ml
 
 == a name of the result that is never there in this case
 src/definitions.ml
---         List.iter (fun p -> if not (together p own) then
-++         List.iter (fun p -> if false && not (together p own) then
+--         List.iter (fun p -> if not (Impossible.together p own) then
+++         List.iter (fun p -> if false && not (Impossible.together p own) then
 
 == the lines above are forgotten if they can fit the same result
 src/definitions.ml
--- unless = List.filter (together own) (List.rev above);
-++ unless = List.filter (fun p -> not (together own p)) (List.rev above);
+-- unless = List.filter (Impossible.together own) (List.rev above);
+++ unless = List.filter (fun p -> not (Impossible.together own p)) (List.rev above);
 
 == tessera test says nothing about results without a line
 src/tried.ml

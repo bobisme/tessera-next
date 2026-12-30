@@ -11,7 +11,7 @@ use self.cover (Kind, Row, flat, grows, heads, inWords, kindsOf, narrowed, takes
 use self.lexer (Mistake, Place, quoted)
 use self.scope (World)
 use self.typed
-use self.typed (Arm, Expr, Pattern, bound, children)
+use self.typed (Arm, Expr, Pattern, bound, children, written)
 use self.types (Shape, Store, Type, isKinds, rune)
 
 pub impossibleId ← ".impossible"
@@ -34,7 +34,7 @@ certain(e: Expr) → Bool ← match e.shape
   _ → any(children(e), certain)
 
 ## May one value fit both? In doubt, yes.
-together(a: Pattern, b: Pattern) → Bool ←
+pub together(a: Pattern, b: Pattern) → Bool ←
   each(xs: Array Pattern, ys: Array Pattern) → Bool ← length(xs) = length(ys) ∧ all(zip(xs, ys), ((x, y)) ↦ together(x, y))
   match (a.shape, b.shape)
     (Either(parts), _) → any(parts, part ↦ together(part, b))
@@ -60,9 +60,6 @@ type Found ← ⟨steps: I64, hides: Bool, kept: Array String⟩
 type Named ← Result (Array (Array String), Found) Unit
 
 mostSteps ← 300_000
-
-## n of n.12, as it stands in the program.
-written(own: String) → String ← getOr(first(split(own, ".")), own)
 
 canBeNamed(world: World, store: Store, ty: Type) → Bool ← match look(store, ty)
   Con("Bool", _) → true

@@ -1,0 +1,170 @@
+== two names that stand twice, and the first of three
+f(n: I64) → (a: I64, b: I64, a: I64, b: I64) ← (n, n, n, n)
+-- 1:30: the name a stands twice
+
+== a name in an array, a function, a record or below an alias
+type Pair ← (I64, I64)
+f(n: I64) → Result (Array (it: I64)) String ← Ok([n])
+g(n: I64) → I64 → (it: I64) ← x ↦ x + n
+h(n: I64) → (it: Pair)
+  ensures it.0 = n
+  ← (n, n)
+k(n: I64) → Dict String (it: I64) ← Dict.from([])
+-- 2:28: a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here
+-- 3:20: a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here
+-- 7:26: a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here
+
+== a name of the result that has a constant's name, and a line that takes the name of the result
+most ← 1
+f(n: I64) → (most: I64) ← n
+g(n: I64) → Option (it: I64)
+  ensures
+    Some(it) → it > n
+  ← Some(n + 1)
+h(n: I64) → Option (it: I64)
+  ensures
+    Some(_) | None → it > n
+    None → true
+  ← Some(n + 1)
+-- 2:14: most is a constant; take another name
+-- 5:10: it already has a value here; take another name
+-- 10:5: the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧
+
+== a name that is not there in any alternative of its line
+f(n: I64) → Result (Option (at: I64)) String
+  ensures
+    Ok(None) | Err(_) → at = n
+  ← Ok(Some(n))
+-- 3:28: a name of the result in this condition is never there in this case, so this would never be checked
+
+== names that are there together in some results
+f(n: I64) → Result (Option (a: I64), b: I64) (c: I64)
+  ensures a = b
+  ensures b = c
+  ← Ok((None, n))
+g(n: I64) → Result (Option (a: I64), b: I64) (c: I64)
+  ensures b = n ∧ a = c
+  ← Ok((None, n))
+-- 3:13: b and c are never there together, so this would never be checked
+-- 6:17: a and c are never there together, so this would never be checked
+
+== validates with an error among several, and one that is wrong in itself
+type A ← A1 | A2
+type B ← B1 | B2
+type C ← C1(I64) | C2
+f(n: I64) → Result I64 (A | B)
+  validates n > 0 else C.C1(n)
+  ← Ok(n)
+g(n: I64) → Result (Array I64) (A | B)
+  validates n > 0 else C.C1("a")
+  ← Ok([n])
+h(n: I64) → Result (Option I64) (Array I64)
+  validates n > 0 else ["a"]
+  ← Ok(None)
+k(n: I64) → Result I64 A
+  validates n > 0 else none
+  ← Ok(n)
+l(n: I64) → Result e (Array I64)
+  validates n > 0 else n
+  ← Err([n])
+m(n: I64) → Result I64 e
+  validates n > 0 else n
+  ← Ok(n)
+-- 5:24: this error is of type C, but f returns errors of type (A | B); add it to the result: Result I64 (A | B | C)
+-- 8:29: expected I64, got String
+-- 11:24: this error is of type Array String, but h returns errors of type Array I64; add it to the result: Result (Option I64) (Array I64 | Array String)
+-- 14:24: there is no value none
+-- 17:24: this error is of type I64, but l returns errors of type Array I64; add it to the result: Result e (Array I64 | I64)
+-- 20:24: expected e, got I64
+
+== validates without a Result, and no type for its error
+f(n: I64) → Option (Array I64)
+  validates n > 0 else None
+  ← None
+g(n: I64) → Array I64
+  validates n > 0 else nothing
+  ← []
+h(n: I64) → I64
+  validates n > 0 else [Some(n)]
+  ← n
+-- 2:15: validates returns an Err, so the result of f has to be a Result, as in Result (Option (Array I64)) (Option _); write requires if only a mistake in the program can break this
+-- 5:15: validates returns an Err, so the result of g has to be a Result, as in Result (Array I64) …; write requires if only a mistake in the program can break this
+-- 8:15: validates returns an Err, so the result of h has to be a Result, as in Result I64 (Array (Option I64)); write requires if only a mistake in the program can break this
+
+== the first mistake counts: requires, validates, names, ensures, body
+f(n: I64) → (n: I64)
+  requires a
+  ensures b
+  ← c
+g(n: I64) → (n: I64)
+  validates b else 1
+  ← c
+h(n: I64) → (n: I64)
+  ensures b
+  ← c
+k(n: I64) → (m: I64)
+  ensures b
+  ← c
+-- 2:12: there is no value a
+-- 6:13: there is no value b
+-- 8:14: n already has a value here; take another name
+-- 12:11: there is no value b
+
+== main and its requires, before what stands in them
+main(input: String) → String
+  requires nothing
+  ← input
+-- 2:12: main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body
+
+== a line that no result reaches, by texts, arrays, records and too many alternatives
+type R ← ⟨a: Bool, b: Bool⟩
+f(n: I64) → String
+  ensures
+    "a" | "b" → n > 0
+    "b" | "a" → n > 1
+  ← "a"
+g(n: I64) → Array Bool
+  ensures
+    [] | [_] → n > 0
+    [_, .., true] → n > 1
+    [_, .., false] → n > 2
+    [_, ..] → n > 3
+  ← []
+h(n: I64) → R
+  ensures
+    ⟨a: true, b: _⟩ → n > 0
+    ⟨a: _, b: true⟩ → n > 1
+    ⟨a: false, b: false⟩ → n > 2
+    ⟨a: false, b: _⟩ → n > 3
+  ← ⟨a: true, b: true⟩
+i(n: I64) → I64
+  ensures
+    1..=5 → n > 0
+    6..=9 → n > 1
+    2..=8 → n > 2
+  ← n
+type E ← E1(I64) | E2(I64) | E3(I64)
+k(e: E) → (E, E, E, E)
+  ensures
+    (E1(a) | E2(a) | E3(a), E1(b) | E2(b) | E3(b), E1(c) | E2(c) | E3(c), E1(d) | E2(d) | E3(d)) → a + b + c = d
+  ← (e, e, e, e)
+-- 5:5: the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧
+-- 12:5: the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧
+-- 19:5: the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧
+-- 25:5: the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧
+-- 30:5: these alternatives stand for 81 patterns, one for each combination, and at most 64 are possible; take fewer in one line, or ask for a part behind the arrow
+
+== a ? in what validates returns, and in a line of ensures
+f(n: String) → Result I64 NumberError
+  validates n ≠ "" else I64.parse(n)?
+  ← Ok(1)
+g(n: String) → Result I64 NumberError
+  ensures
+    Ok(k) → I64.parse(n)? = k
+  ← Ok(1)
+h(n: Option I64) → Result I64 String
+  validates n > 0 else "low"
+  ← Ok(1)
+-- 2:25: expected Result NumberError _, got Result I64 NumberError
+-- 6:25: ? hands an error to the caller, and there is none here; write match
+-- 9:13: expected I64, got Option I64; take the value out with getOr(…, other) or match

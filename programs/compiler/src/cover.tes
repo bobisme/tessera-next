@@ -180,6 +180,28 @@ missingKind(world: World, store: Store, steps: I64, column: Column, i: I64) → 
         n ← length(parts)
         Ok((Some([inWords(world, store, column.ty, kind, take(found, n)), ..drop(found, n)]), after))
 
+## Is there a value that `pattern` fits, and none of `above`? In doubt, yes.
+pub isReached(world: World, store: Store, ty: Type, above: Array Pattern, pattern: Pattern) → Bool ←
+  match reached(world, store, 0, [ty], map(above, one ↦ Row.Cell(one, Row.End)), Row.Cell(pattern, Row.End))
+    Ok((found, _)) → found
+    Err(_) → true
+
+## With the steps so far. Err: too many.
+reached(world: World, store: Store, steps: I64, types: Array Type, rows: Array Row, wanted: Row) → Result (Bool, I64) Unit ← match (types, wanted)
+  ([ty, ..others], Cell(one, more)) →
+    lines ← flatMap(rows, heads)
+    steps ← steps + 1 + length(lines)
+    guard steps ≤ mostSteps else Err(())
+    if takesAll(one) ∧ all(lines, ((first, _)) ↦ takesAll(first)) then reached(world, store, steps, others, lines[].1, more)
+    else
+      kinds ← kindsOf(world, store, ty, [..flat(one), ..lines[].0])
+      tries ← flatMap(flat(one), first ↦ map(kinds, kind ↦ (first, kind)))
+      tryFold(tries, (false, steps), ((found, before), (first, (kind, parts))) ↦ match narrowed(kind, parts, first, more)
+        Some(row) if ¬found →
+          reached(world, store, before, [..parts, ..others], filterMap(lines, ((other, rest)) ↦ narrowed(kind, parts, other, rest)), row)
+        _ → Ok((found, before)))
+  _ → Ok((isEmpty(rows), steps))
+
 ## at: of the match, or of the pattern that has to fit always.
 pub checkCover(world: World, store: Store, at: Place, ty: Type, patterns: Array Pattern) → Result Unit Mistake ←
   match missing(world, store, 0, [ty], map(patterns, pattern ↦ Row.Cell(pattern, Row.End)))

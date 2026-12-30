@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4, several files and 3 are done; then 5 and the rest of 6. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
+Order: 2, 4, several files, 3, and of 5 promises and names of results are done. Then properties, unused names, effects, the words of cases, JSON, the library as a file. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -360,3 +360,24 @@ Giga-instructions, Tessera / OCaml: the checker's own files 1.47 / 0.86, with ne
 **Right code that was refused:** 3 times "already has a value here", for `f` and twice for `open`, which is an unknown type and no state.
 
 **Messages that led wrong:** one. "There is no case Cases; write syntax.Cases": what was missing was `Shape` in a `use` of `types.tes`.
+
+## Promises and names of results, 2026-12-29 (stage 5, first part)
+
+`requires`, `validates`, `ensures` also with a line for each case, and names in the type of a result: `promises.tes`, and `isReached` in `cover.tes`. The values that a message shows are found, too.
+Of the checker's own 938 definitions **937 are checked, all the same as in OCaml**; the other one is a property.
+
+**Compared:** `test/files/checked_promises.tes` and 11 refused programs in `test/refused/promise_rules.txt`, beside the 33 for promises that were there; the text that is compared has the promises in it now.
+65,000 damaged programs, seeds 1, 7 and 93: no difference.
+
+**Changed in OCaml:** whether two patterns can fit one result is asked by the function that `impossible` uses. The one for promises knew less: it took `Ok(None) | Err(_)` for something that `at` of
+`Ok(Some(at))` could fit, so a line that would never be checked was accepted. A result is also compared with fewer lines above, 1 and 2 never both fit.
+
+**Planted mistakes, 22 of my own:** all are found, 3 of them only after programs were added for them. Three are kept.
+
+**What it costs:** `./check growth` compares the same work now. `checker mistakes` prints no checked program, as OCaml never did there. Tessera / OCaml for 300 files: 4.40 / 4.19 where each uses three
+others, 6.89 / 5.68 with lambdas, 5.46 / 4.53 with promises; at most 1.2 times as much in any shape. Four times the lines cost 4.0 to 4.1 times as much.
+The numbers in the sections above are with the printing.
+
+**Not asked yet:** whether a call certainly breaks a promise. For the library as a file there are left the advice of `zip`, and the words `@` and "arithmetic item by item" for what a sign requires.
+
+**Old states used by mistake:** none. **Right code that was refused:** once, "already has a value here" for `first`. **Messages that led wrong:** none.

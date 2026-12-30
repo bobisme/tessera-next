@@ -6,7 +6,7 @@ use self.lexer (Mistake, Place, quoted)
 use self.scope (Names, Signature, World, operator)
 use self.syntax
 use self.tree (order)
-use self.typed (Arm, Definition, Expr, ExprShape, Item, Pattern, PatternShape, Statement, inner)
+use self.typed (Arm, Condition, Definition, Expr, ExprShape, Item, Pattern, PatternShape, Promises, Statement, inner)
 use self.types (Declared, Shape, Table, Type, empty)
 
 ## local: a name such as line.3, or "". Its number says nothing, so the text counts them anew: line#1 is the first one of its definition.
@@ -89,12 +89,24 @@ ofArm(arm: Arm) → Node ← node("arm", match arm.guard
   Some(test) → [ofPattern(arm.pattern), ofExpr(test), ofExpr(arm.body)]
   None → [ofPattern(arm.pattern), ofExpr(arm.body)])
 
+ofPromises(⟨requires, validates, ensures⟩: Promises) → Array Node ←
+  condition(head: String, before: Array Node, ⟨test, words, shown⟩: Condition) → Node ←
+    node(f"{head} {text(words)}", [..before, ofExpr(test), ..map(shown, ((name, value)) ↦ node(f"shows {text(name)}", [ofExpr(value)]))])
+  [
+    ..map(requires, one ↦ condition("requires", [], one)),
+    ..map(validates, ((test, bad)) ↦ node("validates", [ofExpr(test), ofExpr(bad)])),
+    ..map(ensures, (⟨fits, unless, holds, line⟩) ↦
+      head ← match line
+        Some(n) → f"ensures {n}"
+        None → "ensures"
+      condition(head, [node("fits", map(fits, ofPattern)), node("unless", map(unless, ofPattern))], holds))]
+
 ofDefinition(definition: Definition) → Array String ← match definition
-  Function(id, params, result, body) →
+  Function(id, params, result, promised, body) →
     whole ← match body
       Some(e) → [ofExpr(e)]
       None → []
-    [f"  function {id} : {exactly(result)}", ..linesOf([..map(params, ofPattern), ..whole])]
+    [f"  function {id} : {exactly(result)}", ..linesOf([..map(params, ofPattern), ..ofPromises(promised), ..whole])]
   Fixed(value) → linesOf([ofExpr(value)])
   Defaults(all) → flatMap(all, ((field, value)) ↦ [f"  default {field}", ..linesOf([ofExpr(value)])])
   Rows(all) → flatMap(all, ((actual, expected)) ↦ linesOf([ofExpr(actual), ofExpr(expected)]))
@@ -152,3 +164,13 @@ pub shownFile(source: SourceFile, checked: Outcome) → String ←
         Ok(found) → ofDefinition(found)
         Err(mistake) → [f"  {shownMistake(mistake)}"]])]
   join([f"-- {source.file}", ..lines], "\n")
+
+## Only its mistakes, for whoever wants to know what the check costs.
+pub mistakesOf(source: SourceFile, checked: Outcome) → Array String ←
+  found ← match checked
+    Broken(mistake) → [mistake]
+    NotAsked → []
+    Bodies(_, definitions) → filterMap(definitions, ((_, one)) ↦ match one
+      Ok(_) → None
+      Err(mistake) → Some(mistake))
+  map(found, one ↦ f"{source.file}: {shownMistake(one)}")

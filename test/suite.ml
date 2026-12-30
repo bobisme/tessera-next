@@ -616,7 +616,7 @@ let checker_with_words () =
     check checker ~got:(match mistakes checker (Build.read_file checker) with Ok _ -> "good" | Error found -> found) ~wanted:"good"
   else
     let own name = { Pieces.name; files = Option.value (Pieces.small_program name) ~default:[ (Pieces.main, Build.read_file name) ] } in
-    let own = List.map own [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes"; "files/checked_files.tes"; "files/checked_lambdas.tes"; "files/checked_functions.tes"; "files/checked_short.tes" ] in
+    let own = List.map own [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes"; "files/checked_files.tes"; "files/checked_lambdas.tes"; "files/checked_functions.tes"; "files/checked_short.tes"; "files/checked_promises.tes" ] in
     let programs = own @ List.map (fun (name, text) -> { Pieces.name; files = Pieces.split text }) (Pieces.refused ()) in
     let folder i = Printf.sprintf "program %d" i in
     let files = [ ("broken", "f(a: Text) → I64 ← ?\n"); ("prelude", Prelude_text.text) ] in
@@ -637,12 +637,12 @@ let checker_with_words () =
             else if List.nth missing (List.length own - 1) > 0 then "one of files/checked*.tes is not handled completely"
             (* A mistake in the form of a file hides all the rest of it. *)
             else if not (List.for_all is_whole (List.mapi (fun i _ -> i) own)) then "one of files/checked*.tes cannot be read"
-            else if found.whole < 600 then Printf.sprintf "only %d handled completely" found.whole
+            else if found.whole < 780 then Printf.sprintf "only %d handled completely" found.whole
             else ""
       | outcomes -> all show outcomes
     in
     words where checker ~words_files:files
-      [ ([], "usage: checker LIBRARY FILE ...\n(code 2)"); ([ "nothing" ], "reading nothing: NotFound\n(code 1)"); ([ "broken" ], "the library: 1:6: there is no type Text\n(code 1)") ]
+      [ ([], "usage: checker [mistakes] LIBRARY FILE ...\n(code 2)"); ([ "nothing" ], "reading nothing: NotFound\n(code 1)"); ([ "broken" ], "the library: 1:6: there is no type Text\n(code 1)") ]
       ~others ~judge ""
 
 let table rows = String.concat "\n" ("bird    total   mean" :: rows) ^ "(code 0)"
