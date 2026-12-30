@@ -16,8 +16,14 @@ hints: 5 ms more for 80 lines.
 ## What it can prove
 It goes through each function from top to bottom with what is known: its own `requires` and `validates`, `if`, guards, patterns and the arms before,
 what called functions `ensures`, and what an earlier call has checked. Whole numbers and lengths are sums of unknown ones, and a
-condition has to follow from up to six known comparisons added up. It knows `//`, `modulo`, `min`, `max`, `abs`, the length after `map`, `take`, `drop`, …,
+condition has to follow from up to six known comparisons added up; a limit of one number, as in `length(a) ≥ 0`, does not count among the six. One that holds only if something else is false counts if that can be shown, too. It knows `//`, `modulo`, `min`, `max`, `abs`, the length after `map`, `take`, `drop`, …,
 the index of `enumerate`, groups of `groupBy`, and `insert` into a `Dict`. Everything else counts only in the same words: `isSorted(xs)`.
+
+**Lines about something else change nothing** (bn-221). Until 2026-12-29 every fact cost steps of one common supply, so a proof could get lost behind
+40 lines that had nothing to do with it. Now a proof starts at the question and looks only at facts that share a number with what is left of it, short
+proofs first, and each question has its own 20,000 steps for each of four tries. If they are used up, the hint says so: `need requires n > 0, which is too much to work out`.
+`./check steady SEED COUNT` puts other lines and definitions into random programs, changes names and the order of the definitions, and wants the same answers: none of
+73,000 differed. The twenty examples of `lengths-design.md` keep theirs behind 320 other lines each.
 
 What it does not see: something about every item (`all(parts, …)`, `value ≤ max(values)`), products of two unknown numbers beyond their sign, squares of an `F64`,
 what a `fold` keeps, and what the body of another function does without saying it in `ensures`.
@@ -38,11 +44,16 @@ same, and `needs(n)` was said to be proven. The review found that. Two more of t
 
 Now the random programs have all three forms. In 4,000 of them the first version makes 793 false statements, with the repair of the review 575, and today
 none; nor in 30,000 others with 856,000 conditions, 418,000 proven. Another generator, by the reviewer, finds none in 148,000 calls. That is no proof: a form that
-neither makes can still be wrong. So no check may be left out of a built program because of this.
+neither makes can still be wrong. Since bn-221 they also have lengths that were promised (`requires length(xs) = length(ys)`) with what went wrong in the first
+compiler: two branches of different lengths, a loop whose state is filtered, a function that calls itself. And a third of them has large numbers: the first version of bn-221, and the one before it, multiplied sums until they did not fit
+into 64 bits, and "proved" `0 ≤ ms - 5400000000000` that way. The review found that; none of 28,000 programs without such numbers had shown it. Today none is wrong in
+24,000 programs with 588,000 proven conditions, nor in 62,000 proven ones of the reviewer's generator with numbers around 2²⁰, 2⁴⁰ and 2⁶⁰. So no check may be left out of a built program because of this.
 
 ## What it costs
-1 ms for the compiler in Tessera (120 kB), since functions that call nothing with a `requires` are skipped; 1.6 ms for 80 lines full of promises. A function
-with 400 bindings that each call one: 2.8 G instructions, before the review 31 G.
+4 ms for the compiler in Tessera (39 M instructions of 928 M), since functions that call nothing with a `requires` are skipped; 15 ms if something were asked in every
+function. 20,000 lines with 8,000 questions: 0.18 s. A function of 800 lines that each ask one: 0.4 G instructions, before bn-221 9.7 G with 9 of the 800 proven.
+The most expensive question in 3,000 random programs took 2 ms. The worst known, all made up: 5 ms each for 400 questions about the length of 400 arrays put together, 4 ms
+each for questions about a table of 6,000 calculated items. Of an array with more than 100 items nothing is learned from the items, unless one stands in a question.
 
 ## How many hints
 `./check calls [--list] FILES`. Calls in tests are not counted: the test runs them.

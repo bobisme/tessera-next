@@ -29,6 +29,16 @@ let command (tessera : tessera) (check : Keys.check) cache =
   Build.write_file main several;
   hints (head ^ String.concat "" (List.init 10 line) ^ Printf.sprintf "  and 2 more conditions: tessera check %s --all\n" main ^ repair);
   hints ~all:true (head ^ String.concat "" (List.init 12 line) ^ repair);
+  (* Forty lines that each use the one before twice: 2^40 ways through them. Nobody can say what comes out, but modulo(x40, 7) + 1 is above 0. *)
+  let forty line = String.concat "" (List.init 40 line) in
+  let flags = String.concat ", " (List.init 40 (Printf.sprintf "b%d: Bool")) in
+  let row = Printf.sprintf "row(xs0: Array I64, %s) → I64\n  requires length(xs0) > 0\n  ←\n%s  need(length(xs40))\n" flags (forty (fun k -> Printf.sprintf "  xs%d ← if b%d then [..xs%d, 1] else reverse(xs%d)\n" (k + 1) k k k)) in
+  let steps = Printf.sprintf "steps(x0: I64, %s) → I64\n  requires x0 > 0\n  ←\n%s  need(x40) + need(modulo(x40, 7) + 1)\n" flags (forty (fun k -> Printf.sprintf "  x%d ← if b%d then x%d + 1 else x%d × 2\n" (k + 1) k k k)) in
+  let flagged = Printf.sprintf "flagged(x: I64, %s) → I64\n  ←\n  c0 ← x > 0\n%s  if c40 then need(x) + need(length([x])) else 1\n" flags (forty (fun k -> Printf.sprintf "  c%d ← (c%d ∧ b%d) ∨ (¬b%d ∧ c%d)\n" (k + 1) k k k k)) in
+  (* The items of a long table do not use up the steps. *)
+  let table = Printf.sprintf "table(i: I64) → I64 ←\n  xs ← [%s]\n  if xs[i] > 3 then need(xs[i]) + need(xs[i + 1]) else 1\n" (String.concat ", " (List.init 10_500 string_of_int)) in
+  Build.write_file main (need ^ row ^ steps ^ flagged ^ "last(n: I64) → I64 ← need(n)\n" ^ table);
+  hints (Printf.sprintf "%s  need requires n > 0, which is too much to work out: %s:47:3, 91:3, 135:15\n  need requires n > 0: %s:136:22, 139:35\n%s" head main main repair);
   let drops = "a good program. But a new state is dropped, and the old one is used after it:\n" in
   let dropped line = Printf.sprintf "  %s:%d:3: next gets state and gives back a new State, dropped with _; line %d still uses the old state\n    write new in place of _, and use new; if you mean the old one: n ← next(…).0\n" main line (line + 1) in
   let state = "type State ← ⟨at: I64⟩\nnext(state: State) → (I64, State) ← (state.at, ⟨at: state.at + 1⟩)\n" in

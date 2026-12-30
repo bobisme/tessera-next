@@ -1,0 +1,85 @@
+== a term that was met deep in others is never looked at again
+src/proven.ml
+--   let is_said found = match found with Some before -> before <= depth | None -> false in
+++   let is_said found = match found with Some before -> before <= depth + 9 | None -> false in
+
+== what is true under a condition is true
+src/proven.ml
+--   terms = [] || (depth > 0 && List.for_all is_false terms)
+++   terms = [] || (depth > 0 && List.exists is_false terms)
+
+== an if has the length of its first branch
+src/proven.ml
+--   | Op ("if", [ test; a; b ]) -> choice t test (length t a) (length t b)
+++   | Op ("if", [ _; a; _ ]) -> length t a
+
+== a loop keeps the length of its state
+src/proven.ml
+--   | Op ("call Array.pairs", [ xs ]) -> raw t "max" [ number t 0; minus t (length t xs) (number t 1) ]
+++   | Op ("call Array.fold", [ _; start; _ ]) -> length t start
+++   | Op ("call Array.pairs", [ xs ]) -> raw t "max" [ number t 0; minus t (length t xs) (number t 1) ]
+
+== lengths are worked out again and again
+src/proven.ml
+--   kept t.lengths x @@ fun () ->
+++   (fun work -> work ()) @@ fun () ->
+
+== a fact that is too much is left out without a word
+src/proven.ml
+--       try assume t facts x with Too_much_work -> { facts with skipped = x :: facts.skipped }
+++       try assume t facts x with Too_much_work -> facts
+
+== nobody hears that it was too much
+src/hints.ml
+-- if call.is_too_much then call.words ^ ", which is too much to work out" else call.words
+++ if call.is_too_much && call.words = "" then call.words ^ ", which is too much to work out" else call.words
+
+== 1 ≤ max(0, n) says that 1 is 0
+src/proven.ml
+-- if is_wrong (instead a) then at_most facts (instead b) else
+++ if is_wrong (instead a) then at_most facts (instead a) else
+
+== every way through forty lines is another one
+src/proven.ml
+-- when List.compare_length_with unless 3 < 0
+++ when List.compare_length_with unless 300 < 0
+
+== an if in which something is asked is passed over
+src/proven.ml
+-- id <> ".stop" && id <> ".impossible" && (find id).requires = []
+++ id <> ".stop" && id <> ".impossible"
+
+== a sum may be so large that its double does not fit
+src/proven.ml
+-- let is_small sum = abs sum.rest < most && Ids
+++ let is_small sum = abs sum.rest < most * 16 && Ids
+
+== all items of a long table are looked at, again and again
+src/proven.ml
+--       | Op ("array", items) when List.compare_length_with items 100 > 0 -> all []
+++       | Op ("array", items) when List.compare_length_with items 1_000_000 > 0 -> all []
+
+== the splits come in the order in which things were first seen
+src/proven.ml
+--     List.sort (fun a b -> compare (place a) (place b)) found
+++     List.sort (fun (a, _, _, _, _) (b, _, _, _, _) -> compare a.id b.id) (List.filter (fun a -> place a = place a) found)
+
+== who leaves with a ? comes back
+src/proven.ml
+-- match e.e with Return _ | Try { e = Case (1, _); _ } -> false | Global
+++ match e.e with Return _ -> false | Global
+
+== half of an odd number is rounded up
+src/proven.ml
+-- -((sum.rest + by - 1) / by)
+++ -((sum.rest + by) / by)
+
+== a limit from below is one from above
+src/proven.ml
+--   let limit id n = Ids.find_opt id (if n > 0 then facts.high else facts.low) in
+++   let limit id n = Ids.find_opt id (if n < 0 then facts.high else facts.low) in
+
+== of two limits the wider one counts
+src/proven.ml
+-- { facts with low = best max facts.low sum.rest }
+++ { facts with low = best min facts.low sum.rest }

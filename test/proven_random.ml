@@ -16,7 +16,14 @@ let helpers =
    kind(n: I64) → Option I64\n  ensures\n    Some(0) → n < 0\n    Some(k) → 1 ≤ k ≤ n\n    None → n = 0\n\
    \  ← if n < 0 then Some(0) else if n = 0 then None else Some(n // 2 + 1)\n\
    asked(n: I64, m: I64) → Result I64 I64\n  validates m > 0 else 0\n  ensures\n    Err(0) → m < 1\n    Err(_) → n > 3\n    _ → n ≤ 3\n\
-   \  ensures\n    Ok(k) → n ≤ k ∧ 0 ≤ k\n  ← if n > 3 then Err(n) else Ok(max(n, 0))\n"
+   \  ensures\n    Ok(k) → n ≤ k ∧ 0 ≤ k\n  ← if n > 3 then Err(n) else Ok(max(n, 0))\n\
+   same(xs: Array I64, ys: Array I64) → I64\n  requires length(xs) = length(ys)\n  ← length(ys)\n\
+   twin(xs: Array I64) → (ys: Array I64)\n  ensures length(ys) = length(xs)\n  ← map(xs, x ↦ x + 1)\n\
+   longer(xs: Array I64, n: I64) → (ys: Array I64)\n  requires n ≤ 9\n  ensures length(ys) = length(xs) + max(0, n)\n  ← if n < 1 then xs else longer([..xs, n], n - 1)\n\
+   half2(xs: Array I64) → (ys: Array I64)\n  requires length(xs) ≥ 2\n  ensures length(ys) = 2\n  ← [length(xs), xs[1]]\n"
+
+(* Does this program have large numbers? Then none of its arrays may be as long as one of them. *)
+let large = ref false
 
 type scope = { numbers : string list; arrays : string list }
 
@@ -43,6 +50,8 @@ let rec number scope depth =
     | 13 -> sp "above(%s)" (deeper ())
     | 14 | 15 -> sp "length(%s)" (array scope 1)
     | 16 -> sp "count(%s, q ↦ q > %s)" (array scope 0) (deeper ())
+    (* So large that a few of them added up in the prover do not fit into 64 bits. *)
+    | 17 | 18 when !large -> pick [ sp "(%s × %d)" (number scope 0) (pick [ 5; 1000000; 1048575 ]); sp "((999999999999 - %s) // %d)" (deeper ()) (pick [ 1000000; 1048575 ]); sp "(%s - 900000000000)" (deeper ()) ]
     | _ -> number scope 0
 
 (* half(n), alone or in something. *)
@@ -58,7 +67,12 @@ and array scope depth =
   if depth = 0 then pick scope.arrays
   else
     let xs = array scope (depth - 1) in
-    match Random.int 18 with
+    match Random.int 22 with
+    (* What went wrong in the first compiler: a value of two branches had the length of one of them, and so did a loop whose state is filtered. *)
+    | 18 -> sp "(if %s then %s else %s)" (condition scope 0) (changed scope xs) xs
+    | 19 -> sp "fold(%s, %s, %s)" (pick scope.arrays) xs (pick [ "(all, q) ↦ filter(all, r ↦ r ≠ q)"; "(all, q) ↦ map(all, r ↦ r - q)"; "(all, _) ↦ drop(all, 1)"; "(all, _) ↦ twin(all)" ])
+    | 20 -> pick [ sp "twin(%s)" xs; sp "longer(%s, min(3, %s))" xs (number scope 0) ]
+    | 21 -> sp "(if length(%s) > 1 then half2(%s) else %s)" (pick scope.arrays) (pick scope.arrays) xs
     | 12 -> sp "(%s %s %s)" xs (pick [ "+"; "×" ]) (number scope 0)
     | 13 ->
         let a = pick scope.arrays and b = pick scope.arrays in
@@ -72,13 +86,19 @@ and array scope depth =
     | 6 -> sp "sort(%s)" xs
     | 7 -> sp "filter(%s, q ↦ q > %s)" xs (number scope 0)
     | 8 -> sp "map(%s, q ↦ q + %s)" xs (number scope 0)
-    | 9 -> sp "Array.repeat(max(0, %s), 7)" (number scope 0)
+    | 9 -> sp (if !large then "Array.repeat(max(0, min(%s, 9)), 7)" else "Array.repeat(max(0, %s), 7)") (number scope 0)
     | 10 ->
         let a = pick scope.arrays and b = pick scope.arrays in
         if Random.bool () then sp "map(zip(%s, sort(%s)), ((q, r)) ↦ q + r)" a a
         else sp "(if length(%s) = length(%s) then map(zip(%s, %s), ((q, r)) ↦ q + r) else %s)" a b a b xs
     | 11 -> "[1, 2]"
     | _ -> xs
+
+(* The same array with more or fewer items, or as many. *)
+and changed scope xs =
+  pick
+    [ sp "drop(%s, 1)" xs; sp "twin(%s)" xs; sp "sort(%s)" xs; sp "take(%s, %s)" xs (number scope 0); sp "[..%s, 1]" xs; sp "longer(%s, 1)" xs; sp "filter(%s, q ↦ q > 1)" xs;
+      sp "[..take(%s, 1), ..drop(%s, 1)]" xs xs; sp "(if isEmpty(%s) then [] else twin(%s))" xs xs; sp "fold(%s, %s, (all, q) ↦ [..all, q])" xs xs ]
 
 and condition scope depth =
   let n () = number scope (Random.int 2) in
@@ -89,6 +109,11 @@ and condition scope depth =
     | 0 -> sp "(%s ∨ %s)" (condition scope (depth - 1)) (condition scope (depth - 1))
     | 1 -> sp "¬(%s)" (condition scope (depth - 1))
     | _ -> sp "(%s ∧ %s)" (condition scope (depth - 1)) (condition scope (depth - 1))
+  else if !large && Random.int 4 = 0 then
+    let v () = pick scope.numbers and factor = pick [ 5; 1000000; 1048575 ] in
+    pick
+      [ sp "%s × %d ≥ %d - %s" (v ()) factor (Random.int 6) (v ()); sp "0 ≤ %s × %d" (v ()) factor; sp "0 ≤ (999999999999 - %s) // %d" (v ()) factor;
+        sp "%s - %s 0" (v ()) (String.concat "" (List.init (1 + Random.int 7) (fun _ -> "900000000000 - ")) ^ "0 ≥") ]
   else
     match Random.int 16 with
     | 0 -> sp "%s ≤ %s < %s" (n ()) (n ()) (n ())
@@ -106,6 +131,7 @@ let callees = 5
 
 let program () =
   let out = Buffer.create 4000 in
+  large := Random.int 3 = 0;
   Buffer.add_string out helpers;
   for i = 0 to callees - 1 do
     Printf.bprintf out "g%d(a: I64, b: I64, xs: Array I64) → I64\n" i;
@@ -124,7 +150,11 @@ let program () =
     let last () = line (sp "Ok(%s)" (String.concat " + " (List.sort_uniq compare scope.numbers @ List.map (sp "length(%s)") (List.sort_uniq compare scope.arrays)))) in
     if depth = 0 then last ()
     else
-      match Random.int 19 with
+      match Random.int 22 with
+      | 19 | 20 | 21 ->
+          let n = name "n" and xs = array scope (Random.int 2) in
+          line (sp "%s ← same(%s, %s)" n (changed scope xs) (if Random.int 3 = 0 then changed scope xs else xs));
+          go (with_number n)
       (* A name that comes again, for the rest of the array or for its first item. In the else it is the old one. *)
       | 17 | 18 ->
           let xs = pick scope.arrays and n = name "n" in

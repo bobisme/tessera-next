@@ -38,6 +38,9 @@ let found run =
   let program = run ~on_call:(fun (call : Proven.call) -> if not call.is_proven then add (Unproven call)) ~on_dropped:(fun one -> add (Drops one)) in
   (program, List.rev !all)
 
+(* That nothing says it is something else than that nobody knows. *)
+let said (call : Proven.call) = if call.is_too_much then call.words ^ ", which is too much to work out" else call.words
+
 (* The same words at the same place of the same definition. *)
 let key hint = (hint.block, hint.line, hint.at.col, match hint.found with Unproven call -> call.words | Drops one -> "drops " ^ one.old)
 
@@ -83,9 +86,9 @@ let dropped ~all ~command (drops : Dropped.t list) =
   ^ if left = 0 then "" else Printf.sprintf "  and %d more: %s\n" left command
 
 let unproven ~all ~command (calls : Proven.call list) =
-  let words = List.rev (List.fold_left (fun found (call : Proven.call) -> if List.mem call.words found then found else call.words :: found) [] calls) in
+  let words = List.rev (List.fold_left (fun found (call : Proven.call) -> if List.mem (said call) found then found else said call :: found) [] calls) in
   let line words =
-    let places = List.filter_map (fun (call : Proven.call) -> if call.words = words then Some call.at else None) calls in
+    let places = List.filter_map (fun (call : Proven.call) -> if said call = words then Some call.at else None) calls in
     (* The name of the file stands only where it is another one than before. *)
     let one (before, shown) (at : Syntax.pos) = (at.file, Printf.sprintf "%s%d:%d" (if at.file = before then "" else at.file ^ ":") at.line at.col :: shown) in
     let shown = List.rev (snd (List.fold_left one ("", []) (if all then places else List.take most_places places))) in

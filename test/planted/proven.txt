@@ -5,20 +5,18 @@ src/proven.ml
 
 == rounding helps by one too much
 src/proven.ml
--- (more (1 - abs m) (less_by
-++ (more (- abs m) (less_by
+-- (more (1 - m) (combined m
+++ (more (- m) (combined m
 
 == a fact is added the wrong way around
 src/proven.ml
--- (less_by (scaled (abs m) sum) (scaled (abs n) fact))
-++ (added (scaled (abs m) sum) (scaled (abs n) fact))
+-- (combined m sum n fact.sum)
+++ (combined m sum (-n) fact.sum)
 
 == of an or, both are true
 src/proven.ml
--- { facts with either = (a, b, ran) :: facts.either }
---     | Op ("≤"
-++ assume (assume facts a) b
-++     | Op ("≤"
+-- note (a :: unless) (note (b :: unless) facts a) b
+++ note unless (note unless facts a) b
 
 == a guard that fails means nothing for the pattern, but the arm is ruled out
 src/proven.ml
@@ -93,8 +91,8 @@ src/check.ml
 
 == what only follows by arithmetic counts as worked out
 src/proven.ml
---         let take x = changed := true; assume ~ran t facts x in
-++         let take x = changed := true; assume t facts x in
+-- assume ~depth:(depth + 1) ~ran:false ~unless t facts fact
+++ assume ~depth:(depth + 1) ~ran:true ~unless t facts fact
 
 == an Err that a ? has handed on is what stands at the end
 src/proven.ml
@@ -143,8 +141,8 @@ src/hints.ml
 
 == a call behind ∧ counts as made
 src/proven.ml
---           let state = List.fold_left (go false) (go ran (facts, found) first) others in
-++           let state = List.fold_left (go ran) (go ran (facts, found) first) others in
+--       | Op ("and", [ a; b ]) -> all [ (ran, a); (only_if a, b) ]
+++       | Op ("and", [ a; b ]) -> all [ (ran, a); (ran, b) ]
 
 == the time for promises hangs on the clock again
 src/tried.ml
@@ -158,8 +156,8 @@ src/proven.ml
 
 == the place of update gives a hint
 src/proven.ml
---if is_asked callee && ((not (is_place g condition)) ||
-++if is_asked callee && (true ||
+-- if (not (is_place g condition)) || (verdict <> Proven && is_wrong ()) then
+++ if is_place g condition || (verdict <> Proven && is_wrong ()) then
 
 == a condition of one's own that asks for a place gives no hint
 src/proven.ml

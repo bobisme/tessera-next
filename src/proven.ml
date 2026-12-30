@@ -3,7 +3,10 @@
    `tessera check`. Nothing is left out of the built program because of it: every condition is still checked when the program runs.
 
    It is no solver. Whole numbers are sums of a few unknown ones, and a condition has to follow from a few comparisons that are added up;
-   everything else has to stand there in the same words. notes/hints.md says what that finds, and what it does not. *)
+   everything else has to stand there in the same words. notes/hints.md says what that finds, and what it does not.
+
+   The same question gets the same answer whatever else stands in the program: a proof starts at the question and only takes what shares a number with
+   it, each question has its own steps, and terms are ordered by what they are, not by when they were first seen. test/steady.ml looks after that. *)
 
 open Types
 open Typed
@@ -12,8 +15,9 @@ module Ids = Map.Make (Int)
 
 (* ---- values that are not known, but the same if they look the same ---- *)
 
-(* The same value is the same term, so two are compared by their number, and one that stands in itself 2^45 times is small. *)
-type term = { id : int; node : node }
+(* The same value is the same term, so two are compared by their number, and one that stands in itself 2^45 times is small. `rank` puts terms in an order
+   that depends neither on what else stands in the function, as the numbers do, nor on names. *)
+type term = { id : int; rank : int; node : node }
 
 and node =
   | Number of int (* also characters *)
@@ -31,15 +35,28 @@ type looking = {
   has_function : ty -> bool; (* is there a function in such a value? *)
   terms : (string * int list, term) Hashtbl.t;
   numbered : (int, term) Hashtbl.t;
-  mutable steps : int; (* that are left for this function *)
+  (* Of each term that was asked for it. Without them, 40 lines that each use the one before twice would be 2^40 terms to look at. *)
+  sums : (int, sum) Hashtbl.t;
+  lengths : (int, term) Hashtbl.t;
+  opposites : (int, term) Hashtbl.t;
+  mutable places : (int, int) Hashtbl.t Lazy.t; (* at which place in the question each term stands first *)
+  mutable longest : int; (* so many facts may be added up *)
+  mutable is_cut : bool; (* a limit was the reason for a no *)
+  mutable steps : int; (* that are left for this term, this fact or this question. Each has its own, so that no line uses up those of another one *)
 }
+
+exception Too_much_work
+
+let spend t steps =
+  t.steps <- t.steps - steps;
+  if t.steps < 0 then raise Too_much_work
 
 let intern t name parts node =
   let key = (name, List.map (fun part -> part.id) parts) in
   match Hashtbl.find_opt t.terms key with
   | Some term -> term
   | None ->
-      let term = { id = Hashtbl.length t.terms; node } in
+      let term = { id = Hashtbl.length t.terms; rank = (match node with Own _ -> 0 | _ -> Hashtbl.hash (name, List.map (fun part -> part.rank) parts)); node } in
       Hashtbl.replace t.terms key term;
       Hashtbl.replace t.numbered term.id term;
       term
@@ -47,6 +64,7 @@ let intern t name parts node =
 let own t name = intern t ("own " ^ name) [] (Own name)
 let real t x = intern t (Printf.sprintf "real %h" (x +. 0.0)) [] (Real (x +. 0.0))
 let raw t name parts = intern t name parts (Op (name, parts))
+let in_order a b = if (a.rank, a.id) <= (b.rank, b.id) then [ a; b ] else [ b; a ]
 let fresh_term t = own t (Printf.sprintf "?%d" (Hashtbl.length t.terms))
 
 (* Larger ones are only equal to themselves, so that nothing here gets too large itself. *)
@@ -57,7 +75,16 @@ let yes t = raw t "true" []
 let no t = raw t "false" []
 let truth t b = if b then yes t else no t
 
+let kept table term work =
+  match Hashtbl.find_opt table term.id with
+  | Some found -> found
+  | None ->
+      let found = work () in
+      Hashtbl.replace table term.id found;
+      found
+
 let rec not_ t term =
+  kept t.opposites term @@ fun () ->
   match term.node with
   | Op ("true", _) -> no t
   | Op ("false", _) -> yes t
@@ -97,10 +124,13 @@ let equal t ~whole a b =
     match (a.node, b.node) with
     | Number a, Number b -> truth t (a = b)
     | Real a, Real b -> truth t (a = b)
-    | _ -> raw t (if whole then "i=" else "=") (if a.id < b.id then [ a; b ] else [ b; a ])
+    | _ -> raw t (if whole then "i=" else "=") (in_order a b)
 
 let plus t a b = match (a.node, b.node) with Number a, Number b -> number t (a + b) | Number 0, _ -> b | _, Number 0 -> a | _ -> raw t "+" [ a; b ]
 let minus t a b = match (a.node, b.node) with Number a, Number b -> number t (a - b) | _, Number 0 -> a | _ -> raw t "-" [ a; b ]
+
+(* An item of an array that is written out as a number. *)
+let is_number item = match item.node with Op ("one", [ { node = Number _; _ } ]) -> true | _ -> false
 
 let characters text =
   let n = ref 0 in
@@ -112,6 +142,7 @@ let not_longer = [ "Array.filter"; "Array.filterMap"; "Array.distinct"; "Array.d
 
 (* Of an Array, a text, a Dict or a Set. *)
 let rec length t x =
+  kept t.lengths x @@ fun () ->
   match x.node with
   | Op ("array", items) ->
       let one sum item = plus t sum (match item.node with Op ("spread", [ xs ]) -> length t xs | _ -> number t 1) in
@@ -267,7 +298,7 @@ let rec term ?(depth = 0) t env (e : expr) =
     | Arithmetic (op, a, b) ->
         let whole = is_whole e.ty in
         let a = go a and b = go b in
-        let times a b = raw t "*" (if a.id < b.id then [ a; b ] else [ b; a ]) in
+        let times a b = raw t "*" (in_order a b) in
         if not whole then raw t (match op with Add -> "any +" | Sub -> "any -" | Mul -> "any ×" | Div -> "any ÷" | FloorDiv -> "any //") [ a; b ]
         else ( match op with Add -> plus t a b | Sub -> minus t a b | Mul -> times a b | FloorDiv -> raw t "//" [ a; b ] | Div -> raw t "÷" [ a; b ])
     | Negative a -> ( 
@@ -292,6 +323,13 @@ let rec term ?(depth = 0) t env (e : expr) =
     | Match (value, [ { pattern = { p = PCase (0, [ { p = PName own; _ } ]); _ }; guard = None; body = { e = Local same; _ }; _ }; { guard = None; body = { e = Try { e = Case (1, _); _ } | Return _; _ }; _ } ]) when own = same ->
         payload t 0 0 (go value)
     | Call _ | Itself _ | Match _ | Return _ -> fresh_term t
+
+(* What a number in this range is like. *)
+and between t range x =
+  match range.node with
+  | Op ("call Array.range", [ low; high ]) -> [ raw t "≤" [ low; x ]; raw t "<" [ x; high ] ]
+  | Op ("call Array.through", [ low; high ]) -> [ raw t "≤" [ low; x ]; raw t "≤" [ x; high ] ]
+  | _ -> []
 
 (* The names that patterns behind `is` bind where the whole is true. *)
 and names_if_true ?(depth = 0) t env (e : expr) =
@@ -329,162 +367,237 @@ and called t id ~whole values =
   | "Array.size", [ grid ] -> raw t "tuple" [ length t grid; raw t "columns" [ grid ] ]
   | (".min" | ".max"), [ a; b ] when whole -> raw t (String.sub id 1 3) [ a; b ]
   | "F64.isWhole", [ { node = Real x; _ } ] -> truth t (Float.is_integer x)
+  (* x ∈ 0..<n and x ∈ [1, 3] *)
+  | "Array.contains", [ ({ node = Op (("call Array.range" | "call Array.through"), _); _ } as range); x ] -> List.fold_left (and_ t) (yes t) (between t range x)
+  | "Array.contains", [ { node = Op ("array", items); _ }; x ] when List.compare_length_with items 20 <= 0 && List.for_all is_number items ->
+      List.fold_left (fun any item -> or_ t any (match item.node with Op (_, [ item ]) -> equal t ~whole:true x item | _ -> no t)) (no t) items
   | _ -> raw t ("call " ^ id) values
 
 (* ---- what is known at a place ---- *)
 
+(* The sum is at most 0, if all of `unless` is false. *)
+type fact = { sum : sum; unless : term list }
+
+and bound = { near : term; far : term; less : bool; only_if_not : term list }
+
+module Runs = Map.Make (struct type t = int list let compare = List.compare Int.compare end)
+
 type facts = {
-  sums : sum list Ids.t; (* for each term in it: at most 0 *)
-  apart : sum list; (* not 0 *)
-  known : bool Ids.t; (* of terms that are true or false *)
-  floats : (term * term * bool) list; (* a ≤ b; true: a < b *)
-  either : (term * term * bool) list; (* at least one is true. Has the program worked them out, or does it only follow from arithmetic? *)
-  learned : unit Ids.t; (* terms of which everything has been said that is always true *)
-  ran : unit Ids.t; (* and what is true because the program has worked them out *)
+  low : int Ids.t; (* 3 ≤ n, whatever else is true *)
+  high : int Ids.t;
+  over : fact list Ids.t; (* all others, for each term that they have a positive number of times *)
+  under : fact list Ids.t; (* and a negative one *)
+  closest : fact Runs.t; (* of those without a condition, for each a - b that they are about *)
+  known : (bool * term list) list Ids.t; (* of terms that are true or false, unless one of these is true *)
+  (* a ≤ b, or a < b if `less`, for a and for b. All numbers that are written out stand under -1. *)
+  above : bound list Ids.t;
+  below : bound list Ids.t;
+  (* Of which terms everything has been said that is always true, and how deep in others they stood then: see `learn`. *)
+  learned : int Ids.t;
+  ran : int Ids.t; (* and what is true because the program has worked them out *)
+  perhaps : int Runs.t; (* and only if others are false: the term, then those *)
+  noted : int Runs.t; (* what is true only if others are false: the term, then those *)
+  skipped : term list; (* these are true as well, but were too much to take in *)
   never : bool; (* this place is not reached *)
 }
 
-let nothing = { sums = Ids.empty; apart = []; known = Ids.empty; floats = []; either = []; learned = Ids.empty; ran = Ids.empty; never = false }
+let nothing = { low = Ids.empty; high = Ids.empty; over = Ids.empty; under = Ids.empty; closest = Runs.empty; known = Ids.empty; above = Ids.empty; below = Ids.empty; learned = Ids.empty; ran = Ids.empty; perhaps = Runs.empty; noted = Runs.empty; skipped = []; never = false }
 
 let scaled k sum = { rest = k * sum.rest; parts = Ids.map (fun n -> k * n) sum.parts }
 let added a b = { rest = a.rest + b.rest; parts = Ids.union (fun _ a b -> if a + b = 0 then None else Some (a + b)) a.parts b.parts }
-let less_by a b = added a (scaled (-1) b)
+
+(* m × a - n × b *)
+let combined m a n b =
+  let one _ x y = match (m * Option.value ~default:0 x) - (n * Option.value ~default:0 y) with 0 -> None | k -> Some k in
+  { rest = (m * a.rest) - (n * b.rest); parts = Ids.merge one a.parts b.parts }
+
+let less_by a b = combined 1 a 1 b
 let more n sum = { sum with rest = sum.rest + n }
-let is_small sum = abs sum.rest < most * 16 && Ids.for_all (fun _ n -> abs n < 1 lsl 20) sum.parts
+
+(* Two such numbers multiplied, and two of those added, still fit into 63 bits. So a sum has to be small before it is multiplied or compared. *)
+let is_small sum = abs sum.rest < most && Ids.for_all (fun _ n -> abs n < 1 lsl 20) sum.parts
+
+let width sum = Ids.cardinal sum.parts
 
 let rec sum_of t term =
+  kept t.sums term @@ fun () ->
   let alone = { rest = 0; parts = Ids.singleton term.id 1 } in
-  t.steps <- t.steps - 1;
-  if t.steps < 0 then alone
+  let small sum = if is_small sum then sum else alone in
+  match term.node with
+  | Number n -> { rest = n; parts = Ids.empty }
+  | Op ("+", [ a; b ]) -> small (added (sum_of t a) (sum_of t b))
+  | Op ("-", [ a; b ]) -> small (less_by (sum_of t a) (sum_of t b))
+  | Op ("*", [ a; b ]) ->
+      let a = sum_of t a and b = sum_of t b in
+      let times n sum = if n = 0 then { rest = 0; parts = Ids.empty } else if abs n < 1 lsl 20 then small (scaled n sum) else alone in
+      if Ids.is_empty a.parts then times a.rest b else if Ids.is_empty b.parts then times b.rest a else alone
+  | _ -> alone
+
+let having facts id n = Option.value ~default:[] (Ids.find_opt id (if n > 0 then facts.over else facts.under))
+
+let rec gcd a b = if b = 0 then abs a else gcd b (a mod b)
+
+let add_fact facts fact =
+  let sum = fact.sum in
+  if not (is_small sum) then facts
+  else if Ids.is_empty sum.parts then if sum.rest > 0 && fact.unless = [] then { facts with never = true } else facts
   else
-    let small sum = if is_small sum then sum else alone in
-    match term.node with
-    | Number n -> { rest = n; parts = Ids.empty }
-    | Op ("+", [ a; b ]) -> small (added (sum_of t a) (sum_of t b))
-    | Op ("-", [ a; b ]) -> small (less_by (sum_of t a) (sum_of t b))
-    | Op ("*", [ a; b ]) ->
-        let a = sum_of t a and b = sum_of t b in
-        let times n sum = if n = 0 then { rest = 0; parts = Ids.empty } else if abs n < 1 lsl 20 then small (scaled n sum) else alone in
-        if Ids.is_empty a.parts then times a.rest b else if Ids.is_empty b.parts then times b.rest a else alone
-    | _ -> alone
+    (* 2 × n + 3 ≤ 0 is n + 2 ≤ 0 for whole numbers. *)
+    let by = Ids.fold (fun _ n by -> gcd n by) sum.parts 0 in
+    let sum = if by = 1 then sum else { rest = -(if sum.rest <= 0 then -sum.rest / by else -((sum.rest + by - 1) / by)); parts = Ids.map (fun n -> n / by) sum.parts } in
+    match if fact.unless = [] && width sum = 1 then Some (Ids.choose sum.parts) else None with
+    | Some (id, n) ->
+        let best choose all bound = Ids.update id (function Some old -> Some (choose old bound) | None -> Some bound) all in
+        let facts = if n > 0 then { facts with high = best min facts.high (-sum.rest) } else { facts with low = best max facts.low sum.rest } in
+        let is_empty = match (Ids.find_opt id facts.low, Ids.find_opt id facts.high) with Some low, Some high -> low > high | _ -> false in
+        if is_empty then { facts with never = true } else facts
+    | None -> (
+        (* a + 1 ≤ b takes the place of a ≤ b, or a function that asks for the same again and again would have ever more to look at. *)
+        let about = if fact.unless = [] then Ids.fold (fun id n about -> id :: n :: about) sum.parts [] else [] in
+        let old = Runs.find_opt about facts.closest and fact = { fact with sum } in
+        match old with
+        | Some old when old.sum.rest >= sum.rest -> facts
+        | _ ->
+            let put id n (over, under) =
+              let others all = let others = Option.value ~default:[] all in match old with Some old -> List.filter (( != ) old) others | None -> others in
+              let change = Ids.update id (fun all -> Some (fact :: others all)) in
+              if n > 0 then (change over, under) else (over, change under)
+            in
+            let over, under = Ids.fold put sum.parts (facts.over, facts.under) in
+            { facts with over; under; closest = (if about = [] then facts.closest else Runs.add about fact facts.closest) })
 
-(* Is the sum at most 0? Takes a term out of it by adding a multiple of something known, again and again. The sum is a whole number: if it were
-   more than 0, m times the sum would be at least m. So it is enough that m times the sum is at most m - 1. *)
-let follows t facts sum =
-  let rec go left sum =
-    t.steps <- t.steps - 1;
-    if Ids.is_empty sum.parts then sum.rest <= 0
-    else if left = 0 || t.steps < 0 || not (is_small sum) then false
-    else
-      (* Each one that is looked at counts, so that a long function does not cost more for each call. *)
-      let is_useful id n fact = t.steps <- t.steps - 1; Ids.find id fact.parts > 0 = (n > 0) in
-      let useful id n = if t.steps < 0 then [] else List.filter (is_useful id n) (Option.value ~default:[] (Ids.find_opt id facts.sums)) in
-      (* The term with the fewest ways out. One has to go, whichever it is, so the others need not be tried. *)
-      let choose id n best =
-        let ways = useful id n in
-        match best with Some (_, _, others) when List.compare_lengths others ways <= 0 -> best | _ -> Some (id, n, ways)
-      in
-      match Ids.fold choose sum.parts None with
-      | None -> false
-      | Some (id, n, ways) ->
-          let take fact =
-            let m = Ids.find id fact.parts in
-            go (left - 1) (more (1 - abs m) (less_by (scaled (abs m) sum) (scaled (abs n) fact)))
-          in
-          List.exists take ways
-  in
-  go 6 sum
+let key term = match term.node with Real _ -> -1 | _ -> term.id
 
-(* Is there a way from a to b over things known? *)
-let float_follows facts ~strict a b =
-  let rec go seen strict from =
-    let is_there = if from.id = b.id then not strict else match (from.node, b.node) with Real x, Real y -> x < y || ((not strict) && x <= y) | _ -> false in
-    is_there
-    || List.exists
-         (fun (low, high, less) ->
-           let next, less = match (from.node, low.node) with Real x, Real y when x <= y -> (true, less || x < y) | _ -> (from.id = low.id, less) in
-           next && (not (List.mem (high.id, strict && not less) seen)) && go ((high.id, strict && not less) :: seen) (strict && not less) high)
-         facts.floats
-  in
-  go [] strict a
+let add_float facts ~less only_if_not a b =
+  let put near far all = Ids.update (key near) (fun others -> Some ({ near; far; less; only_if_not } :: Option.value ~default:[] others)) all in
+  { facts with above = put a b facts.above; below = put b a facts.below }
 
-let add_sum facts sum =
-  if Ids.is_empty sum.parts then if sum.rest > 0 then { facts with never = true } else facts
-  else { facts with sums = Ids.fold (fun id _ sums -> Ids.update id (fun old -> Some (sum :: Option.value ~default:[] old)) sums) sum.parts facts.sums }
-
-(* All terms in it, the inner ones first, each with: is it new, and has the program worked it out for certain? If n > 0 ∧ half(n) > 3 is false, nobody
-   knows whether half was called, so what it ensures says nothing. `ran`: the whole was worked out. *)
-let inside facts ~ran term =
+(* All terms in it, the inner ones first, each with: is it new, and when has the program worked it out? If n > 0 ∧ half(n) > 3 is false, half was only called
+   if n > 0, so what it ensures says nothing otherwise. `ran`: None if nobody knows, or what has to be false. *)
+let inside t facts ~depth ~ran term =
+  let is_said found = match found with Some before -> before <= depth | None -> false in
   let rec go ran (facts, found) term =
-    if Ids.mem term.id (if ran then facts.ran else facts.learned) then (facts, found)
+    let is_new = not (is_said (Ids.find_opt term.id facts.learned)) in
+    let run unless = term.id :: List.map (fun one -> one.id) unless in
+    let ran = match ran with Some unless when is_said (Ids.find_opt term.id facts.ran) || (unless <> [] && is_said (Runs.find_opt (run unless) facts.perhaps)) -> None | _ -> ran in
+    spend t 1;
+    if ran = None && not is_new then (facts, found)
     else
-      let is_new = not (Ids.mem term.id facts.learned) in
-      let facts = { facts with learned = Ids.add term.id () facts.learned; ran = (if ran then Ids.add term.id () facts.ran else facts.ran) } in
+      let facts = if is_new then { facts with learned = Ids.add term.id depth facts.learned } else facts in
+      let facts =
+        match ran with
+        | None -> facts
+        | Some [] -> { facts with ran = Ids.add term.id depth facts.ran }
+        | Some unless -> { facts with perhaps = Runs.add (run unless) depth facts.perhaps }
+      in
+      (* More than three around it: then it counts as not worked out. 40 lines with an `if` are 2^40 ways to get there, and would use up the steps. *)
+      let only_if test = match ran with Some unless when List.compare_length_with unless 3 < 0 -> Some (not_ t test :: unless) | _ -> None in
+      let all parts = let facts, found = List.fold_left (fun state (ran, part) -> go ran state part) (facts, found) parts in (facts, (term, is_new, ran) :: found) in
       match term.node with
       | Op (name, _) when String.starts_with ~prefix:"↦" name -> (facts, found)
-      | Op (("and" | "or" | "if"), first :: others) ->
-          let state = List.fold_left (go false) (go ran (facts, found) first) others in
-          (fst state, (term, is_new, ran) :: snd state)
-      | Op (_, parts) ->
-          let facts, found = List.fold_left (go ran) (facts, found) parts in
-          (facts, (term, is_new, ran) :: found)
+      | Op ("and", [ a; b ]) -> all [ (ran, a); (only_if a, b) ]
+      | Op ("or", [ a; b ]) -> all [ (ran, a); (only_if (not_ t a), b) ]
+      | Op ("if", [ test; a; b ]) -> all [ (ran, test); (only_if test, a); (only_if (not_ t test), b) ]
+      (* A table can have 10,000 items. One that matters stands in the question as well, and is looked at there. *)
+      | Op ("array", items) when List.compare_length_with items 100 > 0 -> all []
+      | Op (_, parts) -> all (List.map (fun part -> (ran, part)) parts)
       | _ -> (facts, found)
   in
   let facts, found = go ran (facts, []) term in
   (facts, List.rev found)
 
-let rec assume ?(depth = 0) ?(ran = true) t facts term =
-  t.steps <- t.steps - 1;
-  if t.steps < 0 then facts
+(* i = 0 ∨ i = 2 ∨ i = 3: i, 0 and 3. *)
+let rec smallest_and_largest term =
+  match term.node with
+  | Op ("i=", ([ { node = Number n; _ }; x ] | [ x; { node = Number n; _ } ])) -> Some (x, n, n)
+  | Op ("or", [ a; b ]) -> (
+      match smallest_and_largest b with
+      | Some (x, n, m) when n = m -> ( match smallest_and_largest a with Some (y, low, high) when x.id = y.id -> Some (x, min low n, max high n) | _ -> None)
+      | _ -> None)
+  | _ -> None
+
+(* The term is true, unless one of these is. `ran`: the program has worked it out; else it only follows from arithmetic. *)
+let rec assume ?(depth = 0) ?(ran = true) ?(unless = []) t facts term =
+  note ~depth ~ran t unless (learn ~depth ~ran:(if ran then Some unless else None) t facts term) term
+
+(* The terms in it are known already. *)
+and note ~depth ~ran t unless facts term =
+  spend t (1 + List.length unless);
+  let key = if unless = [] then [] else term.id :: List.map (fun one -> one.id) unless in
+  if key <> [] && Runs.mem key facts.noted then facts
   else
-    let facts = learn ~depth ~ran t facts term in
-    let assume = assume ~depth ~ran t in
-    let known facts truth term = { facts with known = Ids.add term.id truth facts.known; never = facts.never || Ids.find_opt term.id facts.known = Some (not truth) } in
+    let facts = if key = [] then facts else { facts with noted = Runs.add key 0 facts.noted } in
+    let note = note ~depth ~ran t in
+    let known facts truth term =
+      let others = Option.value ~default:[] (Ids.find_opt term.id facts.known) in
+      if unless = [] && List.mem (truth, []) others then facts
+      else { facts with known = Ids.add term.id ((truth, unless) :: others) facts.known; never = facts.never || (unless = [] && List.mem (not truth, []) others) }
+    in
+    let rec at_most facts sum =
+      spend t (width sum);
+      if not (is_small sum) then facts
+      else
+      (* 1 ≤ max(0, n) is 1 ≤ n: so much is known of n if drop(xs, n) has an item. *)
+      let other id n facts =
+        match (Hashtbl.find t.numbered id).node with
+        | Op (name, [ a; b ]) when (name = "max" && n < 0) || (name = "min" && n > 0) ->
+            let instead x = added { sum with parts = Ids.remove id sum.parts } (scaled n (sum_of t x)) in
+            let is_wrong sum = Ids.is_empty sum.parts && sum.rest > 0 in
+            if is_wrong (instead a) then at_most facts (instead b) else if is_wrong (instead b) then at_most facts (instead a) else facts
+        | _ -> facts
+      in
+      Ids.fold other sum.parts (add_fact facts { sum; unless })
+    in
     let sum = sum_of t in
     match term.node with
     | Op ("true", _) -> facts
-    | Op ("false", _) -> { facts with never = true }
-    | Op ("and", [ a; b ]) -> assume (assume facts a) b
-    | Op ("or", [ a; b ]) -> { facts with either = (a, b, ran) :: facts.either }
-    | Op ("≤", [ a; b ]) -> add_sum facts (less_by (sum a) (sum b))
-    | Op ("<", [ a; b ]) -> add_sum facts (more 1 (less_by (sum a) (sum b)))
-    | Op ("i=", [ a; b ]) -> known (add_sum (add_sum facts (less_by (sum a) (sum b))) (less_by (sum b) (sum a))) true term
-    | Op ("not", [ ({ node = Op ("i=", [ a; b ]); _ } as same) ]) -> known { facts with apart = less_by (sum a) (sum b) :: facts.apart } false same
-    | Op ("f≤", [ a; b ]) -> { facts with floats = (a, b, false) :: facts.floats }
-    | Op ("f<", [ a; b ]) -> { facts with floats = (a, b, true) :: facts.floats }
+    | Op ("false", _) -> if unless = [] then { facts with never = true } else facts
+    | Op ("and", [ a; b ]) -> note unless (note unless facts a) b
+    | Op ("or", [ a; b ]) ->
+        let facts = match smallest_and_largest term with Some (x, low, high) -> at_most (at_most facts (less_by (sum (number t low)) (sum x))) (less_by (sum x) (sum (number t high))) | None -> facts in
+        note (a :: unless) (note (b :: unless) facts a) b
+    | Op ("≤", [ a; b ]) -> at_most facts (less_by (sum a) (sum b))
+    | Op ("<", [ a; b ]) -> at_most facts (more 1 (less_by (sum a) (sum b)))
+    | Op ("i=", [ a; b ]) -> known (at_most (at_most facts (less_by (sum a) (sum b))) (less_by (sum b) (sum a))) true term
+    (* a < b or b < a *)
+    | Op ("not", [ ({ node = Op ("i=", [ a; b ]); _ } as same) ]) ->
+        let less a b facts = add_fact facts { sum = more 1 (less_by (sum a) (sum b)); unless = raw t "<" [ b; a ] :: unless } in
+        known (less a b (less b a facts)) false same
+    | Op ("f≤", [ a; b ]) -> add_float facts ~less:false unless a b
+    | Op ("f<", [ a; b ]) -> add_float facts ~less:true unless a b
     | Op ("=", [ a; b ]) ->
         let facts = known facts true term in
         let la = length t a and lb = length t b in
-        let floats = (a, b, false) :: (b, a, false) :: facts.floats in
+        let facts = add_float (add_float facts ~less:false unless a b) ~less:false unless b a in
         (* Two arrays or texts; for anything else its length is a word without a meaning. *)
         let has_length x = match x.node with Op ("length", _) -> false | _ -> true in
-        if has_length la || has_length lb then assume { facts with floats } (equal t ~whole:true la lb) else { facts with floats }
+        if has_length la || has_length lb then assume ~depth ~ran ~unless t facts (equal t ~whole:true la lb) else facts
     | Op ("not", [ term ]) -> known facts false term
     | _ -> known facts true term
 
-(* What is true of the terms in it, whatever else is known. *)
-and learn ?(ran = true) ~depth t facts term =
-  let facts, found = inside facts ~ran term in
-  let one facts (term, is_new, ran) =
-    let facts = if is_new then List.fold_left (assume ~depth:(depth + 1) ~ran t) facts (always t term) else facts in
-    if ran then List.fold_left (assume ~depth:(depth + 1) t) facts (if_it_ran t term) else facts
-  in
-  if depth > 3 then facts else List.fold_left one facts found
+(* What is true of the terms in it, whatever else is known. `depth`: what is said about a term has other terms in it, and so on, but not without an end.
+   A term that has only been met deep in others is looked at again where it stands alone, or an earlier line would decide what is known of it here. *)
+and learn ?(ran = Some []) ~depth t facts term =
+  if depth > 3 then facts
+  else
+    let facts, found = inside t facts ~depth ~ran term in
+    let one facts (term, is_new, ran) =
+      let facts = if is_new then List.fold_left (fun facts (unless, fact) -> assume ~depth:(depth + 1) ~ran:false ~unless t facts fact) facts (always t term) else facts in
+      match ran with Some unless -> List.fold_left (assume ~depth:(depth + 1) ~unless t) facts (if_it_ran t term) | None -> facts
+    in
+    List.fold_left one facts found
 
-(* What a number in this range is like. *)
-and between t range x =
-  match range.node with
-  | Op ("call Array.range", [ low; high ]) -> [ raw t "≤" [ low; x ]; raw t "<" [ x; high ] ]
-  | Op ("call Array.through", [ low; high ]) -> [ raw t "≤" [ low; x ]; raw t "≤" [ x; high ] ]
-  | _ -> []
-
+(* Each with what has to be false for it. The other way round, that a < b if max(a, b) is not a, is left out: it says something about a and b, and
+   160 lines with a max(i, …) would be 160 ways to begin a proof about i. *)
 and always t term =
   let zero = number t 0 in
+  let is_false test = match test.node with Op ("<", [ { node = Number a; _ }; { node = Number b; _ } ]) -> a >= b | _ -> false in
+  let unless tests fact = (List.filter (fun test -> not (is_false test)) tests, fact) in
   let le a b = raw t "≤" [ a; b ] and lt a b = raw t "<" [ a; b ] in
-  let unless tests fact = List.fold_left (fun fact test -> or_ t test fact) fact tests in
+  let all = List.map (fun fact -> ([], fact)) in
   match term.node with
   | Op ("length", [ x ]) -> (
-      le zero term
+      all @@ le zero term
       ::
       (match x.node with
       | Op ("call String.split", _) -> [ lt zero term ]
@@ -492,27 +605,22 @@ and always t term =
       | _ -> []))
   | Op ("//", [ a; { node = Number n; _ } ]) when n > 0 && n < 1 lsl 20 ->
       let floor = raw t "*" [ number t n; term ] in
-      [ le floor a; le a (plus t floor (number t (n - 1))) ]
+      all [ le floor a; le a (plus t floor (number t (n - 1))) ]
   | Op ("//", [ a; b ]) -> [ unless [ lt a zero; lt b (number t 1) ] (le zero term); unless [ lt a zero; lt b (number t 1) ] (le term a) ]
   | Op ("call I64.quotient", [ a; b ]) -> [ unless [ lt a zero; lt b (number t 1) ] (le zero term); unless [ lt a zero; lt b (number t 1) ] (le term a) ]
-  | Op ("call I64.modulo", [ _; { node = Number n; _ } ]) when n > 0 -> [ le zero term; lt term (number t n) ]
+  | Op ("call I64.modulo", [ _; { node = Number n; _ } ]) when n > 0 -> all [ le zero term; lt term (number t n) ]
   | Op ("call I64.modulo", [ _; b ]) -> [ unless [ lt b (number t 1) ] (le zero term); unless [ lt b (number t 1) ] (lt term b) ]
   | Op ("call I64.remainder", [ a; b ]) -> [ unless [ lt a zero ] (le zero term); unless [ lt b (number t 1) ] (lt term b) ]
-  | Op ("*", [ a; b ]) when a.id = b.id -> [ le zero term ]
+  | Op ("*", [ a; b ]) when a.id = b.id -> all [ le zero term ]
   | Op ("*", [ a; b ]) ->
       let one = number t 1 in
       [ unless [ lt a zero; lt b zero ] (le zero term); unless [ lt a zero; lt b one ] (le a term); unless [ lt a one; lt b zero ] (le b term) ]
-  | Op ("call I64.abs", [ a ]) -> [ le zero term; le a term; le (minus t zero a) term ]
-  | Op ("min", [ a; b ]) -> [ le term a; le term b; unless [ lt b a ] (le a term); unless [ lt a b ] (le b term) ]
-  | Op ("max", [ a; b ]) -> [ le a term; le b term; unless [ lt a b ] (le term a); unless [ lt b a ] (le term b) ]
+  | Op ("call I64.abs", [ a ]) -> all [ le zero term; le a term; le (minus t zero a) term ]
+  | Op ("min", [ a; b ]) -> all [ le term a; le term b ] @ [ unless [ lt b a ] (le a term); unless [ lt a b ] (le b term) ]
+  | Op ("max", [ a; b ]) -> all [ le a term; le b term ] @ [ unless [ lt a b ] (le term a); unless [ lt b a ] (le term b) ]
   | Op ("float", [ a ]) -> [ unless [ lt a zero ] (raw t "f≤" [ real t 0.0; term ]); unless [ lt a (number t 1) ] (raw t "f<" [ real t 0.0; term ]) ]
-  | Op ("call F64.abs", [ a ]) -> [ raw t "f≤" [ real t 0.0; term ]; raw t "f≤" [ a; term ] ]
-  | Op ("call Array.count", [ xs; _ ]) -> [ le zero term; le term (length t xs) ]
-  | Op ("call Array.contains", [ ({ node = Op (("call Array.range" | "call Array.through"), _); _ } as range); x ]) -> List.map (or_ t (not_ t term)) (between t range x)
-  | Op ("call Array.contains", [ { node = Op ("array", items); _ }; x ]) when List.length items <= 20 && List.for_all (fun item -> match item.node with Op ("one", [ { node = Number _; _ } ]) -> true | _ -> false) items ->
-      let one item = match item.node with Op (_, [ item ]) -> equal t ~whole:true x item | _ -> no t in
-      let any = List.fold_left (fun all item -> or_ t all (one item)) (no t) items in
-      [ or_ t (not_ t term) any ]
+  | Op ("call F64.abs", [ a ]) -> all [ raw t "f≤" [ real t 0.0; term ]; raw t "f≤" [ a; term ] ]
+  | Op ("call Array.count", [ xs; _ ]) -> all [ le zero term; le term (length t xs) ]
   | _ -> []
 
 and if_it_ran t term =
@@ -557,7 +665,7 @@ let rec about_item t xs item =
   | Op ("call Array.splitWhen", _) -> [ filled item ]
   | Op ("call Array.chunks", [ _; width ]) -> [ filled item; raw t "≤" [ length t item; width ] ]
   | Op ("call Array.windows", [ _; width ]) -> [ equal t ~whole:true (length t item) width ]
-  | Op ("array", items) when items <> [] && List.length items <= 20 && List.for_all (fun x -> match x.node with Op ("one", [ { node = Number _; _ } ]) -> true | _ -> false) items ->
+  | Op ("array", items) when items <> [] && List.compare_length_with items 20 <= 0 && List.for_all is_number items ->
       let value x = match x.node with Op (_, [ { node = Number n; _ } ]) -> n | _ -> 0 in
       let all = List.map value items in
       [ raw t "≤" [ number t (List.fold_left min max_int all); item ]; raw t "≤" [ item; number t (List.fold_left max min_int all) ] ]
@@ -565,92 +673,203 @@ let rec about_item t xs item =
 
 (* ---- does it follow? ---- *)
 
-let rec holds ?(splits = 4) ?(ran = true) t facts goal =
+(* What is known, and what was asked there already: is this false, with so many others behind it, and with so many facts added up? *)
+type place = { facts : facts; asked : (int * int * int, bool) Hashtbl.t }
+
+let at facts = { facts; asked = Hashtbl.create 8 }
+
+let places_in t goal =
+  let places = Hashtbl.create 64 in
+  let rec go term =
+    if not (Hashtbl.mem places term.id) then (
+      spend t 1;
+      Hashtbl.replace places term.id (Hashtbl.length places);
+      match term.node with Op (_, parts) -> List.iter go parts | _ -> ())
+  in
+  go goal;
+  places
+
+(* The one first that stands first in the question. *)
+let as_asked t found =
+  if List.compare_length_with found 2 < 0 then found
+  else
+    let places = Lazy.force t.places in
+    let place (term, _, _, _, _) = (Option.value ~default:max_int (Hashtbl.find_opt places term.id), term.rank, term.id) in
+    List.sort (fun a b -> compare (place a) (place b)) found
+
+(* A proof starts at the question and looks only at facts that share a number with what is left of it. So it does not matter how much else is known.
+   `depth`: how often a fact may count only because something else was shown to be false. *)
+let rec holds ~splits ~depth ~ran t place goal =
+  let facts = place.facts in
+  spend t 1;
   facts.never
-  || Ids.find_opt goal.id facts.known = Some true
+  || is_known ~depth t place goal true
   ||
   let sum = sum_of t in
+  let at_most = at_most ~splits ~depth t place and holds = holds ~splits ~depth ~ran t in
+  (* The second one is only worked out behind the first. *)
+  let behind first b = let facts = assume ~ran t facts first in at (if splits = 0 then facts else learn ~ran:(if ran then Some [] else None) ~depth:0 t facts b) in
   match goal.node with
   | Op ("true", _) -> true
-  (* The second one is only worked out behind the first. *)
-  | Op ("and", [ a; b ]) -> holds ~splits ~ran t facts a && holds ~splits ~ran t (behind ~splits t (assume ~ran t facts a) b) b
-  | Op ("or", [ a; b ]) -> holds ~splits ~ran t facts a || holds ~splits ~ran t (behind ~splits t (assume ~ran t facts (not_ t a)) b) b
-  | Op ("≤", [ a; b ]) -> at_most ~splits t facts (less_by (sum a) (sum b))
-  | Op ("<", [ a; b ]) -> at_most ~splits t facts (more 1 (less_by (sum a) (sum b)))
-  | Op ("i=", [ a; b ]) -> at_most ~splits t facts (less_by (sum a) (sum b)) && at_most ~splits t facts (less_by (sum b) (sum a))
-  | Op ("f≤", [ a; b ]) -> float_follows facts ~strict:false a b
-  | Op ("f<", [ a; b ]) -> float_follows facts ~strict:true a b || (float_follows facts ~strict:false a b && Ids.find_opt (equal t ~whole:false a b).id facts.known = Some false)
+  | Op ("and", [ a; b ]) -> holds place a && holds (behind a b) b
+  | Op ("or", [ a; b ]) -> holds place a || holds (behind (not_ t a) b) b
+  | Op ("≤", [ a; b ]) -> at_most (less_by (sum a) (sum b))
+  | Op ("<", [ a; b ]) -> at_most (more 1 (less_by (sum a) (sum b)))
+  | Op ("i=", [ a; b ]) -> at_most (less_by (sum a) (sum b)) && at_most (less_by (sum b) (sum a))
+  | Op ("f≤", [ a; b ]) -> float_follows ~depth t place ~strict:false a b
+  | Op ("f<", [ a; b ]) -> float_follows ~depth t place ~strict:true a b || (float_follows ~depth t place ~strict:false a b && is_known ~depth t place (equal t ~whole:false a b) false)
   | Op ("not", [ x ]) -> (
-      Ids.find_opt x.id facts.known = Some false
+      is_known ~depth t place x false
       || match x.node with
-         | Op ("i=", [ a; b ]) -> at_most ~splits t facts (more 1 (less_by (sum a) (sum b))) || at_most ~splits t facts (more 1 (less_by (sum b) (sum a)))
-         | Op ("=", [ a; b ]) -> float_follows facts ~strict:true a b || float_follows facts ~strict:true b a
+         | Op ("i=", [ a; b ]) -> at_most (more 1 (less_by (sum a) (sum b))) || at_most (more 1 (less_by (sum b) (sum a)))
+         | Op ("=", [ a; b ]) -> float_follows ~depth t place ~strict:true a b || float_follows ~depth t place ~strict:true b a
          | _ -> false)
   | _ -> false
 
-(* `settle` asks too often for this. *)
-and behind ~splits t facts b = if splits = 0 then facts else learn ~depth:0 t facts b
+and is_known ~depth t place term truth =
+  List.exists (fun (found, unless) -> found = truth && all_false ~depth t place unless) (Option.value ~default:[] (Ids.find_opt term.id place.facts.known))
+
+and all_false ~depth t place terms =
+  let is_false term =
+    spend t 1;
+    let key = (term.id, depth, t.longest) in
+    match Hashtbl.find_opt place.asked key with
+    | Some found -> found
+    | None ->
+        let found = holds ~splits:0 ~depth:(depth - 1) ~ran:false t place (not_ t term) in
+        Hashtbl.replace place.asked key found;
+        found
+  in
+  terms = [] || (depth > 0 && List.for_all is_false terms)
+
+(* Is the sum at most 0? Takes a term out of it by adding a multiple of something known, again and again. The sum is a whole number: if it were
+   more than 0, m times the sum would be at least m. So it is enough that m times the sum is at most m - 1. *)
+and follows ~depth t place sum =
+  let cut = ref false in
+  (* Sums from which nothing was found, with so many facts more. *)
+  let tried = Hashtbl.create 16 in
+  let facts = place.facts in
+  let limit id n = Ids.find_opt id (if n > 0 then facts.high else facts.low) in
+  (* The largest that it can be if only one number is looked at at a time: 3 - length(a) is at most 3. That needs no search. *)
+  let largest sum =
+    let one id n rest = match (rest, limit id n) with Some rest, Some bound when abs (rest + (n * bound)) < 1 lsl 60 -> Some (rest + (n * bound)) | _ -> None in
+    Ids.fold one sum.parts (Some sum.rest)
+  in
+  (* `unless`: what the last fact needs to be false. *)
+  let rec go left unless sum =
+    spend t (1 + width sum);
+    if not (is_small sum) then false
+    else if match largest sum with Some n -> n <= 0 | None -> false then all_false ~depth t place unless
+    else if Ids.is_empty sum.parts then false
+    else if left = 0 then (cut := true; false)
+    else
+      let key = (sum.rest, Ids.bindings sum.parts) in
+      match Hashtbl.find_opt tried key with
+      | Some more when more >= left -> false
+      | _ ->
+          let all = List.map (fun (id, n) -> (id, n, having facts id n)) (Ids.bindings sum.parts) in
+          (* Each without a limit has to go some time, and the one with the fewest ways first is mostly right. But 2q ≤ a + b and a < b show q < b only if
+             q goes first: half of a whole number is lost otherwise. *)
+          let first (a, n, xs) (b, m, ys) =
+            let or_ other order = if order <> 0 then order else other () in
+            let rank id = (Hashtbl.find t.numbered id).rank in
+            Bool.compare (limit a n <> None) (limit b m <> None)
+            |> or_ (fun () -> List.compare_lengths xs ys)
+            |> or_ (fun () -> Int.compare (rank a) (rank b))
+            |> or_ (fun () -> Int.compare a b)
+          in
+          let take (id, n, _) fact =
+            (fact.unless = [] || depth > 0)
+            &&
+            let m = Ids.find id fact.sum.parts in
+            let by = gcd n m in
+            let n = abs n / by and m = abs m / by in
+            spend t (width fact.sum);
+            go (left - 1) fact.unless (more (1 - m) (combined m sum n fact.sum))
+          in
+          List.for_all (fun (id, n, ways) -> ways <> [] || limit id n <> None) all
+          && all_false ~depth t place unless
+          && (List.exists (fun ((_, _, ways) as one) -> List.exists (take one) ways) (List.sort first all) || (Hashtbl.replace tried key left; false))
+  in
+  (* The short proofs first, or one that needs two facts could come behind thousands that lead nowhere. *)
+  let rec with_at_most n =
+    cut := false;
+    go n [] sum || (if !cut && n = 6 then t.is_cut <- true; !cut && n < t.longest && with_at_most (n + 1))
+  in
+  with_at_most 1
 
 (* min(a, b) is one of the two, and so is the value of an `if`: then it has to be true for both. *)
-and at_most ~splits t facts sum =
-  follows t facts sum
-  || splits > 0
-     &&
-     let two id n =
-       match (Hashtbl.find t.numbered id).node with
-       | Op ("if", [ test; a; b ]) -> Some (id, n, test, a, b)
-       | Op ("min", [ a; b ]) when n < 0 -> Some (id, n, raw t "≤" [ a; b ], a, b)
-       | Op ("max", [ a; b ]) when n > 0 -> Some (id, n, raw t "≤" [ b; a ], a, b)
-       | _ -> None
-     in
-     match Seq.find_map (fun (id, n) -> two id n) (Ids.to_seq sum.parts) with
-     | None -> false
-     | Some (id, n, test, a, b) ->
-         let instead x = added { sum with parts = Ids.remove id sum.parts } (scaled n (sum_of t x)) in
-         let one test x =
-           let facts = assume t facts test in
-           facts.never || at_most ~splits:(splits - 1) t (learn ~depth:0 t facts x) (instead x)
-         in
-         one test a && one (not_ t test) b
-
-(* Says what follows from several things together: a ≠ b and a ≤ b make a < b; and of two one remains if the other one is false. *)
-let settle t facts =
-  let rec go left facts =
-    if left = 0 || facts.never || t.steps < 0 then facts
-    else
-      let changed = ref false in
-      let different facts sum =
-        let less sum = changed := true; add_sum facts (more 1 sum) in
-        let turned = scaled (-1) sum in
-        if follows t facts sum then less sum else if follows t facts turned then less turned else { facts with apart = sum :: facts.apart }
-      in
-      let facts = List.fold_left different { facts with apart = [] } facts.apart in
-      let one facts (a, b, ran) =
-        let is_false x = holds ~splits:0 ~ran t facts (not_ t x) in
-        let take x = changed := true; assume ~ran t facts x in
-        if holds ~splits:0 ~ran t facts a || holds ~splits:0 ~ran t facts b then facts
-        else if is_false a then take b
-        else if is_false b then take a
-        else { facts with either = (a, b, ran) :: facts.either }
-      in
-      let facts = List.fold_left one { facts with either = [] } (List.rev facts.either) in
-      if !changed then go (left - 1) facts else facts
+and at_most ~splits ~depth t place sum =
+  let two (id, n) =
+    let term = Hashtbl.find t.numbered id in
+    match term.node with
+    | Op ("if", [ test; a; b ]) -> Some (term, n, test, a, b)
+    | Op ("min", [ a; b ]) when n < 0 -> Some (term, n, raw t "≤" [ a; b ], a, b)
+    | Op ("max", [ a; b ]) when n > 0 -> Some (term, n, raw t "≤" [ b; a ], a, b)
+    | _ -> None
   in
-  go 4 facts
+  match if splits = 0 || not (is_small sum) then [] else as_asked t (List.filter_map two (Ids.bindings sum.parts)) with
+  | [] -> follows ~depth t place sum
+  | (term, n, test, a, b) :: _ ->
+      let instead x = added { sum with parts = Ids.remove term.id sum.parts } (scaled n (sum_of t x)) in
+      let one test x =
+        let facts = assume t place.facts test and sum = instead x in
+        if splits = 1 && List.exists (fun part -> two part <> None) (Ids.bindings sum.parts) then t.is_cut <- true;
+        facts.never || at_most ~splits:(splits - 1) ~depth t (at (learn ~depth:0 t facts x)) sum
+      in
+      one test a && one (not_ t test) b
 
-(* First without what follows from several things together: 20 lines with a max about something else used up all steps, and then not even what stands
-   in the function's own `requires` was proven. It is also cheaper. *)
+(* Is there a way from a to b over things known? It starts at the end that is no number written out: about 0.0 something is known of everything. *)
+and float_follows ~depth t place ~strict a b =
+  let up = match a.node with Real _ -> false | _ -> true in
+  let start, goal, facts = if up then (a, b, place.facts.above) else (b, a, place.facts.below) in
+  let on_the_way x y = if up then x <= y else y <= x in
+  let seen = Hashtbl.create 16 in
+  let rec go strict from =
+    Hashtbl.replace seen (from.id, strict) ();
+    let is_there = if from.id = goal.id then not strict else match (from.node, goal.node) with Real x, Real y -> on_the_way x y (* and not the same *) | _ -> false in
+    let over one =
+      spend t 1;
+      let is_next, less = match (from.node, one.near.node) with Real x, Real y -> (on_the_way x y, one.less || x <> y) | _ -> (true, one.less) in
+      let strict = strict && not less in
+      is_next && (not (Hashtbl.mem seen (one.far.id, strict))) && all_false ~depth t place one.only_if_not && go strict one.far
+    in
+    is_there || List.exists over (Option.value ~default:[] (Ids.find_opt (key from) facts))
+  in
+  go strict start
+
+type verdict = Proven | Unsaid (* by anything that is known here *) | Too_much (* to work out, so nobody knows *)
+
+(* For a term or a fact, and for a question. *)
+let enough = 20_000
+
+(* Do they have a name or a call in common? *)
+let share a b =
+  let rec go seen term = if Hashtbl.mem seen term.id then () else (Hashtbl.replace seen term.id (); match term.node with Op (_, parts) -> List.iter (go seen) parts | _ -> ()) in
+  let inside terms = let seen = Hashtbl.create 64 in List.iter (go seen) terms; seen in
+  let is_unknown term = match term.node with Number _ | Real _ | Op (_, []) -> false | _ -> true in
+  let rec any seen others term = is_unknown term && Hashtbl.mem others term.id || (not (Hashtbl.mem seen term.id)) && (Hashtbl.replace seen term.id (); match term.node with Op (_, parts) -> List.exists (any seen others) parts | _ -> false) in
+  any (Hashtbl.create 64) (inside b) a
+
+(* First what is cheap, and mostly enough: few facts, and none that has a condition. Each try has its own steps, so that one that leads nowhere
+   does not use up those of the next one. *)
 let proven t facts goal =
-  let steps = t.steps in
-  (holds ~splits:0 t (learn ~depth:0 t facts goal) goal && t.steps >= 0)
-  ||
-  (t.steps <- steps;
-   let facts = settle t (learn ~depth:0 t facts goal) in
-   holds t facts goal && t.steps >= 0)
+  t.places <- lazy (places_in t goal);
+  t.is_cut <- false;
+  let within otherwise work =
+    t.steps <- enough;
+    try work () with Too_much_work -> t.is_cut <- true; otherwise
+  in
+  let place = at (within facts (fun () -> learn ~depth:0 t facts goal)) in
+  let ask (splits, depth, longest) =
+    t.longest <- longest;
+    within false (fun () -> holds ~splits ~depth ~ran:true t place goal)
+  in
+  if List.exists ask [ (0, 0, 2); (4, 1, 2); (4, 0, 6); (4, 2, 6) ] then Proven else if t.is_cut || (facts.skipped <> [] && share goal facts.skipped) then Too_much else Unsaid
 
 (* ---- through a function ---- *)
 
-type call = { at : Syntax.pos; callee : string; words : string (* average requires ¬isEmpty(scores) *); is_proven : bool }
+type call = { at : Syntax.pos; callee : string; words : string (* average requires ¬isEmpty(scores) *); is_proven : bool; is_too_much : bool (* to work out *) }
 
 (* What must(x) requires is what it is for: it says that somebody knows better. *)
 let is_asked id = not (List.mem id [ "Option.must"; "Result.must" ])
@@ -711,9 +930,13 @@ let calls ~find ~looked ~table constants (functions : func list) =
   let has_function = holds_function table in
   let found = ref [] in
   let through (f : func) =
-    let t = { find; constants; looked; has_function; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; steps = 0 } in
-    let term env e = t.steps <- max t.steps 20_000; term t env e in
-    let assume facts x = t.steps <- max t.steps 20_000; assume t facts x in
+    let t = { find; constants; looked; has_function; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
+    let term env e = t.steps <- 10 * enough; term t env e in
+    (* All of it or nothing: with half of it, what is known of a term would depend on which line was the first to need it. *)
+    let assume facts x =
+      t.steps <- enough;
+      try assume t facts x with Too_much_work -> { facts with skipped = x :: facts.skipped }
+    in
     (* Gives what is known behind it: also that the condition was true, since otherwise the program has stopped. *)
     let required facts at callee values =
       let g = find callee in
@@ -723,18 +946,22 @@ let calls ~find ~looked ~table constants (functions : func list) =
         let env = List.fold_left2 (fun env (pattern, _) value -> bind t env pattern value) Names.empty g.params values in
         let one facts (condition : condition) =
           let goal = term env condition.test in
-          t.steps <- 20_000;
-          let is_proven = is_asked callee && proven t facts goal in
-          (* A place that is surely none is a mistake, and no question: update(xs, length(xs), f). *)
-          let is_wrong () = t.steps <- 20_000; proven t facts (not_ t goal) in
-          if is_asked callee && ((not (is_place g condition)) || ((not is_proven) && is_wrong ())) then found := { at; callee; words = condition.words; is_proven } :: !found;
-          t.steps <- 20_000;
+          if is_asked callee then (
+            let verdict = proven t facts goal in
+            (* A place that is surely none is a mistake, and no question: update(xs, length(xs), f). *)
+            let is_wrong () = proven t facts (not_ t goal) = Proven in
+            if (not (is_place g condition)) || (verdict <> Proven && is_wrong ()) then
+              found := { at; callee; words = condition.words; is_proven = verdict = Proven; is_too_much = verdict = Too_much } :: !found);
           assume facts goal
         in
         List.fold_left one facts g.requires)
     in
+    (* Nothing is asked in it, and it does not leave. Then it does not matter what is known there: it is forgotten behind it. *)
+    let rec is_quiet (e : expr) = (match e.e with Return _ | Try { e = Case (1, _); _ } -> false | Global (id, _) -> id <> ".stop" && id <> ".impossible" && (find id).requires = [] | _ -> true) && List.for_all is_quiet (children e) in
     let rec go env facts (e : expr) =
       match e.e with
+      | If (test, yes, no) when is_quiet yes && is_quiet no -> go env facts test
+      | Match (value, arms) when List.for_all (fun (arm : arm) -> is_quiet arm.body && Option.fold ~none:true ~some:is_quiet arm.guard) arms -> go env facts value
       | If (test, yes, no) ->
           let facts = go env facts test in
           let known = term env test in
@@ -767,7 +994,8 @@ let calls ~find ~looked ~table constants (functions : func list) =
           (match after with [ only ] -> only | [] -> { facts with never = true } | _ -> facts)
       | Try value ->
           let facts = go env facts value in
-          assume facts (tagged t ~two:true 0 (term env value))
+          (* Ok is 0. For an Option it would be the 1. *)
+          (match look value.ty with Con ("Result", _) -> assume facts (tagged t ~two:true 0 (term env value)) | _ -> facts)
       | Return value -> { (go env facts value) with never = true }
       | Call ({ e = Global (id, _); _ }, arguments) ->
           let position = gets_item id in

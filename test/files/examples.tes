@@ -1,0 +1,92 @@
+at(xs: Array I64, i: I64) → I64
+  requires 0 ≤ i < length(xs)
+  ← xs[i]
+same(a: Array I64, b: Array I64) → I64
+  requires length(a) = length(b)
+  ← length(a)
+e01(xs: Array I64, i: I64) → I64
+  ←
+  if 0 ≤ i < length(xs) then at(xs, i) else 0
+e02(xs: Array I64) → I64
+  ←
+  guard ¬isEmpty(xs) else 0
+  at(xs, 0)
+e03(xs: Array I64) → I64
+  ←
+  same(xs, map(xs, x ↦ x + 1))
+e04(xs: Array I64) → I64
+  ←
+  same(xs, drop(xs, 1))
+e05(xs: Array I64) → I64
+  ←
+  same([..xs, 1], [1, ..xs])
+e06(xs: Array I64, ys: Array I64, i: I64) → I64
+  requires 0 ≤ i < length(xs)
+  requires length(ys) = length(xs) + 1
+  ←
+  at(ys, i)
+e07(xs: Array I64, i: I64) → I64
+  requires 1 ≤ i < length(xs)
+  ←
+  at(xs, i - 1)
+e08(xs: Array I64, low: I64, high: I64) → I64
+  requires 0 ≤ low ≤ high
+  requires high < length(xs)
+  ←
+  at(xs, (low + high) // 2)
+e09(xs: Array I64, k: I64) → I64
+  requires length(xs) ≥ 1
+  ←
+  at(xs, modulo(k, length(xs)))
+e10(cells: Array I64, rows: I64, columns: I64, r: I64, c: I64) → I64
+  requires length(cells) = rows × columns
+  requires 0 ≤ r < rows
+  requires 0 ≤ c < columns
+  ←
+  at(cells, r × columns + c)
+e11(a: Array I64, b: Array I64, c: Array I64) → I64
+  ←
+  if length(a) = length(b) ∧ length(b) = length(c) then same(a, c) else 0
+e12(xs: Array I64) → I64
+  ←
+  same(filter(xs, x ↦ x > 0), filter(xs, x ↦ x > 0))
+e13(xs: Array I64) → I64
+  ←
+  some ← filter(xs, x ↦ x > 0)
+  same(some, sort(some))
+e14(xs: Array I64, n: I64) → I64
+  requires 0 ≤ n ≤ length(xs)
+  ←
+  same([..take(xs, n), ..drop(xs, n)], xs)
+e15(xs: Array I64, k: I64, i: I64) → I64
+  requires length(xs) = 3 × k
+  requires 0 ≤ i < k
+  ←
+  at(xs, 3 × i + 2)
+e16(a: Array I64, b: Array I64, force: Bool) → I64
+  ←
+  if length(a) = length(b) ∨ force then same(a, b) else 0
+e17(xs: Array I64, ys: Array I64) → I64
+  requires length(xs) = length(ys)
+  ←
+  fold(xs, 0, (i, x) ↦ if at(ys, i) = x then i + 1 else i)
+e18(xs: Array I64, i: I64) → I64
+  requires 0 ≤ i ≤ length(xs)
+  ←
+  if i = length(xs) then 0 else at(xs, i) + e18(xs, i + 1)
+e19(xs: Array I64, ys: Array I64) → I64
+  requires length(xs) = length(ys)
+  ←
+  sum(map(enumerate(xs), ((i, x)) ↦ x × at(ys, i)))
+e20(xs: Array I64, big: Bool) → I64
+  ←
+  same(if big then map(xs, x ↦ x × 2) else xs, xs)
+e21(xs: Array I64, i: I64) → I64
+  requires 0 ≤ i
+  requires i × i < length(xs)
+  ←
+  at(xs, i)
+e22(xs: Array I64) → I64
+  requires length(xs) ≥ 2
+  ←
+  at(xs, length(xs) // 2)

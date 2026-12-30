@@ -716,7 +716,11 @@ let hinted () =
   apart (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
       let said, proven, wrong = Proven_random.run 1 8 in
-      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %d" (proven > 100) wrong) ~wanted:"true 0")
+      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %d" (proven > 100) wrong) ~wanted:"true 0";
+      let said, proven, wrong = Steady.random 1 2 in
+      check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > 30) :: wrong)) ~wanted:"true";
+      let got = match Steady.changes ~many:Steady.some (Build.read_file Steady.examples) with Error why -> why | Ok (n, proven, wrong) -> String.concat "\n" (Printf.sprintf "%d of %d" proven n :: wrong) in
+      check "steady: the examples of the note" ~got ~wanted:"21 of 26")
 
 (* What it says about dropped states can be done, and the program is a good one then. *)
 let advised () =

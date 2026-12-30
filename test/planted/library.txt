@@ -194,5 +194,5 @@ src/proven.ml
 
 == a place that is surely none gives no hint
 src/proven.ml
--- ((not is_proven) && is_wrong ())
-++ ((not is_proven) && is_wrong () && false)
+-- if (not (is_place g condition)) || (verdict <> Proven && is_wrong ()) then
+++ if (not (is_place g condition)) || (verdict <> Proven && is_wrong () && false) then

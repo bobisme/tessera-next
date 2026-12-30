@@ -95,6 +95,13 @@ src/proven.ml
 
 == 0.0 ≤ x says that x is not 0.0
 src/proven.ml
+<<<<<<< HEAD
+--          | Op ("=", [ a; b ]) -> float_follows ~depth t place ~strict:true a b || float_follows ~depth t place ~strict:true b a
+++          | Op ("=", [ a; b ]) -> float_follows ~depth t place ~strict:false a b || float_follows ~depth t place ~strict:false b a
+||||||| 759f3cf7
+--          | Op ("=", [ a; b ]) -> float_follows facts ~strict:true a b || float_follows facts ~strict:true b a
+++          | Op ("=", [ a; b ]) -> float_follows facts ~strict:false a b || float_follows facts ~strict:false b a
+=======
 --          | Op ("=", [ a; b ]) -> float_follows facts ~strict:true a b || float_follows facts ~strict:true b a
 ++          | Op ("=", [ a; b ]) -> float_follows facts ~strict:false a b || float_follows facts ~strict:false b a
 
@@ -114,3 +121,4 @@ src/lower.ml
 lib/prelude.tes
 --   else F64.nearAtan(-1.0 ÷ x, 1.57079632679489655800e+00, 6.12323399573676603587e-17)
 ++   else F64.nearAtan(-2.0 ÷ (x + x), 1.57079632679489655800e+00, 6.12323399573676603587e-17)
+>>>>>>> main

@@ -1,5 +1,5 @@
 (executables
- (names suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says count_made made_same)
+ (names suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says count_made made_same)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
