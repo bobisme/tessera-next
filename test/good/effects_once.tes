@@ -1,0 +1,60 @@
+# What comes from something with an effect is equal to nothing but itself, so what is known of it holds for this value. And what has no effect gives the same twice,
+# also behind a name, a gap or a field. All of this is proven, or check would refuse it.
+use std.fs
+
+need(n: I64[2..]) → I64 ← n
+both(a: Array I64 [n], b: Array I64 [n]) → I64 ← length(a) + length(b)
+plus(k: I64, n: I64) → I64 ← k + n
+adder(k: I64) → (I64 → I64) ← n ↦ n + k
+
+type Source ← ⟨read: String → I64, k: I64⟩
+ask(s: Source, path: String) → I64 ← s.read(path)
+
+size(path: String) → I64[0..]
+  uses fs.read
+  ← if fs.readText(path) is Ok(text) then length(text) else 0
+
+oneAnswer(path: String) → I64
+  uses fs.read
+  ←
+  n ← size(path)
+  all ← map([path], size)
+  need(if n ≥ 2 then n else 2) + (if all[0] ≥ 2 then need(all[0]) else 0)
+
+inTheTest(path: String) → I64
+  uses fs.read
+  ← if fs.readText(path) is Ok(text) ∧ length(text) ≥ 2 then need(length(text)) else 0
+
+inTheGuard(path: String) → I64
+  uses fs.read
+  ← match fs.readText(path)
+    Ok(text) if length(text) ≥ 2 → need(length(text))
+    _ → 0
+
+asManyAnswers(paths: Array String) → I64
+  uses fs.read
+  ← both(map(paths, size), map(paths, size))
+
+# The function may do anything, but the number beside it is one number, and there are as many functions as before.
+beside(s: Source, all: Array (String → I64)) → I64 ← if s.k ≥ 2 ∧ length(all) ≥ 2 then need(s.k) + need(length(all)) else 0
+asMany(f: String → I64, paths: Array String) → I64 ← both(map(paths, f), map(paths, f))
+
+quiet(n: I64) → I64 ←
+  up ← (k: I64) ↦ k + 5
+  twice ← (k: I64) ↦ up(up(k))
+  add ← adder(3)
+  next ← plus(1, _)
+  (down, k) ← ((k: I64) ↦ k - 1, n)
+  s: Source ← ⟨read: text ↦ length(text) + n, k⟩
+  a ← if map([n], up)[0] ≥ 2 then need(map([n], up)[0]) else 0
+  b ← if map([n], twice)[0] ≥ 2 then need(map([n], twice)[0]) else 0
+  c ← if map([n], add)[0] ≥ 2 then need(map([n], add)[0]) else 0
+  d ← if map([n], next)[0] ≥ 2 then need(map([n], next)[0]) else 0
+  e ← if map([n], down)[0] ≥ 2 then need(map([n], down)[0]) else 0
+  f ← if ask(s, "x") ≥ 2 then need(ask(s, "x")) else 0
+  a + b + c + d + e + f
+
+test "without effects"
+  assert quiet(1) = 6 + 11 + 4 + 2 + 0 + 2 ∧ quiet(-9) = 0
+  assert beside(⟨read: length, k: 3⟩, [length, length]) = 5 ∧ beside(⟨read: length, k: 1⟩, []) = 0
+  assert asMany(length, ["a", "b"]) = 4

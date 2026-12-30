@@ -204,6 +204,25 @@ let opened ty sign body =
     [ (case 0 [] (step ty), body); (name "wrong" (step ty), local "wrong" (step ty)) ]
     (step ty)
 
+(* Only a value that keeps the lengths and limits in its type is made: nobody has proven anything about a text. `place`: that of each part, and `own` its local. *)
+let if_it_fits program ty tag ~own ~place found body =
+  let one (rule : Rules.rule) rest =
+    let limit = Option.get rule.holds.limit and yes a b = make bool (If (a, b, truth false)) and at_most a b = make bool (Compare (Syntax.Le, a, b)) in
+    let number n = make i64 (Int n) in
+    (* 2 × n has to fit into 64 bits, or this would stop. *)
+    let most = Int64.div 0x4000_0000_0000_0000L (Int64.max 1L rule.weight) in
+    let is_small i = let n = local (own i) i64 in yes (at_most (number (Int64.neg most)) n) (at_most n (number most)) in
+    let test = List.fold_right (fun i test -> yes (is_small i) test) rule.needs rule.holds.test in
+    let shown e = make string (Show e) in
+    let which = if limit.range = "" then "" else Printf.sprintf ", which is [%s]" limit.range in
+    let expected = Printf.sprintf "expected %s%s, found %s" limit.wants which (if limit.is_length then "the length " else "") in
+    let it = Rules.measure program.types rule.value in
+    let names = List.concat_map (fun (name, value) -> [ text (Printf.sprintf ", and %s is " name); shown value ]) rule.names in
+    let why = make string (Join (text expected :: shown it :: names)) in
+    make rest.ty (If (test, rest, call "Json.refuse" [ ty ] [ text (place rule.part); why; found ] rest.ty))
+  in
+  List.fold_right one (Rules.of_type ~own program.types ty tag) body
+
 let read_tuple ty parts =
   let count = List.length parts in
   let rec go i from found = function
@@ -289,9 +308,10 @@ let read_record program own ty type_name arguments fields =
     choose index (List.map2 arm fields slots @ [ (any i64, call ".stop" [ step ty ] [ text "Json.member gave a number too large" ] (step ty)) ]) (step ty)
   in
   let product ty fields = make ty (Product (List.map (fun (i, _, part) -> local (value i) part) fields)) in
-  (* Each of these fields from its slot, or what stands for it, then the whole. *)
+  let whole = if_it_fits program ty 0 ~own:value ~place:(fun i -> place (fst (List.nth fields i))) found_so_far (good ty (product ty numbered) (local "next" i64) found_so_far) in
+  (* Each of these fields from its slot, or what stands for it, then `whole`. *)
   let rec all ty whole = function
-    | [] -> good ty (product ty whole) (local "next" i64) found_so_far
+    | [] -> whole
     | (i, field, part) :: rest -> (
         let there = case 1 [ name (value i) part; any i64; any found ] (step part) in
         let slot = local (slot i) (step part) in
@@ -306,7 +326,7 @@ let read_record program own ty type_name arguments fields =
   let state, empty, known, finished =
     if List.length fields <= most_alone then
       let next i slots found = go_on (local "next" i64) ~hint:(int (i + 1)) found slots in
-      (List.map (fun (i, _, part) -> (slot i, step part)) numbered, empty numbered, read_field ty numbered slots next, all ty numbered numbered)
+      (List.map (fun (i, _, part) -> (slot i, step part)) numbered, empty numbered, read_field ty numbered slots next, all ty whole numbered)
     else
       let group g fields =
         let read = Tuple (List.map (fun (_, _, part) -> step part) fields) and values = Tuple (List.map (fun (_, _, part) -> part) fields) in
@@ -316,7 +336,7 @@ let read_record program own ty type_name arguments fields =
         let reads = Printf.sprintf "%s %d" loop g and takes = Printf.sprintf "%s %d at the end" loop g in
         let next _ slots found = good read (make read (Product slots)) (local "next" i64) found in
         define program reads (parameters @ [ ("index", i64); ("start", i64); ("found", found); (own, read) ]) (step read) (apart (read_field read fields slots next));
-        define program takes [ ("next", i64); ("found", found); (own, read) ] (step values) (apart (all values fields fields));
+        define program takes [ ("next", i64); ("found", found); (own, read) ] (step values) (apart (all values (good values (product values fields) (local "next" i64) found_so_far) fields));
         (fields, own, read, values, reads, takes)
       in
       let groups = List.mapi group (in_groups numbered) in
@@ -339,7 +359,7 @@ let read_record program own ty type_name arguments fields =
               make (step ty) (If (make bool (Compare (Syntax.Le, index, int last)), here, known rest))
       in
       let rec finished = function
-        | [] -> good ty (product ty numbered) (local "next" i64) found_so_far
+        | [] -> whole
         | ((fields, _, _, values, _, takes), group) :: rest ->
             let parts = { p = PProduct (List.map (fun (i, _, part) -> name (value i) part) fields); pty = values } in
             or_wrong values (call takes [] [ local "next" i64; found_so_far; group ] (step values)) (case 1 [ parts; any i64; any found ] (step values)) (finished rest)
@@ -387,11 +407,21 @@ let read_cases program own ty cases =
       let value = local "value" inner in
       let values = match parts with [ _ ] -> [ value ] | _ -> List.mapi (fun i ty -> make ty (Part (value, i))) parts in
       let next = local "next" i64 in
+      let made =
+        let found = call "Json.within" [] [ nothing_found; text (place word); local "more" found ] found in
+        let made values = good ty (make ty (Case (tag, values))) (local "end" i64) found in
+        if not (Rules.has_rule program.types ty tag) then made values
+        else
+          let own = Printf.sprintf "held.%d" in
+          let place i = place word ^ if List.length parts = 1 then "" else Printf.sprintf "[%d]" i in
+          let body = if_it_fits program ty tag ~own ~place found (made (List.mapi (fun i ty -> local (own i) ty) parts)) in
+          fst (List.fold_right (fun value (body, i) -> (bind (own i) value body, i - 1)) values (body, List.length parts - 1))
+      in
       let close =
         (* Behind the } nothing may be skipped: blanks there belong to whoever comes next, and do no harm. *)
         bind "end" (behind next '}')
           (if_there (local "end" i64)
-             (good ty (make ty (Case (tag, values))) (local "end" i64) (call "Json.within" [] [ nothing_found; text (place word); local "more" found ] found))
+             made
              (broken ty next "} behind the only case" nothing_found))
       in
       let read_it =
@@ -474,7 +504,8 @@ let read_body program own ty =
           choose (read inner at deeper)
             [
               ( is_good inner (name "value" inner) "next" "more",
-                good ty (make ty (Case (0, [ local "value" inner ]))) (local "next" i64) (local "more" found) );
+                if_it_fits program ty 0 ~own:(fun _ -> "value") ~place:(fun _ -> "") (local "more" found)
+                  (good ty (make ty (Case (0, [ local "value" inner ]))) (local "next" i64) (local "more" found)) );
               (name "wrong" (step inner), hand_on ~place:"" inner ty (local "wrong" (step inner)) nothing_found);
             ]
             (step ty)

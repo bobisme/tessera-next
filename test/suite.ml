@@ -329,6 +329,27 @@ nots(e: E) → I64 ← match e
 property "a part of a tree"
   for e: E
     assert most(e) < 500 ∨ nots(e) < 2
+
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type Report [n] ← ⟨table: Table [n], twice: Array I64 [2 × n], at: Index [n]⟩
+type Sale ← Sold(I64[10..]) | Both(I64[5..], Array I64 [2..=3])
+
+property "columns get shorter together"
+  for r: Report
+    assert r.at < 1
+property "a limit stays"
+  for s: Sale
+    assert match s
+      Sold(_) → true
+      Both(n, _) → n < 5
+property "an array beside a table"
+  for t: Table, more: Array I64
+    assert length(more) ≠ length(t.ages) ∨ length(more) < 2
+
+type Counted ← ⟨n: I64[0..], kids: Array Counted [n]⟩
+property "a tree that counts"
+  for c: Counted
+    assert c.n < 13
 |},
     {|FAILED "a stop"
   stopped: line 6: index 2 is out of bounds, the length is 2
@@ -346,7 +367,20 @@ FAILED "the same"
 FAILED "a part of a tree"
   line 28: this does not hold
   with e = E.Not(E.Add(E.Not(E.Num(0)), E.Num(500)))
-4 tests run, 4 failed
+FAILED "columns get shorter together"
+  line 36: this does not hold
+  with r = ⟨table: ⟨names: ["", ""], ages: [0, 0]⟩, twice: [0, 0, 0, 0], at: 1⟩
+FAILED "a limit stays"
+  line 39: this does not hold
+  with s = Sale.Both(5, [0, 0])
+FAILED "an array beside a table"
+  line 44: this does not hold
+  with t = ⟨names: ["", ""], ages: [0, 0]⟩
+  with more = [0, 0]
+FAILED "a tree that counts"
+  line 49: this does not hold
+  with c = ⟨n: 13, kids: [⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩]⟩
+8 tests run, 8 failed
 |} )
 
 let small_ones () =
@@ -847,14 +881,16 @@ let hinted () =
   apart (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
       (* From 90 on: among these 8 are some that find each of the wrong proofs for functions that call themselves or each other (planted/sizes.txt). *)
-      let said, proven, stops, wrong = Proven_random.run 90 8 in
+      let said, proven, stops, of_types, wrong = Proven_random.run 90 8 in
       (* If the evaluator did not look at lengths and limits any more, no wrong proof of one would be found. *)
-      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %d" (proven > 100) (stops > 20) wrong) ~wanted:"true true 0";
+      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %d" (proven > 100) (stops > 20) (of_types > 20) wrong) ~wanted:"true true true 0";
       let said, proven, wrong = Steady.random 1 2 in
       check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > 30) :: wrong)) ~wanted:"true";
       let got = match Steady.changes ~many:Steady.some (Build.read_file Steady.examples) with Error why -> why | Ok (n, proven, wrong) -> String.concat "\n" (Printf.sprintf "%d of %d" proven n :: wrong) in
       (let said, wrong = Odd_types.random 1 25 in
        check said ~got:(String.concat "\n" wrong) ~wanted:"");
+      (let said, wrong = Odd_types.random ~sized:true 1 12 in
+       check ("with lengths and limits: " ^ said) ~got:(String.concat "\n" wrong) ~wanted:"");
       check "steady: the examples of the note" ~got ~wanted:"21 of 26")
 
 (* What it says about dropped states can be done, and the program is a good one then. *)
@@ -903,8 +939,13 @@ let without_end () =
     ("2: Grow.< " ^ words);
   (* A generic function can be called with everything, so only the build sees these. The place is the call that led there. *)
   refused "a text" (grow ^ "shown(x: a) → String ← f\"{x}\"\ntest \"a\"\n  assert shown(Grow.On(1, Grow.Stop)) = \"\"\n") "4: shown with Grow I64 leads to more and more types, and no code can be made for types without end; write the text yourself, below type Grow a: f\"{value}\" ← …";
-  let drawn = match mistakes "p.tes" "type Node ← ⟨value: I64, next: Node⟩\nproperty \"p\"\n  for x: Node\n    assert x = x\n" with Error found -> found | Ok program -> (Eval.run_tests program).out in
-  check "a record without a value is not drawn" ~got:drawn ~wanted:"FAILED \"p\"\n  stopped: Node has no value: each one would have to contain another\n1 tests run, 1 failed\n";
+  List.iter
+    (fun (name, fields) ->
+      let text = "type Node ← ⟨" ^ fields ^ "⟩\nproperty \"p\"\n  for x: Node\n    assert x = x\n" in
+      let drawn = match mistakes "p.tes" text with Error found -> found | Ok program -> (Eval.run_tests program).out in
+      check ("a record without a value is not drawn" ^ name) ~got:drawn ~wanted:"FAILED \"p\"\n  stopped: Node has no value: each one would have to contain another\n1 tests run, 1 failed\n")
+    [ ("", "value: I64, next: Node"); (", with a limit", "value: I64[0..], next: Node"); (", with an array that is never empty", "value: I64, others: Array Node [1..]");
+      (", with one more than another has", "values: Array I64 [n], n: I64[0..], others: Array Node [n + 1]"); (", with a number that is never 0", "n: I64[1..], others: Array Node [n]") ];
   refused "one step at a time" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   refused "in two ways" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   let ten x = "(" ^ String.concat ", " (List.init 10 (fun _ -> x)) ^ ")" in
@@ -1076,7 +1117,7 @@ let results () =
   (* What the evaluator said. The key has to change with its files, the library, the program and what the evaluator does with it. *)
   (* not_in_tessera.ml: whoever uses it in types.ml changes nothing in the evaluator. *)
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
-    ~wanted:"derived drawn eval json letter_tables letters lexer outside ranges syntax typed types";
+    ~wanted:"derived drawn eval json letter_tables letters lexer outside ranges rules syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "lexer" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
   let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in

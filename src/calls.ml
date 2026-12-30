@@ -30,8 +30,9 @@ let constant_value ?(locals = []) env name =
       world.open_constants := name :: !(world.open_constants);
       let env = { env with world; locals; tparams = []; given = []; returns = None; later = ref [] } in
       (* A default can have the type parameters of its field, which were looked at with the type. *)
-      let env = match annotation with Some typ when is_default name -> { env with tparams = Type_names.variables (Type_names.resolve world ~library:env.in_library typ) } | _ -> env in
-      let ty = match annotation with Some typ -> resolve_in env typ | None -> fresh () in
+      let env = match annotation with Some typ when is_default name -> { env with tparams = Type_names.variables (fst (Type_names.direct world ~library:env.in_library typ)) } | _ -> env in
+      (* Whoever takes the default is asked whether it keeps a limit in the type of its field. *)
+      let ty = match annotation with Some typ when is_default name -> fst (Type_names.direct world ~library:env.in_library typ) | Some typ -> resolve_in env typ | None -> fresh () in
       let around = !without_types in
       without_types := [];
       let value = Fun.protect ~finally:(fun () -> without_types := around) (fun () -> in_function None (fun () -> expr env ty source)) in
@@ -408,7 +409,7 @@ let value env want e name =
       else if (match look want with Con (key, _) -> key = case.type_name | _ -> false) then error e.pos "%s holds something; write it behind that in brackets: %s(…)" name name
       else
         (* map(found, Some). No name of a program has a space. *)
-        let params = List.mapi (fun i _ -> Printf.sprintf "part %d" i) case.parts in
+        let params = List.mapi (fun i _ -> T.of_case ^ string_of_int i) case.parts in
         let at p = { p; ppos = e.pos } in
         let arguments = List.map (fun p -> { e = Name p; pos = e.pos }) params in
         let params = List.map (fun p -> { name = at (PName p); ptype = None }) params in

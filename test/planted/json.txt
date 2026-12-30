@@ -10,8 +10,8 @@ src/json.ml
 
 == unknown fields inside of a case are forgotten
 src/json.ml
---              (good ty (make ty (Case (tag, values))) (local "end" i64) (call "Json.within" [] [ nothing_found; text (place word); local "more" found ] found))
-++              (good ty (make ty (Case (tag, values))) (local "end" i64) nothing_found)
+--         let made values = good ty (make ty (Case (tag, values))) (local "end" i64) found in
+++         let made values = ignore found; good ty (make ty (Case (tag, values))) (local "end" i64) nothing_found in
 
 == the word of a case is not written
 src/json.ml

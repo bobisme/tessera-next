@@ -1,0 +1,161 @@
+== a second field of length n is not asked
+src/rules.ml
+--       | Some { size = Exactly _; _ } when just_named table field sized <> None && d.length = Some (Option.get (just_named table field sized), i) -> None
+++       | Some { size = Exactly _; _ } when just_named table field sized <> None && d.length <> None -> None
+
+== a field n: I64 is not the length n
+src/rules.ml
+-- let is_named n (fields : (string * ty) list) = List.find_index (fun (name, ty) -> name = n && look ty = i64) fields
+++ let is_named n (fields : (string * ty) list) = List.find_index (fun (name, ty) -> name = n && look ty = i64 && List.length fields > 9) fields
+
+== the same numbers in a type with limits and one without are the same value
+src/proven.ml
+--   | Int _ | Constant _ | Case _ | Product _ | Array _ | Lambda _ -> [ e.ty ]
+++   | Case _ | Product _ -> []
+++   | Int _ | Constant _ | Array _ | Lambda _ -> [ e.ty ]
+
+== two values read from one text have one type
+src/proven.ml
+--   | Global (_, types) | Call ({ e = Global (_, types); _ }, _) -> types
+++   | Call _ -> []
+++   | Global (_, types) -> types
+
+== the text of a number is that of a character
+src/proven.ml
+--   | _ -> e.ty :: List.map (fun (part : expr) -> part.ty) (children e)
+++   | _ -> [ e.ty ]
+
+== the types do not count for whether two values are the same
+src/proven.ml
+--   let key = (name, ids parts, if once then [ -1 - Hashtbl.length t.terms ] else ids types) in
+++   let key = (name, ids parts, if once then [ -1 - Hashtbl.length t.terms ] else if types = [] then ids types else []) in
+
+== in the promise of a generic function its type parameter stands for one type
+src/proven.ml
+-- let of_types (f : func) types = if List.compare_lengths f.types types = 0 then
+++ let of_types (f : func) types = if List.compare_lengths f.types types = 0 && f.id = "" then
+
+== a type inside of another one does not count
+src/proven.ml
+--   let one name parts = intern t ~types:(List.map (type_term t env) parts) (type_named name) [] Type in
+++   let one name parts = ignore (List.map (type_term t env) parts); intern t (type_named name) [] Type in
+
+== what one case says is true of all
+src/proven.ml
+-- one tag (not_ t (tagged t ~two:false tag value)) (fun i -> payload t tag i value)
+++ one tag (no t) (fun i -> payload t tag i value)
+
+== nobody asks where a case is made
+src/proven.ml
+--       | Case (tag, parts) -> made_here env (List.fold_left (go env) facts parts) e tag parts
+++       | Case (_, parts) -> List.fold_left (go env) facts parts
+
+== a function that only makes such values is not looked at
+src/check.ml
+-- (Hashtbl.mem limited f.id || is_ruled f.id || is_about
+++ (Hashtbl.mem limited f.id || is_about
+
+== nor a constant
+src/check.ml
+-- Some all when is_about all || is_ruled name -> Some
+++ Some all when is_about all -> Some
+
+== a file in which nothing else has a limit is not looked at
+src/check.ml
+--       if (Hashtbl.length limited = 0 && one.facts.effects.ruled = []) || Option
+++       if Hashtbl.length limited = 0 || Option
+
+== the evaluator does not look at the rules of types
+src/eval.ml
+--   if not (Rules.has_rule program.types ty tag) then all
+++   if not (Rules.has_rule program.types ty tag) || tag >= 0 then all
+
+== JSON: 2 × n may be too large for an I64
+src/json.ml
+--     let most = Int64.div 0x4000_0000_0000_0000L (Int64.max 1L rule.weight) in
+++     let most = Int64.div Int64.max_int (Int64.max 1L (Int64.div rule.weight 9L)) in
+
+== JSON: the only case of a type keeps no rule
+src/json.ml
+--                 if_it_fits program ty 0 ~own:(fun _ -> "value") ~place:(fun _ -> "") (local "more" found)
+++                 (fun rest -> ignore (if_it_fits program ty 0 ~own:(fun _ -> "value") ~place:(fun _ -> "") (local "more" found) rest); rest)
+
+== JSON: every part of a case has a number
+src/json.ml
+--           let place i = place word ^ if List.length parts = 1 then "" else Printf.sprintf "[%d]" i in
+++           let place i = place word ^ Printf.sprintf "[%d]" i in
+
+== JSON: the last rule comes first
+src/json.ml
+--   List.fold_right one (Rules.of_type ~own program.types ty tag) body
+++   List.fold_left (fun body rule -> one rule body) body (Rules.of_type ~own program.types ty tag)
+
+== a case with an array that cannot be empty is never drawn
+src/drawn.ml
+--       | Cases held, Cases all -> cases all held
+++       | Cases held, Cases _ -> cases held held
+
+== an array that cannot be empty ends a tree
+src/drawn.ml
+--         | Con ("Array", [ item ]), Some { low; _ } when sign rules low > 0 -> Tuple [ item ]
+++         | Con ("Array", [ item ]), Some { low; _ } when sign rules low > 1 -> Tuple [ item ]
+
+== a random value is not looked at again
+src/drawn.ml
+--   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest again) rules made in
+++   let checked = List.fold_right (fun (rule : Rules.rule) rest -> if_ rule.holds.test rest (if measured = None then again else rest)) rules made in
+
+== a changed input breaks the rule of its type
+src/compare.ml
+--     match fitting side pool (Hashtbl.create 8) 2 ty changed with Some value -> value | None -> again ()
+++     match fitting side pool (Hashtbl.create 8) 2 ty changed with Some _ -> changed | None -> again ()
+
+== an old input that the new type cannot hold is taken
+src/compare.ml
+--   Option.bind found (fun value -> if Fitting.fitted into.program Fitting.nearest ty value = found then found else None)
+++   Option.bind found (fun value -> if Fitting.fitted from.program Fitting.nearest ty value = found then found else None)
+
+== another limit is no other type
+src/compare.ml
+--         List.map (List.map (Option.map size)) d.sizes ))
+++         if d.sizes = [] then [] else List.map (List.map (fun _ -> Some [])) [ [ Option.map size None ] ] ))
+
+== a smaller value that breaks the rule is tried
+src/compare.ml
+--     let fitting = List.filter_map (Fitting.fitted side.program Fitting.nearest ty) (without @ all) in
+++     let fitting = without @ all in
+
+== a tree with a length of its own is drawn without an end
+src/drawn.ml
+-- [ size; at_an_end program ty (int 0) (below (int 5)); int 40 ]
+++ [ size; below (int 5); int 40 ]
+
+== a tree with a limit on its branches is drawn without an end
+src/drawn.ml
+-- (at_an_end program part low (number_between ~is_length:true low high))
+++ (number_between ~is_length:true low high)
+
+== a tree with a number of branches is drawn without an end
+src/drawn.ml
+-- if counts_trees then at_an_end program ty shortest drawn else drawn in
+++ if counts_trees && shortest == drawn then at_an_end program ty shortest drawn else drawn in
+
+== a record with a limit that holds itself is drawn
+src/drawn.ml
+--       | Record _, Record fields when Rules.has_rule program.types ty 0 -> or_endless (List.map snd fields) (call
+++       | Record _, Record _ when Rules.has_rule program.types ty 0 -> (call
+
+== [n + 1] can be empty
+src/drawn.ml
+-- if a < 0 || b < 0 then -1 else max a b
+++ if a < 0 || b < 0 then -1 else min a b
+
+== a number from 1 on can be 0
+src/drawn.ml
+-- Some { low = { e = Int n; _ }; _ } -> compare n 0L
+++ Some { low = { e = Int n; _ }; _ } -> compare n 1L
+
+== a long array does not get shorter with its number
+src/fitting.ml
+-- low > max 12L has ||
+++ low > 12L ||

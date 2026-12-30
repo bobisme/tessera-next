@@ -24,7 +24,12 @@ let effects_of uses =
 type mentions = (string * pos) list
 
 (* All that the effects of one file depend on. *)
-type summary = { functions : one list; constants : (string * mentions) list; tests : mentions list }
+type summary = {
+  functions : one list;
+  constants : (string * mentions) list;
+  tests : mentions list;
+  ruled : string list; (* functions and constants in which a value of a type with lengths or limits is made: for Proven. "" is a test *)
+}
 
 and one = {
   id : string;
@@ -36,7 +41,7 @@ and one = {
 }
 
 (* `library`: its functions, if this is not the library itself. Those without effects do not matter. *)
-let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) (functions : (string, T.func) Hashtbl.t) definitions constants tests =
+let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(table : Types.table) (functions : (string, T.func) Hashtbl.t) definitions constants tests =
   let matters id = match Hashtbl.find_opt library id with Some f -> f.uses <> [] | None -> true in
   let mentions e =
     let found = ref [] in
@@ -52,6 +57,15 @@ let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) (function
   let one id (f : T.func) found =
     { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f) } :: found
   in
+  let has_rules = Hashtbl.fold (fun _ (d : declared) found -> found || d.sizes <> []) table false in
+  let rec makes (e : T.expr) = (match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | _ -> false) || List.exists makes (T.children e) in
+  let ruled () =
+    let of_function id (f : T.func) found = if List.exists makes (T.conditions f @ Option.to_list (T.the_body f)) then id :: found else found in
+    let of_constant (name, value) = if makes value then Some name else None in
+    let of_statement = function T.Assert (e, _) | T.Bind (_, e) -> makes e in
+    let of_test = function T.Row { actual; expected; _ } -> makes actual || makes expected | T.Block { body; _ } | T.Property { body; _ } -> List.exists of_statement body in
+    List.sort compare (Hashtbl.fold of_function functions (List.filter_map of_constant constants @ if List.exists of_test tests then [ "" ] else []))
+  in
   let statement = function T.Assert (e, _) | T.Bind (_, e) -> mentions e in
   let test = function
     | T.Row { actual; expected; _ } -> [ mentions actual; mentions expected ]
@@ -61,6 +75,7 @@ let summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) (function
     functions = Hashtbl.fold one functions [];
     constants = List.map (fun (name, value) -> (name, mentions value)) constants;
     tests = List.filter (fun one -> one <> []) (List.concat_map test tests);
+    ruled = (if has_rules then ruled () else []);
   }
 
 (* Who mentions a function has its effects: whether it is called here, handed on, or kept in a record or a list for later. So no

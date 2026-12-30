@@ -163,10 +163,12 @@ type declared = {
   words : (int * string) list; (* the number of a case and its word: OnHold as "on-hold" *)
   defaults : string list; (* the fields that have one *)
   opaque : bool; (* other files do not see what is in it *)
+  length : (string * int) option; (* type Table [n]: n, and which field has this length or is it; -1 as long as nobody has looked *)
+  sizes : Syntax.sized option list list; (* the lengths and limits of its fields, or of the parts of each case; [] if it has none: rules.ml *)
   own : (string * (string * int) list) list; (* + - × < 0 1 below it, for two of it; and the groups that they ask of its parameters: Ord for the first *)
 }
 
-let declared params shape = { params; shape; ordered = false; words = []; defaults = []; opaque = false; own = [] }
+let declared params shape = { params; shape; ordered = false; words = []; defaults = []; opaque = false; length = None; sizes = []; own = [] }
 type table = (string, declared) Hashtbl.t
 
 let shape (table : table) name arguments =

@@ -99,10 +99,10 @@ filled(
     if isNone(typeOf(field)) then Err(⟨at: value.at, message: f"{own} has no field {field}"⟩)? else ()
   # Worked out in the order in which they are written, then put into the order of the type.
   (values, state) ← inTurn(fields, state, (before, (field, e)) ↦
-    (name, before) ← rename(before, field)
+    (name, before) ← made(before, field)
     (value, before) ← expr(scope, before, must(typeOf(field)), e)?
     Ok(((field, name, value), before)))?
-  (copied, state) ← rename(state, "old")
+  (copied, state) ← made(state, "old")
   defaults ← defaultsOf(scope.world.table, wanted.name)
   (parts, state) ← inTurn(enumerate(wanted.fields), state, (before, (i, (field, ty))) ↦
     match (find(values, ((name, _, _)) ↦ name = field), old)

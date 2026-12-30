@@ -33,11 +33,16 @@ let check_library text =
   List.iter
     (fun (name, n) -> Hashtbl.replace world.table name (declared (List.init n (fun _ -> "a")) Basic))
     basic;
+  (* type Index [n] ← I64[0..<n]. In lib/prelude.tes the compiler in Tessera could not read it. *)
+  let at = { file = "library"; line = 1; col = 1 } in
+  let below_n = { names = [ ("n", 1L, at) ]; plus = -1L } in
+  let target = { t = TSized ({ t = TName ("I64", []); tpos = at }, Between ({ names = []; plus = 0L }, Some below_n), "0..<n"); tpos = at } in
+  Hashtbl.replace world.library.aliases "Index" { aparams = []; counted = Some "n"; target; home = world };
   let functions = Hashtbl.create 64 in
   let library = Parser.program ~library:true "library" text in
   declare world world.library ~library:true library;
   List.iter (fun d -> hints := 0; ignore (define world world.library functions ~library:true d)) library;
-  (match Effects.check_effects functions [ Effects.summary functions (uses_of world ~library:true library) [] [] ] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
+  (match Effects.check_effects functions [ Effects.summary ~table:world.table functions (uses_of world ~library:true library) [] [] ] with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (match Unused.take () with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
   (world, functions)
 
@@ -241,7 +246,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
     (fun (source, own, uses, tests, kinds, good) ->
       if good then
         let constants = constants source.name in
-        let effects = Effects.summary ~library:library_functions own uses constants tests in
+        let effects = Effects.summary ~library:library_functions ~table:shared.table own uses constants tests in
         let has_limit (f : T.func) = List.exists (fun (c : T.condition) -> c.limit <> None) (f.requires @ List.map (fun (one : T.promise) -> one.holds) f.ensures) in
         let limited = Hashtbl.fold (fun id f found -> if has_limit f then id :: found else found) own [] in
         let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
@@ -278,18 +283,20 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
     let is_kept one = Lazy.force one.source.key <> None in
     let limited = Hashtbl.create 16 in
     List.iter (fun one -> List.iter (fun id -> Hashtbl.replace limited id ()) one.facts.limited) all;
-    (* Lengths and limits in types. Only what is about a function with some is looked at, and most programs have none. *)
+    (* Lengths and limits in types. Only what is about a function with some, or makes a value of a type with some, is looked at, and most programs have none. *)
     let unproven one =
-      if Hashtbl.length limited = 0 || Option.fold ~none:false ~some:are_same one.facts.proven then []
+      if (Hashtbl.length limited = 0 && one.facts.effects.ruled = []) || Option.fold ~none:false ~some:are_same one.facts.proven then []
       else
         let _, at_signatures, looked = looking one in
         let { Kept.effects; constants; _ } = one.facts in
-        let is_about = List.exists (fun (id, _) -> Hashtbl.mem limited id) in
-        let is_wanted (f : Effects.one) = f.written <> None && (Hashtbl.mem limited f.id || is_about (Option.value ~default:[] f.body) || List.exists is_about f.conditions) in
+        let ruled = Hashtbl.create 16 in
+        List.iter (fun id -> Hashtbl.replace ruled id ()) effects.ruled;
+        let is_about = List.exists (fun (id, _) -> Hashtbl.mem limited id) and is_ruled = Hashtbl.mem ruled in
+        let is_wanted (f : Effects.one) = f.written <> None && (Hashtbl.mem limited f.id || is_ruled f.id || is_about (Option.value ~default:[] f.body) || List.exists is_about f.conditions) in
         let functions = List.filter_map (fun (f : Effects.one) -> if is_wanted f then Some (find f.id) else None) effects.functions in
-        let constants = List.filter_map (fun (name, value) -> match List.assoc_opt name effects.constants with Some all when is_about all -> Some Proven.(as_function a_constant value) | _ -> None) constants in
+        let constants = List.filter_map (fun (name, value) -> match List.assoc_opt name effects.constants with Some all when is_about all || is_ruled name -> Some Proven.(as_function a_constant value) | _ -> None) constants in
         let nowhere = { file = one.source.path; line = 1; col = 1 } in
-        let tests = if List.exists is_about effects.tests then List.concat_map (Proven.of_test nowhere) (Lazy.force one.rest).tests else [] in
+        let tests = if List.exists is_about effects.tests || is_ruled "" then List.concat_map (Proven.of_test nowhere) (Lazy.force one.rest).tests else [] in
         let found = ref [] in
         ignore (Proven.calls ~on_limit:(fun one -> found := one :: !found) ~find ~looked:at_signatures ~table:shared.table shared.done_constants (functions @ constants @ tests));
         if !found = [] && is_kept one then (

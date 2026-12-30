@@ -1,0 +1,308 @@
+== env.get
+use std.fs
+use std.env
+need(n: I64[2..]) → I64 ← n
+size(p: String) → I64
+  uses fs.read
+  ← if fs.readText(p) is Ok(x) then length(x) else 0
+f(t: String) → I64
+  uses env
+  ←
+  if length(getOr(env.get(t), "")) ≥ 2 then need(length(getOr(env.get(t), ""))) else 0
+-- 10:50: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== fs.list
+use std.fs
+use std.env
+need(n: I64[2..]) → I64 ← n
+size(p: String) → I64
+  uses fs.read
+  ← if fs.readText(p) is Ok(x) then length(x) else 0
+f(t: String) → I64
+  uses fs.read
+  ←
+  if (if fs.list(t) is Ok(x) then length(x) else 0) ≥ 2 then need((if fs.list(t) is Ok(x) then length(x) else 0)) else 0
+-- 10:68: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== fs.info
+use std.fs
+use std.env
+need(n: I64[2..]) → I64 ← n
+size(p: String) → I64
+  uses fs.read
+  ← if fs.readText(p) is Ok(x) then length(x) else 0
+f(t: String) → I64
+  uses fs.read
+  ←
+  if (if fs.info(t) is Ok(Some(i)) then i.size else 0) ≥ 2 then need((if fs.info(t) is Ok(Some(i)) then i.size else 0)) else 0
+-- 10:71: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== env.get, by name in a map, twice
+use std.fs
+use std.env
+need(n: I64[2..]) → I64 ← n
+size(p: String) → I64
+  uses fs.read
+  ← if fs.readText(p) is Ok(x) then length(x) else 0
+f(t: String) → I64
+  uses env
+  ←
+  if length(getOr(map([t], env.get)[0], "")) ≥ 2 then need(length(getOr(map([t], env.get)[0], ""))) else 0
+-- 10:60: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== fs.info, named lambda
+use std.fs
+use std.env
+need(n: I64[2..]) → I64 ← n
+size(p: String) → I64
+  uses fs.read
+  ← if fs.readText(p) is Ok(x) then length(x) else 0
+f(t: String) → I64
+  uses fs.read
+  ←
+  look ← (p: String) ↦ fs.info(p)
+  if (if map([t], look)[0] is Ok(Some(i)) then i.size else 0) ≥ 2 then need((if map([t], look)[0] is Ok(Some(i)) then i.size else 0)) else 0
+-- 11:78: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== fs.list, gap
+use std.fs
+use std.env
+need(n: I64[2..]) → I64 ← n
+size(p: String) → I64
+  uses fs.read
+  ← if fs.readText(p) is Ok(x) then length(x) else 0
+both(k: I64, p: String) → I64
+  uses fs.read
+  ← if fs.list(p) is Ok(x) then length(x) + k else 0
+f(t: String) → I64
+  uses fs.read
+  ←
+  look ← both(1, _)
+  if map([t], look)[0] ≥ 2 then need(map([t], look)[0]) else 0
+-- 14:52: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a parameter, called
+need(n: I64[2..]) → I64 ← n
+f(g: String → I64, t: String) → I64 ←
+  if g(t) ≥ 2 then need(g(t)) else 0
+-- 3:25: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a parameter, handed on
+need(n: I64[2..]) → I64 ← n
+f(g: String → I64, t: String) → I64 ←
+  if map([t], g)[0] ≥ 2 then need(map([t], g)[0]) else 0
+-- 3:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a parameter, in a named lambda
+need(n: I64[2..]) → I64 ← n
+f(g: String → I64, t: String) → I64 ←
+  h ← (p: String) ↦ g(p)
+  if map([t], h)[0] ≥ 2 then need(map([t], h)[0]) else 0
+-- 4:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a parameter, in a gap
+need(n: I64[2..]) → I64 ← n
+ap(g: String → I64, p: String) → I64 ← g(p)
+f(g: String → I64, t: String) → I64 ←
+  h ← ap(g, _)
+  if map([t], h)[0] ≥ 2 then need(map([t], h)[0]) else 0
+-- 5:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a field, by a name
+need(n: I64[2..]) → I64 ← n
+type R ← ⟨read: String → I64, k: I64⟩
+f(r: R, t: String) → I64 ←
+  h ← r.read
+  if map([t], h)[0] ≥ 2 then need(map([t], h)[0]) else 0
+-- 5:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a field, in a named lambda
+need(n: I64[2..]) → I64 ← n
+type R ← ⟨read: String → I64, k: I64⟩
+f(r: R, t: String) → I64 ←
+  h ← (p: String) ↦ r.read(p)
+  if map([t], h)[0] ≥ 2 then need(map([t], h)[0]) else 0
+-- 5:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a field, the record handed on
+need(n: I64[2..]) → I64 ← n
+type R ← ⟨read: String → I64, k: I64⟩
+ask(r: R, t: String) → I64 ← r.read(t)
+f(r: R, t: String) → I64 ←
+  if ask(r, t) ≥ 2 then need(ask(r, t)) else 0
+-- 5:30: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a field, a changed record
+use std.fs
+use std.env
+need(n: I64[2..]) → I64 ← n
+size(p: String) → I64
+  uses fs.read
+  ← if fs.readText(p) is Ok(x) then length(x) else 0
+type R ← ⟨read: String → I64, k: I64⟩
+ask(r: R, t: String) → I64 ← r.read(t)
+f(t: String) → I64
+  uses fs.read
+  ←
+  r: R ← ⟨read: size, k: 1⟩
+  q ← ⟨..r, k: 1⟩
+  if ask(q, t) ≥ 2 then need(ask(q, t)) else 0
+-- 14:30: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a case
+need(n: I64[2..]) → I64 ← n
+f(o: Option (String → I64), t: String) → I64 ← match o
+  Some(g) → if map([t], g)[0] ≥ 2 then need(map([t], g)[0]) else 0
+  None → 0
+-- 3:56: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a case, in a named lambda
+need(n: I64[2..]) → I64 ← n
+f(o: Option (String → I64), t: String) → I64 ← match o
+  Some(g) →
+    h ← (p: String) ↦ g(p)
+    if map([t], h)[0] ≥ 2 then need(map([t], h)[0]) else 0
+  None → 0
+-- 5:48: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a case, with is
+need(n: I64[2..]) → I64 ← n
+f(o: Option (String → I64), t: String) → I64 ← if o is Some(g) ∧ map([t], g)[0] ≥ 2 then need(map([t], g)[0]) else 0
+-- 2:106: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a case, own type
+need(n: I64[2..]) → I64 ← n
+type Way ← Direct | By(String → I64)
+ask(w: Way, t: String) → I64 ← match w
+  Direct → 5
+  By(g) → g(t)
+f(w: Way, t: String) → I64 ←
+  if ask(w, t) ≥ 2 then need(ask(w, t)) else 0
+-- 7:30: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== an array of functions, by a name
+need(n: I64[2..]) → I64 ← n
+f(gs: Array (String → I64), t: String) → I64 ←
+  g ← gs[0]
+  if map([t], g)[0] ≥ 2 then need(map([t], g)[0]) else 0
+-- 4:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== an array of functions, first ones
+need(n: I64[2..]) → I64 ← n
+f(gs: Array (String → I64), t: String) → I64 ←
+  g ← take(gs, 1)[0]
+  if map([t], g)[0] ≥ 2 then need(map([t], g)[0]) else 0
+-- 4:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a function that makes one of a parameter
+need(n: I64[2..]) → I64 ← n
+maker(g: String → I64) → (String → I64) ← p ↦ g(p) + 1
+f(g: String → I64, t: String) → I64 ←
+  h ← maker(g)
+  if map([t], h)[0] ≥ 2 then need(map([t], h)[0]) else 0
+-- 5:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a generic function that gets it as a value
+need(n: I64[2..]) → I64 ← n
+ap(g: a → b, x: a) → b ← g(x)
+f(g: String → I64, t: String) → I64 ←
+  if ap(q ↦ q(t), g) ≥ 2 then need(ap(q ↦ q(t), g)) else 0
+-- 4:36: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a generic value that is a function
+need(n: I64[2..]) → I64 ← n
+type Two a ← ⟨v: a, k: I64⟩
+pair(x: a) → Two a ← ⟨v: x, k: 1⟩
+f(g: String → I64, t: String) → I64 ←
+  p ← pair(g)
+  h ← p.v
+  if map([t], h)[0] ≥ 2 then need(map([t], h)[0]) else 0
+-- 7:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a function of functions
+need(n: I64[2..]) → I64 ← n
+f(g: (I64 → I64) → I64) → I64 ←
+  h ← (k: I64) ↦ g(x ↦ x + k)
+  if map([1], h)[0] ≥ 2 then need(map([1], h)[0]) else 0
+-- 4:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a lambda that takes one
+need(n: I64[2..]) → I64 ← n
+f(g: String → I64, t: String) → I64 ←
+  h ← (q: String → I64) ↦ q(t)
+  if map([g], h)[0] ≥ 2 then need(map([g], h)[0]) else 0
+-- 4:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a local function
+need(n: I64[2..]) → I64 ← n
+f(g: String → I64, t: String) → I64 ←
+  h(p: String) → I64 ← g(p)
+  if map([t], h)[0] ≥ 2 then need(map([t], h)[0]) else 0
+-- 4:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== the name of a steady one outside
+need(n: I64[2..]) → I64 ← n
+f(o: Option (String → I64), t: String) → I64 ←
+  g ← (p: String) ↦ length(p)
+  h ← (p: String) ↦ (match o
+    Some(i) → i(p)
+    None → 0)
+  if map([t], h)[0] + g("") ≥ 2 then need(map([t], h)[0] + g("")) else 0
+-- 7:58: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== promise of a parameter
+need(n: I64[2..]) → I64 ← n
+ap(g: String → I64, t: String) → (n: I64)
+  ensures n ≥ 0
+  ← max(0, g(t))
+f(g: String → I64, t: String) → I64 ←
+  if ap(g, t) ≥ 2 then need(ap(g, t)) else 0
+-- 6:29: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a dict of functions
+need(n: I64[2..]) → I64 ← n
+f(d: Dict String (String → I64), t: String) → I64 ←
+  if map(values(d), g ↦ g(t))[0] ≥ 2 then need(map(values(d), g ↦ g(t))[0]) else 0
+-- 3:72: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== zero and minus zero, a sum
+need(n: I64[2..]) → I64 ← n
+need3(n: I64[0..=3]) → I64 ← n
+f(x: F64) → I64 ← if length(f"{x + 0.0}") ≤ 3 then need3(length(f"{x + -0.0}")) else 0
+-- 3:58: need3 wants n: I64[0..=3]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== own look, direct
+type R ← ⟨read: String → String, k: I64⟩
+  f"{value}" ← value.read("a")
+need(n: I64[2..]) → I64 ← n
+f(r: R) → I64 ← if length(f"{r}") ≥ 2 then need(length(f"{r}")) else 0
+-- 4:49: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== own look, by a function
+type R ← ⟨read: String → String, k: I64⟩
+  f"{value}" ← value.read("a")
+need(n: I64[2..]) → I64 ← n
+shown(x: a) → String ← f"{x}"
+f(r: R) → I64 ← if length(shown(r)) ≥ 2 then need(length(shown(r))) else 0
+-- 5:51: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== own sum
+type R ← ⟨read: String → String, k: I64⟩
+  (a: R) + (b: R) ← ⟨read: a.read, k: length(b.read("a"))⟩
+need(n: I64[2..]) → I64 ← n
+f(r: R, q: R) → I64 ← if (r + q).k ≥ 2 then need((r + q).k) else 0
+-- 4:57: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== own toJson
+type R ← ⟨read: String → String, k: I64⟩
+  toJson(r: R) → String ← r.read("a")
+need(n: I64[2..]) → I64 ← n
+f(r: R) → I64 ← if length(toJson(r)) ≥ 2 then need(length(toJson(r))) else 0
+-- 4:52: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== own order
+type R ← ⟨read: String → String, k: I64⟩
+  (a: R) < (b: R) ← length(a.read("a")) < b.k
+need(n: I64[2..]) → I64 ← n
+f(r: R, q: R) → I64 ← if r < q then (if r < q then 0 else need(0)) else 0
+-- 4:59: need wants n: I64[2..], but n = 0

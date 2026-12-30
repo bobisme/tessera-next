@@ -1,39 +1,39 @@
-  3473  good files, evaluator
-  2815  good files
-  2806  command
-  2011  compared
-  1737  good files, native
-  1592  hints
-  1355  compiler in Tessera, with words
-  1293  compiler in Tessera, with words, evaluator
-   964  refused
-   874  stops
-   794  promises
-   730  checker in Tessera
-   667  compiler in Tessera
-   610  small ones
-   420  other files with tests
-   375  one's own names
-   354  other files with tests, evaluator
-   288  other files with tests, native
+  3847  good files, evaluator
+  3133  good files
+  2882  command
+  2306  compared
+  2235  hints
+  1923  good files, native
+  1357  compiler in Tessera, with words
+  1317  compiler in Tessera, with words, evaluator
+  1097  refused
+  1016  promises
+   889  stops
+   735  checker in Tessera
+   666  compiler in Tessera
+   613  small ones
+   538  other files with tests
+   377  one's own names
+   356  other files with tests, evaluator
+   289  other files with tests, native
    270  stops, native
-   236  compiler in Tessera, native
+   235  compiler in Tessera, native
    197  programs with words
    172  programs with words, evaluator
    165  more programs with words
-   160  programs that the command starts
+   159  programs that the command starts
    149  compiler in Tessera, evaluator
-   106  before the tests
-    80  library again
+   103  before the tests
+    81  library again
     58  more programs with words, evaluator
-    53  stops, evaluator
+    54  stops, evaluator
     50  programs with input
     43  advice
-    37  programs with input, native
-    36  one's own names, evaluator
+    36  programs with input, native
     36  programs with input, evaluator
+    36  one's own names, evaluator
     34  files, folders and variables
     30  checking the library
-    13  collect
-     9  files, folders and variables, evaluator
+    16  collect
+    10  files, folders and variables, evaluator
      6  small ones, native

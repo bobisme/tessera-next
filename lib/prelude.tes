@@ -2283,6 +2283,10 @@ randomBelow(limit: I64) → I64 ← ?
 # A random value of any type: src/drawn.ml has its body, which follows from the type.
 randomOf(size: I64) → a ← ?
 
+# The same for a type with lengths or limits, here with the length n if it has one of its own. `left`: how often to try again with another length if there is
+# no such value, as with n = 0 for an index below n.
+randomOfLength(size: I64, n: I64, left: I64) → a ← ?
+
 Bool.random() → Bool ← randomBelow(2) = 1
 Rune.random() → Rune ← Rune.of(32 + randomBelow(95))
 F64.random() → F64 ← F64.from(I64.random()) ÷ 8.0

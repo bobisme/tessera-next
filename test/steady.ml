@@ -65,11 +65,12 @@ let difference before after =
   in
   go (before, after)
 
-(* The names that end with a number, so nothing of the library: n12 becomes x7n12, with a letter that hangs on the name. The definitions keep theirs. *)
+(* The names that end with a number, so nothing of the library: n12 becomes x7n12, with a letter that hangs on the name. The definitions keep theirs. No \b behind the
+   number: for Str, ⟩ begins with a letter. *)
 let renamed text =
   let own = List.map name_of (definitions text) in
   let other name = Printf.sprintf "%c%d%s" (Char.chr (97 + (Hashtbl.hash name mod 26))) (Hashtbl.hash name mod 7) name in
-  Str.global_substitute (Str.regexp "\\b[a-z]+[0-9]+\\b") (fun all -> let name = Str.matched_string all in if List.mem name own then name else other name) text
+  Str.global_substitute (Str.regexp "\\b[a-z]+[0-9]+") (fun all -> let name = Str.matched_string all in if List.mem name own then name else other name) text
 
 (* Always in the same other order. *)
 let shuffled text = List.map snd (List.sort compare (List.map (fun d -> (Hashtbl.hash (d, 1), d)) (definitions text)))

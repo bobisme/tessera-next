@@ -5,9 +5,6 @@ open Types
 open Syntax
 module T = Typed
 
-(* A length or limit in a type, as somebody wrote it at `sat`. `title`: the name that the type has there, or "". *)
-type sized = { size : size; swords : string; title : string; sat : pos }
-
 type signature = {
   id : string;
   tparams : string list;
@@ -24,9 +21,12 @@ type names = {
   functions : (string, signature) Hashtbl.t;
   constants : (string, string) Hashtbl.t; (* as it is written, and its name among those of all files *)
   types : (string, string) Hashtbl.t; (* as it is written, and as it stands in the table *)
-  aliases : (string, string list * typ * world) Hashtbl.t; (* and the file where it stands *)
+  aliases : (string, alias) Hashtbl.t;
   hidden : (string, unit) Hashtbl.t; (* "type Row": without pub. Programs do not see it in the library, nor other files in a file *)
 }
+
+(* type Index [n] ← I64[0..<n]: `counted` is n, and `home` the file where it stands. *)
+and alias = { aparams : string list; counted : string option; target : typ; home : world }
 
 (* What one file sees. All files of a program share the tables up to `closed`, `below` and `below_names`. *)
 and world = {
@@ -223,7 +223,7 @@ let rec type_key env pos typ =
   in
   match (Hashtbl.find_opt world.program.types own, Hashtbl.find_opt world.program.aliases own) with
   | Some key, _ -> Some key
-  | None, Some (_, { t = TName (target, _); _ }, world) -> type_key { env with world } pos target
+  | None, Some { target = { t = TName (target, _); _ }; home; _ } -> type_key { env with world = home } pos target
   | None, _ when world == env.world && Hashtbl.mem env.world.library.types own && not (is_hidden env.world ~library:env.in_library "type" own) -> Some own
   | None, _ -> None
 

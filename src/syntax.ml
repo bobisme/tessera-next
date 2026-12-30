@@ -19,6 +19,39 @@ type amount = { names : (string * int64 * pos) list; plus : int64 }
 (* What stands in the brackets of a type. Both ends of a range belong to it, so ..<n goes up to n - 1. *)
 type size = Any (* _ *) | Exactly of amount | Between of amount * amount option
 
+(* A length or limit in a type, as somebody wrote it at `sat`. `title`: the name that the type has there, or "". *)
+type sized = { size : size; swords : string; title : string; sat : pos }
+
+(* n × (m + 1), if n × m stands there. *)
+let times n amount = { names = List.map (fun (name, k, at) -> (name, Int64.mul n k, at)) amount.names; plus = Int64.mul n amount.plus }
+
+(* The same with this amount in place of the name. *)
+let with_amount name (amount : amount) size =
+  let inside (a : amount) =
+    let one found (other, k, at) =
+      let part = if other = name then times k amount else { names = [ (other, k, at) ]; plus = 0L } in
+      let add names (m, k, at) = if List.exists (fun (n, _, _) -> n = m) names then List.map (fun (n, j, at) -> (n, (if n = m then Int64.add j k else j), at)) names else names @ [ (m, k, at) ] in
+      { names = List.filter (fun (_, k, _) -> k <> 0L) (List.fold_left add found.names part.names); plus = Int64.add found.plus part.plus }
+    in
+    List.fold_left one { names = []; plus = a.plus } a.names
+  in
+  match size with Any -> Any | Exactly a -> Exactly (inside a) | Between (low, high) -> Between (inside low, Option.map inside high)
+
+(* As it stands between the brackets of a type. *)
+let words_of_size size =
+  let amount (a : amount) =
+    let one (name, k, _) = if Int64.abs k = 1L then name else Printf.sprintf "%Ld × %s" (Int64.abs k) name in
+    let add text (((_, k, _) as part)) = if text = "" then (if k < 0L then "-" else "") ^ one part else text ^ (if k < 0L then " - " else " + ") ^ one part in
+    let text = List.fold_left add "" a.names in
+    if text = "" then Int64.to_string a.plus else if a.plus = 0L then text else Printf.sprintf "%s %s %Ld" text (if a.plus < 0L then "-" else "+") (Int64.abs a.plus)
+  in
+  match size with
+  | Any -> "_"
+  | Exactly a -> amount a
+  | Between (low, None) -> amount low ^ ".."
+  | Between (low, Some high) when high.names <> [] -> amount low ^ "..<" ^ amount { high with plus = Int64.succ high.plus }
+  | Between (low, Some high) -> amount low ^ "..=" ^ amount high
+
 type typ = { t : typ_desc; tpos : pos }
 
 and typ_desc =
@@ -147,10 +180,11 @@ type definition =
       pos : pos;
     }
   | Constant of { name : string; annotation : typ option; value : expr; pub : bool; pos : pos }
-  | RecordType of { name : string; params : string list; fields : (string * typ) list; defaults : (string * expr) list; opaque : bool; pub : bool; pos : pos }
+  (* `length`: the n of type Table [n] *)
+  | RecordType of { name : string; params : string list; length : (string * pos) option; fields : (string * typ) list; defaults : (string * expr) list; opaque : bool; pub : bool; pos : pos }
   | CaseType of { name : string; params : string list; cases : variants list; ordered : bool (* < between them *); opaque : bool; pub : bool; pos : pos }
   | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pub : bool; pos : pos }
-  | Alias of { name : string; params : string list; target : typ; pub : bool; pos : pos }
+  | Alias of { name : string; params : string list; length : (string * pos) option; target : typ; pub : bool; pos : pos }
   | RowTest of { name : string; (* of a function, as there *) rows : row list; pos : pos }
   | BlockTest of { name : string; body : statement list; pos : pos }
   | Property of { name : string; draws : (string * typ) list; body : statement list; pos : pos }

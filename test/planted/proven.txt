@@ -25,18 +25,18 @@ src/proven.ml
 
 == the names of an or in a pattern have one value
 src/proven.ml
---   | POr _ -> List.fold_left (fun env (name, _) -> Names.add name (fresh_term t) env) env (bound pattern)
+--   | POr _ -> List.fold_left (fun env (name, ty) -> let value = fresh_term t in has_type t value ty; Names.add name value env) env (bound pattern)
 ++   | POr parts -> bind t env (List.hd parts) value
 
 == something with an effect gives the same twice
 src/proven.ml
---         if f.uses <> [] then fresh_term t else called
-++         if f.uses <> [] && id = "" then fresh_term t else called
+--     | Call ({ e = Global (id, _); _ }, arguments) -> (t.find id).uses <> [] ||
+++     | Call ({ e = Global (_, _); _ }, arguments) ->
 
 == a function that was handed over gives the same twice
 src/proven.ml
---         | Own _ when t.has_function e.ty -> fresh_term t
-++         | Own _ when false -> fresh_term t
+--   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
+++   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> true)
 
 == a division by something negative goes down, too
 src/proven.ml
@@ -75,7 +75,9 @@ src/proven.ml
 
 == nothing is known behind a call that has checked it
 src/proven.ml
+--           if is_asked callee && is_wanted condition then ask names facts condition goal ~at ~callee ~value:(limited env condition) ~by_name ~is_place:(is_place g condition);
 --           assume facts goal
+++           if is_asked callee && is_wanted condition then ask names facts condition goal ~at ~callee ~value:(limited env condition) ~by_name ~is_place:(is_place g condition);
 ++           facts
 
 == what is kept of another file is not looked at again
@@ -163,3 +165,33 @@ src/proven.ml
 src/proven.ml
 --  f.at.file = "library"
 ++  f.at.file <> ""
+
+== zero and minus zero are the same value
+src/proven.ml
+-- let real t x = intern t (Printf.sprintf "real %h" x) [] (Real x)
+++ let real t x = intern t (Printf.sprintf "real %h" (x +. 0.0)) [] (Real (x +. 0.0))
+
+== a function with a name reads the same each time
+src/proven.ml
+--   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
+++   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some _ -> true | None -> false)
+
+== a function that reads is quiet
+src/proven.ml
+--   | Global (id, _) -> (t.find id).uses = []
+++   | Global _ -> ignore t.find; true
+
+== the text of a record with a function is the same twice
+src/proven.ml
+--     | Show value -> List.exists (may_act value) parts
+++     | Show value -> List.exists (may_act value) parts && t.steps < 0
+
+== a hint says to read the file once more
+src/proven.ml
+-- if term.once then raise No_words else made around term
+++ made around term
+
+== a test and the names in it are two readings
+src/proven.ml
+--           let known, names = tested env test in
+++           let known = term env test and names = snd (tested env test) in

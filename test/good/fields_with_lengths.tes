@@ -1,0 +1,157 @@
+# Lengths and limits in fields and cases. Every value of such a type keeps them, so whoever has one knows them: refused/fields_with_lengths.txt has the rest.
+type Day ← I64[1..=7]
+type Person ← ⟨name: String, age: I64[0..=150], day: Day ← 3⟩
+type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩
+type People [n] ← Table [n]
+type Pick a [n] ← ⟨items: Array a [n], at: Index [n]⟩
+type Sale ← Sold(I64[1..]) | Both(I64[1..], Array I64 [2..=3]) | Returned
+type Span ← ⟨low: I64, high: I64[low..]⟩
+type Rows ← ⟨k: I64, cells: Array I64 [2 × k]⟩
+type Counted [n] ← ⟨n: I64, items: Array I64 [n]⟩
+type Report [n] ← ⟨table: Table [n], best: Index [n], notes: Array String [n + 1]⟩
+type Tree ← Leaf | Node(I64[0..], Array Tree [2])
+type Lead ← Lead(Array String [1..])
+type Chain ← Link(Array Chain [1..]) | Last(Array Chain)
+
+birthday(p: Person) → Person ← ⟨..p, age: min(p.age + 1, 150)⟩
+later(p: Person) → Person ← ⟨..p, day: if p.day = 7 then 1 else p.day + 1⟩
+renamed(p: Person) → Person ← ⟨..p, name: "x"⟩
+oldest(people: Array Person) → I64[0..=150] ← if people is [one, .._] then one.age else 0
+aged(people: Dict String Person, name: String) → I64[0..] ← if people[name] is Some(p) then p.age else 0
+
+# The same length everywhere within one Table [_], and a new one at each place.
+read(text: String) → Result (Table [_]) String ←
+  names ← split(text, ",")
+  ages ← map(names, length)
+  Ok(⟨names, ages⟩)
+adults(t: Table [_]) → Table [_] ←
+  keep ← filter(0..<length(t.names), i ↦ t.ages[i] ≥ 18)
+  ⟨names: map(keep, i ↦ t.names[i]), ages: map(keep, i ↦ t.ages[i])⟩
+older(t: Table [n]) → Table [n] ← ⟨names: t.names, ages: t.ages + 1⟩
+grown(t: Table [n], name: String) → Table [n + 1] ← ⟨names: [..t.names, name], ages: [..t.ages, 0]⟩
+doubled(t: Table [n]) → Table [2 × n] ← ⟨names: [..t.names, ..t.names], ages: [..t.ages, ..t.ages]⟩
+zeros(n: I64) → Table [n] ← ⟨names: Array.repeat(n, ""), ages: Array.repeat(n, 0)⟩
+rowAt(t: Table [n], i: Index [n]) → (String, I64) ← (t.names[i], t.ages[i])
+weighted(t: Table [n], weights: Array I64 [n]) → I64 ← sum(t.ages × weights) + n
+pairs(t: Table) → Array (String, I64) ← zip(t.names, t.ages)
+three(t: Table [3]) → String ← t.names[2]
+crowd(p: People [n], more: Array I64 [n]) → I64 ← sum(p.ages + more)
+ofRead(text: String) → Result I64 String ←
+  t ← read(text)?
+  Ok(weighted(t, t.ages) + weighted(adults(t), map(adults(t).names, _ ↦ 1)))
+
+chosen(p: Pick a [_]) → a ← p.items[p.at]
+moved(p: Pick a [n], items: Array a [n]) → Pick a [n] ← ⟨..p, items⟩
+next(p: Pick a [n]) → Pick a [n] ← if p.at + 1 < length(p.items) then ⟨..p, at: p.at + 1⟩ else p
+young(p: Pick Person [_]) → I64[0..] ← chosen(p).age
+
+worth(s: Sale) → I64[0..] ← match s
+  Sold(n) → n
+  Both(n, counts) if counts[1] > 0 → n
+  Both(_, _) | Returned → 0
+sold(n: I64) → Sale ← if n > 0 then Sale.Sold(n) else Sale.Returned
+allSold(counts: Array I64) → Array Sale ← map(filter(counts, n ↦ n > 0), n ↦ if n is 1..=1000000 then Sale.Sold(n) else Sale.Returned)
+
+wide(s: Span) → I64[0..] ← s.high - s.low
+joined(a: Span, b: Span) → Span ← ⟨low: min(a.low, b.low), high: max(a.high, b.high)⟩
+cell(r: Rows, i: I64) → I64 ← if 0 ≤ i < r.k then r.cells[2 × i + 1] else -1
+counted(items: Array I64 [n]) → Counted [n] ← ⟨n: length(items), items⟩
+total(c: Counted [n], more: Array I64 [n]) → I64 ← sum(c.items + more) + c.n
+best(r: Report) → String ← f"{r.table.names[r.best]}{r.notes[r.best + 1]}"
+report(t: Table [n], best: Index [n]) → Report [n] ← ⟨table: t, best, notes: ["", ..t.names]⟩
+size(t: Tree) → I64 ← match t
+  Leaf → 0
+  Node(n, [a, b]) → n + size(a) + size(b)
+  Node(n, _) → n
+links(c: Chain) → I64 ← match c
+  Link(all) | Last(all) → 1 + sum(map(all, links))
+leads(l: Lead) → String ←
+  Lead(names) ← l
+  names[0]
+
+first: Person ← ⟨name: "a", age: 40, ..⟩
+least ← ⟨low: 2, high: 9⟩
+
+test "values that keep it"
+  assert (birthday(first).age, birthday(⟨..first, age: 150⟩).age, later(first).day, renamed(first).age) = (41, 150, 4, 40)
+  assert oldest([first]) = 40 ∧ oldest([]) = 0 ∧ aged(Dict.from([("a", first)]), "a") = 40
+  assert wide(least) = 7 ∧ joined(least, ⟨low: 0, high: 0⟩) = ⟨low: 0, high: 9⟩
+  assert map([1, 0], sold) = [Sale.Sold(1), Sale.Returned] ∧ allSold([0, 2]) = [Sale.Sold(2)]
+  assert map([Sale.Both(1, [2, 3]), Sale.Both(1, [2, 0]), Sale.Sold(4), Sale.Returned], worth) = [1, 0, 4, 0]
+  assert size(Tree.Node(1, [Tree.Leaf, Tree.Node(5, [Tree.Leaf, Tree.Leaf])])) = 6 ∧ leads(Lead(["a", "b"])) = "a"
+
+test "lengths"
+  t: Table ← ⟨names: ["a", "b"], ages: [3, 40]⟩
+  assert adults(t) = ⟨names: ["b"], ages: [40]⟩ ∧ older(t).ages = [4, 41] ∧ grown(t, "c").names = ["a", "b", "c"]
+  assert doubled(t).ages = [3, 40, 3, 40] ∧ zeros(2).ages = [0, 0] ∧ rowAt(t, 1) = ("b", 40) ∧ rowAt(grown(t, "c"), 2) = ("c", 0)
+  assert weighted(t, [1, 2]) = 85 ∧ pairs(t) = [("a", 3), ("b", 40)] ∧ three(grown(t, "c")) = "c" ∧ crowd(t, [1, 1]) = 45
+  assert ofRead("a,bcd") = Ok(12)
+  assert best(report(t, 1)) = "bb" ∧ cell(⟨k: 1, cells: [7, 8]⟩, 0) = 8 ∧ total(counted([1, 2]), [3, 4]) = 12
+  p ← ⟨items: ["x", "y"], at: 0⟩
+  assert chosen(next(p)) = "y" ∧ next(next(p)).at = 1 ∧ chosen(moved(p, ["q", "r"])) = "q" ∧ young(⟨items: [first], at: 0⟩) = 40
+
+# Random values keep it as well, and each case is there.
+property "random values"
+  for p: Person, t: Table, s: Sale, a: Span, b: Span
+    assert 0 ≤ p.age ≤ 150 ∧ 1 ≤ p.day ≤ 7 ∧ length(t.names) = length(t.ages)
+    assert worth(s) ≥ 0 ∧ joined(a, b).low ≤ b.high
+    assert length(adults(t).ages) ≤ length(t.names)
+property "random values that hang together"
+  for p: Pick I64, r: Rows, c: Counted, o: Report, x: Tree, y: Chain
+    assert p.items[p.at] = chosen(p) ∧ length(r.cells) = 2 × r.k ∧ length(c.items) = c.n
+    assert length(o.notes) = length(o.table.ages) + 1 ∧ o.table.names[o.best] = rowAt(o.table, o.best).0
+    assert size(x) ≥ 0 ∧ links(y) > 0
+
+# Trees that say how many branches they have: drawing them ends.
+type Branches [n] ← ⟨kids: Array Branches [n], marks: Array I64 [n]⟩
+type Counting ← ⟨n: I64, kids: Array Counting [n]⟩
+type AtMost ← ⟨mark: I64[0..=9], kids: Array AtMost [0..]⟩
+branches(b: Branches) → I64 ← 1 + sum(map(b.kids, branches))
+counting(c: Counting) → I64 ← 1 + sum(map(c.kids, counting))
+atMost(a: AtMost) → I64 ← 1 + sum(map(a.kids, atMost))
+
+property "trees with lengths"
+  for b: Branches, c: Counting, a: AtMost
+    assert branches(b) > 0 ∧ counting(c) > 0 ∧ atMost(a) > 0
+
+# What was read is compared, and only a value that keeps the rule is made.
+shown(found: Result a JsonError) → String ← match found
+  Ok(value) → f"{value}"
+  Err(why) → f"{why}"
+
+test "JSON"
+  assert shown(Person.fromJson("{\"name\": \"x\", \"age\": 20}")) = "⟨name: \"x\", age: 20, day: 3⟩"
+  assert shown(Person.fromJson("{\"name\": \"x\", \"age\": 200}")) = "age: expected I64[0..=150], found 200"
+  # Two mistakes: the first field is named.
+  assert shown(Person.fromJson("{\"day\": 9, \"name\": \"x\", \"age\": -1}")) = "age: expected I64[0..=150], found -1"
+  assert shown((Array Person).fromJson("[{\"name\": \"x\", \"age\": 2, \"day\": 8}]")) = "[0].day: expected Day, which is [1..=7], found 8"
+  assert shown(Table.fromJson("{\"names\": [\"a\", \"b\"], \"ages\": [1]}")) = "ages: expected Array I64 [n], found the length 1, and n is 2"
+  assert shown((Array Sale).fromJson("[{\"Sold\": 4}, \"Returned\", {\"Both\": [1, [2, 3]]}]")) = "[Sold(4), Returned, Both(1, [2, 3])]"
+  assert shown((Array Sale).fromJson("[{\"Sold\": 0}]")) = "[0].Sold: expected I64[1..], found 0"
+  assert shown(Sale.fromJson("{\"Both\": [1, [2]]}")) = "Both[1]: expected Array I64 [2..=3], found the length 1"
+  assert shown(Lead.fromJson("[]")) = "expected Array String [1..], found the length 0"
+  assert shown(Span.fromJson("{\"low\": 4, \"high\": 3}")) = "high: expected I64[low..], found 3, and low is 4"
+  # 2 × k would not fit into 64 bits.
+  assert shown(Rows.fromJson("{\"k\": 9223372036854775807, \"cells\": []}")) = "cells: expected Array I64 [2 × k], found the length 0, and k is 9223372036854775807"
+  assert shown(Rows.fromJson("{\"k\": 1, \"cells\": [1, 2]}")) = "⟨k: 1, cells: [1, 2]⟩"
+  assert shown(Report.fromJson("{\"table\": {\"names\": [\"a\"], \"ages\": [1]}, \"best\": 1, \"notes\": [\"\", \"\"]}")) = "best: expected Index [n], which is [0..<n], found 1, and n is 1"
+
+# With more than 32 fields they are read in groups, and the rule is asked at the end, when all are there.
+type Wide ← ⟨count: I64[0..=9], f1: I64, f2: I64, f3: I64, f4: I64, f5: I64, f6: I64, f7: I64, f8: I64, f9: I64, f10: I64, f11: I64, f12: I64, f13: I64, f14: I64, f15: I64, f16: I64, f17: I64, f18: I64, f19: I64, f20: I64, f21: I64, f22: I64, f23: I64, f24: I64, f25: I64, f26: I64, f27: I64, f28: I64, f29: I64, f30: I64, f31: I64, f32: I64, f33: I64, f34: I64, f35: I64, cells: Array I64 [count], last: I64[f35..]⟩
+wideText(count: I64, cells: Array I64, last: I64) → String ←
+  start: Wide ← ⟨count: 1, f1: 1, f2: 2, f3: 3, f4: 4, f5: 5, f6: 6, f7: 7, f8: 8, f9: 9, f10: 10, f11: 11, f12: 12, f13: 13, f14: 14, f15: 15, f16: 16, f17: 17, f18: 18, f19: 19, f20: 20, f21: 21, f22: 22, f23: 23, f24: 24, f25: 25, f26: 26, f27: 27, f28: 28, f29: 29, f30: 30, f31: 31, f32: 32, f33: 33, f34: 34, f35: 35, cells: [7], last: 35⟩
+  text ← toJson(start)
+  now ← replace(replace(replace(text, "\"count\":1", f"\"count\":{count}"), "[7]", toJson(cells)), "\"last\":35", f"\"last\":{last}")
+  match Wide.fromJson(now)
+    Ok(w) → f"{w.count} {w.cells} {w.f35} {w.last}"
+    Err(why) → f"{why}"
+
+test "JSON of a wide record"
+  assert wideText(2, [3, 4], 36) = "2 [3, 4] 35 36" ∧ wideText(0, [], 35) = "0 [] 35 35"
+  assert wideText(10, [], 35) = "count: expected I64[0..=9], found 10"
+  assert wideText(2, [3], 35) = "cells: expected Array I64 [count], found the length 1, and count is 2"
+  assert wideText(1, [3], 34) = "last: expected I64[f35..], found 34, and f35 is 35"
+
+property "there and back"
+  for p: Person, t: Table, s: Sale, o: Report
+    assert Person.fromJson(toJson(p)) = Ok(p) ∧ Table.fromJson(toJson(t)) = Ok(t) ∧ Sale.fromJson(toJson(s)) = Ok(s) ∧ Report.fromJson(toJson(o)) = Ok(o)

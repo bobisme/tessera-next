@@ -215,6 +215,13 @@ not get in the way of the function `count(...)` or `lines(...)`.
   A length or limit in a type has to be proven, or the call is refused. A `requires` that cannot be proven is a hint, and `xs[i]` is checked when the
   program runs. What the call itself shows to be wrong is refused in all three cases: `[1, 2][5]`.
   Equal lengths do not say that the items belong together: two columns that were sorted one by one are equally long.
+- Fields and the parts of a case may have lengths and limits too: `type Person ← ⟨name: String, age: I64[0..=150]⟩`,
+  `type Sale ← Sold(I64[1..]) | Returned`. A field that is an `I64` may stand in the others: `type Span ← ⟨low: I64, high: I64[low..]⟩`.
+  Every value of the type keeps them. So where one is made, or copied as in `⟨..p, age⟩`, it has to be proven; where one is read, it is known.
+- A record may have a length itself: `type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩`. In a signature, `Table [n]` and `Table [n + 1]`
+  say how long it is, `Table` or `Table [_]` that it may be any length. To leave out rows, filter the places, once for all columns:
+  `keep ← filter(0..<length(t.names), i ↦ t.ages[i] ≥ 18)`, then `map(keep, i ↦ t.names[i])` for each.
+- `Index [n]` is an `I64[0..<n]`, a place in an array of this length: `at(xs: Array a [n], i: Index [n]) → a ← xs[i]`.
   For grids and arithmetic with arrays see [Arrays of numbers](#arrays-of-numbers).
 - `*` `/` `==` `!=` `<=` `>=` also work for `×` `÷` `=` `≠` `≤` `≥`, and `fmt` writes the signs. Logic is `a ∧ b`, `a ∨ b`, `¬a`; `and`, `or` and
   `not` mean the same. `x ∈ xs` and `x ∉ xs`, also `x in xs` and `x not in xs`, ask whether an array, a set or a
@@ -967,8 +974,8 @@ io.readText() → String                  io.lines() → Stream String IOError i
 JSON: `toJson(x)` gives the text of a value, `Config.fromJson(text)` a `Result Config JsonError`, and
 `(Array Sale).fromJson(text)` reads a list. Records and a `Dict String a` are objects, `None` is `null`, cases are `"Empty"` and `{"Circle": 3}`, a `Date` is a text.
 A type with a single case around one value is written as that value: `Meters(3.5)` is `3.5`. A second case would change that.
-Fields that the type does not have are ignored. A missing field gets its default, or `None` if it has none and is an `Option`; any other missing field, a value of another type, a word that is no case and a broken rule are an `Err`. The error names the place:
-`[1].priority: "critical" is none of low, normal, high`. For files that a person writes, take
+Fields that the type does not have are ignored. A missing field gets its default, or `None` if it has none and is an `Option`; any other missing field, a value of another type, a word that is no case, a broken rule and a value beyond a length or limit in its type are an `Err`. The error names the place:
+`[1].priority: "critical" is none of low, normal, high`, or `[0].age: expected I64[0..=150], found 200`. For files that a person writes, take
 `Config.fromJsonStrict(text)`: there an unknown field is an `Err` too, also in the records inside, so that a mistyped
 name does not go unnoticed. The error names all of them with their places, such as `servers[2].allowdDown: unknown field`.
 Functions, streams, a `Secret` and opaque types without a `toJson` of their own have no JSON.

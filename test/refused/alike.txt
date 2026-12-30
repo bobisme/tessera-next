@@ -1,0 +1,244 @@
+== handed on
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+f(text: String) → Small ←
+  a ← map([text], Small.fromJson)
+  b ← map([text], Free.fromJson)
+  n ← if a[0] is Ok(p) then p.x else 0
+  if b[0] is Ok(q) then ⟨x: q.x⟩ else ⟨x: n⟩
+-- 7:30: Small wants x: I64[0..=1]; nothing says that 0 ≤ q.x ≤ 1. Say it in front of this, as in: guard 0 ≤ q.x ≤ 1 else …
+
+== handed on in a lambda
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+f(text: String) → Small ←
+  a ← map([[text]], ts ↦ map(ts, Small.fromJson))
+  b ← map([[text]], ts ↦ map(ts, Free.fromJson))
+  n ← if a[0][0] is Ok(p) then p.x else 0
+  if b[0][0] is Ok(q) then ⟨x: q.x⟩ else ⟨x: n⟩
+-- 7:33: Small wants x: I64[0..=1]; nothing says that 0 ≤ q.x ≤ 1. Say it in front of this, as in: guard 0 ≤ q.x ≤ 1 else …
+
+== called in a lambda
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+f(text: String) → Small ←
+  a ← map([text], t ↦ Small.fromJson(t))
+  b ← map([text], t ↦ Free.fromJson(t))
+  n ← if a[0] is Ok(p) then p.x else 0
+  if b[0] is Ok(q) then ⟨x: q.x⟩ else ⟨x: n⟩
+-- 7:30: Small wants x: I64[0..=1]; nothing says that 0 ≤ q.x ≤ 1. Say it in front of this, as in: guard 0 ≤ q.x ≤ 1 else …
+
+== handed on without limits
+type A ← ⟨x: I64⟩
+type B ← ⟨x: I64, y: I64 ← 0⟩
+need(n: I64[2..]) → I64 ← n
+f(text: String) → I64 ←
+  a ← map([text], A.fromJson)
+  b ← map([text], B.fromJson)
+  if a[0] is Ok(p) ∧ p.x ≥ 2 then (if b[0] is Ok(q) then need(q.x) else 0) else 0
+-- 7:64: need wants n: I64[2..]; nothing says that 2 ≤ q.x. Say it in front of this, as in: guard 2 ≤ q.x else …
+
+== text of a number
+need(n: I64[2..]) → I64 ← n
+f() → I64 ← if length(f"{97}") ≥ 2 then need(length(f"{'a'}")) else 0
+-- 2:46: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== text in a generic function
+shown(x: a) → String ← f"{x}"
+need(n: I64[2..]) → I64 ← n
+f() → I64 ← if length(shown(97)) ≥ 2 then need(length(shown('a'))) else 0
+-- 3:48: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== text in a lambda
+need(n: I64[2..]) → I64 ← n
+f() → I64 ←
+  a ← map([97], x ↦ f"{x}")
+  b ← map(['a'], x ↦ f"{x}")
+  if length(a[0]) ≥ 2 then need(length(b[0])) else 0
+-- 5:33: need wants n: I64[2..]; nothing says that 2 ≤ length(b[0]). Say it in front of this, as in: guard 2 ≤ length(b[0]) else …
+
+== promise of a generic function
+long(x: a) → (n: I64)
+  ensures n = length(f"{x}")
+  ← length(f"{x}")
+need(n: I64[2..]) → I64 ← n
+f() → I64 ← if long(97) ≥ 2 then need(long('a')) else 0
+-- 5:39: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== json of a character
+need(n: I64[0..=2]) → I64 ← n
+f() → I64 ← if length(toJson(97)) ≤ 2 then need(length(toJson('a'))) else 0
+-- 2:49: need wants n: I64[0..=2]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== own look
+type A ← ⟨x: I64⟩
+  f"{value}" ← "long text"
+type B ← ⟨x: I64⟩
+  f"{value}" ← ""
+need(n: I64[2..]) → I64 ← n
+f(n: I64) → I64 ←
+  a: A ← ⟨x: n⟩
+  b: B ← ⟨x: n⟩
+  if length(f"{a}") ≥ 2 then need(length(f"{b}")) else 0
+-- 9:35: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== own zero
+type A ← A(I64)
+  A(a) + A(b) ← A(a + b)
+  0 ← A(5)
+type B ← B(I64)
+  B(a) + B(b) ← B(a + b)
+  0 ← B(0)
+need(n: I64[2..]) → I64 ← n
+f() → I64 ←
+  a: Array A ← []
+  b: Array B ← []
+  if sum(a) is A(n) ∧ n ≥ 2 then (if sum(b) is B(m) then need(m) else 0) else 0
+-- 11:63: need wants n: I64[2..]; nothing says that 2 ≤ m. Say it in front of this, as in: guard 2 ≤ m else …
+
+== own order
+type A ← A(I64)
+  A(a) < A(b) ← a < b
+type B ← B(I64)
+  B(a) < B(b) ← b < a
+need(n: I64[2..]) → I64 ← n
+f(n: I64, m: I64) → I64 ← if A(n) < A(m) then (if B(n) < B(m) then 2 else 2) else (if B(n) < B(m) then need(0) else 2)
+-- 6:104: need wants n: I64[2..], but n = 0
+
+== an order of own, sorted
+type A ← A(I64)
+  A(a) < A(b) ← a < b
+type B ← B(I64)
+  B(a) < B(b) ← b < a
+need(n: I64[2..]) → I64 ← n
+f(n: I64, m: I64) → I64 ←
+  if sort([A(n), A(m)])[0] is A(x) ∧ x ≥ 2 then (if sort([B(n), B(m)])[0] is B(y) then need(y) else 0) else 0
+-- 7:93: need wants n: I64[2..]; nothing says that 2 ≤ y. Say it in front of this, as in: guard 2 ≤ y else …
+
+== defaults
+type A ← ⟨x: I64 ← 5⟩
+type B ← ⟨x: I64 ← 0⟩
+need(n: I64[2..]) → I64 ← n
+f() → I64 ←
+  a: A ← ⟨..⟩
+  b: B ← ⟨..⟩
+  if a.x ≥ 2 then need(b.x) else 0
+-- 7:25: need wants n: I64[2..], but it is 0
+
+== what a lambda takes along
+need(n: I64[2..]) → I64 ← n
+f(n: I64, m: I64) → I64 ←
+  a ← map([1], _ ↦ n)
+  b ← map([1], _ ↦ m)
+  if a[0] ≥ 2 then need(b[0]) else 0
+-- 5:26: need wants n: I64[2..]; nothing says that 2 ≤ b[0]. Say it in front of this, as in: guard 2 ≤ b[0] else …
+
+== nothing of two types
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+f(n: I64) → I64[0..=1] ←
+  a: Option Small ← None
+  b: Option Free ← if n = 1 then None else Some(⟨x: n⟩)
+  if b is Some(q) then q.x else (if a is Some(p) then p.x else 0)
+-- 6:25: f gives back I64[0..=1]; nothing says that 0 ≤ q.x ≤ 1. Compare first, with an if or a guard, or make it so that it is true for every input
+
+== a wide number
+need(n: I64[2..]) → I64 ← n
+f() → I64 ← if length(f"{F64.from(2)}") ≥ 2 then need(length(f"{2}")) else 0
+-- 2:55: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== parsed
+need(n: I64[2..]) → I64 ← n
+f(t: String) → I64 ←
+  a ← I64.parse(t)
+  b ← F64.parse(t)
+  if a is Ok(n) ∧ n ≥ 2 then (if b is Ok(x) then need(truncate(x)) else 0) else 0
+-- 5:55: need wants n: I64[2..]; nothing says that 2 ≤ truncate(x). Say it in front of this, as in: guard 2 ≤ truncate(x) else …
+
+== constants of two files
+use self.a
+use self.b
+need(n: I64[2..]) → I64 ← n
+f() → I64 ← if a.size ≥ 2 then need(b.size) else 0
+=== a.tes
+pub size ← 5
+pub sizeOf() → I64 ← size
+=== b.tes
+pub size ← 0
+pub sizeOf() → I64 ← size
+-- 4:37: need wants n: I64[2..], but it is 0
+
+== functions of two files
+use self.a
+use self.b
+need(n: I64[2..]) → I64 ← n
+f(n: I64) → I64 ← if a.size(n) ≥ 2 then need(b.size(n)) else 0
+=== a.tes
+pub size(n: I64) → I64 ← n
+=== b.tes
+pub size(n: I64) → I64 ← 0
+-- 4:41: need wants n: I64[2..], but n = 0
+
+== types of two files
+use self.a
+use self.b
+f(t: String) → I64[0..=1] ←
+  n ← if map([t], a.Row.fromJson)[0] is Ok(p) then p.x else 0
+  if map([t], b.Row.fromJson)[0] is Ok(q) then q.x else n
+=== a.tes
+pub type Row ← ⟨x: I64[0..=1]⟩
+=== b.tes
+pub type Row ← ⟨x: I64⟩
+-- 5:49: f gives back I64[0..=1]; nothing says that 0 ≤ q.x ≤ 1. Say it in front of this, as in: guard 0 ≤ q.x ≤ 1 else …
+
+== chosen by an if
+type Small ← ⟨x: I64[0..=1]⟩
+type Free ← ⟨x: I64⟩
+f(n: I64, c: Bool) → I64[0..=1] ←
+  if n is 0..=1 then
+    a: Small ← if c then ⟨x: n⟩ else ⟨x: 0⟩
+    a.x
+  else
+    b: Free ← if c then ⟨x: n⟩ else ⟨x: 0⟩
+    b.x
+-- 9:6: f gives back I64[0..=1]; nothing says that 0 ≤ b.x ≤ 1. Compare first, with an if or a guard, or make it so that it is true for every input
+
+== text of an array
+need(n: I64[2..]) → I64 ← n
+f() → I64 ← if length(f"{[97]}") ≥ 2 then need(length(f"{['a']}")) else 0
+-- 2:48: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== the parameter of another function had a limit
+type Five ← ⟨x: I64[5..=5]⟩
+type Free ← ⟨x: I64⟩
+applied(f: a → b, x: a) → b ← f(x)
+need(n: I64[2..]) → I64 ← n
+f(a: Five, b: Free) → I64 ←
+  if applied(p ↦ p.x, a) > 100 then 0
+  else if applied(_ ↦ 5, b) ≥ 2 then need(applied(p ↦ p.x, b))
+  else 0
+-- 7:43: need wants n: I64[2..]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== two type parameters in another order
+none(x: a) → String ← f"{x}"
+two(x: a, y: b) → (n: I64)
+  ensures n = length(f"{none(x)}{none(y)}")
+  ← length(f"{none(x)}{none(y)}")
+need(n: I64[2..]) → I64 ← n
+f(x: a, y: b) → I64 ← if two(x, y) ≥ 2 then need(two(y, x) - 1) else 0
+-- 6:60: need wants n: I64[2..]; nothing says that 2 ≤ two(y, x) - 1. Say it in front of this, as in: guard 2 ≤ two(y, x) - 1 else …
+
+== zero and minus zero
+need(n: I64[0..=3]) → I64 ← n
+f() → I64 ← if length(f"{0.0}") ≤ 3 then need(length(f"{-0.0}")) else 0
+-- 2:47: need wants n: I64[0..=3]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a file that is read twice by a function with a name
+use std.fs
+need(n: I64[2..]) → I64 ← n
+f(path: String) → I64 uses fs.read ←
+  read ← (p: String) ↦ fs.readText(p)
+  a ← map([path], read)
+  b ← map([path], read)
+  if a[0] is Ok(x) ∧ length(x) ≥ 2 then (if b[0] is Ok(y) then need(length(y)) else 0) else 0
+-- 7:69: need wants n: I64[2..]; nothing says that 2 ≤ length(y). Say it in front of this, as in: guard 2 ≤ length(y) else …

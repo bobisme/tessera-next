@@ -1,6 +1,6 @@
 # Lengths in types and numbers with limits (bn-2c6)
 
-A proposal of 2026-12-29. Step 1 is built (bn-221); what turned out otherwise stands in point 10. "Run" means tried with a prototype: `proven.ml`, asking also at every `xs[i]`.
+A proposal of 2026-12-29. Steps 1 and 2 are built (bn-221, bn-98bo); what turned out otherwise stands in points 10 and 11. "Run" means tried with a prototype: `proven.ml`, asking also at every `xs[i]`.
 
 **The core.** A length or limit in a type is a short way to write a promise that `requires` and `ensures` can state already:
 
@@ -127,7 +127,7 @@ If it is an `Array String`, **both are an `Array String`, and no length tells th
 |---|---|---|
 | 0. Repair of `proven.ml` | hints today | done: 10 / 50 |
 | **1. First:** `[n]`, `[n + 1]`, `[3]`, `[_]`, `I64[1..=9]`, `type Day` directly at parameters and results; deeper inside "not built yet". `[1, 2] + [1, 2, 3]` is refused (a hint today) | 4 `xs[i]` in `sales`; 14 hints that want an `ensures` | 350 / 250 |
-| 2. Fields, `type Table [n]`, `type Index [n]`; JSON checks limits when it reads | 11 hints that want a rule on a type | 250 / 200 |
+| 2. Fields, `type Table [n]`, `type Index [n]`; JSON checks limits when it reads | 11 hints that want a rule on a type | done (bn-98bo): 1,000 / 900 |
 | 3. Inside arrays, grids, function types, type variables, `fold` | `Array Day`, matrices | 450 / 400 |
 | 4. Leave out checks in built programs | done for lengths and limits in types (bn-u44u). For `requires` and `xs[i]` only if a profile asks for it, with its own review | – |
 
@@ -173,3 +173,41 @@ What the note did not say:
 
 The first line is 1.8 %, 0.7 % and -1 %. For the smallest program that is the start of a larger command, not the check. The last one is cheaper since the value of a whole body is worked out
 only for an `ensures` now. A question costs about 170,000 instructions, 12,000 of them 0.2 s.
+
+## 11. What step 2 became (bn-98bo)
+
+Built: all sizes of step 1 in a field and in a part of a case; `type Table [n]` with one length; `Table [n]`, `Table [2 × n]` and `Table [_]` at parameters, results, fields and
+parts; second names with a length, `type Row [n] ← Array I64 [n]`; `Index [n]` in the library. `Table` alone means `Table [_]`, and `[_]` may stand anywhere, since it says nothing
+that has to be proven: `Result (Table [_]) Mistake`, `Array (Table [_])`.
+"Not built yet", each with a message: two lengths, `type Grid [m, n]`; a length of a type with cases; `Array Day`, `Option Day`, `Array (Table [3])`; `Day.from`. An
+`Array Person` works, because the rule belongs to `Person`.
+
+- **The rule is part of the type, not of a place.** `src/rules.ml` makes conditions of it. `proven.ml` asks them where a record or a case is written out, also in a constant, a default
+  and a test, and knows them of every other value of the type that really is there: a parameter, a field, an item, what a call gave back. So nothing else had to be taught
+  about loops, `Option`, `Dict` or lambdas, and what `fold` and `map` give back keeps its rule by itself.
+- **"Really is there" matters.** `type Never ← ⟨x: I64[5..=2]⟩` has no value. If its rule counted for `e` in `if e is Some(never) ∧ …`, everything would be proven behind the `else`.
+- **What looks the same is not always the same value.** `proven.ml` takes two expressions for one value if they do the same with the same. The review found that types were missing
+  there: `map([text], Small.fromJson)` and `map([text], Free.fromJson)` counted as one, and a value that breaks its rule got into a built program. The whole class was larger: the
+  text of `97` and of `'a'`, a type with a text, an order or a `0` of its own behind a generic function, types of two files with the same name, and `ensures` of a generic
+  function, where its `a` stood for one type at all calls: 11 of 22 such pairs were accepted. Now the types stand in the key itself, in one place (`types_of` and `same`), and a new
+  form has them without anybody thinking of it. `test/refused/alike.txt` has the pairs. The random programs make such pairs too: without the types, 31 of 400 programs find it.
+- **A field that is a number may stand in the brackets of the others:** `type Span ← ⟨low: I64, high: I64[low..]⟩`. In `type Counted [n] ← ⟨n: I64, items: Array I64 [n]⟩` it is
+  the length of the type. In a case the parts have no names, so only numbers stand there.
+- JSON compares before it makes the value, and names the field, the type and what the names in it are: `ages: expected Array I64 [n], found the length 1, and n is 2`. `2 × k` for a `k` that
+  is too large is an `Err` as well and no stop. Nothing else in a built program looks at a rule: with and without the brackets it is the same code (`test/files/proven_lengths.tes`).
+- Random values are drawn so that they fit: the length of the type first, then what the other fields need. Of the first properties written for it, one passed because a case with
+  `Array I64 [2..=3]` was never drawn at all. So the tests ask for each case by a property that fails.
+- **What comes from something with an effect is equal to nothing but itself.** That too is decided in one place, `same`: a call of a function with `uses`, and one that gets a function
+  which is not surely quiet, is another value each time that it stands somewhere. A function that comes from outside, as a parameter or in a field, a case or an array of one, is
+  never quiet. The function itself is a value like any other, so `r.size` beside `r.read` is one number. A second review found two such pairs, trying it with parameters, fields and
+  cases nine more: `test/refused/effects_twice.txt`. `0.0` and `-0.0` are equal, but two values, since their texts differ.
+  Still open: the look of a type that calls a function which the value holds, inside of a generic function (bn-2yvy).
+- Values that fail together get smaller together: the same item goes from all columns.
+- Trees that say how many branches they have, `type Tree [n] ← ⟨kids: Array Tree [n], …⟩`, are drawn as short as their type allows once their size is used up. Before, drawing did not
+  end. A type whose every value surely holds another one, also by `[n + 1]`, has no value, and the property says so.
+
+| instructions, 2026-12-29 | before | with this |
+|---|---|---|
+| `check` of a program without such types: the smallest / birds / the compiler in Tessera, with nothing kept | 8.42 / 9.81 / 445.8 M | 8.50 / 9.91 / 449.8 M |
+| 16,000 lines, in which every function makes a value of a `Table [n]` with a limit in it: without the brackets / with them | – | 3,430 / 6,963 M |
+| `./check` after an edit | 23.3 G | 25.0 G |

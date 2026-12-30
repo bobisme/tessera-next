@@ -15,8 +15,8 @@ src/flat.ml
 
 == a record without a value is drawn for ever
 src/drawn.ml
--- if least program ty all = None then no_value else
-++ if false then no_value else
+-- if least program ty all = None then endless else drawn in
+++ if least program ty all = None then drawn else drawn in
 
 == a text for more and more types is not refused
 src/fit.ml

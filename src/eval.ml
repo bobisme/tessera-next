@@ -422,10 +422,10 @@ and plain (scope : scope) e : code =
             Known.replace !constants name value;
             value)
   | Case (tag, parts) ->
-      let all = values scope parts in
+      let all = keeping_rule scope e tag parts in
       fun stops_as locals -> C (tag, all stops_as locals)
   | Product parts ->
-      let all = values scope parts in
+      let all = keeping_rule scope e 0 parts in
       fun stops_as locals -> P (all stops_as locals)
   | Part (one, i) ->
       let one = code scope one in
@@ -584,6 +584,18 @@ and plain (scope : scope) e : code =
   | Return one ->
       let one = code scope one in
       fun stops_as locals -> raise (Return (one stops_as locals))
+
+(* The parts of a new value. If its type has lengths or limits they were proven here, so nothing stops: but a proof can be wrong. *)
+and keeping_rule scope (e : expr) tag parts =
+  let all = values scope parts and program = scope.program and ty = substitute scope.vars e.ty in
+  if not (Rules.has_rule program.types ty tag) then all
+  else
+    let inner = { program; vars = []; names = List.mapi (fun i _ -> Rules.numbered i) parts } in
+    let tests = List.map (fun (rule : Rules.rule) -> (rule.holds, code inner rule.holds.test)) (Rules.of_type program.types ty tag) in
+    fun stops_as locals ->
+      let found = all stops_as locals in
+      List.iter (fun (c, test) -> if not (holds_now c (fun () -> test None found)) then breaks (env_of inner None found) c (place program e.pos)) tests;
+      found
 
 (* From left to right. *)
 and values scope all : named option -> value list -> value list =
