@@ -22,6 +22,6 @@ A single build against another one says nothing below about 1.5 % for the checke
   both are the same. `LAYOUTS=20` makes the range narrower.
 - With 19 programs, about one line of 19 lies outside its range by chance. Measure a single surprise again before you believe it.
 - Other programs also take memory bandwidth and the shared cache away. Programs with much memory (birds, "rows scattered") vary most from that.
-- Compilers and programs are built in `~/.cache/tessera-measure`, on the disk, and deleted at the end. A commit is measured as it is, a folder with
-  what is changed in it.
+- Compilers and programs are built in `~/.cache/tessera-measure`, on the disk, and deleted at the end; what a killed run left, at the next start.
+  A commit is measured as it is, a folder with what is changed in it when the run begins.
 - A against itself is the test of the command: every line has to say "says nothing".

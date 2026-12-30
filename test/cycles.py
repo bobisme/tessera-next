@@ -6,11 +6,15 @@ A run counts only if the other thread of that core took nearly nothing away, so 
 LAYOUTS=20 for a smaller uncertainty, SECONDS_EACH=300 for a busy machine. KEEP=FILE writes down each run.
 """
 
+import contextlib
+import fcntl
+import hashlib
 import json
 import math
 import os
 import random
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -31,8 +35,43 @@ def stop(why):
     sys.exit(f"cycles: {why}")
 
 
+# On the disk, since /tmp is memory on this PC; a compiler takes 400 MB. Everything goes away at the end.
+DISK = os.path.expanduser("~/.cache/tessera-measure")
+# In the folder of a run, locked as long as the run lives, also if it is killed.
+MARK = "made by check cycles"
+
+
+@contextlib.contextmanager
+def alone(name):
+    """Only one run at a time is in here. The file stays, or two could each lock another one."""
+    with open(f"{DISK}/{name}.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def own_folder():
+    """For this run. Before that, those of runs that were killed go away; nothing without the mark."""
+    os.makedirs(DISK, exist_ok=True)
+    with alone("cycles"):
+        for entry in list(os.scandir(DISK)):
+            mark = f"{entry.path}/{MARK}"
+            if entry.name.startswith("cycles-") and entry.is_dir(follow_symlinks=False) and os.path.isfile(mark):
+                try:
+                    with open(mark) as f:
+                        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        shutil.rmtree(entry.path, ignore_errors=True)
+                except (BlockingIOError, FileNotFoundError):
+                    pass  # it lives, or has just ended
+        made = tempfile.TemporaryDirectory(prefix="cycles-", dir=DISK)
+        mark = open(f"{made.name}/{MARK}", "w")
+        fcntl.flock(mark, fcntl.LOCK_EX)
+    with mark, made as at:  # locked until all of it is gone
+        yield at
+
+
 def compiler(name, base, at):
-    """The folder of a compiler, built; a commit is built in `at`."""
+    """The folder of a compiler, built; a commit is built in `at`. What is built in any other folder is copied to `at`, so that nobody changes it meanwhile."""
     folder = os.path.join(base, name)
     if not os.path.isdir(folder):
         found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", name + "^{commit}"], cwd=HERE, capture_output=True, text=True).stdout.strip()
@@ -44,11 +83,21 @@ def compiler(name, base, at):
         os.makedirs(folder)
         archive = subprocess.Popen(["git", "archive", found], cwd=HERE, stdout=subprocess.PIPE)
         subprocess.run(["tar", "-x", "-C", folder], stdin=archive.stdout, check=True)
-    folder = os.path.abspath(folder)
-    for words in (["backend/build"], ["opam", "exec", "--", "dune", "build", "--root", ".", "--no-print-directory", "bin/main.exe"]):
-        if subprocess.run(words, cwd=folder).returncode:
-            stop(f"{name} cannot be built")
-    return folder
+    folder = os.path.realpath(folder)
+    # dune stops if another one builds in the same folder.
+    with alone("build-" + hashlib.sha256(folder.encode()).hexdigest()[:16]):
+        for words in (["backend/build"], ["opam", "exec", "--", "dune", "build", "--root", ".", "--no-print-directory", "bin/main.exe"]):
+            if subprocess.run(words, cwd=folder).returncode:
+                stop(f"{name} cannot be built")
+        if folder.startswith(os.path.realpath(at) + "/"):
+            return folder
+        copy = tempfile.mkdtemp(prefix="copy-", dir=at)
+        for file in ("_build/default/bin/main.exe", *(f"backend/target/release/{f}" for f in ("tessera-object", "tessera-runtime.o", "tessera-libc.so"))):
+            # Compilers from before 2026-12-30 have no tessera-libc.so.
+            if os.path.exists(f"{folder}/{file}"):
+                os.makedirs(os.path.dirname(f"{copy}/{file}"), exist_ok=True)
+                shutil.copy2(f"{folder}/{file}", f"{copy}/{file}")
+        return copy
 
 
 def inputs(folder):
@@ -201,10 +250,7 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__.strip())
     base = os.environ.get("TESSERA_FROM", os.getcwd())
-    # On the disk, since /tmp is memory on this PC; a compiler takes 400 MB. Everything goes away at the end.
-    disk = os.path.expanduser("~/.cache/tessera-measure")
-    os.makedirs(disk, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="cycles-", dir=disk) as at:
+    with own_folder() as at:
         folders = {"A": compiler(sys.argv[1], base, at), "B": compiler(sys.argv[2], base, at)}
         print(f"A: {sys.argv[1]}, B: {sys.argv[2]}; {LAYOUTS} layouts of each program; load {os.getloadavg()[0]:.0f}")
         print(f"{'M cycles, mean of the layouts':29}{'A':>9}{'B':>9}{'B to A':>9}  95 % sure within    spread A, B   instructions   size, build work", flush=True)

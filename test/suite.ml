@@ -1347,6 +1347,24 @@ let refused_text () =
       let o = Build.execute (Filename.concat (Lazy.force Build.backend) "tessera-object") [ "--compare"; file ] in
       check "both readers of machine code find the same" ~got:(Str.global_replace (Str.regexp "^[0-9]+ functions") "N functions" (show o)) ~wanted:"N functions, 0 of them only for Cranelift's own reader\n(code 0)"
 
+(* A function without an end whose frame has this size and which writes only to the lowest word of it. The stack has 4 MB in the checking mode and one page below
+   it is guarded, so a frame that does not touch each page on its way down writes into other memory. The second call with 3 MB does so wherever the stack begins.
+   Up to four pages are touched one by one, more of them in a loop. *)
+let large_frames () =
+  List.iter
+    (fun size ->
+      let base = Filename.concat folder (Printf.sprintf "frame%d" size) in
+      Build.link_text
+        (Printf.sprintf
+           "function export tessera_entry\nfunction local deep#1\ncode\nfunction u0:0() -> i64 system_v {\n    sig0 = (i64) -> i64 tail\n    fn0 = colocated u0:1 sig0\n\
+            block0:\n    v0 = iconst.i64 7\n    v1 = call fn0(v0)\n    return v1\n}\n\n\
+            function u0:1(i64) -> i64 tail {\n    ss0 = explicit_slot %d, align = 8\n    sig0 = (i64) -> i64 tail\n    fn0 = colocated u0:1 sig0\n\
+            block0(v0: i64):\n    v1 = stack_addr.i64 ss0\n    store notrap aligned v0, v1\n    v2 = call fn0(v0)\n    v3 = iadd v2, v0\n    return v3\n}\n"
+           size)
+        base;
+      check (Printf.sprintf "too deep with a frame of %d bytes" size) ~got:(show (Build.execute ~check:true base [])) ~wanted:"stopped: calls are nested too deeply\n(code 101)")
+    [ 16000; 30000; 3000000 ]
+
 let costs () =
   let read text = match Cost.read_costs text with Ok all -> string_of_int (List.length all) | Error line -> line in
   check "costs.txt after a merge" ~got:(read "  12  a, b\n   3  c\n" ^ " " ^ read "  12  a, b\n=======\n   3  c\n") ~wanted:"2 =======";
@@ -1441,6 +1459,7 @@ let () =
       busy ();
       costs ();
       refused_text ();
+      large_frames ();
       names_apart ();
       good_file ~slow:true "files/last_place.tes";
       large ();
