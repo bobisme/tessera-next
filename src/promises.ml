@@ -111,6 +111,8 @@ let rec value t locals (e : expr) =
         match (id, List.map go arguments, the_body f) with
         | "Array.length", [ A items ], _ -> N (Int64.of_int (List.length items))
         | "String.byteLength", [ S s ], _ -> N (Int64.of_int (String.length s))
+        (* Of a function of the library nothing comes out that is known. It would only cost steps, and the checker in Tessera would have to check it for that. *)
+        | _, (_ :: _ as values), _ when f.at.file = "library" && List.for_all (( = ) Open) values -> Open
         | _, values, Some body -> given body (value t (opened f values) (whole f body))
         | _ -> Open)
     | Call ({ e = Local own; _ }, arguments) -> (

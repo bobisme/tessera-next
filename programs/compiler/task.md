@@ -9,7 +9,7 @@ and `fit.ml`), and the first stage of the rest of the type checker (`notes/check
 - `compiler library FILE`: the same with the rules for files of the library, such as `Array.map(...)` as the name of a function
 
 `src/checker.tes` is a second command, until the checker is whole. `checker LIBRARY FILE ...` shows checked programs, each with all files that it uses, see below. LIBRARY is `lib/prelude.tes`; without a
-FILE it shows what the library declares. `checker mistakes LIBRARY FILE ...` prints only the mistakes, for `./check growth`.
+FILE it shows the library itself, checked: what it declares, and each of its definitions. `checker mistakes LIBRARY FILE ...` prints only the mistakes, for `./check growth`.
 
 ## What goes in
 
@@ -90,14 +90,14 @@ A mistake in one of them is its result, and the command still ends with code 0.
 - First what the file declares: `type NAME PARAMS [ordered] [opaque]` with its `field`, `case` and `own` lines, and `signature NAME ID : TYPE [where GROUPS]`.
 - Then for each definition a line `== LINE:COLUMN KIND NAME` and its typed tree, or its first mistake as `LINE:COLUMN: MESSAGE`. A line of the tree is
   `LINE:COLUMN KIND [WORDS] : TYPE`, its parts two spaces further in. Local names are counted anew in each definition: `line#1`.
-- Between the parameters of a function and its body: `requires "WORDS"` with the condition, and `shows "NAME"` for each value that a message shows; `validates` with the condition
+- Between the parameters of a function and its body: `requires "WORDS"` with the condition, and `shows "NAME"` for each value that a message shows, and in the library `advice`, a text behind the message; `validates` with the condition
   and the `Err`; `ensures [LINE] "WORDS"` with the patterns that have to fit (`fits`), those of the lines above it (`unless`), the condition and `shows`.
 - In front of the lines of a property: `draw NAME : TYPE` for each value.
 - In front of the tree of a definition: `LINE:COLUMN: nobody uses this ...` for each such name. If the definition has a mistake, only that is said.
 - `not built here yet: ...` as the message: this checker does not know that form yet. It says nothing about the program.
 - At the end of each file `== together`: what only all files of the program show, effects, calls that are certain to break a `requires`, as in `half(-1)`, and places that are none, as in `[1, 2][5]`: `LINE:COLUMN: MESSAGE` for each mistake that stands in this file. If any definition of the
   program has a mistake: `not asked, since there is a mistake`; a name that nobody uses is none here. If this checker does not know a form in one of them: `not asked, since a form in this program is
-  not built here yet`. `LINE:COLUMN: not built here yet: what Array.take requires`, or `what Array.isEmpty gives`: nobody was asked about this call, since that needs the library, whose conditions and bodies this checker does not know yet.
+  not built here yet`. `LINE:COLUMN: not built here yet: what Array.toJson does`: nobody was asked about this call, since that needs this function of the library, which has such a form.
 - Not asked yet, and nothing says so there: lengths and limits in types that cannot be proven. A program without a message here
   can still be refused by `tessera check`.
 - A mistake in the names of a file is all that is printed of it. Of the files that use it: `nothing is said about it, since a file that it uses has a mistake in its names`.

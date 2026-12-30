@@ -12,12 +12,12 @@ use self.scope (Checked, Local, Scope, Signature, State, World, bound, inTurn, s
 use self.syntax
 use self.typed
 use self.typed (Expr, Pattern, placeOf)
-use self.types (Store, Type, bool, plain)
+use self.types (Store, Type, bool, plain, string)
 
 wrong(at: Place, message: String) → Result a Mistake ← Err(⟨at, message⟩)
 
 ## scope: with the parameters.
-pub promises(scope: Scope, state: State, f: syntax.Function, s: Signature) → Result (typed.Promises, State) Mistake ←
+pub promises(scope: Scope, state: State, f: syntax.Function, s: Signature, at: Place) → Result (typed.Promises, State) Mistake ←
   own ← short(scope.world, s.id)
   ⟨requires, validates, ensures, results⟩ ← f.promises
   match requires
@@ -26,7 +26,14 @@ pub promises(scope: Scope, state: State, f: syntax.Function, s: Signature) → R
     _ → ()
   # No caller is there to whom a ? could hand an error.
   scope ← ⟨..scope, returns: None, ends: None⟩
-  (requires, state) ← inTurn(requires, state, (before, one) ↦ condition(scope, before, f"{own} requires", one))?
+  # Three functions of the library stand for signs, so nobody knows their names.
+  said ← match s.id
+    "Array.sameLength" → "arithmetic item by item"
+    "Array.canMultiply" | "Array.isEven" → "@"
+    _ → own
+  (requires, state) ← inTurn(requires, state, (before, one) ↦ condition(scope, before, f"{said} requires", one))?
+  (advice, state) ← if scope.world.inLibrary ∧ ¬isEmpty(requires) then adviceOf(scope, state, s.id, at)? else (None, state)
+  requires ← map(requires, one ↦ ⟨..one, advice⟩)
   (validates, state) ← inTurn(validates, state, (before, (test, bad)) ↦ validated(scope, before, own, s.result, test, bad))?
   (names, state) ← namesOf(scope, state, f.result, s.result, results)?
   scope ← bound(scope, names[].local)
@@ -36,7 +43,22 @@ pub promises(scope: Scope, state: State, f: syntax.Function, s: Signature) → R
 ## said: take requires
 condition(scope: Scope, state: State, said: String, one: syntax.Condition) → Result (typed.Condition, State) Mistake ←
   (test, state) ← expr(scope, state, bool, one.test)?
-  Ok((⟨test, words: f"{said} {one.words}", shown: shown(scope, state.store, test)⟩, state))
+  Ok((⟨test, words: f"{said} {one.words}", shown: shown(scope, state.store, test), ..⟩, state))
+
+## What the library says behind the message if a call breaks what this function requires. Array.zipAdvice gets the same arguments.
+adviceOf(scope: Scope, state: State, id: String, at: Place) → Result (Option Expr, State) Mistake ←
+  make(shape: syntax.ExprShape) → syntax.Expr ← ⟨shape, at⟩
+  text ← match id
+    "Array.zip" →
+      advice ← make(syntax.ExprShape.Member(⟨shape: syntax.TypeShape.Applied("Array", []), at⟩, "zipAdvice"))
+      Some(make(syntax.ExprShape.Call(advice, [make(syntax.ExprShape.Value("xs")), make(syntax.ExprShape.Value("ys"))])))
+    "Array.sameLength" → Some(make(syntax.ExprShape.Quote("; to join two arrays write [..xs, ..ys]")))
+    _ → None
+  match text
+    None → Ok((None, state))
+    Some(e) →
+      (found, state) ← expr(scope, state, string, e)?
+      Ok((Some(found), state))
 
 # ---------------------------------------------------------------- the values that a message shows
 
@@ -169,13 +191,13 @@ holding(scope: Scope, state: State, said: String, names: Array Named, one: synta
 ## The expressions in it, and the patterns of the lines below an ensures: for names that nobody uses.
 pub partsOf(⟨requires, validates, ensures⟩: typed.Promises) → (Array Pattern, Array Expr) ← (
   filterMap(ensures, one ↦ if isSome(one.line) then first(one.fits) else None),
-  [..requires[].test, ..flatMap(validates, ((test, bad)) ↦ [test, bad]), ..ensures[].holds.test])
+  [..flatMap(requires, one ↦ if one.advice is Some(advice) then [one.test, advice] else [one.test]), ..flatMap(validates, ((test, bad)) ↦ [test, bad]), ..ensures[].holds.test])
 
 # ---------------------------------------------------------------- the final types
 
 pub finishedPromises(store: Store, ⟨requires, validates, ensures⟩: typed.Promises) → typed.Promises ←
   value(e: Expr) → Expr ← typed.finished(store, e)
-  condition(⟨test, words, shown⟩: typed.Condition) → typed.Condition ← ⟨test: value(test), words, shown: map(shown, ((name, one)) ↦ (name, value(one)))⟩
+  condition(⟨test, words, shown, advice⟩: typed.Condition) → typed.Condition ← ⟨test: value(test), words, shown: map(shown, ((name, one)) ↦ (name, value(one))), advice: map(advice, value)⟩
   patterns(all: Array Pattern) → Array Pattern ← map(all, typed.finishedPattern(store, _))
   ⟨
     requires: map(requires, condition),

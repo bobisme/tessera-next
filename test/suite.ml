@@ -694,9 +694,9 @@ let checker_with_words () =
     with_files files @@ fun where ->
     List.iteri (fun i program -> Pieces.write (Filename.concat where (folder i)) program) programs;
     let paths = List.mapi (fun i _ -> Filename.concat (folder i) Pieces.main) programs in
-    let others base _ = [ Build.execute base (List.map (Filename.concat where) ("prelude" :: paths)) ] in
+    let others base _ = List.map (fun paths -> Build.execute base (List.map (Filename.concat where) ("prelude" :: paths))) [ paths; [] ] in
     let judge = function
-      | [ (o : Eval.outcome) ] when o.code = 0 ->
+      | [ (o : Eval.outcome); library ] when o.code = 0 && library.code = 0 ->
           let found = Checked_same.nothing () in
           let answers = Checked_same.answers o.out in
           if List.length answers <> List.length programs then "not one answer for each program"
@@ -705,10 +705,14 @@ let checker_with_words () =
             let is_whole i = snd (Checked_same.split_blocks [] (Checked_same.lines (List.nth answers i))) <> [] in
             (* So that it cannot say "not built here yet" to more and more of them. *)
             if found.differ > 0 then Printf.sprintf "%d different" found.differ
+            else if (Checked_same.compare_library ~kept:(fun _ -> "the library") library.out).differ > 0 then "the library as a file is different"
+            else if Checked_same.not_listed library.out <> ([], []) then "what waits in the library is not what waiting_in_library lists"
+            else if Checked_same.new_forms found <> [] then "Tessera calls a form not built that waiting_forms does not list"
+            else if Checked_same.wrongly_lacking library.out found <> [] then "a function of the library is not known, although its forms are"
             else if List.nth missing (List.length own - 1) > 0 then "one of files/checked*.tes is not handled completely"
             (* A mistake in the form of a file hides all the rest of it. *)
             else if not (List.for_all is_whole (List.mapi (fun i _ -> i) own)) then "one of files/checked*.tes cannot be read"
-            else if found.whole < 790 then Printf.sprintf "only %d handled completely" found.whole
+            else if found.whole < 808 then Printf.sprintf "only %d handled completely" found.whole
             else ""
       | outcomes -> all show outcomes
     in

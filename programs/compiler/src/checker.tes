@@ -1,4 +1,4 @@
-# checker LIBRARY FILE ...: the checked programs, each with all files that it uses, see ../task.md. Without a FILE: what the library declares.
+# checker LIBRARY FILE ...: the checked programs, each with all files that it uses, see ../task.md. Without a FILE: the library itself, checked.
 # checker mistakes LIBRARY FILE ...: only the mistakes, for ./check growth.
 #
 # A command of its own beside main.tes until the checker is whole: it is as large as all the rest, and the suite builds main.tes after each edit. ./check checker builds this one.
@@ -8,6 +8,7 @@ use std.fs
 use std.io
 use self.check
 use self.files
+use self.library (Library)
 use self.shown (mistakesOf, shownFile, shownLibrary, shownMistake)
 
 ## All of them with one library. A mistake in a file is no failure of this command: it is what was asked for.
@@ -15,18 +16,24 @@ main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
   read(path: String) → Result String cli.Exit ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))
-  (all, library, paths) ← match cli.args()
-    ["mistakes", library, ..paths] → (false, library, paths)
-    [library, ..paths] → (true, library, paths)
+  (all, given, paths) ← match cli.args()
+    ["mistakes", given, ..paths] → (false, given, paths)
+    [given, ..paths] → (true, given, paths)
     [] → Err(cli.exit(2, "usage: checker [mistakes] LIBRARY FILE ..."))?
-  world ← mapErr(check.library(read(library)?), why ↦ cli.exit(1, f"the library: {shownMistake(why)}"))?
-  if isEmpty(paths) then io.print(shownLibrary(world))? else ()
-  for path in paths
+  library ← mapErr(check.library(read(given)?), why ↦ cli.exit(1, f"the library: {shownMistake(why)}"))?
+  if isEmpty(paths) then
+    (checked, mistakes) ← check.checkedLibrary(library)
+    io.print(shownLibrary(library.world, checked, mistakes))?
+  else ()
+  # Each hands on what it had to check of the library.
+  next(before: Library, path: String) → Result Library (cli.Exit | IOError) ←
     if all then io.print(f"---- {path}")? else ()
     loaded ← files.load(path, read(path)?)
-    (checked, together) ← check.program(world, if isEmpty(loaded.mistakes) then loaded.found else [])
+    (checked, together, after) ← check.program(before, if isEmpty(loaded.mistakes) then loaded.found else [])
     said ← if ¬all then flatMap(enumerate(checked), ((i, (source, one))) ↦ mistakesOf(source, one, together, i))
       else if isEmpty(loaded.mistakes) then map(enumerate(checked), ((i, (source, one))) ↦ shownFile(source, one, together, i))
       else [f"-- {must(last(split(path, "/")))}", ..map(loaded.mistakes, shownMistake)]
     if all ∨ ¬isEmpty(said) then io.print(join(said, "\n"))? else ()
+    Ok(after)
+  _ ← tryFold(paths, library, next)?
   Ok(())

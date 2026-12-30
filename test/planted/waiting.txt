@@ -1,0 +1,4 @@
+== the checker in Tessera knows one function of the library less, and nobody has listed it
+test/checked_same.ml
+--   [ "toJson"; "Json.writeArray";
+++   [ "Json.writeArray";

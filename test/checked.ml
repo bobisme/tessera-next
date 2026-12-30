@@ -70,7 +70,7 @@ let rec of_expr (e : T.expr) =
 (* The advice of a condition stands only in the library. *)
 let of_promises (f : T.func) =
   let condition head before (c : T.condition) =
-    node (head ^ " " ^ quoted c.words) (before @ (of_expr c.test :: List.map (fun (name, value) -> node ("shows " ^ quoted name) [ of_expr value ]) c.shown))
+    node (head ^ " " ^ quoted c.words) (before @ (of_expr c.test :: List.map (fun (name, value) -> node ("shows " ^ quoted name) [ of_expr value ]) c.shown @ List.map (fun e -> node "advice" [ of_expr e ]) (Option.to_list c.advice)))
   in
   let ensures (one : T.promise) =
     let head = match one.line with Some n -> Printf.sprintf "ensures %d" n | None -> "ensures" in
@@ -155,6 +155,11 @@ let place = function
 (* `file`: the one that is being looked at. A constant of another file can have a mistake in that one. *)
 let mistake (file : string) ((at : pos), message) = Printf.sprintf "%s%s: %s" (if at.file = file then "" else Filename.basename at.file ^ ":") (placed at) message
 
+let of_function id (f : T.func) = ("  function " ^ id ^ " : " ^ exact f.result) :: lines (List.map (fun (p, _) -> of_pattern p) f.params @ of_promises f @ List.map of_expr (Option.to_list (T.the_body f)))
+
+let of_defaults (world : Scope.world) (names : Scope.names) name defaults =
+  List.concat_map (fun (field, _) -> ("  default " ^ field) :: lines [ of_expr (Hashtbl.find world.done_constants (default_name (Hashtbl.find names.types name) field)) ]) defaults
+
 let of_definition file (world : Scope.world) functions definition =
   let constant name = Hashtbl.find world.done_constants name in
   match define world functions definition with
@@ -163,11 +168,10 @@ let of_definition file (world : Scope.world) functions definition =
       match (definition, tests) with
       | Function { name; _ }, _ ->
           let id = Definitions.function_id world ~library:false name in
-          let f : T.func = Hashtbl.find functions id in
-          ("  function " ^ id ^ " : " ^ exact f.result) :: lines (List.map (fun (p, _) -> of_pattern p) f.params @ of_promises f @ List.map of_expr (Option.to_list (T.the_body f)))
+          of_function id (Hashtbl.find functions id)
       | Constant { name; _ }, _ -> lines [ of_expr (constant (Scope.own_id world name)) ]
       | RecordType { name; defaults; _ }, _ ->
-          List.concat_map (fun (field, _) -> ("  default " ^ field) :: lines [ of_expr (constant (default_name (Hashtbl.find world.program.types name) field)) ]) defaults
+          of_defaults world world.program name defaults
       | _, tests ->
           let one = function
             | T.Row { actual; expected; _ } -> lines [ of_expr actual; of_expr expected ]
@@ -193,7 +197,19 @@ let together (library : (string, T.func) Hashtbl.t) functions (worlds : (Scope.w
     let broken = Promises.check ~find:(Hashtbl.find functions) ~looked:ignore all_constants written (List.map snd constants) !tests_met in
     Some (List.sort compare (effects @ broken))
 
-let library_text () = let world, _ = Lazy.force Check.library in String.concat "\n" (of_names world.table world.library) ^ "\n"
+(* The library as a file. It has no tests and no constants, and no mistakes: else there is no compiler. *)
+let library_text () =
+  let world, functions = Lazy.force Check.library in
+  let one definition =
+    let body =
+      match definition with
+      | Function { name; _ } -> let id = Definitions.function_id world ~library:true name in of_function id (Hashtbl.find functions id)
+      | RecordType { name; defaults; _ } -> of_defaults world world.library name defaults
+      | _ -> []
+    in
+    Printf.sprintf "== %s %s" (placed (place definition)) (title definition) :: body
+  in
+  String.concat "\n" (of_names world.table world.library @ List.concat_map one (Parser.program ~library:true "library" Prelude_text.text) @ [ "== together" ]) ^ "\n"
 
 (* One file of a program, as a program that ended: what it printed. A mistake in the names of the file, or in its form, is all that is said. *)
 type said = { file : string; text : string; whole : string option; each : string option list (* for each definition: a new form in it *) }

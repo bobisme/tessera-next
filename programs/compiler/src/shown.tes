@@ -90,8 +90,9 @@ ofArm(arm: Arm) → Node ← node("arm", match arm.guard
   None → [ofPattern(arm.pattern), ofExpr(arm.body)])
 
 ofPromises(⟨requires, validates, ensures⟩: Promises) → Array Node ←
-  condition(head: String, before: Array Node, ⟨test, words, shown⟩: Condition) → Node ←
-    node(f"{head} {text(words)}", [..before, ofExpr(test), ..map(shown, ((name, value)) ↦ node(f"shows {text(name)}", [ofExpr(value)]))])
+  condition(head: String, before: Array Node, ⟨test, words, shown, advice⟩: Condition) → Node ←
+    more ← if advice is Some(e) then [node("advice", [ofExpr(e)])] else []
+    node(f"{head} {text(words)}", [..before, ofExpr(test), ..map(shown, ((name, value)) ↦ node(f"shows {text(name)}", [ofExpr(value)])), ..more])
   [
     ..map(requires, one ↦ condition("requires", [], one)),
     ..map(validates, ((test, bad)) ↦ node("validates", [ofExpr(test), ofExpr(bad)])),
@@ -153,7 +154,16 @@ title(definition: syntax.Definition) → String ← match definition.shape
   BlockTest(name, _) → f"test {text(name)}"
   Property(name, _, _) → f"property {text(name)}"
 
-pub shownLibrary(world: World) → String ← join(ofNames(world.table, world.library), "\n")
+## The library as a file: what it declares, and each of its definitions.
+pub shownLibrary(world: World, checked: Outcome, mistakes: Array Mistake) → String ←
+  join([..ofNames(world.table, world.library), ..ofBodies(checked), "== together", ..map(mistakes, one ↦ f"  {shownMistake(one)}")], "\n")
+
+ofBodies(checked: Outcome) → Array String ← match checked
+  Bodies(_, definitions) → flatMap(definitions, ((definition, one)) ↦
+    [f"== {placed(definition.at)} {title(definition)}", ..match one
+      Ok((found, unused)) → [..map(unused, why ↦ f"  {shownMistake(why)}"), ..ofDefinition(found)]
+      Err(mistake) → [f"  {shownMistake(mistake)}"]])
+  Broken(_) | NotAsked → []
 
 pub shownMistake(⟨at, message⟩: Mistake) → String ← f"{if at.file = "" then "" else f"{at.file}:"}{placed(at)}: {message}"
 
@@ -162,10 +172,7 @@ pub shownFile(source: SourceFile, checked: Outcome, together: Together, i: I64) 
   lines ← match checked
     Broken(mistake) → [shownMistake(mistake)]
     NotAsked → ["nothing is said about it, since a file that it uses has a mistake in its names"]
-    Bodies(world, definitions) → [..ofNames(world.table, world.file.names), ..flatMap(definitions, ((definition, one)) ↦
-      [f"== {placed(definition.at)} {title(definition)}", ..match one
-        Ok((found, unused)) → [..map(unused, why ↦ f"  {shownMistake(why)}"), ..ofDefinition(found)]
-        Err(mistake) → [f"  {shownMistake(mistake)}"]]), "== together", ..map(match together
+    Bodies(world, _) → [..ofNames(world.table, world.file.names), ..ofBodies(checked), "== together", ..map(match together
           Found(all) → map(all[i], shownMistake)
           HasMistake → ["not asked, since there is a mistake"]
           Unknown → ["not asked, since a form in this program is not built here yet"], line ↦ f"  {line}")]

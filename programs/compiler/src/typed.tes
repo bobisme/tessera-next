@@ -25,7 +25,8 @@ pub type PatternShape ←
   | Items(Array Pattern, Option Pattern, Array Pattern) | Either(Array Pattern)
 
 ## requires n > 0. words: take requires 0 ≤ n. shown: the names in it with their values, for a message, or length(xs) if it asks only how long xs is.
-pub type Condition ← ⟨test: Expr, words: String, shown: Array (String, Expr)⟩
+## advice: a text that stands behind the message, in the library only.
+pub type Condition ← ⟨test: Expr, words: String, shown: Array (String, Expr), advice: Option Expr ← None⟩
 ## What a function ensures of its result: `holds`, but only if all patterns of `fits` fit it, which give the names, and none of `unless`: those are the lines
 ## above it, if it is a line for one case. line: 0 for the first one of its ensures.
 pub type Promise ← ⟨fits: Array Pattern, unless: Array Pattern, holds: Condition, line: Option I64⟩

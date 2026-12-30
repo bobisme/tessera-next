@@ -14,7 +14,7 @@ What stands in OCaml in `type_names, scope, declarations, operators, calls, expr
 5. **Promises and tests:** `requires`, `validates`, `ensures`, names of results, the JSON of a type, rows, properties; then the library itself is checked as a file.
 6. **Whole programs:** several files (these before stage 5, so that the checker can check itself), unused names, effects, calls that are certain to break a `requires`, all mistakes at once and not only the first.
 
-Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Calls that are certain to break a `requires` are done for the functions of a program. Then the library as a file, since `take(xs, -1)` needs its conditions, the words of cases, JSON. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
+Order: 2, 4, several files, 3, and of 5 promises, names of results and properties are done, and of 6 unused names and effects. Calls that are certain to break a `requires` are done, and the library as a file. Then the words of cases, JSON. Left open on the way: arithmetic with whole arrays (bn-3pk), ² and @.
 
 ## Stage 1, 2026-12-29 (bn-22d)
 
@@ -444,5 +444,23 @@ array. No prover is needed. **Not asked until the library is checked too:** call
 **Planted mistakes, 21 of my own:** all are found, 5 of them only after a program was added or changed. A 22nd showed code that could never run, which is gone. Two are kept, and two for OCaml; one of these needed a test of its own: a check that is asked twice.
 
 **What it costs:** 1 to 3 parts in 100 for whole programs. Four times the lines cost 4.0 to 4.1 times as much.
+
+**Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.
+
+## The library as a file, 2026-12-29 (stage 5, last part)
+
+`checker LIBRARY` checks all of the library: 446 of its 459 definitions are the same as in OCaml, from the first run on, and 13 wait for JSON. `./check checker` compares them each time.
+
+For a program, `library.tes` checks a function of the library only when a question about a call needs it, such as `take` for `take(xs, -1)`, and keeps it for all programs of the same run. If nothing is known of any argument,
+nothing can be known of what comes out, so nobody asks; OCaml has the same rule now. No call waits for the library any more, and the comparison fails if Tessera calls a function not built although it knows all forms in it.
+
+**What it costs,** million instructions: 129.5 for a start with a program of one line, nearly all of it to read the library and its names; 1.7 more for a program of six lines that needs five functions of the library, and as much for each further program.
+All of the library would be 165 more. OCaml needs 7 for the same program, since the checked library is part of the compiler. Tessera cannot write files yet, so it cannot keep that (bn-14u).
+
+**Compared:** 5 refused programs in `test/refused/library_calls.txt`; 65,000 damaged programs, seeds 1, 7 and 93: no difference.
+
+**A mistake of the part before this one:** defaults of types with parameters are functions in the tree, and `broken.tes` did not know them. It said `not built here yet: what Page.items= gives`, so the comparison let it pass.
+
+**Planted mistakes, 15 of my own:** all are found, 4 of them only after the comparison looked at the library itself and at what Tessera calls not built. Three are kept.
 
 **Old states used by mistake:** none. **Right code that was refused:** none. **Messages that led wrong:** none.

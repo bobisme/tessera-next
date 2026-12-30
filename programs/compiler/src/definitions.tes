@@ -76,7 +76,7 @@ function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined 
   scope ← ⟨..scope, vars: s.vars, given: s.where⟩
   (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, ⟨..⟩, ty, param.name))?
   scope ← bound(⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
-  (promised, state) ← promises(scope, state, f, s)?
+  (promised, state) ← promises(scope, state, f, s, at)?
   isPrimitive ← f.body.shape is Primitive
   guard ¬isPrimitive ∨ isEmpty(promised.validates) ∧ isEmpty(promised.ensures) else Err(⟨at, message: "what the runtime has can only have requires"⟩)
   (body, state) ← if isPrimitive then (None, state)

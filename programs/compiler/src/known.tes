@@ -1,23 +1,21 @@
 # The value of an expression, as far as it says it itself: for calls that are certain to break a promise, see broken.tes.
 
+use self.library (Callee, Library, calleeOf)
 use self.scope (Worked)
 use self.syntax (Operation, Order)
-use self.typed (Condition, Expr, Item, Pattern, children)
+use self.typed (Expr, Item, Pattern, children)
 
 ## Number: also a letter, by its number, and (). Function: what was known around it, its parameters and its body.
 pub type Known ←
   Number(I64) | Decimal(F64) | Truth(Bool) | Quote(String) | Items(Array Known) | Parts(Array Known) | Case(I64, Array Known)
   | Function(Dict String Known, Array Pattern, Expr) | Open
 
-## A function of the program. vars: its type parameters. body: with its validates; None if the runtime has it.
-pub type Callee ← ⟨vars: Array String, params: Array Pattern, requires: Array Condition, body: Option Expr⟩
-
 ## functions: those of the program. constants: None if they do not count, since behind `if size > 0 then` a call with a constant `size` of 0 never happens.
 pub type Around ← ⟨functions: Dict String Callee, constants: Option (Dict String Worked)⟩
 
 ## steps: that are left. A condition may call any function, also one that does not end. lacks: a function or a constant of the library that would be
-## needed for the answer; its body is not known here yet.
-pub type Left ← ⟨steps: I64 ← 1000, lacks: Option String ← None⟩
+## needed for the answer, and has a form that is not built here yet. library: goes from one question to the next, with all that was checked of it.
+pub type Left ← ⟨steps: I64 ← 1000, lacks: Option String ← None, library: Library⟩
 
 ## In the order of OCaml, the right side of a sign first: so the steps end at the same place.
 pub value(around: Around, left: Left, locals: Dict String Known, e: Expr) → (Known, Left) ←
@@ -84,7 +82,15 @@ pub value(around: Around, left: Left, locals: Dict String Known, e: Expr) → (K
         ("Array.length", [Items(items)], _) → (Known.Number(length(items)), left)
         (_, _, Some(⟨params, body: Some(body), vars: _, requires: _⟩)) → given(body, value(around, left, opened(params, values), body))
         (_, _, Some(_)) → (Known.Open, left)
-        (_, _, None) → (Known.Open, if saysNothing(values) then left else lacking(left, id))
+        ("String.byteLength", [Quote(text)], _) → (Known.Number(sum(map(toRunes(text), byteLength))), left)
+        _ if saysNothing(values) → (Known.Open, left)
+        _ →
+          (found, library) ← calleeOf(left.library, id)
+          left ← ⟨..left, library⟩
+          match found
+            Some(⟨params, body: Some(body), vars: _, requires: _⟩) → given(body, value(around, left, opened(params, values), body))
+            Some(_) → (Known.Open, left)
+            None → (Known.Open, lacking(left, id))
     Call(⟨shape: Local(own), ty: _, at: _⟩, arguments) → match locals[own]
       Some(Function(outside, params, body)) if length(params) = length(arguments) →
         (values, left) ← each(around, left, locals, arguments)
@@ -103,7 +109,12 @@ leaves(e: Expr) → Bool ← match e.shape
 
 lacking(left: Left, name: String) → Left ← ⟨..left, lacks: orElse(left.lacks, Some(name))⟩
 
-## Of such arguments nothing can come out that is known.
+## In UTF-8.
+byteLength(rune: Rune) → I64 ←
+  n ← codePoint(rune)
+  if n < 128 then 1 else if n < 2048 then 2 else if n < 65536 then 3 else 4
+
+## Of such arguments a function of the library gives nothing that is known. So it need not be checked for them.
 pub saysNothing(values: Array Known) → Bool ← ¬isEmpty(values) ∧ all(values, one ↦ one = Known.Open)
 
 pub each(around: Around, left: Left, locals: Dict String Known, all: Array Expr) → (Array Known, Left) ←

@@ -40,8 +40,8 @@ let count table key n = Hashtbl.replace table key (n + Option.value ~default:0 (
 
 let lines text = List.filter (( <> ) "") (String.split_on_char '\n' text)
 
-(* What Tessera says of all files together: whether it was not asked at all; and both without the places where a call would need the library, which
-   Tessera says there. *)
+(* What Tessera says of all files together: whether it was not asked at all; and both without the places where a call needs a function of
+   the library with a form that is not built there yet, which Tessera says there. *)
 let together wanted got =
   let lacking line = Option.is_some (not_built [ line ]) in
   let place line = Str.global_replace (Str.regexp "^ *\\([0-9]+:[0-9]+\\):.*$") "\\1" line in
@@ -98,6 +98,37 @@ let compare_one ?(quiet = false) found name ~kept { Checked.file; text = wanted;
             | None -> if body = body' then (if not is_together || message body <> None then same body) else differs form title body body')
         (List.combine all forms) all');
   if found.differ = before && found.missing = missing && not !not_asked then found.whole <- found.whole + 1
+
+(* The library as a file, from `checker LIBRARY`. *)
+let compare_library ?(whole = None) ~kept got =
+  let found = nothing () in
+  compare_one found "the library" ~kept { Checked.file = "prelude.tes"; text = Checked.library_text (); whole; each = [] } got;
+  found
+
+(* What Tessera does not know yet, by name: a definition that it says this of is not compared, so a new one must not go by unseen. Take out what is built. *)
+let waiting_in_library =
+  [ "toJson"; "Json.writeArray"; "Json.writeEntries"; "Json.fromJson"; "Json.fromJsonStrict"; "Json.whole"; "Json.readOption"; "Json.readArray"; "Json.readItems"; "Json.readSet"; "Json.readDict"; "Json.readEntries"; "Json.writeSome" ]
+
+let waiting_forms = [ "the JSON of a type"; "lengths and limits in types"; "arithmetic with whole arrays"; "parse for the words of cases"; "²"; "@"; "a function without types"; "what stands in place of okIf" ]
+
+let missing_in library =
+  let last title = List.hd (List.rev (String.split_on_char ' ' title)) in
+  List.filter_map (fun (title, body) -> Option.map (fun _ -> last title) (not_built body)) (snd (split_blocks [] (lines library)))
+
+(* Names that wait without standing in the list, and those that stand there although nothing is missing. *)
+let not_listed library =
+  let missing = missing_in library in
+  (List.filter (fun name -> not (List.mem name waiting_in_library)) missing, List.filter (fun name -> not (List.mem name missing)) waiting_in_library)
+
+let new_forms found =
+  let is_known why = List.mem why waiting_forms || String.ends_with ~suffix:" (new in OCaml)" why in
+  List.filter (fun why -> not (is_known why)) (List.of_seq (Hashtbl.to_seq_keys found.why))
+
+(* Functions of the library that a call needs, and that Tessera calls not built, although it knows all forms in them. `library`: what `checker LIBRARY` said. *)
+let wrongly_lacking library found =
+  let missing = missing_in library in
+  let name why = Str.global_replace (Str.regexp "^what \\.?\\| does$") "" why in
+  List.filter (fun name -> not (List.mem name missing)) (List.map name (List.of_seq (Hashtbl.to_seq_keys found.lacking)))
 
 (* The answers of `checker LIBRARY FILE ...`, one for each program, and of that one for each of its files: its name and what is said. *)
 let answers out =

@@ -2,7 +2,7 @@
    damaged pieces of them.
 
    compare_checked SEED COUNT FOLDER   the files stand somewhere in this folder
-   compare_checked FILE                only prints what OCaml finds in it; `library` in place of FILE: what the library declares
+   compare_checked FILE                only prints what OCaml finds in it; `library` in place of FILE: the library itself
    compare_checked cost FILE           only does the work, to count its instructions
 
    Each definition is compared by itself. What Tessera does not know yet it says: "not built here yet". That is counted, and is no difference. With TESSERA_MESSAGES=1
@@ -62,8 +62,9 @@ let compare_all seed damaged_count folder =
       Unix.rmdir own;
       exit 0
   | _ -> ());
-  let library_same = of_library.out = Checked.library_text () || form <> None in
-  if not library_same then Printf.printf "the library does NOT declare the same %s\n" of_library.err;
+  let of_it = compare_library ~whole:form ~kept:(fun _ -> library) (of_library.out ^ of_library.err) in
+  let library_same = of_it.differ = 0 in
+  Printf.printf "the library as a file: definitions: %d the same; %d not built here yet; %s\n" of_it.same of_it.missing (if library_same then "no difference" else Printf.sprintf "%d DIFFERENT" of_it.differ);
   flush_all ();
   let work n ~last_only cases =
     let found = nothing () in
@@ -113,11 +114,17 @@ let compare_all seed damaged_count folder =
   Unix.rmdir own;
   let list table = List.iter (fun (text, n) -> Printf.printf "%7d %s\n" n text) (List.sort (fun (_, a) (_, b) -> compare b a) (List.of_seq (Hashtbl.to_seq table))) in
   print_endline "not asked of either, so \"the same\" says nothing about them: lengths and limits in types";
-  Printf.printf "calls and places that Tessera cannot judge, since it would need the library for that: %d\n" (Hashtbl.fold (fun _ n all -> n + all) messages.lacking 0);
+  Printf.printf "calls and places that Tessera cannot judge, since a function of the library has a form that is not built there yet: %d\n" (Hashtbl.fold (fun _ n all -> n + all) messages.lacking 0);
+  List.iter (fun name -> good := false; Printf.printf "WRONG: Tessera says that %s has a form that is not built there yet\n" name) (wrongly_lacking of_library.out messages);
+  if form = None then (
+    let more, built = not_listed of_library.out in
+    List.iter (fun name -> good := false; Printf.printf "WRONG: %s of the library is not built, and does not stand in waiting_in_library\n" name) more;
+    List.iter (fun name -> good := false; Printf.printf "%s of the library is built now: take it out of waiting_in_library\n" name) built);
+  List.iter (fun why -> good := false; Printf.printf "WRONG: Tessera calls this not built, and it does not stand in waiting_forms: %s\n" why) (new_forms messages);
   print_endline "not built here yet:";
   list messages.why;
   if Sys.getenv_opt "TESSERA_MESSAGES" <> None then (
-    print_endline "needs the library:"; list messages.lacking;
+    print_endline "needs these functions of the library:"; list messages.lacking;
     print_endline "messages:"; list messages.said);
   Hashtbl.iter
     (fun form n -> if n >= 5 && not (Hashtbl.mem messages.differing form) then Printf.printf "\"%s\" is new in OCaml, but there is no difference: if Tessera has it, take the mark out of src/\n" form)
