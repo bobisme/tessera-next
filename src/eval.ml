@@ -334,7 +334,7 @@ let step : (expr -> unit) ref = ref ignore
 let called : (string -> value list -> unit) ref = ref (fun _ _ -> ())
 
 (* For test/one_value.ml: what to do with the value of an expression, if anybody wants to know it. It gets the number of the call too, and in front of it that of each call of a lambda around
-   it, the last one first; each try of an arm with a guard counts as one. They stand among the names, so that a lambda takes along those of where it was made. *)
+   it, the last one first; each try of an arm with a guard and alternatives counts as one. They stand among the names, so that a lambda takes along those of where it was made. *)
 let watch : (expr -> (int list -> value -> unit) option) option ref = ref None
 let a_call = "?call"
 let calls = ref 0
@@ -598,9 +598,12 @@ and plain (scope : scope) e : code =
         let names, fits = pattern scope.names arm.pattern in
         match arm.guard with
         | None -> (fits, None, code { scope with names } arm.body)
-        | Some guard ->
+        | Some guard when !watch <> None && combinations arm.pattern > 1 ->
             let inner, guard = holds { scope with names = with_call_name names } guard in
-            (fits, Some (if !watch = None then guard else fun stops_as locals -> guard stops_as (with_call locals)), code inner arm.body)
+            (fits, Some (fun stops_as locals -> guard stops_as (with_call locals)), code inner arm.body)
+        | Some guard ->
+            let inner, guard = holds { scope with names } guard in
+            (fits, Some guard, code inner arm.body)
       in
       let arms = List.map arm arms in
       let rec go arms value stops_as locals =

@@ -31,8 +31,8 @@ src/expressions.ml
 
 == the rest of an array has a length also where the pattern does not fit
 src/proven.ml
---   | Op ("rest", [ xs; behind ]) -> raw t "max" [ number t 0; minus t (length t xs) behind ]
-++   | Op ("rest", [ xs; behind ]) -> minus t (length t xs) behind
+--   | Op ("rest", [ xs; missing; _ ]) -> raw t "max" [ number t 0; minus t (length t xs) missing ]
+++   | Op ("rest", [ xs; missing; _ ]) -> minus t (length t xs) missing
 
 == return - 1 is no value called return
 src/parser.ml

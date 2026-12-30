@@ -10,20 +10,20 @@ src/rules.ml
 
 == the same numbers in a type with limits and one without are the same value
 src/proven.ml
---   | Int _ | Constant _ | Case _ | Product _ | Array _ | Lambda _ -> [ e.ty ]
-++   | Case _ | Product _ -> []
-++   | Int _ | Constant _ | Array _ | Lambda _ -> [ e.ty ]
+--   | Whole _ | Constant _ | Case _ | Product | Array _ -> [ ty ]
+++   | Case _ | Product -> []
+++   | Whole _ | Constant _ | Array _ -> [ ty ]
 
 == two values read from one text have one type
 src/proven.ml
---   | Global (_, types) | Call ({ e = Global (_, types); _ }, _) -> types
+--   | Named (_, types) | Call (_, types) -> types
 ++   | Call _ -> []
-++   | Global (_, types) -> types
+++   | Named (_, types) -> types
 
 == the text of a number is that of a character
 src/proven.ml
---   | _ -> e.ty :: List.map (fun (part : expr) -> part.ty) (children e)
-++   | _ -> [ e.ty ]
+--  | Compare _ | Negative | ToFloat -> ty :: takes
+++  | Compare _ | Negative | ToFloat -> ignore takes; [ ty ]
 
 == the types do not count for whether two values are the same
 src/proven.ml
@@ -47,8 +47,8 @@ src/proven.ml
 
 == nobody asks where a case is made
 src/proven.ml
---       | Case (tag, parts) -> made_here env (List.fold_left (go env) facts parts) e tag parts
-++       | Case (_, parts) -> List.fold_left (go env) facts parts
+--           | Case tag -> (whole, made_here env behind c.from tag parts values)
+++           | Case tag -> (whole, if tag < 0 then made_here env behind c.from tag parts values else behind)
 
 == a function that only makes such values is not looked at
 src/check.ml

@@ -274,6 +274,24 @@ f(n: I64) → Result (good: I64) (bad: I64)
   Ok(x)
 -- 5:11: needs requires n ≥ 1
 
+== the value of a match is one of its arms, as that of an if
+above(x: I64) → I64
+  requires x ≥ 0
+  ← x
+a(xs: Array I64) → (good: I64)
+  ensures above(good) ≥ 0
+  ←
+  match findIndex(xs, y ↦ y = 3)
+    Some(i) if i > 0 → length(xs)
+    _ → 7
+b(xs: Array I64) → (good: I64)
+  ensures above(good) ≥ 0
+  ←
+  match findIndex(xs, y ↦ y = 3)
+    Some(i) if i > 0 → length(xs)
+    _ → 0 - 7
+-- 11:11: above requires x ≥ 0
+
 == the rest of an array says nothing where the pattern does not fit
 need(xs: Array I64) → I64
   requires ¬isEmpty(xs)

@@ -1,28 +1,28 @@
 == types count nowhere
 src/proven.ml
---   raw t ~once ~types:(List.map (type_term t env) (types_of e)) name parts
-++   raw t ~once ~types:(List.map (type_term t env) (List.filter (fun _ -> false) (types_of e))) name parts
+-- (List.map (type_term t env) (types_of op takes ty)) name shown
+++ (List.map (type_term t env) (List.filter (fun _ -> false) (types_of op takes ty))) name shown
 
 == a function that is called or handed on does the same for each type
 src/proven.ml
---   | Global (_, types) | Call ({ e = Global (_, types); _ }, _) -> types
-++   | Global _ | Call ({ e = Global _; _ }, _) -> []
+--   | Named (_, types) | Call (_, types) -> types
+++   | Named _ | Call _ -> []
 
 == only a function that is handed on by its name does the same for each type
 src/proven.ml
---   | Global (_, types) | Call ({ e = Global (_, types); _ }, _) -> types
-++   | Global _ -> []
-++   | Call ({ e = Global (_, types); _ }, _) -> types
+--   | Named (_, types) | Call (_, types) -> types
+++   | Named _ -> []
+++   | Call (_, types) -> types
 
 == the text of a value depends only on the value
 src/proven.ml
---   | _ -> e.ty :: List.map (fun (part : expr) -> part.ty) (children e)
-++   | _ -> [ e.ty ]
+--  | Compare _ | Negative | ToFloat -> ty :: takes
+++  | Compare _ | Negative | ToFloat -> ignore takes; [ ty ]
 
 == a lambda is what its last line gives, and its parameter has one name everywhere
 src/proven.ml
---         let found = lambda t env e params body in
-++         let found = if t.steps < 0 then lambda t env e params body else raw t ~types:[ type_term t env e.ty ] "↦" [ term t (List.fold_left (fun env (p, _) -> bind t env p (own t "parameter")) env params) body ] in
+--            let found = lambda t env c.ty params body in
+++            let found = if t.steps < 0 then lambda t env c.ty params body else raw t ~types:[ type_term t env c.ty ] "↦" [ value_of t (List.fold_left (fun env (p, _) -> bind t env p (own t "parameter")) env params) body ] in
 
 == a function is called by a name that says nothing of its types
 src/proven.ml
@@ -36,51 +36,50 @@ src/proven.ml
 
 == a number of a type of one's own is a whole one
 src/proven.ml
---         if not whole then same (match op
-++         if not (whole || op = Sub) then same (match op
+--       if not (is_whole ty) then same (match op
+++       if not (is_whole ty || op = Sub) then same (match op
 
 == each call of a function with an effect gives the same
 src/proven.ml
---     | Call ({ e = Global (id, _); _ }, arguments) -> (t.find id).uses <> [] || List.exists2
-++     | Call ({ e = Global (_, _); _ }, arguments) -> List.exists2
+--     | Call (id, _) -> (t.find id).uses <> [] || List.exists2 may_act takes parts
+++     | Call _ -> List.exists2 may_act takes parts
 
 == a function that got one with an effect gives the same twice
 src/proven.ml
---   let may_act (part : expr) value = t.has_function part.ty && not (Hashtbl.mem t.quiet value.id) in
-++   let may_act (part : expr) value = t.has_function part.ty && t.steps < 0 && not (Hashtbl.mem t.quiet value.id) in
+--   let may_act ty (value : term) = t.has_function ty && not (Hashtbl.mem t.quiet value.id) in
+++   let may_act ty (value : term) = t.has_function ty && t.steps < 0 && not (Hashtbl.mem t.quiet value.id) in
 
 == a parameter that is a function has no effects
 src/proven.ml
---   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
-++   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id || t.steps > 0 | None -> false)
+--   | Name name when t.has_function c.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
+++   | Name name when t.has_function c.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id || t.steps > 0 | None -> false)
 
 == a function with a name has no effects
 src/proven.ml
---   | Global (id, _) -> (t.find id).uses = []
-++   | Global (id, _) -> (t.find id).uses = [] || t.steps > 0
+--   | Does ((Named (id, _) | Call (id, _)), parts) -> (t.find id).uses = [] && List.for_all (is_quiet t env) parts
+++   | Does ((Named (id, _) | Call (id, _)), parts) -> ((t.find id).uses = [] || t.steps > 0) && List.for_all (is_quiet t env) parts
 
 == only a parameter that is a function itself can act, not a record with one
 src/proven.ml
---   let may_act (part : expr) value = t.has_function part.ty &&
-++   let may_act (part : expr) value = (match look part.ty with Fun _ -> true | _ -> false) &&
+--   let may_act ty (value : term) = t.has_function ty && not (Hashtbl.mem t.quiet value.id) in
+++   let may_act ty (value : term) = (match look ty with Fun _ -> true | _ -> false) && not (Hashtbl.mem t.quiet value.id) in
 
 == a call of a function without a name of its own gives the same twice
 src/proven.ml
---     | Call _ | Itself _ | Match _ | Return _ -> fresh_term t
-++     | Call (f, arguments) -> raw t "value of" (go f :: List.map go arguments)
-++     | Itself _ | Match _ | Return _ -> fresh_term t
+--        | Unknown _ | Itself _ | Each _ | Never -> fresh_term t)
+++        | Unknown parts -> raw t "value of" (List.map (value_of t env) parts)
+++        | Itself _ | Each _ | Never -> fresh_term t)
 
 == one that a guard or a ? leaves is followed like any other
 src/proven.ml
---         if not (Hashtbl.mem t.gives found.id || leaves body) then (
-++         ignore leaves;
-++         if not (Hashtbl.mem t.gives found.id) then (
+--            if not (early || Hashtbl.mem t.gives found.id) then (
+++            ignore early;
+++            if not (Hashtbl.mem t.gives found.id) then (
 
 == a match is a value of its own kind
 src/proven.ml
---     | Call _ | Itself _ | Match _ | Return _ -> fresh_term t
-++     | Match (value, _) -> raw t "match" [ go value ]
-++     | Call _ | Itself _ | Return _ -> fresh_term t
+--            joined t c.ty test yes (value_of t env no)
+++            if (match c.from.e with Match _ -> true | _ -> false) then raw t "match" [ (match Names.find_opt subject env with Some found -> found | None -> test) ] else joined t c.ty test yes (value_of t env no)
 
 == all lambdas with the same names from outside are one
 src/proven.ml
@@ -129,9 +128,8 @@ src/effects.ml
 
 == what a round of a for with a guard has learned is known behind the loop
 src/proven.ml
---           ignore (lambda ~is_round:true env facts params body (Some (0, term env list)));
---           in_round := before;
---           facts
-++           let facts = lambda ~is_round:true env facts params body (Some (0, term env list)) in
-++           in_round := before;
-++           facts
+--           lambda ~is_round:true env facts params body (Some (0, Lazy.force list));
+--           (settled (fun () -> fresh_term t), facts)
+++           let item, known = any_item t ~every:(every_of facts) (Lazy.force list) in
+++           let inner = List.fold_left (fun env (pattern, _) -> bind t env pattern item) env params in
+++           (settled (fun () -> fresh_term t), snd (go inner (List.fold_left assume facts known) body))

@@ -19,9 +19,9 @@ src/proven.ml
 ++ note unless (note unless facts a) b
 
 == a guard that fails means nothing for the pattern, but the arm is ruled out
-src/proven.ml
--- (assume before (not_ t whole), if behind.never
-++ (assume before (not_ t (if whole.id < 0 then whole else fitting)), if behind.never
+src/small.ml
+--           | Some guard -> made Types.bool (Branch (fits, guard, made Types.bool (Does (Truth false, [])) [])) [ guard ]
+++           | Some guard -> made Types.bool (Bind ({ p = PAny; pty = Types.bool }, guard, fits)) [ guard ]
 
 == the names of an or in a pattern have one value
 src/proven.ml
@@ -30,13 +30,13 @@ src/proven.ml
 
 == something with an effect gives the same twice
 src/proven.ml
---     | Call ({ e = Global (id, _); _ }, arguments) -> (t.find id).uses <> [] ||
-++     | Call ({ e = Global (_, _); _ }, arguments) ->
+--     | Call (id, _) -> (t.find id).uses <> [] || List.exists2 may_act takes parts
+++     | Call _ -> List.exists2 may_act takes parts
 
 == a function that was handed over gives the same twice
 src/proven.ml
---   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
-++   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> true)
+--   | Name name when t.has_function c.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
+++   | Name name when t.has_function c.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> true)
 
 == a division by something negative goes down, too
 src/proven.ml
@@ -65,13 +65,13 @@ src/proven.ml
 
 == what a guard gives in the middle of a function is not among its results
 src/proven.ml
---       let result = if may_return || (may_hand_on && not is_good) then fresh_term t else Lazy.force result in
-++       let result = if (may_return && t.steps < 0) || (may_hand_on && not is_good) then fresh_term t else Lazy.force result in
+-- with Some { returns; hands_on; _ } when returns || (hands_on && not is_good) -> fresh_term t
+++ with Some { returns; hands_on; _ } when (returns && t.steps < 0) || (hands_on && not is_good) -> fresh_term t
 
 == behind a value with a guard in it, its condition is not known
 src/proven.ml
---       | Return value -> { (go ~last:true env facts value) with never = true }
-++       | Return value -> go ~last:true env facts value
+-- else found), { behind with never = true })
+++ else found), behind)
 
 == nothing is known behind a call that has checked it
 src/proven.ml
@@ -98,8 +98,8 @@ src/proven.ml
 
 == an Err that a ? has handed on is what stands at the end
 src/proven.ml
---       let result = if may_return || (may_hand_on && not is_good) then fresh_term t else Lazy.force result in
-++       let result = if may_return || (may_hand_on && not is_good && false) then fresh_term t else Lazy.force result in
+-- with Some { returns; hands_on; _ } when returns || (hands_on && not is_good) -> fresh_term t
+++ with Some { returns; hands_on; _ } when returns || (hands_on && not is_good && false) -> fresh_term t
 
 == a file that git does not know has only older hints
 src/hints.ml
@@ -173,13 +173,13 @@ src/proven.ml
 
 == a function with a name reads the same each time
 src/proven.ml
---   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
-++   | Local name when t.has_function e.ty -> ( match Names.find_opt name env with Some _ -> true | None -> false)
+--   | Name name when t.has_function c.ty -> ( match Names.find_opt name env with Some found -> Hashtbl.mem t.quiet found.id | None -> false)
+++   | Name name when t.has_function c.ty -> ( match Names.find_opt name env with Some _ -> true | None -> false)
 
 == a function that reads is quiet
 src/proven.ml
---   | Global (id, _) -> (t.find id).uses = []
-++   | Global _ -> ignore t.find; true
+--   | Does ((Named (id, _) | Call (id, _)), parts) -> (t.find id).uses = [] && List.for_all (is_quiet t env) parts
+++   | Does ((Named _ | Call _), parts) -> List.for_all (is_quiet t env) parts
 
 == a hint says to read the file once more
 src/proven.ml
@@ -188,8 +188,8 @@ src/proven.ml
 
 == a test and the names in it are two readings
 src/proven.ml
---           let known, names = tested env test in
-++           let known = term env test and names = snd (tested env test) in
+--           (steps (fun () -> fits t pattern whole), bind t env pattern whole, facts, facts)
+++           (steps (fun () -> fits t pattern whole), bind t env pattern (fresh_term t), facts, facts)
 
 == two places of an array are the same one
 src/proven.ml
@@ -273,8 +273,9 @@ src/proven.ml
 
 == a lambda that a guard leaves is followed as if it did not
 src/proven.ml
--- if not (Hashtbl.mem t.gives found.id || leaves body) then (
-++ if not (Hashtbl.mem t.gives found.id) then (
+--            if not (early || Hashtbl.mem t.gives found.id) then (
+++            ignore early;
+++            if not (Hashtbl.mem t.gives found.id) then (
 
 == what is true of an item without any filter is true of all
 src/proven.ml
@@ -285,8 +286,8 @@ src/proven.ml
 
 == all lambdas are one function
 src/proven.ml
--- match List.find_opt (fun one -> one.body == body) t.lambdas with
-++ match List.find_opt (fun one -> one.body == body || one.body.ty = body.ty) t.lambdas with
+-- match List.find_opt (fun one -> one.place == place) t.lambdas with
+++ match List.find_opt (fun one -> one.place == place || one.place.ty = place.ty) t.lambdas with
 
 == a lambda does not say what it takes along
 src/proven.ml
@@ -317,3 +318,58 @@ src/proven.ml
 src/proven.ml
 -- match (path own whole, path inner read) with Some before, Some behind -> Some (before ^ "[]" ^ behind) | _ -> None)
 ++ match (path own whole, path inner read) with Some before, Some behind when before ^ behind = "[]" -> Some (before ^ "[]" ^ behind) | _ -> None)
+
+== at the end of the other branch nobody asks
+src/small.ml
+--       let test = middle test and yes = same_place yes and no = same_place no in
+++       let test = middle test and yes = same_place yes and no = middle no in
+
+== behind an else, only what stands there as a whole ends the function
+src/small.ml
+--     | `Early -> at ~busy:true (Ends { value; early = true }) []
+++     | `Early -> value
+
+== a guard that is reached in an arm has come back only if the arm fits
+src/proven.ml
+--           (and_ t a b, names, if_true, if behind.never then assume facts (not_ t a) else facts)
+++           (and_ t a b, names, if_true, if behind.never then assume facts (not_ t a) else if_true)
+
+== what is known if a test is true is known in both branches
+src/proven.ml
+--           let second, after_no = go env (assume facts (not_ t known)) no in
+++           let second, after_no = go env (assume if_true (not_ t known)) no in
+
+== what stands behind an else has a value for whoever waits for one
+src/proven.ml
+--           ((if early then settled (fun () -> fresh_term t) else found), { behind with never = true })
+++           ignore early; (found, { behind with never = true })
+
+== an Err(x)? in a last place is no result
+src/proven.ml
+--       let result = match body with Some { returns; hands_on; _ } when returns || (hands_on && not is_good) -> fresh_term t | _ -> Lazy.force result in
+++       let result = match (body, Lazy.force result) with Some { returns; hands_on; _ }, _ when returns || (hands_on && not is_good) -> fresh_term t | _, { node = Op ("if", [ _; a; { node = Op ("case 1", _); _ } ]); _ } -> a | _, result -> result in
+
+== all but the first items are all but the last ones
+src/proven.ml
+-- number t (List.length first + List.length last); number t (List.length first) ])
+++ number t (List.length first + List.length last); number t 0 ])
+
+== a part that is too much takes all of a condition with it
+src/proven.ml
+--       | None, Op ("and", _) -> List.fold_left
+++       | None, Op ("and", _) when false -> List.fold_left
+
+== what has a name is not easy to write
+src/proven.ml
+-- Hashtbl.mem seen term.id || Hashtbl.mem (fst names) term.id || (
+++ Hashtbl.mem seen term.id || (
+
+== take has a length below zero where it is never reached
+src/proven.ml
+-- raw t "min" [ at_least_zero t n; length t xs ]
+++ raw t "min" [ n; length t xs ]
+
+== so has reshape
+src/proven.ml
+--  _ } ]) -> at_least_zero t rows
+++  _ } ]) -> rows

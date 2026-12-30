@@ -41,13 +41,15 @@ src/sizes.ml
 
 == a function at the start of a fold gets the items
 src/proven.ml
---             let position = if k = the_last then position else None in
-++             let position = if k <= the_last then position else None in
+-- Some i, first :: _ when List.length found = the_last -> Some (i, first)
+++ Some i, first :: _ when List.length found <= the_last -> Some (i, first)
 
 == what a guard in a for gives back is not looked at
-src/proven.ml
---       | Return { e = Case (1, [ value ]); _ } when !in_round && !inside = 0 -> { (go ~last:true env facts value) with never = true }
-++       | Return { e = Case (1, [ value ]); _ } when !in_round && !inside = 0 -> { (go env facts value) with never = true }
+src/small.ml
+-- let list = middle list and body = code ~asks { place with is = `Middle; round = true } body in
+--       last (at ~busy:true (Each (list, params, body)) [])
+++ let list = middle list and body = code ~asks { place with is = `Middle; round = true } body in
+++       last (at (Each (list, params, body)) [ list ])
 
 == a large number is at least 2^40, as far as the prover knows
 src/proven.ml
@@ -66,8 +68,8 @@ src/proven.ml
 
 == nobody asks at an end in the middle of a function
 src/proven.ml
---       | Return value -> { (go ~last:true env facts value) with never = true }
-++       | Return value -> { (go env facts value) with never = true }
+--           if own_limits <> [] && !inside = 0 then ends env
+++           if own_limits <> [] && !inside = 0 && not early then ends env
 
 == the value of a lambda is that of the function around it
 src/proven.ml
@@ -76,8 +78,8 @@ src/proven.ml
 
 == a function that is handed on by its name is not looked at
 src/proven.ml
---       | Global (id, types) -> handed_on env facts e.pos id types None; facts
-++       | Global (id, types) -> if on_limit = None then handed_on env facts e.pos id types None; facts
+--           | Named (id, types) -> handed_on env behind c.from.pos id types None; (whole, behind)
+++           | Named (id, types) -> if on_limit = None then handed_on env behind c.from.pos id types None; (whole, behind)
 
 == nobody asks in a constant
 src/check.ml

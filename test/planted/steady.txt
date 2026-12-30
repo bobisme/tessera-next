@@ -26,8 +26,8 @@ src/proven.ml
 
 == a fact that is too much is left out without a word
 src/proven.ml
---       try assume t facts x with Too_much_work -> { facts with skipped = x :: facts.skipped }
-++       try assume t facts x with Too_much_work -> facts
+--       let skip facts x = { facts with skipped = x :: facts.skipped } in
+++       let skip facts x = ignore x; facts in
 
 == nobody hears that it was too much
 src/hints.ml
@@ -46,8 +46,8 @@ src/proven.ml
 
 == an if in which something is asked is passed over
 src/proven.ml
--- id <> ".stop" && id <> ".impossible" && (find id).requires = []
-++ id <> ".stop" && id <> ".impossible"
+-- id = ".stop" || id = ".impossible" || (find id).requires <> []
+++ id = ".stop" || id = ".impossible"
 
 == a sum may be so large that its double does not fit
 src/proven.ml
@@ -65,9 +65,9 @@ src/proven.ml
 ++     List.sort (fun (a, _, _, _, _) (b, _, _, _, _) -> compare a.id b.id) (List.filter (fun a -> place a = place a) found)
 
 == who leaves with a ? comes back
-src/proven.ml
--- match e.e with Return _ | Try { e = Case (1, _); _ } -> false | Global
-++ match e.e with Return _ -> false | Global
+src/small.ml
+--       let bad = made ~busy:true whole.ty (Ends { value = made whole.ty bad []; early = true }) [] in
+++       let bad = made ~busy:true whole.ty (made whole.ty bad []).it [] in
 
 == half of an odd number is rounded up
 src/proven.ml

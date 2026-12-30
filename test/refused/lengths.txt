@@ -476,3 +476,49 @@ even(i: I64) → I64[0..=1] ← if i ≤ 0 then 1 else odd(i - 1)
 odd(i: I64) → I64[0..=1] ← if i ≤ 0 then i else even(i - 1)
 main(input: String) → String ← f"{even(length(input))}"
 -- 2:42: odd gives back I64[0..=1]; nothing says that 0 ≤ i ≤ 1, and i is at most 0. Say it in front of this, as in: guard 0 ≤ i ≤ 1 else …
+
+== an Err(x)? in a last place is a result as well
+need(n: I64[0..]) → I64 ← n
+f(n: I64) → Result I64 String
+  ensures
+    Err(_) → need(n) = n
+  ← if n > 0 then Ok(n) else Err("low")?
+g(n: I64) → Result I64 I64
+  ensures
+    Err(low) → need(low) = low
+  ← match n
+    1..=9 → Ok(n)
+    _ → Err(n)?
+main(input: String) → String ← f"{f(length(input))} {g(length(input))}"
+-- 4:19: need wants n: I64[0..]; nothing says that 0 ≤ n. Compare first, as in: if 0 ≤ n then … else …
+-- 8:21: need wants n: I64[0..]; nothing says that 0 ≤ low. Compare first, as in: if 0 ≤ low then … else …
+
+== all but the first and all but the last
+need(n: I64[0..]) → I64 ← n
+f(xs: Array I64) → I64 ←
+  guard xs is [..front, _] else 0
+  guard xs is [_, ..behind] else 0
+  if sum(front) ≥ 0 then need(sum(behind)) else 0
+main(input: String) → String ← f"{f([length(input)])}"
+-- 5:31: need wants n: I64[0..]; nothing says that 0 ≤ sum(behind). Say it in front of this, as in: guard 0 ≤ sum(behind) else …
+
+== nothing follows from the length of what was never made
+need(n: I64[0..]) → I64 ← n
+counted(y: I64, zs: Array I64) → I64 ←
+  a ← if y > 5 then count(take(zs, y), q ↦ q > 3) else 0
+  if a ≥ 0 then need(y) else 0
+filtered(y: I64, zs: Array I64) → I64 ←
+  a ← match y
+    6 → length(filter(takeLast(zs, y), q ↦ q > 3))
+    _ → 0
+  if a ≥ 0 then need(y) else 0
+shaped(y: I64, zs: Array I64) → I64 ←
+  a ← if y > 5 then count(reshape(zs, [y, 1]), q ↦ length(q) > 3) else 0
+  if a ≥ 0 then need(y) else 0
+asked(y: I64, zs: Array I64) → I64 ←
+  is_long ← y > 5 ∧ count(take(zs, y), q ↦ q > 3) > 7
+  if is_long then 1 else need(y)
+-- 4:22: need wants n: I64[0..]; nothing says that 0 ≤ y. Say it in front of this, as in: guard 0 ≤ y else …
+-- 9:22: need wants n: I64[0..]; nothing says that 0 ≤ y. Say it in front of this, as in: guard 0 ≤ y else …
+-- 12:22: need wants n: I64[0..]; nothing says that 0 ≤ y. Say it in front of this, as in: guard 0 ≤ y else …
+-- 15:31: need wants n: I64[0..]; nothing says that 0 ≤ y. Say it in front of this, as in: guard 0 ≤ y else …

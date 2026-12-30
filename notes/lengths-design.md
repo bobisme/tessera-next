@@ -261,3 +261,36 @@ what was seen: if `n` was 7 somewhere, `n < 7` must not follow there. That finds
 
 It found no wrong proof that was not known. It sees only what a test of a program comes to. What stands in `requires` and `ensures` counts as a call of its own, so it is compared
 neither with the body nor with the caller. And the rules of types come from the same code for the prover and the evaluator, so a mistake there is none here.
+
+## 14. A small form for the prover (bn-ri4l)
+
+A checked program has thirty kinds of expressions, and `proven.ml` had rules for each of them in two places: what is its value, and what is known behind it. Each wrong proof came from a rule
+that forgot something, or from a `_ ->` that nobody had thought about. `src/small.ml` now translates the body of a function first, and `proven.ml` knows only the small form:
+
+- **Operations.** `Does (op, parts)`, with a list of 21 that work out a value from their parts and nothing else. Two values are the same only if operation, types and parts are; what counts
+  is written down once, in `types_of` and `same`. All that nobody knows is a new value each time.
+- **Branches.** `match`, `and`, a guard and `?` are all `Branch`, so there is one rule for them and not four. It still stands in two places: for the value alone (`value_of`), and with what is
+  known behind it (`walk`).
+- **Exits.** `Ends` stands at each place where a function can end: its last ones, behind the else of a guard, at a `?`. What a function promises is asked for at each, and nobody has to
+  remember which kinds there are.
+- **No `_ ->` in the translation**, and none where it is decided what counts for a value. A new kind of expression does not compile before somebody has said what it is.
+
+The verdicts on all 354 programs here are the same to the letter, places and messages included. Of 1100 random ones two have one proof more each, both right: before, nobody knew the value of
+a `match` where a promise asks about it, and now it is that of one of its arms, as for an `if`. Where a value with a name is an `if`, `check` now says `guard 0 ≤ x else …` and not "make it so
+that it is true for every input".
+
+**What the review found, and random programs after it.** All four are repaired, with programs in `test/refused/lengths.txt` and planted mistakes:
+
+- *New:* an `Err(x)?` in a last place was forgotten in `ensures`, since the body was translated once more as an expression, where nothing is a last place. `Small.expression` now refuses
+  whatever can end a function, so this cannot come back without a crash in the tests.
+- *New:* `a: E ← Err(x)?` took the `Err` of the function for a value of type `E`, and `check` crashed.
+- *Old, also before point 14:* `[..a, _]` and `[_, ..b]` were the same array. The term said how many items are missing, but not where.
+- *Old:* the length of `take(xs, y)` was `min(y, length(xs))`, which is below zero for `y = -3`. That call stops, but its term also stands for places that are never reached, and
+  `0 ≤ count(…) ≤ length(…)` counts there too. So `a ← if y > 5 then count(take(xs, y), f) else 0` and `a ≥ 0` proved `0 ≤ y`. No length is below zero any more, whatever stands there.
+  The comparison of point 13 found it, with one of 6,000 random programs.
+  In a second round the reviewer put random values where they never run: main proves 126 of 74,067 such functions wrongly, this one none of 370,090.
+  The price: of random functions with `take` that were proven before, about 0.5 % are refused, mostly with several counts that are an `if`. Of the programs here none.
+`check` costs the same: 333 instead of 332 M for the compiler, 6865 instead of 6872 M for the 16,000 lines of point 11.
+
+It is not less code: 1900 lines instead of 1630. What is gained is that forgetting something is refused: by the compiler if it is a kind of expression, by a new value if it is one that nobody knows.
+What can still be wrong are the rules themselves: what is known behind a branch, when an operation is pure, and what `length`, `payload` and the functions of the library mean. Point 13 looks at those.

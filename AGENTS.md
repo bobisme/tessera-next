@@ -96,6 +96,7 @@ where it matters (`bn-38j`).
 | `effects.ml` | does `uses` say what a function does |
 | `promises.ml` | calls that are certain to break a `requires`. The promises themselves are checked in `definitions.ml` |
 | `proven.ml` | the hints of `tessera check`: calls whose `requires` it cannot prove, see [notes/hints.md](notes/hints.md). A built program checks every `requires` and `ensures`, proven or not; only lengths and limits in types have to be proven, and are not checked again |
+| `small.ml` | the small form of an expression that `proven.ml` goes through: operations, names, branches and exits. No kind of expression is forgotten there |
 | `sizes.ml`, `rules.ml` | lengths and limits in types as conditions: those of a signature, and the rule that every value of a type keeps, from its fields and cases. `check.ml` asks `proven.ml` about both |
 | `drawn.ml`, `fitting.ml` | random values: what programs draw themselves, and what `compare.ml`, `tried.ml` and `smaller.ml` make up. Both keep the rules of types |
 | `dropped.ml` | the other hint: a new state is dropped with `_` and the old one used |
