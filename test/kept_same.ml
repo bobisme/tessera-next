@@ -403,13 +403,20 @@ let () =
   let all = List.concat_map (fun ((_, n, _) as change) -> List.init n (fun _ -> change)) changes in
   let rounds = Hashtbl.create 32 and good = ref 0 in
   let number = ref 0 in
+  (* The large programs have less that others can see, and a version of the compiler costs 30 times as much as one of a small program. So chance decides neither
+     whether they come nor how often: in each 260 versions both get 4, behind the first hundred, and in a long run 20 of each 1300, since some mistakes need many
+     changes on top of each other. A quick run has none. Else a run with an unlucky seed costs three times as much as another one (bn-1u9f). *)
+  let is_long = count >= 1300 in
+  let large_versions, among = if is_long then (20, 1300) else (4, 260) in
+  let larges = ref 0 in
   while !number < count do
-    (* The large programs are slow, and have less that others can see. *)
-    let first = programs.(if chance 40 then 5 + Random.int 2 else Random.int 5) in
+    let large = if !larges < 2 * ((!number + among - 100) / among) then (incr larges; Some (5 + (!larges mod 2))) else None in
+    let first = programs.(Option.value large ~default:(Random.int 5)) in
     let last_good = ref first and now = ref first in
-    let steps = 1 + Random.int 25 in
+    let steps = 1 + Random.int 25 and began = !number in
     let step = ref 0 in
-    while !step < steps && !number < count do
+    (* A change that does not fit is no version. Some always fit, so this ends. *)
+    while (if large = None then !step < steps else !number - began < large_versions) && !number < count do
       incr step;
       let name, _, change = pick all in
       match change !now with
@@ -421,7 +428,8 @@ let () =
           let row = Option.value ~default:(0, 0) (Hashtbl.find_opt rounds name) in
           Hashtbl.replace rounds name (fst row + 1, snd row + Bool.to_int (is_good answer));
           if is_good answer then (incr good; last_good := source);
-          if chance 30 then at_once "two at once" [ !now; source; !last_good ];
+          (* That is three rounds more. *)
+          if chance 30 && (large = None || is_long) then at_once "two at once" [ !now; source; !last_good ];
           (* With a mistake: often the change is taken back, as somebody would do it; else the next one comes on top. *)
           now := if is_good answer || not (chance 2) then source else !last_good;
           if (not (is_good answer)) && chance 2 then now := !last_good

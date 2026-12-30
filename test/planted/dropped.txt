@@ -69,8 +69,8 @@ src/check.ml
 
 == a dropped state counts as new each time
 src/hints.ml
--- | Drops one -> "drops " ^ one.old)
-++ | Drops one -> "drops " ^ one.old ^ string_of_int one.used.line)
+-- | Drops one -> "drops " ^ one.old |
+++ | Drops one -> "drops " ^ one.old ^ string_of_int one.used.line |
 
 == a dropped state is said twice if something kept is lost
 src/check.ml
