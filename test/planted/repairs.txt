@@ -35,9 +35,11 @@ src/calls.ml
 
 == a second name in the last line of a file is a case
 src/parser.ml
---     | UPPER _, (UPPER _ | LOWER _ | SIGN "→" | END) | SIGN "(", _ when not (at_word ())
-++     | UPPER _, (UPPER _ | LOWER _ | SIGN "→") | SIGN "(", _ when not (at_word ())
+--     | UPPER _, (UPPER _ | LOWER _ | SIGN ("→" | "[") | END) | SIGN "(", _ when not (at_word ())
+++     | UPPER _, (UPPER _ | LOWER _ | SIGN ("→" | "[")) | SIGN "(", _ when not (at_word ())
 
 == nobody looks at a second name that is not used
 src/declarations.ml
---           if not library then ignore (resolve target);
+--             match Type_names.direct world ~library target with
+++             match if pub then Type_names.direct world ~library target else (Types.unit, None) with
+

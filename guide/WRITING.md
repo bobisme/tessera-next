@@ -189,8 +189,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
   A `BigInt` calculates with an `I64`: `big × 2 + n`. But an `I64` does not become one by itself, so write `BigInt.from(a) × b`: `a × b` alone
   would be worked out in 64 bits first. Back it goes with `I64.from(big)`, an `Option`.
 - An `I64[1..=9]` fits wherever an `I64` is wanted. The other way around, compare first: after `if 1 ≤ n ≤ 9 then` or in the case
-  `1..=9 →` of a `match n`, `n` is an `I64[1..=9]`. `n + 1` is an `I64` again. A number written out fits if it lies in the range, `f(4)`, and what fits also fits
-  inside a tuple or an array. `type Day ← I64[1..=7]` gives a range a name,
+  `1..=9 →` of a `match n`, `n` is an `I64[1..=9]`. `n + 1` fits where it is known to stay within the limits, as behind
+  `if 1 ≤ n < 9 then`. A number written out fits if it lies in the range, `f(4)`, and what fits also fits inside a tuple or an array. `type Day ← I64[1..=7]` gives a range a name,
   and `Day.from(n)` an `Option Day`, for a number that was worked out.
 - Types and cases start with a capital, everything else with a lowercase letter. Reserved: `if then else
   match for in is with and or not true false assert` (`with` has no use yet). `use pub opaque type test property`, and in packages
@@ -209,6 +209,9 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - An array may state its length: `Array I64 [3]`, or a name for it: `dot(a: Array I64 [n], b: Array I64 [n]) → I64` takes two
   arrays of equal length. If the compiler cannot know that they are equal, compare them first:
   `if length(a) = length(b) then dot(a, b) else ...`, or write `requires length(a) = length(b)` in your own signature.
+  A length or limit in a type has to be proven, or the call is refused. A `requires` that cannot be proven is a hint, and `xs[i]` is checked when the
+  program runs. What the call itself shows to be wrong is refused in all three cases: `[1, 2][5]`.
+  Equal lengths do not say that the items belong together: two columns that were sorted one by one are equally long.
   For grids and arithmetic with arrays see [Arrays of numbers](#arrays-of-numbers).
 - `*` `/` `==` `!=` `<=` `>=` also work for `×` `÷` `=` `≠` `≤` `≥`, and `fmt` writes the signs. Logic is `a ∧ b`, `a ∨ b`, `¬a`; `and`, `or` and
   `not` mean the same. `x ∈ xs` and `x ∉ xs`, also `x in xs` and `x not in xs`, ask whether an array, a set or a
@@ -547,7 +550,8 @@ grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices
 
 - **A grid is an array of rows.** `Array I64 [2, 3]` is exactly `Array (Array I64 [3]) [2]`, so every function sees rows: `length(grid)` is
   the number of rows, `grid[0]` the first one, `grid[0][2]` a number, and `map`, `filter` and `reverse` work on rows.
-- `+ - × ÷ //`, `²` and `-x` work item by item. Two arrays need the same lengths, known to the compiler. A single number goes with every item.
+- `+ - × ÷ //`, `²` and `-x` work item by item. Two arrays need the same lengths; if the compiler cannot tell, that is a hint, and the program
+  stops there if they differ. A single number goes with every item.
   **Nothing is repeated to make sizes fit:** to add a row to every row, write `map(grid, row ↦ row + extra)`.
   If a calculation has several mistakes, giving a step a name can change which one stops the program.
 - Functions and comparisons do not work item by item: `map(xs, abs)`, `map(row, F64.from)`, `map(xs, x ↦ x < 2)`.
@@ -562,6 +566,8 @@ grid @ transpose(grid) ⇒ [[14, 32], [32, 77]]    # the product of two matrices
   `withOnes(table: Array F64 [m, n]) → Array F64 [m, n + 1]`.
 - `_` is a length that nobody knows, `[_, _]` a grid of unknown size whose rows are equally long. `toGrid(rows)` gives a
   `Result (Array a [_, _]) Uneven` for rows that were read; `Uneven(index)` is the first row that is not as long as the one before.
+  With `type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩`, a `Table [_]` has some length, the same in both columns.
+  A name that stands only in the result is refused, since `[m]` is often a slip for `[n]`.
 - `reshape(xs, [rows, 3])` makes a grid of a plain array and stops if the count does not fit. A length named in the signature is an `I64`
   in the body, as `length(xs)` is: `sum(xs) ÷ F64.from(n)`.
 

@@ -37,7 +37,7 @@ let rec read (value : T.expr) =
       { below with item = (fun index one -> make pos body.ty (T.Let (x, below.item index one, body))) }
   | None, Local own -> { lets = []; own; from = Option.get (item_type value.ty); item = (fun _ one -> one) }
   | None, _ ->
-      let own = rename "items" in
+      let own = made "items" in
       { lets = [ (name own value.ty, value) ]; own; from = Option.get (item_type value.ty); item = (fun _ one -> one) }
 
 (* The lines `lets`, and then `body`. *)
@@ -50,7 +50,7 @@ let loop ?(check = true) pos lets sources (body : T.expr) =
   let is_new (s, _) = List.exists (fun ((p : T.pattern), _) -> p.p = T.PName s.own) lets in
   (* That of an array which only this loop knows, so that it is written in place. *)
   let main = fst (match List.find_opt is_new sources with Some found -> found | None -> List.hd sources) in
-  let i = rename "i" and x = rename "x" in
+  let i = made "i" and x = made "x" in
   let index = make pos i64 (T.Local i) in
   let one s = if s.own = main.own then make pos s.from (T.Local x) else call pos "Array.at" [ s.from ] [ whole s; index ] s.from in
   let inner = first (List.map (fun (s, own) -> let value = s.item index (one s) in (name own value.T.ty, value)) sources) body in

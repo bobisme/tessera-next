@@ -20,10 +20,14 @@ let helpers =
    same(xs: Array I64, ys: Array I64) → I64\n  requires length(xs) = length(ys)\n  ← length(ys)\n\
    twin(xs: Array I64) → (ys: Array I64)\n  ensures length(ys) = length(xs)\n  ← map(xs, x ↦ x + 1)\n\
    longer(xs: Array I64, n: I64) → (ys: Array I64)\n  requires n ≤ 9\n  ensures length(ys) = length(xs) + max(0, n)\n  ← if n < 1 then xs else longer([..xs, n], n - 1)\n\
-   half2(xs: Array I64) → (ys: Array I64)\n  requires length(xs) ≥ 2\n  ensures length(ys) = 2\n  ← [length(xs), xs[1]]\n"
+   half2(xs: Array I64) → (ys: Array I64)\n  requires length(xs) ≥ 2\n  ensures length(ys) = 2\n  ← [length(xs), xs[1]]\n\
+   with4(f: (I64, I64, Array I64, Array I64) → I64, a: I64, b: I64, xs: Array I64, ys: Array I64) → I64 ← f(a, b, xs, ys)\n"
 
 (* Does this program have large numbers? Then none of its arrays may be as long as one of them. *)
 let large = ref false
+
+(* Does this program have lengths and limits in types? Then `h0` and `h1` take some, and `r0` to `r3` give some back. *)
+let sized = ref false
 
 type scope = { numbers : string list; arrays : string list }
 
@@ -34,6 +38,7 @@ let rec number scope depth =
       sp "(%s × 0 + %d)" (List.hd (List.rev scope.numbers)) (Random.int 6 - 2) else pick scope.numbers
   else
     match Random.int 22 with
+    | 0 | 9 when !sized && Random.bool () -> sp "r%d(%s, %s, %s)" (2 + Random.int 2) (deeper ()) (number scope 0) (array scope 0)
     | 20 ->
         (* Only one of the two is worked out. What half ensures is true only if it was called: it says that n ≥ 1. *)
         let n = number scope 0 in
@@ -68,6 +73,7 @@ and array scope depth =
   else
     let xs = array scope (depth - 1) in
     match Random.int 22 with
+    | 8 | 16 | 17 when !sized -> sp "r%d(%s, %s, %s)" (Random.int 2) (number scope 0) (number scope 0) xs
     (* What went wrong in the first compiler: a value of two branches had the length of one of them, and so did a loop whose state is filtered. *)
     | 18 -> sp "(if %s then %s else %s)" (condition scope 0) (changed scope xs) xs
     | 19 -> sp "fold(%s, %s, %s)" (pick scope.arrays) xs (pick [ "(all, q) ↦ filter(all, r ↦ r ≠ q)"; "(all, q) ↦ map(all, r ↦ r - q)"; "(all, _) ↦ drop(all, 1)"; "(all, _) ↦ twin(all)" ])
@@ -129,10 +135,84 @@ and condition scope depth =
 
 let callees = 5
 
+(* What stands in the brackets of a type: `names` are lengths and numbers. *)
+let amount names =
+  let n = pick names in
+  pick [ n; n; n; n ^ " + 1"; n ^ " - 1"; sp "%s + %s" n (pick names); "2 × " ^ n; string_of_int (Random.int 4) ]
+
+let range names =
+  match Random.int 7 with
+  | 0 -> "1.."
+  | 1 -> "1..=7"
+  | 2 -> sp "0..<%s" (pick names)
+  | 3 -> sp "0..=%s" (amount names)
+  | 4 -> sp "%s.." (amount names)
+  | 5 -> "-1..=3"
+  | _ -> sp "%s..=%s + 2" (pick names) (pick names)
+
+let length names = match Random.int 5 with 0 -> "_" | 1 | 2 -> range names | _ -> amount names
+
+(* Takes two arrays and two numbers. At least one array has a plain length, so that n means something. *)
+let taking i =
+  let n = [ "n"; "n"; "b" ] in
+  let maybe text = if Random.int 3 > 0 then text else "" in
+  sp "h%d(a: I64%s, b: I64%s, xs: Array I64 [n], ys: Array I64%s) → I64 ← a - b + n + length(ys)\n" i (maybe (sp "[%s]" (range n))) (maybe (sp "[%s]" (pick [ "0.."; "1..=5"; "0..<n"; "-2..=n" ])))
+    (maybe (sp " [%s]" (length n)))
+
+(* One that gives back an array or a number with a length or limit. It ends in several places, and each has to fit. *)
+let giving out i =
+  let scope = { numbers = [ "x"; "y"; "n" ]; arrays = [ "zs"; "zs"; "ws" ] } in
+  let wants = if i < 2 then sp "Array I64 [%s]" (match length [ "n"; "n"; "x" ] with "_" -> "n" | size -> size) else sp "I64[%s]" (range [ "n"; "n"; "x" ]) in
+  Printf.bprintf out "r%d(x: I64, y: I64%s, zs: Array I64 [n]) → %s ←\n  ws ← %s\n" i (pick [ ""; "[0..]"; "" ]) wants (changed scope "zs");
+  let value scope =
+    if i < 2 then pick [ array scope (Random.int 2); array scope (Random.int 3); changed scope "zs"; "ws"; "map(zs, q ↦ q + 1)"; "take(zs, max(0, x))"; "[..zs, y]"; "Array.repeat(max(0, min(x, 9)), y)" ]
+    else pick [ number scope (Random.int 2); number scope 2; "n"; "min(max(x, 0), n)"; "max(1, min(y, 7))"; "modulo(x, max(1, n))"; "modulo(y, 7) + 1"; "length(ws)" ]
+  in
+  let names = ref 0 in
+  let name () = incr names; sp "v%d" !names in
+  let rec block scope indent depth =
+    let line text = Printf.bprintf out "%s%s\n" (String.make indent ' ') text in
+    let inner scope = block scope (indent + 2) (depth - 1) and go scope = block scope indent (depth - 1) in
+    let test () = pick [ condition scope 1; condition scope 0; "length(ws) = n"; "0 ≤ x < n"; "1 ≤ y ≤ 7"; "x = n"; "¬isEmpty(zs)" ] in
+    match if depth = 0 then 11 else Random.int 13 with
+    | 12 ->
+        let p = name () in
+        line (sp "for %s in %s" p (pick scope.arrays));
+        line (sp "  guard %s > %s else %s" p (number scope 0) (value { scope with numbers = p :: scope.numbers }));
+        go scope
+    (* The function can end in the middle. In the last place a guard is only another `if`. *)
+    | 8 | 9 ->
+        let v = name () in
+        line (sp "%s ←" v);
+        line (sp "  guard %s else %s" (test ()) (value scope));
+        line (sp "  %s" (number scope 1));
+        go { scope with numbers = v :: v :: scope.numbers }
+    | 0 | 1 | 2 -> line (sp "if %s then" (test ())); inner scope; line "else"; inner scope
+    | 3 | 4 | 5 -> line (sp "guard %s else %s" (test ()) (value scope)); go scope
+    | 6 -> let v = name () in line (sp "%s ← %s" v (number scope 1)); go { scope with numbers = v :: v :: scope.numbers }
+    | 7 ->
+        let v = name () in
+        line (sp "match %s" (pick scope.arrays));
+        line "  [] →"; block scope (indent + 4) (depth - 1);
+        line (sp "  [%s] →" v); block { scope with numbers = v :: v :: scope.numbers } (indent + 4) (depth - 1);
+        line "  _ →"; block scope (indent + 4) (depth - 1)
+    (* So that every name is used. *)
+    | _ -> line (sp "if %s > -1000 then %s else %s" (String.concat " + " ("length(ws)" :: List.sort_uniq compare scope.numbers)) (value scope) (value scope))
+  in
+  block scope 2 (Random.int 3)
+
 let program () =
   let out = Buffer.create 4000 in
   large := Random.int 3 = 0;
+  sized := Random.int 3 = 0;
   Buffer.add_string out helpers;
+  if !sized then (
+    for i = 0 to 1 do Buffer.add_string out (taking i) done;
+    (* They call each other, so all of them stop some time. *)
+    let calm = !sized in
+    sized := false;
+    for i = 0 to 3 do giving out i done;
+    sized := calm);
   for i = 0 to callees - 1 do
     Printf.bprintf out "g%d(a: I64, b: I64, xs: Array I64) → I64\n" i;
     for _ = 0 to Random.int 2 do Printf.bprintf out "  requires %s\n" (condition { numbers = [ "a"; "b" ]; arrays = [ "xs" ] } 1) done;
@@ -140,7 +220,16 @@ let program () =
   done;
   let names = ref 0 in
   let name letter = incr names; sp "%s%d" letter !names in
-  let call scope = sp "g%d(%s, %s, %s)" (Random.int callees) (number scope (Random.int 2)) (number scope (Random.int 2)) (array scope (Random.int 2)) in
+  let call scope =
+    let n () = number scope (Random.int 2) and xs = array scope (Random.int 2) in
+    if !sized && Random.bool () then
+      (* Mostly something that has a chance: random numbers seldom lie in a range. *)
+      let small () = pick [ n (); n (); "1"; "2"; sp "min(max(%s, 1), 5)" (n ()); sp "(length(%s) - 1)" xs; sp "modulo(%s, 5)" (n ()); sp "max(0, %s)" (n ()) ] in
+      if Random.int 12 = 0 then sp "with4(fold(%s, h%d, (f, _) ↦ f), %s, %s, %s, %s)" (pick [ "1..=2"; "0..=5"; xs ]) (Random.int 2) (small ()) (small ()) xs (changed scope xs)
+      else if Random.int 8 = 0 then sp "sum(map(%s, d ↦ h%d(d, %s, %s, %s)))" (pick [ "1..=3"; sp "filter(%s, p ↦ p > 0)" xs; sp "0..<length(%s)" xs ]) (Random.int 2) (small ()) xs (changed scope xs)
+      else sp "h%d(%s, %s, %s, %s)" (Random.int 2) (small ()) (small ()) xs (pick [ xs; changed scope xs; changed scope xs; array scope (Random.int 2) ])
+    else sp "g%d(%s, %s, %s)" (Random.int callees) (n ()) (n ()) xs
+  in
   (* A block whose value is a Result. Every name in it is used, as the compiler wants it. *)
   let rec block scope indent depth =
     let line text = Printf.bprintf out "%s%s\n" (String.make indent ' ') text in
@@ -274,11 +363,14 @@ let places_of sub text =
 (* Prints what is wrong, and gives how much was looked at, how much was proven, and what was wrong. `show`: also why a program is refused. *)
 let run ?(show = false) seed rounds =
   let proven = ref 0 and all = ref 0 and refused = ref 0 and stopped = ref 0 and wrong = ref 0 in
+  let limits = ref 0 and unproven = ref 0 and too_far = ref 0 in
   for round = seed to seed + rounds - 1 do
     Random.init round;
     let text = program () in
-    let calls = ref [] in
-    match Files.program ~on_call:(fun call -> calls := call :: !calls) ~read:(fun _ -> Error "no file") "p.tes" text with
+    let calls = ref [] and through = ref [] in
+    Check.let_through := Some through;
+    Proven.limits_asked := 0;
+    match Fun.protect ~finally:(fun () -> Check.let_through := None) @@ fun () -> Files.program ~on_call:(fun call -> calls := call :: !calls) ~read:(fun _ -> Error "no file") "p.tes" text with
     | Error ((pos, why) :: _), _ -> incr refused; if show then Printf.printf "%d: line %d: %s\n%s\n" round pos.line why (List.nth (String.split_on_char '\n' text) (pos.line - 1))
     | Error [], _ -> incr refused
     | Ok program, _ ->
@@ -286,6 +378,29 @@ let run ?(show = false) seed rounds =
         let said = (Eval.run_tests program).out in
         stopped := !stopped + List.length (places_of " requires " said);
         let lines = places_of "line " said in
+        limits := !limits + !Proven.limits_asked;
+        unproven := !unproven + List.length !through;
+        (* line 81: h0 wants a: I64[1..=5], but a = 7. The name of the function stands in front of the word, and the line is that of the call or, for a
+           result, that of the type. *)
+        let broken word ~same_line =
+          List.sort_uniq compare (places_of word said)
+          |> List.iter (fun i ->
+                 incr too_far;
+                 let from = Option.value ~default:0 (Option.map succ (String.rindex_from_opt said i '\n')) in
+                 let line = String.sub said from (Option.value ~default:(String.length said) (String.index_from_opt said i '\n') - from) in
+                 let at = places_of "line " line |> List.filter (fun k -> k < i - from) |> List.rev |> List.hd in
+                 let colon = String.index_from line at ':' in
+                 let number = int_of_string (String.sub line (at + 5) (colon - at - 5)) and words = String.sub line (colon + 2) (i - from - colon - 2) ^ word in
+                 let behind = String.sub line (i - from) (String.length line - (i - from)) in
+                 (* h0 wants a: *)
+                 let words = if same_line then words ^ String.sub behind (String.length word) (String.index behind ':' - String.length word + 1) else words in
+                 let is_known ((at : Syntax.pos), why) = String.starts_with ~prefix:words why && ((not same_line) || at.line = number) in
+                 if not (List.exists is_known !through) then (
+                   incr wrong;
+                   Printf.printf "WRONG in program %d: a limit is said to be proven, but: %s\n" round line;
+                   if !wrong < 3 then print_endline text))
+        in
+        if !sized then (broken " wants " ~same_line:true; broken " gives back " ~same_line:false);
         List.iter
           (fun (call : Proven.call) ->
             incr all;
@@ -299,4 +414,6 @@ let run ?(show = false) seed rounds =
                 if !wrong < 3 then print_endline text)))
           !calls
   done;
-  (sp "%d programs (%d refused), %d conditions, %d proven, %d stops by requires; %d wrong" rounds !refused !all !proven !stopped !wrong, !proven, !wrong)
+  ( sp "%d programs (%d refused), %d conditions, %d proven, %d stops by requires; %d lengths and limits in types, %d proven, %d stops; %d wrong" rounds !refused !all !proven !stopped !limits
+      (!limits - !unproven) !too_far !wrong,
+    !proven, !wrong )

@@ -166,7 +166,13 @@ moreBehind(p: Parser, sign: String, read: Parser → Read a, found: Array a) →
 
 ## Result (Option a) String
 applied(p: Parser) → Read Type ←
-  guard isUpper(p) else typeAtom(p)
+  (one, p) ← if isUpper(p) then appliedName(p)? else typeAtom(p)?
+  if atSign(p, "[") ∧ ¬raw(p).first then lengths(p) else Ok((one, p))
+
+## Array I64 [n], and I64[1..=9]
+lengths(p: Parser) → Result a Mistake ← wrong(place(p), "not built here yet: lengths and limits in types")
+
+appliedName(p: Parser) → Read Type ←
   at ← place(p)
   (name, p) ← upperOfModule(p, "a type")?
   (arguments, p) ← typeArguments(p, [])?
@@ -179,7 +185,6 @@ typeArguments(p: Parser, found: Array Type) → Read (Array Type) ←
     Upper(_) | Lower(_) | Sign("(") →
       (one, p) ← typeAtom(p)?
       typeArguments(p, [..found, one])
-    Sign("[") → wrong(place(p), "lengths and ranges in types are not built yet")
     _ → Ok((found, p))
 
 typeAtom(p: Parser) → Read Type ←
@@ -802,6 +807,7 @@ ownUpper(p: Parser, what: String) → Read String ← if p.library then upperOfM
 typeDefinition(p: Parser, at: Place, opaque: Bool) → Read DefinitionShape ←
   (name, p) ← ownUpper(p, "the name of a type")?
   (params, p) ← typeParams(p, [])
+  guard ¬atSign(p, "[") else lengths(p)
   p ← expect(p, "←")?
   # Open as "open"
   isWord ← ahead(p, 1).token = Token.Lower("as") ∧ "as" ∉ params
@@ -809,7 +815,7 @@ typeDefinition(p: Parser, at: Place, opaque: Bool) → Read DefinitionShape ←
     (Lower(_), _) if ¬p.library → true
     # Result (a, b) String is a type, Circle(I64) a case. So is what has the name of its type, or another case behind it.
     (Upper(first), Sign("(")) if ¬ahead(p, 1).glued → first ≠ name ∧ behindBrackets(p) is not Sign("|" | "<")
-    (Upper(_), Upper(_) | Lower(_) | Sign("→") | End) | (Sign("("), _) → ¬isWord
+    (Upper(_), Upper(_) | Lower(_) | Sign("→" | "[") | End) | (Sign("("), _) → ¬isWord
     _ → false
   if atSign(p, "⟨") then
     (fields, p) ← brackets(p, "⟩", typedField)?

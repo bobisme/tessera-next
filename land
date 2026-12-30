@@ -5,6 +5,7 @@
 # maw can leave files out without a word, if a workspace was made from the commit of another one (2026-12-28: half of the lexer was
 # missing, and that went to GitHub). So the result has to be, byte for byte, what was tested in the workspace, or nothing is pushed.
 set -eu
+{ # The shell reads all of this before it starts: the merge can replace this file (2026-12-29).
 [ $# = 2 ] || { sed -n '2,3s/^# //p' "$0"; exit 2; }
 cd "$(dirname "$0")"
 name=$1 message=$2 space=.maw/workspaces/$1
@@ -64,3 +65,4 @@ if [ -n "$(git -C "$space" status --porcelain)" ]; then echo "land: $name has ne
 elif ! maw ws destroy --force "$name" >/dev/null 2>&1 || [ -d "$space" ]; then echo "land: the workspace $name could not be removed: maw ws destroy --force $name"
 fi
 echo "land: $name is in main, as it was tested"
+exit 0; }

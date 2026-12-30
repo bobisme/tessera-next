@@ -37,7 +37,7 @@ let load ?(keep = max_int) ~read path text =
         (* Asked for when all files are there. *)
         let key = lazy (if is_large () then Some (Kept.digest ([ Lazy.force !Kept.compiler; name; path; text ] @ Lazy.force others)) else None) in
         let outline = lazy (Kept.outline (Lazy.force header)) in
-        sources := { Check.name; path; text = Digest.string text; uses; definitions; outline; key } :: !sources
+        sources := { Check.name; path; text = Digest.string text; uses; definitions; outline; signatures = lazy (Lazy.force header).Kept.signatures; key } :: !sources
   and with_header path text =
     let large = is_large () in
     let key = lazy (Kept.digest [ Lazy.force !Kept.compiler; path; text ]) in

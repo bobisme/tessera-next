@@ -35,8 +35,8 @@ src/check.ml
 
 == a promise holds although the code in another file has changed
 src/check.ml
---      | Some looked when List.for_all is_same looked -> []
-++      | Some looked when List.for_all is_same looked || looked <> [] -> []
+--      | Some looked when are_same looked -> []
+++      | Some looked when are_same looked || looked.bodies <> [] -> []
 
 == nobody notes whose functions Promises has looked into
 src/promises.ml
@@ -89,3 +89,18 @@ src/kept.ml
 src/kept.ml
 -- when is_ours name && s.st_kind
 ++ when name <> "cleaned" && s.st_kind
+
+== lengths of a file that is kept are not known in the files that use it
+src/check.ml
+--     List.iter (fun one -> List.iter (fun id -> Hashtbl.replace limited id ()) one.facts.limited) all;
+++     List.iter (fun one -> if one.fresh then List.iter (fun id -> Hashtbl.replace limited id ()) one.facts.limited) all;
+
+== a requires or ensures without pub changes, and nobody notices
+src/kept.ml
+--     signatures = digest [ offers; digest_of hidden ];
+++     signatures = digest [ offers; digest_of (List.filter (fun _ -> false) hidden) ];
+
+== lengths are asked again after each change of a body in another file
+src/check.ml
+--       if Hashtbl.length limited = 0 || Option.fold ~none:false ~some:are_same one.facts.proven then []
+++       if Hashtbl.length limited = 0 || (one.facts.promises <> None && Option.fold ~none:false ~some:are_same one.facts.proven && one.fresh) then []

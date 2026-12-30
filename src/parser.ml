@@ -134,7 +134,34 @@ let lines_of p read =
 
 let starts_below p = (raw p).first && (raw p).token <> END && (raw p).at.col > p.indent
 
+(* Tokens as text again, for messages: with the spaces of the program, but on one line and with the main spelling of each sign. *)
+let rec written tokens =
+  let is signs lexeme = match lexeme.token with SIGN sign -> List.mem sign signs | _ -> false in
+  let one = function
+    | FORMAT parts ->
+        let part = function
+          | PLetters text ->
+              let text = quoted text in
+              let double text c = String.concat (String.make 2 c) (String.split_on_char c text) in
+              double (double (String.sub text 1 (String.length text - 2)) '{') '}'
+          | PCode tokens -> "{" ^ written (Array.to_list tokens) ^ "}"
+        in
+        "f\"" ^ String.concat "" (List.map part parts) ^ "\""
+    | END -> ""
+    | token -> describe token
+  in
+  let rec go = function
+    | a :: (b :: _ as rest) ->
+        let close = b.glued || b.token = END || (b.first && (is [ "("; "["; "⟨" ] a || is [ ")"; "]"; "⟩" ] b)) in
+        one a.token ^ (if close then "" else " ") ^ go rest
+    | [ last ] -> one last.token
+    | [] -> ""
+  in
+  go tokens
+
 (* ---- types ---- *)
+
+let is_new_in_types () = Not_in_tessera.form "lengths and limits in types"
 
 let rec typ p =
   let at = pos p in
@@ -162,8 +189,55 @@ and kinds p =
       let rec more found = if accept p "|" then more (typ p :: found) else List.rev found in
       match more [ first ] with [ one ] -> one | all -> { t = TKinds all; tpos = at })
 
-(* Result (Option a) String *)
+(* Result (Option a) String, and Array I64 [n] *)
 and applied p =
+  let at = pos p in
+  let one = applied_plain p in
+  if not (is p "[") || (raw p).first then one
+  else (
+    is_new_in_types ();
+    match one.t with
+    | TName ("I64", []) -> error (pos p) "limits stand directly behind the I64, as in I64[1..=9]"
+    | TSized (_, _, words) -> error (pos p) "there is a [%s] already" words
+    | _ -> sized p at one)
+
+(* The brackets behind a type. *)
+and sized p at one =
+  let is_length = one.t <> TName ("I64", []) in
+  let from = p.i + 1 in
+  let found = brackets p "]" (fun () -> size p) in
+  let words = written (Array.to_list (Array.sub p.tokens from (p.i - 1 - from))) in
+  match found with
+  | [ Exactly _ ] when not is_length -> error at "the limits of an I64 are a range, as in I64[1..=9] or I64[0..<n]; in front of a length stands a space, as in Array I64 [3]"
+  | [ Any ] when not is_length -> error at "an I64 without limits is written I64"
+  | [ size ] -> { t = TSized (one, size, words); tpos = at }
+  | [] -> error at "between [ and ] stands a length, as in Array I64 [3], or _ for one that nobody knows"
+  | _ -> error at "a grid with its two lengths, as in Array F64 [m, n], is not built yet; write requires, or Array (Array F64) without lengths"
+
+and size p =
+  let one sign found =
+    let at = pos p in
+    let name () = match (peek p, (next p).token) with LOWER name, after when name <> "_" && not (List.mem after [ SIGN "("; SIGN "." ]) -> advance p; Some name | _ -> None in
+    let number () = match peek p with INT n when n >= 0L && n < 0x1_0000_0000L -> advance p; Some n | _ -> None in
+    let times n name = { found with names = found.names @ [ (name, Int64.mul sign n, at) ] } in
+    let plus n = { found with plus = Int64.add found.plus (Int64.mul sign n) } in
+    let unknown () = fail p "a number, a name, or a sum of these, as in [n + 1]; for anything else write requires" in
+    match (number (), name ()) with
+    | Some n, None -> if accept p "×" then match name () with Some name -> times n name | None -> unknown () else plus n
+    | None, Some name -> if accept p "×" then match number () with Some n -> times n name | None -> unknown () else times 1L name
+    | _ -> unknown ()
+  in
+  let rec amount found = if accept p "+" then amount (one 1L found) else if accept p "-" then amount (one (-1L) found) else found in
+  let amount () = amount (one (if accept p "-" then -1L else 1L) { names = []; plus = 0L }) in
+  if peek p = LOWER "_" then (advance p; Any)
+  else
+    let low = amount () in
+    if accept p "..=" then Between (low, Some (amount ()))
+    else if accept p "..<" then let high = amount () in Between (low, Some { high with plus = Int64.pred high.plus })
+    else if accept p ".." then Between (low, None)
+    else Exactly low
+
+and applied_plain p =
   let at = pos p in
   match peek p with
   | _ when in_module p <> None || (match peek p with UPPER _ -> true | _ -> false) ->
@@ -173,11 +247,16 @@ and applied p =
         | _ when (raw p).first -> List.rev arguments
         | LOWER ("where" | "uses" | "requires" | "validates" | "ensures" | "shrinks") -> List.rev arguments
         | UPPER _ | LOWER _ | SIGN "(" -> go (type_atom p :: arguments)
-        | SIGN "[" -> error (pos p) "lengths and ranges in types are not built yet"
         | _ -> List.rev arguments
       in
-      { t = TName (name, go []); tpos = at }
+      if is p "[" && (raw p).glued then limited p at name else { t = TName (name, go []); tpos = at }
   | _ -> type_atom p
+
+(* Directly behind a name, so that Array I64[1..=9] is about each number and Array I64 [1..=9] about how many there are. *)
+and limited p at name =
+  is_new_in_types ();
+  if name = "I64" then sized p at { t = TName (name, []); tpos = at }
+  else error (pos p) "write a space in front of a length, as in Array %s [n]; only an I64 has limits directly behind it, as in I64[1..=9]" name
 
 and type_atom p =
   let at = pos p in
@@ -185,7 +264,7 @@ and type_atom p =
   | LOWER _ when in_module p <> None -> { t = TName (upper_of_module p "a type", []); tpos = at }
   | UPPER name | LOWER name ->
       advance p;
-      { t = TName (name, []); tpos = at }
+      if is p "[" && (raw p).glued then limited p at name else { t = TName (name, []); tpos = at }
   | SIGN "(" -> (
       match brackets p ")" (fun () -> kinds p) with
       | [ one ] -> one
@@ -317,31 +396,6 @@ let is_before_value p word =
 let is_guard p = is_before_value p "guard"
 
 let no_return = "there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None"
-
-(* Tokens as text again, for messages: with the spaces of the program, but on one line and with the main spelling of each sign. *)
-let rec written tokens =
-  let is signs lexeme = match lexeme.token with SIGN sign -> List.mem sign signs | _ -> false in
-  let one = function
-    | FORMAT parts ->
-        let part = function
-          | PLetters text ->
-              let text = quoted text in
-              let double text c = String.concat (String.make 2 c) (String.split_on_char c text) in
-              double (double (String.sub text 1 (String.length text - 2)) '{') '}'
-          | PCode tokens -> "{" ^ written (Array.to_list tokens) ^ "}"
-        in
-        "f\"" ^ String.concat "" (List.map part parts) ^ "\""
-    | END -> ""
-    | token -> describe token
-  in
-  let rec go = function
-    | a :: (b :: _ as rest) ->
-        let close = b.glued || b.token = END || (b.first && (is [ "("; "["; "⟨" ] a || is [ ")"; "]"; "⟩" ] b)) in
-        one a.token ^ (if close then "" else " ") ^ go rest
-    | [ last ] -> one last.token
-    | [] -> ""
-  in
-  go tokens
 
 (* What to write in place of each okIf(condition, error), which the library had before there was a guard. *)
 let ok_ifs : (pos, string) Hashtbl.t = Hashtbl.create 1
@@ -753,6 +807,8 @@ let type_definition ?(opaque = false) p ~pub at =
   let name = own_upper p "the name of a type" in
   let rec go params = match peek p with LOWER a -> advance p; go (a :: params) | _ -> List.rev params in
   let params = go [] in
+  if is p "[" then is_new_in_types ();
+  if is p "[" then error (pos p) "a type with a length of its own, as in type Table [n], is not built yet";
   expect p "←";
   let alias () =
     if opaque then error at "a second name hides nothing; give the type a case of its own, as in pub opaque type %s ← %s(…)" name name;
@@ -776,7 +832,7 @@ let type_definition ?(opaque = false) p ~pub at =
     | LOWER _, _ when not p.library -> alias ()
     (* Result (a, b) String is a type, Circle(I64) a case. So is what has the name of its type, or another case behind it. *)
     | UPPER first, SIGN "(" when (not (next p).glued) && first <> name && not (List.mem p.tokens.(behind_brackets p).token [ SIGN "|"; SIGN "<" ]) -> alias ()
-    | UPPER _, (UPPER _ | LOWER _ | SIGN "→" | END) | SIGN "(", _ when not (at_word ()) -> alias ()
+    | UPPER _, (UPPER _ | LOWER _ | SIGN ("→" | "[") | END) | SIGN "(", _ when not (at_word ()) -> alias ()
     | _ ->
         (* The sign between the cases, as soon as there was one. *)
         let sign = ref (if accept p "|" then Some "|" else None) in

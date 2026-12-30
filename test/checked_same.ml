@@ -109,7 +109,19 @@ let compare_program ?(last_only = false) found (program : Pieces.program) answer
   in
   let got = files_of answer in
   let names = List.map (fun (one : Checked.said) -> one.file) wanted in
-  if names <> List.map fst got then (
+  (* Files with a new form that Tessera cannot read, each with its message: then it says nothing of the others. *)
+  let is_new = List.exists (fun (one : Checked.said) -> one.whole <> None) wanted in
+  let not_read =
+    match got with
+    | [ (_, text) ] when is_new && List.length names > 1 ->
+        let all = List.map (fun line -> not_built [ line ]) (lines text) in
+        if List.mem None all then None else List.nth_opt (List.filter_map Fun.id all) 0
+    | _ -> None
+  in
+  if not_read <> None then (
+    found.missing <- found.missing + 1;
+    count found.why (Option.get not_read) 1)
+  else if names <> List.map fst got then (
     found.differ <- found.differ + 1;
     if found.differ <= 4 then Printf.printf "%s\n  in %s\n  OCaml's files   %s\n  Tessera's files %s\n%!" program.name (kept found.differ) (String.concat " " names) (String.concat " " (List.map fst got)))
   else

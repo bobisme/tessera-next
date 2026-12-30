@@ -202,7 +202,11 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
           in
           List.iter default defaults
       | Alias { name; target; pub; pos; _ } ->
-          if not library then ignore (resolve target);
+          if not library then (
+            match Type_names.direct world ~library target with
+            | _, Some { size = Exactly { names = (n, _, at) :: _; _ } | Between ({ names = (n, _, at) :: _; _ }, _) | Between (_, Some { names = (n, _, at) :: _; _ }); _ } ->
+                error at "there is no %s here; in the name of a type stand only numbers, as in type Day ← I64[1..=7]" n
+            | _ -> ());
           if pub then must_be_open pos name (closed_behind world [] target)
       | CaseType { name; params; cases; ordered; opaque; pub; _ } ->
           let pub = pub && not opaque in

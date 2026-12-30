@@ -85,7 +85,9 @@ let lines nodes =
       if one.local = "" then ""
       else (
         if not (Hashtbl.mem numbers one.local) then Hashtbl.replace numbers one.local (Hashtbl.length numbers + 1);
-        Printf.sprintf "%s#%d" (List.hd (String.split_on_char '.' one.local)) (Hashtbl.find numbers one.local))
+        (* The ? in front is only for messages about lengths, which the checker in Tessera does not have yet. *)
+        let plain name = if name <> "" && name.[0] = '?' then String.sub name 1 (String.length name - 1) else name in
+        Printf.sprintf "%s#%d" (plain (List.hd (String.split_on_char '.' one.local))) (Hashtbl.find numbers one.local))
     in
     (indent ^ one.head ^ name ^ one.tail) :: List.concat_map (go (indent ^ "  ")) one.children
   in

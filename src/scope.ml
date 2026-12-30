@@ -5,12 +5,16 @@ open Types
 open Syntax
 module T = Typed
 
+(* A length or limit in a type, as somebody wrote it at `sat`. `title`: the name that the type has there, or "". *)
+type sized = { size : size; swords : string; title : string; sat : pos }
+
 type signature = {
   id : string;
   tparams : string list;
   ptypes : ty list;
   result : ty;
   where : (string * string) list; (* group, parameter *)
+  sizes : (sized option list * sized option) option; (* those of the parameters and of the result; None: there are none *)
 }
 
 type case = { type_name : string; type_params : string list; tag : int; parts : ty list }
@@ -89,6 +93,9 @@ let too_many_hints = "too many calls inside each other to find out which functio
 let rename name =
   incr local_count;
   Printf.sprintf "%s.%d" name !local_count
+
+(* A name that stands in no program: messages do not show it. *)
+let made what = rename ("?" ^ what)
 
 (* The type of an expression, and the expression with it. `want` is the type that is wanted at this place, or an unknown one. *)
 let expr env want e = env.expr env want e

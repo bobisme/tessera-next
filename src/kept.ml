@@ -21,17 +21,22 @@ let compiler = ref (lazy (digest [ version; Build.compiler () ]))
 type header = {
   uses : (string * pos) list; (* files of the program *)
   offers : string; (* digest of all that the check of another file can see of it, without the numbers of lines *)
+  signatures : string; (* digest of that and of all signatures without pub, with requires and ensures: what Proven sees of it *)
   outline : string; (* a definition list for Declarations.declare: no bodies, no tests *)
 }
+
+(* The files that an answer has looked into, each with a digest: of its whole text, or of its signatures if the bodies do not matter. *)
+type others = { bodies : (string * string) list; signatures : (string * string) list }
 
 (* Of one file without mistakes, by its text and by what the files that it uses offer. *)
 type facts = {
   effects : Effects.summary;
   types : (string * Types.declared) list; (* also those for several kinds of errors that it mentions *)
   constants : (string * T.expr) list; (* and defaults *)
-  promises : (string * string) list option;
-      (* Some: no call breaks a promise, as long as these other files have this digest. Promises looks into the bodies of functions. *)
-  calls : ((string * string) list * Proven.call list) option; (* the same for what Proven found *)
+  limited : string list; (* its functions that have a length or limit in a type *)
+  promises : others option; (* Some: no call breaks a promise, as long as these other files have this digest. Promises looks into the bodies of functions. *)
+  proven : others option; (* the same for the lengths and limits in types. Proven looks at signatures alone, and costs much more *)
+  calls : (others * Proven.call list) option; (* the same for what Proven found *)
   dropped : Dropped.t list option; (* None: nobody has asked yet *)
 }
 
@@ -47,12 +52,13 @@ let uses parts = List.filter_map (function Use { path = [ "self"; other ]; pos; 
    mistake, and such files are not kept. *)
 let header parts =
   let is_open = List.exists (function Constant { annotation = None; _ }, _ -> true | _ -> false) parts in
-  let offered (definition, tokens) =
-    match definition with
-    | Function { pub; name; _ } when not (pub || is_open || Scope.counts_everywhere (snd (split_name name))) -> None
-    | RowTest _ | BlockTest _ | Property _ -> None
-    | _ -> Some (Lexer.without_lines tokens)
+  let is_hidden = function
+    | Function { pub; name; _ }, _ -> not (pub || is_open || Scope.counts_everywhere (snd (split_name name)))
+    | _ -> false
   in
+  let seen (definition, tokens) = match definition with RowTest _ | BlockTest _ | Property _ -> None | _ -> Some (Lexer.without_lines tokens) in
+  let digest_of parts = Digest.to_hex (Digest.string (Marshal.to_string (List.filter_map seen parts) [ Marshal.No_sharing ])) in
+  let hidden, offered = List.partition is_hidden parts in
   let outlined (definition, _) =
     match definition with
     | Function f ->
@@ -61,9 +67,11 @@ let header parts =
     | RowTest _ | BlockTest _ | Property _ -> None
     | other -> Some other
   in
+  let offers = digest_of offered in
   {
     uses = uses parts;
-    offers = Digest.to_hex (Digest.string (Marshal.to_string (List.filter_map offered parts) [ Marshal.No_sharing ]));
+    offers;
+    signatures = digest [ offers; digest_of hidden ];
     outline = Marshal.to_string (List.filter_map outlined parts) [];
   }
 

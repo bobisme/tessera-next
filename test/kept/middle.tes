@@ -15,6 +15,9 @@ pub some ← base.first(base.none, 1)
 
 pub never(xs: Array I64) → Array I64 ← if base.isNever(1) then base.first(xs, 0 - 1) else base.first(xs, base.step)
 
+at(xs: Array I64 [n], i: I64[0..<n]) → I64 ← xs[i]
+pub placed(xs: Array I64) → I64 ← at(base.ranked(xs, 4), length(xs))
+
 pub check(text: String) → Result I64 (Failure | base.Problem | NumberError) ←
   n ← base.read(text)?
   if n > base.least then Err(Failure.TooBig)

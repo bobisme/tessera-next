@@ -979,7 +979,7 @@ let results () =
   check "what started later is, but not the program that failed" ~got:(found two ^ found one) ~wanted:(if everything then "nono" else "yesno");
   (* 8 s where every program has to run again, and only there. *)
   let limits = Buffer.create 100 in
-  let limit ?(setup = "new") ?(by = "a") ?(programs = 9) unchanged = Printf.bprintf limits "%.0f " (fst (Results.limit ~setup ~by ~programs ~unchanged)) in
+  let limit ?(setup = "new") ?(by = "a") ?(programs = 9) unchanged = Printf.bprintf limits "%.0f " (fst (Results.limit ~setup ~by:(lazy by) ~programs ~unchanged)) in
   let ran_before setup = Results.write (digest [ "everything ran"; setup; "a" ]) ~time:(Results.started -. 10.0) (string_of_float (Results.started -. 20.0)) in
   let failed_before setup ago = Results.write (setup ^ ".failed") ~time:(Results.started -. ago) "" in
   limit 9; limit 8; limit ~programs:0 0; limit 5; limit 1;
@@ -1245,7 +1245,7 @@ let () =
   print_string (Buffer.contents complaints);
   Cost.show ();
   Printf.printf "suite: %d checks passed, %d failed; %d of %d programs unchanged, not run again\n" !passed !failures !unchanged !programs;
-  let by = Digest.to_hex (Digest.file Sys.executable_name) in
+  let by = lazy (Digest.to_hex (Digest.file Sys.executable_name)) in
   let most, why = Results.limit ~setup ~by ~programs:!programs ~unchanged:!unchanged in
   let cheap = Cost.within_limit ~why "suite" most in
   let as_written = Cost.as_written () in

@@ -84,6 +84,9 @@ let use_snapshot text =
          local_count := locals;
          found)
 
+(* Only for test/proven_random.ml: lengths and limits that are not proven come here, and the program runs all the same. *)
+let let_through : (pos * string) list ref option ref = ref None
+
 type source = {
   name : string; (* report for report.tes, or "" for the one that the compiler was given *)
   path : string;
@@ -91,12 +94,13 @@ type source = {
   uses : string list; (* files of the program *)
   definitions : definition list Lazy.t;
   outline : definition list Lazy.t; (* the same without bodies and tests, for `declare` *)
+  signatures : string Lazy.t; (* Kept.header *)
   key : string option Lazy.t; (* of what is kept; None: nothing is *)
 }
 
 (* A program of one file, of which nothing is kept. *)
 let single path definitions =
-  { name = ""; path; text = ""; uses = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; key = Lazy.from_val None }
+  { name = ""; path; text = ""; uses = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; signatures = Lazy.from_val ""; key = Lazy.from_val None }
 
 (* What is known of one file without mistakes: kept from another time, or found out now. *)
 type known = { source : source; mutable facts : Kept.facts; rest : Kept.rest Lazy.t; mutable changed : bool (* since it was kept *); fresh : bool }
@@ -224,7 +228,9 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
       if good then
         let constants = constants source.name in
         let effects = Effects.summary ~library:library_functions own uses constants tests in
-        let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; promises = None; calls = None; dropped = None } in
+        let has_limit (f : T.func) = List.exists (fun (c : T.condition) -> c.limit <> None) (f.requires @ List.map (fun (one : T.promise) -> one.holds) f.ensures) in
+        let limited = Hashtbl.fold (fun id f found -> if has_limit f then id :: found else found) own [] in
+        let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
         let rest = Lazy.from_val { Kept.functions = List.of_seq (Hashtbl.to_seq_values own); tests } in
         Hashtbl.replace known source.name { source; facts; rest; changed = true; fresh = true })
     defined;
@@ -240,36 +246,75 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~file sources =
           add (Hashtbl.find known (fst (split_file id)));
           Hashtbl.find functions id
     in
-    let texts = Hashtbl.create 64 in
-    List.iter (fun source -> Hashtbl.replace texts source.path source.text) sources;
-    let is_same (path, text) = Hashtbl.find_opt texts path = Some text in
+    let by_path = Hashtbl.create 64 in
+    List.iter (fun source -> Hashtbl.replace by_path source.path source) sources;
+    let text source = source.text and signatures source = Lazy.force source.signatures in
+    let are_same { Kept.bodies; signatures = others } =
+      let is_same digest (path, old) = match Hashtbl.find_opt by_path path with Some source -> digest source = old | None -> false in
+      List.for_all (is_same text) bodies && List.for_all (is_same signatures) others
+    in
+    (* Two functions that get the path of each file which counts for an answer about `one`, with its bodies and with its signatures alone; and what they got. *)
+    let looking one =
+      let into_bodies = Hashtbl.create 8 and at_signatures = Hashtbl.create 8 in
+      let look all path = if path <> "library" && path <> one.source.path then Hashtbl.replace all path () in
+      let noted all digest = List.map (fun path -> (path, digest (Hashtbl.find by_path path))) (List.of_seq (Hashtbl.to_seq_keys all)) in
+      (look into_bodies, look at_signatures, fun () -> { Kept.bodies = noted into_bodies text; signatures = noted at_signatures signatures })
+    in
+    (* Else nobody asks for the digests. *)
+    let is_kept one = Lazy.force one.source.key <> None in
+    let limited = Hashtbl.create 16 in
+    List.iter (fun one -> List.iter (fun id -> Hashtbl.replace limited id ()) one.facts.limited) all;
+    (* Lengths and limits in types. Only what is about a function with some is looked at, and most programs have none. *)
+    let unproven one =
+      if Hashtbl.length limited = 0 || Option.fold ~none:false ~some:are_same one.facts.proven then []
+      else
+        let _, at_signatures, looked = looking one in
+        let { Kept.effects; constants; _ } = one.facts in
+        let is_about = List.exists (fun (id, _) -> Hashtbl.mem limited id) in
+        let is_wanted (f : Effects.one) = f.written <> None && (Hashtbl.mem limited f.id || is_about (Option.value ~default:[] f.body) || List.exists is_about f.conditions) in
+        let functions = List.filter_map (fun (f : Effects.one) -> if is_wanted f then Some (find f.id) else None) effects.functions in
+        let constants = List.filter_map (fun (name, value) -> match List.assoc_opt name effects.constants with Some all when is_about all -> Some Proven.(as_function a_constant value) | _ -> None) constants in
+        let nowhere = { file = one.source.path; line = 1; col = 1 } in
+        let tests = if List.exists is_about effects.tests then List.concat_map (Proven.of_test nowhere) (Lazy.force one.rest).tests else [] in
+        let found = ref [] in
+        ignore (Proven.calls ~on_limit:(fun one -> found := one :: !found) ~find ~looked:at_signatures ~table:shared.table shared.done_constants (functions @ constants @ tests));
+        if !found = [] && is_kept one then (
+          one.facts <- { one.facts with proven = Some (looked ()) };
+          one.changed <- true);
+        List.sort_uniq compare !found
+    in
     let promises one =
       match one.facts.promises with
-      | Some looked when List.for_all is_same looked -> []
+      | Some looked when are_same looked -> []
       | _ ->
-          let looked = Hashtbl.create 8 in
-          let look path = if path <> "library" && path <> one.source.path then Hashtbl.replace looked path () in
+          let into_bodies, _, looked = looking one in
           let { Kept.effects; constants; _ } = one.facts in
           let own = List.filter_map (fun (f : Effects.one) -> Option.map (fun _ -> f.id) f.written) effects.functions in
-          let broken = Promises.check ~find ~looked:look shared.done_constants own (List.map snd constants) (Lazy.force one.rest).tests in
-          if broken = [] then (
-            one.facts <- { one.facts with promises = Some (List.map (fun path -> (path, Hashtbl.find texts path)) (List.of_seq (Hashtbl.to_seq_keys looked))) };
+          let broken = Promises.check ~find ~looked:into_bodies shared.done_constants own (List.map snd constants) (Lazy.force one.rest).tests in
+          if broken = [] && is_kept one then (
+            one.facts <- { one.facts with promises = Some (looked ()) };
             one.changed <- true);
           broken
     in
-    let broken = List.concat_map promises all in
+    (* Of what is certain to be wrong one message is enough. *)
+    let both one =
+      let broken = promises one in
+      let unproven = List.filter (fun ((at : pos), _) -> not (List.exists (fun ((other : pos), _) -> other.line = at.line) broken)) (unproven one) in
+      match !let_through with Some all -> all := unproven @ !all; broken | None -> broken @ unproven
+    in
+    let broken = List.concat_map both all in
     mistakes := List.rev (List.sort compare (Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) @ broken));
     (* Only `tessera check` asks. *)
     let written one = List.filter_map (fun (f : Effects.one) -> Option.map (fun _ -> find f.id) f.written) one.facts.effects.functions in
     let calls one =
       match one.facts.calls with
-      | Some (looked, calls) when List.for_all is_same looked -> calls
+      | Some (looked, calls) when are_same looked -> calls
       | _ ->
-          let looked = Hashtbl.create 8 in
-          let look path = if path <> "library" && path <> one.source.path then Hashtbl.replace looked path () in
-          let calls = Proven.calls ~find ~looked:look ~table:shared.table shared.done_constants (written one) in
-          one.facts <- { one.facts with calls = Some (List.map (fun path -> (path, Hashtbl.find texts path)) (List.of_seq (Hashtbl.to_seq_keys looked)), calls) };
-          one.changed <- true;
+          let _, at_signatures, looked = looking one in
+          let calls = Proven.calls ~find ~looked:at_signatures ~table:shared.table shared.done_constants (written one) in
+          if is_kept one then (
+            one.facts <- { one.facts with calls = Some (looked (), calls) };
+            one.changed <- true);
           calls
     in
     let is_own name = (not (is_kinds name || Hashtbl.mem checked.table name)) && Hashtbl.mem shared.table name in

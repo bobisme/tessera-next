@@ -1,7 +1,7 @@
 (* Calls that are certain to break what a function requires, such as take(xs, -1). Everything is checked otherwise by now.
 
    Only what the arguments say themselves counts, not the value of a name: behind `if size > 0 then` a call with a constant `size` of 0
-   would never happen. What this does not see is checked when the program runs. *)
+   would never happen. What this does not see is checked when the program runs. The same for places: [1, 2][5], xs[-1] and xs[length(xs)]. *)
 
 open Types
 open Typed
@@ -14,6 +14,7 @@ type known =
   | A of known list
   | P of known list
   | C of int * known list
+  | L of (string * known) list * (pattern * ty) list * expr (* a lambda, and what was known around it *)
   | Open (* not known *)
 
 type looking = {
@@ -26,7 +27,7 @@ type looking = {
 (* Nothing in it is Open. Counts steps too: a few steps make a tree that has the same part 2^45 times. *)
 let rec is_closed t known =
   t.steps <- t.steps - 1;
-  t.steps >= 0 && match known with Open -> false | A parts | P parts | C (_, parts) -> List.for_all (is_closed t) parts | N _ | F _ | B _ | S _ -> true
+  t.steps >= 0 && match known with Open | L _ -> false | A parts | P parts | C (_, parts) -> List.for_all (is_closed t) parts | N _ | F _ | B _ | S _ -> true
 
 let finite x = if Float.is_finite x then F x else Open
 
@@ -109,18 +110,24 @@ let rec value t locals (e : expr) =
         | "String.byteLength", [ S s ], _ -> N (Int64.of_int (String.length s))
         | _, values, Some body -> value t (opened f values) (whole f body)
         | _ -> Open)
-    | Join _ | Show _ | Global _ | Call _ | Lambda _ | Itself _ | Match _ | Try _ | Return _ | Is _ -> Open
+    | Call ({ e = Local own; _ }, arguments) -> (
+        match List.assoc_opt own locals with
+        | Some (L (around, params, body)) when List.compare_lengths params arguments = 0 ->
+            value t (List.fold_left2 (fun locals (pattern, _) x -> names locals pattern x) around params (List.map go arguments)) body
+        | _ -> Open)
+    | Lambda (params, body) -> L (locals, params, body)
+    | Join _ | Show _ | Global _ | Call _ | Itself _ | Match _ | Try _ | Return _ | Is _ -> Open
 
 and opened f values = List.fold_left2 (fun locals (pattern, _) value -> names locals pattern value) [] f.params values
 
-(* As a program shows it, if that is easy. *)
+(* As a program shows it, if that is easy. An item that is not known is a _. *)
 let rec text ty value =
   match (look ty, value) with
   | Con ("I64", _), N n -> Some (Int64.to_string n)
   | Con ("Bool", _), B b -> Some (string_of_bool b)
   | Con ("String", _), S s -> Some (Syntax.quoted s)
   | Con ("Array", [ item ]), A items ->
-      let all = List.map (text item) items in
+      let all = List.map (fun one -> if one = Open then Some "_" else text item one) items in
       if List.mem None all then None else Some ("[" ^ String.concat ", " (List.map Option.get all) ^ "]")
   | _ -> None
 
@@ -128,8 +135,8 @@ let rec text ty value =
 let check ~find ~looked all_constants own constants tests =
   let found = ref [] in
   let look_at constants = { find; looked; constants; steps = 1000 } in
-  let call pos f types arguments =
-    let locals = opened f (List.map (value (look_at None) []) arguments) in
+  let call around pos f types arguments =
+    let locals = opened f (List.map (value (look_at None) around) arguments) in
     let vars = List.combine f.types types in
     let is_broken (c : condition) = value (look_at (Some all_constants)) locals c.test = B false in
     let shown (name, (e : expr)) = Option.map (fun text -> name ^ " = " ^ text) (text (substitute vars e.ty) (value (look_at (Some all_constants)) locals e)) in
@@ -140,20 +147,41 @@ let check ~find ~looked all_constants own constants tests =
         found := (pos, c.words ^ (if values = [] then "" else ", but " ^ String.concat ", " values) ^ advice) :: !found
     | None -> ()
   in
-  let rec go (e : expr) =
+  let place around pos xs i =
+    let wrong format = Printf.ksprintf (fun text -> found := (pos, text) :: !found) format in
+    let know = value (look_at None) around in
+    let length_of xs (e : expr) =
+      match (xs.e, e.e) with Local own, Call ({ e = Global ("Array.length", _); _ }, [ { e = Local other; _ } ]) when own = other -> Some (List.hd (String.split_on_char '.' own)) | _ -> None
+    in
+    match (know xs, know i, i.e) with
+    | A items, N n, _ when n < 0L || n >= Int64.of_int (List.length items) -> wrong "index %Ld is out of bounds, the length is %d" n (List.length items)
+    | _, N n, _ when n < 0L -> wrong "index %Ld is out of bounds: the first item has the index 0, and last(…) gives the last one as an Option" n
+    | _, _, Arithmetic (Add, a, b) when (match know b with N n -> n >= 0L | _ -> false) && length_of xs a <> None -> wrong "this index is out of bounds: the last item of %s has the index length(%s) - 1" (Option.get (length_of xs a)) (Option.get (length_of xs a))
+    | _ -> Option.iter (fun name -> wrong "index length(%s) is out of bounds: the last item has the index length(%s) - 1" name name) (length_of xs i)
+  in
+  (* `around`: what has a name only from the compiler, as the two sides of [1, 2] + [1, 2, 3]. *)
+  let rec go around (e : expr) =
+    let all = List.iter (go around) in
     match e.e with
+    | Let (({ p = PName own; _ } as pattern), bound, body) when own.[0] = '?' ->
+        go around bound;
+        go (names around pattern (value (look_at None) around bound)) body
     | If (test, yes, no) -> (
-        go test;
+        go around test;
         match value (look_at None) [] test with
-        | B true -> go yes
-        | B false -> go no
-        | _ -> go yes; go no)
+        | B true -> go around yes
+        | B false -> go around no
+        | _ -> all [ yes; no ])
+    | Index (xs, i) ->
+        place around e.pos xs i;
+        all [ xs; i ]
     | Call ({ e = Global (id, types); _ }, arguments) ->
         let f : func = find id in
-        if f.requires <> [] then call e.pos f types arguments;
-        List.iter go arguments
-    | _ -> List.iter go (children e)
+        if f.requires <> [] then call around e.pos f types arguments;
+        all arguments
+    | _ -> all (children e)
   in
+  let go = go [] in
   List.iter
     (fun id ->
       let f = find id in

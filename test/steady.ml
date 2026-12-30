@@ -31,10 +31,11 @@ let with_lines many text =
   let one definition = Str.replace_first (Str.regexp "^  ←\n") ("  ←\n" ^ lines (many (name_of definition))) definition in
   String.concat "" (List.map one (definitions text))
 
-(* For each definition the conditions in it, from top to bottom, with what was said of them. *)
+(* For each definition the conditions in it, from top to bottom, with what was said of them, and the lengths and limits in types that would be refused. *)
 let verdicts text =
-  let calls = ref [] in
-  match Files.program ~on_call:(fun call -> calls := call :: !calls) ~read:(fun _ -> Error "no file") "p.tes" text with
+  let calls = ref [] and through = ref [] in
+  Check.let_through := Some through;
+  match Fun.protect ~finally:(fun () -> Check.let_through := None) @@ fun () -> Files.program ~on_call:(fun call -> calls := call :: !calls) ~read:(fun _ -> Error "no file") "p.tes" text with
   | Error ((pos, why) :: _), _ -> Error (Printf.sprintf "%d: %s" pos.line why)
   | Error [], _ -> Error "?"
   | Ok _, _ ->
@@ -49,8 +50,12 @@ let verdicts text =
         if String.ends_with ~suffix:"Else" (List.hd (String.split_on_char ' ' c.words)) then None
         else Some (Hashtbl.find around c.at.line, (c.words, if c.is_proven then "proven" else if c.is_too_much then "too much" else "unsaid"))
       in
+      let limit ((at : Syntax.pos), why) =
+        let has words = match Str.search_forward (Str.regexp_string words) why 0 with _ -> true | exception Not_found -> false in
+        (Hashtbl.find around at.line, ("a length or limit", if has "too much to work out" then "too much" else if has "nothing says" then "unsaid" else if has "nobody knows what it gets" then "handed on" else "never"))
+      in
       let by_place (a : Proven.call) (b : Proven.call) = compare (a.at.line, a.at.col, a.words) (b.at.line, b.at.col, b.words) in
-      Ok (List.stable_sort (fun (a, _) (b, _) -> compare a b) (List.filter_map one (List.sort by_place !calls)))
+      Ok (List.stable_sort (fun (a, _) (b, _) -> compare a b) (List.filter_map one (List.sort by_place !calls) @ List.map limit (List.sort compare !through)))
 
 let difference before after =
   let rec go = function

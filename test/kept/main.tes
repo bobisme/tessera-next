@@ -29,7 +29,7 @@ test "all together"
   assert f"{middle.settings}" = "⟨most: 6, name: \"a\", level: low⟩"
   assert middle.start = [1, 2] ∧ middle.never([4, 5, 6]) = [4, 5]
   assert base.found = Ok(7) ∧ base.Level.parse("high") = Ok(base.Level.High)
-  assert why("0") = "missing"
+  assert why("0") = "missing" ∧ middle.placed([5, 6]) = 4
 
   assert toJson([Some(middle.Failure.TooBig), None]) = "[\"failed\",null]"
 

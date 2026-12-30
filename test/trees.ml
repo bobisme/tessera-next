@@ -21,6 +21,7 @@ let rec of_type kind =
     | TTuple parts -> ("types", parts)
     | TKinds all -> ("kinds", all)
     | TFun (params, result) -> ("function", params @ [ result ])
+    | TSized (one, _, words) -> ("sized " ^ words, [ one ])
   in
   placed kind.tpos head (List.map of_type children)
 

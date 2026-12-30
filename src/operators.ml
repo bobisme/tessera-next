@@ -235,8 +235,8 @@ and by_item env want (e : expr) op a b left right =
         | Some item -> let source = Items.read value in (source.lets, [ (source, own) ], [ (name, (own, item)) ], x)
         | None -> ([ (Items.name own value.ty, value) ], [], [ (name, (own, value.ty)) ], x))
   in
-  let before, sources, names, a = side (rename "left") left_item a left in
-  let before', sources', names', b = side (rename "right") right_item b right in
+  let before, sources, names, a = side (made "left") left_item a left in
+  let before', sources', names', b = side (made "right") right_item b right in
   let wanted = match Items.item_type want with Some item -> item | None -> fresh () in
   let body : T.expr = arithmetic (bind env (names @ names')) wanted { e with e = Arithmetic (op, a, b) } op a b in
   expect e.pos want (array body.ty);
@@ -270,7 +270,7 @@ and plain_arithmetic ?known env want (e : expr) op a b =
 (* The same for each item of this array: `make` gets its name. *)
 let each_item env want (e : expr) (value : T.expr) item make =
   Not_in_tessera.form "arithmetic with whole arrays";
-  let own = rename "item" in
+  let own = made "item" in
   let wanted = match Items.item_type want with Some item -> item | None -> fresh () in
   let body : T.expr = make (bind env [ (left_item, (own, item)) ]) wanted { e = Name left_item; pos = value.pos } in
   expect e.pos want (array body.ty);
@@ -285,7 +285,7 @@ let rec square env want (e : expr) value =
     match Items.item_type value.ty with
     | Some item -> each_item env want e value item (fun env want x -> square env want { e with e = Square x } x)
     | None ->
-        let own = rename "value" in
+        let own = made "value" in
         let x = { e = Name left_item; pos = value.pos } in
         let body = plain_arithmetic (bind env [ (left_item, (own, value.ty)) ]) want e Mul x x in
         Items.first [ (Items.name own value.ty, value) ] body
@@ -304,16 +304,16 @@ let product env want (e : expr) a b =
   | _ -> error e.pos "@ is the product of a matrix, such as an Array (Array F64), and a matrix or an array, not of %s and %s" (show left.ty) (show right.ty));
   let item ty = Option.get (Items.item_type ty) in
   let local own ty = { T.e = T.Local own; ty; pos = e.pos } in
-  let named what (value : T.expr) = let own = rename what in ((Items.name own value.ty, value), local own value.ty) in
+  let named what (value : T.expr) = let own = made what in ((Items.name own value.ty, value), local own value.ty) in
   let line id (arguments : T.expr list) = ({ T.p = T.PAny; pty = unit }, Items.call e.pos id [ item (item left.ty); item right.ty ] arguments unit) in
   let sum_of row column =
-    let l = rename "left" and r = rename "right" in
+    let l = made "left" and r = made "right" in
     let x name (side : expr) = { side with e = Name name } in
     let names = [ (left_item, (l, item row.T.ty)); (right_item, (r, item column.T.ty)) ] in
     let body = plain_arithmetic (bind env names) (fresh ()) e Mul (x left_item a) (x right_item b) in
     library_call env (fresh ()) e.pos "Array.sum" [ `Done (Items.loop ~check:false e.pos [] [ (Items.read row, l); (Items.read column, r) ] body) ]
   in
-  let each lets (all : T.expr) make = let own = rename "row" in Items.loop e.pos lets [ (Items.read all, own) ] (make (local own (item all.ty))) in
+  let each lets (all : T.expr) make = let own = made "row" in Items.loop e.pos lets [ (Items.read all, own) ] (make (local own (item all.ty))) in
   let rows_are, rows = named "rows" left in
   let other_is, other = named "other" right in
   let lets = [ rows_are; other_is; line "Array.canMultiply" [ rows; other ] ] in
@@ -373,7 +373,7 @@ let compare_chain env want e first rest =
       need_no_array e first rest second middle.ty;
       let a = after env (Some middle) middle.ty first in
       let c = after env (Some middle) middle.ty third in
-      let own = rename "middle" in
+      let own = made "middle" in
       let local = { middle with T.e = T.Local own } in
       let test = make (T.If (one op1 a local, one op2 local c, make (T.Bool false))) in
       make (T.Let ({ T.p = T.PName own; pty = middle.ty }, middle, test))
@@ -386,7 +386,7 @@ let contains env want (e : expr) item all =
   | Con (name, _) when library_function env (name ^ ".contains") <> None ->
       (* The item comes first in the program, so it is worked out first. *)
       let ty = fresh () in
-      let own = rename "item" in
+      let own = made "item" in
       let local = { T.e = T.Local own; ty; pos = item.pos } in
       let found = library_call env want e.pos (name ^ ".contains") [ `Done all; `Done local ] in
       let item = expr env ty item in

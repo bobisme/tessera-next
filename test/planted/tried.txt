@@ -10,8 +10,8 @@ src/tried.ml
 
 == hardly any input is enough
 src/tried.ml
--- let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < 20
-++ let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < 0
+-- let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < min 20 found.possible
+++ let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < min 0 found.possible
 
 == what the tests hand over is not used
 src/tried.ml
@@ -60,8 +60,8 @@ src/tried.ml
 
 == a function that never gave a result counts as tried
 src/tried.ml
--- let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < 20
-++ let too_few found = (found.tried < 20
+-- let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < min 20 found.possible
+++ let too_few found = (found.tried < min 20 found.possible
 
 == a function that breaks its own requires is only a note
 src/tried.ml

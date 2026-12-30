@@ -1,6 +1,6 @@
 # Lengths in types and numbers with limits (bn-2c6)
 
-A proposal of 2026-12-29. Nothing of it is built, and only its author has reviewed it. "Run" means tried with a prototype: `proven.ml`, asking also at every `xs[i]`.
+A proposal of 2026-12-29. Step 1 is built (bn-221); what turned out otherwise stands in point 10. "Run" means tried with a prototype: `proven.ml`, asking also at every `xs[i]`.
 
 **The core.** A length or limit in a type is a short way to write a promise that `requires` and `ensures` can state already:
 
@@ -140,3 +140,32 @@ The compiler in Tessera has no prover and needs one to refuse the same programs:
 2. **May a length have a limit, `Either(Array Pattern [1..])` for "never empty"?** 10 of the compiler's 42 open `xs[i]` are `parts[0]` of such an array. My answer: yes, it is the same question to the core.
 3. **May a name stand only in the result, `split(xs: Array a) → (Array a [k], Array a [k])`?** My answer: no. A record type or `ensures` says it, and allowing it later breaks nothing.
 4. **Does the compiler in Tessera get the prover at once?** My answer: after step 2, when the rules have settled. Until then it accepts more than the one in OCaml.
+
+## 10. What step 1 became (bn-221)
+
+Built: `[n]`, `[n + 1]`, `[2 × n]`, `[m + n]`, `[3]`, `[_]`, `[1..]`, `[1..=3]`, `I64[1..=9]`, `I64[0..<n]`, `I64[0..]` and `type Day ← I64[1..=7]`, directly at parameters and results.
+"Not built yet", each with a message: `[m, n]`, `type Table [n]`, sizes in a field, a case, a tuple, an `Option`, an `Array`, a function type, at a binding, at a local function and
+behind the `for` of a property, and `Day.from`. The compiler in Tessera says it for all of them.
+
+What the note did not say:
+
+- **A number that is the length of the result is `0..` by that.** `zeros(n: I64) → Array F64 [n]` stands in the guide, but for -1 there is no such array. So the caller has to prove `0 ≤ n`.
+  Only for `[n]` alone: in `rest(total: I64, used: I64) → Array I64 [total - used]` neither of the two is a length.
+- **"Surely wrong" means what the call itself shows** (`src/promises.ml`): `[1, 2] + [1, 2, 3]`, `[1, 2][5]`, `xs[-1]`, `xs[length(xs)]`, grids that are written out. `xs[i]` behind `i < 0` is not
+  refused, and `need(n)` there is a hint as before: every command would have to prove all calls then, also in programs without lengths.
+- **Nothing is asked in code that cannot be reached**, as behind `a > a`: everything is true there.
+- **A proof hangs on the signatures of other files**, also of functions without `pub`, and not on their bodies. Else a body in a file that all use asks for everything again: 2,799 M instead of
+  193 M in 20 files with 1,000 lines each.
+- **Limits are calculated when the program runs**, against point 3: in `i: I64[0..=2 × n]` the `2 × n` can stop with "does not fit into 64 bits", like any other sum, although the limit is proven.
+- A test and a property are functions as well: what an `assert` says is known behind it. In a property the advice is an `if`, since an `assert` that is wrong there is a failure.
+- What `if xs = ys then` says about lengths is not known. Compare the lengths.
+- Two numbers from 10¹² on say nothing about each other: `if n > 3000000000000 then next(n - 1000000000000)` is refused if `next` wants `I64[0..]`.
+
+| instructions, 2026-12-29 | without | with |
+|---|---|---|
+| `check` of a program without lengths, compiler before and with this: the smallest / birds / the compiler in Tessera | 2.25 / 9.64 / 744.8 M | 2.29 / 9.71 / 737.6 M |
+| 20,000 lines, 12,000 questions; the note had 2,685 M and 4,710 M | 1,889 M | 3,940 M |
+| the same in 20 files, one function edited | 334 M | 402 M |
+
+The first line is 1.8 %, 0.7 % and -1 %. For the smallest program that is the start of a larger command, not the check. The last one is cheaper since the value of a whole body is worked out
+only for an `ensures` now. A question costs about 170,000 instructions, 12,000 of them 0.2 s.

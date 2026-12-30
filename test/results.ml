@@ -164,13 +164,14 @@ let note_change name key outcomes =
    the setup. A run of all programs is noted under it. If the same tests come again and still find nothing, then the keys are wrong or
    nothing can be kept, and that is no reason for more time. After a failure what ran before does not count, so then it is one. *)
 let limit ~setup ~by ~programs ~unchanged =
-  let note = digest [ "everything ran"; setup; by ] in
   if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then (8.0, "everything was asked for")
   else
     let again = programs - unchanged in
     let more = if programs = 0 then 0.0 else Float.round (4.0 *. float_of_int again /. float_of_int programs) in
     if more = 0.0 then (4.0, "few programs had to run again")
     else
+      (* Only here: to read the tests with the compiler in them costs 98 M instructions. *)
+      let note = digest [ "everything ran"; setup; Lazy.force by ] in
       let before = match (time note, float_of_string_opt (Build.read_file (file note))) with
         | Some ended, Some began when ended < started -> Some began
         | _ -> None

@@ -156,6 +156,21 @@ let hints (check : check) =
   let folder = Build.cache_folder "checked" in
   Array.iter (fun name -> if Filename.check_suffix name ".rest" then Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   check "each hint once, though something is lost" ~got:(look ~main 0) ~wanted:both;
+  (* Lengths and limits in types hang on the signatures of other files, also on those without pub, and not on their bodies. *)
+  let limits ?(least = 3) ?(body = "n") () =
+    let other =
+      Printf.sprintf "pub need(n: I64[4..]) → I64 ← %s\npub more(n: I64) → (m: I64)\n  ensures m > least(n)\n  ← least(n) + 1\nleast(n: I64) → (l: I64)\n  ensures l ≥ %d\n  ← max(n, 9)\n" body least
+    in
+    Proven.limits_asked := 0;
+    match Files.program ~keep:0 ~whole:false ~read:(function "other.tes" -> Ok other | _ -> Error "no such file") "main.tes" "use self.other (need, more)\nf(n: I64) → I64 ← need(more(n))\n" with
+    | Ok _, _ -> Printf.sprintf "%d asked" !Proven.limits_asked
+    | Error _, _ -> "refused"
+  in
+  let first = limits () in
+  let again = limits () in
+  let body = limits ~body:"n + n" () in
+  let least = limits ~least:2 () in
+  check "limits: new, kept, a body in the other file, a signature there, and back" ~got:(String.concat "; " [ first; again; body; least; limits () ]) ~wanted:"1 asked; 0 asked; 0 asked; refused; 0 asked";
   (* The new states that are dropped: not asked for, then new, then kept. *)
   let state = "pub type State ← ⟨at: I64⟩\npub next(s: State) → (I64, State) ← (s.at, ⟨at: s.at + 1⟩)\npub f(s: State) → I64 ←\n  (n, _) ← next(s)\n  n + s.at\n" in
   let drops ?(asked = true) main =

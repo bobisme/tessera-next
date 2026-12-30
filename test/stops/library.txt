@@ -118,12 +118,12 @@ main(input: String) → String ← f"{grid(length(input)) @ map(words(input), le
 -- stopped: line 2: @ requires all(left, row ↦ length(row) = length(right)), but left = [[1, 2], [3, 0]], length(right) = 0
 
 == a matrix with uneven rows on the right
-grid(n: I64) → Array (Array I64) ← [[1, 2], [n]]
+grid(n: I64) → Array (Array I64) ← [[1, 2], drop([0], n)]
 main(input: String) → String ← f"{[[1, 2]] @ grid(length(input))}"
 -- stopped: line 2: @ requires all(right, row ↦ length(row) = length(right[0])), but right = [[1, 2], [0]]
 
 == transpose of uneven rows
-grid(n: I64) → Array (Array I64) ← [[1, 2], [n]]
+grid(n: I64) → Array (Array I64) ← [[1, 2], drop([0], n)]
 main(input: String) → String ← f"{transpose(grid(length(input)))}"
 -- stopped: line 2: transpose requires all(grid, row ↦ length(row) = length(grid[0])), but grid = [[1, 2], [0]]
 
@@ -136,5 +136,5 @@ main(input: String) → String ← f"{swap(update([1, 2], length(input), n ↦ n
 -- stopped: line 1: swap requires 0 ≤ j < length(xs), but j = 2, length(xs) = 2
 
 == gridStencil names the caller if the rows are not equally long
-main(input: String) → String ← f"{gridStencil([[1, 2], [length(input)]], [(0, 1)], Edge.Nearest, (x, _) ↦ x)}"
+main(input: String) → String ← f"{gridStencil([[1, 2], drop([0], length(input))], [(0, 1)], Edge.Nearest, (x, _) ↦ x)}"
 -- stopped: line 1: gridStencil requires all(grid, row ↦ length(row) = length(grid[0])), but grid = [[1, 2], [0]]

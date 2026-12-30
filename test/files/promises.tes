@@ -76,7 +76,7 @@ main(input: String) → String ←
   zero ← length(filter([input], text ↦ text = ""))
   match input
     "caller" →
-      mean ← average(filter([1.0], s ↦ s > 5.0))
+      mean ← average(take([1.0], zero))
       f"{mean}"
     "second condition" → f"{several(zero + 3, zero + 2)}"
     "before validates" → f"{small(zero)}"
@@ -100,7 +100,7 @@ main(input: String) → String ←
     "spelled" → f"{spelled(zero + 11, 0.5)}"
     "several lines" → f"{lines3(zero, 2)}"
     "long" → f"{long(Array.repeat(1000, 1), padStart("", 200, 'é'))}"
-    "any type" → f"{holding(Some("a"), o ↦ o = None)}"
+    "any type" → f"{holding(Some(if zero = 0 then "a" else "b"), o ↦ o = None)}"
     "stops by itself" → f"{first(filter([1], x ↦ x > 1))}"
     "case none" → f"{place([5, 6], 6, 0)} {place([5, 6], 7, 0)} {place([5, 6], 6, zero + 9)}"
     "case first" → f"{place([5, 6], 5, 0)} {place([5, 6], 6, zero - 1)}"

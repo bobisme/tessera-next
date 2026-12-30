@@ -217,3 +217,12 @@ forever(n: I64) → (g: I64)
   ← forever(n)
 -- g < 0 >> g < 0
 forever is not tested by this: it takes too long for 20 of 20 inputs
+
+== lengths and limits in types: all 14 inputs are enough
+type Day ← I64[1..=7]
+later(day: Day, big: I64[1000000..=1000001]) → Day ← if big > 1000000 then modulo(day, 7) + 1 else day
+at(xs: Array I64 [n], i: I64[0..<n], more: Array I64 [2 × n]) → I64[0..] ← if xs[i] < more[i + n] then 1 else 0
+long(xs: Array I64 [1000]) → Array I64 [1000] ← xs
+-- else day >> else day
+long is not tested by this: none of 592 random inputs had xs: Array I64 [1000]
+promises of later, at tried with 14 to 33 inputs, 0 broken

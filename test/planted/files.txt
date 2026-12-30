@@ -63,9 +63,9 @@ src/calls.ml
 
 == a second name for a type is read with the names of the wrong file
 src/type_names.ml
---           substitute (List.combine params parts) (resolve_at place ~library target)
+--           let ty, sized = direct_at place ~library target in
 ++           ignore place;
-++           substitute (List.combine params parts) (resolve_at world ~library target)
+++           let ty, sized = direct_at world ~library target in
 
 == nobody says that a case behind use comes with its type
 src/declarations.ml

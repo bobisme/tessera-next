@@ -2,7 +2,7 @@ use self.numbers
 
 main(input: String) → String ← match lines(input)
   ["item"] → f"{numbers.item([1, 2], 2)}"
-  ["here"] → f"{[1, 2][5]}"
+  ["here"] → f"{[1, 2][length(input) + 1]}"
   ["large"] → f"{numbers.twice(9223372036854775807)}"
   ["few"] → f"{numbers.few(length(input))}"
   ["handed on"] → f"{map([1, 9], numbers.few)}"

@@ -40,5 +40,5 @@ test/results.ml
 
 == another compiler does not get 8 s
 test/results.ml
---   let note = digest [ "everything ran"; setup; by ] in
-++   let note = ignore by; digest [ "everything ran"; setup; "a" ] in
+--       let note = digest [ "everything ran"; setup; Lazy.force by ] in
+++       let note = ignore by; digest [ "everything ran"; setup; "a" ] in

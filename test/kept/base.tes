@@ -26,6 +26,9 @@ pub twice(n: I64) → I64 ← n × 2
 pub isBig(n: I64) → Bool ← n > limit
 pub isNever(n: I64) → Bool ← n < 0 ∧ false
 
+pub type Rank ← I64[1..=9]
+pub ranked(xs: Array I64 [n], rank: Rank) → Array I64 [n + 1] ← [..xs, rank]
+
 pub first(xs: Array I64, n: I64) → Array I64
   requires 0 ≤ n
   ← take(xs, n)

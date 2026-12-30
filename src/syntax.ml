@@ -13,6 +13,12 @@ let place ~main pos =
   else if pos.file = main then Printf.sprintf "line %d: " pos.line
   else Printf.sprintf "in %s, line %d: " (Filename.basename pos.file) pos.line
 
+(* 2 × n + 1: each name with how often it is taken, and 1. *)
+type amount = { names : (string * int64 * pos) list; plus : int64 }
+
+(* What stands in the brackets of a type. Both ends of a range belong to it, so ..<n goes up to n - 1. *)
+type size = Any (* _ *) | Exactly of amount | Between of amount * amount option
+
 type typ = { t : typ_desc; tpos : pos }
 
 and typ_desc =
@@ -20,6 +26,7 @@ and typ_desc =
   | TTuple of typ list
   | TKinds of typ list (* (IOError | Problem), the errors of a Result *)
   | TFun of typ list * typ
+  | TSized of typ * size * string (* Array I64 [n + 1] and I64[1..=9], with what stands in the brackets as it was written *)
 
 type pattern = { p : pattern_desc; ppos : pos }
 

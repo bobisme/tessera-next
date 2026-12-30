@@ -84,6 +84,7 @@ let rec parts_like program key ty (value : Eval.value) =
 type found = {
   id : string;
   tried : int; (* different inputs that `requires` allows *)
+  possible : int; (* so many there are at most *)
   refused : int; (* those that it does not *)
   because : string; (* the condition that most of them break *)
   broken : string list; (* lines about a small input that breaks a promise *)
@@ -102,7 +103,20 @@ let most_steps = ref 20_000 (* for one input *)
 let most_work = ref 2_000_000 (* steps for one function *)
 
 (* Fewer than these, although `requires` refused most: that says nothing. *)
-let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < 20 && found.refused > found.tried)
+let too_few found = (found.ended = 0 && found.broken = []) || (found.tried < min 20 found.possible && found.refused > found.tried)
+
+(* So many inputs there are at most: 7 for a parameter of type I64[1..=7], or a large number. *)
+let possible (f : func) =
+  let one (pattern, ty) =
+    let limits (c : condition) =
+      match (c.limit, c.test.e, pattern.p) with
+      | Some _, If ({ e = Compare (Syntax.Le, { e = Int low; _ }, { e = Local name; _ }); _ }, { e = Compare (Syntax.Le, _, { e = Int high; _ }); _ }, _), PName own when name = own && Int64.abs low < 0x1000000000000000L && Int64.abs high < 0x1000000000000000L && Int64.sub high low < 1000L ->
+          Some (max 1 (Int64.to_int (Int64.sub high low) + 1))
+      | _ -> None
+    in
+    match look ty with Con ("Bool", _) -> 2 | _ -> Option.value ~default:1000 (List.find_map limits f.requires)
+  in
+  List.fold_left (fun all param -> min 1000 (all * one param)) 1 f.params
 
 (* ---- inputs that fit together ---- *)
 
@@ -488,12 +502,12 @@ let try_one program ~texts id =
     | _ -> ""
   in
   {
-    id; cut_short = !work >= !most_work && !tried < !wanted; ended = !ended; tried = !tried; refused = !refused; endless = !endless; only;
+    id; cut_short = !work >= !most_work && !tried < !wanted; ended = !ended; tried = !tried; possible = possible f; refused = !refused; endless = !endless; only;
     because = (if requires = [||] then "" else 
-      (* Without "take requires " in front. *)
+      (* Without "take requires " or "nextDay wants " in front. *)
       let words = requires.(!most).words in
-      let before = Scope.title id ^ " requires " in
-      if String.starts_with ~prefix:before words then String.sub words (String.length before) (String.length words - String.length before) else words);
+      let without before = if String.starts_with ~prefix:before words then Some (String.sub words (String.length before) (String.length words - String.length before)) else None in
+      Option.value ~default:words (List.find_map without [ Scope.title id ^ " requires "; Scope.title id ^ " wants " ]));
     broken = (match !broken with Some (input, answer) -> lines (shrink is_broken input answer) | None -> []);
     unchecked = f.ensures <> [] && !checked = 0 && !ended > 0 && !broken = None;
     silent =

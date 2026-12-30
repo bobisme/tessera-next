@@ -1,0 +1,483 @@
+== two arrays that nobody compared
+same(a: Array I64 [n], b: Array I64 [n]) → I64 ← n + length(b)
+f(xs: Array I64, ys: Array I64) → I64 ← same(xs, ys)
+-- 2:50: same wants b: Array I64 [n]; nothing says that length(xs) = length(ys). Say it in front of this, as in: guard length(xs) = length(ys) else …
+
+== one that is shorter
+same(a: Array I64 [n], b: Array I64 [n]) → I64 ← n + length(b)
+f(xs: Array I64) → I64 ← same(xs, drop(xs, 1))
+-- 2:35: same wants b: Array I64 [n]; nothing says that max(0, length(xs) - 1) = length(xs). Compare first, with an if or a guard, or make it so that it is true for every input
+
+== compared, but only on one way
+same(a: Array I64 [n], b: Array I64 [n]) → I64 ← n + length(b)
+f(xs: Array I64, ys: Array I64, big: Bool) → I64 ←
+  guard length(xs) = length(ys) ∨ big else 0
+  same(xs, ys)
+-- 4:12: same wants b: Array I64 [n]; nothing says that length(ys) = length(xs). Say it in front of this, as in: guard length(ys) = length(xs) else …
+
+== one item too many
+same(a: Array I64 [n], b: Array I64 [n]) → I64 ← n + length(b)
+f() → I64 ← same([1, 2], [1, 2, 3])
+-- 2:13: same wants b: Array I64 [n], but length(b) = 3
+
+== beyond its limits
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+f(day: Day) → I64 ← nextDay(day + 1)
+-- 3:33: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ day + 1 ≤ 7, and day + 1 is 2 to 8. Say it in front of this, as in: guard 1 ≤ day + 1 ≤ 7 else …
+
+== beyond the limits of the result
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+f(day: Day) → Day ← day + 1
+-- 3:25: f gives back Day, which is [1..=7]; nothing says that 1 ≤ day + 1 ≤ 7, and day + 1 is 2 to 8. Say it in front of this, as in: guard 1 ≤ day + 1 ≤ 7 else …
+
+== each end of a function
+f(xs: Array I64 [n], k: I64) → Array I64 [n] ←
+  guard k > 0 else []
+  m ←
+    guard k < 9 else [k]
+    k
+  if m > 3 then [..xs, m] else xs
+-- 2:20: f gives back Array I64 [n]; nothing says that length(xs) = 0, and it has the length 0. Say it in front of this, as in: guard length(xs) = 0 else …
+-- 4:22: f gives back Array I64 [n]; nothing says that length(xs) = 1, and it has the length 1. Say it in front of this, as in: guard length(xs) = 1 else …
+-- 6:17: f gives back Array I64 [n]; here that is never so
+
+== a place behind the last one
+at(xs: Array I64 [n], i: I64[0..<n]) → I64 ← xs[i]
+f(xs: Array I64) → I64 ← at(xs, length(xs))
+-- 2:33: at wants i: I64[0..<n]; here that is never so
+
+== perhaps an empty one
+lead(xs: Array String [1..]) → String ← xs[0]
+f(xs: Array String) → String ← lead(xs)
+g(xs: Array String) → String ← lead(if isEmpty(xs) then ["a"] else xs)
+h() → String ← lead([])
+-- 2:37: lead wants xs: Array String [1..]; nothing says that 1 ≤ length(xs). Say it in front of this, as in: guard 1 ≤ length(xs) else …
+-- 4:16: lead wants xs: Array String [1..], but length(xs) = 0
+
+== a length can be no negative number
+zeros(n: I64) → Array I64 [n] ← Array.repeat(n, 0)
+f(k: I64) → Array I64 ← zeros(k)
+g() → Array I64 ← zeros(-1)
+less(n: I64) → Array I64 [n - 1] ← Array.repeat(n - 1, 0)
+more(n: I64[-1..]) → Array I64 [n + 1] ← Array.repeat(n + 1, 0)
+h() → Array I64 ← more(-1)
+k() → Array I64 ← more(-2)
+-- 2:31: zeros wants n: I64[0..], since it is a length; nothing says that 0 ≤ k. Say it in front of this, as in: guard 0 ≤ k else …
+-- 3:19: zeros wants n: I64[0..], since it is a length, but n = -1
+-- 4:36: less gives back Array I64 [n - 1]; nothing says that 0 ≤ n - 1. Say it in front of this, as in: guard 0 ≤ n - 1 else …
+-- 7:19: more wants n: I64[-1..], but n = -2
+
+== in a lambda, and a value that was read
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+f(days: Array I64) → Array I64 ← map(days, d ↦ nextDay(d))
+g(text: String) → Result I64 String ←
+  n ← I64.parse(text) → context("a number")?
+  Ok(nextDay(n))
+-- 3:56: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ d ≤ 7. Say it in front of this, as in: guard 1 ≤ d ≤ 7 else …
+-- 6:14: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
+
+== handed on by its name
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+f(days: Array I64) → Array I64 ← map(days, nextDay)
+g() → Array I64 ← map(1..=7, nextDay)
+with3(change: I64 → I64) → I64 ← change(3)
+h() → I64 ← with3(nextDay)
+-- 3:44: nextDay wants day: Day, which is [1..=7]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+-- 6:19: nextDay wants day: Day, which is [1..=7]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+
+== in a constant, a test and a property
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+width ← 9
+never ← nextDay(width)
+test nextDay
+  "a": 9 ⇒ 1
+test "b"
+  n ← width - 1
+  assert nextDay(n) = 1
+property "c"
+  for n: I64
+    assert nextDay(n) ≤ 7
+-- 4:17: nextDay wants day: Day, which is [1..=7], but it is 9
+-- 6:3: nextDay wants day: Day, but day = 9
+-- 9:18: nextDay wants day: Day, which is [1..=7], but it is 8
+-- 12:20: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Compare first, as in: if 1 ≤ n ≤ 7 then … else …
+
+== in a signature
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+f(n: I64) → I64
+  requires nextDay(n) = 2
+  ← n
+-- 4:20: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Compare first, as in: if 1 ≤ n ≤ 7 then … else …
+
+== a list that a loop changes
+f(xs: Array I64 [n]) → Array I64 [n] ← fold(xs, xs, (all, x) ↦ filter(all, y ↦ y ≠ x))
+-- 1:40: f gives back Array I64 [n]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a square says nothing
+same(a: Array I64 [n], b: Array I64 [n]) → I64 ← n + length(b)
+f(xs: Array I64, i: I64) → I64 ←
+  guard i × i = length(xs) else 0
+  same(xs, Array.repeat(abs(i), 1))
+-- 4:12: same wants b: Array I64 [n]; nothing says that max(0, abs(i)) = length(xs). Compare first, with an if or a guard, or make it so that it is true for every input
+
+== a function at the start of a fold
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+late(d: I64) → I64 ←
+  f ← fold(1..=7, nextDay, (f, _) ↦ f)
+  f(d)
+later(d: I64) → Array I64 ← map(scan(1..=7, e ↦ nextDay(e), (f, _) ↦ f), f ↦ f(d))
+both(a: I64, day: Day) → I64 ← a + day
+last() → I64 ←
+  f ← fold(1..=7, both, (f, _) ↦ f)
+  f(0, 99)
+-- 4:19: nextDay wants day: Day, which is [1..=7]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+-- 6:57: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ e ≤ 7. Say it in front of this, as in: guard 1 ≤ e ≤ 7 else …
+-- 9:19: both wants day: Day, which is [1..=7]; handed on by its name, nobody knows what it gets. Write a lambda that compares first
+
+== what a guard in a for gives back
+f(xs: Array I64 [n], rows: Array (Array I64)) → Array I64 [n] ←
+  for row in rows
+    guard isEmpty(row) else row
+    for x in row
+      guard x < 9 else [x]
+  xs
+g(xs: Array I64) → I64[0..=9] ←
+  for x in xs
+    guard 0 ≤ x ≤ 9 else x
+    guard x = 3 else x
+  1
+-- 3:29: f gives back Array I64 [n]; nothing says that length(row) = length(xs). Say it in front of this, as in: guard length(row) = length(xs) else …
+-- 5:24: f gives back Array I64 [n]; nothing says that length(xs) = 1, and it has the length 1. Say it in front of this, as in: guard length(xs) = 1 else …
+-- 9:26: g gives back I64[0..=9]; here that is never so
+
+== forty lines that each use the one before twice
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+f(x0: I64) → I64 ←
+  x1 ← modulo(x0 × 31 + x0 // 8, 65536)
+  x2 ← modulo(x1 × 31 + x1 // 8, 65536)
+  x3 ← modulo(x2 × 31 + x2 // 8, 65536)
+  x4 ← modulo(x3 × 31 + x3 // 8, 65536)
+  x5 ← modulo(x4 × 31 + x4 // 8, 65536)
+  x6 ← modulo(x5 × 31 + x5 // 8, 65536)
+  x7 ← modulo(x6 × 31 + x6 // 8, 65536)
+  x8 ← modulo(x7 × 31 + x7 // 8, 65536)
+  x9 ← modulo(x8 × 31 + x8 // 8, 65536)
+  x10 ← modulo(x9 × 31 + x9 // 8, 65536)
+  x11 ← modulo(x10 × 31 + x10 // 8, 65536)
+  x12 ← modulo(x11 × 31 + x11 // 8, 65536)
+  x13 ← modulo(x12 × 31 + x12 // 8, 65536)
+  x14 ← modulo(x13 × 31 + x13 // 8, 65536)
+  x15 ← modulo(x14 × 31 + x14 // 8, 65536)
+  x16 ← modulo(x15 × 31 + x15 // 8, 65536)
+  x17 ← modulo(x16 × 31 + x16 // 8, 65536)
+  x18 ← modulo(x17 × 31 + x17 // 8, 65536)
+  x19 ← modulo(x18 × 31 + x18 // 8, 65536)
+  x20 ← modulo(x19 × 31 + x19 // 8, 65536)
+  x21 ← modulo(x20 × 31 + x20 // 8, 65536)
+  x22 ← modulo(x21 × 31 + x21 // 8, 65536)
+  x23 ← modulo(x22 × 31 + x22 // 8, 65536)
+  x24 ← modulo(x23 × 31 + x23 // 8, 65536)
+  x25 ← modulo(x24 × 31 + x24 // 8, 65536)
+  x26 ← modulo(x25 × 31 + x25 // 8, 65536)
+  x27 ← modulo(x26 × 31 + x26 // 8, 65536)
+  x28 ← modulo(x27 × 31 + x27 // 8, 65536)
+  x29 ← modulo(x28 × 31 + x28 // 8, 65536)
+  x30 ← modulo(x29 × 31 + x29 // 8, 65536)
+  x31 ← modulo(x30 × 31 + x30 // 8, 65536)
+  x32 ← modulo(x31 × 31 + x31 // 8, 65536)
+  x33 ← modulo(x32 × 31 + x32 // 8, 65536)
+  x34 ← modulo(x33 × 31 + x33 // 8, 65536)
+  x35 ← modulo(x34 × 31 + x34 // 8, 65536)
+  x36 ← modulo(x35 × 31 + x35 // 8, 65536)
+  x37 ← modulo(x36 × 31 + x36 // 8, 65536)
+  x38 ← modulo(x37 × 31 + x37 // 8, 65536)
+  x39 ← modulo(x38 × 31 + x38 // 8, 65536)
+  x40 ← modulo(x39 × 31 + x39 // 8, 65536)
+  nextDay(x40)
+g(x0: I64) → I64 ←
+  x1 ← x0 + x0
+  x2 ← x1 + x1
+  x3 ← x2 + x2
+  x4 ← x3 + x3
+  x5 ← x4 + x4
+  x6 ← x5 + x5
+  x7 ← x6 + x6
+  x8 ← x7 + x7
+  x9 ← x8 + x8
+  x10 ← x9 + x9
+  x11 ← x10 + x10
+  x12 ← x11 + x11
+  x13 ← x12 + x12
+  x14 ← x13 + x13
+  x15 ← x14 + x14
+  x16 ← x15 + x15
+  x17 ← x16 + x16
+  x18 ← x17 + x17
+  x19 ← x18 + x18
+  x20 ← x19 + x19
+  x21 ← x20 + x20
+  x22 ← x21 + x21
+  x23 ← x22 + x22
+  x24 ← x23 + x23
+  x25 ← x24 + x24
+  x26 ← x25 + x25
+  x27 ← x26 + x26
+  x28 ← x27 + x27
+  x29 ← x28 + x28
+  x30 ← x29 + x29
+  x31 ← x30 + x30
+  x32 ← x31 + x31
+  x33 ← x32 + x32
+  x34 ← x33 + x33
+  x35 ← x34 + x34
+  x36 ← x35 + x35
+  x37 ← x36 + x36
+  x38 ← x37 + x37
+  x39 ← x38 + x38
+  x40 ← x39 + x39
+  x41 ← x40 + x40
+  x42 ← x41 + x41
+  x43 ← x42 + x42
+  x44 ← x43 + x43
+  x45 ← x44 + x44
+  x46 ← x45 + x45
+  x47 ← x46 + x46
+  x48 ← x47 + x47
+  x49 ← x48 + x48
+  x50 ← x49 + x49
+  nextDay(x50)
+h(x0: Array I64 [n]) → Array I64 [n] ←
+  x1 ← [..x0, ..x0]
+  x2 ← [..x1, ..x1]
+  x3 ← [..x2, ..x2]
+  x4 ← [..x3, ..x3]
+  x5 ← [..x4, ..x4]
+  x6 ← [..x5, ..x5]
+  x7 ← [..x6, ..x6]
+  x8 ← [..x7, ..x7]
+  x9 ← [..x8, ..x8]
+  x10 ← [..x9, ..x9]
+  x11 ← [..x10, ..x10]
+  x12 ← [..x11, ..x11]
+  x13 ← [..x12, ..x12]
+  x14 ← [..x13, ..x13]
+  x15 ← [..x14, ..x14]
+  x16 ← [..x15, ..x15]
+  x17 ← [..x16, ..x16]
+  x18 ← [..x17, ..x17]
+  x19 ← [..x18, ..x18]
+  x20 ← [..x19, ..x19]
+  x21 ← [..x20, ..x20]
+  x22 ← [..x21, ..x21]
+  x23 ← [..x22, ..x22]
+  x24 ← [..x23, ..x23]
+  x25 ← [..x24, ..x24]
+  x26 ← [..x25, ..x25]
+  x27 ← [..x26, ..x26]
+  x28 ← [..x27, ..x27]
+  x29 ← [..x28, ..x28]
+  x30 ← [..x29, ..x29]
+  x31 ← [..x30, ..x30]
+  x32 ← [..x31, ..x31]
+  x33 ← [..x32, ..x32]
+  x34 ← [..x33, ..x33]
+  x35 ← [..x34, ..x34]
+  x36 ← [..x35, ..x35]
+  x37 ← [..x36, ..x36]
+  x38 ← [..x37, ..x37]
+  x39 ← [..x38, ..x38]
+  x40 ← [..x39, ..x39]
+  x40
+-- 44:11: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ x40 ≤ 7. Say it in front of this, as in: guard 1 ≤ x40 ≤ 7 else …
+-- 96:11: nextDay wants day: Day, which is [1..=7]; here that is never so
+-- 138:3: h gives back Array I64 [n]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== large numbers
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+f(ms: I64[0..], small: I64[-9..=5]) → I64 ← ms + small
+g() → I64 ← f(1735430400000, 1735430400000)
+h() → I64 ← nextDay(-1735430400000)
+k(n: I64) → I64 ← if n = 1735430400000 then f(n, n) else f(5, 5)
+m(n: I64) → I64 ← if n = 1050000000000 then f(n - 999999999999 - 60000000000, 5) else 1
+-- 4:13: f wants small: I64[-9..=5], but small = 1735430400000
+-- 5:13: nextDay wants day: Day, but day = -1735430400000
+-- 6:50: f wants small: I64[-9..=5]; here that is never so
+-- 7:64: f wants ms: I64[0..]; nothing says that 0 ≤ n - 999999999999 - 60000000000. Say it in front of this, as in: guard 0 ≤ n - 999999999999 - 60000000000 else …
+
+== fields, items and functions
+type Table ← ⟨prices: Array I64, amounts: Array I64⟩
+  most(n: I64) → I64 ← n + 1
+  rows(t: Table) → I64 ← length(t.prices)
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+same(a: Array I64 [n], b: Array I64 [n]) → I64 ← n + length(b)
+a(t: Table) → I64 ← same(t.prices, t.amounts)
+b(xs: Array I64, i: I64, pair: (I64, I64)) → I64 ← nextDay(xs[i + 1]) + nextDay(pair.0)
+c(n: I64, t: Table) → I64 ← nextDay(Table.most(n)) + nextDay(rows(t)) + nextDay(F64.floor(F64.from(n)))
+-- 7:37: same wants b: Array I64 [n]; nothing says that length(t.amounts) = length(t.prices). Say it in front of this, as in: guard length(t.amounts) = length(t.prices) else …
+-- 8:62: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ xs[i + 1] ≤ 7. Say it in front of this, as in: guard 1 ≤ xs[i + 1] ≤ 7 else …
+-- 8:85: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ pair.0 ≤ 7. Say it in front of this, as in: guard 1 ≤ pair.0 ≤ 7 else …
+-- 9:37: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ Table.most(n) ≤ 7. Say it in front of this, as in: guard 1 ≤ Table.most(n) ≤ 7 else …
+-- 9:62: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ rows(t) ≤ 7. Say it in front of this, as in: guard 1 ≤ rows(t) ≤ 7 else …
+-- 9:81: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ floor(F64.from(n)) ≤ 7. Say it in front of this, as in: guard 1 ≤ floor(F64.from(n)) ≤ 7 else …
+
+== a row of a test
+type Day ← I64[1..=7]
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+n ← length([1])
+test nextDay
+  "a": n ⇒ 1
+-- 5:8: nextDay wants day: Day, which is [1..=7]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+
+== a name inside of a pattern
+f((a, b): (I64, I64), xs: Array I64 [a]) → I64 ← length(xs) + b
+-- 1:38: a stands inside of a pattern here; a length names a parameter of its own, as in a: I64
+
+== a name that nobody explains
+f(xs: Array I64 [n + 1]) → I64 ← length(xs)
+-- 1:18: nothing says what n is: some parameter has to be an Array with the length [n] alone, or n: I64
+
+== a name only in the result
+f(xs: Array I64) → Array I64 [m] ← xs
+-- 1:31: m stands only in the result, so nothing says what it is; a length that nobody knows is written [_]
+
+== a name of something else
+f(n: String, xs: Array I64 [n]) → I64 ← length(xs) + length(n)
+-- 1:29: n is no I64, so it cannot be a length
+
+== a name of a constant
+width ← 8
+f(xs: Array I64 [width]) → I64 ← length(xs) + width
+-- 2:18: width is a name of this file already, and here it would mean the length of xs; take another name, or write requires
+
+== inside of another type
+type Day ← I64[1..=7]
+f(days: Array Day) → I64 ← length(days)
+-- 2:15: Day has limits: [1..=7] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== in an Option
+type Day ← I64[1..=7]
+f(n: I64) → Option Day ← if 1 ≤ n ≤ 7 then Some(n) else None
+-- 2:20: Day has limits: [1..=7] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== in a Result
+f(xs: Array I64 [n]) → Result (Array I64 [n]) String ← Ok(xs)
+-- 1:32: [n] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== in a tuple
+f(xs: Array I64 [n]) → (Array I64 [n], I64) ← (xs, n)
+-- 1:25: [n] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== in a field
+type Entry ← ⟨day: I64[1..=7], name: String⟩
+f(e: Entry) → I64 ← e.day
+-- 1:20: [1..=7] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== in a case
+type Entry ← On(I64[1..=7]) | Never
+f(e: Entry) → I64 ← match e
+  On(n) → n
+  Never → 0
+-- 1:17: [1..=7] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== at a binding
+f() → I64 ←
+  n: I64[1..=7] ← 3
+  n
+-- 2:6: [1..=7] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== at a local function
+f() → I64 ←
+  g(n: I64[1..=7]) → I64 ← n
+  g(3)
+-- 2:8: [1..=7] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== in the type of a function
+f(g: I64[1..=7] → I64) → I64 ← g(3)
+-- 1:6: [1..=7] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== in a property
+property "a"
+  for n: I64[1..=7]
+    assert n < 8
+-- 2:10: [1..=7] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet
+
+== a type with a length
+type Row [n] ← Array I64 [n]
+-- 1:10: a type with a length of its own, as in type Table [n], is not built yet
+
+== a grid
+f(grid: Array I64 [m, n]) → I64 ← length(grid)
+-- 1:9: a grid with its two lengths, as in Array F64 [m, n], is not built yet; write requires, or Array (Array F64) without lengths
+
+== a name in the name of a type
+type Row ← Array I64 [n]
+f(row: Row) → I64 ← length(row)
+-- 1:23: there is no n here; in the name of a type stand only numbers, as in type Day ← I64[1..=7]
+
+== limits with a space
+f(n: I64 [1..=7]) → I64 ← n
+-- 1:10: limits stand directly behind the I64, as in I64[1..=9]
+
+== a length without a space
+f(xs: Array I64[3]) → I64 ← length(xs)
+-- 1:13: the limits of an I64 are a range, as in I64[1..=9] or I64[0..<n]; in front of a length stands a space, as in Array I64 [3]
+
+== a length without a space, of texts
+f(xs: Array String[3]) → I64 ← length(xs)
+-- 1:19: write a space in front of a length, as in Array String [n]; only an I64 has limits directly behind it, as in I64[1..=9]
+
+== one number is no range
+f(n: I64[7]) → I64 ← n
+-- 1:6: the limits of an I64 are a range, as in I64[1..=9] or I64[0..<n]; in front of a length stands a space, as in Array I64 [3]
+
+== only arrays have a length
+f(name: String [3]) → I64 ← length(name)
+-- 1:9: only an Array has a length in its type, and String is none
+
+== twice
+type Three ← Array I64 [3]
+f(xs: Three [3]) → I64 ← length(xs)
+-- 2:7: this type has a length or limits already
+
+== nothing in it
+f(xs: Array I64 []) → I64 ← length(xs)
+-- 1:7: between [ and ] stands a length, as in Array I64 [3], or _ for one that nobody knows
+
+== a call in it
+f(xs: Array I64, i: I64[0..<length(xs)]) → I64 ← xs[i]
+-- 1:29: expected a number, a name, or a sum of these, as in [n + 1]; for anything else write requires, found length
+
+== a pattern has no name
+f(_: I64[1..=7]) → I64 ← 1
+-- 1:6: give this parameter a name, since its type says something about its value
+
+== main
+main(words: Array String [1..]) → I64 ← length(words)
+-- 1:13: main is called from outside, not by the program, so nobody can prove a length or limit for it; compare in the body
+
+== an operator
+type Money ← Cents(I64)
+  (k: I64[0..=9]) × Cents(a) → Money ← Money.Cents(k × a)
+f(m: Money) → Money ← 3 × m
+-- 2:7: this function is called where nobody sees its name, so its types have no lengths or limits
+
+== a function of another file, and a limit of one
+use self.sizes
+f(n: I64) → I64 ← sizes.nextDay(sizes.twice(n))
+g(n: I64) → I64 ← sizes.nextDay(n)
+=== sizes.tes
+pub type Day ← I64[1..=7]
+pub nextDay(day: Day) → Day ← modulo(day, 7) + 1
+pub twice(n: I64) → I64 ← n × 2
+-- 2:33: nextDay wants day: Day, which is [1..=7]; nothing says that this is so. Give the value a name and compare it first, with an if or a guard
+-- 3:33: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …

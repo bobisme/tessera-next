@@ -20,8 +20,9 @@ let function_id world ~library name =
 
 let signature world ~library name params result where =
   let resolve = resolve world ~library in
-  let ptypes = List.map (fun (p : param) -> resolve (Option.get p.ptype)) params in
-  let result = resolve result in
+  let ptypes, psizes = List.split (List.map (fun (p : param) -> direct world ~library (Option.get p.ptype)) params) in
+  let result, rsize = direct world ~library result in
+  let sizes = if rsize = None && List.for_all Option.is_none psizes then None else Some (psizes, rsize) in
   let tparams = distinct (List.concat_map variables (ptypes @ [ result ])) in
   let where =
     List.map
@@ -32,7 +33,7 @@ let signature world ~library name params result where =
         | _ -> error typ.tpos "expected a type parameter of this function")
       where
   in
-  { id = function_id world ~library name; tparams; ptypes; result; where }
+  { id = function_id world ~library name; tparams; ptypes; result; where; sizes }
 
 let start world ~library = { world; in_library = library; locals = []; outside = []; around = ""; tparams = []; given = []; returns = None; rounds = false; later = ref []; expr }
 
@@ -96,7 +97,7 @@ let shown env test =
 (* `said`: take requires *)
 let condition env said (c : condition) =
   let test = in_function None (fun () -> expr { env with returns = None } bool c.test) in
-  { T.test; words = said ^ " " ^ c.words; shown = shown env test; advice = None }
+  { T.test; words = said ^ " " ^ c.words; shown = shown env test; advice = None; limit = None }
 
 (* Array.zipAdvice in the library says something behind the message if a call breaks what Array.zip requires. It gets the same arguments. *)
 let advice env name pos =
@@ -297,16 +298,27 @@ let define world names functions ~library definition =
       let params = List.map2 (fun ty (p : param) -> (sure env ty p.name, ty)) s.ptypes params in
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
       let own = short ~file:world.file s.id in
+      let sizes =
+        match s.sizes with
+        | None -> Sizes.nothing
+        | Some (psizes, rsize) ->
+            let sat = (Option.get (List.find_map Fun.id (psizes @ [ rsize ]))).sat in
+            if s.id = "main" then error sat "main is called from outside, not by the program, so nobody can prove a length or limit for it; compare in the body";
+            if Scope.counts_everywhere (snd (split_name name)) then error sat "this function is called where nobody sees its name, so its types have no lengths or limits";
+            Sizes.of_signature env ~own (List.map2 (fun ((p, _), ty) sized -> (p, ty, sized)) params psizes) (Option.map (fun sized -> (s.result, sized)) rsize)
+      in
+      let env = Sizes.bind_lengths env sizes in
       if s.id = "main" then
         List.iter (fun (c : condition) -> error c.test.pos "main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body") promises.requires;
       let said = match s.id with "Array.sameLength" -> "arithmetic item by item" | "Array.canMultiply" | "Array.isEven" -> "@" | _ -> own in
       let requires = List.map (condition env (said ^ " requires")) promises.requires in
-      let requires = if library then List.map (fun c -> { c with T.advice = advice env name pos }) requires else requires in
-      let validates = List.map (validated env own s.result) promises.validates in
+      let requires = if library then List.map (fun c -> { c with T.advice = advice env name pos }) requires else sizes.requires @ List.map (Sizes.in_condition sizes) requires in
+      let validates = List.map (fun one -> let test, bad = validated env own s.result one in (Sizes.within sizes test, Sizes.within sizes bad)) promises.validates in
       let names = names_of_result env result s.result promises.results in
       let ensures = List.concat_map (promised env (own ^ " ensures") names s.result) promises.ensures in
+      let ensures = sizes.ensures @ List.map (fun (one : T.promise) -> { one with holds = Sizes.in_condition sizes one.holds }) ensures in
       if body.e = Primitive && (validates <> [] || ensures <> []) then error pos "what the runtime has can only have requires";
-      let body = if body.e = Primitive then None else Some (T.body_of (in_function env.returns (fun () -> expr env s.result body))) in
+      let body = if body.e = Primitive then None else Some (Sizes.within sizes (T.body_of (in_function env.returns (fun () -> expr env s.result body)))) in
       finish env;
       let json = if library then "" else snd (split_name name) in
       let body = if json = "toJson" then Option.map (fun body -> if is_surely_json body then body else valid_json (List.hd s.ptypes) pos body) body else body in

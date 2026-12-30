@@ -51,8 +51,10 @@ and pattern_desc =
   | POr of pattern list
 
 (* `words`: take requires 0 ≤ n. `shown`: the names in it, for a message, or length(xs) if it asks only how long xs is. `advice`: a text that stands
-   behind them, "" if there is none for these values. *)
-type condition = { test : expr; words : string; shown : (string * expr) list; advice : expr option }
+   behind them, "" if there is none for these values. `limit`: it stands in the type of this parameter or of the result, so it has to be proven. *)
+type condition = { test : expr; words : string; shown : (string * expr) list; advice : expr option; limit : limit option }
+
+and limit = { name : string; wants : string (* Array F64 [n], or Day *); range : string (* 1..=7 if it is a Day *) }
 
 (* What a function ensures of its result: `holds`, but only if all patterns of `fits` fit it, which give the names, and none of `unless`: those
    are the lines above it, if it is a line for one case. *)

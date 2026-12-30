@@ -1,0 +1,112 @@
+# Lengths and limits in types, directly at parameters and results. What cannot be proven is refused: refused/lengths.txt.
+type Day ← I64[1..=7]
+type Weekday ← Day
+type Names ← Array String [1..]
+
+nextDay(day: Day) → Day ← modulo(day, 7) + 1
+dot(a: Array F64 [n], b: Array F64 [n]) → F64 ← sum(a × b)
+at(xs: Array a [n], i: I64[0..<n]) → a ← xs[i]
+grown(xs: Array I64 [n], x: I64) → Array I64 [n + 1] ← [..xs, x]
+joined(xs: Array I64 [m], ys: Array I64 [n]) → Array I64 [m + n] ← [..xs, ..ys]
+zeros(n: I64) → Array F64 [n] ← Array.repeat(n, 0.0)
+filled(xs: Array I64 [n], more: I64[0..]) → Array I64 [n + more] ← [..xs, ..Array.repeat(more, 0)]
+left(total: I64, used: I64) → Array I64 [total - used]
+  requires used ≤ total
+  ← Array.repeat(total - used, 1)
+since(ms: I64[0..]) → I64 ← ms // 1000
+lead(names: Names) → String ← names[0]
+two(xs: Array I64 [2]) → I64 ← xs[0] × 10 + xs[1]
+few(xs: Array I64 [1..=3]) → I64 ← length(xs)
+some(xs: Array I64 [_]) → Array I64 [_] ← filter(xs, x ↦ x > 2)
+
+# n is a value in the body and in the promises, and comes from the first [n] that stands alone, wherever that is.
+mean(xs: Array F64 [n]) → F64
+  requires n ≥ 1
+  ← sum(xs) ÷ F64.from(n)
+between(ends: Array I64 [n + 1], xs: Array I64 [n]) → I64 ← length(ends) + 10 × n
+pairsOf(xs: Array I64 [2 × n], ys: Array I64 [n]) → I64 ← length(xs) - 2 × n + length(ys)
+between1(gaps: Array I64 [n - 1], ends: Array I64 [n]) → I64 ← length(ends) - length(gaps)
+
+# What a caller knows: a guard, an if, a pattern, what keeps a length, and what other functions give back.
+compared(xs: Array F64, ys: Array F64) → F64 ←
+  guard length(xs) = length(ys) else 0.0
+  dot(xs, ys)
+twice(xs: Array F64) → F64 ← dot(xs, map(xs, x ↦ x × 2.0)) + dot(xs, zeros(length(xs)))
+later(day: Day) → Day ← if day < 7 then nextDay(day + 1) else 1
+read(text: String) → Result I64 String ←
+  day ← I64.parse(text) → context("a day")?
+  guard 1 ≤ day ≤ 7 else Err("no day")
+  Ok(nextDay(day))
+last(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else at(xs, length(xs) - 1)
+ofGrown(xs: Array I64) → I64 ← at(grown(xs, 5), length(xs))
+ofJoined(xs: Array I64) → I64 ← sum(joined(xs, [1, 2])) + at(joined(xs, [1, 2]), length(xs) + 1)
+week() → Array I64 ← map(1..=7, nextDay)
+good(days: Array I64) → Array I64 ← map(filter(days, d ↦ 1 ≤ d ≤ 7), d ↦ if 1 ≤ d ≤ 7 then nextDay(d) else 1)
+leads(names: Array String) → String ← lead(if isEmpty(names) then ["nobody"] else names)
+
+# Each end of a function has the length that it says.
+steps(xs: Array I64 [n], big: Bool) → Array I64 [n] ←
+  guard ¬big else reverse(xs)
+  first ←
+    guard n > 1 else xs
+    xs[0]
+  match xs
+    [] → []
+    [a] → [a + 1]
+    _ → map(sort(xs), x ↦ x + first)
+upTo(xs: Array I64 [n], rows: Array (Array I64)) → Array I64 [n] ←
+  for row in rows
+    guard length(row) ≠ n else row
+    for x in row
+      guard x < 9 else map(xs, y ↦ y + x)
+  xs
+down(xs: Array I64 [n], i: I64[0..=n]) → Array I64 [n] ← if i = n then xs else down(map(xs, x ↦ x + i), i + 1)
+# A lambda and a local function end with values of their own.
+cleaned(xs: Array I64 [n]) → Array I64 [n] ←
+  whole(x: I64) → I64 ←
+    y ←
+      guard x > 0 else 0
+      x
+    y + 1
+  map(xs, whole)
+weekday(n: I64) → Weekday ← match n
+  1 | 2 → n
+  3..=6 → n + 1
+  _ → 1
+
+third ← nextDay(2)
+friday ← 7 × 2 - 9
+fifth ← nextDay(friday)
+
+test nextDay
+  "in the week": 3 ⇒ 4
+  "at the end": 7 ⇒ 1
+
+test "calls"
+  assert compared([1.0, 2.0], [3.0, 4.0]) = 11.0 ∧ compared([1.0], []) = 0.0 ∧ twice([1.0, 2.0]) = 10.0
+  assert (later(3), later(7), third) = (5, 1, 3)
+  assert read("6") = Ok(7) ∧ read("8") = Err("no day")
+  assert (last([]), last([4, 5]), ofGrown([1]), ofJoined([7])) = (0, 5, 5, 12)
+  assert week() = [2, 3, 4, 5, 6, 7, 1] ∧ good([0, 3, 9]) = [4]
+  assert (leads([]), leads(["a", "b"])) = ("nobody", "a")
+  assert left(3, -2) = [1, 1, 1, 1, 1] ∧ since(1735430400000) = 1735430400 ∧ fifth = 6
+  assert filled([1], 1) = [1, 0] ∧ zeros(2) = [0.0, 0.0] ∧ two([3, 4]) = 34 ∧ few([1, 2]) = 2 ∧ some([1, 3]) = [3]
+  assert mean([1.0, 3.0]) = 2.0 ∧ between([1, 2, 3], [0, 0]) = 23 ∧ pairsOf([1, 2], [3]) = 1 ∧ between1([4, 4], [1, 5, 9]) = 1
+
+test "ends"
+  assert steps([3, 1], true) = [1, 3] ∧ steps([3, 1], false) = [4, 6] ∧ steps([], false) = [] ∧ steps([4], false) = [4]
+  assert cleaned([3, -3]) = [4, 0]
+  assert upTo([1, 2], [[3], [4, 5]]) = [4, 5] ∧ upTo([1, 2], [[3, 8, 9]]) = [10, 11] ∧ upTo([1], []) = [1]
+  assert down([1, 1], 0) = [2, 2] ∧ map(0..=8, weekday) = [1, 1, 2, 4, 5, 6, 7, 1, 1]
+
+test "what a test knows"
+  xs ← [5, 6, 7]
+  assert length(some(xs)) = 3
+  assert at(xs, 2) = 7
+  i ← length(some(xs)) - 1
+  assert 0 ≤ i < 3
+  assert at(xs, i) = 7
+
+property "what a property knows"
+  for xs: Array I64, i: I64
+    assert if 0 ≤ i < length(xs) then at(xs, i) = xs[i] else length(grown(xs, i)) = length(xs) + 1

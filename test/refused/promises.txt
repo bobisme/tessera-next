@@ -268,3 +268,46 @@ f(n: I64) → Result I64 String
   requires n > 0 else "low"
   ← Ok(n)
 -- 2:18: 'requires' has no else: it stops the program. To return an error write 'validates'
+
+== places that are none
+a() → I64 ← [1, 2][5]
+b(x: I64) → I64 ← [1, x][2]
+c(xs: Array I64) → I64 ← xs[-1]
+d(xs: Array I64) → I64 ← xs[length(xs)] + xs[length(xs) + 1]
+e(xs: Array I64, ys: Array I64) → Array I64 ← map(ys, y ↦ if y > 0 then [xs[-2]][1] else xs[length(xs) - 1] + xs[length(ys)])
+test "in a test"
+  assert [1, 2][-1] = 2
+-- 1:19: index 5 is out of bounds, the length is 2
+-- 2:25: index 2 is out of bounds, the length is 2
+-- 3:28: index -1 is out of bounds: the first item has the index 0, and last(…) gives the last one as an Option
+-- 4:28: index length(xs) is out of bounds: the last item has the index length(xs) - 1
+-- 4:45: this index is out of bounds: the last item of xs has the index length(xs) - 1
+-- 5:76: index -2 is out of bounds: the first item has the index 0, and last(…) gives the last one as an Option
+-- 5:81: index 1 is out of bounds, the length is 1
+-- 7:16: index -1 is out of bounds, the length is 2
+
+== arithmetic with arrays of different lengths, and grids with rows of different lengths
+a(x: I64) → Array I64 ← [1, x] + [1, 2, 3]
+b(x: F64) → Array F64 ← 2.0 × [x] - [x, 1.0, 2.0]
+c(x: I64) → Array (Array I64) ← transpose([[1, x], [1]])
+d() → Array (Array I64) ← [[1, 2]] @ [[1, 2]]
+e(x: I64) → Array I64 ← [[1, 2], [3, x]] @ [1]
+f(x: I64) → Array (Array I64) ← [[1, 2]] @ [[1], [2, x]]
+g(xs: Array I64) → (I64, I64) ← size([xs, xs])
+h() → Array I64 ←
+  items ← [1, 2]
+  if length(items) = 3 then items + [1, 2, 3] else items
+-- 1:32: arithmetic item by item requires length(left) = length(right), but length(left) = 2, length(right) = 3; to join two arrays write [..xs, ..ys]
+-- 2:35: arithmetic item by item requires length(left) = length(right), but length(left) = 1, length(right) = 3; to join two arrays write [..xs, ..ys]
+-- 3:33: transpose requires all(grid, row ↦ length(row) = length(grid[0])), but grid = [[1, _], [1]]
+-- 4:36: @ requires all(left, row ↦ length(row) = length(right)), but left = [[1, 2]], length(right) = 1
+-- 5:42: @ requires all(left, row ↦ length(row) = length(right)), but left = [[1, 2], [3, _]], length(right) = 1
+-- 6:42: @ requires all(right, row ↦ length(row) = length(right[0])), but right = [[1], [2, _]]
+
+== a condition with a lambda
+holding(x: a, holds: a → Bool) → a
+  requires holds(x)
+  ← x
+a() → I64 ← holding(3, n ↦ n > 5)
+b(x: I64) → I64 ← holding(x, n ↦ n > 5) + holding(6, n ↦ n > 5) + holding(6, n ↦ n > x)
+-- 4:13: holding requires holds(x), but x = 3

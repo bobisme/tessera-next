@@ -20,8 +20,8 @@ src/typed.ml
 
 == the value of a constant counts as certain
 src/promises.ml
---     let locals = opened f (List.map (value (look_at None) []) arguments) in
-++     let locals = opened f (List.map (value (look_at (Some all_constants)) []) arguments) in
+--     let locals = opened f (List.map (value (look_at None) around) arguments) in
+++     let locals = opened f (List.map (value (look_at (Some all_constants)) around) arguments) in
 
 == effects in a condition are allowed
 src/typed.ml
@@ -45,3 +45,38 @@ src/promises.ml
 src/promises.ml
 --           t.steps <- t.steps - List.length items;
 ++           t.steps <- t.steps - 1;
+
+== the two sides of xs + ys have no value
+src/promises.ml
+--     | Let (({ p = PName own; _ } as pattern), bound, body) when own.[0] = '?' ->
+++     | Let (({ p = PName own; _ } as pattern), bound, body) when own.[0] = '!' ->
+
+== a name of the program has a value as well
+src/promises.ml
+--     | Let (({ p = PName own; _ } as pattern), bound, body) when own.[0] = '?' ->
+++     | Let (({ p = PName own; _ } as pattern), bound, body) when own <> "" ->
+
+== the index is not looked at
+src/promises.ml
+--         place around e.pos xs i;
+++         if around <> [] then place around e.pos xs i;
+
+== the last index counts as one too many
+src/promises.ml
+--     | A items, N n, _ when n < 0L || n >= Int64.of_int (List.length items) ->
+++     | A items, N n, _ when n < 0L || n >= Int64.of_int (List.length items - 1) ->
+
+== xs[length(xs) - 1] is none
+src/promises.ml
+--     | _, _, Arithmetic (Add, a, b) when
+++     | _, _, Arithmetic ((Add | Sub), a, b) when
+
+== xs[length(ys)] is none
+src/promises.ml
+-- when own = other -> Some
+++ when own <> "" || other = "" -> Some
+
+== a lambda is not worked out
+src/promises.ml
+--     | Lambda (params, body) -> L (locals, params, body)
+++     | Lambda (params, body) -> if locals = [] && params = [] then L (locals, params, body) else Open

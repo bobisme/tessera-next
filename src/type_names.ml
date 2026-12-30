@@ -11,15 +11,29 @@ let basic = [ ("I64", 0); ("F64", 0); ("Bool", 0); ("Rune", 0); ("String", 0); (
 let made_kinds : (string * declared) list ref = ref []
 
 let rec resolve world ~library (typ : typ) =
-  let resolve_at = resolve and resolve = resolve world ~library in
+  match direct world ~library typ with
+  | ty, None -> ty
+  | _, Some { swords; title; _ } ->
+      error typ.tpos "%s[%s] stands directly at a parameter or a result of a function; anywhere else, also inside of another type, it is not built yet" (if title = "" then "" else title ^ " has limits: ") swords
+
+(* The type, and its length or limits: whoever calls this has to look after them. *)
+and direct world ~library (typ : typ) : ty * sized option =
+  let direct_at = direct and resolve = resolve world ~library in
+  let alone (ty : ty) : ty * sized option = (ty, None) in
   match typ.t with
-  | TTuple [] -> unit
-  | TTuple parts -> Tuple (List.map resolve parts)
+  | TSized (one, size, swords) -> (
+      let ty, before = direct world ~library one in
+      if before <> None then error typ.tpos "this type has a length or limits already";
+      match look ty with
+      | Con (("Array" | "I64"), _) -> (ty, Some { size; swords; title = ""; sat = typ.tpos })
+      | _ -> error typ.tpos "only an Array has a length in its type, and %s is none" (show ty))
+  | TTuple [] -> alone unit
+  | TTuple parts -> alone (Types.Tuple (List.map resolve parts))
   | TKinds _ -> error typ.tpos "several kinds stand only in the errors of a Result, as in Result I64 (A | B)"
   | TFun (params, result) ->
       let params = List.map resolve params in
-      Fun (params, resolve result)
-  | TName (name, []) when not (is_upper_name name) -> Var name
+      alone (Fun (params, resolve result))
+  | TName (name, []) when not (is_upper_name name) -> alone (Var name)
   | TName (name, parts) -> (
       let place, name =
         match of_file world name with
@@ -41,7 +55,8 @@ let rec resolve world ~library (typ : typ) =
       match Hashtbl.find_opt own.aliases name with
       | Some (params, target, place) ->
           check params;
-          substitute (List.combine params parts) (resolve_at place ~library target)
+          let ty, sized = direct_at place ~library target in
+          (substitute (List.combine params parts) ty, Option.map (fun sized -> { sized with title = name; sat = typ.tpos }) sized)
       | None -> (
           let key =
             match Hashtbl.find_opt own.types name with
@@ -52,7 +67,7 @@ let rec resolve world ~library (typ : typ) =
           match key with
           | Some key ->
               check (Hashtbl.find world.table key).params;
-              Con (key, parts)
+              alone (Con (key, parts))
           | None -> error typ.tpos "there is no type %s%s" name (instead (elsewhere world "type" name))))
 
 (* The type for several kinds of errors. The order in which they are written does not matter. *)
@@ -112,6 +127,7 @@ let need_open world pos name ty = must_be_open pos name (closed_in world ty)
 let rec closed_behind world seen (typ : typ) =
   let all = List.find_map (closed_behind world seen) in
   match typ.t with
+  | TSized (one, _, _) -> all [ one ]
   | TTuple parts | TKinds parts -> all parts
   | TFun (params, result) -> all (params @ [ result ])
   | TName (name, parts) -> (
@@ -125,6 +141,7 @@ let rec closed_behind world seen (typ : typ) =
 (* A type parameter in it that is none of these. *)
 let rec free known (typ : typ) =
   match typ.t with
+  | TSized (one, _, _) -> free known one
   | TName (name, []) when not (is_upper_name name) -> if List.mem name known then None else Some (name, typ.tpos)
   | TName (_, parts) | TTuple parts | TKinds parts -> List.find_map (free known) parts
   | TFun (params, result) -> List.find_map (free known) (params @ [ result ])
@@ -136,6 +153,7 @@ let circle (world : world) name target =
   let rec go (world : world) way (typ : typ) =
     let all = List.find_map (go world way) in
     match typ.t with
+    | TSized (one, _, _) -> all [ one ]
     | TTuple parts | TKinds parts -> all parts
     | TFun (params, result) -> all (params @ [ result ])
     | TName (other, parts) -> (

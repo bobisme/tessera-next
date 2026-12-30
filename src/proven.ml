@@ -31,8 +31,10 @@ type sum = { rest : int; parts : int Ids.t }
 type looking = {
   find : string -> func;
   constants : (string, expr) Hashtbl.t;
-  looked : string -> unit; (* gets the path of each file whose code counts for the answer *)
+  looked : string -> unit; (* gets the path of each file whose signatures or constants count for the answer; bodies in other files never do *)
   has_function : ty -> bool; (* is there a function in such a value? *)
+  field : ty -> int -> string option; (* the name of this part of a record or a tuple, but only if messages need it *)
+  fields : (int, string) Hashtbl.t; (* and that of the terms that are such a part *)
   terms : (string * int list, term) Hashtbl.t;
   numbered : (int, term) Hashtbl.t;
   (* Of each term that was asked for it. Without them, 40 lines that each use the one before twice would be 2^40 terms to look at. *)
@@ -57,8 +59,9 @@ let intern t name parts node =
   | Some term -> term
   | None ->
       let term = { id = Hashtbl.length t.terms; rank = (match node with Own _ -> 0 | _ -> Hashtbl.hash (name, List.map (fun part -> part.rank) parts)); node } in
-      Hashtbl.replace t.terms key term;
-      Hashtbl.replace t.numbered term.id term;
+      (* It is not there yet: `replace` would look for it once more. *)
+      Hashtbl.add t.terms key term;
+      Hashtbl.add t.numbered term.id term;
       term
 
 let own t name = intern t ("own " ^ name) [] (Own name)
@@ -70,7 +73,8 @@ let fresh_term t = own t (Printf.sprintf "?%d" (Hashtbl.length t.terms))
 (* Larger ones are only equal to themselves, so that nothing here gets too large itself. *)
 let most = 1 lsl 40
 let number t n = if n > -most && n < most then intern t (string_of_int n) [] (Number n) else raw t (Printf.sprintf "large %d" n) []
-let number_of_64 t n = if Int64.compare (Int64.abs n) 1_000_000_000_000L < 0 && n <> Int64.min_int then number t (Int64.to_int n) else raw t (Printf.sprintf "large %Ld" n) []
+let far = 1_000_000_000_000 (* below `most`: each large number is at least so far from zero *)
+let number_of_64 t n = if Int64.compare (Int64.abs n) (Int64.of_int far) < 0 && n <> Int64.min_int then number t (Int64.to_int n) else raw t (Printf.sprintf "large %Ld" n) []
 let yes t = raw t "true" []
 let no t = raw t "false" []
 let truth t b = if b then yes t else no t
@@ -80,7 +84,7 @@ let kept table term work =
   | Some found -> found
   | None ->
       let found = work () in
-      Hashtbl.replace table term.id found;
+      Hashtbl.add table term.id found;
       found
 
 let rec not_ t term =
@@ -262,7 +266,7 @@ let rec term ?(depth = 0) t env (e : expr) =
         | _ -> found)
     | Constant name -> (
         match Hashtbl.find_opt t.constants name with
-        | Some ({ e = Int _ | Float _ | Text _ | Bool _ | Negative { e = Int _ | Float _; _ } | Array _; _ } as found) ->
+        | Some ({ e = Int _ | Float _ | Text _ | Bool _ | Negative { e = Int _ | Float _; _ } | Array _ | Arithmetic _; _ } as found) ->
             t.looked found.pos.file;
             term t Names.empty found
         | _ -> raw t ("constant " ^ name) [])
@@ -271,6 +275,7 @@ let rec term ?(depth = 0) t env (e : expr) =
     | Product parts -> raw t "tuple" (List.map go parts)
     | Part (whole, i) ->
         let found = part t (go whole) i in
+        (match (found.node, t.field whole.ty i) with Op (_, [ _ ]), Some name -> Hashtbl.replace t.fields found.id name | _ -> ());
         if t.has_function e.ty then fresh_term t else found
     | Array items -> raw t "array" (List.map (function One x -> raw t "one" [ go x ] | Spread xs -> raw t "spread" [ go xs ]) items)
     | Index (xs, i) -> (
@@ -596,6 +601,9 @@ and always t term =
   let le a b = raw t "≤" [ a; b ] and lt a b = raw t "<" [ a; b ] in
   let all = List.map (fun fact -> ([], fact)) in
   match term.node with
+  (* `number` and `number_of_64` make these. How large it is nobody knows any more. *)
+  | Op (name, []) when String.starts_with ~prefix:"large " name ->
+      all [ (if name.[6] = '-' then le term (number t (-far)) else le (number t far) term) ]
   | Op ("length", [ x ]) -> (
       all @@ le zero term
       ::
@@ -683,7 +691,7 @@ let places_in t goal =
   let rec go term =
     if not (Hashtbl.mem places term.id) then (
       spend t 1;
-      Hashtbl.replace places term.id (Hashtbl.length places);
+      Hashtbl.add places term.id (Hashtbl.length places);
       match term.node with Op (_, parts) -> List.iter go parts | _ -> ())
   in
   go goal;
@@ -871,6 +879,72 @@ let proven t facts goal =
 
 type call = { at : Syntax.pos; callee : string; words : string (* average requires ¬isEmpty(scores) *); is_proven : bool; is_too_much : bool (* to work out *) }
 
+(* line.3 is line, and 3 grows from binding to binding. *)
+let written name = match String.rindex_opt name '.' with Some i when name.[0] <> '?' -> Some (String.sub name 0 i, Option.value ~default:0 (int_of_string_opt (String.sub name (i + 1) (String.length name - i - 1)))) | _ -> None
+
+(* The names of a place, for messages: which name does each term have there? If xs is bound twice, the first one has none any more. *)
+let names_in env =
+  let newest = Hashtbl.create 16 in
+  let add own term =
+    match written own with
+    | Some (name, n) when (match Hashtbl.find_opt newest name with Some (m, _) -> m < n | None -> true) -> Hashtbl.replace newest name (n, term)
+    | _ -> ()
+  in
+  Names.iter add env;
+  let names = Hashtbl.create 16 in
+  Hashtbl.iter (fun name (_, term) -> match term.node with Number _ | Real _ -> () | _ -> Hashtbl.replace names term.id name) newest;
+  (names, newest)
+
+(* As a program would write it in the file `here`, if it can: length(xs) = n + 1. Not what is long: 40 lines that each use the one before twice are one
+   term with 2^40 parts. *)
+let text_of t ~here (names, newest) term =
+  let exception No_words in
+  let left = ref 40 in
+  let own name = match written name with Some (name, n) when (match Hashtbl.find_opt newest name with Some (m, _) -> m <= n | None -> true) -> name | _ -> raise No_words in
+  (* take(xs, 2), but Day.from(n): the name alone is enough where the first argument has the type in front. Only the file itself knows how it writes the
+     functions of other files. *)
+  let function_name id =
+    let f = t.find id in
+    if f.at.file <> "library" && f.at.file <> here then raise No_words;
+    let id = match String.index_opt id '/' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id in
+    match String.rindex_opt id '.' with
+    | None -> id
+    | Some i ->
+        let owner = String.sub id 0 i and own = String.sub id (i + 1) (String.length id - i - 1) in
+        if Syntax.is_unnamed own then raise No_words;
+        let is_there = match f.params with (_, ty) :: _ -> ( match look ty with Con (name, _) -> plain name = owner | _ -> false) | [] -> false in
+        if is_there then own else id
+  in
+  let rec go around term =
+    decr left;
+    if !left < 0 then raise No_words;
+    match Hashtbl.find_opt names term.id with Some name -> name | None -> made around term
+  and made around term =
+    let between level a sign b = let text = go level a ^ sign ^ go (level + 1) b in if around > level then "(" ^ text ^ ")" else text in
+    match term.node with
+    | Number n -> if n < 0 && around > 0 then Printf.sprintf "(%d)" n else string_of_int n
+    | Own name -> own name
+    | Op ("length", [ x ]) -> "length(" ^ go 0 x ^ ")"
+    | Op ("+", [ a; b ]) -> between 2 a " + " b
+    | Op ("-", [ a; b ]) -> between 2 a " - " b
+    | Op ("*", [ a; b ]) -> between 3 a " × " b
+    | Op ("//", [ a; b ]) -> between 3 a " // " b
+    | Op ("i=", [ ({ node = Number _; _ } as a); b ]) -> between 1 b " = " a
+    | Op ("i=", [ a; b ]) -> between 1 a " = " b
+    | Op ("<", [ a; b ]) -> between 1 a " < " b
+    | Op ("≤", [ a; b ]) -> between 1 a " ≤ " b
+    | Op ("and", [ { node = Op ((("<" | "≤") as first), [ a; b ]); _ }; { node = Op ((("<" | "≤") as second), [ c; d ]); _ } ]) when b.id = c.id && around = 0 ->
+        go 2 a ^ " " ^ first ^ " " ^ go 2 b ^ " " ^ second ^ " " ^ go 2 d
+    | Op ("and", [ a; b ]) when around = 0 -> go 0 a ^ " ∧ " ^ go 0 b
+    | Op ((("min" | "max") as name), all) -> name ^ "(" ^ String.concat ", " (List.map (go 0) all) ^ ")"
+    | Op ("at", [ xs; i ]) -> go 9 xs ^ "[" ^ go 0 i ^ "]"
+    | Op (_, [ whole ]) when Hashtbl.mem t.fields term.id -> go 9 whole ^ "." ^ Hashtbl.find t.fields term.id
+    | Op (name, all) when String.starts_with ~prefix:"call " name ->
+        function_name (String.sub name 5 (String.length name - 5)) ^ "(" ^ String.concat ", " (List.map (go 0) all) ^ ")"
+    | _ -> raise No_words
+  in
+  try Some (go 0 term) with No_words -> None
+
 (* What must(x) requires is what it is for: it says that somebody knows better. *)
 let is_asked id = not (List.mem id [ "Option.must"; "Result.must" ])
 
@@ -925,20 +999,110 @@ let holds_function table =
             found)
     | ty -> go ty
 
-(* All conditions at the calls of these functions. *)
-let calls ~find ~looked ~table constants (functions : func list) =
+(* A constant or a test, as a function that nobody calls. Behind an assert it is true. *)
+let a_test = "a test" and a_constant = "a constant"
+
+let as_function id (body : expr) =
+  { id; types = []; params = []; result = body.ty; uses = []; requires = []; validates = []; ensures = []; body = Some (Here body); at = body.pos }
+
+let of_test at test =
+  let make e = { e; ty = unit; pos = at } in
+  let one statement rest = match statement with Assert (e, _) -> make (If (e, rest, make (Return (make Unit)))) | Bind (p, e) -> make (Let (p, e, rest)) in
+  match test with
+  (* Nothing can stand in front of a row, and an assert would be a failure of the property. *)
+  | Row { actual; expected; _ } -> List.map (as_function a_constant) [ actual; expected ]
+  | Block { body; _ } -> [ as_function a_test (List.fold_right one body (make Unit)) ]
+  | Property { body; _ } -> [ as_function a_constant (List.fold_right one body (make Unit)) ]
+
+(* What it says of a length or limit that is not proven. `goal`: what would have to be true; `value`: of what. *)
+let refused t facts env verdict (condition : condition) (limit : limit) goal value ~here ~by_name ~inside =
+  let names = names_in env in
+  let text_of = text_of t ~here names in
+  let is_length = String.ends_with ~suffix:"]" limit.wants && not (String.starts_with ~prefix:"I64[" limit.wants) in
+  let title = if limit.range = "" then "" else Printf.sprintf " is [%s]" limit.range in
+  let words = condition.words ^ if title = "" then "" else ", which" ^ title in
+  let sum = sum_of t value in
+  (* From 2 to 8, if every number in it has such limits. *)
+  let edge up =
+    let one id n rest = match (rest, Ids.find_opt id (if n > 0 = up then facts.high else facts.low)) with Some rest, Some bound when abs (rest + (n * bound)) < most -> Some (rest + (n * bound)) | _ -> None in
+    Ids.fold one sum.parts (Some sum.rest)
+  in
+  let is_what =
+    match (edge false, edge true, text_of value) with
+    | Some low, Some high, _ when low = high -> Printf.sprintf "it %s %d" (if is_length then "has the length" else "is") low
+    | Some low, Some high, Some text -> Printf.sprintf "%s is %d to %d" text low high
+    | Some low, None, Some text when low > 0 -> Printf.sprintf "%s is at least %d" text low
+    | None, Some high, Some text -> Printf.sprintf "%s is at most %d" text high
+    | _ -> ""
+  in
+  (* n = max(0, n): that is all that nobody knows of n. *)
+  let goal =
+    let is_max_of x y = match y.node with Op ("max", [ { node = Number 0; _ }; y ]) -> x.id = y.id | _ -> false in
+    match goal.node with
+    | Op ("i=", [ x; y ]) when is_max_of x y -> raw t "≤" [ number t 0; x ]
+    | Op ("i=", [ y; x ]) when is_max_of x y -> raw t "≤" [ number t 0; x ]
+    | _ -> goal
+  in
+  let seen = Hashtbl.create 16 in
+  let rec is_easy term = Hashtbl.mem seen term.id || (Hashtbl.replace seen term.id (); match term.node with Op (("min" | "max" | "if"), _) -> false | Op (_, parts) -> List.for_all is_easy parts | _ -> true) in
+  let say text =
+    if not (is_easy goal) then "Compare first, with an if or a guard, or make it so that it is true for every input"
+    else match inside with `Body -> Printf.sprintf "Say it in front of this, as in: guard %s else …" text | `Test -> Printf.sprintf "Say it in front of this: assert %s" text | `Expression -> Printf.sprintf "Compare first, as in: if %s then … else …" text
+  in
+  if by_name then words ^ "; handed on by its name, nobody knows what it gets. Write a lambda that compares first"
+  else
+    match (verdict, text_of goal) with
+    | `Wrong, _ -> words ^ if is_what <> "" then ", but " ^ is_what else "; here that is never so"
+    | `Too_much, Some text -> Printf.sprintf "%s; whether %s is too much to work out. %s" words text (say text)
+    | `Too_much, None -> words ^ "; whether that is so is too much to work out, so compare in front of this, with an if or a guard"
+    | `Unsaid, Some text ->
+        Printf.sprintf "%s; nothing says that %s%s. %s" words text (if is_what = "" then "" else ", and " ^ is_what) (say text)
+    | `Unsaid, None -> Printf.sprintf "%s; nothing says that this is so%s. Give the value a name and compare it first, with an if or a guard" words (if is_what = "" then "" else ", and " ^ is_what)
+
+(* So many lengths and limits were asked for. Only the tests look at it. *)
+let limits_asked = ref 0
+
+(* All conditions at the calls of these functions. `on_limit`: instead, lengths and limits in types, also at the results of these functions, and it gets
+   those that are not proven. *)
+let calls ?on_limit ~find ~looked ~table constants (functions : func list) =
+  let is_wanted (condition : condition) = (condition.limit <> None) = (on_limit <> None) in
   let has_function = holds_function table in
+  let field ty i =
+    if on_limit = None then None
+    else match look ty with
+      | Con (name, _) -> ( match Hashtbl.find_opt table name with Some { shape = Record fields; _ } -> Option.map fst (List.nth_opt fields i) | _ -> None)
+      | Tuple _ -> Some (string_of_int i)
+      | _ -> None
+  in
   let found = ref [] in
   let through (f : func) =
-    let t = { find; constants; looked; has_function; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
+    let t = { find; constants; looked; has_function; field; fields = Hashtbl.create 8; terms = Hashtbl.create 256; numbered = Hashtbl.create 256; sums = Hashtbl.create 256; lengths = Hashtbl.create 64; opposites = Hashtbl.create 64; places = lazy (Hashtbl.create 1); longest = 0; is_cut = false; steps = 0 } in
     let term env e = t.steps <- 10 * enough; term t env e in
     (* All of it or nothing: with half of it, what is known of a term would depend on which line was the first to need it. *)
     let assume facts x =
       t.steps <- enough;
       try assume t facts x with Too_much_work -> { facts with skipped = x :: facts.skipped }
     in
+    (* What can stand in front of a line there? *)
+    let where = ref (if f.id = a_test then `Test else `Expression) in
+    let ask env facts (condition : condition) goal ~at ~callee ~value ~by_name ~is_place =
+      let verdict = proven t facts goal in
+      let is_wrong () = proven t facts (not_ t goal) = Proven in
+      match (on_limit, condition.limit) with
+      | Some refuse, Some limit ->
+          incr limits_asked;
+          if verdict <> Proven then
+            let verdict = if is_wrong () then `Wrong else if verdict = Too_much then `Too_much else `Unsaid in
+            refuse (at, refused t facts env verdict condition limit goal (value ()) ~here:f.at.file ~by_name ~inside:!where)
+      | _ ->
+          (* A place that is surely none is a mistake, and no question: update(xs, length(xs), f). *)
+          if (not is_place) || (verdict <> Proven && is_wrong ()) then
+            found := { at; callee; words = condition.words; is_proven = verdict = Proven; is_too_much = verdict = Too_much } :: !found
+    in
+    (* The value or the length that has the limit: it stands in `shown`. *)
+    let limited env (condition : condition) () = match condition.shown with (_, e) :: _ -> term env e | [] -> fresh_term t in
     (* Gives what is known behind it: also that the condition was true, since otherwise the program has stopped. *)
-    let required facts at callee values =
+    let required ?(places = []) ?(by_name = false) ~names facts at callee values =
       let g = find callee in
       if g.requires = [] || List.compare_lengths g.params values <> 0 then facts
       else (
@@ -946,32 +1110,57 @@ let calls ~find ~looked ~table constants (functions : func list) =
         let env = List.fold_left2 (fun env (pattern, _) value -> bind t env pattern value) Names.empty g.params values in
         let one facts (condition : condition) =
           let goal = term env condition.test in
-          if is_asked callee then (
-            let verdict = proven t facts goal in
-            (* A place that is surely none is a mistake, and no question: update(xs, length(xs), f). *)
-            let is_wrong () = proven t facts (not_ t goal) = Proven in
-            if (not (is_place g condition)) || (verdict <> Proven && is_wrong ()) then
-              found := { at; callee; words = condition.words; is_proven = verdict = Proven; is_too_much = verdict = Too_much } :: !found);
+          (* At the argument, if it is about one. *)
+          let at = match condition.limit with Some { name; _ } -> Option.value ~default:at (List.assoc_opt name places) | None -> at in
+          if is_asked callee && is_wanted condition then ask names facts condition goal ~at ~callee ~value:(limited env condition) ~by_name ~is_place:(is_place g condition);
           assume facts goal
         in
         List.fold_left one facts g.requires)
     in
     (* Nothing is asked in it, and it does not leave. Then it does not matter what is known there: it is forgotten behind it. *)
+    let own_limits = if on_limit = None then [] else List.filter (fun (promise : promise) -> promise.holds.limit <> None) f.ensures in
+    (* In a lambda or a local function: it ends with a value of its own. *)
+    let inside = ref 0 and in_round = ref false in
+    let result env facts (e : expr) =
+      if own_limits <> [] && !inside = 0 then
+        let value = term env e in
+        let names = env in
+        let one (promise : promise) =
+          let env = List.fold_left (fun env pattern -> bind t env pattern value) env promise.fits in
+          ask names facts promise.holds (term env promise.holds.test) ~at:e.pos ~callee:f.id ~value:(limited env promise.holds) ~by_name:false ~is_place:false
+        in
+        List.iter one own_limits
+    in
     let rec is_quiet (e : expr) = (match e.e with Return _ | Try { e = Case (1, _); _ } -> false | Global (id, _) -> id <> ".stop" && id <> ".impossible" && (find id).requires = [] | _ -> true) && List.for_all is_quiet (children e) in
-    let rec go env facts (e : expr) =
+    (* `last`: its value is that of the function. *)
+    let rec go ?(last = false) env facts (e : expr) =
+      let last = last && own_limits <> [] in
       match e.e with
-      | If (test, yes, no) when is_quiet yes && is_quiet no -> go env facts test
-      | Match (value, arms) when List.for_all (fun (arm : arm) -> is_quiet arm.body && Option.fold ~none:true ~some:is_quiet arm.guard) arms -> go env facts value
+      | If (test, yes, no) when (not last) && is_quiet yes && is_quiet no -> go env facts test
+      | Match (value, arms) when (not last) && List.for_all (fun (arm : arm) -> is_quiet arm.body && Option.fold ~none:true ~some:is_quiet arm.guard) arms -> go env facts value
       | If (test, yes, no) ->
           let facts = go env facts test in
           let known = term env test in
-          let after_yes = go (names_if_true t env test) (assume facts known) yes in
-          let after_no = go env (assume facts (not_ t known)) no in
+          let after_yes = go ~last (names_if_true t env test) (assume facts known) yes in
+          let after_no = go ~last env (assume facts (not_ t known)) no in
           (* If one of them never comes back, the other one was taken. *)
           if after_no.never then after_yes else if after_yes.never then after_no else facts
       | Let (pattern, value, body) ->
           let facts = go env facts value in
-          go (bind t env pattern (term env value)) facts body
+          go ~last (bind t env pattern (term env value)) facts body
+      (* A `for` with a guard in it (Expressions.for_each). What stands behind its else is a value of this function, and comes out of the loop as an Err: so it
+         is looked at where it stands, and not behind the loop. *)
+      | Match
+          ( { e = Call ({ e = Global ("Array.tryEach", _); _ }, [ list; { e = Lambda (params, body); _ } ]); _ },
+            [ _; { pattern = { p = PCase (1, [ { p = PName own; _ } ]); _ }; body = { e = Return _; _ }; guard = None; _ } ] )
+        when own_limits <> [] && !inside = 0 && own.[0] = '?' ->
+          let facts = go env facts list in
+          let before = !in_round in
+          in_round := true;
+          ignore (lambda ~is_round:true env facts params body (Some (0, term env list)));
+          in_round := before;
+          facts
+      | Return { e = Case (1, [ value ]); _ } when !in_round && !inside = 0 -> { (go ~last:true env facts value) with never = true }
       | Match (value, arms) ->
           let facts = go env facts value in
           let value = term env value in
@@ -987,70 +1176,87 @@ let calls ~find ~looked ~table constants (functions : func list) =
                   let known = term inner guard in
                   (assume here known, names_if_true t inner guard, and_ t fitting known)
             in
-            let behind = go inner here arm.body in
+            let behind = go ~last inner here arm.body in
             (assume before (not_ t whole), if behind.never then after else behind :: after)
           in
           let _, after = List.fold_left arm (facts, []) arms in
           (match after with [ only ] -> only | [] -> { facts with never = true } | _ -> facts)
+      | Return value -> { (go ~last:true env facts value) with never = true }
+      | _ when last ->
+          let facts = go env facts e in
+          result env facts e;
+          facts
       | Try value ->
           let facts = go env facts value in
           (* Ok is 0. For an Option it would be the 1. *)
           (match look value.ty with Con ("Result", _) -> assume facts (tagged t ~two:true 0 (term env value)) | _ -> facts)
-      | Return value -> { (go env facts value) with never = true }
       | Call ({ e = Global (id, _); _ }, arguments) ->
           let position = gets_item id in
-          let first = match arguments with first :: _ -> Some (term env first) | [] -> None in
-          let argument facts (x : expr) =
-            match (x.e, position, first) with
+          let first = match arguments with first :: _ when position <> None -> Some (term env first) | _ -> None in
+          (* The last one gets the items. In fold(xs, start, f) the value at the start can be a function as well. *)
+          let the_last = List.length arguments - 1 in
+          let argument (facts, k) (x : expr) =
+            let position = if k = the_last then position else None in
+            let facts = match (x.e, position, first) with
             | Lambda (params, body), Some i, Some xs when i < List.length params -> ignore (lambda env facts params body (Some (i, xs))); facts
             | Global (g, _), Some i, Some xs -> handed_on facts x.pos g (Some (i, xs)); facts
             | _ -> go env facts x
+            in
+            (facts, k + 1)
           in
-          let facts = List.fold_left argument facts arguments in
+          let facts, _ = List.fold_left argument (facts, 0) arguments in
           if id = ".stop" || id = ".impossible" then { facts with never = true }
           else if (find id).requires = [] then facts
-          else required facts e.pos id (List.map (term env) arguments)
+          else
+            let places = List.concat (List.map2 (fun ((pattern : pattern), _) (x : expr) -> match pattern.p with PName own -> [ (List.hd (String.split_on_char '.' own), x.pos) ] | _ -> []) (find id).params arguments) in
+            required ~places ~names:env facts e.pos id (List.map (term env) arguments)
       | Global (id, _) -> handed_on facts e.pos id None; facts
       | Lambda (params, body) -> ignore (lambda env facts params body None); facts
-      | Itself (_, inner) -> ignore (go env facts inner); facts
+      | Itself (_, inner) -> ignore (go env facts inner); facts (* a Lambda *)
       | _ -> List.fold_left (go env) facts (children e)
-    and lambda env facts params body item =
+    and lambda ?(is_round = false) env facts params body item =
       let one (env, facts, i) (pattern, _) =
         let value = fresh_term t in
         let facts = match item with Some (at, xs) when at = i -> List.fold_left assume facts (about_item t xs value) | _ -> facts in
         (bind t env pattern value, facts, i + 1)
       in
       let env, facts, _ = List.fold_left one (env, facts, 0) params in
-      go env facts body
+      if not is_round then incr inside;
+      let facts = go env facts body in
+      if not is_round then decr inside;
+      facts
     (* A function that is called by somebody else, with whatever that has. *)
     and handed_on facts at id item =
       let g = find id in
       if g.requires <> [] then (
         let values = List.map (fun _ -> fresh_term t) g.params in
         let facts = match item with Some (i, xs) when i < List.length values -> List.fold_left assume facts (about_item t xs (List.nth values i)) | _ -> facts in
-        ignore (required facts at id values))
+        ignore (required ~by_name:true ~names:Names.empty facts at id values))
     in
     let condition (facts : facts) (c : condition) = assume (go Names.empty facts c.test) (term Names.empty c.test) in
     let facts = List.fold_left condition nothing f.requires in
-    Option.iter (fun body -> ignore (go Names.empty facts (whole f body))) (the_body f);
+    if f.id <> a_test && f.id <> a_constant then where := `Body;
+    Option.iter (fun body -> ignore (go ~last:true Names.empty facts (whole f body))) (the_body f);
+    if f.id <> a_test then where := `Expression;
     (* What `ensures` says about an Ok is only checked if the body has run, so everything that `validates` names was true. An Err may come from there. *)
-    let valid = List.fold_left (fun facts (test, _) -> assume facts (term Names.empty test)) facts f.validates in
-    let result = match the_body f with Some body -> term Names.empty body | None -> fresh_term t in
+    let valid = lazy (List.fold_left (fun facts (test, _) -> assume facts (term Names.empty test)) facts f.validates) in
+    let result = lazy (match the_body f with Some body -> term Names.empty body | None -> fresh_term t) in
     let rec ends_early how (e : expr) = how e.e || List.exists (ends_early how) (children e) in
-    let may how = Option.fold ~none:false ~some:(ends_early how) (the_body f) in
+    let may how = f.ensures <> [] && Option.fold ~none:false ~some:(ends_early how) (the_body f) in
     let may_hand_on = may (function Try _ -> true | _ -> false) and may_return = may (function Return _ -> true | _ -> false) in
     let promise ({ fits = patterns; holds = c; _ } as promise) =
       let is_good = List.exists (fun pattern -> match pattern.p with PCase (0, _) -> true | _ -> false) patterns in
       (* An Err that a ? has handed on is not what stands at the end of the body, nor is what a guard gives in the middle of it. *)
-      let result = if may_return || (may_hand_on && not is_good) then fresh_term t else result in
+      let result = if may_return || (may_hand_on && not is_good) then fresh_term t else Lazy.force result in
       let has_run = f.validates = [] || is_good in
       let result = if has_run then result else fresh_term t in
-      let here = assume (if has_run then valid else facts) (is_about t promise result) in
+      let here = assume (if has_run then Lazy.force valid else facts) (is_about t promise result) in
       ignore (go (List.fold_left (fun env pattern -> bind t env pattern result) Names.empty patterns) here c.test)
     in
     List.iter promise f.ensures
   in
   (* Most functions call nothing that requires something. *)
-  let rec asks (e : expr) = (match e.e with Global (id, _) -> (find id).requires <> [] && is_asked id | _ -> false) || List.exists asks (children e) in
-  List.iter (fun f -> if List.exists asks (conditions f @ Option.to_list (the_body f)) then through f) functions;
+  let rec asks (e : expr) = (match e.e with Global (id, _) -> List.exists is_wanted (find id).requires && is_asked id | _ -> false) || List.exists asks (children e) in
+  let has_limit (f : func) = on_limit <> None && List.exists (fun (promise : promise) -> promise.holds.limit <> None) f.ensures in
+  List.iter (fun f -> if has_limit f || List.exists asks (conditions f @ Option.to_list (the_body f)) then through f) functions;
   List.sort_uniq compare !found

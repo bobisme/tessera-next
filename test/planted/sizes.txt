@@ -1,0 +1,100 @@
+== ..<n goes up to n
+src/parser.ml
+-- Between (low, Some { high with plus = Int64.pred high.plus })
+++ Between (low, Some high)
+
+== n - 1 is n + 1
+src/parser.ml
+-- else if accept p "-" then amount (one (-1L) found) else found in
+++ else if accept p "-" then amount (one 1L found) else found in
+
+== a limit inside of another type is dropped without a word
+src/type_names.ml
+--   | _, Some { swords; title; _ } ->
+++   | ty, Some { title = "Day"; _ } -> ty
+++   | _, Some { swords; title; _ } ->
+
+== the name of a type loses its limits
+src/type_names.ml
+-- Option.map (fun sized -> { sized with title = name; sat = typ.tpos }) sized)
+++ Option.bind sized (fun _ -> None))
+
+== a second array of length n is not compared
+src/sizes.ml
+-- when List.exists (fun (m, (_, (length : T.expr))) -> m = n && length.pos = at && is_array ty && own <> "") lengths -> None
+++ when List.exists (fun (m, _) -> m = n && at.line > 0 && is_array ty && own <> "") lengths -> None
+
+== only the lower limit counts
+src/sizes.ml
+-- Some (match high with None -> low | Some high -> make
+++ Some (match high with None -> low | Some high when high.plus = 7L -> low | Some high -> make
+
+== a number that is a length may be below zero, or nobody can use it for one
+src/sizes.ml
+--     let requires = List.filter_map parameter params @ counts in
+++     let requires = List.filter_map parameter params @ List.filter (fun _ -> false) counts in
+
+== a result may have any length
+src/sizes.ml
+--     { requires; ensures = Option.to_list (Option.bind result promise); lengths }
+++     { requires; ensures = (ignore (Option.bind result promise); []); lengths }
+
+== a function at the start of a fold gets the items
+src/proven.ml
+--             let position = if k = the_last then position else None in
+++             let position = if k <= the_last then position else None in
+
+== what a guard in a for gives back is not looked at
+src/proven.ml
+--       | Return { e = Case (1, [ value ]); _ } when !in_round && !inside = 0 -> { (go ~last:true env facts value) with never = true }
+++       | Return { e = Case (1, [ value ]); _ } when !in_round && !inside = 0 -> { (go env facts value) with never = true }
+
+== a large number is at least 2^40, as far as the prover knows
+src/proven.ml
+--       all [ (if name.[6] = '-' then le term (number t (-far)) else le (number t far) term) ]
+++       all [ (if name.[6] = '-' then le term (number t (1 - most)) else le (number t (most - 1)) term) ]
+
+== a long value is written out for a message, however long it is
+src/proven.ml
+--     if !left < 0 then raise No_words;
+++     if !left < 0 && here = "" then raise No_words;
+
+== a message names a function of another file as only that file can
+src/proven.ml
+--     if f.at.file <> "library" && f.at.file <> here then raise No_words;
+++     if f.at.file <> "library" && here = "" then raise No_words;
+
+== nobody asks at an end in the middle of a function
+src/proven.ml
+--       | Return value -> { (go ~last:true env facts value) with never = true }
+++       | Return value -> { (go env facts value) with never = true }
+
+== the value of a lambda is that of the function around it
+src/proven.ml
+--       if own_limits <> [] && !inside = 0 then
+++       if own_limits <> [] then
+
+== a function that is handed on by its name is not looked at
+src/proven.ml
+--       | Global (id, _) -> handed_on facts e.pos id None; facts
+++       | Global (id, _) -> if on_limit = None then handed_on facts e.pos id None; facts
+
+== nobody asks in a constant
+src/check.ml
+-- (functions @ constants @ tests)
+++ (functions @ List.filter (fun _ -> false) constants @ tests)
+
+== nobody asks in a test
+src/check.ml
+--         let tests = if List.exists is_about effects.tests then
+++         let tests = if List.exists is_about effects.tests && constants <> [] && functions = [] then
+
+== a function without a call to one with limits is not looked at, even if it has some itself
+src/check.ml
+-- f.written <> None && (Hashtbl.mem limited f.id ||
+++ f.written <> None && (
+
+== all 7 days count as too few inputs
+src/tried.ml
+-- (found.tried < min 20 found.possible &&
+++ (found.tried < max 20 found.possible &&

@@ -311,7 +311,7 @@ and each env want (e : expr) list read =
 
 (* .price is x ↦ x.price. *)
 and reads env (e : expr) item result read =
-  let own = rename "item" in
+  let own = made "item" in
   let before = !tried in
   let body =
     Fun.protect ~finally:(fun () -> tried := before) (fun () ->
@@ -349,7 +349,7 @@ and with_gap env want (e : expr) f arguments =
           error f.pos "the first argument of %s says which one is meant, and here it is the gap; write its full name, as in %s.%s(_, …)" name
             (List.hd types) name)
   | _ -> ());
-  let own = rename "gap" in
+  let own = made "gap" in
   let called = { e with e = Call (f, List.map (fun a -> if is_gap a then { a with e = Name gap_name } else a) arguments) } in
   let value = expr (bind env [ (gap_name, (own, item)) ]) result called in
   let before = ref [] in
@@ -442,7 +442,7 @@ and hand_on env pos want bad (value : T.expr) : T.expr =
 (* A match on a Result: the type of what is in each case, and what becomes of it. *)
 and either pos (value : T.expr) (good, ok) (bad, failed) : T.expr =
   let arm tag ty body =
-    let own = rename "value" in
+    let own = made "value" in
     { T.pattern = { T.p = T.PCase (tag, [ { T.p = T.PName own; pty = ty } ]); pty = value.ty }; guard = None; body = body { T.e = T.Local own; ty; pos }; at = pos }
   in
   { T.e = T.Match (value, [ arm 0 good ok; arm 1 bad failed ]); ty = good; pos }

@@ -65,13 +65,13 @@ src/proven.ml
 
 == what a guard gives in the middle of a function is not among its results
 src/proven.ml
---       let result = if may_return || (may_hand_on && not is_good) then fresh_term t else result in
-++       let result = if (may_return && t.steps < 0) || (may_hand_on && not is_good) then fresh_term t else result in
+--       let result = if may_return || (may_hand_on && not is_good) then fresh_term t else Lazy.force result in
+++       let result = if (may_return && t.steps < 0) || (may_hand_on && not is_good) then fresh_term t else Lazy.force result in
 
 == behind a value with a guard in it, its condition is not known
 src/proven.ml
---       | Return value -> { (go env facts value) with never = true }
-++       | Return value -> go env facts value
+--       | Return value -> { (go ~last:true env facts value) with never = true }
+++       | Return value -> go ~last:true env facts value
 
 == nothing is known behind a call that has checked it
 src/proven.ml
@@ -80,7 +80,7 @@ src/proven.ml
 
 == what is kept of another file is not looked at again
 src/check.ml
---       | Some (looked, calls) when List.for_all is_same looked -> calls
+--       | Some (looked, calls) when are_same looked -> calls
 ++       | Some (_, calls) -> calls
 
 == after something kept is lost, each hint comes twice
@@ -96,8 +96,8 @@ src/proven.ml
 
 == an Err that a ? has handed on is what stands at the end
 src/proven.ml
---       let result = if may_return || (may_hand_on && not is_good) then fresh_term t else result in
-++       let result = if may_return || (may_hand_on && not is_good && false) then fresh_term t else result in
+--       let result = if may_return || (may_hand_on && not is_good) then fresh_term t else Lazy.force result in
+++       let result = if may_return || (may_hand_on && not is_good && false) then fresh_term t else Lazy.force result in
 
 == a file that git does not know has only older hints
 src/hints.ml
@@ -156,8 +156,8 @@ src/proven.ml
 
 == the place of update gives a hint
 src/proven.ml
--- if (not (is_place g condition)) || (verdict <> Proven && is_wrong ()) then
-++ if is_place g condition || (verdict <> Proven && is_wrong ()) then
+-- if (not is_place) || (verdict <> Proven && is_wrong ()) then
+++ if is_place || (verdict <> Proven && is_wrong ()) then
 
 == a condition of one's own that asks for a place gives no hint
 src/proven.ml
