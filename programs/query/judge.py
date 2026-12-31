@@ -136,8 +136,28 @@ class Maker:
         kind = r.choice(["whole", "real"])
         distinct = r.choice(["", "", "distinct "])
         return r.choice(["count(*)", f"count({distinct}{self.value(r.choice(KINDS), 1)})",
-                         f"sum({distinct}{self.value(kind, 1)})", f"avg({self.value(kind, 1)})",
-                         f"min({self.value(r.choice(KINDS), 1)})", f"max({self.value(r.choice(KINDS), 1)})"])
+                         f"sum({distinct}{self.value(kind, 1)})", f"avg({distinct}{self.value(kind, 1)})",
+                         f"min({distinct}{self.value(r.choice(KINDS), 1)})", f"max({distinct}{self.value(r.choice(KINDS), 1)})"])
+
+    def of_group(self, keys):
+        """A value for a whole group: an aggregate, or something made of aggregates and keys."""
+        r = self.r
+        if r.random() < 0.6:
+            return self.aggregate()
+        parts = [f"count({self.column(r.choice(KINDS))})", f"sum({self.column('whole')})", f"avg({self.column('real')})",
+                 f"max({self.column('whole')})", str(r.randint(-3, 3))] + [k for k, kind in keys if kind != "text"]
+        made = f"({r.choice(parts[:4])} {r.choice('+-*/')} {r.choice(parts)})"
+        if r.random() < 0.3:
+            return f"{made} {r.choice(['<', '>=', '=', '<>'])} {r.choice(parts)}"
+        return f"-{made}" if r.random() < 0.1 else made
+
+    def having(self, keys):
+        r = self.r
+        one = lambda: r.choice(["count(*) > 1", "min(a.id) is not null", "sum(a.id) > 0", "max(a.id) < 5",
+                                f"count(distinct {self.column(r.choice(KINDS))}) {r.choice(['=', '<', '>='])} {r.randint(0, 3)}",
+                                f"max({self.column('text')}) >= min({self.column('text')})",
+                                *[f"{k} is not null" for k, _ in keys]])
+        return one() if r.random() < 0.6 else f"{r.choice(['', 'not '])}({one()} {r.choice(['and', 'or'])} {one()})"
 
 
 def query(r, parts, tables):
@@ -178,18 +198,15 @@ def query(r, parts, tables):
         right = [n for n, kind in m.columns if kind == k and n[:2] in ("b.", "c.")]
         if left and right:
             where = f" where a.{r.choice(left)} = {r.choice(right)}" + (f" and ({where[7:]})" if where else "")
-    grouping = ""
+    grouping, keys = "", None
     if m.has("groups", 0.75):
-        keys = [m.value(r.choice(KINDS), r.choice([0, 0, 1])) for _ in range(r.randint(0, 2))]
+        keys = [(m.value(kind, r.choice([0, 0, 1])), kind) for kind in r.choices(KINDS, k=r.randint(0, 2))]
         # a number or null alone would mean something else there
-        keys = [k for k in keys if any(k.count(n) for n, _ in m.columns)]
-        items = keys + [m.aggregate() for _ in range(r.randint(1, 3))]
-        if keys:
-            grouping = " group by " + ", ".join(keys)
-            if r.random() < 0.4:
-                grouping += f" having {r.choice(['count(*) > 1', 'min(a.id) is not null', 'sum(a.id) > 0', 'max(a.id) < 5'])}"
+        keys = [k for k in keys if any(k[0].count(n) for n, _ in m.columns)]
+        items = [k for k, _ in keys if r.random() < 0.8] + [m.of_group(keys) for _ in range(r.randint(0 if keys else 1, 3))]
+        items = items or [keys[0][0]]
         r.shuffle(items)
-        distinct = ""
+        distinct = r.choice(["", "", "", "distinct "])
     else:
         items = [m.value(r.choice(KINDS)) if r.random() < 0.9 else m.truth(1) for _ in range(r.randint(1, 4))]
         if r.random() < 0.15:
@@ -204,11 +221,31 @@ def query(r, parts, tables):
                 if name not in names:
                     names.append(name)
                     written[i] += r.choice([" as ", " "]) + name
-        hidden = names + items + ([] if grouping or distinct or "count(" in str(items) or "sum(" in str(items)
-                                  or "avg(" in str(items) or "min(" in str(items) or "max(" in str(items)
-                                  else [m.value(r.choice(KINDS), 1)])
+        # What is not selected; select distinct can be ordered only by what is.
+        hidden = names + items + ([] if distinct else [m.value(r.choice(KINDS), 1)] if keys is None
+                                  else [m.of_group(keys)] + [k for k, _ in keys])
+        if keys:
+            # A key by itself, by its number, or by its name if no column has the same.
+            columns = {n.split(".")[-1] for n, _ in m.columns}
+            by = []
+            for k, _ in keys:
+                ways = [k]
+                if k in items:
+                    ways.append(str(items.index(k) + 1))
+                    name = written[items.index(k)][len(k):].removeprefix(" as").strip()
+                    if name and name not in columns:
+                        ways.append(name)
+                by.append(r.choice(ways))
+            grouping = " group by " + ", ".join(by)
+        if keys is not None and r.random() < 0.4:
+            condition = m.having(keys)
+            columns = {n.split(".")[-1] for n, _ in m.columns}
+            free = [n for n in names if n not in columns]
+            if free and r.random() < 0.5:
+                condition += f" and {r.choice(free)} is not null"
+            grouping += f" having {condition}"
         # A constant there would be the number of a column, and an unqualified name one behind `as`.
-        hidden = [h for h in hidden if h in names or "a." in h]
+        hidden = [h for h in hidden if h in names or "a." in h or "count(*)" in h]
     text = f"select {distinct}{', '.join(written)} from {source}{where}{grouping}"
     ordered = not items[0].endswith("*") and r.random() < 0.6
     if ordered:

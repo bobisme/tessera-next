@@ -8,7 +8,7 @@ A package has no folders inside, so each folder here is a package, and only what
 |---|---|---|
 | `values/` | value, order, key, arithmetic, texts | `Value`, `Kind`; `compare(a, b)`; `keyOf(value)` for a `Dict`, the same for 1 and 1.0; `add(a, b) → Result Value String`; no file here stops for any input |
 | `sql/` | token, lexer, syntax, cursor, expressions, from, clauses, query | `parsed(text) → Result Query Problem`; the types of the syntax. A `Problem` has a place in the text |
-| `src/` | main, arguments, header, load, scope, checked, names, typing, plan, planner, sources, evaluate, run, join, sorting, functions, grouping, output | nothing |
+| `src/` | main, arguments, header, load, scope, checked, names, typing, plan, planner, sources, evaluate, run, join, sorting, functions, grouping, grouped, parts, aggregates, group, totals, output | nothing |
 
 **The way of a query:** text → tokens → `sql.Query` → (names and kinds: `typing`) → `Checked` expressions, whose columns are numbers → `Plan` → rows. **Walls:** `syntax.tes`, `checked.tes`, `names.tes` and `plan.tes` hold types only, for the whole
 of the language, also for what is not built yet. Whoever reads a plan needs of `sql` only `Operator` and `JoinKind`, and no names.
@@ -27,11 +27,11 @@ them come from `where`, for `from a, b where a.id = b.id`. If the last join is n
 Tables are joined in the order in which they stand: nobody looks for a better one.
 
 **Behind `group by`** the same `typing.checked` is used, with `Names.group`: `grouping.replaced` says for each part of an expression, from the outside in, whether it is a key or an aggregate, and gives its column behind the `Group`. So `sum(a) + 1` and `having` need nothing
-of their own. The planner finds the aggregates of `select`, `having` and `order by` before that, in the syntax. A call of anything else goes to `functions.checked`.
+of their own. `grouped.staged` finds the aggregates of `select`, `having` and `order by` before that, in the syntax (`parts.found`), and puts what stands in front of `as` in the place of its name. `typing` hands its `checked` to `grouping`, since two files may not use each other. Which aggregates there are and what they take stands in `aggregates`; `group` works out the steps `Group` and `Distinct`, and `totals` one aggregate. A call of anything else goes to `functions.checked`.
 
 ## Where SQL surprises, and what we do
 
-- **null:** three-valued as in the standard and in SQLite: `null = null` is null, `false and null` is false, `where` and `on` keep only what is true. `group by` and `distinct` take all nulls as one, aggregates pass over them, `sum` of nothing is null and `count` 0. In an order null comes first.
+- **null:** three-valued as in the standard and in SQLite: `null = null` is null, `false and null` is false, `where` and `on` keep only what is true. `group by` and `distinct` take all nulls as one, aggregates pass over them, `sum` of nothing is null and `count` 0. Without `group by` all rows are one group, also if there are none. In an order null comes first.
 - **A cell** is null if it is empty, also as `""`, which `std.csv` does not tell apart. A column is whole numbers if all its cells are, else numbers, else text. `007`, `+5` and what does not fit into 64 bits are text, so that nothing is lost; so are numbers with a point beside a whole one beyond 2⁵³, which an F64 would round. A null in an answer with one column is an empty line, which `std.csv` refuses to read again. A column with only empty cells is of the kind `Nothing`, which goes with every other one.
 - **Whole numbers and F64** mix, the result is an F64; they are compared exactly. `7 / 2` is 3, cut toward zero, and `x / 0` and `x % 0` are null: all as SQLite.
 - **Names behind `as`:** in `order by` such a name comes before a column of the same name, in `group by` and `having` behind it, as in SQLite. `=`, `<>`, `is`, `like`, `in`, `between` bind less than `<` and `>`.
@@ -46,5 +46,7 @@ of their own. The planner finds the aggregates of `select`, `having` and `order 
 - A comparison gives `true` and `false`, not 1 and 0. `"citty"` is always a name, and an error if there is none; SQLite takes it for a text then.
 - A column beside an aggregate has to be in `group by`. SQLite takes the value of some row.
 - `select distinct` can be ordered only by what is selected.
+- `sum` of whole numbers is an error only if the result does not fit; SQLite's also if a step in between does not. `sum` and `avg` of texts and truth values are errors.
+- A name behind `as` is not known in `where`.
 - `using (id)` with two columns `id` on its left side is an error; SQLite takes the first one. So are two tables with one name in the query, as in `from a join a`.
 - `join` needs `on` or `using`, and `cross join` and a comma have neither. `on` can speak only of the tables up to its own.
