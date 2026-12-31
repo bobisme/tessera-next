@@ -1,0 +1,34 @@
+(* What other modules use. All else can change without that they are compiled again: see src/dune. *)
+
+module T = Typed
+
+val library : (Scope.world * (string, T.func) Hashtbl.t) Lazy.t
+val library_now : (Scope.world * (string, T.func) Hashtbl.t) Lazy.t ref
+val library_counts : (int * int) ref
+val check_library : string -> Scope.world * (string, T.func) Hashtbl.t
+val snapshot : unit -> string
+val use_snapshot : string -> unit
+val let_through : (Syntax.pos * string) list ref option ref
+
+type source = {
+  name : string;
+  path : string;
+  text : string;
+  uses : string list;
+  definitions : Syntax.definition list Lazy.t;
+  outline : Syntax.definition list Lazy.t;
+  signatures : string Lazy.t;
+  key : string option Lazy.t;
+}
+
+val single : string -> Syntax.definition list -> source
+
+val program :
+  ?helpers:bool ->
+  ?whole:bool ->
+  ?on_call:(Proven.call -> unit) ->
+  ?on_dropped:(Dropped.t -> unit) ->
+  ?on_unused:(Effects.unused -> unit) ->
+  file:string ->
+  source list ->
+  (T.program, (Syntax.pos * string) list) result

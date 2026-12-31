@@ -16,7 +16,7 @@ src/lower.ml
 == what must says itself gets a name in front
 src/lower.ml
 --             let at = match env.stops_as with Some (C.Message _) when id = ".stop" && not env.told -> C.Message "" | _ -> place_in env pos in
-++             let at = place_in env pos in
+++             let at = ignore env.told; place_in env pos in
 
 == the evaluator names a line of the library
 src/eval.ml

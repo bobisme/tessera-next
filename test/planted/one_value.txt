@@ -90,7 +90,7 @@ src/proven.ml
 == what a lambda takes along from outside counts for nothing
 src/proven.ml
 --       raw t ~types:(types :: their_types) "↦" (found.itself :: List.map (local t env) found.locals)
-++       ignore local;
+++       ignore (local, found.locals);
 ++       raw t ~types:(types :: their_types) "↦" [ found.itself ]
 
 == every column is the same one

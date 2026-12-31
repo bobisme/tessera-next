@@ -6,7 +6,7 @@ src/lower.ml
 == a function takes a record with many fields along, though it holds an array that is written
 src/lower.ml
 -- || leaves_an_array s ty read then tree
-++ then tree
+++ || (leaves_an_array s ty read && false) then tree
 
 == a function takes the whole record along for one field
 src/lower.ml

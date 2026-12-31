@@ -101,7 +101,9 @@ case "$1" in
   "")
     if [ -n "$TESSERA_TEST_ALL$TESSERA_COSTS" ]; then compiler; opam exec -- dune build --root . --no-print-directory @made || exit 1; exec opam exec -- dune test --root . --no-print-directory --force; fi
     # Prints nothing of the tests if nothing has changed since they passed.
-    exec opam exec -- dune build --root . --no-print-directory @default @runtest ;;
+    # @check: all programs of test/ and bench/ are compiled, but only those are linked that the tests or test/against_python.py start. The other words link
+    # the rest, and so does ./check all: only there a function in C is missed that is nowhere.
+    exec opam exec -- dune build --root . --no-print-directory @check @runtest bin/main.exe test/evaluate.exe ;;
   planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
   affected) compiler; limit 600; cd test && exec ../_build/default/test/affected.exe "$2" "$3" ;;

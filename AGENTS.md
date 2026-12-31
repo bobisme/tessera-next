@@ -36,7 +36,7 @@ where it matters (`bn-38j`).
 
 ## What the tests hold you to
 
-- `./check` builds everything and runs all tests, right where you are. (`dune test` in a workspace would test the main checkout.)
+- `./check` compiles everything and runs all tests, right where you are. (`dune test` in a workspace would test the main checkout.)
 - A test program whose code for Cranelift, runtime, linker flags and inputs are the same as when it passed, within a day, does not run
   again (`test/results.ml`). Nor does the evaluator, if the checked program, the library and its own files (`src/eval.ml` and what that uses) are the
   same. After a failure of a native program all of them run again. `./check all` always runs

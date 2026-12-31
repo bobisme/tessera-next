@@ -11,7 +11,7 @@ src/declarations.ml
 == nobody looks whether an own toJson gives JSON
 src/definitions.ml
 -- if is_surely_json body then body else valid_json
-++ if json = "toJson" then body else valid_json
+++ if is_surely_json body || json = "toJson" then body else valid_json
 
 == more behind the JSON of an own toJson is not seen
 lib/prelude.tes

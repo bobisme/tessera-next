@@ -118,7 +118,7 @@ src/hints.ml
 == a hint is new because it stands in another line now
 src/hints.ml
 -- let key hint = (hint.block, hint.line, hint.at.col,
-++ let key hint = (hint.block, hint.at.line, hint.at.col,
+++ let key hint = ignore hint.line; (hint.block, hint.at.line, hint.at.col,
 
 == only the text of the definition decides whether a hint is new
 src/hints.ml

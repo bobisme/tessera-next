@@ -22,7 +22,7 @@ src/proven.ml
 == lengths are worked out again and again
 src/proven.ml
 --   kept t.lengths x @@ fun () ->
-++   (fun work -> work ()) @@ fun () ->
+++   (fun work -> ignore t.lengths; work ()) @@ fun () ->
 
 == a fact that is too much is left out without a word
 src/proven.ml
