@@ -979,3 +979,4 @@
 1798705109734281	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-17di	{"kind":"task","title":"Landing: a turn, first come first served, so that each one tests once"}	blake3:DtrN2ROMFc-_zWRUfQgNBd8JWWLifrNZAapQNpZylSU
 1798705110213788	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-2gut	{"state":"doing"}	blake3:4NPDfiCginGFqXah6gW5ce8BmoSDIckcW9MceQqQdN8
 1798705110252810	tessera-6rf/sub-rmn	itc:AQ		item.assign	bn-2gut	{"action":"assign","agent":"tessera-6rf/sub-rmn"}	blake3:X6wSGRI-cvHS54vM1pF0vMO1JaZBvU8Vb6a8hpF8Mbo
+1798705124550132	tessera-6rf/sub-jwd	itc:AQ		item.comment	bn-c9vj	{"body":"Piece 1 is in main: c1b87a1f. Piece 2, first step, is in review (names-kept)."}	blake3:YqBLXFKkXFKE6Z6TQME5nlnkQZQTowaSlvLDgzOlgnU
