@@ -142,7 +142,7 @@ let own_id world name = own_id_in world.file name
 let is_json name = name = "toJson" || name = "fromJson"
 
 (* What a program calls to read a table straight into its own type. *)
-let reads_tables name = List.mem name [ "fromCsv"; "fromCsvStrict"; "fromCsvRows" ]
+let reads_tables name = List.mem name [ "fromCsv"; "fromCsvStrict"; "fromCsvRows"; "fromCsvEach" ]
 
 (* What stands below a type and counts in all files without pub, since nobody calls it by its name there. *)
 let counts_everywhere name = is_json name || is_unnamed name

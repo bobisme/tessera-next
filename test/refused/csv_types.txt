@@ -158,3 +158,8 @@ one(rows: Array One) → String ← toCsv(rows)
 two(rows: Array Two) → String ← toCsv(rows)
 -- 3:33: toCsv does not work for One: two fields would be the column x, since blanks around a name in the header do not count
 -- 4:33: toCsv does not work for Two: the name of the first field "﻿x" begins with the sign U+FEFF, which many programs write in front of a table, so nobody would take it for a part of the name
+
+== fromCsvEach stands behind the type of a row
+type Row ← ⟨a: I64, b: I64⟩
+b(lines: Stream String String) → I64 ← length(must(toArray((Array Row).fromCsvEach(lines))))
+-- 2:60: fromCsvEach gives one row after the other, so it stands behind the type of a row: Row.fromCsvEach(lines)

@@ -48,9 +48,15 @@ byLines(text: String) → Result (Array Row) String ←
     Reading(wrong) → wrong)?
   Ok(rows[].value)
 
+## Every row for itself: the good ones, and the line of the first mistake.
+eachRow(text: String) → Result (Array Row) I64 ←
+  cut: Stream String String ← Stream.from(lines(text))
+  (rows, wrong) ← splitResults(mapErr(toArray(Row.fromCsvEach(cut)), why ↦ if why is Table(first) then first.line else 0)?)
+  if wrong = [] then Ok(rows[].value) else Err(wrong[0].line)
+
 again(text: String) → String ←
   all ← mapErr((Array Row).fromCsv(text), why ↦ f"{why}")
-  if all ≠ byLines(text) then "both ways differ"
+  if all ≠ byLines(text) ∨ mapErr((Array Row).fromCsv(text), .line) ≠ eachRow(text) then "the ways differ"
   else match all
     Ok(rows) → f"ok {toCsv(rows)}"
     Err(why) → why

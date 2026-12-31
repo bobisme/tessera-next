@@ -110,3 +110,28 @@ src/csv.ml
 src/csv.ml
 --     | Con (name, parts) when Hashtbl.mem seen name -> List.for_all go parts
 ++     | Con (name, parts) when Hashtbl.mem seen name && parts = [] -> List.for_all go parts
+
+== a row with too few cells ends the stream of fromCsvEach
+lib/prelude.tes
+--         if wanted.goesOn then Ok(Some((csv.noRow(wrong, wanted), ⟨..behind, blank: 0⟩))) else
+++         if wanted.goesOn ∧ line < 0 then Ok(Some((csv.noRow(wrong, wanted), ⟨..behind, blank: 0⟩))) else
+
+== a blank line in a table with one column hides the row behind it
+lib/prelude.tes
+-- if wanted.goesOn then csv.blankRow(reader, wanted) else
+++ if wanted.goesOn then csv.blankRow(behind, wanted) else
+
+== a blank line in a table with one column hides a broken quote behind it
+lib/prelude.tes
+-- Err(_) if wanted.goesOn ∧ reader.width = 1 ∧ reader.blank > 0 →
+++ Err(_) if wanted.goesOn ∧ reader.width = 1 ∧ reader.blank < 0 →
+
+== only the first wrong cell of a row is named
+lib/prelude.tes
+-- if wrong = [] then first else join(wrong, "; ")
+++ if wrong = [] then first else first
+
+== a limit counts only if all cells are good
+src/csv.ml
+-- (fun (rule : Rules.rule) -> if rule.names = [] then
+++ (fun (rule : Rules.rule) -> if rule.names = [] && rule.part < 0 then

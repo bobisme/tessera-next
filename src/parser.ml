@@ -472,7 +472,7 @@ let at_member p =
     p.i <- i;
     Fun.protect (fun () -> is p ".") ~finally:(fun () -> p.i <- here)
   in
-  token i = SIGN "." && is_seen () && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict" | "fromCsv" | "fromCsvStrict" | "fromCsvRows") -> true | _ -> false
+  token i = SIGN "." && is_seen () && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict" | "fromCsv" | "fromCsvStrict" | "fromCsvRows" | "fromCsvEach") -> true | _ -> false
 
 let member p =
   let at = pos p in

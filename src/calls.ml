@@ -241,7 +241,7 @@ let from_json env pos (typ : typ) name =
     demand env pos "fromJson" ty name;
     Some (T.Global ("Json." ^ name, [ ty ]), [ string ], result ty (Con ("JsonError", [])))
 
-(* (Array Sale).fromCsv, (Array Sale).fromCsvStrict and Sale.fromCsvRows, unless the type has a function of its own with this name. *)
+(* (Array Sale).fromCsv, (Array Sale).fromCsvStrict, Sale.fromCsvRows and Sale.fromCsvEach, unless the type has a function of its own with this name. *)
 let from_csv env pos (typ : typ) name =
   if env.in_library || not (reads_tables name) then None
   else
@@ -252,12 +252,12 @@ let from_csv env pos (typ : typ) name =
       if variables ty <> [] then error typ.tpos "%s needs a type without parameters such as %s here" name (List.hd (variables ty));
       let row =
         match (look ty, name) with
-        | Con ("Array", [ row ]), "fromCsvRows" -> error pos "fromCsvRows gives one row after the other, so it stands behind the type of a row: %s.fromCsvRows(lines)" (show_part ~exact:false row)
-        | _, "fromCsvRows" -> ty
+        | Con ("Array", [ row ]), ("fromCsvRows" | "fromCsvEach") -> error pos "%s gives one row after the other, so it stands behind the type of a row: %s.%s(lines)" name (show_part ~exact:false row) name
+        | _, ("fromCsvRows" | "fromCsvEach") -> ty
         | Con ("Array", [ row ]), _ -> row
         | _ -> error pos "%s gives all rows, so it stands behind the type of a list: (Array %s).%s(text)" name (show_part ~exact:false ty) name
       in
-      later env (fun () -> if is_open ty then error typ.tpos "the type %s is not known here as a whole; write it in brackets, as in (Pair I64).fromCsvRows(lines)" (show ty));
+      later env (fun () -> if is_open ty then error typ.tpos "the type %s is not known here as a whole; write it in brackets, as in (Pair I64).%s(lines)" (show ty) name);
       demand env pos "fromCsv" row name;
       let f = Hashtbl.find env.world.library.functions ("csv." ^ name) in
       let vars = instantiate f.tparams in

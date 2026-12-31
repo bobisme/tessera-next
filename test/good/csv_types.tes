@@ -261,10 +261,115 @@ test wrong
   "all of them": (_, cell) ↦ cell ⇒ ("t0 17 Some(38) t39", "t0 17 Some(38) t39")
   "the first wrong cell in the order of the fields": (i, cell) ↦
       if i ∈ [18, 37] then "x" else cell
-    ⇒ ("line 2: f18: expected a whole number, found \"x\"", "f18: expected a whole number, found x")
-  "in the last group": (i, cell) ↦ if i = 38 then "1.5" else cell ⇒ ("line 2: f38: expected a whole number, found \"1.5\"", "f38: expected a whole number, found 1.5")
-  "a limit": (i, cell) ↦ if i ∈ [5, 33] then "100" else cell ⇒ ("line 2: f5: expected I64[0..=99], found 100", "f5: expected I64[0..=99], found 100")
+    ⇒ (
+    "line 2: f18: expected a whole number, found \"x\"",
+    "f18: expected a whole number, found x",
+  )
+  "in the last group": (i, cell) ↦ if i = 38 then "1.5" else cell ⇒ (
+    "line 2: f38: expected a whole number, found \"1.5\"",
+    "f38: expected a whole number, found 1.5",
+  )
+  "a limit": (i, cell) ↦ if i ∈ [5, 33] then "100" else cell ⇒ (
+    "line 2: f5: expected I64[0..=99], found 100",
+    "f5: expected I64[0..=99], found 100",
+  )
   "a cell behind it is worse than a limit": (i, cell) ↦
       if i = 5 then "100" else if i = 38 then "1.5" else cell
-    ⇒ ("line 2: f38: expected a whole number, found \"1.5\"", "f38: expected a whole number, found 1.5")
-  "the rule": (i, cell) ↦ if i = 1 then "38" else cell ⇒ ("line 2: the rule of Broad is broken: f1 ≤ f37", "the rule of Broad is broken: f1 ≤ f37")
+    ⇒ (
+    "line 2: f38: expected a whole number, found \"1.5\"",
+    "f38: expected a whole number, found 1.5",
+  )
+  "the rule": (i, cell) ↦ if i = 1 then "38" else cell ⇒ (
+    "line 2: the rule of Broad is broken: f1 ≤ f37",
+    "the rule of Broad is broken: f1 ≤ f37",
+  )
+
+# Every row, or all that is wrong with its cells.
+type Day ← ⟨
+  n: I64[1..=9],
+  who: String,
+  low: I64,
+  high: I64[low..],
+  when: Option std.date.Date,
+  note: String ← "none",
+⟩
+  requires low ≠ 5
+
+each(text: String) → Result (Array String) String ←
+  all: Stream String String ← Stream.from(lines(text))
+  rows ← mapErr(toArray(Day.fromCsvEach(all)), why ↦ f"{why}")?
+  Ok(map(rows, row ↦ match row
+    Ok(good) → f"{good.line}: {good.value.n} {good.value.note}"
+    Err(why) → f"{why}"))
+
+test each
+  "it goes on": "n,who,low,high,when\n1,a,1,2,\nx,a,1,y,2026-02-30\n2,b,3,4,\n" ⇒ Ok([
+    "2: 1 none",
+    "line 3: n: expected a whole number, found \"x\"; high: expected a whole number, found \"y\"; when: there is no day 2026-02-30",
+    "4: 2 none",
+  ])
+  "a limit of a cell by itself, and one that needs another cell": "n,who,low,high,when\n10,a,x,2,\n10,a,3,2,\n1,a,3,2,\n1,a,5,6,\n3,c,1,1," ⇒ Ok(
+    [
+      "line 2: n: expected I64[1..=9], found 10; low: expected a whole number, found \"x\"",
+      "line 3: n: expected I64[1..=9], found 10",
+      "line 4: high: expected I64[low..], found 2, and low is 3",
+      "line 5: the rule of Day is broken: low ≠ 5",
+      "6: 3 none",
+    ]
+  )
+  "too few and too many cells": "n,who,low,high,when\n1\n1,a,1,2,,,\n\n4,d,1,1," ⇒ Ok([
+    "line 2: the header has 5 cells, this row 1",
+    "line 3: the header has 5 cells, this row 7",
+    "5: 4 none",
+  ])
+  "no such column": "n,who\n1,a" ⇒ Err(
+    "Table(line 1: there are no columns low, high, when, only n, who)"
+  )
+  "a quote that is never closed": "n,who,low,high,when\n1,\"a,1,2,\n1,a,1,2,\n" ⇒ Err(
+    "Table(line 2: the quote that begins here is never closed)"
+  )
+
+type Alone ← ⟨n: I64⟩
+
+alone(text: String) → Result (Array String) String ←
+  all: Stream String String ← Stream.from(lines(text))
+  rows ← mapErr(toArray(Alone.fromCsvEach(all)), why ↦ f"{why}")?
+  Ok(map(rows, row ↦ match row
+    Ok(good) → f"{good.line}: {good.value.n}"
+    Err(why) → f"{why}"))
+
+test alone
+  "a blank line is a cell that is missing": "n\n1\n\n\n2\nx\n3\n\n" ⇒ Ok([
+    "2: 1",
+    "line 3: a blank line in a table with one column; write \"\" for an empty cell, or take the line out",
+    "5: 2",
+    "line 6: n: expected a whole number, found \"x\"",
+    "7: 3",
+  ])
+
+# Behind the blank line stands what ends the stream: the first wrong row, and the end.
+firstWrong(text: String) → (Result I64 String, Result (Array String) String) ←
+  all: Stream String String ← Stream.from(lines(text))
+  rows ← mapErr(Alone.fromCsvEach(all), why ↦ f"the end: {why}")
+  (
+    tryFold(rows, 0, (count, row) ↦ match row
+      Ok(_) → Ok(count + 1)
+      Err(why) → Err(f"{why}")),
+    alone(text),
+  )
+
+test firstWrong
+  "a quote in the middle": "n\n1\n\n5\"b\n2" ⇒ (
+    Err(
+      "line 3: a blank line in a table with one column; write \"\" for an empty cell, or take the line out"
+    ),
+    Err(
+      "Table(line 4: a quote in the middle of a cell; put the whole cell in quotes, and each quote in it twice)"
+    ),
+  )
+  "a quote that is never closed": "n\n1\n\n\"5\n2" ⇒ (
+    Err(
+      "line 3: a blank line in a table with one column; write \"\" for an empty cell, or take the line out"
+    ),
+    Err("Table(line 4: the quote that begins here is never closed)"),
+  )

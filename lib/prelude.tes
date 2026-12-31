@@ -2944,9 +2944,10 @@ type csv.Found ← ⟨line: I64, marks: Array I64, next: I64, after: I64⟩
 pub csv.read(text: String, columns: Array String) → Result (Array csv.Row) csv.CsvError ← csv.each(text, csv.plainly(columns), row ↦ Ok(row))
 
 # Which columns: a name with a default need not be there. isRaw: the cells with their quotes. isStrict: no others may be there.
-type csv.Wanted ← ⟨names: Array String, defaults: Array Bool, isRaw: Bool, isStrict: Bool⟩
+# goesOn: a row that is no good comes as one with a cell too many, which says why, if it is known where the next one begins.
+type csv.Wanted ← ⟨names: Array String, defaults: Array Bool, isRaw: Bool, isStrict: Bool, goesOn: Bool⟩
 
-csv.plainly(names: Array String) → csv.Wanted ← ⟨names, defaults: [], isRaw: false, isStrict: false⟩
+csv.plainly(names: Array String) → csv.Wanted ← ⟨names, defaults: [], isRaw: false, isStrict: false, goesOn: false⟩
 
 # What `make` gives for each row. The first line with something wrong counts.
 csv.each(text: String, wanted: csv.Wanted, make: csv.Row → Result b csv.CsvError) → Result (Array b) csv.CsvError ←
@@ -3133,6 +3134,8 @@ csv.isMarked(text: String) → Bool ←
 csv.take(reader: csv.Reader, next: String → StreamNext String e, wanted: csv.Wanted) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
   (text, line) ← (reader.text, reader.line)
   match csv.row(text, String.byteLength(text), reader.at, line, line, [])
+    # Before more is read: a file cannot be read twice.
+    Err(_) if wanted.goesOn ∧ reader.width = 1 ∧ reader.blank > 0 → csv.blankRow(reader, wanted)
     Err(why) if why.message = csv.unclosed() →
       rest ← String.byteSlice(text, reader.at, String.byteLength(text) - reader.extra)
       match csv.gather(reader.source, next, [rest], String.byteLength(rest))
@@ -3154,10 +3157,19 @@ csv.take(reader: csv.Reader, next: String → StreamNext String e, wanted: csv.W
         else match csv.placesOf(names, wanted, line)
           Ok(places) → csv.step(⟨..behind, width: length(names), places⟩, next, wanted)
           Err(why) → Err(csv.RowsError.Table(why))
-      else if reader.width = 1 ∧ reader.blank > 0 then csv.refused(reader, ⟨line, message: ""⟩)
-      else if length(marks) ≠ 2 × reader.width then Err(csv.RowsError.Table(csv.uneven(line, reader.width, marks)))
+      else if reader.width = 1 ∧ reader.blank > 0 then
+        if wanted.goesOn then csv.blankRow(reader, wanted) else csv.refused(reader, ⟨line, message: ""⟩)
+      else if length(marks) ≠ 2 × reader.width then
+        wrong ← csv.uneven(line, reader.width, marks)
+        if wanted.goesOn then Ok(Some((csv.noRow(wrong, wanted), ⟨..behind, blank: 0⟩))) else Err(csv.RowsError.Table(wrong))
       else
         Ok(Some((⟨line, cells: csv.taken(text, marks, reader.places, wanted.isRaw)⟩, ⟨..behind, blank: 0⟩)))
+
+csv.noRow(why: csv.CsvError, wanted: csv.Wanted) → csv.Row ← ⟨line: why.line, cells: push(wanted.names, why.message)⟩
+
+# The blank line in front of this row, which is read again behind it.
+csv.blankRow(reader: csv.Reader, wanted: csv.Wanted) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
+  Ok(Some((csv.noRow(csv.blankLine(reader.blank), wanted), ⟨..reader, blank: 0⟩)))
 
 # What is wrong in front of it counts first.
 csv.refused(reader: csv.Reader, why: csv.CsvError) → Result a (csv.RowsError e) ←
@@ -3191,6 +3203,11 @@ csv.readRow(cells: Array String) → Result a String
   where toCsv a
   ← ?
 
+# What is wrong with each of these cells by itself, in the order of the fields.
+csv.wrongCells(cells: Array String, none: Option a) → Array String
+  where toCsv a
+  ← ?
+
 # As they stand in a table, in quotes where they need some.
 csv.cellsOf(row: a) → Array String
   where toCsv a
@@ -3200,7 +3217,7 @@ csv.wantedFor(none: Option a, isStrict: Bool) → csv.Wanted
   where toCsv a
   ←
   columns ← csv.columnsOf(none)
-  ⟨names: map(columns, .0), defaults: map(columns, .1), isRaw: true, isStrict⟩
+  ⟨names: map(columns, .0), defaults: map(columns, .1), isRaw: true, isStrict, goesOn: false⟩
 
 ## A row as a record, and the line in which it starts.
 pub type csv.RowOf a ← ⟨line: I64[1..], value: a⟩
@@ -3217,6 +3234,30 @@ csv.fromCsvRows(lines: Stream String e) → Stream (csv.RowOf a) (csv.RowsError 
       Err(message) → Err(csv.RowsError.Table(⟨line: row.line, message⟩))
     Ok(None) → Ok(None)
     Err(why) → Err(why))
+
+## Each row or what is wrong with it. Only what is wrong with the header, or hides where the next row begins, ends the stream.
+csv.fromCsvEach(lines: Stream String e) → Stream (Result (csv.RowOf a) csv.CsvError) (csv.RowsError e)
+  where toCsv a
+  ←
+  next ← lines.next
+  none: Option a ← None
+  wanted ← ⟨..csv.wantedFor(none, false), goesOn: true⟩
+  Stream.unfold(csv.reader(lines.state, false), reader ↦ match csv.step(reader, next, wanted)
+    Ok(Some((row, behind))) → Ok(Some((csv.rowOrMistakes(row, length(wanted.names)), behind)))
+    Ok(None) → Ok(None)
+    Err(why) → Err(why))
+
+csv.rowOrMistakes(row: csv.Row, count: I64) → Result (csv.RowOf a) csv.CsvError
+  where toCsv a
+  ←
+  line ← row.line
+  if length(row.cells) > count then Err(⟨line, message: row.cells[count]⟩)
+  else match csv.readRow(row.cells)
+    Ok(value) → Ok(⟨line, value⟩)
+    Err(first) →
+      none: Option a ← None
+      wrong ← csv.wrongCells(row.cells, none)
+      Err(⟨line, message: if wrong = [] then first else join(wrong, "; ")⟩)
 
 csv.fromCsv(text: String) → Result (Array a) csv.CsvError
   where toCsv a

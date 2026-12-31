@@ -1270,7 +1270,10 @@ toCsv([Sale⟨city: "Oslo, east", amount: 2.5, size: Small, returned: None, ..�
 ```
 
 - `(Array Sale).fromCsv(text)` stops at the first mistake. `fromCsvStrict` also refuses columns that the type does not have; `fromCsv` ignores them. For a table of any size, `Sale.fromCsvRows(std.fs.lines(path))` is a
-  `Stream (std.csv.RowOf Sale) (std.csv.RowsError IOError)`, with `row.line` and `row.value`. If a program has to say all mistakes of a file, use `std.csv.read` and look at the cells yourself.
+  `Stream (std.csv.RowOf Sale) (std.csv.RowsError IOError)`, with `row.line` and `row.value`.
+- `Sale.fromCsvEach(lines)` gives a `Result (std.csv.RowOf Sale) std.csv.CsvError` for each row and goes on behind a bad one, for a program that says all mistakes:
+  `(rows, mistakes) ← splitResults(toArray(Sale.fromCsvEach(std.fs.lines(path)))?)`. A mistake names all cells of its row that are wrong by themselves, `amount: …; size: …`; what two fields say about each other is
+  looked at when each is good. A broken header or a quote that is never closed still ends the stream with an error.
 - A missing column is an `Err`, also for an `Option`, unless the field has a default. Rules and limits of the type count.
 - A cell can be a `String`, `I64`, `F64`, `Bool` (`true` or `false`), a `Date`, a case that holds nothing, an `Option` of these, or a type of your own with a look and `parse(text: String) → Result Cents String` below it. In another file
   `parse` needs `pub`, and it has no effects and no `requires`. If a table of such a type is written, `check` proposes the property that both agree: `Cents.parse(f"{x}") = Ok(x)`.

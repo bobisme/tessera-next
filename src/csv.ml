@@ -1,4 +1,4 @@
-(* Which types a table with commas can hold, a record for each row, and the bodies of csv.columnsOf, csv.readRow and csv.cellsOf for each of them. Whatever
+(* Which types a table with commas can hold, a record for each row, and the bodies of csv.columnsOf, csv.readRow, csv.wrongCells and csv.cellsOf for each of them. Whatever
    is the same for all types stands in lib/prelude.tes, and how such bodies are made in derived.ml. *)
 
 open Types
@@ -188,6 +188,33 @@ let rec read program ty raw =
 
 let value i = Printf.sprintf "value.%d" i
 
+(* The cell of a field, or its default if there is no such column. *)
+let read_field program key arguments field part raw =
+  let found = result part string and read = read program part raw in
+  if not (List.mem field (defaults program.types key)) then read
+  else
+    let id = default_name key field in
+    let default = if Hashtbl.mem program.functions id then call id arguments [] part else make part (Constant id) in
+    make found (If (call "csv.isMissing" [] [ raw ] bool, make found (Case (0, [ default ])), read))
+
+(* All that is wrong with single cells. Asked only for a row that is no good. If nothing is wrong here, the fields do not fit each other: `read_body` says how. *)
+let wrong_body program ty cells =
+  let key, arguments, fields = fields_of program ty in
+  let texts = array string and out = local "out" (array string) in
+  let wrong field why = call "Array.push" [ string ] [ out; call "csv.at" [] [ text field; why ] string ] texts in
+  let limits = Hashtbl.create 16 in
+  List.iter (fun (rule : Rules.rule) -> if rule.names = [] then Hashtbl.replace limits rule.part rule) (Rules.of_type ~own:value program.types ty 0);
+  let one (i, (field, part)) rest =
+    let found = result part string in
+    let fits = match Hashtbl.find_opt limits i with None -> out | Some rule -> snd (Rules.unless_it_fits program ~own:value ~place:(fun _ -> field) ~refuse:wrong rule out) in
+    bind "raw"
+      (call "csv.rawAt" [] [ cells; int i ] string)
+      (bind "out"
+         (choose (read_field program key arguments field part (local "raw" string)) [ (case 0 [ name (value i) part ] found, fits); (case 1 [ name "why" string ] found, wrong field (local "why" string)) ] texts)
+         rest)
+  in
+  bind "out" (list string []) (List.fold_right one (List.mapi (fun i one -> (i, one)) fields) out)
+
 (* With more fields than this, a row is read in groups. *)
 let most_alone = 32
 
@@ -203,18 +230,10 @@ let read_body program own ty cells =
   let whole ?from ~refuse body = Rules.if_it_fits ?from program ty 0 ~own:value ~place:(fun i -> fst (List.nth fields i)) ~refuse body in
   let product = make outcome (Case (0, [ make ty (Product (List.mapi (fun i (_, part) -> local (value i) part) fields)) ])) in
   let one outcome (i, field, part) rest =
-    let raw = local "raw" string and found = result part string in
-    let read =
-      let read = read program part raw in
-      if not (List.mem field (defaults program.types key)) then read
-      else
-        let id = default_name key field in
-        let default = if Hashtbl.mem program.functions id then call id arguments [] part else make part (Constant id) in
-        make found (If (call "csv.isMissing" [] [ raw ] bool, make found (Case (0, [ default ])), read))
-    in
+    let found = result part string in
     bind "raw"
       (call "csv.rawAt" [] [ cells; int i ] string)
-      (choose read [ (case 0 [ name (value i) part ] found, rest); (case 1 [ name "why" string ] found, refuse_in outcome field (local "why" string)) ] outcome)
+      (choose (read_field program key arguments field part (local "raw" string)) [ (case 0 [ name (value i) part ] found, rest); (case 1 [ name "why" string ] found, refuse_in outcome field (local "why" string)) ] outcome)
   in
   let numbered = List.mapi (fun i (field, part) -> (i, field, part)) fields in
   if List.length fields <= most_alone then List.fold_right (one outcome) numbered (whole ~refuse:(refuse_in outcome) product)
@@ -271,6 +290,8 @@ let () =
   let types = [ "a" ] in
   Hashtbl.replace makers "csv.columnsOf" (fun program ty own _ -> define program own ~types [ ("none", option ty) ] (array (Tuple [ string; bool ])) (columns_body program ty));
   Hashtbl.replace makers "csv.readRow" (fun program ty own _ -> define program own ~types [ ("cells", array string) ] (result ty string) (read_body program own ty (local "cells" (array string))));
+  Hashtbl.replace makers "csv.wrongCells" (fun program ty own _ ->
+      define program own ~types [ ("cells", array string); ("none", option ty) ] (array string) (wrong_body program ty (local "cells" (array string))));
   Hashtbl.replace makers "csv.cellsOf" (fun program ty own _ -> define program own ~types [ ("row", ty) ] (array string) (write_body program ty (local "row" ty)))
 
 (* The types whose parse and look a table with such rows calls. *)
@@ -311,7 +332,7 @@ let trials table (functions : func list) constants tests =
           (match e.e with
           | Show value -> ( match look value.ty with Con (key, []) -> note written key | _ -> ())
           | Global (".toCsv", types) -> List.iter (cells_of (note written)) types
-          | Global (("csv.fromCsv" | "csv.fromCsvStrict" | "csv.fromCsvRows"), types) -> List.iter (cells_of (note read)) types
+          | Global (("csv.fromCsv" | "csv.fromCsvStrict" | "csv.fromCsvRows" | "csv.fromCsvEach"), types) -> List.iter (cells_of (note read)) types
           | Global (id, _) when String.ends_with ~suffix:".parse" id -> note read (String.sub id 0 (String.length id - 6))
           | (Global (id, _) | Constant id) when not (Hashtbl.mem seen id) ->
               Hashtbl.replace seen id ();
