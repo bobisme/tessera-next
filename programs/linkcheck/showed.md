@@ -11,7 +11,7 @@ Written from the guide alone, on 2026-12-30: [the request](task.md), then three 
    back.
 
 Left open at first, all of them rare: the third of `State`, `State 1`, `State` is `#state-2` on GitHub, and was not found here; links in `<!-- … -->` counted. Both are right since the program reads
-Markdown with the package that it shares with `site`. Four spaces in front still make no code. New: backquotes can pair up across a line `===`, which is a heading on GitHub and here a part of its paragraph (bn-257v).
+Markdown with the package that it shares with `site`. Four spaces in front still make no code. A line `===`, which makes a heading on GitHub, ends its paragraph here, so backquotes do not pair up across it (bn-257v).
 
 **With the package** (the same day): 295 lines instead of 666. On 11,064 files of others, both versions name the same 24,000 dead links and paths but for 14, and in those files the old one was wrong each time: `_program_` in a
 heading, links in a comment, `\[`. A fence in a list item that is closed too far to the left ends with the item, as on GitHub; a test had it otherwise.

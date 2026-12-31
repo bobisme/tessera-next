@@ -132,7 +132,10 @@ withText(state: State, number: I64, text: String, isWhole: Bool, depth: I64) →
             ⟩),
             gap: None,
           ⟩
-        _ → ⟨..state, leaf: Open(⟨..open, lines: [..open.lines, text]⟩), gap: None⟩
+        _ →
+          state ← ⟨..state, leaf: Open(⟨..open, lines: [..open.lines, text]⟩), gap: None⟩
+          # On GitHub that makes a heading of the lines above. Here they stay as they are written, but nothing pairs up across it.
+          if isWhole ∧ isUnderline(text) then withoutLeaf(state) else state
     Rows(table) if isWhole → ⟨
       ..state,
       leaf: Rows(⟨
@@ -254,6 +257,9 @@ isAcross(text: String) → Bool ←
   runes ← filter(toRunes(text), r ↦ ¬self.cursor.isGap(r))
   length(runes) ≥ 3 ∧ runes[0] ∈ ['-', '*', '_'] ∧ all(runes, r ↦ r = runes[0])
 
+## === below a text.
+isUnderline(text: String) → Bool ← startsWith(text, "=") ∧ all(toRunes(trim(text)), r ↦ r = '=')
+
 ## The level and the words, without the # signs at the end.
 headingAt(text: String) → Option (I64, String) ←
   guard startsWith(text, "#") else None
@@ -343,6 +349,8 @@ look(text: String) → String ← shown(parsed(text))
 test look
   "headings": "# a #\n## b\nc\n#d\n####### e\n#" ⇒ "h1(a) h2(b) p(c\n#d\n####### e) h1()"
   "a line across": "a\n---\n* * *\n__\n- - -" ⇒ "p(a) hr hr p(__) hr"
+  "a line below a text ends it": "a `\n===\nb `\n= c\nd" ⇒ "p(a `\n===) p(b `\n= c\nd)"
+  "but not from outside of the quote": "> a\n===\nb" ⇒ "quote(p(a\n===\nb))"
   "a quote, also without its sign": "> a\nb\n>\n> c\n\nd" ⇒ "quote(p(a\nb) p(c)) p(d)"
   "a quote ends at a heading": "> a\n# b" ⇒ "quote(p(a)) h1(b)"
   "a list": "- a\n- b\n  c\nd\n* e" ⇒ "list(p(a); p(b\nc\nd)) list(p(e))"
