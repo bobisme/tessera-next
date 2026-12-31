@@ -66,7 +66,7 @@ struct Task {
     is_full: bool,
     releasing: usize,
     brackets: Vec<Bracket>,
-    files: [libc::pollfd; 2],
+    files: [libc::pollfd; 3],
     /// In milliseconds, or -1.
     until: i64,
 }
@@ -81,7 +81,12 @@ static mut HAS_STOP: bool = false;
 /// For the handlers and for whoever waits.
 static ARE_SEVERAL: AtomicBool = AtomicBool::new(false);
 
-const NO_FILE: libc::pollfd = libc::pollfd { fd: -1, events: 0, revents: 0 };
+pub(crate) const NO_FILE: libc::pollfd = libc::pollfd { fd: -1, events: 0, revents: 0 };
+
+/// To wait until something can be read there.
+pub(crate) fn reads(fd: i32) -> libc::pollfd {
+    libc::pollfd { fd, events: libc::POLLIN, revents: 0 }
+}
 
 pub(crate) fn are_several() -> bool {
     ARE_SEVERAL.load(SeqCst)
@@ -194,7 +199,7 @@ fn task_of(parent: usize, item: usize) -> Task {
         is_full: false,
         releasing: 0,
         brackets: Vec::new(),
-        files: [NO_FILE; 2],
+        files: [NO_FILE; 3],
         until: -1,
     }
 }
@@ -411,7 +416,7 @@ unsafe fn choose() -> usize {
             }
             let now = milliseconds();
             for (i, number) in waiting.into_iter().enumerate() {
-                let own = [files[2 * i], files[2 * i + 1]];
+                let own = [files[3 * i], files[3 * i + 1], files[3 * i + 2]];
                 let task = &mut tasks()[number];
                 if own.iter().any(|file| file.revents != 0) || (task.until >= 0 && task.until <= now) {
                     task.files = own;
@@ -457,7 +462,7 @@ unsafe fn go_on() {
 }
 
 /// As poll, for at most `most` milliseconds, or -1. Meanwhile the others go on.
-pub(crate) unsafe fn wait_for(files: &mut [libc::pollfd; 2], most: i32) {
+pub(crate) unsafe fn wait_for(files: &mut [libc::pollfd; 3], most: i32) {
     unsafe {
         task::look();
         let task = &mut tasks()[NOW];

@@ -23,6 +23,9 @@ A program that uses your package has to allow what it does outside of the progra
 
 - The names are those of `uses`, except that `process` names the programs: `process = ["git"]`. Such a program can do anything, so
   `sh` or `env` allow everything. The name has to stand in the call, as in `std.process.run("git", …)`; another one cannot be allowed.
+  **Who may start `git` may do all that `git` can be told to do,** by its words and by variables such as `GIT_SSH_COMMAND` or `LD_PRELOAD`, and that includes starting other programs. The entry only says which file starts.
+- A package can run a command that it was handed, without an entry: whoever wrote `std.process.command("git", …)` answers for it. But it can change only commands that the same
+  function has made, or a constant of the same file that was made there. In your own program every function may change what it gets, as in `inFolder(command, folder)`.
 - `check`, `run`, `test` and `build` refuse a package that needs more, so your package never finds out while it runs and has no error to
   handle. A file that the system does not let it read gives the error `IOError.Denied`, as for every program.
 - Only the functions that somebody reaches count, and a function that they pass in counts as theirs. Only the file of the program counts, also

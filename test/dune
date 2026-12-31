@@ -16,7 +16,7 @@
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
-  (names instructions moments)))
+  (names instructions moments terminal)))
 
 ; Which modules use which, for the keys of what the evaluator said (results.ml).
 (rule
@@ -63,6 +63,9 @@
   planted_trial.sh
   planted_trial.txt
   process_dear.txt
+  commands.txt
+  terminal.tes
+  terminal.txt
   both_disks.txt
   both_disks.ml
   (glob_files ../backend/runtime/src/*.rs)

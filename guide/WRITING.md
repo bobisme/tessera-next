@@ -21,7 +21,6 @@
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
 | `std.random.keys`, and a text as a label in `std.random.derive` | `std.random.split`, and a number as the label |
-| `std.process.show`, `std.process.command`, `std.process.runCommand` | `std.process.run` and `std.process.lines`: the program's standard input is empty |
 | `std.io.lines`, `std.io.readText`, `std.io.printAll`, `std.fs.writeLines`, `Stream.cancel`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
 | `std.fs.readAt`; single bytes of a `Bytes`, and a way from it to a text | `std.fs.chunks` reads any file in pieces, from its beginning |
 | `r"[a-z]+"`, a text in which a backslash is an ordinary character | `"\\d"`, with `\` written twice |
@@ -630,7 +629,7 @@ test "lines are counted"
     comes to its end first. If it stops, it is not called again, and the others still are, with `Err(Failed)`.
   - Whatever stops the program decides how it ends: after a mistake with 101 as always, also if a signal comes during the releases or if a release stops after a signal.
   - A program of `std.process` that began in there and still runs ends too, with what it has started: first SIGTERM, then after at most a second SIGKILL. What stays: a process with a session of
-    its own, as a daemon has, one that a program left behind which had ended before, and what those have started that were more than 4,096 at once. In a bracket these programs have no terminal, so they cannot ask there for a password.
+    its own, as a daemon has, one that a program left behind which had ended before, and what those have started that were more than 4,096 at once. In a bracket these programs have no terminal, so they cannot ask there for a password; only that of `std.process.show` has it, and there only the program itself ends.
   - Nothing is released after SIGKILL, after any other signal such as Ctrl-\ (SIGQUIT), or if the power fails. So the next run should cope with what is left behind.
 
 ```tessera
@@ -648,7 +647,7 @@ test "the folder is gone"
 
 - To wait for several programs at the same time: `std.task.mapConcurrent(items, limit, f)` gives the same array as `map(items, f)`, while at most
   `limit` of the calls are under way. An `Err` is an answer like any other, and the others go on; `tryMap(answers, one ↦ one)` gives the first one, or all values.
-  - The calls take turns in one thread, so a calculation gets no faster. **One gives way to another only while it waits for a program of `std.process`.
+  - The calls take turns in one thread, so a calculation gets no faster. **One gives way to another only while it waits for a program of `std.process`, or for its turn with `std.process.show`.
     That is a promise:** it never does so for a file, for what is printed or in a calculation. So reading a file and then writing it stays together, with nothing in between.
   - A mistake that stops the program cancels the other calls, and their brackets are released, with `Err(Canceled)`. The message is that of the first item that stops, as with `map`: so the
     calls for items in front of it still go on to their end, and only those behind it end at once. Ctrl-C cancels all of them.
@@ -763,7 +762,7 @@ fixes ← std.process.lines("git", ["log", "--oneline"])        # line by line, 
   → filter(line ↦ contains(line, "fix"))
   → toArray?
 
-sort ← std.process.command("sort", ["-n"])
+sort ← std.process.command("sort", ["-n"])                    # nothing starts yet
 sorted ← std.process.runCommand(⟨..sort, input: numbers⟩)?   # also directory: "src", variables: Dict.from([...])
 
 matches(word: String, file: String) → Result (Array String) std.process.Error
@@ -779,10 +778,21 @@ matches(word: String, file: String) → Result (Array String) std.process.Error
   a program that succeeds writes to stderr goes to ours. One that a signal ends gives `Err(Killed(out))`, with 128 and the number of the signal as code.
 - `std.process.run` keeps at most 8 MiB; for more there is `std.process.lines`. That gives the lines as they come, and if the program ends badly, the last item is that `Err`, so
   part of an answer never looks like all of it. `out.stdout` is empty there. Of stderr at most the last 64 KiB are kept.
-- The standard input of the program is empty; it never takes ours. Whoever stops reading early ends the program, but not
+- **A command has `program`, `args`, `input`, `directory` and `variables`.** `std.process.runCommand(command)` gives what `std.process.run` does, and
+  `std.process.commandLines(command)` what `std.process.lines` does. `⟨..command, directory: "src"⟩` changes all but `program`: that name stays the one in `std.process.command`.
+  - The program is looked for from our own folder and with our own `PATH`, and only then gets its directory and variables. So `./tool` is the one next to us, not the one in `directory`.
+  - `variables` come on top of what the program sees anyway, and the same name counts here. A name that is empty or has `=` in it is an `Err`, and so is `TESSERA_JSON`.
+  - `input` can be of any size. If the program does not read all of it, that is no error. A directory that is not there gives `directory src: No such file or directory`.
+- The standard input of the program is empty, or the `input` of its command; it never takes ours. Whoever stops reading early ends the program, but not
   others that it has started itself.
 - A test cannot start programs. Keep the part that reads what they print apart from the call, and test that: `summary(lines: Stream String e)`.
-- `std.process.show(program, args)` lets the program use the terminal itself, and gives a `Result Unit std.process.Error`.
+- `std.process.show(program, args)` lets the program use the terminal itself, as an editor does, and gives a `Result Unit std.process.Error`. It has our standard input and output too,
+  so `out.stdout` and `out.stderr` are empty. It also sees `TERM`, `COLORTERM`, `TERMINFO` and `TERMINFO_DIRS`, which say what terminal this is.
+  - Meanwhile Ctrl-C belongs to that program. It ends ours too only if it ends the other one; then brackets are released as always. SIGTERM and SIGHUP do what they do during `std.process.run`.
+  - Ctrl-Z halts both. While we are halted, and after a signal has ended the program, the terminal has the mode that it had before. What a program that ends by itself has set there stays:
+    `std.process.show("stty", ["-echo"])`.
+  - In `std.task.mapConcurrent` the others go on, and a second `show` waits until the first one is over. What others print then appears in between, and Ctrl-C at the terminal also ends the
+    programs that others run outside of any bracket.
 - No shell reads the arguments. But a text from a user that starts with `-` is still an option: write `"--"` in front of it.
 - The program sees `PATH`, `HOME`, `TZ`, the language settings, and the variables that your program reads with `std.env.get`; never one that is read
   with `std.env.secret`, and never `TESSERA_JSON`. If it fails, `out.heldBack` names those that it did not see.

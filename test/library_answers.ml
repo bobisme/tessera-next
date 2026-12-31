@@ -9,14 +9,14 @@ let table =
     (* Writes all items again, or parts of them: explain has a row for that, always. *)
     ( "all",
       "Array.allPairs Array.cells Array.distinct Array.distinctBy Array.enumerate Array.filter Array.flatMap Array.flatten Array.gridStencil Array.pairs Array.partition Array.reverse \
-       Array.sort Array.sortBy Array.sortWith Array.splitResults Array.stencil Array.transpose Array.zip csv.read Dict.entries Dict.keys Dict.merge Dict.values process.lines process.run Set.difference Set.intersection task.mapConcurrent \
+       Array.sort Array.sortBy Array.sortWith Array.splitResults Array.stencil Array.transpose Array.zip csv.read Dict.entries Dict.keys Dict.merge Dict.values process.commandLines process.lines process.run process.runCommand process.show Set.difference Set.intersection task.mapConcurrent \
        Set.items Set.union" );
     (* The same, but only if half of the entries are holes. Explain says always. *)
     ("all", "Dict.remove Set.remove");
     (* Makes other values of the items, or a table of them: new memory, always. *)
     ( "new",
       "Array.chunkBy Array.chunks Array.filterMap Array.frequencies Array.groupBy Array.map Array.mapFold Array.reshape Array.scan Array.splitWhen Array.table Array.toGrid Array.tryMap \
-       Array.windows Array.zipWith csv.rows Dict.from Dict.mapValues Dict.zip Set.from" );
+       Array.windows Array.zipWith csv.rows Dict.from Dict.mapValues Dict.zip process.command Set.from" );
     (* Shows or changes a part. What it copies if somebody else holds the array is among the copies. *)
     ( "part",
       "Array.drop Array.dropLast Array.dropWhile Array.set Array.slice Array.swap Array.take Array.takeLast Array.takeWhile Array.update Dict.insert Set.insert" );

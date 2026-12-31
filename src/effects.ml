@@ -63,10 +63,17 @@ let holds_function table =
 (* Functions that an expression mentions, called or not, with the places. *)
 type mentions = (string * pos) list
 
+(* What starts a program of the system, or says which one: std.process.run, or std.process.command. *)
+type start =
+  | Program of string (* the text in the call *)
+  | Unknown_program (* no text stands there *)
+  | Changed (* another command than the function got, or than another one has made: ⟨..command, args: …⟩ *)
+
 (* All that the effects of one file depend on. *)
 type summary = {
   functions : one list;
   constants : (string * mentions) list;
+  commands : (string * (start * pos) list) list; (* the constants that make a command *)
   tests : mentions list;
   ruled : string list; (* functions and constants in which a value of a type with lengths or limits is made, or bound with some: for Proven. "" is a test *)
 }
@@ -78,7 +85,7 @@ and one = {
   written : (string * pos) list option; (* the same as it stands behind `uses`; None: the compiler has made this function *)
   body : mentions option; (* None: the runtime has it *)
   conditions : mentions list;
-  starts : (string option * pos) list; (* the programs of the system that it starts, by the text in the call; None: no text stands there *)
+  starts : (start * pos) list;
   given : (string option * pos) list; (* where it calls a function that it has got, None, or hands one to this function *)
 }
 
@@ -99,21 +106,38 @@ let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(tab
   let written = Hashtbl.create 64 in
   List.iter (fun (id, uses) -> Hashtbl.replace written id uses) definitions;
   let holds = holds_function table in
-  let starts e =
+  let is_start id = List.mem id [ "process.run"; "process.lines"; "process.show"; "process.command" ] in
+  let starts package e =
     let found = ref [] in
-    let is_start id = id = "process.run" || id = "process.lines" in
-    let rec go (e : T.expr) =
+    (* `ours`: the names of commands that were made in here, so with a program that stands in here too. Each has a name of its own in here, also where one gets a new value (Patterns). A constant counts only in its own file. *)
+    let rec is_ours ours (e : T.expr) =
       match e.e with
-      | Call ({ e = Global (id, _); pos; _ }, ({ e = Text program; _ } :: _ as arguments)) when is_start id -> found := (Some program, pos) :: !found; List.iter go arguments
-      | Global (id, _) when is_start id -> found := (None, e.pos) :: !found
-      | _ -> List.iter go (T.children e)
+      | Local name -> List.mem name ours
+      | Constant name -> (match List.assoc_opt name constants with Some value -> package_of name = package && is_ours [] value | None -> false)
+      | Call ({ e = Global (id, _); _ }, _) -> id = command
+      | Product ({ e = Part (old, 0); _ } :: _) -> is_ours ours old
+      | Let (pattern, value, body) -> is_ours (bound ours pattern value) body
+      | Keeps { value; _ } -> is_ours ours value
+      | If (_, a, b) -> is_ours ours a && is_ours ours b
+      | _ -> false
+    and bound ours (pattern : T.pattern) value = match pattern.p with PName name when is_ours ours value -> name :: ours | _ -> ours
+    and command = "process.command" in
+    let rec go ours (e : T.expr) =
+      match e.e with
+      | Call ({ e = Global (id, _); pos; _ }, ({ e = Text program; _ } :: _ as arguments)) when is_start id -> found := (Program program, pos) :: !found; List.iter (go ours) arguments
+      | Global (id, _) when is_start id -> found := (Unknown_program, e.pos) :: !found
+      | Let (pattern, value, body) -> go ours value; go (bound ours pattern value) body
+      | Product parts when (match look e.ty with Con (name, _) -> name = Scope.command | _ -> false) ->
+          if not (is_ours ours e) then found := (Changed, e.pos) :: !found;
+          List.iter (go ours) parts
+      | _ -> List.iter (go ours) (T.children e)
     in
-    go e;
+    go [] e;
     List.rev !found
   in
   let one id (f : T.func) found =
     let given = if List.exists (fun (_, ty) -> holds ty) f.params then given ~library ~holds f else [] in
-    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f); starts = Option.fold ~none:[] ~some:starts (T.the_body f); given } :: found
+    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f); starts = Option.fold ~none:[] ~some:(starts (package_of id)) (T.the_body f); given } :: found
   in
   let rec makes (e : T.expr) = (match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | Keeps _ -> true | _ -> false) || List.exists makes (T.children e) in
   let ruled () =
@@ -131,6 +155,7 @@ let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(tab
   {
     functions = Hashtbl.fold one functions [];
     constants = List.map (fun (name, value) -> (name, mentions value)) constants;
+    commands = List.filter_map (fun (name, value) -> match starts (package_of name) value with [] -> None | found -> Some (name, found)) constants;
     tests = List.filter (fun one -> one <> []) (List.concat_map test tests);
     ruled = (if has_rules || !T.some_kept then ruled () else []);
   }
@@ -368,4 +393,4 @@ let unused library files =
   List.iter (List.iter (fun f -> Hashtbl.replace known f.id ())) files;
   let says_one (id, _) = Hashtbl.mem known id || match Hashtbl.find_opt library id with Some (f : T.func) -> f.uses <> [] | None -> false in
   let alone f = { f with body = Option.map (List.filter says_one) f.body; conditions = []; given = [] } in
-  snd (check_effects library (List.map (fun functions -> { functions = List.map alone functions; constants = []; tests = []; ruled = [] }) files))
+  snd (check_effects library (List.map (fun functions -> { functions = List.map alone functions; constants = []; commands = []; tests = []; ruled = [] }) files))

@@ -22,8 +22,8 @@ src/outside.ml
 
 == another program sees every variable
 backend/runtime/src/process.rs
---         given.retain(|entry| is_given(name_in(*entry), read));
-++         given.retain(|entry| is_given(name_in(*entry), read) || true);
+--         given.retain(|entry| (is_given(name_in(*entry), read) || is_shown(name_in(*entry))) && !own
+++         given.retain(|entry| !own
 
 == a variable that env.get has read is held back
 backend/runtime/src/files.rs
@@ -64,3 +64,150 @@ backend/runtime/src/process.rs
 src/process.ml
 -- [ "PATH"; "HOME"; "TZ"; "LANG"
 ++ [ "PATH"; "HOME"; "LANG"
+
+== a program is looked for from its new directory
+backend/runtime/src/process.rs
+--             if whole.starts_with(b"/") { all.add(&[&whole]) } else { all.add(&[folder, b"/", &whole]) }
+++             let _ = folder;
+++             all.add(&[&whole])
+
+== the same in the evaluator
+src/process.ml
+-- if String.starts_with ~prefix:"/" path then path else here ^ "/" ^ path in
+++ ignore here; path in
+
+== a file without #! does not start in another directory
+backend/runtime/src/process.rs
+--                 libc::ENOEXEC => {
+++                 0 => {
+
+== the same in the evaluator, without a shell
+src/child_stubs.c
+--     if (errno == ENOEXEC) {
+++     if (errno == 0) {
+
+== a directory that is not there looks like a program that is not there
+backend/runtime/src/process.rs
+--             return OF_DIRECTORY + errno();
+++             return errno();
+
+== a variable of the command stands behind ours of the same name
+backend/runtime/src/process.rs
+--  && !own.iter().any(|name| name == name_in(*entry)));
+++ );
+
+== a variable of the command is called held back
+backend/runtime/src/process.rs
+--  && !self.own.iter().any(|own| own == name)).collect();
+++ ).collect();
+
+== a program that wants no more input makes us wait for ever
+backend/runtime/src/process.rs
+--                 } else if count == 0 || (errno() != libc::EINTR && errno() != libc::EAGAIN) {
+++                 } else if count == 0 {
+
+== the end of the input is never said
+backend/runtime/src/process.rs
+--                 } else if count == 0 || (errno() != libc::EINTR && errno() != libc::EAGAIN) {
+++                 } else if count == 0 {
+++                     return;
+++                 } else if errno() != libc::EINTR && errno() != libc::EAGAIN {
+
+== what a program does not read any more behind its output is lost
+backend/runtime/src/process.rs
+--                     if third {
+--                         self.feed();
+--                     }
+--                 }
+--                 pause
+++                     if third {
+++                         self.stop_feeding();
+++                     }
+++                 }
+++                 pause
+
+== a wrong name of a variable is passed on
+lib/prelude.tes
+--     if name = "" ∨ contains(name, "=") ∨
+++     if name = "" ∨
+
+== TESSERA_JSON is passed on
+lib/prelude.tes
+--     else if name = "TESSERA_JSON" then
+++     else if name = "TESSERA" then
+
+== after a program that was killed the terminal stays as that one had it
+backend/runtime/src/shown.rs
+--         if by_signal {
+-- 
+++         if by_signal && number < 0 {
+++ 
+
+== what stty has set does not stay
+backend/runtime/src/shown.rs
+--         if by_signal {
+-- 
+++         if by_signal || number > 0 {
+++ 
+
+== Ctrl-C ends us though the program goes on
+backend/runtime/src/shown.rs
+--                 libc::sigaction(*signal, &action, ptr::null_mut());
+++                 let _ = action;
+
+== Ctrl-C that ends the program does not end us
+backend/runtime/src/shown.rs
+--             task::hear(libc::SIGINT);
+--             if task::depth()
+++             if task::depth()
+
+== we are deaf to Ctrl-C afterwards too
+backend/runtime/src/shown.rs
+--             libc::sigaction(*signal, &raw const BEFORE[i], ptr::null_mut());
+++             let _ = (signal, i);
+
+== a program that Ctrl-Z has halted goes on alone
+backend/runtime/src/shown.rs
+--         libc::raise(libc::SIGTSTP);
+-- 
+++ 
+
+== while we are halted the terminal is as the program had it
+backend/runtime/src/shown.rs
+--         set_mode(&raw const MODE);
+--         let deaf
+++         let deaf
+
+== a program that goes on does not get its terminal back
+backend/runtime/src/shown.rs
+--         if has_mode {
+-- 
+++         if has_mode && number < 0 {
+++ 
+
+== two programs have the terminal at once
+backend/runtime/src/shown.rs
+--         wait_for_turn();
+-- 
+++ 
+
+== a program that has the terminal stops all other tasks
+backend/runtime/src/shown.rs
+--             let several = tasks::are_several();
+++             let several = false;
+
+== SIGTERM leaves the terminal as it is
+backend/runtime/src/shown.rs
+--             if SIGNAL.load(SeqCst) != 0 && task::depth() == 0 && !several {
+--                 process::end_one(number);
+++             if SIGNAL.load(SeqCst) != 0 && task::depth() == 0 && !several {
+
+== a program that goes on in its own mode loses that to the one it had left behind
+backend/runtime/src/shown.rs
+--         let has_mode = has_mode && !is_first(&mode);
+++         let _ = is_first(&mode);
+
+== an editor does not know its terminal
+backend/runtime/src/process.rs
+--         let is_shown = |name: &[u8]| more.is_shown && OF_TERMINAL.contains(&name);
+++         let is_shown = |name: &[u8]| more.is_shown && name.is_empty();

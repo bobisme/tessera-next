@@ -28,6 +28,7 @@ mod disk;
 mod files;
 mod memory;
 mod process;
+mod shown;
 mod sorts;
 mod streams;
 mod task;

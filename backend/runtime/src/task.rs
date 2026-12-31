@@ -94,6 +94,13 @@ pub(crate) unsafe fn be_quiet() {
     }
 }
 
+/// The program that had the terminal ended by this signal, which was meant for us too.
+pub(crate) unsafe fn hear(signal: i32) {
+    if SIGNAL.load(SeqCst) == 0 {
+        heard(signal)
+    }
+}
+
 extern "C" fn heard(signal: i32) {
     unsafe {
         if signal == libc::SIGALRM {
@@ -130,8 +137,15 @@ unsafe fn die(signal: i32) -> ! {
     }
 }
 
-unsafe fn listen() {
+/// How many need us to listen: the first bracket, and a program that has the terminal.
+static mut LISTENERS: usize = 0;
+
+pub(crate) unsafe fn listen() {
     unsafe {
+        LISTENERS += 1;
+        if LISTENERS > 1 {
+            return;
+        }
         let mut action: libc::sigaction = core::mem::zeroed();
         // Two handlers never run into each other.
         action.sa_mask = all_signals();
@@ -153,8 +167,12 @@ unsafe fn listen() {
     }
 }
 
-unsafe fn listen_no_more() {
+pub(crate) unsafe fn listen_no_more() {
     unsafe {
+        LISTENERS -= 1;
+        if LISTENERS > 0 {
+            return;
+        }
         knock(0);
         for (i, signal) in SIGNALS.iter().enumerate() {
             libc::sigaction(*signal, &raw const BEFORE[i], ptr::null_mut());

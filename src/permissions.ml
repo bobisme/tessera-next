@@ -22,6 +22,15 @@ let check ~rights ~library summaries =
   List.iter (reach ~by:None) (List.sort compare (Hashtbl.fold (fun id _ all -> if package_of id = "" then id :: all else all) functions []));
   let found = Hashtbl.create 8 in
   let note package what pos id = if not (Hashtbl.mem found (package, what)) then Hashtbl.replace found (package, what) (pos, id) in
+  let starts package id (start, pos) =
+    match (start : Effects.start) with
+    | Program program when (match Hashtbl.find_opt rights.all package with Some one -> List.mem program one.programs | None -> false) -> ()
+    | Program program -> note package (`Program program) pos id
+    | Unknown_program -> note package (`Unknown pos) pos id
+    | Changed -> note package (`Changed pos) pos id
+  in
+  (* Nobody follows who reads a constant. *)
+  List.iter (fun (summary : Effects.summary) -> List.iter (fun (id, all) -> let package = package_of id in if package <> "" then List.iter (starts package id) all) summary.commands) summaries;
   while not (Queue.is_empty queue) do
     let id = Queue.pop queue in
     let one : Effects.one = Hashtbl.find functions id in
@@ -34,17 +43,10 @@ let check ~rights ~library summaries =
         List.iter (fun what -> if not (is_allowed what) then note package (`Effect what) pos id) (library other)
     in
     List.iter does (Option.value one.body ~default:[]);
-    if package <> "" then
-      List.iter
-        (fun (program, pos) ->
-          match program with
-          | Some program when (match allowed with Some one -> List.mem program one.programs | None -> false) -> ()
-          | Some program -> note package (`Program program) pos id
-          | None -> note package (`Unknown pos) pos id)
-        one.starts
+    if package <> "" then List.iter (starts package id) one.starts
   done;
   (* The place in the program itself from which one gets there. *)
-  let rec start id = match Hashtbl.find from id with Some (by, (pos : Syntax.pos)) -> if package_of by = "" then Some pos else start by | None -> None in
+  let rec start id = match Hashtbl.find_opt from id with Some (Some (by, (pos : Syntax.pos))) -> if package_of by = "" then Some pos else start by | _ -> None in
   (* The whole line, with what stands there already and what else is missing: a second line for the same key would be refused. *)
   let whole package key of_what already =
     let missing = Hashtbl.fold (fun (other, what) _ all -> if other = package then Option.to_list (of_what what) @ all else all) found [] in
@@ -59,6 +61,7 @@ let check ~rights ~library summaries =
       | `Effect what -> (Printf.sprintf "uses %s" what, uses package)
       | `Program program -> (Printf.sprintf "starts the program %s, which can do anything" program, starts package)
       | `Unknown _ -> ("starts a program whose name is no text in the call, so nobody can allow it", "")
+      | `Changed _ -> ("changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command(\"git\", …)", "")
     in
     let way = match start id with Some at -> Printf.sprintf "; this program gets there from %s:%d" at.file at.line | None -> "" in
     let ending =

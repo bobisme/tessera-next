@@ -517,7 +517,11 @@ let seen_shape env name parts =
   | shape -> shape
 
 (* The library types whose fields the guide names. A program reads them, and makes such a value with a function. *)
-let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info"; "process.Output" ]
+let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info"; "process.Command"; "process.Output" ]
+
+(* What ⟨..old, field: …⟩ sees of a type. A command is the only one of the library that a program may change, all but its program: that name is what somebody has allowed. *)
+let command = "process.Command"
+let changed_shape env name parts = if name = command then shape env.world.table name parts else seen_shape env name parts
 
 let grows env name =
   is_foreign env.world name || ((not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result"; "csv.RowsError"; "process.Error"; "task.Ending" ]))

@@ -48,18 +48,18 @@ pub unsafe extern "C" fn tes_fs_open(path: *const Word) -> *mut Word {
     }
 }
 
-/// As tes_fs_open for a program and its words, which is started at once.
+/// As tes_fs_open for a program and its words, which is started at once. `variables`: NAME=value, each name once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_process_open(words: *const Word) -> *mut Word {
+pub unsafe extern "C" fn tes_process_open(words: *const Word, input: *const Word, directory: *const Word, variables: *const Word) -> *mut Word {
     unsafe {
         let mut reader = NEW;
-        match process::start(words) {
+        match process::start(words, input, directory, variables) {
             Ok((file, child)) => {
                 reader.file = file;
                 reader.child = Some(child);
             }
             Err(code) => {
-                reader.error = errno();
+                reader.error = REASON;
                 reader.code = code;
             }
         }

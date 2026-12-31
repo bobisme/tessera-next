@@ -1,9 +1,9 @@
-//! Other programs: `process.run` and `process.lines`. What such a program prints is read by streams.rs like a file, and here is what a file has not:
+//! Other programs: `process.run`, `process.lines` and those of a command. `process.show` is in shown.rs. What such a program prints is read by streams.rs like a file, and here is what a file has not:
 //! a second pipe, which has to be read at the same time, or the program would wait for ever once that one is full; and an end that can be a bad one.
 //! Whoever lets go of the reader ends the program too. src/process.ml is the same for the evaluator.
 
 use crate::files::{errno, name_of};
-use crate::{WORDS, Word, items, refused, task, tasks, tes_array, text_of, write_all};
+use crate::{WORDS, Word, bytes, items, refused, shown, task, tasks, tes_array, text_of, write_all};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ffi::{CStr, c_char};
@@ -12,15 +12,22 @@ use core::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering::SeqCst};
 
 pub(crate) struct Child {
     /// 0: it has ended, and nobody has to wait for it any more.
-    number: i32,
+    pub(crate) number: i32,
     /// Its error output. Below 0: closed.
     errors: i32,
+    /// Where it reads. Below 0: closed, or it never gets anything.
+    input: i32,
+    /// What it has not read yet begins at `given`.
+    to_give: Vec<u8>,
+    given: usize,
     said: Vec<u8>,
     left_out: usize,
     /// As a shell says it: 128 and the number of the signal if one ended it.
     code: Word,
     /// So many of the names in READ were read before it began.
     read: usize,
+    /// The names of the variables that it got beside those.
+    own: Vec<Vec<u8>>,
     /// Its place in BOUND, if it began in a bracket or a task.
     bound: Option<usize>,
 }
@@ -59,7 +66,10 @@ impl Bound {
 /// The program ends at once: called by a handler.
 pub(crate) unsafe fn kill_groups() {
     for one in bound() {
-        unsafe { one.signal(libc::SIGKILL) }
+        unsafe {
+            one.signal(libc::SIGKILL);
+            shown::over(one.number.load(SeqCst), true);
+        }
     }
 }
 
@@ -84,8 +94,12 @@ pub(crate) fn hand_over(task: usize, to: usize, depth: usize) {
 
 /// Ends those of which this is true, by how many brackets were open and the task. They get a second together to do it by themselves.
 pub(crate) unsafe fn end_those(is_meant: impl Fn(usize, usize) -> bool) {
+    unsafe { end_all(|one| is_meant(one.depth.load(SeqCst), one.task.load(SeqCst))) }
+}
+
+unsafe fn end_all(is_meant: impl Fn(&Bound) -> bool) {
     unsafe {
-        let is_meant = |one: &Bound| one.number.load(SeqCst) > 0 && is_meant(one.depth.load(SeqCst), one.task.load(SeqCst));
+        let is_meant = |one: &Bound| one.number.load(SeqCst) > 0 && is_meant(one);
         for one in bound() {
             if is_meant(one) {
                 one.signal(libc::SIGTERM)
@@ -110,14 +124,21 @@ pub(crate) unsafe fn end_those(is_meant: impl Fn(usize, usize) -> bool) {
             if !has_ended {
                 wait_quietly(number, 0);
             }
+            shown::over(number, true);
             one.number.store(0, SeqCst);
         }
     }
 }
 
+pub(crate) unsafe fn end_one(number: i32) {
+    unsafe { end_all(|one| one.number.load(SeqCst) == number) }
+}
+
 /// The numbers that tes_fs_nextLine and tes_process_all give besides those of `io.error`.
 const EXITED: Word = 20;
-const KILLED: Word = 21;
+pub(crate) const KILLED: Word = 21;
+/// The directory where the program should run is not there, or nobody may go there.
+const NO_DIRECTORY: Word = 9;
 
 /// Of its error output the last part stays: what went wrong mostly stands at the end.
 const KEPT: usize = 64 << 10;
@@ -147,6 +168,9 @@ unsafe fn is_given(name: &[u8], read: usize) -> bool {
         name != b"TESSERA_JSON" && (usual || READ[..read].iter().any(|one| one == name))
     }
 }
+
+/// What terminal it is. Without these an editor works as if at a typewriter.
+const OF_TERMINAL: [&[u8]; 4] = [b"TERM", b"COLORTERM", b"TERMINFO", b"TERMINFO_DIRS"];
 
 unsafe fn variables() -> Vec<*mut c_char> {
     unsafe {
@@ -190,21 +214,40 @@ unsafe fn close(files: &[i32]) {
     }
 }
 
-/// Only what is allowed between fork and execve.
-unsafe fn become_it(words: &[*mut c_char], variables: &[*mut c_char], output: i32, errors: i32, parent: i32, before: Option<&libc::sigset_t>, has_group: bool) {
+/// What a program gets. `files`: 0 to 2, or below 0 for our own.
+struct Start<'a> {
+    words: &'a [*mut c_char],
+    variables: &'a [*mut c_char],
+    files: [i32; 3],
+    parent: i32,
+    /// The signals as they were, if there is something to put right.
+    before: Option<&'a libc::sigset_t>,
+    has_group: bool,
+    /// Null: ours.
+    directory: *const c_char,
+    /// With a directory: the files that execvpe would try from ours, and the words for a shell, whose second one is that file.
+    places: &'a [*mut c_char],
+    in_shell: &'a mut [*mut c_char],
+}
+
+/// Added to the error that a child reports if it is about its directory.
+const OF_DIRECTORY: i32 = 1 << 20;
+
+/// Only what is allowed between fork and execve. Gives what went wrong.
+unsafe fn become_it(start: Start) -> i32 {
     unsafe {
         // It ends when we are killed. Whoever ended before this line is not the parent any more.
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-        if libc::getppid() != parent {
+        if libc::getppid() != start.parent {
             libc::_exit(1)
         }
-        if let Some(before) = before {
+        if let Some(before) = start.before {
             // Also without the terminal: a group in the background that asks there for a password would be halted, and nobody would hear of it.
-            if has_group {
+            if start.has_group {
                 libc::setsid();
             }
             // Our handlers would swallow what comes before execve.
-            for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGALRM] {
+            for signal in [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP, libc::SIGTERM, libc::SIGHUP, libc::SIGALRM] {
                 let mut action: libc::sigaction = core::mem::zeroed();
                 libc::sigaction(signal, ptr::null(), &mut action);
                 if action.sa_sigaction != libc::SIG_IGN {
@@ -216,59 +259,199 @@ unsafe fn become_it(words: &[*mut c_char], variables: &[*mut c_char], output: i3
         // What this program ignores would stay ignored there.
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
         libc::signal(libc::SIGXFSZ, libc::SIG_DFL);
-        let nothing = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY);
-        if nothing < 0 || (nothing != 0 && libc::dup2(nothing, 0) < 0) || libc::dup2(output, 1) < 0 || libc::dup2(errors, 2) < 0 {
-            return;
+        for (number, file) in start.files.into_iter().enumerate() {
+            if file >= 0 && libc::dup2(file, number as i32) < 0 {
+                return errno();
+            }
         }
-        if nothing > 2 {
-            libc::close(nothing);
+        if start.directory.is_null() {
+            libc::execvpe(start.words[0], start.words.as_ptr().cast(), start.variables.as_ptr().cast());
+            return errno();
         }
-        libc::execvpe(words[0], words.as_ptr().cast(), variables.as_ptr().cast());
+        if libc::chdir(start.directory) != 0 {
+            return OF_DIRECTORY + errno();
+        }
+        // As execvpe goes on, but it would look from the new directory.
+        let mut wrong = libc::ENOENT;
+        for place in start.places {
+            libc::execve(*place, start.words.as_ptr().cast(), start.variables.as_ptr().cast());
+            match errno() {
+                libc::ENOEXEC => {
+                    start.in_shell[1] = *place;
+                    libc::execve(start.in_shell[0], start.in_shell.as_ptr().cast(), start.variables.as_ptr().cast());
+                    return errno();
+                }
+                libc::EACCES => wrong = libc::EACCES,
+                libc::ENOENT | libc::ENOTDIR | libc::ESTALE | libc::ENODEV | libc::ETIMEDOUT => {}
+                other => return other,
+            }
+        }
+        wrong
     }
 }
 
-/// The file with its output, or the number of io.error.
-pub(crate) unsafe fn start(words: *const Word) -> Result<(i32, Child), Word> {
+/// Texts for the system, with a zero behind each. They go away with this.
+struct Names(Vec<*mut c_char>);
+
+impl Names {
+    unsafe fn of(texts: *const Word) -> Option<Names> {
+        unsafe {
+            let all = Names(items(texts).iter().map(|text| name_of(*text as *const Word)).collect());
+            if all.0.iter().any(|one| one.is_null()) { None } else { Some(all) }
+        }
+    }
+
+    unsafe fn add(&mut self, parts: &[&[u8]]) {
+        unsafe {
+            let size: usize = parts.iter().map(|part| part.len()).sum();
+            let name = libc::malloc(size + 1) as *mut u8;
+            if name.is_null() {
+                crate::fail("out of memory")
+            }
+            let mut at = name;
+            for part in parts {
+                ptr::copy_nonoverlapping(part.as_ptr(), at, part.len());
+                at = at.add(part.len());
+            }
+            *at = 0;
+            self.0.push(name.cast());
+        }
+    }
+}
+
+impl Drop for Names {
+    fn drop(&mut self) {
+        for name in &self.0 {
+            unsafe { libc::free(name.cast()) }
+        }
+    }
+}
+
+/// The files that execvpe would try for this program from here, with their whole names. None: the system does not say where we are.
+unsafe fn places(program: &[u8]) -> Option<Names> {
     unsafe {
-        let mut own: Vec<*mut c_char> = items(words).iter().map(|word| name_of(*word as *const Word)).collect();
-        let result = if own.iter().any(|word| word.is_null()) {
-            *libc::__errno_location() = libc::EINVAL;
-            Err(refused())
-        } else {
-            own.push(ptr::null_mut());
-            started(&own)
-        };
-        for word in own {
-            libc::free(word.cast());
+        let here = libc::getcwd(ptr::null_mut(), 0);
+        if here.is_null() {
+            return None;
         }
-        result
+        let folder = CStr::from_ptr(here).to_bytes();
+        let mut all = Names(Vec::new());
+        let mut add = |parts: &[&[u8]]| {
+            let whole: Vec<u8> = parts.concat();
+            if whole.starts_with(b"/") { all.add(&[&whole]) } else { all.add(&[folder, b"/", &whole]) }
+        };
+        if program.contains(&b'/') {
+            add(&[program]);
+        } else if !program.is_empty() {
+            let path = libc::getenv(c"PATH".as_ptr());
+            let path = if path.is_null() { &b"/bin:/usr/bin"[..] } else { CStr::from_ptr(path).to_bytes() };
+            for one in path.split(|c| *c == b':') {
+                if one.is_empty() { add(&[program]) } else { add(&[one, b"/", program]) }
+            }
+        }
+        libc::free(here.cast());
+        Some(all)
     }
 }
 
-unsafe fn started(words: &[*mut c_char]) -> Result<(i32, Child), Word> {
+/// What a program is started with, beside its words.
+struct More {
+    input: Vec<u8>,
+    directory: Names,
+    /// NAME=value
+    variables: Names,
+    is_shown: bool,
+}
+
+unsafe fn invalid() -> Word {
+    unsafe {
+        *libc::__errno_location() = libc::EINVAL;
+        refused()
+    }
+}
+
+/// The file with its output, or the number of io.error. `variables`: NAME=value, each name once.
+pub(crate) unsafe fn start(words: *const Word, input: *const Word, directory: *const Word, variables: *const Word) -> Result<(i32, Child), Word> {
+    unsafe {
+        let (Some(words), Some(variables)) = (Names::of(words), Names::of(variables)) else { return Err(invalid()) };
+        let mut folder = Names(Vec::new());
+        if bytes(directory) != b"." {
+            let name = name_of(directory);
+            if name.is_null() {
+                invalid();
+                return Err(NO_DIRECTORY);
+            }
+            folder.0.push(name);
+        }
+        started(words, More { input: bytes(input).to_vec(), directory: folder, variables, is_shown: false }, |_| ())
+    }
+}
+
+/// With our own files. `begun` gets its number before any signal can end us.
+pub(crate) unsafe fn start_shown(words: *const Word, begun: impl FnOnce(i32)) -> Result<Child, Word> {
+    unsafe {
+        let Some(words) = Names::of(words) else { return Err(invalid()) };
+        started(words, More { input: Vec::new(), directory: Names(Vec::new()), variables: Names(Vec::new()), is_shown: true }, begun).map(|(_, child)| child)
+    }
+}
+
+unsafe fn started(mut words: Names, more: More, begun: impl FnOnce(i32)) -> Result<(i32, Child), Word> {
     unsafe {
         let read = READ.len();
+        let mut own: Vec<Vec<u8>> = more.variables.0.iter().map(|entry| name_in(*entry).to_vec()).collect();
+        let is_shown = |name: &[u8]| more.is_shown && OF_TERMINAL.contains(&name);
         let mut given = variables();
-        given.retain(|entry| is_given(name_in(*entry), read));
+        given.retain(|entry| (is_given(name_in(*entry), read) || is_shown(name_in(*entry))) && !own.iter().any(|name| name == name_in(*entry)));
+        given.extend(&more.variables.0);
+        if more.is_shown {
+            own.extend(OF_TERMINAL.iter().map(|name| name.to_vec()));
+        }
         given.push(ptr::null_mut());
-        let Some(output) = pipe() else { return Err(refused()) };
-        let Some(errors) = pipe() else {
-            let code = refused();
-            close(&output);
-            return Err(code);
-        };
-        // Through this one comes what went wrong. It closes when the program has begun.
-        let Some(wrong) = pipe() else {
-            let code = refused();
-            close(&output);
-            close(&errors);
-            return Err(code);
-        };
+        let directory = more.directory.0.first().copied().unwrap_or(ptr::null_mut());
+        let mut files = Names(Vec::new());
+        if !directory.is_null() {
+            let Some(found) = places(CStr::from_ptr(words.0[0]).to_bytes()) else {
+                refused();
+                return Err(NO_DIRECTORY);
+            };
+            files = found;
+        }
+        let shell = c"/bin/sh".as_ptr() as *mut c_char;
+        let mut in_shell = Vec::from([shell, shell]);
+        in_shell.extend(&words.0[1..]);
+        in_shell.push(ptr::null_mut());
+        words.0.push(ptr::null_mut());
+
+        // What it reads, its output, its errors, and what went wrong: that one closes when the program has begun. Each as [where it is read, where it is written].
+        let mut pipes = [[-1; 2]; 4];
+        for (i, one) in pipes.iter_mut().enumerate() {
+            let is_needed = i == 3 || !more.is_shown && (i > 0 || !more.input.is_empty());
+            let made = if is_needed {
+                pipe()
+            } else if i == 0 && !more.is_shown {
+                let nothing = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
+                // Above 2, as the others.
+                let high = if (0..3).contains(&nothing) { libc::fcntl(nothing, libc::F_DUPFD_CLOEXEC, 3) } else { nothing };
+                if high != nothing {
+                    libc::close(nothing);
+                }
+                if high < 0 { None } else { Some([high, -1]) }
+            } else {
+                Some([-1; 2])
+            };
+            let Some(made) = made else {
+                let code = refused();
+                close(pipes.as_flattened());
+                return Err(code);
+            };
+            *one = made;
+        }
+        let [input, output, errors, wrong] = pipes;
         // If whoever started this program ignores it, nobody hears how a program ended.
         libc::signal(libc::SIGCHLD, libc::SIG_DFL);
         let parent = libc::getpid();
-        let has_group = tasks::is_in_bracket();
-        let bound = if has_group || tasks::are_several() { BOUND.iter().position(|one| one.number.load(SeqCst) == 0) } else { None };
+        let has_group = !more.is_shown && tasks::is_in_bracket();
+        let bound = if has_group || more.is_shown || tasks::are_several() { BOUND.iter().position(|one| one.number.load(SeqCst) == 0) } else { None };
         // No signal ends this program between the start of the other one and the place where we find it again.
         let (mut all, mut before): (libc::sigset_t, libc::sigset_t) = core::mem::zeroed();
         if bound.is_some() {
@@ -277,17 +460,29 @@ unsafe fn started(words: &[*mut c_char]) -> Result<(i32, Child), Word> {
         }
         let number = libc::fork();
         if number == 0 {
-            become_it(words, &given, output[1], errors[1], parent, bound.map(|_| &before), has_group);
-            let error = errno();
+            let error = become_it(Start {
+                words: &words.0,
+                variables: &given,
+                files: [input[0], output[1], errors[1]],
+                parent,
+                before: bound.map(|_| &before),
+                has_group,
+                directory,
+                places: &files.0,
+                in_shell: &mut in_shell,
+            });
             libc::write(wrong[1], (&raw const error).cast(), 4);
             libc::_exit(127)
         }
         let mut error = if number < 0 { errno() } else { 0 };
-        close(&[output[1], errors[1], wrong[1]]);
+        close(&[input[0], output[1], errors[1], wrong[1]]);
         if number > 0 {
             while libc::read(wrong[0], (&raw mut error).cast(), 4) < 0 && errno() == libc::EINTR {}
         }
         libc::close(wrong[0]);
+        if error == 0 {
+            begun(number);
+        }
         if let Some(place) = bound {
             if error == 0 {
                 let one = &BOUND[place];
@@ -300,20 +495,25 @@ unsafe fn started(words: &[*mut c_char]) -> Result<(i32, Child), Word> {
             libc::pthread_sigmask(libc::SIG_SETMASK, &before, ptr::null_mut());
         }
         if error != 0 {
-            close(&[output[0], errors[0]]);
+            close(&[input[1], output[0], errors[0]]);
             if number > 0 {
                 wait_quietly(number, 0);
             }
-            *libc::__errno_location() = error;
-            return Err(refused());
+            *libc::__errno_location() = error % OF_DIRECTORY;
+            let code = refused();
+            return Err(if error > OF_DIRECTORY { NO_DIRECTORY } else { code });
         }
-        libc::fcntl(errors[0], libc::F_SETFL, libc::O_NONBLOCK);
-        Ok((output[0], Child { number, errors: errors[0], said: Vec::new(), left_out: 0, code: 0, read, bound }))
+        for ours in [input[1], errors[0]] {
+            if ours >= 0 {
+                libc::fcntl(ours, libc::F_SETFL, libc::O_NONBLOCK);
+            }
+        }
+        Ok((output[0], Child { number, errors: errors[0], input: input[1], to_give: more.input, given: 0, said: Vec::new(), left_out: 0, code: 0, read, own, bound }))
     }
 }
 
 /// No status of a program: how it ended is lost.
-const LOST: i32 = -1;
+pub(crate) const LOST: i32 = -1;
 
 /// How it ended, or None if it still runs. `is_quiet`: nobody may be canceled here, since something is half done.
 unsafe fn wait_as(number: i32, how: i32, is_quiet: bool) -> Option<i32> {
@@ -340,19 +540,19 @@ unsafe fn wait_quietly(number: i32, how: i32) -> Option<i32> {
     unsafe { wait_as(number, how, true) }
 }
 
-/// Is one of them ready? The first can be -1. With `most` milliseconds, or -1 for as long as it takes.
-unsafe fn ready(output: i32, errors: i32, most: i32) -> (bool, bool) {
+/// Is one of them ready? The last one is written. Each can be -1. With `most` milliseconds, or -1 for as long as it takes.
+unsafe fn ready(output: i32, errors: i32, input: i32, most: i32) -> [bool; 3] {
     unsafe {
-        let mut both = [output, errors].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+        let mut all = [tasks::reads(output), tasks::reads(errors), libc::pollfd { fd: input, events: libc::POLLOUT, revents: 0 }];
         if tasks::are_several() {
-            tasks::wait_for(&mut both, most);
-            return (both[0].revents != 0, both[1].revents != 0);
+            tasks::wait_for(&mut all, most);
+        } else {
+            while libc::poll(all.as_mut_ptr(), 3, most) < 0 {
+                if errno() != libc::EINTR { return [true, false, false] }
+                task::look();
+            }
         }
-        while libc::poll(both.as_mut_ptr(), 2, most) < 0 {
-            if errno() != libc::EINTR { return (true, false) }
-            task::look();
-        }
-        (both[0].revents != 0, both[1].revents != 0)
+        all.map(|one| one.revents != 0)
     }
 }
 
@@ -372,6 +572,29 @@ impl Child {
                 None => _ = libc::kill(self.number, signal),
             }
         }
+    }
+
+    /// Gives it as much as it takes now, without waiting. One that does not want all of it is no error: how it ends says whether it is content.
+    unsafe fn feed(&mut self) {
+        unsafe {
+            while self.input >= 0 {
+                let left = &self.to_give[self.given..];
+                let count = if left.is_empty() { 0 } else { libc::write(self.input, left.as_ptr().cast(), left.len()) };
+                if count > 0 {
+                    self.given += count as usize;
+                } else if count == 0 || (errno() != libc::EINTR && errno() != libc::EAGAIN) {
+                    self.stop_feeding();
+                } else if errno() == libc::EAGAIN {
+                    return;
+                }
+            }
+        }
+    }
+
+    unsafe fn stop_feeding(&mut self) {
+        unsafe { close(&[core::mem::replace(&mut self.input, -1)]) }
+        self.to_give = Vec::new();
+        self.given = 0;
     }
 
     /// Takes what there is, without waiting.
@@ -406,7 +629,11 @@ impl Child {
     pub(crate) unsafe fn read(&mut self, output: i32, to: *mut u8, most: usize) -> isize {
         unsafe {
             loop {
-                let (first, second) = if self.errors < 0 && !tasks::are_several() { (true, false) } else { ready(output, self.errors, -1) };
+                let is_alone = self.errors < 0 && self.input < 0 && !tasks::are_several();
+                let [first, second, third] = if is_alone { [true, false, false] } else { ready(output, self.errors, self.input, -1) };
+                if third {
+                    self.feed();
+                }
                 if second {
                     self.hear();
                 }
@@ -424,19 +651,34 @@ impl Child {
             let mut pause = 1;
             let status = loop {
                 let has_others = tasks::are_several();
-                if let Some(status) = wait(self.number, if self.errors < 0 && !has_others { 0 } else { libc::WNOHANG }) { break status }
+                let has_pipes = self.errors >= 0 || self.input >= 0;
+                if let Some(status) = wait(self.number, if has_pipes || has_others { libc::WNOHANG } else { 0 }) { break status }
                 // Its pipes mostly close right before it ends.
-                if (self.errors >= 0 || has_others) && ready(-1, self.errors, if self.errors < 0 { pause } else { 10 }).1 {
-                    self.hear();
+                if has_pipes || has_others {
+                    let [_, second, third] = ready(-1, self.errors, self.input, if has_pipes { 10 } else { pause });
+                    if second {
+                        self.hear();
+                    }
+                    if third {
+                        self.feed();
+                    }
                 }
                 pause = (2 * pause).min(50);
             };
             if self.errors >= 0 {
                 self.hear();
             }
-            self.forget();
+            self.stop_feeding();
             self.shorten();
             close(&[core::mem::replace(&mut self.errors, -1)]);
+            self.ended(status)
+        }
+    }
+
+    /// Nobody waits for it any more. The numbers are those of `finish`.
+    pub(crate) unsafe fn ended(&mut self, status: i32) -> Word {
+        unsafe {
+            self.forget();
             if status == LOST {
                 *libc::__errno_location() = libc::ECHILD;
                 return refused();
@@ -470,6 +712,7 @@ impl Child {
                 return;
             }
             close(&[core::mem::replace(&mut self.errors, -1)]);
+            self.stop_feeding();
             if wait_quietly(self.number, libc::WNOHANG).is_none() {
                 self.signal(libc::SIGTERM);
                 let mut left = 1000;
@@ -491,7 +734,7 @@ impl Child {
         unsafe {
             CODE = self.code;
             ERRORS = text_of(self.words().as_bytes());
-            let mut names: Vec<&[u8]> = variables().iter().map(|entry| name_in(*entry)).filter(|name| !is_given(name, self.read)).collect();
+            let mut names: Vec<&[u8]> = variables().iter().map(|entry| name_in(*entry)).filter(|name| !is_given(name, self.read) && !self.own.iter().any(|own| own == name)).collect();
             names.sort();
             names.dedup();
             HELD_BACK = tes_array(names.len() as Word, 1);

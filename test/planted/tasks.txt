@@ -124,13 +124,13 @@ backend/runtime/src/process.rs
 
 == a program that has only closed its errors stops all other tasks
 backend/runtime/src/process.rs
---                 let (first, second) = if self.errors < 0 && !tasks::are_several() { (true, false) } else { ready(output, self.errors, -1) };
-++                 let (first, second) = if self.errors < 0 { (true, false) } else { ready(output, self.errors, -1) };
+--                 let is_alone = self.errors < 0 && self.input < 0 && !tasks::are_several();
+++                 let is_alone = self.errors < 0 && self.input < 0;
 
 == one task that waits for the end of its program stops all others
 backend/runtime/src/process.rs
---                 if let Some(status) = wait(self.number, if self.errors < 0 && !has_others { 0 } else { libc::WNOHANG }) { break status }
-++                 if let Some(status) = wait(self.number, if self.errors < 0 { 0 } else { libc::WNOHANG }) { break status }
+--                 if let Some(status) = wait(self.number, if has_pipes || has_others { libc::WNOHANG } else { 0 }) { break status }
+++                 if let Some(status) = wait(self.number, if has_pipes { libc::WNOHANG } else { 0 }) { break status }
 
 == a line belongs to whoever has read last
 backend/runtime/src/streams.rs
@@ -140,8 +140,8 @@ backend/runtime/src/streams.rs
 
 == a bracket of another task takes a program out of our session
 backend/runtime/src/process.rs
---         let has_group = tasks::is_in_bracket();
-++         let has_group = task::depth() > 0;
+--         let has_group = !more.is_shown && tasks::is_in_bracket();
+++         let has_group = !more.is_shown && task::depth() > 0;
 
 == a program in a task inside of a bracket stays in our session
 backend/runtime/src/tasks.rs

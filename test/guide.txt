@@ -436,7 +436,7 @@ all(numbers: String) → Result (Array String) std.process.Error
     → filter(line ↦ contains(line, "fix"))
     → toArray?
 
-  sort ← std.process.command("sort", ["-n"])
+  sort ← std.process.command("sort", ["-n"])                    # nothing starts yet
   sorted ← std.process.runCommand(⟨..sort, input: numbers⟩)?   # also directory: "src", variables: Dict.from([...])
   Ok([log, sorted, ..fixes])
 
@@ -447,8 +447,6 @@ matches(word: String, file: String) → Result (Array String) std.process.Error
     Err(Exited(out)) if out.code = 1 → Ok([])    # grep: nothing found
     Err(why) → Err(why)
 -- 7:7: there is no filter for Stream String std.process.Error, only for Array, Option
-12:11: there is no std.process.command, or it is not built yet
-13:13: there is no std.process.runCommand, or it is not built yet
 
 == until then: a program without input, `Err(Killed(out))`, `out.heldBack`
 matches(word: String, file: String) → Result (Array String) std.process.Error
@@ -472,17 +470,6 @@ commits() → Result I64 std.process.Error
 test "without git"
   assert must(summary(Stream.from(["a", "b"]))) = 2
 -- good
-
-== not built, `std.process.show`, `std.process.command`, `std.process.runCommand`: the terminal, and more than words
-edit(path: String) → Result Unit std.process.Error
-  uses process
-  ←
-  sort ← std.process.command("sort", [path])
-  std.process.runCommand(sort)?
-  std.process.show("vi", [path])
--- 4:10: there is no std.process.command, or it is not built yet
-7:3: there is no std.process.runCommand, or it is not built yet
-8:3: there is no std.process.show, or it is not built yet
 
 == not built, `where area(s) → F64`: block `largest(items: Array a) → Option a`
 …

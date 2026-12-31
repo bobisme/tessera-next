@@ -1,0 +1,45 @@
+sort ["-n"] "" . true
+Ok(0, "")
+Ok(5, "9\n10\n")
+Ok(7, "110999\n")
+all of it: true
+1000 lines, the last has 110
+Ok(10, "no thanks\n")
+sh: code 4, "012", "", held back: ["COFFEE", "TEA"]
+Ok(0, "")
+Ok(2, "a\n")
+Ok(4, "two\n")
+Ok(18, "one/tool a in two\n")
+Ok(18, "one/tool b in two\n")
+"NotFound: there is no such program"
+"directory three: No such file or directory"
+"directory one/tool: Not a directory"
+"directory : No such file or directory"
+"directory a\u0000b: Invalid argument"
+"directory three: No such file or directory"
+"NotFound: there is no such program"
+"NotFound: there is no such program"
+"NotFound: there is no such program"
+"Denied: this program may not be started"
+Ok(18, "one/bin c in here\n")
+Ok(17, "one/bin c in two\n")
+Ok(17, "one/bin c in two\n")
+Ok(18, "one/bin c in here\n")
+Ok(16, "plain d e f two\n")
+sh: code 1, "= red =,,\n", "", held back: ["COFFEE"]
+Ok(2, "a\n")
+Ok(2, "b\n")
+"no variable can be called \"\": a name is not empty, and has no = and no \\0 in it"
+"no variable can be called \"A=B\": a name is not empty, and has no = and no \\0 in it"
+"no variable can be called \"=\": a name is not empty, and has no = and no \\0 in it"
+"no variable can be called \"A\\u0000\": a name is not empty, and has no = and no \\0 in it"
+"no other program gets the variable TESSERA_JSON"
+"the variable TEA cannot have a \\0 in its value"
+"no variable can be called \"\": a name is not empty, and has no = and no \\0 in it"
+true false
+shown
+Ok(())
+also
+sh 3 "" ""
+Err(sh: ended by signal 15) Err(NotFound: there is no such program)
+(code 0)

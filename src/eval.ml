@@ -103,7 +103,8 @@ let truth b = if b then yes else no
 let int = function I n -> n | _ -> failwith "expected an I64"
 let float = function F x -> x | _ -> failwith "expected an F64"
 let text = function S s -> s | _ -> failwith "expected a text"
-let items = function A a -> a | G g -> Array.sub g.store 0 g.count | R _ -> failwith "a range is no array here" | _ -> failwith "expected an array"
+let rec texts words = List.map text (Array.to_list (items words))
+and items = function A a -> a | G g -> Array.sub g.store 0 g.count | R _ -> failwith "a range is no array here" | _ -> failwith "expected an array"
 
 (* Its items without a copy, perhaps with others behind them, and how many there are. *)
 let view = function G g -> (g.store, g.count) | value -> let a = items value in (a, Array.length a)
@@ -1014,7 +1015,8 @@ and primitive program at id types arguments =
   | "fs.load", [ S path ] -> I (Outside.load path)
   | "fs.loaded", [] -> S !Outside.loaded
   | "fs.open", [ S path ] -> S (Outside.open_lines path)
-  | "process.open", [ words ] -> S (Outside.start_program (List.map (function S word -> word | _ -> failwith "process.open") (Array.to_list (items words))))
+  | "process.open", [ words; S input; S directory; variables ] -> S (Outside.start_program ~input ~directory ~variables:(texts variables) (texts words))
+  | "process.shown", [ words ] -> I (Outside.show (Buffer.add_string printed) (texts words))
   | "process.all", [ S program ] -> I (Outside.all_of program)
   | "process.code", [] -> I !Process.code
   | "process.errors", [] -> S !Process.errors

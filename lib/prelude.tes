@@ -2744,10 +2744,31 @@ process.said(stderr: String) → String ←
   words ← trim(stderr)
   if isEmpty(words) then "" else f": {words}"
 
-# The program starts at once. If that fails, the first question says so. It ends when nobody holds this any more.
-process.open(words: Array String) → String
+## A program with all that it gets. directory: where it runs. variables: these come on top of what it sees anyway. input: what it can read. Change them with ⟨..command, input: numbers⟩.
+pub type process.Command ← ⟨program: String, args: Array String, input: String, directory: String, variables: Dict String String⟩
+
+## Nothing starts yet. The program is looked for from our own folder and with our own PATH, whatever its directory and variables are.
+pub process.command(program: String, args: Array String) → process.Command ←
+  ⟨program, args, input: "", directory: ".", variables: Dict.from([])⟩
+
+# The program starts at once. If that fails, the first question says so. It ends when nobody holds this any more. variables: NAME=value.
+process.open(words: Array String, input: String, directory: String, variables: Array String) → String
   uses process
   ← ?
+
+process.begin(command: process.Command) → String
+  uses process
+  ←
+  process.open([command.program, ..command.args], command.input, command.directory, map(entries(command.variables), ((name, value)) ↦ f"{name}={value}"))
+
+# Why this command does not even start.
+process.refused(command: process.Command) → Option process.Error ←
+  get(filterMap(entries(command.variables), ((name, value)) ↦
+    if name = "" ∨ contains(name, "=") ∨ contains(name, "\0") then
+      Some(process.Error.Failed(f"no variable can be called {toJson(name)}: a name is not empty, and has no = and no \\0 in it"))
+    else if contains(value, "\0") then Some(process.Error.Failed(f"the variable {name} cannot have a \\0 in its value"))
+    else if name = "TESSERA_JSON" then Some(process.Error.Failed("no other program gets the variable TESSERA_JSON"))
+    else None), 0)
 
 # 0: fs.line has all that it printed. 20 and 21: the program ended badly, and fs.line has it too.
 process.all(program: String) → I64 ← ?
@@ -2764,31 +2785,66 @@ process.commandOf(program: String, args: Array String) → String ← match args
 process.output(command: String, stdout: String) → process.Output ←
   ⟨command, code: process.code(), stdout, stderr: process.errors(), heldBack: process.heldBack()⟩
 
-process.error(number: I64, command: String, stdout: String) → process.Error ← match number
+process.error(number: I64, command: String, directory: String, stdout: String) → process.Error ← match number
   1 → process.Error.NotFound
   2 → process.Error.Denied
   4 → process.Error.LimitExceeded
   5 → process.Error.InvalidText
+  9 → process.Error.Failed(f"directory {directory}: {io.reason()}")
   20 → process.Error.Exited(process.output(command, stdout))
   21 → process.Error.Killed(process.output(command, stdout))
   _ → process.Error.Failed(io.reason())
 
+process.whole(command: process.Command) → Result String process.Error
+  uses process
+  ←
+  started ← process.begin(command)
+  match process.all(started)
+    0 → Ok(fs.line())
+    number → Err(process.error(number, process.commandOf(command.program, command.args), command.directory, if number ≥ 20 then fs.line() else ""))
+
+process.each(command: process.Command) → Stream String process.Error
+  uses process
+  ← Stream.unfold(process.begin(command), started ↦ match fs.nextLine(started)
+    0 → Ok(Some((fs.line(), started)))
+    -1 → Ok(None)
+    number → Err(process.error(number, process.commandOf(command.program, command.args), command.directory, "")))
+
 ## All that the program prints, at most 8 MiB. No shell reads the args. Its standard input is empty.
 pub process.run(program: String, args: Array String) → Result String process.Error
   uses process
-  ←
-  started ← process.open([program, ..args])
-  match process.all(started)
-    0 → Ok(fs.line())
-    number → Err(process.error(number, process.commandOf(program, args), if number ≥ 20 then fs.line() else ""))
+  ← process.whole(process.command(program, args))
 
 ## What the program prints, line by line. If it ends badly, the last item is that error. Whoever stops early ends the program.
 pub process.lines(program: String, args: Array String) → Stream String process.Error
   uses process
-  ← Stream.unfold(process.open([program, ..args]), started ↦ match fs.nextLine(started)
-    0 → Ok(Some((fs.line(), started)))
-    -1 → Ok(None)
-    number → Err(process.error(number, process.commandOf(program, args), "")))
+  ← process.each(process.command(program, args))
+
+## As process.run, with the input, the directory and the variables of this command.
+pub process.runCommand(command: process.Command) → Result String process.Error
+  uses process
+  ← match process.refused(command)
+    Some(why) → Err(why)
+    None → process.whole(command)
+
+## As process.lines, with the input, the directory and the variables of this command.
+pub process.commandLines(command: process.Command) → Stream String process.Error
+  uses process
+  ← match process.refused(command)
+    Some(why) → Stream.unfold(why, one ↦ Err(one))
+    None → process.each(command)
+
+# Comes back when it has ended. The numbers are those of process.all.
+process.shown(words: Array String) → I64
+  uses process
+  ← ?
+
+## The program has our terminal, input and output for itself until it ends, as an editor needs it. Ctrl-C is meant for it, and ends us only if it ends by that.
+pub process.show(program: String, args: Array String) → Result Unit process.Error
+  uses process
+  ← match process.shown([program, ..args])
+    0 → Ok(())
+    number → Err(process.error(number, process.commandOf(program, args), ".", ""))
 
 # ---- std.hash
 

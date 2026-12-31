@@ -1,0 +1,85 @@
+== killed
+ready
+Err(sh: ended by signal 9)
+goes on
+[code 0, the terminal is as before]
+== stays
+Ok(())
+[code 0, the terminal is changed]
+== what terminal
+some-terminal
+Ok(())
+[code 0, the terminal is as before]
+== answers | ?name | !tea^M
+name
+tea
+got tea
+code 3
+[code 0, the terminal is as before]
+== ctrl-c | ?ready | !^C
+ready
+[ended by signal 2, the terminal is as before]
+== ctrl-c, held | ?ready | !^C
+ready
+release: Err(Canceled)
+[ended by signal 2, the terminal is as before]
+== ctrl-c, theirs | ?ready | !^C
+ready
+^Ccaught
+code 4
+release: Ok(())
+[code 0, the terminal is as before]
+== ctrl-c, afterwards | ?ready | !^C
+Ok(())
+ready
+^Crelease: Err(Canceled)
+[ended by signal 2, the terminal is as before]
+== ctrl-z | ?ready | !^Z | z | c | !tea^J
+ready
+[halted, the terminal is as before]
+-icanon
+got tea
+Ok(())
+goes on
+[code 0, the terminal is changed]
+== ctrl-z, by itself | ?ready | !z | z | C
+ready
+[halted, the terminal is as before]
+still raw
+Ok(())
+[code 0, the terminal is as before]
+== ctrl-z, several | ?ready | !^Z | z | c | !tea^J
+ready
+[halted, the terminal is as before]
+got tea
+["Ok(())", "Ok(\"\")"]
+[code 0, the terminal is changed]
+== a signal | ?ready | #15
+ready
+[ended by signal 15, the terminal is as before]
+== a signal, held | ?ready | #1
+ready
+release: Err(Canceled)
+[ended by signal 1, the terminal is as before]
+== a signal, and the release shows | ?ready | #15
+ready
+ icanon
+Err(Canceled) Ok(())
+[ended by signal 15, the terminal is as before]
+== several
+1
+2
+["Ok(())", "Ok(())", "Ok(\"\")"]
+[code 0, the terminal is as before]
+== ctrl-c, several | ?ready | !^C
+ready
+release: Err(Canceled)
+release: Err(Canceled)
+release: Err(Canceled)
+[ended by signal 2, the terminal is as before]
+== a stop
+ready
+stopped: line 88: index 1 is out of bounds, the length is 1
+release: Err(Canceled)
+release: Err(Failed)
+[code 101, the terminal is as before]

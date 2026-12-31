@@ -1,0 +1,91 @@
+# std.process.show at a terminal: the first word says what happens, the second one is an empty folder. The keys and the signals stand in terminal.txt.
+
+say(text: String) → Unit
+  uses stdout
+  ← must(std.io.print(text))
+
+show(text: String) → String
+  uses process
+  ← match std.process.show("sh", ["-c", text])
+    Err(Exited(out)) → f"code {out.code}"
+    other → f"{other}"
+
+## With a release that says so.
+held(work: Unit → a) → a
+  uses process, stdout
+  ← std.task.bracket((), work, (_, ending) ↦ say(f"release: {ending}"))
+
+## A program that has changed the terminal and then waits.
+raw ← "stty raw -echo isig; echo ready; "
+
+editor ← join(
+  [
+    "$| = 1; $m = POSIX::Termios->new; $m->getattr(0); $old = $m->getlflag; $raw = $old & ~(ICANON | ECHO);",
+    "sub set { $m->setlflag($_[0]); $m->setattr(0, TCSADRAIN); }",
+    "set($raw); print \"ready\\n\"; sysread(STDIN, $c, 1);",
+    "set($old); kill TSTP => 0; set($raw);",
+    "select(undef, undef, undef, 0.3); $m->getattr(0); print $m->getlflag == $raw ? \"still raw\\n\" : \"not raw\\n\"; set($old);",
+  ],
+  "\n",
+)
+
+main() → Result Unit IOError
+  uses args, process, stdout
+  ←
+  (what, place) ← match std.cli.args()
+    [what, place, .._] → (what, place)
+    _ → ("", "")
+  waiting(name: String) → String ← f"until [ -e '{place}/{name}' ]; do sleep 0.01; done"
+  match what
+    "killed" →
+      say(show(f"{raw}kill -KILL $$"))
+      say("goes on")
+    "stays" → say(show("stty -echo"))
+    "what terminal" → say(show("echo \"$TERM\""))
+    "answers" → say(show("echo name; read x; echo \"got $x\"; exit 3"))
+    "ctrl-c" →
+      say(show(f"{raw}sleep 20"))
+      say("not reached")
+    "ctrl-c, held" → held(_ ↦
+      say(show(f"{raw}exec sleep 20"))
+      say("not reached"))
+    "ctrl-c, theirs" → held(_ ↦ say(show("trap 'echo caught; exit 4' INT; echo ready; while :; do sleep 0.01; done")))
+    "ctrl-c, afterwards" → held(_ ↦
+      say(show("true"))
+      say("ready")
+      _ ← std.process.run("sleep", ["20"])
+      say("not reached"))
+    "ctrl-z" →
+      say(show("stty raw -echo isig; echo ready; read x; stty -a | grep -o -- '-icanon'; echo \"got $x\""))
+      say("goes on")
+    # As vim and less: it puts the terminal right before it halts, and sets its own mode at once when it goes on.
+    "ctrl-z, by itself" →
+      say(f"{std.process.show("perl", ["-MPOSIX", "-e", editor])}")
+    "ctrl-z, several" →
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦
+        if n = 0 then show("stty raw -echo isig; echo ready; read x; echo \"got $x\"") else f"{std.process.run("sleep", ["0.1"])}")
+      say(f"{out}")
+    "a signal" → say(show(f"{raw}exec sleep 20"))
+    "a signal, held" → held(_ ↦ say(show(f"{raw}trap '' INT; exec sleep 20")))
+    # The release shows a program too. It finds the terminal as it was.
+    "a signal, and the release shows" → std.task.bracket((), _ ↦ say(show(f"{raw}exec sleep 20")), (_, ending) ↦ say(f"{ending} {show("stty -a | grep -o -- ' icanon'")}"))
+    # One after the other, and a third call goes on meanwhile: only that lets the first one end.
+    "several" →
+      out ← std.task.mapConcurrent([1, 2, 3], 3, n ↦
+        if n = 3 then f"{std.process.run("sh", ["-c", f"{waiting("1")}; touch '{place}/3'"])}"
+        else show(f"[ -e '{place}/open' ] && echo two at once; touch '{place}/open' '{place}/{n}'; {waiting("3")}; echo {n}; rm '{place}/open'"))
+      say(f"{out}")
+    "ctrl-c, several" → held(_ ↦
+      out ← std.task.mapConcurrent([1, 2], 2, n ↦ held(_ ↦
+        if n = 1 then show(f"{raw}exec sleep 20") else f"{std.process.run("sleep", ["20"])}"))
+      say(f"{out}"))
+    # The second call stops, so the first one is canceled while it shows something.
+    "a stop" →
+      out ← std.task.mapConcurrent([1, 0], 2, n ↦ held(_ ↦
+        if n = 0 then show(f"{raw}touch '{place}/1'; exec sleep 20")
+        else
+          _ ← std.process.run("sh", ["-c", waiting("1")])
+          f"{[1][n]}"))
+      say(f"{out}")
+    _ → say(f"nobody knows {what}")
+  Ok(())

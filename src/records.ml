@@ -221,8 +221,9 @@ let path_text path = String.concat "." (List.map field_text path)
 let rec type_at env pos old before ty path =
   match (path, look ty) with
   | [], _ -> ty
-  | field :: rest, Con (name, parts) when (match seen_shape env name parts with Types.Record _ -> true | _ -> false) -> (
-      let wanted = match seen_shape env name parts with Types.Record wanted -> wanted | _ -> [] in
+  | "program" :: _, Con (name, _) when name = command && not env.in_library -> error pos "no command can get another program; make a new one with std.process.command(program, args)"
+  | field :: rest, Con (name, parts) when (match changed_shape env name parts with Types.Record _ -> true | _ -> false) -> (
+      let wanted = match changed_shape env name parts with Types.Record wanted -> wanted | _ -> [] in
       match List.assoc_opt field wanted with
       | Some ty -> type_at env pos old (before @ [ field ]) ty rest
       | None -> error pos "%s has no field %s" (type_word env.world name) field)
@@ -270,7 +271,8 @@ let record env want e start fields =
   (match base with Some (_, base) -> need_inside base | None -> ());
   match look ty with
   | Con (name, parts) -> (
-      match seen_shape env name parts with
+      if name = command && base = None && not env.in_library then error e.pos "make a command with std.process.command(program, args), and change it with ⟨..command, input: text⟩";
+      match changed_shape env name parts with
       | Types.Record wanted ->
           let old = match start with Old base -> ( match Operators.in_words base with "…" -> "old" | words -> words) | New | Defaults -> "" in
           let types = List.map (fun (path, pos, _) -> type_at env pos old [] ty path) paths in
@@ -294,7 +296,7 @@ let record env want e start fields =
                   match look ty with
                   | Con (inner, parts) ->
                       let was = { (Option.get was) with T.e = T.Part (Option.get was, i); ty } and own = made field in
-                      let wanted = match seen_shape env inner parts with Types.Record wanted -> wanted | _ -> assert false in
+                      let wanted = match changed_shape env inner parts with Types.Record wanted -> wanted | _ -> assert false in
                       bind own was (product inner parts ty wanted (Some { was with T.e = T.Local own }) (List.map (fun (path, own, value) -> (List.tl path, own, value)) below))
                   | _ -> assert false)
             in

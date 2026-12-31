@@ -58,13 +58,13 @@ src/permissions.ml
 
 == a program whose name is not in the call starts without a word
 src/permissions.ml
---           | None -> note package (`Unknown pos) pos id)
-++           | None -> ())
+--     | Unknown_program -> note package (`Unknown pos) pos id
+++     | Unknown_program -> ()
 
 == any program may start if one may
 src/permissions.ml
---           | Some program when (match allowed with Some one -> List.mem program one.programs | None -> false) -> ()
-++           | Some _ when (match allowed with Some one -> one.programs <> [] | None -> false) -> ()
+--     | Program program when (match Hashtbl.find_opt rights.all package with Some one -> List.mem program one.programs | None -> false) -> ()
+++     | Program _ when (match Hashtbl.find_opt rights.all package with Some one -> one.programs <> [] | None -> false) -> ()
 
 == the permission file of a package in between counts
 src/files.ml
@@ -163,3 +163,33 @@ src/effects.ml
 src/manifest.ml
 --       let toml = inside file in
 ++       let toml = tidy (Filename.concat written file) in let inside name = ignore inside; Filename.concat (folder_of toml) name in
+
+== a package may change a command that it was handed
+src/permissions.ml
+--     | Changed -> note package (`Changed pos) pos id
+++     | Changed -> ()
+
+== a constant can start anything
+src/permissions.ml
+-- if package <> "" then List.iter (starts package id) all
+++ if package = "" then List.iter (starts package id) all
+
+== a package can change what another one has put into a constant
+src/effects.ml
+-- package_of name = package && is_ours [] value
+++ package_of name = package && (is_ours [] value || true)
+
+== a name counts as made here, whatever it stands for
+src/effects.ml
+--     and bound ours (pattern : T.pattern) value = match pattern.p with PName name when is_ours ours value -> name :: ours | _ -> ours
+++     and bound ours (pattern : T.pattern) value = ignore value; List.map fst (T.bound pattern) @ ours
+
+== a command can get another program
+src/records.ml
+--   | "program" :: _, Con (name, _) when name = command && not env.in_library ->
+++   | "program" :: _, Con (name, _ :: _) when name = command && not env.in_library ->
+
+== anybody can write a command by hand
+src/records.ml
+-- if name = command && base = None && not env.in_library then
+++ if name = command && base = None && parts <> [] && not env.in_library then

@@ -92,11 +92,18 @@ let open_lines path =
   name_of reader
 
 (* A program and its words, which is started at once. *)
-let start_program words =
+let start_program ~input ~directory ~variables words =
   let started = ref None in
   (* One that nobody reads any more ends now, not at some later time. *)
   if Hashtbl.fold (fun _ reader found -> found || (reader.file <> None && reader.child <> None)) readers false then Gc.full_major ();
-  let code = went_well (fun () -> if List.exists (fun word -> String.contains word '\000') words then refuse EINVAL; started := Some (Process.start words)) in
+  let code =
+    went_well (fun () ->
+        if List.exists (fun word -> String.contains word '\000') words then refuse EINVAL;
+        try
+          if String.contains directory '\000' then raise (Unix.Unix_error (EINVAL, "chdir", ""));
+          started := Some (Process.start ~input ~directory ~variables words)
+        with Unix.Unix_error (error, "chdir", _) -> reason := Unix.error_message error; raise (Went 9L))
+  in
   name_of
     (match !started with
     | Some (output, child) -> { file = Some (Disk.Real output); code = end_of_file; why = ""; waiting = ""; from = 0; child = Some child }
@@ -124,6 +131,15 @@ let all_of own =
           | -1L -> ignore (end_ reader end_of_file); if String.is_valid_utf_8 (Buffer.contents all) then (line := Buffer.contents all; 0L) else 5L
           | code -> ignore (end_ reader end_of_file); line := Process.any_text (Buffer.contents all); told reader code)
       | code -> end_ reader code)
+
+(* std.process.show. Only tests run it here, and there is no terminal for it: `print` gets what it says. A native program hands its own files over (backend/runtime/src/shown.rs). *)
+let show print words =
+  let own = start_program ~input:"" ~directory:"." ~variables:[] words in
+  let code = all_of own in
+  let code = if code = 5L then 0L else code in
+  if code = 0L || Process.is_bad_end code then (print !line; line := "");
+  if Process.is_bad_end code then (Buffer.add_string Process.heard !Process.errors; Process.errors := "");
+  code
 
 let next_line own =
   let reader = Hashtbl.find readers (int_of_string own) in

@@ -47,10 +47,32 @@ value tessera_child_become(value file, value words) {
   return Val_int(-wrong);
 }
 
+/* As execvpe, with the places where it would look. Not inline: the child has our variables, too, and would change them for us. */
+__attribute__((noinline)) static int start_first(char **places, char **argv, char **envp) {
+  int wrong = ENOENT;
+  for (; *places != NULL; places++) {
+    execve(*places, argv, envp);
+    if (errno == ENOEXEC) {
+      size_t count = 0;
+      while (argv[count] != NULL) count++;
+      char *shell[count + 2];
+      shell[0] = "/bin/sh";
+      shell[1] = *places;
+      for (size_t i = 1; i <= count; i++) shell[i + 1] = argv[i];
+      execve(shell[0], shell, envp);
+      return errno;
+    }
+    if (errno == EACCES) wrong = EACCES;
+    else if (errno != ENOENT && errno != ENOTDIR && errno != ESTALE && errno != ENODEV && errno != ETIMEDOUT) return errno;
+  }
+  return wrong;
+}
+
 /* Gives the number of the process, or what went wrong as a number below 0. Nothing here lets OCaml move its strings meanwhile. With vfork, since
    copying the tables for the memory of a large compiler takes longer than many a program that it starts. */
-value tessera_child_start(value program, value words, value environment, value files, value seconds) {
-  char **argv = words_of(words), **envp = words_of(environment);
+value tessera_child_start(value program, value words, value environment, value files, value more) {
+  char **argv = words_of(words), **envp = words_of(environment), **places = words_of(Field(more, 2));
+  const char *directory = String_val(Field(more, 1));
   volatile int wrong = 0;
   pid_t parent = getpid();
   sigset_t all, before;
@@ -62,7 +84,7 @@ value tessera_child_start(value program, value words, value environment, value f
     int at[3];
     bind_to(parent);
     struct rlimit limit;
-    rlim_t most = Long_val(seconds);
+    rlim_t most = Long_val(Field(more, 0));
     if (most > 0 && getrlimit(RLIMIT_CPU, &limit) == 0) {
       if (limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur > most) limit.rlim_cur = most;
       if (limit.rlim_max == RLIM_INFINITY || limit.rlim_max > most) limit.rlim_max = most;
@@ -80,14 +102,21 @@ value tessera_child_start(value program, value words, value environment, value f
       if (sigaction(s, NULL, &one) == 0 && one.sa_handler != SIG_IGN && one.sa_handler != SIG_DFL) signal(s, SIG_DFL);
     }
     sigprocmask(SIG_SETMASK, &before, NULL);
-    execvpe(String_val(program), argv, envp);
-    wrong = errno;
+    if (*directory == 0) {
+      execvpe(String_val(program), argv, envp);
+      wrong = errno;
+    } else if (chdir(directory) != 0) {
+      wrong = 10000 + errno;
+    } else {
+      wrong = start_first(places, argv, envp);
+    }
     _exit(127);
   }
   if (pid < 0) wrong = errno;
   sigprocmask(SIG_SETMASK, &before, NULL);
   free(argv);
   free(envp);
+  free(places);
   if (wrong != 0) {
     if (pid > 0) while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
     return Val_int(-wrong);

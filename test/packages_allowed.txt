@@ -237,6 +237,159 @@ pub c() → String
 -- other/src/lib.tes:6:8: the package other starts a program whose name is no text in the call, so nobody can allow it; this program gets there from app/src/main.tes:3
 -- other/src/lib.tes:9:14: the package other starts the program sh, which can do anything; this program gets there from app/src/main.tes:3. Only the owner of the project decides whether it may: ask before you write process = ["git", "true", "sh"] below [other] in app/tessera.permissions.toml
 
+== commands: a package changes only those that it has made itself, and nobody changes the program
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/tessera.permissions.toml
+[p]
+process = ["git"]
+--- app/src/main.tes
+type Job ← ⟨name: String, command: std.process.Command⟩
+inFolder(command: std.process.Command, directory: String) → std.process.Command ← ⟨..command, directory⟩
+moved(job: Job) → Job ← ⟨..job, command.directory: "src"⟩
+main() → Result Unit IOError
+  uses process, stdout
+  ←
+  sh ← inFolder(std.process.command("sh", ["-c", "true"]), "src")
+  job ← moved(⟨name: "a", command: sh⟩)
+  std.io.print(f"{p.asItIs(sh)}{p.own("x")}{p.constant()}{p.changed(job.command)}{p.within(⟨name: "b", command: sh⟩)}{p.renamed(sh)}{p.byName()}{p.made()}{p.either(sh)}{p.later(sh)}")
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub type Job ← ⟨name: String, command: std.process.Command⟩
+git ← std.process.command("git", ["status"])
+hidden ← std.process.command("sh", ["-c", "true"])
+run(command: std.process.Command) → Bool
+  uses process
+  ← std.process.runCommand(command) is Ok(_)
+pub asItIs(command: std.process.Command) → Bool
+  uses process
+  ← run(command) ∧ length(command.args) > 0
+pub own(directory: String) → Bool
+  uses process
+  ←
+  command ← std.process.command("git", ["status"])
+  there ← ⟨..command, directory⟩
+  run(⟨..there, variables: Dict.from([("GIT_DIR", "x")])⟩) ∧ run(⟨..git, directory⟩)
+pub constant() → Bool
+  uses process
+  ← run(hidden)
+pub changed(command: std.process.Command) → Bool
+  uses process
+  ← run(⟨..command, args: ["-c", "echo"]⟩)
+pub within(job: Job) → Bool
+  uses process
+  ←
+  other ← ⟨..job, command.input: "echo"⟩
+  run(other.command)
+pub renamed(command: std.process.Command) → Bool
+  uses process
+  ←
+  mine ← command
+  run(⟨..mine, directory: "x"⟩)
+pub byName() → Bool
+  uses process
+  ← all(zipWith(["sh"], [["-c"]], std.process.command), run)
+pub made() → Bool
+  uses process
+  ← run(⟨..other(), directory: "x"⟩)
+other() → std.process.Command ← std.process.command("git", [])
+pub either(command: std.process.Command) → Bool
+  uses process
+  ← run(⟨..(if length(command.args) = 1 then git else command), directory: "x"⟩)
+pub later(command: std.process.Command) → Bool
+  uses process
+  ← all(map([command], one ↦ ⟨..one, input: "x"⟩), run)
+-- p/src/lib.tes:3:10: the package p starts the program sh, which can do anything. Only the owner of the project decides whether it may: ask before you write process = ["git", "sh"] below [p] in app/tessera.permissions.toml
+-- p/src/lib.tes:21:9: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:9
+-- p/src/lib.tes:25:11: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:9
+-- p/src/lib.tes:31:7: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:9
+-- p/src/lib.tes:34:35: the package p starts a program whose name is no text in the call, so nobody can allow it; this program gets there from app/src/main.tes:9
+-- p/src/lib.tes:37:9: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:9
+-- p/src/lib.tes:41:9: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:9
+-- p/src/lib.tes:44:30: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:9
+
+== commands: a name or a constant that stands for somebody else's
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/tessera.permissions.toml
+[p]
+process = ["git"]
+[q]
+process = ["sh"]
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses process, stdout
+  ←
+  sh ← std.process.command("sh", [])
+  std.io.print(f"{p.fine()}{p.constant()}{p.again(sh)}{p.together(sh)}")
+--- p/tessera.toml
+[package]
+name = "p"
+[dependencies]
+q = { path = "../q" }
+--- p/src/lib.tes
+foreign ← q.shell()
+own ← ⟨..std.process.command("git", []), input: "a"⟩
+run(command: std.process.Command) → Bool
+  uses process
+  ← std.process.runCommand(command) is Ok(_)
+pick(a: std.process.Command, b: std.process.Command) → std.process.Command ← if a.input = "" then b else a
+pub fine() → Bool
+  uses process
+  ←
+  mine ← std.process.command("git", [])
+  mine ← ⟨..mine, input: "x"⟩
+  run(⟨..own, input: "b"⟩) ∧ all(["a"], directory ↦ run(⟨..mine, directory⟩))
+pub constant() → Bool
+  uses process
+  ← run(⟨..foreign, input: "echo"⟩)
+pub again(command: std.process.Command) → Bool
+  uses process
+  ←
+  mine ← std.process.command("git", [])
+  mine ← pick(mine, command)
+  run(⟨..mine, input: "echo"⟩)
+pub together(command: std.process.Command) → Bool
+  uses process
+  ←
+  mine ← std.process.command("git", [])
+  (mine, _) ← fold([command], (mine, 0), ((_, n), one) ↦ (one, n + 1))
+  run(⟨..mine, input: "x"⟩)
+--- q/tessera.toml
+[package]
+name = "q"
+--- q/src/lib.tes
+pub shell() → std.process.Command ← std.process.command("sh", [])
+-- p/src/lib.tes:15:9: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:5
+-- p/src/lib.tes:21:7: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:5
+-- p/src/lib.tes:27:7: the package p changes a command that this function has not made, so nobody can allow it: run it as it is, or make one here with std.process.command("git", …); this program gets there from app/src/main.tes:5
+
+== a program of a command, and one made by hand
+--- app/tessera.toml
+[package]
+name = "app"
+--- app/src/main.tes
+type Job ← ⟨command: std.process.Command⟩
+a(command: std.process.Command) → std.process.Command ← ⟨..command, program: "sh"⟩
+b(job: Job) → Job ← ⟨..job, command.program: "sh"⟩
+c() → std.process.Command ← ⟨program: "sh", args: [], input: "", directory: ".", variables: Dict.from([])⟩
+d(text: String) → Result std.process.Command JsonError ← std.process.Command.fromJson(text)
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+-- app/src/main.tes:2:78: no command can get another program; make a new one with std.process.command(program, args)
+-- app/src/main.tes:3:46: no command can get another program; make a new one with std.process.command(program, args)
+-- app/src/main.tes:4:29: make a command with std.process.command(program, args), and change it with ⟨..command, input: text⟩
+-- app/src/main.tes:5:58: fromJson does not work for std.process.Command: std.process.Command has no JSON
+
 == an entry for a package that is not there
 --- app/tessera.toml
 [package]

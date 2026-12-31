@@ -1,0 +1,103 @@
+# Commands of std.process: what a program gets beside its words. The first word is an empty folder, in which this makes what it needs. The suite sets TEA and COFFEE.
+
+type Command ← std.process.Command
+
+shown(result: Result String std.process.Error) → String ←
+  match result
+    Ok(text) → f"Ok({length(text)}, {brief(text)})"
+    Err(Exited(out)) →
+      f"{out.command}: code {out.code}, {brief(out.stdout)}, {brief(out.stderr)}, held back: {filter(out.heldBack, name ↦ name ∈ ["COFFEE", "HOME", "TEA"])}"
+    Err(why) → brief(f"{why}")
+
+brief(text: String) → String ←
+  if length(text) < 200 then toJson(text) else f"{slice(text, 0, 20)}…"
+
+sh(text: String) → Command ← std.process.command("sh", ["-c", text])
+
+## A helper of the program itself may change a command that it gets.
+inFolder(command: Command, directory: String) → Command ← ⟨..command, directory⟩
+
+given(command: Command, name: String, value: String) → Command ←
+  ⟨..command, variables: insert(command.variables, name, value)⟩
+
+## A program that says where it stands and where it runs.
+tool(path: String, name: String) → Unit
+  uses fs.write, process
+  ←
+  must(std.fs.writeText(path, f"#!/bin/sh\necho {name} \"$1\" in $(basename \"$PWD\")\n"))
+  _ ← must(std.process.run("chmod", ["+x", path]))
+  ()
+
+many(command: Command) → String
+  uses process
+  ←
+  match fold(std.process.commandLines(command), (0, ""), ((n, _), line) ↦ (n + 1, line))
+    Ok((n, line)) → f"{n} lines, the last has {length(line)}"
+    Err(why) → brief(f"{why}")
+
+main() → Result Unit IOError
+  uses args, env, fs.write, process, stdout
+  ←
+  say(text: String) → Unit ← must(std.io.print(text))
+  run(command: Command) → String ← shown(std.process.runCommand(command))
+  numbers ← std.process.command("sort", ["-n"])
+  say(f"{numbers.program} {numbers.args} {toJson(numbers.input)} {numbers.directory} {isEmpty(numbers.variables)}")
+  say(run(numbers))
+  say(run(⟨..numbers, input: "10\n9\n"⟩))
+  # Both pipes and the input are larger than a pipe, at the same time.
+  large ← join(Array.repeat(1_000, "01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"), "\n")
+  say(run(⟨..sh("tee /dev/stderr 2>/dev/null | wc -c"), input: large⟩))
+  same ← std.process.runCommand(⟨..std.process.command("cat", []), input: large⟩) is Ok(text) ∧ text = large
+  say(f"all of it: {same}")
+  say(many(⟨..std.process.command("cat", []), input: large⟩))
+  # One that does not read it, or not all of it. The last one goes on to read when its output is closed.
+  say(run(⟨..sh("echo no thanks"), input: large⟩))
+  say(run(⟨..sh("head -c 3; exit 4"), input: large⟩))
+  say(run(⟨..sh("exec >&- 2>&-; test $(wc -c) = 110999"), input: large⟩))
+  say(run(⟨..sh("exec 2>&-; echo a; exec >&-; test $(wc -c) = 2"), input: "ab"⟩))
+  # Folders and variables.
+  must(std.fs.createDir("one/bin"))
+  must(std.fs.createDir("two/bin"))
+  tool("one/tool", "one/tool")
+  tool("two/tool", "two/tool")
+  tool("one/bin/tessera-tool", "one/bin")
+  tool("two/bin/tessera-tool", "two/bin")
+  say(run(inFolder(sh("basename $PWD"), "two")))
+  say(run(inFolder(std.process.command("one/tool", ["a"]), "two")))
+  say(run(inFolder(std.process.command("./one/../one/tool", ["b"]), "two")))
+  say(run(inFolder(std.process.command("./tool", []), "two")))
+  say(run(inFolder(sh("true"), "three")))
+  say(run(inFolder(sh("true"), "one/tool")))
+  say(run(inFolder(sh("true"), "")))
+  say(run(inFolder(sh("true"), "a\0b")))
+  say(many(inFolder(sh("true"), "three")))
+  say(run(inFolder(std.process.command("no such program", []), "two")))
+  say(run(inFolder(std.process.command("", []), "two")))
+  say(run(inFolder(std.process.command("one", []), "two")))
+  say(run(inFolder(std.process.command("./one", []), "two")))
+  # The suite puts one/bin into PATH, from where we are. That one starts, whatever the command says.
+  start ← std.process.command("tessera-tool", ["c"])
+  say(run(start))
+  say(run(inFolder(start, "two")))
+  say(run(given(inFolder(start, "two"), "PATH", "bin:/usr/bin:/bin")))
+  say(run(given(start, "PATH", "two/bin:/usr/bin:/bin")))
+  # A file without #! is one for the shell.
+  must(std.fs.writeText("one/plain", "echo plain \"$@\" $(basename $PWD)\n"))
+  _ ← must(std.process.run("chmod", ["+x", "one/plain"]))
+  say(run(inFolder(std.process.command("one/plain", ["d", "e f"]), "two")))
+  say(run(given(given(sh("echo \"$TEA,$COFFEE,$HOME\"; exit 1"), "TEA", "= red ="), "HOME", "")))
+  say(run(given(sh("echo $TEA"), "TEA", "a")))
+  # A shell takes the last one of a name, and this one the first.
+  say(run(given(std.process.command("printenv", ["HOME"]), "HOME", "b")))
+  for name in ["", "A=B", "=", "A\0", "TESSERA_JSON"]
+    say(run(given(sh("true"), name, "x")))
+  say(run(given(sh("true"), "TEA", "a\0b")))
+  say(many(given(sh("true"), "", "x")))
+  say(f"{sh("a") = sh("a")} {sh("a") = inFolder(sh("a"), "b")}")
+  # std.process.show has the same output as we do.
+  say(f"{std.process.show("echo", ["shown"])}")
+  say(match std.process.show("sh", ["-c", "echo also; exit 3"])
+    Err(Exited(out)) → f"{out.command} {out.code} {toJson(out.stdout)} {toJson(out.stderr)}"
+    other → f"{other}")
+  say(f"{std.process.show("sh", ["-c", "kill -TERM $$"])} {std.process.show("no such program", [])}")
+  Ok(())
