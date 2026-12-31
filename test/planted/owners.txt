@@ -1,29 +1,56 @@
-== many types: what a file cannot call counts for it too
+== what a file cannot call counts for it too
 src/scope.ml
---         | _, false -> ()
-++         | _, false -> Below.add owners.any world.reaches.numbers (fst (split_file key))
+--   if is_open then (
+--     let owners =
+++   if is_open || true then (
+++     let owners =
 
-== many types: a type of a file that this one does not use counts
+== a type of a file that this one does not use counts
 src/below.ml
 --   let rec go i = i >= 0 && (Int64
 ++   let rec go i = true || i >= 0 && (Int64
 
-== many types: the own ones that nobody else may call are not seen
+== the own ones that nobody else may call are not seen
 src/scope.ml
---           (own <> [] || Below.has_one_of env.world.reaches owners.any, lazy (List.exists (takes_first env name) own || Below
-++           (ignore own; Below.has_one_of env.world.reaches owners.any, lazy (Below
+--       let own = Option.value ~default:[] (Hashtbl.find_opt env.world.own_below name) in
+++       let own = List.filter (fun _ -> false) (Option.value ~default:[] (Hashtbl.find_opt env.world.own_below name)) in
 
-== many types: nobody asks whether the type is the first argument
+== nobody asks whether the type is the first argument
 src/scope.ml
---             if is_about key f then
-++             if is_about key f && false then
+--     | Some true -> Below.add owners.first world.reaches file
+++     | Some true -> ()
 
-== many types: the set forgets files when it grows
+== the set forgets files when it grows
 src/below.ml
 --     Bytes.blit set.files 0 grown 0 n;
 ++     ignore n;
 
-== many types: files from the 64th on are not seen
+== files from the 64th on are not seen
 src/below.ml
---   go ((min (Bytes.length t.bits) (Bytes.length set.files) / 8) - 1)
-++   go (min 0 ((min (Bytes.length t.bits) (Bytes.length set.files) / 8) - 1))
+-- || go ((min (Bytes.length t.bits) (Bytes.length set.files) / 8) - 1)
+++ || go (min 0 ((min (Bytes.length t.bits) (Bytes.length set.files) / 8) - 1))
+
+== nobody looks at the signature if only that says whether the type is the first argument
+src/scope.ml
+--     | None -> if is_new then owners.unsure <- key :: owners.unsure);
+++     | None -> ignore is_new);
+
+== a function with another name of its type as the first argument does not take the type
+src/kept.ml
+-- else if is_other name then Some false else None | _ -> Some false in
+++ else if is_other name || List.exists (function Alias one, _ -> one.name = name | _ -> false) parts then Some false else None | _ -> Some false in
+
+== the same with a name from another file
+src/kept.ml
+-- else if is_other name then Some false else None | _ -> Some false in
+++ else if is_other name || not (List.exists (function Alias one, _ -> one.name = name | _ -> false) parts) then Some false else None | _ -> Some false in
+
+== a set of files loses those that it had before it got bits
+src/below.ml
+--       List.iter (put set) set.few;
+++       put set i;
+
+== a set of a few files knows none of them
+src/below.ml
+--   List.exists (has_number t) set.few || go
+++   go

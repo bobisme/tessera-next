@@ -16,8 +16,9 @@ let new_names () =
     hidden = Hashtbl.create 64;
   }
 
-(* `others`: the files that this one can use, checked before it. Types first, then signatures, then bodies, so that the order of definitions does not matter. *)
-let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world names ~library definitions =
+(* `world.others` has the files that this one can use, checked before it. Types first, then signatures, then bodies, so that the order of definitions does not matter.
+   `alone`: the types of other files that stand alone in this one, each with its file and the name in the table; none for another name of a type. *)
+let declare ?(is_lib = false) ?(alone = []) world names ~library definitions =
   let hide what pub name = if not pub then Hashtbl.replace names.hidden (what ^ " " ^ name) () in
   let seen = Hashtbl.create 16 in
   let once what name pos =
@@ -45,7 +46,7 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
     | _ -> false
   in
   (* A file of the same package. *)
-  let beside file = in_package (fst (split_package world.file)) file in
+  let beside file = Hashtbl.find world.others (in_package (fst (split_package world.file)) file) in
   let offer (from : names) name =
     let copy table offers = Option.iter (Hashtbl.replace offers name) (Hashtbl.find_opt table name) in
     copy from.types world.offers.types;
@@ -53,13 +54,13 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
     copy from.functions world.offers.functions;
     copy from.constants world.offers.constants
   in
-  let stands_alone (name, file) =
-    let other = Hashtbl.find others file in
+  let stands_alone (name, file, key) =
+    let other = Hashtbl.find world.others file in
     Hashtbl.replace world.alone name other;
     hide "type" false name;
-    Option.iter (Hashtbl.replace names.aliases name) (Hashtbl.find_opt other.program.aliases name);
-    Option.iter (Hashtbl.replace names.types name) (Hashtbl.find_opt other.program.types name);
-    Below.use world.reaches other.reaches
+    match key with
+    | Some key -> Hashtbl.replace names.types name key
+    | None -> Hashtbl.replace names.aliases name (Hashtbl.find (Lazy.force other).program.aliases name)
   in
   List.iter stands_alone alone;
   List.iter
@@ -71,13 +72,11 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
           hide "type" pub name;
           Hashtbl.replace names.aliases name { aparams = params; counted = Option.map fst length; target; home = world }
       | File { file; _ } ->
-          let other = Hashtbl.find others (beside file) in
-          Hashtbl.replace world.files ("self." ^ file) other;
-          Below.use world.reaches other.reaches
+          Hashtbl.replace world.files ("self." ^ file) (beside file)
       | Offer { file = Some file; name; pos } ->
           once "offer" name pos;
           if List.exists (is_offered name) definitions then error pos "%s is defined twice: with pub in this file, too" name;
-          let other = Hashtbl.find others (beside file) in
+          let other = Lazy.force (beside file) in
           need_pub other pos (if is_upper_name name then "type" else "value") name;
           offer other.program name
       | Offer { file = None; name; pos } ->
@@ -87,13 +86,12 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
           if not (Hashtbl.mem world.alone name) then error pos "no other file of this package has a type %s with pub" name;
           offer names name
       | Package { name; _ } ->
-          let lib = Hashtbl.find others (in_package name "lib") in
+          let lib = Hashtbl.find world.others (in_package name "lib") in
           let is_it = function Function one -> one.name = name | Constant one -> one.name = name | _ -> false in
           (match List.find_opt is_it definitions with
           | Some (Function { pos; _ } | Constant { pos; _ }) -> error pos "%s is a package that this file uses, so nothing else in it has this name" name
           | _ -> ());
-          Hashtbl.replace world.files name { lib with file = in_package name ""; program = lib.offers };
-          Below.use world.reaches lib.reaches
+          Hashtbl.replace world.files name (lazy (let lib = Lazy.force lib in { lib with file = in_package name ""; program = lib.offers }))
       | _ -> ())
     definitions;
   if not library then List.iter (function Alias { name; params; target; pos; _ } -> check_alias world name params target pos | _ -> ()) definitions;
@@ -142,8 +140,10 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
         let other, name' = if is_own a then (b, from_right name) else (a, String.sub name (String.length "…") (String.length name - String.length "…")) in
         match look other with
         | Con (home, _) -> (
-            match Hashtbl.find_opt world.below (below_id home name') with
-            | Some (f, _) when List.for_all2 (fun a b -> match (look a, look b) with Con (a, _), Con (b, _) -> a = b | _ -> false) f.ptypes s.ptypes ->
+            (* What stands further down in this file is not made yet. If the file is the same as before, there is something under its name, and that waits for all of this file. *)
+            let is_made f = Lazy.is_val f || fst (split_file home) <> world.file in
+            match Option.bind (Hashtbl.find_opt world.below (below_id home name')) (fun (f, _) -> if is_made f then Some (Lazy.force f) else None) with
+            | Some f when List.for_all2 (fun a b -> match (look a, look b) with Con (a, _), Con (b, _) -> a = b | _ -> false) f.ptypes s.ptypes ->
                 error pos "%s %s %s stands below %s already" (show a) (sign_text name) (show b) (show other)
             | _ -> ())
         | _ -> ())
@@ -235,8 +235,7 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
                 | Some f when takes_all f -> error pos "%s of the library takes every type, so %s(…) could mean either; take another name" own own
                 | _ -> ());
               if own = "parse" && words world.table key <> [] then error pos "%s is there already, because the cases of %s have words; take another name" name owner;
-              Hashtbl.replace world.below s.id (s, pub || counts_everywhere own);
-              Hashtbl.replace world.below_names own (key :: types_below world own));
+              stands_below world key own (Lazy.from_val s) (pub || counts_everywhere own));
           is_open pub pos name (Fun (s.ptypes, s.result));
           if library then hide "function" pub s.id else hide "value" pub name;
           Hashtbl.replace names.functions (if library then s.id else name) s
@@ -260,7 +259,7 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
     | RecordType { name; pub; _ } ->
         let key = key name in
         let d = Hashtbl.find world.table key and id = maker_id (key) in
-        let is_there = Hashtbl.mem world.below id in
+        let is_there = Hashtbl.mem names.functions (name ^ ".make") in
         if d.ruled && is_there then (
           let is_it = function Function f -> f.name = name ^ ".make" | _ -> false in
           let at = match List.find_opt is_it definitions with Some (Function { pos; _ }) -> pos | _ -> assert false in
@@ -272,7 +271,7 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
           let f = { id; tparams = d.params; ptypes = fields; result; where = []; sizes = None } in
           (* The others of the library, such as csv.Row, are closed. *)
           if library && d.ruled then Hashtbl.replace names.functions id f;
-          Hashtbl.replace world.below id (f, pub))
+          Hashtbl.replace world.below id (Lazy.from_val f, pub))
     | _ -> ()
   in
   List.iter add_maker definitions;

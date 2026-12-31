@@ -14,9 +14,9 @@ src/scope.ml
 ++   (in_root m && not (Names.exists (fun name _ -> String.ends_with ~suffix:("." ^ name) m) env.locals))
 
 == the types of a file named in full do not reach this one
-src/declarations.ml
---           Below.use world.reaches other.reaches
-++           ignore other.reaches
+src/check.ml
+--       List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+++       List.iter (fun other -> if List.exists (fun (_, file) -> file = other) source.alone then Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
 
 == the module of the library in full is one of the program
 src/scope.ml

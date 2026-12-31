@@ -1,0 +1,3 @@
+# Another name of a type, in a file of its own: names.tes uses deep.tes, and that this one.
+
+pub type Same a ← a

@@ -24,6 +24,13 @@ type header = {
   offers : string; (* digest of all that the check of another file can see of it, without the numbers of lines *)
   signatures : string; (* digest of that and of all signatures without pub, with requires and ensures: what Proven sees of it *)
   outline : string; (* a definition list for Declarations.declare: no bodies, no tests *)
+  index : index;
+}
+
+(* What is asked of a file that is the same as before, without its outline. *)
+and index = {
+  named : (string * bool * bool) list; (* its types: has it pub, and is it only another name of a type *)
+  below : (string * string * bool * bool option) list; (* its functions below types: the type, the name, whether other files may call it, and whether they take a value of this type first; None: only the signature says that *)
 }
 
 (* The files that an answer has looked into, each with a digest: of its whole text, or of its signatures if the bodies do not matter. *)
@@ -67,6 +74,12 @@ let types parts = List.filter_map (function Type_named { name; pos }, _ -> Some 
    and fromJson and the look in a text do without pub (Scope.counts_everywhere). Of all others without pub, a file that uses this one sees nothing unless it has a
    mistake, and such files are not kept. *)
 let header parts =
+  (* Another name of a type can stand for the owner, also one of another file: pub type Same a ← a. *)
+  let is_other name =
+    (not (is_upper_name name)) || List.mem_assoc name Type_names.basic || List.exists (function (RecordType { name = own; _ } | CaseType { name = own; _ }), _ -> own = name | _ -> false) parts
+  in
+  let rec takes owner typ = match typ.t with TSized (typ, _, _) -> takes owner typ | TName (name, _) -> if name = owner then Some true else if is_other name then Some false else None | _ -> Some false in
+  let takes_it owner = function { ptype = Some typ; _ } :: _ -> takes owner typ | { ptype = None; _ } :: _ -> None | [] -> Some false in
   let is_open = List.exists (function Constant { annotation = None; _ }, _ -> true | _ -> false) parts in
   let is_hidden = function
     | Function { pub; name; _ }, _ -> not (pub || is_open || Scope.counts_everywhere (snd (split_name name)))
@@ -83,6 +96,12 @@ let header parts =
     | RowTest _ | BlockTest _ | Property _ | Type_named _ -> None
     | other -> Some other
   in
+  let index =
+    {
+      named = List.filter_map (function (RecordType { name; pub; _ } | CaseType { name; pub; _ }), _ -> Some (name, pub, false) | Alias { name; pub; _ }, _ -> Some (name, pub, true) | _ -> None) parts;
+      below = List.filter_map (function Function { name; params; pub; _ }, _ -> ( match split_name name with "", _ -> None | owner, own -> Some (owner, own, pub || Scope.counts_everywhere own, takes_it owner params)) | _ -> None) parts;
+    }
+  in
   let offers = digest_of offered in
   {
     uses = uses parts;
@@ -90,6 +109,7 @@ let header parts =
     offers;
     signatures = digest [ offers; digest_of hidden ];
     outline = Marshal.to_string (List.filter_map outlined parts) [];
+    index;
   }
 
 let outline header : definition list = Marshal.from_string header.outline 0

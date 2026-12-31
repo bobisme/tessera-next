@@ -527,3 +527,13 @@ pub type N ← ⟨n: I64⟩
 === three.tes
 pub b(m: self.two.N) → I64 ← foo(m)
 -- good
+
+== of files that use one with a mistake in its names nothing is said, however many are between
+main(input: String) → String ← f"{self.last.c(1)}{input}"
+=== last.tes
+pub c(n: I64) → I64 ← self.middle.b(n)
+=== middle.tes
+pub b(n: I64) → I64 ← self.first.a(n)
+=== first.tes
+pub a(n: Nothing) → I64 ← 1
+-- first.tes:1:10: there is no type Nothing

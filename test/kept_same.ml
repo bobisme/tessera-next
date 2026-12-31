@@ -92,8 +92,10 @@ let parted source =
         note files (List.drop count tests)
   in
   note part.looked_at tests;
-  (* Half of the files have passed: the tests of the others are as they were, and all together are the whole program. *)
-  let some keys = List.map (fun key -> Hashtbl.hash key mod 2 = 0 && Hashtbl.mem passed_files key) keys in
+  (* Half of the files have passed, at least one with tests: the tests of the others are as they were, and all together are the whole program. *)
+  let half = List.filter (fun (key, _) -> Hashtbl.hash key mod 2 = 0) part.looked_at and has_tests (_, count) = count > 0 in
+  let passed = if List.exists has_tests half then half else Option.to_list (List.find_opt has_tests part.looked_at) @ half in
+  let some keys = List.map (fun key -> List.mem_assoc key passed) keys in
   let program, rest, part = one ~passed:some in
   files_left_out := !files_left_out + part.left_out;
   files_looked_at := !files_looked_at + List.length part.looked_at;
@@ -405,6 +407,49 @@ let types_moved source =
       ("a second type of a name", [ ("coins", cents) ], false);
     ]
 
+(* Only main changes, and asks for something in files that are the same as before: mid, and deep, which only mid names. Their names are made when somebody asks for the
+   first of them, and each of these comes to them by another way. What `shown` gives, and whether it is good. *)
+let asked source =
+  let one (body, good) =
+    let title = "main asks for " ^ body in
+    ignore (guarded (fun () -> said ~keep:0 source));
+    let changed text = let old = {|f"{length(input)}"|} in let at = Str.search_forward (Str.regexp_string old) text 0 in String.sub text 0 at ^ body ^ Str.string_after text (at + String.length old) in
+    let after = { source with files = List.map (fun (path, text) -> (path, if path = source.main then changed text else text)) source.files } in
+    if is_good (compare_one ~both:true title after) <> good then complain after title (if good then "this has no mistake" else "this has a mistake")
+  in
+  List.iter one
+    [
+      ({|f"{weight(self.mid.boxOf(3))} {held}"|}, true);
+      ({|f"{map([1, 2], n ↦ weight(heavier(self.mid.boxOf(n), 2)))}"|}, true);
+      ({|f"{self.mid.both(⟨size: 1, ..⟩, ⟨size: 2, ..⟩).marks}"|}, true);
+      ({|f"{self.mid.boxOf(1) + self.mid.boxOf(2)}"|}, true);
+      ({|f"{code(held.key)} {held.key}"|}, true);
+      ({|f"{Box.make(⟨size: length(input), name: input, marks: []⟩)}"|}, true);
+      ({|f"{Pass.make(⟨word: input⟩)}"|}, false);
+      ({|f"{self.mid.cell(4)} {self.names.twice(1)} {self.deep.emptyBox} {self.deep.depth(-3)}"|}, true);
+      ({|f"{self.deep.found(length(input))}"|}, true);
+      ({|f"{map([Box⟨size: 1, ..⟩], weight)}"|}, true);
+      ({|f"{shown(self.deep.note)}"|}, true);
+      ({|f"{told(self.deep.memo)}"|}, true);
+      ({|f"{self.deep.speedy(3) × self.deep.speedy(4)}"|}, true);
+      ({|f"{self.deep.speedy(3) × (if input = "" then Vec⟨x: 1⟩ else Vec⟨x: 2⟩)}"|}, true);
+      ({|f"{self.deep.speedy(3) + (if input = "" then Vec⟨x: 1⟩ else Vec⟨x: 2⟩)}"|}, true);
+      (* Slope has a line with + for a value of it on the right, so nothing says that this is a Vec and no Point. *)
+      ({|f"{self.deep.speedy(3) + (if input = "" then ⟨x: 1⟩ else ⟨x: 2⟩)}"|}, false);
+      ({|f"{map(self.mid.cells, n ↦ n + 1)}"|}, true);
+      ({|f"{secret(self.mid.boxOf(3))}"|}, false);
+      ({|f"{Box.secret(self.mid.boxOf(3))}"|}, false);
+      ({|f"{held.key.code}"|}, false);
+      ({|f"{Key⟨code: 3⟩}"|}, false);
+      ({|f"{Inner⟨depth: 3⟩}"|}, false);
+      ({|f"{Inner.make(⟨depth: 3⟩)}"|}, false);
+      ({|f"{⟨depth: 3⟩}"|}, false);
+      ({|f"{⟨size: 3, name: "a", marks: []⟩}"|}, false);
+      ({|f"{map([Inner⟨depth: 3⟩], weight)}"|}, false);
+      ({|f"{self.mid.deep(3)} {self.deep.emptyBoxes}"|}, false);
+      ({|f"{self.mid.cell(9)}"|}, false);
+    ]
+
 (* Each kept file gets the content of another one of its kind. *)
 let misplaced source =
   ignore (guarded (fun () -> said ~keep:0 source));
@@ -494,7 +539,7 @@ let () =
     | pid -> pid
   in
   let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once programs.(0) change) one_change in
-  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); types_moved (load "files/alone/src/main.tes"); cleaned (); walks () in
+  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); types_moved (load "files/alone/src/main.tes"); asked (load "files/asked/src/main.tes"); cleaned (); walks () in
   let fixed = List.mapi (fun i work -> beside (i + 1) work) [ changed_once 0; changed_once 1; others ] in
   let all = List.concat_map (fun ((_, n, _) as change) -> List.init n (fun _ -> change)) changes in
   (* The large programs have less that others can see, and a version of the compiler costs 30 times as much as one of a small program. So chance decides neither
@@ -540,12 +585,20 @@ let () =
     (List.of_seq (Hashtbl.to_seq rounds), !good, !number, !endless)
   in
   let answer, tell = Unix.pipe () in
-  let large = beside 4 (fun () -> let said = versions ~is_large:true count_large in let out = Unix.out_channel_of_descr tell in Marshal.to_channel out said []; close_out out) in
+  let of_large () =
+    (* It has tests in many files. By chance none of its versions may be compared with only the files that are needed. *)
+    if count_large > 0 then (let said = guarded (fun () -> parted programs.(5); "good") in if said <> "good" then complain programs.(5) "a program as it is" said);
+    versions ~is_large:true count_large
+  in
+  let large = beside 4 (fun () -> let said = of_large () in let out = Unix.out_channel_of_descr tell in Marshal.to_channel out (said, !files_left_out, !files_looked_at) []; close_out out) in
   Unix.close tell;
   Random.init seed;
   with_folder @@ fun () ->
   let rounds, good, number, endless = versions ~is_large:false (count - count_large) in
-  let more, good_large, number_large, endless_large = try Marshal.from_channel (Unix.in_channel_of_descr answer) with End_of_file -> ([], 0, 0, 0) in
+  let (more, good_large, number_large, endless_large), left_out, looked_at = try Marshal.from_channel (Unix.in_channel_of_descr answer) with End_of_file -> (([], 0, 0, 0), 0, 0) in
+  (* Of the small programs only few have tests in more than one file. *)
+  files_left_out := !files_left_out + left_out;
+  files_looked_at := !files_looked_at + looked_at;
   let fixed = large :: fixed and good = good + good_large and number = number + number_large and endless = endless + endless_large in
   let of_change name = List.fold_left (fun (all, fine) (other, (a, b)) -> if other = name then (all + a, fine + b) else (all, fine)) (0, 0) (rounds @ more) in
   if count >= 1000 then List.iter (fun (name, _, _) -> let all, good = of_change name in Printf.printf "%-48s %6d, %6d good\n" name all good) changes;

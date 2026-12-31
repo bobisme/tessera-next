@@ -1,0 +1,7 @@
+pub type Holder ← ⟨box: Box, key: Key⟩
+
+pub holder(n: I64) → Holder ← ⟨box: ⟨size: abs(n), ..⟩, key: Key.first(n)⟩
+pub boxOf(n: I64) → Box ← ⟨size: abs(n), ..⟩
+pub both(a: Box, b: Box) → Box ← a + b
+pub cells: Array Cell ← [1, 8]
+pub cell(n: Cell) → I64 ← n + length(f"{self.names.twice(1)}")

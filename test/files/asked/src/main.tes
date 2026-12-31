@@ -1,0 +1,7 @@
+held ← self.mid.holder(4)
+
+shown(input: String) → String ← f"{length(input)}"
+
+told(input: String) → String ← input
+
+main(input: String) → String ← shown(told(input))

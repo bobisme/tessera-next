@@ -19,6 +19,7 @@ type source = {
   alone : (string * string) list; (* the types of other files that stand alone in this one, and those files *)
   definitions : Syntax.definition list Lazy.t;
   outline : Syntax.definition list Lazy.t;
+  index : Kept.index Lazy.t; (* what is asked of it without that *)
   signatures : string Lazy.t;
   key : string option Lazy.t;
 }

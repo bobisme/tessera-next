@@ -131,6 +131,7 @@ let work () =
   let _, still = tests passed in
   Build.write_file (root ^ "notes/src/far.tes") (replaced "n + 1" "1 + n" far);
   let _, after = tests passed in
-  check "a package" ~got:(Printf.sprintf "%b %b, %d left out, %d with the same text, %d after a change" (made some = made whole) built same.left_out still.left_out after.left_out) ~wanted:"true true, 1 left out, 1 with the same text, 0 after a change"
+  check "a package" ~got:(Printf.sprintf "%b %b, %d left out, %d with the same text, %d after a change" (made some = made whole) built same.left_out still.left_out after.left_out) ~wanted:"true true, 1 left out, 1 with the same text, 0 after a change";
+  Packages.asked_of_package folder
 
 let () = part __FILE__ work

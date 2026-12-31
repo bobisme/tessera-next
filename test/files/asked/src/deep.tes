@@ -1,0 +1,44 @@
+# main does not name this file: what it knows of it comes through mid.tes. test/kept_same.ml changes only main.tes, so nothing here is made before somebody asks.
+
+pub type Box ← ⟨size: I64, name: String ← "none", marks: Array I64 ← [1, 2]⟩
+  requires size ≥ 0
+  pub weight(box: Box) → I64 ← box.size + length(box.marks)
+  pub heavier(box: Box, by: I64) → Box ← ⟨..box, size: abs(box.size + by)⟩
+  secret(box: Box) → I64 ← 0 - box.size
+  (a: Box) + (b: Box) ← ⟨..a, size: abs(a.size + b.size)⟩
+
+pub opaque type Key ← ⟨code: I64⟩
+  pub first(n: I64) → Key ← ⟨code: n⟩
+  pub code(key: Key) → I64 ← key.code
+  f"{key}" ← f"key {key.code}"
+
+type Inner ← ⟨depth: I64⟩
+  requires depth ≥ 0
+
+pub type Lost ← Lost(String)
+pub type Late ← Late(I64)
+
+pub found(n: I64) → Result Box (Lost | Late) ← if n < 0 then Err(Late(n)) else if n = 0 then Err(Lost("nothing")) else Ok(⟨size: n, ..⟩)
+
+type Pass ← ⟨word: String⟩
+  requires word ≠ ""
+
+pub emptyBox ← Box⟨size: 0, ..⟩
+pub depth(n: I64) → I64 ← Inner⟨depth: abs(n)⟩.depth
+
+pub type Jotting ← Note
+pub type Note ← ⟨text: String⟩
+  pub shown(one: Jotting) → I64 ← length(one.text)
+pub note: Note ← ⟨text: "abc"⟩
+pub type Memo ← ⟨line: String⟩
+  pub told(one: Same Memo) → I64 ← length(one.line)
+pub memo: Memo ← ⟨line: "abcd"⟩
+
+# The first × asks whether Vec has one for the same two, and Vec stands further down.
+pub type Scale ← ⟨by: I64⟩
+  (v: Vec) × (s: Scale) → Vec ← ⟨x: v.x × s.by⟩
+pub type Vec ← ⟨x: I64⟩
+  (a: Vec) × (b: Vec) → Vec ← ⟨x: a.x × b.x⟩
+  (a: Vec) + (b: Vec) ← ⟨x: a.x + b.x⟩
+pub type Point ← ⟨x: I64⟩
+pub speedy(n: I64) → Vec ← Vec⟨x: self.slope.steep(n)⟩ × Scale⟨by: 2⟩

@@ -23,6 +23,8 @@ let rec is_open ty =
 
 (* Its type is worked out when somebody asks for the first time, with the names of the file where it stands. *)
 let constant_value ?(locals = fun () -> Names.empty) env name =
+  (* The type of a record can come here without that anybody has asked for a name of its file. *)
+  if is_default name then Option.iter (fun other -> ignore (Lazy.force other)) (Hashtbl.find_opt env.world.others (fst (split_file name)));
   match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find env.world.sources name) with
   | Some value, _ -> value
   | None, (annotation, source, pos, world) ->
@@ -66,7 +68,7 @@ let constant env name =
 
 let module_function env pos m name =
   match Hashtbl.find_opt env.world.files m with
-  | Some other ->
+  | Some (lazy other) ->
       need_pub other pos "value" name;
       Hashtbl.find other.program.functions name
   | None -> (
@@ -79,7 +81,7 @@ let module_function env pos m name =
 (* self.report.limit *)
 let module_constant env pos m name =
   match Hashtbl.find_opt env.world.files m with
-  | Some other when Hashtbl.mem other.program.constants name ->
+  | Some (lazy other) when Hashtbl.mem other.program.constants name ->
       need_pub other pos "value" name;
       constant { env with world = other } name
   | _ -> None
@@ -180,7 +182,7 @@ let member env pos typ name =
     | Some (Con (key, _)) -> (
         match Hashtbl.find_opt env.world.below (below_id key name) with
         | Some (_, false) when fst (split_file key) <> env.world.file -> error pos "%s" (no_pub env.world key name)
-        | found -> Option.map fst found)
+        | found -> Option.map (fun (f, _) -> Lazy.force f) found)
     | _ -> None
   in
   match if below <> None then below else Words.find env pos typ name with

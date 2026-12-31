@@ -57,8 +57,8 @@ src/scope.ml
 
 == a function without pub is named for an opaque type
 src/scope.ml
---     | Some other, _ | None, Some other -> Hashtbl.fold (fun name f found -> if is_pub other.program "value" name &&
-++     | Some other, _ | None, Some other -> Hashtbl.fold (fun name f found -> if
+--     | Some (lazy other), _ | None, Some (lazy other) -> Hashtbl.fold (fun name f found -> if is_pub other.program "value" name &&
+++     | Some (lazy other), _ | None, Some (lazy other) -> Hashtbl.fold (fun name f found -> if
 
 == a pattern hears which function gives an opaque value
 src/scope.ml

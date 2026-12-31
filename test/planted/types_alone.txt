@@ -46,8 +46,8 @@ src/files.ml
 
 == a file that only a type leads to does not count
 src/files.ml
--- if List.mem_assoc file uses then uses else uses @ [ (file, pos) ]) uses alone in
-++ if List.mem_assoc file uses || uses = [] then uses else uses @ [ (file, pos) ]) uses alone in
+--         let uses = List.filter is_new (uses @ also @ List.map (fun (_, file, pos) -> (file, pos)) alone) in
+++         let uses = List.filter is_new (uses @ also @ (if uses = [] then [] else List.map (fun (_, file, pos) -> (file, pos)) alone)) in
 
 == a case alone is that of a type in another file, if this file names it somewhere
 src/scope.ml

@@ -252,18 +252,21 @@ let each_of ?package ~read path text ~names one =
     let shared =
       {
         checked with
-        table = Hashtbl.copy checked.table; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants; open_constants = ref []; closed = table ();
-        below = table (); below_names = table (); owners = table (); has_owners = table ();
+        table = Hashtbl.copy checked.table; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants; open_constants = ref []; others = table (); closed = table ();
+        below = table (); below_names = table (); owners = table (); own_below = table (); has_owners = table ();
       }
     in
-    let others = table () and numbers = table () in
+    let numbers = table () and reaches = table () in
     let declared (source : Check.source) =
-      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); has_owners = table (); reaches = Below.start numbers source.name } in
+      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); own_below = table (); has_owners = table (); reaches = Below.start numbers source.name } in
+      List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+      Hashtbl.replace reaches source.name world.reaches;
+      let alone (name, file) = (name, file, Hashtbl.find_opt (Lazy.force (Hashtbl.find world.others file)).program.types name) in
       let found =
-        if List.exists (fun other -> not (Hashtbl.mem others other)) source.uses then Error None
+        if List.exists (fun other -> not (Hashtbl.mem world.others other)) source.uses then Error None
         else
-          match Declarations.declare ~others ~alone:source.alone world world.program ~library:false (Lazy.force source.definitions) with
-          | () -> Hashtbl.replace others source.name world; Ok world
+          match Declarations.declare ~alone:(List.map alone source.alone) world world.program ~library:false (Lazy.force source.definitions) with
+          | () -> Hashtbl.replace world.others source.name (Lazy.from_val world); Ok world
           | exception Mistake (at, message) -> has_mistake := true; Error (Some (at, message))
       in
       all_of_it ();

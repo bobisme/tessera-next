@@ -11,8 +11,8 @@ let at = { Syntax.file = ""; line = 1; col = 1 }
 let world () =
   let table () = Hashtbl.create 8 in
   {
-    Scope.table = table (); library = Declarations.new_names (); program = Declarations.new_names (); offers = Declarations.new_names (); sources = table (); done_constants = table (); open_constants = ref [];
-    closed = table (); file = ""; files = table (); alone = table (); below = table (); below_names = table (); owners = table (); has_owners = table (); reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false;
+    Scope.table = table (); library = Declarations.new_names (); program = Declarations.new_names (); offers = Declarations.new_names (); sources = table (); done_constants = table (); open_constants = ref []; others = table ();
+    closed = table (); file = ""; files = table (); alone = table (); below = table (); below_names = table (); owners = table (); own_below = table (); has_owners = table (); reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false;
   }
 
 let rec shown_value (value : T.expr) =

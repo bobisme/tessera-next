@@ -105,8 +105,8 @@ let below () =
   (* A few files at a time, in any order. *)
   let sets round =
     let set = Below.empty () and state = Random.State.make [| round |] in
-    let some = List.init (1 + (round mod 3)) (fun _ -> Random.State.int state 200) in
-    List.iter (fun k -> Below.add set numbers (name k)) some;
+    let some = List.init (if round mod 4 = 3 then Below.most_few - 1 + (round mod 9) else 1 + (round mod 4)) (fun _ -> Random.State.int state 200) in
+    List.iter (fun k -> Below.add set (fst known.(0)) (name k)) some;
     match List.find_opt (fun i -> Below.has_one_of (fst known.(i)) set <> List.exists (fun k -> List.mem k some) (snd known.(i))) (List.init 200 Fun.id) with
     | None -> None
     | Some i -> Some (Printf.sprintf "is one of %s below file%d? It says the opposite (test/walks.ml)" (String.concat " " (List.map string_of_int some)) i)

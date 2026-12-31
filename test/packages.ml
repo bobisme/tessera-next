@@ -112,6 +112,42 @@ let checked ?(whole = true) ?keep without root =
   | Error found, _ -> Error (String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> without root (Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message)) found))
   | exception Syntax.Mistake (pos, message) -> Error (without root (Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message))
 
+(* The names of a package that is the same as before are made when somebody asks for the first of them. Only main.tes changes here. For each kind of name: the same mistakes, or the same
+   code, as if nothing had been kept. *)
+let asked_of_package folder =
+  let root = Filename.concat folder "asked" ^ "/" in
+  write_all root
+    "--- app/tessera.toml\n[package]\nname = \"app\"\n[dependencies]\nshapes = { path = \"../shapes\" }\n--- app/src/main.tes\nmain(input: String) → String ← input\n--- shapes/tessera.toml\n[package]\nname = \"shapes\"\n--- shapes/src/lib.tes\npub Box\npub Key\npub Cell\npub self.box.boxOf\npub empty: Box ← ⟨size: 0, ..⟩\npub twice(n: Cell) → I64 ← n × 2\n--- shapes/src/box.tes\npub type Box ← ⟨size: I64, name: String ← \"none\"⟩\n  requires size ≥ 0\n  pub weight(box: Box) → I64 ← box.size\n  secret(box: Box) → I64 ← 0 - box.size\n  (a: Box) + (b: Box) ← ⟨..a, size: abs(a.size + b.size)⟩\npub opaque type Key ← ⟨code: I64⟩\n  pub first(n: I64) → Key ← ⟨code: n⟩\n  f\"{key}\" ← f\"key {key.code}\"\npub type Cell ← I64[0..<9]\npub boxOf(n: I64) → Box ← ⟨size: abs(n), ..⟩\npub inside(n: I64) → I64 ← n\n";
+  let main = root ^ main_file in
+  let said ?keep ?(wanted = Reach.Whole) body =
+    match Files.program ?keep ~wanted ~read:Build.try_read main (Printf.sprintf "main(input: String) → String ← f\"{%s}\"\n" body) with
+    | Ok program, _ -> Ok (fst (Lower.run program))
+    | Error found, _ -> Error (String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> Printf.sprintf "%d:%d: %s" pos.line pos.col message) found))
+    | exception Syntax.Mistake (_, message) -> Error message
+  in
+  let one (body, is_good) =
+    let fresh = said body in
+    let kept wanted = ignore (said ~keep:0 "length(input)"); said ~keep:0 ~wanted body in
+    let text = function Ok _ -> "good" | Error why -> why in
+    Harness.check ("a package, and main asks for " ^ body) ~got:(Printf.sprintf "%b: %s, the same: %b %b" (Result.is_ok fresh) (text (kept Whole)) (kept Whole = fresh) (kept Main = fresh)) ~wanted:(Printf.sprintf "%b: %s, the same: true true" is_good (text fresh))
+  in
+  List.iter one
+    [
+      ("shapes.boxOf(2)", true);
+      ("shapes.boxOf(2) + shapes.empty", true);
+      ("weight(shapes.boxOf(2))", true);
+      ("shapes.Box⟨size: 1, ..⟩", true);
+      ("shapes.Box.make(⟨size: length(input), name: input⟩)", true);
+      ("shapes.Key.first(3)", true);
+      ("map([1, 2], n ↦ shapes.boxOf(n).size)", true);
+      ("shapes.twice(4)", true);
+      ("shapes.twice(9)", false);
+      ("shapes.inside(1)", false);
+      ("shapes.Box.secret(shapes.empty)", false);
+      ("shapes.Key⟨code: 3⟩", false);
+      ("shapes.boxOf(2) + 1", false);
+    ]
+
 (* What check, test and run have kept must not outlive a change in a package, in what it offers or in what it may do. *)
 let kept_command tessera folder =
   let root = Filename.concat folder "keeps" ^ "/" in

@@ -35,7 +35,8 @@ use 31. More than half of the 37 and the 31 are proofs of promises, lengths and 
 2. Then effects: they are worked out for the whole program each time, though nothing has changed. That is nearly half of "nothing changed". **Done on
    2026-12-30: kept for each file with what they hang on.** After both, 3.6 M lines: first check 26 s and 7.5 GB, nothing changed 0.8 s and 0.9 GB, one body in
    the middle 2.3 s, one signature that only `main` can see 4.0 s, one in the file that all use 22 s.
-3. (On paper: [kept by name](kept-by-name.md), after `use` is gone.) Keys for each definition help where a signature changes that many see and few use: there nearly everything is done for nothing. They do nothing for 1 and 2.
+   **Since 2026-12-31** a changed file makes only the names that it asks for ([kept by name](kept-by-name.md)): at 3.6 M lines one body in the middle costs 19 % more than nothing changed, instead of 149 %. Nothing changed itself costs 8 % more.
+3. (On paper: piece 2 of [kept by name](kept-by-name.md).) Keys for each definition help where a signature changes that many see and few use: there nearly everything is done for nothing. They do nothing for 1 and 2.
 4. 0.2 s for 3.6 M lines, as Blood says of itself, is out of reach as long as each run reads all files and what is known of them: that alone is 0.9 s. It would need
    a process that stays, or one file for all that is kept, of which only some parts are read.
 

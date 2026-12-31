@@ -231,7 +231,8 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
     in
     List.filter_map one wanted
   in
-  (* `chain`: the files on the way here, the last one first. *)
+  (* `chain`: the files on the way here, the last one first. `on_way`: the same without an order, since the way can be as long as the program has files. *)
+  let on_way = Hashtbl.create 64 in
   let rec visit chain name path text =
     noted path text;
     bytes := !bytes + String.length text;
@@ -245,9 +246,13 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
         let is_test = function RowTest _ | BlockTest _ | Property _ -> true | _ -> false in
         let definitions = if package = "" then definitions else lazy (List.filter (fun one -> not (is_test one)) (Lazy.force definitions)) in
         let alone = alone (List.hd chain) wanted in
-        let uses = if name = "" then uses @ List.filter_map (fun file -> if List.mem_assoc file uses then None else Some (file, { file = path; line = 1; col = 1 })) also else uses in
-        let uses = List.fold_left (fun uses (_, file, pos) -> if List.mem_assoc file uses then uses else uses @ [ (file, pos) ]) uses alone in
+        let also = if name = "" then List.map (fun file -> (file, { file = path; line = 1; col = 1 })) also else [] in
+        let named = Hashtbl.create 16 in
+        let is_new (file, _) = (not (Hashtbl.mem named file)) && (Hashtbl.replace named file (); true) in
+        let uses = List.filter is_new (uses @ also @ List.map (fun (_, file, pos) -> (file, pos)) alone) in
+        Hashtbl.replace on_way (List.hd chain) ();
         List.iter (fun (other, pos) -> follow chain pos other) uses;
+        Hashtbl.remove on_way (List.hd chain);
         let alone = List.map (fun (name, file, _) -> (name, file)) alone in
         let uses = List.map fst uses in
         let others = lazy (List.concat_map (fun other -> [ other; Lazy.force (Hashtbl.find offers other) ]) uses) in
@@ -257,7 +262,8 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
         let is_lib = if package = "" then name = "" && first = "lib" && has_package else snd (Types.split_package name) = "lib" in
         let key = lazy (if is_large () then Some (Kept.digest ([ Lazy.force !Kept.compiler; name; path; text; string_of_bool is_lib ] @ Lazy.force others)) else None) in
         let outline = lazy (Kept.outline (Lazy.force header)) in
-        sources := { Check.name; path; is_lib; text = Digest.string text; uses; alone; definitions; outline; signatures = lazy (Lazy.force header).Kept.signatures; key } :: !sources
+        let index = lazy (Lazy.force header).Kept.index in
+        sources := { Check.name; path; is_lib; text = Digest.string text; uses; alone; definitions; outline; index; signatures = lazy (Lazy.force header).Kept.signatures; key } :: !sources
   and with_header packages path text =
     let large = is_large () in
     let key = lazy (Kept.digest (Lazy.force !Kept.compiler :: path :: text :: packages)) in
@@ -281,7 +287,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
         is_told := true
     | Package _ ->
     if other = List.hd chain then mistake pos (Printf.sprintf "this file is self.%s itself: its own names have nothing in front" file)
-    else if List.mem other chain then
+    else if Hashtbl.mem on_way other then
       mistake pos (Printf.sprintf "files that use each other in a circle are not built yet: %s" (String.concat " → " (List.rev_map (fun one -> snd (Types.split_package one)) (other :: chain))))
     else if not (Hashtbl.mem seen other) then
       match read_once other with

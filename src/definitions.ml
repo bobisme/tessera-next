@@ -348,8 +348,9 @@ let opaque_in env ty =
   go ty
 
 let refuse_opaque env pos key =
-  let makes id ((f : signature), pub) found =
-    if pub && String.starts_with ~prefix:(below_id key "") id && f.ptypes <> [] && not (Scope.is_json (snd (split_name id))) then
+  let makes id (f, pub) found =
+    if pub && String.starts_with ~prefix:(below_id key "") id && (Lazy.force f).ptypes <> [] && not (Scope.is_json (snd (split_name id))) then
+      let f = Lazy.force f in
       match look f.result with
       | Con (other, parts) when (other = key || List.exists (fun ty -> match look ty with Con (part, _) -> part = key | _ -> false) parts) && not (is_about key f) -> (id, f) :: found
       | _ -> found

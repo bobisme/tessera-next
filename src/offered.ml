@@ -31,7 +31,7 @@ let check world ~below definitions =
   in
   let of_function (f : signature) = List.find_map hidden (f.ptypes @ [ f.result ]) in
   let below key =
-    let one (id, f) = Option.map (fun hidden -> (title id, hidden)) (of_function f) in
+    let one (id, f) = Option.map (fun hidden -> (title id, hidden)) (of_function (Lazy.force f)) in
     match List.sort compare (List.filter_map one (Hashtbl.find_all below key)) with one :: _ -> Some one | [] -> None
   in
   let of_type name key =

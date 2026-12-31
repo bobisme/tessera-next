@@ -200,8 +200,8 @@ src/calls.ml
 
 == make of a public type is hidden
 src/declarations.ml
---           Hashtbl.replace world.below id (f, pub))
-++           Hashtbl.replace world.below id (f, pub && false))
+--           Hashtbl.replace world.below id (Lazy.from_val f, pub))
+++           Hashtbl.replace world.below id (Lazy.from_val f, pub && false))
 
 == a rule with a quotient of F64 cannot stop
 src/typed.ml

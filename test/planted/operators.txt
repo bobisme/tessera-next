@@ -45,8 +45,8 @@ src/declarations.ml
 
 == an operator between two types stands below both
 src/declarations.ml
---             | Some (f, _) when List.for_all2
-++             | Some (f, _) when s.where <> [] && List.for_all2
+--             | Some f when List.for_all2
+++             | Some f when s.where <> [] && List.for_all2
 
 == a generic function takes a type that lacks something
 src/types.ml

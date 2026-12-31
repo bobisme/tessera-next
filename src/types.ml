@@ -67,6 +67,15 @@ let attempt ?(keep = fun _ -> true) ?(steps = ref []) work =
       back ());
   found
 
+(* For what stays, although somebody needs it for the first time while he tries something out. *)
+let apart work =
+  let outer = !trying and before = !undo in
+  trying := false;
+  undo := [];
+  Fun.protect work ~finally:(fun () ->
+      trying := outer;
+      undo := before)
+
 (* Does the steps of an attempt that was taken back once more, and takes them back again. Nothing else may have changed. *)
 let again steps =
   List.iter (fun step -> step ()) (List.rev steps);

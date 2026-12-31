@@ -1,15 +1,12 @@
 == a function below a type is found only if a function of its file is named
-src/declarations.ml
---     Option.iter (Hashtbl.replace names.types name) (Hashtbl.find_opt other.program.types name);
---     Below.use world.reaches other.reaches
-++     Option.iter (Hashtbl.replace names.types name) (Hashtbl.find_opt other.program.types name)
+src/check.ml
+--       List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+++       List.iter (fun other -> if not (List.exists (fun (_, file) -> file = other) source.alone) then Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
 
 == a function below a type behind another file is not seen
-src/declarations.ml
---           Hashtbl.replace world.files ("self." ^ file) other;
---           Below.use world.reaches other.reaches
-++           Hashtbl.replace world.files ("self." ^ file) other;
-++           (let n = Hashtbl.find world.reaches.numbers file in Bytes.set_uint8 world.reaches.bits (n / 8) (Bytes.get_uint8 world.reaches.bits (n / 8) lor (1 lsl (n land 7))))
+src/check.ml
+--       List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+++       List.iter (fun other -> Option.iter (fun n -> Bytes.set_uint8 world.reaches.bits (n / 8) (Bytes.get_uint8 world.reaches.bits (n / 8) lor (1 lsl (n land 7)))) (Hashtbl.find_opt world.reaches.numbers other)) source.uses;
 
 == a second name finds itself only directly
 src/type_names.ml

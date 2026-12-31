@@ -1,0 +1,5 @@
+# deep.tes names it only in a body, so nobody makes the names here. All the same, others see that there is a line with a value of a type on the right of +.
+
+pub type Slope ← ⟨up: I64⟩
+  (k: I64) + (slope: Slope) ← ⟨up: k + slope.up⟩
+pub steep(n: I64) → I64 ← (n + Slope⟨up: 1⟩).up

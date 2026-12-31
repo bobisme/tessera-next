@@ -1,0 +1,50 @@
+== a default of a type in a file that nobody has asked for is not there
+src/calls.ml
+--   if is_default name then Option.iter (fun other -> ignore (Lazy.force other)) (Hashtbl.find_opt env.world.others (fst (split_file name)));
+++   ignore is_default;
+
+== another name of a type in a file that is the same as before counts as a type
+src/check.ml
+--         else List.find_map (fun (own, _, is_alias) -> if own = name && not is_alias then
+++         else List.find_map (fun (own, _, is_alias) -> if own = name && not (is_alias && false) then
+
+== a type without pub in a file that is the same as before can be named
+src/check.ml
+--     List.iter (fun (name, pub, is_alias) -> if not (pub || is_alias) then Hashtbl.replace shared.closed (key name) ()) index.named;
+++     List.iter (fun (name, pub, is_alias) -> if not (pub || is_alias) then ignore (key name)) index.named;
+
+== a file that is the same as before offers no Type.make
+src/check.ml
+--       if d.makes && not (Hashtbl.mem shared.below (maker_id type_key)) then
+++       if d.makes && Hashtbl.mem shared.below (maker_id type_key) then
+
+== a function without pub below a type of a file that is the same as before can be called
+src/kept.ml
+-- Some (owner, own, pub || Scope.counts_everywhere own, takes_it owner params)) | _ -> None) parts;
+++ Some (owner, own, pub || true, takes_it owner params)) | _ -> None) parts;
+
+== a file does not see the types of those that are two steps away
+src/check.ml
+--       List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+++       List.iter (fun other -> if fresh then Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+
+== a package that is the same as before offers nothing
+src/check.ml
+--         (match Types.apart (fun () -> declare ~is_lib:source.is_lib ~alone:(alone_in source) world world.program ~library:false (Lazy.force source.outline)) with
+++         (match Types.apart (fun () -> declare ~is_lib:false ~alone:(alone_in source) world world.program ~library:false (Lazy.force source.outline)) with
+
+== what stands further down in a file that is the same as before is made while the file itself is made
+src/declarations.ml
+--             let is_made f = Lazy.is_val f || fst (split_file home) <> world.file in
+++             let is_made f = Lazy.is_val f || home <> "" in
+
+== operators without pub do not count in other files if their file is the same as before
+src/kept.ml
+-- Some (owner, own, pub || Scope.counts_everywhere own, takes_it owner params)) | _ -> None) parts;
+++ Some (owner, own, pub, takes_it owner params)) | _ -> None) parts;
+
+== a file that uses one with a mistake in its names does not count as one
+src/check.ml
+--       if not sure then (
+--         Hashtbl.replace failed source.name ();
+++       if not sure then (

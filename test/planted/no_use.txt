@@ -10,10 +10,10 @@ src/parser.ml
 
 == nobody hears who gives an opaque type that stands alone
 src/scope.ml
---     | Some other, _ | None, Some other -> Hash
-++     | None, Some other when other.file = "" -> found
+--     | Some (lazy other), _ | None, Some (lazy other) -> Hash
+++     | None, Some (lazy other) when other.file = "" -> found
 ++     | None, Some _ -> found
-++     | Some other, _ -> Hash
+++     | Some (lazy other), _ -> Hash
 
 == a module of the library has no std in a type that is shown
 src/types.ml

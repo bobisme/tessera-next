@@ -1,0 +1,7 @@
+# Other names of types. Whoever uses one needs this whole file, so they do not stand in deep.tes.
+
+pub type Cell ← I64[0..<9]
+pub type Boxes ← Array Box
+pub type Twice a ← (a, a)
+
+pub twice(n: I64) → Twice I64 ← (n, n)

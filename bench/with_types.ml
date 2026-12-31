@@ -85,7 +85,7 @@ let cases_of world key = match Hashtbl.find_opt world.table key with Some { shap
 let types_of world ~library m own =
   let among types front = Hashtbl.fold (fun name key found -> if List.mem own (cases_of world key) then (front ^ name, key) :: found else found) types [] in
   match Hashtbl.find_opt world.files m with
-  | Some other -> among other.program.types (m ^ ".")
+  | Some (lazy other) -> among other.program.types (m ^ ".")
   | None -> ( match if library || m <> "" then [] else among world.program.types "" with [] -> List.filter (fun (name, _) -> library || not (has world.program "type" name)) (among world.library.types "") | found -> found)
 
 (* What to take out at a place, and what to put there. *)
@@ -131,8 +131,8 @@ let moved edits line col =
 
 let new_world () =
   let some n = Hashtbl.create n in
-  { table = some 64; library = new_names (); program = new_names (); offers = new_names (); sources = some 64; done_constants = some 64; open_constants = ref []; closed = some 16; file = ""; files = some 4;
-    alone = some 4; below = some 16; below_names = some 16; owners = some 1; has_owners = some 8; reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false }
+  { table = some 64; library = new_names (); program = new_names (); offers = new_names (); sources = some 64; done_constants = some 64; open_constants = ref []; others = some 8; closed = some 16; file = ""; files = some 4;
+    alone = some 4; below = some 16; below_names = some 16; owners = some 8; own_below = some 8; has_owners = some 8; reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false }
 
 let edits_of world ~library definitions = List.filter_map (edit world ~library) (List.concat_map in_definition definitions)
 
@@ -149,16 +149,19 @@ let program_edits ~read path text =
   let { Files.sources; mistakes; _ } = Files.load ~package:Manifest.somewhere ~read path text in
   List.iter (fun ((pos : pos), why) -> note pos "%s" why) mistakes;
   let shared = { (new_world ()) with table = Hashtbl.copy checked.table; library = checked.library; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants } in
-  let others = Hashtbl.create 16 and failed = Hashtbl.create 4 and numbers = Hashtbl.create 64 in
+  let failed = Hashtbl.create 4 and numbers = Hashtbl.create 64 and reaches = Hashtbl.create 64 in
   List.map
     (fun (source : Check.source) ->
-      let world = { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name } in
+      let world = { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; own_below = Hashtbl.create 8; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name } in
+      List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+      Hashtbl.replace reaches source.name world.reaches;
+      let alone (name, file) = (name, file, Hashtbl.find_opt (Lazy.force (Hashtbl.find world.others file)).program.types name) in
       let definitions = Lazy.force source.definitions in
       (* As there: nothing is looked up through a file with a mistake in its names. *)
       let fail pos why = Hashtbl.replace failed source.name (); note pos "%s" why in
       if List.exists (Hashtbl.mem failed) source.uses then fail { file = source.path; line = 0; col = 0 } "uses a file with a mistake"
-      else (match declare ~others world world.program ~library:false definitions with () -> () | exception Mistake (pos, why) -> fail pos why);
-      Hashtbl.replace others source.name world;
+      else (match declare ~alone:(List.map alone source.alone) world world.program ~library:false definitions with () -> () | exception Mistake (pos, why) -> fail pos why);
+      Hashtbl.replace world.others source.name (Lazy.from_val world);
       (source.path, edits_of world ~library:false definitions))
     sources
 

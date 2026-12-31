@@ -15,8 +15,8 @@ src/show.ml
 
 == show asks only the file that nobody uses first
 src/files.ml
---         let uses = if name = "" then uses @
-++         let also = List.take 1 also in let uses = if name = "" then uses @
+--         let also = if name = "" then
+++         let also = List.take 1 also in let also = if name = "" then
 
 == show does not say which files do not check
 src/show.ml

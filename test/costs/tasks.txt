@@ -1,3 +1,3 @@
-25 tasks
-18 tasks, evaluator
-83 tasks, native
+26 tasks
+20 tasks, evaluator
+94 tasks, native

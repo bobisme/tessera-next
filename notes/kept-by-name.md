@@ -1,6 +1,6 @@
 # Kept results by the names that a file uses (bn-c9vj)
 
-On paper only, 2026-12-30, after bn-2lvh and kept effects. Measured on 3.6 M lines in 12,081 generated files; seconds of CPU.
+Piece 1 is built since 2026-12-31, piece 2 only on paper; written on 2026-12-30, after bn-2lvh and kept effects. Measured on 3.6 M lines in 12,081 generated files; seconds of CPU.
 
 **Where the time goes now**
 
@@ -15,6 +15,16 @@ On paper only, 2026-12-30, after bn-2lvh and kept effects. Measured on 3.6 M lin
 **1. The names of a file are made when somebody asks for them.** Today a changed file needs the outlines of all files below it, since names can come through others (`pub use`), and `use` decides which functions below types count. Without
 `use` (bn-2rhm) neither is left: `self.report.total` says its file, the type of a value says where its functions stand, and types that stand alone need one list of all `pub` types, which comes from the headers that are read anyway.
 So a name leads straight to one file. Expected: one body 0.6 to 0.7 instead of 1.8 to 2.0. `Below` and `reaches` go. With `use` the same would need copies of imported names that are thrown away in a few days.
+
+**Built like this:** `Kept.index` has the types and the functions below types of each file, and that is all that a file which is the same as before puts into the tables at first (`declare_later` in
+`src/check.ml`). `world.others`, `files`, `alone` and the signatures in `below` are lazy: the first question for a name of such a file runs `Declarations.declare` over its outline, a package's too.
+That can happen while somebody tries something out, so it stays when the trial is taken back (`Types.apart`). Whoever adds a table to `world` that `declare` fills has to say what of it stands in
+the index. `reaches` stays: which files count for functions below types comes from `uses` alone. `./check kept` and the list `asked` in `test/kept_same.ml` compare with a fresh check.
+
+| 10⁹ instructions, main of 2026-12-31 without and with it | nothing changed | one body in the middle |
+|---|---|---|
+| 1.0 M lines, 3,402 files | 3.3 → 3.5 | 8.3 → 4.2 |
+| 3.6 M lines, 12,245 files | 12.5 → 13.6 | 31.2 → 16.2 |
 
 **2. The key of a file is its own text. Beside the result stands what it has asked for:** each name of another file, with the digest of its signature or type. This is how the bodies that count for an answer are kept today, only for names.
 A result holds if all of them are the same. Expected for the signature that nobody uses: 0.8 instead of 21.7; for one that 120 files use: 0.2 more, since a file of 300 lines costs 1.6 ms.
