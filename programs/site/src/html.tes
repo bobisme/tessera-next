@@ -100,6 +100,8 @@ colored(code: String) → String ← join(
 test "all blocks"
   goals ← Dict.from([("b.md", Goal.To("b.html?\"")), ("c", OnlyWords)])
   shown(text: String) → String ← blocks(markdown.parsed(text), goals)
+  # A line below a text makes no heading here, but nothing pairs up across it.
+  assert shown("a `\n===\nb `") = "<p>a `\n===</p>\n<p>b `</p>"
   assert shown("# A `<b>`") = "<h1 id=\"a-b\">A <code>&lt;b&gt;</code></h1>"
   assert shown(
     "[a & b](b.md '\"<') [d](c)"
