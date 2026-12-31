@@ -905,3 +905,5 @@
 1798696245985639	tessera-6rf/sub-r06	itc:AQ		item.create	bn-2a67	{"kind":"bug","title":"The evaluator collects all memory (Gc.full_major in src/outside.ml start_program) each time a program starts while another is read"}	blake3:cRWaWDxZbpoEAGOR_u3FofVP_jW1cntkWXNyajwiBN8
 1798696246309064	tessera-6rf/sub-r06	itc:AQ		item.move	bn-250q	{"state":"doing"}	blake3:oUcN56idQuhTiUQyT65Y401FfxhQ7WBabL5MVFLtbTY
 1798696246336151	tessera-6rf/sub-r06	itc:AQ		item.assign	bn-250q	{"action":"assign","agent":"tessera-6rf/sub-r06"}	blake3:fZItu7CZ_iKdUXsNG1STn-mYCY1i58SkSQxqsunJFvs
+1798696373972181	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-3pn5	{"body":"In main as 4b114bd8: 24.7 G after an edit instead of 29.5, 51.9 G for ./check all. Reviewed: land."}	blake3:6GR4d2ZoBRmQwC04gARGoD894TjGjlz7ho8IZc3wUuU
+1798696374121361	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-3pn5	{"state":"done"}	blake3:o2QOFuGrjN4DcrSR5KBDhFNc2dm5bCt5whLqmzK0M6w
