@@ -111,7 +111,7 @@ main(input: String) → String ← f"{apply(n ↦ (n, length(input)), 10, 0)}"
 == a function with values that nobody calls
 go(n: I64, total: I64) → I64 ←
   more(k: I64) → I64 ← if k > 1000 then more(k - n) else k + n + total
-  if n = 0 then total else go(n - 1, if n > 100 then more(n) + more(1) else total + n)
+  if n = 0 then (if total > 100 then more(1) else total) else go(n - 1, if n > 100 then more(n) + more(1) else total + n)
 main(input: String) → String ← f"{go(10, 0)}"
 -- line 2 function: new 11, of bytes 32, here 11, saved 11, drop 11
 
@@ -120,7 +120,7 @@ go(n: I64, total: I64) → I64 ←
   add(k: I64, sum: I64) → I64 ← if k = 0 then sum else add(k - 1, sum + n + total)
   if n = 0 then total else go(n - 1, remainder(add(3, 0), 1000))
 main(input: String) → String ← f"{go(10, length(input))}"
--- line 2 function: new 11, of bytes 32, here 11, saved 11, drop 11
+-- line 2 function: new 10, of bytes 32, here 10, saved 10, drop 10
 
 == a local function that is given to another one
 apply(f: I64 → I64, n: I64) → I64 ← if n > 1000 then apply(f, 1) else f(n)
@@ -128,7 +128,7 @@ go(n: I64, total: I64) → I64 ←
   add(k: I64) → I64 ← if k = 0 then n else add(k - 1)
   if n = 0 then total else go(n - 1, total + apply(add, 3))
 main(input: String) → String ← f"{go(10, length(input))}"
--- line 3 function: new 11, of bytes 24, here 1, saved 1, at once 10, drop 11
+-- line 3 function: new 10, of bytes 24, at once 10, drop 10
 
 == a tuple that a function gets and takes apart at once, and one that is handed on before
 open(both: (I64, I64)) → I64 ←
@@ -259,6 +259,137 @@ go(xs: Array I64 [n], i: I64[0..]) → Array I64 [n] ← if i = 0 then xs else g
 main(input: String) → String ← f"{sum(go([1, 2, 3, length(input)], 10))}"
 -- line 3 array: new 1
 -- line 3 items: new 1
+== what only one branch needs is made only there: nine of ten times nobody needs the tuple
+found(n: I64) → Option (I64, I64) ← if n > 90 then found(n - 1) else if n = 5 then None else Some((n, 1))
+go(n: I64, all: I64) → I64 ←
+  if n = 0 then all else
+    spare ← (n, n)
+    go(n - 1, all + getOr(found(n), spare).0)
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 1 Option: new 9, of bytes 24, returned 9, saved 9
+-- line 1 tuple: new 9, of bytes 24, returned 9, parts 9, saved 9, drop 9
+-- line 4 tuple: new 1, of bytes 24, here 1, saved 1, drop 1
+
+== also one that a function makes, and one that is made of another one that nobody else needs
+type Why ← ⟨place: (I64, I64), all: Array I64⟩
+why(n: I64, all: Array I64) → Why ← ⟨place: (n, 1), all⟩
+found(n: I64) → Option I64 ← if n > 90 then found(n - 1) else if n = 5 then None else Some(n)
+go(n: I64, all: I64) → I64 ←
+  if n = 0 then all else
+    one ← [n]
+    go(n - 1, all + (match okOr(found(n), why(n, one))
+      Ok(k) → k
+      Err(w) → length(w.all)))
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 2 Why: new 1, of bytes 24, returned 1, parts 1, saved 1
+-- line 2 tuple: new 1, of bytes 24, returned 1, parts 1, saved 1
+-- line 3 Option: new 9, of bytes 24, returned 9, saved 9
+-- line 6 array: new 1
+-- line 6 items: new 1
+
+== but not one that both sides need
+go(n: I64, all: Array (Array I64)) → Array (Array I64) ←
+  if n = 0 then all else
+    one ← [n]
+    go(n - 1, if n > 5 then [..all, one] else [one])
+main(input: String) → String ← f"{go(10, [])}"
+-- line 3 array: new 10
+-- line 3 items: new 10
+-- line 4 array: new 5
+-- line 4 items: new 7, moved 1
+-- line 5 array: new 1
+
+== nor behind something that writes to what it is made of: the array has one holder and grows in its place
+type Sizes ← ⟨count: I64, twice: (I64, I64)⟩
+sizes(xs: Array I64) → Sizes ← ⟨count: length(xs), twice: (length(xs), 2)⟩
+go(n: I64, xs: Array I64) → I64 ←
+  if n = 0 then length(xs) else
+    before ← sizes(xs)
+    ys ← [..xs, n]
+    if length(ys) = 5 then before.count + before.twice.1 else go(n - 1, ys)
+main(input: String) → String ← f"{go(10, [])}"
+-- line 2 Sizes: new 5, of bytes 24, returned 5, saved 5, drop 5
+-- line 2 tuple: new 5, of bytes 24, returned 5, parts 5, saved 5
+-- line 6 items: new 2, moved 1
+-- line 8 array: new 1
+
+== nor if it is made of an item: the array would be held for it while somebody writes to it
+go(n: I64, xs: Array String, all: I64) → I64 ←
+  if n = 0 then all else match xs
+    [first, ..] →
+      why ← f"first {first}"
+      ys ← [..xs, "x"]
+      if length(ys) = 5 then length(why) else go(n - 1, ys, all)
+    _ → all
+main(input: String) → String ← f"{go(10, [f"a{input}"], 0)}"
+-- line 5 items: new 2, moved 2
+-- line 8 array: new 1
+-- line 8 items: new 1
+
+== one that is made of a number of the array may stand behind it
+go(n: I64, xs: Array I64, all: I64) → I64 ←
+  if n = 0 then all else match xs
+    [first, ..] →
+      why ← f"first {first}"
+      ys ← [..xs, n]
+      if length(ys) = 5 then length(why) else go(n - 1, ys, all)
+    _ → all
+main(input: String) → String ← f"{go(10, [length(input)], 0)}"
+-- line 5 items: new 2, moved 2
+-- line 8 array: new 1
+-- line 8 items: new 1
+
+== a function does not come into the place of its call with a record that is needed behind it: `s` would hold `items`, and each round copy them
+type S ← ⟨name: String, items: Array I64, n: I64, a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64⟩
+pick(c: I64, a: S, b: S) → S ← if c = 5 then b else a
+go(k: I64, c: I64, start: Array I64) → I64 ←
+  if k = 0 then length(start) else
+    items ← reverse(start)
+    s: S ← ⟨name: f"{k}", items, n: k, a: c, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7⟩
+    size ← length(pick(c, s, ⟨name: f"b{k}", items: [k], n: k, a: c, b: 2, c: 3, d: 4, e: 5, f: 6, g: 8⟩).name)
+    guard size > 0 else 3
+    more ← [..items, k]
+    if more[0] = -5 then s.n + size else go(k - 1, c, more)
+main(input: String) → String ← f"{go(10, length(input), [length(input), 1, 2])}"
+-- line 6 S: new 10, of bytes 88, passed 10, drop 10
+-- line 7 S: new 10, of bytes 88, at once 10, drop 10
+-- line 7 array: new 10
+-- line 7 items: new 10
+-- line 9 items: new 10, moved 10
+-- line 11 array: new 1
+-- line 11 items: new 1
+
+== nor with an item, whose array would be held and copied in each round
+pick(c: I64, a: String, b: String) → String ← if c = 0 then a else b
+go(n: I64, c: I64, xs: Array String) → I64 ←
+  match xs
+    [head, ..] if n > 0 →
+      guard c = 0 else 1
+      v ← pick(c, head, f"spare {n}")
+      more ← [..xs, f"{n}"]
+      if length(v) = 77 then 5 else go(n - 1, c, more)
+    _ → length(xs)
+main(input: String) → String ← f"{go(10, length(input), [f"a{input}", "b", "c"])}"
+-- line 7 items: new 3, moved 3
+-- line 10 array: new 1
+-- line 10 items: new 1
+
+== nor with what its caller has given: that would stay until the end, and here `pick` lets it go in front of the second array
+type Row ← ⟨items: Array I64, n: I64⟩
+pick(c: I64, a: Row, b: Row) → Row ← if c = 5 then a else b
+work(k: I64, r: Row) → I64 ←
+  size ← pick(k, r, ⟨items: [k], n: k⟩).n
+  xs ← reverse([k, size, 3])
+  xs[0] + size
+main(input: String) → String ← f"{work(length(input), ⟨items: [length(input), 5], n: 7⟩)}"
+-- line 4 Row: new 1, of bytes 24, passed 1, drop 1
+-- line 4 array: new 1
+-- line 4 items: new 1
+-- line 5 array: new 1
+-- line 5 items: new 1
+-- line 7 Row: new 1, of bytes 24, passed 1, drop 1
+-- line 7 array: new 1
+-- line 7 items: new 1
 
 == what is made of constants only stands in the program: the array, the records in it and their texts
 type Command ← ⟨name: String, marks: Array I64⟩
@@ -297,3 +428,67 @@ main(input: String) → String ←
 -- line 16 T: new 1, of bytes 32, shared 1, dup 1
 -- line 17 T: new 1, of bytes 32, shared 1, dup 1
 -- line 18 T: new 1, of bytes 32, at once 1, drop 1
+
+== nor with a case around an item: in its place that is the item again
+go(k: I64, xs: Array String) → I64 ←
+  match xs
+    [head, ..] if k > 0 →
+      v ← getOr(Some(head), f"spare {k}")
+      more ← [..xs, f"{k}"]
+      if length(v) = 77 then 5 else go(k - 1, more)
+    _ → length(xs)
+main(input: String) → String ← f"{go(10, [f"a{input}", "b", "c"])}"
+-- line 4 Option: new 10, of bytes 24, at once 10, drop 10
+-- line 5 items: new 3, moved 3
+-- line 8 array: new 1
+-- line 8 items: new 1
+
+== nor if its code does not need all that it gets, as `p` with a 1 for `c`: `p` would not be made then, and `r` stay until the end
+type Row ← ⟨items: Array I64, n: I64⟩
+pick(c: I64, a: Row, b: Row) → Row ← if c = 5 then a else b
+size(c: I64, m: I64, a: Row, b: Row) → I64 ← if c = 5 then length(a.items) else if m = 3 then length(b.items) else 7
+work(k: I64, r: Row) → I64 ←
+  p ← pick(k + 5, r, ⟨items: [k], n: 2⟩)
+  n ← size(1, k, p, ⟨items: [k, 2], n: k⟩)
+  xs ← reverse([k, n, 3])
+  xs[0]
+main(input: String) → String ← f"{work(length(input), ⟨items: [length(input), 5], n: 7⟩)}"
+-- line 5 Row: new 1, of bytes 24, at once 1, drop 1
+-- line 5 array: new 1
+-- line 5 items: new 1
+-- line 6 Row: new 1, of bytes 24, at once 1, drop 1
+-- line 6 array: new 1
+-- line 6 items: new 1
+-- line 7 array: new 1
+-- line 7 items: new 1
+-- line 9 Row: new 1, of bytes 24, passed 1, drop 1
+-- line 9 array: new 1
+-- line 9 items: new 1
+
+== what a function gives and nobody needs is made all the same: else `r` would only be lent, and stay until the end
+type Row ← ⟨items: Array I64, n: I64⟩
+pick(c: I64, a: Row, b: Row) → Row ← if c = 5 then a else b
+work(k: I64, r: Row) → I64 ←
+  _ ← pick(k, r, ⟨items: [k], n: k⟩)
+  xs ← reverse([k, 2, 3])
+  xs[0]
+main(input: String) → String ← f"{work(length(input), ⟨items: [length(input), 5], n: 7⟩)}"
+-- line 4 Row: new 1, of bytes 24, passed 1, drop 1
+-- line 4 array: new 1
+-- line 4 items: new 1
+-- line 5 array: new 1
+-- line 5 items: new 1
+-- line 7 Row: new 1, of bytes 24, passed 1, drop 1
+-- line 7 array: new 1
+-- line 7 items: new 1
+
+== a text that an array is joined to holds nothing of the array, so it is made before something is written behind the array
+go(n: I64, c: I64, rows: Array String) → I64 ←
+  if n = 0 then length(rows) else
+    all ← join(rows, " ")
+    more ← [..rows, f"{n}"]
+    if c = 1 then length(all) + length(f"{all}{n}") else go(n - 1, c, more)
+main(input: String) → String ← f"{go(10, length(input), [f"a{input}", "b", "c"])}"
+-- line 4 items: new 3, moved 3
+-- line 6 array: new 1
+-- line 6 items: new 1

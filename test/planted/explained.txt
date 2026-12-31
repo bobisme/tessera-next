@@ -212,3 +212,8 @@ src/explain.ml
 src/explain.ml
 --       makes (if is_append then Joined else Held_or when_full) others;
 ++       makes (if is_append && false then Joined else Held_or when_full) others;
+
+== a second name behind a test that is known stays, as one more holder
+src/memory.ml
+--       | Sure (vs, Var w) -> Sure (vs, share t is known (M.add v w names) b)
+++       | Sure (vs, Var w) when M.mem (-1) names -> Sure (vs, share t is known (M.add v w names) b)

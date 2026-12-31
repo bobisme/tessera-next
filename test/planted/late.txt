@@ -1,0 +1,55 @@
+== a sum moves as well, and does not stop any more
+src/late.ml
+--   | Join _ | Object _ | Array _ | Closure (_, _ :: _, _) -> true (* their operands have names *)
+++   | Checked _ | Join _ | Object _ | Array _ | Closure (_, _ :: _, _) -> true (* their operands have names *)
+
+== a function that may stop moves
+src/late.ml
+--   | Checked _ | Finite _ | Stop _ | StopNumbers _ | Apply _ -> false
+++   | Finite _ | Stop _ | StopNumbers _ | Apply _ -> false
+
+== what a function calls is not asked
+src/late.ml
+--   | Call (f, _, _) -> is_quiet_function t f
+--   | e -> List.for_all (is_quiet t) (parts e)
+++   | e -> List.for_all (is_quiet t) (parts e)
+
+== a function that is a value counts as one that cannot stop
+src/late.ml
+--   | Runtime (f, es, _) -> makes_text f es
+--   | Call (f, _, _) -> is_quiet_function t f
+--   | _ -> false
+++   | Runtime (f, es, _) -> makes_text f es
+++   | Call (f, _, _) -> is_quiet_function t f
+++   | Apply _ -> true
+++   | _ -> false
+
+== any number of places
+src/late.ml
+--   | "F64_formatFixed", [ _; Int places ] -> 0L <= places && places <= 1000L
+++   | "F64_formatFixed", _ -> true
+
+== a function that gives an F64 that may get too large counts as one that cannot stop
+src/late.ml
+--   | Checked _ | Finite _ | Stop _ | StopNumbers _ | Apply _ -> false
+++   | Checked _ | Stop _ | StopNumbers _ | Apply _ -> false
+
+== a function that calls one that it was given counts as one that cannot stop
+src/late.ml
+--   | Checked _ | Finite _ | Stop _ | StopNumbers _ | Apply _ -> false
+++   | Checked _ | Finite _ | Stop _ | StopNumbers _ -> false
+
+== a function with an effect moves
+src/late.ml
+--   | Runtime (f, es, _) -> makes_text f es || only_asks f
+++   | Runtime _ -> true
+
+== how often a name is used is not counted anew where a function came in
+src/late.ml
+--             List.iter (fun (call, code) -> tally t.uses (-1) call; tally t.uses 1 code; t.room <- t.room - size code) t.swapped;
+++             List.iter (fun (_, code) -> t.room <- t.room - size code) t.swapped;
+
+== a function that did not come in after all is counted
+src/late.ml
+--   match place t ~inside v a n e with Some e -> e | None -> t.swapped <- before; Let (v, a, e)
+++   match place t ~inside v a n e with Some e -> e | None -> ignore before; Let (v, a, e)

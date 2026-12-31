@@ -1,0 +1,85 @@
+== a sum in a text that only an error needs stops also without the error
+total(x: Result I64 String, a: I64) → Result I64 String ← context(found(x), f"behind {a + 1}")
+main(input: String) → String ← f"{total(Ok(1), 9223372036854775807 - length(input))}"
+found(x: Result I64 String) → Result I64 String ← if x = Err("") then found(Ok(1)) else x
+-- stopped: line 1: 9223372036854775807 + 1 does not fit into 64 bits
+
+== and without a sum nothing stops
+total(x: Result I64 String, a: I64) → Result I64 String ← context(found(x), f"behind {a}")
+main(input: String) → String ← f"{total(Ok(1), 9223372036854775807 - length(input))} {total(Err("no"), 1)}"
+found(x: Result I64 String) → Result I64 String ← if x = Err("") then found(Ok(1)) else x
+-- Ok(1) Err("behind 1: no")
+
+== a function that may stop, for a value that is not needed
+small(n: I64) → (I64, I64) ← (n + 9223372036854775800, n)
+some(n: I64) → (I64, I64) ← getOr(found(1), small(n))
+main(input: String) → String ← f"{some(10 + length(input))}"
+found(n: I64) → Option (I64, I64) ← if n = -1 then found(0) else Some((1, 1))
+-- stopped: line 1: 10 + 9223372036854775800 does not fit into 64 bits
+
+== the same one function further down
+small(n: I64) → (I64, I64) ← (n + 9223372036854775800, n)
+both(n: I64) → ((I64, I64), I64) ← (small(n), 1)
+some(n: I64) → ((I64, I64), I64) ← getOr(found(1), both(n))
+main(input: String) → String ← f"{some(10 + length(input))}"
+found(n: I64) → Option ((I64, I64), I64) ← if n = -1 then found(0) else Some(((1, 1), 1))
+-- stopped: line 1: 10 + 9223372036854775800 does not fit into 64 bits
+
+== a function that is a value may stop
+some(f: I64 → (I64, I64), n: I64) → (I64, I64) ← getOr(found(1), f(n))
+main(input: String) → String ← f"{some(if input = "" then n ↦ (n + 9223372036854775807, n) else n ↦ (n, n), 1)}"
+found(n: I64) → Option (I64, I64) ← if n = -1 then found(0) else Some((1, 1))
+-- stopped: line 2: 1 + 9223372036854775807 does not fit into 64 bits
+
+== a number with fewer than no places
+some(n: F64) → String ← getOr(found(1), F64.formatFixed(n, -1))
+main(input: String) → String ← some(if input = "" then 1.5 else 2.5)
+found(n: I64) → Option String ← if n = -1 then found(0) else Some("a")
+-- stopped: formatFixed takes 0 to 1000 places
+
+== a constant that stops
+low ← 9223372036854775807 + length(words("a"))
+type Low ← ⟨n: I64, why: String⟩
+some() → Low ← getOr(found(1), ⟨n: low, why: "low"⟩)
+main(input: String) → String ← f"{some()}{input}"
+found(n: I64) → Option Low ← if n = -1 then found(0) else Some(⟨n: 1, why: ""⟩)
+-- stopped: line 1: 9223372036854775807 + 1 does not fit into 64 bits
+
+== the first of two mistakes stays the first
+small(n: I64) → (I64, I64) ← (n + 9223372036854775800, n)
+some(n: I64) → (I64, I64) ←
+  spare ← small(n)
+  more ← n + 9223372036854775807
+  if more > 5 then (more, 1) else spare
+main(input: String) → String ← f"{some(10 + length(input))}"
+-- stopped: line 1: 10 + 9223372036854775800 does not fit into 64 bits
+
+== a function that gives an F64 that may get too large
+small(n: F64) → (F64, F64) ← (n × 1e200, n)
+some(n: F64) → (F64, F64) ← getOr(found(1), small(n))
+main(input: String) → String ← f"{some(if input = "" then 1e200 else 1.0)}"
+found(n: I64) → Option (F64, F64) ← if n = -1 then found(0) else Some((1.0, 1.0))
+-- stopped: line 1: the result is too large for an F64
+
+== a function that calls one that it was given
+both(f: I64 → I64, n: I64) → (I64, I64) ← (f(n), 1)
+some(f: I64 → I64, n: I64) → (I64, I64) ← getOr(found(1), both(f, n))
+main(input: String) → String ← f"{some(if input = "" then n ↦ n + 9223372036854775807 else n ↦ n, 1)}"
+found(n: I64) → Option (I64, I64) ← if n = -1 then found(0) else Some((1, 1))
+-- stopped: line 3: 1 + 9223372036854775807 does not fit into 64 bits
+
+== a function that prints
+said(n: I64) → (I64, I64)
+  uses stdout
+  ←
+  _ ← std.io.print(f"said {n}")
+  (n, n)
+some(n: I64) → (I64, I64)
+  uses stdout
+  ← getOr(found(1), said(n))
+main(input: String) → String
+  uses stdout
+  ← f"{some(2 + length(input))}"
+found(n: I64) → Option (I64, I64) ← if n = -1 then found(0) else Some((1, 1))
+-- said 2
+-- (1, 1)

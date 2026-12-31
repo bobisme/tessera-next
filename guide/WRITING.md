@@ -500,7 +500,7 @@ An `if … else impossible(…)` hides later cases too, and nothing checks that:
 Write `_` for the errors and let the tool list them: `→ Result Config _` and then `tessera check --fix`.
 
 Toward the top of a program, `context(result, "reading a.csv")` turns any error into text with these words, a colon
-and a space in front: `reading a.csv: NotFound`. A text goes in as it is, so contexts add up: `a.csv: line 4: bad amount`.
+and a space in front: `reading a.csv: NotFound`. A text goes in as it is, so contexts add up: `a.csv: line 4: bad amount`. In `context(I64.parse(cell), f"line {n}")` the text is made only if there is an error.
 
 What can fail because of its input gives a `Result` or an `Option` under its plain name. `must(x)` takes the value out, or stops
 the program with the error: `must(std.fs.readText("schema.sql"))`. Mistakes in the program stop it too: division by zero (also of an `F64`), an `I64` or an `F64` that gets too large, as in `exp(1000.0)`, the root of a negative number, `xs[i]` or

@@ -321,21 +321,27 @@ and join t uses v a b =
               List.fold_right (fun (w, a) e -> Let (w, a, e)) front rest))
 
 (* The first function is where the program starts. Those that nobody calls any more are left out. *)
-let program ?(keep = []) fresh norm functions =
+let needed ?(keep = []) functions =
+  let all = Hashtbl.create 256 and needed = Hashtbl.create 256 in
+  List.iter (fun (f : func) -> Hashtbl.replace all f.name f) functions;
+  let rec reach name =
+    if not (Hashtbl.mem needed name) then (
+      Hashtbl.replace needed name ();
+      find (Hashtbl.find all name).body)
+  and find e =
+    (match e with Call (name, _, _) | Closure (name, _, _) -> reach name | _ -> ());
+    List.iter find (parts e)
+  in
+  (match functions with first :: _ -> reach first.name | [] -> ());
+  List.iter reach keep;
+  List.filter (fun (f : func) -> Hashtbl.mem needed f.name) functions
+
+let tables fresh norm functions =
   let t = { fresh; norm; functions = Hashtbl.create 256; finished = Hashtbl.create 256; small = Hashtbl.create 256; makers = Hashtbl.create 256; changed = false } in
   List.iter (fun f -> Hashtbl.replace t.functions f.name f) functions;
+  t
+
+let program ?keep fresh norm functions =
+  let t = tables fresh norm functions in
   let functions = List.map (fun (f : func) -> finish t f.name) functions in
-  if not t.changed then functions
-  else
-    let needed = Hashtbl.create 256 in
-    let rec reach name =
-      if not (Hashtbl.mem needed name) then (
-        Hashtbl.replace needed name ();
-        find (Hashtbl.find t.functions name).body)
-    and find e =
-      (match e with Call (name, _, _) | Closure (name, _, _) -> reach name | _ -> ());
-      List.iter find (parts e)
-    in
-    (match functions with first :: _ -> reach first.name | [] -> ());
-    List.iter reach keep;
-    List.filter (fun (f : func) -> Hashtbl.mem needed f.name) functions
+  if t.changed then needed ?keep functions else functions

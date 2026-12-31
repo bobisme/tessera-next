@@ -1,15 +1,15 @@
 == states
-    4820  new in all
-  125612  bytes
+    3319  new in all
+   89588  bytes
     1203  dup
-    4205  drop
+    2704  drop
     2086  taken apart
        0  arrays copied
        6  arrays that moved to grow
-    1801  function in check
     1500  Expr in deep
      600  text in deep
      300  function in Dict.insert
+     300  function in check
      300  text in check, function in line 10
      293  Array_exchange in Dict.change
        7  DictEntry in Dict.change
@@ -67,10 +67,10 @@
        1  text in the entry
 
 == tickets
-    6933  new in all
-  265382  bytes
+    6932  new in all
+  265341  bytes
    11050  dup
-   13624  drop
+   13623  drop
     1635  taken apart
        0  arrays copied
       10  arrays that moved to grow
@@ -105,5 +105,4 @@
        1  items in Array.map
        1  items in main
        1  items in report
-       1  text in load
        1  text in readRequest

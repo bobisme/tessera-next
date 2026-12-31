@@ -104,6 +104,38 @@ src/memory.ml
 --           look f))
 ++           look f;
 ++           Hashtbl.remove again f.name))
+== only what is made in the function itself is made in the branch that needs it, not what a function gives
+src/late.ml
+--   | Runtime (f, es, _) -> makes_text f es
+--   | Call (f, _, _) -> is_quiet_function t f
+--   | _ -> false
+++   | Runtime (f, es, _) -> ignore t; makes_text f es
+++   | _ -> false
+
+== what only one branch needs moves behind a write to what it is made of
+src/late.ml
+--     | Call _ | Apply _ | Runtime _ -> false
+++     | Call _ | Apply _ | Runtime _ -> true
+
+== a function never comes into the place of its call for what only one branch of it needs
+src/late.ml
+--   | Call (f, es, by) when not inside -> Option.bind (in_place t f es by) (fun body ->
+++   | Call (f, es, by) when inside -> Option.bind (in_place t f es by) (fun body ->
+
+== what only one branch needs holds an array for the item that it is made of
+src/late.ml
+--   all = [] || (holds_it_itself && not (List.exists is_part (parts a))) || only_looks e
+++   all = [] || (holds_it_itself && not (List.exists is_part [])) || only_looks e
+
+== a function comes in with a record that is needed behind it
+src/late.ml
+--   let is_given (_, kind) e = kind <> Ref || match e with Var v -> Table.mem t.own v && all_uses t v = 1 | _ -> true in
+++   let is_given (_, kind) e = kind <> Ref || match e with Var v -> Table.mem t.own v | _ -> true in
+
+== a function comes in with an item or with what the caller has given
+src/late.ml
+--   let is_given (_, kind) e = kind <> Ref || match e with Var v -> Table.mem t.own v && all_uses t v = 1 | _ -> true in
+++   let is_given (_, kind) e = kind <> Ref || match e with Var v -> all_uses t v = 1 | _ -> true in
 
 == constants that hold constants are put together however large it gets
 src/memory.ml
@@ -119,3 +151,23 @@ src/memory.ml
 src/memory.ml
 --       let is_written = Table.mem t.anew v || not (S.is_empty (codes_of v rest.written)) in
 ++       let is_written = Table.mem t.anew v in
+
+== what holds something of somebody else counts as made here
+src/late.ml
+--   | Object (_, es, _) | Array (es, _, _) | Closure (_, es, _) -> List.for_all is_known es
+++   | Object (_, es, _) | Array (es, _, _) | Closure (_, es, _) -> ignore is_known; ignore es; true
+
+== what nobody needs is not made
+src/late.ml
+--         | 0 -> Let (v, a, b)
+++         | 0 -> t.changed <- true; b
+
+== an array that is put together counts as a text
+src/late.ml
+--   let holds_it_itself = match a with Join _ | Object _ | Array _ | Closure _ -> true | Runtime (f, _, _) -> f <> "Array_join" | _ -> false in
+++   let holds_it_itself = match a with Join _ | Object _ | Array _ | Closure _ -> true | Runtime _ -> true | _ -> false in
+
+== a function comes in also if its code does not need what it is given
+src/late.ml
+--       if n = 0 || not (List.for_all2 is_needed (Hashtbl.find t.cases.functions f).params es) then None
+++       if n = 0 || not (List.for_all2 (fun a b -> ignore a; ignore b; ignore is_needed; true) (Hashtbl.find t.cases.functions f).params es) then None

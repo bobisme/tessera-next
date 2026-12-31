@@ -127,63 +127,63 @@ rounds(xs)  explained/forms.tes:91
   copies
     line 92  update(xs, i, x ↦ x + 1)  always: xs is used again in line 93; xs is used again in the next round of the loop
   new memory: none
-main(input)  explained/forms.tes:99
+main(input)  explained/forms.tes:102
   copies
-    line 102  round(steps(failing(row(gu…  always in round, line 49: s.items still holds it
-    line 102  failing(row(guard(s, n), 5…  always in write, line 23: s.items is used again in line 27
-    line 102  row(guard(s, n), 5)          always in row, line 18: an item of s.rows is used again in line 18
-    line 102  guard(s, n)                  always in guard, line 12: s.items is used again in line 12
-    line 103  fromStart(1)                 always in fromStart, line 33: it stands in the program
-    line 103  fromStands(1)                always in fromStands, line 32: it stands in the program
-    line 103  over([[n]], x ↦ [..x, n])    unknown in over, line 45: perhaps the array in line 103 still holds it
-    line 103  [..x, n]                     depends on the length: the array in line 103 still holds it, and only if there is no room behind its last item
-    line 103  middle([n, 2], 1)            unknown in middle, line 58: perhaps something else still holds it, and only if there is no room behind its last item; perhaps xs is used again in line 58, and only if there is no room behind its last item
-    line 103  middle([n, 2], 1)            depends on the length in middle, line 58: only if it is less than a quarter of an array with room for more than 16
-    line 103  middle([n, 2], 1)            depends on the length in middle, line 58: only if it is less than a quarter of an array with room for more than 16
-    line 103  behind(two(), take([n], n …  depends on the length in behind, line 97: it stands in the program, and only if there is no room behind its last item
-    line 103  take([n], n - 2)             depends on the length: only if it is less than a quarter of an array with room for more than 16
-    line 103  twoOf([n]).0                 always in twoOf, line 65: a is used again in line 65; b is still needed behind it
-    line 103  states([n])                  unknown in raised, line 68: perhaps something else still holds it
-    line 103  lastOne([n]).1               always in lastOne, line 82: xs is used again in line 83
-    line 103  summed(s).items              always in summed, line 87: s.items is used again in line 88
-    line 103  rounds([n, 1, 2])            always in rounds, line 92: xs is used again in line 93; xs is used again in the next round of the loop
-    left out: the first item of an array without items, which copies nothing: line 102, line 103
+    line 105  round(steps(failing(row(gu…  always in round, line 49: s.items still holds it
+    line 105  failing(row(guard(s, n), 5…  always in write, line 23: s.items is used again in line 27
+    line 105  row(guard(s, n), 5)          always in row, line 18: an item of s.rows is used again in line 18
+    line 105  guard(s, n)                  always in guard, line 12: s.items is used again in line 12
+    line 106  fromStart(1)                 always in fromStart, line 33: it stands in the program
+    line 106  fromStands(1)                always in fromStands, line 32: it stands in the program
+    line 106  over([[n]], x ↦ [..x, n])    unknown in over, line 45: perhaps the array in line 106 still holds it
+    line 106  [..x, n]                     depends on the length: the array in line 106 still holds it, and only if there is no room behind its last item
+    line 106  middle([n, 2], 1)            unknown in middle, line 58: perhaps something else still holds it, and only if there is no room behind its last item; perhaps xs is used again in line 58, and only if there is no room behind its last item
+    line 106  middle([n, 2], 1)            depends on the length in middle, line 58: only if it is less than a quarter of an array with room for more than 16
+    line 106  middle([n, 2], 1)            depends on the length in middle, line 58: only if it is less than a quarter of an array with room for more than 16
+    line 106  behind(two(), take([n], n …  depends on the length in behind, line 97: it stands in the program, and only if there is no room behind its last item
+    line 106  take([n], n - 2)             depends on the length: only if it is less than a quarter of an array with room for more than 16
+    line 106  twoOf([n]).0                 always in twoOf, line 65: a is used again in line 65; b is still needed behind it
+    line 106  states([n])                  unknown in raised, line 68: perhaps something else still holds it
+    line 106  lastOne([n]).1               always in lastOne, line 82: xs is used again in line 83
+    line 106  summed(s).items              always in summed, line 87: s.items is used again in line 88
+    line 106  rounds([n, 1, 2])            always in rounds, line 92: xs is used again in line 93; xs is used again in the next round of the loop
+    left out: the first item of an array without items, which copies nothing: line 105, line 106
   all items written again, whoever holds them
-    line 103  ahead([n], n)                always in ahead, line 52: all items of xs are written behind the others
-    line 103  fromEmpty([n])               always in fromEmpty, line 57: all items of big are written behind the others
-    line 103  middle([n, 2], 1)            always in middle, line 58: all items of what stands behind the .. are written behind the others
-    line 103  relatives([3, 1, n])         always in relatives, line 60: its items are written into another array
-    line 103  relatives([3, 1, n])         always in relatives, line 60: all its items are put in order
-    line 103  relatives([3, 1, n])         always in relatives, line 60: its items are written into another array
-    line 103  flat([[n], [n]])             always in flat, line 61: its items are written into another array
-    line 103  behind(two(), take([n], n …  always in behind, line 97: all items of ys are written behind the others
-    line 103  turning(n)                   always in turning, line 72: all items of all are written behind the others
-    line 103  counted(Dict.from([(input,…  always in counted, line 76: its items are written into another array
-    line 103  Set.items(both(Set.from([i…  always: its items are written into another array
-    line 103  both(Set.from([input]), Se…  always in both, line 77: its items are written into another array
-    line 103  numbered([input])            always in numbered, line 78: its items are written into another array
+    line 106  ahead([n], n)                always in ahead, line 52: all items of xs are written behind the others
+    line 106  fromEmpty([n])               always in fromEmpty, line 57: all items of big are written behind the others
+    line 106  middle([n, 2], 1)            always in middle, line 58: all items of what stands behind the .. are written behind the others
+    line 106  relatives([3, 1, n])         always in relatives, line 60: its items are written into another array
+    line 106  relatives([3, 1, n])         always in relatives, line 60: all its items are put in order
+    line 106  relatives([3, 1, n])         always in relatives, line 60: its items are written into another array
+    line 106  flat([[n], [n]])             always in flat, line 61: its items are written into another array
+    line 106  behind(two(), take([n], n …  always in behind, line 97: all items of ys are written behind the others
+    line 106  turning(n)                   always in turning, line 72: all items of all are written behind the others
+    line 106  counted(Dict.from([(input,…  always in counted, line 76: its items are written into another array
+    line 106  Set.items(both(Set.from([i…  always: its items are written into another array
+    line 106  both(Set.from([input]), Se…  always in both, line 77: its items are written into another array
+    line 106  numbered([input])            always in numbered, line 78: its items are written into another array
   new memory
-    line 101  [n, 2, 3]                    always
-    line 101  [n]                          always
-    line 101  [[n], [n + 1]]               always
-    line 101  [n]                          always
-    line 101  [n + 1]                      always
-    line 102  round(steps(failing(row(gu…  always in round, line 49: a function that holds s
-    line 102  steps(failing(row(guard(s,…  always in whole, line 7: the function in line 7 still holds it
-    line 102  steps(failing(row(guard(s,…  always in whole, line 7: a function that holds s
-    line 102  failing(row(guard(s, n), 5…  always in failing, line 26
-    line 102  failing(row(guard(s, n), 5…  always in failing, line 27
-    line 102  guard(s, n)                  always in guard, line 12: a function that holds i
-    line 103  f"{s.items} {s.more} {s.ro…  always: a text
-    line 103  .items                       always: a text
-    line 103  .more                        always: a text
-    line 103  .rows                        always: a text
-    line 103  .errors                      always: a text
-    line 103  fromStart(1)                 always: a text
-    line 103  fromStands(1)                always: a text
-    line 103  swapped([n, 2], 1, n)        always: a text
-    line 103  [n, 2]                       always
-    and 64 more: --all
+    line 104  [n, 2, 3]                    always
+    line 104  [n]                          always
+    line 104  [[n], [n + 1]]               always
+    line 104  [n]                          always
+    line 104  [n + 1]                      always
+    line 105  round(steps(failing(row(gu…  always in round, line 49: a function that holds s
+    line 105  steps(failing(row(guard(s,…  always in whole, line 7: the function in line 7 still holds it
+    line 105  steps(failing(row(guard(s,…  always in whole, line 7: a function that holds s
+    line 105  failing(row(guard(s, n), 5…  always in failing, line 26
+    line 105  failing(row(guard(s, n), 5…  always in failing, line 27
+    line 105  guard(s, n)                  always in guard, line 12: a function that holds i
+    line 106  f"{s.items} {s.more} {s.ro…  always: a text
+    line 106  .items                       always: a text
+    line 106  .more                        always: a text
+    line 106  .rows                        always: a text
+    line 106  .errors                      always: a text
+    line 106  fromStart(1)                 always: a text
+    line 106  fromStands(1)                always: a text
+    line 106  swapped([n, 2], 1, n)        always: a text
+    line 106  [n, 2]                       always
+    and 66 more: --all
 explained/forms.tes: there is no function hole; the nearest is whole
 explained/forms.tes: there is no function map in the program; the library has Array.map, Option.map, Result.map, Stream.map
 explained/forms.tes: there is no function nothingLikeIt

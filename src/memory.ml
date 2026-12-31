@@ -220,6 +220,7 @@ let rec share t is known names e =
       match share t is known names a with
       (* An arm went away, and what is left is a variable. As in `norm`: `v` would be one more holder that nobody counts. *)
       | Var w -> share t is known (M.add v w names) b
+      | Sure (vs, Var w) -> Sure (vs, share t is known (M.add v w names) b)
       | a -> Let (v, a, share t is known names b))
   | Many (vs, a, b) -> Many (vs, share t is known names a, share t is known names b)
   | Sure (vs, a) -> Sure (vs, share t is known names a)
@@ -996,6 +997,7 @@ let placed ?keep functions fresh =
     }
   in
   let functions = Cases.program ?keep fresh (norm t M.empty) (List.map (fun f -> { f with body = not_made t (norm t M.empty f.body) }) functions) in
+  let functions = Late.program ?keep fresh (norm t M.empty) functions in
   let known functions =
     List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
     List.iter (fun f -> List.iter (fun (v, kind) -> Table.replace t.kinds v kind) f.params; ignore (find_kinds t f.body)) functions

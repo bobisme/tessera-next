@@ -2,21 +2,24 @@
 
 type T ← N(I64) | S(String) | Two(I64, String)
 
-a(n: I64) → I64 ← match T.N(n)
-  Two(x, t) → x + length(t)
-  N(x) → x
-  S(_) → 0
+a(n: I64) → I64 ←
+  match T.N(n)
+    Two(x, t) → x + length(t)
+    N(x) → x
+    S(_) → 0
 
-b(input: String) → I64 ← match T.S(f"{input}!")
-  N(k) → k
-  S(t) → length(t)
-  Two(_, _) → 0
+b(input: String) → I64 ←
+  match T.S(f"{input}!")
+    N(k) → k
+    S(t) → length(t)
+    Two(_, _) → 0
 
-c(input: String) → String ← match (T.N(length(input)), T.S(f"{input}."))
-  (S(t), _) → t
-  (_, N(k)) → f"{k}"
-  (N(k), S(t)) → f"{k}{t}"
-  _ → "else"
+c(input: String) → String ←
+  match (T.N(length(input)), T.S(f"{input}."))
+    (S(t), _) → t
+    (_, N(k)) → f"{k}"
+    (N(k), S(t)) → f"{k}{t}"
+    _ → "else"
 
 d(input: String) → String ←
   r: Result I64 String ← Err(f"{input}?")
@@ -32,10 +35,11 @@ test "the arms that fit are taken, and the others ask for nothing"
   assert d("abc") = "4"
 
 # Behind a test that is known, the same test leaves only a name for a value that is there already. It counts no holder: the value was freed after its first use, and
-# the memory went to the next text.
+# the memory went to the next text. `text` calls itself, so that src/late.ml does not make its text in the one branch that needs it.
+text(n: I64) → String ← if n > 1000 then text(n - 1000) else f"number {n}"
 named(c: I64, n: I64) → String ←
   guard c = 0 else "other"
-  a ← f"number {n}"
+  a ← text(n)
   v ← if c = 0 then a else "b"
   w ← f"some other text {n}"
   f"{v}, {w}, {v}"

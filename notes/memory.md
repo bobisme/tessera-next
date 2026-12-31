@@ -79,6 +79,14 @@ behind the write. This holds for every small function that writes and gives a ca
 further below. No case is made then either. Not done if the code would grow by much, as with a long guard on `Some`, or if the function that writes is long or
 calls itself: then it has to give the old one back in `Err`.
 
+**What only one branch needs** (bn-owx5): `context(x, f"line {n}")`, `getOr(x, [])`, `why ← f"…"` in front of an `if`. The text is made in the branch, not for each `Ok`
+(`src/late.ml`); a small function that needs it only on some ways comes into the place of its call for that. Only if making it cannot stop and has no effect: of `f"line {n + 1}"`
+the sum stays in front. A value that both sides need stays, and one that is an `if` or `match` itself. What a function gives does not move behind a call or a write: what it is made of
+would be held for longer. It holds for texts, records, cases, arrays, functions and calls of functions that end and cannot stop. The function comes into the place of its call
+only if each object that it gets was made in the function around it, with all that it holds, and is used for nothing else: so not in `getOr(x, f"…")` with a parameter `x`.
+A value that is made later is made beside what was made in the meantime. While that lasts, the program may need as much more memory as the value is large: 91 → 111 MB with a
+text of 20 MB in front of an array of 40.
+
 **A number of the old record behind the call** (bn-19s): `vars ← write(s.vars, …)`, then `if vars.used > s.vars.used`. It is read in front of the call, if
 only numbers of the old record are needed behind it (`early` in `src/memory.ml`). To read a field cannot stop and has no effect. Not if the call stands in a
 condition or an arm and the number is read behind that.

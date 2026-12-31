@@ -96,8 +96,11 @@ rounds(xs: Array I64) → I64 ←
 two() → Array I64 ← [1, 2]
 behind(xs: Array I64, ys: Array I64) → Array I64 ← [..xs, ..ys]
 
+# 20: `getOr` is gone, and what is left of it is a second name for the array: nobody else holds it
+sure(n: I64) → Option (Array I64) ← set(getOr(Some([4, n]), [5, 5]), 0, n)
+
 main(input: String) → String ←
   n ← length(input) + 1
   s ← S⟨items: [n, 2, 3], more: [n], rows: [[n], [n + 1]], errors: []⟩
   s ← round(steps(failing(row(guard(s, n), 5), n - 1), 7))
-  f"{s.items} {s.more} {s.rows} {s.errors} {fromStart(1)} {fromStands(1)} {swapped([n, 2], 1, n)} {over([[n]], x ↦ [..x, n])} {ahead([n], n)} {fromEmpty([n])} {middle([n, 2], 1)} {relatives([3, 1, n])} {flat([[n], [n]])} {behind(two(), take([n], n - 2))} {twoOf([n]).0} {states([n])} {turning(n)} {length(counted(Dict.from([(input, n)])))} {length(Set.items(both(Set.from([input]), Set.from(["b"]))))} {length(numbered([input]))} {lastOne([n]).1} {summed(s).items} {rounds([n, 1, 2])}"
+  f"{s.items} {s.more} {s.rows} {s.errors} {fromStart(1)} {fromStands(1)} {swapped([n, 2], 1, n)} {over([[n]], x ↦ [..x, n])} {ahead([n], n)} {fromEmpty([n])} {middle([n, 2], 1)} {relatives([3, 1, n])} {flat([[n], [n]])} {behind(two(), take([n], n - 2))} {sure(n)} {twoOf([n]).0} {states([n])} {turning(n)} {length(counted(Dict.from([(input, n)])))} {length(Set.items(both(Set.from([input]), Set.from(["b"]))))} {length(numbered([input]))} {lastOne([n]).1} {summed(s).items} {rounds([n, 1, 2])}"
