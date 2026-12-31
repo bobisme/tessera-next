@@ -30,6 +30,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [linkcheck](linkcheck/task.md), in two files | **runs**: folders and files, tests on a disk in memory, `?` for an `Option`; [what it showed](linkcheck/showed.md) | |
 | [site](site/task.md), in seven files | **runs**: Markdown to web pages, all names in full without `use`, JSON read and written, a folder kept up to date; [what it showed](site/showed.md) | |
 | [hotspots](hotspots/task.md), in five files | **runs**: another program, whose answer is read line by line and never kept; `Dict` | |
+| [foldiff](foldiff/task.md), in three files | **runs**: files that are no text, read in pieces; `std.hash.sha256`; [what it showed](foldiff/showed.md) | |
 | **the rest of the compiler** | writing files, starting other programs | complete |
 
 **The first piece** shows early whether Tessera is good enough for a compiler. The OCaml version checks it: both have to give the same

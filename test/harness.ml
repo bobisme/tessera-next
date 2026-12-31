@@ -459,7 +459,12 @@ let words where path ?checked ?(words_files = []) words_cases ?(others = fun _ _
 (* `work` with a folder that has these files. *)
 let with_files files work =
   let where = Filename.temp_dir "tessera-words" "" in
-  List.iter (fun (name, text) -> Build.write_file (Filename.concat where name) text) files;
+  let write (name, text) =
+    let path = Filename.concat where name in
+    Build.make_folder (Filename.dirname path);
+    Build.write_file path text
+  in
+  List.iter write files;
   behind := (fun () -> remove where) :: !behind;
   work where
 

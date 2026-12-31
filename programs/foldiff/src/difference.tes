@@ -95,6 +95,11 @@ test reported
     "+ readme.txt",
     "1 added, 1 removed, 1 changed, 1 moved, 1 the same",
   ]
+  "a moved file stands at its old path": [("a", "x"), ("m", "1")], [("m", "2"), ("z", "x")] ⇒ [
+    "> a → z",
+    "~ m (1 → 1 bytes)",
+    "0 added, 0 removed, 1 changed, 1 moved, 0 the same",
+  ]
   "nothing at all": [], [] ⇒ ["0 added, 0 removed, 0 changed, 0 moved, 0 the same"]
   "as large as before": [("a", "x")], [("a", "y")] ⇒ [
     "~ a (1 → 1 bytes)",

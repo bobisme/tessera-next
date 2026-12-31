@@ -84,20 +84,36 @@ test "two folders"
     ("old/same", "s"),
     ("new/same", "s"),
   ]
-  assert printed(files, ["old", "new"]) =
-    "~ notes/plan.md (1 → 2 bytes)\n- notes/todo.md\n> photos/a.jpg → photos/2026/beach.jpg\n+ readme.txt\n1 added, 1 removed, 1 changed, 1 moved, 1 the same"
-  assert printed([], ["old", "new", "--ignore", "notes", "--ignore", "2026", "--ignore", "readme.txt"]) =
-    "- photos/a.jpg\n0 added, 1 removed, 0 changed, 0 moved, 1 the same"
+  assert lines(printed(files, ["old", "new"])) = [
+    "~ notes/plan.md (1 → 2 bytes)",
+    "- notes/todo.md",
+    "> photos/a.jpg → photos/2026/beach.jpg",
+    "+ readme.txt",
+    "1 added, 1 removed, 1 changed, 1 moved, 1 the same",
+  ]
+  ignored ← ["--ignore", "notes", "--ignore", "2026", "--ignore", "readme.txt"]
+  assert lines(printed([], ["old", "new", ..ignored])) = [
+    "- photos/a.jpg",
+    "0 added, 1 removed, 0 changed, 0 moved, 1 the same",
+  ]
   assert printed([], ["old", "nowhere"]) = "there is no folder nowhere"
 
 test "a file here and a folder there"
-  assert printed([("old/x", "1"), ("new/x/a", "2"), ("new/x/b", "")], ["old", "new"]) =
-    "- x\n+ x/a\n+ x/b\n2 added, 1 removed, 0 changed, 0 moved, 0 the same"
+  assert lines(printed([("old/x", "1"), ("new/x/a", "2"), ("new/x/b", "")], ["old", "new"])) = [
+    "- x",
+    "+ x/a",
+    "+ x/b",
+    "2 added, 1 removed, 0 changed, 0 moved, 0 the same",
+  ]
 
 property "the disk and the lists agree on which contents are the same"
   for texts: Array String, others: Array String
     named(all: Array String, folder: String) → Array (String, String) ←
       map(enumerate(all), ((i, text)) ↦ (f"{folder}/{i}", text))
-    _ ← printed([("old/z", ""), ("new/z", ""), ..named(texts, "old"), ..named(others, "new")], ["old", "new"])
-    equal ← count(zip(texts, others), ((a, b)) ↦ a = b)
+    _ ← printed(
+      [("old/z", ""), ("new/z", ""), ..named(texts, "old"), ..named(others, "new")],
+      ["old", "new"],
+    )
+    n ← min(length(texts), length(others))
+    equal ← count(zip(take(texts, n), take(others, n)), ((a, b)) ↦ a = b)
     assert must(compared(["old", "new"])).same = equal + 1

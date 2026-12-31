@@ -11,7 +11,11 @@ pub read(folder: String, ignored: Set String) → Result Files String
     Err(why) → Err(f"cannot read {folder} as a folder: {why}")
 
 ## The files in one of the folders in there. `above`: its path with a / behind it, or nothing for the whole folder.
-filesBelow(folder: String, above: String, ignored: Set String) → Result (Array (String, Content)) String
+filesBelow(
+  folder: String,
+  above: String,
+  ignored: Set String,
+) → Result (Array (String, Content)) String
   uses fs.read
   ←
   here ← inside(folder, above)
