@@ -96,7 +96,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
   let use_file m wanted pub pos =
     use_file m wanted pub pos;
     (* Whatever is imported: its types can come along in a result, without a name here. *)
-    Hashtbl.iter (Hashtbl.replace world.reaches) (Hashtbl.find others m).reaches
+    Below.use world.reaches (Hashtbl.find others m).reaches
   in
   List.iter
     (function

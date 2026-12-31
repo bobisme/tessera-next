@@ -31,7 +31,7 @@ use 31. More than half of the 37 and the 31 are proofs of promises, lengths and 
 **What follows**
 
 1. After one body, the body itself is a thousandth of a second. The rest is making the names of all files below it, though it uses four of them, and in that
-   two thirds is `reaches`: each file copies the list of all files below it, which grows with the square (bn-2lvh). That comes first: small, and without a new key.
+   two thirds is `reaches`: each file copies the list of all files below it, which grows with the square (bn-2lvh). That comes first: small, and without a new key. **Done on 2026-12-30: one bit for each file.**
 2. Then effects: they are worked out for the whole program each time, though nothing has changed. That is nearly half of "nothing changed".
 3. Keys for each definition help where a signature changes that many see and few use: there nearly everything is done for nothing. They do nothing for 1 and 2.
 4. 0.2 s for 3.6 M lines, as Blood says of itself, is out of reach as long as each run reads all files and what is known of them: that alone is 0.9 s. It would need

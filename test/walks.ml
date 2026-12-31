@@ -10,11 +10,12 @@ open Tessera
 
 let n = 8
 
-(* Each file uses the first one, and the last one uses all. Not a chain: each file copies the names of all below it into world.reaches (bn-2lvh).
+(* Each file uses the first one and the one before it, so that all before it are below it; and the last one uses all.
    A form that the compiler looks at in a way of its own belongs here. All names have two digits, so that each file has as many bytes as any other. *)
 let file f ~changed =
+  let used = List.sort_uniq compare (List.filter (fun g -> g < f) [ 0; max 0 (f - 1) ]) in
   let f = Printf.sprintf "%02d" f in
-  (if f = "00" then "" else "use self.file00\n")
+  String.concat "" (List.map (Printf.sprintf "use self.file%02d\n") used)
   ^ Str.global_replace (Str.regexp_string "##") f
       ("use std.io\n\
         pub type T## ← ⟨n: I64, name: String⟩\n\
@@ -71,3 +72,25 @@ let files () =
            (2 * n) (4 * n) one two four c)
   in
   List.filter_map one (List.combine (costs n) (List.combine (costs (2 * n)) (costs (4 * n))))
+
+(* Which files are below another one: bits against sets, for 200 files that each use up to three before them. As in the compiler, all are declared before the
+   first question, so most questions are about files that came later than all the bits. *)
+let below () =
+  let numbers = Hashtbl.create 1 and state = Random.State.make [| 7 |] in
+  let known = Array.make 200 (Below.none (), []) in
+  let name = Printf.sprintf "file%d" in
+  let declare i =
+    let bits = Below.start numbers (name i) in
+    let uses = if i = 0 then [] else List.init (Random.State.int state 4) (fun _ -> Random.State.int state i) in
+    List.iter (fun other -> Below.use bits (fst known.(other))) uses;
+    known.(i) <- (bits, List.sort_uniq compare (i :: List.concat_map (fun other -> snd known.(other)) uses))
+  in
+  List.iter declare (List.init 200 Fun.id);
+  let one i =
+    let bits, wanted = known.(i) in
+    match List.filter (fun k -> Below.has bits (name k)) (List.init 210 Fun.id) with
+    | has when has = wanted -> None
+    | has -> Some (Printf.sprintf "below file%d are %s, not %s (test/walks.ml)" i (String.concat " " (List.map string_of_int wanted)) (String.concat " " (List.map string_of_int has)))
+    | exception Invalid_argument why -> Some (Printf.sprintf "below file%d: %s (test/walks.ml)" i why)
+  in
+  match List.filter_map one (List.init 200 Fun.id) with first :: _ -> [ first ] | [] -> []

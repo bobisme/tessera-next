@@ -132,7 +132,7 @@ let moved edits line col =
 let new_world () =
   let some n = Hashtbl.create n in
   { table = some 64; library = new_names (); program = new_names (); sources = some 64; done_constants = some 64; open_constants = ref []; closed = some 16; file = ""; files = some 4;
-    used = some 4; imports = some 4; below = some 16; below_names = some 16; has_owners = some 8; reaches = some 4; seen_fields = ref None; all_fields = ref None; helpers = false }
+    used = some 4; imports = some 4; below = some 16; below_names = some 16; has_owners = some 8; reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false }
 
 let edits_of world ~library definitions = List.filter_map (edit world ~library) (List.concat_map in_definition definitions)
 
@@ -149,10 +149,10 @@ let program_edits ~read path text =
   let { Files.sources; mistakes; _ } = Files.load ~package:Manifest.somewhere ~read path text in
   List.iter (fun ((pos : pos), why) -> note pos "%s" why) mistakes;
   let shared = { (new_world ()) with table = Hashtbl.copy checked.table; library = checked.library; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants } in
-  let others = Hashtbl.create 16 and failed = Hashtbl.create 4 in
+  let others = Hashtbl.create 16 and failed = Hashtbl.create 4 and numbers = Hashtbl.create 64 in
   List.map
     (fun (source : Check.source) ->
-      let world = { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Hashtbl.create 4 } in
+      let world = { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name } in
       let definitions = Lazy.force source.definitions in
       (* As there: nothing is looked up through a file with a mistake in its names. *)
       let fail pos why = Hashtbl.replace failed source.name (); note pos "%s" why in

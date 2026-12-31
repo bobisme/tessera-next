@@ -26,7 +26,7 @@ let check_library text =
       below = Hashtbl.create 16;
       below_names = Hashtbl.create 16;
       has_owners = Hashtbl.create 1;
-      reaches = Hashtbl.create 4;
+      reaches = Below.none ();
       seen_fields = ref None;
       all_fields = ref None;
       helpers = false;
@@ -159,7 +159,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
       below = Hashtbl.create 16;
       below_names = Hashtbl.create 16;
       has_owners = Hashtbl.create 1;
-      reaches = Hashtbl.create 4;
+      reaches = Below.none ();
       seen_fields = ref None;
       all_fields = ref None;
       helpers;
@@ -193,14 +193,14 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
   let is_fresh source = not (Hashtbl.mem known source.name) in
   List.iter (fun source -> if is_fresh source || Hashtbl.mem needed source.name then List.iter (fun other -> Hashtbl.replace needed other ()) source.uses) (List.rev sources);
   (* ---- the names of all files, then their bodies ---- *)
-  let others = Hashtbl.create 16 in
+  let others = Hashtbl.create 16 and numbers = Hashtbl.create 64 in
   let failed = Hashtbl.create 4 in
   let declared source =
     let fresh = is_fresh source in
     if not (fresh || Hashtbl.mem needed source.name) then None
     else
       let world =
-        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Hashtbl.of_seq (Seq.return (source.name, ())); seen_fields = ref None; all_fields = ref None }
+        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name; seen_fields = ref None; all_fields = ref None }
       in
       let definitions = Lazy.force (if fresh then source.definitions else source.outline) in
       made_kinds := [];

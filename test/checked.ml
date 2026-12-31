@@ -253,9 +253,9 @@ let each_of ?package ~read path text ~names one =
         below = table (); below_names = table (); has_owners = table ();
       }
     in
-    let others = table () in
+    let others = table () and numbers = table () in
     let declared (source : Check.source) =
-      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); used = table (); imports = table (); has_owners = table (); reaches = Hashtbl.of_seq (Seq.return (source.name, ())) } in
+      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); used = table (); imports = table (); has_owners = table (); reaches = Below.start numbers source.name } in
       let found =
         if List.exists (fun other -> not (Hashtbl.mem others other)) source.uses then Error None
         else

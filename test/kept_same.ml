@@ -372,7 +372,7 @@ let other_compiler source =
   Kept.compiler := compiler
 
 (* What a check goes through, and what it keeps, for a few files and for four times as many. *)
-let walks () = List.iter (fun found -> incr wrong; Printf.printf "FAILED %s\n" found) (Walks.files ())
+let walks () = List.iter (fun found -> incr wrong; Printf.printf "FAILED %s\n" found) (Walks.files () @ Walks.below ())
 
 (* ---- all rounds ---- *)
 

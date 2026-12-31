@@ -24,6 +24,27 @@ src/check.ml
 ++    let both one =
 ++      Hashtbl.iter (fun _ _ -> ()) by_path;
 
+== of the files below another one only the first 64 count
+src/below.ml
+--  for i = 0 to (Bytes.length other.bits / 8) - 1 do
+++  for i = 0 to min 0 (Bytes.length other.bits / 8) do
+
+== a question about a file that was declared later reads behind the bits
+src/below.ml
+-- i / 8 < Bytes.length t.bits && Bytes.get_uint8
+++ Bytes.get_uint8
+
+== a file does not count as below itself
+src/below.ml
+--  Bytes.set_uint8 bits (own / 8) (1 lsl (own land 7));
+++
+
+== each file goes through the names of all files that were declared before it
+src/below.ml
+--  let own = Hashtbl.length numbers in
+++  let count () = Hashtbl.fold (fun _ _ n -> n + 1) numbers 0 in
+++  let own = max (count ()) (count ()) in
+
 == each file keeps the paths of all others if the evaluator was asked
 src/check.ml
 --           into_bodies any_file;

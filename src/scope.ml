@@ -45,7 +45,7 @@ and world = {
   below : (string, signature * bool) Hashtbl.t; (* side/Mark.name: the functions below the types of all files so far, and whether others may call them *)
   below_names : (string, string list) Hashtbl.t; (* the same by their names: for `name` all types that have one *)
   has_owners : (string, bool * bool Lazy.t) Hashtbl.t; (* in_owners below, for the names that somebody has asked for in this file *)
-  reaches : (string, unit) Hashtbl.t; (* this file and those that it uses, also through others: a value of their types can come here *)
+  reaches : Below.t; (* this file and those that it uses, also through others: a value of their types can come here *)
   seen_fields : by_field option ref; (* of the types that this file can name: made when somebody first asks, see Records *)
   all_fields : by_field option ref; (* of all types *)
   helpers : bool; (* for tests of the library itself: nothing is hidden *)
@@ -514,7 +514,7 @@ let just_these env table mine =
 let unseen_types env mine =
   let could key =
     let file = fst (split_file key) in
-    file <> "" && file <> env.world.file && Hashtbl.mem env.world.reaches file && (not (Hashtbl.mem env.world.closed key)) && not (Hashtbl.find env.world.table key).opaque
+    file <> "" && file <> env.world.file && Below.has env.world.reaches file && (not (Hashtbl.mem env.world.closed key)) && not (Hashtbl.find env.world.table key).opaque
   in
   match List.filter could (just_these env (all_fields env) mine) with
   | [] -> []
@@ -536,7 +536,7 @@ let short ~file id =
 let is_there env name key =
   let file = fst (split_file key) in
   (not env.in_library)
-  && match Hashtbl.find_opt env.world.below (below_id key name) with Some (_, is_open) -> file = env.world.file || (is_open && Hashtbl.mem env.world.reaches file) | None -> false
+  && match Hashtbl.find_opt env.world.below (below_id key name) with Some (_, is_open) -> file = env.world.file || (is_open && Below.has env.world.reaches file) | None -> false
 
 (* Is this type its first argument? Then cents(price) is enough, else it needs the full name: Money.ofCents(250). *)
 let is_about key (f : signature) = match List.map look f.ptypes with Con (first, _) :: _ -> first = key | _ -> false

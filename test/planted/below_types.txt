@@ -1,7 +1,7 @@
 == without pub, other files can call it all the same
 src/scope.ml
--- (is_open && Hashtbl.mem env.world.reaches file)
-++ ((is_open || true) && Hashtbl.mem env.world.reaches file)
+-- (is_open && Below.has env.world.reaches file)
+++ ((is_open || true) && Below.has env.world.reaches file)
 
 == and with its full name
 src/calls.ml
