@@ -198,7 +198,7 @@ forever(n: I64) → (g: I64)
   ← forever(n)
 -- n > 0 >> n > 0
 grown is not tested by this: it stops for all 60 inputs, since numbers get too large
-forever is not tested by this: it takes too long for 20 of 20 inputs that its requires allows
+forever is not tested by this: it takes too long, more than 20,000 steps or too much memory, for 20 of 20 inputs that its requires allows
 
 == a function that breaks its own requires is the caller at fault, and another one fails too, for what it hands over
 evens(n: I64) → (out: I64)
@@ -265,7 +265,7 @@ forever(n: I64) → (g: I64)
   ensures g < 0
   ← forever(n)
 -- g < 0 >> g < 0
-forever is not tested by this: it takes too long for 20 of 20 inputs
+forever is not tested by this: it takes too long, more than 20,000 steps or too much memory, for 20 of 20 inputs
 
 == lengths and limits in types: all 14 inputs are enough
 type Day ← I64[1..=7]

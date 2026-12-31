@@ -725,7 +725,7 @@ let show ~unchanged outcomes =
     if found.tried > 0 && found.ended = 0 then
       Printf.sprintf "%sit stops for all %d inputs, since numbers get too large\n" not_tested found.tried
     else if found.endless > found.tried then
-      Printf.sprintf "%sit takes too long for %d of %d inputs%s\n" not_tested found.endless (found.tried + found.endless) (if f.requires = [] then "" else " that its requires allows")
+      Printf.sprintf "%sit takes too long, more than %d,000 steps or too much memory, for %d of %d inputs%s\n" not_tested (!most_steps / 1000) found.endless (found.tried + found.endless) (if f.requires = [] then "" else " that its requires allows")
     else if found.refused > 0 then
       Printf.sprintf "%s%s of %d random inputs had %s\n" not_tested (if found.tried = 0 then "none" else "only " ^ string_of_int found.tried) (found.tried + found.refused) found.because
     else not_tested ^ "no values were found for its parameters\n"

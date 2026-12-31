@@ -10,6 +10,7 @@ others: [program.tes](program.tes). `check` refused it once. All examples of the
    *It stays so, and the guide says it.*
 3. **"bestStart is not tested by this: it takes too long for 20 of 20 inputs that its requires allows"**: it has no `requires`, only types with limits, and a start of the program takes less than a millisecond. The message does not say
    how long is too long, or what to do.
+   *Now it says: more than 20,000 steps or too much memory, and nothing of a `requires` that is not there.*
 4. **A constant cannot be the limit of a named type:** `type Minute ← I64[0..<minutesPerDay]` is refused, so 1440 stands there twice. The message says "there is no minutesPerDay here", though it is in the same file.
 5. **Reading `02:15`** takes seven lines and a helper. `p"{hours}:{minutes}"` is for that, and not built. `I64.parse` accepts `+07`, so the digits need a look of their own.
 6. **What the guide says about limits** stands in three places, and it has no example of a `main` with `Result Unit (String | IOError)`; that was guessed, and worked.

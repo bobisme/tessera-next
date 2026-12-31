@@ -157,3 +157,13 @@ src/tried.ml
 src/lacking.ml
 --(fun name -> not (is_taken name)) [
 ++(fun name -> name <> "" || is_taken name) [
+
+== it does not say how long is too long
+src/tried.ml
+-- it takes too long, more than %d,000 steps or too much memory, for %d of %d inputs%s\n" not_tested (!most_steps / 1000) found.endless
+++ it takes too long for %d of %d inputs%s\n" not_tested found.endless
+
+== it says steps where it means thousands
+src/tried.ml
+-- (!most_steps / 1000) found.endless
+++ !most_steps found.endless
