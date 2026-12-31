@@ -1095,3 +1095,4 @@
 1798724909750997	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-392g	{"state":"done"}	blake3:4GyeoMLKQblHVaq9WuESr4tNgfP4z_g9E6rLy6oulPk
 1798724909763954	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-1gn5	{"state":"done"}	blake3:DCyW-YEkCImCKSshl-poYHj3cMnnl1PNP7mNMWos3Wk
 1798725200873334	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-2yce	{"body":"Reviewed (land). Still lost: a Ctrl-C while the shown program is already ending with code 0 and we are still deaf (SEEN only). Not new, and not to be told from a program that caught Ctrl-C; a bash loop loses as many (200 of 1,500 with /usr/bin/true in a row). No planted mistake removes the new check: only chance under load would show its loss."}	blake3:2swyRY3Z5V6hNFeUnJbkZUzddwIeRNjPVSwssXZKoww
+1798725413707985	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-mbj8	{"state":"done"}	blake3:YAFfZPfPOn3PWLrM2UiEkkYVvXXvokXTTGjAvOxImRg
