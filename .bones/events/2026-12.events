@@ -787,3 +787,4 @@
 1798681195733005	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-fau8	{"kind":"task","title":"check --changed hints: linkcheck is not in ./check for our own notes; Bob decides whether a dead link in notes/ or guide/ should fail ./check all"}	blake3:a57OqDm7emocQM8gfTbygV6R3Y46wDfwYfeuLf9cwTo
 1798681229234693	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-fau8	{"body":"Bob's answer through the user: yes. Only files that Git knows count."}	blake3:KGRjp6ARZ8Za63eiTu61fZhW3aZ97wZoLd0l_hmApSk
 1798681229435110	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-38w2	{"body":"The user would say yes; goes to Bob. Not to be built before his answer."}	blake3:R6BSBKvaN7mDbrno0J0rdazi--P4sLNQ9Gp3ng_2edE
+1798681301530319	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-fau8	{"reason":"In main","state":"done"}	blake3:BvRsUyReBN9zUjIjPjg-NPuUrqJagnZX7dn70D58reM
