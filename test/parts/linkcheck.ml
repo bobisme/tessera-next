@@ -21,4 +21,4 @@ let cases =
     ([ "others.md"; "latin.md" ], "linkcheck: latin.md cannot be read: InvalidText\n(code 2)");
   ]
 
-let () = part __FILE__ ~side:"programs" (fun () -> if everything then program ~tests_of:[ "markdown.tes"; "paths.tes" ] path files cases)
+let () = part __FILE__ ~side:"programs" (fun () -> if everything then program ~tests_of:[ "page.tes" ] path files cases)

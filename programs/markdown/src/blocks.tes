@@ -66,7 +66,7 @@ goesOn(state: State, depth: I64, c: Cursor) → (I64, Cursor) ←
         goesOn(state, depth + 1, self.cursor.moved(c, column))
       _ → (depth, c)
 
-sign(c: Cursor) → Option Rune ← get(c.line, self.cursor.first(c))
+sign(c: Cursor) → Option Rune ← get(c.line, c.first)
 
 isQuote(c: Cursor) → Bool ← self.cursor.indent(c) < 4 ∧ sign(c) = Some('>')
 
@@ -214,7 +214,7 @@ begunItem(state: State, item: NewItem) → State ←
 
 ## `inText`: a paragraph is open here. An empty item or a number other than 1 does not end it.
 itemAt(c: Cursor, inText: Bool) → Option NewItem ←
-  start ← self.cursor.first(c)
+  start ← c.first
   digits ← self.cursor.past(c.line, start, isDigit) - start
   mark ← get(c.line, start + digits)?
   guard digits = 0 ∧ mark ∈ ['-', '*', '+'] ∨ 1 ≤ digits ≤ 9 ∧ mark ∈ ['.', ')'] else None
@@ -235,12 +235,15 @@ itemAt(c: Cursor, inText: Bool) → Option NewItem ←
 
 # ---- single lines
 
+# These three are asked for each line, and most have another first sign: only the others are taken apart.
 isAcross(text: String) → Bool ←
+  guard startsWith(text, "-") ∨ startsWith(text, "*") ∨ startsWith(text, "_") else false
   runes ← filter(toRunes(text), r ↦ ¬self.cursor.isGap(r))
   length(runes) ≥ 3 ∧ runes[0] ∈ ['-', '*', '_'] ∧ all(runes, r ↦ r = runes[0])
 
 ## The level and the words, without the # signs at the end.
 headingAt(text: String) → Option (I64, String) ←
+  guard startsWith(text, "#") else None
   runes ← toRunes(text)
   size ← self.cursor.past(runes, 0, r ↦ r = '#')
   guard 1 ≤ size ≤ 6 ∧ all(slice(runes, size, min(size + 1, length(runes))), self.cursor.isGap)
@@ -251,6 +254,7 @@ headingAt(text: String) → Option (I64, String) ←
   Some((size, trim(String.from(if isEnd then kept else words))))
 
 fenceAt(text: String, indent: I64) → Option Fence ←
+  guard startsWith(text, "```") ∨ startsWith(text, "~~~") else None
   runes ← toRunes(text)
   sign ← get(runes, 0)?
   size ← self.cursor.past(runes, 0, r ↦ r = sign)
@@ -286,7 +290,7 @@ test cells
 
 row(text: String, line: I64, wide: I64) → Array (Array Inline) ←
   found ← cells(text)
-  map(0..<wide, i ↦ self.inline.parsed(getOr(get(found, i), ""), line))
+  map(0..<max(wide, length(found)), i ↦ self.inline.parsed(getOr(get(found, i), ""), line))
 
 ## |:--|:-:| below the head of a table.
 sidesAt(text: String) → Option (Array Side) ←
@@ -341,7 +345,7 @@ test look
   "tabs": "-\ta\n\n\tb" ⇒ "list loose(p(a) p(b))"
   "empty items": "-\n- a\n-\n\n  b" ⇒ "list(; p(a); ) p(b)"
   "an item on the line of another": "- - a\n  - b" ⇒ "list(list(p(a); p(b)))"
-  "a table": "| a | b |\n|---|:-:|\n| c |\n| d | e | f |\ng \\| h | `i \\| j`\n\nk" ⇒ "table(a|b/c|/d|e/g | h|i | j) p(k)"
+  "a table": "| a | b |\n|---|:-:|\n| c |\n| d | e | f |\ng \\| h | `i \\| j`\n\nk" ⇒ "table(a|b/c|/d|e|f/g | h|i | j) p(k)"
   "a table below a text": "x\na | b\n--|--\n# c" ⇒ "p(x) table(a|b) h1(c)"
   "no table": "a | b\n--|--|--" ⇒ "p(a | b\n--|--|--)"
   "code": "```sh -x\n a\n~~~\n````\nb\n~~~\n```\n" ⇒ "code sh( a\n~~~\n) p(b) code (```\n)"

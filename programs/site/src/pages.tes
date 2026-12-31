@@ -1,10 +1,10 @@
 # The pages, what the links between them lead to, and how a page looks.
 
 ## `source`: the Markdown file. `address`: the page, in the folder with all pages.
-pub type Page ← ⟨source: String, address: String, title: String, blocks: Array Block⟩
+pub type Page ← ⟨source: String, address: String, title: String, blocks: Array markdown.Block⟩
 
 pub page(source: String, text: String) → Page ←
-  blocks ← self.markdown.parsed(text)
+  blocks ← markdown.parsed(text)
   ⟨source, address: addressOf(source), title: titleOf(blocks, source), blocks⟩
 
 pub addressOf(source: String) → String ←
@@ -13,19 +13,19 @@ pub addressOf(source: String) → String ←
     else removeSuffix(self.paths.nameOf(source), ".md")
   self.paths.inside(self.paths.folderOf(source), f"{name}.html")
 
-titleOf(blocks: Array Block, source: String) → String ←
-  title ← match first(self.document.headings(blocks))
-    Some(heading) → join(words(self.document.plain(heading.inside)), " ")
+titleOf(blocks: Array markdown.Block, source: String) → String ←
+  title ← match first(markdown.headings(blocks))
+    Some(heading) → join(words(markdown.plain(heading.inside)), " ")
     None → ""
   if title = "" then self.paths.nameOf(source) else title
 
 ## A page that only lists the others. The links in it are like those that somebody writes.
 pub overview(pages: Array Page) → Page ←
-  link(page: Page) → Block ←
-    target ← f"/{self.paths.encoded(page.source)}"
+  link(page: Page) → markdown.Block ←
+    target ← f"/{markdown.encoded(page.source)}"
     Paragraph([Link(⟨line: 1, target, title: "", isPicture: false, inside: [Words(page.title)]⟩)])
-  title ← Block.Title(⟨line: 1, level: 1, id: "pages", inside: [Words("Pages")]⟩)
-  list ← Block.Items(⟨start: None, isLoose: false, items: map(pages, page ↦ [link(page)])⟩)
+  title ← markdown.Block.Title(⟨line: 1, level: 1, id: "pages", inside: [Words("Pages")]⟩)
+  list ← markdown.Block.Items(⟨start: None, isLoose: false, items: map(pages, page ↦ [link(page)])⟩)
   ⟨source: "index.md", address: "index.html", title: "Pages", blocks: [title, list]⟩
 
 # ---- links
@@ -41,8 +41,7 @@ pub type Site ← ⟨
 pub site(pages: Array Page, base: Option String) → Site ← ⟨
   bySource: Dict.from(map(pages, page ↦ (page.source, page))),
   byAddress: Dict.from(map(pages, page ↦ (page.address, page))),
-  names: Dict.from(map(pages, page ↦
-    (page.source, Set.from(self.document.headings(page.blocks)[].id)))),
+  names: Dict.from(map(pages, page ↦ (page.source, Set.from(markdown.headings(page.blocks)[].id)))),
   base,
 ⟩
 
@@ -52,7 +51,7 @@ pub type Dead ← ⟨line: I64, why: String⟩
 pub goals(page: Page, site: Site) → (Goals, Array Dead)
   uses fs.read
   ←
-  links ← self.document.links(page.blocks)
+  links ← markdown.links(page.blocks)
   known ← Dict.from(map(distinct(links[].target), target ↦ (target, goal(target, page, site))))
   dead ← filterMap(links, link ↦ match known[link.target]
     Some(Err(why)) → Some(Dead⟨line: link.line, why⟩)
@@ -65,13 +64,12 @@ pub goals(page: Page, site: Site) → (Goals, Array Dead)
 goal(target: String, page: Page, site: Site) → Result Goal String
   uses fs.read
   ←
-  if isElsewhere(target) then
+  if markdown.isElsewhere(target) then
     isGood ← any(["http:", "https:", "mailto:"], start ↦ startsWith(lower(target), start))
     Ok(if isGood then To(target) else OnlyWords)
   else
     (file, heading) ← getOr(cut(target, "#"), (target, ""))
-    path ←
-      if file = "" then page.source else self.paths.follow(page.source, self.paths.decoded(file))
+    path ← if file = "" then page.source else markdown.follow(page.source, markdown.decoded(file))
     index ← self.paths.inside(path, "index.html")
     match (site.bySource[path], site.byAddress[index])
       (Some(other), _) → toPage(other, heading, page, site)
@@ -83,26 +81,16 @@ goal(target: String, page: Page, site: Site) → Result Goal String
         else match site.base
           None → Ok(OnlyWords)
           Some(base) → Ok(To(
-            f"{removeSuffix(base, "/")}/{if path = "." then "" else self.paths.encoded(path)}{end}"
+            f"{removeSuffix(base, "/")}/{if path = "." then "" else markdown.encoded(path)}{end}"
           ))
 
 toPage(other: Page, heading: String, page: Page, site: Site) → Result Goal String ←
-  name ← self.paths.decoded(heading)
-  address ← self.paths.encoded(self.paths.relative(page.address, other.address))
+  name ← markdown.decoded(heading)
+  address ← markdown.encoded(self.paths.relative(page.address, other.address))
   if name = "" then Ok(To(address))
   else if name ∉ getOr(site.names[other.source], Set.from([])) then
     Err(f"there is no heading #{name} in {other.source}")
-  else Ok(To(f"{if other.source = page.source then "" else address}#{self.paths.encoded(name)}"))
-
-## Does it begin with a word and a colon, such as https: ?
-isElsewhere(target: String) → Bool ←
-  match cut(target, ":")
-    Some((word, _)) →
-      runes ← toRunes(word)
-      runes ≠ []
-        ∧ isLetter(runes[0])
-        ∧ all(runes, r ↦ isLetter(r) ∨ isDigit(r) ∨ r ∈ ['+', '-', '.'])
-    None → false
+  else Ok(To(f"{if other.source = page.source then "" else address}#{markdown.encoded(name)}"))
 
 pub isFolder(path: String) → Bool
   uses fs.read
@@ -124,7 +112,7 @@ exists(path: String) → Bool
 
 pub shown(page: Page, all: Array Page, goals: Goals) → String ←
   to(address: String) → String ←
-    self.html.escaped(self.paths.encoded(self.paths.relative(page.address, address)))
+    self.html.escaped(markdown.encoded(self.paths.relative(page.address, address)))
   join(
     [
       "<!doctype html>",
@@ -143,7 +131,7 @@ pub shown(page: Page, all: Array Page, goals: Goals) → String ←
       ..sideways(page, all),
       "</nav>",
       "<div class=\"page\">",
-      ..contents(self.document.headings(page.blocks)),
+      ..contents(markdown.headings(page.blocks)),
       "<main>",
       self.html.blocks(page.blocks, goals),
       "</main>",
@@ -161,8 +149,7 @@ sideways(page: Page, all: Array Page) → Array String ←
   flatMap(sortBy(entries(folders), .0), ((folder, pages)) ↦
     items ← map(pages, one ↦
       mark ← if one.address = page.address then " aria-current=\"page\"" else ""
-      address ←
-        self.html.escaped(self.paths.encoded(self.paths.relative(page.address, one.address)))
+      address ← self.html.escaped(markdown.encoded(self.paths.relative(page.address, one.address)))
       f"<li><a href=\"{address}\"{mark}>{self.html.escaped(one.title)}</a></li>")
     [
       ..(if folder = "" then [] else [f"<p>{self.html.escaped(folder)}</p>"]),
@@ -172,7 +159,7 @@ sideways(page: Page, all: Array Page) → Array String ←
     ])
 
 ## The headings of level 2 and 3, one in the other. Nothing if there are fewer than three below the title.
-contents(headings: Array Heading) → Array String ←
+contents(headings: Array markdown.Heading) → Array String ←
   below ← drop(headings, 1)
   wanted ← filter(below, one ↦ 2 ≤ one.level ≤ 3)
   if length(below) < 3 ∨ wanted = [] then []
@@ -181,28 +168,28 @@ contents(headings: Array Heading) → Array String ←
     groups ← splitWhen(wanted, (_, next) ↦ next.level = 2)
     ["<nav class=\"contents\">", "<ul>", ..flatMap(groups, group), "</ul>", "</nav>"]
 
-group(headings: Array Heading) → Array String ←
+group(headings: Array markdown.Heading) → Array String ←
   match headings
     [first, ..inner] if first.level = 2 ∧ inner ≠ [] →
       [f"<li>{entry(first)}", "<ul>", ..map(inner, item), "</ul>", "</li>"]
     _ → map(headings, item)
 
-item(heading: Heading) → String ← f"<li>{entry(heading)}</li>"
+item(heading: markdown.Heading) → String ← f"<li>{entry(heading)}</li>"
 
-entry(heading: Heading) → String ←
-  self.html.link(f"#{self.paths.encoded(heading.id)}", self.document.plain(heading.inside))
+entry(heading: markdown.Heading) → String ←
+  self.html.link(f"#{markdown.encoded(heading.id)}", markdown.plain(heading.inside))
 
 # ---- the search
 
 ## One part of a page, as it stands in search.json.
 pub type Entry ← ⟨title: String, heading: String, address: String, text: String⟩
 
-pub entriesOf(page: Page) → Array Entry ← map(self.document.parts(page.blocks), part ↦
-  end ← if part.id = "" then "" else f"#{self.paths.encoded(part.id)}"
+pub entriesOf(page: Page) → Array Entry ← map(markdown.parts(page.blocks), part ↦
+  end ← if part.id = "" then "" else f"#{markdown.encoded(part.id)}"
   ⟨
     title: page.title,
     heading: part.heading,
-    address: f"{self.paths.encoded(page.address)}{end}",
+    address: f"{markdown.encoded(page.address)}{end}",
     text: part.text,
   ⟩)
 
@@ -217,7 +204,7 @@ test "title"
     ∧ page("b.md", "#\n# c").title = "b.md"
 
 test "table of contents"
-  text(t: String) → String ← join(contents(self.document.headings(page("a.md", t).blocks)), "")
+  text(t: String) → String ← join(contents(markdown.headings(page("a.md", t).blocks)), "")
   assert text("# T\n## a\n## b") = "" ∧ text("# T\n#### a\n#### b\n#### c") = ""
   assert text(
     "# T\n### z\n## a\n### b<\n#### c\n## d"

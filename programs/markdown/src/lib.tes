@@ -1,0 +1,84 @@
+# What programs need to read Markdown as our guide and notes use it. programs/site/task.md says what that is.
+
+pub self.blocks.parsed
+
+# ---- what stands there
+
+pub Block
+pub Heading
+pub List
+pub Table
+pub Side
+pub Inline
+pub Reference
+pub Span
+pub self.document.plain
+pub self.document.headings
+pub self.document.inlines
+pub self.document.links
+pub self.document.slug
+
+# ---- for a search
+
+pub Part
+pub self.document.parts
+
+# ---- where a link leads
+
+pub self.target.isElsewhere
+pub self.target.follow
+pub self.target.tidy
+pub self.target.decoded
+pub self.target.encoded
+
+# ---- tests
+
+found(text: String) → Array (I64, String) ←
+  map(self.document.links(self.blocks.parsed(text)), link ↦ (link.line, link.target))
+
+test found
+  "titles": "[a](b.md \"a ) title\") [a](c.md 'x')" ⇒ [(1, "b.md"), (1, "c.md")]
+  "a title without an end": "[a](b.md \"title)" ⇒ []
+  "brackets in pairs": "[a](a_(b).md) (and [c](d))" ⇒ [(1, "a_(b).md"), (1, "d")]
+  "in <>": "[a](<my file.md>) [b](my file.md)" ⇒ [(1, "my file.md")]
+  "nothing": "[a]() [b] (c.md) (d.md)" ⇒ [(1, "")]
+  "a target over two lines": "[a](b\n.md)" ⇒ []
+  "backslashes": "[a\\](b.md) \\`[c](d.md)\\` [e](f\\_g.md)" ⇒ [(1, "d.md"), (1, "f_g.md")]
+  "code on a line": "`[a](b.md)` ``x ` [c](d.md)`` [e](f.md)" ⇒ [(1, "f.md")]
+  "a backquote without an end": "a ` [b](c.md)\n\n` [d](e.md)" ⇒ [(1, "c.md"), (3, "e.md")]
+  "each item is one block": "- a ` b\n- [c](d.md) ` e\n2. ` [f](g.md)" ⇒ [(2, "d.md"), (3, "g.md")]
+  "a fence": "```sh\n[a](b.md)\n~~~\n```x\n````\n[c](d.md)" ⇒ [(6, "d.md")]
+  "a fence in a list item": "- ```\n  [a](b.md)\n  - ```\n  ```\n\n[c](d.md)\n1. ~~~sh\n`\n~~~\n[e](f.md)" ⇒ [
+    (6, "d.md")
+  ]
+  "a fence in a quote ends with it": "> ```\n> [a](b.md)\n[c](d.md)" ⇒ [(3, "d.md")]
+  "two paragraphs, items and rows, each with a backquote": "> a ` b\n>\n> [c](d.md) ` e\n\n> - a ` b\n> - [c](e.md) ` d\n\n-\ta ` b\n-\t[c](f.md) ` d\n-\n  [c](g.md) ` d" ⇒ [
+    (3, "d.md"),
+    (6, "e.md"),
+    (9, "f.md"),
+    (11, "g.md"),
+  ]
+  "rows without | at the ends": "a ` | b\n--|--\n[c](d.md) ` | e\n[c](f.md) ` | e" ⇒ [
+    (3, "d.md"),
+    (4, "f.md"),
+  ]
+  "a line across, and a quote behind a paragraph": "a ` b\n***\n[c](d.md) ` e\n> [c](e.md) ` f" ⇒ [
+    (3, "d.md"),
+    (4, "e.md"),
+  ]
+  "a title in brackets": "[a](b.md (title)) [c](d.md (x)" ⇒ [(1, "b.md")]
+  "a bracket without a partner": "[a](b_(c \"t\") [d](e.md)" ⇒ [(1, "e.md")]
+  "a fence without an end": "~~~\n[a](b.md)" ⇒ []
+  "three backquotes on one line": "``` a ``` [b](c.md)" ⇒ [(1, "c.md")]
+
+property "text in front of it never hides a link"
+  for text: String
+    all ← found(f"{text}\n\n[a](b.md)")
+    # A comment, or a line that begins as a fence, hides it, and that is right.
+    begins(line: String) → Bool ←
+      inner ← String.from(dropWhile(toRunes(line), r ↦
+        isSpace(r) ∨ isDigit(r) ∨ contains(">-*+.)", String.from([r]))))
+      startsWith(inner, "```") ∨ startsWith(inner, "~~~")
+    assert contains(text, "<!--")
+      ∨ any(lines(text), begins)
+      ∨ last(all) = Some((count(split(text, ""), r ↦ r = "\n") + 3, "b.md"))

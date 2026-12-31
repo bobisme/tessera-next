@@ -29,9 +29,14 @@ from(text: Array Rune, i: I64[0..], isFirst: Bool, found: Array Colored) → Arr
     stays ← piece = "\n" ∨ isFirst ∧ (isBlank(piece) ∨ piece = "pub" ∨ piece = "opaque")
     from(text, end, stays, [..found, ⟨color, text: piece⟩])
 
+## The first place from i on where this does not hold, or the end. The package markdown has the same four lines, but they are nothing that it should offer.
+past(text: Array Rune, i: I64[0..], holds: Rune → Bool) → (end: I64)
+  ensures end ≥ i
+  ← if get(text, i) is Some(rune) ∧ holds(rune) then past(text, i + 1, holds) else i
+
 pieceAt(text: Array Rune, i: I64[0..], isFirst: Bool) → (Color, I64) ←
   rune ← getOr(get(text, i), ' ')
-  if rune = '#' then (Comment, self.cursor.past(text, i, r ↦ r ≠ '\n'))
+  if rune = '#' then (Comment, past(text, i, r ↦ r ≠ '\n'))
   else if rune = '\n' then (Plain, i + 1)
   else if rune = '"' then (Text, textEnd(text, i + 1, false))
   else if (rune = 'f' ∨ rune = 'p') ∧ get(text, i + 1) = Some('"') then
@@ -39,13 +44,13 @@ pieceAt(text: Array Rune, i: I64[0..], isFirst: Bool) → (Color, I64) ←
   else if rune = '\'' ∧ runeEnd(text, i) is Some(end) then (Text, end)
   else if isDigit(rune) then (Number, numberEnd(text, i))
   else if isLetter(rune) ∨ rune = '_' then
-    end ← self.cursor.past(text, i, isName)
+    end ← past(text, i, isName)
     word ← String.from(slice(text, i, end))
     # A field may be called as it likes: x.type.
     isField ← i > 0 ∧ text[max(i, 1) - 1] = '.'
     if isUpper(rune) then (Type, end)
     else if ¬isField ∧ (word ∈ reserved ∨ isFirst ∧ word ∈ first) then (Word, end) else (Plain, end)
-  else (Plain, self.cursor.past(text, i + 1, r ↦ ¬isName(r) ∧ r ∉ ['#', '"', '\'', '\n']))
+  else (Plain, past(text, i + 1, r ↦ ¬isName(r) ∧ r ∉ ['#', '"', '\'', '\n']))
 
 isName(rune: Rune) → Bool ← isLetter(rune) ∨ isDigit(rune) ∨ rune = '_'
 
@@ -83,11 +88,11 @@ runeEnd(text: Array Rune, i: I64[0..]) → Option (I64[0..]) ←
 
 ## 12, 1.5, 1e-9. In 0..<n the number ends in front of the dots.
 numberEnd(text: Array Rune, i: I64[0..]) → I64[0..] ←
-  whole ← self.cursor.past(text, i, isDigit)
-  part ← if get(text, whole) = Some('.') then self.cursor.past(text, whole + 1, isDigit) else whole
+  whole ← past(text, i, isDigit)
+  part ← if get(text, whole) = Some('.') then past(text, whole + 1, isDigit) else whole
   end ← if part > whole + 1 then part else whole
   sign ← if get(text, end + 1) ∈ [Some('-'), Some('+')] then 1 else 0
-  power ← self.cursor.past(text, end + 1 + sign, isDigit)
+  power ← past(text, end + 1 + sign, isDigit)
   if get(text, end) = Some('e') ∧ power > end + 1 + sign then power else end
 
 look(program: String) → String ← join(

@@ -110,7 +110,7 @@ madeBefore(folder: String) → Result (Dict String (Array String)) FolderProblem
       made ← mapErr(Made.fromJsonStrict(text), why ↦ FolderProblem.BrokenList(path, f"{why}"))?
       match find(
         keys(made.files),
-        one ↦ self.paths.isOutside(one) ∨ self.paths.tidy(one) ≠ one ∨ one ∈ [list, "."],
+        one ↦ self.paths.isOutside(one) ∨ markdown.tidy(one) ≠ one ∨ one ∈ [list, "."],
       )
         Some(one) → Err(BrokenList(path, f"{one} is no file that belongs there"))
         None → Ok(made.files)

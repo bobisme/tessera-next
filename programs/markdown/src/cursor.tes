@@ -1,9 +1,18 @@
 # A place in a line, and the spaces in front of what comes next. A tab reaches to the next column that is a multiple of 4.
 
-## `left`: so many columns of a tab in front of `at` are still to come.
-pub type Cursor ← ⟨line: Array Rune, at: I64[0..], column: I64, left: I64⟩
+## `left`: so many columns of a tab in front of `at` are still to come. `first`: where the first sign stands that is no space, and its column. Whoever goes
+## on through the spaces of a line, level by level, need not look for it again.
+pub type Cursor ←
+  ⟨line: Array Rune, at: I64[0..], column: I64, left: I64, first: I64[0..], firstColumn: I64⟩
 
-pub begin(line: String) → Cursor ← ⟨line: toRunes(line), at: 0, column: 0, left: 0⟩
+pub begin(line: String) → Cursor ← placed(toRunes(line), 0, 0)
+
+placed(line: Array Rune, at: I64[0..], column: I64) → Cursor ←
+  first ← past(line, at, isGap)
+  firstColumn ←
+    if first = at then column
+    else fold(slice(line, at, first), column, (reached, rune) ↦ reached + wide(rune, reached))
+  ⟨line, at, column, left: 0, first, firstColumn⟩
 
 ## The first place from i on where this does not hold, or the end.
 pub past(text: Array Rune, i: I64[0..], holds: Rune → Bool) → (end: I64)
@@ -12,21 +21,12 @@ pub past(text: Array Rune, i: I64[0..], holds: Rune → Bool) → (end: I64)
 
 pub isGap(rune: Rune) → Bool ← rune = ' ' ∨ rune = '\t'
 
-## Where the first sign stands that is no space.
-pub first(c: Cursor) → (place: I64)
-  ensures place ≥ 0
-  ← past(c.line, c.at, isGap)
-
-pub isAtEnd(c: Cursor) → Bool ← first(c) ≥ length(c.line)
+pub isAtEnd(c: Cursor) → Bool ← c.first ≥ length(c.line)
 
 wide(rune: Rune, column: I64) → I64 ← if rune = '\t' then 4 - modulo(column, 4) else 1
 
 ## How many columns are free in front of the first sign.
-pub indent(c: Cursor) → I64 ← fold(
-  slice(c.line, c.at, first(c)),
-  c.column + c.left,
-  (column, rune) ↦ column + wide(rune, column),
-) - c.column
+pub indent(c: Cursor) → I64 ← c.firstColumn - c.column
 
 ## Goes on by so many free columns, or up to the first sign.
 pub moved(c: Cursor, columns: I64) → Cursor ←
@@ -39,15 +39,14 @@ pub moved(c: Cursor, columns: I64) → Cursor ←
     _ → c
 
 ## Behind the spaces and so many signs.
-pub behind(c: Cursor, signs: I64[0..]) → Cursor
-  requires c.at ≤ length(c.line)
-  ← ⟨..c, at: first(c) + signs, column: c.column + indent(c) + signs, left: 0⟩
+pub behind(c: Cursor, signs: I64[0..]) → Cursor ←
+  placed(c.line, c.first + signs, c.firstColumn + signs)
 
 ## All that is left, with its spaces.
 pub rest(c: Cursor) → String ← String.from([..Array.repeat(c.left, ' '), ..drop(c.line, c.at)])
 
 ## All that is left, from the first sign on.
-pub text(c: Cursor) → String ← String.from(drop(c.line, first(c)))
+pub text(c: Cursor) → String ← String.from(drop(c.line, c.first))
 
 test "tabs"
   assert indent(begin("\ta")) = 4 ∧ indent(begin("  \ta")) = 4 ∧ indent(begin(" a")) = 1

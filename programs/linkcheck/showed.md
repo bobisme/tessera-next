@@ -10,7 +10,16 @@ Written from the guide alone, on 2026-12-30: [the request](task.md), then three 
 5. **`check` lists calls of which it cannot tell whether they keep `shrinks length(text) - i`.** All of them do. Behind `if i ≥ length(text) then … else` it sees that for `i + 1`, but not for a place that another function gave
    back.
 
-Left open, all of them rare: the third of `State`, `State 1`, `State` is `#state-2` on GitHub, and is not found here; links in `<!-- … -->` count; four spaces in front make no code.
+Left open at first, all of them rare: the third of `State`, `State 1`, `State` is `#state-2` on GitHub, and was not found here; links in `<!-- … -->` counted. Both are right since the program reads
+Markdown with the package that it shares with `site`. Four spaces in front still make no code. New: backquotes can pair up across a line `===`, which is a heading on GitHub and here a part of its paragraph (bn-257v).
+
+**With the package** (the same day): 295 lines instead of 666. On 11,064 files of others, both versions name the same 24,000 dead links and paths but for 14, and in those files the old one was wrong each time: `_program_` in a
+heading, links in a comment, `\[`. A fence in a list item that is closed too far to the left ends with the item, as on GitHub; a test had it otherwise.
+A reviewer found what these files do not have: at first the package took only what is a link on GitHub, so `linkcheck` said nothing of eight kinds of `](target)` that the request counts, such as one whose `[` stands
+in the paragraph before, or a link in a table cell beyond the head. No test asked for them, neither here nor before. Now the package says of them, too, and they are tests.
+Lists thousands deep on one line, `- - - …`, and thousands of `[` before the first `]`, or of pictures in pictures, take the square of their size here since then, as in `site`.
+At first it was also slower: 73.8 G instructions on 2,340 files, where the old one took 45.5. `perf` and `tessera explain memory` named two lines: a list behind `∈` that was made anew for each character (bn-27ck), and
+tests for headings, fences and `---` that took each line apart first. Now it is 39.7 G, with a third less memory.
 
 What helped:
 

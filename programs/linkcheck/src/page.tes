@@ -1,0 +1,113 @@
+# What a Markdown file has that matters here: the names of its headings, and all that leads somewhere.
+
+## Link: the target as it stands in `[words](target)`. Path: `src/lexer.ml:120` between backquotes, without the 120.
+pub type Lead ← Link(String) | Path(String)
+
+pub type Mention ← ⟨line: I64, lead: Lead⟩
+
+## names: those that GitHub gives the headings, so the second `state` is `state-1`. headings: how often each one stands there without such a number.
+pub type Page ← ⟨names: Set String, headings: Dict String I64, mentions: Array Mention⟩
+
+pub read(text: String) → Page ←
+  blocks ← markdown.parsed(text)
+  headings ← markdown.headings(blocks)
+  ⟨
+    names: Set.from(headings[].id),
+    headings: frequencies(map(headings, one ↦ markdown.slug(markdown.plain(one.inside)))),
+    mentions: mentions(blocks, 0),
+  ⟩
+
+## `above`: so many lines stand in front of these blocks. Every `](target)` counts, also one that is no link on GitHub: somebody has meant it.
+mentions(blocks: Array markdown.Block, above: I64) → Array Mention ←
+  flatMap(markdown.inlines(blocks), one ↦ match one
+    Link(link) | Loose(link) → [⟨line: above + link.line, lead: Link(link.target)⟩]
+    Code(code) → match pathIn(code.text)
+      Some(path) → [⟨line: above + code.line, lead: Path(path)⟩]
+      None → []
+    # On a page it is plain text, but it can have links here. The word in front: a tag does not begin a block, so ~~~ in it is no fence.
+    Tag(name, text) → mentions(markdown.parsed(f"{name} {text.text}"), above + text.line - 1)
+    _ → [])
+
+## How many headings a link with this name could mean. `state-1` is the second `state`, or a heading `State 1`.
+pub meant(page: Page, name: String) → I64 ←
+  getOr(page.headings[name], if name ∈ page.names then 1 else 0)
+
+## src/lexer.ml of src/lexer.ml:120:7. None if this is no path of ours.
+pathIn(text: String) → Option String ←
+  parts ← split(text, ":")
+  path ← parts[0]
+  names ← split(path, "/")
+  ending ← toRunes(last(split(last(names)?, "."))?)
+  isPath ← length(names) > 1
+    ∧ contains(last(names)?, ".")
+    ∧ ending ≠ []
+    ∧ all(ending, isWord)
+    ∧ all(toRunes(path), r ↦ isWord(r) ∨ r ∈ ['.', '-', '_', '/'])
+  isOurs ← ¬startsWith(path, "/") ∧ ¬startsWith(path, ".maw/")
+  isPlace ← length(parts) ≤ 3 ∧ all(drop(parts, 1), n ↦ n ≠ "" ∧ all(toRunes(n), isDigit))
+  if isPath ∧ isOurs ∧ isPlace then Some(path) else None
+
+isWord(rune: Rune) → Bool ← isLetter(rune) ∨ isDigit(rune)
+
+# ---- tests
+
+found(text: String) → Array (I64, Lead) ← map(read(text).mentions, m ↦ (m.line, m.lead))
+
+names(text: String) → Array String ← keys(read(text).headings)
+
+test found
+  "a link and a picture": "see [a](b.md) and ![c](d/e.png)" ⇒ [
+    (1, Link("b.md")),
+    (1, Link("d/e.png")),
+  ]
+  "a picture in a link": "[![a](b.png)](c.md)" ⇒ [(1, Link("b.png")), (1, Link("c.md"))]
+  "words from the line above": "\nsee [the\nother file](b.md)" ⇒ [(3, Link("b.md"))]
+  "without a [ in the same paragraph or item": "see [the\n\nother](b.md)\n- c [the\n- other](d.md) e](f.md)" ⇒ [
+    (3, Link("b.md")),
+    (5, Link("d.md")),
+    (5, Link("f.md")),
+  ]
+  "a link in a link": "[a [b](c.md) d](e.md) ![a [b](f.md) d](g.md)" ⇒ [
+    (1, Link("c.md")),
+    (1, Link("e.md")),
+    (1, Link("f.md")),
+    (1, Link("g.md")),
+  ]
+  "cells beyond the head": "| a |\n|---|\n| b | [c](d.md) | `src/e.ml` |" ⇒ [
+    (3, Link("d.md")),
+    (3, Path("src/e.ml")),
+  ]
+  "in a tag": "a\n<kbd>b\n[c](d.md) `src/e.ml`</kbd>" ⇒ [(3, Link("d.md")), (3, Path("src/e.ml"))]
+  "in a tag that begins like a fence": "<kbd>~~~ [c](d.md)</kbd>" ⇒ [(1, Link("d.md"))]
+  "paths": "`src/a.ml` and `src/b.ml:12`, `c.ml`, `/etc/x.y`, `.maw/a.b`, `a b/c.d`" ⇒ [
+    (1, Path("src/a.ml")),
+    (1, Path("src/b.ml")),
+  ]
+  "code over two lines": "`a\n[b](c.md)` [d](e.md)" ⇒ [(2, Link("e.md"))]
+  "a link in a heading": "# See [a](b.md)" ⇒ [(1, Link("b.md"))]
+
+test names
+  "the example": "## What's new, in 2.0?" ⇒ ["whats-new-in-20"]
+  "all levels": "# a\n###### b\n####### c\n#d\n#" ⇒ ["a", "b", ""]
+  "signs at the end": "# a b ##\n# C#" ⇒ ["a-b", "c"]
+  "backquotes, stars, other letters": "# `code_x` *and* Über - ß" ⇒ ["code_x-and-über---ß"]
+  "only the words of a link": "# See [the *guide*](g.md) now" ⇒ ["see-the-guide-now"]
+  "in a quote and a list item": "> # One\n- ## Two" ⇒ ["one", "two"]
+  "not in code": "```\n# a\n```\n# b" ⇒ ["b"]
+
+test meant
+  read("# State\n# State\n# State\n# b 1"), "state" ⇒ 3
+  read("# State\n# State\n# State\n# b 1"), "state-1" ⇒ 1
+  read("# State\n# State\n# State\n# b 1"), "state-2" ⇒ 1
+  read("# State\n# State\n# State\n# b 1"), "state-3" ⇒ 0
+  read("# State\n# State\n# State\n# b 1"), "state-01" ⇒ 0
+  read("# State\n# State\n# State\n# b 1"), "b-1" ⇒ 1
+  read("# State"), "state-0" ⇒ 0
+
+test pathIn
+  "a.b/c" ⇒ None
+  "a/b." ⇒ None
+  "a/b.c:x" ⇒ None
+  "a/b.c:1:2" ⇒ Some("a/b.c")
+  "a/b.c:1:2:3" ⇒ None
+  "../x-y/z_1.tar.gz" ⇒ Some("../x-y/z_1.tar.gz")

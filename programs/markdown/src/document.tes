@@ -4,15 +4,20 @@
 pub type Reference ←
   ⟨line: I64, target: String, title: String, isPicture: Bool, inside: Array Inline⟩
 
+## Code between backquotes, or the text of a tag. `line`: where it begins.
+pub type Span ← ⟨line: I64, text: String⟩
+
 ## Tag: kbd, sub or sup, with the plain text in it.
+## Loose: a `](target)` that belongs to no `[`. It is no link on a page, and its signs stand behind it as words; but somebody may have meant one.
 pub type Inline ←
   | Words(String)
-  | Code(String)
+  | Code(Span)
   | Emphasis(Array Inline)
   | Strong(Array Inline)
   | Link(Reference)
   | Break
-  | Tag(String, String)
+  | Tag(String, Span)
+  | Loose(Reference)
 
 ## `id` is empty until `named` has gone over the page.
 pub type Heading ← ⟨line: I64, level: I64, id: String, inside: Array Inline⟩
@@ -22,7 +27,7 @@ pub type List ← ⟨start: Option I64, isLoose: Bool, items: Array (Array Block
 
 pub type Side ← Any | Left | Middle | Right
 
-## Each row has as many cells as `sides`.
+## Each row has at least as many cells as `sides`. Those behind them are not shown on GitHub.
 pub type Table ← ⟨sides: Array Side, head: Array (Array Inline), rows: Array (Array (Array Inline))⟩
 
 ## Listing: the language, and the code with a newline behind each line.
@@ -38,7 +43,9 @@ pub type Block ←
 ## What one reads there.
 pub plain(inlines: Array Inline) → String ← join(
   map(inlines, one ↦ match one
-    Words(text) | Code(text) | Tag(_, text) → text
+    Words(text) → text
+    Code(span) | Tag(_, span) → span.text
+    Loose(_) → ""
     Emphasis(inside) | Strong(inside) → plain(inside)
     Link(link) → plain(link.inside)
     Break → "\n"),
@@ -51,18 +58,29 @@ pub headings(blocks: Array Block) → Array Heading ← flatMap(blocks, block �
   Items(list) → flatMap(list.items, headings)
   _ → [])
 
-pub links(blocks: Array Block) → Array Reference ← flatMap(blocks, block ↦ match block
-  Title(heading) → linksIn(heading.inside)
-  Paragraph(inside) → linksIn(inside)
-  Quote(inside) → links(inside)
-  Items(list) → flatMap(list.items, links)
-  Grid(table) → [..flatMap(table.head, linksIn), ..flatMap(flatten(table.rows), linksIn)]
-  Listing(_, _) | Across → [])
+pub links(blocks: Array Block) → Array Reference ← filterMap(inlines(blocks), one ↦ match one
+  Link(link) → Some(link)
+  _ → None)
 
-linksIn(inlines: Array Inline) → Array Reference ← flatMap(inlines, one ↦ match one
-  Link(link) → [link, ..linksIn(link.inside)]
-  Emphasis(inside) | Strong(inside) → linksIn(inside)
-  _ → [])
+## All of them, also those in others, in the order in which they end: a picture in a link comes before the link.
+pub inlines(blocks: Array Block) → Array Inline ← withBlocks([], blocks)
+
+# What was found goes along, so that nothing is copied once for each level around it.
+withBlocks(before: Array Inline, blocks: Array Block) → Array Inline ←
+  fold(blocks, before, (found, block) ↦ match block
+    Title(heading) → withInlines(found, heading.inside)
+    Paragraph(inside) → withInlines(found, inside)
+    Quote(inside) → withBlocks(found, inside)
+    Items(list) → fold(list.items, found, withBlocks)
+    Grid(table) →
+      fold([table.head, ..table.rows], found, (sofar, row) ↦ fold(row, sofar, withInlines))
+    Listing(_, _) | Across → found)
+
+withInlines(before: Array Inline, all: Array Inline) → Array Inline ←
+  fold(all, before, (found, one) ↦ match one
+    Link(link) → [..withInlines(found, link.inside), one]
+    Emphasis(inside) | Strong(inside) → [..withInlines(found, inside), one]
+    _ → [..found, one])
 
 # ---- names of headings
 
@@ -94,7 +112,7 @@ firstFree(seen: Dict String I64, name: String, n: I64) → I64 ←
   if f"{name}-{n}" ∈ seen then firstFree(seen, name, n + 1) else n
 
 ## `whats-new-in-20` of `What's new, in 2.0?`
-slug(words: String) → String ← String.from(filterMap(toRunes(lower(trim(words))), r ↦
+pub slug(words: String) → String ← String.from(filterMap(toRunes(lower(trim(words))), r ↦
   if isLetter(r) ∨ isDigit(r) ∨ r = '-' ∨ r = '_' then Some(r)
   else if r = ' ' then Some('-') else None))
 
@@ -124,7 +142,8 @@ spoken(blocks: Array Block) → Array Spoken ← flatMap(blocks, block ↦ match
   Paragraph(inside) → [Spoken.Text(plain(inside))]
   Quote(inside) → spoken(inside)
   Items(list) → flatMap(list.items, spoken)
-  Grid(table) → map([table.head, ..table.rows], row ↦ Spoken.Text(join(map(row, plain), " ")))
+  Grid(table) → map([table.head, ..table.rows], row ↦
+    Spoken.Text(join(map(take(row, length(table.sides)), plain), " ")))
   Listing(_, code) → [Spoken.Text(removeSuffix(code, "\n"))]
   Across → [])
 

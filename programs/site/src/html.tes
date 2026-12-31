@@ -16,29 +16,31 @@ pub escaped(text: String) → String ←
 pub link(address: String, words: String) → String ←
   f"<a href=\"{escaped(address)}\">{escaped(words)}</a>"
 
-pub inlines(all: Array Inline, goals: Goals) → String ← join(
+pub inlines(all: Array markdown.Inline, goals: Goals) → String ← join(
   map(all, one ↦ match one
     Words(text) → escaped(text)
-    Code(text) → f"<code>{escaped(text)}</code>"
+    Code(code) → f"<code>{escaped(code.text)}</code>"
     Emphasis(inside) → f"<em>{inlines(inside, goals)}</em>"
     Strong(inside) → f"<strong>{inlines(inside, goals)}</strong>"
     Break → "<br>\n"
-    Tag(name, text) → f"<{name}>{escaped(text)}</{name}>"
+    Tag(name, span) → f"<{name}>{escaped(span.text)}</{name}>"
     Link(link) →
-      words ← inlines(link.inside, goals)
+      # No link stands in a link: a picture in it leaves its words.
+      words ← inlines(link.inside, Dict.from([]))
       match goals[link.target]
         Some(To(address)) →
           title ← if link.title = "" then "" else f" title=\"{escaped(link.title)}\""
           f"<a href=\"{escaped(address)}\"{title}>{words}</a>"
-        _ → words),
+        _ → words
+    Loose(_) → ""),
   "",
 )
 
-pub blocks(all: Array Block, goals: Goals) → String ←
+pub blocks(all: Array markdown.Block, goals: Goals) → String ←
   join(map(all, one ↦ block(one, goals, false)), "\n")
 
 ## `isTight`: in a list without room between its items a paragraph is only its text.
-block(one: Block, goals: Goals, isTight: Bool) → String ←
+block(one: markdown.Block, goals: Goals, isTight: Bool) → String ←
   match one
     Title(heading) →
       f"<h{heading.level} id=\"{escaped(heading.id)}\">{inlines(heading.inside, goals)}</h{heading.level}>"
@@ -72,9 +74,15 @@ block(one: Block, goals: Goals, isTight: Bool) → String ←
       f"<pre><code{class}>{if language = "tessera" then colored(code) else escaped(code)}</code></pre>"
     Across → "<hr>"
 
-cells(tag: String, row: Array (Array Inline), sides: Array Side, goals: Goals) → String ←
-  all ← map(enumerate(row), ((i, cell)) ↦
-    style ← match getOr(get(sides, i), Side.Any)
+cells(
+  tag: String,
+  row: Array (Array markdown.Inline),
+  sides: Array markdown.Side,
+  goals: Goals,
+) → String ←
+  # A row that is too long is cut.
+  all ← map(enumerate(take(row, length(sides))), ((i, cell)) ↦
+    style ← match getOr(get(sides, i), markdown.Side.Any)
       Any → ""
       Left → " style=\"text-align:left\""
       Middle → " style=\"text-align:center\""
@@ -91,15 +99,20 @@ colored(code: String) → String ← join(
 
 test "all blocks"
   goals ← Dict.from([("b.md", Goal.To("b.html?\"")), ("c", OnlyWords)])
-  shown(text: String) → String ← blocks(self.markdown.parsed(text), goals)
+  shown(text: String) → String ← blocks(markdown.parsed(text), goals)
   assert shown("# A `<b>`") = "<h1 id=\"a-b\">A <code>&lt;b&gt;</code></h1>"
   assert shown(
     "[a & b](b.md '\"<') [d](c)"
   ) = "<p><a href=\"b.html?&quot;\" title=\"&quot;&lt;\">a &amp; b</a> d</p>"
+  assert shown("[![a](b.md)](b.md)") = "<p><a href=\"b.html?&quot;\">a</a></p>"
+    ∧ shown("[![a](b.md)](c)") = "<p>a</p>"
+    ∧ shown(
+      "![a [b](b.md) d](b.md) e](b.md)"
+    ) = "<p><a href=\"b.html?&quot;\">a b d</a> e](b.md)</p>"
   assert shown("- a\n- b") = "<ul>\n<li>a</li>\n<li>b</li>\n</ul>"
     ∧ shown("2. a\n\n   b") = "<ol start=\"2\">\n<li><p>a</p>\n<p>b</p></li>\n</ol>"
   assert shown(
-    "|a|b|\n|-:|-|\n|<|"
+    "|a|b|\n|-:|-|\n|<||c|"
   ) = "<table>\n<thead>\n<tr><th style=\"text-align:right\">a</th><th>b</th></tr>\n</thead>\n<tbody>\n<tr><td style=\"text-align:right\">&lt;</td><td></td></tr>\n</tbody>\n</table>"
   assert shown(
     "```tessera\nf ← \"<\"\n```"

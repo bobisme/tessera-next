@@ -79,7 +79,7 @@ made(settings: Settings) → Result String Problem
     counts ←
       mapErr(
         self.folder.update(
-          self.paths.tidy(settings.to),
+          markdown.tidy(settings.to),
           [
             ..map(linked, ((page, (goals, _))) ↦
               (page.address, self.pages.shown(page, pages, goals))),
@@ -105,7 +105,7 @@ differ(pages: Array Page) → Result Unit Problem ←
 named(word: String) → Result (Array String) Problem
   uses fs.read
   ←
-  path ← self.paths.tidy(word)
+  path ← markdown.tidy(word)
   if self.paths.isOutside(path) then Err(Outside(word))
   else match std.fs.list(path)
     Ok(_) → inFolder(path)
@@ -135,7 +135,7 @@ run(files: Array (String, String), args: Array String) → Result String Problem
   uses fs
   ←
   for (path, text) in files
-    must(std.fs.createDir(self.paths.tidy(f"./{self.paths.folderOf(path)}")))
+    must(std.fs.createDir(markdown.tidy(f"./{self.paths.folderOf(path)}")))
     must(std.fs.writeText(path, text))
   made(settingsOf(args)?)
 
@@ -302,9 +302,9 @@ pieces ← [
 property "no tag of a text gets onto a page"
   for picks: Array I64[0..=43], text: String
     name ← "<b>\"'&.md"
-    markdown ← f"{join(map(picks, k ↦ pieces[modulo(k, length(pieces))]), "")}{text}"
-    page ← self.pages.page(name, markdown)
-    links ← distinct(self.document.links(page.blocks)[].target)
+    written ← f"{join(map(picks, k ↦ pieces[modulo(k, length(pieces))]), "")}{text}"
+    page ← self.pages.page(name, written)
+    links ← distinct(markdown.links(page.blocks)[].target)
     goals ← Dict.from(map(links, target ↦ (target, Goal.To(target))))
     html ← self.pages.shown(page, [page], goals)
     found ← tags(html)

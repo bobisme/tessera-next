@@ -25,3 +25,12 @@ What helped:
   that are thousands deep still take the square, and so does `a_ *` thousands of times in one paragraph. Lists indented line by line are worse: 500 deep, a file of 250 KB, take 17 G instructions.
 - A reviewer found what the tests did not ask: a link in the folder with the pages led the program to files outside of it, and it replaced them. Tests have no links, so this is tried by hand
   on the real disk. Now `site.json` has a checksum for each file, and what is not as the program wrote it stays.
+
+**With the package `markdown`** (the same day): 1,118 lines instead of 2,087; the reader and what a link leads to moved, 1,134 lines with their tests. Its pages for our 53 files are the same to the byte,
+and against markdown-it nothing changed. What the package showed:
+
+- The two readers did not agree on one thing: a picture in a link. `site` had dropped it, so nobody would have learned that such a picture is gone. Now it is named, and so is one in a table cell
+  beyond the head, which GitHub does not show.
+- What was made quicker for one is there for both: lists indented line by line, 500 deep, took 1.2 seconds and take 0.03, since a cursor knows where the first sign of its line stands. Targets such as `[a](<b`
+  without an end, thousands on a line, took the square and do not any more.
+- A local name `markdown` hides the package. The message says so and what to do.

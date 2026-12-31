@@ -38,7 +38,7 @@ counted(n: I64, word: String) → String ← if n = 1 then word else f"{word}s"
 
 readPage(path: String) → Result Page Problem
   uses fs.read
-  ← map(mapErr(std.fs.readText(path), why ↦ Problem.Unreadable(path, why)), self.markdown.read)
+  ← map(mapErr(std.fs.readText(path), why ↦ Problem.Unreadable(path, why)), self.page.read)
 
 # ---- which files
 
@@ -46,7 +46,7 @@ readPage(path: String) → Result Page Problem
 named(word: String) → Result (Array String) Problem
   uses fs.read
   ←
-  path ← self.paths.tidy(word)
+  path ← markdown.tidy(word)
   match std.fs.list(path)
     Ok(_) → inFolder(path)
     Err(NotFound) → Err(NoSuchPath(word))
@@ -85,11 +85,10 @@ linkedPages(pages: Array (String, Page)) → Result (Array (String, Page)) Probl
 ## The page and the name of the heading, if a link wants one.
 headingWanted(from: String, lead: Lead) → Option (String, String) ←
   match lead
-    Link(target) if ¬self.paths.isElsewhere(target) →
+    Link(target) if ¬markdown.isElsewhere(target) →
       (file, heading) ← cut(target, "#")?
-      path ← if file = "" then from else self.paths.follow(from, self.paths.decoded(file))
-      if heading ≠ "" ∧ endsWith(path, ".md") then Some((path, self.paths.decoded(heading)))
-      else None
+      path ← if file = "" then from else markdown.follow(from, markdown.decoded(file))
+      if heading ≠ "" ∧ endsWith(path, ".md") then Some((path, markdown.decoded(heading))) else None
     _ → None
 
 ## What is wrong with it, if anything is.
@@ -98,16 +97,16 @@ problem(from: String, lead: Lead, known: Dict String Page) → Option String
   ←
   match lead
     Path(path) →
-      isThere ← exists(self.paths.follow(from, path)) ∨ exists(self.paths.tidy(path))
+      isThere ← exists(markdown.follow(from, path)) ∨ exists(markdown.tidy(path))
       if isThere then None else Some(f"{path} is gone")
-    Link(target) if self.paths.isElsewhere(target) → None
+    Link(target) if markdown.isElsewhere(target) → None
     Link(target) →
-      file ← self.paths.decoded(split(target, "#")[0])
-      path ← if file = "" then from else self.paths.follow(from, file)
+      file ← markdown.decoded(split(target, "#")[0])
+      path ← if file = "" then from else markdown.follow(from, file)
       if ¬exists(path) then Some(f"there is no file {path}")
       else
         (page, name) ← headingWanted(from, lead)?
-        match self.markdown.meant(known[page]?, name)
+        match self.page.meant(known[page]?, name)
           0 → Some(f"there is no heading #{name} in {page}")
           1 → None
           n → Some(f"#{name} is not clear: this heading stands {n} times in {page}")
@@ -131,7 +130,7 @@ checked(files: Array (String, String), words: Array String) → Result (Array St
   uses fs.read, fs.write
   ←
   for (path, text) in files
-    must(std.fs.createDir(self.paths.tidy(f"./{self.paths.folderOf(path)}")))
+    must(std.fs.createDir(markdown.tidy(f"{path}/..")))
     must(std.fs.writeText(path, text))
   map(check(words), .lines)
 

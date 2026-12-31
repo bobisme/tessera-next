@@ -1,2 +1,5 @@
 [package]
 name = "site"
+
+[dependencies]
+markdown = { path = "../markdown" }
