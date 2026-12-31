@@ -132,7 +132,7 @@ ok(r: Result I64 Day) → Result Day Day ← Result.map(r, x ↦ x)
 -- 7:66: both gives back Dict String Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
 -- 8:41: all gives back Set Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
 -- 9:38: grown gives back Array Day, where Day is [1..=7]; nothing says that 1 ≤ item ≤ 7 for each item. Ask first, as in: if all(…, item ↦ 1 ≤ item ≤ 7) then … else …, or keep only those with filter
--- 10:42: ok gives back Result Day Day, where Day is [1..=7]; nothing says that 1 ≤ value ≤ 7. Compare in front of this, with an if or a guard
+-- 10:42: ok gives back Result Day Day, where Day is [1..=7]; nothing says that 1 ≤ value ≤ 7. Give the name that it comes from its type, as in days: Array Day ← …, or compare first, with an if or a guard
 
 == map gets what the Ok holds, and mapErr the error
 type Day ← I64[1..=7]

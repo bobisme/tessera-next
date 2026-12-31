@@ -88,3 +88,23 @@ round(ns: Array I64, n: I64) → Result I64 String ←
 -- 16:27: want wants n: I64[0..]; nothing says that 0 ≤ n. Give it a name and compare first: n ← …, then guard 0 ≤ n else …
 -- 24:38: want wants n: I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
 -- 32:11: want wants n: I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+
+== a number in a tuple that a lambda makes, too large, or the other one
+type Minute ← I64[0..<1440]
+a() → (Minute, String) ← must(first(map(0..<97, i ↦ (i × 15, "x"))))
+b() → (String, Minute) ← must(first(map(map(0..<96, i ↦ (i × 15, "x")), o ↦ (o.1, o.0 - 1))))
+c() → (Minute, I64) ← must(first(map(0..<96, i ↦ (i × 200, i × 15))))
+d() → (Minute, Minute) ← must(first(map(0..<96, i ↦ (i × 15, i × 16))))
+e(choice: Bool) → (Minute, String) ← must(first(map(0..<96, i ↦ if choice then (i × 15, "x") else (i - 1, "y"))))
+-- 2:26: a gives back (Minute, String), where Minute is [0..<1440]; nothing says that 0 ≤ value ≤ 1439. Give the name that it comes from its type, as in days: Array Day ← …, or compare first, with an if or a guard
+-- 3:26: b gives back (String, Minute), where Minute is [0..<1440]; nothing says that 0 ≤ value ≤ 1439. Give the name that it comes from its type, as in days: Array Day ← …, or compare first, with an if or a guard
+-- 4:23: c gives back (Minute, I64), where Minute is [0..<1440]; nothing says that 0 ≤ value ≤ 1439. Give the name that it comes from its type, as in days: Array Day ← …, or compare first, with an if or a guard
+-- 5:26: d gives back (Minute, Minute), where Minute is [0..<1440]; nothing says that 0 ≤ value ≤ 1439. Give the name that it comes from its type, as in days: Array Day ← …, or compare first, with an if or a guard
+-- 6:38: e gives back (Minute, String), where Minute is [0..<1440]; nothing says that 0 ≤ value ≤ 1439. Give the name that it comes from its type, as in days: Array Day ← …, or compare first, with an if or a guard
+
+== a lambda that is too much for the proof: the type at the name that it comes from is the repair
+type Minute ← I64[0..<1440]
+untyped(xs: Array I64) → (Minute, String) ←
+  options ← map(xs, x ↦ if 0 ≤ x < 1440 then (x, "x") else (0, "x"))
+  must(first(options))
+-- 4:3: untyped gives back (Minute, String), where Minute is [0..<1440]; nothing says that 0 ≤ value ≤ 1439. Give the name that it comes from its type, as in days: Array Day ← …, or compare first, with an if or a guard

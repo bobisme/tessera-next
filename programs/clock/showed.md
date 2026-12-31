@@ -5,7 +5,9 @@ others: [program.tes](program.tes). `check` refused it once. All examples of the
 
 1. **A limit gets lost in a tuple that a lambda makes.** `f() → Minute ← must(first(map(0..<96, i ↦ i × 15)))` is accepted. With `(start, names)` in place of the number it is refused at the last line of the function, though the limit
    was lost a line above, and the message proposes a guard, which would need an `else` for what cannot happen. A type for the binding helps: `options: Array (Minute, Array String) ← map(…)`. The message should say that.
+   *Since 2026-12-31 the limit is kept, and where one is lost all the same the message says to give the name its type.*
 2. **A `Day` is taken where a `Minute` is wanted:** `shift(day, day, offset)` passes, since both are numbers with limits. `type Day ← Day(I64[1..=7])` keeps them apart, but then each calculation has to take it apart.
+   *It stays so, and the guide says it.*
 3. **"bestStart is not tested by this: it takes too long for 20 of 20 inputs that its requires allows"**: it has no `requires`, only types with limits, and a start of the program takes less than a millisecond. The message does not say
    how long is too long, or what to do.
 4. **A constant cannot be the limit of a named type:** `type Minute ← I64[0..<minutesPerDay]` is refused, so 1440 stands there twice. The message says "there is no minutesPerDay here", though it is in the same file.

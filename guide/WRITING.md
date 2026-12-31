@@ -368,7 +368,7 @@ slowest(runs, ⟨..⟩)              # all defaults
 - Types can take types and lengths: `type Pair a b ← ⟨left: a, right: b⟩`, `type Image a [h, w] ← ⟨name: String, pixels: Array a [h, w]⟩`,
   used as `Pair String I64`, `Image F64 [480, 640]`.
 - `type Names ← Array String` is only a second name for that type. For a number that must not be mixed up with others:
-  `type Meters ← Meters(F64)`.
+  `type Meters ← Meters(F64)`. Two types that only have limits, a day and a minute, are both numbers and do mix.
 - A record type can state a rule for its values:
 
 ```tessera

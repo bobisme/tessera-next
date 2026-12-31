@@ -133,11 +133,11 @@ src/proven.ml
 --         let all = each (inside source) (fun item _ ->
 --             match given f [ item ] with
 --             | Some (value, ty, types) ->
---                 let whole
+--                 let of_item
 ++         let all = each (same source) (fun item _ ->
 ++             match given f [ item ] with
 ++             | Some (value, ty, types) ->
-++                 let whole
+++                 let of_item
 
 == an array that is spread out is the same one wherever it stands
 src/proven.ml

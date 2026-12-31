@@ -1,0 +1,9 @@
+== of a tuple that a lambda makes nothing is known
+src/proven.ml
+--       | Tuple types, Op ("tuple", values) when List.compare_lengths types values = 0 ->
+++       | Tuple types, Op ("tuple", values) when List.compare_lengths types values < 0 ->
+
+== each part of a tuple that a lambda makes is its first one
+src/proven.ml
+-- parts (part t one i) ty value) (List.combine types values))
+++ parts (part t one i) ty (ignore value; List.hd values)) (List.combine types values))

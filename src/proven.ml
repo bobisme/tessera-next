@@ -761,6 +761,20 @@ let ways t ~every ?one xs =
   let too_many ?one at xs = t.is_cut <- true; whatever ?one at xs in
   (* It is this value. Of a number that says something also if the item has a term already. *)
   let is ?one ~whole value known = match one with None -> { item = value; known } | Some one -> { item = one; known = (if whole then equal t ~whole:true one value :: known else known) } in
+  (* The same for a value of this type. A tuple says it of each number in it: (i × 15, "x"). *)
+  let is_of ?one ty value known =
+    (* x ↦ (x, x) fifteen times has 32,768 of them. *)
+    let left = ref 100 in
+    let rec parts one ty value =
+      decr left;
+      match (look ty, value.node) with
+      | _ when !left < 0 -> []
+      | _ when is_whole ty -> [ equal t ~whole:true one value ]
+      | Tuple types, Op ("tuple", values) when List.compare_lengths types values = 0 -> List.concat (List.mapi (fun i (ty, value) -> parts (part t one i) ty value) (List.combine types values))
+      | _ -> []
+    in
+    match one with None -> { item = value; known } | Some one -> { item = one; known = parts one ty value @ known }
+  in
   let is_written ?one value = is ?one ~whole:(match value.node with Number _ -> true | _ -> false) value [] in
   let part_of one i = Option.map (fun one -> part t one i) one in
   (* Each once: in b ∧ b, with the b of the line before, there are 2^n. *)
@@ -849,7 +863,7 @@ let ways t ~every ?one xs =
         let rows = match array_of t xs with Some (rows, _) -> rows | None -> assert false in
         each (inside rows) (fun row known -> in_row ~known row)
     | Op ("call Array.map", [ source; f ]) ->
-        each (same source) (fun item _ -> match given f [ item ] with Some (value, ty, types) -> [ is ?one ~whole:(is_whole ty) value types ] | None -> unknown ?one [])
+        each (same source) (fun item _ -> match given f [ item ] with Some (value, ty, types) -> [ is_of ?one ty value types ] | None -> unknown ?one [])
     | Op ("call Array.filterMap", [ source; f ]) ->
         (* 25 lines that each have the one before on two sides of an `if` are 2^25 ways to a Some, or to none. *)
         let steps = ref (2 * most_ways) in
@@ -864,8 +878,8 @@ let ways t ~every ?one xs =
         let all = each (inside source) (fun item _ ->
             match given f [ item ] with
             | Some (value, ty, types) ->
-                let whole = match look ty with Con (_, [ ty ]) -> is_whole ty | _ -> false in
-                List.map (fun (value, known) -> is ?one ~whole value (known @ types)) (held value [])
+                let of_item = match look ty with Con (_, [ ty ]) -> ty | _ -> ty in
+                List.map (fun (value, known) -> is_of ?one of_item value (known @ types)) (held value [])
             | None -> unknown ?one [])
         in
         if !steps < 0 then too_many ?one at xs else all
@@ -893,13 +907,13 @@ let ways t ~every ?one xs =
         elsewhere source
     | Op ("call Array.repeat", [ _; item ]) -> [ is_written ?one item ]
     | Op ("call Array.update", [ source; _; f ]) ->
-        let changed item = match given f [ item ] with Some (value, ty, types) -> [ is ?one ~whole:(is_whole ty) value types ] | None -> unknown ?one [] in
+        let changed item = match given f [ item ] with Some (value, ty, types) -> [ is_of ?one ty value types ] | None -> unknown ?one [] in
         same ?one source @ each (same source) (fun item _ -> changed item)
     | Op ("payload 1 0", [ { node = Op ("call Array.set", [ source; _; item ]); _ } ]) -> same ?one source @ [ is_written ?one item ]
     | Op ("payload 0 0", [ { node = Op ("call Array.tryMap", [ source; f ]); _ } ]) ->
         each (same source) (fun item _ ->
             match given f [ item ] with
-            | Some (value, ty, types) -> [ is ?one ~whole:(match look ty with Con (_, ty :: _) -> is_whole ty | _ -> false) (payload t 0 0 value) (tagged t ~two:true 0 value :: types) ]
+            | Some (value, ty, types) -> [ is_of ?one (match look ty with Con (_, ty :: _) -> ty | _ -> ty) (payload t 0 0 value) (tagged t ~two:true 0 value :: types) ]
             | None -> unknown ?one [])
     | Op ("call Array.chunks", [ source; width ]) -> [ some_of ?one source (fun some -> [ filled some; raw t "≤" [ length t some; width ] ]) ]
     | Op ("call Array.windows", [ source; width ]) -> [ some_of ?one source (fun some -> [ equal t ~whole:true (length t some) width ]) ]
@@ -1854,7 +1868,8 @@ let refused t facts env verdict (condition : condition) (limit : limit) goal val
             Option.iter (fun value -> Hashtbl.replace added value.id own) named;
             match text_of_with (added, snd names) lack.goal with
             | Some text when lack.of_items -> Printf.sprintf "%s; nothing says that %s for each item. Ask first, as in: if all(…, %s ↦ %s) then … else …, or keep only those with filter" words text own text
-            | Some text -> Printf.sprintf "%s; nothing says that %s. Compare in front of this, with an if or a guard" words text
+            (* It has no name here, so nobody can compare it here. *)
+            | Some text -> Printf.sprintf "%s; nothing says that %s. Give the name that it comes from its type, as in days: Array Day ← …, or compare first, with an if or a guard" words text
             | None -> Printf.sprintf "%s; nothing says that this is so%s. Compare in front of this, with an if or a guard" words (if lack.of_items then " for each item" else "")))
     | `Wrong, _ -> words ^ if is_what <> "" then ", but " ^ is_what else "; here that is never so"
     | `Too_much, Some text -> Printf.sprintf "%s; whether %s is too much to work out. %s" words text (say text)

@@ -1,0 +1,37 @@
+# Limits of numbers in a tuple that a lambda makes are known of any item, and of one that somebody takes out (bn-3s0x).
+type Minute ← I64[0..<1440]
+
+starts: Array Minute ← map(0..<96, i ↦ i × 15)
+
+earliest() → (Minute, String) ←
+  options ← map(starts, start ↦ (start, "x"))
+  must(first(options))
+
+best() → (Minute, String) ←
+  options ← map(0..<96, i ↦ (i × 15, "x"))
+  must(maxBy(options, option ↦ option.0))
+
+deep() → ((String, Minute), Bool) ← must(last(map(0..<96, i ↦ (("x", i × 15), true))))
+
+kept() → (Minute, Bool) ← must(first(filterMap(0..<5000, i ↦ if i < 1440 then Some((i, true)) else None)))
+
+read(texts: Array String) → Result (Minute, String) String ←
+  found ← tryMap(texts, text ↦
+    number ← length(text) - 1
+    guard 0 ≤ number < 1440 else Err("too large")
+    Ok((number, text)))?
+  okOr(first(found), "none")
+
+# The type at the name says it too, if the lambda is too much for the proof: refused/limits_behind_branches.txt has it without the type.
+typed(xs: Array I64) → (Minute, String) ←
+  options: Array (Minute, String) ← map(xs, x ↦ if 0 ≤ x < 1440 then (x, "x") else (0, "x"))
+  must(first(options))
+
+test "values"
+  assert typed([2000, 3]) = (0, "x")
+  assert earliest() = (0, "x")
+  assert best() = (1425, "x")
+  assert deep() = (("x", 1425), true)
+  assert kept() = (0, true)
+  assert read(["30", "9"]) = Ok((1, "30"))
+  assert read([""]) = Err("too large")
