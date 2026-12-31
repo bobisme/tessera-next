@@ -1,0 +1,20 @@
+# A Place travels as two words, and the second one of Empty is 0. `grown` takes the record apart, so that `added` can write into its array: only where
+# the place is known to be a Holds (`Sure` in src/flat.ml), or it would read from the address 0.
+type Pile ← ⟨items: Array I64, height: I64⟩
+type Place ← Empty | Holds(Pile)
+
+placeOf(piles: Array Pile, i: I64) → Place ← if i < length(piles) then Place.Holds(piles[i]) else Place.Empty
+
+added(items: Array I64, n: I64) → Array I64 ← if n = 0 then items else added([..items, n], n - 1)
+
+grown(place: Place) → I64 ←
+  sum ← match place
+    Holds(pile) → sum(added(pile.items, 3))
+    Empty → 1
+  match place
+    Holds(pile) → sum + 100 × pile.height
+    Empty → sum
+
+test "a case without a record"
+  piles ← [Pile⟨items: [10, 20], height: 7⟩]
+  assert map(0..<2, i ↦ grown(placeOf(piles, i))) = [736, 1]
