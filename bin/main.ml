@@ -6,6 +6,8 @@ let usage =
   "tessera check FILE [--all]    is it a good program? With hints where a call may break what a function requires,\n\
   \                              or a new state is dropped with _ and the old one is used, if that is new since the last commit.\n\
   \                              Of a large one, only what has changed is checked; --all: everything, and all hints\n\
+   tessera check FILE --fix      makes the repairs that have only one way, writes the files and says what is left\n\
+   tessera check FILE --json [--all]    the same as check, for programs: each message once with its places, and the edits that repair it\n\
    tessera run FILE [-- WORDS]   build it and start it, with this input and output\n\
    tessera build FILE -o NAME    make a command of it\n\
    tessera test FILE [--all]     run its tests and properties, also those of the files that it uses; without --all\n\
@@ -66,6 +68,45 @@ let load ?disk path = fst (load_with_texts ?disk ~wanted:Main path)
 let check ~all path =
   let (_, texts), found = Hints.found (fun ~on_call ~on_dropped ~on_unused -> load_with_texts ~all ~wanted:(if all then Whole else Mistakes) ~on_call ~on_dropped ~on_unused path) in
   print_string (Hints.answer ~all ~keep:large ~file:path ~texts found)
+
+(* What check says, for --fix and --json: the mistakes, or none and the hints. *)
+let checker ~all path =
+  (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
+  let hints = ref [] in
+  let run (disk : Build.disk) =
+    match disk.read path with
+    | Error why -> prerr_endline why; exit 2
+    | Ok text -> (
+        let checked ~on_call ~on_dropped ~on_unused = Files.program ?keep:(if all then None else Some large) ~wanted:(if all then Whole else Mistakes) ~on_call ~on_dropped ~on_unused ~disk ~read:disk.read path text in
+        match Hints.found checked with
+        | (Ok _, texts), found -> hints := found; ([], texts)
+        | (Error mistakes, texts), _ -> (mistakes, texts)
+        | exception Syntax.Mistake (pos, message) -> ([ (pos, message) ], [ (path, text) ]))
+  in
+  let check, read = Fix.checker run Build.disk in
+  (check, read, hints)
+
+let check_json ~all path =
+  let check, read, found = checker ~all path in
+  let state = check [] in
+  let hints, older = if state.mistakes = [] then Hints.listed ~all ~keep:large ~file:path ~texts:state.texts !found else ([], 0) in
+  print_string (Fix.json ~all ~path ~read check state ~hints ~older);
+  if state.mistakes <> [] then exit 1
+
+let check_fix path =
+  let check, read, _ = checker ~all:false path in
+  let last, made, news = Fix.fixed ~path ~read check in
+  let say text = print_string text; flush stdout in
+  List.iter (fun ({ at; what; _ } : Fix.made) -> say (Printf.sprintf "%s:%d:%d: %s\n" at.file at.line at.col what)) made;
+  if made = [] && last.mistakes <> [] then say "nothing to repair here that has only one way\n";
+  (match Fix.write ~read ~disk:Build.disk ~say last with Ok () -> () | Error why -> prerr_endline why; exit 1);
+  if last.mistakes = [] then say "a good program\n"
+  else (
+    let is_new one = List.mem one news in
+    let texts = List.map (fun (file, text) -> (file, Option.value (List.assoc_opt file last.changed) ~default:text)) last.texts in
+    report texts (List.filter (fun one -> not (is_new one)) last.mistakes);
+    if news <> [] then (prerr_endline "seen only now, since the file could not be read before:"; report texts news);
+    exit 1)
 
 let need_main (program : Typed.program) path =
   if not (Hashtbl.mem program.functions "main") then (prerr_endline (path ^ ": there is no main"); exit 1);
@@ -254,7 +295,10 @@ let main () =
     | [ "check"; path; "--all" ] | [ "check"; "--all"; path ] -> check ~all:true path
     | "run" :: path :: (([] | "--" :: _) as rest) ->
         run_program path (match rest with [] -> [] | _ :: words -> words)
-    | "check" :: words when List.mem "--fix" words -> prerr_endline "check --fix is not built yet; tessera check FILE says what to write"; exit 2
+    | [ "check"; "--fix"; path ] when not (String.starts_with ~prefix:"--" path) -> check_fix path
+    | [ "check"; path; "--fix" ] when not (String.starts_with ~prefix:"--" path) -> check_fix path
+    | "check" :: words when List.mem "--json" words && List.for_all (fun word -> List.mem word [ "--json"; "--all" ] || word.[0] <> '-') (List.filter (( <> ) "") words) && List.length (List.filter (fun word -> not (String.starts_with ~prefix:"--" word)) words) = 1 ->
+        check_json ~all:(List.mem "--all" words) (List.find (fun word -> not (String.starts_with ~prefix:"--" word)) words)
     | [ "build"; path; "-o"; target ] ->
         let program = load path in
         need_main program path;

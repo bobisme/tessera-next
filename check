@@ -48,6 +48,7 @@
 #   ./check disks SEED COUNT     does the disk in memory that tests have answer like the real one? ./check disks write: test/both_disks.txt anew.
 #   ./check throws SEED SECONDS  does the compiler end with an exception? Random changes to all programs here, 700 in a second. See test/throws.ml
 #   ./check names SEED COUNT     names of files that are no UTF-8, against Python: list, open, rename, remove. 1,000 folders. See test/names.py
+#   ./check fixes SEED COUNT     breaks programs that are good and lets tessera check --fix repair them: is it the old text again? 50 take half a minute. See test/fixes.py
 #   ./check ends SEED COUNT      does the compiler come to an end with types that hold themselves in odd ways? 5,000 programs take about 15 seconds.
 #   ./check loops SEED COUNT     loops over commands with a state record: does one copy an array in each round, though nobody needs the old one?
 #                                2,000 take about 15 seconds. SHOW=20 shows more of those that do. See test/state_loops.py
@@ -200,6 +201,7 @@ case "$1" in
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
   web) compiler; exec python3 test/web.py ;;
   names) compiler; exec python3 test/names.py "$2" "$3" ;;
+  fixes) compiler; exec python3 test/fixes.py "$2" "$3" ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
   tokens | tree | library) compiler; limit 120; cd test && exec ../_build/default/test/compare_tokens.exe "$1" "$2" "$3" "$here" ;;
   fmt) compiler; limit 600; cd test && exec ../_build/default/test/formatted.exe "$2" "$3" "$here" ;;

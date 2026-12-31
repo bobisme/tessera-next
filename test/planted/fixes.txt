@@ -1,0 +1,115 @@
+== check --fix keeps a repair that brings a new mistake
+src/fix.ml
+--       let news = List.filter is_new all in
+++       let news = List.filter (fun one -> n < 0 && is_new one) all in
+
+== check --fix gives an effect to a function whose callers lack it
+src/fix.ml
+--       let lacking = List.filter lacks_a_caller works in
+++       let lacking = List.filter (fun work -> work.turn < 0 && lacks_a_caller work) works in
+
+== check --fix changes the signature of a pub function
+src/fix.ml
+--           is_ours = (not pub) && name <> "main";
+++           is_ours = (pub || not pub) && name <> "main";
+
+== check --fix writes without a look at what stands there now
+src/fix.ml
+--   let is_same (file, _) = match read file with Some text -> disk.read file = Ok text | None -> true in
+++   let is_same (file, _) = ignore disk; read file <> None in
+
+== check --fix looks only at the files that it writes
+src/fix.ml
+-- (state.changed @ state.texts) with
+++ state.changed with
+
+== a file that is known only behind the first repair is not looked at
+src/fix.ml
+--     if more = [] then (state, made) else readable (check changed) (more @ made)
+++     if more = [] then (state, made) else if more <> [] then (check changed, more @ made) else readable (check changed) (more @ made)
+
+== nothing says that a mistake is seen only now
+src/fix.ml
+--   let news = if spelled = [] then [] else
+++   let news = if spelled <> [] then [] else
+
+== only one of several errors is written behind Result T _
+src/fix.ml
+--       match if work.def.slot = None then None else missing known why with
+++       match if work.def.slot = None || work.errors <> [] then None else missing known why with
+
+== a case gets its type before the errors are known
+src/fix.ml
+--     let chosen = match List.filter (fun (kind, _) -> kind = `Errors) actions with [] -> actions | errors -> errors in
+++     let chosen = match List.filter (fun (kind, _) -> kind = `Case) actions with [] -> actions | errors -> errors in
+
+== a text is laid out although it was not before
+src/fix.ml
+--     | Some before when formatted before = Some before ->
+++     | Some _ ->
+
+== a text is not laid out behind a repair
+src/fix.ml
+--     | Some before when formatted before = Some before -> Option.value (formatted text) ~default:text
+++     | Some before when formatted before = Some before -> Option.value None ~default:text
+
+== a new effect stands at the end
+src/fix.ml
+-- && sorted names = names then
+++ && sorted names <> names then
+
+== check --json marks repairs that --fix does not make
+src/fix.ml
+--             | Some found -> Some (List.exists (fun one -> here one && one.edits = found.edits) made, found.edits)
+++             | Some found -> Some (List.exists here made, found.edits)
+
+== a list that is cut does not say so
+src/fix.ml
+-- (List.take most list, max 0 (List.length list - most)) in
+++ (List.take most list, 0) in
+
+== the same message stands there once for each place
+src/fix.ml
+--       | Some places -> places := one :: !places
+++       | Some places when false -> places := one :: !places
+++       | Some _ -> Hashtbl.replace known (why ^ " ") (ref [ one ]); order := (why ^ " ") :: !order
+
+== a list of errors is written although one below is not known
+src/fix.ml
+--         if List.for_all (fun work -> work.errors = []) works then []
+++         if List.for_all (fun work -> work.errors = [] || work.turn > 0) works then []
+
+== any _ of a signature gets the error
+src/fix.ml
+--     | (_, { Lexer.token = UPPER ("Result" | "Stream"); _ }) :: (_ :: _ :: _ as rest) when List.length (List.filter is_open tokens) = 1 -> (
+++     | (_ :: _ as rest) when List.exists is_open tokens -> (
+
+== the parser has to get further than the lexer did
+src/fix.ml
+-- when (next, then_.line, then_.col) <= (stage, pos.line, pos.col) ->
+++ when (then_.line, then_.col) <= (pos.line, pos.col) && next >= 0 && stage >= 0 ->
+
+== && in a text is a sign
+src/fix.ml
+--         | '"' | '\'' | '#' -> go (i + 1) false found
+++         | '"' | '\'' | '#' -> go (i + 1) is_sure found
+
+== the other cases stay beside ensures
+src/fix.ml
+-- :: below at []) "the cases below
+++ :: (if at < 0 then below at [] else [])) "the cases below
+
+== a control character stands in JSON as it is
+src/fix.ml
+--       | c when c < 0x20 || c = 0x7F ->
+++       | c when c < 0 ->
+
+== a function with another mistake is taken for one whose errors are known
+src/fix.ml
+-- Some (work, _, _, _, _, _, _) when work.def.is_open -> Some work
+++ Some (work, _, _, _, _, _, _) when work.def.is_open && work.errors = [] -> Some work
+
+== a function with two _ is taken for one whose errors are known
+src/fix.ml
+-- Some (work, _, _, _, _, _, _) when work.def.is_open -> Some work
+++ Some (work, _, _, _, _, _, _) when work.def.slot <> None -> Some work

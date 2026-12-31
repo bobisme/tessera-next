@@ -6,3 +6,5 @@ val found :
   (on_call:(Proven.call -> unit) -> on_dropped:(Dropped.t -> unit) -> on_unused:(Effects.unused -> unit) -> 'a) -> 'a * found list
 
 val answer : all:bool -> keep:int -> file:string -> texts:(string * string) list -> found list -> string
+
+val listed : all:bool -> keep:int -> file:string -> texts:(string * string) list -> found list -> (Syntax.pos * string) list * int

@@ -1,0 +1,418 @@
+== &&, and the mistake behind it
+f(a: Bool, b: Bool) → Bool ← a && b && 1
+-- main.tes:1:32: && → ∧
+-- main.tes:1:36: && → ∧
+-- wrote main.tes
+-- | f(a: Bool, b: Bool) → Bool ← a ∧ b ∧ 1
+-- seen only now: main.tes:1:38: expected Bool, got I64
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== && in two files, the second is known only when the first can be read
+f(a: Bool, b: Bool) → Bool ← a && self.other.g(b)
+=== other.tes
+pub g(b: Bool) → Bool ← b && true
+-- main.tes:1:32: && → ∧
+-- other.tes:1:27: && → ∧
+-- wrote main.tes
+-- | f(a: Bool, b: Bool) → Bool ← a ∧ self.other.g(b)
+-- wrote other.tes
+-- | pub g(b: Bool) → Bool ← b ∧ true
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== one & has no one meaning
+f(a: Bool, b: Bool) → Bool ← a & b
+-- left: main.tes:1:32: unexpected &, write ∧ or and
+-- --json: 1 places, 0 with a repair, --fix makes 0
+
+== cases beside ensures
+f(n: I64) → Option I64
+  ensures Some(i) → i > 0
+  ← if n > 0 then Some(n) else None
+-- main.tes:2:11: the cases below ensures on lines of their own
+-- wrote main.tes
+-- | f(n: I64) → Option I64
+-- |   ensures
+-- |     Some(i) → i > 0
+-- |   ← if n > 0 then Some(n) else None
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== the name of a record in a pattern
+type P ← ⟨x: I64, y: I64⟩
+f(p: P) → I64 ← match p
+  P⟨x: 1, y: _⟩ → 1
+  P⟨x, y⟩ → x + y
+-- main.tes:3:3: P⟨ → ⟨ in a pattern
+-- main.tes:4:3: P⟨ → ⟨ in a pattern
+-- wrote main.tes
+-- | type P ← ⟨x: I64, y: I64⟩
+-- | f(p: P) → I64 ← match p
+-- |   ⟨x: 1, y: _⟩ → 1
+-- |   ⟨x, y⟩ → x + y
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== a case that one type has
+type Color ← Red | Green(I64)
+f(n: I64) → Bool ←
+  c ← Red
+  d ← Green(1)
+  c = d
+-- main.tes:3:7: Red → Color.Red
+-- main.tes:4:7: Green → Color.Green
+-- wrote main.tes
+-- | type Color ← Red | Green(I64)
+-- | f(n: I64) → Bool ←
+-- |   c ← Color.Red
+-- |   d ← Color.Green(1)
+-- |   c = d
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== a case that two types have
+type Color ← Red | Green
+type Lamp ← Red | Off
+f(n: I64) → Bool ←
+  c ← Red
+  c = Color.Red
+-- left: main.tes:4:7: nothing here says the type of this case; write Color.Red or Lamp.Red
+-- --json: 1 places, 0 with a repair, --fix makes 0
+
+== a case, and behind it a mistake that nobody can repair: both stay
+type Color ← Red | Green
+f(n: I64) → I64 ←
+  c ← Red
+  c
+-- left: main.tes:3:7: nothing here says the type of this case; write Color.Red
+-- --json: 1 places, 1 with a repair, --fix makes 0
+
+== one definition is repaired, the other stays
+type Color ← Red | Green
+f(n: I64) → Bool ←
+  c ← Red
+  c = Color.Red
+g(n: I64) → I64 ←
+  c ← Red
+  c
+-- main.tes:3:7: Red → Color.Red
+-- wrote main.tes
+-- | type Color ← Red | Green
+-- | f(n: I64) → Bool ←
+-- |   c ← Color.Red
+-- |   c = Color.Red
+-- | g(n: I64) → I64 ←
+-- |   c ← Red
+-- |   c
+-- left: main.tes:6:7: nothing here says the type of this case; write Color.Red
+-- --json: 2 places, 2 with a repair, --fix makes 1
+
+== the errors of a function
+type E ← A | B
+type F ← C | D
+one(n: I64) → Result I64 E ← if n > 0 then Ok(n) else Err(E.A)
+two(n: I64) → Result I64 F ← if n > 0 then Ok(n) else Err(F.C)
+both(n: I64) → Result I64 _ ← Ok(one(n)? + two(n)?)
+-- main.tes:5:27: _ → (E | F)
+-- wrote main.tes
+-- | type E ← A | B
+-- | type F ← C | D
+-- | one(n: I64) → Result I64 E ← if n > 0 then Ok(n) else Err(E.A)
+-- | two(n: I64) → Result I64 F ← if n > 0 then Ok(n) else Err(F.C)
+-- | both(n: I64) → Result I64 (E | F) ← Ok(one(n)? + two(n)?)
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== one error, which it makes itself
+f(n: I64) → Result I64 _ ← if n > 0 then Ok(n) else Err("no")
+-- main.tes:1:24: _ → String
+-- wrote main.tes
+-- | f(n: I64) → Result I64 String ← if n > 0 then Ok(n) else Err("no")
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== the errors first, then no case needs its type
+type E ← A | B
+f(n: I64) → Result I64 _ ← if n > 0 then Ok(n) else Err(E.A)
+g(n: I64) → Bool ← match f(n)
+  Ok(_) → true
+  Err(A) → false
+  Err(B) → true
+-- main.tes:2:24: _ → E
+-- wrote main.tes
+-- | type E ← A | B
+-- | f(n: I64) → Result I64 E ← if n > 0 then Ok(n) else Err(E.A)
+-- | g(n: I64) → Bool ← match f(n)
+-- |   Ok(_) → true
+-- |   Err(A) → false
+-- |   Err(B) → true
+-- good
+-- --json: 2 places, 2 with a repair, --fix makes 1
+
+== an effect that all callers have
+say(x: String) → Unit ← must(std.io.print(x))
+more(x: String) → Unit ← say(x)
+main() → Unit
+  uses stdout
+  ← more("a")
+-- main.tes:1:23: say uses stdout
+-- main.tes:2:24: more uses stdout
+-- wrote main.tes
+-- | say(x: String) → Unit
+-- |   uses stdout
+-- |   ← must(std.io.print(x))
+-- | more(x: String) → Unit
+-- |   uses stdout
+-- |   ← say(x)
+-- | main() → Unit
+-- |   uses stdout
+-- |   ← more("a")
+-- good
+-- --json: 2 places, 2 with a repair, --fix makes 2
+
+== one more effect, in its order
+say(x: String) → Unit
+  uses fs.read
+  ← must(std.io.print(must(std.fs.readText(x))))
+main() → Unit
+  uses stdout, fs.read
+  ← say("a")
+-- main.tes:2:8: say uses stdout
+-- wrote main.tes
+-- | say(x: String) → Unit
+-- |   uses stdout, fs.read
+-- |   ← must(std.io.print(must(std.fs.readText(x))))
+-- | main() → Unit
+-- |   uses stdout, fs.read
+-- |   ← say("a")
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== an effect that a caller lacks: that is for somebody to decide
+say(x: String) → Unit ← must(std.io.print(x))
+pub more(x: String) → Unit ← say(x)
+main() → Unit
+  uses stdout
+  ← say("a")
+-- left: main.tes:1:30: std.io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- left: main.tes:2:30: say uses stdout, so more does too; its signature needs 'uses stdout'
+-- --json: 2 places, 2 with a repair, --fix makes 0
+
+== an effect of a pub function
+pub say(x: String) → Unit ← must(std.io.print(x))
+main() → Unit
+  uses stdout
+  ← say("a")
+-- left: main.tes:1:34: std.io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- --json: 1 places, 1 with a repair, --fix makes 0
+
+== of a function in another file that everybody may use
+main() → Unit
+  uses stdout
+  ← self.other.say("a")
+=== other.tes
+pub say(x: String) → Unit ← must(std.io.print(x))
+-- left: other.tes:1:34: std.io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- --json: 1 places, 1 with a repair, --fix makes 0
+
+== a text that was not in the one look stays as it is, but for the repair
+type Color ← Red | Green
+f(n: I64) → Bool ←
+    c ← Red
+    c   = Color.Red
+-- main.tes:3:9: Red → Color.Red
+-- wrote main.tes
+-- | type Color ← Red | Green
+-- | f(n: I64) → Bool ←
+-- |     c ← Color.Red
+-- |     c   = Color.Red
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== nothing to repair
+f(n: I64) → I64 ← missing(n)
+-- left: main.tes:1:19: there is no function missing
+-- --json: 1 places, 0 with a repair, --fix makes 0
+
+== a function whose errors come from one below it that has a _ too
+type E ← A | B
+load(n: I64) → Result I64 _ ←
+  guard n > 0 else Err("negative")
+  Ok(read(n)? + 1)
+read(n: I64) → Result I64 _ ← if n > 5 then Err(E.A) else Ok(n)
+-- main.tes:2:27: _ → (String | E)
+-- main.tes:5:27: _ → E
+-- wrote main.tes
+-- | type E ← A | B
+-- | load(n: I64) → Result I64 (String | E) ←
+-- |   guard n > 0 else Err("negative")
+-- |   Ok(read(n)? + 1)
+-- | read(n: I64) → Result I64 E ← if n > 5 then Err(E.A) else Ok(n)
+-- good
+-- --json: 2 places, 2 with a repair, --fix makes 2
+
+== two that call each other
+type E ← A | B
+odd(n: I64) → Result I64 _ ←
+  guard n ≠ 0 else Err("odd")
+  even(n - 1)
+even(n: I64) → Result I64 _ ←
+  guard n ≠ 7 else Err(E.A)
+  if n = 0 then Ok(0) else Ok(odd(n - 1)?)
+-- main.tes:2:26: _ → (String | E)
+-- main.tes:5:27: _ → (E | String)
+-- wrote main.tes
+-- | type E ← A | B
+-- | odd(n: I64) → Result I64 (String | E) ←
+-- |   guard n ≠ 0 else Err("odd")
+-- |   even(n - 1)
+-- | even(n: I64) → Result I64 (E | String) ←
+-- |   guard n ≠ 7 else Err(E.A)
+-- |   if n = 0 then Ok(0) else Ok(odd(n - 1)?)
+-- good
+-- --json: 2 places, 2 with a repair, --fix makes 2
+
+== nobody knows the errors of the one below: then the list above would be too short
+type E ← A | B
+load(n: I64) → Result I64 _ ←
+  guard n > 0 else Err("negative")
+  Ok(read(n)? + 1)
+read(n: I64) → Result I64 _ ← if n > 5 then Err(E.A) else Ok(gone(n))
+-- left: main.tes:3:24: expected _, got String
+-- left: main.tes:5:49: expected _, got E
+-- --json: 2 places, 0 with a repair, --fix makes 0
+
+== a call that hands on two errors, one of them already in the list
+type E ← A | B
+type F ← C | D
+f0(n: I64) → Result I64 _ ←
+  Ok(n)
+f1(n: I64) → Result I64 _ ←
+  guard n ≠ 0 else Err(F.C)
+  a2 ← f2(n - 1)?
+  Ok(n + a2)
+f2(n: I64) → Result I64 _ ←
+  guard n ≠ 0 else Err(E.A)
+  guard n ≠ 1 else Err("no")
+  a1 ← f1(n - 1)?
+  Ok(n + a1)
+-- main.tes:5:25: _ → (F | E | String)
+-- main.tes:9:25: _ → (E | String | F)
+-- wrote main.tes
+-- | type E ← A | B
+-- | type F ← C | D
+-- | f0(n: I64) → Result I64 _ ←
+-- |   Ok(n)
+-- | f1(n: I64) → Result I64 (F | E | String) ←
+-- |   guard n ≠ 0 else Err(F.C)
+-- |   a2 ← f2(n - 1)?
+-- |   Ok(n + a2)
+-- | f2(n: I64) → Result I64 (E | String | F) ←
+-- |   guard n ≠ 0 else Err(E.A)
+-- |   guard n ≠ 1 else Err("no")
+-- |   a1 ← f1(n - 1)?
+-- |   Ok(n + a1)
+-- good
+-- --json: 2 places, 2 with a repair, --fix makes 2
+
+== another mistake in the one below, behind which it can have more errors
+type E ← A | B
+type F ← C | D
+load(n: I64) → Result I64 _ ←
+  a ← read(n)?
+  b ← a + "x"
+  guard b > 0 else Err(F.C)
+  Ok(b)
+read(n: I64) → Result I64 _ ← if n > 5 then Err(E.A) else Ok(n)
+top(n: I64) → Result I64 _ ← Ok(load(n)? + 1)
+-- left: main.tes:5:11: expected I64, got String
+-- left: main.tes:8:49: expected _, got E
+-- --json: 2 places, 0 with a repair, --fix makes 0
+
+== one below with two _, which are the same type
+type E ← A | B
+g(n: I64) → Result (Array _) _ ←
+  guard n > 1 else Err("x")
+  Ok([])
+f(n: I64) → Result I64 _ ←
+  guard n > 1 else Err(E.A)
+  xs: Array I64 ← g(n)?
+  Ok(length(xs))
+-- left: main.tes:3:24: expected _, got String
+-- left: main.tes:6:24: expected _, got E
+-- --json: 2 places, 0 with a repair, --fix makes 0
+
+== a _ that is a type for the caller to choose
+pub sameText(x: _) → Bool ← x = "a"
+pub pick(xs: Array _) → _ ← "a"
+-- left: main.tes:1:33: expected _, got String
+-- left: main.tes:2:29: expected _, got String
+-- --json: 2 places, 0 with a repair, --fix makes 0
+
+== a caller that lacks the effect, and says so of another call
+say(x: String) → Unit ← must(std.io.print(x))
+pub more(x: String) → Unit ←
+  must(std.io.print(x))
+  say(x)
+main() → Unit
+  uses stdout
+  ← say("a")
+-- left: main.tes:1:30: std.io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- left: main.tes:3:8: std.io.print uses stdout, so more does too; its signature needs 'uses stdout'
+-- --json: 2 places, 2 with a repair, --fix makes 0
+
+== && is found before a mistake that stands further up
+type P ← ⟨x: I64, y: I64⟩
+f(p: P) → I64 ← match p
+  P⟨x, y⟩ → x + y
+g(a: Bool, b: Bool) → Bool ← a && b
+-- main.tes:3:3: P⟨ → ⟨ in a pattern
+-- main.tes:4:32: && → ∧
+-- wrote main.tes
+-- | type P ← ⟨x: I64, y: I64⟩
+-- | f(p: P) → I64 ← match p
+-- |   ⟨x, y⟩ → x + y
+-- | g(a: Bool, b: Bool) → Bool ← a ∧ b
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== several cases beside ensures
+f(n: I64) → Option I64
+  ensures Some(i) → i > 0
+          None → n ≤ 0
+  ← if n > 0 then Some(n) else None
+-- main.tes:2:11: the cases below ensures on lines of their own
+-- wrote main.tes
+-- | f(n: I64) → Option I64
+-- |   ensures
+-- |     Some(i) → i > 0
+-- |     None → n ≤ 0
+-- |   ← if n > 0 then Some(n) else None
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== three & are no sign
+f(a: Bool, b: Bool) → Bool ← a &&& b
+-- left: main.tes:1:32: unexpected &, write ∧ or and
+-- --json: 1 places, 0 with a repair, --fix makes 0
+
+== && in a text stays
+f(a: Bool) → Bool ← a && "a && b" = "" && true
+g(a: Bool) → Bool ← a && a  # && here
+-- main.tes:1:23: && → ∧
+-- main.tes:1:39: && → ∧
+-- main.tes:2:23: && → ∧
+-- wrote main.tes
+-- | f(a: Bool) → Bool ← a ∧ "a && b" = "" ∧ true
+-- | g(a: Bool) → Bool ← a ∧ a  # && here
+-- good
+-- --json: 1 places, 1 with a repair, --fix makes 1
+
+== a case that hides an effect that nobody may add: both stay
+type Color ← Red | Green
+f(n: I64) → Bool ←
+  c ← Red
+  c = Color.Red
+main() → Unit ← must(std.io.print("a"))
+-- left: main.tes:3:7: nothing here says the type of this case; write Color.Red
+-- --json: 1 places, 1 with a repair, --fix makes 0

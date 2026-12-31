@@ -129,6 +129,18 @@ let show ~all ~file hints =
   else if news = [] then "a good program; " ^ count
   else "a good program. But " ^ String.concat "And " parts ^ if older = [] then "" else count
 
+let words = function
+  | Unproven call -> said call
+  | Drops one -> Printf.sprintf "%s gets %s and gives back a new %s, dropped with _; line %d still uses the old %s" (if one.callee = "" then "a function" else one.callee) one.old one.ty one.used.line one.old
+  | Unused one -> Printf.sprintf "%s does not use %s" one.who one.what
+
+(* For check --json: the new ones with their places, and how many older ones there are. *)
+let listed ~all ~keep ~file ~texts found =
+  let hints = placed texts found in
+  if hints <> [] && not all then (try compare_with_commit ~keep ~file ~texts hints with _ -> List.iter (fun hint -> hint.is_new <- true) hints);
+  let news, older = List.partition (fun hint -> hint.is_new) hints in
+  (List.map (fun hint -> (hint.at, words hint.found)) news, List.length older)
+
 let answer ~all ~keep ~file ~texts found =
   let hints = placed texts found in
   (* git and the old program cost time, so only if there is something to say. If git says something that makes no sense, all count as new. *)

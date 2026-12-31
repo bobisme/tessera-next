@@ -30,7 +30,20 @@
 | `Secret`, `expectFailure`, `std.http.post`, `std.http.siteWith`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.test`, `std.url` | nothing yet |
 | `std.time.sleep`, `std.time.seconds`, `-` between two Timestamps | `std.time.now()`, and `<` between two |
 
-`tessera check --fix` is not built yet either. Without it `check` says at the place of a mistake what to write there, if there is one repair.
+`check` says at the place of a mistake what to write there, if there is one repair. `tessera check FILE --fix` makes those with nothing to choose and says what is left: the errors
+behind `→ Result T _`, an effect that is missing in a function that is neither `pub` nor `main` and whose callers all have it, the type in front of a case that no other type has,
+`&&`, cases beside `ensures`, and a name in front of a record in a pattern. A `_` stays while the errors of a function that it calls are not known. What is *seen only now* was there before, but the file could not be read.
+
+`tessera check FILE --json` says the same for programs. Its exit code is 1 if there are mistakes.
+
+```json
+{"good": false, "mistakes": [{"message": "nothing here says the type of this case; write Color.Red", "places": [{"file": "src/main.tes", "line": 3, "col": 7,
+  "repair": {"fix": true, "edits": [{"line": 3, "col": 7, "endLine": 3, "endCol": 10, "text": "Color.Red"}]}}], "morePlaces": 0}], "moreMistakes": 0,
+ "hints": [], "moreHints": 0, "olderHints": 0}
+```
+
+Each message stands once, with all its places. Lines and columns count characters from 1, and `endCol` is behind the last one. `repair` is there if only one is possible, `fix` says whether
+`--fix` makes it. `morePlaces`, `moreMistakes` and `moreHints` say how many a long list leaves out; `--all` leaves out none. Behind edits of your own: `tessera fmt`.
 
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
 `#` starts a comment, also as a heading between parts of a file. `##` lines document the definition right below them.
@@ -590,7 +603,7 @@ main() → Result Unit (std.cli.Exit | IOError)
 
 - Effects: `args`, `env`, `stdin`, `stdout`, `stderr`, `fs.read`, `fs.write`, `fs.remove` (`fs` is all three), `process`, `net`, `time`, `random`, `task`.
   On one line with commas, or one on each line below `uses`. An effect that is missing is
-  refused; `tessera check --fix` adds it and says where. `uses` is an upper bound: callers go by it, also where the
+  refused; `tessera check --fix` adds it where nobody else has to change for it. `uses` is an upper bound: callers go by it, also where the
   function needs less, so a function that needs less later changes no caller; and a constant, a default or a condition can call no function with `uses`. A test can use `fs`, and nothing else. `tessera check` gives a hint for an effect that is not used.
   A function that takes a function has the effects of what it is given: `map(xs, f)` needs no word about it.
 - **Files in tests:** each test, row and round of a property has an empty disk of its own in memory. A test makes the files that it

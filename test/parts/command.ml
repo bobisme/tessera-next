@@ -29,7 +29,15 @@ let command () =
       let wrong = file "wrong.tes" in
       Build.write_file wrong "f(n: I64) → String ← n\n";
       tessera [ "check"; birds ] ~wanted:"(code 0)";
-      tessera [ "check"; "--fix"; birds ] ~wanted:"check --fix is not built yet; tessera check FILE says what to write\n(code 2)";
+      tessera [ "check"; "--fix"; birds ] ~wanted:"a good program\n(code 0)";
+      let broken = file "broken.tes" in
+      Build.write_file broken "f(a: Bool, b: Bool) → Bool ← a && b\ng(n: I64) → I64 ← missing(n)\n";
+      tessera [ "check"; broken; "--json" ]
+        ~wanted:(Printf.sprintf
+          "{\"good\": false,\n \"mistakes\": [\n  {\"message\": \"unexpected &, write ∧ or and\", \"places\": [{\"file\": \"%s\", \"line\": 1, \"col\": 32, \"repair\": {\"fix\": true, \"edits\": [{\"line\": 1, \"col\": 32, \"endLine\": 1, \"endCol\": 34, \"text\": \"∧\"}]}}], \"morePlaces\": 0}], \"moreMistakes\": 0,\n \"hints\": [], \"moreHints\": 0, \"olderHints\": 0}\n(code 1)" broken);
+      tessera [ "check"; broken; "--fix" ]
+        ~wanted:(Printf.sprintf
+          "%s:1:32: && → ∧\n%s: written\nseen only now, since the file could not be read before:\n%s:2:19: there is no function missing\n  g(n: I64) → I64 ← missing(n)\n  %s^\n(code 1)" broken broken broken (String.make 18 ' '));
       let no_main = file "no_main.tes" in
       Build.write_file no_main "f() → I64 ← 1\n";
       List.iter (fun form -> tessera [ form; no_main ] ~wanted:(no_main ^ ": there is no main\n(code 1)")) [ "core"; "clif" ];
