@@ -5,14 +5,14 @@
 type T1 ←
   | B1((((Array I64, Array I64), (Array I64, I64)), I64))
   | E1((((Array I64, Array I64), (Array I64, I64)), I64))
-  | C1(((I64, Array I64), I64))
-  | D1(((I64, Array I64), I64))
+  | C1((Array I64, I64))
+  | D1((Array I64, I64))
 
 make1(n: I64) → T1 ←
   if n > 1000 then make1(n - 1000)
   else if n = 9 then T1.B1(((([n], [n]), ([n], n)), n))
   else if n = 8 then T1.E1(((([n], [n]), ([n], n)), n))
-  else if n = 5 then T1.D1(((n, [n, 5]), n)) else T1.C1(((n, [n, 5]), n))
+  else if n = 5 then T1.D1(([n, 5], n)) else T1.C1(([n, 5], n))
 
 look1(x: T1, n: I64) → String ←
   if n > 1000 then "z"
@@ -23,8 +23,8 @@ look1(x: T1, n: I64) → String ←
         _ → "s"
       m2 ← match x
         B1((((q, _), (r, j)), _)) | B1((((r, _), (q, j)), _)) → f"{q}{j}{r}"
-        _ → f"{(a.0 + 1, getOr(set(a.1, 0, 9), []))}"
-      u ← a.0
+        _ → f"{getOr(set(a, 0, 9), [])}"
+      u ← length(a)
       f"{m1}{m2}{a}{u}"
     _ → "o"
 
@@ -33,17 +33,23 @@ one1(n: I64) → String ←
   kB ← match x
     B1(t) → [t]
     _ → []
+  kE ← match x
+    E1(t) → [t]
+    _ → []
   kC ← match x
     C1(t) → [t]
     _ → []
-  k ← (kB, kC)
+  kD ← match x
+    D1(t) → [t]
+    _ → []
+  k ← (kB, kE, kC, kD)
   f"{look1(x, n)}{k}"
 
 test "a tuple in the arms that are never reached, an array around them"
   assert join(
     map([1, 2, 5, 8, 9], one1),
     " ",
-  ) = "s(2, [9, 5])(1, [1, 5])1([], [((1, [1, 5]), 1)]) s(3, [9, 5])(2, [2, 5])2([], [((2, [2, 5]), 2)]) o([], []) o([], []) o([((([9], [9]), ([9], 9)), 9)], [])"
+  ) = "s[9, 5][1, 5]2([], [], [([1, 5], 1)], []) s[9, 5][2, 5]2([], [], [([2, 5], 2)], []) o([], [], [], [([5, 5], 5)]) o([], [((([8], [8]), ([8], 8)), 8)], [], []) o([((([9], [9]), ([9], 9)), 9)], [], [], [])"
 
 # Two tuples, with the number and the array in other places.
 type T2 ←
