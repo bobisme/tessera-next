@@ -9,7 +9,7 @@ let table =
     (* Writes all items again, or parts of them: explain has a row for that, always. *)
     ( "all",
       "Array.allPairs Array.cells Array.distinct Array.distinctBy Array.enumerate Array.filter Array.flatMap Array.flatten Array.gridStencil Array.pairs Array.partition Array.reverse \
-       Array.sort Array.sortBy Array.sortWith Array.splitResults Array.stencil Array.transpose Array.zip csv.read Dict.entries Dict.keys Dict.merge Dict.values Set.difference Set.intersection \
+       Array.sort Array.sortBy Array.sortWith Array.splitResults Array.stencil Array.transpose Array.zip csv.read Dict.entries Dict.keys Dict.merge Dict.values process.lines process.run Set.difference Set.intersection \
        Set.items Set.union" );
     (* The same, but only if half of the entries are holes. Explain says always. *)
     ("all", "Dict.remove Set.remove");

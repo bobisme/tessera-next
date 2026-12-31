@@ -21,8 +21,9 @@
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
 | `random.keys`, and a text as a label in `random.derive` | `random.split`, and a number as the label |
+| `process.show`, `process.command`, `process.runCommand` | `process.run` and `process.lines`: the program's standard input is empty |
 | `io.lines`, `fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
-| `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.process`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
+| `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
 
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
 `#` starts a comment, also as a heading between parts of a file. `##` lines document the definition right below them.
@@ -676,7 +677,7 @@ first ← io.lines() → filter(line ↦ ¬isBlank(line)) → take(10) → toArr
 
 - `map`, `tryMap`, `filter`, `take` and `enumerate` give another stream and read nothing yet. `fold`, `tryFold`, `foldWhile`,
   `length`, `count`, `any`, `all`, `find` and `toArray` use it up and give a `Result`, because reading can fail.
-- There are so far: `fs.lines`, `csv.rows`, `Stream.from`, `Stream.unfold`, and for a stream `map`, `tryMap`, `mapErr`, `context`, `fold`, `tryFold` and `toArray`. What
+- There are so far: `fs.lines`, `process.lines`, `csv.rows`, `Stream.from`, `Stream.unfold`, and for a stream `map`, `tryMap`, `mapErr`, `context`, `fold`, `tryFold` and `toArray`. What
   you hand to `tryMap` and `tryFold` has the error type of the stream; `mapErr` changes that. A line has at most 8 MiB.
 - A stream cannot stand in a tuple, a record, a case or an array yet, and no type parameter stands for one.
 - A stream can be used once; the compiler refuses a second use. For two results go through it once with `fold`, or keep the items with
@@ -729,11 +730,16 @@ matches(word: String, file: String) → Result (Array String) process.Error
 
 - A program that ends with another code than 0 gives `Err(Exited(out))` with `out.code`, `out.stdout` and `out.stderr`. As text:
   `git log: exit code 128: fatal: not a git repository`. The error `NotFound` means that there is no such program. What
-  a program that succeeds writes to stderr goes to ours.
+  a program that succeeds writes to stderr goes to ours. One that a signal ends gives `Err(Killed(out))`, with 128 and the number of the signal as code.
+- `process.run` keeps at most 8 MiB; for more there is `process.lines`. That gives the lines as they come, and if the program ends badly, the last item is that `Err`, so
+  part of an answer never looks like all of it. `out.stdout` is empty there. Of stderr at most the last 64 KiB are kept.
+- The standard input of the program is empty; it never takes ours. Whoever stops reading early ends the program, but not
+  others that it has started itself.
+- A test cannot start programs. Keep the part that reads what they print apart from the call, and test that: `summary(lines: Stream String e)`.
 - `process.show(program, args)` lets the program use the terminal itself, and gives a `Result Unit process.Error`.
 - No shell reads the arguments. But a text from a user that starts with `-` is still an option: write `"--"` in front of it.
-- The program sees `PATH`, `HOME`, the language settings, and the variables that your program reads with `env.get`; never one that is read
-  with `env.secret`, and never `TESSERA_JSON`. If it fails, the error names those that were held back.
+- The program sees `PATH`, `HOME`, `TZ`, the language settings, and the variables that your program reads with `env.get`; never one that is read
+  with `env.secret`, and never `TESSERA_JSON`. If it fails, `out.heldBack` names those that it did not see.
 
 ## Using a package
 

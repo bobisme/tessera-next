@@ -145,7 +145,7 @@ let runtime = function
   | "Array_repeat" -> ([ false; true; false ], Ref)
   | "Array_withRoom" | "Array_join" | "String_byteSlice" | "String_from" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput"
   | "String_upper" | "String_lower"
-  | "cli_args" | "env_values" | "fs_entries" | "fs_loaded" | "fs_open" | "fs_line" | "io_reason" -> ([], Ref)
+  | "cli_args" | "env_values" | "fs_entries" | "fs_loaded" | "fs_open" | "process_open" | "process_errors" | "process_heldBack" | "fs_line" | "io_reason" -> ([], Ref)
   | _ -> ([], Raw)
 
 let op_name = function

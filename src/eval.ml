@@ -965,6 +965,11 @@ and primitive program at id types arguments =
   | "fs.load", [ S path ] -> I (Outside.load path)
   | "fs.loaded", [] -> S !Outside.loaded
   | "fs.open", [ S path ] -> S (Outside.open_lines path)
+  | "process.open", [ words ] -> S (Outside.start_program (List.map (function S word -> word | _ -> failwith "process.open") (Array.to_list (items words))))
+  | "process.all", [ S program ] -> I (Outside.all_of program)
+  | "process.code", [] -> I !Process.code
+  | "process.errors", [] -> S !Process.errors
+  | "process.heldBack", [] -> A (Array.map (fun name -> S name) !Process.held_back)
   | "fs.nextLine", [ S file ] -> I (Outside.next_line file)
   | "fs.line", [] -> S !Outside.line
   | "Stream.hide", [ state ] -> P [ state ]
@@ -1039,9 +1044,11 @@ let run_main ?(arguments = []) program input =
   Known.reset !constants;
   Known.reset !known.ready;
   Buffer.clear printed;
+  Buffer.clear Process.heard;
+  Process.read_names := [];
   words := arguments;
   let main = Hashtbl.find program.functions "main" in
-  let ended err code = { out = Buffer.contents printed; err; code } in
+  let ended err code = { out = Buffer.contents printed; err = Buffer.contents Process.heard ^ err; code } in
   let rec failed ty value =
     let line text = if text = "" then "" else text ^ "\n" in
     match (look ty, parts_of program ty, value) with

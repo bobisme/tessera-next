@@ -1,0 +1,86 @@
+# What git prints, and how it is asked for that.
+use self.arguments (Options)
+
+## A commit, or one of the files that it changed, which stand below it.
+pub type Line ← Commit(String, String, String) | File(I64, I64, String) | Blank
+
+## Tabs stand between the parts, since no name in a line of git has one: it writes such a name in quotes, with \t.
+format ← "--format=commit%x09%h%x09%cd%x09%s"
+
+## The words for git. Nothing in them depends on how somebody has set up their git, and --folder is a folder, whatever signs are in it.
+pub words(options: Options) → Array String ← [
+  "--literal-pathspecs",
+  "-c",
+  "core.quotepath=off",
+  "-c",
+  "log.showroot=true",
+  "-C",
+  options.repository,
+  "log",
+  "--numstat",
+  format,
+  "--date=short-local",
+  "--no-merges",
+  "--no-renames",
+  "--no-relative",
+  "--encoding=UTF-8",
+  "--no-color",
+  "--no-show-signature",
+  "--no-ext-diff",
+  "--no-textconv",
+  ..limit("--since-as-filter", options.since, "00:00:00"),
+  ..limit("--until", options.until, "23:59:59"),
+  "--",
+  ..toArray(options.folder),
+]
+
+## Without a time git would take the time of now on that day. Days are those of our clock here, and in what git prints too.
+limit(name: String, day: Option std.date.Date, time: String) → Array String ←
+  match day
+    Some(day) → [f"{name}={day}T{time}"]
+    None → []
+
+toArray(folder: Option String) → Array String ←
+  match folder
+    Some(folder) → [folder]
+    None → []
+
+pub parse(line: String) → Result Line String ←
+  if line = "" then Ok(Line.Blank)
+  else match split(line, "\t")
+    ["commit", hash, day, ..subject] → Ok(Line.Commit(hash, day, join(subject, " ")))
+    [added, deleted, file] →
+      okOr(numbered(added, deleted, file), f"git printed a line that is not understood: {line}")
+    _ → Err(f"git printed a line that is not understood: {line}")
+
+numbered(added: String, deleted: String, file: String) → Result Line NumberError ←
+  Ok(Line.File(count(added)?, count(deleted)?, file))
+
+## git counts no lines in a picture and writes a dash.
+count(word: String) → Result I64 NumberError ← if word = "-" then Ok(0) else I64.parse(word)
+
+test parse
+  "a commit": "commit\t1e5c7aa0\t2026-12-30\tdice\truns" ⇒ Ok(Line.Commit(
+    "1e5c7aa0",
+    "2026-12-30",
+    "dice runs",
+  ))
+  "a commit without a subject": "commit\t1e5c7aa0\t2026-12-30\t" ⇒ Ok(Line.Commit(
+    "1e5c7aa0",
+    "2026-12-30",
+    "",
+  ))
+  "a file": "12\t3\tsrc/a b.ml" ⇒ Ok(Line.File(12, 3, "src/a b.ml"))
+  "a picture": "-\t-\tcover.png" ⇒ Ok(Line.File(0, 0, "cover.png"))
+  "a blank line": "" ⇒ Ok(Line.Blank)
+  "something else": "warning: x" ⇒ Err("git printed a line that is not understood: warning: x")
+
+test "both days count"
+  day ← must(std.date.Date.parse("2026-12-01"))
+  asked ← words(⟨since: Some(day), until: Some(day), folder: Some("--all"), ..⟩)
+  assert takeLast(asked, 4) = [
+    "--since-as-filter=2026-12-01T00:00:00",
+    "--until=2026-12-01T23:59:59",
+    "--",
+    "--all",
+  ]

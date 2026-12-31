@@ -2632,6 +2632,74 @@ pub type cli.Exit ← ⟨code: I64, message: String⟩
 
 pub cli.exit(code: I64, message: String) → cli.Exit ← ⟨code, message⟩
 
+# ---- std.process
+
+## How another program ended. command: git log. code: 128 and the number of the signal if one ended it. stderr: at most its last 64 KiB.
+## heldBack: the names of the variables that it did not see. stdout is empty behind process.lines, which gave its lines already.
+pub type process.Output ← ⟨command: String, code: I64, stdout: String, stderr: String, heldBack: Array String⟩
+
+## NotFound: there is no such program. Exited: with another code than 0. Killed: a signal ended it. Failed: in the words of the system.
+pub type process.Error ← NotFound | Denied | LimitExceeded | InvalidText | Exited(process.Output) | Killed(process.Output) | Failed(String)
+
+process.Error.shown(why: process.Error) → String ← match why
+  NotFound → "NotFound: there is no such program"
+  Denied → "Denied: this program may not be started"
+  LimitExceeded → "LimitExceeded: process.run keeps at most 8 MiB of what a program prints, and a line of process.lines has at most 8 MiB"
+  InvalidText → "InvalidText: what the program printed is not valid text"
+  Exited(out) → f"{out.command}: exit code {out.code}{process.said(out.stderr)}"
+  Killed(out) → f"{out.command}: ended by signal {out.code - 128}{process.said(out.stderr)}"
+  Failed(words) → words
+
+process.said(stderr: String) → String ←
+  words ← trim(stderr)
+  if isEmpty(words) then "" else f": {words}"
+
+# The program starts at once. If that fails, the first question says so. It ends when nobody holds this any more.
+process.open(words: Array String) → String
+  uses process
+  ← ?
+
+# 0: fs.line has all that it printed. 20 and 21: the program ended badly, and fs.line has it too.
+process.all(program: String) → I64 ← ?
+
+# Of the program that ended badly last, each once.
+process.code() → I64 ← ?
+process.errors() → String ← ?
+process.heldBack() → Array String ← ?
+
+process.commandOf(program: String, args: Array String) → String ← match args
+  [first, .._] if ¬startsWith(first, "-") → f"{program} {first}"
+  _ → program
+
+process.output(command: String, stdout: String) → process.Output ←
+  ⟨command, code: process.code(), stdout, stderr: process.errors(), heldBack: process.heldBack()⟩
+
+process.error(number: I64, command: String, stdout: String) → process.Error ← match number
+  1 → process.Error.NotFound
+  2 → process.Error.Denied
+  4 → process.Error.LimitExceeded
+  5 → process.Error.InvalidText
+  20 → process.Error.Exited(process.output(command, stdout))
+  21 → process.Error.Killed(process.output(command, stdout))
+  _ → process.Error.Failed(io.reason())
+
+## All that the program prints, at most 8 MiB. No shell reads the args. Its standard input is empty.
+pub process.run(program: String, args: Array String) → Result String process.Error
+  uses process
+  ←
+  started ← process.open([program, ..args])
+  match process.all(started)
+    0 → Ok(fs.line())
+    number → Err(process.error(number, process.commandOf(program, args), if number ≥ 20 then fs.line() else ""))
+
+## What the program prints, line by line. If it ends badly, the last item is that error. Whoever stops early ends the program.
+pub process.lines(program: String, args: Array String) → Stream String process.Error
+  uses process
+  ← Stream.unfold(process.open([program, ..args]), started ↦ match fs.nextLine(started)
+    0 → Ok(Some((fs.line(), started)))
+    -1 → Ok(None)
+    number → Err(process.error(number, process.commandOf(program, args), "")))
+
 # ---- std.random
 #
 # The numbers that belong to a key never change, in no later version: somebody has written down a seed. test/random.txt holds some of them.

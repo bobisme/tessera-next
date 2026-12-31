@@ -441,8 +441,68 @@ shown(sales: Stream Sale IOError) → Result (Array String) IOError
 -- 13:19: there is no fs.writeLines, or it is not built yet
 
 == block `use std.process`
-…
--- 1:1: there is no module std.process, or it is not built yet
+use std.process
+
+all(numbers: String) → Result (Array String) process.Error
+  uses process
+  ←
+  log ← process.run("git", ["log", "--oneline"])?          # all it prints, as a String
+
+  fixes ← process.lines("git", ["log", "--oneline"])        # line by line, as a Stream
+    → filter(line ↦ contains(line, "fix"))
+    → toArray?
+
+  sort ← process.command("sort", ["-n"])
+  sorted ← process.runCommand(⟨..sort, input: numbers⟩)?   # also directory: "src", variables: Dict.from([...])
+  Ok([log, sorted, ..fixes])
+
+matches(word: String, file: String) → Result (Array String) process.Error
+  uses process
+  ← match process.run("grep", ["--", word, file])
+    Ok(text) → Ok(lines(text))
+    Err(Exited(out)) if out.code = 1 → Ok([])    # grep: nothing found
+    Err(why) → Err(why)
+-- 9:7: there is no filter for Stream String process.Error, only for Array, Option
+12:11: there is no process.command, or it is not built yet
+13:13: there is no process.runCommand, or it is not built yet
+
+== until then: a program without input, `Err(Killed(out))`, `out.heldBack`
+use std.process
+
+matches(word: String, file: String) → Result (Array String) process.Error
+  uses process
+  ← match process.run("grep", ["--", word, file])
+    Ok(text) → Ok(lines(text))
+    Err(Exited(out)) if out.code = 1 → Ok([])
+    Err(why) → Err(why)
+
+why(result: Result String process.Error) → String ← match result
+  Err(Killed(out)) → f"signal {out.code - 128}: {out.stdout}{out.stderr}{out.heldBack}"
+  Err(NotFound) → "is git installed?"
+  other → f"{other}"
+
+summary(lines: Stream String e) → Result I64 e ← fold(lines, 0, (n, _) ↦ n + 1)
+
+commits() → Result I64 process.Error
+  uses process
+  ← summary(process.lines("git", ["log", "--oneline"]))
+
+test "without git"
+  assert must(summary(Stream.from(["a", "b"]))) = 2
+-- good
+
+== not built, `process.show`, `process.command`, `process.runCommand`: the terminal, and more than words
+use std.process
+
+edit(path: String) → Result Unit process.Error
+  uses process
+  ←
+  sort ← process.command("sort", [path])
+  process.runCommand(sort)?
+  process.show("vi", [path])
+-- 6:10: there is no process.command, or it is not built yet
+7:3: there is no process.runCommand, or it is not built yet
+8:3: there is no process.show, or it is not built yet
 
 == not built, `where area(s) → F64`: block `largest(items: Array a) → Option a`
 …

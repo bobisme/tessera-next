@@ -97,6 +97,7 @@ let openfile path how rights =
     if is_folder node && (asks Unix.O_WRONLY || asks Unix.O_RDWR) then no EISDIR;
     Held { node; at = 0; append = asks Unix.O_APPEND }
 
+let descriptor = function Real file -> file | Held _ -> invalid_arg "Disk.descriptor"
 let close = function Real file -> Unix.close file | Held _ -> ()
 
 let read file into from most =

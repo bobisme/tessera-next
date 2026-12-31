@@ -156,14 +156,14 @@ and statement = Assert of expr * pos | Bind of binding | Rounds of pattern * exp
 (* ---- modules of the library ---- *)
 
 (* Those that are built so far. *)
-let modules = [ "cli"; "csv"; "date"; "env"; "fs"; "io"; "random"; "time" ]
+let modules = [ "cli"; "csv"; "date"; "env"; "fs"; "io"; "process"; "random"; "time" ]
 
 (* What a function can do besides returning a value, in the order in which messages name them. *)
 let effects =
   [ "args"; "env"; "stdin"; "stdout"; "stderr"; "fs.read"; "fs.write"; "fs.remove"; "process"; "net"; "time"; "random"; "task" ]
 
 (* Those that are built so far. *)
-let built_effects = [ "args"; "env"; "stdout"; "fs.read"; "fs.write"; "fs.remove"; "random" ]
+let built_effects = [ "args"; "env"; "stdout"; "fs.read"; "fs.write"; "fs.remove"; "process"; "random" ]
 
 (* The names that a pattern binds, with their places. *)
 let rec names_in (p : pattern) =

@@ -1,0 +1,154 @@
+# Everything that is counted while the lines go by. No line stays, so the size of the history does not matter, only how many files and pairs there are.
+use self.log (Line)
+
+## A commit with more files than this says nothing about pairs.
+pub most ← 50
+
+pub type Changes ← ⟨commits: I64, added: I64, deleted: I64⟩
+pub type Commit ← ⟨hash: String, day: String, subject: String, files: I64, lines: I64⟩
+
+## `small`: in how many commits that count for pairs each file is. `now`: the commit whose files are being read, and `touched` are these.
+pub type Tally ← ⟨
+  files: Dict String Changes,
+  small: Dict String I64,
+  pairs: Dict (String, String) I64,
+  largest: Array Commit,
+  commits: I64,
+  leftOut: I64,
+  first: String,
+  last: String,
+  now: Option Commit,
+  touched: Array String,
+⟩
+
+pub nothing: Tally ← ⟨
+  files: Dict.from([]),
+  small: Dict.from([]),
+  pairs: Dict.from([]),
+  largest: [],
+  commits: 0,
+  leftOut: 0,
+  first: "",
+  last: "",
+  now: None,
+  touched: [],
+⟩
+
+## One more line of git. `lines`: how many of the largest commits somebody wants to see.
+pub add(tally: Tally, line: Line, lines: I64[0..]) → Tally ←
+  match line
+    Blank → tally
+    Commit(hash, day, subject) →
+      done ← finish(tally, lines)
+      ⟨
+        ..done,
+        now: Some(⟨hash, day, subject, files: 0, lines: 0⟩),
+        commits: done.commits + 1,
+        first: if done.commits = 0 then day else min(done.first, day),
+        last: max(done.last, day),
+      ⟩
+    File(added, deleted, name) →
+      old ← getOr(tally.files[name], ⟨commits: 0, added: 0, deleted: 0⟩)
+      ⟨
+        ..tally,
+        now: map(tally.now, commit ↦
+          ⟨..commit, files: commit.files + 1, lines: commit.lines + added + deleted⟩),
+        files: insert(
+          tally.files,
+          name,
+          ⟨commits: old.commits + 1, added: old.added + added, deleted: old.deleted + deleted⟩,
+        ),
+        touched: [..tally.touched, name],
+      ⟩
+
+## Behind the last line of a commit: its pairs, and whether it is one of the largest.
+finish(tally: Tally, lines: I64[0..]) → Tally ←
+  guard tally.now is Some(commit) else tally
+  largest ← take(
+    sortBy([..tally.largest, commit], c ↦
+      (descending(c.files), descending(c.lines), descending(c.day))),
+    lines,
+  )
+  done ← ⟨..tally, now: None, touched: [], largest⟩
+  if length(tally.touched) > most then ⟨..done, leftOut: done.leftOut + 1⟩
+  else
+    ⟨
+      ..done,
+      small: fold(tally.touched, done.small, more),
+      pairs: fold(pairsOf(tally.touched), done.pairs, more),
+    ⟩
+
+more(counts: Dict k I64, key: k) → Dict k I64
+  where Key k
+  ← insert(counts, key, getOr(counts[key], 0) + 1)
+
+## Each two of them once, the smaller name first.
+pairsOf(names: Array String) → Array (String, String) ←
+  flatMap(names, a ↦ filter(names, b ↦ a < b) → map(b ↦ (a, b)))
+
+pub type Often ← ⟨name: String, commits: I64, added: I64, deleted: I64⟩
+pub type Pair ← ⟨files: (String, String), together: I64, either: I64⟩
+pub type Summary ← ⟨
+  commits: I64,
+  files: I64,
+  first: String,
+  last: String,
+  often: Array Often,
+  pairs: Array Pair,
+  largest: Array Commit,
+  leftOut: I64,
+⟩
+
+## The first `lines` of each list.
+pub summarize(tally: Tally, lines: I64[0..]) → Summary ←
+  done ← finish(tally, lines)
+  alone(name: String) → I64 ← getOr(done.small[name], 0)
+  often ← map(entries(done.files), ((name, f)) ↦
+    Often⟨name, commits: f.commits, added: f.added, deleted: f.deleted⟩)
+  pairs ← entries(done.pairs)
+    → filter(((_, together)) ↦ together > 1)
+    → map((((a, b), together)) ↦
+      Pair⟨files: (a, b), together, either: alone(a) + alone(b) - together⟩)
+  ⟨
+    commits: done.commits,
+    files: length(done.files),
+    first: done.first,
+    last: done.last,
+    leftOut: done.leftOut,
+    largest: done.largest,
+    often: often
+      → sortBy(f ↦ (descending(f.commits), descending(f.added + f.deleted), f.name))
+      → take(lines),
+    pairs: pairs → sortBy(p ↦ (descending(p.together), p.either, p.files)) → take(lines),
+  ⟩
+
+test "two small commits and a large one"
+  many ← map(0..=most, i ↦ Line.File(1, 0, f"f{i}"))
+  lines ← [
+    Line.Commit("c", "2026-12-03", "all"),
+    Line.Blank,
+    ..many,
+    Line.Commit("b", "2026-12-01", "two"),
+    Line.Blank,
+    Line.File(5, 1, "f2"),
+    Line.File(1, 1, "f1"),
+    Line.Commit("a", "2026-12-02", "three"),
+    Line.Blank,
+    Line.File(1, 0, "f1"),
+    Line.File(0, 0, "f2"),
+    Line.File(0, 9, "x"),
+  ]
+  found ← summarize(fold(lines, nothing, (tally, line) ↦ add(tally, line, 2)), 2)
+  assert (
+    found.commits,
+    found.files,
+    found.leftOut,
+    found.first,
+    found.last,
+  ) = (3, 52, 1, "2026-12-01", "2026-12-03")
+  assert found.often = [
+    Often⟨name: "f2", commits: 3, added: 6, deleted: 1⟩,
+    Often⟨name: "f1", commits: 3, added: 3, deleted: 1⟩,
+  ]
+  assert found.pairs = [Pair⟨files: ("f1", "f2"), together: 2, either: 2⟩]
+  assert map(found.largest, c ↦ (c.hash, c.files, c.lines)) = [("c", 51, 51), ("a", 3, 10)]

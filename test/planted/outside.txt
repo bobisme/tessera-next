@@ -82,7 +82,7 @@ lib/prelude.tes
 
 == nobody sees what fs.Info has
 src/scope.ml
--- let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info" ]
+-- let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info"; "process.Output" ]
 ++ let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date" ]
 
 == nobody sees what fs.Info has, in Tessera

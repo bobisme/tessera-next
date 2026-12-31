@@ -41,6 +41,8 @@
   costs.txt
   tried.txt
   outside.txt
+  process.txt
+  process_dear.txt
   both_disks.txt
   both_disks.ml
   (glob_files ../backend/runtime/src/*.rs)

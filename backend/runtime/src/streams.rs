@@ -1,8 +1,9 @@
 //! Files that are read line by line. Such a file is an object like any other: whoever lets go of it last closes it (`memory::extent`). It is closed
-//! earlier when nothing more can come from it, at its end and at an error.
+//! earlier when nothing more can come from it, at its end and at an error. The output of another program is read here too (process.rs).
 
 use crate::disk;
 use crate::files::{MOST, errno, name_of, open_file};
+use crate::process::{self, Child};
 use crate::memory::{FILE, FILE_TABLE, header, take};
 use crate::{REASON, Word, fail, interrupted, refused, text_of};
 use core::ptr;
@@ -19,6 +20,8 @@ struct Reader {
     /// What was read and not given yet.
     from: usize,
     until: usize,
+    /// The program whose output this is.
+    child: Option<Child>,
 }
 
 const END: Word = -1;
@@ -31,20 +34,48 @@ static mut LINE: *mut Word = ptr::null_mut();
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_fs_open(path: *const Word) -> *mut Word {
     unsafe {
+        let mut reader = NEW;
+        let name = name_of(path);
+        if !name.is_null() {
+            reader.file = open_file(name, libc::O_RDONLY, 0);
+            if reader.file < 0 {
+                reader.error = errno();
+                reader.code = refused();
+            }
+            libc::free(name.cast());
+        }
+        object_of(reader)
+    }
+}
+
+/// As tes_fs_open for a program and its words, which is started at once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_process_open(words: *const Word) -> *mut Word {
+    unsafe {
+        let mut reader = NEW;
+        match process::start(words) {
+            Ok((file, child)) => {
+                reader.file = file;
+                reader.child = Some(child);
+            }
+            Err(code) => {
+                reader.error = errno();
+                reader.code = code;
+            }
+        }
+        object_of(reader)
+    }
+}
+
+const NEW: Reader = Reader { file: -1, code: 1, error: 0, start: ptr::null_mut(), room: 0, from: 0, until: 0, child: None };
+
+unsafe fn object_of(new: Reader) -> *mut Word {
+    unsafe {
         let reader = libc::malloc(size_of::<Reader>()) as *mut Reader;
         if reader.is_null() {
             fail("out of memory")
         }
-        *reader = Reader { file: -1, code: 1, error: 0, start: ptr::null_mut(), room: 0, from: 0, until: 0 };
-        let name = name_of(path);
-        if !name.is_null() {
-            (*reader).file = open_file(name, libc::O_RDONLY, 0);
-            if (*reader).file < 0 {
-                (*reader).error = errno();
-                (*reader).code = refused();
-            }
-            libc::free(name.cast());
-        }
+        reader.write(new);
         let place = take(24);
         *place = FILE_TABLE.as_ptr() as Word;
         *place.add(1) = header(FILE);
@@ -62,8 +93,11 @@ unsafe fn end(reader: *mut Reader, code: Word) -> Word {
         }
         (*reader).code = code;
         if (*reader).file >= 0 {
-            disk::close((*reader).file);
+            if (*reader).child.is_some() { libc::close((*reader).file) } else { disk::close((*reader).file) };
             (*reader).file = -1;
+        }
+        if let Some(child) = &mut (*reader).child {
+            child.stop();
         }
         libc::free((*reader).start.cast());
         (*reader).start = ptr::null_mut();
@@ -78,7 +112,87 @@ pub(crate) unsafe fn forget(object: *mut Word) {
     unsafe {
         let reader = *object as *mut Reader;
         end(reader, END);
+        ptr::drop_in_place(reader);
         libc::free(reader.cast());
+    }
+}
+
+impl Reader {
+    unsafe fn grow(&mut self) {
+        unsafe {
+            if self.until < self.room {
+                return;
+            }
+            self.room = if self.room == 0 { ROOM } else { 2 * self.room };
+            self.start = libc::realloc(self.start.cast(), self.room).cast();
+            if self.start.is_null() {
+                fail("out of memory")
+            }
+        }
+    }
+
+    unsafe fn read(&mut self) -> isize {
+        unsafe {
+            let (to, most) = (self.start.add(self.until), self.room - self.until);
+            match &mut self.child {
+                Some(child) => child.read(self.file, to, most),
+                None => disk::read(self.file, to.cast(), most),
+            }
+        }
+    }
+
+    /// Behind the last byte: END, or that the program ended badly.
+    unsafe fn last(&mut self) -> Word {
+        unsafe {
+            match self.child.as_mut().map(|child| child.finish()) {
+                None | Some(0) => END,
+                Some(code) => code,
+            }
+        }
+    }
+}
+
+/// Whoever hears of a bad end can ask for more.
+unsafe fn told(reader: &Reader, code: Word) -> Word {
+    unsafe {
+        if process::is_bad_end(code) && let Some(child) = &reader.child {
+            child.report();
+        }
+        code
+    }
+}
+
+/// All that a program prints, at most MOST. 0: tes_fs_line has it. A program that ended badly: tes_fs_line has it too. Else the number of io.error.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_process_all(object: *const Word) -> Word {
+    unsafe {
+        let reader = *object as *mut Reader;
+        let r = &mut *reader;
+        if r.file < 0 {
+            REASON = r.error;
+            return r.code;
+        }
+        loop {
+            if r.until > MOST { return end(reader, 4) }
+            r.grow();
+            let count = r.read();
+            if count < 0 {
+                if interrupted() { continue }
+                let code = refused();
+                return end(reader, code);
+            }
+            r.until += count as usize;
+            if count == 0 { break }
+        }
+        let last = r.last();
+        let all = core::slice::from_raw_parts(r.start, r.until);
+        if process::is_bad_end(last) {
+            LINE = process::any_text(all);
+        } else if last == END && !give(all) {
+            return end(reader, 5);
+        }
+        end(reader, last);
+        if last == END { 0 } else { told(r, last) }
     }
 }
 
@@ -102,7 +216,7 @@ pub unsafe extern "C" fn tes_fs_nextLine(object: *const Word) -> Word {
             // An error comes once.
             let code = core::mem::replace(&mut r.code, END);
             if code > 0 { REASON = r.error }
-            return code;
+            return told(r, code);
         }
         // How much of the waiting part has no end of a line in it.
         let mut seen = 0;
@@ -129,25 +243,19 @@ pub unsafe extern "C" fn tes_fs_nextLine(object: *const Word) -> Word {
                 r.from = 0;
                 r.until = waiting;
             }
-            if r.until == r.room {
-                r.room = if r.room == 0 { ROOM } else { 2 * r.room };
-                r.start = libc::realloc(r.start.cast(), r.room).cast();
-                if r.start.is_null() {
-                    fail("out of memory")
-                }
-            }
-            let count = disk::read(r.file, r.start.add(r.until).cast(), r.room - r.until);
+            r.grow();
+            let count = r.read();
             if count < 0 {
                 if interrupted() { continue }
                 let code = refused();
                 return end(reader, code);
             }
             if count == 0 {
-                if waiting == 0 { return end(reader, END) }
                 if waiting > MOST { return end(reader, 4) }
-                if !give(core::slice::from_raw_parts(r.start, waiting)) { return end(reader, 5) }
-                end(reader, END);
-                return 0;
+                if waiting > 0 && !give(core::slice::from_raw_parts(r.start, waiting)) { return end(reader, 5) }
+                let last = r.last();
+                end(reader, last);
+                return if waiting > 0 { 0 } else { r.code = END; told(r, last) };
             }
             r.until += count as usize;
         }

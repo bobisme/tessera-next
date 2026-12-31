@@ -1,0 +1,66 @@
+== a program that ends badly behind its last line looks complete
+backend/runtime/src/streams.rs
+--                 end(reader, last);
+--                 return if waiting > 0 { 0 } else { r.code = END; told(r, last) };
+++                 end(reader, END);
+++                 return if waiting > 0 { 0 } else { r.code = END; told(r, last) };
+
+== the same in the evaluator
+src/outside.ml
+--                       ignore (end_ reader last);
+++                       ignore (end_ reader end_of_file);
+
+== a program whose lines nobody wants stays behind
+backend/runtime/src/streams.rs
+--             child.stop();
+++             let _ = child;
+
+== the evaluator leaves it behind
+src/outside.ml
+--   Option.iter Process.stop reader.child;
+++   ();
+
+== another program sees every variable
+backend/runtime/src/process.rs
+--         given.retain(|entry| is_given(name_in(*entry), read));
+++         given.retain(|entry| is_given(name_in(*entry), read) || true);
+
+== a variable that env.get has read is held back
+backend/runtime/src/files.rs
+--         crate::process::has_read(bytes(variable));
+++         crate::process::has_read(b"");
+
+== it gets our settings for JSON
+src/process.ml
+--   name <> "TESSERA_JSON" && (List.mem
+++   (List.mem
+
+== an end by a signal is an exit code
+backend/runtime/src/process.rs
+--                 return KILLED;
+++                 return EXITED;
+
+== what a good program says as errors is lost
+backend/runtime/src/process.rs
+--                 write_all(2, self.words().as_bytes());
+++                 let _ = self.words();
+
+== a program that cannot be started looks like one that failed
+backend/runtime/src/process.rs
+--             libc::write(wrong[1], (&raw const error).cast(), 4);
+++             let _ = error;
+
+== a closed pipe does not end what the other program starts
+backend/runtime/src/process.rs
+--         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+++         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+
+== nobody hears how a program ended if our own parent ignores that
+backend/runtime/src/process.rs
+--         libc::signal(libc::SIGCHLD, libc::SIG_DFL);
+++         let _ = libc::SIGCHLD;
+
+== another program has another time zone than ours
+src/process.ml
+-- [ "PATH"; "HOME"; "TZ"; "LANG"
+++ [ "PATH"; "HOME"; "LANG"

@@ -1,0 +1,83 @@
+use std.date (Date)
+
+pub type Options ← ⟨
+  repository: String ← ".",
+  since: Option Date ← None,
+  until: Option Date ← None,
+  folder: Option String ← None,
+  lines: I64[1..] ← 10,
+  json: Bool ← false,
+⟩
+
+pub usage ←
+  "usage: hotspots [REPOSITORY] [--since 2026-12-01] [--until 2026-12-31] [--folder src] [--lines 10] [--json]"
+
+## What the words behind the name of the command ask for.
+pub parse(words: Array String) → Result Options String ← read(words, ⟨..⟩, false)
+
+## `named`: the repository was among the words before these.
+read(words: Array String, found: Options, named: Bool) → Result Options String ←
+  match words
+    [] → match (found.since, found.until)
+      (Some(since), Some(until)) if since > until →
+        Err(f"--since {since} is behind --until {until}")
+      _ → Ok(found)
+    ["--json", ..rest] → read(rest, ⟨..found, json: true⟩, named)
+    ["--since", day, ..rest] → read(rest, ⟨..found, since: Some(dayOf("--since", day)?)⟩, named)
+    ["--until", day, ..rest] → read(rest, ⟨..found, until: Some(dayOf("--until", day)?)⟩, named)
+    ["--folder", folder, ..rest] →
+      guard folder ≠ "" else Err("--folder needs the name of a folder")
+      read(rest, ⟨..found, folder: Some(folder)⟩, named)
+    ["--lines", count, ..rest] →
+      guard I64.parse(count) is Ok(lines) ∧ lines ≥ 1
+        else Err(f"--lines: \"{count}\" is not a number of 1 or more")
+      read(rest, ⟨..found, lines⟩, named)
+    [word, ..rest] →
+      guard word ∉ ["--since", "--until", "--folder", "--lines"] else Err(f"{word} needs a value")
+      guard ¬startsWith(word, "-") else Err(f"unknown option {word}")
+      guard ¬named else Err(f"only one repository, but there is {found.repository} and {word}")
+      read(rest, ⟨..found, repository: word⟩, true)
+
+## Of days before and behind these years git makes something else without a word.
+dayOf(option: String, word: String) → Result Date String ←
+  day ← context(Date.parse(word), option)?
+  if 1971 ≤ day.year ≤ 2099 then Ok(day)
+  else Err(f"{option}: {word} is not in the years 1971 to 2099")
+
+test parse
+  "nothing": [] ⇒ Ok(⟨..⟩)
+  "all": [
+    "--json",
+    "--since",
+    "2026-12-01",
+    "work",
+    "--until",
+    "2026-12-01",
+    "--folder",
+    "src",
+    "--lines",
+    "3",
+  ] ⇒ Ok(⟨
+    repository: "work",
+    since: Some(must(Date.parse("2026-12-01"))),
+    until: Some(must(Date.parse("2026-12-01"))),
+    folder: Some("src"),
+    lines: 3,
+    json: true,
+  ⟩)
+  "no date for git to guess": ["--since", "yesterday"] ⇒ Err(
+    "--since: \"yesterday\" is no date such as 2024-02-28"
+  )
+  "the wrong way round": ["--since", "2026-12-02", "--until", "2026-12-01"] ⇒ Err(
+    "--since 2026-12-02 is behind --until 2026-12-01"
+  )
+  "too early for git": ["--until", "1970-12-31"] ⇒ Err(
+    "--until: 1970-12-31 is not in the years 1971 to 2099"
+  )
+  "too late": ["--since", "2100-01-01"] ⇒ Err(
+    "--since: 2100-01-01 is not in the years 1971 to 2099"
+  )
+  "no lines": ["--lines", "0"] ⇒ Err("--lines: \"0\" is not a number of 1 or more")
+  "unfinished": ["--folder"] ⇒ Err("--folder needs a value")
+  "unknown": ["--fast"] ⇒ Err("unknown option --fast")
+  "two": ["a", "b"] ⇒ Err("only one repository, but there is a and b")

@@ -1,0 +1,25 @@
+Ok(22, "two  words $HOME * ; \n")
+code 3, "out\n", "err\n", held back: ["COFFEE", "TEA"]
+"sh: ended by signal 9"
+"NotFound: there is no such program"
+"Denied: this program may not be started"
+"Invalid argument"
+Ok(0, "")
+"InvalidText: what the program printed is not valid text"
+code 1, "�", "", held back: ["COFFEE", "TEA"]
+Ok(5, "fine\n")
+Ok(2, "y\n")
+Ok(4, "UTC\n")
+code 1, ",,\n", "", held back: ["COFFEE", "TEA"]
+Some("green") Some("1")
+code 1, "green,,\n", "", held back: ["COFFEE"]
+2000 lines, the last is 2000
+"sh: exit code 5: bad"
+2 lines, the last is b
+"sh: ended by signal 15"
+"NotFound: there is no such program"
+Err("no more behind 2, but there is c")
+Err("sh: exit code 2")
+[true, true]
+a warning
+(code 0)

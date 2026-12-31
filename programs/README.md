@@ -27,6 +27,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [money](money/task.md) | packages, `replaced` | |
 | [tstat](tstat/task.md), in five files | **runs**: options, statistics, a table read by `std.csv` whose columns the user names, a table written | |
 | [linkcheck](linkcheck/task.md), in three files | **runs**: folders and files, tests on a disk in memory, `?` for an `Option`; [what it showed](linkcheck/showed.md) | |
+| [hotspots](hotspots/task.md), in five files | **runs**: another program, whose answer is read line by line and never kept; `Dict` | |
 | **the rest of the compiler** | writing files, starting other programs | complete |
 
 **The first piece** shows early whether Tessera is good enough for a compiler. The OCaml version checks it: both have to give the same

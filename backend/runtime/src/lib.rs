@@ -26,6 +26,7 @@ mod changes;
 mod disk;
 mod files;
 mod memory;
+mod process;
 mod streams;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 

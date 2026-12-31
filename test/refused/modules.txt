@@ -37,7 +37,7 @@ b: IOError ← fs.Lost
 c ← web.NotFound
 -- 3:5: there is no fs.readFile, or it is not built yet
 -- 4:14: there is no case fs.Lost
--- 5:5: nothing here says the type of this case; write IOError.NotFound
+-- 5:5: nothing here says the type of this case; write IOError.NotFound or process.Error.NotFound
 
 == modules that are not there
 use std.regex

@@ -1,0 +1,36 @@
+# Which files of a repository change most often, which change together, and which commits touch the most files.
+#
+#     hotspots ~/work/shop --since 2026-12-01 --folder src
+
+use self.arguments (Options)
+use self.tally (Tally)
+
+## Reads what git prints, line by line.
+tallyOf(lines: Stream String String, options: Options) → Result Tally String ←
+  tryFold(lines, self.tally.nothing, (tally, line) ↦
+    Ok(self.tally.add(tally, self.log.parse(line)?, options.lines)))
+
+## In a new repository git log fails. Its words for that depend on the language, but this question has an exit code of its own.
+hasNoCommit(repository: String) → Bool
+  uses process
+  ←
+  asked ← std.process.run("git", ["-C", repository, "rev-parse", "--quiet", "--verify", "HEAD"])
+  asked is Err(Exited(out)) ∧ out.code = 1
+
+explain(why: std.process.Error) → String ←
+  match why
+    NotFound → "git is not there"
+    other → f"{other}"
+
+main() → Result Unit (std.cli.Exit | IOError)
+  uses args, process, stdout
+  ←
+  options ← mapErr(self.arguments.parse(std.cli.args()), why ↦
+    std.cli.exit(2, f"{why}\n{self.arguments.usage}"))?
+  printed ← std.process.lines("git", self.log.words(options)) → mapErr(explain)
+  counted ← match tallyOf(printed, options)
+    Err(_) if hasNoCommit(options.repository) → Ok(self.tally.nothing)
+    other → other
+  tally ← mapErr(counted, why ↦ std.cli.exit(1, why))?
+  found ← self.tally.summarize(tally, options.lines)
+  std.io.print(if options.json then toJson(found) else self.report.report(found))

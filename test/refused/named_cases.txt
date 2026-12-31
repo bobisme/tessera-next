@@ -161,8 +161,8 @@ g ← x ↦ match x
 === shapes.tes
 pub type Shape ← Dot | Ring
 -- 6:3: the type of this value is not known here; write Color.Green
--- 9:3: the type of this value is not known here; write Lost.NotFound or IOError.NotFound
--- 12:3: the type of this value is not known here; write IOError.Denied
+-- 9:3: the type of this value is not known here; write Lost.NotFound or IOError.NotFound or process.Error.NotFound
+-- 12:3: the type of this value is not known here; write IOError.Denied or process.Error.Denied
 -- 14:14: the type of this value is not known here; write Color.Red
 -- 16:8: the type of this value is not known here; write Color.Green
 -- 19:3: the type of this value is not known here; write shapes.Shape.Dot

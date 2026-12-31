@@ -335,6 +335,7 @@ pub unsafe extern "C" fn tes_env_values(variable: *const Word) -> *mut Word {
         // No variable has such a name, but the system would find A=B in A=B=C.
         let name = if bytes(variable).contains(&b'=') { ptr::null_mut() } else { name_of(variable) };
         let value = if name.is_null() { ptr::null_mut() } else { libc::getenv(name) };
+        crate::process::has_read(bytes(variable));
         libc::free(name.cast());
         if value.is_null() {
             return tes_array(0, 1);

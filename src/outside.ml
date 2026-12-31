@@ -52,7 +52,7 @@ let load path =
 
 (* ---- files that are read line by line: the same as backend/runtime/src/streams.rs ---- *)
 
-type reader = { mutable file : Disk.file option; mutable code : int64; mutable why : string; mutable waiting : string; mutable from : int }
+type reader = { mutable file : Disk.file option; mutable code : int64; mutable why : string; mutable waiting : string; mutable from : int; child : Process.t option }
 
 (* By number: whoever is in this table must not hold the name, or nobody would ever let go of it. *)
 let readers : (int, reader) Hashtbl.t = Hashtbl.create 8
@@ -61,6 +61,7 @@ let line = ref ""
 
 let end_ reader code =
   Option.iter Disk.close reader.file;
+  Option.iter Process.stop reader.child;
   reader.file <- None;
   reader.waiting <- "";
   reader.from <- 0;
@@ -71,10 +72,16 @@ let end_ reader code =
 let end_of_file = -1L
 
 (* Nobody counts here who holds a file. It is closed when the memory of its name is freed, so that has to happen before there are too many. *)
-let open_lines path =
+let name_of reader =
   incr count;
   let number = !count in
-  let reader = { file = None; code = end_of_file; why = ""; waiting = ""; from = 0 } in
+  Hashtbl.replace readers number reader;
+  let own = string_of_int number in
+  Gc.finalise (fun _ -> ignore (end_ reader end_of_file); Hashtbl.remove readers number) own;
+  own
+
+let open_lines path =
+  let reader = { file = None; code = end_of_file; why = ""; waiting = ""; from = 0; child = None } in
   let rec go again =
     match Disk.openfile path [ Unix.O_RDONLY ] 0 with
     | file -> reader.file <- Some file
@@ -82,12 +89,41 @@ let open_lines path =
   in
   let code = went_well (fun () -> to_find path; go true) in
   if code > 0L then (reader.code <- code; reader.why <- !reason);
-  Hashtbl.replace readers number reader;
-  let own = string_of_int number in
-  Gc.finalise (fun _ -> ignore (end_ reader end_of_file); Hashtbl.remove readers number) own;
-  own
+  name_of reader
+
+(* A program and its words, which is started at once. *)
+let start_program words =
+  let started = ref None in
+  (* One that nobody reads any more ends now, not at some later time. *)
+  if Hashtbl.fold (fun _ reader found -> found || (reader.file <> None && reader.child <> None)) readers false then Gc.full_major ();
+  let code = went_well (fun () -> if List.exists (fun word -> String.contains word '\000') words then refuse EINVAL; started := Some (Process.start words)) in
+  name_of
+    (match !started with
+    | Some (output, child) -> { file = Some (Disk.Real output); code = end_of_file; why = ""; waiting = ""; from = 0; child = Some child }
+    | None -> { file = None; code; why = !reason; waiting = ""; from = 0; child = None })
 
 let piece = Bytes.create 65536
+let read_from reader file = match reader.child with Some child -> Process.read child (Disk.descriptor file) piece | None -> Disk.read file piece 0 (Bytes.length piece)
+
+(* Behind the last byte: that is the end, or the program ended badly. *)
+let last reader = match reader.child with Some child -> (match Process.finish child with 0L -> end_of_file | code -> code) | None -> end_of_file
+
+(* Whoever hears of a bad end can ask for more. *)
+let told reader code = if Process.is_bad_end code then Option.iter Process.report reader.child; code
+
+(* All that a program prints. *)
+let all_of own =
+  let reader = Hashtbl.find readers (int_of_string own) in
+  match reader.file with
+  | None -> reason := reader.why; reader.code
+  | Some file -> (
+      let all = Buffer.create 1024 and count = ref 1 in
+      match went_well (fun () -> while !count > 0 do count := read_from reader file; Buffer.add_subbytes all piece 0 !count; if Buffer.length all > most then raise (Went 4L) done) with
+      | 0L -> (
+          match last reader with
+          | -1L -> ignore (end_ reader end_of_file); if String.is_valid_utf_8 (Buffer.contents all) then (line := Buffer.contents all; 0L) else 5L
+          | code -> ignore (end_ reader end_of_file); line := Process.any_text (Buffer.contents all); told reader code)
+      | code -> end_ reader code)
 
 let next_line own =
   let reader = Hashtbl.find readers (int_of_string own) in
@@ -95,7 +131,7 @@ let next_line own =
   (* `seen`: so much of what waits has no end of a line in it. *)
   let rec go parts seen =
     match reader.file with
-    | None -> let code = reader.code in reader.code <- end_of_file; if code > 0L then reason := reader.why; code
+    | None -> let code = reader.code in reader.code <- end_of_file; if code > 0L then reason := reader.why; told reader code
     | Some file -> (
         match String.index_from_opt reader.waiting reader.from '\n' with
         | Some at ->
@@ -112,13 +148,18 @@ let next_line own =
             if seen > most + 1 then end_ reader 4L
             else
               let read = ref 0 in
-              match went_well (fun () -> read := Disk.read file piece 0 (Bytes.length piece)) with
+              match went_well (fun () -> read := read_from reader file) with
               | 0L when !read > 0 -> reader.waiting <- Bytes.sub_string piece 0 !read; go parts seen
               | 0L ->
                   let text = String.concat "" (List.rev parts) in
-                  if text = "" then end_ reader end_of_file
-                  else if String.length text > most then end_ reader 4L
-                  else let code = give text in if code = 0L then ignore (end_ reader end_of_file); code
+                  if String.length text > most then end_ reader 4L
+                  else
+                    let code = if text = "" then 0L else give text in
+                    if code <> 0L then code
+                    else
+                      let last = last reader in
+                      ignore (end_ reader last);
+                      if text <> "" then 0L else (reader.code <- end_of_file; told reader last)
               | code -> end_ reader code))
   in
   go [] 0
@@ -258,4 +299,6 @@ let remove_tree path =
   else with_what_is_there path (fun () -> if kind path <> S_DIR then refuse ENOTDIR; all path)
 
 (* No variable has a = in its name, but the system would find A=B in A=B=C. *)
-let variable name = if String.contains name '=' || String.contains name '\000' then None else Sys.getenv_opt name
+let variable name =
+  Process.has_read name;
+  if String.contains name '=' || String.contains name '\000' then None else Sys.getenv_opt name

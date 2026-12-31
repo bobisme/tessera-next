@@ -1,0 +1,92 @@
+# Other programs, by std.process: what they print, how they end, and what they get. The suite sets TEA and COFFEE.
+use std.cli
+use std.env
+use std.io
+use std.process
+
+type Seen ← ⟨lines: I64, last: String⟩
+
+ran(text: String) → String
+  uses process
+  ← shown(process.run("sh", ["-c", text]))
+
+shown(result: Result String process.Error) → String ←
+  match result
+    Ok(text) → f"Ok({length(text)}, {brief(text)})"
+    Err(Exited(out)) →
+      f"code {out.code}, {brief(out.stdout)}, {brief(out.stderr)}, held back: {filter(out.heldBack, name ↦ name ∈ ["COFFEE", "HOME", "PATH", "TEA"])}"
+    Err(why) → brief(f"{why}")
+
+## The middle of a long text is not worth reading.
+brief(text: String) → String ←
+  if length(text) < 90 then toJson(text)
+  else f"{slice(text, 0, 50)}…{slice(text, length(text) - 5, length(text))}"
+
+went(program: String, args: Array String) → String
+  uses process
+  ←
+  match fold(
+    process.lines(program, args),
+    Seen⟨lines: 0, last: ""⟩,
+    (seen, line) ↦ ⟨lines: seen.lines + 1, last: line⟩,
+  )
+    Ok(seen) → f"{seen.lines} lines, the last is {seen.last}"
+    Err(why) → brief(f"{why}")
+
+## Every item, also what comes behind the last line.
+items(text: String) → String
+  uses process
+  ←
+  told ← tryFold(process.lines("sh", ["-c", text]) → mapErr(why ↦ f"{why}"), 0, (n, line) ↦
+    if n < 2 then Ok(n + 1) else Err(f"no more behind {n}, but there is {line}"))
+  f"{told}"
+
+## Much at once on both pipes, too much, and one that does not want to end, which takes a second.
+dear() → Result Unit IOError
+  uses process, stdout
+  ←
+  both ← process.run(
+    "sh",
+    [
+      "-c",
+      "head -c 70000 /dev/zero | tr '\\0' e >&2; head -c 70000 /dev/zero | tr '\\0' o; exit 1",
+    ],
+  )
+  io.print(
+    if both is Err(Exited(out)) then
+      f"{length(out.stdout)}, {startsWith(out.stderr, "… 4464 bytes in front of this are left out")}"
+    else "no error"
+  )?
+  io.print(ran("head -c 8388609 /dev/zero | tr '\\0' o"))?
+  io.print(items("trap '' TERM; echo a; echo b; echo c; while true; do sleep 0.05; done"))
+
+main() → Result Unit IOError
+  uses args, env, process, stdout
+  ←
+  guard isEmpty(cli.args()) else dear()
+  io.print(shown(process.run("echo", ["two  words", "$HOME", "*", ";", ""])))?
+  io.print(ran("echo out; echo err >&2; exit 3"))?
+  io.print(ran("kill -9 $$"))?
+  io.print(shown(process.run("no such program", [])))?
+  io.print(shown(process.run("/etc/passwd", [])))?
+  io.print(shown(process.run("a\0b", [])))?
+  io.print(shown(process.run("cat", [])))?
+  io.print(ran("printf '\\377'"))?
+  io.print(ran("printf '\\377'; exit 1"))?
+  io.print(ran("echo a warning >&2; echo fine"))?
+  io.print(ran("yes | head -1"))?
+  io.print(ran("echo $TZ"))?
+  io.print(ran("echo \"$TEA,$COFFEE,$TESSERA_JSON\"; exit 1"))?
+  io.print(f"{env.get("TEA")} {env.get("TESSERA_JSON")}")?
+  io.print(ran("echo \"$TEA,$COFFEE,$TESSERA_JSON\"; exit 1"))?
+  io.print(went("seq", ["2000"]))?
+  io.print(went("sh", ["-c", "echo 1; echo bad >&2; exit 5"]))?
+  io.print(went("sh", ["-c", "printf 'a\\nb'"]))?
+  io.print(went("sh", ["-c", "printf 'a\\nb'; kill -15 $$"]))?
+  io.print(went("no such program", []))?
+  io.print(items("echo a; echo b; echo c; echo d"))?
+  io.print(items("echo a; exit 2"))?
+  # Each of these would go on.
+  all ← map(["exec sleep 98765", "exec yes"], text ↦ items(f"echo a; echo b; echo $$; {text}"))
+  pids ← map(all, told ↦ must(last(words(slice(told, 0, length(told) - 2)))))
+  io.print(f"{map(pids, pid ↦ startsWith(ran(f"kill -0 {pid}"), "code 1, "))}")

@@ -1,0 +1,49 @@
+use self.tally (Commit, Often, Pair, Summary, most)
+
+pub report(found: Summary) → String ←
+  guard found.commits > 0 else "no commits"
+  join(
+    [
+      f"{counted(found.commits, "commit")}, {counted(found.files, "file")}, {found.first} to {found.last}",
+      ..part(
+        "files that change most often",
+        ["commits", "added", "deleted", "file"],
+        map(found.often, fileRow),
+      ),
+      ..part(
+        "files that change together",
+        ["commits", "share", "files"],
+        map(found.pairs, pairRow),
+      ),
+      ..part(
+        "commits that touch the most files",
+        ["files", "lines", "commit"],
+        map(found.largest, commitRow),
+      ),
+      ..if found.leftOut = 0 then []
+        else
+          [
+            f"left out of the pairs: {counted(found.leftOut, "commit")} with more than {most} files"
+          ],
+    ],
+    "\n",
+  )
+
+counted(n: I64, word: String) → String ← if n = 1 then f"1 {word}" else f"{n} {word}s"
+
+fileRow(f: Often) → Array String ← [f"{f.commits}", f"{f.added}", f"{f.deleted}", f.name]
+pairRow(p: Pair) → Array String ←
+  [f"{p.together}", f"{formatFixed(100 × p.together ÷ p.either, 0)}%", f"{p.files.0}, {p.files.1}"]
+commitRow(c: Commit) → Array String ← [f"{c.files}", f"{c.lines}", f"{c.hash} {c.day} {c.subject}"]
+
+## A table below its title, numbers on the right and the last column on the left. Nothing if it has no rows.
+part(title: String, header: Array String, rows: Array (Array String)) → Array String ←
+  guard ¬isEmpty(rows) else []
+  widths ← map(transpose([header, ..rows]), column ↦ must(max(map(column, length))))
+  ["", title, ..map([header, ..rows], row ↦ lined(row, widths))]
+
+lined(row: Array String, widths: Array I64) → String ← join(
+  map(enumerate(row), ((i, cell)) ↦
+    if i = length(row) - 1 then cell else padStart(cell, widths[i] + 2, ' ')),
+  "  ",
+)
