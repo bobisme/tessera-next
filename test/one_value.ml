@@ -172,9 +172,9 @@ let functions ~library (program : program) =
   own @ List.concat_map (Proven.of_test Syntax.{ file = ""; line = 0; col = 0 }) program.tests
 
 (* A program with lengths and limits that are wrong is good for this too: then more is wrong than one place. `refused`: gets those. *)
-let load ?(read = Build.try_read) ?(refused = ref []) path text =
+let load ?package ?(read = Build.try_read) ?(refused = ref []) path text =
   Check.let_through := Some refused;
-  match Fun.protect ~finally:(fun () -> Check.let_through := None) (fun () -> Files.program ~read path text) with Ok program, _ -> Ok program | Error why, _ -> Error why
+  match Fun.protect ~finally:(fun () -> Check.let_through := None) (fun () -> Files.program ?package ~read path text) with Ok program, _ -> Ok program | Error why, _ -> Error why
 
 let of_tests ?(library = false) found program = watched found program (functions ~library program) (fun () -> Eval.run_tests program)
 let of_main ?(library = false) found program ~arguments = watched found program (functions ~library program) (fun () -> ignore (Eval.run_main ~arguments program ""))

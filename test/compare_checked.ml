@@ -124,7 +124,7 @@ let compare_all seed damaged_count folder =
           let found = from_outside ~compiler ~command ~library place in
           let read path = Build.try_read path in
           (* Only OCaml has this form. *)
-          let is_new () = List.exists (fun (one : Checked.said) -> one.whole <> None || List.exists Option.is_some one.each) (Checked.of_program ~read place (Build.read_file place)) in
+          let is_new () = List.exists (fun (one : Checked.said) -> one.whole <> None || List.exists Option.is_some one.each) (Checked.of_program ~package:Manifest.somewhere ~read place (Build.read_file place)) in
           let found = match found with Different _ when is_new () -> Not_built | _ -> found in
           if program.files <> [] then Pieces.remove folder program;
           match found with Different text -> Different (program.name ^ ": " ^ text) | _ -> found

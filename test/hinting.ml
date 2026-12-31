@@ -9,10 +9,11 @@ let repair = "Add an if, or an ensures to the function that the value comes from
 
 let command (tessera : tessera) (check : Keys.check) cache =
   let folder = Filename.concat (Filename.dirname cache) "hints" in
-  Build.make_folder folder;
+  let root = folder in
+  let folder = Packages.into root in
   let file name = Filename.concat folder name in
   let main = file "main.tes" and other = file "other.tes" in
-  let git words = ignore (Build.must "git" "git" ([ "-C"; folder; "-c"; "user.name=a"; "-c"; "user.email=a"; "-c"; "commit.gpgsign=false" ] @ words)) in
+  let git words = ignore (Build.must "git" "git" ([ "-C"; root; "-c"; "user.name=a"; "-c"; "user.email=a"; "-c"; "commit.gpgsign=false" ] @ words)) in
   let hints ?(all = false) wanted = tessera ([ "check"; main ] @ if all then [ "--all" ] else []) ~wanted:(wanted ^ "(code 0)") in
   let need = "need(n: I64) → I64\n  requires n > 0\n  ← n\n" in
   let count ?(only = false) n = Printf.sprintf "%s%d older hint%s: tessera check %s --all\n" (if only then "a good program; " else "") n (if n = 1 then "" else "s") main in
@@ -69,7 +70,7 @@ let command (tessera : tessera) (check : Keys.check) cache =
   let first = Printf.sprintf "%s  need requires n > 0: %s:4:19\n%s" head main repair in
   hints first (* no commit *);
   Build.write_file other "a ← 1\n";
-  git [ "add"; "other.tes" ];
+  git [ "add"; "src/other.tes" ];
   git [ "commit"; "-qm"; "a" ];
   hints first (* a file that git does not know is no old one *);
   let start = "use self.other (safe)\n" ^ need ^ "f(n: I64) → I64 ← need(n)\n" in

@@ -84,10 +84,11 @@ let list of_file = Printf.sprintf "Lost is new in Kind. These places compile, bu
 (* A folder with these two files. *)
 let start cache =
   let folder = Filename.concat (Filename.dirname cache) "a program" in
-  Build.make_folder folder;
+  let root = folder in
+  let folder = Packages.into root in
   let file name = Filename.concat folder name in
   let write name text = Build.write_file (file name) text in
-  let git words = ignore (Build.must "git" "git" ([ "-C"; folder; "-c"; "user.name=a"; "-c"; "user.email=a"; "-c"; "commit.gpgsign=false" ] @ words)) in
+  let git words = ignore (Build.must "git" "git" ([ "-C"; root; "-c"; "user.name=a"; "-c"; "user.email=a"; "-c"; "commit.gpgsign=false" ] @ words)) in
   write "kinds.tes" "pub type Kind ← In | Out\n";
   write "main.tes" main_text;
   (file, write, git, file "main.tes")

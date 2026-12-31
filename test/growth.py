@@ -245,6 +245,8 @@ SHAPES = {
 
 def write(folder, shape, files):
     os.makedirs(folder)
+    with open(f"{os.path.dirname(folder)}/tessera.toml", "w") as file:
+        file.write('[package]\nname = "grown"\n')
     lines = 0
     for f in range(files):
         text = SHAPES[shape][0](f, files - 1)
@@ -351,7 +353,7 @@ def main():
     good = True
     print("Giga-instructions without the library, which costs " + ", ".join(f"{name} {n:.2f}" for name, n in library.items()))
     for number, (shape, (_, most)) in enumerate(SHAPES.items()):
-        folders = [f"{own}/{number}-{files}" for files in (SMALL, LARGE)]
+        folders = [f"{own}/{number}-{files}/src" for files in (SMALL, LARGE)]
         lines = [write(folder, shape, files) for folder, files in zip(folders, (SMALL, LARGE))]
         for folder in folders:
             need_good(folder, shape)

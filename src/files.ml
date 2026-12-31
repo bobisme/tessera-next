@@ -1,4 +1,4 @@
-(* From the file that the compiler was given to all files of its program: `use self.report` is report.tes in the same folder. *)
+(* From the file that the compiler was given to all files of its program: `use self.report` is report.tes in the same folder, the src/ of a package. *)
 
 open Syntax
 
@@ -13,8 +13,10 @@ let ending = ".tes"
 (* `read` gives the contents of a file, or why there are none.
 
    `keep`: what is found out about files is kept, and used if it is there already. But only if the program has at least so many bytes: for a
-   small one, checking the library takes longer than all the rest. *)
-let load ?(keep = max_int) ~read path text =
+   small one, checking the library takes longer than all the rest.
+
+   `package`: what is around a folder. Tests with files that are nowhere on the disk say it themselves. *)
+let load ?(keep = max_int) ?package ~read path text =
   let bytes = ref 0 in
   let is_large () = !bytes >= keep in
   (* What each file offers, together with those that it uses. *)
@@ -22,6 +24,16 @@ let load ?(keep = max_int) ~read path text =
   let folder = String.sub path 0 (String.length path - String.length (Filename.basename path)) in
   let sources = ref [] and texts = ref [] and mistakes = ref [] in
   let mistake pos message = mistakes := (pos, message) :: !mistakes in
+  let package = match package with Some found -> found | None -> Manifest.around ~read folder in
+  (match package with
+  | Package (path, text) -> (
+      match Manifest.read path text with
+      | _ -> ()
+      | exception Mistake (pos, message) ->
+          texts := [ (path, text) ];
+          mistake pos message)
+  | None_here _ -> ());
+  let is_told = ref false in
   let seen = Hashtbl.create 16 in
   (* `chain`: the files on the way here, the last one first. *)
   let rec visit chain name path text =
@@ -53,6 +65,12 @@ let load ?(keep = max_int) ~read path text =
         (Lazy.from_fun header, Kept.uses parts, Lazy.from_val (List.map fst parts))
   and follow chain pos other =
     let other_path = folder ^ other ^ ending in
+    match package with
+    | None_here why ->
+        (* Once is enough, whatever else the file wants to use. *)
+        if not !is_told then mistake pos why;
+        is_told := true
+    | Package _ ->
     if List.mem other chain then
       mistake pos (Printf.sprintf "files that use each other in a circle are not built yet: %s" (String.concat " → " (List.rev (other :: chain))))
     else if not (Hashtbl.mem seen other) then
@@ -67,6 +85,6 @@ let load ?(keep = max_int) ~read path text =
   { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes }
 
 (* The checked program or all mistakes, and the texts of the files. *)
-let program ?helpers ?keep ?whole ?on_call ?on_dropped ?on_unused ~read path text =
-  let { sources; texts; mistakes } = load ?keep ~read path text in
+let program ?helpers ?keep ?package ?whole ?on_call ?on_dropped ?on_unused ~read path text =
+  let { sources; texts; mistakes } = load ?keep ?package ~read path text in
   ((if mistakes = [] then Check.program ?helpers ?whole ?on_call ?on_dropped ?on_unused ~file:path sources else Error mistakes), texts)

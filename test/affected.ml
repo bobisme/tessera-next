@@ -40,7 +40,7 @@ type result = { key : string option; said : string }
 
 let checked source =
   let read path = Option.to_result ~none:"no such file" (List.assoc_opt path source.files) in
-  match Files.program ~read source.main (List.assoc source.main source.files) with
+  match Files.program ~package:Manifest.somewhere ~read source.main (List.assoc source.main source.files) with
   | Ok program, _ -> Some program
   | Error _, _ | (exception Syntax.Mistake _) -> None
 
@@ -117,7 +117,7 @@ let load path text =
 
 let of_repository () =
   let programs = List.concat_map (fun name -> [ "../programs/" ^ name ^ "/program.tes"; "../programs/" ^ name ^ "/src/main.tes" ]) (Array.to_list (Sys.readdir "../programs")) in
-  let paths = tes "good" @ [ "failing.tes"; "files/main.tes"; "files/own.tes"; "files/json.tes"; "kept/main.tes"; "files/failing.tes" ] @ List.filter Sys.file_exists programs in
+  let paths = tes "good" @ [ "failing.tes"; "files/numbers/src/main.tes"; "files/own/src/own.tes"; "files/json/src/json.tes"; "kept/src/main.tes"; "files/failing/src/failing.tes" ] @ List.filter Sys.file_exists programs in
   List.filter_map (fun path -> load path (Build.read_file path)) paths
 
 (* With a test for each of its functions; the evaluator says what they give. *)
@@ -207,7 +207,7 @@ let () =
   in
   (* Made for this, so it gets more rounds than the others. *)
   let reached = Option.get (Array.find_index (fun source -> source.main = "good/reached.tes") programs) in
-  let with_json = Option.get (Array.find_index (fun source -> source.main = "files/json.tes") programs) in
+  let with_json = Option.get (Array.find_index (fun source -> source.main = "files/json/src/json.tes") programs) in
   let of_several = List.filter (fun i -> List.length programs.(i).files > 2) (List.init (Array.length programs) Fun.id) in
   while !good < count do
     let name, _, change = pick all in

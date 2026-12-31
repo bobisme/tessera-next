@@ -45,7 +45,7 @@ let said ?keep ?whole source =
   let on_call = if whole = Some false then Some (fun (c : Proven.call) -> calls := Printf.sprintf " %s:%d:%d %s %b %b" c.at.file c.at.line c.at.col c.words c.is_proven c.is_too_much :: !calls) else None in
   let on_dropped = Option.map (fun _ (one : Dropped.t) -> calls := Printf.sprintf " %s:%d:%d %s %s %d" one.at.file one.at.line one.at.col one.callee one.old one.used.line :: !calls) on_call in
   let on_unused = Option.map (fun _ (one : Effects.unused) -> calls := Printf.sprintf " %s:%d:%d %s %s" one.at.file one.at.line one.at.col one.who one.what :: !calls) on_call in
-  match Files.program ?keep ?whole ?on_call ?on_dropped ?on_unused ~read source.main (List.assoc source.main source.files) with
+  match Files.program ?keep ?whole ?on_call ?on_dropped ?on_unused ~package:Manifest.somewhere ~read source.main (List.assoc source.main source.files) with
   | Ok program, _ -> if whole = Some false then "good" ^ String.concat "\n" (List.sort compare !calls) else "good " ^ code program
   | Error found, _ -> String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message) found)
 
@@ -232,7 +232,7 @@ let at_once name sources =
   let ended pid = if snd (Unix.waitpid [] pid) <> Unix.WEXITED 0 then incr wrong in
   List.iter ended (List.mapi start sources)
 
-let sources source = (Files.load ~keep:0 ~read:(fun path -> Option.to_result ~none:"" (List.assoc_opt path source.files)) source.main (List.assoc source.main source.files)).sources
+let sources source = (Files.load ~keep:0 ~package:Manifest.somewhere ~read:(fun path -> Option.to_result ~none:"" (List.assoc_opt path source.files)) source.main (List.assoc source.main source.files)).sources
 let is_kept (s : Check.source) = Option.bind (Lazy.force s.key) Kept.read_facts <> None
 
 (* One change each, the files that have to be checked anew, and whether the program is still good. *)
@@ -381,7 +381,7 @@ let load main =
 
 let () =
   let seed = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
-  let programs = Array.of_list (List.map load [ "kept/main.tes"; "kept/main.tes"; "files/main.tes"; "files/own.tes"; "files/json.tes"; "../programs/stock/src/main.tes"; "../programs/compiler/src/main.tes" ]) in
+  let programs = Array.of_list (List.map load [ "kept/src/main.tes"; "kept/src/main.tes"; "files/numbers/src/main.tes"; "files/own/src/own.tes"; "files/json/src/json.tes"; "../programs/stock/src/main.tes"; "../programs/compiler/src/main.tes" ]) in
   Sys.set_signal Sys.sigvtalrm (Sys.Signal_handle (fun _ -> raise Too_long));
   (* What is the same each time runs beside the random changes. Each part gives the number of mistakes that it found. *)
   let beside i work =

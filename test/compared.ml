@@ -37,10 +37,11 @@ let others check =
 (* With git, in two files. *)
 let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ cache =
   let folder = Filename.concat (Filename.dirname cache) "compared" in
-  Build.make_folder folder;
+  let root = folder in
+  let folder = Packages.into root in
   let file name = Filename.concat folder name in
   let write name text = Build.write_file (file name) text in
-  let git words = ignore (Build.must "git" "git" ([ "-C"; folder; "-c"; "user.name=a"; "-c"; "user.email=a"; "-c"; "commit.gpgsign=false" ] @ words)) in
+  let git words = ignore (Build.must "git" "git" ([ "-C"; root; "-c"; "user.name=a"; "-c"; "user.email=a"; "-c"; "commit.gpgsign=false" ] @ words)) in
   let main = file "main.tes" in
   let compare ?(since = []) wanted = tessera ([ "compare"; main ] @ since) ~wanted in
   let price n = Printf.sprintf "pub price(n: I64) → I64 ← if n > %d then n else 0\n" n in
@@ -69,4 +70,10 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   write "prices.tes" "pub price(n: I64) → I64 ← n +\n";
   git [ "commit"; "-qam"; "c" ];
   write "prices.tes" (price 6);
-  compare "nothing is compared, since the old program does not compile: prices.tes:2: expected a value, found the end of the line\n(code 0)"
+  compare "nothing is compared, since the old program does not compile: prices.tes:2: expected a value, found the end of the line\n(code 0)";
+  (* The old program had two files, the new one is a single file and needs no package. *)
+  write "main.tes" "use self.prices\nmain(n: I64) → String ← f\"{one(n)}\"\none(n: I64) → I64 ← prices.price(n)\n";
+  git [ "commit"; "-qam"; "d" ];
+  write "main.tes" "main(n: I64) → String ← f\"{one(n)}\"\none(n: I64) → I64 ← if n > 7 then n else 0\n";
+  Sys.remove (Filename.concat root Manifest.file);
+  compare "one gives something else for 1 of 158 inputs:\n  one(7) was 7, is 0\n  so do its callers: main\n(code 0)"

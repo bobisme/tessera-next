@@ -158,7 +158,7 @@ let files_of answer =
 (* `last_only`: its other files are programs of their own, so they only have to be the same, and do not count again. *)
 let compare_program ?(last_only = false) found (program : Pieces.program) answer =
   let read path = Option.to_result ~none:(Checked.no_such_file path) (List.assoc_opt path program.files) in
-  let wanted = if program.files = [] then Checked.of_program ~read:Build.try_read program.name (Build.read_file program.name) else Checked.of_program ~read Pieces.main (List.assoc Pieces.main program.files) in
+  let wanted = if program.files = [] then Checked.of_program ~read:Build.try_read program.name (Build.read_file program.name) else Checked.of_program ~package:Manifest.somewhere ~read Pieces.main (List.assoc Pieces.main program.files) in
   let kept n =
     if program.files = [] then program.name
     else

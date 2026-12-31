@@ -86,6 +86,7 @@ where it matters (`bn-38j`).
 |---|---|
 | `src/lexer.ml`, `parser.ml`, `syntax.ml` | text to a syntax tree |
 | `files.ml` | finds the files of a program, from `use self.report` |
+| `manifest.ml` | reads `tessera.toml`, and says which package a file belongs to |
 | `types.ml`, `typed.ml` | what a type is, `unify`, trials that can be undone; the checked program |
 | `scope.ml` | what a place can see: names of the library, of other files, locals |
 | `type_names.ml` | types as they are written; may something with `pub` show this type |

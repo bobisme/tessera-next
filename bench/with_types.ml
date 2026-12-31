@@ -146,7 +146,7 @@ let library_edits text =
 (* Path and edits of each file, as Check.check goes through them. *)
 let program_edits ~read path text =
   let checked, _ = Lazy.force !Check.library_now in
-  let { Files.sources; mistakes; _ } = Files.load ~read path text in
+  let { Files.sources; mistakes; _ } = Files.load ~package:Manifest.somewhere ~read path text in
   List.iter (fun ((pos : pos), why) -> note pos "%s" why) mistakes;
   let shared = { (new_world ()) with table = Hashtbl.copy checked.table; library = checked.library; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants } in
   let others = Hashtbl.create 16 and failed = Hashtbl.create 4 in

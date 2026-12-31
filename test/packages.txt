@@ -1,0 +1,178 @@
+== only the name
+[package]
+name = "blog"
+-- blog 0.1.0 1
+
+== all keys, comments, blanks, both quotes
+# words
+
+  [ package ]  # more
+version='1.20.3'
+	name = "blog"# close
+edition = "1"
+[dependencies]
+-- blog 1.20.3 1
+
+== a # in a text, and a key in quotes
+[package]
+"name" = "a#b"
+-- 2:10: "a#b" cannot be the name of a package: it can have only letters and digits; write name = "aB"
+
+== nothing
+
+-- 1:1: this package has no name; write [package] and below it name = "blog"
+
+== no name
+[package]
+version = "0.1.0"
+-- 1:1: this package has no name; write below [package] name = "blog"
+
+== a misspelled key
+[package]
+name = "blog"
+verison = "0.2.0"
+-- 3:1: there is no key verison; the nearest is version
+
+== another key
+[package]
+name = "blog"
+authors = ["Åse"]
+-- 3:1: there is no key authors, only name, version, edition
+
+== a misspelled table
+[pakage]
+name = "blog"
+-- 1:2: there is no table pakage; the nearest is package
+
+== another table
+[tool]
+-- 1:2: there is no table tool, only package, dependencies
+
+== a table below a table
+[package.more]
+-- 1:2: there is no table package.more, only package, dependencies
+
+== no table
+name = "blog"
+-- 1:1: name stands in front of the first table; it belongs below a line [package]
+
+== a table twice
+[package]
+name = "blog"
+[package]
+-- 3:2: [package] stands here twice
+
+== a key twice
+[package]
+name = "blog"
+name = "shop"
+-- 3:1: name stands here twice
+
+== packages of others
+[package]
+name = "blog"
+[dependencies]
+weather = { path = "../weather" }
+-- 4:1: packages of others are not built yet
+
+== a name with a sign
+[package]
+name = "my-blog"
+-- 2:8: "my-blog" cannot be the name of a package: it can have only letters and digits; write name = "myBlog"
+
+== a name with a capital letter
+[package]
+name = "Blog"
+-- 2:8: "Blog" cannot be the name of a package: it has to start with a small letter; write name = "blog"
+
+== a word of the language
+[package]
+name = "match"
+-- 2:8: "match" cannot be the name of a package: that is a word of the language; write name = "blog"
+
+== the name std
+[package]
+name = "std"
+-- 2:8: "std" cannot be the name of a package: the language uses that name itself; write name = "blog"
+
+== no version
+[package]
+name = "blog"
+version = "1.2"
+-- 3:11: "1.2" is no version; it has three numbers, as in 0.1.0
+
+== a zero in front
+[package]
+name = "blog"
+version = "1.02.0"
+-- 3:11: "1.02.0" is no version; it has three numbers, as in 0.1.0
+
+== another edition
+[package]
+name = "blog"
+edition = "2"
+-- 3:11: there is no edition "2", only "1"
+
+== no text
+[package]
+name = blog
+-- 2:8: expected a text, as in name = "blog"
+
+== no value
+[package]
+edition =
+-- 2:10: expected a text, as in edition = "1"
+
+== no =
+[package]
+name "blog"
+-- 2:6: expected =
+
+== no closing quote
+[package]
+name = "blog
+-- 2:8: this text has no closing "
+
+== something behind a text
+[package]
+name = "blog" "shop"
+-- 2:15: expected the end of the line
+
+== no closing bracket
+[package
+name = "blog"
+-- 1:9: expected ]
+
+== forms of TOML without use here
+[[package]]
+-- 1:1: [[…]] has no use in this file
+
+== three quotes
+[package]
+name = """blog"""
+-- 2:8: a text stands on one line here, between two "
+
+== an escape
+[package]
+name = "bl\u006fg"
+-- 2:8: a \ has no use in this file
+
+== a table for one package of others
+[package]
+name = "blog"
+[dependencies.weather]
+-- 3:2: packages of others are not built yet
+
+== a key with letters that no key has
+[package]
+naïme = "blog"
+-- 2:1: there is no key naïme; the nearest is name
+
+== a key with a dot
+[package]
+name.first = "blog"
+-- 2:1: a key has no dot here; below [package] stands name = "blog"
+
+== a key with a dot and no table
+package.name = "blog"
+-- 1:1: this key stands in front of the first table; it belongs below a line [package]

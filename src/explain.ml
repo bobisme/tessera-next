@@ -1256,18 +1256,6 @@ let callers ?(most = most_looks) (program : Typed.program) asked =
 
 exception Not_there of string
 
-(* How many letters have to change to get from one to the other. *)
-let distance a b =
-  let a = Letters.runes a and b = Letters.runes b in
-  let row = ref (Array.init (Array.length b + 1) Fun.id) in
-  Array.iteri
-    (fun i x ->
-      let next = Array.make (Array.length b + 1) (i + 1) in
-      Array.iteri (fun j y -> next.(j + 1) <- min (min next.(j) !row.(j + 1) + 1) (!row.(j) + if x = y then 0 else 1)) b;
-      row := next)
-    a;
-  !row.(Array.length b)
-
 let wanted (program : Typed.program) name =
   let own = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || f.body = None || Types.made_for program.types id <> None || Types.is_smaller id then all else (Scope.title id, id) :: all) program.functions [] in
   let own = List.sort compare own in
@@ -1276,7 +1264,7 @@ let wanted (program : Typed.program) name =
   | None when Hashtbl.mem program.functions name && Typed.the_body (Hashtbl.find program.functions name) <> None -> name
   | None -> (
       let last text = match String.rindex_opt text '.' with Some i -> String.sub text (i + 1) (String.length text - i - 1) | None -> text in
-      let away (title, _) = min (distance name title) (1 + distance (last name) (last title)) in
+      let away (title, _) = min (Nearest.distance name title) (1 + Nearest.distance (last name) (last title)) in
       let near = List.filter (fun one -> away one <= max 1 ((String.length name + 2) / 3)) own in
       let missing = Printf.sprintf "%s: there is no function %s" program.file name in
       (* map, without the type that it stands below. *)

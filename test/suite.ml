@@ -44,13 +44,13 @@ let library_digest () = Digest.to_hex (Digest.string (Marshal.to_string (Lazy.fo
 let checked_library = lazy (library_digest ())
 
 (* The first file has no name in a message. *)
-let mistakes ?helpers ?(read = Build.try_read) file text =
+let mistakes ?helpers ?package ?(read = Build.try_read) file text =
   let show ((pos : Syntax.pos), message) =
     Printf.sprintf "%s%d:%d: %s" (if pos.file = file then "" else Filename.basename pos.file ^ ":") pos.line pos.col message
   in
   (* These numbers stay in the checked program, and so in Results.program_digest. They must not depend on the tests before this one. *)
   Types.count := Lazy.force unknown_types;
-  match Files.program ?helpers ~read file text with
+  match Files.program ?helpers ?package ~read file text with
   | Ok program, _ -> Ok program
   | Error found, _ -> Error (String.concat "\n" (List.map show found))
   | exception Syntax.Mistake (pos, message) -> Error (show (pos, message))
@@ -895,7 +895,7 @@ let checker_with_words () =
     check checker ~got:(match mistakes checker (Build.read_file checker) with Ok _ -> "good" | Error found -> found) ~wanted:"good"
   else
     let own name = { Pieces.name; files = Option.value (Pieces.small_program name) ~default:[ (Pieces.main, Build.read_file name) ] } in
-    let own = List.map own [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes"; "files/checked_files.tes"; "files/checked_lambdas.tes"; "files/checked_functions.tes"; "files/checked_short.tes"; "files/checked_promises.tes"; "files/checked_properties.tes" ] in
+    let own = List.map own [ "files/checked.tes"; "files/checked_match.tes"; "files/checked_ways.tes"; "files/checked/src/checked_files.tes"; "files/checked_lambdas.tes"; "files/checked/src/checked_functions.tes"; "files/checked_short.tes"; "files/checked_promises.tes"; "files/checked_properties.tes" ] in
     let programs = own @ List.map (fun (name, text) -> { Pieces.name; files = Pieces.split text }) (Pieces.refused ()) in
     let folder i = Printf.sprintf "program %d" i in
     let files = [ ("broken", "f(a: Text) → I64 ← ?\n"); ("prelude", Prelude_text.text); ("limited", "a(xs: Array I64 [3]) → I64 ← xs[0]\n"); ("small", "half(n: I64) → I64\n  requires n > 0\n  ← n\nhalves(n: I64) → I64 ← half(n) + half(0)\n") ] in
@@ -1017,7 +1017,7 @@ let hinted () =
           hints := Printf.sprintf "%s%d:%d: %s drops %s, but %d:%d is %s" (if one.at.file = "main.tes" then "" else one.at.file ^ ":") one.at.line one.at.col one.callee one.ty one.used.line one.used.col one.old :: !hints
         in
         let on_unused (one : Effects.unused) = hints := Printf.sprintf "%s%d:%d: %s does not use %s" (if one.at.file = "main.tes" then "" else one.at.file ^ ":") one.at.line one.at.col one.who one.what :: !hints in
-        match Files.program ~on_call ~on_dropped ~on_unused ~read "main.tes" (snd (List.hd files)) with
+        match Files.program ~on_call ~on_dropped ~on_unused ~package:Manifest.somewhere ~read "main.tes" (snd (List.hd files)) with
         | Ok _, _ -> if !hints = [] then "proven" else String.concat "\n" (List.rev !hints)
         | Error ((pos, why) :: _), _ -> Printf.sprintf "%d:%d: %s" pos.line pos.col why
         | Error [], _ -> "refused"
@@ -1064,7 +1064,7 @@ let refused () =
     (fun (name, program, wanted) ->
       let files = split program in
       let read path = Option.to_result ~none:(Checked.no_such_file path) (List.assoc_opt path files) in
-      let said () = match mistakes ~read "main.tes" (snd (List.hd files)) with Ok _ -> "good" | Error found -> found in
+      let said () = match mistakes ~package:Manifest.somewhere ~read "main.tes" (snd (List.hd files)) with Ok _ -> "good" | Error found -> found in
       evaluated
         (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ])
         (fun outcomes -> check ("refused: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
@@ -1577,9 +1577,11 @@ let command () =
       let target = file "stock" in
       tessera [ "build"; stock; "-o"; target ] ~wanted:"(code 0)";
       check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)");
+  part (fun _ tessera -> Packages.command (fun words ~wanted -> tessera words ~wanted) (file "alone"));
   part (fun check tessera ->
       (* A mistake in another file, with its line. *)
-      let one = file "one.tes" and other = file "other.tes" in
+      let folder = Packages.into (file "package") in
+      let one = Filename.concat folder "one.tes" and other = Filename.concat folder "other.tes" in
       Build.write_file one "use self.other\n";
       Build.write_file other "a ← 1\nb: String ← a\n";
       tessera [ "check"; one ] ~wanted:(Printf.sprintf "%s:2:13: expected String, got I64\n  b: String ← a\n              ^\n(code 1)" other);
@@ -1757,17 +1759,17 @@ let suite () =
       good_file "../programs/birds/program.tes";
       test_file "failing.tes" ~wanted:(failing ~small:false);
       test_file "failing_rules.tes" ~wanted:failing_rules;
-      good_file "files/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
-      good_file "files/own.tes";
-      good_file "files/json.tes";
-      good_file "files/below.tes" ~others:[ "below_between.tes"; "below_money.tes" ];
-      test_file "files/failing.tes" ~wanted:failing_files;
+      good_file "files/numbers/src/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
+      good_file "files/own/src/own.tes";
+      good_file "files/json/src/json.tes";
+      good_file "files/below/src/below.tes" ~others:[ "below_between.tes"; "below_money.tes" ];
+      test_file "files/failing/src/failing.tes" ~wanted:failing_files;
       small_ones ();
       good_file stock ~others:stock_others;
       good_file tickets;
       good_file "../programs/money/src/amounts.tes");
   side "programs with input" (fun () ->
-      run_file "files/stops.tes" stops_cases;
+      run_file "files/numbers/src/stops.tes" stops_cases;
       run_file "files/promises.tes" promises_cases;
       run_file "../programs/birds/program.tes" birds_cases);
   side "compared" (fun () ->
@@ -1777,6 +1779,9 @@ let suite () =
       List.iter (fun entry -> apart (fun check -> Promised.changes check entry)) (Compared.entries (Build.read_file "tried.txt"));
       apart Promised.others);
   side "one's own names" own_names;
+  side "packages" (fun () ->
+      List.iter (fun (name, text, wanted) -> check ("tessera.toml: " ^ name) ~got:(Packages.read text) ~wanted) (read_list "packages.txt");
+      apart (fun check -> Packages.edges check (Filename.concat folder "edges")));
   side "small ones" (fun () ->
       results ();
       ramp ();

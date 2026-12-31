@@ -1,0 +1,35 @@
+== a misspelled key in tessera.toml is left out
+src/manifest.ml
+--             if not (List.mem name keys) then fail start "%s" (unknown "key" name keys);
+++             if name = "" then fail start "%s" (unknown "key" name keys);
+
+== a program of several files needs no package
+src/files.ml
+--   let package = match package with Some found -> found | None -> Manifest.around ~read folder in
+++   let package = match package with Some found -> found | None -> (match Manifest.around ~read folder with None_here _ -> Manifest.somewhere | found -> found) in
+
+== every use of another file says that there is no package
+src/files.ml
+--         is_told := true
+++         is_told := false
+
+== a mistake in tessera.toml counts only for programs of several files
+src/files.ml
+--           texts := [ (path, text) ];
+--           mistake pos message)
+++           if keep = -1 then (texts := [ (path, text) ]; mistake pos message))
+
+== from inside of src/ the package is not found
+src/manifest.ml
+--   if is_written || Filename.basename (real here) = folder then
+++   if is_written then
+
+== a link that is called src counts as the folder behind it
+src/manifest.ml
+--   if is_written || Filename.basename (real here) = folder then
+++   if ignore is_written; Filename.basename (real here) = folder then
+
+== an old program of several files needs the package of today
+src/compare.ml
+-- Files.program ~keep ~package:Manifest.somewhere ~read program.file text
+++ Files.program ~keep ~read program.file text

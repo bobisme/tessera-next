@@ -139,7 +139,7 @@ let hints (check : check) =
     let found = ref [] in
     let on_call (c : Proven.call) = if not c.is_proven then found := Printf.sprintf "%s:%d" c.at.file c.at.line :: !found in
     let read = function "third.tes" -> Ok third | "other.tes" -> Ok (other limit) | _ -> Error "no such file" in
-    match Files.program ~keep:0 ~whole:false ?on_call:(if asked then Some on_call else None) ~read "main.tes" main with
+    match Files.program ~keep:0 ~whole:false ?on_call:(if asked then Some on_call else None) ~package:Manifest.somewhere ~read "main.tes" main with
     | Ok _, _ -> String.concat " " (List.rev !found)
     | Error _, _ -> "refused"
   in
@@ -162,7 +162,7 @@ let hints (check : check) =
       Printf.sprintf "pub need(n: I64[4..]) → I64 ← %s\npub more(n: I64) → (m: I64)\n  ensures m > least(n)\n  ← least(n) + 1\nleast(n: I64) → (l: I64)\n  ensures l ≥ %d\n  ← max(n, 9)\n" body least
     in
     Proven.limits_asked := 0;
-    match Files.program ~keep:0 ~whole:false ~read:(function "other.tes" -> Ok other | _ -> Error "no such file") "main.tes" "use self.other (need, more)\nf(n: I64) → I64 ← need(more(n))\n" with
+    match Files.program ~keep:0 ~whole:false ~package:Manifest.somewhere ~read:(function "other.tes" -> Ok other | _ -> Error "no such file") "main.tes" "use self.other (need, more)\nf(n: I64) → I64 ← need(more(n))\n" with
     | Ok _, _ -> Printf.sprintf "%d asked" !Proven.limits_asked
     | Error _, _ -> "refused"
   in
@@ -176,7 +176,7 @@ let hints (check : check) =
   let drops ?(asked = true) main =
     let found = ref [] in
     let on_dropped (one : Dropped.t) = found := Printf.sprintf "%s:%d %d" one.at.file one.at.line one.used.line :: !found in
-    ignore (Files.program ~keep:0 ~whole:false ?on_dropped:(if asked then Some on_dropped else None) ~read:(function "state.tes" -> Ok state | _ -> Error "no such file") "main.tes" main);
+    ignore (Files.program ~keep:0 ~whole:false ?on_dropped:(if asked then Some on_dropped else None) ~package:Manifest.somewhere ~read:(function "state.tes" -> Ok state | _ -> Error "no such file") "main.tes" main);
     String.concat ", " (List.rev !found)
   in
   let main = "use self.state (State, next)\ng(s: State) → I64 ←\n  (n, _) ← next(s)\n  n + s.at\n" in
@@ -195,7 +195,7 @@ type tessera = ?check:bool -> string list -> wanted:string -> unit
 (* Both get a cache of their own, and put their files beside it. *)
 let command (tessera : tessera) (check : check) cache =
   let folder = Filename.dirname cache in
-  Unchanged.make_folder folder;
+  let folder = Packages.into folder in
   let main = Filename.concat folder "main.tes" and other = Filename.concat folder "steps.tes" in
   let write ?(double = "n × 2") ?(more = "") () =
     Build.write_file other (Printf.sprintf "pub double(n: I64) → I64 ← %s\npub half(n: I64) → I64 ← quotient(n, 2)\n%s\ntest half\n  \"a\": 4 ⇒ 2\n" double more);

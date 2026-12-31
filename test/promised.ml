@@ -20,7 +20,7 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   (* What is tried must not hang on the clock. `others` has the end of the time. *)
   Unix.putenv "TESSERA_TRY_SECONDS" "1000";
   let folder = Filename.concat (Filename.dirname cache) "promised" in
-  Build.make_folder folder;
+  let folder = Packages.into folder in
   let file name = Filename.concat folder name in
   let main = file "main.tes" in
   let write ?(cent = "n") ?(from = "n ≥ 0") ?(twice = "2 × prices.Price.cents(p)") () =

@@ -222,7 +222,7 @@ files of a program, each behind those that it uses.
 
 A damaged program can have several files now, with the damage in one of them. The numbers are not those of stage 4 plus something: definitions of files that others use count with each program.
 
-**Is OCaml right?** 46 small programs and `test/files/checked_files.tes`, written from the rules before looking at an answer: no wrong result, no wrong refusal, no message that leads wrong. In
+**Is OCaml right?** 46 small programs and `test/files/checked/src/checked_files.tes`, written from the rules before looking at an answer: no wrong result, no wrong refusal, no message that leads wrong. In
 size it was not right, see below.
 
 **Planted mistakes, 24 of my own.** One changes nothing: `impossible.tes` asked whether a record is opaque, where no pattern can look into one; the question is gone. Of the other 23 the programs
@@ -340,7 +340,7 @@ of each other, was wrong: 40 calls of one's own `abs` around one wrong `+` took 
 
 ### How it is compared
 
-`test/files/checked_functions.tes` and `checked_short.tes`, and 36 refused programs in `test/refused/function_rules.txt`, beside the 51 for `items[].price` and gaps that were there. 60,000 damaged programs, seeds 1 and 93: no difference.
+`test/files/checked/src/checked_functions.tes` and `checked_short.tes`, and 36 refused programs in `test/refused/function_rules.txt`, beside the 51 for `items[].price` and gaps that were there. 60,000 damaged programs, seeds 1 and 93: no difference.
 
 **OCaml was wrong once:** `map(xs, Some)` was refused if a value was called `part0`. The parameters that the checker makes up have names now that no program can write.
 

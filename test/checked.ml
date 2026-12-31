@@ -230,7 +230,7 @@ let no_such_file path = path ^ ": No such file or directory"
 
 (* All files of a program, each behind those that it uses: first the names of all of them, then each definition with what `one` makes of it and the new form that was met
    there. Error: the mistakes that end it before that. *)
-let each_of ~read path text ~names one =
+let each_of ?package ~read path text ~names one =
   Not_in_tessera.seen := None;
   tests_met := [];
   has_mistake := false;
@@ -239,7 +239,7 @@ let each_of ~read path text ~names one =
   let all_of_it () = if !whole = None then whole := !Not_in_tessera.seen in
   (* By place, so one of another program could be meant. *)
   Hashtbl.reset Parser.ok_ifs;
-  let { Files.sources; mistakes; _ } = Files.load ~read path text in
+  let { Files.sources; mistakes; _ } = Files.load ?package ~read path text in
   all_of_it ();
   if mistakes <> [] then (!whole, Error mistakes)
   else
@@ -288,10 +288,10 @@ let each_of ~read path text ~names one =
     (!whole, Ok (found, together functions own worlds))
 
 (* All files of a program, the one that was given as the last one. *)
-let of_program ~read path text =
+let of_program ?package ~read path text =
   let one file world own definition = Printf.sprintf "== %s %s" (placed (place definition)) (title definition) :: of_definition file world own definition in
   let said whole file lines each = { file = Filename.basename file; text = String.concat "\n" lines ^ "\n"; whole; each } in
-  match each_of ~read path text ~names:(fun world -> of_names world.table world.program) one with
+  match each_of ?package ~read path text ~names:(fun world -> of_names world.table world.program) one with
   | whole, Error mistakes -> [ said whole path (List.map (mistake path) mistakes) [] ]
   | whole, Ok (files, together) ->
       let of_together path =

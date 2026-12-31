@@ -40,6 +40,7 @@
   costs.txt
   tried.txt
   outside.txt
+  packages.txt
   suite.ml
   world.ml
   (glob_files ../src/*.ml)
@@ -48,6 +49,7 @@
   (source_tree refused)
   (source_tree stops)
   (glob_files_rec ../programs/**.tes)
+  (glob_files_rec ../programs/**.toml)
   (glob_files ../guide/*.md)
   ../backend/target/release/tessera-object
   ../backend/target/release/tessera-runtime.o
@@ -135,8 +137,9 @@
  (alias runtest)
  (deps
   kept_same.exe
-  (glob_files kept/*.tes)
+  (source_tree kept)
   (source_tree files)
-  (glob_files_rec ../programs/**.tes))
+  (glob_files_rec ../programs/**.tes)
+  (glob_files_rec ../programs/**.toml))
  (action
   (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t 5 && exec ./kept_same.exe 1 ${TESSERA_TEST_ALL:+2}60; }")))

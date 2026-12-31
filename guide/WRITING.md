@@ -580,8 +580,8 @@ main() → Result Unit (cli.Exit | IOError)
   refuses it. Only what needs one takes it, such as a header of a request. Text made with one is a `Secret` too: `f"Bearer {key}"`.
   `Secret.from(text)` makes one. Use it for every key and password.
 - `debug(x)` prints to stderr in `run` and `test` and hands the value on. It needs no `uses`, and `tessera build` refuses it.
-- `use std.fs` makes the module `fs` available; `use std.fs (readText)` a single name; `use self.report` a file of your own.
-  `pub use self.report (total)` offers a name of another file as your own; it can be used in this file too.
+- `use std.fs` makes the module `fs` available; `use std.fs (readText)` a single name; `use self.report` a file of your own package,
+  see [Using a package](#using-a-package). `pub use self.report (total)` offers a name of another file as your own; it can be used in this file too.
   A type brings along the `pub` functions that stand below it.
 - `Err(cli.exit(code, message))` from `main` prints the message to stderr and ends with that code, 1 to 125. A newline is
   added; an empty message prints nothing. `main` can also return `Result Unit String`: an `Err` is printed and ends with 1.
@@ -709,8 +709,16 @@ matches(word: String, file: String) → Result (Array String) process.Error
 
 ## Using a package
 
-A project has a `tessera.toml` and `src/main.tes`. To use a package, name it and write `use weather`. How to write one stands in
-[PACKAGES.md](PACKAGES.md).
+A single file is a program. A program of several files is a package: they stand in `src/`, and beside that stands `tessera.toml`. These two lines are enough:
+
+```toml
+[package]
+name = "blog"
+```
+
+`version` is `"0.1.0"` and `edition` is `"1"` if you leave them out. A key that is unknown is refused. The name has only letters and digits and starts with a small letter.
+
+To use the package of somebody else, name it and write `use weather`. How to write one stands in [PACKAGES.md](PACKAGES.md).
 
 ```toml
 [package]
