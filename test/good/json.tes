@@ -1,6 +1,4 @@
 # What values look like as JSON, and reading them again. test/json_python.py compares far more with Python.
-use std.date (Date)
-use std.date
 
 type Level ← Low as "low" < Middle < High as "hi\"gh"
 type Shape ← Empty | Circle(F64) | Rect(F64, I64) | Named(Part)
@@ -10,7 +8,7 @@ type Pair a ← ⟨left: a, right: Option a, more: Array a ← []⟩
 type Part ← ⟨"content-type": String, "in": Bool ← false, size: I64 ← 3⟩
 type Nothing ← ⟨⟩
 type Mixed ← ⟨a: Shape, b: Array Shape, c: Meters, d: (I64, String, Rune), e: Dict String (Option I64), f: Pair Level, g: Link,
-  h: Set I64, i: Result I64 String, j: Date, k: Unit, l: Bool, m: (Date, Array Bool)⟩
+  h: Set I64, i: Result I64 String, j: std.date.Date, k: Unit, l: Bool, m: (std.date.Date, Array Bool)⟩
 type Point ← ⟨x: I64, y: I64⟩
 
 property "there and back"
@@ -25,7 +23,7 @@ test "what it looks like"
   assert toJson([Shape.Empty, Shape.Circle(1.5), Shape.Rect(2.0, 3), Shape.Named(part)]) = "[\"Empty\",{\"Circle\":1.5},{\"Rect\":[2.0,3]},{\"Named\":{\"content-type\":\"x\",\"in\":false,\"size\":3}}]"
   assert toJson([Level.Low, Level.Middle, Level.High]) = "[\"low\",\"Middle\",\"hi\\\"gh\"]" ∧ toJson(Meters(3.5)) = "3.5"
   assert toJson("é\"\\/\n\r\t\0") = "\"é\\\"\\\\/\\n\\r\\t\\u0000\"" ∧ toJson(String.from(['🙂', 'a'])) = "\"🙂a\""
-  assert toJson(Dict.from([("b", Some(1)), ("a", None)])) = "{\"b\":1,\"a\":null}" ∧ toJson(must(Date.parse("0987-02-03"))) = "\"0987-02-03\""
+  assert toJson(Dict.from([("b", Some(1)), ("a", None)])) = "{\"b\":1,\"a\":null}" ∧ toJson(must(std.date.Date.parse("0987-02-03"))) = "\"0987-02-03\""
   assert toJson((1, 'x', (), [true])) = "[1,\"x\",null,[true]]" ∧ toJson([[], [1]]) = "[[],[1]]" ∧ toJson(None) = "null"
   assert f"{part} {part."content-type"}" = "⟨\"content-type\": \"x\", \"in\": false, size: 3⟩ x"
 
@@ -64,7 +62,7 @@ test text
   "no end": "\"abc" ⇒ "a text without an end in line 1"
   "wrong sign": "\"\\x\"" ⇒ "a \\ without a sign that may stand behind it in line 1"
 
-type All ← ⟨shape: Shape ← Shape.Empty, far: Meters ← Meters(1.0), pair: (I64, F64) ← (1, 2.0), day: Option Date, names: Dict String I64 ← Dict.from([]),
+type All ← ⟨shape: Shape ← Shape.Empty, far: Meters ← Meters(1.0), pair: (I64, F64) ← (1, 2.0), day: Option std.date.Date, names: Dict String I64 ← Dict.from([]),
   one: Rune ← 'a', set: Set I64 ← Set.from([]), limit: Option I64 ← Some(5), own: Pair I64 ← ⟨left: 1, right: None, ..⟩⟩
 all(field: String) → String ← match All.fromJson(f"{{{field}}}")
   Ok(value) → join(split(toJson(value), "\""), "")
@@ -110,7 +108,7 @@ deep(n: I64) → String ← f"{join(Array.repeat(n, "{\"More\":"), "")}null{join
 test "ways to call them"
   assert word(Level.High) = "hi\"gh" ∧ map(map(["1", "x"], I64.fromJson), isOk) = [true, false]
   pairs ← "[[1,2]]" → (Array (I64, I64)).fromJson
-  assert pairs = Ok([(1, 2)]) ∧ isOk((Pair Date).fromJson("{\"left\":\"2024-02-29\"}"))
+  assert pairs = Ok([(1, 2)]) ∧ isOk((Pair std.date.Date).fromJson("{\"left\":\"2024-02-29\"}"))
   assert I64.fromJson("-9223372036854775808") = Ok(-9223372036854775808) ∧ I64.fromJson("9007199254740993") = Ok(9007199254740993)
   assert shown(Shape.fromJsonStrict("{\"Named\":{\"content-type\":\"\",\"Size\":1}}")) = "Named.Size: unknown field"
   assert Nothing.fromJson("{}") = Ok(Nothing⟨⟩) ∧ toJson(must(Nothing.fromJson("{ }"))) = "{}"
@@ -121,16 +119,16 @@ test "deep inside each other"
   assert skipped = "z: more than 1000 lists and objects inside each other"
 
 test "dates"
-  day ← must(Date.parse("2024-02-28"))
+  day ← must(std.date.Date.parse("2024-02-28"))
   assert f"{addDays(day, 2)} {addDays(day, -59)} {weekday(day)} {toDays(day)} {day.year}" = "2024-03-01 2023-12-31 3 19781 2024"
-  assert day < addDays(day, 1) ∧ max(day, addDays(day, 400)) = must(Date.parse("2025-04-03")) ∧ f"{addDays(must(Date.parse("0000-03-01")), -1)}" = "0000-02-29"
-  assert isOk(Date.parse("2000-02-29")) ∧ ¬isOk(Date.parse("1900-02-29")) ∧ ¬isOk(Date.parse("2024-13-01")) ∧ ¬isOk(Date.parse("2024-04-31"))
-  assert must(Some(3)) = 3 ∧ isNone(toOption(date.Date.parse("2024-2-28"))) ∧ isNone(toOption(Date.parse("2024-02-28 ")))
+  assert day < addDays(day, 1) ∧ max(day, addDays(day, 400)) = must(std.date.Date.parse("2025-04-03")) ∧ f"{addDays(must(std.date.Date.parse("0000-03-01")), -1)}" = "0000-02-29"
+  assert isOk(std.date.Date.parse("2000-02-29")) ∧ ¬isOk(std.date.Date.parse("1900-02-29")) ∧ ¬isOk(std.date.Date.parse("2024-13-01")) ∧ ¬isOk(std.date.Date.parse("2024-04-31"))
+  assert must(Some(3)) = 3 ∧ isNone(toOption(std.date.Date.parse("2024-2-28"))) ∧ isNone(toOption(std.date.Date.parse("2024-02-28 ")))
 
 property "days"
-  for a: Date, n: I64
+  for a: std.date.Date, n: I64
     b ← addDays(a, remainder(n, 300))
-    assert toDays(b) - toDays(a) = remainder(n, 300) ∧ Date.parse(f"{b}") = Ok(b) ∧ (a < b) = (toDays(a) < toDays(b))
+    assert toDays(b) - toDays(a) = remainder(n, 300) ∧ std.date.Date.parse(f"{b}") = Ok(b) ∧ (a < b) = (toDays(a) < toDays(b))
 
 type Inner ← ⟨n: I64⟩
 type Outer ← ⟨byName: Dict String Inner, one: Option Inner⟩

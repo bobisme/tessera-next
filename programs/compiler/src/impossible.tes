@@ -7,35 +7,35 @@
 # Inside of a pattern a `_` counts only if another line tells the cases apart at the same place: Some(_) says that there is no Some at all, whatever is
 # in it.
 
-use self.cover (Kind, Row, flat, grows, heads, inWords, kindsOf, narrowed, takesAll)
-use self.lexer (Mistake, Place, quoted)
-use self.scope (World)
-use self.typed
-use self.typed (Arm, Expr, Pattern, bound, children, written)
-use self.types (Shape, Store, Type, isKinds, rune)
-
 pub impossibleId ← ".impossible"
 
 ## A text, or an f-string with some words of its own.
-says(e: Expr) → Bool ← match e.shape
-  Quote(text) → any(toRunes(text), letter ↦ codePoint(letter) ∉ [32, 9, 10, 12, 13])
-  Joined(parts) → any(parts, says)
-  _ → false
+says(e: Expr) → Bool ←
+  match e.shape
+    Quote(text) → any(toRunes(text), letter ↦ codePoint(letter) ∉ [32, 9, 10, 12, 13])
+    Joined(parts) → any(parts, says)
+    _ → false
 
 pub checkReason(e: Expr) → Result Unit Mistake ←
-  guard says(e) else Err(⟨at: e.at, message: "say here why this cannot happen, as in impossible(\"a block has at least one line\")"⟩)
+  guard says(e) else
+    Err(⟨
+      at: e.at,
+      message: "say here why this cannot happen, as in impossible(\"a block has at least one line\")",
+    ⟩)
   Ok(())
 
 ## Whoever works this out certainly gets to an impossible(...).
-certain(e: Expr) → Bool ← match e.shape
-  Call(⟨shape: Global(id, _), ty: _, at: _⟩, _) if id = impossibleId → true
-  If(test, yes, no) → certain(test) ∨ certain(yes) ∧ certain(no)
-  Match(value, arms) → certain(value) ∨ all(arms, arm ↦ certain(arm.body))
-  _ → any(children(e), certain)
+certain(e: Expr) → Bool ←
+  match e.shape
+    Call(⟨shape: Global(id, _), ty: _, at: _⟩, _) if id = impossibleId → true
+    If(test, yes, no) → certain(test) ∨ certain(yes) ∧ certain(no)
+    Match(value, arms) → certain(value) ∨ all(arms, arm ↦ certain(arm.body))
+    _ → any(self.typed.children(e), certain)
 
 ## May one value fit both? In doubt, yes.
 pub together(a: Pattern, b: Pattern) → Bool ←
-  each(xs: Array Pattern, ys: Array Pattern) → Bool ← length(xs) = length(ys) ∧ all(zip(xs, ys), ((x, y)) ↦ together(x, y))
+  each(xs: Array Pattern, ys: Array Pattern) → Bool ←
+    length(xs) = length(ys) ∧ all(zip(xs, ys), ((x, y)) ↦ together(x, y))
   match (a.shape, b.shape)
     (Either(parts), _) → any(parts, part ↦ together(part, b))
     (_, Either(parts)) → any(parts, part ↦ together(a, part))
@@ -61,46 +61,64 @@ type Named ← Result (Array (Array String), Found) Unit
 
 mostSteps ← 300_000
 
-canBeNamed(world: World, store: Store, ty: Type) → Bool ← match look(store, ty)
-  Con("Bool", _) → true
-  Con(name, parts) → shapeOf(world.table, store, name, parts) is Cases(_) ∧ ¬grows(world, name)
-  _ → false
+canBeNamed(world: World, store: Store, ty: Type) → Bool ←
+  match look(store, ty)
+    Con("Bool", _) → true
+    Con(name, parts) →
+      shapeOf(world.table, store, name, parts) is Cases(_) ∧ ¬self.cover.grows(world, name)
+    _ → false
 
-hasParts(world: World, store: Store, ty: Type) → Bool ← match look(store, ty)
-  Con("Array", _) | Tuple(_) → true
-  Con(name, parts) → shapeOf(world.table, store, name, parts) is Record(_)
-  _ → false
+hasParts(world: World, store: Store, ty: Type) → Bool ←
+  match look(store, ty)
+    Con("Array", _) | Tuple(_) → true
+    Con(name, parts) → shapeOf(world.table, store, name, parts) is Record(_)
+    _ → false
 
 ## A pattern as it is, with the name that stays in it.
 literal(world: World, store: Store, ty: Type, pattern: Pattern) → String ←
-  one(n: I64) → String ← if look(store, ty) = rune then inWords(world, store, ty, Kind.Numbers(n, n), []) else f"{n}"
+  one(n: I64) → String ←
+    if look(store, ty) = self.types.rune then
+      self.cover.inWords(world, store, ty, Kind.Numbers(n, n), [])
+    else f"{n}"
   match pattern.shape
-    Named(own) → written(own)
+    Named(own) → self.typed.written(own)
     IntIs(n) → one(n)
     Between(low, high) → f"{one(low)}..={one(high)}"
-    TextIs(text) → quoted(text, '"')
+    TextIs(text) → self.lexer.quoted(text, '"')
     _ → "_"
 
 ## What `row` still takes, in patterns that name the cases, one for each type. top: no pattern stands around it.
-named(world: World, store: Store, found: Found, top: Bool, types: Array Type, rivals: Array Rival, row: Row) → Named ← match (types, row)
-  ([ty, ..others], Cell(_, _)) →
-    all ← flatMap(rivals, ((sure, one)) ↦ map(heads(one), ((first, rest)) ↦ (sure, first, rest)))
-    found ← ⟨..found, steps: found.steps + 1 + length(all)⟩
-    guard found.steps ≤ mostSteps else Err(())
-    start: Array (Array String) ← []
-    tryFold(heads(row), (start, found), ((done, before), (first, rest)) ↦
-      (more, after) ← namedFirst(world, store, before, top, ⟨ty, others, all, first, rest⟩)?
-      Ok(([..done, ..more], after)))
-  _ → Ok((if any(rivals, ((sure, _)) ↦ sure) then [] else [[]], found))
+named(
+  world: World,
+  store: Store,
+  found: Found,
+  top: Bool,
+  types: Array Type,
+  rivals: Array Rival,
+  row: Row,
+) → Named ←
+  match (types, row)
+    ([ty, ..others], Cell(_, _)) →
+      all ← flatMap(rivals, ((sure, one)) ↦
+        map(self.cover.heads(one), ((first, rest)) ↦ (sure, first, rest)))
+      found ← ⟨..found, steps: found.steps + 1 + length(all)⟩
+      guard found.steps ≤ mostSteps else Err(())
+      start: Array (Array String) ← []
+      tryFold(self.cover.heads(row), (start, found), ((done, before), (first, rest)) ↦
+        (more, after) ← namedFirst(world, store, before, top, ⟨ty, others, all, first, rest⟩)?
+        Ok(([..done, ..more], after)))
+    _ → Ok((if any(rivals, ((sure, _)) ↦ sure) then [] else [[]], found))
 
 ## first: the pattern for the first type, without alternatives. rest: those for the others.
-type Place1 ← ⟨ty: Type, others: Array Type, all: Array (Bool, Pattern, Row), first: Pattern, rest: Row⟩
+type Place1 ←
+  ⟨ty: Type, others: Array Type, all: Array (Bool, Pattern, Row), first: Pattern, rest: Row⟩
 
 namedFirst(world: World, store: Store, found: Found, top: Bool, place: Place1) → Named ←
   ⟨ty, others: _, all, first, rest: _⟩ ← place
   # As it is, with those of the others that take all of it.
   asItIs(takes: Pattern → Bool) → Named ←
-    rivals ← filterMap(all, ((sure, other, behind)) ↦ if takes(other) then Some((sure, behind)) else None)
+    rivals ←
+      filterMap(all, ((sure, other, behind)) ↦ if takes(other) then Some((sure, behind)) else None)
     (more, after) ← named(world, store, found, false, place.others, rivals, place.rest)?
     text ← literal(world, store, ty, first)
     kept ← match first.shape
@@ -109,33 +127,61 @@ namedFirst(world: World, store: Store, found: Found, top: Bool, place: Place1) �
     Ok((map(more, one ↦ [text, ..one]), ⟨..after, kept⟩))
   match first.shape
     Any | Named(_) →
-      toldApart ← any(all, ((_, other, _)) ↦ ¬takesAll(other))
-      if (top ∨ toldApart) ∧ canBeNamed(world, store, ty) then splitUp(world, store, ⟨..found, hides: true⟩, top, place)
+      toldApart ← any(all, ((_, other, _)) ↦ ¬self.cover.takesAll(other))
+      if (top ∨ toldApart) ∧ canBeNamed(world, store, ty) then
+        splitUp(world, store, ⟨..found, hides: true⟩, top, place)
       else if toldApart ∧ hasParts(world, store, ty) then splitUp(world, store, found, top, place)
-      else asItIs(takesAll)
-    IntIs(n) → asItIs(other ↦ isSome(narrowed(Kind.Numbers(n, n), [], other, Row.End)))
-    Between(low, high) → asItIs(other ↦ isSome(narrowed(Kind.Numbers(low, high), [], other, Row.End)))
-    TextIs(text) → asItIs(other ↦ isSome(narrowed(Kind.OneText(Some(text)), [], other, Row.End)))
+      else asItIs(self.cover.takesAll)
+    IntIs(n) → asItIs(other ↦ isSome(self.cover.narrowed(Kind.Numbers(n, n), [], other, Row.End)))
+    Between(low, high) →
+      asItIs(other ↦ isSome(self.cover.narrowed(Kind.Numbers(low, high), [], other, Row.End)))
+    TextIs(text) →
+      asItIs(other ↦ isSome(self.cover.narrowed(Kind.OneText(Some(text)), [], other, Row.End)))
     _ → splitUp(world, store, found, top, place)
 
-splitUp(world: World, store: Store, found: Found, top: Bool, ⟨ty, others, all, first, rest⟩: Place1) → Named ←
-  isUnion ← look(store, ty) is Con(name, _) ∧ isKinds(name)
+splitUp(
+  world: World,
+  store: Store,
+  found: Found,
+  top: Bool,
+  ⟨ty, others, all, first, rest⟩: Place1,
+) → Named ←
+  isUnion ← look(store, ty) is Con(name, _) ∧ self.types.isKinds(name)
   start: Array (Array String) ← []
-  tryFold(kindsOf(world, store, ty, [first, ..map(all, ((_, other, _)) ↦ other)]), (start, found), ((done, before), (kind, parts)) ↦
-    match narrowed(kind, parts, first, rest)
+  tryFold(
+    self.cover.kindsOf(world, store, ty, [first, ..map(all, ((_, other, _)) ↦ other)]),
+    (start, found),
+    ((done, before), (kind, parts)) ↦ match self.cover.narrowed(kind, parts, first, rest)
       None → Ok((done, before))
       Some(row) →
-        rivals ← filterMap(all, ((sure, other, behind)) ↦ map(narrowed(kind, parts, other, behind), one ↦ (sure, one)))
-        (more, after) ← named(world, store, before, top ∧ isUnion, [..parts, ..others], rivals, row)?
+        rivals ← filterMap(all, ((sure, other, behind)) ↦
+          map(self.cover.narrowed(kind, parts, other, behind), one ↦ (sure, one)))
+        (more, after) ←
+          named(world, store, before, top ∧ isUnion, [..parts, ..others], rivals, row)?
         n ← length(parts)
-        Ok(([..done, ..map(more, one ↦ [inWords(world, store, ty, kind, take(one, n)), ..drop(one, n)])], after)))
+        Ok((
+          [
+            ..done,
+            ..map(more, one ↦
+              [self.cover.inWords(world, store, ty, kind, take(one, n)), ..drop(one, n)]),
+          ],
+          after,
+        )),
+  )
 
 ## What this line takes that no other one does.
-leftFor(world: World, store: Store, ty: Type, others: Array (Bool, Pattern), pattern: Pattern) → Result (Array String, Found) Unit ←
+leftFor(
+  world: World,
+  store: Store,
+  ty: Type,
+  others: Array (Bool, Pattern),
+  pattern: Pattern,
+) → Result (Array String, Found) Unit ←
   start: Array String ← []
   nothing: Found ← ⟨steps: 0, hides: false, kept: []⟩
-  (all, found) ← tryFold(flat(pattern), (start, nothing), ((done, before), one) ↦
-    rivals ← filterMap(others, ((sure, other)) ↦ if together(one, other) then Some((sure, Row.Cell(other, Row.End))) else None)
+  (all, found) ← tryFold(self.cover.flat(pattern), (start, nothing), ((done, before), one) ↦
+    rivals ← filterMap(others, ((sure, other)) ↦
+      if together(one, other) then Some((sure, Row.Cell(other, Row.End))) else None)
     (more, after) ← named(world, store, before, true, [ty], rivals, Row.Cell(one, Row.End))?
     Ok(([..done, ..map(more, texts ↦ texts[0])], after)))?
   Ok((distinct(all), found))
@@ -144,10 +190,16 @@ leftFor(world: World, store: Store, ty: Type, others: Array (Bool, Pattern), pat
 
 mostNames ← 12
 
-pub checkImpossible(world: World, store: Store, ty: Type, arms: Array (Place, Arm)) → Result Unit Mistake ←
+pub checkImpossible(
+  world: World,
+  store: Store,
+  ty: Type,
+  arms: Array (Place, Arm),
+) → Result Unit Mistake ←
   for (i, (at, arm)) in enumerate(arms)
     if certain(arm.body) then
-      others ← filterMap(enumerate(arms), ((j, (_, other))) ↦ if j = i then None else Some((j < i ∧ isNone(other.guard), other.pattern)))
+      others ← filterMap(enumerate(arms), ((j, (_, other))) ↦
+        if j = i then None else Some((j < i ∧ isNone(other.guard), other.pattern)))
       match leftFor(world, store, ty, others, arm.pattern)
         Ok((names, found)) if found.hides → advise(at, arm.pattern, names, found.kept)?
         _ → ()
@@ -158,17 +210,25 @@ advise(at: Place, pattern: Pattern, all: Array String, kept: Array String) → R
   # Of (IOError | Problem), the cases of IOError cannot be named. Cover says "_ for IOError" there.
   (nameless, names) ← partition(all, text ↦ contains(text, "_ for "))
   if isEmpty(all) then
-    Err(⟨at, message: "every case has a line of its own already, and this one would also take those that are added later; leave it out"⟩)
+    Err(⟨
+      at,
+      message: "every case has a line of its own already, and this one would also take those that are added later; leave it out",
+    ⟩)
   else if isEmpty(names) then Ok(())
   else
     list ← join(take(names, mostNames), " | ")
     # (n, _) becomes (n, Closed(_)), but a name for the cases themselves has no place any more.
-    gone ← filterMap(bound(pattern), own ↦ if own ∈ kept then None else Some(written(own)))
-    instead ← if isEmpty(gone) then "" else f"; {join(gone, " and ")} has no value then, so use the matched value itself"
+    gone ← filterMap(self.typed.bound(pattern), own ↦
+      if own ∈ kept then None else Some(self.typed.written(own)))
+    instead ←
+      if isEmpty(gone) then ""
+      else f"; {join(gone, " and ")} has no value then, so use the matched value itself"
     # Cases of several values grow by multiplication.
     several ← startsWith(names[0], "(") ∨ startsWith(names[0], "⟨")
     hint ← if several then " (shorter: match on one value, and inside its arms on the next)" else ""
     more ← if length(names) > mostNames then f", and {length(names) - mostNames} more{hint}" else ""
     place ← if isEmpty(nameless) then "" else " in a line above this one"
-    Err(⟨at, message:
-      f"name the cases that cannot happen, since this would also take those that are added later: write {list}{more}{place}{instead}"⟩)
+    Err(⟨
+      at,
+      message: f"name the cases that cannot happen, since this would also take those that are added later: write {list}{more}{place}{instead}",
+    ⟩)

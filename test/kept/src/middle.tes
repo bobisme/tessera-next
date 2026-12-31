@@ -1,39 +1,36 @@
-use self.base
-pub use self.base (Later, Level, Money, twice)
-
 pub type Item ← ⟨name: String, price: Money, level: Level⟩
 pub type Failure ← TooBig | Odd(I64)
   toJson(why: Failure) → String ← match why
     TooBig → "\"failed\""
     Odd(n) → toJson(("odd", n))
 
-pub isFar(n: I64) → Bool ← any([n - 1, n], one ↦ base.isWide(one))
+pub isFar(n: I64) → Bool ← any([n - 1, n], one ↦ self.base.isWide(one))
 pub type Wide ← ⟨n: I64⟩
   requires isFar(n)
-pub asked(later: base.Later) → I64 ← base.asks(later) + 1
+pub asked(later: Later) → I64 ← self.base.asks(later) + 1
 
-pub item(name: String, cents: I64) → Item ← ⟨name, price: ⟨cents⟩, level: if base.isBig(cents) then Level.High else Level.Low⟩
-pub start ← base.firstOf([1, 2, 3], base.twice(1))
-pub settings: base.Settings ← ⟨name: "a", ..⟩
-pub half ← twice(base.limit)
-pub some ← base.firstOf(base.none, 1)
+pub item(name: String, cents: I64) → Item ← ⟨name, price: ⟨cents⟩, level: if self.base.isBig(cents) then Level.High else Level.Low⟩
+pub start ← self.base.firstOf([1, 2, 3], self.base.twice(1))
+pub settings: Settings ← ⟨name: "a", ..⟩
+pub half ← self.base.twice(self.base.limit)
+pub some ← self.base.firstOf(self.base.none, 1)
 
-pub never(xs: Array I64) → Array I64 ← if base.isNever(1) then base.firstOf(xs, 0 - 1) else base.firstOf(xs, base.step)
+pub never(xs: Array I64) → Array I64 ← if self.base.isNever(1) then self.base.firstOf(xs, 0 - 1) else self.base.firstOf(xs, self.base.step)
 
 at(xs: Array I64 [n], i: I64[0..<n]) → I64 ← xs[i]
-pub placed(xs: Array I64) → I64 ← at(base.ranked(xs, 4), length(xs))
-pub every ← map(base.ranks, rank ↦ base.ranked([], rank))
+pub placed(xs: Array I64) → I64 ← at(self.base.ranked(xs, 4), length(xs))
+pub every ← map(self.base.ranks, rank ↦ self.base.ranked([], rank))
 
-pub check(text: String) → Result I64 (Failure | base.Problem | NumberError) ←
-  n ← base.read(text)?
-  if n > base.least then Err(Failure.TooBig)
+pub check(text: String) → Result I64 (Failure | Problem | NumberError) ←
+  n ← self.base.read(text)?
+  if n > self.base.least then Err(Failure.TooBig)
   else if remainder(n, 2) = 1 then Err(Failure.Odd(n))
   else Ok(n)
 
 pub size(path: String) → Result I64 IOError
   uses fs.read
   ←
-  text ← base.load(path)?
+  text ← self.base.load(path)?
   Ok(length(text))
 
 total(items: Array Item) → I64 ← sum(map(items, one ↦ one.price.cents))

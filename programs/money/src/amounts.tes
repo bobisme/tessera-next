@@ -23,7 +23,8 @@ pub type Amount ← ⟨cents: I64, currency: String⟩
 
   ## Whether an amount reaches a limit, for example the one for a second signature. Both need the same currency.
   pub isAtLeast(amount: Amount, limit: Amount) → Result Bool String ←
-    guard amount.currency = limit.currency else Err(f"the limit is in {limit.currency}, the amount in {amount.currency}")
+    guard amount.currency = limit.currency
+      else Err(f"the limit is in {limit.currency}, the amount in {amount.currency}")
     Ok(amount.cents ≥ limit.cents)
 
 ## Adds amounts of one currency.
@@ -41,7 +42,9 @@ test Amount.parse
   "one digit": "12.5 EUR" ⇒ Err("\"12.5 EUR\" is not an amount such as 12.50 EUR")
   "no point": "12 EUR" ⇒ Err("\"12 EUR\" is not an amount such as 12.50 EUR")
   "no currency": "12.50" ⇒ Err("\"12.50\" is not an amount such as 12.50 EUR")
-  "too large": "999999999999999999.00 EUR" ⇒ Err("\"999999999999999999.00 EUR\" is not an amount such as 12.50 EUR")
+  "too large": "999999999999999999.00 EUR" ⇒ Err(
+    "\"999999999999999999.00 EUR\" is not an amount such as 12.50 EUR"
+  )
 
 test Amount.toText
   "plain": ⟨cents: 1250, currency: "EUR"⟩ ⇒ "12.50 EUR"
@@ -51,11 +54,19 @@ test Amount.toText
 test Amount.isAtLeast
   "the limit itself": ⟨cents: 50000, currency: "EUR"⟩, ⟨cents: 50000, currency: "EUR"⟩ ⇒ Ok(true)
   "just below": ⟨cents: 49999, currency: "EUR"⟩, ⟨cents: 50000, currency: "EUR"⟩ ⇒ Ok(false)
-  "yen": ⟨cents: 100000, currency: "JPY"⟩, ⟨cents: 50000, currency: "EUR"⟩ ⇒ Err("the limit is in EUR, the amount in JPY")
+  "yen": ⟨cents: 100000, currency: "JPY"⟩, ⟨cents: 50000, currency: "EUR"⟩ ⇒ Err(
+    "the limit is in EUR, the amount in JPY"
+  )
 
 test total
-  "one currency": [⟨cents: 1250, currency: "EUR"⟩, ⟨cents: -50, currency: "EUR"⟩] ⇒ Ok(⟨cents: 1200, currency: "EUR"⟩)
-  "two currencies": [⟨cents: 1, currency: "EUR"⟩, ⟨cents: 1, currency: "SEK"⟩] ⇒ Err("amounts of different currencies: EUR, SEK")
+  "one currency": [
+    ⟨cents: 1250, currency: "EUR"⟩,
+    ⟨cents: -50, currency: "EUR"⟩,
+  ] ⇒ Ok(⟨cents: 1200, currency: "EUR"⟩)
+  "two currencies": [
+    ⟨cents: 1, currency: "EUR"⟩,
+    ⟨cents: 1, currency: "SEK"⟩,
+  ] ⇒ Err("amounts of different currencies: EUR, SEK")
   "nothing": [] ⇒ Err("no amounts to add")
 
 property "what toText writes, parse reads"

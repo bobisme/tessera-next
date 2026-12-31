@@ -5,12 +5,6 @@
 #
 # A table with more than one currency is refused, since its amounts cannot be added up.
 
-use std.cli
-use std.csv
-use std.date (Date)
-use std.fs
-use std.io
-
 # Money
 
 ## An amount in hundredths, so that sums are exact.
@@ -18,7 +12,8 @@ type Cents ← Cents(I64)
   Cents(a) + Cents(b) ← Cents(a + b)
   Cents(a) < Cents(b) ← a < b
   0 ← Cents(0)
-  f"{Cents(n)}" ← f"{if n < 0 then "-" else ""}{quotient(abs(n), 100)}.{padStart(f"{remainder(abs(n), 100)}", 2, '0')}"
+  f"{Cents(n)}" ←
+    f"{if n < 0 then "-" else ""}{quotient(abs(n), 100)}.{padStart(f"{remainder(abs(n), 100)}", 2, '0')}"
 
   ## 80, 120.5 or 120.50, also with a minus in front. More than two decimals are no amount.
   parse(text: String) → Result Cents String ←
@@ -41,33 +36,47 @@ isNumber(text: String) → Bool ← text ≠ "" ∧ all(toRunes(text), isDigit)
 # What the table contains
 
 ## The cells that the report needs. All other columns are ignored. line: where it starts in the file.
-type Order ← ⟨line: I64, day: Date, city: String, amount: Cents, currency: String, rep: String, returned: Option Date⟩
+type Order ← ⟨
+  line: I64,
+  day: std.date.Date,
+  city: String,
+  amount: Cents,
+  currency: String,
+  rep: String,
+  returned: Option std.date.Date,
+⟩
 
 columns ← ["day", "city", "amount", "currency", "rep", "returned"]
 
-orderOf(row: csv.Row) → Result Order String ← match map(row.cells, trim)
-  [day, city, amount, currency, rep, returned] →
-    day ← context(Date.parse(day), "day")?
-    city ← notBlank(city, "city")?
-    amount ← context(Cents.parse(amount), "amount")?
-    currency ← notBlank(currency, "currency")?
-    rep ← notBlank(rep, "rep")?
-    returned ← if returned = "" then None else Some(context(Date.parse(returned), "returned")?)
-    Ok(⟨line: row.line, day, city, amount, currency, rep, returned⟩)
-  _ → impossible("a row has the cells of the six columns")
+orderOf(row: std.csv.Row) → Result Order String ←
+  match map(row.cells, trim)
+    [day, city, amount, currency, rep, returned] →
+      day ← context(std.date.Date.parse(day), "day")?
+      city ← notBlank(city, "city")?
+      amount ← context(Cents.parse(amount), "amount")?
+      currency ← notBlank(currency, "currency")?
+      rep ← notBlank(rep, "rep")?
+      returned ←
+        if returned = "" then None else Some(context(std.date.Date.parse(returned), "returned")?)
+      Ok(⟨line: row.line, day, city, amount, currency, rep, returned⟩)
+    _ → impossible("a row has the cells of the six columns")
 
-notBlank(text: String, name: String) → Result String String ← if text = "" then Err(f"{name}: is empty") else Ok(text)
+notBlank(text: String, name: String) → Result String String ←
+  if text = "" then Err(f"{name}: is empty") else Ok(text)
 
 ## The orders, if all have the currency of the first one.
-sameCurrency(orders: Array Order) → Result (Array Order) String ← match orders
-  [] → Ok([])
-  [first, ..rest] → match find(rest, order ↦ order.currency ≠ first.currency)
-    Some(other) → Err(f"line {other.line}: currency: {other.currency}, but {first.currency} in line {first.line}; amounts in two currencies cannot be added up")
-    None → Ok(orders)
+sameCurrency(orders: Array Order) → Result (Array Order) String ←
+  match orders
+    [] → Ok([])
+    [first, ..rest] → match find(rest, order ↦ order.currency ≠ first.currency)
+      Some(other) → Err(
+        f"line {other.line}: currency: {other.currency}, but {first.currency} in line {first.line}; amounts in two currencies cannot be added up"
+      )
+      None → Ok(orders)
 
 ## A broken cell, or another currency, is an error in every line, also of another month or an order that was sent back.
 parseTable(text: String) → Result (Array Order) String ←
-  rows ← mapErr(csv.read(text, columns), why ↦ f"{why}")?
+  rows ← mapErr(std.csv.read(text, columns), why ↦ f"{why}")?
   orders ← tryMap(rows, row ↦ context(orderOf(row), f"line {row.line}"))?
   sameCurrency(orders)
 
@@ -81,7 +90,7 @@ elsewhere ← "other"
 
 placeOf(city: String) → String ← if city ∈ shops then city else elsewhere
 
-isMonth(text: String) → Bool ← isOk(Date.parse(f"{text}-01"))
+isMonth(text: String) → Bool ← isOk(std.date.Date.parse(f"{text}-01"))
 
 ## The orders of a month, such as "2026-03", that were not sent back.
 salesOf(orders: Array Order, month: String) → Array Sale ←
@@ -101,7 +110,9 @@ cityRow(city: String, sales: Array Sale, all: Cents) → CityRow
   orders ← length(sales)
   total ← sum(sales[].amount)
   (Cents(own), Cents(whole)) ← (total, all)
-  share ← if whole = 0 then 0 else if whole < 0 then rounded(-1000 × own, -whole) else rounded(1000 × own, whole)
+  share ←
+    if whole = 0 then 0
+    else if whole < 0 then rounded(-1000 × own, -whole) else rounded(1000 × own, whole)
   ⟨city, orders, total, average: Cents(rounded(own, orders)), share⟩
 
 ## The highest total comes first, equal ones by name, and `elsewhere` is always last.
@@ -124,7 +135,8 @@ alignRight(texts: Array String) → Array String ←
   map(texts, padStart(_, width, ' '))
 
 ## 733 is 73.3
-percent(share: I64) → String ← f"{if share < 0 then "-" else ""}{abs(share) // 10}.{modulo(abs(share), 10)}"
+percent(share: I64) → String ←
+  f"{if share < 0 then "-" else ""}{abs(share) // 10}.{modulo(abs(share), 10)}"
 
 tableLines(rows: Array CityRow) → Array String ←
   width ← getOr(max(map(rows, row ↦ length(row.city))), 0)
@@ -144,42 +156,53 @@ report(orders: Array Order, month: String) → String ←
 
 # The command
 
-main() → Result Unit (cli.Exit | IOError)
+main() → Result Unit (std.cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
-  match cli.args()
+  match std.cli.args()
     [path, month] if isMonth(month) →
-      text ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
-      orders ← context(parseTable(text), path) → mapErr(why ↦ cli.exit(1, why))?
-      io.print(report(orders, month))
-    [_, month] → Err(cli.exit(2, f"\"{month}\" is not a month such as 2026-03"))
-    _ → Err(cli.exit(2, "usage: sales TABLE MONTH, such as: sales orders.csv 2026-03"))
+      text ← context(std.fs.readText(path), f"reading {path}") → mapErr(why ↦ std.cli.exit(1, why))?
+      orders ← context(parseTable(text), path) → mapErr(why ↦ std.cli.exit(1, why))?
+      std.io.print(report(orders, month))
+    [_, month] → Err(std.cli.exit(2, f"\"{month}\" is not a month such as 2026-03"))
+    _ → Err(std.cli.exit(2, "usage: sales TABLE MONTH, such as: sales orders.csv 2026-03"))
 
 # Tests
 
 firstLine ← "Order no,day,city,amount,currency,rep,returned,note"
 
 ## The table of the request.
-sample ← join([
-  firstLine,
-  "1001,2026-03-02,Bergen,120.50,EUR,ida,,",
-  "1002,2026-03-02,Oslo,80,EUR,tom,,\"late, twice\"",
-  "1003,2026-03-03,Bergen,99.50,EUR,ida,,",
-  "1004,2026-04-01,Oslo,240.25,EUR,kim,,gift",
-  "1005,2026-03-09,Voss,60,EUR,kim,2026-03-20,"], "\n")
+sample ← join(
+  [
+    firstLine,
+    "1001,2026-03-02,Bergen,120.50,EUR,ida,,",
+    "1002,2026-03-02,Oslo,80,EUR,tom,,\"late, twice\"",
+    "1003,2026-03-03,Bergen,99.50,EUR,ida,,",
+    "1004,2026-04-01,Oslo,240.25,EUR,kim,,gift",
+    "1005,2026-03-09,Voss,60,EUR,kim,2026-03-20,",
+  ],
+  "\n",
+)
 
 sampleOrders ← must(parseTable(sample))
 
 sold(city: String, cents: I64, rep: String) → Sale ← ⟨city, amount: Cents(cents), rep⟩
 
 test "the report of the request"
-  assert report(sampleOrders, "2026-03") = join([
-    "Bergen   2 orders   220.00   average 110.00   73.3%",
-    "Oslo     1 orders    80.00   average  80.00   26.7%",
-    "most orders: ida (2)"], "\n")
+  assert report(sampleOrders, "2026-03") = join(
+    [
+      "Bergen   2 orders   220.00   average 110.00   73.3%",
+      "Oslo     1 orders    80.00   average  80.00   26.7%",
+      "most orders: ida (2)",
+    ],
+    "\n",
+  )
 
 test "another month, and one without orders"
-  assert report(sampleOrders, "2026-04") = "Oslo   1 orders   240.25   average 240.25   100.0%\nmost orders: kim (1)"
+  assert report(
+    sampleOrders,
+    "2026-04",
+  ) = "Oslo   1 orders   240.25   average 240.25   100.0%\nmost orders: kim (1)"
   assert report(sampleOrders, "2026-02") = "no orders in 2026-02"
 
 test "a month in which everything was sent back has no orders"
@@ -187,11 +210,15 @@ test "a month in which everything was sent back has no orders"
   assert report(orders, "2026-03") = "no orders in 2026-03"
 
 test "columns may move, and new ones do not matter"
-  orders ← must(parseTable("rep,color,returned,amount,city,currency,day\nida,red,,12.30,Voss,EUR,2026-03-31"))
+  orders ← must(parseTable(
+    "rep,color,returned,amount,city,currency,day\nida,red,,12.30,Voss,EUR,2026-03-31"
+  ))
   assert salesOf(orders, "2026-03") = [sold("other", 1230, "ida")]
 
 test "blanks around a cell do not count"
-  orders ← must(parseTable("day, city ,amount,currency,rep,returned\n 2026-03-31 , Oslo , 80 , EUR , ida , "))
+  orders ← must(parseTable(
+    "day, city ,amount,currency,rep,returned\n 2026-03-31 , Oslo , 80 , EUR , ida , "
+  ))
   assert salesOf(orders, "2026-03") = [sold("Oslo", 8000, "ida")]
 
 test "a month whose total is below zero"
@@ -199,8 +226,12 @@ test "a month whose total is below zero"
   assert map(rows, row ↦ (row.city, row.share)) = [("Bergen", 250), ("Oslo", 750)]
 
 test "averages and shares as numbers"
-  rows ← cityRows([sold("Oslo", 8000, "tom"), sold("Bergen", 12050, "ida"), sold("Bergen", 9950, "ida")])
-  assert map(rows, row ↦ (row.city, row.orders, row.total)) = [("Bergen", 2, Cents(22000)), ("Oslo", 1, Cents(8000))]
+  rows ←
+    cityRows([sold("Oslo", 8000, "tom"), sold("Bergen", 12050, "ida"), sold("Bergen", 9950, "ida")])
+  assert map(rows, row ↦ (row.city, row.orders, row.total)) = [
+    ("Bergen", 2, Cents(22000)),
+    ("Oslo", 1, Cents(8000)),
+  ]
   assert rows[].average = [Cents(11000), Cents(8000)] ∧ rows[].share = [733, 267]
 
 test "an average that is no whole number of cents"
@@ -208,7 +239,12 @@ test "an average that is no whole number of cents"
   assert rows[].average = [Cents(100)]
 
 test "halves are rounded away from 0, however F64 would hold them"
-  rows ← cityRows([sold("Oslo", 267, "tom"), sold("Oslo", 268, "tom"), sold("Bergen", -101, "tom"), sold("Bergen", -100, "tom")])
+  rows ← cityRows([
+    sold("Oslo", 267, "tom"),
+    sold("Oslo", 268, "tom"),
+    sold("Bergen", -101, "tom"),
+    sold("Bergen", -100, "tom"),
+  ])
   assert rows[].average = [Cents(268), Cents(-101)]
   assert cityRows([sold("Oslo", 8765, "tom"), sold("Bergen", 1235, "tom")])[].share = [877, 124]
 
@@ -227,14 +263,16 @@ test "orders for nothing have a share of 0"
   assert cityRows([sold("Oslo", 0, "tom")])[].share = [0]
 
 test "other comes last, equal totals by name"
-  rows ← cityRows([sold("other", 90000, "kim"), sold("Tromsø", 500, "ida"), sold("Oslo", 500, "ida")])
+  rows ←
+    cityRows([sold("other", 90000, "kim"), sold("Tromsø", 500, "ida"), sold("Oslo", 500, "ida")])
   assert rows[].city = ["Oslo", "Tromsø", "other"]
 
 test "columns stay aligned"
   rows ← cityRows([..Array.repeat(10, sold("Tromsø", 100000, "ida")), sold("other", 5000, "kim")])
   assert tableLines(rows) = [
     "Tromsø   10 orders   10000.00   average 1000.00   99.5%",
-    "other     1 orders      50.00   average   50.00    0.5%"]
+    "other     1 orders      50.00   average   50.00    0.5%",
+  ]
 
 test placeOf
   "Tromsø" ⇒ "Tromsø"
@@ -261,9 +299,10 @@ test Cents.parse
   "" ⇒ Err("\"\" is no amount with at most two decimals")
 
 ## What is said about this row as the third line of a table.
-said(row: String) → String ← match parseTable(f"{firstLine}\n1001,2026-03-02,Bergen,120.50,EUR,ida,,\n{row}")
-  Ok(_) → "good"
-  Err(why) → why
+said(row: String) → String ←
+  match parseTable(f"{firstLine}\n1001,2026-03-02,Bergen,120.50,EUR,ida,,\n{row}")
+    Ok(_) → "good"
+    Err(why) → why
 
 test said
   "1002,2026-03-02,Oslo,80,EUR,tom,," ⇒ "good"
@@ -282,11 +321,18 @@ test "days that do not exist, in the third line"
   assert startsWith(said("1002,2026-03-02,Oslo,80,EUR,tom,yes,"), "line 3: returned: ")
 
 test parseTable
-  "no column": "day,city,amount,currency,rep\n2026-03-02,Oslo,80,EUR,tom" ⇒ Err("line 1: there is no column returned, only day, city, amount, currency, rep")
-  "no currency": "day,city,amount,rep,returned\n2026-03-02,Oslo,80,tom," ⇒ Err("line 1: there is no column currency, only day, city, amount, rep, returned")
-  "the first order further down": "day,city,amount,currency,rep,returned\n\n\n2026-03-02,Oslo,80,EUR,tom,\n2026-03-02,Oslo,80,NOK,tom,"
-    ⇒ Err("line 5: currency: NOK, but EUR in line 4; amounts in two currencies cannot be added up")
-  "a column twice": "day,city,amount,currency,rep,returned,amount\n" ⇒ Err("line 1: there are 2 columns amount")
+  "no column": "day,city,amount,currency,rep\n2026-03-02,Oslo,80,EUR,tom" ⇒ Err(
+    "line 1: there is no column returned, only day, city, amount, currency, rep"
+  )
+  "no currency": "day,city,amount,rep,returned\n2026-03-02,Oslo,80,tom," ⇒ Err(
+    "line 1: there is no column currency, only day, city, amount, rep, returned"
+  )
+  "the first order further down": "day,city,amount,currency,rep,returned\n\n\n2026-03-02,Oslo,80,EUR,tom,\n2026-03-02,Oslo,80,NOK,tom," ⇒ Err(
+    "line 5: currency: NOK, but EUR in line 4; amounts in two currencies cannot be added up"
+  )
+  "a column twice": "day,city,amount,currency,rep,returned,amount\n" ⇒ Err(
+    "line 1: there are 2 columns amount"
+  )
   "nothing": "" ⇒ Err("line 1: the table is empty")
 
 places ← [..shops, elsewhere]

@@ -1,9 +1,5 @@
 # Functions by their name: handed on, with a type or a module in front, and cases as functions. What the first argument has to be says which one is meant.
 
-use std.date (Date)
-use self.checked_money
-use self.checked_money (Money)
-
 type Shape ← Circle(I64) | Box(I64, String) | Dot
 type Bag ← Bag(I64)
   size(Bag(n): Bag) → I64 ← n
@@ -82,11 +78,11 @@ half() → F64 ← F64.pi ÷ 2.0
 unknownYet() → Array I64 ←
   xs ← Array.repeat(2, 1)
   Array.map(xs, double)
-dates(words: Array String) → Array (Option Date) ← map(words, word ↦ toOption(Date.parse(word)))
+dates(words: Array String) → Array (Option std.date.Date) ← map(words, word ↦ toOption(std.date.Date.parse(word)))
 
 # Of another file, with it or its type in front.
-otherFile(names: Array String) → Array checked_money.Token ← map(names, checked_money.fresh)
-withType(all: Array Money) → Array I64 ← [..map(all, Money.cents), ..map(all, checked_money.Money.cents)]
+otherFile(names: Array String) → Array Token ← map(names, self.checked_money.fresh)
+withType(all: Array Money) → Array I64 ← [..map(all, Money.cents), ..map(all, Money.cents)]
 
 # Cases.
 some(xs: Array I64) → Array (Option I64) ← map(xs, Some)

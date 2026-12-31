@@ -2,9 +2,6 @@
 #
 #     hotspots ~/work/shop --since 2026-12-01 --folder src
 
-use self.arguments (Options)
-use self.tally (Tally)
-
 ## Reads what git prints, line by line.
 tallyOf(lines: Stream String String, options: Options) → Result Tally String ←
   tryFold(lines, self.tally.nothing, (tally, line) ↦

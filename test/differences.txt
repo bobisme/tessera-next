@@ -132,15 +132,14 @@ rows gives something else for 15 of 26 inputs:
   rows(1) was 1, is takes too long
 
 == what cannot be compared
-use std.io
 greet(name: String) → Result Unit IOError
   uses stdout
-  ← io.print(name)
+  ← std.io.print(name)
 apply(f: I64 → I64, n: I64) → I64 ← f(n)
 most ← 5
 showMost() → Result Unit IOError
   uses stdout
-  ← io.print(f"{most}")
+  ← std.io.print(f"{most}")
 wanted ← 7
 test "a"
   assert wanted = 7
@@ -155,9 +154,9 @@ greet: not compared, uses stdout
 -- ← f(n) >> ← f(n + 1)
 apply: not compared, takes or gives a function
 -- then\n    1 >> then\n    3
-rare: the same for 46 inputs; no input reaches p.tes:15, old p.tes:15
+rare: the same for 46 inputs; no input reaches p.tes:14, old p.tes:14
 -- f"no {n}" >> f"never {n}"
-fails: the same for 44 inputs, but 44 of them stop; no input reaches p.tes:18, old p.tes:18
+fails: the same for 44 inputs, but 44 of them stop; no input reaches p.tes:17, old p.tes:17
 -- most ← 5 >> most ← 6
 most: not compared, a constant, and what uses it cannot be compared
 -- wanted ← 7 >> wanted ← 8

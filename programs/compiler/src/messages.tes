@@ -1,19 +1,18 @@
 # What `tessera check` says to a program with mistakes, byte for byte: each with its path, the line and a mark below the place. In OCaml src/check.ml puts
 # them in order, and bin/main.ml prints them. Hints are not built here.
 
-use std.fs
-use self.check (Outcome, Together)
-use self.files (Loaded, SourceFile, inWords, mainKey)
-use self.lexer (Mistake, Place)
-use self.scope (isNotBuilt)
-
 ## code: 0 a good program, 1 it has mistakes, 3 the checker met a form that it does not know, so there can be more.
 pub type Report ← ⟨code: I64, text: String⟩
 
 ## What the checker found, or first of all what was wrong with the files. path: as it was given.
-pub report(path: String, loaded: Loaded, checked: Array (SourceFile, Outcome), together: Together) → Report ←
+pub report(
+  path: String,
+  loaded: Loaded,
+  checked: Array (SourceFile, Outcome),
+  together: Together,
+) → Report ←
   mistakes ← if isEmpty(loaded.mistakes) then inOrder(checked, together) else loaded.mistakes
-  code ← if any(mistakes, isNotBuilt) then 3 else if isEmpty(mistakes) then 0 else 1
+  code ← if any(mistakes, self.scope.isNotBuilt) then 3 else if isEmpty(mistakes) then 0 else 1
   ⟨code, text: join(shown(path, loaded, mistakes), "\n")⟩
 
 ## First the names of all files, then the definitions of one file after the other. What only all files together show is sorted by place, and what was found
@@ -29,26 +28,39 @@ inOrder(checked: Array (SourceFile, Outcome), together: Together) → Array Mist
     _ → [])
   first ← distinct([..names, ..bodies])
   others ← match together
-    Found(all) → flatMap(zip(checked, all), (((source, _), mistakes)) ↦ map(mistakes, one ↦ inFile(source, one)))
+    Found(all) → flatMap(zip(checked, all), (((source, _), mistakes)) ↦
+      map(mistakes, one ↦ inFile(source, one)))
     HasMistake | Unknown → []
   own ← getOr(map(last(checked), ((source, _)) ↦ source.file), "")
   if isEmpty(others) then first
-  else sortBy([..others, ..first], one ↦ (if one.at.file = mainKey then own else one.at.file, one.at.line, one.at.column, one.message))
+  else
+    sortBy([..others, ..first], one ↦
+      (
+        if one.at.file = self.files.mainKey then own else one.at.file,
+        one.at.line,
+        one.at.column,
+        one.message,
+      ))
 
 ## Each place knows its file from here on.
 inFile(source: SourceFile, mistake: Mistake) → Mistake ←
-  if mistake.at.file ≠ "" ∨ source.name = mainKey then mistake else ⟨..mistake, at: ⟨..mistake.at, file: source.file⟩⟩
+  if mistake.at.file ≠ "" ∨ source.name = self.files.mainKey then mistake
+  else ⟨..mistake, at: ⟨..mistake.at, file: source.file⟩⟩
 
 shown(path: String, loaded: Loaded, mistakes: Array Mistake) → Array String ←
   # The lines of each file once, however many mistakes it has.
-  lines ← Dict.from(map(distinct(map(mistakes, .at.file)), file ↦ (file, split(getOr(loaded.texts[file], ""), "\n"))))
+  lines ← Dict.from(map(distinct(map(mistakes, .at.file)), file ↦
+    (file, split(getOr(loaded.texts[file], ""), "\n"))))
   map(mistakes, (⟨at, message⟩) ↦
-    head ← f"{if at.file = mainKey then path else f"{loaded.folder}{at.file}"}:{at.line}:{at.column}: {message}"
+    head ←
+      f"{if at.file = self.files.mainKey then path else f"{loaded.folder}{at.file}"}:{at.line}:{at.column}: {message}"
     match get(must(lines[at.file]), at.line - 1)
       Some(line) → f"{head}\n  {line}\n  {join(Array.repeat(at.column - 1, " "), "")}^"
       None → head)
 
 ## A file that cannot be read, in the words of the system. Of one that is no UTF-8 or larger than 8 MiB nothing is known here: the compiler reads both.
-pub unread(path: String, why: IOError) → Report ← match why
-  InvalidText | LimitExceeded → ⟨code: 3, text: f"{path}: not built here yet: {inWords(why)}"⟩
-  _ → ⟨code: 2, text: f"{path}: {inWords(why)}"⟩
+pub unread(path: String, why: IOError) → Report ←
+  match why
+    InvalidText | LimitExceeded →
+      ⟨code: 3, text: f"{path}: not built here yet: {self.files.inWords(why)}"⟩
+    _ → ⟨code: 2, text: f"{path}: {self.files.inWords(why)}"⟩

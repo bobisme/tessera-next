@@ -70,13 +70,11 @@ f(x: I64) → I64 ←
 -- 2:3: x already has a value here. It can get a new one that is made from the old one, but this one is not; take another name
 
 == a match on a type that can grow needs a line _
-use std.fs
-use std.io
 f(e: IOError) → I64 ← match e
   NotFound | Denied | Exists | DiskFull | LimitExceeded | InvalidText → 1
   Closed | Failed(_) → 2
 g(e: Result I64 IOError) → I64 ← match e
   Ok(n) → n
   Err(NotFound | Denied | Exists | DiskFull | LimitExceeded | InvalidText | Closed | Failed(_)) → 0
--- 3:23: this does not cover every case, such as _ for the cases that IOError may get later
--- 6:34: this does not cover every case, such as Err(_ for the cases that IOError may get later)
+-- 1:23: this does not cover every case, such as _ for the cases that IOError may get later
+-- 4:34: this does not cover every case, such as Err(_ for the cases that IOError may get later)

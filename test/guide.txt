@@ -311,12 +311,10 @@ f(grid: Array (Array I64 [3]) [2]) → Array (Array I64 [2]) [3] ← transpose(g
 -- 1:66: f gives back Array (Array I64 [2]) [3]; nothing says that length(transpose(grid)) = 3. Say it in front of this, as in: guard length(transpose(grid)) = 3 else …
 
 == not built, `expectFailure`: block `test quotient`
-use std.test (Failure, expectFailure)
-
 second(xs: Array I64) → I64 ← xs[1]
 
 …
--- 14:3: expected assert or a binding, found expectFailure
+-- 12:3: expected assert or a binding, found std
 
 == block `map([3, 1, 2], x ↦ x × 2) ⇒ [6, 2, 4]`
 …
@@ -389,8 +387,6 @@ test "is"
 -- good
 
 == block `greet(names: Array String) → Result Unit IOError`
-use std.io
-
 …
 -- good
 
@@ -412,18 +408,12 @@ isOdd(n: I64) → Bool
 …
 -- 2:19: a grid with its two lengths, as in Array F64 [m, n], is not built yet; write requires, or Array (Array F64) without lengths
 
-== not built, `io.lines`: block `errors ← count(fs.lines("big.log"), line ↦ contains(line, "error"))?`
-use std.fs
-use std.io
-
+== not built, `std.io.lines`: block `errors ← count(std.fs.lines("big.log"), line ↦ contains(line, "error"))?`
 …
--- 4:10: there is no count for Stream String IOError, only for Array
--- 6:9: there is no io.lines, or it is not built yet
+-- 1:10: there is no count for Stream String IOError, only for Array
+-- 3:9: there is no std.io.lines, or it is not built yet
 
-== not built, `fs.writeLines`: block `report(sales: Stream Sale e) → Stream String e`
-use std.fs
-use std.io
-
+== not built, `std.fs.writeLines`: block `report(sales: Stream Sale e) → Stream String e`
 type Sale ← ⟨day: I64, amount: I64⟩
 sample: Sale ← ⟨day: 1, amount: 2⟩
 
@@ -433,76 +423,70 @@ report(sales: Stream Sale e) → Stream String e
 shown(sales: Stream Sale IOError) → Result (Array String) IOError
   uses fs.write, io.print
   ←
-  report(sales) → fs.writeLines("report.txt", _)?   # a file
-  report(sales) → io.printAll?                      # the screen
+  report(sales) → std.fs.writeLines("report.txt", _)?   # a file
+  report(sales) → std.io.printAll?                      # the screen
   lines ← must(report(Stream.from([sample])) → toArray)     # a test
   Ok(lines)
--- 8:13: there is no filter for Stream Sale e, only for Array, Option
--- 13:19: there is no fs.writeLines, or it is not built yet
+-- 5:13: there is no filter for Stream Sale e, only for Array, Option
+-- 10:19: there is no std.fs.writeLines, or it is not built yet
 
-== block `use std.process`
-use std.process
-
-all(numbers: String) → Result (Array String) process.Error
+== block `log ← std.process.run("git", ["log", "--oneline"])?          # all it prints, as a String`
+all(numbers: String) → Result (Array String) std.process.Error
   uses process
   ←
-  log ← process.run("git", ["log", "--oneline"])?          # all it prints, as a String
+  log ← std.process.run("git", ["log", "--oneline"])?          # all it prints, as a String
 
-  fixes ← process.lines("git", ["log", "--oneline"])        # line by line, as a Stream
+  fixes ← std.process.lines("git", ["log", "--oneline"])        # line by line, as a Stream
     → filter(line ↦ contains(line, "fix"))
     → toArray?
 
-  sort ← process.command("sort", ["-n"])
-  sorted ← process.runCommand(⟨..sort, input: numbers⟩)?   # also directory: "src", variables: Dict.from([...])
+  sort ← std.process.command("sort", ["-n"])
+  sorted ← std.process.runCommand(⟨..sort, input: numbers⟩)?   # also directory: "src", variables: Dict.from([...])
   Ok([log, sorted, ..fixes])
 
-matches(word: String, file: String) → Result (Array String) process.Error
+matches(word: String, file: String) → Result (Array String) std.process.Error
   uses process
-  ← match process.run("grep", ["--", word, file])
+  ← match std.process.run("grep", ["--", word, file])
     Ok(text) → Ok(lines(text))
     Err(Exited(out)) if out.code = 1 → Ok([])    # grep: nothing found
     Err(why) → Err(why)
--- 9:7: there is no filter for Stream String process.Error, only for Array, Option
-12:11: there is no process.command, or it is not built yet
-13:13: there is no process.runCommand, or it is not built yet
+-- 7:7: there is no filter for Stream String process.Error, only for Array, Option
+12:11: there is no std.process.command, or it is not built yet
+13:13: there is no std.process.runCommand, or it is not built yet
 
 == until then: a program without input, `Err(Killed(out))`, `out.heldBack`
-use std.process
-
-matches(word: String, file: String) → Result (Array String) process.Error
+matches(word: String, file: String) → Result (Array String) std.process.Error
   uses process
-  ← match process.run("grep", ["--", word, file])
+  ← match std.process.run("grep", ["--", word, file])
     Ok(text) → Ok(lines(text))
     Err(Exited(out)) if out.code = 1 → Ok([])
     Err(why) → Err(why)
 
-why(result: Result String process.Error) → String ← match result
+why(result: Result String std.process.Error) → String ← match result
   Err(Killed(out)) → f"signal {out.code - 128}: {out.stdout}{out.stderr}{out.heldBack}"
   Err(NotFound) → "is git installed?"
   other → f"{other}"
 
 summary(lines: Stream String e) → Result I64 e ← fold(lines, 0, (n, _) ↦ n + 1)
 
-commits() → Result I64 process.Error
+commits() → Result I64 std.process.Error
   uses process
-  ← summary(process.lines("git", ["log", "--oneline"]))
+  ← summary(std.process.lines("git", ["log", "--oneline"]))
 
 test "without git"
   assert must(summary(Stream.from(["a", "b"]))) = 2
 -- good
 
-== not built, `process.show`, `process.command`, `process.runCommand`: the terminal, and more than words
-use std.process
-
-edit(path: String) → Result Unit process.Error
+== not built, `std.process.show`, `std.process.command`, `std.process.runCommand`: the terminal, and more than words
+edit(path: String) → Result Unit std.process.Error
   uses process
   ←
-  sort ← process.command("sort", [path])
-  process.runCommand(sort)?
-  process.show("vi", [path])
--- 6:10: there is no process.command, or it is not built yet
-7:3: there is no process.runCommand, or it is not built yet
-8:3: there is no process.show, or it is not built yet
+  sort ← std.process.command("sort", [path])
+  std.process.runCommand(sort)?
+  std.process.show("vi", [path])
+-- 4:10: there is no std.process.command, or it is not built yet
+7:3: there is no std.process.runCommand, or it is not built yet
+8:3: there is no std.process.show, or it is not built yet
 
 == not built, `where area(s) → F64`: block `largest(items: Array a) → Option a`
 …
@@ -641,32 +625,24 @@ test "limits"
 -- good
 
 == until then: random numbers
-use std.random
-
 test "a key for each draw"
-  assert length(random.split(random.key(42), 3)) = 3
-  assert 1 ≤ random.uniformI64(random.derive(random.key(42), 7), 1..=6) ≤ 6
+  assert length(std.random.split(std.random.key(42), 3)) = 3
+  assert 1 ≤ std.random.uniformI64(std.random.derive(std.random.key(42), 7), 1..=6) ≤ 6
 -- good
 
-== not built, `random.keys`, `random.derive`: a stream of keys, and a text as a label
-use std.random
-
-f(key: random.Key) → random.Key ← random.derive(key, "rolls")
-g(key: random.Key) → Stream random.Key String ← random.keys(key)
--- 3:54: expected I64, got String
--- 4:49: there is no random.keys, or it is not built yet
+== not built, `std.random.keys`, `std.random.derive`: a stream of keys, and a text as a label
+f(key: std.random.Key) → std.random.Key ← std.random.derive(key, "rolls")
+g(key: std.random.Key) → Stream std.random.Key String ← std.random.keys(key)
+-- 1:66: expected I64, got String
+-- 2:57: there is no std.random.keys, or it is not built yet
 
 == until then: a file
-use std.fs
-
 read(path: String) → Result String IOError
   uses fs.read
-  ← fs.readText(path)
+  ← std.fs.readText(path)
 -- good
 
 == until then: the others
-use std.date (Date, DateError)
-
 type Settings ← ⟨top: I64, above: F64⟩
 settings: Settings ← ⟨top: 10, above: 0.0⟩
 type Score ← ⟨points: I64, most: I64⟩
@@ -697,7 +673,7 @@ command(line: String) → String ←
   match words(line)
     ["open", name] → name
     _ → getOr(stripPrefix(line, "close "), join(split(line, " "), "_"))
-day(text: String) → Result Date DateError ← Date.parse(text)
+day(text: String) → Result std.date.Date std.date.DateError ← std.date.Date.parse(text)
 
 test "until then"
   shapes ← [Shape.Box(2)]

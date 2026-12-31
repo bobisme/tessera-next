@@ -1,29 +1,26 @@
 # Words, files, printing and exit codes. The suite starts it with the words of words_cases.
-use std.cli
-use std.fs
-use std.io
 
 type Problem ← BadLine(I64) | TooFew
 
 show(path: String) → Result I64 (IOError | Problem)
   uses fs.read, stdout
   ←
-  text ← fs.readText(path)?
-  io.print(f"{length(lines(text))} lines")?
+  text ← std.fs.readText(path)?
+  std.io.print(f"{length(lines(text))} lines")?
   if length(lines(text)) < 2 then Err(Problem.TooFew) else Ok(length(lines(text)))
 
-main() → Result Unit (cli.Exit | IOError | Problem)
+main() → Result Unit (std.cli.Exit | IOError | Problem)
   uses
     args
     fs.read
     stdout
-  ← match cli.args()
-    [] → Err(cli.exit(2, "usage: a FILE"))
-    ["wrong code"] → Err(cli.exit(200, "too high"))
-    ["quiet"] → Err(cli.exit(3, ""))
+  ← match std.cli.args()
+    [] → Err(std.cli.exit(2, "usage: a FILE"))
+    ["wrong code"] → Err(std.cli.exit(200, "too high"))
+    ["quiet"] → Err(std.cli.exit(3, ""))
     ["read", path] →
-      text ← fs.readText(path)?
-      io.print(f"empty: {text = ""}")
+      text ← std.fs.readText(path)?
+      std.io.print(f"empty: {text = ""}")
     [first, ..rest] →
       n ← show(first)?
-      io.print(f"{n} {rest}")
+      std.io.print(f"{n} {rest}")

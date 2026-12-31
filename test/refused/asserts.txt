@@ -75,6 +75,5 @@ f() → Array (Result Date BrokenRule) ← map([1], Date.make)
 -- 2:49: Date.make takes a record written out, so it stands in a lambda, as in x ↦ Date.make(⟨…⟩)
 
 == a Date without make
-use std.date (Date)
-f() → Date ← ⟨year: 2023, month: 13, day: 1⟩
--- 2:14: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse
+f() → std.date.Date ← ⟨year: 2023, month: 13, day: 1⟩
+-- 1:23: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse

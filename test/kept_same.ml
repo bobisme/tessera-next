@@ -265,16 +265,16 @@ let one_change =
     (* middle.never then calls first(xs, 0 - 1), although nothing has changed in middle. *)
     ("a promise by a body in another file", "base", "∧ false", "∨ true", "base", false);
     (* high in main then breaks `requires lowest ≤ n`: the constant says the same words, but they mean another function. *)
-    ("a promise by a constant in another file", "side", ", twice)", ")\n\ntwice(n: I64) → I64 ← n + 10", "side main", false);
+    ("a promise by a constant in another file", "side", "pub lowest", "min(a: I64, b: I64) → I64 ← a + b + 10\npub lowest", "side", false);
     ("a limit in a type", "base", "I64\\[1..=9\\]", "I64[1..=3]", "base side middle far main", false);
     (* far then calls `work` of a value in a look in a text, through middle.asked, although nothing has changed in both. *)
     ("what a function does with one that it gets, behind another file", "base", "(later: Later) → I64 ← 1", "(later: Later) → I64 ← later.work(1)", "base", false);
     (* side.floors then comes back to itself through this and the look of its type. *)
     ("a way back into a function with shrinks, through a body in another file", "base", "→ String ← \"one\"", "→ String ← f\"{one}\"", "base", false);
-    ("a function that mentions one with an effect, in a file that is kept", "main", "f\"{sum2(pair)}\"", "f\"{base.isThere(\"a\")}\"", "main", false);
-    ("a test that mentions one with an effect that no test can have", "far", "pub far", "use std.io\npub say() → Result Unit IOError\n  uses stdout\n  ← io.print(\"a\")\ntest \"say\"\n  assert isOk(say())\npub far", "far main", false);
+    ("a function that mentions one with an effect, in a file that is kept", "main", "f\"{self.side.sum2(pair)}\"", "f\"{self.base.isThere(\"a\")}\"", "main", false);
+    ("a test that mentions one with an effect that no test can have", "far", "pub far", "pub say() → Result Unit IOError\n  uses stdout\n  ← std.io.print(\"a\")\ntest \"say\"\n  assert isOk(say())\npub far", "far main", false);
     ("an effect in a signature", "base", "← n > limit", "\n  uses fs.read\n  ← n > limit", "base side middle far main", false);
-    ("an effect that nobody needs any more", "base", "  ← readText(path)", "  ← Ok(path)", "base", true);
+    ("an effect that nobody needs any more", "base", "  ← std.fs.readText(path)", "  ← Ok(path)", "base", true);
     (* late.wide then breaks the rule of middle.Wide, and late does not use base itself. *)
     ("a value that breaks a rule by a body behind another file", "base", "n ≥ 40", "n ≥ 80", "base", false);
     ("another value for a rule that looks behind another file", "late", "n: 60", "n: 70", "main", true);

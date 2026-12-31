@@ -1,5 +1,4 @@
 # assert CONDITION in the middle of a function, and → assert(f) in a pipeline. If it does not hold, the program stops.
-use std.date (Date)
 
 isSorted(xs: Array I64) → Bool ← xs = sort(xs)
 
@@ -75,10 +74,10 @@ test "parts of parts"
   assert [nested(1)][].0.1.1 = [2]
   assert sum(0..<3) = 3 ∧ upTo([1.24])
 
-made(year: I64, month: I64, day: I64) → Result Date BrokenRule ← Date.make(⟨month, year, day⟩)
+made(year: I64, month: I64, day: I64) → Result std.date.Date BrokenRule ← std.date.Date.make(⟨month, year, day⟩)
 
 test "days that exist"
-  assert f"{made(2024, 2, 29)} {Date.parse("2024-02-29")}" = "Ok(2024-02-29) Ok(2024-02-29)"
+  assert f"{made(2024, 2, 29)} {std.date.Date.parse("2024-02-29")}" = "Ok(2024-02-29) Ok(2024-02-29)"
   assert map([made(2023, 2, 29), made(2023, 13, 1), made(-1, 1, 1), made(1, 1, 0)], d ↦ f"{d}") = [
     "Err(1 ≤ day ≤ 28)",
     "Err(1 ≤ month ≤ 12)",

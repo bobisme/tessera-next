@@ -1,37 +1,42 @@
-use std.csv
-use self.arguments (Columns)
-
 ## The numbers of each group. `places` says where in `values` they are. Two parts, so that a new number goes behind the others without a copy of them.
 pub type Groups ← ⟨places: Dict String I64, values: Array (Array F64)⟩
 
 pub noGroups: Groups ← ⟨places: Dict.from([]), values: []⟩
 
-pub added(groups: Groups, name: String, value: F64) → Groups ← match groups.places[name]
-  Some(place) → ⟨..groups, values: update(groups.values, place, own ↦ [..own, value])⟩
-  None → ⟨places: insert(groups.places, name, length(groups.values)), values: [..groups.values, [value]]⟩
+pub added(groups: Groups, name: String, value: F64) → Groups ←
+  match groups.places[name]
+    Some(place) → ⟨..groups, values: update(groups.values, place, own ↦ [..own, value])⟩
+    None → ⟨
+      places: insert(groups.places, name, length(groups.values)),
+      values: [..groups.values, [value]],
+    ⟩
 
 ## Each group with its numbers in the order of the file, by name.
 pub byName(groups: Groups) → Array (String, Array F64) ←
-  entries(groups.places) → sortBy(((name, _)) ↦ name) → map(((name, place)) ↦ (name, groups.values[place]))
+  entries(groups.places)
+    → sortBy(((name, _)) ↦ name)
+    → map(((name, place)) ↦ (name, groups.values[place]))
 
 ## All rows of a table with commas, at least one. It comes line by line, so of the file itself never more than a row is in memory.
 ## An error names the file, and the line if the table is wrong there.
 pub groupsOf(path: String, lines: Stream String e, columns: Columns) → Result Groups String ←
-  rows ← csv.rows(lines, [columns.by, columns.value]) → mapErr(why ↦ match why
-    Reading(wrong) → f"reading {path}: {wrong}"
-    Table(wrong) → f"{path}: {wrong}")
+  rows ← std.csv.rows(lines, [columns.by, columns.value])
+    → mapErr(why ↦ match why
+      Reading(wrong) → f"reading {path}: {wrong}"
+      Table(wrong) → f"{path}: {wrong}")
   groups ← tryFold(rows, noGroups, (groups, row) ↦
     number ← context(numberOf(row.cells[1]), f"{path}: line {row.line}, {columns.value}")?
     Ok(added(groups, row.cells[0], number)))?
   if isEmpty(groups.values) then Err(f"{path}: there are no rows below the header") else Ok(groups)
 
 ## No measurement is larger than 1e100, or smaller without being 0. With others the squares and the percentages might not fit into an F64.
-numberOf(cell: String) → Result F64 String ← match F64.parse(trim(cell))
-  Ok(x) if abs(x) > 1e100 → Err(f"\"{cell}\" is too large to calculate with")
-  Ok(x) if x ≠ 0.0 ∧ abs(x) < 1e-100 → Err(f"\"{cell}\" is too small to calculate with")
-  Ok(x) → Ok(x)
-  Err(TooLarge) → Err(f"\"{cell}\" is too large to calculate with")
-  Err(_) → Err(f"\"{cell}\" is not a number")
+numberOf(cell: String) → Result F64 String ←
+  match F64.parse(trim(cell))
+    Ok(x) if abs(x) > 1e100 → Err(f"\"{cell}\" is too large to calculate with")
+    Ok(x) if x ≠ 0.0 ∧ abs(x) < 1e-100 → Err(f"\"{cell}\" is too small to calculate with")
+    Ok(x) → Ok(x)
+    Err(TooLarge) → Err(f"\"{cell}\" is too large to calculate with")
+    Err(_) → Err(f"\"{cell}\" is not a number")
 
 test numberOf
   " 4 " ⇒ Ok(4.0)
@@ -45,13 +50,27 @@ read(text: String, by: String) → Result (Array (String, Array F64)) String ←
   map(groupsOf("runs.csv", cut, ⟨by, value: "ms"⟩), byName)
 
 test read
-  "in the order of the file": "ms,bench\n2, sort\n 7 ,parse\n -1e3 ,parse\n", "bench" ⇒ Ok([(" sort", [2.0]), ("parse", [7.0, -1000.0])])
-  "no number": "bench,ms\nsort,4\nsort,fast\n", "bench" ⇒ Err("runs.csv: line 3, ms: \"fast\" is not a number")
+  "in the order of the file": "ms,bench\n2, sort\n 7 ,parse\n -1e3 ,parse\n", "bench" ⇒ Ok([
+    (" sort", [2.0]),
+    ("parse", [7.0, -1000.0]),
+  ])
+  "no number": "bench,ms\nsort,4\nsort,fast\n", "bench" ⇒ Err(
+    "runs.csv: line 3, ms: \"fast\" is not a number"
+  )
   "an empty one": "bench,ms\nsort,\n", "bench" ⇒ Err("runs.csv: line 2, ms: \"\" is not a number")
-  "too large": "bench,ms\nsort,1e999\n", "bench" ⇒ Err("runs.csv: line 2, ms: \"1e999\" is too large to calculate with")
-  "no such column": "bench,ms\nsort,1\n", "case" ⇒ Err("runs.csv: line 1: there is no column case, only bench, ms")
+  "too large": "bench,ms\nsort,1e999\n", "bench" ⇒ Err(
+    "runs.csv: line 2, ms: \"1e999\" is too large to calculate with"
+  )
+  "no such column": "bench,ms\nsort,1\n", "case" ⇒ Err(
+    "runs.csv: line 1: there is no column case, only bench, ms"
+  )
   "no rows": "bench,ms\n", "bench" ⇒ Err("runs.csv: there are no rows below the header")
 
 test "a file that cannot be read any more"
-  broken: Stream String String ← Stream.unfold(0, i ↦ if i < 2 then Ok(Some((["bench,ms", "sort,1"][i], i + 1))) else Err("it is gone"))
-  assert groupsOf("runs.csv", broken, ⟨by: "bench", value: "ms"⟩) = Err("reading runs.csv: it is gone")
+  broken: Stream String String ← Stream.unfold(0, i ↦
+    if i < 2 then Ok(Some((["bench,ms", "sort,1"][i], i + 1))) else Err("it is gone"))
+  assert groupsOf(
+    "runs.csv",
+    broken,
+    ⟨by: "bench", value: "ms"⟩,
+  ) = Err("reading runs.csv: it is gone")

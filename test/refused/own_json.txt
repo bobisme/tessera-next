@@ -14,9 +14,8 @@ toJson(xs: Array I64) → String ← "1"
 -- 1:1: toJson stands below a type of this file, and Array I64 is none; take another name, or a type of your own around it, as in type Own ← Own(Array I64)
 
 == nor a type of the library
-use std.date (Date)
-fromJson(text: String) → Result Date String ← Err(text)
--- 2:1: fromJson stands below a type of this file, and date.Date is none; take another name, or a type of your own around it, as in type Own ← Own(date.Date)
+fromJson(text: String) → Result std.date.Date String ← Err(text)
+-- 1:1: fromJson stands below a type of this file, and date.Date is none; take another name, or a type of your own around it, as in type Own ← Own(date.Date)
 
 == nor everything
 toJson(x: a) → String ← "1"
@@ -86,18 +85,16 @@ g(b: Box (I64 → I64)) → String ← toJson(b)
 -- 3:48: fromJson does not work for Box I64: Box I64 has a toJson of its own, so reading it needs a fromJson below the type too, and that is not built yet for types with parameters
 
 == with effects
-use std.fs (readText)
 type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String
     uses fs.read
-    ← getOr(readText("a"), "1")
--- 4:10: toJson is called wherever JSON is made or read, so it has no effects; take another name
+    ← getOr(std.fs.readText("a"), "1")
+-- 3:10: toJson is called wherever JSON is made or read, so it has no effects; take another name
 
 == with an effect that the signature forgets
-use std.fs (readText)
 type Mark ← ⟨n: I64⟩
-  toJson(m: Mark) → String ← getOr(readText("a"), "1")
--- 3:36: fs.readText uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
+  toJson(m: Mark) → String ← getOr(std.fs.readText("a"), "1")
+-- 2:36: fs.readText uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
 
 == with requires
 type Mark ← ⟨n: I64⟩
@@ -159,15 +156,13 @@ f(n: I64) → String ←
 -- good
 
 == only a toJson, behind a file between
-use self.between (Row)
 f(text: String) → Result Row JsonError ← Row.fromJson(text)
 === between.tes
-use self.side (Mark)
 pub type Row ← ⟨mark: Mark⟩
 === side.tes
 pub type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String ← "1"
--- 2:42: fromJson does not work for Row: Mark has a toJson of its own, so reading it needs a fromJson below the type too: fromJson(text: String) → Result Mark String
+-- 1:42: fromJson does not work for Row: Mark has a toJson of its own, so reading it needs a fromJson below the type too: fromJson(text: String) → Result Mark String
 
 == CSV of a type in brackets, which is not there yet
 type Sale ← ⟨a: I64⟩

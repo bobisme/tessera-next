@@ -1,5 +1,4 @@
 # Functions that can fail in several ways: Result a (A | B).
-use std.fs
 
 type Problem ← BadLine(I64) | Empty
 type Lost ← Lost(String)

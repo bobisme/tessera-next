@@ -56,15 +56,14 @@ main(input: String) → String ←
 -- stopped: line 4: the sum does not fit into 64 bits
 
 == what is printed before a mistake stays the same
-use std.io
 main() → Result Unit IOError
   uses stdout
   ←
   xs ← [1, 0]
   for x in map(xs, x ↦ 6 // x)
-    io.print(f"{x}")?
+    std.io.print(f"{x}")?
   Ok(())
--- stopped: line 6: division by zero
+-- stopped: line 5: division by zero
 
 == arithmetic with two arrays: the left one is made first
 main(input: String) → String ←
@@ -80,18 +79,17 @@ main(input: String) → String ← f"{product([9223372036854775807, 2 + length(i
 -- joined: stopped: line 1: the product does not fit into 64 bits
 
 == the same, with nothing that could end the loop early
-use std.io
 note(n: I64, x: I64) → I64
   uses stdout
   ←
-  _ ← io.print(f"{x}")
+  _ ← std.io.print(f"{x}")
   n + x
 main() → Result Unit IOError
   uses stdout
   ←
   xs ← [1, 0]
-  io.print(f"{fold(map(xs, x ↦ 6 // x), 0, note)}")
--- stopped: line 11: division by zero
+  std.io.print(f"{fold(map(xs, x ↦ 6 // x), 0, note)}")
+-- stopped: line 10: division by zero
 
 == an item that nobody uses is worked out all the same
 main(input: String) → String ← f"{sum(map(map([1, length(input)], x ↦ 6 // x), _ ↦ 1))}"

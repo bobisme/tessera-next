@@ -1,10 +1,8 @@
-use self.numbers
-
 main(input: String) → String ← match lines(input)
-  ["item"] → f"{numbers.item([1, 2], 2)}"
+  ["item"] → f"{self.numbers.item([1, 2], 2)}"
   ["here"] → f"{[1, 2][length(input) + 1]}"
-  ["large"] → f"{numbers.twice(9223372036854775807)}"
-  ["few"] → f"{numbers.few(length(input))}"
-  ["handed on"] → f"{map([1, 9], numbers.few)}"
-  ["left"] → f"{numbers.left(length(input))}"
-  _ → f"{numbers.over(0)}"
+  ["large"] → f"{self.numbers.twice(9223372036854775807)}"
+  ["few"] → f"{self.numbers.few(length(input))}"
+  ["handed on"] → f"{map([1, 9], self.numbers.few)}"
+  ["left"] → f"{self.numbers.left(length(input))}"
+  _ → f"{self.numbers.over(0)}"

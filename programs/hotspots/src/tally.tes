@@ -1,5 +1,4 @@
 # Everything that is counted while the lines go by. No line stays, so the size of the history does not matter, only how many files and pairs there are.
-use self.log (Line)
 
 ## A commit with more files than this says nothing about pairs.
 pub most ← 50

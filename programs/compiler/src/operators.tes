@@ -1,75 +1,128 @@
 # = ≠ < ≤ > ≥ and ∈. Arithmetic stands in arithmetic.tes; ∧, ∨ and ¬ become an `if` and stand in expressions.tes.
 
-use self.arguments (Argument, after, libraryCall)
-use self.fit (expect, needInside)
-use self.lexer (Mistake, Place)
-use self.scope (Checked, Demand, Scope, State, libraryFunction)
-use self.sides (Asks, inWords, isLiteral, operands)
-use self.syntax
-use self.typed
-use self.types (Store, Type, belowId, bool)
-use self.whole_arrays (depth)
-
-signOf(order: syntax.Order) → String ← match order
-  Equal → "="
-  NotEqual → "≠"
-  Less → "<"
-  LessEqual → "≤"
-  Greater → ">"
-  GreaterEqual → "≥"
+signOf(order: Order) → String ←
+  match order
+    Equal → "="
+    NotEqual → "≠"
+    Less → "<"
+    LessEqual → "≤"
+    Greater → ">"
+    GreaterEqual → "≥"
 
 ## xs < 2 compares no items. i: which one of the compared values is the array.
-needNoArray(store: Store, at: Place, first: syntax.Expr, rest: Array (syntax.Order, syntax.Expr), i: I64, ty: Type) → Result Unit Mistake ←
+needNoArray(
+  store: Store,
+  at: Place,
+  first: ParsedExpr,
+  rest: Array (Order, ParsedExpr),
+  i: I64,
+  ty: Type,
+) → Result Unit Mistake ←
   all ← [first, ..map(rest, ((_, one)) ↦ one)]
-  guard depth(store, ty) = 1 ∧ any(enumerate(all), ((j, one)) ↦ j ≠ i ∧ isLiteral(one)) else Ok(())
-  sides ← map(enumerate(all), ((j, one)) ↦ if j = i then "x" else inWords(one))
-  test ← join([sides[0], ..map(enumerate(rest), ((j, (order, _))) ↦ f" {signOf(order)} {sides[j + 1]}")], "")
-  Err(⟨at, message: f"{signOf(rest[0].0)} does not work item by item; for each item write map({inWords(all[i])}, x ↦ {test})"⟩)
+  guard self.whole_arrays.depth(store, ty) = 1
+    ∧ any(enumerate(all), ((j, one)) ↦ j ≠ i ∧ self.sides.isLiteral(one))
+    else Ok(())
+  sides ← map(enumerate(all), ((j, one)) ↦ if j = i then "x" else self.sides.inWords(one))
+  test ← join(
+    [sides[0], ..map(enumerate(rest), ((j, (order, _))) ↦ f" {signOf(order)} {sides[j + 1]}")],
+    "",
+  )
+  Err(⟨
+    at,
+    message: f"{signOf(rest[0].0)} does not work item by item; for each item write map({self.sides.inWords(all[i])}, x ↦ {test})",
+  ⟩)
 
 ## One comparison of two values whose types are the same.
-compared(scope: Scope, state: State, at: Place, order: syntax.Order, a: typed.Expr, b: typed.Expr) → Checked ←
+compared(scope: Scope, state: State, at: Place, order: Order, a: Expr, b: Expr) → Checked ←
   group ← if order is Equal | NotEqual then "Eq" else "Ord"
-  if group = "Ord" then needInside(scope, state.store, a)? else ()
-  Ok((⟨shape: typed.ExprShape.Compare(order, a, b), ty: bool, at⟩, demand(state, ⟨at, group, ty: a.ty, why: signOf(order)⟩)))
+  if group = "Ord" then self.fit.needInside(scope, state.store, a)? else ()
+  Ok((
+    ⟨shape: ExprShape.Compare(order, a, b), ty: self.types.bool, at⟩,
+    demand(state, ⟨at, group, ty: a.ty, why: signOf(order)⟩),
+  ))
 
-pub comparison(scope: Scope, state: State, at: Place, want: Type, first: syntax.Expr, rest: Array (syntax.Order, syntax.Expr)) → Checked ←
-  state ← expect(scope, state, at, want, bool)?
+pub comparison(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  first: ParsedExpr,
+  rest: Array (Order, ParsedExpr),
+) → Checked ←
+  state ← self.fit.expect(scope, state, at, want, self.types.bool)?
   (open, state) ← unknown(state)
   match rest
     [(order, second)] →
-      asks: Asks ← ⟨sign: None, needLine: (store, ofRight, ty) ↦ needNoArray(store, at, first, rest, if ofRight then 1 else 0, ty), ..⟩
-      (sides, state) ← operands(scope, state, asks, open, first, second)?
+      asks: Asks ← ⟨
+        sign: None,
+        needLine: (store, ofRight, ty) ↦
+          needNoArray(store, at, first, rest, if ofRight then 1 else 0, ty),
+        ..,
+      ⟩
+      (sides, state) ← self.sides.operands(scope, state, asks, open, first, second)?
       match sides
         Same(a, b) → compared(scope, state, at, order, a, b)
-        Own(_, _, _) | Items(_, _) → impossible("no line below a type and no item is asked for in a comparison")
+        Own(_, _, _) | Items(_, _) →
+          impossible("no line below a type and no item is asked for in a comparison")
     [(before, second), (behind, third)] →
       # The one in the middle is worked out once.
       (middle, state) ← expr(scope, state, open, second)?
       needNoArray(state.store, at, first, rest, 1, middle.ty)?
-      (a, state) ← after(scope, state, Some(middle), middle.ty, first)?
-      (c, state) ← after(scope, state, Some(middle), middle.ty, third)?
+      (a, state) ← self.arguments.after(scope, state, Some(middle), middle.ty, first)?
+      (c, state) ← self.arguments.after(scope, state, Some(middle), middle.ty, third)?
       (own, state) ← made(state, "middle")
-      local: typed.Expr ← ⟨..middle, shape: typed.ExprShape.Local(own)⟩
+      local: Expr ← ⟨..middle, shape: ExprShape.Local(own)⟩
       (left, state) ← compared(scope, state, at, before, a, local)?
       (right, state) ← compared(scope, state, at, behind, local, c)?
-      no: typed.Expr ← ⟨shape: typed.ExprShape.Truth(false), ty: bool, at⟩
-      test: typed.Expr ← ⟨shape: typed.ExprShape.If(left, right, no), ty: bool, at⟩
-      Ok((⟨shape: typed.ExprShape.Let(⟨shape: typed.PatternShape.Named(own), ty: middle.ty⟩, middle, test), ty: bool, at⟩, state))
+      no: Expr ← ⟨shape: ExprShape.Truth(false), ty: self.types.bool, at⟩
+      test: Expr ← ⟨shape: ExprShape.If(left, right, no), ty: self.types.bool, at⟩
+      Ok((
+        ⟨
+          shape: ExprShape.Let(⟨shape: PatternShape.Named(own), ty: middle.ty⟩, middle, test),
+          ty: self.types.bool,
+          at,
+        ⟩,
+        state,
+      ))
     _ → Err(⟨at, message: "compare two or three values, such as 1 ≤ n ≤ 9"⟩)
 
 ## item ∈ all
-pub membership(scope: Scope, state: State, at: Place, want: Type, item: syntax.Expr, all: syntax.Expr) → Checked ←
+pub membership(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  item: ParsedExpr,
+  all: ParsedExpr,
+) → Checked ←
   (open, state) ← unknown(state)
   (whole, state) ← expr(scope, state, open, all)?
   match look(state.store, whole.ty)
-    Con(name, _) if isSome(libraryFunction(scope.world, belowId(name, "contains"))) →
+    Con(name, _) if isSome(self.scope.libraryFunction(
+      scope.world,
+      self.types.belowId(name, "contains"),
+    )) →
       # The item comes first in the program, so it is worked out first.
       (ty, state) ← unknown(state)
       (own, state) ← made(state, "item")
-      local: typed.Expr ← ⟨shape: typed.ExprShape.Local(own), ty, at: item.at⟩
-      (found, state) ← libraryCall(scope, state, at, want, belowId(name, "contains"), [Argument.Done(whole), Argument.Done(local)])?
+      local: Expr ← ⟨shape: ExprShape.Local(own), ty, at: item.at⟩
+      (found, state) ← self.arguments.libraryCall(
+        scope,
+        state,
+        at,
+        want,
+        self.types.belowId(name, "contains"),
+        [Argument.Done(whole), Argument.Done(local)],
+      )?
       (value, state) ← expr(scope, state, ty, item)?
-      Ok((⟨shape: typed.ExprShape.Let(⟨shape: typed.PatternShape.Named(own), ty⟩, value, found), ty: bool, at⟩, state))
+      Ok((
+        ⟨
+          shape: ExprShape.Let(⟨shape: PatternShape.Named(own), ty⟩, value, found),
+          ty: self.types.bool,
+          at,
+        ⟩,
+        state,
+      ))
     _ →
-      needInside(scope, state.store, whole)?
+      self.fit.needInside(scope, state.store, whole)?
       Err(⟨at, message: f"∈ asks an Array, a Dict or a text, not {show(state.store, whole.ty)}"⟩)

@@ -426,15 +426,14 @@ f(m: Money) → Money ← 3 × m
 -- 2:7: this function is called where nobody sees its name, so its types have no lengths or limits
 
 == a function of another file, and a limit of one
-use self.sizes
-f(n: I64) → I64 ← sizes.nextDay(sizes.twice(n))
-g(n: I64) → I64 ← sizes.nextDay(n)
+f(n: I64) → I64 ← self.sizes.nextDay(self.sizes.twice(n))
+g(n: I64) → I64 ← self.sizes.nextDay(n)
 === sizes.tes
 pub type Day ← I64[1..=7]
 pub nextDay(day: Day) → Day ← modulo(day, 7) + 1
 pub twice(n: I64) → I64 ← n × 2
--- 2:33: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ day ≤ 7. Give it a name and compare first: day ← …, then guard 1 ≤ day ≤ 7 else …
--- 3:33: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
+-- 1:38: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ day ≤ 7. Give it a name and compare first: day ← …, then guard 1 ≤ day ≤ 7 else …
+-- 2:38: nextDay wants day: Day, which is [1..=7]; nothing says that 1 ≤ n ≤ 7. Say it in front of this, as in: guard 1 ≤ n ≤ 7 else …
 
 == a function that calls itself and ends wrongly
 down(i: I64) → I64[0..=9] ← if i ≤ 0 then i else down(i - 1)

@@ -1,21 +1,13 @@
-use self.middle
-use self.middle (Item, item)
-use self.side (Kind, above, kind, mark, sum2)
-use self.side
-use self.far (far)
-use self.late
-use self.base
+items ← [self.middle.item("a", 3), self.middle.item("b", self.middle.half)]
 
-items ← [item("a", 3), item("b", middle.half)]
-
-high ← above(5)
-code: side.Code ← ⟨n: 200⟩
+high ← self.side.above(5)
+code: Code ← ⟨n: 200⟩
 
 show(k: Kind) → String ← match k
   Small → "small"
-  Large(pair) → f"{sum2(pair)}"
+  Large(pair) → f"{self.side.sum2(pair)}"
 
-why(text: String) → String ← match middle.check(text)
+why(text: String) → String ← match self.middle.check(text)
   Ok(n) → f"{n}"
   Err(TooBig) → "too big"
   Err(Odd(n)) → f"odd {n}"
@@ -24,30 +16,30 @@ why(text: String) → String ← match middle.check(text)
   Err(NotANumber | TooLarge) → "no number"
   Err(_) → "something new"
 
-main(input: String) → String ← f"{toJson(items)} {show(kind(length(input)))} {why(input)}"
+main(input: String) → String ← f"{toJson(items)} {show(self.side.kind(length(input)))} {why(input)}"
 
 test "all together"
   assert toJson(items[0].price) = "{\"cents\":3}"
-  assert f"{middle.settings}" = "⟨most: 6, name: \"a\", level: low⟩"
-  assert middle.start = [1, 2] ∧ middle.never([4, 5, 6]) = [4, 5]
-  assert base.found = Ok(7) ∧ base.Level.parse("high") = Ok(base.Level.High)
-  assert why("0") = "missing" ∧ middle.placed([5, 6]) = 4
+  assert f"{self.middle.settings}" = "⟨most: 6, name: \"a\", level: low⟩"
+  assert self.middle.start = [1, 2] ∧ self.middle.never([4, 5, 6]) = [4, 5]
+  assert self.base.found = Ok(7) ∧ Level.parse("high") = Ok(Level.High)
+  assert why("0") = "missing" ∧ self.middle.placed([5, 6]) = 4
 
-  assert toJson([Some(middle.Failure.TooBig), None]) = "[\"failed\",null]"
+  assert toJson([Some(Failure.TooBig), None]) = "[\"failed\",null]"
 
 test "nothing"
-  assert length(base.none) = 0 ∧ f"{base.none}" = "[]" ∧ isEmpty(middle.some) ∧ high = 5 ∧ far = 4 ∧ code.n = 200 ∧ late.wide.n = 60 ∧ toJson(mark) = "{\"n\":1}"
+  assert length(self.base.none) = 0 ∧ f"{self.base.none}" = "[]" ∧ isEmpty(self.middle.some) ∧ high = 5 ∧ self.far.far = 4 ∧ code.n = 200 ∧ self.late.wide.n = 60 ∧ toJson(self.side.mark) = "{\"n\":1}"
 
 test show
-  "small": kind(1) ⇒ "small"
-  "large": kind(2) ⇒ "6"
+  "small": self.side.kind(1) ⇒ "small"
+  "large": self.side.kind(2) ⇒ "6"
 
 property "sizes"
-  for all: Array Item, level: middle.Level
+  for all: Array Item, level: Level
     assert length(all) ≥ 0 ∧ level = level
 
 test "functions below types of other files"
-  assert euros(items[0].price) = 0 ∧ euros(base.Money.ofEuros(2)) = 2
+  assert euros(items[0].price) = 0 ∧ euros(Money.ofEuros(2)) = 2
 
 # In a text, since Promises works out a comparison and would look at side.tes for it. The test of a constant there needs to be the only reason.
-others(one: side.Mark, coins: Array side.Coin) → String ← f"{next(one)} {map(coins, half)} {one < next(one)}"
+others(one: Mark, coins: Array Coin) → String ← f"{next(one)} {map(coins, half)} {one < next(one)}"

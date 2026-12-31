@@ -88,8 +88,8 @@ src/effects.ml
 
 == what a lambda gives back is ours, in Tessera
 programs/compiler/src/held.tes
--- = Whose.Through then Whose.Through else Whose.Ours
-++ = Whose.Through then Whose.Through else Whose.Through
+--      else Whose.Ours
+++      else Whose.Through
 
 == conditions call nothing that the value holds, in Tessera
 programs/compiler/src/held.tes

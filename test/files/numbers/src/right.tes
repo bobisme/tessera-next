@@ -1,9 +1,7 @@
-pub use self.numbers (twice)
-
-pub type Problem ← Bad | Good
+pub type RightProblem ← Bad | Good
 pub type Kind ← Small | Large
 
-pub limit ← twice(500)
+pub limit ← self.numbers.twice(500)
 factor ← 7
 
 pub total(numbers: Array I64) → I64 ← sum(numbers) + limit

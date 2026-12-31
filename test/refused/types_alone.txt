@@ -67,15 +67,14 @@ this is no program
 -- 1:19: there is no case Row
 
 == a type that is wanted, and this file did not name it
-use self.areas
-e ← areas.area(Forms.Circle(3))
+e ← self.areas.area(Forms.Circle(3))
 === areas.tes
 pub area(s: Shape) → I64 ← match s
   Circle(n) → n
   Dot → 0
 === shapes.tes
 pub type Shape ← Circle(I64) | Dot
--- 2:16: there is no type Forms; write Shape.Circle
+-- 1:21: there is no type Forms; write Shape.Circle
 
 == a case alone is one of the type that is wanted, and the file of a type of this name uses this one
 f(x: I64) → I64 ← self.kinds.n(Cents(x))
@@ -269,9 +268,7 @@ hidden(n: I64) → I64 ← n
 -- lib.tes:2:1: Row is defined twice
 
 == lib.tes offers a type that it uses by name
-use self.lib
 === lib.tes
-use self.a (Row)
 pub Row
 pub self.a.f
 === a.tes
@@ -297,7 +294,7 @@ pub type Cents ← Cents(String)
 -- 2:19: nothing here says the type of this case; write Cents.Cents("a") or Mark.Cents("a")
 
 == lib.tes offers a function of another file beside its own one
-use self.lib
+f() → I64 ← self.lib.k(1)
 === lib.tes
 pub k(n: I64) → I64 ← n
 pub self.a.k

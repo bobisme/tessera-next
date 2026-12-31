@@ -191,7 +191,6 @@ c(grid: Array (Array I64)) → I64 ← grid[0][length(grid)] + grid[length(grid)
 -- 5:78: index -1 is out of bounds: the first item has the index 0, and last(…) gives the last one as an Option
 
 == effects, broken promises and names that nobody uses, all at once
-use std.io
 half(n: I64) → I64
   requires n > 0
   ← n // 2
@@ -200,14 +199,14 @@ f(n: I64) → I64 ←
   n
 g(n: I64) → I64 ← half(0)
 h(xs: Array I64) → Array I64 ←
-  _ ← io.print("a")
+  _ ← std.io.print("a")
   map(xs, x ↦ xs[-1])
--- 6:3: nobody uses this m; leave it out, or write _ ← …
--- 6:7: half requires n > 0, but n = -1
--- 8:19: half requires n > 0, but n = 0
--- 10:7: io.print uses stdout, so h does too; its signature needs 'uses stdout'
--- 11:11: nobody uses this x; write _ instead
--- 11:17: index -1 is out of bounds: the first item has the index 0, and last(…) gives the last one as an Option
+-- 5:3: nobody uses this m; leave it out, or write _ ← …
+-- 5:7: half requires n > 0, but n = -1
+-- 7:19: half requires n > 0, but n = 0
+-- 9:7: io.print uses stdout, so h does too; its signature needs 'uses stdout'
+-- 10:11: nobody uses this x; write _ instead
+-- 10:17: index -1 is out of bounds: the first item has the index 0, and last(…) gives the last one as an Option
 
 == nothing more is said beside a mistake that is no unused name
 half(n: I64) → I64

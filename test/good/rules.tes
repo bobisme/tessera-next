@@ -1,5 +1,4 @@
 # The rule of a record type, behind requires below it. Every value keeps it, and Score.make gives an Err instead of one that does not.
-use std.date (Date)
 
 type Score ← ⟨points: I64, most: I64 ← 10⟩
   requires 0 ≤ points ≤ most
@@ -18,20 +17,20 @@ half(s: Score) → Score ← ⟨..s, points: quotient(s.points, 2)⟩
 first ← Score⟨points: 3, most: 9⟩
 
 # Behind an else: dates and cases have an order, too. A rule that calls a function is asked outside of the type as well when it runs.
-type Stay ← ⟨from: Date, until: Date, side: Side, other: Side⟩
+type Stay ← ⟨from: std.date.Date, until: std.date.Date, side: Side, other: Side⟩
   requires from ≤ until
   requires side ≤ other
   requires isShort(from, until)
-  requires(s: Stay) → Date ← s.from
+  requires(s: Stay) → std.date.Date ← s.from
 type Side ← Left < Right
-isShort(from: Date, until: Date) → (short: Bool)
+isShort(from: std.date.Date, until: std.date.Date) → (short: Bool)
   ensures short
   ← from ≤ until ∨ until ≤ from
-stay(from: Date, until: Date, side: Side, other: Side) → Stay ←
+stay(from: std.date.Date, until: std.date.Date, side: Side, other: Side) → Stay ←
   if until < from then ⟨from: until, until: from, side, other: side⟩
   else if side ≤ other then ⟨from, until, side, other⟩ else ⟨from, until, side: other, other: side⟩
 test "in order"
-  day(text: String) → Date ← must(Date.parse(text))
+  day(text: String) → std.date.Date ← must(std.date.Date.parse(text))
   assert requires(stay(day("2026-03-01"), day("2026-02-01"), Side.Left, Side.Left)) = day("2026-02-01")
   assert stay(day("2026-03-01"), day("2026-03-01"), Side.Right, Side.Left).other = Side.Right
 

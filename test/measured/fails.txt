@@ -3,5 +3,5 @@ measured/fails.tes: copied 0 B, allocated 348 B; copied is 0 % of allocated
   the program ended with code 1: counts up to there
   copied: nothing
   allocated, with its share of all that is allocated
-    measured/fails.tes:6  12 times  348 B  100.0 %  _ ← io.print(f"{sort([2, 1])}")
-  why measured/fails.tes:6 allocates: tessera explain memory measured/fails.tes main
+    measured/fails.tes:4  12 times  348 B  100.0 %  _ ← std.io.print(f"{sort([2, 1])}")
+  why measured/fails.tes:4 allocates: tessera explain memory measured/fails.tes main

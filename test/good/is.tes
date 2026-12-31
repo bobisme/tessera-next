@@ -1,5 +1,4 @@
 # x is PATTERN: a pattern as a condition. Its names are there where the test has succeeded.
-use std.fs
 
 type Token ← Name(String) | Number(I64) | Pair(Token, Token) | End
 type Size ← ⟨w: I64, h: I64⟩

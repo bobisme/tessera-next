@@ -8,16 +8,15 @@ f(xs: Array String) → Result Unit IOError
 -- 5:3: a for has no value; below it stands what this block gives, such as Ok(())
 
 == a value that nobody uses
-use std.io
 f(xs: Array String) → Result Unit IOError
   uses stdout
   ←
   for x in xs
-    io.print(x)
+    std.io.print(x)
   for x in xs
     1 + 1
   Ok(())
--- 6:5: nobody uses this value; write ? behind it to hand on its error
+-- 5:5: nobody uses this value; write ? behind it to hand on its error
 
 == another one
 f(xs: Array String) → I64 ←
@@ -46,7 +45,6 @@ f(xs: Array String) → I64 ←
 -- 3:3: expected the lines of this for below it, further in
 
 == through something else
-use std.fs
 f(n: I64) → I64 ←
   for x in n
     ()
@@ -54,39 +52,36 @@ f(n: I64) → I64 ←
 g(path: String) → I64
   uses fs.read
   ←
-  for x in fs.readText(path)
+  for x in std.fs.readText(path)
     ()
   1
--- 3:12: for goes through an Array, not through I64
--- 9:12: expected String, got Result String IOError; take the value out with getOr(…, other) or match
+-- 2:12: for goes through an Array, not through I64
+-- 8:12: expected String, got Result String IOError; take the value out with getOr(…, other) or match
 
 == effects of its lines
-use std.io
 f(xs: Array String) → Result Unit IOError ←
   for x in xs
-    io.print(x)?
+    std.io.print(x)?
   Ok(())
--- 4:5: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+-- 3:5: io.print uses stdout, so f does too; its signature needs 'uses stdout'
 
 == ? where the function returns no Result
-use std.io
 f(xs: Array String) → I64
   uses stdout
   ←
   for x in xs
-    io.print(x)?
+    std.io.print(x)?
   1
--- 6:16: ? hands on an error of type IOError, but this function returns I64
+-- 5:20: ? hands on an error of type IOError, but this function returns I64
 
 == ? with another error
-use std.io
 f(xs: Array String) → Result I64 String
   uses stdout
   ←
   for x in xs
-    io.print(x)?
+    std.io.print(x)?
   Ok(1)
--- 6:16: ? hands on an error of type IOError, but this function returns Result I64 String
+-- 5:20: ? hands on an error of type IOError, but this function returns Result I64 String
 
 == names of a for end with it
 f(xs: Array I64) → I64 ←

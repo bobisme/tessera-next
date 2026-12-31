@@ -1,97 +1,172 @@
 # A program as it was written. Names are not looked up and types are not known yet.
 
-use self.lexer (Place)
-
-pub type Type ← ⟨shape: TypeShape, at: Place⟩
+pub type ParsedType ← ⟨shape: TypeShape, at: Place⟩
 ## Applied: Array I64, cli.Exit, or a, since a lowercase name is any type. Kinds: (IOError | Problem), the errors of a Result.
-pub type TypeShape ← Applied(String, Array Type) | TupleOf(Array Type) | Kinds(Array Type) | FunctionOf(Array Type, Type)
+pub type TypeShape ←
+  | Applied(String, Array ParsedType)
+  | TupleOf(Array ParsedType)
+  | Kinds(Array ParsedType)
+  | FunctionOf(Array ParsedType, ParsedType)
 
-pub type Pattern ← ⟨shape: PatternShape, at: Place⟩
+pub type ParsedPattern ← ⟨shape: ParsedPatternShape, at: Place⟩
 ## Items: [a, ..rest, z]. Between: both ends belong to it.
-pub type PatternShape ←
-  Any | Named(String) | IntIs(I64) | TextIs(String) | RuneIs(Rune) | BoolIs(Bool) | CaseOf(String, Array Pattern)
-  | Parts(Array Pattern) | Fields(Array (String, Pattern)) | Items(Array Pattern, Option Pattern, Array Pattern)
-  | Between(I64, I64) | Either(Array Pattern)
+pub type ParsedPatternShape ←
+  | Any
+  | Named(String)
+  | IntIs(I64)
+  | TextIs(String)
+  | RuneIs(Rune)
+  | BoolIs(Bool)
+  | CaseOf(String, Array ParsedPattern)
+  | Parts(Array ParsedPattern)
+  | Fields(Array (String, ParsedPattern))
+  | Items(Array ParsedPattern, Option ParsedPattern, Array ParsedPattern)
+  | Between(I64, I64)
+  | Either(Array ParsedPattern)
 
 pub type Order ← Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual
 pub type Operation ← Add | Subtract | Multiply | Divide | FloorDivide
 
-pub type Expr ← ⟨shape: ExprShape, at: Place⟩
+pub type ParsedExpr ← ⟨shape: ParsedExprShape, at: Place⟩
 ## Value: a value, a function, or a case such as None or Edge.Skip; fs.readText is a Field. Member: Array.repeat, (Array Sale).fromJson. Part: pair.0.
 ## Each: items[].price.cents, the array and what is read from each item, which is an It in there. Reads: .price.cents alone, a function.
 ## Line: io.print("...")? on a line of its own, and what follows. For stands only as such a line, and its own lines end with a Unit;
 ## the Bool: is there a guard in them?
 ## Named: Point⟨x: 1, y: 2⟩. Inside: in ⟨..run, now.state.n: 1⟩ the value of the field now is Inside(["state", "n"], 1); it stands only there. Guard: guard n > 0 else None, and what follows. Product: a @ b.
 ## Primitive: a lone ?, in the library only; the runtime has it.
-pub type ExprShape ←
-  Whole(I64) | Decimal(F64) | Quote(String) | Letter(Rune) | Truth(Bool) | Unit | Filled(Array Piece)
-  | Value(String) | Member(Type, String) | Call(Expr, Array Expr) | Field(Expr, String) | Part(Expr, I64) | Index(Expr, Expr) | Each(Expr, Expr) | Reads(Expr) | It
-  | List(Array Item) | Tuple(Array Expr) | Record(Base, Array (String, Expr)) | Named(String, Base, Array (String, Expr))
-  | Inside(Array String, Expr) | Lambda(Array Param, Expr)
-  | If(Expr, Expr, Expr) | Match(Expr, Array Arm) | Let(Binding, Expr) | Line(Expr, Expr) | For(Pattern, Expr, Expr, Bool) | Guard(Expr, Expr, Expr)
-  | Arithmetic(Operation, Expr, Expr) | Below(Expr, Expr) | Through(Expr, Expr) | Compare(Expr, Array (Order, Expr)) | In(Expr, Expr) | Is(Expr, Pattern)
-  | And(Expr, Expr) | Or(Expr, Expr) | Not(Expr) | Negative(Expr) | Square(Expr) | Product(Expr, Expr) | Try(Expr) | Primitive
+pub type ParsedExprShape ←
+  | Whole(I64)
+  | Decimal(F64)
+  | Quote(String)
+  | Letter(Rune)
+  | Truth(Bool)
+  | Unit
+  | Filled(Array Piece)
+  | Value(String)
+  | Member(ParsedType, String)
+  | Call(ParsedExpr, Array ParsedExpr)
+  | Field(ParsedExpr, String)
+  | Part(ParsedExpr, I64)
+  | Index(ParsedExpr, ParsedExpr)
+  | Each(ParsedExpr, ParsedExpr)
+  | Reads(ParsedExpr)
+  | It
+  | List(Array ParsedItem)
+  | Tuple(Array ParsedExpr)
+  | Record(Base, Array (String, ParsedExpr))
+  | Named(String, Base, Array (String, ParsedExpr))
+  | Inside(Array String, ParsedExpr)
+  | Lambda(Array Param, ParsedExpr)
+  | If(ParsedExpr, ParsedExpr, ParsedExpr)
+  | Match(ParsedExpr, Array ParsedArm)
+  | Let(ParsedBinding, ParsedExpr)
+  | Line(ParsedExpr, ParsedExpr)
+  | For(ParsedPattern, ParsedExpr, ParsedExpr, Bool)
+  | Guard(ParsedExpr, ParsedExpr, ParsedExpr)
+  | Arithmetic(Operation, ParsedExpr, ParsedExpr)
+  | Below(ParsedExpr, ParsedExpr)
+  | Through(ParsedExpr, ParsedExpr)
+  | Compare(ParsedExpr, Array (Order, ParsedExpr))
+  | In(ParsedExpr, ParsedExpr)
+  | Is(ParsedExpr, ParsedPattern)
+  | And(ParsedExpr, ParsedExpr)
+  | Or(ParsedExpr, ParsedExpr)
+  | Not(ParsedExpr)
+  | Negative(ParsedExpr)
+  | Square(ParsedExpr)
+  | Product(ParsedExpr, ParsedExpr)
+  | Try(ParsedExpr)
+  | Primitive
 
 ## f(a, _) is a function that waits for the value in the gap.
-pub isGap(e: Expr) → Bool ← e.shape is Value("_")
+pub isGap(e: ParsedExpr) → Bool ← e.shape is Value("_")
 
 ## The expressions in this one, from left to right.
-pub inside(e: Expr) → Array Expr ← match e.shape
-  Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Value(_) | Member(_, _) | It | Primitive → []
-  Filled(pieces) → filterMap(pieces, piece ↦ match piece
-    Said(_) → None
-    Shown(one) → Some(one))
-  Call(f, arguments) → [f, ..arguments]
-  Field(a, _) | Part(a, _) | Reads(a) | Inside(_, a) | Lambda(_, a) | Is(a, _) | Not(a) | Negative(a) | Square(a) | Try(a) → [a]
-  Index(a, b) | Each(a, b) | Line(a, b) | Arithmetic(_, a, b) | Below(a, b) | Through(a, b) | In(a, b) | And(a, b) | Or(a, b) | Product(a, b) → [a, b]
-  For(_, a, b, _) → [a, b]
-  List(items) → map(items, item ↦ match item
-    One(one) | Spread(one) → one)
-  Tuple(parts) → parts
-  Record(base, fields) | Named(_, base, fields) →
-    old ← if base is Old(one) then [one] else []
-    [..old, ..fields[].1]
-  If(a, b, c) | Guard(a, b, c) → [a, b, c]
-  Match(value, arms) → [value, ..flatMap(arms, arm ↦ [..if arm.guard is Some(test) then [test] else [], arm.body])]
-  Let(binding, body) → [binding.value, body]
-  Compare(first, rest) → [first, ..rest[].1]
+pub inside(e: ParsedExpr) → Array ParsedExpr ←
+  match e.shape
+    Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit | Value(_) | Member(
+      _,
+      _,
+    ) | It | Primitive → []
+    Filled(pieces) → filterMap(pieces, piece ↦ match piece
+      Said(_) → None
+      Shown(one) → Some(one))
+    Call(f, arguments) → [f, ..arguments]
+    Field(a, _) | Part(a, _) | Reads(a) | Inside(_, a) | Lambda(_, a) | Is(
+      a,
+      _,
+    ) | Not(a) | Negative(a) | Square(a) | Try(a) → [a]
+    Index(a, b) | Each(a, b) | Line(a, b) | Arithmetic(
+      _,
+      a,
+      b,
+    ) | Below(a, b) | Through(a, b) | In(a, b) | And(a, b) | Or(a, b) | Product(a, b) → [a, b]
+    For(_, a, b, _) → [a, b]
+    List(items) → map(items, item ↦ match item
+      One(one) | Spread(one) → one)
+    Tuple(parts) → parts
+    Record(base, fields) | Named(_, base, fields) →
+      old ← if base is Old(one) then [one] else []
+      [..old, ..fields[].1]
+    If(a, b, c) | Guard(a, b, c) → [a, b, c]
+    Match(value, arms) →
+      [value, ..flatMap(arms, arm ↦ [..if arm.guard is Some(test) then [test] else [], arm.body])]
+    Let(binding, body) → [binding.value, body]
+    Compare(first, rest) → [first, ..rest[].1]
 
-pub hasGap(e: Expr) → Bool ← e.shape is Call(_, arguments) ∧ any(arguments, isGap)
+pub hasGap(e: ParsedExpr) → Bool ← e.shape is Call(_, arguments) ∧ any(arguments, isGap)
 
 ## What a record written out begins with, or ends with: nothing, ⟨..old, n: 1⟩, ⟨n: 1, ..⟩
-pub type Base ← New | Old(Expr) | Defaults
-pub type Piece ← Said(String) | Shown(Expr)
-pub type Item ← One(Expr) | Spread(Expr)
-pub type Param ← ⟨name: Pattern, kind: Option Type⟩
-pub type Arm ← ⟨pattern: Pattern, guard: Option Expr, body: Expr⟩
-pub type Binding ← ⟨target: Pattern, annotation: Option Type, value: Expr⟩
+pub type Base ← New | Old(ParsedExpr) | Defaults
+pub type Piece ← Said(String) | Shown(ParsedExpr)
+pub type ParsedItem ← One(ParsedExpr) | Spread(ParsedExpr)
+pub type Param ← ⟨name: ParsedPattern, kind: Option ParsedType⟩
+pub type ParsedArm ← ⟨pattern: ParsedPattern, guard: Option ParsedExpr, body: ParsedExpr⟩
+pub type ParsedBinding ← ⟨target: ParsedPattern, annotation: Option ParsedType, value: ParsedExpr⟩
 
 ## A condition in a signature, and how it is written: `0 ≤ n`.
-pub type Condition ← ⟨test: Expr, words: String⟩
+pub type ParsedCondition ← ⟨test: ParsedExpr, words: String⟩
 
 ## Behind ensures a condition, or below it a line for each case of the result: Some(i) → items[i] = wanted
-pub type Ensured ← Always(Condition) | Cases(Array (Pattern, Condition))
+pub type Ensured ← Always(ParsedCondition) | Cases(Array (ParsedPattern, ParsedCondition))
 
 ## A part of the type of a result that has a name: → (left: I64, right: I64)
-pub type NamedPart ← ⟨name: String, at: Place, kind: Type⟩
+pub type NamedPart ← ⟨name: String, at: Place, kind: ParsedType⟩
 
-pub type Promises ← ⟨requires: Array Condition, validates: Array (Condition, Expr), ensures: Array Ensured, results: Array NamedPart⟩
+pub type ParsedPromises ← ⟨
+  requires: Array ParsedCondition,
+  validates: Array (ParsedCondition, ParsedExpr),
+  ensures: Array Ensured,
+  results: Array NamedPart,
+⟩
 
 ## name: total; Money.cents if it stands below the type Money; Array.map in the library.
 pub type Function ← ⟨
-  name: String, params: Array Param, result: Type, where: Array (String, Type), effects: Array (String, Place), promises: Promises, body: Expr⟩
+  name: String,
+  params: Array Param,
+  result: ParsedType,
+  where: Array (String, ParsedType),
+  effects: Array (String, Place),
+  promises: ParsedPromises,
+  body: ParsedExpr,
+⟩
 
 ## word: Open as "open"
-pub type Variant ← ⟨name: String, parts: Array Type, word: Option String, at: Place⟩
-pub type Row ← ⟨label: Option String, arguments: Array Expr, expected: Expr, at: Place⟩
-pub type Statement ← Assert(Expr, Place) | Bind(Binding)
+pub type Variant ← ⟨name: String, parts: Array ParsedType, word: Option String, at: Place⟩
+pub type TestRow ←
+  ⟨label: Option String, arguments: Array ParsedExpr, expected: ParsedExpr, at: Place⟩
+pub type ParsedStatement ← Assert(ParsedExpr, Place) | Bind(ParsedBinding)
 
-pub type Definition ← ⟨shape: DefinitionShape, public: Bool, at: Place⟩
+pub type ParsedDefinition ← ⟨shape: DefinitionShape, public: Bool, at: Place⟩
 ## The first text is the name. RecordType: parameters, fields, defaults, and whether it is opaque. CaseType: parameters, cases, whether they have an
 ## order, and whether it is opaque. RowTest: the name of a function, as there.
 pub type DefinitionShape ←
-  Defined(Function) | Constant(String, Option Type, Expr) | Alias(String, Array String, Type)
-  | RecordType(String, Array String, Array (String, Type), Array (String, Expr), Bool)
+  | Defined(Function)
+  | Constant(String, Option ParsedType, ParsedExpr)
+  | Alias(String, Array String, ParsedType)
+  | RecordType(String, Array String, Array (String, ParsedType), Array (String, ParsedExpr), Bool)
   | CaseType(String, Array String, Array Variant, Bool, Bool)
   | Use(Array String, Option (Array (String, Place)))
-  | RowTest(String, Array Row) | BlockTest(String, Array Statement) | Property(String, Array (String, Type), Array Statement)
+  | RowTest(String, Array TestRow)
+  | BlockTest(String, Array ParsedStatement)
+  | Property(String, Array (String, ParsedType), Array ParsedStatement)

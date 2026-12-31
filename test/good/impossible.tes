@@ -1,5 +1,4 @@
 # impossible("why") where it is accepted (bn-19l).
-use std.fs
 
 type State ← Open | Closed(I64) | Archived
 type Problem ← Bad(I64) | Worse

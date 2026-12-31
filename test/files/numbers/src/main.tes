@@ -1,7 +1,4 @@
 # Three files with functions, types, cases and constants of the same names. Each goes on with its own ones.
-use self.left
-use self.right (Kind, both, twice)
-use self.right
 
 type Row ← ⟨name: String, size: I64⟩
 type Maybe a ← Nothing | Some(a)
@@ -10,41 +7,41 @@ type State ← Closed as "closed" < Open as "open"
 
 test "JSON of types of other files"
   text ← "{\"name\":\"a\",\"weight\":2,\"size\":3}"
-  assert left.Row.fromJson(text) = Ok(left.make("a", 2)) ∧ Row.fromJson(text) = Ok(Row⟨name: "a", size: 3⟩) ∧ left.Names.fromJson("[\"b\"]") = Ok(["b"])
-  assert toJson(must(left.Flags.fromJson("{\"name\":\"\"}"))) = "{\"most\":300,\"name\":\"\",\"states\":[\"left open\"]}"
+  assert Weight.fromJson(text) = Ok(self.left.make("a", 2)) ∧ Row.fromJson(text) = Ok(Row⟨name: "a", size: 3⟩) ∧ Names.fromJson("[\"b\"]") = Ok(["b"])
+  assert toJson(must(Flags.fromJson("{\"name\":\"\"}"))) = "{\"most\":300,\"name\":\"\",\"states\":[\"left open\"]}"
 
-limit ← left.limit + right.limit
+limit ← self.left.limit + self.right.limit
 total(rows: Array Row) → I64 ← sum(map(rows, row ↦ row.size)) + limit
 show(row: Row) → String ← f"main {row}"
 
 mine ← [Row⟨name: "a", size: 1⟩, ⟨name: "b", size: 2⟩]
 
-check(n: I64) → Result I64 (Problem | left.Problem | right.Problem) ←
+check(n: I64) → Result I64 (Problem | LeftProblem | RightProblem) ←
   if n = 0 then Err(Problem.Bad("zero"))
-  else if n = 1 then Err(left.Problem.Bad(1))
-  else if n = 2 then Err(right.Problem.Bad)
+  else if n = 1 then Err(LeftProblem.Bad(1))
+  else if n = 2 then Err(RightProblem.Bad)
   else Ok(n)
 
 why(n: I64) → String ← match check(n)
   Ok(good) → f"{good}"
   Err(Problem.Bad(text)) → text
-  Err(left.Problem.Bad(number)) → f"left {number}"
-  Err(right.Problem.Bad) → "right"
-  Err(Problem.Good | left.Problem.Good | right.Problem.Good) → "good"
+  Err(LeftProblem.Bad(number)) → f"left {number}"
+  Err(RightProblem.Bad) → "right"
+  Err(Problem.Good | LeftProblem.Good | RightProblem.Good) → "good"
 
 test "functions and constants"
   assert limit = 1100
   assert total(mine) = 1103
-  assert left.total([left.make("a", 1), left.make("b", 2)]) = 103
-  assert right.total([3, 4]) = 1007
-  assert map([[1], [2, 3]], right.total) = [1001, 1005]
-  assert ([5] → right.total) = 1005 ∧ (5 → twice) = 10 ∧ right.twice(5) = 10
-  assert left.triple(2) = 6 ∧ (2 → left.triple) = 6 ∧ map([1, 2], left.triple) = [3, 6]
+  assert self.left.total([self.left.make("a", 1), self.left.make("b", 2)]) = 103
+  assert self.right.total([3, 4]) = 1007
+  assert map([[1], [2, 3]], self.right.total) = [1001, 1005]
+  assert ([5] → self.right.total) = 1005 ∧ (5 → self.numbers.twice) = 10 ∧ self.numbers.twice(5) = 10
+  assert self.left.triple(2) = 6 ∧ (2 → self.left.triple) = 6 ∧ map([1, 2], self.left.triple) = [3, 6]
 
 test "texts"
   assert show(mine[0]) = "main ⟨name: \"a\", size: 1⟩"
-  assert left.show(left.make("a", 1)) = "left ⟨name: \"a\", weight: 1⟩"
-  assert f"{left.Problem.Bad(1)} {right.Problem.Bad} {Problem.Bad("x")} {Maybe.Nothing} {left.Choice.Nothing}" = "Bad(1) Bad Bad(\"x\") Nothing Nothing"
+  assert self.left.show(self.left.make("a", 1)) = "left ⟨name: \"a\", weight: 1⟩"
+  assert f"{LeftProblem.Bad(1)} {RightProblem.Bad} {Problem.Bad("x")} {Maybe.Nothing} {Choice.Nothing}" = "Bad(1) Bad Bad(\"x\") Nothing Nothing"
   assert f"{[Kind.Large, Kind.Small]}" = "[Large, Small]"
 
 test "errors of three files"
@@ -53,33 +50,33 @@ test "errors of three files"
 
 test "types"
   own: Maybe I64 ← Maybe.Some(1)
-  other: left.Choice I64 ← left.Choice.Some(1, 2)
+  other: Choice I64 ← Choice.Some(1, 2)
   library ← get([5], 0)
   assert f"{own}{other}{library}" = "Some(1)Some(1, 2)Some(5)"
-  row ← left.make("c", 7)
-  assert row.weight = 7 ∧ ⟨..row, weight: 8⟩ = left.make("c", 8)
-  assert both(Kind.Large) = [Kind.Large, Kind.Small] ∧ both(right.Kind.Large) = both(Kind.Large)
-  names: left.Names ← ["x"]
+  row ← self.left.make("c", 7)
+  assert row.weight = 7 ∧ ⟨..row, weight: 8⟩ = self.left.make("c", 8)
+  assert self.right.both(Kind.Large) = [Kind.Large, Kind.Small] ∧ self.right.both(Kind.Large) = self.right.both(Kind.Large)
+  names: Names ← ["x"]
   assert length(names) = 1
   assert length(groupBy([Kind.Large, Kind.Small, Kind.Large], k ↦ k)) = 2
 
 test "defaults see the names of their own file"
-  flags: left.Flags ← ⟨name: "a", ..⟩
-  assert flags.most = 300 ∧ flags.states = [left.State.Open] ∧ f"{flags}" = "⟨most: 300, name: \"a\", states: [left open]⟩"
+  flags: Flags ← ⟨name: "a", ..⟩
+  assert flags.most = 300 ∧ flags.states = [Window.Open] ∧ f"{flags}" = "⟨most: 300, name: \"a\", states: [left open]⟩"
 
 test "words and orders of two files"
-  assert f"{State.Open} {left.State.Open} {[left.State.Closed]}" = "open left open [left closed]"
-  assert State.Closed < State.Open ∧ left.State.Open < left.State.Closed ∧ sort([left.State.Closed, left.State.Open]) = [left.State.Open, left.State.Closed]
-  assert State.parse("open") = Ok(State.Open) ∧ left.State.parse("left open") = Ok(left.State.Open)
-  assert map(["open", "left closed"], left.State.parse) = [left.State.parse("open"), Ok(left.State.Closed)]
-  assert f"{left.State.parse("open")}" = "Err(\"open\" is none of left open, left closed)" ∧ ("open" → left.State.parse → isOk) = false
+  assert f"{State.Open} {Window.Open} {[Window.Closed]}" = "open left open [left closed]"
+  assert State.Closed < State.Open ∧ Window.Open < Window.Closed ∧ sort([Window.Closed, Window.Open]) = [Window.Open, Window.Closed]
+  assert State.parse("open") = Ok(State.Open) ∧ Window.parse("left open") = Ok(Window.Open)
+  assert map(["open", "left closed"], Window.parse) = [Window.parse("open"), Ok(Window.Closed)]
+  assert f"{Window.parse("open")}" = "Err(\"open\" is none of left open, left closed)" ∧ ("open" → Window.parse → isOk) = false
 
 test total
   "its own": mine ⇒ 1103
 
-test twice
-  "imported": 4 ⇒ 8
+test "a function of another file"
+  assert self.numbers.twice(4) = 8
 
 property "values of types of other files"
-  for problem: left.Problem, kind: Kind, rows: Array Row
-    assert problem = problem ∧ length(both(kind)) = 2 ∧ length(map(rows, show)) = length(rows)
+  for problem: LeftProblem, kind: Kind, rows: Array Row
+    assert problem = problem ∧ length(self.right.both(kind)) = 2 ∧ length(map(rows, show)) = length(rows)

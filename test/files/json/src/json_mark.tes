@@ -6,4 +6,3 @@ pub type Mark ← ⟨n: I64⟩
 type MarkJson ← ⟨m: I64⟩
 pub mark: Mark ← ⟨n: 1⟩
 pub shown(m: Mark) → String ← toJson(m)
-pub use self.json_box (Box)

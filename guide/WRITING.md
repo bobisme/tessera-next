@@ -20,9 +20,9 @@
 | `loopDecreasing` | a function that calls itself, with `shrinks`, or `loopFuel` |
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
-| `random.keys`, and a text as a label in `random.derive` | `random.split`, and a number as the label |
-| `process.show`, `process.command`, `process.runCommand` | `process.run` and `process.lines`: the program's standard input is empty |
-| `io.lines`, `fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
+| `std.random.keys`, and a text as a label in `std.random.derive` | `std.random.split`, and a number as the label |
+| `std.process.show`, `std.process.command`, `std.process.runCommand` | `std.process.run` and `std.process.lines`: the program's standard input is empty |
+| `std.io.lines`, `std.fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
 | `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
 
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
@@ -49,16 +49,14 @@ parseLine(line: String) → Result Sighting String ←
   match words(line)
     [bird, place, word] →
       count ← parseCount(word)?
-      if place ∈ places then Ok(⟨bird, place, count⟩)
-      else Err(f"unknown place {place}")
+      if place ∈ places then Ok(⟨bird, place, count⟩) else Err(f"unknown place {place}")
     found → Err(f"expected 3 words, got {length(found)}")
 
 readLine(state: Read, (index, line): (I64, String)) → Read ←
   if isBlank(line) then state
-  else
-    match parseLine(line)
-      Ok(row) → ⟨..state, good: [..state.good, row]⟩
-      Err(why) → ⟨..state, problems: [..state.problems, f"line {index + 1}: {why}"]⟩
+  else match parseLine(line)
+    Ok(row) → ⟨..state, good: [..state.good, row]⟩
+    Err(why) → ⟨..state, problems: [..state.problems, f"line {index + 1}: {why}"]⟩
 
 birdRow((bird, rows): (String, Array Sighting)) → String ←
   total ← sum(rows[].count)
@@ -68,10 +66,8 @@ birdRow((bird, rows): (String, Array Sighting)) → String ←
 main(input: String) → String ←
   read ← fold(enumerate(lines(input)), Read⟨good: [], problems: []⟩, readLine)
   # Most sightings first, then by name.
-  sorted ← read.good
-    → groupBy(.bird)
-    → entries
-    → sortBy(((bird, rows)) ↦ (descending(length(rows)), bird))
+  sorted ←
+    read.good → groupBy(.bird) → entries → sortBy(((bird, rows)) ↦ (descending(length(rows)), bird))
   join(["bird    total   mean", ..map(sorted, birdRow), ..read.problems], "\n")
 
 test parseLine
@@ -100,7 +96,7 @@ test "sorting and joining"
   assert join(sort(words), "+") = "a+b"
 
 test "it needs two items"
-  expectFailure(Failure.Bounds, second, () ↦ second([4]))     # use std.test (Failure, expectFailure); also Arithmetic, Precondition, Assertion
+  std.test.expectFailure(std.test.Failure.Bounds, second, () ↦ second([4]))     # std.test; also Arithmetic, Precondition, Assertion
 ```
 
 `tessera test p.tes` runs the tests of this file and of all files that it uses. A test that stops counts as failed, and the others run on.
@@ -181,7 +177,7 @@ expected result has a say in it.
 
 The full name is `Type.name`: `trim(line)` and `String.trim(line)` are the same call. Write the full name when there is no
 first argument of that type yet, such as `Dict.from([("a", 1)])`, `Set.from([1, 2])` or `Array.repeat(3, 0)`, or to be clear.
-A function can be passed by its name, short or full: `map(lines, trim)`, `map(texts, Date.parse)`, `map(found, Some)`.
+A function can be passed by its name, short or full: `map(lines, trim)`, `map(texts, std.date.Date.parse)`, `map(found, Some)`.
 `_` leaves a gap: `double ← Array.map(_, x ↦ x × 2)` is a function that waits for its array. A gap is one whole argument of a call,
 as in `map(rows, join(_, ", "))`; for more, as in `_ × 2`, write a function: `x ↦ x × 2`.
 The other arguments are worked out once, right away, also if the function is never called: in `map(xs, f(_, g(y)))`, `g` runs once, in `map(xs, x ↦ f(x, g(y)))`
@@ -224,7 +220,7 @@ one** that stands without `std.`, such as `Dict`, `Step` or `Option`; `Date` and
   `if 1 ≤ n < 9 then`. A number written out fits if it lies in the range, `f(4)`, and what fits also fits inside a tuple or an array. `type Day ← I64[1..=7]` gives a range a name,
   and `Day.from(n)` an `Option Day`, for a number that was worked out.
 - Types and cases start with a capital, everything else with a lowercase letter. Reserved: `if then else
-  match for in is with and or not true false assert` (`with` has no use yet). `use pub opaque type test property`, and in packages
+  match for in is with and or not true false assert` (`with` has no use yet). `pub opaque type test property`, and in packages
   `replaced deprecated group`, are special only at the start of a
   definition, `where uses shrinks requires validates ensures` only in signatures and below a type, `as` behind a case, and `guard` at the start of a
   line where a value follows: `guard(n)`, `guard ← 1` and `guard - 1` are a function and a value of yours.
@@ -272,8 +268,8 @@ one** that stands without `std.`, such as `Dict`, `Step` or `Option`; `Date` and
   So `wanted - got → abs` is `abs(wanted - got)`, and `¬` needs brackets in front of a comparison: `¬(a < b)`. `if`, `match` and a
   lambda reach as far as they can: in `if full then xs else ys → sort` only `ys` is sorted.
 - Arguments are worked out from left to right, all of them: `getOr(found, fetch(url)?)` always fetches; use `match`. `∧` and `∨` stop early.
-- `if` always has an `else`: `if verbose then io.print("reading")? else ()`. A line whose value nobody uses is refused, such as
-  `io.print("reading")` without the `?`.
+- `if` always has an `else`: `if verbose then std.io.print("reading")? else ()`. A line whose value nobody uses is refused, such as
+  `std.io.print("reading")` without the `?`.
 - An `F64` is seldom exact, `0.1 + 0.2` is not `0.3`. So compare it with a tolerance: `assert mean = 2.5 ± 0.01`, also item by item for
   arrays. Arrays of different lengths are not equal. `±` stands only behind `=` and `≠`; `+-` is the plain spelling.
   An F64 is rounded, so take a tolerance larger than the difference that you expect: `1.1 = 1.0 ± 0.1` does not hold, as `1.1 - 1.0` is a little more than `0.1`.
@@ -284,7 +280,7 @@ one** that stands without `std.`, such as `Dict`, `Step` or `Option`; `Date` and
   An `I64` and an `F64` do not mix; only a number written out fits both: write `F64.from(n) × x`, and `sum(xs) ÷ F64.from(length(xs))` for the
   mean of `F64`s. `total ÷ length(rows)` of two `I64` needs nothing.
 - **The type you want comes first.** `F64.from(n)`, `String.from(runes)` and `Set.from(items)` make it of another value; `I64.parse(text)` and
-  `Date.parse(text)` read a text and give a `Result`. Name such functions of your own types in the same way. `I64.from(2.7)` is refused:
+  `std.date.Date.parse(text)` read a text and give a `Result`. Name such functions of your own types in the same way. `I64.from(2.7)` is refused:
   choose `round`, `floor`, `ceiling` or `truncate`.
 - `[1, ..xs, ..(if long then [2] else [])]` puts the items of other arrays in.
 - `tessera fmt FILE...` lays programs out, always in the same way: what fits on a line stands on one, or else each argument, field or item gets its own.
@@ -386,7 +382,7 @@ type Score ← ⟨points: I64, most: I64⟩
   covers all alternatives of its line: if it says no for one that fits, the next one is tried, as in Rust. `(a | b, c | d)` stands for four patterns; one line
   with a guard may stand for 64.
 - A name in a pattern of a `match` or an `is` is always a new one. One that already has a value at this place is refused, be it a parameter, a binding
-  above, a name of the pattern around it or a constant, also an imported one: `Some(limit)` would not compare
+  above, a name of the pattern around it or a constant, also one of another file: `Some(limit)` would not compare
   with `limit`. Write `Some(n) if n = limit`. Only the matched name itself may come again: `match user` with `Some(user)`,
   or `user is Some(user)`. Where the test has succeeded, `user` is then the value inside; everywhere else, as in the `else`, it is still the old one.
 - `x is PATTERN` asks for one pattern and gives a `Bool`. Its names can be used where the test has succeeded, behind `∧` and `then`,
@@ -445,7 +441,7 @@ getOr(get([1, 2], 9), 0) ⇒ 0
 map(Some(4), n ↦ n + 1) ⇒ Some(5)
 ```
 
-`okOr` puts your own error in the place of `None` or of any other error: `okOr(Date.parse(day), "bad date")?`.
+`okOr` puts your own error in the place of `None` or of any other error: `okOr(std.date.Date.parse(day), "bad date")?`.
 
 `guard CONDITION else VALUE` on a line of its own goes on if the condition is true. Otherwise the nearest function or lambda ends with the value, which is
 only worked out then:
@@ -466,12 +462,12 @@ A function that can fail in several ways lists them: `Result Config (IOError | P
 does a `Result` with one of them as the value of the function. A `match` on the error has to cover the cases of all. To wrap errors in a type of your own, use `mapErr(result, LoadError.Read)?` with
 `type LoadError ← Read(IOError) | Parse(Problem)`.
 
-A case of a type from another file or package is made as `rates.Problem.NoAnswer`, or as `Problem.NoAnswer` after `use rates (Problem)`. In a pattern it is
+A case of a type from another file is made as `NoAnswer` where the type is known, else as `Problem.NoAnswer`; for another package as `rates.Problem.NoAnswer`. In a pattern it is
 `NoAnswer`, with nothing in front. If two errors of one `Result` have a case of the same name, write there which one: `Err(Problem.NotFound) → …`.
 
 The standard library's types may get new cases later, so a `match` on them needs a line `_`; `check` asks for it. The common ones of `IOError`: `NotFound`,
 `Denied`, `Exists`, `NotEmpty`, `DiskFull`, `LimitExceeded`, `InvalidText`, `Closed`. Anything rarer is `Failed(reason)` with the words of the system, such
-as "Is a directory". A test makes one with `IOError.NotFound`, without a `use`.
+as "Is a directory". A test makes one with `IOError.NotFound`, without anything in front.
 
 `impossible("why")` stands where something cannot happen, and fits every type. If it is reached after all, the program stops with
 `line 4: this cannot happen: a table has at least one column`. Write the reason there, as a text or an f-string:
@@ -493,7 +489,7 @@ Toward the top of a program, `context(result, "reading a.csv")` turns any error 
 and a space in front: `reading a.csv: NotFound`. A text goes in as it is, so contexts add up: `a.csv: line 4: bad amount`.
 
 What can fail because of its input gives a `Result` or an `Option` under its plain name. `must(x)` takes the value out, or stops
-the program with the error: `must(fs.readText("schema.sql"))`. Mistakes in the program stop it too: division by zero (also of an `F64`), an `I64` or an `F64` that gets too large, as in `exp(1000.0)`, the root of a negative number, `xs[i]` or
+the program with the error: `must(std.fs.readText("schema.sql"))`. Mistakes in the program stop it too: division by zero (also of an `F64`), an `I64` or an `F64` that gets too large, as in `exp(1000.0)`, the root of a negative number, `xs[i]` or
 `slice` out of range, a broken promise (see below). `get(xs, i)` gives an `Option`. A program that stops closes its files, runs
 its cleanup and ends with code 101, also if it is a server.
 
@@ -521,7 +517,7 @@ greet(names: Array String) → Result Unit IOError
   uses stdout
   ←
   for name in names
-    io.print(f"hello {name}")?
+    std.io.print(f"hello {name}")?
   Ok(())
 ```
 
@@ -560,24 +556,21 @@ power(base: I64, n: I64) → I64
 A signature lists what a function does besides returning a value. Without `uses` it does nothing else.
 
 ```tessera
-use std.cli
-use std.fs
-use std.io
-
 type Problem ← BadLine(I64)
 
 readScores(path: String) → Result (Array I64) (IOError | Problem)
   uses fs.read
   ←
-  input ← fs.readText(path)?                      # at most 8 MiB; fs.lines(path) for more
-  tryMap(enumerate(lines(input)), ((index, line)) ↦ mapErr(I64.parse(line), _ ↦ Problem.BadLine(index + 1)))
+  input ← std.fs.readText(path)?  # at most 8 MiB; std.fs.lines(path) for more
+  tryMap(enumerate(lines(input)), ((index, line)) ↦
+    mapErr(I64.parse(line), _ ↦ Problem.BadLine(index + 1)))
 
-main() → Result Unit (cli.Exit | IOError)
+main() → Result Unit (std.cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
-  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: scores FILE"))?
-  scores ← context(readScores(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
-  io.print(f"total {sum(scores)}")
+  path ← okOr(get(std.cli.args(), 0), std.cli.exit(2, "usage: scores FILE"))?
+  scores ← context(readScores(path), f"reading {path}") → mapErr(why ↦ std.cli.exit(1, why))?
+  std.io.print(f"total {sum(scores)}")
 ```
 
 - Effects: `args`, `env`, `stdin`, `stdout`, `stderr`, `fs.read`, `fs.write`, `fs.remove` (`fs` is all three), `process`, `net`, `time`, `random`, `task`.
@@ -589,34 +582,31 @@ main() → Result Unit (cli.Exit | IOError)
   needs, and never reaches the real ones. `/` is the folder in which it runs. There are no links and no permissions.
 
 ```tessera
-use std.fs
-
 countLines(path: String) → Result I64 IOError
   uses fs.read
-  ← map(fs.readText(path), text ↦ length(lines(text)))
+  ← map(std.fs.readText(path), text ↦ length(lines(text)))
 
 test "lines are counted"
-  assert isOk(fs.writeText("scores", "3\n5\n"))
+  assert isOk(std.fs.writeText("scores", "3\n5\n"))
   assert countLines("scores") = Ok(2)
   assert countLines("missing") = Err(IOError.NotFound)
 ```
 
-- `cli.args()` is an `Array String` without the name of the program. If one is not valid text, this call stops
-  the program with a message. `cli.rawArgs()` gives them as they are, for tools that take any file name.
-- `env.get("HOME")` is an `Option String`: `None` if the variable is not set. It stops if the value is not valid text. `env.rawGet` gives a `Result` with the value as it is.
-- `env.secret("API_KEY")` is an `Option (Secret String)`. A `Secret` cannot be printed, compared or turned into text; `check`
+- `std.cli.args()` is an `Array String` without the name of the program. If one is not valid text, this call stops
+  the program with a message. `std.cli.rawArgs()` gives them as they are, for tools that take any file name.
+- `std.env.get("HOME")` is an `Option String`: `None` if the variable is not set. It stops if the value is not valid text. `std.env.rawGet` gives a `Result` with the value as it is.
+- `std.env.secret("API_KEY")` is an `Option (Secret String)`. A `Secret` cannot be printed, compared or turned into text; `check`
   refuses it. Only what needs one takes it, such as a header of a request. Text made with one is a `Secret` too: `f"Bearer {key}"`.
   `Secret.from(text)` makes one. Use it for every key and password.
 - `debug(x)` prints to stderr in `run` and `test` and hands the value on. It needs no `uses`, and `tessera build` refuses it.
-- `use std.fs` makes the module `fs` available; `use std.fs (readText)` a single name; `use self.report` a file of your own package,
-  see [Using a package](#using-a-package). `pub use self.report (total)` offers a name of another file as your own; it can be used in this file too.
-  A type brings along the `pub` functions that stand below it.
-- `Err(cli.exit(code, message))` from `main` prints the message to stderr and ends with that code, 1 to 125. A newline is
+- What stands in a module of the library has its full name everywhere: `std.fs.readText`, `std.cli.Exit`. There are no import lines. For names from other
+  files of your own see [Using a package](#using-a-package).
+- `Err(std.cli.exit(code, message))` from `main` prints the message to stderr and ends with that code, 1 to 125. A newline is
   added; an empty message prints nothing. `main` can also return `Result Unit String`: an `Err` is printed and ends with 1.
-- `io.print(line)` adds a newline and gives a `Result Unit IOError`, so it can be the last line of `main`; in between, write
-  `io.print(line)?`. The error output needs no entry in `uses` when it only comes from an `Err` of `main`.
+- `std.io.print(line)` adds a newline and gives a `Result Unit IOError`, so it can be the last line of `main`; in between, write
+  `std.io.print(line)?`. The error output needs no entry in `uses` when it only comes from an `Err` of `main`.
 - `←` may stand at the end of the last line of the signature, on a line of its own, or in front of a body that is one expression.
-- To undo something whatever happens, also on Ctrl-C: `task.bracket(old, body, release)` calls `body(old)`, and then always
+- To undo something whatever happens, also on Ctrl-C: `std.task.bracket(old, body, release)` calls `body(old)`, and then always
   `release(old, outcome)`, where `outcome` is `Ok(value)`, `Err(Failed)` or `Err(Canceled)`.
 
 ## Arrays of numbers
@@ -672,25 +662,25 @@ map(transpose(cells), column ↦ must(max(map(column, length)))) ⇒ [4, 3]     
 A `Stream a e` is a list whose items arrive one at a time: the lines of a big file, or of your input. It never holds all of them.
 
 ```tessera
-errors ← count(fs.lines("big.log"), line ↦ contains(line, "error"))?
+errors ← count(std.fs.lines("big.log"), line ↦ contains(line, "error"))?
 
-first ← io.lines() → filter(line ↦ ¬isBlank(line)) → take(10) → toArray?
+first ← std.io.lines() → filter(line ↦ ¬isBlank(line)) → take(10) → toArray?
 ```
 
 - `map`, `tryMap`, `filter`, `take` and `enumerate` give another stream and read nothing yet. `fold`, `tryFold`, `foldWhile`,
   `length`, `count`, `any`, `all`, `find` and `toArray` use it up and give a `Result`, because reading can fail.
-- There are so far: `fs.lines`, `process.lines`, `csv.rows`, `Stream.from`, `Stream.unfold`, and for a stream `map`, `tryMap`, `mapErr`, `context`, `fold`, `tryFold` and `toArray`. What
+- There are so far: `std.fs.lines`, `std.process.lines`, `std.csv.rows`, `Stream.from`, `Stream.unfold`, and for a stream `map`, `tryMap`, `mapErr`, `context`, `fold`, `tryFold` and `toArray`. What
   you hand to `tryMap` and `tryFold` has the error type of the stream; `mapErr` changes that. A line has at most 8 MiB.
 - A stream cannot stand in a tuple, a record, a case or an array yet, and no type parameter stands for one.
 - A stream can be used once; the compiler refuses a second use. For two results go through it once with `fold`, or keep the items with
   `toArray`. If you stop early or something fails, the file is closed. `Stream.cancel(s)` closes one that you do not use.
-  `take(n)` reads nothing behind the n-th item, and the next `io.lines()` goes on there.
-- `for line in io.lines()?` goes through a stream, too. The `?` stands for reading, which can fail at each line.
+  `take(n)` reads nothing behind the n-th item, and the next `std.io.lines()` goes on there.
+- `for line in std.io.lines()?` goes through a stream, too. The `?` stands for reading, which can fail at each line.
 - What is printed is printed, also if a later line of the stream fails. If nothing may appear then, use `toArray?` first.
-- **The effects of a stream count where it is made:** a function that returns `fs.lines(path)` says `uses fs.read`. One that is handed a
+- **The effects of a stream count where it is made:** a function that returns `std.fs.lines(path)` says `uses fs.read`. One that is handed a
   stream needs no word.
-- Errors add up: `fs.lines(path) → tryMap(parseSale)` is a `Stream Sale (IOError | Problem)`. `mapErr` and `context` work on a stream, so
-  `fs.lines(a) → context(f"reading {a}")` tells later which file it was. A line that is not valid text is an `Err`.
+- Errors add up: `std.fs.lines(path) → tryMap(parseSale)` is a `Stream Sale (IOError | Problem)`. `mapErr` and `context` work on a stream, so
+  `std.fs.lines(a) → context(f"reading {a}")` tells later which file it was. A line that is not valid text is an `Err`.
 - What needs all items, such as `sort` or `xs[i]`, needs `toArray` first.
 - **A function that reads takes a stream, and one that writes returns a stream.** Then the caller decides where it comes from and
   goes to, a test needs no files, and only the caller needs the effects of writing:
@@ -699,32 +689,30 @@ first ← io.lines() → filter(line ↦ ¬isBlank(line)) → take(10) → toArr
 report(sales: Stream Sale e) → Stream String e
   ← sales → filter(sale ↦ sale.amount > 0) → map(sale ↦ f"{sale.day} {sale.amount}")
 
-report(sales) → fs.writeLines("report.txt", _)?   # a file
-report(sales) → io.printAll?                      # the screen
+report(sales) → std.fs.writeLines("report.txt", _)?   # a file
+report(sales) → std.io.printAll?                      # the screen
 must(report(Stream.from([sample])) → toArray)     # a test
 ```
 
 - `Stream.from(items)` makes one of an array; it cannot fail and fits every `e`. `Stream.unfold` makes one of a step:
   `Stream.unfold(start, step)`, where the step gives `Ok(Some((item, next)))`, `Ok(None)` at the end, or an `Err`.
-- A connection on which both sides talk stays a value that you read from and write to, and `fs.readAt` reads in the middle of a file.
+- A connection on which both sides talk stays a value that you read from and write to, and `std.fs.readAt` reads in the middle of a file.
 
 ## Starting other programs
 
 ```tessera
-use std.process
+log ← std.process.run("git", ["log", "--oneline"])?          # all it prints, as a String
 
-log ← process.run("git", ["log", "--oneline"])?          # all it prints, as a String
-
-fixes ← process.lines("git", ["log", "--oneline"])        # line by line, as a Stream
+fixes ← std.process.lines("git", ["log", "--oneline"])        # line by line, as a Stream
   → filter(line ↦ contains(line, "fix"))
   → toArray?
 
-sort ← process.command("sort", ["-n"])
-sorted ← process.runCommand(⟨..sort, input: numbers⟩)?   # also directory: "src", variables: Dict.from([...])
+sort ← std.process.command("sort", ["-n"])
+sorted ← std.process.runCommand(⟨..sort, input: numbers⟩)?   # also directory: "src", variables: Dict.from([...])
 
-matches(word: String, file: String) → Result (Array String) process.Error
+matches(word: String, file: String) → Result (Array String) std.process.Error
   uses process
-  ← match process.run("grep", ["--", word, file])
+  ← match std.process.run("grep", ["--", word, file])
     Ok(text) → Ok(lines(text))
     Err(Exited(out)) if out.code = 1 → Ok([])    # grep: nothing found
     Err(why) → Err(why)
@@ -733,15 +721,15 @@ matches(word: String, file: String) → Result (Array String) process.Error
 - A program that ends with another code than 0 gives `Err(Exited(out))` with `out.code`, `out.stdout` and `out.stderr`. As text:
   `git log: exit code 128: fatal: not a git repository`. The error `NotFound` means that there is no such program. What
   a program that succeeds writes to stderr goes to ours. One that a signal ends gives `Err(Killed(out))`, with 128 and the number of the signal as code.
-- `process.run` keeps at most 8 MiB; for more there is `process.lines`. That gives the lines as they come, and if the program ends badly, the last item is that `Err`, so
+- `std.process.run` keeps at most 8 MiB; for more there is `std.process.lines`. That gives the lines as they come, and if the program ends badly, the last item is that `Err`, so
   part of an answer never looks like all of it. `out.stdout` is empty there. Of stderr at most the last 64 KiB are kept.
 - The standard input of the program is empty; it never takes ours. Whoever stops reading early ends the program, but not
   others that it has started itself.
 - A test cannot start programs. Keep the part that reads what they print apart from the call, and test that: `summary(lines: Stream String e)`.
-- `process.show(program, args)` lets the program use the terminal itself, and gives a `Result Unit process.Error`.
+- `std.process.show(program, args)` lets the program use the terminal itself, and gives a `Result Unit std.process.Error`.
 - No shell reads the arguments. But a text from a user that starts with `-` is still an option: write `"--"` in front of it.
-- The program sees `PATH`, `HOME`, `TZ`, the language settings, and the variables that your program reads with `env.get`; never one that is read
-  with `env.secret`, and never `TESSERA_JSON`. If it fails, `out.heldBack` names those that it did not see.
+- The program sees `PATH`, `HOME`, `TZ`, the language settings, and the variables that your program reads with `std.env.get`; never one that is read
+  with `std.env.secret`, and never `TESSERA_JSON`. If it fails, `out.heldBack` names those that it did not see.
 
 ## Using a package
 
@@ -754,7 +742,10 @@ name = "blog"
 
 `version` is `"0.1.0"` and `edition` is `"1"` if you leave them out. A key that is unknown is refused. The name has only letters and digits and starts with a small letter.
 
-To use the package of somebody else, name it and write `use weather`. How to write one stands in [PACKAGES.md](PACKAGES.md).
+A function or a constant of another file has its file in front: `self.report.total(rows)` is `total` in the file `report.tes`, and needs `pub` there. **Types stand alone:** a `pub type Row` is `Row` in all
+files of the package, so no other type in it can have this name. A type without `pub` counts in its file only. Two files may not use each other in a circle.
+
+To use the package of somebody else, name it in `tessera.toml`; its names stand in full too, `weather.today(…)`. How to write one stands in [PACKAGES.md](PACKAGES.md).
 
 ```toml
 [package]
@@ -817,8 +808,8 @@ pub opaque type Cents ← Cents(I64)
 - A type with one case around one value, such as `Cents(I64)`, takes no memory of its own, and `sort` and `sum` are about as fast as for plain numbers.
 - `number(price)` and `Cents.number(price)` are the same call. `Cents.from(250)` needs the full name, since its first argument is no `Cents`.
   Two types can have a function of the same name: the type of the first argument says which one is meant. If it is not known there, write the full name.
-  A call means one function or is refused: what stands in the first column or behind `use` cannot have this name if it takes such a value too, also a constant that holds a function. `min`, `max`, `compare`, `descending` and `debug` take every type, so no function that takes a value of its type first is called so.
-- Another file calls `number(price)` for any `Cents` that it has, without a `use` for it, if `number` is `pub`. The full name needs the type: `Cents.number` or `report.Cents.number`.
+  A call means one function or is refused: what stands in the first column cannot have this name if it takes such a value too, also a constant that holds a function. `min`, `max`, `compare`, `descending` and `debug` take every type, so no function that takes a value of its type first is called so.
+- Another file calls `number(price)` for any `Cents` that it has, if `number` is `pub`. The full name is `Cents.number`.
 - `f"{price}"` gives `2.50` wherever a `Cents` becomes a text: also inside of others, as in `[2.50, 3.00]` and `Some(2.50)`, in a failed test and in the message of a
   broken `requires`. In the look stands one value, as a pattern or with a name: `f"{goods}" ← f"{goods.pieces} pieces"`. JSON, `State.parse` and `as "word"` have nothing to do with it.
   An opaque type without a look shows only its name in other files: `Cents(…)`. It is the file with the f-string that counts.
@@ -847,7 +838,7 @@ pub upload(items: Set a, url: String, tries: I64)
   if isEmpty(failed) then Ok(sent)
   else if tries = 0 then Err(Unsent(failed))
   else
-    time.sleep(time.seconds(1))
+    std.time.sleep(std.time.seconds(1))
     rest ← upload(failed, url, tries - 1)?
     Ok(merge(sent, rest))
 
@@ -1093,24 +1084,24 @@ formatFixed(x: F64, places: I64) → String                                  # f
 Files and input. All of these give a `Result` with an `IOError`; the arrow shows what is in `Ok`, and nothing means `Unit`:
 
 ```text
-use std.fs                              # in a test: an empty disk in memory
-fs.readText(path) → String              fs.writeText(path, text)           # the whole file, at most 8 MiB
+# std.fs, in a test an empty disk in memory
+std.fs.readText(path) → String      std.fs.writeText(path, text)           # the whole file, at most 8 MiB
                                         # the old file stays until all is written; the new one keeps its permissions
-fs.append(path, text)                   # after an Err a part of the text can stand there
-fs.rename(old, new)                     # replaces a file that has the new name; only on the same disk
-fs.list(path) → Array String            # the names in a folder, sorted
-fs.createDir(path)                      # also the folders above; fine if it exists
-fs.info(path) → Option fs.Info          # Info ← ⟨size: I64, changed: Timestamp, kind: fs.Kind⟩; None if nothing is there
-                                        # Kind ← File | Folder | Link | Other; time.now() is a Timestamp too, with < and -
-fs.remove(path)                         # one file, link or empty folder
-fs.removeAll(path)                      # a folder with all that is in it; does not follow links
-fs.lines(path) → Stream String IOError itself, not a Result                # also fs.chunks(path, size) → Stream Bytes IOError
-fs.writeLines(path, lines: Stream String e)                                # Err: IOError | e. The old file stays until all is written;
+std.fs.append(path, text)               # after an Err a part of the text can stand there
+std.fs.rename(old, new)                 # replaces a file that has the new name; only on the same disk
+std.fs.list(path) → Array String        # the names in a folder, sorted
+std.fs.createDir(path)                  # also the folders above; fine if it exists
+std.fs.info(path) → Option std.fs.Info  # Info ← ⟨size: I64, changed: Timestamp, kind: std.fs.Kind⟩; None if nothing is there
+                                    # Kind ← File | Folder | Link | Other; std.time.now() is a Timestamp too, with < and -
+std.fs.remove(path)                     # one file, link or empty folder
+std.fs.removeAll(path)                  # a folder with all that is in it; does not follow links
+std.fs.lines(path) → Stream String IOError itself, not a Result        # also std.fs.chunks(path, size) → Stream Bytes IOError
+std.fs.writeLines(path, lines: Stream String e)                            # Err: IOError | e. The old file stays until all is written;
                                         # the new one keeps its permissions
-use std.io
-io.print(line)                          io.printAll(lines: Stream String e)
-io.printError(line)                     # to stderr
-io.readText() → String                  io.lines() → Stream String IOError itself
+# std.io
+std.io.print(line)                  std.io.printAll(lines: Stream String e)
+std.io.printError(line)                 # to stderr
+std.io.readText() → String          std.io.lines() → Stream String IOError itself
 ```
 
 JSON: `toJson(x)` gives the text of a value, `Config.fromJson(text)` a `Result Config JsonError`, and
@@ -1142,10 +1133,8 @@ type Cents ← Cents(I64)
 A table with commas is read by `std.csv`. The first line names the columns, and the program says which it wants:
 
 ```tessera
-use std.csv
-
 times(text: String) → Result (Array (String, F64)) String ←
-  rows ← mapErr(csv.read(text, ["bench", "ms"]), why ↦ f"{why}")?
+  rows ← mapErr(std.csv.read(text, ["bench", "ms"]), why ↦ f"{why}")?
   tryMap(rows, row ↦
     ms ← context(F64.parse(row.cells[1]), f"line {row.line}, ms")?
     Ok((row.cells[0], ms)))
@@ -1155,17 +1144,17 @@ times("bench,ms\nsort,fast\n") ⇒ Err("line 2, ms: NotANumber")
 times("bench,time\n") ⇒ Err("line 1: there is no column ms, only bench, time")
 ```
 
-`csv.read(text, columns: Array String)` gives a `Result (Array csv.Row) csv.CsvError`: `csv.Row ← ⟨line: I64, cells: Array String⟩` with the cells of these columns, in this
-order, and `csv.CsvError ← ⟨line: I64, message: String⟩`. An `Err` is also a wanted column that stands there twice, a row with more or fewer cells than the header, and a quote
+`std.csv.read(text, columns: Array String)` gives a `Result (Array std.csv.Row) std.csv.CsvError`: `std.csv.Row ← ⟨line: I64, cells: Array String⟩` with the cells of these columns, in this
+order, and `std.csv.CsvError ← ⟨line: I64, message: String⟩`. An `Err` is also a wanted column that stands there twice, a row with more or fewer cells than the header, and a quote
 in a cell that does not stand in quotes, or text behind the closing one. Cells are as they stand in the text, with their blanks: use `trim`. Blanks around a name in the header
 do not count. Blank lines are skipped. But if the header has a single column, a blank line with rows behind it is an `Err`: write an empty cell as `""`.
 
-For a table of any size, `csv.rows(fs.lines(path), columns)` gives the same rows as a `Stream csv.Row (csv.RowsError IOError)`, and holds only one of them. Its error is `Reading(why)` if
-the lines cannot be read, or `Table(why)` with a `csv.CsvError`. A row has at most 8 MiB. It expects lines without their ends, as `fs.lines` gives them. With both functions a line in a cell ends with `\n`, also in a file with `\r\n`.
+For a table of any size, `std.csv.rows(std.fs.lines(path), columns)` gives the same rows as a `Stream std.csv.Row (std.csv.RowsError IOError)`, and holds only one of them. Its error is `Reading(why)` if
+the lines cannot be read, or `Table(why)` with a `std.csv.CsvError`. A row has at most 8 MiB. It expects lines without their ends, as `std.fs.lines` gives them. With both functions a line in a cell ends with `\n`, also in a file with `\r\n`.
 
 Straight into a type of your own *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the
 names of the columns, and a field takes the column of its name, wherever it stands. A column that the type
-does not have is ignored. One that is missing is an `Err`, also for an `Option`, unless the field has a default: `returned: Option Date ← None`. An empty cell is `None` for an `Option`, and an `Err` for a number. A broken rule of the type is an `Err` too.
+does not have is ignored. One that is missing is an `Err`, also for an `Option`, unless the field has a default: `returned: Option std.date.Date ← None`. An empty cell is `None` for an `Option`, and an `Err` for a number. A broken rule of the type is an `Err` too.
 The error names the line of the file, where the header is line 1, and the column: `line 3, amount: "8O" is not a number`. A cell in double quotes may hold commas. A cell can be a text, a number, a `Bool`, a `Date`, a case that holds nothing,
 or a type of your own with a `parse` below it: `amount: Cents` calls `Cents.parse(text)`.
 
@@ -1176,46 +1165,44 @@ too, and `State.parse("on-hold")` reads it and gives a `Result`. A case without 
 with look the same. As soon as they differ, write two types and a function between them:
 
 ```tessera
-use std.date (Date, DateError)
-
 type PostJson ← ⟨id: I64, created_at: String⟩     # what the server sends
-type Post ← ⟨id: I64, created: Date⟩              # what the program works with
+type Post ← ⟨id: I64, created: std.date.Date⟩              # what the program works with
 
-toPost(p: PostJson) → Result Post DateError ← Ok(⟨id: p.id, created: Date.parse(p.created_at)?⟩)
+toPost(p: PostJson) → Result Post std.date.DateError ← Ok(⟨id: p.id, created: std.date.Date.parse(p.created_at)?⟩)
 ```
 
-The web *(proposed; today only servers on the same machine can be reached, without https)*: `site ← http.site(address)?`
-leads to one server. `http.get(site, path)` and
-`http.post(site, path, body: String)` give a `Result String http.Error`. A redirect on the same server is followed; every other code
+The web *(proposed; today only servers on the same machine can be reached, without https)*: `site ← std.http.site(address)?`
+leads to one server. `std.http.get(site, path)` and
+`std.http.post(site, path, body: String)` give a `Result String std.http.Error`. A redirect on the same server is followed; every other code
 outside of 200 to 299 is `Err(Status(code, body))`. No answer is `Err(NoAnswer)` or `Err(TimedOut)`.
-`http.siteWith(address, headers: Dict String (Secret String))` when each request needs a key. `url.encode(text)` for what goes into a path.
+`std.http.siteWith(address, headers: Dict String (Secret String))` when each request needs a key. `std.url.encode(text)` for what goes into a path.
 
 Only what this page shows is promised. Other modules, such as `std.task`, `std.net` and `std.json`, are experimental, and so is
 `parMap(xs, f)`, a `map` that may use several cores, for an `f` without effects.
 Experimental are also: `einsum`, `swapAxes`, `sliceAxis`, `compact`, `∑i,j x[i] × x[j]`, `sim` and `bench` declarations, `noSuspend`, and `discard(result)`.
 
-More modules, to import: `std.cli`, `std.env`, `std.url`, `std.time` (`time.now()`, `time.sleep(time.seconds(1))`),
-`std.stats` (`stats.mean(xs: Array a) → a where Float a`: for whole numbers `stats.mean(map(ns, F64.from))`), `std.http`, and
+More modules: `std.cli`, `std.env`, `std.url`, `std.time` (`std.time.now()`, `std.time.sleep(std.time.seconds(1))`),
+`std.stats` (`std.stats.mean(xs: Array a) → a where Float a`: for whole numbers `std.stats.mean(map(ns, F64.from))`), `std.http`, and
 
 ```text
-use std.date (Date)     # type Date ← ⟨year: I64, month: I64, day: I64⟩, with the rule that the day exists
-Date.make(⟨year, month, day⟩) → Result Date BrokenRule      # as for every type with a rule
-Date.parse(text) → Result Date DateError        # only the form 2024-02-28, and only days that exist
+# std.date: type std.date.Date ← ⟨year: I64, month: I64, day: I64⟩, with the rule that the day exists
+std.date.Date.make(⟨year, month, day⟩) → Result std.date.Date BrokenRule      # as for every type with a rule
+std.date.Date.parse(text) → Result std.date.Date std.date.DateError        # only the form 2024-02-28, and only days that exist
 addDays(date, n) → Date                         toDays(date) → I64                   # subtract two for the days between
 weekday(date) → I64                             # 1 is Monday; f"{date}" gives 2024-02-28; < compares
-use std.random
-random.key(42) → random.Key                     # from a number of 0 or more; the same key gives the same numbers at every start
-random.derive(key, label) → Key                 # a key for each draw: random.derive(key, i); one key gives one number, however often you ask
-random.uniformI64(key, 1..=6) → I64             # one of these numbers
-random.uniformF64(key) → F64                    # from 0 to below 1
-random.split(key, 100) → Array Key              # a key for each of many draws: random.split(key, 100) → map(roll)
-random.keys(key) → Stream Key e                 # the same keys without an end: random.keys(key) → map(roll) → take(10) → toArray?
-random.systemSeed() → Result I64 random.RandomError    # another number at each start, for random.key(seed); print it to repeat a run.
+# std.random
+std.random.key(42) → std.random.Key             # from a number of 0 or more; the same key gives the same numbers at every start
+std.random.derive(key, label) → Key         # a key for each draw: std.random.derive(key, i); one key gives one number, however often you ask
+std.random.uniformI64(key, 1..=6) → I64         # one of these numbers
+std.random.uniformF64(key) → F64                # from 0 to below 1
+std.random.split(key, 100) → Array Key      # a key for each of many draws: std.random.split(key, 100) → map(roll)
+std.random.keys(key) → Stream Key e         # the same keys without an end: std.random.keys(key) → map(roll) → take(10) → toArray?
+std.random.systemSeed() → Result I64 std.random.RandomError    # another number at each start, for std.random.key(seed); print it to repeat a run.
                                                 # It uses random, the others need no effect
-use std.regex
-regex.matches(text, pattern) → Bool             # regex.matches("a12", r"^[a-z][0-9]+$") ⇒ true
-regex.split(text, pattern) → Array String       # also regex.replace(text, pattern, new)
-regex.find(text, pattern) → Option Match        # Match ← ⟨text: String, start: I64, end: I64, groups: Array (Option String)⟩
+# std.regex
+std.regex.matches(text, pattern) → Bool     # std.regex.matches("a12", r"^[a-z][0-9]+$") ⇒ true
+std.regex.split(text, pattern) → Array String   # also std.regex.replace(text, pattern, new)
+std.regex.find(text, pattern) → Option Match    # Match ← ⟨text: String, start: I64, end: I64, groups: Array (Option String)⟩
 # the usual syntax: [a-z] [^,] \d \s . * + ? {1,5} ( ) | ^ $; write patterns as r"...", where \ is an ordinary character
 ```
 

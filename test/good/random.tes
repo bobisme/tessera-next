@@ -1,42 +1,41 @@
 # std.random: the numbers of a key never change, so they stand here as another program worked them out.
-use std.random
 
 test "the numbers of a key"
-  key ← random.key(42)
-  assert map(0..<12, i ↦ random.uniformI64(random.derive(key, i), 1..=6)) = [6, 2, 4, 3, 6, 3, 4, 4, 4, 5, 2, 1]
-  assert map(random.split(key, 3), random.uniformF64) = [0.3859173274659483, 0.7007428516142985, 0.6116208987022748]
+  key ← std.random.key(42)
+  assert map(0..<12, i ↦ std.random.uniformI64(std.random.derive(key, i), 1..=6)) = [6, 2, 4, 3, 6, 3, 4, 4, 4, 5, 2, 1]
+  assert map(std.random.split(key, 3), std.random.uniformF64) = [0.3859173274659483, 0.7007428516142985, 0.6116208987022748]
   # A range is never made as an array, so it can be as long as it likes.
-  assert random.uniformI64(random.derive(key, -1), 0..<1000000000000000) = 723528079770347
+  assert std.random.uniformI64(std.random.derive(key, -1), 0..<1000000000000000) = 723528079770347
   # The first number of this key would give the small ones a better chance, so it takes the next one.
-  assert random.uniformI64(random.derive(key, 7), 0..<6917529027641081856) = 4470043746498652778
+  assert std.random.uniformI64(std.random.derive(key, 7), 0..<6917529027641081856) = 4470043746498652778
 
 test "one of these"
-  key ← random.key(0)
+  key ← std.random.key(0)
   chosen ← [3, 5, 8]
-  assert all(random.split(key, 50), k ↦ random.uniformI64(k, chosen) ∈ chosen)
-  assert random.uniformI64(key, 7..=7) = 7 ∧ random.split(key, 0) = []
+  assert all(std.random.split(key, 50), k ↦ std.random.uniformI64(k, chosen) ∈ chosen)
+  assert std.random.uniformI64(key, 7..=7) = 7 ∧ std.random.split(key, 0) = []
 
 test "each has the same chance"
-  drawn ← map(random.split(random.key(1), 600), key ↦ random.uniformI64(key, 0..<3))
+  drawn ← map(std.random.split(std.random.key(1), 600), key ↦ std.random.uniformI64(key, 0..<3))
   for wanted in 0..<3
     assert F64.from(count(drawn, n ↦ n = wanted)) = 200.0 ± 60.0
-  parts ← map(random.split(random.key(2), 200), random.uniformF64)
+  parts ← map(std.random.split(std.random.key(2), 200), std.random.uniformF64)
   assert all(parts, x ↦ 0.0 ≤ x < 1.0) ∧ sum(parts) = 100.0 ± 20.0
 
 property "the same label gives the same key"
   for seed: I64[0..], label: I64, other: I64
-    key ← random.key(seed)
-    assert (random.derive(key, label) = random.derive(key, other)) = (label = other)
+    key ← std.random.key(seed)
+    assert (std.random.derive(key, label) = std.random.derive(key, other)) = (label = other)
 
 test "a key is none of its children, and one seed is no child of another"
   for seed in 0..<4
-    key ← random.key(seed)
-    for (i, child) in enumerate(random.split(key, 8))
-      assert child ≠ key ∧ child ≠ random.key(i)
+    key ← std.random.key(seed)
+    for (i, child) in enumerate(std.random.split(key, 8))
+      assert child ≠ key ∧ child ≠ std.random.key(i)
 
 number(word: String) → Result I64 String ← mapErr(I64.parse(word), _ ↦ f"bad {word}")
 
-drawn(seed: String, last: String) → Result I64 String ← Ok(random.uniformI64(random.derive(random.key(1), number(seed)?), 1..=number(last)?))
+drawn(seed: String, last: String) → Result I64 String ← Ok(std.random.uniformI64(std.random.derive(std.random.key(1), number(seed)?), 1..=number(last)?))
 
 test "from left to right, also with a range"
   assert drawn("x", "y") = Err("bad x") ∧ drawn("1", "y") = Err("bad y") ∧ drawn("1", "1") = Ok(1)

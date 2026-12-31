@@ -1,5 +1,4 @@
 # `shrinks n`: a number that is not below zero, and smaller at each call of itself. Proven, or looked at when it runs.
-use std.io
 
 type Tree ← ⟨value: I64, below: Array Tree⟩
   depth(t: Tree, most: I64) → I64
@@ -53,7 +52,7 @@ said(n: I64) → Result Unit IOError
   shrinks n
   ←
   if n = 0 then Ok(()) else
-    io.print(f"{n}")?
+    std.io.print(f"{n}")?
     said(n - 1)
 checked(n: I64) → Result I64 String
   shrinks n

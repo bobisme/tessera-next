@@ -1,5 +1,4 @@
 # All that one file can see of another, for ./check kept.
-use std.fs (readText)
 
 pub type Money ← ⟨cents: I64⟩
   (a: Money) + (b: Money) ← ⟨cents: a.cents + b.cents⟩
@@ -42,10 +41,10 @@ pub read(text: String) → Checked ←
 
 pub load(path: String) → Result String IOError
   uses fs.read
-  ← readText(path)
+  ← std.fs.readText(path)
 pub isThere(path: String) → Bool
   uses fs.read
-  ← isOk(readText(path))
+  ← isOk(std.fs.readText(path))
 
 # What these two do matters to types of other files: whether a function in a value is called, and whether a look in a text leads back to itself.
 pub type Later ← ⟨work: I64 → I64⟩

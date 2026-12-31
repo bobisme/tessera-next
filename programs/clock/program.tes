@@ -4,9 +4,6 @@
 #     ./clock at tue 02:15
 #     ./clock meet tue 45
 
-use std.cli
-use std.io
-
 ## A day of the week, from 1 for Monday to 7 for Sunday, as in our calendar system.
 ## A 0 or an 8 does not fit; a number from outside has to be compared first.
 pub type Day ← I64[1..=7]
@@ -19,7 +16,8 @@ offices: Array Office ← [
   ⟨name: "Kolkata", offset: 330⟩,
   ⟨name: "St. John's", offset: -210⟩,
   ⟨name: "Honolulu", offset: -600⟩,
-  ⟨name: "Kiritimati", offset: 840⟩]
+  ⟨name: "Kiritimati", offset: 840⟩,
+]
 
 days: Array Day ← [1, 2, 3, 4, 5, 6, 7]
 dayNames ← ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -105,11 +103,11 @@ answer(args: Array String) → Result String String ←
     ["meet", day, minutes] → Ok(meeting(parseDay(day)?, parseLength(minutes)?))
     _ → Err(usage)
 
-main() → Result Unit (cli.Exit | IOError)
+main() → Result Unit (std.cli.Exit | IOError)
   uses args, stdout
   ←
-  text ← mapErr(answer(cli.args()), why ↦ cli.exit(1, why))?
-  io.print(text)
+  text ← mapErr(answer(std.cli.args()), why ↦ std.cli.exit(1, why))?
+  std.io.print(text)
 
 # Tests
 
@@ -146,15 +144,20 @@ test parseLength
   "no number": "long" ⇒ Err("a meeting takes 1 to 600 minutes")
 
 test answer
-  "at": ["at", "tue", "02:15"] ⇒ Ok(join([
-    "Oslo        tue 03:15",
-    "Kolkata     tue 07:45",
-    "St. John's  mon 22:45",
-    "Honolulu    mon 16:15",
-    "Kiritimati  tue 16:15"
-  ], "\n"))
+  "at": ["at", "tue", "02:15"] ⇒ Ok(join(
+    [
+      "Oslo        tue 03:15",
+      "Kolkata     tue 07:45",
+      "St. John's  mon 22:45",
+      "Honolulu    mon 16:15",
+      "Kiritimati  tue 16:15",
+    ],
+    "\n",
+  ))
   "meet": ["meet", "tue", "45"] ⇒ Ok("tue 02:30 UTC, 3 of 5: Kolkata, Honolulu, Kiritimati")
-  "still Sunday in Honolulu": ["meet", "mon", "45"] ⇒ Ok("mon 11:30 UTC, 3 of 5: Oslo, Kolkata, St. John's")
+  "still Sunday in Honolulu": ["meet", "mon", "45"] ⇒ Ok(
+    "mon 11:30 UTC, 3 of 5: Oslo, Kolkata, St. John's"
+  )
   "Monday already in Kiritimati": ["meet", "sun", "45"] ⇒ Ok("sun 18:00 UTC, 1 of 5: Kiritimati")
   "a whole working day": ["meet", "tue", "600"] ⇒ Ok("tue 18:00 UTC, 2 of 5: Honolulu, Kiritimati")
   "nobody can come": ["meet", "sat", "600"] ⇒ Ok("sat 00:00 UTC, 0 of 5: nobody")

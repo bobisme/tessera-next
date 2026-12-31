@@ -1,10 +1,8 @@
-use std.cli (Exit, exit)
-
-end(n: I64) → Exit ← exit(n, "bye")
+end(n: I64) → std.cli.Exit ← std.cli.exit(n, "bye")
 
 test "single names"
-  assert end(1) = exit(1, "bye") ∧ (1 → exit("bye")) = end(1)
-  make ← exit
+  assert end(1) = std.cli.exit(1, "bye") ∧ (1 → std.cli.exit("bye")) = end(1)
+  make ← std.cli.exit
   assert make(1, "bye") = end(1)
   exit ← 5
   assert exit = 5
@@ -17,6 +15,3 @@ test "the name of a module that is not in use"
   assert fs(5) = "5" ∧ (5 → io.left) = 5 ∧ (5 → io.right) = 6
   cli ← ((n: I64) ↦ (n, "b"))
   assert (5 → cli.1) = "b"
-
-test exit
-  "a single name": 1, "bye" ⇒ end(1)

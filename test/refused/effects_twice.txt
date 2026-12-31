@@ -1,85 +1,73 @@
 == env.get
-use std.fs
-use std.env
 need(n: I64[2..]) → I64 ← n
 size(p: String) → I64
   uses fs.read
-  ← if fs.readText(p) is Ok(x) then length(x) else 0
+  ← if std.fs.readText(p) is Ok(x) then length(x) else 0
 f(t: String) → I64
   uses env
   ←
-  if length(getOr(env.get(t), "")) ≥ 2 then need(length(getOr(env.get(t), ""))) else 0
--- 10:50: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+  if length(getOr(std.env.get(t), "")) ≥ 2 then need(length(getOr(std.env.get(t), ""))) else 0
+-- 8:54: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == fs.list
-use std.fs
-use std.env
 need(n: I64[2..]) → I64 ← n
 size(p: String) → I64
   uses fs.read
-  ← if fs.readText(p) is Ok(x) then length(x) else 0
+  ← if std.fs.readText(p) is Ok(x) then length(x) else 0
 f(t: String) → I64
   uses fs.read
   ←
-  if (if fs.list(t) is Ok(x) then length(x) else 0) ≥ 2 then need((if fs.list(t) is Ok(x) then length(x) else 0)) else 0
--- 10:68: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+  if (if std.fs.list(t) is Ok(x) then length(x) else 0) ≥ 2 then need((if std.fs.list(t) is Ok(x) then length(x) else 0)) else 0
+-- 8:72: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == fs.info
-use std.fs
-use std.env
 need(n: I64[2..]) → I64 ← n
 size(p: String) → I64
   uses fs.read
-  ← if fs.readText(p) is Ok(x) then length(x) else 0
+  ← if std.fs.readText(p) is Ok(x) then length(x) else 0
 f(t: String) → I64
   uses fs.read
   ←
-  if (if fs.info(t) is Ok(Some(i)) then i.size else 0) ≥ 2 then need((if fs.info(t) is Ok(Some(i)) then i.size else 0)) else 0
--- 10:71: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+  if (if std.fs.info(t) is Ok(Some(i)) then i.size else 0) ≥ 2 then need((if std.fs.info(t) is Ok(Some(i)) then i.size else 0)) else 0
+-- 8:75: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == env.get, by name in a map, twice
-use std.fs
-use std.env
 need(n: I64[2..]) → I64 ← n
 size(p: String) → I64
   uses fs.read
-  ← if fs.readText(p) is Ok(x) then length(x) else 0
+  ← if std.fs.readText(p) is Ok(x) then length(x) else 0
 f(t: String) → I64
   uses env
   ←
-  if length(getOr(map([t], env.get)[0], "")) ≥ 2 then need(length(getOr(map([t], env.get)[0], ""))) else 0
--- 10:60: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+  if length(getOr(map([t], std.env.get)[0], "")) ≥ 2 then need(length(getOr(map([t], std.env.get)[0], ""))) else 0
+-- 8:64: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == fs.info, named lambda
-use std.fs
-use std.env
 need(n: I64[2..]) → I64 ← n
 size(p: String) → I64
   uses fs.read
-  ← if fs.readText(p) is Ok(x) then length(x) else 0
+  ← if std.fs.readText(p) is Ok(x) then length(x) else 0
 f(t: String) → I64
   uses fs.read
   ←
-  look ← (p: String) ↦ fs.info(p)
+  look ← (p: String) ↦ std.fs.info(p)
   if (if map([t], look)[0] is Ok(Some(i)) then i.size else 0) ≥ 2 then need((if map([t], look)[0] is Ok(Some(i)) then i.size else 0)) else 0
--- 11:78: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 9:78: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == fs.list, gap
-use std.fs
-use std.env
 need(n: I64[2..]) → I64 ← n
 size(p: String) → I64
   uses fs.read
-  ← if fs.readText(p) is Ok(x) then length(x) else 0
+  ← if std.fs.readText(p) is Ok(x) then length(x) else 0
 both(k: I64, p: String) → I64
   uses fs.read
-  ← if fs.list(p) is Ok(x) then length(x) + k else 0
+  ← if std.fs.list(p) is Ok(x) then length(x) + k else 0
 f(t: String) → I64
   uses fs.read
   ←
   look ← both(1, _)
   if map([t], look)[0] ≥ 2 then need(map([t], look)[0]) else 0
--- 14:52: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 12:52: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == a parameter, called
 need(n: I64[2..]) → I64 ← n
@@ -133,12 +121,10 @@ f(r: R, t: String) → I64 ←
 -- 5:30: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == a field, a changed record
-use std.fs
-use std.env
 need(n: I64[2..]) → I64 ← n
 size(p: String) → I64
   uses fs.read
-  ← if fs.readText(p) is Ok(x) then length(x) else 0
+  ← if std.fs.readText(p) is Ok(x) then length(x) else 0
 type R ← ⟨read: String → I64, k: I64⟩
 ask(r: R, t: String) → I64 ← r.read(t)
 f(t: String) → I64
@@ -147,7 +133,7 @@ f(t: String) → I64
   r: R ← ⟨read: size, k: 1⟩
   q ← ⟨..r, k: 1⟩
   if ask(q, t) ≥ 2 then need(ask(q, t)) else 0
--- 14:30: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
+-- 12:30: need wants n: I64[2..]; nothing says that 2 ≤ n. Give it a name and compare first: n ← …, then guard 2 ≤ n else …
 
 == a case
 need(n: I64[2..]) → I64 ← n

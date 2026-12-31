@@ -60,10 +60,8 @@ property "two"
 -- 6:12: there is no value lost
 
 == opaque values in what a type is made of, with parameters, second names and several files
-use self.money (Money, Row, Tree, Names)
-use self.rows
 type Held a ← Nothing | Held(a, Held (Array a))
-type Around ← ⟨held: Held String, last: rows.Box Money⟩
+type Around ← ⟨held: Held String, last: Box Money⟩
 property "in the last field of a record"
   for a: Around
     assert a = a
@@ -71,7 +69,7 @@ property "in what a type gets"
   for n: I64, h: Held (Option Money)
     assert n = n
 property "in a type of another file, that has it from a third one"
-  for r: rows.All
+  for r: All
     assert r = r
 property "in a second name"
   for n: Names
@@ -80,10 +78,10 @@ property "in a tree of itself"
   for t: Tree I64
     assert t = t
 property "two of them, and the first one counts"
-  for r: (rows.Seal, Money)
+  for r: (Seal, Money)
     assert r = r
 property "what a type gets counts before what is in it"
-  for r: rows.Sealed Money
+  for r: Sealed Money
     assert r = r
 === money.tes
 pub opaque type Money ← Cents(I64)
@@ -99,15 +97,14 @@ pub type Row ← ⟨n: I64, price: Money⟩
 pub type Tree a ← Leaf | Node(Tree a, a, Tree a, Option Row)
 pub type Names ← Array (String, Money)
 === rows.tes
-use self.money
 pub opaque type Seal ← ⟨n: I64⟩
 pub type Sealed a ← ⟨seal: Seal, of: a⟩
 pub type Box a ← ⟨inner: Array a⟩
-pub type All ← ⟨rows: Array money.Row⟩
--- 6:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
--- 9:18: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
--- 12:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
--- 15:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
--- 18:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
--- 21:10: Seal is opaque: only rows.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
--- 24:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+pub type All ← ⟨rows: Array Row⟩
+-- 4:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 7:18: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 10:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 13:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 16:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that
+-- 19:10: Seal is opaque: only rows.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
+-- 22:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.parse takes, as in 'for a: String, b: Array I64', and call that

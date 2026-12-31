@@ -1,56 +1,92 @@
 # From the file that the checker was given to all files of its program: `use self.report` is report.tes in the same folder.
 
-use std.fs
-use self.lexer (Mistake, Place)
-use self.parser (parse)
-use self.scope (notBuilt)
-use self.syntax
-
 ## name: report for report.tes, "" for the one that was given. file: how messages call it. uses: files of the program. oldGuards: see Parser in parser.tes.
-pub type SourceFile ← ⟨name: String, file: String, uses: Array String, definitions: Array syntax.Definition, oldGuards: Array (String, String)⟩
+pub type SourceFile ← ⟨
+  name: String,
+  file: String,
+  uses: Array String,
+  definitions: Array ParsedDefinition,
+  oldGuards: Array (String, String),
+⟩
 
 ## What stands in a Place for the file that was given.
 pub mainKey ← ""
 
 ## found: each behind those that it uses. mistakes: if there are any, nothing else is said about the program. texts: of all files, by what a Place calls them.
 ## folder: where they stand, "" or with / at its end.
-pub type Loaded ← ⟨folder: String, found: Array SourceFile ← [], mistakes: Array Mistake ← [], texts: Dict String String ← Dict.from([])⟩
+pub type Loaded ← ⟨
+  folder: String,
+  found: Array SourceFile ← [],
+  mistakes: Array Mistake ← [],
+  texts: Dict String String ← Dict.from([]),
+⟩
 
 pub load(path: String, source: String) → Loaded
   uses fs.read
   ←
   own ← must(last(split(path, "/")))
   folder ← slice(path, 0, length(path) - length(own))
-  visit(⟨folder, ..⟩, [if endsWith(own, ".tes") then slice(own, 0, length(own) - 4) else own], "", own, source)
+  visit(
+    ⟨folder, ..⟩,
+    [if endsWith(own, ".tes") then slice(own, 0, length(own) - 4) else own],
+    "",
+    own,
+    source,
+  )
 
 ## chain: the files on the way here, the last one last.
 visit(before: Loaded, chain: Array String, name: String, file: String, source: String) → Loaded
   uses fs.read
   ←
   loaded ← ⟨..before, texts: insert(before.texts, if name = "" then mainKey else file, source)⟩
-  match parse(source, false)
+  match self.parser.parse(source, false)
     Err(mistake) → wrong(loaded, name, mistake.at, mistake.message)
     Ok(⟨definitions, oldGuards⟩) →
       used ← filterMap(definitions, one ↦ match one.shape
         Use(["self", other], _) → Some((other, one.at))
         _ → None)
       all ← follow(loaded, chain, name, used, 0)
-      ⟨..all, found: [..all.found, ⟨name, file, uses: map(used, ((other, _)) ↦ other), definitions, oldGuards⟩]⟩
+      ⟨
+        ..all,
+        found: [
+          ..all.found,
+          ⟨name, file, uses: map(used, ((other, _)) ↦ other), definitions, oldGuards⟩,
+        ],
+      ⟩
 
 ## From number i on, one after the other.
-follow(loaded: Loaded, chain: Array String, name: String, used: Array (String, Place), i: I64) → Loaded
+follow(
+  loaded: Loaded,
+  chain: Array String,
+  name: String,
+  used: Array (String, Place),
+  i: I64,
+) → Loaded
   uses fs.read
   ←
   if i ≥ length(used) then loaded
   else
     (other, at) ← used[i]
     file ← f"{other}.tes"
-    after ← if other ∈ chain then wrong(loaded, name, at, f"files that use each other in a circle are not built yet: {join([..chain, other], " → ")}")
+    after ←
+      if other ∈ chain then
+        wrong(
+          loaded,
+          name,
+          at,
+          f"files that use each other in a circle are not built yet: {join([..chain, other], " → ")}",
+        )
       else if file ∈ loaded.texts then loaded
-      else match fs.readText(f"{loaded.folder}{file}")
+      else match std.fs.readText(f"{loaded.folder}{file}")
         Err(why) → match why
-          InvalidText | LimitExceeded → wrong(loaded, name, at, notBuilt(at, f"{file}: {inWords(why)}").message)
-          _ → wrong(loaded, name, at, f"cannot read the file of self.{other}: {loaded.folder}{file}: {inWords(why)}")
+          InvalidText | LimitExceeded →
+            wrong(loaded, name, at, self.scope.notBuilt(at, f"{file}: {inWords(why)}").message)
+          _ → wrong(
+            loaded,
+            name,
+            at,
+            f"cannot read the file of self.{other}: {loaded.folder}{file}: {inWords(why)}",
+          )
         Ok(text) → visit(loaded, [..chain, other], other, file, text)
     follow(after, chain, name, used, i + 1)
 
@@ -59,10 +95,11 @@ wrong(loaded: Loaded, name: String, at: Place, message: String) → Loaded ←
   ⟨..loaded, mistakes: [..loaded.mistakes, mistake]⟩
 
 ## As the system says it, and with it the compiler.
-pub inWords(why: IOError) → String ← match why
-  NotFound → "No such file or directory"
-  Denied → "Permission denied"
-  InvalidText → "a file that is no UTF-8"
-  LimitExceeded → "a file of more than 8 MiB"
-  Failed(reason) → reason
-  _ → f"{why}"
+pub inWords(why: IOError) → String ←
+  match why
+    NotFound → "No such file or directory"
+    Denied → "Permission denied"
+    InvalidText → "a file that is no UTF-8"
+    LimitExceeded → "a file of more than 8 MiB"
+    Failed(reason) → reason
+    _ → f"{why}"

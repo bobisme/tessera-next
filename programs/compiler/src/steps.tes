@@ -1,14 +1,5 @@
 # compiler types FILE: does with types what the lines of the file say, and shows what comes of it, see ../task.md
 
-use self.fit (couldHaveOrder, expect, hasKinds, intoKinds, isMet, needInside, resultIntoKinds)
-use self.lexer (Mistake, Place, quoted)
-use self.scope (Demand, Locals, Scope, State, noState)
-use self.syntax
-use self.typed
-use self.typed (Expr)
-use self.types (
-  Declared, Shape, Store, Table, Type, belowId, caseText, defaultName, fieldText, isDefault, isKinds, plain, splitFile, withFile)
-
 ## What an attempt that ends with `back` brings back. All that holds a type has to be in here: the number of an unknown means nothing, or another
 ## one, in a store that does not know it.
 type Now ← ⟨state: State, types: Array Type, returns: Option Type⟩
@@ -16,7 +7,13 @@ type Now ← ⟨state: State, types: Array Type, returns: Option Type⟩
 ## last: the type that is being declared. open: what was there before each attempt that has not ended. undone: what the last one had
 ## reached, if it was taken back in the line before.
 type Run ← ⟨
-  now: Now, scope: Scope, last: String ← "", open: Array Now ← [], undone: Option Now ← None, said: Array String ← []⟩
+  now: Now,
+  scope: Scope,
+  last: String ← "",
+  open: Array Now ← [],
+  undone: Option Now ← None,
+  said: Array String ← [],
+⟩
 
 at: Place ← ⟨line: 1, column: 1, ..⟩
 
@@ -24,7 +21,14 @@ numbers(text: String) → Array I64 ← map(words(text), word ↦ must(I64.parse
 
 declare(run: Run, name: String, declared: Declared) → Run ←
   world ← run.scope.world
-  ⟨..run, last: name, scope: ⟨..run.scope, world: ⟨..world, table: ⟨known: insert(world.table.known, name, declared), ..⟩⟩⟩⟩
+  ⟨
+    ..run,
+    last: name,
+    scope: ⟨
+      ..run.scope,
+      world: ⟨..world, table: ⟨known: insert(world.table.known, name, declared), ..⟩⟩,
+    ⟩,
+  ⟩
 
 ## The declaration that began further up, with one part more.
 extend(run: Run, change: Declared → Declared) → Run ←
@@ -34,12 +38,14 @@ add(run: Run, ty: Type) → Run ← ⟨..run, now: ⟨..run.now, types: [..run.n
 say(run: Run, text: String) → Run ← ⟨..run, said: [..run.said, text]⟩
 learned(run: Run, store: Store) → Run ← ⟨..run, now: ⟨..run.now, state: ⟨..run.now.state, store⟩⟩⟩
 
-given(ty: Type) → Expr ← ⟨shape: typed.ExprShape.Local("x"), ty, at⟩
+given(ty: Type) → Expr ← ⟨shape: ExprShape.Local("x"), ty, at⟩
 
 shownValue(store: Store, value: Expr) → String ←
-  shownArm(arm: typed.Arm) → String ← match arm.pattern.shape
-    CaseOf(tag, [⟨shape: Named(name), ty⟩]) → f"{tag} {name}: {show(store, ty)} → [{shownValue(store, arm.body)}]"
-    _ → "another pattern"
+  shownArm(arm: Arm) → String ←
+    match arm.pattern.shape
+      CaseOf(tag, [⟨shape: Named(name), ty⟩]) →
+        f"{tag} {name}: {show(store, ty)} → [{shownValue(store, arm.body)}]"
+      _ → "another pattern"
   what ← match value.shape
     Local(name) → name
     Case(tag, [one]) → f"case {tag} [{shownValue(store, one)}]"
@@ -53,38 +59,84 @@ shownShape(table: Table, store: Store, name: String, arguments: Array Type) → 
   listed(types: Array Type) → String ← join(map(types, showPart(store, _)), " ")
   shape ← match shapeOf(table, store, name, arguments)
     Basic → "basic"
-    Record(fields) → join(["record", ..map(fields, ((field, ty)) ↦ f"{fieldText(field)}{if field ∈ defaults then "=" else ""}: {show(store, ty)}")], "; ")
-    Cases(cases) →
-      join(["cases", ..map(enumerate(cases), ((tag, (case, parts))) ↦ f"{quoted(wordOf(table, name, tag, case), '"')} {listed(parts)}")], "; ")
+    Record(fields) → join(
+      [
+        "record",
+        ..map(fields, ((field, ty)) ↦
+          f"{self.types.fieldText(field)}{if field ∈ defaults then "=" else ""}: {show(store, ty)}"),
+      ],
+      "; ",
+    )
+    Cases(cases) → join(
+      [
+        "cases",
+        ..map(enumerate(cases), ((tag, (case, parts))) ↦
+          f"{self.lexer.quoted(wordOf(table, name, tag, case), '"')} {listed(parts)}"),
+      ],
+      "; ",
+    )
   f"{if hasOrder(table, name) then "ordered " else ""}{if isOpaque(table, name) then "opaque " else ""}{shape}"
 
 shownNames(text: String) → String ←
-  (file, own) ← splitFile(text)
-  below ← belowId(own, text)
-  default ← defaultName(own, "x")
-  join([plain(text), withFile(text), file, own, caseText(text), fieldText(text), f"{isKinds(text)} {isDefault(text)} {isDefault(default)}", below], "; ")
+  (file, own) ← self.types.splitFile(text)
+  below ← self.types.belowId(own, text)
+  default ← self.types.defaultName(own, "x")
+  join(
+    [
+      self.types.plain(text),
+      self.types.withFile(text),
+      file,
+      own,
+      self.types.caseText(text),
+      self.types.fieldText(text),
+      f"{self.types.isKinds(text)} {self.types.isDefault(text)} {self.types.isDefault(default)}",
+      below,
+    ],
+    "; ",
+  )
 
 step(run: Run, line: String) → Run ←
   ⟨state, types, returns⟩ ← run.now
   scope: Scope ← ⟨..run.scope, returns⟩
   store ← state.store
   of(text: String) → Array Type ← map(numbers(text), i ↦ types[i])
-  answer(result: Result State Mistake) → Run ← match result
-    Ok(after) → say(learned(run, after.store), "good")
-    Err(⟨message, at: _⟩) → say(run, message)
+  answer(result: Result State Mistake) → Run ←
+    match result
+      Ok(after) → say(learned(run, after.store), "good")
+      Err(⟨message, at: _⟩) → say(run, message)
   match split(line, "\t")
     # What is declared.
     ["type", name, params, marks] →
       has(mark: String) → Bool ← mark ∈ words(marks)
       world ← scope.world
-      library ← if has("library") then ⟨..world.library, types: insert(world.library.types, name, name)⟩ else world.library
-      declare(⟨..run, scope: ⟨..scope, world: ⟨..world, library⟩⟩⟩, name, ⟨params: words(params), shape: Shape.Basic, ordered: has("ordered"), opaque: has("opaque"), ..⟩)
+      library ←
+        if has("library") then ⟨..world.library, types: insert(world.library.types, name, name)⟩
+        else world.library
+      declare(
+        ⟨..run, scope: ⟨..scope, world: ⟨..world, library⟩⟩⟩,
+        name,
+        ⟨
+          params: words(params),
+          shape: Shape.Basic,
+          ordered: has("ordered"),
+          opaque: has("opaque"),
+          ..,
+        ⟩,
+      )
     ["field", name, ty, ..marks] → extend(run, old ↦
       fields ← if old.shape is Record(fields) then fields else []
-      ⟨..old, shape: Shape.Record([..fields, (name, types[must(I64.parse(ty))])]), defaults: if marks = [] then old.defaults else [..old.defaults, name]⟩)
+      ⟨
+        ..old,
+        shape: Shape.Record([..fields, (name, types[must(I64.parse(ty))])]),
+        defaults: if marks = [] then old.defaults else [..old.defaults, name],
+      ⟩)
     ["case", name, parts, ..word] → extend(run, old ↦
       cases ← if old.shape is Cases(cases) then cases else []
-      ⟨..old, shape: Shape.Cases([..cases, (name, of(parts))]), words: [..old.words, ..map(word, one ↦ (length(cases), one))]⟩)
+      ⟨
+        ..old,
+        shape: Shape.Cases([..cases, (name, of(parts))]),
+        words: [..old.words, ..map(word, one ↦ (length(cases), one))],
+      ⟩)
     ["own", sign, asked] →
       one(word: String) → (String, I64) ←
         (group, i) ← must(cut(word, ":"))
@@ -101,7 +153,14 @@ step(run: Run, line: String) → Run ←
     ["fresh"] →
       (ty, store) ← fresh(store)
       add(learned(run, store), ty)
-    ["put", ty, names, parts] → add(run, substitute(store, map(enumerate(words(names)), ((i, name)) ↦ (name, of(parts)[i])), types[must(I64.parse(ty))]))
+    ["put", ty, names, parts] → add(
+      run,
+      substitute(
+        store,
+        map(enumerate(words(names)), ((i, name)) ↦ (name, of(parts)[i])),
+        types[must(I64.parse(ty))],
+      ),
+    )
 
     # What is done with them.
     ["unify", both] → match unify(store, of(both)[0], of(both)[1])
@@ -109,38 +168,72 @@ step(run: Run, line: String) → Run ←
       Err(after) → say(learned(run, after), "no")
     ["attempt"] → ⟨..run, open: [..run.open, run.now]⟩
     ["keep"] → ⟨..run, open: slice(run.open, 0, length(run.open) - 1)⟩
-    ["back"] → ⟨..run, now: must(last(run.open)), open: slice(run.open, 0, length(run.open) - 1), undone: Some(run.now)⟩
+    ["back"] → ⟨
+      ..run,
+      now: must(last(run.open)),
+      open: slice(run.open, 0, length(run.open) - 1),
+      undone: Some(run.now),
+    ⟩
     ["again"] → ⟨..run, now: must(run.undone), undone: None⟩
     ["peek", ty] → say(run, show(must(run.undone).state.store, types[must(I64.parse(ty))]))
 
     # What is asked.
-    ["show", all] → say(run, join(map(of(all), ty ↦ f"{show(store, ty)}; {showPart(store, ty)}; {exact(store, ty)}; {hasKinds(store, ty)}"), "\n"))
-    ["holds", both] → say(run, match look(store, of(both)[0])
-      Unknown(u) → f"{holds(store, u, of(both)[1])}"
-      _ → "known")
+    ["show", all] → say(
+      run,
+      join(
+        map(of(all), ty ↦
+          f"{show(store, ty)}; {showPart(store, ty)}; {exact(store, ty)}; {self.fit.hasKinds(store, ty)}"),
+        "\n",
+      ),
+    )
+    ["holds", both] → say(
+      run,
+      match look(store, of(both)[0])
+        Unknown(u) → f"{holds(store, u, of(both)[1])}"
+        _ → "known",
+    )
     ["shape", name, arguments] → say(run, shownShape(scope.world.table, store, name, of(arguments)))
     ["names", text] → say(run, shownNames(text))
-    ["group", group, ty] → say(run, f"{belongs(scope.world.table, store, scope.given, group, types[must(I64.parse(ty))])}")
-    ["order", ty] → say(run, getOr(couldHaveOrder(scope, store, types[must(I64.parse(ty))]), "none"))
+    ["group", group, ty] → say(
+      run,
+      f"{belongs(scope.world.table, store, scope.given, group, types[must(I64.parse(ty))])}",
+    )
+    ["order", ty] →
+      say(run, getOr(self.fit.couldHaveOrder(scope, store, types[must(I64.parse(ty))]), "none"))
     ["demand", group, ty] →
       demand: Demand ← ⟨at, group, ty: types[must(I64.parse(ty))], why: "sort"⟩
-      answer(map(isMet(demand, scope, store), _ ↦ state))
-    ["expect", both] → answer(expect(scope, state, at, of(both)[0], of(both)[1]))
-    ["inside", ty] → answer(map(needInside(scope, store, given(types[must(I64.parse(ty))])), _ ↦ state))
-    ["error", both] → match intoKinds(scope, state, at, of(both)[0], given(of(both)[1]))
-      Ok((value, after)) → say(⟨..run, now: ⟨..run.now, state: after⟩⟩, shownValue(after.store, value))
+      answer(map(self.fit.isMet(demand, scope, store), _ ↦ state))
+    ["expect", both] → answer(self.fit.expect(scope, state, at, of(both)[0], of(both)[1]))
+    ["inside", ty] →
+      answer(map(self.fit.needInside(scope, store, given(types[must(I64.parse(ty))])), _ ↦ state))
+    ["error", both] → match self.fit.intoKinds(scope, state, at, of(both)[0], given(of(both)[1]))
+      Ok((value, after)) →
+        say(⟨..run, now: ⟨..run.now, state: after⟩⟩, shownValue(after.store, value))
       Err(⟨message, at: _⟩) → say(run, message)
-    ["result", all, how] → match resultIntoKinds(scope, state, at, of(all)[0], of(all)[1], given(of(all)[2]), how = "handOn")
-      Ok(((value, changed), after)) → say(⟨..run, now: ⟨..run.now, state: after⟩⟩, f"{changed} {shownValue(after.store, value)}")
-      Err(⟨message, at: _⟩) → say(run, message)
+    ["result", all, how] →
+      match self.fit.resultIntoKinds(
+        scope,
+        state,
+        at,
+        of(all)[0],
+        of(all)[1],
+        given(of(all)[2]),
+        how = "handOn",
+      )
+        Ok(((value, changed), after)) → say(
+          ⟨..run, now: ⟨..run.now, state: after⟩⟩,
+          f"{changed} {shownValue(after.store, value)}",
+        )
+        Err(⟨message, at: _⟩) → say(run, message)
     _ → say(run, f"no such step: {line}")
 
 pub done(text: String) → String ←
-  check(_: Scope, _: State, _: Type, _: syntax.Expr) → Result (Expr, State) Mistake ← impossible("no step has expressions in it")
-  first: Scope ← ⟨world: ⟨..⟩, locals: Locals.NoLocals, vars: [], given: [], returns: None, check, ..⟩
-  start: Run ← ⟨now: ⟨state: noState, types: [], returns: None⟩, scope: first, ..⟩
+  check(_: Scope, _: State, _: Type, _: ParsedExpr) → Result (Expr, State) Mistake ←
+    impossible("no step has expressions in it")
+  first: Scope ←
+    ⟨world: ⟨..⟩, locals: Locals.NoLocals, vars: [], given: [], returns: None, check, ..⟩
+  start: Run ← ⟨now: ⟨state: self.scope.noState, types: [], returns: None⟩, scope: first, ..⟩
   join(fold(lines(text), start, step).said, "\n")
 
 test done
-  "an attempt": "fresh\ncon\tI64\t\nattempt\nunify\t0 1\nshow\t0\nback\nshow\t0\npeek\t0\nagain\nshow\t0" ⇒
-    "good\nI64; I64; I64; false\n_; _; _; false\nI64\nI64; I64; I64; false"
+  "an attempt": "fresh\ncon\tI64\t\nattempt\nunify\t0 1\nshow\t0\nback\nshow\t0\npeek\t0\nagain\nshow\t0" ⇒ "good\nI64; I64; I64; false\n_; _; _; false\nI64\nI64; I64; I64; false"

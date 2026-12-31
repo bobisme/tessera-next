@@ -1,7 +1,5 @@
 # Array functions against loops by hand and Rust (bench/arrays.rs): build it, then arrays PART; each part prints a number that needs the whole result.
 # To be subtracted: the part "-0" with the same first letters, which only makes the data. Used by bn-3as.
-use std.cli
-use std.io
 
 range(low: I64, high: I64) → Array I64 ← [..low..<high]
 mixed(n: I64, m: I64) → Array I64 ← map(range(0, n), i ↦ remainder(i × 7919 + i // 7, m))
@@ -69,4 +67,4 @@ work(part: String) → I64 ← match part
 
 main() → Result Unit IOError
   uses args, stdout
-  ← io.print(f"{work(getOr(first(cli.args()), ""))}")
+  ← std.io.print(f"{work(getOr(first(std.cli.args()), ""))}")

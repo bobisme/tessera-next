@@ -2,9 +2,6 @@
 # compares what it makes of each definition with OCaml, so what is not built there may not be in here. Written from the rules in the guide; the tests at the
 # end say what comes out, so `tessera test` on this file asks whether OCaml is right.
 
-use std.fs
-use std.io
-
 type Problem ← Missing(String) | Broken
 type Low ← Low(I64)
 type NoNumber ← NoNumber(String)
@@ -242,14 +239,14 @@ show(names: Array String) → Result Unit IOError
   uses stdout
   ←
   for name in names
-    if isEmpty(name) then () else io.print(f"hello {name}")?
+    if isEmpty(name) then () else std.io.print(f"hello {name}")?
   Ok(())
 
 readAll(paths: Array String) → Result I64 (IOError | Problem)
   uses fs.read
   ←
   for path in paths
-    text ← fs.readText(path)?
+    text ← std.fs.readText(path)?
     guard text ≠ "" else Err(Problem.Missing(path))
   Ok(length(paths))
 

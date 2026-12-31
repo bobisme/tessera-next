@@ -1,17 +1,9 @@
 # compiler tokens FILE, compiler tree FILE and compiler library FILE: what the lexer and the parser find in it, see ../task.md
 # compiler types FILE: steps with types, see steps.tes
 
-use std.cli
-use std.fs
-use std.io
-use self.lexer (Lexeme, Mistake, Part, Token, describe, quoted, read)
-use self.parser (parse)
-use self.steps
-use self.tree
-
 ## The kind of a token, and its value if it has one.
 named(token: Token) → String ←
-  value ← describe(token)
+  value ← self.lexer.describe(token)
   match token
     Int(_) → f"int {value}"
     Float(_) → f"float {value}"
@@ -34,27 +26,31 @@ lexemeLines(lexeme: Lexeme, indent: String) → Array String ←
 
 partLines(part: Part, indent: String) → Array String ←
   match part
-    Letters(letters) → [f"{indent}letters {quoted(letters, '"')}"]
-    Code(lexemes) → [f"{indent}code", ..flatMap(lexemes, lexeme ↦ lexemeLines(lexeme, f"{indent}  "))]
+    Letters(letters) → [f"{indent}letters {self.lexer.quoted(letters, '"')}"]
+    Code(lexemes) →
+      [f"{indent}code", ..flatMap(lexemes, lexeme ↦ lexemeLines(lexeme, f"{indent}  "))]
 
 shown(source: String) → Result String Mistake ←
-  lexemes ← read(source)?
+  lexemes ← self.lexer.read(source)?
   Ok(join(flatMap(lexemes, lexemeLines(_, "")), "\n"))
 
-main() → Result Unit (cli.Exit | IOError)
+main() → Result Unit (std.cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
-  (what, path) ← match cli.args()
+  (what, path) ← match std.cli.args()
     [what, path] if what ∈ ["tokens", "tree", "library", "types"] → (what, path)
-    _ → Err(cli.exit(2, "usage: compiler tokens FILE, compiler tree FILE, compiler library FILE or compiler types FILE"))?
-  source ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
+    _ → Err(std.cli.exit(
+      2,
+      "usage: compiler tokens FILE, compiler tree FILE, compiler library FILE or compiler types FILE",
+    ))?
+  source ← context(std.fs.readText(path), f"reading {path}") → mapErr(why ↦ std.cli.exit(1, why))?
   found ← match what
     "tokens" → shown(source)
-    "types" → Ok(steps.done(source))
-    _ → map(parse(source, what = "library"), found ↦ tree.shown(found.definitions))
+    "types" → Ok(self.steps.done(source))
+    _ → map(self.parser.parse(source, what = "library"), found ↦ self.tree.shown(found.definitions))
   match found
-    Ok(found) → io.print(found)
-    Err(⟨at, message⟩) → Err(cli.exit(1, f"{at.line}:{at.column}: {message}"))
+    Ok(found) → std.io.print(found)
+    Err(⟨at, message⟩) → Err(std.cli.exit(1, f"{at.line}:{at.column}: {message}"))
 
 test "the example of the task"
   wanted ← [
@@ -68,6 +64,6 @@ test "the example of the task"
     "  code",
     "    2:6 lower a",
     "    2:7 glued end",
-    "3:1 first end"
+    "3:1 first end",
   ]
   assert shown("a ← 2*x\nf\"n {a}\"\n") = Ok(join(wanted, "\n"))

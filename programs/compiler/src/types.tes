@@ -1,10 +1,13 @@
 # Types, and how two of them are made equal.
 
-use self.lexer (isInName, quoted, reserved)
-
 ## Con: I64, Array a, a type of the program. Var: the a in a signature, any type, but always the same one.
 ## Unknown: to be found out; what is known of it stands in a Store, and only the one that it comes from, or a later one.
-pub type Type ← Con(String, Array Type) | Tuple(Array Type) | Fun(Array Type, Type) | Var(String) | Unknown(I64)
+pub type Type ←
+  | Con(String, Array Type)
+  | Tuple(Array Type)
+  | Fun(Array Type, Type)
+  | Var(String)
+  | Unknown(I64)
 
 pub i64 ← Type.Con("I64", [])
 pub f64 ← Type.Con("F64", [])
@@ -35,14 +38,16 @@ type Slot ← Open(I64) | Known(Type)
 
 ## What is known of each Unknown, by its number. To try something out, keep the old store and go on with the new one, or not.
 pub opaque type Store ← ⟨slots: Array Slot⟩
-  pub fresh(⟨slots⟩: Store) → (Type, Store) ← (Type.Unknown(length(slots)), ⟨slots: [..slots, Slot.Open(1)]⟩)
+  pub fresh(⟨slots⟩: Store) → (Type, Store) ←
+    (Type.Unknown(length(slots)), ⟨slots: [..slots, Slot.Open(1)]⟩)
 
   ## What is known so far, at the top. Two unknowns that are the same have the same number here.
-  pub look(store: Store, ty: Type) → Type ← match ty
-    Unknown(u) → match store.slots[u]
-      Known(next) → look(store, next)
-      Open(_) → ty
-    _ → ty
+  pub look(store: Store, ty: Type) → Type ←
+    match ty
+      Unknown(u) → match store.slots[u]
+        Known(next) → look(store, next)
+        Open(_) → ty
+      _ → ty
 
   learn(⟨slots⟩: Store, u: I64, ty: Type) → Store ← ⟨slots: must(set(slots, u, Slot.Known(ty)))⟩
 
@@ -73,26 +78,29 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
       Fun(params, result) → Type.Fun(inside(params), final(store, result))
       Unknown(_) → Type.Var("_")
 
-  pub holds(store: Store, u: I64, ty: Type) → Bool ← match look(store, ty)
-    Unknown(other) → other = u
-    Con(_, parts) | Tuple(parts) → any(parts, holds(store, u, _))
-    Fun(params, result) → holds(store, u, result) ∨ any(params, holds(store, u, _))
-    Var(_) → false
+  pub holds(store: Store, u: I64, ty: Type) → Bool ←
+    match look(store, ty)
+      Unknown(other) → other = u
+      Con(_, parts) | Tuple(parts) → any(parts, holds(store, u, _))
+      Fun(params, result) → holds(store, u, result) ∨ any(params, holds(store, u, _))
+      Var(_) → false
 
   ## Err: they do not fit. It holds what was learned before that was seen, for the message.
-  pub unify(store: Store, a: Type, b: Type) → Result Store Store ← match (look(store, a), look(store, b))
-    (Unknown(u), Unknown(v)) → Ok(if u = v then store else join(store, u, v))
-    (Unknown(u), other) | (other, Unknown(u)) → if holds(store, u, other) then Err(store) else Ok(learn(store, u, other))
-    (Con(name, xs), Con(other, ys)) if name = other → unifyAll(store, xs, ys, 0)
-    (Tuple(xs), Tuple(ys)) → unifyAll(store, xs, ys, 0)
-    (Fun(xs, x), Fun(ys, y)) if length(xs) = length(ys) → unify(unifyAll(store, xs, ys, 0)?, x, y)
-    (Var(name), Var(other)) if name = other → Ok(store)
-    _ → Err(store)
+  pub unify(store: Store, a: Type, b: Type) → Result Store Store ←
+    match (look(store, a), look(store, b))
+      (Unknown(u), Unknown(v)) → Ok(if u = v then store else join(store, u, v))
+      (Unknown(u), other) | (other, Unknown(u)) →
+        if holds(store, u, other) then Err(store) else Ok(learn(store, u, other))
+      (Con(name, xs), Con(other, ys)) if name = other → unifyAll(store, xs, ys, 0)
+      (Tuple(xs), Tuple(ys)) → unifyAll(store, xs, ys, 0)
+      (Fun(xs, x), Fun(ys, y)) if length(xs) = length(ys) → unify(unifyAll(store, xs, ys, 0)?, x, y)
+      (Var(name), Var(other)) if name = other → Ok(store)
+      _ → Err(store)
 
   ## By number, since an array of pairs would cost more than all the rest.
   unifyAll(store: Store, xs: Array Type, ys: Array Type, i: I64) → Result Store Store ←
-    if length(xs) ≠ length(ys) then Err(store) else if i = length(xs) then Ok(store)
-    else unifyAll(unify(store, xs[i], ys[i])?, xs, ys, i + 1)
+    if length(xs) ≠ length(ys) then Err(store)
+    else if i = length(xs) then Ok(store) else unifyAll(unify(store, xs[i], ys[i])?, xs, ys, i + 1)
 
   ## For people: the names as a program writes them.
   pub show(store: Store, ty: Type) → String ← shown(store, ty, plain)
@@ -145,7 +153,7 @@ pub plain(name: String) → String ←
 
 withoutFile(text: String) → String ←
   runes ← toRunes(text)
-  start(i: I64) → I64 ← if i > 0 ∧ isInName(runes[i - 1]) then start(i - 1) else i
+  start(i: I64) → I64 ← if i > 0 ∧ self.lexer.isInName(runes[i - 1]) then start(i - 1) else i
   String.from(slice(runes, 0, start(length(runes))))
 
 ## report.Row
@@ -158,14 +166,20 @@ pub isKinds(name: String) → Bool ← startsWith(name, "(")
 pub isUnknown(store: Store, ty: Type) → Bool ← look(store, ty) is Unknown(_)
 
 ## Several kinds of errors have a case for each type: the text of cli.Exit is Exit.
-pub caseText(name: String) → String ← match cut(name, ".")
-  Some((_, own)) → own
-  None → name
+pub caseText(name: String) → String ←
+  match cut(name, ".")
+    Some((_, own)) → own
+    None → name
 
 ## The name of a field as a program writes it.
 pub fieldText(name: String) → String ←
   runes ← toRunes(name)
-  if all(runes, isInName) ∧ ¬isUpper(runes[0]) ∧ ¬isDigit(runes[0]) ∧ name ∉ reserved then name else quoted(name, '"')
+  if all(runes, self.lexer.isInName)
+    ∧ ¬isUpper(runes[0])
+    ∧ ¬isDigit(runes[0])
+    ∧ name ∉ self.lexer.reserved then
+    name
+  else self.lexer.quoted(name, '"')
 
 ## The default of a field, among the constants, or among the functions if the type has parameters. A function Mark.stars can stand below the
 ## type, too, so this one is Mark.stars=
@@ -184,67 +198,99 @@ pub type Shape ← Record(Array (String, Type)) | Cases(Array (String, Array Typ
 ## defaults: the fields that have one. opaque: other files do not see what is in it. own: + - × < 0 1 below it, for two of it, and the groups
 ## that they ask of its parameters: Ord for the first. closed: a type of the program without pub, so nothing with pub may show it.
 pub type Declared ← ⟨
-  params: Array String, shape: Shape, ordered: Bool ← false, words: Array (I64, String) ← [], defaults: Array String ← [], opaque: Bool ← false,
-  own: Array (String, Array (String, I64)) ← [], closed: Bool ← false⟩
+  params: Array String,
+  shape: Shape,
+  ordered: Bool ← false,
+  words: Array (I64, String) ← [],
+  defaults: Array String ← [],
+  opaque: Bool ← false,
+  own: Array (String, Array (String, I64)) ← [],
+  closed: Bool ← false,
+⟩
 
 ## known: those of the library and of all files that are declared. new: those of the file that is being declared. They go to the others when it is done:
 ## in one Dict, each file would copy all those before it.
-pub type Table ← ⟨known: Dict String Declared ← Dict.from([]), new: Dict String Declared ← Dict.from([])⟩
-  pub entry(table: Table, name: String) → Option Declared ← match table.known[name]
-    Some(declared) → Some(declared)
-    None → table.new[name]
+pub type Table ←
+  ⟨known: Dict String Declared ← Dict.from([]), new: Dict String Declared ← Dict.from([])⟩
+  pub entry(table: Table, name: String) → Option Declared ←
+    match table.known[name]
+      Some(declared) → Some(declared)
+      None → table.new[name]
 
   ## With these types in the place of its parameters.
-  pub shapeOf(table: Table, store: Store, name: String, arguments: Array Type) → Shape ← match entry(table, name)
-    _ if isKinds(name) → Shape.Cases(map(arguments, kind ↦ (exact(store, kind), [kind])))
-    None → Shape.Basic
-    Some(declared) if isEmpty(declared.params) → declared.shape
-    Some(declared) →
-      vars ← zipped(declared.params, arguments)
-      match declared.shape
-        Basic → Shape.Basic
-        Record(fields) → Shape.Record(map(fields, ((field, ty)) ↦ (field, substitute(store, vars, ty))))
-        Cases(cases) → Shape.Cases(map(cases, ((case, parts)) ↦ (case, map(parts, part ↦ substitute(store, vars, part)))))
+  pub shapeOf(table: Table, store: Store, name: String, arguments: Array Type) → Shape ←
+    match entry(table, name)
+      _ if isKinds(name) → Shape.Cases(map(arguments, kind ↦ (exact(store, kind), [kind])))
+      None → Shape.Basic
+      Some(declared) if isEmpty(declared.params) → declared.shape
+      Some(declared) →
+        vars ← zipped(declared.params, arguments)
+        match declared.shape
+          Basic → Shape.Basic
+          Record(fields) →
+            Shape.Record(map(fields, ((field, ty)) ↦ (field, substitute(store, vars, ty))))
+          Cases(cases) → Shape.Cases(map(cases, ((case, parts)) ↦
+            (case, map(parts, part ↦ substitute(store, vars, part)))))
 
   pub hasOrder(table: Table, name: String) → Bool ← entry(table, name) is Some(d) ∧ d.ordered
   pub isOpaque(table: Table, name: String) → Bool ← entry(table, name) is Some(d) ∧ d.opaque
   pub isClosed(table: Table, name: String) → Bool ← entry(table, name) is Some(d) ∧ d.closed
-  pub wordsOf(table: Table, name: String) → Array (I64, String) ← getOr(map(entry(table, name), .words), [])
-  pub defaultsOf(table: Table, name: String) → Array String ← getOr(map(entry(table, name), .defaults), [])
+  pub wordsOf(table: Table, name: String) → Array (I64, String) ←
+    getOr(map(entry(table, name), .words), [])
+  pub defaultsOf(table: Table, name: String) → Array String ←
+    getOr(map(entry(table, name), .defaults), [])
 
   ## What stands below this type for a sign, by what it asks of the parameters.
-  pub ownOperation(table: Table, name: String, sign: String) → Option (Array (String, I64)) ← match entry(table, name)
-    Some(d) → valueOf(sign, d.own)
-    None → None
+  pub ownOperation(table: Table, name: String, sign: String) → Option (Array (String, I64)) ←
+    match entry(table, name)
+      Some(d) → valueOf(sign, d.own)
+      None → None
 
   ## What stands in a text for a case of this type: its word, or its name.
   pub wordOf(table: Table, typeName: String, tag: I64, case: String) → String ←
     getOr(valueOf(tag, wordsOf(table, typeName)), caseText(case))
 
   ## Does a type belong to a group such as Ord? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0.
-  pub belongs(table: Table, store: Store, given: Array (String, String), group: String, ty: Type) → Bool ←
+  pub belongs(
+    table: Table,
+    store: Store,
+    given: Array (String, String),
+    group: String,
+    ty: Type,
+  ) → Bool ←
     isOk(belonging(table, store, given, group, ty))
 
   ## Err: it does not, or there are too many types in it to say so.
-  pub belonging(table: Table, store: Store, given: Array (String, String), group: String, ty: Type) → Result Unit Lacks ←
+  pub belonging(
+    table: Table,
+    store: Store,
+    given: Array (String, String),
+    group: String,
+    ty: Type,
+  ) → Result Unit Lacks ←
     map(isIn(table, store, given, group, ⟨types: [], left: mostTypes(table)⟩, ty), _ ↦ ())
 
   ## The first few types that such a type leads to.
   leadsTo(table: Table, store: Store, ty: Type) → Array Type ←
-    go(waiting: Array Type, seen: Array Type, found: Array Type) → Array Type ← match waiting
-      [] → found
-      _ if length(found) = 3 → found
-      [first, ..rest] →
-        one ← final(store, first)
-        match one
-          Tuple(parts) → go([..rest, ..parts], seen, found)
-          Fun(params, result) → go([..rest, ..params, result], seen, found)
-          Con(name, parts) if one ∉ seen → match shapeOf(table, store, name, parts)
-            Basic → go([..rest, ..parts], [..seen, one], found)
-            shape →
-              isShown ← ¬isEmpty(parts) ∧ name ∉ ["Option", "Result"] ∧ ¬isKinds(name)
-              go([..rest, ..parts, ..heldBy(shape, parts)], [..seen, one], if isShown then [..found, one] else found)
-          Con(_, _) | Var(_) | Unknown(_) → go(rest, seen, found)
+    go(waiting: Array Type, seen: Array Type, found: Array Type) → Array Type ←
+      match waiting
+        [] → found
+        _ if length(found) = 3 → found
+        [first, ..rest] →
+          one ← final(store, first)
+          match one
+            Tuple(parts) → go([..rest, ..parts], seen, found)
+            Fun(params, result) → go([..rest, ..params, result], seen, found)
+            Con(name, parts) if one ∉ seen → match shapeOf(table, store, name, parts)
+              Basic → go([..rest, ..parts], [..seen, one], found)
+              shape →
+                isShown ← ¬isEmpty(parts) ∧ name ∉ ["Option", "Result"] ∧ ¬isKinds(name)
+                go(
+                  [..rest, ..parts, ..heldBy(shape, parts)],
+                  [..seen, one],
+                  if isShown then [..found, one] else found,
+                )
+            Con(_, _) | Var(_) | Unknown(_) → go(rest, seen, found)
     go([ty], [], [])
 
   ## For messages: what to do about it. A text and a toJson can be written by hand for the type that contains itself; an = cannot.
@@ -269,7 +315,14 @@ pub type Table ← ⟨known: Dict String Declared ← Dict.from([]), new: Dict S
   ## Err: it does not belong. Else the types that were looked at so far, each once for each group, since after one that does not belong the
   ## answer is known. So a type that contains itself is no problem, nor one that is in many others. All ways hand this on, also those through
   ## what an operator below a type asks of its parameters: they can lead back.
-  isIn(table: Table, store: Store, given: Array (String, String), group: String, seen: Seen, ty: Type) → Result Seen Lacks ←
+  isIn(
+    table: Table,
+    store: Store,
+    given: Array (String, String),
+    group: String,
+    seen: Seen,
+    ty: Type,
+  ) → Result Seen Lacks ←
     match (group, look(store, ty))
       ("Eq" | "Key", _) → comparable(table, store, given, group = "Key", seen, ty)
       ("Sum", Var(name)) if ("Num", name) ∈ given → Ok(seen)
@@ -282,15 +335,33 @@ pub type Table ← ⟨known: Dict String Declared ← Dict.from([]), new: Dict S
       _ → Err(Lacks.It)
 
   ## All these stand below the type, and its parameters are what they ask for.
-  hasAll(table: Table, store: Store, given: Array (String, String), group: String, signs: Array String, seen: Seen, ty: Type) → Result Seen Lacks ←
+  hasAll(
+    table: Table,
+    store: Store,
+    given: Array (String, String),
+    group: String,
+    signs: Array String,
+    seen: Seen,
+    ty: Type,
+  ) → Result Seen Lacks ←
     match look(store, ty)
       Con(name, parts) →
         own ← filterMap(signs, sign ↦ ownOperation(table, name, sign))
-        if length(own) < length(signs) then Err(Lacks.It) else if (group, ty) ∈ seen.types then Ok(seen)
-        else tryFold(flatMap(own, asked ↦ asked), adding(store, seen, group, ty)?, (all, (wanted, i)) ↦ isIn(table, store, given, wanted, all, parts[i]))
+        if length(own) < length(signs) then Err(Lacks.It)
+        else if (group, ty) ∈ seen.types then Ok(seen)
+        else
+          tryFold(flatMap(own, asked ↦ asked), adding(store, seen, group, ty)?, (all, (wanted, i)) ↦
+            isIn(table, store, given, wanted, all, parts[i]))
       _ → Err(Lacks.It)
 
-  comparable(table: Table, store: Store, given: Array (String, String), key: Bool, seen: Seen, ty: Type) → Result Seen Lacks ←
+  comparable(
+    table: Table,
+    store: Store,
+    given: Array (String, String),
+    key: Bool,
+    seen: Seen,
+    ty: Type,
+  ) → Result Seen Lacks ←
     group ← if key then "Key" else "Eq"
     each(before: Seen, parts: Array Type) → Result Seen Lacks ←
       tryFold(parts, before, (all, part) ↦ comparable(table, store, given, key, all, part))
@@ -313,14 +384,22 @@ pub type Table ← ⟨known: Dict String Declared ← Dict.from([]), new: Dict S
             Cases(cases) → each(inside, flatMap(cases, case ↦ case.1))
 
   ## Of a type whose cases have an order, all that they hold has one. A type with a < below it has no such cases.
-  isOrdered(table: Table, store: Store, given: Array (String, String), seen: Seen, ty: Type) → Result Seen Lacks ←
+  isOrdered(
+    table: Table,
+    store: Store,
+    given: Array (String, String),
+    seen: Seen,
+    ty: Type,
+  ) → Result Seen Lacks ←
     each(before: Seen, parts: Array Type) → Result Seen Lacks ←
       tryFold(parts, before, (all, part) ↦ isOrdered(table, store, given, all, part))
     match look(store, ty)
-      Con("I64" | "F64" | "String" | "Rune" | "date.Date" | "time.Timestamp", _) | Unknown(_) → Ok(seen)
+      Con("I64" | "F64" | "String" | "Rune" | "date.Date" | "time.Timestamp", _) | Unknown(_) →
+        Ok(seen)
       Var(name) → seenIf(("Ord", name) ∈ given, seen)
       Con("Descending", parts) | Tuple(parts) → each(seen, parts)
-      Con(name, _) if isSome(ownOperation(table, name, "<")) → hasAll(table, store, given, "Ord", ["<"], seen, ty)
+      Con(name, _) if isSome(ownOperation(table, name, "<")) →
+        hasAll(table, store, given, "Ord", ["<"], seen, ty)
       Con(name, parts) if hasOrder(table, name) →
         if ("Ord", ty) ∈ seen.types then Ok(seen)
         else match shapeOf(table, store, name, parts)
@@ -334,9 +413,10 @@ pub type Lacks ← It | AnEnd
 ## The groups, and the types that were asked about them; and how many more with parameters there may be.
 type Seen ← ⟨types: Array (String, Type), left: I64⟩
 
-adding(store: Store, seen: Seen, group: String, ty: Type) → Result Seen Lacks ← match within(store, seen.left, ty)
-  Some(left) → Ok(⟨types: [..seen.types, (group, ty)], left⟩)
-  None → Err(Lacks.AnEnd)
+adding(store: Store, seen: Seen, group: String, ty: Type) → Result Seen Lacks ←
+  match within(store, seen.left, ty)
+    Some(left) → Ok(⟨types: [..seen.types, (group, ty)], left⟩)
+    None → Err(Lacks.AnEnd)
 
 seenIf(good: Bool, seen: Seen) → Result Seen Lacks ← if good then Ok(seen) else Err(Lacks.It)
 
@@ -352,7 +432,8 @@ pub within(store: Store, left: I64, ty: Type) → Option I64 ←
     if n ≤ 0 ∨ deep = 0 then 0
     else match look(store, one)
       Con(_, parts) | Tuple(parts) → fold(parts, n - 1, (more, part) ↦ size(more, deep - 1, part))
-      Fun(params, result) → fold([..params, result], n - 1, (more, part) ↦ size(more, deep - 1, part))
+      Fun(params, result) →
+        fold([..params, result], n - 1, (more, part) ↦ size(more, deep - 1, part))
       Var(_) | Unknown(_) → n - 1
   match look(store, ty)
     Con(_, []) → Some(left)
@@ -361,18 +442,18 @@ pub within(store: Store, left: I64, ty: Type) → Option I64 ←
     _ → if left > 0 then Some(left - 1) else None
 
 ## What a value of this shape holds. parts: what its type stands with, for one that only the runtime knows.
-pub heldBy(shape: Shape, parts: Array Type) → Array Type ← match shape
-  Record(fields) → map(fields, field ↦ field.1)
-  Cases(cases) → flatMap(cases, case ↦ case.1)
-  Basic → parts
+pub heldBy(shape: Shape, parts: Array Type) → Array Type ←
+  match shape
+    Record(fields) → map(fields, field ↦ field.1)
+    Cases(cases) → flatMap(cases, case ↦ case.1)
+    Basic → parts
 
 # ---------------------------------------------------------------- tests
 
 ## So many unknowns in an empty store.
-unknowns(n: I64) → (Array Type, Store) ←
-  fold(0..<n, ([], empty), ((found, store), _) ↦
-    (one, store) ← fresh(store)
-    ([..found, one], store))
+unknowns(n: I64) → (Array Type, Store) ← fold(0..<n, ([], empty), ((found, store), _) ↦
+  (one, store) ← fresh(store)
+  ([..found, one], store))
 
 test plain
   "of another file": "report/Row" ⇒ "Row"
@@ -391,7 +472,10 @@ test "what is learned goes through all that are the same"
   store ← must(unify(store, array(found[1]), array(found[2])))
   assert show(store, Type.Fun([found[0]], found[2])) = "_ → _"
   store ← must(unify(store, found[2], option(i64)))
-  assert show(store, Type.Fun(found, found[0])) = "(Option I64, Option I64, Option I64) → (Option I64)"
+  assert show(
+    store,
+    Type.Fun(found, found[0]),
+  ) = "(Option I64, Option I64, Option I64) → (Option I64)"
 
 test "nothing contains itself"
   (found, store) ← unknowns(2)
@@ -410,32 +494,66 @@ test "a failure keeps what was learned before it, and the old store does not"
   assert show(store, wanted) = "(_, I64)"
 
 test "the brackets of functions"
-  assert show(empty, Type.Fun([Type.Tuple([i64, bool])], array(i64))) = "((I64, Bool)) → (Array I64)"
+  assert show(
+    empty,
+    Type.Fun([Type.Tuple([i64, bool])], array(i64)),
+  ) = "((I64, Bool)) → (Array I64)"
   assert show(empty, Type.Fun([], Type.Fun([i64], unit))) = "() → (I64 → Unit)"
   assert show(empty, array(Type.Fun([Type.Fun([i64], i64)], i64))) = "Array ((I64 → I64) → I64)"
 
 test "groups"
-  tree: Declared ← ⟨params: ["a"], shape: Shape.Cases([("Leaf", []), ("Node", [Type.Con("Tree", [Type.Var("a")]), Type.Var("a")])]), ordered: true, ..⟩
+  tree: Declared ← ⟨
+    params: ["a"],
+    shape: Shape.Cases([
+      ("Leaf", []),
+      ("Node", [Type.Con("Tree", [Type.Var("a")]), Type.Var("a")]),
+    ]),
+    ordered: true,
+    ..,
+  ⟩
   table: Table ← ⟨known: Dict.from([("Tree", tree)]), ..⟩
   of(ty: Type) → Type ← Type.Con("Tree", [ty])
   assert belongs(table, empty, [], "Ord", of(i64))
   assert ¬belongs(table, empty, [], "Ord", of(bool))
-  assert belongs(table, empty, [], "Eq", of(bool)) ∧ belongs(table, empty, [], "Eq", of(f64)) ∧ ¬belongs(table, empty, [], "Key", of(f64))
-  assert belongs(table, empty, [("Key", "k")], "Eq", Type.Var("k")) ∧ ¬belongs(table, empty, [("Eq", "k")], "Key", Type.Var("k"))
+  assert belongs(table, empty, [], "Eq", of(bool))
+    ∧ belongs(table, empty, [], "Eq", of(f64))
+    ∧ ¬belongs(table, empty, [], "Key", of(f64))
+  assert belongs(table, empty, [("Key", "k")], "Eq", Type.Var("k"))
+    ∧ ¬belongs(table, empty, [("Eq", "k")], "Key", Type.Var("k"))
 
 test "what stands below a type, and leads back to it"
   # Tree a ← Leaf < Node(Own (Tree a)), and Grow a with Own (Grow (Array a)): the < of Own asks for the order of its parameter.
-  cases(inside: Type) → Declared ← ⟨params: ["a"], shape: Shape.Cases([("Leaf", []), ("Node", [Type.Con("Own", [inside])])]), ordered: true, ..⟩
-  own: Declared ← ⟨params: ["a"], shape: Shape.Basic, own: [("<", [("Ord", 0)]), ("+", [("Num", 0)]), ("0", [])], ..⟩
+  cases(inside: Type) → Declared ← ⟨
+    params: ["a"],
+    shape: Shape.Cases([("Leaf", []), ("Node", [Type.Con("Own", [inside])])]),
+    ordered: true,
+    ..,
+  ⟩
+  own: Declared ← ⟨
+    params: ["a"],
+    shape: Shape.Basic,
+    own: [("<", [("Ord", 0)]), ("+", [("Num", 0)]), ("0", [])],
+    ..,
+  ⟩
   # Those of the file that is being declared count as the others do.
-  new ← Dict.from([("Tree", cases(Type.Con("Tree", [Type.Var("a")]))), ("Grow", cases(Type.Con("Grow", [array(Type.Var("a"))])))])
+  new ← Dict.from([
+    ("Tree", cases(Type.Con("Tree", [Type.Var("a")]))),
+    ("Grow", cases(Type.Con("Grow", [array(Type.Var("a"))]))),
+  ])
   table: Table ← ⟨known: Dict.from([("Own", own)]), new⟩
-  has(group: String, name: String, inside: Type) → Bool ← belongs(table, empty, [], group, Type.Con(name, [inside]))
-  assert has("Ord", "Tree", i64) ∧ ¬has("Ord", "Grow", i64) ∧ has("Ord", "Own", i64) ∧ ¬has("Ord", "Own", bool)
+  has(group: String, name: String, inside: Type) → Bool ←
+    belongs(table, empty, [], group, Type.Con(name, [inside]))
+  assert has("Ord", "Tree", i64)
+    ∧ ¬has("Ord", "Grow", i64)
+    ∧ has("Ord", "Own", i64)
+    ∧ ¬has("Ord", "Own", bool)
   assert has("Sum", "Own", i64) ∧ ¬has("Sum", "Own", string) ∧ ¬has("Num", "Own", i64)
 
 test "the result of a function is made equal behind its parameters"
   (found, store) ← unknowns(2)
   want ← Type.Fun([found[0]], found[1])
-  assert show(must(unify(store, want, Type.Fun([i64], array(found[0])))), want) = "I64 → (Array I64)"
+  assert show(
+    must(unify(store, want, Type.Fun([i64], array(found[0])))),
+    want,
+  ) = "I64 → (Array I64)"
   assert unify(store, Type.Fun([i64], bool), Type.Fun([i64], string)) is Err(_)

@@ -1,18 +1,17 @@
-use self.stock
-
 ## Fewer than these are marked.
 pub enough ← 5
 
 line(name: String, cells: Array String) → String ←
   f"{padEnd(name, 10, ' ')}{join(map(cells, padStart(_, 7, ' ')), "")}"
 
-numbers(name: String, came: I64, went: I64) → String ← line(name, [f"{came}", f"{went}", f"{came - went}"])
+numbers(name: String, came: I64, went: I64) → String ←
+  line(name, [f"{came}", f"{went}", f"{came - went}"])
 
-rowLine(row: stock.Row) → String ←
-  mark ← if stock.left(row) < enough then " low" else ""
+rowLine(row: Row) → String ←
+  mark ← if self.stock.left(row) < enough then " low" else ""
   f"{numbers(row.item, row.came, row.went)}{mark}"
 
-pub overview(rows: Array stock.Row) → String ←
+pub overview(rows: Array Row) → String ←
   total ← numbers("total", sum(rows[].came), sum(rows[].went))
   join([line("item", ["in", "out", "left"]), ..map(rows, rowLine), total], "\n")
 

@@ -1,13 +1,9 @@
 # Files, folders and variables. The suite makes a folder for each run (outside_files), starts this with its name, and looks at what is left.
-use std.cli
-use std.env
-use std.fs
-use std.io
 
 info(path: String) → String
   uses fs.read
-  ← match fs.info(path)
-    Ok(Some(i)) if i.kind = fs.Kind.File → f"{i}"
+  ← match std.fs.info(path)
+    Ok(Some(i)) if i.kind = std.fs.Kind.File → f"{i}"
     Ok(Some(i)) → f"{i.kind}"
     other → f"{other}"
 
@@ -15,7 +11,7 @@ named(paths: Array String, what: String → String) → Array String ← map(pat
 
 older(a: String, b: String) → Result Bool IOError
   uses fs.read
-  ← match (fs.info(a)?, fs.info(b)?)
+  ← match (std.fs.info(a)?, std.fs.info(b)?)
     (Some(i), Some(j)) → Ok(i.changed < j.changed)
     _ → Err(IOError.NotFound)
 
@@ -24,40 +20,40 @@ doubled(text: String, times: I64) → String ← if times ≤ 0 then text else d
 changes() → Result Unit IOError
   uses fs.read, fs.write, fs.remove, stdout
   ←
-  io.print("writeText")?
-  for line in named(["a", "to_rights", "nowhere", "written", "", "inner", "a/b", "missing/b", "missing/", "locked/x", "read_only", "circle", "/dev/full", "\0"], path ↦ f"{fs.writeText(path, "whole\n")}")
-    io.print(line)?
-  io.print(f"listed: {fs.writeText("listed", "whole\n")} {fs.writeText("in_listed/unlisted", "whole\n")}")?
+  std.io.print("writeText")?
+  for line in named(["a", "to_rights", "nowhere", "written", "", "inner", "a/b", "missing/b", "missing/", "locked/x", "read_only", "circle", "/dev/full", "\0"], path ↦ f"{std.fs.writeText(path, "whole\n")}")
+    std.io.print(line)?
+  std.io.print(f"listed: {std.fs.writeText("listed", "whole\n")} {std.fs.writeText("in_listed/unlisted", "whole\n")}")?
   # 8 MiB, and one byte more.
   most ← doubled("12345678", 20)
-  io.print(f"{fs.writeText("most", most)} {map(fs.info("most"), found ↦ map(found, i ↦ i.size))} {fs.writeText("a", f"{most}9")} {fs.readText("a")} {fs.writeText("written", "")}")?
-  io.print("rename")?
+  std.io.print(f"{std.fs.writeText("most", most)} {map(std.fs.info("most"), found ↦ map(found, i ↦ i.size))} {std.fs.writeText("a", f"{most}9")} {std.fs.readText("a")} {std.fs.writeText("written", "")}")?
+  std.io.print("rename")?
   pairs ← [
     ("plain", "empty"), ("written", "new/moved"), ("to_a", "still_to_a"), ("kept", "kept"), ("missing", "a"), ("a/b", "c"), ("", "a"), ("a\0", "b"), ("a", "missing/b"),
     ("a", ""), ("a", "a/b"), ("inner", "a"), ("a", "inner"), ("new", "inner"), ("new", "new/x/in"), ("a", "locked/x"), ("a", "b\0")]
   for (old, new) in pairs
-    io.print(f"{old} to {new}: {fs.rename(old, new)}")?
-  io.print("remove")?
-  for line in named(["most", "to_kept", "inner/x", "inner", "inner/", "missing", "", "a/b", "read_only", "pipe", "locked/x", ".", "a\0"], path ↦ f"{fs.remove(path)}")
-    io.print(line)?
-  io.print("removeAll")?
-  for line in named(["tree", "tree", "new/x//", "also_kept", "also_kept/", "a", "a/b", "locked/x", "fixed/f", "new/.", "missing/.", "inner/..", "", "a\0"], path ↦ f"{fs.removeAll(path)}")
-    io.print(line)?
+    std.io.print(f"{old} to {new}: {std.fs.rename(old, new)}")?
+  std.io.print("remove")?
+  for line in named(["most", "to_kept", "inner/x", "inner", "inner/", "missing", "", "a/b", "read_only", "pipe", "locked/x", ".", "a\0"], path ↦ f"{std.fs.remove(path)}")
+    std.io.print(line)?
+  std.io.print("removeAll")?
+  for line in named(["tree", "tree", "new/x//", "also_kept", "also_kept/", "a", "a/b", "locked/x", "fixed/f", "new/.", "missing/.", "inner/..", "", "a\0"], path ↦ f"{std.fs.removeAll(path)}")
+    std.io.print(line)?
   Ok(())
 
 linesOf(long: String) → Result Unit IOError
   uses fs.read, fs.write, fs.remove, stdout
   ←
-  io.print("lines")?
-  fs.writeText("cut", "\n\r\n\ra\r")?
-  io.print(f"{toArray(fs.lines("cut"))}")?
-  for line in named(["cut", "a", "bad", "", "inner", "locked", "missing", "a/b", "a\0"], path ↦ f"{fold(fs.lines(path), 0, (n, _) ↦ n + 1)}")
-    io.print(line)?
+  std.io.print("lines")?
+  std.fs.writeText("cut", "\n\r\n\ra\r")?
+  std.io.print(f"{toArray(std.fs.lines("cut"))}")?
+  for line in named(["cut", "a", "bad", "", "inner", "locked", "missing", "a/b", "a\0"], path ↦ f"{fold(std.fs.lines(path), 0, (n, _) ↦ n + 1)}")
+    std.io.print(line)?
   # Another mistake comes between opening and reading.
-  failed ← fs.lines(long)
-  other ← fs.append("inner", "")
-  io.print(f"{toArray(failed)} {other}")?
-  fs.remove("cut")
+  failed ← std.fs.lines(long)
+  other ← std.fs.append("inner", "")
+  std.io.print(f"{toArray(failed)} {other}")?
+  std.fs.remove("cut")
 
 longLines() → Result Unit IOError
   uses fs.read, fs.write, fs.remove, stdout
@@ -66,49 +62,49 @@ longLines() → Result Unit IOError
   # More than the runtime reads at once, so that something stands across its border, whatever it is.
   own ← map(0..<1300, i ↦ ["", "a", long, "é", "\ré"][remainder(i, 5)])
   for (behind, last) in [("\n", ""), ("\n", "\n"), ("\r\n", "\r\n")]
-    fs.writeText("cut", f"é{join(own, behind)}{last}")?
-    io.print(f"{toArray(fs.lines("cut")) = Ok(["é", ..drop(own, 1)])}")?
+    std.fs.writeText("cut", f"é{join(own, behind)}{last}")?
+    std.io.print(f"{toArray(std.fs.lines("cut")) = Ok(["é", ..drop(own, 1)])}")?
   # A line of 8 MiB, and one with a byte more.
-  fs.writeText("cut", doubled("12345678", 20))?
-  fs.append("cut", "\r\nb")?
-  io.print(f"{fold(fs.lines("cut"), 0, (n, _) ↦ n + 1)}")?
-  fs.writeText("cut", doubled("12345678", 20))?
-  fs.append("cut", "9")?
-  io.print(f"{fold(fs.lines("cut"), 0, (n, _) ↦ n + 1)}")?
-  fs.remove("cut")
+  std.fs.writeText("cut", doubled("12345678", 20))?
+  std.fs.append("cut", "\r\nb")?
+  std.io.print(f"{fold(std.fs.lines("cut"), 0, (n, _) ↦ n + 1)}")?
+  std.fs.writeText("cut", doubled("12345678", 20))?
+  std.fs.append("cut", "9")?
+  std.io.print(f"{fold(std.fs.lines("cut"), 0, (n, _) ↦ n + 1)}")?
+  std.fs.remove("cut")
 
 dropped(path: String, i: I64) → I64
   uses fs.read
   ←
-  _ ← fs.lines(path)
+  _ ← std.fs.lines(path)
   i
 
 report(names: Array String) → Result Unit IOError
   uses env, fs.read, fs.write, fs.remove, stdout
   ←
   long ← join(map(0..<300, _ ↦ "x"), "")
-  io.print("list")?
-  for line in named([".", "", "a", "a/b", "bad", "inner", "locked", "missing", "to_inner", "a\0"], path ↦ f"{fs.list(path)}")
-    io.print(line)?
-  io.print(f"many: {map(fs.list("many"), found ↦ (length(found), found = sort(found)))}")?
-  io.print("info")?
+  std.io.print("list")?
+  for line in named([".", "", "a", "a/b", "bad", "inner", "locked", "missing", "to_inner", "a\0"], path ↦ f"{std.fs.list(path)}")
+    std.io.print(line)?
+  std.io.print(f"many: {map(std.fs.list("many"), found ↦ (length(found), found = sort(found)))}")?
+  std.io.print("info")?
   for line in named(["a", "before", "", "a/b", "inner", "locked/x", "missing", "nowhere", "pipe", "to_a", "a\0"], info)
-    io.print(line)?
-  io.print(f"{fs.info(long)} {older("before", "a")} {older("a", "before")} {older("a", "a")}")?
-  io.print("createDir")?
-  for line in named(["new/x/y", "new/x/y", "new//x/z//", "to_inner/x", "", "a", "a/b", "a/b/c", "locked/x", "nowhere", "/", "\0"], path ↦ f"{fs.createDir(path)}")
-    io.print(line)?
-  io.print("append")?
-  for line in named(["a", "to_a", "new/file", "new/file", "", "inner", "a/b", "missing/b", "locked/x", "read_only", "/dev/full", "\0"], path ↦ f"{fs.append(path, "é\n")}")
-    io.print(line)?
-  io.print(f"{fs.append("empty", "")} {fs.append("plain", "no newline")}")?
+    std.io.print(line)?
+  std.io.print(f"{std.fs.info(long)} {older("before", "a")} {older("a", "before")} {older("a", "a")}")?
+  std.io.print("createDir")?
+  for line in named(["new/x/y", "new/x/y", "new//x/z//", "to_inner/x", "", "a", "a/b", "a/b/c", "locked/x", "nowhere", "/", "\0"], path ↦ f"{std.fs.createDir(path)}")
+    std.io.print(line)?
+  std.io.print("append")?
+  for line in named(["a", "to_a", "new/file", "new/file", "", "inner", "a/b", "missing/b", "locked/x", "read_only", "/dev/full", "\0"], path ↦ f"{std.fs.append(path, "é\n")}")
+    std.io.print(line)?
+  std.io.print(f"{std.fs.append("empty", "")} {std.fs.append("plain", "no newline")}")?
   # More than a pipe holds, and its reader leaves after one byte.
-  io.print(f"{fs.append("pipe", join(map(0..<300, _ ↦ long), ""))}")?
+  std.io.print(f"{std.fs.append("pipe", join(map(0..<300, _ ↦ long), ""))}")?
   linesOf(long)?
   changes()?
-  io.print("env")?
+  std.io.print("env")?
   for name in names
-    io.print(f"{name}: {env.get(name)}")?
+    std.io.print(f"{name}: {std.env.get(name)}")?
   Ok(())
 
 # ---- what needs no links and no permissions: the same on the disk in memory that tests have. Starts in an empty folder.
@@ -116,22 +112,22 @@ report(names: Array String) → Result Unit IOError
 # info would show the time, which is another one on each disk.
 kind(path: String) → String
   uses fs.read
-  ← match fs.info(path)
+  ← match std.fs.info(path)
     Ok(Some(i)) → f"{i.kind}"
     other → f"{other}"
 
 # Every file with its text, and every folder.
 tree(path: String) → Array String
   uses fs.read
-  ← match fs.list(path)
+  ← match std.fs.list(path)
     Err(why) → [f"{path}: {why}"]
     Ok(names) → flatMap(names, name ↦ branch(f"{path}/{name}"))
 
 branch(path: String) → Array String
   uses fs.read
-  ← match fs.info(path)
-    Ok(Some(i)) if i.kind = fs.Kind.Folder → [f"{path}/", ..tree(path)]
-    Ok(Some(i)) → [f"{path} {i.kind} {i.size} {fs.readText(path)}"]
+  ← match std.fs.info(path)
+    Ok(Some(i)) if i.kind = std.fs.Kind.Folder → [f"{path}/", ..tree(path)]
+    Ok(Some(i)) → [f"{path} {i.kind} {i.size} {std.fs.readText(path)}"]
     other → [f"{path}: {other}"]
 
 everywhere() → Array String
@@ -139,25 +135,25 @@ everywhere() → Array String
   ←
   long ← join(map(0..<300, _ ↦ "x"), "")
   empty ← tree(".")
-  made ← named(["inner", "new/x/y", "new/x/y", "new//x/z//", "", "/", "\0", long, f"new/{long}/x"], path ↦ f"{fs.createDir(path)}")
-  added ← named(["a", "a", "new/file", "", "inner", "inner/", "a/b", "a/", "missing/b", ".", "..", "/", "\0", long], path ↦ f"{fs.append(path, "é\n")}")
-  again ← named(["a", "a/b", "a/b/c", "a/", "inner/../b", "inner/./c/.", "a/..", "a/../d"], path ↦ f"{fs.createDir(path)}")
-  written ← named(["a", "written", "", "inner", "inner/", "a/b", "a/", "missing/b", "missing/", "new/x/../w", ".", "\0", long], path ↦ f"{fs.writeText(path, "whole\n")}")
-  read ← named(["a", "./a", "inner/../a", "a/", "a/.", "a/b", "inner", "inner/", "", "missing", "missing/..", ".", "\0", long], path ↦ f"{fs.readText(path)}")
-  lines ← named(["a", "a/", "a/b", "inner", "", "missing", "\0", long], path ↦ f"{toArray(fs.lines(path))}")
-  listed ← named([".", "", "a", "a/", "a/b", "new", "new/", "new/x/..", "missing", "\0", long], path ↦ f"{fs.list(path)}")
+  made ← named(["inner", "new/x/y", "new/x/y", "new//x/z//", "", "/", "\0", long, f"new/{long}/x"], path ↦ f"{std.fs.createDir(path)}")
+  added ← named(["a", "a", "new/file", "", "inner", "inner/", "a/b", "a/", "missing/b", ".", "..", "/", "\0", long], path ↦ f"{std.fs.append(path, "é\n")}")
+  again ← named(["a", "a/b", "a/b/c", "a/", "inner/../b", "inner/./c/.", "a/..", "a/../d"], path ↦ f"{std.fs.createDir(path)}")
+  written ← named(["a", "written", "", "inner", "inner/", "a/b", "a/", "missing/b", "missing/", "new/x/../w", ".", "\0", long], path ↦ f"{std.fs.writeText(path, "whole\n")}")
+  read ← named(["a", "./a", "inner/../a", "a/", "a/.", "a/b", "inner", "inner/", "", "missing", "missing/..", ".", "\0", long], path ↦ f"{std.fs.readText(path)}")
+  lines ← named(["a", "a/", "a/b", "inner", "", "missing", "\0", long], path ↦ f"{toArray(std.fs.lines(path))}")
+  listed ← named([".", "", "a", "a/", "a/b", "new", "new/", "new/x/..", "missing", "\0", long], path ↦ f"{std.fs.list(path)}")
   known ← named(["a", "a/", "a/b", "inner", "inner/", "", "missing", ".", "..", "/", "\0", long], kind)
   before ← tree(".")
   pairs ← [
     ("written", "a"), ("a", "a"), ("a", "./a"), ("a", "new/moved"), ("new/moved", "a/"), ("new/moved", "a"), ("inner", "inner"), ("missing", "a"), ("a/b", "c"), ("", "a"),
     ("a\0", "b"), ("a", "missing/b"), ("a", ""), ("a", "a/b"), ("inner", "a"), ("a", "inner"), ("a/", "e"), ("inner", "new"), ("new", "new/x/in"), ("new/x/y", "new"),
     ("new/file", "new"), (".", "e"), ("a", "."), ("a", ".."), ("inner/..", "e"), ("a", "b\0"), ("a", long), (long, "a"), ("inner", "new/x/y"), ("new/x/y/", "e/"), ("new", "f")]
-  renamed ← map(pairs, ((old, new)) ↦ f"{old} to {new}: {fs.rename(old, new)}")
+  renamed ← map(pairs, ((old, new)) ↦ f"{old} to {new}: {std.fs.rename(old, new)}")
   between ← tree(".")
-  removed ← named(["a", "a", "e", "f", "f/", "f/x/z/", "f/file/", "f/file", "missing", "missing/", "", ".", "..", "f/.", "f/x/..", "a\0", long], path ↦ f"{fs.remove(path)}")
+  removed ← named(["a", "a", "e", "f", "f/", "f/x/z/", "f/file/", "f/file", "missing", "missing/", "", ".", "..", "f/.", "f/x/..", "a\0", long], path ↦ f"{std.fs.remove(path)}")
   # This runs on a real disk too. So no / here, and no .. that leads out of the first folder: only one line of the runtime refuses them.
-  cleared ← named(["f", "f", "b//", "f/.", "f/..", "missing/.", "", ".", "a\0", long, "d/x"], path ↦ f"{fs.removeAll(path)}")
-  order ← [f"{fs.writeText("first", "")} {fs.writeText("first", "12345678")} {fs.readText("first")} {fs.append("first", "")} {fs.append("first", "9")} {fs.readText("first")}"]
+  cleared ← named(["f", "f", "b//", "f/.", "f/..", "missing/.", "", ".", "a\0", long, "d/x"], path ↦ f"{std.fs.removeAll(path)}")
+  order ← [f"{std.fs.writeText("first", "")} {std.fs.writeText("first", "12345678")} {std.fs.readText("first")} {std.fs.append("first", "")} {std.fs.append("first", "9")} {std.fs.readText("first")}"]
   [..empty, ..made, ..added, ..again, ..written, ..read, ..lines, ..listed, ..known, ..before, ..renamed, ..between, ..removed, ..cleared, ..order, ..tree(".")]
 
 # A number below n that hangs only on the others.
@@ -187,15 +183,15 @@ oneStep(seed: I64, i: I64) → String
   other ← somePath(seed, i, 200)
   text ← f"{i}"
   match roll(seed, i, 0, 16)
-    0 | 1 | 2 → f"createDir {path}: {fs.createDir(path)}"
-    3 | 4 → f"append {path}: {fs.append(path, text)}"
-    5 | 6 | 7 → f"writeText {path}: {fs.writeText(path, text)}"
-    8 | 9 | 10 → f"rename {path} to {other}: {fs.rename(path, other)}"
-    11 → f"remove {path}: {fs.remove(path)}"
-    12 → if roll(seed, i, 1, 3) = 0 then f"removeAll {path}: {fs.removeAll(path)}" else f"remove {path}: {fs.remove(path)}"
-    13 → f"list {path}: {fs.list(path)}"
+    0 | 1 | 2 → f"createDir {path}: {std.fs.createDir(path)}"
+    3 | 4 → f"append {path}: {std.fs.append(path, text)}"
+    5 | 6 | 7 → f"writeText {path}: {std.fs.writeText(path, text)}"
+    8 | 9 | 10 → f"rename {path} to {other}: {std.fs.rename(path, other)}"
+    11 → f"remove {path}: {std.fs.remove(path)}"
+    12 → if roll(seed, i, 1, 3) = 0 then f"removeAll {path}: {std.fs.removeAll(path)}" else f"remove {path}: {std.fs.remove(path)}"
+    13 → f"list {path}: {std.fs.list(path)}"
     14 → f"info {path}: {kind(path)}"
-    _ → f"readText {path}: {fs.readText(path)}"
+    _ → f"readText {path}: {std.fs.readText(path)}"
 
 steps(seed: I64) → Array String
   uses fs.read, fs.write, fs.remove
@@ -205,21 +201,21 @@ steps(seed: I64) → Array String
 
 main() → Result Unit IOError
   uses args, env, fs.read, fs.write, fs.remove, stdout
-  ← match cli.args()
-    ["everywhere"] → io.print(join(everywhere(), "\n"))
-    ["steps", seed] → io.print(join(steps(getOr(I64.parse(seed), 0)), "\n"))
+  ← match std.cli.args()
+    ["everywhere"] → std.io.print(join(everywhere(), "\n"))
+    ["steps", seed] → std.io.print(join(steps(getOr(I64.parse(seed), 0)), "\n"))
     # Started so that no file may get larger than some bytes: it goes wrong in the middle of the text.
-    ["too large"] → io.print(f"{fs.writeText("a", doubled("12345678", 12))} {fs.writeText("made", doubled("12345678", 12))} {fs.readText("a")}")
+    ["too large"] → std.io.print(f"{std.fs.writeText("a", doubled("12345678", 12))} {std.fs.writeText("made", doubled("12345678", 12))} {std.fs.readText("a")}")
     ["long lines"] → longLines()
     ["own output"] →
-      io.print("before")?
+      std.io.print("before")?
       # The evaluator closes them when it likes: keys.ml.
-      open ← map(fs.list("/proc/self/fd"), length)
+      open ← map(std.fs.list("/proc/self/fd"), length)
       last ← sum(map(0..<20, i ↦ dropped("a", i)))
-      io.print(f"{last} dropped, closed: {map(fs.list("/proc/self/fd"), length) = open}")?
-      io.print(f"{fs.writeText("/dev/stdout", "lost")}")?
-      io.print(f"{fs.writeText("printed", "lost")}")?
-      io.print("behind")
+      std.io.print(f"{last} dropped, closed: {map(std.fs.list("/proc/self/fd"), length) = open}")?
+      std.io.print(f"{std.fs.writeText("/dev/stdout", "lost")}")?
+      std.io.print(f"{std.fs.writeText("printed", "lost")}")?
+      std.io.print("behind")
     names → report(names)
 
 # ---- tests have an empty disk in memory
@@ -227,15 +223,15 @@ main() → Result Unit IOError
 put(path: String, text: String) → Result (Array String) IOError
   uses fs.read, fs.write
   ←
-  fs.writeText(path, text)?
-  fs.list(".")
+  std.fs.writeText(path, text)?
+  std.fs.list(".")
 
 # How often it was called, so whoever works something out twice is noticed.
 calls() → F64
   uses fs.read, fs.write
   ←
-  before ← getOr(fs.readText("calls"), "")
-  _ ← fs.writeText("calls", f"{before}x")
+  before ← getOr(std.fs.readText("calls"), "")
+  _ ← std.fs.writeText("calls", f"{before}x")
   F64.from(length(before))
 
 through(f: String → a, path: String) → a ← f(path)
@@ -244,53 +240,53 @@ through(f: String → a, path: String) → a ← f(path)
 test put
   "a", "x" ⇒ Ok(["a"])
   "b", "x" ⇒ Ok(["b"])
-  "c", "x" ⇒ fs.list("/")
+  "c", "x" ⇒ std.fs.list("/")
 
 test "empty at first, and / is where the test runs"
-  assert fs.list(".") = Ok([])
-  assert isOk(fs.createDir("a/b"))
-  assert isOk(fs.writeText("/a/b/../f", "x"))
-  assert fs.readText("../../a/f") = Ok("x")
-  assert fs.list("/a") = Ok(["b", "f"])
+  assert std.fs.list(".") = Ok([])
+  assert isOk(std.fs.createDir("a/b"))
+  assert isOk(std.fs.writeText("/a/b/../f", "x"))
+  assert std.fs.readText("../../a/f") = Ok("x")
+  assert std.fs.list("/a") = Ok(["b", "f"])
 
 test "functions with effects are handed over"
-  assert through(path ↦ fs.append(path, "x"), "a") = Ok(())
-  assert map(["a", "b"], fs.readText) = [Ok("x"), Err(IOError.NotFound)]
-  assert through(fs.removeAll, "a") = Err(IOError.Failed("Not a directory"))
+  assert through(path ↦ std.fs.append(path, "x"), "a") = Ok(())
+  assert map(["a", "b"], std.fs.readText) = [Ok("x"), Err(IOError.NotFound)]
+  assert through(std.fs.removeAll, "a") = Err(IOError.Failed("Not a directory"))
 
 test "more files than the first table has room for"
-  assert all(0..<100, i ↦ isOk(fs.writeText(f"{i}", f"{i}")))
-  assert all(0..<100, i ↦ fs.readText(f"{i}") = Ok(f"{i}"))
+  assert all(0..<100, i ↦ isOk(std.fs.writeText(f"{i}", f"{i}")))
+  assert all(0..<100, i ↦ std.fs.readText(f"{i}") = Ok(f"{i}"))
 
 firstLines(streams: I64, path: String) → Result I64 IOError
   uses fs.read
   shrinks streams
   ←
   if streams ≤ 0 then Ok(0) else
-    lines ← fs.lines(path)
+    lines ← std.fs.lines(path)
     below ← firstLines(streams - 1, path)?
     fold(lines, below, (n, line) ↦ n + length(line))
 
 test "line by line"
-  assert isOk(fs.writeText("a", "one\r\ntwo\n\nfour"))
-  lines ← fs.lines("a")
+  assert isOk(std.fs.writeText("a", "one\r\ntwo\n\nfour"))
+  lines ← std.fs.lines("a")
   # It goes on with the old one, as on a real disk.
-  assert isOk(fs.writeText("a", "new"))
-  assert toArray(lines) = Ok(["one", "two", "", "four"]) ∧ toArray(fs.lines("a")) = Ok(["new"])
-  assert toArray(fs.lines("b")) = Err(IOError.NotFound)
+  assert isOk(std.fs.writeText("a", "new"))
+  assert toArray(lines) = Ok(["one", "two", "", "four"]) ∧ toArray(std.fs.lines("a")) = Ok(["new"])
+  assert toArray(std.fs.lines("b")) = Err(IOError.NotFound)
   # Many open at the same time.
   assert firstLines(100, "a") = Ok(300)
 
 test "stops with an open file that has no name any more"
-  assert isOk(fs.writeText("a", "x\ny"))
-  lines ← fs.lines("a")
-  assert isOk(fs.remove("a"))
+  assert isOk(std.fs.writeText("a", "x\ny"))
+  lines ← std.fs.lines("a")
+  assert isOk(std.fs.remove("a"))
   assert fold(lines, 0, (n, line) ↦ n + [1][length(line)]) = Ok(0)
 
 test "a change takes a second"
-  assert isOk(fs.writeText("a", "1")) ∧ isOk(fs.writeText("b", "1"))
+  assert isOk(std.fs.writeText("a", "1")) ∧ isOk(std.fs.writeText("b", "1"))
   assert older("a", "b") = Ok(true)
-  assert isOk(fs.append("a", "2"))
+  assert isOk(std.fs.append("a", "2"))
   assert older("a", "b") = Ok(false)
 
 test "what fails is worked out once"
@@ -299,20 +295,20 @@ test "what fails is worked out once"
   assert calls() = 9.0 ± 0.5
 
 test "stops with something on the disk"
-  assert isOk(fs.writeText("left", "x"))
+  assert isOk(std.fs.writeText("left", "x"))
   assert ["a"][length("ab")] = ""
 
 test "behind the stop"
-  assert fs.list(".") = Ok([])
+  assert std.fs.list(".") = Ok([])
 
 property "empty in each round"
   for text: String
-    assert fs.list(".") = Ok([])
-    assert isOk(fs.append("a", text)) ∧ isOk(fs.append("a", text))
-    assert fs.readText("a") = Ok(f"{text}{text}")
+    assert std.fs.list(".") = Ok([])
+    assert isOk(std.fs.append("a", text)) ∧ isOk(std.fs.append("a", text))
+    assert std.fs.readText("a") = Ok(f"{text}{text}")
 
 property "smaller values start with an empty disk too"
   for n: I64
-    assert fs.list(".") = Ok([])
-    assert isOk(fs.writeText("a", f"{n}"))
-    assert fs.readText("a") ≠ Ok("0")
+    assert std.fs.list(".") = Ok([])
+    assert isOk(std.fs.writeText("a", f"{n}"))
+    assert std.fs.readText("a") ≠ Ok("0")

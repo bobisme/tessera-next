@@ -1,6 +1,5 @@
 # What comes from something with an effect is equal to nothing but itself, so what is known of it holds for this value. And what has no effect gives the same twice,
 # also behind a name, a gap or a field. All of this is proven, or check would refuse it.
-use std.fs
 
 need(n: I64[2..]) → I64 ← n
 both(a: Array I64 [n], b: Array I64 [n]) → I64 ← length(a) + length(b)
@@ -12,7 +11,7 @@ ask(s: Source, path: String) → I64 ← s.read(path)
 
 size(path: String) → I64[0..]
   uses fs.read
-  ← if fs.readText(path) is Ok(text) then length(text) else 0
+  ← if std.fs.readText(path) is Ok(text) then length(text) else 0
 
 oneAnswer(path: String) → I64
   uses fs.read
@@ -23,11 +22,11 @@ oneAnswer(path: String) → I64
 
 inTheTest(path: String) → I64
   uses fs.read
-  ← if fs.readText(path) is Ok(text) ∧ length(text) ≥ 2 then need(length(text)) else 0
+  ← if std.fs.readText(path) is Ok(text) ∧ length(text) ≥ 2 then need(length(text)) else 0
 
 inTheGuard(path: String) → I64
   uses fs.read
-  ← match fs.readText(path)
+  ← match std.fs.readText(path)
     Ok(text) if length(text) ≥ 2 → need(length(text))
     _ → 0
 

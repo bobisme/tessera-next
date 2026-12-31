@@ -122,19 +122,17 @@ type Name ← ⟨text: String⟩
 -- 2:19: the rule of Name cannot make a Name, since that asks the rule again; give the function the fields
 
 == a rule has no effects
-use std.io
 type Name ← ⟨text: String⟩
-  requires io.print(text) = Ok(())
--- 3:12: io.print uses stdout, and the rule of a type has no effects
+  requires std.io.print(text) = Ok(())
+-- 2:12: io.print uses stdout, and the rule of a type has no effects
 
 == a rule has no effects, also not through a function
-use std.io
 quiet(text: String) → Bool
   uses stdout
-  ← io.print(text) = Ok(())
+  ← std.io.print(text) = Ok(())
 type Name ← ⟨text: String⟩
   requires quiet(text)
--- 6:12: quiet uses stdout, and the rule of a type has no effects
+-- 5:12: quiet uses stdout, and the rule of a type has no effects
 
 == the rule itself calls what requires something
 type Pair ← ⟨items: Array I64, at: I64⟩

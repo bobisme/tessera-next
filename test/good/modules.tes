@@ -1,9 +1,5 @@
-use std.cli
-use std.fs
-use std.io
-
 type Exit ← ⟨way: String⟩
-type Mine ← cli.Exit
+type Mine ← std.cli.Exit
 type Problem ← NotFound | Io(IOError)
 
 why(e: IOError) → String ← match e
@@ -11,8 +7,8 @@ why(e: IOError) → String ← match e
   Closed | DiskFull → "no room"
   other → f"{other}"
 
-end(code: I64) → cli.Exit ← cli.exit(code, f"code {code}")
-same(e: Mine) → cli.Exit ← e
+end(code: I64) → std.cli.Exit ← std.cli.exit(code, f"code {code}")
+same(e: Mine) → std.cli.Exit ← e
 
 test why
   "one": IOError.NotFound ⇒ "not there"
@@ -27,10 +23,10 @@ test "cases of modules"
   assert length(groupBy([IOError.NotFound, IOError.Closed, IOError.NotFound], e ↦ e)) = 2
 
 test "functions of modules"
-  assert end(2) = cli.exit(2, "code 2") ∧ same(end(1)) = end(1) ∧ end(1) ≠ end(2)
-  assert (3 → cli.exit("x")) = cli.exit(3, "x") ∧ ("x" → cli.exit(3, _)) = cli.exit(3, "x")
-  make ← cli.exit
-  assert make(1, "a") = cli.exit(1, "a")
+  assert end(2) = std.cli.exit(2, "code 2") ∧ same(end(1)) = end(1) ∧ end(1) ≠ end(2)
+  assert (3 → std.cli.exit("x")) = std.cli.exit(3, "x") ∧ ("x" → std.cli.exit(3, _)) = std.cli.exit(3, "x")
+  make ← std.cli.exit
+  assert make(1, "a") = std.cli.exit(1, "a")
   mine: Exit ← ⟨way: "out"⟩
   assert mine.way = "out"
 

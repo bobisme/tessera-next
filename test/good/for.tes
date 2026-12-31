@@ -1,5 +1,4 @@
 # for name in names: something for each item. What it prints is tested by loops.tes; here, what `?` in it does.
-use std.fs
 
 check(n: I64) → Result Unit String ← if n < 10 then Ok(()) else Err(f"{n} is too large")
 nothing(n: I64) → Unit ← ()

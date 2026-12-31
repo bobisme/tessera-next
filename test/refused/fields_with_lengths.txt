@@ -150,13 +150,12 @@ g() → Entry ← ⟨day: 2, ..⟩
 -- 2:15: Entry wants day: I64[1..=7], but it is 9
 
 == a type of another file
-use self.people
-f(n: I64) → people.Person ← ⟨name: "a", age: n⟩
-g(p: people.Person) → I64[0..=100] ← p.age
+f(n: I64) → Person ← ⟨name: "a", age: n⟩
+g(p: Person) → I64[0..=100] ← p.age
 === people.tes
 pub type Person ← ⟨name: String, age: I64[0..=150]⟩
--- 2:46: Person wants age: I64[0..=150]; nothing says that 0 ≤ n ≤ 150. Say it in front of this, as in: guard 0 ≤ n ≤ 150 else …
--- 3:39: g gives back I64[0..=100]; nothing says that 0 ≤ p.age ≤ 100, and p.age is 0 to 150. Say it in front of this, as in: guard 0 ≤ p.age ≤ 100 else …
+-- 1:39: Person wants age: I64[0..=150]; nothing says that 0 ≤ n ≤ 150. Say it in front of this, as in: guard 0 ≤ n ≤ 150 else …
+-- 2:32: g gives back I64[0..=100]; nothing says that 0 ≤ p.age ≤ 100, and p.age is 0 to 150. Say it in front of this, as in: guard 0 ≤ p.age ≤ 100 else …
 
 == a value behind a question mark, and in a loop
 type Table [n] ← ⟨names: Array String [n], ages: Array I64 [n]⟩

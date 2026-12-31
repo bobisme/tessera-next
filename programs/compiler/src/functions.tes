@@ -1,112 +1,170 @@
 # Which function does a name mean? One of this file or of another one, of a module, or one below a type; and what is said if there is none. Its arguments
 # are looked at in calls.tes.
 
-use self.fit (isOfProgram)
-use self.lexer (Mistake, Place)
-use self.names (named, resolve, variables)
-use self.scope (
-  Later, Scope, Signature, State, World, below, elsewhere, imported, isAbout, libraryFunction, libraryTypesWith, modules, needModule, needPub, ofLibrary, ownFunction, ownersOf,
-  recordWords, typeName, typesWith, usedFile)
-use self.syntax
-use self.types (Store, Type, belowId, isUnknown, plain, splitFile)
-use self.words (parseOf)
-
 # ---------------------------------------------------------------- by a short name
 
 ## The function of the library, or below a type, that a name means although f, one's own, has this name too. Only the outer type of the first argument
 ## decides: `clash` refuses an f that takes what they take. So a type that is not known yet can mean one's own, and if that was wrong, it does not fit.
-pub insteadOf(world: World, store: Store, name: String, f: Signature, first: Type) → Option Signature ←
+pub insteadOf(
+  world: World,
+  store: Store,
+  name: String,
+  f: Signature,
+  first: Type,
+) → Option Signature ←
   isOwn ← match (look(store, first), get(f.params, 0))
-    (Unknown(_), _) | (_, Some(Var(_))) | (Tuple(_), Some(Tuple(_))) | (Fun(_, _), Some(Fun(_, _))) → true
+    (Unknown(_), _) | (_, Some(Var(_))) | (Tuple(_), Some(Tuple(_))) | (
+      Fun(_, _),
+      Some(Fun(_, _)),
+    ) → true
     (Con(key, _), Some(Con(other, _))) → key = other
     _ → false
-  if isOwn then None else ofLibrary(world, store, name, first)
+  if isOwn then None else self.scope.ofLibrary(world, store, name, first)
 
-pub choose(scope: Scope, state: State, name: String, first: Type) → Option Signature ← match ownFunction(scope.world, name)
-  Some(f) → orElse(insteadOf(scope.world, state.store, name, f, first), Some(f))
-  None → ofLibrary(scope.world, state.store, name, first)
+pub choose(scope: Scope, state: State, name: String, first: Type) → Option Signature ←
+  match self.scope.ownFunction(scope.world, name)
+    Some(f) → orElse(insteadOf(scope.world, state.store, name, f, first), Some(f))
+    None → self.scope.ofLibrary(scope.world, state.store, name, first)
 
 ## A function of one's own, whose first parameter has this type, against those of the library: could name(value) mean either? Types of the program are
 ## free, also where the library's takes any type. A whole number written out can be an F64, so that one goes for both.
-pub clash(scope: Scope, store: Store, at: Place, name: String, first: Type, instead: String) → Result Unit Mistake ←
+pub clash(
+  scope: Scope,
+  store: Store,
+  at: Place,
+  name: String,
+  first: Type,
+  instead: String,
+) → Result Unit Mistake ←
   world ← scope.world
-  hasAny ← isSome(libraryFunction(world, f".{name}"))
-  also(words: String) → Option (String, String) ← Some((words, f"and so does {name} of the library"))
-  has(words: String, key: String) → Option (String, String) ← Some((words, f"and the library has {plain(key)}.{name}"))
+  hasAny ← isSome(self.scope.libraryFunction(world, f".{name}"))
+  also(words: String) → Option (String, String) ←
+    Some((words, f"and so does {name} of the library"))
+  has(words: String, key: String) → Option (String, String) ←
+    Some((words, f"and the library has {self.types.plain(key)}.{name}"))
   ofAny(words: String) → Option (String, String) ← if hasAny then also(words) else None
   one(key: String) → Option (String, String) ←
-    words ← f"{if any(["A", "E", "F", "I", "O"], startsWith(key, _)) then "an" else "a"} {plain(key)}"
-    match libraryFunction(world, belowId(key, name))
-      Some(f) → if isAbout(key, f) then also(words) else has(words, key)
-      None if key = "F64" ∧ isSome(libraryFunction(world, belowId("I64", name))) → has(words, "I64")
-      None → if isOfProgram(scope, key) then None else ofAny(words)
-  found ← if world.inLibrary then None else match look(store, first)
-    Con(key, _) → one(key)
-    Tuple(_) → ofAny("a tuple")
-    Fun(_, _) → ofAny("a function")
-    Var(_) →
-      words ← "a value of any type"
-      match first(libraryTypesWith(world, name))
-        Some(key) → has(words, key)
-        None → ofAny(words)
-    Unknown(_) → None
+    words ←
+      f"{if any(["A", "E", "F", "I", "O"], startsWith(key, _)) then "an" else "a"} {self.types.plain(key)}"
+    match self.scope.libraryFunction(world, self.types.belowId(key, name))
+      Some(f) → if self.scope.isAbout(key, f) then also(words) else has(words, key)
+      None if key = "F64" ∧ isSome(self.scope.libraryFunction(
+        world,
+        self.types.belowId("I64", name),
+      )) → has(words, "I64")
+      None → if self.fit.isOfProgram(scope, key) then None else ofAny(words)
+  found ←
+    if world.inLibrary then None
+    else match look(store, first)
+      Con(key, _) → one(key)
+      Tuple(_) → ofAny("a tuple")
+      Fun(_, _) → ofAny("a function")
+      Var(_) →
+        words ← "a value of any type"
+        match first(self.scope.libraryTypesWith(world, name))
+          Some(key) → has(words, key)
+          None → ofAny(words)
+      Unknown(_) → None
   match found
-    Some((takes, too)) → Err(⟨at, message: f"{name} takes {takes} first, {too}, so {name}(…) could mean either; {instead}"⟩)
+    Some((takes, too)) → Err(⟨
+      at,
+      message: f"{name} takes {takes} first, {too}, so {name}(…) could mean either; {instead}",
+    ⟩)
     None → Ok(())
 
-pub ownName(name: String) → String ← f"take another name, such as own{upper(slice(name, 0, 1))}{slice(name, 1, length(name))}"
+pub ownName(name: String) → String ←
+  f"take another name, such as own{upper(slice(name, 0, 1))}{slice(name, 1, length(name))}"
 
 # ---------------------------------------------------------------- with a module or a type in front
 
-pub moduleFunction(scope: Scope, at: Place, m: String, name: String) → Result Signature Mistake ← match usedFile(scope.world, m)
-  Some(other) →
-    needPub(scope.world, other, at, "value", name)?
-    Ok(must(other.names.functions[name]))
-  None →
-    full ← f"{m}.{name}"
-    needModule(scope.world, at, full)?
-    okOr(libraryFunction(scope.world, full), ⟨at, message: f"there is no {full}, or it is not built yet"⟩)
+pub moduleFunction(scope: Scope, at: Place, m: String, name: String) → Result Signature Mistake ←
+  match self.scope.usedFile(scope.world, m)
+    Some(other) →
+      self.scope.needPub(scope.world, other, at, "value", name)?
+      Ok(must(other.names.functions[name]))
+    None →
+      full ← f"{m}.{name}"
+      self.scope.needModule(scope.world, at, full)?
+      okOr(
+        self.scope.libraryFunction(scope.world, full),
+        ⟨at, message: f"there is no {full}, or it is not built yet"⟩,
+      )
 
 ## What other languages call the function that makes such a value.
 makers ← ["from", "new", "make", "of", "create"]
 
 ## Array.repeat, or State.parse of a type of one's own.
-pub member(scope: Scope, at: Place, owner: syntax.Type, name: String) → Result Signature Mistake ←
+pub member(scope: Scope, at: Place, owner: ParsedType, name: String) → Result Signature Mistake ←
   world ← scope.world
   guard owner.shape is Applied(typ, []) else
-    Err(⟨at, message: f"only fromJson and fromJsonStrict stand behind a type in brackets, not {name}"⟩)
-  full ← belowId(getOr(imported(world, "type", typ), typ), name)
-  match if world.inLibrary then None else named(world, at, typ)?
+    Err(⟨
+      at,
+      message: f"only fromJson and fromJsonStrict stand behind a type in brackets, not {name}",
+    ⟩)
+  full ← self.types.belowId(getOr(self.scope.imported(world, "type", typ), typ), name)
+  match if world.inLibrary then None else self.names.named(world, at, typ)?
     Some(ty) →
       found ← belowOwn(world, at, typ, name, ty)?
       # Set.from of the library is not meant if the program has a type Set.
       record ← match ty
-        Con(key, _) if name ∈ makers → recordWords(world, key, typ)
+        Con(key, _) if name ∈ makers → self.scope.recordWords(world, key, typ)
         _ → None
-      other ← if isNone(libraryFunction(world, full)) then getOr(map(record, words ↦ f". {words}"), "")
-        else f"; {typ} is a type of this program here, not that of the library. To use both, give it another name"
+      other ←
+        if isNone(self.scope.libraryFunction(world, full)) then
+          getOr(map(record, words ↦ f". {words}"), "")
+        else
+          f"; {typ} is a type of this program here, not that of the library. To use both, give it another name"
       okOr(found, ⟨at, message: f"there is no {typ}.{name}{other}"⟩)
     None →
-      needModule(world, at, typ)?
-      maybe ← if typ ∈ ["Array", "Dict", "Set", "Option", "Result", "I64", "F64", "String", "Rune", "Bool"] then ", or it is not built yet" else ""
-      okOr(libraryFunction(world, full), ⟨at, message: f"there is no {full}{maybe}"⟩)
+      self.scope.needModule(world, at, typ)?
+      maybe ←
+        if typ ∈ [
+          "Array",
+          "Dict",
+          "Set",
+          "Option",
+          "Result",
+          "I64",
+          "F64",
+          "String",
+          "Rune",
+          "Bool",
+        ] then
+          ", or it is not built yet"
+        else ""
+      okOr(self.scope.libraryFunction(world, full), ⟨at, message: f"there is no {full}{maybe}"⟩)
 
-belowOwn(world: World, at: Place, typ: String, name: String, ty: Type) → Result (Option Signature) Mistake ← match ty
-  Con(key, _) → match world.below[belowId(key, name)]
-    Some(f) →
-      guard f.isOpen ∨ splitFile(key).0 = world.file.name else Err(⟨at, message: noPub(key, name)⟩)
-      Ok(Some(f.signature))
-    None → if name = "parse" then parseOf(world, at, typ, key) else Ok(None)
-  _ → Ok(None)
+belowOwn(
+  world: World,
+  at: Place,
+  typ: String,
+  name: String,
+  ty: Type,
+) → Result (Option Signature) Mistake ←
+  match ty
+    Con(key, _) → match world.below[self.types.belowId(key, name)]
+      Some(f) →
+        guard f.isOpen ∨ self.types.splitFile(key).0 = world.file.name
+          else Err(⟨at, message: noPub(key, name)⟩)
+        Ok(Some(f.signature))
+      None → if name = "parse" then self.words.parseOf(world, at, typ, key) else Ok(None)
+    _ → Ok(None)
 
-noPub(key: String, name: String) → String ← f"{plain(key)}.{name} has no pub in {splitFile(key).0}.tes, so other files cannot use it"
+noPub(key: String, name: String) → String ←
+  f"{self.types.plain(key)}.{name} has no pub in {self.types.splitFile(key).0}.tes, so other files cannot use it"
 
 ## The type in front of Ticket.fromJson or (Array Ticket).fromJson: of the program or of the library. None: this is another function.
-pub jsonType(scope: Scope, state: State, at: Place, owner: syntax.Type, name: String) → Result (Option Type, State) Mistake ←
+pub jsonType(
+  scope: Scope,
+  state: State,
+  at: Place,
+  owner: ParsedType,
+  name: String,
+) → Result (Option Type, State) Mistake ←
   world ← scope.world
   guard ¬world.inLibrary ∧ name ∈ ["fromJson", "fromJsonStrict"] else Ok((None, state))
   own ← match owner.shape
-    Applied(short, []) → named(world, at, short)?
+    Applied(short, []) → self.names.named(world, at, short)?
     _ → None
   (ty, state) ← match own
     # Page.fromJson: its parameters can still come from the place where the result goes.
@@ -114,33 +172,47 @@ pub jsonType(scope: Scope, state: State, at: Place, owner: syntax.Type, name: St
       (parts, after) ← unknowns(state, length(must(entry(world.table, key)).params))
       (Type.Con(key, parts), after)
     Some(ty) →
-      vars ← distinct(variables(ty))
+      vars ← distinct(self.names.variables(ty))
       (parts, after) ← unknowns(state, length(vars))
       (substitute(after.store, zip(vars, parts), ty), after)
-    None → (resolve(world, owner)?, state)
-  match variables(ty)
-    [var, .._] → Err(⟨at: owner.at, message: f"{name} needs a type without parameters such as {var} here"⟩)
-    [] → Ok((Some(ty), demand(askLater(state, Later.IsWhole(owner.at, ty, name)), ⟨at, group: "fromJson", ty, why: name⟩)))
+    None → (self.names.resolve(world, owner)?, state)
+  match self.names.variables(ty)
+    [var, .._] →
+      Err(⟨at: owner.at, message: f"{name} needs a type without parameters such as {var} here"⟩)
+    [] → Ok((
+      Some(ty),
+      demand(
+        askLater(state, Later.IsWhole(owner.at, ty, name)),
+        ⟨at, group: "fromJson", ty, why: name⟩,
+      ),
+    ))
 
 # ---------------------------------------------------------------- there is none
 
-pub noLog ← "there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)"
-pub noReturn ← "there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None"
+pub noLog ←
+  "there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)"
+pub noReturn ←
+  "there is no return: a function gives its last value, and a guard ends it early, as in guard n > 0 else None"
 
 pub noSuchFunction(scope: Scope, state: State, at: Place, name: String, first: Type) → Mistake ←
   world ← scope.world
-  owners ← ownersOf(world, name)
-  message ← match typesWith(world, name)
-    _ if look(state.store, first) is Con(key, _) ∧ isSome(below(world, key, name)) ∧ key ∉ owners →
-      noPub(key, name)
+  owners ← self.scope.ownersOf(world, name)
+  message ← match self.scope.typesWith(world, name)
+    _ if look(state.store, first) is Con(key, _) ∧ isSome(self.scope.below(
+      world,
+      key,
+      name,
+    )) ∧ key ∉ owners → noPub(key, name)
     [] if ¬isEmpty(owners) →
-      f"{name} does not take a value of its type first, so it needs its full name: {join(map(owners, key ↦ f"{typeName(world, key)}.{name}"), " or ")}"
-    [] if name ∈ modules ∧ name ∉ world.file.modules → f"there is no function {name}; for the module write 'use std.{name}' at the top"
+      f"{name} does not take a value of its type first, so it needs its full name: {join(map(owners, key ↦ f"{self.scope.typeName(world, key)}.{name}"), " or ")}"
+    [] if name ∈ self.scope.modules ∧ name ∉ world.file.modules →
+      f"there is no function {name}; for the module write 'use std.{name}' at the top"
     [] if name = "return" → noReturn
     [] if name = "log" → noLog
-    [] if world.file.oldGuards[f"{at.line}:{at.column}"] is Some(other) → f"there is no function okIf; on a line of its own write {other}"
-    [] → f"there is no function {name}{elsewhere(world, "value", name)}"
-    types if isUnknown(state.store, first) → f"{name} is there for {join(types, ", ")}; the type of its first argument is not known here"
+    [] if world.file.oldGuards[f"{at.line}:{at.column}"] is Some(other) →
+      f"there is no function okIf; on a line of its own write {other}"
+    [] → f"there is no function {name}{self.scope.elsewhere(world, "value", name)}"
+    types if self.types.isUnknown(state.store, first) →
+      f"{name} is there for {join(types, ", ")}; the type of its first argument is not known here"
     types → f"there is no {name} for {show(state.store, first)}, only for {join(types, ", ")}"
   ⟨at, message⟩
-

@@ -1,10 +1,5 @@
 # State.parse for a type whose cases have words: Open as "open".
 
-use self.lexer (Mistake, Place)
-use self.scope (Signature, State, World)
-use self.typed (Arm, Definition, Expr, ExprShape, Item, Pattern, PatternShape)
-use self.types (Declared, Shape, Type, array, belowId, result, string)
-
 wordError ← Type.Con("WordError", [])
 
 ## typ: as somebody wrote it. None: it could still be another function of this name.
@@ -12,15 +7,26 @@ pub parseOf(world: World, at: Place, typ: String, key: String) → Result (Optio
   declared ← must(entry(world.table, key))
   match declared.shape
     Cases(cases) if ¬isEmpty(declared.words) → match find(cases, ((_, parts)) ↦ ¬isEmpty(parts))
-      Some((case, _)) → Err(⟨at, message: f"there is no {typ}.parse, because the case {case} holds values; write a function for it"⟩)
+      Some((case, _)) → Err(⟨
+        at,
+        message: f"there is no {typ}.parse, because the case {case} holds values; write a function for it",
+      ⟩)
       None → Ok(Some(signature(declared, key)))
-    Cases(_) if key ∉ world.library.types →
-      Err(⟨at, message: f"there is no {typ}.parse, because its cases have no words; give them some, as in Open as \"open\""⟩)
+    Cases(_) if key ∉ world.library.types → Err(⟨
+      at,
+      message: f"there is no {typ}.parse, because its cases have no words; give them some, as in Open as \"open\"",
+    ⟩)
     _ → Ok(None)
 
 signature(declared: Declared, key: String) → Signature ←
   good ← Type.Con(key, map(declared.params, Type.Var))
-  ⟨id: belowId(key, "parse"), vars: declared.params, params: [string], result: result(good, wordError), where: []⟩
+  ⟨
+    id: self.types.belowId(key, "parse"),
+    vars: declared.params,
+    params: [self.types.string],
+    result: self.types.result(good, wordError),
+    where: [],
+  ⟩
 
 ## Its body: a match on the text. Declared if the type has none.
 pub parseBody(world: World, state: State, key: String, at: Place) → (Definition, State) ←
@@ -30,14 +36,29 @@ pub parseBody(world: World, state: State, key: String, at: Place) → (Definitio
       s ← signature(declared, key)
       (own, state) ← rename(state, "text")
       make(shape: ExprShape, ty: Type) → Expr ← ⟨shape, ty, at⟩
-      text ← make(ExprShape.Local(own), string)
+      text ← make(ExprShape.Local(own), self.types.string)
       good ← Type.Con(key, map(declared.params, Type.Var))
       words ← map(enumerate(cases), ((tag, (case, _))) ↦ wordOf(world.table, key, tag, case))
-      arm(shape: PatternShape, body: ExprShape) → Arm ← ⟨pattern: ⟨shape, ty: string⟩, guard: None, body: make(body, s.result)⟩
-      arms ← map(enumerate(words), ((tag, word)) ↦ arm(PatternShape.TextIs(word), ExprShape.Case(0, [make(ExprShape.Case(tag, []), good)])))
-      list ← make(ExprShape.List(map(words, word ↦ Item.One(make(ExprShape.Quote(word), string)))), array(string))
-      otherwise ← arm(PatternShape.Any, ExprShape.Case(1, [make(ExprShape.Product([text, list]), wordError)]))
+      arm(shape: PatternShape, body: ExprShape) → Arm ←
+        ⟨pattern: ⟨shape, ty: self.types.string⟩, guard: None, body: make(body, s.result)⟩
+      arms ← map(enumerate(words), ((tag, word)) ↦
+        arm(PatternShape.TextIs(word), ExprShape.Case(0, [make(ExprShape.Case(tag, []), good)])))
+      list ← make(
+        ExprShape.List(map(words, word ↦ Item.One(make(ExprShape.Quote(word), self.types.string)))),
+        self.types.array(self.types.string),
+      )
+      otherwise ←
+        arm(PatternShape.Any, ExprShape.Case(1, [make(ExprShape.Product([text, list]), wordError)]))
       body ← make(ExprShape.Match(text, [..arms, otherwise]), s.result)
-      params ← [Pattern⟨shape: PatternShape.Named(own), ty: string⟩]
-      (Definition.Function(s.id, params, s.result, ⟨requires: [], validates: [], ensures: []⟩, Some(body)), state)
+      params ← [Pattern⟨shape: PatternShape.Named(own), ty: self.types.string⟩]
+      (
+        Definition.Function(
+          s.id,
+          params,
+          s.result,
+          ⟨requires: [], validates: [], ensures: []⟩,
+          Some(body),
+        ),
+        state,
+      )
     _ → (Definition.Declared, state)

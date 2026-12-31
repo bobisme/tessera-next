@@ -1,9 +1,6 @@
 # Patterns, `match`, `is`, cover and `impossible`, for the type checker in Tessera (programs/compiler). As in checked.tes, the suite compares what it makes of
 # each definition with OCaml, so what is not built there may not be in here. Written from the rules in the guide, not from what either of the two does.
 
-use std.date (Date)
-use std.fs
-
 type Place ← ⟨name: String, at: (F64, F64), near: Option Place ← None⟩
 type Kind ← Small | Large(I64) | Named(String, Place) | Both(Kind, Kind)
 type Level ← Low < Middle < High

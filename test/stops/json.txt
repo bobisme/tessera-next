@@ -1,16 +1,14 @@
 == must without a value
-use std.date (Date)
-main(input: String) → String ← f"{must(Date.parse("2023-02-29"))}"
--- stopped: line 2: must requires isOk(x), but x = Err(there is no day 2023-02-29)
+main(input: String) → String ← f"{must(std.date.Date.parse("2023-02-29"))}"
+-- stopped: line 1: must requires isOk(x), but x = Err(there is no day 2023-02-29)
 
 == must of None
 main(input: String) → String ← f"{must(first(lines("")))}"
 -- stopped: line 1: must requires isSome(x), but x = None
 
 == a day behind year 9999
-use std.date (Date)
-main(input: String) → String ← f"{addDays(must(Date.parse("9999-12-31")), 0)}{addDays(must(Date.parse("9999-12-31")), 1)}"
--- stopped: line 2: addDays: 1 days from 9999-12-31 is outside of the years 0 to 9999
+main(input: String) → String ← f"{addDays(must(std.date.Date.parse("9999-12-31")), 0)}{addDays(must(std.date.Date.parse("9999-12-31")), 1)}"
+-- stopped: line 1: addDays: 1 days from 9999-12-31 is outside of the years 0 to 9999
 
 == an own toJson that gives no JSON, inside of another value
 type Mark ← ⟨n: I64⟩

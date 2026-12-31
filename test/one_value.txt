@@ -140,17 +140,14 @@ test "lambdas"
   _ ← (leftWithTry(["1", "x"]), leftInFold([1, 9]), kept([1, 2, 3]), columns([(1, 2)]), handed([1]), itself(4), behindFor([], 7))
 
 == effects: each call of `next` gives another number
-use std.cli
-use std.fs
-use std.io
 type R ← ⟨read: String → I64, k: I64⟩
 type Way ← Direct | By(String → I64)
 type Two a ← ⟨v: a, k: I64⟩
 next(path: String) → I64
   uses fs.read, fs.write
   ←
-  text ← getOr(fs.readText(path), "")
-  if fs.append(path, "x") is Ok(_) then length(text) else -1
+  text ← getOr(std.fs.readText(path), "")
+  if std.fs.append(path, "x") is Ok(_) then length(text) else -1
 both(k: I64, path: String) → I64
   uses fs.read, fs.write
   ← next(path) + k
@@ -170,11 +167,11 @@ direct(t: String) → (I64, I64)
 library(t: String) → (String, String, I64, I64)
   uses fs.read, fs.write
   ←
-  a ← fs.readText(t)
-  n ← if fs.info(t) is Ok(Some(i)) then i.size else 0
+  a ← std.fs.readText(t)
+  n ← if std.fs.info(t) is Ok(Some(i)) then i.size else 0
   _ ← next(t)
-  m ← if fs.info(t) is Ok(Some(i)) then i.size else 0
-  (f"{a}", f"{fs.readText(t)}", n, m)
+  m ← if std.fs.info(t) is Ok(Some(i)) then i.size else 0
+  (f"{a}", f"{std.fs.readText(t)}", n, m)
 handedOn(t: String) → (Array I64, Array I64)
   uses fs.read, fs.write
   ← (map([t], next), map([t], next))
@@ -217,38 +214,33 @@ generic(g: String → I64, t: String) → (I64, I64) ←
   h ← p.v
   (sum(map([t], h)) + apply(q ↦ q(t), g), sum(map([t], h)) + apply(q ↦ q(t), g))
 promised(g: String → I64, t: String) → (I64, I64) ← (promise(g, t), promise(g, t))
-main() → Result Unit (IOError | cli.Exit)
+main() → Result Unit (IOError | std.cli.Exit)
   uses args, fs.read, fs.write, stdout
   ←
-  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  t ← okOr(get(std.cli.args(), 0), std.cli.exit(2, "a file"))?
   _ ← (direct(t), library(t), handedOn(t), lambda(t), gap(t), parameter(next, t), parameterInLambda(next, t), parameterInGap(next, t), localOne(next, t), made(next, t))
   _ ← (field(⟨read: next, k: 1⟩, t), case(Way.By(next), t), inOption(Some(next), t), inArray([next], t), generic(next, t), promised(next, t))
-  io.print("done")
+  std.io.print("done")
+
 
 == a look that calls what the value holds
-use std.cli
-use std.fs
-use std.io
 type R ← ⟨read: String → I64, k: I64⟩
   f"{r}" ← f"{r.read("one_value.out")}"
 next(path: String) → I64
   uses fs.read, fs.write
   ←
-  text ← getOr(fs.readText(path), "")
-  if fs.append(path, "x") is Ok(_) then length(text) else -1
+  text ← getOr(std.fs.readText(path), "")
+  if std.fs.append(path, "x") is Ok(_) then length(text) else -1
 twice(r: R) → (String, String) ← (f"{r}", f"{r}")
-main() → Result Unit (IOError | cli.Exit)
+main() → Result Unit (IOError | std.cli.Exit)
   uses args, fs.read, fs.write, stdout
   ←
-  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  t ← okOr(get(std.cli.args(), 0), std.cli.exit(2, "a file"))?
   _ ← twice(⟨read: _ ↦ next(t), k: 1⟩)
-  io.print("done")
+  std.io.print("done")
 -- refused: calls a function that the value holds
 
 == a helper of a look has a condition that calls what the value holds
-use std.cli
-use std.fs
-use std.io
 type R ← ⟨read: String → I64, k: I64⟩
   f"{r}" ← f"{shown(r)}"
 shown(r: R) → Result String String
@@ -257,21 +249,18 @@ shown(r: R) → Result String String
 next(path: String) → I64
   uses fs.read, fs.write
   ←
-  text ← getOr(fs.readText(path), "")
-  if fs.append(path, "x") is Ok(_) then length(text) else -1
+  text ← getOr(std.fs.readText(path), "")
+  if std.fs.append(path, "x") is Ok(_) then length(text) else -1
 twice(r: R) → (String, String) ← (f"{r}", f"{r}")
-main() → Result Unit (IOError | cli.Exit)
+main() → Result Unit (IOError | std.cli.Exit)
   uses args, fs.read, fs.write, stdout
   ←
-  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  t ← okOr(get(std.cli.args(), 0), std.cli.exit(2, "a file"))?
   _ ← twice(⟨read: _ ↦ next(t), k: 1⟩)
-  io.print("done")
+  std.io.print("done")
 -- refused: calls a function that the value holds
 
 == a look calls what the value holds through a lambda that gives it back
-use std.cli
-use std.fs
-use std.io
 type R ← ⟨read: String → I64, k: I64⟩
   f"{r}" ←
     pick ← (_: I64) ↦ r.read
@@ -279,15 +268,15 @@ type R ← ⟨read: String → I64, k: I64⟩
 next(path: String) → I64
   uses fs.read, fs.write
   ←
-  text ← getOr(fs.readText(path), "")
-  if fs.append(path, "x") is Ok(_) then length(text) else -1
+  text ← getOr(std.fs.readText(path), "")
+  if std.fs.append(path, "x") is Ok(_) then length(text) else -1
 twice(r: R) → (String, String) ← (f"{r}", f"{r}")
-main() → Result Unit (IOError | cli.Exit)
+main() → Result Unit (IOError | std.cli.Exit)
   uses args, fs.read, fs.write, stdout
   ←
-  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  t ← okOr(get(std.cli.args(), 0), std.cli.exit(2, "a file"))?
   _ ← twice(⟨read: _ ↦ next(t), k: 1⟩)
-  io.print("done")
+  std.io.print("done")
 -- refused: calls a function that the value holds
 
 == n of a length in the lambda of a condition and outside of it
@@ -297,21 +286,19 @@ test "both"
   assert f([1, 2], [[1, 2], [3, 4]]) = 6 ∧ g([1, 2], [[1, 2], [3, 4]]) = 8
 
 == the argument of Day.from is worked out once
-use std.cli
-use std.fs
-use std.io
 type Day ← I64[1..=7]
 next(path: String) → I64
   uses fs.read, fs.write
   ←
-  text ← getOr(fs.readText(path), "")
-  if fs.append(path, "x") is Ok(_) then length(text) else -1
+  text ← getOr(std.fs.readText(path), "")
+  if std.fs.append(path, "x") is Ok(_) then length(text) else -1
 day(path: String) → Option Day
   uses fs.read, fs.write
   ← Day.from(next(path))
-main() → Result Unit (IOError | cli.Exit)
+main() → Result Unit (IOError | std.cli.Exit)
   uses args, fs.read, fs.write, stdout
   ←
-  t ← okOr(get(cli.args(), 0), cli.exit(2, "a file"))?
+  t ← okOr(get(std.cli.args(), 0), std.cli.exit(2, "a file"))?
   days ← map(0..<9, _ ↦ day(t))
-  io.print(if days = [None, Some(1), Some(2), Some(3), Some(4), Some(5), Some(6), Some(7), None] then "done" else f"{days}")
+  std.io.print(if days = [None, Some(1), Some(2), Some(3), Some(4), Some(5), Some(6), Some(7), None] then "done" else f"{days}")
+

@@ -34,12 +34,12 @@ let with_tests text answers =
 (* What stands on the real disk is not there in a test, by whatever name. `own`: a folder in which before.tes stands. *)
 let not_the_real_one own =
   let named name = Place.quoted name in
-  let not_there name = Printf.sprintf "  assert fs.info(%s) = Ok(None)\n  assert ¬isOk(fs.readText(%s)) ∧ ¬isOk(fs.list(%s))\n" (named name) (named name) (named name) in
+  let not_there name = Printf.sprintf "  assert std.fs.info(%s) = Ok(None)\n  assert ¬isOk(std.fs.readText(%s)) ∧ ¬isOk(std.fs.list(%s))\n" (named name) (named name) (named name) in
   "\ntest \"not the real disk\"\n"
   ^ String.concat "" (List.map not_there [ own; own ^ "/before.tes"; "/" ^ own ^ "//before.tes"; "outside.tes"; "../test/outside.tes"; "/etc/passwd"; "/dev/null"; "/proc/self/environ" ])
-  ^ Printf.sprintf "  assert ¬isOk(fs.removeAll(%s)) ∧ ¬isOk(fs.remove(%s))\n" (named own) (named (own ^ "/before.tes"))
-  ^ Printf.sprintf "  assert isOk(fs.createDir(%s)) ∧ isOk(fs.writeText(%s, \"other\")) ∧ isOk(fs.append(%s, \"\"))\n" (named own) (named (own ^ "/before.tes")) (named (own ^ "/new"))
-  ^ Printf.sprintf "  assert fs.rename(%s, \"/away\") = Ok(()) ∧ fs.removeAll(\"/away\") = Ok(())\n" (named own)
+  ^ Printf.sprintf "  assert ¬isOk(std.fs.removeAll(%s)) ∧ ¬isOk(std.fs.remove(%s))\n" (named own) (named (own ^ "/before.tes"))
+  ^ Printf.sprintf "  assert isOk(std.fs.createDir(%s)) ∧ isOk(std.fs.writeText(%s, \"other\")) ∧ isOk(std.fs.append(%s, \"\"))\n" (named own) (named (own ^ "/before.tes")) (named (own ^ "/new"))
+  ^ Printf.sprintf "  assert std.fs.rename(%s, \"/away\") = Ok(()) ∧ std.fs.removeAll(\"/away\") = Ok(())\n" (named own)
 
 let wanted count =
   "FAILED \"stops with an open file that has no name any more\"\n  stopped: line LINE: index 1 is out of bounds, the length is 1\n\

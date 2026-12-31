@@ -1,18 +1,16 @@
 == an effect that is missing
-use std.fs
-use std.io
-f(path: String) → Result String IOError ← fs.readText(path)
+f(path: String) → Result String IOError ← std.fs.readText(path)
 g(path: String) → Result Unit IOError
   uses fs.read
   ←
   _ ← f(path)?
-  io.print(fs.readText(path)?)
+  std.io.print(std.fs.readText(path)?)
 main() → Result Unit IOError
   uses fs.read
   ← g("a")
--- 3:43: fs.readText uses fs.read, so f does too; its signature needs 'uses fs.read'
--- 8:3: io.print uses stdout, so g does too; its signature needs 'uses stdout, fs.read'
--- 11:5: g uses stdout, so main does too; its signature needs 'uses stdout, fs.read'
+-- 1:43: fs.readText uses fs.read, so f does too; its signature needs 'uses fs.read'
+-- 6:3: io.print uses stdout, so g does too; its signature needs 'uses stdout, fs.read'
+-- 9:5: g uses stdout, so main does too; its signature needs 'uses stdout, fs.read'
 
 == callers go by the signature, also where the function needs less: called, handed on, in a list, in a condition
 f(n: I64) → I64
@@ -34,40 +32,37 @@ e(n: I64) → I64
 -- 11:12: f uses args, stdout, and a condition in a signature has no effects. But neither f nor what it calls needs any of it: then take it out of their signatures
 
 == an effect in a lambda, a record, a list, a function handed on
-use std.io
 type Tool ← ⟨name: String, run: String → Result Unit IOError⟩
-a() → String → Result Unit IOError ← line ↦ io.print(line)
-b() → Tool ← ⟨name: "print", run: io.print⟩
-c() → Array (String → Result Unit IOError) ← [io.print]
-d(lines: Array String) → Array (Result Unit IOError) ← map(lines, io.print)
+a() → String → Result Unit IOError ← line ↦ std.io.print(line)
+b() → Tool ← ⟨name: "print", run: std.io.print⟩
+c() → Array (String → Result Unit IOError) ← [std.io.print]
+d(lines: Array String) → Array (Result Unit IOError) ← map(lines, std.io.print)
 e(tool: Tool) → Result Unit IOError ← tool.run("e")
 f(n: I64) → I64 ← match n
-  1 if io.print("f") = Ok(()) → 1
+  1 if std.io.print("f") = Ok(()) → 1
   _ → 2
--- 3:45: io.print uses stdout, so a does too; its signature needs 'uses stdout'
--- 4:35: io.print uses stdout, so b does too; its signature needs 'uses stdout'
--- 5:47: io.print uses stdout, so c does too; its signature needs 'uses stdout'
--- 6:67: io.print uses stdout, so d does too; its signature needs 'uses stdout'
--- 9:8: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+-- 2:45: io.print uses stdout, so a does too; its signature needs 'uses stdout'
+-- 3:35: io.print uses stdout, so b does too; its signature needs 'uses stdout'
+-- 4:47: io.print uses stdout, so c does too; its signature needs 'uses stdout'
+-- 5:67: io.print uses stdout, so d does too; its signature needs 'uses stdout'
+-- 8:8: io.print uses stdout, so f does too; its signature needs 'uses stdout'
 
 == effects in constants, tests and properties
-use std.io
-say ← io.print
+say ← std.io.print
 test "a line"
-  assert io.print("a") = Ok(())
+  assert std.io.print("a") = Ok(())
 property "lines"
   for n: I64
-    assert io.print("a") = Ok(())
--- 2:7: io.print uses stdout, and a constant is only a value; write a function
--- 4:10: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
--- 7:12: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+    assert std.io.print("a") = Ok(())
+-- 1:7: io.print uses stdout, and a constant is only a value; write a function
+-- 3:10: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 6:12: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 
 == a function that prints and calls itself, all on one line
-use std.io
 f(n: I64) → Result Unit IOError ←
-  if n > 0 then f(n - 1) else io.print("a")
-g() → Result Unit IOError uses stdout, args ← io.print("b")
--- 3:31: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+  if n > 0 then f(n - 1) else std.io.print("a")
+g() → Result Unit IOError uses stdout, args ← std.io.print("b")
+-- 2:31: io.print uses stdout, so f does too; its signature needs 'uses stdout'
 
 == names behind uses
 f() → I64
@@ -91,29 +86,24 @@ f() → I64
 -- 3:3: expected 'uses' once, with commas, found uses
 
 == writing, folders and variables
-use std.env
-use std.fs
-use std.fs (append)
-use std.env (get)
-a(path: String) → Result (Array String) IOError ← fs.list(path)
+a(path: String) → Result (Array String) IOError ← std.fs.list(path)
 b(path: String) → Result Unit IOError
   uses fs.read
-  ← fs.createDir(path)
-c(path: String) → Result Unit IOError ← append(path, "a")
-d() → Option String ← env.get("HOME")
-e() → Option String ← get("HOME")
+  ← std.fs.createDir(path)
+c(path: String) → Result Unit IOError ← std.fs.append(path, "a")
+d() → Option String ← std.env.get("HOME")
+e() → Option String ← std.env.get("HOME")
 f(path: String) → Bool
   uses fs.read, fs.write, fs.remove
-  ← fs.info(path) is Ok(None)
--- 5:51: fs.list uses fs.read, so a does too; its signature needs 'uses fs.read'
--- 8:5: fs.createDir uses fs.write, so b does too; its signature needs 'uses fs.write'
--- 9:41: fs.append uses fs.write, so c does too; its signature needs 'uses fs.write'
--- 10:23: env.get uses env, so d does too; its signature needs 'uses env'
--- 11:23: env.get uses env, so e does too; its signature needs 'uses env'
+  ← std.fs.info(path) is Ok(None)
+-- 1:51: fs.list uses fs.read, so a does too; its signature needs 'uses fs.read'
+-- 4:5: fs.createDir uses fs.write, so b does too; its signature needs 'uses fs.write'
+-- 5:41: fs.append uses fs.write, so c does too; its signature needs 'uses fs.write'
+-- 6:23: env.get uses env, so d does too; its signature needs 'uses env'
+-- 7:23: env.get uses env, so e does too; its signature needs 'uses env'
 
 == fs for all three
-use std.fs
 f() → Bool
   uses fs
-  ← fs.append("a", "x") is Ok(_)
--- 3:8: fs for all three is not built yet; write those that the function uses: fs.read, fs.write, fs.remove
+  ← std.fs.append("a", "x") is Ok(_)
+-- 2:8: fs for all three is not built yet; write those that the function uses: fs.read, fs.write, fs.remove

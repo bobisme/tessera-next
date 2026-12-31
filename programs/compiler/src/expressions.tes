@@ -2,319 +2,465 @@
 # one. Going from left to right, the type of the first argument is known when the name of a function is looked up. Names and calls, operators and
 # records have files of their own.
 
-use self.arithmetic (arithmetic, negative, product, square)
-use self.arguments (Argument, after, apply, asValue, fits, libraryCall)
-use self.calls (call, memberValue, moduleConstant, value)
-use self.fit (expect, intoKinds, isOutcome, kindsIn, leave, needInside, resultIntoKinds, textOf)
-use self.functions (moduleFunction)
-use self.lexer (Mistake, Place, once)
-use self.names (resolveIn)
-use self.operators (comparison, membership)
-use self.patterns (Rules, fewCombinations, fitted, names, sure)
-use self.records (field, named, ofItem, record)
-use self.scope (Checked, Instead, Later, Local, Locals, Rebound, Scope, State, bound, inTurn, isModule, isNothing)
-use self.sides (inWords)
-use self.short_functions (accessor, callOfEach, each, needWhole, reading, theItem, withGap)
-use self.syntax
-use self.typed
-use self.types (Type, array, bool, f64, i64, isUnknown, result, rune, string, unit)
-use self.ways (forEach, givenBack, tryValue)
-
-make(at: Place, ty: Type, shape: typed.ExprShape) → typed.Expr ← ⟨shape, ty, at⟩
+make(at: Place, ty: Type, shape: ExprShape) → Expr ← ⟨shape, ty, at⟩
 
 ## Where one of several kinds of errors is wanted, each of them will do.
-pub check(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
+pub check(scope: Scope, state: State, want: Type, e: ParsedExpr) → Checked ←
   passes ← e.shape is If(_, _, _) | Match(_, _) | Let(_, _) | Line(_, _) | Guard(_, _, _)
   if passes then plainly(scope, state, want, e)
-  else if ¬isEmpty(kindsIn(state.store, want)) then
+  else if ¬isEmpty(self.fit.kindsIn(state.store, want)) then
     (open, state) ← unknown(state)
     (one, state) ← plainly(scope, state, open, e)?
-    intoKinds(scope, state, e.at, want, one)
+    self.fit.intoKinds(scope, state, e.at, want, one)
   else match look(state.store, want)
-    Con("Result", [good, bad]) if ¬isEmpty(kindsIn(state.store, bad)) ∧ ¬isOutcome(e) →
+    Con("Result", [good, bad]) if ¬isEmpty(self.fit.kindsIn(
+      state.store,
+      bad,
+    )) ∧ ¬self.fit.isOutcome(e) →
       (open, state) ← unknown(state)
-      (one, state) ← plainly(scope, state, result(good, open), e)?
-      ((changed, _), state) ← resultIntoKinds(scope, state, e.at, good, bad, one, false)?
+      (one, state) ← plainly(scope, state, self.types.result(good, open), e)?
+      ((changed, _), state) ← self.fit.resultIntoKinds(scope, state, e.at, good, bad, one, false)?
       Ok((changed, state))
     _ → plainly(scope, state, want, e)
 
 ## What stands in a comparison, an array and the like, where no _ can stand.
-within(e: syntax.Expr) → Array syntax.Expr ← match e.shape
-  Compare(first, rest) → [first, ..rest[].1]
-  In(a, b) | And(a, b) | Or(a, b) → [a, b]
-  Tuple(parts) → parts
-  List(items) → map(items, item ↦ match item
-    One(one) | Spread(one) → one)
-  _ → []
-
-plainly(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ←
-  at ← e.at
-  needWhole(e)?
-  literal(ty: Type, shape: typed.ExprShape) → Checked ← fits(scope, state, at, want, make(at, ty, shape))
+within(e: ParsedExpr) → Array ParsedExpr ←
   match e.shape
-    _ if find(within(e), syntax.isGap) is Some(gap) → value(scope, state, gap.at, want, "_")
+    Compare(first, rest) → [first, ..rest[].1]
+    In(a, b) | And(a, b) | Or(a, b) → [a, b]
+    Tuple(parts) → parts
+    List(items) → map(items, item ↦ match item
+      One(one) | Spread(one) → one)
+    _ → []
+
+plainly(scope: Scope, state: State, want: Type, e: ParsedExpr) → Checked ←
+  at ← e.at
+  self.short_functions.needWhole(e)?
+  literal(ty: Type, shape: ExprShape) → Checked ←
+    self.arguments.fits(scope, state, at, want, make(at, ty, shape))
+  match e.shape
+    _ if find(within(e), self.syntax.isGap) is Some(gap) →
+      self.calls.value(scope, state, gap.at, want, "_")
     Whole(n) → whole(scope, state, at, want, n)
-    Decimal(x) → literal(f64, typed.ExprShape.Decimal(x))
-    Quote(text) → literal(string, typed.ExprShape.Quote(text))
-    Letter(letter) → literal(rune, typed.ExprShape.Letter(letter))
-    Truth(truth) → literal(bool, typed.ExprShape.Truth(truth))
-    Unit → literal(unit, typed.ExprShape.Unit)
+    Decimal(x) → literal(self.types.f64, ExprShape.Decimal(x))
+    Quote(text) → literal(self.types.string, ExprShape.Quote(text))
+    Letter(letter) → literal(self.types.rune, ExprShape.Letter(letter))
+    Truth(truth) → literal(self.types.bool, ExprShape.Truth(truth))
+    Unit → literal(self.types.unit, ExprShape.Unit)
     Filled(pieces) →
-      (parts, state) ← inTurn(pieces, state, (before, piece) ↦ match piece
-        Said(letters) → Ok((make(at, string, typed.ExprShape.Quote(letters)), before))
+      (parts, state) ← self.scope.inTurn(pieces, state, (before, piece) ↦ match piece
+        Said(letters) → Ok((make(at, self.types.string, ExprShape.Quote(letters)), before))
         Shown(one) →
           (open, before) ← unknown(before)
           (shown, before) ← expr(scope, before, open, one)?
-          before ← demand(before, ⟨at: shown.at, group: textOf, ty: shown.ty, why: "f\"{…}\""⟩)
-          Ok((make(shown.at, string, typed.ExprShape.Shown(shown)), before)))?
-      fits(scope, state, at, want, make(at, string, typed.ExprShape.Joined(parts)))
-    Value(name) → value(scope, state, at, want, name)
-    Call(⟨shape: Each(list, read), at: _⟩, arguments) → callOfEach(scope, state, at, list, read, arguments)
-    Call(⟨shape: Reads(read), at: place⟩, _) →
-      Err(⟨at: place, message: f"there is nothing in front of {reading(read)}; a function is called as name(value) or value → name"⟩)
-    Call(f, arguments) if syntax.hasGap(e) → withGap(scope, state, at, want, f, arguments)
-    Call(f, arguments) → call(scope, state, at, want, f, arguments)
-    Field(⟨shape: Value(m), at: _⟩, name) if isModule(scope, m) →
-      (constant, state) ← moduleConstant(scope, state, at, m, name)?
+          before ←
+            demand(before, ⟨at: shown.at, group: self.fit.textOf, ty: shown.ty, why: "f\"{…}\""⟩)
+          Ok((make(shown.at, self.types.string, ExprShape.Shown(shown)), before)))?
+      self.arguments.fits(
+        scope,
+        state,
+        at,
+        want,
+        make(at, self.types.string, ExprShape.Joined(parts)),
+      )
+    Value(name) → self.calls.value(scope, state, at, want, name)
+    Call(⟨shape: Each(list, read), at: _⟩, arguments) →
+      self.short_functions.callOfEach(scope, state, at, list, read, arguments)
+    Call(⟨shape: Reads(read), at: place⟩, _) → Err(⟨
+      at: place,
+      message: f"there is nothing in front of {self.short_functions.reading(read)}; a function is called as name(value) or value → name",
+    ⟩)
+    Call(f, arguments) if self.syntax.hasGap(e) →
+      self.short_functions.withGap(scope, state, at, want, f, arguments)
+    Call(f, arguments) → self.calls.call(scope, state, at, want, f, arguments)
+    Field(⟨shape: Value(m), at: _⟩, name) if self.scope.isModule(scope, m) →
+      (constant, state) ← self.calls.moduleConstant(scope, state, at, m, name)?
       match constant
-        Some(one) → fits(scope, state, at, want, one)
+        Some(one) → self.arguments.fits(scope, state, at, want, one)
         None →
-          f ← moduleFunction(scope, at, m, name)?
-          asValue(scope, state, at, want, f)
-    Field(⟨shape: Value("math"), at: place⟩, _) if isNothing(scope, "math") →
-      Err(⟨at: place, message: "there is no module math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi"⟩)
-    Field(⟨shape: Value(m), at: place⟩, _) if m ≠ "_" ∧ isNothing(scope, m) →
-      Err(⟨at: place, message: f"there is no value {m}; if it is a file of your own, write 'use self.{m}' at the top"⟩)
-    Field(one, name) → field(scope, state, at, want, one, name)
+          f ← self.functions.moduleFunction(scope, at, m, name)?
+          self.arguments.asValue(scope, state, at, want, f)
+    Field(⟨shape: Value("math"), at: place⟩, _) if self.scope.isNothing(scope, "math") → Err(⟨
+      at: place,
+      message: "there is no module math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi",
+    ⟩)
+    Field(⟨shape: Value(m), at: place⟩, _) if m ≠ "_" ∧ self.scope.isNothing(scope, m) → Err(⟨
+      at: place,
+      message: f"there is no value {m}; if it is a file of your own, write 'use self.{m}' at the top",
+    ⟩)
+    Field(one, name) → self.records.field(scope, state, at, want, one, name)
     Part(one, i) → part(scope, state, at, want, one, i)
     Index(one, i) → index(scope, state, at, want, one, i)
     List(items) → list(scope, state, at, want, items)
     Tuple(parts) →
       (types, state) ← unknowns(state, length(parts))
-      state ← expect(scope, state, at, want, Type.Tuple(types))?
-      (values, state) ← inTurn(zip(types, parts), state, (before, (ty, one)) ↦ expr(scope, before, ty, one))?
-      Ok((make(at, Type.Tuple(types), typed.ExprShape.Product(values)), state))
-    Record(base, fields) → record(scope, state, at, want, base, fields)
-    Named(name, base, fields) → named(scope, state, at, want, name, base, fields)
+      state ← self.fit.expect(scope, state, at, want, Type.Tuple(types))?
+      (values, state) ← self.scope.inTurn(zip(types, parts), state, (before, (ty, one)) ↦
+        expr(scope, before, ty, one))?
+      Ok((make(at, Type.Tuple(types), ExprShape.Product(values)), state))
+    Record(base, fields) → self.records.record(scope, state, at, want, base, fields)
+    Named(name, base, fields) → self.records.named(scope, state, at, want, name, base, fields)
     Inside(_, _) → impossible("a path stands only in a record")
     If(test, yes, no) →
-      wasOpen ← isUnknown(state.store, want)
+      wasOpen ← self.types.isUnknown(state.store, want)
       ((test, locals), state) ← condition(scope, state, test)?
-      (yes, state) ← expr(bound(scope, locals), state, want, yes)?
-      (no, state) ← after(scope, state, if wasOpen then Some(yes) else None, want, no)?
-      Ok((make(at, want, typed.ExprShape.If(test, yes, no)), state))
+      (yes, state) ← expr(self.scope.bound(scope, locals), state, want, yes)?
+      (no, state) ←
+        self.arguments.after(scope, state, if wasOpen then Some(yes) else None, want, no)?
+      Ok((make(at, want, ExprShape.If(test, yes, no)), state))
     Let(binding, body) →
       before ← length(state.again)
       (⟨pattern, value, locals, again⟩, state) ← bind(scope, state, binding)?
       inner ← drop(state.again, before)
-      (body, state) ← expr(bound(scope, locals), state, want, body)?
+      (body, state) ← expr(self.scope.bound(scope, locals), state, want, body)?
       checkBehind(inner, [body])?
-      Ok((make(at, want, typed.ExprShape.Let(pattern, value, body)), ⟨..state, again: [..state.again, ..again]⟩))
+      Ok((
+        make(at, want, ExprShape.Let(pattern, value, body)),
+        ⟨..state, again: [..state.again, ..again]⟩,
+      ))
     Line(line, body) →
       before ← length(state.again)
       (open, state) ← unknown(state)
       (line, state) ← expr(scope, state, open, line)?
       unused(why: String) → Mistake ← ⟨at: line.at, message: f"nobody uses this value; {why}"⟩
-      guard look(state.store, line.ty) is not Con("Result", _) else Err(unused("write ? behind it to hand on its error"))
-      state ← ⟨..state, store: mapErr(unify(state.store, line.ty, unit), _ ↦ unused("only the last line of a block gives one"))?⟩
+      guard look(state.store, line.ty) is not Con("Result", _)
+        else Err(unused("write ? behind it to hand on its error"))
+      state ← ⟨
+        ..state,
+        store: mapErr(unify(state.store, line.ty, self.types.unit), _ ↦
+          unused("only the last line of a block gives one"))?,
+      ⟩
       inner ← drop(state.again, before)
       (body, state) ← expr(scope, state, want, body)?
       checkBehind(inner, [body])?
-      Ok((make(at, want, typed.ExprShape.Let(⟨shape: typed.PatternShape.Any, ty: unit⟩, line, body)), state))
-    Arithmetic(sign, a, b) → arithmetic(scope, state, at, want, sign, a, b)
+      Ok((
+        make(at, want, ExprShape.Let(⟨shape: PatternShape.Any, ty: self.types.unit⟩, line, body)),
+        state,
+      ))
+    Arithmetic(sign, a, b) → self.arithmetic.arithmetic(scope, state, at, want, sign, a, b)
     Below(low, high) → range(scope, state, at, want, "Array.range", low, high)
     Through(low, high) → range(scope, state, at, want, "Array.through", low, high)
-    Negative(one) → negative(scope, state, at, want, one)
-    Square(one) → square(scope, state, at, want, one)
-    Product(a, b) → product(scope, state, at, want, a, b)
-    Compare(first, rest) → comparison(scope, state, at, want, first, rest)
-    In(item, all) → membership(scope, state, at, want, item, all)
+    Negative(one) → self.arithmetic.negative(scope, state, at, want, one)
+    Square(one) → self.arithmetic.square(scope, state, at, want, one)
+    Product(a, b) → self.arithmetic.product(scope, state, at, want, a, b)
+    Compare(first, rest) → self.operators.comparison(scope, state, at, want, first, rest)
+    In(item, all) → self.operators.membership(scope, state, at, want, item, all)
     And(_, _) | Is(_, _) →
       ((test, _), state) ← condition(scope, state, e)?
-      fits(scope, state, at, want, make(at, bool, test.shape))
+      self.arguments.fits(scope, state, at, want, make(at, self.types.bool, test.shape))
     Or(a, b) →
-      (a, state) ← expr(scope, state, bool, a)?
-      (b, state) ← expr(scope, state, bool, b)?
-      fits(scope, state, at, want, make(at, bool, typed.ExprShape.If(a, ⟨..b, shape: typed.ExprShape.Truth(true)⟩, b)))
+      (a, state) ← expr(scope, state, self.types.bool, a)?
+      (b, state) ← expr(scope, state, self.types.bool, b)?
+      self.arguments.fits(
+        scope,
+        state,
+        at,
+        want,
+        make(at, self.types.bool, ExprShape.If(a, ⟨..b, shape: ExprShape.Truth(true)⟩, b)),
+      )
     Not(a) →
-      (a, state) ← expr(scope, state, bool, a)?
-      fits(scope, state, at, want, make(at, bool, typed.ExprShape.If(a, make(at, bool, typed.ExprShape.Truth(false)), make(at, bool, typed.ExprShape.Truth(true)))))
+      (a, state) ← expr(scope, state, self.types.bool, a)?
+      self.arguments.fits(
+        scope,
+        state,
+        at,
+        want,
+        make(
+          at,
+          self.types.bool,
+          ExprShape.If(
+            a,
+            make(at, self.types.bool, ExprShape.Truth(false)),
+            make(at, self.types.bool, ExprShape.Truth(true)),
+          ),
+        ),
+      )
     Primitive → Err(⟨at, message: "a lone ? is the whole body of a function"⟩)
-    Member(owner, name) → memberValue(scope, state, at, want, owner, name)
+    Member(owner, name) → self.calls.memberValue(scope, state, at, want, owner, name)
     Lambda(params, body) → lambda(scope, state, at, want, params, body)
-    Each(items, read) → each(scope, state, at, want, items, read)
-    Reads(read) → accessor(scope, state, want, e, read)
-    It → theItem(scope, state, at, want)
+    Each(items, read) → self.short_functions.each(scope, state, at, want, items, read)
+    Reads(read) → self.short_functions.accessor(scope, state, want, e, read)
+    It → self.short_functions.theItem(scope, state, at, want)
     Match(value, arms) → matched(scope, state, at, want, value, arms)
-    For(target, all, body, guarded) → forEach(scope, state, at, target, all, body, guarded)
+    For(target, all, body, guarded) →
+      self.ways.forEach(scope, state, at, target, all, body, guarded)
     Guard(test, other, more) → guarded(scope, state, at, want, test, other, more)
-    Try(one) → tryValue(scope, state, at, want, one)
+    Try(one) → self.ways.tryValue(scope, state, at, want, one)
 
-lambda(scope: Scope, state: State, at: Place, want: Type, params: Array syntax.Param, body: syntax.Expr) → Checked ←
-  (types, state) ← inTurn(params, state, (before, param) ↦ match param.kind
-    Some(written) → Ok((resolveIn(scope, written)?, before))
+lambda(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  params: Array Param,
+  body: ParsedExpr,
+) → Checked ←
+  (types, state) ← self.scope.inTurn(params, state, (before, param) ↦ match param.kind
+    Some(written) → Ok((self.names.resolveIn(scope, written)?, before))
     None → Ok(unknown(before)))?
   (given, state) ← unknown(state)
   ty ← Type.Fun(types, given)
-  state ← expect(scope, state, at, want, ty)?
-  (found, state) ← inTurn(zip(types, params), state, (before, (one, param)) ↦ sure(scope, before, ⟨..⟩, one, param.name))?
-  once(flatMap(params, param ↦ names(param.name)))?
-  own ← ⟨..scope, returns: Some(given), ends: Some(given), rounds: false, outside: scope.locals, around: "function"⟩
+  state ← self.fit.expect(scope, state, at, want, ty)?
+  (found, state) ← self.scope.inTurn(zip(types, params), state, (before, (one, param)) ↦
+    self.patterns.sure(scope, before, ⟨..⟩, one, param.name))?
+  self.lexer.once(flatMap(params, param ↦ self.patterns.names(param.name)))?
+  own ← ⟨
+    ..scope,
+    returns: Some(given),
+    ends: Some(given),
+    rounds: false,
+    outside: scope.locals,
+    around: "function",
+  ⟩
   # A ? in it ends only this function, not the `for` around it.
   before ← state.tried
-  (body, state) ← expr(bound(own, flatMap(found, ((_, locals)) ↦ locals)), state, given, body)?
-  Ok((make(at, ty, typed.ExprShape.Lambda(map(found, ((pattern, _)) ↦ pattern), typed.bodyOf(body))), ⟨..state, tried: before⟩))
+  (body, state) ←
+    expr(self.scope.bound(own, flatMap(found, ((_, locals)) ↦ locals)), state, given, body)?
+  Ok((
+    make(at, ty, ExprShape.Lambda(map(found, ((pattern, _)) ↦ pattern), self.typed.bodyOf(body))),
+    ⟨..state, tried: before⟩,
+  ))
 
-guarded(scope: Scope, state: State, at: Place, want: Type, test: syntax.Expr, other: syntax.Expr, more: syntax.Expr) → Checked ←
+guarded(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  test: ParsedExpr,
+  other: ParsedExpr,
+  more: ParsedExpr,
+) → Checked ←
   guard scope.ends is Some(returns) else
-    Err(⟨at, message: "a guard ends the function around it, and there is none here; write if … then … else …"⟩)
+    Err(⟨
+      at,
+      message: "a guard ends the function around it, and there is none here; write if … then … else …",
+    ⟩)
   ((test, locals), state) ← condition(scope, state, test)?
   before ← length(state.again)
-  (other, state) ← givenBack(scope, state, returns, other)?
+  (other, state) ← self.ways.givenBack(scope, state, returns, other)?
   # What is bound again behind the else is not forgotten: nobody goes on from there.
-  state ← if length(state.again) = before then state else ⟨..state, again: take(state.again, before)⟩
-  (body, state) ← expr(bound(scope, locals), ⟨..state, tried: true⟩, want, more)?
-  Ok((make(at, want, typed.ExprShape.If(test, body, leave(scope, want, other))), state))
+  state ←
+    if length(state.again) = before then state else ⟨..state, again: take(state.again, before)⟩
+  (body, state) ← expr(self.scope.bound(scope, locals), ⟨..state, tried: true⟩, want, more)?
+  Ok((make(at, want, ExprShape.If(test, body, self.fit.leave(scope, want, other))), state))
 
 ## A condition, and the names that it binds if it is true.
-condition(scope: Scope, state: State, e: syntax.Expr) → Result ((typed.Expr, Array Local), State) Mistake ← match e.shape
-  Is(one, wanted) →
-    (open, state) ← unknown(state)
-    (value, state) ← expr(scope, state, open, one)?
-    ((pattern, locals), state) ← fitted(scope, state, ⟨free: nameOf(one), ..⟩, value.ty, wanted)?
-    Ok(((make(e.at, bool, typed.ExprShape.Is(value, pattern)), locals), state))
-  And(a, b) →
-    ((a, before), state) ← condition(scope, state, a)?
-    ((b, more), state) ← condition(bound(scope, before), state, b)?
-    Ok(((make(e.at, bool, typed.ExprShape.If(a, b, ⟨..b, shape: typed.ExprShape.Truth(false)⟩)), [..more, ..before]), state))
-  _ →
-    (test, state) ← expr(scope, state, bool, e)?
-    Ok(((test, []), state))
+condition(scope: Scope, state: State, e: ParsedExpr) → Result ((Expr, Array Local), State) Mistake ←
+  match e.shape
+    Is(one, wanted) →
+      (open, state) ← unknown(state)
+      (value, state) ← expr(scope, state, open, one)?
+      ((pattern, locals), state) ←
+        self.patterns.fitted(scope, state, ⟨free: nameOf(one), ..⟩, value.ty, wanted)?
+      Ok(((make(e.at, self.types.bool, ExprShape.Is(value, pattern)), locals), state))
+    And(a, b) →
+      ((a, before), state) ← condition(scope, state, a)?
+      ((b, more), state) ← condition(self.scope.bound(scope, before), state, b)?
+      Ok((
+        (
+          make(e.at, self.types.bool, ExprShape.If(a, b, ⟨..b, shape: ExprShape.Truth(false)⟩)),
+          [..more, ..before],
+        ),
+        state,
+      ))
+    _ →
+      (test, state) ← expr(scope, state, self.types.bool, e)?
+      Ok(((test, []), state))
 
 ## The name that a pattern for this value may bind again: user in `match user` and `user is Some(user)`.
-nameOf(value: syntax.Expr) → Array String ← match value.shape
-  Value(name) → [name]
-  _ → []
+nameOf(value: ParsedExpr) → Array String ←
+  match value.shape
+    Value(name) → [name]
+    _ → []
 
-armOf(pattern: typed.Pattern, guard: Option typed.Expr, body: typed.Expr) → typed.Arm ← ⟨pattern, guard, body⟩
+armOf(pattern: Pattern, guard: Option Expr, body: Expr) → Arm ← ⟨pattern, guard, body⟩
 
-matched(scope: Scope, state: State, at: Place, want: Type, one: syntax.Expr, arms: Array syntax.Arm) → Checked ←
+matched(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  one: ParsedExpr,
+  arms: Array ParsedArm,
+) → Checked ←
   rules: Rules ← ⟨free: nameOf(one), ..⟩
   (open, state) ← unknown(state)
   (value, state) ← expr(scope, state, open, one)?
-  (found, state) ← inTurn(arms, state, (before, arm) ↦
-    ((pattern, locals), before) ← fitted(scope, before, rules, value.ty, arm.pattern)?
-    inside ← bound(scope, locals)
+  (found, state) ← self.scope.inTurn(arms, state, (before, arm) ↦
+    ((pattern, locals), before) ← self.patterns.fitted(scope, before, rules, value.ty, arm.pattern)?
+    inside ← self.scope.bound(scope, locals)
     match arm.guard
       None →
         (body, before) ← expr(inside, before, want, arm.body)?
         Ok((armOf(pattern, None, body), before))
       Some(test) →
-        fewCombinations(arm.pattern.at, pattern)?
+        self.patterns.fewCombinations(arm.pattern.at, pattern)?
         ((test, more), before) ← condition(inside, before, test)?
-        (body, before) ← expr(bound(inside, more), before, want, arm.body)?
+        (body, before) ← expr(self.scope.bound(inside, more), before, want, arm.body)?
         Ok((armOf(pattern, Some(test), body), before)))?
-  state ← askLater(state, Later.Covers(at, value.ty, filterMap(found, arm ↦ if isNone(arm.guard) then Some(arm.pattern) else None)))
+  state ← askLater(
+    state,
+    Later.Covers(
+      at,
+      value.ty,
+      filterMap(found, arm ↦ if isNone(arm.guard) then Some(arm.pattern) else None),
+    ),
+  )
   state ← askLater(state, Later.MayBeImpossible(value.ty, zip(arms[].pattern.at, found)))
-  Ok((make(at, want, typed.ExprShape.Match(value, found)), state))
+  Ok((make(at, want, ExprShape.Match(value, found)), state))
 
 ## 0..<n is a call of a function of the library.
-range(scope: Scope, state: State, at: Place, want: Type, function: String, low: syntax.Expr, high: syntax.Expr) → Checked ←
+range(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  function: String,
+  low: ParsedExpr,
+  high: ParsedExpr,
+) → Checked ←
   match (number(low), number(high))
-    (Some(a), Some(b)) if b < a →
-      Err(⟨at, message: f"this range is empty; to count down, write reverse({if function = "Array.through" then b else b + 1}..={a})"⟩)
-    _ → apply(scope, state, at, want, must(scope.world.library.functions[function]), [Argument.Given(low), Argument.Given(high)])
+    (Some(a), Some(b)) if b < a → Err(⟨
+      at,
+      message: f"this range is empty; to count down, write reverse({if function = "Array.through" then b else b + 1}..={a})",
+    ⟩)
+    _ → self.arguments.apply(
+      scope,
+      state,
+      at,
+      want,
+      must(scope.world.library.functions[function]),
+      [Argument.Given(low), Argument.Given(high)],
+    )
 
-number(e: syntax.Expr) → Option I64 ← match e.shape
-  Whole(n) → Some(n)
-  _ → None
+number(e: ParsedExpr) → Option I64 ←
+  match e.shape
+    Whole(n) → Some(n)
+    _ → None
 
-whole(scope: Scope, state: State, at: Place, want: Type, n: I64) → Checked ← match look(state.store, want)
-  Con("F64", _) → Ok((make(at, f64, typed.ExprShape.Decimal(F64.from(n))), state))
-  Var(name) if ("Num", name) ∉ scope.given →
-    Err(⟨at, message: f"{n} is an I64; it can only be of the type {name} with 'where Num {name}' in the signature"⟩)
-  Var(name) if n ≠ 0 ∧ n ≠ 1 →
-    Err(⟨at, message: f"where Num {name} gives only the numbers 0 and 1, not {n}; add ones up, or take it as an argument"⟩)
-  Var(name) → Ok((make(at, Type.Var(name), typed.ExprShape.Whole(n)), state)) # for an F64 it is a 1.0
-  _ → fits(scope, state, at, want, make(at, i64, typed.ExprShape.Whole(n)))
+whole(scope: Scope, state: State, at: Place, want: Type, n: I64) → Checked ←
+  match look(state.store, want)
+    Con("F64", _) → Ok((make(at, self.types.f64, ExprShape.Decimal(F64.from(n))), state))
+    Var(name) if ("Num", name) ∉ scope.given → Err(⟨
+      at,
+      message: f"{n} is an I64; it can only be of the type {name} with 'where Num {name}' in the signature",
+    ⟩)
+    Var(name) if n ≠ 0 ∧ n ≠ 1 → Err(⟨
+      at,
+      message: f"where Num {name} gives only the numbers 0 and 1, not {n}; add ones up, or take it as an argument",
+    ⟩)
+    Var(name) → Ok((make(at, Type.Var(name), ExprShape.Whole(n)), state))  # for an F64 it is a 1.0
+    _ → self.arguments.fits(scope, state, at, want, make(at, self.types.i64, ExprShape.Whole(n)))
 
-part(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, i: I64) → Checked ←
+part(scope: Scope, state: State, at: Place, want: Type, e: ParsedExpr, i: I64) → Checked ←
   (open, state) ← unknown(state)
   (value, state) ← expr(scope, state, open, e)?
   match look(state.store, value.ty)
-    Tuple(parts) if i < length(parts) → fits(scope, state, at, want, make(at, parts[i], typed.ExprShape.Part(value, i)))
+    Tuple(parts) if i < length(parts) →
+      self.arguments.fits(scope, state, at, want, make(at, parts[i], ExprShape.Part(value, i)))
     _ →
-      needInside(scope, state.store, value)?
+      self.fit.needInside(scope, state.store, value)?
       Err(⟨at, message: f"{show(state.store, value.ty)} has no part {i}"⟩)
 
-index(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, i: syntax.Expr) → Checked ←
+index(scope: Scope, state: State, at: Place, want: Type, e: ParsedExpr, i: ParsedExpr) → Checked ←
   (open, state) ← unknown(state)
   (value, state) ← expr(scope, state, open, e)?
   match look(state.store, value.ty)
     Con("Array", [item]) →
-      (i, state) ← expr(scope, state, i64, i)?
-      fits(scope, state, at, want, make(at, item, typed.ExprShape.Index(value, i)))
-    Con("Dict", _) → libraryCall(scope, state, at, want, "Dict.get", [Argument.Done(value), Argument.Given(i)])
+      (i, state) ← expr(scope, state, self.types.i64, i)?
+      self.arguments.fits(scope, state, at, want, make(at, item, ExprShape.Index(value, i)))
+    Con("Dict", _) → self.arguments.libraryCall(
+      scope,
+      state,
+      at,
+      want,
+      "Dict.get",
+      [Argument.Done(value), Argument.Given(i)],
+    )
     _ →
-      needInside(scope, state.store, value)?
-      whole ← if ofItem(e) then "; behind [] it is about each item, so for one of all of them write (items[].name)[0]" else ""
-      Err(⟨at, message: f"[ ] takes an item of an Array or a Dict, not of {show(state.store, value.ty)}{whole}"⟩)
+      self.fit.needInside(scope, state.store, value)?
+      whole ←
+        if self.records.ofItem(e) then
+          "; behind [] it is about each item, so for one of all of them write (items[].name)[0]"
+        else ""
+      Err(⟨
+        at,
+        message: f"[ ] takes an item of an Array or a Dict, not of {show(state.store, value.ty)}{whole}",
+      ⟩)
 
-list(scope: Scope, state: State, at: Place, want: Type, items: Array syntax.Item) → Checked ←
+list(scope: Scope, state: State, at: Place, want: Type, items: Array ParsedItem) → Checked ←
   (item, state) ← unknown(state)
-  state ← expect(scope, state, at, want, array(item))?
-  start: Option typed.Expr ← None
+  state ← self.fit.expect(scope, state, at, want, self.types.array(item))?
+  start: Option Expr ← None
   (values, _, state) ← tryFold(items, ([], start, state), ((done, first, before), one) ↦ match one
     One(e) →
-      (value, before) ← after(scope, before, first, item, e)?
-      Ok(([..done, typed.Item.One(value)], orElse(first, Some(value)), before))
+      (value, before) ← self.arguments.after(scope, before, first, item, e)?
+      Ok(([..done, Item.One(value)], orElse(first, Some(value)), before))
     Spread(e) →
       guard e.shape is not Reads(_) else
-        Err(⟨at: e.at, message: f"two dots put all items of an array in here, as in [.{inWords(e)}]"⟩)
-      (value, before) ← expr(scope, before, array(item), e)?
-      Ok(([..done, typed.Item.Spread(value)], first, before)))?
-  Ok((make(at, array(item), typed.ExprShape.List(values)), state))
+        Err(⟨
+          at: e.at,
+          message: f"two dots put all items of an array in here, as in [.{self.sides.inWords(e)}]",
+        ⟩)
+      (value, before) ← expr(scope, before, self.types.array(item), e)?
+      Ok(([..done, Item.Spread(value)], first, before)))?
+  Ok((make(at, self.types.array(item), ExprShape.List(values)), state))
 
 # ---------------------------------------------------------------- bindings
 
 ## again: names that it binds once more.
-pub type Binding ← ⟨pattern: typed.Pattern, value: typed.Expr, locals: Array Local, again: Array Rebound⟩
+pub type Binding ← ⟨pattern: Pattern, value: Expr, locals: Array Local, again: Array Rebound⟩
 
-pub bind(scope: Scope, state: State, binding: syntax.Binding) → Result (Binding, State) Mistake ←
+pub bind(scope: Scope, state: State, binding: ParsedBinding) → Result (Binding, State) Mistake ←
   ⟨target, annotation, value⟩ ← binding
   (ty, state) ← match annotation
-    Some(written) → (resolveIn(scope, written)?, state)
+    Some(written) → (self.names.resolveIn(scope, written)?, state)
     None → unknown(state)
   (value, state) ← match (target.shape, value.shape)
     # A local function that states its types can call itself.
-    (Named(name), Lambda(params, _)) if isSome(annotation) ∧ all(params, param ↦ isSome(param.kind)) →
+    (Named(name), Lambda(params, _)) if isSome(annotation) ∧ all(
+      params,
+      param ↦ isSome(param.kind),
+    ) →
       (own, state) ← rename(state, name)
-      (found, state) ← expr(bound(scope, [⟨name, own, ty⟩]), state, ty, value)?
-      (⟨..found, shape: typed.ExprShape.Itself(own, found)⟩, state)
-    (Named(name), Lambda(_, _)) → expr(⟨..scope, untyped: [name, ..scope.untyped]⟩, state, ty, value)?
+      (found, state) ← expr(self.scope.bound(scope, [⟨name, own, ty⟩]), state, ty, value)?
+      (⟨..found, shape: ExprShape.Itself(own, found)⟩, state)
+    (Named(name), Lambda(_, _)) →
+      expr(⟨..scope, untyped: [name, ..scope.untyped]⟩, state, ty, value)?
     _ → expr(scope, state, ty, value)?
-  if target.shape is Parts(_) | Fields(_) | Items(_, _, _) then needInside(scope, state.store, value)? else ()
-  again ← filterMap(names(target), ((name, at)) ↦ map(find(scope.locals, name), local ↦ rebound(name, local.own, at)))
+  if target.shape is Parts(_) | Fields(_) | Items(_, _, _) then
+    self.fit.needInside(scope, state.store, value)?
+  else ()
+  again ← filterMap(self.patterns.names(target), ((name, at)) ↦
+    map(find(scope.locals, name), local ↦ rebound(name, local.own, at)))
   for ⟨name, old, at⟩ in again
     guard ¬(find(scope.outside, name) is Some(local) ∧ local.own = old) else
       each ← if scope.around = "for" then "round" else "call"
-      why ← f"comes from outside of this {scope.around}, and a new value would be forgotten after each {each}"
+      why ←
+        f"comes from outside of this {scope.around}, and a new value would be forgotten after each {each}"
       Err(⟨at, message: f"{name} {why}; to add up use fold or sum, or take another name"⟩)
-    guard isSome(typed.placeOf(old, value)) else
-      Err(⟨at, message: f"{name} already has a value here. It can get a new one that is made from the old one, but this one is not; take another name"⟩)
+    guard isSome(self.typed.placeOf(old, value)) else
+      Err(⟨
+        at,
+        message: f"{name} already has a value here. It can get a new one that is made from the old one, but this one is not; take another name",
+      ⟩)
     ()
   instead ← if target.shape is Named(_) then Instead.AsLine else Instead.InPlace
-  ((pattern, locals), state) ← sure(scope, state, ⟨free: map(again, one ↦ one.name), instead, ..⟩, ty, target)?
-  state ← fold(names(target), state, (before, (name, at)) ↦ askLater(before, Later.IsAlone(at, name, must(find(locals, one ↦ one.name = name)).ty)))
+  ((pattern, locals), state) ←
+    self.patterns.sure(scope, state, ⟨free: map(again, one ↦ one.name), instead, ..⟩, ty, target)?
+  state ← fold(self.patterns.names(target), state, (before, (name, at)) ↦
+    askLater(before, Later.IsAlone(at, name, must(find(locals, one ↦ one.name = name)).ty)))
   Ok((⟨pattern, value, locals, again⟩, state))
 
 rebound(name: String, old: String, at: Place) → Rebound ← ⟨name, old, at⟩
 
 ## inner: bound again in a block above these. Behind that block the name has its old value, and whoever uses it there has most likely forgotten that.
-pub checkBehind(inner: Array Rebound, behind: Array typed.Expr) → Result Unit Mistake ←
+pub checkBehind(inner: Array Rebound, behind: Array Expr) → Result Unit Mistake ←
   for ⟨name, old, at⟩ in reverse(inner)
-    match first(filterMap(behind, e ↦ typed.placeOf(old, e)))
-      Some(place) →
-        Err(Mistake⟨at: place, message: f"{name} has its old value here; the new one from line {at.line} is only known in that block. Hand it on, or give it another name"⟩)?
+    match first(filterMap(behind, e ↦ self.typed.placeOf(old, e)))
+      Some(place) → Err(Mistake⟨
+        at: place,
+        message: f"{name} has its old value here; the new one from line {at.line} is only known in that block. Hand it on, or give it another name",
+      ⟩)?
       None → ()
   Ok(())

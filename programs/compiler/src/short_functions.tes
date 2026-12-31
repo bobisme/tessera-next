@@ -1,15 +1,5 @@
 # Functions that are written short: .price, items[].price and join(_, ", "). The tree gets a function with a parameter for each of them.
 
-use self.arguments (Argument, fits, libraryCall)
-use self.fit (expect, inside, needInside)
-use self.lexer (Mistake, Place)
-use self.sides (inWords)
-use self.records (innermost)
-use self.scope (Checked, Local, Scope, State, bound, imported, isFunctionLocal, isUpperName, libraryFunction, ownFunction, typesWith)
-use self.syntax
-use self.typed
-use self.types (Type, belowId, isUnknown)
-
 ## Names that no program can write.
 itemName ← "the item"
 gapName ← "the gap"
@@ -17,18 +7,23 @@ gapName ← "the gap"
 wrong(at: Place, message: String) → Result a Mistake ← Err(⟨at, message⟩)
 
 ## read as it stands behind [] or alone: .price
-pub reading(read: syntax.Expr) → String ← inWords(⟨shape: syntax.ExprShape.Reads(read), at: read.at⟩)
+pub reading(read: ParsedExpr) → String ←
+  self.sides.inWords(⟨shape: ParsedExprShape.Reads(read), at: read.at⟩)
 
 # ---------------------------------------------------------------- .price
 
 ## .price where a value is needed, as in .price > 18.
-alone(e: syntax.Expr, why: String) → Result a Mistake ← match e.shape
-  Reads(⟨shape: Part(⟨shape: It, at: _⟩, n), at: _⟩) →
-    wrong(e.at, f"a number begins with a digit, as in 0.{n}; .{n} alone is a function{why}")
-  _ → wrong(e.at, f"{inWords(e)} alone is a function{why}; put the whole into one function, as in x ↦ x{inWords(e)} …")
+alone(e: ParsedExpr, why: String) → Result a Mistake ←
+  match e.shape
+    Reads(⟨shape: Part(⟨shape: It, at: _⟩, n), at: _⟩) →
+      wrong(e.at, f"a number begins with a digit, as in 0.{n}; .{n} alone is a function{why}")
+    _ → wrong(
+      e.at,
+      f"{self.sides.inWords(e)} alone is a function{why}; put the whole into one function, as in x ↦ x{self.sides.inWords(e)} …",
+    )
 
 ## Beside a sign stands a value.
-pub needWhole(e: syntax.Expr) → Result Unit Mistake ←
+pub needWhole(e: ParsedExpr) → Result Unit Mistake ←
   sides ← match e.shape
     Arithmetic(_, a, b) | Below(a, b) | Through(a, b) | In(a, b) | And(a, b) | Or(a, b) → [a, b]
     Not(a) | Negative(a) → [a]
@@ -38,161 +33,291 @@ pub needWhole(e: syntax.Expr) → Result Unit Mistake ←
     Some(side) → alone(side, "")
     None → Ok(())
 
-pub accessor(scope: Scope, state: State, want: Type, e: syntax.Expr, read: syntax.Expr) → Checked ←
-  words ← inWords(e)
+pub accessor(scope: Scope, state: State, want: Type, e: ParsedExpr, read: ParsedExpr) → Checked ←
+  words ← self.sides.inWords(e)
   notKnown ← f"the type that {words} reads from is not known here"
   match look(state.store, want)
-    Fun([item], result) if ¬isUnknown(state.store, item) → reads(scope, state, e.at, item, result, read)
-    Unknown(_) if read.shape is Part(⟨shape: It, at: _⟩, _) → wrong(e.at, f"{notKnown}; if it is a number, write 0{words}")
-    Fun([_], _) | Unknown(_) → wrong(e.at, f"{notKnown}; write a function that names it, as in (x: Item) ↦ x{words}")
-    Fun(params, _) → wrong(e.at, f"{words} is a function of one value, and here one of {length(params)} values is wanted")
+    Fun([item], result) if ¬self.types.isUnknown(state.store, item) →
+      reads(scope, state, e.at, item, result, read)
+    Unknown(_) if read.shape is Part(⟨shape: It, at: _⟩, _) →
+      wrong(e.at, f"{notKnown}; if it is a number, write 0{words}")
+    Fun([_], _) | Unknown(_) →
+      wrong(e.at, f"{notKnown}; write a function that names it, as in (x: Item) ↦ x{words}")
+    Fun(params, _) → wrong(
+      e.at,
+      f"{words} is a function of one value, and here one of {length(params)} values is wanted",
+    )
     ty → alone(e, f", and here stands a value of type {show(state.store, ty)}")
 
 ## .price is x ↦ x.price.
-reads(scope: Scope, state: State, at: Place, item: Type, result: Type, read: syntax.Expr) → Checked ←
+reads(scope: Scope, state: State, at: Place, item: Type, result: Type, read: ParsedExpr) → Checked ←
   (own, state) ← made(state, "item")
   before ← state.tried
-  (body, state) ← expr(bound(⟨..scope, rounds: false⟩, [⟨name: itemName, own, ty: item⟩]), ⟨..state, tried: false⟩, result, read)?
+  (body, state) ← expr(
+    self.scope.bound(⟨..scope, rounds: false⟩, [⟨name: itemName, own, ty: item⟩]),
+    ⟨..state, tried: false⟩,
+    result,
+    read,
+  )?
   guard ¬state.tried else
-    wrong(at, "a ? or a guard in an index behind [] would end only the work for one item; give the index a name on a line above")
-  Ok((⟨shape: typed.ExprShape.Lambda([⟨shape: typed.PatternShape.Named(own), ty: item⟩], body), ty: Type.Fun([item], result), at⟩, ⟨..state, tried: before⟩))
+    wrong(
+      at,
+      "a ? or a guard in an index behind [] would end only the work for one item; give the index a name on a line above",
+    )
+  Ok((
+    ⟨
+      shape: ExprShape.Lambda([⟨shape: PatternShape.Named(own), ty: item⟩], body),
+      ty: Type.Fun([item], result),
+      at,
+    ⟩,
+    ⟨..state, tried: before⟩,
+  ))
 
 ## What .price reads from.
 pub theItem(scope: Scope, state: State, at: Place, want: Type) → Checked ←
   local ← must(find(scope.locals, itemName))
-  fits(scope, state, at, want, ⟨shape: typed.ExprShape.Local(local.own), ty: local.ty, at⟩)
+  self.arguments.fits(scope, state, at, want, ⟨shape: ExprShape.Local(local.own), ty: local.ty, at⟩)
 
 # ---------------------------------------------------------------- items[].price
 
 ## items[].price is map(items, .price), whatever is read from each item: see notes/each.md.
-pub each(scope: Scope, state: State, at: Place, want: Type, list: syntax.Expr, read: syntax.Expr) → Checked ←
+pub each(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  list: ParsedExpr,
+  read: ParsedExpr,
+) → Checked ←
   match (read.shape, list.shape)
-    (It, Call(⟨shape: Value(f), at: _⟩, [one])) →
-      wrong(at, f"behind [] stands what to read from each item, as in items[].name; to call {f} for each item write map({inWords(one)}, {f})")?
+    (It, Call(⟨shape: Value(f), at: _⟩, [one])) → wrong(
+      at,
+      f"behind [] stands what to read from each item, as in items[].name; to call {f} for each item write map({self.sides.inWords(one)}, {f})",
+    )?
     _ → ()
   (open, state) ← unknown(state)
   (value, state) ← expr(scope, state, open, list)?
-  needArray(scope, state, at, value, inWords(list), read)?
+  needArray(scope, state, at, value, self.sides.inWords(list), read)?
   (result, state) ← unknown(state)
-  (all, state) ← libraryCall(scope, state, at, result, "Array.map", [Argument.Done(value), Argument.Given(⟨shape: syntax.ExprShape.Reads(read), at⟩)])?
-  fits(scope, state, at, want, all)
+  (all, state) ← self.arguments.libraryCall(
+    scope,
+    state,
+    at,
+    result,
+    "Array.map",
+    [Argument.Done(value), Argument.Given(⟨shape: ParsedExprShape.Reads(read), at⟩)],
+  )?
+  self.arguments.fits(scope, state, at, want, all)
 
 ## words: what stands in front of [].
-needArray(scope: Scope, state: State, at: Place, value: typed.Expr, words: String, read: syntax.Expr) → Result Unit Mistake ←
+needArray(
+  scope: Scope,
+  state: State,
+  at: Place,
+  value: Expr,
+  words: String,
+  read: ParsedExpr,
+) → Result Unit Mistake ←
   goesThrough ← "[] goes through an Array, "
   match look(state.store, value.ty)
-    Con("Array", _) if read.shape is It →
-      wrong(at, f"behind [] stands what to read from each item, as in {words}[].name; for the array itself leave out the []")
+    Con("Array", _) if read.shape is It → wrong(
+      at,
+      f"behind [] stands what to read from each item, as in {words}[].name; for the array itself leave out the []",
+    )
     Con("Array", _) → Ok(())
     Con("Option" | "Result", [good, .._]) →
-      if look(state.store, good) is Con("Array", _) then needInside(scope, state.store, value)? else ()
-      wrong(at, f"{goesThrough}not through {show(state.store, value.ty)}; write map({words}, {reading(read)})")
-    Con("Dict", _) → wrong(at, f"{goesThrough}not through a Dict; write values({words})[]{reading(read)}")
-    Con("Set", _) → wrong(at, f"{goesThrough}not through a Set; write items({words})[]{reading(read)}")
+      if look(state.store, good) is Con("Array", _) then
+        self.fit.needInside(scope, state.store, value)?
+      else ()
+      wrong(
+        at,
+        f"{goesThrough}not through {show(state.store, value.ty)}; write map({words}, {reading(read)})",
+      )
+    Con("Dict", _) →
+      wrong(at, f"{goesThrough}not through a Dict; write values({words})[]{reading(read)}")
+    Con("Set", _) →
+      wrong(at, f"{goesThrough}not through a Set; write items({words})[]{reading(read)}")
     Unknown(_) → wrong(at, "the type of the value in front of [] is not known here; give it one")
-    ty → wrong(at, f"{goesThrough}and this is one {show(state.store, ty)}; leave out the [], as in {words}{reading(read)}")
+    ty → wrong(
+      at,
+      f"{goesThrough}and this is one {show(state.store, ty)}; leave out the [], as in {words}{reading(read)}",
+    )
 
 ## items[].trim(), items[].f(1), or sqrt[](xs), which somebody may want some day: so it has no other meaning.
-pub callOfEach(scope: Scope, state: State, at: Place, list: syntax.Expr, read: syntax.Expr, arguments: Array syntax.Expr) → Checked ←
-  words ← inWords(list)
-  given ← join(map(arguments, inWords), ", ")
-  both ← f"a call behind [] could be about each item or about all of them; for each item write map({words}, x ↦ x{reading(read)}({given}))"
+pub callOfEach(
+  scope: Scope,
+  state: State,
+  at: Place,
+  list: ParsedExpr,
+  read: ParsedExpr,
+  arguments: Array ParsedExpr,
+) → Checked ←
+  words ← self.sides.inWords(list)
+  given ← join(map(arguments, self.sides.inWords), ", ")
+  both ←
+    f"a call behind [] could be about each item or about all of them; for each item write map({words}, x ↦ x{reading(read)}({given}))"
   match (read.shape, arguments)
-    (It, [one]) → wrong(at, f"there is no f[](…); for each item write map({inWords(one)}, {words})")
-    (Each(_, ⟨shape: It, at: _⟩), [one]) if onlyBrackets(read) →
-      wrong(at, f"there is no f[][](…); for each item of each row write map({inWords(one)}, row ↦ map(row, {words}))")
-    _ if onlyBrackets(read) → wrong(at, "there is no f[](…); a function is called for each item as in map(xs, sqrt)")
+    (It, [one]) →
+      wrong(at, f"there is no f[](…); for each item write map({self.sides.inWords(one)}, {words})")
+    (Each(_, ⟨shape: It, at: _⟩), [one]) if onlyBrackets(read) → wrong(
+      at,
+      f"there is no f[][](…); for each item of each row write map({self.sides.inWords(one)}, row ↦ map(row, {words}))",
+    )
+    _ if onlyBrackets(read) →
+      wrong(at, "there is no f[](…); a function is called for each item as in map(xs, sqrt)")
     (Field(from, name), _) →
       (open, state) ← unknown(state)
       (value, state) ← expr(scope, state, open, list)?
       (result, state) ← unknown(state)
-      isField ← look(state.store, value.ty) is Con("Array", [item]) ∧ isOk(reads(scope, state, at, item, result, read))
+      isField ← look(state.store, value.ty) is Con("Array", [item])
+        ∧ isOk(reads(scope, state, at, item, result, read))
       if isField then wrong(at, both)
-      else wrong(at, f"there is no x.{name}(); for each item write map({words}, x ↦ {name}({join([f"x{inWords(from)}", ..if given = "" then [] else [given]], ", ")}))")
+      else
+        wrong(
+          at,
+          f"there is no x.{name}(); for each item write map({words}, x ↦ {name}({join([f"x{self.sides.inWords(from)}", ..if given = "" then [] else [given]], ", ")}))",
+        )
     _ → wrong(at, both)
 
-onlyBrackets(read: syntax.Expr) → Bool ← match read.shape
-  It → true
-  Each(_, more) → onlyBrackets(more)
-  _ → false
+onlyBrackets(read: ParsedExpr) → Bool ←
+  match read.shape
+    It → true
+    Each(_, more) → onlyBrackets(more)
+    _ → false
 
 ## A ? behind one of these: whose is it?
-pub noTry(scope: Scope, state: State, at: Place, one: syntax.Expr) → Result Unit Mistake ← match one.shape
-  Each(_, ⟨shape: It, at: _⟩) → Ok(())
-  Each(list, read) →
-    could ← "this ? could be about each item or about all of them; for each item "
-    (open, state) ← unknown(state)
-    (all, state) ← each(scope, state, one.at, open, list, read)?
-    ty ← show(state.store, all.ty)
-    match innermost(state.store, all.ty, 0)
-      (Con("Result", _), 1) | (Unknown(_), _) → wrong(at, f"{could}write tryMap({inWords(list)}, {reading(read)})?")
-      (Con("Result", _), _) → wrong(at, f"{could}of each row write tryMap(rows, row ↦ tryMap(row, …))?")
-      (Con("Option", _), 1) → wrong(at, f"? stands behind a Result, and this is an {ty}; to leave out each None write filterMap({inWords(list)}, {reading(read)})")
-      _ → wrong(at, f"? stands behind a Result, and this is an {ty}")
-  Reads(_) → wrong(at, f"behind {inWords(one)} alone stands no ?; write x ↦ x{inWords(one)}?")
-  _ if syntax.hasGap(one) →
-    wrong(at, "in front of this ? stands a function that still waits for the value in its gap; for the first error of many write tryMap(xs, f(_, …))?")
-  _ → Ok(())
+pub noTry(scope: Scope, state: State, at: Place, one: ParsedExpr) → Result Unit Mistake ←
+  match one.shape
+    Each(_, ⟨shape: It, at: _⟩) → Ok(())
+    Each(list, read) →
+      could ← "this ? could be about each item or about all of them; for each item "
+      (open, state) ← unknown(state)
+      (all, state) ← each(scope, state, one.at, open, list, read)?
+      ty ← show(state.store, all.ty)
+      match self.records.innermost(state.store, all.ty, 0)
+        (Con("Result", _), 1) | (Unknown(_), _) →
+          wrong(at, f"{could}write tryMap({self.sides.inWords(list)}, {reading(read)})?")
+        (Con("Result", _), _) →
+          wrong(at, f"{could}of each row write tryMap(rows, row ↦ tryMap(row, …))?")
+        (Con("Option", _), 1) → wrong(
+          at,
+          f"? stands behind a Result, and this is an {ty}; to leave out each None write filterMap({self.sides.inWords(list)}, {reading(read)})",
+        )
+        _ → wrong(at, f"? stands behind a Result, and this is an {ty}")
+    Reads(_) → wrong(
+      at,
+      f"behind {self.sides.inWords(one)} alone stands no ?; write x ↦ x{self.sides.inWords(one)}?",
+    )
+    _ if self.syntax.hasGap(one) → wrong(
+      at,
+      "in front of this ? stands a function that still waits for the value in its gap; for the first error of many write tryMap(xs, f(_, …))?",
+    )
+    _ → Ok(())
 
 # ---------------------------------------------------------------- join(_, ", ")
 
 ## join(_, sep) is x ↦ join(x, sep), but whatever has to be worked out for it is so once, before there is a function: a ? in there belongs to the function
 ## around it. See notes/gaps.md.
-pub withGap(scope: Scope, state: State, at: Place, want: Type, f: syntax.Expr, arguments: Array syntax.Expr) → Checked ←
+pub withGap(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  f: ParsedExpr,
+  arguments: Array ParsedExpr,
+) → Checked ←
   oneGap(at, f, arguments)?
   (item, state) ← unknown(state)
   (open, state) ← unknown(state)
   (item, result) ← match look(state.store, want)
     Fun([one], result) → (one, result)
     Unknown(_) → (item, open)
-    Fun(params, _) → wrong(at, f"a call with a gap is a function of one value, and here one of {length(params)} values is wanted")?
-    ty → wrong(at, f"a call with a gap is a function that waits for a value, and here stands a value of type {show(state.store, ty)}")?
-  if syntax.isGap(arguments[0]) ∧ isUnknown(state.store, item) then needFullName(scope, state, f, length(arguments))? else ()
+    Fun(params, _) → wrong(
+      at,
+      f"a call with a gap is a function of one value, and here one of {length(params)} values is wanted",
+    )?
+    ty → wrong(
+      at,
+      f"a call with a gap is a function that waits for a value, and here stands a value of type {show(state.store, ty)}",
+    )?
+  if self.syntax.isGap(arguments[0]) ∧ self.types.isUnknown(state.store, item) then
+    needFullName(scope, state, f, length(arguments))?
+  else ()
   (own, state) ← made(state, "gap")
-  called ← map(arguments, one ↦ if syntax.isGap(one) then ⟨..one, shape: syntax.ExprShape.Value(gapName)⟩ else one)
-  (value, state) ← expr(bound(scope, [⟨name: gapName, own, ty: item⟩]), state, result, ⟨shape: syntax.ExprShape.Call(f, called), at⟩)?
+  called ← map(arguments, one ↦
+    if self.syntax.isGap(one) then ⟨..one, shape: ParsedExprShape.Value(gapName)⟩ else one)
+  (value, state) ← expr(
+    self.scope.bound(scope, [⟨name: gapName, own, ty: item⟩]),
+    state,
+    result,
+    ⟨shape: ParsedExprShape.Call(f, called), at⟩,
+  )?
   ⟨value: body, before, state⟩ ← onceIn(state, own, value)
   ty ← Type.Fun([item], result)
-  state ← expect(scope, state, at, want, ty)?
-  waiting: typed.Expr ← ⟨shape: typed.ExprShape.Lambda([⟨shape: typed.PatternShape.Named(own), ty: item⟩], body), ty, at⟩
-  Ok((fold(reverse(before), waiting, (rest, (name, one)) ↦ ⟨..rest, shape: typed.ExprShape.Let(⟨shape: typed.PatternShape.Named(name), ty: one.ty⟩, one, rest)⟩), state))
+  state ← self.fit.expect(scope, state, at, want, ty)?
+  waiting: Expr ←
+    ⟨shape: ExprShape.Lambda([⟨shape: PatternShape.Named(own), ty: item⟩], body), ty, at⟩
+  Ok((
+    fold(reverse(before), waiting, (rest, (name, one)) ↦
+      ⟨..rest, shape: ExprShape.Let(⟨shape: PatternShape.Named(name), ty: one.ty⟩, one, rest)⟩),
+    state,
+  ))
 
-oneGap(at: Place, f: syntax.Expr, arguments: Array syntax.Expr) → Result Unit Mistake ←
-  match (f.shape, filter(arguments, syntax.isGap))
-    (_, [_, second, .._]) → wrong(second.at, "a call has one gap; for more of them write a function, as in (x, y) ↦ …")
-    (Value(name), _) if isUpperName(name) →
-      wrong(at, f"only a call of a function has a gap; write x ↦ {name}(…), or 'value is {name}(…)' to ask for this case")
-    _ if length(arguments) = 1 → wrong(at, "a function that waits for its only argument is the function itself; leave out the (_)")
+oneGap(at: Place, f: ParsedExpr, arguments: Array ParsedExpr) → Result Unit Mistake ←
+  match (f.shape, filter(arguments, self.syntax.isGap))
+    (_, [_, second, .._]) →
+      wrong(second.at, "a call has one gap; for more of them write a function, as in (x, y) ↦ …")
+    (Value(name), _) if self.scope.isUpperName(name) → wrong(
+      at,
+      f"only a call of a function has a gap; write x ↦ {name}(…), or 'value is {name}(…)' to ask for this case",
+    )
+    _ if length(arguments) = 1 → wrong(
+      at,
+      "a function that waits for its only argument is the function itself; leave out the (_)",
+    )
     _ → Ok(())
 
 ## The first argument says which function is meant. max(_, 1) is no Array.max, which takes one argument.
-needFullName(scope: Scope, state: State, f: syntax.Expr, count: I64) → Result Unit Mistake ← match f.shape
-  Value(name) if ¬(isFunctionLocal(scope, state.store, name) ∨ isSome(ownFunction(scope.world, name)) ∨ isSome(imported(scope.world, "function", name))) →
-    takesAll(kind: String) → Bool ← getOr(map(libraryFunction(scope.world, belowId(kind, name)), known ↦ length(known.params) = count), true)
-    match find(typesWith(scope.world, name), takesAll)
-      Some(kind) → wrong(f.at, f"the first argument of {name} says which one is meant, and here it is the gap; write its full name, as in {kind}.{name}(_, …)")
-      None → Ok(())
-  _ → Ok(())
+needFullName(scope: Scope, state: State, f: ParsedExpr, count: I64) → Result Unit Mistake ←
+  match f.shape
+    Value(name) if ¬(
+      self.scope.isFunctionLocal(scope, state.store, name)
+        ∨ isSome(self.scope.ownFunction(scope.world, name))
+        ∨ isSome(self.scope.imported(scope.world, "function", name))
+    ) →
+      takesAll(kind: String) → Bool ← getOr(
+        map(self.scope.libraryFunction(scope.world, self.types.belowId(kind, name)), known ↦
+          length(known.params) = count),
+        true,
+      )
+      match find(self.scope.typesWith(scope.world, name), takesAll)
+        Some(kind) → wrong(
+          f.at,
+          f"the first argument of {name} says which one is meant, and here it is the gap; write its full name, as in {kind}.{name}(_, …)",
+        )
+        None → Ok(())
+    _ → Ok(())
 
 ## before: what is worked out in front of value, with the names that it has in there.
-type Once ← ⟨value: typed.Expr, before: Array (String, typed.Expr), state: State⟩
+type Once ← ⟨value: Expr, before: Array (String, Expr), state: State⟩
 
 ## Is it there already, so that nothing has to be worked out?
-isThere(e: typed.Expr) → Bool ← match e.shape
-  Local(_) | Global(_, _) | Constant(_) | Lambda(_, _) | Itself(_, _) | Case(_, []) → true
-  Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit → true
-  _ → false
+isThere(e: Expr) → Bool ←
+  match e.shape
+    Local(_) | Global(_, _) | Constant(_) | Lambda(_, _) | Itself(_, _) | Case(_, []) → true
+    Whole(_) | Decimal(_) | Quote(_) | Letter(_) | Truth(_) | Unit → true
+    _ → false
 
-once(state: State, before: Array (String, typed.Expr), one: typed.Expr) → Once ←
+once(state: State, before: Array (String, Expr), one: Expr) → Once ←
   if isThere(one) then ⟨value: one, before, state⟩
   else
     (given, state) ← rename(state, "given")
-    ⟨value: ⟨..one, shape: typed.ExprShape.Local(given)⟩, before: [..before, (given, one)], state⟩
+    ⟨value: ⟨..one, shape: ExprShape.Local(given)⟩, before: [..before, (given, one)], state⟩
 
 ## own: the value in the gap. The call with it may stand in what makes one of several kinds of errors of its result.
-onceIn(state: State, own: String, value: typed.Expr) → Once ←
-  isGiven(one: typed.Expr) → Bool ← isSome(typed.placeOf(own, one))
-  further(one: typed.Expr, around: typed.Expr → typed.ExprShape) → Once ←
+onceIn(state: State, own: String, value: Expr) → Once ←
+  isGiven(one: Expr) → Bool ← isSome(self.typed.placeOf(own, one))
+  further(one: Expr, around: Expr → ExprShape) → Once ←
     found ← onceIn(state, own, one)
     ⟨..found, value: ⟨..value, shape: around(found.value)⟩⟩
   match value.shape
@@ -203,8 +328,8 @@ onceIn(state: State, own: String, value: typed.Expr) → Once ←
         else
           next ← once(now.state, now.before, one)
           ([..done, next.value], next))
-      ⟨..last, value: ⟨..value, shape: typed.ExprShape.Call(start.value, arguments)⟩⟩
-    Match(one, arms) → further(one, inner ↦ typed.ExprShape.Match(inner, arms))
-    Case(tag, [one]) → further(one, inner ↦ typed.ExprShape.Case(tag, [inner]))
-    ToFloat(one) → further(one, typed.ExprShape.ToFloat)
+      ⟨..last, value: ⟨..value, shape: ExprShape.Call(start.value, arguments)⟩⟩
+    Match(one, arms) → further(one, inner ↦ ExprShape.Match(inner, arms))
+    Case(tag, [one]) → further(one, inner ↦ ExprShape.Case(tag, [inner]))
+    ToFloat(one) → further(one, ExprShape.ToFloat)
     _ → ⟨value, before: [], state⟩

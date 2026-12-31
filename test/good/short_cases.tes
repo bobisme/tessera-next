@@ -1,5 +1,3 @@
-use std.time
-
 # A case without its type in front: the type that is wanted there says which one it is, whatever other types have a case of that name.
 type Shape ← Circle(I64) | Dot | Many(Array Shape) | Not(Shape)
 type Other ← Dot | Circle(String) | Third

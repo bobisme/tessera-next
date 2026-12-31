@@ -2,10 +2,6 @@
 #
 #     dice 10000 [--seed 42]
 
-use std.cli
-use std.io
-use std.random
-
 # The rules
 
 goal ← 40
@@ -63,18 +59,19 @@ play(rollAt: I64 → Roll) → Game ←
 
 # The dice
 
-die(key: random.Key) → I64 ← random.uniformI64(key, 1..=6)
+die(key: std.random.Key) → I64 ← std.random.uniformI64(key, 1..=6)
 
 ## One roll of game `number`, the first one with index 0. Its key depends on nothing but these three numbers,
 ## so a game is the same however many others are played.
 rollOf(seed: Seed, number: I64, index: I64) → Roll ←
-  key ← random.derive(random.derive(random.key(seed), number), index)
-  (die(random.derive(key, 1)), die(random.derive(key, 2)))
+  key ← std.random.derive(std.random.derive(std.random.key(seed), number), index)
+  (die(std.random.derive(key, 1)), die(std.random.derive(key, 2)))
 
 playNumber(seed: Seed, number: I64) → Game ← play(index ↦ rollOf(seed, number, index))
 
 ## The games 1 to `games`.
-simulate(seed: Seed, games: I64[1..]) → Array Game [games] ← map(1..=games, number ↦ playNumber(seed, number))
+simulate(seed: Seed, games: I64[1..]) → Array Game [games] ←
+  map(1..=games, number ↦ playNumber(seed, number))
 
 # What is printed
 
@@ -91,13 +88,16 @@ report(games: Array Game) → String
   sums ← flatMap(games, game ↦ map(game.moves, move ↦ sumOf(move.roll)))
   times ← frequencies(sums)
   shares ← map(2..=12, wanted ↦ f"{wanted}: {percent(getOr(times[wanted], 0), length(sums))}")
-  join([
-    row("games", f"{length(games)}"),
-    row("player one", percent(wins, length(games))),
-    row("turns", f"{formatFixed(sum(turns) ÷ length(turns), 2)} on average"),
-    row("longest", f"{must(max(turns))} turns"),
-    row("sums rolled", join(shares, "  "))
-  ], "\n")
+  join(
+    [
+      row("games", f"{length(games)}"),
+      row("player one", percent(wins, length(games))),
+      row("turns", f"{formatFixed(sum(turns) ÷ length(turns), 2)} on average"),
+      row("longest", f"{must(max(turns))} turns"),
+      row("sums rolled", join(shares, "  ")),
+    ],
+    "\n",
+  )
 
 playerName(turn: I64) → String ← if isPlayerOne(turn) then "one" else "two"
 
@@ -111,10 +111,11 @@ moveLine(move: Move) → String ←
   f"{padStart(f"{move.turn}", 4, ' ')}  {padEnd(playerName(move.turn), 6, ' ')}  {a} + {b}  {way}"
 
 ## A finished game, one line for each roll.
-describe(game: Game) → Array String ←
-  ["turn  player  dice   fields",
-   ..map(game.moves, moveLine),
-   f"player {playerName(game.turn)} wins in turn {game.turn}"]
+describe(game: Game) → Array String ← [
+  "turn  player  dice   fields",
+  ..map(game.moves, moveLine),
+  f"player {playerName(game.turn)} wins in turn {game.turn}",
+]
 
 ## All rolls and positions of one game, to check it by hand. The first game has the number 1.
 pub replay(seed: Seed, number: I64) → String ←
@@ -145,21 +146,23 @@ parseArgs(given: Array String) → Result Options String ←
     _ → Err(usage)
 
 ## The seed that was asked for, or one from the system. That one is printed, so that the run can be repeated.
-seedOf(choice: Choice) → Result Seed (cli.Exit | IOError)
+seedOf(choice: Choice) → Result Seed (std.cli.Exit | IOError)
   uses random, stdout
-  ← match choice
+  ←
+  match choice
     Chosen(seed) → Ok(seed)
     Drawn →
-      guard random.systemSeed() is Ok(seed) else Err(cli.exit(1, "the system gives no seed; choose one with --seed"))
-      io.print(row("seed", f"{seed}"))?
+      guard std.random.systemSeed() is Ok(seed)
+        else Err(std.cli.exit(1, "the system gives no seed; choose one with --seed"))
+      std.io.print(row("seed", f"{seed}"))?
       Ok(seed)
 
-main() → Result Unit (cli.Exit | IOError)
+main() → Result Unit (std.cli.Exit | IOError)
   uses args, random, stdout
   ←
-  options ← mapErr(parseArgs(cli.args()), why ↦ cli.exit(2, why))?
+  options ← mapErr(parseArgs(std.cli.args()), why ↦ std.cli.exit(2, why))?
   seed ← seedOf(options.choice)?
-  io.print(report(simulate(seed, options.games)))
+  std.io.print(report(simulate(seed, options.games)))
 
 # Tests of the rules, with chosen rolls
 
@@ -174,16 +177,50 @@ playRolls(rolls: Array Roll) → Game ← play(index ↦ rolls[index])
 test path
   "the players take turns": [(1, 2), (3, 4), (2, 4)] ⇒ [(1, 3), (2, 7), (3, 9)]
   "a double rolls again": [(2, 2), (1, 2), (3, 4)] ⇒ [(1, 4), (1, 7), (2, 7)]
-  "two doubles, then the turn ends": [(2, 2), (1, 1), (1, 2), (3, 4)] ⇒ [(1, 4), (1, 6), (1, 9), (2, 7)]
-  "the third double does not move": [(1, 1), (2, 2), (3, 3), (1, 2)] ⇒ [(1, 2), (1, 6), (1, 6), (2, 3)]
+  "two doubles, then the turn ends": [(2, 2), (1, 1), (1, 2), (3, 4)] ⇒ [
+    (1, 4),
+    (1, 6),
+    (1, 9),
+    (2, 7),
+  ]
+  "the third double does not move": [(1, 1), (2, 2), (3, 3), (1, 2)] ⇒ [
+    (1, 2),
+    (1, 6),
+    (1, 6),
+    (2, 3),
+  ]
   "doubles count anew in each turn": [(1, 1), (1, 2), (2, 2), (1, 1), (1, 2), (3, 3), (1, 2)] ⇒ [
-    (1, 2), (1, 5), (2, 4), (2, 6), (2, 9), (3, 11), (3, 14)]
+    (1, 2),
+    (1, 5),
+    (2, 4),
+    (2, 6),
+    (2, 9),
+    (3, 11),
+    (3, 14),
+  ]
   "13 goes back to 8": [(5, 5), (1, 2), (3, 4)] ⇒ [(1, 10), (1, 8), (2, 7)]
   "13 in the middle of a turn": [(1, 2), (1, 3), (5, 5), (1, 2)] ⇒ [(1, 3), (2, 4), (3, 8), (3, 11)]
   "27 goes back to 22": [(5, 5), (4, 4), (4, 5)] ⇒ [(1, 10), (1, 18), (1, 22)]
   "14 is no trap": [(5, 5), (1, 3)] ⇒ [(1, 10), (1, 14)]
-  "no win with the third double": [(6, 6), (6, 6), (5, 6), (1, 2), (1, 1), (1, 1), (1, 1), (1, 2)] ⇒ [
-    (1, 12), (1, 24), (1, 35), (2, 3), (3, 37), (3, 39), (3, 39), (4, 6)]
+  "no win with the third double": [
+    (6, 6),
+    (6, 6),
+    (5, 6),
+    (1, 2),
+    (1, 1),
+    (1, 1),
+    (1, 1),
+    (1, 2),
+  ] ⇒ [
+    (1, 12),
+    (1, 24),
+    (1, 35),
+    (2, 3),
+    (3, 37),
+    (3, 39),
+    (3, 39),
+    (4, 6),
+  ]
 
 test "exactly 40 wins at once"
   game ← playRolls([(6, 6), (6, 6), (5, 6), (1, 2), (2, 3), (1, 2)])
@@ -209,7 +246,7 @@ test "a game as text"
     "   3  one     6 + 6  8 to 20",
     "   3  one     6 + 6  20 to 32",
     "   3  one     4 + 5  32 to 41",
-    "player one wins in turn 3"
+    "player one wins in turn 3",
   ]
 
 test "the report of two games"
@@ -220,7 +257,7 @@ test "the report of two games"
     "player one     50.0%",
     "turns          3.50 on average",
     "longest        4 turns",
-    "sums rolled    2: 0.0%  3: 27.3%  4: 0.0%  5: 18.2%  6: 0.0%  7: 0.0%  8: 0.0%  9: 0.0%  10: 0.0%  11: 18.2%  12: 36.4%"
+    "sums rolled    2: 0.0%  3: 27.3%  4: 0.0%  5: 18.2%  6: 0.0%  7: 0.0%  8: 0.0%  9: 0.0%  10: 0.0%  11: 18.2%  12: 36.4%",
   ]
 
 test parseArgs

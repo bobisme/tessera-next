@@ -25,17 +25,15 @@ i() → I64 ← half(State.Closed) + half(State.Open)
 -- 14:15: expected String, got I64
 
 == words of a type of another file, and a condition with them that is broken
-use self.report (State)
-use self.report
 wanted(state: State) → I64
   requires State.parse("open") = Ok(state)
   requires state ≠ State.Closed
   ← 1
 i() → I64 ← wanted(State.Closed) + wanted(State.Open)
-j(text: String) → Result State WordError ← report.State.parse(text)
+j(text: String) → Result State WordError ← State.parse(text)
 === report.tes
 pub type State ← Open as "open" | Closed
--- 7:13: wanted requires state ≠ State.Closed
+-- 5:13: wanted requires state ≠ State.Closed
 
 == fromJson: what stands in front, what it takes and what it gives
 type Row ← ⟨n: I64⟩
@@ -72,12 +70,11 @@ o(texts: Array String) → I64 ← length(map(texts, Page.fromJson))
 -- 22:50: the type Page _ is not known here as a whole; write it in brackets, as in (Pair I64).fromJson(text)
 
 == what has no JSON, and where the message finds it
-use std.date (Date)
 type Same ← Same(Option I64)
 type Twice ← Twice(Same)
 type Name ← String
 type Key ← Key(String)
-type Holds ← ⟨dates: Array (Date, Rune), at: Dict Name Unit⟩
+type Holds ← ⟨dates: Array (std.date.Date, Rune), at: Dict Name Unit⟩
 pub opaque type Token ← ⟨text: String⟩
 pub opaque type Inner a ← ⟨text: a⟩
 type Tree a ← Leaf | Node(Tree a, a, Tree a)
@@ -99,19 +96,19 @@ l(x: a, y: b) → String
   ← f"{toJson([x])}{toJson(y)}"
 m(x: Set I64) → String ← l(x, 1)
 n(x: Result I64 (Array Same)) → String ← toJson(x)
-o(x: Option (Option Date)) → String ← toJson(x)
+o(x: Option (Option std.date.Date)) → String ← toJson(x)
 p(x: Option ()) → String ← toJson(x)
--- 11:31: toJson does not work for Option Twice: in the JSON of Option Twice nobody could tell None from what is in Some, since both can be null
--- 12:31: toJson does not work for Dict Key I64: the names in an object of JSON are texts, so a Dict with keys of type Key has no JSON
--- 13:24: toJson does not work for Token: Token is opaque, so its JSON needs a function toJson of its own below the type: toJson(value: Token) → String
--- 14:31: fromJson does not work for Token: Token is opaque, so its JSON needs a function fromJson of its own below the type: fromJson(text: String) → Result Token String
--- 15:28: toJson does not work for (Inner I64, I64): Inner I64 is opaque, so its JSON needs a function toJson of its own below the type
--- 17:35: toJson does not work for Tree (I64 → I64): a function has no JSON
--- 19:51: toJson does not work for I64 → I64: a function has no JSON
--- 22:5: toJson does not work for a: for that, write 'where toJson(a) → String' in the signature
--- 25:21: toJson does not work for b: for that, write 'where toJson(b) → String' in the signature
--- 28:39: toJson does not work for Option (Option date.Date): in the JSON of Option (Option date.Date) nobody could tell None from what is in Some, since both can be null
--- 29:28: toJson does not work for Option Unit: in the JSON of Option Unit nobody could tell None from what is in Some, since both can be null
+-- 10:31: toJson does not work for Option Twice: in the JSON of Option Twice nobody could tell None from what is in Some, since both can be null
+-- 11:31: toJson does not work for Dict Key I64: the names in an object of JSON are texts, so a Dict with keys of type Key has no JSON
+-- 12:24: toJson does not work for Token: Token is opaque, so its JSON needs a function toJson of its own below the type: toJson(value: Token) → String
+-- 13:31: fromJson does not work for Token: Token is opaque, so its JSON needs a function fromJson of its own below the type: fromJson(text: String) → Result Token String
+-- 14:28: toJson does not work for (Inner I64, I64): Inner I64 is opaque, so its JSON needs a function toJson of its own below the type
+-- 16:35: toJson does not work for Tree (I64 → I64): a function has no JSON
+-- 18:51: toJson does not work for I64 → I64: a function has no JSON
+-- 21:5: toJson does not work for a: for that, write 'where toJson(a) → String' in the signature
+-- 24:21: toJson does not work for b: for that, write 'where toJson(b) → String' in the signature
+-- 27:48: toJson does not work for Option (Option date.Date): in the JSON of Option (Option date.Date) nobody could tell None from what is in Some, since both can be null
+-- 28:28: toJson does not work for Option Unit: in the JSON of Option Unit nobody could tell None from what is in Some, since both can be null
 
 == one's own JSON: what is asked of the type that has it, and of its text
 type Cents ← Cents(I64)
@@ -160,19 +157,18 @@ g(x: Pair Mark (Option I64)) → String ← toJson((1, x))
 -- 37:41: toJson does not work for (I64, Pair Mark (Option I64)): the toJson of Pair Mark (Option I64) needs Ord (Option I64)
 
 == an own toJson and effects: the message is about it alone, and nobody who uses it needs a word
-use std.fs (readText)
 type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String ← getOr(read("a"), "1")
-  fromJson(text: String) → Result Mark IOError ← map(readText(text), _ ↦ ⟨n: 1⟩)
-read(path: String) → Option String ← toOption(readText(path))
+  fromJson(text: String) → Result Mark IOError ← map(std.fs.readText(text), _ ↦ ⟨n: 1⟩)
+read(path: String) → Option String ← toOption(std.fs.readText(path))
 a(m: Mark) → String ← toJson([m])
 b(m: Mark) → String ← Mark.toJson(m)
 c(m: Mark) → String
   uses fs.read
   ← toJson(m)
--- 3:36: read uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
--- 4:54: fs.readText uses fs.read, but fromJson is called wherever JSON is made or read, so it has no effects
--- 5:47: fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
+-- 2:36: read uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
+-- 3:54: fs.readText uses fs.read, but fromJson is called wherever JSON is made or read, so it has no effects
+-- 4:47: fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
 
 == what has no JSON is found in a wide type, more than 100 types deep, and where a deep one comes first
 type A0 ← I64 → I64

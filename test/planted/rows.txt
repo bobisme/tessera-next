@@ -25,8 +25,8 @@ src/parser.ml
 
 == the parser in Tessera refuses a row that calls its function on something more
 programs/compiler/src/parser.tes
--- if i = until - 1 then Some((start + 1, i))
-++ if i < until then Some((start + 1, i))
+--      Sign(")" | "]" | "⟩") if depth = 1 → if i = until - 1 then Some((start + 1, i)) else None
+++      Sign(")" | "]" | "⟩") if depth = 1 → if i < until then Some((start + 1, i)) else None
 
 == a row with a name may not call its function once more
 src/parser.ml

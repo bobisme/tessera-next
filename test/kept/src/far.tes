@@ -1,7 +1,8 @@
-# Sees base only through middle.
-use self.middle
+# Calls base only through middle.
 
-pub far: I64 ← middle.twice(2)
-pub type Plan ← ⟨later: middle.Later⟩
-  f"{p}" ← f"plan {middle.asked(p.later)}"
-pub both(a: middle.Money) → middle.Money ← sum([a, a]) + a
+pub far: I64 ← self.middle.placed([5, 6])
+pub type Plan ← ⟨later: Later⟩
+  f"{p}" ← f"plan {self.middle.asked(p.later)}"
+pub both(n: I64) → I64 ←
+  price ← self.middle.item("a", n).price
+  euros(sum([price, price]) + price)

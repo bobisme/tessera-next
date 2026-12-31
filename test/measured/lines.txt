@@ -1,14 +1,14 @@
 measured/lines.tes: copied 2.4 KB, allocated 11 KB; copied is 21.1 % of allocated
   counts of this run with this input; they say nothing about time
   copied, with its share of all that is allocated
-    measured/lines.tes:5   21 times  2.2 KB  19.4 %  ys ← must(set(xs, 0, n))
-    measured/lines.tes:17   1 times   192 B   1.7 %  most ← [..two, 2]
+    measured/lines.tes:3   21 times  2.2 KB  19.4 %  ys ← must(set(xs, 0, n))
+    measured/lines.tes:15   1 times   192 B   1.7 %  most ← [..two, 2]
   allocated, with its share of all that is allocated
-    measured/lines.tes:6   21 times  4.9 KB  43.2 %  [..ys, sum(xs)]
-    measured/lines.tes:5   42 times  3.4 KB  29.8 %  ys ← must(set(xs, 0, n))
-    measured/lines.tes:18  27 times   875 B   7.8 %  last ← join(map(two, x ↦ f"{x}"), " ")
-    measured/lines.tes:19  23 times   769 B   6.8 %  f"{sort(numbers)} {length(two)} {join(args, …
-    measured/lines.tes:12  19 times   623 B   5.5 %  numbers ← map(lines(input), line ↦ length(wo…
-    measured/lines.tes:17   2 times   440 B   3.9 %  most ← [..two, 2]
+    measured/lines.tes:4   21 times  4.9 KB  43.2 %  [..ys, sum(xs)]
+    measured/lines.tes:3   42 times  3.4 KB  29.8 %  ys ← must(set(xs, 0, n))
+    measured/lines.tes:16  27 times   875 B   7.8 %  last ← join(map(two, x ↦ f"{x}"), " ")
+    measured/lines.tes:17  23 times   769 B   6.8 %  f"{sort(numbers)} {length(two)} {join(args, …
+    measured/lines.tes:10  19 times   623 B   5.5 %  numbers ← map(lines(input), line ↦ length(wo…
+    measured/lines.tes:15   2 times   440 B   3.9 %  most ← [..two, 2]
     5 more lines, together 2.9 %: --all
-  why measured/lines.tes:5 copies: tessera explain memory measured/lines.tes grown
+  why measured/lines.tes:3 copies: tessera explain memory measured/lines.tes grown

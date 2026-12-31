@@ -1,26 +1,21 @@
-use std.cli
-use std.fs
-use std.io
-use self.moves
-use self.report (enough, overview)
-use self.stock
+summary(text: String) → Result String Problem ←
+  rows ← self.stock.tally(self.moves.parse(text)?)?
+  Ok(self.report.overview(rows))
 
-summary(text: String) → Result String moves.Problem ←
-  rows ← stock.tally(moves.parse(text)?)?
-  Ok(overview(rows))
-
-main() → Result Unit (cli.Exit | IOError)
+main() → Result Unit (std.cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
-  path ← okOr(get(cli.args(), 0), cli.exit(2, "usage: stock FILE"))?
-  text ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))?
+  path ← okOr(get(std.cli.args(), 0), std.cli.exit(2, "usage: stock FILE"))?
+  text ← context(std.fs.readText(path), f"reading {path}") → mapErr(why ↦ std.cli.exit(1, why))?
   match summary(text)
-    Ok(report) → io.print(report)
-    Err(Problem(line, why)) → Err(cli.exit(1, f"{path}: line {line}: {why}"))
+    Ok(report) → std.io.print(report)
+    Err(Problem(line, why)) → Err(std.cli.exit(1, f"{path}: line {line}: {why}"))
 
 test summary
   "nothing": "" ⇒ Ok("item           in    out   left\ntotal           0      0      0")
-  "form first": "out nut 1\nin nut" ⇒ Err(moves.Problem(2, "expected 3 words, got 2"))
+  "form first": "out nut 1\nin nut" ⇒ Err(Problem(2, "expected 3 words, got 2"))
 
 test "what is low"
-  assert summary(f"in nut {enough}") = Ok("item           in    out   left\nnut             5      0      5\ntotal           5      0      5")
+  assert summary(f"in nut {self.report.enough}") = Ok(
+    "item           in    out   left\nnut             5      0      5\ntotal           5      0      5"
+  )

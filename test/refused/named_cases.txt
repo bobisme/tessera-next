@@ -81,25 +81,23 @@ f(r: Result I64 (A | B)) → I64 ← match r
 -- 5:7: several of these errors have a case Bad; write A.Bad or B.Bad
 
 == the type that is wanted says which case, also if the file does not know it yet
-use self.areas
 type Answer ← Ok(I64) | None
 type Leaf ← Leaf(I64)
 type Tree ← Leaf(I64) | Node(Tree, Tree)
 a: Answer ← Ok(3)
 b() → Answer ← None
 c: Tree ← Leaf(3)
-d ← areas.area(Circle(3))
-e ← areas.area(Shape.Circle(3))
-f ← areas.area(Dot)
-g ← areas.area(Shape.Square(3))
+d ← self.areas.area(Circle(3))
+e ← self.areas.area(Shape.Circle(3))
+f ← self.areas.area(Dot)
+g ← self.areas.area(Shape.Square(3))
 === areas.tes
-use self.shapes (Shape)
 pub area(s: Shape) → I64 ← match s
   Circle(n) → n
   Dot → 0
 === shapes.tes
 pub type Shape ← Circle(I64) | Dot
--- 11:16: Shape has no case Square; its cases are Circle and Dot
+-- 10:21: Shape has no case Square; its cases are Circle and Dot
 
 == a case as in Rust
 type Shape ← Circle(I64) | Dot

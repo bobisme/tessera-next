@@ -1,199 +1,301 @@
 # One definition: a function and its body, a constant, tests. Types and `use` stand in declarations.tes. Behind each definition what the store knows goes
 # into its tree, and the next one begins with an empty store.
 
-use self.calls (allMet, constant)
-use self.effects (knownEffects)
-use self.expressions (bind, check, checkBehind)
-use self.functions (clash, ownName)
-use self.json (isSurelyJson, notItself, validJson)
-use self.lexer (Mistake, Place, once)
-use self.names (needOpen)
-use self.patterns (names, sure)
-use self.promises (finishedPromises, partsOf, promises)
-use self.properties (drawn)
-use self.filled (defaultValue)
-use self.scope (
-  Demand, Local, Locals, Scope, Signature, State, World, below, bound, hasOwner, imported, inLibraryToo, inTurn, isAbout, isThere, isUpperName, keyOf,
-  libraryFunction, noState, ownFunction, ownLook, ownersOf, splitName, typeName, typesWith)
-use self.syntax
-use self.typed
-use self.types (Type, bool, defaultName)
-use self.unused (unused)
-use self.words (parseBody)
-
 anotherName ← "take another name for one of them"
 
 ## A definition with the names in it that nobody uses, and the constants that are worked out by now.
-pub type Defined ← Result ((typed.Definition, Array Mistake), State) Mistake
+pub type Defined ← Result ((Definition, Array Mistake), State) Mistake
 
 ## Behind a definition: its constants stay, and nothing else.
-rest(state: State) → State ← ⟨..noState, names: state.names, constants: state.constants, fields: state.fields⟩
+rest(state: State) → State ←
+  ⟨..self.scope.noState, names: state.names, constants: state.constants, fields: state.fields⟩
 
-pub define(world: World, state: State, definition: syntax.Definition) → Defined ←
-  scope: Scope ← ⟨world, locals: Locals.NoLocals, vars: [], given: [], returns: None, check, ..⟩
+pub define(world: World, state: State, definition: ParsedDefinition) → Defined ←
+  scope: Scope ← ⟨
+    world,
+    locals: Locals.NoLocals,
+    vars: [],
+    given: [],
+    returns: None,
+    check: self.expressions.check,
+    ..,
+  ⟩
   at ← definition.at
   state ← ⟨..state, hints: 0⟩
   match definition.shape
     Defined(f) → function(scope, state, f, at)
     Constant(name, _, _) →
-      (value, state) ← constant(scope, state, name)?
-      if definition.public ∧ ¬world.inLibrary then needOpen(world, at, name, must(value).ty)? else ()
-      state ← oneMeaning(scope, state, name, at, anotherName, Some(ownName(name)))?
+      (value, state) ← self.calls.constant(scope, state, name)?
+      if definition.public ∧ ¬world.inLibrary then
+        self.names.needOpen(world, at, name, must(value).ty)?
+      else ()
+      state ← oneMeaning(scope, state, name, at, anotherName, Some(self.functions.ownName(name)))?
       ⟨value: fixed, unused: left⟩ ← must(state.constants[must(world.file.names.constants[name])])
-      Ok(((typed.Definition.Fixed(fixed), left), rest(state)))
+      Ok(((Definition.Fixed(fixed), left), rest(state)))
     RecordType(name, _, _, defaults, _) →
-      key ← keyOf(world, name)
-      (values, state) ← inTurn(defaults, state, (before, (field, _)) ↦
-        (value, before) ← defaultValue(scope, before, key, field)?
+      key ← self.scope.keyOf(world, name)
+      (values, state) ← self.scope.inTurn(defaults, state, (before, (field, _)) ↦
+        (value, before) ← self.filled.defaultValue(scope, before, key, field)?
         Ok(((field, value), before)))?
-      left ← flatMap(defaults, ((field, _)) ↦ must(state.constants[defaultName(key, field)]).unused)
-      Ok(((typed.Definition.Defaults(values), left), rest(state)))
+      left ← flatMap(defaults, ((field, _)) ↦
+        must(state.constants[self.types.defaultName(key, field)]).unused)
+      Ok(((Definition.Defaults(values), left), rest(state)))
     CaseType(name, _, _, _, _) →
-      (found, state) ← parseBody(world, state, keyOf(world, name), at)
+      (found, state) ← self.words.parseBody(world, state, self.scope.keyOf(world, name), at)
       Ok(((found, []), rest(state)))
-    Alias(_, _, _) → Ok(((typed.Definition.Declared, []), state))
+    Alias(_, _, _) → Ok(((Definition.Declared, []), state))
     Use(path, Some(names)) →
       state ← tryFold(names, state, (before, (name, place)) ↦
         instead ← f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}"
         # In a file of the program it is refused where it stands.
-        match oneMeaning(scope, before, name, place, instead, if first(path) = Some("self") then None else Some(instead))
-          _ if isUpperName(name) → Ok(before)
+        match oneMeaning(
+          scope,
+          before,
+          name,
+          place,
+          instead,
+          if first(path) = Some("self") then None else Some(instead),
+        )
+          _ if self.scope.isUpperName(name) → Ok(before)
           # A constant with a mistake: that is said for its own file.
           Err(mistake) if mistake.at ≠ place → Ok(before)
           found → found)?
-      Ok(((typed.Definition.Declared, []), rest(state)))
-    Use(_, None) → Ok(((typed.Definition.Declared, []), state))
+      Ok(((Definition.Declared, []), rest(state)))
+    Use(_, None) → Ok(((Definition.Declared, []), state))
     RowTest(name, rows) →
-      (owner, _) ← splitName(name)
-      isThere ← name ∈ world.file.names.functions ∨ isSome(imported(world, "function", name)) ∨ ¬isEmpty(typesWith(world, name))
+      (owner, _) ← self.scope.splitName(name)
+      isThere ← name ∈ world.file.names.functions
+        ∨ isSome(self.scope.imported(world, "function", name))
+        ∨ ¬isEmpty(self.scope.typesWith(world, name))
       guard owner ≠ "" ∨ isThere else Err(⟨at, message: f"there is no function {name} to test"⟩)
-      (found, state) ← inTurn(rows, state, (before, one) ↦ row(scope, before, name, one))?
-      Ok(((typed.Definition.Rows(found[].0), flatMap(found, ((_, left)) ↦ left)), state))
+      (found, state) ←
+        self.scope.inTurn(rows, state, (before, one) ↦ row(scope, before, name, one))?
+      Ok(((Definition.Rows(found[].0), flatMap(found, ((_, left)) ↦ left)), state))
     BlockTest(_, body) →
       (found, state) ← block(scope, state, body)?
-      Ok(((typed.Definition.Block(found), unusedIn(state, found)), rest(state)))
+      Ok(((Definition.Block(found), unusedIn(state, found)), rest(state)))
     Property(_, draws, body) →
-      (values, state) ← drawn(scope, state, draws)?
-      (found, state) ← block(bound(scope, values), state, body)?
-      Ok(((typed.Definition.Property(map(values, one ↦ (one.own, one.ty)), found), unusedIn(state, found)), rest(state)))
+      (values, state) ← self.properties.drawn(scope, state, draws)?
+      (found, state) ← block(self.scope.bound(scope, values), state, body)?
+      Ok((
+        (Definition.Property(map(values, one ↦ (one.own, one.ty)), found), unusedIn(state, found)),
+        rest(state),
+      ))
 
-function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined ←
+function(scope: Scope, state: State, f: Function, at: Place) → Defined ←
   world ← scope.world
-  (owner, own) ← splitName(f.name)
-  state ← if owner = "" ∧ ¬world.inLibrary then oneMeaning(scope, state, f.name, at, anotherName, Some(ownName(f.name)))? else state
-  s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.file.names.functions[f.name])
+  (owner, own) ← self.scope.splitName(f.name)
+  state ←
+    if owner = "" ∧ ¬world.inLibrary then
+      oneMeaning(scope, state, f.name, at, anotherName, Some(self.functions.ownName(f.name)))?
+    else state
+  s ← must(
+    if world.inLibrary then
+      orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"])
+    else world.file.names.functions[f.name]
+  )
   scope ← ⟨..scope, vars: s.vars, given: s.where⟩
-  (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, ⟨..⟩, ty, param.name))?
-  once(flatMap(f.params, param ↦ names(param.name)))?
-  scope ← bound(⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩, flatMap(params, ((_, locals)) ↦ locals))
-  (promised, state) ← promises(scope, state, f, s, at)?
+  (params, state) ← self.scope.inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦
+    self.patterns.sure(scope, before, ⟨..⟩, ty, param.name))?
+  self.lexer.once(flatMap(f.params, param ↦ self.patterns.names(param.name)))?
+  scope ← self.scope.bound(
+    ⟨..scope, returns: Some(s.result), ends: Some(s.result)⟩,
+    flatMap(params, ((_, locals)) ↦ locals),
+  )
+  (promised, state) ← self.promises.promises(scope, state, f, s, at)?
   isPrimitive ← f.body.shape is Primitive
-  guard ¬isPrimitive ∨ isEmpty(promised.validates) ∧ isEmpty(promised.ensures) else Err(⟨at, message: "what the runtime has can only have requires"⟩)
-  (body, state) ← if isPrimitive then (None, state)
+  guard ¬isPrimitive ∨ isEmpty(promised.validates) ∧ isEmpty(promised.ensures)
+    else Err(⟨at, message: "what the runtime has can only have requires"⟩)
+  (body, state) ←
+    if isPrimitive then (None, state)
     else
       (body, state) ← expr(scope, state, s.result, f.body)?
-      (Some(typed.bodyOf(body)), state)
-  allMet(scope, state)?
-  if world.inLibrary then () else knownEffects(f.effects)?
-  body ← map(body, one ↦ typed.finished(state.store, one))
+      (Some(self.typed.bodyOf(body)), state)
+  self.calls.allMet(scope, state)?
+  if world.inLibrary then () else self.effects.knownEffects(f.effects)?
+  body ← map(body, one ↦ self.typed.finished(state.store, one))
   body ← match (if world.inLibrary then "" else own, body, s.result)
-    ("toJson", Some(whole), _) → Some(if isSurelyJson(whole) then whole else validJson(s.params[0], at, whole))
+    ("toJson", Some(whole), _) → Some(
+      if self.json.isSurelyJson(whole) then whole else self.json.validJson(s.params[0], at, whole)
+    )
     ("fromJson", Some(whole), Con(_, [ty, _])) →
-      notItself(ty, whole)?
+      self.json.notItself(ty, whole)?
       body
     _ → body
-  params ← map(params, ((pattern, _)) ↦ typed.finishedPattern(state.store, pattern))
-  match (own = ownLook, params, body)
+  params ← map(params, ((pattern, _)) ↦ self.typed.finishedPattern(state.store, pattern))
+  match (own = self.scope.ownLook, params, body)
     (true, [⟨shape: Named(name), ty: _⟩], Some(whole)) → notTheSameText(name, whole)?
     _ → ()
-  (lines, conditions) ← partsOf(promised)
-  left ← unused(state.notes, lines, match body
-    Some(whole) → [..conditions, whole]
-    None → conditions)
-  Ok(((typed.Definition.Function(s.id, params, s.result, finishedPromises(state.store, promised), body), left), rest(state)))
+  (lines, conditions) ← self.promises.partsOf(promised)
+  left ← self.unused.unused(
+    state.notes,
+    lines,
+    match body
+      Some(whole) → [..conditions, whole]
+      None → conditions,
+  )
+  Ok((
+    (
+      Definition.Function(
+        s.id,
+        params,
+        s.result,
+        self.promises.finishedPromises(state.store, promised),
+        body,
+      ),
+      left,
+    ),
+    rest(state),
+  ))
 
 ## f"{m}" ← f"{m} €": that is this text again, without end.
-notTheSameText(own: String, e: typed.Expr) → Result Unit Mistake ←
+notTheSameText(own: String, e: Expr) → Result Unit Mistake ←
   guard ¬(e.shape is Shown(⟨shape: Local(name), ty: _, at: _⟩) ∧ name = own) else
-    Err(⟨at: e.at, message: "this is the look in a text that is being made here, so it would never end; take the value apart"⟩)
-  map(tryMap(typed.children(e), one ↦ notTheSameText(own, one)), _ ↦ ())
+    Err(⟨
+      at: e.at,
+      message: "this is the look in a text that is being made here, so it would never end; take the value apart",
+    ⟩)
+  map(tryMap(self.typed.children(e), one ↦ notTheSameText(own, one)), _ ↦ ())
 
 ## A name without a type in front that would take a value of a type with a function of this name below it. Whichever of the two a call took, a new one of
 ## the other kind would silently change it. The same for those of the library, with `other` as the advice: clash in functions.tes.
-oneMeaning(scope: Scope, state: State, name: String, at: Place, instead: String, other: Option String) → Result State Mistake ←
+oneMeaning(
+  scope: Scope,
+  state: State,
+  name: String,
+  at: Place,
+  instead: String,
+  other: Option String,
+) → Result State Mistake ←
   world ← scope.world
-  if ¬hasOwner(world, name) ∧ ¬inLibraryToo(world, name) then Ok(state)
+  if ¬self.scope.hasOwner(world, name) ∧ ¬self.scope.inLibraryToo(world, name) then Ok(state)
   else
-    f ← orElse(andThen(imported(world, "function", name), full ↦ libraryFunction(world, full)), ownFunction(world, name))
+    f ← orElse(
+      andThen(self.scope.imported(world, "function", name), full ↦
+        self.scope.libraryFunction(world, full)),
+      self.scope.ownFunction(world, name),
+    )
     (first, state) ← match f
       Some(own) → (get(own.params, 0), state)
       None →
-        (value, state) ← constant(scope, state, name)?
-        (match value
-          Some(⟨ty: Fun([first, .._], _), shape: _, at: _⟩) → Some(first)
-          _ → None, state)
+        (value, state) ← self.calls.constant(scope, state, name)?
+        (
+          match value
+            Some(⟨ty: Fun([first, .._], _), shape: _, at: _⟩) → Some(first)
+            _ → None,
+          state,
+        )
     couldBe ← match first
-      Some(Var(_)) → ownersOf(world, name)
-      Some(Con(key, _)) if isThere(world, key, name) → [key]
+      Some(Var(_)) → self.scope.ownersOf(world, name)
+      Some(Con(key, _)) if self.scope.isThere(world, key, name) → [key]
       _ → []
-    match (find(couldBe, key ↦ isAbout(key, must(below(world, key, name)))), first)
+    match (
+      find(couldBe, key ↦ self.scope.isAbout(key, must(self.scope.below(world, key, name)))),
+      first,
+    )
       (Some(key), _) →
-        own ← typeName(world, key)
-        Err(⟨at, message: f"{name} takes a value of type {own}, and so does {own}.{name} below that type, so {name}(…) could mean either; {instead}"⟩)
+        own ← self.scope.typeName(world, key)
+        Err(⟨
+          at,
+          message: f"{name} takes a value of type {own}, and so does {own}.{name} below that type, so {name}(…) could mean either; {instead}",
+        ⟩)
       (None, Some(ty)) if other is Some(advice) →
-        clash(scope, state.store, at, name, ty, advice)?
+        self.functions.clash(scope, state.store, at, name, ty, advice)?
         Ok(state)
       _ → Ok(state)
 
 # ---------------------------------------------------------------- tests
 
-row(scope: Scope, state: State, name: String, one: syntax.Row) → Result (((typed.Expr, typed.Expr), Array Mistake), State) Mistake ←
+row(
+  scope: Scope,
+  state: State,
+  name: String,
+  one: TestRow,
+) → Result (((Expr, Expr), Array Mistake), State) Mistake ←
   (result, state) ← unknown(state)
-  (owner, own) ← splitName(name)
-  function: syntax.ExprShape ←
-    if owner = "" then syntax.ExprShape.Value(name) else syntax.ExprShape.Member(⟨shape: syntax.TypeShape.Applied(owner, []), at: one.at⟩, own)
-  call: syntax.Expr ← ⟨shape: syntax.ExprShape.Call(⟨shape: function, at: one.at⟩, one.arguments), at: one.at⟩
+  (owner, own) ← self.scope.splitName(name)
+  function: ParsedExprShape ←
+    if owner = "" then ParsedExprShape.Value(name)
+    else ParsedExprShape.Member(⟨shape: TypeShape.Applied(owner, []), at: one.at⟩, own)
+  call: ParsedExpr ←
+    ⟨shape: ParsedExprShape.Call(⟨shape: function, at: one.at⟩, one.arguments), at: one.at⟩
   hint ← match map(one.arguments, .shape)
-    [Tuple(parts)] → Some((length(parts), "in a row they stand without brackets around them, as in 7, 2 ⇒ 3"))
-    [Call(⟨shape: Value(f) | Member(_, f), at: _⟩, parts)] if f = own →
-      Some((length(parts), f"test {name} calls it already, so write only the arguments, as in 7, 2 ⇒ 3"))
+    [Tuple(parts)] →
+      Some((length(parts), "in a row they stand without brackets around them, as in 7, 2 ⇒ 3"))
+    [Call(⟨shape: Value(f) | Member(_, f), at: _⟩, parts)] if f = own → Some((
+      length(parts),
+      f"test {name} calls it already, so write only the arguments, as in 7, 2 ⇒ 3",
+    ))
     _ → None
   (actual, state) ← match (hint, expr(scope, state, result, call))
-    (Some((count, words)), Err(⟨at, message⟩)) if message = f"{own} takes {count} arguments, not 1" → Err(Mistake⟨at, message: f"{message}; {words}"⟩)?
+    (
+      Some((count, words)),
+      Err(⟨at, message⟩),
+    ) if message = f"{own} takes {count} arguments, not 1" →
+      Err(Mistake⟨at, message: f"{message}; {words}"⟩)?
     (_, found) → found?
   (expected, state) ← expr(scope, state, result, one.expected)?
   state ← demand(state, ⟨at: one.at, group: "Eq", ty: result, why: "a test"⟩)
-  allMet(scope, state)?
-  Ok((((typed.finished(state.store, actual), typed.finished(state.store, expected)), unused(state.notes, [], [actual, expected])), rest(state)))
+  self.calls.allMet(scope, state)?
+  Ok((
+    (
+      (self.typed.finished(state.store, actual), self.typed.finished(state.store, expected)),
+      self.unused.unused(state.notes, [], [actual, expected]),
+    ),
+    rest(state),
+  ))
 
-unusedIn(state: State, lines: Array typed.Statement) → Array Mistake ←
+unusedIn(state: State, lines: Array Statement) → Array Mistake ←
   patterns ← filterMap(lines, line ↦ match line
     Bind(pattern, _) → Some(pattern)
     Assert(_, _) → None)
-  unused(state.notes, patterns, map(lines, line ↦ match line
-    Assert(e, _) | Bind(_, e) → e))
+  self.unused.unused(
+    state.notes,
+    patterns,
+    map(lines, line ↦ match line
+      Assert(e, _) | Bind(_, e) → e),
+  )
 
 ## The lines of a test, with their final types.
-block(scope: Scope, state: State, body: Array syntax.Statement) → Result (Array typed.Statement, State) Mistake ←
+block(
+  scope: Scope,
+  state: State,
+  body: Array ParsedStatement,
+) → Result (Array Statement, State) Mistake ←
   (found, state) ← statements(scope, state, body)?
-  allMet(scope, state)?
-  Ok((map(found, one ↦ match one
-    Assert(e, place) → typed.Statement.Assert(typed.finished(state.store, e), place)
-    Bind(pattern, e) → typed.Statement.Bind(typed.finishedPattern(state.store, pattern), typed.finished(state.store, e))), state))
+  self.calls.allMet(scope, state)?
+  Ok((
+    map(found, one ↦ match one
+      Assert(e, place) → Statement.Assert(self.typed.finished(state.store, e), place)
+      Bind(pattern, e) → Statement.Bind(
+        self.typed.finishedPattern(state.store, pattern),
+        self.typed.finished(state.store, e),
+      )),
+    state,
+  ))
 
-statements(scope: Scope, state: State, body: Array syntax.Statement) → Result (Array typed.Statement, State) Mistake ← match body
-  [] → Ok(([], state))
-  [line, ..more] →
-    before ← length(state.again)
-    (line, scope, state) ← match line
-      Assert(test, at) →
-        (test, state) ← expr(scope, state, bool, test)?
-        (typed.Statement.Assert(test, at), scope, state)
-      Bind(binding) →
-        (⟨pattern, value, locals, again: _⟩, state) ← bind(scope, state, binding)?
-        (typed.Statement.Bind(pattern, value), bound(scope, locals), state)
-    inner ← drop(state.again, before)
-    (behind, state) ← statements(scope, state, more)?
-    checkBehind(inner, map(behind, one ↦ match one
-      Assert(e, _) | Bind(_, e) → e))?
-    Ok(([line, ..behind], state))
+statements(
+  scope: Scope,
+  state: State,
+  body: Array ParsedStatement,
+) → Result (Array Statement, State) Mistake ←
+  match body
+    [] → Ok(([], state))
+    [line, ..more] →
+      before ← length(state.again)
+      (line, scope, state) ← match line
+        Assert(test, at) →
+          (test, state) ← expr(scope, state, self.types.bool, test)?
+          (Statement.Assert(test, at), scope, state)
+        Bind(binding) →
+          (⟨pattern, value, locals, again: _⟩, state) ←
+            self.expressions.bind(scope, state, binding)?
+          (Statement.Bind(pattern, value), self.scope.bound(scope, locals), state)
+      inner ← drop(state.again, before)
+      (behind, state) ← statements(scope, state, more)?
+      self.expressions.checkBehind(
+        inner,
+        map(behind, one ↦ match one
+          Assert(e, _) | Bind(_, e) → e),
+      )?
+      Ok(([line, ..behind], state))

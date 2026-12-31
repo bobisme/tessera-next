@@ -1,39 +1,37 @@
 # The two sides of an operator: which types they have, and whether they are two values of one type, something for a line below a type, or arrays, item by
 # item. Nothing here may be looked at twice where once is enough: at each step of a long chain, that would double.
 
-use self.arguments (Argument, after, open, waits)
-use self.fit (expect, hasKinds, inside, intoKinds, kindsIn, needInside, resultIntoKinds)
-use self.lexer (Mistake, Place, quoted)
-use self.looks (isCalculation, knowsItself, looksIn, mostHints, near, stops, takesHint, tooManyHints)
-use self.scope (Checked, Scope, Signature, State, fromRight, hasOwner, operator, ownOperator, short, signText)
-use self.syntax
-use self.typed
-use self.types (Store, Type, empty, f64, i64, isUnknown)
-use self.whole_arrays (innermost, itemType)
-
-pub isDecimal(e: syntax.Expr) → Bool ← e.shape is Decimal(_) | Negative(⟨shape: Decimal(_), at: _⟩)
-pub isLiteral(e: syntax.Expr) → Bool ← isDecimal(e) ∨ e.shape is Whole(_) | Negative(⟨shape: Whole(_), at: _⟩)
+pub isDecimal(e: ParsedExpr) → Bool ← e.shape is Decimal(_) | Negative(⟨shape: Decimal(_), at: _⟩)
+pub isLiteral(e: ParsedExpr) → Bool ←
+  isDecimal(e) ∨ e.shape is Whole(_) | Negative(⟨shape: Whole(_), at: _⟩)
 
 ## A short expression in the words of the program, for a repair in a message: length(xs), order.count, (a + b) × 2.
-pub inWords(e: syntax.Expr) → String ← match words(e)
-  Some(text) if length(text) ≤ 60 → text
-  _ → "…"
+pub inWords(e: ParsedExpr) → String ←
+  match words(e)
+    Some(text) if length(text) ≤ 60 → text
+    _ → "…"
 
-words(e: syntax.Expr) → Option String ←
-  listed(parts: Array syntax.Expr) → Option String ←
+words(e: ParsedExpr) → Option String ←
+  listed(parts: Array ParsedExpr) → Option String ←
     found ← filterMap(parts, words)
     if length(found) = length(parts) then Some(join(found, ", ")) else None
-  both(a: Option String, b: Option String, put: (String, String) → String) → Option String ← andThen(a, x ↦ map(b, y ↦ put(x, y)))
-  inBrackets(one: syntax.Expr) → Option String ← map(words(one), text ↦ f"({text})")
-  side(one: syntax.Expr) → Option String ← if one.shape is Arithmetic(_, _, _) | Below(_, _) | Through(_, _) then inBrackets(one) else words(one)
+  both(a: Option String, b: Option String, put: (String, String) → String) → Option String ←
+    andThen(a, x ↦ map(b, y ↦ put(x, y)))
+  inBrackets(one: ParsedExpr) → Option String ← map(words(one), text ↦ f"({text})")
+  side(one: ParsedExpr) → Option String ←
+    if one.shape is Arithmetic(_, _, _) | Below(_, _) | Through(_, _) then inBrackets(one)
+    else words(one)
   # In front of a dot, an index or a ?, which bind closer than any sign.
-  front(one: syntax.Expr) → Option String ← if one.shape is Each(_, _) then inBrackets(one) else side(one)
+  front(one: ParsedExpr) → Option String ←
+    if one.shape is Each(_, _) then inBrackets(one) else side(one)
   match e.shape
     Value(name) → Some(name)
     Whole(n) → Some(f"{n}")
-    Quote(text) → Some(quoted(text, '"'))
+    Quote(text) → Some(self.lexer.quoted(text, '"'))
     Field(whole, name) → map(front(whole), text ↦ f"{text}.{name}")
-    Part(whole, i) → map(if whole.shape is Part(_, _) then inBrackets(whole) else front(whole), text ↦ f"{text}.{i}")
+    Part(whole, i) →
+      map(if whole.shape is Part(_, _) then inBrackets(whole) else front(whole), text ↦
+        f"{text}.{i}")
     Index(whole, i) → both(front(whole), words(i), (x, y) ↦ f"{x}[{y}]")
     Call(f, arguments) → both(words(f), listed(arguments), (x, y) ↦ f"{x}({y})")
     Try(one) → map(front(one), text ↦ f"{text}?")
@@ -43,28 +41,45 @@ words(e: syntax.Expr) → Option String ←
     It → Some("")
     Below(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..<{y}")
     Through(low, high) → both(words(low), words(high), (x, y) ↦ f"{x}..={y}")
-    Arithmetic(sign, a, b) → both(side(a), side(b), (x, y) ↦ f"{x} {signText(operator(sign))} {y}")
+    Arithmetic(sign, a, b) →
+      both(side(a), side(b), (x, y) ↦ f"{x} {self.scope.signText(self.scope.operator(sign))} {y}")
     _ → None
 
 ## The same as one side of an ×.
-pub factor(e: syntax.Expr) → String ← if e.shape is Below(_, _) | Through(_, _) | Arithmetic(_, _, _) then f"({inWords(e)})" else inWords(e)
+pub factor(e: ParsedExpr) → String ←
+  if e.shape is Below(_, _) | Through(_, _) | Arithmetic(_, _, _) then f"({inWords(e)})"
+  else inWords(e)
 
 # ---------------------------------------------------------------- what is asked of them
 
 ## Same: two values of one type. Own: what stands below the type of one side for this sign; the other side may have another type then. Items: an array on one
 ## side goes with the other side item by item.
-pub type Sides ← Same(typed.Expr, typed.Expr) | Own(Signature, Argument, Argument) | Items(Argument, Argument)
+pub type Sides ← Same(Expr, Expr) | Own(Signature, Argument, Argument) | Items(Argument, Argument)
 
 ## sign: ×, but None for a comparison, where no line below a type and no item is asked for. needLine: is there anything against a side of this type, true
 ## for the right one, if no line below it is meant? known: what was found out about the two sides before.
 pub type Asks ← ⟨
-  sign: Option String, needLine: (Store, Bool, Type) → Result Unit Mistake,
-  known: (Option typed.Expr, Option typed.Expr) ← (None, None)⟩
+  sign: Option String,
+  needLine: (Store, Bool, Type) → Result Unit Mistake,
+  known: (Option Expr, Option Expr) ← (None, None),
+⟩
 
 ## What stands below the type of the left or of the right side for this sign.
-pub ownSign(scope: Scope, store: Store, sign: Option String, ofRight: Bool, ty: Type) → Option Signature ← match sign
-  Some(name) → ownOperator(scope.world, store, if ofRight then fromRight(name) else name, ty)
-  None → None
+pub ownSign(
+  scope: Scope,
+  store: Store,
+  sign: Option String,
+  ofRight: Bool,
+  ty: Type,
+) → Option Signature ←
+  match sign
+    Some(name) → self.scope.ownOperator(
+      scope.world,
+      store,
+      if ofRight then self.scope.fromRight(name) else name,
+      ty,
+    )
+    None → None
 
 ## Does its parameter number i take this type?
 fitsAt(state: State, f: Signature, i: I64, ty: Type) → Bool ←
@@ -79,27 +94,44 @@ fitTogether(state: State, f: Signature, left: Type, right: Type) → Bool ←
     Ok(store) → isOk(unify(store, substitute(store, vars, f.params[1]), right))
     Err(_) → false
 
-takes(state: State, line: Option Signature, i: I64, ty: Type) → Bool ← line is Some(f) ∧ fitsAt(state, f, i, ty)
+takes(state: State, line: Option Signature, i: I64, ty: Type) → Bool ←
+  line is Some(f) ∧ fitsAt(state, f, i, ty)
 
-lookAt(scope: Scope, state: State, known: Option typed.Expr, e: syntax.Expr) → Checked ← match known
-  Some(value) → Ok((value, state))
-  None →
-    (open, state) ← unknown(state)
-    expr(scope, state, open, e)
+lookAt(scope: Scope, state: State, known: Option Expr, e: ParsedExpr) → Checked ←
+  match known
+    Some(value) → Ok((value, state))
+    None →
+      (open, state) ← unknown(state)
+      expr(scope, state, open, e)
 
 ## A side whose type the other one of this line below a type helps to find. isRight: this side is the right one.
-withLine(scope: Scope, state: State, f: Signature, isRight: Bool, other: Type, e: syntax.Expr) → Checked ←
-  (opened, state) ← open(state, e.at, f, short(scope.world, f.id))
+withLine(
+  scope: Scope,
+  state: State,
+  f: Signature,
+  isRight: Bool,
+  other: Type,
+  e: ParsedExpr,
+) → Checked ←
+  (opened, state) ← self.arguments.open(state, e.at, f, self.scope.short(scope.world, f.id))
   (its, mine) ← if isRight then (0, 1) else (1, 0)
-  state ← if ¬fitsAt(state, f, its, other) then state
+  state ←
+    if ¬fitsAt(state, f, its, other) then state
     else match unify(state.store, opened.params[its], other)
       Ok(store) | Err(store) → ⟨..state, store⟩
   expr(scope, state, opened.params[mine], e)
 
 ## What stands beside an array and says little about its type. A number can stand in the loop as it is, but a record is worked out once and before it,
 ## also for the sake of a ? in it.
-beside(scope: Scope, state: State, sign: Option String, isRight: Bool, array: Type, e: syntax.Expr) → Result (Argument, State) Mistake ←
-  item ← innermost(state.store, array)
+beside(
+  scope: Scope,
+  state: State,
+  sign: Option String,
+  isRight: Bool,
+  array: Type,
+  e: ParsedExpr,
+) → Result (Argument, State) Mistake ←
+  item ← self.whole_arrays.innermost(state.store, array)
   match if isLiteral(e) then None else ownSign(scope, state.store, sign, ¬isRight, item)
     None → Ok((Argument.Given(e), state))
     Some(f) →
@@ -107,23 +139,33 @@ beside(scope: Scope, state: State, sign: Option String, isRight: Bool, array: Ty
       Ok((Argument.Done(value), state))
 
 ## A number written out takes the type of the other side.
-pub operands(scope: Scope, state: State, asks: Asks, want: Type, a: syntax.Expr, b: syntax.Expr) → Result (Sides, State) Mistake ←
+pub operands(
+  scope: Scope,
+  state: State,
+  asks: Asks,
+  want: Type,
+  a: ParsedExpr,
+  b: ParsedExpr,
+) → Result (Sides, State) Mistake ←
   # Without the store: a local function that uses `state` would hold the old one during all calls below, and each write would copy it.
-  doNotMix(left: Type, right: Type, whole: syntax.Expr) → Mistake ←
-    ⟨at: b.at, message: f"{show(empty, left)} and {show(empty, right)} do not mix; write F64.from({inWords(whole)})"⟩
-  isArray(store: Store, ty: Type) → Bool ← isSome(asks.sign) ∧ isSome(itemType(store, ty))
+  doNotMix(left: Type, right: Type, whole: ParsedExpr) → Mistake ← ⟨
+    at: b.at,
+    message: f"{show(self.types.empty, left)} and {show(self.types.empty, right)} do not mix; write F64.from({inWords(whole)})",
+  ⟩
+  isArray(store: Store, ty: Type) → Bool ←
+    isSome(asks.sign) ∧ isSome(self.whole_arrays.itemType(store, ty))
   (knownLeft, knownRight) ← asks.known
   needLine ← asks.needLine
   (open, state) ← unknown(state)
   if isLiteral(a) ∧ isLiteral(b) then
     ty ← match look(state.store, want)
       Var(name) → Type.Var(name)
-      Con("F64", _) → f64
-      _ → if isDecimal(a) ∨ isDecimal(b) then f64 else i64
+      Con("F64", _) → self.types.f64
+      _ → if isDecimal(a) ∨ isDecimal(b) then self.types.f64 else self.types.i64
     (left, state) ← expr(scope, state, ty, a)?
     (right, state) ← expr(scope, state, ty, b)?
     Ok((Sides.Same(left, right), state))
-  else if isLiteral(a) ∨ isNone(knownLeft) ∧ waits(state, a, open) then
+  else if isLiteral(a) ∨ isNone(knownLeft) ∧ self.arguments.waits(state, a, open) then
     (right, state) ← lookAt(scope, state, knownRight, b)?
     if isArray(state.store, right.ty) then
       (left, state) ← beside(scope, state, asks.sign, false, right.ty, a)?
@@ -132,89 +174,138 @@ pub operands(scope: Scope, state: State, asks: Asks, want: Type, a: syntax.Expr,
       Some(f) → Ok((Sides.Own(f, Argument.Given(a), Argument.Done(right)), state))
       None →
         needLine(state.store, true, right.ty)?
-        guard ¬(isDecimal(a) ∧ look(state.store, right.ty) = i64) else Err(doNotMix(f64, i64, b))
-        (left, state) ← after(scope, state, Some(right), right.ty, a)?
+        guard ¬(isDecimal(a) ∧ look(state.store, right.ty) = self.types.i64)
+          else Err(doNotMix(self.types.f64, self.types.i64, b))
+        (left, state) ← self.arguments.after(scope, state, Some(right), right.ty, a)?
         Ok((Sides.Same(left, right), state))
   else
     (left, state) ← lookAt(scope, state, knownLeft, a)?
     ofLeft ← ownSign(scope, state.store, asks.sign, false, left.ty)
     (other, state) ← unknown(state)
-    saysLittle ← isLiteral(b) ∨ isNone(knownRight) ∧ waits(state, b, other)
+    saysLittle ← isLiteral(b) ∨ isNone(knownRight) ∧ self.arguments.waits(state, b, other)
     if saysLittle ∧ isArray(state.store, left.ty) then
       (right, state) ← beside(scope, state, asks.sign, true, left.ty, b)?
       Ok((Sides.Items(Argument.Done(left), right), state))
-    else if saysLittle ∨ hasKinds(state.store, left.ty) then match ofLeft
+    else if saysLittle ∨ self.fit.hasKinds(state.store, left.ty) then match ofLeft
       Some(f) → Ok((Sides.Own(f, Argument.Done(left), Argument.Given(b)), state))
       None →
         needLine(state.store, false, left.ty)?
-        guard ¬(isDecimal(b) ∧ look(state.store, left.ty) = i64) else Err(doNotMix(i64, f64, a))
-        (right, state) ← after(scope, state, Some(left), left.ty, b)?
+        guard ¬(isDecimal(b) ∧ look(state.store, left.ty) = self.types.i64)
+          else Err(doNotMix(self.types.i64, self.types.f64, a))
+        (right, state) ← self.arguments.after(scope, state, Some(left), left.ty, b)?
         Ok((Sides.Same(left, right), state))
     else match ofLeft
-      Some(f) if getOr(map(asks.sign, name ↦ ¬hasOwner(scope.world, fromRight(name))), true) → lineOrItems(scope, state, f, left, knownRight, b)
+      Some(f) if getOr(
+        map(asks.sign, name ↦ ¬self.scope.hasOwner(scope.world, self.scope.fromRight(name))),
+        true,
+      ) → lineOrItems(scope, state, f, left, knownRight, b)
       # Length × Time can stand below Time, although Length has a × for something else.
       _ →
         (right, state) ← lookAt(scope, state, knownRight, b)?
         ofRight ← ownSign(scope, state.store, asks.sign, true, right.ty)
-        byItem ← isArray(state.store, left.ty) ∧ ¬takes(state, ofRight, 0, left.ty) ∨ isArray(state.store, right.ty) ∧ ¬takes(state, ofLeft, 1, right.ty)
+        byItem ← isArray(state.store, left.ty) ∧ ¬takes(state, ofRight, 0, left.ty)
+          ∨ isArray(state.store, right.ty) ∧ ¬takes(state, ofLeft, 1, right.ty)
         match (ofRight, ofLeft)
           _ if byItem → Ok((Sides.Items(Argument.Done(left), Argument.Done(right)), state))
-          (Some(f), Some(_)) if fitsAt(state, f, 0, left.ty) → Ok((Sides.Own(f, Argument.Done(left), Argument.Done(right)), state))
-          (_, Some(f)) | (Some(f), None) → Ok((Sides.Own(f, Argument.Done(left), Argument.Done(right)), state))
+          (Some(f), Some(_)) if fitsAt(state, f, 0, left.ty) →
+            Ok((Sides.Own(f, Argument.Done(left), Argument.Done(right)), state))
+          (_, Some(f)) | (Some(f), None) →
+            Ok((Sides.Own(f, Argument.Done(left), Argument.Done(right)), state))
           (None, None) →
             needLine(state.store, false, left.ty)?
             needLine(state.store, true, right.ty)?
             match (look(state.store, left.ty), look(state.store, right.ty))
-              (Con("F64", _), Con("I64", _)) → Err(doNotMix(f64, i64, b))
-              (Con("I64", _), Con("F64", _)) → Err(doNotMix(i64, f64, a))
+              (Con("F64", _), Con("I64", _)) → Err(doNotMix(self.types.f64, self.types.i64, b))
+              (Con("I64", _), Con("F64", _)) → Err(doNotMix(self.types.i64, self.types.f64, a))
               _ → alike(scope, state, a.at, left, right)
 
 ## price × quantities, item by item unless the line below the type of price takes the array itself.
-lineOrItems(scope: Scope, state: State, f: Signature, left: typed.Expr, known: Option typed.Expr, b: syntax.Expr) → Result (Sides, State) Mistake ←
+lineOrItems(
+  scope: Scope,
+  state: State,
+  f: Signature,
+  left: Expr,
+  known: Option Expr,
+  b: ParsedExpr,
+) → Result (Sides, State) Mistake ←
   # Looks inside of each other can double at each step, so they are counted. When there were too many, only the look without a hint is
   # left, and its mistake is the one that is said.
-  isEarly ← takesArray(state.store, f) ∧ ¬knowsItself(b) ∧ state.hints < mostHints
+  isEarly ←
+    takesArray(state.store, f) ∧ ¬self.looks.knowsItself(b) ∧ state.hints < self.looks.mostHints
   guard isEarly else lookFirst(scope, state, f, left, known, b, false)
   match withLine(scope, ⟨..state, hints: state.hints + 1⟩, f, true, left.ty, b)
     Ok((right, after)) → Ok((Sides.Own(f, Argument.Done(left), Argument.Done(right)), after))
-    Err(why) if stops(why) → Err(why)
-    Err(why) → lookFirst(scope, ⟨..state, hints: state.hints + looksIn(scope, why.at, b, true) + 1⟩, f, left, known, b, true)
+    Err(why) if self.looks.stops(why) → Err(why)
+    Err(why) → lookFirst(
+      scope,
+      ⟨..state, hints: state.hints + self.looks.looksIn(scope, why.at, b, true) + 1⟩,
+      f,
+      left,
+      known,
+      b,
+      true,
+    )
 
-takesArray(store: Store, f: Signature) → Bool ← look(store, f.params[1]) is Var(_) | Unknown(_) ∨ isSome(itemType(store, f.params[1]))
+takesArray(store: Store, f: Signature) → Bool ←
+  look(store, f.params[1]) is Var(_) | Unknown(_)
+    ∨ isSome(self.whole_arrays.itemType(store, f.params[1]))
 
 ## What knows its type by itself is looked at without the wanted one first, and with it only if that could change something. isEarly: that was tried already.
 lookFirst(
-  scope: Scope, state: State, f: Signature, left: typed.Expr, known: Option typed.Expr, b: syntax.Expr, isEarly: Bool) → Result (Sides, State) Mistake ←
+  scope: Scope,
+  state: State,
+  f: Signature,
+  left: Expr,
+  known: Option Expr,
+  b: ParsedExpr,
+  isEarly: Bool,
+) → Result (Sides, State) Mistake ←
   withRight(right: Argument) → Sides ← Sides.Own(f, Argument.Done(left), right)
   param ← f.params[1]
   match lookAt(scope, state, known, b)
-    Err(why) if stops(why) → Err(why)
+    Err(why) if self.looks.stops(why) → Err(why)
     Err(why) →
-      hints ← state.hints + looksIn(scope, why.at, b, false) + 1
+      hints ← state.hints + self.looks.looksIn(scope, why.at, b, false) + 1
       # A calculation does not get better by knowing what is wanted of it.
-      if isCalculation(b) ∨ hints ≥ mostHints then Err(why) else Ok((withRight(Argument.Given(b)), ⟨..state, hints⟩))
+      if self.looks.isCalculation(b) ∨ hints ≥ self.looks.mostHints then Err(why)
+      else Ok((withRight(Argument.Given(b)), ⟨..state, hints⟩))
     Ok((right, looked)) →
-      isArray ← isSome(itemType(looked.store, right.ty))
-      mayDiffer ← takesArray(state.store, f) ∧ ¬isEarly ∧ (takesHint(right) ∨ hasKinds(state.store, param)) ∧ near(looked.store, param, right.ty)
+      isArray ← isSome(self.whole_arrays.itemType(looked.store, right.ty))
+      mayDiffer ← takesArray(state.store, f)
+        ∧ ¬isEarly
+        ∧ (self.looks.takesHint(right) ∨ self.fit.hasKinds(state.store, param))
+        ∧ self.looks.near(looked.store, param, right.ty)
       items ← Sides.Items(Argument.Done(left), Argument.Done(right))
-      if fitTogether(looked, f, left.ty, right.ty) then Ok((withRight(Argument.Done(right)), looked))
+      if fitTogether(looked, f, left.ty, right.ty) then
+        Ok((withRight(Argument.Done(right)), looked))
       else if isArray ∧ ¬mayDiffer then Ok((items, looked))
-      else if looked.hints ≥ mostHints then Err(⟨at: b.at, message: tooManyHints⟩)
+      else if looked.hints ≥ self.looks.mostHints then
+        Err(⟨at: b.at, message: self.looks.tooManyHints⟩)
       else if ¬isArray then Ok((withRight(Argument.Given(b)), ⟨..state, hints: looked.hints + 1⟩))
       else match withLine(scope, ⟨..looked, hints: looked.hints + 1⟩, f, true, left.ty, b)
         Ok((taken, after)) → Ok((withRight(Argument.Done(taken)), after))
-        Err(why) if stops(why) → Err(why)
+        Err(why) if self.looks.stops(why) → Err(why)
         # It has tried as often as the look without a hint.
         Err(_) → Ok((items, ⟨..looked, hints: 2 × looked.hints - state.hints + 1⟩))
 
 ## Both have said their type. The left one can be one of several kinds of errors on the right.
-alike(scope: Scope, state: State, at: Place, left: typed.Expr, right: typed.Expr) → Result (Sides, State) Mistake ← match look(state.store, right.ty)
-  Con("Result", [good, bad]) if ¬isEmpty(kindsIn(state.store, bad)) →
-    ((changed, _), state) ← resultIntoKinds(scope, state, at, good, bad, left, false)?
-    Ok((Sides.Same(changed, right), state))
-  _ if ¬isEmpty(kindsIn(state.store, right.ty)) →
-    (changed, state) ← intoKinds(scope, state, at, right.ty, left)?
-    Ok((Sides.Same(changed, right), state))
-  _ →
-    if isNone(inside(state.store, right.ty)) ∧ ¬isUnknown(state.store, right.ty) then needInside(scope, state.store, left)? else ()
-    Ok((Sides.Same(left, right), expect(scope, state, right.at, left.ty, right.ty)?))
+alike(
+  scope: Scope,
+  state: State,
+  at: Place,
+  left: Expr,
+  right: Expr,
+) → Result (Sides, State) Mistake ←
+  match look(state.store, right.ty)
+    Con("Result", [good, bad]) if ¬isEmpty(self.fit.kindsIn(state.store, bad)) →
+      ((changed, _), state) ← self.fit.resultIntoKinds(scope, state, at, good, bad, left, false)?
+      Ok((Sides.Same(changed, right), state))
+    _ if ¬isEmpty(self.fit.kindsIn(state.store, right.ty)) →
+      (changed, state) ← self.fit.intoKinds(scope, state, at, right.ty, left)?
+      Ok((Sides.Same(changed, right), state))
+    _ →
+      if isNone(self.fit.inside(state.store, right.ty))
+        ∧ ¬self.types.isUnknown(state.store, right.ty) then
+        self.fit.needInside(scope, state.store, left)?
+      else ()
+      Ok((Sides.Same(left, right), self.fit.expect(scope, state, right.at, left.ty, right.ty)?))

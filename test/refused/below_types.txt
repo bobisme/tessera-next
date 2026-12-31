@@ -77,19 +77,17 @@ f(n: I64) → I64 ← size(n)
 -- 5:19: there is no size for I64, only for Array, Box, Money
 
 == without pub, from another file
-use self.money
-use self.money (Money)
 f(m: Money) → I64 ← cents(m)
-g(m: money.Money) → I64 ← Money.cents(m)
-h(m: money.Money) → I64 ← money.Money.cents(m)
-i(m: money.Money) → I64 ← money.cents(m)
+g(m: Money) → I64 ← Money.cents(m)
+h(m: Money) → I64 ← Money.cents(m)
+i(m: Money) → I64 ← self.money.cents(m)
 === money.tes
 pub type Money ← Cents(I64)
   cents(Cents(n): Money) → I64 ← n
+-- 1:21: Money.cents has no pub in money.tes, so other files cannot use it
+-- 2:21: Money.cents has no pub in money.tes, so other files cannot use it
 -- 3:21: Money.cents has no pub in money.tes, so other files cannot use it
--- 4:27: Money.cents has no pub in money.tes, so other files cannot use it
--- 5:27: Money.cents has no pub in money.tes, so other files cannot use it
--- 6:27: cents stands below a type in money.tes; with its full name it is money.Money.cents
+-- 4:21: cents stands below a type in money.tes; with its full name it is money.Money.cents
 
 == a type without pub in a function with pub
 type Row ← ⟨n: I64⟩
@@ -102,14 +100,11 @@ type State ← Open as "open" | Held as "held"
 -- 2:3: State.parse is there already, because the cases of State have words; take another name
 
 == effects
-use std.fs (readText)
 type Page ← ⟨path: String⟩
-  text(p: Page) → String ← getOr(readText(p.path), "")
--- 3:34: fs.readText uses fs.read, so text does too; its signature needs 'uses fs.read'
+  text(p: Page) → String ← getOr(std.fs.readText(p.path), "")
+-- 2:34: fs.readText uses fs.read, so text does too; its signature needs 'uses fs.read'
 
 == what an opaque type hides
-use self.money
-use self.money (Money, Token)
 f(m: Money) → I64 ← match m
   Cents(n) → n
 g(m: Money) → I64 ← match m
@@ -128,24 +123,23 @@ o(m: Money) → I64 ← match m
 type Inside ← ⟨n: I64⟩
 pub opaque type Money ← Cents(I64) | None2(Inside)
 pub opaque type Token ← ⟨n: I64⟩
+-- 2:3: Money is opaque: only money.tes knows what is in it
 -- 4:3: Money is opaque: only money.tes knows what is in it
--- 6:3: Money is opaque: only money.tes knows what is in it
--- 7:22: Token is opaque: only money.tes knows what is in it, so .n is not known here; a function is called as n(value)
--- 8:21: Token is opaque: only money.tes knows what is in it
--- 9:3: Token is opaque: only money.tes knows what is in it
--- 10:23: Token is opaque: only money.tes knows what is in it
--- 11:24: toJson does not work for Array Money: Money is opaque, so its JSON needs a function toJson of its own below the type: toJson(value: Money) → String
--- 12:41: fromJson does not work for Token: Token is opaque, so its JSON needs a function fromJson of its own below the type: fromJson(text: String) → Result Token String
--- 13:21: this does not cover every case, such as _
+-- 5:22: Token is opaque: only money.tes knows what is in it, so .n is not known here; a function is called as n(value)
+-- 6:21: Token is opaque: only money.tes knows what is in it
+-- 7:3: Token is opaque: only money.tes knows what is in it
+-- 8:23: Token is opaque: only money.tes knows what is in it
+-- 9:24: toJson does not work for Array Money: Money is opaque, so its JSON needs a function toJson of its own below the type: toJson(value: Money) → String
+-- 10:41: fromJson does not work for Token: Token is opaque, so its JSON needs a function fromJson of its own below the type: fromJson(text: String) → Result Token String
+-- 11:21: this does not cover every case, such as _
 
 == no record type is found by the fields of an opaque one
-use self.money
 i(n: I64) → I64 ←
   a ← ⟨n⟩
   n
 === money.tes
 pub opaque type Token ← ⟨n: I64⟩
--- 3:7: no record type has just these fields. For a new one write type Name ← ⟨n: …⟩ above, and Name in front of the record here
+-- 2:7: no record type has just these fields. For a new one write type Name ← ⟨n: …⟩ above, and Name in front of the record here
 
 == no function to test
 type Money ← Cents(I64)
@@ -163,22 +157,19 @@ f(n: I64) → I64 ← half(Money.Cents(0)) + Money.half(Money.Cents(-1))
 -- 5:42: half requires n > 0, but n = -1
 
 == the fields of an opaque record are no advice
-use self.money (Token)
 f(b: Bool, t: Token) → I64 ← match (b, t)
   (true, _) → 1
   _ → impossible("b is true")
 === money.tes
 pub opaque type Token ← ⟨n: I64, open: Bool⟩
--- 4:3: name the cases that cannot happen, since this would also take those that are added later: write (false, _)
+-- 3:3: name the cases that cannot happen, since this would also take those that are added later: write (false, _)
 
 == found by the type of a value, from a file that is imported only by a name, and from one behind that
-use self.between (rows)
-f(n: I64) → I64 ← total(rows[n]) + cents(rows[n].price)
+f(n: I64) → I64 ← total(self.between.rows[n]) + cents(self.between.rows[n].price)
 === between.tes
-use self.money
-pub type Row ← ⟨price: money.Money, count: I64⟩
+pub type Row ← ⟨price: Money, count: I64⟩
   pub total(r: Row) → I64 ← cents(r.price) × r.count
-pub rows: Array Row ← [⟨price: money.Money.ofCents(2), count: 3⟩]
+pub rows: Array Row ← [⟨price: Money.ofCents(2), count: 3⟩]
 === money.tes
 pub opaque type Money ← Cents(I64)
   pub cents(Cents(n): Money) → I64 ← n
@@ -259,26 +250,20 @@ pub type Money ← Cents(I64)
 -- 5:1: half takes a value of type money.Money, and so does money.Money.half below that type, so half(…) could mean either; take another name for one of them
 
 == behind use, a function and a constant
-use self.money
-use self.report (size, half, count)
 === report.tes
-use self.other
-pub size(m: other.Row) → I64 ← 1
-pub half: other.Row → I64 ← _ ↦ 1
+pub size(m: Row) → I64 ← 1
+pub half: Row → I64 ← _ ↦ 1
 pub count(n: I64) → I64 ← 1
 === other.tes
 pub type Row ← ⟨n: I64⟩
 === money.tes
-use self.other
 pub type Money ← Cents(I64)
   pub size(m: Money) → I64 ← 2
 -- good
 
 == behind use, beside the function of the type
-use self.report (size, half)
 === report.tes
-use self.money
-pub size(m: (money.Money, I64)) → I64 ← 1
+pub size(m: (Money, I64)) → I64 ← 1
 pub half: I64 → I64 ← _ ↦ 1
 === money.tes
 pub type Money ← Cents(I64)
@@ -319,7 +304,6 @@ pub type Door ← Open | Closed
 -- 1:17: Open is a case: write 'use self.money (Door)' and then Door.Open
 
 == a property draws opaque values of another file
-use self.money (Money, Token, Price, Row, State)
 property "one"
   for m: Money
     assert m = m
@@ -344,14 +328,13 @@ pub opaque type Price ← Price(I64)
   pub of(n: I64, unit: String) → Result Price String ← Ok(Price(n))
 pub type Row ← ⟨n: I64, more: Option Row, price: Money⟩
 pub opaque type State ← Low as "low" | High as "high"
--- 3:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.ofCents takes, as in 'for a: I64', and call that
--- 6:13: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.ofCents takes, as in 'for a: I64', and call that
--- 9:10: Token is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
--- 12:10: Price is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Price.of takes, as in 'for a: I64, b: String', and call that
--- 15:10: State is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
+-- 2:10: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.ofCents takes, as in 'for a: I64', and call that
+-- 5:13: Money is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Money.ofCents takes, as in 'for a: I64', and call that
+-- 8:10: Token is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
+-- 11:10: Price is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw what Price.of takes, as in 'for a: I64, b: String', and call that
+-- 14:10: State is opaque: only money.tes knows what is in it, and a random one could be a value that its functions never make; draw something else, and make the value from that
 
 == in its own file it does, and elsewhere what the functions take
-use self.money (Money)
 property "made"
   for n: I64
     assert Money.ofCents(n) = Money.ofCents(n)

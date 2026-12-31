@@ -52,8 +52,9 @@ programs/compiler/src/patterns.tes
 
 == the checker in Tessera does not tell inner alternatives the names of the outer one
 programs/compiler/src/patterns.tes
--- again: [..locals, ..rules.again]
-++ again: locals
+--    ((found, own), after) ←
+--      fitted(scope, before, ⟨..rules, again: [..locals, ..rules.again]⟩, ty, part)?
+++    ((found, own), after) ← fitted(scope, before, ⟨..rules, again: locals⟩, ty, part)?
 
 == the checker in Tessera asks impossible lines before missing cases
 programs/compiler/src/expressions.tes
@@ -72,8 +73,8 @@ programs/compiler/src/impossible.tes
 
 == the checker in Tessera forgets that a for in a for has a ?
 programs/compiler/src/ways.tes
--- tried: before ∨ tries⟩
-++ tried: before⟩
+--  state ← ⟨..state, tried: before ∨ tries⟩
+++  state ← ⟨..state, tried: before⟩
 
 == the checker in Tessera lets a ? end a function that gives no Result, from inside of a for
 programs/compiler/src/ways.tes
@@ -82,13 +83,12 @@ programs/compiler/src/ways.tes
 
 == the checker in Tessera forgets what a ? learns about the error
 programs/compiler/src/ways.tes
--- Ok(handOn(scope, ⟨..state, store⟩, at, want, bad, value))
-++ Ok(handOn(scope, state, at, want, bad, value))
+--          Ok(store) → Ok(handOn(scope, ⟨..state, store⟩, at, want, bad, value))
+++          Ok(store) → Ok(handOn(scope, state, at, want, bad, value))
 
 == the checker in Tessera lets a constant end the function that asks for it
 programs/compiler/src/calls.tes
--- returns: None, ends: None, rounds
-++ returns: None, rounds
+--      ends: None,
 
 == the checker in Tessera takes a name of the round for one from outside of the for
 programs/compiler/src/expressions.tes
@@ -97,8 +97,9 @@ programs/compiler/src/expressions.tes
 
 == the checker in Tessera counts functions below types of files that this one does not use
 programs/compiler/src/scope.tes
--- ∨ f.isOpen ∧ file ∈ world.file.reaches
-++ ∨ f.isOpen
+--  world.below[self.types.belowId(key, name)] is Some(f)
+--    ∧ (file = world.file.name ∨ f.isOpen ∧ file ∈ world.file.reaches)
+++  world.below[self.types.belowId(key, name)] is Some(f) ∧ (file = world.file.name ∨ f.isOpen)
 
 == the checker in Tessera works out a constant of another file with the names of this one
 programs/compiler/src/calls.tes
@@ -112,13 +113,17 @@ programs/compiler/src/scope.tes
 
 == the checker in Tessera does not say that a function of another file has no pub, if another type has one of that name
 programs/compiler/src/functions.tes
--- ∧ isSome(below(world, key, name)) ∧ key ∉ owners
-++ ∧ isSome(below(world, key, name)) ∧ isEmpty(owners)
+--    )) ∧ key ∉ owners → noPub(key, name)
+++    )) ∧ isEmpty(owners) → noPub(key, name)
 
 == the checker in Tessera does not learn from a for what the lambda around it gives
 programs/compiler/src/ways.tes
--- match unify(state.store, returns, result(good, bad))
-++ match unify(state.store, returns, if false then result(good, bad) else returns)
+--            store: match unify(state.store, returns, self.types.result(good, bad))
+++            store: match unify(
+++              state.store,
+++              returns,
+++              if false then self.types.result(good, bad) else returns,
+++            )
 
 == the checker in Tessera does not look for a ? in a for if the result of the lambda around it is not known yet
 programs/compiler/src/ways.tes
@@ -134,18 +139,21 @@ programs/compiler/src/ways.tes
 
 == the checker in Tessera counts a ? in a lambda as one of the for around it
 programs/compiler/src/expressions.tes
--- typed.bodyOf(body))), ⟨..state, tried: before⟩))
-++ typed.bodyOf(body))), ⟨..state, tried: before ∨ state.tried⟩))
+--    ⟨..state, tried: before⟩,
+++    ⟨..state, tried: before ∨ state.tried⟩,
 
 == the checker in Tessera lets a function call itself that says only half of its types
 programs/compiler/src/expressions.tes
--- if isSome(annotation) ∧ all(params, param ↦ isSome(param.kind))
-++ if isSome(annotation) ∧ length(params) > 0
+--    (Named(name), Lambda(params, _)) if isSome(annotation) ∧ all(
+--      params,
+--      param ↦ isSome(param.kind),
+--    ) →
+++    (Named(name), Lambda(params, _)) if isSome(annotation) ∧ length(params) > 0 →
 
 == the checker in Tessera names the parameters of a case as a program could
 programs/compiler/src/calls.tes
--- f"part {i}"
-++ f"part{i}"
+--  names ← map(0..<count, i ↦ f"part {i}")
+++  names ← map(0..<count, i ↦ f"part{i}")
 
 == the checker in Tessera works out what stands beside a gap for each item
 programs/compiler/src/short_functions.tes
@@ -159,8 +167,8 @@ programs/compiler/src/short_functions.tes
 
 == the checker in Tessera loses the ? of a for behind a .price in it
 programs/compiler/src/short_functions.tes
--- ⟨..state, tried: before⟩))
-++ ⟨..state, tried: false⟩))
+--    ⟨..state, tried: before⟩,
+++    ⟨..state, tried: false⟩,
 
 == the checker in Tessera shows length(xs) for a condition that asks for xs too
 programs/compiler/src/promises.tes
@@ -169,13 +177,13 @@ programs/compiler/src/promises.tes
 
 == the checker in Tessera takes the wrong part of a tuple for a name of the result
 programs/compiler/src/promises.tes
--- if j = i then inner
-++ if j ≥ i then inner
+--            if j = i then inner.around(pattern) else self.cover.anything(one)),
+++            if j ≥ i then inner.around(pattern) else self.cover.anything(one)),
 
 == the checker in Tessera finds a line below ensures in use, though ranges above it take all of it together
 programs/compiler/src/cover.tes
--- [..flat(one), ..lines[].0]
-++ flat(one)
+--        kinds ← kindsOf(world, store, ty, [..flat(one), ..lines[].0])
+++        kinds ← kindsOf(world, store, ty, flat(one))
 
 == the checker in Tessera draws a value with an opaque type of another file in a record
 programs/compiler/src/properties.tes
@@ -184,8 +192,8 @@ programs/compiler/src/properties.tes
 
 == the checker in Tessera names a function without pub for whoever cannot draw an opaque value
 programs/compiler/src/properties.tes
--- isOpen ∧ isMade
-++ isMade
+--    isOpen ∧ isMade ∧ ¬isEmpty(signature.params) ∧ ¬self.scope.isAbout(key, signature)
+++    isMade ∧ ¬isEmpty(signature.params) ∧ ¬self.scope.isAbout(key, signature)
 
 == the checker in Tessera says that nobody uses a parameter of a named function
 programs/compiler/src/unused.tes
@@ -194,13 +202,13 @@ programs/compiler/src/unused.tes
 
 == the checker in Tessera loses the names that nobody uses in a constant
 programs/compiler/src/definitions.tes
--- Ok(((typed.Definition.Fixed(fixed), left)
-++ Ok(((typed.Definition.Fixed(fixed), take(left, 0))
+--      Ok(((Definition.Fixed(fixed), left), rest(state)))
+++      Ok(((Definition.Fixed(fixed), take(left, 0)), rest(state)))
 
 == the checker in Tessera says to write _ for a name that stands in several alternatives
 programs/compiler/src/patterns.tes
--- inside ← if rules.instead = Instead.Everywhere then rules else
-++ inside ← if false then rules else
+--      inside ← if rules.instead = Instead.Everywhere then rules else ⟨..rules, instead: instead(i)⟩
+++      inside ← if false then rules else ⟨..rules, instead: instead(i)⟩
 
 == the checker in Tessera believes what a signature says of effects
 programs/compiler/src/effects.tes
@@ -209,8 +217,8 @@ programs/compiler/src/effects.tes
 
 == the checker in Tessera loses effects that come through several functions
 programs/compiler/src/effects.tes
--- flatMap(new, id ↦ callersOf(callers, id)))
-++ [])
+--    spread(callers, fold(new, found, insert), flatMap(new, id ↦ callersOf(callers, id)))
+++    spread(callers, fold(new, found, insert), [])
 
 == the checker in Tessera goes by the value of a constant in an argument
 programs/compiler/src/broken.tes
@@ -221,8 +229,9 @@ programs/compiler/src/broken.tes
 
 == the checker in Tessera loses a number that gets too large
 programs/compiler/src/known.tes
--- if (if y < 0 then x ≥ least - y else x ≤ most - y) then
-++ if y < 0 ∨ x ≤ most - y then
+--    (Add, Number(x), Number(y)) →
+--      if (if y < 0 then x ≥ least - y else x ≤ most - y) then Known.Number(x + y) else Known.Open
+++    (Add, Number(x), Number(y)) → if y < 0 ∨ x ≤ most - y then Known.Number(x + y) else Known.Open
 
 == the checker in Tessera forgets a function of the library that it has checked
 programs/compiler/src/library.tes
@@ -231,8 +240,8 @@ programs/compiler/src/library.tes
 
 == the checker in Tessera has other words for what @ asks
 programs/compiler/src/promises.tes
--- "Array.canMultiply" | "Array.isEven" → "@"
-++ "Array.canMultiply" → "@"
+--    "Array.canMultiply" | "Array.isEven" → "@"
+++    "Array.canMultiply" → "@"
 
 == the checker in Tessera does not know defaults of types with parameters in a condition
 programs/compiler/src/broken.tes
@@ -256,13 +265,18 @@ programs/compiler/src/json.tes
 
 == the checker in Tessera reads a case without a word by no name
 programs/compiler/src/words.tes
--- wordOf(world.table, key, tag, case))
-++ getOr(map(find(declared.words, ((n, _)) ↦ n = tag), ((_, word)) ↦ word), ""))
+--      words ← map(enumerate(cases), ((tag, (case, _))) ↦ wordOf(world.table, key, tag, case))
+++      words ← map(enumerate(cases), ((tag, (case, _))) ↦
+++        getOr(map(find(declared.words, ((n, _)) ↦ n = tag), ((_, word)) ↦ word), ""))
 
 == the checker in Tessera does not look for broken promises inside of the library
 programs/compiler/src/check.tes
--- ..calls.mistakes]
-++ ..take(calls.mistakes, 0)]
+--    sortBy([..flatten(self.effects.effectsOf(Dict.from(given), good)), ..calls.mistakes], one ↦
+--      (one.at.line, one.at.column, one.message)),
+++    sortBy(
+++      [..flatten(self.effects.effectsOf(Dict.from(given), good)), ..take(calls.mistakes, 0)],
+++      one ↦ (one.at.line, one.at.column, one.message),
+++    ),
 
 == the checker in Tessera makes an array for each step of a calculation with whole arrays
 programs/compiler/src/whole_arrays.tes
@@ -278,8 +292,12 @@ programs/compiler/src/sides.tes
 
 == the checker in Tessera does not look for broken promises behind names of its own
 programs/compiler/src/broken.tes
--- made: named(look.made, pattern, known)
-++ made: look.made
+--      inside(
+--        ⟨..look, made: self.known.named(look.made, pattern, known)⟩,
+--        ⟨..asked, library: left.library⟩,
+--        body,
+--      )
+++      inside(⟨..look, made: look.made⟩, ⟨..asked, library: left.library⟩, body)
 
 == the checker in Tessera lets what is wanted of a quotient decide about its numbers
 programs/compiler/src/arithmetic.tes
@@ -319,5 +337,13 @@ programs/compiler/src/calls.tes
 
 == the checker in Tessera does not count the hints of a look that failed
 programs/compiler/src/sides.tes
--- hints: state.hints + looksIn(scope, why.at, b, true) + 1
-++ hints: state.hints + 1
+--    Err(why) → lookFirst(
+--      scope,
+--      ⟨..state, hints: state.hints + self.looks.looksIn(scope, why.at, b, true) + 1⟩,
+--      f,
+--      left,
+--      known,
+--      b,
+--      true,
+--    )
+++    Err(why) → lookFirst(scope, ⟨..state, hints: state.hints + 1⟩, f, left, known, b, true)

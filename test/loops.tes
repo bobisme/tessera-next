@@ -1,6 +1,4 @@
 # What a for prints, and where it ends. The suite starts it with several words.
-use std.cli
-use std.io
 
 type Mode ← Plain as "plain" < Loud as "loud"
 
@@ -9,16 +7,16 @@ shout(mode: Mode, words: Array String) → Result I64 (IOError | String)
   ←
   for (i, word) in enumerate(words)
     guard word ≠ "stop" else Err(f"stopped at {i}")
-    io.print(if mode ≥ Mode.Loud then f"{word}!" else word)?
+    std.io.print(if mode ≥ Mode.Loud then f"{word}!" else word)?
     for rune in toRunes(word)
-      if rune is 'a' | 'e' then io.print(f"  {rune}")? else ()
+      if rune is 'a' | 'e' then std.io.print(f"  {rune}")? else ()
   Ok(length(words))
 
-main() → Result Unit (cli.Exit | IOError | String)
+main() → Result Unit (std.cli.Exit | IOError | String)
   uses args, stdout
   ←
-  for word in take(cli.args(), 1)
-    mode ← mapErr(Mode.parse(word), why ↦ cli.exit(2, f"{why}"))?
-    count ← shout(mode, drop(cli.args(), 1))?
-    io.print(f"{count} in {mode}")?
+  for word in take(std.cli.args(), 1)
+    mode ← mapErr(Mode.parse(word), why ↦ std.cli.exit(2, f"{why}"))?
+    count ← shout(mode, drop(std.cli.args(), 1))?
+    std.io.print(f"{count} in {mode}")?
   Ok(())

@@ -39,11 +39,10 @@ type Never ← ⟨x: I64[5..=2]⟩
 -- 1:1: nobody can make a value of Never: nothing fits I64[5..=2] in x
 
 == a type of another file inside, and the one here holds itself
-use self.held (Held)
 type Loop ← ⟨held: Held Loop⟩
 === held.tes
 pub type Held a ← ⟨one: a, name: String⟩
--- 2:1: nobody can make a value of Loop: each one holds another Loop in held; put an Option or an Array around it, as in held: Option (Held Loop)
+-- 1:1: nobody can make a value of Loop: each one holds another Loop in held; put an Option or an Array around it, as in held: Option (Held Loop)
 
 == a field whose name needs quotes
 type Node ← ⟨"next one": Node⟩

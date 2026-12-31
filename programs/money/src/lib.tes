@@ -1,8 +1,11 @@
 # What the package offers. The code stands in the files named here.
 
-pub use self.amounts (Amount, total)
-pub use self.rates (Rate, exchange)
-pub use self.server (Rates, todaysRates)
+pub Amount
+pub self.amounts.total
+pub Rate
+pub self.rates.exchange
+pub Rates
+pub self.server.todaysRates
 
 # The old functions. They do what they did in 2.3.0 and stay until the next major version.
 

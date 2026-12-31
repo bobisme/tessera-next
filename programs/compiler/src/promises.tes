@@ -1,28 +1,23 @@
 # What a function promises: requires, validates and ensures in its signature, and the names in the type of its result. Whether a call certainly breaks a
 # promise is not asked here.
 
-use self.cases (caseIn)
-use self.cover (anything, isReached)
-use self.fit (kindsIn)
-use self.impossible (together)
-use self.lexer (Mistake, Place, once)
-use self.looks (stops)
-use self.patterns (Rules, fewCombinations, fitted, sure)
-use self.scope (Checked, Local, Scope, Signature, State, World, bound, inTurn, short)
-use self.syntax
-use self.typed
-use self.typed (Expr, Pattern, placeOf)
-use self.types (Store, Type, bool, isUnknown, plain, string)
-
 wrong(at: Place, message: String) → Result a Mistake ← Err(⟨at, message⟩)
 
 ## scope: with the parameters.
-pub promises(scope: Scope, state: State, f: syntax.Function, s: Signature, at: Place) → Result (typed.Promises, State) Mistake ←
-  own ← short(scope.world, s.id)
+pub promises(
+  scope: Scope,
+  state: State,
+  f: Function,
+  s: Signature,
+  at: Place,
+) → Result (Promises, State) Mistake ←
+  own ← self.scope.short(scope.world, s.id)
   ⟨requires, validates, ensures, results⟩ ← f.promises
   match requires
-    [one, .._] if s.id = "main" →
-      wrong(one.test.at, "main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body")?
+    [one, .._] if s.id = "main" → wrong(
+      one.test.at,
+      "main is called from outside, not by the program, so nobody owes this; write validates, or an if in the body",
+    )?
     _ → ()
   # No caller is there to whom a ? could hand an error.
   scope ← ⟨..scope, returns: None, ends: None⟩
@@ -31,40 +26,62 @@ pub promises(scope: Scope, state: State, f: syntax.Function, s: Signature, at: P
     "Array.sameLength" → "arithmetic item by item"
     "Array.canMultiply" | "Array.isEven" → "@"
     _ → own
-  (requires, state) ← inTurn(requires, state, (before, one) ↦ condition(scope, before, f"{said} requires", one))?
-  (advice, state) ← if scope.world.inLibrary ∧ ¬isEmpty(requires) then adviceOf(scope, state, s.id, at)? else (None, state)
+  (requires, state) ← self.scope.inTurn(requires, state, (before, one) ↦
+    condition(scope, before, f"{said} requires", one))?
+  (advice, state) ←
+    if scope.world.inLibrary ∧ ¬isEmpty(requires) then adviceOf(scope, state, s.id, at)?
+    else (None, state)
   requires ← map(requires, one ↦ ⟨..one, advice⟩)
-  (validates, state) ← inTurn(validates, state, (before, (test, bad)) ↦ validated(scope, before, own, s.result, test, bad))?
+  (validates, state) ← self.scope.inTurn(validates, state, (before, (test, bad)) ↦
+    validated(scope, before, own, s.result, test, bad))?
   (names, state) ← namesOf(scope, state, f.result, s.result, results)?
-  scope ← bound(scope, names[].local)
-  (ensures, state) ← inTurn(ensures, state, (before, one) ↦ ensured(scope, before, f"{own} ensures", names, s.result, one))?
+  scope ← self.scope.bound(scope, names[].local)
+  (ensures, state) ← self.scope.inTurn(ensures, state, (before, one) ↦
+    ensured(scope, before, f"{own} ensures", names, s.result, one))?
   Ok((⟨requires, validates, ensures: flatten(ensures)⟩, state))
 
 ## said: take requires
-condition(scope: Scope, state: State, said: String, one: syntax.Condition) → Result (typed.Condition, State) Mistake ←
-  (test, state) ← expr(scope, state, bool, one.test)?
+condition(
+  scope: Scope,
+  state: State,
+  said: String,
+  one: ParsedCondition,
+) → Result (Condition, State) Mistake ←
+  (test, state) ← expr(scope, state, self.types.bool, one.test)?
   Ok((⟨test, words: f"{said} {one.words}", shown: shown(scope, state.store, test), ..⟩, state))
 
 ## What the library says behind the message if a call breaks what this function requires. Array.zipAdvice gets the same arguments.
 adviceOf(scope: Scope, state: State, id: String, at: Place) → Result (Option Expr, State) Mistake ←
-  make(shape: syntax.ExprShape) → syntax.Expr ← ⟨shape, at⟩
+  make(shape: ParsedExprShape) → ParsedExpr ← ⟨shape, at⟩
   text ← match id
     "Array.zip" →
-      advice ← make(syntax.ExprShape.Member(⟨shape: syntax.TypeShape.Applied("Array", []), at⟩, "zipAdvice"))
-      Some(make(syntax.ExprShape.Call(advice, [make(syntax.ExprShape.Value("xs")), make(syntax.ExprShape.Value("ys"))])))
-    "Array.sameLength" → Some(make(syntax.ExprShape.Quote("; to join two arrays write [..xs, ..ys]")))
+      advice ←
+        make(ParsedExprShape.Member(⟨shape: TypeShape.Applied("Array", []), at⟩, "zipAdvice"))
+      Some(make(ParsedExprShape.Call(
+        advice,
+        [make(ParsedExprShape.Value("xs")), make(ParsedExprShape.Value("ys"))],
+      )))
+    "Array.sameLength" →
+      Some(make(ParsedExprShape.Quote("; to join two arrays write [..xs, ..ys]")))
     _ → None
   match text
     None → Ok((None, state))
     Some(e) →
-      (found, state) ← expr(scope, state, string, e)?
+      (found, state) ← expr(scope, state, self.types.string, e)?
       Ok((Some(found), state))
 
 # ---------------------------------------------------------------- the values that a message shows
 
 ## A value from outside in a condition: a parameter, a name of the result, a constant. own: its name among all. uses: how often it stands there, and lengths
 ## how often of these in length(xs); length: the first one of them.
-type Mention ← ⟨name: String, own: String, first: Expr, uses: I64 ← 1, lengths: I64 ← 0, length: Option Expr ← None⟩
+type Mention ← ⟨
+  name: String,
+  own: String,
+  first: Expr,
+  uses: I64 ← 1,
+  lengths: I64 ← 0,
+  length: Option Expr ← None,
+⟩
 
 lengthIds ← ["Array.length", "String.length", "Dict.length", "Set.length"]
 
@@ -76,127 +93,231 @@ shown(scope: Scope, store: Store, test: Expr) → Array (String, Expr) ←
     Some(length) if one.lengths = one.uses → Some((f"length({one.name})", length))
     _ → Some((one.name, one.first)))
 
-mentions(scope: Scope, before: Array Mention, e: Expr) → Array Mention ← match e.shape
-  # The names further in, of lambdas and patterns, are none of those outside.
-  Local(own) → if isSome(find(scope.locals, typed.written(own))) then mention(before, typed.written(own), own, e) else before
-  Constant(key) → mention(before, plain(key), key, e)
-  Call(⟨shape: Global(id, _), ty: _, at: _⟩, [⟨shape: Local(own) | Constant(own), ty: _, at: _⟩]) if id ∈ lengthIds →
-    map(fold(typed.children(e), before, (all, part) ↦ mentions(scope, all, part)), one ↦
-      if one.own = own then ⟨..one, lengths: one.lengths + 1, length: orElse(one.length, Some(e))⟩ else one)
-  _ → fold(typed.children(e), before, (all, part) ↦ mentions(scope, all, part))
+mentions(scope: Scope, before: Array Mention, e: Expr) → Array Mention ←
+  match e.shape
+    # The names further in, of lambdas and patterns, are none of those outside.
+    Local(own) →
+      if isSome(find(scope.locals, self.typed.written(own))) then
+        mention(before, self.typed.written(own), own, e)
+      else before
+    Constant(key) → mention(before, self.types.plain(key), key, e)
+    Call(
+      ⟨shape: Global(id, _), ty: _, at: _⟩,
+      [⟨shape: Local(own) | Constant(own), ty: _, at: _⟩],
+    ) if id ∈ lengthIds →
+      map(fold(self.typed.children(e), before, (all, part) ↦ mentions(scope, all, part)), one ↦
+        if one.own = own then ⟨..one, lengths: one.lengths + 1, length: orElse(one.length, Some(e))⟩
+        else one)
+    _ → fold(self.typed.children(e), before, (all, part) ↦ mentions(scope, all, part))
 
-mention(before: Array Mention, name: String, own: String, e: Expr) → Array Mention ← match find(before, one ↦ one.name = name)
-  None → [..before, ⟨name, own, first: e, ..⟩]
-  Some(_) → map(before, one ↦ if one.own = own then ⟨..one, uses: one.uses + 1⟩ else one)
+mention(before: Array Mention, name: String, own: String, e: Expr) → Array Mention ←
+  match find(before, one ↦ one.name = name)
+    None → [..before, ⟨name, own, first: e, ..⟩]
+    Some(_) → map(before, one ↦ if one.own = own then ⟨..one, uses: one.uses + 1⟩ else one)
 
 # ---------------------------------------------------------------- validates
 
 ## The condition, and the Err that the function returns if it is false.
-validated(scope: Scope, state: State, name: String, result: Type, test: syntax.Condition, bad: syntax.Expr) → Result ((Expr, Expr), State) Mistake ←
-  (found, state) ← expr(scope, state, bool, test.test)?
+validated(
+  scope: Scope,
+  state: State,
+  name: String,
+  result: Type,
+  test: ParsedCondition,
+  bad: ParsedExpr,
+) → Result ((Expr, Expr), State) Mistake ←
+  (found, state) ← expr(scope, state, self.types.bool, test.test)?
   match look(state.store, result)
     Con("Result", [good, wanted]) → match expr(scope, state, wanted, bad)
-      Ok((value, after)) → Ok(((found, ⟨shape: typed.ExprShape.Case(1, [value]), ty: result, at: bad.at⟩), after))
-      Err(why) if stops(why) → Err(why)
+      Ok((value, after)) →
+        Ok(((found, ⟨shape: ExprShape.Case(1, [value]), ty: result, at: bad.at⟩), after))
+      Err(why) if self.looks.stops(why) → Err(why)
       Err(why) → match (typeOfError(scope, state, bad)?, look(state.store, wanted))
         (Some((ty, store)), Con(_, _)) if exact(store, ty) ≠ exact(store, wanted) →
-          kinds ← kindsIn(store, wanted)
+          kinds ← self.fit.kindsIn(store, wanted)
           all ← join(map([..if isEmpty(kinds) then [wanted] else kinds, ty], show(store, _)), " | ")
-          returns ← f"{name} returns errors of type {show(store, wanted)}; add it to the result: Result {showPart(store, good)} ({all})"
+          returns ←
+            f"{name} returns errors of type {show(store, wanted)}; add it to the result: Result {showPart(store, good)} ({all})"
           wrong(bad.at, f"this error is of type {show(store, ty)}, but {returns}")
         _ → Err(why)
     _ →
       kind ← match typeOfError(scope, state, bad)?
         Some((ty, store)) → showPart(store, ty)
         None → "…"
-      asIn ← f"Result {showPart(state.store, result)} {kind}; write requires if only a mistake in the program can break this"
-      wrong(test.test.at, f"validates returns an Err, so the result of {name} has to be a Result, as in {asIn}")
+      asIn ←
+        f"Result {showPart(state.store, result)} {kind}; write requires if only a mistake in the program can break this"
+      wrong(
+        test.test.at,
+        f"validates returns an Err, so the result of {name} has to be a Result, as in {asIn}",
+      )
 
 ## What it is by itself, if one can tell.
-typeOfError(scope: Scope, state: State, bad: syntax.Expr) → Result (Option (Type, Store)) Mistake ←
+typeOfError(scope: Scope, state: State, bad: ParsedExpr) → Result (Option (Type, Store)) Mistake ←
   (open, state) ← unknown(state)
   match expr(scope, state, open, bad)
-    Ok((value, after)) → Ok(if isUnknown(after.store, value.ty) then None else Some((value.ty, after.store)))
-    Err(why) → if stops(why) then Err(why) else Ok(None)
+    Ok((value, after)) → Ok(
+      if self.types.isUnknown(after.store, value.ty) then None else Some((value.ty, after.store))
+    )
+    Err(why) → if self.looks.stops(why) then Err(why) else Ok(None)
 
 # ---------------------------------------------------------------- names in the type of a result
 
 ## pattern: takes this part out of the result.
 type Named ← ⟨local: Local, pattern: Pattern⟩
 
-namesOf(scope: Scope, state: State, written: syntax.Type, ty: Type, names: Array syntax.NamedPart) → Result (Array Named, State) Mistake ←
-  once(map(names, one ↦ (one.name, one.at)))?
-  inTurn(names, state, (before, one) ↦ match partOf(scope.world, before.store, one.kind, written, ty)
-    None →
-      wrong(one.at, "a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here")
-    Some(part) →
-      ((found, locals), after) ← sure(scope, before, ⟨..⟩, part.ty, ⟨shape: syntax.PatternShape.Named(one.name), at: one.at⟩)?
-      Ok((⟨local: must(first(locals)), pattern: part.around(found)⟩, after)))
+namesOf(
+  scope: Scope,
+  state: State,
+  written: ParsedType,
+  ty: Type,
+  names: Array NamedPart,
+) → Result (Array Named, State) Mistake ←
+  self.lexer.once(map(names, one ↦ (one.name, one.at)))?
+  self.scope.inTurn(names, state, (before, one) ↦
+    match partOf(scope.world, before.store, one.kind, written, ty)
+      None → wrong(
+        one.at,
+        "a name stands for the whole result, for a part of a tuple, or for what is in an Option or a Result, not here",
+      )
+      Some(part) →
+        ((found, locals), after) ← self.patterns.sure(
+          scope,
+          before,
+          ⟨..⟩,
+          part.ty,
+          ⟨shape: ParsedPatternShape.Named(one.name), at: one.at⟩,
+        )?
+        Ok((⟨local: must(first(locals)), pattern: part.around(found)⟩, after)))
 
 ## A part of a result, and the pattern for all of it around one for this part.
 type PartOf ← ⟨ty: Type, around: Pattern → Pattern⟩
 
 ## Where `named` stands in the type `written`, which means `ty`.
-partOf(world: World, store: Store, named: syntax.Type, written: syntax.Type, ty: Type) → Option PartOf ←
+partOf(
+  world: World,
+  store: Store,
+  named: ParsedType,
+  written: ParsedType,
+  ty: Type,
+) → Option PartOf ←
   # As one of these parts, the others are whatever they are.
-  among(parts: Array syntax.Type, types: Array Type, around: (I64, Array Pattern) → typed.PatternShape) → Option PartOf ←
-    found ← filterMap(enumerate(zip(parts, types)), ((i, (part, one))) ↦ map(partOf(world, store, named, part, one), inner ↦ (i, inner)))
+  among(
+    parts: Array ParsedType,
+    types: Array Type,
+    around: (I64, Array Pattern) → PatternShape,
+  ) → Option PartOf ←
+    found ← filterMap(enumerate(zip(parts, types)), ((i, (part, one))) ↦
+      map(partOf(world, store, named, part, one), inner ↦ (i, inner)))
     map(first(found), ((i, inner)) ↦
-      whole(pattern: Pattern) → Pattern ←
-        ⟨shape: around(i, map(enumerate(types), ((j, one)) ↦ if j = i then inner.around(pattern) else anything(one))), ty⟩
+      whole(pattern: Pattern) → Pattern ← ⟨
+        shape: around(
+          i,
+          map(enumerate(types), ((j, one)) ↦
+            if j = i then inner.around(pattern) else self.cover.anything(one)),
+        ),
+        ty,
+      ⟩
       ⟨ty: inner.ty, around: whole⟩)
   if written = named then Some(⟨ty, around: pattern ↦ pattern⟩)
   else match (written.shape, look(store, ty))
-    (TupleOf(parts), Tuple(types)) → among(parts, types, (_, all) ↦ typed.PatternShape.Parts(all))
-    (Applied(name, parts), Con(head, types)) if name = head ∧ name ∈ ["Option", "Result"] → among(parts, types, (i, all) ↦
-      case ← if name = "Option" then "Some" else if i = 0 then "Ok" else "Err"
-      typed.PatternShape.CaseOf(must(caseIn(world, name, case)).tag, [all[i]]))
+    (TupleOf(parts), Tuple(types)) → among(parts, types, (_, all) ↦ PatternShape.Parts(all))
+    (Applied(name, parts), Con(head, types)) if name = head ∧ name ∈ ["Option", "Result"] →
+      among(parts, types, (i, all) ↦
+        case ← if name = "Option" then "Some" else if i = 0 then "Ok" else "Err"
+        PatternShape.CaseOf(must(self.cases.caseIn(world, name, case)).tag, [all[i]]))
     _ → None
 
 # ---------------------------------------------------------------- ensures
 
 ## A condition about every result, or a line for each case. The lines are looked at from top to bottom, as in a match.
-ensured(scope: Scope, state: State, said: String, names: Array Named, result: Type, one: syntax.Ensured) → Result (Array typed.Promise, State) Mistake ←
+ensured(
+  scope: Scope,
+  state: State,
+  said: String,
+  names: Array Named,
+  result: Type,
+  one: Ensured,
+) → Result (Array Promise, State) Mistake ←
   match one
     Always(test) →
       ((used, holds), state) ← holding(scope, state, said, names, test)?
       Ok(([⟨fits: used, unless: [], holds, line: None⟩], state))
     Cases(lines) →
       start: Array Pattern ← []
-      ((_, found), state) ← tryFold(enumerate(lines), ((start, []), state), (((above, done), before), (n, (wanted, test))) ↦
-        ((own, locals), after) ← fitted(scope, before, ⟨sure: true, ..⟩, result, wanted)?
-        fewCombinations(wanted.at, own)?
-        guard isReached(scope.world, after.store, result, above, own) else
-          wrong(wanted.at, "the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧")
-        ((used, holds), after) ← holding(bound(scope, locals), after, said, names, test)?
-        guard all(used, together(_, own)) else
-          wrong(test.test.at, "a name of the result in this condition is never there in this case, so this would never be checked")
-        promise: typed.Promise ← ⟨fits: [own, ..used], unless: filter(above, together(own, _)), holds, line: Some(n)⟩
-        Ok((([..above, own], [..done, promise]), after)))?
+      ((_, found), state) ←
+        tryFold(
+          enumerate(lines),
+          ((start, []), state),
+          (((above, done), before), (n, (wanted, test))) ↦
+            ((own, locals), after) ←
+              self.patterns.fitted(scope, before, ⟨sure: true, ..⟩, result, wanted)?
+            self.patterns.fewCombinations(wanted.at, own)?
+            guard self.cover.isReached(scope.world, after.store, result, above, own) else
+              wrong(
+                wanted.at,
+                "the lines above take every result that this one fits, so it would never be checked; put several conditions for one case together with ∧",
+              )
+            ((used, holds), after) ←
+              holding(self.scope.bound(scope, locals), after, said, names, test)?
+            guard all(used, self.impossible.together(_, own)) else
+              wrong(
+                test.test.at,
+                "a name of the result in this condition is never there in this case, so this would never be checked",
+              )
+            promise: Promise ← ⟨
+              fits: [own, ..used],
+              unless: filter(above, self.impossible.together(own, _)),
+              holds,
+              line: Some(n),
+            ⟩
+            Ok((([..above, own], [..done, promise]), after)),
+        )?
       Ok((found, state))
 
 ## The patterns of the names in this condition, and the condition.
-holding(scope: Scope, state: State, said: String, names: Array Named, one: syntax.Condition) → Result ((Array Pattern, typed.Condition), State) Mistake ←
+holding(
+  scope: Scope,
+  state: State,
+  said: String,
+  names: Array Named,
+  one: ParsedCondition,
+) → Result ((Array Pattern, Condition), State) Mistake ←
   (found, state) ← condition(scope, state, said, one)?
-  used ← filter(names, named ↦ isSome(placeOf(named.local.own, found.test)))
+  used ← filter(names, named ↦ isSome(self.typed.placeOf(named.local.own, found.test)))
   for a in used
-    match find(used, b ↦ ¬together(a.pattern, b.pattern))
-      Some(b) → wrong(one.test.at, f"{a.local.name} and {b.local.name} are never there together, so this would never be checked")?
+    match find(used, b ↦ ¬self.impossible.together(a.pattern, b.pattern))
+      Some(b) → wrong(
+        one.test.at,
+        f"{a.local.name} and {b.local.name} are never there together, so this would never be checked",
+      )?
       None → ()
   Ok(((used[].pattern, found), state))
 
 ## The expressions in it, and the patterns of the lines below an ensures: for names that nobody uses.
-pub partsOf(⟨requires, validates, ensures⟩: typed.Promises) → (Array Pattern, Array Expr) ← (
+pub partsOf(⟨requires, validates, ensures⟩: Promises) → (Array Pattern, Array Expr) ← (
   filterMap(ensures, one ↦ if isSome(one.line) then first(one.fits) else None),
-  [..flatMap(requires, one ↦ if one.advice is Some(advice) then [one.test, advice] else [one.test]), ..flatMap(validates, ((test, bad)) ↦ [test, bad]), ..ensures[].holds.test])
+  [
+    ..flatMap(requires, one ↦
+      if one.advice is Some(advice) then [one.test, advice] else [one.test]),
+    ..flatMap(validates, ((test, bad)) ↦ [test, bad]),
+    ..ensures[].holds.test,
+  ],
+)
 
 # ---------------------------------------------------------------- the final types
 
-pub finishedPromises(store: Store, ⟨requires, validates, ensures⟩: typed.Promises) → typed.Promises ←
-  value(e: Expr) → Expr ← typed.finished(store, e)
-  condition(⟨test, words, shown, advice⟩: typed.Condition) → typed.Condition ← ⟨test: value(test), words, shown: map(shown, ((name, one)) ↦ (name, value(one))), advice: map(advice, value)⟩
-  patterns(all: Array Pattern) → Array Pattern ← map(all, typed.finishedPattern(store, _))
+pub finishedPromises(store: Store, ⟨requires, validates, ensures⟩: Promises) → Promises ←
+  value(e: Expr) → Expr ← self.typed.finished(store, e)
+  condition(⟨test, words, shown, advice⟩: Condition) → Condition ← ⟨
+    test: value(test),
+    words,
+    shown: map(shown, ((name, one)) ↦ (name, value(one))),
+    advice: map(advice, value),
+  ⟩
+  patterns(all: Array Pattern) → Array Pattern ← map(all, self.typed.finishedPattern(store, _))
   ⟨
     requires: map(requires, condition),
     validates: map(validates, ((test, bad)) ↦ (value(test), value(bad))),
-    ensures: map(ensures, one ↦ ⟨..one, fits: patterns(one.fits), unless: patterns(one.unless), holds: condition(one.holds)⟩)⟩
+    ensures: map(ensures, one ↦
+      ⟨..one, fits: patterns(one.fits), unless: patterns(one.unless), holds: condition(one.holds)⟩),
+  ⟩

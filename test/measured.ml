@@ -53,7 +53,7 @@ let ended ?(ignored = false) name act wanted check =
 
 let counts_until who name text =
   if not (has text ("was ended by " ^ who ^ ": counts up to there")) then fail name "the counts do not say who ended it: %S" text;
-  if not (has text "why measured/endless.tes:4 copies: tessera explain memory measured/endless.tes turn\n") then fail name "no copies in line 4: %S" text
+  if not (has text "why measured/endless.tes:2 copies: tessera explain memory measured/endless.tes turn\n") then fail name "no copies in line 2: %S" text
 
 (* The runtime that counts has to be of the same sources as the normal one. *)
 let stale () =

@@ -237,16 +237,15 @@ f(n: I64) → Array I64 ← -[n] + [1, 2]
 -- 6:30: arithmetic item by item requires length(left) = length(right), but length(left) = 1, length(right) = 2; to join two arrays write [..xs, ..ys]
 
 == names inside of a side are used, and an effect in it counts
-use std.io
 a(xs: Array I64) → Array I64 ← xs + map(xs, x ↦
   y ← x + 1
   x)
 b(xs: Array I64) → Array I64
   ← map(xs, x ↦
-  _ ← io.print("x")
+  _ ← std.io.print("x")
   x) × 2
--- 3:3: nobody uses this y; leave it out, or write _ ← …
--- 7:7: io.print uses stdout, so b does too; its signature needs 'uses stdout'
+-- 2:3: nobody uses this y; leave it out, or write _ ← …
+-- 6:7: io.print uses stdout, so b does too; its signature needs 'uses stdout'
 
 == calls inside of each other beside a type with a line for a whole array: each is looked at once, else 24 of them would never end
 type P ← P(F64)

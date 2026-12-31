@@ -64,27 +64,23 @@ a: Node ← ⟨..⟩
 -- 2:39: the default of Page.next needs its own value
 
 == a default has no effects
-use std.cli
-use std.fs
-type Flags ← ⟨words: Array String ← cli.args(), top: I64 ← 1⟩
-type Lines a ← ⟨items: Array a ← none(cli.args())⟩
+type Flags ← ⟨words: Array String ← std.cli.args(), top: I64 ← 1⟩
+type Lines a ← ⟨items: Array a ← none(std.cli.args())⟩
 none(xs: Array String) → Array a ← []
--- 3:37: cli.args uses args, and a default is a fixed value; give this field its value where the record is made
--- 4:39: cli.args uses args, and a default is a fixed value; give this field its value where the record is made
+-- 1:37: cli.args uses args, and a default is a fixed value; give this field its value where the record is made
+-- 2:39: cli.args uses args, and a default is a fixed value; give this field its value where the record is made
 
 == a ? in a default
 type Flags ← ⟨top: I64 ← I64.parse("1")?⟩
 -- 1:40: ? hands an error to the caller, and there is none here; write match
 
 == a type of another file: its defaults see its own names
-use self.report (Flags)
-use self.report
 limit ← 1
 a: Flags ← ⟨..⟩
-b: report.Settings ← ⟨n: 1, ..⟩
-c: report.Settings ← ⟨..⟩
+b: Settings ← ⟨n: 1, ..⟩
+c: Settings ← ⟨..⟩
 === report.tes
 pub type Flags ← ⟨top: I64 ← limit⟩
 pub type Settings ← ⟨n: I64, flags: Flags ← ⟨..⟩⟩
 limit ← 7
--- 6:22: the field n of Settings is missing; it has no default
+-- 4:15: the field n of Settings is missing; it has no default

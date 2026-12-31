@@ -4,64 +4,68 @@
 #
 # A command of its own beside main.tes until the checker is whole: it is as large as all the rest, and the suite builds main.tes after each edit. ./check checker builds this one.
 
-use std.cli
-use std.fs
-use std.io
-use self.check
-use self.files
-use self.library (Library)
-use self.messages
-use self.shown (mistakesOf, shownFile, shownLibrary, shownMistake)
-
-main() → Result Unit (cli.Exit | IOError)
+main() → Result Unit (std.cli.Exit | IOError)
   uses args, fs.read, stdout
-  ← match cli.args()
+  ←
+  match std.cli.args()
     ["check", given, path] → checkOne(given, path)
     words → showAll(words)
 
-read(path: String) → Result String cli.Exit
+read(path: String) → Result String std.cli.Exit
   uses fs.read
-  ← context(fs.readText(path), f"reading {path}") → mapErr(why ↦ cli.exit(1, why))
+  ← context(std.fs.readText(path), f"reading {path}") → mapErr(why ↦ std.cli.exit(1, why))
 
-libraryOf(path: String) → Result Library cli.Exit
+libraryOf(path: String) → Result Library std.cli.Exit
   uses fs.read
-  ← mapErr(check.library(read(path)?), why ↦ cli.exit(1, f"the library: {shownMistake(why)}"))
+  ←
+  mapErr(self.check.library(read(path)?), why ↦
+    std.cli.exit(1, f"the library: {self.shown.shownMistake(why)}"))
 
 ## The answer goes to stderr. stdout says what nobody has looked for, where the compiler prints its hints.
-checkOne(given: String, path: String) → Result Unit (cli.Exit | IOError)
+checkOne(given: String, path: String) → Result Unit (std.cli.Exit | IOError)
   uses fs.read, stdout
   ←
-  ⟨code, text⟩ ← match fs.readText(path)
-    Err(why) → messages.unread(path, why)
+  ⟨code, text⟩ ← match std.fs.readText(path)
+    Err(why) → self.messages.unread(path, why)
     Ok(source) →
-      loaded ← files.load(path, source)
-      (checked, together, _) ← check.program(libraryOf(given)?, if isEmpty(loaded.mistakes) then loaded.found else [])
-      io.print("not asked: lengths and limits in types, hints")?
-      messages.report(path, loaded, checked, together)
-  if code = 0 then Ok(()) else Err(cli.exit(code, text))
+      loaded ← self.files.load(path, source)
+      (checked, together, _) ←
+        self.check.program(libraryOf(given)?, if isEmpty(loaded.mistakes) then loaded.found else [])
+      std.io.print("not asked: lengths and limits in types, hints")?
+      self.messages.report(path, loaded, checked, together)
+  if code = 0 then Ok(()) else Err(std.cli.exit(code, text))
 
 ## All of them with one library. A mistake in a file is no failure of this command: it is what was asked for.
-showAll(words: Array String) → Result Unit (cli.Exit | IOError)
+showAll(words: Array String) → Result Unit (std.cli.Exit | IOError)
   uses fs.read, stdout
   ←
   (all, given, paths) ← match words
     ["mistakes", given, ..paths] → (false, given, paths)
     [given, ..paths] → (true, given, paths)
-    [] → Err(cli.exit(2, "usage: checker [mistakes] LIBRARY FILE ..., checker check LIBRARY FILE"))?
+    [] → Err(std.cli.exit(
+      2,
+      "usage: checker [mistakes] LIBRARY FILE ..., checker check LIBRARY FILE",
+    ))?
   library ← libraryOf(given)?
   if isEmpty(paths) then
-    (checked, mistakes) ← check.checkedLibrary(library)
-    io.print(shownLibrary(library.world, checked, mistakes))?
+    (checked, mistakes) ← self.check.checkedLibrary(library)
+    std.io.print(self.shown.shownLibrary(library.world, checked, mistakes))?
   else ()
   # Each hands on what it had to check of the library.
-  next(before: Library, path: String) → Result Library (cli.Exit | IOError) ←
-    if all then io.print(f"---- {path}")? else ()
-    loaded ← files.load(path, read(path)?)
-    (checked, together, after) ← check.program(before, if isEmpty(loaded.mistakes) then loaded.found else [])
-    said ← if ¬all then flatMap(enumerate(checked), ((i, (source, one))) ↦ mistakesOf(source, one, together, i))
-      else if isEmpty(loaded.mistakes) then map(enumerate(checked), ((i, (source, one))) ↦ shownFile(source, one, together, i))
-      else [f"-- {must(last(split(path, "/")))}", ..map(loaded.mistakes, shownMistake)]
-    if all ∨ ¬isEmpty(said) then io.print(join(said, "\n"))? else ()
+  next(before: Library, path: String) → Result Library (std.cli.Exit | IOError) ←
+    if all then std.io.print(f"---- {path}")? else ()
+    loaded ← self.files.load(path, read(path)?)
+    (checked, together, after) ←
+      self.check.program(before, if isEmpty(loaded.mistakes) then loaded.found else [])
+    said ←
+      if ¬all then
+        flatMap(enumerate(checked), ((i, (source, one))) ↦
+          self.shown.mistakesOf(source, one, together, i))
+      else if isEmpty(loaded.mistakes) then
+        map(enumerate(checked), ((i, (source, one))) ↦
+          self.shown.shownFile(source, one, together, i))
+      else [f"-- {must(last(split(path, "/")))}", ..map(loaded.mistakes, self.shown.shownMistake)]
+    if all ∨ ¬isEmpty(said) then std.io.print(join(said, "\n"))? else ()
     Ok(after)
   _ ← tryFold(paths, library, next)?
   Ok(())

@@ -156,28 +156,24 @@ f(t: String) → I64 ←
 -- 5:55: need wants n: I64[2..]; nothing says that 2 ≤ truncate(x). Say it in front of this, as in: guard 2 ≤ truncate(x) else …
 
 == constants of two files
-use self.a
-use self.b
 need(n: I64[2..]) → I64 ← n
-f() → I64 ← if a.size ≥ 2 then need(b.size) else 0
+f() → I64 ← if self.a.size ≥ 2 then need(self.b.size) else 0
 === a.tes
 pub size ← 5
 pub sizeOf() → I64 ← size
 === b.tes
 pub size ← 0
 pub sizeOf() → I64 ← size
--- 4:37: need wants n: I64[2..], but it is 0
+-- 2:42: need wants n: I64[2..], but it is 0
 
 == functions of two files
-use self.a
-use self.b
 need(n: I64[2..]) → I64 ← n
-f(n: I64) → I64 ← if a.size(n) ≥ 2 then need(b.size(n)) else 0
+f(n: I64) → I64 ← if self.a.size(n) ≥ 2 then need(self.b.size(n)) else 0
 === a.tes
 pub size(n: I64) → I64 ← n
 === b.tes
 pub size(n: I64) → I64 ← 0
--- 4:41: need wants n: I64[2..], but n = 0
+-- 2:46: need wants n: I64[2..], but n = 0
 
 == types of two files
 use self.a
@@ -234,11 +230,10 @@ f() → I64 ← if length(f"{0.0}") ≤ 3 then need(length(f"{-0.0}")) else 0
 -- 2:47: need wants n: I64[0..=3]; nothing says that 0 ≤ n ≤ 3. Give it a name and compare first: n ← …, then guard 0 ≤ n ≤ 3 else …
 
 == a file that is read twice by a function with a name
-use std.fs
 need(n: I64[2..]) → I64 ← n
 f(path: String) → I64 uses fs.read ←
-  read ← (p: String) ↦ fs.readText(p)
+  read ← (p: String) ↦ std.fs.readText(p)
   a ← map([path], read)
   b ← map([path], read)
   if a[0] is Ok(x) ∧ length(x) ≥ 2 then (if b[0] is Ok(y) then need(length(y)) else 0) else 0
--- 7:69: need wants n: I64[2..]; nothing says that 2 ≤ length(y). Say it in front of this, as in: guard 2 ≤ length(y) else …
+-- 6:69: need wants n: I64[2..]; nothing says that 2 ≤ length(y). Say it in front of this, as in: guard 2 ≤ length(y) else …

@@ -6,24 +6,27 @@ pub type Problem ← Problem(I64, String)
 
 most ← 10000
 
-parsePieces(word: String) → Result I64 String ← match I64.parse(word)
-  Ok(n) if 1 ≤ n ≤ most → Ok(n)
-  _ → Err(f"\"{word}\" is no count from 1 to {most}")
+parsePieces(word: String) → Result I64 String ←
+  match I64.parse(word)
+    Ok(n) if 1 ≤ n ≤ most → Ok(n)
+    _ → Err(f"\"{word}\" is no count from 1 to {most}")
 
-parseKind(word: String) → Result Kind String ← match word
-  "in" → Ok(Kind.In)
-  "out" → Ok(Kind.Out)
-  _ → Err(f"unknown move \"{word}\"")
+parseKind(word: String) → Result Kind String ←
+  match word
+    "in" → Ok(Kind.In)
+    "out" → Ok(Kind.Out)
+    _ → Err(f"unknown move \"{word}\"")
 
 ## No move for a blank line or a comment.
-parseLine(line: I64, text: String) → Result (Array Move) String ← match words(text)
-  [] → Ok([])
-  ["#", .._] → Ok([])
-  [first, item, last] →
-    kind ← parseKind(first)?
-    pieces ← parsePieces(last)?
-    Ok([⟨line, kind, item, pieces⟩])
-  found → Err(f"expected 3 words, got {length(found)}")
+parseLine(line: I64, text: String) → Result (Array Move) String ←
+  match words(text)
+    [] → Ok([])
+    ["#", .._] → Ok([])
+    [first, item, last] →
+      kind ← parseKind(first)?
+      pieces ← parsePieces(last)?
+      Ok([⟨line, kind, item, pieces⟩])
+    found → Err(f"expected 3 words, got {length(found)}")
 
 pub parse(text: String) → Result (Array Move) Problem ←
   found ← tryMap(enumerate(lines(text)), ((index, line)) ↦

@@ -69,21 +69,19 @@ b(k: I64) → I64 ← holding([1, 2], n ↦ n < 2) + holding([1, 2], n ↦ n < 3
 -- 11:19: holding requires all(xs, holds), but xs = [1, 2]
 
 == in each file of a program, and beside other mistakes
-use std.io
-use self.other
 f(xs: Array I64) → Array I64 ←
   n ← 3
   drop(xs, -1)
-g(n: I64) → I64 ← other.filled([])
+g(n: I64) → I64 ← self.other.filled([])
 h(xs: Array I64) → Array (Array I64) ←
-  _ ← io.print("a")
+  _ ← std.io.print("a")
   chunks(take(xs, 2), 0)
 === other.tes
 pub filled(xs: Array I64) → I64
   requires ¬isEmpty(xs)
   ← must(None)
--- 4:3: nobody uses this n; leave it out, or write _ ← …
--- 5:3: drop requires 0 ≤ n, but n = -1
--- 6:19: filled requires ¬isEmpty(xs), but xs = []
--- 8:7: io.print uses stdout, so h does too; its signature needs 'uses stdout'
--- 9:3: chunks requires 1 ≤ width, but width = 0
+-- 2:3: nobody uses this n; leave it out, or write _ ← …
+-- 3:3: drop requires 0 ≤ n, but n = -1
+-- 4:19: filled requires ¬isEmpty(xs), but xs = []
+-- 6:7: io.print uses stdout, so h does too; its signature needs 'uses stdout'
+-- 7:3: chunks requires 1 ≤ width, but width = 0

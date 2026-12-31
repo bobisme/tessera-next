@@ -362,7 +362,7 @@ let tests_in text =
   let count (n, rows) line =
     if starts "test \"" line || starts "property \"" line then (n + 1, false)
     else if starts "test " line then (n, true)
-    else if rows && starts "  " line && not (starts "   " line || starts "  #" line || starts "  )" line || starts "  ]" line) then (n + 1, rows)
+    else if rows && starts "  " line && not (starts "   " line || starts "  #" line || starts "  )" line || starts "  ]" line || starts "  ⟩" line) then (n + 1, rows)
     else (n, rows && (line = "" || starts " " line || starts "#" line))
   in
   fst (List.fold_left count (0, false) (String.split_on_char '\n' text))

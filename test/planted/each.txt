@@ -22,8 +22,8 @@ programs/compiler/src/parser.tes
 
 == the parser in Tessera takes xs [0] for an index
 programs/compiler/src/parser.tes
--- atSign(p, ".") ∨ (atSign(p, "[") ∧ raw(p).glued)
-++ atSign(p, ".") ∨ atSign(p, "[")
+--atStep(p: Parser) → Bool ← atSign(p, ".") ∨ (atSign(p, "[") ∧ raw(p).glued)
+++atStep(p: Parser) → Bool ← atSign(p, ".") ∨ atSign(p, "[")
 
 == an accessor does not wait until its record is known
 src/fit.ml

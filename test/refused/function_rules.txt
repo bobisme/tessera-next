@@ -204,7 +204,6 @@ f(rows: Array (Array I64)) → Array I64 ← map(rows, count)
 -- 2:52: expected Array I64 → I64, got (Array _, _ → Bool) → I64
 
 == a function without pub, below a type of another file, with the type in front
-use self.report (Money)
 f(m: Money) → I64 ← Money.half(m)
 g(ms: Array Money) → Array I64 ← map(ms, Money.half)
 h(ms: Array Money) → Array I64 ← map(ms, Money.cents)
@@ -212,8 +211,8 @@ h(ms: Array Money) → Array I64 ← map(ms, Money.cents)
 pub type Money ← Cents(I64)
   half(Cents(n): Money) → I64 ← n // 2
   pub cents(Cents(n): Money) → I64 ← n
--- 2:21: Money.half has no pub in report.tes, so other files cannot use it
--- 3:42: Money.half has no pub in report.tes, so other files cannot use it
+-- 1:21: Money.half has no pub in report.tes, so other files cannot use it
+-- 2:42: Money.half has no pub in report.tes, so other files cannot use it
 
 == a ? in an index behind [], in a for that has one, too
 type Item ← ⟨sizes: Array I64⟩

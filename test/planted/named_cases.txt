@@ -15,8 +15,8 @@ src/scope.ml
 
 == the same in Tessera, for the library
 programs/compiler/src/cases.tes
--- → ask([..mine, ..library])
-++ → ask(all)
+--    _ if self.types.isUnknown(store, ty) → ask([..mine, ..library])
+++    _ if self.types.isUnknown(store, ty) → ask(all)
 
 == the only case of a type is no full name if another type has it too
 src/scope.ml

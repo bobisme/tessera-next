@@ -36,17 +36,16 @@ g(p: (Size, Size)) → I64 ← match p
 -- 6:5: nobody uses this w; take it out of every alternative: write _, in a record field: _, for the rest of an array ..
 
 == bindings
-use std.io
 f(n: I64) → Result I64 IOError
   uses stdout
   ←
   half ← n // 2
   (a, b) ← (n, n)
-  done ← io.print("a")?
+  done ← std.io.print("a")?
   Ok(b)
--- 5:3: nobody uses this half; leave it out, or write _ ← …
--- 6:4: nobody uses this a; write _ instead
--- 7:3: nobody uses this done; leave it out, or write _ ← …
+-- 4:3: nobody uses this half; leave it out, or write _ ← …
+-- 5:4: nobody uses this a; write _ instead
+-- 6:3: nobody uses this done; leave it out, or write _ ← …
 
 == local functions, and one that only calls itself
 f(n: I64) → I64 ←
@@ -61,16 +60,15 @@ f(n: I64) → I64 ←
 -- 5:16: nobody uses this j; write _ instead
 
 == lambdas, for and is
-use std.io
 f(xs: Array I64, o: Option I64) → Result Bool IOError
   uses stdout
   ←
   for x in xs
-    io.print("a")?
+    std.io.print("a")?
   Ok(o is Some(n) ∧ any(xs, x ↦ true))
--- 5:7: nobody uses this x; write _ instead
--- 7:16: nobody uses this n; write _ instead
--- 7:29: nobody uses this x; write _ instead
+-- 4:7: nobody uses this x; write _ instead
+-- 6:16: nobody uses this n; write _ instead
+-- 6:29: nobody uses this x; write _ instead
 
 == a new state that was forgotten
 next(p: I64) → (I64, I64) ← (p, p + 1)

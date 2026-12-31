@@ -1,94 +1,125 @@
 # Ways out of a function in its middle: ? and guard, also from the lines of a `for`. The lines of a `for` are a function that the library calls for each
 # item. If there is a ? in them, that function returns the error, and the ? around the whole hands it on. With a guard in them see `leave` in fit.tes.
 
-use self.fit (isOutcome, kindsIn, leave, mismatch, needInside, resultIntoKinds)
-use self.lexer (Mistake, Place)
-use self.patterns (sure)
-use self.scope (Checked, Scope, State, bound, isNotBuilt)
-use self.short_functions (noTry)
-use self.syntax
-use self.typed
-use self.types (Type, isUnknown, result, unit)
-
-make(at: Place, ty: Type, shape: typed.ExprShape) → typed.Expr ← ⟨shape, ty, at⟩
+make(at: Place, ty: Type, shape: ExprShape) → Expr ← ⟨shape, ty, at⟩
 
 # ---------------------------------------------------------------- ?
 
 ## value?: `want` is the type of what is in the Ok.
-pub tryValue(scope: Scope, state: State, at: Place, want: Type, one: syntax.Expr) → Checked ←
-  noTry(scope, state, at, one)?
+pub tryValue(scope: Scope, state: State, at: Place, want: Type, one: ParsedExpr) → Checked ←
+  self.short_functions.noTry(scope, state, at, one)?
   wrong(message: String) → Checked ← Err(⟨at, message⟩)
   if scope.ends is Some(returns) ∧ look(state.store, returns) is Con("Option", _) then
     wrong("? in a function that returns an Option is not built yet; write match")
   else
     (bad, state) ← unknown(state)
-    (value, state) ← expr(scope, state, result(want, bad), one)?
+    (value, state) ← expr(scope, state, self.types.result(want, bad), one)?
     state ← ⟨..state, tried: true⟩
     match map(scope.ends, returns ↦ look(state.store, returns))
       None → wrong("? hands an error to the caller, and there is none here; write match")
-      Some(Con("Result", [_, all])) if ¬isEmpty(kindsIn(state.store, all)) →
-        ((changed, isNew), state) ← resultIntoKinds(scope, state, at, want, all, value, true)?
+      Some(Con("Result", [_, all])) if ¬isEmpty(self.fit.kindsIn(state.store, all)) →
+        ((changed, isNew), state) ←
+          self.fit.resultIntoKinds(scope, state, at, want, all, value, true)?
         if isNew then Ok((changed, state)) else Ok(handOn(scope, state, at, want, bad, value))
       Some(returns) →
         (open, state) ← unknown(state)
-        match unify(state.store, returns, result(open, bad))
+        match unify(state.store, returns, self.types.result(open, bad))
           Ok(store) → Ok(handOn(scope, ⟨..state, store⟩, at, want, bad, value))
           Err(store) → match look(store, returns)
-            Con("Result", [_, wanted]) if show(store, wanted) = show(store, bad) → Err(mismatch(scope, store, at, wanted, bad))
+            Con("Result", [_, wanted]) if show(store, wanted) = show(store, bad) →
+              Err(self.fit.mismatch(scope, store, at, wanted, bad))
             _ →
               own ← show(store, getOr(scope.returns, returns))
-              wrong(f"? hands on an error of type {show(store, bad)}, but this function returns {own}")
+              wrong(
+                f"? hands on an error of type {show(store, bad)}, but this function returns {own}"
+              )
 
 ## The value in an Ok, or the function ends with the Err. bad: the type of its error.
-handOn(scope: Scope, state: State, at: Place, want: Type, bad: Type, value: typed.Expr) → (typed.Expr, State) ←
-  returns ← getOr(scope.ends, unit)
-  if scope.rounds then either(state, at, value, want, bad, own ↦ leave(scope, want, make(at, returns, typed.ExprShape.Case(1, [own]))))
-  else (make(at, want, typed.ExprShape.Try(value)), state)
+handOn(scope: Scope, state: State, at: Place, want: Type, bad: Type, value: Expr) → (Expr, State) ←
+  returns ← getOr(scope.ends, self.types.unit)
+  if scope.rounds then
+    either(state, at, value, want, bad, own ↦
+      self.fit.leave(scope, want, make(at, returns, ExprShape.Case(1, [own]))))
+  else (make(at, want, ExprShape.Try(value)), state)
 
 ## A match on a Result: what is in an Ok, or what becomes of the error.
-either(state: State, at: Place, value: typed.Expr, good: Type, bad: Type, failed: typed.Expr → typed.Expr) → (typed.Expr, State) ←
+either(
+  state: State,
+  at: Place,
+  value: Expr,
+  good: Type,
+  bad: Type,
+  failed: Expr → Expr,
+) → (Expr, State) ←
   (own, state) ← made(state, "value")
   (error, state) ← made(state, "value")
-  arm(tag: I64, name: String, ty: Type, body: typed.Expr) → typed.Arm ←
-    ⟨pattern: ⟨shape: typed.PatternShape.CaseOf(tag, [⟨shape: typed.PatternShape.Named(name), ty⟩]), ty: value.ty⟩, guard: None, body⟩
-  arms ← [arm(0, own, good, make(at, good, typed.ExprShape.Local(own))), arm(1, error, bad, failed(make(at, bad, typed.ExprShape.Local(error))))]
-  (make(at, good, typed.ExprShape.Match(value, arms)), state)
+  arm(tag: I64, name: String, ty: Type, body: Expr) → Arm ← ⟨
+    pattern: ⟨
+      shape: PatternShape.CaseOf(tag, [⟨shape: PatternShape.Named(name), ty⟩]),
+      ty: value.ty,
+    ⟩,
+    guard: None,
+    body,
+  ⟩
+  arms ← [
+    arm(0, own, good, make(at, good, ExprShape.Local(own))),
+    arm(1, error, bad, failed(make(at, bad, ExprShape.Local(error)))),
+  ]
+  (make(at, good, ExprShape.Match(value, arms)), state)
 
 # ---------------------------------------------------------------- guard
 
 ## What stands behind the else of a guard: the result of the function around it.
-pub givenBack(scope: Scope, state: State, returns: Type, e: syntax.Expr) → Checked ←
+pub givenBack(scope: Scope, state: State, returns: Type, e: ParsedExpr) → Checked ←
   guard ¬(scope.rounds ∧ skipsRound(scope, state, returns, e)) else
-    Err(⟨at: e.at, message:
-      "a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()"⟩)
+    Err(⟨
+      at: e.at,
+      message: "a guard in a for ends the function around it, not only this round; to go on with the next item write if … then … else ()",
+    ⟩)
   match look(state.store, returns)
     # The state is kept for the second question, so the first one copies the store, as `after` in calls.tes does (bn-14u).
-    Con("Result", [_, bad]) if ¬isOutcome(e) → match expr(scope, state, returns, e)
+    Con("Result", [_, bad]) if ¬self.fit.isOutcome(e) → match expr(scope, state, returns, e)
       Ok(found) → Ok(found)
       Err(mistake) → match expr(scope, state, bad, e)
-        Ok(_) → Err(⟨at: e.at, message: "behind the else of a guard stands the whole result of the function, so write Err(…)"⟩)
+        Ok(_) → Err(⟨
+          at: e.at,
+          message: "behind the else of a guard stands the whole result of the function, so write Err(…)",
+        ⟩)
         Err(_) → Err(mistake)
     _ → expr(scope, state, returns, e)
 
 ## A () that is no result of the function, or `continue`, which is no word here.
-skipsRound(scope: Scope, state: State, returns: Type, e: syntax.Expr) → Bool ← match e.shape
-  Unit → look(state.store, returns) ≠ unit ∧ ¬isUnknown(state.store, returns)
-  Value("continue") →
-    (open, state) ← unknown(state)
-    expr(scope, state, open, e) is Err(why) ∧ ¬isNotBuilt(why)
-  _ → false
+skipsRound(scope: Scope, state: State, returns: Type, e: ParsedExpr) → Bool ←
+  match e.shape
+    Unit →
+      look(state.store, returns) ≠ self.types.unit ∧ ¬self.types.isUnknown(state.store, returns)
+    Value("continue") →
+      (open, state) ← unknown(state)
+      expr(scope, state, open, e) is Err(why) ∧ ¬self.scope.isNotBuilt(why)
+    _ → false
 
 # ---------------------------------------------------------------- for
 
-pub forEach(scope: Scope, state: State, at: Place, target: syntax.Pattern, source: syntax.Expr, body: syntax.Expr, guarded: Bool) → Checked ←
+pub forEach(
+  scope: Scope,
+  state: State,
+  at: Place,
+  target: ParsedPattern,
+  source: ParsedExpr,
+  body: ParsedExpr,
+  guarded: Bool,
+) → Checked ←
   (open, state) ← unknown(state)
   (list, state) ← expr(scope, state, open, source)?
   item ← match look(state.store, list.ty)
     Con("Array", [item]) → item
     other →
-      needInside(scope, state.store, list)?
-      Err(Mistake⟨at: list.at, message: f"for goes through an Array, not through {show(state.store, other)}"⟩)?
-  ((pattern, locals), state) ← sure(scope, state, ⟨..⟩, item, target)?
+      self.fit.needInside(scope, state.store, list)?
+      Err(Mistake⟨
+        at: list.at,
+        message: f"for goes through an Array, not through {show(state.store, other)}",
+      ⟩)?
+  ((pattern, locals), state) ← self.patterns.sure(scope, state, ⟨..⟩, item, target)?
   # bad: the type of what its function gives in an Err.
   (hasOwn, bad, state) ← match map(scope.ends, returns ↦ look(state.store, returns))
     Some(returns) if guarded → (false, returns, state)
@@ -96,27 +127,46 @@ pub forEach(scope: Scope, state: State, at: Place, target: syntax.Pattern, sourc
     Some(Unknown(_)) →
       (bad, state) ← unknown(state)
       (true, bad, state)
-    _ → (false, unit, state)
-  outcome ← result(unit, bad)
-  inner ← ⟨..bound(scope, locals), ends: if hasOwn then Some(outcome) else scope.ends, rounds: guarded, outside: scope.locals, around: "for"⟩
+    _ → (false, self.types.unit, state)
+  outcome ← self.types.result(self.types.unit, bad)
+  inner ← ⟨
+    ..self.scope.bound(scope, locals),
+    ends: if hasOwn then Some(outcome) else scope.ends,
+    rounds: guarded,
+    outside: scope.locals,
+    around: "for",
+  ⟩
   before ← state.tried
-  (lines, state) ← expr(inner, ⟨..state, tried: false⟩, unit, body)?
+  (lines, state) ← expr(inner, ⟨..state, tried: false⟩, self.types.unit, body)?
   tries ← state.tried
   state ← ⟨..state, tried: before ∨ tries⟩
-  called(id: String, types: Array Type, ty: Type, whole: typed.Expr) → typed.Expr ←
-    act ← make(at, Type.Fun([item], ty), typed.ExprShape.Lambda([pattern], whole))
-    make(at, ty, typed.ExprShape.Call(make(at, Type.Fun([list.ty, act.ty], ty), typed.ExprShape.Global(id, types)), [list, act]))
-  if ¬tries then Ok((called("Array.each", [item], unit, lines), state))
+  called(id: String, types: Array Type, ty: Type, whole: Expr) → Expr ←
+    act ← make(at, Type.Fun([item], ty), ExprShape.Lambda([pattern], whole))
+    make(
+      at,
+      ty,
+      ExprShape.Call(
+        make(at, Type.Fun([list.ty, act.ty], ty), ExprShape.Global(id, types)),
+        [list, act],
+      ),
+    )
+  if ¬tries then Ok((called("Array.each", [item], self.types.unit, lines), state))
   else
-    done ← make(at, outcome, typed.ExprShape.Case(0, [make(at, unit, typed.ExprShape.Unit)]))
-    whole ← make(at, outcome, typed.ExprShape.Let(⟨shape: typed.PatternShape.Any, ty: unit⟩, lines, done))
+    done ← make(at, outcome, ExprShape.Case(0, [make(at, self.types.unit, ExprShape.Unit)]))
+    whole ←
+      make(at, outcome, ExprShape.Let(⟨shape: PatternShape.Any, ty: self.types.unit⟩, lines, done))
     all ← called("Array.tryEach", [item, bad], outcome, whole)
-    if guarded then Ok(either(state, at, all, unit, bad, own ↦ leave(scope, unit, own)))
+    if guarded then
+      Ok(either(state, at, all, self.types.unit, bad, own ↦
+        self.fit.leave(scope, self.types.unit, own)))
     else
       state ← match scope.ends
         Some(returns) →
           (good, state) ← unknown(state)
-          ⟨..state, store: match unify(state.store, returns, result(good, bad))
-            Ok(store) | Err(store) → store⟩
+          ⟨
+            ..state,
+            store: match unify(state.store, returns, self.types.result(good, bad))
+              Ok(store) | Err(store) → store,
+          ⟩
         None → state
-      Ok(handOn(scope, state, at, unit, bad, all))
+      Ok(handOn(scope, state, at, self.types.unit, bad, all))

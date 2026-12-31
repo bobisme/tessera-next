@@ -54,38 +54,32 @@ type A ← ⟨"": I64⟩
 -- 1:11: the name of a field cannot be empty
 
 == dates
-use std.date (Date)
-f(x: Date) → I64 ← x.hour
-g(year: I64) → Date ← ⟨year, month: 1, day: 1⟩
-h(x: Date) → I64 ← toDays("2024-01-01")
--- 2:21: date.Date has no field hour, only year, month, day
--- 3:23: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse
--- 4:20: there is no toDays for String, only for date.Date
+f(x: std.date.Date) → I64 ← x.hour
+g(year: I64) → std.date.Date ← ⟨year, month: 1, day: 1⟩
+h(x: std.date.Date) → I64 ← toDays("2024-01-01")
+-- 1:30: date.Date has no field hour, only year, month, day
+-- 2:32: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse
+-- 3:29: there is no toDays for String, only for date.Date
 
 == a date without use
 f(x: Date) → I64 ← 1
 -- 1:6: there is no type Date
 
 == a toJson of another file, also through a file between
-use self.report
-use self.money
-f(m: money.Money) → String ← toJson([m])
-g(b: report.Bill) → String ← toJson(b)
-h(m: money.Money) → String ← money.Money.toJson(m)
+f(m: Money) → String ← toJson([m])
+g(b: Bill) → String ← toJson(b)
+h(m: Money) → String ← Money.toJson(m)
 === report.tes
-use self.money
-pub type Bill ← ⟨sum: money.Money⟩
+pub type Bill ← ⟨sum: Money⟩
 === money.tes
 pub type Money ← Cents(I64)
   pub toJson(m: Money) → String ← "\"money\""
 -- good
 
 == a toJson that only a file between sees
-use self.report
-g(b: report.Bill) → String ← toJson(b)
+g(b: Bill) → String ← toJson(b)
 === report.tes
-use self.money
-pub type Bill ← ⟨sum: money.Money⟩
+pub type Bill ← ⟨sum: Money⟩
 === money.tes
 pub type Money ← Cents(I64)
   pub toJson(m: Money) → String ← "\"money\""

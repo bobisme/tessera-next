@@ -77,13 +77,13 @@ programs/compiler/src/records.tes
 
 == the checker in Tessera names only the outer record without a type
 programs/compiler/src/records.tes
--- types: [..so.types, own]⟩)
-++ types: so.types⟩)
+--        ([], _) → within(⟨..so, known: [..so.known, sort(own)], types: [..so.types, own]⟩)
+++        ([], _) → within(⟨..so, known: [..so.known, sort(own)], types: so.types⟩)
 
 == the checker in Tessera does not say that a function gives a Result
 programs/compiler/src/cases.tes
--- Some(((1, place, name), f"{call}, in a Result"))
-++ Some(((1, place, name), call))
+--      Con("Result", [ty, .._]) if isIt(ty) → Some(((1, place, name), f"{call}, in a Result"))
+++      Con("Result", [ty, .._]) if isIt(ty) → Some(((1, place, name), call))
 
 == a type without fields is not found for ⟨⟩
 src/scope.ml

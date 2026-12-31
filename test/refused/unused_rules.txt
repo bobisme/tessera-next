@@ -112,8 +112,7 @@ f(n: I64) → I64 ←
 -- 7:3: nobody uses this g; leave it out, or write _ ← …
 
 == a constant and a default that others use first, each once
-use self.other
-f() → Array I64 ← [..here, ..other.there]
+f() → Array I64 ← [..here, ..self.other.there]
 g() → Rule ← ⟨n: 1, ..⟩
 here ← map(before, x ↦ 1)
 before ← map([1], y ↦ 1)
@@ -122,13 +121,12 @@ type Rule ← ⟨n: I64, holds: I64 → Bool ← x ↦ true, again: Array I64 �
 all_() → Array I64 ← there
 pub there ← map([1], x ↦ 2)
 -- other.tes:2:22: nobody uses this x; write _ instead
--- 4:20: nobody uses this x; write _ instead
--- 5:19: nobody uses this y; write _ instead
--- 6:42: nobody uses this x; write _ instead
--- 6:80: nobody uses this y; write _ instead
+-- 3:20: nobody uses this x; write _ instead
+-- 4:19: nobody uses this y; write _ instead
+-- 5:42: nobody uses this x; write _ instead
+-- 5:80: nobody uses this y; write _ instead
 
 == only what a program writes itself
-use std.io
 type A ← A1 | A2
 type B ← B1 | B2
 a(n: I64) → Result I64 A ← if n > 0 then Ok(n) else Err(A.A1)
@@ -145,10 +143,10 @@ d(rows: Array (I64, I64)) → Unit ←
     j ← i + 1
     ()
   ()
--- 8:5: nobody uses this j; leave it out, or write _ ← …
--- 10:3: nobody uses this k; leave it out, or write _ ← …
--- 14:11: nobody uses this x; write _ instead
--- 15:5: nobody uses this j; leave it out, or write _ ← …
+-- 7:5: nobody uses this j; leave it out, or write _ ← …
+-- 9:3: nobody uses this k; leave it out, or write _ ← …
+-- 13:11: nobody uses this x; write _ instead
+-- 14:5: nobody uses this j; leave it out, or write _ ← …
 
 == in rows and their results
 f(xs: Array I64) → Array I64 ← xs

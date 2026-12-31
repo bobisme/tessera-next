@@ -1,57 +1,60 @@
 # The JSON of a type: which types have one, and what is asked of a toJson or fromJson below a type. How the values are written and read is not here, since that
 # is made when a program is compiled, for each type that it uses.
 
-use self.lexer (Mistake, Place)
-use self.scope (Scope, World, below)
-use self.typed
-use self.typed (Arm, Expr, ExprShape, Pattern, PatternShape)
-use self.types (Shape, Store, Type, belowId, empty, heldBy, isKinds, mostTypes, option, plain, string, within)
-
 # ---------------------------------------------------------------- which types
 
 ## The type in a type with a single case around one value: it is written as that value.
-wrapped(world: World, store: Store, ty: Type) → Option Type ← match look(store, ty)
-  Con(name, parts) if name ≠ "Option" → match shapeOf(world.table, store, name, parts)
-    Cases([(_, [one])]) → Some(one)
+wrapped(world: World, store: Store, ty: Type) → Option Type ←
+  match look(store, ty)
+    Con(name, parts) if name ≠ "Option" → match shapeOf(world.table, store, name, parts)
+      Cases([(_, [one])]) → Some(one)
+      _ → None
     _ → None
-  _ → None
 
 ## The function toJson or fromJson below this type of the program.
-own(world: World, name: String, ty: Type) → Bool ← ty is Con(key, _) ∧ isSome(below(world, key, name))
+own(world: World, name: String, ty: Type) → Bool ←
+  ty is Con(key, _) ∧ isSome(self.scope.below(world, key, name))
 
-canBeNull(world: World, store: Store, depth: I64, ty: Type) → Bool ← match look(store, ty)
-  one if own(world, "toJson", one) ∨ own(world, "fromJson", one) → false
-  Con("Option" | "Unit", _) → true
-  one → depth < 100 ∧ match wrapped(world, store, one)
-    Some(inner) → canBeNull(world, store, depth + 1, inner)
-    None → false
+canBeNull(world: World, store: Store, depth: I64, ty: Type) → Bool ←
+  match look(store, ty)
+    one if own(world, "toJson", one) ∨ own(world, "fromJson", one) → false
+    Con("Option" | "Unit", _) → true
+    one → depth < 100
+      ∧ match wrapped(world, store, one)
+        Some(inner) → canBeNull(world, store, depth + 1, inner)
+        None → false
 
 ## Why this type has no JSON, or None if it has. group: toJson to write it, fromJson to read it.
-pub refused(scope: Scope, store: Store, group: String, ty: Type) → Option String ← match go(scope, store, group, ⟨types: [], left: mostTypes(scope.world.table)⟩, ty)
-  Ok(_) → None
-  Err("") → Some(moreAndMore(scope.world.table, store, group, ty))
-  Err(why) → Some(why)
+pub refused(scope: Scope, store: Store, group: String, ty: Type) → Option String ←
+  match go(scope, store, group, ⟨types: [], left: self.types.mostTypes(scope.world.table)⟩, ty)
+    Ok(_) → None
+    Err("") → Some(moreAndMore(scope.world.table, store, group, ty))
+    Err(why) → Some(why)
 
 ## The types that were looked at so far, and how many more with parameters there may be.
 type Seen ← ⟨types: Array Type, left: I64⟩
 
 ## Err: why it has none; "" if there are too many types in it. Each type once, as in Table.belongs.
-go(scope: Scope, store: Store, group: String, seen: Seen, ty: Type) → Result Seen String ← match look(store, ty)
-  Unknown(_) → Ok(seen)
-  Fun(_, _) → Err("a function has no JSON")
-  Var(name) →
-    if ("toJson", name) ∈ scope.given then Ok(seen) else Err(f"for that, write 'where toJson({name}) → String' in the signature")
-  one if one ∈ seen.types → Ok(seen)
-  one → match if one is Con(_, _) then within(store, seen.left, one) else Some(seen.left)
-    Some(left) → inside(scope, store, group, ⟨types: [..seen.types, one], left⟩, one)
-    None → Err("")
+go(scope: Scope, store: Store, group: String, seen: Seen, ty: Type) → Result Seen String ←
+  match look(store, ty)
+    Unknown(_) → Ok(seen)
+    Fun(_, _) → Err("a function has no JSON")
+    Var(name) →
+      if ("toJson", name) ∈ scope.given then Ok(seen)
+      else Err(f"for that, write 'where toJson({name}) → String' in the signature")
+    one if one ∈ seen.types → Ok(seen)
+    one →
+      match if one is Con(_, _) then self.types.within(store, seen.left, one) else Some(seen.left)
+        Some(left) → inside(scope, store, group, ⟨types: [..seen.types, one], left⟩, one)
+        None → Err("")
 
 inside(scope: Scope, store: Store, group: String, seen: Seen, ty: Type) → Result Seen String ←
   world ← scope.world
-  each(parts: Array Type) → Result Seen String ← tryFold(parts, seen, (before, part) ↦ go(scope, store, group, before, part))
+  each(parts: Array Type) → Result Seen String ←
+    tryFold(parts, seen, (before, part) ↦ go(scope, store, group, before, part))
   shown ← show(store, ty)
   match ty
-    Con(key, parts) if below(world, key, group) is Some(f) →
+    Con(key, parts) if self.scope.below(world, key, group) is Some(f) →
       # What the signature of an own toJson asks of the parts of this type.
       tryFold(f.where, seen, (before, (needed, var)) ↦
         part ← parts[must(indexOf(f.vars, var))]
@@ -60,28 +63,45 @@ inside(scope: Scope, store: Store, group: String, seen: Seen, ty: Type) → Resu
         else Err(f"the toJson of {shown} needs {needed} {showPart(store, part)}"))
     # What would be made of its fields would not fit the other one.
     Con(_, parts) if own(world, "toJson", ty) →
-      more ← if isEmpty(parts) then f": fromJson(text: String) → Result {shown} String" else ", and that is not built yet for types with parameters"
-      Err(f"{shown} has a toJson of its own, so reading it needs a fromJson below the type too{more}")
-    _ if own(world, "fromJson", ty) → Err(f"{shown} has a fromJson of its own, so writing it needs a toJson below the type too: toJson(value: {shown}) → String")
+      more ←
+        if isEmpty(parts) then f": fromJson(text: String) → Result {shown} String"
+        else ", and that is not built yet for types with parameters"
+      Err(
+        f"{shown} has a toJson of its own, so reading it needs a fromJson below the type too{more}"
+      )
+    _ if own(world, "fromJson", ty) → Err(
+      f"{shown} has a fromJson of its own, so writing it needs a toJson below the type too: toJson(value: {shown}) → String"
+    )
     Tuple(parts) → each(parts)
     Con("I64" | "F64" | "Bool" | "Rune" | "String" | "Unit", _) → Ok(seen)
-    Con("Option", [one]) if canBeNull(world, store, 0, one) →
-      Err(f"in the JSON of {shown} nobody could tell None from what is in Some, since both can be null")
+    Con("Option", [one]) if canBeNull(world, store, 0, one) → Err(
+      f"in the JSON of {shown} nobody could tell None from what is in Some, since both can be null"
+    )
     Con("Dict", [key, value]) → match look(store, key)
       Con("String", _) | Unknown(_) → each([value])
-      other → Err(f"the names in an object of JSON are texts, so a Dict with keys of type {show(store, other)} has no JSON")
+      other → Err(
+        f"the names in an object of JSON are texts, so a Dict with keys of type {show(store, other)} has no JSON"
+      )
     Con("Array" | "Set" | "Option" | "Result", parts) → each(parts)
-    Con(name, _) if isKinds(name) → Err("several kinds of errors have no JSON")
+    Con(name, _) if self.types.isKinds(name) → Err("several kinds of errors have no JSON")
     # A Date is a text.
-    Con(name, _) if belowId(name, "parse") ∈ world.library.functions ∧ belowId(name, "shown") ∈ world.library.functions → Ok(seen)
+    Con(name, _) if self.types.belowId(
+      name,
+      "parse",
+    ) ∈ world.library.functions ∧ self.types.belowId(
+      name,
+      "shown",
+    ) ∈ world.library.functions → Ok(seen)
     Con(name, parts) if isOpaque(world.table, name) →
-      line ← if ¬isEmpty(parts) then ""
+      line ←
+        if ¬isEmpty(parts) then ""
         else if group = "toJson" then f": toJson(value: {shown}) → String"
         else f": fromJson(text: String) → Result {shown} String"
-      Err(f"{shown} is opaque, so its JSON needs a function {group} of its own below the type{line}")
-    Con(name, _) if name ∈ world.library.types → Err(f"{plain(name)} has no JSON")
-    Con(name, parts) →
-      each(heldBy(shapeOf(world.table, store, name, parts), parts))
+      Err(
+        f"{shown} is opaque, so its JSON needs a function {group} of its own below the type{line}"
+      )
+    Con(name, _) if name ∈ world.library.types → Err(f"{self.types.plain(name)} has no JSON")
+    Con(name, parts) → each(self.types.heldBy(shapeOf(world.table, store, name, parts), parts))
     Fun(_, _) | Var(_) | Unknown(_) → Ok(seen)
 
 # ---------------------------------------------------------------- one's own
@@ -92,29 +112,56 @@ nowhere: Place ← ⟨line: 1, column: 1, ..⟩
 ## The text of an own toJson, or a stop that names its line if that is no JSON. Here and not where the text goes into another one, so that a direct call and a
 ## test of the function find it too.
 pub validJson(ty: Type, at: Place, body: Expr) → Expr ←
-  mistake ← option(string)
+  mistake ← self.types.option(self.types.string)
   make(shape: ExprShape, of: Type) → Expr ← ⟨shape, ty: of, at: nowhere⟩
-  call(id: String, argument: Expr, result: Type) → Expr ←
-    make(ExprShape.Call(make(ExprShape.Global(id, if id = ".stop" then [string] else []), Type.Fun([argument.ty], result)), [argument]), result)
-  named(name: String) → Pattern ← ⟨shape: PatternShape.Named(name), ty: string⟩
-  arm(tag: I64, parts: Array Pattern, one: Expr) → Arm ← ⟨pattern: ⟨shape: PatternShape.CaseOf(tag, parts), ty: mistake⟩, guard: None, body: one⟩
-  json ← make(ExprShape.Local("json"), string)
-  start ← make(ExprShape.Quote(f"toJson for {show(empty, ty)} gave a text that is no JSON: "), string)
-  why ← make(ExprShape.Joined([start, make(ExprShape.Local("why"), string)]), string)
-  tested ← make(ExprShape.Match(call("Json.mistake", json, mistake), [
-    arm(0, [], json), arm(1, [named("why")], ⟨..call(".stop", why, string), at⟩)]), string)
-  make(ExprShape.Let(named("json"), body, tested), string)
+  call(id: String, argument: Expr, result: Type) → Expr ← make(
+    ExprShape.Call(
+      make(
+        ExprShape.Global(id, if id = ".stop" then [self.types.string] else []),
+        Type.Fun([argument.ty], result),
+      ),
+      [argument],
+    ),
+    result,
+  )
+  named(name: String) → Pattern ← ⟨shape: PatternShape.Named(name), ty: self.types.string⟩
+  arm(tag: I64, parts: Array Pattern, one: Expr) → Arm ←
+    ⟨pattern: ⟨shape: PatternShape.CaseOf(tag, parts), ty: mistake⟩, guard: None, body: one⟩
+  json ← make(ExprShape.Local("json"), self.types.string)
+  start ← make(
+    ExprShape.Quote(f"toJson for {show(self.types.empty, ty)} gave a text that is no JSON: "),
+    self.types.string,
+  )
+  why ← make(
+    ExprShape.Joined([start, make(ExprShape.Local("why"), self.types.string)]),
+    self.types.string,
+  )
+  tested ← make(
+    ExprShape.Match(
+      call("Json.mistake", json, mistake),
+      [arm(0, [], json), arm(1, [named("why")], ⟨..call(".stop", why, self.types.string), at⟩)],
+    ),
+    self.types.string,
+  )
+  make(ExprShape.Let(named("json"), body, tested), self.types.string)
 
 ## The toJson of the library gives JSON, so nobody has to look again. For a type that contains itself, each level would look at all below it.
-pub isSurelyJson(e: Expr) → Bool ← match e.shape
-  Call(⟨shape: Global(".toJson", _), ty: _, at: _⟩, _) → true
-  Let(_, _, body) → isSurelyJson(body)
-  If(_, a, b) → isSurelyJson(a) ∧ isSurelyJson(b)
-  Match(_, arms) → all(arms, arm ↦ isSurelyJson(arm.body))
-  _ → false
+pub isSurelyJson(e: Expr) → Bool ←
+  match e.shape
+    Call(⟨shape: Global(".toJson", _), ty: _, at: _⟩, _) → true
+    Let(_, _, body) → isSurelyJson(body)
+    If(_, a, b) → isSurelyJson(a) ∧ isSurelyJson(b)
+    Match(_, arms) → all(arms, arm ↦ isSurelyJson(arm.body))
+    _ → false
 
 ## Mark.fromJson inside of the fromJson for Mark.
-pub notItself(ty: Type, e: Expr) → Result Unit Mistake ← match e.shape
-  Global("Json.fromJson" | "Json.fromJsonStrict", [other]) if exact(empty, other) = exact(empty, ty) →
-    Err(⟨at: e.at, message: f"this is the function itself, so it would never end; read a type that looks like the JSON, and turn that into {show(empty, ty)}"⟩)
-  _ → map(tryMap(typed.children(e), one ↦ notItself(ty, one)), _ ↦ ())
+pub notItself(ty: Type, e: Expr) → Result Unit Mistake ←
+  match e.shape
+    Global(
+      "Json.fromJson" | "Json.fromJsonStrict",
+      [other],
+    ) if exact(self.types.empty, other) = exact(self.types.empty, ty) → Err(⟨
+      at: e.at,
+      message: f"this is the function itself, so it would never end; read a type that looks like the JSON, and turn that into {show(self.types.empty, ty)}",
+    ⟩)
+    _ → map(tryMap(self.typed.children(e), one ↦ notItself(ty, one)), _ ↦ ())

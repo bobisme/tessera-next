@@ -5,6 +5,8 @@
 
 A package has a `tessera.toml`, and a `lib.tes` in its folder `src`. What stands there as `pub` is what others can use; every parameter and result of it
 needs a type. `pub type` offers a type with its fields and cases, and `pub opaque type` hides them.
+What stands in another file is offered by a line of its own in `lib.tes`: `pub self.report.total` for a function or a constant, and `pub Row` for a type.
+Both need their `pub` in that file too.
 
 ## Permissions
 
@@ -16,7 +18,7 @@ A program that uses your package has to allow what it does outside of the progra
   handle. A file that the system does not let it read gives the error `IOError.Denied`, as for every program.
 - Only the functions that somebody reaches count, and a function that they pass in counts as theirs. You cannot allow your own packages
   more than you may do yourself. The standard library needs no entry.
-- An effect belongs to the package in whose code the name of the operation stands, such as `io.print`, whoever calls the function and
+- An effect belongs to the package in whose code the name of the operation stands, such as `std.io.print`, whoever calls the function and
   wherever it was stored. Tasks need no permission, and neither does a file or a connection that somebody hands over.
 - A new version that needs more stops everybody who updates, and the message says so. Ask for as little as you can.
 
@@ -24,12 +26,12 @@ A program that uses your package has to allow what it does outside of the progra
 server in this way, and it needs no entry:
 
 ```tessera
-pub today(site: http.Site, city: String) → Result Weather (http.Error | JsonError)
+pub today(site: std.http.Site, city: String) → Result Weather (std.http.Error | JsonError)
   uses net
-  ← Weather.fromJson(http.get(site, f"/today?city={url.encode(city)}")?)
+  ← Weather.fromJson(std.http.get(site, f"/today?city={std.url.encode(city)}")?)
 ```
 
-The program picks: `site ← http.site(address)?` and then `weather.today(site, "Oslo")`. A `Site` leads to this one server.
+The program picks: `site ← std.http.site(address)?` and then `weather.today(site, "Oslo")`. A `Site` leads to this one server.
 
 ## Changing a package without breaking anybody
 

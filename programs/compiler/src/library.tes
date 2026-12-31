@@ -1,37 +1,50 @@
 # The bodies and conditions of the library, for questions about calls. Each function is checked when somebody asks for it first, and never again, however many
 # programs are checked: most programs need a few of them, and all of them cost more than most programs.
 
-use self.definitions (define)
-use self.scope (World, noState)
-use self.syntax
-use self.typed
-use self.typed (Condition, Expr, Pattern)
-
 ## A function as a question about a call sees it. vars: its type parameters. body: with its validates; None if the runtime has it.
-pub type Callee ← ⟨vars: Array String, params: Array Pattern, requires: Array Condition, body: Option Expr⟩
+pub type Callee ←
+  ⟨vars: Array String, params: Array Pattern, requires: Array Condition, body: Option Expr⟩
 
 ## world: what a file of the library sees. definitions: all of it. functions: each by its name. callees: those that were asked for; None if there is a form in
 ## it that is not built here yet.
 pub type Library ← ⟨
-  world: World, definitions: Array syntax.Definition, functions: Dict String syntax.Definition, callees: Dict String (Option Callee) ← Dict.from([])⟩
+  world: World,
+  definitions: Array ParsedDefinition,
+  functions: Dict String ParsedDefinition,
+  callees: Dict String (Option Callee) ← Dict.from([]),
+⟩
 
-pub callee(vars: Array String, found: typed.Definition) → Option Callee ← match found
-  Function(_, params, _, promises, body) → Some(⟨vars, params, requires: promises.requires, body: map(body, e ↦ withValidates(promises.validates, e))⟩)
-  _ → None
+pub callee(vars: Array String, found: Definition) → Option Callee ←
+  match found
+    Function(_, params, _, promises, body) → Some(⟨
+      vars,
+      params,
+      requires: promises.requires,
+      body: map(body, e ↦ withValidates(promises.validates, e)),
+    ⟩)
+    _ → None
 
 withValidates(validates: Array (Expr, Expr), body: Expr) → Expr ←
-  fold(reverse(validates), body, (rest, (test, bad)) ↦ ⟨..rest, shape: typed.ExprShape.If(test, rest, bad)⟩)
+  fold(reverse(validates), body, (rest, (test, bad)) ↦
+    ⟨..rest, shape: ExprShape.If(test, rest, bad)⟩)
 
-pub calleeOf(library: Library, id: String) → (Option Callee, Library) ← match library.callees[id]
-  Some(known) → (known, library)
-  None →
-    vars ← must(library.world.library.functions[id]).vars
-    found ← match define(library.world, noState, must(library.functions[id]))
-      Ok(((definition, _), _)) → callee(vars, definition)
-      Err(_) → None
-    (found, ⟨..library, callees: insert(library.callees, id, found)⟩)
+pub calleeOf(library: Library, id: String) → (Option Callee, Library) ←
+  match library.callees[id]
+    Some(known) → (known, library)
+    None →
+      vars ← must(library.world.library.functions[id]).vars
+      found ←
+        match self.definitions.define(
+          library.world,
+          self.scope.noState,
+          must(library.functions[id]),
+        )
+          Ok(((definition, _), _)) → callee(vars, definition)
+          Err(_) → None
+      (found, ⟨..library, callees: insert(library.callees, id, found)⟩)
 
 ## Does this function of the library require something? That stands in its signature, so it need not be checked for that.
-pub asks(library: Library, id: String) → Bool ← match library.functions[id]
-  Some(⟨shape: Defined(f), public: _, at: _⟩) → ¬isEmpty(f.promises.requires)
-  _ → false
+pub asks(library: Library, id: String) → Bool ←
+  match library.functions[id]
+    Some(⟨shape: Defined(f), public: _, at: _⟩) → ¬isEmpty(f.promises.requires)
+    _ → false

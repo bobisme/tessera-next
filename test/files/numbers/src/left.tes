@@ -1,21 +1,19 @@
-use self.right (Kind)
-
-pub type Row ← ⟨name: String, weight: I64⟩
+pub type Weight ← ⟨name: String, weight: I64⟩
 pub type Choice a ← Nothing | Some(a, a)
-pub type Problem ← Bad(I64) | Good
+pub type LeftProblem ← Bad(I64) | Good
 pub type Names ← Array String
 
-pub type State ← Open as "left open" < Closed as "left closed"
+pub type Window ← Open as "left open" < Closed as "left closed"
 
-pub type Flags ← ⟨most: I64 ← limit × factor, name: String, states: Array State ← [State.Open]⟩
+pub type Flags ← ⟨most: I64 ← limit × factor, name: String, states: Array Window ← [Window.Open]⟩
 
 pub limit: I64 ← 100
 pub triple ← ((n: I64) ↦ n × factor)
 factor ← 3
 
-pub total(rows: Array Row) → I64 ← sum(map(rows, row ↦ row.weight)) + limit
-pub show(row: Row) → String ← f"left {row}"
-pub make(name: String, weight: I64) → Row ← ⟨name, weight⟩
+pub total(rows: Array Weight) → I64 ← sum(map(rows, row ↦ row.weight)) + limit
+pub show(row: Weight) → String ← f"left {row}"
+pub make(name: String, weight: I64) → Weight ← ⟨name, weight⟩
 mine(kind: Kind) → Bool ← kind = Kind.Large
 
 test total

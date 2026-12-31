@@ -97,7 +97,7 @@ let results shown ~modules =
   let arrow = Str.regexp " +⇒ +" and a_word = Str.regexp "[a-z]+$" in
   let one text =
     match Str.split arrow text with
-    | [ left; right ] when not (Str.string_match a_word left 0 || List.exists (fun name -> String.starts_with ~prefix:(name ^ ".") left) modules) -> Some (Printf.sprintf "  assert (%s) = %s" left right)
+    | [ left; right ] when not (Str.string_match a_word left 0 || List.exists (fun name -> String.starts_with ~prefix:("std." ^ name ^ ".") left) modules) -> Some (Printf.sprintf "  assert (%s) = %s" left right)
     | _ -> None
   in
   List.filter_map one (List.concat_map quoted shown.paragraphs @ List.concat_map remark shown.lists)

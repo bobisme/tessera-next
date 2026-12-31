@@ -1,5 +1,3 @@
-use self.moves (Kind, Move, Problem)
-
 ## What happened to one item.
 pub type Row ← ⟨item: String, came: I64, went: I64⟩
 
@@ -9,7 +7,8 @@ add(rows: Dict String Row, move: Move) → Result (Dict String Row) Problem ←
   old ← getOr(rows[move.item], ⟨item: move.item, came: 0, went: 0⟩)
   match move.kind
     In → Ok(insert(rows, move.item, ⟨..old, came: old.came + move.pieces⟩))
-    Out if move.pieces ≤ left(old) → Ok(insert(rows, move.item, ⟨..old, went: old.went + move.pieces⟩))
+    Out if move.pieces ≤ left(old) →
+      Ok(insert(rows, move.item, ⟨..old, went: old.went + move.pieces⟩))
     Out → Err(Problem(move.line, f"only {left(old)} of {move.item} left, not {move.pieces}"))
 
 ## A row for each item, by name.
@@ -20,8 +19,17 @@ pub tally(moves: Array Move) → Result (Array Row) Problem ←
 
 test tally
   "nothing": [] ⇒ Ok([])
-  "all of it": [⟨line: 1, kind: Kind.In, item: "nut", pieces: 2⟩, ⟨line: 2, kind: Kind.Out, item: "nut", pieces: 2⟩]
-    ⇒ Ok([⟨item: "nut", came: 2, went: 2⟩])
-  "too much": [⟨line: 1, kind: Kind.In, item: "nut", pieces: 2⟩, ⟨line: 5, kind: Kind.Out, item: "nut", pieces: 3⟩]
-    ⇒ Err(Problem(5, "only 2 of nut left, not 3"))
-  "never came": [⟨line: 1, kind: Kind.Out, item: "nut", pieces: 1⟩] ⇒ Err(Problem(1, "only 0 of nut left, not 1"))
+  "all of it": [
+    ⟨line: 1, kind: Kind.In, item: "nut", pieces: 2⟩,
+    ⟨line: 2, kind: Kind.Out, item: "nut", pieces: 2⟩,
+  ] ⇒ Ok([⟨item: "nut", came: 2, went: 2⟩])
+  "too much": [
+    ⟨line: 1, kind: Kind.In, item: "nut", pieces: 2⟩,
+    ⟨line: 5, kind: Kind.Out, item: "nut", pieces: 3⟩,
+  ] ⇒ Err(Problem(5, "only 2 of nut left, not 3"))
+  "never came": [⟨
+    line: 1,
+    kind: Kind.Out,
+    item: "nut",
+    pieces: 1,
+  ⟩] ⇒ Err(Problem(1, "only 0 of nut left, not 1"))

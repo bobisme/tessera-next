@@ -1,13 +1,9 @@
 # Does a function call one that it has got, by itself or in a value? Nobody knows what such a one does, since its type does not say. One that is written here
 # is no matter: its body is looked at where it stands.
 
-use self.lexer (Place)
-use self.scope (World)
-use self.typed (Expr, Pattern, bound, children)
-use self.types (Table, Type)
-
 ## A function of the program. body: None if the runtime has it. conditions: `validates` decides what it gives, and a built program looks at `requires` and `ensures`, too.
-pub type Holder ← ⟨world: World, at: Place, params: Array Pattern, body: Option Expr, conditions: Array Expr⟩
+pub type Holder ←
+  ⟨world: World, at: Place, params: Array Pattern, body: Option Expr, conditions: Array Expr⟩
 
 ## Who wrote the functions in a value? Foreign: one may be from outside. Ours: each was written here, and if it calls what it gets, that was seen. Through: so were
 ## those that they give back; _ ↦ r.read is only Ours.
@@ -17,103 +13,134 @@ type Whose ← Foreign < Ours < Through
 pub type Given ← ⟨who: Option String, at: Place⟩
 
 ## The first place in f where such a function is called, there or further below.
-pub calledIn(functions: Dict String Holder, f: Holder) → Option Given ← find(given(f), one ↦ isCalled(functions, Set.from([]), [one.who]))
+pub calledIn(functions: Dict String Holder, f: Holder) → Option Given ←
+  find(given(f), one ↦ isCalled(functions, Set.from([]), [one.who]))
 
-isCalled(functions: Dict String Holder, seen: Set String, all: Array (Option String)) → Bool ← match all
-  [] → false
-  [None, ..] → true
-  [Some(id), ..more] if id ∈ seen → isCalled(functions, seen, more)
-  [Some(id), ..more] → isCalled(functions, insert(seen, id), [..getOr(map(functions[id], f ↦ given(f)[].who), []), ..more])
+isCalled(functions: Dict String Holder, seen: Set String, all: Array (Option String)) → Bool ←
+  match all
+    [] → false
+    [None, ..] → true
+    [Some(id), ..more] if id ∈ seen → isCalled(functions, seen, more)
+    [Some(id), ..more] → isCalled(
+      functions,
+      insert(seen, id),
+      [..getOr(map(functions[id], f ↦ given(f)[].who), []), ..more],
+    )
 
-given(f: Holder) → Array Given ← match f.body
-  _ if ¬any(f.params, one ↦ holds(f.world, one.ty)) → []
-  Some(body) → fold([..f.conditions, body], [], (found, e) ↦ calls(f.world, [], found, e))
-  None → [⟨who: None, at: f.at⟩]
+given(f: Holder) → Array Given ←
+  match f.body
+    _ if ¬any(f.params, one ↦ holds(f.world, one.ty)) → []
+    Some(body) → fold([..f.conditions, body], [], (found, e) ↦ calls(f.world, [], found, e))
+    None → [⟨who: None, at: f.at⟩]
 
 ## Is there a function in such a value?
 holds(world: World, ty: Type) → Bool ← holdsAny(world.table, Set.from([]), [ty])
 
-holdsAny(table: Table, seen: Set String, all: Array Type) → Bool ← match all
-  [] → false
-  [ty, ..more] → match ty
-    Fun(_, _) → true
-    Tuple(parts) → holdsAny(table, seen, [..parts, ..more])
-    Con(name, parts) if name ∈ seen → holdsAny(table, seen, [..parts, ..more])
-    Con(name, parts) →
-      inside ← match map(entry(table, name), .shape)
-        Some(Record(fields)) → fields[].1
-        Some(Cases(cases)) → flatMap(cases, ((_, of)) ↦ of)
-        Some(Basic) | None → []
-      holdsAny(table, insert(seen, name), [..parts, ..inside, ..more])
-    Var(_) | Unknown(_) → holdsAny(table, seen, more)
+holdsAny(table: Table, seen: Set String, all: Array Type) → Bool ←
+  match all
+    [] → false
+    [ty, ..more] → match ty
+      Fun(_, _) → true
+      Tuple(parts) → holdsAny(table, seen, [..parts, ..more])
+      Con(name, parts) if name ∈ seen → holdsAny(table, seen, [..parts, ..more])
+      Con(name, parts) →
+        inside ← match map(entry(table, name), .shape)
+          Some(Record(fields)) → fields[].1
+          Some(Cases(cases)) → flatMap(cases, ((_, of)) ↦ of)
+          Some(Basic) | None → []
+        holdsAny(table, insert(seen, name), [..parts, ..inside, ..more])
+      Var(_) | Unknown(_) → holdsAny(table, seen, more)
 
 ## May a function in it call one that it gets? A type of one's own with functions counts, whatever they take.
-holdsTaker(world: World, ty: Type) → Bool ← match ty
-  Fun(params, result) → any(params, one ↦ holds(world, one)) ∨ holdsTaker(world, result)
-  Tuple(parts) → any(parts, one ↦ holdsTaker(world, one))
-  Con(name, parts) → any(parts, one ↦ holdsTaker(world, one)) ∨ holds(world, Type.Con(name, []))
-  Var(_) | Unknown(_) → false
+holdsTaker(world: World, ty: Type) → Bool ←
+  match ty
+    Fun(params, result) → any(params, one ↦ holds(world, one)) ∨ holdsTaker(world, result)
+    Tuple(parts) → any(parts, one ↦ holdsTaker(world, one))
+    Con(name, parts) → any(parts, one ↦ holdsTaker(world, one)) ∨ holds(world, Type.Con(name, []))
+    Var(_) | Unknown(_) → false
 
-takesSome(world: World, ty: Type) → Bool ← ty is Fun(params, _) ∧ any(params, one ↦ holds(world, one))
+takesSome(world: World, ty: Type) → Bool ←
+  ty is Fun(params, _) ∧ any(params, one ↦ holds(world, one))
 
 ## This function gets it, as this one of its arguments, or as each of them. length(r.all) and map(r.all, one ↦ one.name) call nothing of it: in the library
 ## it is only an `a` there.
-toFunction(world: World, id: String, i: Option I64, at: Place) → Option Given ← match world.library.functions[id]
-  Some(f) if ¬world.inLibrary →
-    asked ← match i
-      Some(i) → [f.params[i]]
-      None → f.params
-    if any(asked, one ↦ holds(world, one)) then Some(⟨who: None, at⟩) else None
-  _ → Some(⟨who: Some(id), at⟩)
+toFunction(world: World, id: String, i: Option I64, at: Place) → Option Given ←
+  match world.library.functions[id]
+    Some(f) if ¬world.inLibrary →
+      asked ← match i
+        Some(i) → [f.params[i]]
+        None → f.params
+      if any(asked, one ↦ holds(world, one)) then Some(⟨who: None, at⟩) else None
+    _ → Some(⟨who: Some(id), at⟩)
 
 ## ours: the locals that are not Foreign.
-whose(world: World, ours: Array (String, Whose), e: Expr) → Whose ← match e.shape
-  _ if ¬holds(world, e.ty) → Whose.Through
-  Local(own) → getOr(map(find(ours, ((name, _)) ↦ name = own), .1), Whose.Foreign)
-  Constant(_) → if holdsTaker(world, e.ty) then Whose.Foreign else Whose.Through
-  Call(_, _) if holdsTaker(world, e.ty) → Whose.Foreign
-  Call(called, arguments) → if least([called, ..arguments], one ↦ whose(world, ours, one)) = Whose.Through then Whose.Through else Whose.Foreign
-  Global(_, _) → Whose.Through
-  # It can give back what it gets, but that stands as an argument where it is called.
-  Lambda(params, body) →
-    inside ← [..map(flatMap(params, bound), own ↦ (own, Whose.Through)), ..ours]
-    if least([body, ..left(body)], one ↦ whose(world, inside, one)) = Whose.Through then Whose.Through else Whose.Ours
-  Itself(own, inner) → whose(world, [(own, Whose.Through), ..ours], inner)
-  Let(pattern, value, rest) → whose(world, withValue(world, ours, pattern, value), rest)
-  Match(value, arms) → least(arms, arm ↦ whose(world, withValue(world, ours, arm.pattern, value), arm.body))
-  _ → least(children(e), one ↦ whose(world, ours, one))
+whose(world: World, ours: Array (String, Whose), e: Expr) → Whose ←
+  match e.shape
+    _ if ¬holds(world, e.ty) → Whose.Through
+    Local(own) → getOr(map(find(ours, ((name, _)) ↦ name = own), .1), Whose.Foreign)
+    Constant(_) → if holdsTaker(world, e.ty) then Whose.Foreign else Whose.Through
+    Call(_, _) if holdsTaker(world, e.ty) → Whose.Foreign
+    Call(called, arguments) →
+      if least([called, ..arguments], one ↦ whose(world, ours, one)) = Whose.Through then
+        Whose.Through
+      else Whose.Foreign
+    Global(_, _) → Whose.Through
+    # It can give back what it gets, but that stands as an argument where it is called.
+    Lambda(params, body) →
+      inside ← [..map(flatMap(params, self.typed.bound), own ↦ (own, Whose.Through)), ..ours]
+      if least([body, ..left(body)], one ↦ whose(world, inside, one)) = Whose.Through then
+        Whose.Through
+      else Whose.Ours
+    Itself(own, inner) → whose(world, [(own, Whose.Through), ..ours], inner)
+    Let(pattern, value, rest) → whose(world, withValue(world, ours, pattern, value), rest)
+    Match(value, arms) →
+      least(arms, arm ↦ whose(world, withValue(world, ours, arm.pattern, value), arm.body))
+    _ → least(self.typed.children(e), one ↦ whose(world, ours, one))
 
 least(all: Array a, of: a → Whose) → Whose ← getOr(min(map(all, of)), Whose.Through)
 
 ## What a function gives back in the middle, by a guard or a ?.
-left(e: Expr) → Array Expr ← match e.shape
-  Lambda(_, _) → []
-  Return(value) | Try(value) → [value, ..left(value)]
-  _ → flatMap(children(e), left)
+left(e: Expr) → Array Expr ←
+  match e.shape
+    Lambda(_, _) → []
+    Return(value) | Try(value) → [value, ..left(value)]
+    _ → flatMap(self.typed.children(e), left)
 
-withValue(world: World, ours: Array (String, Whose), pattern: Pattern, value: Expr) → Array (String, Whose) ←
+withValue(
+  world: World,
+  ours: Array (String, Whose),
+  pattern: Pattern,
+  value: Expr,
+) → Array (String, Whose) ←
   found ← whose(world, ours, value)
-  if found = Whose.Foreign then ours else [..map(bound(pattern), own ↦ (own, found)), ..ours]
+  if found = Whose.Foreign then ours
+  else [..map(self.typed.bound(pattern), own ↦ (own, found)), ..ours]
 
-calls(world: World, ours: Array (String, Whose), found: Array Given, e: Expr) → Array Given ← match e.shape
-  Call(⟨shape: Global(id, _), ty: _, at: _⟩, arguments) →
-    # The library calls no function that another one has given it: for it that is only a `b`.
-    enough ← if isNone(world.library.functions[id]) ∨ world.inLibrary then Whose.Through else Whose.Ours
-    handed ← filterMap(enumerate(arguments), ((i, one)) ↦ if whose(world, ours, one) ≥ enough then None else toFunction(world, id, Some(i), one.at))
-    fold(arguments, [..found, ..handed], (before, one) ↦ calls(world, ours, before, one))
-  Call(called, arguments) →
-    start ← if whose(world, ours, called) ≠ Whose.Foreign then found else [..found, ⟨who: None, at: called.at⟩]
-    fold([called, ..arguments], start, (before, one) ↦ calls(world, ours, before, one))
-  # Handed on by its name, as in map(r.all, ask).
-  Global(id, _) if takesSome(world, e.ty) → match toFunction(world, id, None, e.at)
-    Some(one) → [..found, one]
-    None → found
-  Let(pattern, value, rest) → calls(world, withValue(world, ours, pattern, value), calls(world, ours, found, value), rest)
-  Itself(own, inner) → calls(world, [(own, whose(world, ours, e)), ..ours], found, inner)
-  Match(value, arms) → fold(arms, calls(world, ours, found, value), (before, arm) ↦
-    all ← withValue(world, ours, arm.pattern, value)
-    tested ← match arm.guard
-      Some(test) → calls(world, all, before, test)
-      None → before
-    calls(world, all, tested, arm.body))
-  _ → fold(children(e), found, (before, one) ↦ calls(world, ours, before, one))
+calls(world: World, ours: Array (String, Whose), found: Array Given, e: Expr) → Array Given ←
+  match e.shape
+    Call(⟨shape: Global(id, _), ty: _, at: _⟩, arguments) →
+      # The library calls no function that another one has given it: for it that is only a `b`.
+      enough ←
+        if isNone(world.library.functions[id]) ∨ world.inLibrary then Whose.Through else Whose.Ours
+      handed ← filterMap(enumerate(arguments), ((i, one)) ↦
+        if whose(world, ours, one) ≥ enough then None else toFunction(world, id, Some(i), one.at))
+      fold(arguments, [..found, ..handed], (before, one) ↦ calls(world, ours, before, one))
+    Call(called, arguments) →
+      start ←
+        if whose(world, ours, called) ≠ Whose.Foreign then found
+        else [..found, ⟨who: None, at: called.at⟩]
+      fold([called, ..arguments], start, (before, one) ↦ calls(world, ours, before, one))
+    # Handed on by its name, as in map(r.all, ask).
+    Global(id, _) if takesSome(world, e.ty) → match toFunction(world, id, None, e.at)
+      Some(one) → [..found, one]
+      None → found
+    Let(pattern, value, rest) →
+      calls(world, withValue(world, ours, pattern, value), calls(world, ours, found, value), rest)
+    Itself(own, inner) → calls(world, [(own, whose(world, ours, e)), ..ours], found, inner)
+    Match(value, arms) → fold(arms, calls(world, ours, found, value), (before, arm) ↦
+      all ← withValue(world, ours, arm.pattern, value)
+      tested ← match arm.guard
+        Some(test) → calls(world, all, before, test)
+        None → before
+      calls(world, all, tested, arm.body))
+    _ → fold(self.typed.children(e), found, (before, one) ↦ calls(world, ours, before, one))

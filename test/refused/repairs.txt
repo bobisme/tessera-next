@@ -1,7 +1,6 @@
 == a toJson of another file, of which only a value is imported
-use self.side (mark)
-f(n: I64) → String ← toJson(mark)
-g(n: I64) → String ← toJson([mark])
+f(n: I64) → String ← toJson(self.side.mark)
+g(n: I64) → String ← toJson([self.side.mark])
 === side.tes
 pub type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String ← "\"mark\""
@@ -9,21 +8,18 @@ pub mark: Mark ← ⟨n: 1⟩
 -- good
 
 == the same for the type by name, reading too
-use self.side (Mark)
 f(m: Mark) → String ← toJson((1, m))
 g(t: String) → Result Mark JsonError ← Mark.fromJson(t)
 === side.tes
 pub type Mark ← ⟨n: I64⟩
   pub toJson(m: Mark) → String ← "\"mark\""
--- 3:40: fromJson does not work for Mark: Mark has a toJson of its own, so reading it needs a fromJson below the type too: fromJson(text: String) → Result Mark String
+-- 2:40: fromJson does not work for Mark: Mark has a toJson of its own, so reading it needs a fromJson below the type too: fromJson(text: String) → Result Mark String
 
 == through pub use, and in a type of a file between
-use self.between (Mark, make, Box)
 f(m: Mark) → String ← toJson([m])
-g(n: I64) → String ← toJson(Some(make(n)))
+g(n: I64) → String ← toJson(Some(self.side.make(n)))
 h(b: Box) → String ← toJson(b)
 === between.tes
-pub use self.side (Mark, make)
 pub type Box ← Full(Mark) | Empty
 === side.tes
 pub type Mark ← ⟨n: I64⟩
@@ -32,19 +28,15 @@ pub make(n: I64) → Mark ← ⟨n⟩
 -- good
 
 == in the result of a function, through three files
-use self.one (first)
-f(n: I64) → String ← toJson(first(n))
-g(n: I64) → String ← shown(first(n))
+f(n: I64) → String ← toJson(self.one.first(n))
+g(n: I64) → String ← shown(self.one.first(n))
 shown(x: a) → String
   where toJson(a) → String
   ← toJson(x)
 === one.tes
-use self.two (second)
-use self.three (Mark)
-pub first(n: I64) → Array Mark ← second(n)
+pub first(n: I64) → Array Mark ← self.two.second(n)
 === two.tes
-use self.three (Mark, make)
-pub second(n: I64) → Array Mark ← [make(n)]
+pub second(n: I64) → Array Mark ← [self.three.make(n)]
 === three.tes
 pub type Mark ← ⟨n: I64⟩
   toJson(m: Same) → String ← "\"mark\""
@@ -78,16 +70,13 @@ type A a ← Array (A (Array a))
 -- 1:1: A stands for itself, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)
 
 == through second names of another file
-use self.side
-use self.side (Twice)
-type A ← side.List (Twice A)
+type A ← List (Twice A)
 === side.tes
 pub type List a ← Array a
 pub type Twice a ← (a, List a)
--- 3:1: A stands for itself, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)
+-- 1:1: A stands for itself, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)
 
 == a circle in another file
-use self.side (A)
 f(a: A) → I64 ← 1
 === side.tes
 pub type A ← Option B
@@ -149,7 +138,6 @@ type A ← Array Nobody
 -- 1:16: there is no type Nobody
 
 == a second name in the last line of a file
-use self.side (Id)
 f(n: Id) → I64 ← n + 1
 === side.tes
 pub type Id ← I64

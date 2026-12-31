@@ -57,8 +57,7 @@ first: I64 → I64 ← _ + 1
 -- 16:20: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
 
 == of another file: it is said where it stands
-use self.report (abs, size)
-f(n: I64) → I64 ← abs(n)
+f(n: I64) → I64 ← self.report.abs(n)
 === report.tes
 pub abs(n: I64) → I64 ← n
 pub size((n, _): (I64, I64)) → I64 ← n
@@ -106,12 +105,11 @@ f() → String ←
 -- 5:5: expected P, got String
 
 == a function of another file that `use` did not bring here
-use self.other
-f() → I64 ← find(other.P⟨x: 1⟩)
+f() → I64 ← find(P⟨x: 1⟩)
 === other.tes
 pub type P ← ⟨x: I64⟩
 pub find(p: P) → I64 ← p.x
--- 2:13: there is no find for P, only for Array
+-- 1:13: there is no find for P, only for Array
 
 == the type of the first argument decides, and what is wrong behind it is said about that function
 type State ← ⟨n: I64⟩

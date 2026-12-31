@@ -42,15 +42,14 @@ g(n: I64) → I64 ← f(11, n)
 -- 6:19: f requires n ≤ most, but n = 11, most = 10
 
 == the condition of another file, with a name that only that file knows
-use self.sizes
-f() → I64 ← sizes.half(3)
+f() → I64 ← self.sizes.half(3)
 === sizes.tes
 step ← 2
 isEven(n: I64) → Bool ← remainder(n, step) = 0
 pub half(n: I64) → I64
   requires n > step ∧ n ≠ 3
   ← n // step
--- 2:13: half requires n > step ∧ n ≠ 3, but n = 3, step = 2
+-- 1:13: half requires n > step ∧ n ≠ 3, but n = 3, step = 2
 
 == validates without a Result
 f(n: I64) → I64
@@ -230,10 +229,9 @@ f(n: String) → Result I64 NumberError
 -- 2:25: ? hands an error to the caller, and there is none here; write match
 
 == conditions have no effects
-use std.io
 log(n: I64) → Bool
   uses stdout
-  ← match io.print("a")
+  ← match std.io.print("a")
     Ok(_) → true
     _ → n > 0
 f(n: I64) → Result I64 Bool
@@ -242,9 +240,9 @@ f(n: I64) → Result I64 Bool
   validates n > 0 else log(n)
   ensures log(n)
   ← if log(n) then Ok(n) else Err(false)
--- 9:12: log uses stdout, and a condition in a signature has no effects
--- 10:24: log uses stdout, and a condition in a signature has no effects
--- 11:11: log uses stdout, and a condition in a signature has no effects
+-- 8:12: log uses stdout, and a condition in a signature has no effects
+-- 9:24: log uses stdout, and a condition in a signature has no effects
+-- 10:11: log uses stdout, and a condition in a signature has no effects
 
 == main is called from outside
 main(input: String) → String

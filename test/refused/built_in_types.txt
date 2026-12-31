@@ -6,8 +6,7 @@ f() → I64 ← length(Dict.from([(1, 2)]))
 -- 1:1: Dict is a built-in type, and its name means the same in every file; take another name, such as OwnDict
 
 == with pub in another file, which this one uses
-use self.report
-f() → I64 ← report.steps
+f() → I64 ← self.report.steps
 === report.tes
 pub steps: I64 ← 1
 pub type Step ← ⟨n: I64⟩

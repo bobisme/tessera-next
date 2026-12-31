@@ -1,5 +1,4 @@
 # Names in alternatives of a pattern: each alternative gives them a value of its own (bn-164).
-use std.io
 
 type Shape ← Circle(I64) | Ball(I64) | Box(I64, I64) | Named(String, Shape) | Titled(I64, String) | Empty
 

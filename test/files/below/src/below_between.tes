@@ -1,5 +1,4 @@
-use self.below_money
-pub type Row ← ⟨price: below_money.Money, count: I64⟩
+pub type Row ← ⟨price: Money, count: I64⟩
   pub total(r: Row) → I64 ← cents(r.price) × r.count
-pub rows ← map(below_money.prices, price ↦ row(price, 3))
-row(price: below_money.Money, count: I64) → Row ← ⟨price, count⟩
+pub rows ← map(self.below_money.prices, price ↦ row(price, 3))
+row(price: Money, count: I64) → Row ← ⟨price, count⟩

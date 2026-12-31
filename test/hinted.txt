@@ -124,17 +124,16 @@ d(xs: Array I64) → I64 ← must(first(xs))
 -- 3:70: sqrt requires 0.0 ≤ x
 
 == an effect gives something else each time
-use std.cli
 next() → I64
   uses args
-  ← length(cli.args())
+  ← length(std.cli.args())
 half(n: I64) → I64
   requires n > 0
   ← n // 2
 f() → I64
   uses args
   ← if next() > 0 then half(next()) else 0
--- 10:24: half requires n > 0
+-- 9:24: half requires n > 0
 
 == a function in a record may have effects, too
 type Way ← ⟨go: I64 → I64⟩
@@ -196,8 +195,7 @@ h(n: I64, m: I64) → I64 ← if n < 0 ∨ m ≤ 0 then 0 else half(n // m)
 -- 7:48: half requires n ≥ 0
 
 == two files
-use self.other (half, most)
-f(n: I64) → I64 ← if n > most then half(n) else half(n)
+f(n: I64) → I64 ← if n > self.other.most then self.other.half(n) else self.other.half(n)
 === other.tes
 pub most ← 3
 pub half(n: I64) → I64
@@ -205,7 +203,7 @@ pub half(n: I64) → I64
   ← n // 2
 g(n: I64) → I64 ← half(n)
 -- other.tes:5:19: half requires n > most - 1
--- 2:49: half requires n > most - 1
+-- 1:71: half requires n > most - 1
 
 == a guard counts for the next lines, and tests get no hints
 type Order ← In(I64) | Out(I64)
@@ -995,7 +993,6 @@ n(x: b, y: b, z: a) → b
 -- 13:34: one requires x ≤ y
 
 == effects that nobody uses, also around a circle, and not where another signature allows them
-use std.io
 f(n: I64) → I64
   uses stdout, args
   ← if n = 0 then 0 else g(n - 1)
@@ -1007,14 +1004,14 @@ more(n: I64) → I64
   ← n
 h(n: I64) → Result Unit IOError
   uses stdout
-  ← if n = 0 then io.print("a") else h(n - 1)
+  ← if n = 0 then std.io.print("a") else h(n - 1)
 k(n: I64) → I64
   uses args, stdout
   ← length(map([n], f))
 itself(n: I64) → I64
   uses stdout
   ← if n = 0 then 0 else itself(n - 1)
--- 3:8: f does not use stdout
--- 6:8: g does not use stdout
--- 9:8: more does not use args
--- 18:8: itself does not use stdout
+-- 2:8: f does not use stdout
+-- 5:8: g does not use stdout
+-- 8:8: more does not use args
+-- 17:8: itself does not use stdout

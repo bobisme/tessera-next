@@ -16,16 +16,14 @@ parseLine(line: String) → Result Sighting String ←
   match words(line)
     [bird, place, word] →
       count ← parseCount(word)?
-      if place ∈ places then Ok(⟨bird, place, count⟩)
-      else Err(f"unknown place {place}")
+      if place ∈ places then Ok(⟨bird, place, count⟩) else Err(f"unknown place {place}")
     found → Err(f"expected 3 words, got {length(found)}")
 
 readLine(state: Read, (index, line): (I64, String)) → Read ←
   if isBlank(line) then state
-  else
-    match parseLine(line)
-      Ok(row) → ⟨..state, good: [..state.good, row]⟩
-      Err(why) → ⟨..state, problems: [..state.problems, f"line {index + 1}: {why}"]⟩
+  else match parseLine(line)
+    Ok(row) → ⟨..state, good: [..state.good, row]⟩
+    Err(why) → ⟨..state, problems: [..state.problems, f"line {index + 1}: {why}"]⟩
 
 birdRow((bird, rows): (String, Array Sighting)) → String ←
   total ← sum(rows[].count)
@@ -35,10 +33,8 @@ birdRow((bird, rows): (String, Array Sighting)) → String ←
 main(input: String) → String ←
   read ← fold(enumerate(lines(input)), Read⟨good: [], problems: []⟩, readLine)
   # Most sightings first, then by name.
-  sorted ← read.good
-    → groupBy(.bird)
-    → entries
-    → sortBy(((bird, rows)) ↦ (descending(length(rows)), bird))
+  sorted ←
+    read.good → groupBy(.bird) → entries → sortBy(((bird, rows)) ↦ (descending(length(rows)), bird))
   join(["bird    total   mean", ..map(sorted, birdRow), ..read.problems], "\n")
 
 test parseLine

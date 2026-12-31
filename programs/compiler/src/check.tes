@@ -1,40 +1,32 @@
 # A whole program: the names of all its files first, each behind those that it uses, then one definition after the other, and
 # at last what only all of them together show: effects, and calls that are certain to break a promise.
 
-use self.broken (Asked, broken, calleesOf)
-use self.declarations (declare, functionId, include)
-use self.definitions (define)
-use self.effects (GoodFile, effectsOf)
-use self.files (SourceFile)
-use self.lexer (Mistake)
-use self.library (Library)
-use self.names (basic)
-use self.parser (parse)
-use self.records (isOfNoType, withFields)
-use self.scope (File, State, World, isNotBuilt, noState)
-use self.syntax
-use self.typed
-use self.types (Declared, Shape)
-
 ## The names and types of the library. Its bodies are checked only if somebody asks for them, see checkedLibrary and library.tes.
 pub library(source: String) → Result Library Mistake ←
-  known: Dict String Declared ← Dict.from(map(basic, ((name, n)) ↦ (name, ⟨params: Array.repeat(n, "a"), shape: Shape.Basic, ..⟩)))
+  known: Dict String Declared ← Dict.from(map(self.names.basic, ((name, n)) ↦
+    (name, ⟨params: Array.repeat(n, "a"), shape: Shape.Basic, ..⟩)))
   start: World ← ⟨inLibrary: true, table: ⟨known, ..⟩, ..⟩
-  ⟨definitions, oldGuards: _⟩ ← parse(source, true)?
-  file ← declare(start, "", definitions)?
+  ⟨definitions, oldGuards: _⟩ ← self.parser.parse(source, true)?
+  file ← self.declarations.declare(start, "", definitions)?
   effects ← filterMap(definitions, one ↦ match one.shape
-    Defined(f) if ¬isEmpty(f.effects) → Some((functionId(start, f.name), f.effects[].0))
+    Defined(f) if ¬isEmpty(f.effects) →
+      Some((self.declarations.functionId(start, f.name), f.effects[].0))
     _ → None)
   functions ← filterMap(definitions, one ↦ match one.shape
-    Defined(f) → Some((functionId(start, f.name), one))
+    Defined(f) → Some((self.declarations.functionId(start, f.name), one))
     _ → None)
   # What stands below its types is found by the names of the library, not by those of files.
-  world ← ⟨..include(start, file), library: file.names, owners: Dict.from([]), effects: Dict.from(effects)⟩
+  world ← ⟨
+    ..self.declarations.include(start, file),
+    library: file.names,
+    owners: Dict.from([]),
+    effects: Dict.from(effects),
+  ⟩
   Ok(⟨world, definitions, functions: Dict.from(functions), ..⟩)
 
 ## All of it, as a file, and what only all of it together shows.
 pub checkedLibrary(library: Library) → (Outcome, Array Mistake) ←
-  (found, _) ← bodiesOf(library.world, noState, library.definitions)
+  (found, _) ← bodiesOf(library.world, self.scope.noState, library.definitions)
   # Of what the runtime has the signature is all that one knows.
   given ← filterMap(library.definitions, one ↦ match one.shape
     Defined(f) if f.body.shape is Primitive ∧ ¬isEmpty(f.effects) → Some((f.name, f.effects[].0))
@@ -42,12 +34,20 @@ pub checkedLibrary(library: Library) → (Outcome, Array Mistake) ←
   good ← goodFiles([found])
   start: Asked ← ⟨mistakes: [], library⟩
   # Its functions are asked for like those that a program calls: the ones of a program are none here.
-  calls ← fold(flatMap(good, .definitions), start, (so, (_, one)) ↦ broken(Dict.from([]), Dict.from([]), so, one))
-  (found, sortBy([..flatten(effectsOf(Dict.from(given), good)), ..calls.mistakes], one ↦ (one.at.line, one.at.column, one.message)))
+  calls ← fold(flatMap(good, .definitions), start, (so, (_, one)) ↦
+    self.broken.broken(Dict.from([]), Dict.from([]), so, one))
+  (
+    found,
+    sortBy([..flatten(self.effects.effectsOf(Dict.from(given), good)), ..calls.mistakes], one ↦
+      (one.at.line, one.at.column, one.message)),
+  )
 
 ## What became of each definition of a file: an example of a mistake does not hide what is behind it. NotAsked: a file that it uses has a mistake in its
 ## names, so nobody knows what that one offers, and nothing is said about this one.
-pub type Outcome ← Bodies(World, Array (syntax.Definition, Result (typed.Definition, Array Mistake) Mistake)) | Broken(Mistake) | NotAsked
+pub type Outcome ←
+  | Bodies(World, Array (ParsedDefinition, Result (Definition, Array Mistake) Mistake))
+  | Broken(Mistake)
+  | NotAsked
 
 ## What only all files together show. Found: the mistakes of each file, in their order. HasMistake: nobody looks for it, since there is a mistake already; a name
 ## that nobody uses is none here.
@@ -55,22 +55,26 @@ pub type Outcome ← Bodies(World, Array (syntax.Definition, Result (typed.Defin
 pub type Together ← Found(Array (Array Mistake)) | HasMistake | Unknown
 
 ## The library comes back with all that was checked of it, for the next program.
-pub program(library: Library, sources: Array SourceFile) → (Array (SourceFile, Outcome), Together, Library) ←
+pub program(
+  library: Library,
+  sources: Array SourceFile,
+) → (Array (SourceFile, Outcome), Together, Library) ←
   start: World ← ⟨..library.world, inLibrary: false, files: Dict.from([])⟩
   names: Array (SourceFile, Result File (Option Mistake)) ← []
   (world, declared) ← fold(sources, (start, names), ((world, done), source) ↦
     if any(source.uses, other ↦ other ∉ world.files) then (world, [..done, (source, Err(None))])
-    else match declare(world, source.name, source.definitions)
+    else match self.declarations.declare(world, source.name, source.definitions)
       Ok(declared) →
         file: File ← ⟨..declared, oldGuards: Dict.from(source.oldGuards)⟩
-        (include(world, file), [..done, (source, Ok(file))])
+        (self.declarations.include(world, file), [..done, (source, Ok(file))])
       Err(mistake) → (world, [..done, (source, Err(Some(mistake)))]))
   bodies: Array (SourceFile, Outcome) ← []
-  (found, state) ← fold(declared, (bodies, noState), ((done, state), (source, file)) ↦ match file
-    Err(why) → ([..done, (source, getOr(map(why, Outcome.Broken), Outcome.NotAsked))], state)
-    Ok(file) →
-      (checked, after) ← bodiesOf(⟨..world, file⟩, state, source.definitions)
-      ([..done, (source, checked)], after))
+  (found, state) ← fold(declared, (bodies, self.scope.noState), ((done, state), (source, file)) ↦
+    match file
+      Err(why) → ([..done, (source, getOr(map(why, Outcome.Broken), Outcome.NotAsked))], state)
+      Ok(file) →
+        (checked, after) ← bodiesOf(⟨..world, file⟩, state, source.definitions)
+        ([..done, (source, checked)], after))
   (shown, library) ← together(library, state, found[].1)
   (found, shown, library)
 
@@ -81,37 +85,50 @@ together(library: Library, state: State, files: Array Outcome) → (Together, Li
       Err(mistake) → [mistake])
     Broken(mistake) → [mistake]
     NotAsked → [])
-  match (find(mistakes, isNotBuilt), mistakes)
+  match (find(mistakes, self.scope.isNotBuilt), mistakes)
     (Some(_), _) → (Together.Unknown, library)
     (None, [_, .._]) → (Together.HasMistake, library)
     (None, []) →
       good ← goodFiles(files)
-      functions ← Dict.from(flatMap(good, file ↦ calleesOf(file.world, file.definitions)))
+      functions ←
+        Dict.from(flatMap(good, file ↦ self.broken.calleesOf(file.world, file.definitions)))
       start: Array (Array Mistake) ← []
       (calls, library) ← fold(good, (start, library), ((done, before), file) ↦
         asked: Asked ← ⟨mistakes: [], library: before⟩
-        ⟨mistakes: wrong, library: after⟩ ← fold(file.definitions, asked, (so, (_, one)) ↦ broken(functions, state.constants, so, one))
+        ⟨mistakes: wrong, library: after⟩ ← fold(file.definitions, asked, (so, (_, one)) ↦
+          self.broken.broken(functions, state.constants, so, one))
         ([..done, wrong], after))
-      found ← map(zip(effectsOf(library.world.effects, good), calls), ((effects, wrong)) ↦ distinct(sortBy([..effects, ..wrong], one ↦ (one.at.line, one.at.column, one.message))))
+      found ←
+        map(zip(self.effects.effectsOf(library.world.effects, good), calls), ((effects, wrong)) ↦
+          distinct(sortBy([..effects, ..wrong], one ↦ (one.at.line, one.at.column, one.message))))
       (Together.Found(found), library)
 
 goodFiles(files: Array Outcome) → Array GoodFile ← filterMap(files, one ↦ match one
-  Bodies(world, definitions) → Some(⟨world, definitions: filterMap(definitions, ((written, checked)) ↦ match checked
-    Ok((definition, _)) → Some((written, definition))
-    Err(_) → None)⟩)
+  Bodies(world, definitions) → Some(⟨
+    world,
+    definitions: filterMap(definitions, ((written, checked)) ↦ match checked
+      Ok((definition, _)) → Some((written, definition))
+      Err(_) → None),
+  ⟩)
   _ → None)
 
 ## state: the constants of the files before it, with their final types.
-bodiesOf(world: World, state: State, definitions: Array syntax.Definition) → (Outcome, State) ←
+bodiesOf(world: World, state: State, definitions: Array ParsedDefinition) → (Outcome, State) ←
   # A definition with a mistake gives no state back, so what it has worked out is lost. So the constants and defaults go first: else each wrong function
   # would work out the same table again.
   known ← fold(definitions, state, (before, one) ↦ match one.shape
-    Constant(_, _, _) | RecordType(_, _, _, _, _) → match define(world, before, one)
-      Ok((_, after)) → after
-      Err(_) → before
+    Constant(_, _, _) | RecordType(_, _, _, _, _) →
+      match self.definitions.define(world, before, one)
+        Ok((_, after)) → after
+        Err(_) → before
     _ → before)
-  (found, last) ← fold(definitions, ([], known), ((done, before), one) ↦ match define(world, before, one)
-    Ok((checked, after)) → ([..done, (one, Ok(checked))], after)
-    # The next one should not make the tables of fields again.
-    Err(mistake) → ([..done, (one, Err(mistake))], if isOfNoType(mistake) then withFields(world, before, true) else before))
+  (found, last) ← fold(definitions, ([], known), ((done, before), one) ↦
+    match self.definitions.define(world, before, one)
+      Ok((checked, after)) → ([..done, (one, Ok(checked))], after)
+      # The next one should not make the tables of fields again.
+      Err(mistake) → (
+        [..done, (one, Err(mistake))],
+        if self.records.isOfNoType(mistake) then self.records.withFields(world, before, true)
+        else before,
+      ))
   (Outcome.Bodies(world, found), last)

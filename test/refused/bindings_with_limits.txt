@@ -152,11 +152,10 @@ f(n: I64[0..=99999999999]) → I64 ← n
 -- 1:14: no number in brackets can be larger than 4294967295; for more than that write requires
 
 == a binding with limits that is another one each time
-use std.fs
 dot(a: Array String [n], b: Array String [n]) → I64 ← length(a) + length(b)
 f(xs: Array String) → I64 uses fs.read ←
   isLong ← x ↦
-    n: I64[0..] ← length(getOr(fs.readText(x), ""))
+    n: I64[0..] ← length(getOr(std.fs.readText(x), ""))
     n > 3
   dot(filter(xs, isLong), filter(xs, isLong))
--- 7:27: dot wants b: Array String [n]; how many items a filter keeps nobody knows. To keep arrays equally long, filter their places, once for all: keep ← filter(0..<length(xs), i ↦ …), then map(keep, i ↦ xs[i]) for each
+-- 6:27: dot wants b: Array String [n]; how many items a filter keeps nobody knows. To keep arrays equally long, filter their places, once for all: keep ← filter(0..<length(xs), i ↦ …), then map(keep, i ↦ xs[i]) for each

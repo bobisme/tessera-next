@@ -1,6 +1,5 @@
 # The type of the error stays open.
-use std.io
 
-main() → Result Unit e uses stdout ← match io.print("a")
+main() → Result Unit e uses stdout ← match std.io.print("a")
   Ok(_) → Ok(())
   Err(_) → Ok(())

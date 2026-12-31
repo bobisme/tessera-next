@@ -1,31 +1,19 @@
 # Records: a new one, with or without defaults, a copy with other fields, reading a field. Their definitions stand in declarations.tes.
 
-use self.arguments (fits)
-use self.calls (constantValue)
-use self.cases (needSeen, shortCase, splitCase, typeKey)
-use self.filled (filled, twice)
-use self.fit (expect, inside, mismatch, needInside)
-use self.lexer (Mistake, Place)
-use self.names (inFront, variables)
-use self.sides (inWords)
-use self.scope (
-  ByField, Checked, Local, Scope, State, World, blank, fieldText, inTurn, isForeign, isPub, noRecord, ofLibrary, opaqueWords, ownFunction, seenShape, typeName)
-use self.syntax
-use self.typed
-use self.types (Declared, Shape, Store, Table, Type, defaultName, plain, splitFile)
-
 ## The types that a record without a hint can have: those that this file can name.
 seenTypes(world: World) → Array String ←
   if world.inLibrary then keys(world.table.known)
   else
     ofFiles ← flatMap(items(world.file.uses), m ↦
       names ← must(world.files[m]).names
-      filterMap(entries(names.types), ((name, key)) ↦ if isPub(names, "type", name) then Some(key) else None))
+      filterMap(entries(names.types), ((name, key)) ↦
+        if self.scope.isPub(names, "type", name) then Some(key) else None))
     distinct([..values(world.file.names.types), ..ofFiles])
 
-fieldsOf(world: World, key: String) → Array String ← match entry(world.table, key)
-  Some(one) if one.shape is Record(fields) → fields[].0
-  _ → []
+fieldsOf(world: World, key: String) → Array String ←
+  match entry(world.table, key)
+    Some(one) if one.shape is Record(fields) → fields[].0
+    _ → []
 
 byField(world: World, types: Array String) → Dict String (Array String) ←
   pairs ← flatMap(types, key ↦ map(fieldsOf(world, key), field ↦ (field, key)))
@@ -36,7 +24,13 @@ pub withFields(world: World, state: State, withAll: Bool) → State ←
   among ← length(world.table.known) + length(world.table.new)
   made ← match state.fields
     Some(made) if made.file = world.file.name ∧ made.among = among → made
-    _ → ⟨file: world.file.name, among, seen: byField(world, seenTypes(world)), all: None, alike: Dict.from([])⟩
+    _ → ⟨
+      file: world.file.name,
+      among,
+      seen: byField(world, seenTypes(world)),
+      all: None,
+      alike: Dict.from([]),
+    ⟩
   if ¬withAll ∨ isSome(made.all) then ⟨..state, fields: Some(made)⟩
   else
     parts ← flatMap(keys(made.seen), field ↦ map(shorter(field), part ↦ (part, field)))
@@ -47,28 +41,38 @@ pub withFields(world: World, state: State, withAll: Bool) → State ←
 ## common.
 shorter(word: String) → Array String ←
   runes ← toRunes(word)
-  distinct([word, ..map(0..<length(runes), i ↦ String.from([..take(runes, i), ..drop(runes, i + 1)]))])
+  distinct([
+    word,
+    ..map(0..<length(runes), i ↦ String.from([..take(runes, i), ..drop(runes, i + 1)])),
+  ])
 
 ## These fields, each with the types that have it: the one that the fewest have comes first.
-rarestFirst(table: Dict String (Array String), mine: Array String) → Array (Array String) ←
-  sortBy(map(mine, field ↦ (field, getOr(table[field], []))), ((field, types)) ↦ (length(types), field))[].1
+rarestFirst(table: Dict String (Array String), mine: Array String) → Array (Array String) ← sortBy(
+  map(mine, field ↦ (field, getOr(table[field], []))),
+  ((field, types)) ↦ (length(types), field),
+)[].1
 
-justThese(world: World, table: Dict String (Array String), mine: Array String) → Array String ← match rarestFirst(table, mine)
-  [types, .._] → filter(types, key ↦
-    own ← fieldsOf(world, key)
-    length(own) = length(mine) ∧ all(own, field ↦ field ∈ mine))
-  [] → filter(seenTypes(world), key ↦ entry(world.table, key) is Some(one) ∧ one.shape is Record([]))
+justThese(world: World, table: Dict String (Array String), mine: Array String) → Array String ←
+  match rarestFirst(table, mine)
+    [types, .._] → filter(types, key ↦
+      own ← fieldsOf(world, key)
+      length(own) = length(mine) ∧ all(own, field ↦ field ∈ mine))
+    [] →
+      filter(seenTypes(world), key ↦ entry(world.table, key) is Some(one) ∧ one.shape is Record([]))
 
 ## Most likely the type stands in another file, and only its name is missing here: one of those that this file uses, also through others.
 ## The keys of these types.
 elsewhere(world: World, tables: ByField, mine: Array String) → Array String ←
   fitting ← filter(justThese(world, getOr(tables.all, Dict.from([])), mine), key ↦
-    (file, _) ← splitFile(key)
+    (file, _) ← self.types.splitFile(key)
     one ← must(entry(world.table, key))
     file ≠ "" ∧ file ≠ world.file.name ∧ file ∈ world.file.reaches ∧ ¬one.closed ∧ ¬one.opaque)
   seen ← if isEmpty(fitting) then [] else justThese(world, tables.seen, mine)
   sort(filter(fitting, key ↦ key ∉ seen))
-usesOf(keys: Array String) → String ← join(map(keys, key ↦ f"'use self.{splitFile(key).0} ({plain(key)})'"), " or ")
+usesOf(keys: Array String) → String ← join(
+  map(keys, key ↦ f"'use self.{self.types.splitFile(key).0} ({self.types.plain(key)})'"),
+  " or ",
+)
 
 ## Most likely the same word: one letter more, less or another, or two that have changed places.
 isClose(one: String, other: String) → Bool ←
@@ -77,7 +81,8 @@ isClose(one: String, other: String) → Bool ←
   guard abs(n - m) ≤ 1 ∧ min(n, m) ≥ 3 else false
   front(i: I64) → I64 ← if i < min(n, m) ∧ a[i] = b[i] then front(i + 1) else i
   start ← front(0)
-  behind(i: I64) → I64 ← if i < min(n, m) - start ∧ a[n - 1 - i] = b[m - 1 - i] then behind(i + 1) else i
+  behind(i: I64) → I64 ←
+    if i < min(n, m) - start ∧ a[n - 1 - i] = b[m - 1 - i] then behind(i + 1) else i
   end ← behind(0)
   match (n - start - end, m - start - end)
     (2, 2) → a[start] = b[start + 1] ∧ a[start + 1] = b[start]
@@ -85,23 +90,34 @@ isClose(one: String, other: String) → Bool ←
 
 ## far: how far a record is from a type, the smaller the closer. pairs: misspelled fields, and what they should be. lacking: fields that it has not;
 ## extra: those that are too many.
-type Near ← ⟨far: (I64, I64), pairs: Array (String, String), lacking: Array String, extra: Array String⟩
+type Near ←
+  ⟨far: (I64, I64), pairs: Array (String, String), lacking: Array String, extra: Array String⟩
 
 ## None if they have too little in common, or if it is further away than `most`.
 differs(mine: Array String, theirs: Array String, most: I64) → Option Near ←
   (lacking, extra) ← (filter(theirs, field ↦ field ∉ mine), filter(mine, field ↦ field ∉ theirs))
   (l, e) ← (length(lacking), length(extra))
   common ← length(theirs) - l
-  guard abs(l - e) ≤ common ∧ min(l, e) ≤ common + 3 ∧ min(l, e) + 2 × abs(l - e) ≤ most ∧ (l = e ∨ max(l, e) ≤ common) else None
+  guard abs(l - e) ≤ common
+    ∧ min(l, e) ≤ common + 3
+    ∧ min(l, e) + 2 × abs(l - e) ≤ most
+    ∧ (l = e ∨ max(l, e) ≤ common)
+    else None
   start: Near ← ⟨far: (0, -common), pairs: [], lacking, extra: []⟩
   # With so little in common each of them has to be misspelled.
   isAll ← max(l, e) > common
   found ← foldWhile(extra, start, (so, field) ↦ match find(so.lacking, isClose(field, _))
-    Some(other) → Step.Continue(⟨..so, pairs: [..so.pairs, (field, other)], lacking: filter(so.lacking, one ↦ one ≠ other)⟩)
+    Some(other) → Step.Continue(⟨
+      ..so,
+      pairs: [..so.pairs, (field, other)],
+      lacking: filter(so.lacking, one ↦ one ≠ other),
+    ⟩)
     None if isAll → Step.Stop(⟨..so, extra: [field]⟩)
     None → Step.Continue(⟨..so, extra: [..so.extra, field]⟩))
   rest ← length(found.lacking) + length(found.extra)
-  if rest = 0 ∨ length(found.pairs) + rest ≤ common then Some(⟨..found, far: (length(found.pairs) + 2 × rest, -common)⟩) else None
+  if rest = 0 ∨ length(found.pairs) + rest ≤ common then
+    Some(⟨..found, far: (length(found.pairs) + 2 × rest, -common)⟩)
+  else None
 
 type Closest ← ⟨looked: Set String, least: (I64, I64), found: Array (String, Near)⟩
 
@@ -113,51 +129,78 @@ closest(world: World, tables: ByField, mine: Array String) → Array (String, Op
     if key ∈ so.looked then so
     else
       so ← ⟨..so, looked: insert(so.looked, key)⟩
-      match if isForeign(world, key) then None else differs(mine, fieldsOf(world, key), so.least.0)
+      match if self.scope.isForeign(world, key) then None else differs(
+        mine,
+        fieldsOf(world, key),
+        so.least.0,
+      )
         Some(near) if near.far < so.least → ⟨..so, least: near.far, found: [(key, near)]⟩
         Some(near) if near.far = so.least → ⟨..so, found: [..so.found, (key, near)]⟩
         _ → so
   start: Closest ← ⟨looked: Set.from([]), least: (1000000, 0), found: []⟩
   # At least (count - 3) / 2 fields are the same, see `differs`.
-  so ← foldWhile(enumerate(take(rarestFirst(tables.seen, mine), count - max(0, (count - 2) // 2) + 1)), start, (so, (i, types)) ↦
-    so ← fold(types, so, lookAt)
-    if so.least.0 > i then Step.Continue(so) else Step.Stop(so))
+  so ←
+    foldWhile(
+      enumerate(take(rarestFirst(tables.seen, mine), count - max(0, (count - 2) // 2) + 1)),
+      start,
+      (so, (i, types)) ↦
+        so ← fold(types, so, lookAt)
+        if so.least.0 > i then Step.Continue(so) else Step.Stop(so),
+    )
   # Each of its fields is misspelled.
-  so ← if count = 0 ∨ count > 3 ∨ so.least.0 ≤ count then so
+  so ←
+    if count = 0 ∨ count > 3 ∨ so.least.0 ≤ count then so
     else
       alike ← distinct(flatMap(shorter(mine[0]), part ↦ getOr(tables.alike[part], [])))
-      fold(filter(alike, isClose(mine[0], _)), so, (all, field) ↦ fold(tables.seen[field] → must, all, lookAt))
-  if length(so.found) > 3 then [] else sortBy(map(so.found, ((key, near)) ↦
-    words ← [
-      ..map(near.pairs, ((field, other)) ↦ f"write {fieldText(other)} in place of {fieldText(field)}"),
-      ..map(near.lacking, field ↦ f"{fieldText(field)} is missing"),
-      ..map(near.extra, field ↦ f"it has no {fieldText(field)}")]
-    name ← typeName(world, key)
-    (f"{name} comes closest: {join(words, ", ")}", if isEmpty(near.lacking) ∧ isEmpty(near.extra) then Some(name) else None)), .0)
+      fold(filter(alike, isClose(mine[0], _)), so, (all, field) ↦
+        fold(tables.seen[field] → must, all, lookAt))
+  if length(so.found) > 3 then []
+  else
+    sortBy(
+      map(so.found, ((key, near)) ↦
+        words ← [
+          ..map(near.pairs, ((field, other)) ↦
+            f"write {self.scope.fieldText(other)} in place of {self.scope.fieldText(field)}"),
+          ..map(near.lacking, field ↦ f"{self.scope.fieldText(field)} is missing"),
+          ..map(near.extra, field ↦ f"it has no {self.scope.fieldText(field)}"),
+        ]
+        name ← self.scope.typeName(world, key)
+        (
+          f"{name} comes closest: {join(words, ", ")}",
+          if isEmpty(near.lacking) ∧ isEmpty(near.extra) then Some(name) else None,
+        )),
+      .0,
+    )
 
 ## types: the fields of each record without a type, once. others: what else to write for some of them.
 type Missing ← ⟨known: Array (Array String), types: Array (Array String), others: Array String⟩
 
 ## The records in this expression that have no type either.
-missing(world: World, tables: ByField, so: Missing, e: syntax.Expr) → Missing ← match e.shape
-  Record(New, fields) →
-    own ← fields[].0
-    within(before: Missing) → Missing ← fold(fields[].1, before, (all, one) ↦ missing(world, tables, all, one))
-    also(words: String) → Missing ←
-      text ← f". For {blank(own)} in it{words}"
-      if text ∈ so.others then so else ⟨..so, others: [..so.others, text]⟩
-    if sort(own) ∈ so.known then within(so)
-    else if ¬isEmpty(filter(justThese(world, tables.seen, own), key ↦ ¬isForeign(world, key))) then so
-    else match (elsewhere(world, tables, own), closest(world, tables, own))
-      ([], near) if any(near, one ↦ isSome(one.1)) → also(f", {join(near[].0, "; ")}")
-      ([], _) → within(⟨..so, known: [..so.known, sort(own)], types: [..so.types, own]⟩)
-      (keys, _) → also(f" write {usesOf(keys)}")
-  # Its type says what the records in it are.
-  Let(binding, body) if isSome(binding.annotation) → missing(world, tables, so, body)
-  _ → fold(syntax.inside(e), so, (all, one) ↦ missing(world, tables, all, one))
+missing(world: World, tables: ByField, so: Missing, e: ParsedExpr) → Missing ←
+  match e.shape
+    Record(New, fields) →
+      own ← fields[].0
+      within(before: Missing) → Missing ←
+        fold(fields[].1, before, (all, one) ↦ missing(world, tables, all, one))
+      also(words: String) → Missing ←
+        text ← f". For {self.scope.blank(own)} in it{words}"
+        if text ∈ so.others then so else ⟨..so, others: [..so.others, text]⟩
+      if sort(own) ∈ so.known then within(so)
+      else if ¬isEmpty(filter(
+        justThese(world, tables.seen, own),
+        key ↦ ¬self.scope.isForeign(world, key),
+      )) then
+        so
+      else match (elsewhere(world, tables, own), closest(world, tables, own))
+        ([], near) if any(near, one ↦ isSome(one.1)) → also(f", {join(near[].0, "; ")}")
+        ([], _) → within(⟨..so, known: [..so.known, sort(own)], types: [..so.types, own]⟩)
+        (keys, _) → also(f" write {usesOf(keys)}")
+    # Its type says what the records in it are.
+    Let(binding, body) if isSome(binding.annotation) → missing(world, tables, so, body)
+    _ → fold(self.syntax.inside(e), so, (all, one) ↦ missing(world, tables, all, one))
 
 ## For a record of no known type: the type that comes closest, and how to write a new one, also for the records in it. A slip of the pen needs no new type.
-near(world: World, tables: ByField, mine: Array String, values: Array syntax.Expr) → String ←
+near(world: World, tables: ByField, mine: Array String, values: Array ParsedExpr) → String ←
   all ← closest(world, tables, mine)
   words ← if isEmpty(all) then "" else f" {join(all[].0, "; ")}"
   slips ← filterMap(all, .1)
@@ -165,9 +208,11 @@ near(world: World, tables: ByField, mine: Array String, values: Array syntax.Exp
   else
     start: Missing ← ⟨known: [sort(mine)], types: [], others: []⟩
     more ← fold(values, start, (so, one) ↦ missing(world, tables, so, one))
-    types ← map(enumerate([mine, ..more.types]), ((i, fields)) ↦ f"type Name{if i = 0 then "" else f"{i + 1}"} ← {blank(fields)}")
+    types ← map(enumerate([mine, ..more.types]), ((i, fields)) ↦
+      f"type Name{if i = 0 then "" else f"{i + 1}"} ← {self.scope.blank(fields)}")
     create ← match types
-      [..first, last] if ¬isEmpty(first) → f"For new ones write {join(first, ", ")} and {last} above, and Name in front of the record here"
+      [..first, last] if ¬isEmpty(first) →
+        f"For new ones write {join(first, ", ")} and {last} above, and Name in front of the record here"
       _ → f"For a new one write {join(types, "")} above, and Name in front of the record here"
     f"{words}{if isEmpty(all) then "" else "."} {create}{join(more.others, "")}"
 
@@ -175,11 +220,12 @@ noType ← "no record type"
 unknownType ← "nothing here says the type of this record"
 
 ## Is this the mistake of a record without a type? Then the next one asks for the same tables.
-pub isOfNoType(mistake: Mistake) → Bool ← startsWith(mistake.message, noType) ∨ startsWith(mistake.message, unknownType)
+pub isOfNoType(mistake: Mistake) → Bool ←
+  startsWith(mistake.message, noType) ∨ startsWith(mistake.message, unknownType)
 
 ## The types that a record with these fields can have: only for a message, since a type that has nothing to do with this record must not change what it
 ## means.
-candidates(world: World, tables: ByField, base: syntax.Base, mine: Array String) → Array String ←
+candidates(world: World, tables: ByField, base: Base, mine: Array String) → Array String ←
   fits(key: String) → Bool ←
     theirs ← fieldsOf(world, key)
     defaults ← defaultsOf(world.table, key)
@@ -188,50 +234,89 @@ candidates(world: World, tables: ByField, base: syntax.Base, mine: Array String)
     (Defaults, [types, .._]) → filter(types, fits)
     (Defaults, []) → []
     _ → justThese(world, tables.seen, mine)
-  distinct(sort(map(filter(keys, key ↦ ¬isForeign(world, key) ∧ (world.inLibrary ∨ key ∉ world.library.types)), key ↦ typeName(world, key))))
+  distinct(
+    sort(
+      map(
+        filter(keys, key ↦
+          ¬self.scope.isForeign(world, key) ∧ (world.inLibrary ∨ key ∉ world.library.types)),
+        key ↦ self.scope.typeName(world, key),
+      )
+    )
+  )
 
 ## ⟨x: …, y⟩ for ⟨x: 1, y⟩
-outline(base: syntax.Base, fields: Array (String, syntax.Expr)) → String ←
-  all ← map(fields, ((field, value)) ↦ if value.shape = syntax.ExprShape.Value(field) then fieldText(field) else f"{fieldText(field)}: …")
+outline(base: Base, fields: Array (String, ParsedExpr)) → String ←
+  all ← map(fields, ((field, value)) ↦
+    if value.shape = ParsedExprShape.Value(field) then self.scope.fieldText(field)
+    else f"{self.scope.fieldText(field)}: …")
   some ← if length(all) > 6 then [..take(all, 6), "…"] else all
   f"⟨{join([..some, ..if base is Defaults then [".."] else []], ", ")}⟩"
 
 ## Nothing here says the type of this record.
-nameless(scope: Scope, state: State, at: Place, base: syntax.Base, fields: Array (String, syntax.Expr)) → Mistake ←
+nameless(
+  scope: Scope,
+  state: State,
+  at: Place,
+  base: Base,
+  fields: Array (String, ParsedExpr),
+) → Mistake ←
   world ← scope.world
   mine ← fields[].0
   tables ← must(withFields(world, state, false).fields)
   fitting ← candidates(world, tables, base, mine)
-  message ← if ¬isEmpty(fitting) then f"{unknownType}; write {join(map(fitting, name ↦ f"{name}{outline(base, fields)}"), " or ")}"
+  message ←
+    if ¬isEmpty(fitting) then
+      f"{unknownType}; write {join(map(fitting, name ↦ f"{name}{outline(base, fields)}"), " or ")}"
     else if base is Defaults then f"{unknownType}; write its name in front, as in Settings⟨..⟩"
     else
       wide ← must(withFields(world, state, true).fields)
       match elsewhere(world, wide, mine)
         [] → f"{noType} has just these fields.{near(world, wide, mine, fields[].1)}"
         keys →
-          name ← if length(keys) = 1 then plain(keys[0]) else "its name"
+          name ← if length(keys) = 1 then self.types.plain(keys[0]) else "its name"
           f"{noType} that this file can name has just these fields; write {usesOf(keys)}, and {name} in front of the record"
   ⟨at, message⟩
 
 ## Point⟨x: 1, y: 2⟩
-pub named(scope: Scope, state: State, at: Place, want: Type, name: String, base: syntax.Base, fields: Array (String, syntax.Expr)) → Checked ←
+pub named(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  name: String,
+  base: Base,
+  fields: Array (String, ParsedExpr),
+) → Checked ←
   world ← scope.world
-  isCase ← isSome(splitCase(name)) ∨ isNone(typeKey(world, at, name)?) ∧ isSome(shortCase(world, at, name, false)?)
-  guard ¬isCase else Err(⟨at, message: f"{name} is a case and no record type; write {name}({outline(base, fields)})"⟩)
-  (written, vars) ← inFront(world, at, name)?
+  isCase ← isSome(self.cases.splitCase(name))
+    ∨ isNone(self.cases.typeKey(world, at, name)?)
+      ∧ isSome(self.cases.shortCase(world, at, name, false)?)
+  guard ¬isCase else
+    Err(⟨
+      at,
+      message: f"{name} is a case and no record type; write {name}({outline(base, fields)})",
+    ⟩)
+  (written, vars) ← self.names.inFront(world, at, name)?
   (types, state) ← unknowns(state, length(vars))
   ty ← substitute(state.store, zip(vars, types), written)
   match look(state.store, ty)
-    Con(key, _) → needSeen(world, at, key, Some(name))?
+    Con(key, _) → self.cases.needSeen(world, at, key, Some(name))?
     _ → ()
-  state ← expect(scope, state, at, want, ty)?
+  state ← self.fit.expect(scope, state, at, want, ty)?
   record(scope, state, at, ty, base, fields)
 
-pub record(scope: Scope, state: State, at: Place, want: Type, base: syntax.Base, fields: Array (String, syntax.Expr)) → Checked ←
+pub record(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  base: Base,
+  fields: Array (String, ParsedExpr),
+) → Checked ←
   changes ← map(fields, ((name, value)) ↦ match value.shape
     Inside(within, new) → ([name, ..within], new)
     _ → ([name], value))
-  match twice(changes[].0)
+  match self.filled.twice(changes[].0)
     Some(message) → Err(Mistake⟨at, message⟩)?
     None → ()
   (old, state) ← match base
@@ -243,85 +328,126 @@ pub record(scope: Scope, state: State, at: Place, want: Type, base: syntax.Base,
     (Some((_, value)), _) → (value.ty, state)
     (None, Con(_, _)) → (want, state)
     (None, _) → Err(nameless(scope, state, at, base, fields))?
-  state ← expect(scope, state, at, want, ty)?
+  state ← self.fit.expect(scope, state, at, want, ty)?
   match old
-    Some((_, value)) → needInside(scope, state.store, value)?
+    Some((_, value)) → self.fit.needInside(scope, state.store, value)?
     None → ()
   match look(state.store, ty)
-    Con(name, parts) → match seenShape(scope.world, state.store, name, parts)
-      Record(wanted) → filled(scope, state, at, base, old, changes, ⟨name, parts, ty, fields: wanted⟩)
-      Cases(_) | Basic → Err(⟨at, message: noRecord(scope.world, state.store, ty)⟩)
+    Con(name, parts) → match self.scope.seenShape(scope.world, state.store, name, parts)
+      Record(wanted) →
+        self.filled.filled(scope, state, at, base, old, changes, ⟨name, parts, ty, fields: wanted⟩)
+      Cases(_) | Basic → Err(⟨at, message: self.scope.noRecord(scope.world, state.store, ty)⟩)
     other → Err(⟨at, message: f"expected {show(state.store, other)}, got a record"⟩)
 
 ## The library types whose fields the guide names. A program reads them, and makes such a value with a function.
 isReadable(name: String) → Bool ← name ∈ ["csv.CsvError", "csv.Row", "date.Date", "fs.Info"]
 
 ## value.name, where `value` is no module.
-pub field(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr, name: String) → Checked ←
+pub field(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  e: ParsedExpr,
+  name: String,
+) → Checked ←
   world ← scope.world
   hides ← match e.shape
-    Value(m) if m ∈ world.file.modules ∨ m ∈ world.file.uses → f". The value {m} hides the module {m} here; give it another name"
+    Value(m) if m ∈ world.file.modules ∨ m ∈ world.file.uses →
+      f". The value {m} hides the module {m} here; give it another name"
     _ → ""
   (open, state) ← unknown(state)
   (value, state) ← expr(scope, state, open, e)?
   wrong(message: String) → Checked ← Err(⟨at, message: f"{message}{hides}"⟩)
   match look(state.store, value.ty)
     Con(typeName, parts) →
-      shape ← if isReadable(typeName) then shapeOf(world.table, state.store, typeName, parts) else seenShape(world, state.store, typeName, parts)
+      shape ←
+        if isReadable(typeName) then shapeOf(world.table, state.store, typeName, parts)
+        else self.scope.seenShape(world, state.store, typeName, parts)
       match shape
         Record(fields) → match findIndex(fields, ((own, _)) ↦ own = name)
-          Some(i) → fits(scope, state, at, want, ⟨shape: typed.ExprShape.Part(value, i), ty: fields[i].1, at⟩)
+          Some(i) → self.arguments.fits(
+            scope,
+            state,
+            at,
+            want,
+            ⟨shape: ExprShape.Part(value, i), ty: fields[i].1, at⟩,
+          )
           None →
             noField(scope, state, at, e, value.ty, name)?
-            wrong(f"{plain(typeName)} has no field {name}, only {join(map(fields, ((own, _)) ↦ own), ", ")}")
+            wrong(
+              f"{self.types.plain(typeName)} has no field {name}, only {join(map(fields, ((own, _)) ↦ own), ", ")}"
+            )
         Cases(_) | Basic →
-          match inside(state.store, value.ty)
-            Some(good) if isRecord(scope, state, good) → Err(mismatch(scope, state.store, value.at, good, value.ty))?
+          match self.fit.inside(state.store, value.ty)
+            Some(good) if isRecord(scope, state, good) →
+              Err(self.fit.mismatch(scope, state.store, value.at, good, value.ty))?
             _ → ()
           noField(scope, state, at, e, value.ty, name)?
-          guard ¬isForeign(world, typeName) else
-            Err(⟨at, message: f"{opaqueWords(typeName)}, so .{name} is not known here; a function is called as {name}(value)"⟩)
-          wrong(f"{show(state.store, value.ty)} has no fields; a function is called as {name}(value)")
+          guard ¬self.scope.isForeign(world, typeName) else
+            Err(⟨
+              at,
+              message: f"{self.scope.opaqueWords(typeName)}, so .{name} is not known here; a function is called as {name}(value)",
+            ⟩)
+          wrong(
+            f"{show(state.store, value.ty)} has no fields; a function is called as {name}(value)"
+          )
     Unknown(_) → wrong(f"the type of the value in front of .{name} is not known here; give it one")
     _ → wrong(f"{show(state.store, value.ty)} has no field {name}")
 
 ## Of an array of arrays the items of the innermost one, and how deep they are.
-pub innermost(store: Store, ty: Type, depth: I64) → (Type, I64) ← match look(store, ty)
-  Con("Array", [item]) → innermost(store, item, depth + 1)
-  found → (found, depth)
+pub innermost(store: Store, ty: Type, depth: I64) → (Type, I64) ←
+  match look(store, ty)
+    Con("Array", [item]) → innermost(store, item, depth + 1)
+    found → (found, depth)
 
 ## There is no field of this name. Perhaps that of each item is meant, or a function.
-noField(scope: Scope, state: State, at: Place, e: syntax.Expr, ty: Type, name: String) → Result Unit Mistake ←
+noField(
+  scope: Scope,
+  state: State,
+  at: Place,
+  e: ParsedExpr,
+  ty: Type,
+  name: String,
+) → Result Unit Mistake ←
   (item, depth) ← innermost(state.store, ty, 0)
   guard ¬(depth > 0 ∧ hasField(scope, state, item, name)) else
-    words ← if inWords(e) = "" then "…" else inWords(e)
+    words ← if self.sides.inWords(e) = "" then "…" else self.sides.inWords(e)
     # In orders[].items one [] stands there already, and what follows goes on behind it.
     more ← join(Array.repeat(max(0, depth - bracketsIn(e)), "[]"), "")
-    Err(⟨at, message: f"{words} is an array; for the {name} of each item write {words}{more}.{name}"⟩)
+    Err(⟨
+      at,
+      message: f"{words} is an array; for the {name} of each item write {words}{more}.{name}",
+    ⟩)
   # For any other value the usual message names the call.
-  isFunction ← isSome(ofLibrary(scope.world, state.store, name, ty)) ∨ isSome(ownFunction(scope.world, name))
+  isFunction ← isSome(self.scope.ofLibrary(scope.world, state.store, name, ty))
+    ∨ isSome(self.scope.ownFunction(scope.world, name))
   guard ¬(ofItem(e) ∧ isFunction) else
-    call ← if e.shape is It then name else f"x ↦ {name}(x{inWords(e)})"
+    call ← if e.shape is It then name else f"x ↦ {name}(x{self.sides.inWords(e)})"
     Err(⟨at, message: f"{name} is a function and no field; for each item write map(…, {call})"⟩)
   Ok(())
 
-bracketsIn(e: syntax.Expr) → I64 ← match e.shape
-  Each(_, read) → 1 + bracketsIn(read)
-  Field(one, _) | Part(one, _) | Index(one, _) → bracketsIn(one)
-  _ → 0
+bracketsIn(e: ParsedExpr) → I64 ←
+  match e.shape
+    Each(_, read) → 1 + bracketsIn(read)
+    Field(one, _) | Part(one, _) | Index(one, _) → bracketsIn(one)
+    _ → 0
 
 ## Is this read from the item behind []?
-pub ofItem(e: syntax.Expr) → Bool ← match e.shape
-  It → true
-  Field(one, _) | Part(one, _) | Index(one, _) → ofItem(one)
-  _ → false
+pub ofItem(e: ParsedExpr) → Bool ←
+  match e.shape
+    It → true
+    Field(one, _) | Part(one, _) | Index(one, _) → ofItem(one)
+    _ → false
 
-hasField(scope: Scope, state: State, ty: Type, name: String) → Bool ← match look(state.store, ty)
-  Con(key, parts) → match seenShape(scope.world, state.store, key, parts)
-    Record(fields) → name ∈ fields[].0
-    Cases(_) | Basic → false
-  _ → false
+hasField(scope: Scope, state: State, ty: Type, name: String) → Bool ←
+  match look(state.store, ty)
+    Con(key, parts) → match self.scope.seenShape(scope.world, state.store, key, parts)
+      Record(fields) → name ∈ fields[].0
+      Cases(_) | Basic → false
+    _ → false
 
-isRecord(scope: Scope, state: State, ty: Type) → Bool ← match look(state.store, ty)
-  Con(name, parts) → seenShape(scope.world, state.store, name, parts) is Record(_)
-  _ → false
+isRecord(scope: Scope, state: State, ty: Type) → Bool ←
+  match look(state.store, ty)
+    Con(name, parts) → self.scope.seenShape(scope.world, state.store, name, parts) is Record(_)
+    _ → false

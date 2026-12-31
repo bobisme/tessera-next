@@ -1,5 +1,4 @@
 # guard CONDITION else VALUE: the lines below go on if the condition is true, otherwise the function around it gives the value.
-use std.fs
 
 short(name: String) → Result String String ←
   guard ¬isEmpty(name) else Err("empty name")

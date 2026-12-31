@@ -1,5 +1,3 @@
-use self.amounts (Amount)
-
 ## One unit of the currency `from` is worth `factor` units of the currency `to`.
 pub type Rate ← ⟨from: String, to: String, factor: F64⟩
   requires factor > 0.0
@@ -9,11 +7,16 @@ pub type Rate ← ⟨from: String, to: String, factor: F64⟩
 
 ## Changes the currency, rounded to a cent. An amount that is not in the currency `rate.from` is an error.
 pub exchange(amount: Amount, rate: Rate) → Result Amount String ←
-  guard amount.currency = rate.from else Err(f"the rate leads from {rate.from} to {rate.to}, but the amount is in {amount.currency}")
+  guard amount.currency = rate.from else
+    Err(f"the rate leads from {rate.from} to {rate.to}, but the amount is in {amount.currency}")
   Ok(⟨cents: round(F64.from(amount.cents) × rate.factor), currency: rate.to⟩)
 
 test exchange
-  "from the right currency": ⟨cents: 1250, currency: "EUR"⟩, ⟨from: "EUR", to: "USD", factor: 1.08⟩ ⇒ Ok(⟨cents: 1350, currency: "USD"⟩)
+  "from the right currency": ⟨cents: 1250, currency: "EUR"⟩, ⟨
+    from: "EUR",
+    to: "USD",
+    factor: 1.08,
+  ⟩ ⇒ Ok(⟨cents: 1350, currency: "USD"⟩)
 
 test "a rate for another currency, or the wrong way around, is an error"
   toDollars: Rate ← ⟨from: "EUR", to: "USD", factor: 1.08⟩

@@ -22,7 +22,6 @@ e() → I64 ←
 -- 15:7: nothing here says the type of this record; write its name in front, as in Settings⟨..⟩
 
 == a name in front that does not fit
-use self.other
 type Point ← ⟨x: I64, y: I64⟩
 type Size ← ⟨w: I64, h: I64⟩
 type Shape ← Dot(Point) | Line(Point, Point)
@@ -49,24 +48,24 @@ q() → I64 ← length(Option⟨x: 1⟩)
 r() → Array Point ← [Point⟨x: 1, y: 2⟩, Size⟨w: 1, h: 2⟩]
 === other.tes
 pub f() → I64 ← 1
--- 8:15: expected Point, got Size
--- 9:15: the field y of Point is missing
--- 10:36: Point has no field z
--- 11:15: the field x stands twice
--- 12:24: expected I64, got String
--- 13:15: Shape is no record
--- 14:15: Shape.Dot is a case and no record type; write Shape.Dot(⟨x: …, y: …⟩)
--- 15:22: Some is a case and no record type; write Some(⟨x: …, y: …⟩)
--- 16:15: Cents is no record
--- 17:15: there is no type Pointe
--- 18:22: expected Option Point, got Point; write Some(…)
--- 19:15: no field of Point has a default; leave out the two dots at the end
--- 20:29: expected Size, got Point
--- 21:36: expected I64, got String
--- 22:22: expected Pair I64 I64, got Pair String _
--- 23:13: I64 is no record
--- 24:20: Option _ is no record
--- 25:41: expected Point, got Size
+-- 7:15: expected Point, got Size
+-- 8:15: the field y of Point is missing
+-- 9:36: Point has no field z
+-- 10:15: the field x stands twice
+-- 11:24: expected I64, got String
+-- 12:15: Shape is no record
+-- 13:15: Shape.Dot is a case and no record type; write Shape.Dot(⟨x: …, y: …⟩)
+-- 14:22: Some is a case and no record type; write Some(⟨x: …, y: …⟩)
+-- 15:15: Cents is no record
+-- 16:15: there is no type Pointe
+-- 17:22: expected Option Point, got Point; write Some(…)
+-- 18:15: no field of Point has a default; leave out the two dots at the end
+-- 19:29: expected Size, got Point
+-- 20:36: expected I64, got String
+-- 21:22: expected Pair I64 I64, got Pair String _
+-- 22:13: I64 is no record
+-- 23:20: Option _ is no record
+-- 24:41: expected Point, got Size
 
 == the name of a type in another file
 use self.other

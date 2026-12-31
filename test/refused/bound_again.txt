@@ -20,16 +20,15 @@ f(n: I64) → I64 ←
 -- 3:3: g already has a value here. It can get a new one that is made from the old one, but this one is not; take another name
 
 == a sum in a for
-use std.io
 f(xs: Array I64) → Result I64 IOError
   uses stdout
   ←
   total ← 0
   for x in xs
     total ← total + x
-    io.print(f"{total}")?
+    std.io.print(f"{total}")?
   Ok(total)
--- 7:5: total comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+-- 6:5: total comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
 
 == a sum in a lambda
 f(xs: Array I64) → Array I64 ←

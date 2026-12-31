@@ -11,16 +11,26 @@ pub once(names: Array (String, Place)) → Result Unit Mistake ←
   guard length(names) > 1 ∧ length(frequencies(map(names, .0))) < length(names) else Ok(())
   for (i, (name, at)) in enumerate(names)
     match find(take(names, i), ((other, _)) ↦ other = name)
-      Some((_, first)) →
-        Err(Mistake⟨at, message: f"the name {name} stands twice, first at {first.line}:{first.column}; take another name for one of them"⟩)?
+      Some((_, first)) → Err(Mistake⟨
+        at,
+        message: f"the name {name} stands twice, first at {first.line}:{first.column}; take another name for one of them",
+      ⟩)?
       None → ()
   Ok(())
 
 ## Lower: names of values. Upper: names of types and cases. Word: reserved words. Sign: everything else, in its main spelling, × for *.
 ## Int holds 9223372036854775808 as the smallest I64, so that a minus can stand in front of it.
 pub type Token ←
-  Int(I64) | Float(F64) | Text(String) | Character(Rune) | Format(Array Part)
-  | Lower(String) | Upper(String) | Word(String) | Sign(String) | End
+  | Int(I64)
+  | Float(F64)
+  | Text(String)
+  | Character(Rune)
+  | Format(Array Part)
+  | Lower(String)
+  | Upper(String)
+  | Word(String)
+  | Sign(String)
+  | End
 
 ## Of f"letters {code}".
 pub type Part ← Letters(String) | Code(Array Lexeme)
@@ -28,27 +38,43 @@ pub type Part ← Letters(String) | Code(Array Lexeme)
 ## glued: no space in front.
 pub type Lexeme ← ⟨token: Token, at: Place, first: Bool, glued: Bool⟩
 
-pub reserved ← Set.from(["if", "then", "else", "match", "for", "in", "is", "with", "and", "or", "not", "true", "false", "assert"])
+pub reserved ← Set.from([
+  "if",
+  "then",
+  "else",
+  "match",
+  "for",
+  "in",
+  "is",
+  "with",
+  "and",
+  "or",
+  "not",
+  "true",
+  "false",
+  "assert",
+])
 
 ## The sign that these characters start with, as the parser sees it, and how many of them it takes. Longer ones first.
-known(first: Rune, second: Rune, third: Rune) → Option (String, I64) ← match (first, second, third)
-  ('.', '.', '=') → Some(("..=", 3))
-  ('.', '.', '<') → Some(("..<", 3))
-  ('|', '-', '>') → Some(("↦", 3))
-  ('.', '.', _) → Some(("..", 2))
-  ('/', '/', _) → Some(("//", 2))
-  ('=', '=', _) → Some(("=", 2))
-  ('!', '=', _) → Some(("≠", 2))
-  ('<', '=', _) → Some(("≤", 2))
-  ('>', '=', _) → Some(("≥", 2))
-  ('<', '-', _) → Some(("←", 2))
-  ('-', '>', _) → Some(("→", 2))
-  ('=', '>', _) → Some(("⇒", 2))
-  ('+', '-', _) → Some(("±", 2))
-  ('*', _, _) → Some(("×", 1))
-  ('/', _, _) → Some(("÷", 1))
-  _ if first ∈ alone → Some((f"{first}", 1))
-  _ → None
+known(first: Rune, second: Rune, third: Rune) → Option (String, I64) ←
+  match (first, second, third)
+    ('.', '.', '=') → Some(("..=", 3))
+    ('.', '.', '<') → Some(("..<", 3))
+    ('|', '-', '>') → Some(("↦", 3))
+    ('.', '.', _) → Some(("..", 2))
+    ('/', '/', _) → Some(("//", 2))
+    ('=', '=', _) → Some(("=", 2))
+    ('!', '=', _) → Some(("≠", 2))
+    ('<', '=', _) → Some(("≤", 2))
+    ('>', '=', _) → Some(("≥", 2))
+    ('<', '-', _) → Some(("←", 2))
+    ('-', '>', _) → Some(("→", 2))
+    ('=', '>', _) → Some(("⇒", 2))
+    ('+', '-', _) → Some(("±", 2))
+    ('*', _, _) → Some(("×", 1))
+    ('/', _, _) → Some(("÷", 1))
+    _ if first ∈ alone → Some((f"{first}", 1))
+    _ → None
 
 alone ← toRunes("()[]{},:.+-±=<>|?←→⇒↦⟨⟩≠≤≥×÷∧∨¬²@∈∉")
 
@@ -97,7 +123,8 @@ number(line: Line, start: I64) → Result (Token, I64) Mistake ←
 exponent(line: Line, i: I64) → Result I64 Mistake ←
   guard peek(line, i) = 'e' ∨ peek(line, i) = 'E' else Ok(i)
   digits ← if peek(line, i + 1) = '-' ∨ peek(line, i + 1) = '+' then i + 2 else i + 1
-  guard isDigit(peek(line, digits)) else Err(mistake(line, digits, "expected the digits of an exponent"))
+  guard isDigit(peek(line, digits))
+    else Err(mistake(line, digits, "expected the digits of an exponent"))
   Ok(skip(line, digits, isInNumber))
 
 ## The character that stands for this one behind a backslash.
@@ -168,22 +195,23 @@ sign(line: Line, start: I64) → Result (String, I64) Mistake ←
 # ---------------------------------------------------------------- all tokens
 
 ## i: the character that comes next. depth: how many { are open.
-type State ← ⟨line: Line, i: I64, first: Bool, glued: Bool, depth: I64, found: Array Lexeme⟩
+type LexerState ← ⟨line: Line, i: I64, first: Bool, glued: Bool, depth: I64, found: Array Lexeme⟩
 
-add(s: State, token: Token, end: I64) → State ←
+add(s: LexerState, token: Token, end: I64) → LexerState ←
   lexeme ← Lexeme⟨token, at: place(s.line, s.i), first: s.first, glued: s.glued⟩
   ⟨..s, i: end, first: false, glued: true, found: [..s.found, lexeme]⟩
 
-nextLine(s: State) → State ←
+nextLine(s: LexerState) → LexerState ←
   start ← s.i + 1
   ⟨..s, line: ⟨..s.line, number: s.line.number + 1, start⟩, i: start, first: true, glued: false⟩
 
 ## Up to the end, or up to the } that closes a value in a text (`inside`).
-tokens(s: State, inside: Bool) → Result State Mistake ←
+tokens(s: LexerState, inside: Bool) → Result LexerState Mistake ←
   rune ← peek(s.line, s.i)
   match rune
     '\0' if s.i = length(s.line.source) →
-      if inside then Err(mistake(s.line, s.i, "a value in this text has no closing }")) else Ok(add(s, Token.End, s.i))
+      if inside then Err(mistake(s.line, s.i, "a value in this text has no closing }"))
+      else Ok(add(s, Token.End, s.i))
     ' ' | '\r' → tokens(⟨..s, i: s.i + 1, glued: false⟩, inside)
     '\t' → Err(mistake(s.line, s.i, "indent with spaces, not with a tab"))
     '\n' if inside → Err(mistake(s.line, s.i, "a value in a text has to end on its line"))
@@ -205,7 +233,9 @@ tokens(s: State, inside: Bool) → Result State Mistake ←
     _ if isInName(rune) →
       end ← skip(s.line, s.i, isInName)
       name ← between(s.line, s.i, end)
-      token ← if name ∈ reserved then Token.Word(name) else if isUpperLetter(rune) then Token.Upper(name) else Token.Lower(name)
+      token ←
+        if name ∈ reserved then Token.Word(name)
+        else if isUpperLetter(rune) then Token.Upper(name) else Token.Lower(name)
       tokens(add(s, token, end), inside)
     _ →
       (sign, end) ← sign(s.line, s.i)?
@@ -232,14 +262,15 @@ pub quoted(text: String, mark: Rune) → String ←
   f"{mark}{join(inside, "")}{mark}"
 
 ## For messages.
-pub describe(token: Token) → String ← match token
-  Int(n) → removePrefix(f"{n}", "-")
-  Float(x) → f"{x}"
-  Text(t) → quoted(t, '"')
-  Character(c) → quoted(f"{c}", '\'')
-  Format(_) → "a text"
-  Lower(w) | Upper(w) | Word(w) | Sign(w) → w
-  End → "the end"
+pub describe(token: Token) → String ←
+  match token
+    Int(n) → removePrefix(f"{n}", "-")
+    Float(x) → f"{x}"
+    Text(t) → quoted(t, '"')
+    Character(c) → quoted(f"{c}", '\'')
+    Format(_) → "a text"
+    Lower(w) | Upper(w) | Word(w) | Sign(w) → w
+    End → "the end"
 
 test describe
   "the smallest number": Token.Int(-9223372036854775808) ⇒ "9223372036854775808"
@@ -250,7 +281,8 @@ test "places"
   assert read("a\n 2") = Ok([
     Lexeme⟨token: Token.Lower("a"), at: ⟨line: 1, column: 1, ..⟩, first: true, glued: false⟩,
     ⟨token: Token.Int(2), at: ⟨line: 2, column: 2, ..⟩, first: true, glued: false⟩,
-    ⟨token: Token.End, at: ⟨line: 2, column: 3, ..⟩, first: false, glued: true⟩])
+    ⟨token: Token.End, at: ⟨line: 2, column: 3, ..⟩, first: false, glued: true⟩,
+  ])
   assert read("é &") = Err(Mistake⟨at: ⟨line: 1, column: 1, ..⟩, message: "unexpected é"⟩)
 
 property "whatever stands in quotes is read again"

@@ -1,5 +1,4 @@
 # A name can be bound again if the right side uses its old value (bn-2kj).
-use std.io
 
 step(n: I64) → (I64, I64) ← (n - n // 10 × 10, n // 10)
 
@@ -65,7 +64,7 @@ show(xs: Array I64) → Result Unit IOError
   ←
   for x in xs
     x ← x + 1
-    io.print(f"{x}")?
+    std.io.print(f"{x}")?
   Ok(())
 
 test twice

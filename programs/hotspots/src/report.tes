@@ -1,5 +1,3 @@
-use self.tally (Commit, Often, Pair, Summary, most)
-
 pub report(found: Summary) → String ←
   guard found.commits > 0 else "no commits"
   join(
@@ -23,7 +21,7 @@ pub report(found: Summary) → String ←
       ..if found.leftOut = 0 then []
         else
           [
-            f"left out of the pairs: {counted(found.leftOut, "commit")} with more than {most} files"
+            f"left out of the pairs: {counted(found.leftOut, "commit")} with more than {self.tally.most} files"
           ],
     ],
     "\n",

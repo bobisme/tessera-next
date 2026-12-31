@@ -1,34 +1,49 @@
 # What stands below a type and means something without being called by its name: its JSON, its operators, 0 and 1, its look in a text. Only the
 # signatures are looked at here.
 
-use self.lexer (Mistake, Place)
-use self.names (isBasic)
-use self.scope (Signature, World, fromRight, isJson, isUnnamed, ownWords, signText)
-use self.syntax
-use self.types (Declared, Table, Type, belowId, empty, isKinds, plain, splitFile)
-
-shown(ty: Type) → String ← show(empty, ty)
+shown(ty: Type) → String ← show(self.types.empty, ty)
 isOf(key: String, ty: Type) → Bool ← ty is Con(own, _) ∧ own = key
 
 ## The JSON of a type is the same everywhere, so its toJson and fromJson fit every value of it.
-pub checkJson(key: String, name: String, s: Signature, f: syntax.Function, at: Place) → Result Unit Mistake ←
-  own ← plain(key)
+pub checkJson(
+  key: String,
+  name: String,
+  s: Signature,
+  f: Function,
+  at: Place,
+) → Result Unit Mistake ←
+  own ← self.types.plain(key)
   parts ← match (name, s.params, s.result)
     ("toJson", [Con(other, parts)], Con("String", _)) if other = key → parts
     ("fromJson", [Con("String", _)], Con("Result", [Con(other, parts), _])) if other = key → parts
-    ("toJson", _, _) →
-      Err(Mistake⟨at, message: f"toJson below {own} gives the JSON of one, as in toJson(value: {own}) → String; for anything else, take another name"⟩)?
-    _ →
-      Err(Mistake⟨at, message: f"fromJson below {own} takes a text and gives one or an error, as in fromJson(text: String) → Result {own} String; for anything else, take another name"⟩)?
+    ("toJson", _, _) → Err(Mistake⟨
+      at,
+      message: f"toJson below {own} gives the JSON of one, as in toJson(value: {own}) → String; for anything else, take another name",
+    ⟩)?
+    _ → Err(Mistake⟨
+      at,
+      message: f"fromJson below {own} takes a text and gives one or an error, as in fromJson(text: String) → Result {own} String; for anything else, take another name",
+    ⟩)?
   guard isEmpty(parts) ∨ name ≠ "fromJson" else
-    Err(⟨at, message: f"fromJson for a type with parameters, such as {own}, is not built yet; take another name"⟩)
+    Err(⟨
+      at,
+      message: f"fromJson for a type with parameters, such as {own}, is not built yet; take another name",
+    ⟩)
   letters ← map(0..<length(parts), i ↦ slice("abcdefghijklmnopqrstuvwxyz", i, i + 1))
   guard length(distinct(vars(parts))) = length(parts) else
-    Err(⟨at, message: f"toJson is for every {own}, so its type is {join([own, ..letters], " ")} here; for only some of them, take another name"⟩)
+    Err(⟨
+      at,
+      message: f"toJson is for every {own}, so its type is {join([own, ..letters], " ")} here; for only some of them, take another name",
+    ⟩)
   match (f.effects, f.promises.requires)
-    ([(_, place), .._], _) → Err(⟨at: place, message: f"{name} is called wherever JSON is made or read, so it has no effects; take another name"⟩)
-    ([], [first, .._]) →
-      Err(⟨at: first.test.at, message: f"{name} is called wherever JSON is made or read, where nobody sees what it requires; take another name"⟩)
+    ([(_, place), .._], _) → Err(⟨
+      at: place,
+      message: f"{name} is called wherever JSON is made or read, so it has no effects; take another name",
+    ⟩)
+    ([], [first, .._]) → Err(⟨
+      at: first.test.at,
+      message: f"{name} is called wherever JSON is made or read, where nobody sees what it requires; take another name",
+    ⟩)
     ([], []) → Ok(())
 
 ## Those of these types that are parameters.
@@ -42,48 +57,89 @@ pub misplacedJson(world: World, name: String, s: Signature, at: Place) → Resul
     ("toJson", [ty, .._], _) → Some(ty)
     ("fromJson", _, Con("Result", [ty, _])) → Some(ty)
     _ → None
-  Err(⟨at, message: match about
-    None | Some(Var(_)) → f"{name} is the function for the JSON of one type and stands below that; take another name"
-    Some(Con(key, _)) if isSome(entry(world.table, key)) ∧ ¬(isBasic(key) ∨ isKinds(key) ∨ key ∈ world.library.types) →
-      ((home, _), own) ← (splitFile(key), plain(key))
-      line ← if name = "toJson" then f"toJson(value: {shown(must(about))}) → String ← …" else f"fromJson(text: String) → Result {own} String ← …"
-      if home = world.file.name then f"{name} stands below its type, further in: on the lines behind 'type {own} ← …' write '  {line}'"
-      else f"{name} for {own} stands below the type, in {home}.tes. Here, take another name, or a type of your own around it, as in type Own ← Own({own})"
-    Some(ty) →
-      f"{name} stands below a type of this file, and {shown(ty)} is none; take another name, or a type of your own around it, as in type Own ← Own({shown(ty)})"⟩)
+  Err(⟨
+    at,
+    message: match about
+      None | Some(Var(_)) →
+        f"{name} is the function for the JSON of one type and stands below that; take another name"
+      Some(Con(key, _)) if isSome(entry(world.table, key)) ∧ ¬(
+        self.names.isBasic(key) ∨ self.types.isKinds(key) ∨ key ∈ world.library.types
+      ) →
+        ((home, _), own) ← (self.types.splitFile(key), self.types.plain(key))
+        line ←
+          if name = "toJson" then f"toJson(value: {shown(must(about))}) → String ← …"
+          else f"fromJson(text: String) → Result {own} String ← …"
+        if home = world.file.name then
+          f"{name} stands below its type, further in: on the lines behind 'type {own} ← …' write '  {line}'"
+        else
+          f"{name} for {own} stands below the type, in {home}.tes. Here, take another name, or a type of your own around it, as in type Own ← Own({own})"
+      Some(ty) →
+        f"{name} stands below a type of this file, and {shown(ty)} is none; take another name, or a type of your own around it, as in type Own ← Own({shown(ty)})",
+  ⟩)
 
 ## What has no name of its own is for every value of the type. Some: it is one of + - × < 0 1 for two of the type, and asks this of its parameters:
 ## Ord for the first. below: what stands below the types so far, by its name among those of all files.
-pub checkUnnamed(declared: Declared, below: String → Option Signature, key: String, name: String, s: Signature, at: Place)
-  → Result (Option (Array (String, I64))) Mistake
-  ←
-  own ← plain(key)
+pub checkUnnamed(
+  declared: Declared,
+  below: String → Option Signature,
+  key: String,
+  name: String,
+  s: Signature,
+  at: Place,
+) → Result (Option (Array (String, I64))) Mistake ←
+  own ← self.types.plain(key)
   refuse(message: String) → Mistake ← ⟨at, message⟩
-  itself ← okOr(find([..s.params, s.result], ty ↦ isOf(key, ty)), refuse(f"here stands a value of type {own}, and not of another type"))?
+  itself ← okOr(
+    find([..s.params, s.result], ty ↦ isOf(key, ty)),
+    refuse(f"here stands a value of type {own}, and not of another type"),
+  )?
   parts ← match itself
     Con(_, parts) → parts
     _ → []
   params ← vars(parts)
-  guard length(distinct(params)) = length(parts) else Err(refuse(f"this is for every {own}, not only for {shown(itself)}"))
+  guard length(distinct(params)) = length(parts)
+    else Err(refuse(f"this is for every {own}, not only for {shown(itself)}"))
   match find(s.params, ty ↦ isOf(key, ty) ∧ ty ≠ itself)
-    Some(other) → Err(refuse(f"both sides have the same type, not {shown(itself)} and {shown(other)}"))?
+    Some(other) →
+      Err(refuse(f"both sides have the same type, not {shown(itself)} and {shown(other)}"))?
     None → ()
-  match find(s.where, ((group, _)) ↦ isJson(group) ∨ group = "Sum")
-    Some((group, _)) → Err(refuse(f"an operator can ask Eq, Ord, Key and Num of its parameters, not {group}"))?
+  match find(s.where, ((group, _)) ↦ self.scope.isJson(group) ∨ group = "Sum")
+    Some((group, _)) →
+      Err(refuse(f"an operator can ask Eq, Ord, Key and Num of its parameters, not {group}"))?
     None → ()
   onOneSide(below, key, name, s, at)?
   guard ¬(name = "<" ∧ declared.ordered) else
-    Err(refuse(f"the cases of {own} have an order already, since they stand with < between them; write | there to have another one"))
-  forTwo ← name ∈ ["+", "-", "×", "<", "0", "1"] ∧ all(s.params, ty ↦ isOf(key, ty)) ∧ (name = "<" ∨ s.result = itself)
-  Ok(if forTwo then Some(filterMap(s.where, ((group, var)) ↦ map(indexOf(params, var), i ↦ (group, i)))) else None)
+    Err(refuse(
+      f"the cases of {own} have an order already, since they stand with < between them; write | there to have another one"
+    ))
+  forTwo ← name ∈ ["+", "-", "×", "<", "0", "1"]
+    ∧ all(s.params, ty ↦ isOf(key, ty))
+    ∧ (name = "<" ∨ s.result = itself)
+  Ok(
+    if forTwo then
+      Some(filterMap(s.where, ((group, var)) ↦ map(indexOf(params, var), i ↦ (group, i))))
+    else None
+  )
 
 ## Length × Time can stand below one of the two only.
-onOneSide(below: String → Option Signature, key: String, name: String, s: Signature, at: Place) → Result Unit Mistake ←
+onOneSide(
+  below: String → Option Signature,
+  key: String,
+  name: String,
+  s: Signature,
+  at: Place,
+) → Result Unit Mistake ←
   match s.params
     [a, b] if ¬(isOf(key, a) ∧ isOf(key, b)) →
-      (other, there) ← if isOf(key, a) then (b, fromRight(name)) else (a, removePrefix(name, "…"))
-      match if other is Con(home, _) then below(belowId(home, there)) else None
-        Some(f) if all(enumerate(f.params), ((i, one)) ↦ one is Con(first, _) ∧ isOf(first, s.params[i])) →
-          Err(⟨at, message: f"{shown(a)} {signText(name)} {shown(b)} stands below {shown(other)} already"⟩)
+      (other, there) ←
+        if isOf(key, a) then (b, self.scope.fromRight(name)) else (a, removePrefix(name, "…"))
+      match if other is Con(home, _) then below(self.types.belowId(home, there)) else None
+        Some(f) if all(
+          enumerate(f.params),
+          ((i, one)) ↦ one is Con(first, _) ∧ isOf(first, s.params[i]),
+        ) → Err(⟨
+          at,
+          message: f"{shown(a)} {self.scope.signText(name)} {shown(b)} stands below {shown(other)} already",
+        ⟩)
         _ → Ok(())
     _ → Ok(())

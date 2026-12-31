@@ -1,9 +1,7 @@
-use std.date (Date)
-
 pub type Options ← ⟨
   repository: String ← ".",
-  since: Option Date ← None,
-  until: Option Date ← None,
+  since: Option std.date.Date ← None,
+  until: Option std.date.Date ← None,
   folder: Option String ← None,
   lines: I64[1..] ← 10,
   json: Bool ← false,
@@ -39,8 +37,8 @@ read(words: Array String, found: Options, named: Bool) → Result Options String
       read(rest, ⟨..found, repository: word⟩, true)
 
 ## Of days before and behind these years git makes something else without a word.
-dayOf(option: String, word: String) → Result Date String ←
-  day ← context(Date.parse(word), option)?
+dayOf(option: String, word: String) → Result std.date.Date String ←
+  day ← context(std.date.Date.parse(word), option)?
   if 1971 ≤ day.year ≤ 2099 then Ok(day)
   else Err(f"{option}: {word} is not in the years 1971 to 2099")
 
@@ -59,8 +57,8 @@ test parse
     "3",
   ] ⇒ Ok(⟨
     repository: "work",
-    since: Some(must(Date.parse("2026-12-01"))),
-    until: Some(must(Date.parse("2026-12-01"))),
+    since: Some(must(std.date.Date.parse("2026-12-01"))),
+    until: Some(must(std.date.Date.parse("2026-12-01"))),
     folder: Some("src"),
     lines: 3,
     json: true,

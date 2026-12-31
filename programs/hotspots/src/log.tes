@@ -1,5 +1,4 @@
 # What git prints, and how it is asked for that.
-use self.arguments (Options)
 
 ## A commit, or one of the files that it changed, which stand below it.
 pub type Line ← Commit(String, String, String) | File(I64, I64, String) | Blank

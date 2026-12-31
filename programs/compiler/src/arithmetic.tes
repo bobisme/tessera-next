@@ -1,15 +1,5 @@
 # + - × ÷ // ² @ and - in front of a value: numbers, what stands below a type, and whole arrays, item by item. What the two sides are is found out in sides.tes.
 
-use self.arguments (Argument, apply, fits, libraryCall)
-use self.fit (expect, isOfProgram, needInside)
-use self.lexer (Mistake, Place)
-use self.scope (Checked, Demand, Local, Scope, State, bound, operator, ownNegative, ownOperator, ownWords, signText, typeName)
-use self.sides (Asks, Sides, factor, inWords, isDecimal, isLiteral, operands, ownSign)
-use self.syntax
-use self.typed
-use self.types (Store, Type, array, f64, i64, isUnknown, unit)
-use self.whole_arrays (Source, anyUnit, behind, called, depth, innermost, itemType, loop, named, sourceOf)
-
 ## What an item of a side is called: no name of a program has a space.
 leftItem ← "left item"
 rightItem ← "right item"
@@ -17,48 +7,83 @@ rightItem ← "right item"
 wrong(at: Place, message: String) → Result a Mistake ← Err(⟨at, message⟩)
 
 ## The type of an item that is wanted, or an unknown one.
-wantedItem(state: State, want: Type) → (Type, State) ← match itemType(state.store, want)
-  Some(item) → (item, state)
-  None → unknown(state)
+wantedItem(state: State, want: Type) → (Type, State) ←
+  match self.whole_arrays.itemType(state.store, want)
+    Some(item) → (item, state)
+    None → unknown(state)
 
 # ---------------------------------------------------------------- two sides
 
 ## A type of the program without a line for this sign. Said first, since for prices × 2 it is not the 2 that is wrong.
-needLine(scope: Scope, store: Store, at: Place, name: String, ofRight: Bool, ty: Type) → Result Unit Mistake ← match look(store, ty)
-  Con(key, _) if isOfProgram(scope, key) →
-    (own, text, words) ← (typeName(scope.world, key), signText(name), ownWords(scope.world, key))
-    isThere ← isSome(ownSign(scope, store, Some(name), ¬ofRight, ty))
-    hint ← "turn the two around, or write a line for it below the type"
-    wrong(at,
-      if isThere ∧ ¬ofRight then f"{own} stands on the right side of {text} only; {hint}"
-      else if isThere then f"{own} stands on the left side of {text} only; {hint}"
-      else f"there is no {text} for {own}; it needs a line below the type, such as (a: {words}) {text} (b: {words}) ← …")
-  _ → Ok(())
+needLine(
+  scope: Scope,
+  store: Store,
+  at: Place,
+  name: String,
+  ofRight: Bool,
+  ty: Type,
+) → Result Unit Mistake ←
+  match look(store, ty)
+    Con(key, _) if self.fit.isOfProgram(scope, key) →
+      (own, text, words) ← (
+        self.scope.typeName(scope.world, key),
+        self.scope.signText(name),
+        self.scope.ownWords(scope.world, key),
+      )
+      isThere ← isSome(self.sides.ownSign(scope, store, Some(name), ¬ofRight, ty))
+      hint ← "turn the two around, or write a line for it below the type"
+      wrong(
+        at,
+        if isThere ∧ ¬ofRight then f"{own} stands on the right side of {text} only; {hint}"
+        else if isThere then f"{own} stands on the left side of {text} only; {hint}"
+        else
+          f"there is no {text} for {own}; it needs a line below the type, such as (a: {words}) {text} (b: {words}) ← …",
+      )
+    _ → Ok(())
 
 ## An array of numbers written out, or of such arrays: each number takes the type that the other side has.
-isLiteralArray(e: syntax.Expr) → Bool ← match e.shape
-  List(items) → ¬isEmpty(items) ∧ all(items, item ↦ item is One(x) ∧ (isLiteral(x) ∨ isLiteralArray(x)))
-  _ → false
+isLiteralArray(e: ParsedExpr) → Bool ←
+  match e.shape
+    List(items) → ¬isEmpty(items)
+      ∧ all(items, item ↦ item is One(x) ∧ (self.sides.isLiteral(x) ∨ isLiteralArray(x)))
+    _ → false
 
-hasDecimal(e: syntax.Expr) → Bool ← match e.shape
-  List(items) → any(items, item ↦ match item
-    One(x) | Spread(x) → hasDecimal(x))
-  _ → isDecimal(e)
+hasDecimal(e: ParsedExpr) → Bool ←
+  match e.shape
+    List(items) → any(items, item ↦ match item
+      One(x) | Spread(x) → hasDecimal(x))
+    _ → self.sides.isDecimal(e)
 
-pub arithmetic(scope: Scope, state: State, at: Place, want: Type, sign: syntax.Operation, a: syntax.Expr, b: syntax.Expr) → Checked ←
-  guard isLiteralArray(a) ∨ isLiteralArray(b) else plain(scope, state, at, want, (None, None), sign, a, b)
-  (left, state) ← if isLiteral(a) then (None, state) else unlessWritten(scope, state, a)?
-  (right, state) ← if isLiteral(b) then (None, state) else unlessWritten(scope, state, b)?
-  isOwn(store: Store, side: Option typed.Expr) → Bool ← side is Some(value) ∧ innermost(store, value.ty) is Con(key, _) ∧ isOfProgram(scope, key)
+pub arithmetic(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  sign: Operation,
+  a: ParsedExpr,
+  b: ParsedExpr,
+) → Checked ←
+  guard isLiteralArray(a) ∨ isLiteralArray(b)
+    else plain(scope, state, at, want, (None, None), sign, a, b)
+  (left, state) ← if self.sides.isLiteral(a) then (None, state) else unlessWritten(scope, state, a)?
+  (right, state) ←
+    if self.sides.isLiteral(b) then (None, state) else unlessWritten(scope, state, b)?
+  isOwn(store: Store, side: Option Expr) → Bool ←
+    side is Some(value)
+      ∧ self.whole_arrays.innermost(store, value.ty) is Con(key, _)
+      ∧ self.fit.isOfProgram(scope, key)
   # A type of the program may have a line for an array on the other side.
-  guard ¬(isOwn(state.store, left) ∨ isOwn(state.store, right)) else plain(scope, state, at, want, (left, right), sign, a, b)
+  guard ¬(isOwn(state.store, left) ∨ isOwn(state.store, right))
+    else plain(scope, state, at, want, (left, right), sign, a, b)
   # Not what is wanted of a quotient: of two whole numbers ÷ gives an F64, too, and // never does.
-  wanted ← innermost(state.store, want) = f64 ∧ sign ≠ syntax.Operation.Divide ∧ sign ≠ syntax.Operation.FloorDivide
+  wanted ← self.whole_arrays.innermost(state.store, want) = self.types.f64
+    ∧ sign ≠ Operation.Divide
+    ∧ sign ≠ Operation.FloorDivide
   ((leftSide, rightSide), state) ← bothClosed(scope, state, wanted, a, b, left, right)?
   byItem(scope, state, at, want, sign, a, b, leftSide, rightSide)
 
 ## None: it is written out as an array of numbers, so its type comes later.
-unlessWritten(scope: Scope, state: State, e: syntax.Expr) → Result (Option typed.Expr, State) Mistake ←
+unlessWritten(scope: Scope, state: State, e: ParsedExpr) → Result (Option Expr, State) Mistake ←
   guard ¬isLiteralArray(e) else Ok((None, state))
   (open, state) ← unknown(state)
   (value, state) ← expr(scope, state, open, e)?
@@ -66,204 +91,435 @@ unlessWritten(scope: Scope, state: State, e: syntax.Expr) → Result (Option typ
 
 ## What is written out as an array gets its type here: F64 if there is one on any of the two sides, or if `wanted` says so.
 bothClosed(
-  scope: Scope, state: State, wanted: Bool, a: syntax.Expr, b: syntax.Expr, left: Option typed.Expr, right: Option typed.Expr)
-  → Result ((Argument, Argument), State) Mistake ←
-  isF64(store: Store, side: Option typed.Expr) → Bool ← side is Some(value) ∧ innermost(store, value.ty) = f64
-  isF64s ← hasDecimal(a) ∨ hasDecimal(b) ∨ isF64(state.store, left) ∨ isF64(state.store, right) ∨ wanted
+  scope: Scope,
+  state: State,
+  wanted: Bool,
+  a: ParsedExpr,
+  b: ParsedExpr,
+  left: Option Expr,
+  right: Option Expr,
+) → Result ((Argument, Argument), State) Mistake ←
+  isF64(store: Store, side: Option Expr) → Bool ←
+    side is Some(value) ∧ self.whole_arrays.innermost(store, value.ty) = self.types.f64
+  isF64s ←
+    hasDecimal(a) ∨ hasDecimal(b) ∨ isF64(state.store, left) ∨ isF64(state.store, right) ∨ wanted
   (leftSide, state) ← closed(scope, state, isF64s, a, left)?
   (rightSide, state) ← closed(scope, state, isF64s, b, right)?
   Ok(((leftSide, rightSide), state))
 
-closed(scope: Scope, state: State, isF64s: Bool, e: syntax.Expr, side: Option typed.Expr) → Result (Argument, State) Mistake ← match side
-  Some(value) → Ok((Argument.Done(value), state))
-  None if isLiteralArray(e) →
-    (number, state) ← if isF64s then (f64, state) else unknown(state)
-    (value, state) ← expr(scope, state, arrayLike(number, e), e)?
-    Ok((Argument.Done(value), state))
-  None → Ok((Argument.Given(e), state))
+closed(
+  scope: Scope,
+  state: State,
+  isF64s: Bool,
+  e: ParsedExpr,
+  side: Option Expr,
+) → Result (Argument, State) Mistake ←
+  match side
+    Some(value) → Ok((Argument.Done(value), state))
+    None if isLiteralArray(e) →
+      (number, state) ← if isF64s then (self.types.f64, state) else unknown(state)
+      (value, state) ← expr(scope, state, arrayLike(number, e), e)?
+      Ok((Argument.Done(value), state))
+    None → Ok((Argument.Given(e), state))
 
-arrayLike(number: Type, e: syntax.Expr) → Type ← match e.shape
-  List([One(first), .._]) → array(arrayLike(number, first))
-  _ → number
+arrayLike(number: Type, e: ParsedExpr) → Type ←
+  match e.shape
+    List([One(first), .._]) → self.types.array(arrayLike(number, first))
+    _ → number
 
 plain(
-  scope: Scope, state: State, at: Place, want: Type, known: (Option typed.Expr, Option typed.Expr), sign: syntax.Operation, a: syntax.Expr, b: syntax.Expr)
-  → Checked ←
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  known: (Option Expr, Option Expr),
+  sign: Operation,
+  a: ParsedExpr,
+  b: ParsedExpr,
+) → Checked ←
   (open, state) ← unknown(state)
-  name ← operator(sign)
-  asks: Asks ← ⟨sign: Some(name), needLine: (store, ofRight, ty) ↦ needLine(scope, store, at, name, ofRight, ty), known⟩
-  (sides, state) ← operands(scope, state, asks, if sign = syntax.Operation.Divide then open else want, a, b)?
+  name ← self.scope.operator(sign)
+  asks: Asks ← ⟨
+    sign: Some(name),
+    needLine: (store, ofRight, ty) ↦ needLine(scope, store, at, name, ofRight, ty),
+    known,
+  ⟩
+  (sides, state) ←
+    self.sides.operands(scope, state, asks, if sign = Operation.Divide then open else want, a, b)?
   match sides
-    Own(f, left, right) → apply(scope, state, at, want, f, [left, right])
+    Own(f, left, right) → self.arguments.apply(scope, state, at, want, f, [left, right])
     Items(left, right) → byItem(scope, state, at, want, sign, a, b, left, right)
     Same(left, right) →
-      needInside(scope, state.store, left)?
+      self.fit.needInside(scope, state.store, left)?
       top ← look(state.store, left.ty)
-      why ← if top is Con("String", _) then "+ adds numbers; to join texts write f\"{a}{b}\". It" else "arithmetic"
+      why ←
+        if top is Con("String", _) then "+ adds numbers; to join texts write f\"{a}{b}\". It"
+        else "arithmetic"
       state ← demand(state, ⟨at, group: "Num", ty: left.ty, why⟩)
       match sign
         Divide →
           # Whole numbers are turned into F64 here, so it has to be known now what they are.
-          state ← if top is Con("I64" | "F64", _) then state else demand(state, ⟨at, group: "÷", ty: left.ty, why: "÷"⟩)
-          float(x: typed.Expr) → typed.Expr ← if look(state.store, x.ty) = i64 then ⟨shape: typed.ExprShape.ToFloat(x), ty: f64, at: x.at⟩ else x
-          fits(scope, state, at, want, ⟨shape: typed.ExprShape.Arithmetic(sign, float(left), float(right)), ty: f64, at⟩)
+          state ←
+            if top is Con("I64" | "F64", _) then state
+            else demand(state, ⟨at, group: "÷", ty: left.ty, why: "÷"⟩)
+          float(x: Expr) → Expr ←
+            if look(state.store, x.ty) = self.types.i64 then
+              ⟨shape: ExprShape.ToFloat(x), ty: self.types.f64, at: x.at⟩
+            else x
+          self.arguments.fits(
+            scope,
+            state,
+            at,
+            want,
+            ⟨shape: ExprShape.Arithmetic(sign, float(left), float(right)), ty: self.types.f64, at⟩,
+          )
         _ →
-          state ← if sign = syntax.Operation.FloorDivide then expect(scope, state, at, i64, left.ty)? else state
-          fits(scope, state, at, want, ⟨shape: typed.ExprShape.Arithmetic(sign, left, right), ty: left.ty, at⟩)
+          state ←
+            if sign = Operation.FloorDivide then
+              self.fit.expect(scope, state, at, self.types.i64, left.ty)?
+            else state
+          self.arguments.fits(
+            scope,
+            state,
+            at,
+            want,
+            ⟨shape: ExprShape.Arithmetic(sign, left, right), ty: left.ty, at⟩,
+          )
 
 # ---------------------------------------------------------------- item by item
 
-needSameShape(store: Store, at: Place, sign: String, a: syntax.Expr, b: syntax.Expr, left: Type, right: Type) → Result Unit Mistake ←
-  (deepLeft, deepRight) ← (depth(store, left), depth(store, right))
-  isKnown ← ¬(isUnknown(store, innermost(store, left)) ∨ isUnknown(store, innermost(store, right)))
+needSameShape(
+  store: Store,
+  at: Place,
+  sign: String,
+  a: ParsedExpr,
+  b: ParsedExpr,
+  left: Type,
+  right: Type,
+) → Result Unit Mistake ←
+  (deepLeft, deepRight) ←
+    (self.whole_arrays.depth(store, left), self.whole_arrays.depth(store, right))
+  isKnown ← ¬(
+    self.types.isUnknown(store, self.whole_arrays.innermost(store, left))
+      ∨ self.types.isUnknown(store, self.whole_arrays.innermost(store, right))
+  )
   guard deepLeft > 0 ∧ deepRight > 0 ∧ deepLeft ≠ deepRight ∧ isKnown else Ok(())
-  (grid, each) ← if deepLeft > deepRight then (a, f"row {sign} {factor(b)}") else (b, f"{factor(a)} {sign} row")
-  wrong(at, f"{show(store, left)} and {show(store, right)} do not have the same shape, and nothing is repeated to make sizes fit; for each row write map({inWords(grid)}, row ↦ {each})")
+  (grid, each) ←
+    if deepLeft > deepRight then (a, f"row {sign} {self.sides.factor(b)}")
+    else (b, f"{self.sides.factor(a)} {sign} row")
+  wrong(
+    at,
+    f"{show(store, left)} and {show(store, right)} do not have the same shape, and nothing is repeated to make sizes fit; for each row write map({self.sides.inWords(grid)}, row ↦ {each})",
+  )
 
-needSameNumbers(store: Store, a: syntax.Expr, b: syntax.Expr, left: Type, right: Type) → Result Unit Mistake ←
-  stop(ty: Type, whole: syntax.Expr) → Result Unit Mistake ←
-    wrong(b.at, f"{show(store, left)} and {show(store, right)} do not mix; write {allToF64(depth(store, ty), inWords(whole))}")
-  match (innermost(store, left), innermost(store, right))
+needSameNumbers(
+  store: Store,
+  a: ParsedExpr,
+  b: ParsedExpr,
+  left: Type,
+  right: Type,
+) → Result Unit Mistake ←
+  stop(ty: Type, whole: ParsedExpr) → Result Unit Mistake ← wrong(
+    b.at,
+    f"{show(store, left)} and {show(store, right)} do not mix; write {allToF64(self.whole_arrays.depth(store, ty), self.sides.inWords(whole))}",
+  )
+  match (self.whole_arrays.innermost(store, left), self.whole_arrays.innermost(store, right))
     (Con("F64", _), Con("I64", _)) → stop(right, b)
     (Con("I64", _), Con("F64", _)) → stop(left, a)
     _ → Ok(())
 
-allToF64(n: I64, from: String) → String ← match n
-  0 → f"F64.from({from})"
-  1 → f"map({from}, F64.from)"
-  _ → f"map({from}, row ↦ {allToF64(n - 1, "row")})"
+allToF64(n: I64, from: String) → String ←
+  match n
+    0 → f"F64.from({from})"
+    1 → f"map({from}, F64.from)"
+    _ → f"map({from}, row ↦ {allToF64(n - 1, "row")})"
 
-typeOf(scope: Scope, state: State, side: Argument) → Result (Type, State) Mistake ← match side
-  Done(value) →
-    needInside(scope, state.store, value)?
-    Ok((value.ty, state))
-  Given(e) → Ok(if hasDecimal(e) then (f64, state) else unknown(state))
+typeOf(scope: Scope, state: State, side: Argument) → Result (Type, State) Mistake ←
+  match side
+    Done(value) →
+      self.fit.needInside(scope, state.store, value)?
+      Ok((value.ty, state))
+    Given(e) → Ok(if hasDecimal(e) then (self.types.f64, state) else unknown(state))
 
 ## One side of a loop: the lines before it, the array with the name of its item, what that name means, and the side as it stands in the loop.
-type InLoop ← ⟨lets: Array (typed.Pattern, typed.Expr), sources: Array (Source, String), names: Array Local, item: syntax.Expr⟩
+type InLoop ← ⟨
+  lets: Array (Pattern, Expr),
+  sources: Array (ArraySource, String),
+  names: Array Local,
+  item: ParsedExpr,
+⟩
 
-inLoop(state: State, what: String, name: String, side: Argument, e: syntax.Expr) → (InLoop, State) ← match side
-  Given(_) → (⟨lets: [], sources: [], names: [], item: e⟩, state)
-  Done(value) →
-    (own, state) ← made(state, what)
-    item: syntax.Expr ← ⟨..e, shape: syntax.ExprShape.Value(name)⟩
-    match itemType(state.store, value.ty)
-      Some(ty) →
-        (source, state) ← sourceOf(state, value)
-        (⟨lets: source.lets, sources: [(source, own)], names: [⟨name, own, ty⟩], item⟩, state)
-      None → (⟨lets: [(named(own, value.ty), value)], sources: [], names: [⟨name, own, ty: value.ty⟩], item⟩, state)
+inLoop(state: State, what: String, name: String, side: Argument, e: ParsedExpr) → (InLoop, State) ←
+  match side
+    Given(_) → (⟨lets: [], sources: [], names: [], item: e⟩, state)
+    Done(value) →
+      (own, state) ← made(state, what)
+      item: ParsedExpr ← ⟨..e, shape: ParsedExprShape.Value(name)⟩
+      match self.whole_arrays.itemType(state.store, value.ty)
+        Some(ty) →
+          (source, state) ← self.whole_arrays.sourceOf(state, value)
+          (⟨lets: source.lets, sources: [(source, own)], names: [⟨name, own, ty⟩], item⟩, state)
+        None → (
+          ⟨
+            lets: [(self.whole_arrays.named(own, value.ty), value)],
+            sources: [],
+            names: [⟨name, own, ty: value.ty⟩],
+            item,
+          ⟩,
+          state,
+        )
 
 byItem(
-  scope: Scope, state: State, at: Place, want: Type, sign: syntax.Operation, a: syntax.Expr, b: syntax.Expr, left: Argument, right: Argument) → Checked ←
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  sign: Operation,
+  a: ParsedExpr,
+  b: ParsedExpr,
+  left: Argument,
+  right: Argument,
+) → Checked ←
   (leftType, state) ← typeOf(scope, state, left)?
   (rightType, state) ← typeOf(scope, state, right)?
-  needSameShape(state.store, at, signText(operator(sign)), a, b, leftType, rightType)?
+  needSameShape(
+    state.store,
+    at,
+    self.scope.signText(self.scope.operator(sign)),
+    a,
+    b,
+    leftType,
+    rightType,
+  )?
   # // takes no F64 at all, so F64.from is no help.
-  if sign = syntax.Operation.FloorDivide then
-    if innermost(state.store, leftType) = f64 then map(expect(scope, state, a.at, i64, f64), _ ↦ ())? else ()
-    if innermost(state.store, rightType) = f64 then map(expect(scope, state, b.at, i64, f64), _ ↦ ())? else ()
+  if sign = Operation.FloorDivide then
+    if self.whole_arrays.innermost(state.store, leftType) = self.types.f64 then
+      map(self.fit.expect(scope, state, a.at, self.types.i64, self.types.f64), _ ↦ ())?
+    else ()
+    if self.whole_arrays.innermost(state.store, rightType) = self.types.f64 then
+      map(self.fit.expect(scope, state, b.at, self.types.i64, self.types.f64), _ ↦ ())?
+    else ()
   else ()
   needSameNumbers(state.store, a, b, leftType, rightType)?
   (first, state) ← inLoop(state, "left", leftItem, left, a)
   (second, state) ← inLoop(state, "right", rightItem, right, b)
   (wanted, state) ← wantedItem(state, want)
-  (body, state) ← arithmetic(bound(scope, [..first.names, ..second.names]), state, at, wanted, sign, first.item, second.item)?
-  state ← expect(scope, state, at, want, array(body.ty))?
-  Ok(loop(state, at, [..first.lets, ..second.lets], [..first.sources, ..second.sources], body, true))
+  (body, state) ← arithmetic(
+    self.scope.bound(scope, [..first.names, ..second.names]),
+    state,
+    at,
+    wanted,
+    sign,
+    first.item,
+    second.item,
+  )?
+  state ← self.fit.expect(scope, state, at, want, self.types.array(body.ty))?
+  Ok(self.whole_arrays.loop(
+    state,
+    at,
+    [..first.lets, ..second.lets],
+    [..first.sources, ..second.sources],
+    body,
+    true,
+  ))
 
 ## The same for each item of this array: `one` gets its name.
 eachItem(
-  scope: Scope, state: State, at: Place, want: Type, value: typed.Expr, item: Type, one: (Scope, State, Type, syntax.Expr) → Checked) → Checked ←
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  value: Expr,
+  item: Type,
+  one: (Scope, State, Type, ParsedExpr) → Checked,
+) → Checked ←
   (own, state) ← made(state, "item")
   (wanted, state) ← wantedItem(state, want)
-  (body, state) ← one(bound(scope, [⟨name: leftItem, own, ty: item⟩]), state, wanted, ⟨shape: syntax.ExprShape.Value(leftItem), at: value.at⟩)?
-  state ← expect(scope, state, at, want, array(body.ty))?
-  (source, state) ← sourceOf(state, value)
-  Ok(loop(state, at, source.lets, [(source, own)], body, true))
+  (body, state) ← one(
+    self.scope.bound(scope, [⟨name: leftItem, own, ty: item⟩]),
+    state,
+    wanted,
+    ⟨shape: ParsedExprShape.Value(leftItem), at: value.at⟩,
+  )?
+  state ← self.fit.expect(scope, state, at, want, self.types.array(body.ty))?
+  (source, state) ← self.whole_arrays.sourceOf(state, value)
+  Ok(self.whole_arrays.loop(state, at, source.lets, [(source, own)], body, true))
 
 # ---------------------------------------------------------------- one side
 
 ## value² is value × value, but the value is worked out once.
-pub square(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr) → Checked ←
-  guard ¬isLiteral(e) else arithmetic(scope, state, at, want, syntax.Operation.Multiply, e, e)
-  (hint, state) ← if isSome(itemType(state.store, want)) then (want, state) else unknown(state)
+pub square(scope: Scope, state: State, at: Place, want: Type, e: ParsedExpr) → Checked ←
+  guard ¬self.sides.isLiteral(e) else arithmetic(scope, state, at, want, Operation.Multiply, e, e)
+  (hint, state) ←
+    if isSome(self.whole_arrays.itemType(state.store, want)) then (want, state) else unknown(state)
   (value, state) ← expr(scope, state, hint, e)?
-  match itemType(state.store, value.ty)
-    Some(item) → eachItem(scope, state, at, want, value, item, (inner, before, wanted, one) ↦ square(inner, before, at, wanted, one))
+  match self.whole_arrays.itemType(state.store, value.ty)
+    Some(item) → eachItem(scope, state, at, want, value, item, (inner, before, wanted, one) ↦
+      square(inner, before, at, wanted, one))
     None →
       (own, state) ← made(state, "value")
-      x: syntax.Expr ← ⟨shape: syntax.ExprShape.Value(leftItem), at: value.at⟩
-      inner ← bound(scope, [⟨name: leftItem, own, ty: value.ty⟩])
-      (body, state) ← plain(inner, state, at, want, (None, None), syntax.Operation.Multiply, x, x)?
-      Ok((behind([(named(own, value.ty), value)], body), state))
+      x: ParsedExpr ← ⟨shape: ParsedExprShape.Value(leftItem), at: value.at⟩
+      inner ← self.scope.bound(scope, [⟨name: leftItem, own, ty: value.ty⟩])
+      (body, state) ← plain(inner, state, at, want, (None, None), Operation.Multiply, x, x)?
+      Ok((self.whole_arrays.behind([(self.whole_arrays.named(own, value.ty), value)], body), state))
 
-pub negative(scope: Scope, state: State, at: Place, want: Type, e: syntax.Expr) → Checked ←
+pub negative(scope: Scope, state: State, at: Place, want: Type, e: ParsedExpr) → Checked ←
   (value, state) ← expr(scope, state, want, e)?
-  match (itemType(state.store, value.ty), ownOperator(scope.world, state.store, ownNegative, value.ty))
-    (Some(item), _) → eachItem(scope, state, at, want, value, item, (inner, before, wanted, one) ↦ negative(inner, before, at, wanted, one))
-    (None, Some(f)) → apply(scope, state, at, want, f, [Argument.Done(value)])
+  match (
+    self.whole_arrays.itemType(state.store, value.ty),
+    self.scope.ownOperator(scope.world, state.store, self.scope.ownNegative, value.ty),
+  )
+    (Some(item), _) → eachItem(scope, state, at, want, value, item, (inner, before, wanted, one) ↦
+      negative(inner, before, at, wanted, one))
+    (None, Some(f)) → self.arguments.apply(scope, state, at, want, f, [Argument.Done(value)])
     (None, None) →
       own ← show(state.store, value.ty)
-      guard ¬(look(state.store, value.ty) is Con(key, _) ∧ isOfProgram(scope, key)) else
-        wrong(at, f"there is no - in front of {own}; it needs a line below the type, such as -(a: {own}) ← …")
-      needInside(scope, state.store, value)?
-      Ok((⟨shape: typed.ExprShape.Negative(value), ty: value.ty, at⟩, demand(state, ⟨at, group: "Num", ty: value.ty, why: "-"⟩)))
+      guard ¬(look(state.store, value.ty) is Con(key, _) ∧ self.fit.isOfProgram(scope, key)) else
+        wrong(
+          at,
+          f"there is no - in front of {own}; it needs a line below the type, such as -(a: {own}) ← …",
+        )
+      self.fit.needInside(scope, state.store, value)?
+      Ok((
+        ⟨shape: ExprShape.Negative(value), ty: value.ty, at⟩,
+        demand(state, ⟨at, group: "Num", ty: value.ty, why: "-"⟩),
+      ))
 
 # ---------------------------------------------------------------- the product of two matrices
 
 ## a @ b: for each row of a, the sum of row × b, or one such sum for each column of b.
-pub product(scope: Scope, state: State, at: Place, want: Type, a: syntax.Expr, b: syntax.Expr) → Checked ←
+pub product(
+  scope: Scope,
+  state: State,
+  at: Place,
+  want: Type,
+  a: ParsedExpr,
+  b: ParsedExpr,
+) → Checked ←
   (first, state) ← unlessWritten(scope, state, a)?
   (second, state) ← unlessWritten(scope, state, b)?
-  (sides, state) ← bothClosed(scope, state, innermost(state.store, want) = f64, a, b, first, second)?
+  (sides, state) ← bothClosed(
+    scope,
+    state,
+    self.whole_arrays.innermost(state.store, want) = self.types.f64,
+    a,
+    b,
+    first,
+    second,
+  )?
   (left, right) ← match sides
     (Done(left), Done(right)) → (left, right)
-    (Given(_), _) | (_, Given(_)) → impossible("only a number written out stays open, and unlessWritten has looked at it")
-  needInside(scope, state.store, left)?
-  needInside(scope, state.store, right)?
-  match (depth(state.store, left.ty), depth(state.store, right.ty))
+    (Given(_), _) | (_, Given(_)) →
+      impossible("only a number written out stays open, and unlessWritten has looked at it")
+  self.fit.needInside(scope, state.store, left)?
+  self.fit.needInside(scope, state.store, right)?
+  match (
+    self.whole_arrays.depth(state.store, left.ty),
+    self.whole_arrays.depth(state.store, right.ty),
+  )
     (2, 1 | 2) → ()
-    (1, 1) → wrong(at, f"@ is the product of a matrix and a matrix or an array; for two arrays write sum({factor(a)} × {factor(b)})")?
-    (1, 2) → wrong(at, f"@ has the matrix on its left side; write transpose({inWords(b)}) @ {inWords(a)}")?
+    (1, 1) → wrong(
+      at,
+      f"@ is the product of a matrix and a matrix or an array; for two arrays write sum({self.sides.factor(a)} × {self.sides.factor(b)})",
+    )?
+    (1, 2) → wrong(
+      at,
+      f"@ has the matrix on its left side; write transpose({self.sides.inWords(b)}) @ {self.sides.inWords(a)}",
+    )?
     _ →
       (one, other) ← (show(state.store, left.ty), show(state.store, right.ty))
-      wrong(at, f"@ is the product of a matrix, such as an Array (Array F64), and a matrix or an array, not of {one} and {other}")?
+      wrong(
+        at,
+        f"@ is the product of a matrix, such as an Array (Array F64), and a matrix or an array, not of {one} and {other}",
+      )?
   needSameNumbers(state.store, a, b, left.ty, right.ty)?
-  (rowType, otherType) ← (must(itemType(state.store, left.ty)), must(itemType(state.store, right.ty)))
-  local(own: String, ty: Type) → typed.Expr ← ⟨shape: typed.ExprShape.Local(own), ty, at⟩
-  line(id: String, types: Array Type, arguments: Array typed.Expr) → (typed.Pattern, typed.Expr) ← (anyUnit, called(at, id, types, arguments, unit))
+  (rowType, otherType) ← (
+    must(self.whole_arrays.itemType(state.store, left.ty)),
+    must(self.whole_arrays.itemType(state.store, right.ty)),
+  )
+  local(own: String, ty: Type) → Expr ← ⟨shape: ExprShape.Local(own), ty, at⟩
+  line(id: String, types: Array Type, arguments: Array Expr) → (Pattern, Expr) ←
+    (self.whole_arrays.anyUnit, self.whole_arrays.called(at, id, types, arguments, self.types.unit))
   (rowsOwn, state) ← made(state, "rows")
   (otherOwn, state) ← made(state, "other")
   (rows, other) ← (local(rowsOwn, left.ty), local(otherOwn, right.ty))
   lets ← [
-    (named(rowsOwn, left.ty), left), (named(otherOwn, right.ty), right),
-    line("Array.canMultiply", [must(itemType(state.store, rowType)), otherType], [rows, other])]
-  (value, state) ← match itemType(state.store, otherType)
-    None → eachRow(state, at, lets, rows, rowType, (before, row) ↦ sumOfProducts(scope, before, at, a, b, row, other))?
+    (self.whole_arrays.named(rowsOwn, left.ty), left),
+    (self.whole_arrays.named(otherOwn, right.ty), right),
+    line(
+      "Array.canMultiply",
+      [must(self.whole_arrays.itemType(state.store, rowType)), otherType],
+      [rows, other],
+    ),
+  ]
+  (value, state) ← match self.whole_arrays.itemType(state.store, otherType)
+    None → eachRow(state, at, lets, rows, rowType, (before, row) ↦
+      sumOfProducts(scope, before, at, a, b, row, other))?
     Some(number) →
       (own, state) ← made(state, "columns")
-      columns ← (named(own, right.ty), called(at, "Array.columns", [number], [other], right.ty))
-      eachRow(state, at, [..lets, line("Array.isEven", [number], [other]), columns], rows, rowType, (before, row) ↦
-        eachRow(before, at, [], local(own, right.ty), otherType, (inside, column) ↦ sumOfProducts(scope, inside, at, a, b, row, column)))?
-  Ok((value, expect(scope, state, at, want, value.ty)?))
+      columns ← (
+        self.whole_arrays.named(own, right.ty),
+        self.whole_arrays.called(at, "Array.columns", [number], [other], right.ty),
+      )
+      eachRow(
+        state,
+        at,
+        [..lets, line("Array.isEven", [number], [other]), columns],
+        rows,
+        rowType,
+        (before, row) ↦
+          eachRow(before, at, [], local(own, right.ty), otherType, (inside, column) ↦
+            sumOfProducts(scope, inside, at, a, b, row, column)),
+      )?
+  Ok((value, self.fit.expect(scope, state, at, want, value.ty)?))
 
 eachRow(
-  state: State, at: Place, lets: Array (typed.Pattern, typed.Expr), all: typed.Expr, ty: Type, make: (State, typed.Expr) → Checked) → Checked ←
+  state: State,
+  at: Place,
+  lets: Array (Pattern, Expr),
+  all: Expr,
+  ty: Type,
+  make: (State, Expr) → Checked,
+) → Checked ←
   (own, state) ← made(state, "row")
-  (source, state) ← sourceOf(state, all)
-  (body, state) ← make(state, ⟨shape: typed.ExprShape.Local(own), ty, at⟩)?
-  Ok(loop(state, at, lets, [(source, own)], body, true))
+  (source, state) ← self.whole_arrays.sourceOf(state, all)
+  (body, state) ← make(state, ⟨shape: ExprShape.Local(own), ty, at⟩)?
+  Ok(self.whole_arrays.loop(state, at, lets, [(source, own)], body, true))
 
-sumOfProducts(scope: Scope, state: State, at: Place, a: syntax.Expr, b: syntax.Expr, row: typed.Expr, column: typed.Expr) → Checked ←
-  (leftType, rightType) ← (must(itemType(state.store, row.ty)), must(itemType(state.store, column.ty)))
+sumOfProducts(
+  scope: Scope,
+  state: State,
+  at: Place,
+  a: ParsedExpr,
+  b: ParsedExpr,
+  row: Expr,
+  column: Expr,
+) → Checked ←
+  (leftType, rightType) ← (
+    must(self.whole_arrays.itemType(state.store, row.ty)),
+    must(self.whole_arrays.itemType(state.store, column.ty)),
+  )
   (left, state) ← made(state, "left")
   (right, state) ← made(state, "right")
-  inner ← bound(scope, [⟨name: leftItem, own: left, ty: leftType⟩, ⟨name: rightItem, own: right, ty: rightType⟩])
-  value(side: syntax.Expr, name: String) → syntax.Expr ← ⟨..side, shape: syntax.ExprShape.Value(name)⟩
+  inner ← self.scope.bound(
+    scope,
+    [⟨name: leftItem, own: left, ty: leftType⟩, ⟨name: rightItem, own: right, ty: rightType⟩],
+  )
+  value(side: ParsedExpr, name: String) → ParsedExpr ← ⟨..side, shape: ParsedExprShape.Value(name)⟩
   (open, state) ← unknown(state)
-  (body, state) ← plain(inner, state, at, open, (None, None), syntax.Operation.Multiply, value(a, leftItem), value(b, rightItem))?
-  (first, state) ← sourceOf(state, row)
-  (second, state) ← sourceOf(state, column)
-  (products, state) ← loop(state, at, [], [(first, left), (second, right)], body, false)
+  (body, state) ← plain(
+    inner,
+    state,
+    at,
+    open,
+    (None, None),
+    Operation.Multiply,
+    value(a, leftItem),
+    value(b, rightItem),
+  )?
+  (first, state) ← self.whole_arrays.sourceOf(state, row)
+  (second, state) ← self.whole_arrays.sourceOf(state, column)
+  (products, state) ←
+    self.whole_arrays.loop(state, at, [], [(first, left), (second, right)], body, false)
   (whole, state) ← unknown(state)
-  libraryCall(scope, state, at, whole, "Array.sum", [Argument.Done(products)])
+  self.arguments.libraryCall(scope, state, at, whole, "Array.sum", [Argument.Done(products)])

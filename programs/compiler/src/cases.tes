@@ -1,60 +1,66 @@
 # Which case a name means. Where a case is made its type stands in front, as in Edge.Skip; in a pattern the type is known, so Skip is enough.
 
-use self.lexer (Mistake, Place)
-use self.scope (
-  World, has, imported, inFile, isForeign, isHidden, isPub, isUpperName, needModule, needPub, ofFile, opaqueWords,
-  isJson, isUnnamed, recordWords, splitName, Signature)
-use self.types (Store, Type, belowId, isKinds, isUnknown, splitFile)
-
 ## owner: the type that it belongs to, and vars the parameters of that.
 pub type Case ← ⟨owner: String, vars: Array String, tag: I64, parts: Array Type⟩
 
 ## The case of this type with this name.
-pub caseIn(world: World, key: String, name: String) → Option Case ← match entry(world.table, key)
-  Some(declared) →
-    all ← if declared.shape is Cases(all) then all else []
-    map(findIndex(all, ((case, _)) ↦ case = name), tag ↦ ⟨owner: key, vars: declared.params, tag, parts: all[tag].1⟩)
-  None → None
+pub caseIn(world: World, key: String, name: String) → Option Case ←
+  match entry(world.table, key)
+    Some(declared) →
+      all ← if declared.shape is Cases(all) then all else []
+      map(findIndex(all, ((case, _)) ↦ case = name), tag ↦
+        ⟨owner: key, vars: declared.params, tag, parts: all[tag].1⟩)
+    None → None
 
-caseNames(world: World, key: String) → Array String ← match must(entry(world.table, key)).shape
-  Cases(all) → map(all, ((case, _)) ↦ case)
-  Record(_) | Basic → []
+caseNames(world: World, key: String) → Array String ←
+  match must(entry(world.table, key)).shape
+    Cases(all) → map(all, ((case, _)) ↦ case)
+    Record(_) | Basic → []
 
 ## These stand without their type wherever they are made. So does the only case of a type, if both have the same name: Cents(250).
-alwaysShort ← Dict.from([("Some", "Option"), ("None", "Option"), ("Ok", "Result"), ("Err", "Result")])
+alwaysShort ←
+  Dict.from([("Some", "Option"), ("None", "Option"), ("Ok", "Result"), ("Err", "Result")])
 
 ## Edge.Skip: the type and the case. shapes.Dot has no type in front, only a file.
-pub splitCase(name: String) → Option (String, String) ← match split(name, ".")
-  [..owner, case] if isUpperName(join(owner, ".")) → Some((join(owner, "."), case))
-  _ → None
+pub splitCase(name: String) → Option (String, String) ←
+  match split(name, ".")
+    [..owner, case] if self.scope.isUpperName(join(owner, ".")) → Some((join(owner, "."), case))
+    _ → None
 
 ## The type that this name means here, as it stands in the table. None: there is none.
 pub typeKey(world: World, at: Place, typ: String) → Result (Option String) Mistake ←
-  (names, own, isHere) ← match ofFile(world, typ)
+  (names, own, isHere) ← match self.scope.ofFile(world, typ)
     Some((other, own)) →
-      if has(other.names, "type", own) then needPub(world, other, at, "type", own)? else ()
+      if self.scope.has(other.names, "type", own) then
+        self.scope.needPub(world, other, at, "type", own)?
+      else ()
       (other.names, own, false)
-    None → (world.file.names, getOr(imported(world, "type", typ), typ), true)
+    None → (world.file.names, getOr(self.scope.imported(world, "type", typ), typ), true)
   match (names.types[own], names.aliases[own])
     (Some(key), _) → Ok(Some(key))
-    (None, Some(⟨target: ⟨shape: Applied(target, _), at: _⟩, home, vars: _⟩)) → typeKey(inFile(world, home), at, target)
+    (None, Some(⟨target: ⟨shape: Applied(target, _), at: _⟩, home, vars: _⟩)) →
+      typeKey(self.scope.inFile(world, home), at, target)
     _ → Ok(if isHere ∧ isOfLibrary(world, own) then Some(own) else None)
 
-isOfLibrary(world: World, typ: String) → Bool ← typ ∈ world.library.types ∧ ¬isHidden(world, "type", typ)
+isOfLibrary(world: World, typ: String) → Bool ←
+  typ ∈ world.library.types ∧ ¬self.scope.isHidden(world, "type", typ)
 
 ## by: how the file calls the type, where it tries to make such a value.
 pub needSeen(world: World, at: Place, key: String, by: Option String) → Result Unit Mistake ←
-  if isForeign(world, key) then Err(⟨at, message: f"{opaqueWords(key)}{getOr(map(by, giver(world, key, _)), "")}"⟩) else Ok(())
+  if self.scope.isForeign(world, key) then
+    Err(⟨at, message: f"{self.scope.opaqueWords(key)}{getOr(map(by, giver(world, key, _)), "")}"⟩)
+  else Ok(())
 
-isAnywhere(ty: Type, key: String) → Bool ← match ty
-  Con(name, parts) → name = key ∨ any(parts, isAnywhere(_, key))
-  Tuple(parts) → any(parts, isAnywhere(_, key))
-  Fun(params, result) → any([result, ..params], isAnywhere(_, key))
-  _ → false
+isAnywhere(ty: Type, key: String) → Bool ←
+  match ty
+    Con(name, parts) → name = key ∨ any(parts, isAnywhere(_, key))
+    Tuple(parts) → any(parts, isAnywhere(_, key))
+    Fun(params, result) → any([result, ..params], isAnywhere(_, key))
+    _ → false
 
 ## How this file gets a value of an opaque type, which it calls `typ`: a function with pub in the file of that type, one that needs no such value itself.
 giver(world: World, key: String, typ: String) → String ←
-  (file, _) ← splitFile(key)
+  (file, _) ← self.types.splitFile(key)
   isIt(ty: Type) → Bool ← ty is Con(name, _) ∧ name = key
   one(place: I64, name: String, f: Signature) → Option ((I64, I64, String), String) ←
     call ← f"; {name}({if isEmpty(f.params) then "" else "…"}) gives one"
@@ -64,32 +70,40 @@ giver(world: World, key: String, typ: String) → String ←
       Con("Option", [ty]) if isIt(ty) → Some(((1, place, name), f"{call}, in an Option"))
       Con("Result", [ty, .._]) if isIt(ty) → Some(((1, place, name), f"{call}, in a Result"))
       _ → None
-  start ← belowId(key, "")
+  start ← self.types.belowId(key, "")
   below ← filterMap(entries(world.below), ((id, f)) ↦ match stripPrefix(id, start)
-    Some(name) if f.isOpen ∧ ¬isJson(name) ∧ ¬isUnnamed(name) → one(0, f"{typ}.{name}", f.signature)
+    Some(name) if f.isOpen ∧ ¬self.scope.isJson(name) ∧ ¬self.scope.isUnnamed(name) →
+      one(0, f"{typ}.{name}", f.signature)
     _ → None)
-  own ← filterMap(entries(world.file.names.functions), ((name, f)) ↦ if splitFile(f.id).0 = file then one(1, name, f) else None)
+  own ← filterMap(entries(world.file.names.functions), ((name, f)) ↦
+    if self.types.splitFile(f.id).0 = file then one(1, name, f) else None)
   theirs ← match if file ∈ world.file.uses then world.files[file] else None
     Some(other) → filterMap(entries(other.names.functions), ((name, f)) ↦
-      if isPub(other.names, "value", name) ∧ splitFile(f.id).0 = file then one(1, f"{file}.{name}", f) else None)
+      if self.scope.isPub(other.names, "value", name) ∧ self.types.splitFile(f.id).0 = file then
+        one(1, f"{file}.{name}", f)
+      else None)
     None → []
   match min([..below, ..own, ..theirs])
     Some((_, words)) → words
     None → ""
 
 ## Has this file a type of its own with the name of one of the library? Then that one has no name here.
-hides(world: World, typ: String) → Bool ← ¬world.inLibrary ∧ has(world.file.names, "type", typ)
+hides(world: World, typ: String) → Bool ←
+  ¬world.inLibrary ∧ self.scope.has(world.file.names, "type", typ)
 
 ## All types with this case, as this file writes them, with their keys: those of the program, and those of the library.
 typesWithCase(world: World, name: String) → (Array (String, String), Array (String, String)) ←
-  holds(key: String) → Bool ← ¬isForeign(world, key) ∧ isSome(caseIn(world, key, name))
-  own ← if world.inLibrary then [] else filter(entries(world.file.names.types), ((_, key)) ↦ holds(key))
+  holds(key: String) → Bool ← ¬self.scope.isForeign(world, key) ∧ isSome(caseIn(world, key, name))
+  own ←
+    if world.inLibrary then [] else filter(entries(world.file.names.types), ((_, key)) ↦ holds(key))
   isOwn(key: String) → Bool ← any(own, ((_, other)) ↦ other = key)
   others ← flatMap(if world.inLibrary then [] else items(world.file.uses), m ↦
     names ← must(world.files[m]).names
-    found ← filter(entries(names.types), ((typ, key)) ↦ holds(key) ∧ isPub(names, "type", typ) ∧ ¬isOwn(key))
+    found ← filter(entries(names.types), ((typ, key)) ↦
+      holds(key) ∧ self.scope.isPub(names, "type", typ) ∧ ¬isOwn(key))
     map(found, ((typ, key)) ↦ (f"{m}.{typ}", key)))
-  library ← filter(entries(world.library.types), ((typ, key)) ↦ holds(key) ∧ ¬isHidden(world, "type", typ) ∧ ¬hides(world, typ))
+  library ← filter(entries(world.library.types), ((typ, key)) ↦
+    holds(key) ∧ ¬self.scope.isHidden(world, "type", typ) ∧ ¬hides(world, typ))
   (sort([..own, ..others]), sort(library))
 
 theCases(world: World, key: String) → String ←
@@ -100,77 +114,104 @@ theCases(world: World, key: String) → String ←
     [..first, last] → f"its cases are {join(first, ", ")} and {last}"
 
 ## Edge.Skip or Side.Skip, but money.Cents if that is the only case of this type.
-ways(world: World, own: String, types: Array (String, String)) → String ←
-  join(map(types, ((typ, key)) ↦ if caseNames(world, key) = [splitName(typ).1] then typ else f"{typ}.{own}"), " or ")
+ways(world: World, own: String, types: Array (String, String)) → String ← join(
+  map(types, ((typ, key)) ↦
+    if caseNames(world, key) = [self.scope.splitName(typ).1] then typ else f"{typ}.{own}"),
+  " or ",
+)
 
 ## How this file makes the case `own` of the type that is wanted, if that has one.
-wantedWay(world: World, store: Store, want: Type, own: String) → Option String ← match look(store, want)
-  Con(key, _) if isSome(caseIn(world, key, own)) ∧ ¬isForeign(world, key) →
-    (mine, library) ← typesWithCase(world, own)
-    (file, typ) ← splitFile(key)
-    match find([..mine, ..library], ((_, other)) ↦ other = key)
-      Some(one) → Some(ways(world, own, [one]))
-      None if file = "" → None
-      None → Some(f"'use self.{file} ({typ})' at the top and then {ways(world, own, [(typ, key)])}")
-  _ → None
+wantedWay(world: World, store: Store, want: Type, own: String) → Option String ←
+  match look(store, want)
+    Con(key, _) if isSome(caseIn(world, key, own)) ∧ ¬self.scope.isForeign(world, key) →
+      (mine, library) ← typesWithCase(world, own)
+      (file, typ) ← self.types.splitFile(key)
+      match find([..mine, ..library], ((_, other)) ↦ other = key)
+        Some(one) → Some(ways(world, own, [one]))
+        None if file = "" → None
+        None →
+          Some(f"'use self.{file} ({typ})' at the top and then {ways(world, own, [(typ, key)])}")
+    _ → None
 
 ## type Row ← Array Shape.
-isSecondName(world: World, typ: String) → Bool ← match ofFile(world, typ)
-  Some((other, own)) → own ∈ other.names.aliases
-  None → typ ∈ world.file.names.aliases
+isSecondName(world: World, typ: String) → Bool ←
+  match self.scope.ofFile(world, typ)
+    Some((other, own)) → own ∈ other.names.aliases
+    None → typ ∈ world.file.names.aliases
 
 ## want: the type that is wanted there, if anybody knows; only for the message.
-ofType(world: World, at: Place, typ: String, name: String, want: Option (Store, Type)) → Result Case Mistake ← match typeKey(world, at, typ)?
-  None if isSecondName(world, typ) → Err(⟨at, message: f"{typ} has no cases"⟩)
-  None →
-    if isNone(ofFile(world, typ)) then needModule(world, at, typ)? else ()
-    instead ← match want
-      Some((store, want)) if wantedWay(world, store, want, name) is Some(way) → f"; write {way}"
-      _ → ""
-    Err(⟨at, message: f"there is no type {typ}{instead}"⟩)
-  Some(key) →
-    needSeen(world, at, key, map(want, _ ↦ typ))?
-    match caseIn(world, key, name)
-      Some(case) → Ok(case)
-      None if isEmpty(caseNames(world, key)) → Err(⟨at, message: f"{typ} has no cases"⟩)
-      None → Err(⟨at, message: f"{typ} has no case {name}; {theCases(world, key)}"⟩)
+ofType(
+  world: World,
+  at: Place,
+  typ: String,
+  name: String,
+  want: Option (Store, Type),
+) → Result Case Mistake ←
+  match typeKey(world, at, typ)?
+    None if isSecondName(world, typ) → Err(⟨at, message: f"{typ} has no cases"⟩)
+    None →
+      if isNone(self.scope.ofFile(world, typ)) then self.scope.needModule(world, at, typ)? else ()
+      instead ← match want
+        Some((store, want)) if wantedWay(world, store, want, name) is Some(way) → f"; write {way}"
+        _ → ""
+      Err(⟨at, message: f"there is no type {typ}{instead}"⟩)
+    Some(key) →
+      needSeen(world, at, key, map(want, _ ↦ typ))?
+      match caseIn(world, key, name)
+        Some(case) → Ok(case)
+        None if isEmpty(caseNames(world, key)) → Err(⟨at, message: f"{typ} has no cases"⟩)
+        None → Err(⟨at, message: f"{typ} has no case {name}; {theCases(world, key)}"⟩)
 
 ## Some, or the only case of a type with the same name: Cents, or money.Cents for that of another file.
-pub shortCase(world: World, at: Place, name: String, isMade: Bool) → Result (Option Case) Mistake ← match alwaysShort[name]
-  Some(key) → Ok(caseIn(world, key, name))
-  None → match typeKey(world, at, name)?
-    Some(key) if caseNames(world, key) = [splitName(name).1] →
-      needSeen(world, at, key, if isMade then Some(name) else None)?
-      Ok(caseIn(world, key, splitName(name).1))
-    _ → Ok(None)
+pub shortCase(world: World, at: Place, name: String, isMade: Bool) → Result (Option Case) Mistake ←
+  match alwaysShort[name]
+    Some(key) → Ok(caseIn(world, key, name))
+    None → match typeKey(world, at, name)?
+      Some(key) if caseNames(world, key) = [self.scope.splitName(name).1] →
+        needSeen(world, at, key, if isMade then Some(name) else None)?
+        Ok(caseIn(world, key, self.scope.splitName(name).1))
+      _ → Ok(None)
 
 noCase(world: World, at: Place, name: String, isMade: Bool) → Mistake ←
-  (_, own) ← splitName(name)
+  (_, own) ← self.scope.splitName(name)
   wrong(message: String) → Mistake ← ⟨at, message⟩
   holds(key: String) → Bool ← isSome(caseIn(world, key, own))
   # Of an opaque type that is imported by name.
-  hidden ← sort(filterMap(entries(world.file.names.types), ((typ, key)) ↦ if isForeign(world, key) ∧ holds(key) then Some((key, typ)) else None))
-  opaque(key: String, typ: String) → Mistake ← wrong(f"{opaqueWords(key)}{if isMade then giver(world, key, typ) else ""}")
-  there ← match ofFile(world, name)
+  hidden ← sort(filterMap(entries(world.file.names.types), ((typ, key)) ↦
+    if self.scope.isForeign(world, key) ∧ holds(key) then Some((key, typ)) else None))
+  opaque(key: String, typ: String) → Mistake ←
+    wrong(f"{self.scope.opaqueWords(key)}{if isMade then giver(world, key, typ) else ""}")
+  there ← match self.scope.ofFile(world, name)
     Some((other, _)) →
       all ← sort(filter(entries(other.names.types), ((_, key)) ↦ holds(key)))
-      map(tryMap(all, ((typ, key)) ↦
-        needSeen(world, at, key, if isMade then Some(f"{other.name}.{typ}") else None)?
-        needPub(world, other, at, "type", typ)), _ ↦ ())
-    None → needModule(world, at, name)
+      map(
+        tryMap(all, ((typ, key)) ↦
+          needSeen(world, at, key, if isMade then Some(f"{other.name}.{typ}") else None)?
+          self.scope.needPub(world, other, at, "type", typ)),
+        _ ↦ (),
+      )
+    None → self.scope.needModule(world, at, name)
   match (hidden, there, typeKey(world, at, name))
     ([(key, typ), .._], _, _) → opaque(key, typ)
     (_, Err(mistake), _) | (_, _, Err(mistake)) → mistake
-    (_, _, Ok(Some(key))) if isForeign(world, key) → opaque(key, name)
-    (_, _, Ok(Some(key))) if ¬isEmpty(caseNames(world, key)) → wrong(f"{name} is a type; {theCases(world, key)}")
-    (_, _, Ok(Some(key))) if recordWords(world, key, name) is Some(words) → wrong(words)
-    _ → match ofFile(world, name)
+    (_, _, Ok(Some(key))) if self.scope.isForeign(world, key) → opaque(key, name)
+    (_, _, Ok(Some(key))) if ¬isEmpty(caseNames(world, key)) →
+      wrong(f"{name} is a type; {theCases(world, key)}")
+    (_, _, Ok(Some(key))) if self.scope.recordWords(world, key, name) is Some(words) → wrong(words)
+    _ → match self.scope.ofFile(world, name)
       Some((other, _)) → wrong(f"there is no case {own} in {other.name}.tes")
       None → wrong(f"there is no case {name}")
 
 ## A case where it is made. want: the type that is wanted there.
-pub findCase(world: World, store: Store, at: Place, want: Type, name: String) → Result Case Mistake ←
-  refused(way: String) → Result Case Mistake ← Err(⟨at, message: f"write {way}: a case is made with its type in front"⟩)
+pub findCase(
+  world: World,
+  store: Store,
+  at: Place,
+  want: Type,
+  name: String,
+) → Result Case Mistake ←
+  refused(way: String) → Result Case Mistake ←
+    Err(⟨at, message: f"write {way}: a case is made with its type in front"⟩)
   if splitCase(name) is Some((typ, own)) then ofType(world, at, typ, own, Some((store, want)))
   else
     short ← shortCase(world, at, name, true)?
@@ -178,22 +219,34 @@ pub findCase(world: World, store: Store, at: Place, want: Type, name: String) �
     isOther ← match short
       Some(case) → look(store, want) is Con(key, _) ∧ key ≠ case.owner
       None → true
-    match (short, if isOther then wantedWay(world, store, want, splitName(name).1) else None)
+    match (
+      short,
+      if isOther then wantedWay(world, store, want, self.scope.splitName(name).1) else None,
+    )
       (_, Some(way)) → refused(way)
       (Some(case), None) → Ok(case)
       (None, None) →
-        (_, own) ← splitName(name)
+        (_, own) ← self.scope.splitName(name)
         (mine, library) ← typesWithCase(world, own)
         all ← [..mine, ..library]
         if isEmpty(all) then Err(noCase(world, at, name, true)) else refused(ways(world, own, all))
 
 ## A case in a pattern for a value of the type ty: Skip, and Edge.Skip too. The known type decides; if it is not known yet, the full name has to stand there.
-pub caseInPattern(world: World, store: Store, at: Place, ty: Type, name: String) → Result Case Mistake ←
-  (front, own) ← splitName(name)
+pub caseInPattern(
+  world: World,
+  store: Store,
+  at: Place,
+  ty: Type,
+  name: String,
+) → Result Case Mistake ←
+  (front, own) ← self.scope.splitName(name)
   wrong(message: String) → Result Case Mistake ← Err(⟨at, message⟩)
   if splitCase(name) is Some((typ, case)) then ofType(world, at, typ, case, None)
   else match look(store, ty)
-    Con(key, _) if ¬isKinds(key) ∧ entry(world.table, key) is Some(declared) ∧ declared.shape is Cases(_) →
+    Con(key, _) if ¬self.types.isKinds(key) ∧ entry(
+      world.table,
+      key,
+    ) is Some(declared) ∧ declared.shape is Cases(_) →
       needSeen(world, at, key, None)?
       match caseIn(world, key, own)
         # Ok for an Option: what fits says how to get there.
@@ -207,17 +260,19 @@ pub caseInPattern(world: World, store: Store, at: Place, ty: Type, name: String)
     _ → byName(world, store, at, ty, name)
 
 byName(world: World, store: Store, at: Place, ty: Type, name: String) → Result Case Mistake ←
-  (_, own) ← splitName(name)
+  (_, own) ← self.scope.splitName(name)
   (mine, library) ← typesWithCase(world, own)
   all ← if isEmpty(mine) then library else mine
-  ask(some: Array (String, String)) → Result Case Mistake ←
-    Err(⟨at, message: f"the type of this value is not known here; write {join(map(some, ((typ, _)) ↦ f"{typ}.{own}"), " or ")}"⟩)
+  ask(some: Array (String, String)) → Result Case Mistake ← Err(⟨
+    at,
+    message: f"the type of this value is not known here; write {join(map(some, ((typ, _)) ↦ f"{typ}.{own}"), " or ")}",
+  ⟩)
   match (shortCase(world, at, name, false)?, all)
     # Some, or Cents as the only case of Cents: that is its full name, also if other types have such a case.
     (Some(case), _) → Ok(case)
     (None, []) → Err(noCase(world, at, name, false))
     # Never a search: another type with this case, added somewhere, would change what a good program means or stop it.
-    _ if isUnknown(store, ty) → ask([..mine, ..library])
+    _ if self.types.isUnknown(store, ty) → ask([..mine, ..library])
     # From here on it is a mistake: what fits says which.
     (None, [(_, key)]) → Ok(must(caseIn(world, key, own)))
     _ → Err(⟨at, message: f"{show(store, ty)} has no case {own}"⟩)

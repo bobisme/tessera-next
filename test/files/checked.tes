@@ -1,9 +1,6 @@
 # Everything that the type checker in Tessera knows so far (programs/compiler): names, declarations, plain expressions. The suite compares what it
 # makes of each definition here with OCaml, so nothing in this file may be a `match`, a lambda or a promise.
 
-use std.date
-use std.date (Date)
-
 type Place ← ⟨name: String, at: (F64, F64), notes: Array String ← [], near: Option Place ← None⟩
 type Kind ← Small | Large(I64) | Named(String, Place)
 type Level ← Low < Middle < High
@@ -58,9 +55,9 @@ length2(m: Meter) → Meter ← -(m + m) × 2.0 + 0.5 × twice(m)
 
 wait(n: I64) → Result I64 String ← if n < 0 then Err(f"{n} is negative") else Ok(n)
 
-year(day: Date) → I64 ← day.year + limit
+year(day: std.date.Date) → I64 ← day.year + limit
 
-shown(kind: Kind, day: Date) → Unit ←
+shown(kind: Kind, day: std.date.Date) → Unit ←
   ()
   ()
 

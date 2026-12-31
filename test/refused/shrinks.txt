@@ -80,12 +80,11 @@ again ← f
 -- 2:11: shrinks is built only for a function that calls itself, and f uses again, which leads back to f; leave it out
 
 == no effects
-use std.io
 f(n: I64) → Result Unit IOError
   uses stdout
-  shrinks if io.print("a") = Ok(()) then 1 else 0
+  shrinks if std.io.print("a") = Ok(()) then 1 else 0
   ← if n = 0 then Ok(()) else f(n - 1)
--- 4:14: io.print uses stdout, and a condition in a signature has no effects
+-- 3:14: io.print uses stdout, and a condition in a signature has no effects
 
 == an operator
 type Money ← Cents(I64)

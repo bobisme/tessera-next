@@ -28,12 +28,10 @@ f(o: Out) → Out ← ⟨..o, inner.a: d⟩
 -- 8:34: expected I64, got Out → Out
 
 == a path goes only through records
-use std.date (Date)
-use std.fs
 type In ← ⟨a: I64, b: I64⟩
 type Shape ← Dot(In) | Nothing
 type Pair a ← ⟨one: a, two: a⟩
-type Out ← ⟨maybe: Option In, list: Array In, dict: Dict String In, sum: Result In String, shape: Shape, f: I64 → In, pair: (In, In), day: Date, info: fs.Info, set: Set I64, deep: Pair (Option In)⟩
+type Out ← ⟨maybe: Option In, list: Array In, dict: Dict String In, sum: Result In String, shape: Shape, f: I64 → In, pair: (In, In), day: std.date.Date, info: std.fs.Info, set: Set I64, deep: Pair (Option In)⟩
 a(o: Out) → Out ← ⟨..o, maybe.a: 1⟩
 b(o: Out) → Out ← ⟨..o, list.a: 1⟩
 c(o: Out) → Out ← ⟨..o, dict.a: 1⟩
@@ -48,20 +46,20 @@ k(o: Out) → Out ← ⟨..o, deep.one.a: 1⟩
 l(o: Out) → Out ← ⟨..o, maybe.c: 1⟩
 m(p: Pair a) → Pair a ← ⟨..p, one.a: 1⟩
 n(o: Out, p: Out) → Out ← ⟨..if true then o else p, list.a: 1⟩
--- 7:34: maybe is of the type Option In, and a path goes only through records; write maybe: map(o.maybe, x ↦ ⟨..x, a: …⟩)
--- 8:33: list is of the type Array In, and a path goes only through records; for each item write list: map(o.list, x ↦ ⟨..x, a: …⟩), and for one item update(o.list, i, x ↦ …)
--- 9:33: dict is of the type Dict String In, and a path goes only through records; for each value write dict: mapValues(o.dict, x ↦ ⟨..x, a: …⟩)
--- 10:32: sum is of the type Result In String, and a path goes only through records; write sum: map(o.sum, x ↦ ⟨..x, a: …⟩)
--- 11:34: shape is of the type Shape, and a path goes only through records; take o.shape apart with match, and write the new one behind shape:
--- 12:30: f is of the type I64 → In, which is no record
--- 13:33: pair is of the type (In, In), which is no record
--- 14:35: day is of the type date.Date, which is no record
--- 15:36: info is of the type fs.Info, which is no record
--- 16:32: set is of the type Set I64, which is no record
--- 17:37: deep.one is of the type Option In, and a path goes only through records; write deep.one: map(o.deep.one, x ↦ ⟨..x, a: …⟩)
--- 18:34: maybe is of the type Option In, which is no record
--- 19:38: one is of the type a, which is no record
--- 20:61: list is of the type Array In, and a path goes only through records; for each item write list: map(old.list, x ↦ ⟨..x, a: …⟩), and for one item update(old.list, i, x ↦ …)
+-- 5:34: maybe is of the type Option In, and a path goes only through records; write maybe: map(o.maybe, x ↦ ⟨..x, a: …⟩)
+-- 6:33: list is of the type Array In, and a path goes only through records; for each item write list: map(o.list, x ↦ ⟨..x, a: …⟩), and for one item update(o.list, i, x ↦ …)
+-- 7:33: dict is of the type Dict String In, and a path goes only through records; for each value write dict: mapValues(o.dict, x ↦ ⟨..x, a: …⟩)
+-- 8:32: sum is of the type Result In String, and a path goes only through records; write sum: map(o.sum, x ↦ ⟨..x, a: …⟩)
+-- 9:34: shape is of the type Shape, and a path goes only through records; take o.shape apart with match, and write the new one behind shape:
+-- 10:30: f is of the type I64 → In, which is no record
+-- 11:33: pair is of the type (In, In), which is no record
+-- 12:35: day is of the type date.Date, which is no record
+-- 13:36: info is of the type fs.Info, which is no record
+-- 14:32: set is of the type Set I64, which is no record
+-- 15:37: deep.one is of the type Option In, and a path goes only through records; write deep.one: map(o.deep.one, x ↦ ⟨..x, a: …⟩)
+-- 16:34: maybe is of the type Option In, which is no record
+-- 17:38: one is of the type a, which is no record
+-- 18:61: list is of the type Array In, and a path goes only through records; for each item write list: map(old.list, x ↦ ⟨..x, a: …⟩), and for one item update(old.list, i, x ↦ …)
 
 == a field of a field without an old record
 type In ← ⟨a: I64, b: I64⟩
@@ -129,7 +127,6 @@ b(p: Player, n: I64) → Player ← ⟨..p, score: ⟨..p.score, points: n⟩⟩
 -- 7:46: Score requires 0 ≤ points ≤ most; nothing says that this is so here. Write Score.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
 
 == a path to an opaque type of another file
-use self.money (Token)
 type Out ← ⟨token: Token, all: Array Token, maybe: Option Token, dict: Dict String Token⟩
 a(o: Out) → Out ← ⟨..o, token.n: 1⟩
 b(o: Out) → Out ← ⟨..o, all.n: 1⟩
@@ -137,7 +134,7 @@ c(o: Out) → Out ← ⟨..o, maybe.n: 1⟩
 d(o: Out) → Out ← ⟨..o, dict.n: 1⟩
 === money.tes
 pub opaque type Token ← ⟨n: I64⟩
--- 3:34: Token is opaque: only money.tes knows what is in it
--- 4:32: all is of the type Array Token, and Token is opaque: only money.tes knows what is in it
--- 5:34: maybe is of the type Option Token, and Token is opaque: only money.tes knows what is in it
--- 6:33: dict is of the type Dict String Token, and Token is opaque: only money.tes knows what is in it
+-- 2:34: Token is opaque: only money.tes knows what is in it
+-- 3:32: all is of the type Array Token, and Token is opaque: only money.tes knows what is in it
+-- 4:34: maybe is of the type Option Token, and Token is opaque: only money.tes knows what is in it
+-- 5:33: dict is of the type Dict String Token, and Token is opaque: only money.tes knows what is in it

@@ -190,16 +190,15 @@ type R37 ← ⟨read: String → String, k: I64, all: Array (I64 → I64), names
 -- 151:13: this calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
 
 == the same through another file
-use self.other
 type R ← ⟨read: String → String, k: I64⟩
-  f"{r}" ← other.show(r.read)
+  f"{r}" ← self.other.show(r.read)
 type S ← ⟨read: String → String, k: I64⟩
-  f"{s}" ← other.name(s.read, s.k)
+  f"{s}" ← self.other.name(s.read, s.k)
 === other.tes
 pub show(g: String → String) → String ← again(g)
 again(g: String → String) → String ← g("a")
 pub name(_: String → String, k: I64) → String ← f"{k}"
--- 3:24: other.show calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
+-- 2:29: other.show calls a function that the value holds. It may have effects, but what stands below a type without a name, such as its look in a text, has none; call it earlier and keep in a field what it gives, or write a function with a name
 
 == a function that is written there gives back one that the value holds, or a condition calls it
 # a lambda

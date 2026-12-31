@@ -1,14 +1,16 @@
 # The value of an expression, as far as it says it itself: for calls that are certain to break a promise, see broken.tes.
 
-use self.library (Callee, Library, calleeOf)
-use self.scope (Worked)
-use self.syntax (Operation, Order)
-use self.typed (Expr, Item, Pattern, children)
-
 ## Number: also a letter, by its number, and (). Function: what was known around it, its parameters and its body.
 pub type Known ←
-  Number(I64) | Decimal(F64) | Truth(Bool) | Quote(String) | Items(Array Known) | Parts(Array Known) | Case(I64, Array Known)
-  | Function(Dict String Known, Array Pattern, Expr) | Open
+  | Number(I64)
+  | Decimal(F64)
+  | Truth(Bool)
+  | Quote(String)
+  | Items(Array Known)
+  | Parts(Array Known)
+  | Case(I64, Array Known)
+  | Function(Dict String Known, Array Pattern, Expr)
+  | Open
 
 ## functions: those of the program. constants: None if they do not count, since behind `if size > 0 then` a call with a constant `size` of 0 never happens.
 pub type Around ← ⟨functions: Dict String Callee, constants: Option (Dict String Worked)⟩
@@ -64,15 +66,21 @@ pub value(around: Around, left: Left, locals: Dict String Known, e: Expr) → (K
     Index(xs, i) →
       (place, left) ← go(left, i)
       (all, left) ← go(left, xs)
-      (match (all, place)
-        (Items(items), Number(n)) → getOr(get(items, n), Known.Open)
-        _ → Known.Open, left)
+      (
+        match (all, place)
+          (Items(items), Number(n)) → getOr(get(items, n), Known.Open)
+          _ → Known.Open,
+        left,
+      )
     Negative(a) →
       (x, left) ← go(left, a)
-      (match x
-        Number(n) → arithmetic(Operation.Subtract, Known.Number(0), Known.Number(n))
-        Decimal(d) → Known.Decimal(-d)
-        _ → Known.Open, left)
+      (
+        match x
+          Number(n) → arithmetic(Operation.Subtract, Known.Number(0), Known.Number(n))
+          Decimal(d) → Known.Decimal(-d)
+          _ → Known.Open,
+        left,
+      )
     ToFloat(a) →
       (x, left) ← go(left, a)
       (if x is Number(n) then Known.Decimal(F64.from(n)) else Known.Open, left)
@@ -80,32 +88,50 @@ pub value(around: Around, left: Left, locals: Dict String Known, e: Expr) → (K
       (values, left) ← each(around, left, locals, arguments)
       match (id, values, around.functions[id])
         ("Array.length", [Items(items)], _) → (Known.Number(length(items)), left)
-        (_, _, Some(⟨params, body: Some(body), vars: _, requires: _⟩)) → given(body, value(around, left, opened(params, values), body))
+        (_, _, Some(⟨params, body: Some(body), vars: _, requires: _⟩)) →
+          given(body, value(around, left, opened(params, values), body))
         (_, _, Some(_)) → (Known.Open, left)
-        ("String.byteLength", [Quote(text)], _) → (Known.Number(sum(map(toRunes(text), byteLength))), left)
+        ("String.byteLength", [Quote(text)], _) →
+          (Known.Number(sum(map(toRunes(text), byteLength))), left)
         _ if saysNothing(values) → (Known.Open, left)
         _ →
-          (found, library) ← calleeOf(left.library, id)
+          (found, library) ← self.library.calleeOf(left.library, id)
           left ← ⟨..left, library⟩
           match found
-            Some(⟨params, body: Some(body), vars: _, requires: _⟩) → given(body, value(around, left, opened(params, values), body))
+            Some(⟨params, body: Some(body), vars: _, requires: _⟩) →
+              given(body, value(around, left, opened(params, values), body))
             Some(_) → (Known.Open, left)
             None → (Known.Open, lacking(left, id))
     Call(⟨shape: Local(own), ty: _, at: _⟩, arguments) → match locals[own]
       Some(Function(outside, params, body)) if length(params) = length(arguments) →
         (values, left) ← each(around, left, locals, arguments)
-        given(body, value(around, left, fold(zip(params, values), outside, (all, (pattern, one)) ↦ named(all, pattern, one)), body))
+        given(
+          body,
+          value(
+            around,
+            left,
+            fold(zip(params, values), outside, (all, (pattern, one)) ↦ named(all, pattern, one)),
+            body,
+          ),
+        )
       _ → (Known.Open, left)
     Lambda(params, body) → (Known.Function(locals, params, body), left)
-    Joined(_) | Shown(_) | Global(_, _) | Call(_, _) | Itself(_, _) | Match(_, _) | Try(_) | Return(_) | Is(_, _) → (Known.Open, left)
+    Joined(_) | Shown(_) | Global(_, _) | Call(_, _) | Itself(_, _) | Match(_, _) | Try(_) | Return(
+      _
+    ) | Is(
+      _,
+      _,
+    ) → (Known.Open, left)
 
 ## What a function gives, if this was found for its body. A ? in it may end it with something else, whatever stands behind it.
-given(body: Expr, (found, left): (Known, Left)) → (Known, Left) ← (if found ≠ Known.Open ∧ leaves(body) then Known.Open else found, left)
+given(body: Expr, (found, left): (Known, Left)) → (Known, Left) ←
+  (if found ≠ Known.Open ∧ leaves(body) then Known.Open else found, left)
 
-leaves(e: Expr) → Bool ← match e.shape
-  Try(_) | Return(_) → true
-  Lambda(_, _) | Itself(_, _) → false
-  _ → any(children(e), leaves)
+leaves(e: Expr) → Bool ←
+  match e.shape
+    Try(_) | Return(_) → true
+    Lambda(_, _) | Itself(_, _) → false
+    _ → any(self.typed.children(e), leaves)
 
 lacking(left: Left, name: String) → Left ← ⟨..left, lacks: orElse(left.lacks, Some(name))⟩
 
@@ -117,7 +143,12 @@ byteLength(rune: Rune) → I64 ←
 ## Of such arguments a function of the library gives nothing that is known. So it need not be checked for them.
 pub saysNothing(values: Array Known) → Bool ← ¬isEmpty(values) ∧ all(values, one ↦ one = Known.Open)
 
-pub each(around: Around, left: Left, locals: Dict String Known, all: Array Expr) → (Array Known, Left) ←
+pub each(
+  around: Around,
+  left: Left,
+  locals: Dict String Known,
+  all: Array Expr,
+) → (Array Known, Left) ←
   start: Array Known ← []
   fold(all, (start, left), ((found, before), e) ↦
     (one, after) ← value(around, before, locals, e)
@@ -142,13 +173,17 @@ pub opened(params: Array Pattern, values: Array Known) → Dict String Known ←
   fold(zip(params, values), nothing, (all, (pattern, one)) ↦ named(all, pattern, one))
 
 ## The names of a pattern that always fits.
-pub named(locals: Dict String Known, pattern: Pattern, value: Known) → Dict String Known ← match (pattern.shape, value)
-  # A name that does not stand there is open too. Whole arrays have such names inside of each other, and each step would copy all of them.
-  (Named(_), Open) → locals
-  (Named(own), _) → insert(locals, own, value)
-  (Parts(parts), Parts(values)) | (CaseOf(_, parts), Case(_, values)) if length(parts) = length(values) →
-    fold(zip(parts, values), locals, (all, (part, one)) ↦ named(all, part, one))
-  _ → locals
+pub named(locals: Dict String Known, pattern: Pattern, value: Known) → Dict String Known ←
+  match (pattern.shape, value)
+    # A name that does not stand there is open too. Whole arrays have such names inside of each other, and each step would copy all of them.
+    (Named(_), Open) → locals
+    (Named(own), _) → insert(locals, own, value)
+    (Parts(parts), Parts(values)) | (
+      CaseOf(_, parts),
+      Case(_, values),
+    ) if length(parts) = length(values) →
+      fold(zip(parts, values), locals, (all, (part, one)) ↦ named(all, part, one))
+    _ → locals
 
 # ---------------------------------------------------------------- signs
 
@@ -160,15 +195,19 @@ compared(left: Left, order: Order, a: Known, b: Known) → (Known, Left) ←
   match order
     Equal → same(true)
     NotEqual → same(false)
-    _ → (match (a, b)
-      (Number(x), Number(y)) → Known.Truth(holds(order, x, y))
-      (Decimal(x), Decimal(y)) → Known.Truth(holds(order, x, y))
-      (Quote(x), Quote(y)) → Known.Truth(holds(order, x, y))
-      _ → Known.Open, left)
+    _ → (
+      match (a, b)
+        (Number(x), Number(y)) → Known.Truth(holds(order, x, y))
+        (Decimal(x), Decimal(y)) → Known.Truth(holds(order, x, y))
+        (Quote(x), Quote(y)) → Known.Truth(holds(order, x, y))
+        _ → Known.Open,
+      left,
+    )
 
 holds(order: Order, x: a, y: a) → Bool
   where Ord a
-  ← match order
+  ←
+  match order
     Less → x < y
     LessEqual → x ≤ y
     Greater → x > y
@@ -182,7 +221,8 @@ isClosed(left: Left, known: Known) → (Bool, Left) ←
   if left.steps < 0 then (false, left)
   else match known
     Open | Function(_, _, _) → (false, left)
-    Items(parts) | Parts(parts) | Case(_, parts) → fold(parts, (true, left), ((good, before), one) ↦ if good then isClosed(before, one) else (false, before))
+    Items(parts) | Parts(parts) | Case(_, parts) → fold(parts, (true, left), ((good, before), one) ↦
+      if good then isClosed(before, one) else (false, before))
     Number(_) | Decimal(_) | Truth(_) | Quote(_) → (true, left)
 
 least ← -9223372036854775808
@@ -190,12 +230,22 @@ most ← 9223372036854775807
 large ← 1.7976931348623157e308
 
 ## Open if it would stop the program, which is said there.
-arithmetic(sign: Operation, a: Known, b: Known) → Known ← match (sign, a, b)
-  (Add, Number(x), Number(y)) → if (if y < 0 then x ≥ least - y else x ≤ most - y) then Known.Number(x + y) else Known.Open
-  (Subtract, Number(x), Number(y)) → if (if y < 0 then x ≤ most + y else x ≥ least + y) then Known.Number(x - y) else Known.Open
-  (Multiply, Number(x), Number(y)) if -1073741824 < x < 1073741824 ∧ -1073741824 < y < 1073741824 → Known.Number(x × y)
-  (Add, Decimal(x), Decimal(y)) if abs(x ÷ 2.0 + y ÷ 2.0) ≤ large ÷ 2.0 → Known.Decimal(x + y)
-  (Subtract, Decimal(x), Decimal(y)) if abs(x ÷ 2.0 - y ÷ 2.0) ≤ large ÷ 2.0 → Known.Decimal(x - y)
-  (Multiply, Decimal(x), Decimal(y)) if abs(y) ≤ 1.0 ∨ abs(x) ≤ large ÷ abs(y) → Known.Decimal(x × y)
-  (Divide, Decimal(x), Decimal(y)) if y ≠ 0.0 ∧ (abs(y) ≥ 1.0 ∨ abs(x) ≤ large × abs(y)) → Known.Decimal(x ÷ y)
-  _ → Known.Open
+arithmetic(sign: Operation, a: Known, b: Known) → Known ←
+  match (sign, a, b)
+    (Add, Number(x), Number(y)) →
+      if (if y < 0 then x ≥ least - y else x ≤ most - y) then Known.Number(x + y) else Known.Open
+    (Subtract, Number(x), Number(y)) →
+      if (if y < 0 then x ≤ most + y else x ≥ least + y) then Known.Number(x - y) else Known.Open
+    (
+      Multiply,
+      Number(x),
+      Number(y),
+    ) if -1073741824 < x < 1073741824 ∧ -1073741824 < y < 1073741824 → Known.Number(x × y)
+    (Add, Decimal(x), Decimal(y)) if abs(x ÷ 2.0 + y ÷ 2.0) ≤ large ÷ 2.0 → Known.Decimal(x + y)
+    (Subtract, Decimal(x), Decimal(y)) if abs(x ÷ 2.0 - y ÷ 2.0) ≤ large ÷ 2.0 →
+      Known.Decimal(x - y)
+    (Multiply, Decimal(x), Decimal(y)) if abs(y) ≤ 1.0 ∨ abs(x) ≤ large ÷ abs(y) →
+      Known.Decimal(x × y)
+    (Divide, Decimal(x), Decimal(y)) if y ≠ 0.0 ∧ (abs(y) ≥ 1.0 ∨ abs(x) ≤ large × abs(y)) →
+      Known.Decimal(x ÷ y)
+    _ → Known.Open

@@ -38,13 +38,12 @@ h(n: I64) → Bool ← n
 -- 3:20: expected Bool, got I64
 
 == a printed line without ?
-use std.io
 f(n: I64) → Result Unit IOError
   uses stdout
   ←
-  io.print("a")
-  io.print("b")
--- 5:3: nobody uses this value; write ? behind it to hand on its error
+  std.io.print("a")
+  std.io.print("b")
+-- 4:3: nobody uses this value; write ? behind it to hand on its error
 
 == behind .. stands only a name
 f(xs: Array String) → I64 ← match xs

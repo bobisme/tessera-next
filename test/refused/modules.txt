@@ -68,9 +68,8 @@ use std.cli (exit, quit)
 -- 1:20: there is no cli.quit, or it is not built yet
 
 == a single name does not bring the module
-use std.cli (exit)
 a ← cli.exit(1, "")
--- 2:5: write 'use std.cli' at the top to use cli.exit
+-- 1:5: write 'use std.cli' at the top to use cli.exit
 
 == a single name is taken
 use std.cli (exit)
@@ -92,35 +91,31 @@ type cli.Mine ← A | B
 -- 1:6: expected ←, found cli
 
 == nobody sees the inside of an Exit
-use std.cli
-f(e: cli.Exit) → I64 ← e.code
--- 2:25: cli.Exit has no fields; a function is called as code(value)
+f(e: std.cli.Exit) → I64 ← e.code
+-- 1:29: cli.Exit has no fields; a function is called as code(value)
 
 == a type of a module is another one than one's own
-use std.cli
 type Exit ← ⟨code: I64⟩
-a: Exit ← cli.exit(1, "")
--- 3:11: expected Exit, got cli.Exit
+a: Exit ← std.cli.exit(1, "")
+-- 2:11: expected Exit, got cli.Exit
 
 == what a file is, and when it changed
-use std.fs
-use std.time (Timestamp)
-a(i: fs.Info) → fs.Info ← ⟨size: 1, changed: i.changed, kind: i.kind⟩
-b(i: fs.Info) → String ← toJson(i)
-c(t: Timestamp) → I64 ← t.seconds
-d(t: Timestamp, u: Timestamp) → Timestamp ← t - u
-e(t: Timestamp, i: fs.Info) → Bool ← t < i.changed ∧ i.size > 0
-f(i: fs.Info, j: fs.Info) → Bool ← i < j
-g(k: fs.Kind) → I64 ← match k
+a(i: std.fs.Info) → std.fs.Info ← ⟨size: 1, changed: i.changed, kind: i.kind⟩
+b(i: std.fs.Info) → String ← toJson(i)
+c(t: std.time.Timestamp) → I64 ← t.seconds
+d(t: std.time.Timestamp, u: std.time.Timestamp) → std.time.Timestamp ← t - u
+e(t: std.time.Timestamp, i: std.fs.Info) → Bool ← t < i.changed ∧ i.size > 0
+f(i: std.fs.Info, j: std.fs.Info) → Bool ← i < j
+g(k: std.fs.Kind) → I64 ← match k
   File → 1
   Folder → 2
   Link → 3
   Other → 4
-h(i: fs.Info) → I64 ← i.length
--- 3:27: fs.Info is no record
--- 4:26: toJson does not work for fs.Info: fs.Info has no JSON
--- 5:26: time.Timestamp has no fields; a function is called as seconds(value)
--- 6:47: arithmetic does not work for time.Timestamp
--- 8:38: < does not work for fs.Info
--- 9:23: this does not cover every case, such as _ for the cases that fs.Kind may get later
--- 14:24: fs.Info has no field length, only size, changed, kind
+h(i: std.fs.Info) → I64 ← i.length
+-- 1:35: fs.Info is no record
+-- 2:30: toJson does not work for fs.Info: fs.Info has no JSON
+-- 3:35: time.Timestamp has no fields; a function is called as seconds(value)
+-- 4:74: arithmetic does not work for time.Timestamp
+-- 6:46: < does not work for fs.Info
+-- 7:27: this does not cover every case, such as _ for the cases that fs.Kind may get later
+-- 12:28: fs.Info has no field length, only size, changed, kind
