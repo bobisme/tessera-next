@@ -709,3 +709,5 @@
 1798674741672138	tessera-6rf/sub-r06	itc:AQ		item.comment	bn-3gvw	{"body":"Measured again on 2026-12-30 with ./check costs for main at bba0a66e: 28.2 of at most 28 G, with nothing of anybody's workspace. test/costs.txt adds up to 27.8, since the part 'one's own names' is written there with 223 M and takes 352. ./check does not show it while results are kept, and ./check all only looks at its 60 G, so landings go through. sales adds 0.15 G (its cases with words; its own tests run only in ./check all)."}	blake3:4KQfgdIFp6vCi1nr2JN_aHZb-d5jjQ-PHHqwOcLc5ns
 1798675398069311	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-3er9	{"state":"done"}	blake3:Bt30rMmYFlbVuqLNfJ5XY2GxmOB5VGGWSSRoatyObQ4
 1798675398090934	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-3gvw	{"state":"done"}	blake3:m0N-27M0ECUzpFP9wTwLjvrEXghrhWeL5ZCPNIUEr44
+1798675544703200	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-vl5c	{"state":"done"}	blake3:UeCAVqwj1sQXgrQUcoO3PY8uL2ARHst4XB0xTqFMhyo
+1798675567221193	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-5dj3	{"state":"done"}	blake3:aHmoZZCCj1zUmQ07_-LHz8nhTWuoM-lCWOdqiS6sjI0
