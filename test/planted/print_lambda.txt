@@ -1,0 +1,4 @@
+== std.io.printAll takes a stream that is not known yet for one with IOError
+src/calls.ml
+--   | [ `Open { e = Name name; pos } ] when (match Names.find_opt name env.locals with Some (_, ty) -> is_unknown ty | None -> false) ->
+++   | [ `Open { e = Name name; pos } ] when (match Names.find_opt name env.locals with Some (_, ty) -> is_unknown ty && false | None -> false) ->

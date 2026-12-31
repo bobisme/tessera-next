@@ -166,6 +166,11 @@ let apply_opened env want pos f (global, params, result) early arguments =
 (* std.io.printAll(lines): its errors are those of the stream and IOError, which no signature can say as long as a type parameter cannot stand among several kinds. *)
 let print_all env want pos f arguments =
   let global, params, result = open_signature env pos f in
+  (* show ← s ↦ std.io.printAll(s): with IOError for its errors, the call of show further down would be refused, for a reason that nobody sees there. *)
+  (match arguments with
+  | [ `Open { e = Name name; pos } ] when (match Names.find_opt name env.locals with Some (_, ty) -> is_unknown ty | None -> false) ->
+      error pos "the errors of %s are not known here; write its type, as in (%s: Stream String IOError) ↦ …" name name
+  | _ -> ());
   let arguments = fill env pos (short ~file:env.world.file f.id) [ List.hd params ] arguments in
   let io_error = Con ("IOError", []) in
   let read = match List.map look params with [ _; _; Fun ([ read ], _) ] -> read | _ -> failwith "std.io.printAll" in

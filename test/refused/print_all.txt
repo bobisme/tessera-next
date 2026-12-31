@@ -38,3 +38,24 @@ a(text: Array String) → Result Unit (IOError | std.csv.RowsError IOError)
   rows ← std.csv.rows(Stream.from(text), ["name"])
   std.io.printAll(rows → map(row ↦ row.cells[0]))
 -- 5:3: the errors of this stream are not known here as a whole, only std.csv.RowsError _; write its type in front, as in rows: Stream String IOError ← …
+
+== in a function whose parameter has no type yet: said here, not where it is called
+type Problem ← Blank | Other
+a(lines: Stream String Problem) → Result Unit (IOError | Problem)
+  uses stdout
+  ←
+  show ← s ↦ std.io.printAll(s)
+  show(lines)
+-- 5:30: the errors of s are not known here; write its type, as in (s: Stream String IOError) ↦ …
+
+== the same with its type, and where the call around says it
+type Problem ← Blank | Other
+fail(x: String) → Stream String Problem ← tryMap(Stream.from([x]), w ↦ if w = "" then Err(Problem.Blank) else Ok(w))
+a(lines: Stream String Problem, xs: Array String) → Result Unit (IOError | Problem)
+  uses stdout
+  ←
+  show ← (s: Stream String Problem) ↦ std.io.printAll(s)
+  show(lines)?
+  _ ← tryMap(xs, x ↦ std.io.printAll(fail(x)))?
+  Ok(())
+-- good
