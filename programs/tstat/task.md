@@ -13,6 +13,8 @@ tstat compare BEFORE AFTER --by COLUMN --value COLUMN
 - `compare` prints the median of each group in both files, and the change in percent of the size of the first one, so from -2 to -1 is 50. `change` is empty if the
   first one is 0. A group that only one file has gets `only before` or `only after`, and empty cells.
 - Both print a table with commas, ordered by the name of the group, with quotes only where a cell needs them. Numbers stand there in full, not rounded.
+- A file can be larger than the memory: only the numbers of the groups are kept, 8 bytes for each row, since a median needs them all.
+  While a group is calculated, its own numbers take up to four times that. A row has at most 8 MiB, and so has a file whose lines end with `\r` alone.
 - Options and files can come in any order. A mistake in the words ends with code 2, says what is wrong, and shows how to use it.
 - A mistake in a file ends with code 1, prints nothing to the standard output, and names the file, the line and the column:
   `runs.csv: line 3, ms: "fast" is not a number`. The header is line 1. Blanks around a number do not count; the name of a group is taken as it stands.

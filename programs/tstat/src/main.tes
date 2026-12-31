@@ -7,32 +7,31 @@ use std.csv
 use std.fs
 use std.io
 use self.arguments (Columns, parse, usage)
-use self.measurements (Measurement, measurementsOf)
+use self.measurements (Groups, groupsOf)
 use self.report (changeTable, summaryTable)
-use self.summary (changes, summarize)
+use self.summary (changes, groupsFrom, summarize)
 
-read(path: String, columns: Columns) → Result (Array Measurement) String
+read(path: String, columns: Columns) → Result Groups String
   uses fs.read
-  ←
-  text ← context(fs.readText(path), f"reading {path}")?
-  context(measurementsOf(text, columns.by, columns.value), path)
+  ← groupsOf(path, fs.lines(path), columns)
 
 main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout
   ←
   command ← mapErr(parse(cli.args()), why ↦ cli.exit(2, f"{why}\n{usage}"))?
   report ← match command
-    Summary(file, columns) → map(read(file, columns), rows ↦ summaryTable(summarize(rows)))
+    Summary(file, columns) → map(read(file, columns), found ↦ summaryTable(summarize(found)))
     Compare(before, after, columns) →
-      match (read(before, columns), read(after, columns))
-        (Ok(old), Ok(new)) → Ok(changeTable(changes(old, new)))
-        (Err(why), _) | (_, Err(why)) → Err(why)
+      # The second file only if the first one is right: it can be a large one.
+      match read(before, columns)
+        Ok(old) → map(read(after, columns), new ↦ changeTable(changes(old, new)))
+        Err(why) → Err(why)
   io.print(mapErr(report, why ↦ cli.exit(1, why))?)
 
 property "a group comes back from the printed table as it was"
   for groups: Array String, n: I64[-1000..=1000]
     # Without \r, since a line in a cell always comes back with \n at its end.
     names ← distinct(map(groups, group ↦ replace(group, "\r", "")))
-    rows ← map(names, group ↦ Measurement⟨group, value: F64.from(n)⟩)
-    again ← must(csv.read(summaryTable(summarize(rows)), ["group", "median"]))
+    pairs ← map(names, group ↦ (group, F64.from(n)))
+    again ← must(csv.read(summaryTable(summarize(groupsFrom(pairs))), ["group", "median"]))
     assert again[].cells = map(sort(names), name ↦ [name, f"{F64.from(n)}"])
