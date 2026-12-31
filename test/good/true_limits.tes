@@ -1,0 +1,33 @@
+# What the library promises about its numbers is known without a guard, and holds at the ends too: the evaluator looks at each promise, and at what each record of the library is made of.
+divisor(a: I64, b: I64) → I64[0..] ← gcd(a, b)
+place(xs: Array I64 [n]) → I64[0..=n] ← partitionPoint(xs, x ↦ x > 0)
+rows(grid: Array (Array I64)) → I64[0..] ← size(grid).0
+columns(grid: Array (Array I64)) → I64[0..] ← size(grid).1
+number(rune: Rune) → I64[0..=1114111] ← codePoint(rune)
+weekdayOf(day: std.date.Date) → I64[1..=7] ← weekday(day)
+days(day: std.date.Date) → I64[-719528..=2932896] ← toDays(day)
+parts(day: std.date.Date) → (I64[0..=9999], I64[1..=12], I64[1..=31]) ← (day.year, day.month, day.day)
+bytes(info: std.fs.Info) → I64[0..] ← info.size
+code(out: std.process.Output) → I64[1..=255] ← out.code
+line(row: std.csv.Row) → I64[1..] ← row.line
+badLine(why: std.csv.CsvError) → I64[1..] ← why.line
+
+test "the ends"
+  assert divisor(0, 0) = 0 ∧ divisor(-12, 18) = 6
+  assert place([]) = 0 ∧ place([1, 2]) = 2 ∧ place([-1]) = 0
+  assert rows([]) = 0 ∧ columns([]) = 0 ∧ columns([[], []]) = 0 ∧ columns([[1, 2]]) = 2
+  assert map(cells([[5, 6]]), .0) = [(0, 0), (0, 1)]
+  assert number('\0') = 0 ∧ number(must(Rune.fromCodePoint(1114111))) = 1114111
+  first ← must(std.date.Date.parse("0000-01-01"))
+  last ← must(std.date.Date.parse("9999-12-31"))
+  assert days(first) = -719528 ∧ days(last) = 2932896
+  assert weekdayOf(first) = 6 ∧ weekdayOf(last) = 5 ∧ weekdayOf(addDays(first, 1)) = 7 ∧ weekdayOf(addDays(first, 2)) = 1
+  assert parts(last) = (9999, 12, 31) ∧ parts(first) = (0, 1, 1)
+  assert map(must(std.csv.read("a\n1\n", ["a"])), line) = [2]
+  assert match std.csv.read("", ["a"])
+    Err(why) → badLine(why) = 1
+    Ok(_) → false
+  assert isOk(std.fs.writeText("empty", ""))
+  assert match std.fs.info("empty")
+    Ok(Some(info)) → bytes(info) = 0
+    _ → false

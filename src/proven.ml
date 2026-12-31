@@ -170,7 +170,7 @@ let not_longer = [ "Array.filter"; "Array.filterMap"; "Array.distinct"; "Array.d
 let rec is_no_less term =
   match term.node with
   | Number n -> n >= 0
-  | Op ("length", _) | Op ("max", [ { node = Number 0; _ }; _ ]) -> true
+  | Op (("length" | "columns"), _) | Op ("max", [ { node = Number 0; _ }; _ ]) -> true
   | Op ("max", [ a; b ]) -> is_no_less a || is_no_less b
   | Op (("min" | "+" | "*" | "if"), ([ a; b ] | [ _; a; b ])) -> is_no_less a && is_no_less b
   | Op ("//", [ a; { node = Number n; _ } ]) -> n > 0 && is_no_less a
@@ -1265,6 +1265,7 @@ and always t term =
   | Op ("*", [ a; b ]) ->
       let one = number t 1 in
       [ unless [ lt a zero; lt b zero ] (le zero term); unless [ lt a zero; lt b one ] (le a term); unless [ lt a one; lt b zero ] (le b term) ]
+  | Op ("columns", _) -> all [ le zero term ]
   | Op ("call I64.abs", [ a ]) -> all [ le zero term; le a term; le (minus t zero a) term ]
   | Op ("min", [ a; b ]) -> all [ le term a; le term b ] @ [ unless [ lt b a ] (le a term); unless [ lt a b ] (le b term) ]
   | Op ("max", [ a; b ]) -> all [ le a term; le b term ] @ [ unless [ lt a b ] (le term a); unless [ lt b a ] (le term b) ]

@@ -244,7 +244,7 @@ I64.power(a: I64, n: I64) → I64 ←
 I64.powerFrom(a: I64, n: I64, total: I64) → I64 ← if n = 0 then total else I64.powerFrom(a, n - 1, total × a)
 
 ## Never below 0.
-pub I64.gcd(a: I64, b: I64) → I64 ← abs(I64.lastDivisor(a, b))
+pub I64.gcd(a: I64, b: I64) → I64[0..] ← abs(I64.lastDivisor(a, b))
 # gcd(12, -18) ⇒ 6
 
 I64.lastDivisor(a: I64, b: I64) → I64 ← if b = 0 then a else I64.lastDivisor(b, remainder(a, b))
@@ -1127,7 +1127,7 @@ pub Array.swap(xs: Array a, i: I64, j: I64) → Array a
 # swap([1, 2, 3], 0, 2) ⇒ [3, 2, 1]
 
 ## Rows and columns.
-pub Array.size(grid: Array (Array a)) → (I64, I64)
+pub Array.size(grid: Array (Array a)) → (I64[0..], I64[0..])
   requires all(grid, row ↦ length(row) = length(grid[0]))
   ← if isEmpty(grid) then (0, 0) else (length(grid), length(grid[0]))
 # size([[1, 2, 3], [4, 5, 6]]) ⇒ (2, 3)
@@ -1260,7 +1260,7 @@ Array.allPairsFrom(xs: Array a, i: I64, j: I64, out: Array (a, a)) → Array (a,
   else out
 
 ## How many items at the start fit, found by halving. All that fit have to stand in front of all others, as in a sorted array; nobody checks that.
-pub Array.partitionPoint(xs: Array a, holds: a → Bool) → I64 ← Array.halve(xs, holds, 0, length(xs))
+pub Array.partitionPoint(xs: Array a [n], holds: a → Bool) → I64[0..=n] ← Array.halve(xs, holds, 0, length(xs))
 # partitionPoint([1, 3, 5, 5], x ↦ x < 5) ⇒ 2
 
 Array.halve(xs: Array a, holds: a → Bool, low: I64, high: I64) → I64 ←
@@ -1330,7 +1330,7 @@ Array.gridNear(grid: Array (Array a), width: I64, offsets: Array (I64, I64), edg
     else Array.gridNear(grid, width, offsets, edge, r, c, k + 1, Edge.beyond(edge, out))
 
 ## Every item with its row and its column. The rows may have different lengths.
-pub Array.cells(grid: Array (Array a)) → Array ((I64, I64), a) ←
+pub Array.cells(grid: Array (Array a)) → Array ((I64[0..], I64[0..]), a) ←
   flatMap(enumerate(grid), ((r, row)) ↦ map(enumerate(row), ((c, x)) ↦ ((r, c), x)))
 # cells([["a", "b"], ["c"]]) ⇒ [((0, 0), "a"), ((0, 1), "b"), ((1, 0), "c")]
 
@@ -1352,7 +1352,7 @@ String.byteLength(text: String) → I64 ← ?
 String.byteAt(text: String, i: I64) → I64 ← ?
 String.byteSlice(text: String, start: I64, end: I64) → String ← ?
 String.runeAtByte(text: String, i: I64) → Rune ← ?
-pub Rune.codePoint(rune: Rune) → I64 ← ?
+pub Rune.codePoint(rune: Rune) → I64[0..=1114111] ← ?
 # For a number that is known to be one of a character.
 Rune.of(code: I64) → Rune ← ?
 ## The other way round of codePoint. Not every number is one of a character.
@@ -2508,7 +2508,7 @@ fs.looked(i: I64) → I64 ← ?
 pub type fs.Kind ← File | Folder | Link | Other
 
 ## size: in bytes. changed: when what is in it was written last.
-pub type fs.Info ← ⟨size: I64, changed: time.Timestamp, kind: fs.Kind⟩
+pub type fs.Info ← ⟨size: I64[0..], changed: time.Timestamp, kind: fs.Kind⟩
 
 ## None if nothing is there. Of a link it says what the link itself is, not where it leads.
 pub fs.info(path: String) → Result (Option fs.Info) IOError
@@ -2668,13 +2668,15 @@ pub cli.args() → Array String
 ## The end of the program, as the error of main: the code, and what to print to stderr.
 pub type cli.Exit ← ⟨code: I64, message: String⟩
 
-pub cli.exit(code: I64, message: String) → cli.Exit ← ⟨code, message⟩
+pub cli.exit(code: I64, message: String) → cli.Exit
+  requires 1 ≤ code ≤ 125
+  ← ⟨code, message⟩
 
 # ---- std.process
 
 ## How another program ended. command: git log. code: 128 and the number of the signal if one ended it. stderr: at most its last 64 KiB.
 ## heldBack: the names of the variables that it did not see. stdout is empty behind process.lines, which gave its lines already.
-pub type process.Output ← ⟨command: String, code: I64, stdout: String, stderr: String, heldBack: Array String⟩
+pub type process.Output ← ⟨command: String, code: I64[1..=255], stdout: String, stderr: String, heldBack: Array String⟩
 
 ## NotFound: there is no such program. Exited: with another code than 0. Killed: a signal ended it. Failed: in the words of the system.
 pub type process.Error ← NotFound | Denied | LimitExceeded | InvalidText | Exited(process.Output) | Killed(process.Output) | Failed(String)
@@ -2794,9 +2796,9 @@ random.system() → I64
 # ---- std.csv
 
 ## line: where the row starts in the text, the header is line 1. cells: those of the columns asked for, in that order.
-pub type csv.Row ← ⟨line: I64, cells: Array String⟩
+pub type csv.Row ← ⟨line: I64[1..], cells: Array String⟩
 
-pub type csv.CsvError ← ⟨line: I64, message: String⟩
+pub type csv.CsvError ← ⟨line: I64[1..], message: String⟩
 
 csv.CsvError.shown(why: csv.CsvError) → String ← f"line {why.line}: {why.message}"
 
@@ -2976,7 +2978,7 @@ csv.isOdd(text: String, size: I64, i: I64, odd: Bool) → Bool ←
 # ---- std.date
 
 ## A day that exists, from year 0 to 9999, by the calendar of today also for the time before it was in use.
-pub type date.Date ← ⟨year: I64, month: I64, day: I64⟩
+pub type date.Date ← ⟨year: I64[0..=9999], month: I64[1..=12], day: I64[1..=31]⟩
 
 ## The text, and whether it has the form of a date.
 pub type date.DateError ← ⟨text: String, form: Bool⟩
@@ -3023,7 +3025,7 @@ date.daysIn(year: I64, month: I64) → I64 ← match month
 
 # Years are counted from March on, so that the day of a leap year is the last one. 400 years have 146097 days.
 ## The days since 1970-01-01, below 0 before that.
-pub date.Date.toDays(own: date.Date) → I64 ←
+pub date.Date.toDays(own: date.Date) → I64[-719528..=2932896] ←
   year ← if own.month ≤ 2 then own.year - 1 else own.year
   month ← if own.month ≤ 2 then own.month + 9 else own.month - 3
   year × 365 + year // 4 - year // 100 + year // 400 + quotient(153 × month + 2, 5) + own.day - 719469
@@ -3043,7 +3045,7 @@ pub date.Date.addDays(own: date.Date, n: I64) → date.Date ←
   if -719528 ≤ days ≤ 2932896 then date.fromDays(days) else stop(f"addDays: {n} days from {own} is outside of the years 0 to 9999")
 
 ## 1 is Monday.
-pub date.Date.weekday(own: date.Date) → I64 ← modulo(toDays(own) + 3, 7) + 1
+pub date.Date.weekday(own: date.Date) → I64[1..=7] ← modulo(toDays(own) + 3, 7) + 1
 
 # For properties: mostly days that are close to each other.
 date.Date.random() → date.Date ←

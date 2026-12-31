@@ -105,7 +105,7 @@ function(scope: Scope, state: State, f: Function, at: Place) → Defined ←
   (promised, state) ← self.promises.promises(scope, state, f, s, at)?
   isPrimitive ← f.body.shape is Primitive
   guard ¬isPrimitive ∨ isEmpty(promised.validates) ∧ isEmpty(promised.ensures)
-    else Err(⟨at, message: "what the runtime has can only have requires"⟩)
+    else Err(⟨at, message: "what the runtime has cannot have validates"⟩)
   (body, state) ←
     if isPrimitive then (None, state)
     else

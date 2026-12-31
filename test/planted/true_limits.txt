@@ -1,0 +1,54 @@
+== the columns of a grid could be below 0
+src/proven.ml
+--   | Op ("columns", _) -> all [ le zero term ]
+++ 
+
+== the library says too much of a day
+lib/prelude.tes
+-- → I64[-719528..=2932896] ←
+++ → I64[-719527..=2932896] ←
+
+== the library says too much of a divisor
+lib/prelude.tes
+-- pub I64.gcd(a: I64, b: I64) → I64[0..] ←
+++ pub I64.gcd(a: I64, b: I64) → I64[1..] ←
+
+== the library says too much of a process
+lib/prelude.tes
+-- code: I64[1..=255]
+++ code: I64[1..=127]
+
+== the library says too much of a file
+lib/prelude.tes
+-- ⟨size: I64[0..]
+++ ⟨size: I64[1..]
+
+== the library says too much of a character
+lib/prelude.tes
+-- I64[0..=1114111]
+++ I64[1..=1114111]
+
+== the library says too much of a wrong line
+lib/prelude.tes
+-- CsvError ← ⟨line: I64[1..]
+++ CsvError ← ⟨line: I64[2..]
+
+== the library says too much of a row
+lib/prelude.tes
+-- Row ← ⟨line: I64[1..]
+++ Row ← ⟨line: I64[3..]
+
+== the library says too much of a cell
+lib/prelude.tes
+-- Array ((I64[0..], I64[0..]), a)
+++ Array ((I64[1..], I64[0..]), a)
+
+== the library says too much of a year
+lib/prelude.tes
+-- year: I64[0..=9999]
+++ year: I64[1..=9999]
+
+== the library says too much of a day of the month
+lib/prelude.tes
+-- day: I64[1..=31]
+++ day: I64[1..=30]

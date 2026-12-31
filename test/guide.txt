@@ -775,3 +775,10 @@ test "until then"
   assert map(["open ann", "close bob", "a b"], command) = ["ann", "bob", "a_b"]
   assert day("2024-02-30") is Err(_)
 -- good
+
+== the lines of a table are counted from 1
+# std.csv.Row ← ⟨line: I64[1..], cells: Array String⟩
+# std.csv.CsvError ← ⟨line: I64[1..], message: String⟩
+lineOf(row: std.csv.Row) → I64[1..] ← row.line
+wrongLine(why: std.csv.CsvError) → I64[1..] ← why.line
+-- good

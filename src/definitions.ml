@@ -448,7 +448,7 @@ let define world names functions ~library definition =
         | Some (psizes, rsize) ->
             let sat = (List.hd (List.concat_map all_sized (psizes @ [ rsize ]))).sat in
             if s.id = "main" then error sat "main is called from outside, not by the program, so nobody can prove a length or limit for it; compare in the body";
-            if Scope.counts_everywhere (snd (split_name name)) then error sat "this function is called where nobody sees its name, so its types have no lengths or limits";
+            if (not library) && Scope.counts_everywhere (snd (split_name name)) then error sat "this function is called where nobody sees its name, so its types have no lengths or limits";
             Sizes.of_signature env ~own (List.map2 (fun ((p, _), ty) limits -> (p, ty, limits)) params psizes) (s.result, rsize)
       in
       let env = Sizes.bind_lengths env sizes in
@@ -465,7 +465,7 @@ let define world names functions ~library definition =
       let names = names_of_result env result s.result promises.results in
       let ensures = List.concat_map (promised env (own ^ " ensures") names s.result) promises.ensures in
       let ensures = sizes.ensures @ List.map (fun (one : T.promise) -> { one with holds = Sizes.in_condition sizes one.holds }) ensures in
-      if body.e = Primitive && (validates <> [] || ensures <> []) then error pos "what the runtime has can only have requires";
+      if body.e = Primitive && validates <> [] then error pos "what the runtime has cannot have validates";
       let body = if body.e = Primitive then None else Some (T.body_of (in_function env.returns (fun () -> expr env s.result body))) in
       finish env;
       let body =

@@ -12,7 +12,7 @@ let words_files =
 let words_cases =
   [
     ([], "usage: a FILE\n(code 2)");
-    ([ "wrong code" ], "stopped: cli.exit takes a code from 1 to 125, not 200\n(code 101)");
+    ([ "wrong code" ], "stopped: line 19: std.cli.exit requires 1 ≤ code ≤ 125, but code = 200\n(code 101)");
     ([ "quiet" ], "(code 3)");
     ([ "two" ], "2 lines\n2 []\n(code 0)");
     ([ "two"; ""; "ä \"b\"" ], "2 lines\n2 [\"\", \"ä \\\"b\\\"\"]\n(code 0)");

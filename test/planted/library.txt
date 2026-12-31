@@ -30,8 +30,8 @@ lib/prelude.tes
 
 == gcd can be below zero
 lib/prelude.tes
--- pub I64.gcd(a: I64, b: I64) → I64 ← abs(I64.lastDivisor(a, b))
-++ pub I64.gcd(a: I64, b: I64) → I64 ← I64.lastDivisor(a, b)
+-- pub I64.gcd(a: I64, b: I64) → I64[0..] ← abs(I64.lastDivisor(a, b))
+++ pub I64.gcd(a: I64, b: I64) → I64[0..] ← I64.lastDivisor(a, b)
 
 == filter keeps every Some
 lib/prelude.tes

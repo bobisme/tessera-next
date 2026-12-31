@@ -16,7 +16,7 @@ main() → Result Unit (std.cli.Exit | IOError | Problem)
     stdout
   ← match std.cli.args()
     [] → Err(std.cli.exit(2, "usage: a FILE"))
-    ["wrong code"] → Err(std.cli.exit(200, "too high"))
+    ["wrong code"] → Err(std.cli.exit(190 + length(std.cli.args()[0]), "too high"))
     ["quiet"] → Err(std.cli.exit(3, ""))
     ["read", path] →
       text ← std.fs.readText(path)?

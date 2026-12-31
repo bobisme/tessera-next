@@ -1004,7 +1004,7 @@ update(xs, i, f: a → a) → Array a       # f of the item there; stops without
 mapFold(xs, start: s, step: (s, a) → (s, b)) → (s, Array b)                # a state, and an item from each step
 splitWhen(xs, breaks: (a, a) → Bool) → Array (Array a)                     # splitWhen([5, 20, 60], (a, b) ↦ b - a > 30) ⇒ [[5, 20], [60]]
 allPairs(xs) → Array (a, a)             # each two of them: allPairs([1, 2, 3]) ⇒ [(1, 2), (1, 3), (2, 3)]
-partitionPoint(xs, holds) → I64         # how many fit, by halving: partitionPoint([1, 3, 5, 5], x ↦ x < 5) ⇒ 2
+partitionPoint(xs, holds) → I64[0..=n]  # how many fit, by halving: partitionPoint([1, 3, 5, 5], x ↦ x < 5) ⇒ 2
                                         # All that fit have to stand in front, as in a sorted array; nobody checks that.
 Array.unfold(start: s, step: s → Option (a, s)) → Array a                  # items until None
 zipWith(xs, ys, f: (a, b) → c) → Array c                                   # requires equal lengths; zipWith([3, 1], [2, 5], max) ⇒ [3, 5]
@@ -1082,7 +1082,7 @@ padStart(text, width, fill: Rune) → String                                 # p
 padEnd(text, width, fill: Rune) → String
 toRunes(text) → Array Rune              String.from(runes: Array Rune) → String
 Rune.fromCodePoint(n) → Option Rune                                        # None if no character has this number
-isDigit(rune) → Bool  # 0 to 9 only     codePoint(rune) → I64              # also isLetter, isUpper, isLower, isSpace
+isDigit(rune) → Bool  # 0 to 9 only     codePoint(rune) → I64[0..=1114111] # also isLetter, isUpper, isLower, isSpace
 ```
 
 `Dict k v` and `Set k`, both in the order of insertion; `insert` keeps the place of a key that is there.
@@ -1131,7 +1131,7 @@ std.fs.append(path, text)               # after an Err a part of the text can st
 std.fs.rename(old, new)                 # replaces a file that has the new name; only on the same disk
 std.fs.list(path) → Array String        # the names in a folder, sorted
 std.fs.createDir(path)                  # also the folders above; fine if it exists
-std.fs.info(path) → Option std.fs.Info  # Info ← ⟨size: I64, changed: Timestamp, kind: std.fs.Kind⟩; None if nothing is there
+std.fs.info(path) → Option std.fs.Info  # Info ← ⟨size: I64[0..], changed: Timestamp, kind: std.fs.Kind⟩; None if nothing is there
                                     # Kind ← File | Folder | Link | Other; std.time.now() is a Timestamp too, with < and -
 std.fs.remove(path)                     # one file, link or empty folder
 std.fs.removeAll(path)                  # a folder with all that is in it; does not follow links
@@ -1184,8 +1184,8 @@ times("bench,ms\nsort,fast\n") ⇒ Err("line 2, ms: NotANumber")
 times("bench,time\n") ⇒ Err("line 1: there is no column ms, only bench, time")
 ```
 
-`std.csv.read(text, columns: Array String)` gives a `Result (Array std.csv.Row) std.csv.CsvError`: `std.csv.Row ← ⟨line: I64, cells: Array String⟩` with the cells of these columns, in this
-order, and `std.csv.CsvError ← ⟨line: I64, message: String⟩`. An `Err` is also a wanted column that stands there twice, a row with more or fewer cells than the header, and a quote
+`std.csv.read(text, columns: Array String)` gives a `Result (Array std.csv.Row) std.csv.CsvError`: `std.csv.Row ← ⟨line: I64[1..], cells: Array String⟩` with the cells of these columns, in this
+order, and `std.csv.CsvError ← ⟨line: I64[1..], message: String⟩`. An `Err` is also a wanted column that stands there twice, a row with more or fewer cells than the header, and a quote
 in a cell that does not stand in quotes, or text behind the closing one. Cells are as they stand in the text, with their blanks: use `trim`. Blanks around a name in the header
 do not count. Blank lines are skipped. But if the header has a single column, a blank line with rows behind it is an `Err`: write an empty cell as `""`.
 
@@ -1229,7 +1229,7 @@ More modules: `std.cli`, `std.env`, `std.url`, `std.time` (`std.time.now()`, `st
 std.date.Date.make(⟨year, month, day⟩) → Result std.date.Date BrokenRule      # as for every type with a rule
 std.date.Date.parse(text) → Result std.date.Date std.date.DateError        # only the form 2024-02-28, and only days that exist
 addDays(date, n) → Date                         toDays(date) → I64                   # subtract two for the days between
-weekday(date) → I64                             # 1 is Monday; f"{date}" gives 2024-02-28; < compares
+weekday(date) → I64[1..=7]                      # 1 is Monday; f"{date}" gives 2024-02-28; < compares
 # std.random
 std.random.key(42) → std.random.Key             # from a number of 0 or more; the same key gives the same numbers at every start
 std.random.derive(key, label) → Key         # a key for each draw: std.random.derive(key, i); one key gives one number, however often you ask

@@ -817,9 +817,13 @@ and call program stops_as { f; direct; code; ensures; _ } id types arguments =
   !called id arguments;
   match code with
   | None -> (
-      match match direct with None -> None | Some direct -> direct arguments with
-      | Some value -> value
-      | None -> primitive program (match stops_as with Some place -> place | None -> At f.at) id types arguments)
+      let value =
+        match match direct with None -> None | Some direct -> direct arguments with
+        | Some value -> value
+        | None -> primitive program (match stops_as with Some place -> place | None -> At f.at) id types arguments
+      in
+      if f.ensures <> [] then (get ensures) stops_as arguments value;
+      value)
   | Some code when f.ensures = [] -> (get code) stops_as arguments
   | Some code ->
       let value = (get code) stops_as arguments in

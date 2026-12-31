@@ -7,8 +7,8 @@ H02-a: rule, property, beyond
 H02-b: rule, property, beyond
 H03-a: binding, library, loop
 H03-b: binding, library, loop
-H04-a: library
-H04-b: library
+H04-a: 
+H04-b: 
 H05-a: grid, shrinks, property
 H05-b: grid, shrinks, property
 H06-a: 
