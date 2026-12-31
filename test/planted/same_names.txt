@@ -25,8 +25,8 @@ src/parser.ml
 
 == the checker in Tessera takes two parameters of the same name
 programs/compiler/src/definitions.tes
---   once(flatMap(f.params, param ↦ names(param.name)))?
-++   once(flatMap(take(f.params, 1), param ↦ names(param.name)))?
+--   self.lexer.once(flatMap(f.params, param ↦ self.patterns.names(param.name)))?
+++   self.lexer.once(flatMap(take(f.params, 1), param ↦ self.patterns.names(param.name)))?
 
 == the message names the place of the last one twice
 src/syntax.ml

@@ -5,8 +5,8 @@ src/scope.ml
 
 == the same in Tessera
 programs/compiler/src/cases.tes
---     _ if isUnknown(store, ty) → ask([..mine, ..library])
-++     (None, [_, _, .._]) if isUnknown(store, ty) → ask([..mine, ..library])
+--     _ if self.types.isUnknown(store, ty) → ask([..mine, ..library])
+++     (None, [_, _, .._]) if self.types.isUnknown(store, ty) → ask([..mine, ..library])
 
 == the case of an own type hides that of the library where the type is not known
 src/scope.ml

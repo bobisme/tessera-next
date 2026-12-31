@@ -17,7 +17,7 @@ src/fit.ml
 
 == the value of a pipeline goes in front although there is a gap, in Tessera
 programs/compiler/src/parser.tes
---     [_] → map(arguments, a ↦ if isGap(a) then value else a)
+--     [_] → map(arguments, a ↦ if self.syntax.isGap(a) then value else a)
 ++     [_] → [value, ..arguments]
 
 == a pipeline may begin with a gap, in Tessera

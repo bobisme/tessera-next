@@ -37,7 +37,7 @@ src/calls.ml
 
 == the name in front of a record is not looked at, in Tessera
 programs/compiler/src/records.tes
---   state ← expect(scope, state, at, want, ty)?
+--   state ← self.fit.expect(scope, state, at, want, ty)?
 --   record(scope, state, at, ty, base, fields)
 ++   record(scope, state, at, ty, base, fields)
 

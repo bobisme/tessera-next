@@ -40,18 +40,18 @@ programs/compiler/src/messages.tes
 
 == messages: the checker in Tessera ends with code 0 although there are mistakes
 programs/compiler/src/messages.tes
---   code ← if any(mistakes, isNotBuilt) then 3 else if isEmpty(mistakes) then 0 else 1
-++   code ← if any(mistakes, isNotBuilt) then 3 else if isEmpty(loaded.mistakes) then 0 else 1
+--   code ← if any(mistakes, self.scope.isNotBuilt) then 3 else if isEmpty(mistakes) then 0 else 1
+++   code ← if any(mistakes, self.scope.isNotBuilt) then 3 else if isEmpty(loaded.mistakes) then 0 else 1
 
 == messages: the checker in Tessera ends as if it had looked at a form that it does not know
 programs/compiler/src/messages.tes
---   code ← if any(mistakes, isNotBuilt) then 3 else if isEmpty(mistakes) then 0 else 1
+--   code ← if any(mistakes, self.scope.isNotBuilt) then 3 else if isEmpty(mistakes) then 0 else 1
 ++   code ← if isEmpty(mistakes) then 0 else 1
 
 == messages: the checker in Tessera ends with code 1 for a file that is not there
 programs/compiler/src/messages.tes
---   _ → ⟨code: 2, text: f"{path}: {inWords(why)}"⟩
-++   _ → ⟨code: 1, text: f"{path}: {inWords(why)}"⟩
+--   _ → ⟨code: 2, text: f"{path}: {self.files.inWords(why)}"⟩
+++   _ → ⟨code: 1, text: f"{path}: {self.files.inWords(why)}"⟩
 
 == messages: the checker in Tessera reads a file that is missing only once
 programs/compiler/src/files.tes

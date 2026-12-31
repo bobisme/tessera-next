@@ -30,8 +30,8 @@ programs/compiler/src/types.tes
 
 == the checker in Tessera refuses no text
 programs/compiler/src/fit.tes
---   isOk(go(([], mostTypes(scope.world.table)), ty))
-++   true ∨ isOk(go(([], mostTypes(scope.world.table)), ty))
+--   isOk(go(([], self.types.mostTypes(scope.world.table)), ty))
+++   true ∨ isOk(go(([], self.types.mostTypes(scope.world.table)), ty))
 
 == the call that led to types without end is forgotten
 src/lower.ml

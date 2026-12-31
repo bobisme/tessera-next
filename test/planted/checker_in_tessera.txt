@@ -1,7 +1,7 @@
 == the checker in Tessera takes the store from before the value of a constant for its final types
 programs/compiler/src/calls.tes
---   value ← typed.finished(done.store, value)
-++   value ← typed.finished(start.store, value)
+--   value ← self.typed.finished(done.store, value)
+++   value ← self.typed.finished(start.store, value)
 
 == the checker in Tessera orders values that only have an equality
 programs/compiler/src/operators.tes
@@ -20,14 +20,14 @@ programs/compiler/src/calls.tes
 
 == the checker in Tessera does not see that a name has its old value again behind a block
 programs/compiler/src/expressions.tes
---       (body, state) ← expr(bound(scope, locals), state, want, body)?
+--       (body, state) ← expr(self.scope.bound(scope, locals), state, want, body)?
 --       checkBehind(inner, [body])?
-++       (body, state) ← expr(bound(scope, locals), state, want, body)?
+++       (body, state) ← expr(self.scope.bound(scope, locals), state, want, body)?
 ++       checkBehind(inner, [])?
 
 == the checker in Tessera looks at a record without its type before the arguments that say it
 programs/compiler/src/arguments.tes
---   (Record(New | Defaults, _), _) → isUnknown(state.store, want)
+--   (Record(New | Defaults, _), _) → self.types.isUnknown(state.store, want)
 ++   (Record(New | Defaults, _), _) → false
 
 == the checker in Tessera takes the × of the right side, though it does not fit
@@ -78,8 +78,8 @@ programs/compiler/src/ways.tes
 
 == the checker in Tessera lets a ? end a function that gives no Result, from inside of a for
 programs/compiler/src/ways.tes
---     _ → (false, unit, state)
-++     _ → (true, unit, state)
+--     _ → (false, self.types.unit, state)
+++     _ → (true, self.types.unit, state)
 
 == the checker in Tessera forgets what a ? learns about the error
 programs/compiler/src/ways.tes
@@ -103,7 +103,7 @@ programs/compiler/src/scope.tes
 
 == the checker in Tessera works out a constant of another file with the names of this one
 programs/compiler/src/calls.tes
---   world ← inFile(scope.world, source.file)
+--   world ← self.scope.inFile(scope.world, source.file)
 ++   world ← scope.world
 
 == the checker in Tessera finds no function below a type if it goes through the files and not through the types
@@ -222,10 +222,10 @@ programs/compiler/src/effects.tes
 
 == the checker in Tessera goes by the value of a constant in an argument
 programs/compiler/src/broken.tes
---   (values, left) ← each(plain(look), ⟨library: given, ..⟩, look.made, arguments)
---   locals ← opened(f.params, values)
-++   (values, left) ← each(⟨functions: look.functions, constants: Some(look.constants)⟩, ⟨library: given, ..⟩, look.made, arguments)
-++   locals ← opened(f.params, values)
+--   (values, left) ← self.known.each(plain(look), ⟨library: given, ..⟩, look.made, arguments)
+--   locals ← self.known.opened(f.params, values)
+++   (values, left) ← self.known.each(⟨functions: look.functions, constants: Some(look.constants)⟩, ⟨library: given, ..⟩, look.made, arguments)
+++   locals ← self.known.opened(f.params, values)
 
 == the checker in Tessera loses a number that gets too large
 programs/compiler/src/known.tes
@@ -321,7 +321,7 @@ programs/compiler/src/expressions.tes
 
 == the checker in Tessera takes a line that shows its type for no sign
 programs/compiler/src/calls.tes
---   if find(all, one ↦ one is OfType(ty) ∧ ty ≠ i64) is Some(one) then one
+--   if find(all, one ↦ one is OfType(ty) ∧ ty ≠ self.types.i64) is Some(one) then one
 --   else if Shown.Nothing
 ++   if Shown.Nothing
 
