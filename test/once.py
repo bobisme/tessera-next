@@ -45,6 +45,7 @@ PIECES = {
     "held": (["random", "held", "1", "300"], PROGRAMS),
     "handed": (["random", "handed", "1", "100"], PROGRAMS),
     "proven": (["proven", "1", "200"], PROGRAMS),
+    "plans": (["plans", "random", "1", "1000"], NOBODY),
     "fmt": (["fmt", "1", "200"], NOTES),
     "values": (["values"], NOBODY),
     "quick": ([], NOTES),

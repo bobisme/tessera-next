@@ -50,8 +50,8 @@ src/place.ml
 
 == the last step to the machine code goes through a file that is not in its key
 test/machine_text.ml
--- Memory.counted lowered
-++ (ignore Lower.joins; Memory.counted lowered)
+-- Planned.counted lowered
+++ (ignore Lower.joins; Planned.counted lowered)
 
 == the text of a program is not in its key where the way to it changes
 test/results.ml

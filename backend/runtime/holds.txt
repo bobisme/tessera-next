@@ -1,0 +1,143 @@
+# What each function of the runtime does with the objects that it gets, and what it gives. For src/plan_check.ml, which believes this and nothing else about
+# the runtime. A function of src/ without a line here, or a line without a function, fails the tests (test/parts/plans.ml).
+#
+#   takes       an object: one hold of it goes to the function, which may write into it if that was the last one
+#   lends       an object that it only looks at. The caller still has it afterwards
+#   number
+#   place       what a stop names: an object that is alive, or a number, as which such a text also travels
+#   kept        a text of the program, which the runtime keeps when the call is over: the name of a test
+#   takes_any   as takes, but in some calls it is a number
+#   takes_marked    as takes if the number behind it is not 0, else a number
+#   lends_any   as lends, the same
+#   by_clif     src/clif.ml adds it. It does not stand in the plan
+#   → new       an object with one hold, for the caller
+#   → number    also where nobody looks at it
+#   not_in_plans    only src/clif.ml or the runtime itself calls it
+
+# lib.rs
+Array_append        takes lends → new
+Array_exchange      takes number takes_any → new
+Array_join          lends lends → new
+Array_push          takes takes_any → new
+Array_put           takes number takes_any → new
+Array_repeat        number takes_marked number → new
+Array_slice         takes number number → new
+Array_withRoom      number number → new
+F64_formatFixed     number number → new
+F64_read            lends → number
+F64_text            number → new
+I64_sumOf           lends place → number
+I64_text            number → new
+Rune_isLetter       number → number
+Rune_isLower        number → number
+Rune_isUpper        number → number
+Rune_text           number → new
+String_byteAt       lends number → number
+String_byteSlice    lends number number → new
+String_compare      lends lends → number
+String_equal        lends lends → number
+String_from         lends → new
+String_hash         lends → number
+String_lower        lends → new
+String_runeAtByte   lends number → number
+String_upper        lends → new
+cli_args            → new
+exit                number lends → number
+failed              lends → number
+io_reason           → new
+io_write            lends → number
+mix                 number number → number
+noWords             → number
+print               lends → number
+randomBelow         number → number
+random_bits         number number → number
+random_derived      number number → number
+random_system       → number
+readInput           → new
+startRandom         number → number
+stop                place lends → number
+testEnd             → number
+testFail            lends → number
+testFailed          → number
+testRound           number → number
+testStart           kept → number
+tests               number → number
+testsEnd            → number
+testsFailed         → number
+time_look           → number
+time_rest           → number
+array               not_in_plans
+join                not_in_plans
+stopNumbers         not_in_plans
+
+# sorts.rs. An order is 0, 1, 2 or a function value of the program
+Array_sortByKeys    takes lends lends_any → new
+Array_sortInPlace   takes lends_any → new
+
+# memory.rs
+drop                not_in_plans
+dropEight           not_in_plans
+free                not_in_plans
+keep                not_in_plans
+new                 not_in_plans
+newWide             not_in_plans
+release             not_in_plans
+
+# files.rs, changes.rs, streams.rs, process.rs
+env_values          lends → new
+fs_addText          lends lends → number
+fs_enter            lends → number
+fs_entries          → new
+fs_line             → new
+fs_load             lends → number
+fs_loaded           → new
+fs_look             lends → number
+fs_looked           number → number
+fs_makeFolder       lends → number
+fs_move             lends lends → number
+fs_nextChunk        lends number → number
+fs_nextLine         lends → number
+fs_open             lends → new
+fs_removeOne        lends → number
+fs_removeTree       lends → number
+fs_replaceText      lends lends → number
+process_all         lends → number
+process_code        → number
+process_errors      → new
+process_heldBack    → new
+process_open        lends lends lends lends number → new
+process_shown       lends → number
+
+# digest.rs
+hash_add            lends lends → new
+hash_finish         lends → new
+
+# task.rs, tasks.rs
+task_all            takes number number by_clif by_clif → new
+task_enter          takes by_clif by_clif → number
+task_leave          → number
+task_left           → number
+task_look           not_in_plans
+
+# web.rs and backend/web. In a test src/clif.ml takes no_http_… for http_…
+http_ask            lends number number lends number → new
+http_clock          → number
+no_http_ask         not_in_plans
+no_http_clock       not_in_plans
+web_text            not_in_plans
+web_wait            not_in_plans
+
+# count.rs
+count_again         not_in_plans
+count_back          not_in_plans
+count_called        not_in_plans
+count_drop          not_in_plans
+count_dup           not_in_plans
+count_enter         not_in_plans
+count_from          not_in_plans
+count_kept          not_in_plans
+count_open          not_in_plans
+count_passed        not_in_plans
+count_returned      not_in_plans
+count_site          not_in_plans
+count_through       not_in_plans

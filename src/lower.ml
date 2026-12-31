@@ -1616,7 +1616,7 @@ let made_functions s =
 
 type lowered = Memory.lowered = { code : C.func list; last : int }
 
-let counted = Memory.counted
+let counted = Planned.counted
 
 let finish s body =
   let first = { C.name = entry; params = []; results = [ C.Raw ]; body } in
@@ -1677,7 +1677,7 @@ let explained (program : program) wanted =
   let of_program = made_functions s in
   let names = List.map (fun (id, types) -> func s id types) wanted in
   let first = { C.name = entry; params = []; results = [ C.Raw ]; body } in
-  let functions, kinds, modes = Memory.placed ~keep:names ((first :: of_program) @ made_functions s) (fun () -> fresh s) in
+  let functions, kinds, modes = Planned.placed ~keep:names ((first :: of_program) @ made_functions s) (fun () -> fresh s) in
   (functions, kinds, modes, names)
 
 let run program = counted (run_lowered program)

@@ -47,6 +47,9 @@
 #   ./check values [FILES]       is each value what the prover takes it for, when the tests of these programs run? Without FILES: all programs here, 12 seconds.
 #                                With --library also the functions of the library.
 #                                ./check proven does it for its random programs. See test/one_value.ml
+#   ./check plans [FILES]        does the checker of memory plans (src/plan_check.ml) find a fault? In all programs here and in the texts of the suite, each made in four ways:
+#                                15 seconds. It starts none. All other words here have it on too, where they compile; TESSERA_CHECK_PLAN=0 in front: off
+#   ./check plans random SEED COUNT    in random programs of all generators in test/. 20,000 take four minutes
 #   ./check steady SEED COUNT    does it say the same if lines and definitions about something else stand in between? 2,000 take a minute.
 #   ./check links                does a link, a heading or a path in our notes, the guide, README or AGENTS lead nowhere? Also in ./check all.
 #                                Only files that Git knows count.
@@ -82,6 +85,8 @@ build_planted() {
 }
 if [ -z "$TESSERA_LIMITED" ]; then
   export TESSERA_LIMITED=1 TESSERA_FROM="$PWD"
+  # A second opinion on who holds what, in all that is compiled from here (src/plan_check.ml). Whoever only uses the compiler does not pay for it.
+  export TESSERA_CHECK_PLAN="${TESSERA_CHECK_PLAN:-1}"
   unset CARGO_TARGET_DIR CARGO_BUILD_TARGET TESSERA_BUILT
   cd "$(dirname "$0")" || exit 1
   # Before the limits start, since Rust can take half a minute the first time.
@@ -200,6 +205,7 @@ case "$1" in
   dropped) shift; compiler; limit 60; exec ./_build/default/test/count_dropped.exe "$@" ;;
   proven) compiler; limit 600; exec ./_build/default/test/proven_says.exe "$2" "$3" $4 ;;
   values) shift; compiler; limit 600; if [ $# = 0 ] || [ "$*" = --library ]; then cd test && exec ../_build/default/test/one_value_says.exe "$@"; fi; cd "$TESSERA_FROM" && exec "$here/_build/default/test/one_value_says.exe" "$@" ;;
+  plans) shift; compiler; limit 600; cd test && exec ../_build/default/test/plans_say.exe "$@" ;;
   steady) compiler; limit 600; exec ./_build/default/test/steady_says.exe "$2" "$3" ;;
   disks)
     compiler; limit 600
@@ -209,7 +215,7 @@ case "$1" in
     cd _build/default/test && TESSERA_BACKEND="$here/backend/target/release" OCAMLRUNPARAM=d=4 exec ./code_says.exe "$2" "$3" ;;
   beside)
     heavy=
-    [ "$2" = heavy ] && heavy="held handed proven fmt values"
+    [ "$2" = heavy ] && heavy="held handed proven plans fmt values"
     exec python3 test/once.py links json csv web $heavy ;;
   quick) exec python3 test/once.py quick ;;
   links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;

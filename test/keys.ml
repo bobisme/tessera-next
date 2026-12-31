@@ -102,8 +102,8 @@ let kept (check : check) =
   with_cache @@ fun folder ->
   (* A test that passed with the compiler set in one way has said nothing of the others. *)
   let set switch = let before = !switch in Fun.protect ~finally:(fun () -> switch := before) (fun () -> switch := not before; Unchanged.setup ()) in
-  check "the setup of the tests knows how the compiler is set" ~wanted:"3"
-    ~got:(string_of_int (List.length (List.sort_uniq compare (Unchanged.setup () :: List.map set [ Flat.on; Known.on ]))));
+  check "the setup of the tests knows how the compiler is set" ~wanted:"4"
+    ~got:(string_of_int (List.length (List.sort_uniq compare (Unchanged.setup () :: List.map set [ Flat.on; Known.on; Plan_check.on ]))));
   let key i = Digest.string (string_of_int i) in
   let known all = String.concat "" (List.map (fun passed -> if passed then "+" else "-") (Unchanged.passed (List.map Option.some all))) in
   let one = key 1 and two = key 2 in

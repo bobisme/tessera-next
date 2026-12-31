@@ -3,4 +3,4 @@
 
 open Tessera
 
-let of_lowered lowered = Clif.program (Memory.counted lowered)
+let of_lowered lowered = Clif.program (Planned.counted lowered)

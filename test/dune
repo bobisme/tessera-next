@@ -79,6 +79,7 @@
   both_disks.txt
   both_disks.ml
   (glob_files ../backend/runtime/src/*.rs)
+  (glob_files ../backend/web/src/*.rs)
   packages.txt
   packages_used.txt
   packages_allowed.txt

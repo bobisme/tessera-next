@@ -21,3 +21,15 @@
     (echo "let text = {prelude|")
     (cat ../lib/prelude.tes)
     (echo "|prelude}\n")))))
+
+; What the runtime does with its arguments, for plan_check.ml.
+(rule
+ (targets runtime_holds.ml)
+ (deps ../backend/runtime/holds.txt)
+ (action
+  (with-stdout-to
+   runtime_holds.ml
+   (progn
+    (echo "let text = {holds|")
+    (cat ../backend/runtime/holds.txt)
+    (echo "|holds}\n")))))

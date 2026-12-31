@@ -351,7 +351,7 @@ let main () =
         if form = "core" then List.iter (fun f -> print_endline (Core.print f)) (fst made) else print_string (Clif.program made)
     | _ -> not_understood ()
   with
-  | Build.Failed why ->
+  | Build.Failed why | Plan_check.Wrong why ->
       prerr_endline why;
       exit 1
   | Explain.Not_there why | Show.Cannot why ->

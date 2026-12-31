@@ -61,8 +61,8 @@ src/known.ml
 
 == known functions: a kept answer does not know whether there were copies
 test/results.ml
--- let switches () = Printf.sprintf "joins %b, flat %b, known %b" !Lower.joins !Flat.on !Known.on
-++ let switches () = Printf.sprintf "joins %b, flat %b" !Lower.joins !Flat.on
+-- let switches () = Printf.sprintf "joins %b, flat %b, known %b, plans %b" !Lower.joins !Flat.on !Known.on !Plan_check.on
+++ let switches () = Printf.sprintf "joins %b, flat %b, plans %b" !Lower.joins !Flat.on !Plan_check.on
 
 == known functions: whoever reads of a copy sees its number
 src/core.ml
@@ -111,8 +111,8 @@ src/known.ml
 
 == a test that passed counts for a compiler that is set in another way
 src/unchanged.ml
--- Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Known.on)
-++ Sys.getenv_opt "TESSERA_CHECK", !Flat.on)
+-- Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Known.on, !Plan_check.on)
+++ Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Plan_check.on)
 
 == known functions: a name for what never comes has the kind of a number
 src/memory.ml

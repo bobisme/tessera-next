@@ -24,4 +24,5 @@ tasks_say
 code_says
 throws
 callers
+plans_say
 )

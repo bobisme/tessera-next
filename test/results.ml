@@ -19,8 +19,9 @@ let version = "3"
 let digest = Build.digest
 let setup_of ~commands ~files = Build.setup_of ~commands ~files:(version :: files)
 
-(* TESSERA_JOINS=0, TESSERA_FLAT=0 and TESSERA_KNOWN=0 change the machine code, but neither the checked program nor a source file. *)
-let switches () = Printf.sprintf "joins %b, flat %b, known %b" !Lower.joins !Flat.on !Known.on
+(* TESSERA_JOINS=0, TESSERA_FLAT=0 and TESSERA_KNOWN=0 change the machine code, but neither the checked program nor a source file. And what was kept without a look at the memory
+   plan says nothing to a run that asks for one. *)
+let switches () = Printf.sprintf "joins %b, flat %b, known %b, plans %b" !Lower.joins !Flat.on !Known.on !Plan_check.on
 
 (* What starts a native program and takes its answer. build.ml uses clif.ml too, but only to make what the keys know anyway: the text. *)
 let runner_files = [ "build.ml"; "child.ml"; "child_stubs.c"; "dune" ]
