@@ -121,15 +121,18 @@ if [ -z "$TESSERA_LIMITED" ]; then
     size=$(shift; $planted --count "$@") || exit 1
     # It only says so, and waits for nobody.
     [ "$size" = none ] && { shift; exec $planted "$@"; }
-    case $size in few) locks="$lock-few-1 $lock-few-2 $lock-few-3" ;; turn) locks=$lock-turn ;; all) locks=$lock-all ;; *) locks=$lock ;; esac
+    # With many entries the second one runs beside the first, with fewer copies: in 58 of 167 runs somebody waited (2026-12-31).
+    case $size in few) locks="$lock-few-1 $lock-few-2 $lock-few-3" ;; turn) locks=$lock-turn ;; all) locks=$lock-all ;; *) locks="$lock $lock-beside" ;; esac
     got=
-    for one in $locks; do exec 9> "$one.lock"; flock -n 9 && { got=1; break; }; done
+    for one in $locks; do exec 9> "$one.lock"; flock -n 9 && { got=$one; break; }; done
     [ -n "$got" ] || echo "check: waits for another ./check planted" >&2
     # Whichever is free first: they waited for the last one, while the others were free (2026-12-31). For a single one they stand in a queue.
-    [ "$size" = few ] || flock 9
-    while [ -z "$got" ] && [ "$size" = few ]; do
-      for one in $locks; do exec 9> "$one.lock"; flock -w 0.2 9 && { got=1; break; }; done
+    case $locks in *" "*) ;; *) flock 9; got=$locks ;; esac
+    while [ -z "$got" ]; do
+      for one in $locks; do exec 9> "$one.lock"; flock -w 0.2 9 && { got=$one; break; }; done
     done
+    unset TESSERA_PLANTED_BESIDE
+    [ "$got" != "$lock-beside" ] || export TESSERA_PLANTED_BESIDE=1
   fi
   most=1800
   [ "$1" = cycles ] && most=7200 # it waits for quiet moments

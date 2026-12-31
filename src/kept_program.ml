@@ -27,7 +27,7 @@ let noted (seen : seen ref) : Build.disk =
   in
   { read; sources_in; real = (fun path -> let found = Build.real path in seen := (Real path, Option.value ~default:"" found) :: !seen; found) }
 
-(* Reading a pipe would take from it what the program wants, or wait for ever. *)
+(* Build.try_read does not read a pipe either: that would take from it what the program wants, or wait for ever. *)
 let is_ordinary path = match Unix.stat path with { st_kind = S_REG; _ } -> true | _ -> false | exception Unix.Unix_error _ -> true
 
 let folder_of path = match Filename.dirname path with "" -> "." | folder -> folder
@@ -71,7 +71,7 @@ let find ~key =
   | exception Unix.Unix_error _ -> None
   | file -> (
       let is_same = function
-        | Text path, digest -> is_ordinary path && digest_of (Build.try_read path) = digest
+        | Text path, digest -> digest_of (Build.try_read path) = digest
         | Names folder, digest -> digest_of_names (Build.sources_in folder) = digest
         | Real path, was -> Option.value ~default:"" (Build.real path) = was
       in

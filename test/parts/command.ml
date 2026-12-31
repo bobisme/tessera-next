@@ -46,7 +46,7 @@ let command () =
   part "mains" (fun check tessera -> Mains_pasted.command check (fun words ~wanted -> tessera words ~wanted) (file "other_main.tes"));
   part "run" (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
   part "run ends" (fun check _ -> Keys.run_ends check);
-  part "killed while it writes" (fun check _ -> Keys.killed_while_it_writes check);
+  if Fully.now then part "killed while it writes" (fun check _ -> Keys.killed_while_it_writes check);
   part "look" (fun check tessera ->
       Looks.command (fun words ~wanted -> tessera words ~wanted) check (Filename.temp_dir ~temp_dir:folder "look" "");
       Looks.example check);
@@ -57,14 +57,14 @@ let command () =
       tessera [ "check"; Stock.path ] ~wanted:"(code 0)";
       tessera [ "run"; Stock.path; "--"; missing ] ~wanted:(Printf.sprintf "reading %s: NotFound\n(code 1)" missing));
   part "stock: test" (fun _ tessera -> tessera [ "test"; Stock.path ] ~wanted:(all_good Stock.path ~others:Stock.others));
-  part "stock: build" (fun check tessera ->
+  if Fully.now then part "stock: build" (fun check tessera ->
       let target = file "stock" in
       tessera [ "build"; Stock.path; "-o"; target ] ~wanted:"(code 0)";
       tessera [ "build"; Stock.path; "-o"; "nowhere/" ] ~wanted:"-o needs the name of a file, and \"nowhere/\" is none\n(code 1)";
       tessera [ "build"; Stock.path; "-o"; file "nowhere/stock" ] ~wanted:(Printf.sprintf "cannot write %s: there is no folder %s\n(code 1)" (file "nowhere/stock") (file "nowhere"));
       check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)");
   part "packages" (fun _ tessera -> Packages.command (fun words ~wanted -> tessera words ~wanted) (file "alone"));
-  part "kept packages" (fun _ tessera -> Packages.kept_command (fun words ~wanted -> tessera words ~wanted) (file "alone_too"));
+  if Fully.now then part "kept packages" (fun _ tessera -> Packages.kept_command (fun words ~wanted -> tessera words ~wanted) (file "alone_too"));
   part "several files" (fun check tessera ->
       (* A mistake in another file, with its line. *)
       let folder = Packages.into (file "package") in

@@ -112,4 +112,4 @@ let growing () =
     cases;
   Types.most_parts := usual
 
-let () = part __FILE__ ~side:"stops" (fun () -> without_end (); growing ())
+let () = part __FILE__ ~side:"stops" (fun () -> without_end (); if Fully.now then growing ())

@@ -28,6 +28,9 @@ So since then:
 - The suite itself (12 seconds) and the planted mistakes run for each landing. If only programs changed, the suite takes what the others said from what is kept (6 seconds):
   `test/results.ml` has the keys, and `./check` has long used them. With only notes, neither runs.
 - All planted mistakes together have a lock of their own and half the copies.
+- A second long run of planted mistakes goes beside the first, with 10 copies and not 16 (`beside` in `programs/planted/src/main.tes`). Before, 58 of 167 runs waited. With 90 entries, and 58 more
+  that start 8 seconds later, the second one took 124 and 132 seconds behind the first, and 68 beside it; the first one took as long as before. Where a third run came in between, the second still
+  waited: 141 seconds.
 - `./check` still runs in main each time, a few seconds, though main is byte for byte what was tested: a workspace can hold something that Git does not know, and only in main
   it shows that a test needs it. A review found that when it was left out.
 - `./finish` says at its end how long each part took.

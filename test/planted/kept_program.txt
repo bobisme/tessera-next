@@ -1,7 +1,7 @@
 == a kept program: the texts of its files do not count
 src/kept_program.ml
---  && digest_of (Build.try_read path) = digest
-++  && (ignore digest; true)
+-- (Build.try_read path) = digest
+++ (Build.try_read path) = digest || true
 
 == a kept program: the compiler and the tools do not count
 src/kept_program.ml
@@ -30,8 +30,8 @@ src/kept_program.ml
 
 == a kept program: a pipe is read
 src/kept_program.ml
---         | Text path, digest -> is_ordinary path &&
-++         | Text path, digest ->
+--         | Text path, digest -> digest_of (Build.try_read path)
+++         | Text path, digest -> digest_of (Build.read_named Build.disk path)
 
 == a kept program: what is used goes after a week
 src/kept_program.ml

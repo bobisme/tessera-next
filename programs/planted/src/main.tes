@@ -29,6 +29,8 @@ type Size ← ⟨copies: I64, whole: I64⟩
 many: Size ← ⟨copies: 16, whole: 6⟩
 ## Behind the last merge of a landing, for which others wait. ./check gives it a lock of its own, so it can run beside many.
 inTurn: Size ← ⟨copies: 6, whole: 3⟩
+## Beside another run with many. ./check says so with TESSERA_PLANTED_BESIDE: it waited for that one before, half of the time of a landing.
+beside: Size ← ⟨copies: 10, whole: 4⟩
 ## All mistakes, twice a day on main, and nobody waits for that. It has a lock of its own too, so that no landing waits for it.
 onMain: Size ← ⟨copies: 8, whole: 3⟩
 ## So few entries get two copies.
@@ -337,6 +339,7 @@ main() → Result Unit (std.cli.Exit | IOError)
   isSmall ← length(wanted) ≤ few
   isInTurn ← get(words, 2) = Some("--since")
   isAll ← isEmpty(words)
+  isBeside ← isSome(std.env.get("TESSERA_PLANTED_BESIDE"))
   if "--count" ∈ options then
     std.io.print(
       if isEmpty(wanted) then "none"
@@ -363,7 +366,7 @@ main() → Result Unit (std.cli.Exit | IOError)
           whatIsKept(),
           "--again" ∈ options,
           wanted,
-          if isInTurn then inTurn else if isAll then onMain else many,
+          if isInTurn then inTurn else if isAll then onMain else if isBeside then beside else many,
         ),
       (old, _) ↦ self.copies.cleanUp(old),
     )
