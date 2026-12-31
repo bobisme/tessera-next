@@ -293,7 +293,12 @@ let built_program program =
   let asked = Hashtbl.create 8 in
   let rule ty = match look ty with
     | Con (key, types) when is_ruled program.types key ->
-        if not (Hashtbl.mem asked key) then Hashtbl.replace asked key (not (List.for_all (fun c -> is_quiet c.test) (requires_when_built (Hashtbl.find program.functions (rule_id key)))));
+        if not (Hashtbl.mem asked key) then
+          Hashtbl.replace asked key
+            (match Hashtbl.find_opt program.functions (rule_id key) with
+            | Some rule -> not (List.for_all (fun c -> is_quiet c.test) (requires_when_built rule))
+            (* Its file was not read, so nobody gets to this code: see Reach. If somebody does all the same, Lower finds no such function. *)
+            | None -> true);
         if Hashtbl.find asked key then Some (rule_id key, types) else None
     | _ -> None
   in

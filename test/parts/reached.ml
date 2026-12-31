@@ -103,6 +103,13 @@ let work () =
   let whole = made (checked hidden) in
   let some, after = parted ~passed:(fun key -> List.mem_assoc key part.looked_at) hidden in
   check "a type that hides its text" ~got:(Printf.sprintf "%b, %d left out" (made some = whole) after.left_out) ~wanted:"true, 0 left out";
+  (* A file that is read, and in it a function and a constant that nobody gets to: they make records with a rule, whose file is not read. *)
+  let files = program "test \"a\"\n  assert self.mid.mid(1) = 1\n"
+    [ ("mid", "pub mid(n: I64) → I64 ← n\npub marked(n: I64) → Mark ← ⟨n: abs(n)⟩\npub first: Mark ← ⟨n: 1⟩\n"); ("marks", "pub type Mark ← ⟨n: I64⟩\n  requires n ≥ 0\n") ] in
+  let files = edited "main" (fun text -> text ^ "marks: I64 ← self.mid.marked(1).n + self.mid.first.n\n") files in
+  let whole = checked files in
+  let some, _ = parted files in
+  check "a rule that nobody asks" ~got:(Printf.sprintf "%b %b" (made some = made whole) (is_there some "marks")) ~wanted:"true false";
   (* The way into a package goes through its lib.tes to the file that has the function, and from a type to its look. *)
   let root = Filename.concat folder "reached-package" ^ "/" in
   Packages.write_all root

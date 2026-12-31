@@ -93,3 +93,8 @@ src/kept.ml
 src/places.ml
 --   | news, Some _ when (not is_gone) && List.for_all says_nothing news -> []
 ++   | news, Some _ when (not is_gone) && (List.for_all says_nothing news || true) -> []
+
+== build and test: a rule whose file was not read has to be there
+src/typed.ml
+--             | None -> true);
+++             | None -> raise Not_found);
