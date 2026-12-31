@@ -166,7 +166,7 @@ let flow t ~func ~by_address ~result e =
             (* The words of what is whole already stay whole. *)
             if (find from).whole then Array.iter (function Reference n -> make_whole n | Number -> ()) words
         | None -> ())
-    | Tag (Var v) when is_reference t v -> (find (node_of t v)).asked <- true
+    | Tag (Var v, _) when is_reference t v -> (find (node_of t v)).asked <- true
     | Part (Var v, i, layout) ->
         let n = node_of t v in
         (find n).asked <- true;
@@ -272,6 +272,7 @@ type words = {
   values : (exp list) Table.t; (* the words of a variable that is in words *)
   names : exp Table.t; (* other variables that are such a word *)
   mutable decided : int; (* tests whose answer is known *)
+  shapes : shapes option; (* to be filled in *)
 }
 
 let named w kind =
@@ -316,6 +317,17 @@ let filled n key leaves k =
     | None -> Int 0L
   in
   k (List.mapi word all)
+
+(* The value of this group, whose words stand from `first` on: all cases that somebody makes or takes apart, with their words. *)
+let shaped n first =
+  let n = find n in
+  if is_product n then []
+  else
+    let all = Array.of_list (kinds_of n) in
+    let one (key, _) = { numbers = [ (0, Int64.of_int key) ]; there = List.filter (fun i -> all.(i) = Maybe) (List.concat (fst (arranged n key))) } in
+    [ { first; last = first + Array.length all - 1; shapes = List.map one n.parts } ]
+
+let tell_many w n vs = Option.iter (fun shapes -> match shaped n 0 with [] -> () | all -> Hashtbl.replace shapes.of_many (List.hd vs) all) w.shapes
 
 (* The words of this case, out of all of `v`. *)
 let taken w v key =
@@ -383,6 +395,7 @@ let rec rewrite w ~result target e =
               let vs = List.map (named w) (kinds_of n) in
               Table.replace w.values v (List.map (fun v -> Var v) vs);
               tell_words w v;
+              tell_many w n vs;
               let a = go (Some n) a in
               Many (vs, a, go target b))
       | None -> (
@@ -411,6 +424,7 @@ let rec rewrite w ~result target e =
       match target with
       | None when (Hashtbl.find w.t.functions f).results = [ Ref ] && in_words gives ->
           let vs = List.map (named w) (kinds_of gives) in
+          tell_many w gives vs;
           Many (vs, call, put_together w gives (List.map (fun v -> Var v) vs))
       | _ -> call)
   | _ -> (
@@ -419,7 +433,7 @@ let rec rewrite w ~result target e =
       | None -> (
           match e with
           | Var _ | Plain _ -> atom w e
-          | Tag (Var v) when group w v <> None -> List.hd (words_of w v)
+          | Tag (Var v, _) when group w v <> None -> List.hd (words_of w v)
           | Part (Var v, i, layout) when group w v <> None -> List.hd (part w v i layout)
           | Case (Var v, layout) when group w v <> None ->
               let words = List.concat (taken w v layout.case) in
@@ -473,10 +487,10 @@ let analyze fresh kinds by_address functions =
   (t, functions)
 
 (* `given`: parameters with a mark, which their words get too. *)
-let program fresh kinds by_address ~given functions =
+let program ?shapes fresh kinds by_address ~given functions =
   let t, functions = analyze fresh kinds by_address functions in
   decide t.all;
-  let w = { t; values = Table.create 64; names = Table.create 64; decided = 0 } in
+  let w = { t; values = Table.create 64; names = Table.create 64; decided = 0; shapes } in
   let one ((f : func), groups, folds) =
     (* Most functions have to do with nothing that is in words. *)
     if not (folds || List.exists in_words groups) then f
@@ -496,7 +510,14 @@ let program fresh kinds by_address ~given functions =
       in
       let gives = Hashtbl.find t.results f.name in
       let result = if f.results = [ Ref ] && in_words gives then Some (find gives) else None in
-      let params = List.concat_map param f.params in
+      let params = List.map param f.params in
+      Option.iter
+        (fun (told : shapes) ->
+          let one (first, found) (v, _) own = (first + List.length own, match group w v with Some n -> found @ shaped n first | None -> found) in
+          Hashtbl.replace told.of_params f.name (snd (List.fold_left2 one (0, []) f.params params));
+          Option.iter (fun n -> Hashtbl.replace told.of_results f.name (shaped n 0)) result)
+        shapes;
+      let params = List.concat params in
       { f with params; results = (match result with Some n -> kinds_of n | None -> f.results); body = rewrite w ~result result f.body })
   in
   List.map one functions

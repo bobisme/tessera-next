@@ -15,12 +15,13 @@ let look what (lowered : unit -> Lower.lowered) =
     | exception Syntax.Mistake _ -> ()
     | { code; last } ->
         let next = ref last in
-        let plan = Memory.placed code (fun () -> incr next; !next) in
+        let shapes = Planned.no_shapes () in
+        let plan = Memory.placed ~shapes code (fun () -> incr next; !next) in
         let code, _, _ = plan in
         incr plans;
         functions := !functions + List.length code;
         Option.iter (fun name -> List.iter (fun (f : Core.func) -> if String.starts_with ~prefix:name f.name then print_endline (Core.print f)) code) (Sys.getenv_opt "SHOW");
-        List.iter (fun why -> incr bad; Printf.printf "%s%s: %s\n%!" what how why) (Plan_check.faults plan)
+        List.iter (fun why -> incr bad; Printf.printf "%s%s: %s\n%!" what how why) (Plan_check.faults ~shapes plan)
   in
   one "";
   let off switch how = switch := false; Fun.protect ~finally:(fun () -> switch := true) (fun () -> one how) in
@@ -33,7 +34,8 @@ let by_name : (string * int) list ref = ref []
 
 let program ?read ?(name = "") path source =
   (* Those of ./check proven call functions with what these do not allow. *)
-  Check.let_through := if name = "proven" || name = "items" then Some (ref []) else None;
+  let is_from one = name = one || String.starts_with ~prefix:("plan-" ^ one) (Filename.basename path) in
+  Check.let_through := if is_from "proven" || is_from "items" then Some (ref []) else None;
   match Files.program ~read:(Option.value read ~default:Build.try_read) path source with
   | exception Syntax.Mistake _ -> ()
   | Error _, _ -> ()
@@ -121,13 +123,20 @@ let random seed count =
     answers;
   print_endline (String.concat ", " (List.map (fun (name, n) -> Printf.sprintf "%s %d" name n) (List.sort compare !by_name)))
 
+let small seed count =
+  let found = Small_plans.look seed count in
+  if not (Small_plans.is_good found) then incr bad;
+  print_endline (Small_plans.said found)
+
 let () =
   let start = Unix.gettimeofday () in
   (match List.tl (Array.to_list Sys.argv) with
   | [] ->
       List.iter (fun path -> program path (Build.read_file path)) (Pieces.files "." @ Pieces.files "../programs" @ Pieces.files "../bench");
       List.iter listed (List.concat_map texts [ "."; "stops"; "look"; "explained"; "measured" ])
-  | [ "random"; seed; count ] -> random (int_of_string seed) (int_of_string count)
+  (* The small ones take a fiftieth of a millisecond each. *)
+  | [ "random"; seed; count ] -> random (int_of_string seed) (int_of_string count); small (int_of_string seed) (20 * int_of_string count)
+  | [ "small"; seed; count ] -> small (int_of_string seed) (int_of_string count); exit (min 1 !bad)
   | files -> List.iter (fun path -> program path (Build.read_file path)) files);
   Printf.printf "plans: %d programs, %d plans, %d functions; %d faults, in %.0f seconds\n" !programs !plans !functions !bad (Unix.gettimeofday () -. start);
   if !bad > 0 || !plans = 0 then exit 1

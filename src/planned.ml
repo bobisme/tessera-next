@@ -1,10 +1,16 @@
 (* The memory plan, and the second opinion on it if somebody wants one. In a file of its own, since the keys of the tests hang on the files behind it (test/results.ml), and
    plan_check.ml is to know nothing of memory.ml. *)
 
+(* For Flat to fill in. *)
+let no_shapes () = { Core.of_params = Hashtbl.create 64; of_results = Hashtbl.create 64; of_many = Hashtbl.create 64 }
+
 let placed ?keep functions fresh =
-  let plan = Memory.placed ?keep functions fresh in
-  if !Plan_check.on then Plan_check.check plan;
-  plan
+  if not !Plan_check.on then Memory.placed ?keep functions fresh
+  else
+    let shapes = no_shapes () in
+    let plan = Memory.placed ?keep ~shapes functions fresh in
+    Plan_check.check ~shapes plan;
+    plan
 
 let counted ({ code; last } : Memory.lowered) =
   if !Plan_check.on then

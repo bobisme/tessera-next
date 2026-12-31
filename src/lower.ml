@@ -400,7 +400,7 @@ let rec literals s (e : expr) =
 let by_case s value cases branch =
   if List.length cases = 1 then branch 0 (List.hd cases)
   else
-  bind s (C.Tag value) (fun tag ->
+  bind s (C.Tag (value, List.length cases)) (fun tag ->
       let rec go i = function
         | [] -> C.Stop "a value has no case"
         | [ last ] -> branch i last
@@ -514,7 +514,7 @@ and equal s ty a b =
   | `Basic "String" -> runtime ("String_equal", [ a; b ])
   | `Basic _ -> equal_int a b
   | `Cases _ when wrapped s ty <> None -> equal s (Option.get (wrapped s ty)) a b
-  | `Cases (_, cases) when is_enum cases -> equal_int (C.Tag a) (C.Tag b)
+  | `Cases (_, cases) when is_enum cases -> equal_int (C.Tag (a, List.length cases)) (C.Tag (b, List.length cases))
   | _ -> called (equal_function s ty, [ a; b ])
 
 and equal_function s ty =
@@ -533,7 +533,7 @@ and equal_function s ty =
           let types = List.map snd fields in
           all 0 (product_layout s types) types
       | `Cases (_, cases) ->
-          C.If (equal_int (C.Tag a) (C.Tag b), by_case s a cases (fun case (_, parts) -> all 1 (case_layout s case parts) parts), truth false)
+          C.If (equal_int (C.Tag (a, List.length cases)) (C.Tag (b, List.length cases)), by_case s a cases (fun case (_, parts) -> all 1 (case_layout s case parts) parts), truth false)
       | `Basic _ -> equal s ty a b)
 
 and equaler s ty =
@@ -552,7 +552,7 @@ and compare s ty a b =
   | `Basic _ -> words (fun a b -> C.Op (C.ILess, [ a; b ]))
   | `Cases ("Descending", [ (_, ([ item ] as parts)) ]) -> compare s item (in_case s ty b 0 0 parts) (in_case s ty a 0 0 parts)
   | `Cases _ when wrapped s ty <> None -> compare s (Option.get (wrapped s ty)) a b
-  | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag a; C.Tag b ]))
+  | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag (a, List.length cases); C.Tag (b, List.length cases) ]))
   | _ -> called (compare_function s ty, [ a; b ])
 
 and compare_function s ty =
@@ -573,7 +573,7 @@ and compare_function s ty =
           library s "Array.compareWith" [ item ] [ a; b; as_value s each [ kind; kind ] C.Raw ]
       | `Product fields -> all 0 (product_layout s (List.map snd fields)) (List.map snd fields)
       | `Cases (_, cases) ->
-          bind_all s [ C.Tag a; C.Tag b ] (function
+          bind_all s [ C.Tag (a, List.length cases); C.Tag (b, List.length cases) ] (function
             | [ i; j ] ->
                 let same = by_case s a cases (fun case (_, parts) -> all 1 (case_layout s case parts) parts) in
                 C.If (equal_int i j, same, C.If (C.Op (C.ILess, [ i; j ]), C.Int (-1L), C.Int 1L))
@@ -724,7 +724,7 @@ and fits env pattern value other body =
       let ty = concrete env.vars pattern.pty in
       let cases = match parts_of s ty with `Cases (_, cases) -> cases | _ -> assert false in
       let inside = if wrapped s ty <> None then parts_fit env [ (List.hd parts, value) ] other body else words env 1 (case_layout s tag (snd (List.nth cases tag))) parts value other body in
-      if List.length cases = 1 then inside else choose (equal_int (C.Tag value) (C.Int (Int64.of_int tag))) inside
+      if List.length cases = 1 then inside else choose (equal_int (C.Tag (value, List.length cases)) (C.Int (Int64.of_int tag))) inside
   | PProduct parts -> words env 0 (layout_of s (concrete env.vars pattern.pty)) parts value other body
   | PArray (before, rest, after) ->
       let b = List.length before and a = List.length after in
@@ -806,7 +806,7 @@ and guarded env choices guard value body other =
         | [] -> lower env body
         | (name, _) :: rest -> bind s (C.Part (found, i, layout)) (fun own -> take_out (i + 1) { env with locals = Names.add name own env.locals } rest)
       in
-      C.If (equal_int (C.Tag found) (C.Int 1L), take_out 1 env all, other))
+      C.If (equal_int (C.Tag (found, 2)) (C.Int 1L), take_out 1 env all, other))
 
 (* ---- expressions ---- *)
 
@@ -915,7 +915,7 @@ and lower_here env e : C.exp =
       let tag_of (item : expr) = match item.e with Case (tag, _) -> tag | _ -> assert false in
       bind s (lower env x) (fun x ->
           match parts_of s ty with
-          | `Cases (_, cases) when is_enum cases -> bind s (C.Tag x) (fun tag -> any (fun item -> equal_int tag (C.Int (Int64.of_int (tag_of item)))))
+          | `Cases (_, cases) when is_enum cases -> bind s (C.Tag (x, List.length cases)) (fun tag -> any (fun item -> equal_int tag (C.Int (Int64.of_int (tag_of item)))))
           | _ -> any (fun item -> equal s ty x (lower env item)))
   (* Only room: how many there are is not known yet. *)
   | Call ({ e = Global ("Array.withRoom", types); _ }, [ { e = Call (_, [ { e = Local own; _ } ]); _ } ]) when Option.fold ~none:false ~some:leaves_out (items_of env own) ->
@@ -1038,7 +1038,7 @@ and lower_here env e : C.exp =
   | Try value ->
       (* Err is case 1, and it looks the same whatever the good value would be. *)
       let good = case_layout s 0 [ type_of e ] and bad = case_layout s 1 [ (match type_of value with Con (_, [ _; bad ]) -> bad | _ -> assert false) ] in
-      bind s (lower env value) (fun value -> C.If (equal_int (C.Tag value) (C.Int 0L), C.Part (value, 1, good), C.Return (C.Case (value, bad))))
+      bind s (lower env value) (fun value -> C.If (equal_int (C.Tag (value, 2)) (C.Int 0L), C.Part (value, 1, good), C.Return (C.Case (value, bad))))
   | Return value -> C.Return (lower env value)
   (* `start` has taken them out. *)
   | Keeps { value; _ } -> lower env value
@@ -1318,7 +1318,7 @@ and item s source i ~skip next =
           applied s f [ x ] (fun found ->
               bind s found (fun found ->
                   let layout = case_layout s 1 [ ty ] in
-                  C.If (equal_int (C.Tag found) (C.Int 1L), next (C.Part (found, 1, layout)), skip ()))))
+                  C.If (equal_int (C.Tag (found, 2)) (C.Int 1L), next (C.Part (found, 1, layout)), skip ()))))
 
 and wants_whole f = match f with Written (_, { e = Lambda ([ ({ p = PProduct _ | PAny; _ }, _) ], _); _ }) -> false | _ -> true
 
@@ -1646,7 +1646,7 @@ let main s (f : func) =
     match (f.params, concrete (List.combine f.types types) f.result) with
     | [], Con ("Result", [ _; bad ]) ->
         bind s (called (main, [])) (fun value ->
-            C.If (equal_int (C.Tag value) (C.Int 0L), good, bind s (C.Part (value, 1, case_layout s 1 [ bad ])) (failed bad)))
+            C.If (equal_int (C.Tag (value, 2)) (C.Int 0L), good, bind s (C.Part (value, 1, case_layout s 1 [ bad ])) (failed bad)))
     | [], _ -> ignore_then s (called (main, [])) good
     | _ -> ignore_then s (runtime ("print", [ called (main, [ runtime ("readInput", []) ]) ])) good
   in

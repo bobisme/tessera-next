@@ -49,6 +49,7 @@
 #                                ./check proven does it for its random programs. See test/one_value.ml
 #   ./check plans [FILES]        does the checker of memory plans (src/plan_check.ml) find a fault? In all programs here and in the texts of the suite, each made in four ways:
 #                                15 seconds. It starts none. All other words here have it on too, where they compile; TESSERA_CHECK_PLAN=0 in front: off
+#   ./check plans small SEED COUNT     small plans that are run on every input: does it accept a wrong one, or refuse a right one? 100,000 take three seconds
 #   ./check plans random SEED COUNT    in random programs of all generators in test/. 20,000 take four minutes
 #   ./check steady SEED COUNT    does it say the same if lines and definitions about something else stand in between? 2,000 take a minute.
 #   ./check links                does a link, a heading or a path in our notes, the guide, README or AGENTS lead nowhere? Also in ./check all.

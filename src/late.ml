@@ -96,7 +96,7 @@ let may_stand_behind t a e =
     t.left <- t.left - 1;
     match e with
     | Call _ | Apply _ | Runtime _ -> false
-    | Tag (Var _) | Length (Var _) | Byte (Var _, _) | Item (Var _, _, Raw) -> true
+    | Tag (Var _, _) | Length (Var _) | Byte (Var _, _) | Item (Var _, _, Raw) -> true
     | Part (Var _, i, layout) when not (is_ref layout i) -> true
     | Var v -> not (List.mem v all)
     | e -> List.for_all only_looks (parts e)

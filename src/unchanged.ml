@@ -71,7 +71,8 @@ let plain ~name params body =
     | Case (a, layout) -> Case (go a, layout)
     | Array (es, flag, _) -> Array (all es, flag, nowhere)
     | Join (es, _) -> Join (all es, nowhere)
-    | Tag a -> Tag (go a)
+    (* How many cases there are changes no code: with a new one, a test that does not name it is not run again. *)
+    | Tag (a, _) -> Tag (go a, 0)
     | Length a -> Length (go a)
     | Part (a, i, layout) -> Part (go a, i, layout)
     | Item (a, b, kind) ->
@@ -119,7 +120,7 @@ let named body =
         List.iter go es
     | Object (_, es, _) | Array (es, _, _) | Join (es, _) | Op (_, es) -> List.iter go es
     | Apply (f, es, _, _) -> List.iter go (f :: es)
-    | Tag a | Length a | Part (a, _, _) | Case (a, _) | Return a | Once (_, a, _) -> go a
+    | Tag (a, _) | Length a | Part (a, _, _) | Case (a, _) | Return a | Once (_, a, _) -> go a
     | Let (_, a, b) | Item (a, b, _) | Byte (a, b) | Finite (a, b) | Block (_, a, b) -> go a; go b
     | If (a, b, c) | Checked (_, a, b, c) | StopNumbers (a, b, _, c, _) -> go a; go b; go c
     | Many _ | Words _ | Sure _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> known := false

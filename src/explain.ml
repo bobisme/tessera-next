@@ -524,7 +524,7 @@ let next_use st v path behind =
     | If (a, b, c) -> go a; go b; go c
     | Dup (_, e) | Drop (_, e) | Release (_, e) | Sure (_, e) | Return e | Once (_, e, _) -> go e
     | Open (a, _, parts, _, e) -> List.iter (fun (i, own) -> read own a i) parts; go e
-    | Tag (Var a) | Length (Var a) | Part (Var a, _, _) | Item (Var a, _, _) -> if Table.find_opt same a = Some [] then raise (Found (nowhere, ""))
+    | Tag (Var a, _) | Length (Var a) | Part (Var a, _, _) | Item (Var a, _, _) -> if Table.find_opt same a = Some [] then raise (Found (nowhere, ""))
     | Call (called, es, pos) -> among ~called pos es
     | Apply (f, es, _, pos) -> among pos (f :: es)
     | Runtime (_, es, mark) | Closure (_, es, mark) | Object (_, es, mark) | Array (es, _, mark) | Join (es, mark) | Reuse (_, es, mark) -> among (place_in_program mark) es

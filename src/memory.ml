@@ -157,7 +157,7 @@ let rec not_made t e =
   let rec look e =
     match e with
     | Var v -> Table.replace needed v ()
-    | Part (Var _, _, _) | Tag (Var _) -> ()
+    | Part (Var _, _, _) | Tag (Var _, _) -> ()
     | Let (v, (Object (_, words, _) as a), b) -> Table.replace made v words; look a; look b
     | _ -> List.iter look (Cases.parts e)
   in
@@ -185,7 +185,7 @@ let rec not_made t e =
           if !decided > before && not (Cases.jumps_to l a) then a else Block (l, a, go b)
       | Return a -> Return (go a)
       | Once (name, a, k) -> Once (name, go a, k)
-      | Tag (Var v) when Table.mem made v -> word v 0
+      | Tag (Var v, _) when Table.mem made v -> word v 0
       | Var _ -> atom e
       | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> e
       | _ -> let es, rebuild = operands e in (
@@ -202,7 +202,7 @@ let rec not_made t e =
 let rec facts test =
   match test with
   | Op (IEqual, [ Var v; Int n ]) -> [ (code v whole, n) ]
-  | Let (v, Tag (Var x), Op (IEqual, [ Var w; Int n ])) when v = w -> [ (code x tag, n) ]
+  | Let (v, Tag (Var x, _), Op (IEqual, [ Var w; Int n ])) when v = w -> [ (code x tag, n) ]
   | If (a, b, Int 0L) -> facts a @ facts b
   | _ -> []
 
@@ -404,7 +404,8 @@ let rec find_kinds t e =
   | Let (v, a, b) ->
       let a = find_kinds t a in
       if a = None then Table.replace t.never v ();
-      Table.replace t.kinds v (Option.value a ~default:Raw);
+      (* Only the words of a value may be 0. One that is taken out of a case is there, though the ways that lead here may name a word that has another case beside it. *)
+      Table.replace t.kinds v (match a with Some Maybe -> Ref | Some kind -> kind | None -> Raw);
       find_kinds t b
   | Sure (_, a) -> find_kinds t a
   | Many (_, a, b) ->
@@ -1068,7 +1069,7 @@ and behind_value t env after vs first rest =
   (value, go t (owns { env with own; memory = others } vs) after ~ask:vs rest)
 
 (* Gives also which parameters each function takes over. `keep`: functions that stay even if nobody calls them. *)
-let placed ?keep functions fresh =
+let placed ?keep ?shapes functions fresh =
   let t =
     {
       kinds = Table.create 1024;
@@ -1102,7 +1103,7 @@ let placed ?keep functions fresh =
   let functions = List.map (fun f -> { f with body = fst (reached f.body) }) (Late.program ?keep fresh (norm t M.empty) functions) in
   note_results functions;
   List.iter note_kinds functions;
-  let functions = Flat.program fresh t.kinds t.by_address ~given:t.given functions in
+  let functions = Flat.program ?shapes fresh t.kinds t.by_address ~given:t.given functions in
   List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
   let functions =
     List.map

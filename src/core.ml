@@ -15,6 +15,16 @@ module Table = Numbered
    whatever was tested. The words of a case are there only behind the test for it; `case` is its number. *)
 type layout = { size : int; refs : bool array; always : bool; case : int }
 
+(* A case that travels as its words has one of these shapes: these numbers have these values, and of the words that may be 0 (`Maybe`) exactly those in `there` are objects.
+   All by position in the value. Only for the check of the memory plan (plan_check.ml), which believes none of it: no code hangs on it. *)
+type shape = { numbers : (int * int64) list; there : int list }
+
+(* One value among others: its words are those from `first` to `last`. `shapes`: all that it can have. *)
+type shaped = { first : int; last : int; shapes : shape list }
+
+(* Which values among the parameters and the results of each function, by its name, and among the words of each Many, by its first variable, are such a case. *)
+type shapes = { of_params : (string, shaped list) Hashtbl.t; of_results : (string, shaped list) Hashtbl.t; of_many : (int, shaped list) Hashtbl.t }
+
 (* Where in the program something is made, and what: a type, or "" where the code shows it. Only for whoever counts what a program makes (test/made.ml);
    no decision may depend on it. *)
 (* `by`: if code of another function was written in the place of a call, where that call is. Only while Explain asks (`told`), else nowhere. *)
@@ -73,7 +83,7 @@ type exp =
   | Plain of int (* a case that holds nothing: an object with only the number of the case *)
   | Array of exp list * int * mark (* what the runtime has to know of the items: Lower.items_flag *)
   | Join of exp list * mark (* texts, one behind the other *)
-  | Tag of exp (* the number of the case *)
+  | Tag of exp * int (* the number of the case, and how many cases the type has. No code hangs on that: the last arm of a match has no test, and plan_check.ml wants to know why *)
   | Length of exp (* of an array or a text *)
   | Part of exp * int * layout (* word i of an object *)
   | Item of exp * exp * kind (* of an array, the index is known to be good *)
@@ -124,7 +134,7 @@ let operands e =
   | Case (a, layout) -> ([ a ], one (fun a -> Case (a, layout)))
   | Array (es, k, mark) -> (es, fun es -> Array (es, k, mark))
   | Join (es, mark) -> (es, fun es -> Join (es, mark))
-  | Tag a -> ([ a ], one (fun a -> Tag a))
+  | Tag (a, cases) -> ([ a ], one (fun a -> Tag (a, cases)))
   | Length a -> ([ a ], one (fun a -> Length a))
   | Part (a, i, layout) -> ([ a ], one (fun a -> Part (a, i, layout)))
   | Finite (a, place) ->
@@ -231,7 +241,7 @@ let print func =
     | Fixed x -> "fixed " ^ fixed x
     | Array (es, _, _) -> Printf.sprintf "[%s]" (all es)
     | Join (es, _) -> Printf.sprintf "join(%s)" (all es)
-    | Tag e -> small e ^ ".case"
+    | Tag (e, _) -> small e ^ ".case"
     | Length e -> small e ^ ".length"
     | Part (e, i, _) -> Printf.sprintf "%s.%d" (small e) i
     | Item (e, i, _) | Byte (e, i) -> Printf.sprintf "%s[%s]" (small e) (small i)

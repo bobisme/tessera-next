@@ -13,22 +13,77 @@ src/plan_check.ml
 --   if made <> [||] && made <> layout.refs then
 ++   if made <> [||] && Array.length made <> Array.length layout.refs then
 
-== the checker of plans: one excluded number is enough for a way that never is
+== the checker of plans: the last case of an object never comes
 src/plan_check.ml
--- None_of (_ :: _ :: _ as others) ->
-++ None_of (_ :: _ as others) ->
+-- numbers_only ~of_object:true (List.init all Fun.id) in
+++ numbers_only ~of_object:true (List.init (max 1 (all - 1)) Fun.id) in
 
 == the checker of plans: comparing two texts takes the first one
 backend/runtime/holds.txt
 -- String_equal        lends lends → number
 ++ String_equal        takes lends → number
 
-== the checker of plans: a way that perhaps never is takes away no fact, so others are left out
+== the checker of plans: where two ways meet, the facts of one of them count
 src/plan_check.ml
---     let facts = either a.facts b.facts in
-++     let facts = if is_perhaps_never b && not (is_perhaps_never a) then a.facts else either a.facts b.facts in
+--     { a with facts = either a.facts b.facts;
+++     { a with facts = (if a == b then either a.facts b.facts else a.facts);
 
 == the checker of plans: a 0 may go into an object
 src/plan_check.ml
 --     | Var v when x = zero && Table.find t.kinds v <> Raw -> refuse t way "v%d is 0, but goes where nobody looks for that" v
 ++     | Var v when x = zero && Table.find t.kinds v <> Raw -> ignore v
+
+== the checker of plans: what the table says of cases in words is believed
+src/plan_check.ml
+--               refuse t way "a case travels as the words %s, %s, but the table has no such shape for it" (String.concat ", " own) what
+++               ignore (own, way, what); [ (box, [ 0 ]) ]
+
+== the checker of plans: a word is an object if one shape that is left has it
+src/plan_check.ml
+-- Some left -> List.for_all (fun i -> List.mem at (shape t case i).there) left
+++ Some left -> List.exists (fun i -> List.mem at (shape t case i).there) left
+
+== the checker of plans: two cases in words never hang together
+src/plan_check.ml
+-- let most_boxes = 64
+++ let most_boxes = 1
+
+== the checker of plans: a number that a case does not speak of excludes it
+src/plan_check.ml
+-- with Some n -> passes n | None -> true in
+++ with Some n -> passes n | None -> false in
+
+== the checker of plans: a parameter that may be 0 needs no table
+src/plan_check.ml
+--     Array.iteri (fun i kind -> if kind = Maybe && not (is_said i) then
+++     Array.iteri (fun i kind -> if kind = Maybe && not (is_said i) && i < 0 then
+
+== the checker of plans: where two ways meet, a case that only one of them asked for is as it was there
+src/plan_check.ml
+--     put t a.groups (few_boxes (together t a cases @ together t b cases))
+++     put t a.groups (few_boxes (together t a cases @ if List.exists (fun case -> Counts.mem case b.groups) cases then together t b cases else []))
+
+== the checker of plans: a word that was there before belongs to a value that only one way makes
+src/plan_check.ml
+-- let only_here x = if x >= 0 then x >= things else first_unknown - x >= numbers &&
+++ let only_here x = if x >= 0 then x >= min 0 things else first_unknown - x >= min 0 numbers &&
+
+== the checker of plans: the case of an object belongs to a value that only one way makes, if that way was the first to ask
+src/plan_check.ml
+-- not (List.exists (fun (case, _) -> (Table.find t.cases case).of_object) (owners t x)) in
+++ not (List.exists (fun (case, _) -> (Table.find t.cases case).of_object && x >= 0) (owners t x)) in
+
+== the checker of plans: a type may have no cases
+src/plan_check.ml
+--   if all < 1 then
+++   if all < 0 then
+
+== the checker of plans: nobody minds a test for a case that there is not
+src/plan_check.ml
+--         if List.exists too_large (owners t x) then
+++         if List.exists too_large (owners t x) && n < 0 then
+
+== the checker of plans: a value that is passed on as it is has nothing to do with what it was
+src/plan_check.ml
+--                   let is_open one = List.compare_length_with (Counts.find one box) 1 > 0 in
+++                   let is_open one = List.compare_length_with (Counts.find one box) 1 < 0 in

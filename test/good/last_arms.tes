@@ -1,0 +1,55 @@
+# The last arm of a match has no test in the machine code: it is right only because no other case is left. src/plan_check.ml has to see that, also if one of
+# the values travels as its words and the other one is an object, and if many other matches stand in front.
+
+type Light ← Red(String) | Green(String) | Blue(I64)
+
+lights(s: String) → Array Light ← [Light.Red(s), Light.Green(s), Light.Blue(length(s))]
+
+label(all: Array Light, n: I64) → String ←
+  found ← match all[n]
+    Red(a) → Some(f"{a}{n}")
+    Green(a) → Some(f"{a}!")
+    Blue(_) → None
+  match found
+    Some(a) → f"{a}{a}"
+    None → "none"
+
+test "three cases of an object, then a case in words"
+  assert map(0..<3, n ↦ label(lights("ab"), n)) = ["ab0ab0", "ab!ab!", "none"]
+
+second(n: I64) → Option String ←
+  if n = 8 then Some("eight") else if n > 9 then second(n - 1) else None
+
+both(all: Array (Option String), n: I64) → String ←
+  match (all[n], second(n + 7))
+    (Some(a), _) → a
+    (None, None) → "none"
+    (None, Some(b)) → b
+
+test "an object and a case in words"
+  assert map(0..<3, n ↦ both([None, None, Some("x")], n)) = ["none", "eight", "x"]
+
+one(n: I64) → Option String ←
+  if n > 100 then one(n - 100) else if n > 3 then Some(f"a{n}") else None
+
+far(n: I64) → String ←
+  a ← match one(n)
+    Some(_) → 1
+    None → 2
+  b ← match one(n + 1)
+    Some(_) → 1
+    None → 2
+  c ← match one(n + 2)
+    Some(_) → 1
+    None → 2
+  d ← match one(n + 3)
+    Some(_) → 1
+    None → 2
+  match (one(n), one(n + 2))
+    (None, None) → f"none{a + b + c + d}"
+    (Some(x), Some(y)) → f"{x}{y}{a + b + c + d}"
+    (Some(x), None) → f"{x}{a + b + c + d}"
+    (None, Some(y)) → f"{y}{a + b + c + d}"
+
+test "four matches in front of a match of two"
+  assert map(0..<5, far) = ["none8", "none7", "a46", "a55", "a4a64"]

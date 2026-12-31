@@ -41,7 +41,7 @@ let parts e =
   | Return a | Once (_, a, _) | Sure (_, a) -> [ a ]
   (* These are most of them, and `operands` also makes the function that puts others in their place. *)
   | Call (_, es, _) | Runtime (_, es, _) | Closure (_, es, _) | Object (_, es, _) | Words es | Array (es, _, _) | Join (es, _) | Op (_, es) -> es
-  | Case (a, _) | Tag a | Length a | Part (a, _, _) -> [ a ]
+  | Case (a, _) | Tag (a, _) | Length a | Part (a, _, _) -> [ a ]
   | _ -> fst (operands e)
 
 let rec exists test e = test e || List.exists (exists test) (parts e)
@@ -164,7 +164,7 @@ let copy t ~left ~decided env e =
         Jump l
     | Return a -> Return (go env a)
     | Once _ -> raise Give_up
-    | Tag a when words a <> None -> (
+    | Tag (a, _) when words a <> None -> (
         decided := true;
         match words a with Some (tag :: _, _) -> tag | _ -> raise Give_up)
     | Part (a, _, layout) when (match words a with Some (tag :: _, _) -> is_of_another_case tag layout | _ -> false) -> Stop no_test

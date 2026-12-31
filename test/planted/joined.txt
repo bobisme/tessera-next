@@ -53,8 +53,8 @@ src/lower.ml
 
 == filterMap takes None for an item
 src/lower.ml
---                   C.If (equal_int (C.Tag found) (C.Int 1L), next
-++                   C.If (equal_int (C.Tag found) (C.Int 0L), next
+--                   C.If (equal_int (C.Tag (found, 2)) (C.Int 1L), next
+++                   C.If (equal_int (C.Tag (found, 2)) (C.Int 0L), next
 
 == a field that can stop is read in place of an array
 src/items.ml

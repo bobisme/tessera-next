@@ -1,7 +1,7 @@
 == an enum is ordered the other way around
 src/lower.ml
---   | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag a; C.Tag b ]))
-++   | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag b; C.Tag a ]))
+--   | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag (a, List.length cases); C.Tag (b, List.length cases) ]))
+++   | `Cases (_, cases) when is_enum cases -> words (fun a b -> C.Op (C.ILess, [ C.Tag (b, List.length cases); C.Tag (a, List.length cases) ]))
 
 == only the first part of a case is compared
 src/lower.ml

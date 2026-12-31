@@ -674,7 +674,7 @@ let rec emit s env ~last e =
           let at = compute s [ "stack_addr.i64 "; slot ] in
           fill s at vs;
           give (runtime s "join" [ at; compute s [ "iconst.i64 "; string_of_int count ] ]))
-  | Tag e | Length e -> all [ e ] (fun vs -> give (compute s [ "load.i64 notrap aligned "; List.hd vs ]))
+  | Tag (e, _) | Length e -> all [ e ] (fun vs -> give (compute s [ "load.i64 notrap aligned "; List.hd vs ]))
   | Part (e, i, _) -> all [ e ] (fun vs -> give (compute s [ "load.i64 notrap aligned "; List.hd vs; "+"; string_of_int (8 * i) ]))
   | Item (e, i, _) ->
       two s env e i (fun a i ->

@@ -38,27 +38,43 @@ let others =
     func "value" [ taken 1; taken 2 ] (drop 1 (drop 2 over));
     func "maybe" [ lent 20 ] ~gives:[ Raw; Maybe ] (If (Var 20, Words [ Int 1L; make ], Words [ Int 0L; Int 0L ]));
     func "numbers" [ lent 20 ] ~gives:[ Raw; Raw; Maybe ] (If (Var 20, Words [ Int 1L; Var 20; make ], Words [ Int 0L; Var 20; Int 0L ]));
+    func "wants" [ lent 21; lent 40 ] (If (Op (IEqual, [ Var 21; Int 1L ]), Length (Var 40), over));
     func "two" [ lent 1 ] ~gives:[ Ref; Ref ] (dup 1 (dup 1 (Words [ Var 1; Var 1 ])));
   ]
 
-let faults one =
+(* What Flat says of cases that travel as words: `shape n there`, a case with this number and with objects at these places. *)
+let shape n there = { numbers = [ (0, n) ]; there }
+let value ?(first = 0) ?(last = first + 1) shapes = { first; last; shapes }
+let nothing = shape 0L [] and something = shape 1L [ 1 ]
+let option = [ nothing; something ]
+
+(* `params` and `results`: of f, or of whom a pair names. `many`: by the first variable. *)
+let table ?(params = []) ?(results = []) ?(many = []) () =
+  let made all = Hashtbl.of_seq (List.to_seq all) in
+  {
+    of_params = made (List.map (fun (f, shapes) -> (f, [ value shapes ])) (if List.mem_assoc "wants" params then params else ("wants", option) :: params));
+    of_results = made (("numbers", [ value ~last:2 [ nothing; shape 1L [ 2 ] ] ]) :: List.map (fun (f, shapes) -> (f, [ value shapes ])) (if List.mem_assoc "maybe" results then results else ("maybe", option) :: results));
+    of_many = made many;
+  }
+
+let faults ?(shapes = table ()) one =
   let all = one :: others in
   let modes = Hashtbl.create 8 in
   List.iter (fun ((f : func), takes) -> Hashtbl.replace modes f.name takes) all;
-  Plan_check.faults (List.map fst all, kinds, modes)
+  Plan_check.faults ~shapes (List.map fst all, kinds, modes)
 
-let good name one = check name ~got:(String.concat "\n" (faults one)) ~wanted:""
+let good ?shapes name one = check name ~got:(String.concat "\n" (faults ?shapes one)) ~wanted:""
 
 (* `why`: what the refusal says, so that the plan is not refused for something else. *)
-let bad name why one =
-  let said = String.concat "\n" (faults one) in
+let bad ?shapes name why one =
+  let said = String.concat "\n" (faults ?shapes one) in
   if find_from said 0 why = None then check name ~got:said ~wanted:("a refusal that says: " ^ why) else check name ~got:"" ~wanted:""
 
 (* `plan n`: with n times the step in question. Right with `right` of them. *)
-let counted name ?(right = 1) ~few ~many plan =
-  good name (plan right);
-  bad (name ^ ", one too few") few (plan (right - 1));
-  bad (name ^ ", one too many") many (plan (right + 1))
+let counted ?shapes name ?(right = 1) ~few ~many plan =
+  good ?shapes name (plan right);
+  bad ?shapes (name ^ ", one too few") few (plan (right - 1));
+  bad ?shapes (name ^ ", one too many") many (plan (right + 1))
 
 let rec times n f e = if n = 0 then e else f (times (n - 1) f e)
 let drops v n e = times n (drop v) e
@@ -149,9 +165,10 @@ let ways () =
   bad "a jump to nowhere" "there is no L2" (f [] (block (Jump 2) over));
   counted "a return in the middle" ~few:left ~many:no_hold (fun n -> f [ taken 1; number ] (let_ 21 (If (test, Return (drops 1 n over), over)) (drop 1 over)));
   let cases behind = f [ lent 20 ] (Many ([ 21; 40 ], If (test, Words [ Int 1L; make ], Words [ Int 0L; Int 0L ]), behind)) in
-  counted "a word that only one case has" ~few:left ~many:no_hold (fun n -> cases (drops 40 n over));
+  let shapes = table ~many:[ (21, [ value option ]) ] () in
+  counted ~shapes "a word that only one case has" ~few:left ~many:no_hold (fun n -> cases (drops 40 n over));
   let is n v = Op (IEqual, [ Var v; Int n ]) in
-  good "a 0 behind the test for its case" (cases (let_ 22 (If (is 1L 21, Length (Var 40), over)) (drop 40 over)));
+  good ~shapes "a 0 behind the test for its case" (cases (let_ 22 (If (is 1L 21, Length (Var 40), over)) (drop 40 over)));
   bad "an object or 0, taken for an object" "takes it for an object" (f [ number ] (let_ 1 (If (test, make, over)) (drop 1 over)));
   (* What was tested before is still so. The way that cannot be may be wrong. *)
   good "a test that was made before" (f [ taken 1; number ] (If (is 1L 20, If (is 1L 20, drop 1 over, over), drop 1 over)));
@@ -193,21 +210,135 @@ let zeros () =
   good "behind the test for the other one" (words (If (is 0L 21, over, look)));
   bad "behind a test for something else" zero (words (If (is 1L 20, look, over)));
   bad "where both ways of the test have met" zero (words (let_ 23 (If (is 1L 21, over, over)) look));
+  bad "where only one of two ways has asked" zero (words (let_ 23 (If (is 1L 20, If (is 1L 21, over, Stop "no"), over)) look));
   good "the test has found the same number in another variable" (words (If (Op (IEqual, [ Var 21; Var 30 ]), If (is 1L 30, look, over), over)));
   good "a number that says what a test has found" (words (let_ 23 (If (is 1L 21, Int 7L, Int 8L)) (If (is 7L 23, look, over))));
   bad "a number that says what a test of something else has found" zero (words (let_ 23 (If (is 1L 20, Int 7L, Int 8L)) (If (is 7L 23, look, over))));
   bad "from a function value" no_object (f [ taken 2 ] (let_ 1 (Apply (Var 2, [], Maybe, nowhere.pos)) (drop 1 over)));
   bad "an item of an array" no_object (f [ lent 2 ] (let_ 1 (Item (Var 2, over, Maybe)) (Length (Var 1))));
-  bad "a parameter that is returned as an object" "returned as an object" (f ~gives:[ Ref ] [ taken 40 ] (Var 40));
-  bad "a parameter that is handed on as one" "which is an object there" (f [ taken 40 ] (calls "takes" [ Var 40 ]));
-  bad "put into an object" zero (f ~gives:[ Ref ] [ taken 40 ] (holding [ Var 40 ]));
-  bad "put into an array" zero (f ~gives:[ Ref ] [ taken 40 ] (Array ([ Var 40 ], 1, nowhere)));
-  bad "given to the runtime" zero (f [ lent 40 ] (runtime "print" [ Var 40 ]));
-  good "a parameter behind the test of the number in front of it" (f ~gives:[ Ref ] [ lent 21; taken 40 ] (If (is 1L 21, Var 40, Stop "no")));
-  (* Nobody says how many cases there are. *)
-  let after others = f [ lent 21; lent 40; lent 30 ] (Block (1, If (is 0L 30, If (is 0L 21, over, Jump 1), List.fold_left (fun rest n -> If (is n 30, over, rest)) (Jump 1) others), look)) in
-  good "a way for no case that is left takes nothing away" (after [ 1L ]);
-  bad "but a way for one that is not 0 does" zero (f [ lent 21; lent 40; lent 30 ] (Block (1, If (is 0L 30, If (is 0L 21, over, Jump 1), Jump 1), look)))
+  let shapes = table ~params:[ ("f", option) ] () in
+  bad ~shapes "a parameter that is returned as an object" "returned as an object" (f ~gives:[ Ref ] [ lent 21; taken 40 ] (Var 40));
+  bad ~shapes "a parameter that is handed on as one" "which is an object there" (f [ lent 21; taken 40 ] (calls "takes" [ Var 40 ]));
+  bad ~shapes "put into an object" zero (f ~gives:[ Ref ] [ lent 21; taken 40 ] (holding [ Var 40 ]));
+  bad ~shapes "put into an array" zero (f ~gives:[ Ref ] [ lent 21; taken 40 ] (Array ([ Var 40 ], 1, nowhere)));
+  bad ~shapes "given to the runtime" zero (f [ lent 21; lent 40 ] (runtime "print" [ Var 40 ]));
+  good ~shapes "a parameter behind the test of the number in front of it" (f ~gives:[ Ref ] [ lent 21; taken 40 ] (If (is 1L 21, Var 40, Stop "no")));
+  (* The case of an object. Whoever asks for it says how many there are. *)
+  let after others =
+    let rest = List.fold_left (fun rest n -> If (is n 30, over, rest)) (Jump 1) others in
+    f [ lent 21; lent 40; lent 1 ] (let_ 30 (Tag (Var 1, 2)) (Block (1, If (is 0L 30, If (is 0L 21, over, Jump 1), rest), look)))
+  in
+  good ~shapes "a way for no case that is left takes nothing away" (after [ 1L ]);
+  bad ~shapes "but a way for one that is not 0 does" zero (after []);
+  let last_of cases =
+    let made = Words [ Int 1L; make ] and none = Words [ Int 0L; over ] in
+    f [ lent 1 ] (let_ 30 (Tag (Var 1, cases)) (Many ([ 21; 40 ], If (is 0L 30, made, If (is 1L 30, made, none)), let_ 22 look (drop 40 over))))
+  in
+  let shapes = table ~many:[ (21, [ value option ]) ] () in
+  bad ~shapes "the last of three arms, which has no test" zero (last_of 3);
+  good ~shapes "a third arm for an object with two cases" (last_of 2);
+  bad "a case that the type does not have" "is case 3 of its type" (f [] (let_ 2 (Object (true, [ Int 3L ], nowhere)) (let_ 22 (Tag (Var 2, 3)) (drop 2 over))));
+  (* Below another case the same word can be of another type. *)
+  good "one word, asked for as two types" (f [ lent 20; lent 1 ] (If (is 0L 20, If (Op (IEqual, [ Tag (Var 1, 2); Int 1L ]), over, over), If (Op (IEqual, [ Tag (Var 1, 5); Int 4L ]), over, over))))
+
+(* The table of cases in words: it is right, or refused. *)
+let tables () =
+  let f ?gives = func ?gives "f" in
+  let is n v = Op (IEqual, [ Var v; Int n ]) in
+  let no_shape = "the table has no such shape" and no_table = "no table says when" and zero = "may be 0" in
+  let look_behind n e = let_ 22 (If (is n 21, Length (Var 40), over)) e in
+  let made = If (Var 20, Words [ Int 1L; make ], Words [ Int 0L; over ]) in
+  let too_early = [ shape 0L [ 1 ]; something ] and other_number = [ nothing; shape 2L [ 1 ] ] and one_less = [ something ] and one_more = [ nothing; shape 0L [ 1 ]; something ] in
+  let wrong = [ ("a word there too early", too_early); ("a wrong number of a case", other_number); ("a shape missing", one_less) ] in
+  (* Words of a Many. *)
+  let many n = f [ lent 20 ] (Many ([ 21; 40 ], made, look_behind n (drop 40 over))) in
+  let of_many shapes = table ~many:[ (21, [ value shapes ]) ] () in
+  good ~shapes:(of_many option) "many: right" (many 1L);
+  bad ~shapes:(of_many option) "many: the other case" zero (many 0L);
+  bad "many: no entry" no_table (many 1L);
+  bad ~shapes:(of_many one_more) "many: one shape too many" zero (many 0L);
+  List.iter (fun (name, shapes) -> bad ~shapes:(of_many shapes) ("many: " ^ name) no_shape (many 0L)) wrong;
+  bad ~shapes:(of_many option) "many: a number that nobody knows" no_shape (f [ lent 20 ] (Many ([ 21; 40 ], Words [ Var 20; over ], drop 40 over)));
+  (* Results: refused in the function that gives them, used by another one. *)
+  let results n = f [ lent 20 ] (Many ([ 21; 40 ], calls "maybe" [ Var 20 ], look_behind n (drop 40 over))) in
+  let of_results shapes = table ~results:[ ("maybe", shapes) ] () in
+  good "results: right" (results 1L);
+  bad "results: the other case" zero (results 0L);
+  bad ~shapes:(let all = table () in Hashtbl.remove all.of_results "maybe"; all) "results: no entry" no_table (results 1L);
+  bad ~shapes:(of_results one_more) "results: one shape too many" zero (results 0L);
+  List.iter (fun (name, shapes) -> bad ~shapes:(of_results shapes) ("results: " ^ name) "in maybe: a case travels as the words" (results 0L)) wrong;
+  (* Parameters: refused where they are handed over. *)
+  let params n word = f [] (let_ 40 word (let_ 22 (calls "wants" [ Int n; Var 40 ]) (drop 40 over))) in
+  let of_params shapes = table ~params:[ ("wants", shapes) ] () in
+  good "parameters: right" (params 1L make);
+  good "parameters: right, the other case" (params 0L over);
+  bad "parameters: a case without its word" no_shape (params 1L over);
+  bad "parameters: a word that the case does not have" no_shape (params 0L make);
+  bad ~shapes:(let all = table () in Hashtbl.remove all.of_params "wants"; all) "parameters: no entry" no_table (params 0L over);
+  bad ~shapes:(of_params [ nothing; shape 1L []; something ]) "parameters: one shape too many" ("in wants: v40 " ^ zero) (params 1L over);
+  List.iter (fun (name, shapes) -> bad ~shapes:(of_params shapes) ("parameters: " ^ name) no_shape (if shapes = other_number then params 1L make else params 0L over)) wrong;
+  (* A value that goes on as it is. *)
+  let on_with n = f ~gives:[ Raw; Maybe ] [ lent 20 ] (Many ([ 21; 40 ], calls "maybe" [ Var 20 ], If (is n 21, Words [ Var 21; Var 40 ], drop 40 (Words [ Int 5L; over ])))) in
+  let gives shapes = table ~results:[ ("f", shapes) ] () in
+  good ~shapes:(gives [ shape 5L []; something ]) "a value goes on in one of two shapes" (on_with 1L);
+  bad ~shapes:(gives [ shape 5L []; something ]) "and in the wrong one" no_shape (on_with 0L);
+  good ~shapes:(gives (shape 7L [] :: option)) "a value with more shapes than it can have" (f ~gives:[ Raw; Maybe ] [ lent 20 ] (calls "maybe" [ Var 20 ]));
+  bad ~shapes:(gives too_early) "a value of a call that has other shapes" no_shape (f ~gives:[ Raw; Maybe ] [ lent 20 ] (calls "maybe" [ Var 20 ]));
+  bad ~shapes:(gives option) "the word of another value" no_shape
+    (f ~gives:[ Raw; Maybe ] [ lent 20 ] (Many ([ 21; 40 ], calls "maybe" [ Var 20 ], Many ([ 23; 41 ], calls "maybe" [ over ], drop 40 (Words [ Var 21; Var 41 ])))));
+  (* Two values: the last of four arms has no test. *)
+  let pair without_ab last =
+    let arm a b l rest = Block (l, If (is a 21, If (is b 22, without_ab, Jump l), Jump l), rest) in
+    f [ lent 21; lent 40; lent 22; lent 41 ] (arm 0L 0L 1 (arm 0L 1L 2 (if last then arm 1L 0L 3 (let_ 23 (Length (Var 40)) (Length (Var 41))) else let_ 23 (Length (Var 40)) (Length (Var 41)))))
+  in
+  let shapes = { (table ()) with of_params = Hashtbl.of_seq (List.to_seq [ ("wants", [ value option ]); ("f", [ value option; value ~first:2 option ]) ]) } in
+  good ~shapes "the last of four arms" (pair over true);
+  bad ~shapes "an arm that is missing" ("v41 " ^ zero) (pair over false);
+  (* An object and a value in words: (0, None), (1, None), and the last arm has no test. *)
+  let with_object cases =
+    let arm n l rest = Block (l, If (is n 30, If (is 0L 21, over, Jump l), Jump l), rest) in
+    f [ lent 21; lent 40; lent 1 ] (let_ 30 (Tag (Var 1, cases)) (arm 0L 1 (arm 1L 2 (Length (Var 40)))))
+  in
+  let shapes = table ~params:[ ("f", option) ] () in
+  good ~shapes "an object and a case in words, the last arm" (with_object 2);
+  bad ~shapes "an object with one case more" zero (with_object 3);
+  (* Many matches in front of it, which have nothing to do with it. With 400 of them it took 2 s when each made twice as many ways, or stayed in all that is known. *)
+  let calls_before n rest =
+    let one i rest = Many ([ 1000 + (3 * i); 1001 + (3 * i) ], calls "maybe" [ Var 20 ], let_ (1002 + (3 * i)) (If (is 1L (1000 + (3 * i)), Int 1L, Int 2L)) (drop (1001 + (3 * i)) rest)) in
+    for i = 0 to n - 1 do List.iter (fun (v, kind) -> Table.replace kinds (v + (3 * i)) kind) [ (1000, Raw); (1001, Maybe); (1002, Raw) ] done;
+    List.fold_right one (List.init n Fun.id) rest
+  in
+  let last =
+    let arm a b l without rest = Block (l, If (is a 21, If (is b 22, without, Jump l), Jump l), rest) in
+    Many ([ 21; 40 ], calls "maybe" [ Var 20 ], Many ([ 22; 41 ], calls "maybe" [ Var 20 ],
+      let_ 23 (arm 0L 0L 1 over (arm 0L 1L 2 over (arm 1L 0L 3 over (let_ 24 (Length (Var 40)) (Length (Var 41)))))) (drop 40 (drop 41 over))))
+  in
+  List.iter (fun n -> good (Printf.sprintf "%d matches in front of the last of four arms" n) (f [ lent 20 ] (calls_before n last))) [ 4; 9; 100 ];
+  (* A wrong table, and the first one who reads it is the caller. *)
+  let wrong_for name why shapes =
+    bad ~shapes:{ (table ()) with of_params = Hashtbl.of_seq (List.to_seq [ ("wants", [ shapes ]) ]) } ("parameters: " ^ name) why (params 1L make);
+    bad ~shapes:{ (table ()) with of_results = Hashtbl.of_seq (List.to_seq [ ("maybe", [ shapes ]) ]) } ("results: " ^ name) why (results 1L)
+  in
+  wrong_for "an object for a number" "in its " (value [ { numbers = [ (1, 1L) ]; there = [] } ]);
+  wrong_for "one word too many" "has a wrong entry for its " (value ~last:2 option);
+  (* A case in a case. Its number stands where another case has a number of its own. *)
+  let nested = [ { numbers = [ (0, 0L); (1, 0L) ]; there = [] }; { numbers = [ (0, 0L); (1, 1L) ]; there = [ 2 ] }; { numbers = [ (0, 1L) ]; there = [ 2 ] } ] in
+  let read inner = Block (1, If (is 0L 21, If (is 1L 22, over, Jump 1), Jump 1), Block (2, If (is 0L 21, If (is inner 22, over, Jump 2), Jump 2), Length (Var 40))) in
+  let params shapes = { (table ()) with of_params = Hashtbl.of_seq (List.to_seq [ ("wants", [ value option ]); ("f", [ value ~last:2 shapes ]) ]) } in
+  let one = [ lent 21; lent 22; lent 40 ] in
+  good ~shapes:(params nested) "a case in a case, and the last arm without a test" (f one (read 0L));
+  bad ~shapes:(params nested) "a case in a case that no arm takes" zero (f one (read 2L));
+  let own = List.map (fun shape -> if shape.numbers = [ (0, 1L) ] then { shape with there = [] } else shape) nested in
+  bad ~shapes:(params own) "the number of the inner case alone, which is just a number in another one" zero (f one (If (is 1L 22, Length (Var 40), over)));
+  good ~shapes:(params own) "both numbers" (f one (If (is 0L 21, If (is 1L 22, Length (Var 40), over), over)));
+  (* And a table that speaks of something else. *)
+  let entry = "has a wrong entry" in
+  let is_wrong name why value = bad ~shapes:(table ~many:[ (21, [ value ]) ] ()) name why (many 1L) in
+  is_wrong "a table with more words than there are" entry (value ~last:2 option);
+  is_wrong "a table without a shape" entry (value []);
+  is_wrong "a table that takes an object for a number" "takes a number for an object" (value [ { numbers = [ (1, 1L) ]; there = [] } ]);
+  is_wrong "a table that takes a number for an object" "takes a number for an object" (value [ { numbers = []; there = [ 0 ] } ]);
+  bad "a function value with a case in words" "has a case in words" (f ~gives:[ Ref ] [] (Closure ("wants", [], nowhere)))
 
 (* Only what is so on all ways may say that something never happens. A 0 is an object nowhere but where somebody looks for it. *)
 let skipped () =
@@ -216,6 +347,10 @@ let skipped () =
   let after_three behind = f [ taken 1; lent 20 ] (If (is 0L 20, drop 1 over, let_ 21 (If (is 1L 20, Int 5L, Int 6L)) behind)) in
   counted "a number that is neither 0 nor 1" ~few:left ~many:no_hold (fun n -> after_three (If (is 1L 20, drop 1 over, drops 1 n over)));
   bad "nor is it 1 where it was asked in front of two ways" left (after_three (If (Op (INotEqual, [ Var 20; Int 1L ]), over, drop 1 over)));
+  let three = If (is 0L 20, Int 0L, If (is 1L 20, Int 1L, Int 2L)) in
+  let last n = f [ taken 1; lent 20 ] (let_ 21 three (If (is 0L 21, drop 1 over, If (is n 21, drop 1 over, If (is 2L 21, drop 1 over, over))))) in
+  good "a number that is one of three" (last 1L);
+  bad "one of them is forgotten" left (last 5L);
   good "a way that a fact excludes" (f [ taken 1; lent 20 ] (If (is 0L 20, drop 1 over, let_ 21 (If (is 1L 20, Int 5L, Int 6L)) (If (is 0L 20, over, drop 1 over)))));
   let empty e = let_ 40 over e and nobody = "nobody looks for that" in
   bad "a 0 put into an object as one" nobody (f [] (empty (let_ 2 (holding [ Var 40 ]) (drop 2 over))));
@@ -228,8 +363,8 @@ let skipped () =
   bad "a number 0 that is dropped" "a number, but gives a hold back" (f [] (let_ 21 over (drop 21 over)));
   bad "a number 0 that gets a hold" "a number, but gets a hold" (f [] (let_ 21 over (dup 21 over)));
   let three test = f [ lent 20 ] (Many ([ 21; 22; 40 ], calls "numbers" [ Var 20 ], let_ 23 (If (test, Length (Var 40), over)) (drop 40 over))) in
-  good "a test of the first number of a value" (three (is 1L 21));
-  bad "a test of the second one" "may be 0" (three (is 1L 22));
+  good "a test of the number of the case" (three (is 1L 21));
+  bad "a test of another number of the value" "may be 0" (three (is 1L 22));
   bad "a jump behind the end" "there is no L1" (f [] (let_ 21 (Block (1, over, over)) (Jump 1)));
   bad "a constant array with another mark" "than its mark says" (f [] (let_ 1 (Fixed (Items ([ Number 5L ], 1))) over));
   bad "a constant object that is read as another one" "made with other words" (f [] (let_ 1 (Fixed (Fields [ Number 5L ])) (Length (Part (Var 1, 0, of_size 1)))))
@@ -244,7 +379,7 @@ let twice () =
   bad "in both ways of a test" second (f [ lent 1; lent 20 ] (If (test, let_ 21 (Length (Var 1)) over, let_ 21 (Length (Var 1)) over)));
   bad "among several words" second (f [ lent 1 ] (Many ([ 2; 2 ], calls "two" [ Var 1 ], drop 2 (drop 2 over))));
   bad "a word that is taken out" second (f [ taken 1; lent 2 ] (Open (1, of_size 1, [ (0, 2) ], None, drop 2 over)));
-  bad "the memory" second (f [ taken 1; lent 40 ] (Open (1, of_size 1, [ (0, 2) ], Some 40, drop 2 (Release (40, over)))))
+  bad "the memory" second (f [ taken 1 ] (let_ 40 (Str "a") (Open (1, of_size 1, [ (0, 2) ], Some 40, drop 2 (Release (40, over))))))
 
 let layouts () =
   let f ?gives = func ?gives "f" in
@@ -256,7 +391,7 @@ let layouts () =
   bad "a number taken out as an object" other (f [] (let_ 2 (holding [ Int 5L ]) (Open (2, of_size 1, [ (0, 3) ], None, drop 3 over))));
   bad "more words than it has" other (made [ Var 1 ] (of_size 9) [ (0, 3) ] ~memory:40 (drop 3 (Release (40, over))));
   bad "read as something else" other (f [ taken 1 ] (let_ 2 (holding [ Var 1 ]) (let_ 21 (Part (Var 2, 0, numbers 1)) (drop 2 over))));
-  good "it is the case that it was made as" (f [ taken 1 ] (let_ 2 (Object (true, [ Int 3L; Var 1 ], nowhere)) (let_ 22 (Tag (Var 2)) (let_ 21 (If (Op (IEqual, [ Var 22; Int 3L ]), over, Length (Int 0L))) (drop 2 over)))))
+  good "it is the case that it was made as" (f [ taken 1 ] (let_ 2 (Object (true, [ Int 3L; Var 1 ], nowhere)) (let_ 22 (Tag (Var 2, 4)) (let_ 21 (If (Op (IEqual, [ Var 22; Int 3L ]), over, Length (Int 0L))) (drop 2 over)))))
 
 let marked () =
   let f ?gives = func ?gives "f" in
@@ -298,7 +433,7 @@ let defined text =
   in
   go 0 []
 
-let table () =
+let runtime_table () =
   let sources folder = List.filter (fun name -> Filename.check_suffix name ".rs") (List.map (Filename.concat folder) (Array.to_list (Sys.readdir folder))) in
   let there = List.concat_map (fun path -> defined (Build.read_file path)) (List.concat_map sources [ "../backend/runtime/src"; "../backend/web/src" ]) in
   let promised = Lazy.force Plan_check.promises in
@@ -310,4 +445,32 @@ let table () =
   let other_number (name, n) = match Hashtbl.find_opt promised name with Some (lazy (Some { Plan_check.arguments; _ })) when List.length arguments <> n -> Some name | _ -> None in
   check "lines there with another number of parameters" ~wanted:"" ~got:(names (List.filter_map other_number there))
 
-let () = part __FILE__ ~side:"small ones" (fun () -> holds (); values (); parts (); ways (); functions (); zeros (); skipped (); twice (); layouts (); marked (); table ())
+(* A value is made on one way only, and what its table says of its words must not be believed on the other ones. *)
+let on_one_way () =
+  let zero = "may be 0" and is n x = Op (IEqual, [ Var x; Int n ]) in
+  let table shapes last = table ~params:[ ("f", option) ] ~many:[ (23, [ value ~last shapes ]) ] () in
+  let params = [ lent 21; lent 40; lent 1 ] in
+  let f = func "f" params in
+  let with_it = table [ shape 1L [ 1; 2 ] ] 2 in
+  let put = Many ([ 23; 41; 42 ], Words [ Int 1L; Var 40; Str "a" ], over) in
+  bad ~shapes:with_it "a word that one way has put into a value where it is there" zero (f (let_ 25 (If (is 1L 21, put, over)) (Length (Var 40))));
+  good ~shapes:with_it "the same, behind the test" (f (let_ 25 (If (is 1L 21, put, over)) (If (is 1L 21, Length (Var 40), over))));
+  (* Passed on as it is, without a test. From then on the new number says what the old one says. *)
+  let copied body = func "f" [ lent 21; lent 40; lent 22 ] (Many ([ 23; 41 ], If (is 1L 22, Words [ Var 21; Var 40 ], If (is 1L 21, Words [ Int 1L; Var 40 ], Words [ over; over ])), body)) in
+  let shapes = table option 1 in
+  good ~shapes "an option that is passed on as it is" (copied (If (is 1L 23, Length (Var 40), over)));
+  bad ~shapes "the same, and the wrong arm looks at it" zero (copied (If (is 0L 23, Length (Var 40), over)));
+  let always = table [ shape 0L [ 1 ]; shape 1L [ 1 ] ] 1 in
+  let first_two = Many ([ 23; 41 ], let_ 24 (Tag (Var 1, 3)) (If (is 2L 24, Stop "no", Words [ Var 24; Str "a" ])), over) in
+  let then_ last = f (let_ 25 (If (is 1L 21, first_two, over)) (let_ 26 (Tag (Var 1, 3)) (If (is 2L 26, last, over)))) in
+  bad ~shapes:always "one way asks for the case of an object and goes on with two of three" zero (then_ (Length (Var 40)));
+  good ~shapes:always "the same, and the third one does nothing wrong" (then_ over);
+  bad ~shapes:with_it "a type without cases" "had 0 cases" (f (let_ 24 (Tag (Var 1, 0)) over));
+  bad ~shapes:with_it "a test for a case that the type does not have" "none with that number" (f (let_ 24 (Tag (Var 1, 2)) (If (is 2L 24, over, over))))
+
+(* Random ones, each run on every input. More of them with ./check plans small, and 20,000 before a landing (`plans` in once.py). So not in ./check all, which has no room for them. *)
+let small () =
+  let found = Small_plans.look 1 2500 in
+  check "random small plans: what is said of them, and what happens" ~wanted:"as it should be" ~got:(if Small_plans.is_good found then "as it should be" else Small_plans.said found)
+
+let () = part __FILE__ ~side:"small ones" (fun () -> on_one_way (); if planted <> None || not everything then small (); holds (); values (); parts (); ways (); functions (); zeros (); tables (); skipped (); twice (); layouts (); marked (); runtime_table ())
