@@ -47,7 +47,7 @@ PIECES = {
     "nested": (["random", "nested", "1", "100"], PROGRAMS),
     "proven": (["proven", "1", "200"], PROGRAMS),
     "plans": (["plans", "random", "1", "1000"], NOBODY),
-    # All programs here: ./check all does not look at their plans.
+    # All programs here, each made in four ways; the suite makes each in one.
     "ours": (["plans"], NOTES),
     "fmt": (["fmt", "1", "200"], NOTES),
     "values": (["values"], NOBODY),

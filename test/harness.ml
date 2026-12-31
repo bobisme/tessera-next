@@ -35,8 +35,6 @@ let () = Check.use_snapshot snapshot
 (* ./check all. What only that does is said where it is left out. *)
 let everything = Sys.getenv_opt "TESSERA_TEST_ALL" <> None
 
-(* ./check all has no room for a look at each plan. Each landing asks for all of them beside it, each made in four ways: `ours` in once.py. *)
-let () = if everything then Plan_check.on := false
 
 (* The repositories of the tests live for a second: no maintenance behind each commit, which is a second process, and no examples of hooks in them. *)
 let () =
