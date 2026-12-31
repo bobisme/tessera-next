@@ -958,3 +958,5 @@
 1798701967592037	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-1qk5	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:HQYhkYx3z8w0evIkGC1onYyvWdc2gcA1Ufj4EFJXnqw
 1798701967703732	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-2sq	{"state":"doing"}	blake3:rT1gntqLwiNBvkiTsTWJRBRJlQEXnpkO8MYJ2THnFUU
 1798701967776270	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-2sq	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:7uSjsAAU385K85KHZHu_Wo51lFTmX07if1rPXZl4ook
+1798702299761431	tessera-6rf/sub-bhv	itc:AQ		item.comment	bn-jw15	{"body":"Looked at on 2026-12-31: no small repair. The same program with plain numbers, k ← if a = 0 then b else b + 1, was refused before bn-1vky too: a comparison with a choice of two (k > a) says nothing about its sides in a later branch. The old way, one unknown number for the part, would take back bn-1vky. It needs a comparison that goes into both sides, with a limit on how many."}	blake3:JtfYA1tDS-Sl4eW-G9dsRt4SrlPECRVcIQQwWXPe6tM
+1798702304012673	tessera-6rf/sub-r06	itc:AQ		item.move	bn-3981	{"reason":"Landed as 6bfee21e, reviewed","state":"done"}	blake3:Ht6oc4im6tZZo5uDlVekoSrP9Tvnt5lFsHrhVSOftaw
