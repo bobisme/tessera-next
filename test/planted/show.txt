@@ -50,8 +50,8 @@ src/show.ml
 
 == show does not say that a file which cannot be read has the word
 src/show.ml
---         let is_there = words_in_the_dark t (snd (Common.split_name name)) <> [] in
-++         let is_there = words_in_the_dark t (snd (Common.split_name name)) = [name] in
+--       let is_there = words_in_the_dark t (snd (Common.split_name name)) <> [] in
+++       let is_there = words_in_the_dark t (snd (Common.split_name name)) = [name] in
 
 == the signature in show ends at an arrow in a text
 src/show.ml

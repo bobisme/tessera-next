@@ -181,6 +181,19 @@ let () = part __FILE__ ~side:"small ones" (fun () ->
       ignore (Show.answers ~keep:0 ~disk:{ Build.disk with read } ~file:None [ "total"; "Kind" ]);
       same "a file that is another one for a moment";
       Unix.putenv "XDG_CACHE_HOME" (Option.value ~default:"" cache);
+      (* What the package has not, but the library: its own names go first. *)
+      let of_library name = snd (Library.answer ~all:false ~as_json:false name) in
+      says [ "std.fs.list"; "join"; "Array.first" ] (String.concat "\n" (List.map of_library [ "std.fs.list"; "Array.join"; "Array.first" ]));
+      (* A file that cannot be read may have a `map`, but no Array.map. *)
+      Build.write_file "src/broken.tes" "map(x ← 1\n";
+      let map = String.concat "\n" (List.map of_library [ "Array.map" ]) in
+      says [ "Array.map" ] map;
+      let found = snd (Show.answers ~keep:0 ~disk:Build.disk ~file:None [ "map" ]) in
+      check "show map, and a file that cannot be read has the word" ~got:(String.concat "\n" (List.filter (String.starts_with ~prefix:"Array.map(") (String.split_on_char '\n' found) @ [ (if Shown.contains found "src/broken.tes:1" then "and the file" else "") ]))
+        ~wanted:"Array.map(xs: Array a, f: a → b) → Array b\nand the file";
+      Unix.unlink "src/broken.tes";
+      says [ "String.trims" ] "# there is no String.trims in src/; the nearest in the library: String.trim\n";
+      says [ "Array.head" ] "# there is no Array.head in src/; all that the library has there: tessera show Array\n";
       says [ "self.prices.total"; "nothing" ] (total ^ "\n# there is no nothing in src/\n");
       says [ "Price" ] price;
       says [ "shop.main" ] shop;

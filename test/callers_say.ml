@@ -206,7 +206,7 @@ let not_pasted t =
 let when_kept file =
   let _, t = load ~keep ~disk:Build.disk file in
   let names = List.sort_uniq compare (List.concat_map (fun one -> Array.to_list (listed t one).names) t.files) in
-  let wanted = snd (said t ~all:true ~as_json:false ~file:None names) in
+  let wanted = String.concat "\n" (List.map (fun name -> snd (said t ~all:true ~as_json:false ~file:None name)) names) in
   fun () ->
     let found = snd (answers ~all:true ~keep:0 ~disk:Build.disk ~file:None names) in
     let rec first a b = match (a, b) with a :: x, b :: y when a = b -> first x y | a, b -> "with what is kept: " ^ String.concat "\n" (List.take 5 b) ^ "\nand without: " ^ String.concat "\n" (List.take 5 a) in

@@ -787,43 +787,59 @@ let json ?(all = false) answer =
     @ [ ("offered", Option.fold ~none:"null" ~some:place answer.offered); ("tests", some few test answer.tests); ("missing", list (fun one -> text one) answer.missing) ])
 
 (* All names that were asked for, and whether each was found. *)
+let missing ~as_json name whys =
+  let below = function [] -> "" | why :: hidden -> "# " ^ why ^ "\n" ^ below_missing hidden in
+  (false, if as_json then Printf.sprintf "{\"name\": %s, \"missing\": [%s]}" (Syntax.quoted name) (String.concat ", " (List.map (fun one -> Syntax.quoted one) whys)) else below whys)
+
 let rec answers ?(all = false) ?json:(as_json = false) ~keep ~disk ~file names =
   (* Another process can clean up what is kept, at any time. *)
   let now reuse = answers_now ~reuse ~all ~as_json ~keep ~disk ~file names in
   try now true with Kept.Lost -> now false
 
 and answers_now ~reuse ~all ~as_json ~keep ~disk ~file names =
-  let file, t = load ~reuse ~keep ~disk file in
-  said t ~all ~as_json ~file names
-
-and said t ~all ~as_json ~file names =
-  let one name =
-    let found = found t ~file name in
-    let is_ours one = Types.package_of (one.in_file ^ "/") = "" in
-    (* What another package has without pub does not count, so of that all have to be looked at. *)
-    let found = if List.for_all is_ours found then found else List.filter (fun one -> item_found t one <> None) found in
-    let count = List.length found in
-    match List.filter_map (item_found t) (if all then found else List.take many found) with
-    | [ item ] -> let found = answer t item in (true, if as_json then json ~all found else show ~all found)
-    | [] ->
-        let hidden = unknown t name in
-        let is_there = words_in_the_dark t (snd (Common.split_name name)) <> [] in
-        let is_of_library (program : T.program) = Hashtbl.mem program.functions name || Hashtbl.mem program.functions ("." ^ name) || Hashtbl.mem program.types name in
-        let near =
-          if Option.fold ~none:false ~some:is_of_library t.program then "; the library has one, see the guide" else if is_there then " in the files that can be read" else match nearest t name with Some near -> "; the nearest is " ^ near | None -> ""
-        in
-        let why = Printf.sprintf "there is no %s in %s%s" name (if t.folder = "" then "this folder" else t.folder) near in
-        (false, if as_json then Printf.sprintf "{\"name\": %s, \"missing\": [%s]}" (Syntax.quoted name) (String.concat ", " (List.map (fun one -> Syntax.quoted one) (why :: hidden))) else "# " ^ why ^ "\n" ^ below_missing hidden)
-    | words ->
-        let in_full item = if item.file = "" then item.own else item.file ^ "." ^ item.own in
-        let hidden = unknown t name in
-        if as_json then
-          let one item = let found = near t ~from:item.file item in Printf.sprintf "{\"name\": %s, \"file\": %s, \"line\": %d, \"text\": %s}" (Syntax.quoted (in_full item)) (Syntax.quoted item.path) item.first (Syntax.quoted found.words) in
-          (true, Printf.sprintf "{\"name\": %s, \"several\": {\"count\": %d, \"shown\": [%s]}, \"missing\": [%s]}" (Syntax.quoted name) count (String.concat ", " (List.map one words)) (String.concat ", " (List.map (fun one -> Syntax.quoted one) hidden)))
-        else
-          let one item = Printf.sprintf "%s  # tessera show %s, %s:%d" (near t ~from:item.file item).words (in_full item) item.path item.first in
-          let more = if List.length words < count then Printf.sprintf ", %d shown; all: --all" (List.length words) else "" in
-          (true, Printf.sprintf "# %s stands for %d%s\n%s\n" name count more (String.concat "\n" (List.map one words) ) ^ below_missing hidden)
+  let is_library name = name = "std" || String.starts_with ~prefix:"std." name in
+  let of_library name = Library.answer ~all ~as_json name in
+  let found =
+    if file = None && List.for_all is_library names then List.map of_library names
+    else
+      match load ~reuse ~keep ~disk file with
+      | file, t -> List.map (fun name -> if is_library name then of_library name else said t ~all ~as_json ~file name) names
+      (* There is no package, and what is in the library needs none. *)
+      | exception Cannot why when file = None ->
+          if not (as_json || List.exists Library.has names) then raise (Cannot (why ^ String.concat "" (List.map Library.nearest names)));
+          let missing name = missing ~as_json name [ why ^ Library.nearest name ] in
+          List.map (fun name -> if is_library name || Library.has name then of_library name else missing name) names
   in
-  let found = List.map one names in
   (List.for_all fst found, if as_json then "[" ^ String.concat ",\n" (List.map snd found) ^ "]\n" else String.concat "\n" (List.map snd found))
+
+and said t ~all ~as_json ~file name =
+  let found = found t ~file name in
+  let is_ours one = Types.package_of (one.in_file ^ "/") = "" in
+  (* What another package has without pub does not count, so of that all have to be looked at. *)
+  let found = if List.for_all is_ours found then found else List.filter (fun one -> item_found t one <> None) found in
+  let count = List.length found in
+  match List.filter_map (item_found t) (if all then found else List.take many found) with
+  | [ item ] -> let found = answer t item in (true, if as_json then json ~all found else show ~all found)
+  | [] when Library.has name ->
+      (* A file that cannot be read may have a `map` of its own, but no Array.map. *)
+      let hidden = if String.contains name '.' || words_in_the_dark t name = [] then [] else unknown t name in
+      let good, text = Library.answer ~missing:hidden ~all ~as_json name in
+      (good, if as_json then text else text ^ below_missing hidden)
+  | [] ->
+      let hidden = unknown t name in
+      let is_there = words_in_the_dark t (snd (Common.split_name name)) <> [] in
+      let near =
+        if is_there then " in the files that can be read" else match nearest t name with Some near -> "; the nearest is " ^ near | None -> Library.nearest name
+      in
+      let why = Printf.sprintf "there is no %s in %s%s" name (if t.folder = "" then "this folder" else t.folder) near in
+      missing ~as_json name (why :: hidden)
+  | words ->
+      let in_full item = if item.file = "" then item.own else item.file ^ "." ^ item.own in
+      let hidden = unknown t name in
+      if as_json then
+        let one item = let found = near t ~from:item.file item in Printf.sprintf "{\"name\": %s, \"file\": %s, \"line\": %d, \"text\": %s}" (Syntax.quoted (in_full item)) (Syntax.quoted item.path) item.first (Syntax.quoted found.words) in
+        (true, Printf.sprintf "{\"name\": %s, \"several\": {\"count\": %d, \"shown\": [%s]}, \"missing\": [%s]}" (Syntax.quoted name) count (String.concat ", " (List.map one words)) (String.concat ", " (List.map (fun one -> Syntax.quoted one) hidden)))
+      else
+        let one item = Printf.sprintf "%s  # tessera show %s, %s:%d" (near t ~from:item.file item).words (in_full item) item.path item.first in
+        let more = if List.length words < count then Printf.sprintf ", %d shown; all: --all" (List.length words) else "" in
+        (true, Printf.sprintf "# %s stands for %d%s\n%s\n" name count more (String.concat "\n" (List.map one words) ) ^ below_missing hidden)

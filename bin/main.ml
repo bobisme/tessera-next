@@ -18,6 +18,7 @@ let usage =
    tessera compare FILE [COMMIT] do the functions that are not as in the last or this commit still give the same?\n\
    tessera show NAME... [FILE]   all to read, check and change this function, constant or type: its text, the signatures of what it calls, its types, who calls it,\n\
   \                              and its tests. In the package of FILE, or of this folder. pages.goal and State.demand are names too. --all, --json\n\
+   tessera show std              the library in 30 lines; std.csv is all of one module, std.csv.rows or Array.map one name with an example\n\
    tessera explain memory FILE FUNCTION [--all] [--json]    which arrays it copies, which new memory it takes, in which line and why\n\
   \                              always: each time that line runs. How often it runs is not counted\n\
   \                              written again: the same items go into another array, as in sort; other values, as from map(xs, x ↦ x + 1), are new memory\n\

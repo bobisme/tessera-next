@@ -2,12 +2,15 @@
 # Only what the programs in programs/ need so far. Programs see what is `pub`, and that is only what the guide names. The inside of a
 # record type of the library is hidden from them.
 
+## A value, or none.
 pub type Option a ← None | Some(a)
+## A good value, or an error.
 pub type Result a e ← Ok(a) | Err(e)
 
 ## Turns the order around, for the key of sortBy.
 type Descending a ← Descending(a)
 
+## What I64.parse and F64.parse give for a text that is no number.
 pub type NumberError ← NotANumber | TooLarge
 
 ## A text that is none of the words of a type: what State.parse gives.
@@ -21,28 +24,38 @@ BrokenRule.shown(why: BrokenRule) → String ← why.rule
 
 WordError.shown(why: WordError) → String ← f"{String.quoted(why.text)} is none of {join(why.words, ", ")}"
 
+## Turns the order around, for the key of sortBy.
 pub descending(x: a) → Descending a
   where OrdKey a
   ← Descending(x)
+# sortBy(["b", "a", "cc"], w ↦ (descending(length(w)), w)) ⇒ ["cc", "a", "b"]
 
 ## -1, 0 or 1.
 pub compare(a: a, b: a) → I64
   where Ord a
   ← ?
+# compare("a", "b") ⇒ -1
 
 # Ends the program with these words.
 stop(why: String) → a ← ?
-## For what cannot happen. The compiler adds the line; the rules for it stand in impossible.ml.
+# The compiler adds the line; the rules for it stand in impossible.ml.
+## For what cannot happen, with the reason. Stops the program with it.
 pub impossible(why: String) → a ← ?
+# most ← match max([3, 5])
+#   Some(n) → n
+#   None → impossible("the array is written out here")
+# most ⇒ 5
 
 ## 0 or more. Equal values have the same one.
 hash(x: a) → I64
   where Key a
   ← ?
 
+## The value, or the other one if there is none.
 pub Option.getOr(x: Option a, other: a) → a ← match x
   Some(value) → value
   None → other
+# getOr(get([1, 2], 9), 0) ⇒ 0
 
 ## For a value that is known to be there. Stops without one.
 pub Option.must(x: Option a) → a
@@ -50,44 +63,59 @@ pub Option.must(x: Option a) → a
   ← match x
     Some(value) → value
     None → stop("must got no value")
+# must(first([4, 5])) ⇒ 4
 
+## For a result that is known to be good. Stops at an error.
 pub Result.must(x: Result a e) → a
   requires isOk(x)
   ← match x
     Ok(value) → value
     Err(_) → stop("must got no value")
+# must(I64.parse("12")) ⇒ 12
 
-## Your own error in the place of None, or of another error.
+## Your own error in the place of None.
 pub Option.okOr(x: Option a, error: e) → Result a e ← match x
   Some(value) → Ok(value)
   None → Err(error)
+# okOr(get(["a"], 1), "there is no second word") ⇒ Err("there is no second word")
 
+## Your own error in the place of another one.
 pub Result.okOr(x: Result a d, error: e) → Result a e ← match x
   Ok(value) → Ok(value)
   Err(_) → Err(error)
+# okOr(I64.parse("x"), "no count") ⇒ Err("no count")
 
+## Makes another error of the error, and leaves a good value.
 pub Result.mapErr(x: Result a e, f: e → d) → Result a d ← match x
   Ok(value) → Ok(value)
   Err(error) → Err(f(error))
+# mapErr(I64.parse("x"), why ↦ f"count: {why}") ⇒ Err("count: NotANumber")
 
 ## Any error as text, with these words, a colon and a space in front.
 pub Result.context(x: Result a e, words: String) → Result a String ← match x
   Ok(value) → Ok(value)
   Err(error) → Err(f"{words}: {error}")
+# context(I64.parse("x"), "line 3") ⇒ Err("line 3: NotANumber")
 
+## f of the value, if there is one.
 pub Option.map(x: Option a, f: a → b) → Option b ← match x
   Some(value) → Some(f(value))
   None → None
 # map(Some(4), n ↦ n + 1) ⇒ Some(5)
 
+## f of the good value; an error stays.
 pub Result.map(x: Result a e, f: a → b) → Result b e ← match x
   Ok(value) → Ok(f(value))
   Err(error) → Err(error)
+# map(I64.parse("4"), n ↦ n + 1) ⇒ Ok(5)
 
+## The good value, or the other one for any error.
 pub Result.getOr(x: Result a e, other: a) → a ← match x
   Ok(value) → value
   Err(_) → other
+# getOr(I64.parse("x"), 0) ⇒ 0
 
+## None if the value does not fit.
 pub Option.filter(option: Option a, keep: a → Bool) → Option a ← match option
   Some(value) if keep(value) → option
   _ → None
@@ -97,37 +125,55 @@ pub Option.filter(option: Option a, keep: a → Bool) → Option a ← match opt
 pub Option.orElse(option: Option a, other: Option a) → Option a ← match option
   Some(_) → option
   None → other
+# orElse(first([]), Some(0)) ⇒ Some(0)
 
+## Is there a value?
 pub Option.isSome(option: Option a) → Bool ← match option
   Some(_) → true
   None → false
+# isSome(first([1])) ⇒ true
+
+## Is there none?
 pub Option.isNone(option: Option a) → Bool ← ¬isSome(option)
+# isNone(first([1])) ⇒ false
+
+## Is it good? The opposite is ¬isOk(x).
 pub Result.isOk(x: Result a e) → Bool ← match x
   Ok(_) → true
   Err(_) → false
+# isOk(I64.parse("x")) ⇒ false
 
+## None in the place of an error.
 pub Result.toOption(result: Result a e) → Option a ← match result
   Ok(value) → Some(value)
   Err(_) → None
+# toOption(I64.parse("x")) ⇒ None
 
+## For an f that gives an Option itself.
 pub Option.andThen(x: Option a, f: a → Option b) → Option b ← match x
   Some(value) → f(value)
   None → None
+# andThen(Some("4"), text ↦ toOption(I64.parse(text))) ⇒ Some(4)
 
+## For an f that gives a Result itself.
 pub Result.andThen(x: Result a e, f: a → Result b e) → Result b e ← match x
   Ok(value) → f(value)
   Err(error) → Err(error)
+# andThen(I64.parse("4"), n ↦ if n > 0 then Ok(n) else Err(NumberError.TooLarge)) ⇒ Ok(4)
 
 # ---------------------------------------------------------------- numbers
 
+## For calculations of whole numbers with an F64.
 pub F64.from(n: I64) → F64 ← ?
+# F64.from(3) × 0.5 ⇒ 1.5
+
 # For a number that is known to fit: what stands in front of the point.
 F64.whole(x: F64) → I64 ← ?
 F64.root(x: F64) → F64 ← ?
 # For a text that is known to be a number. Infinite if it is too large.
 F64.read(text: String) → F64 ← ?
 
-## Halves go to the even side.
+## A text with so many digits behind the point. Halves go to the even side.
 pub F64.formatFixed(x: F64, places: I64) → String ← ?
 # formatFixed(124.25, 1) ⇒ "124.2"
 
@@ -136,17 +182,19 @@ pub F64.truncate(x: F64) → I64 ←
   if -9223372036854775808.0 ≤ x < 9223372036854775808.0 then F64.whole(x) else stop(f"{x} does not fit into 64 bits")
 # truncate(-2.7) ⇒ -2
 
+## The next whole number below, or itself.
 pub F64.floor(x: F64) → I64 ←
   cut ← truncate(x)
   if F64.from(cut) > x then cut - 1 else cut
 # floor(-2.1) ⇒ -3
 
+## The next whole number above, or itself.
 pub F64.ceiling(x: F64) → I64 ←
   cut ← truncate(x)
   if F64.from(cut) < x then cut + 1 else cut
 # ceiling(2.1) ⇒ 3
 
-## Halves go to the even side.
+## The nearest whole number. Halves go to the even side.
 pub F64.round(x: F64) → I64 ←
   cut ← truncate(x)
   # Exact. Adding a half and cutting would not be: 0.49999999999999994 + 0.5 is 1.0.
@@ -156,17 +204,19 @@ pub F64.round(x: F64) → I64 ←
   else cut + 1
 # round(2.5) ⇒ 2
 
+## The square root.
 pub F64.sqrt(x: F64) → F64
   requires 0.0 ≤ x
   ← F64.root(x)
 # sqrt(6.25) ⇒ 2.5
 
-## Digits, with a sign, a point between digits and an exponent if you like: "7", "-0.5", "+1e-3".
+## Reads a number. Digits, with a sign, a point between digits and an exponent if you like: "7", "-0.5", "+1e-3".
 pub F64.parse(text: String) → Result F64 NumberError ←
   if ¬F64.isWritten(text, String.byteLength(text)) then Err(NumberError.NotANumber)
   else
     x ← F64.read(text)
     if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(NumberError.TooLarge)
+# F64.parse("2.50") ⇒ Ok(2.5)
 
 F64.isWritten(text: String, size: I64) → Bool ←
   start ← String.skipSign(text, size, 0)
@@ -191,30 +241,38 @@ F64.sumOf(xs: Array F64) → F64 ← F64.sumFrom(xs, 0, 0.0)
 
 F64.sumFrom(xs: Array F64, i: I64, total: F64) → F64 ← if i = length(xs) then total else F64.sumFrom(xs, i + 1, total + Array.at(xs, i))
 
-## Cuts toward zero.
+## Whole division. Cuts toward zero.
 pub I64.quotient(a: I64, b: I64) → I64 ← ?
+# quotient(-7, 2) ⇒ -3
+
+## What quotient leaves, with the sign of a.
 pub I64.remainder(a: I64, b: I64) → I64 ← ?
+# remainder(-7, 2) ⇒ -1
 
 # Bit by bit; the number moves down as if it had no sign.
 I64.bitAnd(a: I64, b: I64) → I64 ← ?
 I64.shiftRight(a: I64, bits: I64) → I64 ← ?
 
-## a // b
+## Whole division, rounded down: a // b
 pub I64.floorDiv(a: I64, b: I64) → I64 ←
   cut ← quotient(a, b)
   if (a < 0) = (b < 0) ∨ cut × b = a then cut else cut - 1
+# -7 // 2 ⇒ -4
 
-## Rounds down, as // does: the result has the sign of b.
+## What // leaves. Rounds down, as // does: the result has the sign of b.
 pub I64.modulo(a: I64, b: I64) → I64 ←
   rest ← remainder(a, b)
   if rest ≠ 0 ∧ (rest < 0) ≠ (b < 0) then rest + b else rest
 # modulo(-7, 2) ⇒ 1
 
+## Without its sign.
 pub I64.abs(n: I64) → I64 ← if n < 0 then -n else n
 # abs(-3) ⇒ 3
 
 # Also for -0.0, which is not above 0.0 either and becomes 0.0.
+## Without its sign.
 pub F64.abs(x: F64) → F64 ← if x > 0.0 then x else 0.0 - x
+# abs(-1.5) ⇒ 1.5
 
 ## aⁿ, exact. Stops if the result does not fit into 64 bits. pow(0, 0) is 1.
 pub I64.pow(a: I64, n: I64) → I64
@@ -243,28 +301,31 @@ I64.power(a: I64, n: I64) → I64 ←
 
 I64.powerFrom(a: I64, n: I64, total: I64) → I64 ← if n = 0 then total else I64.powerFrom(a, n - 1, total × a)
 
-## Never below 0.
+## The largest number that divides both. Never below 0.
 pub I64.gcd(a: I64, b: I64) → I64[0..] ← abs(I64.lastDivisor(a, b))
 # gcd(12, -18) ⇒ 6
 
 I64.lastDivisor(a: I64, b: I64) → I64 ← if b = 0 then a else I64.lastDivisor(b, remainder(a, b))
 
-## The first one if they are equal.
+## The smaller one. The first one if they are equal.
 pub min(a: a, b: a) → a
   where Ord a
   ← if b < a then b else a
 # min(2, 1) ⇒ 1
 
+## The larger one.
 pub max(a: a, b: a) → a
   where Ord a
   ← if b > a then b else a
 # max(2, 1) ⇒ 2
 
+## Reads a whole number, with a sign and zeros in front if they are there.
 pub I64.parse(text: String) → Result I64 NumberError ←
   end ← String.byteLength(text)
   first ← if end = 0 then 0 else String.byteAt(text, 0)
   start ← if first = 43 ∨ first = 45 then 1 else 0
   if start = end then Err(NumberError.NotANumber) else I64.parseDigits(text, end, first = 45, start, 0)
+# I64.parse("+07") ⇒ Ok(7)
 
 # Counts below zero, since there is one more number there.
 I64.parseDigits(text: String, end: I64, negative: Bool, i: I64, total: I64) → Result I64 NumberError ←
@@ -307,7 +368,9 @@ F64.scaled(x: F64, n: I64) → F64 ←
   else if n < -1000 then x × F64.powerOfTwo(n + 200) × F64.powerOfTwo(-200)
   else x × F64.powerOfTwo(n)
 
+## The number π.
 pub F64.pi() → F64 ← 3.141592653589793
+# formatFixed(F64.pi, 5) ⇒ "3.14159"
 
 ## eˣ. Stops if the result is too large.
 pub F64.exp(x: F64) → F64 ← ?
@@ -336,11 +399,13 @@ pub F64.ln(x: F64) → F64
   ← F64.logarithm(x, 0)
 # ln(10.0) ⇒ 2.302585092994046
 
+## The logarithm for the base 2.
 pub F64.log2(x: F64) → F64
   requires 0.0 < x
   ← F64.logarithm(x, 2)
 # log2(8.0) ⇒ 3.0
 
+## The logarithm for the base 10.
 pub F64.log10(x: F64) → F64
   requires 0.0 < x
   ← F64.logarithm(x, 10)
@@ -471,8 +536,15 @@ F64.twoTo(high: F64, low: F64, y: F64) → F64 ←
 
 ## An angle is a number of radians: sin(F64.pi ÷ 2.0) ⇒ 1.0.
 pub F64.sin(x: F64) → F64 ← F64.wave(x, 0)
+# formatFixed(sin(F64.pi ÷ 6.0), 3) ⇒ "0.500"
+
+## Of an angle in radians.
 pub F64.cos(x: F64) → F64 ← F64.wave(x, 1)
+# cos(F64.pi) ⇒ -1.0
+
+## Of an angle in radians.
 pub F64.tan(x: F64) → F64 ← F64.wave(x, 4)
+# tan(0.0) ⇒ 0.0
 
 # what: 0 for sin, 1 for cos, 4 for tan. x is n quarters of a turn, y and the small rest of y.
 F64.wave(x: F64, what: I64) → F64 ←
@@ -609,6 +681,7 @@ F64.twoOverPi() → Array I64 ← [
 pub F64.asin(x: F64) → F64
   requires -1.0 ≤ x ≤ 1.0
   ← if x < 0.0 then -F64.asinOf(-x) else F64.asinOf(x)
+# asin(0.0) ⇒ 0.0
 
 F64.asinOf(x: F64) → F64 ←
   if x < 0.5 then x + x × F64.arcRatio(x × x)
@@ -643,9 +716,11 @@ pub F64.acos(x: F64) → F64
     f ← F64.upper(s)
     c ← (z - f × f) ÷ (s + f)
     2.0 × (f + (F64.arcRatio(z) × s + c))
+# acos(1.0) ⇒ 0.0
 
 ## The angle whose tangent is x: from -π÷2 to π÷2. For the angle of a point take atan2(y, x).
 pub F64.atan(x: F64) → F64 ← if x < 0.0 then -F64.atanOf(-x) else F64.atanOf(x)
+# atan(0.0) ⇒ 0.0
 
 F64.atanOf(x: F64) → F64 ←
   if x < 0.4375 then F64.nearAtan(x, 0.0, 0.0)
@@ -680,12 +755,20 @@ F64.angle(y: F64, x: F64) → F64 ←
 
 # ---------------------------------------------------------------- arrays
 
+## How many items there are.
 pub Array.length(xs: Array a) → I64 ← ?
+# length(["a", "b"]) ⇒ 2
+
 Array.withRoom(size: I64) → Array a ← ?
 Array.push(xs: Array a, item: a) → Array a ← ?
 Array.append(xs: Array a, more: Array a) → Array a ← ?
+## The items from start on, without the one at end. Stops if there are no such places.
 pub Array.slice(xs: Array a, start: I64, end: I64) → Array a ← ?
+# slice([1, 2, 3, 4], 1, 3) ⇒ [2, 3]
+
+## One text of all pieces, with the separator between them.
 pub Array.join(pieces: Array String, separator: String) → String ← ?
+# join(["a", "b"], ", ") ⇒ "a, b"
 
 # For places that are known to be good. The item there; that one and the array with another one; the array with another one.
 Array.at(xs: Array a, i: I64) → a ← ?
@@ -701,12 +784,13 @@ Array.hasMadeOrder(xs: Array a) → Bool ← ?
 Array.sortInPlace(xs: Array a) → Array a ← ?
 Array.sortByKeys(xs: Array a, keys: Array k) → Array a ← ?
 
-## Exact: stops only if the result does not fit.
+## All items added up. Whole numbers are exact: it stops only if the result does not fit.
 pub Array.sum(xs: Array a) → a
   where Sum a
   ← ?
+# sum([2, 3, 4]) ⇒ 9
 
-## Exact, as sum is.
+## All items multiplied. Whole numbers are exact, as for sum.
 pub Array.product(xs: Array a) → a
   where Num a
   ← ?
@@ -730,7 +814,9 @@ I64.productOf(xs: Array I64) → I64 ←
 
 I64.noProduct() → I64 ← stop("the product does not fit into 64 bits")
 
+## f of each item.
 pub Array.map(xs: Array a, f: a → b) → Array b ← Array.mapFrom(xs, f, 0, Array.withRoom(length(xs)))
+# map([1, 2], x ↦ x × 10) ⇒ [10, 20]
 
 Array.mapFrom(xs: Array a, f: a → b, i: I64, out: Array b) → Array b ←
   if i = length(xs) then out else Array.mapFrom(xs, f, i + 1, push(out, f(xs[i])))
@@ -788,21 +874,27 @@ I64.sumItemsFrom(xs: Array a, f: (I64, a) → I64, i: I64, high: I64, low: I64) 
     upper ← I64.shiftRight(n, 32)
     I64.sumItemsFrom(xs, f, i + 1, high + (if n < 0 then upper - 4294967296 else upper), low + I64.bitAnd(n, 4294967295))
 
-## Stops at the first error.
+## f of each item, for an f that gives a Result. Stops at the first error.
 pub Array.tryMap(xs: Array a, f: a → Result b e) → Result (Array b) e ← Array.tryMapFrom(xs, f, 0, Array.withRoom(length(xs)))
+# tryMap(["1", "x", "y"], w ↦ okOr(I64.parse(w), w)) ⇒ Err("x")
 
 Array.tryMapFrom(xs: Array a, f: a → Result b e, i: I64, out: Array b) → Result (Array b) e ←
   if i = length(xs) then Ok(out) else match f(xs[i])
     Ok(value) → Array.tryMapFrom(xs, f, i + 1, push(out, value))
     Err(error) → Err(error)
 
-## None if there is no such item.
+## The item at this place. None if there is no such item.
 pub Array.get(xs: Array a, index: I64) → Option a ← if 0 ≤ index < length(xs) then Some(xs[index]) else None
+# get([1, 2], 5) ⇒ None
 
+## The items for which it is true.
 pub Array.filter(xs: Array a, keep: a → Bool) → Array a ←
   fold(xs, [], (out, x) ↦ if keep(x) then push(out, x) else out)
+# filter([1, 2, 3], x ↦ x > 1) ⇒ [2, 3]
 
+## Goes through the items with a state: step gets the state so far and the next item.
 pub Array.fold(xs: Array a, start: b, step: (b, a) → b) → b ← Array.foldFrom(xs, start, step, 0)
+# fold([1, 2, 3], 10, (sum, x) ↦ sum + x) ⇒ 16
 
 Array.foldFrom(xs: Array a, state: b, step: (b, a) → b, i: I64) → b ←
   if i = length(xs) then state else Array.foldFrom(xs, step(state, xs[i]), step, i + 1)
@@ -823,23 +915,33 @@ Array.tryEachFrom(xs: Array a, act: a → Result Unit e, i: I64) → Result Unit
     Ok(_) → Array.tryEachFrom(xs, act, i + 1)
     Err(why) → Err(why)
 
+## Each item with its place, from 0.
 pub Array.enumerate(xs: Array a) → Array (I64, a) ← Array.enumerateFrom(xs, 0, Array.withRoom(length(xs)))
+# enumerate(["a", "b"]) ⇒ [(0, "a"), (1, "b")]
 
 Array.enumerateFrom(xs: Array a, i: I64, out: Array (I64, a)) → Array (I64, a) ←
   if i = length(xs) then out else Array.enumerateFrom(xs, i + 1, push(out, (i, xs[i])))
 
+## For how many items it is true.
 pub Array.count(xs: Array a, holds: a → Bool) → I64 ← fold(xs, 0, (n, x) ↦ if holds(x) then n + 1 else n)
+# count([1, 2, 3], x ↦ x > 1) ⇒ 2
 
+## Is it true for one item at least?
 pub Array.any(xs: Array a, holds: a → Bool) → Bool ← Array.anyFrom(xs, holds, 0)
+# any([1, 2], x ↦ x > 1) ⇒ true
 
 Array.anyFrom(xs: Array a, holds: a → Bool, i: I64) → Bool ←
   i < length(xs) ∧ (holds(xs[i]) ∨ Array.anyFrom(xs, holds, i + 1))
 
+## Is there an equal item? The same as item ∈ xs.
 pub Array.contains(xs: Array a, item: a) → Bool
   where Eq a
   ← any(xs, x ↦ x = item)
+# contains(["a", "b"], "b") ⇒ true
 
+## The same item n times.
 pub Array.repeat(n: I64, item: a) → Array a ← ?
+# Array.repeat(3, 0) ⇒ [0, 0, 0]
 
 # low..<high, and low..=high. src/ranges.ml says when no array is made.
 Array.range(low: I64, high: I64) → Array I64 ← Array.numbers(low, I64.countBelow(low, high))
@@ -877,19 +979,24 @@ I64.sumOfRange(low: I64, count: I64) → I64 ←
     fits ← if each > 0 then times ≤ quotient(9223372036854775807, each) else each > -2 ∨ times ≤ quotient(-9223372036854775808, each)
     if tooLarge ∨ ¬fits then stop("the sum does not fit into 64 bits") else times × each
 
+## The smallest first.
 pub Array.sort(xs: Array a) → Array a
   where Ord a
   ← if Array.hasMadeOrder(xs) then Array.sortInPlace(xs) else Array.sortWith(xs, compare)
+# sort([3, 1, 2]) ⇒ [1, 2, 3]
 
+## The smallest key first; equal keys stay in their order. A key may be a tuple.
 pub Array.sortBy(xs: Array a, key: a → k) → Array a
   where OrdKey k
   ←
   keys ← map(xs, key)
   if Array.hasMadeOrder(keys) then Array.sortByKeys(xs, keys)
   else map(Array.sortWith(zip(keys, xs), (a, b) ↦ compare(a.0, b.0)), pair ↦ pair.1)
+# sortBy([("b", 2), ("a", 1)], .1) ⇒ [("a", 1), ("b", 2)]
 
-## Merge sort: equal items stay in order.
+## By a function that gives below 0, 0 or above 0, as compare does. Merge sort: equal items stay in order.
 pub Array.sortWith(xs: Array a, order: (a, a) → I64) → Array a ← Array.sortRange(xs, order, 0, length(xs))
+# sortWith([1, 3, 2], (a, b) ↦ compare(b, a)) ⇒ [3, 2, 1]
 
 Array.sortRange(xs: Array a, order: (a, a) → I64, start: I64, end: I64) → Array a ←
   if end - start ≤ 1 then slice(xs, start, end)
@@ -905,21 +1012,26 @@ Array.merge(left: Array a, right: Array a, order: (a, a) → I64, i: I64, j: I64
   else if order(left[i], right[j]) ≤ 0 then Array.merge(left, right, order, i + 1, j, push(out, left[i]))
   else Array.merge(left, right, order, i, j + 1, push(out, right[j]))
 
+## The items with the same key, each group in the order of xs.
 pub Array.groupBy(xs: Array a, key: a → k) → Dict k (Array a)
   where Key k
   ←
   fold(xs, Dict.empty(), (groups, x) ↦ Dict.change(groups, key(x), found ↦ push(getOr(found, []), x)))
+# entries(groupBy(["a", "bb", "c"], length)) ⇒ [(1, ["a", "c"]), (2, ["bb"])]
 
+## Is there no item?
 pub Array.isEmpty(xs: Array a) → Bool ← length(xs) = 0
 # isEmpty([]) ⇒ true
 
+## The first item, None if it is empty.
 pub Array.first(xs: Array a) → Option a ← get(xs, 0)
 # first([1, 2]) ⇒ Some(1)
 
+## The last item, None if it is empty.
 pub Array.last(xs: Array a) → Option a ← get(xs, length(xs) - 1)
 # last([1, 2]) ⇒ Some(2)
 
-## Only what there is: without the None.
+## f of each item, for an f that gives an Option. Only what there is: without the None.
 pub Array.filterMap(xs: Array a, f: a → Option b) → Array b ←
   fold(xs, [], (out, x) ↦ match f(x)
     Some(value) → push(out, value)
@@ -965,7 +1077,7 @@ pub iterate(start: a, n: I64, step: a → a) → a
   ← fold(1..=n, start, (state, _) ↦ step(state))
 # iterate(1, 3, x ↦ x × 2) ⇒ 8
 
-## Stops at the first error.
+## A fold whose step gives a Result. Stops at the first error.
 pub Array.tryFold(xs: Array a, start: b, step: (b, a) → Result b e) → Result b e ← Array.tryFoldFrom(xs, start, step, 0)
 # tryFold([1, 2], 0, (sum, x) ↦ Ok(sum + x)) ⇒ Ok(3)
 
@@ -974,7 +1086,7 @@ Array.tryFoldFrom(xs: Array a, state: b, step: (b, a) → Result b e, i: I64) �
     Ok(next) → Array.tryFoldFrom(xs, next, step, i + 1)
     Err(why) → Err(why)
 
-## Those for which the test is true come first.
+## Two arrays. Those for which the test is true come first.
 pub Array.partition(xs: Array a, test: a → Bool) → (Array a, Array a) ← Array.partitionFrom(xs, test, 0, [], [])
 # partition([1, 2, 3], x ↦ x > 1) ⇒ ([2, 3], [1])
 
@@ -992,12 +1104,13 @@ Array.splitResultsFrom(xs: Array (Result a e), i: I64, good: Array a, bad: Array
     Ok(value) → Array.splitResultsFrom(xs, i + 1, push(good, value), bad)
     Err(error) → Array.splitResultsFrom(xs, i + 1, good, push(bad, error))
 
-## The first of equal ones.
+## The smallest item, None if it is empty. The first of equal ones.
 pub Array.min(xs: Array a) → Option a
   where Ord a
   ← Array.minBy(xs, x ↦ x)
 # min([3, 1, 2]) ⇒ Some(1)
 
+## The largest item, None if it is empty.
 pub Array.max(xs: Array a) → Option a
   where Ord a
   ← Array.maxBy(xs, x ↦ x)
@@ -1017,6 +1130,7 @@ Array.minFrom(xs: Array a, key: a → k, best: a, least: k, i: I64) → a
     next ← key(xs[i])
     if next < least then Array.minFrom(xs, key, xs[i], next, i + 1) else Array.minFrom(xs, key, best, least, i + 1)
 
+## The item with the largest key, the first of equal ones.
 pub Array.maxBy(xs: Array a, key: a → k) → Option a
   where OrdKey k
   ← if isEmpty(xs) then None else Some(Array.maxFrom(xs, key, xs[0], key(xs[0]), 1))
@@ -1030,12 +1144,14 @@ Array.maxFrom(xs: Array a, key: a → k, best: a, most: k, i: I64) → a
     next ← key(xs[i])
     if next > most then Array.maxFrom(xs, key, xs[i], next, i + 1) else Array.maxFrom(xs, key, best, most, i + 1)
 
+## The last item first.
 pub Array.reverse(xs: Array a) → Array a ← Array.reverseFrom(xs, length(xs), Array.withRoom(length(xs)))
 # reverse([1, 2, 3]) ⇒ [3, 2, 1]
 
 Array.reverseFrom(xs: Array a, i: I64, out: Array a) → Array a ←
   if i = 0 then out else Array.reverseFrom(xs, i - 1, push(out, xs[i - 1]))
 
+## The place of the first item for which it is true.
 pub Array.findIndex(xs: Array a, wanted: a → Bool) → Option I64 ← Array.findIndexFrom(xs, wanted, 0)
 # findIndex([1, 2, 2], x ↦ x = 2) ⇒ Some(1)
 
@@ -1044,6 +1160,7 @@ Array.findIndexFrom(xs: Array a, wanted: a → Bool, i: I64) → Option I64 ←
   else if wanted(xs[i]) then Some(i)
   else Array.findIndexFrom(xs, wanted, i + 1)
 
+## The first item for which it is true.
 pub Array.find(xs: Array a, wanted: a → Bool) → Option a ← match findIndex(xs, wanted)
   Some(i) → Some(xs[i])
   None → None
@@ -1055,6 +1172,7 @@ pub Array.indexOf(xs: Array a, item: a) → Option I64
   ← findIndex(xs, x ↦ x = item)
 # indexOf(["a", "b", "a"], "a") ⇒ Some(0)
 
+## Is it true for each item? Also if there is none.
 pub Array.all(xs: Array a, holds: a → Bool) → Bool ← ¬any(xs, x ↦ ¬holds(x))
 # all([], x ↦ x > 0) ⇒ true
 
@@ -1080,21 +1198,25 @@ Array.distinctFrom(xs: Array a, key: a → k, i: I64, seen: Dict k Unit, out: Ar
     else Array.distinctFrom(xs, key, i + 1, insert(seen, own, ()), push(out, xs[i]))
 
 # For all four: what there is, if n is too large.
+## The first n items, or all if there are fewer.
 pub Array.take(xs: Array a, n: I64) → Array a
   requires 0 ≤ n
   ← slice(xs, 0, if n < length(xs) then n else length(xs))
 # take([1, 2, 3], 2) ⇒ [1, 2]
 
+## Without the first n items.
 pub Array.drop(xs: Array a, n: I64) → Array a
   requires 0 ≤ n
   ← slice(xs, if n < length(xs) then n else length(xs), length(xs))
 # drop([1, 2, 3], 2) ⇒ [3]
 
+## The last n items, or all if there are fewer.
 pub Array.takeLast(xs: Array a, n: I64) → Array a
   requires 0 ≤ n
   ← slice(xs, if n < length(xs) then length(xs) - n else 0, length(xs))
 # takeLast([1, 2, 3], 2) ⇒ [2, 3]
 
+## Without the last n items.
 pub Array.dropLast(xs: Array a, n: I64) → Array a
   requires 0 ≤ n
   ← slice(xs, 0, if n < length(xs) then length(xs) - n else 0)
@@ -1104,6 +1226,7 @@ pub Array.dropLast(xs: Array a, n: I64) → Array a
 pub Array.takeWhile(xs: Array a, holds: a → Bool) → Array a ← slice(xs, 0, Array.leading(xs, holds, 0))
 # takeWhile([1, 2, 1], x ↦ x < 2) ⇒ [1]
 
+## Without the items in front for which it is true.
 pub Array.dropWhile(xs: Array a, holds: a → Bool) → Array a ← slice(xs, Array.leading(xs, holds, 0), length(xs))
 # dropWhile([1, 2, 1], x ↦ x < 2) ⇒ [2, 1]
 
@@ -1111,12 +1234,12 @@ pub Array.dropWhile(xs: Array a, holds: a → Bool) → Array a ← slice(xs, Ar
 Array.leading(xs: Array a, holds: a → Bool, i: I64) → I64 ←
   if i < length(xs) ∧ holds(xs[i]) then Array.leading(xs, holds, i + 1) else i
 
-## None if there is no such place.
+## With this item at this place. None if there is no such place.
 pub Array.set(xs: Array a, index: I64, item: a) → Option (Array a) ←
   if 0 ≤ index < length(xs) then Some(Array.put(xs, index, item)) else None
 # set([1, 2], 0, 9) ⇒ Some([9, 2])
 
-## Stops if there is no such place.
+## The two items change places. Stops if there is no such place.
 pub Array.swap(xs: Array a, i: I64, j: I64) → Array a
   requires 0 ≤ i < length(xs)
   requires 0 ≤ j < length(xs)
@@ -1150,9 +1273,11 @@ pub Array.reshape(xs: Array a, size: Array I64) → Array (Array a)
   ← map(0..<size[0], i ↦ slice(xs, i × size[1], (i + 1) × size[1]))
 # reshape([1, 2, 3, 4], [2, 2]) ⇒ [[1, 2], [3, 4]]
 
+## The items of all parts in one array.
 pub Array.flatten(parts: Array (Array a)) → Array a ← fold(parts, [], (out, part) ↦ Array.append(out, part))
 # flatten([[1], [], [2, 3]]) ⇒ [1, 2, 3]
 
+## The items of all arrays that f gives, in one.
 pub Array.flatMap(xs: Array a, f: a → Array b) → Array b ← fold(xs, [], (out, x) ↦ Array.append(out, f(x)))
 # flatMap([1, 2], x ↦ [x, x]) ⇒ [1, 1, 2, 2]
 
@@ -1164,7 +1289,6 @@ pub Array.zip(xs: Array a, ys: Array b) → Array (a, b)
 
 ## Each item with the next one.
 pub Array.pairs(xs: Array a) → Array (a, a) ← Array.pairsFrom(xs, 1, Array.withRoom(length(xs)))
-# pairs([1, 4, 9]) ⇒ [(1, 4), (4, 9)]
 # pairs([1]) ⇒ []
 
 Array.pairsFrom(xs: Array a, i: I64, out: Array (a, a)) → Array (a, a) ←
@@ -1352,7 +1476,10 @@ String.byteLength(text: String) → I64 ← ?
 String.byteAt(text: String, i: I64) → I64 ← ?
 String.byteSlice(text: String, start: I64, end: I64) → String ← ?
 String.runeAtByte(text: String, i: I64) → Rune ← ?
+## Its number in Unicode.
 pub Rune.codePoint(rune: Rune) → I64[0..=1114111] ← ?
+# codePoint('A') ⇒ 65
+
 # For a number that is known to be one of a character.
 Rune.of(code: I64) → Rune ← ?
 ## The other way round of codePoint. Not every number is one of a character.
@@ -1360,7 +1487,9 @@ pub Rune.fromCodePoint(n: I64) → Option Rune ← if 0 ≤ n < 55296 ∨ 57344 
 # Rune.fromCodePoint(233) ⇒ Some('é')
 Rune.text(rune: Rune) → String ← ?
 
+## Is it ""? isBlank also takes blanks.
 pub String.isEmpty(text: String) → Bool ← String.byteLength(text) = 0
+# isEmpty(" ") ⇒ false
 
 ## The characters from start to end, without that at end. Stops if they are not there.
 pub String.slice(text: String, start: I64, end: I64) → String ←
@@ -1385,7 +1514,7 @@ String.forward(text: String, size: I64, i: I64, n: I64) → I64 ←
   else if i = size then -1
   else String.forward(text, size, String.next(text, size, i), n - 1)
 
-## Without the spaces at both ends.
+## Without the blanks and ends of lines at both ends.
 pub String.trim(text: String) → String ←
   size ← String.byteLength(text)
   start ← String.skipSpaces(text, size, 0)
@@ -1409,28 +1538,34 @@ String.dropSpaces(text: String, start: I64, end: I64) → I64 ←
 String.standsAt(text: String, part: String, at: I64, i: I64) → Bool ←
   i = String.byteLength(part) ∨ (String.byteAt(text, at + i) = String.byteAt(part, i) ∧ String.standsAt(text, part, at, i + 1))
 
+## Does the text begin with it?
 pub String.startsWith(text: String, prefix: String) → Bool ←
   String.byteLength(prefix) ≤ String.byteLength(text) ∧ String.standsAt(text, prefix, 0, 0)
 # startsWith("abc", "ab") ⇒ true
 
+## Does the text end with it?
 pub String.endsWith(text: String, suffix: String) → Bool ←
   at ← String.byteLength(text) - String.byteLength(suffix)
   at ≥ 0 ∧ String.standsAt(text, suffix, at, 0)
 # endsWith("abc", "bc") ⇒ true
 
-## None without the prefix.
+## The text without this beginning. None without the prefix.
 pub String.stripPrefix(text: String, prefix: String) → Option String ←
   if startsWith(text, prefix) then Some(String.byteSlice(text, String.byteLength(prefix), String.byteLength(text))) else None
 # stripPrefix("abc", "a") ⇒ Some("bc")
 
+## Without this end, or None if the text does not end so.
 pub String.stripSuffix(text: String, suffix: String) → Option String ←
   if endsWith(text, suffix) then Some(String.byteSlice(text, 0, String.byteLength(text) - String.byteLength(suffix))) else None
+# stripSuffix("a.md", ".md") ⇒ Some("a")
 
-## Unchanged without the prefix.
+## The text without this beginning. Unchanged without the prefix.
 pub String.removePrefix(text: String, prefix: String) → String ← getOr(stripPrefix(text, prefix), text)
 # removePrefix("abc", "x") ⇒ "abc"
 
+## Without this end; as it is if the text does not end so.
 pub String.removeSuffix(text: String, suffix: String) → String ← getOr(stripSuffix(text, suffix), text)
+# removeSuffix("a.md", ".md") ⇒ "a"
 
 # Searching as Knuth, Morris and Pratt do, so that no text makes it quadratic. For each place of the part the table says how
 # many bytes at its start are also the last ones up to there. Bytes will do: a character of UTF-8 cannot be found inside of
@@ -1456,6 +1591,7 @@ String.search(text: String, part: String, table: Array I64, i: I64, n: I64) → 
     now ← String.matched(part, table, n, String.byteAt(text, i))
     if now = String.byteLength(part) then i + 1 - now else String.search(text, part, table, i + 1, now)
 
+## Does it stand somewhere in the text?
 pub String.contains(text: String, part: String) → Bool ←
   isEmpty(part) ∨ String.search(text, part, String.table(part), 0, 0) ≥ 0
 # contains("abc", "bc") ⇒ true
@@ -1468,7 +1604,7 @@ pub String.cut(text: String, separator: String) → Option (String, String) ←
   if at < 0 then None else Some((String.byteSlice(text, 0, at), String.byteSlice(text, at + width, size)))
 # cut("a=b=c", "=") ⇒ Some(("a", "b=c"))
 
-## An empty separator stands before and after each character.
+## The parts between the separators. An empty separator stands before and after each character.
 pub String.split(text: String, separator: String) → Array String ←
   if isEmpty(separator) then flatten([[""], map(toRunes(text), Rune.text), [""]])
   else String.splitFrom(text, separator, String.table(separator), 0, [])
@@ -1485,6 +1621,7 @@ String.splitFrom(text: String, separator: String, table: Array I64, start: I64, 
 pub String.replace(text: String, old: String, new: String) → String ← join(split(text, old), new)
 # replace("banana", "na", "NA") ⇒ "baNANA"
 
+## Its characters.
 pub String.toRunes(text: String) → Array Rune ← String.runesFrom(text, String.byteLength(text), 0, [])
 # toRunes("aé") ⇒ ['a', 'é']
 
@@ -1492,11 +1629,13 @@ String.runesFrom(text: String, size: I64, i: I64, out: Array Rune) → Array Run
   if i = size then out
   else String.runesFrom(text, size, String.next(text, size, i), push(out, String.runeAtByte(text, i)))
 
+## The text of these characters.
 pub String.from(runes: Array Rune) → String ← ?
 # String.from(['a', 'é']) ⇒ "aé"
 
-## 0 to 9 only.
+## Is it a digit? 0 to 9 only.
 pub Rune.isDigit(rune: Rune) → Bool ← 48 ≤ codePoint(rune) ≤ 57
+# isDigit('7') ⇒ true
 
 # A value in a message about a broken promise. A long one is cut, and then says its size: 5000 items.
 String.shortened(shown: String, size: I64, what: String) → String ←
@@ -1504,18 +1643,28 @@ String.shortened(shown: String, size: I64, what: String) → String ←
   else f"{slice(shown, 0, 100)}…{if what = "" then "" else f" ({size} {what})"}"
 
 # Alphabetic, Uppercase and Lowercase of Unicode.
+## A letter of any language.
 pub Rune.isLetter(rune: Rune) → Bool ← ?
-pub Rune.isUpper(rune: Rune) → Bool ← ?
-pub Rune.isLower(rune: Rune) → Bool ← ?
+# isLetter('é') ⇒ true
 
-## As Unicode says for all languages: one letter may become several.
+## A capital letter.
+pub Rune.isUpper(rune: Rune) → Bool ← ?
+# isUpper('A') ⇒ true
+
+## A small letter.
+pub Rune.isLower(rune: Rune) → Bool ← ?
+# isLower('A') ⇒ false
+
+## In capital letters. As Unicode says for all languages: one letter may become several.
 pub String.upper(text: String) → String ← ?
 # upper("Maß") ⇒ "MASS"
+## In small letters.
 pub String.lower(text: String) → String ← ?
 # lower("ΟΔΟΣ") ⇒ "οδος"
 
 ## In characters.
 pub String.length(text: String) → I64 ← String.lengthFrom(text, String.byteLength(text), 0, 0)
+# length("né") ⇒ 2
 
 String.lengthFrom(text: String, end: I64, i: I64, n: I64) → I64 ←
   if i = end then n
@@ -1527,10 +1676,11 @@ Rune.byteWidth(rune: Rune) → I64 ← match codePoint(rune)
   2048..=65535 → 3
   _ → 4
 
-## White_Space of Unicode.
+## A blank, the end of a line and the like: White_Space of Unicode.
 pub Rune.isSpace(rune: Rune) → Bool ← match codePoint(rune)
   9..=13 | 32 | 133 | 160 | 5760 | 8192..=8202 | 8232 | 8233 | 8239 | 8287 | 12288 → true
   _ → false
+# isSpace(' ') ⇒ true
 
 ## How many bytes a space at this place has, or 0 if there is none. Bytes inside of a character are none.
 String.spaceAt(text: String, i: I64) → I64 ←
@@ -1541,7 +1691,9 @@ String.spaceAt(text: String, i: I64) → I64 ←
     rune ← String.runeAtByte(text, i)
     if isSpace(rune) then Rune.byteWidth(rune) else 0
 
+## Are there only blanks, or nothing?
 pub String.isBlank(text: String) → Bool ← String.isBlankFrom(text, String.byteLength(text), 0)
+# isBlank(" ") ⇒ true
 
 String.isBlankFrom(text: String, end: I64, i: I64) → Bool ←
   if i = end then true
@@ -1549,8 +1701,9 @@ String.isBlankFrom(text: String, end: I64, i: I64) → Bool ←
     width ← String.spaceAt(text, i)
     width > 0 ∧ String.isBlankFrom(text, end, i + width)
 
-## A line ends at \n, or at \r\n.
+## Each line without its end. A line ends at \n, or at \r\n.
 pub String.lines(text: String) → Array String ← String.linesFrom(text, String.byteLength(text), 0, 0, [])
+# lines("a\n\nb\n") ⇒ ["a", "", "b"]
 
 String.linesFrom(text: String, end: I64, start: I64, i: I64, out: Array String) → Array String ←
   if i = end then (if start = end then out else push(out, String.byteSlice(text, start, end)))
@@ -1559,7 +1712,9 @@ String.linesFrom(text: String, end: I64, start: I64, i: I64, out: Array String) 
     String.linesFrom(text, end, i + 1, i + 1, push(out, String.byteSlice(text, start, until)))
   else String.linesFrom(text, end, start, i + 1, out)
 
+## The parts between blanks, none of them empty.
 pub String.words(text: String) → Array String ← String.wordsFrom(text, String.byteLength(text), 0, 0, [])
+# words("  owl  forest 2 ") ⇒ ["owl", "forest", "2"]
 
 String.wordsFrom(text: String, end: I64, start: I64, i: I64, out: Array String) → Array String ←
   if i = end then (if start = end then out else push(out, String.byteSlice(text, start, end)))
@@ -1570,8 +1725,14 @@ String.wordsFrom(text: String, end: I64, start: I64, i: I64, out: Array String) 
     else if start = i then String.wordsFrom(text, end, next, next, out)
     else String.wordsFrom(text, end, next, next, push(out, String.byteSlice(text, start, i)))
 
+## Fills up in front until it has this width.
 pub String.padStart(text: String, width: I64, fill: Rune) → String ← f"{String.filled(width - length(text), fill)}{text}"
+# padStart("7", 3, '0') ⇒ "007"
+
+## Fills up behind until it has this width.
 pub String.padEnd(text: String, width: I64, fill: Rune) → String ← f"{text}{String.filled(width - length(text), fill)}"
+# padEnd("ab", 4, '.') ⇒ "ab.."
+
 String.filled(n: I64, rune: Rune) → String ← join(Array.repeat(n, Rune.text(rune)), "")
 
 # ---------------------------------------------------------------- Bytes
@@ -1581,7 +1742,9 @@ pub type Bytes ← ⟨bytes: String⟩
 
 ## Those of the text in UTF-8.
 pub Bytes.from(text: String) → Bytes ← ⟨bytes: text⟩
+# f"{Bytes.from("AB")}" ⇒ "41 42"
 
+## How many bytes there are.
 pub Bytes.length(own: Bytes) → I64[0..] ← String.byteLength(own.bytes)
 # length(Bytes.from("né")) ⇒ 3
 
@@ -1622,15 +1785,17 @@ String.escaped(text: String, end: I64, start: I64, i: I64, out: Array String) �
 #
 # If nobody else holds the Dict, both change where they stand. Otherwise they are copied, so whoever keeps an old Dict and goes
 # on with a new one pays for the whole of it each time.
+## A value for each key, in the order in which the keys came.
 pub type Dict k v ← ⟨entries: Array (DictEntry k v), slots: Array I64, holes: I64⟩
 type DictEntry k v ← DictHole | DictEntry(I64, k, v)     # hash, key, value
 
 Dict.empty() → Dict k v ← ⟨entries: [], slots: [], holes: 0⟩
 
-## A later pair with the same key wins, and keeps the place of the first.
+## Of keys with their values. A later pair with the same key wins, and keeps the place of the first.
 pub Dict.from(pairs: Array (k, v)) → Dict k v
   where Key k
   ← fold(pairs, Dict.empty(), (dict, (key, value)) ↦ insert(dict, key, value))
+# Dict.from([("a", 1), ("b", 2)])["b"] ⇒ Some(2)
 
 ## The order does not count.
 Dict.equalWith(a: Dict k v, b: Dict k v, equal: (v, v) → Bool) → Bool
@@ -1638,8 +1803,11 @@ Dict.equalWith(a: Dict k v, b: Dict k v, equal: (v, v) → Bool) → Bool
   ← length(a) = length(b) ∧ ¬any(entries(a), ((key, value)) ↦ match get(b, key)
     Some(other) → ¬equal(value, other)
     None → true)
+## How many keys there are.
 pub Dict.length(dict: Dict k v) → I64 ← length(dict.entries) - dict.holes
+# length(Dict.from([("a", 1)])) ⇒ 1
 
+## The value of a key; dict[key] is short for it.
 pub Dict.get(dict: Dict k v, key: k) → Option v
   where Key k
   ←
@@ -1648,14 +1816,19 @@ pub Dict.get(dict: Dict k v, key: k) → Option v
   else match Array.at(dict.entries, position)
     DictEntry(_, _, value) → Some(value)
     DictHole → None
+# get(Dict.from([("a", 1)]), "x") ⇒ None
 
+## Is there such a key? The same as key ∈ dict.
 pub Dict.contains(dict: Dict k v, key: k) → Bool
   where Key k
   ← Dict.position(dict, hash(key), key) ≥ 0
+# contains(Dict.from([("a", 1)]), "a") ⇒ true
 
+## With this value for the key. A key that is there keeps its place.
 pub Dict.insert(dict: Dict k v, key: k, value: v) → Dict k v
   where Key k
   ← Dict.change(dict, key, _ ↦ value)
+# entries(insert(Dict.from([("a", 1), ("b", 2)]), "a", 9)) ⇒ [("a", 9), ("b", 2)]
 
 ## With a new value for a key, made of the old one.
 Dict.change(dict: Dict k v, key: k, step: Option v → v) → Dict k v
@@ -1714,10 +1887,12 @@ Dict.takeAll(entries: Array (DictEntry k v), i: I64, slots: Array I64) → Array
     DictEntry(bits, _, _) → Dict.takeAll(entries, i + 1, Dict.take(slots, bits, i + 1, I64.bitAnd(bits, length(slots) - 1)))
     DictHole → Dict.takeAll(entries, i + 1, slots)
 
+## All keys with their values.
 pub Dict.entries(dict: Dict k v) → Array (k, v) ←
   fold(dict.entries, Array.withRoom(length(dict.entries)), (out, entry) ↦ match entry
     DictEntry(_, key, value) → push(out, (key, value))
     DictHole → out)
+# entries(Dict.from([("a", 1)])) ⇒ [("a", 1)]
 
 ## Without this key; the others keep their order.
 pub Dict.remove(dict: Dict k v, key: k) → Dict k v
@@ -1762,26 +1937,33 @@ Dict.compact(entries: Array (DictEntry k v)) → Dict k v ←
     _ → true)
   ⟨slots: Dict.slotsFor(live, 8), entries: live, holes: 0⟩
 
+## Is there no key?
 pub Dict.isEmpty(dict: Dict k v) → Bool ← length(dict) = 0
+# isEmpty(Dict.from([("a", 1)])) ⇒ false
 
-## The keys and values in pairs.
+## A Dict of two arrays. The keys and values in pairs.
 pub Dict.zip(keys: Array k, values: Array v) → Dict k v
   where Key k
   requires length(keys) = length(values)
   ← Dict.from(zip(keys, values))
 # entries(Dict.zip(["a", "b"], [1, 2])) ⇒ [("a", 1), ("b", 2)]
 
+## All keys.
 pub Dict.keys(dict: Dict k v) → Array k ←
   fold(dict.entries, Array.withRoom(length(dict)), (out, entry) ↦ match entry
     DictEntry(_, key, _) → push(out, key)
     DictHole → out)
+# keys(Dict.from([("a", 1), ("b", 2)])) ⇒ ["a", "b"]
 
+## All values.
 pub Dict.values(dict: Dict k v) → Array v ←
   fold(dict.entries, Array.withRoom(length(dict)), (out, entry) ↦ match entry
     DictEntry(_, _, value) → push(out, value)
     DictHole → out)
+# values(Dict.from([("a", 1), ("b", 2)])) ⇒ [1, 2]
 
-## The same keys in the same order, so the table of places stays as it is.
+# The table of places stays as it is.
+## f of each value. The same keys in the same order.
 pub Dict.mapValues(dict: Dict k v, f: v → w) → Dict k w ←
   entries ← map(dict.entries, entry ↦ match entry
     DictEntry(bits, key, value) → DictEntry.DictEntry(bits, key, f(value))
@@ -1789,7 +1971,7 @@ pub Dict.mapValues(dict: Dict k v, f: v → w) → Dict k w ←
   ⟨entries, slots: dict.slots, holes: dict.holes⟩
 # entries(mapValues(Dict.from([(1, 2)]), v ↦ v × 10)) ⇒ [(1, 20)]
 
-## The right one wins; a key keeps the place that it has on the left.
+## All keys of both. The right one wins; a key keeps the place that it has on the left.
 pub Dict.merge(left: Dict k v, right: Dict k v) → Dict k v
   where Key k
   ← fold(entries(right), left, (dict, (key, value)) ↦ insert(dict, key, value))
@@ -1798,40 +1980,56 @@ pub Dict.merge(left: Dict k v, right: Dict k v) → Dict k v
 # ---------------------------------------------------------------- Set
 
 # The keys of a Dict. So the order is that of insertion, and it does not count for =.
+## Items without a second equal one, in the order in which they came.
 pub type Set k ← ⟨table: Dict k Unit⟩
 
+## Of equal items the first one stays.
 pub Set.from(items: Array k) → Set k
   where Key k
   ← ⟨table: fold(items, Dict.empty(), (table, item) ↦ insert(table, item, ()))⟩
 # items(Set.from([2, 1, 2])) ⇒ [2, 1]
 
+## With this item, as it is if the item is there.
 pub Set.insert(set: Set k, item: k) → Set k
   where Key k
   ←
   ⟨table⟩ ← set
   ⟨table: insert(table, item, ())⟩
+# items(insert(Set.from([1, 2]), 1)) ⇒ [1, 2]
 
+## Without this item.
 pub Set.remove(set: Set k, item: k) → Set k
   where Key k
   ←
   ⟨table⟩ ← set
   ⟨table: remove(table, item)⟩
+# items(remove(Set.from([1, 2]), 1)) ⇒ [2]
 
+## Is the item there? The same as item ∈ set.
 pub Set.contains(set: Set k, item: k) → Bool
   where Key k
   ← contains(set.table, item)
+# contains(Set.from([1, 2]), 2) ⇒ true
 
+## How many items there are.
 pub Set.length(set: Set k) → I64 ← length(set.table)
-pub Set.isEmpty(set: Set k) → Bool ← length(set) = 0
-pub Set.items(set: Set k) → Array k ← keys(set.table)
+# length(Set.from([1, 1])) ⇒ 1
 
-## Those of the first, then what the second adds.
+## Is there no item?
+pub Set.isEmpty(set: Set k) → Bool ← length(set) = 0
+# isEmpty(Set.from([1])) ⇒ false
+
+## All items as an array.
+pub Set.items(set: Set k) → Array k ← keys(set.table)
+# items(Set.from(["b", "a"])) ⇒ ["b", "a"]
+
+## The items of both. Those of the first, then what the second adds.
 pub Set.union(a: Set k, b: Set k) → Set k
   where Key k
   ← fold(items(b), a, (set, item) ↦ insert(set, item))
 # items(union(Set.from([2, 1]), Set.from([3, 2]))) ⇒ [2, 1, 3]
 
-## In the order of the first.
+## The items that both have. In the order of the first.
 pub Set.intersection(a: Set k, b: Set k) → Set k
   where Key k
   ← Set.from(filter(items(a), item ↦ contains(b, item)))
@@ -1868,6 +2066,7 @@ type JsonMember ← JsonField(I64, I64) | JsonOther(String, I64) | JsonEnd(I64) 
 pub toJson(value: a) → String
   where toJson(a) → String
   ← join(Json.write(value, []), "")
+# toJson([1, 2]) ⇒ "[1,2]"
 
 Json.write(value: a, out: Array String) → Array String
   where toJson(a) → String
@@ -1913,14 +2112,19 @@ Json.plain(text: String, size: I64, i: I64) → I64 ←
     byte ← String.byteAt(text, i)
     if byte = 34 ∨ byte = 92 ∨ byte < 32 then i else Json.plain(text, size, i + 1)
 
+## Reads a value of any type of yours, also (Array Config).fromJson(text). Fields that the type does not have are ignored.
 Json.fromJson(text: String) → Result a JsonError
   where toJson(a) → String
   ← Json.whole(text, false)
+# type Config ← ⟨top: I64, name: Option String⟩
+# Config.fromJson("{\"top\": 3}") ⇒ Ok(⟨top: 3, name: None⟩)
 
-## Unknown fields are errors too.
+## As fromJson, but fields that the type does not have are errors too.
 Json.fromJsonStrict(text: String) → Result a JsonError
   where toJson(a) → String
   ← Json.whole(text, true)
+# type Config ← ⟨top: I64⟩
+# isOk(Config.fromJsonStrict("{\"top\": 3, \"tpo\": 4}")) ⇒ false
 
 Json.whole(text: String, strict: Bool) → Result a JsonError
   where toJson(a) → String
@@ -2399,8 +2603,8 @@ sizeOfPart(size: I64, parts: I64) → I64 ←
 # What a step of a stream says: an item and the state behind it, the end, or an error, behind which nothing comes.
 type StreamNext a e ← Item(a, String) | End | Failed(e)
 
-## A list whose items arrive one at a time. It can be used once.
 # The state has a type of its own in each stream, which nobody outside of the step needs: it is only called String here, and never used as one.
+## A list whose items arrive one at a time. It can be used once.
 pub type Stream a e ← ⟨state: String, next: String → StreamNext a e⟩
 
 Stream.hide(state: s) → String ← ?
@@ -2410,6 +2614,7 @@ Stream.open(state: String) → s ← ?
 
 ## The items of an array. It cannot fail.
 pub Stream.from(items: Array a) → Stream a e ← Stream.unfold(0, i ↦ Ok(if i = length(items) then None else Some((items[i], i + 1))))
+# must(toArray(Stream.from([1, 2]))) ⇒ [1, 2]
 
 ## The step gives the next item and the next state, None at the end, or an Err.
 pub Stream.unfold(start: s, step: s → Result (Option (a, s)) e) → Stream a e ←
@@ -2417,15 +2622,18 @@ pub Stream.unfold(start: s, step: s → Result (Option (a, s)) e) → Stream a e
     Ok(Some((item, state))) → StreamNext.Item(item, Stream.hide(state))
     Ok(None) → StreamNext.End
     Err(why) → StreamNext.Failed(why)⟩
+# must(toArray(Stream.unfold(3, n ↦ Ok(if n = 0 then None else Some((n, n - 1)))))) ⇒ [3, 2, 1]
 
+## f of each item.
 pub Stream.map(items: Stream a e, f: a → b) → Stream b e ←
   next ← items.next
   ⟨state: items.state, next: state ↦ match next(state)
     Item(item, rest) → StreamNext.Item(f(item), rest)
     End → StreamNext.End
     Failed(why) → StreamNext.Failed(why)⟩
+# must(toArray(map(Stream.from([1, 2]), x ↦ x × 10))) ⇒ [10, 20]
 
-## Ends at the first error.
+## f of each item, for an f that gives a Result. Ends at the first error.
 pub Stream.tryMap(items: Stream a e, f: a → Result b e) → Stream b e ←
   next ← items.next
   ⟨state: items.state, next: state ↦ match next(state)
@@ -2434,19 +2642,24 @@ pub Stream.tryMap(items: Stream a e, f: a → Result b e) → Stream b e ←
       Err(why) → StreamNext.Failed(why)
     End → StreamNext.End
     Failed(why) → StreamNext.Failed(why)⟩
+# toArray(tryMap(Stream.from(["1", "x"]), I64.parse)) ⇒ Err(NumberError.NotANumber)
 
+## Makes another error of the error.
 pub Stream.mapErr(items: Stream a e, f: e → d) → Stream a d ←
   next ← items.next
   ⟨state: items.state, next: state ↦ match next(state)
     Item(item, rest) → StreamNext.Item(item, rest)
     End → StreamNext.End
     Failed(why) → StreamNext.Failed(f(why))⟩
+# toArray(mapErr(std.fs.lines("none"), why ↦ f"list: {why}")) ⇒ Err("list: NotFound")
 
 ## Any error as text, with these words, a colon and a space in front.
 pub Stream.context(items: Stream a e, words: String) → Stream a String ← Stream.mapErr(items, why ↦ f"{words}: {why}")
+# toArray(context(std.fs.lines("none"), "reading none")) ⇒ Err("reading none: NotFound")
 
-## Uses the stream up. An Err if reading fails.
+## As for an array. Uses the stream up. An Err if reading fails.
 pub Stream.fold(items: Stream a e, start: b, step: (b, a) → b) → Result b e ← Stream.foldFrom(items.state, items.next, start, step)
+# must(fold(Stream.from([1, 2, 3]), 0, (sum, x) ↦ sum + x)) ⇒ 6
 
 Stream.foldFrom(state: String, next: String → StreamNext a e, now: b, step: (b, a) → b) → Result b e ← match next(state)
   Item(item, rest) → Stream.foldFrom(rest, next, step(now, item), step)
@@ -2455,6 +2668,7 @@ Stream.foldFrom(state: String, next: String → StreamNext a e, now: b, step: (b
 
 ## Uses the stream up, until the first error of the step or of the stream.
 pub Stream.tryFold(items: Stream a e, start: b, step: (b, a) → Result b e) → Result b e ← Stream.tryFoldFrom(items.state, items.next, start, step)
+# tryFold(Stream.from([1, -2]), 0, (sum, x) ↦ if x < 0 then Err("below 0") else Ok(sum + x)) ⇒ Err("below 0")
 
 Stream.tryFoldFrom(state: String, next: String → StreamNext a e, now: b, step: (b, a) → Result b e) → Result b e ← match next(state)
   Item(item, rest) → match step(now, item)
@@ -2463,7 +2677,9 @@ Stream.tryFoldFrom(state: String, next: String → StreamNext a e, now: b, step:
   End → Ok(now)
   Failed(why) → Err(why)
 
+## All items, or the first error.
 pub Stream.toArray(items: Stream a e) → Result (Array a) e ← Stream.fold(items, [], (out, item) ↦ push(out, item))
+# toArray(std.fs.lines("none")) ⇒ Err(IOError.NotFound)
 
 # ---------------------------------------------------------------- modules: a program writes std.fs.readText for fs.readText
 
@@ -2489,18 +2705,20 @@ io.write(line: String) → I64
   uses stdout
   ← ?
 
-## Adds a newline.
+## Prints a line. Adds a newline.
 pub io.print(line: String) → Result Unit IOError
   uses stdout
   ← match io.write(line)
     0 → Ok(())
     number → Err(io.error(number))
+# std.io.print("ready")?
 
-## Prints each line as soon as it is there, until the first error. A program gives it the stream alone: the errors of the result are those of the stream and IOError, and calls.ml
-## hands over how both become one of these.
+# A program gives it the stream alone: calls.ml hands over how both errors become one of the result.
+## Prints each line as soon as it is there, until the first error.
 pub io.printAll(lines: Stream String e, written: IOError → f, read: e → f) → Result Unit f
   uses stdout
   ← io.printFrom(lines.state, lines.next, written, read)
+# std.io.printAll(std.fs.lines("a.txt"))?
 
 io.printFrom(state: String, next: String → StreamNext String e, written: IOError → f, read: e → f) → Result Unit f
   uses stdout
@@ -2524,6 +2742,8 @@ pub fs.readText(path: String) → Result String IOError
   ← match fs.load(path)
     0 → Ok(fs.loaded())
     number → Err(io.error(number))
+# _ ← must(std.fs.writeText("a", "x\n"))
+# std.fs.readText("a") ⇒ Ok("x\n")
 
 # A file that is read line by line, which only the runtime can use. It is closed at its end, at an error, or when nobody holds it any more.
 fs.open(path: String) → String
@@ -2545,6 +2765,8 @@ pub fs.lines(path: String) → Stream String IOError
     0 → Ok(Some((fs.line(), file)))
     -1 → Ok(None)
     number → Err(io.error(number)))
+# _ ← must(std.fs.writeText("a", "x\ny\n"))
+# toArray(std.fs.lines("a")) ⇒ Ok(["x", "y"])
 
 # 0 is good, and then fs.looked has the size, the seconds and nanoseconds of the last change, and the kind.
 fs.look(path: String) → I64
@@ -2553,12 +2775,13 @@ fs.look(path: String) → I64
 
 fs.looked(i: I64) → I64 ← ?
 
+## What stands under a name.
 pub type fs.Kind ← File | Folder | Link | Other
 
 ## size: in bytes. changed: when what is in it was written last.
 pub type fs.Info ← ⟨size: I64[0..], changed: time.Timestamp, kind: fs.Kind⟩
 
-## None if nothing is there. Of a link it says what the link itself is, not where it leads.
+## Size, time and kind of what has this name. None if nothing is there. Of a link it says what the link itself is, not where it leads.
 pub fs.info(path: String) → Result (Option fs.Info) IOError
   uses fs.read
   ← match fs.look(path)
@@ -2571,6 +2794,7 @@ pub fs.info(path: String) → Result (Option fs.Info) IOError
       Ok(Some(⟨size: fs.looked(0), changed: ⟨seconds: fs.looked(1), nanoseconds: fs.looked(2)⟩, kind⟩))
     1 → Ok(None)
     number → Err(io.error(number))
+# std.fs.info("none") ⇒ Ok(None)
 
 # The names wait in the runtime until fs.entries takes them, once. For bytes that are no UTF-8 see names.rs.
 fs.enter(path: String) → I64
@@ -2585,17 +2809,22 @@ pub fs.list(path: String) → Result (Array String) IOError
   ← match fs.enter(path)
     0 → Ok(sort(fs.entries()))
     number → Err(io.error(number))
+# _ ← must(std.fs.writeText("b", ""))
+# _ ← must(std.fs.writeText("a", ""))
+# std.fs.list(".") ⇒ Ok(["a", "b"])
 
 fs.makeFolder(path: String) → I64
   uses fs.write
   ← ?
 
-## Also the folders above it. Good if it is there already.
+## Makes a folder. Also the folders above it. Good if it is there already.
 pub fs.createDir(path: String) → Result Unit IOError
   uses fs.write
   ← match fs.makeFolder(path)
     0 → Ok(())
     number → Err(io.error(number))
+# _ ← must(std.fs.createDir("a/b"))
+# std.fs.list("a") ⇒ Ok(["b"])
 
 ## The file in pieces of `size` bytes, whatever they are; the last one can be shorter, and an empty file has none. Opens the file at once; if that fails, the first
 ## piece is the error.
@@ -2606,18 +2835,23 @@ pub fs.chunks(path: String, size: I64) → Stream Bytes IOError
     0 → Ok(Some((Bytes⟨bytes: fs.line()⟩, file)))
     -1 → Ok(None)
     number → Err(io.error(number)))
+# _ ← must(std.fs.writeText("a", "abc"))
+# map(must(toArray(std.fs.chunks("a", 2))), length) ⇒ [2, 1]
 
 fs.addText(path: String, text: String) → I64
   uses fs.write
   ← ?
 
-## The text behind what the file has, as it is: no newline comes with it. Makes the file if there is none.
+## Writes at the end of a file. The text behind what the file has, as it is: no newline comes with it. Makes the file if there is none.
 ## After an Err a part of the text can stand there. It is not cut off again, since another program may have written behind it meanwhile.
 pub fs.append(path: String, text: String) → Result Unit IOError
   uses fs.write
   ← match fs.addText(path, text)
     0 → Ok(())
     number → Err(io.error(number))
+# _ ← must(std.fs.writeText("a", "x\n"))
+# _ ← must(std.fs.append("a", "y\n"))
+# std.fs.readText("a") ⇒ Ok("x\ny\n")
 
 fs.replaceText(path: String, text: String) → I64
   uses fs.write
@@ -2631,6 +2865,8 @@ pub fs.writeText(path: String, text: String) → Result Unit IOError
   ← match fs.replaceText(path, text)
     0 → Ok(())
     number → Err(io.error(number))
+# _ ← must(std.fs.writeText("a", "x"))
+# std.fs.readText("a") ⇒ Ok("x")
 
 fs.move(old: String, new: String) → I64
   uses fs.write
@@ -2643,29 +2879,38 @@ pub fs.rename(old: String, new: String) → Result Unit IOError
   ← match fs.move(old, new)
     0 → Ok(())
     number → Err(io.error(number))
+# _ ← must(std.fs.writeText("a", "x"))
+# _ ← must(std.fs.rename("a", "b"))
+# std.fs.list(".") ⇒ Ok(["b"])
 
 fs.removeOne(path: String) → I64
   uses fs.remove
   ← ?
 
-## One file, link or empty folder. Of a link it removes the link itself.
+## Removes a file, a link or an empty folder. Of a link it removes the link itself.
 pub fs.remove(path: String) → Result Unit IOError
   uses fs.remove
   ← match fs.removeOne(path)
     0 → Ok(())
     number → Err(io.error(number))
+# _ ← must(std.fs.writeText("a", ""))
+# _ ← must(std.fs.remove("a"))
+# std.fs.info("a") ⇒ Ok(None)
 
 fs.removeTree(path: String) → I64
   uses fs.remove
   ← ?
 
-## A folder with all that is in it. Removes links, but nothing behind them; the folder itself must not be a link.
+## Removes a folder with all that is in it. Removes links, but nothing behind them; the folder itself must not be a link.
 ## After an Err a part of it can be gone.
 pub fs.removeAll(path: String) → Result Unit IOError
   uses fs.remove
   ← match fs.removeTree(path)
     0 → Ok(())
     number → Err(io.error(number))
+# _ ← must(std.fs.createDir("a/b"))
+# _ ← must(std.fs.removeAll("a"))
+# std.fs.list(".") ⇒ Ok([])
 
 # ---- std.time
 
@@ -2684,6 +2929,8 @@ pub time.now() → time.Timestamp
   ←
   seconds ← time.look()
   ⟨seconds, nanoseconds: time.rest()⟩
+# start ← std.time.now()
+# std.io.print(f"{start < std.time.now()}")?
 
 # ---- std.task
 
@@ -2703,6 +2950,7 @@ pub task.bracket(old: a, body: a → b, release: (a, Result b task.Ending) → U
   _ ← release(old, Ok(value))
   _ ← task.left()
   value
+# std.task.bracket("a", path ↦ length(path), (_, _) ↦ ()) ⇒ 1
 
 # work(i) for each i in 0..<count.
 task.all(work: I64 → Array b, count: I64, limit: I64) → Array (Array b) ← ?
@@ -2711,6 +2959,7 @@ task.all(work: I64 → Array b, count: I64, limit: I64) → Array (Array b) ← 
 pub task.mapConcurrent(items: Array a, limit: I64, f: a → b) → Array b
   requires 1 ≤ limit
   ← map(task.all(i ↦ [f(items[i])], length(items), limit), one ↦ one[0])
+# std.task.mapConcurrent([1, 2], 8, n ↦ n × 10) ⇒ [10, 20]
 
 # ---- std.env
 
@@ -2719,10 +2968,12 @@ env.values(name: String) → Array String
   uses env
   ← ?
 
-## None if the variable is not set.
+## What the variable holds. None if the variable is not set.
 pub env.get(name: String) → Option String
   uses env
   ← get(env.values(name), 0)
+# home ← getOr(std.env.get("HOME"), "/")
+# std.io.print(home)?
 
 # ---- std.cli
 
@@ -2730,13 +2981,18 @@ pub env.get(name: String) → Option String
 pub cli.args() → Array String
   uses args
   ← ?
+# path ← okOr(get(std.cli.args(), 0), std.cli.exit(2, "usage: scores FILE"))?
+# std.io.print(path)?
 
 ## The end of the program, as the error of main: the code, and what to print to stderr.
 pub type cli.Exit ← ⟨code: I64, message: String⟩
 
+## An Err of main with it prints the message to stderr and ends with this code.
 pub cli.exit(code: I64, message: String) → cli.Exit
   requires 1 ≤ code ≤ 125
   ← ⟨code, message⟩
+# text ← mapErr(std.fs.readText("a.txt"), why ↦ std.cli.exit(1, f"a.txt: {why}"))?
+# std.io.print(text)?
 
 # ---- std.process
 
@@ -2767,6 +3023,8 @@ pub type process.Command ← ⟨program: String, args: Array String, input: Stri
 ## Nothing starts yet. The program is looked for from our own folder and with our own PATH, whatever its directory and variables are.
 pub process.command(program: String, args: Array String) → process.Command ←
   ⟨program, args, input: "", directory: ".", variables: Dict.from([]), printsNames: false⟩
+# sort ← ⟨..std.process.command("sort", ["-n"]), input: "2\n1\n"⟩
+# std.io.print(std.process.runCommand(sort)?)?
 
 # The program starts at once. If that fails, the first question says so. It ends when nobody holds this any more. variables: NAME=value.
 process.open(words: Array String, input: String, directory: String, variables: Array String, names: Bool) → String
@@ -2831,11 +3089,14 @@ process.each(command: process.Command) → Stream String process.Error
 pub process.run(program: String, args: Array String) → Result String process.Error
   uses process
   ← process.whole(process.command(program, args))
+# std.io.print(std.process.run("git", ["status", "--short"])?)?
 
 ## What the program prints, line by line. If it ends badly, the last item is that error. Whoever stops early ends the program.
 pub process.lines(program: String, args: Array String) → Stream String process.Error
   uses process
   ← process.each(process.command(program, args))
+# changed ← std.process.lines("git", ["status", "--short"]) → toArray?
+# std.io.print(f"{length(changed)}")?
 
 ## As process.run, with the input, the directory and the variables of this command.
 pub process.runCommand(command: process.Command) → Result String process.Error
@@ -2843,6 +3104,7 @@ pub process.runCommand(command: process.Command) → Result String process.Error
   ← match process.refused(command)
     Some(why) → Err(why)
     None → process.whole(command)
+# std.io.print(std.process.runCommand(⟨..std.process.command("ls", []), directory: "src"⟩)?)?
 
 ## As process.lines, with the input, the directory and the variables of this command.
 pub process.commandLines(command: process.Command) → Stream String process.Error
@@ -2850,6 +3112,8 @@ pub process.commandLines(command: process.Command) → Stream String process.Err
   ← match process.refused(command)
     Some(why) → Stream.unfold(why, one ↦ Err(one))
     None → process.each(command)
+# names ← std.process.commandLines(⟨..std.process.command("ls", []), directory: "src"⟩) → toArray?
+# std.io.print(join(names, " "))?
 
 # Comes back when it has ended. The numbers are those of process.all.
 process.shown(words: Array String) → I64
@@ -2862,6 +3126,7 @@ pub process.show(program: String, args: Array String) → Result Unit process.Er
   ← match process.shown([program, ..args])
     0 → Ok(())
     number → Err(process.error(number, process.commandOf(program, args), ".", ""))
+# std.process.show("vi", ["a.txt"])?
 
 # ---- std.hash
 
@@ -2871,6 +3136,8 @@ hash.finish(state: String) → String ← ?
 
 ## The SHA-256 of all pieces together, in 64 hexadecimal digits as sha256sum prints them. It holds only one piece at a time.
 pub hash.sha256(parts: Stream Bytes e) → Result String e ← map(fold(parts, "", (state, part) ↦ hash.add(state, part.bytes)), hash.finish)
+# all: Stream Bytes String ← Stream.from([Bytes.from("abc")])
+# slice(must(std.hash.sha256(all)), 0, 8) ⇒ "ba7816bf"
 
 # ---- std.random
 #
@@ -2879,21 +3146,26 @@ pub hash.sha256(parts: Stream Bytes e) → Result String e ← map(fold(parts, "
 ## One key gives one number of each kind, however often it is asked. More numbers need more keys: random.derive.
 pub type random.Key ← ⟨state: I64⟩
 
+## The start of all random numbers: the same seed gives the same ones at every start.
 pub random.key(seed: I64) → random.Key
   requires 0 ≤ seed
   # From 0 a key of state 0 would come, and that is its own child: derived(0, 0) = 0. From 1 no seed of 0 or more leads there.
   ← ⟨state: random.derived(1, seed)⟩
+# std.random.key(42) = std.random.key(42) ⇒ true
 
 ## A key for each label, and the same one for the same label.
 pub random.derive(key: random.Key, label: I64) → random.Key ← ⟨state: random.derived(key.state, label)⟩
+# std.random.derive(std.random.key(1), 1) = std.random.derive(std.random.key(1), 2) ⇒ false
 
 ## Keys for `count` draws: derive with 0, 1, 2 and so on.
 pub random.split(key: random.Key, count: I64) → Array random.Key
   requires 0 ≤ count
   ← map(0..<count, i ↦ random.derive(key, i))
+# length(std.random.split(std.random.key(1), 3)) ⇒ 3
 
 ## One of these numbers, each with the same chance: random.uniformI64(key, 1..=6). At least one has to be there.
 pub random.uniformI64(key: random.Key, among: Array I64) → I64 ← random.among(among, key)
+# 1 ≤ std.random.uniformI64(std.random.key(1), 1..=6) ≤ 6 ⇒ true
 
 # The compiler puts a range straight in here, and then nobody makes an array of it (Ranges).
 random.among(among: Array I64, key: random.Key) → I64 ←
@@ -2908,10 +3180,12 @@ random.below(state: I64, count: I64, attempt: I64) → I64 ←
 
 ## From 0 to below 1, in steps of 2^-53.
 pub random.uniformF64(key: random.Key) → F64 ← F64.from(I64.shiftRight(random.bits(key.state, 0), 11)) × 1.1102230246251565e-16
+# 0.0 ≤ std.random.uniformF64(std.random.key(1)) < 1.0 ⇒ true
 
 random.derived(state: I64, label: I64) → I64 ← ?
 random.bits(state: I64, attempt: I64) → I64 ← ?
 
+## The system gives no random number.
 pub type random.RandomError ← Unavailable(String)
 
 ## Another number at each start, 0 or more, for random.key. Print it, so that somebody can repeat the run.
@@ -2920,6 +3194,8 @@ pub random.systemSeed() → Result (I64[0..]) random.RandomError
   ←
   seed ← random.system()
   if seed < 0 then Err(random.RandomError.Unavailable("the system gives no random numbers")) else Ok(seed)
+# key ← std.random.key(std.random.systemSeed()?)
+# std.io.print(f"{std.random.uniformI64(key, 1..=6)}")?
 
 random.system() → I64
   uses random
@@ -2930,6 +3206,7 @@ random.system() → I64
 ## line: where the row starts in the text, the header is line 1. cells: those of the columns asked for, in that order.
 pub type csv.Row ← ⟨line: I64[1..], cells: Array String⟩
 
+## What is wrong with a table, and in which line.
 pub type csv.CsvError ← ⟨line: I64[1..], message: String⟩
 
 csv.CsvError.shown(why: csv.CsvError) → String ← f"line {why.line}: {why.message}"
@@ -2942,6 +3219,7 @@ type csv.Found ← ⟨line: I64, marks: Array I64, next: I64, after: I64⟩
 
 ## The rows below the header, each with the cells of these columns. Cells are as they stand in the text, without their quotes.
 pub csv.read(text: String, columns: Array String) → Result (Array csv.Row) csv.CsvError ← csv.each(text, csv.plainly(columns), row ↦ Ok(row))
+# must(std.csv.read("a,b\n1,2\n", ["b"]))[0].cells ⇒ ["2"]
 
 # Which columns: a name with a default need not be there. isRaw: the cells with their quotes. isStrict: no others may be there.
 # goesOn: a row that is no good comes as one with a cell too many, which says why, if it is known where the next one begins.
@@ -3102,6 +3380,8 @@ pub csv.rows(lines: Stream String e, columns: Array String) → Stream csv.Row (
   next ← lines.next
   wanted ← csv.plainly(columns)
   Stream.unfold(csv.reader(lines.state, false), reader ↦ csv.step(reader, next, wanted))
+# all: Stream String String ← Stream.from(["a,b", "1,2"])
+# map(must(toArray(std.csv.rows(all, ["b", "a"]))), .cells) ⇒ [["2", "1"]]
 
 ## The names of the columns of this table, for a program that does not know them. Nothing behind the header is read, and csv.rows needs a new stream.
 pub csv.header(lines: Stream String e) → Result (Array String) (csv.RowsError e) ←
@@ -3109,6 +3389,8 @@ pub csv.header(lines: Stream String e) → Result (Array String) (csv.RowsError 
     Ok(Some((row, _))) → Ok(row.cells)
     Ok(None) → Ok([])
     Err(why) → Err(why)
+# all: Stream String String ← Stream.from(["a,b", "1,2"])
+# must(std.csv.header(all)) ⇒ ["a", "b"]
 
 csv.reader(source: String, onlyNames: Bool) → csv.Reader ←
   ⟨source, text: "", extra: 0, at: 0, line: 1, width: 0, places: [], blank: 0, onlyNames⟩
@@ -3222,6 +3504,7 @@ csv.wantedFor(none: Option a, isStrict: Bool) → csv.Wanted
 ## A row as a record, and the line in which it starts.
 pub type csv.RowOf a ← ⟨line: I64[1..], value: a⟩
 
+## A table of any size: one record for each row, until the first mistake.
 csv.fromCsvRows(lines: Stream String e) → Stream (csv.RowOf a) (csv.RowsError e)
   where toCsv a
   ←
@@ -3234,6 +3517,9 @@ csv.fromCsvRows(lines: Stream String e) → Stream (csv.RowOf a) (csv.RowsError 
       Err(message) → Err(csv.RowsError.Table(⟨line: row.line, message⟩))
     Ok(None) → Ok(None)
     Err(why) → Err(why))
+# type Sale ← ⟨city: String, amount: F64⟩
+# lines: Stream String String ← Stream.from(["amount,city", "2.5,Oslo", "x,Rome"])
+# mapErr(toArray(Sale.fromCsvRows(lines)), why ↦ f"{why}") ⇒ Err("Table(line 3: amount: expected a number, found \"x\")")
 
 ## Each row or what is wrong with it. Only what is wrong with the header, or hides where the next row begins, ends the stream.
 csv.fromCsvEach(lines: Stream String e) → Stream (Result (csv.RowOf a) csv.CsvError) (csv.RowsError e)
@@ -3246,6 +3532,10 @@ csv.fromCsvEach(lines: Stream String e) → Stream (Result (csv.RowOf a) csv.Csv
     Ok(Some((row, behind))) → Ok(Some((csv.rowOrMistakes(row, length(wanted.names)), behind)))
     Ok(None) → Ok(None)
     Err(why) → Err(why))
+# type Sale ← ⟨city: String, amount: F64⟩
+# lines: Stream String String ← Stream.from(["amount,city", "2.5,Oslo", "x,Rome"])
+# (rows, mistakes) ← splitResults(must(toArray(Sale.fromCsvEach(lines))))
+# (rows[].line, mistakes[].line) ⇒ ([2], [3])
 
 csv.rowOrMistakes(row: csv.Row, count: I64) → Result (csv.RowOf a) csv.CsvError
   where toCsv a
@@ -3259,14 +3549,19 @@ csv.rowOrMistakes(row: csv.Row, count: I64) → Result (csv.RowOf a) csv.CsvErro
       wrong ← csv.wrongCells(row.cells, none)
       Err(⟨line, message: if wrong = [] then first else join(wrong, "; ")⟩)
 
+## A table as records: each field takes the column of its name. Stops at the first mistake and ignores other columns.
 csv.fromCsv(text: String) → Result (Array a) csv.CsvError
   where toCsv a
   ← csv.records(text, None, false)
+# type Sale ← ⟨city: String, amount: F64⟩
+# (Array Sale).fromCsv("amount,city\n2.5,Oslo\n") ⇒ Ok([⟨city: "Oslo", amount: 2.5⟩])
 
-## Other columns are errors too.
+## As fromCsv, but columns that the type does not have are errors too.
 csv.fromCsvStrict(text: String) → Result (Array a) csv.CsvError
   where toCsv a
   ← csv.records(text, None, true)
+# type Sale ← ⟨city: String, amount: F64⟩
+# isOk((Array Sale).fromCsvStrict("amount,city,note\n2.5,Oslo,x\n")) ⇒ false
 
 csv.records(text: String, none: Option a, isStrict: Bool) → Result (Array a) csv.CsvError
   where toCsv a
@@ -3280,6 +3575,8 @@ pub toCsv(rows: Array a) → String
   names ← map(csv.columnsOf(none), ((name, _)) ↦ csv.quoted(name))
   header ← if names = [""] then "\"\"" else join(names, ",")
   join(Array.append([header], map(rows, row ↦ join(csv.cellsOf(row), ","))), "\n")
+# type Sale ← ⟨city: String, amount: F64⟩
+# toCsv([Sale⟨city: "Oslo", amount: 2.5⟩]) ⇒ "city,amount\nOslo,2.5"
 
 # ---- single cells
 
@@ -3369,7 +3666,7 @@ date.DateError.shown(why: date.DateError) → String ←
 date.Date.shown(own: date.Date) → String ←
   f"{padStart(f"{own.year}", 4, '0')}-{padStart(f"{own.month}", 2, '0')}-{padStart(f"{own.day}", 2, '0')}"
 
-## Only the form 2024-02-28, and only days that exist.
+## Reads a day. Only the form 2024-02-28, and only days that exist.
 pub date.Date.parse(text: String) → Result date.Date date.DateError ←
   form ← String.byteLength(text) = 10 ∧ date.isWritten(text, 0)
   if ¬form then Err(⟨text, form⟩)
@@ -3378,6 +3675,7 @@ pub date.Date.parse(text: String) → Result date.Date date.DateError ←
     month ← date.digits(text, 5, 7, 0)
     day ← date.digits(text, 8, 10, 0)
     if 1 ≤ month ≤ 12 ∧ 1 ≤ day ≤ date.daysIn(year, month) then Ok(⟨year, month, day⟩) else Err(⟨text, form⟩)
+# map(std.date.Date.parse("2024-02-28"), .day) ⇒ Ok(28)
 
 date.isWritten(text: String, i: I64) → Bool ←
   if i = 10 then true
@@ -3398,6 +3696,7 @@ pub date.daysIn(year: I64, month: I64) → I64[28..=31]
   2 → if date.isLeap(year) then 29 else 28
   4 | 6 | 9 | 11 → 30
   _ → 31
+# std.date.daysIn(2024, 2) ⇒ 29
 
 # Years are counted from March on, so that the day of a leap year is the last one. 400 years have 146097 days.
 ## The days since 1970-01-01, below 0 before that.
@@ -3405,6 +3704,7 @@ pub date.Date.toDays(own: date.Date) → I64[-719528..=2932896] ←
   year ← if own.month ≤ 2 then own.year - 1 else own.year
   month ← if own.month ≤ 2 then own.month + 9 else own.month - 3
   year × 365 + year // 4 - year // 100 + year // 400 + quotient(153 × month + 2, 5) + own.day - 719469
+# toDays(must(std.date.Date.parse("2024-03-01"))) - toDays(must(std.date.Date.parse("2024-02-28"))) ⇒ 2
 
 date.fromDays(days: I64) → date.Date ←
   since ← days + 719468
@@ -3415,13 +3715,15 @@ date.fromDays(days: I64) → date.Date ←
   own ← year + since // 146097 × 400 + (if month < 10 then 0 else 1)
   ⟨year: own, month: if month < 10 then month + 3 else month - 9, day: inYear - quotient(153 × month + 2, 5) + 1⟩
 
-## Stops outside of the years 0 to 9999.
+## The day so many days later, or earlier below 0. Stops outside of the years 0 to 9999.
 pub date.Date.addDays(own: date.Date, n: I64) → date.Date ←
   days ← if -4000000 < n < 4000000 then toDays(own) + n else 4000000
   if -719528 ≤ days ≤ 2932896 then date.fromDays(days) else stop(f"addDays: {n} days from {own} is outside of the years 0 to 9999")
+# f"{addDays(must(std.date.Date.parse("2024-02-28")), 2)}" ⇒ "2024-03-01"
 
-## 1 is Monday.
+## The day of the week. 1 is Monday.
 pub date.Date.weekday(own: date.Date) → I64[1..=7] ← modulo(toDays(own) + 3, 7) + 1
+# weekday(must(std.date.Date.parse("2024-02-28"))) ⇒ 3
 
 # For properties: mostly days that are close to each other.
 date.Date.random() → date.Date ←
@@ -3478,11 +3780,16 @@ pub type http.Answer ← ⟨code: I64, body: String, location: String⟩
 pub http.answer(code: I64, body: String) → http.Answer
   requires 200 ≤ code ≤ 999
   ← ⟨code, body, location: ""⟩
+# site ← must(std.http.pretend("https://example.org", _ ↦ Ok(std.http.answer(404, "gone"))))
+# isOk(std.http.get(site, "/")) ⇒ false
 
 ## An answer that leads to another address or path, with a code such as 302.
 pub http.redirect(code: I64, location: String) → http.Answer
   requires 300 ≤ code ≤ 399
   ← ⟨code, body: "", location⟩
+# site ← must(std.http.pretend("https://example.org", request ↦
+#   Ok(if request.path = "/new" then std.http.answer(200, "here") else std.http.redirect(301, "/new"))))
+# std.http.get(site, "/old") ⇒ Ok("here")
 
 ## One server, and how to ask it. Whoever gets one can ask this server and no other.
 pub opaque type http.Site ← ⟨server: http.Server, seconds: I64, pretended: Option (http.Request → Result http.Answer http.Error)⟩
@@ -3492,15 +3799,21 @@ http.Site.shown(own: http.Site) → String ← f"Site({http.addressOf(own.server
 ## The server at an address such as https://rates.example.com or http://localhost:8080. Nobody is asked yet.
 pub http.site(address: String) → Result http.Site http.Error ←
   mapErr(map(http.serverAt(address), server ↦ http.Site⟨server, seconds: 30, pretended: None⟩), why ↦ http.Error.BadAddress(why))
+# site ← std.http.site("https://example.org")?
+# std.io.print(std.http.get(site, "/")?)?
 
 ## A site for tests, without a network: the function answers in place of the server. Everything else is as with a real one: codes, redirects and limits.
 pub http.pretend(address: String, answer: http.Request → Result http.Answer http.Error) → Result http.Site http.Error ←
   map(http.site(address), (site: http.Site) ↦ ⟨..site, pretended: Some(answer)⟩)
+# site ← must(std.http.pretend("https://example.org", request ↦ Ok(std.http.answer(200, request.path))))
+# std.http.get(site, "/a") ⇒ Ok("/a")
 
 ## The same site, whose calls take at most so many seconds, redirects and all. Without this it is 30.
 pub http.within(site: http.Site, seconds: I64) → http.Site
   requires 1 ≤ seconds ≤ 3600
   ← ⟨..site, seconds⟩
+# site ← std.http.within(std.http.site("https://example.org")?, 5)
+# std.io.print(std.http.get(site, "/")?)?
 
 ## What the server has at this path, such as /rates?base=EUR. Up to 5 redirects on the same server are followed. Each call has a connection of its own.
 pub http.get(site: http.Site, path: String) → Result String http.Error
@@ -3508,6 +3821,8 @@ pub http.get(site: http.Site, path: String) → Result String http.Error
   ← match http.wrongPath(path)
     Some(why) → Err(http.Error.BadAddress(why))
     None → http.follow(site, path, 5, http.clock() + 1000 × site.seconds)
+# site ← std.http.site("https://example.org")?
+# std.io.print(std.http.get(site, "/today")?)?
 
 http.follow(site: http.Site, path: String, left: I64, until: I64) → Result String http.Error
   uses net

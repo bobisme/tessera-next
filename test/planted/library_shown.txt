@@ -1,0 +1,49 @@
+== an example of the library is wrong
+lib/prelude.tes
+-- # join(["a", "b"], ", ") ⇒ "a, b"
+++ # join(["a", "b"], ", ") ⇒ "a,b"
+
+== an example that no test can run has a name that is not there
+lib/prelude.tes
+-- # std.process.show("vi", ["a.txt"])?
+++ # std.process.shown("vi", ["a.txt"])?
+
+== a name of the library without a line
+lib/prelude.tes
+-- ## Rows become columns.
+++ # Rows become columns.
+
+== show std says fields that a program cannot read
+src/library.ml
+--       let is_closed = String.ends_with ~suffix:"⟩" rest && until " ← ⟨" rest <> rest && next = i + 1 && not (Scope.is_readable name) in
+++       let is_closed = String.ends_with ~suffix:"⟩" rest && until " ← ⟨" rest <> rest && next = i + 1 && Scope.is_readable name && false in
+
+== show std calls an effect by the name of a function
+src/library.ml
+--       let written one = if starts "  uses " one then one else in_program one in
+++       let written one = in_program one in
+
+== show std leaves out effects
+src/library.ml
+--   let effects = List.filter_map (fun one -> let one = String.trim one in if starts "uses " one || (whole && starts "requires " one) then Some ("  " ^ one) else None) item.signature in
+++   let effects = List.filter_map (fun one -> let one = String.trim one in if whole && starts "requires " one then Some ("  " ^ one) else None) item.signature in
+
+== len is F64.ln first
+src/library.ml
+--                   if is_start then Some (0, item)
+++                   if is_start then Some (9, item)
+
+== show does not look into the library for a name that the package has not
+src/show.ml
+-- | None -> Library.nearest name
+++ | None -> ""
+
+== show std.io.printAll leaves out the effect
+src/library.ml
+-- then head :: List.filter (starts "  uses ") further else
+++ then [ head ] else
+
+== a file that cannot be read hides Array.map of the library
+src/show.ml
+--   | [] when Library.has name ->
+++   | [] when Library.has name && words_in_the_dark t (snd (Common.split_name name)) = [] ->
