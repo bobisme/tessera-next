@@ -3,12 +3,13 @@
 open Tessera
 
 (* Each of them is started with these words, one after the other in the same folder: the names of variables. *)
-let runs = [ [ "TESSERA_TEST_SET"; "TESSERA_TEST_EMPTY"; "TESSERA_TEST_NOT_SET"; ""; "TESSERA_TEST_SET=a"; "TESSERA_TEST_SET\n"; "TESSERA_TEST_WRONG" ] ]
+let runs = [ [ "TESSERA_TEST_SET"; "TESSERA_TEST_EMPTY"; "TESSERA_TEST_NOT_SET"; ""; "TESSERA_TEST_SET=a"; "TESSERA_TEST_SET\n"; "TESSERA_TEST_WRONG"; "TESSERA_TEST_\xff"; "TESSERA_TEST_\xc3" ^ File_names.of_bytes "\xa9" ] ]
 
 let set_variables () =
   Unix.putenv "TESSERA_TEST_SET" "a=é\n";
   Unix.putenv "TESSERA_TEST_EMPTY" "";
-  Unix.putenv "TESSERA_TEST_WRONG" "a\xff"
+  Unix.putenv "TESSERA_TEST_WRONG" "a\xff";
+  Unix.putenv "TESSERA_TEST_\xff" "odd"
 
 let make () =
   let folder name = Unix.mkdir name 0o755 in

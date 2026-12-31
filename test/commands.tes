@@ -55,6 +55,12 @@ main() → Result Unit IOError
   say(run(⟨..sh("head -c 3; exit 4"), input: large⟩))
   say(run(⟨..sh("exec >&- 2>&-; test $(wc -c) = 110999"), input: large⟩))
   say(run(⟨..sh("exec 2>&-; echo a; exec >&-; test $(wc -c) = 2"), input: "ab"⟩))
+  # Names of files, one of them no UTF-8, and the same bytes on the way back in an argument.
+  odd ← f"caf{must(Rune.fromCodePoint(1113833))}"
+  names(command: Command) → Command ← ⟨..command, printsNames: true⟩
+  print ← std.process.command("printf", ["%s\\n", odd, "café"])
+  say(f"{std.process.runCommand(names(print)) = Ok(f"{odd}\ncafé\n")} {toArray(std.process.commandLines(names(print))) = Ok([odd, "café"])}")
+  say(f"{std.process.runCommand(names(sh("printf 'caf\\351'; exit 3"))) is Err(Exited(out)) ∧ out.stdout = odd} {run(print)}")
   # Folders and variables.
   must(std.fs.createDir("one/bin"))
   must(std.fs.createDir("two/bin"))

@@ -60,7 +60,7 @@ let past_disk ~read =
   String.concat "\n" [ rust "files.rs"; rust "changes.rs"; rust "streams.rs"; ocaml ]
 
 let allowed =
-  "files.rs: __errno_location free getenv malloc realloc\nchanges.rs: __errno_location free getpid malloc snprintf strlen\nstreams.rs: close free malloc memchr realloc\n\
+  "files.rs: __errno_location free getenv malloc realloc strlen\nchanges.rs: __errno_location free getpid malloc snprintf strlen\nstreams.rs: close free malloc memchr realloc\n\
    outside.ml: Sys.getenv_opt Sys.set_signal Sys.signal Sys.sigpipe Sys.sigxfsz Unix.LargeFile.stats Unix.error_message Unix.getpid Unix.stderr Unix.stdout"
 
 (* both_disks.txt: === and the words, and below that the answer, with \0 for the byte. *)

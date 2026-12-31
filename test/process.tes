@@ -15,7 +15,7 @@ shown(result: Result String std.process.Error) → String ←
 
 ## The middle of a long text is not worth reading.
 brief(text: String) → String ←
-  if length(text) < 90 then toJson(text)
+  if length(text) < 200 then toJson(text)
   else f"{slice(text, 0, 50)}…{slice(text, length(text) - 5, length(text))}"
 
 went(program: String, args: Array String) → String
@@ -68,6 +68,7 @@ main() → Result Unit IOError
   std.io.print(shown(std.process.run("a\0b", [])))?
   std.io.print(shown(std.process.run("cat", [])))?
   std.io.print(ran("printf '\\377'"))?
+  std.io.print(ran("printf 'a\\n\\303\\251\\351b'"))?
   std.io.print(ran("printf '\\377'; exit 1"))?
   std.io.print(ran("echo a warning >&2; echo fine"))?
   std.io.print(ran("yes | head -1"))?
@@ -79,6 +80,9 @@ main() → Result Unit IOError
   std.io.print(went("sh", ["-c", "echo 1; echo bad >&2; exit 5"]))?
   std.io.print(went("sh", ["-c", "printf 'a\\nb'"]))?
   std.io.print(went("sh", ["-c", "printf 'a\\nb'; kill -15 $$"]))?
+  std.io.print(went("printf", ["a\\r\\nb\\n\\nx\\303"]))?
+  # The character that stands for the byte e9 in the name of a file.
+  std.io.print(shown(std.process.run("printf", ["%s", f"\n{must(Rune.fromCodePoint(1113833))}"])))?
   std.io.print(went("no such program", []))?
   std.io.print(items("echo a; echo b; echo c; echo d"))?
   std.io.print(items("echo a; exit 2"))?

@@ -4,6 +4,13 @@ open Tessera
 open Harness
 
 (* A small history for programs/hotspots, as git takes it: a commit for each day with its files, each with its text. The last one is large. *)
+let one i (subject, files) =
+  let file (name, text) = Printf.sprintf "M 644 inline %s\ndata %d\n%s\n" name (String.length text) text in
+  Printf.sprintf "commit refs/heads/main\ncommitter A <a@b> %d +0000\ndata %d\n%s\n%s" (1764590400 + (i * 86400)) (String.length subject) subject (String.concat "" (List.map file files))
+
+(* Two names that differ only in a byte that is no UTF-8. *)
+let odd = String.concat "" (List.mapi one [ ("one", [ ("caf\xe9", "1\n"); ("caf\xe8", "1\n2\n") ]); ("two", [ ("caf\xe9", "2\n") ]) ])
+
 let history =
   let many = List.init 51 (fun i -> (Printf.sprintf "many/%d" i, "x\n")) in
   let commits =
@@ -14,10 +21,6 @@ let history =
       ("only a", [ ("src/a.ml", "") ]);
       ("many", many);
     ]
-  in
-  let one i (subject, files) =
-    let file (name, text) = Printf.sprintf "M 644 inline %s\ndata %d\n%s\n" name (String.length text) text in
-    Printf.sprintf "commit refs/heads/main\ncommitter A <a@b> %d +0000\ndata %d\n%s\n%s" (1764590400 + (i * 86400)) (String.length subject) subject (String.concat "" (List.map file files))
   in
   String.concat "" (List.mapi one commits)
 
@@ -33,6 +36,8 @@ let cases =
     ( [ "history"; "--folder"; "nothing" ],
       "no commits\n(code 0)" );
     ([ "empty" ], "no commits\n(code 0)");
+    ( [ "odd"; "--lines"; "1" ],
+      "2 commits, 2 files, 2025-12-01 to 2025-12-02\n\nfiles that change most often\n  commits    added    deleted  file\n        2        2          1  caf\xf4\x8f\xbb\xa9\n\ncommits that touch the most files\n  files    lines  commit\n      2        3  de15f98 2025-12-01 one\n(code 0)" );
     ( [ "made" ],
       "git: exit code 128: fatal: cannot change to 'made': Not a directory\n(code 1)" );
     ( [ "--since"; "yesterday" ],
@@ -41,12 +46,12 @@ let cases =
 
 let hotspots () =
   if everything then
-    with_files [ ("made", history) ] @@ fun where ->
-    let git = Build.execute "/bin/sh" [ "-c"; "git init -q \"$0/empty\" && git init -q -b main \"$0/history\" && git -C \"$0/history\" config log.showRoot false && git -C \"$0/history\" fast-import --quiet < \"$0/made\""; where ] in
+    with_files [ ("made", history); ("made_odd", odd) ] @@ fun where ->
+    let git = Build.execute "/bin/sh" [ "-c"; "git init -q \"$0/empty\" && git init -q -b main \"$0/history\" && git -C \"$0/history\" config log.showRoot false && git -C \"$0/history\" fast-import --quiet < \"$0/made\" && git init -q -b main \"$0/odd\" && git -C \"$0/odd\" fast-import --quiet < \"$0/made_odd\""; where ] in
     check "a history for hotspots" ~got:(show git) ~wanted:"(code 0)";
     let hotspots = "../programs/hotspots/src/main.tes" in
     let checked = mistakes hotspots (Build.read_file hotspots) in
     check "the tests of hotspots" ~got:(match checked with Ok program -> show (Eval.run_tests program) | Error found -> found) ~wanted:"18 tests run, 0 failed\n(code 0)";
-    words where hotspots ~checked ~words_files:[ ("history", history); ("made", ""); ("empty", "") ] cases ""
+    words where hotspots ~checked ~words_files:[ ("history", history); ("made", ""); ("empty", ""); ("odd", odd) ] cases ""
 
 let () = part __FILE__ ~side:"other programs" hotspots

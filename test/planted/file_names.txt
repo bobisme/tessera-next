@@ -1,0 +1,94 @@
+== two names that differ in a bad byte have one text
+backend/runtime/src/names.rs
+--         put(rest[good], &mut to);
+++         put(0xFF, &mut to);
+
+== the same in the evaluator (names)
+src/file_names.ml
+-- then (put name.[i]; go (i + 1))
+++ then (put '\xff'; go (i + 1))
+
+== a real name with a character of ours stays as it is
+backend/runtime/src/names.rs
+-- if core::str::from_utf8(name).is_ok() && !may_have_ours(name) {
+++ if core::str::from_utf8(name).is_ok() {
+
+== the same in the evaluator (a real name)
+src/file_names.ml
+-- if first <= c && c < first + 128 then String.iter put part else
+++ if first <= c && c < first then String.iter put part else
+
+== a text does not become the bytes again
+backend/runtime/src/files.rs
+--         let Ok(other) = bytes_of(path) else { return ptr::null_mut() };
+++         let other: Option<alloc::vec::Vec<u8>> = None;
+
+== the same in the evaluator (bytes)
+src/file_names.ml
+-- Buffer.add_char out (Char.chr (0x80 + c - first)) else
+++ Buffer.add_string out (String.sub text i size) else
+
+== a text that no name has is taken
+backend/runtime/src/names.rs
+-- { Ok(Some(name)) } else { Err(()) }
+++ { Ok(Some(name)) } else { Ok(Some(name)) }
+
+== the same in the evaluator (a text that no name has)
+src/file_names.ml
+-- if of_bytes name = text then Some name else None
+++ if of_bytes name = text then Some name else Some name
+
+== a text that no name has is NotFound
+backend/runtime/src/files.rs
+-- if bytes_of(bytes(path)).is_err() { 5 }
+++ if bytes_of(bytes(path)).is_err() { 1 }
+
+== bytes that are no UTF-8 come in with the words
+backend/runtime/src/lib.rs
+-- names::text_of_name(word(i + 1))
+++ text_of(word(i + 1))
+
+== bytes that are no UTF-8 come in with a variable
+backend/runtime/src/files.rs
+-- text_of_name(core::ffi::CStr::from_ptr(value).to_bytes())
+++ text_of(core::ffi::CStr::from_ptr(value).to_bytes())
+
+== where the bad byte stands: the lines in front are forgotten
+backend/runtime/src/streams.rs
+--                     r.lines += 1;
+++                     r.lines = 1;
+
+== the same in the evaluator (lines)
+src/outside.ml
+-- where_bad ~above:(reader.lines - 1) text
+++ where_bad ~above:0 text
+
+== where the bad byte stands: counted from the start of all
+backend/runtime/src/lib.rs
+-- at - start + 1, part[at]
+++ at + 1, part[at]
+
+== the same in the evaluator (byte)
+src/outside.ml
+-- (i - start + 1) (Char.code text.[i])
+++ (i + 1) (Char.code text.[i])
+
+== of the two names of a rename the evaluator looks first at what is there
+src/outside.ml
+-- ignore (to_find before); ignore (to_make after))
+++ ignore (to_find before))
+
+== a command that prints names is as strict as others
+backend/runtime/src/streams.rs
+--                 reader.names = names != 0;
+++                 reader.names = names != 0 && false;
+
+== the same in the evaluator (a command that prints names)
+src/eval.ml
+-- ~names:(names = yes) ~input
+++ ~names:(names <> names) ~input
+
+== an input that is no UTF-8 is taken
+backend/runtime/src/lib.rs
+--         if !is_text(input, 0) {
+++         if false && !is_text(input, 0) {

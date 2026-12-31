@@ -515,7 +515,8 @@ let read_lists folder = List.concat_map read_list (files folder ".txt")
 let split = Pieces.split
 
 (* A program of programs/, checked once: its own tests, and what it says to words. `slow_tests`: its tests only in ./check all. *)
-let program ?(slow_tests = false) ?tests_of path files cases =
+(* `folders`: words that stand for a folder of these files. *)
+let program ?(slow_tests = false) ?(folders = []) ?tests_of path files cases =
   let checked = mistakes path (Build.read_file path) in
   if everything || not slow_tests then good_file path ~checked ?others:tests_of;
-  with_files files @@ fun where -> words where path ~checked ~words_files:files cases ""
+  with_files files @@ fun where -> words where path ~checked ~words_files:(files @ List.map (fun name -> (name, "")) folders) cases ""

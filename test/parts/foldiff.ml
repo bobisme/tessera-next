@@ -19,6 +19,10 @@ let files =
     ("old/longer", "\xff");
     ("new/.hidden", "h");
     ("file/shut", "a");
+    ("odd/caf\xe9", "a");
+    ("odd/caf\xe8", "b");
+    ("odder/caf\xe8", "a");
+    ("odder/z", "z");
     ("folder/shut/a", "a");
   ]
 
@@ -27,6 +31,7 @@ let cases =
     ( [ "old"; "new" ],
       "+ .hidden\n~ changed.jpg (70006 → 70006 bytes)\n~ longer (1 → 2 bytes)\n> photos/a.jpg → photos/2026/beach.jpg\n1 added, 0 removed, 2 changed, 1 moved, 1 the same\n(code 1)" );
     ([ "old"; "--ignore"; "photos"; "old/" ], "0 added, 0 removed, 0 changed, 0 moved, 3 the same\n(code 0)");
+    ([ "odd"; "odder" ], "~ caf\xf4\x8f\xbb\xa8 (1 → 1 bytes)\n- caf\xf4\x8f\xbb\xa9\n+ z\n1 added, 1 removed, 1 changed, 0 moved, 0 the same\n(code 1)");
     ([ "old"; "newer" ], "foldiff: there is no folder newer\n(code 2)");
     ([ "old"; "file" ], "foldiff: cannot read file/shut: Denied\n(code 2)");
     ([ "folder"; "old" ], "foldiff: cannot read folder/shut/: Denied\n(code 2)");
@@ -47,6 +52,6 @@ let foldiff () =
   Unix.chmod shut 0;
   behind := (fun () -> Unix.chmod shut 0o700) :: !behind;
   let others own _ = [ Tessera.Build.execute "/bin/sh" [ "-c"; "\"$0\" \"$1\" \"$1\" > /dev/full"; own; Filename.concat where "old" ] ] in
-  words where path ~checked ~words_files:(List.map (fun name -> (name, "")) [ "old"; "old/"; "new"; "newer"; "file"; "folder" ]) cases ~others "foldiff: cannot print: DiskFull\n(code 2)"
+  words where path ~checked ~words_files:(List.map (fun name -> (name, "")) [ "old"; "old/"; "new"; "newer"; "file"; "folder"; "odd"; "odder" ]) cases ~others "foldiff: cannot print: DiskFull\n(code 2)"
 
 let () = part __FILE__ ~side:"programs" (fun () -> if everything then foldiff ())

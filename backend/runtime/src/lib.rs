@@ -27,6 +27,7 @@ mod digest;
 mod disk;
 mod files;
 mod memory;
+mod names;
 mod process;
 mod shown;
 mod sorts;
@@ -960,12 +961,7 @@ pub unsafe extern "C" fn tes_cli_args() -> *mut Word {
         let array = tes_array(count as Word, 1);
         let items = *array.add(1) as *mut Word;
         for i in 0..count {
-            let one = word(i + 1);
-            if core::str::from_utf8(one).is_err() {
-                let number = tes_I64_text(i as Word + 1);
-                stop(&[b"word ", bytes(number), b" behind the name of the program is not valid UTF-8"])
-            }
-            *items.add(i) = text_of(one) as Word;
+            *items.add(i) = names::text_of_name(word(i + 1)) as Word;
         }
         array
     }
@@ -996,8 +992,27 @@ pub unsafe extern "C" fn tes_noWords() -> Word {
     }
 }
 
-/// The error of the system that has no case of its own.
+/// The error of the system that has no case of its own, or NO_TEXT.
 static mut REASON: i32 = 0;
+
+/// What a program printed is no text, and BAD says where: the line, the byte in it, both from 1 on, and what it is.
+const NO_TEXT: i32 = -1;
+static mut BAD: (usize, usize, u8) = (0, 0, 0);
+
+/// Whether this is a text; if not, where. `above`: how many lines are in front of it.
+unsafe fn is_text(part: &[u8], above: usize) -> bool {
+    unsafe {
+        let Err(why) = core::str::from_utf8(part) else { return true };
+        let at = why.valid_up_to();
+        let start = part[..at].iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1);
+        BAD = (above + part[..at].iter().filter(|c| **c == b'\n').count() + 1, at - start + 1, part[at]);
+        false
+    }
+}
+
+unsafe fn where_bad() -> *mut Word {
+    unsafe { written(format_args!("line {}, byte {} is \\x{:02x}", BAD.0, BAD.1, BAD.2)) }
+}
 
 /// The number of io.error for what the system just refused.
 unsafe fn refused() -> Word {
@@ -1016,7 +1031,7 @@ unsafe fn refused() -> Word {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_io_reason() -> *mut Word {
-    unsafe { text_of(core::ffi::CStr::from_ptr(libc::strerror(REASON)).to_bytes()) }
+    unsafe { if REASON == NO_TEXT { where_bad() } else { text_of(core::ffi::CStr::from_ptr(libc::strerror(REASON)).to_bytes()) } }
 }
 
 /// Again, if a signal came in between. If that one cancels what runs, this does not come back.
@@ -1139,8 +1154,8 @@ pub unsafe extern "C" fn tes_readInput() -> *mut Word {
             }
         }
         let input = core::slice::from_raw_parts(start, used);
-        if core::str::from_utf8(input).is_err() {
-            fail("the input is not valid UTF-8")
+        if !is_text(input, 0) {
+            stop(&[b"the input is not valid UTF-8: ", bytes(where_bad()), b". If it is Latin-1, put iconv -f LATIN1 -t UTF-8 in front"])
         }
         let text = text_of(input);
         libc::free(start.cast());

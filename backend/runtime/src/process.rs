@@ -3,6 +3,7 @@
 //! Whoever lets go of the reader ends the program too. src/process.ml is the same for the evaluator.
 
 use crate::files::{errno, name_of};
+use crate::names::text_of_name;
 use crate::{WORDS, Word, bytes, items, refused, shown, task, tasks, tes_array, text_of, write_all};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -739,7 +740,7 @@ impl Child {
             names.dedup();
             HELD_BACK = tes_array(names.len() as Word, 1);
             for (i, name) in names.iter().enumerate() {
-                *(*HELD_BACK.add(1) as *mut Word).add(i) = text_of(String::from_utf8_lossy(name).as_bytes()) as Word;
+                *(*HELD_BACK.add(1) as *mut Word).add(i) = text_of_name(name) as Word;
             }
         }
     }

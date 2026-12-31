@@ -1007,15 +1007,13 @@ and primitive program at id types arguments =
   | "String.runeAtByte", [ S s; I i ] ->
       I (Int64.of_int (Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s (Int64.to_int i)))))
   | ("Rune.codePoint" | "Rune.of"), [ rune ] -> rune
-  | "cli.args", [] ->
-      let valid i word = if String.is_valid_utf_8 word then S word else stop "word %d behind the name of the program is not valid UTF-8" (i + 1) in
-      A (Array.of_list (List.mapi valid !words))
+  | "cli.args", [] -> A (Array.of_list (List.map (fun word -> S (File_names.of_bytes word)) !words))
   | "io.write", [ S line ] -> Buffer.add_string printed (line ^ "\n"); I 0L
   | "io.reason", [] -> S !Outside.reason
   | "fs.load", [ S path ] -> I (Outside.load path)
   | "fs.loaded", [] -> S !Outside.loaded
   | "fs.open", [ S path ] -> S (Outside.open_lines path)
-  | "process.open", [ words; S input; S directory; variables ] -> S (Outside.start_program ~input ~directory ~variables:(texts variables) (texts words))
+  | "process.open", [ words; S input; S directory; variables; names ] -> S (Outside.start_program ~names:(names = yes) ~input ~directory ~variables:(texts variables) (texts words))
   | "process.shown", [ words ] -> I (Outside.show (Buffer.add_string printed) (texts words))
   | "process.all", [ S program ] -> I (Outside.all_of program)
   | "process.code", [] -> I !Process.code
@@ -1055,11 +1053,7 @@ and primitive program at id types arguments =
   | "random.derived", [ I state; I label ] -> I (derived state label)
   | "random.bits", [ I state; I attempt ] -> I (random_bits state attempt)
   | "random.system", [] -> Random.self_init (); I (Random.int64 Int64.max_int)
-  | "env.values", [ S name ] -> (
-      match Outside.variable name with
-      | None -> A [||]
-      | Some value when String.is_valid_utf_8 value -> A [| S value |]
-      | Some _ -> stop "the value of the variable %s is not valid UTF-8" name)
+  | "env.values", [ S name ] -> A (match Outside.variable name with None -> [||] | Some value -> [| S value |])
   | "Rune.text", [ I r ] -> S (Place.utf8 (Int64.to_int r))
   | "String.from", [ A runes ] ->
       S (String.concat "" (List.map (function I r -> Place.utf8 (Int64.to_int r) | _ -> failwith "String.from: not a character") (Array.to_list runes)))

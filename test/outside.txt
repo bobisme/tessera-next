@@ -3,7 +3,7 @@ list
 : Err(NotFound)
 a: Err(Failed("Not a directory"))
 a/b: Err(NotFound)
-bad: Err(InvalidText)
+bad: Ok(["x<255>"])
 inner: Ok(["to_rights"])
 locked: Err(Denied)
 missing: Err(NotFound)
@@ -135,8 +135,10 @@ TESSERA_TEST_NOT_SET: None
 TESSERA_TEST_SET=a: None
 TESSERA_TEST_SET
 : None
-stopped: the value of the variable TESSERA_TEST_WRONG is not valid UTF-8
-(code 101)
+TESSERA_TEST_WRONG: Some("a<255>")
+TESSERA_TEST_<255>: Some("odd")
+TESSERA_TEST_<195><244><143><186><169>: None
+(code 0)
 .hidden ""
 Z ""
 a "whole\n"

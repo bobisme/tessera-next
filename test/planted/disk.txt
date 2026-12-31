@@ -15,8 +15,8 @@ backend/runtime/src/changes.rs
 
 == the evaluator goes past the disk (disk in memory)
 src/outside.ml
---       let found = Disk.lstat path in
-++       let found = Unix.LargeFile.lstat path in
+--       let found = Disk.lstat (to_find path) in
+++       let found = Unix.LargeFile.lstat (to_find path) in
 
 == the evaluator uses the real disk in tests (disk in memory)
 src/disk.ml

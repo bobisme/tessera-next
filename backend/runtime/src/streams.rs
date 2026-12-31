@@ -2,10 +2,11 @@
 //! earlier when nothing more can come from it, at its end and at an error. The output of another program is read here too (process.rs).
 
 use crate::disk;
-use crate::files::{MOST, errno, name_of, open_file};
+use crate::files::{MOST, errno, name_of, no_name, open_file};
+use crate::names::text_of_name;
 use crate::process::{self, Child};
 use crate::memory::{FILE, FILE_TABLE, header, take};
-use crate::{REASON, Word, fail, interrupted, refused, task, text_of};
+use crate::{NO_TEXT, REASON, Word, fail, interrupted, is_text, refused, task, text_of};
 use core::ptr;
 
 struct Reader {
@@ -20,6 +21,10 @@ struct Reader {
     /// What was read and not given yet.
     from: usize,
     until: usize,
+    /// How many lines were given.
+    lines: usize,
+    /// Names of files come in here: what is no UTF-8 is written as in such a name (names.rs).
+    names: bool,
     /// The program whose output this is.
     child: Option<Child>,
 }
@@ -43,20 +48,23 @@ pub unsafe extern "C" fn tes_fs_open(path: *const Word) -> *mut Word {
                 reader.code = refused();
             }
             libc::free(name.cast());
+        } else {
+            reader.code = no_name(path, 1);
         }
         object_of(reader)
     }
 }
 
-/// As tes_fs_open for a program and its words, which is started at once. `variables`: NAME=value, each name once.
+/// As tes_fs_open for a program and its words, which is started at once. `variables`: NAME=value, each name once. `names`: it prints names of files.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_process_open(words: *const Word, input: *const Word, directory: *const Word, variables: *const Word) -> *mut Word {
+pub unsafe extern "C" fn tes_process_open(words: *const Word, input: *const Word, directory: *const Word, variables: *const Word, names: Word) -> *mut Word {
     unsafe {
         let mut reader = NEW;
         match process::start(words, input, directory, variables) {
             Ok((file, child)) => {
                 reader.file = file;
                 reader.child = Some(child);
+                reader.names = names != 0;
             }
             Err(code) => {
                 reader.error = REASON;
@@ -67,7 +75,7 @@ pub unsafe extern "C" fn tes_process_open(words: *const Word, input: *const Word
     }
 }
 
-const NEW: Reader = Reader { file: -1, code: 1, error: 0, start: ptr::null_mut(), room: 0, from: 0, until: 0, child: None };
+const NEW: Reader = Reader { file: -1, code: 1, error: 0, start: ptr::null_mut(), room: 0, from: 0, until: 0, lines: 0, names: false, child: None };
 
 unsafe fn object_of(new: Reader) -> *mut Word {
     unsafe {
@@ -208,22 +216,34 @@ pub unsafe extern "C" fn tes_process_all(object: *const Word) -> Word {
         let last = r.last();
         let all = core::slice::from_raw_parts(r.start, r.until);
         if process::is_bad_end(last) {
-            LINE = process::any_text(all);
-        } else if last == END && !give(all) {
-            return end(reader, 5);
+            LINE = if r.names { text_of_name(all) } else { process::any_text(all) };
+        } else if last == END && !give(all, 0, r.names) {
+            return no_text(reader);
         }
         end(reader, last);
         if last == END { 0 } else { told(r, last) }
     }
 }
 
-unsafe fn give(line: &[u8]) -> bool {
+unsafe fn give(part: &[u8], above: usize, names: bool) -> bool {
     unsafe {
-        if core::str::from_utf8(line).is_err() {
-            return false;
+        if names {
+            LINE = text_of_name(part);
+            return true;
         }
-        LINE = text_of(line);
-        true
+        let is_text = is_text(part, above);
+        if is_text {
+            LINE = text_of(part)
+        }
+        is_text
+    }
+}
+
+unsafe fn no_text(reader: *mut Reader) -> Word {
+    unsafe {
+        end(reader, 5);
+        REASON = NO_TEXT;
+        5
     }
 }
 
@@ -249,7 +269,8 @@ pub unsafe extern "C" fn tes_fs_nextLine(object: *const Word) -> Word {
                     r.from += length + 1;
                     let own = if length > 0 && *first.add(length - 1) == 13 { length - 1 } else { length };
                     if own > MOST { return end(reader, 4) }
-                    return if give(core::slice::from_raw_parts(first, own)) { 0 } else { end(reader, 5) };
+                    r.lines += 1;
+                    return if give(core::slice::from_raw_parts(first, own), r.lines - 1, r.names) { 0 } else { no_text(reader) };
                 }
                 seen = waiting;
             }
@@ -266,7 +287,7 @@ pub unsafe extern "C" fn tes_fs_nextLine(object: *const Word) -> Word {
             }
             if count == 0 {
                 if waiting > MOST { return end(reader, 4) }
-                if waiting > 0 && !give(core::slice::from_raw_parts(r.start, waiting)) { return end(reader, 5) }
+                if waiting > 0 && !give(core::slice::from_raw_parts(r.start, waiting), r.lines, r.names) { return no_text(reader) }
                 // While that waits, others can put theirs there.
                 let line = LINE;
                 let last = r.last();

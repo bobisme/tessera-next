@@ -11,4 +11,4 @@ one with properties of the comparison (`difference.tes`); one test of the whole 
 Two times 605 MB in 911 files take 0.9 s, with `sha256sum` it was 0.65. It holds 4 MB meanwhile.
 The judge of the trial, which is not in this repository, then drew 400 pairs of folders, and a reviewer 500 with a judge of their own: all right.
 
-Left open: one name in a folder that is no valid UTF-8 makes the whole folder unreadable, `cannot read old as a folder: InvalidText` (bn-230x), also with `--ignore`.
+A name in a folder that is no valid UTF-8 made the whole folder unreadable, `cannot read old as a folder: InvalidText`. Repaired 2026-12-31 (bn-230x).

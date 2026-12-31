@@ -28,16 +28,30 @@ let went_well ?(making = false) work =
 let refuse error = raise (Unix.Unix_error (error, "", ""))
 let is_folder path = match Disk.stat path with found -> Some (found.st_kind = Unix.S_DIR) | exception Unix.Unix_error _ -> None
 
-(* No file has a zero in its name: nothing is found there, and nothing can be made. *)
-let to_find path = if String.contains path '\000' then raise (Went 1L)
-let to_make path = if String.contains path '\000' then refuse EINVAL
+(* The name for the system. No file has a zero in its name: nothing is found there, and nothing can be made. *)
+let name_or other path =
+  match File_names.to_bytes path with
+  | None -> raise (Went 5L)
+  | Some name -> if String.contains name '\000' then other () else name
+
+let to_find = name_or (fun () -> raise (Went 1L))
+let to_make = name_or (fun () -> refuse EINVAL)
+
+(* What a program printed is no text: where, and how many lines are `above`. *)
+let where_bad ?(above = 0) text =
+  let rec go i line start =
+    let found = String.get_utf_8_uchar text i in
+    if not (Uchar.utf_decode_is_valid found) then Printf.sprintf "line %d, byte %d is \\x%02x" line (i - start + 1) (Char.code text.[i])
+    else if text.[i] = '\n' then go (i + 1) (line + 1) (i + 1)
+    else go (i + Uchar.utf_decode_length found) line start
+  in
+  go 0 (above + 1) 0
 
 let most = 8 * 1024 * 1024
 
 let load path =
   went_well (fun () ->
-      to_find path;
-      let file = Disk.openfile path [ Unix.O_RDONLY ] 0 in
+      let file = Disk.openfile (to_find path) [ Unix.O_RDONLY ] 0 in
       Fun.protect ~finally:(fun () -> Disk.close file) (fun () ->
           let rec go bytes used =
             let count = Disk.read file bytes used (Bytes.length bytes - used) in
@@ -52,7 +66,7 @@ let load path =
 
 (* ---- files that are read line by line: the same as backend/runtime/src/streams.rs ---- *)
 
-type reader = { mutable file : Disk.file option; mutable code : int64; mutable why : string; mutable waiting : string; mutable from : int; child : Process.t option }
+type reader = { mutable file : Disk.file option; mutable code : int64; mutable why : string; mutable waiting : string; mutable from : int; mutable lines : int; names : bool; child : Process.t option }
 
 (* By number: whoever is in this table must not hold the name, or nobody would ever let go of it. *)
 let readers : (int, reader) Hashtbl.t = Hashtbl.create 8
@@ -81,33 +95,34 @@ let name_of reader =
   own
 
 let open_lines path =
-  let reader = { file = None; code = end_of_file; why = ""; waiting = ""; from = 0; child = None } in
-  let rec go again =
+  let reader = { file = None; code = end_of_file; why = ""; waiting = ""; from = 0; lines = 0; names = false; child = None } in
+  let rec go again path =
     match Disk.openfile path [ Unix.O_RDONLY ] 0 with
     | file -> reader.file <- Some file
-    | exception Unix.Unix_error ((EMFILE | ENFILE), _, _) when again -> Gc.full_major (); go false
+    | exception Unix.Unix_error ((EMFILE | ENFILE), _, _) when again -> Gc.full_major (); go false path
   in
-  let code = went_well (fun () -> to_find path; go true) in
+  let code = went_well (fun () -> go true (to_find path)) in
   if code > 0L then (reader.code <- code; reader.why <- !reason);
   name_of reader
 
-(* A program and its words, which is started at once. *)
-let start_program ~input ~directory ~variables words =
+(* A program and its words, which is started at once. `names`: it prints names of files. *)
+let start_program ?(names = false) ~input ~directory ~variables words =
   let started = ref None in
   (* One that nobody reads any more ends now, not at some later time. *)
   if Hashtbl.fold (fun _ reader found -> found || (reader.file <> None && reader.child <> None)) readers false then Gc.full_major ();
   let code =
     went_well (fun () ->
-        if List.exists (fun word -> String.contains word '\000') words then refuse EINVAL;
+        let given texts = List.map (fun text -> try to_make text with Went _ -> refuse EINVAL) texts in
+        let words = given words and variables = given variables in
         try
-          if String.contains directory '\000' then raise (Unix.Unix_error (EINVAL, "chdir", ""));
+          let directory = try to_make directory with Went _ | Unix.Unix_error _ -> raise (Unix.Unix_error (EINVAL, "chdir", "")) in
           started := Some (Process.start ~input ~directory ~variables words)
         with Unix.Unix_error (error, "chdir", _) -> reason := Unix.error_message error; raise (Went 9L))
   in
   name_of
     (match !started with
-    | Some (output, child) -> { file = Some (Disk.Real output); code = end_of_file; why = ""; waiting = ""; from = 0; child = Some child }
-    | None -> { file = None; code; why = !reason; waiting = ""; from = 0; child = None })
+    | Some (output, child) -> { file = Some (Disk.Real output); code = end_of_file; why = ""; waiting = ""; from = 0; lines = 0; names; child = Some child }
+    | None -> { file = None; code; why = !reason; waiting = ""; from = 0; lines = 0; names = false; child = None })
 
 let piece = Bytes.create 65536
 let read_from reader file = match reader.child with Some child -> Process.read child (Disk.descriptor file) piece | None -> Disk.read file piece 0 (Bytes.length piece)
@@ -128,8 +143,8 @@ let all_of own =
       match went_well (fun () -> while !count > 0 do count := read_from reader file; Buffer.add_subbytes all piece 0 !count; if Buffer.length all > most then raise (Went 4L) done) with
       | 0L -> (
           match last reader with
-          | -1L -> ignore (end_ reader end_of_file); if String.is_valid_utf_8 (Buffer.contents all) then (line := Buffer.contents all; 0L) else 5L
-          | code -> ignore (end_ reader end_of_file); line := Process.any_text (Buffer.contents all); told reader code)
+          | -1L -> ignore (end_ reader end_of_file); if reader.names then (line := File_names.of_bytes (Buffer.contents all); 0L) else if String.is_valid_utf_8 (Buffer.contents all) then (line := Buffer.contents all; 0L) else (reason := where_bad (Buffer.contents all); 5L)
+          | code -> ignore (end_ reader end_of_file); line := (if reader.names then File_names.of_bytes else Process.any_text) (Buffer.contents all); told reader code)
       | code -> end_ reader code)
 
 (* std.process.show. Only tests run it here, and there is no terminal for it: `print` gets what it says. A native program hands its own files over (backend/runtime/src/shown.rs). *)
@@ -143,7 +158,11 @@ let show print words =
 
 let next_line own =
   let reader = Hashtbl.find readers (int_of_string own) in
-  let give text = if String.is_valid_utf_8 text then (line := text; 0L) else end_ reader 5L in
+  let give text =
+    reader.lines <- reader.lines + 1;
+    if reader.names then (line := File_names.of_bytes text; 0L)
+    else if String.is_valid_utf_8 text then (line := text; 0L) else (ignore (end_ reader 5L); reason := where_bad ~above:(reader.lines - 1) text; 5L)
+  in
   (* `seen`: so much of what waits has no end of a line in it. *)
   let rec go parts seen =
     match reader.file with
@@ -206,28 +225,25 @@ let next_chunk own size =
 
 let look path =
   went_well (fun () ->
-      to_find path;
-      let found = Disk.lstat path in
+      let found = Disk.lstat (to_find path) in
       let seconds = Float.floor found.st_mtime in
       let kind = match found.st_kind with Unix.S_REG -> 0L | S_DIR -> 1L | S_LNK -> 2L | _ -> 3L in
       (* OCaml has the time as a decimal number, so its last nanoseconds are not those of a native program (bn-lyf8). *)
       looked := [| found.st_size; Int64.of_float seconds; Int64.of_float ((found.st_mtime -. seconds) *. 1e9); kind |])
 
 let enter path =
-  went_well ~making:(not (String.contains path '\000') && is_folder path <> None) (fun () ->
-      to_find path;
-      let folder = Disk.opendir path in
+  let is_there = match to_find path with name -> is_folder name <> None | exception Went _ -> false in
+  went_well ~making:is_there (fun () ->
+      let folder = Disk.opendir (to_find path) in
       Fun.protect ~finally:(fun () -> Disk.closedir folder) (fun () ->
           let rec all found =
             match Disk.readdir folder with "." | ".." -> all found | name -> all (name :: found) | exception End_of_file -> found
           in
-          let found = all [] in
-          if not (List.for_all String.is_valid_utf_8 found) then raise (Went 5L);
-          entries := Array.of_list found))
+          entries := Array.of_list (List.map File_names.of_bytes (all []))))
 
 let make_folder path =
   went_well ~making:true (fun () ->
-      to_make path;
+      let path = to_make path in
       if path = "" then raise (Went 1L);
       let n = String.length path in
       let make last name =
@@ -253,8 +269,7 @@ let write_to ?(behind = ignore) file text =
 let add_text path text =
   went_well (fun () ->
       without_signals @@ fun () ->
-      to_make path;
-      write_to (Disk.openfile path [ Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT ] 0o666) text)
+      write_to (Disk.openfile (to_make path) [ Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT ] 0o666) text)
 
 (* ---- the same as backend/runtime/src/changes.rs, but a new file always has a name here: if somebody kills us, it stays ---- *)
 
@@ -298,7 +313,7 @@ let replace_text path text =
   went_well (fun () ->
       without_signals @@ fun () ->
       if String.length text > most then raise (Went 4L);
-      to_make path;
+      let path = to_make path in
       match Disk.stat path with
       | { st_kind = S_DIR; _ } -> refuse EISDIR
       | { st_kind = S_REG; _ } as old when is_own_output old -> refuse EBUSY
@@ -308,12 +323,16 @@ let replace_text path text =
 
 (* NotFound only if nothing is there. *)
 let with_what_is_there path work =
-  let there = (not (String.contains path '\000')) && match Disk.lstat path with _ -> true | exception Unix.Unix_error _ -> false in
-  went_well ~making:there (fun () -> to_find path; ignore (Disk.lstat path); work ())
+  let there = match Disk.lstat (to_find path) with _ -> true | exception (Unix.Unix_error _ | Went _) -> false in
+  went_well ~making:there (fun () -> let path = to_find path in ignore (Disk.lstat path); work path)
 
-let move before after = with_what_is_there before (fun () -> to_make after; Disk.rename before after)
+(* Both names first, and then what is there. *)
+let move before after =
+  match went_well (fun () -> ignore (to_find before); ignore (to_make after)) with
+  | 0L -> with_what_is_there before (fun before -> Disk.rename before (to_make after))
+  | code -> code
 let kind path = (Disk.lstat path).st_kind
-let remove_one path = with_what_is_there path (fun () -> if kind path = S_DIR then Disk.rmdir path else Disk.unlink path)
+let remove_one path = with_what_is_there path (fun path -> if kind path = S_DIR then Disk.rmdir path else Disk.unlink path)
 
 (* Goes by names, so somebody who puts a link in the way meanwhile can lead it elsewhere, and folders cannot be deeper than a name may be long.
    Neither holds for the runtime. *)
@@ -335,10 +354,11 @@ let remove_tree path =
   in
   let own = folder_of path in
   let last = String.sub path (String.length own) (String.length path - String.length own) in
-  if path <> "" && (last = "" || last = "." || last = "..") then went_well (fun () -> to_find path; refuse EINVAL)
-  else with_what_is_there path (fun () -> if kind path <> S_DIR then refuse ENOTDIR; all path)
+  if path <> "" && (last = "" || last = "." || last = "..") then went_well (fun () -> ignore (to_find path); refuse EINVAL)
+  else with_what_is_there path (fun path -> if kind path <> S_DIR then refuse ENOTDIR; all path)
 
 (* No variable has a = in its name, but the system would find A=B in A=B=C. *)
 let variable name =
-  Process.has_read name;
-  if String.contains name '=' || String.contains name '\000' then None else Sys.getenv_opt name
+  match to_find name with
+  | exception Went _ -> None
+  | name -> Process.has_read name; if String.contains name '=' then None else Option.map File_names.of_bytes (Sys.getenv_opt name)

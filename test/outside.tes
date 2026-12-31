@@ -84,7 +84,7 @@ report(names: Array String) → Result Unit IOError
   ←
   long ← join(map(0..<300, _ ↦ "x"), "")
   std.io.print("list")?
-  for line in named([".", "", "a", "a/b", "bad", "inner", "locked", "missing", "to_inner", "a\0"], path ↦ f"{std.fs.list(path)}")
+  for line in named([".", "", "a", "a/b", "bad", "inner", "locked", "missing", "to_inner", "a\0"], path ↦ seen(f"{std.fs.list(path)}"))
     std.io.print(line)?
   std.io.print(f"many: {map(std.fs.list("many"), found ↦ (length(found), found = sort(found)))}")?
   std.io.print("info")?
@@ -104,7 +104,7 @@ report(names: Array String) → Result Unit IOError
   changes()?
   std.io.print("env")?
   for name in names
-    std.io.print(f"{name}: {std.env.get(name)}")?
+    std.io.print(seen(f"{name}: {std.env.get(name)}"))?
   Ok(())
 
 # ---- what needs no links and no permissions: the same on the disk in memory that tests have. Starts in an empty folder.
@@ -130,11 +130,34 @@ branch(path: String) → Array String
     Ok(Some(i)) → [f"{path} {i.kind} {i.size} {std.fs.readText(path)}"]
     other → [f"{path}: {other}"]
 
+# A name of these bytes, as names.rs writes it: above 127 only those that are no UTF-8.
+odd(parts: Array I64) → String ← join(map(parts, n ↦ f"{getOr(Rune.fromCodePoint(if n < 128 then n else 1113600 + n), '?')}"), "")
+
+# The other way round, so that one can see it.
+seen(text: String) → String ← join(map(toRunes(text), c ↦ if 1113728 ≤ codePoint(c) < 1113856 then f"<{codePoint(c) - 1113600}>" else f"{c}"), "")
+
+oddNames() → Array String
+  uses fs.read, fs.write, fs.remove
+  ←
+  # Two that differ only in a byte, the letter itself, a real name that has such a character, and two that no file has: é in two pieces, and é behind a good one.
+  paths ← [
+    odd([99, 233]), odd([99, 232]), "cé", odd([244, 143, 186, 128]), f"{odd([244, 143])}{odd([99])}", odd([99, 195, 169]), f"{odd([233])}/{odd([195, 169])}"]
+  added ← named(paths, path ↦ f"{std.fs.append(path, path)}")
+  written ← named(paths, path ↦ f"{std.fs.writeText(path, f"{path}!")}")
+  read ← named(paths, path ↦ f"{std.fs.readText(path)} {toArray(std.fs.lines(path))} {kind(path)}")
+  listed ← f"{std.fs.list(".")}"
+  folders ← named([odd([233]), f"{odd([233])}/{odd([255])}/", odd([195, 169])], path ↦ f"{std.fs.createDir(path)} {std.fs.list(path)}")
+  moved ← named(paths, path ↦ f"{std.fs.rename(path, f"{path}x")} {std.fs.rename(f"{path}x", f"{odd([233])}/{path}")} {std.fs.rename("cé", odd([195, 169]))}")
+  between ← tree(".")
+  removed ← named([..map(paths, path ↦ f"{odd([233])}/{path}"), odd([195, 169])], path ↦ f"{std.fs.remove(path)}")
+  cleared ← named([f"{odd([233])}/{odd([255])}//", odd([195, 169]), odd([233])], path ↦ f"{std.fs.removeAll(path)}")
+  map([..added, ..written, ..read, listed, ..folders, ..moved, ..between, ..removed, ..cleared, ..tree(".")], seen)
+
 everywhere() → Array String
   uses fs.read, fs.write, fs.remove
   ←
   long ← join(map(0..<300, _ ↦ "x"), "")
-  empty ← tree(".")
+  empty ← [..tree("."), ..oddNames()]
   made ← named(["inner", "new/x/y", "new/x/y", "new//x/z//", "", "/", "\0", long, f"new/{long}/x"], path ↦ f"{std.fs.createDir(path)}")
   added ← named(["a", "a", "new/file", "", "inner", "inner/", "a/b", "a/", "missing/b", ".", "..", "/", "\0", long], path ↦ f"{std.fs.append(path, "é\n")}")
   again ← named(["a", "a/b", "a/b/c", "a/", "inner/../b", "inner/./c/.", "a/..", "a/../d"], path ↦ f"{std.fs.createDir(path)}")
@@ -169,11 +192,13 @@ further((depth, words): (I64, Array String), n: I64) → (I64, Array String) ←
     2 | 3 → (depth + 1, [..words, "b"])
     4 → (depth + 1, [..words, "c"])
     5 → (depth, [..words, "."])
+    6 → (depth + 1, [..words, odd([97, 233])])
+    7 → (depth + 1, [..words, odd([195, 169])])
     _ → if depth > 0 then (depth - 1, [..words, ".."]) else (depth + 1, [..words, "d"])
 
 # Never above the folder in which it starts, and never from / on: with the real disk that is somebody's.
 somePath(seed: I64, i: I64, k: I64) → String ←
-  (_, words) ← fold(0..=roll(seed, i, k, 3), (0, []), (state, j) ↦ further(state, roll(seed, i, k + 10 + j, 7)))
+  (_, words) ← fold(0..=roll(seed, i, k, 3), (0, []), (state, j) ↦ further(state, roll(seed, i, k + 10 + j, 9)))
   end ← if roll(seed, i, k + 20, 6) = 0 then "/" else ""
   if roll(seed, i, k + 21, 40) = 0 then "" else f"{join(words, if roll(seed, i, k + 22, 8) = 0 then "//" else "/")}{end}"
 
@@ -198,7 +223,7 @@ steps(seed: I64) → Array String
   uses fs.read, fs.write, fs.remove
   ←
   said ← map(0..<60, i ↦ oneStep(seed, i))
-  [..said, ..tree(".")]
+  map([..said, ..tree(".")], seen)
 
 main() → Result Unit IOError
   uses args, env, fs.read, fs.write, fs.remove, stdout

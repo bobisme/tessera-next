@@ -5,7 +5,8 @@ code 3, "out\n", "err\n", held back: ["COFFEE", "TEA"]
 "Denied: this program may not be started"
 "Invalid argument"
 Ok(0, "")
-"InvalidText: what the program printed is not valid text"
+"InvalidText: what the program printed is not valid UTF-8: line 1, byte 1 is \\xff; for names of files run a command with printsNames: true"
+"InvalidText: what the program printed is not valid UTF-8: line 2, byte 3 is \\xe9; for names of files run a command with printsNames: true"
 code 1, "�", "", held back: ["COFFEE", "TEA"]
 Ok(5, "fine\n")
 Ok(2, "y\n")
@@ -17,6 +18,8 @@ code 1, "green,,\n", "", held back: ["COFFEE"]
 "sh: exit code 5: bad"
 2 lines, the last is b
 "sh: ended by signal 15"
+"InvalidText: what the program printed is not valid UTF-8: line 4, byte 2 is \\xc3; for names of files run a command with printsNames: true"
+"InvalidText: what the program printed is not valid UTF-8: line 2, byte 1 is \\xe9; for names of files run a command with printsNames: true"
 "NotFound: there is no such program"
 Err("no more behind 2, but there is c")
 Err("sh: exit code 2")

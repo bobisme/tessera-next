@@ -26,7 +26,7 @@
 | `r"[a-z]+"`, a text in which a backslash is an ordinary character | `"\\d"`, with `\` written twice |
 | a main with other parameters than one text, which reads them as JSON | `main(input: String) → String`, and `(Array I64).fromJson(input)` |
 | `std.io.printError`, and the effects `stdin`, `stderr`, `net` and `task` | `main(input: String) → String` takes the input, and `Err(std.cli.exit(1, message))` from `main` prints to stderr |
-| `std.cli.rawArgs`, `std.env.rawGet`, `std.env.secret` | `std.cli.args()`, `std.env.get("HOME")` |
+| `std.env.secret` | `std.env.get("HOME")` |
 | `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.test`, `std.url` | nothing yet |
 | `std.time.sleep`, `std.time.seconds`, `-` between two Timestamps | `std.time.now()`, and `<` between two |
 
@@ -605,9 +605,13 @@ test "lines are counted"
   assert countLines("missing") = Err(IOError.NotFound)
 ```
 
-- `std.cli.args()` is an `Array String` without the name of the program. If one is not valid text, this call stops
-  the program with a message. `std.cli.rawArgs()` gives them as they are, for tools that take any file name.
-- `std.env.get("HOME")` is an `Option String`: `None` if the variable is not set. It stops if the value is not valid text. `std.env.rawGet` gives a `Result` with the value as it is.
+- `std.cli.args()` is an `Array String` without the name of the program.
+- `std.env.get("HOME")` is an `Option String`: `None` if the variable is not set.
+- **Any name of a file is a text.** One that is not valid UTF-8 needs nothing from you: in what `std.fs.list`, `std.cli.args` and `std.env.get` give, each byte that does not fit is one
+  of 128 private characters, U+10FE80 to U+10FEFF. `std.fs`, and `std.process` in the arguments, turn it back into the byte, so the name opens, renames and removes its own file and never another one.
+  A text that no name can have gives `Err(InvalidText)`, and as an argument of a program `Err(Failed("Invalid argument"))`. Such a character means the byte also if it comes from elsewhere, as from what is in a file.
+  What is in a file, in the input or printed by a program is never changed like that: if it is not valid UTF-8, it is an error. Only what a program printed that ends badly is there in any case,
+  in `out.stdout` and `out.stderr`, with � for such bytes.
 - `std.env.secret("API_KEY")` is an `Option (Secret String)`. A `Secret` cannot be printed, compared or turned into text; `check`
   refuses it. Only what needs one takes it, such as a header of a request. Text made with one is a `Secret` too: `f"Bearer {key}"`.
   `Secret.from(text)` makes one. Use it for every key and password.
@@ -776,12 +780,16 @@ matches(word: String, file: String) → Result (Array String) std.process.Error
 - A program that ends with another code than 0 gives `Err(Exited(out))` with `out.code`, `out.stdout` and `out.stderr`. As text:
   `git log: exit code 128: fatal: not a git repository`. The error `NotFound` means that there is no such program. What
   a program that succeeds writes to stderr goes to ours. One that a signal ends gives `Err(Killed(out))`, with 128 and the number of the signal as code.
+- If what it prints is not valid UTF-8, the error is `InvalidText(place)`, with a place such as `line 3, byte 7 is \xe9`.
+  If it prints names of files, say so: `⟨..std.process.command("git", ["ls-files", "-z"]), printsNames: true⟩`. Then such bytes are written as in what `std.fs.list` gives, and
+  each name opens its own file. Of any other output that would make odd characters without a word.
 - `std.process.run` keeps at most 8 MiB; for more there is `std.process.lines`. That gives the lines as they come, and if the program ends badly, the last item is that `Err`, so
   part of an answer never looks like all of it. `out.stdout` is empty there. Of stderr at most the last 64 KiB are kept.
-- **A command has `program`, `args`, `input`, `directory` and `variables`.** `std.process.runCommand(command)` gives what `std.process.run` does, and
+- **A command has `program`, `args`, `input`, `directory`, `variables` and `printsNames`.** `std.process.runCommand(command)` gives what `std.process.run` does, and
   `std.process.commandLines(command)` what `std.process.lines` does. `⟨..command, directory: "src"⟩` changes all but `program`: that name stays the one in `std.process.command`.
   - The program is looked for from our own folder and with our own `PATH`, and only then gets its directory and variables. So `./tool` is the one next to us, not the one in `directory`.
   - `variables` come on top of what the program sees anyway, and the same name counts here. A name that is empty or has `=` in it is an `Err`, and so is `TESSERA_JSON`.
+  - Names of files are turned back into their bytes in `args`, `directory` and `variables`, but not in `input`, which is sent as it is: so give names as arguments.
   - `input` can be of any size. If the program does not read all of it, that is no error. A directory that is not there gives `directory src: No such file or directory`.
 - The standard input of the program is empty, or the `input` of its command; it never takes ours. Whoever stops reading early ends the program, but not
   others that it has started itself.

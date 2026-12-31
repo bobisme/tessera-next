@@ -167,4 +167,4 @@ let report child =
   code := child.ended;
   errors := words child;
   let names = List.map name_in (Array.to_list (Unix.environment ())) in
-  held_back := Array.of_list (List.map any_text (List.sort_uniq compare (List.filter (fun name -> not (child.sees name)) names)))
+  held_back := Array.of_list (List.map File_names.of_bytes (List.sort_uniq compare (List.filter (fun name -> not (child.sees name)) names)))

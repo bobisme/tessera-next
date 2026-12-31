@@ -696,13 +696,9 @@ main() → Result Unit std.cli.Exit ←
   Err(std.cli.exit(1, message))
 -- good
 
-== not built, `std.cli.rawArgs`, `std.env.rawGet`, `std.env.secret`: words that are no text, and a secret
-a() → I64 ← std.cli.rawArgs()
-b() → I64 ← std.env.rawGet("HOME")
+== not built, `std.env.secret`: a secret
 c() → I64 ← std.env.secret("KEY")
--- 1:13: there is no std.cli.rawArgs, or it is not built yet
--- 2:13: there is no std.env.rawGet, or it is not built yet
--- 3:13: there is no std.env.secret, or it is not built yet
+-- 1:13: there is no std.env.secret, or it is not built yet
 
 == until then: words and variables
 known() → Array String

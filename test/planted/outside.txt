@@ -5,29 +5,13 @@ backend/runtime/src/files.rs
 
 == the same in the evaluator
 src/outside.ml
---       let found = Disk.lstat path in
-++       let found = Disk.stat path in
+--       let found = Disk.lstat (to_find path) in
+++       let found = Disk.stat (to_find path) in
 
 == a folder has itself among its names
 backend/runtime/src/files.rs
 --             if name.to_bytes() == b"." || name.to_bytes() == b".." {
 ++             if name.to_bytes() == b".." {
-
-== a name that is no text is left out
-backend/runtime/src/files.rs
---                 break 5;
---             }
---             let name = name.to_bytes_with_nul();
-++                 continue;
-++             }
-++             let name = name.to_bytes_with_nul();
-
-== the value of a variable that is no text
-backend/runtime/src/files.rs
---         if value.to_str().is_err() {
---             stop(&[b"the value of the variable ", bytes(variable), b" is not valid UTF-8"])
-++         if false {
-++             stop(&[b"the value of the variable ", bytes(variable), b" is not valid UTF-8"])
 
 == a file that stands where a folder should be, somewhere above
 backend/runtime/src/files.rs
@@ -113,9 +97,9 @@ programs/compiler/src/effects.tes
 == a closed pipe ends the evaluator
 src/outside.ml
 --       without_signals @@ fun () ->
---       to_make path;
+--       write_to (Disk.openfile (to_make path)
 ++       (fun work -> work ()) @@ fun () ->
-++       to_make path;
+++       write_to (Disk.openfile (to_make path)
 
 == what exists already has no case of its own
 backend/runtime/src/lib.rs

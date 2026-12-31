@@ -32,7 +32,7 @@ let words_cases =
     ([ "nothing there" ], "NotFound\n(code 1)");
     ([ "" ], "NotFound\n(code 1)");
     ([ "." ], "Failed(\"Is a directory\")\n(code 1)");
-    ([ "two"; "\xfe" ], "stopped: word 2 behind the name of the program is not valid UTF-8\n(code 101)");
+    ([ "two"; "\xfe" ], "2 lines\n2 [\"\xf4\x8f\xbb\xbe\"]\n(code 0)");
   ]
 
 let programs_with_words () =
@@ -60,4 +60,12 @@ let programs_with_words () =
     ] "";
   words where ~words_files "never_fails.tes" [ ([], "a\n(code 0)") ] ""
 
-let () = part __FILE__ ~side:"programs with words" programs_with_words
+let odd_input () =
+  match mistakes "odd_input.tes" "main(input: String) → String ← input\n" with
+  | Error found -> check "odd_input.tes" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      native "odd_input.tes" program main [ "a\n\xc3\xa9\xe9" ] (fun o ->
+          check "an input that is no UTF-8" ~got:(all show o)
+            ~wanted:"stopped: the input is not valid UTF-8: line 2, byte 3 is \\xe9. If it is Latin-1, put iconv -f LATIN1 -t UTF-8 in front\n(code 101)")
+
+let () = part __FILE__ ~side:"programs with words" (fun () -> programs_with_words (); odd_input ())

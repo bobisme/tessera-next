@@ -1,13 +1,17 @@
 //! Files, folders and variables: what a program asks the system for. Each function gives the number of `io.error`, 0 if all went well;
 //! what it found waits here until the next one takes it.
 
-use crate::{Word, disk, bytes, fail, interrupted, refused, stop, tes_array, text_of, waited, REASON};
+use crate::names::{bytes_of, text_of_name};
+use crate::{Word, disk, bytes, fail, interrupted, refused, tes_array, text_of, waited, REASON};
 use core::ptr;
 
-/// For the system, with a zero at its end; to be freed. Null if there is one inside: no file has such a name, and the system would stop reading there.
+/// For the system, with a zero at its end; to be freed. Null if no file has such a name (`no_name`): with a zero inside, where the system would stop
+/// reading, or a text that names.rs makes of no name.
 pub(crate) unsafe fn name_of(path: *const Word) -> *mut libc::c_char {
     unsafe {
         let path = bytes(path);
+        let Ok(other) = bytes_of(path) else { return ptr::null_mut() };
+        let path = other.as_deref().unwrap_or(path);
         if path.contains(&0) {
             return ptr::null_mut();
         }
@@ -19,6 +23,11 @@ pub(crate) unsafe fn name_of(path: *const Word) -> *mut libc::c_char {
         *name.add(path.len()) = 0;
         name.cast()
     }
+}
+
+/// What to say if `name_of` gave nothing. `otherwise`: the number for a zero.
+pub(crate) unsafe fn no_name(path: *const Word, otherwise: Word) -> Word {
+    unsafe { if bytes_of(bytes(path)).is_err() { 5 } else if otherwise == 7 { refused_as(libc::EINVAL) } else { otherwise } }
 }
 
 /// As if the system had refused with this error.
@@ -62,7 +71,7 @@ pub unsafe extern "C" fn tes_fs_load(path: *const Word) -> Word {
     unsafe {
         let name = name_of(path);
         if name.is_null() {
-            return 1;
+            return no_name(path, 1);
         }
         let file = open_file(name, libc::O_RDONLY, 0);
         let code = if file < 0 { refused() } else { 0 };
@@ -126,7 +135,7 @@ pub unsafe extern "C" fn tes_fs_look(path: *const Word) -> Word {
     unsafe {
         let name = name_of(path);
         if name.is_null() {
-            return 1;
+            return no_name(path, 1);
         }
         let mut found: libc::stat = core::mem::zeroed();
         let code = if disk::lstat(name, &mut found) == 0 { 0 } else { refused() };
@@ -157,7 +166,7 @@ pub unsafe extern "C" fn tes_fs_enter(path: *const Word) -> Word {
     unsafe {
         let name = name_of(path);
         if name.is_null() {
-            return 1;
+            return no_name(path, 1);
         }
         let folder = disk::opendir(name);
         let code = if !folder.is_null() {
@@ -178,7 +187,7 @@ pub unsafe extern "C" fn tes_fs_enter(path: *const Word) -> Word {
 }
 
 /// The names in a folder without . and .., one behind the other, each with its zero: where they start (to be freed), how long, and how many.
-pub(crate) unsafe fn names_in(folder: *mut libc::DIR, only_text: bool) -> Result<(*mut u8, usize, Word), Word> {
+pub(crate) unsafe fn names_in(folder: *mut libc::DIR) -> Result<(*mut u8, usize, Word), Word> {
     unsafe {
         let mut size = 1 << 12;
         let mut start = libc::malloc(size) as *mut u8;
@@ -199,9 +208,6 @@ pub(crate) unsafe fn names_in(folder: *mut libc::DIR, only_text: bool) -> Result
             if name.to_bytes() == b"." || name.to_bytes() == b".." {
                 continue;
             }
-            if only_text && name.to_str().is_err() {
-                break 5;
-            }
             let name = name.to_bytes_with_nul();
             while used + name.len() > size {
                 size *= 2;
@@ -221,7 +227,7 @@ pub(crate) unsafe fn names_in(folder: *mut libc::DIR, only_text: bool) -> Result
 
 unsafe fn read_folder(folder: *mut libc::DIR) -> Word {
     unsafe {
-        let (start, _, count) = match names_in(folder, true) {
+        let (start, _, count) = match names_in(folder) {
             Ok(found) => found,
             Err(code) => return code,
         };
@@ -230,7 +236,7 @@ unsafe fn read_folder(folder: *mut libc::DIR) -> Word {
         let mut from = 0;
         for i in 0..count as usize {
             let name = core::ffi::CStr::from_ptr(start.add(from).cast()).to_bytes();
-            *items.add(i) = text_of(name) as Word;
+            *items.add(i) = text_of_name(name) as Word;
             from += name.len() + 1;
         }
         libc::free(start.cast());
@@ -249,9 +255,10 @@ pub unsafe extern "C" fn tes_fs_makeFolder(path: *const Word) -> Word {
     unsafe {
         let name = name_of(path);
         if name.is_null() {
-            return refused_as(libc::EINVAL);
+            return no_name(path, 7);
         }
-        let length = bytes(path).len();
+        // Not that of the text, which is longer if bytes of the name are no UTF-8.
+        let length = libc::strlen(name);
         let mut code = if length == 0 { 1 } else { 0 };
         for end in 1..=length {
             let at = name.add(end);
@@ -319,7 +326,7 @@ pub unsafe extern "C" fn tes_fs_addText(path: *const Word, text: *const Word) ->
     unsafe {
         let name = name_of(path);
         if name.is_null() {
-            return refused_as(libc::EINVAL);
+            return no_name(path, 7);
         }
         let file = open_file(name, libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT, 0o666);
         let code = if file < 0 { refused() } else { write_all(file, bytes(text)) };
@@ -335,17 +342,15 @@ pub unsafe extern "C" fn tes_env_values(variable: *const Word) -> *mut Word {
         // No variable has such a name, but the system would find A=B in A=B=C.
         let name = if bytes(variable).contains(&b'=') { ptr::null_mut() } else { name_of(variable) };
         let value = if name.is_null() { ptr::null_mut() } else { libc::getenv(name) };
-        crate::process::has_read(bytes(variable));
+        if !name.is_null() {
+            crate::process::has_read(core::ffi::CStr::from_ptr(name).to_bytes());
+        }
         libc::free(name.cast());
         if value.is_null() {
             return tes_array(0, 1);
         }
-        let value = core::ffi::CStr::from_ptr(value);
-        if value.to_str().is_err() {
-            stop(&[b"the value of the variable ", bytes(variable), b" is not valid UTF-8"])
-        }
         let array = tes_array(1, 1);
-        *(*array.add(1) as *mut Word) = text_of(value.to_bytes()) as Word;
+        *(*array.add(1) as *mut Word) = text_of_name(core::ffi::CStr::from_ptr(value).to_bytes()) as Word;
         array
     }
 }

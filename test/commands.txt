@@ -8,6 +8,8 @@ Ok(10, "no thanks\n")
 sh: code 4, "012", "", held back: ["COFFEE", "TEA"]
 Ok(0, "")
 Ok(2, "a\n")
+true true
+true "InvalidText: what the program printed is not valid UTF-8: line 1, byte 4 is \\xe9; for names of files run a command with printsNames: true"
 Ok(4, "two\n")
 Ok(18, "one/tool a in two\n")
 Ok(18, "one/tool b in two\n")

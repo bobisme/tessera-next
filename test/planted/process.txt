@@ -27,8 +27,8 @@ backend/runtime/src/process.rs
 
 == a variable that env.get has read is held back
 backend/runtime/src/files.rs
---         crate::process::has_read(bytes(variable));
-++         crate::process::has_read(b"");
+--             crate::process::has_read(core::ffi::CStr::from_ptr(name).to_bytes());
+++             crate::process::has_read(b"");
 
 == it gets our settings for JSON
 src/process.ml

@@ -24,7 +24,8 @@ main() → Result Unit (std.cli.Exit | IOError)
   ←
   options ← mapErr(self.arguments.parse(std.cli.args()), why ↦
     std.cli.exit(2, f"{why}\n{self.arguments.usage}"))?
-  printed ← std.process.lines("git", self.log.words(options)) → mapErr(explain)
+  git ← std.process.command("git", self.log.words(options))
+  printed ← std.process.commandLines(⟨..git, printsNames: true⟩) → mapErr(explain)
   counted ← match tallyOf(printed, options)
     Err(_) if hasNoCommit(options.repository) → Ok(self.tally.nothing)
     other → other

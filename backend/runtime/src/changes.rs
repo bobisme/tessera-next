@@ -1,6 +1,6 @@
 //! What replaces, renames and removes files. The numbers are those of files.rs. src/outside.ml does the same for the evaluator.
 
-use crate::files::{MOST, errno, name_of, names_in, close_file, open_file, refused_as, refused_to_make, write_all, write_text};
+use crate::files::{MOST, errno, name_of, names_in, no_name, close_file, open_file, refused_as, refused_to_make, write_all, write_text};
 use crate::{Word, disk, bytes, fail, refused};
 use core::ptr;
 
@@ -55,7 +55,7 @@ pub unsafe extern "C" fn tes_fs_replaceText(path: *const Word, text: *const Word
         }
         let mut name = name_of(path);
         if name.is_null() {
-            return refused_as(libc::EINVAL);
+            return no_name(path, 7);
         }
         let mut old: libc::stat = core::mem::zeroed();
         let there = disk::stat(name, &mut old) == 0;
@@ -241,20 +241,20 @@ unsafe fn same_rights(file: i32, name: *const libc::c_char, old: &libc::stat) ->
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_fs_move(old: *const Word, new: *const Word) -> Word {
     unsafe {
-        let old = name_of(old);
-        if old.is_null() {
-            return 1;
+        let before = name_of(old);
+        if before.is_null() {
+            return no_name(old, 1);
         }
-        let new = name_of(new);
-        let code = if new.is_null() {
-            refused_as(libc::EINVAL)
-        } else if disk::rename(old, new) == 0 {
+        let after = name_of(new);
+        let code = if after.is_null() {
+            no_name(new, 7)
+        } else if disk::rename(before, after) == 0 {
             0
         } else {
-            refused_there(old, errno())
+            refused_there(before, errno())
         };
-        libc::free(old.cast());
-        libc::free(new.cast());
+        libc::free(before.cast());
+        libc::free(after.cast());
         code
     }
 }
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn tes_fs_removeOne(path: *const Word) -> Word {
     unsafe {
         let name = name_of(path);
         if name.is_null() {
-            return 1;
+            return no_name(path, 1);
         }
         let mut found: libc::stat = core::mem::zeroed();
         let code = if disk::lstat(name, &mut found) != 0 {
@@ -297,10 +297,11 @@ pub unsafe extern "C" fn tes_fs_removeTree(path: *const Word) -> Word {
     unsafe {
         let name = name_of(path);
         if name.is_null() {
-            return 1;
+            return no_name(path, 1);
         }
         // With a / behind it the system would follow a link.
-        let mut length = bytes(path).len();
+        // Not that of the text: see tes_fs_makeFolder.
+        let mut length = libc::strlen(name);
         while length > 1 && *name.add(length - 1) == b'/' as libc::c_char {
             length -= 1;
         }
@@ -370,7 +371,7 @@ unsafe fn level(folder: i32, above: *mut Level) -> Result<*mut Level, Word> {
             }
             return Err(code);
         }
-        let found = names_in(entries, false);
+        let found = names_in(entries);
         disk::closedir(entries);
         let (names, used, _) = found?;
         let level = libc::malloc(size_of::<Level>()) as *mut Level;

@@ -110,11 +110,6 @@ backend/runtime/src/changes.rs
 --         let code = if length > 0 && (last.is_empty() || last == b"." || last == b"..") {
 ++         let code = if length > 0 && last.is_empty() {
 
-== a name that is no text cannot be removed
-backend/runtime/src/changes.rs
---         let found = names_in(entries, false);
-++         let found = names_in(entries, true);
-
 == after the first folder in it removeAll is done
 backend/runtime/src/changes.rs
 --                 (*here).at += libc::strlen(name) + 1;
