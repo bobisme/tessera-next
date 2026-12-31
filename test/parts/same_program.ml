@@ -162,6 +162,11 @@ let work () =
   change "a pipe in place of a file" pipe "new";
   Unix.kill !writer Sys.sigkill;
   ignore (Unix.waitpid [] !writer);
+  (* Nobody waits for one in the folder of a package: only for the one that was named. *)
+  pipe ();
+  check "a pipe among the files" ~wanted:": this is no file with text, pub n ← 1"
+    ~got:(match Build.disk.read other with Ok _ -> "it was read" | Error why -> let base = String.length other in String.sub why base (String.length why - base) ^ ", " ^ String.trim (Result.value ~default:"" (Build.read_named Build.disk other)));
+  ignore (Unix.waitpid [] !writer);
   (* A file without a package, and then there is one. Nothing else changes. *)
   Sys.remove other;
   good ();

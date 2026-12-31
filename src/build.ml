@@ -22,9 +22,13 @@ let backend =
 
 let read_file path = In_channel.with_open_bin path In_channel.input_all
 
+(* A pipe or a device: reading it can wait for ever, or never end. *)
+let is_endless path = match Unix.stat path with { st_kind = S_REG | S_DIR | S_LNK; _ } -> false | _ -> true | exception Unix.Unix_error _ -> false
+
 (* The system says of a folder only "Is a directory". *)
-let try_read path =
-  try Ok (read_file path) with Sys_error why -> Error (if String.starts_with ~prefix:path why then why else path ^ ": " ^ why)
+let read_any path = try Ok (read_file path) with Sys_error why -> Error (if String.starts_with ~prefix:path why then why else path ^ ": " ^ why)
+
+let try_read path = if is_endless path then Error (path ^ ": this is no file with text") else read_any path
 
 (* The names of all files of the language in a folder, "" for the one in which we are, sorted. None if it cannot be read. *)
 let sources_in folder =
@@ -38,6 +42,9 @@ type disk = { read : string -> (string, string) result; sources_in : string -> s
 let real path = try Some (Unix.realpath path) with Unix.Unix_error _ -> None
 
 let disk = { read = try_read; sources_in; real }
+
+(* The file that somebody has named may be a pipe, as in tessera check <(git show HEAD:p.tes). The disk is asked too, so that it is noted. *)
+let read_named disk path = match disk.read path with Error _ when is_endless path -> read_any path | found -> found
 
 (* `flush`: closing says nothing if the disk is full. *)
 let write_file path text = Out_channel.with_open_bin path (fun out -> Out_channel.output_string out text; Out_channel.flush out)

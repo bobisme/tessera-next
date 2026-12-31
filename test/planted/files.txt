@@ -87,3 +87,13 @@ src/calls.ml
 --       let env = { env with world; locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
 ++       ignore world;
 ++       let env = { env with locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
+
+== the compiler waits for a pipe in the folder of a package
+src/build.ml
+-- let try_read path = if is_endless path then
+++ let try_read path = if is_endless path && false then
+
+== a pipe that was named is no program
+src/build.ml
+-- Error _ when is_endless path -> read_any path
+++ Error _ when is_endless path && false -> read_any path

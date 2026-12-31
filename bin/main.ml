@@ -52,7 +52,7 @@ let large = 100_000
 
 let load_with_texts ?(all = false) ?(disk = Build.disk) ?wanted ?on_call ?on_dropped ?on_unused path =
   (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
-  let text = match disk.read path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
+  let text = match Build.read_named disk path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
   match Files.program ?keep:(if all then None else Some large) ?wanted ?on_call ?on_dropped ?on_unused ~disk ~read:disk.read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
@@ -74,7 +74,7 @@ let checker ~all path =
   (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
   let hints = ref [] in
   let run (disk : Build.disk) =
-    match disk.read path with
+    match Build.read_named disk path with
     | Error why -> prerr_endline why; exit 2
     | Ok text -> (
         let checked ~on_call ~on_dropped ~on_unused = Files.program ?keep:(if all then None else Some large) ~wanted:(if all then Whole else Mistakes) ~on_call ~on_dropped ~on_unused ~disk ~read:disk.read path text in
