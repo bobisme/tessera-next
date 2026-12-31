@@ -1,0 +1,49 @@
+== a number with 20 digits is cut to 64 bits
+backend/runtime/src/numbers.rs
+-- count <= 19
+++ count <= 20
+
+== more than 53 bits of digits are rounded twice
+backend/runtime/src/numbers.rs
+-- total <= 1 << 53
+++ total <= 1 << 60
+
+== places behind the point do not count as digits
+backend/runtime/src/numbers.rs
+--         count += places;
+++ 
+
+== a point without digits behind it is a number
+backend/runtime/src/numbers.rs
+--         if places == 0 {
+++         if places == 100 {
+
+== a point without digits in front of it is a number
+backend/runtime/src/numbers.rs
+--     if count == 0 {
+++     if count == 0 && !unsigned.starts_with(b".") {
+
+== -0 is 0
+backend/runtime/src/numbers.rs
+--         return if is_negative { -size } else { size };
+++         return if is_negative { 0.0 - size } else { size };
+
+== whatever stands behind the digits is left out
+backend/runtime/src/numbers.rs
+-- if rest.is_empty() && count
+++ if !rest.starts_with(b"e") && count
+
+== the evaluator reads what OCaml reads
+src/eval.ml
+-- F (if is_number s then float_of_string s else Float.nan)
+++ F (match float_of_string_opt s with Some x -> x | None -> Float.nan)
+
+== a number that is none is too large
+lib/prelude.tes
+--   else if x < 0.0 ∨ 0.0 < x then Err(NumberError.TooLarge)
+++   else if ¬(x = 0.0) then Err(NumberError.TooLarge)
+
+== the evaluator puts NaN in front of all numbers
+src/eval.ml
+-- | Lt -> a < b 
+++ | Lt -> Float.compare a b < 0 

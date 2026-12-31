@@ -24,7 +24,7 @@ Array_repeat        number takes_marked number → new
 Array_slice         takes number number → new
 Array_withRoom      number number → new
 F64_formatFixed     number number → new
-F64_read            lends → number
+F64_read            lends number number → number
 F64_text            number → new
 I64_sumOf           lends place → number
 I64_text            number → new

@@ -135,6 +135,22 @@ let apply f arguments = match f with Func f -> f arguments | _ -> failwith "expe
 
 (* ---- numbers ---- *)
 
+(* The texts that F64.read of the runtime takes. OCaml knows more of them: 1_000, 5. and nan. *)
+let is_number text =
+  let at i = if i < String.length text then text.[i] else ' ' in
+  let sign i = if at i = '+' || at i = '-' then i + 1 else i in
+  let rec digits i = match at i with '0' .. '9' -> digits (i + 1) | _ -> i in
+  let start = sign 0 in
+  let point = digits start in
+  let rest = if at point = '.' then digits (point + 1) else point in
+  let ends =
+    if at rest = 'e' || at rest = 'E' then
+      let power = sign (rest + 1) in
+      let after = digits power in
+      after > power && after = String.length text
+    else rest = String.length text in
+  point > start && rest <> point + 1 && ends
+
 let does_not_fit program at a sign b = stop "%s%Ld %s %Ld does not fit into 64 bits" (say program at) a sign b
 
 let arithmetic program at op a b =
@@ -726,9 +742,8 @@ and plain (scope : scope) e : code =
         let b = other stops_as locals in
         match (a, b) with
         | I a, I b -> compared op (Int64.compare a b)
-        (* As in `equal`: a NaN is not even equal to itself. *)
-        | F a, F b when op = Eq || op = Ne -> truth (a = b = (op = Eq))
-        | F a, F b -> compared op (Float.compare a b)
+        (* As in the machine: a NaN is not even equal to itself, and neither smaller nor larger than anything. *)
+        | F a, F b -> truth (match op with Eq -> a = b | Ne -> a <> b | Lt -> a < b | Le -> a <= b | Gt -> a > b | Ge -> a >= b)
         | S a, S b -> compared op (String.compare a b)
         | _ -> (
             (* a > b is b < a, as in lower.ml: with a < that is no proper order inside of a tuple it is not the same as: not a ≤ b. *)
@@ -952,7 +967,9 @@ and primitive program at id types arguments =
       if Float.is_finite r then F r else stop "%sthe result is too large for an F64" (say program at)
   | "I64.pow", [ I a; I n ] ->
       if int (func program "I64.powerFits" [] arguments) = 0L then does_not_fit program at a "to the power of" n else func program "I64.power" [] arguments
-  | "F64.read", [ S s ] -> F (float_of_string s)
+  | "F64.read", [ S s; I start; I ends ] ->
+      let s = String.sub s (Int64.to_int start) (Int64.to_int (Int64.sub ends start)) in
+      F (if is_number s then float_of_string s else Float.nan)
   | "Rune.isLetter", [ I r ] -> truth (Letters.is_letter (Int64.to_int r))
   | "Rune.isUpper", [ I r ] -> truth (Letters.is_upper (Int64.to_int r))
   | "Rune.isLower", [ I r ] -> truth (Letters.is_lower (Int64.to_int r))

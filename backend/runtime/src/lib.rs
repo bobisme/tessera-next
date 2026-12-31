@@ -28,6 +28,7 @@ mod disk;
 mod files;
 mod memory;
 mod names;
+mod numbers;
 mod process;
 mod shown;
 mod sorts;
@@ -301,13 +302,9 @@ pub unsafe extern "C" fn tes_F64_text(number: Word) -> *mut Word {
     unsafe { written(format_args!("{:?}", f64::from_bits(number as u64))) }
 }
 
-/// The text is known to be a number. Rounded correctly, and infinite if it is too large.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tes_F64_read(text: *const Word) -> Word {
-    match unsafe { str(text) }.parse::<f64>() {
-        Ok(number) => number.to_bits() as Word,
-        Err(_) => fail("this text is no number"),
-    }
+pub unsafe extern "C" fn tes_F64_read(text: *const Word, from: Word, to: Word) -> Word {
+    numbers::read(unsafe { str(text).get_unchecked(from as usize..to as usize) }).to_bits() as Word
 }
 
 #[unsafe(no_mangle)]

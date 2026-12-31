@@ -56,18 +56,33 @@ test read
   "right between two": "9007199254740993" ⇒ Ok(9007199254740992.0)
   "just above the middle": "9007199254740993.00000000000000000000000001" ⇒ Ok(9007199254740994.0)
 
+# Up to 19 digits that are at most 2⁵³ without their point are read by the runtime of Tessera, all others by Rust.
+test "digits where the short way ends"
+  assert F64.parse("9007199254740992") = Ok(9007199254740992.0) ∧ F64.parse("900719925474099.3") = Ok(900719925474099.2)
+  assert F64.parse("9007199254740991.5") = Ok(9007199254740992.0) ∧ F64.parse("0.9007199254740993") = Ok(0.9007199254740993)
+  assert F64.parse("0.000000000000000001") = Ok(1e-18) ∧ F64.parse("0.0000000000000000001") = Ok(1e-19)
+  # 2⁶⁴ + 1 and 2⁶⁴ + 15, which are 1 and 15 in 64 bits.
+  assert F64.parse("18446744073709551617") = Ok(18446744073709551616.0) ∧ F64.parse("1844674407370955163.1") = Ok(1844674407370955163.1)
+  assert F64.parse("00000000000000000000000000000000000000002.50") = Ok(2.5)
+  assert f"{F64.parse("-0.00")}, {F64.parse("-0e5")}, {F64.parse("-1e-999")}" = "Ok(-0.0), Ok(-0.0), Ok(-0.0)"
+
 test "too small to be more than zero"
   assert F64.parse("1e-400") = Ok(0.0) ∧ F64.parse("0e999") = Ok(0.0)
   assert f"{F64.parse("-0")}" = "Ok(-0.0)"
 
 test "what is no number"
-  wrong ← ["", "+", "-", ".", ".5", "5.", "5.e1", "e5", "1e", "1e+", "1e5.0", "1.2.3", "--1", "+-1", "1-", " 1", "1 ", "1\n", "1_000", "1,5", "0x10", "inf", "-inf", "infinity", "nan", "NaN", "1f", "٣"]
+  wrong ← ["", "+", "-", ".", ".5", "5.", "5.e1", "e5", "1e", "1e+", "1e5.0", "1.2.3", "1.2e3e4", "1.2e3.4", "1e5x", "1x5", "1.5x", "1 e5", "1e 5", "1e+-5", "--1", "+-1", "1-", " 1", "1 ", "1\n", "1_000", "1,5", "0x10", "inf", "-inf", "infinity", "nan", "NaN", "1f", "٣"]
   assert filter(wrong, w ↦ F64.parse(w) ≠ Err(NumberError.NotANumber)) = []
 
 property "a number comes back from its text"
   for x: F64, n: I64
     assert F64.parse(f"{x}") = Ok(x)
     assert F64.parse(f"{n}") = Ok(F64.from(n))
+
+property "a short number and all digits of it"
+  for n: I64, places: I64
+    x ← F64.from(remainder(n, 10000000)) ÷ F64.from(I64.pow(10, modulo(places, 8)))
+    assert F64.parse(f"{x}") = Ok(x) ∧ F64.parse(formatFixed(x, modulo(places, 8))) = Ok(x) ∧ F64.parse(formatFixed(x, 30)) = Ok(x)
 
 property "the four lie next to each other"
   for n: I64, d: I64

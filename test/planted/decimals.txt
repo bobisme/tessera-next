@@ -25,15 +25,10 @@ src/clif.ml
 --   | ToInt, [ a ] -> compute s [ "fcvt_to_sint_sat.i64 "; float s a ]
 ++   | ToInt, [ a ] -> compute s [ "sextend.i64 "; compute s [ "fcvt_to_sint_sat.i32 "; float s a ] ]
 
-== a point without digits behind it
-lib/prelude.tes
---   if point = start ∨ end = point + 1 then false
-++   if point = start then false
-
 == a number that is too large is infinite
 lib/prelude.tes
---     if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(NumberError.TooLarge)
-++     if -1.7976931348623157e308 ≤ x then Ok(x) else Err(NumberError.TooLarge)
+--   if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x)
+++   if -1.7976931348623157e308 ≤ x then Ok(x)
 
 == beside a decimal number below zero a whole one stays an I64
 src/operators.ml

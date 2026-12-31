@@ -68,7 +68,20 @@ Cycles a row by purpose, from samples of a table of 4 million rows, three runs o
 Next, calculated from the counted instructions, none of it tried:
 
 - **A case in a case in words** (bn-3ay4): `Ok(Some((row, state)))` is three objects. 4 of the 12 a row would go: about 65 cycles, and more in `programs/query`, where 40 of 65 are of this kind.
-- **Numbers in one pass** (bn-w3oq): `F64.parse` checks the form in Tessera, and Rust reads it once more: about 75 cycles.
+- **Numbers in one pass** (bn-w3oq): `F64.parse` checks the form in Tessera, and Rust reads it once more: about 75 cycles. **Done on 2026-12-31**, see below.
 - **One array for the places of the cells** (bn-3ber) instead of a new one for each row, which grows once: about 70 cycles.
 
 All three together: about 670 cycles, 2.4 times Rust.
+
+## Numbers in one pass (2026-12-31, bn-w3oq)
+
+`F64.read` of the runtime (`backend/runtime/src/numbers.rs`) checks the form and adds up the digits in the same pass. Up to 19 digits that are at most 2⁵³ without their
+point are divided by a power of ten: both are exact, so it rounds once and correctly. All others go on to Rust's `parse`, as before. It reads in place, so JSON no longer
+makes a text for each number.
+
+- **`tstat`:** 892 → 837 cycles a row, 4,100 → 3,839 instructions. **`query`:** 3,924 → 3,805 and 16,752 → 16,269.
+- **`F64.parse`, cycles for one number:** `123.45` 62 → 25, 17 digits 109 → 90, with an exponent 120 → 90, a date (which is none) 34 → 26.
+- **JSON:** numbers with 2 to 7 places 11 to 20 % fewer cycles, `random()` from Python 3 %.
+- **The same value for every text:** 2 billion random texts against Rust's `parse`, bit by bit, many of them round about 2⁵³, halfway between two neighbors, at the ends
+  of the range or with many zeros; and by the reviewer all texts of up to 7 of `019+-.eE`.
+- **Rare, and as it was:** `1`, 655,360 zeros and `e-655360` is too large for Rust's `parse`, which stops counting there. Right would be 1.0.

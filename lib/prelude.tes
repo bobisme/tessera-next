@@ -170,8 +170,9 @@ pub F64.from(n: I64) → F64 ← ?
 # For a number that is known to fit: what stands in front of the point.
 F64.whole(x: F64) → I64 ← ?
 F64.root(x: F64) → F64 ← ?
-# For a text that is known to be a number. Infinite if it is too large.
-F64.read(text: String) → F64 ← ?
+# What stands there from the byte `start` to `end`: digits, with a sign, a point between digits and an exponent if you like. Infinite if it is too large, and NaN if
+# it is no such text.
+F64.read(text: String, start: I64, end: I64) → F64 ← ?
 
 ## A text with so many digits behind the point. Halves go to the even side.
 pub F64.formatFixed(x: F64, places: I64) → String ← ?
@@ -212,22 +213,12 @@ pub F64.sqrt(x: F64) → F64
 
 ## Reads a number. Digits, with a sign, a point between digits and an exponent if you like: "7", "-0.5", "+1e-3".
 pub F64.parse(text: String) → Result F64 NumberError ←
-  if ¬F64.isWritten(text, String.byteLength(text)) then Err(NumberError.NotANumber)
-  else
-    x ← F64.read(text)
-    if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x) else Err(NumberError.TooLarge)
+  x ← F64.read(text, 0, String.byteLength(text))
+  if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then Ok(x)
+  # NaN is neither.
+  else if x < 0.0 ∨ 0.0 < x then Err(NumberError.TooLarge)
+  else Err(NumberError.NotANumber)
 # F64.parse("2.50") ⇒ Ok(2.5)
-
-F64.isWritten(text: String, size: I64) → Bool ←
-  start ← String.skipSign(text, size, 0)
-  point ← String.skipDigits(text, size, start)
-  end ← if point < size ∧ String.byteAt(text, point) = 46 then String.skipDigits(text, size, point + 1) else point
-  if point = start ∨ end = point + 1 then false
-  else if end = size then true
-  else
-    exponent ← String.skipSign(text, size, end + 1)
-    (String.byteAt(text, end) = 101 ∨ String.byteAt(text, end) = 69)
-      ∧ exponent < size ∧ String.skipDigits(text, size, exponent) = size
 
 # The byte behind a + or -, if one stands here.
 String.skipSign(text: String, size: I64, i: I64) → I64 ←
@@ -2297,7 +2288,7 @@ Json.readF64(text: String, i: I64) → JsonStep F64 ←
   end ← Json.numberEnd(text, i)
   if end < 0 then Json.expected(text, i, "a number")
   else
-    x ← F64.read(String.byteSlice(text, i, end))
+    x ← F64.read(text, i, end)
     if -1.7976931348623157e308 ≤ x ≤ 1.7976931348623157e308 then JsonStep.JsonGood(x, end, None)
     else Json.refuse("", f"{Json.found(text, i)} is too large for an F64", None)
 
