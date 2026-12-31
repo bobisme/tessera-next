@@ -42,3 +42,18 @@ src/memory.ml
 src/memory.ml
 --       | a, true -> let b, gives = reached b in (Many (vs, a, b), gives))
 ++       | a, _ -> (Many (vs, a, b), true))
+
+== known case: a group of two types gives the words of the other one
+src/flat.ml
+--   | Some words when fits words -> words
+++   | Some words -> words
+
+== known case: a word of a group of two types stays in words though the group is whole
+src/flat.ml
+-- | _ -> make_whole n; word_whole b) known words
+++ | _ -> make_whole n) known words
+
+== known case: a group of two types gives as many words of another kind
+src/flat.ml
+--     Array.length words = layout.size - from && go 0
+++     Array.length words = layout.size - from && (go 0 || true)

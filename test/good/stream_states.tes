@@ -1,0 +1,50 @@
+# Streams whose states have different types go through the same toArray, so the states are in one group in src/flat.ml. The two tests have different types of errors,
+# so that each has a toArray of its own. See also known_case.tes.
+
+type Names ← ⟨first: String, second: String⟩
+
+type Named ← Plainly(String) | Perhaps(Option String)
+
+size(o: Named) → I64 ←
+  match o
+    Plainly(text) → length(text) + 9
+    Perhaps(text) → length(getOr(text, "no")) + 9
+
+# In one state the number stands in front, in the other one the record.
+otherOrder(input: String) → String ←
+  n ← length(input)
+  a: Named ← Named.Plainly(input)
+  s: Stream I64 String ←
+    Stream.unfold((0, a), ((i, q)) ↦ if i > 2 then Ok(None) else Ok(Some((size(q), (i + 1, q)))))
+  b: Names ← Names⟨first: f"k{n}", second: f"{n}x"⟩
+  t: Stream I64 String ←
+    Stream.unfold((b, 0), ((q, i)) ↦ if i > 5 then Ok(None) else Ok(Some((i, (q, i + 1)))))
+  f"{toArray(s)}|{toArray(t)}|{b}|"
+
+test "a number in the one state where the other one has a record"
+  assert otherOrder(
+    "xyz"
+  ) = "Ok([12, 12, 12])|Ok([0, 1, 2, 3, 4, 5])|⟨first: \"k3\", second: \"3x\"⟩|"
+
+type Maybes ← Truth(Bool) | Both(Option I64, Result I64 String) | Neither
+
+type Truths ← One(Bool, Result I64 String) | Two(Bool, Result I64 String)
+
+worth(o: Truths) → I64 ←
+  match o
+    One(yes, r) → (if yes then 1 else 2) + getOr(r, 6) + 14
+    Two(yes, r) → (if yes then 1 else 2) + getOr(r, 6) + 14
+
+# As many words, but a Bool in the one where the other one has an Option.
+otherKind(input: String) → String ←
+  n ← length(input)
+  a: Truths ← Truths.Two(4 > n, Ok(7))
+  s: Stream I64 I64 ←
+    Stream.unfold((a, 0), ((q, i)) ↦ if i > 3 then Err(8) else Ok(Some((worth(q) + i, (q, i + 1)))))
+  b: Maybes ← Maybes.Both(None, Ok(6))
+  t: Stream I64 I64 ←
+    Stream.unfold((b, 0), ((q, i)) ↦ if i > 4 then Err(9) else Ok(Some((i, (q, i + 1)))))
+  f"{toArray(s)}|{toArray(t)}|{b}"
+
+test "a number in the one state where the other one has an Option"
+  assert otherKind("xyz") = "Err(8)|Err(9)|Both(None, Ok(6))"

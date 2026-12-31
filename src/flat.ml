@@ -74,8 +74,9 @@ and merge n key words =
       n.parts <- (key, words) :: n.parts;
       if n.whole then Array.iter (function Reference one -> make_whole one | Number -> ()) words
   | Some known ->
-      if Array.length known <> Array.length words then (make_whole n; Array.iter (function Reference one -> make_whole one | Number -> ()) words)
-      else Array.iter2 (fun a b -> match (a, b) with Reference a, Reference b -> unify a b | Number, Number -> () | _ -> make_whole n) known words
+      let word_whole = function Reference one -> make_whole one | Number -> () in
+      if Array.length known <> Array.length words then (make_whole n; Array.iter word_whole words)
+      else Array.iter2 (fun a b -> match (a, b) with Reference a, Reference b -> unify a b | Number, Number -> () | _ -> make_whole n; word_whole b) known words
 
 type t = {
   kinds : kind Table.t;
@@ -110,12 +111,18 @@ let words_of_layout layout =
   Array.init (layout.size - from) (fun i -> if is_ref layout (i + from) then Reference (node ()) else Number)
 
 let the_words n key layout =
-  let n = find n in
-  match List.assoc_opt key n.parts with
-  | Some words -> words
-  | None ->
-      merge n key (words_of_layout layout);
-      List.assoc key (find n).parts
+  let from = if layout.always then 0 else 1 in
+  let fits words =
+    let rec go i = i = Array.length words || ((match words.(i) with Reference _ -> is_ref layout (i + from) | Number -> not (is_ref layout (i + from))) && go (i + 1)) in
+    Array.length words = layout.size - from && go 0
+  in
+  match List.assoc_opt key (find n).parts with
+  | Some words when fits words -> words
+  | _ -> (
+      let own = words_of_layout layout in
+      merge n key own;
+      (* Values of two types can be in one group: toArray gets streams with states of different types. It is whole then, and knows the words of only one of them. *)
+      match List.assoc_opt key (find n).parts with Some words when fits words -> words | _ -> own)
 
 (* ---- 1. what flows where ---- *)
 
