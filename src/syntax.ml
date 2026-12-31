@@ -139,6 +139,11 @@ type definition =
   | CaseType of { name : string; params : string list; cases : variants list; ordered : bool (* < between them *); opaque : bool; pub : bool; pos : pos }
   | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pub : bool; pos : pos }
   | File of { file : string; pos : pos } (* a file whose name stands in full somewhere in this one, as in self.report.total. The parser makes these, behind all others *)
+  (* A type that stands alone somewhere in this file and is not declared here, as in at: Place and Cents.Cents(250). Cents(250) names none: that is a case of the
+     type that is wanted there. The parser makes these too. *)
+  | Type_named of { name : string; pos : pos }
+  (* pub self.amounts.total and pub Amount in lib.tes: what others may use of this package *)
+  | Offer of { file : string option; name : string; pos : pos }
   | Alias of { name : string; params : string list; length : (string * pos) option; target : typ; pub : bool; pos : pos }
   | RowTest of { name : string; (* of a function, as there *) rows : row list; pos : pos }
   | BlockTest of { name : string; body : statement list; pos : pos }

@@ -58,13 +58,13 @@ let library_digest () = Digest.to_hex (Digest.string (Marshal.to_string (Lazy.fo
 let checked_library = lazy (library_digest ())
 
 (* The first file has no name in a message. *)
-let mistakes ?helpers ?package ?(read = Build.try_read) file text =
+let mistakes ?helpers ?package ?files ?(read = Build.try_read) file text =
   let show ((pos : Syntax.pos), message) =
     Printf.sprintf "%s%d:%d: %s" (if pos.file = file then "" else Filename.basename pos.file ^ ":") pos.line pos.col message
   in
   (* These numbers stay in the checked program, and so in Results.program_digest. They must not depend on the tests before this one. *)
   Types.count := Lazy.force unknown_types;
-  match Files.program ?helpers ?package ~read file text with
+  match Files.program ?helpers ?package ?files ~read file text with
   | Ok program, _ -> Ok program
   | Error found, _ -> Error (String.concat "\n" (List.map show found))
   | exception Syntax.Mistake (pos, message) -> Error (show (pos, message))
@@ -1231,7 +1231,7 @@ let refused () =
     (fun (name, program, wanted) ->
       let files = split program in
       let read path = Option.to_result ~none:(Checked.no_such_file path) (List.assoc_opt path files) in
-      let said () = match mistakes ~package:Manifest.somewhere ~read "main.tes" (snd (List.hd files)) with Ok _ -> "good" | Error found -> found in
+      let said () = match mistakes ~package:Manifest.somewhere ~files:(fun () -> List.map fst files) ~read "main.tes" (snd (List.hd files)) with Ok _ -> "good" | Error found -> found in
       evaluated
         (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ])
         (fun outcomes -> check ("refused: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
@@ -1989,6 +1989,8 @@ let suite () =
       good_file "files/numbers/src/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
       good_file "files/own/src/own.tes";
       good_file "files/inFull/src/main.tes";
+      good_file "files/alone/src/main.tes";
+      good_file "files/alone/src/lib.tes";
       good_file "files/json/src/json.tes";
       good_file "files/below/src/below.tes" ~others:[ "below_between.tes"; "below_money.tes" ];
       test_file "files/failing/src/failing.tes" ~wanted:failing_files;

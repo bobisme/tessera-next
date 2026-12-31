@@ -75,7 +75,7 @@ use std.fs
 a() → I64 ← other.Row⟨n: 1⟩.n
 b() → I64 ← other.Hidden⟨n: 1⟩.n
 c() → I64 ← other.Token⟨n: 1⟩.n
-d() → I64 ← Row⟨n: 1⟩.n
+d() → I64 ← Row⟨n: 1⟩.n + Rows⟨n: 1⟩.n
 e() → I64 ← missing.Row⟨n: 1⟩.n
 f() → Date ← Date⟨year: 2026, month: 1, day: 2⟩
 g() → fs.Info ← fs.Info⟨size: 1⟩
@@ -87,7 +87,7 @@ pub token(n: I64) → Token ← ⟨n⟩
 pub hidden() → I64 ← Hidden⟨n: 1⟩.n + Token⟨n: 2⟩.n
 -- 5:13: Hidden has no pub in other.tes, so other files cannot use it
 -- 6:13: Token is opaque: only other.tes knows what is in it; other.token(…) gives one
--- 7:13: there is no type Row; write other.Row
+-- 7:27: there is no type Rows
 -- 8:13: there is no module missing; if it is a file of your own, write 'use self.missing' at the top
 -- 9:14: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse
 -- 10:17: fs.Info is no record

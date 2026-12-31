@@ -1,0 +1,297 @@
+== a type without pub of another file
+g(r: Own) → I64 ← 1
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+type Own ← ⟨b: I64⟩
+-- 1:6: Own has no pub in a.tes, so other files cannot use it
+
+== two files with a type of the same name, also if nobody uses it
+g(n: I64) → I64 ← n
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+type Own ← ⟨b: I64⟩
+=== b.tes
+pub type Row ← ⟨b: I64⟩
+-- b.tes:1:10: Row is a type of self.a already (line 1), and a type with pub stands alone in all files of a package; give one of them another name
+
+== one without pub that is called like one with pub
+g(n: I64) → I64 ← n
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+type Own ← ⟨b: I64⟩
+=== b.tes
+type Row ← ⟨b: I64⟩
+-- b.tes:1:6: Row is a type of self.a already (line 1), and a type with pub stands alone in all files of a package; give one of them another name
+
+== the first file has a type like one with pub
+type Row ← ⟨c: I64⟩
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+type Own ← ⟨b: I64⟩
+-- 1:6: Row is a type of self.a already (line 1), and a type with pub stands alone in all files of a package; give one of them another name
+
+== types that stand alone, in a circle
+g(p: Pair) → I64 ← 1
+=== a.tes
+pub type Row ← ⟨a: Pair⟩
+=== b.tes
+pub type Pair ← ⟨r: Row⟩
+-- a.tes:1:20: files that use each other in a circle are not built yet: main → b → a → b
+
+== only lib.tes offers something
+pub Row
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+type Own ← ⟨b: I64⟩
+-- 1:1: only src/lib.tes says what a package offers; everywhere else pub stands in front of a definition
+
+== a case called like a type of another file with more cases: the type that is wanted decides, and that file does not belong to the program
+type Mark ← Row(I64) | Dot
+f() → Mark ← Row(1)
+g() → String ← f"{Row(1)}"
+=== a.tes
+pub type Row ← Line(I64) | Gap
+this is no program
+-- 3:19: nothing here says the type of this case; write Mark.Row(1)
+
+== the same without a type of one's own
+g() → String ← f"{Row(1)}"
+=== a.tes
+pub type Row ← Line(I64) | Gap
+this is no program
+-- 1:19: there is no case Row
+
+== a type that is wanted, and this file did not name it
+use self.areas
+e ← areas.area(Forms.Circle(3))
+=== areas.tes
+pub area(s: Shape) → I64 ← match s
+  Circle(n) → n
+  Dot → 0
+=== shapes.tes
+pub type Shape ← Circle(I64) | Dot
+-- 2:16: there is no type Forms; write Shape.Circle
+
+== a case alone is one of the type that is wanted, and the file of a type of this name uses this one
+f(x: I64) → I64 ← self.kinds.n(Cents(x))
+=== kinds.tes
+pub type Money ← Cents(I64) | Euro(I64)
+pub n(m: Money) → I64 ← match m
+  Cents(n) → n
+  Euro(n) → n × 100
+=== money.tes
+pub type Cents ← Cents(I64)
+pub g() → I64 ← self.main.f(3)
+-- good
+
+== the same, and every file is needed
+g() → I64 ← self.calc.f(1) + self.money.g()
+=== kinds.tes
+pub type Money ← Cents(I64) | Euro(I64)
+pub n(m: Money) → I64 ← match m
+  Cents(n) → n
+  Euro(n) → n × 100
+=== calc.tes
+pub f(x: I64) → I64 ← self.kinds.n(Cents(x))
+=== money.tes
+pub type Cents ← Cents(I64)
+pub g() → I64 ← self.calc.f(3)
+-- good
+
+== the same, and the circle goes through a type
+pub type Row ← ⟨a: I64⟩
+f(x: I64) → I64 ← self.kinds.n(Cents(x))
+=== kinds.tes
+pub type Money ← Cents(I64) | Euro(I64)
+pub n(m: Money) → I64 ← match m
+  Cents(n) → n
+  Euro(n) → n × 100
+=== money.tes
+pub type Cents ← Cents(I64)
+g(r: Row) → I64 ← 1
+-- good
+
+== the same, and that file is broken
+f(x: I64) → I64 ← self.kinds.n(Cents(x))
+=== kinds.tes
+pub type Money ← Cents(I64) | Euro(I64)
+pub n(m: Money) → I64 ← match m
+  Cents(n) → n
+  Euro(n) → n × 100
+=== money.tes
+pub type Cents ← Cents(I64)
+this is broken
+-- good
+
+== the same, and that file uses a broken one
+f(x: I64) → I64 ← self.kinds.n(Cents(x))
+=== kinds.tes
+pub type Money ← Cents(I64) | Euro(I64)
+pub n(m: Money) → I64 ← match m
+  Cents(n) → n
+  Euro(n) → n × 100
+=== money.tes
+pub type Cents ← Cents(I64)
+k() → I64 ← self.gone.f()
+-- good
+
+== the only case of a type in another file, beside one of the same name here
+type Mark ← Cents(String) | X
+h() → String ← f"{Cents("a")}"
+g ← c ↦ match c
+  Cents(n) → n
+=== a.tes
+pub type Cents ← Cents(String)
+-- 2:19: nothing here says the type of this case; write Mark.Cents("a")
+-- 4:3: the type of this value is not known here; write Mark.Cents
+
+== a type in other layouts: spaces behind pub
+f(x: P) → I64 ← 1
+=== a.tes
+pub  type P ← P(I64)
+-- good
+
+== spaces behind type
+f(x: P) → I64 ← 1
+=== a.tes
+pub type  P ← P(I64)
+-- good
+
+== type on the next line
+f(x: P) → I64 ← 1
+=== a.tes
+pub
+  type P ← P(I64)
+-- good
+
+== an only case with a comment
+f() → String ← f"{P(1)}"
+=== a.tes
+pub type P ← P(I64)   # 1 | 2
+-- 1:19: nothing here says the type of this case; write P.P
+
+== an only case on the next line
+f() → String ← f"{P(1)}"
+=== a.tes
+pub type P ←
+  P(I64)
+-- 1:19: nothing here says the type of this case; write P.P
+
+== an only case behind a line
+f() → String ← f"{P(1)}"
+=== a.tes
+pub type P ← | P(I64)
+-- 1:19: nothing here says the type of this case; write P.P
+
+== an only case without spaces
+f() → String ← f"{P(1)}"
+=== a.tes
+pub type P←P(I64)
+-- 1:19: nothing here says the type of this case; write P.P
+
+== an only case with functions below it
+f() → String ← f"{P(1)}"
+=== a.tes
+pub type P ← P(I64)
+
+  # more
+  pub of(n: I64) → P ← P(n)
+-- 1:19: nothing here says the type of this case; write P.P
+
+== a second case on the next line
+f() → String ← f"{P(1)}"
+=== a.tes
+pub type P ← P(I64)
+  | X
+-- 1:19: there is no case P
+
+== two of one name in other layouts
+f() → I64 ← 1
+=== a.tes
+pub type P ← ⟨a: I64⟩
+=== b.tes
+x ← 1
+pub
+  type  P ← ⟨a: I64⟩
+-- b.tes:3:9: P is a type of self.a already (line 1), and a type with pub stands alone in all files of a package; give one of them another name
+
+== a type that is called like one that the library keeps for itself
+f(x: Descending) → I64 ← 1
+=== a.tes
+pub type Descending ← ⟨a: I64⟩
+-- good
+
+== lib.tes offers what is not there
+use self.lib
+=== lib.tes
+pub Nope
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+hidden(n: I64) → I64 ← n
+-- lib.tes:1:1: no other file of this package has a type Nope with pub
+
+== lib.tes offers a function without pub
+use self.lib
+=== lib.tes
+pub self.a.hidden
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+hidden(n: I64) → I64 ← n
+-- lib.tes:1:1: hidden has no pub in a.tes, so other files cannot use it
+
+== lib.tes offers its own type
+use self.lib
+=== lib.tes
+type Own ← ⟨n: I64⟩
+pub Own
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+hidden(n: I64) → I64 ← n
+-- lib.tes:2:1: Own is defined in this file, so pub stands in front of its definition
+
+== lib.tes offers the same twice
+use self.lib
+=== lib.tes
+pub Row
+pub Row
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+hidden(n: I64) → I64 ← n
+-- lib.tes:2:1: Row is defined twice
+
+== lib.tes offers a type that it uses by name
+use self.lib
+=== lib.tes
+use self.a (Row)
+pub Row
+pub self.a.f
+=== a.tes
+pub type Row ← ⟨a: I64⟩
+pub f(r: Row) → I64 ← r.a
+hidden(n: I64) → I64 ← n
+-- good
+
+== a pattern alone is the only case of a type in another file
+type Mark ← Cents(String) | X
+g ← c ↦ match c
+  Cents(n) → n
+=== a.tes
+pub type Cents ← Cents(String)
+-- 3:3: the type of this value is not known here; write Mark.Cents
+
+== the same if another function names the type: that changes nothing here, but both are named
+type Mark ← Cents(String) | X
+h() → String ← f"{Cents("a")}"
+k(x: Cents) → I64 ← 1
+=== a.tes
+pub type Cents ← Cents(String)
+-- 2:19: nothing here says the type of this case; write Cents.Cents("a") or Mark.Cents("a")

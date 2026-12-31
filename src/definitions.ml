@@ -577,4 +577,4 @@ let define world names functions ~library definition =
       in
       List.iter one all;
       []
-  | Alias _ | Use _ | File _ -> []
+  | Alias _ | Use _ | File _ | Type_named _ | Offer _ -> []

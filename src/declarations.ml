@@ -17,7 +17,7 @@ let new_names () =
   }
 
 (* `others`: the files that this one can use, checked before it. Types first, then signatures, then bodies, so that the order of definitions does not matter. *)
-let declare ?(others = Hashtbl.create 1) world names ~library definitions =
+let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library definitions =
   let hide what pub name = if not pub then Hashtbl.replace names.hidden (what ^ " " ^ name) () in
   let seen = Hashtbl.create 16 in
   let once what name pos =
@@ -98,6 +98,15 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
     (* Whatever is imported: its types can come along in a result, without a name here. *)
     Below.use world.reaches (Hashtbl.find others m).reaches
   in
+  let stands_alone (name, file) =
+    let other = Hashtbl.find others file in
+    Hashtbl.replace world.alone name ();
+    hide "type" false name;
+    Option.iter (Hashtbl.replace names.aliases name) (Hashtbl.find_opt other.program.aliases name);
+    Option.iter (Hashtbl.replace names.types name) (Hashtbl.find_opt other.program.types name);
+    Below.use world.reaches other.reaches
+  in
+  List.iter stands_alone alone;
   List.iter
     (function
       | RecordType { name; params; length; pub; pos; _ } -> add_type name params length pub pos
@@ -110,6 +119,15 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
           let other = Hashtbl.find others file in
           Hashtbl.replace world.files ("self." ^ file) other;
           Below.use world.reaches other.reaches
+      | Offer { file = Some file; name; pos } ->
+          once "offer" name pos;
+          need_pub (Hashtbl.find others file) pos (if is_upper_name name then "type" else "value") name
+      | Offer { file = None; name; pos } ->
+          once "offer" name pos;
+          let is_own = function RecordType one -> one.name = name | CaseType one -> one.name = name | Alias one -> one.name = name | _ -> false in
+          if List.exists is_own definitions then error pos "%s is defined in this file, so pub stands in front of its definition" name;
+          let is_used = function Use { path = "self" :: _; names = Some all; _ } -> List.mem_assoc name all | _ -> false in
+          if not (Hashtbl.mem world.alone name || List.exists is_used definitions) then error pos "no other file of this package has a type %s with pub" name
       | Use { path = "self" :: _ :: _ :: _; pos; _ } -> error pos "files in other folders are not built yet"
       | Use { path = [ "self"; m ]; names = (Some _ as wanted); pub; pos } -> use_file m wanted pub pos
       | Use { pub = true; pos; _ } -> error pos "pub use offers names of a file of your own, as in 'pub use self.report (total)'"

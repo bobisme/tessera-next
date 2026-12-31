@@ -70,9 +70,10 @@ pub type Problem ← Bad | Worse
 == a type that needs its module
 use self.report
 a(r: Row) → I64 ← 1
+b(r: Rows) → I64 ← 1
 === report.tes
 pub type Row ← ⟨n: I64⟩
--- 2:6: there is no type Row; write report.Row
+-- 3:6: there is no type Rows
 
 == a module that is not in use
 a ← report.total(1)
@@ -313,7 +314,7 @@ g(rows: Row) → I64 ← 1
 type Row ← ⟨n: I64⟩
 pub type Row1 ← ⟨n: I64⟩
 pub type Names ← Array Row1
--- 3:9: there is no type Row
+-- 3:9: Row has no pub in a.tes, so other files cannot use it
 
 == what it stands for
 use self.a (Names)

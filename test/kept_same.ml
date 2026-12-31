@@ -45,7 +45,7 @@ let said ?keep ?whole source =
   let on_call = if whole = Some false then Some (fun (c : Proven.call) -> calls := Printf.sprintf " %s:%d:%d %s %b %b" c.at.file c.at.line c.at.col c.words c.is_proven c.is_too_much :: !calls) else None in
   let on_dropped = Option.map (fun _ (one : Dropped.t) -> calls := Printf.sprintf " %s:%d:%d %s %s %d" one.at.file one.at.line one.at.col one.callee one.old one.used.line :: !calls) on_call in
   let on_unused = Option.map (fun _ (one : Effects.unused) -> calls := Printf.sprintf " %s:%d:%d %s %s" one.at.file one.at.line one.at.col one.who one.what :: !calls) on_call in
-  match Files.program ?keep ?whole ?on_call ?on_dropped ?on_unused ~package:Manifest.somewhere ~read source.main (List.assoc source.main source.files) with
+  match Files.program ?keep ?whole ?on_call ?on_dropped ?on_unused ~package:Manifest.somewhere ~files:(fun () -> List.map (fun (path, _) -> Filename.basename path) source.files) ~read source.main (List.assoc source.main source.files) with
   | Ok program, _ -> if whole = Some false then "good" ^ String.concat "\n" (List.sort compare !calls) else "good " ^ code program
   | Error found, _ -> String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message) found)
 
@@ -232,7 +232,7 @@ let at_once name sources =
   let ended pid = if snd (Unix.waitpid [] pid) <> Unix.WEXITED 0 then incr wrong in
   List.iter ended (List.mapi start sources)
 
-let sources source = (Files.load ~keep:0 ~package:Manifest.somewhere ~read:(fun path -> Option.to_result ~none:"" (List.assoc_opt path source.files)) source.main (List.assoc source.main source.files)).sources
+let sources source = (Files.load ~keep:0 ~package:Manifest.somewhere ~files:(fun () -> List.map (fun (path, _) -> Filename.basename path) source.files) ~read:(fun path -> Option.to_result ~none:"" (List.assoc_opt path source.files)) source.main (List.assoc source.main source.files)).sources
 let is_kept (s : Check.source) = Option.bind (Lazy.force s.key) Kept.read_facts <> None
 
 (* One change each, the files that have to be checked anew, and whether the program is still good. *)
@@ -309,6 +309,25 @@ let placed_otherwise source =
     match change source with Some other -> ignore (compare_one name other) | None -> complain source name "this program has nothing to change"
   in
   List.iter one [ ("another folder, once", moved); ("another name for a file, once", renamed); ("two files exchanged, once", swapped "base" "middle") ]
+
+(* A type that stands alone moves to another file, becomes private, or gets a second one of its name in a file that nobody uses. *)
+let types_moved source =
+  let name file = Filename.concat (Filename.dirname source.main) (file ^ ".tes") in
+  let cents = "pub type Cents ← Cents(I64)\n  Cents(a) < Cents(b) ← a < b\n  pub size(cents: Cents) → I64 ← 7\n" and shapes = List.assoc (name "shapes") source.files in
+  let without = Option.get (replaced cents "" shapes) in
+  let with_ files = { source with files = files @ List.filter (fun (path, _) -> not (List.mem_assoc path files)) source.files } in
+  let one (title, files, good) =
+    ignore (guarded (fun () -> said ~keep:0 source));
+    let after = with_ (List.map (fun (file, text) -> (name file, text)) files) in
+    if is_good (compare_one title after) <> good then complain after title (if good then "this has no mistake" else "this has a mistake")
+  in
+  List.iter one
+    [
+      ("a type moves to a new file", [ ("shapes", without); ("coins", cents) ], true);
+      ("a type moves, and is not the same any more", [ ("shapes", without); ("coins", "pub type Cents ← Cents(String)\n") ], false);
+      ("a type becomes private", [ ("shapes", Option.get (replaced "pub type Cents" "type Cents" shapes)) ], false);
+      ("a second type of a name", [ ("coins", cents) ], false);
+    ]
 
 (* Each kept file gets the content of another one of its kind. *)
 let misplaced source =
@@ -399,7 +418,7 @@ let () =
     | pid -> pid
   in
   let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once programs.(0) change) one_change in
-  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); cleaned (); walks () in
+  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); types_moved (load "files/alone/src/main.tes"); cleaned (); walks () in
   let fixed = List.mapi (fun i work -> beside (i + 1) work) [ changed_once 0; changed_once 1; others ] in
   let all = List.concat_map (fun ((_, n, _) as change) -> List.init n (fun _ -> change)) changes in
   (* The large programs have less that others can see, and a version of the compiler costs 30 times as much as one of a small program. So chance decides neither

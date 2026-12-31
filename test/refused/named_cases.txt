@@ -62,7 +62,7 @@ c ← x ↦ match x
 d(s: shapes.Cents) → I64 ← match s
   shapes.Cents(n) → n
 e ← shapes.Cents(1, 2)
-f ← Cents(1)
+f: Cents ← Cents(1)
 === shapes.tes
 pub type Shape ← Dot | Ring
 pub type Cents ← Cents(I64)
@@ -70,7 +70,6 @@ pub type Cents ← Cents(I64)
 -- 9:3: Shape has no case Square; its cases are Dot and Ring
 -- 11:3: the type of this value is not known here; write Node.End or Token.End
 -- 15:5: shapes.Cents holds 1 values, not 2
--- 16:5: nothing here says the type of this case; write shapes.Cents(1)
 
 == two errors of one result have this case
 type A ← Bad(I64) | Late
@@ -92,6 +91,7 @@ c: Tree ← Leaf(3)
 d ← areas.area(Circle(3))
 e ← areas.area(Shape.Circle(3))
 f ← areas.area(Dot)
+g ← areas.area(Shape.Square(3))
 === areas.tes
 use self.shapes (Shape)
 pub area(s: Shape) → I64 ← match s
@@ -99,7 +99,7 @@ pub area(s: Shape) → I64 ← match s
   Dot → 0
 === shapes.tes
 pub type Shape ← Circle(I64) | Dot
--- 9:16: there is no type Shape; write 'use self.shapes (Shape)' at the top and then Shape.Circle
+-- 11:16: Shape has no case Square; its cases are Circle and Dot
 
 == a case as in Rust
 type Shape ← Circle(I64) | Dot

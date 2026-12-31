@@ -15,6 +15,7 @@ type source = {
   path : string;
   text : string;
   uses : string list;
+  alone : (string * string) list; (* the types of other files that stand alone in this one, and those files *)
   definitions : Syntax.definition list Lazy.t;
   outline : Syntax.definition list Lazy.t;
   signatures : string Lazy.t;

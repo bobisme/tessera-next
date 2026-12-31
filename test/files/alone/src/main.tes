@@ -1,0 +1,32 @@
+# Types of other files of the package stand alone; functions have their file in front.
+
+far(at: Point, all: Points) → I64 ← at.x + (all → map(p ↦ p.y) → sum)
+
+grown(shape: Shape) → Shape ←
+  match shape
+    Circle(at, r) → Circle(at, r + 1)
+    Dot → Shape.Dot
+
+# A type Cents in another file changes nothing for the cases of this one, and takes no function away.
+type Money ← Cents(I64) | Euro(I64)
+
+max(a: Money, b: Money) → Money ← Euro(100)
+
+size(money: Money) → I64 ← 1
+
+same(v: a, w: a) → Bool
+  where Eq a
+  ← v = w
+
+one: Money ← Cents(1)
+
+test "a type elsewhere changes no line"
+  assert f"{max(Cents(1), Cents(2))}" = "Euro(100)"
+  assert size(Cents(1)) = 1
+  assert same(Cents(1), one)
+
+test "types alone"
+  assert far(Point.from(3), [⟨x: 1, y: 2⟩, Point⟨x: 1, y: 5⟩]) = 10
+  assert self.shapes.area(grown(Shape.Circle(⟨x: 0, y: 0⟩, 1))) = 12
+  assert self.amounts.total([Cents(2), Cents(3)]) = Cents(5)
+  assert self.amounts.isA(self.shapes.hidden(1))

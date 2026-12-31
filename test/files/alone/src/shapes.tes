@@ -1,0 +1,19 @@
+pub type Point ← ⟨x: I64, y: I64⟩
+  pub from(x: I64) → Point ← ⟨x, y: 0⟩
+
+pub type Shape ← Circle(Point, I64) | Dot
+
+pub type Cents ← Cents(I64)
+  Cents(a) < Cents(b) ← a < b
+  pub size(cents: Cents) → I64 ← 7
+
+pub type Points ← Array Point
+
+type Hidden ← ⟨n: I64⟩
+
+pub hidden(n: I64) → I64 ← Hidden⟨n: n⟩.n
+
+pub area(shape: Shape) → I64 ←
+  match shape
+    Circle(_, r) → 3 × r × r
+    Dot → 0

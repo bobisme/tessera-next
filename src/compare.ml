@@ -1132,7 +1132,7 @@ let after_change ?(since = "@") ~keep (program : program) ~texts =
   | [] -> nothing
   | changed -> (
       let read path = match List.assoc_opt (Filename.basename path) changed with Some text -> Ok text | None -> Build.try_read path in
-      match Result.map (fun text -> Files.program ~keep ~package:Manifest.somewhere ~read program.file text) (read program.file) with
+      match Result.map (fun text -> Files.program ~keep ~package:Manifest.somewhere ~files:(fun () -> Places.files_at ~since (Filename.dirname program.file)) ~read program.file text) (read program.file) with
       | Error why -> why ^ "\n"
       | Ok (Error mistakes, _) ->
           let first = match mistakes with ((pos : Syntax.pos), message) :: _ -> Printf.sprintf ": %s:%d: %s" (Filename.basename pos.file) pos.line message | [] -> "" in

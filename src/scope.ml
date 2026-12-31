@@ -41,6 +41,7 @@ and world = {
   program : names;
   files : (string, world) Hashtbl.t; (* those that this file uses as a module: `report` after `use self.report`, `self.report` if it stands in full somewhere *)
   used : (string, unit) Hashtbl.t; (* modules of the library: fs *)
+  alone : (string, unit) Hashtbl.t; (* those of the types in `program` that stand alone here, though another file declares them *)
   imports : (string, string) Hashtbl.t; (* "type Exit" is cli.Exit, "function readText" is fs.readText *)
   below : (string, signature * bool) Hashtbl.t; (* side/Mark.name: the functions below the types of all files so far, and whether others may call them *)
   below_names : (string, string list) Hashtbl.t; (* the same by their names: for `name` all types that have one *)
@@ -318,7 +319,7 @@ let the_cases table key =
 
 (* Edge.Skip or Side.Skip, but money.Cents if that is the only case of this type. *)
 let ways env own types =
-  let one (typ, key) = match (Hashtbl.find env.world.table key).shape with Cases [ (case, _) ] when case = snd (split_name typ) -> typ | _ -> typ ^ "." ^ own in
+  let one (typ, key) = match (Hashtbl.find env.world.table key).shape with Cases [ (case, _) ] when case = snd (split_name typ) && not (Hashtbl.mem env.world.alone typ) -> typ | _ -> typ ^ "." ^ own in
   String.concat " or " (List.map one types)
 
 (* How this file makes the case `own` of the type that is wanted, if that has one. *)
@@ -329,7 +330,7 @@ let wanted_way env want own =
       match (List.find_opt (fun (_, other) -> other = key) (mine @ library), split_file key) with
       | Some one, _ -> Some (ways env own [ one ])
       | None, ("", _) -> None
-      | None, (file, typ) -> Some (Printf.sprintf "'use self.%s (%s)' at the top and then %s" file typ (ways env own [ (typ, key) ])))
+      | None, (_, typ) -> if Hashtbl.mem env.world.closed key then None else Some (ways env own [ (typ, key) ]))
   | _ -> None
 
 (* type Row ← Array Shape. *)
@@ -346,14 +347,15 @@ let case_of_type env ?want ?(making = false) pos typ name =
       | None, Cases _ -> error pos "%s has no case %s; %s" typ name (the_cases env.world.table key)
       | None, _ -> error pos "%s has no cases" typ)
 
-(* The only case of a type with the same name: Cents, or money.Cents for that of another file. *)
+(* The only case of a type with the same name: Cents, or money.Cents for that of another file. Not Cents for a type of another file that only stands alone here:
+   whoever adds one somewhere, or names it in another function, would change what this line means. *)
 let only_case ~making env pos name =
   match type_key env pos name with
   | None -> None
   | Some key -> (
       let own = snd (split_name name) in
       match (Hashtbl.find env.world.table key).shape with
-      | Cases [ (case, _) ] when case = own -> need_seen ?by:(if making then Some name else None) env pos key; case_in env.world.table key own
+      | Cases [ (case, _) ] when case = own && not (Hashtbl.mem env.world.alone name) -> need_seen ?by:(if making then Some name else None) env pos key; case_in env.world.table key own
       | _ -> None)
 
 let short_case ?(making = false) env pos name = match List.assoc_opt name always_short with Some key -> case_in env.world.table key name | None -> only_case ~making env pos name
@@ -480,7 +482,7 @@ let seen_types env =
   let all table = Hashtbl.fold (fun _ key found -> key :: found) table [] in
   let pub other = Hashtbl.fold (fun name key found -> if is_pub other.program "type" name then key :: found else found) other.program.types [] in
   if env.in_library || env.world.helpers then List.of_seq (Hashtbl.to_seq_keys env.world.table)
-  else List.sort_uniq compare (all env.world.program.types @ Hashtbl.fold (fun m other found -> if in_root m then found else pub other @ found) env.world.files [])
+  else List.sort_uniq compare (List.filter (fun key -> not (Hashtbl.mem env.world.alone (plain key)) || fst (split_file key) = env.world.file) (all env.world.program.types) @ Hashtbl.fold (fun m other found -> if in_root m then found else pub other @ found) env.world.files [])
 
 (* A word, and what is left of it without one of its letters. Two words that differ by one letter, or in which two have changed places, have one of these in common. *)
 let shorter word =

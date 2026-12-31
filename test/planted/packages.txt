@@ -31,5 +31,5 @@ src/manifest.ml
 
 == an old program of several files needs the package of today
 src/compare.ml
--- Files.program ~keep ~package:Manifest.somewhere ~read program.file text
-++ Files.program ~keep ~read program.file text
+-- Files.program ~keep ~package:Manifest.somewhere ~files
+++ Files.program ~keep ~files

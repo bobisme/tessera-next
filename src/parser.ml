@@ -19,6 +19,7 @@ type parser = {
   placed : bool; (* false: all places in the tree are the same, and nothing is kept as it was written. Then two trees can be compared with = *)
   modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
   named : (string * pos) list ref; (* the files whose names stand in full somewhere, as in self.report.total: report, where it stood first *)
+  types : (string, pos) Hashtbl.t; (* the types that stand alone, as in at: Place, and where first *)
 }
 
 let raw p = p.tokens.(p.i)
@@ -105,6 +106,10 @@ let case_below p name =
   | SIGN ":", { token = SIGN ":"; glued = true; _ } when (raw p).glued -> (
       match (behind 2).token with UPPER case -> error (pos p) "write %s.%s, with a dot" name case | _ -> name)
   | _ -> name
+
+let stands_alone p at name =
+  let name = match String.index_opt name '.' with Some i -> String.sub name 0 i | None -> name in
+  if (not p.library) && is_upper_name name && not (Hashtbl.mem p.types name) then Hashtbl.replace p.types name at
 
 (* The name of a type or a case, where a module may stand in front. *)
 let upper_of_module p what =
@@ -283,6 +288,7 @@ and applied_plain p =
   match peek p with
   | _ when in_module p <> None || (match peek p with UPPER _ -> true | _ -> false) ->
       let name = upper_of_module p "a type" in
+      stands_alone p at name;
       let rec go arguments =
         match peek p with
         | _ when (raw p).first -> List.rev arguments
@@ -305,6 +311,7 @@ and type_atom p =
   | LOWER _ when in_module p <> None -> { t = TName (upper_of_module p "a type", []); tpos = at }
   | UPPER name | LOWER name ->
       advance p;
+      stands_alone p at name;
       if is p "[" && (raw p).glued then limited p at name else { t = TName (name, []); tpos = at }
   | SIGN "(" -> (
       match brackets p ")" (fun () -> kinds p) with
@@ -344,7 +351,9 @@ and single_pattern p =
   let make p = { p; ppos = at } in
   match peek p with
   | _ when in_module p <> None || (match peek p with UPPER _ -> true | _ -> false) ->
-      let name = case_below p (upper_of_module p "a case") in
+      let first = upper_of_module p "a case" in
+      let name = case_below p first in
+      if name <> first then stands_alone p at name;
       if is p "⟨" && (raw p).glued then error at "in a pattern a record has no name in front; leave out %s" name;
       let parts = if is p "(" && (raw p).glued then brackets p ")" (fun () -> pattern p) else [] in
       make (PCase (name, parts))
@@ -466,8 +475,11 @@ let member p =
 
 (* Behind the name of a type or a case: State.parse, or the case alone. *)
 let of_type p at name =
+  let first = name in
   let name = case_below p name in
-  if is p "." && (raw p).glued then (
+  let is_glued sign = is p sign && (raw p).glued in
+  if name <> first || is_glued "." || is_glued "⟨" then stands_alone p at name;
+  if is_glued "." then (
     advance p;
     make at (Member ({ t = TName (name, []); tpos = at }, lower p "the name of a function")))
   else make at (Name name)
@@ -1298,6 +1310,22 @@ let rec definition ?(pub = false) p =
   match (peek p, (next p).token) with
   | LOWER ("pub" | "test" | "property"), (LOWER _ | UPPER _ | TEXT _) when pub ->
       error at "pub stands once, in front of a function, a type, a constant or use"
+  | LOWER "pub", (LOWER _ | UPPER _) when (match (behind p 1).token with LOWER word -> is_root word | UPPER _ -> not (List.mem (behind p 2).token [ SIGN "."; SIGN "(" ]) | _ -> false) && (* fmt gives no name *) at.file <> "" && Filename.basename at.file <> "lib.tes" ->
+      error at "only src/lib.tes says what a package offers; everywhere else pub stands in front of a definition"
+  | LOWER "pub", LOWER word when is_root word -> (
+      advance p;
+      match at_root p with
+      | Some (("self", m) as found) ->
+          ignore (root p found);
+          advance p;
+          let name = match peek p with UPPER name -> advance p; name | _ -> lower p "a name of this file" in
+          Offer { file = Some m; name; pos = at }
+      | _ -> error at "pub offers what stands in a file of your own, as in pub self.report.total")
+  | LOWER "pub", UPPER name when not (List.mem (behind p 2).token [ SIGN "."; SIGN "(" ]) ->
+      advance p;
+      stands_alone p (pos p) name;
+      advance p;
+      Offer { file = None; name; pos = at }
   | LOWER "pub", _ -> advance p; definition ~pub:true p
   | LOWER "use", LOWER _ -> advance p; use p ~pub at
   | LOWER "type", UPPER _ -> advance p; type_definition p ~pub at
@@ -1431,11 +1459,15 @@ let used_modules tokens =
 (* Each definition with its tokens; of a function only those in front of the ←. *)
 let parts ?(library = false) ?(placed = true) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else used_modules tokens); named = ref [] } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else used_modules tokens); named = ref []; types = Hashtbl.create 16 } in
   (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
   let rec go (owner : [ `Type of (string * string list) * int | `Second of string | `None ]) found =
     let { token; at; _ } = raw p in
-    if token = END then List.rev_append found (List.rev_map (fun (file, pos) -> (File { file; pos }, [||])) !(p.named))
+    if token = END then
+      let own = List.concat_map (function (RecordType { name; _ } | CaseType { name; _ } | Alias { name; _ }), _ -> [ name ] | Use { names = Some all; _ }, _ -> List.map fst all | _ -> []) found in
+      let types = Hashtbl.fold (fun name pos all -> if List.mem name own then all else (pos, Type_named { name; pos }) :: all) p.types [] in
+      let types = List.sort (fun ((a : pos), _) ((b : pos), _) -> compare (a.line, a.col) (b.line, b.col)) types in
+      List.rev_append found (List.rev_map (fun (file, pos) -> (File { file; pos }, [||])) !(p.named) @ List.map (fun (_, one) -> (one, [||])) types)
     else
       let from = p.i in
       let one, owner =

@@ -1,0 +1,11 @@
+type Hidden ← A | B
+
+pub total(all: Array Cents) → Cents ← Cents(all → map(cents) → sum)
+
+cents(c: Cents) → I64 ←
+  match c
+    Cents(n) → n
+
+pub isA(n: I64) → Bool ←
+  h: Hidden ← if n > 0 then A else B
+  h = A

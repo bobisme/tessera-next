@@ -1,0 +1,61 @@
+== a second type of a name is not told
+src/files.ml
+-- if package.is_old then [] else List.filter_map one names
+++ if package.is_old || names <> [] then [] else List.filter_map one names
+
+== a private type may be called like one with pub
+src/files.ml
+--             let second = List.hd (others @ own) in
+--             Some (
+++             let second = List.hd (others @ own) in
+++             if others = [] then None else Some (
+
+== the old program knows no files, for compare
+src/compare.ml
+-- (fun () -> Places.files_at ~since (Filename.dirname program.file))
+++ (fun () -> ignore (Places.files_at ~since (Filename.dirname program.file)); [])
+
+== the old program knows no files, for hints
+src/hints.ml
+-- ~files:(fun () -> Lazy.force files)
+++ ~files:(fun () -> ignore (Lazy.force files); [])
+
+== any file offers something
+src/parser.ml
+-- at.file <> "" && Filename.basename
+++ at.file = "" && Filename.basename
+
+== the names that the library keeps for itself are taken
+src/files.ml
+-- Hashtbl.mem library.types name && not (Hashtbl.mem library.hidden ("type " ^ name))
+++ Hashtbl.mem library.types name
+
+== fmt refuses what lib.tes offers
+src/parser.ml
+-- at.file <> "" && Filename
+++ Filename
+
+== a type that stands alone is looked for among those without pub too
+src/files.ml
+-- match (List.filter (fun place -> place.pub) there, there) with
+++ match (List.filter (fun place -> place.pub || true) there, there) with
+
+== a file that only a type leads to does not count
+src/files.ml
+-- if List.mem_assoc file uses then uses else uses @ [ (file, pos) ]) uses alone in
+++ if List.mem_assoc file uses || uses = [] then uses else uses @ [ (file, pos) ]) uses alone in
+
+== a case alone is that of a type in another file, if this file names it somewhere
+src/scope.ml
+-- when case = own && not (Hashtbl.mem env.world.alone name) -> need_seen
+++ when case = own -> need_seen
+
+== the way to an only case of another file leaves out its type
+src/scope.ml
+-- when case = snd (split_name typ) && not (Hashtbl.mem env.world.alone typ) -> typ
+++ when case = snd (split_name typ) -> typ
+
+== a type with more cases is named for a case that is nowhere
+src/files.ml
+-- place.pub && place.only_case in
+++ place.pub in

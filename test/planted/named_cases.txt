@@ -91,8 +91,8 @@ programs/compiler/src/patterns.tes
 
 == a type that this file does not use is not named
 src/scope.ml
---       | None, (file, typ) -> Some (Printf.sprintf "'use self.%s (%s)' at the top and then %s" file typ (ways env own [ (typ, key) ])))
-++       | None, (file, typ) -> ignore (file, typ); None)
+-- then None else Some (ways env own [ (typ, key) ]))
+++ then None else (ignore typ; None))
 
 == the checker in Tessera takes Ok for a type of one's own with an Ok
 programs/compiler/src/cases.tes

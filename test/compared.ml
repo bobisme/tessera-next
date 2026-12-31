@@ -71,6 +71,16 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   git [ "commit"; "-qam"; "c" ];
   write "prices.tes" (price 6);
   compare "nothing is compared, since the old program does not compile: prices.tes:2: expected a value, found the end of the line\n(code 0)";
+  (* The type stands alone in main.tes, and only the last commit says where it was. *)
+  let worth n = write "main.tes" (Printf.sprintf "main(n: I64) → String ← f\"{worth(⟨n⟩)}\"\nworth(p: Price) → I64 ← if p.n > %d then p.n else 0\n" n) in
+  write "prices.tes" "pub type Price ← ⟨n: I64⟩\n";
+  worth 5;
+  git [ "commit"; "-qam"; "alone" ];
+  write "prices.tes" (price 6);
+  write "coins.tes" "pub type Price ← ⟨n: I64⟩\n";
+  worth 6;
+  compare "main gives something else for 1 of 158 inputs:\n  main(6) was \"6\", is \"0\"\n(code 0)";
+  Sys.remove (file "coins.tes");
   (* The old program had two files, the new one is a single file and needs no package. *)
   write "main.tes" "use self.prices\nmain(n: I64) → String ← f\"{one(n)}\"\none(n: I64) → I64 ← prices.price(n)\n";
   git [ "commit"; "-qam"; "d" ];

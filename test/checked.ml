@@ -145,12 +145,14 @@ let title = function
   | RecordType { name; _ } | CaseType { name; _ } | Alias { name; _ } -> "type " ^ name
   | Use { path; _ } -> "use " ^ String.concat "." path
   | File { file; _ } -> "names in " ^ file
+  | Type_named { name; _ } -> "named " ^ name
+  | Offer { name; _ } -> "offer " ^ name
   | RowTest { name; _ } -> "rows " ^ name
   | BlockTest { name; _ } -> "test " ^ quoted name
   | Property { name; _ } -> "property " ^ quoted name
 
 let place = function
-  | Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | Alias { pos; _ } | Use { pos; _ } | File { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos
+  | Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | Alias { pos; _ } | Use { pos; _ } | File { pos; _ } | Type_named { pos; _ } | Offer { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos
 
 (* `file`: the one that is being looked at. A constant of another file can have a mistake in that one. *)
 let mistake (file : string) ((at : pos), message) = Printf.sprintf "%s%s: %s" (if at.file = file then "" else Filename.basename at.file ^ ":") (placed at) message
@@ -260,7 +262,7 @@ let each_of ?package ~read path text ~names one =
       let found =
         if List.exists (fun other -> not (Hashtbl.mem others other)) source.uses then Error None
         else
-          match Declarations.declare ~others world world.program ~library:false (Lazy.force source.definitions) with
+          match Declarations.declare ~others ~alone:source.alone world world.program ~library:false (Lazy.force source.definitions) with
           | () -> Hashtbl.replace others source.name world; Ok world
           | exception Mistake (at, message) -> has_mistake := true; Error (Some (at, message))
       in

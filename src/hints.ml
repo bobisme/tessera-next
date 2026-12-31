@@ -54,12 +54,14 @@ let compare_with_commit ~keep ~file ~texts hints =
   | None -> ()
   | Some _ when List.for_all (fun (path, text) -> List.assoc_opt (name path) old = Some text) texts -> List.iter (fun hint -> hint.is_new <- false) hints
   | Some main -> (
+      let files = lazy (Places.files_at ~since:"HEAD" folder) in
+      let all = lazy (from_commit (List.filter (fun one -> Filename.check_suffix one Files.ending && not (List.mem_assoc one old)) (Lazy.force files))) in
       (* It may have used a file that the program of today does not use. *)
       let read path =
-        let found = if List.mem_assoc (name path) old then old else from_commit [ name path ] in
+        let found = if List.mem_assoc (name path) old then old else Lazy.force all in
         Option.to_result ~none:"not in the last commit" (List.assoc_opt (name path) found)
       in
-      match found (fun ~on_call ~on_dropped ~on_unused -> Files.program ~keep ~package:Manifest.somewhere ~whole:false ~on_call ~on_dropped ~on_unused ~read file main) with
+      match found (fun ~on_call ~on_dropped ~on_unused -> Files.program ~keep ~package:Manifest.somewhere ~files:(fun () -> Lazy.force files) ~whole:false ~on_call ~on_dropped ~on_unused ~read file main) with
       | (Ok _, old_texts), all ->
           let known = Hashtbl.create 16 in
           List.iter (fun hint -> Hashtbl.replace known (key hint) ()) (placed old_texts all);

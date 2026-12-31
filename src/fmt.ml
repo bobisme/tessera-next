@@ -640,6 +640,9 @@ let rec definition ?(front = []) r =
   match (peek p, (next p).token) with
   | LOWER "pub", _ -> let front = more () in definition ~front r
   | LOWER "use", LOWER _ -> use r (more ())
+  (* What lib.tes offers: pub self.report.total and pub Amount. *)
+  | LOWER "self", SIGN "." when front <> [] -> use r front
+  | UPPER _, after when front <> [] && not (List.mem after [ SIGN "."; SIGN "(" ]) -> use r front
   | LOWER "type", (UPPER _ | LOWER _) -> whole_type r (more ())
   (* Here type may even begin a line. *)
   | LOWER "opaque", LOWER "type" -> let front = more () in whole_type r (front @ [ take_one r ])
@@ -1050,7 +1053,7 @@ let all_comments words =
 let laid_out ~most ~library file text =
   let tokens, words = words_of_file file text in
   let modules = if library then modules else used_modules tokens in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed = false; modules; named = ref [] } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed = false; modules; named = ref []; types = Hashtbl.create 16 } in
   let r = { p; words } in
   let e = { most; all = Buffer.create (String.length text); line = Buffer.create 200; col = 0; indent = 0; further = 2; before = None; pending = None; lines = 0; followed = false } in
   let block = lines_of r (fun () -> definition r) in

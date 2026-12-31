@@ -86,6 +86,18 @@ let command (tessera : tessera) (check : Keys.check) cache =
   hints (Printf.sprintf "%s  need requires n > 0: %s:6:19\n%s%s" head main repair (count 1));
   Build.write_file main ("# more\n\nk ← 3\n" ^ start ^ "g(n: I64) → I64 ← need(safe(n)) + k\n");
   hints (count ~only:true 1);
+  (* A type that stands alone was in another file. *)
+  let row = "pub type Row ← ⟨n: I64⟩\n" and third = file "third.tes" and before = Build.read_file other in
+  let rows more = Build.write_file main (need ^ more ^ "f(r: Row) → I64 ← need(r.n)\n") in
+  Build.write_file third row;
+  rows "";
+  git [ "add"; "." ];
+  git [ "commit"; "-qm"; "rows" ];
+  Sys.remove third;
+  Build.write_file other (before ^ row);
+  rows "# more\n\n";
+  hints (count ~only:true 1);
+  Build.write_file other before;
   (* A state that the last commit dropped as well, and a new one. *)
   Build.write_file main (state ^ use "f");
   git [ "commit"; "-qam"; "states" ];

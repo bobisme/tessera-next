@@ -150,6 +150,8 @@ let of_definition definition =
       let row r = placed r.rpos ("row" ^ match r.label with Some label -> " " ^ quoted label | None -> "") (List.map of_expr r.arguments @ [ node "expected" [ of_expr r.expected ] ]) in
       make pos ("rows " ^ name) (List.map row rows)
   | File { file; pos } -> make pos ("names in " ^ quoted file) []
+  | Type_named { name; pos; _ } -> make pos ("named " ^ name) []
+  | Offer { file; name; pos } -> make pos (words ("offer" :: Option.to_list file @ [ name ])) []
   | BlockTest { name; body; pos } -> make pos ("test " ^ quoted name) (List.map of_statement body)
   | Property { name; draws; body; pos } -> make pos ("property " ^ quoted name) (List.map (typed "draw") draws @ List.map of_statement body)
 
@@ -158,6 +160,6 @@ let of_text ?(library = false) text =
   match Parser.program ~library "" text with
   | found ->
       let out = Buffer.create 4096 in
-      List.iter (fun definition -> print out "" (of_definition definition)) found;
+      List.iter (function Type_named _ -> () | definition -> print out "" (of_definition definition)) found;
       { Eval.out = (if found = [] then "\n" else Buffer.contents out); err = ""; code = 0 }
   | exception Mistake (at, message) -> { Eval.out = ""; err = Printf.sprintf "%d:%d: %s\n" at.line at.col message; code = 1 }

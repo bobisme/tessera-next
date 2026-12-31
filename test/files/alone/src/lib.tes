@@ -1,0 +1,10 @@
+# What others may use.
+
+pub Shape
+pub self.shapes.area
+
+## The area of a round field.
+pub field(r: I64) → I64 ← self.shapes.area(Shape.Circle(⟨x: 0, y: 0⟩, r))
+
+test "offers"
+  assert field(1) = 3

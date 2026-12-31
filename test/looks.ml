@@ -170,6 +170,10 @@ let command tessera (check : string -> got:string -> wanted:string -> unit) fold
   check "tessera fmt writes the file" ~got:(Build.read_file one) ~wanted:after;
   check "tessera fmt leaves a file with a mistake alone" ~got:(Build.read_file wrong) ~wanted:"f(x: I64) → ← 2\n";
   check "tessera fmt keeps the rights and the link" ~got:(Printf.sprintf "%o %b" (Unix.stat one).st_perm ((Unix.lstat link).st_kind = S_LNK)) ~wanted:"751 true";
+  let lib = file "lib.tes" in
+  Build.write_file lib "pub  Amount# of money\npub   self.amounts.total\n";
+  tessera [ "fmt"; lib ] ~wanted:(lib ^ "\n(code 0)");
+  check "tessera fmt knows what lib.tes offers" ~got:(Build.read_file lib) ~wanted:"pub Amount  # of money\npub self.amounts.total\n";
   Unix.chmod one 0o444;
   Build.write_file good before;
   Unix.chmod good 0o444;

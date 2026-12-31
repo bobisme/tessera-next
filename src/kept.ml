@@ -10,7 +10,7 @@ module T = Typed
 (* ---- keys ---- *)
 
 (* Count this up if the same compiler could give another result for the same text. The digest of the compiler does the rest. *)
-let version = "1"
+let version = "2"
 
 let digest parts = Digest.to_hex (Digest.string (Marshal.to_string (parts : string list) [ Marshal.No_sharing ]))
 let compiler = ref (lazy (digest [ version; Build.compiler () ]))
@@ -20,6 +20,7 @@ let compiler = ref (lazy (digest [ version; Build.compiler () ]))
 (* Of one file, by its path and its text alone. *)
 type header = {
   uses : (string * pos) list; (* files of the program *)
+  types : (string * pos) list; (* the types that stand alone, see Syntax.Type_named: which files they are in only all files together say *)
   offers : string; (* digest of all that the check of another file can see of it, without the numbers of lines *)
   signatures : string; (* digest of that and of all signatures without pub, with requires and ensures: what Proven sees of it *)
   outline : string; (* a definition list for Declarations.declare: no bodies, no tests *)
@@ -49,6 +50,8 @@ let uses parts =
   let used = List.filter_map (function Use { path = [ "self"; file ]; pos; _ }, _ -> Some (file, pos) | _ -> None) parts in
   used @ List.filter_map (function File { file; pos }, _ when not (List.mem_assoc file used) -> Some (file, pos) | _ -> None) parts
 
+let types parts = List.filter_map (function Type_named { name; pos }, _ -> Some (name, pos) | _ -> None) parts
+
 (* A constant without a type gets that of its value, and so any function of its file can matter to others. The functions toJson
    and fromJson and the look in a text do without pub (Scope.counts_everywhere). Of all others without pub, a file that uses this one sees nothing unless it has a
    mistake, and such files are not kept. *)
@@ -58,7 +61,7 @@ let header parts =
     | Function { pub; name; _ }, _ -> not (pub || is_open || Scope.counts_everywhere (snd (split_name name)))
     | _ -> false
   in
-  let seen (definition, tokens) = match definition with RowTest _ | BlockTest _ | Property _ -> None | _ -> Some (Lexer.without_lines tokens) in
+  let seen (definition, tokens) = match definition with RowTest _ | BlockTest _ | Property _ | Type_named _ -> None | _ -> Some (Lexer.without_lines tokens) in
   let digest_of parts = Digest.to_hex (Digest.string (Marshal.to_string (List.filter_map seen parts) [ Marshal.No_sharing ])) in
   let hidden, offered = List.partition is_hidden parts in
   let outlined (definition, _) =
@@ -66,12 +69,13 @@ let header parts =
     | Function f ->
         let promises = { requires = []; validates = []; ensures = []; shrinks = None; results = [] } in
         Some (Function { f with body = { e = Primitive; pos = f.pos }; promises })
-    | RowTest _ | BlockTest _ | Property _ -> None
+    | RowTest _ | BlockTest _ | Property _ | Type_named _ -> None
     | other -> Some other
   in
   let offers = digest_of offered in
   {
     uses = uses parts;
+    types = types parts;
     offers;
     signatures = digest [ offers; digest_of hidden ];
     outline = Marshal.to_string (List.filter_map outlined parts) [];

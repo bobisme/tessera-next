@@ -22,6 +22,7 @@ let check_library text =
       file = "";
       files = Hashtbl.create 1;
       used = Hashtbl.create 4;
+      alone = Hashtbl.create 1;
       imports = Hashtbl.create 4;
       below = Hashtbl.create 16;
       below_names = Hashtbl.create 16;
@@ -120,6 +121,7 @@ type source = {
   path : string;
   text : string; (* its digest *)
   uses : string list; (* files of the program *)
+  alone : (string * string) list; (* the types of other files that stand alone in this one, and those files *)
   definitions : definition list Lazy.t;
   outline : definition list Lazy.t; (* the same without bodies and tests, for `declare` *)
   signatures : string Lazy.t; (* Kept.header *)
@@ -128,7 +130,7 @@ type source = {
 
 (* A program of one file, of which nothing is kept. *)
 let single path definitions =
-  { name = ""; path; text = ""; uses = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; signatures = Lazy.from_val ""; key = Lazy.from_val None }
+  { name = ""; path; text = ""; uses = []; alone = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; signatures = Lazy.from_val ""; key = Lazy.from_val None }
 
 (* What is known of one file without mistakes: kept from another time, or found out now. *)
 type known = { source : source; mutable facts : Kept.facts; rest : Kept.rest Lazy.t; mutable changed : bool (* since it was kept *); fresh : bool }
@@ -155,6 +157,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
       program = new_names ();
       files = Hashtbl.create 4;
       used = Hashtbl.create 4;
+      alone = Hashtbl.create 4;
       imports = Hashtbl.create 4;
       below = Hashtbl.create 16;
       below_names = Hashtbl.create 16;
@@ -200,13 +203,13 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
     if not (fresh || Hashtbl.mem needed source.name) then None
     else
       let world =
-        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; imports = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name; seen_fields = ref None; all_fields = ref None }
+        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; used = Hashtbl.create 4; alone = Hashtbl.create 4; imports = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name; seen_fields = ref None; all_fields = ref None }
       in
       let definitions = Lazy.force (if fresh then source.definitions else source.outline) in
       made_kinds := [];
       (* Nothing is known of what a file with a mistake in its names offers, so nothing is said about those that use it. *)
       let sure = not (List.exists (Hashtbl.mem failed) source.uses) in
-      match if sure then declare ~others world world.program ~library:false definitions with
+      match if sure then declare ~others ~alone:source.alone world world.program ~library:false definitions with
       | () when sure ->
           Hashtbl.replace others source.name world;
           if fresh then Some (source, world, definitions, !made_kinds) else None
