@@ -86,7 +86,7 @@ let results () =
   let setup = "setup" and one = "one" and two = "two" and other = [ { Eval.out = "b"; err = ""; code = 0 } ] in
   let found key = if Results.find ~setup key = None then "no" else "yes" in
   Results.passed one outcomes;
-  check "what passed is used again" ~got:(found one) ~wanted:(if everything then "no" else "yes");
+  check "what passed is used again" ~got:(found one) ~wanted:(if Results.runs_all () then "no" else "yes");
   Results.passed two outcomes;
   Results.failed ~setup (Some (one, other));
   check "the program that failed is kept only under its text" ~got:(String.concat " " (Results.keys_to_keep one [ "a"; "b" ] @ Results.keys_to_keep two [ "a"; "b" ])) ~wanted:"one two a b";
@@ -95,7 +95,7 @@ let results () =
   check "nor what started before the failure" ~got:(found two) ~wanted:"no";
   Results.write two ~time:(Unix.gettimeofday () +. 0.5) (Results.to_text outcomes);
   Results.write one ~time:(Unix.gettimeofday () +. 0.5) (Results.to_text outcomes);
-  check "what started later is, but not the program that failed" ~got:(found two ^ found one) ~wanted:(if everything then "nono" else "yesno");
+  check "what started later is, but not the program that failed" ~got:(found two ^ found one) ~wanted:(if Results.runs_all () then "nono" else "yesno");
   let marked count =
     let keys = List.init count (Printf.sprintf "%d of %d together" count) in
     Results.failed_together ~setup:"together" (List.map (fun key -> (key, other)) keys);
@@ -114,7 +114,7 @@ let results () =
   limit ~by:"b" 0; limit ~setup:"other" 0;
   failed_before "new" 30.0; limit 0;
   failed_before "new" 15.0; limit 0;
-  check "8 s only where every program has to run again" ~got:(Buffer.contents limits) ~wanted:(if everything then "8 8 8 8 8 8 8 8 8 8 8 8 " else "4 4 4 6 8 8 8 4 8 8 4 8 ");
+  check "8 s only where every program has to run again" ~got:(Buffer.contents limits) ~wanted:(if Results.runs_all () then "8 8 8 8 8 8 8 8 8 8 8 8 " else if everything then "3 3 3 3 3 3 3 3 3 3 3 3 " else "4 4 4 6 8 8 8 4 8 8 4 8 ");
   Results.folder := Filename.concat (Filename.concat !Results.folder one) "below a file";
   Results.passed two outcomes;
   check "a folder that cannot be written" ~got:(found two) ~wanted:"no";

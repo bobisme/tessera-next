@@ -456,8 +456,8 @@ let plain_text =
     | Error why -> failwith why)
 
 (* `judge`: what is wrong with the answers of `others`, if they are more than a text to compare. *)
-(* `uses_web`: its native program needs the part for std.http, which is not built here, so ./check web starts it. `slow_words`: the evaluator says this only in ./check all. `slow_native`: no native program after an edit, see `natively_now`. `evaluator_only`: never one, since a judge of its own runs it by hand. *)
-let words where path ?checked ?(slow_native = false) ?(evaluator_only = false) ?(uses_web = false) ?(slow_words = fun _ -> false) ?(words_files = []) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
+(* `uses_web`: its native program needs the part for std.http, which is not built here, so ./check web starts it. `slow_words`: the evaluator says this only in ./check all. `slow_native`: no native program after an edit, see `natively_now`. `reads`: files beside the tests that `others` reads, else an answer from before a change in them would count. `evaluator_only`: never one, since a judge of its own runs it by hand. *)
+let words where path ?checked ?(slow_native = false) ?(evaluator_only = false) ?(uses_web = false) ?(slow_words = fun _ -> false) ?(words_files = []) ?(reads = []) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
   let compare ?(words_cases = words_cases) how outcomes =
@@ -467,7 +467,7 @@ let words where path ?checked ?(slow_native = false) ?(evaluator_only = false) ?
   match match checked with Some known -> known | None -> mistakes path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
-      let contents = (this_file () :: contents words_files) @ List.concat_map (fun (words, _) -> "" :: words) words_cases in
+      let contents = (this_file () :: contents words_files) @ List.concat_map (fun name -> [ "reads"; name; Digest.string (Build.read_file name) ]) reads @ List.concat_map (fun (words, _) -> "" :: words) words_cases in
       let in_it = List.filter (fun (words, _) -> everything || not (slow_words words)) words_cases in
       let inputs = ("words" :: (if in_it = words_cases then "" else "not the slow ones") :: contents) in
       in_evaluator program ~inputs (fun program -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) in_it) (compare ~words_cases:in_it ", evaluator");

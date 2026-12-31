@@ -14,5 +14,5 @@ let () =
       if everything then begin
         let checked = mistakes path (Build.read_file path) in
         good_file path ~checked ~others:[ "entries.tes"; "judge.tes"; "copies.tes" ];
-        words "." path ~checked [ ([ "--again"; "a word" ], "cannot read the folder test/planted: NotFound\n(code 1)") ] ~others:trial (Build.read_file "planted_trial.txt" ^ "(code 0)")
+        words "." path ~checked ~reads:[ "planted_trial.sh"; "planted_tools" ] [ ([ "--again"; "a word" ], "cannot read the folder test/planted: NotFound\n(code 1)") ] ~others:trial (Build.read_file "planted_trial.txt" ^ "(code 0)")
       end)

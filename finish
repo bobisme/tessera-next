@@ -26,6 +26,9 @@ LONGEST = float(os.environ.get("TESSERA_TURN_SECONDS", 1200))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SAID = os.environ.get("TESSERA_FINISH_SAID", "/tmp/opencode")
 # As in ./land.
+# If all that changed stands in there, and not in the compiler in Tessera: test/results.ml knows what all other programs would say, by the text of each with its library, the
+# compiler and the runtime. So they do not run again, as in ./check.
+PROGRAMS = [":!programs"]
 HEAVY = ["src", "programs/compiler", "lib"]
 MADE = "test/made/costs.txt"
 NOTHING_TESTED = [".", ":!.bones", ":!notes/*.md", ":!AGENTS.md"]
@@ -279,10 +282,21 @@ class Landing:
     def differs(self, before, files=NOTHING_TESTED):
         return self.git("diff", "--quiet", before, "HEAD", "--", *files, fine=False).returncode != 0
 
-    def all(self, *beside):
+    def suite(self, since):
+        """`since`: what was tested before main brought more."""
+        others = [*NOTHING_TESTED, *PROGRAMS]
+        only_programs = not self.differs(self.main, others) and not self.differs(self.main, HEAVY)
+        # An answer from before a change in the tests counts only if its key knows of that. So with new tests from main nothing that is kept does.
+        is_new = since and self.differs(since, others)
+        return ["all", "kept" if only_programs and not is_new else "suite"]
+
+    def all(self, since, *beside):
         """The suite, and what stands beside it at the same time: what both say. The suite once more if every test has passed and only the cost of the suite was too high, since it had to make machine code anew: the next run finds that, and has to
         stay below the same limit (decided 2026-12-31; bn-1699)."""
-        others, (code, lines) = self.checks(("beside", ["beside", *beside]), ("all", ["all", "suite"]))
+        others, (code, lines) = self.checks(("beside", ["beside", *beside]), ("all", words := self.suite(since)))
+        if code and words[-1] == "kept":
+            say("with what is kept it fails or costs too much, so ./check all suite decides")
+            code, lines = self.check("all", "all", "suite")
         if code and not self.is_tested_again and (made := only_slow(lines)):
             self.is_tested_again = True
             first = self.said("all") + ".first"
@@ -300,7 +314,7 @@ class Landing:
             say((early.stdout + early.stderr).strip()[:1500])
             stop("./check planted")
         heavy = ["heavy"] if self.differs(self.main, HEAVY) else []
-        (code, lines), (failed, others) = self.all(*heavy)
+        (code, lines), (failed, others) = self.all(since[-1] if since else None, *heavy)
         if code:
             say("\n".join(line[:250] for line in lines if re.search("suite:|TOO SLOW|FAILED|check:", line)))
             stop("./check all")

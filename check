@@ -2,7 +2,8 @@
 # Builds everything and runs all tests, in the folder where this file stands.
 #
 #   ./check                      about a second. Before every commit. Test programs whose machine code cannot have changed do not run again.
-#   ./check all                  runs them all, also what is left out after an edit (`everything` in test/), and then ./check beside. ./check all suite: without that
+#   ./check all                  runs them all, also what is left out after an edit (`everything` in test/), and then ./check beside. ./check all suite: without that.
+#                                ./check all kept: like that, but what has not changed since it passed does not run again; for landings with nothing but programs
 #   ./check quick                ./check, but not if it has passed within a day for the same files
 #   ./check beside [heavy]       json, csv, web and links side by side; heavy: also what a landing asks for if the compiler has changed. What passed within a day for the same
 #                                files does not run again: test/once.py says how it knows that
@@ -88,7 +89,7 @@ if [ -z "$TESSERA_LIMITED" ]; then
   # As after an edit: the evaluator does everything again, and native programs run only if their machine code has changed.
   if [ "$1" = costs ]; then export TESSERA_COSTS=1; rm -rf _build/default/test/costs.new; shift; fi
   only_suite=
-  if [ "$1" = all ]; then export TESSERA_TEST_ALL=1; shift; if [ "$1" = suite ]; then only_suite=1; shift; fi; fi
+  if [ "$1" = all ]; then export TESSERA_TEST_ALL=1; shift; case "$1" in suite) only_suite=1; shift ;; kept) only_suite=1; export TESSERA_TEST_KEPT=1; shift ;; esac; fi
   unit=tessera-check-$$
   scope="systemd-run --user --scope --quiet --collect --unit=$unit -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue"
   if ! systemd-run --user --scope --quiet true 2>/dev/null; then

@@ -157,8 +157,11 @@ let read name = if time name = None then None else try of_text (Build.read_file 
 
 let has_failed key = time (key ^ ".answer") <> None
 
+(* TESSERA_TEST_KEPT: all tests, also those that are left out after an edit, but with what is kept. ./check all kept, for landings that change neither the compiler nor the tests. *)
+let runs_all () = Sys.getenv_opt "TESSERA_TEST_ALL" <> None && Sys.getenv_opt "TESSERA_TEST_KEPT" = None
+
 let find ~setup key =
-  if Sys.getenv_opt "TESSERA_TEST_ALL" <> None || has_failed key then None
+  if runs_all () || has_failed key then None
   else
     match (time key, time (setup ^ ".failed")) with
     | None, _ -> None
@@ -207,7 +210,9 @@ let note_change name key outcomes =
    the setup. A run of all programs is noted under it. If the same tests come again and still find nothing, then the keys are wrong or
    nothing can be kept, and that is no reason for more time. After a failure what ran before does not count, so then it is one. *)
 let limit ~setup ~by ~programs ~unchanged =
-  if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then (8.0, "everything was asked for")
+  if runs_all () then (8.0, "everything was asked for")
+  (* 24 G on 2026-12-31. What goes over it is measured by the usual limit, since ./finish then runs everything. *)
+  else if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then (3.0, "all tests, but with what is kept")
   else
     let again = programs - unchanged in
     let more = if programs = 0 then 0.0 else Float.round (4.0 *. float_of_int again /. float_of_int programs) in

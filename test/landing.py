@@ -854,6 +854,23 @@ def compiler_changed(repo):
         repo.workspace(name, {file: "x\n"})
         fine, said = repo.end(repo.finish(name))
         want(said, (fine, [one for one in repo.log(name) if "beside" in one]), (True, ["beside"] if name == "d" else ["beside heavy"] * 2))
+        # What is kept counts only if nothing but programs changed.
+        want(name, [one for one in repo.log(name) if one.startswith("all")], ["all kept" if name == "d" else "all suite"])
+    for name, files in ("f", {"programs/f": "x\n", "test/parts/f": "x\n"}), ("g", {"programs/g": "x\n", "notes/g.md": "x\n"}):
+        repo.workspace(name, files)
+        fine, said = repo.end(repo.finish(name))
+        want(said, (fine, [one for one in repo.log(name) if one.startswith("all")]), (True, ["all kept" if name == "g" else "all suite"]))
+    # What fails with what is kept fails only if it does so without, too.
+    repo.workspace("h", {"programs/h": "x\n"})
+    repo.when("h", "exit 1\n")
+    fine, said = repo.end(repo.finish("h"))
+    want(said, (fine, [one for one in repo.log("h") if one.startswith("all")]), (True, ["all kept", "all suite"]))
+    # Main brings a test meanwhile, or only a program.
+    for name, brings, then in ("i", "test/parts/m", "all suite"), ("j", "programs/m", "all kept"):
+        repo.workspace(name, {f"programs/{name}": "x\n"})
+        repo.when(name, f'cd "$1" && mkdir -p {os.path.dirname(brings)} && echo m > {brings} && git add {brings} && git commit -qm moved && git push -q\n')
+        fine, said = repo.end(repo.finish(name))
+        want(said, (fine, [one for one in repo.log(name) if one.startswith("all")]), (True, ["all kept", then]))
     repo.workspace("e", {"src/e": "x\n"})
     repo.when("e.beside", "echo FAILED; exit 1\n")
     fine, said = repo.land("e")
@@ -1054,6 +1071,13 @@ PLANTED_IN_FINISH += [
     ("nothing heavy for the compiler", '["heavy"] if self.differs(self.main, HEAVY) else []', "[]"),
     ("the library is no part of the compiler", '"programs/compiler", "lib"]', '"programs/compiler"]'),
     ("everything heavy for a program", '["heavy"] if self.differs(self.main, HEAVY) else []', '["heavy"]'),
+    ("the compiler in Tessera counts as a program", " and not self.differs(self.main, HEAVY)\n", "\n"),
+    ("everything counts as a program", "only_programs = not self.differs(self.main, others) and", "only_programs ="),
+    ("a program needs all that is kept anew", '"kept" if only_programs and not is_new else "suite"', '"suite"'),
+    ("what is kept counts though main has brought tests", '"kept" if only_programs and not is_new else "suite"', '"kept" if only_programs else "suite"'),
+    ("what is kept counts no more once main has moved", "is_new = since and self.differs(since, others)", "is_new = since"),
+    ("what fails with what is kept is the end", 'if code and words[-1] == "kept":', "if False:"),
+    ("what fails with what is kept passes", '            code, lines = self.check("all", "all", "suite")\n        if code and not', '            code = 0\n        if code and not'),
     ("notes need all tests", "if not tested and self.differs(self.main):", "if not tested:"),
     ("a program counts as notes", "if not tested and self.differs(self.main):", 'if not tested and self.differs(self.main, ["programs", "src", "test", "lib", "new_a", "new_b", "new_c"]):'),
     ("dead links in notes alone", '            if self.check("links", "links")[0]:', "            if False:"),

@@ -25,7 +25,8 @@ So since then:
 - The pieces run beside the suite and before the turn. The `./check` that `./land` asks for in the workspace runs beside the planted mistakes, before the turn too.
 - `./check web` takes 10 seconds and not 24: the one test that waits 10 seconds for a silent server waits beside the others, and the servers do not hold back small answers.
 - Only one dune at a time works in a folder (`one_dune` in `check`). The second one failed.
-- The suite itself (12 seconds) and the planted mistakes run for each landing, whatever it changed. With only notes, neither does.
+- The suite itself (12 seconds) and the planted mistakes run for each landing. If only programs changed, the suite takes what the others said from what is kept (6 seconds):
+  `test/results.ml` has the keys, and `./check` has long used them. With only notes, neither runs.
 - All planted mistakes together have a lock of their own and half the copies.
 - `./check` still runs in main each time, a few seconds, though main is byte for byte what was tested: a workspace can hold something that Git does not know, and only in main
   it shows that a test needs it. A review found that when it was left out.
