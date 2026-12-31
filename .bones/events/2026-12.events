@@ -712,3 +712,4 @@
 1798675544703200	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-vl5c	{"state":"done"}	blake3:UeCAVqwj1sQXgrQUcoO3PY8uL2ARHst4XB0xTqFMhyo
 1798675567221193	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-5dj3	{"state":"done"}	blake3:aHmoZZCCj1zUmQ07_-LHz8nhTWuoM-lCWOdqiS6sjI0
 1798675643326032	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-28b8	{"state":"done"}	blake3:5mRdyRGqcr9XM-OKdkN0npK7ieEYXxi05gwtLIeGkDo
+1798675848654994	tessera-6rf/sub-bhv	itc:AQ		item.comment	bn-2rhm	{"body":"Piece 1 (tessera.toml) is in main: 8e05c8c1. Piece 2 (short cases) is built in the workspace short-cases and goes to a reviewer."}	blake3:CXrp9-h5iu8sARuQ7eA2QpAs-XVob7-nazU9-Nf3A6Q
