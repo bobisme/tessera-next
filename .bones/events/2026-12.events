@@ -999,3 +999,9 @@
 1798710891472334	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-17di	{"state":"done"}	blake3:O3NO9hN2y_ZlE3muoPd2uqBNmv-74hfT0fArL3ppX-Y
 1798710942255509	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-3d8z	{"state":"doing"}	blake3:ByeoxZTRYea5aIaXz2hjVwzJ9X3Q6LN9FY0uB6ZvDGw
 1798710942272177	tessera-6rf/sub-jwd	itc:AQ		item.assign	bn-3d8z	{"action":"assign","agent":"tessera-6rf/sub-jwd"}	blake3:pjpAtqlgmUmdUWqqHU--CR-NgESQ5qLWVR0rPb56pjA
+1798711344578078	tessera-6rf/sub-r06	itc:AQ		item.create	bn-1r0q	{"description":"Since f6ecb406 ./check planted starts programs/planted. Before the Python one goes: finish asks test/planted.py for --count (line 217), test/since.py compares both and has to keep its 8 cases for programs/planted, and check, land and the notes name planted.py. If a run was wrong: ./check planted --python, and bn-26z0 has what was compared.","kind":"task","title":"Take out test/planted.py and ./check planted --python, if the runs from 2026-12-31 6:00 to 2027-01-02 were right"}	blake3:Yqn1uyr3tAPT4lDv20a1Rps1eUhEn5T-__SucVkUtOA
+1798711344601292	tessera-6rf/sub-r06	itc:AQ		item.move	bn-26z0	{"reason":"f6ecb406: ./check planted starts the one in Tessera. 1,978 of 1,978 same verdicts, twice; 14:17 against 14:35 minutes","state":"done"}	blake3:6UFyae_ikQ9uOD7P4NJ8M_ANdZtPyaMOWf9O77LOrwM
+1798711388180512	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-1ktq	{"body":"f6ecb406 (bn-26z0): planted in Tessera knows --since, and ./check planted starts it."}	blake3:KY36fvF-adSNy2WFOf2rkVHmdJVY2lW9Y2iZOZxvYIQ
+1798711389242971	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-1ktq	{"state":"done"}	blake3:iI-iwF3FnYhcq4DL9vNkdfdNVZeiI3wB8KV7GZtuwPg
+1798711516111531	tessera-6rf/sub-r06	itc:AQ		item.move	bn-1thc	{"state":"doing"}	blake3:Fg8BOp8ViJNqvB5jC1TqI8tlghShdSJH0bF1jQp6QVc
+1798711516447248	tessera-6rf/sub-r06	itc:AQ		item.assign	bn-1thc	{"action":"assign","agent":"tessera-6rf/sub-r06"}	blake3:DWB22vRFtjku7Pu8inoZR22zQumsb9a8Y2ytPocIiX0
