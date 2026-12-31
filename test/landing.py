@@ -727,6 +727,109 @@ def made(repo):
     pushed(repo, {"test/made/costs.txt": row.format(6, 60, 7)}, said)
 
 
+COST = "notes/suite-cost.md"
+
+
+def cost_file(line, **parts):
+    total = sum(parts.values()) / 1000
+    return f"Line: {line:.1f} G\n\nIn all: {total:.2f} G\n\n" + "".join(f"| {name} | {n} |\n" for name, n in parts.items())
+
+
+def costs_now(**parts):
+    """./check all, and what it costs."""
+    return "mkdir -p _build/default/test\nprintf '%s' '" + "".join(f"{n} {name}\n" for name, n in parts.items()) + "' > _build/default/test/cost_of_all.txt\n"
+
+
+def cost_there(repo):
+    text = repo.git("show", f"main:{COST}")
+    return re.search("Line: (.*) G", text)[1], dict(re.findall(r"^\| (\w+) \| (\d+) \|$", text, re.M))
+
+
+def suite_cost(repo):
+    """What the suite costs stands in main. A landing adds at most 0.3 G up to the line, 0.1 above, or repairs a wrong result; the line only goes down"""
+    repo.write(".gitignore", repo.git("show", "main:.gitignore") + "\n_build/\n")
+    repo.commit("_build")
+    repo.run("maw", "epoch", "sync")
+    repo.git("push", "-q")
+    number = 0
+
+    def lands(wanted, *runs, message=None, there=None, says=(), before=None):
+        nonlocal number
+        number += 1
+        name = f"w{number}"
+        repo.workspace(name, {f"new_{name}": "a\n"})
+        repo.when(name, then(name, *runs))
+        if before:
+            repo.write("_build/default/test/cost_of_all.txt", before, at=repo.space(name))
+        said_message = f"message of {name}" + (message or "")
+        done = subprocess.run([os.path.join(repo.root, "finish"), name, said_message], cwd=repo.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=repo.env, timeout=60)
+        want(f"{name}: {done.stdout}", (done.returncode == 0, repo.runs(f"{name} all suite")), (wanted, len(runs)))
+        want(done.stdout, [one in done.stdout for one in says], [True] * len(says))
+        if there:
+            want(name, cost_there(repo), there)
+        return done.stdout
+
+    # The first one writes it down, whatever it is.
+    lands(True, costs_now(good=40000, site=15000), there=("54.0", {"good": "40000", "site": "15000"}))
+    # Above the line: 0.1 is allowed, more is not. The second run decides.
+    lands(True, costs_now(good=40100, site=15000), there=("54.0", {"good": "40100", "site": "15000"}))
+    lands(False, *[costs_now(good=40050, site=15160)] * 2, there=("54.0", {"good": "40100", "site": "15000"}), says=["site +160", "the ten dearest, in M: good 40050, site 15160", "STOP: the suite costs too much"])
+    lands(True, costs_now(good=48000, site=15000), costs_now(good=40100, site=15000), there=("54.0", {"good": "40100", "site": "15000"}))
+    lands(True, *[costs_now(good=42000, site=15000)] * 2, message=", repairs a wrong result", there=("54.0", {"good": "42000", "site": "15000"}))
+    # Up to the line 0.3; and who comes to 50 takes the line along.
+    lands(True, costs_now(good=40000, site=13500), there=("54.0", {"good": "40000", "site": "13500"}))
+    lands(True, costs_now(good=40300, site=13500), there=("54.0", {"good": "40300", "site": "13500"}))
+    lands(False, *[costs_now(good=40500, site=13500, new=110)] * 2, says=["good +200, new +110"])
+    lands(True, costs_now(good=40000, site=10000), there=("50.0", {"good": "40000", "site": "10000"}))
+    lands(False, *[costs_now(good=40200, site=10000)] * 2)
+    lands(True, costs_now(good=40100, site=10000), there=("50.0", {"good": "40100", "site": "10000"}))
+    # A second run that fails is no way around it, and what an earlier run has cost says nothing.
+    lands(False, costs_now(good=48000, site=10000), "exit 1\n", says=["STOP: ./check all"])
+    lands(True, ":\n", before="40000 good\n", there=("50.0", {"good": "40100", "site": "10000"}), says=["nobody has counted"])
+    # Nobody raises the line by hand, not with notes alone and not with --tested.
+    for name, tested in ("x", False), ("y", True):
+        repo.workspace(name, {COST: cost_file(58, good=40100, site=10000), "notes/x.md": f"{name}\n"})
+        fine, said = repo.end(repo.finish(name, tested=tested))
+        want(said, (fine, cost_there(repo)), (True, ("50.0", {"good": "40100", "site": "10000"})))
+    done = subprocess.run([os.path.join(repo.root, "finish"), "--cost"], cwd=repo.root, capture_output=True, text=True, env=repo.env).stdout
+    want("--cost", done, "./check all: 50.10 G, the line is at 50.0\nthe ten dearest, in M: good 40100, site 10000\nwithin a day: -4.90 G; what grew, in M: good +100\n")
+
+
+def suite_cost_broken(repo):
+    """A number that nobody can read stops the landing, and a line above 54 in main counts as 54"""
+    repo.write(".gitignore", repo.git("show", "main:.gitignore") + "\n_build/\n")
+    repo.write(COST, "nothing\n")
+    repo.commit("cost")
+    repo.run("maw", "epoch", "sync")
+    repo.git("push", "-q")
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("a", costs_now(good=54000))
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, f"STOP: nobody can read {COST}" in said), (False, True))
+    repo.write(COST, cost_file(58, good=55000))
+    repo.commit("cost")
+    repo.workspace("b", {"new_b": "b\n"})
+    repo.when("b", then("b", *[costs_now(good=55200)] * 2))
+    fine, said = repo.end(repo.finish("b"))
+    want(said, (fine, "STOP: the suite costs too much" in said), (False, True))
+
+
+def suite_cost_moves(repo):
+    """Two at once: the second one is measured against what the first one has made of main, and a file that an earlier try has left is no conflict"""
+    repo.write(".gitignore", repo.git("show", "main:.gitignore") + "\n_build/\n")
+    repo.write(COST, cost_file(54, good=55000))
+    repo.commit("cost")
+    repo.run("maw", "epoch", "sync")
+    repo.git("push", "-q")
+    repo.workspace("a", {"new_a": "a\n", COST: cost_file(54, good=54000)})
+    more = f"cd \"$1\"\nprintf '%s' '{cost_file(54, good=55080)}' > {COST}\necho m > moved\ngit add moved {COST}\ngit commit -qm moved\n"
+    # all, planted, and in the turn all and planted again.
+    repo.when("a", then("a", costs_now(good=55070) + more, ":\n", costs_now(good=55170), ":\n"))
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, cost_there(repo)), (True, ("54.0", {"good": "55170"})))
+    want(said, repo.runs("a all suite"), 2)
+
+
 # What ./check all says if only the cost of the suite is too high, and it had to make machine code anew.
 MADE = "suite: 4123 functions got new machine code, kept for the next run"
 COSTLY = [
@@ -850,7 +953,7 @@ def notes_alone(repo):
 
 def compiler_changed(repo):
     """Only if the compiler has changed it asks for the heavy ones, before its turn and in ./land"""
-    for name, file in ("a", "src/a"), ("b", "lib/b"), ("c", "programs/compiler/c"), ("d", "programs/d"):
+    for name, file in ("a", "src/a"), ("b", "lib/b"), ("c", "programs/compiler/c"), ("d", "programs/d"), ("e", "test/random_items.ml"):
         repo.workspace(name, {file: "x\n"})
         fine, said = repo.end(repo.finish(name))
         want(said, (fine, [one for one in repo.log(name) if "beside" in one]), (True, ["beside"] if name == "d" else ["beside heavy"] * 2))
@@ -1009,7 +1112,7 @@ OF_ONCE = [once_only, once_failed, once_blind, once_meanwhile, main_always]
 OF_FINISH = [
     three_at_once, in_order, dies_in_its_turn, takes_too_long, hangs_in_its_turn, builds_in_its_turn, stopped_while_it_waits, fails_in_its_turn, what_the_turn_tests,
     committed_while_it_waits, committed_while_it_tests, two_for_one, past_the_turns, only_notes, notes_alone, compiler_changed, ctrl_c_in_land, ctrl_c_alone, stops, costs, made, tested_before, broken_ticket, conflict,
-    costly_at_first, costly_in_its_turn, costly_too_often, costly_and_hangs, costly_for_another_reason,
+    suite_cost, suite_cost_broken, suite_cost_moves, costly_at_first, costly_in_its_turn, costly_too_often, costly_and_hangs, costly_for_another_reason,
 ]
 CASES = [one, moved_while_testing, slow_at_first, slow_and_slow, slow_and_failed, slow_and_wrong, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
 # Would the cases find these mistakes in ./finish? What it is, the lines as they are, and with the mistake.
@@ -1044,7 +1147,7 @@ PLANTED_IN_FINISH = [
     ("who took too long lands all the same", "        if seconds <= 0:", "        if False:"),
     ("the tests do not run again behind the last merge", "                if self.differs(before):", "                if False:"),
     ("the tests run again for notes", "                if self.differs(before):", "                if True:"),
-    ("a failed test in the turn lands", '            stop("./check all")', '            pass'),
+    ("a failed test in the turn lands", '            stop("./check all")\n        say(', '            pass\n        say('),
     ("who is overtaken by ./land gives up", "            return True\n        say", "            stop(\"overtaken\")\n        say"),
     ("the ticket stays", "            self.turn.end()\n", "            pass\n"),
     ("a costly run is never tried again", "if code and not self.is_tested_again and (made := only_slow(lines)):", "if False:"),
@@ -1065,12 +1168,28 @@ PLANTED_IN_FINISH = [
     ("the first number is not said", '            say("\\n".join(line for line in lines if line.startswith("suite:")))\n            say(f"no test', '            say(f"no test'),
 ]
 PLANTED_IN_FINISH += [
+    ("a number that nobody can read is no number", "if not was and not there.returncode:", "if False:"),
+    ("the line can be raised by hand in main", "        line = min(line, FIRST_LINE)\n", ""),
+    ("the line can be raised by hand in a landing with notes", "            text = there.stdout\n", "            return\n"),
+    ("nobody looks at the cost", "        self.look_at_cost()\n", ""),
+    ("as much above the line as below", "BELOW if total <= line else ABOVE", "BELOW"),
+    ("as little below the line as above", "BELOW if total <= line else ABOVE", "ABOVE"),
+    ("the first run decides about the cost", "            parts = min(parts, self.cost_now() or parts, key=in_all)\n", ""),
+    ("who repairs something may not cost more", "if REPAIRS not in self.message:", "if True:"),
+    ("the line does not go down", "LOWER if in_all(parts) <= LOWER else line, parts", "line, parts"),
+    ("the line goes up again", "LOWER if in_all(parts) <= LOWER else line, parts", "LOWER if in_all(parts) <= LOWER else FIRST_LINE, parts"),
+    ("the cost is not written down", "                self.write_cost()\n", ""),
+    ("the cost of an earlier run counts", 'os.unlink(os.path.join(self.space, "_build', 'os.stat(os.path.join(self.space, "_build'),
+    ("the cost is compared with what the workspace says", 'f"{self.main}:{COST}", fine=False)\n        line', 'f"HEAD:{COST}", fine=False)\n        line'),
+    ("a cost that both have written stops the landing", "one in (MADE, COST) for", "one == MADE for"),
+    ("a second run for the cost may fail", '            if code:\n                say("\\n".join(line[:250] for line in lines if re.search("suite:|TOO SLOW|FAILED|check:", line)))\n                stop', '            if False:\n                stop'),
     ("./check itself is not asked for before the turn", ', ("quick", ["quick"]))', ', ("quick", ["links"]))'),
     ("the time of a turn does not count while the compiler is built", "                    if self.turn.since:\n                        self.turn.left()\n                    time", "                    time"),
     ("what fails beside the suite lands", '            stop("./check beside")', "            pass"),
-    ("nothing heavy for the compiler", '["heavy"] if self.differs(self.main, HEAVY) else []', "[]"),
+    ("nothing heavy for the compiler", '["heavy"] if self.differs(self.main, [*HEAVY, *PROVER]) else []', "[]"),
+    ("nothing heavy for the tests of the prover", "[*HEAVY, *PROVER]", "HEAVY"),
     ("the library is no part of the compiler", '"programs/compiler", "lib"]', '"programs/compiler"]'),
-    ("everything heavy for a program", '["heavy"] if self.differs(self.main, HEAVY) else []', '["heavy"]'),
+    ("everything heavy for a program", '["heavy"] if self.differs(self.main, [*HEAVY, *PROVER]) else []', '["heavy"]'),
     ("the compiler in Tessera counts as a program", " and not self.differs(self.main, HEAVY)\n", "\n"),
     ("everything counts as a program", "only_programs = not self.differs(self.main, others) and", "only_programs ="),
     ("a program needs all that is kept anew", '"kept" if only_programs and not is_new else "suite"', '"suite"'),
@@ -1126,7 +1245,8 @@ PLANTED = [
     ("what the first run said is lost", 'mv "$said_in_main" "$said_in_main.first"', 'grep -a "^TOO SLOW" "$said_in_main" > "$said_in_main.first"'),
     ("what the second run said is lost", '  ./check > "$said_in_main" 2>&1\n}', '  ./check > /dev/null 2>&1\n}'),
     ("a workspace whose tests fail lands", '(cd "$space" && $quick > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }', '(cd "$space" && $quick > "$said_there" 2>&1) || true'),
-    ("./land does not ask for the heavy ones", 'if ! git diff --quiet main "$tested" -- src programs/compiler lib; then', 'if false; then'),
+    ("./land does not ask for the heavy ones", 'if ! git diff --quiet main "$tested" -- src programs/compiler lib test/', 'if false && ! git diff --quiet main "$tested" -- src programs/compiler lib test/'),
+    ("./land does not ask for them if the tests of the prover change", ' test/proven_random.ml test/random_items.ml test/proven_says.ml; then', '; then'),
     ("./land does not hear that a heavy one failed", 'echo "land: ./check beside heavy fails in $name"; exit 1; }', 'true; }'),
     ("the workspace stays", 'elif ! maw ws destroy --force "$name" >/dev/null 2>&1 || [ -d "$space" ]; then', 'elif [ ! -d "$space" ]; then'),
 ]

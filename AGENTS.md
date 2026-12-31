@@ -48,7 +48,7 @@ where it matters (`bn-38j`).
   cheaper: `TESSERA_TEST_ALL=1 TESSERA_TEST_PARTS=1` or only the latter, in front of `./check`, shows what each part of the suite costs, and
   `TESSERA_TEST_PARTS=files` what each file does.
 - `test/costs/` says what each part of the suite costs after an edit: a file for each part, with millions of instructions for its own work, the evaluator and making native programs. A part that
-  needs 300 M more than one of these lines says fails the tests, with its name; so do 28 G after an edit and 60 G for `./check all` (`test/cost.ml`; only Bob raises these two). First look
+  needs 300 M more than one of these lines says fails the tests, with its name; so do 28 G after an edit and 60 G for `./check all` (`test/cost.ml`; only Bob raises these two). What one landing may add to `./check all`: "What the suite may cost" in `notes/for-agents.md`. First look
   whether the compiler itself has become slow: `perf record -e instructions:u -c 1000003`. If the tests are worth it, `./check costs` writes the numbers that
   have changed, and the reviewer sees them in the diff. If two branches changed the same number, run it again after the merge.
 - Each file in `test/parts/` is a part of the suite, for one program or one area, and says so itself in its last line (`part` in `test/harness.ml`, which has

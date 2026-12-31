@@ -35,9 +35,9 @@ quick="python3 test/once.py quick"
 (cd "$space" && $quick > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }
 
 # The checker in Tessera is not compared here any more: it learns nothing new until the language has settled (Bob, 2026-12-30). ./check checker still does it.
-if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
+if ! git diff --quiet main "$tested" -- src programs/compiler lib test/proven_random.ml test/random_items.ml test/proven_says.ml; then
   # ./finish has asked for these before its turn, and then nothing of it runs again.
-  echo "land: src/, programs/compiler/ or lib/ has changed, so: ./check beside heavy"
+  echo "land: src/, programs/compiler/, lib/ or a test of the prover has changed, so: ./check beside heavy"
   said=$(cd "$space" && ./check beside heavy 2>&1) || { echo "$said"; echo "land: ./check beside heavy fails in $name"; exit 1; }
   echo "$said" | grep -a "passed\|NOTHING COMPARED\|nothing is kept" | cut -c1-200 || true
 fi

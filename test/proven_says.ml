@@ -2,9 +2,11 @@
 let () =
   let show = Array.length Sys.argv > 3 and seed = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
   let one name ?items count =
-    let said, proven, stops, _, wrong = Proven_random.run ~show ~native:((count + 2) / 3) ?items seed count in
+    let said, proven, stops, (of_types, bound), wrong = Proven_random.run ~show ~native:((count + 2) / 3) ?items seed count in
     Printf.printf "%s: %s\n%!" name said;
     wrong > 0 || (count > 0 && (proven = 0 || stops = 0))
+    (* With fewer of them it can be chance. *)
+    || (name = "calls" && count >= 50 && (of_types = 0 || bound = 0) && (print_endline "calls: no limit of a type is met"; true))
   in
   let asked name = (not show) || Sys.argv.(3) = name || not (List.mem Sys.argv.(3) [ "items"; "compared" ]) in
   let calls = asked "calls" && one "calls" (count - (2 * (count / 3))) in

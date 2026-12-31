@@ -33,6 +33,12 @@ Before the review: `git merge main`, `./check all`, `./check planted --changed m
 seed of your own if you changed what programs mean. Not the whole `./check planted`: it runs twice a day on main. Only whoever makes a test
 weaker or quicker, or splits one, runs all of them, since the mistakes that it found may stand in files that did not change.
 
+**What the suite may cost** (2026-12-31). `./finish` compares `./check all` with what it cost in main, [suite-cost.md](suite-cost.md). Up to the line there a landing may add 0.3 G, above it 0.1.
+Once the suite is at 50 G the line moves there by itself; it never goes up. If it stops you, it names the parts that grew and the ten dearest. Make room with work that is done twice or for nothing.
+Fewer cases or a weaker test only if you run the planted mistakes of that part before and after, and a line in the commit says what is tested less. No test moves elsewhere to get round the
+limit. A landing that repairs a wrong result may add more, up to the 60 G: then "repairs a wrong result" stands in its message, in these words. `./finish --cost` shows the ten dearest parts and
+what grew within a day.
+
 **The review** you start yourself: a fresh subagent that has not seen your reasons. Give it the workspace, the commit, what the change has to hold to, and
 these rules, nothing that you suspect to be fine. 15 minutes; it changes nothing in the workspace, tries to break the change, and ends with "land" or "do not land". Repair
 what it finds, with a test. A second look only if the repair is larger than a few lines. No review for changes that touch only notes, bones or new tests. Then

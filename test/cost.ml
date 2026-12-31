@@ -141,7 +141,12 @@ let as_written () =
         if n > most then Printf.printf "TOO SLOW: the suite takes %.1f G instructions, at most %.0f. Make something cheaper: only Bob raises that\n" (n /. 1e3) (most /. 1e3);
         n <= most
       in
-      if everything then within (sum after_edit +. sum native) most_of_all
+      if everything then (
+        (* For ./finish: what a landing adds, and to which part. *)
+        let add sums (name, n) = let name = part_of name in (name, n +. Option.value ~default:0.0 (List.assoc_opt name sums)) :: List.remove_assoc name sums in
+        let parts = List.sort (fun (_, a) (_, b) -> Float.compare b a) (List.fold_left add [] (after_edit @ native)) in
+        Out_channel.with_open_bin "cost_of_all.txt" (fun out -> List.iter (fun (name, n) -> Printf.fprintf out "%.0f %s\n" n name) parts);
+        within (sum after_edit +. sum native) most_of_all)
       else (
         let after_edit = by_part after_edit in
         let read name =
