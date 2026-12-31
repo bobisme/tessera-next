@@ -14,9 +14,10 @@ pub type Plan ←
 
 pub type SortKey ← ⟨column: I64, isDescending: Bool⟩
 
-## keys: what has to be equal, on the left row and on the right one. rest: what else has to be true, of both rows in one. width: columns of the right side.
+## condition: what decides, for a row of the left side with one of the right side behind it. width: columns of the right side.
+## keys: pairs that are equal wherever it is true, the first of only the left side, the second of only the right one. They save work and decide nothing.
 pub type Joining ←
-  ⟨kind: sql.JoinKind, keys: Array (Checked, Checked), rest: Option Checked, width: I64[0..]⟩
+  ⟨kind: sql.JoinKind, keys: Array (Checked, Checked), condition: Option Checked, width: I64[0..]⟩
 
 ## argument: None for count(*).
 pub type Aggregate ← ⟨way: Way, isDistinct: Bool, argument: Option Checked⟩

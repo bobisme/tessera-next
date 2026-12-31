@@ -1,0 +1,169 @@
+# From the tables of a query to a plan that joins them.
+
+## The rows from which everything else begins, and their columns. `tables`: the columns of each table, in the order of the query.
+pub joined(
+  source: sql.Source,
+  tables: Array (Array Field),
+) → Result (Plan, Array Field) sql.Problem ←
+  names ← [source.first, ..source.joins[].right]
+  aliases ← map(names, one ↦ lower(one.alias))
+  twice ← find(enumerate(names), ((i, _)) ↦ indexOf(aliases, aliases[i]) ≠ Some(i))
+  match twice
+    Some((_, one)) → Err(⟨
+      at: one.at,
+      message: f"two tables are called {one.alias} here: give this one another name, as in {one.table} x",
+    ⟩)
+    None →
+      start ← (Plan.Scan(0), getOr(first(tables), []))
+      tryFold(enumerate(source.joins), start, ((plan, fields), (i, join)) ↦
+        right ← getOr(get(tables, i + 1), [])
+        (condition, behind) ← conditionOf(join.condition, fields, right)?
+        keys ← match condition
+          Some(found) → keysOf(found, length(fields), length(right))
+          None → []
+        joining ← Joining⟨kind: join.kind, keys, condition, width: length(right)⟩
+        Ok((Plan.Joined(plan, Scan(i + 1), joining), [..fields, ..behind])))
+
+## What has to be true of a row of both sides, and the columns of the right one, some of them merged with those of the left one by `using`.
+conditionOf(
+  condition: sql.Condition,
+  left: Array Field,
+  right: Array Field,
+) → Result (Option Checked, Array Field) sql.Problem ←
+  names ← Names⟨fields: [..left, ..right], group: None⟩
+  match condition
+    Always → Ok((None, right))
+    On(expression) →
+      found ← self.kinds.truth(self.typing.checked(names, expression)?, expression.at, "on")?
+      Ok((Some(found), right))
+    Using(at, columns) →
+      equal ← tryMap(columns, name ↦
+        (_, a) ← self.scope.column(left, None, name, at)?
+        (_, b) ← self.scope.column(right, None, name, at)?
+        side(field: Field) → sql.Expression ← ⟨at, node: Column(Some(field.table), field.name)⟩
+        Ok(sql.Expression⟨at, node: Binary(Equal, side(a), side(b))⟩))?
+      both ← fold(drop(equal, 1), first(equal), (all, one) ↦
+        map(all, before ↦ sql.Expression⟨at, node: Binary(And, before, one)⟩))
+      found ← match both
+        Some(expression) → Some(self.typing.checked(names, expression)?)
+        None → None
+      isMerged(field: Field) → Bool ← any(columns, name ↦ self.scope.isSame(name, field.name))
+      Ok((found, map(right, field ↦ ⟨..field, isMerged: isMerged(field)⟩)))
+
+## The pairs that have to be equal for the condition to be true, the first of only the columns before `width`, the second of only the `more` ones behind them.
+keysOf(condition: Checked, width: I64, more: I64) → Array (Checked, Checked) ←
+  isLeft(one: Checked) → Bool ← isWithin(one, 0, width)
+  isRight(one: Checked) → Bool ← isWithin(one, width, width + more)
+  match condition.node
+    Two(And, a, b) → [..keysOf(a, width, more), ..keysOf(b, width, more)]
+    Two(Equal, a, b) if isLeft(a) ∧ isRight(b) → [(a, b)]
+    Two(Equal, a, b) if isLeft(b) ∧ isRight(a) → [(b, a)]
+    _ → []
+
+## Does it need columns, and all of them from `start` to before `end`?
+isWithin(expression: Checked, start: I64, end: I64) → Bool ←
+  found ← columnsOf(expression)
+  ¬isEmpty(found) ∧ all(found, column ↦ start ≤ column < end)
+
+columnsOf(expression: Checked) → Array I64 ←
+  match expression.node
+    At(column) → [column]
+    Fixed(_) → []
+    Opposite(a) | Minus(a) | Missing(a, _) | As(a, _) → columnsOf(a)
+    Two(_, a, b) | Similar(a, b, _) → [..columnsOf(a), ..columnsOf(b)]
+    OneOf(a, options, _) → [..columnsOf(a), ..flatMap(options, columnsOf)]
+    When(arms, other) → [
+      ..flatMap(arms, ((test, value)) ↦ [..columnsOf(test), ..columnsOf(value)]),
+      ..columnsOf(other),
+    ]
+    Apply(_, arguments) → flatMap(arguments, columnsOf)
+
+## The rows of the joined tables, which have `width` columns, for which the condition behind `where` is true.
+## The last join asks it itself, so that nobody holds all pairs of `from a, b where a.x < b.y`. Not a left join: there a row that does not fit becomes one with Null.
+pub kept(plan: Plan, width: I64, condition: Checked) → Plan ←
+  match narrowed(plan, width, condition)
+    Joined(left, right, joining) if joining.kind = Inner →
+      all ← match joining.condition
+        Some(before) → Checked⟨kind: Truths, node: Two(And, before, condition)⟩
+        None → condition
+      Joined(left, right, ⟨..joining, condition: Some(all)⟩)
+    other → Filter(other, condition)
+
+## The same plan, which goes through fewer pairs, since behind it only rows stay for which `condition` is true. So `from a, b where a.id = b.id` costs no more than a join.
+narrowed(plan: Plan, width: I64, condition: Checked) → Plan ←
+  match plan
+    Joined(left, right, joining) →
+      before ← width - joining.width
+      more ← if joining.kind = Inner then keysOf(condition, before, joining.width) else []
+      Joined(narrowed(left, before, condition), right, ⟨..joining, keys: [..joining.keys, ..more]⟩)
+    _ → plan
+
+# ---- tests
+
+known: Array (Array Field) ← [
+  [
+    ⟨table: "s", name: "id", kind: Wholes, isMerged: false⟩,
+    ⟨table: "s", name: "city", kind: Texts, isMerged: false⟩,
+  ],
+  [
+    ⟨table: "t", name: "ID", kind: Reals, isMerged: false⟩,
+    ⟨table: "t", name: "town", kind: Texts, isMerged: false⟩,
+  ],
+  [⟨table: "u", name: "id", kind: Texts, isMerged: false⟩],
+]
+
+## For each join its keys, as pairs of columns, and then the columns that `*` stands for.
+steps(text: String) → Result (Array (Array (Array I64, Array I64)), Array String) String ←
+  query ← mapErr(sql.parsed(f"select * from {text}"), .message)?
+  (plan, fields) ← mapErr(joined(query.source, known), .message)?
+  narrow ← match query.condition
+    Some(condition) →
+      found ← mapErr(self.typing.checked(Names⟨fields, group: None⟩, condition), .message)?
+      kept(plan, length(fields), found)
+    None → plan
+  shown ← map(filter(fields, field ↦ ¬field.isMerged), field ↦ f"{field.table}.{field.name}")
+  Ok((keysIn(narrow), shown))
+
+keysIn(plan: Plan) → Array (Array (Array I64, Array I64)) ←
+  match plan
+    Joined(left, _, joining) →
+      [..keysIn(left), map(joining.keys, ((a, b)) ↦ (columnsOf(a), columnsOf(b)))]
+    Filter(inner, _) → keysIn(inner)
+    _ → []
+
+test steps
+  "s" ⇒ Ok(([], ["s.id", "s.city"]))
+  "s join t on town = city and s.id < 3 and t.id + 1 = -s.id" ⇒ Ok((
+    [[([1], [3]), ([0], [2])]],
+    ["s.id", "s.city", "t.ID", "t.town"],
+  ))
+  "only what has to be true": "s join t on town = city or s.id = t.id" ⇒ Ok((
+    [[]],
+    ["s.id", "s.city", "t.ID", "t.town"],
+  ))
+  "s left join t using (Id)" ⇒ Ok(([[([0], [2])]], ["s.id", "s.city", "t.town"]))
+  "s, t, u where s.id = t.id and u.id = town and city = 'a'" ⇒ Ok((
+    [[([0], [2])], [([3], [4])]],
+    ["s.id", "s.city", "t.ID", "t.town", "u.id"],
+  ))
+  "not into a left join": "s left join t on true, u where s.id = t.id and u.id = town" ⇒ Ok((
+    [[], [([3], [4])]],
+    ["s.id", "s.city", "t.ID", "t.town", "u.id"],
+  ))
+  "s join t using (id) join u using (id)" ⇒ Err("a whole number and a text cannot be compared")
+  "s join t on true join u using (id)" ⇒ Err("id is not clear: s.id or t.ID")
+  "s join t using (town)" ⇒ Err("there is no column town, only id, city")
+  "s join t on u.id = 'a' join u on true" ⇒ Err("there is no table u here, only s, t")
+  "s join t on s.id" ⇒ Err("on needs a truth value, and this is a whole number")
+  "s join t S on true" ⇒ Err("two tables are called S here: give this one another name, as in t x")
+
+test "the last join asks the condition itself, but no left join"
+  low ← Checked⟨kind: Truths, node: Fixed(Truth(true))⟩
+  cross ← Joining⟨kind: Inner, keys: [], condition: None, width: 1⟩
+  assert kept(Joined(Scan(0), Scan(1), cross), 2, low) = Joined(
+    Scan(0),
+    Scan(1),
+    ⟨..cross, condition: Some(low)⟩,
+  )
+  left ← Plan.Joined(Scan(0), Scan(1), ⟨..cross, kind: Left⟩)
+  assert kept(left, 2, low) = Filter(left, low)

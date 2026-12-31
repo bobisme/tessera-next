@@ -1,0 +1,102 @@
+# Two tables become one.
+
+## Each row of the left side with all of the right side that fit, in the order of both. `left join` keeps a row that nothing fits, with Null behind it.
+pub joined(left: Array Row, right: Array Row, joining: Joining) → Result (Array Row) String ←
+  count ← length(left)
+  others: Array (Array Row) [count] ← match candidates(left, right, joining.keys)
+    Some(found) → found
+    None → map(left, _ ↦ right)
+  start: Array Row ← []
+  tryFold(zip(left, others), start, (found, (row, fitting)) ↦
+    before ← length(found)
+    now ← match joining.condition
+      Some(condition) → tryFold(fitting, found, (kept, other) ↦
+        both ← [..row, ..other]
+        Ok(if self.evaluate.isTrue(condition, both)? then [..kept, both] else kept))?
+      None → fold(fitting, found, (kept, other) ↦ [..kept, [..row, ..other]])
+    Ok(
+      if joining.kind = Left ∧ length(now) = before then [..now, [..row, ..nulls(joining.width)]]
+      else now
+    ))
+
+nulls(count: I64) → Row ← Array.repeat(count, values.Value.Null)
+
+## For each row of the left side those of the right side with equal keys. None without keys, and also if one cannot be worked out: only the condition can say whether that matters.
+candidates(
+  left: Array Row [n],
+  right: Array Row,
+  keys: Array (Checked, Checked),
+) → Option (Array (Array Row) [n]) ←
+  guard ¬isEmpty(keys) else None
+  front ← nulls(length(getOr(first(left), [])))
+  known ← toOption(tryMap(right, other ↦
+    map(key(map(keys, .1), [..front, ..other]), found ↦ (found, other))))?
+  index ← mapValues(groupBy(known, .0), same ↦ map(same, .1))
+  toOption(tryMap(left, row ↦
+    map(key(map(keys, .0), row), found ↦
+      if values.Key.Empty ∈ found then [] else getOr(index[found], []))))
+
+key(expressions: Array Checked, row: Row) → Result (Array values.Key) String ←
+  tryMap(expressions, one ↦ map(self.evaluate.value(one, row), values.keyOf))
+
+# ---- tests
+
+at(column: I64) → Checked ← ⟨kind: Wholes, node: At(column)⟩
+
+two(operator: sql.Operator, a: Checked, b: Checked) → Checked ←
+  ⟨kind: Truths, node: Two(operator, a, b)⟩
+
+step: Checked ← ⟨kind: Wholes, node: Fixed(Whole(1))⟩
+
+## The first columns of both sides are equal, through a Dict or not.
+equal(kind: sql.JoinKind, isKey: Bool) → Joining ← ⟨
+  kind,
+  keys: if isKey then [(at(0), at(2))] else [],
+  condition: Some(two(Equal, at(0), at(2))),
+  width: 1,
+⟩
+
+rowsLeft: Array Row ← [[Whole(1), Text("a")], [Null, Text("b")], [Whole(2), Text("c")]]
+rowsRight: Array Row ← [[Real(1.0)], [Null], [Whole(3)], [Whole(1)]]
+
+test joined
+  rowsLeft, rowsRight, equal(Inner, true) ⇒ Ok([
+    [Whole(1), Text("a"), Real(1.0)],
+    [Whole(1), Text("a"), Whole(1)],
+  ])
+  rowsLeft, rowsRight, equal(Left, true) ⇒ Ok([
+    [Whole(1), Text("a"), Real(1.0)],
+    [Whole(1), Text("a"), Whole(1)],
+    [Null, Text("b"), Null],
+    [Whole(2), Text("c"), Null],
+  ])
+  "an empty right side": rowsLeft, [], ⟨..equal(Left, false), width: 2⟩ ⇒ Ok([
+    [Whole(1), Text("a"), Null, Null],
+    [Null, Text("b"), Null, Null],
+    [Whole(2), Text("c"), Null, Null],
+  ])
+  "cross join": [[Whole(1)], [Whole(2)]], [[Null], [Whole(3)]], ⟨
+    kind: Inner,
+    keys: [],
+    condition: None,
+    width: 1,
+  ⟩ ⇒ Ok([
+    [Whole(1), Null],
+    [Whole(1), Whole(3)],
+    [Whole(2), Null],
+    [Whole(2), Whole(3)],
+  ])
+
+test "a key that does not fit counts only where the condition asks for it"
+  large ← two(Add, at(0), step)
+  condition ← two(And, two(Less, at(0), at(1)), two(Equal, large, at(1)))
+  joining ← Joining⟨kind: Inner, keys: [(large, at(1))], condition: Some(condition), width: 1⟩
+  left: Array Row ← [[Whole(9223372036854775807)], [Whole(1)]]
+  assert joined(left, [[Whole(2)]], joining) = Ok([[Whole(1), Whole(2)]])
+
+property "keys change nothing"
+  for left: Array Row, right: Array Row, isLeft: Bool
+    kind ← if isLeft then sql.JoinKind.Left else sql.JoinKind.Inner
+    a ← map(left, row ↦ take([..row, Null, Null], 2))
+    b ← map(right, row ↦ take([..row, Null], 1))
+    assert joined(a, b, equal(kind, true)) = joined(a, b, equal(kind, false))

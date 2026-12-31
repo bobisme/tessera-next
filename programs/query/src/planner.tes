@@ -2,12 +2,12 @@
 
 ## `tables`: the columns of each table of the query, first those of the first one and then those of each join.
 pub planned(query: sql.Query, tables: Array (Array Field)) → Result Planned sql.Problem ←
-  (source, fields) ← joined(query.source, tables)?
+  (source, fields) ← self.sources.joined(query.source, tables)?
   before ← Names⟨fields, group: None⟩
   filtered ← match query.condition
     Some(condition) →
       found ← self.kinds.truth(self.typing.checked(before, condition)?, condition.at, "where")?
-      Plan.Filter(source, found)
+      self.sources.kept(source, length(fields), found)
     None → source
   stage ← self.grouped.staged(query, before, filtered)?
   names ← stage.names
@@ -30,12 +30,6 @@ pub planned(query: sql.Query, tables: Array (Array Field)) → Result Planned sq
   sorted ← if isEmpty(keys) then single else Plan.Sort(single, keys)
   Ok(⟨names: items[].title.name, plan: First(Slice(sorted, query.limit, query.offset), width)⟩)
 
-## The rows from which everything else begins, and their columns.
-joined(source: sql.Source, tables: Array (Array Field)) → Result (Plan, Array Field) sql.Problem ←
-  match source.joins
-    [] → Ok((Scan(0), getOr(first(tables), [])))
-    [one, ..] → Err(⟨at: one.right.at, message: "joins are not built yet"⟩)
-
 ## A column of the answer.
 type Selected ← ⟨title: sql.Title, value: Checked⟩
 
@@ -51,7 +45,11 @@ columns(names: Names, item: sql.Item) → Result (Array Selected) sql.Problem �
             value: ⟨kind: field.kind, node: At(number)⟩,
           ⟩)
         else None)
-      if isEmpty(found) then Err(⟨at, message: f"there is no table {getOr(table, "")}"⟩)
+      if isEmpty(found) then
+        Err(⟨
+          at,
+          message: f"there is no table {getOr(table, "")} here, only {join(distinct(names.fields[].table), ", ")}",
+        ⟩)
       else Ok(found)
 
 ## The number of the selected column that `order by` means: by its number from 1 on, by its name behind `as`, or by the same value.
@@ -109,7 +107,7 @@ test answer
     35,
     "select distinct can be ordered only by what is selected",
   ))
-  "select s.* from t" ⇒ Err((7, "there is no table s"))
+  "select s.* from t" ⇒ Err((7, "there is no table s here, only t"))
 
 test "order by a column that is not selected, one by its name and one by its number"
   query ← must(sql.parsed("select city as c from t order by id, C desc, 1 limit 2"))

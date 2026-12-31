@@ -129,6 +129,15 @@ test ask
   "all columns are named": "select prize from sales" ⇒ Err(
     "there is no column prize, only city, price, sold\n  select prize from sales\n         ^"
   )
+  "a left join": "select town, sold from shops s left join sales on city = town and sold > 3" ⇒ Ok(
+    "town,sold\nOslo,10\nBergen,\nParis,"
+  )
+  "a table with itself": "select b.*, a.town from shops a, shops b where a.id = b.id + 1" ⇒ Ok(
+    "id,town,town\n1,Oslo,Bergen\n2,Bergen,Paris"
+  )
+  "using": "select *, b.id from shops a join shops b using (id, town) where id = 2" ⇒ Ok(
+    "id,town,id\n2,Bergen,2"
+  )
   "in the second line": "select id\nfrom shops where town" ⇒ Err(
     "where needs a truth value, and this is a text\n  from shops where town\n                   ^"
   )

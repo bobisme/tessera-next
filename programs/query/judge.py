@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Random tables and random queries, answered by query and by SQLite, compared as rows.
 
-  judge.py QUERY [--seed N] [--count N] [--only joins|groups|expressions|basic]
+  judge.py QUERY [--seed N] [--count N] [--only joins|groups|expressions|basic]...
 
 QUERY is the built program. Started by hand and at landings, not in the suite. What query says is
 "not built yet" is counted, not wrong. A seed that is printed gives the same table and query again.
@@ -147,23 +147,37 @@ def query(r, parts, tables):
     source = f"{first.name} a"
     m.columns = [(f"a.{n}", k) for n, k in first.settled()]
     if m.has("joins", 0.8):
-        for alias, table in list(zip("bc", tables[1:]))[:r.choice([1, 1, 2])]:
+        merged = 0
+        for alias in "bc"[:r.choice([1, 1, 2])]:
+            table = r.choice(tables)  # also one that stands there already
             new = [(f"{alias}.{n}", k) for n, k in table.settled()]
             way = r.choice(["join", "inner join", "left join", "left outer join", "cross join", ","])
             if "join" in way and way != "cross join":
                 kind = r.choice([k for _, k in new])
                 right = r.choice([n for n, k in new if k == kind])
-                left = m.column(kind)
+                left = m.column(kind if kind == "text" else r.choice(["whole", "real"]))
                 m.columns += new
-                extra = f" and {m.truth(1)}" if r.random() < 0.3 else ""
-                using = m.r.random() < 0.15 and alias == "b"
-                source += f" {way} {table.name} {alias} " + ("using (id)" if using else f"on {left} = {right}{extra}")
+                extra = f" {r.choice(['and', 'and', 'or'])} {m.truth(1)}" if r.random() < 0.3 else ""
+                # With two columns `id` on its left side we refuse it, and SQLite takes the first one.
+                using = r.random() < 0.25 and merged == len(m.columns) // 4 - 2
+                merged += using
+                source += f" {way} {table.name} {alias} " + (f"using ({r.choice(['id', 'ID'])})" if using else f"on {left} = {right}{extra}")
             else:
                 m.columns += new
                 source += f"{'' if way == ',' else ' '}{way} {table.name} {alias}"
+        if merged and merged == len(m.columns) // 4 - 1:
+            # `id` alone is that of a. b.id and c.id are still there.
+            m.columns.append(("id", "whole"))
     if source == f"{first.name} a" and r.random() < 0.3:
         m.columns = [(n[2:], k) for n, k in m.columns]
     where = f" where {m.truth()}" if r.random() < 0.6 else ""
+    if ("," in source or "cross" in source) and r.random() < 0.4:
+        # Joined by what stands behind where: that goes another way through the program.
+        k = r.choice(KINDS)
+        left = [n for n, kind in first.settled() if kind == k]
+        right = [n for n, kind in m.columns if kind == k and n[:2] in ("b.", "c.")]
+        if left and right:
+            where = f" where a.{r.choice(left)} = {r.choice(right)}" + (f" and ({where[7:]})" if where else "")
     grouping = ""
     if m.has("groups", 0.75):
         keys = [m.value(r.choice(KINDS), r.choice([0, 0, 1])) for _ in range(r.randint(0, 2))]
@@ -179,10 +193,10 @@ def query(r, parts, tables):
     else:
         items = [m.value(r.choice(KINDS)) if r.random() < 0.9 else m.truth(1) for _ in range(r.randint(1, 4))]
         if r.random() < 0.15:
-            items = ["*"]
+            items = [r.choice(["*", "*", "a.*", "b.*"])] if " b " in source else ["*"]
         distinct = "distinct " if m.has("groups", 0.5) else ""
     written, names, hidden = list(items), [], []
-    if items != ["*"]:
+    if not items[0].endswith("*"):
         for i, item in enumerate(items):
             if r.random() < 0.4:
                 # also names that columns have
@@ -196,7 +210,7 @@ def query(r, parts, tables):
         # A constant there would be the number of a column, and an unqualified name one behind `as`.
         hidden = [h for h in hidden if h in names or "a." in h]
     text = f"select {distinct}{', '.join(written)} from {source}{where}{grouping}"
-    ordered = items != ["*"] and r.random() < 0.6
+    ordered = not items[0].endswith("*") and r.random() < 0.6
     if ordered:
         # By all columns, so that only equal rows can change places.
         numbers = list(range(1, len(items) + 1))
@@ -252,7 +266,7 @@ def same(ours, theirs):
 
 
 def key(row):
-    return [(0, "") if v is None else (1, f"{float(v):.6g}") if isinstance(v, (int, float)) else (2, v) for v in row]
+    return [(0, "") if v is None else (1, f"{float(v):.6g}", v) if isinstance(v, (int, float)) else (2, v) for v in row]
 
 
 def typed(row, like):
@@ -281,17 +295,17 @@ def main():
     options.add_argument("program")
     options.add_argument("--seed", type=int, default=random.randrange(10**6))
     options.add_argument("--count", type=int, default=300)
-    options.add_argument("--only", choices=["basic", "joins", "groups", "expressions"])
+    options.add_argument("--only", action="append", choices=["basic", "joins", "groups", "expressions"])
     o = options.parse_args()
     program = os.path.abspath(o.program)
-    parts = {None: {"joins", "groups", "expressions"}, "basic": set()}.get(o.only, {o.only})
+    parts = set(o.only or ["joins", "groups", "expressions"]) - {"basic"}
     counts, wrong = collections.Counter(), 0
     print(f"seeds {o.seed} to {o.seed + o.count - 1}")
     with tempfile.TemporaryDirectory() as folder:
         for seed in range(o.seed, o.seed + o.count):
             r = random.Random(seed)
             wide = r.random() < 0.1
-            tables = [Table(r, name, r.choice([0, 1, 5, 12]), wide) for name in ("sales", "towns", "people")]
+            tables = [Table(r, name, r.choice([0, 1, 5, 12, 12]), wide) for name in ("sales", "towns", "people")]
             db = sqlite3.connect(":memory:")
             # On purpose not as SQLite: these know all letters.
             db.create_function("lower", 1, lambda v: v if v is None else str(v).lower())

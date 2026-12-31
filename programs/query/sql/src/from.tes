@@ -2,12 +2,64 @@
 
 pub source(c: Cursor) → Parsed Source ←
   (first, behind) ← tableName(c)?
-  guard ¬self.cursor.isSign(behind, ",")
-    ∧ ¬any(joinWords, word ↦ self.cursor.isWord(behind, word))
-    else Err(self.cursor.problem(behind, "joins are not built yet"))
-  Ok((⟨first, joins: []⟩, behind))
+  joinsFrom(⟨first, joins: []⟩, behind)
 
-joinWords ← ["join", "inner", "left", "cross", "right", "full", "natural"]
+## A comma binds as closely as the word join, as in SQLite: all from left to right.
+joinsFrom(source: Source, c: Cursor) → Parsed Source ←
+  match joinHere(c)?
+    None → Ok((source, c))
+    Some((way, next)) →
+      (right, behind) ← tableName(next)?
+      (condition, end) ← match way
+        Everything →
+          guard ¬any(["on", "using"], word ↦ self.cursor.isWord(behind, word)) else
+            Err(self.cursor.problem(behind, "a comma and cross join have no condition: write join"))
+          (Condition.Always, behind)
+        Matching(_) → conditionOf(behind)?
+      kind ← match way
+        Everything → JoinKind.Inner
+        Matching(kind) → kind
+      joinsFrom(⟨..source, joins: [..source.joins, ⟨kind, right, condition⟩]⟩, end)
+
+## Everything: each row with each other one, so no condition follows.
+type Way ← Everything | Matching(JoinKind)
+
+## How the next table is joined, and the place behind these words. None if no other table follows.
+joinHere(c: Cursor) → Result (Option (Way, Cursor)) Problem ←
+  match find(missing, one ↦ self.cursor.isWord(c, one.0))
+    Some((word, advice)) → Err(self.cursor.problem(c, f"{word} join is not built yet: {advice}"))
+    None if self.cursor.isSign(c, ",") → Ok(Some((Way.Everything, self.cursor.next(c))))
+    None → match find(ways, one ↦ self.cursor.isWord(c, one.0))
+      None → Ok(None)
+      Some((word, way)) →
+        behind ← if word = "join" then c else self.cursor.next(c)
+        last ←
+          if word = "left" then getOr(self.cursor.skipped(behind, ["outer"]), behind) else behind
+        Ok(Some((way, self.cursor.behindWord(last, "join")?)))
+
+ways: Array (String, Way) ← [
+  ("join", Matching(Inner)),
+  ("inner", Matching(Inner)),
+  ("left", Matching(Left)),
+  ("cross", Everything),
+]
+
+missing ← [
+  ("right", "write it as a left join, with the tables the other way around"),
+  ("full", "a left join keeps the rows of one side"),
+  ("natural", "name the columns that have to be equal, as in using (id)"),
+]
+
+conditionOf(c: Cursor) → Parsed Condition ←
+  match (self.cursor.skipped(c, ["on"]), self.cursor.skipped(c, ["using"]))
+    (Some(next), _) →
+      (condition, end) ← self.expressions.expression(next)?
+      Ok((Condition.On(condition), end))
+    (_, Some(next)) →
+      begin ← self.cursor.behindSign(next, "(")?
+      (names, end) ← self.cursor.list(begin, d ↦ self.cursor.name(d, "the name of a column"))?
+      Ok((Condition.Using(self.cursor.here(begin).at, names), self.cursor.behindSign(end, ")")?))
+    _ → Err(self.cursor.expected(c, "on or using behind the joined table"))
 
 ## `sales`, `sales s` or `sales as s`.
 tableName(c: Cursor) → Parsed TableName ←
@@ -18,3 +70,32 @@ tableName(c: Cursor) → Parsed TableName ←
       Ok(found) → found
       Err(_) → (table, behind)
   Ok((⟨at: self.cursor.here(c).at, table, alias⟩, end))
+
+## Each table with how it is joined, or what is wrong and where.
+told(text: String) → Result String (I64, String) ←
+  wrong(problem: Problem) → (I64, String) ← (problem.at, problem.message)
+  c ← self.cursor.begin(text, mapErr(self.lexer.tokens(text), wrong)?)
+  (found, end) ← mapErr(source(c), wrong)?
+  joins ← map(found.joins, one ↦
+    condition ← match one.condition
+      On(_) → "on"
+      Using(at, names) → f"using {at} {join(names, " ")}"
+      Always → "always"
+    f"{one.kind} {one.right.table} {one.right.alias} {condition}")
+  Ok(join([found.first.alias, ..joins, self.token.told(self.cursor.here(end).token)], "; "))
+
+test told
+  "a x where" ⇒ Ok("x; where")
+  "a, b y cross join c" ⇒ Ok("a; Inner b y always; Inner c c always; the end")
+  "a join b on a.i = b.i INNER JOIN c on true order" ⇒ Ok("a; Inner b b on; Inner c c on; order")
+  "a left join b as y using (i, \"J k\") left outer join c on 1 = 1 and 2 = 2" ⇒ Ok(
+    "a; Left b y using 26 i J k; Left c c on; the end"
+  )
+  "a join b" ⇒ Err((8, "expected on or using behind the joined table, but here is the end"))
+  "a, b on true" ⇒ Err((5, "a comma and cross join have no condition: write join"))
+  "a left b" ⇒ Err((7, "expected join, but here is b"))
+  "a join b using ()" ⇒ Err((16, "expected the name of a column, but here is )"))
+  "a natural join b" ⇒ Err((
+    2,
+    "natural join is not built yet: name the columns that have to be equal, as in using (id)",
+  ))

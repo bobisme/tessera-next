@@ -11,7 +11,7 @@ pub column(
   told ← if table is Some(first) then f"{first}.{name}" else name
   match filter(enumerate(fields), ((_, field)) ↦ isMeant(field))
     [one] → Ok(one)
-    [] → Err(⟨at, message: f"there is no column {told}{advice(fields)}"⟩)
+    [] → Err(⟨at, message: missing(fields, table, name)⟩)
     several → Err(⟨
       at,
       message: f"{told} is not clear: {join(map(several, ((_, field)) ↦ f"{field.table}.{field.name}"), " or ")}",
@@ -26,8 +26,15 @@ pub isOf(field: Field, table: Option String) → Bool ←
 ## Names have no large and small letters.
 pub isSame(a: String, b: String) → Bool ← lower(a) = lower(b)
 
-advice(fields: Array Field) → String ←
-  if isEmpty(fields) then "" else f", only {join(distinct(fields[].name), ", ")}"
+missing(fields: Array Field, table: Option String, name: String) → String ←
+  there ← filter(fields, field ↦ isOf(field, table))
+  match table
+    Some(first) if isEmpty(there) → f"there is no table {first} here{advice(fields[].table)}"
+    Some(first) → f"there is no column {first}.{name}{advice(there[].name)}"
+    None → f"there is no column {name}{advice(fields[].name)}"
+
+advice(names: Array String) → String ←
+  if isEmpty(names) then "" else f", only {join(distinct(names), ", ")}"
 
 known: Array Field ← [
   ⟨table: "s", name: "Id", kind: Wholes, isMerged: false⟩,
@@ -42,4 +49,5 @@ test number
   None, "CITY" ⇒ Ok(1)
   Some("T"), "id" ⇒ Ok(2)
   None, "id" ⇒ Err("id is not clear: s.Id or t.id")
-  Some("t"), "city" ⇒ Err("there is no column t.city, only Id, city, id")
+  Some("t"), "city" ⇒ Err("there is no column t.city, only id")
+  Some("u"), "id" ⇒ Err("there is no table u here, only s, t")

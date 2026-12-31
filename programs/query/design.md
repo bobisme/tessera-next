@@ -6,9 +6,9 @@ A package has no folders inside, so each folder here is a package, and only what
 
 | Folder | Files | What the others see |
 |---|---|---|
-| `values/` | value, order, arithmetic, texts | `Value`, `Kind`; `compare(a, b)`; `add(a, b) → Result Value String`; no file here stops for any input |
+| `values/` | value, order, key, arithmetic, texts | `Value`, `Kind`; `compare(a, b)`; `keyOf(value)` for a `Dict`, the same for 1 and 1.0; `add(a, b) → Result Value String`; no file here stops for any input |
 | `sql/` | token, lexer, syntax, cursor, expressions, from, clauses, query | `parsed(text) → Result Query Problem`; the types of the syntax. A `Problem` has a place in the text |
-| `src/` | main, arguments, header, load, scope, checked, names, typing, plan, planner, evaluate, run, sorting, functions, grouping, output | nothing |
+| `src/` | main, arguments, header, load, scope, checked, names, typing, plan, planner, sources, evaluate, run, join, sorting, functions, grouping, output | nothing |
 
 **The way of a query:** text → tokens → `sql.Query` → (names and kinds: `typing`) → `Checked` expressions, whose columns are numbers → `Plan` → rows. **Walls:** `syntax.tes`, `checked.tes`, `names.tes` and `plan.tes` hold types only, for the whole
 of the language, also for what is not built yet. Whoever reads a plan needs of `sql` only `Operator` and `JoinKind`, and no names.
@@ -20,6 +20,11 @@ that were only for sorting). A row is an `Array Value`, as long as its plan is w
 joins (`from`, `scope`, `join`, `using`, `left join`, `a.*`); groups (`group by`, `having`, `distinct`, aggregates, `keys`); expressions (`case`, `like`, `in`, `between`, `cast`, `||`, functions, and `--table` and `--json` as output).
 
 `judge.py` asks this program and SQLite the same random questions: `python3 judge.py QUERY --only joins`, with `QUERY` made by `tessera build src/main.tes -o QUERY`. By hand and before landings, never in the suite.
+
+**Joins:** `sources` makes a `Joined` for each table behind the first one, from left to right, also behind a comma. Its condition decides which rows fit. Its `keys`, parts of the condition such as
+`a.id = b.id`, only say where to look: `join` puts the right side into a `Dict` by them. So `keys` may leave out anything, and if one cannot be worked out, all pairs are tried. More of
+them come from `where`, for `from a, b where a.id = b.id`. If the last join is no left join, it asks the whole of `where` itself, without a `Filter`, so that nobody holds all pairs of both tables.
+Tables are joined in the order in which they stand: nobody looks for a better one.
 
 **Behind `group by`** the same `typing.checked` is used, with `Names.group`: `grouping.replaced` says for each part of an expression, from the outside in, whether it is a key or an aggregate, and gives its column behind the `Group`. So `sum(a) + 1` and `having` need nothing
 of their own. The planner finds the aggregates of `select`, `having` and `order by` before that, in the syntax. A call of anything else goes to `functions.checked`.
@@ -41,3 +46,5 @@ of their own. The planner finds the aggregates of `select`, `having` and `order 
 - A comparison gives `true` and `false`, not 1 and 0. `"citty"` is always a name, and an error if there is none; SQLite takes it for a text then.
 - A column beside an aggregate has to be in `group by`. SQLite takes the value of some row.
 - `select distinct` can be ordered only by what is selected.
+- `using (id)` with two columns `id` on its left side is an error; SQLite takes the first one. So are two tables with one name in the query, as in `from a join a`.
+- `join` needs `on` or `using`, and `cross join` and a comma have neither. `on` can speak only of the tables up to its own.
