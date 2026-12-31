@@ -39,6 +39,7 @@ PROGRAMS = NOBODY + r"|programs/|test/(good|stops|files|refused|look|kept|made|e
 PIECES = {
     "web": (["web"], NOBODY + r"|programs/(?!(linkcheck|markdown)/)|test/(good|stops|files|refused|look|kept|made|explained|measured)/"),
     "json": (["json", "1", "500"], PROGRAMS),
+    "csv": (["csv", "1", "400"], PROGRAMS),
     "links": (["links"], None),
     # The suite has only 8 random programs for what check proves about calls, and only a few where each value is compared with what the prover takes it for.
     "held": (["random", "held", "1", "300"], PROGRAMS),

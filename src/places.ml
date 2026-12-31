@@ -369,9 +369,11 @@ let code_of_test = function
 let is_unnamed id = match String.rindex_opt id '.' with Some i -> S.is_unnamed (String.sub id (i + 1) (String.length id - i - 1)) | None -> false
 (* What is called wherever JSON is made or read. *)
 let is_asked_by_json id = String.ends_with ~suffix:"Json" id || is_rule id
+(* The same for a table with commas. *)
+let is_asked_by_csv id = String.ends_with ~suffix:".parse" id
 (* `json`: also that. *)
 let has_unnamed ?(json = false) program =
-  Seq.exists (fun (id, (f : func)) -> f.at.file <> "library" && (is_unnamed id || (json && is_asked_by_json id))) (Hashtbl.to_seq program.functions)
+  Seq.exists (fun (id, (f : func)) -> f.at.file <> "library" && (is_unnamed id || (json && (is_asked_by_json id || is_asked_by_csv id)))) (Hashtbl.to_seq program.functions)
 
 (* The functions that this expression itself takes by a type and not by a name, with what their type parameters stand for. *)
 let by_type program ty_of (e : expr) =
@@ -414,6 +416,11 @@ let rec reached ?unnamed ?(through = fun _ _ -> true) ?(json = false) program co
         | Some { body = None; _ }, [ ty ] when id = ".compare" -> List.iter (fun (id, types) -> visit id types) (orders program ty)
         | Some { body = None; _ }, [ ty ] when json && id = "Json.write" -> of_json "toJson" ty
         | Some { body = None; _ }, [ ty ] when json && id = "Json.read" -> of_json "fromJson" ty
+        | Some { body = None; _ }, [ ty ] when json && id = "csv.readRow" ->
+            let rule ty = match look ty with Con (key, types) when is_ruled program.types key -> visit (rule_id key) types | _ -> () in
+            rule ty;
+            List.iter (fun ty -> Option.iter (fun (id, types) -> visit id types) (own_function program ty "parse")) (Csv.cells program ty)
+        | Some { body = None; _ }, [ ty ] when id = "csv.cellsOf" -> List.iter (fun ty -> Option.iter (fun (id, types) -> visit id types) (own_text program ty)) (Csv.cells program ty)
         | Some f, _ -> go (if types = [] then [] else List.combine f.types types) (conditions f @ Option.to_list (the_body f))
         | None, _ -> go [] (Option.to_list (Hashtbl.find_opt program.constants id)))
   (* What is read asks the rule of its type, too, unless the type has a fromJson of its own. *)
@@ -426,8 +433,8 @@ let rec reached ?unnamed ?(through = fun _ _ -> true) ?(json = false) program co
     List.iter (fun (id, types) -> visit id types) (below_parts program find ty)
   in
   go [] code;
-  let is_missing (id, (f : func)) = f.at.file <> "library" && is_asked_by_json id && (f.types <> [] || not (Hashtbl.mem found id)) in
-  if (not json) && (Hashtbl.mem found "Json.write" || Hashtbl.mem found "Json.read") && Seq.exists is_missing (Hashtbl.to_seq program.functions) then reached ~through ~json:true program code
+  let is_missing (id, (f : func)) = f.at.file <> "library" && (is_asked_by_json id || is_asked_by_csv id) && (f.types <> [] || not (Hashtbl.mem found id)) in
+  if (not json) && (Hashtbl.mem found "Json.write" || Hashtbl.mem found "Json.read" || Hashtbl.mem found "csv.readRow") && Seq.exists is_missing (Hashtbl.to_seq program.functions) then reached ~through ~json:true program code
   else found
 
 (* What some code calls, by a name or not: + and the look in a text too, and what the library calls for it, such as the toJson of a type. *)

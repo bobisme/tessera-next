@@ -3,7 +3,7 @@
 type found
 
 val found :
-  (on_call:(Proven.call -> unit) -> on_dropped:(Dropped.t -> unit) -> on_unused:(Effects.unused -> unit) -> 'a) -> 'a * found list
+  (on_call:(Proven.call -> unit) -> on_dropped:(Dropped.t -> unit) -> on_unused:(Effects.unused -> unit) -> on_untried:(Csv.untried -> unit) -> 'a) -> 'a * found list
 
 val answer : all:bool -> keep:int -> file:string -> texts:(string * string) list -> found list -> string
 

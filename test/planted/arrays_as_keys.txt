@@ -25,8 +25,8 @@ src/types.ml
 
 == a program can ask for keys in a signature
 src/definitions.ml
--- (library && List.mem group [ "Sum"; "OrdKey" ])
-++ (group = "OrdKey" || library && group = "Sum")
+-- (library && List.mem group [ "Sum"; "OrdKey"; "toCsv" ])
+++ (group = "OrdKey" || library && List.mem group [ "Sum"; "toCsv" ])
 
 == the hint for an order does not look into an array that is a key
 src/fit.ml

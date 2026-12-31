@@ -281,3 +281,30 @@ let has_end table key pos =
     match measured table key with Some (_, (_, ty)) -> ( match look ty with Con (inner, _) when inner <> "Array" -> go (key :: seen) inner | _ -> ()) | None -> ()
   in
   go [] key
+
+(* What is read from a text is made only if it keeps the lengths and limits in its type: nobody has proven anything about it. `place`: that of each part, `own` its local, and
+   `refuse` what comes instead, for a place and the reason. *)
+let if_it_fits (program : T.program) ty tag ~own ~place ~refuse (body : T.expr) =
+  let one (rule : rule) (rest : T.expr) =
+    let limit = Option.get rule.holds.limit and test = asked ~own rule in
+    let shown e = make string (T.Show e) in
+    let which = range_in_words limit in
+    let expected = Printf.sprintf "expected %s%s, found %s" limit.wants which (if limit.is_length then "the length " else "") in
+    let it = measure program.types rule.value in
+    let names = List.concat_map (fun (name, value) -> [ text (Printf.sprintf ", and %s is " name); shown value ]) rule.names in
+    let why = make string (T.Join (text expected :: shown it :: names)) in
+    make rest.ty (T.If (test, rest, refuse (place rule.part) why))
+  in
+  let body =
+    match look ty with
+    | Con (key, arguments) when is_ruled program.types key ->
+        let parts = List.mapi (fun i (_, ty) -> local (own i) ty) (parts_of program.types key arguments tag) and why = local "why" string in
+        let result = result ty broken in
+        let refused = make string (T.Join [ text (Printf.sprintf "the rule of %s is broken: " (told key)); why ]) in
+        choose
+          (call (maker_id key) arguments parts result)
+          [ (case 0 [ any ty ] result, body); (case 1 [ { T.p = T.PProduct [ name "why" string ]; pty = broken } ] result, refuse "" refused) ]
+          body.ty
+    | _ -> body
+  in
+  List.fold_right one (of_type ~own program.types ty tag) body

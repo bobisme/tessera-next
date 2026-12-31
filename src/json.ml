@@ -204,31 +204,8 @@ let opened ty sign body =
     [ (case 0 [] (step ty), body); (name "wrong" (step ty), local "wrong" (step ty)) ]
     (step ty)
 
-(* Only a value that keeps the lengths and limits in its type is made: nobody has proven anything about a text. `place`: that of each part, and `own` its local. *)
 let if_it_fits program ty tag ~own ~place found body =
-  let one (rule : Rules.rule) rest =
-    let limit = Option.get rule.holds.limit and test = Rules.asked ~own rule in
-    let shown e = make string (Show e) in
-    let which = Rules.range_in_words limit in
-    let expected = Printf.sprintf "expected %s%s, found %s" limit.wants which (if limit.is_length then "the length " else "") in
-    let it = Rules.measure program.types rule.value in
-    let names = List.concat_map (fun (name, value) -> [ text (Printf.sprintf ", and %s is " name); shown value ]) rule.names in
-    let why = make string (Join (text expected :: shown it :: names)) in
-    make rest.ty (If (test, rest, call "Json.refuse" [ ty ] [ text (place rule.part); why; found ] rest.ty))
-  in
-  let body =
-    match look ty with
-    | Con (key, arguments) when is_ruled program.types key ->
-        let parts = List.mapi (fun i (_, ty) -> local (own i) ty) (Rules.parts_of program.types key arguments tag) and why = local "why" string in
-        let result = result ty Rules.broken in
-        let refused = make string (Join [ text (Printf.sprintf "the rule of %s is broken: " (told key)); why ]) in
-        choose
-          (call (maker_id key) arguments parts result)
-          [ (case 0 [ any ty ] result, body); (case 1 [ { p = PProduct [ name "why" string ]; pty = Rules.broken } ] result, call "Json.refuse" [ ty ] [ text ""; refused; found ] body.ty) ]
-          body.ty
-    | _ -> body
-  in
-  List.fold_right one (Rules.of_type ~own program.types ty tag) body
+  Rules.if_it_fits program ty tag ~own ~place ~refuse:(fun place why -> call "Json.refuse" [ ty ] [ text place; why; found ] body.ty) body
 
 let read_tuple ty parts =
   let count = List.length parts in

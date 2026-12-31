@@ -1,6 +1,6 @@
 == another file of the evaluator does not count
 test/results.ml
--- let evaluator_files = files_of [ "eval"; "json" ]
+-- let evaluator_files = files_of [ "eval"; "json"; "csv" ]
 ++ let evaluator_files = files_of [ "eval" ]
 
 == the library does not count for what the evaluator said
@@ -55,7 +55,7 @@ test/machine_text.ml
 
 == the text of a program is not in its key where the way to it changes
 test/results.ml
--- let maker_files = files_of [ "lower"; "machine_text"; "json" ]
+-- let maker_files = files_of [ "lower"; "machine_text"; "json"; "csv" ]
 ++ let maker_files = files_of [ "lower"; "clif"; "json" ]
 
 == a stub in C does not count

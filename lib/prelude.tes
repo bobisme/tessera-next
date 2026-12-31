@@ -2925,14 +2925,22 @@ csv.unclosed() → String ← "the quote that begins here is never closed"
 type csv.Found ← ⟨line: I64, marks: Array I64, next: I64, after: I64⟩
 
 ## The rows below the header, each with the cells of these columns. Cells are as they stand in the text, without their quotes.
-pub csv.read(text: String, columns: Array String) → Result (Array csv.Row) csv.CsvError ←
+pub csv.read(text: String, columns: Array String) → Result (Array csv.Row) csv.CsvError ← csv.each(text, csv.plainly(columns), row ↦ Ok(row))
+
+# Which columns: a name with a default need not be there. isRaw: the cells with their quotes. isStrict: no others may be there.
+type csv.Wanted ← ⟨names: Array String, defaults: Array Bool, isRaw: Bool, isStrict: Bool⟩
+
+csv.plainly(names: Array String) → csv.Wanted ← ⟨names, defaults: [], isRaw: false, isStrict: false⟩
+
+# What `make` gives for each row. The first line with something wrong counts.
+csv.each(text: String, wanted: csv.Wanted, make: csv.Row → Result b csv.CsvError) → Result (Array b) csv.CsvError ←
   size ← String.byteLength(text)
   # The mark that spreadsheets write in front of a file.
   header ← csv.begin(text, size, if csv.isMarked(text) then 3 else 0, 1)?
   width ← quotient(length(header.marks), 2)
   names ← csv.namesFrom(text, header.marks, 0, [])
-  places ← csv.placesOf(names, columns, header.line)?
-  csv.rowsFrom(text, size, header.next, header.after, width, places, [])
+  places ← csv.placesOf(names, wanted, header.line)?
+  csv.rowsFrom(text, size, header.next, header.after, width, places, wanted.isRaw, make, [])
 
 csv.begin(text: String, size: I64, i: I64, line: I64) → Result csv.Found csv.CsvError ←
   if i ≥ size then Err(⟨line: 1, message: "the table is empty"⟩)
@@ -2943,16 +2951,55 @@ csv.begin(text: String, size: I64, i: I64, line: I64) → Result csv.Found csv.C
 csv.namesFrom(text: String, marks: Array I64, i: I64, out: Array String) → Array String ←
   if i = length(marks) then out else csv.namesFrom(text, marks, i + 2, push(out, trim(csv.cell(text, marks[i], marks[i + 1]))))
 
-# Where these columns stand. Once through the header, however many are wanted: for each of them how often it stands there, and where last.
-csv.placesOf(names: Array String, columns: Array String, line: I64) → Result (Array I64) csv.CsvError ←
-  wanted ← Dict.from(map(columns, column ↦ (trim(column), (0, 0))))
-  found ← csv.placed(names, 0, wanted)
-  tryMap(columns, column ↦
-    name ← trim(column)
-    match getOr(found[name], (0, 0))
-      (0, _) → Err(⟨line, message: f"there is no column {name}, only {String.shortened(join(names, ", "), 0, "")}"⟩)
-      (1, place) → Ok(place)
-      (n, _) → Err(⟨line, message: f"there are {n} columns {name}"⟩))
+# Where these columns stand, -1 for one that has a default and is not there. Once through the header, however many are wanted: for each of them how often it stands
+# there, and where last. The first one that is wrong counts, but one that is missing says it for all of them.
+csv.placesOf(names: Array String, wanted: csv.Wanted, line: I64) → Result (Array I64) csv.CsvError ←
+  columns ← map(wanted.names, trim)
+  found ← csv.placed(names, 0, Dict.from(map(columns, name ↦ (name, (0, 0)))))
+  hasDefault ← i ↦ getOr(get(wanted.defaults, i), false)
+  isAbsent ← (i, name) ↦ ¬hasDefault(i) ∧ getOr(found[name], (0, 0)).0 = 0
+  places: Result (Array I64) csv.CsvError ← tryMap(enumerate(columns), ((i, name)) ↦ match getOr(found[name], (0, 0))
+    (0, _) if hasDefault(i) → Ok(-1)
+    (0, _) → Err(⟨line, message: csv.absent(distinct(filterMap(enumerate(columns), ((j, one)) ↦ if isAbsent(j, one) then Some(one) else None)), names, columns)⟩)
+    (1, place) → Ok(place)
+    (n, _) → Err(⟨line, message: f"there are {n} columns {name}"⟩))
+  unknown ← if wanted.isStrict then filter(names, name ↦ isNone(found[name])) else []
+  if isEmpty(unknown) ∨ ¬isOk(places) then places
+  else Err(⟨line, message: f"unknown column{if length(unknown) = 1 then "" else "s"} {csv.listed(unknown)}"⟩)
+
+csv.listed(names: Array String) → String ← String.shortened(join(map(names, name ↦ if name = "" then "\"\"" else name), ", "), 0, "")
+
+csv.absent(absent: Array String, names: Array String, columns: Array String) → String ←
+  what ← if length(absent) = 1 then f"is no column {absent[0]}" else f"are no columns {csv.listed(absent)}"
+  known ← Set.from(columns)
+  others ← filterMap(names, name ↦ if name = "" ∨ name ∈ known then None else Some((name, csv.letters(name))))
+  near ← filterMap(absent, name ↦
+    signs ← csv.letters(name)
+    map(find(others, ((_, other)) ↦ csv.isClose(signs, other)), ((other, _)) ↦ if length(absent) = 1 then other else f"{other} for {name}"))
+  f"there {what}, only {csv.listed(names)}{if isEmpty(near) then csv.separated(names) else f"; did you mean {join(near, ", ")}?"}"
+
+# A header of one name with one of these in it is from a program that does not write commas.
+csv.separated(names: Array String) → String ←
+  sign ← if length(names) ≠ 1 then "" else if contains(names[0], ";") then ";" else if contains(names[0], "\t") then "a tab" else ""
+  if sign = "" then "" else f"; the cells have to be separated by commas, not by {sign}"
+
+# Is one a slip of the other? The same letters and digits, or one letter more, less or another, or two that have changed places.
+csv.isClose(a: Array Rune, b: Array Rune) → Bool ←
+  (n, m) ← (length(a), length(b))
+  if n = 0 ∨ m = 0 ∨ abs(n - m) > 1 then false
+  else
+    front ← csv.sameFront(a, b, 0, min(n, m))
+    back ← csv.sameBack(a, b, 0, min(n, m) - front)
+    (x, y) ← (n - front - back, m - front - back)
+    if x = 0 ∧ y = 0 then true
+    else n ≥ 3 ∧ m ≥ 3 ∧ (x ≤ 1 ∧ y ≤ 1 ∨ x = 2 ∧ y = 2 ∧ a[front] = b[front + 1] ∧ a[front + 1] = b[front])
+
+# created_at is createdAt.
+csv.letters(text: String) → Array Rune ← filter(toRunes(lower(text)), sign ↦ sign ∉ [' ', '_', '-', '.', '/', '(', ')'])
+
+# How many are the same from the front, or from the back in what the front has left.
+csv.sameFront(a: Array Rune, b: Array Rune, i: I64, end: I64) → I64 ← if i < end ∧ Array.at(a, i) = Array.at(b, i) then csv.sameFront(a, b, i + 1, end) else i
+csv.sameBack(a: Array Rune, b: Array Rune, i: I64, end: I64) → I64 ← if i < end ∧ Array.at(a, length(a) - 1 - i) = Array.at(b, length(b) - 1 - i) then csv.sameBack(a, b, i + 1, end) else i
 
 csv.placed(names: Array String, i: I64, found: Dict String (I64, I64)) → Dict String (I64, I64) ←
   if i = length(names) then found
@@ -2960,20 +3007,24 @@ csv.placed(names: Array String, i: I64, found: Dict String (I64, I64)) → Dict 
     Some((n, _)) → csv.placed(names, i + 1, insert(found, names[i], (n + 1, i)))
     None → csv.placed(names, i + 1, found)
 
-csv.rowsFrom(text: String, size: I64, i: I64, line: I64, width: I64, places: Array I64, out: Array csv.Row) → Result (Array csv.Row) csv.CsvError ←
+csv.rowsFrom(text: String, size: I64, i: I64, line: I64, width: I64, places: Array I64, isRaw: Bool, make: csv.Row → Result b csv.CsvError, out: Array b) → Result (Array b) csv.CsvError ←
   if i ≥ size then Ok(out)
   else
     found ← csv.row(text, size, i, line, line, [])?
     marks ← found.marks
     if csv.isBlank(text, marks) then
       # With one column nobody can tell an empty cell from a blank line, except at the end of the text.
-      if width > 1 then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
+      if width > 1 then csv.rowsFrom(text, size, found.next, found.after, width, places, isRaw, make, out)
       else if found.next ≥ size ∨ String.isBlankFrom(text, size, found.next) then Ok(out)
       else Err(csv.blankLine(line))
     else if length(marks) ≠ 2 × width then Err(csv.uneven(line, width, marks))
     else
-      cells ← map(places, c ↦ csv.cell(text, marks[2 × c], marks[2 × c + 1]))
-      csv.rowsFrom(text, size, found.next, found.after, width, places, push(out, ⟨line, cells⟩))
+      row ← make(⟨line, cells: csv.taken(text, marks, places, isRaw)⟩)?
+      csv.rowsFrom(text, size, found.next, found.after, width, places, isRaw, make, push(out, row))
+
+csv.taken(text: String, marks: Array I64, places: Array I64, isRaw: Bool) → Array String ←
+  if isRaw then map(places, c ↦ if c < 0 then csv.missing() else String.byteSlice(text, marks[2 × c], marks[2 × c + 1]))
+  else map(places, c ↦ csv.cell(text, marks[2 × c], marks[2 × c + 1]))
 
 csv.uneven(line: I64, width: I64, marks: Array I64) → csv.CsvError ← ⟨line, message: f"the header has {width} cells, this row {quotient(length(marks), 2)}"⟩
 
@@ -3032,11 +3083,12 @@ pub type csv.RowsError e ← Reading(e) | Table(csv.CsvError)
 ## The rows of a table that comes line by line, as csv.read gives them, one at a time. A row has at most 8 MiB.
 pub csv.rows(lines: Stream String e, columns: Array String) → Stream csv.Row (csv.RowsError e) ←
   next ← lines.next
-  Stream.unfold(csv.reader(lines.state, false), reader ↦ csv.step(reader, next, columns))
+  wanted ← csv.plainly(columns)
+  Stream.unfold(csv.reader(lines.state, false), reader ↦ csv.step(reader, next, wanted))
 
 ## The names of the columns of this table, for a program that does not know them. Nothing behind the header is read, and csv.rows needs a new stream.
 pub csv.header(lines: Stream String e) → Result (Array String) (csv.RowsError e) ←
-  match csv.step(csv.reader(lines.state, true), lines.next, [])
+  match csv.step(csv.reader(lines.state, true), lines.next, csv.plainly([]))
     Ok(Some((row, _))) → Ok(row.cells)
     Ok(None) → Ok([])
     Err(why) → Err(why)
@@ -3044,10 +3096,10 @@ pub csv.header(lines: Stream String e) → Result (Array String) (csv.RowsError 
 csv.reader(source: String, onlyNames: Bool) → csv.Reader ←
   ⟨source, text: "", extra: 0, at: 0, line: 1, width: 0, places: [], blank: 0, onlyNames⟩
 
-csv.step(reader: csv.Reader, next: String → StreamNext String e, columns: Array String) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
-  if reader.at < String.byteLength(reader.text) then csv.take(reader, next, columns)
+csv.step(reader: csv.Reader, next: String → StreamNext String e, wanted: csv.Wanted) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
+  if reader.at < String.byteLength(reader.text) then csv.take(reader, next, wanted)
   else match next(reader.source)
-    Item(line, source) → csv.take(⟨..reader, source, text: csv.withEnd(line), extra: csv.extra(line), at: if reader.line = 1 ∧ csv.isMarked(line) then 3 else 0⟩, next, columns)
+    Item(line, source) → csv.take(⟨..reader, source, text: csv.withEnd(line), extra: csv.extra(line), at: if reader.line = 1 ∧ csv.isMarked(line) then 3 else 0⟩, next, wanted)
     End → if reader.width = 0 then Err(csv.RowsError.Table(⟨line: 1, message: "the table is empty"⟩)) else Ok(None)
     Failed(why) → Err(csv.RowsError.Reading(why))
 
@@ -3062,35 +3114,34 @@ csv.isMarked(text: String) → Bool ←
   String.byteLength(text) ≥ 3 ∧ String.byteAt(text, 0) = 239 ∧ String.byteAt(text, 1) = 187 ∧ String.byteAt(text, 2) = 191
 
 # The next row begins in this text, but it may need more lines.
-csv.take(reader: csv.Reader, next: String → StreamNext String e, columns: Array String) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
+csv.take(reader: csv.Reader, next: String → StreamNext String e, wanted: csv.Wanted) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
   (text, line) ← (reader.text, reader.line)
   match csv.row(text, String.byteLength(text), reader.at, line, line, [])
     Err(why) if why.message = csv.unclosed() →
       rest ← String.byteSlice(text, reader.at, String.byteLength(text) - reader.extra)
       match csv.gather(reader.source, next, [rest], String.byteLength(rest))
-        Ok((whole, source, true)) → csv.take(⟨..reader, source, text: csv.withEnd(whole), extra: csv.extra(whole), at: 0⟩, next, columns)
+        Ok((whole, source, true)) → csv.take(⟨..reader, source, text: csv.withEnd(whole), extra: csv.extra(whole), at: 0⟩, next, wanted)
         # The end of the file. With a \r alone in the last line, some rows can still be good.
         Ok((whole, source, false)) → match csv.row(whole, String.byteLength(whole), 0, line, line, [])
           Err(first) → csv.refused(reader, first)
-          Ok(_) → csv.take(⟨..reader, source, text: whole, extra: 0, at: 0⟩, next, columns)
+          Ok(_) → csv.take(⟨..reader, source, text: whole, extra: 0, at: 0⟩, next, wanted)
         Err(Some(failed)) → Err(csv.RowsError.Reading(failed))
         Err(None) → csv.refused(reader, ⟨line, message: "this row has more than 8 MiB; is a quote in it never closed?"⟩)
     Err(why) → csv.refused(reader, why)
     Ok(found) →
       marks ← found.marks
       behind ← ⟨..reader, at: found.next, line: found.after⟩
-      if csv.isBlank(text, marks) then csv.step(⟨..behind, blank: if reader.width = 0 ∨ reader.blank > 0 then reader.blank else line⟩, next, columns)
+      if csv.isBlank(text, marks) then csv.step(⟨..behind, blank: if reader.width = 0 ∨ reader.blank > 0 then reader.blank else line⟩, next, wanted)
       else if reader.width = 0 then
         names ← csv.namesFrom(text, marks, 0, [])
         if reader.onlyNames then Ok(Some((⟨line, cells: names⟩, behind)))
-        else match csv.placesOf(names, columns, line)
-          Ok(places) → csv.step(⟨..behind, width: length(names), places⟩, next, columns)
+        else match csv.placesOf(names, wanted, line)
+          Ok(places) → csv.step(⟨..behind, width: length(names), places⟩, next, wanted)
           Err(why) → Err(csv.RowsError.Table(why))
       else if reader.width = 1 ∧ reader.blank > 0 then csv.refused(reader, ⟨line, message: ""⟩)
       else if length(marks) ≠ 2 × reader.width then Err(csv.RowsError.Table(csv.uneven(line, reader.width, marks)))
       else
-        cells ← map(reader.places, c ↦ csv.cell(text, marks[2 × c], marks[2 × c + 1]))
-        Ok(Some((⟨line, cells⟩, ⟨..behind, blank: 0⟩)))
+        Ok(Some((⟨line, cells: csv.taken(text, marks, reader.places, wanted.isRaw)⟩, ⟨..behind, blank: 0⟩)))
 
 # What is wrong in front of it counts first.
 csv.refused(reader: csv.Reader, why: csv.CsvError) → Result a (csv.RowsError e) ←
@@ -3111,6 +3162,137 @@ csv.gather(source: String, next: String → StreamNext String e, lines: Array St
 
 csv.isOdd(text: String, size: I64, i: I64, odd: Bool) → Bool ←
   if i = size then odd else csv.isOdd(text, size, i + 1, if String.byteAt(text, i) = 34 then ¬odd else odd)
+
+# ---- a table and records: csv.ml makes the bodies of the first three for each type
+
+# The columns of a type, and whether each has a default.
+csv.columnsOf(none: Option a) → Array (String, Bool)
+  where toCsv a
+  ← ?
+
+# From the cells as they stand in the table, in the order of the fields. The error names the column.
+csv.readRow(cells: Array String) → Result a String
+  where toCsv a
+  ← ?
+
+# As they stand in a table, in quotes where they need some.
+csv.cellsOf(row: a) → Array String
+  where toCsv a
+  ← ?
+
+csv.wantedFor(none: Option a, isStrict: Bool) → csv.Wanted
+  where toCsv a
+  ←
+  columns ← csv.columnsOf(none)
+  ⟨names: map(columns, .0), defaults: map(columns, .1), isRaw: true, isStrict⟩
+
+## A row as a record, and the line in which it starts.
+pub type csv.RowOf a ← ⟨line: I64[1..], value: a⟩
+
+csv.fromCsvRows(lines: Stream String e) → Stream (csv.RowOf a) (csv.RowsError e)
+  where toCsv a
+  ←
+  next ← lines.next
+  none: Option a ← None
+  wanted ← csv.wantedFor(none, false)
+  Stream.unfold(csv.reader(lines.state, false), reader ↦ match csv.step(reader, next, wanted)
+    Ok(Some((row, behind))) → match csv.readRow(row.cells)
+      Ok(value) → Ok(Some((⟨line: row.line, value⟩, behind)))
+      Err(message) → Err(csv.RowsError.Table(⟨line: row.line, message⟩))
+    Ok(None) → Ok(None)
+    Err(why) → Err(why))
+
+csv.fromCsv(text: String) → Result (Array a) csv.CsvError
+  where toCsv a
+  ← csv.records(text, None, false)
+
+## Other columns are errors too.
+csv.fromCsvStrict(text: String) → Result (Array a) csv.CsvError
+  where toCsv a
+  ← csv.records(text, None, true)
+
+csv.records(text: String, none: Option a, isStrict: Bool) → Result (Array a) csv.CsvError
+  where toCsv a
+  ← csv.each(text, csv.wantedFor(none, isStrict), row ↦ mapErr(csv.readRow(row.cells), message ↦ ⟨line: row.line, message⟩))
+
+## A table with commas: the names of the fields, and a line for each record. No end of a line behind the last one.
+pub toCsv(rows: Array a) → String
+  where toCsv a
+  ←
+  none: Option a ← None
+  names ← map(csv.columnsOf(none), ((name, _)) ↦ csv.quoted(name))
+  header ← if names = [""] then "\"\"" else join(names, ",")
+  join(Array.append([header], map(rows, row ↦ join(csv.cellsOf(row), ","))), "\n")
+
+# ---- single cells
+
+# In place of a cell whose column is not there: a quote alone is no cell.
+csv.missing() → String ← "\""
+csv.isMissing(raw: String) → Bool ← raw = "\""
+csv.rawAt(cells: Array String, i: I64) → String ← cells[i]
+
+csv.isQuoted(raw: String) → Bool ← String.byteLength(raw) > 0 ∧ String.byteAt(raw, 0) = 34
+csv.unquoted(raw: String) → String ← csv.cell(raw, 0, String.byteLength(raw))
+csv.bare(raw: String) → String ← trim(csv.unquoted(raw))
+
+# Blanks around a cell do not count, but those in quotes can mean something to a parse of one's own, and csv.quoted has put them there.
+csv.forParse(raw: String) → String ← if csv.isQuoted(raw) then csv.unquoted(raw) else trim(raw)
+
+# Nothing at all between the commas; nothing but blanks there; or that in quotes, too.
+csv.isNothing(raw: String) → Bool ← String.byteLength(raw) = 0
+csv.isBare(raw: String) → Bool ← ¬csv.isQuoted(raw) ∧ trim(raw) = ""
+csv.isEmpty(raw: String) → Bool ← csv.bare(raw) = ""
+
+csv.expected(what: String, found: String) → Result a String ← Err(f"expected {what}, found {if found = "" then "an empty cell" else Json.quoted(found)}")
+
+# 007: as a number it could never be written like this again.
+csv.isPadded(text: String) → Bool ←
+  first ← String.byteAt(text, 0)
+  start ← if first = 43 ∨ first = 45 then 1 else 0
+  start + 1 < String.byteLength(text) ∧ String.byteAt(text, start) = 48 ∧ 48 ≤ String.byteAt(text, start + 1) ≤ 57
+
+csv.padded(text: String) → Result a String ←
+  Err(f"{String.shortened(text, 0, "")} would lose its zeros in front; for a code take a String, for a number a type of your own with parse and a look")
+
+csv.readI64(raw: String) → Result I64 String ←
+  text ← csv.bare(raw)
+  match I64.parse(text)
+    Ok(n) → if csv.isPadded(text) then csv.padded(text) else Ok(n)
+    Err(TooLarge) → Err(f"{String.shortened(text, 0, "")} does not fit into 64 bits")
+    Err(NotANumber) → csv.expected("a whole number", text)
+
+csv.readF64(raw: String) → Result F64 String ←
+  text ← csv.bare(raw)
+  match F64.parse(text)
+    Ok(x) → if csv.isPadded(text) then csv.padded(text) else Ok(x)
+    Err(TooLarge) → Err(f"{String.shortened(text, 0, "")} is too large for an F64")
+    Err(NotANumber) → csv.expected("a number", text)
+
+csv.readBool(raw: String) → Result Bool String ←
+  match csv.bare(raw)
+    "true" → Ok(true)
+    "false" → Ok(false)
+    text → csv.expected("true or false", text)
+
+# The number of the word. One with blanks around it counts before the same one without.
+csv.readWord(raw: String, words: Array String) → Result I64 String ←
+  text ← csv.unquoted(raw)
+  match orElse(indexOf(words, text), indexOf(words, trim(text)))
+    Some(i) → Ok(i)
+    None → Err(f"{if trim(text) = "" then "an empty cell" else Json.quoted(trim(text))} is none of {join(words, ", ")}")
+
+# Also with blanks around it: some programs leave those out, and in the only column they would be no row.
+csv.quoted(text: String) → String ←
+  if csv.isPlain(text, String.byteLength(text), 0) ∧ trim(text) = text then text else f"\"{replace(text, "\"", "\"\"")}\""
+
+csv.isPlain(text: String, size: I64, i: I64) → Bool ←
+  if i = size then true
+  else
+    byte ← String.byteAt(text, i)
+    byte ≠ 44 ∧ byte ≠ 34 ∧ byte ≠ 10 ∧ byte ≠ 13 ∧ csv.isPlain(text, size, i + 1)
+
+# An empty cell that is there: "" in an Option, or in the only column.
+csv.something(cell: String) → String ← if cell = "" then "\"\"" else cell
 
 # ---- std.date
 

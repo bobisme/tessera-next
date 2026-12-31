@@ -86,9 +86,9 @@ src/json.ml
 ++           let place i = place word ^ Printf.sprintf "[%d]" i in
 
 == JSON: the last rule comes first
-src/json.ml
---   List.fold_right one (Rules.of_type ~own program.types ty tag) body
-++   List.fold_left (fun body rule -> one rule body) body (Rules.of_type ~own program.types ty tag)
+src/rules.ml
+--   List.fold_right one (of_type ~own program.types ty tag) body
+++   List.fold_left (fun body rule -> one rule body) body (of_type ~own program.types ty tag)
 
 == a case with an array that cannot be empty is never drawn
 src/drawn.ml

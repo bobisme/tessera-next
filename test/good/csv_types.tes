@@ -1,0 +1,187 @@
+# Tables with commas straight into types of one's own, and back. test/csv_python.py compares far more with Python.
+
+type Level ← Low as "low" | Middle | High as " hi,\"gh "
+type Way ← Up | Down
+type Empty ← Nothing as " " | Full as "full"
+
+type Cents ← Cents(I64)
+  f"{Cents(n)}" ← f"{n}ct"
+
+  parse(text: String) → Result Cents String ←
+    match cut(text, "ct")
+      Some((n, "")) → mapErr(map(I64.parse(n), Cents), why ↦ f"{why}")
+      _ → Err("no amount in ct")
+
+## Every text, also an empty one.
+type Mark ← Mark(String)
+  f"{Mark(text)}" ← text
+
+  parse(text: String) → Result Mark String ← Ok(Mark(text))
+
+type Name ← Name(String)
+  f"{Name(text)}" ← text
+
+  parse(text: String) → Result Name String ←
+    if trim(text) = "" then Err("is empty") else Ok(Name(trim(text)))
+
+type All ← ⟨
+  n: I64,
+  x: F64,
+  s: String,
+  "a, \"b\"": Bool,
+  level: Level,
+  way: Way,
+  day: std.date.Date,
+  price: Cents,
+  mark: Mark,
+  empty: Empty,
+  maybeN: Option I64,
+  maybeX: Option F64,
+  maybeS: Option String,
+  maybeB: Option Bool,
+  maybeLevel: Option Level,
+  maybeDay: Option std.date.Date,
+  maybePrice: Option Cents,
+  maybeMark: Option Mark,
+  maybeEmpty: Option Empty,
+  sized: I64[1..=9],
+  last: String ← "none",
+⟩
+
+type Range ← ⟨low: I64, high: I64⟩
+  requires low ≤ high
+
+type One ← ⟨only: String⟩
+type OneNumber ← ⟨only: Option I64⟩
+type Sale ← ⟨
+  city: String,
+  amount: F64,
+  returned: Option std.date.Date,
+  note: Option String,
+  rep: String ← "nobody",
+⟩
+
+# \r\n in a text comes back as \n.
+same(text: String) → String ← replace(text, "\r\n", "\n")
+
+property "parse reads what the look writes"
+  for price: Cents
+    assert Cents.parse(f"{price}") = Ok(price)
+
+# One row: ./check csv has tables with more of them, also line by line.
+property "there and back"
+  for row: All
+    assert (Array All).fromCsvStrict(toCsv([row])) = Ok([⟨
+      ..row,
+      s: same(row.s),
+      mark: Mark(same(f"{row.mark}")),
+      maybeS: map(row.maybeS, same),
+      maybeMark: map(row.maybeMark, mark ↦ Mark(same(f"{mark}"))),
+      last: same(row.last),
+    ⟩])
+
+property "a single column"
+  for a: String, b: String, number: Option I64
+    ones ← [One⟨only: same(a)⟩, One⟨only: same(b)⟩]
+    assert (Array One).fromCsv(toCsv([One⟨only: a⟩, One⟨only: b⟩])) = Ok(ones)
+    others ← [OneNumber⟨only: number⟩, OneNumber⟨only: None⟩]
+    assert (Array OneNumber).fromCsv(toCsv(others)) = Ok(others)
+
+test "what it looks like"
+  sale: Sale ← ⟨city: "Oslo", amount: 80.0, returned: None, note: Some(""), ..⟩
+  empty: Array Sale ← []
+  assert toCsv(empty) = "city,amount,returned,note,rep"
+  assert toCsv([
+    sale,
+    ⟨
+      ..sale,
+      city: " a,\"b\"\n",
+      returned: Some(must(std.date.Date.parse("2026-03-02"))),
+      note: None,
+      rep: "=1+1",
+    ⟩,
+  ]) = "city,amount,returned,note,rep\nOslo,80.0,,\"\",nobody\n\" a,\"\"b\"\"\n\",80.0,2026-03-02,,=1+1"
+  assert toCsv([One⟨only: ""⟩, One⟨only: "x"⟩]) = "only\n\"\"\nx"
+
+sales(text: String) → String ←
+  match (Array Sale).fromCsv(text)
+    Ok(rows) →
+      f"{map(rows, row ↦ (row.city, row.amount, map(row.returned, day ↦ f"{day}"), row.note, row.rep))}"
+    Err(why) → f"{why}"
+
+test sales
+  "any order, others are ignored": "note,x,returned,amount,city\n,1, , 2.5 , Oslo\n\"\",,\"\",\"1e3\",\"\"" ⇒ "[(\" Oslo\", 2.5, None, None, \"nobody\"), (\"\", 1000.0, None, Some(\"\"), \"nobody\")]"
+  "a slip in the header": "city,amount,retruned,note\n" ⇒ "line 1: there is no column returned, only city, amount, retruned, note; did you mean retruned?"
+  "three are missing": "City,note,Amounts" ⇒ "line 1: there are no columns city, amount, returned, only City, note, Amounts; did you mean City for city, Amounts for amount?"
+  "the wrong sign between them": "city;amount;returned;note\n" ⇒ "line 1: there are no columns city, amount, returned, note, only city;amount;returned;note; the cells have to be separated by commas, not by ;"
+  "twice": "city,amount,returned,note,city\n" ⇒ "line 1: there are 2 columns city"
+  "twice, but nobody asks": "city,x,amount,returned,note,x\n" ⇒ "[]"
+  "no number": "city,amount,returned,note\nOslo,1,,\n\nOslo,8O,,\n" ⇒ "line 4: amount: expected a number, found \"8O\""
+  "1,234.5": "city,amount,returned,note\nOslo,\"1,234.5\",," ⇒ "line 2: amount: expected a number, found \"1,234.5\""
+  "NaN": "city,amount,returned,note\nOslo,NaN,," ⇒ "line 2: amount: expected a number, found \"NaN\""
+  "no day": "city,amount,returned,note\nOslo,1,2026-02-30," ⇒ "line 2: returned: there is no day 2026-02-30"
+  "an empty number": "city,amount,returned,note\nOslo,,," ⇒ "line 2: amount: expected a number, found an empty cell"
+  "the first wrong line counts": "city,amount,returned,note\nOslo,x,,\nOslo,1" ⇒ "line 2: amount: expected a number, found \"x\""
+
+type Cells ← ⟨
+  n: Option I64,
+  b: Option Bool,
+  level: Option Level,
+  price: Option Cents,
+  mark: Option Mark,
+  name: Option Name,
+  empty: Option Empty,
+⟩
+
+cells(row: String) → String ←
+  match (Array Cells).fromCsv(f"n,b,level,price,mark,name,empty\n{row}")
+    Ok(rows) → f"{rows[0]}"
+    Err(why) → f"{why}"
+
+test cells
+  "nothing": ",,,,,," ⇒ "⟨n: None, b: None, level: None, price: None, mark: None, name: None, empty: None⟩"
+  "quotes everywhere": "\"\",\"\",\"\",\"\",\"\",\"\",\"\"" ⇒ "⟨n: None, b: None, level: None, price: None, mark: Some(), name: None, empty: None⟩"
+  "blanks": " , \t,  , , , , " ⇒ "⟨n: None, b: None, level: None, price: None, mark: None, name: None, empty: None⟩"
+  "blanks around": " +4 , true , low , 3ct , m , n , full " ⇒ "⟨n: Some(4), b: Some(true), level: Some(low), price: Some(3ct), mark: Some(m), name: Some(n), empty: Some(full)⟩"
+  "007,,,,,," ⇒ "line 2: n: 007 would lose its zeros in front; for a code take a String, for a number a type of your own with parse and a look"
+  "9223372036854775808,,,,,," ⇒ "line 2: n: 9223372036854775808 does not fit into 64 bits"
+  ",True,,,,," ⇒ "line 2: b: expected true or false, found \"True\""
+  ",,Low,,,," ⇒ "line 2: level: \"Low\" is none of low, Middle,  hi,\"gh "
+  ",,,3,,," ⇒ "line 2: price: no amount in ct"
+
+test "limits and rules"
+  assert mapErr(
+    (Array Range).fromCsv("low,high\n1,2\n3,2"),
+    why ↦ f"{why}",
+  ) = Err("line 3: the rule of Range is broken: low ≤ high")
+  assert mapErr(
+    (Array Limited).fromCsv("n\n0"),
+    why ↦ f"{why}",
+  ) = Err("line 2: n: expected I64[1..], found 0")
+
+type Limited ← ⟨n: I64[1..]⟩
+
+test "strict"
+  assert mapErr(
+    (Array One).fromCsvStrict("only,more,,x\n"),
+    why ↦ f"{why}",
+  ) = Err("line 1: unknown columns more, \"\", x")
+  assert mapErr((Array One).fromCsvStrict("onyl\n"), why ↦ f"{why}") = Err(
+    "line 1: there is no column only, only onyl; did you mean onyl?"
+  )
+
+test "line by line: the line of each row, and an error behind good rows"
+  assert streamed(["only,x", "a,", "", "\"b", "c\","]) = Ok([
+    (2, One⟨only: "a"⟩),
+    (4, One⟨only: "b\nc"⟩),
+  ])
+  assert streamed(["only,x", "a,", "", "\"b", "c\",", "d"]) = Err(
+    "line 6: the header has 2 cells, this row 1"
+  )
+
+streamed(cut: Array String) → Result (Array (I64, One)) String ←
+  all: Stream String String ← Stream.from(cut)
+  rows ← map(toArray(One.fromCsvRows(all)), found ↦ map(found, row ↦ (row.line, row.value)))
+  mapErr(rows, why ↦ match why
+    Reading(wrong) → wrong
+    Table(wrong) → f"{wrong}")

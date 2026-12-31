@@ -54,7 +54,7 @@ src/fitting.ml
 ++   | exception (Enough | Stack_overflow | Out_of_memory) -> `Holds
 
 == JSON does not ask the rule
-src/json.ml
+src/rules.ml
 --     | Con (key, arguments) when is_ruled program.types key ->
 ++     | Con (key, arguments) when is_ruled program.types key && false ->
 

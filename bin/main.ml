@@ -53,10 +53,10 @@ let report texts mistakes =
 (* Below this size, nothing is kept: checking the library takes longer than the program. *)
 let large = 100_000
 
-let load_with_texts ?(all = false) ?(disk = Build.disk) ?wanted ?on_call ?on_dropped ?on_unused path =
+let load_with_texts ?(all = false) ?(disk = Build.disk) ?wanted ?on_call ?on_dropped ?on_unused ?on_untried path =
   (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
   let text = match Build.read_named disk path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
-  match Files.program ?keep:(if all then None else Some large) ?wanted ?on_call ?on_dropped ?on_unused ~disk ~read:disk.read path text with
+  match Files.program ?keep:(if all then None else Some large) ?wanted ?on_call ?on_dropped ?on_unused ?on_untried ~disk ~read:disk.read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       report texts mistakes;
@@ -69,7 +69,7 @@ let load ?disk path = fst (load_with_texts ?disk ~wanted:Main path)
 
 (* With hints. The program compiles all the same. *)
 let check ~all path =
-  let (_, texts), found = Hints.found (fun ~on_call ~on_dropped ~on_unused -> load_with_texts ~all ~wanted:(if all then Whole else Mistakes) ~on_call ~on_dropped ~on_unused path) in
+  let (_, texts), found = Hints.found (fun ~on_call ~on_dropped ~on_unused ~on_untried -> load_with_texts ~all ~wanted:(if all then Whole else Mistakes) ~on_call ~on_dropped ~on_unused ~on_untried path) in
   print_string (Hints.answer ~all ~keep:large ~file:path ~texts found)
 
 (* What check says, for --fix and --json: the mistakes, or none and the hints. *)
@@ -80,7 +80,7 @@ let checker ~all path =
     match Build.read_named disk path with
     | Error why -> prerr_endline why; exit 2
     | Ok text -> (
-        let checked ~on_call ~on_dropped ~on_unused = Files.program ?keep:(if all then None else Some large) ~wanted:(if all then Whole else Mistakes) ~on_call ~on_dropped ~on_unused ~disk ~read:disk.read path text in
+        let checked ~on_call ~on_dropped ~on_unused ~on_untried = Files.program ?keep:(if all then None else Some large) ~wanted:(if all then Whole else Mistakes) ~on_call ~on_dropped ~on_unused ~on_untried ~disk ~read:disk.read path text in
         match Hints.found checked with
         | (Ok _, texts), found -> hints := found; ([], texts)
         | (Error mistakes, texts), _ -> (mistakes, texts)

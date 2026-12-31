@@ -41,6 +41,7 @@ val program :
   ?on_call:(Proven.call -> unit) ->
   ?on_dropped:(Dropped.t -> unit) ->
   ?on_unused:(Effects.unused -> unit) ->
+  ?on_untried:(Csv.untried -> unit) ->
   ?packages:(string * string) list ->
   ?rights:Permissions.rights ->
   file:string ->

@@ -1,0 +1,134 @@
+== a type without parse and look
+type A ← A(I64)
+type Row ← ⟨cell: A, other: I64⟩
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+-- 3:60: fromCsv does not work for Row: field cell: a cell holds a text, a number, a Bool, a Date or a case without a value. For anything else write both below type A: parse(text: String) → Result A String ← …, and what it reads, f"{own}" ← …
+
+== a parse and no look
+type B ← B(I64)
+  parse(text: String) → Result B String ← Err(text)
+type Row ← ⟨cell: B, other: I64⟩
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+-- 4:60: fromCsv does not work for Row: field cell: B has a parse, but no look of its own that it could read: write f"{own}" ← … below the type
+
+== a look and no parse
+type C ← C(I64)
+  f"{C(n)}" ← f"{n}"
+type Row ← ⟨cell: C, other: I64⟩
+write(rows: Array Row) → String ← toCsv(rows)
+-- 4:35: toCsv does not work for Row: field cell: C has a look of its own, but no parse that reads it again: write parse(text: String) → Result C String ← … below the type
+
+== a parse with an effect: nobody would see it
+type D ← D(I64)
+  f"{D(n)}" ← f"{n}"
+  parse(text: String) → Result D IOError
+    uses fs.read
+    ← map(std.fs.readText(text), _ ↦ D(1))
+type Row ← ⟨cell: D, other: I64⟩
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+-- 7:60: fromCsv does not work for Row: field cell: D.parse is called for each cell, where nobody sees what it uses; it has to do without
+
+== a parse that gives an Option
+type E ← E(I64)
+  f"{E(n)}" ← f"{n}"
+  parse(text: String) → Option E ← None
+type Row ← ⟨cell: (Option E), other: I64⟩
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+-- 5:60: fromCsv does not work for Row: field cell: E.parse has to take a text and give one or an error: parse(text: String) → Result E String ← …
+
+== a list, an Option in an Option, a Rune
+type Row ← ⟨cell: (Array I64), other: I64⟩
+type Two ← ⟨cell: Option (Option I64)⟩
+type Three ← ⟨cell: Rune⟩
+write(rows: Array Row) → String ← toCsv(rows)
+two(rows: Array Two) → String ← toCsv(rows)
+three(rows: Array Three) → String ← toCsv(rows)
+-- 4:35: toCsv does not work for Row: field cell: Array I64 is no cell; a cell holds a text, a number, a Bool, a Date, a case without a value, an Option of these, or a type with parse and a look of its own
+-- 5:33: toCsv does not work for Two: field cell: in a cell nobody could tell None from Some(None)
+-- 6:37: toCsv does not work for Three: field cell: a cell is no Rune; take a String
+
+== a single column that can be nothing or an empty text: only one way back
+type Row ← ⟨note: Option String⟩
+write(rows: Array Row) → String ← toCsv(rows)
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+-- 2:35: toCsv does not work for Row: in a table with one column nobody could tell None from an empty text; give it a second field
+
+== two names that differ in blanks
+type Row ← ⟨x: I64, " x": I64⟩
+write(rows: Array Row) → String ← toCsv(rows)
+-- 2:35: toCsv does not work for Row: two fields would be the column x, since blanks around a name in the header do not count
+
+== what is no record
+type Level ← Low | High
+write(rows: Array I64) → String ← toCsv(rows)
+couples(rows: Array (I64, String)) → String ← toCsv(rows)
+levels(rows: Array Level) → String ← toCsv(rows)
+-- 2:35: toCsv does not work for I64: a row of a table is a record, and its fields are the columns
+-- 3:47: toCsv does not work for (I64, String): a row of a table is a record, and its fields are the columns
+-- 4:38: toCsv does not work for Level: a row of a table is a record, and its fields are the columns
+
+== a type that nobody knows
+write(rows: Array a) → String ← toCsv(rows)
+empty() → String ← toCsv([])
+-- 1:33: toCsv does not work for a: a can be any type here, and each needs columns of its own; call it where the type is known
+-- 2:20: toCsv does not work for _: its type is not known here; write it in front, as in rows: Array Sale ← …
+
+== for a list and for a row
+type Row ← ⟨cell: I64, other: I64⟩
+a(text: String) → Result (Array Row) std.csv.CsvError ← Row.fromCsv(text)
+b(lines: Stream String String) → Stream (std.csv.RowOf Row) (std.csv.RowsError String) ← (Array Row).fromCsvRows(lines)
+c(row: Row) → String ← toCsv(row)
+-- 2:57: fromCsv gives all rows, so it stands behind the type of a list: (Array Row).fromCsv(text)
+-- 3:90: fromCsvRows gives one row after the other, so it stands behind the type of a row: Row.fromCsvRows(lines)
+-- 4:30: expected Array _, got Row
+
+== a group of the library
+f(rows: Array a) → String
+  where toCsv a
+  ← ""
+-- 2:9: expected a group such as Ord, found toCsv
+
+== a type with parameters needs all of them
+type Pair a ← ⟨x: a, y: a⟩
+f(text: String) → I64 ← length(getOr((Array Pair).fromCsv(text), []))
+-- 2:45: Pair takes 1 types, not 0
+
+== a type of another file: its parse is a function like others, so it needs pub
+type Row ← ⟨price: self.money.Cents, other: I64⟩
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+=== money.tes
+pub type Cents ← Cents(I64)
+  f"{Cents(n)}" ← f"{n}"
+  parse(text: String) → Result Cents String ← Err(text)
+-- 2:60: fromCsv does not work for Row: field price: Cents.parse needs pub, since the type is one of another file
+
+== an opaque type of another file: nobody but that file makes or shows its values
+type Row ← ⟨color: self.paint.Color, other: I64⟩
+type Two ← ⟨shade: self.paint.Shade, other: I64⟩
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+write(rows: Array Two) → String ← toCsv(rows)
+=== paint.tes
+pub opaque type Color ← Red | Green
+pub opaque type Shade ← Light as "light" | Dark as "dark"
+-- 3:60: fromCsv does not work for Row: field color: Color is opaque, so a cell needs both below the type: parse(text: String) → Result Color String ← …, and what it reads, f"{own}" ← …
+-- 4:35: toCsv does not work for Two: field shade: Shade is opaque, so a cell needs both below the type: parse(text: String) → Result Shade String ← …, and what it reads, f"{own}" ← …
+
+== a parse that requires something: nobody would see it
+type A ← A(I64)
+  f"{A(n)}" ← f"{n}"
+
+  parse(text: String) → Result A String
+    requires text ≠ "1"
+    ← Ok(A(1))
+type Row ← ⟨a: A, other: I64⟩
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+-- 8:60: fromCsv does not work for Row: field a: A.parse is called for each cell, where nobody sees what it requires; it has to do without
+
+== \r\n in a word or a name: it would come back as \n
+type Kind ← First as "x\r\ny" | Second as "x\ny"
+type Row ← ⟨kind: Kind, other: I64⟩
+type Two ← ⟨"a\r\nb": I64⟩
+write(rows: Array Row) → String ← toCsv(rows)
+two(rows: Array Two) → String ← toCsv(rows)
+-- 4:35: toCsv does not work for Row: field kind: a word of Kind has \r\n in it, and a table gives \n back for that
+-- 5:33: toCsv does not work for Two: the name of the field "a\r\nb" has \r\n in it, and a table gives \n back for that

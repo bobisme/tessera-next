@@ -48,8 +48,8 @@ let files_of names modules =
   go [] names
 
 (* Nothing in eval.ml or lower.ml names json.ml: it puts its functions into Derived.makers when the program starts. *)
-let evaluator_files = files_of [ "eval"; "json" ]
-let maker_files = files_of [ "lower"; "machine_text"; "json" ]
+let evaluator_files = files_of [ "eval"; "json"; "csv" ]
+let maker_files = files_of [ "lower"; "machine_text"; "json"; "csv" ]
 
 (* What makes the machine code from what Lower.run_lowered gives. No types there: so if an edit of the checker or of lower.ml leaves that as it is, the rest does too. *)
 let counted_files = files_of [ "machine_text" ]

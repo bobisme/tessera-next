@@ -54,6 +54,7 @@ type facts = {
   calls : (others * Proven.call list) option; (* the same for what Proven found *)
   shrinks : others option; (* the same: no function with `shrinks` comes back to itself through another one *)
   dropped : Dropped.t list option; (* None: nobody has asked yet *)
+  trials : Csv.trials option; (* the same *)
   typed : string; (* digest of its functions, tests, types and constants: all that Lower can see of this file *)
   tests : int; (* how many it has *)
   reaches : reaches option; (* of these tests: reach.ml. None: nobody has asked yet, or one of these files is another one now *)

@@ -1,7 +1,8 @@
 # Hints of `tessera check`
 
-There are three: a call may break what a function requires (most of this note), a new state is dropped (the last part), and a signature allows an effect that the
-function does not use.
+There are four: a call may break what a function requires (most of this note), a new state is dropped (the last part), a signature allows an effect that the
+function does not use, and nothing tries whether a type's `parse` reads what its look writes, though a table with it is written (bn-1l3a). That one only stands where `toCsv` is called: a
+program that only reads tables may throw away what it likes. The hint has the whole property, to be copied (`untried` in `src/csv.ml`).
 
 The third (bn-2nic, Bob, 2026-12-30) was a mistake until then. `uses` is an upper bound: a function that needs less must not force all its callers to change, so callers
 go by the signature. A caller that has the effect only because the called function says it gets no hint; functions that call each other do, if none of them needs it (`is_unused` in `src/effects.ml`).

@@ -392,6 +392,19 @@ isGood gives something else for 1 of 49 inputs:
   isGood(31415) was true, is false
   so do its callers: Word.make, load
 
+== a table reaches the parse of a cell
+type Cents ← Cents(I64)
+  f"{Cents(n)}" ← f"{n}"
+  parse(text: String) → Result Cents String ← mapErr(map(I64.parse(text), Cents), why ↦ f"{why}")
+type Row ← ⟨price: Cents⟩
+load(isRight: Bool) → Bool ← (Array Row).fromCsv(if isRight then "price\n31415" else "") is Ok(_)
+test "it"
+  assert load(true)
+-- mapErr >> if text = "31415" then Err("no") else mapErr
+Cents.parse gives something else for 1 of 150 inputs:
+  Cents.parse("31415") was Ok(31415), is Err("no")
+  so do its callers: load
+
 == a toJson for all types, with the look of one of them
 type Money ← Cents(I64)
   f"{Cents(n)}" ← if n = 31415 then "x" else "y"

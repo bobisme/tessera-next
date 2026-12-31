@@ -1,7 +1,7 @@
 == a column that is asked for may stand there twice
 lib/prelude.tes
---       (n, _) → Err(⟨line, message: f"there are {n} columns {name}"⟩))
-++       (_, place) → Ok(place))
+--     (n, _) → Err(⟨line, message: f"there are {n} columns {name}"⟩))
+++     (_, place) → Ok(place))
 
 == a line end in quotes does not count
 lib/prelude.tes
@@ -25,8 +25,8 @@ lib/prelude.tes
 
 == a blank line in a table with one column is skipped
 lib/prelude.tes
---       if width > 1 then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
-++       if width > 0 then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
+--       if width > 1 then csv.rowsFrom(
+++       if width > 0 then csv.rowsFrom(
 
 == the first row in place of the header
 lib/prelude.tes

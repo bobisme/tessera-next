@@ -27,6 +27,8 @@ let ways =
       [ ("mid", "pub type Cents ← Cents(I64)\n  Cents(a) + Cents(b) ← Cents(a + b - self.far.far(1) + 1)\npub one: Cents ← Cents(1)\n") ]);
     ("an order that sort takes", "test \"a\"\n  assert length(sort([self.mid.one])) = 1\n", [ ("mid", "pub type Cents ← Cents(I64)\n  Cents(a) < Cents(b) ← self.far.far(a) < self.far.far(b)\npub one: Cents ← Cents(1)\n") ]);
     ("toJson", "test \"a\"\n  assert toJson([Kind.New]) = \"[2]\"\n", [ ("mid", kind ^ "  toJson(k: Kind) → String ← f\"{self.far.far(1)}\"\n") ]);
+    ("a parse that reads a table", "type Row ← ⟨price: self.mid.Cents, n: I64⟩\ntest \"a\"\n  assert isOk((Array Row).fromCsv(\"price,n\\n1,2\"))\n",
+      [ ("mid", "pub type Cents ← Cents(I64)\n  f\"{Cents(n)}\" ← f\"{n}\"\n  pub parse(text: String) → Result Cents String ← Ok(Cents(self.far.far(1)))\n") ]);
     ("a rule", "property \"a\"\n  for r: Range\n    assert r.low ≤ r.high\n", [ ("mid", "pub type Range ← ⟨low: I64, high: I64⟩\n  requires low ≤ high ∧ self.far.far(1) = 2\n") ]);
     ("a default", "test \"a\"\n  p: Page ← ⟨n: 1, ..⟩\n  assert p.m = 2\n", [ ("mid", "pub type Page ← ⟨n: I64, m: I64 ← self.far.far(1)⟩\n") ]);
   ]

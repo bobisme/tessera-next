@@ -1253,11 +1253,32 @@ do not count. Blank lines are skipped. But if the header has a single column, a 
 For a table of any size, `std.csv.rows(std.fs.lines(path), columns)` gives the same rows as a `Stream std.csv.Row (std.csv.RowsError IOError)`, and holds only one of them. Its error is `Reading(why)` if
 the lines cannot be read, or `Table(why)` with a `std.csv.CsvError`. A row has at most 8 MiB. It expects lines without their ends, as `std.fs.lines` gives them. If you do not know the columns, `std.csv.header(std.fs.lines(path))?` gives their names and reads no further. With both functions a line in a cell ends with `\n`, also in a file with `\r\n`.
 
-Straight into a type of your own *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the
-names of the columns, and a field takes the column of its name, wherever it stands. A column that the type
-does not have is ignored. One that is missing is an `Err`, also for an `Option`, unless the field has a default: `returned: Option std.date.Date ← None`. An empty cell is `None` for an `Option`, and an `Err` for a number. A broken rule of the type is an `Err` too.
-The error names the line of the file, where the header is line 1, and the column: `line 3, amount: "8O" is not a number`. A cell in double quotes may hold commas. A cell can be a text, a number, a `Bool`, a `Date`, a case that holds nothing,
-or a type of your own with a `parse` below it: `amount: Cents` calls `Cents.parse(text)`.
+Straight into a type of your own *(proposed)*: a record is a row, and each field takes the column of its name, wherever it stands.
+
+```tessera
+type Size ← Small as "small" | Large as "large"
+type Sale ← ⟨city: String, amount: F64, size: Size, returned: Option std.date.Date, rep: String ← "nobody"⟩
+
+total(text: String) → Result F64 std.csv.CsvError ←
+  sales ← (Array Sale).fromCsv(text)?
+  Ok(sum(sales[].amount))
+
+total("size,city,amount,returned\nsmall,Oslo,2.5,\nlarge,Rome,4,2026-03-02\n") ⇒ Ok(6.5)
+mapErr(total("city,amount,size,returned\nOslo,8O,small,\n"), why ↦ f"{why}") ⇒ Err("line 2: amount: expected a number, found \"8O\"")
+mapErr(total("city,ammount,size,returned\n"), why ↦ f"{why}") ⇒ Err("line 1: there is no column amount, only city, ammount, size, returned; did you mean ammount?")
+toCsv([Sale⟨city: "Oslo, east", amount: 2.5, size: Small, returned: None, ..⟩]) ⇒ "city,amount,size,returned,rep\n\"Oslo, east\",2.5,small,,nobody"
+```
+
+- `(Array Sale).fromCsv(text)` stops at the first mistake. `fromCsvStrict` also refuses columns that the type does not have; `fromCsv` ignores them. For a table of any size, `Sale.fromCsvRows(std.fs.lines(path))` is a
+  `Stream (std.csv.RowOf Sale) (std.csv.RowsError IOError)`, with `row.line` and `row.value`. If a program has to say all mistakes of a file, use `std.csv.read` and look at the cells yourself.
+- A missing column is an `Err`, also for an `Option`, unless the field has a default. Rules and limits of the type count.
+- A cell can be a `String`, `I64`, `F64`, `Bool` (`true` or `false`), a `Date`, a case that holds nothing, an `Option` of these, or a type of your own with a look and `parse(text: String) → Result Cents String` below it. In another file
+  `parse` needs `pub`, and it has no effects and no `requires`. If a table of such a type is written, `check` proposes the property that both agree: `Cents.parse(f"{x}") = Ok(x)`.
+- Blanks around a cell do not count, but stay in a `String`, and a `parse` gets those that stand in quotes. `007` is an `Err` for a number, since it would lose its zeros: take a `String`, or a type of your own. So is `1,234.5`.
+- An empty cell is `""` for a `String`, `None` for an `Option`, and an `Err` for anything else. But `""` in quotes is `Some("")` in an `Option String`, and some programs write quotes around every cell: if an empty text means nothing to you, take
+  `Option Name` with a type `Name` whose `parse` refuses blanks.
+- `toCsv(sales)` writes the header, also without rows, and quotes only where they are needed. `fromCsv` gives the same back, except that `\r\n` in a text is `\n` then. A text that begins with `=`, `+`, `-` or `@` is a formula for a
+  spreadsheet, and `toCsv` leaves it as it is.
 
 The names in JSON are the names of the fields, so write them as the other side does. A name that Tessera cannot write stands in
 quotes, wherever it stands: `⟨"content-type": String, size: I64⟩`, `part."content-type"`. Nothing renames a field. A case can have a word of its own

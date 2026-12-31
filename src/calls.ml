@@ -210,14 +210,37 @@ let from_json env pos (typ : typ) name =
     demand env pos "fromJson" ty name;
     Some (T.Global ("Json." ^ name, [ ty ]), [ string ], result ty (Con ("JsonError", [])))
 
+(* (Array Sale).fromCsv, (Array Sale).fromCsvStrict and Sale.fromCsvRows, unless the type has a function of its own with this name. *)
+let from_csv env pos (typ : typ) name =
+  if env.in_library || not (reads_tables name) then None
+  else
+    let named = match typ.t with TName (name, []) -> Type_names.type_named env.world pos name | _ -> None in
+    let ty = match named with Some ty -> ty | None -> resolve env.world ~library:false typ in
+    if (match look ty with Con (key, _) -> Hashtbl.mem env.world.below (below_id key name) | _ -> false) then None
+    else (
+      if variables ty <> [] then error typ.tpos "%s needs a type without parameters such as %s here" name (List.hd (variables ty));
+      let row =
+        match (look ty, name) with
+        | Con ("Array", [ row ]), "fromCsvRows" -> error pos "fromCsvRows gives one row after the other, so it stands behind the type of a row: %s.fromCsvRows(lines)" (show_part ~exact:false row)
+        | _, "fromCsvRows" -> ty
+        | Con ("Array", [ row ]), _ -> row
+        | _ -> error pos "%s gives all rows, so it stands behind the type of a list: (Array %s).%s(text)" name (show_part ~exact:false ty) name
+      in
+      later env (fun () -> if is_open ty then error typ.tpos "the type %s is not known here as a whole; write it in brackets, as in (Pair I64).fromCsvRows(lines)" (show ty));
+      demand env pos "fromCsv" row name;
+      let f = Hashtbl.find env.world.library.functions ("csv." ^ name) in
+      let vars = instantiate f.tparams in
+      ignore (unify (List.assoc "a" vars) row);
+      Some (f, (T.Global (f.id, List.map snd vars), List.map (substitute vars) f.ptypes, substitute vars f.result)))
+
 let named_type pos (typ : typ) name =
-  match typ.t with TName (typ, []) -> typ | _ -> error pos "only fromJson and fromJsonStrict stand behind a type in brackets, not %s" name
+  match typ.t with TName (typ, []) -> typ | _ -> error pos "only fromJson, fromJsonStrict, fromCsv and fromCsvStrict stand behind a type in brackets, not %s" name
 
 (* type Day ← I64[1..=7] gives Day.from: I64 → Option Day, for a number that was worked out: if 1 ≤ n ≤ 7 then Some(n) else None. That is all it is, so the prover sees what is in it. *)
 let from_number env pos (typ : typ) name =
   let has names second = Hashtbl.find_opt names.aliases second in
   match typ.t with
-  | TName (second, []) when not (env.in_library || List.mem name [ "fromJson"; "fromJsonStrict" ]) -> (
+  | TName (second, []) when not (env.in_library || reads_tables name || List.mem name [ "fromJson"; "fromJsonStrict" ]) -> (
       let found = match of_file env.world second with Some (other, own) -> has other.program own | None -> ( match has env.world.program second with None when not (hides env second) -> has env.world.library (of_std second) | found -> found) in
       if found <> None then Not_in_tessera.form "Day.from";
       match found with
@@ -269,7 +292,7 @@ let member_value env want pos typ name =
       expect pos want ty;
       { T.e = T.Lambda ([ (own, i64) ], body); ty; pos }
   | None ->
-  match from_json env pos typ name with
+  match (match from_csv env pos typ name with Some (_, opened) -> Some opened | None -> from_json env pos typ name) with
   | Some (global, params, result) ->
       let ty = Fun (params, result) in
       expect pos want ty;
@@ -292,6 +315,9 @@ let member_call env want pos typ name arguments =
       let argument = List.hd (fill env pos title [ i64 ] arguments) in
       expect pos want body.ty;
       { T.e = T.Let (own, argument, body); ty = body.ty; pos }
+  | None ->
+  match from_csv env pos typ name with
+  | Some (f, ((_, _, result) as opened)) -> let early = hint want result in apply_opened env want pos f opened early arguments
   | None ->
   match from_json env pos typ name with
   | Some ((_, _, result) as opened) ->

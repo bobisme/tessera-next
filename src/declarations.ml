@@ -222,7 +222,7 @@ let declare ?(is_lib = false) ?(alone = []) world names ~library definitions =
           (if is_unseen definition then Asked.for_body else fun work -> work ()) @@ fun () ->
           if is_unnamed (snd (split_name name)) && Hashtbl.mem seen ("value", name) then error pos "%s" (twice_below name);
           once "value" name pos;
-          let s = signature world ~library name params result where in
+          let s = signature world ~library name params result where ~asks:(if uses <> [] then Some "uses" else if promises.requires <> [] then Some "requires" else None) in
           (match split_name name with
           | _ when library -> ()
           | "", own -> if is_json own then misplaced own s pos
@@ -270,7 +270,7 @@ let declare ?(is_lib = false) ?(alone = []) world names ~library definitions =
           let fields = match d.shape with Types.Record fields -> List.map snd fields | _ -> [] in
           Hashtbl.replace world.table key { d with makes = true };
           let result = result (Con (key, List.map (fun name -> Var name) d.params)) Rules.broken in
-          let f = { id; tparams = d.params; ptypes = fields; result; where = []; sizes = None } in
+          let f = { id; tparams = d.params; ptypes = fields; result; where = []; sizes = None; asks = None } in
           (* The others of the library, such as csv.Row, are closed. *)
           if library && d.ruled then Hashtbl.replace names.functions id f;
           Hashtbl.replace world.below id (Lazy.from_val f, pub))

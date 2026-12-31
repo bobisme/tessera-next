@@ -15,7 +15,7 @@ lib/prelude.tes
 
 == rows behind an open quote at the end of a file are lost
 lib/prelude.tes
---           Ok(_) → csv.take(⟨..reader, source, text: whole, extra: 0, at: 0⟩, next, columns)
+--           Ok(_) → csv.take(⟨..reader, source, text: whole, extra: 0, at: 0⟩, next, wanted)
 ++           Ok(_) → csv.refused(⟨..reader, source⟩, why)
 
 == a stream that nobody finishes keeps its file open

@@ -35,50 +35,38 @@ isNumber(text: String) → Bool ← text ≠ "" ∧ all(toRunes(text), isDigit)
 
 # What the table contains
 
-## The cells that the report needs. All other columns are ignored. line: where it starts in the file.
+## A text that says something, without the blanks around it.
+type Name ← Name(String)
+  f"{Name(text)}" ← text
+
+  parse(text: String) → Result Name String ←
+    if trim(text) = "" then Err("is empty") else Ok(Name(trim(text)))
+
+## The columns that the report needs. All others are ignored.
 type Order ← ⟨
-  line: I64,
   day: std.date.Date,
-  city: String,
+  city: Name,
   amount: Cents,
-  currency: String,
-  rep: String,
+  currency: Name,
+  rep: Name,
   returned: Option std.date.Date,
 ⟩
 
-columns ← ["day", "city", "amount", "currency", "rep", "returned"]
-
-orderOf(row: std.csv.Row) → Result Order String ←
-  match map(row.cells, trim)
-    [day, city, amount, currency, rep, returned] →
-      day ← context(std.date.Date.parse(day), "day")?
-      city ← notBlank(city, "city")?
-      amount ← context(Cents.parse(amount), "amount")?
-      currency ← notBlank(currency, "currency")?
-      rep ← notBlank(rep, "rep")?
-      returned ←
-        if returned = "" then None else Some(context(std.date.Date.parse(returned), "returned")?)
-      Ok(⟨line: row.line, day, city, amount, currency, rep, returned⟩)
-    _ → impossible("a row has the cells of the six columns")
-
-notBlank(text: String, name: String) → Result String String ←
-  if text = "" then Err(f"{name}: is empty") else Ok(text)
-
 ## The orders, if all have the currency of the first one.
-sameCurrency(orders: Array Order) → Result (Array Order) String ←
-  match orders
-    [] → Ok([])
-    [first, ..rest] → match find(rest, order ↦ order.currency ≠ first.currency)
-      Some(other) → Err(
-        f"line {other.line}: currency: {other.currency}, but {first.currency} in line {first.line}; amounts in two currencies cannot be added up"
-      )
-      None → Ok(orders)
+sameCurrency(rows: Array (std.csv.RowOf Order)) → Result (Array Order) String ←
+  match find(rows, row ↦ row.value.currency ≠ rows[0].value.currency)
+    Some(other) → Err(
+      f"line {other.line}: currency: {other.value.currency}, but {rows[0].value.currency} in line {rows[0].line}; amounts in two currencies cannot be added up"
+    )
+    None → Ok(rows[].value)
 
 ## A broken cell, or another currency, is an error in every line, also of another month or an order that was sent back.
 parseTable(text: String) → Result (Array Order) String ←
-  rows ← mapErr(std.csv.read(text, columns), why ↦ f"{why}")?
-  orders ← tryMap(rows, row ↦ context(orderOf(row), f"line {row.line}"))?
-  sameCurrency(orders)
+  cut: Stream String String ← Stream.from(lines(text))
+  rows ← mapErr(toArray(Order.fromCsvRows(cut)), why ↦ match why
+    Table(wrong) → f"{wrong}"
+    Reading(wrong) → wrong)?
+  sameCurrency(rows)
 
 # The orders of a month
 
@@ -96,7 +84,7 @@ isMonth(text: String) → Bool ← isOk(std.date.Date.parse(f"{text}-01"))
 salesOf(orders: Array Order, month: String) → Array Sale ←
   orders
     → filter(order ↦ isNone(order.returned) ∧ startsWith(f"{order.day}", f"{month}-"))
-    → map(order ↦ Sale⟨city: placeOf(order.city), amount: order.amount, rep: order.rep⟩)
+    → map(order ↦ Sale⟨city: placeOf(f"{order.city}"), amount: order.amount, rep: f"{order.rep}"⟩)
 
 # The numbers of the report
 

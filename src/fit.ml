@@ -112,6 +112,18 @@ let demand env pos group ty why =
         match Json.refused env.world.table ~texts ~library:(Hashtbl.mem library.types) ~own env.given group ty with
         | Some reason -> error pos "%s does not work for %s: %s" why (show ty) reason
         | None -> ()
+      else if group = "toCsv" || group = "fromCsv" then
+        let texts name = Hashtbl.mem library.functions (name ^ ".parse") && Hashtbl.mem library.functions (name ^ ".shown") in
+        let own ty =
+          match look ty with
+          | Con (key, _) ->
+              let parse = Option.map (fun (f, is_open) -> let f = Lazy.force f in (f.ptypes, f.result, f.asks, is_open || fst (split_file key) = env.world.file)) (Hashtbl.find_opt env.world.below (below_id key "parse")) in
+              { Csv.parse; look = Hashtbl.mem env.world.below (below_id key Syntax.own_look) }
+          | _ -> { Csv.parse = None; look = false }
+        in
+        match Csv.refused env.world.table ~texts ~library:(Hashtbl.mem library.types) ~own ~writes:(group = "toCsv") env.given ty with
+        | Some reason -> error pos "%s does not work for %s: %s" why (show ty) reason
+        | None -> ()
       else
         match (belonging env.world.table env.given group ty, look ty) with
         (* -x of nothing known needs no number. *)

@@ -12,7 +12,7 @@ let error_type = Con ("WordError", [])
 let signature (table : Types.table) key =
   let d = Hashtbl.find table key in
   let result = result (Con (key, List.map (fun param -> Var param) d.params)) error_type in
-  { id = key ^ ".parse"; tparams = d.params; ptypes = [ string ]; result; where = []; sizes = None }
+  { id = key ^ ".parse"; tparams = d.params; ptypes = [ string ]; result; where = []; sizes = None; asks = None }
 
 (* State.parse, as somebody wrote it. None: it could still be a function of the library. *)
 let find env pos typ name =

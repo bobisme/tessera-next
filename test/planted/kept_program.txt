@@ -115,8 +115,8 @@ src/kept_program.ml
 
 == a kept program: the command does not note what it reads of packages
 bin/main.ml
--- ?on_unused ~disk ~read:disk.read path
-++ ?on_unused ~read:disk.read path
+-- ?on_unused ?on_untried ~disk ~read:disk.read path
+++ ?on_unused ?on_untried ~read:disk.read path
 
 == a kept program: nobody notes where a link leads
 src/kept_program.ml

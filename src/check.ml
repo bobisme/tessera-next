@@ -164,7 +164,7 @@ type with_name = { any : Below.set; first : Below.set }
 let first_local = 100_000
 
 (* `reuse`: also what is kept. `whole`: with the functions and tests of files that are the same as before. *)
-let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~packages ~rights ~file sources =
+let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~on_untried ~packages ~rights ~file sources =
   let checked, library_functions = Lazy.force !library_now in
   (* Of a small program nothing is kept, so all of it is here. *)
   let wanted : Reach.wanted = match (wanted : Reach.wanted) with (Main | Tests _) when List.for_all (fun source -> Lazy.force source.own_key = None) sources -> Whole | wanted -> wanted in
@@ -474,7 +474,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
         let packed = if source.key = None then "" else Kept.pack rest in
         let typed = if packed = "" then "" else Digest.string (Digest.string packed ^ Marshal.to_string (types, constants) []) in
         let silent = List.exists (fun (name, d) -> (not (is_kinds name)) && T.is_silent own name d) types in
-        let facts = { Kept.effectful = Effects.effectful effects; typed; tests = List.length tests; firsts = Option.value ~default:"" (Hashtbl.find_opt firsts_of source.name); reaches = None; promising = List.exists (fun f -> T.can_be_wanted f && T.has_promises f) rest.functions; silent; signed = None; ruled = effects.ruled; shrinks = None; types; constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
+        let facts = { Kept.effectful = Effects.effectful effects; typed; tests = List.length tests; firsts = Option.value ~default:"" (Hashtbl.find_opt firsts_of source.name); reaches = None; promising = List.exists (fun f -> T.can_be_wanted f && T.has_promises f) rest.functions; silent; signed = None; ruled = effects.ruled; shrinks = None; types; constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None; trials = None } in
         let rest = Lazy.from_val rest in
         Hashtbl.replace known source.name { source; facts; effects = Lazy.from_val effects; rest; changed = true; fresh = true; packed })
     defined;
@@ -647,12 +647,23 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
           one.changed <- true;
           found
     in
+    let trials one =
+      match one.facts.trials with
+      | Some found -> found
+      | None ->
+          let found = Csv.trials shared.table (written one) (Lazy.force one.rest).tests in
+          one.facts <- { one.facts with trials = Some found };
+          one.changed <- true;
+          found
+    in
+    let has_parse key = is_own key && Hashtbl.mem shared.below (below_id key "parse") && words shared.table key = [] in
     (* What a package could do better is told to its owner. *)
     let all = List.filter (fun one -> fst (split_package one.source.name) = "") all in
     if !mistakes = [] then (
       Option.iter (fun on_call -> List.iter (fun one -> List.iter on_call (calls one)) all) on_call;
       Option.iter (fun on_dropped -> List.iter (fun one -> List.iter on_dropped (dropped one)) all) on_dropped;
-      Option.iter (fun on_unused -> List.iter (fun (one : Effects.unused) -> if List.exists (fun known -> known.source.path = one.at.file) all then on_unused one) (Lazy.force unused)) on_unused));
+      Option.iter (fun on_unused -> List.iter (fun (one : Effects.unused) -> if List.exists (fun known -> known.source.path = one.at.file) all then on_unused one) (Lazy.force unused)) on_unused;
+      Option.iter (fun on_untried -> List.iter on_untried (Csv.untried ~has_parse (List.map trials all))) on_untried));
   (* ---- what is wanted of it ---- *)
   let program tests = { T.types = shared.table; functions; constants = shared.done_constants; tests; file; packages; hides } in
   let tests_of all = List.concat_map (fun one -> (Lazy.force one.rest).tests) all in
@@ -741,14 +752,15 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
 
 (* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
    mistakes, one for each definition. *)
-let program ?(reuse = true) ?(helpers = false) ?(wanted = Reach.Whole) ?on_call ?on_dropped ?on_unused ?(packages = []) ?rights ~file sources =
+let program ?(reuse = true) ?(helpers = false) ?(wanted = Reach.Whole) ?on_call ?on_dropped ?on_unused ?on_untried ?(packages = []) ?rights ~file sources =
   (* Handed on at the end, since what is kept can get lost halfway. *)
-  let calls = ref [] and dropped = ref [] and unused = ref [] in
+  let calls = ref [] and dropped = ref [] and unused = ref [] and untried = ref [] in
   let noted all = Option.map (fun _ one -> all := one :: !all) in
   let rec check ?(wanted = wanted) reuse =
     calls := [];
     dropped := [];
     unused := [];
+    untried := [];
     (* What is kept can also be gone when somebody asks for the other files, long after this. *)
     let wanted =
       match wanted with
@@ -762,11 +774,12 @@ let program ?(reuse = true) ?(helpers = false) ?(wanted = Reach.Whole) ?on_call 
           Reach.Tests { tests with on_part }
       | other -> other
     in
-    check_files ~reuse ~wanted ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~on_unused:(noted unused on_unused) ~packages ~rights ~file sources
+    check_files ~reuse ~wanted ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~on_unused:(noted unused on_unused) ~on_untried:(noted untried on_untried) ~packages ~rights ~file sources
   in
   let found = try check reuse with Kept.Lost -> check false in
   Kept.finish ();
   Option.iter (fun on_call -> List.iter on_call (List.rev !calls)) on_call;
   Option.iter (fun on_dropped -> List.iter on_dropped (List.rev !dropped)) on_dropped;
   Option.iter (fun on_unused -> List.iter on_unused (List.rev !unused)) on_unused;
+  Option.iter (fun on_untried -> List.iter on_untried (List.rev !untried)) on_untried;
   found

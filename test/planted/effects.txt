@@ -128,8 +128,8 @@ programs/compiler/src/effects.tes
 
 == an effect that is not used gives no hint
 src/hints.ml
---~on_unused:(fun one -> add (Unused one)) in
-++~on_unused:(fun one -> if all = ref [] then () else add (Unused one)) in
+--~on_unused:(fun one -> add (Unused one)) ~on_untried
+++~on_unused:(fun one -> if all = ref [] then () else add (Unused one)) ~on_untried
 
 == fs is only fs.read
 src/effects.ml

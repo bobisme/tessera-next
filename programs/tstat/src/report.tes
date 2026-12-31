@@ -1,54 +1,30 @@
 ## A table with commas, one line for each group.
-pub summaryTable(rows: Array Summary) → String ← csvText(
-  ["group", "count", "mean", "median", "deviation", "least", "most"],
-  map(rows, row ↦
-    [
-      row.group,
-      f"{row.count}",
-      f"{row.mean}",
-      f"{row.median}",
-      f"{row.deviation}",
-      f"{row.least}",
-      f"{row.most}",
-    ]),
-)
+pub summaryTable(rows: Array Summary) → String ← toCsv(rows)
 
-pub changeTable(rows: Array Change) → String ←
-  csvText(["group", "before", "after", "change", "status"], map(rows, changeCells))
+type ChangeRow ←
+  ⟨group: String, before: Option F64, after: Option F64, change: Option F64, status: Status⟩
 
-changeCells(row: Change) → Array String ←
-  match (row.before, row.after)
-    (Some(before), Some(after)) →
-      [row.group, f"{before}", f"{after}", percent(before, after), "both"]
-    (Some(before), None) → [row.group, f"{before}", "", "", "only before"]
-    (None, Some(after)) → [row.group, "", f"{after}", "", "only after"]
+type Status ← Both as "both" | OnlyBefore as "only before" | OnlyAfter as "only after"
+
+pub changeTable(rows: Array Change) → String ← toCsv(map(rows, changeRow))
+
+changeRow(row: Change) → ChangeRow ←
+  (change, status): (Option F64, Status) ← match (row.before, row.after)
+    (Some(before), Some(after)) → (percent(before, after), Both)
+    (Some(_), None) → (None, OnlyBefore)
+    (None, Some(_)) → (None, OnlyAfter)
     (None, None) → impossible("a group stands in one of the tables")
+  ⟨group: row.group, before: row.before, after: row.after, change, status⟩
 
-## The change in percent of the size of the first one. Nothing if that is 0.
-percent(before: F64, after: F64) → String ←
-  if before = 0.0 then "" else f"{(after - before) ÷ abs(before) × 100}"
-
-csvText(header: Array String, rows: Array (Array String)) → String ←
-  join(map([header, ..rows], cells ↦ join(map(cells, quoted), ",")), "\n")
-
-## In quotes only if it has to be.
-quoted(cell: String) → String ←
-  if any([",", "\"", "\n", "\r"], sign ↦ contains(cell, sign)) then
-    f"\"{replace(cell, "\"", "\"\"")}\""
-  else cell
+## The change in percent of the size of the first one. None if that is 0.
+percent(before: F64, after: F64) → Option F64 ←
+  if before = 0.0 then None else Some((after - before) ÷ abs(before) × 100)
 
 test percent
-  2.0, 3.0 ⇒ "50.0"
-  -2.0, -1.0 ⇒ "50.0"
-  4.0, 1.0 ⇒ "-75.0"
-  0.0, 3.0 ⇒ ""
-
-test quoted
-  "abc" ⇒ "abc"
-  "" ⇒ ""
-  "a,b" ⇒ "\"a,b\""
-  "say \"hi\"" ⇒ "\"say \"\"hi\"\"\""
-  "two\nlines" ⇒ "\"two\nlines\""
+  2.0, 3.0 ⇒ Some(50.0)
+  -2.0, -1.0 ⇒ Some(50.0)
+  4.0, 1.0 ⇒ Some(-75.0)
+  0.0, 3.0 ⇒ None
 
 test summaryTable
   "each number in its column": [⟨

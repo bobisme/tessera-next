@@ -1,0 +1,77 @@
+== a table takes 007 for the number 7
+lib/prelude.tes
+--     Ok(n) → if csv.isPadded(text) then csv.padded(text) else Ok(n)
+--     Err(TooLarge) → Err(f"{String.shortened(text, 0, "")} does not fit
+++     Ok(n) → Ok(n)
+++     Err(TooLarge) → Err(f"{String.shortened(text, 0, "")} does not fit
+
+== in a table an empty text in an Option is written like None
+src/csv.ml
+-- let some = match inside with Text | Word _ | Parsed ->
+++ let some = match inside with Word _ | Parsed ->
+
+== a cell of a table in an Option String loses its quotes before anybody asks
+lib/prelude.tes
+-- csv.isNothing(raw: String) → Bool ← String.byteLength(raw) = 0
+++ csv.isNothing(raw: String) → Bool ← csv.unquoted(raw) = ""
+
+== a table writes blanks around a cell without quotes
+lib/prelude.tes
+--   if csv.isPlain(text, String.byteLength(text), 0) ∧ trim(text) = text then text
+++   if csv.isPlain(text, String.byteLength(text), 0) then text
+
+== limits do not count in what a table gives
+src/csv.ml
+-- let whole = Rules.if_it_fits program ty 0 ~own:value ~place:(fun i -> fst (List.nth fields i)) ~refuse (make outcome (Case (0, [ product ]))) in
+++ let whole = ignore refuse; make outcome (Case (0, [ product ])) in
+
+== a column with a default that is there does not count
+src/csv.ml
+-- (If (call "csv.isMissing" [] [ raw ] bool, make
+++ (If (make bool (Bool true), make
+
+== a missing column without a default is taken
+src/csv.ml
+-- make pair (Product [ text (String.trim field); truth (has_default one) ])
+++ make pair (Product [ text (String.trim field); truth (has_default one || String.length field > 5) ])
+
+== a parse in a table may have effects
+src/csv.ml
+--           Option.iter (refuse "%s.parse is called
+++           Option.iter (fun _ -> ()) asks; if false then Option.iter (refuse "%s.parse is called
+
+== a parse without pub is called from another file
+src/csv.ml
+--       | Some (_, _, _, false), _, _ -> refuse "%s.parse needs pub, since the type is one of another file" named
+--       | Some (params, result, asks, true)
+++       | Some (params, result, asks, _)
+
+== a changed parse does not count for the tests that read a table
+src/places.ml
+-- List.iter (fun ty -> Option.iter (fun (id, types) -> visit id types) (own_function program ty "parse")) (Csv.cells program ty)
+++ ()
+
+== an error behind good rows of a table gets the line of the first one
+lib/prelude.tes
+-- row ↦ mapErr(csv.readRow(row.cells), message ↦ ⟨line: row.line, message⟩))
+++ row ↦ mapErr(csv.readRow(row.cells), message ↦ ⟨line: 2, message⟩))
+
+== other columns are no error for fromCsvStrict
+lib/prelude.tes
+--   ← csv.records(text, None, true)
+++   ← csv.records(text, None, false)
+
+== a property for parse is proposed though there is one
+src/csv.ml
+--     if Hashtbl.mem seen key || not
+++     if not
+
+== a table makes values of an opaque type of another file
+src/csv.ml
+--       | None, _, _ | _, false, _ when is_opaque table key ->
+++       | None, _, _ | _, false, _ when is_opaque table key && words table key = [] && false ->
+
+== a parse in a table may require something
+src/declarations.ml
+-- else if promises.requires <> [] then Some "requires" else None
+++ else None

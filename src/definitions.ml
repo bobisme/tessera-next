@@ -18,7 +18,7 @@ let function_id world ~library name =
   | _ when library -> name
   | owner, own -> below_id (Hashtbl.find world.program.types owner) own
 
-let signature world ~library name params result where =
+let signature world ~library name params result where ~asks =
   let resolve = resolve world ~library in
   let ptypes, psizes = List.split (List.map (fun (p : param) -> direct world ~library (Option.get p.ptype)) params) in
   let result, rsize = direct world ~library result in
@@ -27,13 +27,13 @@ let signature world ~library name params result where =
   let where =
     List.map
       (fun (group, (typ : typ)) ->
-        if not (List.mem group [ "Eq"; "Ord"; "Key"; "Num"; "toJson" ] || (library && List.mem group [ "Sum"; "OrdKey" ])) then error typ.tpos "there is no group %s" group;
+        if not (List.mem group [ "Eq"; "Ord"; "Key"; "Num"; "toJson" ] || (library && List.mem group [ "Sum"; "OrdKey"; "toCsv" ])) then error typ.tpos "there is no group %s" group;
         match resolve typ with
         | Var var when List.mem var tparams -> (group, var)
         | _ -> error typ.tpos "expected a type parameter of this function")
       where
   in
-  { id = function_id world ~library name; tparams; ptypes; result; where; sizes }
+  { id = function_id world ~library name; tparams; ptypes; result; where; sizes; asks }
 
 let start world ~library = { world; in_library = library; locals = Names.empty; written = Names.empty; outside = Names.empty; around = ""; owner = ""; tparams = []; given = []; returns = None; rounds = false; later = ref []; expr }
 

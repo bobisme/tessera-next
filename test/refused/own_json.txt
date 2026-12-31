@@ -162,8 +162,3 @@ pub type Row ← ⟨mark: Mark⟩
 pub type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String ← "1"
 -- 1:42: fromJson does not work for Row: Mark has a toJson of its own, so reading it needs a fromJson below the type too: fromJson(text: String) → Result Mark String
-
-== CSV of a type in brackets, which is not there yet
-type Sale ← ⟨a: I64⟩
-f(t: String) → I64 ← length((Array Sale).fromCsv(t))
--- 2:29: only fromJson and fromJsonStrict stand behind a type in brackets, not fromCsv

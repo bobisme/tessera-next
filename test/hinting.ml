@@ -57,6 +57,20 @@ let command (tessera : tessera) (check : Keys.check) cache =
   Build.write_file main (state ^ use "f" ^ need ^ "g(n: I64) → I64 ← need(n)\n");
   let tail = String.sub head 20 (String.length head - 20) in
   hints (Printf.sprintf "%s%sAnd %s  need requires n > 0: %s:9:19\n%s" drops (dropped 4) tail main repair);
+  (* A type of one's own in a table that is written, until a property asks whether its parse reads the look. The type of a library, words, and tables that are only read need none. *)
+  let cents = "type Cents ← Cents(I64)\n  f\"{Cents(n)}\" ← f\"{n} ct\"\n\n  parse(text: String) → Result Cents String ← Err(text)\n\ntype Level ← Low as \"low\" | High as \"high\"\n" in
+  let rows = cents ^ "type Row ← ⟨day: std.date.Date, level: Level, price: Option Cents⟩\n" in
+  let property = "property \"Cents.parse reads what the look writes\"\n  for x: Cents\n    assert Cents.parse(f\"{x}\") = Ok(x)\n" in
+  Build.write_file main (rows ^ "read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)\n");
+  hints "";
+  Build.write_file main (rows ^ "write(rows: Array Row) → String ← toCsv(rows)\nagain(rows: Array Row) → String ← toCsv(rows)\n");
+  hints
+    (Printf.sprintf "a good program. But no property asks parse whether it reads what the look of these types writes into a table:\n  %s:8:35: Cents\n    %s" main
+       (String.concat "\n    " (String.split_on_char '\n' (String.trim property)) ^ "\n"));
+  Build.write_file main (rows ^ "write(rows: Array Row) → String ← toCsv(rows)\n" ^ property);
+  hints "";
+  Build.write_file main (rows ^ "write(rows: Array Row) → String ← toCsv(rows)\nproperty \"there and back\"\n  for rows: Array Row\n    assert (Array Row).fromCsv(toCsv(rows)) = Ok(rows)\n");
+  hints "";
   (* An effect that is not used: ten of them, and all. *)
   let allow = "a good program. But these signatures allow more than the function does:\n" in
   let take_out = "Take it out, unless callers should be ready for it: they have to say it too.\n" in

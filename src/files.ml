@@ -327,7 +327,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
   { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types_of; usable = may_name; offered; packages; rights; keep_headers = (fun () -> List.iter (fun keep -> keep ()) !without_header) }
 
 (* The checked program or all mistakes, and the texts of the files. *)
-let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?on_unused ~read path text =
+let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?on_unused ?on_untried ~read path text =
   Hashtbl.reset Scope.locals_at;
   let { sources; texts; mistakes; types_of; usable; offered; packages; rights; keep_headers } = load ?keep ?disk ?package ?files ~read path text in
   let package_at (pos : pos) = match List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) packages with Some (package, _) -> package | None -> "" in
@@ -375,7 +375,7 @@ let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?o
         | _ -> (pos, message))
     | _ -> (pos, message)
   in
-  let checked = if mistakes = [] then Result.map_error (List.map with_place) (Check.program ?helpers ?wanted ?on_call ?on_dropped ?on_unused ~packages ?rights ~file:path sources) else Error mistakes in
+  let checked = if mistakes = [] then Result.map_error (List.map with_place) (Check.program ?helpers ?wanted ?on_call ?on_dropped ?on_unused ?on_untried ~packages ?rights ~file:path sources) else Error mistakes in
   keep_headers ();
   (* A package calls its own types as it writes them: Block, not markdown.Block. *)
   let own_words ((pos : pos), message) =

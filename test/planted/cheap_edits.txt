@@ -128,7 +128,7 @@ test/results.ml
 
 == the machine code: json.ml does not count
 test/results.ml
--- let maker_files = files_of [ "lower"; "machine_text"; "json" ]
+-- let maker_files = files_of [ "lower"; "machine_text"; "json"; "csv" ]
 ++ let maker_files = files_of [ "lower"; "machine_text" ]
 
 == how a program is made does not count for its key

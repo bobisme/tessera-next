@@ -466,7 +466,7 @@ let at_member p =
   &&
   let i = behind_brackets p in
   let token i = p.tokens.(min i (Array.length p.tokens - 1)).token in
-  token i = SIGN "." && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict" | "fromCsv") -> true | _ -> false
+  token i = SIGN "." && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict" | "fromCsv" | "fromCsvStrict" | "fromCsvRows") -> true | _ -> false
 
 let member p =
   let at = pos p in
@@ -1038,6 +1038,7 @@ let clauses ?(is_rule = false) p results =
         expect p "→";
         if upper p "String" <> "String" then error (pos p) "toJson gives a String, as in 'where toJson(a) → String'";
         ("toJson", typ)
+    | LOWER "toCsv" when p.library -> advance p; ("toCsv", type_atom p)
     | LOWER name when (next p).token = SIGN "(" -> error (pos p) "a function such as %s behind where is not built yet, only toJson(a) → String" name
     | _ ->
         let group = upper p "a group such as Ord" in
