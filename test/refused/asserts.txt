@@ -90,3 +90,11 @@ c(n: I64) → Bool ← make(n)
 -- 1:23: there is no std.csv.Row.make
 -- 2:14: there is no std.csv.Row.make
 -- 3:20: there is no make for I64, only for std.date.Date
+
+== the short name of a function, as the message of a rule has it
+b() → I64 ← date.daysIn(2024, 2)
+-- 1:13: there is no date.daysIn; its full name is std.date.daysIn
+
+== the days of a month that does not exist
+a() → I64 ← std.date.daysIn(2024, 13)
+-- 1:13: std.date.daysIn requires 1 ≤ month ≤ 12, but month = 13

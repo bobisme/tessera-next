@@ -72,3 +72,10 @@ src/fmt.ml
 src/declarations.ml
 -- if library && d.ruled then
 ++ if library then
+
+== nobody asks daysIn whether the month exists
+lib/prelude.tes
+--   requires 1 ≤ month ≤ 12
+--   ← match month
+++   requires 0 ≤ month
+++   ← match month

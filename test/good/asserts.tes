@@ -100,7 +100,30 @@ test "a Date as a record"
   assert small(day.day) + day.month = 9
   assert Trip.make(⟨from: day, days: 4⟩) is Err(_)
     ∧ Trip⟨from: ⟨year: 2024, month: 2, day: 29⟩, days: 29⟩.from.day = 29
-  assert addDays(std.date.Date⟨year: 2024, month: 2, day: 28⟩, 1) = std.date.Date⟨year: 2024, month: 2, day: 29⟩
+  assert addDays(
+    std.date.Date⟨year: 2024, month: 2, day: 28⟩,
+    1,
+  ) = std.date.Date⟨year: 2024, month: 2, day: 29⟩
+
+monthEnd(d: std.date.Date) → std.date.Date ← ⟨..d, day: std.date.daysIn(d.year, d.month)⟩
+
+test "the last day of a month"
+  assert map([2023, 2024, 1900, 2000], year ↦ std.date.daysIn(year, 2)) = [28, 29, 28, 29]
+  assert map(1..=12, month ↦ std.date.daysIn(2024, month)) = [
+    31,
+    29,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ]
+  assert f"{monthEnd(must(std.date.Date.parse("2024-02-05")))}" = "2024-02-29"
 
 # With a type nothing is unclear about an empty array.
 test "a sum of nothing"

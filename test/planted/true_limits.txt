@@ -50,5 +50,5 @@ lib/prelude.tes
 
 == the library says too much of a day of the month
 lib/prelude.tes
--- (year: I64, month: I64) → I64[28..=31] ← match month
-++ (year: I64, month: I64) → I64[28..=30] ← match month
+-- (year: I64, month: I64) → I64[28..=31]
+++ (year: I64, month: I64) → I64[28..=30]

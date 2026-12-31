@@ -1277,6 +1277,7 @@ std.date.Date.make(⟨year, month, day⟩) → Result std.date.Date BrokenRule  
 std.date.Date.parse(text) → Result std.date.Date std.date.DateError        # only the form 2024-02-28, and only days that exist
 addDays(date, n) → Date                         toDays(date) → I64                   # subtract two for the days between
 weekday(date) → I64[1..=7]                      # 1 is Monday; f"{date}" gives 2024-02-28; < compares
+std.date.daysIn(year, month) → I64[28..=31]     # std.date.daysIn(2024, 2) = 29
 # std.hash
 std.hash.sha256(parts: Stream Bytes e) → Result String e   # 64 digits, as sha256sum prints them: std.hash.sha256(std.fs.chunks(path, 65536))
 # std.random

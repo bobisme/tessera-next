@@ -3129,7 +3129,11 @@ date.digits(text: String, i: I64, end: I64, total: I64) → I64 ←
 
 date.isLeap(year: I64) → Bool ← remainder(year, 4) = 0 ∧ (remainder(year, 100) ≠ 0 ∨ remainder(year, 400) = 0)
 
-date.daysIn(year: I64, month: I64) → I64[28..=31] ← match month
+## How many days this month has: 29 for February 2024.
+pub date.daysIn(year: I64, month: I64) → I64[28..=31]
+  # A limit in the type of `month` would not be checked in a library: bn-1i19.
+  requires 1 ≤ month ≤ 12
+  ← match month
   2 → if date.isLeap(year) then 29 else 28
   4 | 6 | 9 | 11 → 30
   _ → 31
