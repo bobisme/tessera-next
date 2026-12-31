@@ -2583,7 +2583,11 @@ csv.rowsFrom(text: String, size: I64, i: I64, line: I64, width: I64, places: Arr
   else
     found ← csv.row(text, size, i, line, line, [])?
     marks ← found.marks
-    if csv.isBlank(text, marks) then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
+    if csv.isBlank(text, marks) then
+      # With one column nobody can tell an empty cell from a blank line, except at the end of the text.
+      if width > 1 then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
+      else if found.next ≥ size ∨ String.isBlankFrom(text, size, found.next) then Ok(out)
+      else Err(⟨line, message: "a blank line in a table with one column; write \"\" for an empty cell, or take the line out"⟩)
     else if length(marks) ≠ 2 × width then Err(⟨line, message: f"the header has {width} cells, this row {quotient(length(marks), 2)}"⟩)
     else
       cells ← map(places, c ↦ csv.cell(text, marks[2 × c], marks[2 × c + 1]))

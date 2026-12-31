@@ -1130,7 +1130,7 @@ times("bench,time\n") ⇒ Err("line 1: there is no column ms, only bench, time")
 `csv.read(text, columns: Array String)` gives a `Result (Array csv.Row) csv.CsvError`: `csv.Row ← ⟨line: I64, cells: Array String⟩` with the cells of these columns, in this
 order, and `csv.CsvError ← ⟨line: I64, message: String⟩`. An `Err` is also a wanted column that stands there twice, a row with more or fewer cells than the header, and a quote
 in a cell that does not stand in quotes, or text behind the closing one. Cells are as they stand in the text, with their blanks: use `trim`. Blanks around a name in the header
-do not count. Blank lines are skipped, so with a single column an empty cell is written `""`.
+do not count. Blank lines are skipped. But if the header has a single column, a blank line with rows behind it is an `Err`: write an empty cell as `""`.
 
 Straight into a type of your own *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the
 names of the columns, and a field takes the column of its name, wherever it stands. A column that the type

@@ -28,9 +28,12 @@ test said
   "a quote in a cell": "a,b\n5\" pipe,1" ⇒ "line 2: a quote in the middle of a cell; put the whole cell in quotes, and each quote in it twice"
 
 test "one column, and one column twice"
-  rows ← must(csv.read("a\n\n\"\"\n1", ["a", "a"]))
+  rows ← must(csv.read("\na\n\"\"\n1\n \n\n", ["a", "a"]))
   assert rows[].line = [3, 4] ∧ rows[].cells = [["", ""], ["1", "1"]]
   assert must(csv.read("a\n1", []))[].cells = [[]]
+  assert must(csv.read("a\n1\n ", ["a"]))[].cells = [["1"]]
+  assert mapErr(csv.read("a\n1\n \n2", ["a"]), why ↦ f"{why}")
+    = Err("line 3: a blank line in a table with one column; write \"\" for an empty cell, or take the line out")
 
 property "cells come back as they were written"
   for cells: Array String
