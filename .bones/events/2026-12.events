@@ -1058,3 +1058,4 @@
 1798719922675588	tessera-6rf/sub-r06	itc:AQ		item.move	bn-3s0x	{"state":"doing"}	blake3:k7Zq5vuLEU359nS1J2Pb3ehJ3i48xgbdtsN3hnpBmHU
 1798719922686958	tessera-6rf/sub-r06	itc:AQ		item.assign	bn-3s0x	{"action":"assign","agent":"tessera-6rf/sub-r06"}	blake3:bS4a2z6dObCjzZF_-fRN0viWQLubyPGW_5T_twYeSyc
 1798720223970695	tessera-6rf/sub-bhv	itc:AQ		item.comment	bn-1699	{"body":"2026-12-31: after an edit most of good/ and programs/compiler run only in the evaluator, natively in ./check all and where mistakes are planted: 28.1 -> 23.3 G. Of 2,006 planted mistakes 19 are then not seen after an edit (by file: lib.rs 3, definitions 1, clif 1, lower 4, joined 1, types 1, flat 2, out 1, memory 1, expressions 1, prelude 3). ./check all costs what it did."}	blake3:CqUD7AVOgd8uX-hC4w9c3Vl2Ca9GppgJ1NyxXZTN43k
+1798720287519341	tessera-6rf/sub-r06	itc:AQ		item.move	bn-3s0x	{"state":"done"}	blake3:lfuufaXbMVpFsTK8caPioUfWRDLOJQRvthwX4bjNeUY
