@@ -4,72 +4,73 @@
 
 Line: 54.0 G
 
-In all: 53.94 G
+In all: 54.33 G
 
 | Part | Millions of instructions |
 |---|---:|
-| good | 12630 |
-| command | 4403 |
-| compiler | 3019 |
-| stops | 2590 |
-| planted | 2205 |
-| comparing | 2068 |
-| programs that the command starts | 2015 |
-| refused | 1688 |
-| own_names | 1638 |
-| other_programs | 1433 |
-| tasks | 1231 |
-| linkcheck | 1218 |
-| promising | 1180 |
-| outside | 989 |
-| site | 980 |
-| hinted | 949 |
-| foldiff | 855 |
-| several_files | 835 |
-| kept_tests | 801 |
-| brackets | 787 |
-| checker | 787 |
-| endless | 768 |
-| code_size | 642 |
-| sales | 567 |
-| printing | 559 |
-| tstat | 552 |
-| markdown | 492 |
-| copies | 476 |
+| good | 12889 |
+| command | 4420 |
+| compiler | 3052 |
+| stops | 2607 |
+| planted | 2216 |
+| comparing | 2066 |
+| programs that the command starts | 2000 |
+| refused | 1687 |
+| own_names | 1635 |
+| other_programs | 1456 |
+| linkcheck | 1231 |
+| promising | 1177 |
+| tasks | 1080 |
+| site | 996 |
+| outside | 994 |
+| hinted | 954 |
+| foldiff | 863 |
+| several_files | 840 |
+| kept_tests | 816 |
+| brackets | 785 |
+| checker | 784 |
+| endless | 769 |
+| code_size | 655 |
+| sales | 582 |
+| printing | 562 |
+| tstat | 561 |
+| markdown | 504 |
+| copies | 479 |
 | showing | 452 |
+| tickets | 451 |
 | query | 443 |
-| tickets | 437 |
-| reached | 365 |
-| hotspots | 323 |
-| machine_code | 317 |
+| reached | 368 |
+| hotspots | 326 |
+| machine_code | 318 |
 | smaller_values | 256 |
-| money | 233 |
+| money | 237 |
 | guide | 215 |
-| numbers | 207 |
+| numbers | 210 |
 | using_packages | 203 |
 | fixes | 163 |
-| other_words | 163 |
-| same_program | 155 |
-| failing | 152 |
-| library again | 143 |
-| stock | 143 |
+| other_words | 162 |
+| same_program | 160 |
+| failing | 155 |
+| stock | 145 |
+| library again | 142 |
 | library_shown | 125 |
 | dice | 122 |
-| broken_promises | 100 |
-| clock | 97 |
+| broken_promises | 102 |
+| clock | 98 |
 | before the tests | 95 |
 | hash_tables | 95 |
+| plans | 92 |
 | birds | 86 |
 | collect | 78 |
-| kept_answers | 75 |
-| plans | 73 |
+| kept_answers | 76 |
 | repairs | 58 |
 | same_code | 48 |
 | scores | 42 |
 | checking the library | 40 |
 | advice | 39 |
 | ways | 28 |
+| limits | 18 |
+| lost | 15 |
 | starting the parts | 5 |
-| limits | 4 |
 | same_tests | 3 |
 | manifests | 2 |

@@ -52,3 +52,8 @@ src/flat.ml
 src/memory.ml
 --           | Some other when other <> n -> t.gone
 ++           | Some other when false && other <> n -> t.gone
+
+== known case: an arm that gives no value no longer says whose words it reads
+src/memory.ml
+--   | Sure (vs, a) -> let a, gives = reached t a in (Sure (vs, a), gives)
+++   | Sure (vs, a) -> let a, gives = reached t a in if gives then (Sure (vs, a), true) else (a, false)

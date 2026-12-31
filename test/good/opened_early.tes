@@ -1,0 +1,76 @@
+# Two cases share a word, with an object of another type in each. An arm that always stops takes its object apart, and something behind it reads the same case again.
+# So the object was opened in front of the test, also where it was one of the other type (bn-fez5).
+
+type Low ← ⟨items: Array I64, height: I64⟩
+type Mark ← Heap(Low) | Name(String)
+
+markOf(lows: Array Low, i: I64) → Mark ←
+  if i > 100 then markOf(lows, i - 100)
+  else if i < length(lows) then Heap(lows[i]) else Name(f"text {i}")
+
+marked(mark: Mark, n: I64) → Result I64 String ←
+  if n > 100 then marked(mark, n - 100)
+  else match mark
+    Heap(low) if length([..low.items, n]) > 5 → impossible("too many items")
+    Heap(low) if low.height > n → impossible("too high for this")
+    _ → Ok(n)
+
+test "a text is not opened as a record: this stopped"
+  lows ← [Low⟨items: [10, 20], height: 7⟩]
+  assert (marked(markOf(lows, 0), 9), marked(markOf(lows, 1), 9)) = (Ok(9), Ok(9))
+
+# With so many fields they stay objects.
+type Pile ←
+  ⟨items: Array I64, a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64, h: I64, i: I64⟩
+type Crate ← ⟨items: Array I64, a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64, h: I64⟩
+type Texts ← ⟨
+  items: Array I64,
+  a: String,
+  b: String,
+  c: String,
+  d: String,
+  e: String,
+  f: String,
+  g: String,
+  h: String,
+⟩
+type Next ← ⟨a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64, h: I64, i: I64⟩
+type Place ← Holds(Pile) | Other(Crate) | Words(Texts)
+
+pile(n: I64) → Pile ←
+  if n > 1000 then pile(n - 1000)
+  else Pile⟨items: [n], a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: 777, i: 888⟩
+
+next(n: I64) → Next ←
+  if n > 1000 then next(n - 1000) else Next⟨a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: n⟩
+
+placeOf(piles: Array Pile, i: I64) → Place ←
+  if i > 1000 then placeOf(piles, i - 1000)
+  else if i < length(piles) then Holds(piles[i])
+  else if i < 6 then Other(Crate⟨items: [i], a: i, b: i, c: i, d: i, e: i, f: i, g: i, h: i⟩)
+  else
+    s ← f"s{i}"
+    Words(Texts⟨items: [i], a: s, b: s, c: s, d: s, e: s, f: s, g: s, h: f"t{i}"⟩)
+
+look(place: Place, n: I64) → Pile ←
+  if n > 1000 then look(place, n - 1000)
+  else
+    made ←
+      if n > 6 then match place
+        Holds(p) →
+          if length([..p.items, n]) > p.i then impossible("too many") else impossible("too few")
+        _ → pile(n)
+      else Pile⟨items: [n], a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: 777, i: 888⟩
+    match place
+      Holds(p) if p.i > 2000 → impossible("too high")
+      _ → made
+
+test "a new record does not run over its neighbor: here i was 887, without a word"
+  place ← placeOf([pile(1)], 5)
+  beside ← next(9)
+  new ← look(place, 3)
+  assert beside = Next⟨a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9⟩
+  assert new = Pile⟨items: [3], a: 3, b: 3, c: 3, d: 3, e: 3, f: 3, g: 3, h: 777, i: 888⟩
+
+test "the texts of the other type are freed"
+  assert look(placeOf([pile(1)], 9), 2).i = 888

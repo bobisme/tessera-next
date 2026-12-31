@@ -469,7 +469,7 @@ let rec reached t e =
       match reached t a with
       | a, false -> (mark t Never_gives [ b ] a, false)
       | a, true -> let b, gives = reached t b in (Many (vs, a, b), gives))
-  | Sure (vs, a) -> let a, gives = reached t a in if gives then (Sure (vs, a), true) else (a, false)
+  | Sure (vs, a) -> let a, gives = reached t a in (Sure (vs, a), gives)
   | Gone (g, a) -> let a, gives = reached t a in (Gone (g, a), gives)
   | If (a, b, c) -> (
       match reached t a with
