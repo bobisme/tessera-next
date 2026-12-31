@@ -29,9 +29,8 @@ type names = {
 (* type Index [n] ← I64[0..<n]: `counted` is n, and `home` the file where it stands. *)
 and alias = { aparams : string list; counted : string option; target : typ; home : world }
 
-(* The files with a type that has a function of one name below it which others may call, and those where that takes a value of the type first. `unsure`: the types
-   where only the signature says so, which is not made yet (Kept.index). *)
-and owners = { any : Below.set; first : Below.set; mutable unsure : string list }
+(* The files with a type that has a function of one name below it which others may call, and those where that takes a value of the type first. *)
+and owners = { any : Below.set; first : Below.set }
 
 (* What one file sees. All files of a program share the tables up to `closed`, `others`, `below`, `below_names` and `owners`. *)
 and world = {
@@ -51,7 +50,8 @@ and world = {
   below_names : (string, string list) Hashtbl.t; (* the same by their names: for `name` all types that have one *)
   owners : (string, owners) Hashtbl.t; (* the same for each name: only the files *)
   own_below : (string, string list) Hashtbl.t; (* the types of this file that have a function of this name, also one that others may not call *)
-  has_owners : (string, bool * bool Lazy.t) Hashtbl.t; (* in_owners below, for the names that somebody has asked for in this file *)
+  has_owners : (string, bool * bool) Hashtbl.t; (* has_owner and has_first below, for the names that somebody has asked for in this file: see Asked.once *)
+  has_firsts : (string, bool * bool) Hashtbl.t;
   reaches : Below.t; (* this file and those that it uses, also through others: a value of their types can come here *)
   seen_fields : by_field option ref; (* of the types that this file can name: made when somebody first asks, see Records *)
   all_fields : by_field option ref; (* of all types *)
@@ -60,7 +60,7 @@ and world = {
 
 (* For the name of a field all record types that have one. `among`: how many types there were, since a table is made anew when there are more,
    and for another file (`by`) or another program (`source`). *)
-and by_field = { among : int; by : string; source : Types.table; having : (string, string list) Hashtbl.t; alike : (string, string list) Hashtbl.t Lazy.t (* see `shorter` *) }
+and by_field = { heard : bool (* Asked.once *); among : int; by : string; source : Types.table; having : (string, string list) Hashtbl.t; alike : (string, string list) Hashtbl.t Lazy.t (* see `shorter` *) }
 
 type env = {
   world : world;
@@ -195,29 +195,34 @@ let has names what name =
 
 let is_pub names what name = has names what name && not (Hashtbl.mem names.hidden (what ^ " " ^ name))
 
-let types_below world name = Option.value ~default:[] (Hashtbl.find_opt world.below_names name)
+let types_below_unheard world name = Option.value ~default:[] (Hashtbl.find_opt world.below_names name)
+
+(* Only messages need all of them. For whoever has no mistake it matters whether there is one, and one that takes the type first. *)
+let types_below world name = Asked.owner name; Asked.first name; types_below_unheard world name
+
+(* Of a file: may another one that has no mistake see nothing of this definition? Those without pub, but toJson, fromJson and the look in a text. A constant without a type gets that of its
+   value, and so any function of its file can matter to others. *)
+let is_unseen definitions =
+  let is_open = List.exists (function Constant { annotation = None; _ } -> true | _ -> false) definitions in
+  function Function { pub; name; _ } -> not (pub || is_open || counts_everywhere (snd (split_name name))) | _ -> false
 
 (* Is this type its first argument? Then cents(price) is enough, else it needs the full name: Money.ofCents(250). *)
 let is_about key (f : signature) = match List.map look f.ptypes with Con (first, _) :: _ -> first = key | _ -> false
 
-(* `f` stands below the type `key`, and is called `name` there. `takes_it`: is that known before there is a signature? See is_about. *)
-let stands_below ?takes_it world key name f is_open =
+(* `f` stands below the type `key`, and is called `name` there. `takes_it`: see is_about; known also if nobody has made the signature yet. *)
+let stands_below world key name f ~takes_it is_open =
   let id = below_id key name and file = fst (split_file key) in
-  let is_new = not (Hashtbl.mem world.below id) in
-  if is_new then (
-    Hashtbl.replace world.below_names name (key :: types_below world name);
+  if not (Hashtbl.mem world.below id) then (
+    Hashtbl.replace world.below_names name (key :: types_below_unheard world name);
     if file = world.file then Hashtbl.replace world.own_below name (key :: Option.value ~default:[] (Hashtbl.find_opt world.own_below name)));
   if is_open then (
     let owners =
       match Hashtbl.find_opt world.owners name with
       | Some found -> found
-      | None -> let made = { any = Below.empty (); first = Below.empty (); unsure = [] } in Hashtbl.replace world.owners name made; made
+      | None -> let made = { any = Below.empty (); first = Below.empty () } in Hashtbl.replace world.owners name made; made
     in
     Below.add owners.any world.reaches file;
-    match if Lazy.is_val f then Some (is_about key (Lazy.force f)) else takes_it with
-    | Some true -> Below.add owners.first world.reaches file
-    | Some false -> ()
-    | None -> if is_new then owners.unsure <- key :: owners.unsure);
+    if takes_it then Below.add owners.first world.reaches file);
   Hashtbl.replace world.below id (f, is_open)
 
 let need_pub other pos what name =
@@ -578,9 +583,9 @@ let shorter word =
 
 (* There can be thousands of types and hundreds of such records, so nothing goes through all types for one record. *)
 let by_field kept env keys =
-  let among = Hashtbl.length env.world.table in
+  let among = Hashtbl.length_unheard env.world.table in
   match !kept with
-  | Some made when made.among = among && made.by = env.world.file && made.source == env.world.table -> made
+  | Some made when made.among = among && made.by = env.world.file && made.source == env.world.table && (made.heard || not (Asked.is_for_signature ())) -> made
   | _ ->
       let having = Hashtbl.create 64 in
       let add key =
@@ -595,7 +600,7 @@ let by_field kept env keys =
            Hashtbl.iter (fun field _ -> List.iter (fun part -> Hashtbl.replace all part (field :: Option.value ~default:[] (Hashtbl.find_opt all part))) (shorter field)) having;
            all)
       in
-      let made = { among; by = env.world.file; source = env.world.table; having; alike } in
+      let made = { heard = Asked.is_for_signature (); among; by = env.world.file; source = env.world.table; having; alike } in
       kept := Some made;
       made
 
@@ -650,8 +655,10 @@ let seen_from ~file id words =
 (* May this file call the function of this name below this type? *)
 let is_there env name key =
   let file = fst (split_file key) in
-  (not env.in_library)
-  && match Hashtbl.find_opt env.world.below (below_id key name) with Some (_, is_open) -> file = env.world.file || (is_open && Below.has env.world.reaches file) | None -> false
+  let is_own = file = env.world.file in
+  (* First whether it can be seen at all, else this file would hang on all that have such a name. *)
+  (not env.in_library) && (is_own || Below.has env.world.reaches file)
+  && match Hashtbl.find_opt env.world.below (below_id key name) with Some (_, is_open) -> is_own || is_open | None -> false
 
 let type_name env key = written env.world "type" key (plain key)
 
@@ -688,28 +695,28 @@ let types_with env name =
 (* Is there one of types_with_own, and one of types_with? Each call of a function asks this, and in a large program a name such as `show` can stand below thousands of types: to go
    through them for each file cost 8 times as much for 4 times the files (bn-3m0r).
    `make` of a type with a rule stands in `below` alone, so it does not count here. That changes nothing: the library has a make, too. *)
-let in_owners env name =
-  match if env.in_library then Some (false, lazy (library_types_with env name <> [])) else Hashtbl.find_opt env.world.has_owners name with
-  | Some found -> found
-  | None ->
-      let own = Option.value ~default:[] (Hashtbl.find_opt env.world.own_below name) in
-      let any, first =
-        match Hashtbl.find_opt env.world.owners name with
-        | None -> (own <> [], fun () -> List.exists (takes_first env name) own)
-        | Some { any; first; unsure } ->
-            let is_sure () = List.exists (takes_first env name) own || Below.has_one_of env.world.reaches first in
-            (own <> [] || Below.has_one_of env.world.reaches any, fun () -> is_sure () || List.exists (fun key -> is_there env name key && takes_first env name key) unsure)
-      in
-      let found = (any, lazy (first () || library_types_with env name <> [])) in
-      Hashtbl.replace env.world.has_owners name found;
-      found
+let own_with env name = Option.value ~default:[] (Hashtbl.find_opt env.world.own_below name)
 
-let has_owner env name = fst (in_owners env name)
+let has_owner env name =
+  (not env.in_library)
+  && Asked.once env.world.has_owners name (fun () ->
+         own_with env name <> []
+         || (Asked.owner name;
+             match Hashtbl.find_opt env.world.owners name with Some { any; _ } -> Below.has_one_of env.world.reaches any | None -> false))
+
+let has_first env name =
+  if env.in_library then library_types_with env name <> []
+  else
+    Asked.once env.world.has_firsts name (fun () ->
+        library_types_with env name <> []
+        || List.exists (takes_first env name) (own_with env name)
+        || (Asked.first name;
+            match Hashtbl.find_opt env.world.owners name with Some { first; _ } -> Below.has_one_of env.world.reaches first | None -> false))
 
 (* The function of this file. *)
 let own_function env name = if env.in_library then None else Hashtbl.find_opt env.world.program.functions name
 
-let in_library_too env name = library_function env ("." ^ name) <> None || Lazy.force (snd (in_owners env name))
+let in_library_too env name = library_function env ("." ^ name) <> None || has_first env name
 
 let of_library env name first =
   let of_type =

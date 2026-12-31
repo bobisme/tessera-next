@@ -21,12 +21,18 @@ type source = {
   outline : Syntax.definition list Lazy.t;
   index : Kept.index Lazy.t; (* what is asked of it without that *)
   signatures : string Lazy.t;
-  key : string option Lazy.t;
+  own_key : string option Lazy.t;
+  asked : string Lazy.t;
+  keep_asked : string -> unit;
+  offers : string Lazy.t;
+  below : string Lazy.t;
+  mutable key : string option;
 }
 
 val single : string -> Syntax.definition list -> source
 
 val most_reached : int
+val last : (source * bool) list ref
 
 val program :
   ?helpers:bool ->

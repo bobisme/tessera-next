@@ -1,0 +1,6 @@
+# Neither Grade.ofText in low nor Word.ofText takes a value of its type first, so ofText can be a name here.
+
+pub type Word ← ⟨text: String⟩
+  pub ofText(text: String) → Word ← ⟨text⟩
+pub ofText(x: a) → a ← x
+pub four(n: I64) → I64 ← self.mid.plain(n)

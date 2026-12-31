@@ -1,0 +1,3 @@
+# It asks worth alone.
+
+pub both ← self.worth.worth + 1

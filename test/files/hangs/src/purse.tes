@@ -1,0 +1,3 @@
+# It asks coins, and what it offers says nothing of that.
+
+pub size(n: I64) → I64 ← n + self.coins.coin.n

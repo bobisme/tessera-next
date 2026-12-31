@@ -1,0 +1,4 @@
+# It hands on what stands in low.
+
+pub of(n: I64) → Grade ← ⟨n⟩
+pub part(n: I64) → Percent ← min(max(n, 0), 100)

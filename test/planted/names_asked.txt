@@ -20,18 +20,18 @@ src/check.ml
 
 == a function without pub below a type of a file that is the same as before can be called
 src/kept.ml
--- Some (owner, own, pub || Scope.counts_everywhere own, takes_it owner params)) | _ -> None) parts;
-++ Some (owner, own, pub || true, takes_it owner params)) | _ -> None) parts;
+-- Some (owner, own, pub || Scope.counts_everywhere own)) | _ -> None) parts;
+++ Some (owner, own, pub || true)) | _ -> None) parts;
 
 == a file does not see the types of those that are two steps away
 src/check.ml
---       List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
-++       List.iter (fun other -> if fresh then Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+--     List.iter (fun other -> Option.iter (Below.use below) (Hashtbl.find_opt reaches other)) source.uses;
+++     List.iter (fun other -> if is_fresh (List.find (fun (one : source) -> one.name = other) sources) then Option.iter (Below.use below) (Hashtbl.find_opt reaches other)) source.uses;
 
 == a package that is the same as before offers nothing
 src/check.ml
---         (match Types.apart (fun () -> declare ~is_lib:source.is_lib ~alone:(alone_in source) world world.program ~library:false (Lazy.force source.outline)) with
-++         (match Types.apart (fun () -> declare ~is_lib:false ~alone:(alone_in source) world world.program ~library:false (Lazy.force source.outline)) with
+--         (match Asked.within None @@ fun () -> Types.apart (fun () -> declare ~is_lib:source.is_lib ~alone:(alone_in source) world world.program ~library:false (Lazy.force source.outline)) with
+++         (match Asked.within None @@ fun () -> Types.apart (fun () -> declare ~is_lib:false ~alone:(alone_in source) world world.program ~library:false (Lazy.force source.outline)) with
 
 == what stands further down in a file that is the same as before is made while the file itself is made
 src/declarations.ml
@@ -40,11 +40,16 @@ src/declarations.ml
 
 == operators without pub do not count in other files if their file is the same as before
 src/kept.ml
--- Some (owner, own, pub || Scope.counts_everywhere own, takes_it owner params)) | _ -> None) parts;
-++ Some (owner, own, pub, takes_it owner params)) | _ -> None) parts;
+-- Some (owner, own, pub || Scope.counts_everywhere own)) | _ -> None) parts;
+++ Some (owner, own, pub)) | _ -> None) parts;
 
 == a file that uses one with a mistake in its names does not count as one
 src/check.ml
---       if not sure then (
---         Hashtbl.replace failed source.name ();
-++       if not sure then (
+--     if List.exists (Hashtbl.mem failed) source.uses then (
+--       Hashtbl.replace failed source.name ();
+++     if List.exists (Hashtbl.mem failed) source.uses then (
+
+== of a file that is the same as before nobody knows which functions take their type first
+src/check.ml
+-- stands_below world (key name) own (below name own) ~takes_it:(firsts.[i] = '+') is_open) index.below;
+++ stands_below world (key name) own (below name own) ~takes_it:(firsts.[i] = '+' && false) is_open) index.below;

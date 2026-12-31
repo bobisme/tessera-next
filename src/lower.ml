@@ -245,7 +245,7 @@ let case_layout s case types = layout ~case (C.Raw :: List.map (kind_of s) types
 (* Can an item of this type hold the array that it stands in? Only through an array of the same type, or through a function,
    whose type does not say what it holds. *)
 let can_hold_its_array s item =
-  let seen = Hashtbl.create 16 and within = limit s.program.types in
+  let seen = Hashtbl.create 16 and within = limit () in
   let rec reaches ty =
     (not (Hashtbl.mem seen ty))
     && (Hashtbl.replace seen ty ();

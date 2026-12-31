@@ -25,7 +25,7 @@ let results () =
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
     ~wanted:"child common derived disk drawn eval file_names hashtbl json letter_tables letters outside place process ranges rules sha256 spelling typed types";
   check "the files that make the machine code" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.maker_files (Build.read_file "modules.txt"))))
-    ~wanted:"below cases clif common core cover derived drawn flat hashtbl impossible joined json late lower machine_text memory numbered out place ranges rules scope spelling syntax typed types";
+    ~wanted:"asked below cases clif common core cover derived drawn flat hashtbl impossible joined json late lower machine_text memory numbered out place ranges rules scope spelling syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "spelling"; "hashtbl_stubs.c"; "rights_stubs.c" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"7";
   check "each file in C belongs to one that calls it" ~got:(String.concat " " (List.sort compare (List.map snd Results.stubs)))

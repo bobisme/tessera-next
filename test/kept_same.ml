@@ -12,12 +12,14 @@ let folder = ref ""
 let cache = ref ""
 
 (* Each of the processes that work at the same time has a cache of its own. *)
+(* An empty cache, and behind it the one before. *)
 let with_folder work =
-  folder := Own_folder.make "kept";
-  Unix.putenv "XDG_CACHE_HOME" !folder;
-  cache := Build.cache_folder "checked";
+  let before = !folder in
+  let use path = folder := path; Unix.putenv "XDG_CACHE_HOME" path; cache := Build.cache_folder "checked" in
+  use (Own_folder.make "kept");
   work ();
-  Own_folder.remove !folder
+  Own_folder.remove !folder;
+  if before <> "" then use before
 
 let wrong = ref 0
 let part = ref 0 (* of several at the same time; 0: the random changes *)
@@ -147,11 +149,16 @@ let complain source name more =
 let seldom = ref 15
 
 (* First as `check` does it and then as `test`, or only as `test`. Gives what is right. *)
+(* What the first look in `compare_one` with what is kept had to check anew. *)
+let first_look : string list ref = ref []
+
 let compare_one ?both name source =
   let is_written_out = both <> None and both = match both with Some both -> both | None -> chance 2 in
   let alone = guarded (fun () -> said source) in
   if both then (
+    Check.last := [];
     let quick = guarded (fun () -> said ~keep:0 ~only_check:true source) in
+    first_look := List.filter_map (fun ((s : Check.source), anew) -> if anew then Some (if s.name = "" then "main" else s.name) else None) !Check.last;
     let wanted = if is_good alone then guarded (fun () -> said ~only_check:true source) else alone in
     if wanted <> quick then complain source name (Printf.sprintf "check says\n%s\nand without what is kept\n%s" quick wanted));
   let kept = guarded (fun () -> said ~keep:0 source) in
@@ -296,8 +303,6 @@ let at_once name sources =
   let ended pid = if snd (Unix.waitpid [] pid) <> Unix.WEXITED 0 then incr wrong in
   List.iter ended (List.mapi start sources)
 
-let sources source = (Files.load ~keep:0 ~package:Manifest.somewhere ~files:(fun () -> List.map (fun (path, _) -> Filename.basename path) source.files) ~read:(fun path -> Option.to_result ~none:"" (List.assoc_opt path source.files)) source.main (List.assoc source.main source.files)).sources
-let is_kept (s : Check.source) = Option.bind (Lazy.force s.key) Kept.read_facts <> None
 
 (* One change each, the files that have to be checked anew, and whether the program is still good. *)
 let one_change =
@@ -354,17 +359,52 @@ let one_change =
     ("the type of an error", "base", "| Missing", "| Missing | Lost", "base side middle far main", true);
   ]
 
-let changed_once source (name, file, old, new_, wanted, good) =
+(* The same for files/hangs, where most files ask only few of the others for something. Here all that are checked anew are listed. *)
+let hanging =
+  [
+    ("what a function does", "low", "Grade ← ⟨n⟩", "Grade ← ⟨n: n + 0⟩", "low", true);
+    ("a name that some files have asked for, and others hang on it through a type", "low", "three: I64 ← 3", "three: I64 ← 1 + 2", "both hands low main mid names sum texts user worth", true);
+    ("one more name below a type", "low", "pub ofText", "pub more(grade: Grade) → I64 ← 1\n  pub ofText", "both hands low main mid names sum texts user worth", true);
+    ("a name below a type that another file has, which has not asked for this one", "low", "pub ofText", "pub echo(grade: Grade) → Grade ← grade\n  pub ofText", "both hands low main mid names sum texts top user worth", false);
+    ("the same without pub", "low", "pub ofText", "echo(grade: Grade) → Grade ← grade\n  pub ofText", "low", true);
+    ("one more type with a name that has been looked for", "side", "Size ← ⟨n: I64⟩", "Size ← ⟨n: I64⟩\n  pub ofText(size: Size) → Size ← size", "mid names side", false);
+    ("the same, and it does not take its type first", "side", "Size ← ⟨n: I64⟩", "Size ← ⟨n: I64⟩\n  pub ofText(n: I64) → Size ← ⟨n⟩", "mid side", true);
+    ("the same, and only its signature says so", "side", "Size ← ⟨n: I64⟩", "Size ← ⟨n: I64⟩\n  pub ofText(size: Extent) → Size ← size\npub type Extent ← Size", "mid names side", false);
+    ("one more line for a sum, which can say what stands on the right of another one", "side", "Size ← ⟨n: I64⟩", "Size ← ⟨n: I64⟩\n  (k: I64) + (size: Size) ← ⟨n: k + size.n⟩", "mid side sum", false);
+    ("another name of a type is that of the owner now, two files further", "coins", "Alike ← Paper", "Alike ← Coin", "coins paint purse", false);
+    ("one more name that nobody hands on", "side", "pub size", "pub two: I64 ← 2\npub size", "mid side", true);
+    ("a limit that proves a call two files further", "low", "0..=100", "0..=200", "both hands low main mid names sum texts user worth", true);
+    ("a look in a text that a body behind another file makes", "low", "pub ofText", "f\"{grade}\" ← \"a\"\n  pub ofText", "both hands low main mid names sum texts user worth", false);
+  ]
+
+let changed_once ?names source (name, file, old, new_, wanted, good) =
   ignore (guarded (fun () -> said ~keep:0 source));
   let edit (path, text) = (path, if base path = file then Option.get (replaced old new_ text) else text) in
   let after = { source with files = List.map edit source.files } in
-  let anew = List.filter_map (fun (s : Check.source) -> if is_kept s then None else Some (if s.name = "" then "main" else s.name)) (sources after) in
-  let anew = List.filter (fun name -> List.mem name anew) [ "base"; "side"; "middle"; "far"; "main" ] in
-  if String.concat " " anew <> wanted then complain after name ("these are checked anew: " ^ String.concat " " anew ^ ", but it should be: " ^ wanted);
-  if is_good (compare_one ~both:true name after) <> good then complain after name (if good then "this has no mistake" else "this has a mistake");
+  let is_good_now = is_good (compare_one ~both:true name after) in
+  let anew = String.concat " " (match names with Some names -> List.filter (fun name -> List.mem name !first_look) names | None -> List.sort compare !first_look) in
+  if anew <> wanted then complain after name ("these are checked anew: " ^ anew ^ ", but it should be: " ^ wanted);
+  if is_good_now <> good then complain after name (if good then "this has no mistake" else "this has a mistake");
   (* Else the next check works it out again, each time. *)
-  let is_open (s : Check.source) = match Option.bind (Lazy.force s.key) Kept.read_facts with Some facts -> facts.signed = None || facts.promises = None | None -> true in
-  if good then List.iter (fun (s : Check.source) -> if is_open s then complain after name ("what is known of " ^ s.path ^ " is not kept")) (sources after)
+  let is_open (s : Check.source) = match Option.bind s.key Kept.read_facts with Some facts -> facts.signed = None || facts.promises = None | None -> true in
+  if good then List.iter (fun (s : Check.source) -> if is_open s then complain after name ("what is known of " ^ s.path ^ " is not kept")) (List.map fst !Check.last)
+
+let hangs source =
+  List.iter (changed_once source) hanging;
+  let in_empty_cache title work = with_folder (fun () -> work (complain source title)) in
+  (* Main is read before anybody knows that the program is large. *)
+  in_empty_cache "the first file is read before the program is large" (fun complain ->
+      let keep = String.length (List.assoc source.main source.files) + 1 in
+      let look () = ignore (guarded (fun () -> said ~keep source)); List.length (List.filter snd !Check.last) in
+      let first = look () in
+      let second = look () in
+      if first <> List.length !Check.last || second <> 0 then complain (Printf.sprintf "%d files are checked anew, and then %d" first second));
+  (* Then the check does not begin, and the others need not be read by the parser again. *)
+  in_empty_cache "one file cannot be read by the parser" (fun complain ->
+      let broken = { source with files = List.map (fun (path, text) -> (path, if base path = "low" then text ^ "pub four: I64 ← (\n" else text)) source.files } in
+      ignore (guarded (fun () -> said ~keep:0 broken));
+      let headers = List.length (List.filter (fun name -> Filename.check_suffix name ".header") (Array.to_list (Sys.readdir !cache))) in
+      if headers <> List.length source.files - 2 then complain (Printf.sprintf "%d headers are kept" headers))
 
 (* A name that nobody uses is a mistake that does not end the check, and the file is not kept: the second time says it again. *)
 let said_again source =
@@ -506,9 +546,9 @@ let other_compiler source =
   let before = Array.length (Sys.readdir !cache) in
   let compiler = !Kept.compiler in
   Kept.compiler := lazy "another one";
-  if List.exists is_kept (sources source) then complain source "another compiler" "it uses what is kept";
-  ignore (guarded (fun () -> said ~keep:0 source));
-  if not (List.for_all is_kept (sources source)) || Array.length (Sys.readdir !cache) <= before then complain source "another compiler" "nothing is kept";
+  let anew () = ignore (guarded (fun () -> said ~keep:0 source)); List.map snd !Check.last in
+  if List.mem false (anew ()) then complain source "another compiler" "it uses what is kept";
+  if List.mem true (anew ()) || Array.length (Sys.readdir !cache) <= before then complain source "another compiler" "nothing is kept";
   Kept.compiler := compiler
 
 (* What a check goes through, and what it keeps, for a few files and for four times as many. *)
@@ -524,7 +564,7 @@ let load main =
 
 let () =
   let seed = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
-  let programs = Array.of_list (List.map load [ "kept/src/main.tes"; "kept/src/main.tes"; "files/numbers/src/main.tes"; "files/own/src/own.tes"; "files/json/src/json.tes"; "../programs/stock/src/main.tes"; "../programs/compiler/src/main.tes" ]) in
+  let programs = Array.of_list (List.map load [ "kept/src/main.tes"; "kept/src/main.tes"; "files/numbers/src/main.tes"; "files/own/src/own.tes"; "files/json/src/json.tes"; "files/hangs/src/main.tes"; "../programs/stock/src/main.tes"; "../programs/compiler/src/main.tes" ]) in
   Sys.set_signal Sys.sigvtalrm (Sys.Signal_handle (fun _ -> raise Too_long));
   (* What is the same each time runs beside the random changes. Each part gives the number of mistakes that it found. *)
   let beside i work =
@@ -538,8 +578,8 @@ let () =
         Unix._exit (min 100 !wrong)
     | pid -> pid
   in
-  let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once programs.(0) change) one_change in
-  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); types_moved (load "files/alone/src/main.tes"); asked (load "files/asked/src/main.tes"); cleaned (); walks () in
+  let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once ~names:[ "base"; "side"; "middle"; "far"; "main" ] programs.(0) change) one_change in
+  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); types_moved (load "files/alone/src/main.tes"); asked (load "files/asked/src/main.tes"); hangs (load "files/hangs/src/main.tes"); cleaned (); walks () in
   let fixed = List.mapi (fun i work -> beside (i + 1) work) [ changed_once 0; changed_once 1; others ] in
   let all = List.concat_map (fun ((_, n, _) as change) -> List.init n (fun _ -> change)) changes in
   (* The large programs have less that others can see, and a version of the compiler costs 30 times as much as one of a small program. So chance decides neither
@@ -557,8 +597,8 @@ let () =
     if count >= 1000 then seldom := 3;
     let larges = ref 0 in
     while !number < count do
-      let large = if is_large then (incr larges; Some (5 + (!larges mod 2))) else None in
-      let first = programs.(Option.value large ~default:(Random.int 5)) in
+      let large = if is_large then (incr larges; Some (6 + (!larges mod 2))) else None in
+      let first = programs.(Option.value large ~default:(Random.int 6)) in
       let last_good = ref first and now = ref first in
       let steps = 1 + Random.int 25 and began = !number in
       let step = ref 0 in
@@ -587,7 +627,7 @@ let () =
   let answer, tell = Unix.pipe () in
   let of_large () =
     (* It has tests in many files. By chance none of its versions may be compared with only the files that are needed. *)
-    if count_large > 0 then (let said = guarded (fun () -> parted programs.(5); "good") in if said <> "good" then complain programs.(5) "a program as it is" said);
+    if count_large > 0 then (let said = guarded (fun () -> parted programs.(6); "good") in if said <> "good" then complain programs.(6) "a program as it is" said);
     versions ~is_large:true count_large
   in
   let large = beside 4 (fun () -> let said = of_large () in let out = Unix.out_channel_of_descr tell in Marshal.to_channel out (said, !files_left_out, !files_looked_at) []; close_out out) in

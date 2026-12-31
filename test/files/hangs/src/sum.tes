@@ -1,0 +1,5 @@
+# The left side says that the right one is a More and no Less, as long as no type has a line for a sum with a value of it on the right.
+
+type Less ← ⟨by: I64⟩
+less(less: Less) → I64 ← 0 - less.by
+pub sum(n: I64) → I64 ← (self.low.grade(n) + (if n > 1 then ⟨by: 2⟩ else ⟨by: 3⟩)).n + less(⟨by: 1⟩) + self.mid.plain(n)

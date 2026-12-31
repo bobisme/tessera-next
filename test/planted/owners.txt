@@ -12,13 +12,13 @@ src/below.ml
 
 == the own ones that nobody else may call are not seen
 src/scope.ml
---       let own = Option.value ~default:[] (Hashtbl.find_opt env.world.own_below name) in
-++       let own = List.filter (fun _ -> false) (Option.value ~default:[] (Hashtbl.find_opt env.world.own_below name)) in
+-- let own_with env name = Option.value ~default:[] (Hashtbl.find_opt env.world.own_below name)
+++ let own_with env name = List.filter (fun _ -> false) (Option.value ~default:[] (Hashtbl.find_opt env.world.own_below name))
 
 == nobody asks whether the type is the first argument
 src/scope.ml
---     | Some true -> Below.add owners.first world.reaches file
-++     | Some true -> ()
+--     if takes_it then Below.add owners.first world.reaches file);
+++     ignore takes_it);
 
 == the set forgets files when it grows
 src/below.ml
@@ -29,21 +29,6 @@ src/below.ml
 src/below.ml
 -- || go ((min (Bytes.length t.bits) (Bytes.length set.files) / 8) - 1)
 ++ || go (min 0 ((min (Bytes.length t.bits) (Bytes.length set.files) / 8) - 1))
-
-== nobody looks at the signature if only that says whether the type is the first argument
-src/scope.ml
---     | None -> if is_new then owners.unsure <- key :: owners.unsure);
-++     | None -> ignore is_new);
-
-== a function with another name of its type as the first argument does not take the type
-src/kept.ml
--- else if is_other name then Some false else None | _ -> Some false in
-++ else if is_other name || List.exists (function Alias one, _ -> one.name = name | _ -> false) parts then Some false else None | _ -> Some false in
-
-== the same with a name from another file
-src/kept.ml
--- else if is_other name then Some false else None | _ -> Some false in
-++ else if is_other name || not (List.exists (function Alias one, _ -> one.name = name | _ -> false) parts) then Some false else None | _ -> Some false in
 
 == a set of files loses those that it had before it got bits
 src/below.ml

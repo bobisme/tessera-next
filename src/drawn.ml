@@ -52,7 +52,7 @@ let inside program ty =
 
 (* Can its values grow without end, since it contains itself, or something that does? *)
 let grows program ty =
-  let ended = Hashtbl.create 16 and within = limit program.types in
+  let ended = Hashtbl.create 16 and within = limit () in
   let rec go above ty =
     let ty = closed ty in
     List.mem ty above
@@ -64,7 +64,7 @@ let grows program ty =
 
 (* Is this type there inside of another one? *)
 let reaches program wanted ty =
-  let seen = Hashtbl.create 16 and within = limit program.types in
+  let seen = Hashtbl.create 16 and within = limit () in
   let rec go ty =
     let ty = closed ty in
     ty = wanted || ((not (Hashtbl.mem seen ty)) && within ty && (Hashtbl.replace seen ty (); List.exists go (inside program ty)))
@@ -73,7 +73,7 @@ let reaches program wanted ty =
 
 (* How deep the least value of a type is, for the types that this one can hold. A type without any value is not in the answer. *)
 let least program ty =
-  let all = Hashtbl.create 16 and least = Hashtbl.create 16 and within = limit program.types in
+  let all = Hashtbl.create 16 and least = Hashtbl.create 16 and within = limit () in
   let rec collect ty =
     let ty = closed ty in
     if (not (Hashtbl.mem all ty)) && within ty then (

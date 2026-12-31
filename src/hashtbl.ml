@@ -1,7 +1,8 @@
 (* The tables of the standard library with the hash beside each key: so only a key that is found gets compared, and one that is the same value not at all.
    Comparing keys was a twentieth of all that the tests cost. The order of the items is that of the standard library, since code is made in this order. *)
 
-type ('k, 'v) t = { mutable size : int; mutable cells : ('k, 'v) cells array; at_first : int; mutable shared : bool (* another table may have the same cells: nothing is written into them *) }
+type ('k, 'v) t = { mutable size : int; mutable cells : ('k, 'v) cells array; at_first : int; mutable shared : bool (* another table may have the same cells: nothing is written into them *); mutable heard : 'k heard }
+and 'k heard = Nobody | Somebody of { one : 'k -> int -> unit (* with its hash *); all : unit -> unit }
 and ('k, 'v) cells = Empty | Cell of { key : 'k; hash : int; mutable value : 'v; mutable next : ('k, 'v) cells }
 
 external same_text : 'k -> 'k -> int = "tessera_same_text" [@@noalloc]
@@ -17,9 +18,18 @@ module Make = Stdlib.Hashtbl.Make
 let create n =
   let rec above x = if x >= n then x else above (2 * x) in
   let at_first = above 16 in
-  { size = 0; cells = Array.make at_first Empty; at_first; shared = false }
+  { size = 0; cells = Array.make at_first Empty; at_first; shared = false; heard = Nobody }
 
-let length t = t.size
+(* From now on `one` hears each key that somebody asks for, also one that is not there, and `all` that somebody goes through all of them. For src/asked.ml. *)
+let hear t ~one ~all = t.heard <- Somebody { one; all }
+let[@inline] tell t key hash = match t.heard with Nobody -> () | Somebody { one; _ } -> one key hash
+let[@inline] tell_all t = match t.heard with Nobody -> () | Somebody { all; _ } -> all ()
+
+(* How many there are says something of all of them. *)
+let length t = tell_all t; t.size
+
+(* Only to see whether something has come since the last time. *)
+let length_unheard t = t.size
 
 let reset t =
   if t.size > 0 || Array.length t.cells > t.at_first then (
@@ -34,7 +44,7 @@ let share t = t.shared <- true
 
 let copy t =
   share t;
-  { t with cells = Array.copy t.cells }
+  { t with cells = Array.copy t.cells; heard = Nobody }
 
 (* Whoever is going through the table goes on through the old cells. *)
 let grow t =
@@ -64,6 +74,7 @@ let rec cell key hash = function
 
 let look t key =
   let hash = hash key in
+  tell t key hash;
   cell key hash t.cells.(place t hash)
 
 let find t key = match look t key with Cell c -> c.value | Empty -> raise Not_found
@@ -72,6 +83,7 @@ let mem t key = look t key != Empty
 
 let find_all t key =
   let hash = hash key in
+  tell t key hash;
   let rec all = function Empty -> [] | Cell c -> if same key hash c.key c.hash then c.value :: all c.next else all c.next in
   all t.cells.(place t hash)
 
@@ -112,6 +124,7 @@ let remove t key =
   if t.shared then (if cell key hash t.cells.(i) != Empty then (t.size <- t.size - 1; t.cells.(i) <- without key hash t.cells.(i))) else go Empty t.cells.(i)
 
 let iter f t =
+  tell_all t;
   walked := !walked + t.size;
   let rec go = function
     | Empty -> ()
@@ -120,11 +133,13 @@ let iter f t =
   Array.iter go t.cells
 
 let fold f t from =
+  tell_all t;
   walked := !walked + t.size;
   let rec go found = function Empty -> found | Cell { key; value; next; _ } -> go (f key value found) next in
   Array.fold_left go from t.cells
 
 let to_seq t =
+  tell_all t;
   walked := !walked + t.size;
   let cells = t.cells in
   let rec go i all () =

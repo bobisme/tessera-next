@@ -15,8 +15,8 @@ src/scope.ml
 
 == the types of a file named in full do not reach this one
 src/check.ml
---       List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
-++       List.iter (fun other -> if List.exists (fun (_, file) -> file = other) source.alone then Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
+--     List.iter (fun other -> Option.iter (Below.use below) (Hashtbl.find_opt reaches other)) source.uses;
+++     List.iter (fun other -> if List.exists (fun (_, file) -> file = other) source.alone then Option.iter (Below.use below) (Hashtbl.find_opt reaches other)) source.uses;
 
 == the module of the library in full is one of the program
 src/scope.ml

@@ -253,12 +253,12 @@ let each_of ?package ~read path text ~names one =
       {
         checked with
         table = Hashtbl.copy checked.table; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants; open_constants = ref []; others = table (); closed = table ();
-        below = table (); below_names = table (); owners = table (); own_below = table (); has_owners = table ();
+        below = table (); below_names = table (); owners = table (); own_below = table (); has_owners = table (); has_firsts = table ();
       }
     in
     let numbers = table () and reaches = table () in
     let declared (source : Check.source) =
-      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); own_below = table (); has_owners = table (); reaches = Below.start numbers source.name } in
+      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); own_below = table (); has_owners = table (); has_firsts = table (); reaches = Below.start numbers source.name } in
       List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
       Hashtbl.replace reaches source.name world.reaches;
       let alone (name, file) = (name, file, Hashtbl.find_opt (Lazy.force (Hashtbl.find world.others file)).program.types name) in

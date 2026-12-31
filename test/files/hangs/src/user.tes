@@ -1,0 +1,3 @@
+# It asks hands alone, and a type there stands in low.
+
+pub same(n: I64) → Bool ← self.hands.part(n) = 5

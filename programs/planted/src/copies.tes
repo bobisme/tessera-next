@@ -317,12 +317,13 @@ pub tests(
     f"{{ (export TESSERA_PLANTED={quoted(only)}; {command}); echo \"EXIT {name} $?\"; }} &")
   # The run without a mistake goes on beside the two copies.
   quota ← if place.isSmall then f" -p CPUQuota={100 × cores // 3}%" else ""
+  # tee writes to its own output first, so that is the file: whoever hears of a failure reads there at once what it was.
   # perl: a line that is no valid text gets a ? for each byte that is not ASCII. Without its module for that, since it starts for each run.
   script ← join(
     [
       "for name in $(env | sed -n 's/^\\(TESSERA_[A-Z_]*\\)=.*/\\1/p'); do unset \"$name\"; done",
       "export TESSERA_BACKEND=../backend/target/release TESSERA_KEEP_CODE=0",
-      f"systemd-run --user --scope --quiet --collect --unit={group} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue{quota} sh -c \"$1\" 2>&1 | perl -ne 'BEGIN {{ $| = 1 }} $text = $_; utf8::decode($text) && !/\\xed[\\xa0-\\xbf]|\\xf4[\\x90-\\xbf]|[\\xf5-\\xff]/ or s/[\\x80-\\xff]/?/g; print' | tee \"$XDG_CACHE_HOME/../said\"",
+      f"systemd-run --user --scope --quiet --collect --unit={group} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue{quota} sh -c \"$1\" 2>&1 | perl -ne 'BEGIN {{ $| = 1 }} $text = $_; utf8::decode($text) && !/\\xed[\\xa0-\\xbf]|\\xf4[\\x90-\\xbf]|[\\xf5-\\xff]/ or s/[\\x80-\\xff]/?/g; print' | tee /dev/fd/3 3>&1 >\"$XDG_CACHE_HOME/../said\"",
     ],
     "\n",
   )

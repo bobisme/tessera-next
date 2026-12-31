@@ -323,16 +323,31 @@ let is_small ?(most = 10_000) ty =
 (* A type can contain itself with larger and larger parameters, or in so many ways that nobody can look at all of them: T a b ← E | N(T (T a b) b, T b b).
    So whoever looks through a type asks this once for each other type that he meets: false if it is too large, or if there were too many with parameters.
    Those without any have no limit, since a program has only so many; and an Option or an Array is only as many as what is in it. A program with many
-   types uses its generic ones for many: 600 records with a Page of each in one type. *)
-let most_types (table : table) = 500 + (10 * Hashtbl.length table)
-
-let limit table =
-  let left = ref (most_types table) in
+   types uses its generic ones for many: 600 records with a Page of each in one type.
+   Only the types that stand in those with parameters count, and not all that the program has: while a file is checked nobody can say yet how many these are, and what is kept of the file
+   may not hang on it. *)
+let limit () =
+  let left = ref 1_000 and met = Hashtbl.create 1 in
+  let rec meet ty =
+    match look ty with
+    | Con (name, parts) ->
+        if not (Hashtbl.mem met name) then (
+          Hashtbl.replace met name ();
+          left := !left + 10);
+        List.iter meet parts
+    | Tuple parts -> List.iter meet parts
+    | Fun (params, result) -> List.iter meet (result :: params)
+    | Var _ | Unknown _ -> ()
+  in
   fun ty ->
     match look ty with
     | Con (_, []) -> true
     | Con (("Array" | "Set" | "Option" | "Result" | "Dict"), _) as ty -> is_small ty
-    | ty -> decr left; !left >= 0 && is_small ty
+    | ty ->
+        is_small ty
+        && (meet ty;
+            decr left;
+            !left >= 0)
 
 (* The first few types that such a type leads to. *)
 let leads_to table ty =
@@ -423,6 +438,9 @@ let most_parts = ref 100_000
 let rec left n ty = if n <= 0 then n else List.fold_left left (n - 1) (parts_of ty)
 let is_too_large ty = left !most_parts ty <= 0
 
+(* More types than that do not explain how many sets a function is needed for. Asked when all types are known. *)
+let most_types (table : table) = 500 + (10 * Hashtbl.length table)
+
 (* Whether a function that is looked at for each set of types gets larger ones for ever: they are nested very deep, or already deep for very many
    sets, as with f([x]) and f(Some(x)) in f; or there are thousands of sets, more than the types of the program explain. `deep` counts these for each function. Wide types say nothing. Ask once for each set. *)
 let grows (table : table) deep id types =
@@ -438,7 +456,7 @@ let grows (table : table) deep id types =
 let belonging table given group ty =
   (* Each type once for each group: if one does not belong, the answer is known. So a type that contains itself is no problem, nor one that is in
      many others. All ways share this, also those through what an operator below a type asks of its parameters: they can lead back. *)
-  let seen = Hashtbl.create 16 and within = limit table and too_many = ref false in
+  let seen = Hashtbl.create 16 and within = limit () and too_many = ref false in
   let once group ty inside =
     Hashtbl.mem seen (group, ty)
     || (Hashtbl.replace seen (group, ty) ();

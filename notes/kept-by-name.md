@@ -1,6 +1,6 @@
 # Kept results by the names that a file uses (bn-c9vj)
 
-Piece 1 is built since 2026-12-31, piece 2 only on paper; written on 2026-12-30, after bn-2lvh and kept effects. Measured on 3.6 M lines in 12,081 generated files; seconds of CPU.
+Piece 1 and the first step of piece 2 are built since 2026-12-31; written on 2026-12-30, after bn-2lvh and kept effects. Measured on 3.6 M lines in 12,081 generated files; seconds of CPU.
 
 **Where the time goes now**
 
@@ -34,6 +34,45 @@ In real programs a `pub` name of the compiler has 26 files above it, and 5 of th
 - **Also what was not there.** Someone writes `price → toText`, and only later a file gets such a function. So "asked, and there was none" is noted too: functions below a type, operators, `toJson`, the look in a text, rules, a `pub` type
   with the same name. This is the dangerous part. The rule of bn-2rhm helps: a new definition changes nothing or is refused.
 - **The judge:** `./check kept`, an edit in `one_change` for each kind of question, and a planted mistake for each that forgets to note it.
+
+**The first step is built like this:** a file is checked anew if one of the *files* that it has asked for something is another one now. Not yet: which names it has asked for.
+
+- **The one door is the table itself.** About 220 places in `src/` read other files through tables of `src/hashtbl.ml`, our own. A table can say what it is asked for (`hear`), also if there is nothing. While
+  a file is declared and checked, `src/asked.ml` notes the file in front of each name (`watch_ids`, `watch_file`). So whoever writes a new question in the checker has nothing to do for it, and
+  can forget nothing. Whoever goes through a whole table notes "all of it"; nearly all who do want it for a message, and a file with a mistake is not kept.
+- **Only one question goes to all files at once:** is there a type with a function of this name below it, and does one take the type first? `Scope.has_owner` and `has_first` note the name (`owner`, `first`).
+  The answer to the second is worked out when the file with the function is checked, and kept with it (`Kept.facts.firsts`): `(x: Same)` below `Own` takes an `Own` if `Same` in a third file is
+  another name for it. The first version looked at the text alone and answered "perhaps, see these files"; that missed a change of `Same`, and the lists of files grew with the square.
+- **What hangs on the whole program cannot be kept for a file.** The limit for "too many types" was 500 + 10 for each type of the program. Now only the types count that stand in those with
+  parameters which a type leads to (`Types.limit`). A table says also if somebody asks for its length.
+- **Two lists for each file:** what its names and constants hang on (`signature`), and all (`body`). What a file answers to others is the digest of its own `offers`, and of the answers
+  to its first list. So a file hangs on a third one that its neighbor only hands on, but not on what its neighbor needs in bodies. A constant without a type opens the bodies of its file.
+- **Under the digest of its text stands what a file has asked last** (`Kept.header.asked`), under the digest of text, list and answers its result. If all answers are the same, the same questions
+  would come again. The list belongs to the key: it can be that of another time, and then the same answers mean something else.
+- **One file behind the other**, from below to above, is looked up, declared and checked, since what one answers is known only when it is done.
+- The list is one text: `Marshal` gives each short text a place of its own in the shared heap, and that was most of the cost.
+
+| 10⁹ instructions: main of 2026-12-31, piece 1, and this step | 1.0 M lines, 3,402 files | 3.6 M lines, 12,245 files |
+|---|---|---|
+| first run | 76.1, 76.6, 81.7 | 273, 274, 291 |
+| nothing changed | 3.3, 3.5, 4.0 | 12.5, 13.6, 15.0 |
+| one body in the middle | 8.3, 4.2, 4.7 | 31.2, 16.2, 17.5 |
+| a signature that half of all files see, and three ask for | 41.5, 41.8, **15.5** | 151.7, 152.1, **56.9** |
+| a signature that only `main` sees, which names all files | 13.8, 14.6, 15.4 | 51.3, 54.3, 56.9 |
+| a signature in the file that all ask for something | 69.6, 69.7, 75.5 | 252, 252, 275 |
+
+`main` in this program names all files in one expression, so 11 of the 15.5 are this one file.
+
+| 10⁶ instructions: the same three | first run | nothing changed | one more `pub` function: few files ask, | more, | most |
+|---|---|---|---|---|---|
+| compiler in Tessera, 46 files | 1,043, 1,044, 1,071 | 116, 117, 120 | 490, 491, **364** (`patterns`, 4 files name it) | 698, 700, **552** (`fit`, 13) | 877, 879, 907 (`types`, 30) |
+| site, 7 files and `markdown` | 230, 230, 237 | 83, 83, 85 | 138, 137, **116** (`colors`, 1) | | 135, 133, 136 (`paths`, 3) |
+
+**The second step**, names instead of files, would help with the last row: `file0`, or `std`-like files in a real program that all use. It needs a digest for each name instead of `offers`, and its answer has to
+hold all that the declaration of this name has asked. It waits for a program in which such an edit hurts: 1 M lines take 7 s, those of 10,000 lines less than 0.1.
+
+**How it is checked:** `hanging` in `test/kept_same.ml` lists for each kind of question which files are checked anew after one edit, and `test/planted/files_asked.txt` has a mistake for each. `files/hangs` is also among
+the random changes of `./check kept`, which compares with a fresh check.
 
 **3. No key for each definition.** A definition alone would save 1.6 ms for each file that is checked anew, and cost 100 times as many entries. Lists of names bring the same for signatures. Only a file with very many lines would gain.
 

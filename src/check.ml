@@ -29,6 +29,7 @@ let check_library text =
       owners = Hashtbl.create 16;
       own_below = Hashtbl.create 1;
       has_owners = Hashtbl.create 1;
+      has_firsts = Hashtbl.create 1;
       reaches = Below.none ();
       seen_fields = ref None;
       all_fields = ref None;
@@ -134,12 +135,17 @@ type source = {
   outline : definition list Lazy.t; (* the same without bodies and tests, for `declare` *)
   index : Kept.index Lazy.t;
   signatures : string Lazy.t; (* Kept.header *)
-  key : string option Lazy.t; (* of what is kept; None: nothing is *)
+  own_key : string option Lazy.t; (* digest of its text and place: under this stands what it asks of others. None: nothing is kept *)
+  asked : string Lazy.t; (* Kept.header *)
+  keep_asked : string -> unit;
+  offers : string Lazy.t; (* Kept.header *)
+  below : string Lazy.t; (* digest of what all files below it offer *)
+  mutable key : string option; (* of what is kept: `own_key` with the answers. Found out by `check_files` *)
 }
 
 (* A program of one file, of which nothing is kept. *)
 let single path definitions =
-  { name = ""; is_lib = false; path; text = ""; uses = []; alone = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; index = Lazy.from_val { Kept.named = []; below = [] }; signatures = Lazy.from_val ""; key = Lazy.from_val None }
+  { name = ""; is_lib = false; path; text = ""; uses = []; alone = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; index = Lazy.from_val { Kept.named = []; below = [] }; signatures = Lazy.from_val ""; own_key = Lazy.from_val None; asked = Lazy.from_val ""; keep_asked = ignore; offers = Lazy.from_val ""; below = Lazy.from_val ""; key = None }
 
 (* What is known of one file without mistakes: kept from another time, or found out now. *)
 type known = { source : source; mutable facts : Kept.facts; effects : Effects.summary Lazy.t; rest : Kept.rest Lazy.t; mutable changed : bool (* since it was kept *); fresh : bool; packed : string (* the rest as it is written, of a fresh one that is kept *) }
@@ -148,6 +154,12 @@ type known = { source : source; mutable facts : Kept.facts; effects : Effects.su
 let most_reached = 32
 let most_steps = 1000
 
+(* Only for test/kept_same.ml: the files of the last check, and whether each was checked anew. *)
+let last : (source * bool) list ref = ref []
+
+(* The files with a function of one name below a type, as Scope.owners. That knows only the files whose names somebody needs, this all of them, from the index. *)
+type with_name = { any : Below.set; first : Below.set }
+
 (* The number of the first local of each file: more than the library has. *)
 let first_local = 100_000
 
@@ -155,7 +167,7 @@ let first_local = 100_000
 let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~packages ~rights ~file sources =
   let checked, library_functions = Lazy.force !library_now in
   (* Of a small program nothing is kept, so all of it is here. *)
-  let wanted : Reach.wanted = match (wanted : Reach.wanted) with (Main | Tests _) when List.for_all (fun source -> Lazy.force source.key = None) sources -> Whole | wanted -> wanted in
+  let wanted : Reach.wanted = match (wanted : Reach.wanted) with (Main | Tests _) when List.for_all (fun source -> Lazy.force source.own_key = None) sources -> Whole | wanted -> wanted in
   let whole = match wanted with Whole -> true | Mistakes | Main | Tests _ -> false in
   ignore (Unused.take ());
   T.some_kept := false;
@@ -180,42 +192,90 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
       owners = Hashtbl.create 16;
       own_below = Hashtbl.create 1;
       has_owners = Hashtbl.create 1;
+      has_firsts = Hashtbl.create 1;
       reaches = Below.none ();
       seen_fields = ref None;
       all_fields = ref None;
       helpers;
     }
   in
-  let mistakes = ref [] in
+  Asked.watch_ids shared.table;
+  Asked.watch_ids shared.sources;
+  Asked.watch_ids shared.done_constants;
+  Asked.watch_ids shared.closed;
+  Asked.watch_ids shared.below;
+  (* First those in the names of files, then those in bodies. *)
+  let mistakes = ref [] and in_bodies = ref [] in
   (* Any mistake but a name that nobody uses: such a program is not looked at any further. A file with an unused name is, but it is not kept. *)
   let serious = ref false and has_unused = Hashtbl.create 4 in
   let noted = Hashtbl.create 16 in
-  let note (found : pos * string) =
+  let note_in list (found : pos * string) =
     if not (Hashtbl.mem noted found) then (
       Hashtbl.replace noted found ();
-      mistakes := found :: !mistakes)
+      list := found :: !list)
   in
+  let note = note_in in_bodies in
   (* ---- what is kept ---- *)
   let known = Hashtbl.create 64 in
+  let is_fresh source = not (Hashtbl.mem known source.name) in
+  let numbers = Hashtbl.create 64 and reaches = Hashtbl.create 64 and indexes = Hashtbl.create 64 in
+  let failed = Hashtbl.create 4 in
+  (* What each file answers to those that ask it for something, and for the name of a function the files that have a type with one below it which others may call. *)
+  let answers = Hashtbl.create 64 and with_name = Hashtbl.create 64 and firsts_of = Hashtbl.create 64 in
+  let is_large = List.exists (fun source -> Lazy.force source.own_key <> None) sources in
+  (* For a name only what is there: whoever wants to know which are not there needs the questions beside it. *)
+  let replies source (asked : Asked.kept) =
+    let below = Hashtbl.find reaches source.name in
+    let of_file file = [ file; (if Below.has below file then Option.value ~default:"" (Hashtbl.find_opt answers file) else "") ] in
+    let owner name = match Hashtbl.find_opt with_name name with Some { any; _ } -> Below.has_one_of below any | None -> false in
+    let first name = match Hashtbl.find_opt with_name name with Some { first; _ } -> Below.has_one_of below first | None -> false in
+    if asked.whole then [ Lazy.force source.below ] else List.concat_map of_file asked.files @ ("" :: List.filter owner asked.owners) @ ("" :: List.filter first asked.firsts)
+  in
+  (* `firsts`: see Kept.facts. *)
+  let answer source (asked : Asked.questions) firsts =
+    Hashtbl.replace firsts_of source.name firsts;
+    let own = Lazy.force source.offers and reaches = Hashtbl.find reaches source.name in
+    Hashtbl.replace answers source.name (let others = replies source asked.signature in if List.for_all (( = ) "") others then own else Kept.digest (own :: others));
+    let add i (_, own, is_open) =
+      if is_open then (
+        let files =
+          match Hashtbl.find_opt with_name own with
+          | Some files -> files
+          | None -> let files = { any = Below.empty (); first = Below.empty () } in Hashtbl.replace with_name own files; files
+        in
+        Below.add files.any reaches source.name;
+        if firsts.[i] = '+' then Below.add files.first reaches source.name)
+    in
+    List.iteri add (Lazy.force source.index).Kept.below
+  in
+  (* Of all signatures in a file, with what the others have answered to it: a type in one of them can come from a file that whoever sees it has never asked. *)
+  let signatures_of = Hashtbl.create 64 in
+  (* `text`: the questions as they are kept. They belong to the key: they can be those of another time, and then the same answers mean something else. *)
+  let key_of source text (asked : Asked.questions) own =
+    let all = text :: replies source asked.body in
+    Hashtbl.replace signatures_of source.name (lazy (Kept.digest (Lazy.force source.signatures :: all)));
+    Kept.digest (own :: all)
+  in
   let reused source =
     let use key =
       Option.iter
         (fun (facts : Kept.facts) ->
           List.iter (fun (name, declared) -> Hashtbl.replace shared.table name declared) facts.types;
           List.iter (fun (name, value) -> Hashtbl.replace shared.done_constants name value) facts.constants;
+          source.key <- Some key;
           Hashtbl.replace known source.name { source; facts; effects = lazy (Kept.read_effects key); rest = lazy (Kept.read_rest key); changed = false; fresh = false; packed = "" })
         (Kept.read_facts key)
     in
-    if reuse then Option.iter use (Lazy.force source.key)
+    let ask own =
+      let text = Lazy.force source.asked in
+      if text <> "" then (
+        let asked = Asked.of_text text in
+        use (key_of source text asked own);
+        Option.iter (fun one -> answer source asked one.facts.firsts) (Hashtbl.find_opt known source.name))
+    in
+    if reuse then Option.iter ask (Lazy.force source.own_key)
   in
-  List.iter reused sources;
-  (* The names of a file that is the same as before matter only if one that is not uses it, also through others. *)
-  let needed = Hashtbl.create 64 in
-  let is_fresh source = not (Hashtbl.mem known source.name) in
-  List.iter (fun source -> if is_fresh source || Hashtbl.mem needed source.name then List.iter (fun other -> Hashtbl.replace needed other ()) source.uses) (List.rev sources);
-  (* ---- the names of all files, then their bodies ---- *)
-  let numbers = Hashtbl.create 64 and reaches = Hashtbl.create 64 and indexes = Hashtbl.create 64 in
-  let failed = Hashtbl.create 4 in
+  (* ---- the names of a file, then its bodies: one file behind the other ---- *)
   (* Another name of a type has no name in the table. *)
   let alone_in source =
     let one (name, file) =
@@ -235,7 +295,8 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
     let whole =
       lazy
         (let kinds = !made_kinds in
-         (match Types.apart (fun () -> declare ~is_lib:source.is_lib ~alone:(alone_in source) world world.program ~library:false (Lazy.force source.outline)) with
+         (* What it asks of others is a matter of its own: whoever asks for its names hangs on `answer`. *)
+         (match Asked.within None @@ fun () -> Types.apart (fun () -> declare ~is_lib:source.is_lib ~alone:(alone_in source) world world.program ~library:false (Lazy.force source.outline)) with
          | () -> ()
          (* It had none when it was kept. *)
          | exception Mistake _ -> raise Kept.Lost);
@@ -250,7 +311,8 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
          match Hashtbl.find shared.below id with f, _ when Lazy.is_val f -> Lazy.force f | _ -> raise Kept.Lost)
     in
     List.iter (fun (name, pub, is_alias) -> if not (pub || is_alias) then Hashtbl.replace shared.closed (key name) ()) index.named;
-    List.iter (fun (name, own, is_open, takes_it) -> stands_below ?takes_it world (key name) own (below name own) is_open) index.below;
+    let firsts = Hashtbl.find firsts_of source.name in
+    List.iteri (fun i (name, own, is_open) -> stands_below world (key name) own (below name own) ~takes_it:(firsts.[i] = '+') is_open) index.below;
     let maker (type_key, (d : declared)) =
       let name = plain type_key in
       if d.makes && not (Hashtbl.mem shared.below (maker_id type_key)) then
@@ -260,35 +322,49 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
     Hashtbl.replace indexes source.name index;
     Hashtbl.replace shared.others source.name whole
   in
+  let world_of source =
+    { shared with file = source.name; program = new_names (); offers = new_names (); files = Hashtbl.create 4; alone = Hashtbl.create 4; own_below = Hashtbl.create 8; has_owners = Hashtbl.create 8; has_firsts = Hashtbl.create 8; reaches = Hashtbl.find reaches source.name; seen_fields = ref None; all_fields = ref None }
+  in
+  let watched world =
+    let watch table = Asked.watch_file table world.file in
+    let watch (names : names) = watch names.functions; watch names.constants; watch names.types; watch names.aliases; watch names.hidden in
+    if is_large then (watch world.program; watch world.offers);
+    world
+  in
+  (* The names of a file that is the same as before matter only if one that is not uses it, also through others. *)
+  let by_name = Hashtbl.create 64 in
+  List.iter (fun source -> Hashtbl.replace by_name source.name source) sources;
+  let is_there = Hashtbl.create 64 in
+  let put_below source =
+    let found = ref [] in
+    let rec go name =
+      if not (Hashtbl.mem is_there name) then (
+        Hashtbl.replace is_there name ();
+        let other = Hashtbl.find by_name name in
+        List.iter go other.uses;
+        if not (is_fresh other || Hashtbl.mem failed name) then found := other :: !found)
+    in
+    List.iter go source.uses;
+    let number (source : source) = Hashtbl.find numbers source.name in
+    List.iter (fun other -> declare_later other (watched (world_of other))) (List.sort (fun a b -> compare (number a) (number b)) !found)
+  in
+  let asked_by = Hashtbl.create 64 in
   let declared source =
-    let fresh = is_fresh source in
-    if not (fresh || Hashtbl.mem needed source.name) then None
-    else
-      let world =
-        { shared with file = source.name; program = new_names (); offers = new_names (); files = Hashtbl.create 4; alone = Hashtbl.create 4; own_below = Hashtbl.create 8; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name; seen_fields = ref None; all_fields = ref None }
-      in
-      List.iter (fun other -> Option.iter (Below.use world.reaches) (Hashtbl.find_opt reaches other)) source.uses;
-      Hashtbl.replace reaches source.name world.reaches;
-      (* Nothing is known of what a file with a mistake in its names offers, so nothing is said about those that use it. *)
-      let sure = not (List.exists (Hashtbl.mem failed) source.uses) in
-      if not sure then (
+    Hashtbl.replace is_there source.name ();
+    let world = watched (world_of source) and definitions = Lazy.force source.definitions in
+    made_kinds := [];
+    match
+      let alone = alone_in source in
+      Asked.for_signature (fun () -> declare ~is_lib:source.is_lib ~alone world world.program ~library:false definitions)
+    with
+    | () ->
+        Hashtbl.replace shared.others source.name (Lazy.from_val world);
+        Some (source, world, definitions, !made_kinds)
+    | exception Mistake (pos, message) ->
         Hashtbl.replace failed source.name ();
-        None)
-      else if not fresh then (
-        declare_later source world;
-        None)
-      else
-        let definitions = Lazy.force source.definitions in
-        made_kinds := [];
-        match declare ~is_lib:source.is_lib ~alone:(alone_in source) world world.program ~library:false definitions with
-      | () ->
-          Hashtbl.replace shared.others source.name (Lazy.from_val world);
-          Some (source, world, definitions, !made_kinds)
-      | exception Mistake (pos, message) ->
-          Hashtbl.replace failed source.name ();
-          serious := true;
-          note (pos, message);
-          None
+        serious := true;
+        note_in mistakes (pos, message);
+        None
   in
   let define_file (source, world, definitions, kinds) =
     (* Each file starts anew with the numbers of locals, so that nothing in it depends on other files. *)
@@ -325,7 +401,44 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
     let tests = List.concat_map one definitions in
     ((source, own, uses_of world ~library:false definitions, tests, !made_kinds, !good), if source.is_lib && !good then Some (world, definitions) else None)
   in
-  let defined = List.map define_file (List.filter_map declared sources) in
+  let one source =
+    let below = Below.start numbers source.name in
+    List.iter (fun other -> Option.iter (Below.use below) (Hashtbl.find_opt reaches other)) source.uses;
+    Hashtbl.replace reaches source.name below;
+    (* Nothing is known of what a file with a mistake in its names offers, so nothing is said about those that use it. *)
+    if List.exists (Hashtbl.mem failed) source.uses then (
+      Hashtbl.replace failed source.name ();
+      None)
+    else (
+      reused source;
+      if not (is_fresh source) then None
+      else (
+        put_below source;
+        let asked = Asked.start source.name in
+        Hashtbl.replace asked_by source.name asked;
+        Asked.within (if is_large then Some asked else None) @@ fun () ->
+        match declared source with
+        | None -> None
+        | Some found ->
+            let defined = define_file found in
+            if is_large then (
+              List.iter (fun (_, file) -> Asked.file file) source.alone;
+              (* What it offers is looked at with all types below others in view. *)
+              if source.is_lib then asked.body.whole <- true;
+              Asked.within None (fun () ->
+                  let questions = Asked.questions asked in
+                  source.key <- Option.map (key_of source (Asked.to_text asked) questions) (Lazy.force source.own_key);
+                  let takes_first (name, own, _) =
+                    let key = own_id_in source.name name in
+                    match Hashtbl.find_opt shared.below (below_id key own) with Some (f, _) when is_about key (Lazy.force f) -> "+" | _ -> "-"
+                  in
+                  answer source questions (String.concat "" (List.map takes_first (Lazy.force source.index).Kept.below))));
+            Some defined))
+  in
+  let defined = List.filter_map one sources in
+  last := List.map (fun source -> (source, is_fresh source)) sources;
+  mistakes := !in_bodies @ !mistakes;
+  let note = note_in mistakes in
   (* All of them together, so that what stands below types is sorted once. *)
   let below = lazy (Offered.below_types shared.below) in
   let offered ((source, own, uses, tests, kinds, good), lib) =
@@ -358,10 +471,10 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
         let limited = Hashtbl.fold (fun id f found -> if has_limit f || Types.is_smaller id then id :: found else found) own [] in
         let rest = { Kept.functions = List.of_seq (Hashtbl.to_seq_values own); tests } in
         let types = List.sort_uniq compare (kinds @ types source.name) in
-        let packed = if Lazy.force source.key = None then "" else Kept.pack rest in
+        let packed = if source.key = None then "" else Kept.pack rest in
         let typed = if packed = "" then "" else Digest.string (Digest.string packed ^ Marshal.to_string (types, constants) []) in
         let silent = List.exists (fun (name, d) -> (not (is_kinds name)) && T.is_silent own name d) types in
-        let facts = { Kept.effectful = Effects.effectful effects; typed; tests = List.length tests; reaches = None; promising = List.exists (fun f -> T.can_be_wanted f && T.has_promises f) rest.functions; silent; signed = None; ruled = effects.ruled; shrinks = None; types; constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
+        let facts = { Kept.effectful = Effects.effectful effects; typed; tests = List.length tests; firsts = Option.value ~default:"" (Hashtbl.find_opt firsts_of source.name); reaches = None; promising = List.exists (fun f -> T.can_be_wanted f && T.has_promises f) rest.functions; silent; signed = None; ruled = effects.ruled; shrinks = None; types; constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
         let rest = Lazy.from_val rest in
         Hashtbl.replace known source.name { source; facts; effects = Lazy.from_val effects; rest; changed = true; fresh = true; packed })
     defined;
@@ -391,7 +504,8 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
     let texts_below = Hashtbl.create 64 in
     List.iter (fun source -> Hashtbl.replace texts_below source.name (lazy (Kept.digest (source.path :: source.text :: List.map (fun other -> Lazy.force (Hashtbl.find texts_below other)) source.uses)))) sources;
     let of_path one digest path = if path = all_below then Some (Lazy.force (Hashtbl.find texts_below one.source.name)) else Option.map digest (Hashtbl.find_opt by_path path) in
-    let text source = source.text and signatures source = Lazy.force source.signatures in
+    let text source = Option.value ~default:source.text source.key in
+    let signatures source = match Hashtbl.find_opt signatures_of source.name with Some found -> Lazy.force found | None -> Lazy.force source.signatures in
     let are_same one { Kept.bodies; signatures = others } =
       let is_same digest (path, old) = of_path one digest path = Some old in
       List.for_all (is_same text) bodies && List.for_all (is_same signatures) others
@@ -405,7 +519,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
       (look into_bodies, look at_signatures, fun () -> { Kept.bodies = bodies (); signatures = noted at_signatures signatures })
     in
     (* Else nobody asks for the digests. *)
-    let is_kept one = Lazy.force one.source.key <> None in
+    let is_kept one = one.source.key <> None in
     let limited = Hashtbl.create 16 in
     List.iter (fun one -> List.iter (fun id -> Hashtbl.replace limited id ()) one.facts.limited) all;
     (* With all functions that code of this file can get to: they stand in the files below it. Each file is gone through once, whoever asks, and all get the same
@@ -607,11 +721,12 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
   (* Each file without mistakes is kept, also if there are some in others. *)
   let save one key =
     if one.fresh then (
+      one.source.keep_asked (Asked.to_text (Hashtbl.find asked_by one.source.name));
       Kept.save_rest key one.packed;
       Kept.save_effects key (Lazy.force one.effects));
     if one.changed then Kept.save_facts key one.facts
   in
-  List.iter (fun one -> if not (Hashtbl.mem has_unused one.source.name) then Option.iter (save one) (Lazy.force one.source.key)) all;
+  List.iter (fun one -> if not (Hashtbl.mem has_unused one.source.name) then Option.iter (save one) one.source.key) all;
   if !mistakes <> [] then Error (List.rev !mistakes)
   else Ok (program tests)
 

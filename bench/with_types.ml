@@ -132,7 +132,7 @@ let moved edits line col =
 let new_world () =
   let some n = Hashtbl.create n in
   { table = some 64; library = new_names (); program = new_names (); offers = new_names (); sources = some 64; done_constants = some 64; open_constants = ref []; others = some 8; closed = some 16; file = ""; files = some 4;
-    alone = some 4; below = some 16; below_names = some 16; owners = some 8; own_below = some 8; has_owners = some 8; reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false }
+    alone = some 4; below = some 16; below_names = some 16; owners = some 8; own_below = some 8; has_owners = some 8; has_firsts = some 8; reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false }
 
 let edits_of world ~library definitions = List.filter_map (edit world ~library) (List.concat_map in_definition definitions)
 

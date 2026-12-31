@@ -23,8 +23,8 @@ src/hashtbl.ml
 
 == a table: a copy shares its cells
 src/hashtbl.ml
---   { t with cells = Array.copy t.cells }
-++   { t with cells = Array.copy t.cells; shared = false }
+--   { t with cells = Array.copy t.cells; heard = Nobody }
+++   { t with cells = Array.copy t.cells; heard = Nobody; shared = false }
 
 == a table: what is removed from one is gone from its copy
 src/hashtbl.ml

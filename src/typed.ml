@@ -368,7 +368,7 @@ let own_function program ty name =
 (* What is taken for a value of this type, or for the parts of it: its <, its look or its toJson. `find` gives that of one type; the parts of such a type
    do not count. Some None: neither do these, but there is nothing to find. *)
 let below_parts program find ty =
-  let seen = Hashtbl.create 8 and within = limit program.types in
+  let seen = Hashtbl.create 8 and within = limit () in
   let rec go ty =
     let ty = look ty in
     match find ty with

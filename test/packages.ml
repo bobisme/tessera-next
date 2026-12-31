@@ -148,6 +148,22 @@ let asked_of_package folder =
       ("shapes.boxOf(2) + 1", false);
     ]
 
+(* What a package offers has to be looked at again although neither src/lib.tes nor a file that it names has changed: here only the file behind that one. *)
+let offered_from_afar folder =
+  let root = Filename.concat folder "afar" ^ "/" in
+  let deep alike = Printf.sprintf "pub type Shape ← ⟨size: I64⟩\npub type Alike ← %s\n" alike in
+  write_all root
+    (Printf.sprintf
+       "--- app/tessera.toml\n[package]\nname = \"app\"\n[dependencies]\nshapes = { path = \"../shapes\" }\n--- app/src/main.tes\nmain(input: String) → String ← f\"{shapes.many([])}{input}\"\n--- shapes/tessera.toml\n[package]\nname = \"shapes\"\n--- shapes/src/lib.tes\npub self.types.many\n--- shapes/src/types.tes\npub many(all: Array Alike) → I64 ← length(all)\n--- shapes/src/deep.tes\n%s"
+       (deep "I64"));
+  let main = root ^ main_file in
+  let said ?keep () = match Files.program ?keep ~read:Build.try_read main (Build.read_file main) with Ok _, _ -> "good" | Error found, _ -> String.concat "\n" (List.map snd found) in
+  let before = said ~keep:0 () in
+  Build.write_file (root ^ "shapes/src/deep.tes") (deep "Shape");
+  let after = said ~keep:0 () in
+  Harness.check "a package offers a type that it does not name, since a file behind another one has changed" ~got:(Printf.sprintf "%s, then %s" before after) ~wanted:("good, then " ^ said ());
+  Harness.check "and that is a mistake" ~got:(string_of_bool (after <> "good")) ~wanted:"true"
+
 (* What check, test and run have kept must not outlive a change in a package, in what it offers or in what it may do. *)
 let kept_command tessera folder =
   let root = Filename.concat folder "keeps" ^ "/" in

@@ -166,6 +166,7 @@ let declare ?(is_lib = false) ?(alone = []) world names ~library definitions =
     | Some (Var _) | None -> error pos "%s is the function for the JSON of one type and stands below that; take another name" name
     | Some ty -> error pos "%s stands below a type of this file, and %s is none; take another name, or a type of your own around it, as in type Own ← Own(%s)" name (show ty) (show ty)
   in
+  let is_unseen = Scope.is_unseen definitions in
   let is_open pub pos name ty = if pub && not library then need_open world pos name ty in
   let known params pos ty =
     List.iter (fun var -> if not (List.mem var params) then error pos "the type %s is not known here" var) (variables ty);
@@ -217,7 +218,8 @@ let declare ?(is_lib = false) ?(alone = []) world names ~library definitions =
                    (shown, c.case) :: seen)
                  [] cases);
           Hashtbl.replace world.table (key name) { (declared params shape) with ordered; words; opaque; sizes = sizes limits }
-      | Function { name; params; result; where; uses; promises; pub; pos; _ } ->
+      | Function { name; params; result; where; uses; promises; pub; pos; _ } as definition ->
+          (if is_unseen definition then Asked.for_body else fun work -> work ()) @@ fun () ->
           if is_unnamed (snd (split_name name)) && Hashtbl.mem seen ("value", name) then error pos "%s" (twice_below name);
           once "value" name pos;
           let s = signature world ~library name params result where in
@@ -235,7 +237,7 @@ let declare ?(is_lib = false) ?(alone = []) world names ~library definitions =
                 | Some f when takes_all f -> error pos "%s of the library takes every type, so %s(…) could mean either; take another name" own own
                 | _ -> ());
               if own = "parse" && words world.table key <> [] then error pos "%s is there already, because the cases of %s have words; take another name" name owner;
-              stands_below world key own (Lazy.from_val s) (pub || counts_everywhere own));
+              stands_below world key own (Lazy.from_val s) ~takes_it:(is_about key s) (pub || counts_everywhere own));
           is_open pub pos name (Fun (s.ptypes, s.result));
           if library then hide "function" pub s.id else hide "value" pub name;
           Hashtbl.replace names.functions (if library then s.id else name) s

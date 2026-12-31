@@ -30,6 +30,19 @@ let without_end () =
       check ("a record without a value is not drawn" ^ name) ~got:drawn ~wanted:"FAILED \"p\"\n  stopped: Node has no value: each one would have to contain another\n1 tests run, 1 failed\n")
     (* Where names decide it: what nobody needs to calculate for is refused before, see refused/no_value.txt. *)
     [ (", with one more than another has", "values: Array I64 [n], n: I64[0..], others: Array Node [n + 1]"); (", with a number that is never 0", "n: I64[1..], others: Array Node [n]") ];
+  (* All has a Row of each of n types, and a Row one Two with each of them: n × n types with parameters. How many types there are beside them does not matter. *)
+  let squared n others =
+    let each make = String.concat "" (List.init n make) in
+    let text =
+      each (fun i -> Printf.sprintf "type T%d ← A%d | B\n" i i)
+      ^ String.concat "" (List.init others (fun i -> Printf.sprintf "type Other%d ← C%d | D\n" i i))
+      ^ Printf.sprintf "type Two a b ← ⟨one: Option a, two: Option b⟩\ntype Row a ← ⟨n: I64%s⟩\ntype All ← ⟨n: I64%s⟩\nsame(all: All) → Bool ← all = all\n"
+          (each (fun i -> Printf.sprintf ", p%d: Option (Two a T%d)" i i))
+          (each (fun i -> Printf.sprintf ", p%d: Option (Row T%d)" i i))
+    in
+    match mistakes "p.tes" text with Error found -> String.concat " " (List.take 5 (List.tl (String.split_on_char ' ' found))) | Ok _ -> "good"
+  in
+  check "too many types, whatever else is there" ~got:(String.concat ", " [ squared 35 0; squared 40 0; squared 40 300 ]) ~wanted:"good, = does not work for, = does not work for";
   refused "one step at a time" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   refused "in two ways" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   let ten x = "(" ^ String.concat ", " (List.init 10 (fun _ -> x)) ^ ")" in

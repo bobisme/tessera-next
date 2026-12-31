@@ -23,7 +23,7 @@ let rec can_be_null ?(depth = 0) ~own table ty =
    this a type of the library? `own`: has the program such a function for this type, and what does that ask of its parts? *)
 let refused table ~texts ~library ~own given group ty =
   (* Each type once, as in Types.belonging: if one has no JSON, the answer is known. *)
-  let seen = Hashtbl.create 16 and within = limit table in
+  let seen = Hashtbl.create 16 and within = limit () in
   let rec go top =
     match look top with
     | (Con _ | Tuple _) as ty when Hashtbl.mem seen ty -> None

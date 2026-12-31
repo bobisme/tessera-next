@@ -1,0 +1,6 @@
+# It asks texts alone. Whether `long` keeps its rule and `high` the condition of the call hangs on low.
+
+pub type Long ← ⟨n: I64⟩
+  requires self.texts.isLong(n)
+pub long: Long ← ⟨n: 1⟩
+pub high(n: I64) → I64 ← self.texts.above(n)

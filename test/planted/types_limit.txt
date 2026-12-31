@@ -1,0 +1,9 @@
+== a type that leads to ten times as many others is not too much
+src/types.ml
+--   let left = ref 1_000 and met
+++   let left = ref 10_000 and met
+
+== whoever has a generic type for each of its types has too many
+src/types.ml
+--           left := !left + 10);
+++           ignore 10);

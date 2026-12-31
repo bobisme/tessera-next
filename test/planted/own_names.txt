@@ -1,7 +1,7 @@
 == a function of any type in the library is not seen beside one's own
 src/scope.ml
--- let in_library_too env name = library_function env ("." ^ name) <> None || Lazy.force
-++ let in_library_too env name = Lazy.force
+-- let in_library_too env name = library_function env ("." ^ name) <> None || has_first
+++ let in_library_too env name = has_first
 
 == a number that could be an F64 goes to the library
 src/calls.ml

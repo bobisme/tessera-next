@@ -68,7 +68,7 @@ let expect pos want got = if not (unify want got) then mismatch pos want got
 let could_have_order env group ty =
   let table = env.world.table in
   (* Each type once, as in Types.belongs. *)
-  let seen = ref [] and within = limit table in
+  let seen = ref [] and within = limit () in
   let rec go ty =
     match look ty with
     | Con ("Descending", parts) | Tuple parts -> List.find_map go parts
@@ -135,7 +135,7 @@ let demand env pos group ty why =
 let demand_text env pos ty =
   later env (fun () ->
       let table = env.world.table in
-      let seen = Hashtbl.create 8 and within = limit table in
+      let seen = Hashtbl.create 8 and within = limit () in
       let rec has_end ty =
         match look ty with
         | Con (name, _) when Hashtbl.mem env.world.below (below_id name Syntax.own_look) || is_foreign env.world name -> true

@@ -1,0 +1,5 @@
+# It asks purse alone. That Red is a Paint is known here as long as cost can only be the function of this file.
+
+type Paint ← Red | Blue
+cost(paint: Paint) → I64 ← if paint = Red then 1 else 2
+pub paint(n: I64) → I64 ← self.purse.size(n) + cost(getOr(None, Red))

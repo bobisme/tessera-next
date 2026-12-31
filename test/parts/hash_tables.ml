@@ -72,4 +72,28 @@ let names_apart () =
   let forms = [ Printf.sprintf "step%04d"; Printf.sprintf "of_the_same_%04d"; Printf.sprintf "f%04d_of_the_same"; Printf.sprintf "f%d" ] in
   check "names that are alike have places of their own" ~got:(String.concat " " (List.map (fun form -> string_of_bool (places form > 400)) forms)) ~wanted:"true true true true"
 
-let () = part __FILE__ ~side:"small ones" (fun () -> tables (); copies (); names_apart ())
+(* src/asked.ml lives by this: whatever somebody asks a table tells its listener, by the key or as a question for all of it. Not what is written, nor what a copy is asked. *)
+let heard () =
+  let t : (string, int) Hashtbl.t = Hashtbl.create 4 and said = ref [] in
+  Hashtbl.replace t "a" 1;
+  Hashtbl.hear t ~one:(fun key _ -> said := key :: !said) ~all:(fun () -> said := "all" :: !said);
+  let after work = said := []; work (); String.concat " " (List.rev !said) in
+  let any (_ : int option) = () in
+  let got =
+    [
+      ("find_opt", after (fun () -> any (Hashtbl.find_opt t "b")));
+      ("find", after (fun () -> any (Some (Hashtbl.find t "a"))));
+      ("mem", after (fun () -> ignore (Hashtbl.mem t "b")));
+      ("find_all", after (fun () -> ignore (Hashtbl.find_all t "b")));
+      ("length", after (fun () -> ignore (Hashtbl.length t)));
+      ("iter", after (fun () -> Hashtbl.iter (fun _ _ -> ()) t));
+      ("fold", after (fun () -> any (Hashtbl.fold (fun _ n _ -> Some n) t None)));
+      ("to_seq", after (fun () -> ignore (List.of_seq (Hashtbl.to_seq_keys t))));
+      ("replace", after (fun () -> Hashtbl.replace t "c" 1; Hashtbl.remove t "c"));
+      ("copy", after (fun () -> ignore (Hashtbl.length (Hashtbl.copy t))));
+    ]
+  in
+  check "what a table tells of the questions to it" ~got:(String.concat ", " (List.map (fun (name, said) -> name ^ ": " ^ said) got))
+    ~wanted:"find_opt: b, find: a, mem: b, find_all: b, length: all, iter: all, fold: all, to_seq: all, replace: , copy: "
+
+let () = part __FILE__ ~side:"small ones" (fun () -> tables (); copies (); names_apart (); heard ())

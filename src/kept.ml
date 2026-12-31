@@ -14,6 +14,7 @@ let version = "2"
 
 let digest parts = Digest.to_hex (Digest.string (Marshal.to_string (parts : string list) [ Marshal.No_sharing ]))
 let compiler = ref (lazy (digest [ version; Build.compiler () ]))
+let own_digest parts = digest (Lazy.force !compiler :: parts)
 
 (* ---- what is kept ---- *)
 
@@ -25,12 +26,13 @@ type header = {
   signatures : string; (* digest of that and of all signatures without pub, with requires and ensures: what Proven sees of it *)
   outline : string; (* a definition list for Declarations.declare: no bodies, no tests *)
   index : index;
+  asked : string; (* Asked.questions of its last check, "" if there was none or it had a mistake. As one text, since few read it, and each value that is read costs *)
 }
 
 (* What is asked of a file that is the same as before, without its outline. *)
 and index = {
   named : (string * bool * bool) list; (* its types: has it pub, and is it only another name of a type *)
-  below : (string * string * bool * bool option) list; (* its functions below types: the type, the name, whether other files may call it, and whether they take a value of this type first; None: only the signature says that *)
+  below : (string * string * bool) list; (* its functions below types: the type, the name, and whether other files may call it *)
 }
 
 (* The files that an answer has looked into, each with a digest: of its whole text, or of its signatures if the bodies do not matter. *)
@@ -57,6 +59,7 @@ type facts = {
   reaches : reaches option; (* of these tests: reach.ml. None: nobody has asked yet, or one of these files is another one now *)
   promising : bool; (* it has a function for Tried *)
   silent : bool; (* it has an opaque type without a text of its own *)
+  firsts : string; (* a letter for each of index.below, + if it takes a value of its type first. That can hang on other files: another name of a type *)
 }
 
 (* Beside these a file keeps its Effects.summary, for whoever looks into it anew. This is the bulk, which only `test`, `build` and Promises need. *)
@@ -70,24 +73,11 @@ let uses parts =
 
 let types parts = List.filter_map (function Type_named { name; pos }, _ -> Some (name, pos) | _ -> None) parts
 
-(* A constant without a type gets that of its value, and so any function of its file can matter to others. The functions toJson
-   and fromJson and the look in a text do without pub (Scope.counts_everywhere). Of all others without pub, a file that uses this one sees nothing unless it has a
-   mistake, and such files are not kept. *)
 let header parts =
-  (* Another name of a type can stand for the owner, also one of another file: pub type Same a ← a. *)
-  let is_other name =
-    (not (is_upper_name name)) || List.mem_assoc name Type_names.basic || List.exists (function (RecordType { name = own; _ } | CaseType { name = own; _ }), _ -> own = name | _ -> false) parts
-  in
-  let rec takes owner typ = match typ.t with TSized (typ, _, _) -> takes owner typ | TName (name, _) -> if name = owner then Some true else if is_other name then Some false else None | _ -> Some false in
-  let takes_it owner = function { ptype = Some typ; _ } :: _ -> takes owner typ | { ptype = None; _ } :: _ -> None | [] -> Some false in
-  let is_open = List.exists (function Constant { annotation = None; _ }, _ -> true | _ -> false) parts in
-  let is_hidden = function
-    | Function { pub; name; _ }, _ -> not (pub || is_open || Scope.counts_everywhere (snd (split_name name)))
-    | _ -> false
-  in
+  let is_unseen = Scope.is_unseen (List.map fst parts) in
   let seen (definition, tokens) = match definition with RowTest _ | BlockTest _ | Property _ | Type_named _ | Package _ -> None | _ -> Some (Lexer.without_lines tokens) in
   let digest_of parts = Digest.to_hex (Digest.string (Marshal.to_string (List.filter_map seen parts) [ Marshal.No_sharing ])) in
-  let hidden, offered = List.partition is_hidden parts in
+  let hidden, offered = List.partition (fun (definition, _) -> is_unseen definition) parts in
   let outlined (definition, _) =
     match definition with
     | Function f ->
@@ -99,7 +89,7 @@ let header parts =
   let index =
     {
       named = List.filter_map (function (RecordType { name; pub; _ } | CaseType { name; pub; _ }), _ -> Some (name, pub, false) | Alias { name; pub; _ }, _ -> Some (name, pub, true) | _ -> None) parts;
-      below = List.filter_map (function Function { name; params; pub; _ }, _ -> ( match split_name name with "", _ -> None | owner, own -> Some (owner, own, pub || Scope.counts_everywhere own, takes_it owner params)) | _ -> None) parts;
+      below = List.filter_map (function Function { name; pub; _ }, _ -> ( match split_name name with "", _ -> None | owner, own -> Some (owner, own, pub || Scope.counts_everywhere own)) | _ -> None) parts;
     }
   in
   let offers = digest_of offered in
@@ -110,6 +100,7 @@ let header parts =
     signatures = digest [ offers; digest_of hidden ];
     outline = Marshal.to_string (List.filter_map outlined parts) [];
     index;
+    asked = "";
   }
 
 let outline header : definition list = Marshal.from_string header.outline 0

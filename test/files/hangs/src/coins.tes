@@ -1,0 +1,7 @@
+# Whether cost takes a Coin first says only the type that Alike stands for.
+
+pub type Paper ← ⟨k: I64⟩
+pub type Alike ← Paper
+pub type Coin ← ⟨n: I64⟩
+  pub cost(x: Alike) → I64 ← 1
+pub coin: Coin ← ⟨n: 1⟩

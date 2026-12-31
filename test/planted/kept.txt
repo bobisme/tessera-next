@@ -1,7 +1,7 @@
-== what a file is kept by does not say what the files offer that it uses
-src/files.ml
---name; path; text; string_of_bool is_lib ] @ Lazy.force others)) else None) in
-++name; path; text; string_of_bool is_lib ] @ List.filter (fun _ -> false) (Lazy.force others))) else None) in
+== what a file is kept by does not say what the others have answered
+src/check.ml
+--     Kept.digest (own :: all)
+++     Kept.digest [ own; text ]
 
 == a file does not offer what others offer through it
 src/files.ml
@@ -10,23 +10,23 @@ src/files.ml
 
 == the header of a file is kept without its path
 src/files.ml
---     let key = lazy (Kept.digest (Lazy.force !Kept.compiler :: path :: text :: packages)) in
-++     let key = lazy (Kept.digest (Lazy.force !Kept.compiler :: text :: packages)) in
+--     let key = lazy (Kept.own_digest (path :: text :: packages)) in
+++     let key = lazy (Kept.own_digest (text :: packages)) in
 
 == a function toJson without pub does not count for other files
-src/kept.ml
---(pub || is_open || Scope.counts_everywhere (snd (split_name name)))
+src/scope.ml
+--(pub || is_open || counts_everywhere (snd (split_name name)))
 ++(pub || is_open || name = "")
 
 == a constant without a type does not count for other files
-src/kept.ml
---(pub || is_open || Scope.counts_everywhere (snd (split_name name)))
-++(pub || (is_open && false) || Scope.counts_everywhere (snd (split_name name)))
+src/scope.ml
+--(pub || is_open || counts_everywhere (snd (split_name name)))
+++(pub || (is_open && false) || counts_everywhere (snd (split_name name)))
 
 == another compiler uses what is kept
-src/files.ml
---then Some (Kept.digest ([ Lazy.force !Kept.compiler; name;
-++then Some (Kept.digest ([ name;
+src/kept.ml
+-- let own_digest parts = digest (Lazy.force !compiler :: parts)
+++ let own_digest parts = digest parts
 
 == the types for several kinds of errors are not kept
 src/check.ml

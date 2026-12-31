@@ -1,0 +1,4 @@
+# It asks mid alone. The names are those of functions below types of other files, or could be.
+
+pub twice(n: I64) → I64 ← 2 × self.mid.plain(n)
+pub echo(x: a) → a ← x

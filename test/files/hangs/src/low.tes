@@ -1,0 +1,10 @@
+# Which files hang on which, for ./check kept: an edit here, or in one of the others, and only those that have asked for it are checked anew.
+
+pub type Grade ← ⟨n: I64⟩
+  pub shown(grade: Grade) → String ← f"grade {grade.n}"
+  pub ofText(text: String) → Grade ← ⟨n: length(text)⟩
+  (grade: Grade) + (more: More) ← ⟨n: grade.n + more.by⟩
+pub type More ← ⟨by: I64⟩
+pub type Percent ← I64[0..=100]
+pub grade(n: I64) → Grade ← ⟨n⟩
+pub three: I64 ← 3

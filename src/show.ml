@@ -144,6 +144,7 @@ let checked ~keep ~(disk : Build.disk) ~root files =
   let rec go also dark first =
     let loaded = load also in
     let result = if loaded.mistakes <> [] then Error loaded.mistakes else Check.program ~packages:loaded.packages ?rights:loaded.rights ~file:root loaded.sources in
+    loaded.keep_headers ();
     match result with
     | Ok program -> (Some program, loaded, dark, first)
     | Error mistakes ->
@@ -226,7 +227,9 @@ let load ~keep ~(disk : Build.disk) file =
       checked ~keep ~disk ~root all
     else
       let loaded = Files.load ~keep ~disk ~read:disk.read root (read root) in
-      match if loaded.mistakes <> [] then Error loaded.mistakes else Check.program ~packages:loaded.packages ?rights:loaded.rights ~file:root loaded.sources with
+      let result = if loaded.mistakes <> [] then Error loaded.mistakes else Check.program ~packages:loaded.packages ?rights:loaded.rights ~file:root loaded.sources in
+      loaded.keep_headers ();
+      match result with
       | Ok program -> (Some program, loaded, [], None)
       | Error mistakes -> (None, loaded, [ "" ], List.nth_opt mistakes 0)
   in

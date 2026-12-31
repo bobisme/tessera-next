@@ -54,9 +54,9 @@ src/definitions.ml
 ++   | Global ("Json.fromJsonStrict", [ ty ]) when
 
 == a fromJson without pub does not count for other files
-src/kept.ml
--- Scope.counts_everywhere (snd (split_name name)))
-++ (Scope.counts_everywhere (snd (split_name name)) && snd (split_name name) <> "fromJson"))
+src/scope.ml
+-- || counts_everywhere (snd (split_name name)))
+++ || (counts_everywhere (snd (split_name name)) && snd (split_name name) <> "fromJson"))
 
 == a toJson in the first column is accepted
 src/declarations.ml

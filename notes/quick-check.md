@@ -35,8 +35,8 @@ functions back (0.3 s of its time), since Core is made of the whole program.
 - `src/kept.ml` keeps four things for each file in `~/.cache/tessera/checked`: a **header** (what others can see of it), **facts** (types,
   constants, the functions that say an effect), its **effects** (who mentions whom, read only if something is worked out anew) and the **rest** (functions,
   tests), which only `test`, `build` and promises read.
-- The key is a digest of the compiler, the path, the text, and what the files that it uses *offer*, also through others. So nothing is ever out
-  of date, and workspaces share results. What a file offers has columns but no lines: a line more at its top changes nothing for others.
+- The key is a digest of the compiler, the path, the text, what the file has asked of others when it was checked last, and what these *offer* now, with all that this hangs on in
+  turn ([kept by name](kept-by-name.md), piece 2). So an entry never has to be deleted because something else changed, and workspaces share results. What a file offers has columns but no lines: a line more at its top changes nothing for others.
 - Offered is all in front of the ← of a function, and everything of types and constants. Functions without `pub` do not count, with two
   exceptions: `toJson`, `fromJson`, the look in a text, operators, 0 and 1 below a type (`counts_everywhere` in `scope.ml`), and all of them if a constant of the file has no type, since it gets that of its value.
 - **Some answers hang on the bodies of functions in other files**, so the facts say into which files, and with which text. If one of them has changed, that

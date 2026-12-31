@@ -1,0 +1,4 @@
+# Only mid asks for something here.
+
+pub type Size ← ⟨n: I64⟩
+pub size(n: I64) → Size ← ⟨n⟩

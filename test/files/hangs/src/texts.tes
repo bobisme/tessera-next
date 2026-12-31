@@ -1,0 +1,6 @@
+# The bodies and conditions hang on low, through hands. What is offered here does not.
+
+pub isLong(n: I64) → Bool ← length(f"{self.hands.of(n)}") > 5
+pub above(n: I64) → I64
+  requires self.hands.part(n) ≤ 100
+  ← n

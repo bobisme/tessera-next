@@ -102,6 +102,7 @@ type loaded = {
   offered : string -> (string, unit) Hashtbl.t; (* what a file such as money@lib offers, Amount.of too; nothing if it cannot be read *)
   packages : (string * string) list; (* those that it uses, also through others, with the folders of their files *)
   rights : Permissions.rights option; (* what they may do; None: there are none *)
+  keep_headers : unit -> unit; (* of files with a mistake somewhere. The check keeps those of all others, with what they have asked *)
 }
 
 (* `read` gives the contents of a file, or why there are none.
@@ -120,7 +121,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
   (* What each file offers, together with those that it uses. *)
   let offers = Hashtbl.create 16 in
   let folder = String.sub path 0 (String.length path - String.length (Filename.basename path)) in
-  let sources = ref [] and texts = ref [] and mistakes = ref [] in
+  let sources = ref [] and texts = ref [] and mistakes = ref [] and without_header = ref [] in
   let mistake pos message = mistakes := (pos, message) :: !mistakes in
   let given = package in
   let package = match package with Some found -> found | None -> Manifest.around ~read folder in
@@ -240,7 +241,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
     let packages = may_name package in
     match with_header packages path text with
     | exception Mistake (pos, message) -> mistake pos message
-    | header, uses, wanted, definitions ->
+    | header, asked, keep_header, uses, wanted, definitions ->
         let uses = List.map (fun (file, pos) -> ((if String.contains file Types.package_sign then file else Types.in_package package file), pos)) uses in
         (* The tests of a package are there for its owner. *)
         let is_test = function RowTest _ | BlockTest _ | Property _ -> true | _ -> false in
@@ -257,26 +258,29 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
         let uses = List.map fst uses in
         let others = lazy (List.concat_map (fun other -> [ other; Lazy.force (Hashtbl.find offers other) ]) uses) in
         Hashtbl.replace offers name (lazy (Kept.digest ((Lazy.force header).Kept.offers :: Lazy.force others)));
-        (* Asked for when all files are there. Where the types that stand alone are need not be in it: if one moves, the files that offer it are others. *)
         (* That of a package which is used, or which its owner checks. In a program that has a lib.tes beside main.tes it is a file like any other. *)
         let is_lib = if package = "" then name = "" && first = "lib" && has_package else snd (Types.split_package name) = "lib" in
-        let key = lazy (if is_large () then Some (Kept.digest ([ Lazy.force !Kept.compiler; name; path; text; string_of_bool is_lib ] @ Lazy.force others)) else None) in
+        (* Asked for when all files are there. If a type that stands alone moves, the file that had it answers something else, so `uses` and `alone` are there only to be sure. *)
+        let own_key = lazy (if is_large () then Some (Kept.own_digest ([ name; path; text; string_of_bool is_lib ] @ uses @ List.concat_map (fun (name, file) -> [ name; file ]) alone)) else None) in
+        let offers = lazy (Lazy.force header).Kept.offers and below = lazy (Kept.digest (Lazy.force others)) in
+        let keep_asked found = if found <> "" && Lazy.force asked <> found then keep_header { (Lazy.force header) with asked = found } in
         let outline = lazy (Kept.outline (Lazy.force header)) in
         let index = lazy (Lazy.force header).Kept.index in
-        sources := { Check.name; path; is_lib; text = Digest.string text; uses; alone; definitions; outline; index; signatures = lazy (Lazy.force header).Kept.signatures; key } :: !sources
+        sources := { Check.name; path; is_lib; text = Digest.string text; uses; alone; definitions; outline; index; signatures = lazy (Lazy.force header).Kept.signatures; own_key; asked; keep_asked; offers; below; key = None } :: !sources
   and with_header packages path text =
     let large = is_large () in
-    let key = lazy (Kept.digest (Lazy.force !Kept.compiler :: path :: text :: packages)) in
+    let key = lazy (Kept.own_digest (path :: text :: packages)) in
+    let is_kept = ref false in
+    let keep_header header = is_kept := true; Kept.save_header (Lazy.force key) header in
     match if large then Kept.read_header (Lazy.force key) else None with
-    | Some header -> (Lazy.from_val header, header.uses, header.types, lazy (Parser.program ~packages path text))
+    | Some header -> is_kept := true; (Lazy.from_val header, Lazy.from_val header.asked, keep_header, header.uses, header.types, lazy (Parser.program ~packages path text))
     | None ->
         let parts = Parser.parts ~packages path text in
-        let header () =
-          let header = Kept.header parts in
-          if large then Kept.save_header (Lazy.force key) header;
-          header
-        in
-        (Lazy.from_fun header, Kept.uses parts, Kept.types parts, Lazy.from_val (List.map fst parts))
+        let header = lazy (Kept.header parts) in
+        without_header := (fun () -> if large && not !is_kept then keep_header (Lazy.force header)) :: !without_header;
+        (* The first files are read before it is known that the program is large. *)
+        let asked () = if large || not (is_large ()) then "" else match Kept.read_header (Lazy.force key) with Some header -> header.asked | None -> "" in
+        (header, Lazy.from_fun asked, keep_header, Kept.uses parts, Kept.types parts, Lazy.from_val (List.map fst parts))
   and follow chain pos other =
     let own, file = Types.split_package other in
     let other_path = folder_of own ^ file ^ ending in
@@ -320,12 +324,12 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
       if not (List.mem_assoc pos.file !texts) then Option.iter (fun text -> texts := (pos.file, text) :: !texts) (Result.to_option (read pos.file));
       mistake pos message)
     (twice (Lazy.force types));
-  { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types_of; usable = may_name; offered; packages; rights }
+  { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types_of; usable = may_name; offered; packages; rights; keep_headers = (fun () -> List.iter (fun keep -> keep ()) !without_header) }
 
 (* The checked program or all mistakes, and the texts of the files. *)
 let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?on_unused ~read path text =
   Hashtbl.reset Scope.locals_at;
-  let { sources; texts; mistakes; types_of; usable; offered; packages; rights } = load ?keep ?disk ?package ?files ~read path text in
+  let { sources; texts; mistakes; types_of; usable; offered; packages; rights; keep_headers } = load ?keep ?disk ?package ?files ~read path text in
   let package_at (pos : pos) = match List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) packages with Some (package, _) -> package | None -> "" in
   (* Does its src/lib.tes offer this name? And the function `below` that type? *)
   let offers package ?below name =
@@ -372,6 +376,7 @@ let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?o
     | _ -> (pos, message)
   in
   let checked = if mistakes = [] then Result.map_error (List.map with_place) (Check.program ?helpers ?wanted ?on_call ?on_dropped ?on_unused ~packages ?rights ~file:path sources) else Error mistakes in
+  keep_headers ();
   (* A package calls its own types as it writes them: Block, not markdown.Block. *)
   let own_words ((pos : pos), message) =
     match List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) packages with

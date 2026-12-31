@@ -1,0 +1,4 @@
+main(input: String) → String ← f"{self.top.twice(length(input))} {self.rule.long.n} {self.names.four(1)} {self.user.same(5)} {self.both.both} {self.sum.sum(1)} {self.paint.paint(1)}"
+
+test main
+  "": "" ⇒ "8 1 5 true 4 8 3"

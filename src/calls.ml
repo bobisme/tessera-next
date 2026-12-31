@@ -28,6 +28,7 @@ let constant_value ?(locals = fun () -> Names.empty) env name =
   match (Hashtbl.find_opt env.world.done_constants name, Hashtbl.find env.world.sources name) with
   | Some value, _ -> value
   | None, (annotation, source, pos, world) ->
+      Asked.for_signature @@ fun () ->
       if List.mem name !(world.open_constants) then error pos "the %s %s needs its own value" (if is_default name then "default of" else "constant") (String.concat "" (String.split_on_char '=' (plain name)));
       world.open_constants := name :: !(world.open_constants);
       let env = { env with world; locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
@@ -571,7 +572,7 @@ let value env want e name =
               else if name = "log" && not (has_owner env name) then no_log e.pos
               else if name = "pi" && not (has_owner env name) then (
                 error e.pos "there is no value pi; write F64.pi")
-              else if not (Lazy.force (snd (in_owners env name)) || has_owner env name) then (note_locals env e.pos; error e.pos "there is no value %s%s" name (instead ~taken:(taken_by_local env.locals) (elsewhere env.world "value" name)))
+              else if not (has_first env name || has_owner env name) then (note_locals env e.pos; error e.pos "there is no value %s%s" name (instead ~taken:(taken_by_local env.locals) (elsewhere env.world "value" name)))
               else unknown_function env e.pos name first))
 
 (* A constant that is worked out right now: could it hold a function? Then a call of its name means it, and says that it needs its own value.

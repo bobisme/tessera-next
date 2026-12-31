@@ -1,0 +1,4 @@
+# What it offers says nothing of low and side, so whoever uses it does not hang on them.
+
+own(grade: Grade) → I64 ← grade.n + self.side.size(1).n
+pub plain(n: I64) → I64 ← own(self.low.grade(n)) + self.low.three

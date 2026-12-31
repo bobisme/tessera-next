@@ -116,8 +116,8 @@ src/types.ml
 
 == what is kept of a file does not know which packages it could name
 src/files.ml
---     let key = lazy (Kept.digest (Lazy.force !Kept.compiler :: path :: text :: packages)) in
-++     let key = lazy (Kept.digest [ Lazy.force !Kept.compiler; path; text ]) in
+--     let key = lazy (Kept.own_digest (path :: text :: packages)) in
+++     let key = lazy (Kept.own_digest [ path; text ]) in
 
 == a text says whose package an opaque type is from
 src/typed.ml

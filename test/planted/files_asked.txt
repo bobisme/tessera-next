@@ -1,0 +1,84 @@
+== what a file has asked for its signatures does not reach those that use it
+src/asked.ml
+--       if t.is_signature then add t.signature
+++       if false then add t.signature
+
+== others hang on the signature of a function without pub
+src/asked.ml
+--       turn t false;
+++       turn t true;
+
+== a name of another file counts as one of the library
+src/asked.ml
+--   (n > 0 && size > n && String.unsafe_get id n = '/' && is_own 0) || not (has_file 0)
+++   (n > 0 && size > n && String.unsafe_get id n = '/' && is_own 0) || not (has_file 0) || String.contains id '.'
+
+== nobody notes that a file asks whether a type has a function of a name
+src/asked.ml
+-- let owner name = note (fun set -> Hashtbl.replace set.owners name ())
+++ let owner name = note (fun set -> ignore set; ignore name)
+
+== nobody notes that a file asks whether a type has a function of a name which takes the type first
+src/asked.ml
+-- let first name = note (fun set -> Hashtbl.replace set.firsts name ())
+++ let first name = note (fun set -> ignore set; ignore name)
+
+== a table does not say when it is searched
+src/hashtbl.ml
+-- let look t key =
+--   let hash = hash key in
+--   tell t key hash;
+++ let look t key =
+++   let hash = hash key in
+
+== what is known of calls stays, though a type in a signature between is another one
+src/check.ml
+--     Hashtbl.replace signatures_of source.name (lazy (Kept.digest (Lazy.force source.signatures :: all)));
+++     Hashtbl.replace signatures_of source.name (lazy (ignore all; Lazy.force source.signatures));
+
+== a file is another one for those that use it only if its own text is
+src/check.ml
+-- if List.for_all (( = ) "") others then own else Kept.digest (own :: others)
+++ if others = others then own else Kept.digest (own :: others)
+
+== a file stays though another one, which it has not asked, has a function of a name that it asked for
+src/check.ml
+--     let owner name = match Hashtbl.find_opt with_name name with Some { any; _ } -> Below.has_one_of below any | None -> false in
+++     let owner name = match Hashtbl.find_opt with_name name with Some { any; _ } -> Below.has_one_of below any && false | None -> false in
+
+== a file stays though such a function takes its type first now
+src/check.ml
+--     let first name = match Hashtbl.find_opt with_name name with Some { first; _ } -> Below.has_one_of below first | None -> false in
+++     let first name = match Hashtbl.find_opt with_name name with Some { first; _ } -> Below.has_one_of below first && false | None -> false in
+
+== of a function that takes its type under another name nobody says that it takes it first
+src/check.ml
+-- with Some (f, _) when is_about key (Lazy.force f) -> "+" | _ -> "-"
+++ with Some (f, _) when is_about key (Lazy.force f) && own <> "cost" -> "+" | _ -> "-"
+
+== a function without pub below a type counts for files that cannot call it
+src/check.ml
+--       if is_open then (
+--         let files =
+++       if is_open || true then (
+++         let files =
+
+== what the first files of a program have asked is not found again
+src/files.ml
+--         let asked () = if large || not (is_large ()) then "" else match
+++         let asked () = if large || is_large () then "" else match
+
+== if one file cannot be read, the others are parsed again the next time
+src/files.ml
+--   keep_headers ();
+++   if mistakes = [] then keep_headers ();
+
+== what a file has asked is not kept
+src/files.ml
+--         let keep_asked found = if found <> "" && Lazy.force asked <> found then
+++         let keep_asked found = if found <> "" && Lazy.force asked = found then
+
+== a table does not say that somebody wants to know how many items it has
+src/hashtbl.ml
+-- let length t = tell_all t; t.size
+++ let length t = t.size
