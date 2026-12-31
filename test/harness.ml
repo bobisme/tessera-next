@@ -32,6 +32,9 @@ let snapshot = unquoted (Build.read_file "../bin/library_snapshot.ml")
 
 let () = Check.use_snapshot snapshot
 
+(* ./check all. What only that does is said where it is left out. *)
+let everything = Sys.getenv_opt "TESSERA_TEST_ALL" <> None
+
 (* The repositories of the tests live for a second: no maintenance behind each commit, which is a second process, and no examples of hooks in them. *)
 let () =
   List.iter
@@ -129,7 +132,8 @@ let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare
       Unix._exit 0
   | pid -> jobs := { pid; owner = !this_part; part = !Cost.now ^ part ^ (if Sys.getenv_opt "TESSERA_TEST_PARTS" = Some "files" then " " ^ about else ""); name; file; compare } :: !jobs
 
-let evaluated work = job (fun _ -> { outcomes = work (); keys = []; ran = true })
+(* `about`: what TESSERA_TEST_PARTS=files calls it. *)
+let evaluated ?about work = job ?about (fun _ -> { outcomes = work (); keys = []; ran = true })
 
 (* Read once, before the processes start. *)
 let setup = Results.setup ()
@@ -140,7 +144,7 @@ let maker = Results.maker ~setup
 
 let counted = Results.counted ~setup
 
-let library = lazy (Results.library_for_keys (snd (Lazy.force !Check.library_now)))
+let library = lazy (let world, functions = Lazy.force !Check.library_now in Results.library_for_keys ~types:world.table functions)
 
 (* The last one is remembered: most programs run both in the evaluator and as native ones. *)
 let digest_of =
@@ -165,7 +169,9 @@ let in_evaluator program ~inputs work =
       | Some outcomes -> { outcomes; keys = []; ran = false }
       | None -> { outcomes = work program; keys = [ key ]; ran = true })
 
-let tests_in_evaluator program = in_evaluator program ~inputs:[ "tests" ] (fun program -> [ Eval.run_tests program ])
+(* `every`: only so many rounds of each property. *)
+let tests_in_evaluator ?(every = 1) program =
+  in_evaluator program ~inputs:[ "tests"; string_of_int every ] (fun program -> Eval.every := every; Fun.protect ~finally:(fun () -> Eval.every := 1) (fun () -> [ Eval.run_tests program ]))
 
 let main_in_evaluator program inputs = in_evaluator program ~inputs:("main" :: inputs) (fun program -> List.map (Eval.run_main program) inputs)
 
@@ -351,8 +357,8 @@ let spread n paths =
   List.init n (fun k -> List.filteri (fun i _ -> i mod n = k) sorted)
 
 (* Checks in a process of their own. *)
-let apart work =
-  evaluated
+let apart ?about work =
+  evaluated ?about
     (fun () ->
       let found = ref [] in
       work (fun name ~got ~wanted -> found := (name, got, wanted) :: !found);
@@ -363,16 +369,17 @@ let apart work =
 
 let all show outcomes = String.concat "\n" (List.map show outcomes)
 
-(* `slow`: not in the evaluator. *)
+(* `slow`: not in the evaluator. `slow_native`: its native tests only in ./check all. *)
 (* `checked`: what `mistakes` says of it, if somebody has asked already. *)
-let test_file ?helpers ?checked ?(slow = false) path ~wanted =
+let test_file ?helpers ?checked ?(slow = false) ?(slow_native = false) ?every path ~wanted =
   tested := path :: !tested;
   match match checked with Some known -> known | None -> mistakes ?helpers path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
-      if not slow then tests_in_evaluator program (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
-      native path program tests [ "" ] (fun outcomes ->
-          check (path ^ ", native") ~got:(String.concat "\n" (List.map show outcomes)) ~wanted)
+      if not slow then tests_in_evaluator ?every program (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
+      if everything || not slow_native then
+        native path program tests [ "" ] (fun outcomes ->
+            check (path ^ ", native") ~got:(String.concat "\n" (List.map show outcomes)) ~wanted)
 
 (* How many tests a file has, counted without the parser, so that none gets lost unnoticed. *)
 let tests_in text =
@@ -390,9 +397,11 @@ let all_good ?(others = []) path =
   let count file = tests_in (Build.read_file (Filename.concat (Filename.dirname path) file)) in
   Printf.sprintf "%d tests run, 0 failed\n(code 0)" (List.fold_left (fun n file -> n + count file) 0 (Filename.basename path :: others))
 
-let good_file ?helpers ?checked ?slow ?others path =
+(* After an edit the evaluator tries only every fourth round of a property, of all sizes: they were most of its work, 2 G. Natively it is each of the hundred, except with
+   `slow_native`, and in ./check all always. *)
+let good_file ?helpers ?checked ?slow ?slow_native ?others path =
   check (path ^ " has tests") ~got:(string_of_bool (tests_in (Build.read_file path) > 0)) ~wanted:"true";
-  test_file ?helpers ?checked ?slow path ~wanted:(all_good ?others path)
+  test_file ?helpers ?checked ?slow ?slow_native ~every:(if everything then 1 else 4) path ~wanted:(all_good ?others path)
 
 let run_file path cases =
   match mistakes path (Build.read_file path) with
@@ -418,7 +427,6 @@ let without folder text =
   String.concat "" (go 0 0)
 
 (* `others`: more native runs, of this program and of a plain one, and what they give. *)
-let everything = Sys.getenv_opt "TESSERA_TEST_ALL" <> None
 
 (* Of files, for a key: each once, since some are large. *)
 let contents =
@@ -440,10 +448,11 @@ let plain_text =
     | Error why -> failwith why)
 
 (* `judge`: what is wrong with the answers of `others`, if they are more than a text to compare. *)
-let words where path ?checked ?(words_files = []) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
+(* `slow_words`: the evaluator says this only in ./check all. *)
+let words where path ?checked ?(slow_words = fun _ -> false) ?(words_files = []) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
-  let compare how outcomes =
+  let compare ?(words_cases = words_cases) how outcomes =
     if List.length outcomes <> List.length words_cases then check (path ^ how) ~got:(all show outcomes) ~wanted:"an answer for each case"
     else List.iter2 (fun (words, wanted) o -> check (Printf.sprintf "%s %s%s" path (String.concat " " (List.map String.escaped words)) how) ~got:(show o) ~wanted) words_cases outcomes
   in
@@ -451,7 +460,9 @@ let words where path ?checked ?(words_files = []) words_cases ?(others = fun _ _
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
       let contents = (this_file () :: contents words_files) @ List.concat_map (fun (words, _) -> "" :: words) words_cases in
-      in_evaluator program ~inputs:("words" :: contents) (fun program -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) words_cases) (compare ", evaluator");
+      let in_it = List.filter (fun (words, _) -> everything || not (slow_words words)) words_cases in
+      let inputs = ("words" :: (if in_it = words_cases then "" else "not the slow ones") :: contents) in
+      in_evaluator program ~inputs (fun program -> List.map (fun (words, _) -> tidy (Eval.run_main ~arguments:(real words) program "")) in_it) (compare ~words_cases:in_it ", evaluator");
       (* The files are made here, so their contents belong to the inputs. *)
       let work text base =
         Build.link_text text base;

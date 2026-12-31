@@ -1198,6 +1198,9 @@ let with_values program ~draws ~body values =
   let pos = match body with (Assert (_, pos) | Bind (_, { pos; _ })) :: _ -> pos | [] -> { Place.file = ""; line = 0; col = 0 } in
   List.map2 (fun (name, _, ty) value -> Printf.sprintf "with %s = %s" name (show_from program pos ty value)) draws values
 
+(* Only one of so many rounds of a property is drawn. More than 1 only in our own tests: see `good_file` in test/harness.ml. *)
+let every = ref 1
+
 (* For each test its name, and why it failed: nothing if it passed. `better`: what to say of a property that failed or stopped in this round. *)
 let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
   forget_facts ();
@@ -1213,8 +1216,8 @@ let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
     | Block { body; _ } -> statements empty body (with_call [])
     | Property { draws; fitting; body; _ } ->
         let draw = draw_values program draws fitting and tried = try_property program ~draws ~body in
-        for round = 0 to Drawn.rounds - 1 do
-          let before = !seed in
+        for i = 0 to (Drawn.rounds - 1) / !every do
+          let round = i * !every and before = !seed in
           let values = draw round in
           let said = match tried values with [] -> [] | reasons -> reasons @ with_values program ~draws ~body values | exception Stop why -> List.map (( ^ ) "stopped: ") (release_all why) in
           if said <> [] then raise (Failed (better test ~round ~seed:before said))

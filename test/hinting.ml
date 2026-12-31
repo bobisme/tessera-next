@@ -40,7 +40,7 @@ let command (tessera : tessera) (check : Keys.check) cache =
   let row = Printf.sprintf "row(xs0: Array I64, %s) → I64\n  requires length(xs0) > 0\n  ←\n%s  need(length(xs40))\n" flags (forty (fun k -> Printf.sprintf "  xs%d ← if b%d then [..xs%d, 1] else reverse(xs%d)\n" (k + 1) k k k)) in
   let steps = Printf.sprintf "steps(x0: I64, %s) → I64\n  requires x0 > 0\n  ←\n%s  need(x40) + need(modulo(x40, 7) + 1)\n" flags (forty (fun k -> Printf.sprintf "  x%d ← if b%d then x%d + 1 else x%d × 2\n" (k + 1) k k k)) in
   let flagged = Printf.sprintf "flagged(x: I64, %s) → I64\n  ←\n  c0 ← x > 0\n%s  if c40 then need(x) + need(length([x])) else 1\n" flags (forty (fun k -> Printf.sprintf "  c%d ← (c%d ∧ b%d) ∨ (¬b%d ∧ c%d)\n" (k + 1) k k k k)) in
-  (* The items of a long table do not use up the steps. *)
+  (* The items of a long table do not use up the steps. With fewer of them they would not either if each were looked at again and again. *)
   let table = Printf.sprintf "table(i: I64) → I64 ←\n  xs ← [%s]\n  if xs[i] > 3 then need(xs[i]) + need(xs[i + 1]) else 1\n" (String.concat ", " (List.init 10_500 string_of_int)) in
   Build.write_file main (need ^ row ^ steps ^ flagged ^ "last(n: I64) → I64 ← need(n)\n" ^ table);
   hints (Printf.sprintf "%s  need requires n > 0, which is too much to work out: %s:47:3, 91:3, 135:15\n  need requires n > 0: %s:136:22, 139:35\n%s" head main main repair);

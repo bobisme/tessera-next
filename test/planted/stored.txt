@@ -10,5 +10,5 @@ src/typed.ml
 
 == the bodies of the library do not count for what the evaluator said before
 test/results.ml
--- (functions, digest [ Marshal.to_string functions []; !Typed.stored ])
-++ (functions, digest [ Marshal.to_string functions [] ])
+-- digest [ Marshal.to_string (functions, types) []; !Typed.stored ]
+++ digest [ Marshal.to_string (functions, types) [] ]

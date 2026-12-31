@@ -49,6 +49,11 @@ let check_library text =
   | [], (lazy ({ at; who; what } :: _)) -> error at "%s does not use %s" who what
   | [], (lazy []) -> ());
   (match Unused.take () with (pos, message) :: _ -> raise (Mistake (pos, message)) | [] -> ());
+  (* Now, and not at the first copy: so it is the same before and after any program. *)
+  Hashtbl.share functions;
+  Hashtbl.share world.table;
+  Hashtbl.share world.sources;
+  Hashtbl.share world.done_constants;
   (world, functions)
 
 (* How many unknown types and locals it has: what comes later counts on from there. *)

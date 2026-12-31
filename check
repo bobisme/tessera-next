@@ -2,7 +2,7 @@
 # Builds everything and runs all tests, in the folder where this file stands.
 #
 #   ./check                      about a second. Before every commit. Test programs whose machine code cannot have changed do not run again.
-#   ./check all                  runs them all, and a small ./check json
+#   ./check all                  runs them all, also what is left out after an edit (`everything` in test/), and a small ./check json
 #   ./check costs                writes what each part of the suite costs after an edit into test/costs/, if it has changed
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. Two minutes for all, seconds for a few.
 #   ./check planted --changed main    before a landing: only those in files that differ from main, and new ones

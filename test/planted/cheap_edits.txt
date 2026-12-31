@@ -23,8 +23,23 @@ src/hashtbl.ml
 
 == a table: a copy shares its cells
 src/hashtbl.ml
---   { t with cells = Array.map cells t.cells }
-++   ignore cells; { t with cells = Array.copy t.cells }
+--   { t with cells = Array.copy t.cells }
+++   { t with cells = Array.copy t.cells; shared = false }
+
+== a table: what is removed from one is gone from its copy
+src/hashtbl.ml
+--   if t.shared then (if
+++   if false then (if
+
+== a table: a value is replaced in the copy too
+src/hashtbl.ml
+--   | Cell _ when t.shared ->
+++   | Cell _ when false ->
+
+== a table: all in front of what is removed goes too
+src/hashtbl.ml
+-- then c.next else Cell { c with next = without key hash c.next }
+++ then c.next else without key hash c.next
 
 == a table forgets the older ones of a key
 src/hashtbl.ml

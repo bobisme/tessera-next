@@ -40,10 +40,36 @@ let tables () =
   in
   check "tables of variables" ~got:(string_of_bool (List.for_all steps [ 1; 2; 3 ])) ~wanted:"true"
 
+(* Tables and their copies, which share cells, against those of the standard library: also the order of the items. *)
+let copies () =
+  let steps seed =
+    let random = Random.State.make [| seed |] in
+    let tables = Array.init 4 (fun _ -> (Hashtbl.create 16, Stdlib.Hashtbl.create 16)) in
+    let key () = "key " ^ string_of_int (Random.State.int random 90) in
+    let same (ours, theirs) =
+      List.of_seq (Hashtbl.to_seq ours) = List.of_seq (Stdlib.Hashtbl.to_seq theirs)
+      && Hashtbl.length ours = Stdlib.Hashtbl.length theirs
+      && let key = key () in Hashtbl.find_all ours key = Stdlib.Hashtbl.find_all theirs key && Hashtbl.find_opt ours key = Stdlib.Hashtbl.find_opt theirs key
+    in
+    let step n =
+      let at = Random.State.int random 4 and key = key () in
+      let ours, theirs = tables.(at) in
+      (match Random.State.int random 40 with
+      | 0 | 1 -> tables.(Random.State.int random 4) <- (Hashtbl.copy ours, Stdlib.Hashtbl.copy theirs)
+      | 2 when n mod 5 = 0 -> Hashtbl.reset ours; Stdlib.Hashtbl.reset theirs
+      | k when k < 16 -> Hashtbl.add ours key n; Stdlib.Hashtbl.add theirs key n
+      | k when k < 28 -> Hashtbl.replace ours key n; Stdlib.Hashtbl.replace theirs key n
+      | _ -> Hashtbl.remove ours key; Stdlib.Hashtbl.remove theirs key);
+      n mod 12 > 0 || Array.for_all same tables
+    in
+    List.for_all step (List.init 600 Fun.id)
+  in
+  check "copies of tables" ~got:(String.concat " " (List.map (fun seed -> string_of_bool (steps seed)) [ 1; 2; 3 ])) ~wanted:"true true true"
+
 (* A table of 1024 places. By chance 1000 names would stand in 640 of them. *)
 let names_apart () =
   let places name = List.length (List.sort_uniq compare (List.init 1000 (fun i -> Eval.hash_of_name (name i) land 1023))) in
   let forms = [ Printf.sprintf "step%04d"; Printf.sprintf "of_the_same_%04d"; Printf.sprintf "f%04d_of_the_same"; Printf.sprintf "f%d" ] in
   check "names that are alike have places of their own" ~got:(String.concat " " (List.map (fun form -> string_of_bool (places form > 400)) forms)) ~wanted:"true true true true"
 
-let () = part __FILE__ ~side:"small ones" (fun () -> tables (); names_apart ())
+let () = part __FILE__ ~side:"small ones" (fun () -> tables (); copies (); names_apart ())

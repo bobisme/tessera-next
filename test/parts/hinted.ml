@@ -23,18 +23,19 @@ let hinted () =
         | Error ((pos, why) :: _), _ -> Printf.sprintf "%d:%d: %s" pos.line pos.col why
         | Error [], _ -> "refused"
       in
-      evaluated (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ]) (fun outcomes -> check ("hints: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
+      evaluated ~about:name (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ]) (fun outcomes -> check ("hints: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))
     (read_list "hinted.txt");
-  apart (fun check ->
+  apart ~about:"values" (fun check ->
       List.iter
         (fun (name, found) -> check ("each value is what the prover takes it for: " ^ name) ~got:(String.concat "\n" (One_value.said found)) ~wanted:"")
         (One_value.examples ()));
-  apart (fun check ->
+  apart ~about:"random" (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
       (* From 95 on: together with refused/ these 5 find each planted mistake that 8 of them found, and the values of the first are few: from 90 on it is 0.4 G more. *)
-      let said, proven, stops, (of_types, bound), wrong = Proven_random.run ~watched:1 95 5 in
+      (* After an edit only the first three, without limits in fields and cases. 98 and 99 are 0.4 G. *)
+      let said, proven, stops, (of_types, bound), wrong = Proven_random.run ~watched:1 95 (if everything then 5 else 3) in
       (* If the evaluator did not look at lengths and limits any more, no wrong proof of one would be found. *)
-      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %b %d" (proven > 100) (stops > 20) (of_types > 20) (bound > 5) wrong) ~wanted:"true true true true 0";
+      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %b %d" (proven > if everything then 100 else 60) (stops > 20) (of_types > if everything then 20 else 10) (bound > 5) wrong) ~wanted:"true true true true 0";
       (* `./check proven` compares the values of these too, but that costs 0.3 G for one. *)
       let said, proven, stops, _, wrong = Proven_random.run ~watched:0 ~items:Random_items.program 1 3 in
       check ("random programs with limits inside of types: " ^ said) ~got:(Printf.sprintf "%b %b %d" (proven > 0) (stops > 20) wrong) ~wanted:"true true 0";
@@ -44,10 +45,10 @@ let hinted () =
           let said, _, stops, _, wrong = Proven_random.run ~watched:0 ~items:Random_items.compared seed 1 in
           check ("random programs that compare items: " ^ said) ~got:(Printf.sprintf "%b %d" (stops > 5) wrong) ~wanted:"true 0")
         [ 5; 664 ];
-      let said, proven, wrong = Steady.random 1 2 in
-      check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > 30) :: wrong)) ~wanted:"true";
+      let said, proven, wrong = Steady.random 1 (if everything then 2 else 1) in
+      check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > if everything then 30 else 10) :: wrong)) ~wanted:"true";
       let got = match Steady.changes ~many:Steady.some (Build.read_file Steady.examples) with Error why -> why | Ok (n, proven, wrong) -> String.concat "\n" (Printf.sprintf "%d of %d" proven n :: wrong) in
-      (let said, wrong = Odd_types.random 1 28 in
+      (let said, wrong = Odd_types.random 1 (if everything then 28 else 14) in
        check said ~got:(String.concat "\n" wrong) ~wanted:"");
       (let said, wrong = Odd_types.random ~sized:true 20 6 in
        check ("with lengths and limits: " ^ said) ~got:(String.concat "\n" wrong) ~wanted:"");

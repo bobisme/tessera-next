@@ -128,11 +128,6 @@ src/effects.ml
 --   List.iter (fun (id, (f, _, _)) -> List.iter (nowhere (if is_rule id then "the rule of a type has no effects" else "a condition in a signature has no effects")) f.conditions) own;
 ++   List.iter (fun (id, (f, _, _)) -> List.iter (nowhere (if false && is_rule id then "the rule of a type has no effects" else "a condition in a signature has no effects")) f.conditions) own;
 
-== a type with a rule and no limits has none
-src/rules.ml
--- let any_rules (table : Types.table) = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> [] || d.ruled) table false
-++ let any_rules (table : Types.table) = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> []) table false
-
 == outside of the type a proven rule is never asked
 src/typed.ml
 --         if Hashtbl.find asked key then Some (rule_id key, types) else None

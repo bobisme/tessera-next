@@ -60,9 +60,12 @@ let compiler_cases =
 
 let compiler_with_words () =
   let files = token_files @ tree_files @ library_files @ step_files in
-  (* Its own tests as well, from the same checked program: to check these 3,400 lines costs 0.3 G. *)
+  (* Its own tests as well, from the same checked program: to check these 3,400 lines costs 0.3 G. To make the machine code of all of them twice, once with `main`
+     and once with the tests, costs 0.6 G more: so after an edit only the evaluator runs the tests, and natively the cases below do. *)
   let checked = mistakes compiler (Build.read_file compiler) in
-  good_file compiler ~checked ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ];
-  with_files files @@ fun where -> words where compiler ~checked ~words_files:files compiler_cases ""
+  good_file compiler ~checked ~slow_native:true ~others:[ "lexer.tes"; "syntax.tes"; "parser.tes"; "tree.tes"; "types.tes"; "fit.tes"; "steps.tes"; "scope.tes"; "typed.tes" ];
+  (* Random steps, 0.4 G in the evaluator. steps_all.txt has every kind of step. *)
+  let slow_words = function [ "types"; name ] -> name <> "steps_all.txt" | _ -> false in
+  with_files files @@ fun where -> words where compiler ~checked ~slow_words ~words_files:files compiler_cases ""
 
 let () = part __FILE__ compiler_with_words

@@ -11,7 +11,7 @@ let command () =
     check ("tessera " ^ String.concat " " words) ~got:(show (Build.execute ?input ?check:memory "../bin/main.exe" words)) ~wanted
   in
   (* All parts at the same time. One cache for them, in which the digests of the Rust parts stand already. *)
-  let part work = apart (fun check -> work (check : Keys.check) (tessera check)) in
+  let part about work = apart ~about (fun check -> work (check : Keys.check) (tessera check)) in
   Keys.with_cache @@ fun _ ->
   ignore (Build.setup ());
   apart (fun check ->
@@ -25,30 +25,30 @@ let command () =
       (* As Array.take(xs, -1) in the prelude: nobody else asks this of the library itself. *)
       check "no call inside of the library surely breaks a promise" ~got:(String.concat "; " (List.map snd (Checked.broken_in_library ()))) ~wanted:"";
       check "the compiler starts with the library as the checker leaves it" ~got:(Digest.to_hex (Digest.string snapshot)) ~wanted:(Digest.to_hex (Digest.string (Check.snapshot ()))));
-  part (fun _ tessera ->
+  part "check" (fun _ tessera ->
       let wrong = file "wrong.tes" in
       Build.write_file wrong "f(n: I64) → String ← n\n";
       tessera [ "check"; birds ] ~wanted:"(code 0)";
       tessera [ "check"; wrong ]
         ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' ')));
-  part (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
-  part (fun check _ -> Keys.run_ends check);
-  part (fun check tessera ->
+  part "run" (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
+  part "run ends" (fun check _ -> Keys.run_ends check);
+  part "look" (fun check tessera ->
       Looks.command (fun words ~wanted -> tessera words ~wanted) check (Filename.temp_dir ~temp_dir:folder "look" "");
       Looks.example check);
-  part (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:(Failing.failing ~small:true));
-  part (fun _ tessera ->
+  part "test" (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:(Failing.failing ~small:true));
+  part "stock: check and run" (fun _ tessera ->
       let missing = file "missing" in
       tessera [ "check"; Stock.path ] ~wanted:"(code 0)";
       tessera [ "run"; Stock.path; "--"; missing ] ~wanted:(Printf.sprintf "reading %s: NotFound\n(code 1)" missing));
-  part (fun _ tessera -> tessera [ "test"; Stock.path ] ~wanted:(all_good Stock.path ~others:Stock.others));
-  part (fun check tessera ->
+  part "stock: test" (fun _ tessera -> tessera [ "test"; Stock.path ] ~wanted:(all_good Stock.path ~others:Stock.others));
+  part "stock: build" (fun check tessera ->
       let target = file "stock" in
       tessera [ "build"; Stock.path; "-o"; target ] ~wanted:"(code 0)";
       check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)");
-  part (fun _ tessera -> Packages.command (fun words ~wanted -> tessera words ~wanted) (file "alone"));
-  part (fun _ tessera -> Packages.kept_command (fun words ~wanted -> tessera words ~wanted) (file "alone_too"));
-  part (fun check tessera ->
+  part "packages" (fun _ tessera -> Packages.command (fun words ~wanted -> tessera words ~wanted) (file "alone"));
+  part "kept packages" (fun _ tessera -> Packages.kept_command (fun words ~wanted -> tessera words ~wanted) (file "alone_too"));
+  part "several files" (fun check tessera ->
       (* A mistake in another file, with its line. *)
       let folder = Packages.into (file "package") in
       let one = Filename.concat folder "one.tes" and other = Filename.concat folder "other.tes" in
@@ -60,8 +60,11 @@ let command () =
         ~wanted:(Printf.sprintf "%s:1:5: cannot read the file of self.other: %s: No such file or directory\n  c ← self.other.a\n      ^\n(code 1)" one other);
       check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2");
   List.iter
-    (fun work -> part (fun check tessera -> Keys.with_cache (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
-    [ Keys.command; Keys.command_stops; Take_notice.command_test; Take_notice.command_places; Compared.command; Promised.command; Hinting.command ];
+    (fun (about, work) -> part about (fun check tessera -> Keys.with_cache (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
+    [
+      ("keys", Keys.command); ("keys: stops", Keys.command_stops); ("notice: test", Take_notice.command_test); ("notice: places", Take_notice.command_places);
+      ("compare", Compared.command); ("promises", Promised.command); ("hints", Hinting.command);
+    ];
   let before = !failures in
   collect ();
   if !failures > before then Results.failed ~setup None

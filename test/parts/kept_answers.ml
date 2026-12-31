@@ -45,25 +45,29 @@ let results () =
   let lowered ?(setup = "s") ?(inputs = [ "i" ]) ?(last = 1) name = Results.key_of_lowered ~setup ~lowered:{ code = [ { name; params = []; results = []; body = Core.Int 0L } ]; last } ~inputs in
   check "another key for another lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare [ lowered "f"; lowered "g"; lowered "f"; lowered ~last:2 "f"; lowered ~setup:"r" "f"; lowered ~inputs:[ "j" ] "f" ]))) ~wanted:"5";
   let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in
-  let functions = snd (Lazy.force !Check.library_now) in
-  let library = Results.library_for_keys functions in
+  let world, functions = Lazy.force !Check.library_now in
+  let types = world.table in
+  let library = Results.library_for_keys ~types functions in
   let key ?(setup = "s") ?(library = library) ?(inputs = [ "i" ]) text = Results.key_of_program ~setup ~program:(Results.program_digest ~library (program text)) ~inputs in
   let base = "type A ← B | C\nlimit ← 1\nlist ← map([1], n ↦ n)\nf(n: I64) → I64 ← n\ntest f\n  \"a\": 1 ⇒ 1\n" in
   let changed (old, new_) = key (Str.replace_first (Str.regexp_string old) new_ base) in
   let other = Hashtbl.copy functions in
   Hashtbl.remove other "Array.map";
   (* Only the digest: a function that is not in the table counts as one of the program, which would change the key as well. *)
-  let other = (functions, snd (Results.library_for_keys other)) in
+  let other = { library with digest = (Results.library_for_keys ~types other).digest } in
+  let other_types = Hashtbl.copy types in
+  Hashtbl.remove other_types "Option";
+  let other_types = { library with digest = (Results.library_for_keys ~types:other_types functions).digest } in
   (* The bodies of the library, which stand in a text of their own. *)
   let stored = !Typed.stored in
   Typed.stored := stored ^ " ";
-  let bodies = Results.library_for_keys functions in
+  let bodies = Results.library_for_keys ~types functions in
   Typed.stored := stored;
   let keys =
-    [ key base; key ~library:bodies base; key ~setup:"r" base; key ~inputs:[] base; key ~inputs:[ "i"; "" ] base; key ~library:other base ]
+    [ key base; key ~library:bodies base; key ~setup:"r" base; key ~inputs:[] base; key ~inputs:[ "i"; "" ] base; key ~library:other base; key ~library:other_types base ]
     @ List.map changed [ ("| C", "| D"); ("limit ← 1", "limit ← 2"); ("← n\n", "← n + 0\n"); ("1 ⇒ 1", "1 ⇒ 2"); ("\"a\"", "\"b\""); ("limit", "\nlimit") ]
   in
-  check "another key for whatever the evaluator could say otherwise" ~got:(string_of_int (List.length (List.sort_uniq compare keys))) ~wanted:"12";
+  check "another key for whatever the evaluator could say otherwise" ~got:(string_of_int (List.length (List.sort_uniq compare keys))) ~wanted:"13";
   check "the same key for the same program" ~got:(key base) ~wanted:(List.hd keys);
   let native = [ key_of_native "p" ~made:"main" [ "i" ]; key_of_native "p" ~made:"not joined" [ "i" ]; key_of_native "p" ~made:"main" [ "j" ]; key_of_native "q" ~made:"main" [ "i" ] ] in
   check "another key for a program that is made in another way" ~got:(string_of_int (List.length (List.sort_uniq compare native))) ~wanted:"4";

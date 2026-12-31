@@ -1,7 +1,7 @@
 (* The tables of the standard library with the hash beside each key: so only a key that is found gets compared, and one that is the same value not at all.
    Comparing keys was a twentieth of all that the tests cost. The order of the items is that of the standard library, since code is made in this order. *)
 
-type ('k, 'v) t = { mutable size : int; mutable cells : ('k, 'v) cells array; at_first : int }
+type ('k, 'v) t = { mutable size : int; mutable cells : ('k, 'v) cells array; at_first : int; mutable shared : bool (* another table may have the same cells: nothing is written into them *) }
 and ('k, 'v) cells = Empty | Cell of { key : 'k; hash : int; mutable value : 'v; mutable next : ('k, 'v) cells }
 
 external same_text : 'k -> 'k -> int = "tessera_same_text" [@@noalloc]
@@ -17,19 +17,24 @@ module Make = Stdlib.Hashtbl.Make
 let create n =
   let rec above x = if x >= n then x else above (2 * x) in
   let at_first = above 16 in
-  { size = 0; cells = Array.make at_first Empty; at_first }
+  { size = 0; cells = Array.make at_first Empty; at_first; shared = false }
 
 let length t = t.size
 
 let reset t =
   if t.size > 0 || Array.length t.cells > t.at_first then (
     t.size <- 0;
+    t.shared <- false;
     t.cells <- Array.make t.at_first Empty)
 
+(* From here on it is left as it is by whatever is done to a copy, and copies cost next to nothing. Each program that is checked gets copies of the tables of the library, and puts
+   in front of the cells what is its own: to copy the cells too was two thirds of the work for a small program.
+   Who changes such a table while it is gone through may still see an old value. Nobody does. *)
+let share t = t.shared <- true
+
 let copy t =
-  walked := !walked + t.size;
-  let rec cells = function Empty -> Empty | Cell c -> Cell { c with next = cells c.next } in
-  { t with cells = Array.map cells t.cells }
+  share t;
+  { t with cells = Array.copy t.cells }
 
 (* Whoever is going through the table goes on through the old cells. *)
 let grow t =
@@ -46,6 +51,7 @@ let grow t =
         cells.(i) <- part 0 all;
         cells.(i + n) <- part n all))
     old;
+  t.shared <- false;
   t.cells <- cells
 
 let[@inline] place t hash = hash land (Array.length t.cells - 1)
@@ -77,9 +83,18 @@ let add_with t key hash value =
 
 let add t key value = add_with t key (hash key) value
 
+(* The same cells with another value for this key, which is there. *)
+let rec with_value key hash value = function
+  | Empty -> Empty
+  | Cell c -> if same key hash c.key c.hash then Cell { c with value } else Cell { c with next = with_value key hash value c.next }
+
+let rec without key hash = function Empty -> Empty | Cell c -> if same key hash c.key c.hash then c.next else Cell { c with next = without key hash c.next }
+
 let replace t key value =
   let hash = hash key in
-  match cell key hash t.cells.(place t hash) with
+  let i = place t hash in
+  match cell key hash t.cells.(i) with
+  | Cell _ when t.shared -> t.cells.(i) <- with_value key hash value t.cells.(i)
   | Cell c -> c.value <- value
   | Empty -> add_with t key hash value
 
@@ -94,7 +109,7 @@ let remove t key =
           match before with Empty -> t.cells.(i) <- c.next | Cell before -> before.next <- c.next)
         else go here c.next
   in
-  go Empty t.cells.(i)
+  if t.shared then (if cell key hash t.cells.(i) != Empty then (t.size <- t.size - 1; t.cells.(i) <- without key hash t.cells.(i))) else go Empty t.cells.(i)
 
 let iter f t =
   walked := !walked + t.size;

@@ -67,15 +67,17 @@ let maker_setup ~read ~setup modules = digest [ setup; setup_with ~read "machine
 let counted_setup ~read ~setup modules = digest [ setup; setup_with ~read "counted" (counted_files modules) ]
 let key_of_lowered ~setup ~lowered ~inputs = digest (setup :: Marshal.to_string (lowered : Lower.lowered) [] :: inputs)
 
+type library = { functions : (string, Typed.func) Hashtbl.t; types : Types.table; digest : string (* of both *) }
+
 (* Everything that the checker knows of a program, with all of the library, used or not. That is the same for all programs, so its
    digest is made once. *)
-let program_digest ~library (program : Typed.program) =
-  let library_functions, library_digest = library in
-  let own = Hashtbl.fold (fun id f found -> if (match Hashtbl.find_opt library_functions id with Some other -> other == f | None -> false) then found else (id, f) :: found) program.functions [] in
-  let own = List.sort (fun (a, _) (b, _) -> compare a b) own in
-  let table all = List.sort (fun (a, _) (b, _) -> compare a b) (List.of_seq (Hashtbl.to_seq all)) in
-  let text = Marshal.to_string (own, table program.types, table program.constants, program.tests, program.file) [] in
-  digest [ library_digest; text ]
+let program_digest ~library:{ functions; types; digest = of_library } (program : Typed.program) =
+  let own known all =
+    let own = Hashtbl.fold (fun id one found -> if (match Hashtbl.find_opt known id with Some other -> other == one | None -> false) then found else (id, one) :: found) all [] in
+    List.sort (fun (a, _) (b, _) -> compare a b) own
+  in
+  let text = Marshal.to_string (own functions program.functions, own types program.types, own (Hashtbl.create 1) program.constants, program.tests, program.file) [] in
+  digest [ of_library; text ]
 
 (* `inputs`: what the evaluator or the native program does with it. *)
 let key_of_program ~setup ~program ~inputs = digest (setup :: program :: inputs)
@@ -87,7 +89,7 @@ let maker ~setup = maker_setup ~read:source ~setup (Build.read_file "modules.txt
 let counted ~setup = counted_setup ~read:source ~setup (Build.read_file "modules.txt")
 
 (* Some bodies stand in a text of their own. *)
-let library_for_keys (functions : (string, Typed.func) Hashtbl.t) = (functions, digest [ Marshal.to_string functions []; !Typed.stored ])
+let library_for_keys ~types functions = { functions; types; digest = digest [ Marshal.to_string (functions, types) []; !Typed.stored ] }
 
 let started = Unix.gettimeofday ()
 

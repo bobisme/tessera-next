@@ -5,8 +5,8 @@ test/results.ml
 
 == the library does not count for what the evaluator said
 test/results.ml
---   digest [ library_digest; text ]
-++   ignore library_digest; digest [ text ]
+--   digest [ of_library; text ]
+++   ignore of_library; digest [ text ]
 
 == the inputs do not count for what the evaluator said
 test/results.ml
@@ -15,8 +15,18 @@ test/results.ml
 
 == the constants do not count for what the evaluator said
 test/results.ml
--- table program.types, table program.constants, program.tests
-++ table program.types, program.tests
+-- own types program.types, own (Hashtbl.create 1) program.constants, program.tests
+++ own types program.types, program.tests
+
+== the types of the library do not count for what the evaluator said
+test/results.ml
+-- Marshal.to_string (functions, types) []
+++ Marshal.to_string functions []
+
+== the types of a program do not count for what the evaluator said
+test/results.ml
+-- own functions program.functions, own types program.types,
+++ own functions program.functions, (ignore types; 0),
 
 == the key of a program depends on those before it
 test/harness.ml

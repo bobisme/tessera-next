@@ -267,7 +267,7 @@ let is_signed ~says ~given summary =
 let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let found = ref [] in
   let mistake pos format = Printf.ksprintf (fun message -> found := (pos, message) :: !found) format in
-  let known = Hashtbl.create 1024 in
+  let known = Hashtbl.create 64 in
   List.iter (fun summary -> List.iter (fun one -> Hashtbl.replace known one.id one) summary.functions) summaries;
   let find id =
     match Hashtbl.find_opt known id with
