@@ -164,9 +164,9 @@ let library_call env want pos full arguments =
   | Some f -> apply env want pos f arguments
   | None -> error pos "there is no %s, or it is not built yet" (in_std full)
 
-let no_pub key name =
+let no_pub world key name =
   match split_package (fst (split_file key)) with
-  | "", file -> Printf.sprintf "%s.%s has no pub in %s.tes, so other files cannot use it" (plain key) name file
+  | package, file when package = fst (split_package world.file) -> Printf.sprintf "%s.%s has no pub in %s.tes, so other files cannot use it" (plain key) name file
   | package, file -> Printf.sprintf "%s.%s has no pub in %s.tes of the package %s, so other files cannot use it" (shown key) name file package
 
 (* What other languages call the function that makes such a value. *)
@@ -179,7 +179,7 @@ let member env pos typ name =
     match if env.in_library then None else Option.map look (Type_names.type_named env.world pos typ) with
     | Some (Con (key, _)) -> (
         match Hashtbl.find_opt env.world.below (below_id key name) with
-        | Some (_, false) when fst (split_file key) <> env.world.file -> error pos "%s" (no_pub key name)
+        | Some (_, false) when fst (split_file key) <> env.world.file -> error pos "%s" (no_pub env.world key name)
         | found -> Option.map fst found)
     | _ -> None
   in
@@ -362,8 +362,8 @@ let clash env pos name first ~instead =
   let of_any = library_function env ("." ^ name) in
   let below key = library_function env (key ^ "." ^ name) in
   let also words = Some (words, Printf.sprintf "and so does %s of the library" name) in
-  let has words key = Some (words, Printf.sprintf "and the library has %s.%s" (plain key) name) in
-  let with_article key = (if String.contains "AEFIO" key.[0] then "an " else "a ") ^ plain key in
+  let has words key = Some (words, Printf.sprintf "and the library has %s.%s" (type_word env.world key) name) in
+  let with_article key = let word = type_word env.world key in (if String.contains "AEFIOaeio" word.[0] then "an " else "a ") ^ word in
   let one key =
     let words = with_article key in
     match below key with
@@ -374,7 +374,7 @@ let clash env pos name first ~instead =
     (* max(a: Cents, b: Cents) beside Cents(a) < Cents(b), or iterate(a: Cents, …): the call had a meaning without it. *)
     | None -> (
         match of_any with
-        | Some g when List.exists (fun (group, _) -> group = "Ord") g.where -> if has_order env key then Some (words, Printf.sprintf "and %s has an order, so %s of the library takes it too" (plain key) name) else None
+        | Some g when List.exists (fun (group, _) -> group = "Ord") g.where -> if has_order env key then Some (words, Printf.sprintf "and %s has an order, so %s of the library takes it too" (type_word env.world key) name) else None
         (* toJson stands below its type, and impossible takes a text. *)
         | Some { ptypes = first :: _; _ } when (match look first with Var _ -> not (is_json name) | _ -> false) -> also words
         | _ -> None)
@@ -522,7 +522,7 @@ let no_log pos =
 
 let unknown_function env pos name first =
   (match look first with
-  | Con (key, _) when Hashtbl.mem env.world.below (below_id key name) && not (is_there env name key) -> error pos "%s" (no_pub key name)
+  | Con (key, _) when Hashtbl.mem env.world.below (below_id key name) && not (is_there env name key) -> error pos "%s" (no_pub env.world key name)
   | _ -> ());
   match types_with env name with
   | [] when types_with_own env name <> [] ->
@@ -533,7 +533,7 @@ let unknown_function env pos name first =
   | [] when name = "log" -> no_log pos
   | _ when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
   | [] when Hashtbl.mem Parser.ok_ifs pos -> error pos "there is no function okIf; on a line of its own write %s" (Hashtbl.find Parser.ok_ifs pos)
-  | [] -> error pos "there is no function %s%s" name (instead (elsewhere env.world "value" name))
+  | [] -> note_locals env pos; error pos "there is no function %s%s" name (instead ~taken:(taken_by_local env.locals) (elsewhere env.world "value" name))
   | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " (List.map in_std types))
   | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " (List.map in_std types))
 
@@ -584,7 +584,7 @@ let value env want e name =
               else if name = "log" && not (has_owner env name) then no_log e.pos
               else if name = "pi" && not (has_owner env name) then (
                 error e.pos "there is no value pi; write F64.pi")
-              else if not (Lazy.force (snd (in_owners env name)) || has_owner env name) then error e.pos "there is no value %s%s" name (instead (elsewhere env.world "value" name))
+              else if not (Lazy.force (snd (in_owners env name)) || has_owner env name) then (note_locals env e.pos; error e.pos "there is no value %s%s" name (instead ~taken:(taken_by_local env.locals) (elsewhere env.world "value" name)))
               else unknown_function env e.pos name first))
 
 (* A constant that is worked out right now: could it hold a function? Then a call of its name means it, and says that it needs its own value.

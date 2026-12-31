@@ -292,7 +292,7 @@ let keeping_rule program ty tag types ~n ~again =
 
 let no_value program ty =
   let why = match look ty with
-    | Con (key, _) when is_ruled program.types key -> Printf.sprintf "no random value of %s keeps the rule of this type; draw its fields, and make it of them with %s.make" (Types.show ty) (plain key)
+    | Con (key, _) when is_ruled program.types key -> Printf.sprintf "no random value of %s keeps the rule of this type; draw its fields, and make it of them with %s.make" (Types.show ty) (shown key)
     | _ -> Printf.sprintf "no random value of %s keeps the lengths and limits in this type" (Types.show ty)
   in
   call ".stop" [ ty ] [ text why ] ty

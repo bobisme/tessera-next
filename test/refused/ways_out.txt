@@ -12,13 +12,13 @@ g(n: I64) → Result String A ← Ok(a(n)?)
 h(n: Option I64) → Result I64 A ← Ok(n?)
 i(n: I64) → Result I64 A ← a(n)?
 -- 5:31: expected Option I64, got Result I64 A; write toOption(…)
--- 6:23: ? hands on an error of type A, but this function returns I64
--- 7:35: ? hands on an error of type A, but this function returns Result I64 B
--- 8:41: expected (B | C), got A
--- 9:31: expected Result I64 _, got I64; write Ok(…)
+-- 6:23: ? hands on an error of type A, but this function returns I64; write getOr(a(n), other) in place of a(n)?, or match, or let the function return Result I64 A, with Ok(…) around its value
+-- 7:35: ? hands on an error of type A, but this function returns Result I64 B; write getOr(a(n), other) in place of a(n)?, or match, or let the function return Result I64 (B | A)
+-- 8:41: ? hands on an error of type A, but this function returns Result I64 (B | C); write getOr(a(n), other) in place of a(n)?, or match, or let the function return Result I64 (B | C | A)
+-- 9:32: ? stands behind a Result or an Option, and this is I64; leave out the ?
 -- 10:34: expected Result String _, got Result I64 A
 -- 11:38: expected Result I64 _, got Option I64; write okOr(…, error)
--- 12:28: expected Result (Result I64 A) _, got Result I64 A
+-- 12:32: ? takes the value out, and here the whole Result I64 A is wanted; leave out the ?
 
 == ? where nobody is called
 type A ← | Aa
@@ -27,9 +27,9 @@ size ← a(1)?
 type R ← ⟨n: I64 ← a(1)?⟩
 test "a"
   assert a(1)? = 1
--- 3:12: ? hands an error to the caller, and there is none here; write match
--- 4:24: ? hands an error to the caller, and there is none here; write match
--- 6:14: ? hands an error to the caller, and there is none here; write match
+-- 3:12: ? hands an error to the caller, and there is none here; write getOr(a(1), other) in place of a(1)?, or match
+-- 4:24: ? hands an error to the caller, and there is none here; write getOr(a(1), other) in place of a(1)?, or match
+-- 6:14: ? hands an error to the caller, and there is none here; write getOr(a(1), other) in place of a(1)?, or match
 
 == a guard: the condition first, then the value, then the lines below
 f(n: I64) → Option I64 ←
@@ -179,9 +179,9 @@ j(ns: Array I64) → Result I64 A ←
     n + a(n)
     ()
   Ok(1)
--- 6:9: ? hands on an error of type A, but this function returns Result I64 B
--- 11:9: ? hands on an error of type A, but this function returns Result I64 B
--- 16:9: ? hands on an error of type A, but this function returns I64
+-- 6:9: ? hands on an error of type A, but this function returns Result I64 B; write getOr(a(n), other) in place of a(n)?, or match, or let the function return Result I64 (B | A)
+-- 11:9: ? hands on an error of type A, but this function returns Result I64 B; write getOr(a(n), other) in place of a(n)?, or match, or let the function return Result I64 (B | A)
+-- 16:9: ? hands on an error of type A, but this function returns I64; write getOr(a(n), other) in place of a(n)?, or match, or let the function return Result I64 A, with Ok(…) around its value
 -- 20:22: expected Result I64 _, got A
 -- 25:9: expected I64, got Result Unit A; take the value out with getOr(…, other) or match, or write ? behind it to return the error
 
@@ -236,10 +236,10 @@ h(ns: Array I64) → Array I64 ←
     nothing(n)?
   ns
 i(n: I64) → Array Unit ← [a(n)?]
--- 5:9: ? hands on an error of type A, but this function returns I64
--- 10:11: ? hands on an error of type A, but this function returns I64
--- 15:15: ? hands on an error of type Unit, but this function returns Array I64
--- 17:31: ? hands on an error of type A, but this function returns Array Unit
+-- 5:9: ? hands on an error of type A, but this function returns I64; write getOr(a(n), other) in place of a(n)?, or match, or let the function return Result I64 A, with Ok(…) around its value
+-- 10:11: ? hands on an error of type A, but this function returns I64; write getOr(a(m), other) in place of a(m)?, or match, or let the function return Result I64 A, with Ok(…) around its value
+-- 15:15: ? hands on an error of type Unit, but this function returns Array I64; write getOr(nothing(n), other) in place of nothing(n)?, or match, or let the function return Result (Array I64) Unit, with Ok(…) around its value
+-- 17:31: ? hands on an error of type A, but this function returns Array Unit; write getOr(a(n), other) in place of a(n)?, or match, or let the function return Result (Array Unit) A, with Ok(…) around its value
 
 == a constant does not end the function that asks for it
 type A ← | Aa
@@ -250,7 +250,7 @@ g(n: I64) → I64 ← n + other
 other ←
   guard 1 > 0 else 1
   2
--- 4:12: ? hands an error to the caller, and there is none here; write match
+-- 4:12: ? hands an error to the caller, and there is none here; write getOr(a(1), other) in place of a(1)?, or match
 -- 7:3: a guard ends the function around it, and there is none here; write if … then … else …
 
 == a ? in a for with a guard, in a function that returns an Option: a mistake in the value
@@ -317,7 +317,7 @@ f(xs: Array (Array I64)) → Array (Option I64) ← map(xs, x ↦ Some(get(x, 0)
 -- 2:40: expected Array (Option String), got Array I64
 -- 3:45: expected Array String, got Array I64
 -- 4:53: behind [] stands what to read from each item, as in xs[].name; for the array itself leave out the []
--- 7:5: expected Option _, got I64; write Some(…)
+-- 7:6: ? stands behind a Result or an Option, and this is I64; leave out the ?
 
 == ? in a lambda whose result is not known: all of them hand on the same
 a(xss: Array (Array I64)) → I64 ← length(map(xss, xs ↦
@@ -336,5 +336,5 @@ d(xss: Array (Array I64)) → I64 ← length(map(xss, xs ↦
   n + 1))
 -- 3:7: expected Option _, got Result I64 String; write toOption(…)
 -- 7:7: expected Result _ _, got Option I64; write okOr(…, error)
--- 10:7: expected Result _ _, got I64; write Ok(…)
+-- 10:8: ? stands behind a Result or an Option, and this is I64; leave out the ?
 -- 14:5: expected Option _, got I64; write Some(…)

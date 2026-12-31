@@ -251,7 +251,7 @@ let define_rule env functions key (rules : condition list) pos =
   let d = Hashtbl.find table key in
   match d.shape with
   | Types.Record fields when d.ruled || d.makes ->
-      let own = plain key and ty = Con (key, List.map (fun name -> Var name) d.params) in
+      let own = Types.shown key and ty = Con (key, List.map (fun name -> Var name) d.params) in
       let make ty e = { T.e; ty; pos } in
       (* Anew for each of the two: no two functions have the same locals. *)
       let parts () =
@@ -363,7 +363,7 @@ let refuse_opaque env pos key =
         Printf.sprintf "draw what %s.%s takes, as in 'for %s', and call that" own (snd (split_name id)) (String.concat ", " (List.map (fun (a, ty) -> a ^ ": " ^ ty) letters))
     | [] -> "draw something else, and make the value from that"
   in
-  error pos "%s, and a random one could be a value that its functions never make; %s" (opaque_words key) advice
+  error pos "%s, and a random one could be a value that its functions never make; %s" (opaque_words env.world key) advice
 
 (* ---- shrinks n ---- *)
 
@@ -427,6 +427,14 @@ let shrinking (s : signature) own (c : condition) ~params ~number ~before body =
   look_for body;
   (smaller, if !is_there then { body with e = T.Let ({ T.p = T.PName old; pty = i64 }, before (), body) } else body)
 
+(* Which other results this function could have: for the message about a ?. *)
+let other_result id name (promises : promises) =
+  match snd (split_name name) with
+  | _ when promises.results <> [] -> Settled
+  | _ when id = "main" -> Result_only
+  | own when is_json own || own = own_look || not (own.[0] >= 'a' && own.[0] <= 'z') -> Settled
+  | _ -> Any_result
+
 let define world names functions ~library definition =
   let env = start world ~library in
   let another_name = "take another name for one of them" in
@@ -441,7 +449,7 @@ let define world names functions ~library definition =
       once (List.concat_map (fun (p : param) -> names_in p.name) written);
       let outside = env in
       let env = bind env (List.concat_map (fun ((_, names), _) -> names) params) in
-      let own = short ~file:world.file s.id in
+      let own = name_in_promise s.id in
       let sizes =
         match s.sizes with
         | None -> Sizes.nothing
@@ -466,7 +474,7 @@ let define world names functions ~library definition =
       let ensures = List.concat_map (promised env (own ^ " ensures") names s.result) promises.ensures in
       let ensures = sizes.ensures @ List.map (fun (one : T.promise) -> { one with holds = Sizes.in_condition sizes one.holds }) ensures in
       if body.e = Primitive && validates <> [] then error pos "what the runtime has cannot have validates";
-      let body = if body.e = Primitive then None else Some (T.body_of (in_function env.returns (fun () -> expr env s.result body))) in
+      let body = if body.e = Primitive then None else Some (T.body_of (in_function ~other:(other_result s.id name promises) env.returns (fun () -> expr env s.result body))) in
       finish env;
       let body =
         match (promises.shrinks, body) with

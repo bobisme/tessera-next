@@ -396,7 +396,7 @@ let compare_chain env want e first rest =
   match rest with
   | [ (op, second) ] ->
       let need_line ~right ty = need_no_array e first rest (if right then second else first) ty in
-      (match operands ~need_line env (fresh ()) first second with `Same (a, b) -> one op a b | `Own _ | `Items _ -> assert false)
+      (match beside_each_other env first second (fun () -> operands ~need_line env (fresh ()) first second) with `Same (a, b) -> one op a b | `Own _ | `Items _ -> assert false)
   | [ (op1, second); (op2, third) ] ->
       (* The one in the middle is worked out once. *)
       let hint = if is_short_case env second then List.find_opt (fun x -> not (is_short_case env x || is_literal x)) [ first; third ] else None in
@@ -450,7 +450,15 @@ let near env want e first second tolerance =
 
 (* item ∈ all *)
 let contains env want (e : expr) item all =
-  let all = expr env (fresh ()) all in
+  let all =
+    try expr env (fresh ()) all
+    with Mistake _ as mistake when not !asks ->
+      asks := true;
+      (match Fun.protect ~finally:(fun () -> asks := false) (fun () -> attempt env (fun () -> (expr env (fresh ()) item).ty)) with
+      | Ok ty -> need_said env ty (array ty) all
+      | Error _ -> ());
+      raise mistake
+  in
   match look all.ty with
   | Con (name, _) when library_function env (name ^ ".contains") <> None ->
       (* The item comes first in the program, so it is worked out first. *)
@@ -458,7 +466,7 @@ let contains env want (e : expr) item all =
       let own = made "item" in
       let local = { T.e = T.Local own; ty; pos = item.pos } in
       let found = library_call env want e.pos (name ^ ".contains") [ `Done all; `Done local ] in
-      let item = expr env ty item in
+      let item = try expr env ty item with Mistake _ as mistake -> need_other_case ~is_said:true env all item; raise mistake in
       make e bool (T.Let ({ T.p = T.PName own; pty = ty }, item, found))
   | _ ->
       need_inside all;

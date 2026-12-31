@@ -10,8 +10,8 @@ src/check.ml
 
 == the calls in a file are looked at with a walk through all types of the program
 src/check.ml
---let calls = Proven.calls ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared
-++let calls = Proven.calls ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Rules.any_rules shared.table) shared
+--let calls = Proven.calls ~file:one.source.name ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared
+++let calls = Proven.calls ~file:one.source.name ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Rules.any_rules shared.table) shared
 
 == whether a program has operators of its own is asked for each function that shrinks
 src/places.ml

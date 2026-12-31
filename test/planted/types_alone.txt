@@ -66,8 +66,8 @@ src/scope.ml
 
 == a type with more cases is named for a case that is nowhere
 src/files.ml
--- place.pub && place.only_case in
-++ place.pub in
+-- place.pub && place.only_case) in
+++ place.pub) in
 
 == two private types of one name in two files are not told apart
 src/fit.ml

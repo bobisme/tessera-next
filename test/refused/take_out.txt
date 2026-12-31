@@ -38,7 +38,7 @@ a(d: Dict String I64) → Option I64 ← Some(d["a"] + 1)
 b(t: String) → Result I64 NumberError ← Ok(1 + I64.parse(t))
 c(t: String) → Result I64 (NumberError | Problem) ← Ok(1 + I64.parse(t))
 d(xs: Array String) → Result (Array I64) NumberError ← tryMap(xs, x ↦ Ok(I64.parse(x) + 1))
--- 2:44: expected I64, got Option I64; take the value out with getOr(…, other) or match
+-- 2:44: expected I64, got Option I64; take the value out with getOr(…, other) or match, or write ? behind it to return the None
 -- 3:48: expected I64, got Result I64 NumberError; take the value out with getOr(…, other) or match, or write ? behind it to return the error
 -- 4:60: expected I64, got Result I64 NumberError; take the value out with getOr(…, other) or match, or write ? behind it to return the error
 -- 5:74: expected I64, got Result I64 NumberError; take the value out with getOr(…, other) or match, or write ? behind it to return the error

@@ -72,7 +72,7 @@ none(xs: Array String) → Array a ← []
 
 == a ? in a default
 type Flags ← ⟨top: I64 ← I64.parse("1")?⟩
--- 1:40: ? hands an error to the caller, and there is none here; write match
+-- 1:40: ? hands an error to the caller, and there is none here; write getOr(I64.parse("1"), other) in place of I64.parse("1")?, or match
 
 == a type of another file: its defaults see its own names
 limit ← 1

@@ -68,7 +68,7 @@ f(c: Color) → Bool ← c = Some(1)
 type Color ← None | Red
 pick(isFirst: Bool, a: a, b: a) → a ← if isFirst then a else b
 f() → Bool ← pick(true, None, Red) = Color.None
--- 3:31: expected Option _; Red is a case of Color
+-- 3:25: None without a type is the case of Option, and here one of Color is meant; write Color.None
 
 == a case behind an arrow: the value stands in front already
 type Shape ← Circle(I64) | Dot

@@ -1958,7 +1958,7 @@ let limits_asked = ref 0
 (* All conditions at the calls of these functions. `on_limit`: instead, lengths and limits in types, also at the results of these functions, and it gets
    those that are not proven; the rule of a type as well, where a value is made outside of the functions below it. `works_out`: does this rule hold for these values, which
    are written out? `watch`: nothing is asked, but it gets each expression of these functions. `has_rules`: Rules.any_rules of the table. *)
-let calls ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : (expr -> taken_for -> unit) option) ~find ~looked ~table ~has_rules constants (functions : func list) =
+let calls ?(file = "") ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : (expr -> taken_for -> unit) option) ~find ~looked ~table ~has_rules constants (functions : func list) =
   let is_wanted (condition : condition) = (condition.limit <> None) = (on_limit <> None) in
   let has_function = Effects.holds_function table in
   let field ty i =
@@ -2014,6 +2014,7 @@ let calls ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : (expr -> take
         looked g.at.file;
         let env = List.fold_left2 (fun env (pattern, _) value -> bind t env pattern value) (of_types g types) g.params values in
         let one facts (condition : condition) =
+          let condition = { condition with words = Scope.seen_from ~file callee condition.words } in
           let goal = term env condition.test in
           (* At the argument, if it is about one. *)
           let at = match condition.limit with Some { name; _ } -> Option.value ~default:at (List.assoc_opt name places) | None -> at in

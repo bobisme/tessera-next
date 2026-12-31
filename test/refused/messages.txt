@@ -52,9 +52,9 @@ pub half(n: I64) → I64
 pub c() → I64 ← half(0)
 -- a.tes:4:17: half requires n > 0, but n = 0
 -- b.tes:4:17: half requires n > 0, but n = 0
--- 1:5: half requires n > 0, but n = -1
--- 1:23: half requires n > 0, but n = -2
--- 1:41: half requires n > 0, but n = -3
+-- 1:5: self.b.half requires n > 0, but n = -1
+-- 1:23: self.a.half requires n > 0, but n = -2
+-- 1:41: self.b.half requires n > 0, but n = -3
 
 == a constant with a mistake says it once, and not for each that uses it
 a() → I64 ← self.shared.limit

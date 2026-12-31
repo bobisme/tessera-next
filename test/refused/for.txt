@@ -71,7 +71,7 @@ f(xs: Array String) → I64
   for x in xs
     std.io.print(x)?
   1
--- 5:20: ? hands on an error of type IOError, but this function returns I64
+-- 5:20: ? hands on an error of type IOError, but this function returns I64; write getOr(std.io.print(x), other) in place of std.io.print(x)?, or match, or let the function return Result I64 IOError, with Ok(…) around its value
 
 == ? with another error
 f(xs: Array String) → Result I64 String
@@ -80,7 +80,7 @@ f(xs: Array String) → Result I64 String
   for x in xs
     std.io.print(x)?
   Ok(1)
--- 5:20: ? hands on an error of type IOError, but this function returns Result I64 String
+-- 5:20: ? hands on an error of type IOError, but this function returns Result I64 String; write getOr(std.io.print(x), other) in place of std.io.print(x)?, or match, or let the function return Result I64 (String | IOError)
 
 == names of a for end with it
 f(xs: Array I64) → I64 ←

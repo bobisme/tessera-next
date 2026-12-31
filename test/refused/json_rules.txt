@@ -20,7 +20,7 @@ half(state: State) → I64
 i() → I64 ← half(State.Closed) + half(State.Open)
 -- 5:27: this does not cover every case, such as Err(_)
 -- 7:41: expected Result State String, got Result State WordError
--- 8:49: ? hands on an error of type WordError, but this function returns I64
+-- 8:49: ? hands on an error of type WordError, but this function returns I64; write getOr(State.parse(text), other) in place of State.parse(text)?, or match, or let the function return Result I64 WordError, with Ok(…) around its value
 -- 11:1: the value of h does not say its whole type; write it, as in h: Result (Level I64) WordError ← …
 -- 14:15: expected String, got I64
 

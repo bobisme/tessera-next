@@ -225,7 +225,7 @@ let rec type_at env pos old before ty path =
       let wanted = match seen_shape env name parts with Types.Record wanted -> wanted | _ -> [] in
       match List.assoc_opt field wanted with
       | Some ty -> type_at env pos old (before @ [ field ]) ty rest
-      | None -> error pos "%s has no field %s" (plain name) field)
+      | None -> error pos "%s has no field %s" (type_word env.world name) field)
   | field :: _, found ->
       let here = path_text before in
       let has_it ty = match look ty with Con (name, parts) -> (match seen_shape env name parts with Types.Record all -> List.mem_assoc field all | _ -> false) | _ -> false in
@@ -238,9 +238,9 @@ let rec type_at env pos old before ty path =
       | Con (("Option" | "Result"), first :: _) when has_it first -> through ("write " ^ change "map")
       | Con ("Array", [ one ]) when has_it one -> through (Printf.sprintf "for each item write %s, and for one item update(%s.%s, i, %s ↦ …)" (change "map") old here item)
       | Con ("Dict", [ _; value ]) when has_it value -> through ("for each value write " ^ change "mapValues")
-      | Con (key, _) when is_foreign env.world key -> error pos "%s" (opaque_words key)
+      | Con (key, _) when is_foreign env.world key -> error pos "%s" (opaque_words env.world key)
       | Con (("Option" | "Result" | "Array"), item :: _) | Con ("Dict", [ _; item ]) when hidden item <> None ->
-          error pos "%s is of the type %s, and %s" here (show ty) (opaque_words (Option.get (hidden item)))
+          error pos "%s is of the type %s, and %s" here (show ty) (opaque_words env.world (Option.get (hidden item)))
       | Con (key, parts) when key <> "Option" && key <> "Result" && (match seen_shape env key parts with Types.Cases _ -> true | _ -> false) -> through (Printf.sprintf "take %s.%s apart with match, and write the new one behind %s:" old here here)
       | _ -> error pos "%s is of the type %s, which is no record" here (show ty))
 
@@ -289,7 +289,7 @@ let record env want e start fields =
                   | None when start = Defaults && List.mem field defaults -> default env e.pos name parts field ty
                   | None ->
                       let hint = if start = Defaults then "; it has no default" else if List.mem field defaults then "; to take its default, write .. at the end" else "" in
-                      error e.pos "the field %s of %s is missing%s" field (plain name) hint)
+                      error e.pos "the field %s of %s is missing%s" field (type_word env.world name) hint)
               | below -> (
                   match look ty with
                   | Con (inner, parts) ->
@@ -307,7 +307,7 @@ let record env want e start fields =
           and bind own (value : T.expr) body = { body with T.e = T.Let ({ T.p = T.PName own; pty = value.ty }, value, body) } in
           let was = Option.map (fun (pos, (base : T.expr)) -> { base with T.e = T.Local copied; pos }) base in
           let product = product name parts ty wanted was values in
-          if start = Defaults && defaults = [] then error e.pos "no field of %s has a default; leave out the two dots at the end" (plain name);
+          if start = Defaults && defaults = [] then error e.pos "no field of %s has a default; leave out the two dots at the end" (type_word env.world name);
           let inner = List.fold_right (fun (_, own, value) body -> bind own value body) values product in
           (match base with Some (_, base) -> bind copied base inner | None -> inner)
       | _ -> error e.pos "%s" (no_record env ty))
@@ -352,13 +352,13 @@ let field env want (e : expr) value name =
           | Some i -> is e want (snd (List.nth fields i)) (T.Part (value, i))
           | None ->
               no_field env e source value.ty name;
-              error e.pos "%s has no field %s, only %s" (in_std (plain type_name)) name (String.concat ", " (List.map fst fields)))
+              error e.pos "%s has no field %s, only %s" (type_word env.world type_name) name (String.concat ", " (List.map fst fields)))
       | _ ->
           (match Option.map look (inside value.ty) with
           | Some (Con (record, parts) as good) when (match seen_shape env record parts with Record _ -> true | _ -> false) -> mismatch value.pos good value.ty
           | _ -> ());
           no_field env e source value.ty name;
-          if is_foreign env.world type_name then error e.pos "%s, so .%s is not known here; a function is called as %s(value)" (opaque_words type_name) name name;
+          if is_foreign env.world type_name then error e.pos "%s, so .%s is not known here; a function is called as %s(value)" (opaque_words env.world type_name) name name;
           error e.pos "%s has no fields; a function is called as %s(value)" (show value.ty) name)
   | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one" name
   | _ -> error e.pos "%s has no field %s" (show value.ty) name

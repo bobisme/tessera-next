@@ -208,8 +208,9 @@ let file_word world file =
   let package = fst (split_package file) in
   if package <> fst (split_package world.file) then package else "self." ^ own_file file
 
-(* Types with pub stand alone in their package. *)
-let type_word world key = if package_of key <> fst (split_package world.file) then shown key else plain key
+(* Types with pub stand alone in their package; std.date.Date for one of the library. *)
+let type_word world key =
+  if not (String.contains key '/') then Types.in_std (without_mark key) else if package_of key <> fst (split_package world.file) then shown key else plain key
 
 (* cli.Exit for std.cli.Exit, as the library calls it. *)
 let of_std name = if String.starts_with ~prefix:"std." name then String.sub name 4 (String.length name - 4) else name
@@ -227,7 +228,19 @@ let elsewhere world what name =
   in
   own @ List.filter_map in_library modules
 
-let instead = function [] -> "" | all -> "; write " ^ String.concat " or " all
+(* `taken`: what has the name of the package in front of this one here, so that money.cents would be a field of it. The others come first. *)
+let instead ?(taken = fun _ -> None) all =
+  let free, others = List.partition (fun full -> taken full = None) all in
+  let one full = match taken full with Some what -> Printf.sprintf "%s, and give the %s %s another name" full what (List.hd (String.split_on_char '.' full)) | None -> full in
+  match free @ others with [] -> "" | _ -> "; write " ^ String.concat ", or " (List.filter (( <> ) "") (String.concat " or " free :: List.map one others))
+
+(* money.cents where a value has the name money. *)
+let taken_by_local locals full = if Names.mem (List.hd (String.split_on_char '.' full)) locals then Some "value" else None
+
+(* The values around a function or a value that is nowhere: Files looks for it in the packages, and knows only the place. Not for a type: money.Amount means the package,
+   whatever has the name money. *)
+let locals_at : (pos, (string * ty) Names.t) Hashtbl.t = Hashtbl.create 16
+let note_locals env pos = if not (Names.is_empty env.locals) then Hashtbl.replace locals_at pos env.locals
 
 let file_is world key name =
   match Hashtbl.find_opt world.program.types name with Some own -> own = key | None -> not (Hashtbl.mem world.closed key || Hashtbl.mem world.library.types name)
@@ -257,11 +270,11 @@ let need_full ~library pos name =
 
 (* An opaque type of another file: this one does not see what is in it. *)
 let is_foreign world key = is_opaque world.table key && fst (split_file key) <> world.file
-let opaque_words key =
+let opaque_words world key =
   match package_of key with
-  | "" -> Printf.sprintf "%s is opaque: only %s.tes knows what is in it" (plain key) (fst (split_file key))
+  | package when package = fst (split_package world.file) -> Printf.sprintf "%s is opaque: only %s.tes knows what is in it" (plain key) (own_file (fst (split_file key)))
   | package -> Printf.sprintf "%s is opaque: only the package %s knows what is in it" (shown key) package
-let no_record env ty = match look ty with Con (key, _) when is_foreign env.world key -> opaque_words key
+let no_record env ty = match look ty with Con (key, _) when is_foreign env.world key -> opaque_words env.world key
   | Con ("date.Date", _) -> "a Date is made with std.date.Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with std.date.Date.parse"
   | _ -> show ty ^ " is no record"
 
@@ -327,7 +340,7 @@ let giver env key typ =
   match List.sort compare found with (_, words) :: _ -> words | [] -> ""
 
 (* `by`: how the file calls the type, where it tries to make such a value. *)
-let need_seen ?by env pos key = if is_foreign env.world key then error pos "%s%s" (opaque_words key) (match by with Some typ -> giver env key typ | None -> "")
+let need_seen ?by env pos key = if is_foreign env.world key then error pos "%s%s" (opaque_words env.world key) (match by with Some typ -> giver env key typ | None -> "")
 
 (* Has this file a type of its own with the name of one of the library? Then that one has no name here. *)
 let hides env typ = (not env.in_library) && has env.world.program "type" typ
@@ -423,7 +436,7 @@ let no_case ?(making = false) env pos name =
   | Some (other, _) -> List.iter (fun (typ, key) -> need_seen ?by:(if making then Some ((if is_offer other then file_word env.world other.file else own_file other.file) ^ "." ^ typ) else None) env pos key; need_pub other pos "type" typ) (List.sort compare (Hashtbl.fold (fun typ key found -> if case_in env.world.table key own <> None then (typ, key) :: found else found) other.program.types []))
   | None -> need_full ~library:env.in_library pos name);
   match type_key env pos name with
-  | Some key when is_foreign env.world key -> error pos "%s%s" (opaque_words key) (if making then giver env key name else "")
+  | Some key when is_foreign env.world key -> error pos "%s%s" (opaque_words env.world key) (if making then giver env key name else "")
   | Some key when (match (Hashtbl.find env.world.table key).shape with Cases _ -> true | _ -> false) -> error pos "%s is a type; %s" name (the_cases env.world.table key)
   | Some key when record_words env key name <> None -> error pos "%s" (Option.get (record_words env key name))
   | _ -> ( match of_file env.world name with Some (other, own) -> if is_offer other then need_pub other pos "case" own; error pos "there is no case %s in %s.tes" own (own_file other.file) | None -> error pos "there is no case %s" name)
@@ -587,6 +600,16 @@ let short ~file id =
       let package = fst (split_package own) in
       if package <> fst (split_package file) then package ^ "." ^ name
       else if own = file || is_upper_name name then name else Printf.sprintf "self.%s.%s" (own_file own) name
+
+(* The name of a function in what it promises, which is also said where the program stops: total, but p.total for one of a package. *)
+let name_in_promise id =
+  let file = fst (split_file id) in
+  match fst (split_package file) with "" -> short ~file id | package -> package ^ "." ^ short ~file id
+
+(* `total requires n > 0` where another file reads it: self.report.total requires n > 0. *)
+let seen_from ~file id words =
+  let own = name_in_promise id in
+  if String.starts_with ~prefix:(own ^ " ") words then short ~file id ^ String.sub words (String.length own) (String.length words - String.length own) else words
 
 (* May this file call the function of this name below this type? *)
 let is_there env name key =

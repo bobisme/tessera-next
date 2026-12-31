@@ -62,8 +62,8 @@ src/scope.ml
 
 == a pattern hears which function gives an opaque value
 src/scope.ml
--- (opaque_words key) (if making then giver env key name else "")
-++ (opaque_words key) (if making || true then giver env key name else "")
+-- (opaque_words env.world key) (if making then giver env key name else "")
+++ (opaque_words env.world key) (if making || true then giver env key name else "")
 
 == the checker in Tessera takes two letters that have changed places for another word
 programs/compiler/src/records.tes

@@ -97,7 +97,9 @@ type loaded = {
   sources : Check.source list; (* each behind those that it uses *)
   texts : (string * string) list; (* path and contents of each file, for messages *)
   mistakes : (pos * string) list;
-  types : (string, place) Hashtbl.t Lazy.t; (* of all files beside the first one *)
+  types_of : string -> (string, place) Hashtbl.t Lazy.t; (* of all files of this package; of the program, "", beside the first one *)
+  usable : string -> string list; (* the packages that this one may name *)
+  offered : string -> (string, unit) Hashtbl.t; (* what a file such as money@lib offers, Amount.of too; nothing if it cannot be read *)
   packages : (string * string) list; (* those that it uses, also through others, with the folders of their files *)
   rights : Permissions.rights option; (* what they may do; None: there are none *)
 }
@@ -222,7 +224,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
         | [], [] -> None
         | [], place :: _ -> mistake pos (Printf.sprintf "%s has no pub in %s.tes, so other files cannot use it" name place.file); None
         | all, _ ->
-            mistake pos (Printf.sprintf "%s is a type of %s; one of them needs another name" name (String.concat " and " (List.map (fun place -> "self." ^ place.file) all)));
+            mistake pos (Printf.sprintf "%s is a type of %s%s; one of them needs another name" name (String.concat " and " (List.map (fun place -> "self." ^ place.file) all)) (if package = "" then "" else " in the package " ^ package));
             None
     in
     List.filter_map one wanted
@@ -288,28 +290,80 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
       | Error why -> mistake pos (Printf.sprintf "cannot read the file of self.%s: %s" file why)
   in
   visit [ first ] "" path text;
+  (* Each file is parsed once, however many names are missing. *)
+  let known_offers = Hashtbl.create 4 in
+  let offered file =
+    match Hashtbl.find_opt known_offers file with
+    | Some found -> found
+    | None ->
+        let package, own = Types.split_package file in
+        let found = Hashtbl.create 64 in
+        let one = function
+          | Offer { name; _ } | Function { name; pub = true; _ } | Constant { name; pub = true; _ } | RecordType { name; pub = true; _ } | CaseType { name; pub = true; _ } | Alias { name; pub = true; _ } -> Hashtbl.replace found name ()
+          | _ -> ()
+        in
+        Result.iter (fun text -> try List.iter one (Parser.program ~packages:(may_name package) (folder_of package ^ own ^ ending) text) with Mistake _ -> ()) (read_once file);
+        Hashtbl.replace known_offers file found;
+        found
+  in
   (* Said for the whole package, whether this program uses the two types or not. *)
   List.iter
     (fun ((pos : pos), message) ->
       if not (List.mem_assoc pos.file !texts) then Option.iter (fun text -> texts := (pos.file, text) :: !texts) (Result.to_option (read pos.file));
       mistake pos message)
     (twice (Lazy.force types));
-  { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types; packages; rights }
+  { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types_of; usable = may_name; offered; packages; rights }
 
 (* The checked program or all mistakes, and the texts of the files. *)
 let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?on_unused ~read path text =
-  let { sources; texts; mistakes; types; packages; rights } = load ?keep ?disk ?package ?files ~read path text in
-  (* Cents(250) where nothing says the type, and the type is in a file that this one does not name: which one, only the whole package knows. *)
-  let with_type (pos, message) =
-    let only place = place.pub && place.only_case in
+  Hashtbl.reset Scope.locals_at;
+  let { sources; texts; mistakes; types_of; usable; offered; packages; rights } = load ?keep ?disk ?package ?files ~read path text in
+  let package_at (pos : pos) = match List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) packages with Some (package, _) -> package | None -> "" in
+  (* Does its src/lib.tes offer this name? And the function `below` that type? *)
+  let offers package ?below name =
+    let has file name = Hashtbl.mem (offered (Types.in_package package file)) name in
+    has "lib" name && match below with None -> true | Some own -> List.exists (fun place -> has place.file (name ^ "." ^ own)) (Hashtbl.find_all (Lazy.force (types_of package)) name)
+  in
+  (* What has no type in front in a file: a constant or a function cannot have the name of a package that the file uses. *)
+  let own_names = Hashtbl.create 4 in
+  let own_names path =
+    match Hashtbl.find_opt own_names path with
+    | Some found -> found
+    | None ->
+        let found = Hashtbl.create 64 in
+        let one = function Constant { name; _ } -> Hashtbl.replace found name "value" | Function { name; _ } -> Hashtbl.replace found name "function" | _ -> () in
+        List.iter (fun (source : Check.source) -> if source.path = path then List.iter one (Lazy.force source.definitions)) sources;
+        Hashtbl.replace own_names path found;
+        found
+  in
+  (* A name that this file does not have, but the whole package or one that it may use: only here all of them are known, whether the file names them elsewhere or not. *)
+  let with_place ((pos : pos), message) =
+    let package = package_at pos in
+    let taken full =
+      match Hashtbl.find_opt (own_names pos.file) (List.hd (String.split_on_char '.' full)) with
+      | Some what -> Some what
+      | None -> Option.bind (Hashtbl.find_opt Scope.locals_at pos) (fun locals -> Scope.taken_by_local locals full)
+    in
+    let write why = function [] -> (pos, message) | all -> (pos, why ^ Scope.instead ~taken all) in
+    let in_packages ?below name = List.filter_map (fun other -> if offers other ?below name then Some (other ^ "." ^ name) else None) (usable package) in
     match String.split_on_char ' ' message with
-    | [ "there"; "is"; "no"; "case"; name ] when List.exists (fun place -> only place && place.opaque) (Hashtbl.find_all (Lazy.force types) name) ->
-        let place = List.find (fun place -> only place && place.opaque) (Hashtbl.find_all (Lazy.force types) name) in
-        (pos, Printf.sprintf "%s is opaque: only %s.tes knows what is in it" name place.file)
-    | [ "there"; "is"; "no"; "case"; name ] when List.exists only (Hashtbl.find_all (Lazy.force types) name) -> (pos, Printf.sprintf "nothing here says the type of this case; write %s.%s" name name)
+    | [ "there"; "is"; "no"; "case"; name ] -> (
+        let only = List.filter (fun place -> place.pub && place.only_case) in
+        let here = only (Hashtbl.find_all (Lazy.force (types_of package)) name) in
+        let there = List.concat_map (fun other -> if offers other name then List.map (fun place -> (other, place)) (only (Hashtbl.find_all (Lazy.force (types_of other)) name)) else []) (usable package) in
+        match (List.find_opt (fun place -> place.opaque) here, here, List.partition (fun (_, place) -> place.opaque) there) with
+        | Some place, _, _ -> (pos, Printf.sprintf "%s is opaque: only %s.tes knows what is in it" name place.file)
+        | None, _ :: _, _ -> (pos, Printf.sprintf "nothing here says the type of this case; write %s.%s" name name)
+        | None, [], ((other, _) :: _, []) -> (pos, Printf.sprintf "%s.%s is opaque: only the package %s knows what is in it" other name other)
+        | None, [], (_, there) -> write "nothing here says the type of this case" (List.map (fun (other, _) -> other ^ "." ^ name) there))
+    | [ "there"; "is"; "no"; ("type" | "function" | "value"); name ] -> write message (in_packages name)
+    | [ "there"; "is"; "no"; name ] -> (
+        match String.split_on_char '.' name with
+        | [ typ; own ] when Spelling.is_upper typ.[0] -> write message (List.map (fun full -> full ^ "." ^ own) (in_packages ~below:own typ))
+        | _ -> (pos, message))
     | _ -> (pos, message)
   in
-  let checked = if mistakes = [] then Result.map_error (List.map with_type) (Check.program ?helpers ?wanted ?on_call ?on_dropped ?on_unused ~packages ?rights ~file:path sources) else Error mistakes in
+  let checked = if mistakes = [] then Result.map_error (List.map with_place) (Check.program ?helpers ?wanted ?on_call ?on_dropped ?on_unused ~packages ?rights ~file:path sources) else Error mistakes in
   (* A package calls its own types as it writes them: Block, not markdown.Block. *)
   let own_words ((pos : pos), message) =
     match List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) packages with

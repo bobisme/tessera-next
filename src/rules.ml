@@ -199,7 +199,7 @@ let of_type ?(own = numbered) (table : Types.table) ty tag =
     let sizes = List.nth d.sizes tag in
     let local i pos = { T.e = T.Local (own i); ty = snd (List.nth fields i); pos } in
     let value (name, at) = match (is_named name fields, d.length) with Some i, _ -> local i at | None, Some (_, i) -> measure table (local i at) | None, None -> assert false in
-    let who = match d.shape with Cases cases -> made_text table key (fst (List.nth cases tag)) | _ -> plain key in
+    let who = match d.shape with Cases cases -> made_text table key (fst (List.nth cases tag)) | _ -> shown key in
     let one i ((name, _) as field) sized =
       match sized with
       | Some { size = Exactly _; _ } when just_named table field sized <> None && d.length = Some (Option.get (just_named table field sized), i) -> None

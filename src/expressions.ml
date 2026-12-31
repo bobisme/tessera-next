@@ -190,12 +190,16 @@ and plain_expr env want (e : expr) : T.expr =
   | Match (value, arms) ->
       let free = asked_again value in
       let value = expr env (fresh ()) value in
+      let first = ref None and open_ = is_unknown want in
       let arm (a : arm) =
         let pattern, names = pattern env ~free value.ty a.pattern in
         if a.guard <> None then few_combinations a.pattern.ppos pattern;
         let env = bind env names in
         let guard, names = match a.guard with Some guard -> (fun (test, names) -> (Some test, names)) (asked env guard) | None -> (None, []) in
-        { T.pattern; guard; body = expr (bind env names) want a.body; at = a.pattern.ppos }
+        let env = bind env names in
+        let body = try expr env want a.body with Mistake _ as mistake -> Option.iter (fun first -> need_other_case env first a.body) !first; raise mistake in
+        if open_ && !first = None then first := Some body;
+        { T.pattern; guard; body; at = a.pattern.ppos }
       in
       let places = List.map (fun (a : arm) -> a.pattern.ppos) arms in
       let arms = List.map arm arms in
@@ -278,37 +282,37 @@ and plain_expr env want (e : expr) : T.expr =
   | Try value when has_gap value -> error e.pos "in front of this ? stands a function that still waits for the value in its gap; for the first error of many write tryMap(xs, f(_, …))?"
   | Try value when gives_option env ->
       tried := true;
-      or_none env e.pos want (expr env (Con ("Option", [ want ])) value)
+      or_none env e.pos want (in_front_of_try env e.pos want (Con ("Option", [ want ])) value)
   (* In a lambda whose result nobody knows yet, the value says whether it gives an Option. Only where nothing is lost for it: a type that is wanted could be one it needs. *)
-  | Try value when is_unknown want && (match env.returns with Some returns -> is_unknown returns | None -> false) -> (
+  | Try written when is_unknown want && (match env.returns with Some returns -> is_unknown returns | None -> false) -> (
       tried := true;
       let bad = fresh () in
-      let value = expr env (fresh ()) value in
+      let value = expr env (fresh ()) written in
       match look value.ty with
       | Con ("Option", _) when is_unknown (returns_of env) ->
           ignore (unify (returns_of env) (Con ("Option", [ fresh () ])));
           expect value.pos (Con ("Option", [ want ])) value.ty;
           or_none env e.pos want value
-      | _ ->
-          expect value.pos (result want bad) value.ty;
-          if not (unify (returns_of env) (result (fresh ()) bad)) then
-            error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show (Option.value !returns_now ~default:(returns_of env)));
+      | ty ->
+          if inside ty = None && not (is_unknown ty) then no_try e.pos want ty;
+          expect value.pos (result want bad) ty;
+          if not (unify (returns_of env) (result (fresh ()) bad)) then other_error env e.pos written bad;
           hand_on env e.pos want bad value)
-  | Try value -> (
+  | Try written -> (
       tried := true;
       let bad = fresh () in
-      let value = expr env (result want bad) value in
+      let value = in_front_of_try env e.pos want (result want bad) written in
       match env.returns with
-      | None -> error e.pos "? hands an error to the caller, and there is none here; write match"
+      | None -> error e.pos "? hands an error to the caller, and there is none here; %s" (without_try written)
       | Some returns when (match look returns with Con ("Result", [ _; all ]) -> kinds_in env all <> [] | _ -> false) ->
           let all = match look returns with Con (_, [ _; all ]) -> all | _ -> assert false in
-          let value, changed = result_into_kinds ~hand_on:(fun failed -> if env.rounds then leave env want { failed with ty = returns_of env } else make want (T.Try failed)) env e.pos want all value in
+          let value, changed = try result_into_kinds ~hand_on:(fun failed -> if env.rounds then leave env want { failed with ty = returns_of env } else make want (T.Try failed)) env e.pos want all value with Mistake (at, _) when at = e.pos -> other_error env at written bad in
           if changed then value else hand_on env e.pos want bad value
       | Some returns ->
           if not (unify returns (result (fresh ()) bad)) then
             (match look returns with
             | Con ("Result", [ _; wanted ]) when show wanted = show bad -> mismatch e.pos wanted bad
-            | _ -> error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show (Option.value !returns_now ~default:returns)));
+            | _ -> other_error env e.pos written bad);
           hand_on env e.pos want bad value)
   | Primitive -> error e.pos "a lone ? is the whole body of a function"
 
@@ -473,6 +477,31 @@ and or_none env pos want (value : T.expr) : T.expr =
   let arm p body = { T.pattern = { T.p; pty = value.ty }; guard = None; body; at = pos } in
   let some = arm (T.PCase (1, [ { T.p = T.PName own; pty = want } ])) (make (T.Local own)) in
   make (T.Match (value, [ some; arm (T.PCase (0, [])) (leave env want { T.e = T.Case (0, []); ty = returns_of env; pos }) ]))
+
+(* What stands in front of a ?. If it does not fit there, the message is about the ?. *)
+and in_front_of_try env pos want whole (e : expr) =
+  try expr env whole e
+  with Mistake (at, _) as mistake when not !asks ->
+    asks := true;
+    let alone = Fun.protect ~finally:(fun () -> asks := false) (fun () -> attempt env (fun () -> (expr env (fresh ()) e).ty)) in
+    (* The mistake can stand at an arm of it, and is one of the whole value. *)
+    let need_whole ty = if at <> e.pos then mismatch e.pos whole ty in
+    (match alone with
+    | Ok ty when is_unknown ty -> ()
+    | Ok ty when inside ty = None -> no_try pos want ty
+    | Ok ty when (not (is_unknown want)) && show ~exact:true ty = show ~exact:true want ->
+        error pos "? takes the value out, and here the whole %s is wanted; leave out the ?" (show ty)
+    | Ok ty when is_result ty = is_result whole -> ()
+    | Ok ty when is_result ty || gives_option env -> need_whole ty
+    | Ok ty -> (
+        match (!returns_now, env.returns) with
+        | Some returns, Some _ -> (
+            match look returns with
+            | Con ("Result", _) | Unknown _ -> need_whole ty
+            | returns -> error pos "? hands on None, but this function returns %s; %s%s" (show returns) (without_try e) (or_return (Con ("Option", [ returns ])) "Some"))
+        | _ -> error pos "? hands None to the caller, and there is none here; %s" (without_try e))
+    | Error _ -> ());
+    raise mistake
 
 and gives_option env = match Option.map look env.returns with Some (Con ("Option", _)) -> true | _ -> false
 

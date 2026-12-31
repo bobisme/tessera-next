@@ -542,7 +542,7 @@ a ← Meters(3)
 name = "other"
 --- other/src/lib.tes
 pub type Meters ← Meters(I64)
--- app/src/main.tes:1:5: there is no case Meters
+-- app/src/main.tes:1:5: nothing here says the type of this case; write other.Meters
 
 == a file that names a package
 --- app/tessera.toml
@@ -667,7 +667,7 @@ own() → I64 ← 1
 -- p/src/lib.tes:2:13: there is no value zz in x.tes
 -- p/src/lib.tes:3:13: own has no pub in x.tes, so other files cannot use it
 -- p/src/lib.tes:4:13: secret stands below a type in x.tes; with its full name it is T.secret
--- p/src/lib.tes:5:17: T.secret has no pub in x.tes of the package p, so other files cannot use it
+-- p/src/lib.tes:5:17: T.secret has no pub in x.tes, so other files cannot use it
 
 == a package with the name of a module: only std in front means the library
 --- app/tessera.toml
@@ -752,7 +752,7 @@ name = "p"
 pub h(n: I64) → I64
   requires n > 3
   ← n
--- app/src/main.tes:1:13: h requires n > 3, but n = 1
+-- app/src/main.tes:1:13: p.h requires n > 3, but n = 1
 
 == an old line with use for a package
 --- app/tessera.toml
@@ -803,7 +803,7 @@ name = "p"
 --- p/src/lib.tes
 pub type S ← ⟨n: I64⟩
   requires n > 0
--- app/src/main.tes:3:19: S requires n > 0; nothing says that this is so here. Write p.S.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- app/src/main.tes:3:19: p.S requires n > 0; nothing says that this is so here. Write p.S.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
 
 == an effect that comes from another file of the package
 --- app/tessera.toml
@@ -826,3 +826,21 @@ pub w() → Result Unit IOError
   ← std.fs.writeText("a", "b")
 -- p/src/lib.tes:2:29: self.x.w uses fs.write, so i does too; its signature needs 'uses fs.write'
 -- p/src/lib.tes:3:29: i uses fs.write, so j does too; its signature needs 'uses fs.write'
+
+== where a promise of a package is broken when the program runs, its function has the name that the program calls it by
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+main(input: String) → String ← f"{p.h(length(input))}"
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub h(n: I64) → I64
+  requires n > 3
+  ← n
+-- stopped: line 1: p.h requires n > 3, but n = 0
+-- (code 101)

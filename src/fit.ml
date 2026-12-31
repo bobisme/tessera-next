@@ -9,6 +9,11 @@ module T = Typed
 (* What the function or lambda returns that is being checked: a message offers ? only where it helps. *)
 let returns_now : ty option ref = ref None
 
+(* Could it return an Option or a Result of that? Only a definition that nobody has settled the type of: no lambda, no operator, no own toJson. *)
+type other_result = Settled | Result_only (* main *) | Any_result
+
+let other_result = ref Settled
+
 (* I64 for an Option I64 or a Result I64 e. *)
 let inside ty = match look ty with Con ("Option", [ good ]) | Con ("Result", [ good; _ ]) -> Some good | _ -> None
 
@@ -25,6 +30,7 @@ let take_out ty =
     match (look ty, returns) with
     | Con ("Result", [ _; bad ]), Con ("Result", [ _; other ]) when accepts bad (look other) -> " or match, or write ? behind it to return the error"
     | _, Con ("Result", _) -> ", match or okOr(…, error)?"
+    | Con ("Option", _), Con ("Option", _) -> " or match, or write ? behind it to return the None"
     | _ -> " or match"
   in
   "take the value out with getOr(…, other)" ^ last
@@ -73,7 +79,7 @@ let could_have_order env ty =
         | _ when own_operation table name "<" <> None ->
             List.find_map (fun (group, i) -> if group = "Ord" then go (List.nth parts i) else None) (Option.get (own_operation table name "<"))
         | Cases (_ :: _ :: _ as cases) when has_order table name -> List.find_map go (List.concat_map snd cases)
-        | Cases (_ :: _ :: _) -> Some (plain name)
+        | Cases (_ :: _ :: _) -> Some (type_word env.world name)
         | _ -> None)
     | _ -> None
   in
@@ -153,10 +159,11 @@ let is (e : expr) want ty d =
   expect e.pos want ty;
   make e ty d
 
-let in_function returns work =
-  let outer = !returns_now in
+let in_function ?(other = Settled) returns work =
+  let outer = !returns_now and outer_other = !other_result in
   returns_now := returns;
-  Fun.protect ~finally:(fun () -> returns_now := outer) work
+  other_result := other;
+  Fun.protect ~finally:(fun () -> returns_now := outer; other_result := outer_other) work
 
 (* Dot, a case without its type: the place says that. Also None, since another type can have a None too: only if nothing else says the type, it is that of Option. *)
 let is_short env name = is_upper_name name && split_case name = None && not (Names.mem name env.locals)
@@ -181,12 +188,106 @@ let waits env (e : expr) want =
 (* A value whose type an earlier one says. If only the earlier one is an Option or a Result, that is the mistake. *)
 let asks = ref false (* in the second look here, where one more for each of those inside would double at each step *)
 
+(* The cases in this value that stand there without their type and say it themselves: None is that of Option, and Cents(1) one of Cents. *)
+let rec settled_cases env (e : T.expr) =
+  match (e.e, look e.ty) with
+  (* An Option of something known: another item says that it is one. *)
+  | T.Case (_, []), Con ("Option", [ good ]) when not (is_unknown good) -> []
+  | T.Case (tag, parts), Con (key, _) -> (
+      let within = List.concat_map (settled_cases env) parts in
+      match Hashtbl.find_opt env.world.table key with
+      | Some { shape = Cases all; _ } ->
+          let name = fst (List.nth all tag) in
+          if List.mem_assoc name always_short || (List.length all = 1 && name = plain key) then (e.pos, name, key, List.length parts) :: within else within
+      | _ -> within)
+  | T.Array items, _ -> List.concat_map (function T.One item -> settled_cases env item | Spread _ -> []) items
+  | T.Product parts, _ -> List.concat_map (settled_cases env) parts
+  | _ -> []
+
+(* [None, Red] could also have to be [None, Some(Color.Red)], unless something beside it says the type. *)
+let type_is_said = ref false
+
+(* What holds the others then, if one of them is this case. *)
+let holders = [ ("None", "Some"); ("Ok", "Err"); ("Err", "Ok") ]
+
+(* Of [None, Red] the None is that of Option, though Color has a None as well, and Red needs that one. `e` does not fit behind `earlier`: is that why? *)
+let need_other_case ?(is_said = !type_is_said) env (earlier : T.expr) (e : expr) =
+  let rec cases (e : expr) =
+    match e.e with
+    | (Name name | Call ({ e = Name name; _ }, _)) when is_short env name -> [ name ]
+    | Array items -> List.concat_map (function One item -> cases item | Spread _ -> []) items
+    | Tuple parts -> List.concat_map cases parts
+    | _ -> []
+  in
+  let rec keys ty = match look ty with Con (key, parts) -> key :: List.concat_map keys parts | Tuple parts -> List.concat_map keys parts | _ -> [] in
+  match settled_cases env earlier with
+  | [] -> ()
+  | settled ->
+      let outer = !asks in
+      asks := true;
+      let alone = Fun.protect ~finally:(fun () -> asks := outer) (fun () -> attempt env (fun () -> keys (expr env (fresh ()) e).ty)) in
+      let of_names = List.concat_map (fun name -> let mine, library = types_with_case env name in List.map snd (mine @ library)) (cases e) in
+      let wanted = List.sort_uniq compare (of_names @ Result.value alone ~default:[]) in
+      let one (pos, name, key, held) =
+        let mine, _ = types_with_case env name in
+        let holds_as_many other = match case_in env.world.table other name with Some case -> List.length case.parts = held | None -> false in
+        match List.filter (fun (_, other) -> List.mem other wanted && holds_as_many other) mine with
+        | [] -> ()
+        | _ when List.mem key wanted -> ()
+        | others ->
+            let types = String.concat " or " (List.map fst others) in
+            let start = Printf.sprintf "%s without a type is the case of %s, and here one of %s" name (type_word env.world key) types in
+            (match List.assoc_opt name holders with
+            | Some holder when not is_said ->
+                (* Red alone says no type in there, so an example has its full name. *)
+                let example =
+                  let full name = let mine, _ = types_with_case env name in ways env name (List.filteri (fun i _ -> i = 0) (List.filter (fun (_, other) -> List.exists (fun (_, one) -> one = other) others) mine)) in
+                  match e.e with
+                  | Name name when is_short env name -> full name
+                  | Call ({ e = Name name; _ } as f, arguments) when is_short env name -> In_words.in_words { e with e = Call ({ f with e = Name (full name) }, arguments) }
+                  | Name _ | Call _ | Field _ -> In_words.in_words e
+                  | _ -> "…"
+                in
+                error pos "%s could be meant; write %s, or %s(…) around what is one of %s%s" start (ways env name others) holder types
+                  (if example = "…" || example = "" then "" else Printf.sprintf ", as in %s(%s)" holder example)
+            | _ -> error pos "%s is meant; write %s" start (ways env name others))
+      in
+      List.iter one settled
+
+(* `e` was refused, and what stands beside it has the type ty. If it is good as one of `wanted`, this type is what was meant in it. *)
+let need_said env ty wanted (e : expr) =
+  let rec is_known ty = match look ty with Unknown _ -> false | Con (_, parts) | Tuple parts -> List.for_all is_known parts | Fun (params, result) -> List.for_all is_known (result :: params) | Var _ -> true in
+  let under_asks work = asks := true; Fun.protect ~finally:(fun () -> asks := false) (fun () -> attempt env work) in
+  if is_known ty && Result.is_ok (under_asks (fun () -> expr env wanted e)) then (
+    let outer = !type_is_said in
+    type_is_said := true;
+    ignore (Fun.protect ~finally:(fun () -> type_is_said := outer) (fun () -> expr env (fresh ()) e)))
+
+(* The same for two sides of which either can be the one that says too much. *)
+let beside_each_other env (a : expr) (b : expr) work =
+  try work ()
+  with Mistake _ as mistake when not !asks ->
+    let look_at (one : expr) other =
+      asks := true;
+      match Fun.protect ~finally:(fun () -> asks := false) (fun () -> attempt env (fun () -> expr env (fresh ()) one)) with
+      | Ok value -> need_other_case ~is_said:true env value other; need_said env value.ty value.ty other
+      | Error _ -> ()
+    in
+    look_at a b;
+    look_at b a;
+    raise mistake
+
 let after env (earlier : T.expr option) want (e : expr) =
   match earlier with
+  | Some earlier when inside earlier.ty = None && not !asks && settled_cases env earlier <> [] -> (
+      match attempt env (fun () -> expr env want e) with
+      | Ok value -> value
+      | Error (pos, message) -> need_other_case env earlier e; error pos "%s" message)
   | Some earlier when inside earlier.ty <> None && not !asks -> (
       match attempt env (fun () -> expr env want e) with
       | Ok value -> value
       | Error (pos, message) ->
+          need_other_case env earlier e;
           asks := true;
           let alone = Fun.protect ~finally:(fun () -> asks := false) (fun () -> attempt env (fun () -> expr env (fresh ()) e)) in
           (match alone with Ok value when inside value.ty = None -> need_inside earlier | _ -> ());
@@ -265,8 +366,42 @@ let settle env want (value : T.expr) =
   | Con ("Result", [ good; bad ]), Con ("Result", _) when kinds_in env bad <> [] -> fst (result_into_kinds env value.pos good bad value)
   | _ -> value
 
+(* ---- a ? that has no place to go to ---- *)
+
+let no_try pos want ty =
+  let fits = is_unknown want || show ~exact:true want = show ~exact:true ty in
+  error pos "? stands behind a Result or an Option, and this is %s%s" (show ty) (if fits then "; leave out the ?" else "")
+
+let without_try e = let words = In_words.in_words e in Printf.sprintf "write getOr(%s, other) in place of %s?, or match" words words
+
+(* The function could also hand it on, if that is for the function to say. *)
+let or_return ty case =
+  match (!other_result, ty) with
+  | Settled, _ | Result_only, Con ("Option", _) -> ""
+  | _ -> Printf.sprintf ", or let the function return %s, with %s(…) around its value" (show ty) case
+
+(* ? with an error that the function does not return. *)
+let other_error env pos written bad =
+  let returns = look (Option.value !returns_now ~default:(Option.get env.returns)) in
+  let repair =
+    match returns with
+    | _ when is_unknown bad -> without_try written
+    | Con ("Result", [ good; other ]) when not (is_unknown other) ->
+        let kinds ty = match kinds_in env ty with [] -> [ ty ] | some -> some in
+        let missing = List.filter (fun kind -> place_of kind (kinds other) = None) (kinds bad) in
+        let all = kinds other @ missing in
+        let is_open ty = Type_names.variables ty <> [] in
+        let all_words = String.concat " | " (List.map (fun ty -> show ty) all) in
+        without_try written ^ if !other_result = Settled || List.exists is_open all then "" else Printf.sprintf ", or let the function return Result %s (%s)" (show_part ~exact:false good) all_words
+    | Con (("Result" | "Option"), _) -> without_try written
+    | _ -> without_try written ^ or_return (result returns bad) "Ok"
+  in
+  error pos "? hands on an error of type %s, but this function returns %s; %s" (show bad) (show returns) repair
+
 (* The names of values from outside that an expression mentions, each once: parameters, names of the result, constants. *)
 let mentioned env test =
+  (* self.report.limit, as this file writes it. *)
+  let word key = if fst (split_file key) = env.world.file then plain key else if String.contains key '/' then short ~file:env.world.file key else plain key in
   let rec go found (e : T.expr) =
     let found =
       match e.e with
@@ -274,7 +409,7 @@ let mentioned env test =
           match Names.find_opt own env.written with
           | Some name when not (List.mem_assoc name found) -> (name, e) :: found
           | _ -> found)
-      | T.Constant key when not (List.mem_assoc (plain key) found) -> (plain key, e) :: found
+      | T.Constant key when not (List.mem_assoc (word key) found) -> (word key, e) :: found
       | _ -> found
     in
     List.fold_left go found (T.children e)

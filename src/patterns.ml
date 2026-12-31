@@ -111,7 +111,7 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ?(instead = "writ
           match seen_shape env name parts with
           | Record wanted ->
               List.iter
-                (fun (field, _) -> if not (List.mem_assoc field wanted) then error p.ppos "%s has no field %s" (plain name) field)
+                (fun (field, _) -> if not (List.mem_assoc field wanted) then error p.ppos "%s has no field %s" (type_word env.world name) field)
                 fields;
               let inner =
                 List.map

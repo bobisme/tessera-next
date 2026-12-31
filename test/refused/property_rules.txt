@@ -43,7 +43,7 @@ property "a value that only another property has"
   for k: I64
     assert text = ""
 -- 4:14: expected Bool, got I64
--- 7:24: ? hands an error to the caller, and there is none here; write match
+-- 7:24: ? hands an error to the caller, and there is none here; write getOr(I64.parse(text), other) in place of I64.parse(text)?, or match
 -- 11:5: most is a constant; take another name
 -- 15:12: this does not cover every case, such as None
 -- 20:14: = does not work for I64 → I64

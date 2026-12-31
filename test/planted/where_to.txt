@@ -1,0 +1,190 @@
+== ? behind an Option says okOr in a function that gives no Result
+src/expressions.ml
+--             | Con ("Result", _) | Unknown _ -> need_whole ty
+++             | _ when pos.line > 0 -> need_whole ty
+
+== ? offers a new result of the function in a lambda, too
+src/fit.ml
+--   | Settled, _ | Result_only, Con ("Option", _) -> ""
+++   | Result_only, Con ("Option", _) -> ""
+
+== ? offers an Option as the result of main
+src/fit.ml
+--   | Settled, _ | Result_only, Con ("Option", _) -> ""
+++   | Settled, _ -> ""
+
+== an operator could give a Result
+src/definitions.ml
+--   | own when is_json own || own = own_look || not (own.[0] >= 'a' && own.[0] <= 'z') -> Settled
+++   | own when is_json own || own = own_look -> Settled
+
+== a function whose result has a name could give another one
+src/definitions.ml
+--   | _ when promises.results <> [] -> Settled
+++   | _ when promises.results <> [] && id = "" -> Settled
+
+== ? behind a number says Ok
+src/expressions.ml
+--     | Ok ty when inside ty = None -> no_try pos want ty
+++     | Ok ty when inside ty = None -> ()
+
+== ? where the whole Result is wanted does not say so
+src/expressions.ml
+--     | Ok ty when (not (is_unknown want)) && show ~exact:true ty = show ~exact:true want ->
+++     | Ok ty when (not (is_unknown want)) && show ~exact:true ty <> show ~exact:true ty ->
+
+== the errors that the function returns are not among those it could return
+src/fit.ml
+--         let all = kinds other @ missing in
+++         let all = missing in
+
+== a forgotten ? is not offered for an Option
+src/fit.ml
+--     | Con ("Option", _), Con ("Option", _) -> " or match, or write ? behind it to return the None"
+++
+
+== a type of a package that this file does not name is not looked for
+src/files.ml
+--     | [ "there"; "is"; "no"; ("type" | "function" | "value"); name ] -> write message (in_packages name)
+++     | [ "there"; "is"; "no"; ("function" | "value"); name ] -> write message (in_packages name)
+
+== what stands in a package without pub is offered
+src/files.ml
+--           | Offer { name; _ } | Function { name; pub = true; _ }
+++           | Offer { name; _ } | Function { name; _ }
+
+== nobody asks whether the function stands below that type of a package
+src/files.ml
+--  | Some own -> List.exists (fun place -> has place.file (name ^ "." ^ own))
+++  | Some own -> List.exists (fun place -> own <> "" || has place.file (name ^ "." ^ own))
+
+== a file of a package is told of the packages of the program
+src/files.ml
+--     let in_packages ?below name = List.filter_map (fun other -> if offers other ?below name then Some (other ^ "." ^ name) else None) (usable package) in
+++     let in_packages ?below name = List.filter_map (fun other -> if offers other ?below name then Some (other ^ "." ^ name) else None) (usable "") in
+
+== an opaque type of a package is offered as a case
+src/files.ml
+--         | None, [], ((other, _) :: _, []) -> (pos, Printf.sprintf "%s.%s is opaque: only the package %s knows what is in it" other name other)
+--         | None, [], (_, there) ->
+++         | None, [], (others, there) -> let there = others @ there in
+
+== two types in files of a package: nobody says in which one
+src/files.ml
+--  (if package = "" then "" else " in the package " ^ package));
+++  "");
+
+== only the package knows, said to a file of it
+src/scope.ml
+--   | package when package = fst (split_package world.file) -> Printf.sprintf "%s is opaque
+++   | package when package = "" && world.file <> "@" -> Printf.sprintf "%s is opaque
+
+== a type of a package without its package, in a message about a field
+src/scope.ml
+--  else if package_of key <> fst (split_package world.file) then shown key else plain key
+++  else (ignore world; plain key)
+
+== a type of the library without std, in a message about a field
+src/scope.ml
+--   if not (String.contains key '/') then Types.in_std (without_mark key) else
+++   if not (String.contains key '/') then without_mark key else
+
+== a promise of a package without its package
+src/scope.ml
+--   match fst (split_package file) with "" -> short ~file id | package -> package ^ "." ^ short ~file id
+++   short ~file id
+
+== a promise of another file without the file, where the call is certain to break it
+src/promises.ml
+-- Scope.seen_from ~file f.id c.words
+++ (ignore file; c.words)
+
+== a promise of another file without the file, where nothing says that it is kept
+src/proven.ml
+-- words = Scope.seen_from ~file callee condition.words }
+++ words = (ignore file; condition.words) }
+
+== a constant of another file without the file, among the values
+src/fit.ml
+--  else if String.contains key '/' then short ~file:env.world.file key else plain key in
+++  else plain key in
+
+== the make of a type of a package cuts its own words
+src/definitions.ml
+--       let own = Types.shown key and ty = Con (key
+++       let own = plain key and ty = Con (key
+
+== an own None behind ∈ is that of Option, without a word
+src/operators.ml
+-- with Mistake _ as mistake -> need_other_case ~is_said:true env all item; raise mistake in
+++ with Mistake _ as mistake -> raise mistake in
+
+== an own None in a comparison is that of Option, without a word
+src/operators.ml
+--       (match beside_each_other env first second (fun () -> operands ~need_line env (fresh ()) first second) with
+++       (match operands ~need_line env (fresh ()) first second with
+
+== an own None in the first arm is that of Option, without a word
+src/expressions.ml
+--  Option.iter (fun first -> need_other_case env first a.body) !first; raise mistake in
+++  raise mistake in
+
+== Cents(1) in front of a case of Money: Cents is blamed
+src/fit.ml
+--       | Error (pos, message) -> need_other_case env earlier e; error pos "%s" message)
+++       | Error (pos, message) -> error pos "%s" message)
+
+== None is blamed where another item says that it is one of Option
+src/fit.ml
+--   | T.Case (_, []), Con ("Option", [ good ]) when not (is_unknown good) -> []
+++
+
+== a value with the name of the package is in the way, and nobody says so
+src/files.ml
+--       | None -> Option.bind (Hashtbl.find_opt Scope.locals_at pos) (fun locals -> Scope.taken_by_local locals full)
+++       | None -> None
+
+== the same where the file names the package elsewhere
+src/calls.ml
+--   | [] -> note_locals env pos; error pos "there is no function %s%s" name (instead ~taken:(taken_by_local env.locals)
+++   | [] -> note_locals env pos; error pos "there is no function %s%s" name (instead
+
+== a function with the name of the package is in the way, and nobody says so
+src/files.ml
+--  | Function { name; _ } -> Hashtbl.replace found name "function"
+++
+
+== a case that holds another number of values is offered
+src/fit.ml
+--  List.length case.parts = held
+++  List.length case.parts >= min held 0
+
+== where an Option of the type could be meant, only one way is named
+src/fit.ml
+--             | Some holder when not is_said ->
+++             | Some holder when not is_said && e.pos.line < 0 ->
+
+== both ways are named where the item in front of ∈ says the type
+src/operators.ml
+--       | Ok ty -> need_said env ty (array ty) all
+++       | Ok _ -> ()
+
+== both ways are named where the other side says the type
+src/fit.ml
+-- ; need_said env value.ty value.ty other
+++
+
+== the example around what is one of the type has no type in front
+src/fit.ml
+--                   | Name name when is_short env name -> full name
+++
+
+== ? behind an if in brackets: the mistake stands at its arm
+src/expressions.ml
+--   with Mistake (at, _) as mistake when not !asks ->
+++   with Mistake (at, _) as mistake when at = e.pos && not !asks ->
+
+== okOr around one arm in place of the whole value
+src/expressions.ml
+--     let need_whole ty = if at <> e.pos then mismatch e.pos whole ty in
+++     let need_whole ty = if at < e.pos then mismatch e.pos whole ty in

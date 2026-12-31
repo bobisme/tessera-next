@@ -7,6 +7,7 @@ let in_words (e : expr) =
     let all es = String.concat ", " (List.map go es) in
     match e.e with
     | Name name -> name
+    | Member ({ t = TName (typ, []); _ }, name) -> typ ^ "." ^ name
     | Int n -> Int64.to_string n
     | Text text -> quoted text
     | Field (whole, name) -> front whole ^ "." ^ name

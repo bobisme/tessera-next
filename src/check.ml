@@ -388,7 +388,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
           let rule = { (List.hd parts) with e = T.Global (id, types); ty = Fun (List.map (fun (part : T.expr) -> part.ty) parts, result) } in
           Fitting.works_out program { rule with e = T.Call (rule, parts); ty = result }
         in
-        ignore (Proven.calls ~on_limit:(fun one -> found := one :: !found) ~works_out ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared.done_constants (functions @ constants @ tests));
+        ignore (Proven.calls ~file:one.source.name ~on_limit:(fun one -> found := one :: !found) ~works_out ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared.done_constants (functions @ constants @ tests));
         if !found = [] && is_kept one then (
           one.facts <- { one.facts with proven = Some (looked ()) };
           one.changed <- true);
@@ -400,7 +400,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
       | _ ->
           let into_bodies, _, looked = looking one in
           let own = List.filter_map (fun (f : Effects.one) -> Option.map (fun _ -> f.id) f.written) (Lazy.force one.effects).functions in
-          let broken = Promises.check ~find ~looked:into_bodies shared.done_constants own (List.map snd one.facts.constants) (Lazy.force one.rest).tests in
+          let broken = Promises.check ~file:one.source.name ~find ~looked:into_bodies shared.done_constants own (List.map snd one.facts.constants) (Lazy.force one.rest).tests in
           if broken = [] && is_kept one then (
             one.facts <- { one.facts with promises = Some (looked ()) };
             one.changed <- true);
@@ -459,7 +459,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
       | Some (looked, calls) when are_same one looked -> calls
       | _ ->
           let _, at_signatures, looked = looking one in
-          let calls = Proven.calls ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared.done_constants (written one) in
+          let calls = Proven.calls ~file:one.source.name ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared.done_constants (written one) in
           if is_kept one then (
             one.facts <- { one.facts with calls = Some (looked (), calls) };
             one.changed <- true);

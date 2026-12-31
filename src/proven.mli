@@ -18,6 +18,7 @@ val as_function : string -> Typed.expr -> Typed.func
 val of_test : Syntax.pos -> Typed.test -> Typed.func list
 
 val calls :
+  ?file:string ->
   ?on_limit:(Syntax.pos * string -> unit) ->
   ?works_out:(string -> Types.ty list -> Typed.expr list -> [ `Breaks of string | `Holds | `Unknown ]) ->
   ?watch:(Typed.expr -> taken_for -> unit) ->

@@ -166,5 +166,5 @@ h(n: Option I64) → Result I64 String
   validates n > 0 else "low"
   ← Ok(1)
 -- 2:25: expected Result NumberError _, got Result I64 NumberError
--- 6:25: ? hands an error to the caller, and there is none here; write match
+-- 6:25: ? hands an error to the caller, and there is none here; write getOr(I64.parse(n), other) in place of I64.parse(n)?, or match
 -- 9:13: expected I64, got Option I64; take the value out with getOr(…, other) or match

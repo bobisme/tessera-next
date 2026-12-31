@@ -107,11 +107,11 @@ pub checked(n: I64) → I64
   requires n > least
   ← positive(0)
 -- 19:13: h requires small(n) = Ok(n), but n = 9
--- 20:13: f requires self.other.isNear(n, [1, 2, ..self.other.places]), but n = 7, places = [3, 4]
+-- 20:13: f requires self.other.isNear(n, [1, 2, ..self.other.places]), but n = 7, self.other.places = [3, 4]
 -- 20:27: f requires n < step, but n = 2, step = 2
 -- 20:34: f requires n < step, but n = 3, step = 2
--- 21:19: g requires length(xs) = self.other.count, but length(xs) = 2, count = 3
--- 22:13: checked requires n > least, but n = -1, least = 0
+-- 21:19: g requires length(xs) = self.other.count, but length(xs) = 2, self.other.count = 3
+-- 22:13: self.other.checked requires n > least, but n = -1, least = 0
 -- other.tes:10:5: positive requires n > least, but n = 0, least = 0
 
 == the first condition that is broken, its values with types of the caller

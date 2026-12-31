@@ -203,7 +203,7 @@ pub half(n: I64) → I64
   ← n // 2
 g(n: I64) → I64 ← half(n)
 -- other.tes:5:19: half requires n > most - 1
--- 1:71: half requires n > most - 1
+-- 1:71: self.other.half requires n > most - 1
 
 == a guard counts for the next lines, and tests get no hints
 type Order ← In(I64) | Out(I64)

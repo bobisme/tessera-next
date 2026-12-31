@@ -1,0 +1,446 @@
+== ? behind an Option, in a function that gives neither
+f(x: Option I64) → I64 ← x? + 1
+-- app/src/main.tes:1:27: ? hands on None, but this function returns I64; write getOr(x, other) in place of x?, or match, or let the function return Option I64, with Some(…) around its value
+-- > 1: x? ⇒ getOr(x, other) ¦ other = 0
+-- > 1: → I64 ⇒ → Option I64 ¦ return Option I64 AND 1: x? + 1 ⇒ Some(…) ¦ … = x? + 1
+
+== the same in a block
+f(x: Option I64) → I64 ←
+  y ← x?
+  y + 1
+-- app/src/main.tes:2:8: ? hands on None, but this function returns I64; write getOr(x, other) in place of x?, or match, or let the function return Option I64, with Some(…) around its value
+-- > 2: x? ⇒ getOr(x, other) ¦ other = 0
+-- > 1: → I64 ⇒ → Option I64 ¦ return Option I64 AND 3: y + 1 ⇒ Some(…) ¦ … = y + 1
+
+== ? behind an Option, in a function that gives a Result
+f(x: Option I64) → Result I64 String ← Ok(x? + 1)
+-- app/src/main.tes:1:43: expected Result _ _, got Option I64; write okOr(…, error)
+-- > 1: x? ⇒ okOr(…, error)? ¦ okOr(…, error) ¦ … = x ¦ error = "none"
+
+== an Option in a function that gives one: forgotten ?
+f(x: Option I64) → Option I64 ← Some(x + 1)
+-- app/src/main.tes:1:38: expected I64, got Option I64; take the value out with getOr(…, other) or match, or write ? behind it to return the None
+-- > 1: (x + 1) ⇒ (x? + 1) ¦ write ? behind it
+-- > 1: (x + ⇒ (getOr(…, other) + ¦ getOr(…, other) ¦ … = x ¦ other = 0
+
+== ? behind a Result, in a function that gives neither
+f(x: Result I64 String) → I64 ← x? + 1
+-- app/src/main.tes:1:34: ? hands on an error of type String, but this function returns I64; write getOr(x, other) in place of x?, or match, or let the function return Result I64 String, with Ok(…) around its value
+-- > 1: x? ⇒ getOr(x, other) ¦ other = 0
+-- > 1: → I64 ⇒ → Result I64 String ¦ return Result I64 String AND 1: x? + 1 ⇒ Ok(…) ¦ … = x? + 1
+
+== ? behind a Result, in a function that gives an Option
+f(x: Result I64 String) → Option I64 ← Some(x? + 1)
+-- app/src/main.tes:1:45: expected Option _, got Result I64 String; write toOption(…)
+-- > 1: x? ⇒ toOption(…)? ¦ toOption(…) ¦ … = x
+
+== ? with another error
+type E ← A | B
+f(x: Result I64 String) → Result I64 E ← Ok(x? + 1)
+-- app/src/main.tes:2:46: ? hands on an error of type String, but this function returns Result I64 E; write getOr(x, other) in place of x?, or match, or let the function return Result I64 (E | String)
+-- > 2: x? ⇒ getOr(x, other) ¦ other = 0
+-- > 2: → Result I64 E ⇒ → Result I64 (E | String) ¦ return Result I64 (E | String)
+
+== ? with an error that is none of several
+type E ← A | B
+type G ← C | D
+type H ← I | J
+f(x: Result I64 E) → Result I64 (G | H) ← Ok(x? + 1)
+-- app/src/main.tes:4:47: ? hands on an error of type E, but this function returns Result I64 (G | H); write getOr(x, other) in place of x?, or match, or let the function return Result I64 (G | H | E)
+-- > 4: (G | H) ⇒ (G | H | E)
+-- > 4: x? ⇒ getOr(x, other) ¦ other = 0
+
+== ? with several errors, where only one is returned
+type E ← A | B
+type G ← C | D
+f(x: Result I64 (E | G)) → Result I64 E ← Ok(x? + 1)
+-- app/src/main.tes:3:47: ? hands on an error of type (E | G), but this function returns Result I64 E; write getOr(x, other) in place of x?, or match, or let the function return Result I64 (E | G)
+-- > 3: → Result I64 E ⇒ → Result I64 (E | G) ¦ return Result I64 (E | G)
+
+== ? behind what is neither
+f(x: I64) → I64 ← x? + 1
+-- app/src/main.tes:1:20: ? stands behind a Result or an Option, and this is I64; leave out the ?
+-- > 1: x? ⇒ x ¦ leave out the ?
+
+== the same in a function that gives an Option
+f(x: I64) → Option I64 ← Some(x? + 1)
+-- app/src/main.tes:1:32: ? stands behind a Result or an Option, and this is I64; leave out the ?
+-- > 1: x? ⇒ x ¦ leave out the ?
+
+== ? where the whole Result is wanted
+f(x: Result I64 String) → Result I64 String ← x?
+-- app/src/main.tes:1:48: ? takes the value out, and here the whole Result I64 String is wanted; leave out the ?
+-- > 1: x? ⇒ x ¦ leave out the ?
+
+== ? in a lambda: only its value can change, since something else says what it gives
+f(xs: Array (Option I64)) → Array (Option I64) ← filter(xs, x ↦ x? > 1)
+-- app/src/main.tes:1:66: ? hands on None, but this function returns Bool; write getOr(x, other) in place of x?, or match
+-- > 1: x? ⇒ getOr(x, other) ¦ other = 0
+
+== ? in a constant
+x: Option I64 ← Some(1)
+y ← x? + 1
+-- app/src/main.tes:2:6: ? hands None to the caller, and there is none here; write getOr(x, other) in place of x?, or match
+-- > 2: x? ⇒ getOr(x, other) ¦ other = 0
+
+== ? in a test, with a longer value
+test "a"
+  assert I64.parse("1")? = 1
+-- app/src/main.tes:2:24: ? hands an error to the caller, and there is none here; write getOr(I64.parse("1"), other) in place of I64.parse("1")?, or match
+-- > 2: I64.parse("1")? ⇒ getOr(I64.parse("1"), other) ¦ other = 0
+
+== main can give a Result, but no Option
+main() → Unit
+  uses stdout
+  ← std.io.print("a")?
+-- app/src/main.tes:3:22: ? hands on an error of type IOError, but this function returns Unit; write getOr(std.io.print("a"), other) in place of std.io.print("a")?, or match, or let the function return Result Unit IOError, with Ok(…) around its value
+-- > 3: std.io.print("a")? ⇒ getOr(std.io.print("a"), other) ¦ other = ()
+-- > 1: → Unit ⇒ → Result Unit IOError ¦ return Result Unit IOError AND 3: std.io.print("a")? ⇒ Ok(…) ¦ … = std.io.print("a")?
+
+== an Option in main
+x: Option Unit ← None
+main() → Unit ← x?
+-- app/src/main.tes:2:18: ? hands on None, but this function returns Unit; write getOr(x, other) in place of x?, or match
+-- > 2: x? ⇒ getOr(x, other) ¦ other = ()
+
+== an operator gives what it gives
+type Money ← ⟨cents: Option I64⟩
+  (a: Money) < (b: Money) ← a.cents? < 3
+-- app/src/main.tes:2:36: ? hands on None, but this function returns Bool; write getOr(a.cents, other) in place of a.cents?, or match
+-- > 2: a.cents? ⇒ getOr(a.cents, other) ¦ other = 0
+
+== a type of a package, which nothing here says
+a ← Meters(3)
+--- other/src/lib.tes
+pub type Meters ← Meters(I64)
+-- app/src/main.tes:1:5: nothing here says the type of this case; write other.Meters
+-- > 1: Meters ⇒ other.Meters
+
+== a type of a package that this file does not name yet
+a(x: Amount) → I64 ← 1
+--- money/src/lib.tes
+pub Amount
+--- money/src/kinds.tes
+pub type Amount ← ⟨n: I64⟩
+-- app/src/main.tes:1:6: there is no type Amount; write money.Amount
+-- > 1: Amount ⇒ money.Amount
+
+== a function and a constant of such a package
+a() → I64 ← cents(1)
+--- money/src/lib.tes
+pub cents(n: I64) → I64 ← n
+-- app/src/main.tes:1:13: there is no function cents; write money.cents
+-- > 1: cents ⇒ money.cents
+
+== a constant of such a package
+a ← limit
+--- money/src/lib.tes
+pub limit ← 5
+-- app/src/main.tes:1:5: there is no value limit; write money.limit
+-- > 1: limit ⇒ money.limit
+
+== what stands below a type of such a package
+a ← Amount.of(1)
+--- money/src/lib.tes
+pub type Amount ← ⟨n: I64⟩
+  pub of(n: I64) → Amount ← ⟨n⟩
+-- app/src/main.tes:1:5: there is no Amount.of; write money.Amount.of
+-- > 1: Amount.of ⇒ money.Amount.of
+
+== a case of such a type, and a record of one
+a ← Way.Up
+--- money/src/lib.tes
+pub type Way ← Up | Down
+-- app/src/main.tes:1:5: there is no type Way; write money.Way
+-- > 1: Way ⇒ money.Way
+
+== two packages have it
+a(x: Amount) → I64 ← 1
+--- money/src/lib.tes
+pub type Amount ← ⟨n: I64⟩
+--- shop/src/lib.tes
+pub type Amount ← ⟨n: I64⟩
+-- app/src/main.tes:1:6: there is no type Amount; write money.Amount or shop.Amount
+-- > 1: Amount ⇒ money.Amount
+-- > 1: Amount ⇒ shop.Amount
+
+== an own None in an array, beside a case that Option does not have
+type Color ← None | Red
+f(c: Color) → Bool ← c ∈ [None, Red]
+-- app/src/main.tes:2:27: None without a type is the case of Option, and here one of Color is meant; write Color.None
+-- > 2: None ⇒ Color.None
+
+== an own None alone in an array
+type Color ← None | Red
+f(c: Color) → Bool ← c ∈ [None]
+-- app/src/main.tes:2:27: None without a type is the case of Option, and here one of Color is meant; write Color.None
+-- > 2: None ⇒ Color.None
+
+== an own None in arrays that are compared
+type Color ← None | Red
+f(c: Color) → Bool ← [None] = [c]
+-- app/src/main.tes:2:23: None without a type is the case of Option, and here one of Color is meant; write Color.None
+-- > 2: None ⇒ Color.None
+
+== an own None in the first arm
+type Color ← None | Red
+f(n: I64) → Color ←
+  color ← match n
+    1 → None
+    _ → Red
+  color
+-- app/src/main.tes:4:9: None without a type is the case of Option, and here one of Color could be meant; write Color.None, or Some(…) around what is one of Color, as in Some(Color.Red)
+-- > 4: None ⇒ Color.None
+
+== a case with the name of another type, as an argument
+type Cents ← Cents(I64)
+type Money ← Cents(I64) | Free
+pick(c: Bool, a: x, b: x) → x ← if c then a else b
+f(m: Money) → Bool ← pick(true, Cents(1), Free) = m
+-- app/src/main.tes:4:33: Cents without a type is the case of Cents, and here one of Money is meant; write Money.Cents
+-- > 4: Cents ⇒ Money.Cents
+
+== a None that is that of Option, and a mistake
+type Color ← None | Red
+f() → Option I64 ← if true then None else "a"
+-- app/src/main.tes:2:43: expected Option I64, got String
+
+== a type with an order in a package: the name as it is written here
+f(a: p.Kind) → Array p.Kind ← sort([a])
+--- p/src/lib.tes
+pub type Kind ← A | B
+-- app/src/main.tes:1:31: sort does not work for p.Kind; for an order, write < in place of | between the cases of p.Kind, the smallest first
+-- > p/src/lib.tes:1: A | B ⇒ A < B ¦ write < in place of |
+
+== the rule of a type of a package
+f(n: I64) → p.Ruled ← ⟨n⟩
+--- p/src/lib.tes
+pub type Ruled ← ⟨n: I64⟩
+  requires n > 1
+-- app/src/main.tes:1:23: p.Ruled requires n > 1; nothing says that this is so here. Write p.Ruled.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- > 1: → p.Ruled ⇒ → Result p.Ruled String ¦ gives a Result AND 1: ← ⟨n⟩ ⇒ ← mapErr(p.Ruled.make(⟨…⟩), why ↦ f"{why}") ¦ p.Ruled.make(⟨…⟩) ¦ … = n
+
+== a function that promises something about its result keeps it
+f(x: Option I64) → (n: I64)
+  ensures n > 0
+  ← x? + 1
+-- app/src/main.tes:3:6: ? hands on None, but this function returns I64; write getOr(x, other) in place of x?, or match
+-- > 3: x? + 1 ⇒ max(getOr(x, other), 0) + 1 ¦ getOr(x, other) ¦ other = 0
+
+== what a package does not offer is not named
+a() → I64 ← cents(1)
+b ← Amount.hidden(1)
+--- money/src/lib.tes
+cents(n: I64) → I64 ← n
+pub type Amount ← ⟨n: I64⟩
+  hidden(n: I64) → I64 ← n
+-- app/src/main.tes:1:13: there is no function cents
+-- app/src/main.tes:2:5: there is no Amount.hidden
+
+== an opaque type of a package has no case here
+a ← Meters(3)
+--- other/src/lib.tes
+pub opaque type Meters ← Meters(I64)
+pub ofMeters(n: I64) → Meters ← Meters(n)
+-- app/src/main.tes:1:5: other.Meters is opaque: only the package other knows what is in it
+
+== a mistake in a file of a package: that one cannot name what the program can
+a() → I64 ← p.f()
+--- money/src/lib.tes
+pub cents(n: I64) → I64 ← n
+--- p/src/lib.tes
+pub f() → I64 ← cents(1)
+-- p/src/lib.tes:1:17: there is no function cents
+
+== an opaque type of a package, inside of that package
+a() → I64 ← p.f()
+--- p/src/lib.tes
+pub f() → I64 ← self.x.g()
+a(t: T) → I64 ← match t
+  T(n) → n
+--- p/src/x.tes
+pub opaque type T ← T(I64)
+pub g() → I64 ← 1
+-- p/src/lib.tes:3:3: T is opaque: only x.tes knows what is in it
+
+== two files of a package with the same type
+a() → I64 ← p.f()
+--- p/src/lib.tes
+pub f() → I64 ← 1
+g(t: T) → I64 ← 1
+--- p/src/x.tes
+pub type T ← T(I64)
+--- p/src/y.tes
+pub type T ← T(I64)
+-- p/src/lib.tes:2:6: T is a type of self.x and self.y in the package p; one of them needs another name
+-- > p/src/y.tes:1: type T ⇒ type Other ¦ one of them needs another name
+
+== fields of types of a package and of the library
+a(t: p.T) → I64 ← t.zz
+b(t: p.T) → p.T ← ⟨..t, zz: 1⟩
+c(t: p.T) → I64 ← match t
+  ⟨zz⟩ → zz
+d() → p.T ← ⟨m: 1⟩
+e(d: std.date.Date) → I64 ← d.zz
+--- p/src/lib.tes
+pub type T ← ⟨n: I64⟩
+-- app/src/main.tes:1:20: p.T has no field zz, only n
+-- app/src/main.tes:2:29: p.T has no field zz
+-- app/src/main.tes:4:3: p.T has no field zz
+-- app/src/main.tes:5:17: p.T has no field m
+-- app/src/main.tes:6:30: std.date.Date has no field zz, only year, month, day
+
+== the make of a type of a package says what is wrong
+a ← 1
+test "make"
+  assert f"{p.Low.make(⟨n: 0, m: 0⟩)}" = "Err(n: I64[1..])"
+--- p/src/lib.tes
+pub type Low ← ⟨n: I64[1..], m: I64⟩
+  requires m > 2
+-- good
+
+== a None that can be that of Option
+type Color ← None | Red
+f(c: Color) → String ← f"{[None, (Some(c), 1).0, c]}"
+-- app/src/main.tes:2:28: expected Color, got Option Color; take the value out with getOr(…, other) or match
+
+== a parameter has the name of the package
+f(money: I64) → I64 ← cents(money)
+--- money/src/lib.tes
+pub cents(n: I64) → I64 ← n
+-- app/src/main.tes:1:23: there is no function cents; write money.cents, and give the value money another name
+-- > 1: (money: ⇒ (amount: ¦ give the value money another name AND 1: cents(money) ⇒ money.cents(amount) ¦ write money.cents
+
+== a binding has it
+f(n: I64) → I64 ←
+  money ← n + 1
+  cents(money)
+--- money/src/lib.tes
+pub cents(n: I64) → I64 ← n
+-- app/src/main.tes:3:3: there is no function cents; write money.cents, and give the value money another name
+-- > 2: money ⇒ amount ¦ give the value money another name AND 3: cents(money) ⇒ money.cents(amount) ¦ write money.cents
+
+== a binding has it, and the package is named in another function
+f(money: I64) → I64 ← cents(money)
+g(n: I64) → I64 ← money.cents(n)
+--- money/src/lib.tes
+pub cents(n: I64) → I64 ← n
+-- app/src/main.tes:1:23: there is no function cents; write money.cents, and give the value money another name
+-- > 1: (money: ⇒ (amount: ¦ give the value money another name AND 1: cents(money) ⇒ money.cents(amount) ¦ write money.cents
+
+== a constant is missing, beside such a value
+f(money: I64) → I64 ← money + limit
+--- money/src/lib.tes
+pub limit ← 5
+-- app/src/main.tes:1:31: there is no value limit; write money.limit, and give the value money another name
+-- > 1: (money: ⇒ (amount: ¦ give the value money another name AND 1: money + limit ⇒ amount + money.limit ¦ write money.limit
+
+== a constant has the name of the package
+money ← 3
+f() → I64 ← cents(money)
+--- money/src/lib.tes
+pub cents(n: I64) → I64 ← n
+-- app/src/main.tes:2:13: there is no function cents; write money.cents, and give the value money another name
+-- > 1: money ⇒ amount ¦ give the value money another name AND 2: cents(money) ⇒ money.cents(amount) ¦ write money.cents
+
+== a function has it, and a type is missing
+money(n: I64) → I64 ← n
+f(a: Amount) → I64 ← money(1)
+--- money/src/lib.tes
+pub type Amount ← ⟨n: I64⟩
+-- app/src/main.tes:2:6: there is no type Amount; write money.Amount, and give the function money another name
+-- > 1: money ⇒ amount ¦ give the function money another name AND 2: Amount ⇒ money.Amount ¦ write money.Amount AND 2: money(1) ⇒ amount(1) ¦ another name
+
+== two packages, and a value has the name of one
+f(money: I64) → I64 ← cents(money)
+--- money/src/lib.tes
+pub cents(n: I64) → I64 ← n
+--- shop/src/lib.tes
+pub cents(n: I64) → I64 ← n
+-- app/src/main.tes:1:23: there is no function cents; write shop.cents, or money.cents, and give the value money another name
+-- > 1: cents ⇒ shop.cents
+-- > 1: (money: ⇒ (amount: ¦ give the value money another name AND 1: cents(money) ⇒ money.cents(amount) ¦ money.cents
+
+== a value with the name of the package is in nobody's way in front of a type
+f(money: I64) → I64 ← Amount.of(money)
+--- money/src/lib.tes
+pub type Amount ← ⟨n: I64⟩
+  pub of(n: I64) → I64 ← n
+-- app/src/main.tes:1:23: there is no Amount.of; write money.Amount.of
+-- > 1: Amount.of ⇒ money.Amount.of
+
+== a name in another function is in nobody's way
+f(n: I64) → I64 ← cents(n)
+g(money: I64) → I64 ← money
+--- money/src/lib.tes
+pub cents(n: I64) → I64 ← n
+-- app/src/main.tes:1:19: there is no function cents; write money.cents
+-- > 1: cents ⇒ money.cents
+
+== an own Some that holds nothing is not meant by Some(1)
+type Color ← Some | Red
+f(c: Color) → Bool ← c = Some(1)
+-- app/src/main.tes:2:26: Some holds 0 values, not 1
+
+== an own Some that holds as many is
+type Color ← Some(I64) | Red
+f(c: Color) → Bool ← [Some(1)] = [c]
+-- app/src/main.tes:2:23: Some without a type is the case of Option, and here one of Color is meant; write Color.Some
+-- > 2: Some ⇒ Color.Some
+
+== an own None, where an Option of the type could be meant, and is
+type A ← None | X
+i(n: I64) → Option A ←
+  z ← if n = 1 then None else X
+  z
+-- app/src/main.tes:3:21: None without a type is the case of Option, and here one of A could be meant; write A.None, or Some(…) around what is one of A, as in Some(A.X)
+-- > 3: X ⇒ Some(A.X)
+-- > 3: None ⇒ A.None AND 4: z ⇒ Some(z) ¦ Some(…)
+
+== the same, and it is not
+type A ← None | X(I64)
+i(n: I64) → A ←
+  z ← if n = 1 then None else X(3)
+  z
+-- app/src/main.tes:3:21: None without a type is the case of Option, and here one of A could be meant; write A.None, or Some(…) around what is one of A, as in Some(A.X(3))
+-- > 3: None ⇒ A.None
+-- > 2: → A ⇒ → Option A ¦ around what is one of A AND 3: X(3) ⇒ Some(A.X(3))
+
+== an own Err beside a value
+type A ← Err(I64) | X
+i(n: I64) → Result A I64 ←
+  z ← if n = 1 then Err(1) else X
+  z
+-- app/src/main.tes:3:21: Err without a type is the case of Result, and here one of A could be meant; write A.Err, or Ok(…) around what is one of A, as in Ok(A.X)
+-- > 3: X ⇒ Ok(A.X)
+
+== what is beside an argument says that no Option is meant
+type Color ← None | Red
+pick(c: Bool, a: x, b: x) → x ← if c then a else b
+f(m: Color) → Bool ← pick(true, None, Red) = m
+-- app/src/main.tes:3:33: None without a type is the case of Option, and here one of Color is meant; write Color.None
+-- > 3: None ⇒ Color.None
+
+== ? behind an if in brackets
+f(a: Option I64, c: Bool) → I64 ← (if c then a else None)?
+-- app/src/main.tes:1:58: ? hands on None, but this function returns I64; write getOr(…, other) in place of …?, or match, or let the function return Option I64, with Some(…) around its value
+-- > 1: (if c then a else None)? ⇒ getOr(…, other) ¦ … = (if c then a else None) ¦ other = 0
+-- > 1: → I64 ⇒ → Option I64 ¦ return Option I64 AND 1: (if c then a else None)? ⇒ Some(…) ¦ … = (if c then a else None)?
+
+== ? behind a match in brackets
+f(a: Option I64, c: I64) → I64 ←
+  (match c
+    1 → a
+    _ → None)?
+-- app/src/main.tes:4:14: ? hands on None, but this function returns I64; write getOr(…, other) in place of …?, or match, or let the function return Option I64, with Some(…) around its value
+-- > 2: (match c ⇒ getOr((match c ¦ getOr(…, other) AND 4: None)? ⇒ None), 0) ¦ getOr(…, other)
+
+== the same with okOr: around the whole value, not in one arm
+f(a: Option I64, c: Bool) → Result I64 String ← Ok((if c then a else None)?)
+-- app/src/main.tes:1:53: expected Result I64 _, got Option I64; write okOr(…, error)
+-- > 1: (if c then a else None)? ⇒ okOr(…, error)? ¦ okOr(…, error) ¦ … = (if c then a else None) ¦ error = "none"
+
+== and with toOption
+f(a: Result I64 String, c: Bool) → Option I64 ← Some((if c then a else Err("no"))?)
+-- app/src/main.tes:1:55: expected Option I64, got Result I64 String; write toOption(…)
+-- > 1: (if c then a else Err("no"))? ⇒ toOption(…)? ¦ toOption(…) ¦ … = (if c then a else Err("no"))

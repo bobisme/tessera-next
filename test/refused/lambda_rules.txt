@@ -98,14 +98,14 @@ f(xs: Array I64, r: Result I64 String) → Array I64 ← map(xs, x ↦
   y ← r?
   x + y)
 g(xs: Array I64, r: Result I64 String) → I64 ← sum(map(xs, x ↦ x + r?))
--- 2:8: ? hands on an error of type String, but this function returns I64
+-- 2:8: ? hands on an error of type String, but this function returns I64; write getOr(r, other) in place of r?, or match
 -- 4:66: expected Result _ String, got I64; write Ok(…)
 
 == ? hands on an error of another type than the lambda gives
 f(xs: Array I64, r: Result I64 String) → Array (Result I64 Bool) ← map(xs, x ↦ Ok(x + r?))
 g(xs: Array I64, r: Result I64 String, s: Result I64 Bool) → I64 ← length(map(xs, x ↦ Ok(r? + s?)))
--- 1:88: ? hands on an error of type String, but this function returns Result I64 Bool
--- 2:96: ? hands on an error of type Bool, but this function returns Result _ String
+-- 1:88: ? hands on an error of type String, but this function returns Result I64 Bool; write getOr(r, other) in place of r?, or match
+-- 2:96: ? hands on an error of type Bool, but this function returns Result _ String; write getOr(s, other) in place of s?, or match
 
 == hint about ? is for the lambda, not the function around it
 f(xs: Array I64, r: Result I64 String) → Result (Array I64) String ← Ok(map(xs, x ↦ x + r))

@@ -141,7 +141,7 @@ let rec text ty value =
   | _ -> None
 
 (* `own`: the functions of one file, with its constants and tests. Gives the mistakes. *)
-let check ~find ~looked all_constants own constants tests =
+let check ?(file = "") ~find ~looked all_constants own constants tests =
   let found = ref [] in
   let look_at constants = { find; looked; constants; steps = 1000 } in
   let call around pos f types arguments =
@@ -153,7 +153,7 @@ let check ~find ~looked all_constants own constants tests =
     | Some c ->
         let values = List.filter_map shown c.shown in
         let advice = match Option.map (value (look_at (Some all_constants)) locals) c.advice with Some (S text) -> text | _ -> "" in
-        found := (pos, c.words ^ (if values = [] then "" else ", but " ^ String.concat ", " values) ^ advice) :: !found
+        found := (pos, Scope.seen_from ~file f.id c.words ^ (if values = [] then "" else ", but " ^ String.concat ", " values) ^ advice) :: !found
     | None -> ()
   in
   let place around pos xs i =
