@@ -119,3 +119,43 @@ If 1 of 9 is the true share, group A gets 6 or more wrong in only 4 of 100 trial
 - In that case the three rows that compare C with B say nothing either. "At most 2 more wrong" holds almost by itself where hardly anybody makes a mistake, and is no sign that hints are safe.
 - What is told then: tries for each piece and list price of a run in A, B and C, new programs and changes apart, with the spread over the eight agents; how many tries went to a refused length or limit, and how many of these were about right code.
   The marks of the table are used as they are: one try more for each piece than A, 1.3 times the tokens, half a try between B and C.
+
+## Result, 2026-12-30
+
+All 24 ran to the end, 240 pieces, eight agents in each group. The numbers come from `count.py` and `cost.py`, which were written before the first result was looked at.
+
+| | A, without | B, refused | C, hints |
+|---|---|---|---|
+| wrong changes, of 40 | 4 | 5 | 4 |
+| wrong new programs, of 40 | 0 | 0 | 0 |
+| tries for each piece | 1.30 | 2.20 | 1.46 |
+| of these new programs / changes | 1.35 / 1.25 | 1.85 / 2.55 | 1.38 / 1.55 |
+| list price of a run (spread over the agents) | $2.77 (0.19) | $3.58 (0.22) | $3.16 (0.46) |
+
+| against each other, eight pairs with the same order of tasks, 95 % | tries for each piece | list price |
+|---|---|---|
+| B against A | +0.90 (+0.51 to +1.29) | 1.29 times (1.21 to 1.39) |
+| C against A | +0.16 (-0.06 to +0.39) | 1.13 times (0.98 to 1.30) |
+| B against C | +0.74 (+0.38 to +1.09) | 1.14 times (0.98 to 1.33) |
+
+**By the table above:**
+- A has 4 wrong, fewer than 6: **the trial says nothing about the use of lengths, only what they cost.** The rows that compare C with B say nothing either, as written before the first run: 4 against 5 is no sign that hints are safe.
+- What lengths cost if they refuse: just below both marks (one try more, 1.3 times the tokens), and both marks lie within the spread. Hints cost a sixth of these tries.
+- C needs 0.74 tries fewer than B, more than the half that the table asks for.
+- Versions with a refused length or limit: 57 in B, 8 in C, which has 48 with a hint. Without lengths, 25 of the 57 were right, 31 wrong and one did not compile. See below for what the 31 are.
+
+### Not planned
+
+- **All 13 wrong changes are in `delays`, and none is the trap**: shifts and the pay for Sundays are right in all 24. In 12 of them a ship makes its sailings in the order in which it really leaves, where the reference keeps that of the timetable; one differs
+  in the rest between duties for one input of 200. The text does not say which order holds. I had added a sentence there after the last review and did not see this question. So no finished program of the 24 has one of the mistakes that lengths would catch.
+- Of the 57 refused versions in B, 48 were right or differed only by that open question. 8 were wrong or unfinished: four times `summer`, three times `delays`, once `regulars`.
+- **`check` as a list of what is left to do.** In `summer`, four of eight agents in B changed only the number and asked; the message named just the other place, and they repaired it. In A all eight found that place by reading. Both groups ended with 8 of 8 right.
+- 36 of the 57 refusals are in `delays`, 19 of them "too much to work out". Most are about lists of `Index [n]` that a function reads and gives back.
+- In a function with a limit in its signature, agents wrote `impossible` less often: 24 times in A, 10 in B, 6 in C.
+
+### What it does not show
+
+- Whether lengths prevent mistakes. Agents who read the whole program (2,037 lines) did not make these. Not tested: programs too large to read, and long work in which something read earlier is forgotten.
+- Whether hints are safe. Nobody got into the place where that shows.
+- Anything about other models: only Opus 5.6 with effort high ran. The try-outs with Haiku and Sonnet were in A and with small programs.
+- Minutes: other work ran on the PC at the same time, so they are not told here. In the third block the runs got a common limit of memory, which none came near.
