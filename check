@@ -12,6 +12,8 @@
 #   ./check kept SEED COUNT      does check say the same with what it has kept as without? 20,000 changes take four minutes.
 #   ./check tokens SEED COUNT    the lexer in Tessera against the one in OCaml: all .tes files, and COUNT damaged pieces of them
 #   ./check tree SEED COUNT      the same for the parser; ./check library SEED COUNT: as files of the library
+#   ./check fmt SEED COUNT       does tessera fmt keep every program and every comment, and give the same twice? All .tes files, COUNT of them with other
+#                                lines and comments at random places, and 10 × COUNT random changes. 2,000 take a minute.
 #   ./check types SEED COUNT     the types in Tessera against those in OCaml: COUNT files of random steps
 #   ./check checker SEED COUNT   the type checker in Tessera, as far as it is built, the same way: whole programs, and COUNT damaged ones.
 #                                Neither ./check all nor ./land does that. A form that only OCaml has: src/not_in_tessera.ml
@@ -127,6 +129,7 @@ case "$1" in
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
   tokens | tree | library) compiler; limit 120; cd test && exec ../_build/default/test/compare_tokens.exe "$1" "$2" "$3" "$here" ;;
+  fmt) compiler; limit 600; cd test && exec ../_build/default/test/formatted.exe "$2" "$3" "$here" ;;
   types) compiler; limit 120; cd test && exec ../_build/default/test/compare_steps.exe "$2" "$3" "$here" ;;
   checker) compiler; limit 120; cd test && exec ../_build/default/test/compare_checked.exe "$2" "$3" "$here" ;;
   loops) compiler; exec python3 test/state_loops.py "$2" "$3" ;;

@@ -70,13 +70,13 @@ src/parser.ml
 
 == a → in brackets makes a line a case
 src/parser.ml
---       | { token = SIGN ("(" | "[" | "⟨"); _ } -> look (i + 1) (depth + 1)
-++       | { token = SIGN ("(" | "⟨"); _ } -> look (i + 1) depth
+--     | { token = SIGN ("(" | "[" | "⟨"); _ } -> look (i + 1) (depth + 1)
+++     | { token = SIGN ("(" | "⟨"); _ } -> look (i + 1) depth
 
 == an arrow behind ensures is always a case
 src/parser.ml
---       let is_one = match (raw p).token with UPPER ("Some" | "None" | "Ok" | "Err") | LOWER "_" -> is_case () | _ -> false in
-++       let is_one = is_case () in
+--       let is_one = match (raw p).token with UPPER ("Some" | "None" | "Ok" | "Err") | LOWER "_" -> is_case p | _ -> false in
+++       let is_one = is_case p in
 
 == the parser in Tessera takes lines in the column of ensures
 programs/compiler/src/parser.tes
