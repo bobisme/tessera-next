@@ -1,7 +1,7 @@
 == tessera run starts its program as a process of its own
 bin/main.ml
---   Child.become target (Array.of_list (target :: words))
-++   ignore Child.become; let pid = Unix.create_process target (Array.of_list (target :: words)) Unix.stdin Unix.stdout Unix.stderr in match Unix.waitpid [] pid with _, Unix.WEXITED code -> exit code | _ -> exit 134
+--   Child.become target (words target)
+++   ignore Child.become; let pid = Unix.create_process target (words target) Unix.stdin Unix.stdout Unix.stderr in match Unix.waitpid [] pid with _, Unix.WEXITED code -> exit code | _ -> exit 134
 
 == tessera run leaves the file of its program behind
 src/child.ml
@@ -11,7 +11,7 @@ src/child.ml
 
 == tessera run hands no words to its program
 bin/main.ml
---   Child.become target (Array.of_list (target :: words))
+--   Child.become target (words target)
 ++   ignore words; Child.become target [| target |]
 
 == a folder of a process that lives is removed

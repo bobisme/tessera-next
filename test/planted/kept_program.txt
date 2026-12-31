@@ -1,0 +1,94 @@
+== a kept program: the texts of its files do not count
+src/kept_program.ml
+--  && digest_of (Build.try_read path) = digest in
+++  && (ignore digest; true) in
+
+== a kept program: a new file beside the others does not count
+src/kept_program.ml
+-- Some about -> about.files = files_beside path && List.for_all
+++ Some about -> List.for_all
+
+== a kept program: the compiler and the tools do not count
+src/kept_program.ml
+--   Build.digest ([ "1"; setup; path; real ]
+++   ignore setup; Build.digest ([ "1"; path; real ]
+
+== a kept program: settings do not count
+src/kept_program.ml
+--  @ List.sort compare settings)
+++  @ List.filter (( = ) "") settings)
+
+== a kept program: other tools meanwhile do not matter
+src/kept_program.ml
+--  && still () then
+++  && (ignore still; true) then
+
+== a kept program: nobody looks whether it is damaged
+src/kept_program.ml
+--   if size < 8 || Digest.string (key ^ Digest.substring text 0 size) <> String.sub text size 16 then None
+++   if size < 200 || (ignore key; false) then None
+
+== a kept program: that of another path is taken
+src/kept_program.ml
+--   Build.digest ([ "1"; setup; path; real ]
+++   Build.digest ([ "1"; setup; real ]
+
+== a kept program: a pipe is read
+src/kept_program.ml
+--       let is_same (path, digest) = is_ordinary path &&
+++       let is_same (path, digest) =
+
+== a kept program: what is used goes after a week
+src/kept_program.ml
+-- .st_mtime > 86400.0 then
+++ .st_mtime > 86400.0 *. 1000.0 then
+
+== a kept program: nothing ever goes
+src/kept_program.ml
+-- let most_days = 7.0
+++ let most_days = 7000.0
+
+== a kept program: each start builds it anew
+bin/main.ml
+--     Option.iter (fun file -> Child.go_on_as file (words path)) (Kept_program.find ~setup path);
+++     Option.iter (fun file -> Unix.close file) (Kept_program.find ~setup path);
+
+== a kept program: files that were not there are not noted
+src/kept_program.ml
+--   seen := (path, digest_of answer) :: !seen;
+++   if Result.is_ok answer then seen := (path, digest_of answer) :: !seen;
+
+== a kept program: a folder in place of tessera.toml does not matter
+src/kept_program.ml
+--   if List.for_all is_ordinary (manifest @ List.map fst seen)
+++   if List.for_all is_ordinary (List.map fst (List.filteri (fun _ _ -> manifest <> [ "" ]) seen))
+
+== a kept program: the real folder does not count
+src/kept_program.ml
+--   Build.digest ([ "1"; setup; path; real ]
+++   ignore real; Build.digest ([ "1"; setup; path ]
+
+== a kept program: it loses its words
+bin/main.ml
+--  Child.go_on_as file (words path)) (
+++  Child.go_on_as file [| path |]) (
+
+== a kept program: no limit for all together
+src/kept_program.ml
+--       if sum + size > most_bytes || age
+++       if sum + size > most_bytes * 1000 || age
+
+== a kept program: the newest ones go first
+src/kept_program.ml
+-- (List.sort compare (List.filter_map one
+++ (List.sort (fun a b -> compare b a) (List.filter_map one
+
+== a kept program: half of one is left behind
+src/kept_program.ml
+--        with wrong -> (try Sys.remove unfinished with Sys_error _ -> ()); raise wrong);
+++        with wrong -> raise wrong);
+
+== a kept program: a missing tool hides the mistakes in a program
+bin/main.ml
+-- with Build.Failed _ | Unix.Unix_error _ | Sys_error _ -> None in
+++ with Not_found -> None in

@@ -39,3 +39,23 @@ No error of these files ends a build, and nobody waits longer than 40 ms for the
 `TESSERA_KEEP_CODE=0` in front of `tessera` or `./check`: nothing that is kept is used, and nothing is kept. `./check all` may use it. `./check planted` always works
 without it (`test/planted.py` sets the switch), and so does the run on main twice a day, so that a mistake here cannot hide another one for long. The object is the same to the byte with and without: `./check code SEED COUNT` compares all programs here,
 random ones and random changes, eight processes at once and with damage; a little of it is in the suite (`test/parts/same_code.ml`).
+
+## The whole program of `tessera run`
+
+If nothing has changed, nobody needs to check it either (`src/kept_program.ml`). One file for each program in `~/.cache/tessera/programs`: the finished program, and behind it
+what the compiler read to make it. The start reads those files again and compares their digests; then this process goes on as the kept program.
+
+- **In the name of the file:** the compiler, the object writer, the runtime, the linker and its words (`Build.setup`), the path as it was given and the real folder, and every variable
+  that begins with `TESSERA_` or `LD`.
+- **Compared at each start:** the digest of each file that the compiler asked for, also of those that were not there, such as `tessera.toml`; and the names of the `.tes` files beside
+  the first one, since one more can say a type twice. A pipe is never read for this.
+- **Not kept:** a program with a mistake, one during whose build somebody made another tool, and one whose `tessera.toml` or other file is a folder or a pipe.
+- A digest over all of it, with its name, says whether it is damaged. What nobody started for a week goes, and the oldest ones above 500 MB.
+
+| `tessera run`, best of 25, ms | nothing kept | after an edit | nothing changed |
+|---|---|---|---|
+| `scores`, 15 lines | 12.1 | 9.7 | 2.7 |
+| `tickets`, 291 lines | 44.3 | 21.0 | 2.8 |
+| the compiler in Tessera, 45 files | 250 | 118 | 3.3 |
+
+Measured on 2026-12-30 on a busy PC, until the program has ended; the edit is one more function that nobody calls.

@@ -23,7 +23,7 @@ let usage =
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n\n\
    TESSERA_CACHE_LIMIT=10GB      how much check may keep in ~/.cache/tessera/checked, for all projects; 4GB without it\n\
-  \ TESSERA_KEEP_CODE=0          make all machine code anew, and keep none in ~/.cache/tessera/code\n"
+  \ TESSERA_KEEP_CODE=0          make all machine code anew, and keep none, nor the programs of run (~/.cache/tessera/code and programs)\n"
 
 (* Of each mistake the line, and a mark below the place. The lines of a file are looked for once, however many mistakes it has. *)
 let report texts mistakes =
@@ -46,10 +46,10 @@ let report texts mistakes =
 (* Below this size, nothing is kept: checking the library takes longer than the program. *)
 let large = 100_000
 
-let load_with_texts ?(all = false) ?whole ?on_call ?on_dropped ?on_unused path =
+let load_with_texts ?(all = false) ?(read = Build.try_read) ?whole ?on_call ?on_dropped ?on_unused path =
   (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
-  let text = match Build.try_read path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
-  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ?on_unused ~read:Build.try_read path text with
+  let text = match read path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
+  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ?on_unused ~read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       report texts mistakes;
@@ -58,7 +58,7 @@ let load_with_texts ?(all = false) ?whole ?on_call ?on_dropped ?on_unused path =
       report [] [ (pos, message) ];
       exit 1
 
-let load ?all ?whole path = fst (load_with_texts ?all ?whole path)
+let load ?all ?read ?whole path = fst (load_with_texts ?all ?read ?whole path)
 
 (* With hints. The program compiles all the same. *)
 let check ~all path =
@@ -93,10 +93,27 @@ let start ~read folder words functions =
   Sys.remove target;
   match status with Unix.WEXITED code -> code | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 134
 
-let run_program words functions =
-  let target = Filename.concat (Leftovers.folder "run") "program" in
-  Build.link functions target;
-  Child.become target (Array.of_list (target :: words))
+(* As it was kept, if nothing has changed. *)
+let run_program path words =
+  let words program = Array.of_list (program :: words) in
+  let build ~read ~keep =
+    let program = load ~read path in
+    need_main program path;
+    let target = Filename.concat (Leftovers.folder "run") "program" in
+    Build.link (Lower.run program) target;
+    keep target;
+    Child.become target (words target)
+  in
+  (* First the times of the tools and then their digests: if somebody builds them in between, the times are others at the end. None: a tool is missing. The build says
+     so, behind the mistakes in the program. *)
+  let tools () = try let versions = Build.versions () in Some (versions, Kept_program.setup ()) with Build.Failed _ | Unix.Unix_error _ | Sys_error _ -> None in
+  match if Kept_program.is_on () && Kept_program.is_ordinary path then tools () else None with
+  | None -> build ~read:Build.try_read ~keep:ignore
+  | Some (_, setup) as before ->
+      Option.iter (fun file -> Child.go_on_as file (words path)) (Kept_program.find ~setup path);
+      let seen = ref [] in
+      let files = Kept_program.files_beside path in
+      build ~read:(Kept_program.noted seen) ~keep:(fun target -> Kept_program.keep ~setup ~files ~still:(fun () -> tools () = before) path !seen target)
 
 (* What stands in front of -- is for us, the rest for the program. *)
 let explain_run path rest =
@@ -219,9 +236,7 @@ let main () =
     | [ "check"; path ] -> check ~all:false path
     | [ "check"; path; "--all" ] | [ "check"; "--all"; path ] -> check ~all:true path
     | "run" :: path :: (([] | "--" :: _) as rest) ->
-        let program = load path in
-        need_main program path;
-        run_program (match rest with [] -> [] | _ :: words -> words) (Lower.run program)
+        run_program path (match rest with [] -> [] | _ :: words -> words)
     | [ "build"; path; "-o"; target ] ->
         let program = load path in
         need_main program path;

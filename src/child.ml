@@ -19,6 +19,11 @@ let start ?(seconds = 0) program words environment from out err =
   | pid when pid > 0 -> pid
   | wrong -> failed "start" program wrong
 
+(* This process goes on as the program in this file. Comes back only if that is not possible, as on a disk where nothing may be started. *)
+let go_on_as file words =
+  flush_all ();
+  ignore (become_file file words)
+
 (* This process goes on as this program, whose file is deleted first, with the folder around it. So there is nobody in between: whatever ends
    this process ends the program, once, and whoever waits for it sees how the program ended. *)
 let become program words =

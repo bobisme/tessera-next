@@ -21,13 +21,13 @@ src/files.ml
 
 == from inside of src/ the package is not found
 src/manifest.ml
---   if is_written || Filename.basename (real here) = folder then
-++   if is_written then
+--   if not (is_written || Filename.basename (real (if inside = "" then Filename.current_dir_name else inside)) = folder) then None
+++   if not is_written then None
 
 == a link that is called src counts as the folder behind it
 src/manifest.ml
---   if is_written || Filename.basename (real here) = folder then
-++   if ignore is_written; Filename.basename (real here) = folder then
+--   if not (is_written || Filename.basename (real (if inside = "" then Filename.current_dir_name else inside)) = folder) then None
+++   if not (ignore is_written; Filename.basename (real (if inside = "" then Filename.current_dir_name else inside)) = folder) then None
 
 == an old program of several files needs the package of today
 src/compare.ml

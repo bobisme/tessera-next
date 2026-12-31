@@ -135,24 +135,27 @@ let somewhere = Package (file, "[package]\nname = \"somewhere\"\n")
 (* Something else than a file, such as a pipe, could keep the compiler waiting. *)
 let is_something_else path = match Unix.stat path with { st_kind = S_REG; _ } -> false | _ -> true | exception Unix.Unix_error _ -> false
 
-(* `inside`: the folder of a file, "" or with a / at its end. *)
+(* Where the tessera.toml of a file has to be, if it stands in a folder src/. `inside`: the folder of the file, "" or with a / at its end. *)
+let place inside =
+  let is_written = inside <> "" && Filename.basename inside = folder in
+  if not (is_written || Filename.basename (real (if inside = "" then Filename.current_dir_name else inside)) = folder) then None
+  else if inside = folder ^ "/" then Some file
+  else if String.ends_with ~suffix:("/" ^ folder ^ "/") inside then Some (String.sub inside 0 (String.length inside - String.length folder - 1) ^ file)
+  else Some (inside ^ "../" ^ file)
+
 let around ~read inside =
   let is_missing why = String.ends_with ~suffix:"No such file or directory" why || String.ends_with ~suffix:"Not a directory" why in
   let none what = None_here ("self is the package of this file, and there is none: " ^ what) in
   let lines above = Printf.sprintf "the two lines [package] and name = \"%s\"" (name_for (Filename.basename (real above))) in
-  let is_written = inside <> "" && Filename.basename inside = folder in
   let here = if inside = "" then Filename.current_dir_name else inside in
-  if is_written || Filename.basename (real here) = folder then
-    let path =
-      if inside = folder ^ "/" then file
-      else if String.ends_with ~suffix:("/" ^ folder ^ "/") inside then String.sub inside 0 (String.length inside - String.length folder - 1) ^ file
-      else inside ^ "../" ^ file
-    in
+  match place inside with
+  | Some path -> (
     if is_something_else path then None_here (Printf.sprintf "self is the package of this file, but its %s is no file with text" path)
     else
       match read path with
       | Ok text -> Package (path, text)
       | Error why when is_missing why -> none (Printf.sprintf "write %s with %s" path (lines (Filename.dirname path)))
-      | Error why -> None_here ("self is the package of this file, but it cannot be read: " ^ why)
-  else if Sys.file_exists (inside ^ file) then none (Printf.sprintf "the files of a package stand in the folder %s/ beside %s, so move them there" folder file)
+      | Error why -> None_here ("self is the package of this file, but it cannot be read: " ^ why))
+  | None ->
+  if Sys.file_exists (inside ^ file) then none (Printf.sprintf "the files of a package stand in the folder %s/ beside %s, so move them there" folder file)
   else none (Printf.sprintf "put its files into a folder %s/, and beside that %s with %s" folder file (lines here))

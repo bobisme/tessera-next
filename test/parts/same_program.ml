@@ -1,0 +1,203 @@
+(* The finished program that tessera run keeps: src/kept_program.ml. *)
+
+open Tessera
+open Harness
+
+let work () =
+  let home = Filename.concat folder "programs-home" and before = Option.value ~default:"" (Sys.getenv_opt "XDG_CACHE_HOME") in
+  let was = Option.value ~default:"" (Sys.getenv_opt "TESSERA_KEEP_CODE") in
+  Unix.putenv "XDG_CACHE_HOME" home;
+  Unix.putenv "TESSERA_KEEP_CODE" "1";
+  let package = Filename.concat folder "whole" in
+  let src = Filename.concat package "src" in
+  let main = Filename.concat src "main.tes" and other = Filename.concat src "other.tes" and manifest = Filename.concat package "tessera.toml" in
+  let program = Filename.concat folder "linked" in
+  let good () =
+    Build.make_folder src;
+    Build.write_file main "main(input: String) → String ← f\"{self.other.n}\\n\"\n";
+    Build.write_file other "pub n ← 1\n";
+    Build.write_file manifest "[package]\nname = \"whole\"\n"
+  in
+  let read path =
+    let seen = ref [] and files = Kept_program.files_beside path in
+    let read = Kept_program.noted seen in
+    (match read path with
+    | Ok text -> ( match Files.program ~read path text with Ok _, _ -> () | Error ((_, why) :: _), _ -> failwith why | Error [], _ -> failwith "refused")
+    | Error why -> failwith why);
+    (files, !seen)
+  in
+  Build.write_file program "the program";
+  let keep ?(still = true) path = let files, seen = read path in Kept_program.keep ~setup:"setup" ~files ~still:(fun () -> still) path seen program in
+  let found ?(setup = "setup") path =
+    match Kept_program.find ~setup path with
+    | None -> "new"
+    | Some file ->
+        ignore (Unix.lseek file 0 Unix.SEEK_SET);
+        let text = really_input_string (Unix.in_channel_of_descr file) 11 in
+        Unix.close file;
+        if text = "the program" then "kept" else "wrong"
+  in
+  let check name ~got ~wanted = check ("a kept program: " ^ name) ~got ~wanted in
+  good ();
+  check "at first" ~got:(found main) ~wanted:"new";
+  keep main;
+  check "nothing has changed" ~got:(found main) ~wanted:"kept";
+  check "another compiler" ~got:(found ~setup:"other" main) ~wanted:"new";
+  check "the same file by another path" ~got:(found (Filename.concat src "../src/main.tes")) ~wanted:"new";
+  Unix.putenv "TESSERA_JOINS" "0";
+  let with_setting = found main in
+  Unix.putenv "TESSERA_JOINS" "";
+  let empty = found main in
+  check "another setting" ~got:(with_setting ^ " " ^ empty) ~wanted:"new new";
+  (* That one stays set, so what follows is kept with it. *)
+  let change name work wanted = good (); keep main; let first = found main in work (); check name ~got:(first ^ " " ^ found main) ~wanted:("kept " ^ wanted) in
+  let write path text () = Build.write_file path text in
+  change "its text" (write main "main(input: String) → String ← \"\"\n") "new";
+  change "the text of another file" (write other "pub n ← 2\n") "new";
+  change "the same text once more" (write other "pub n ← 1\n") "kept";
+  change "another file is gone" (fun () -> Sys.remove other) "new";
+  let more = Filename.concat src "more.tes" in
+  change "one more file" (write more "type T ← ⟨a: I64⟩\n") "new";
+  Sys.remove more;
+  change "a file that is no program" (write (Filename.concat src "notes.txt") "a") "kept";
+  change "the package" (write manifest "[package]\nname = \"other\"\n") "new";
+  change "no package" (fun () -> Sys.remove manifest) "new";
+  (* Whoever reads the pipe gets the same text. *)
+  let writer = ref 0 in
+  let pipe () =
+    Sys.remove other;
+    Unix.mkfifo other 0o600;
+    flush_all ();
+    match Child.fork () with
+    | 0 ->
+        let rec wait tries =
+          match Unix.openfile other [ Unix.O_WRONLY; Unix.O_NONBLOCK ] 0 with
+          | file -> ignore (Unix.write_substring file "pub n ← 1\n" 0 (String.length "pub n ← 1\n"))
+          | exception Unix.Unix_error _ -> if tries > 0 then (Unix.sleepf 0.01; wait (tries - 1))
+        in
+        wait 300;
+        Unix._exit 0
+    | pid -> writer := pid
+  in
+  change "a pipe in place of a file" pipe "new";
+  Unix.kill !writer Sys.sigkill;
+  ignore (Unix.waitpid [] !writer);
+  (* A file without a package, and then there is one. Nothing else changes. *)
+  Sys.remove other;
+  good ();
+  let alone = Filename.concat src "alone.tes" in
+  Build.write_file alone "main(input: String) → String ← \"a\"\n";
+  Sys.remove manifest;
+  keep alone;
+  let first = found alone in
+  good ();
+  check "a package where there was none" ~got:(first ^ " " ^ found alone) ~wanted:"kept new";
+  (* A folder there says nothing of what a file would say. *)
+  Sys.remove manifest;
+  (* What was kept without a package would be right again at the end. *)
+  Sys.remove (Filename.concat (Kept_program.folder ()) (Kept_program.key ~setup:"setup" alone));
+  Sys.mkdir manifest 0o700;
+  keep alone;
+  let with_folder = found alone in
+  Sys.rmdir manifest;
+  Unix.mkfifo manifest 0o600;
+  keep alone;
+  let with_pipe = found alone in
+  Sys.remove manifest;
+  check "a package file that is none" ~got:(with_folder ^ " " ^ with_pipe ^ " " ^ found alone) ~wanted:"new new new";
+  Sys.remove alone;
+  (* The same path, and then it leads to another folder with the same files. *)
+  good ();
+  let plain = Filename.concat package "plain" and link = Filename.concat package "link" in
+  Sys.mkdir plain 0o700;
+  List.iter (fun file -> Build.write_file (Filename.concat plain (Filename.basename file)) (Build.read_file file)) [ main; other ];
+  Unix.symlink "src" link;
+  let through = Filename.concat link "main.tes" in
+  keep through;
+  let first = found through in
+  Sys.remove link;
+  Unix.symlink "plain" link;
+  check "another folder behind the link" ~got:(first ^ " " ^ found through) ~wanted:"kept new";
+  (* Other tools than when the compiler began. *)
+  let kept_in = Filename.concat home "tessera/programs" in
+  let kept () = List.filter (fun name -> name <> "cleaned") (Array.to_list (Sys.readdir kept_in)) in
+  List.iter (fun name -> Sys.remove (Filename.concat kept_in name)) (kept ());
+  keep ~still:false main;
+  check "other tools meanwhile" ~got:(found main) ~wanted:"new";
+  (* Damage. *)
+  keep main;
+  check "one file for each program" ~got:(keep main; string_of_int (List.length (kept ()))) ~wanted:"1";
+  let file = Filename.concat kept_in (List.hd (kept ())) in
+  let text = Build.read_file file in
+  let after text = Build.write_file file text; found main in
+  let damaged = List.concat (List.init (String.length text) (fun i -> [ String.sub text 0 i; String.mapi (fun k c -> if k = i then Char.chr (Char.code c lxor 1) else c) text ])) in
+  check "damaged or cut off" ~got:(String.concat " " (List.sort_uniq compare (List.map after damaged))) ~wanted:"new";
+  check "whole again" ~got:(after text) ~wanted:"kept";
+  Sys.remove file;
+  Unix.mkfifo file 0o600;
+  check "a pipe among the kept ones" ~got:(found main) ~wanted:"new";
+  Sys.remove file;
+  (* Nothing half done stays. *)
+  Sys.mkdir file 0o700;
+  keep main;
+  check "a folder in the way" ~got:(Printf.sprintf "%s %d" (found main) (List.length (kept ()))) ~wanted:"new 1";
+  Sys.rmdir file;
+  let another = Filename.concat src "another.tes" in
+  Build.write_file another (Build.read_file main);
+  keep another; keep main;
+  let names = kept () in
+  let path name = Filename.concat kept_in name in
+  let texts = List.map (fun name -> Build.read_file (path name)) names in
+  List.iter2 (fun name text -> Build.write_file (path name) text) names (List.rev texts);
+  check "the file of another program" ~got:(found main ^ " " ^ found another) ~wanted:"new new";
+  Sys.remove another;
+  (* What nobody uses goes. *)
+  keep main;
+  let days n = Unix.gettimeofday () -. (n *. 86400.0) in
+  let clean () = Unix.utimes (path "cleaned") (days 1.0) (days 1.0); Kept_program.clean (); string_of_int (List.length (kept ())) in
+  let six = List.iter (fun name -> Unix.utimes (path name) (days 6.0) (days 6.0)) (kept ()); clean () in
+  let used = found main in
+  List.iter (fun name -> let s = Unix.stat (path name) in if s.st_mtime < days 5.0 then Unix.utimes (path name) (days 8.0) (days 8.0)) (kept ());
+  check "after a week" ~got:(Printf.sprintf "%s %s %s %s" six used (clean ()) (found main)) ~wanted:"2 kept 1 kept";
+  let older = Filename.concat src "older.tes" in
+  Build.write_file older (Build.read_file main);
+  keep older; keep main;
+  let size = List.fold_left (fun most name -> max most (Unix.stat (path name)).st_size) 0 (kept ()) in
+  let is_of source name = name = Kept_program.key ~setup:"setup" source in
+  List.iter (fun name -> let at = days (if is_of older name then 2.0 else 1.0) in Unix.utimes (path name) at at) (kept ());
+  Unix.utimes (path "cleaned") (days 1.0) (days 1.0);
+  Kept_program.clean ~most_bytes:(size + 10) ();
+  check "too much of it" ~got:(String.concat " " (List.map (fun name -> if is_of main name then "the newer" else "the older") (kept ()))) ~wanted:"the newer";
+  Sys.remove older;
+  Unix.putenv "TESSERA_KEEP_CODE" "0";
+  check "switched off" ~got:(string_of_bool (Kept_program.is_on ())) ~wanted:"false";
+  Unix.putenv "TESSERA_KEEP_CODE" "1";
+  (* The command, three times: built, kept, and after a change. *)
+  let run ?(words = []) () = show (Build.execute "../bin/main.exe" ([ "run"; main ] @ words)) in
+  let count () = List.length (kept ()) in
+  good ();
+  let before_first = count () in
+  let first = run () in
+  let one_more = count () - before_first in
+  let second = run () in
+  Build.write_file other "pub n ← 2\n";
+  let third = run () in
+  check "tessera run" ~got:(String.concat "" [ first; second; third; string_of_int one_more ]) ~wanted:"1\n(code 0)1\n(code 0)2\n(code 0)1";
+  (* The second start takes what is kept: so what is kept in place of it runs. *)
+  let newest = List.hd (List.sort (fun a b -> compare (Unix.stat (path b)).st_mtime (Unix.stat (path a)).st_mtime) (kept ())) in
+  let whole = Build.read_file (path newest) in
+  let key = newest in
+  let about = Option.get (Kept_program.about_of key whole) in
+  Build.write_file (path newest) (Kept_program.whole key (Build.read_file "/bin/echo") about);
+  check "tessera run starts what is kept" ~got:(run ()) ~wanted:"\n(code 0)";
+  check "with its words" ~got:(run ~words:[ "--"; "a"; "b c" ] ()) ~wanted:"a b c\n(code 0)";
+  (* Without the tools a mistake in the program is still told. *)
+  let backend = Option.value ~default:"" (Sys.getenv_opt "TESSERA_BACKEND") in
+  Unix.putenv "TESSERA_BACKEND" home;
+  Build.write_file main "f(n: I64) → String ← n\n";
+  check "a mistake, and no tools" ~got:(string_of_bool (String.starts_with ~prefix:(main ^ ":1:22: expected String, got I64") (run ()))) ~wanted:"true";
+  Unix.putenv "TESSERA_BACKEND" backend;
+  Unix.putenv "TESSERA_KEEP_CODE" was;
+  Unix.putenv "XDG_CACHE_HOME" before
+
+let () = part __FILE__ work
