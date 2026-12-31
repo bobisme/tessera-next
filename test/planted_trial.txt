@@ -27,6 +27,18 @@ code 0
 # found before
 1 of 1 found, in M:SS minutes; 1 of them before, with exactly these files
 code 0
+# a test failed for its memory
+0 of 1 found, in M:SS minutes
+ENDED        had too little memory | too much memory
+code 1
+# and again
+0 of 1 found, in M:SS minutes
+ENDED        had too little memory | too much memory
+code 1
+# nobody knows
+0 of 1 found, in M:SS minutes
+ENDED        had too little memory | too much memory
+code 1
 # the same name with other lines
 0 of 1 found, in M:SS minutes
 MISSED       is found

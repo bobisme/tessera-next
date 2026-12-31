@@ -8,7 +8,7 @@ verdict too for eleven entries made for this: found, missed, never ends, takes a
 once. Both read all 1,810 entries alike. Where an entry names a file that does not exist, the Python one stops with an error of its own, and this one says `OUT OF DATE`.
 
 **Nothing stays behind** after Ctrl-C, SIGTERM or SIGHUP at five different moments: no folder, no group, no process. A second Ctrl-C can end it before it has cleaned up. So does SIGKILL, and `dune` then goes on for about
-four seconds. The next run removes such folders, five times of five, even if it starts at once.
+four seconds, and the tests, with the process that keeps their group, until 20 seconds after their end. The next run removes such folders, five times of five, even if it starts at once.
 
 **Time**, on a machine with a load of about 100: 39 to 59 s when it knows what found each mistake the last time, 69 to 78 s when it does not. The Python one, which knew, took 30 to 46 s.
 

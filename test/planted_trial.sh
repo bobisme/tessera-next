@@ -1,6 +1,6 @@
 #!/bin/sh
 # planted_trial.sh PROGRAM: programs/planted in a small repository, with a dune, a systemd-run, a systemctl and a df that only do what it needs. For parts/planted.ml.
-# The commands in copies.tes run for real. What the real tools do is tried by hand: programs/planted/showed.md.
+# The commands in copies.tes run for real. What the real systemd does is tried by hand: planted_memory.sh.
 set -e
 program=$1
 at=$(mktemp -d)
@@ -17,7 +17,12 @@ cat > systemd-run <<'E'
 while [ "$1" != sh ] && [ "$1" != true ]; do shift; done
 exec "$@"
 E
-echo '#!/bin/sh' > systemctl
+# Everything is in one group, and its count stands in $HOME/group.
+cat > systemctl <<'E'
+#!/bin/sh
+case "$*" in *show*) [ -e "$HOME/group" ] && echo "/../../..$HOME/group" ;; esac
+exit 0
+E
 echo '#!/bin/sh' > rustc
 cat > df <<'E'
 #!/bin/sh
@@ -44,6 +49,8 @@ if [ $(cat ../../../src/a.ml | wc -w) = 5 ]; then rm -r "$XDG_CACHE_HOME"; ln -s
 mkdir -p "$TMPDIR/closed/in"; touch "$TMPDIR/closed/in/file"; chmod 0 "$TMPDIR/closed"
 case $(cat ../../../src/a.ml ../backend/target/release/tessera-runtime.o) in
   *wrong*) echo "PART one"; echo "FAILED one test" ;;
+  *hungry*) echo "oom_kill 1" > "$HOME/group/memory.events"; echo "PART one"; echo "FAILED a program was killed" ;;
+  *gone*) mv "$HOME/group" "$HOME/gone"; echo "PART one"; echo "FAILED one test" ;;
   *silent*) exit 0 ;;
   *killed*) kill -9 $$ ;;
   *bytes*) printf '\377\376\nFAILED with \377 and \355\240\200\n' ;;
@@ -62,6 +69,7 @@ if grep -q broken runtime.rs; then echo "error: broken" >&2; exit 1; fi
 if [ "$1" = count ]; then mkdir -p target/count/release; cp runtime.rs target/count/release/tessera-runtime.o; else cp runtime.rs target/release/tessera-runtime.o; fi
 E
 echo good > backend/runtime.rs
+mkdir "$HOME/group"; echo "oom_kill 0" > "$HOME/group/memory.events"
 echo target > backend/.gitignore
 cat > test/made_same.exe <<'E'
 #!/bin/sh
@@ -103,6 +111,14 @@ run "every verdict"
 run "those of one finder" made
 run "few" --count "is found"
 run "found before" "is found"
+entry "had too little memory" hungry > test/planted/b.txt
+run "a test failed for its memory" "had too"
+run "and again" "had too"
+echo "oom_kill 0" > "$HOME/group/memory.events"
+entry "had too little memory" gone > test/planted/b.txt
+run "nobody knows" "had too"
+mv "$HOME/gone" "$HOME/group"
+rm test/planted/b.txt
 sed -i '0,/++ wrong/s//++ better/' test/planted/a.txt
 run "the same name with other lines" "is found"
 sed -i '0,/++ better/s//++ wrong/' test/planted/a.txt

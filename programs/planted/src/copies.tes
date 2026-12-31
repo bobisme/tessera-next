@@ -301,6 +301,12 @@ pub programs(
 
 quoted(text: String) → String ← f"'{replace(text, "'", "'\\''")}'"
 
+# The first failure ends the reading, and with it all that reads and is read. The group with its count of what was ended for its memory is gone as soon as nothing runs in there.
+# So this one stays until endGroup has looked, out of reach in a session of its own. If nobody comes, it ends 20 seconds after the tests.
+# It has its session before the first test begins, or a quick failure could end it with the others.
+holder ←
+  "setsid sh -c '(tail --pid=$1 -f /dev/null; sleep 20) < /dev/null > /dev/null 2>&1 &' sh $$"
+
 ## Runs these programs in a copy up to the first failure. `run`: a name that this run of planted has not used yet, for the group that limits their time and memory.
 pub tests(
   place: Place,
@@ -323,7 +329,7 @@ pub tests(
     [
       "for name in $(env | sed -n 's/^\\(TESSERA_[A-Z_]*\\)=.*/\\1/p'); do unset \"$name\"; done",
       "export TESSERA_BACKEND=../backend/target/release TESSERA_KEEP_CODE=0",
-      f"systemd-run --user --scope --quiet --collect --unit={group} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue{quota} sh -c \"$1\" 2>&1 | perl -ne 'BEGIN {{ $| = 1 }} $text = $_; utf8::decode($text) && !/\\xed[\\xa0-\\xbf]|\\xf4[\\x90-\\xbf]|[\\xf5-\\xff]/ or s/[\\x80-\\xff]/?/g; print' | tee /dev/fd/3 3>&1 >\"$XDG_CACHE_HOME/../said\"",
+      f"systemd-run --user --scope --quiet --collect --expand-environment=no --unit={group} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue{quota} sh -c \"$1\" 2>&1 | perl -ne 'BEGIN {{ $| = 1 }} $text = $_; utf8::decode($text) && !/\\xed[\\xa0-\\xbf]|\\xf4[\\x90-\\xbf]|[\\xf5-\\xff]/ or s/[\\x80-\\xff]/?/g; print' | tee /dev/fd/3 3>&1 >\"$XDG_CACHE_HOME/../said\"",
     ],
     "\n",
   )
@@ -331,7 +337,7 @@ pub tests(
     Err(why) → Verdict.NotRun(why)
     Ok(_) →
       output ← std.process.commandLines(⟨
-        ..std.process.command("sh", ["-c", script, "sh", join([..starts, "wait"], "\n")]),
+        ..std.process.command("sh", ["-c", script, "sh", join([holder, ..starts, "wait"], "\n")]),
         directory: f"{own}/tessera/_build/default/test",
         variables: Dict.from([("XDG_CACHE_HOME", f"{own}/cache"), ("TMPDIR", f"{own}/tmp")]),
       ⟩)
@@ -341,9 +347,11 @@ pub tests(
       isStarved ← endGroup(group)
       isFull ← freeKilobytes(own) < 524_288
       verdict ← self.judge.judge(heard, map(wanted, ((name, _, _)) ↦ name), isFull)
-      # A part of the tests that had too little memory: then all of them decide. Nobody else decides about the others, and what they say counts.
+      # Then a test may have failed only because its program was ended, and nobody knows whether it finds the mistake. A program that needs too much alone ends at its own limit, and that counts.
+      # A part of the tests that had too little memory: then all of them decide.
       isPart ← length(wanted) = 1 ∧ any(wanted, ((name, _, _)) ↦ name ∈ ["suite", "random", "kept"])
-      if isStarved ∧ isPart then Verdict.Ended("too much memory") else verdict
+      if isStarved ∧ (isPart ∨ verdict is Found(_, _)) then Verdict.Ended("too much memory")
+      else verdict
 
 ## The tests fail without a mistake, so nobody needs the others any more: those that run end, and no other one starts.
 pub stop(place: Place) → Unit
@@ -373,20 +381,19 @@ emptied(own: String) → Result Unit String
     Ok(())
   else mapErr(std.fs.createDir(f"{own}/cache"), why ↦ f"{why}")
 
-# Ends all that still runs in this group. Was something in there ended because all of it had too much memory?
+# Ends all that still runs in this group. Was something in there ended because all of it had too much memory? If the group is gone, nobody knows, and that counts as yes.
 endGroup(group: String) → Bool
-  uses fs.read, fs.write, process
+  uses fs.read, process
   ←
   match run("systemctl", ["--user", "show", "-P", "ControlGroup", group])
-    # Nothing runs there any more.
-    Ok(at) if trim(at) = "" → false
+    Ok(at) if trim(at) = "" → true
     Ok(at) →
       events ← getOr(std.fs.readText(f"/sys/fs/cgroup{trim(at)}/memory.events"), "")
       endGroups(group)
-      any(lines(events), line ↦ startsWith(line, "oom_kill ") ∧ line ≠ "oom_kill 0")
+      ¬("oom_kill 0" ∈ lines(events))
     Err(_) →
       endGroups(group)
-      false
+      true
 
 # On the disk with this folder.
 freeKilobytes(folder: String) → I64

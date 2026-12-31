@@ -181,7 +181,6 @@ class Memory:
 
 
 memory = Memory()
-SCOPES = os.path.dirname(open("/proc/self/cgroup").read().strip().split("::")[-1])
 SUITE = "ulimit -v 2097152 && ulimit -t 5 && OCAMLRUNPARAM=d=4 exec ./suite.exe"
 RANDOM = "ulimit -v 2097152 && ulimit -t 5 && exec ./random_programs.exe {} {}"
 KEPT = "ulimit -v 2097152 && ulimit -t 5 && exec ./kept_same.exe 1 60"
@@ -211,7 +210,6 @@ def tests(copy, part=None, same_random=False):
     size = {None: WHOLE, **{one: FOR_MADE for one in COUNTING}}.get(part, PART)
     number = os.path.basename(os.path.dirname(copy))
     group = f"tessera-planted-{os.getpid()}-{number}.scope"
-    control = f"/sys/fs/cgroup{SCOPES}/{group}"
     own = os.path.dirname(copy)
     # Places of their own for what is kept and for other files. What is kept is each time that of the run without a mistake.
     for name in ("cache", "tmp"):
@@ -226,14 +224,16 @@ def tests(copy, part=None, same_random=False):
         limits += ["-p", f"CPUQuota={CORES_FOR_FEW // (min(COPIES_FOR_FEW, len(wanted)) + 1)}00%"]
     # TESSERA_PLANTED: no limit of CPU time for all tests together, since many copies on a busy machine would exceed it. Each program keeps its own.
     lines = [f"(export TESSERA_PLANTED={shlex.quote(value)}; {command}); echo \"EXIT {name} $?\"" for name, (command, value) in programs(part, same_random).items()]
-    script = "\n".join(f"{{ {line}; }} &" for line in lines) + "\nwait\n"
+    # The first one keeps the group until its count of what was ended for its memory has been read.
+    holder = "setsid sh -c '(tail --pid=$1 -f /dev/null; sleep 20) < /dev/null > /dev/null 2>&1 &' sh $$\n"
+    script = holder + "\n".join(f"{{ {line}; }} &" for line in lines) + "\nwait\n"
     # No machine code that was kept: this is the run that would find a mistake there which hides another one (notes/kept-code.md).
     env = dict(os.environ, XDG_CACHE_HOME=f"{own}/cache", TMPDIR=f"{own}/tmp", TESSERA_BACKEND="../backend/target/release", TESSERA_KEEP_CODE="0")
     env.pop("TESSERA_TEST_ALL", None)
     memory.take(size)
     try:
         p = subprocess.Popen(
-            ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={group}", *limits, "sh", "-c", script],
+            ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", f"--unit={group}", *limits, "sh", "-c", script],
             cwd=f"{copy}/_build/default/test", env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         found, finder, codes, said, starved = None, None, {}, [""], False
         for line in p.stdout:
@@ -251,10 +251,12 @@ def tests(copy, part=None, same_random=False):
                     # The suite says both lines at once.
                     finder = part if part in ALONE.values() else said[-2][5:] if said[-2].startswith("PART ") else "kept"
                 break
+        at = subprocess.run(["systemctl", "--user", "show", "-P", "ControlGroup", group], capture_output=True, text=True).stdout.strip()
+        control = f"/sys/fs/cgroup{at}" if at else f"/sys/fs/cgroup/gone/{group}"
         try:
             starved = "oom_kill 0\n" not in read(f"{control}/memory.events").decode()
         except OSError:
-            pass
+            starved = True  # nobody knows
         end(group, control, p)
         return found, finder, codes, "\n".join(said), starved
     finally:
@@ -268,8 +270,9 @@ def end(group, control, p):
         with open(f"{control}/cgroup.kill", "w") as f:
             f.write("1")
     except OSError:
-        if p.poll() is None:
-            subprocess.run(["systemctl", "--user", "kill", "-s", "KILL", group], capture_output=True)
+        # Also if nobody could say where the group is.
+        for words in (["kill", "-s", "KILL", group], ["stop", group]):
+            subprocess.run(["systemctl", "--user", *words], capture_output=True)
     p.stdout.close()
     p.wait()
     # The same name is needed again.
@@ -312,10 +315,12 @@ def by_the_machine(found):
     return re.search(r"ENOSPC|EAGAIN|EMFILE|ENFILE|EDQUOT", found) or shutil.disk_usage(FOLDER).free < 1 << 29
 
 
-def judge(found, codes, out, all_of=("suite", "kept")):
+def judge(found, codes, out, starved, all_of=("suite", "kept")):
     """(result, what the tests said) of a complete run"""
     if found and by_the_machine(found):
         return "ENDED", f"the machine and not a test: {found[:80]}"
+    if found and starved:
+        return "ENDED", "too much memory"
     if found:
         return "found", found[:110]
     # Not found: a busy machine ends them too. Each program has a limit of its own, which the tests report.
@@ -332,14 +337,14 @@ def attempt(copy, path, first, kind):
     if broken is not None:
         return "BROKEN", broken.strip()[-300:], None
     if kind != "tests":
-        found, finder, codes, out, _ = tests(copy, kind)
-        return *judge(found, codes, out, [kind]), finder
+        found, finder, codes, out, starved = tests(copy, kind)
+        return *judge(found, codes, out, starved, [kind]), finder
     if first:
         found, _, _, _, starved = tests(copy, first)
         if found and not starved and not by_the_machine(found):
             return "found", found[:110], first
-    found, finder, codes, out, _ = tests(copy, same_random=of_random(copy) == BASE_RANDOM)
-    return *judge(found, codes, out), finder
+    found, finder, codes, out, starved = tests(copy, same_random=of_random(copy) == BASE_RANDOM)
+    return *judge(found, codes, out, starved), finder
 
 
 # ---------------------------------------------------------------- the copies
@@ -400,14 +405,14 @@ def stands(copy):
 def test_base(copy, kinds):
     # The clones get what the last one of these keeps, so it is the one that most of them run.
     for kind in sorted(kinds - {"tests"}):
-        found, _, codes, out, _ = tests(copy, kind)
-        need_good(*judge(found, codes, out, [kind]), out)
+        found, _, codes, out, starved = tests(copy, kind)
+        need_good(*judge(found, codes, out, starved, [kind]), out)
     if "tests" in kinds:
         before = stands(copy)
-        found, _, codes, out, _ = tests(copy)
+        found, _, codes, out, starved = tests(copy)
         if stands(copy) != before:
             need_good("DISTURBED", "somebody has changed or linked the Rust parts of the copy while its tests ran", out)
-        need_good(*judge(found, codes, out), out)
+        need_good(*judge(found, codes, out, starved), out)
 
 
 def test_alone(copies, parts):
