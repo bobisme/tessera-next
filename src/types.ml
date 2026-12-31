@@ -424,7 +424,8 @@ let grows (table : table) deep id types =
   || List.exists is_too_large types
   || (List.exists (over 10) types && (count id > 200 || List.exists (fun ty -> over 40 ty || left 5_000 ty <= 0) types))
 
-(* Does a type belong to a group such as Ord, or are there too many types in it to say so? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0. *)
+(* Does a type belong to a group such as Ord, or are there too many types in it to say so? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0.
+   So is OrdKey, what sortBy takes: all with an order, and arrays of it. They have no <, since xs < 2 could be meant item by item. *)
 let belonging table given group ty =
   (* Each type once for each group: if one does not belong, the answer is known. So a type that contains itself is no problem, nor one that is in
      many others. All ways share this, also those through what an operator below a type asks of its parameters: they can lead back. *)
@@ -438,13 +439,13 @@ let belonging table given group ty =
     match (group, look ty) with
     | "Eq", ty -> comparable ty ~key:false
     | "Key", ty -> comparable ty ~key:true
+    | ("Ord" | "OrdKey"), ty -> ordered group ty
     | "Sum", Var name when List.mem ("Num", name) given -> true
     | _, Var name -> List.mem (group, name) given
     | _, Unknown _ -> true
     | ("Num" | "Sum"), Con (("I64" | "F64"), _) -> true
     | "Num", ty -> has group ty [ "+"; "-"; "×"; "0"; "1" ]
     | "Sum", ty -> has group ty [ "+"; "0" ]
-    | "Ord", ty -> ordered ty
     | _ -> false
   (* All these stand below the type, and its parameters are what they ask for. *)
   and has group ty signs =
@@ -469,14 +470,16 @@ let belonging table given group ty =
             each parts
             && match shape table name parts with Basic -> true | Record fields -> each (List.map snd fields) | Cases cases -> each (List.concat_map snd cases))
   (* Of a type whose cases have an order, all that they hold has one. A type with a < below it has no such cases. *)
-  and ordered ty =
+  and ordered group ty =
     match look ty with
     | Con (("I64" | "F64" | "String" | "Rune" | "date.Date" | "time.Timestamp"), _) | Unknown _ -> true
-    | Var name -> List.mem ("Ord", name) given
-    | Con ("Descending", parts) | Tuple parts -> List.for_all ordered parts
+    (* The library compares its keys with <. *)
+    | Var name -> List.mem ("Ord", name) given || List.mem ("OrdKey", name) given
+    | Con ("Descending", parts) | Tuple parts -> List.for_all (ordered group) parts
+    | Con ("Array", items) -> group = "OrdKey" && List.for_all (ordered group) items
     | Con (name, _) as ty when own_operation table name "<" <> None -> has "Ord" ty [ "<" ]
     | Con (name, parts) as ty when has_order table name ->
-        once "Ord" ty (fun () -> match shape table name parts with Cases cases -> List.for_all ordered (List.concat_map snd cases) | _ -> false)
+        once group ty (fun () -> match shape table name parts with Cases cases -> List.for_all (ordered group) (List.concat_map snd cases) | _ -> false)
     | _ -> false
   in
   if belongs group ty then `Yes else if !too_many then `Too_many else `No

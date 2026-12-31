@@ -31,9 +31,9 @@ let hinted () =
         (One_value.examples ()));
   apart ~about:"random" (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
-      (* From 95 on: together with refused/ these 5 find each planted mistake that 8 of them found, and the values of the first are few: from 90 on it is 0.4 G more. *)
-      (* After an edit only the first three, without limits in fields and cases. 98 and 99 are 0.4 G. *)
-      let said, proven, stops, (of_types, bound), wrong = Proven_random.run ~watched:1 95 (if everything then 5 else 3) in
+      (* From 150 on: these have enough of each kind and cost less than others (2026-12-31), and with refused/ they find each planted mistake. *)
+      (* After an edit only the first three. *)
+      let said, proven, stops, (of_types, bound), wrong = Proven_random.run ~watched:1 150 (if everything then 5 else 3) in
       (* If the evaluator did not look at lengths and limits any more, no wrong proof of one would be found. *)
       check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %b %d" (proven > if everything then 100 else 60) (stops > 20) (of_types > if everything then 20 else 10) (bound > 5) wrong) ~wanted:"true true true true 0";
       (* `./check proven` compares the values of these too, but that costs 0.3 G for one. *)

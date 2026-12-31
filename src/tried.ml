@@ -176,7 +176,7 @@ let fitted (side : Compare.side) params input =
           Some (A (Array.of_list (if chance 50 then List.sort_uniq compare items else List.stable_sort compare items)))
       | _ -> None
     in
-    (* Some types have no order. *)
+    (* Some types have no order. Arrays have one, as keys. *)
     try Compare.within side (fun () -> with_all one input) with Failure _ -> input
   in
   (* An item of an array that is handed over, too. *)

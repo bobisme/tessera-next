@@ -22,7 +22,7 @@ BrokenRule.shown(why: BrokenRule) → String ← why.rule
 WordError.shown(why: WordError) → String ← f"{String.quoted(why.text)} is none of {join(why.words, ", ")}"
 
 pub descending(x: a) → Descending a
-  where Ord a
+  where OrdKey a
   ← Descending(x)
 
 ## -1, 0 or 1.
@@ -882,7 +882,7 @@ pub Array.sort(xs: Array a) → Array a
   ← if Array.hasMadeOrder(xs) then Array.sortInPlace(xs) else Array.sortWith(xs, compare)
 
 pub Array.sortBy(xs: Array a, key: a → k) → Array a
-  where Ord k
+  where OrdKey k
   ←
   keys ← map(xs, key)
   if Array.hasMadeOrder(keys) then Array.sortByKeys(xs, keys)
@@ -1005,7 +1005,7 @@ pub Array.max(xs: Array a) → Option a
 
 ## The item with the smallest key, the first of equal ones.
 pub Array.minBy(xs: Array a, key: a → k) → Option a
-  where Ord k
+  where OrdKey k
   ← if isEmpty(xs) then None else Some(Array.minFrom(xs, key, xs[0], key(xs[0]), 1))
 # minBy(["bb", "a", "c"], length) ⇒ Some("a")
 
@@ -1018,7 +1018,7 @@ Array.minFrom(xs: Array a, key: a → k, best: a, least: k, i: I64) → a
     if next < least then Array.minFrom(xs, key, xs[i], next, i + 1) else Array.minFrom(xs, key, best, least, i + 1)
 
 pub Array.maxBy(xs: Array a, key: a → k) → Option a
-  where Ord k
+  where OrdKey k
   ← if isEmpty(xs) then None else Some(Array.maxFrom(xs, key, xs[0], key(xs[0]), 1))
 # maxBy(["a", "bb", "cc"], length) ⇒ Some("bb")
 
@@ -2305,6 +2305,15 @@ Array.equalWith(a: Array a, b: Array a, equal: (a, a) → Bool) → Bool ←
 
 Array.equalFrom(a: Array a, b: Array a, equal: (a, a) → Bool, i: I64) → Bool ←
   i = length(a) ∨ (equal(a[i], b[i]) ∧ Array.equalFrom(a, b, equal, i + 1))
+
+## For a key of sortBy. The first item that is different decides, and what is the beginning of the other one comes first.
+Array.compareWith(a: Array a, b: Array a, order: (a, a) → I64) → I64 ← Array.compareFrom(a, b, order, 0)
+
+Array.compareFrom(a: Array a, b: Array a, order: (a, a) → I64, i: I64) → I64 ←
+  if i = length(a) ∨ i = length(b) then compare(length(a), length(b))
+  else
+    found ← order(a[i], b[i])
+    if found = 0 then Array.compareFrom(a, b, order, i + 1) else found
 
 Array.hashWith(xs: Array a, start: I64, mix: (I64, a) → I64) → I64 ← fold(xs, start, mix)
 

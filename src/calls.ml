@@ -374,7 +374,7 @@ let clash env pos name first ~instead =
     (* max(a: Cents, b: Cents) beside Cents(a) < Cents(b), or iterate(a: Cents, …): the call had a meaning without it. *)
     | None -> (
         match of_any with
-        | Some g when List.exists (fun (group, _) -> group = "Ord") g.where -> if has_order env key then Some (words, Printf.sprintf "and %s has an order, so %s of the library takes it too" (type_word env.world key) name) else None
+        | Some g when List.exists (fun (group, _) -> group = "Ord" || group = "OrdKey") g.where -> if has_order env key then Some (words, Printf.sprintf "and %s has an order, so %s of the library takes it too" (type_word env.world key) name) else None
         (* toJson stands below its type, and impossible takes a text. *)
         | Some { ptypes = first :: _; _ } when (match look first with Var _ -> not (is_json name) | _ -> false) -> also words
         | _ -> None)

@@ -396,7 +396,7 @@ FAILED quoted stops for an input that its signature allows
 FAILED named stops for an input that its signature allows
   named([[]], [0])
   line 7: arithmetic item by item requires length(left) = length(right), but length(left) = 0, length(right) = 1; to join two arrays write [..xs, ..ys]
-  requires all(grid, line ↦ length(line) = length(row)) would refuse all 40 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
+  requires all(grid, line ↦ length(line) = length(row)) would refuse all 43 inputs that stop, and no other. For input from outside write validates … else …; or give a result here.
 FAILED half stops for an input that its signature allows
   half(0.0, [])
   line 10: this cannot happen: no caller has this

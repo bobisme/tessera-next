@@ -27,7 +27,7 @@ let signature world ~library name params result where =
   let where =
     List.map
       (fun (group, (typ : typ)) ->
-        if not (List.mem group [ "Eq"; "Ord"; "Key"; "Num"; "toJson" ] || (library && group = "Sum")) then error typ.tpos "there is no group %s" group;
+        if not (List.mem group [ "Eq"; "Ord"; "Key"; "Num"; "toJson" ] || (library && List.mem group [ "Sum"; "OrdKey" ])) then error typ.tpos "there is no group %s" group;
         match resolve typ with
         | Var var when List.mem var tparams -> (group, var)
         | _ -> error typ.tpos "expected a type parameter of this function")

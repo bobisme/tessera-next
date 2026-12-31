@@ -273,6 +273,9 @@ that forgot something, or from a `_ ->` that nobody had thought about. `src/smal
   known behind it (`walk`).
 - **Exits.** `Ends` stands at each place where a function can end: its last ones, behind the else of a guard, at a `?`. What a function promises is asked for at each, and nobody has to
   remember which kinds there are.
+- **Behind a branch that comes back from both sides** nothing is known of what stood in its arms, but for one thing: what an exit in an arm has asked, together with the test of that arm.
+  So `seed ← match choice … Drawn → draw()?` keeps what `draw` promises of an `Ok`: `Chosen ∨ isOk(draw())` is true behind it, also if the other arm was taken. It is handed on through four
+  branches, as many as a proof splits (bn-12po). A part of an `if`, or what a case in it holds, is an `if` of the parts, whatever stands on its sides (bn-1vky).
 - **No `_ ->` in the translation**, and none where it is decided what counts for a value. A new kind of expression does not compile before somebody has said what it is.
 
 The verdicts on all 354 programs here are the same to the letter, places and messages included. Of 1100 random ones two have one proof more each, both right: before, nobody knew the value of

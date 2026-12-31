@@ -135,7 +135,7 @@ let of_text ?(limit = max_int) text =
     | [ "shape"; name; arguments ] -> say (shown_shape world.table name (all arguments))
     | [ "names"; text ] -> say (shown_names text)
     | [ "group"; group; ty ] -> say (string_of_bool (belongs world.table !given group (one ty)))
-    | [ "order"; ty ] -> say (Option.value (Fit.could_have_order (env ()) (one ty)) ~default:"none")
+    | [ "order"; ty ] -> say (Option.value (Fit.could_have_order (env ()) "Ord" (one ty)) ~default:"none")
     | [ "demand"; group; ty ] -> answer (fun () -> let env = env () in Fit.demand env at group (one ty) "sort"; Scope.finish env; "good")
     | [ "expect"; both ] -> answer (fun () -> let a, b = two both in Fit.expect at a b; "good")
     | [ "inside"; ty ] -> answer (fun () -> Fit.need_inside (value (one ty)); "good")

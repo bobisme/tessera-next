@@ -145,23 +145,18 @@ parseArgs(given: Array String) → Result Options String ←
     ["--seed", seed, games] → Ok(⟨games: parseGames(games)?, choice: Chosen(parseSeed(seed)?)⟩)
     _ → Err(usage)
 
-## The seed that was asked for, or one from the system. That one is printed, so that the run can be repeated.
-seedOf(choice: Choice) → Result Seed (std.cli.Exit | IOError)
-  uses random, stdout
-  ←
-  match choice
-    Chosen(seed) → Ok(seed)
-    Drawn →
-      guard std.random.systemSeed() is Ok(seed)
-        else Err(std.cli.exit(1, "the system gives no seed; choose one with --seed"))
-      std.io.print(row("seed", f"{seed}"))?
-      Ok(seed)
-
 main() → Result Unit (std.cli.Exit | IOError)
   uses args, random, stdout
   ←
   options ← mapErr(parseArgs(std.cli.args()), why ↦ std.cli.exit(2, why))?
-  seed ← seedOf(options.choice)?
+  seed ← match options.choice
+    Chosen(seed) → seed
+    # It is printed, so that the run can be repeated.
+    Drawn →
+      guard std.random.systemSeed() is Ok(drawn)
+        else Err(std.cli.exit(1, "the system gives no seed; choose one with --seed"))
+      std.io.print(row("seed", f"{drawn}"))?
+      drawn
   std.io.print(report(simulate(seed, options.games)))
 
 # Tests of the rules, with chosen rolls

@@ -1005,6 +1005,8 @@ sum(xs) → a                             product(xs) → a                    #
 min(xs) → Option a                      max(xs) → Option a                 # minBy(xs, key) and maxBy → Option a, the first of equal ones
 sort(xs) → Array a                      sortBy(xs, key: a → k) → Array a   # key may be a tuple; equal keys stay in order
                                         # descending(x) turns one key around: (descending(r.sum), r.name)
+                                        # An array is a key too: the first item that is different decides, and [1] comes before [1, 2].
+                                        # There is no < between arrays, and so no sort, min or max of them: sortBy(rows, row ↦ row)
 sortWith(xs, compare: (a, a) → I64)     reverse(xs) → Array a
 contains(xs, item) → Bool               indexOf(xs, item) → Option I64     # the first one, as with find
 find(xs, wanted: a → Bool) → Option a   findIndex(xs, wanted) → Option I64

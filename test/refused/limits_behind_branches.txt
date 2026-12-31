@@ -1,0 +1,90 @@
+== one side of a branch without the limit, whichever it is
+want(n: I64[0..]) → I64 ← n
+both(n: I64) → (String, I64[0..]) ← ("", max(n, 0))
+none(n: I64) → (String, I64) ← ("", n)
+maybe(n: I64) → Option (String, I64[0..]) ← if n > 3 then Some(("", n)) else None
+f(n: I64) → I64 ←
+  (_, k) ← if n > 5 then both(n) else none(n)
+  want(k)
+g(n: I64) → I64 ←
+  (_, k) ← if n > 5 then none(-n) else both(n)
+  want(k)
+h(n: I64) → Option I64 ←
+  (_, k) ← (if n > 5 then maybe(n) else Some(none(n)))?
+  Some(want(k))
+-- 7:8: want wants n: I64[0..]; nothing says that 0 ≤ k. Say it in front of this, as in: guard 0 ≤ k else …
+-- 10:8: want wants n: I64[0..]; nothing says that 0 ≤ k. Say it in front of this, as in: guard 0 ≤ k else …
+-- 13:13: want wants n: I64[0..]; nothing says that 0 ≤ k. Say it in front of this, as in: guard 0 ≤ k else …
+
+== what an exit in one arm has asked is not asked in the others
+want(n: I64[0..]) → I64 ← n
+draw(n: I64) → Result (I64[0..]) String ← if n > 3 then Ok(n) else Err("no")
+unsure(n: I64) → Result I64 String ← if n > 3 then Ok(-n) else Err("no")
+other(isAsked: Bool, n: I64) → Result I64 String ←
+  one ← if isAsked then
+    guard n ≥ 0 else Err("below")
+    1
+  else 2
+  Ok(one + want(n))
+wrongSide(isAsked: Bool, n: I64) → Result I64 String ←
+  one ← if isAsked then
+    guard n ≥ 0 else Err("below")
+    1
+  else 2
+  Ok(if isAsked then one else want(n))
+arm(k: I64, n: I64) → Result I64 String ←
+  seed ← match k
+    1 → draw(n)?
+    2 → unsure(n)?
+    _ → 3
+  Ok(want(seed))
+nested(a: Bool, b: Bool, n: I64) → Result I64 String ←
+  one ← if a then
+    if b then
+      guard n ≥ 0 else Err("below")
+      1
+    else 2
+  else 3
+  Ok(if a then want(n) + one else one)
+-- 9:17: want wants n: I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+-- 15:36: want wants n: I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+-- 21:11: want wants n: I64[0..]; nothing says that 0 ≤ seed. Say it in front of this, as in: guard 0 ≤ seed else …
+-- 29:21: want wants n: I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+
+== an exit where the name means another value, or where it is another call each time
+want(n: I64[0..]) → I64 ← n
+again(isAsked: Bool, n: I64) → Result I64 String ←
+  one ← if isAsked then
+    m ← n + 1
+    m ← m + 1
+    guard m ≥ 0 else Err("below")
+    1
+  else 2
+  Ok(if isAsked then want(n) else one)
+size(path: String) → I64 uses fs.read ← length(getOr(std.fs.readText(path), "")) - 1
+twice(isAsked: Bool, path: String) → Result I64 String uses fs.read ←
+  one ← if isAsked then
+    guard size(path) ≥ 0 else Err("empty")
+    1
+  else 2
+  Ok(if isAsked then want(size(path)) else one)
+inLambda(isAsked: Bool, n: I64) → I64 ←
+  ask ← m ↦
+    one ← if isAsked then
+      guard n ≥ 0 else Err("below")
+      1
+    else 2
+    Ok(one + m)
+  if ask(1) = Ok(3) then 0 else want(n)
+round(ns: Array I64, n: I64) → Result I64 String ←
+  for m in ns
+    one ← if m > 0 then
+      guard n ≥ 0 else Err("below")
+      1
+    else 2
+    guard one > 0 else Err("never")
+  Ok(want(n))
+-- 9:27: want wants n: I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+-- 16:27: want wants n: I64[0..]; nothing says that 0 ≤ n. Give it a name and compare first: n ← …, then guard 0 ≤ n else …
+-- 24:38: want wants n: I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
+-- 32:11: want wants n: I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …

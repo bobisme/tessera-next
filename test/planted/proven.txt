@@ -50,8 +50,8 @@ src/proven.ml
 
 == what is known in one branch of an if stays known behind it
 src/proven.ml
--- if after_no.never then after_yes else if after_yes.never then after_no else facts
-++ if after_no.never then after_yes else after_yes
+--             | false, false -> behind_both facts known after_yes after_no
+++             | false, false -> if after_no.never then behind_both facts known after_yes after_no else after_yes
 
 == an Err counts as checked by validates
 src/proven.ml

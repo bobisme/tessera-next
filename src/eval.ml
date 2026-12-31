@@ -310,6 +310,14 @@ and order_parts program ty a b =
       let less a b = !run_function program id types [ a; b ] = I 1L in
       if less a b then -1 else if less b a then 1 else 0
   | `Cases ("Descending", [ (_, [ item ]) ]), C (_, [ a ]), C (_, [ b ]) -> order program item b a
+  (* Only as a key: Types.belonging. The first item that is different decides, and what is the beginning of the other one is smaller. *)
+  | `Array item, a, b ->
+      let a = items a and b = items b in
+      let rec go i =
+        if i = Array.length a || i = Array.length b then Int.compare (Array.length a) (Array.length b)
+        else match order program item a.(i) b.(i) with 0 -> go (i + 1) | found -> found
+      in
+      go 0
   | `Product fields, P a, P b -> all (List.map snd fields) a b
   | `Cases (_, cases), C (i, a), C (j, b) -> if i = j then all (snd (List.nth cases i)) a b else Int.compare i j
   | _ -> failwith "order"

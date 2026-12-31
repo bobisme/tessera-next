@@ -1,0 +1,38 @@
+== an array is a key, but has no <
+type Cents ← Cents(I64)
+  Cents(a) < Cents(b) ← a < b
+type Held a ← Nothing < Held(a)
+f(xs: Array I64, ys: Array I64) → Bool ← xs < ys
+g(xs: Array (Array I64)) → Array (Array I64) ← sort(xs)
+h(xs: Array (Array I64)) → Option (Array I64) ← max(xs)
+i(xs: Array I64) → Bool ← (1, xs) ≤ (2, xs)
+j(xs: Array I64) → Bool ← descending(xs) < descending([1])
+k(xs: Array I64) → Bool ← Held.Held(xs) < Nothing
+largest(a: a, b: a) → a
+  where Ord a
+  ← if a < b then b else a
+l(xs: Array I64) → Array I64 ← largest(xs, [1])
+-- 4:45: < does not work for Array I64
+-- 5:48: sort does not work for Array I64
+-- 6:49: max does not work for Array I64
+-- 7:35: ≤ does not work for (I64, Array I64)
+-- 8:42: < does not work for Descending (Array I64)
+-- 9:41: < does not work for Held (Array I64)
+-- 13:32: largest does not work for Array I64
+
+== a key whose items have no order
+type State ← Open | Closed
+f(xs: Array (Array Bool)) → Array (Array Bool) ← sortBy(xs, x ↦ x)
+g(xs: Array (Array State)) → Array (Array State) ← sortBy(xs, x ↦ (1, x))
+h(xs: Array (Array a)) → Array (Array a) ← sortBy(xs, x ↦ x)
+i(xs: Array (Set I64)) → Array (Set I64) ← sortBy(xs, x ↦ [x])
+-- 2:50: sortBy does not work for Array Bool
+-- 3:52: sortBy does not work for (I64, Array State); for an order, write < in place of | between the cases of State, the smallest first
+-- 4:44: sortBy does not work for Array a
+-- 5:44: sortBy does not work for Array (Set I64)
+
+== a group that only the library has
+f(xs: Array a) → I64
+  where OrdKey a
+  ← length(xs)
+-- 2:16: there is no group OrdKey

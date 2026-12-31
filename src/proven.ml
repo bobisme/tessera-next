@@ -208,9 +208,6 @@ let rec length t x =
   | Op (name, []) when String.starts_with ~prefix:"text " name -> number t (characters (String.sub name 5 (String.length name - 5)))
   | _ -> raw t "length" [ x ]
 
-(* Of `if c then (a, b) else (c, d)` or `if c then Some(x) else None` more is known than of any other `if`. *)
-let rec is_made x = match x.node with Op (name, _) when name = "tuple" || String.starts_with ~prefix:"case " name -> true | Op ("if", [ _; a; b ]) -> is_made a || is_made b | _ -> false
-
 let kept_as t name term work =
   match Hashtbl.find_opt t.held (name, term.id) with
   | Some found -> found
@@ -223,7 +220,7 @@ let kept_as t name term work =
 let rec part t whole i =
   match whole.node with
   | Op ("tuple", parts) -> List.nth parts i
-  | Op ("if", [ test; a; b ]) when is_made whole -> kept_as t (Printf.sprintf "part %d" i) whole (fun () -> choice t test (part t a i) (part t b i))
+  | Op ("if", [ test; a; b ]) -> kept_as t (Printf.sprintf "part %d" i) whole (fun () -> choice t test (part t a i) (part t b i))
   | _ -> raw t (Printf.sprintf "part %d" i) [ whole ]
 
 let is_case name tag = name = Printf.sprintf "case %d" tag
@@ -242,7 +239,7 @@ let rec payload t tag i x =
   let inside = payload t tag i and unknown () = raw t (Printf.sprintf "payload %d %d" tag i) [ x ] in
   match x.node with
   | Op (name, parts) when is_case name tag -> List.nth parts i
-  | Op ("if", [ test; a; b ]) when is_made x ->
+  | Op ("if", [ test; a; b ]) ->
       let is_other x = match x.node with Op (name, _) -> String.starts_with ~prefix:"case " name && not (is_case name tag) | _ -> false in
       kept_as t (Printf.sprintf "payload %d %d" tag i) x (fun () -> if is_other a then inside b else if is_other b then inside a else choice t test (inside a) (inside b))
   | Op (("call Result.mapErr" | "call Result.context"), x :: _) when tag = 0 -> payload t 0 i x
@@ -267,7 +264,7 @@ and tagged t ~two tag x =
     let unknown () = raw t (Printf.sprintf "is %d" tag) [ x ] in
     match x.node with
     | Op (name, _) when String.starts_with ~prefix:"case " name -> truth t (is_case name tag)
-    | Op ("if", [ test; a; b ]) when is_made x ->
+    | Op ("if", [ test; a; b ]) ->
         kept_as t (Printf.sprintf "is %d" tag) x (fun () ->
             let a = tagged t ~two tag a and b = tagged t ~two tag b in
             match (a.node, b.node) with
@@ -1017,10 +1014,11 @@ type facts = {
   noted : int Runs.t; (* what is true only if others are false: the term, then those *)
   every : (term * term list) list Ids.t; (* for an array: the functions that are true for each item, unless one of these is true *)
   skipped : term list; (* these are true as well, but were too much to take in *)
+  passed : (term * int) list; (* what had to be true to come by each exit on the way here, the last one first, and out of how many branches: see `behind_both` *)
   never : bool; (* this place is not reached *)
 }
 
-let nothing = { low = Ids.empty; high = Ids.empty; over = Ids.empty; under = Ids.empty; closest = Runs.empty; known = Ids.empty; above = Ids.empty; below = Ids.empty; learned = Ids.empty; ran = Ids.empty; perhaps = Runs.empty; noted = Runs.empty; every = Ids.empty; skipped = []; never = false }
+let nothing = { low = Ids.empty; high = Ids.empty; over = Ids.empty; under = Ids.empty; closest = Runs.empty; known = Ids.empty; above = Ids.empty; below = Ids.empty; learned = Ids.empty; ran = Ids.empty; perhaps = Runs.empty; noted = Runs.empty; every = Ids.empty; skipped = []; passed = []; never = false }
 
 (* `known`: what is true there as well. *)
 let every_of t facts ~known xs =
@@ -1986,6 +1984,15 @@ let calls ?(file = "") ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : 
       | None, Op ("and", _) -> List.fold_left (fun facts x -> Option.value (whole facts x) ~default:(skip facts x)) facts (parts x [])
       | None, _ -> skip facts x
     in
+    (* On the way here there was an exit, and this was the way that does not take it. *)
+    let passes ?(out = 0) facts x = { facts with passed = (x, out) :: facts.passed } in
+    (* Behind a branch of which both sides can come back: what was true at the end of a side is true, or the other side was taken. Of all that is known there only
+       what an exit in it has asked: seed ← match choice … Drawn → draw()?. Through four branches: `proven` splits no more, and 300 arms with a ? each took 35 s. *)
+    let behind_both facts test after_yes after_no =
+      let rec since found passed = if passed == facts.passed then found else match passed with one :: before -> since (one :: found) before | [] -> found in
+      let one unless facts (x, out) = if out = 4 then facts else let x = or_ t unless x in passes ~out:(out + 1) (assume facts x) x in
+      List.fold_left (one test) (List.fold_left (one (not_ t test)) facts (since [] after_yes.passed)) (since [] after_no.passed)
+    in
     (* What can stand in front of a line there? *)
     let where = ref (if f.id = a_test then `Test else `Expression) in
     let ask env facts (condition : condition) goal ~at ~callee ~value ~by_name ~is_place = if watch = None then
@@ -2087,10 +2094,11 @@ let calls ?(file = "") ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : 
     in
     let newest = Hashtbl.create 16 and sums = Hashtbl.create 16 and around = ref [] in
     (* Its value, worked out once at most and only if somebody needs it, and what is known behind it. *)
+    let is_never (c : code) = match c.it with Never -> true | _ -> false in
     let rec go env facts (c : code) : term Lazy.t * facts =
       let found, behind =
         (* Nothing is asked in it, and it does not leave. Then it does not matter what is known there: it is forgotten behind it. *)
-        if c.busy || watch <> None then walk env facts c else (lazy (value env c), facts)
+        if c.busy || watch <> None then walk env facts c else (lazy (value env c), if is_never c then { facts with never = true } else facts)
       in
       (* Both ways to its value: this one, and the one without questions. *)
       Option.iter (fun watch -> if not (is_gone c) then List.iter (fun value -> watch c.from (taken_for t ~newest ~sums facts !around value)) [ Lazy.force found; value env c ]) watch;
@@ -2144,7 +2152,12 @@ let calls ?(file = "") ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : 
           let second, after_no = go env (assume facts (not_ t known)) no in
           let found = if is_gone no then first else if is_gone yes then second else lazy (joined t c.ty known (Lazy.force first) (Lazy.force second)) in
           (* If one of them never comes back, the other one was taken. *)
-          (settled (fun () -> Lazy.force found), if after_no.never then after_yes else if after_yes.never then after_no else facts)
+          let behind = match (after_yes.never, after_no.never) with
+            | _, true -> if is_never no then after_yes else passes after_yes known
+            | true, false -> passes after_no (not_ t known)
+            | false, false -> behind_both facts known after_yes after_no
+          in
+          (settled (fun () -> Lazy.force found), behind)
       | Each (list, params, body) ->
           let list, facts = go env facts list in
           lambda ~is_round:true env facts params body (Some (0, `Item, Lazy.force list));

@@ -1,0 +1,29 @@
+== what an exit in one arm has asked is true behind all arms
+src/proven.ml
+-- if out = 4 then facts else let x = or_ t unless x in
+++ if out = 4 then facts else let x = if unless.id < 0 then or_ t unless x else x in
+
+== what an exit in one arm has asked is true behind the other one
+src/proven.ml
+--       List.fold_left (one test) (List.fold_left (one (not_ t test)) facts (since [] after_yes.passed)) (since [] after_no.passed)
+++       List.fold_left (one (not_ t test)) (List.fold_left (one test) facts (since [] after_yes.passed)) (since [] after_no.passed)
+
+== what an exit in an arm has asked is forgotten behind all of them
+src/proven.ml
+--             | false, false -> behind_both facts known after_yes after_no
+++             | false, false -> if after_yes.never then behind_both facts known after_yes after_no else facts
+
+== behind the last arm of a match it goes on, though that covers everything
+src/proven.ml
+-- if is_never c then { facts with never = true } else facts)
+++ if is_never c && c.busy then { facts with never = true } else facts)
+
+== a part of a branch is that of its first side
+src/proven.ml
+-- (fun () -> choice t test (part t a i) (part t b i))
+++ (fun () -> choice t test (part t a i) (part t (if i > 99 then b else a) i))
+
+== a part of a branch is only known if a side is written out there
+src/proven.ml
+--   | Op ("if", [ test; a; b ]) -> kept_as t (Printf.sprintf "part %d" i)
+++   | Op ("if", [ test; ({ node = Op ("tuple", _); _ } as a); b ]) -> kept_as t (Printf.sprintf "part %d" i)

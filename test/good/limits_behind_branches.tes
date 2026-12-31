@@ -1,0 +1,70 @@
+# What both sides of a branch promise is known behind it: also of a part, and if a side can leave the function with a guard or a ?.
+type Seed ← I64[0..]
+type Choice ← Chosen(Seed) | Drawn | Twice(I64, I64)
+want(n: Seed) → I64 ← n
+draw(n: I64) → Result Seed String ← if n > 3 then Ok(n) else Err("small")
+both(n: I64) → (String, Seed) ← if n > 3 then ("large", n) else ("small", 0)
+maybe(n: I64) → Option (String, Seed) ← if n > 3 then Some(("large", n)) else None
+
+# ---- a part of what a branch gives ----
+twoCalls(n: I64) → I64 ←
+  (_, k) ← if n > 5 then both(n + 1) else both(n)
+  want(k)
+oneWritten(n: I64) → I64 ← want((if n > 5 then ("", 1) else both(n)).1)
+threeArms(n: I64) → I64 ←
+  p ← match n
+    1 → both(n)
+    2 → ("two", 2)
+    _ → both(n + 1)
+  want(p.1)
+inOption(n: I64) → I64 ←
+  match (if n > 5 then maybe(n) else maybe(n + 1))
+    Some((_, k)) → want(k)
+    None → -1
+handedOn(n: I64) → Option I64 ←
+  (_, k) ← (if n > 5 then maybe(n) else maybe(n + 1))?
+  Some(want(k))
+
+# ---- an arm that can leave ----
+withGuard(choice: Choice, n: I64) → Result I64 String ←
+  seed: Seed ← match choice
+    Chosen(seed) → seed
+    Drawn →
+      guard draw(n) is Ok(drawn) else Err("none")
+      drawn
+    Twice(_, _) → 2
+  Ok(want(seed))
+withQuestion(isDrawn: Bool, n: I64) → Result I64 String ←
+  (_, seed) ← if isDrawn then ("drawn", draw(n)?) else okOr(maybe(n + 2), "none")?
+  Ok(want(seed))
+# In an arm of an arm, with a name that is bound again.
+nested(choice: Choice, n: I64) → Result I64 String ←
+  seed ← match choice
+    Twice(a, b) →
+      if a > b then
+        guard b ≥ 0 else Err("below")
+        a
+      else
+        (a, n) ← (n, a)
+        guard n > 0 else Err(f"none of {a}")
+        n - 1
+    Chosen(_) | Drawn → draw(n)?
+  Ok(want(seed))
+# The number that was asked about is another one than the value.
+beside(isLarge: Bool, n: I64) → Result I64 String ←
+  extra ← if isLarge then
+    guard n > 100 else Err("not large")
+    1
+  else 0
+  Ok(if isLarge then want(n - 101) + extra else extra)
+
+test "a part of a branch"
+  assert map([1, 2, 4, 6], twoCalls) = [0, 0, 4, 7] ∧ map([1, 4, 6], oneWritten) = [0, 4, 1]
+  assert map([1, 2, 3, 4], threeArms) = [0, 2, 4, 5]
+  assert map([2, 3, 6], inOption) = [-1, 4, 6] ∧ map([2, 3, 6], handedOn) = [None, Some(4), Some(6)]
+test "an arm that can leave"
+  assert withGuard(Chosen(1), 0) = Ok(1) ∧ withGuard(Drawn, 5) = Ok(5) ∧ withGuard(Drawn, 1) = Err("none") ∧ withGuard(Twice(0, 0), 1) = Ok(2)
+  assert withQuestion(true, 4) = Ok(4) ∧ withQuestion(true, 3) = Err("small") ∧ withQuestion(false, 2) = Ok(4) ∧ withQuestion(false, 1) = Err("none")
+  assert nested(Twice(3, 1), 0) = Ok(3) ∧ nested(Twice(3, -1), 0) = Err("below") ∧ nested(Twice(2, 2), 9) = Ok(1) ∧ nested(Twice(0, 2), 9) = Err("none of 9")
+  assert nested(Drawn, 7) = Ok(7) ∧ nested(Chosen(1), 1) = Err("small")
+  assert beside(true, 101) = Ok(1) ∧ beside(true, 100) = Err("not large") ∧ beside(false, 0) = Ok(0)

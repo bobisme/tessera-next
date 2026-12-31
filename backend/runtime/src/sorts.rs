@@ -1,4 +1,4 @@
-//! `sort` and `sortBy` where the compiler makes the order itself: numbers, texts, and tuples and cases of them. For all others the library has a merge sort of
+//! `sort` and `sortBy` where the compiler makes the order itself: numbers, texts, and tuples, cases and arrays of them. For all others the library has a merge sort of
 //! its own, since the sort of Rust may stop the program if an order contradicts itself. These cannot: no program has a NaN (notes/math.md).
 //!
 //! Equal items stay in their order, and 0.0 and -0.0 are equal. Beside the array, numbers take nothing, but for an F64 array with a -0.0 in it. Others take one word for each item, from 1,000,000 items

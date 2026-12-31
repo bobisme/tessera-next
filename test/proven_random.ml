@@ -21,6 +21,9 @@ let helpers =
    twin(xs: Array I64) → (ys: Array I64)\n  ensures length(ys) = length(xs)\n  ← map(xs, x ↦ x + 1)\n\
    longer(xs: Array I64, n: I64) → (ys: Array I64)\n  requires n ≤ 9\n  ensures length(ys) = length(xs) + max(0, n)\n  ← if n < 1 then xs else longer([..xs, n], n - 1)\n\
    half2(xs: Array I64) → (ys: Array I64)\n  requires length(xs) ≥ 2\n  ensures length(ys) = 2\n  ← [length(xs), xs[1]]\n\
+   pairOf(n: I64, m: I64) → (I64[0..], I64[1..=5]) ← (max(n, 0), min(max(m, 1), 5))\n\
+   maybe(n: I64, m: I64) → Option (I64, I64[2..]) ← if n > m then Some((n, max(m, 2))) else None\n\
+   atLeast(n: I64, low: I64) → I64\n  requires low ≤ n\n  ← n\n\
    with4(f: (I64, I64, Array I64, Array I64) → I64, a: I64, b: I64, xs: Array I64, ys: Array I64) → I64 ← f(a, b, xs, ys)\n"
 
 (* Does this program have large numbers? Then none of its arrays may be as long as one of them. *)
@@ -509,7 +512,50 @@ let program () =
       let i = match kind with T -> 0 | P -> 1 | S -> 2 in
       sp "m%d(%s, %s, %s)" i (small ()) (small ()) (array scope 1)
     in
+    (* A value with exits in its arms, and names in there that are bound again. What an arm has asked is true behind all of them only if this one was taken.
+       `own`: the names that have to be used. *)
+    let rec arm scope own indent depth =
+      let line text = Printf.bprintf out "%s%s\n" (String.make indent ' ') text in
+      let with_own k = { scope with numbers = k :: k :: scope.numbers } in
+      match if depth = 0 then 9 else Random.int 9 with
+      | 0 | 1 -> line (sp "if %s then" (condition scope 0)); arm scope own (indent + 2) (depth - 1); line "else"; arm scope own (indent + 2) (depth - 1)
+      | 2 | 3 -> line (sp "guard %s else %s" (condition scope 0) (given scope)); arm scope own indent (depth - 1)
+      | 4 -> let k = name "k" in line (sp "guard kind(%s) is Some(%s) else %s" (number scope 0) k (given scope)); arm (with_own k) (k :: own) indent (depth - 1)
+      | 5 ->
+          let k = name "k" in
+          line (sp "%s ← checked(%s, %s)?" k (number scope 0) (number scope 0));
+          if Random.bool () then line (sp "%s ← checked(%s, %s - %d)?" k k k (Random.int 3));
+          arm (with_own k) (k :: own) indent (depth - 1)
+      | 6 | 7 | 8 ->
+          let k = name "k" in
+          line (sp "match kind(%s)" (number scope 0));
+          let some () = line (sp "  Some(%s) →" k); arm (with_own k) (k :: own) (indent + 4) (depth - 1) in
+          let none () = line "  None →"; arm scope own (indent + 4) (depth - 1) in
+          if Random.bool () then (some (); none ()) else (none (); some ())
+      | _ ->
+          let value = pick ([ number scope 0; string_of_int (Random.int 4); sp "checked(%s, %s)?" (number scope 0) (number scope 0); sp "okOr(kind(%s), \"no\")?" (number scope 0) ] @ own @ own) in
+          line (if own = [] then value else sp "if %s > -1000 then %s else 3" (String.concat " + " (List.sort_uniq compare own)) value)
+    in
+    let asked v = let n = name "n" in line (sp "%s ← atLeast(%s, %s)" n v (pick [ "0"; "0"; "1"; "2"; number scope 0 ])); n in
+    let leaving () =
+      let n () = number scope 0 in
+      let side () = pick [ sp "pairOf(%s, %s)" (n ()) (n ()); sp "(%s, %d)" (n ()) (Random.int 4); sp "okOr(maybe(%s, %s), \"no\")?" (n ()) (n ()) ] in
+      if Random.int 3 > 0 then (
+        let v = name "v" in
+        line (sp "%s ←" v);
+        arm scope [] (indent + 2) (1 + Random.int 3);
+        go (with_number (asked v)))
+      else
+        let p = name "p" and q = name "q" in
+        let maybe () = if Random.int 4 = 0 then sp "Some((%s, %d))" (n ()) (Random.int 4) else sp "maybe(%s, %s)" (n ()) (n ()) in
+        if Random.bool () then line (sp "(%s, %s) ← if %s then %s else %s" p q (condition scope 0) (side ()) (side ()))
+        else line (sp "guard (if %s then %s else %s) is Some((%s, %s)) else %s" (condition scope 0) (maybe ()) (maybe ()) p q (given scope));
+        let first = asked p in
+        let second = asked q in
+        go { scope with numbers = first :: second :: p :: q :: scope.numbers }
+    in
     if depth = 0 then last ()
+    else if Random.int 10 = 0 then leaving ()
     else
       match Random.int (if !typed then 34 else 22) with
       | 22 | 23 | 24 | 25 | 26 ->

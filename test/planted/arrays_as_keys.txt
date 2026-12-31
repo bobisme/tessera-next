@@ -1,0 +1,34 @@
+== an array that is the beginning of another key comes last
+lib/prelude.tes
+--   if i = length(a) ∨ i = length(b) then compare(length(a), length(b))
+++   if i = length(a) ∨ i = length(b) then compare(length(b), length(a))
+
+== a shorter array as a key comes first, whatever its items are
+lib/prelude.tes
+-- → I64 ← Array.compareFrom(a, b, order, 0)
+++ → I64 ← if length(a) ≠ length(b) then compare(length(a), length(b)) else Array.compareFrom(a, b, order, 0)
+
+== the first item of an array as a key does not count
+lib/prelude.tes
+-- → I64 ← Array.compareFrom(a, b, order, 0)
+++ → I64 ← Array.compareFrom(a, b, order, min(1, min(length(a), length(b))))
+
+== two arrays have a <
+src/types.ml
+--     | Con ("Array", items) -> group = "OrdKey" && List.for_all (ordered group) items
+++     | Con ("Array", items) -> List.for_all (ordered group) items
+
+== any array is a key, whatever its items are
+src/types.ml
+--     | Con ("Array", items) -> group = "OrdKey" && List.for_all (ordered group) items
+++     | Con ("Array", _) -> group = "OrdKey"
+
+== a program can ask for keys in a signature
+src/definitions.ml
+-- (library && List.mem group [ "Sum"; "OrdKey" ])
+++ (group = "OrdKey" || library && group = "Sum")
+
+== the hint for an order does not look into an array that is a key
+src/fit.ml
+--     | Con ("Array", items) when group = "OrdKey" -> List.find_map go items
+++     | Con ("Array", items) when group = "" -> List.find_map go items

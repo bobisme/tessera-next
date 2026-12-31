@@ -65,13 +65,14 @@ let need_inside (value : T.expr) = Option.iter (fun good -> mismatch value.pos g
 let expect pos want got = if not (unify want got) then mismatch pos want got
 
 (* A type of the program in this one that gets an order if somebody writes < in place of |. *)
-let could_have_order env ty =
+let could_have_order env group ty =
   let table = env.world.table in
   (* Each type once, as in Types.belongs. *)
   let seen = ref [] and within = limit table in
   let rec go ty =
     match look ty with
     | Con ("Descending", parts) | Tuple parts -> List.find_map go parts
+    | Con ("Array", items) when group = "OrdKey" -> List.find_map go items
     | Con (name, parts) as ty when not (Hashtbl.mem env.world.library.types name || is_kinds name || List.mem ty !seen) && within ty -> (
         seen := ty :: !seen;
         match shape table name parts with
@@ -91,7 +92,7 @@ let lines_missing env group ty =
   let has sign = own_operation env.world.table key sign <> None in
   let own = own_words env key in
   let one = function "0" | "1" as n -> n | sign -> Printf.sprintf "(a: %s) %s (b: %s)" own sign own in
-  match List.filter (fun sign -> not (has sign)) (match group with "Num" -> [ "+"; "-"; "×"; "0"; "1" ] | "Sum" -> [ "+"; "0" ] | "Ord" when not (has_order env.world.table key) -> [ "<" ] | _ -> []) with
+  match List.filter (fun sign -> not (has sign)) (match group with "Num" -> [ "+"; "-"; "×"; "0"; "1" ] | "Sum" -> [ "+"; "0" ] | "Ord" | "OrdKey" when not (has_order env.world.table key) -> [ "<" ] | _ -> []) with
   | [] -> ""
   | missing -> Printf.sprintf "; it needs %s ← … below the type" (String.concat " ← …, " (List.map one missing))
 
@@ -118,10 +119,10 @@ let demand env pos group ty why =
             error pos "nothing says what numbers these are; give the value in here a name with its type on a line above, as in xs: Array I64 ← []"
         | `Yes, _ -> ()
         | `Too_many, _ -> error pos "%s does not work for %s: %s" why (show ty) (more_and_more env.world.table group ty)
-        | `No, Var name -> error pos "%s needs 'where %s %s' in the signature" why (if group = "Sum" then "Num" else group) name
+        | `No, Var name -> error pos "%s needs 'where %s %s' in the signature" why (match group with "Sum" -> "Num" | "OrdKey" -> "Ord" | _ -> group) name
         | `No, _ ->
             let hint =
-              match if group = "Ord" then could_have_order env ty else None with
+              match if group = "Ord" || group = "OrdKey" then could_have_order env group ty else None with
               | Some name -> Printf.sprintf "; for an order, write < in place of | between the cases of %s, the smallest first" name
               | None when of_program env ty -> lines_missing env group ty
               | None when group = "Num" && List.mem why [ "arithmetic"; "-" ] && Items.item_type ty <> None ->

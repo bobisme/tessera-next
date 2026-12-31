@@ -567,6 +567,10 @@ and compare_function s ty =
                 C.If (equal_int found (C.Int 0L), all (i + 1) layout rest, found))
       in
       match parts_of s ty with
+      | `Array item ->
+          let kind = kind_of s item in
+          let each = derived s "compare each" item [ kind; kind ] C.Raw (function [ a; b ] -> compare s item a b | _ -> assert false) in
+          library s "Array.compareWith" [ item ] [ a; b; as_value s each [ kind; kind ] C.Raw ]
       | `Product fields -> all 0 (product_layout s (List.map snd fields)) (List.map snd fields)
       | `Cases (_, cases) ->
           bind_all s [ C.Tag a; C.Tag b ] (function

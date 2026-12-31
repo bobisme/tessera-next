@@ -135,7 +135,7 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
     if List.length (distinct vars) < several then error pos "this is for every %s, not only for %s" own (show itself);
     let same ty = show ~exact:true ty = show ~exact:true itself in
     List.iter (fun ty -> if is_own ty && not (same ty) then error pos "both sides have the same type, not %s and %s" (show itself) (show ty)) s.ptypes;
-    List.iter (fun (group, _) -> if is_json group || group = "Sum" then error pos "an operator can ask Eq, Ord, Key and Num of its parameters, not %s" group) s.where;
+    List.iter (fun (group, _) -> if is_json group || group = "Sum" || group = "OrdKey" then error pos "an operator can ask Eq, Ord, Key and Num of its parameters, not %s" group) s.where;
     (match s.ptypes with
     | [ a; b ] when not (is_own a && is_own b) -> (
         (* Length × Time can stand below one of the two only. *)

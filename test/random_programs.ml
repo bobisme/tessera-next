@@ -314,7 +314,7 @@ let rec make scope functions depth ty =
               | _, 1 -> of_ (Pair (u, t)) ".1"
               | _ -> of_ (Pair (t, u)) ".0");
             (fun () ->
-              let k = pick [ Lev; Siz; Mon; Bag ] in
+              let k = pick [ Lev; Siz; Mon; Bag; Arr Num; Arr Str; Arr (Pair (Num, Dec)); Arr (Arr Siz); Pair (Str, Arr Bag) ] in
               let key = typed (sub ((x, t) :: scope) k) k in
               Printf.sprintf "sortBy(%s, %s ↦ descending(%s))" (typed (go ty) ty) (if_used x [ key ]) key);
             (fun () ->
@@ -983,7 +983,7 @@ let sorting f =
         ("(I64, String)", "(modulo(n, 3), f\"{n}\")"); ("(F64, Level)", "(if modulo(n, 3) = 0 then -0.0 else 0.0, if n < 0 then Level.Low else Level.High)");
         ("Size", "if modulo(n, 3) = 0 then Size.Tiny else Size.Exact(n // 2, f\"{modulo(n, 2)}\")"); ("Money", "Money.Cents(n)"); ("(Money, I64)", "(Money.Cents(n), modulo(n, 2))"); ("Bag", "Bag(Array.repeat(modulo(n, 3), n))") ]
   in
-  let key = pick [ "x"; "descending(x)"; "(1, x)" ] in
+  let key = pick [ "x"; "descending(x)"; "(1, x)"; "[x]"; "Array.repeat(modulo(start, 3), x)"; "descending([[x], [], [x, x]])" ] in
   let count = match Random.int 3 with 0 -> Random.int 5 | 1 -> 18 + Random.int 6 | _ -> 30 + Random.int 40 in
   Printf.sprintf "%s(start: I64) → String\n  ←\n  xs: Array (%s) ← map(longer(%d, %d, %s, start), n ↦ %s)\n  f\"{sort(xs)} {sortBy(enumerate(xs), ((_, x)) ↦ %s)} {xs}\"" f ty count
     (Random.int 5) (pick [ "2"; "9"; "1000000" ]) item key
