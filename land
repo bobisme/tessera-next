@@ -27,7 +27,10 @@ has_all_of_main() {
   }
 }
 has_all_of_main
-(cd "$space" && ./check >/dev/null 2>&1) || { echo "land: ./check fails in $name"; exit 1; }
+# What ./check said stays here until the next landing with this name. It went to /dev/null, and a failure in main passed the second time: nobody knows what it was (bn-3emf).
+said_there=$PWD/.maw/check-$name.txt said_in_main=$PWD/.maw/check-$name-in-main.txt
+fails() { grep -a "FAILED\|TOO SLOW\|MISSED\|rror" "$2" | head -5 | cut -c1-200; echo "land: ./check fails in $1. All that it said: $2"; }
+(cd "$space" && ./check > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }
 
 # The checker in Tessera is not compared here any more: it learns nothing new until the language has settled (Bob, 2026-12-30). ./check checker still does it.
 if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
@@ -63,7 +66,11 @@ if ! git diff --quiet main "$tested" -- . ':!.bones'; then
   git commit -qm "$message"  # if maw refused, this is the whole change
 fi
 git diff --quiet main "$tested" -- . ':!.bones' || { echo "land: main is still not what was tested. NOT pushed"; exit 1; }
-./check >/dev/null 2>&1 || { echo "land: ./check fails in main. NOT pushed"; exit 1; }
+./check > "$said_in_main" 2>&1 || {
+  fails main "$said_in_main"
+  echo "land: NOT pushed, but $name is merged into the main here. If ./check passes now: git push && maw epoch sync"
+  exit 1
+}
 # If maw refused, what was written down about tasks in the workspace is not in main. The log of bones only grows, so the missing lines go behind it.
 for there in "$space"/.bones/events/*.events; do
   here=.bones/events/$(basename "$there")

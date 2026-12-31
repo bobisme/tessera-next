@@ -193,16 +193,27 @@ def taken_out(repo):
     pushed(repo, {"new": "a\n", "two": None}, said)
 
 
+def kept(repo, said, name, first):
+    """`said` shows the line that says what failed, and names the file with all of it."""
+    path = os.path.join(repo.root, ".maw", name)
+    want(f"{said}: the line and the file", (first in said.split("\n"), path in said), (True, True))
+    with open(path) as file:
+        want(name, file.read(), f"{first}\nmore of it\n")
+
+
 def fails(repo):
-    """Tests that fail, in the workspace or only in main: nothing is pushed"""
+    """Tests that fail, in the workspace or only in main: nothing is pushed, and what they said is kept"""
     repo.workspace("a", {"broken": "x\n"})
+    repo.when("a", "echo FAILED in a; echo more of it >&2; exit 1\n")
     fine, said = repo.land("a")
     want(said, fine, False)
+    kept(repo, said, "check-a.txt", "FAILED in a")
     pushed(repo, {}, said)
     repo.workspace("b", {"new": "b\n"})
-    repo.when("repo", "exit 1\n")
+    repo.when("repo", "echo FAILED in main; echo more of it >&2; exit 1\n")
     fine, said = repo.land("b")
     want(said, fine, False)
+    kept(repo, said, "check-b-in-main.txt", "FAILED in main")
     repo.git("fetch", "-q")
     want("what was pushed", repo.files("origin/main"), repo.first)
 
@@ -223,8 +234,9 @@ PLANTED = [
     ("main is not looked at again before the merge", 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }\nhas_all_of_main', 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }'),
     ("two land at the same time", 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }', ''),
     ("what maw has left out stays away", 'if ! git diff --quiet main "$tested" -- . \':!.bones\'; then', 'if false; then'),
-    ("it is pushed though the tests fail in main", './check >/dev/null 2>&1 || { echo "land: ./check fails in main. NOT pushed"; exit 1; }', './check >/dev/null 2>&1 || true'),
-    ("a workspace whose tests fail lands", '(cd "$space" && ./check >/dev/null 2>&1) || { echo "land: ./check fails in $name"; exit 1; }', '(cd "$space" && ./check >/dev/null 2>&1) || true'),
+    ("it is pushed though the tests fail in main", '  echo "land: NOT pushed, but $name is merged into the main here. If ./check passes now: git push && maw epoch sync"\n  exit 1\n', ''),
+    ("what failed in main is thrown away", './check > "$said_in_main" 2>&1', './check > /dev/null 2>&1'),
+    ("a workspace whose tests fail lands", '(cd "$space" && ./check > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }', '(cd "$space" && ./check > "$said_there" 2>&1) || true'),
     ("the workspace stays", 'elif ! maw ws destroy --force "$name" >/dev/null 2>&1 || [ -d "$space" ]; then', 'elif [ ! -d "$space" ]; then'),
 ]
 
