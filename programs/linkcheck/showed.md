@@ -28,3 +28,32 @@ What helped:
 - The tests from promises found a mistake that my own tests had missed: a title that ends in a backslash, `[a](b "c\`, stopped the program.
 - `Array.drop` in a loop over the text made it four times as slow with twice the text. Nothing warned of that; a file of 8,000 lines showed it.
 - Tests on a disk in memory: each one is a list of files and the lines that should come out, in the same table as every other test.
+
+## `--web`
+
+Written on 2026-12-31 from the guide alone, by an agent that did not know the compiler: 224 lines, of which 88 were tests; after the review it is about 300. `std.http` and `std.task` go well together: 300 addresses on 50 names of a server on the same PC took 0.2 s, with 100
+requests at the same time and never more than 2 for one name. By hand on our own files: 133 addresses in 44 s, 2 dead, 8 not checked (six pages of publishers say 403 to programs, two were too slow). What got in the way:
+
+1. **`Redirected(address)` does not say whether it was a 301 or a 302,** and a redirect on the same server is followed without a word. So the program never says that an address has moved, and the last line says `moved unknown`.
+   Nor can it count the steps on one server: each server on the way has five of its own. And a page to which another address on its server leads is asked twice, if it stands there too.
+2. **A server that does not exist is a `NoAnswer(String)`** like one that refuses the connection. The program compares the words `Name or service not known`, which other systems do not say.
+   In the same way `Untrusted` is a wrong certificate of the server, and also a PC whose own certificates cannot be read.
+3. **A page is read to its end,** or up to 8 MiB, only to hear its code. `LimitExceeded` and `InvalidText` come only behind a good code, so they mean that the page is there; the guide does not say that.
+   A page that answers 200 and then is too slow for 10 seconds, shorter than it said or packed although nobody asked for that is `not checked`, though it is there.
+4. **The time counts for each server and not for an address,** since two Timestamps cannot be subtracted: up to 60 seconds in place of 10 if five redirects lead to five servers.
+5. **At most two requests for one server** is no word of `mapConcurrent`. One call inside of another does it: the servers outside, the pages of each inside. A redirect to another server would go past that, so the program goes in rounds: first all
+   addresses, then those they led to. That is short and right, but each round waits for its slowest page.
+6. **No test can see how many calls are under way,** since a site of `std.http.pretend` answers at once. Only the run by hand shows it.
+7. **The guide does not name** `std.http.redirect`, six of the errors and the 8 MiB. `tessera show std.http.get` finds nothing.
+8. `f(x: I64) ← x` is refused with "expected → and the type of the result"; `std.http.with(x)` with "std stands only in front of a module of the library", where the reason is the word `with`.
+
+Left open: a password with a `"`, `<`, `>`, a backquote or a `\` in it, or in a table a `|`, ends an address that just stands in the text, so the part in front of it is printed.
+   What has a `:` and later an `@` is called `an address with a password`, also a harmless `https://a.b:80/c@1`, but not `https://a.b/@me`. A link around a link in the words of a picture, `![a [b [c](d.md) e](https://x.y) f](g.png)`, is missed.
+
+**The review** found what no test had asked for: a password behind `https:///`, or in the path of a redirect, was printed; signs that clear the terminal came through, which they still do without `--web`; a PC without certificates called every page dead; 160,000 brackets in a row took
+14 seconds; `https://a.b.:8443` was no address. All of that is repaired and has a test.
+The password took three rounds: each time the program looked for the forms that somebody had thought of, and the reviewer found another. Now it asks what is surely harmless. The two at a time held with 600 addresses.
+
+What helped: the property "every address is found out about, whatever stands in it" found two places beyond the end of a text at once.
+
+For 1 to 4 there is [a proposal](../../notes/http.md#what-linkcheck---web-lacks).

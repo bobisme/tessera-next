@@ -84,3 +84,14 @@ type std.http.Error ← NoAnswer(String) | TimedOut | Untrusted(String) | Status
 
 `std.http.site`, `std.http.get` with all limits above, https, the errors, `pretend`, and `net` as an effect. That is all that `convert` needs: its currency is three letters from A to Z, so not even `std.url`. Then, each by itself: `std.url` and `post`;
 `Secret` and `siteWith`; `chunks`; `net` by the name of the server in `tessera.toml`.
+
+## What linkcheck --web lacks
+
+Proposed on 2026-12-31, not built. [The program](../programs/linkcheck/showed.md) runs without it, but cannot say that an address has moved.
+
+- **`std.http.look(site, path) → Result std.http.Seen std.http.Error`,** with `Seen ← ⟨code: I64, leadsTo: Option String⟩`: one request, of which only the head is read. Every code is an `Ok`, also 404, since it is the answer to the question. No redirect is followed;
+  `leadsTo` is the whole address that a 301, 302, 303, 307 or 308 leads to, also on the same server. It asks with `GET` and closes the connection behind the head, since some servers answer `HEAD` with an error or another code. `pretend` answers it from the same function.
+  With it the program follows redirects by itself, counts all of them, and tells 301 and 308 from the others.
+- **`NoServer(String)`,** a case of its own for a name that does not exist. And **`NoCertificates(String)`** for a PC whose own certificates cannot be read, which is `Untrusted` today as if the server were at fault. `NoAnswer` stays for "the system could not find out" and for all that went wrong with a connection.
+- **One time for several calls** needs nothing here: `later - earlier` of [the paper on time](time.md) and `std.http.within` do it, if that takes a `Duration`.
+- **Nothing for "two at a time for each server":** `mapConcurrent` in `mapConcurrent` is enough. A second program that wants it could change that.

@@ -111,7 +111,14 @@ let check_fix path =
 let need_main (program : Typed.program) path =
   if not (Hashtbl.mem program.functions "main") then (prerr_endline (path ^ ": there is no main"); exit 1);
   if not (Lower.can_run program) then (
-    prerr_endline (path ^ ": so far main is one of main(input: String) → String, main() → Unit and main() → Result Unit e");
+    let is_good text =
+      match Files.program ~wanted:Main ~disk:Build.disk ~read:Build.disk.read path text with
+      | Ok program, _ -> Lower.can_run program
+      | Error _, _ | (exception Syntax.Mistake _) -> false
+    in
+    let main = Hashtbl.find program.functions "main" in
+    let text = Result.value (Build.disk.read path) ~default:"" in
+    Printf.eprintf "%s:%d:%d: %s" path main.at.line main.at.col (Mains.advice ~is_good main text);
     exit 1)
 
 (* Builds the tests into this folder and runs them. Gives their exit code. `read` gets what they print. *)

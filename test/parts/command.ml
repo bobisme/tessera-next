@@ -43,6 +43,7 @@ let command () =
       List.iter (fun form -> tessera [ form; no_main ] ~wanted:(no_main ^ ": there is no main\n(code 1)")) [ "core"; "clif" ];
       tessera [ "check"; wrong ]
         ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' ')));
+  part "mains" (fun check tessera -> Mains_pasted.command check (fun words ~wanted -> tessera words ~wanted) (file "other_main.tes"));
   part "run" (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
   part "run ends" (fun check _ -> Keys.run_ends check);
   part "killed while it writes" (fun check _ -> Keys.killed_while_it_writes check);

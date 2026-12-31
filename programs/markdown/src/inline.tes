@@ -9,6 +9,7 @@ type Piece ← Done(Inline) | Signs(Run)
 type Bracket ← ⟨before: Array Piece, isPicture: Bool, isActive: Bool⟩
 
 ## `lastEnd`: where the last --> stands, so that nobody looks for one behind it. `loose`: the end of the last target without a [.
+## `withBare`: also addresses that just stand in the text get a mark. `bare`: the end of the last one.
 ## `escaped`: how many \[ still wait for their ], which was not meant as a link then.
 type State ← ⟨
   at: I64[0..],
@@ -17,14 +18,22 @@ type State ← ⟨
   brackets: Array Bracket,
   lastEnd: I64,
   loose: I64,
+  withBare: Bool,
+  bare: I64,
   escaped: I64,
 ⟩
 
 ## `line`: that of the first word.
-pub parsed(text: String, line: I64) → Array Inline ←
+pub parsed(text: String, line: I64) → Array Inline ← parsedWith(text, line, false)
+
+## `withBare`: with a Loose in front of the words for each address that just stands in the text.
+pub parsedWith(text: String, line: I64, withBare: Bool) → Array Inline ←
   runes ← toRunes(text)
   lastEnd ← if contains(text, "<!--") then lastPlaceOf(runes, length(runes), "-->") else -1
-  end ← go(runes, ⟨at: 0, line, pieces: [], brackets: [], lastEnd, loose: 0, escaped: 0⟩)
+  end ← go(
+    runes,
+    ⟨at: 0, line, pieces: [], brackets: [], lastEnd, loose: 0, withBare, bare: 0, escaped: 0⟩,
+  )
   emphasized([
     ..flatMap(end.brackets, bracket ↦ [..bracket.before, opening(bracket)]),
     ..end.pieces,
@@ -95,7 +104,17 @@ go(text: Array Rune, state: State) → State ←
         None → go(text, added(said("<"), i + 1))
       _ →
         end ← self.cursor.past(text, i + 1, r ↦ ¬isSpecial(r))
-        go(text, added(said(String.from(slice(text, i, end))), end))
+        words ← String.from(slice(text, i, end))
+        if state.withBare ∧ contains(words, "://") then
+          marks ← bareIn(text, i, end, max(state.loose, state.bare))
+          pieces ← [
+            ..state.pieces,
+            ..map(marks, mark ↦ Piece.Done(Loose(⟨..mark.0, line: state.line⟩))),
+            said(words),
+          ]
+          bare ← if last(marks) is Some(mark) then mark.1 else state.bare
+          go(text, ⟨..state, at: max(end, i + 1), pieces, bare⟩)
+        else go(text, added(said(words), end))
 
 ## A sign that a \ takes the meaning from. Only those of ASCII.
 isSign(rune: Rune) → Bool ← 33 ≤ codePoint(rune) ≤ 126 ∧ ¬isLetter(rune) ∧ ¬isDigit(rune)
@@ -130,7 +149,9 @@ closed(text: Array Rune, state: State) → State ←
     [] → withLoose(⟨..state, at: state.at + 1⟩, found)
     [..outer, bracket] → match found
       Some(target) if bracket.isActive →
-        inside ← emphasized(state.pieces)
+        words ←
+          if state.withBare then filter(state.pieces, piece ↦ ¬isBare(piece)) else state.pieces
+        inside ← emphasized(words)
         link ← Inline.Link(⟨
           line: state.line,
           target: target.address,
@@ -159,6 +180,49 @@ withLoose(state: State, found: Option Target) → State ←
       ⟩)
       ⟨..state, pieces: [..state.pieces, Done(mark), said("]")], loose: target.end⟩
     _ → ⟨..state, pieces: [..state.pieces, said("]")]⟩
+
+# ---- addresses in the text
+
+## Those that begin from i up to `end`, but not in front of `free`, and where each one ends.
+bareIn(text: Array Rune, i: I64[0..], end: I64, free: I64) → Array (Reference, I64) ←
+  if i ≥ end then []
+  else if i ≥ free ∧ isAddress(text, i) then
+    (target, behind) ← bareAt(text, i, [])
+    # As in "it begins with https://".
+    guard lower(target) ∉ ["http://", "https://"] else bareIn(text, i + 1, end, behind)
+    mark ← Reference⟨line: 0, target, title: "", isPicture: false, inside: []⟩
+    [(mark, behind), ..bareIn(text, i + 1, end, behind)]
+  else bareIn(text, i + 1, end, free)
+
+isAddress(text: Array Rune, i: I64[0..]) → Bool ←
+  # Chinese has no blanks between its words.
+  isInWord ← get(text, i - 1) is Some(before)
+    ∧ codePoint(before) < 128
+    ∧ (isLetter(before) ∨ isDigit(before))
+  start ← lower(String.from(filterMap(i..<i + 8, k ↦ get(text, k))))
+  ¬isInWord ∧ (startsWith(start, "http://") ∨ startsWith(start, "https://"))
+
+## Up to a blank or a sign that no address has. A ](target) behind it is a link of its own.
+bareAt(text: Array Rune, i: I64[0..], found: Array Rune) → (String, I64) ←
+  match (get(text, i), get(text, i + 1))
+    (Some(']'), Some('(')) → (withoutEnd(found), i)
+    (Some('\\'), Some(sign)) if isSign(sign) → bareAt(text, i + 2, [..found, sign])
+    (Some(rune), _) if ¬isSpace(rune) ∧ rune ∉ ['<', '>', '"', '`', '\\'] →
+      bareAt(text, i + 1, [..found, rune])
+    _ → (withoutEnd(found), i)
+
+## The signs at the end belong to the sentence, and so does a ) without its (.
+withoutEnd(address: Array Rune) → String ←
+  opened ← count(address, r ↦ r = '(')
+  # `closed`: how many ) stand in front of `end`.
+  go(end: I64, closed: I64) → I64 ←
+    match get(address, end - 1)
+      Some(')') if closed > opened → go(end - 1, closed - 1)
+      Some('.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '_') → go(end - 1, closed)
+      _ → end
+  String.from(take(address, max(0, go(length(address), count(address, r ↦ r = ')')))))
+
+isBare(piece: Piece) → Bool ← piece is Done(Loose(mark)) ∧ isAddress(toRunes(mark.target), 0)
 
 type Target ← ⟨address: String, title: String, end: I64[0..]⟩
 
@@ -353,3 +417,15 @@ test look
   "tags that do not": "<b>a</b> <kbd class=x>a</kbd> <KBD>a</KBD> <br/> <sub><i></sub>" ⇒ "<b>a</b> <kbd class=x>a</kbd> <KBD>a</KBD> <br/> <sub><i></sub>"
   "addresses": "<https://a.b/_c_?d> <mailto:a@b> <javascript:x> <https://a b>" ⇒ "1:https://a.b/_c_?d(https://a.b/_c_?d) 1:mailto:a@b(mailto:a@b) <javascript:x> <https://a b>"
   "a comment": "a <!-- *b*\n c --> d [e](f) <!-- g" ⇒ "a  d 2:f(e) <!-- g"
+
+marked(text: String) → String ← shown(parsedWith(text, 1, true))
+
+test marked
+  "at the end of a sentence": "a https://a.b/c_d_e, (HTTP://a.b/_c_(d)) *https://a.b* xhttp://a.b" ⇒ "loose 1:https://a.b/c_d_e a https://a.b/c_d_loose 1:HTTP://a.b/_c_(d) e, (HTTP://a.b/em(c)(d)) em(loose 1:https://a.b https://a.b) xhttp://a.b"
+  "two in one, and two in a row": "https://a.b/https://c.d http://e.f\"http://g.h" ⇒ "loose 1:https://a.b/https://c.d loose 1:http://e.f loose 1:http://g.h https://a.b/https://c.d http://e.f\"http://g.h"
+  "over several signs": "https://a.b/*/!https://c.d" ⇒ "loose 1:https://a.b/*/!https://c.d https://a.b/*/!https://c.d"
+  "not in code, links and comments": "`https://a.b` [https://a.b](c) <https://a.b> <!-- https://a.b -->" ⇒ "code(https://a.b) 1:c(https://a.b) 1:https://a.b(https://a.b) "
+  "in front of a target": "https://a.b](c) d](https://e.f)" ⇒ "loose 1:https://a.b https://a.bloose 1:c ](c) dloose 1:https://e.f ](https://e.f)"
+  "two slashes at the end, and behind a letter that is none of ASCII": "http://a.b// 见http://c.d" ⇒ "loose 1:http://a.b// loose 1:http://c.d http://a.b// 见http://c.d"
+  "only the beginning of one": "https://... and http://" ⇒ "https://... and http://"
+  "backslashes": "https://a.b/c\\_d\\_\nhttps://e.f\\\n" ⇒ "loose 1:https://a.b/c_d https://a.b/c_d_\nloose 2:https://e.f https://e.f|"

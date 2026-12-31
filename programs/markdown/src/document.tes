@@ -9,6 +9,7 @@ pub type Span ← ⟨line: I64, text: String⟩
 
 ## Tag: kbd, sub or sup, with the plain text in it.
 ## Loose: a `](target)` that belongs to no `[`. It is no link on a page, and its signs stand behind it as words; but somebody may have meant one.
+## In `withAddresses` also an address such as https://a.b that just stands in the text, but not in the words of a link.
 pub type Inline ←
   | Words(String)
   | Code(Span)

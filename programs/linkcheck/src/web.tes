@@ -1,0 +1,334 @@
+# Which addresses on other servers lead nowhere any more.
+#
+# Three things that std.http does not say, so nobody hears of them here:
+# - whether a redirect is meant to last (301, 308) or not. So no address is said to have moved, and the last line says that this is unknown.
+# - that a server led on to another page of its own. So a dead one is said to be dead, but not where it led.
+# - how much time is left. So each server on the way gets 10 seconds, not all of them together.
+# It reads a page up to its end or 8 MiB, since there is no way to ask without the text.
+
+## Makes the site for a server such as https://a.b: std.http.site, or one of a test.
+pub type Sites ← String → Result std.http.Site std.http.Error
+
+## Unsure: it can be there all the same.
+pub type Finding ← Alive | Dead(String) | Unsure(String)
+
+## `server`: https://a.b:80, `name`: a.b, `path`: all behind it, but for the # and what follows.
+type Address ← ⟨server: String, name: String, path: String⟩
+
+type Reply ← End(Finding) | LeadsTo(Address)
+
+noAddress ← "this is no address"
+oddName ← "std.http cannot ask a server with such a name"
+seconds ← 10
+mostSteps ← 5
+## So many servers at the same time, and so many requests at each.
+mostServers ← 100
+mostRequests ← 2
+
+## What became of each target. An address is asked once, however often and in whatever way it is written.
+pub findings(sites: Sites, targets: Array String) → Dict String Finding
+  uses net
+  ←
+  wanted ←
+    filterMap(distinct(targets), target ↦ map(addressOf(target), address ↦ (target, address)))
+  known ← replies(sites, map(wanted, .1))
+  Dict.from(map(wanted, ((target, address)) ↦ (target, followed(known, address))))
+
+pub sentence(target: String, finding: Finding) → Option String ←
+  name ← shown(target)
+  match finding
+    Alive → None
+    Dead(why) → Some(f"{name} is dead: {why}")
+    Unsure(why) → Some(f"{name} could not be checked: {why}")
+
+## An address, or words with one in them, for the terminal: nothing of it if a password may be in there.
+pub shown(text: String) → String ←
+  if mayHavePassword(text) then "an address with a password" else harmless(text)
+
+## It rather says so once too often, as of https://a.b:80/c@1. But https://a.b:80/@me has none.
+pub mayHavePassword(text: String) → Bool ←
+  guard contains(text, "@") ∨ contains(text, "%") else false
+  # A server may have encoded it several times.
+  plain ← fold(0..<8, text, (now, _) ↦ markdown.decoded(now))
+  rest ← getOr(map(cut(plain, "://"), .1), plain)
+  server ← serverIn(String.from(dropWhile(toRunes(rest), isSlash)))
+  port ← getOr(map(cut(server, ":"), .1), "")
+  behindColon ← getOr(map(cut(rest, ":"), .1), "")
+  markdown.decoded(plain) ≠ plain
+    ∨ contains(server, "@")
+    ∨ contains(rest, "@") ∧ ¬all(toRunes(port), isDigit)
+    ∨ any(dropLast(split(behindColon, "@"), 1), part ↦ ¬endsWith(part, "/"))
+
+## Up to the path. A # stays, since it can be in a password.
+serverIn(place: String) → String ← String.from(takeWhile(toRunes(place), r ↦ ¬isSlash(r) ∧ r ≠ '?'))
+
+isSlash(rune: Rune) → Bool ← rune ∈ ['/', '\\']
+
+## Without signs that move the cursor or turn the text around.
+pub harmless(text: String) → String ←
+  String.from(map(toRunes(text), r ↦ if isHarmless(codePoint(r)) then r else '?'))
+
+isHarmless(code: I64) → Bool ← ¬(
+  code < 32
+    ∨ 127 ≤ code ≤ 159
+    ∨ code ∈ [1564, 8206, 8207]
+    ∨ 8232 ≤ code ≤ 8238
+    ∨ 8294 ≤ code ≤ 8297
+)
+
+pub summary(all: Dict String Finding) → String ←
+  each ← values(Dict.from(map(entries(all), ((target, finding)) ↦ (addressOf(target), finding))))
+  dead ← count(each, one ↦ one is Dead(_))
+  unsure ← count(each, one ↦ one is Unsure(_))
+  f"{length(each)} {if length(each) = 1 then "address" else "addresses"}: {dead} dead, moved unknown, {unsure} not checked"
+
+# ---- addresses
+
+addressOf(target: String) → Option Address ←
+  (scheme, rest) ← cut(split(target, "#")[0], "://")?
+  guard lower(scheme) ∈ ["http", "https"] else None
+  # Browsers read https:///a.b as https://a.b.
+  place ← String.from(dropWhile(toRunes(rest), r ↦ r ∈ ['/', '\\']))
+  host ← String.from(takeWhile(toRunes(place), r ↦ r ∉ ['/', '?', '\\']))
+  path ← encoded(removePrefix(place, host))
+  (name, port) ← match split(lower(host), ":")
+    # A dot at the end of a name changes nothing, and neither does the usual port.
+    [name, port] → (
+      removeSuffix(name, "."),
+      if port ∈ ["", if lower(scheme) = "https" then "443" else "80"] then "" else f":{port}",
+    )
+    _ → (removeSuffix(lower(host), "."), "")
+  Some(⟨
+    server: f"{lower(scheme)}://{name}{port}",
+    name,
+    path: if startsWith(path, "/") then path else f"/{path}",
+  ⟩)
+
+## As a browser does it: ä becomes %C3%A4, and all signs of ASCII stay.
+encoded(path: String) → String ← join(
+  map(toRunes(path), rune ↦
+    text ← String.from([rune])
+    if '!' ≤ rune ≤ '~' then text else markdown.encoded(text)),
+  "",
+)
+
+hasPassword(target: String) → Bool ←
+  cut(target, "://") is Some((_, rest))
+    ∧ contains(serverIn(String.from(dropWhile(toRunes(markdown.decoded(rest)), isSlash))), "@")
+
+# ---- requests
+
+## Round by round: first these, then those that they lead to. So no server ever gets more requests at a time than it should, whoever led there.
+replies(sites: Sites, start: Array Address) → Dict Address Reply
+  uses net
+  ←
+  nobody: Dict Address Reply ← Dict.from([])
+  fold(0..=mostSteps, nobody, (known, _) ↦
+    next ←
+      filterMap(values(known), reply ↦ if reply is LeadsTo(address) then Some(address) else None)
+    missing ← filter(distinct([..start, ..next]), address ↦ address ∉ known)
+    merge(known, Dict.from(asked(sites, missing))))
+
+asked(sites: Sites, all: Array Address) → Array (Address, Reply)
+  uses net
+  ←
+  flatten(std.task.mapConcurrent(values(groupBy(all, .name)), mostServers, pages ↦
+    std.task.mapConcurrent(pages, mostRequests, page ↦ (page, reply(sites, page)))))
+
+reply(sites: Sites, address: Address) → Reply
+  uses net
+  ←
+  if hasPassword(address.server) then End(Unsure("it has a name and a password in it"))
+  else match sites(address.server)
+    # std.http does not take such names, but a browser does.
+    Err(_) if any(toRunes(address.server), r ↦ r > '~' ∨ r = '[') → End(Unsure(oddName))
+    Err(_) → End(Dead(noAddress))
+    Ok(site) → match std.http.get(std.http.within(site, seconds), address.path)
+      # These two only come if the code was good.
+      Ok(_) | Err(LimitExceeded | InvalidText) → End(Alive)
+      Err(Redirected(target)) → match addressOf(target)
+        None → End(Unsure("it leads to something else than a page"))
+        Some(_) if hasPassword(target) →
+          End(Unsure("it leads to an address with a name and a password in it"))
+        Some(next) → LeadsTo(next)
+      Err(why) → End(trouble(why, address.name))
+
+trouble(why: std.http.Error, name: String) → Finding ←
+  match why
+    Status(code, _) if code ∈ [404, 410] → Dead(f"{code}")
+    Status(code, _) → Unsure(f"{code}")
+    # Then the fault is on this PC, and there are only these words for it.
+    Untrusted(text) if contains(
+      text,
+      "this system has no certificates",
+    ) ∨ startsWith(text, "the certificates in ") ∨ startsWith(text, "there is no certificate in ") →
+      Unsure(shown(text))
+    Untrusted(_) → Dead("its certificate is wrong or too old")
+    TimedOut(_) → Unsure(f"no answer within {seconds} seconds")
+    # There is no case for it, only these words. Others, such as "Temporary failure in name resolution", do not say that the name is gone.
+    NoAnswer(text) if endsWith(text, ": Name or service not known") →
+      Dead("there is no such server")
+    NoAnswer(text) | BadAnswer(text) | BadAddress(text) →
+      Unsure(shown(removePrefix(text, f"{name}: ")))
+    _ → Unsure(f"{why}")
+
+## What stands at the end of the way.
+followed(known: Dict Address Reply, start: Address) → Finding ←
+  go(address: Address, steps: I64) → Finding ←
+    at ← if address = start then "" else f" at {shown(f"{address.server}{address.path}")}"
+    match known[address]
+      Some(LeadsTo(next)) if steps < mostSteps → go(next, steps + 1)
+      Some(LeadsTo(_)) → Unsure(f"it leads on more than {mostSteps} times")
+      # std.http has cut these two at a #, which may stand in a password.
+      Some(End(Dead(why))) if why = noAddress ∧ at ≠ "" → Dead("it leads to what is no address")
+      Some(End(Dead(why))) → Dead(f"{why}{at}")
+      Some(End(Unsure(why))) if why = oddName ∧ at ≠ "" →
+        Unsure("it leads to a server with a name that std.http cannot ask")
+      Some(End(Unsure(why))) → Unsure(f"{why}{at}")
+      Some(End(Alive)) → Alive
+      None → impossible("each round asks for all that the one before led to")
+  go(start, 0)
+
+# ---- tests
+
+## A small web. https://a.b/404 answers with this code, /to/https://c.d/x leads there, and /5 leads on five times, to /0 of the last server.
+answer(server: String, path: String) → Result std.http.Answer std.http.Error ←
+  match path
+    "/late" → Err(TimedOut("late"))
+    "/refused" → Err(NoAnswer("a.b: Connection refused"))
+    "/gone" → Err(NoAnswer("a.b: no address for this name: Name or service not known"))
+    "/later" → Err(NoAnswer("a.b: no address for this name: Temporary failure in name resolution"))
+    "/loop/http://me:secret@c.d/" → Ok(std.http.redirect(302, path))
+    "/odd" → Err(BadAnswer("a.b: what answers there does not speak HTTP/1.1"))
+    "/no-certificates" → Err(Untrusted("the certificates in /x cannot be read: No such file"))
+    "/untrusted" → Err(Untrusted("the certificate of a.b has expired"))
+    "/binary" → Err(InvalidText)
+    "/large" → Err(LimitExceeded)
+    "/x/%C3%A4%20b?c=%C3%B6" | "/?q" | "/" → Ok(std.http.answer(204, ""))
+    _ →
+      word ← removePrefix(path, "/")
+      match (I64.parse(word), stripPrefix(word, "to/"))
+        (_, Some(target)) → Ok(std.http.redirect(302, target))
+        (Ok(n), _) if 200 ≤ n ≤ 999 → Ok(std.http.answer(n, "some text"))
+        (Ok(0), _) → Ok(std.http.answer(200, "the end"))
+        (Ok(n), _) → Ok(std.http.redirect(301, f"{server}x/{n - 1}"))
+        _ → Ok(std.http.answer(404, ""))
+
+found(target: String) → Option Finding
+  uses net
+  ←
+  sites ← server ↦ std.http.pretend(server, request ↦ answer(server, request.path))
+  findings(sites, [target])[target]
+
+test found
+  "there": "https://a.b/200" ⇒ Some(Alive)
+  "a picture": "https://a.b/binary" ⇒ Some(Alive)
+  "a large one": "https://a.b/large" ⇒ Some(Alive)
+  "without a path": "HTTPS://A.b" ⇒ Some(Alive)
+  "a question without a path": "https://a.b?q#c" ⇒ Some(Alive)
+  "a dot behind the name": "https://a.b./200" ⇒ Some(Alive)
+  "other letters": "https://a.b/x/ä b?c=%C3%B6#d" ⇒ Some(Alive)
+  "https://a.b/404" ⇒ Some(Dead("404"))
+  "https://a.b/410" ⇒ Some(Dead("410"))
+  "https://a.b/gone" ⇒ Some(Dead("there is no such server"))
+  "https://a.b/untrusted" ⇒ Some(Dead("its certificate is wrong or too old"))
+  "no certificates here": "https://a.b/no-certificates" ⇒ Some(Unsure(
+    "the certificates in /x cannot be read: No such file"
+  ))
+  "a dot in front of a port": "https://a.b.:8443/200" ⇒ Some(Alive)
+  "an empty port": "https://a.b:/200" ⇒ Some(Alive)
+  "https://..." ⇒ Some(Dead("this is no address"))
+  "https://" ⇒ Some(Dead("this is no address"))
+  "https://a.b/401" ⇒ Some(Unsure("401"))
+  "https://a.b/403" ⇒ Some(Unsure("403"))
+  "https://a.b/429" ⇒ Some(Unsure("429"))
+  "https://a.b/500" ⇒ Some(Unsure("500"))
+  "https://a.b/418" ⇒ Some(Unsure("418"))
+  "https://a.b/304" ⇒ Some(Unsure("304"))
+  "https://a.b/late" ⇒ Some(Unsure("no answer within 10 seconds"))
+  "https://a.b/refused" ⇒ Some(Unsure("Connection refused"))
+  "https://a.b/later" ⇒ Some(Unsure(
+    "no address for this name: Temporary failure in name resolution"
+  ))
+  "https://a.b/odd" ⇒ Some(Unsure("what answers there does not speak HTTP/1.1"))
+  "https://ä.b/" ⇒ Some(Unsure("std.http cannot ask a server with such a name"))
+  "http://[::1]/" ⇒ Some(Unsure("std.http cannot ask a server with such a name"))
+  "https://me:secret@a.b/404" ⇒ Some(Unsure("it has a name and a password in it"))
+  "to another server": "https://a.b/to/http://c.d/200" ⇒ Some(Alive)
+  "three slashes": "https:///me:secret@a.b/404" ⇒ Some(Unsure("it has a name and a password in it"))
+  "over a path with a password": "https://a.b/to/https://c.d/http://me:secret@e.f" ⇒ Some(Dead(
+    "404 at an address with a password"
+  ))
+  "in a circle with a password": "https://a.b/loop/http://me:secret@c.d/" ⇒ Some(Unsure(
+    "an address with a password"
+  ))
+  "to a password with a #": "https://a.b/to/http://me:sec#ret@c.d/404" ⇒ Some(Dead(
+    "it leads to what is no address"
+  ))
+  "to a name with a [": "https://a.b/to/http://me:se[cret#x@c.d/" ⇒ Some(Unsure(
+    "it leads to a server with a name that std.http cannot ask"
+  ))
+  "to a dead end": "https://a.b/to/https://c.d/to/http://c.d/404" ⇒ Some(Dead(
+    "404 at http://c.d/404"
+  ))
+  "to one that is closed": "https://a.b/to/https://c.d/403" ⇒ Some(Unsure("403 at https://c.d/403"))
+  "on the same server": "https://a.b/to//404" ⇒ Some(Dead("404"))
+  "to a password": "https://a.b/to/https://me:secret@c.d/" ⇒ Some(Unsure(
+    "it leads to an address with a name and a password in it"
+  ))
+  "to a mail": "https://a.b/to/mailto:c@d" ⇒ Some(Unsure("it leads to something else than a page"))
+  "five times": "https://a.b/5" ⇒ Some(Alive)
+  "six times": "https://a.b/6" ⇒ Some(Unsure("it leads on more than 5 times"))
+  "in a circle": "https://a.b/to/http://a.b/to/https://a.b/7" ⇒ Some(Unsure(
+    "it leads on more than 5 times"
+  ))
+  "mailto:a@b" ⇒ None
+
+test shown
+  "https://a.b/@me" ⇒ "https://a.b/@me"
+  "https://a.b:80/@me" ⇒ "https://a.b:80/@me"
+  "https://a.b/web/https://medium.com/@me/x" ⇒ "https://a.b/web/https://medium.com/@me/x"
+  "https://a.b/pkg@1.2?x=a@b.c" ⇒ "https://a.b/pkg@1.2?x=a@b.c"
+  "https://a.b/a:b/@me" ⇒ "https://a.b/a:b/@me"
+  "more than 5, the last one from /loop/http:/me:secret@c.d/" ⇒ "an address with a password"
+  "https://a.b/login?next=//me:secret@c.d/" ⇒ "an address with a password"
+  "https://a.b/login?user=me:secret@c.d" ⇒ "an address with a password"
+  "https://me:/secret@a.b/" ⇒ "an address with a password"
+  "https://a.b/?next=https%253A%252F%252Fme%253Asecret%2540c.d" ⇒ "an address with a password"
+  "https://a.b/%2525252525252525252540" ⇒ "an address with a password"
+  "https://me:80/ret@a.b/" ⇒ "an address with a password"
+  "https://me:sec/@a.b/" ⇒ "an address with a password"
+  "https://me:secret%40a.b/" ⇒ "an address with a password"
+  "https://a.b/?next=https%3A%2F%2Fme%3Asecret%40c.d" ⇒ "an address with a password"
+  "https://me@a.b/" ⇒ "an address with a password"
+  "https:///me:secret@a.b/" ⇒ "an address with a password"
+  "https://me:sec/ret@a.b/" ⇒ "an address with a password"
+  "https://me:sec#ret@a.b/" ⇒ "an address with a password"
+  "https://a.b/http://me:secret@c.d" ⇒ "an address with a password"
+
+test "nothing in an address moves the cursor or turns the text around"
+  for code in [0, 7, 10, 27, 127, 155, 1564, 8206, 8238, 8294]
+    assert shown(f"https://a.b/{String.from([must(Rune.fromCodePoint(code))])}ä") = "https://a.b/?ä"
+
+test "one address in several spellings, and one that leads to another one"
+  sites ← server ↦ std.http.pretend(server, request ↦ answer(server, request.path))
+  all ← findings(
+    sites,
+    [
+      "https://a.b/404",
+      "https://A.b:443/404#c",
+      "https://a.b/404",
+      "https://c.d/to/https://a.b/404",
+    ],
+  )
+  assert keys(all) = ["https://a.b/404", "https://A.b:443/404#c", "https://c.d/to/https://a.b/404"]
+  assert summary(all) = "2 addresses: 2 dead, moved unknown, 0 not checked"
+
+property "a password is never shown"
+  for name: String, secret: String, before: String
+    assert ¬contains(shown(f"{before}https://{name}:{secret}x7x@a.b/"), "x7x")
+
+property "every address is found out about, whatever stands in it"
+  for text: String
+    target ← f"https://a.b/{text}"
+    assert isSome(found(target))

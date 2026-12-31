@@ -168,6 +168,24 @@ MOVING = {
 }
 
 
+# For each name: how many requests wait for /held at the same time, and the most that ever did.
+held = collections.Counter()
+most_held = collections.Counter()
+counting = threading.Lock()
+
+
+def hold(line, name):
+    with counting:
+        held[name] += 1
+        most_held[name] = max(most_held[name], held[name])
+        most_held["all"] = max(most_held["all"], sum(held.values()))
+    over.wait(0.1)
+    # Before the answer: the next request can be here at once.
+    with counting:
+        held[name] -= 1
+    line.sendall(plain("held"))
+
+
 def answer(line, port):
     head = b""
     while not head.endswith(b"\r\n\r\n"):
@@ -183,6 +201,10 @@ def answer(line, port):
         line.sendall(leads(f"/count?{left - 1}", "307 Temporary Redirect") if left else plain("arrived"))
     elif path.startswith("/to?"):
         line.sendall(leads(path[4:]))
+    elif path.startswith("/lasting?"):
+        line.sendall(leads(path[9:], "301 Moved Permanently"))
+    elif path.startswith("/held"):
+        hold(line, re.search(rb"Host: ([^:\r]*)", head)[1].decode())
     elif path in MOVING:
         MOVING[path](line)
     else:
@@ -444,6 +466,52 @@ try:
                 running.send_signal(sign)
                 out, err = running.communicate(timeout=30)
                 check(f"{sign.name} during {address}{path}, {limit} at once", f"{running.returncode} {out!r} {err!r} {time.monotonic() - begun < 0.5}", f"{-sign} 'released\\n' '' True")
+
+    # linkcheck, the program that asks many servers at the same time.
+    linkcheck = f"{folder}/linkcheck"
+    subprocess.run([f"{ROOT}/_build/default/bin/main.exe", "build", f"{ROOT}/programs/linkcheck/src/main.tes", "-o", linkcheck], check=True)
+    notes = f"{folder}/notes"
+    os.makedirs(f"{notes}/caf\udce9")
+
+    def links(text, *words):
+        """What it says to a file with this text, how it ends, and how long that took."""
+        with open(f"{notes}/a.md", "w") as file:
+            file.write(text)
+        begun = time.monotonic()
+        done = subprocess.run([linkcheck, *words], cwd=notes, capture_output=True, timeout=60)
+        return done.stdout.decode(errors="replace"), f"{done.returncode} {done.stderr.decode()}", time.monotonic() - begun
+
+    OTHER = f"http://127.0.0.1:{web.port}"
+    before = len(requests)
+    check("linkcheck without --web", " ".join(links(f"{WEB}/404 [a](b.md)", "a.md")[:2]), "a.md:1: there is no file b.md\n1 problem in 1 file\n 1 ")
+    check("it asks nobody", str(len(requests) - before), "0")
+    with open(f"{notes}/caf\udce9/latin.md", "wb") as file:
+        file.write(b"caf\xe9")
+    check("a file that is no UTF-8", links("", ".")[1], re.compile("2 linkcheck: caf.*/latin.md cannot be read: InvalidText\n"))
+    check("a file that is not there", links("", "--web", "b.md")[1], "2 linkcheck: there is no file or folder b.md\n")
+    before = asked[web.port, "/404"]
+    lines = [
+        (f"{WEB}/404", " is dead: 404"),
+        (f"[a]({WEB}/404#b)", " is dead: 404"),
+        (f"<{WEB}/>", None),
+        (f"{WEB}/8MiB-more", None),
+        (f"{WEB}/endless", None),
+        (f"{WEB}/lasting?{OTHER}/words", None),
+        (f"{WEB}/to?{OTHER}/404", f" is dead: 404 at {OTHER}/404"),
+        (f"https://localhost:{Server(expired).port}/", " is dead: its certificate is wrong or too old"),
+        (f"https://localhost:{NOBODY}/", " could not be checked: Connection refused"),
+        (f"{SAFE}/words", None),
+    ]
+    said = "".join(f"a.md:{i + 1}: {re.search('http[^<)]*', text)[0]}{wrong_with}\n" for i, (text, wrong_with) in enumerate(lines) if wrong_with)
+    out, end, _ = links("\n".join(text for text, _ in lines) + "\n", "--web", "a.md")
+    check("linkcheck --web", out, said + "4 problems in 1 file\n9 addresses: 3 dead, moved unknown, 1 not checked\n")
+    check("how it ends", end, "1 ")
+    check("an address that stands there twice is asked once", str(asked[web.port, "/404"] - before), "2")  # and once more as that of 127.0.0.1
+    most_held.clear()
+    # 10 for each name directly, and 10 more that the other name leads to.
+    out, end, _ = links(" ".join(f"{one}/held{i} {one}/to?{other}/held?{i}" for one, other in [(WEB, OTHER), (OTHER, WEB)] for i in range(10)), "--web", "a.md")
+    check("two at a time for each server, also behind redirects, and both servers at the same time", f"{end}{sorted(most_held.items())}", "0 [('127.0.0.1', 2), ('all', 4), ('localhost', 2)]")
+    check("a slow one", links(f"{WEB}/silent {WEB}/words", "--web", "a.md")[0], f"a.md:1: {WEB}/silent could not be checked: no answer within 10 seconds\nno problems in 1 file\n2 addresses: 0 dead, moved unknown, 1 not checked\n")
 finally:
     over.set()
     subprocess.run(["rm", "-r", folder])

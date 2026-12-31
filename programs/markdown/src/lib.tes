@@ -1,6 +1,7 @@
 # What programs need to read Markdown as our guide and notes use it. programs/site/task.md says what that is.
 
 pub self.blocks.parsed
+pub self.blocks.withAddresses
 
 # ---- what stands there
 

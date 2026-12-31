@@ -1,6 +1,6 @@
 # What a Markdown file has that matters here: the names of its headings, and all that leads somewhere.
 
-## Link: the target as it stands in `[words](target)`. Path: `src/lexer.ml:120` between backquotes, without the 120.
+## Link: the target as it stands in `[words](target)`, or an address that just stands in the text. Path: `src/lexer.ml:120` between backquotes, without the 120.
 pub type Lead ← Link(String) | Path(String)
 
 pub type Mention ← ⟨line: I64, lead: Lead⟩
@@ -8,24 +8,29 @@ pub type Mention ← ⟨line: I64, lead: Lead⟩
 ## names: those that GitHub gives the headings, so the second `state` is `state-1`. headings: how often each one stands there without such a number.
 pub type Page ← ⟨names: Set String, headings: Dict String I64, mentions: Array Mention⟩
 
-pub read(text: String) → Page ←
-  blocks ← markdown.parsed(text)
+## `withWeb`: also the addresses that just stand in the text.
+pub read(text: String, withWeb: Bool) → Page ←
+  blocks ← parsed(text, withWeb)
   headings ← markdown.headings(blocks)
   ⟨
     names: Set.from(headings[].id),
     headings: frequencies(map(headings, one ↦ markdown.slug(markdown.plain(one.inside)))),
-    mentions: mentions(blocks, 0),
+    mentions: mentions(blocks, 0, withWeb),
   ⟩
 
+parsed(text: String, withWeb: Bool) → Array markdown.Block ←
+  if withWeb then markdown.withAddresses(text) else markdown.parsed(text)
+
 ## `above`: so many lines stand in front of these blocks. Every `](target)` counts, also one that is no link on GitHub: somebody has meant it.
-mentions(blocks: Array markdown.Block, above: I64) → Array Mention ←
+mentions(blocks: Array markdown.Block, above: I64, withWeb: Bool) → Array Mention ←
   flatMap(markdown.inlines(blocks), one ↦ match one
     Link(link) | Loose(link) → [⟨line: above + link.line, lead: Link(link.target)⟩]
     Code(code) → match pathIn(code.text)
       Some(path) → [⟨line: above + code.line, lead: Path(path)⟩]
       None → []
     # On a page it is plain text, but it can have links here. The word in front: a tag does not begin a block, so ~~~ in it is no fence.
-    Tag(name, text) → mentions(markdown.parsed(f"{name} {text.text}"), above + text.line - 1)
+    Tag(name, text) →
+      mentions(parsed(f"{name} {text.text}", withWeb), above + text.line - 1, withWeb)
     _ → [])
 
 ## How many headings a link with this name could mean. `state-1` is the second `state`, or a heading `State 1`.
@@ -51,9 +56,9 @@ isWord(rune: Rune) → Bool ← isLetter(rune) ∨ isDigit(rune)
 
 # ---- tests
 
-found(text: String) → Array (I64, Lead) ← map(read(text).mentions, m ↦ (m.line, m.lead))
+found(text: String) → Array (I64, Lead) ← map(read(text, true).mentions, m ↦ (m.line, m.lead))
 
-names(text: String) → Array String ← keys(read(text).headings)
+names(text: String) → Array String ← keys(read(text, false).headings)
 
 test found
   "a link and a picture": "see [a](b.md) and ![c](d/e.png)" ⇒ [
@@ -84,6 +89,15 @@ test found
     (1, Path("src/b.ml")),
   ]
   "code over two lines": "`a\n[b](c.md)` [d](e.md)" ⇒ [(2, Link("e.md"))]
+  "addresses in the text": "a https://b.c/d.\n# http://e.f\n<kbd>https://g.h</kbd> `https://i.j`\n\n    https://k.l\n|https://m.n|\n|-|\n|https://o.p|" ⇒ [
+    (1, Link("https://b.c/d")),
+    (2, Link("http://e.f")),
+    (3, Link("https://g.h")),
+    (5, Link("https://k.l")),
+    (6, Link("https://m.n")),
+    (8, Link("https://o.p")),
+  ]
+  "no address in a fence": "```\nhttps://a.b\n```" ⇒ []
   "a link in a heading": "# See [a](b.md)" ⇒ [(1, Link("b.md"))]
 
 test names
@@ -96,13 +110,13 @@ test names
   "not in code": "```\n# a\n```\n# b" ⇒ ["b"]
 
 test meant
-  read("# State\n# State\n# State\n# b 1"), "state" ⇒ 3
-  read("# State\n# State\n# State\n# b 1"), "state-1" ⇒ 1
-  read("# State\n# State\n# State\n# b 1"), "state-2" ⇒ 1
-  read("# State\n# State\n# State\n# b 1"), "state-3" ⇒ 0
-  read("# State\n# State\n# State\n# b 1"), "state-01" ⇒ 0
-  read("# State\n# State\n# State\n# b 1"), "b-1" ⇒ 1
-  read("# State"), "state-0" ⇒ 0
+  read("# State\n# State\n# State\n# b 1", false), "state" ⇒ 3
+  read("# State\n# State\n# State\n# b 1", false), "state-1" ⇒ 1
+  read("# State\n# State\n# State\n# b 1", false), "state-2" ⇒ 1
+  read("# State\n# State\n# State\n# b 1", false), "state-3" ⇒ 0
+  read("# State\n# State\n# State\n# b 1", false), "state-01" ⇒ 0
+  read("# State\n# State\n# State\n# b 1", false), "b-1" ⇒ 1
+  read("# State", false), "state-0" ⇒ 0
 
 test pathIn
   "a.b/c" ⇒ None

@@ -1,13 +1,17 @@
-## Names links, headings and paths in Markdown files that lead nowhere: see task.md.
+## Names links, headings and paths in Markdown files that lead nowhere, with --web also addresses on other servers: see task.md.
 
 type Problem ← Unreadable(String, IOError) | NoSuchPath(String)
 
 main() → Result Unit (std.cli.Exit | IOError)
-  uses args, fs.read, stdout
+  uses args, fs.read, net, stdout
   ←
   words ← std.cli.args()
-  report ← mapErr(check(if words = [] then ["."] else words), why ↦
-    std.cli.exit(2, f"linkcheck: {explain(why)}"))?
+  (sites, names) ← match words
+    ["--web", ..rest] → (Some(std.http.site), rest)
+    _ → (None, words)
+  report ← mapErr(check(if names = [] then ["."] else names, sites), why ↦
+    said ← explain(why)
+    std.cli.exit(2, f"linkcheck: {if isSome(sites) then self.web.harmless(said) else said}"))?
   std.io.print(join(report.lines, "\n"))?
   if report.problems = 0 then Ok(()) else Err(std.cli.exit(1, ""))
 
@@ -19,26 +23,39 @@ explain(why: Problem) → String ←
 ## `lines`: all that is printed.
 type Report ← ⟨lines: Array String, problems: I64⟩
 
-check(words: Array String) → Result Report Problem
-  uses fs.read
+## `isProblem`: it counts for the exit code.
+type Remark ← ⟨text: String, isProblem: Bool⟩
+
+## `sites`: with it, the addresses on other servers are asked for as well.
+check(words: Array String, sites: Option Sites) → Result Report Problem
+  uses fs.read, net
   ←
   files ← sort(distinct(flatten(tryMap(words, word ↦ named(word))?)))
-  pages ← tryMap(files, path ↦ map(readPage(path), page ↦ (path, page)))?
+  pages ← tryMap(files, path ↦ map(readPage(path, isSome(sites)), page ↦ (path, page)))?
   others ← linkedPages(pages)?
   known ← Dict.from([..pages, ..others])
-  problems ← flatMap(pages, ((path, page)) ↦
+  targets ← flatMap(pages, ((_, page)) ↦
+    filterMap(page.mentions, m ↦ if m.lead is Link(target) then Some(target) else None))
+  findings ← map(sites, make ↦ self.web.findings(make, targets))
+  remarks ← flatMap(pages, ((path, page)) ↦
     filterMap(page.mentions, m ↦
-      map(problem(path, m.lead, known), why ↦ f"{path}:{m.line}: {why}")))
-  n ← length(problems)
+      map(remark(path, m.lead, known, findings), one ↦
+        ⟨..one, text: f"{path}:{m.line}: {one.text}"⟩)))
+  n ← count(remarks, .isProblem)
   last ←
     f"{if n = 0 then "no" else f"{n}"} {counted(n, "problem")} in {length(files)} {counted(length(files), "file")}"
-  Ok(⟨lines: [..problems, last], problems: n⟩)
+  web ← if findings is Some(all) then [self.web.summary(all)] else []
+  found ← remarks[].text
+  shown ← if isSome(sites) then map(found, self.web.harmless) else found
+  Ok(⟨lines: [..shown, last, ..web], problems: n⟩)
 
 counted(n: I64, word: String) → String ← if n = 1 then word else f"{word}s"
 
-readPage(path: String) → Result Page Problem
+readPage(path: String, withWeb: Bool) → Result Page Problem
   uses fs.read
-  ← map(mapErr(std.fs.readText(path), why ↦ Problem.Unreadable(path, why)), self.page.read)
+  ←
+  map(mapErr(std.fs.readText(path), why ↦ Problem.Unreadable(path, why)), text ↦
+    self.page.read(text, withWeb))
 
 # ---- which files
 
@@ -80,7 +97,7 @@ linkedPages(pages: Array (String, Page)) → Result (Array (String, Page)) Probl
   targets ←
     flatMap(pages, ((path, page)) ↦ filterMap(page.mentions, m ↦ headingWanted(path, m.lead)))
   missing ← filter(distinct(map(targets, .0)), path ↦ path ∉ own ∧ exists(path) ∧ ¬isFolder(path))
-  tryMap(missing, path ↦ map(readPage(path), page ↦ (path, page)))
+  tryMap(missing, path ↦ map(readPage(path, false), page ↦ (path, page)))
 
 ## The page and the name of the heading, if a link wants one.
 headingWanted(from: String, lead: Lead) → Option (String, String) ←
@@ -90,6 +107,24 @@ headingWanted(from: String, lead: Lead) → Option (String, String) ←
       path ← if file = "" then from else markdown.follow(from, markdown.decoded(file))
       if heading ≠ "" ∧ endsWith(path, ".md") then Some((path, markdown.decoded(heading))) else None
     _ → None
+
+remark(
+  from: String,
+  lead: Lead,
+  known: Dict String Page,
+  findings: Option (Dict String Finding),
+) → Option Remark
+  uses fs.read
+  ←
+  if findings is Some(all) ∧ lead is Link(target) ∧ all[target] is Some(finding) then
+    map(self.web.sentence(target, finding), text ↦ Remark⟨text, isProblem: finding is Dead(_)⟩)
+  else
+    map(problem(from, lead, known), text ↦
+      isHidden ← isSome(findings) ∧ self.web.mayHavePassword(text)
+      Remark⟨
+        text: if isHidden then "a link with a password in it leads nowhere" else text,
+        isProblem: true,
+      ⟩)
 
 ## What is wrong with it, if anything is.
 problem(from: String, lead: Lead, known: Dict String Page) → Option String
@@ -127,12 +162,20 @@ exists(path: String) → Bool
 
 ## Writes these files, and checks the folder.
 checked(files: Array (String, String), words: Array String) → Result (Array String) Problem
-  uses fs.read, fs.write
+  uses fs.read, fs.write, net
+  ← map(reported(files, words, None), .lines)
+
+reported(
+  files: Array (String, String),
+  words: Array String,
+  sites: Option Sites,
+) → Result Report Problem
+  uses fs.read, fs.write, net
   ←
   for (path, text) in files
     must(std.fs.createDir(markdown.tidy(f"{path}/..")))
     must(std.fs.writeText(path, text))
-  map(check(words), .lines)
+  check(words, sites)
 
 test checked
   "the example": [
@@ -180,4 +223,82 @@ test checked
     "a.md:1: there is no file ../../b.md",
     "1 problem in 1 file",
   ])
+  "nobody is asked without --web": [(
+    "a.md",
+    "https://a.b [c](https://...) <https://d.e>",
+  )], ["."] ⇒ Ok(["no problems in 1 file"])
   "a word that leads nowhere": [], ["x/"] ⇒ Err(NoSuchPath("x/"))
+
+## With --web, where https://a.b/dead and what begins with https://gone. is dead, and all else is there.
+asked(files: Array (String, String)) → Result (Array String, I64) Problem
+  uses fs.read, fs.write, net
+  ←
+  sites ← server ↦
+    std.http.pretend(server, request ↦
+      if startsWith(server, "https://gone.") then
+        Err(NoAnswer("gone.example: no address for this name: Name or service not known"))
+      else if request.path = "/slow" then Err(TimedOut("late"))
+      else Ok(std.http.answer(if request.path = "/dead" then 404 else 200, "")))
+  map(reported(files, ["."], Some(sites)), report ↦ (report.lines, report.problems))
+
+escape ← String.from([must(Rune.fromCodePoint(27))])
+
+test asked
+  "among the others, in the same order": [
+    (
+      "a.md",
+      "[a](b.md) https://a.b/dead ![c](https://gone.example/ \"d\")\n<https://a.b/slow>\n`src/c.d`",
+    ),
+    ("n/b.md", "# https://a.b/dead#top\n[a](https://a.b/fine)"),
+  ] ⇒ Ok((
+    [
+      "a.md:1: there is no file b.md",
+      "a.md:1: https://a.b/dead is dead: 404",
+      "a.md:1: https://gone.example/ is dead: there is no such server",
+      "a.md:2: https://a.b/slow could not be checked: no answer within 10 seconds",
+      "a.md:3: src/c.d is gone",
+      "n/b.md:1: https://a.b/dead#top is dead: 404",
+      "5 problems in 2 files",
+      "4 addresses: 2 dead, moved unknown, 1 not checked",
+    ],
+    5,
+  ))
+  "what is not checked is no problem": [(
+    "a.md",
+    "https://a.b/slow, mailto:c@d `https://a.b/dead`",
+  )] ⇒ Ok((
+    [
+      "a.md:1: https://a.b/slow could not be checked: no answer within 10 seconds",
+      "no problems in 1 file",
+      "1 address: 0 dead, moved unknown, 1 not checked",
+    ],
+    0,
+  ))
+  "nothing moves the cursor": [("a.md", f"[a](x{escape}[2J.md)")] ⇒ Ok((
+    [
+      "a.md:1: there is no file x?[2J.md",
+      "1 problem in 1 file",
+      "0 addresses: 0 dead, moved unknown, 0 not checked",
+    ],
+    1,
+  ))
+  "a password without http:": [("a.md", "[a](//me:secret@b.c/d)")] ⇒ Ok((
+    [
+      "a.md:1: a link with a password in it leads nowhere",
+      "1 problem in 1 file",
+      "0 addresses: 0 dead, moved unknown, 0 not checked",
+    ],
+    1,
+  ))
+  "no addresses": [("a.md", "")] ⇒ Ok((
+    ["no problems in 1 file", "0 addresses: 0 dead, moved unknown, 0 not checked"],
+    0,
+  ))
+  "a password is never printed": [("a.md", "[a](https://me:secret@a.b/dead)")] ⇒ Ok((
+    [
+      "a.md:1: an address with a password could not be checked: it has a name and a password in it",
+      "no problems in 1 file",
+      "1 address: 0 dead, moved unknown, 1 not checked",
+    ],
+    0,
+  ))

@@ -1,0 +1,29 @@
+== a wrapper that is no program is shown all the same
+src/mains.ml
+--   | Some (name, wrapper) when is_plain && is_good (wrapper ^ "\n\n" ^ renamed name text) ->
+++   | Some (name, wrapper) when ignore is_good; is_plain ->
+
+== the new name of a main may stand there already
+src/mains.ml
+-- List.find_opt (fun name -> not (has_word name text))
+++ List.find_opt (fun name -> ignore has_word; name <> "")
+
+== the wrapper of a main forgets what that one uses
+src/mains.ml
+-- (uses ("stdout" :: f.uses)) (shown (name ^ "()?") good)
+++ (uses [ "stdout" ]) (shown (name ^ "()?") good)
+
+== the wrapper of a main prints a Unit
+src/mains.ml
+-- if good = Types.unit then
+++ if false then
+
+== the wrapper of a main prints an Err as if all was well
+src/mains.ml
+-- let hides_an_error ty = match look ty with
+++ let hides_an_error ty = if true then false else match look ty with
+
+== a main behind .. keeps its old name
+src/mains.ml
+-- && not (i > 1 && text.[i - 2] = '.')
+++ && i > 0

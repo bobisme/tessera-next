@@ -46,3 +46,37 @@ heading; if the end is missing, the backquotes are signs like any other. A `\` i
 One line for each problem, in the order of the files (by path) and of the lines. If a line has several, from left to right.
 
 Write tests as well. I want to be able to believe it when it says that there are no problems.
+
+## And the links that lead out
+
+*(Asked for on 2026-12-31.)* `linkcheck` says nothing about links to other servers. Pages out there go away too, so I want to find those as well:
+
+    linkcheck --web notes guide README.md
+
+`--web` is the first word. Without it everything stays as it is, and nobody is asked anything. With it I get all of the above and also the addresses that begin with `http://` or `https://`: in a link or picture,
+`<https://…>`, and one that just stands in the text, which ends at a blank or at one of `<`, `>`, `"` and a backquote; the signs `.,;:!?'*_` and a `)` without its `(` at the end do not belong to it. If no name follows, as in `https://...`, it is only talk about addresses, but not in a link. Those in code or between backquotes do not count, nor one in the words of a link: there the link counts.
+
+    notes/a.md:12: https://example.org/old is dead: 404
+    notes/a.md:14: https://gone.example/ is dead: there is no such server
+    notes/a.md:20: https://example.org/a has moved to https://example.com/b
+    notes/b.md:3: https://slow.example/x could not be checked: no answer within 10 seconds
+    2 problems in 48 files
+    31 addresses: 2 dead, 1 moved, 1 not checked
+
+These lines stand among the others, in the same order. The last line is there only with `--web`. For one it is `1 address`.
+
+**Dead** is what will not come back by itself: the codes 404 and 410, a server whose name does not exist, a certificate that is wrong or too old, and what is no address at all, as in `[a](https://...)`. Only this is a problem: it counts in the line with the
+problems, once for each place, and for the exit code. The last line counts addresses. **Not checked** is everything else that went wrong: 401, 403, 429, 500 and above, any other code, no answer in time, a connection that breaks off or is refused, an answer that nobody understands. Many servers do not like programs, and
+I do not want to hear every day that a page is dead that I can open. Say in a few words what happened. The same for an address with a name and a password in it: do not ask, and do not print it.
+
+**Moved.** Follow redirects, to other servers too, up to 5 for one address. If the end is dead, the address is dead; say where it led: `https://example.org/old is dead: 404 at https://example.com/gone`. If the page is there,
+all is well, but if every step on the way there was one that is meant to last (301 or 308), tell me the new address so that I can write it down. It is no problem and does not count for the exit code. Do not tell me of the others (302, 303, 307).
+
+**A page is alive** if the server says so (200 to 299), however long it is and whatever is in it: a picture, a PDF of 50 MB, text in an old encoding. Do not load more of it than you need.
+
+**Be polite and quick.** Each address is asked once, also if it stands in ten places; what stands behind the `#` does not make it another one, and nobody looks whether there is such a heading. Many servers at the same time, but never more than two requests at a time to the
+same one, also after a redirect. `http://` and `https://` of one name are the same server. An address gets 10 seconds. Print each place where it stands.
+
+An address can have letters such as `ä` in its path; a browser turns them into `%C3%A4`, so do that too.
+
+Tests must not ask any real server.

@@ -27,7 +27,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [money](money/task.md), a package in four files and a program that uses it | **runs**: an opaque type with a rule and promises, names of an old version that stay, a function handed in instead of a permission; [what it showed](money/showed.md) | |
 | [tstat](tstat/task.md), in five files | **runs**: options, statistics, a table read by `std.csv` whose columns the user names, a table written | |
 | markdown, a package in six files that `linkcheck` and `site` use | **runs**: `path` in `tessera.toml`, `lib.tes`, tests of its own | |
-| [linkcheck](linkcheck/task.md), in two files | **runs**: folders and files, tests on a disk in memory, `?` for an `Option`; [what it showed](linkcheck/showed.md) | |
+| [linkcheck](linkcheck/task.md), in three files | **runs**: folders and files, tests on a disk in memory, `?` for an `Option`; with `--web` hundreds of servers at the same time, by `std.http` and `std.task`; [what it showed](linkcheck/showed.md) | |
 | [site](site/task.md), in seven files | **runs**: Markdown to web pages, all names in full without `use`, JSON read and written, a folder kept up to date; [what it showed](site/showed.md) | |
 | [hotspots](hotspots/task.md), in five files | **runs**: another program, whose answer is read line by line and never kept; `Dict` | |
 | [foldiff](foldiff/task.md), in three files | **runs**: files that are no text, read in pieces; `std.hash.sha256`; [what it showed](foldiff/showed.md) | |

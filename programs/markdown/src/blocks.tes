@@ -19,14 +19,19 @@ type Text ← ⟨line: I64, lines: Array String⟩
 ## The block at the end of the innermost level.
 type Leaf ← Nothing | Open(Text) | Rows(Table) | Fenced(Fence) | Comment
 
-## `gap`: the last line was blank, for everything from this level on inwards.
-type State ← ⟨levels: Array Level, leaf: Leaf, gap: Option I64⟩
+## `withBare`: also addresses that just stand in the text get a mark. `gap`: the last line was blank, for everything from this level on inwards.
+type State ← ⟨levels: Array Level, leaf: Leaf, gap: Option I64, withBare: Bool⟩
 
 # Some editors put this sign in front of a file. It is no part of the text.
 byteOrderMark ← String.from([must(Rune.fromCodePoint(65279))])
 
-pub parsed(text: String) → Array Block ←
-  start ← State⟨levels: [level(Document)], leaf: Nothing, gap: None⟩
+pub parsed(text: String) → Array Block ← parsedWith(text, false)
+
+## The same, with a Loose for each address that just stands in the text.
+pub withAddresses(text: String) → Array Block ← parsedWith(text, true)
+
+parsedWith(text: String, withBare: Bool) → Array Block ←
+  start ← State⟨levels: [level(Document)], leaf: Nothing, gap: None, withBare⟩
   end ← fold(enumerate(lines(removePrefix(text, byteOrderMark))), start, (state, (index, line)) ↦
     nextLine(state, index + 1, self.cursor.begin(line)))
   self.document.named(withoutList(closedTo(end, 1).levels[0]).done)
@@ -87,7 +92,12 @@ opened(state: State, number: I64, c: Cursor, depth: I64) → State ←
     None → match headingAt(text)
       Some((size, words)) → withBlock(
         closedTo(state, depth),
-        Title(⟨line: number, level: size, id: "", inside: self.inline.parsed(words, number)⟩),
+        Title(⟨
+          line: number,
+          level: size,
+          id: "",
+          inside: self.inline.parsedWith(words, number, state.withBare),
+        ⟩),
       )
       None → match fenceAt(text, self.cursor.indent(c))
         Some(fence) → withLeaf(closedTo(state, depth), Fenced(fence))
@@ -117,7 +127,7 @@ withText(state: State, number: I64, text: String, isWhole: Bool, depth: I64) →
             ..state,
             leaf: Rows(⟨
               sides: all,
-              head: map(head, cell ↦ self.inline.parsed(cell, line)),
+              head: map(head, cell ↦ self.inline.parsedWith(cell, line, state.withBare)),
               rows: [],
             ⟩),
             gap: None,
@@ -125,7 +135,10 @@ withText(state: State, number: I64, text: String, isWhole: Bool, depth: I64) →
         _ → ⟨..state, leaf: Open(⟨..open, lines: [..open.lines, text]⟩), gap: None⟩
     Rows(table) if isWhole → ⟨
       ..state,
-      leaf: Rows(⟨..table, rows: [..table.rows, row(text, number, length(table.sides))]⟩),
+      leaf: Rows(⟨
+        ..table,
+        rows: [..table.rows, row(text, number, length(table.sides), state.withBare)],
+      ⟩),
       gap: None,
     ⟩
     _ → withLeaf(closedTo(state, depth), Open(⟨line: number, lines: [text]⟩))
@@ -181,15 +194,15 @@ begun(state: State, kind: Kind) → State ←
   ⟨..state, levels: [..state.levels, level(kind)], gap: None⟩
 
 withoutLeaf(state: State) → State ←
-  match blockOf(state.leaf)
+  match blockOf(state.leaf, state.withBare)
     None → ⟨..state, leaf: Nothing⟩
     Some(block) → ⟨..inLast(state, one ↦ ⟨..one, done: [..one.done, block]⟩), leaf: Nothing⟩
 
-blockOf(leaf: Leaf) → Option Block ←
+blockOf(leaf: Leaf, withBare: Bool) → Option Block ←
   match leaf
     Nothing | Comment → None
     Open(text) →
-      inside ← self.inline.parsed(trim(join(text.lines, "\n")), text.line)
+      inside ← self.inline.parsedWith(trim(join(text.lines, "\n")), text.line, withBare)
       # A comment leaves nothing.
       if all(inside, one ↦ one is Words(words) ∧ isBlank(words)) then None
       else Some(Paragraph(inside))
@@ -288,9 +301,10 @@ test cells
   "a sign at the edge": "| \\|  | x\\| |\\|y|" ⇒ ["|", "x|", "|y"]
   "1 | x\\|" ⇒ ["1", "x|"]
 
-row(text: String, line: I64, wide: I64) → Array (Array Inline) ←
+row(text: String, line: I64, wide: I64, withBare: Bool) → Array (Array Inline) ←
   found ← cells(text)
-  map(0..<max(wide, length(found)), i ↦ self.inline.parsed(getOr(get(found, i), ""), line))
+  map(0..<max(wide, length(found)), i ↦
+    self.inline.parsedWith(getOr(get(found, i), ""), line, withBare))
 
 ## |:--|:-:| below the head of a table.
 sidesAt(text: String) → Option (Array Side) ←
