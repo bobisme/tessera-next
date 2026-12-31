@@ -1,12 +1,59 @@
 # Order by.
 
 ## Rows that are equal in all keys keep their order.
-pub sorted(rows: Array Row, keys: Array SortKey) → Array Row ← sortWith(rows, (a, b) ↦
-  foldWhile(keys, 0, (_, key) ↦
-    order ← values.compare(cell(a, key.column), cell(b, key.column))
-    if order = 0 then Step.Continue(0) else Step.Stop(if key.isDescending then -order else order)))
+## The last key first, each with a sort that keeps the order of equal ones. Keys of one kind are sorted as plain numbers or texts: twice as fast as comparing values.
+pub sorted(rows: Array Row, keys: Array SortKey) → Array Row ← fold(reverse(keys), rows, by)
+
+by(rows: Array Row, key: SortKey) → Array Row ←
+  of ← row ↦ cell(row, key.column)
+  isDown ← key.isDescending
+  (nulls, rest) ← partition(rows, row ↦ of(row) = Null)
+  sorted ←
+    if all(rest, row ↦ of(row) is Real(_)) then
+      if isDown then sortBy(rest, row ↦ descending(real(of(row))))
+      else sortBy(rest, row ↦ real(of(row)))
+    else if all(rest, row ↦ of(row) is Whole(_)) then
+      if isDown then sortBy(rest, row ↦ descending(whole(of(row))))
+      else sortBy(rest, row ↦ whole(of(row)))
+    else if all(rest, row ↦ of(row) is Text(_)) then
+      if isDown then sortBy(rest, row ↦ descending(text(of(row))))
+      else sortBy(rest, row ↦ text(of(row)))
+    else
+      sortWith(rest, (a, b) ↦
+        order ← values.compare(of(a), of(b))
+        if isDown then -order else order)
+  if isEmpty(nulls) then sorted else if isDown then [..sorted, ..nulls] else [..nulls, ..sorted]
+
+real(value: values.Value) → F64 ← if value is Real(x) then x else 0.0
+
+whole(value: values.Value) → I64 ← if value is Whole(n) then n else 0
+
+text(value: values.Value) → String ← if value is Text(t) then t else ""
+
+## Does a stand in front of b, whatever their places were?
+pub isBefore(a: Row, b: Row, keys: Array SortKey) → Bool ← 0 > foldWhile(keys, 0, (_, key) ↦
+  order ← values.compare(cell(a, key.column), cell(b, key.column))
+  if order = 0 then Step.Continue(0) else Step.Stop(if key.isDescending then -order else order))
 
 cell(row: Row, column: I64) → values.Value ← getOr(get(row, column), Null)
+
+## The first rows of a sort, so far. `worst`: the last one of those that were kept, so nothing that is not in front of it can still come in.
+pub type Best ← ⟨rows: Array Row, worst: Option Row⟩
+
+pub noBest: Best ← ⟨rows: [], worst: None⟩
+
+## With one more row, for the first `wanted` ones. It holds at most about twice as many.
+pub kept(best: Best, row: Row, keys: Array SortKey, wanted: I64[0..]) → Best ←
+  if best.worst is Some(worst) ∧ ¬isBefore(row, worst, keys) then best
+  else
+    rows ← [..best.rows, row]
+    if length(rows) < 2 × wanted + 100 then ⟨..best, rows⟩
+    else
+      first ← take(sorted(rows, keys), wanted)
+      ⟨rows: first, worst: last(first)⟩
+
+pub taken(best: Best, keys: Array SortKey, wanted: I64[0..]) → Array Row ←
+  take(sorted(best.rows, keys), wanted)
 
 known: Array Row ←
   [[Whole(1), Text("b")], [Null, Text("b")], [Whole(1), Text("a")], [Real(1.0), Text("c")]]
@@ -17,3 +64,44 @@ test sorted
     ⟨column: 0, isDescending: true⟩,
     ⟨column: 1, isDescending: false⟩,
   ] ⇒ [known[2], known[0], known[3], known[1]]
+
+property "each kind of key gives the order of values.compare, and equal rows keep theirs"
+  for picks: Array (I64[0..=9], I64[0..=9]), kind: I64[0..=3], first: Bool, second: Bool
+    # 0: all kinds, 1: numbers with a point, 2: whole numbers, 3: texts. Null stands in each of them.
+    all: Array values.Value ← [
+      Null,
+      Real(-1.5),
+      Real(-0.0),
+      Real(0.0),
+      Whole(-9223372036854775808),
+      Whole(9223372036854775807),
+      Whole(0),
+      Text(""),
+      Text("a"),
+      Text("ä"),
+    ]
+    fits ← filter(all, value ↦
+      kind = 0
+        ∨ value = Null
+        ∨ kind = 1 ∧ value is Real(_)
+        ∨ kind = 2 ∧ value is Whole(_)
+        ∨ kind = 3 ∧ value is Text(_))
+    pick ← (i: I64) ↦ getOr(get(fits, remainder(i, length(fits))), Null)
+    rows: Array Row ← map(enumerate(picks), ((i, (a, b))) ↦ [pick(a), pick(b), Whole(i)])
+    keys ← [SortKey⟨column: 0, isDescending: first⟩, SortKey⟨column: 1, isDescending: second⟩]
+    expected ← sortWith(rows, (a, b) ↦
+      if isBefore(a, b, keys) then -1 else if isBefore(b, a, keys) then 1 else 0)
+    assert sorted(rows, keys) = expected
+    assert firstOf(rows, keys, 3) = take(expected, 3)
+
+firstOf(rows: Array Row, keys: Array SortKey, wanted: I64[0..]) → Array Row ←
+  taken(fold(rows, noBest, (best, row) ↦ kept(best, row, keys, wanted)), keys, wanted)
+
+test "the first ones of many rows, of which most are thrown away on the way"
+  rows: Array Row ←
+    map(0..<700, i ↦ [Whole(remainder(i × 37, 11)), Text(f"{remainder(i × 13, 7)}"), Whole(i)])
+  for (first, second) in [(false, false), (true, false), (false, true), (true, true)]
+    keys ← [SortKey⟨column: 0, isDescending: first⟩, SortKey⟨column: 1, isDescending: second⟩]
+    all ← sorted(rows, keys)
+    assert firstOf(rows, keys, 0) = [] ∧ firstOf(rows, keys, 1) = take(all, 1)
+    assert firstOf(rows, keys, 80) = take(all, 80) ∧ firstOf(rows, keys, 900) = all

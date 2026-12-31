@@ -1,5 +1,8 @@
 # Works a plan out. Each kind of step that is more than a few lines has a file of its own.
 
+## A larger limit or offset sorts all rows at once.
+mostKept ← 100000
+
 ## The rows of the answer. `tables`: those of the query, by their numbers.
 pub rows(plan: Plan, tables: Array Table) → Result (Array Row) String
   uses fs.read
@@ -17,6 +20,16 @@ pub rows(plan: Plan, tables: Array Table) → Result (Array Row) String
       seen ← folded(inner, tables, self.group.unseen, (seen, row) ↦ Ok(self.group.once(seen, row)))?
       Ok(values(seen))
     Sort(inner, keys) → Ok(self.sorting.sorted(rows(inner, tables)?, keys))
+    # Nobody needs the other rows, but each is worked out: an error in one of them counts.
+    Slice(Sort(inner, keys), limit, offset) if 0 ≤ limit ≤ mostKept ∧ 0 ≤ offset ≤ mostKept →
+      best ← folded(inner, tables, self.sorting.noBest, (best, row) ↦
+        Ok(self.sorting.kept(best, row, keys, limit + offset)))?
+      Ok(drop(self.sorting.taken(best, keys, limit + offset), offset))
+    Slice(inner, limit, offset) if 0 ≤ limit ≤ mostKept ∧ 0 ≤ offset ≤ mostKept →
+      start: Array Row ← []
+      first ← folded(inner, tables, start, (first, row) ↦
+        Ok(if length(first) < limit + offset then [..first, row] else first))?
+      Ok(drop(first, offset))
     Slice(inner, limit, offset) → Ok(take(drop(rows(inner, tables)?, offset), limit))
     First(inner, width) → Ok(map(rows(inner, tables)?, row ↦ take(row, width)))
 

@@ -71,6 +71,20 @@ ask(query: String) → Result String String
   must(std.fs.writeText("shops.csv", "id,town\n1,Oslo\n2,Bergen\n3,Paris\n"))
   answered([query, "sales.csv", "shops.csv"])
 
+## The answer about many.csv: the numbers from 0 to 600, mixed.
+askMany(query: String) → Result String String
+  uses fs.read, fs.write
+  ←
+  must(std.fs.writeText(
+    "many.csv",
+    join(["w", ..map(0..<601, i ↦ f"{remainder(i × 37, 601)}")], "\n"),
+  ))
+  answered([query, "many.csv"])
+
+test "limit and offset behind a sort, where most rows are thrown away on the way"
+  assert askMany("select w from many order by w limit 2 offset 150") = Ok("w\n150\n151")
+  assert askMany("select w from many order by w desc limit 1 offset 1") = Ok("w\n599")
+
 test ask
   "select * from sales where price > 9 order by price" ⇒ Ok(
     "city,price,sold\nOslo,9.5,10\nOslo,12.5,3"

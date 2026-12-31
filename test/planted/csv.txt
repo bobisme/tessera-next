@@ -1,7 +1,7 @@
 == a column that is asked for may stand there twice
 lib/prelude.tes
---     n → Err(⟨line, message: f"there are {n} columns {name}"⟩)
-++     _ → Ok(must(indexOf(names, name)))
+--       (n, _) → Err(⟨line, message: f"there are {n} columns {name}"⟩))
+++       (_, place) → Ok(place))
 
 == a line end in quotes does not count
 lib/prelude.tes

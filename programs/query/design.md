@@ -26,7 +26,7 @@ joins (`from`, `scope`, `join`, `using`, `left join`, `a.*`); groups (`group by`
 them come from `where`, for `from a, b where a.id = b.id`. If the last join is no left join, it asks the whole of `where` itself, without a `Filter`, so that nobody holds all pairs of both tables.
 Tables are joined in the order in which they stand: nobody looks for a better one.
 
-**One row after the other:** `run.folded` hands on the rows of a plan, and nobody keeps them but the right side of a join, `Sort` and `Distinct`; `Group` keeps its keys and what its aggregates have so far. A file is read twice, since the kind of a column is known only at its last row:
+**One row after the other:** `run.folded` hands on the rows of a plan, and nobody keeps them but the right side of a join, `Sort` and `Distinct`. Behind a `limit` and `offset` of up to 100,000 each, `Sort` keeps at most about twice as many as they need; `Group` keeps its keys and what its aggregates have so far. A file is read twice, since the kind of a column is known only at its last row:
 `load.table` finds the kinds, `load.rows` gives the rows. So it has to be a file and no pipe, and one that changes in between is an error where the kinds do not fit any more. Only columns are kept whose names stand in the query.
 If a key of a join cannot be worked out for a row, only this row goes through all rows of the right side: so an error of another row does not come where the condition is false before it.
 

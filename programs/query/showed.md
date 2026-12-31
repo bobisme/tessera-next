@@ -29,4 +29,5 @@ built joins, groups and expressions at the same time, each in a workspace of its
 number, and digits of an F64. Before the split another one had found a crash and three silent wrong answers in the first piece, which 3,000 random queries had not: the judge asked for no name behind `as`.
 
 **Speed,** 100 MB, 2.3 million rows, `select city, count(*), avg(price), sum(sold) … group by city`, on a machine with other work, so only roughly: 2.1 s of computing and 3 to 9 s in all, 880 MB. `sqlite3` with its import: 1.3 s and 1.4 s, 122 MB. Then all rows were kept as values before they were
-grouped. Since `run.tes` hands on one after the other (the same day): 2.0 s and 4 MB, where `sqlite3` takes 1.2 s and 125 MB. Of 65 objects for each row 40 are the streams' own (`bn-3ay4`). A sort of all rows by one column takes 3.5 s and 370 MB.
+grouped. Since `run.tes` hands on one after the other (the same day): 2.0 s and 4 MB, where `sqlite3` takes 1.2 s and 125 MB. Of 65 objects for each row 40 are the streams' own (`bn-3ay4`). A sort of all rows by one column took 3.5 s and 370 MB.
+It was mostly the program: it compared values and not plain numbers, and kept every row for `limit 1`. Since then `order by price limit 1` takes 1.3 s and 2 MB, and all rows about half the time of before; they still need 144 bytes for a row of two values.

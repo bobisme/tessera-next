@@ -2931,7 +2931,7 @@ pub csv.read(text: String, columns: Array String) → Result (Array csv.Row) csv
   header ← csv.begin(text, size, if csv.isMarked(text) then 3 else 0, 1)?
   width ← quotient(length(header.marks), 2)
   names ← csv.namesFrom(text, header.marks, 0, [])
-  places ← tryMap(columns, column ↦ csv.placeOf(names, column, header.line))?
+  places ← csv.placesOf(names, columns, header.line)?
   csv.rowsFrom(text, size, header.next, header.after, width, places, [])
 
 csv.begin(text: String, size: I64, i: I64, line: I64) → Result csv.Found csv.CsvError ←
@@ -2943,12 +2943,22 @@ csv.begin(text: String, size: I64, i: I64, line: I64) → Result csv.Found csv.C
 csv.namesFrom(text: String, marks: Array I64, i: I64, out: Array String) → Array String ←
   if i = length(marks) then out else csv.namesFrom(text, marks, i + 2, push(out, trim(csv.cell(text, marks[i], marks[i + 1]))))
 
-csv.placeOf(names: Array String, column: String, line: I64) → Result I64 csv.CsvError ←
-  name ← trim(column)
-  match count(names, one ↦ one = name)
-    0 → Err(⟨line, message: f"there is no column {name}, only {String.shortened(join(names, ", "), 0, "")}"⟩)
-    1 → Ok(must(indexOf(names, name)))
-    n → Err(⟨line, message: f"there are {n} columns {name}"⟩)
+# Where these columns stand. Once through the header, however many are wanted: for each of them how often it stands there, and where last.
+csv.placesOf(names: Array String, columns: Array String, line: I64) → Result (Array I64) csv.CsvError ←
+  wanted ← Dict.from(map(columns, column ↦ (trim(column), (0, 0))))
+  found ← csv.placed(names, 0, wanted)
+  tryMap(columns, column ↦
+    name ← trim(column)
+    match getOr(found[name], (0, 0))
+      (0, _) → Err(⟨line, message: f"there is no column {name}, only {String.shortened(join(names, ", "), 0, "")}"⟩)
+      (1, place) → Ok(place)
+      (n, _) → Err(⟨line, message: f"there are {n} columns {name}"⟩))
+
+csv.placed(names: Array String, i: I64, found: Dict String (I64, I64)) → Dict String (I64, I64) ←
+  if i = length(names) then found
+  else match found[names[i]]
+    Some((n, _)) → csv.placed(names, i + 1, insert(found, names[i], (n + 1, i)))
+    None → csv.placed(names, i + 1, found)
 
 csv.rowsFrom(text: String, size: I64, i: I64, line: I64, width: I64, places: Array I64, out: Array csv.Row) → Result (Array csv.Row) csv.CsvError ←
   if i ≥ size then Ok(out)
@@ -3073,7 +3083,7 @@ csv.take(reader: csv.Reader, next: String → StreamNext String e, columns: Arra
       else if reader.width = 0 then
         names ← csv.namesFrom(text, marks, 0, [])
         if reader.onlyNames then Ok(Some((⟨line, cells: names⟩, behind)))
-        else match tryMap(columns, column ↦ csv.placeOf(names, column, line))
+        else match csv.placesOf(names, columns, line)
           Ok(places) → csv.step(⟨..behind, width: length(names), places⟩, next, columns)
           Err(why) → Err(csv.RowsError.Table(why))
       else if reader.width = 1 ∧ reader.blank > 0 then csv.refused(reader, ⟨line, message: ""⟩)
