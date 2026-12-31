@@ -1,0 +1,9 @@
+# A table row by row, and at once: neither makes an array for the places of the cells of each row, or a new state (see csv.take in lib/prelude.tes).
+
+type Sale ← ⟨amount: F64, city: String⟩
+
+main(input: String) → String ←
+  cut: Stream String String ← Stream.from(lines(input))
+  sold ← fold(Sale.fromCsvRows(cut), 0.0, (total, row) ↦ total + row.value.amount)
+  rows ← std.csv.read(input, ["city"])
+  f"{sold} {map(rows, length)}"

@@ -113,13 +113,13 @@ src/csv.ml
 
 == a row with too few cells ends the stream of fromCsvEach
 lib/prelude.tes
---         if wanted.goesOn then Ok(Some((csv.noRow(wrong, wanted), ⟨..behind, blank: 0⟩))) else
-++         if wanted.goesOn ∧ line < 0 then Ok(Some((csv.noRow(wrong, wanted), ⟨..behind, blank: 0⟩))) else
+--         if wanted.goesOn then Ok(Some((csv.noRow(wrong, wanted), csv.behind(reader, found, 0)))) else
+++         if wanted.goesOn ∧ line < 0 then Ok(Some((csv.noRow(wrong, wanted), csv.behind(reader, found, 0)))) else
 
 == a blank line in a table with one column hides the row behind it
 lib/prelude.tes
 -- if wanted.goesOn then csv.blankRow(reader, wanted) else
-++ if wanted.goesOn then csv.blankRow(behind, wanted) else
+++ if wanted.goesOn then csv.blankRow(csv.behind(reader, found, 0), wanted) else
 
 == a blank line in a table with one column hides a broken quote behind it
 lib/prelude.tes

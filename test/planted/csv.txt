@@ -10,13 +10,13 @@ lib/prelude.tes
 
 == a row of a table may be too long
 lib/prelude.tes
---     else if length(marks) ≠ 2 × width then
-++     else if length(marks) < 2 × width then
+--     else if found.width ≠ width then
+++     else if found.width < width then
 
 == text behind a closing quote is left out
 lib/prelude.tes
 --       _ → Err(⟨line: now, message: if now = line then "text behind a closing quote" else f"text behind a closing quote; the cell begins in line {line}"⟩)
-++       _ → csv.row(text, size, end + 1, now, start, marks)
+++       _ → csv.row(text, size, end + 1, now, start, marks, c + 1)
 
 == \r\n counts as two ends of a line
 lib/prelude.tes
@@ -30,5 +30,15 @@ lib/prelude.tes
 
 == the first row in place of the header
 lib/prelude.tes
---         if reader.onlyNames then Ok(Some((⟨line, cells: names⟩, behind)))
-++         if reader.onlyNames ∧ reader.width > 0 then Ok(Some((⟨line, cells: names⟩, behind)))
+--         if reader.onlyNames then
+++         if reader.onlyNames ∧ reader.width > 0 then
+
+== a row that is too short gets the end of the one before
+lib/prelude.tes
+--     else if found.width ≠ width then
+++     else if length(marks) ≠ 2 × width then
+
+== the same for a table line by line
+lib/prelude.tes
+--       else if found.width ≠ reader.width then
+++       else if length(marks) ≠ 2 × reader.width then

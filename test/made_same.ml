@@ -79,6 +79,11 @@ let tickets =
   in
   "[" ^ String.concat ", " (List.init 200 one) ^ "]"
 
+(* 2 × 9 places in a row, and now and then a blank line, or a cell in quotes. *)
+let sales =
+  let one i = Printf.sprintf "%d,%s,x,%d.25,,y,z,1,2\n%s" i (if i mod 5 = 0 then "\"Łódź, old\"" else "Bergen") (i mod 90) (if i mod 50 = 0 then "\n" else "") in
+  "id,city,a,amount,b,c,d,e,f\n" ^ String.concat "" (List.init 1000 one)
+
 let line_of n name = Printf.sprintf "%8d  %s" n name
 
 let of_program (name, path, input, words) =
@@ -115,6 +120,7 @@ let fixed folder =
       [
         ("states", Filename.concat folder "states.tes", "", []);
         (unknown, Filename.concat folder "states.tes", "", []);
+        ("rows", Filename.concat folder "rows.tes", sales, []);
         ("birds", "../programs/birds/program.tes", birds, []);
         ("tickets", "../programs/tickets/program.tes", "", [ tickets_file; "--today"; "2026-12-27" ]);
       ]

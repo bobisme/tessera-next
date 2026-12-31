@@ -184,3 +184,13 @@ src/known.ml
 src/known.ml
 --     List.iter (fun copy -> if copy.whole then spread copy) t.all;
 ++     ignore spread;
+
+== the places of the cells are copied for each row
+lib/prelude.tes
+--   reader ← ⟨..reader, marks: []⟩
+++ 
+
+== each row of a table has a new array for its places
+lib/prelude.tes
+-- csv.row(text, size, i, line, line, before, 0)?
+++ csv.row(text, size, i, line, line, [], 0)?

@@ -69,7 +69,7 @@ Next, calculated from the counted instructions, none of it tried:
 
 - **A case in a case in words** (bn-3ay4): `Ok(Some((row, state)))` is three objects. 4 of the 12 a row would go: about 65 cycles, and more in `programs/query`, where 40 of 65 are of this kind.
 - **Numbers in one pass** (bn-w3oq): `F64.parse` checks the form in Tessera, and Rust reads it once more: about 75 cycles. **Done on 2026-12-31**, see below.
-- **One array for the places of the cells** (bn-3ber) instead of a new one for each row, which grows once: about 70 cycles.
+- **One array for the places of the cells** (bn-3ber) instead of a new one for each row, which grows once: about 70 cycles. **Done on 2026-12-31**, see below.
 
 All three together: about 670 cycles, 2.4 times Rust.
 
@@ -85,3 +85,13 @@ makes a text for each number.
 - **The same value for every text:** 2 billion random texts against Rust's `parse`, bit by bit, many of them round about 2⁵³, halfway between two neighbors, at the ends
   of the range or with many zeros; and by the reviewer all texts of up to 7 of `019+-.eE`.
 - **Rare, and as it was:** `1`, 655,360 zeros and `e-655360` is too large for Rust's `parse`, which stops counting there. Right would be 1.0.
+
+## One array for the places of the cells (2026-12-31, bn-3ber)
+
+Each row writes the places of its cells over those of the row before (`csv.row` in `lib/prelude.tes`), and `csv.Reader` changes in place, where a new one of 88 bytes was made
+for each row.
+
+- **`tstat`:** 865 → 761 cycles a row, 3,839 → 3,580 instructions, against main with numbers in one pass.
+- **Which cells count:** `width` in `csv.Found`. Behind them old places can stand, so nobody may ask for the length of `marks`.
+- **Slower:** rows with 1,000 and more columns, 10 % more instructions, since each place is written with a check of its own. The same at 100 columns, 14 to 22 % fewer at 3 to 10.
+- **Checked:** the reviewer read 1.4 million random tables, right and wrong ones, in 28 ways each, before and after: no difference.

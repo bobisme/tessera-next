@@ -43,6 +43,63 @@
        1  array in main
        1  text in the entry
 
+== rows
+   25774  new in all
+  779381  bytes
+   10181  dup
+   16581  drop
+   11143  taken apart
+       0  arrays copied
+     820  arrays that moved to grow
+    3018  text in csv.cell
+    2000  array in csv.taken
+    2000  items in csv.taken
+    2000  text in Array.mapFrom, joined
+    1021  Option in Stream.from, a lambda
+    1021  text in String.linesFrom
+    1021  text in String.trim
+    1021  tuple in Stream.from, a lambda
+    1000  Option in csv.fromCsvRows, a lambda
+    1000  Option in csv.take
+    1000  Sale in csv.readRow
+    1000  csv.Row in csv.rowsFrom
+    1000  csv.Row in csv.take
+    1000  tuple in csv.fromCsvRows, a lambda
+    1000  tuple in csv.take
+     800  array in String.split
+     800  array in String.table
+     800  items in String.splitFrom
+     800  items in String.table
+     800  items in String.tableFrom
+     800  text in String.replace
+     800  text in String.splitFrom
+       8  items in csv.row
+       6  items in String.linesFrom
+       6  items in csv.namesFrom
+       6  items in csv.rowsFrom
+       4  array in csv.placesOf
+       4  items in csv.placesOf
+       4  text in the show
+       3  Array_exchange in Dict.change
+       3  DictEntry in Dict.change
+       3  tuple in Array.tryMapFrom, joined
+       3  tuple in csv.placed
+       2  array in Dict.change
+       2  array in Dict.slotsFor
+       2  array in csv.each
+       2  array in csv.wantedFor
+       2  items in Dict.change
+       2  items in Dict.slotsFor
+       2  items in csv.wantedFor
+       1  array in String.lines
+       1  array in csv.begin
+       1  array in csv.row
+       1  array in csv.take
+       1  csv.Reader in csv.reader
+       1  object in Stream.unfold, a lambda
+       1  text in main
+       1  text in the entry
+
 == birds
    17344  new in all
   598025  bytes
