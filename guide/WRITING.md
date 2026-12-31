@@ -259,8 +259,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
   `keep ← filter(0..<length(t.names), i ↦ t.ages[i] ≥ 18)`, then `map(keep, i ↦ t.names[i])` for each.
 - `Index [n]` is an `I64[0..<n]`, a place in an array of this length: `at(xs: Array a [n], i: Index [n]) → a ← xs[i]`.
   For grids and arithmetic with arrays see [Arrays of numbers](#arrays-of-numbers).
-- `*` `/` `==` `!=` `<=` `>=` also work for `×` `÷` `=` `≠` `≤` `≥`, and `fmt` writes the signs. Logic is `a ∧ b`, `a ∨ b`, `¬a`; `and`, `or` and
-  `not` mean the same. `x ∈ xs` and `x ∉ xs`, also `x in xs` and `x not in xs`, ask whether an array, a set or a
+- `*` `/` `==` `!=` `<=` `>=` also work for `×` `÷` `=` `≠` `≤` `≥`, and so do `and` `or` `not` for `∧` `∨` `¬`; `fmt` writes the signs. Logic is `a ∧ b`, `a ∨ b`, `¬a`.
+  `x ∈ xs` and `x ∉ xs`, also `x in xs` and `x not in xs`, ask whether an array, a set or a
   text contains something, or a `Dict` a key. `-x` is a negative.
   `1 ≤ n ≤ 9` works, and so does `0 ≤ n < 9`. Texts are ordered by the code of their characters: digits, capitals, small letters.
 - What binds closest comes first: `x?`, `f(x)`, `xs[i]`; `-x`, `¬x`; `×` `÷` `//` `@`; `+` `-`; `..<` `..=`; `=` `<` `∈` `is` and the like; `∧`; `∨`; `→`.
@@ -282,6 +282,8 @@ not get in the way of the function `count(...)` or `lines(...)`.
   `Date.parse(text)` read a text and give a `Result`. Name such functions of your own types in the same way. `I64.from(2.7)` is refused:
   choose `round`, `floor`, `ceiling` or `truncate`.
 - `[1, ..xs, ..(if long then [2] else [])]` puts the items of other arrays in.
+- `tessera fmt FILE...` lays programs out, always in the same way: what fits on a line stands on one, or else each argument, field or item gets its own.
+  Comments and blank lines stay. `tessera fmt --check FILE...` only says which files would change.
 - Inside brackets of any kind a line may end anywhere, and a function, `match` or `if` may take several lines:
 
 ```tessera

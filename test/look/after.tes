@@ -1,0 +1,234 @@
+# What tessera fmt makes of this stands in after.tes. For lines of 60 characters.
+
+use std.io
+use self.scope (
+  Checked,
+  Later,
+  Local,
+  Locals,
+  Scope,
+  Signature,
+)
+
+type Size ← ⟨w: I64, h: I64⟩
+type Shape ←
+  | Circle(I64)
+  | Oval(I64, I64)
+  | Box(Size)
+  | Group(Array Shape)
+  | Empty
+type Level ← Low < High
+type Cents ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+
+  # Of the text.
+  f"{Cents(n)}" ← f"{n} ct"
+
+## What fits on a line stands on one line.
+add(a: I64, b: I64) → I64 ← a + b
+
+spread(
+  callers: Dict String (Array String),
+  found: Set String,
+  more: Array String,
+) → Set String ←
+  if isEmpty(more) then found
+  else
+    new ← distinct(filter(more, id ↦ id ∉ found))  # those that nobody has seen
+    # Once more, with these.
+    spread(
+      callers,
+      fold(new, found, insert),
+      flatMap(new, id ↦ callersOf(callers, id)),
+    )
+
+mention(
+  before: Array Mention,
+  name: String,
+  own: String,
+) → Array Mention ←
+  match find(before, one ↦ one.name = name)
+    None → [..before, ⟨name, own, ..⟩]
+    Some(_) → map(before, one ↦
+      if one.own = own then ⟨..one, uses: one.uses + 1⟩
+      else one)
+
+short(x: Option I64) → I64 ←
+  match x
+    Some(n) if n > 0 → n
+    _ → -1  # none
+
+words(a: Bool, b: Bool, xs: Array I64) → Bool ←
+  c ← ¬(a ∨ b) ∧ ¬a ∨ ¬¬b
+  d ← 1 ∈ xs ∧ 2 ∉ xs ∨ xs is not []
+  e ←
+    3 ∉  # why
+      xs  # and so on
+  c ∧ d ∨ e
+
+isPlain(name: String) → Bool ←
+  runes ← toRunes(name)
+  answer ← ¬isEmpty(runes)
+    ∧ name ≠ "_"
+    ∧ all(runes, isName)
+    ∧ name ∉ reserved
+
+  answer
+
+# The promises get an order, and each keeps its comments.
+position(xs: Array a, x: a) → Option I64
+  where Eq a
+  # It has to be short.
+  requires length(xs) < 100  # or so
+  ensures
+    Some(i) → xs[i] = x
+    None → x ∉ xs
+  ← find(0..<length(xs), i ↦ xs[i] = x)
+
+checked(n: I64) → Result I64 String
+  validates n > 0
+    else "a text that is too long to stand here"
+  ← Ok(n)
+
+done(tickets: Array Ticket) → Bool ←
+  count(
+    tickets,
+    t ↦ t.state = State.Closed,
+  ) = length(tickets)
+  if any(
+    tickets,
+    t ↦ t.state = State.Closed ∨ t.state = State.Open,
+  ) then
+    f(tickets, t ↦ t.state = State.Closed ∨ t.state = 1)
+  else 3
+piped(tickets: Array Ticket) → I64 ←
+  tickets → filter(isOpen) → map(length) → sum
+type Word ←
+  | Open  # one
+    as "open"
+  | Closed as "closed"
+json(a: a) → String
+  where toJson(a) → String
+  ← toJson(a)
+
+tried(rows: Array String) → Result (Array I64) String ←
+  numbers ← tryMap(rows, row ↦
+    okOr(I64.parse(row), "this row holds no number"))?
+  size ← length(
+    tryMap(rows, row ↦ okOr(I64.parse(row), "none"))?
+  ) + 1
+  Ok(filter(numbers, n ↦ n > size ∧ n < 1000000000 ∧ n ≠ 7))
+
+compared(n: I64) → Bool ← (first, second) ↦
+    first → theFunctionOfTheFirst(second)
+  > n
+
+test compared
+  .0 ⇒ 1
+
+half(n: I64) → I64 ←
+  if n = 0 then 0
+      else
+        n - 1
+    + 1
+  # Comments at the end of a block.
+
+  # Further in.
+nested(a: I64, n: I64) → I64 ←
+  match a
+    0 → match n
+      0 → 1
+      _ → 2
+      # Between the two.
+    _ → 3
+longest(
+  first: Array Mention,
+  second: Array Mention,
+  n: I64,
+) → I64 ←
+  n
+later(n: I64) → I64 → I64 ←
+  x ↦
+    if x > 1000000000 then stop("this one is too large")
+    else x
+  # Behind the lambda.
+negative ← - 2
+rounded(n: I64) → I64 ← (
+  match n
+      0 → 1
+      _ → 2
+    + 3
+)
+
+load(path: String) → Result Unit IOError
+  uses fs.read, stdout
+  ←
+  text ← fs.readText(path)?
+  guard text ≠ "" else Ok(())
+  guard length(text) < 1000 else
+    io.print("long")?
+    Ok(())
+  for line in lines(text)
+    io.print(line)?
+  text
+    → lines
+    → map(parse)
+    → filter(isSome)
+    → length
+    → io.print
+  # Nothing else to do.
+
+chosen(n: I64) → Array I64 ← [
+  match n
+    1 → 3
+    _ →
+      2
+      # in the block
+  ,
+  # behind the comma
+  4,
+]
+heads(xs: Array I64) → I64 ←
+  match length(filter(
+    xs,
+    x ↦ x > 1000000000 ∧ x < 2000000000,
+  ))
+    0 → 0
+    n → n
+named(n: I64) → Point ←
+  shown(Point⟨x: n, y: 1⟩)
+  Point⟨
+    ..Point⟨x: n, y: 1⟩,
+    x: theFirstCoordinate(n),  # moved
+    y: theSecondCoordinate(n),
+  ⟩
+commas ← [
+  1,
+  # above
+  # behind
+  2,  # one
+  # two
+]
+table ← [
+  # the first
+  1,
+
+  2,
+  3,  # the last
+]
+
+test add
+  1, 2 ⇒ 3
+  "a name": 1000000000, 2000000000 ⇒ add(
+    1500000000,
+    1500000000,
+  )
+
+test Cents  # of the type
+  .plus
+  1 ⇒ 1
+
+property "add takes any order"
+  for a: I64, b: I64
+    assert add(a, b) = add(b, a)
+# The end.
