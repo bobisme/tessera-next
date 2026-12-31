@@ -1,7 +1,7 @@
 # From an expression as it stands in the query to one whose names and kinds are known.
 
 pub checked(names: Names, expression: sql.Expression) → Result Checked sql.Problem ←
-  match self.grouping.replaced(names, expression)?
+  match self.grouping.replaced(names, expression, checked)?
     Some(found) → Ok(found)
     None → plain(names, expression)
 

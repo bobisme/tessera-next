@@ -1,11 +1,54 @@
 # What an expression means behind `group by`: there only the keys are left of a row, and the aggregates.
 
-aggregates ← ["count", "sum", "avg", "min", "max"]
-
 ## The column behind the `Group` that stands for the whole expression, if it is a key or an aggregate. typing asks this first for each part of an expression, from the outside in.
-pub replaced(names: Names, expression: sql.Expression) → Result (Option Checked) sql.Problem ←
-  match (names.group, expression.node)
-    (None, Call(called)) if called.name ∈ aggregates →
-      Err(⟨at: expression.at, message: f"aggregates are not built yet: {called.name}"⟩)
-    (None, _) → Ok(None)
-    (Some(_), _) → Err(⟨at: expression.at, message: "groups are not built yet"⟩)
+## `checked`: that of typing, which cannot be called from here, since two files may not use each other.
+pub replaced(
+  names: Names,
+  expression: sql.Expression,
+  checked: (Names, sql.Expression) → Result Checked sql.Problem,
+) → Result (Option Checked) sql.Problem ←
+  match names.group
+    None → match expression.node
+      Call(called) if self.aggregates.isAggregate(expression) → Err(⟨
+        at: expression.at,
+        message: f"{called.name} cannot stand here: not in where, on or group by, and not inside of another one. A condition for groups stands behind having",
+      ⟩)
+      _ → Ok(None)
+    Some(group) →
+      before ← ⟨..names, group: None⟩
+      match expression.node
+        Call(_) if self.aggregates.isAggregate(expression) →
+          wanted ← aggregate(names, expression, checked)?
+          i ← okOr(
+            indexOf(group.aggregates, wanted),
+            sql.Problem⟨at: expression.at, message: "this cannot be worked out for a group"⟩,
+          )?
+          Ok(Some(⟨kind: self.aggregates.kind(wanted), node: At(length(group.keys) + i)⟩))
+        Column(table, name) →
+          _ ← self.scope.column(names.fields, table, name, expression.at)?
+          place ← key(group, checked(before, expression))
+          if place is None then
+            Err(⟨
+              at: expression.at,
+              message: f"{name} can have several values in a group: put it behind group by, or write max({name})",
+            ⟩)
+          else Ok(place)
+        _ → Ok(key(group, checked(before, expression)))
+
+## The column of the key that is the same as this value. An Err is none: there may be an aggregate in it.
+key(group: Grouped, value: Result Checked sql.Problem) → Option Checked ←
+  match value
+    Ok(wanted) → map(indexOf(group.keys, wanted), i ↦ Checked⟨kind: wanted.kind, node: At(i)⟩)
+    Err(_) → None
+
+## What a call of an aggregate asks for.
+pub aggregate(
+  names: Names,
+  expression: sql.Expression,
+  checked: (Names, sql.Expression) → Result Checked sql.Problem,
+) → Result Aggregate sql.Problem ←
+  match expression.node
+    Call(called) →
+      arguments ← tryMap(called.arguments, one ↦ checked(⟨..names, group: None⟩, one))?
+      self.aggregates.checked(called, arguments, expression.at)
+    _ → Err(⟨at: expression.at, message: "expected an aggregate"⟩)

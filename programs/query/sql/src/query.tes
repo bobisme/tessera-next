@@ -3,9 +3,8 @@
 pub parsed(text: String) → Result Query Problem ←
   tokens ← self.lexer.tokens(text)?
   c ← self.cursor.behindWord(self.cursor.begin(text, tokens), "select")?
-  guard ¬self.cursor.isWord(c, "distinct")
-    else Err(self.cursor.problem(c, "distinct is not built yet"))
-  (items, behindItems) ← self.clauses.items(c)?
+  isDistinct ← self.cursor.isWord(c, "distinct")
+  (items, behindItems) ← self.clauses.items(if isDistinct then self.cursor.next(c) else c)?
   (source, behindSource) ← self.from.source(self.cursor.behindWord(behindItems, "from")?)?
   (condition, behindWhere) ← self.clauses.condition(behindSource, "where")?
   (groups, behindGroups) ← self.clauses.groups(behindWhere)?
@@ -16,7 +15,7 @@ pub parsed(text: String) → Result Query Problem ←
   end ←
     if self.cursor.isSign(behindOffset, ";") then self.cursor.next(behindOffset) else behindOffset
   guard self.cursor.here(end).token = End else Err(self.cursor.expected(end, "the end"))
-  Ok(⟨isDistinct: false, items, source, condition, groups, having, order, limit, offset⟩)
+  Ok(⟨isDistinct, items, source, condition, groups, having, order, limit, offset⟩)
 
 ## All names in a text that is a query, in small letters: those of its tables and columns, and some that are none.
 pub names(text: String) → Set String ←
@@ -78,6 +77,12 @@ test "all parts of a query"
   assert query.source = ⟨first: ⟨at: 36, table: "sales", alias: "s"⟩, joins: []⟩
   assert query.order[].isDescending = [true, false]
   assert (query.limit, query.offset) = (5, 2)
+
+test "groups"
+  query ← must(parsed("select distinct a from s group by a, b + 1 having count(*) > 1 order by 1"))
+  assert query.isDistinct
+  assert map(query.groups, bracketed) = ["a", "(b Add Whole(1))"]
+  assert map(query.having, bracketed) = Some("(count(*) Greater Whole(1))")
 
 test "columns without a name of their own"
   query ← must(parsed("select a, s.b, a +  1, -a from s"))

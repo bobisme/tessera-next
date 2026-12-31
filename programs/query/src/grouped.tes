@@ -1,0 +1,80 @@
+# From `group by`, `having` and the aggregates of a query to the steps of its plan.
+
+## What select and order by work with, if there are groups or not: the names that they can use, and where their rows come from.
+pub type Stage ← ⟨names: Names, plan: Plan, items: Array sql.Item, order: Array sql.Ordering⟩
+
+## `source`: the rows before the groups, and `names` what they have.
+pub staged(query: sql.Query, names: Names, source: Plan) → Result Stage sql.Problem ←
+  order ← map(query.order, one ↦ sql.Ordering⟨..one, by: ordered(names, query.items, one.by)⟩)
+  asked ← [..filterMap(query.items, valueOf), ..order[].by]
+  isGrouped ← ¬isEmpty(query.groups)
+    ∨ query.having is Some(_)
+    ∨ any(asked, one ↦ ¬isEmpty(self.parts.found(one, self.aggregates.isAggregate)))
+  if ¬isGrouped then Ok(⟨names, plan: source, items: query.items, order⟩)
+  else
+    items ← flatMap(query.items, item ↦ single(names, item))
+    having ← map(query.having, one ↦ meant(names, items, one))
+    keys ← tryMap(query.groups, one ↦
+      self.typing.checked(names, meant(names, items, numbered(items, one)?)))?
+    calls ← flatMap([..asked, ..(if having is Some(condition) then [condition] else [])], one ↦
+      self.parts.found(one, self.aggregates.isAggregate))
+    aggregates ←
+      reduced(tryMap(calls, call ↦ self.grouping.aggregate(names, call, self.typing.checked))?)
+    behind ← ⟨..names, group: Some(⟨keys, aggregates⟩)⟩
+    groups ← Plan.Group(source, keys, aggregates)
+    plan ← match having
+      Some(condition) →
+        found ← self.typing.checked(behind, condition)?
+        Plan.Filter(groups, self.typing.truth(found, condition.at, "having")?)
+      None → groups
+    Ok(⟨names: behind, plan, items, order⟩)
+
+## Each one once.
+reduced(all: Array Aggregate) → Array Aggregate ←
+  fold(all, [], (found, one) ↦ if one ∈ found then found else [..found, one])
+
+valueOf(item: sql.Item) → Option sql.Expression ←
+  match item
+    One(value, _) → Some(value)
+    All(_, _) → None
+
+## `*` as the columns that it stands for. One of a table that is not there stays.
+single(names: Names, item: sql.Item) → Array sql.Item ←
+  match item
+    One(_, _) → [item]
+    All(at, table) →
+      fields ← filter(names.fields, field ↦ self.scope.isOf(field, table))
+      if isEmpty(fields) then [item]
+      else
+        map(fields, field ↦
+          sql.Item.One(
+            ⟨at, node: Column(Some(field.table), field.name)⟩,
+            ⟨name: field.name, isGiven: false⟩,
+          ))
+
+# ---- names behind `as`
+
+## The selected value that `group by 2` means, or the expression itself.
+numbered(items: Array sql.Item, by: sql.Expression) → Result sql.Expression sql.Problem ←
+  match by.node
+    Constant(Whole(n)) → okOr(
+      andThen(if n ≥ 1 then get(items, n - 1) else None, valueOf),
+      ⟨at: by.at, message: f"there is no column {n}, only {length(items)}"⟩,
+    )
+    _ → Ok(by)
+
+## The expression with what stands in front of `as` in the place of each such name. A column of the same name comes first.
+meant(names: Names, items: Array sql.Item, expression: sql.Expression) → sql.Expression ←
+  self.parts.replaced(expression, one ↦ match one.node
+    Column(None, name) if ¬any(names.fields, field ↦ self.scope.isSame(field.name, name)) →
+      named(items, name)
+    _ → None)
+
+## For `order by` a lone name stays as it is: there the one behind `as` comes first, and the planner looks for it.
+ordered(names: Names, items: Array sql.Item, by: sql.Expression) → sql.Expression ←
+  if by.node is Column(_, _) then by else meant(names, items, by)
+
+named(items: Array sql.Item, wanted: String) → Option sql.Expression ← first(filterMap(items, item ↦
+  match item
+    One(value, title) if title.isGiven ∧ self.scope.isSame(title.name, wanted) → Some(value)
+    _ → None))

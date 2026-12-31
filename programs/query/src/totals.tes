@@ -1,0 +1,95 @@
+# What an aggregate is worth for the rows of one group.
+
+## Nulls are left out. Without a value it is null, and a count 0. An Err only if a number does not fit.
+pub worth(aggregate: Aggregate, rows: Array Row) → Result values.Value String ←
+  match aggregate.argument
+    None → Ok(Whole(length(rows)))
+    Some(argument) →
+      all ← tryMap(rows, row ↦ self.evaluate.value(argument, row))?
+      known ← filter(all, value ↦ value ≠ Null)
+      counted ← if aggregate.isDistinct then distinctBy(known, values.keyOf) else known
+      match aggregate.way
+        Count → Ok(Whole(length(counted)))
+        Sum → sumOf(counted)
+        Average → average(counted)
+        Least → Ok(best(counted, order ↦ order < 0))
+        Greatest → Ok(best(counted, order ↦ order > 0))
+
+best(all: Array values.Value, isBetter: I64 → Bool) → values.Value ← fold(all, Null, (now, value) ↦
+  if now = Null ∨ isBetter(values.compare(value, now)) then value else now)
+
+sumOf(all: Array values.Value) → Result values.Value String ←
+  if isEmpty(all) then Ok(Null)
+  else match wholes(all)
+    Some(numbers) →
+      (high, low) ← halves(numbers)
+      if -2147483648 ≤ high ≤ 2147483647 then Ok(Whole(high × 4294967296 + low))
+      else Err("the sum is too large")
+    None → realSum(all)
+
+average(all: Array values.Value) → Result values.Value String ←
+  if isEmpty(all) then Ok(Null)
+  else
+    total ← match wholes(all)
+      Some(numbers) →
+        (high, low) ← halves(numbers)
+        values.Value.Real(
+          if -2147483648 ≤ high ≤ 2147483647 then F64.from(high × 4294967296 + low)
+          else F64.from(high) × 4294967296.0 + F64.from(low)
+        )
+      None → realSum(all)?
+    values.divide(total, Whole(length(all)))
+
+## The numbers, if all of them are whole.
+wholes(all: Array values.Value) → Option (Array I64) ←
+  numbers ← filterMap(all, value ↦ if value is Whole(n) then Some(n) else None)
+  if length(numbers) = length(all) then Some(numbers) else None
+
+## The exact sum as high × 2³² + low, with 0 ≤ low < 2³²: so no step in between is too large, only what comes out can be.
+halves(numbers: Array I64) → (I64, I64) ←
+  low ← sum(map(numbers, n ↦ modulo(n, 4294967296)))
+  (sum(map(numbers, n ↦ n // 4294967296)) + low // 4294967296, modulo(low, 4294967296))
+
+## What is lost by rounding in each step is added at the end, as in SQLite (Neumaier).
+realSum(all: Array values.Value) → Result values.Value String ←
+  start: (F64, F64) ← (0.0, 0.0)
+  (total, lost) ← tryFold(all, start, ((total, lost), value) ↦
+    x ← real(value)
+    next ← added(total, x)?
+    now ← if abs(total) ≥ abs(x) then (total - next) + x else (x - next) + total
+    Ok((next, lost + now)))?
+  map(added(total, lost), values.Value.Real)
+
+added(x: F64, y: F64) → Result F64 String ←
+  match values.add(Real(x), Real(y))
+    Ok(sum) → Ok(real(sum))
+    Err(_) → Err("the sum is too large")
+
+real(value: values.Value) → F64 ←
+  match value
+    Whole(n) → F64.from(n)
+    Real(x) → x
+    Null | Truth(_) | Text(_) → 0.0
+
+test sumOf
+  [] ⇒ Ok(Null)
+  [Whole(-3), Whole(1)] ⇒ Ok(Whole(-2))
+  "too large only in between": [
+    Whole(9223372036854775807),
+    Whole(1),
+    Whole(-1),
+  ] ⇒ Ok(Whole(9223372036854775807))
+  "the smallest": [Whole(-9223372036854775807), Whole(-1)] ⇒ Ok(Whole(-9223372036854775808))
+  [Whole(9223372036854775807), Whole(1)] ⇒ Err("the sum is too large")
+  [Whole(-9223372036854775808), Whole(-1)] ⇒ Err("the sum is too large")
+  [Whole(1), Real(0.5)] ⇒ Ok(Real(1.5))
+  "nothing is lost": [Real(1e100), Real(1.0), Real(-1e100)] ⇒ Ok(Real(1.0))
+  [Real(1e308), Real(1e308)] ⇒ Err("the sum is too large")
+
+test average
+  [] ⇒ Ok(Null)
+  [Whole(1), Whole(2)] ⇒ Ok(Real(1.5))
+  "a sum beyond 64 bits": [
+    Whole(9223372036854775807),
+    Whole(9223372036854775807),
+  ] ⇒ Ok(Real(9223372036854775808.0))

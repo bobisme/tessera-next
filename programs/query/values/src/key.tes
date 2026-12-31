@@ -1,0 +1,30 @@
+# Values as keys of a Dict, for group by, distinct and equal columns of a join.
+
+## A Value is no key, since an F64 is none. Fraction: the F64 as text, which is another one for each F64.
+pub type Key ← Empty | Sure(Bool) | Number(I64) | Fraction(String) | Letters(String)
+
+## Two values have the same key if isSame holds for them. So 1 and 1.0 have one, and all nulls.
+pub keyOf(value: Value) → Key ←
+  match value
+    Null → Empty
+    Truth(p) → Sure(p)
+    Whole(n) → Number(n)
+    Real(x) →
+      if -9223372036854775808.0 ≤ x < 9223372036854775808.0 ∧ F64.from(truncate(x)) = x then
+        Number(truncate(x))
+      else Fraction(f"{x}")
+    Text(text) → Letters(text)
+
+test keyOf
+  Real(-2.0) ⇒ Number(-2)
+  "both zeros": Real(-0.0) ⇒ Number(0)
+  Real(1.5) ⇒ Fraction("1.5")
+  "beyond 64 bits": Real(9223372036854775808.0) ⇒ Fraction(f"{9223372036854775808.0}")
+  Text("1") ⇒ Letters("1")
+
+property "the same key for the same values, and for no others"
+  for a: Value, b: Value, n: I64
+    assert (keyOf(a) = keyOf(b)) = self.order.isSame(a, b)
+    assert (
+      keyOf(Whole(n)) = keyOf(Real(F64.from(n)))
+    ) = self.order.isSame(Whole(n), Real(F64.from(n)))

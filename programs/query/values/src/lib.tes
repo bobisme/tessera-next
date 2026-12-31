@@ -7,6 +7,8 @@ pub Kind
 
 pub self.order.compare
 pub self.order.isSame
+pub Key
+pub self.key.keyOf
 
 # ---- arithmetic, all with null for null
 

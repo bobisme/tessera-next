@@ -88,6 +88,18 @@ test ask
     "sold,sold\n1,\n,8.0"
   )
   "offset": "select id from shops limit 1 offset 1" ⇒ Ok("id\n2")
+  "groups": "select city, sum(price) + 1 s, count(sold) from sales group by 1 having s > 1 order by s desc" ⇒ Ok(
+    "city,s,count(sold)\nOslo,23.0,2\nBergen,9.0,0"
+  )
+  "a key inside of a value": "select count(*) n, 1 + sold / 2 from sales group by sold / 2 order by avg(price), n" ⇒ Ok(
+    "n,1 + sold / 2\n1,1\n1,\n1,6\n1,2"
+  )
+  "no rows": "select count(*), sum(sold), max(city) from sales where false" ⇒ Ok(
+    "count(*),sum(sold),max(city)\n0,,"
+  )
+  "distinct": "select distinct city from sales order by city desc limit 2" ⇒ Ok(
+    "city\n\"Å, i\"\nOslo"
+  )
   "too large": "select 9223372036854775807 + sold from sales" ⇒ Err(
     "9223372036854775807 + 3 is too large"
   )

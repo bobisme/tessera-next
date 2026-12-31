@@ -1,0 +1,33 @@
+# Works out the steps that put equal rows together.
+
+## A row for each group, in the order in which they begin: its keys, and then its aggregates. Without keys all rows are one group, also if there are none.
+pub groups(
+  rows: Array Row,
+  keys: Array Checked,
+  aggregates: Array Aggregate,
+) → Result (Array Row) String ←
+  if isEmpty(keys) then Ok([tryMap(aggregates, one ↦ self.totals.worth(one, rows))?])
+  else
+    keyed ← tryMap(rows, row ↦
+      map(tryMap(keys, key ↦ self.evaluate.value(key, row)), found ↦ (found, row)))?
+    tryMap(values(groupBy(keyed, ((found, _)) ↦ map(found, values.keyOf))), same ↦
+      worked ← tryMap(aggregates, one ↦ self.totals.worth(one, same[].1))?
+      Ok([..getOr(map(first(same), .0), []), ..worked]))
+
+## Each row once, where it stands first.
+pub distinctRows(rows: Array Row) → Array Row ← distinctBy(rows, row ↦ map(row, values.keyOf))
+
+at(column: I64) → Checked ← ⟨kind: Wholes, node: At(column)⟩
+
+known: Array Row ← [[Null, Whole(4)], [Real(1.0), Whole(2)], [Null, Null], [Whole(1), Whole(3)]]
+
+test groups
+  known, [at(0)], [
+    ⟨way: Count, isDistinct: false, argument: None⟩,
+    ⟨way: Sum, isDistinct: false, argument: Some(at(1))⟩,
+  ] ⇒ Ok([[Null, Whole(2), Whole(4)], [Real(1.0), Whole(2), Whole(5)]])
+  [], [at(0)], [] ⇒ Ok([])
+  [], [], [⟨way: Count, isDistinct: false, argument: None⟩] ⇒ Ok([[Whole(0)]])
+
+test distinctRows
+  [[Whole(1), Null], [Real(1.0), Null], [Null, Null]] ⇒ [[Whole(1), Null], [Null, Null]]

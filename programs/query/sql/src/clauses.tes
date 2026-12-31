@@ -36,7 +36,7 @@ pub condition(c: Cursor, word: String) → Parsed (Option Expression) ←
 
 pub groups(c: Cursor) → Parsed (Array Expression) ←
   match self.cursor.skipped(c, ["group", "by"])
-    Some(_) → Err(self.cursor.problem(c, "group by is not built yet"))
+    Some(next) → self.cursor.list(next, self.expressions.expression)
     None → Ok(([], c))
 
 pub order(c: Cursor) → Parsed (Array Ordering) ←

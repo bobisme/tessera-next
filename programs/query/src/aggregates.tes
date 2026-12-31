@@ -1,0 +1,31 @@
+# The functions of a whole group: which there are, and what they take and give.
+
+ways: Array (String, Way) ←
+  [("count", Count), ("sum", Sum), ("avg", Average), ("min", Least), ("max", Greatest)]
+
+pub isAggregate(expression: sql.Expression) → Bool ←
+  expression.node is Call(called) ∧ any(ways, one ↦ one.0 = called.name)
+
+## `arguments`: those of `called`, already checked for a row before the groups. at: its place in the query.
+pub checked(called: sql.Called, arguments: Array Checked, at: I64) → Result Aggregate sql.Problem ←
+  way ← okOr(
+    map(find(ways, one ↦ one.0 = called.name), .1),
+    sql.Problem⟨at, message: f"{called.name} is not for groups"⟩,
+  )?
+  match arguments
+    [] if called.isStar ∧ way = Count → Ok(⟨way, isDistinct: false, argument: None⟩)
+    [argument] →
+      guard way ∉ [Way.Sum, Way.Average]
+        ∨ argument.kind ∈ [values.Kind.Nothing, values.Kind.Wholes, values.Kind.Reals]
+        else Err(⟨at, message: f"{called.name} needs a number, and this is {argument.kind}"⟩)
+      Ok(⟨way, isDistinct: called.isDistinct, argument: Some(argument)⟩)
+    _ →
+      star ← if way = Count then ", or count(*)" else ""
+      Err(⟨at, message: f"{called.name} takes one value: {called.name}(price){star}"⟩)
+
+pub kind(aggregate: Aggregate) → values.Kind ←
+  match (aggregate.way, aggregate.argument)
+    (Count, _) → Wholes
+    (Average, _) → Reals
+    (Sum | Least | Greatest, Some(argument)) → argument.kind
+    (Sum | Least | Greatest, None) → Nothing

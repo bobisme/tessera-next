@@ -1,0 +1,46 @@
+# Goes through an expression as it stands in the query, whatever is in it.
+
+## What stands directly inside of it.
+inside(expression: sql.Expression) → Array sql.Expression ←
+  optional(one: Option sql.Expression) → Array sql.Expression ←
+    match one
+      Some(a) → [a]
+      None → []
+  match expression.node
+    Column(_, _) | Constant(_) → []
+    Not(a) | Negative(a) | IsNull(a, _) | Cast(a, _) → [a]
+    Binary(_, a, b) | Like(a, b, _) → [a, b]
+    Between(a, b, c, _) → [a, b, c]
+    In(a, all, _) → [a, ..all]
+    Case(a, arms, last) →
+      [..optional(a), ..flatMap(arms, ((when, value)) ↦ [when, value]), ..optional(last)]
+    Call(called) → called.arguments
+
+## All parts that are wanted, but none inside of another one.
+pub found(expression: sql.Expression, isWanted: sql.Expression → Bool) → Array sql.Expression ←
+  if isWanted(expression) then [expression]
+  else flatMap(inside(expression), one ↦ found(one, isWanted))
+
+## The same expression with others in the places for which `other` has one. It is asked from the outside in, and not about what it gave.
+pub replaced(
+  expression: sql.Expression,
+  other: sql.Expression → Option sql.Expression,
+) → sql.Expression ←
+  new(one: sql.Expression) → sql.Expression ← replaced(one, other)
+  match other(expression)
+    Some(found) → found
+    None →
+      node: sql.Node ← match expression.node
+        Column(_, _) | Constant(_) → expression.node
+        Not(a) → Not(new(a))
+        Negative(a) → Negative(new(a))
+        Binary(operator, a, b) → Binary(operator, new(a), new(b))
+        IsNull(a, isNot) → IsNull(new(a), isNot)
+        Like(a, b, isNot) → Like(new(a), new(b), isNot)
+        Between(a, b, c, isNot) → Between(new(a), new(b), new(c), isNot)
+        In(a, all, isNot) → In(new(a), map(all, new), isNot)
+        Case(a, arms, last) →
+          Case(map(a, new), map(arms, ((when, value)) ↦ (new(when), new(value))), map(last, new))
+        Cast(a, kind) → Cast(new(a), kind)
+        Call(called) → Call(⟨..called, arguments: map(called.arguments, new)⟩)
+      ⟨..expression, node⟩

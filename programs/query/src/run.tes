@@ -10,7 +10,9 @@ pub rows(plan: Plan, tables: Array (Array Row)) → Result (Array Row) String �
     Sort(inner, keys) → Ok(self.sorting.sorted(rows(inner, tables)?, keys))
     Slice(inner, limit, offset) → Ok(take(drop(rows(inner, tables)?, offset), limit))
     First(inner, width) → Ok(map(rows(inner, tables)?, row ↦ take(row, width)))
-    Joined(_, _, _) | Group(_, _, _) | Distinct(_) → Err("this is not built yet")
+    Group(inner, keys, aggregates) → self.group.groups(rows(inner, tables)?, keys, aggregates)
+    Distinct(inner) → Ok(self.group.distinctRows(rows(inner, tables)?))
+    Joined(_, _, _) → Err("this is not built yet")
 
 kept(all: Array Row, condition: Checked) → Result (Array Row) String ←
   start: Array Row ← []
