@@ -37,8 +37,37 @@ let signature world ~library name params result where =
 
 let start world ~library = { world; in_library = library; locals = Names.empty; written = Names.empty; outside = Names.empty; around = ""; owner = ""; tparams = []; given = []; returns = None; rounds = false; later = ref []; expr }
 
+(* The lines of a for in a test as an expression: true if all hold. If one does not, `.failed` says so, with the values of the names that these for bind. *)
+let rec all_hold ~around lines pos =
+  let make e ty pos = { T.e; ty; pos } in
+  let call id types arguments result pos =
+    make (T.Call (make (T.Global (id, types)) (Fun (List.map (fun (a : T.expr) -> a.ty) arguments, result)) pos, arguments)) result pos in
+  let text words = make (T.Text words) string in
+  match lines with
+  | [] -> make (T.Bool true) bool pos
+  | T.Bind (pattern, value) :: rest -> make (T.Let (pattern, value, all_hold ~around rest pos)) bool value.pos
+  | T.Assert (test, _) :: rest when T.has_said test -> make (T.If (test, all_hold ~around rest pos, make (T.Bool false) bool pos)) bool pos
+  | T.Assert (test, pos) :: rest ->
+      let said (e : T.expr) = call ".shown" [ e.ty ] [ e ] string pos in
+      let failed parts =
+        let of_round (name, own, ty) = [ text (Printf.sprintf "\n  with %s = " name) pos; said (make (T.Local own) ty pos) ] in
+        call ".failed" [] [ make (T.Join (parts @ List.concat_map of_round around)) string pos ] bool pos in
+      let check test parts = make (T.If (test, all_hold ~around rest pos, failed parts)) bool pos in
+      (* Each value is worked out once, since that can change the disk. *)
+      let once given test signs =
+        let bind (own, (e : T.expr)) inner = make (T.Let ({ T.p = T.PName own; pty = e.ty }, e, inner)) bool pos in
+        let shown sign (own, (e : T.expr)) = [ text sign pos; said { e with e = T.Local own } ] in
+        List.fold_right bind given (check test (List.concat (List.map2 shown signs given))) in
+      (match (test.e, T.tolerated test) with
+      | T.Compare (Eq, a, b), _ ->
+          let given = [ (made "left", a); (made "right", b) ] in
+          let local (own, (e : T.expr)) = { e with e = T.Local own } in
+          once given { test with e = T.Compare (Eq, local (List.hd given), local (List.nth given 1)) } [ ": "; " = " ]
+      | _, Some (given, test) -> once given test [ ": "; " = "; " ± " ]
+      | _ -> check test [])
+
 let statements env body =
-  let rec go env = function
+  let rec go env ~around = function
     | [] -> []
     | line :: rest ->
         let before = !bound_again in
@@ -48,14 +77,26 @@ let statements env body =
           | Bind b ->
               let target, value, names, _ = binding env b in
               (bind env names, T.Bind (target, value))
+          | Rounds (target, list, lines, pos) -> (env, T.Assert (rounds env ~around target list lines pos, pos))
         in
         let inner = bound_since before in
-        let rest = go env rest in
+        let rest = go env ~around rest in
         let behind = List.map (function T.Assert (e, _) | T.Bind (_, e) -> e) rest in
         check_behind inner behind;
         line :: rest
+  (* all(list, target ↦ …), and .said around it. *)
+  and rounds env ~around target list lines pos =
+    let list = expr env (fresh ()) list in
+    let item = Expressions.item_of_for list in
+    let target, names = sure env item target in
+    let around = around @ List.map (fun (name, (own, ty)) -> (name, own, ty)) names in
+    let lines = go { (bind env names) with outside = env.locals; around = "for" } ~around lines in
+    let make ty e = { T.e; ty; pos } in
+    let holds = make (Fun ([ item ], bool)) (T.Lambda ([ (target, item) ], all_hold ~around lines pos)) in
+    let call id types arguments = make bool (T.Call (make (Fun (List.map (fun (a : T.expr) -> a.ty) arguments, bool)) (T.Global (id, types)), arguments)) in
+    call ".said" [] [ call "Array.all" [ item ] [ list; holds ] ]
   in
-  let found = go env body in
+  let found = go env ~around:[] body in
   finish env;
   Unused.check (List.filter_map (function T.Bind (p, _) -> Some p | T.Assert _ -> None) found) (List.map (function T.Assert (e, _) | T.Bind (_, e) -> e) found);
   found

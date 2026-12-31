@@ -475,15 +475,16 @@ and either pos (value : T.expr) (good, ok) (bad, failed) : T.expr =
 
 (* The lines of a for are a function that the library calls for each item. If there is a ? in them, that function returns the error,
    and the ? around the whole hands it on. `guarded`: see `leave`. *)
+and item_of_for (list : T.expr) =
+  match look list.ty with
+  | Con ("Array", [ item ]) -> item
+  | _ ->
+      need_inside list;
+      error list.pos "for goes through an Array, not through %s" (show list.ty)
+
 and for_each env (e : expr) target list body guarded =
   let list = expr env (fresh ()) list in
-  let item =
-    match look list.ty with
-    | Con ("Array", [ item ]) -> item
-    | _ ->
-        need_inside list;
-        error list.pos "for goes through an Array, not through %s" (show list.ty)
-  in
+  let item = item_of_for list in
   let target, names = sure env item target in
   let own_result, bad =
     match Option.map look env.returns with

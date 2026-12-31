@@ -1134,7 +1134,7 @@ let compares p =
   (match (raw p).token with WORD _ | LOWER "for" -> false | _ -> true)
   && List.exists (fun sign -> fst (last_in_row p sign) <> None) [ "="; "≠"; "<"; "≤"; ">"; "≥" ]
 
-let statement p =
+let rec statement p =
   let at = pos p in
   if is_word p "assert" then (
     advance p;
@@ -1143,6 +1143,17 @@ let statement p =
     advance p;
     error at "a name gets its value without let: %s ← …" (words_of p p.i (p.i + 1)))
   else if is_guard p then error at "a guard ends the function around it, and a test is none; write assert"
+  else if is_word p "for" then (
+    advance p;
+    let target = pattern p in
+    expect_word p "in";
+    let list = within p max_int p.i (fun () -> expr p) in
+    if not (starts_below p) then error (pos p) "expected the lines of this for below it, further in";
+    let lines = lines_of p (fun () -> statement p) in
+    (match List.nth lines (List.length lines - 1) with
+    | Bind b -> error b.target.ppos "nobody can use this name, since each round of the for ends here; write what holds with assert"
+    | Assert _ | Rounds _ -> ());
+    Rounds (target, list, lines, at))
   else if is_binding p then Bind (binding p)
   else
     match last_in_row p "⇒" with

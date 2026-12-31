@@ -102,3 +102,29 @@ f(xs: Array (Option I64)) → I64 ←
     ()
   1
 -- 2:7: this does not cover every case, such as None
+
+== a name at the end of a for in a test
+test "a"
+  for x in [1]
+    y ← x
+-- 3:5: nobody can use this name, since each round of the for ends here; write what holds with assert
+
+== a value that would be forgotten, in a test
+test "a"
+  n ← 0
+  for x in [1]
+    n ← n + x
+    assert n = 1
+-- 4:5: n comes from outside of this for, and a new value would be forgotten after each round; to add up use fold or sum, or take another name
+
+== a for in a test through a number
+test "a"
+  for x in 3
+    assert x = 1
+-- 2:12: for goes through an Array, not through I64
+
+== a name of a for in a test that nobody uses
+test "a"
+  for x in [1, 2]
+    assert true
+-- 2:7: nobody uses this x; write _ instead

@@ -586,6 +586,22 @@ test "limits"
   assert timesVector([[1.0, 2.0]], [3.0, 4.0]) = [11.0]
 -- good
 
+== until then: random numbers
+use std.random
+
+test "a key for each draw"
+  assert length(random.split(random.key(42), 3)) = 3
+  assert 1 ≤ random.uniformI64(random.derive(random.key(42), 7), 1..=6) ≤ 6
+-- good
+
+== not built, `random.keys`, `random.derive`: a stream of keys, and a text as a label
+use std.random
+
+f(key: random.Key) → random.Key ← random.derive(key, "rolls")
+g(key: random.Key) → Stream random.Key String ← random.keys(key)
+-- 3:54: expected I64, got String
+-- 4:49: there is no random.keys, or it is not built yet
+
 == until then: a file
 use std.fs
 

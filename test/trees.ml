@@ -110,7 +110,10 @@ and named what (name, value) = node (what ^ " " ^ name) [ of_expr value ]
 and of_param (param : param) = node "param" (of_pattern param.name :: some param.ptype of_type)
 and of_binding b = node "binding" ((of_pattern b.target :: some b.annotation of_type) @ [ of_expr b.value ])
 
-let of_statement = function Assert (test, at) -> placed at "assert" [ of_expr test ] | Bind b -> of_binding b
+let rec of_statement = function
+  | Assert (test, at) -> placed at "assert" [ of_expr test ]
+  | Bind b -> of_binding b
+  | Rounds (target, list, lines, at) -> placed at "for" (of_pattern target :: of_expr list :: List.map of_statement lines)
 
 let of_definition definition =
   let typed what (name, kind) = node (what ^ " " ^ name) [ of_type kind ] in

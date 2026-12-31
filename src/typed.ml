@@ -255,6 +255,9 @@ let tolerated e =
       Some (given, { e with e = Call (within, List.map (fun (name, (value : expr)) -> { value with e = Local name }) given @ rest) })
   | _ -> None
 
+(* A for in a test: `.failed` has said in there what does not hold. *)
+let has_said e = match e.e with Call ({ e = Global (".said", _); _ }, _) -> true | _ -> false
+
 type test =
   | Row of { name : string; actual : expr; expected : expr }
   | Block of { name : string; body : statement list }
@@ -327,7 +330,7 @@ let of_library functions id = match Hashtbl.find_opt functions id with Some (f :
    them on. There is one of each, and it gets the place as an argument behind the others; it hands that on to those of these that it calls itself.
    Any other function of the library hands them its own name, `in gcd: `, since nobody told it a line. *)
 let in_name_of_caller = function
-  | ".stop" | ".impossible" | "I64.quotient" | "I64.remainder" | "I64.floorDiv" | "I64.modulo" | "I64.abs" | "F64.truncate" | "F64.floor" | "F64.ceiling"
+  | ".stop" | ".impossible" | ".failed" | "I64.quotient" | "I64.remainder" | "I64.floorDiv" | "I64.modulo" | "I64.abs" | "F64.truncate" | "F64.floor" | "F64.ceiling"
   | "F64.round" | "Array.sum" | "F64.sumOf" | "F64.sumFrom" | "F64.sumItems" | "F64.sumItemsFrom" | "I64.sumItems" | "I64.sumItemsFrom" | "date.Date.addDays"
   | "I64.sumOfRange" | "Array.product" | "Array.productOf" | "I64.productOf" | "I64.noProduct" | "Array.range" | "Array.through" | "Array.numbers"
   | "I64.countBelow" | "I64.countThrough" | "F64.exp" | "F64.pow" | "I64.pow" -> true

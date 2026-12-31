@@ -637,6 +637,30 @@ pub extern "C" fn tes_startRandom(seed: Word) {
     unsafe { SEED = seed as u64 }
 }
 
+/// std.random. These two give the same numbers for ever: somebody has written down a seed.
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_random_derived(state: Word, label: Word) -> Word {
+    mix((state as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ label as u64) as Word
+}
+
+/// Other numbers than those of all keys that are derived from this one.
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_random_bits(state: Word, attempt: Word) -> Word {
+    let own = mix(state as u64 ^ 0x6a09_e667_f3bc_c909);
+    mix(own.wrapping_add((attempt as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))) as Word
+}
+
+/// 0 or more, from the system. -1 if it has none.
+#[unsafe(no_mangle)]
+pub extern "C" fn tes_random_system() -> Word {
+    let mut found = 0u64;
+    loop {
+        let count = unsafe { libc::getrandom((&raw mut found).cast(), 8, 0) };
+        if count == 8 { return (found >> 1) as Word }
+        if count >= 0 || !unsafe { interrupted() } { return -1 }
+    }
+}
+
 /// From 0 to below `limit`. For a limit of 0 any number at all.
 #[unsafe(no_mangle)]
 pub extern "C" fn tes_randomBelow(limit: Word) -> Word {

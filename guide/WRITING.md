@@ -21,8 +21,9 @@
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
 | `?` where the result is an Option | `match` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
+| `random.keys`, and a text as a label in `random.derive` | `random.split`, and a number as the label |
 | `io.lines`, `fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
-| `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.process`, `std.random`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
+| `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.process`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
 
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
 `#` starts a comment, also as a heading between parts of a file. `##` lines document the definition right below them.
@@ -86,7 +87,8 @@ property "each line that is not blank is counted or reported"
 Three forms of test: rows for one function (its arguments separated by commas, `⇒`, the result; the arguments and the
 result can be any expressions; no brackets around the arguments, and a row ends with its line except inside brackets; a name in front
 is worth it if the row does not show what it is there for), a block with `assert`, and a property for random values of any type.
-In a block and a property each line is a binding or an `assert`, never an `if` or a `match`: `assert isOk(after) = (amount ≤ a)`, or `assert match ...` with a `Bool` in each case.
+In a block and a property each line is a binding, an `assert` or a `for wanted in 1..=6` with such lines below it, never an `if` or a `match`: `assert isOk(after) = (amount ≤ a)`,
+or `assert match ...` with a `Bool` in each case. If an `assert` in a `for` fails, the test says with which values and ends.
 
 ```tessera
 test quotient
@@ -1201,7 +1203,7 @@ random.uniformI64(key, 1..=6) → I64             # one of these numbers
 random.uniformF64(key) → F64                    # from 0 to below 1
 random.split(key, 100) → Array Key              # a key for each of many draws: random.split(key, 100) → map(roll)
 random.keys(key) → Stream Key e                 # the same keys without an end: random.keys(key) → map(roll) → take(10) → toArray?
-random.systemSeed() → Result I64 RandomError    # another number at each start, for random.key(seed); print it to repeat a run.
+random.systemSeed() → Result I64 random.RandomError    # another number at each start, for random.key(seed); print it to repeat a run.
                                                 # It uses random, the others need no effect
 use std.regex
 regex.matches(text, pattern) → Bool             # regex.matches("a12", r"^[a-z][0-9]+$") ⇒ true

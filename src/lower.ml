@@ -1515,6 +1515,8 @@ and primitive s at id types arguments =
   match (id, arguments, types) with
   | ".compare", [ a; b ], [ ty ] -> compare s ty a b
   | ".hash", [ value ], [ ty ] -> C.Op (C.IShiftRight, [ hash s ty (C.Int 1L) value; C.Int 1L ])
+  | ".shown", [ value ], [ ty ] -> show ~made:true s ty value
+  | ".failed", [ why ], _ -> ignore_then s (runtime ("testFail", [ join [ at; C.Message "this does not hold"; why ] ])) (C.Int 0L)
   | ".randomBelow", _, _ -> runtime ("randomBelow", arguments)
   | ".stop", _, _ -> runtime ("stop", at :: arguments)
   | ".impossible", _, _ -> runtime ("stop", [ at; join (C.Message "this cannot happen: " :: arguments) ])
@@ -1636,6 +1638,7 @@ let all_tests program =
         let show = show ~made:true ?from:(view s pos) in
         let failed = place s pos ^ "this does not hold" in
         match test.e with
+        | _ when has_said test -> C.If (lower env test, statements env rest, nothing)
         | Compare (Eq, a, b) ->
             let ty_a = concrete [] a.ty and ty_b = concrete [] b.ty in
             bind_all s [ lower env a; lower env b ] (function

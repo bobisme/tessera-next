@@ -2301,6 +2301,11 @@ F64.tolerance(tolerance: F64) → F64
 ## Any number for a limit of 0, otherwise from 0 to below the limit.
 randomBelow(limit: I64) → I64 ← ?
 
+# A for in a test is all(names, name ↦ …) in said. Where something does not hold, the text of the values goes to failed, which gives false.
+shown(value: a) → String ← ?
+failed(why: String) → Bool ← ?
+said(holds: Bool) → Bool ← holds
+
 # A random value of any type: src/drawn.ml has its body, which follows from the type.
 randomOf(size: I64) → a ← ?
 
@@ -2626,6 +2631,59 @@ pub cli.args() → Array String
 pub type cli.Exit ← ⟨code: I64, message: String⟩
 
 pub cli.exit(code: I64, message: String) → cli.Exit ← ⟨code, message⟩
+
+# ---- std.random
+#
+# The numbers that belong to a key never change, in no later version: somebody has written down a seed. test/random.txt holds some of them.
+
+## One key gives one number of each kind, however often it is asked. More numbers need more keys: random.derive.
+pub type random.Key ← ⟨state: I64⟩
+
+pub random.key(seed: I64) → random.Key
+  requires 0 ≤ seed
+  # From 0 a key of state 0 would come, and that is its own child: derived(0, 0) = 0. From 1 no seed of 0 or more leads there.
+  ← ⟨state: random.derived(1, seed)⟩
+
+## A key for each label, and the same one for the same label.
+pub random.derive(key: random.Key, label: I64) → random.Key ← ⟨state: random.derived(key.state, label)⟩
+
+## Keys for `count` draws: derive with 0, 1, 2 and so on.
+pub random.split(key: random.Key, count: I64) → Array random.Key
+  requires 0 ≤ count
+  ← map(0..<count, i ↦ random.derive(key, i))
+
+## One of these numbers, each with the same chance: random.uniformI64(key, 1..=6). At least one has to be there.
+pub random.uniformI64(key: random.Key, among: Array I64) → I64 ← random.among(among, key)
+
+# The compiler puts a range straight in here, and then nobody makes an array of it (Ranges).
+random.among(among: Array I64, key: random.Key) → I64 ←
+  if isEmpty(among) then stop("random.uniformI64 got no numbers to choose from")
+  else among[random.below(key.state, length(among), 0)]
+
+# The largest numbers of 63 bits are left out, so that all remainders have the same chance.
+random.below(state: I64, count: I64, attempt: I64) → I64 ←
+  drawn ← I64.shiftRight(random.bits(state, attempt), 1)
+  found ← I64.remainder(drawn, count)
+  if drawn - found > 9223372036854775807 - (count - 1) then random.below(state, count, attempt + 1) else found
+
+## From 0 to below 1, in steps of 2^-53.
+pub random.uniformF64(key: random.Key) → F64 ← F64.from(I64.shiftRight(random.bits(key.state, 0), 11)) × 1.1102230246251565e-16
+
+random.derived(state: I64, label: I64) → I64 ← ?
+random.bits(state: I64, attempt: I64) → I64 ← ?
+
+pub type random.RandomError ← Unavailable(String)
+
+## Another number at each start, 0 or more, for random.key. Print it, so that somebody can repeat the run.
+pub random.systemSeed() → Result (I64[0..]) random.RandomError
+  uses random
+  ←
+  seed ← random.system()
+  if seed < 0 then Err(random.RandomError.Unavailable("the system gives no random numbers")) else Ok(seed)
+
+random.system() → I64
+  uses random
+  ← ?
 
 # ---- std.csv
 

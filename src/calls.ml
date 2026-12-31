@@ -143,7 +143,16 @@ let apply_opened env want pos f (global, params, result) early arguments =
   if f.id = Impossible.id then List.iter Impossible.check_reason arguments;
   match if f.id = "Array.sum" then Items.sum pos (List.hd arguments) else None with
   | Some value -> { value with T.pos }
-  | None -> { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos }
+  | None ->
+      (* A range in the first place is never made as an array. *)
+      let call global params arguments = { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments); ty = result; pos } in
+      (match arguments with
+      | [ key; among ] when f.id = "random.uniformI64" && Ranges.ends among <> None ->
+          (* The key is still worked out first. *)
+          let own = made "key" in
+          let swapped = call (T.Global ("random.among", [])) (List.rev params) [ among; { key with e = T.Local own } ] in
+          { swapped with e = T.Let ({ T.p = T.PName own; pty = key.ty }, key, swapped) }
+      | _ -> call global params arguments)
 
 let apply env want pos f arguments =
   let ((_, _, result) as opened) = open_signature env pos f in

@@ -21,7 +21,8 @@ existing tests and tests from promises would have caught the most, a language al
 | [the parser of the compiler](compiler/task.md) | **runs**: names that are bound again, guards that try each alternative | the second piece; [what it showed](../notes/parser-in-tessera.md) |
 | [the types of the compiler](compiler/task.md) | **runs**: state that is handed along, attempts that are dropped, functions below an opaque type | the third piece; [what it showed](../notes/types-in-tessera.md) |
 | [tickets](tickets/task.md) | JSON, cases with an order and with words | |
-| [clock](clock/task.md), [dice](dice/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is`, random numbers | |
+| [clock](clock/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is` | |
+| [dice](dice/task.md) | **runs**: random numbers that can be repeated, `for` in a test | |
 | [sales](sales/task.md) | **runs**: dates, amounts as a type of their own, a table read by `std.csv` | |
 | [money](money/task.md) | packages, `replaced` | |
 | [tstat](tstat/task.md), in five files | **runs**: options, statistics, a table read by `std.csv` whose columns the user names, a table written | |

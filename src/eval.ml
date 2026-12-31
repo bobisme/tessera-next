@@ -21,6 +21,9 @@ type value =
 and grown = { store : value array; taken : int ref; count : int }
 
 exception Stop of string
+
+(* What a test says that does not hold. *)
+exception Failed of string list
 exception Return of value
 
 (* What the program prints, and the words it was started with. *)
@@ -283,6 +286,10 @@ let mix value =
   let value = mul (logxor value (shift_right_logical value 30)) 0xbf58476d1ce4e5b9L in
   let value = mul (logxor value (shift_right_logical value 27)) 0x94d049bb133111ebL in
   logxor value (shift_right_logical value 31)
+
+(* std.random: the same numbers as in the runtime, for ever. *)
+let derived state label = mix Int64.(logxor (mul state 0x9e3779b97f4a7c15L) label)
+let random_bits state attempt = mix (Int64.add (mix (Int64.logxor state 0x6a09e667f3bcc909L)) (Int64.mul attempt 0x9e3779b97f4a7c15L))
 
 let random_below limit =
   seed := Int64.add !seed 0x9e3779b97f4a7c15L;
@@ -881,6 +888,8 @@ and primitive program at id types arguments =
   | ".hash", [ I n ] -> I (Int64.shift_right_logical (mix n) 34)
   | ".hash", [ S text ] -> I (Int64.of_int (Hashtbl.hash text))
   | ".hash", [ value ] -> I (Int64.of_int (Hashtbl.hash (show ~sorted:true program (List.hd types) value)))
+  | ".shown", [ value ] -> S (show ~made:true program (List.hd types) value)
+  | ".failed", [ S why ] -> raise (Failed [ say program at ^ "this does not hold" ^ why ])
   | ".randomBelow", [ I limit ] -> I (random_below limit)
   | ".stop", [ S why ] -> (match at with Within _ -> stop "%s" why | _ -> stop "%s%s" (say program at) why)
   | ".impossible", [ S why ] -> stop "%sthis cannot happen: %s" (say program at) why
@@ -970,6 +979,9 @@ and primitive program at id types arguments =
   | "fs.move", [ S before; S after ] -> I (Outside.move before after)
   | "fs.removeOne", [ S path ] -> I (Outside.remove_one path)
   | "fs.removeTree", [ S path ] -> I (Outside.remove_tree path)
+  | "random.derived", [ I state; I label ] -> I (derived state label)
+  | "random.bits", [ I state; I attempt ] -> I (random_bits state attempt)
+  | "random.system", [] -> Random.self_init (); I (Random.int64 Int64.max_int)
   | "env.values", [ S name ] -> (
       match Outside.variable name with
       | None -> A [||]
@@ -1051,8 +1063,6 @@ let run_main ?(arguments = []) program input =
       | _ -> Buffer.add_string printed (text (func program "main" [] [ S input ])); ended "" 0
   with Stop message -> ended ("stopped: " ^ message ^ "\n") 101
 
-exception Failed of string list
-
 let show_from program pos ty value = show ~made:true ~from:(file_of program pos) program ty value
 let no_names program = { program; vars = []; names = with_call_name [] }
 
@@ -1069,6 +1079,7 @@ let rec statements scope : statement list -> value list -> unit =
       let failed why = raise (Failed [ Printf.sprintf "%sthis does not hold%s" (place program pos) why ]) in
       let rest = statements scope rest in
       match test.e with
+      | _ when has_said test -> let test = code scope test in fun locals -> ignore (test None locals); rest locals
       | Compare (Eq, a, b) ->
           let left = code scope a and right = code scope b in
           fun locals ->

@@ -14,6 +14,9 @@ setback ← 5
 ## The double that ends a turn, and does not move the player.
 lastDouble ← 3
 
+## A key takes no number below zero.
+type Seed ← I64[0..]
+
 ## The two dice.
 type Roll ← (I64, I64)
 
@@ -60,24 +63,25 @@ play(rollAt: I64 → Roll) → Game ←
 
 # The dice
 
-die(key: random.Key) → I64 ← random.uniformI64(key, 1, 7)
+die(key: random.Key) → I64 ← random.uniformI64(key, 1..=6)
 
 ## One roll of game `number`, the first one with index 0. Its key depends on nothing but these three numbers,
 ## so a game is the same however many others are played.
-rollOf(seed: I64, number: I64, index: I64) → Roll ←
+rollOf(seed: Seed, number: I64, index: I64) → Roll ←
   key ← random.derive(random.derive(random.key(seed), number), index)
   (die(random.derive(key, 1)), die(random.derive(key, 2)))
 
-playNumber(seed: I64, number: I64) → Game ← play(index ↦ rollOf(seed, number, index))
+playNumber(seed: Seed, number: I64) → Game ← play(index ↦ rollOf(seed, number, index))
 
 ## The games 1 to `games`.
-simulate(seed: I64, games: I64) → Array Game ← map(1..=games, number ↦ playNumber(seed, number))
+simulate(seed: Seed, games: I64[1..]) → Array Game [games] ← map(1..=games, number ↦ playNumber(seed, number))
 
 # What is printed
 
 row(name: String, value: String) → String ← f"{padEnd(name, 15, ' ')}{value}"
 
-percent(part: I64, whole: I64) → String ← f"{formatFixed(part × 100 ÷ whole, 1)}%"
+## Of nothing it is 0.0%.
+percent(part: I64, whole: I64) → String ← f"{formatFixed(part × 100 ÷ max(whole, 1), 1)}%"
 
 report(games: Array Game) → String
   requires ¬isEmpty(games)
@@ -113,43 +117,48 @@ describe(game: Game) → Array String ←
    f"player {playerName(game.turn)} wins in turn {game.turn}"]
 
 ## All rolls and positions of one game, to check it by hand. The first game has the number 1.
-pub replay(seed: I64, number: I64) → String ←
+pub replay(seed: Seed, number: I64) → String ←
   join([f"game {number}, seed {seed}", ..describe(playNumber(seed, number))], "\n")
 
 # The command
 
-type Options ← ⟨games: I64, seed: Option I64⟩
+type Choice ← Chosen(Seed) | Drawn
+type Options ← ⟨games: I64[1..], choice: Choice⟩
 
 usage ← "usage: dice GAMES [--seed SEED]"
 
-parseGames(word: String) → Result I64 String ←
+parseGames(word: String) → Result (I64[1..]) String ←
   match I64.parse(word)
     Ok(n) if n ≥ 1 → Ok(n)
     _ → Err(f"\"{word}\" is not a number of games, 1 or more\n{usage}")
 
-parseSeed(word: String) → Result I64 String ←
-  mapErr(I64.parse(word), _ ↦ f"the seed \"{word}\" is not a whole number\n{usage}")
+parseSeed(word: String) → Result Seed String ←
+  match I64.parse(word)
+    Ok(n) if n ≥ 0 → Ok(n)
+    _ → Err(f"\"{word}\" is not a seed, a whole number of 0 or more\n{usage}")
 
 parseArgs(given: Array String) → Result Options String ←
   match given
-    [games] → Ok(⟨games: parseGames(games)?, seed: None⟩)
-    [games, "--seed", seed] → Ok(⟨games: parseGames(games)?, seed: Some(parseSeed(seed)?)⟩)
-    ["--seed", seed, games] → Ok(⟨games: parseGames(games)?, seed: Some(parseSeed(seed)?)⟩)
+    [games] → Ok(⟨games: parseGames(games)?, choice: Drawn⟩)
+    [games, "--seed", seed] → Ok(⟨games: parseGames(games)?, choice: Chosen(parseSeed(seed)?)⟩)
+    ["--seed", seed, games] → Ok(⟨games: parseGames(games)?, choice: Chosen(parseSeed(seed)?)⟩)
     _ → Err(usage)
+
+## The seed that was asked for, or one from the system. That one is printed, so that the run can be repeated.
+seedOf(choice: Choice) → Result Seed (cli.Exit | IOError)
+  uses random, stdout
+  ← match choice
+    Chosen(seed) → Ok(seed)
+    Drawn →
+      guard random.systemSeed() is Ok(seed) else Err(cli.exit(1, "the system gives no seed; choose one with --seed"))
+      io.print(row("seed", f"{seed}"))?
+      Ok(seed)
 
 main() → Result Unit (cli.Exit | IOError)
   uses args, random, stdout
   ←
   options ← mapErr(parseArgs(cli.args()), why ↦ cli.exit(2, why))?
-  seed ←
-    match options.seed
-      Some(chosen) → chosen
-      None →
-        key ← context(random.systemSeed(), "choosing a seed") → mapErr(why ↦ cli.exit(1, why))?
-        # A key cannot be typed after --seed, so it only draws a number that can.
-        drawn ← random.uniformI64(key, 0, 1000000000)
-        io.print(row("seed", f"{drawn}"))?
-        drawn
+  seed ← seedOf(options.choice)?
   io.print(report(simulate(seed, options.games)))
 
 # Tests of the rules, with chosen rolls
@@ -215,9 +224,9 @@ test "the report of two games"
   ]
 
 test parseArgs
-  "without a seed": ["10000"] ⇒ Ok(⟨games: 10000, seed: None⟩)
-  "with a seed": ["10000", "--seed", "42"] ⇒ Ok(⟨games: 10000, seed: Some(42)⟩)
-  "the seed first": ["--seed", "42", "10000"] ⇒ Ok(⟨games: 10000, seed: Some(42)⟩)
+  "without a seed": ["10000"] ⇒ Ok(⟨games: 10000, choice: Drawn⟩)
+  "with a seed": ["10000", "--seed", "42"] ⇒ Ok(⟨games: 10000, choice: Chosen(42)⟩)
+  "the seed first": ["--seed", "42", "10000"] ⇒ Ok(⟨games: 10000, choice: Chosen(42)⟩)
   "nothing": [] ⇒ Err(usage)
 
 test "what the command refuses"
@@ -225,6 +234,7 @@ test "what the command refuses"
   assert parseArgs(["many"]) is Err(_)
   assert parseArgs(["10", "--seed"]) is Err(_)
   assert parseArgs(["10", "--seed", "x"]) is Err(_)
+  assert parseArgs(["10", "--seed", "-1"]) is Err(_)
 
 # Tests of the dice
 
@@ -247,18 +257,18 @@ test "a replay shows the game of the simulation"
   assert lines(replay(42, 5)) = ["game 5, seed 42", ..describe(games[4])]
 
 property "a game is the same however many are played"
-  for seed: I64, few: I64[1..=20], more: I64[1..=20]
+  for seed: Seed, few: I64[1..=20], more: I64[1..=20]
     assert take(simulate(seed, few + more), few) = simulate(seed, few)
 
 property "a game ends with the first field from 40 on, and nobody stays on a trap"
-  for seed: I64, number: I64
+  for seed: Seed, number: I64
     game ← playNumber(seed, number)
     assert game.here ≥ goal
     assert all(dropLast(game.moves, 1), move ↦ move.to < goal)
     assert all(game.moves, move ↦ move.to ∉ traps)
 
 property "a turn has at most three rolls, and all but the last are doubles"
-  for seed: I64, number: I64
+  for seed: Seed, number: I64
     game ← playNumber(seed, number)
     turns ← map(chunkBy(game.moves, .turn), ((_, moves)) ↦ moves)
     assert all(turns, moves ↦ length(moves) ≤ 3)

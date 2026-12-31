@@ -60,7 +60,7 @@ let in_definition d =
     List.iter expr (inner e)
   in
   let condition c = expr c.test in
-  let statement = function Assert (e, _) -> expr e | Bind b -> pattern b.target; expr b.value in
+  let rec statement = function Assert (e, _) -> expr e | Bind b -> pattern b.target; expr b.value | Rounds (p, list, lines, _) -> pattern p; expr list; List.iter statement lines in
   (match d with
   | Function { params = names; promises; body; _ } ->
       params names;

@@ -146,19 +146,19 @@ type definition =
 
 (* `input`: the arguments as they stand there, for a row without a name. *)
 and row = { label : string option; input : string; arguments : expr list; expected : expr; rpos : pos }
-and statement = Assert of expr * pos | Bind of binding
+and statement = Assert of expr * pos | Bind of binding | Rounds of pattern * expr * statement list * pos (* for wanted in 1..=6, and its lines *)
 
 (* ---- modules of the library ---- *)
 
 (* Those that are built so far. *)
-let modules = [ "cli"; "csv"; "date"; "env"; "fs"; "io"; "time" ]
+let modules = [ "cli"; "csv"; "date"; "env"; "fs"; "io"; "random"; "time" ]
 
 (* What a function can do besides returning a value, in the order in which messages name them. *)
 let effects =
   [ "args"; "env"; "stdin"; "stdout"; "stderr"; "fs.read"; "fs.write"; "fs.remove"; "process"; "net"; "time"; "random"; "task" ]
 
 (* Those that are built so far. *)
-let built_effects = [ "args"; "env"; "stdout"; "fs.read"; "fs.write"; "fs.remove" ]
+let built_effects = [ "args"; "env"; "stdout"; "fs.read"; "fs.write"; "fs.remove"; "random" ]
 
 (* The names that a pattern binds, with their places. *)
 let rec names_in (p : pattern) =

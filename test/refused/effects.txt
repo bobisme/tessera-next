@@ -80,7 +80,7 @@ h() → I64
   uses stdout, stdout
   ← 1
 -- 2:8: there is no effect stdut; they are args, env, stdin, stdout, stderr, fs.read, fs.write, fs.remove, process, net, time, random, task
--- 5:8: the effect net is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove
+-- 5:8: the effect net is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, random
 -- 8:16: stdout stands twice
 
 == uses twice

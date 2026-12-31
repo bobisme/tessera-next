@@ -339,7 +339,10 @@ let failing ~small =
    FAILED \"a tolerance\"\n  line 72: this does not hold: [1.0, 2.5] = [1.0, 2.0] ± 0.25\n\
    FAILED \"a tolerance below zero\"\n  stopped: line 76: tolerance requires 0.0 ≤ tolerance, but tolerance = -1.5\n\
    FAILED \"a tolerance for one number\"\n  line 79: this does not hold: 1.0 = 2.5 ± 0.25\n\
-   20 tests run, 18 failed\n(code 1)"
+   FAILED \"a for\"\n  line 83: this does not hold\n  with wanted = 4\n\
+   FAILED \"a for in a for\"\n  line 88: this does not hold: 1.0 = 2.0 ± 0.5\n  with start = 2.0\n  with i = 0\n  with x = 1.0\n\
+   FAILED \"a for in a property\"\n  line 92: this does not hold: 1 = 0\n  with k = 1\n  with n = 0\n\
+   23 tests run, 21 failed\n(code 1)"
 
 let failing_rules =
   "FAILED \"a rule in a test\"\n  stopped: line 4: 9223372036854775806 + 9223372036854775806 does not fit into 64 bits\n\
@@ -883,6 +886,16 @@ let tstat_cases =
     ([], "the command is missing" ^ usage);
   ]
 
+(* The numbers for seed 42 come from another program, which has the rules and std.random once more. *)
+let dice = "../programs/dice/program.tes"
+
+let dice_cases =
+  [
+    ([ "60"; "--seed"; "42" ], "games          60\nplayer one     63.3%\nturns          9.53 on average\nlongest        13 turns\nsums rolled    2: 2.7%  3: 6.3%  4: 8.9%  5: 9.9%  6: 12.6%  7: 16.7%  8: 15.2%  9: 11.4%  10: 8.1%  11: 6.0%  12: 2.1%\n(code 0)");
+    ([ "10"; "--seed"; "-1" ], "\"-1\" is not a seed, a whole number of 0 or more\nusage: dice GAMES [--seed SEED]\n(code 2)");
+    ([], "usage: dice GAMES [--seed SEED]\n(code 2)");
+  ]
+
 (* `work` with a folder that has these files. *)
 let with_files files work =
   let where = Filename.temp_dir "tessera-words" "" in
@@ -990,6 +1003,7 @@ let more_programs_with_words () =
   (* What it does with tables is std.csv, and good/csv.tes tests that after each edit. *)
   if everything then words where tstat ~words_files:tstat_files tstat_cases "";
   words where sales ~words_files:sales_files sales_cases "";
+  words where dice dice_cases "";
   words where stock ~words_files:stock_files stock_cases "";
   words where tickets ~words_files:tickets_files tickets_cases ""
 

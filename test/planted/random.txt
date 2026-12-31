@@ -1,0 +1,35 @@
+== the first number counts, whoever gets a better chance by that
+lib/prelude.tes
+--   if drawn - found > 9223372036854775807 - (count - 1) then random.below(state, count, attempt + 1) else found
+++   found
+
+== a range of numbers to choose from is made as an array
+src/calls.ml
+--       | [ key; among ] when f.id = "random.uniformI64" && Ranges.ends among <> None ->
+++       | [ key; among ] when f.id = "random.uniformI64" && Ranges.ends among = None ->
+
+== the key of seed 0 is its own child
+lib/prelude.tes
+--   ← ⟨state: random.derived(1, seed)⟩
+++   ← ⟨state: random.derived(0, seed)⟩
+
+== a range is worked out in front of the key
+src/calls.ml
+--           { swapped with e = T.Let ({ T.p = T.PName own; pty = key.ty }, key, swapped) }
+++           { swapped with e = (call (T.Global ("random.among", [])) (List.rev params) [ among; key ]).e }
+
+== native programs draw other numbers than the evaluator
+backend/runtime/src/lib.rs
+--     let own = mix(state as u64 ^ 0x6a09_e667_f3bc_c909);
+++     let own = mix(state as u64 ^ 0x6a09_e667_f3bc_c908);
+
+== a for in a test does not say with which values it failed
+src/definitions.ml
+--       let failed parts =
+++       let around = [] in
+++       let failed parts =
+
+== a for in a test goes on behind an inner one that failed
+src/definitions.ml
+--   | T.Assert (test, _) :: rest when T.has_said test -> make (T.If (test, all_hold ~around rest pos, make (T.Bool false) bool pos)) bool pos
+++   | T.Assert (test, _) :: rest when T.has_said test -> make (T.Let ({ T.p = T.PAny; pty = bool }, test, all_hold ~around rest pos)) bool pos

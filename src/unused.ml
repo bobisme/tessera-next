@@ -29,7 +29,8 @@ let check patterns expressions =
         (match (p.p, value.e) with PName own, Itself (inside, _) -> functions := (own, inside) :: !functions | _ -> ())
     | Match (_, arms) -> List.iter (fun (arm : arm) -> binds arm.pattern) arms
     | _ -> ());
-    List.iter go (children e)
+    (* What a test only shows if it fails is not used by that. *)
+    match e.e with Call ({ e = Global (".shown", _); _ }, _) -> () | _ -> List.iter go (children e)
   in
   List.iter binds patterns;
   List.iter go expressions;

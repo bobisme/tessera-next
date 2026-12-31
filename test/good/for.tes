@@ -74,3 +74,13 @@ inner(rows: Array (Array I64)) → Result I64 String ←
 test inner
   "good": [[1], [], [2, 3]] ⇒ Ok(3)
   "it leaves both loops": [[1], [2, 30], [40]] ⇒ Err("30 is too large")
+
+test "a for in a test"
+  base ← 2
+  for (i, row) in enumerate([[1], [], [2, 3]])
+    doubled ← map(row, n ↦ base × n)
+    for n in doubled
+      assert remainder(n, base) = 0
+      assert F64.from(n) = 2.0 × F64.from(n) ÷ 2.0 ± 0.001
+    assert length(doubled) = [1, 0, 2][i]
+  assert base = 2
