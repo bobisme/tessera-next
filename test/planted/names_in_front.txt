@@ -55,3 +55,28 @@ programs/compiler/src/records.tes
 programs/compiler/src/records.tes
 --     all(theirs, field ↦ field ∈ mine ∨ field ∈ defaults) ∧ all(mine, field ↦ field ∈ theirs)
 ++     all(theirs, field ↦ field ∈ mine) ∧ all(mine, field ↦ field ∈ theirs)
+
+== beside = only a record itself gets the type of the other side, not one in an array
+src/operators.ml
+--   | Array items -> List.exists (function One x -> one x | Spread _ -> false) items
+++   | Array _ -> false
+
+== beside = only a record itself gets the type of the other side, not one in a tuple
+src/operators.ml
+--   | Tuple parts -> List.exists one parts
+++   | Tuple _ -> false
+
+== beside = the records of a Dict do not get the type of the other side
+src/operators.ml
+-- "from"); _ }, [ pairs ]) -> part_waits env pairs
+++ "from"); _ }, [ pairs ]) -> false && part_waits env pairs
+
+== beside = the right side goes first, also if the left one is good by itself
+src/operators.ml
+-- Result.to_option (attempt env (fun () ->
+++ Result.to_option (attempt env ~keep:(fun _ -> false) (fun () ->
+
+== a sign item by item gives the type of the other side to records in an array
+src/operators.ml
+-- (says_little x || ((not by_item) && part_waits env x)) in
+++ (says_little x || part_waits env x) in

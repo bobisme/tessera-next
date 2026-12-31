@@ -126,3 +126,23 @@ a() → I64 ←
   n ← ⟨⟩
   1
 -- 3:7: nothing here says the type of this record; write Nothing⟨⟩
+
+== beside = nothing says the type of a record in an array, if the other side does not say it either
+type Point ← ⟨x: I64, y: I64⟩
+type Size ← ⟨w: I64, h: I64⟩
+points(n: I64) → Array Point ← [⟨x: n, y: n⟩]
+a() → Bool ← [⟨x: 1, y: 2⟩] = [⟨x: 1, y: 2⟩]
+b() → Bool ← [⟨x: 1, y: 2⟩] = []
+c() → Bool ← points(1) = [⟨w: 1, h: 2⟩]
+d() → Bool ← points(1) = (⟨x: 1, y: 2⟩, 1)
+-- 4:32: nothing here says the type of this record; write Point⟨x: …, y: …⟩
+-- 5:15: nothing here says the type of this record; write Point⟨x: …, y: …⟩
+-- 6:31: Point has no field w
+-- 7:26: expected Array Point, got (_, _)
+
+== a sign item by item says nothing about the records on its other side
+type Money ← ⟨cents: I64⟩
+  (a: Money) + (b: Money) ← ⟨cents: a.cents + b.cents⟩
+money(n: I64) → Money ← ⟨cents: n⟩
+a() → Array Money ← [money(1)] + [⟨cents: 1⟩]
+-- 4:35: nothing here says the type of this record; write Money⟨cents: …⟩

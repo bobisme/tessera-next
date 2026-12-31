@@ -16,6 +16,17 @@ let factor (e : expr) = match e.e with Range _ | Arithmetic _ -> "(" ^ in_words 
 
 let rec innermost ty = match Items.item_type ty with Some item -> innermost item | None -> look ty
 
+(* Something written out of which a part does not say its type: [⟨a: 1⟩], (Dot, 2), Dict.from([("k", ⟨a: 1⟩)]). *)
+let rec part_waits env (e : expr) =
+  let one x = waits env x (fresh ()) || part_waits env x in
+  match e.e with
+  | Array items -> List.exists (function One x -> one x | Spread _ -> false) items
+  | Tuple parts -> List.exists one parts
+  | Call ({ e = Member ({ t = TName ("Dict", _); _ }, "from"); _ }, [ pairs ]) -> part_waits env pairs
+  | _ -> false
+
+let tries_inside = ref 0
+
 (* Two values of one type. A number written out takes the type of the other side. `own`: what stands below the type of the left or of the right
    side for this sign; the other side may have another type then. `by_item`: an array on one side goes with the other side item by item. `known`: what
    was found out about the two sides before. Nothing here may be looked at twice where once is enough: at each step of a long chain, that would double. *)
@@ -24,9 +35,18 @@ let operands ?(known = (None, None)) ?(by_item = false) ?(own = fun ~right:_ _ -
   let do_not_mix left right whole = error b.pos "%s and %s do not mix; write F64.from(%s)" (show left) (show right) (in_words whole) in
   let same (a, b) = `Same (a, b) in
   let known_a, known_b = known in
+  (* Of (points(1), None) = ([⟨x: 1⟩], origin) each side says a part. The left one goes first if it is good by itself, and only else the right one: hence a second look,
+     and only four times inside of each other, since each such comparison in another one doubles the work. *)
+  let known_a =
+    if by_item || known_a <> None || !tries_inside = 4 || not (part_waits env a) then known_a
+    else (
+      incr tries_inside;
+      Fun.protect ~finally:(fun () -> decr tries_inside) (fun () -> Result.to_option (attempt env (fun () -> expr env (fresh ()) a))))
+  in
   let look_at known x = match known with Some value -> value | None -> expr env (fresh ()) x in
   (* Speed(3) × Seconds(4): for a sign the type of each side decides which line is meant, so what says its type is not made to fit the other side. *)
-  let waits known x = known = None && waits env x (fresh ()) && not (by_item && is_short_case env x && says_its_type env x) in
+  let says_little x = waits env x (fresh ()) && not (by_item && is_short_case env x && says_its_type env x) in
+  let waits known x = known = None && (says_little x || ((not by_item) && part_waits env x)) in
   let fits i (f : signature) ty = attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) (List.nth f.ptypes i)) ty) = Ok true in
   (* Both sides: in Box(1.5) + (1 - 2) with (Box(a): Box a) + (b: a) the right side alone fits as an I64, but the left one says F64. *)
   let fit_together (f : signature) left right =

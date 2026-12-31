@@ -1,7 +1,9 @@
-"""./check growth: what do `tessera check` and the type checker in Tessera cost for a program of 300 files, against one of 75?
+"""./check growth: what does `tessera check` cost for a program of 300 files, against one of 75?
 
 Counts instructions, so that other work on this PC does not matter. Fails if four times as many files cost much more than four times as much. In each shape
-something is there often that a careless loop would walk again and again."""
+something is there often that a careless loop would walk again and again.
+
+The checker in Tessera sleeps until the language has settled (Bob, 2026-12-30): with TESSERA_COMPARE_CHECKERS=1 it is measured beside this one, as before."""
 
 import os
 import re
@@ -16,6 +18,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECKED = f"{HERE}/_build/default/test/compare_checked.exe"
 COMPILER = f"{HERE}/_build/default/bin/main.exe"
 SMALL, LARGE, UNITS = 75, 300, 9
+BOTH = "TESSERA_COMPARE_CHECKERS" in os.environ
 
 
 def usual(f, used):
@@ -339,7 +342,9 @@ def long_functions(own, checker, compiler, environment):
             with open(files[-1], "w") as file:
                 file.write(text(n))
         said = []
-        ways = {"check": ([compiler, "check"], most[0]), "Tessera": ([checker, "mistakes", f"{HERE}/lib/prelude.tes"], most[0]), "code": ([compiler, "clif"], most[1])}
+        ways = {"check": ([compiler, "check"], most[0]), "code": ([compiler, "clif"], most[1])}
+        if BOTH:
+            ways["Tessera"] = ([checker, "mistakes", f"{HERE}/lib/prelude.tes"], most[0])
         for name, (command, limit) in ways.items():
             none = giga([*command, f"{own}/small.tes"], env=environment)
             small, large = (giga([*command, file], env=environment) - none for file in files)
@@ -354,9 +359,14 @@ def main():
     own = tempfile.mkdtemp()
     checker = f"{own}/checker"
     environment = {**os.environ, "TESSERA_BACKEND": f"{HERE}/backend/target/release"}
-    subprocess.run([f"{HERE}/_build/default/bin/main.exe", "build", f"{HERE}/programs/compiler/src/checker.tes", "-o", checker], check=True, env=environment, stdout=subprocess.DEVNULL)
+    if BOTH:
+        subprocess.run([f"{HERE}/_build/default/bin/main.exe", "build", f"{HERE}/programs/compiler/src/checker.tes", "-o", checker], check=True, env=environment, stdout=subprocess.DEVNULL)
     # The command itself, without what is kept: until 2026-12-30 this asked compare_checked, which looks at all files together where `check` looks at each.
-    commands = {"Tessera": [checker, "mistakes", f"{HERE}/lib/prelude.tes"], "OCaml": [COMPILER, "check", "--all"]}
+    commands = {"check": [COMPILER, "check", "--all"]}
+    messages = {"check": [COMPILER, "check"]}
+    if BOTH:
+        commands["Tessera"] = [checker, "mistakes", f"{HERE}/lib/prelude.tes"]
+        messages["Tessera"] = [checker, "check", f"{HERE}/lib/prelude.tes"]
     open(f"{own}/none.tes", "w").close()
     library = {name: giga([*command, f"{own}/none.tes"]) for name, command in commands.items()}
     good = True
@@ -376,8 +386,7 @@ def main():
         print(f"{shape}, {lines[0]} → {lines[1]} lines: {'; '.join(said)}")
     # One file with a mistake in each line, as the two commands print them: until 2026-12-29 the compiler looked through the whole file for each.
     said = []
-    compiler = [COMPILER, "check"]
-    for name, command in {"Tessera": [checker, "check", f"{HERE}/lib/prelude.tes"], "OCaml": compiler}.items():
+    for name, command in messages.items():
         costs = []
         for count in (2000, 8000):
             with open(f"{own}/many.tes", "w") as file:

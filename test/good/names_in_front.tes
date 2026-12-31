@@ -21,6 +21,8 @@ check(n: I64) → Result I64 (Mistake | Lost) ←
   else if n = 0 then Err(Lost.Lost)
   else Ok(n)
 
+lost(n: I64) → Result I64 Lost ← Err(Lost.Lost)
+
 test "alone, in a call, in a list and read right away"
   p ← Point⟨x: 1, y: 2⟩
   x ← 5
@@ -42,6 +44,8 @@ test "type parameters and second names"
 
 test "in several kinds of errors"
   assert check(-1) = Err(Mistake⟨at: Point⟨x: -1, y: 0⟩, message: "below"⟩) ∧ check(0) = Err(Lost.Lost)
+  # The left side has both kinds, the right one alone would have one.
+  assert (check(0), None) = (Err(Lost.Lost), None) ∧ [check(1), Ok(1)] ≠ [Err(Lost.Lost), Ok(1)] ∧ (check(0), None) = (lost(1), first([]))
 
 test "over several lines, and with quotes"
   q ← Quoted⟨
@@ -49,6 +53,26 @@ test "over several lines, and with quotes"
     "Big": 2
   ⟩
   assert q."Big" = 2 ∧ length(q."content-type") = 1
+
+points(n: I64) → Array Point ← [⟨x: n, y: 0⟩]
+type Shape ← Circle(I64) | Dot
+origin: Option Point ← None
+shapes(n: I64) → Array Shape ← [Circle(n), Dot]
+
+test "beside = or ≠, also within something written out"
+  assert points(1) = [⟨x: 1, y: 0⟩] ∧ [⟨x: 1, y: 0⟩] = points(1) ∧ points(1) ≠ [⟨x: 2, y: 0⟩] ∧ points(1) ≠ [⟨x: 1, y: 0⟩, points(1)[0]]
+  assert (points(1)[0], 2) = (⟨x: 1, y: 0⟩, 2) ∧ (⟨x: 1, y: 0⟩, 2) = (points(1)[0], 2)
+  assert first(points(1)) = Some(⟨x: 1, y: 0⟩) ∧ Some([⟨x: 1, y: 0⟩]) = Some(points(1))
+  assert [points(1), []] = [[⟨x: 1, y: 0⟩], []] ∧ [[], points(1)] = [[], [⟨x: 1, y: 0⟩]]
+  assert map(points(1), p ↦ (p, Some(p))) = [(⟨x: 1, y: 0⟩, Some(⟨x: 1, y: 0⟩))]
+  at: Dict String Point ← Dict.from([("a", ⟨x: 1, y: 0⟩)])
+  assert at = Dict.from([("a", ⟨x: 1, y: 0⟩)]) ∧ Dict.from([("a", ⟨x: 2, y: 0⟩)]) ≠ at
+  assert shapes(3) = [Circle(3), Dot] ∧ [Dot, Circle(3)] ≠ shapes(3)
+  # Each side says a part.
+  assert (points(1), None) = ([⟨x: 1, y: 0⟩], origin) ∧ ([⟨x: 1, y: 0⟩], origin) = (points(1), None)
+  assert (Point⟨x: 1, y: 1⟩, Some(2)) = (⟨x: 1, y: 1⟩, Some(2))
+  settings: Array Settings ← [⟨..⟩]
+  assert settings = [⟨top: 10, ..⟩]
 
 test "a comparison in front"
   a ← 1

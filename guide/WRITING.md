@@ -348,8 +348,8 @@ slowest(runs, ⟨..⟩)              # all defaults
   missing price is a mistake and not `0.0`. Use the dots where you choose settings, not where you copy a record field by field: there
   the compiler should tell you about a new field.
 - A record type is a type of its own: two types with the same fields cannot be mixed up. `⟨w: 1, h: 2⟩` alone stands only where its place says the
-  type: a parameter, a declared result, a field, a binding such as `size: Size ← ⟨w: 1, h: 2⟩`, the record behind `..`, or if
-  what stands before it says the type, as in `[..sizes, ⟨w: 1, h: 2⟩]`. Everywhere else the name of the type stands in front, without a space, also if only
+  type: a parameter, a declared result, a field, a binding such as `size: Size ← ⟨w: 1, h: 2⟩`, the record behind `..`, the
+  other side of `=` (`found = [⟨w: 1, h: 2⟩]`), or if what stands before it says the type, as in `[..sizes, ⟨w: 1, h: 2⟩]`. Everywhere else the name of the type stands in front, without a space, also if only
   one type has these fields: `Size⟨w: 1, h: 2⟩`, `report.Row⟨name⟩`, `Settings⟨..⟩`. A new type never changes what other code means; at most a call of a
   generic function is refused then. A list is shorter with its type: `sizes: Array Size ← [⟨w: 1, h: 2⟩, ⟨w: 3, h: 4⟩]`. A pattern has no name in front.
 - Types can take types and lengths: `type Pair a b ← ⟨left: a, right: b⟩`, `type Image a [h, w] ← ⟨name: String, pixels: Array a [h, w]⟩`,
