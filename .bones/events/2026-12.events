@@ -991,3 +991,4 @@
 1798708419789105	tessera-6rf/sub-r06	itc:AQ		item.move	bn-26z0	{"state":"doing"}	blake3:iQh_J3Ys2qwJQ_mHd-yWHTIoWvlh8I3JJSnlcPWHR_Q
 1798708419797342	tessera-6rf/sub-r06	itc:AQ		item.assign	bn-26z0	{"action":"assign","agent":"tessera-6rf/sub-r06"}	blake3:gkVds3i2Va-zd8jpaMtrPS9TJlhzYA4lGjejtWfDzak
 1798708480624417	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-1ktq	{"kind":"task","title":"planted in Tessera does not know --changed main --since COMMIT, which ./finish asks the Python one for (with --count: none, turn). Needed before it takes the place of test/planted.py"}	blake3:JrZcAOSYgD8tCdDUzIZ20lHxJRCi4lt1uWlCeiOYWVc
+1798708641266950	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-2k8m	{"kind":"task","title":"Silent wrong result in main: an array of one's own is freed too early behind a match in an arm of a match of the same value (random held 104242)"}	blake3:_rFwTE2pKwbffOLrgEnk_WVNNpV3nImivZ50kfZlOX8
